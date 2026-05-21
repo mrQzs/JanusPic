@@ -41,7 +41,6 @@ CoreContext::~CoreContext() = default;
 
 IDocumentSession*     CoreContext::document()     const noexcept { return m_impl->document.get(); }
 IImageSourceRegistry* CoreContext::imageSources() const noexcept { return &m_impl->imageSources; }
-IDirectoryNavigator*  CoreContext::navigator()    const noexcept { return &m_impl->navigator; }
 
 janus::plugin::IServiceLocator*  CoreContext::services()  const noexcept { return &m_impl->services; }
 janus::plugin::IEventBus*        CoreContext::eventBus()  const noexcept { return &m_impl->eventBus; }
@@ -49,6 +48,8 @@ janus::plugin::ICommandRegistry* CoreContext::commands()  const noexcept { retur
 
 janus::base::ILogger*      CoreContext::logger() const noexcept { return m_impl->logger; }
 janus::base::IConfigStore* CoreContext::config() const noexcept { return m_impl->config; }
+
+IDirectoryNavigator*  CoreContext::navigator()    const noexcept { return &m_impl->navigator; }
 
 void CoreContext::registerBuiltinImageSources() {
     m_impl->imageSources.registerSource(std::make_shared<QtImageSource>());

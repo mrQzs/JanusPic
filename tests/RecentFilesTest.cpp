@@ -28,6 +28,8 @@ private slots:
     void prependsAndDedupes();
     void capsToMax();
     void clearEmpties();
+    void dedupesCaseInsensitively();
+    void capsStoredOverflowOnRead();
 };
 
 void RecentFilesTest::prependsAndDedupes() {
@@ -61,6 +63,25 @@ void RecentFilesTest::clearEmpties() {
     recent.add(QStringLiteral("C:/x.png"));
     recent.clear();
     QVERIFY(recent.items().isEmpty());
+}
+
+void RecentFilesTest::dedupesCaseInsensitively() {
+    FakeConfig cfg;
+    core::RecentFiles recent(&cfg, 5);
+    recent.add(QStringLiteral("C:/img/A.png"));
+    recent.add(QStringLiteral("C:/IMG/a.PNG"));   // 同一文件不同大小写 -> 视为重复
+    QCOMPARE(recent.items().size(), 1);
+}
+
+void RecentFilesTest::capsStoredOverflowOnRead() {
+    FakeConfig cfg;
+    // 模拟旧/手改配置存了超过上限的条目
+    cfg.set(QStringLiteral("recentFiles"),
+            QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"),
+                        QStringLiteral("d"), QStringLiteral("e"), QStringLiteral("f"),
+                        QStringLiteral("g")});
+    core::RecentFiles recent(&cfg, 5);
+    QCOMPARE(recent.items().size(), 5);   // 读取时也截断到上限
 }
 
 int main(int argc, char** argv) {

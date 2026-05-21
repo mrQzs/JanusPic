@@ -20,7 +20,9 @@ RecentFiles::RecentFiles(janus::base::IConfigStore* config, int maxItems, QStrin
 
 QStringList RecentFiles::items() const {
     if (!m_config) return {};
-    return m_config->get(m_key, QStringList{}).toStringList();
+    QStringList list = m_config->get(m_key, QStringList{}).toStringList();
+    if (list.size() > m_max) list = list.mid(0, m_max);   // 容忍旧/手改配置超限
+    return list;
 }
 
 void RecentFiles::add(const QString& path) {

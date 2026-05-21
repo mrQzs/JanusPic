@@ -187,8 +187,13 @@ void MainWindow::rebuildRecentMenu() {
 
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty() || !m_ctx) return;
+    // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
+    // 最近文件 / 非图片 seed 被 navigator 的“回退首张”策略静默打开成另一张图。
     if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);
-    openCurrent();
+    auto* doc = m_ctx->document();
+    if (doc && !doc->open(path))
+        QMessageBox::warning(this, QStringLiteral("打开失败"),
+                             QStringLiteral("无法打开: %1").arg(path));
 }
 
 void MainWindow::openCurrent() {

@@ -29,6 +29,10 @@ private slots:
     void wrapsAroundBothWays();
     void locatesSeedFile();
     void emptyFolderReturnsFalse();
+    void directorySeedStartsAtFirst();
+    void singleFileSelfWraps();
+    void caseInsensitiveSeedMatch();
+    void missingSeedFallsBackToFirst();
 };
 
 void DirectoryNavigatorTest::scansSortsAndPages() {
@@ -85,6 +89,56 @@ void DirectoryNavigatorTest::emptyFolderReturnsFalse() {
     QCOMPARE(nav->count(), 0);
     QCOMPARE(nav->index(), -1);
     QVERIFY(nav->next().isEmpty());
+}
+
+void DirectoryNavigatorTest::directorySeedStartsAtFirst() {
+    QTemporaryDir tmp; QDir dir(tmp.path());
+    touch(dir, "b.png"); touch(dir, "a.png");
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+    QVERIFY(nav->setCurrent(dir.path()));   // 以目录为 seed
+    QCOMPARE(nav->index(), 0);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
+}
+
+void DirectoryNavigatorTest::singleFileSelfWraps() {
+    QTemporaryDir tmp; QDir dir(tmp.path());
+    touch(dir, "only.png");
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("only.png")));
+    QCOMPARE(nav->count(), 1);
+    QCOMPARE(QFileInfo(nav->next()).fileName(),     QStringLiteral("only.png")); // 自环
+    QCOMPARE(QFileInfo(nav->previous()).fileName(), QStringLiteral("only.png")); // 自环
+}
+
+void DirectoryNavigatorTest::caseInsensitiveSeedMatch() {
+    QTemporaryDir tmp; QDir dir(tmp.path());
+    touch(dir, "a.png"); touch(dir, "Photo.PNG");
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+    // seed 用不同大小写，应定位到磁盘上的 Photo.PNG（而非回退首张 a.png）
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("photo.png")));
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName().toLower(), QStringLiteral("photo.png"));
+}
+
+void DirectoryNavigatorTest::missingSeedFallsBackToFirst() {
+    QTemporaryDir tmp; QDir dir(tmp.path());
+    touch(dir, "a.png"); touch(dir, "b.png");
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+    // seed 文件不存在但目录有图片：返回 true 并回退到首张（这是约定行为，故锁定之）
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("gone.png")));
+    QCOMPARE(nav->index(), 0);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
 }
 
 int main(int argc, char** argv) {

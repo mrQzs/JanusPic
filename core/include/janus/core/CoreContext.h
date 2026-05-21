@@ -21,7 +21,6 @@ public:
 
     IDocumentSession*     document()     const noexcept override;
     IImageSourceRegistry* imageSources() const noexcept override;
-    IDirectoryNavigator*  navigator()    const noexcept override;
 
     janus::plugin::IServiceLocator*  services()  const noexcept override;
     janus::plugin::IEventBus*        eventBus()  const noexcept override;
@@ -29,6 +28,8 @@ public:
 
     janus::base::ILogger*      logger() const noexcept override;
     janus::base::IConfigStore* config() const noexcept override;
+
+    IDirectoryNavigator*  navigator()    const noexcept override;
 
     // Wires the default Qt-backed image source. Call once during application
     // startup. Plugins may add higher-priority sources for the same extensions.
