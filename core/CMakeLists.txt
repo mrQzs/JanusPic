@@ -2,12 +2,15 @@ set(_public_headers
     include/janus/core/ICoreContext.h
     include/janus/core/IImageSource.h
     include/janus/core/IDocumentSession.h
+    include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
     include/janus/core/CoreContext.h
 )
 
 set(_sources
     src/CoreContext.cpp
+    src/DirectoryNavigator.cpp
+    src/DirectoryNavigator.h
     src/DocumentSession.cpp
     src/DocumentSession.h
     src/ImageSourceRegistry.cpp

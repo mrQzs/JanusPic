@@ -1,0 +1,27 @@
+#pragma once
+
+#include "janus/core/janus_core_export.h"
+
+#include <QString>
+
+namespace janus::core {
+
+// 目录浏览游标：对某图片所在文件夹建立排序后的可显示图片列表，提供前后翻页（环绕）。
+// 列表为 setCurrent 时刻的快照（无文件监控，属后续切片）。
+class JANUS_CORE_API IDirectoryNavigator {
+public:
+    virtual ~IDirectoryNavigator() = default;
+
+    // 以 seedPath（文件或目录）为基准扫描所在目录、建立列表并定位游标。
+    // seed 为文件则定位到它；为目录则定位首张。返回是否至少有一张可显示图片。
+    virtual bool    setCurrent(const QString& seedPath) = 0;
+    virtual QString next()        = 0;   // 移到下一张并返回其路径（环绕）；空列表返回 {}
+    virtual QString previous()    = 0;
+    virtual QString first()       = 0;
+    virtual QString last()        = 0;
+    virtual QString currentPath() const = 0;
+    virtual int     index()       const = 0;   // 当前游标下标；空列表为 -1
+    virtual int     count()       const = 0;
+};
+
+}  // namespace janus::core

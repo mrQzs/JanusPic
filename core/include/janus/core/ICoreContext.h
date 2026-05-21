@@ -9,6 +9,7 @@ namespace janus::core {
 
 class IDocumentSession;
 class IImageSourceRegistry;
+class IDirectoryNavigator;
 
 // ICoreContext is the single entry-point the kernel exposes to plugins. It is
 // intentionally narrow: services / events / commands for cross-plugin work,
@@ -19,6 +20,7 @@ public:
 
     virtual IDocumentSession*     document()     const noexcept = 0;
     virtual IImageSourceRegistry* imageSources() const noexcept = 0;
+    virtual IDirectoryNavigator*  navigator()    const noexcept = 0;
 
     virtual janus::plugin::IServiceLocator*  services()  const noexcept = 0;
     virtual janus::plugin::IEventBus*        eventBus()  const noexcept = 0;

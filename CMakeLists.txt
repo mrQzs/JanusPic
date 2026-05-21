@@ -40,7 +40,7 @@ if(NOT DEFINED JANUS_QT_ROOT)
 endif()
 list(APPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Test)
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------
@@ -62,6 +62,9 @@ add_subdirectory(core)
 add_subdirectory(ui)
 add_subdirectory(app)
 add_subdirectory(plugins)
+
+enable_testing()
+add_subdirectory(tests)
 
 # Note: windeployqt is wired up inside app/CMakeLists.txt because
 # add_custom_command(TARGET ...) must live in the same directory the target

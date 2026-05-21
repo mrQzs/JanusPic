@@ -6,6 +6,7 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
 
+#include "DirectoryNavigator.h"
 #include "DocumentSession.h"
 #include "ImageSourceRegistry.h"
 #include "QtImageSource.h"
@@ -23,6 +24,7 @@ struct CoreContext::Impl {
     janus::plugin::CommandRegistry  commands;
 
     ImageSourceRegistry  imageSources;
+    DirectoryNavigator   navigator{&imageSources};
     std::unique_ptr<DocumentSession> document;
 };
 
@@ -39,6 +41,7 @@ CoreContext::~CoreContext() = default;
 
 IDocumentSession*     CoreContext::document()     const noexcept { return m_impl->document.get(); }
 IImageSourceRegistry* CoreContext::imageSources() const noexcept { return &m_impl->imageSources; }
+IDirectoryNavigator*  CoreContext::navigator()    const noexcept { return &m_impl->navigator; }
 
 janus::plugin::IServiceLocator*  CoreContext::services()  const noexcept { return &m_impl->services; }
 janus::plugin::IEventBus*        CoreContext::eventBus()  const noexcept { return &m_impl->eventBus; }

@@ -21,6 +21,7 @@ public:
 
     IDocumentSession*     document()     const noexcept override;
     IImageSourceRegistry* imageSources() const noexcept override;
+    IDirectoryNavigator*  navigator()    const noexcept override;
 
     janus::plugin::IServiceLocator*  services()  const noexcept override;
     janus::plugin::IEventBus*        eventBus()  const noexcept override;
