@@ -4,6 +4,7 @@ set(_public_headers
     include/janus/core/IDocumentSession.h
     include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
+    include/janus/core/RecentFiles.h
     include/janus/core/CoreContext.h
 )
 
@@ -17,6 +18,7 @@ set(_sources
     src/ImageSourceRegistry.h
     src/QtImageSource.cpp
     src/QtImageSource.h
+    src/RecentFiles.cpp
 )
 
 janus_add_module(janus-core

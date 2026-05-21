@@ -4,3 +4,8 @@ add_executable(tDirectoryNavigator DirectoryNavigatorTest.cpp)
 target_link_libraries(tDirectoryNavigator PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME DirectoryNavigator COMMAND tDirectoryNavigator)
+
+add_executable(tRecentFiles RecentFilesTest.cpp)
+target_link_libraries(tRecentFiles PRIVATE
+    janus::janus-core janus::janus-base Qt6::Test)
+add_test(NAME RecentFiles COMMAND tRecentFiles)
