@@ -1,0 +1,29 @@
+#pragma once
+
+#include "janus/core/janus_core_export.h"
+
+#include <QImage>
+#include <QString>
+
+namespace janus::core {
+
+class JANUS_CORE_API IDocumentSession {
+public:
+    virtual ~IDocumentSession() = default;
+
+    virtual bool    open(const QString& filePath) = 0;
+    virtual void    close() = 0;
+
+    virtual bool    isOpen() const noexcept = 0;
+    virtual QString currentPath() const = 0;
+    virtual QImage  currentImage() const = 0;
+};
+
+// EventBus topics emitted by the default document session implementation.
+namespace topics {
+inline constexpr auto kDocumentOpened = "document.opened";   // payload: {"path": QString}
+inline constexpr auto kDocumentClosed = "document.closed";
+inline constexpr auto kDocumentError  = "document.error";    // payload: {"path": QString, "message": QString}
+}  // namespace topics
+
+}  // namespace janus::core

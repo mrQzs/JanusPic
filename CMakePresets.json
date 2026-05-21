@@ -1,0 +1,51 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "vs-x64",
+      "displayName": "Visual Studio 17 2022 (x64)",
+      "description": "Default Windows preset using the VS generator and the local Qt 6.10.1 msvc2022_64 install.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": { "value": "x64", "strategy": "set" },
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_CXX_STANDARD": "20",
+        "JANUS_QT_ROOT": "C:/Qt/6.10.1/msvc2022_64",
+        "JANUS_3RDPARTY_DIR": "${sourceDir}/3rdparty"
+      }
+    },
+    {
+      "name": "ninja-x64-debug",
+      "displayName": "Ninja Debug (x64) — requires vcvars",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_STANDARD": "20",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDebugDLL",
+        "JANUS_QT_ROOT": "C:/Qt/6.10.1/msvc2022_64",
+        "JANUS_3RDPARTY_DIR": "${sourceDir}/3rdparty"
+      }
+    },
+    {
+      "name": "ninja-x64-release",
+      "displayName": "Ninja Release (x64) — requires vcvars",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_STANDARD": "20",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL",
+        "JANUS_QT_ROOT": "C:/Qt/6.10.1/msvc2022_64",
+        "JANUS_3RDPARTY_DIR": "${sourceDir}/3rdparty"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "vs-x64-debug",   "configurePreset": "vs-x64", "configuration": "Debug" },
+    { "name": "vs-x64-release", "configurePreset": "vs-x64", "configuration": "Release" },
+    { "name": "ninja-x64-debug",   "configurePreset": "ninja-x64-debug" },
+    { "name": "ninja-x64-release", "configurePreset": "ninja-x64-release" }
+  ]
+}

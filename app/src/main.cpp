@@ -1,0 +1,43 @@
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
+#include <QString>
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/plugin/PluginManager.h"
+#include "janus/ui/MainWindow.h"
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("JanusPic"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("janus.local"));
+    QCoreApplication::setApplicationName(QStringLiteral("JanusPic"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+
+    janus::base::ConfigStore config(QStringLiteral("JanusPic"),
+                                    QStringLiteral("JanusPic"));
+    janus::base::ILogger& logger = janus::base::Logger::instance();
+    logger.info("janus.app", QStringLiteral("JanusPic %1 starting")
+                                  .arg(QCoreApplication::applicationVersion()));
+
+    janus::core::CoreContext ctx(&logger, &config);
+    ctx.registerBuiltinImageSources();
+
+    janus::plugin::PluginManager pluginMgr(&ctx);
+    const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())
+                                   .absoluteFilePath(QStringLiteral("plugins"));
+    pluginMgr.scan(pluginsDir);
+    const int loaded = pluginMgr.loadAll();
+    logger.info("janus.app", QStringLiteral("loaded %1 plugin(s)").arg(loaded));
+
+    janus::ui::MainWindow window(&ctx);
+    window.show();
+
+    const int rc = app.exec();
+
+    pluginMgr.unloadAll();
+    logger.info("janus.app", QStringLiteral("JanusPic exited with %1").arg(rc));
+    return rc;
+}

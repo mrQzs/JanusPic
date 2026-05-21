@@ -1,0 +1,17 @@
+set(_public_headers
+    include/janus/ui/MainWindow.h
+)
+
+set(_sources
+    src/MainWindow.cpp
+)
+
+janus_add_module(janus-ui
+    PUBLIC_HEADERS_DIR include
+    SOURCES        ${_public_headers} ${_sources}
+    PUBLIC_LINKS   Qt6::Widgets janus::janus-core janus::janus-plugin-sdk janus::janus-base
+    EXPORT_MACRO   JANUS_UI_API
+    EXPORT_HEADER  janus/ui/janus_ui_export.h
+)
+
+target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)

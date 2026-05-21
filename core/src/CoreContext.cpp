@@ -1,0 +1,54 @@
+#include "janus/core/CoreContext.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/plugin/ServiceLocator.h"
+
+#include "DocumentSession.h"
+#include "ImageSourceRegistry.h"
+#include "QtImageSource.h"
+
+#include <memory>
+
+namespace janus::core {
+
+struct CoreContext::Impl {
+    janus::base::ILogger*      logger = nullptr;
+    janus::base::IConfigStore* config = nullptr;
+
+    janus::plugin::ServiceLocator   services;
+    janus::plugin::EventBus         eventBus;
+    janus::plugin::CommandRegistry  commands;
+
+    ImageSourceRegistry  imageSources;
+    std::unique_ptr<DocumentSession> document;
+};
+
+CoreContext::CoreContext(janus::base::ILogger*      logger,
+                         janus::base::IConfigStore* config)
+    : m_impl(std::make_unique<Impl>()) {
+    m_impl->logger = logger;
+    m_impl->config = config;
+    m_impl->document = std::make_unique<DocumentSession>(
+        &m_impl->imageSources, &m_impl->eventBus, m_impl->logger);
+}
+
+CoreContext::~CoreContext() = default;
+
+IDocumentSession*     CoreContext::document()     const noexcept { return m_impl->document.get(); }
+IImageSourceRegistry* CoreContext::imageSources() const noexcept { return &m_impl->imageSources; }
+
+janus::plugin::IServiceLocator*  CoreContext::services()  const noexcept { return &m_impl->services; }
+janus::plugin::IEventBus*        CoreContext::eventBus()  const noexcept { return &m_impl->eventBus; }
+janus::plugin::ICommandRegistry* CoreContext::commands()  const noexcept { return &m_impl->commands; }
+
+janus::base::ILogger*      CoreContext::logger() const noexcept { return m_impl->logger; }
+janus::base::IConfigStore* CoreContext::config() const noexcept { return m_impl->config; }
+
+void CoreContext::registerBuiltinImageSources() {
+    m_impl->imageSources.registerSource(std::make_shared<QtImageSource>());
+}
+
+}  // namespace janus::core

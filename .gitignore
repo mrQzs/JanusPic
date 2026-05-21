@@ -1,0 +1,22 @@
+build/
+out/
+.vs/
+.vscode/
+.cache/
+*.user
+*.user.*
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+*.dll.manifest
+*.pdb
+
+# Local pre-built dependencies (large; provided out-of-band, not source-controlled)
+3rdparty/
+
+# Agent / workflow tooling (machine-local, not product source)
+.agents/
+.gemini/
+.claude/
+_bmad/
+_bmad-output/
