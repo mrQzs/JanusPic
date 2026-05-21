@@ -6,14 +6,16 @@
 #include <QMainWindow>
 #include <QString>
 
-class QLabel;
-class QMenu;
-class QScrollArea;
+#include <memory>
 
-namespace janus::core   { class ICoreContext; }
+class QMenu;
+
+namespace janus::core   { class ICoreContext; class RecentFiles; }
 namespace janus::plugin { struct Command; }
 
 namespace janus::ui {
+
+class ImageView;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -21,31 +23,45 @@ public:
     explicit MainWindow(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
     ~MainWindow() override;
 
+protected:
+    void dragEnterEvent(QDragEnterEvent* e) override;
+    void dropEvent(QDropEvent* e) override;
+
 private slots:
     void onActionOpen();
-    void onActionFitToWindow();
-    void onActionActualSize();
+    void onActionOpenFolder();
+    void onActionFullScreen();
     void onActionAbout();
 
-    void onPluginCommand(QString commandId);                 // queued from any thread
+    void onNavNext();
+    void onNavPrev();
+    void onNavFirst();
+    void onNavLast();
+
+    void onPluginCommand(QString commandId);                  // queued from any thread
     void onDocumentEvent(QString topic, QVariantMap payload); // queued from any thread
+    void onZoomChanged(qreal factor);
 
 private:
     void buildMenus();
-    void renderCurrentImage(double zoom);
     void wireBusSubscriptions();
     void wireCommandRegistry();
+    void openPath(const QString& path);   // setCurrent + openCurrent
+    void openCurrent();                   // open navigator()->currentPath()
+    void updateStatus();
+    void rebuildRecentMenu();
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
-    janus::core::ICoreContext* m_ctx       = nullptr;
-    QLabel*                    m_imageLbl  = nullptr;
-    QScrollArea*               m_scroll    = nullptr;
-    QMenu*                     m_fileMenu  = nullptr;
-    QMenu*                     m_viewMenu  = nullptr;
-    QMenu*                     m_pluginMenu= nullptr;
-    QMenu*                     m_helpMenu  = nullptr;
-    QHash<QString, QMenu*>     m_anchorMenus;
-    double                     m_zoom      = 1.0;
+    janus::core::ICoreContext*                m_ctx        = nullptr;
+    ImageView*                                m_view       = nullptr;
+    QMenu*                                    m_fileMenu   = nullptr;
+    QMenu*                                    m_recentMenu = nullptr;
+    QMenu*                                    m_viewMenu   = nullptr;
+    QMenu*                                    m_pluginMenu = nullptr;
+    QMenu*                                    m_helpMenu   = nullptr;
+    QHash<QString, QMenu*>                    m_anchorMenus;
+    std::unique_ptr<janus::core::RecentFiles> m_recent;
+    qreal                                     m_zoom       = 1.0;
 };
 
 }  // namespace janus::ui

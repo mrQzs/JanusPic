@@ -1,26 +1,30 @@
 #include "janus/ui/MainWindow.h"
 
-#include "janus/core/CoreContext.h"
+#include "ImageView.h"
+
 #include "janus/core/ICoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/IImageSource.h"
+#include "janus/core/RecentFiles.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 
 #include <QAction>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QImage>
-#include <QLabel>
+#include <QKeySequence>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QPixmap>
+#include <QMimeData>
 #include <QPointer>
-#include <QScrollArea>
 #include <QStatusBar>
 #include <QStringList>
-#include <QToolBar>
-
-#include <algorithm>
+#include <QVariantMap>
 
 namespace janus::ui {
 
@@ -28,21 +32,19 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     : QMainWindow(parent), m_ctx(ctx) {
     setWindowTitle(QStringLiteral("JanusPic"));
     resize(1200, 800);
+    setAcceptDrops(true);
 
-    m_imageLbl = new QLabel(this);
-    m_imageLbl->setAlignment(Qt::AlignCenter);
-    m_imageLbl->setBackgroundRole(QPalette::Dark);
-    m_imageLbl->setText(QStringLiteral("打开一张图片以开始 (Ctrl+O)"));
+    m_view = new ImageView(this);
+    setCentralWidget(m_view);
+    connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
 
-    m_scroll = new QScrollArea(this);
-    m_scroll->setWidget(m_imageLbl);
-    m_scroll->setWidgetResizable(true);
-    m_scroll->setBackgroundRole(QPalette::Dark);
-    setCentralWidget(m_scroll);
+    statusBar()->showMessage(QStringLiteral("就绪 — 打开图片或文件夹 (Ctrl+O)"));
 
-    statusBar()->showMessage(QStringLiteral("就绪"));
+    if (m_ctx && m_ctx->config())
+        m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 5);
 
     buildMenus();
+    rebuildRecentMenu();
     wireBusSubscriptions();
     wireCommandRegistry();
 }
@@ -64,18 +66,69 @@ void MainWindow::buildMenus() {
     openAct->setShortcut(QKeySequence::Open);
     connect(openAct, &QAction::triggered, this, &MainWindow::onActionOpen);
 
+    auto* openDirAct = m_fileMenu->addAction(QStringLiteral("打开文件夹(&D)..."));
+    openDirAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    connect(openDirAct, &QAction::triggered, this, &MainWindow::onActionOpenFolder);
+
+    m_recentMenu = m_fileMenu->addMenu(QStringLiteral("最近文件(&R)"));
+
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
     quitAct->setShortcut(QKeySequence::Quit);
     connect(quitAct, &QAction::triggered, this, &QWidget::close);
 
-    auto* fitAct  = m_viewMenu->addAction(QStringLiteral("适应窗口"));
+    // 视图 — 缩放
+    auto* fitAct = m_viewMenu->addAction(QStringLiteral("适应窗口"));
     fitAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
-    connect(fitAct, &QAction::triggered, this, &MainWindow::onActionFitToWindow);
+    connect(fitAct, &QAction::triggered, m_view, &ImageView::fitToWindow);
 
-    auto* realAct = m_viewMenu->addAction(QStringLiteral("实际大小"));
-    realAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
-    connect(realAct, &QAction::triggered, this, &MainWindow::onActionActualSize);
+    auto* actualAct = m_viewMenu->addAction(QStringLiteral("实际大小"));
+    actualAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
+    connect(actualAct, &QAction::triggered, m_view, &ImageView::actualSize);
+
+    auto* zoomInAct = m_viewMenu->addAction(QStringLiteral("放大"));
+    zoomInAct->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Plus),
+                             QKeySequence(Qt::CTRL | Qt::Key_Equal)});
+    connect(zoomInAct, &QAction::triggered, m_view, &ImageView::zoomIn);
+
+    auto* zoomOutAct = m_viewMenu->addAction(QStringLiteral("缩小"));
+    zoomOutAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Minus));
+    connect(zoomOutAct, &QAction::triggered, m_view, &ImageView::zoomOut);
+
+    m_viewMenu->addSeparator();
+
+    // 视图 — 浏览（同时 addAction 到窗口，保证全屏隐藏菜单后快捷键仍生效）
+    auto* prevAct = m_viewMenu->addAction(QStringLiteral("上一张"));
+    prevAct->setShortcut(QKeySequence(Qt::Key_Left));
+    connect(prevAct, &QAction::triggered, this, &MainWindow::onNavPrev);
+    addAction(prevAct);
+
+    auto* nextAct = m_viewMenu->addAction(QStringLiteral("下一张"));
+    nextAct->setShortcut(QKeySequence(Qt::Key_Right));
+    connect(nextAct, &QAction::triggered, this, &MainWindow::onNavNext);
+    addAction(nextAct);
+
+    auto* firstAct = m_viewMenu->addAction(QStringLiteral("第一张"));
+    firstAct->setShortcut(QKeySequence(Qt::Key_Home));
+    connect(firstAct, &QAction::triggered, this, &MainWindow::onNavFirst);
+    addAction(firstAct);
+
+    auto* lastAct = m_viewMenu->addAction(QStringLiteral("最后一张"));
+    lastAct->setShortcut(QKeySequence(Qt::Key_End));
+    connect(lastAct, &QAction::triggered, this, &MainWindow::onNavLast);
+    addAction(lastAct);
+
+    m_viewMenu->addSeparator();
+    auto* fsAct = m_viewMenu->addAction(QStringLiteral("全屏"));
+    fsAct->setShortcut(QKeySequence(Qt::Key_F11));
+    connect(fsAct, &QAction::triggered, this, &MainWindow::onActionFullScreen);
+    addAction(fsAct);
+
+    auto* escAct = new QAction(this);
+    escAct->setShortcut(QKeySequence(Qt::Key_Escape));
+    connect(escAct, &QAction::triggered, this,
+            [this]() { if (isFullScreen()) onActionFullScreen(); });
+    addAction(escAct);
 
     auto* aboutAct = m_helpMenu->addAction(QStringLiteral("关于"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::onActionAbout);
@@ -83,15 +136,13 @@ void MainWindow::buildMenus() {
 
 QMenu* MainWindow::ensureMenuForAnchor(const QString& anchor) {
     if (anchor.isEmpty()) return m_pluginMenu;
-
-    if (auto it = m_anchorMenus.constFind(anchor); it != m_anchorMenus.constEnd()) {
+    if (auto it = m_anchorMenus.constFind(anchor); it != m_anchorMenus.constEnd())
         return *it;
-    }
 
     const QStringList parts = anchor.split('/', Qt::SkipEmptyParts);
-    if (parts.isEmpty() || parts.first() != QStringLiteral("main_menu")) {
+    if (parts.isEmpty() || parts.first() != QStringLiteral("main_menu"))
         return m_pluginMenu;
-    }
+
     QMenu* parent = nullptr;
     QString runningPath;
     for (int i = 0; i < parts.size(); ++i) {
@@ -110,18 +161,103 @@ QMenu* MainWindow::ensureMenuForAnchor(const QString& anchor) {
     return parent ? parent : m_pluginMenu;
 }
 
+void MainWindow::rebuildRecentMenu() {
+    if (!m_recentMenu) return;
+    m_recentMenu->clear();
+    const QStringList items = m_recent ? m_recent->items() : QStringList{};
+    if (items.isEmpty()) {
+        auto* empty = m_recentMenu->addAction(QStringLiteral("(无)"));
+        empty->setEnabled(false);
+        return;
+    }
+    int i = 1;
+    for (const QString& path : items) {
+        auto* act = m_recentMenu->addAction(
+            QStringLiteral("&%1  %2").arg(i++).arg(QFileInfo(path).fileName()));
+        act->setToolTip(path);
+        connect(act, &QAction::triggered, this, [this, path]() { openPath(path); });
+    }
+    m_recentMenu->addSeparator();
+    auto* clearAct = m_recentMenu->addAction(QStringLiteral("清除最近记录"));
+    connect(clearAct, &QAction::triggered, this, [this]() {
+        if (m_recent) m_recent->clear();
+        rebuildRecentMenu();
+    });
+}
+
+void MainWindow::openPath(const QString& path) {
+    if (path.isEmpty() || !m_ctx) return;
+    if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);
+    openCurrent();
+}
+
+void MainWindow::openCurrent() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    auto* doc = m_ctx ? m_ctx->document()  : nullptr;
+    if (!nav || !doc) return;
+    const QString path = nav->currentPath();
+    if (path.isEmpty()) return;
+    if (!doc->open(path))
+        QMessageBox::warning(this, QStringLiteral("打开失败"),
+                             QStringLiteral("无法解码: %1").arg(path));
+}
+
+void MainWindow::onActionOpen() {
+    if (!m_ctx) return;
+    QStringList pats;
+    if (auto* reg = m_ctx->imageSources())
+        for (const QString& e : reg->supportedExtensions())
+            pats << (QStringLiteral("*.") + e);
+    pats.removeDuplicates();
+    const QString filter = QStringLiteral("图片 (%1);;所有文件 (*)").arg(pats.join(' '));
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("打开图片"), {}, filter);
+    if (!path.isEmpty()) openPath(path);
+}
+
+void MainWindow::onActionOpenFolder() {
+    if (!m_ctx) return;
+    const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("打开文件夹"));
+    if (dir.isEmpty()) return;
+    auto* nav = m_ctx->navigator();
+    if (nav && nav->setCurrent(dir))
+        openCurrent();
+    else
+        QMessageBox::information(this, QStringLiteral("空文件夹"),
+                                 QStringLiteral("该文件夹没有可显示的图片。"));
+}
+
+void MainWindow::onNavNext()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->next();     openCurrent(); } }
+void MainWindow::onNavPrev()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->previous(); openCurrent(); } }
+void MainWindow::onNavFirst() { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->first();    openCurrent(); } }
+void MainWindow::onNavLast()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->last();     openCurrent(); } }
+
+void MainWindow::onActionFullScreen() {
+    if (isFullScreen()) {
+        showNormal();
+        menuBar()->show();
+        statusBar()->show();
+    } else {
+        menuBar()->hide();
+        statusBar()->hide();
+        showFullScreen();
+    }
+}
+
+void MainWindow::onActionAbout() {
+    QMessageBox::about(this, QStringLiteral("关于 JanusPic"),
+                       QStringLiteral("JanusPic Viewer v2.0 — 微内核 + 插件化\n"
+                                      "Qt %1").arg(QT_VERSION_STR));
+}
+
 void MainWindow::wireBusSubscriptions() {
     auto* bus = m_ctx ? m_ctx->eventBus() : nullptr;
     if (!bus) return;
-
     QPointer<MainWindow> self(this);
     auto forward = [self](const QString& topic) {
         return [self, topic](const QVariantMap& payload) {
             if (!self) return;
-            QMetaObject::invokeMethod(self.data(), "onDocumentEvent",
-                                      Qt::QueuedConnection,
-                                      Q_ARG(QString, topic),
-                                      Q_ARG(QVariantMap, payload));
+            QMetaObject::invokeMethod(self.data(), "onDocumentEvent", Qt::QueuedConnection,
+                                      Q_ARG(QString, topic), Q_ARG(QVariantMap, payload));
         };
     };
     bus->subscribe(QString::fromUtf8(janus::core::topics::kDocumentOpened),
@@ -135,7 +271,6 @@ void MainWindow::wireBusSubscriptions() {
 void MainWindow::wireCommandRegistry() {
     auto* reg = m_ctx ? m_ctx->commands() : nullptr;
     if (!reg) return;
-
     QPointer<MainWindow> self(this);
     reg->onCommandRegistered([self](const janus::plugin::Command& cmd) {
         if (!self) return;
@@ -143,50 +278,15 @@ void MainWindow::wireCommandRegistry() {
         const QString title    = cmd.title.isEmpty() ? cmd.id : cmd.title;
         const QString anchor   = cmd.anchor.isEmpty() ? QStringLiteral("main_menu/plugins") : cmd.anchor;
         const QString shortcut = cmd.shortcut;
-        QMetaObject::invokeMethod(self.data(),
-            [self, id, title, anchor, shortcut]() {
-                if (!self) return;
-                QMenu* menu = self->ensureMenuForAnchor(anchor);
-                auto* act = menu->addAction(title);
-                if (!shortcut.isEmpty()) act->setShortcut(QKeySequence::fromString(shortcut));
-                QObject::connect(act, &QAction::triggered, self.data(),
-                                 [self, id]() { self->onPluginCommand(id); });
-            },
-            Qt::QueuedConnection);
+        QMetaObject::invokeMethod(self.data(), [self, id, title, anchor, shortcut]() {
+            if (!self) return;
+            QMenu* menu = self->ensureMenuForAnchor(anchor);
+            auto* act = menu->addAction(title);
+            if (!shortcut.isEmpty()) act->setShortcut(QKeySequence::fromString(shortcut));
+            QObject::connect(act, &QAction::triggered, self.data(),
+                             [self, id]() { self->onPluginCommand(id); });
+        }, Qt::QueuedConnection);
     });
-}
-
-void MainWindow::onActionOpen() {
-    if (!m_ctx || !m_ctx->document()) return;
-    const QString filter = QStringLiteral("Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff)");
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("打开图片"), {}, filter);
-    if (path.isEmpty()) return;
-    if (!m_ctx->document()->open(path)) {
-        QMessageBox::warning(this, QStringLiteral("打开失败"),
-                             QStringLiteral("无法解码: %1").arg(path));
-    }
-}
-
-void MainWindow::onActionFitToWindow() {
-    if (!m_ctx || !m_ctx->document() || !m_ctx->document()->isOpen()) return;
-    const QImage img = m_ctx->document()->currentImage();
-    if (img.isNull()) return;
-    const QSize avail = m_scroll->viewport()->size();
-    const double sx = double(avail.width())  / std::max(1, img.width());
-    const double sy = double(avail.height()) / std::max(1, img.height());
-    m_zoom = std::min(sx, sy);
-    renderCurrentImage(m_zoom);
-}
-
-void MainWindow::onActionActualSize() {
-    m_zoom = 1.0;
-    renderCurrentImage(m_zoom);
-}
-
-void MainWindow::onActionAbout() {
-    QMessageBox::about(this, QStringLiteral("关于 JanusPic"),
-                       QStringLiteral("JanusPic Viewer v2.0 — 微内核 + 插件化架构骨架\n"
-                                      "Qt %1 / OpenCV / 本地构建").arg(QT_VERSION_STR));
 }
 
 void MainWindow::onPluginCommand(QString commandId) {
@@ -194,34 +294,59 @@ void MainWindow::onPluginCommand(QString commandId) {
 }
 
 void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
-    if (topic == QString::fromUtf8(janus::core::topics::kDocumentOpened)) {
+    using namespace janus::core;
+    if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
-        setWindowTitle(QStringLiteral("JanusPic — %1").arg(path));
-        statusBar()->showMessage(QStringLiteral("已打开 %1").arg(path));
-        m_zoom = 1.0;
-        renderCurrentImage(m_zoom);
-    } else if (topic == QString::fromUtf8(janus::core::topics::kDocumentClosed)) {
+        if (m_ctx && m_ctx->document())
+            m_view->setImage(m_ctx->document()->currentImage());
+        if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }
+        m_zoom = m_view->zoom();
+        updateStatus();
+        setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
+    } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
+        m_view->clearImage();
         setWindowTitle(QStringLiteral("JanusPic"));
-        m_imageLbl->setPixmap({});
-        m_imageLbl->setText(QStringLiteral("打开一张图片以开始 (Ctrl+O)"));
-    } else if (topic == QString::fromUtf8(janus::core::topics::kDocumentError)) {
+        statusBar()->showMessage(QStringLiteral("就绪"));
+    } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         const QString message = payload.value(QStringLiteral("message")).toString();
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }
 }
 
-void MainWindow::renderCurrentImage(double zoom) {
-    if (!m_ctx || !m_ctx->document() || !m_ctx->document()->isOpen()) return;
-    const QImage img = m_ctx->document()->currentImage();
-    if (img.isNull()) return;
-    QPixmap pm = QPixmap::fromImage(img);
-    if (zoom > 0.0 && std::abs(zoom - 1.0) > 1e-3) {
-        pm = pm.scaled(int(img.width() * zoom), int(img.height() * zoom),
-                       Qt::KeepAspectRatio, Qt::SmoothTransformation);
+void MainWindow::onZoomChanged(qreal factor) {
+    m_zoom = factor;
+    updateStatus();
+}
+
+void MainWindow::updateStatus() {
+    auto* doc = m_ctx ? m_ctx->document()  : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!doc || !doc->isOpen()) { statusBar()->showMessage(QStringLiteral("就绪")); return; }
+    const QImage img = doc->currentImage();
+    const QString name = QFileInfo(doc->currentPath()).fileName();
+    const int idx = nav ? nav->index() : -1;
+    const int cnt = nav ? nav->count() : 0;
+    const QString pos = (idx >= 0 && cnt > 0)
+        ? QStringLiteral("第 %1/%2").arg(idx + 1).arg(cnt) : QString();
+    statusBar()->showMessage(QStringLiteral("%1 — %2×%3 — %4 — %5%")
+        .arg(name).arg(img.width()).arg(img.height()).arg(pos).arg(qRound(m_zoom * 100)));
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
+    if (e->mimeData()->hasUrls()) e->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent* e) {
+    const auto urls = e->mimeData()->urls();
+    if (urls.isEmpty()) return;
+    const QString local = urls.first().toLocalFile();
+    if (local.isEmpty()) return;
+    if (QFileInfo(local).isDir()) {
+        auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+        if (nav && nav->setCurrent(local)) openCurrent();
+    } else {
+        openPath(local);
     }
-    m_imageLbl->setPixmap(pm);
-    m_imageLbl->resize(pm.size());
-    m_imageLbl->setText({});
 }
 
 }  // namespace janus::ui
