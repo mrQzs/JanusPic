@@ -32,8 +32,8 @@ public:
     void put(const QString& path, const QImage& img) {
         if (img.isNull()) return;
         const int costKb = int(std::max<qsizetype>(1, img.sizeInBytes() / 1024));
-        if (costKb > m_maxEntryKb) return;   // 单帧过大：不缓存，避免巨图占满缓存
         QMutexLocker lock(&m_mutex);
+        if (costKb > m_maxEntryKb) return;   // 单帧过大不缓存；m_maxEntryKb 读写均在锁内
         m_cache.insert(path, new QImage(img), costKb);
     }
 
@@ -44,8 +44,9 @@ public:
 
     void setBudget(qint64 maxBytes, qint64 maxEntryBytes) {
         QMutexLocker lock(&m_mutex);
-        m_cache.setMaxCost(int(std::max<qint64>(1, maxBytes / 1024)));   // 调整即触发必要淘汰
+        m_cache.setMaxCost(int(std::max<qint64>(1, maxBytes / 1024)));
         m_maxEntryKb = int(std::max<qint64>(1, maxEntryBytes / 1024));
+        m_cache.clear();   // 立即生效：清掉旧条目（含超过新单帧上限者），按新策略重建
     }
 
 private:

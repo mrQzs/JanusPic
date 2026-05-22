@@ -75,6 +75,13 @@ void FrameCacheTest::setBudgetAdjustsLive() {
     c.setBudget(256LL * 1024 * 1024, 256 * 1024);     // 单图上限 256KB
     c.put(QStringLiteral("big"), im);                 // ~0.4MB > 256KB -> 不缓存
     QVERIFY(!c.contains(QStringLiteral("big")));
+
+    // setBudget 立即清空旧缓存（含已缓存但超过新单图上限者）
+    c.setBudget(256LL * 1024 * 1024, 128LL * 1024 * 1024);
+    c.put(QStringLiteral("keep"), im);
+    QVERIFY(c.contains(QStringLiteral("keep")));
+    c.setBudget(256LL * 1024 * 1024, 256 * 1024);
+    QVERIFY(!c.contains(QStringLiteral("keep")));      // 旧条目被清
 }
 
 int main(int argc, char** argv) {
