@@ -16,7 +16,10 @@ ThumbnailLoader::~ThumbnailLoader() {
     m_pool.waitForDone();   // 等在跑的任务结束（任务里 invokeMethod 仅投递事件）
 }
 
-void ThumbnailLoader::clearPending() { m_inFlight.clear(); }
+void ThumbnailLoader::clearPending() {
+    m_pool.clear();      // 丢弃旧目录排队中（尚未开始）的解码任务，避免拖慢新目录
+    m_inFlight.clear();
+}
 
 void ThumbnailLoader::request(const QString& path, int edgePx) {
     if (path.isEmpty() || !m_registry) return;

@@ -77,6 +77,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
         : true;
     m_thumbDock->setVisible(thumbVisible);
     connect(m_thumbDock, &QDockWidget::visibilityChanged, this, [this](bool v) {
+        // 仅持久化用户主动切换：关窗/隐藏主窗口时 Qt 会联动隐藏子 dock 并发
+        // visibilityChanged(false)，此时主窗口已不可见，忽略以免把状态误存为隐藏。
+        if (!isVisible()) return;
         if (m_ctx && m_ctx->config())
             m_ctx->config()->set(QStringLiteral("ui/thumbStripVisible"), v);
     });
