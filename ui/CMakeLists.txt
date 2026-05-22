@@ -5,6 +5,8 @@ set(_public_headers
 set(_sources
     src/ImageView.cpp
     src/ImageView.h
+    src/ThumbnailLoader.cpp
+    src/ThumbnailLoader.h
     src/MainWindow.cpp
 )
 
