@@ -20,6 +20,7 @@ public:
     QString currentPath() const override;
     int     index()       const override { return m_index; }
     int     count()       const override { return int(m_entries.size()); }
+    QStringList entries() const override { return m_entries; }
 
 private:
     void rescan(const QString& dirPath);

@@ -3,6 +3,7 @@
 #include "janus/core/janus_core_export.h"
 
 #include <QString>
+#include <QStringList>
 
 namespace janus::core {
 
@@ -22,6 +23,9 @@ public:
     virtual QString currentPath() const = 0;
     virtual int     index()       const = 0;   // 当前游标下标；空列表为 -1
     virtual int     count()       const = 0;
+
+    // --- appended (keep new methods below this line for ABI stability) ---
+    virtual QStringList entries() const = 0;   // 有序绝对路径快照
 };
 
 }  // namespace janus::core

@@ -33,6 +33,7 @@ private slots:
     void singleFileSelfWraps();
     void caseInsensitiveSeedMatch();
     void missingSeedFallsBackToFirst();
+    void exposesEntriesInOrder();
 };
 
 void DirectoryNavigatorTest::scansSortsAndPages() {
@@ -139,6 +140,21 @@ void DirectoryNavigatorTest::missingSeedFallsBackToFirst() {
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("gone.png")));
     QCOMPARE(nav->index(), 0);
     QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
+}
+
+void DirectoryNavigatorTest::exposesEntriesInOrder() {
+    QTemporaryDir tmp; QDir dir(tmp.path());
+    touch(dir, "img10.png"); touch(dir, "img2.png"); touch(dir, "img1.png");
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("img1.png")));
+    QStringList names;
+    for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
+    QCOMPARE(names, (QStringList{QStringLiteral("img1.png"),
+                                 QStringLiteral("img2.png"),
+                                 QStringLiteral("img10.png")}));
 }
 
 int main(int argc, char** argv) {
