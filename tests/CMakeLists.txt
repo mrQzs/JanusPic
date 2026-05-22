@@ -17,5 +17,9 @@ target_link_libraries(tMainWindowThumb PRIVATE
 add_test(NAME MainWindowThumb COMMAND tMainWindowThumb)
 
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
-set_tests_properties(DirectoryNavigator RecentFiles MainWindowThumb PROPERTIES
+set_tests_properties(DirectoryNavigator RecentFiles PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+# MainWindowThumb 构造 QApplication + show()，用 offscreen 平台让无显示器的 CI 也能跑。
+set_tests_properties(MainWindowThumb PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

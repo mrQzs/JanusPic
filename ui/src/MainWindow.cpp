@@ -21,6 +21,8 @@
 #include <QImage>
 #include <QKeySequence>
 #include <QListView>
+#include <QPainter>
+#include <QStyledItemDelegate>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -29,6 +31,47 @@
 #include <QStatusBar>
 #include <QStringList>
 #include <QVariantMap>
+
+namespace {
+
+// 缩略图绘制：格子内居中绘制 + 轻量选中高亮（替代默认 IconMode 的顶部对齐 + 整格蓝底）。
+class ThumbnailDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
+        return QSize(84, 76);
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt,
+               const QModelIndex& index) const override {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        p->setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        const QRect cell = opt.rect;
+        if (opt.state & QStyle::State_Selected) {
+            QColor tint = opt.palette.highlight().color();
+            tint.setAlpha(70);
+            p->fillRect(cell, tint);
+            p->setPen(QPen(opt.palette.highlight().color(), 2));
+            p->drawRect(cell.adjusted(1, 1, -2, -2));
+        }
+
+        const QPixmap pm = index.data(Qt::DecorationRole).value<QPixmap>();
+        if (!pm.isNull()) {
+            const QRect innerR = cell.adjusted(6, 6, -6, -6);
+            QSize sz = pm.size();
+            sz.scale(innerR.size(), Qt::KeepAspectRatio);
+            QRect target(QPoint(0, 0), sz);
+            target.moveCenter(innerR.center());
+            p->drawPixmap(target, pm);
+        }
+        p->restore();
+    }
+};
+
+}  // namespace
 
 namespace janus::ui {
 
@@ -55,9 +98,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     m_thumbView->setFlow(QListView::LeftToRight);
     m_thumbView->setWrapping(false);
     m_thumbView->setMovement(QListView::Static);
-    m_thumbView->setIconSize(QSize(96, 96));
-    m_thumbView->setGridSize(QSize(104, 116));   // 固定格子，避免 IconMode 空 decoration 时尺寸塌缩
-    m_thumbView->setFixedHeight(140);
+    m_thumbView->setItemDelegate(new ThumbnailDelegate(m_thumbView));
+    m_thumbView->setIconSize(QSize(72, 72));
+    m_thumbView->setGridSize(QSize(84, 76));     // 固定格子，避免 IconMode 空 decoration 时尺寸塌缩
+    m_thumbView->setFixedHeight(96);             // 紧凑：与显示区约 7:1
     m_thumbView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_thumbView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_thumbView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -67,6 +111,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
 
     m_thumbDock = new QDockWidget(QStringLiteral("缩略图栏"), this);
     m_thumbDock->setObjectName(QStringLiteral("thumbnailDock"));
+    m_thumbDock->setTitleBarWidget(new QWidget(m_thumbDock));   // 去标题栏，更紧凑（开关走 Ctrl+T/菜单）
     m_thumbDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
     m_thumbDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
     m_thumbDock->setWidget(m_thumbView);
