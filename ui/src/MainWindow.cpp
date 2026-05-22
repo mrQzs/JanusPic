@@ -428,6 +428,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         statusBar()->showMessage(QStringLiteral("就绪"));
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         const QString message = payload.value(QStringLiteral("message")).toString();
+        m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在“加载中…”
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }
 }

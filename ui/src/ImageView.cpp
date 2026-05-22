@@ -48,6 +48,7 @@ void ImageView::setImage(const QImage& img) {
 }
 
 void ImageView::clearImage() {
+    if (m_placeholder) m_placeholder->hide();
     m_item->setPixmap(QPixmap());
     m_scene->setSceneRect(QRectF());
 }

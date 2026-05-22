@@ -13,7 +13,9 @@
 #include <QApplication>
 #include <QDir>
 #include <QDockWidget>
+#include <QFile>
 #include <QImage>
+#include <QLabel>
 #include <QListView>
 #include <QPixmap>
 #include <QTemporaryDir>
@@ -24,6 +26,7 @@ class MainWindowThumbTest : public QObject {
     Q_OBJECT
 private slots:
     void thumbnailStripLaysOutAndLoads();
+    void errorClearsLoadingPlaceholder();
 };
 
 void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
@@ -69,6 +72,32 @@ void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
 
     // 缩略图能异步加载产出像素。
     QTRY_VERIFY_WITH_TIMEOUT(!model->data(i0, Qt::DecorationRole).value<QPixmap>().isNull(), 5000);
+}
+
+void MainWindowThumbTest::errorClearsLoadingPlaceholder() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString broken = dir.absoluteFilePath(QStringLiteral("broken.png"));
+    { QFile f(broken); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("not a real png"); }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("MWErrTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(800, 600);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QWidget* canvas = window.centralWidget();
+    QVERIFY(canvas);
+    QLabel* ph = canvas->findChild<QLabel*>();   // ImageView 的占位标签
+    QVERIFY(ph);
+
+    QVERIFY(ctx.document()->open(broken));
+    // 解码失败后占位必须切到错误文案，而不是卡在“加载中…”
+    QTRY_COMPARE_WITH_TIMEOUT(ph->text(), QStringLiteral("无法打开此图片"), 5000);
+    QVERIFY(ph->isVisible());
 }
 
 int main(int argc, char** argv) {
