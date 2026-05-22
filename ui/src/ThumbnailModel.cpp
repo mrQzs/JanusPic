@@ -1,0 +1,63 @@
+#include "ThumbnailModel.h"
+#include "ThumbnailLoader.h"
+
+#include <QImage>
+
+namespace janus::ui {
+
+ThumbnailModel::ThumbnailModel(janus::core::IImageSourceRegistry* registry, QObject* parent)
+    : QAbstractListModel(parent),
+      m_loader(new ThumbnailLoader(registry, this)),
+      m_cache(512) {
+    connect(m_loader, &ThumbnailLoader::ready, this, &ThumbnailModel::onReady);
+}
+
+void ThumbnailModel::setPaths(const QStringList& paths) {
+    if (paths == m_paths) return;
+    beginResetModel();
+    m_paths = paths;
+    m_requested.clear();
+    if (m_loader) m_loader->clearPending();
+    endResetModel();
+}
+
+QString ThumbnailModel::pathAt(int row) const {
+    return (row >= 0 && row < m_paths.size()) ? m_paths.at(row) : QString();
+}
+
+int ThumbnailModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : int(m_paths.size());
+}
+
+QVariant ThumbnailModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_paths.size())
+        return {};
+    const QString& path = m_paths.at(index.row());
+
+    switch (role) {
+    case Qt::DecorationRole:
+        if (QPixmap* pm = m_cache.object(path)) return *pm;
+        if (!m_requested.contains(path)) {
+            m_requested.insert(path);
+            m_loader->request(path, m_edge);
+        }
+        return {};   // 占位（空白格）
+    case Qt::ToolTipRole:
+        return path;
+    default:
+        return {};
+    }
+}
+
+void ThumbnailModel::onReady(const QString& path, const QImage& thumb) {
+    m_requested.remove(path);                  // 交付后移除；将来若被 LRU 淘汰可重新请求
+    if (thumb.isNull()) return;
+    m_cache.insert(path, new QPixmap(QPixmap::fromImage(thumb)));
+    const int row = int(m_paths.indexOf(path));
+    if (row >= 0) {
+        const QModelIndex idx = index(row);
+        emit dataChanged(idx, idx, {Qt::DecorationRole});
+    }
+}
+
+}  // namespace janus::ui

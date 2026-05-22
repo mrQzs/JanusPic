@@ -7,6 +7,8 @@ set(_sources
     src/ImageView.h
     src/ThumbnailLoader.cpp
     src/ThumbnailLoader.h
+    src/ThumbnailModel.cpp
+    src/ThumbnailModel.h
     src/MainWindow.cpp
 )
 
