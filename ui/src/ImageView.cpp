@@ -3,6 +3,7 @@
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QImage>
+#include <QLabel>
 #include <QPainter>
 #include <QPixmap>
 #include <QResizeEvent>
@@ -26,11 +27,17 @@ ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
     setAlignment(Qt::AlignCenter);
     setBackgroundBrush(QColor(32, 32, 32));
     setFrameShape(QFrame::NoFrame);
+
+    m_placeholder = new QLabel(viewport());
+    m_placeholder->setAlignment(Qt::AlignCenter);
+    m_placeholder->setStyleSheet(QStringLiteral("color:#888; background:transparent; font-size:15px;"));
+    m_placeholder->hide();
 }
 
 ImageView::~ImageView() = default;
 
 void ImageView::setImage(const QImage& img) {
+    if (m_placeholder) m_placeholder->hide();
     m_item->setPixmap(QPixmap::fromImage(img));
     m_scene->setSceneRect(m_item->boundingRect());
     const QSize vp = viewport()->size();
@@ -43,6 +50,15 @@ void ImageView::setImage(const QImage& img) {
 void ImageView::clearImage() {
     m_item->setPixmap(QPixmap());
     m_scene->setSceneRect(QRectF());
+}
+
+void ImageView::setPlaceholder(const QString& text) {
+    clearImage();
+    if (!m_placeholder) return;
+    m_placeholder->setText(text);
+    m_placeholder->setGeometry(viewport()->rect());
+    m_placeholder->show();
+    m_placeholder->raise();
 }
 
 QSize ImageView::imageSize() const noexcept {
@@ -104,6 +120,8 @@ void ImageView::wheelEvent(QWheelEvent* e) {
 void ImageView::resizeEvent(QResizeEvent* e) {
     QGraphicsView::resizeEvent(e);
     if (m_mode == Mode::Fit) refit();
+    if (m_placeholder && m_placeholder->isVisible())
+        m_placeholder->setGeometry(viewport()->rect());
 }
 
 }  // namespace janus::ui

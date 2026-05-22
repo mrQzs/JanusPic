@@ -7,6 +7,7 @@
 class QGraphicsScene;
 class QGraphicsPixmapItem;
 class QImage;
+class QLabel;
 class QResizeEvent;
 class QWheelEvent;
 
@@ -21,6 +22,7 @@ public:
 
     void setImage(const QImage& img);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
     void clearImage();
+    void setPlaceholder(const QString& text);   // 显示居中提示（如“加载中…”），清空当前图
 
     // IPyramidViewer
     QSize   imageSize() const noexcept override;
@@ -48,10 +50,11 @@ private:
     void zoomBy(qreal factor);        // 围绕视图中心相对缩放
     void refit();                     // fitInView + 同步 m_scale
 
-    QGraphicsScene*      m_scene = nullptr;
-    QGraphicsPixmapItem* m_item  = nullptr;
-    Mode                 m_mode  = Mode::Fit;
-    qreal                m_scale = 1.0;
+    QGraphicsScene*      m_scene       = nullptr;
+    QGraphicsPixmapItem* m_item        = nullptr;
+    QLabel*              m_placeholder = nullptr;
+    Mode                 m_mode        = Mode::Fit;
+    qreal                m_scale       = 1.0;
 
     static constexpr qreal kMin  = 0.02;
     static constexpr qreal kMax  = 64.0;
