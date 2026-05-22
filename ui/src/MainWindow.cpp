@@ -362,6 +362,8 @@ void MainWindow::wireBusSubscriptions() {
     };
     bus->subscribe(QString::fromUtf8(janus::core::topics::kDocumentOpened),
                    forward(QString::fromUtf8(janus::core::topics::kDocumentOpened)));
+    bus->subscribe(QString::fromUtf8(janus::core::topics::kDocumentLoading),
+                   forward(QString::fromUtf8(janus::core::topics::kDocumentLoading)));
     bus->subscribe(QString::fromUtf8(janus::core::topics::kDocumentClosed),
                    forward(QString::fromUtf8(janus::core::topics::kDocumentClosed)));
     bus->subscribe(QString::fromUtf8(janus::core::topics::kDocumentError),
@@ -404,6 +406,22 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         updateStatus();
         syncThumbnails();
         setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
+        // 预读相邻帧，使后续 ←/→ 翻页瞬间显示
+        if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
+            const QStringList all = nav->entries();
+            const int n = all.size();
+            if (n > 1) {
+                const int idx = nav->index();
+                QStringList around{all.at((idx - 1 + n) % n), all.at((idx + 1) % n)};
+                around.removeAll(path);
+                around.removeDuplicates();
+                if (m_ctx->document()) m_ctx->document()->prefetch(around);
+            }
+        }
+    } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {
+        const QString path = payload.value(QStringLiteral("path")).toString();
+        m_view->setPlaceholder(QStringLiteral("加载中…"));
+        statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
         m_view->clearImage();
         setWindowTitle(QStringLiteral("JanusPic"));
