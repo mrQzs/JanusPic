@@ -56,11 +56,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     m_thumbView->setWrapping(false);
     m_thumbView->setMovement(QListView::Static);
     m_thumbView->setIconSize(QSize(96, 96));
+    m_thumbView->setGridSize(QSize(104, 116));   // 固定格子，避免 IconMode 空 decoration 时尺寸塌缩
     m_thumbView->setFixedHeight(140);
     m_thumbView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_thumbView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_thumbView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_thumbView->setUniformItemSizes(true);
     connect(m_thumbView, &QListView::clicked, this, [this](const QModelIndex& idx) {
         if (idx.isValid()) openPath(m_thumbModel->pathAt(idx.row()));
     });

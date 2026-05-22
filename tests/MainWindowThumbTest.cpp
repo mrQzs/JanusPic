@@ -1,0 +1,79 @@
+// 回归：真实 MainWindow，走与 UI 相同的打开路径，确认缩略图条在“模型重置发生在
+// 窗口显示之后”时仍会重排并显示缩略图（曾因 setUniformItemSizes 缓存空尺寸而塌缩）。
+#include "janus/ui/MainWindow.h"
+
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+
+#include <QtTest>
+#include <QAbstractItemModel>
+#include <QApplication>
+#include <QDir>
+#include <QDockWidget>
+#include <QImage>
+#include <QListView>
+#include <QPixmap>
+#include <QTemporaryDir>
+
+using namespace janus;
+
+class MainWindowThumbTest : public QObject {
+    Q_OBJECT
+private slots:
+    void thumbnailStripLaysOutAndLoads();
+};
+
+void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    QStringList paths;
+    for (int i = 0; i < 3; ++i) {
+        QImage src(200, 150, QImage::Format_RGB32);
+        src.fill(QColor(220, 0, 200));
+        const QString p = dir.absoluteFilePath(QStringLiteral("p%1.png").arg(i));
+        QVERIFY(src.save(p, "PNG"));
+        paths << p;
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("MWThumbTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    QVERIFY(dock);
+    auto* view = qobject_cast<QListView*>(dock->widget());
+    QVERIFY(view);
+    QAbstractItemModel* model = view->model();
+    QVERIFY(model);
+
+    // 打开发生在窗口显示之后：document.open -> document.opened(queued) -> onDocumentEvent -> syncThumbnails
+    ctx.navigator()->setCurrent(paths.first());
+    QVERIFY(ctx.document()->open(paths.first()));
+
+    QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() > 0, 3000);
+    QCOMPARE(model->rowCount(), 3);
+
+    // 回归核心：重置后 item 必须有几何（塌缩 bug 时 visualRect 为空）。
+    const QModelIndex i0 = model->index(0, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(view->visualRect(i0).width() > 0, 2000);
+    QVERIFY(view->visualRect(i0).height() > 0);
+
+    // 缩略图能异步加载产出像素。
+    QTRY_VERIFY_WITH_TIMEOUT(!model->data(i0, Qt::DecorationRole).value<QPixmap>().isNull(), 5000);
+}
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    MainWindowThumbTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+#include "MainWindowThumbTest.moc"

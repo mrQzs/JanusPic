@@ -1,5 +1,5 @@
-# Qt Test 单元测试（纯逻辑）。测试 exe 输出到 bin/<config>，与 windeployqt
-# 部署的 Qt DLL 及 janus-*.dll 同目录，故全量构建后可直接 ctest。
+# Qt Test 单元测试。测试 exe 输出到 bin/<config>，与 windeployqt 部署的 Qt DLL
+# 及 janus-*.dll 同目录，故全量构建后可直接 ctest。
 add_executable(tDirectoryNavigator DirectoryNavigatorTest.cpp)
 target_link_libraries(tDirectoryNavigator PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
@@ -10,9 +10,12 @@ target_link_libraries(tRecentFiles PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME RecentFiles COMMAND tRecentFiles)
 
-# Qt6Test(d).dll lives in Qt's bin and is NOT deployed by the app's windeployqt
-# (JanusPic.exe doesn't link Qt Test). Prepend Qt's bin to each test's PATH so
-# ctest can launch the executables even when Qt isn't on the system PATH and the
-# app hasn't been deployed — making the test target self-contained (e.g. CI).
-set_tests_properties(DirectoryNavigator RecentFiles PROPERTIES
+# 端到端：真实 MainWindow，回归“缩略图条重置后必须重排并显示”。
+add_executable(tMainWindowThumb MainWindowThumbTest.cpp)
+target_link_libraries(tMainWindowThumb PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowThumb COMMAND tMainWindowThumb)
+
+# Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
+set_tests_properties(DirectoryNavigator RecentFiles MainWindowThumb PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
