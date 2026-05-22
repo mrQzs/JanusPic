@@ -2,6 +2,7 @@
 
 #include "ImageView.h"
 #include "ThumbnailModel.h"
+#include "MemorySettingsDialog.h"
 
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
@@ -133,15 +134,20 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     rebuildRecentMenu();
     wireBusSubscriptions();
     wireCommandRegistry();
+    applyMemoryBudgetFromConfig();
 }
 
 MainWindow::~MainWindow() = default;
 
 void MainWindow::buildMenus() {
-    m_fileMenu   = menuBar()->addMenu(QStringLiteral("文件(&F)"));
-    m_viewMenu   = menuBar()->addMenu(QStringLiteral("视图(&V)"));
-    m_pluginMenu = menuBar()->addMenu(QStringLiteral("插件(&P)"));
-    m_helpMenu   = menuBar()->addMenu(QStringLiteral("帮助(&H)"));
+    m_fileMenu     = menuBar()->addMenu(QStringLiteral("文件(&F)"));
+    m_viewMenu     = menuBar()->addMenu(QStringLiteral("视图(&V)"));
+    m_pluginMenu   = menuBar()->addMenu(QStringLiteral("插件(&P)"));
+    m_settingsMenu = menuBar()->addMenu(QStringLiteral("设置(&S)"));
+    m_helpMenu     = menuBar()->addMenu(QStringLiteral("帮助(&H)"));
+
+    auto* memAct = m_settingsMenu->addAction(QStringLiteral("内存优化设置..."));
+    connect(memAct, &QAction::triggered, this, &MainWindow::onMemorySettings);
 
     m_anchorMenus.insert(QStringLiteral("main_menu/file"),    m_fileMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/view"),    m_viewMenu);
@@ -347,6 +353,29 @@ void MainWindow::onActionAbout() {
     QMessageBox::about(this, QStringLiteral("关于 JanusPic"),
                        QStringLiteral("JanusPic Viewer v2.0 — 微内核 + 插件化\n"
                                       "Qt %1").arg(QT_VERSION_STR));
+}
+
+void MainWindow::applyMemoryBudgetFromConfig() {
+    if (!m_ctx || !m_ctx->config() || !m_ctx->document()) return;
+    const int mb = m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt();
+    const int mp = m_ctx->config()->get(QStringLiteral("memory/maxFrameMP"), 32).toInt();
+    m_ctx->document()->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+}
+
+void MainWindow::onMemorySettings() {
+    if (!m_ctx || !m_ctx->config()) return;
+    auto* cfg = m_ctx->config();
+    MemorySettingsDialog dlg(this);
+    dlg.setValues(cfg->get(QStringLiteral("memory/preset"), QStringLiteral("balanced")).toString(),
+                  cfg->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt(),
+                  cfg->get(QStringLiteral("memory/maxFrameMP"), 32).toInt());
+    if (dlg.exec() == QDialog::Accepted) {
+        cfg->set(QStringLiteral("memory/preset"), dlg.preset());
+        cfg->set(QStringLiteral("memory/cacheBudgetMB"), dlg.budgetMB());
+        cfg->set(QStringLiteral("memory/maxFrameMP"), dlg.maxMP());
+        cfg->sync();
+        applyMemoryBudgetFromConfig();
+    }
 }
 
 void MainWindow::wireBusSubscriptions() {

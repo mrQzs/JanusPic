@@ -35,6 +35,7 @@ private slots:
     void onActionOpenFolder();
     void onActionFullScreen();
     void onActionAbout();
+    void onMemorySettings();
 
     void onNavNext();
     void onNavPrev();
@@ -53,6 +54,7 @@ private:
     void openCurrent();                   // open navigator()->currentPath()
     void updateStatus();
     void rebuildRecentMenu();
+    void applyMemoryBudgetFromConfig();
     void syncThumbnails();
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
@@ -65,6 +67,7 @@ private:
     QMenu*                                    m_recentMenu = nullptr;
     QMenu*                                    m_viewMenu   = nullptr;
     QMenu*                                    m_pluginMenu = nullptr;
+    QMenu*                                    m_settingsMenu = nullptr;
     QMenu*                                    m_helpMenu   = nullptr;
     QHash<QString, QMenu*>                    m_anchorMenus;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
