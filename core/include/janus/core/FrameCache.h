@@ -42,6 +42,12 @@ public:
         m_cache.clear();
     }
 
+    void setBudget(qint64 maxBytes, qint64 maxEntryBytes) {
+        QMutexLocker lock(&m_mutex);
+        m_cache.setMaxCost(int(std::max<qint64>(1, maxBytes / 1024)));   // 调整即触发必要淘汰
+        m_maxEntryKb = int(std::max<qint64>(1, maxEntryBytes / 1024));
+    }
+
 private:
     mutable QMutex          m_mutex;
     QCache<QString, QImage> m_cache;

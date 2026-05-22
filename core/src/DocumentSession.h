@@ -27,6 +27,7 @@ public:
     QString currentPath() const override { return m_currentPath; }
     QImage  currentImage() const override { return m_currentImage; }
     void    prefetch(const QStringList& paths) override;
+    void    setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) override;
 
 private:
     void   requestDecode(const QString& path);                  // 缓存/在飞去重后提交 worker

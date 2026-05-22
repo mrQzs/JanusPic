@@ -21,6 +21,9 @@ public:
 
     // 后台预解码给定路径到帧缓存（不改变当前文档、不发事件）。追加式保持 ABI。
     virtual void    prefetch(const QStringList& paths) = 0;
+
+    // 运行时调整预读缓存预算（总字节 / 单帧上限字节）。追加式保持 ABI。
+    virtual void    setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.

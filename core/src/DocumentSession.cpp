@@ -79,6 +79,10 @@ void DocumentSession::prefetch(const QStringList& paths) {
     for (const QString& p : paths) requestDecode(p);
 }
 
+void DocumentSession::setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) {
+    m_cache.setBudget(maxBytes, maxEntryBytes);
+}
+
 void DocumentSession::close() {
     if (!isOpen()) return;
     m_currentPath.clear();

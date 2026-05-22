@@ -12,6 +12,7 @@ private slots:
     void putGetContainsClear();
     void evictsByByteCap();
     void skipsOversizedFrame();
+    void setBudgetAdjustsLive();
 };
 
 void FrameCacheTest::putGetContainsClear() {
@@ -54,6 +55,26 @@ void FrameCacheTest::skipsOversizedFrame() {
     small.fill(Qt::green);
     c.put(QStringLiteral("small"), small);
     QVERIFY(c.contains(QStringLiteral("small")));
+}
+
+void FrameCacheTest::setBudgetAdjustsLive() {
+    FrameCache c(256LL * 1024 * 1024, 128LL * 1024 * 1024);
+    QImage im(320, 320, QImage::Format_ARGB32);   // ~0.4MB
+    im.fill(Qt::blue);
+    for (int i = 0; i < 5; ++i) c.put(QString::number(i), im);
+
+    int present = 0;
+    for (int i = 0; i < 5; ++i) if (c.contains(QString::number(i))) ++present;
+    QCOMPARE(present, 5);                       // 256MB 容得下 5 张
+
+    c.setBudget(1024 * 1024, 128LL * 1024 * 1024);   // 总预算降到 1MB -> 触发淘汰
+    present = 0;
+    for (int i = 0; i < 5; ++i) if (c.contains(QString::number(i))) ++present;
+    QVERIFY(present < 5);
+
+    c.setBudget(256LL * 1024 * 1024, 256 * 1024);     // 单图上限 256KB
+    c.put(QStringLiteral("big"), im);                 // ~0.4MB > 256KB -> 不缓存
+    QVERIFY(!c.contains(QStringLiteral("big")));
 }
 
 int main(int argc, char** argv) {
