@@ -12,38 +12,71 @@ namespace { constexpr auto kLogCat = "janus.core.document"; }
 DocumentSession::DocumentSession(IImageSourceRegistry*     registry,
                                  janus::plugin::IEventBus* bus,
                                  janus::base::ILogger*     logger)
-    : m_registry(registry), m_bus(bus), m_logger(logger) {}
+    : m_registry(registry), m_bus(bus), m_logger(logger) {
+    m_pool.setMaxThreadCount(2);   // 当前图 + 预读
+}
+
+DocumentSession::~DocumentSession() {
+    m_pool.clear();
+    m_pool.waitForDone();
+}
+
+QImage DocumentSession::decode(const QString& path) const {
+    if (!m_registry) return {};
+    auto stream = m_registry->open(path);
+    if (!stream) return {};
+    return stream->readFrame(0);
+}
+
+void DocumentSession::requestDecode(const QString& path) {
+    if (path.isEmpty()) return;
+    if (m_cache.contains(path) || m_inFlight.contains(path)) return;
+    m_inFlight.insert(path);
+    const QString p = path;
+    m_pool.start([this, p]() {
+        const QImage img = decode(p);
+        QMetaObject::invokeMethod(this, [this, p, img]() { onFrameReady(p, img); },
+                                  Qt::QueuedConnection);
+    });
+}
+
+void DocumentSession::onFrameReady(const QString& path, const QImage& img) {
+    m_inFlight.remove(path);
+    if (!img.isNull()) m_cache.put(path, img);
+
+    if (path != m_currentPath) return;   // 预读 / 陈旧结果：静默
+
+    if (img.isNull()) {
+        if (m_logger) m_logger->warn(kLogCat, QStringLiteral("decode failed: %1").arg(path));
+        if (m_bus)
+            m_bus->publish(topics::kDocumentError,
+                           {{QStringLiteral("path"), path},
+                            {QStringLiteral("message"), QStringLiteral("decode failed")}});
+        return;
+    }
+    m_currentImage = img;
+    if (m_logger) m_logger->info(kLogCat, QStringLiteral("opened %1").arg(path));
+    if (m_bus) m_bus->publish(topics::kDocumentOpened, {{QStringLiteral("path"), path}});
+}
 
 bool DocumentSession::open(const QString& filePath) {
-    if (!m_registry) return false;
+    if (filePath.isEmpty() || !m_registry) return false;
+    m_currentPath = filePath;
 
-    auto stream = m_registry->open(filePath);
-    if (!stream) {
-        if (m_logger) m_logger->warn(kLogCat, QStringLiteral("no source for %1").arg(filePath));
-        if (m_bus) {
-            QVariantMap p{{QStringLiteral("path"), filePath},
-                          {QStringLiteral("message"), QStringLiteral("no compatible image source")}};
-            m_bus->publish(topics::kDocumentError, p);
-        }
-        return false;
+    if (const QImage cached = m_cache.get(filePath); !cached.isNull()) {
+        m_currentImage = cached;
+        if (m_bus) m_bus->publish(topics::kDocumentOpened, {{QStringLiteral("path"), filePath}});
+        return true;
     }
-    QImage img = stream->readFrame(0);
-    if (img.isNull()) {
-        if (m_logger) m_logger->warn(kLogCat, QStringLiteral("decode failed: %1").arg(filePath));
-        if (m_bus) {
-            QVariantMap p{{QStringLiteral("path"), filePath},
-                          {QStringLiteral("message"), QStringLiteral("decode failed")}};
-            m_bus->publish(topics::kDocumentError, p);
-        }
-        return false;
-    }
-    m_currentPath  = filePath;
-    m_currentImage = std::move(img);
-    if (m_logger) m_logger->info(kLogCat, QStringLiteral("opened %1").arg(filePath));
-    if (m_bus) {
-        m_bus->publish(topics::kDocumentOpened, {{QStringLiteral("path"), filePath}});
-    }
+
+    m_currentImage = QImage();
+    if (m_bus) m_bus->publish(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
+    requestDecode(filePath);
     return true;
+}
+
+void DocumentSession::prefetch(const QStringList& paths) {
+    for (const QString& p : paths) requestDecode(p);
 }
 
 void DocumentSession::close() {

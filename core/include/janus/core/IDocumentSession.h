@@ -4,6 +4,7 @@
 
 #include <QImage>
 #include <QString>
+#include <QStringList>
 
 namespace janus::core {
 
@@ -17,13 +18,17 @@ public:
     virtual bool    isOpen() const noexcept = 0;
     virtual QString currentPath() const = 0;
     virtual QImage  currentImage() const = 0;
+
+    // 后台预解码给定路径到帧缓存（不改变当前文档、不发事件）。追加式保持 ABI。
+    virtual void    prefetch(const QStringList& paths) = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.
 namespace topics {
-inline constexpr auto kDocumentOpened = "document.opened";   // payload: {"path": QString}
-inline constexpr auto kDocumentClosed = "document.closed";
-inline constexpr auto kDocumentError  = "document.error";    // payload: {"path": QString, "message": QString}
+inline constexpr auto kDocumentOpened  = "document.opened";   // payload: {"path": QString}
+inline constexpr auto kDocumentLoading = "document.loading";  // payload: {"path": QString}
+inline constexpr auto kDocumentClosed  = "document.closed";
+inline constexpr auto kDocumentError   = "document.error";    // payload: {"path": QString, "message": QString}
 }  // namespace topics
 
 }  // namespace janus::core
