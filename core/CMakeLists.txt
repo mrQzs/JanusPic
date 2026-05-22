@@ -5,6 +5,7 @@ set(_public_headers
     include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
     include/janus/core/RecentFiles.h
+    include/janus/core/FrameCache.h
     include/janus/core/CoreContext.h
 )
 

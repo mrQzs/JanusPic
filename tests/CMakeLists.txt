@@ -10,6 +10,10 @@ target_link_libraries(tRecentFiles PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME RecentFiles COMMAND tRecentFiles)
 
+add_executable(tFrameCache FrameCacheTest.cpp)
+target_link_libraries(tFrameCache PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+add_test(NAME FrameCache COMMAND tFrameCache)
+
 # 端到端：真实 MainWindow，回归“缩略图条重置后必须重排并显示”。
 add_executable(tMainWindowThumb MainWindowThumbTest.cpp)
 target_link_libraries(tMainWindowThumb PRIVATE
@@ -17,7 +21,7 @@ target_link_libraries(tMainWindowThumb PRIVATE
 add_test(NAME MainWindowThumb COMMAND tMainWindowThumb)
 
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
-set_tests_properties(DirectoryNavigator RecentFiles PROPERTIES
+set_tests_properties(DirectoryNavigator RecentFiles FrameCache PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
 # MainWindowThumb 构造 QApplication + show()，用 offscreen 平台让无显示器的 CI 也能跑。
