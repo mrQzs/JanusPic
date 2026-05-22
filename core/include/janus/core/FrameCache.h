@@ -9,12 +9,14 @@
 
 namespace janus::core {
 
-// 线程安全的解码帧 LRU 缓存，按字节封顶（cost 以 KB 计）。Header-only：
-// core 内部与测试各自内联使用，无需导出符号。
+// 线程安全的解码帧 LRU 缓存：按总字节封顶；单帧超过 maxEntryBytes 不缓存
+// （巨图靠异步加载，不让其占满缓存）。Header-only。
 class FrameCache {
 public:
-    explicit FrameCache(qint64 maxBytes = 512LL * 1024 * 1024)
-        : m_cache(int(std::max<qint64>(1, maxBytes / 1024))) {}
+    explicit FrameCache(qint64 maxBytes      = 256LL * 1024 * 1024,
+                        qint64 maxEntryBytes = 128LL * 1024 * 1024)   // ~32MP
+        : m_cache(int(std::max<qint64>(1, maxBytes / 1024))),
+          m_maxEntryKb(int(std::max<qint64>(1, maxEntryBytes / 1024))) {}
 
     QImage get(const QString& path) const {
         QMutexLocker lock(&m_mutex);
@@ -30,6 +32,7 @@ public:
     void put(const QString& path, const QImage& img) {
         if (img.isNull()) return;
         const int costKb = int(std::max<qsizetype>(1, img.sizeInBytes() / 1024));
+        if (costKb > m_maxEntryKb) return;   // 单帧过大：不缓存，避免巨图占满缓存
         QMutexLocker lock(&m_mutex);
         m_cache.insert(path, new QImage(img), costKb);
     }
@@ -42,6 +45,7 @@ public:
 private:
     mutable QMutex          m_mutex;
     QCache<QString, QImage> m_cache;
+    int                     m_maxEntryKb;
 };
 
 }  // namespace janus::core

@@ -11,6 +11,7 @@ class FrameCacheTest : public QObject {
 private slots:
     void putGetContainsClear();
     void evictsByByteCap();
+    void skipsOversizedFrame();
 };
 
 void FrameCacheTest::putGetContainsClear() {
@@ -40,6 +41,19 @@ void FrameCacheTest::evictsByByteCap() {
         if (c.contains(QString::number(i))) ++present;
     QVERIFY(present < 10);   // 触发淘汰
     QVERIFY(present >= 1);
+}
+
+void FrameCacheTest::skipsOversizedFrame() {
+    FrameCache c(256LL * 1024 * 1024, 1024 * 1024);   // 单帧上限 1MB
+    QImage big(800, 800, QImage::Format_ARGB32);      // ~2.56MB > 1MB
+    big.fill(Qt::green);
+    c.put(QStringLiteral("big"), big);
+    QVERIFY(!c.contains(QStringLiteral("big")));       // 过大未缓存
+
+    QImage small(100, 100, QImage::Format_ARGB32);     // ~40KB
+    small.fill(Qt::green);
+    c.put(QStringLiteral("small"), small);
+    QVERIFY(c.contains(QStringLiteral("small")));
 }
 
 int main(int argc, char** argv) {
