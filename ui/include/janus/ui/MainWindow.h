@@ -9,6 +9,8 @@
 #include <memory>
 
 class QMenu;
+class QDockWidget;
+class QListView;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
 namespace janus::plugin { struct Command; }
@@ -16,6 +18,7 @@ namespace janus::plugin { struct Command; }
 namespace janus::ui {
 
 class ImageView;
+class ThumbnailModel;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -50,10 +53,14 @@ private:
     void openCurrent();                   // open navigator()->currentPath()
     void updateStatus();
     void rebuildRecentMenu();
+    void syncThumbnails();
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
     janus::core::ICoreContext*                m_ctx        = nullptr;
     ImageView*                                m_view       = nullptr;
+    QDockWidget*                              m_thumbDock  = nullptr;
+    QListView*                                m_thumbView  = nullptr;
+    ThumbnailModel*                           m_thumbModel = nullptr;
     QMenu*                                    m_fileMenu   = nullptr;
     QMenu*                                    m_recentMenu = nullptr;
     QMenu*                                    m_viewMenu   = nullptr;

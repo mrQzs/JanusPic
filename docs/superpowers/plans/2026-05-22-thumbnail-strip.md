@@ -475,10 +475,10 @@ class QDockWidget;
 
     m_thumbDock = new QDockWidget(QStringLiteral("缩略图栏"), this);
     m_thumbDock->setObjectName(QStringLiteral("thumbnailDock"));
-    m_thumbDock->setAllowedAreas(Qt::BottomDockArea | Qt::TopDockArea);
+    m_thumbDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
     m_thumbDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
     m_thumbDock->setWidget(m_thumbView);
-    addDockWidget(Qt::BottomDockArea, m_thumbDock);
+    addDockWidget(Qt::BottomDockWidgetArea, m_thumbDock);
 
     const bool thumbVisible = (m_ctx && m_ctx->config())
         ? m_ctx->config()->get(QStringLiteral("ui/thumbStripVisible"), true).toBool()

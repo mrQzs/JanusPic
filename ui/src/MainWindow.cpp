@@ -1,22 +1,26 @@
 #include "janus/ui/MainWindow.h"
 
 #include "ImageView.h"
+#include "ThumbnailModel.h"
 
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/RecentFiles.h"
+#include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 
 #include <QAction>
+#include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QImage>
 #include <QKeySequence>
+#include <QListView>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -42,6 +46,40 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
 
     if (m_ctx && m_ctx->config())
         m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 5);
+
+    // 底部缩略图条
+    m_thumbModel = new ThumbnailModel(m_ctx ? m_ctx->imageSources() : nullptr, this);
+    m_thumbView  = new QListView(this);
+    m_thumbView->setModel(m_thumbModel);
+    m_thumbView->setViewMode(QListView::IconMode);
+    m_thumbView->setFlow(QListView::LeftToRight);
+    m_thumbView->setWrapping(false);
+    m_thumbView->setMovement(QListView::Static);
+    m_thumbView->setIconSize(QSize(96, 96));
+    m_thumbView->setFixedHeight(140);
+    m_thumbView->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_thumbView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_thumbView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_thumbView->setUniformItemSizes(true);
+    connect(m_thumbView, &QListView::clicked, this, [this](const QModelIndex& idx) {
+        if (idx.isValid()) openPath(m_thumbModel->pathAt(idx.row()));
+    });
+
+    m_thumbDock = new QDockWidget(QStringLiteral("缩略图栏"), this);
+    m_thumbDock->setObjectName(QStringLiteral("thumbnailDock"));
+    m_thumbDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
+    m_thumbDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+    m_thumbDock->setWidget(m_thumbView);
+    addDockWidget(Qt::BottomDockWidgetArea, m_thumbDock);
+
+    const bool thumbVisible = (m_ctx && m_ctx->config())
+        ? m_ctx->config()->get(QStringLiteral("ui/thumbStripVisible"), true).toBool()
+        : true;
+    m_thumbDock->setVisible(thumbVisible);
+    connect(m_thumbDock, &QDockWidget::visibilityChanged, this, [this](bool v) {
+        if (m_ctx && m_ctx->config())
+            m_ctx->config()->set(QStringLiteral("ui/thumbStripVisible"), v);
+    });
 
     buildMenus();
     rebuildRecentMenu();
@@ -117,6 +155,15 @@ void MainWindow::buildMenus() {
     lastAct->setShortcut(QKeySequence(Qt::Key_End));
     connect(lastAct, &QAction::triggered, this, &MainWindow::onNavLast);
     addAction(lastAct);
+
+    m_viewMenu->addSeparator();
+    if (m_thumbDock) {
+        QAction* toggleThumb = m_thumbDock->toggleViewAction();
+        toggleThumb->setText(QStringLiteral("缩略图栏(&T)"));
+        toggleThumb->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
+        m_viewMenu->addAction(toggleThumb);
+        addAction(toggleThumb);
+    }
 
     m_viewMenu->addSeparator();
     auto* fsAct = m_viewMenu->addAction(QStringLiteral("全屏"));
@@ -307,6 +354,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }
         m_zoom = m_view->zoom();
         updateStatus();
+        syncThumbnails();
         setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
         m_view->clearImage();
@@ -335,6 +383,18 @@ void MainWindow::updateStatus() {
         ? QStringLiteral("第 %1/%2").arg(idx + 1).arg(cnt) : QString();
     statusBar()->showMessage(QStringLiteral("%1 — %2×%3 — %4 — %5%")
         .arg(name).arg(img.width()).arg(img.height()).arg(pos).arg(qRound(m_zoom * 100)));
+}
+
+void MainWindow::syncThumbnails() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!nav || !m_thumbModel || !m_thumbView) return;
+    m_thumbModel->setPaths(nav->entries());
+    const int idx = nav->index();
+    if (idx >= 0 && idx < m_thumbModel->rowCount()) {
+        const QModelIndex mi = m_thumbModel->index(idx);
+        m_thumbView->setCurrentIndex(mi);
+        m_thumbView->scrollTo(mi, QAbstractItemView::PositionAtCenter);
+    }
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
