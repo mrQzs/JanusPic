@@ -29,6 +29,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPointer>
+#include <QSignalBlocker>
 #include <QStatusBar>
 #include <QStringList>
 #include <QVariantMap>
@@ -135,6 +136,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     wireBusSubscriptions();
     wireCommandRegistry();
     applyMemoryBudgetFromConfig();
+    applyOverlayFromConfig();
 }
 
 MainWindow::~MainWindow() = default;
@@ -218,6 +220,12 @@ void MainWindow::buildMenus() {
         m_viewMenu->addAction(toggleThumb);
         addAction(toggleThumb);
     }
+
+    m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
+    m_overlayAct->setCheckable(true);
+    m_overlayAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
+    connect(m_overlayAct, &QAction::toggled, this, &MainWindow::onOverlayToggled);
+    addAction(m_overlayAct);   // 全屏隐藏菜单时快捷键仍生效
 
     m_viewMenu->addSeparator();
     auto* fsAct = m_viewMenu->addAction(QStringLiteral("全屏"));
@@ -360,6 +368,24 @@ void MainWindow::applyMemoryBudgetFromConfig() {
     const int mb = m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt();
     const int mp = m_ctx->config()->get(QStringLiteral("memory/maxFrameMP"), 32).toInt();
     m_ctx->document()->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+}
+
+void MainWindow::applyOverlayFromConfig() {
+    if (!m_view || !m_overlayAct) return;
+    bool enabled = true;
+    if (m_ctx && m_ctx->config())
+        enabled = m_ctx->config()->get(QStringLiteral("ui/overlayEnabled"), true).toBool();
+    QSignalBlocker block(m_overlayAct);
+    m_overlayAct->setChecked(enabled);
+    m_view->setOverlayEnabled(enabled);
+}
+
+void MainWindow::onOverlayToggled(bool on) {
+    if (m_view) m_view->setOverlayEnabled(on);
+    if (m_ctx && m_ctx->config()) {
+        m_ctx->config()->set(QStringLiteral("ui/overlayEnabled"), on);
+        m_ctx->config()->sync();
+    }
 }
 
 void MainWindow::onMemorySettings() {

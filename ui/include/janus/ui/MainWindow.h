@@ -36,6 +36,7 @@ private slots:
     void onActionFullScreen();
     void onActionAbout();
     void onMemorySettings();
+    void onOverlayToggled(bool on);
 
     void onNavNext();
     void onNavPrev();
@@ -55,6 +56,7 @@ private:
     void updateStatus();
     void rebuildRecentMenu();
     void applyMemoryBudgetFromConfig();
+    void applyOverlayFromConfig();
     void syncThumbnails();
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
@@ -69,6 +71,7 @@ private:
     QMenu*                                    m_pluginMenu = nullptr;
     QMenu*                                    m_settingsMenu = nullptr;
     QMenu*                                    m_helpMenu   = nullptr;
+    QAction*                                  m_overlayAct = nullptr;
     QHash<QString, QMenu*>                    m_anchorMenus;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;
