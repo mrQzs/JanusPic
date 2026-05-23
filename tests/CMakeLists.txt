@@ -34,10 +34,16 @@ target_include_directories(tAerialOverlay PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tAerialOverlay PRIVATE Qt6::Widgets Qt6::Test)
 add_test(NAME AerialOverlay COMMAND tAerialOverlay)
 
+# 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
+add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
+target_link_libraries(tAerialOverlayE2E PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME AerialOverlayE2E COMMAND tAerialOverlayE2E)
+
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
 set_tests_properties(DirectoryNavigator RecentFiles FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
-# MainWindowThumb / AerialOverlay 构造 QApplication，用 offscreen 平台让无显示器的 CI 也能跑。
-set_tests_properties(MainWindowThumb AerialOverlay PROPERTIES
+# 构造 QApplication 的测试用 offscreen 平台。
+set_tests_properties(MainWindowThumb AerialOverlay AerialOverlayE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
