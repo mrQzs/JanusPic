@@ -19,6 +19,7 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QImage>
 #include <QKeySequence>
 #include <QListView>
@@ -32,6 +33,7 @@
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantMap>
 
 namespace {
@@ -137,6 +139,17 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     wireCommandRegistry();
     applyMemoryBudgetFromConfig();
     applyOverlayFromConfig();
+
+    // 当前目录文件监控：外部增删/重命名后自动 refresh navigator + 缩略图条。
+    // 多次 directoryChanged 防抖合并（保存图片常会连续触发）。
+    m_dirWatcher = new QFileSystemWatcher(this);
+    m_dirRefreshTimer = new QTimer(this);
+    m_dirRefreshTimer->setSingleShot(true);
+    m_dirRefreshTimer->setInterval(200);
+    connect(m_dirWatcher, &QFileSystemWatcher::directoryChanged,
+            m_dirRefreshTimer, qOverload<>(&QTimer::start));
+    connect(m_dirRefreshTimer, &QTimer::timeout,
+            this, &MainWindow::onDirectoryChanged);
 }
 
 MainWindow::~MainWindow() = default;
@@ -297,12 +310,13 @@ void MainWindow::rebuildRecentMenu() {
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty() || !m_ctx) return;
     // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
-    // 最近文件 / 非图片 seed 被 navigator 的“回退首张”策略静默打开成另一张图。
+    // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
     if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);
     auto* doc = m_ctx->document();
     if (doc && !doc->open(path))
         QMessageBox::warning(this, QStringLiteral("打开失败"),
                              QStringLiteral("无法打开: %1").arg(path));
+    watchCurrentDir();
 }
 
 void MainWindow::openCurrent() {
@@ -314,6 +328,41 @@ void MainWindow::openCurrent() {
     if (!doc->open(path))
         QMessageBox::warning(this, QStringLiteral("打开失败"),
                              QStringLiteral("无法解码: %1").arg(path));
+    watchCurrentDir();
+}
+
+void MainWindow::watchCurrentDir() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!nav || !m_dirWatcher) return;
+    const QString path = nav->currentPath();
+    if (path.isEmpty()) return;
+    const QString dir = QFileInfo(path).absolutePath();
+    if (dir.isEmpty() || dir == m_watchedDir) return;
+    if (!m_watchedDir.isEmpty()) m_dirWatcher->removePath(m_watchedDir);
+    m_watchedDir = dir;
+    m_dirWatcher->addPath(dir);
+}
+
+void MainWindow::onDirectoryChanged() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!nav) return;
+    const bool stillThere = nav->refresh();
+    syncThumbnails();
+    if (m_ctx && m_ctx->eventBus())
+        m_ctx->eventBus()->publish(QString::fromUtf8(janus::core::topics::kDirectoryChanged), {});
+
+    if (stillThere) {
+        updateStatus();   // N/M 计数可能变了
+        return;
+    }
+    if (nav->count() == 0) {
+        if (m_view) m_view->setPlaceholder(QStringLiteral("当前文件已删除，目录已空"));
+        if (auto* doc = m_ctx ? m_ctx->document() : nullptr) doc->close();
+        statusBar()->showMessage(QStringLiteral("当前文件已删除，目录已空"));
+    } else {
+        // refresh 已把 index 钳到原位置（邻居）→ 异步打开它
+        openCurrent();
+    }
 }
 
 void MainWindow::onActionOpen() {
@@ -483,7 +532,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         statusBar()->showMessage(QStringLiteral("就绪"));
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         const QString message = payload.value(QStringLiteral("message")).toString();
-        m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在“加载中…”
+        m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在"加载中…"
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }
 }

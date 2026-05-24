@@ -32,6 +32,9 @@ inline constexpr auto kDocumentOpened  = "document.opened";   // payload: {"path
 inline constexpr auto kDocumentLoading = "document.loading";  // payload: {"path": QString}
 inline constexpr auto kDocumentClosed  = "document.closed";
 inline constexpr auto kDocumentError   = "document.error";    // payload: {"path": QString, "message": QString}
+
+// 当前浏览目录的内容发生变化（外部增删/重命名后 UI 已 refresh）。空 payload。
+inline constexpr auto kDirectoryChanged = "directory.changed";
 }  // namespace topics
 
 }  // namespace janus::core

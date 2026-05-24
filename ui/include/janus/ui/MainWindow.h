@@ -11,6 +11,8 @@
 class QMenu;
 class QDockWidget;
 class QListView;
+class QFileSystemWatcher;
+class QTimer;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
 namespace janus::plugin { struct Command; }
@@ -37,6 +39,7 @@ private slots:
     void onActionAbout();
     void onMemorySettings();
     void onOverlayToggled(bool on);
+    void onDirectoryChanged();
 
     void onNavNext();
     void onNavPrev();
@@ -58,6 +61,7 @@ private:
     void applyMemoryBudgetFromConfig();
     void applyOverlayFromConfig();
     void syncThumbnails();
+    void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
     janus::core::ICoreContext*                m_ctx        = nullptr;
@@ -72,6 +76,9 @@ private:
     QMenu*                                    m_settingsMenu = nullptr;
     QMenu*                                    m_helpMenu   = nullptr;
     QAction*                                  m_overlayAct = nullptr;
+    QFileSystemWatcher*                       m_dirWatcher = nullptr;
+    QTimer*                                   m_dirRefreshTimer = nullptr;
+    QString                                   m_watchedDir;
     QHash<QString, QMenu*>                    m_anchorMenus;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;
