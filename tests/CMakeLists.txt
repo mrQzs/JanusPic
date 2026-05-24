@@ -40,10 +40,16 @@ target_link_libraries(tAerialOverlayE2E PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME AerialOverlayE2E COMMAND tAerialOverlayE2E)
 
+# 端到端：MainWindow 真实 QFileSystemWatcher 路径，覆盖外部增删/当前删除自动跳邻居。
+add_executable(tFileWatcherE2E FileWatcherE2ETest.cpp)
+target_link_libraries(tFileWatcherE2E PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME FileWatcherE2E COMMAND tFileWatcherE2E)
+
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
 set_tests_properties(DirectoryNavigator RecentFiles FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb AerialOverlay AerialOverlayE2E PROPERTIES
+set_tests_properties(MainWindowThumb AerialOverlay AerialOverlayE2E FileWatcherE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

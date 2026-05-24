@@ -316,7 +316,6 @@ void MainWindow::openPath(const QString& path) {
     if (doc && !doc->open(path))
         QMessageBox::warning(this, QStringLiteral("打开失败"),
                              QStringLiteral("无法打开: %1").arg(path));
-    watchCurrentDir();
 }
 
 void MainWindow::openCurrent() {
@@ -328,13 +327,12 @@ void MainWindow::openCurrent() {
     if (!doc->open(path))
         QMessageBox::warning(this, QStringLiteral("打开失败"),
                              QStringLiteral("无法解码: %1").arg(path));
-    watchCurrentDir();
 }
 
 void MainWindow::watchCurrentDir() {
-    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
-    if (!nav || !m_dirWatcher) return;
-    const QString path = nav->currentPath();
+    if (!m_dirWatcher) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const QString path = doc ? doc->currentPath() : QString();
     if (path.isEmpty()) return;
     const QString dir = QFileInfo(path).absolutePath();
     if (dir.isEmpty() || dir == m_watchedDir) return;
@@ -509,6 +507,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_zoom = m_view->zoom();
         updateStatus();
         syncThumbnails();
+        watchCurrentDir();   // 任何方式打开文档（菜单/DnD/插件/最近文件）都重新对齐目录监控
         setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
         // 预读相邻帧，使后续 ←/→ 翻页瞬间显示
         if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
