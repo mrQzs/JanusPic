@@ -34,6 +34,7 @@ private slots:
     void caseInsensitiveSeedMatch();
     void missingSeedFallsBackToFirst();
     void exposesEntriesInOrder();
+    void refreshTracksCurrentAndRescans();
 };
 
 void DirectoryNavigatorTest::scansSortsAndPages() {
@@ -155,6 +156,49 @@ void DirectoryNavigatorTest::exposesEntriesInOrder() {
     QCOMPARE(names, (QStringList{QStringLiteral("img1.png"),
                                  QStringLiteral("img2.png"),
                                  QStringLiteral("img10.png")}));
+}
+
+void DirectoryNavigatorTest::refreshTracksCurrentAndRescans() {
+    QTemporaryDir tmp; QDir dir(tmp.path());
+    touch(dir, "a.png"); touch(dir, "b.png"); touch(dir, "c.png");
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavRefresh"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("a.png")));
+    QCOMPARE(nav->count(), 3);
+
+    // 1) 删除非当前文件 b.png → refresh 应保留当前在 a.png、列表收缩
+    QVERIFY(QFile::remove(dir.absoluteFilePath("b.png")));
+    QVERIFY(nav->refresh());
+    QCOMPARE(nav->count(), 2);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
+    QCOMPARE(nav->index(), 0);
+
+    // 2) 新增文件 d.png → refresh 应纳入有序列表
+    touch(dir, "d.png");
+    QVERIFY(nav->refresh());
+    QCOMPARE(nav->count(), 3);
+    QStringList names;
+    for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
+    QCOMPARE(names, (QStringList{QStringLiteral("a.png"),
+                                 QStringLiteral("c.png"),
+                                 QStringLiteral("d.png")}));
+
+    // 3) 删除当前 a.png → refresh 应返回 false 且 index 落在原位置（仍指向第 0 项 c.png）
+    QVERIFY(QFile::remove(dir.absoluteFilePath("a.png")));
+    QVERIFY(!nav->refresh());
+    QCOMPARE(nav->count(), 2);
+    QCOMPARE(nav->index(), 0);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("c.png"));
+
+    // 4) 全删 → refresh 返回 false、count 0、index -1
+    QVERIFY(QFile::remove(dir.absoluteFilePath("c.png")));
+    QVERIFY(QFile::remove(dir.absoluteFilePath("d.png")));
+    QVERIFY(!nav->refresh());
+    QCOMPARE(nav->count(), 0);
+    QCOMPARE(nav->index(), -1);
 }
 
 int main(int argc, char** argv) {

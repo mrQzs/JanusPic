@@ -26,6 +26,10 @@ public:
 
     // --- appended (keep new methods below this line for ABI stability) ---
     virtual QStringList entries() const = 0;   // 有序绝对路径快照
+
+    // 重扫当前目录、保留游标在原 currentPath（已删除则取最近邻居 / clamp）。
+    // 返回原 currentPath 是否仍存在。空状态（count()==0）下返回 false 不变。
+    virtual bool refresh() = 0;
 };
 
 }  // namespace janus::core

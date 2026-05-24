@@ -21,6 +21,7 @@ public:
     int     index()       const override { return m_index; }
     int     count()       const override { return int(m_entries.size()); }
     QStringList entries() const override { return m_entries; }
+    bool    refresh()     override;
 
 private:
     void rescan(const QString& dirPath);

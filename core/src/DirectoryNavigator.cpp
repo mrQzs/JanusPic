@@ -100,4 +100,29 @@ QString DirectoryNavigator::last() {
     return currentPath();
 }
 
+bool DirectoryNavigator::refresh() {
+    if (m_index < 0 || m_index >= int(m_entries.size())) {
+        // 空状态 / 异常：仍重扫一次（目录可能新增了文件），但 currentPath 视为不存在。
+        if (m_entries.isEmpty()) return false;
+    }
+    const QString oldPath = (m_index >= 0 && m_index < int(m_entries.size()))
+        ? m_entries.at(m_index) : QString();
+    const int oldIdx = m_index;
+
+    rescan(QFileInfo(oldPath.isEmpty() ? QString() : oldPath).absolutePath());
+
+    if (m_entries.isEmpty()) { m_index = -1; return false; }
+    if (!oldPath.isEmpty()) {
+        for (int i = 0; i < m_entries.size(); ++i) {
+            if (QString::compare(m_entries.at(i), oldPath, Qt::CaseInsensitive) == 0) {
+                m_index = i;
+                return true;
+            }
+        }
+    }
+    // 原路径不在了 → 钳到原 index 位置（取邻居）
+    m_index = std::clamp(oldIdx, 0, int(m_entries.size()) - 1);
+    return false;
+}
+
 }  // namespace janus::core
