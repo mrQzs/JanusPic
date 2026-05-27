@@ -13,6 +13,7 @@ class QDockWidget;
 class QListView;
 class QFileSystemWatcher;
 class QTimer;
+class QCloseEvent;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
 namespace janus::plugin { struct Command; }
@@ -29,6 +30,7 @@ public:
     ~MainWindow() override;
 
 protected:
+    void closeEvent(QCloseEvent* e) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dropEvent(QDropEvent* e) override;
 
@@ -60,6 +62,9 @@ private:
     void rebuildRecentMenu();
     void applyMemoryBudgetFromConfig();
     void applyOverlayFromConfig();
+    void restoreWindowSession();
+    void restoreLastDocument();
+    void saveWindowSession();
     void syncThumbnails();
     void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
     QMenu* ensureMenuForAnchor(const QString& anchor);

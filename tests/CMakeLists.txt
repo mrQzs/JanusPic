@@ -46,6 +46,11 @@ target_link_libraries(tMainWindowThumb PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowThumb COMMAND tMainWindowThumb)
 
+add_executable(tMainWindowSession MainWindowSessionTest.cpp)
+target_link_libraries(tMainWindowSession PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowSession COMMAND tMainWindowSession)
+
 # AerialOverlay 是 ui/src 私有类，单测直接编译其源文件，避免对外暴露。
 add_executable(tAerialOverlay
     AerialOverlayTest.cpp
@@ -88,5 +93,5 @@ if(JANUS_HAS_OPENCV)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb AerialOverlay AerialOverlayE2E FileWatcherE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession AerialOverlay AerialOverlayE2E FileWatcherE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

@@ -14,6 +14,7 @@
 #include "janus/plugin/EventBus.h"
 
 #include <QAction>
+#include <QCloseEvent>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -37,6 +38,11 @@
 #include <QVariantMap>
 
 namespace {
+
+constexpr int kWindowStateVersion = 1;
+constexpr auto kWindowGeometryKey = "ui/windowGeometry";
+constexpr auto kWindowStateKey = "ui/windowState";
+constexpr auto kLastDocumentKey = "session/lastDocument";
 
 // 缩略图绘制：格子内居中绘制 + 轻量选中高亮（替代默认 IconMode 的顶部对齐 + 整格蓝底）。
 class ThumbnailDelegate final : public QStyledItemDelegate {
@@ -150,9 +156,17 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
             m_dirRefreshTimer, qOverload<>(&QTimer::start));
     connect(m_dirRefreshTimer, &QTimer::timeout,
             this, &MainWindow::onDirectoryChanged);
+
+    restoreWindowSession();
+    QTimer::singleShot(0, this, &MainWindow::restoreLastDocument);
 }
 
 MainWindow::~MainWindow() = default;
+
+void MainWindow::closeEvent(QCloseEvent* e) {
+    saveWindowSession();
+    QMainWindow::closeEvent(e);
+}
 
 void MainWindow::buildMenus() {
     m_fileMenu     = menuBar()->addMenu(QStringLiteral("文件(&F)"));
@@ -427,6 +441,41 @@ void MainWindow::applyOverlayFromConfig() {
     m_view->setOverlayEnabled(enabled);
 }
 
+void MainWindow::restoreWindowSession() {
+    auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
+    if (!cfg) return;
+
+    const QByteArray geometry = cfg->get(QString::fromLatin1(kWindowGeometryKey)).toByteArray();
+    if (!geometry.isEmpty()) restoreGeometry(geometry);
+
+    const QByteArray state = cfg->get(QString::fromLatin1(kWindowStateKey)).toByteArray();
+    if (!state.isEmpty()) restoreState(state, kWindowStateVersion);
+}
+
+void MainWindow::restoreLastDocument() {
+    auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
+    if (!cfg) return;
+
+    const QString path = cfg->get(QString::fromLatin1(kLastDocumentKey)).toString();
+    if (path.isEmpty()) return;
+
+    if (!QFileInfo(path).isFile()) {
+        cfg->remove(QString::fromLatin1(kLastDocumentKey));
+        cfg->sync();
+        return;
+    }
+    openPath(path);
+}
+
+void MainWindow::saveWindowSession() {
+    auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
+    if (!cfg) return;
+
+    cfg->set(QString::fromLatin1(kWindowGeometryKey), saveGeometry());
+    cfg->set(QString::fromLatin1(kWindowStateKey), saveState(kWindowStateVersion));
+    cfg->sync();
+}
+
 void MainWindow::onOverlayToggled(bool on) {
     if (m_view) m_view->setOverlayEnabled(on);
     if (m_ctx && m_ctx->config()) {
@@ -503,6 +552,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         const QString path = payload.value(QStringLiteral("path")).toString();
         if (m_ctx && m_ctx->document())
             m_view->setImage(m_ctx->document()->currentImage());
+        if (m_ctx && m_ctx->config()) {
+            m_ctx->config()->set(QString::fromLatin1(kLastDocumentKey), path);
+            m_ctx->config()->sync();
+        }
         if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }
         m_zoom = m_view->zoom();
         updateStatus();
