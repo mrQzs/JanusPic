@@ -137,11 +137,33 @@ find_library(JANUS_LIBRAW_LIBRARY
     NAMES raw raw_r libraw libraw_r
     HINTS "${_libraw_root}/lib"
     NO_DEFAULT_PATH)
-if(JANUS_LIBRAW_INCLUDE_DIR AND JANUS_LIBRAW_LIBRARY)
-    add_library(janus::libraw UNKNOWN IMPORTED)
+find_file(JANUS_LIBRAW_DLL
+    NAMES raw_r.dll raw.dll libraw_r.dll libraw.dll
+    HINTS "${_libraw_root}/bin"
+    NO_DEFAULT_PATH)
+if(JANUS_LIBRAW_INCLUDE_DIR AND JANUS_LIBRAW_LIBRARY AND JANUS_LIBRAW_DLL)
+    add_library(janus::libraw SHARED IMPORTED)
     set_target_properties(janus::libraw PROPERTIES
-        IMPORTED_LOCATION             "${JANUS_LIBRAW_LIBRARY}"
+        IMPORTED_IMPLIB              "${JANUS_LIBRAW_LIBRARY}"
+        IMPORTED_LOCATION            "${JANUS_LIBRAW_DLL}"
         INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBRAW_INCLUDE_DIR}")
+    set(_libraw_runtime_hints
+        "${_libraw_root}/bin"
+        "${JANUS_3RDPARTY_DIR}/lcms2/bin"
+        "${JANUS_3RDPARTY_DIR}/libzlib/bin")
+    set(JANUS_LIBRAW_RUNTIME_DLLS "${JANUS_LIBRAW_DLL}")
+    foreach(_dll_name IN ITEMS lcms2-2.dll zlib1.dll)
+        string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)
+        string(TOUPPER "${_dll_var}" _dll_var)
+        find_file(JANUS_LIBRAW_DEP_${_dll_var}
+            NAMES "${_dll_name}"
+            HINTS ${_libraw_runtime_hints}
+            NO_DEFAULT_PATH)
+        if(JANUS_LIBRAW_DEP_${_dll_var})
+            list(APPEND JANUS_LIBRAW_RUNTIME_DLLS "${JANUS_LIBRAW_DEP_${_dll_var}}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES JANUS_LIBRAW_RUNTIME_DLLS)
     message(STATUS "JanusPic: LibRaw -> ${JANUS_LIBRAW_LIBRARY}")
     set(JANUS_HAS_LIBRAW ON)
 else()

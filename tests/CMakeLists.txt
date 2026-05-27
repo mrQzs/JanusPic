@@ -24,6 +24,12 @@ if(JANUS_HAS_TIFF)
     add_test(NAME TiffImageSource COMMAND tTiffImageSource)
 endif()
 
+if(JANUS_HAS_LIBRAW)
+    add_executable(tRawImageSource RawImageSourceTest.cpp)
+    target_link_libraries(tRawImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+    add_test(NAME RawImageSource COMMAND tRawImageSource)
+endif()
+
 if(JANUS_HAS_OPENCV)
     add_executable(tOpenCvImageSource OpenCvImageSourceTest.cpp)
     target_link_libraries(tOpenCvImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
@@ -64,6 +70,11 @@ set_tests_properties(DirectoryNavigator RecentFiles FrameCache DocumentSession P
 
 if(JANUS_HAS_TIFF)
     set_tests_properties(TiffImageSource PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+endif()
+
+if(JANUS_HAS_LIBRAW)
+    set_tests_properties(RawImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 

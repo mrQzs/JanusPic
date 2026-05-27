@@ -29,6 +29,13 @@ if(JANUS_HAS_TIFF)
     )
 endif()
 
+if(JANUS_HAS_LIBRAW)
+    list(APPEND _sources
+        src/RawImageSource.cpp
+        src/RawImageSource.h
+    )
+endif()
+
 if(JANUS_HAS_OPENCV)
     list(APPEND _sources
         src/OpenCvImageSource.cpp
@@ -66,6 +73,18 @@ if(JANUS_HAS_TIFF)
                 ${JANUS_TIFF_RUNTIME_DLLS}
                 "$<TARGET_FILE_DIR:janus-core>"
         COMMENT "Copying TIFF runtime DLLs next to janus-core"
+        VERBATIM
+    )
+endif()
+
+if(JANUS_HAS_LIBRAW)
+    target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBRAW=1)
+    target_link_libraries(janus-core PRIVATE janus::libraw)
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${JANUS_LIBRAW_RUNTIME_DLLS}
+                "$<TARGET_FILE_DIR:janus-core>"
+        COMMENT "Copying LibRaw runtime DLLs next to janus-core"
         VERBATIM
     )
 endif()
