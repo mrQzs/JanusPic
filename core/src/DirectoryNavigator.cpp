@@ -41,6 +41,7 @@ bool DirectoryNavigator::setCurrent(const QString& seedPath) {
 }
 
 void DirectoryNavigator::rescan(const QString& dirPath) {
+    m_dirPath = dirPath;
     m_entries.clear();
     m_index = -1;
 
@@ -101,15 +102,12 @@ QString DirectoryNavigator::last() {
 }
 
 bool DirectoryNavigator::refresh() {
-    if (m_index < 0 || m_index >= int(m_entries.size())) {
-        // 空状态 / 异常：仍重扫一次（目录可能新增了文件），但 currentPath 视为不存在。
-        if (m_entries.isEmpty()) return false;
-    }
     const QString oldPath = (m_index >= 0 && m_index < int(m_entries.size()))
         ? m_entries.at(m_index) : QString();
     const int oldIdx = m_index;
 
-    rescan(QFileInfo(oldPath.isEmpty() ? QString() : oldPath).absolutePath());
+    if (m_dirPath.isEmpty()) return false;
+    rescan(m_dirPath);
 
     if (m_entries.isEmpty()) { m_index = -1; return false; }
     if (!oldPath.isEmpty()) {

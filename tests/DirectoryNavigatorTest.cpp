@@ -35,6 +35,7 @@ private slots:
     void missingSeedFallsBackToFirst();
     void exposesEntriesInOrder();
     void refreshTracksCurrentAndRescans();
+    void refreshCanRecoverFromEmptyDirectory();
 };
 
 void DirectoryNavigatorTest::scansSortsAndPages() {
@@ -199,6 +200,24 @@ void DirectoryNavigatorTest::refreshTracksCurrentAndRescans() {
     QVERIFY(!nav->refresh());
     QCOMPARE(nav->count(), 0);
     QCOMPARE(nav->index(), -1);
+}
+
+void DirectoryNavigatorTest::refreshCanRecoverFromEmptyDirectory() {
+    QTemporaryDir tmp; QDir dir(tmp.path());
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavRefreshEmpty"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(!nav->setCurrent(dir.path()));
+    QCOMPARE(nav->count(), 0);
+    QCOMPARE(nav->index(), -1);
+
+    touch(dir, "late.png");
+    QVERIFY(!nav->refresh());   // 原 currentPath 不存在，但目录快照应恢复
+    QCOMPARE(nav->count(), 1);
+    QCOMPARE(nav->index(), 0);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("late.png"));
 }
 
 int main(int argc, char** argv) {

@@ -27,6 +27,7 @@ private:
     void rescan(const QString& dirPath);
 
     IImageSourceRegistry* m_registry = nullptr;
+    QString               m_dirPath;
     QStringList           m_entries;   // 已排序的绝对路径
     int                   m_index = -1;
 };
