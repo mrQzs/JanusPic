@@ -211,7 +211,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 | 编号 | 需求 | 状态 |
 |------|------|------|
-| FR-PF-1 | PluginManager（加载、生命周期、依赖解析） | 🚧 `PluginManager`（scan/loadAll/unloadAll）已实现；依赖拓扑排序 / 懒加载待补 |
+| FR-PF-1 | PluginManager（加载、生命周期、依赖解析） | 🚧 `PluginManager`（scan/loadAll/unloadAll）已实现，加载时校验 manifest 与二进制 `janus_plugin_abi()`；依赖拓扑排序 / 懒加载待补 |
 | FR-PF-2 | EventBus（异步事件订阅/发布） | ✅ |
 | FR-PF-3 | CommandRegistry（命令注册到菜单/工具栏/快捷键） | ✅ |
 | FR-PF-4 | ServiceLocator（插件间接口调用） | ✅ |
@@ -264,7 +264,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 | 编号 | 需求 | 状态 |
 |------|------|------|
-| NFR-C-1 | 插件接口版本化（`abi: janus-plugin-1.x`），老插件在新内核可降级运行 | 🚧 接口 append-only 虚表约定就位、宏导出 `janus_plugin_abi()` 入口；但加载器尚未调用该入口/校验 abi 串，仅隐式接受 `manifest_version==1`，无版本协商或降级逻辑 |
+| NFR-C-1 | 插件接口版本化（`abi: janus-plugin-1.x`），老插件在新内核可降级运行 | 🚧 接口 append-only 虚表约定就位；加载器已校验 manifest `abi` 与二进制 `janus_plugin_abi()` 均为 `janus-plugin-1.x`，不兼容/缺失入口会拒载；版本协商或降级逻辑待补 |
 | NFR-C-2 | 二进制插件 + 静态插件双模 | 🚧 二进制（QLibrary 动态加载）已实现；静态插件模式待补 |
 
 ### 6.4 安全（子进程沙箱）
@@ -331,6 +331,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 7 — RAW embedded preview source | `RawImageSource`、LibRaw 运行时复制、RAW 扩展名注册与损坏文件失败测试；真实相机样本验收待补 | ✅ |
 | 切片 8 — Breakpad handler 注册 | `CrashHandler`、启动时安装崩溃处理、Release diagnostic minidump 测试；Debug no-op 规避本地 Release-only 静态库冲突 | ✅ |
 | 切片 9 — 窗口与会话恢复 | `MainWindow` 保存/恢复窗口几何、dock 布局与最后打开文件；缩放/旋转恢复待补 | ✅ |
+| 切片 10 — 插件 ABI 加载门禁 | `PluginManager` 加载前校验 manifest ABI，加载 DLL 后校验 `janus_plugin_abi()`；缺失/不匹配入口拒载并记录错误；新增真实测试插件覆盖 | ✅ |
 
 ### 7.3 已确认的技术决策与待补能力
 
@@ -359,7 +360,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 3. **功能零丢失**：v1.2 的 112 项扩展能力在 v2.0 全部映射（见[附录 A.2](#a2-v12--v20-能力映射)）。
 4. **大图无卡顿**：GB 级全景图金字塔分块 + LRU 瓦片缓存无卡顿。📋
 5. **崩溃隔离**：in-process 崩溃转储已落地；子进程插件崩溃不导致主程序退出仍待 PluginIPC。🚧
-6. **ABI 向后兼容**：接口虚表 append-only 约定已就位；但插件版本协商 / 降级**尚未实现**（加载器目前仅隐式接受 `manifest_version==1`，不消费 abi 串）。🚧
+6. **ABI 向后兼容**：接口虚表 append-only 约定已就位；加载器已消费 manifest `abi` 与 `janus_plugin_abi()` 并拒绝缺失/不匹配插件；插件版本协商 / 降级**尚未实现**。🚧
 7. **测试基线**：核心模块单元测试覆盖率 ≥ 50%。🚧
 
 ---
