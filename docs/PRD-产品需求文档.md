@@ -158,11 +158,11 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 |------|------|----------|------|
 | FR-IO-1 | 常规位图 PNG/JPG/BMP | Qt 内置 + OpenCV `imdecode` 双通道兜底 | ✅ `QtImageSource` 默认通道；✅ `OpenCvImageSource` 可选兜底（`JANUS_USE_OPENCV=ON`） |
 | FR-IO-2 | 大尺寸 TIFF（多页/瓦片/Strip/金字塔） | libtiff 直驱 | 🚧 `TiffImageSource` 已实现显示级解码与多页帧访问；瓦片/金字塔/源精度保留待后续切片 |
-| FR-IO-3 | 相机 RAW（10+ 主流） | LibRaw，默认 embedded preview | 🚧 LibRaw 已接线，`RawSource` 未实现 |
+| FR-IO-3 | 相机 RAW（10+ 主流） | LibRaw，默认 embedded preview | 🚧 `RawImageSource` 已实现 LibRaw embedded thumbnail 显示路径；完整 demosaic/色彩管理/真实相机样本验收待后续切片 |
 | FR-IO-4 | 动画 GIF/WebP | Qt QMovie + libwebp | 📋 |
 | FR-IO-5 | 格式可扩展 | 插件经 `IImageSource` 注册新格式 | ✅ `IImageSourceRegistry` 已就位 |
 
-> 📌 **当前 I/O 现状**：`QtImageSource`（Qt 内置格式）为默认通道；`TiffImageSource` 已通过 libtiff 接入显示级 TIFF 解码和多页 `IImageStream`；启用 `JANUS_USE_OPENCV=ON` 时，`OpenCvImageSource` 作为低优先级 `imdecode` 兜底通道注册。LibRaw 已在 CMake 接线但尚无对应 `IImageSource` 实现；TIFF 瓦片/金字塔和高精度 `PrecisionImageBuffer` 管线仍待后续切片落地。
+> 📌 **当前 I/O 现状**：`QtImageSource`（Qt 内置格式）为默认通道；`TiffImageSource` 已通过 libtiff 接入显示级 TIFF 解码和多页 `IImageStream`；`RawImageSource` 已通过 LibRaw 接入 embedded thumbnail 显示路径；启用 `JANUS_USE_OPENCV=ON` 时，`OpenCvImageSource` 作为低优先级 `imdecode` 兜底通道注册。RAW 完整 demosaic/色彩管理/真实相机样本验收、TIFF 瓦片/金字塔和高精度 `PrecisionImageBuffer` 管线仍待后续切片落地。
 
 ### 4.2 渲染引擎
 
@@ -316,7 +316,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 ### 7.2 当前实际进度（已落地切片）
 
-当前项目处于 **Phase A/B 早期**，已按"内核浏览闭环 + I/O 地基"路线交付八个切片：
+当前项目处于 **Phase A/B 早期**，已按"内核浏览闭环 + I/O 地基"路线交付九个切片：
 
 | 切片 | 内容 | 状态 |
 |------|------|------|
@@ -328,6 +328,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 4 — 目录文件监控 | `DirectoryNavigator::refresh()`、`QFileSystemWatcher`、缩略图/状态栏实时同步、删除当前图自动跳邻居 | ✅ |
 | 切片 5 — OpenCV `imdecode` 兜底 | `OpenCvImageSource`、手动最小 OpenCV 导入、额外运行时 DLL 目录、PNG/JPG 解码测试 | ✅ |
 | 切片 6 — TIFF 显示级解码 | `TiffImageSource`、libtiff 运行时复制、单页/多页 TIFF 解码测试 | ✅ |
+| 切片 7 — RAW embedded preview source | `RawImageSource`、LibRaw 运行时复制、RAW 扩展名注册与损坏文件失败测试；真实相机样本验收待补 | ✅ |
 
 ### 7.3 已确认的技术决策与待补能力
 
