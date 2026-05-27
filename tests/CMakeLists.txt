@@ -10,6 +10,52 @@ target_link_libraries(tRecentFiles PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME RecentFiles COMMAND tRecentFiles)
 
+function(janus_add_test_plugin target source)
+    add_library(${target} MODULE "${source}")
+    set_target_properties(${target} PROPERTIES
+        PREFIX ""
+        DEBUG_POSTFIX "")
+    target_link_libraries(${target} PRIVATE
+        janus::janus-plugin-sdk janus::janus-core Qt6::Core)
+endfunction()
+
+janus_add_test_plugin(tPluginCompatible fixtures/plugins/CompatiblePlugin.cpp)
+janus_add_test_plugin(tPluginBadAbi fixtures/plugins/BadAbiPlugin.cpp)
+janus_add_test_plugin(tPluginMissingAbi fixtures/plugins/MissingAbiPlugin.cpp)
+
+add_executable(tPluginManager PluginManagerTest.cpp)
+target_link_libraries(tPluginManager PRIVATE
+    janus::janus-plugin-sdk janus::janus-core janus::janus-base Qt6::Test)
+
+set(_plugin_fixture_root "$<TARGET_FILE_DIR:tPluginManager>/plugin-manager-fixtures")
+add_custom_target(tPluginManagerFixtures ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+        "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible"
+        "${_plugin_fixture_root}/bad-abi-root/com.janus.test-bad-abi"
+        "${_plugin_fixture_root}/missing-abi-root/com.janus.test-missing-abi"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginCompatible>"
+        "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/$<TARGET_FILE_NAME:tPluginCompatible>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginBadAbi>"
+        "${_plugin_fixture_root}/bad-abi-root/com.janus.test-bad-abi/$<TARGET_FILE_NAME:tPluginBadAbi>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginMissingAbi>"
+        "${_plugin_fixture_root}/missing-abi-root/com.janus.test-missing-abi/$<TARGET_FILE_NAME:tPluginMissingAbi>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/compatible-plugin.json.in"
+        "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/bad-abi-plugin.json.in"
+        "${_plugin_fixture_root}/bad-abi-root/com.janus.test-bad-abi/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/missing-abi-plugin.json.in"
+        "${_plugin_fixture_root}/missing-abi-root/com.janus.test-missing-abi/plugin.json"
+    VERBATIM)
+add_dependencies(tPluginManagerFixtures tPluginCompatible tPluginBadAbi tPluginMissingAbi)
+add_dependencies(tPluginManager tPluginManagerFixtures)
+add_test(NAME PluginManager COMMAND tPluginManager)
+
 add_executable(tCrashHandler CrashHandlerTest.cpp)
 target_link_libraries(tCrashHandler PRIVATE janus::janus-base Qt6::Test)
 add_test(NAME CrashHandler COMMAND tCrashHandler)
@@ -74,7 +120,7 @@ target_link_libraries(tFileWatcherE2E PRIVATE
 add_test(NAME FileWatcherE2E COMMAND tFileWatcherE2E)
 
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
-set_tests_properties(DirectoryNavigator RecentFiles CrashHandler FrameCache DocumentSession PROPERTIES
+set_tests_properties(DirectoryNavigator RecentFiles PluginManager CrashHandler FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
 if(JANUS_HAS_TIFF)

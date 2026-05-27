@@ -16,6 +16,11 @@ namespace janus::plugin {
 
 namespace {
 constexpr auto kLogCat = "janus.pluginmgr";
+constexpr auto kSupportedPluginAbi = "janus-plugin-1.x";
+
+bool isCompatibleAbi(const QString& abi) {
+    return abi == QString::fromLatin1(kSupportedPluginAbi);
+}
 
 QString findPluginLibrary(const QDir& dir, const QString& id) {
     // Convention: a plugin folder ships its <id>/<basename>.dll plus plugin.json.
@@ -112,6 +117,12 @@ int PluginManager::loadAll() {
             log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
             continue;
         }
+        if (!isCompatibleAbi(entry.metadata.abi)) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("unsupported plugin abi '%1'").arg(entry.metadata.abi);
+            log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+            continue;
+        }
 
         auto lib = std::make_unique<QLibrary>(entry.libraryPath);
         lib->setLoadHints(QLibrary::PreventUnloadHint | QLibrary::ResolveAllSymbolsHint);
@@ -123,12 +134,30 @@ int PluginManager::loadAll() {
             continue;
         }
 
+        auto abi = reinterpret_cast<const char*(*)()>(lib->resolve("janus_plugin_abi"));
         auto create  = reinterpret_cast<IPlugin*(*)()>(lib->resolve("janus_plugin_create"));
         auto destroy = reinterpret_cast<void(*)(IPlugin*)>(lib->resolve("janus_plugin_destroy"));
-        if (!create || !destroy) {
+        if (!abi || !create || !destroy) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("missing janus_plugin_create/destroy");
+            entry.error = QStringLiteral("missing janus_plugin_abi/create/destroy");
             log.warn(kLogCat, QStringLiteral("entry points missing in %1").arg(entry.metadata.id));
+            lib->unload();
+            continue;
+        }
+        const char* binaryAbiRaw = abi();
+        if (!binaryAbiRaw) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("janus_plugin_abi returned null");
+            log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+            lib->unload();
+            continue;
+        }
+        const QString binaryAbi = QString::fromLatin1(binaryAbiRaw);
+        if (binaryAbi != entry.metadata.abi || !isCompatibleAbi(binaryAbi)) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("plugin abi mismatch: manifest '%1', binary '%2'")
+                              .arg(entry.metadata.abi, binaryAbi);
+            log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
             lib->unload();
             continue;
         }

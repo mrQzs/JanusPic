@@ -1,0 +1,81 @@
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/plugin/PluginManager.h"
+
+#include <QtTest>
+#include <QCoreApplication>
+#include <QDir>
+
+using namespace janus;
+
+namespace {
+
+QString fixtureRoot() {
+    return QCoreApplication::applicationDirPath() +
+           QStringLiteral("/plugin-manager-fixtures");
+}
+
+plugin::PluginEntry onlyEntry(const plugin::PluginManager& manager) {
+    const QList<plugin::PluginEntry> entries = manager.entries();
+    Q_ASSERT(entries.size() == 1);
+    return entries.first();
+}
+
+}  // namespace
+
+class PluginManagerTest : public QObject {
+    Q_OBJECT
+private slots:
+    void loadsCompatibleAbiPlugin();
+    void rejectsMissingAbiEntryPoint();
+    void rejectsIncompatibleBinaryAbi();
+};
+
+void PluginManagerTest::loadsCompatibleAbiPlugin() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerCompatible"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    plugin::PluginManager manager(&ctx);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("compatible-root")));
+
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 1);
+
+    const plugin::PluginEntry entry = onlyEntry(manager);
+    QCOMPARE(entry.state, plugin::PluginState::Initialized);
+    QVERIFY2(entry.error.isEmpty(), qPrintable(entry.error));
+}
+
+void PluginManagerTest::rejectsMissingAbiEntryPoint() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerMissingAbi"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    plugin::PluginManager manager(&ctx);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("missing-abi-root")));
+
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 0);
+
+    const plugin::PluginEntry entry = onlyEntry(manager);
+    QCOMPARE(entry.state, plugin::PluginState::Error);
+    QVERIFY2(entry.error.contains(QStringLiteral("janus_plugin_abi")), qPrintable(entry.error));
+}
+
+void PluginManagerTest::rejectsIncompatibleBinaryAbi() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerBadAbi"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    plugin::PluginManager manager(&ctx);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("bad-abi-root")));
+
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 0);
+
+    const plugin::PluginEntry entry = onlyEntry(manager);
+    QCOMPARE(entry.state, plugin::PluginState::Error);
+    QVERIFY2(entry.error.contains(QStringLiteral("abi mismatch")), qPrintable(entry.error));
+}
+
+QTEST_MAIN(PluginManagerTest)
+#include "PluginManagerTest.moc"
