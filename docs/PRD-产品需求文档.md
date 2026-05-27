@@ -211,7 +211,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 | 编号 | 需求 | 状态 |
 |------|------|------|
-| FR-PF-1 | PluginManager（加载、生命周期、依赖解析） | 🚧 `PluginManager`（scan/loadAll/unloadAll）已实现，加载时校验 manifest 与二进制 `janus_plugin_abi()`；依赖拓扑排序 / 懒加载待补 |
+| FR-PF-1 | PluginManager（加载、生命周期、依赖解析） | 🚧 `PluginManager`（scan/loadAll/unloadAll）已实现，加载时校验 manifest 与二进制 `janus_plugin_abi()`，并按 `depends_on` 拓扑排序；懒加载待补 |
 | FR-PF-2 | EventBus（异步事件订阅/发布） | ✅ |
 | FR-PF-3 | CommandRegistry（命令注册到菜单/工具栏/快捷键） | ✅ |
 | FR-PF-4 | ServiceLocator（插件间接口调用） | ✅ |
@@ -332,6 +332,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 8 — Breakpad handler 注册 | `CrashHandler`、启动时安装崩溃处理、Release diagnostic minidump 测试；Debug no-op 规避本地 Release-only 静态库冲突 | ✅ |
 | 切片 9 — 窗口与会话恢复 | `MainWindow` 保存/恢复窗口几何、dock 布局与最后打开文件；缩放/旋转恢复待补 | ✅ |
 | 切片 10 — 插件 ABI 加载门禁 | `PluginManager` 加载前校验 manifest ABI，加载 DLL 后校验 `janus_plugin_abi()`；缺失/不匹配入口拒载并记录错误；新增真实测试插件覆盖 | ✅ |
+| 切片 11 — 插件依赖拓扑排序 | `PluginManager` 按 `depends_on` 先加载依赖；缺失依赖、循环依赖、依赖初始化失败会阻止 dependent 初始化并记录错误 | ✅ |
 
 ### 7.3 已确认的技术决策与待补能力
 
