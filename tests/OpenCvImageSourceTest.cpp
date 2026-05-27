@@ -16,7 +16,9 @@ QString makeImage(const QDir& dir, const QString& name, const char* format) {
     QImage image(96, 64, QImage::Format_RGB32);
     image.fill(QColor(48, 96, 160));
     const QString path = dir.absoluteFilePath(name);
-    Q_ASSERT(image.save(path, format));
+    if (!image.save(path, format)) {
+        qFatal("failed to write test image: %s", qPrintable(path));
+    }
     return path;
 }
 }  // namespace

@@ -22,7 +22,9 @@ QString writeImage(const QDir& dir, const QString& name, QColor color = QColor(3
     QImage image(160, 120, QImage::Format_RGB32);
     image.fill(color);
     const QString path = dir.absoluteFilePath(name);
-    Q_ASSERT(image.save(path, "PNG"));
+    if (!image.save(path, "PNG")) {
+        qFatal("failed to write test image: %s", qPrintable(path));
+    }
     return path;
 }
 
