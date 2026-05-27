@@ -22,6 +22,13 @@ set(_sources
     src/RecentFiles.cpp
 )
 
+if(JANUS_HAS_TIFF)
+    list(APPEND _sources
+        src/TiffImageSource.cpp
+        src/TiffImageSource.h
+    )
+endif()
+
 if(JANUS_HAS_OPENCV)
     list(APPEND _sources
         src/OpenCvImageSource.cpp
@@ -47,6 +54,18 @@ if(JANUS_HAS_OPENCV)
                 ${JANUS_OPENCV_RUNTIME_DLLS}
                 "$<TARGET_FILE_DIR:janus-core>"
         COMMENT "Copying OpenCV runtime DLLs next to janus-core"
+        VERBATIM
+    )
+endif()
+
+if(JANUS_HAS_TIFF)
+    target_compile_definitions(janus-core PRIVATE JANUS_HAS_TIFF=1)
+    target_link_libraries(janus-core PRIVATE TIFF::tiff)
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${JANUS_TIFF_RUNTIME_DLLS}
+                "$<TARGET_FILE_DIR:janus-core>"
+        COMMENT "Copying TIFF runtime DLLs next to janus-core"
         VERBATIM
     )
 endif()

@@ -13,6 +13,9 @@
 #include "OpenCvImageSource.h"
 #endif
 #include "QtImageSource.h"
+#if JANUS_HAS_TIFF
+#include "TiffImageSource.h"
+#endif
 
 #include <memory>
 
@@ -56,6 +59,9 @@ IDirectoryNavigator*  CoreContext::navigator()    const noexcept { return &m_imp
 
 void CoreContext::registerBuiltinImageSources() {
     m_impl->imageSources.registerSource(std::make_shared<QtImageSource>());
+#if JANUS_HAS_TIFF
+    m_impl->imageSources.registerSource(std::make_shared<TiffImageSource>());
+#endif
 #if JANUS_HAS_OPENCV
     m_impl->imageSources.registerSource(std::make_shared<OpenCvImageSource>());
 #endif

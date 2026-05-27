@@ -100,6 +100,28 @@ set(Tiff_DIR "${JANUS_3RDPARTY_DIR}/libtiff/lib/cmake/tiff" CACHE PATH "" FORCE)
 find_package(Tiff CONFIG QUIET)
 if(Tiff_FOUND)
     message(STATUS "JanusPic: libtiff -> ${Tiff_DIR}")
+    set_property(TARGET TIFF::tiff PROPERTY MAP_IMPORTED_CONFIG_DEBUG Release)
+    set_property(TARGET TIFF::tiff PROPERTY MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release)
+    set_property(TARGET TIFF::tiff PROPERTY MAP_IMPORTED_CONFIG_MINSIZEREL Release)
+    get_target_property(JANUS_TIFF_RUNTIME_DLL TIFF::tiff IMPORTED_LOCATION_RELEASE)
+    set(_tiff_runtime_hints
+        "${JANUS_3RDPARTY_DIR}/libtiff/bin"
+        "${JANUS_3RDPARTY_DIR}/libzlib/bin"
+        "${JANUS_3RDPARTY_DIR}/libraw/bin"
+        "${JANUS_3RDPARTY_DIR}/libzstd/bin")
+    set(JANUS_TIFF_RUNTIME_DLLS "${JANUS_TIFF_RUNTIME_DLL}")
+    foreach(_dll_name IN ITEMS zlib.dll jpeg62.dll zstd.dll)
+        string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)
+        string(TOUPPER "${_dll_var}" _dll_var)
+        find_file(JANUS_TIFF_DEP_${_dll_var}
+            NAMES "${_dll_name}"
+            HINTS ${_tiff_runtime_hints}
+            NO_DEFAULT_PATH)
+        if(JANUS_TIFF_DEP_${_dll_var})
+            list(APPEND JANUS_TIFF_RUNTIME_DLLS "${JANUS_TIFF_DEP_${_dll_var}}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES JANUS_TIFF_RUNTIME_DLLS)
     set(JANUS_HAS_TIFF ON)
 else()
     message(STATUS "JanusPic: libtiff not found at ${Tiff_DIR} — TIFF source disabled.")

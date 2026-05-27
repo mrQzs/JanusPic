@@ -18,6 +18,12 @@ add_executable(tDocumentSession DocumentSessionTest.cpp)
 target_link_libraries(tDocumentSession PRIVATE janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME DocumentSession COMMAND tDocumentSession)
 
+if(JANUS_HAS_TIFF)
+    add_executable(tTiffImageSource TiffImageSourceTest.cpp)
+    target_link_libraries(tTiffImageSource PRIVATE janus::janus-core janus::janus-base TIFF::tiff Qt6::Test)
+    add_test(NAME TiffImageSource COMMAND tTiffImageSource)
+endif()
+
 if(JANUS_HAS_OPENCV)
     add_executable(tOpenCvImageSource OpenCvImageSourceTest.cpp)
     target_link_libraries(tOpenCvImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
@@ -55,6 +61,11 @@ add_test(NAME FileWatcherE2E COMMAND tFileWatcherE2E)
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
 set_tests_properties(DirectoryNavigator RecentFiles FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+if(JANUS_HAS_TIFF)
+    set_tests_properties(TiffImageSource PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+endif()
 
 if(JANUS_HAS_OPENCV)
     set_tests_properties(OpenCvImageSource PROPERTIES
