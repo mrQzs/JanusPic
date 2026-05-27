@@ -18,6 +18,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPixmap>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QWidget>
 
@@ -46,6 +47,16 @@ QString writeImage(const QDir& dir, const QString& name, int w, int h, QColor c)
     return p;
 }
 
+void resetTestSettings(const QString& application, bool overlayEnabled) {
+    QSettings settings(QSettings::IniFormat,
+                       QSettings::UserScope,
+                       QStringLiteral("JanusPicTest"),
+                       application);
+    settings.clear();
+    settings.setValue(QStringLiteral("ui/overlayEnabled"), overlayEnabled);
+    settings.sync();
+}
+
 }  // namespace
 
 class AerialOverlayE2ETest : public QObject {
@@ -63,6 +74,7 @@ void AerialOverlayE2ETest::hidesOnFitShowsOnActualSize() {
     QDir dir(tmp.path());
     const QString p = writeImage(dir, QStringLiteral("big.png"), 4000, 3000, QColor(80, 120, 200));
 
+    resetTestSettings(QStringLiteral("OverlayHideShow"), true);
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("OverlayHideShow"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
@@ -81,13 +93,11 @@ void AerialOverlayE2ETest::hidesOnFitShowsOnActualSize() {
     QVERIFY(ctx.document()->open(p));
     // 异步解码 → opened 信号回到 GUI 线程后 setImage / fitToWindow / updateOverlay。
     QTRY_VERIFY_WITH_TIMEOUT(!canvas->sceneRect().isEmpty(), 5000);
-    QTest::qWait(50);
-    QVERIFY2(!overlay->isVisible(), "fitToWindow 时浮层应隐藏");
+    QTRY_VERIFY_WITH_TIMEOUT(!overlay->isVisible(), 2000);
 
     // 切到实际大小：4000x3000 远大于 800x600 视口 → 浮层应显示
     QMetaObject::invokeMethod(canvas, "actualSize", Qt::DirectConnection);
-    QTest::qWait(50);
-    QVERIFY2(overlay->isVisible(), "actualSize + 大图 → 浮层应显示");
+    QTRY_VERIFY_WITH_TIMEOUT(overlay->isVisible(), 2000);
     QVERIFY(overlay->size().width()  > 0);
     QVERIFY(overlay->size().height() > 0);
 
@@ -104,6 +114,7 @@ void AerialOverlayE2ETest::clickRecentersMainView() {
     QDir dir(tmp.path());
     const QString p = writeImage(dir, QStringLiteral("big.png"), 4000, 3000, QColor(160, 80, 80));
 
+    resetTestSettings(QStringLiteral("OverlayClick"), true);
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("OverlayClick"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
@@ -129,9 +140,12 @@ void AerialOverlayE2ETest::clickRecentersMainView() {
     // 点击浮层右下角 → 应映射到 image (~4000,~3000) 附近 → centerOn 把主视图中心拉到右下方
     QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier,
                       QPoint(overlay->width() - 5, overlay->height() - 5));
-    QTest::qWait(50);
 
-    const QPointF afterCenter = canvas->mapToScene(canvas->viewport()->rect().center());
+    QPointF afterCenter = canvas->mapToScene(canvas->viewport()->rect().center());
+    QTRY_VERIFY_WITH_TIMEOUT((afterCenter = canvas->mapToScene(canvas->viewport()->rect().center())).x() >
+                             beforeCenter.x() + 100.0, 2000);
+    QTRY_VERIFY_WITH_TIMEOUT((afterCenter = canvas->mapToScene(canvas->viewport()->rect().center())).y() >
+                             beforeCenter.y() + 100.0, 2000);
     QVERIFY2(afterCenter.x() > beforeCenter.x() + 100.0, "centerOn 应把主视图中心向右移");
     QVERIFY2(afterCenter.y() > beforeCenter.y() + 100.0, "centerOn 应把主视图中心向下移");
 }
@@ -142,6 +156,7 @@ void AerialOverlayE2ETest::disabledKeepsHiddenEvenWhenOverflow() {
     QDir dir(tmp.path());
     const QString p = writeImage(dir, QStringLiteral("big.png"), 4000, 3000, QColor(60, 180, 60));
 
+    resetTestSettings(QStringLiteral("OverlayDisable"), true);
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("OverlayDisable"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
@@ -170,20 +185,17 @@ void AerialOverlayE2ETest::disabledKeepsHiddenEvenWhenOverflow() {
     QVERIFY(overlayAct);
     QVERIFY(overlayAct->isCheckable());
     overlayAct->setChecked(false);
-    QTest::qWait(50);
-    QVERIFY2(!overlay->isVisible(), "禁用后即使图溢出也应隐藏");
+    QTRY_VERIFY_WITH_TIMEOUT(!overlay->isVisible(), 2000);
 
     // 重启用 → 应再次显示
     overlayAct->setChecked(true);
-    QTest::qWait(50);
-    QVERIFY2(overlay->isVisible(), "启用后大图应再次显示浮层");
+    QTRY_VERIFY_WITH_TIMEOUT(overlay->isVisible(), 2000);
 }
 
 // 持久化：写 config=false → 新 MainWindow 启动时菜单为未勾选 + ImageView overlayEnabled=false。
 void AerialOverlayE2ETest::persistsAcrossWindows() {
+    resetTestSettings(QStringLiteral("OverlayPersist"), false);
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("OverlayPersist"));
-    cfg.set(QStringLiteral("ui/overlayEnabled"), false);
-    cfg.sync();
 
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
