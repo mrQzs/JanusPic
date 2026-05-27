@@ -195,7 +195,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 | 编号 | 需求 | 状态 |
 |------|------|------|
-| FR-RB-1 | 崩溃转储（Breakpad 生成 `.dmp`） | 🚧 Breakpad 库已接线（`janus::breakpad`）；崩溃 handler 注册待落地 |
+| FR-RB-1 | 崩溃转储（Breakpad 生成 `.dmp`） | ✅ `CrashHandler` 已在启动时安装；Release 生成 `.dmp`，Debug 因本地 Breakpad 仅有 Release 静态库而走 no-op |
 | FR-RB-2 | Undo/Redo 栈（QUndoStack，对插件开放） | 📋 |
 
 ### 4.6 UI 基础
@@ -257,7 +257,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 编号 | 需求 | 状态 |
 |------|------|------|
 | NFR-R-1 | 子进程插件崩溃**不导致主程序退出**，标记 `Error` 状态 | 📋 |
-| NFR-R-2 | in-process 插件崩溃 → Breakpad 生成 dmp | 🚧 |
+| NFR-R-2 | in-process 插件崩溃 → Breakpad 生成 dmp | ✅ Release 已安装 Breakpad handler；写 dump 后不吞真实异常，主进程继续按未处理崩溃退出 |
 | NFR-R-3 | 解码失败优雅降级（清除加载占位、提示错误） | ✅ `document.error` 事件 + UI 处理 |
 
 ### 6.3 兼容性与 ABI 稳定
@@ -316,7 +316,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 ### 7.2 当前实际进度（已落地切片）
 
-当前项目处于 **Phase A/B 早期**，已按"内核浏览闭环 + I/O 地基"路线交付九个切片：
+当前项目处于 **Phase A/B 早期**，已按"内核浏览闭环 + I/O 地基 + 可靠性地基"路线交付十个切片：
 
 | 切片 | 内容 | 状态 |
 |------|------|------|
@@ -329,6 +329,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 5 — OpenCV `imdecode` 兜底 | `OpenCvImageSource`、手动最小 OpenCV 导入、额外运行时 DLL 目录、PNG/JPG 解码测试 | ✅ |
 | 切片 6 — TIFF 显示级解码 | `TiffImageSource`、libtiff 运行时复制、单页/多页 TIFF 解码测试 | ✅ |
 | 切片 7 — RAW embedded preview source | `RawImageSource`、LibRaw 运行时复制、RAW 扩展名注册与损坏文件失败测试；真实相机样本验收待补 | ✅ |
+| 切片 8 — Breakpad handler 注册 | `CrashHandler`、启动时安装崩溃处理、Release diagnostic minidump 测试；Debug no-op 规避本地 Release-only 静态库冲突 | ✅ |
 
 ### 7.3 已确认的技术决策与待补能力
 
@@ -356,7 +357,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 2. **出核硬边界**：任何不属于看图本身的能力，禁用后看图体验完全不受影响。
 3. **功能零丢失**：v1.2 的 112 项扩展能力在 v2.0 全部映射（见[附录 A.2](#a2-v12--v20-能力映射)）。
 4. **大图无卡顿**：GB 级全景图金字塔分块 + LRU 瓦片缓存无卡顿。📋
-5. **崩溃隔离**：子进程插件崩溃不导致主程序退出。📋
+5. **崩溃隔离**：in-process 崩溃转储已落地；子进程插件崩溃不导致主程序退出仍待 PluginIPC。🚧
 6. **ABI 向后兼容**：接口虚表 append-only 约定已就位；但插件版本协商 / 降级**尚未实现**（加载器目前仅隐式接受 `manifest_version==1`，不消费 abi 串）。🚧
 7. **测试基线**：核心模块单元测试覆盖率 ≥ 50%。🚧
 
