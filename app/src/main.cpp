@@ -4,6 +4,7 @@
 #include <QString>
 
 #include "janus/base/ConfigStore.h"
+#include "janus/base/CrashHandler.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/plugin/PluginManager.h"
@@ -21,6 +22,15 @@ int main(int argc, char** argv) {
     janus::base::ILogger& logger = janus::base::Logger::instance();
     logger.info("janus.app", QStringLiteral("JanusPic %1 starting")
                                   .arg(QCoreApplication::applicationVersion()));
+    const janus::base::CrashHandlerStatus crashHandler =
+        janus::base::installCrashHandler();
+    if (crashHandler.installed) {
+        logger.info("janus.app", QStringLiteral("crash dumps enabled at %1")
+                                      .arg(crashHandler.dumpDirectory));
+    } else {
+        logger.warn("janus.app", QStringLiteral("crash dumps disabled: %1")
+                                      .arg(crashHandler.message));
+    }
 
     janus::core::CoreContext ctx(&logger, &config);
     ctx.registerBuiltinImageSources();

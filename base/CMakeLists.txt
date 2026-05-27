@@ -1,9 +1,11 @@
 set(_public_headers
+    include/janus/base/CrashHandler.h
     include/janus/base/Logger.h
     include/janus/base/ConfigStore.h
 )
 
 set(_sources
+    src/CrashHandler.cpp
     src/Logger.cpp
     src/ConfigStore.cpp
 )
@@ -17,3 +19,11 @@ janus_add_module(janus-base
 )
 
 target_compile_definitions(janus-base PRIVATE JANUS_BASE_BUILD)
+
+if(JANUS_HAS_BREAKPAD AND WIN32)
+    target_compile_definitions(janus-base PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:JANUS_HAS_BREAKPAD=1>
+        $<$<NOT:$<CONFIG:Debug>>:_ALLOW_MSC_VER_MISMATCH>)
+    target_link_libraries(janus-base PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:janus::breakpad>)
+endif()

@@ -10,6 +10,10 @@ target_link_libraries(tRecentFiles PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME RecentFiles COMMAND tRecentFiles)
 
+add_executable(tCrashHandler CrashHandlerTest.cpp)
+target_link_libraries(tCrashHandler PRIVATE janus::janus-base Qt6::Test)
+add_test(NAME CrashHandler COMMAND tCrashHandler)
+
 add_executable(tFrameCache FrameCacheTest.cpp)
 target_link_libraries(tFrameCache PRIVATE janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME FrameCache COMMAND tFrameCache)
@@ -65,7 +69,7 @@ target_link_libraries(tFileWatcherE2E PRIVATE
 add_test(NAME FileWatcherE2E COMMAND tFileWatcherE2E)
 
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
-set_tests_properties(DirectoryNavigator RecentFiles FrameCache DocumentSession PROPERTIES
+set_tests_properties(DirectoryNavigator RecentFiles CrashHandler FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
 if(JANUS_HAS_TIFF)
