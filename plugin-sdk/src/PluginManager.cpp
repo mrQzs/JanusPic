@@ -4,12 +4,16 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibrary>
+#include <QSet>
 #include <QString>
+#include <QVector>
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace janus::plugin {
@@ -38,6 +42,72 @@ QString findPluginLibrary(const QDir& dir, const QString& id) {
         QDir::Files);
     if (files.size() == 1) return files.first().absoluteFilePath();
     return {};
+}
+
+QVector<int> resolveDependencyOrder(QList<PluginEntry>& entries) {
+    enum class Mark { New, Visiting, Done };
+
+    QHash<QString, int> indexById;
+    for (int i = 0; i < entries.size(); ++i) {
+        const QString& id = entries[i].metadata.id;
+        if (indexById.contains(id)) {
+            entries[i].state = PluginState::Error;
+            entries[i].error = QStringLiteral("duplicate plugin id '%1'").arg(id);
+            continue;
+        }
+        indexById.insert(id, i);
+    }
+
+    QVector<Mark> marks(entries.size(), Mark::New);
+    QVector<int> order;
+    QVector<int> path;
+
+    std::function<bool(int)> visit = [&](int index) -> bool {
+        PluginEntry& entry = entries[index];
+        if (entry.state == PluginState::Error) return false;
+        if (marks[index] == Mark::Done) return entry.state != PluginState::Error;
+        if (marks[index] == Mark::Visiting) {
+            int start = path.indexOf(index);
+            if (start < 0) start = 0;
+            for (int p = start; p < path.size(); ++p) {
+                entries[path[p]].state = PluginState::Error;
+                entries[path[p]].error = QStringLiteral("cyclic plugin dependency");
+            }
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("cyclic plugin dependency");
+            return false;
+        }
+
+        marks[index] = Mark::Visiting;
+        path.push_back(index);
+
+        for (const QString& depId : entry.metadata.depends_on) {
+            const auto it = indexById.constFind(depId);
+            if (it == indexById.constEnd()) {
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("missing dependency '%1'").arg(depId);
+                break;
+            }
+            const int depIndex = it.value();
+            if (!visit(depIndex) && entry.state != PluginState::Error) {
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("dependency '%1' unavailable").arg(depId);
+                break;
+            }
+        }
+
+        path.pop_back();
+        marks[index] = Mark::Done;
+        if (entry.state == PluginState::Error) return false;
+
+        order.push_back(index);
+        return true;
+    };
+
+    for (int i = 0; i < entries.size(); ++i) {
+        visit(i);
+    }
+    return order;
 }
 }  // namespace
 
@@ -102,8 +172,23 @@ void PluginManager::scan(const QString& pluginsDir) {
 int PluginManager::loadAll() {
     auto& log = janus::base::Logger::instance();
     int loaded = 0;
+    QSet<QString> loadedIds;
+    const QVector<int> loadOrder = resolveDependencyOrder(m_entries);
     // ABI gate currently accepts the single manifest version we emit (1).
-    for (auto& entry : m_entries) {
+    for (const int entryIndex : loadOrder) {
+        auto& entry = m_entries[entryIndex];
+        bool dependenciesReady = true;
+        for (const QString& depId : entry.metadata.depends_on) {
+            if (!loadedIds.contains(depId)) {
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("dependency '%1' not loaded").arg(depId);
+                log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+                dependenciesReady = false;
+                break;
+            }
+        }
+        if (!dependenciesReady) continue;
+
         if (entry.libraryPath.isEmpty()) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("library missing");
@@ -185,6 +270,7 @@ int PluginManager::loadAll() {
         m_loaded.push_back(std::move(rec));
 
         entry.state = PluginState::Initialized;
+        loadedIds.insert(entry.metadata.id);
         log.info(kLogCat, QStringLiteral("loaded %1 (%2)")
                               .arg(entry.metadata.id, entry.metadata.version));
         ++loaded;

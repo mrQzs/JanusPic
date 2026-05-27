@@ -30,6 +30,9 @@ private slots:
     void loadsCompatibleAbiPlugin();
     void rejectsMissingAbiEntryPoint();
     void rejectsIncompatibleBinaryAbi();
+    void loadsDependenciesBeforeDependents();
+    void rejectsMissingDependency();
+    void rejectsDependencyCycle();
 };
 
 void PluginManagerTest::loadsCompatibleAbiPlugin() {
@@ -75,6 +78,53 @@ void PluginManagerTest::rejectsIncompatibleBinaryAbi() {
     const plugin::PluginEntry entry = onlyEntry(manager);
     QCOMPARE(entry.state, plugin::PluginState::Error);
     QVERIFY2(entry.error.contains(QStringLiteral("abi mismatch")), qPrintable(entry.error));
+}
+
+void PluginManagerTest::loadsDependenciesBeforeDependents() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerDependencies"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    plugin::PluginManager manager(&ctx);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("dependency-root")));
+
+    QCOMPARE(manager.entries().size(), 2);
+    QCOMPARE(manager.loadAll(), 2);
+
+    for (const plugin::PluginEntry& entry : manager.entries()) {
+        QCOMPARE(entry.state, plugin::PluginState::Initialized);
+        QVERIFY2(entry.error.isEmpty(), qPrintable(entry.error));
+    }
+}
+
+void PluginManagerTest::rejectsMissingDependency() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerMissingDependency"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    plugin::PluginManager manager(&ctx);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("missing-dependency-root")));
+
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 0);
+
+    const plugin::PluginEntry entry = onlyEntry(manager);
+    QCOMPARE(entry.state, plugin::PluginState::Error);
+    QVERIFY2(entry.error.contains(QStringLiteral("missing dependency")), qPrintable(entry.error));
+}
+
+void PluginManagerTest::rejectsDependencyCycle() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerDependencyCycle"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    plugin::PluginManager manager(&ctx);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("cycle-root")));
+
+    QCOMPARE(manager.entries().size(), 2);
+    QCOMPARE(manager.loadAll(), 0);
+
+    for (const plugin::PluginEntry& entry : manager.entries()) {
+        QCOMPARE(entry.state, plugin::PluginState::Error);
+        QVERIFY2(entry.error.contains(QStringLiteral("cyclic plugin dependency")), qPrintable(entry.error));
+    }
 }
 
 QTEST_MAIN(PluginManagerTest)

@@ -1,0 +1,32 @@
+#include "janus/core/ICoreContext.h"
+#include "janus/plugin/IPlugin.h"
+#include "janus/plugin/ServiceLocator.h"
+
+namespace {
+
+constexpr auto kServiceName = "janus.test.dependency-service";
+
+class DependencyConsumerPlugin final : public janus::plugin::IPlugin {
+public:
+    janus::plugin::PluginMetadata metadata() const override {
+        janus::plugin::PluginMetadata m;
+        m.id = QStringLiteral("com.janus.test-consumer");
+        m.name = QStringLiteral("Dependency Consumer Test Plugin");
+        m.version = QStringLiteral("1.0.0");
+        m.abi = QStringLiteral("janus-plugin-1.x");
+        m.load_mode = QStringLiteral("in-process");
+        m.depends_on = {QStringLiteral("com.janus.test-provider")};
+        return m;
+    }
+
+    bool initialize(janus::core::ICoreContext* ctx) override {
+        return ctx && ctx->services() &&
+               ctx->services()->getServiceVoid(QString::fromLatin1(kServiceName)) != nullptr;
+    }
+
+    void shutdown() override {}
+};
+
+}  // namespace
+
+JANUS_PLUGIN_EXPORT(DependencyConsumerPlugin)

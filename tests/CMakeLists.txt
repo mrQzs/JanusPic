@@ -22,6 +22,8 @@ endfunction()
 janus_add_test_plugin(tPluginCompatible fixtures/plugins/CompatiblePlugin.cpp)
 janus_add_test_plugin(tPluginBadAbi fixtures/plugins/BadAbiPlugin.cpp)
 janus_add_test_plugin(tPluginMissingAbi fixtures/plugins/MissingAbiPlugin.cpp)
+janus_add_test_plugin(tPluginDependencyProvider fixtures/plugins/DependencyProviderPlugin.cpp)
+janus_add_test_plugin(tPluginDependencyConsumer fixtures/plugins/DependencyConsumerPlugin.cpp)
 
 add_executable(tPluginManager PluginManagerTest.cpp)
 target_link_libraries(tPluginManager PRIVATE
@@ -33,6 +35,11 @@ add_custom_target(tPluginManagerFixtures ALL
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible"
         "${_plugin_fixture_root}/bad-abi-root/com.janus.test-bad-abi"
         "${_plugin_fixture_root}/missing-abi-root/com.janus.test-missing-abi"
+        "${_plugin_fixture_root}/dependency-root/com.janus.test-consumer"
+        "${_plugin_fixture_root}/dependency-root/com.janus.test-provider"
+        "${_plugin_fixture_root}/missing-dependency-root/com.janus.test-missing-dependency"
+        "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-a"
+        "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-b"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:tPluginCompatible>"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/$<TARGET_FILE_NAME:tPluginCompatible>"
@@ -43,6 +50,21 @@ add_custom_target(tPluginManagerFixtures ALL
         "$<TARGET_FILE:tPluginMissingAbi>"
         "${_plugin_fixture_root}/missing-abi-root/com.janus.test-missing-abi/$<TARGET_FILE_NAME:tPluginMissingAbi>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginDependencyConsumer>"
+        "${_plugin_fixture_root}/dependency-root/com.janus.test-consumer/$<TARGET_FILE_NAME:tPluginDependencyConsumer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginDependencyProvider>"
+        "${_plugin_fixture_root}/dependency-root/com.janus.test-provider/$<TARGET_FILE_NAME:tPluginDependencyProvider>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginCompatible>"
+        "${_plugin_fixture_root}/missing-dependency-root/com.janus.test-missing-dependency/$<TARGET_FILE_NAME:tPluginCompatible>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginCompatible>"
+        "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-a/$<TARGET_FILE_NAME:tPluginCompatible>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginCompatible>"
+        "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-b/$<TARGET_FILE_NAME:tPluginCompatible>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/compatible-plugin.json.in"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/plugin.json"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -51,8 +73,28 @@ add_custom_target(tPluginManagerFixtures ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/missing-abi-plugin.json.in"
         "${_plugin_fixture_root}/missing-abi-root/com.janus.test-missing-abi/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/dependency-consumer-plugin.json.in"
+        "${_plugin_fixture_root}/dependency-root/com.janus.test-consumer/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/dependency-provider-plugin.json.in"
+        "${_plugin_fixture_root}/dependency-root/com.janus.test-provider/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/missing-dependency-plugin.json.in"
+        "${_plugin_fixture_root}/missing-dependency-root/com.janus.test-missing-dependency/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/cycle-a-plugin.json.in"
+        "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-a/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/cycle-b-plugin.json.in"
+        "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-b/plugin.json"
     VERBATIM)
-add_dependencies(tPluginManagerFixtures tPluginCompatible tPluginBadAbi tPluginMissingAbi)
+add_dependencies(tPluginManagerFixtures
+    tPluginCompatible
+    tPluginBadAbi
+    tPluginMissingAbi
+    tPluginDependencyProvider
+    tPluginDependencyConsumer)
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 
