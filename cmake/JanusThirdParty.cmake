@@ -15,25 +15,84 @@ endif()
 
 message(STATUS "JanusPic: 3rdparty root = ${JANUS_3RDPARTY_DIR}")
 
-# ----- OpenCV (ships its own CMake config) -------------------------------
-# The local OpenCV build includes the CUDA modules and therefore its
-# OpenCVConfig.cmake re-runs `find_host_package(CUDA 12.8)`. We make linkage
-# opt-in: skeleton modules don't need OpenCV yet, and turning it on without
-# CUDA installed would fail configure for everyone. Flip JANUS_USE_OPENCV ON
-# once CUDA 12.8 is on the build machine (or once a non-CUDA OpenCV ships).
+# ----- OpenCV (manual minimal import) ------------------------------------
+# The bundled OpenCVConfig.cmake requires legacy CUDA package files even when
+# janus-core only needs imgcodecs/imgproc/core. Import the three DLL import libs
+# directly so JANUS_USE_OPENCV does not force CUDA package discovery.
 option(JANUS_USE_OPENCV "Enable OpenCV via the local 3rdparty pre-built tree" OFF)
+set(JANUS_OPENCV_EXTRA_RUNTIME_DIRS "" CACHE STRING
+    "Optional semicolon-separated directories containing OpenCV runtime dependency DLLs")
 set(JANUS_HAS_OPENCV OFF)
 if(JANUS_USE_OPENCV)
-    set(OpenCV_DIR "${JANUS_3RDPARTY_DIR}/opencv/lib" CACHE PATH "" FORCE)
-    find_package(OpenCV CONFIG QUIET)
-    if(OpenCV_FOUND)
-        message(STATUS "JanusPic: OpenCV ${OpenCV_VERSION} -> ${OpenCV_DIR}")
+    set(_opencv_root "${JANUS_3RDPARTY_DIR}/opencv")
+    set(_opencv_runtime_hints
+        "${_opencv_root}/bin"
+        "${JANUS_3RDPARTY_DIR}/libzlib/bin"
+        "${JANUS_3RDPARTY_DIR}/libtiff/bin"
+        "${JANUS_3RDPARTY_DIR}/libraw/bin"
+        "${JANUS_3RDPARTY_DIR}/Tesseract OCR/bin")
+    if(JANUS_OPENCV_EXTRA_RUNTIME_DIRS)
+        list(APPEND _opencv_runtime_hints ${JANUS_OPENCV_EXTRA_RUNTIME_DIRS})
+    endif()
+
+    find_path(JANUS_OPENCV_INCLUDE_DIR opencv2/core.hpp
+        HINTS "${_opencv_root}/include"
+        NO_DEFAULT_PATH)
+
+    foreach(_module IN ITEMS core imgcodecs imgproc)
+        string(TOUPPER "${_module}" _module_upper)
+        find_library(JANUS_OPENCV_${_module_upper}_IMPLIB
+            NAMES opencv_${_module}4120 opencv_${_module}
+            HINTS "${_opencv_root}/lib"
+            NO_DEFAULT_PATH)
+        find_file(JANUS_OPENCV_${_module_upper}_DLL
+            NAMES opencv_${_module}4120.dll opencv_${_module}.dll
+            HINTS "${_opencv_root}/bin"
+            NO_DEFAULT_PATH)
+    endforeach()
+
+    set(_opencv_dependency_dlls)
+    foreach(_dll_name IN ITEMS tbb12.dll mkl_tbb_thread.2.dll zlib.dll jpeg62.dll libpng16.dll tiff.dll)
+        string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)
+        string(TOUPPER "${_dll_var}" _dll_var)
+        find_file(JANUS_OPENCV_DEP_${_dll_var}
+            NAMES "${_dll_name}"
+            HINTS ${_opencv_runtime_hints}
+            NO_DEFAULT_PATH)
+        if(JANUS_OPENCV_DEP_${_dll_var})
+            list(APPEND _opencv_dependency_dlls "${JANUS_OPENCV_DEP_${_dll_var}}")
+        endif()
+    endforeach()
+
+    if(JANUS_OPENCV_INCLUDE_DIR
+       AND JANUS_OPENCV_CORE_IMPLIB AND JANUS_OPENCV_CORE_DLL
+       AND JANUS_OPENCV_IMGCODECS_IMPLIB AND JANUS_OPENCV_IMGCODECS_DLL
+       AND JANUS_OPENCV_IMGPROC_IMPLIB AND JANUS_OPENCV_IMGPROC_DLL)
+        foreach(_module IN ITEMS core imgcodecs imgproc)
+            string(TOUPPER "${_module}" _module_upper)
+            add_library(janus::opencv_${_module} SHARED IMPORTED)
+            set_target_properties(janus::opencv_${_module} PROPERTIES
+                IMPORTED_IMPLIB "${JANUS_OPENCV_${_module_upper}_IMPLIB}"
+                IMPORTED_LOCATION "${JANUS_OPENCV_${_module_upper}_DLL}"
+                INTERFACE_INCLUDE_DIRECTORIES "${JANUS_OPENCV_INCLUDE_DIR}")
+        endforeach()
+        set(JANUS_OPENCV_LIBS janus::opencv_core janus::opencv_imgcodecs janus::opencv_imgproc)
+        set(JANUS_OPENCV_RUNTIME_DLLS
+            "${JANUS_OPENCV_CORE_DLL}"
+            "${JANUS_OPENCV_IMGCODECS_DLL}"
+            "${JANUS_OPENCV_IMGPROC_DLL}"
+            ${_opencv_dependency_dlls})
+        list(REMOVE_DUPLICATES JANUS_OPENCV_RUNTIME_DLLS)
+        message(STATUS "JanusPic: OpenCV minimal import -> ${_opencv_root}")
+        if(JANUS_OPENCV_EXTRA_RUNTIME_DIRS)
+            message(STATUS "JanusPic: OpenCV extra runtime dirs -> ${JANUS_OPENCV_EXTRA_RUNTIME_DIRS}")
+        endif()
         set(JANUS_HAS_OPENCV ON)
     else()
-        message(WARNING "JanusPic: OpenCV requested but not found at ${OpenCV_DIR}.")
+        message(WARNING "JanusPic: OpenCV requested but minimal core/imgcodecs/imgproc files were not found under ${_opencv_root}.")
     endif()
 else()
-    message(STATUS "JanusPic: OpenCV disabled (set JANUS_USE_OPENCV=ON to enable, requires CUDA 12.8).")
+    message(STATUS "JanusPic: OpenCV disabled (set JANUS_USE_OPENCV=ON to enable).")
 endif()
 
 # ----- libtiff (ships its own CMake config) ------------------------------

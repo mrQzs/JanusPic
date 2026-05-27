@@ -9,6 +9,9 @@
 #include "DirectoryNavigator.h"
 #include "DocumentSession.h"
 #include "ImageSourceRegistry.h"
+#if JANUS_HAS_OPENCV
+#include "OpenCvImageSource.h"
+#endif
 #include "QtImageSource.h"
 
 #include <memory>
@@ -53,6 +56,9 @@ IDirectoryNavigator*  CoreContext::navigator()    const noexcept { return &m_imp
 
 void CoreContext::registerBuiltinImageSources() {
     m_impl->imageSources.registerSource(std::make_shared<QtImageSource>());
+#if JANUS_HAS_OPENCV
+    m_impl->imageSources.registerSource(std::make_shared<OpenCvImageSource>());
+#endif
 }
 
 }  // namespace janus::core

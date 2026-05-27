@@ -18,6 +18,12 @@ add_executable(tDocumentSession DocumentSessionTest.cpp)
 target_link_libraries(tDocumentSession PRIVATE janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME DocumentSession COMMAND tDocumentSession)
 
+if(JANUS_HAS_OPENCV)
+    add_executable(tOpenCvImageSource OpenCvImageSourceTest.cpp)
+    target_link_libraries(tOpenCvImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+    add_test(NAME OpenCvImageSource COMMAND tOpenCvImageSource)
+endif()
+
 # 端到端：真实 MainWindow，回归“缩略图条重置后必须重排并显示”。
 add_executable(tMainWindowThumb MainWindowThumbTest.cpp)
 target_link_libraries(tMainWindowThumb PRIVATE
@@ -49,6 +55,11 @@ add_test(NAME FileWatcherE2E COMMAND tFileWatcherE2E)
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
 set_tests_properties(DirectoryNavigator RecentFiles FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+if(JANUS_HAS_OPENCV)
+    set_tests_properties(OpenCvImageSource PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
 set_tests_properties(MainWindowThumb AerialOverlay AerialOverlayE2E FileWatcherE2E PROPERTIES

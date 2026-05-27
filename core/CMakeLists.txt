@@ -22,6 +22,13 @@ set(_sources
     src/RecentFiles.cpp
 )
 
+if(JANUS_HAS_OPENCV)
+    list(APPEND _sources
+        src/OpenCvImageSource.cpp
+        src/OpenCvImageSource.h
+    )
+endif()
+
 janus_add_module(janus-core
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
@@ -32,8 +39,14 @@ janus_add_module(janus-core
 
 target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
 
-# OpenCV is wired up but not yet used by the skeleton. Uncomment the link below
-# once an OpenCV-backed image source is added.
-# if(JANUS_HAS_OPENCV)
-#     target_link_libraries(janus-core PRIVATE ${OpenCV_LIBS})
-# endif()
+if(JANUS_HAS_OPENCV)
+    target_compile_definitions(janus-core PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
+    target_link_libraries(janus-core PRIVATE ${JANUS_OPENCV_LIBS})
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${JANUS_OPENCV_RUNTIME_DLLS}
+                "$<TARGET_FILE_DIR:janus-core>"
+        COMMENT "Copying OpenCV runtime DLLs next to janus-core"
+        VERBATIM
+    )
+endif()
