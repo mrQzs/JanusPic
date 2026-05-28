@@ -17,7 +17,7 @@ class QTimer;
 class QCloseEvent;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
-namespace janus::plugin { struct Command; }
+namespace janus::plugin { class IPluginManager; struct Command; }
 
 namespace janus::ui {
 
@@ -29,7 +29,9 @@ class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
     friend class ThumbnailStripUiService;
 public:
-    explicit MainWindow(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
+    explicit MainWindow(janus::core::ICoreContext* ctx,
+                        janus::plugin::IPluginManager* pluginManager = nullptr,
+                        QWidget* parent = nullptr);
     ~MainWindow() override;
 
 protected:
@@ -42,6 +44,7 @@ private slots:
     void onActionOpenFolder();
     void onActionFullScreen();
     void onActionAbout();
+    void onPluginManager();
     void onMemorySettings();
     void onOverlayToggled(bool on);
     void onDirectoryChanged();
@@ -76,6 +79,7 @@ private:
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
     janus::core::ICoreContext*                m_ctx        = nullptr;
+    janus::plugin::IPluginManager*            m_pluginManager = nullptr;
     ImageView*                                m_view       = nullptr;
     QDockWidget*                              m_thumbDock  = nullptr;
     QWidget*                                  m_thumbHost  = nullptr;

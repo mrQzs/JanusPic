@@ -3,6 +3,7 @@
 #include "ImageView.h"
 #include "ThumbnailModel.h"
 #include "MemorySettingsDialog.h"
+#include "PluginManagerDialog.h"
 
 #include "janus/ui/IThumbnailStripUiService.h"
 #include "janus/core/ICoreContext.h"
@@ -129,8 +130,10 @@ void ThumbnailStripUiService::refresh() {
     }
 }
 
-MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
-    : QMainWindow(parent), m_ctx(ctx) {
+MainWindow::MainWindow(janus::core::ICoreContext* ctx,
+                       janus::plugin::IPluginManager* pluginManager,
+                       QWidget* parent)
+    : QMainWindow(parent), m_ctx(ctx), m_pluginManager(pluginManager) {
     setWindowTitle(QStringLiteral("JanusPic"));
     resize(1200, 800);
     setAcceptDrops(true);
@@ -248,6 +251,10 @@ void MainWindow::buildMenus() {
     m_anchorMenus.insert(QStringLiteral("main_menu/view"),    m_viewMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/plugins"), m_pluginMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/help"),    m_helpMenu);
+
+    auto* pluginManagerAct = m_pluginMenu->addAction(QStringLiteral("插件管理..."));
+    connect(pluginManagerAct, &QAction::triggered, this, &MainWindow::onPluginManager);
+    m_pluginMenu->addSeparator();
 
     auto* openAct = m_fileMenu->addAction(QStringLiteral("打开(&O)..."));
     openAct->setShortcut(QKeySequence::Open);
@@ -493,6 +500,11 @@ void MainWindow::onActionAbout() {
     QMessageBox::about(this, QStringLiteral("关于 JanusPic"),
                        QStringLiteral("JanusPic Viewer v2.0 — 微内核 + 插件化\n"
                                       "Qt %1").arg(QT_VERSION_STR));
+}
+
+void MainWindow::onPluginManager() {
+    PluginManagerDialog dlg(m_pluginManager, this);
+    dlg.exec();
 }
 
 void MainWindow::applyMemoryBudgetFromConfig() {

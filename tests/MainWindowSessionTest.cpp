@@ -7,6 +7,7 @@
 #include "janus/core/IDirectoryNavigator.h"
 
 #include <QtTest>
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QDockWidget>
@@ -46,6 +47,7 @@ class MainWindowSessionTest : public QObject {
     Q_OBJECT
 private slots:
     void savesAndRestoresWindowLayout();
+    void pluginMenuContainsManagerAction();
     void restoresLastDocumentOnStartup();
     void dropsMissingLastDocument();
 };
@@ -79,6 +81,22 @@ void MainWindowSessionTest::savesAndRestoresWindowLayout() {
     auto* restoredDock = restored.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
     QVERIFY(restoredDock);
     QVERIFY(!restoredDock->isVisible());
+}
+
+void MainWindowSessionTest::pluginMenuContainsManagerAction() {
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    ui::MainWindow window(&ctx);
+
+    bool found = false;
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->text().contains(QStringLiteral("插件管理"))) {
+            found = true;
+            break;
+        }
+    }
+    QVERIFY(found);
 }
 
 void MainWindowSessionTest::restoresLastDocumentOnStartup() {

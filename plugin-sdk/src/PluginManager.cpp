@@ -1,5 +1,6 @@
 #include "janus/plugin/PluginManager.h"
 
+#include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
 #include <QDir>
@@ -24,6 +25,10 @@ constexpr auto kSupportedPluginAbi = "janus-plugin-1.x";
 
 bool isCompatibleAbi(const QString& abi) {
     return abi == QString::fromLatin1(kSupportedPluginAbi);
+}
+
+QString enabledKey(const QString& id) {
+    return QStringLiteral("plugins/enabled/%1").arg(id);
 }
 
 QString findPluginLibrary(const QDir& dir, const QString& id) {
@@ -118,7 +123,9 @@ struct PluginManager::Loaded {
     void                        (*destroy)(IPlugin*) = nullptr;
 };
 
-PluginManager::PluginManager(janus::core::ICoreContext* ctx) : m_ctx(ctx) {}
+PluginManager::PluginManager(janus::core::ICoreContext* ctx,
+                             janus::base::IConfigStore* config)
+    : m_ctx(ctx), m_config(config) {}
 
 PluginManager::~PluginManager() { unloadAll(); }
 
@@ -155,6 +162,7 @@ void PluginManager::scan(const QString& pluginsDir) {
         entry.manifestPath = manifestPath;
         entry.libraryPath  = findPluginLibrary(dir, entry.metadata.id);
         entry.state        = PluginState::Unloaded;
+        entry.enabled      = isPluginEnabled(entry.metadata.id);
         if (!entry.metadata.isValid()) {
             log.warn(kLogCat, QStringLiteral("manifest missing id: %1").arg(manifestPath));
             continue;
@@ -177,6 +185,13 @@ int PluginManager::loadAll() {
     // ABI gate currently accepts the single manifest version we emit (1).
     for (const int entryIndex : loadOrder) {
         auto& entry = m_entries[entryIndex];
+        if (!entry.enabled) {
+            entry.state = PluginState::Unloaded;
+            entry.error.clear();
+            log.info(kLogCat, QStringLiteral("disabled %1").arg(entry.metadata.id));
+            continue;
+        }
+
         bool dependenciesReady = true;
         for (const QString& depId : entry.metadata.depends_on) {
             if (!loadedIds.contains(depId)) {
@@ -294,6 +309,27 @@ void PluginManager::unloadAll() {
 
 QList<PluginEntry> PluginManager::entries() const {
     return m_entries;
+}
+
+void PluginManager::setPluginEnabled(const QString& id, bool enabled) {
+    if (id.isEmpty()) return;
+
+    if (m_config) {
+        m_config->set(enabledKey(id), enabled);
+        m_config->sync();
+    }
+
+    for (PluginEntry& entry : m_entries) {
+        if (entry.metadata.id == id)
+            entry.enabled = enabled;
+    }
+}
+
+bool PluginManager::isPluginEnabled(const QString& id) const {
+    if (id.isEmpty()) return false;
+    if (m_config)
+        return m_config->get(enabledKey(id), true).toBool();
+    return true;
 }
 
 }  // namespace janus::plugin

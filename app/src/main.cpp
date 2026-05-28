@@ -35,9 +35,9 @@ int main(int argc, char** argv) {
     janus::core::CoreContext ctx(&logger, &config);
     ctx.registerBuiltinImageSources();
 
-    janus::ui::MainWindow window(&ctx);
+    janus::plugin::PluginManager pluginMgr(&ctx, &config);
+    janus::ui::MainWindow window(&ctx, &pluginMgr);
 
-    janus::plugin::PluginManager pluginMgr(&ctx);
     const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())
                                    .absoluteFilePath(QStringLiteral("plugins"));
     pluginMgr.scan(pluginsDir);
