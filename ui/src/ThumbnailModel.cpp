@@ -1,6 +1,7 @@
 #include "ThumbnailModel.h"
 #include "ThumbnailLoader.h"
 
+#include <QFileInfo>
 #include <QImage>
 
 namespace janus::ui {
@@ -35,6 +36,8 @@ QVariant ThumbnailModel::data(const QModelIndex& index, int role) const {
     const QString& path = m_paths.at(index.row());
 
     switch (role) {
+    case Qt::DisplayRole:
+        return QFileInfo(path).fileName();
     case Qt::DecorationRole:
         if (QPixmap* pm = m_cache.object(path)) return *pm;
         if (!m_requested.contains(path)) {
@@ -43,7 +46,7 @@ QVariant ThumbnailModel::data(const QModelIndex& index, int role) const {
         }
         return {};   // 占位（空白格）
     case Qt::ToolTipRole:
-        return path;
+        return QFileInfo(path).fileName();
     default:
         return {};
     }

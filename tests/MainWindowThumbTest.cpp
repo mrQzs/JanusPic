@@ -14,6 +14,7 @@
 #include <QDockWidget>
 #include <QDropEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QLabel>
 #include <QListView>
@@ -63,6 +64,7 @@ class MainWindowThumbTest : public QObject {
     Q_OBJECT
 private slots:
     void thumbnailStripLaysOutAndLoads();
+    void thumbnailShowsFileNameAndTooltip();
     void errorClearsLoadingPlaceholder();
     void openingBrokenImageClearsPreviousThumbnails();
     void openingEmptyFolderClearsPreviousThumbnails();
@@ -101,6 +103,35 @@ void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
     QTRY_VERIFY_WITH_TIMEOUT(view->visualRect(i0).width() > 0, 2000);
     QVERIFY(view->visualRect(i0).height() > 0);
     QTRY_VERIFY_WITH_TIMEOUT(!model->data(i0, Qt::DecorationRole).value<QPixmap>().isNull(), 5000);
+}
+
+void MainWindowThumbTest::thumbnailShowsFileNameAndTooltip() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = writeImage(dir, QStringLiteral("very-long-file-name-with-format.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("MWThumbNameTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* view = thumbnailView(window);
+    QVERIFY(view);
+    QAbstractItemModel* model = view->model();
+    QVERIFY(model);
+
+    QVERIFY(ctx.navigator()->setCurrent(path));
+    QVERIFY(ctx.document()->open(path));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 3000);
+
+    const QModelIndex idx = model->index(0, 0);
+    const QString fileName = QFileInfo(path).fileName();
+    QCOMPARE(model->data(idx, Qt::DisplayRole).toString(), fileName);
+    QCOMPARE(model->data(idx, Qt::ToolTipRole).toString(), fileName);
 }
 
 void MainWindowThumbTest::errorClearsLoadingPlaceholder() {

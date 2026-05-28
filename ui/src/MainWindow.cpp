@@ -48,14 +48,18 @@ constexpr int kWindowStateVersion = 1;
 constexpr auto kWindowGeometryKey = "ui/windowGeometry";
 constexpr auto kWindowStateKey = "ui/windowState";
 constexpr auto kLastDocumentKey = "session/lastDocument";
+constexpr int kThumbCellWidth = 96;
+constexpr int kThumbCellHeight = 96;
+constexpr int kThumbImageEdge = 68;
+constexpr int kThumbTextHeight = 18;
 
-// 缩略图绘制：格子内居中绘制 + 轻量选中高亮（替代默认 IconMode 的顶部对齐 + 整格蓝底）。
+// 缩略图绘制：上方图片、下方文件名，固定格子避免异步加载导致布局跳动。
 class ThumbnailDelegate final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
-        return QSize(84, 76);
+        return QSize(kThumbCellWidth, kThumbCellHeight);
     }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt,
@@ -73,14 +77,22 @@ public:
             p->drawRect(cell.adjusted(1, 1, -2, -2));
         }
 
+        const QRect imageR = cell.adjusted(6, 5, -6, -(kThumbTextHeight + 5));
         const QPixmap pm = index.data(Qt::DecorationRole).value<QPixmap>();
         if (!pm.isNull()) {
-            const QRect innerR = cell.adjusted(6, 6, -6, -6);
             QSize sz = pm.size();
-            sz.scale(innerR.size(), Qt::KeepAspectRatio);
+            sz.scale(imageR.size(), Qt::KeepAspectRatio);
             QRect target(QPoint(0, 0), sz);
-            target.moveCenter(innerR.center());
+            target.moveCenter(imageR.center());
             p->drawPixmap(target, pm);
+        }
+
+        const QString name = index.data(Qt::DisplayRole).toString();
+        if (!name.isEmpty()) {
+            const QRect textR = cell.adjusted(4, cell.height() - kThumbTextHeight - 3, -4, -2);
+            const QString clipped = opt.fontMetrics.elidedText(name, Qt::ElideMiddle, textR.width());
+            p->setPen(opt.palette.color(QPalette::Text));
+            p->drawText(textR, Qt::AlignCenter, clipped);
         }
         p->restore();
     }
@@ -141,9 +153,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     m_thumbView->setWrapping(false);
     m_thumbView->setMovement(QListView::Static);
     m_thumbView->setItemDelegate(new ThumbnailDelegate(m_thumbView));
-    m_thumbView->setIconSize(QSize(72, 72));
-    m_thumbView->setGridSize(QSize(84, 76));     // 固定格子，避免 IconMode 空 decoration 时尺寸塌缩
-    m_thumbView->setFixedHeight(96);             // 紧凑：与显示区约 7:1
+    m_thumbView->setIconSize(QSize(kThumbImageEdge, kThumbImageEdge));
+    m_thumbView->setGridSize(QSize(kThumbCellWidth, kThumbCellHeight));
+    m_thumbView->setFixedHeight(112);            // 图片 + 一行文件名 + 横向滚动区域
     m_thumbView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_thumbView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_thumbView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
