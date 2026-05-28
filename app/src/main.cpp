@@ -35,6 +35,8 @@ int main(int argc, char** argv) {
     janus::core::CoreContext ctx(&logger, &config);
     ctx.registerBuiltinImageSources();
 
+    janus::ui::MainWindow window(&ctx);
+
     janus::plugin::PluginManager pluginMgr(&ctx);
     const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())
                                    .absoluteFilePath(QStringLiteral("plugins"));
@@ -42,7 +44,6 @@ int main(int argc, char** argv) {
     const int loaded = pluginMgr.loadAll();
     logger.info("janus.app", QStringLiteral("loaded %1 plugin(s)").arg(loaded));
 
-    janus::ui::MainWindow window(&ctx);
     window.show();
 
     const int rc = app.exec();

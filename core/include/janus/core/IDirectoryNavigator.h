@@ -30,6 +30,13 @@ public:
     // 重扫当前目录、保留游标在原 currentPath（已删除则取最近邻居 / clamp）。
     // 返回原 currentPath 是否仍存在。空状态（count()==0）下返回 false 不变。
     virtual bool refresh() = 0;
+
+    virtual void setSortMode(const QString& mode, bool descending) = 0;
+    virtual QString sortMode() const = 0;
+    virtual bool sortDescending() const = 0;
+    virtual void setNameFilter(const QString& text) = 0;
+    virtual QString nameFilter() const = 0;
+    virtual int unfilteredCount() const = 0;
 };
 
 }  // namespace janus::core

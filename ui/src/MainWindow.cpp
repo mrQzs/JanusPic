@@ -4,6 +4,7 @@
 #include "ThumbnailModel.h"
 #include "MemorySettingsDialog.h"
 
+#include "janus/ui/IThumbnailStripUiService.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
@@ -12,6 +13,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/ServiceLocator.h"
 
 #include <QAction>
 #include <QCloseEvent>
@@ -24,8 +26,11 @@
 #include <QImage>
 #include <QKeySequence>
 #include <QListView>
+#include <QHBoxLayout>
 #include <QPainter>
+#include <QSizePolicy>
 #include <QStyledItemDelegate>
+#include <QVBoxLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -85,6 +90,33 @@ public:
 
 namespace janus::ui {
 
+class ThumbnailStripUiService final : public QObject, public IThumbnailStripUiService {
+public:
+    explicit ThumbnailStripUiService(MainWindow* window) : QObject(window), m_window(window) {}
+
+    bool addControl(const QString& id, QWidget* widget) override;
+    bool removeControl(const QString& id) override;
+    void refresh() override;
+
+private:
+    QPointer<MainWindow> m_window;
+};
+
+bool ThumbnailStripUiService::addControl(const QString& id, QWidget* widget) {
+    return m_window ? m_window->addThumbnailControl(id, widget) : false;
+}
+
+bool ThumbnailStripUiService::removeControl(const QString& id) {
+    return m_window ? m_window->removeThumbnailControl(id) : false;
+}
+
+void ThumbnailStripUiService::refresh() {
+    if (m_window) {
+        m_window->syncThumbnails();
+        m_window->updateStatus();
+    }
+}
+
 MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     : QMainWindow(parent), m_ctx(ctx) {
     setWindowTitle(QStringLiteral("JanusPic"));
@@ -120,11 +152,24 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     });
 
     m_thumbDock = new QDockWidget(QStringLiteral("缩略图栏"), this);
+    m_thumbHost = new QWidget(this);
+    auto* thumbLayout = new QVBoxLayout(m_thumbHost);
+    thumbLayout->setContentsMargins(0, 0, 0, 0);
+    thumbLayout->setSpacing(0);
+    m_thumbControls = new QWidget(m_thumbHost);
+    m_thumbControls->setVisible(false);
+    m_thumbControlsLayout = new QHBoxLayout(m_thumbControls);
+    m_thumbControlsLayout->setContentsMargins(6, 4, 6, 4);
+    m_thumbControlsLayout->setSpacing(6);
+    m_thumbControlsLayout->addStretch(1);
+    thumbLayout->addWidget(m_thumbControls);
+    thumbLayout->addWidget(m_thumbView);
+
     m_thumbDock->setObjectName(QStringLiteral("thumbnailDock"));
     m_thumbDock->setTitleBarWidget(new QWidget(m_thumbDock));   // 去标题栏，更紧凑（开关走 Ctrl+T/菜单）
     m_thumbDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
     m_thumbDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
-    m_thumbDock->setWidget(m_thumbView);
+    m_thumbDock->setWidget(m_thumbHost);
     addDockWidget(Qt::BottomDockWidgetArea, m_thumbDock);
 
     const bool thumbVisible = (m_ctx && m_ctx->config())
@@ -138,6 +183,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
         if (m_ctx && m_ctx->config())
             m_ctx->config()->set(QStringLiteral("ui/thumbStripVisible"), v);
     });
+
+    if (m_ctx && m_ctx->services()) {
+        m_thumbService = new ThumbnailStripUiService(this);
+        m_ctx->services()->registerService<IThumbnailStripUiService>(m_thumbService);
+    }
 
     buildMenus();
     rebuildRecentMenu();
@@ -161,7 +211,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     QTimer::singleShot(0, this, &MainWindow::restoreLastDocument);
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() {
+    if (m_ctx && m_ctx->services())
+        m_ctx->services()->unregisterService<IThumbnailStripUiService>();
+    m_thumbService = nullptr;
+}
 
 void MainWindow::closeEvent(QCloseEvent* e) {
     saveWindowSession();
@@ -609,8 +663,12 @@ void MainWindow::updateStatus() {
     const QString name = QFileInfo(doc->currentPath()).fileName();
     const int idx = nav ? nav->index() : -1;
     const int cnt = nav ? nav->count() : 0;
+    const int total = nav ? nav->unfilteredCount() : 0;
+    const QString countText = (total > cnt)
+        ? QStringLiteral("%1/%2").arg(cnt).arg(total)
+        : QString::number(cnt);
     const QString pos = (idx >= 0 && cnt > 0)
-        ? QStringLiteral("第 %1/%2").arg(idx + 1).arg(cnt) : QString();
+        ? QStringLiteral("第 %1/%2").arg(idx + 1).arg(countText) : QString();
     statusBar()->showMessage(QStringLiteral("%1 — %2×%3 — %4 — %5%")
         .arg(name).arg(img.width()).arg(img.height()).arg(pos).arg(qRound(m_zoom * 100)));
 }
@@ -620,6 +678,31 @@ void MainWindow::clearThumbnails() {
     m_thumbModel->setPaths({});
     m_thumbView->clearSelection();
     m_thumbView->setCurrentIndex({});
+}
+
+bool MainWindow::addThumbnailControl(const QString& id, QWidget* widget) {
+    if (id.isEmpty() || !widget || !m_thumbControlsLayout || m_thumbControlWidgets.contains(id))
+        return false;
+
+    widget->setParent(m_thumbControls);
+    widget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    const int stretchIndex = std::max(0, m_thumbControlsLayout->count() - 1);
+    m_thumbControlsLayout->insertWidget(stretchIndex, widget);
+    m_thumbControlWidgets.insert(id, widget);
+    if (m_thumbControls) m_thumbControls->setVisible(true);
+    return true;
+}
+
+bool MainWindow::removeThumbnailControl(const QString& id) {
+    auto it = m_thumbControlWidgets.find(id);
+    if (it == m_thumbControlWidgets.end()) return false;
+
+    QWidget* widget = it.value();
+    m_thumbControlWidgets.erase(it);
+    if (m_thumbControlsLayout && widget) m_thumbControlsLayout->removeWidget(widget);
+    if (widget) widget->deleteLater();
+    if (m_thumbControls) m_thumbControls->setVisible(!m_thumbControlWidgets.isEmpty());
+    return true;
 }
 
 void MainWindow::syncThumbnails() {

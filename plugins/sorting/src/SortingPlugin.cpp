@@ -1,0 +1,192 @@
+#include "janus/base/ConfigStore.h"
+#include "janus/core/ICoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/plugin/IPlugin.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IThumbnailStripUiService.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QObject>
+#include <QSignalBlocker>
+#include <QString>
+#include <QWidget>
+
+namespace {
+
+constexpr auto kControlId = "com.janus.sorting.controls";
+constexpr auto kSortModeKey = "plugins/sorting/sortMode";
+constexpr auto kDescendingKey = "plugins/sorting/descending";
+constexpr auto kFilterKey = "plugins/sorting/filter";
+
+class SortingPlugin final : public janus::plugin::IPlugin {
+public:
+    janus::plugin::PluginMetadata metadata() const override {
+        janus::plugin::PluginMetadata m;
+        m.id        = QStringLiteral("com.janus.sorting");
+        m.name      = QStringLiteral("Sorting and Filter");
+        m.version   = QStringLiteral("1.0.0");
+        m.author    = QStringLiteral("JanusPic");
+        m.license   = QStringLiteral("Apache-2.0");
+        m.abi       = QStringLiteral("janus-plugin-1.x");
+        m.category  = QStringLiteral("experience");
+        m.lazy      = false;
+        m.load_mode = QStringLiteral("in-process");
+        m.ui_anchors = {QStringLiteral("thumbnail_strip/controls")};
+        return m;
+    }
+
+    bool initialize(janus::core::ICoreContext* ctx) override {
+        m_ctx = ctx;
+        if (!m_ctx || !m_ctx->navigator() || !m_ctx->services()) return false;
+
+        m_ui = m_ctx->services()->get<janus::ui::IThumbnailStripUiService>();
+        if (!m_ui) return false;
+
+        buildControls();
+        loadSettings();
+        applyToNavigator(false);
+
+        if (!m_ui->addControl(QString::fromLatin1(kControlId), m_widget)) {
+            delete m_widget;
+            m_widget = nullptr;
+            return false;
+        }
+
+        if (auto* bus = m_ctx->eventBus()) {
+            m_dirSub = bus->subscribe(QString::fromUtf8(janus::core::topics::kDirectoryChanged),
+                                      [this](const QVariantMap&) {
+                                          applyToNavigator(false);
+                                          refreshUiOnly();
+                                      });
+        }
+        return true;
+    }
+
+    void shutdown() override {
+        if (m_ctx && m_ctx->eventBus() && m_dirSub)
+            m_ctx->eventBus()->unsubscribe(m_dirSub);
+        m_dirSub = 0;
+
+        if (m_ui)
+            m_ui->removeControl(QString::fromLatin1(kControlId));
+        m_widget = nullptr;
+        m_ui = nullptr;
+        m_ctx = nullptr;
+    }
+
+private:
+    void buildControls() {
+        m_widget = new QWidget;
+        auto* layout = new QHBoxLayout(m_widget);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(6);
+
+        auto* sortLabel = new QLabel(QStringLiteral("排序"), m_widget);
+        m_sort = new QComboBox(m_widget);
+        m_sort->setObjectName(QStringLiteral("sortingSortCombo"));
+        m_sort->addItem(QStringLiteral("名称"), QStringLiteral("name"));
+        m_sort->addItem(QStringLiteral("修改时间"), QStringLiteral("mtime"));
+        m_sort->addItem(QStringLiteral("大小"), QStringLiteral("size"));
+
+        m_desc = new QCheckBox(QStringLiteral("降序"), m_widget);
+        m_desc->setObjectName(QStringLiteral("sortingDescendingCheck"));
+        m_filter = new QLineEdit(m_widget);
+        m_filter->setObjectName(QStringLiteral("sortingFilterEdit"));
+        m_filter->setPlaceholderText(QStringLiteral("筛选文件名"));
+        m_filter->setClearButtonEnabled(true);
+        m_filter->setMinimumWidth(180);
+
+        layout->addWidget(sortLabel);
+        layout->addWidget(m_sort);
+        layout->addWidget(m_desc);
+        layout->addWidget(m_filter);
+
+        QObject::connect(m_sort, &QComboBox::currentIndexChanged, m_widget,
+                         [this](int) { onControlsChanged(); });
+        QObject::connect(m_desc, &QCheckBox::toggled, m_widget,
+                         [this](bool) { onControlsChanged(); });
+        QObject::connect(m_filter, &QLineEdit::textChanged, m_widget,
+                         [this](const QString&) { onControlsChanged(); });
+    }
+
+    void loadSettings() {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        const QString mode = cfg ? cfg->get(QString::fromLatin1(kSortModeKey),
+                                            QStringLiteral("name")).toString()
+                                 : QStringLiteral("name");
+        const bool desc = cfg ? cfg->get(QString::fromLatin1(kDescendingKey), false).toBool() : false;
+        const QString filter = cfg ? cfg->get(QString::fromLatin1(kFilterKey)).toString() : QString();
+
+        if (m_sort) {
+            const int idx = m_sort->findData(mode);
+            QSignalBlocker block(m_sort);
+            m_sort->setCurrentIndex(idx >= 0 ? idx : 0);
+        }
+        if (m_desc) {
+            QSignalBlocker block(m_desc);
+            m_desc->setChecked(desc);
+        }
+        if (m_filter) {
+            QSignalBlocker block(m_filter);
+            m_filter->setText(filter);
+        }
+    }
+
+    void saveSettings() {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        if (!cfg) return;
+        cfg->set(QString::fromLatin1(kSortModeKey), currentMode());
+        cfg->set(QString::fromLatin1(kDescendingKey), m_desc && m_desc->isChecked());
+        cfg->set(QString::fromLatin1(kFilterKey), m_filter ? m_filter->text().trimmed() : QString());
+        cfg->sync();
+    }
+
+    QString currentMode() const {
+        return m_sort ? m_sort->currentData().toString() : QStringLiteral("name");
+    }
+
+    void onControlsChanged() {
+        saveSettings();
+        applyToNavigator(true);
+    }
+
+    void applyToNavigator(bool reopenIfNeeded) {
+        auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+        if (!nav) return;
+
+        const QString before = nav->currentPath();
+        nav->setSortMode(currentMode(), m_desc && m_desc->isChecked());
+        nav->setNameFilter(m_filter ? m_filter->text() : QString());
+
+        if (reopenIfNeeded && nav->count() > 0) {
+            const QString after = nav->currentPath();
+            if (auto* doc = m_ctx ? m_ctx->document() : nullptr) {
+                if (!after.isEmpty() && after != before)
+                    doc->open(after);
+            }
+        }
+        refreshUiOnly();
+    }
+
+    void refreshUiOnly() {
+        if (m_ui) m_ui->refresh();
+    }
+
+    janus::core::ICoreContext* m_ctx = nullptr;
+    janus::ui::IThumbnailStripUiService* m_ui = nullptr;
+    QWidget* m_widget = nullptr;
+    QComboBox* m_sort = nullptr;
+    QCheckBox* m_desc = nullptr;
+    QLineEdit* m_filter = nullptr;
+    janus::plugin::IEventBus::SubscriptionId m_dirSub = 0;
+};
+
+}  // namespace
+
+JANUS_PLUGIN_EXPORT(SortingPlugin)

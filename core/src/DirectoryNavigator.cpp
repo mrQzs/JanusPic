@@ -5,10 +5,40 @@
 #include <QCollator>
 #include <QDir>
 #include <QFileInfo>
+#include <QFileInfoList>
 
 #include <algorithm>
 
 namespace janus::core {
+
+namespace {
+
+bool samePath(const QString& a, const QString& b) {
+    return QString::compare(a, b, Qt::CaseInsensitive) == 0;
+}
+
+int compareName(QCollator& collator, const QString& a, const QString& b) {
+    return collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName());
+}
+
+int comparePath(QCollator& collator, const QString& mode, const QString& a, const QString& b) {
+    const QFileInfo ai(a);
+    const QFileInfo bi(b);
+
+    if (mode == QStringLiteral("mtime")) {
+        if (ai.lastModified() < bi.lastModified()) return -1;
+        if (ai.lastModified() > bi.lastModified()) return 1;
+        return compareName(collator, a, b);
+    }
+    if (mode == QStringLiteral("size")) {
+        if (ai.size() < bi.size()) return -1;
+        if (ai.size() > bi.size()) return 1;
+        return compareName(collator, a, b);
+    }
+    return compareName(collator, a, b);
+}
+
+}  // namespace
 
 DirectoryNavigator::DirectoryNavigator(IImageSourceRegistry* registry)
     : m_registry(registry) {}
@@ -16,7 +46,7 @@ DirectoryNavigator::DirectoryNavigator(IImageSourceRegistry* registry)
 bool DirectoryNavigator::setCurrent(const QString& seedPath) {
     const QFileInfo info(seedPath);
     QString dirPath;
-    QString targetFile;   // 绝对路径；seed 为目录时为空
+    QString targetFile;
     if (info.isDir()) {
         dirPath = info.absoluteFilePath();
     } else {
@@ -25,23 +55,17 @@ bool DirectoryNavigator::setCurrent(const QString& seedPath) {
     }
 
     rescan(dirPath);
+    applyView(targetFile, 0);
     if (m_entries.isEmpty()) { m_index = -1; return false; }
 
-    if (targetFile.isEmpty()) {
-        m_index = 0;                       // 目录 seed -> 首张
-    } else {
-        m_index = 0;                       // 找不到则回退首张
-        for (int i = 0; i < m_entries.size(); ++i) {
-            if (QString::compare(m_entries.at(i), targetFile, Qt::CaseInsensitive) == 0) {
-                m_index = i; break;
-            }
-        }
-    }
+    if (targetFile.isEmpty())
+        m_index = 0;
     return true;
 }
 
 void DirectoryNavigator::rescan(const QString& dirPath) {
     m_dirPath = dirPath;
+    m_allEntries.clear();
     m_entries.clear();
     m_index = -1;
 
@@ -56,19 +80,49 @@ void DirectoryNavigator::rescan(const QString& dirPath) {
     const QFileInfoList files =
         QDir(dirPath).entryInfoList(filters, QDir::Files, QDir::NoSort);
 
-    QStringList paths;
-    paths.reserve(files.size());
-    for (const QFileInfo& fi : files) paths << fi.absoluteFilePath();
+    m_allEntries.reserve(files.size());
+    for (const QFileInfo& fi : files)
+        m_allEntries << fi.absoluteFilePath();
+}
+
+void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackIndex) {
+    m_entries.clear();
+    m_index = -1;
+
+    const QString needle = m_nameFilter.trimmed();
+    if (needle.isEmpty()) {
+        m_entries = m_allEntries;
+    } else {
+        for (const QString& path : m_allEntries) {
+            if (QFileInfo(path).fileName().contains(needle, Qt::CaseInsensitive))
+                m_entries << path;
+        }
+    }
 
     QCollator collator;
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(paths.begin(), paths.end(),
-              [&collator](const QString& a, const QString& b) {
-                  return collator.compare(QFileInfo(a).fileName(),
-                                          QFileInfo(b).fileName()) < 0;
+    std::sort(m_entries.begin(), m_entries.end(),
+              [this, &collator](const QString& a, const QString& b) {
+                  const int cmp = comparePath(collator, m_sortMode, a, b);
+                  return m_sortDescending ? cmp > 0 : cmp < 0;
               });
-    m_entries = std::move(paths);
+
+    locatePreferred(preferredPath, fallbackIndex);
+}
+
+void DirectoryNavigator::locatePreferred(const QString& preferredPath, int fallbackIndex) {
+    if (m_entries.isEmpty()) { m_index = -1; return; }
+
+    if (!preferredPath.isEmpty()) {
+        for (int i = 0; i < m_entries.size(); ++i) {
+            if (samePath(m_entries.at(i), preferredPath)) {
+                m_index = i;
+                return;
+            }
+        }
+    }
+    m_index = std::clamp(fallbackIndex, 0, int(m_entries.size()) - 1);
 }
 
 QString DirectoryNavigator::currentPath() const {
@@ -102,25 +156,35 @@ QString DirectoryNavigator::last() {
 }
 
 bool DirectoryNavigator::refresh() {
-    const QString oldPath = (m_index >= 0 && m_index < int(m_entries.size()))
-        ? m_entries.at(m_index) : QString();
+    const QString oldPath = currentPath();
     const int oldIdx = m_index;
 
     if (m_dirPath.isEmpty()) return false;
     rescan(m_dirPath);
+    applyView(oldPath, oldIdx);
 
     if (m_entries.isEmpty()) { m_index = -1; return false; }
-    if (!oldPath.isEmpty()) {
-        for (int i = 0; i < m_entries.size(); ++i) {
-            if (QString::compare(m_entries.at(i), oldPath, Qt::CaseInsensitive) == 0) {
-                m_index = i;
-                return true;
-            }
-        }
-    }
-    // 原路径不在了 → 钳到原 index 位置（取邻居）
-    m_index = std::clamp(oldIdx, 0, int(m_entries.size()) - 1);
-    return false;
+    return !oldPath.isEmpty() && samePath(currentPath(), oldPath);
+}
+
+void DirectoryNavigator::setSortMode(const QString& mode, bool descending) {
+    const QString normalized = (mode == QStringLiteral("mtime") || mode == QStringLiteral("size"))
+        ? mode : QStringLiteral("name");
+    if (m_sortMode == normalized && m_sortDescending == descending) return;
+
+    const QString oldPath = currentPath();
+    m_sortMode = normalized;
+    m_sortDescending = descending;
+    applyView(oldPath, 0);
+}
+
+void DirectoryNavigator::setNameFilter(const QString& text) {
+    const QString normalized = text.trimmed();
+    if (m_nameFilter == normalized) return;
+
+    const QString oldPath = currentPath();
+    m_nameFilter = normalized;
+    applyView(oldPath, 0);
 }
 
 }  // namespace janus::core

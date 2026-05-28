@@ -1,12 +1,10 @@
-// 回归：真实 MainWindow，走与 UI 相同的打开路径，确认缩略图条在“模型重置发生在
-// 窗口显示之后”时仍会重排并显示缩略图（曾因 setUniformItemSizes 缓存空尺寸而塌缩）。
-#include "janus/ui/MainWindow.h"
+﻿#include "janus/ui/MainWindow.h"
 
-#include "janus/core/CoreContext.h"
-#include "janus/core/IDocumentSession.h"
-#include "janus/core/IDirectoryNavigator.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
 
 #include <QtTest>
 #include <QAbstractItemModel>
@@ -38,6 +36,12 @@ QString writeImage(const QDir& dir, const QString& name, QColor color = QColor(2
     return path;
 }
 
+QListView* thumbnailView(ui::MainWindow& window) {
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    if (!dock) return nullptr;
+    return dock->findChild<QListView*>();
+}
+
 void dropLocalPath(QWidget& target, const QString& path) {
     QMimeData mime;
     mime.setUrls({QUrl::fromLocalFile(path)});
@@ -45,6 +49,12 @@ void dropLocalPath(QWidget& target, const QString& path) {
     QCoreApplication::sendEvent(&target, &enter);
     QDropEvent event(QPointF(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(&target, &event);
+}
+
+QString cannotOpenText() {
+    return QString::fromUtf8(
+        "\xE6\x97\xA0\xE6\xB3\x95\xE6\x89\x93\xE5\xBC\x80"
+        "\xE6\xAD\xA4\xE5\x9B\xBE\xE7\x89\x87");
 }
 
 }  // namespace
@@ -76,26 +86,20 @@ void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
-    QVERIFY(dock);
-    auto* view = qobject_cast<QListView*>(dock->widget());
+    auto* view = thumbnailView(window);
     QVERIFY(view);
     QAbstractItemModel* model = view->model();
     QVERIFY(model);
 
-    // 打开发生在窗口显示之后：document.open -> document.opened(queued) -> onDocumentEvent -> syncThumbnails
     ctx.navigator()->setCurrent(paths.first());
     QVERIFY(ctx.document()->open(paths.first()));
 
     QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() > 0, 3000);
     QCOMPARE(model->rowCount(), 3);
 
-    // 回归核心：重置后 item 必须有几何（塌缩 bug 时 visualRect 为空）。
     const QModelIndex i0 = model->index(0, 0);
     QTRY_VERIFY_WITH_TIMEOUT(view->visualRect(i0).width() > 0, 2000);
     QVERIFY(view->visualRect(i0).height() > 0);
-
-    // 缩略图能异步加载产出像素。
     QTRY_VERIFY_WITH_TIMEOUT(!model->data(i0, Qt::DecorationRole).value<QPixmap>().isNull(), 5000);
 }
 
@@ -116,12 +120,11 @@ void MainWindowThumbTest::errorClearsLoadingPlaceholder() {
 
     QWidget* canvas = window.centralWidget();
     QVERIFY(canvas);
-    QLabel* ph = canvas->findChild<QLabel*>();   // ImageView 的占位标签
+    QLabel* ph = canvas->findChild<QLabel*>();
     QVERIFY(ph);
 
     QVERIFY(ctx.document()->open(broken));
-    // 解码失败后占位必须切到错误文案，而不是卡在“加载中…”
-    QTRY_COMPARE_WITH_TIMEOUT(ph->text(), QStringLiteral("无法打开此图片"), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(ph->text(), cannotOpenText(), 5000);
     QVERIFY(ph->isVisible());
 }
 
@@ -143,9 +146,7 @@ void MainWindowThumbTest::openingBrokenImageClearsPreviousThumbnails() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
-    QVERIFY(dock);
-    auto* view = qobject_cast<QListView*>(dock->widget());
+    auto* view = thumbnailView(window);
     QVERIFY(view);
     QAbstractItemModel* model = view->model();
     QVERIFY(model);
@@ -177,9 +178,7 @@ void MainWindowThumbTest::openingEmptyFolderClearsPreviousThumbnails() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
-    QVERIFY(dock);
-    auto* view = qobject_cast<QListView*>(dock->widget());
+    auto* view = thumbnailView(window);
     QVERIFY(view);
     QAbstractItemModel* model = view->model();
     QVERIFY(model);

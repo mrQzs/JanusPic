@@ -22,13 +22,25 @@ public:
     int     count()       const override { return int(m_entries.size()); }
     QStringList entries() const override { return m_entries; }
     bool    refresh()     override;
+    void    setSortMode(const QString& mode, bool descending) override;
+    QString sortMode() const override { return m_sortMode; }
+    bool    sortDescending() const override { return m_sortDescending; }
+    void    setNameFilter(const QString& text) override;
+    QString nameFilter() const override { return m_nameFilter; }
+    int     unfilteredCount() const override { return int(m_allEntries.size()); }
 
 private:
     void rescan(const QString& dirPath);
+    void applyView(const QString& preferredPath = {}, int fallbackIndex = 0);
+    void locatePreferred(const QString& preferredPath, int fallbackIndex);
 
     IImageSourceRegistry* m_registry = nullptr;
     QString               m_dirPath;
+    QStringList           m_allEntries;
     QStringList           m_entries;   // 已排序的绝对路径
+    QString               m_sortMode = QStringLiteral("name");
+    QString               m_nameFilter;
+    bool                  m_sortDescending = false;
     int                   m_index = -1;
 };
 

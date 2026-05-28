@@ -29,6 +29,11 @@ public:
         return static_cast<Iface*>(
             getServiceVoid(QString::fromUtf8(typeid(Iface).name())));
     }
+
+    template <typename Iface>
+    void unregisterService() {
+        unregisterService(QString::fromUtf8(typeid(Iface).name()));
+    }
 };
 
 class JANUS_PLUGIN_API ServiceLocator final : public IServiceLocator {

@@ -19,6 +19,12 @@ void touch(const QDir& dir, const QString& name) {
     f.write("x");
     f.close();
 }
+void writeBytes(const QDir& dir, const QString& name, int bytes) {
+    QFile f(dir.absoluteFilePath(name));
+    f.open(QIODevice::WriteOnly);
+    f.write(QByteArray(bytes, 'x'));
+    f.close();
+}
 core::IDirectoryNavigator* navFor(core::CoreContext& ctx) { return ctx.navigator(); }
 }  // namespace
 
@@ -34,6 +40,9 @@ private slots:
     void caseInsensitiveSeedMatch();
     void missingSeedFallsBackToFirst();
     void exposesEntriesInOrder();
+    void sortsBySizeAndKeepsCurrent();
+    void filtersByFileName();
+    void refreshKeepsSortAndFilter();
     void refreshTracksCurrentAndRescans();
     void refreshCanRecoverFromEmptyDirectory();
 };
@@ -157,6 +166,85 @@ void DirectoryNavigatorTest::exposesEntriesInOrder() {
     QCOMPARE(names, (QStringList{QStringLiteral("img1.png"),
                                  QStringLiteral("img2.png"),
                                  QStringLiteral("img10.png")}));
+}
+
+void DirectoryNavigatorTest::sortsBySizeAndKeepsCurrent() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeBytes(dir, "small.png", 1);
+    writeBytes(dir, "large.png", 10);
+    writeBytes(dir, "middle.png", 5);
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavSortSize"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("middle.png")));
+    nav->setSortMode(QStringLiteral("size"), true);
+
+    QStringList names;
+    for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
+    QCOMPARE(names, (QStringList{QStringLiteral("large.png"),
+                                 QStringLiteral("middle.png"),
+                                 QStringLiteral("small.png")}));
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("middle.png"));
+    QCOMPARE(nav->index(), 1);
+}
+
+void DirectoryNavigatorTest::filtersByFileName() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, "cat-01.png");
+    touch(dir, "cat-02.png");
+    touch(dir, "dog-01.png");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavFilter"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("dog-01.png")));
+    nav->setNameFilter(QStringLiteral("cat"));
+
+    QCOMPARE(nav->count(), 2);
+    QCOMPARE(nav->unfilteredCount(), 3);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("cat-01.png"));
+    QStringList names;
+    for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
+    QCOMPARE(names, (QStringList{QStringLiteral("cat-01.png"),
+                                 QStringLiteral("cat-02.png")}));
+
+    nav->setNameFilter({});
+    QCOMPARE(nav->count(), 3);
+}
+
+void DirectoryNavigatorTest::refreshKeepsSortAndFilter() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeBytes(dir, "keep-small.png", 1);
+    writeBytes(dir, "keep-large.png", 10);
+    writeBytes(dir, "other.png", 100);
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavRefreshFiltered"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("keep-small.png")));
+    nav->setSortMode(QStringLiteral("size"), true);
+    nav->setNameFilter(QStringLiteral("keep"));
+    QCOMPARE(nav->count(), 2);
+
+    writeBytes(dir, "keep-middle.png", 5);
+    QVERIFY(nav->refresh());
+
+    QStringList names;
+    for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
+    QCOMPARE(names, (QStringList{QStringLiteral("keep-large.png"),
+                                 QStringLiteral("keep-middle.png"),
+                                 QStringLiteral("keep-small.png")}));
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("keep-small.png"));
 }
 
 void DirectoryNavigatorTest::refreshTracksCurrentAndRescans() {

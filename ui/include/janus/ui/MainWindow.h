@@ -10,6 +10,7 @@
 
 class QMenu;
 class QDockWidget;
+class QHBoxLayout;
 class QListView;
 class QFileSystemWatcher;
 class QTimer;
@@ -22,9 +23,11 @@ namespace janus::ui {
 
 class ImageView;
 class ThumbnailModel;
+class ThumbnailStripUiService;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
+    friend class ThumbnailStripUiService;
 public:
     explicit MainWindow(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
     ~MainWindow() override;
@@ -67,14 +70,20 @@ private:
     void saveWindowSession();
     void clearThumbnails();
     void syncThumbnails();
+    bool addThumbnailControl(const QString& id, QWidget* widget);
+    bool removeThumbnailControl(const QString& id);
     void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
     janus::core::ICoreContext*                m_ctx        = nullptr;
     ImageView*                                m_view       = nullptr;
     QDockWidget*                              m_thumbDock  = nullptr;
+    QWidget*                                  m_thumbHost  = nullptr;
+    QWidget*                                  m_thumbControls = nullptr;
+    QHBoxLayout*                              m_thumbControlsLayout = nullptr;
     QListView*                                m_thumbView  = nullptr;
     ThumbnailModel*                           m_thumbModel = nullptr;
+    ThumbnailStripUiService*                  m_thumbService = nullptr;
     QMenu*                                    m_fileMenu   = nullptr;
     QMenu*                                    m_recentMenu = nullptr;
     QMenu*                                    m_viewMenu   = nullptr;
@@ -85,6 +94,7 @@ private:
     QFileSystemWatcher*                       m_dirWatcher = nullptr;
     QTimer*                                   m_dirRefreshTimer = nullptr;
     QString                                   m_watchedDir;
+    QHash<QString, QWidget*>                  m_thumbControlWidgets;
     QHash<QString, QMenu*>                    m_anchorMenus;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;
