@@ -325,11 +325,14 @@ void MainWindow::openPath(const QString& path) {
     if (path.isEmpty() || !m_ctx) return;
     // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
     // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
-    if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);
+    if (auto* nav = m_ctx->navigator(); nav && !nav->setCurrent(path))
+        clearThumbnails();
     auto* doc = m_ctx->document();
-    if (doc && !doc->open(path))
+    if (doc && !doc->open(path)) {
+        clearThumbnails();
         QMessageBox::warning(this, QStringLiteral("打开失败"),
                              QStringLiteral("无法打开: %1").arg(path));
+    }
 }
 
 void MainWindow::openCurrent() {
@@ -396,9 +399,11 @@ void MainWindow::onActionOpenFolder() {
     auto* nav = m_ctx->navigator();
     if (nav && nav->setCurrent(dir))
         openCurrent();
-    else
+    else {
+        clearThumbnails();
         QMessageBox::information(this, QStringLiteral("空文件夹"),
                                  QStringLiteral("该文件夹没有可显示的图片。"));
+    }
 }
 
 void MainWindow::onNavNext()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->next();     openCurrent(); } }
@@ -580,10 +585,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
         m_view->clearImage();
+        clearThumbnails();
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         const QString message = payload.value(QStringLiteral("message")).toString();
+        clearThumbnails();
         m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在"加载中…"
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }
@@ -606,6 +613,13 @@ void MainWindow::updateStatus() {
         ? QStringLiteral("第 %1/%2").arg(idx + 1).arg(cnt) : QString();
     statusBar()->showMessage(QStringLiteral("%1 — %2×%3 — %4 — %5%")
         .arg(name).arg(img.width()).arg(img.height()).arg(pos).arg(qRound(m_zoom * 100)));
+}
+
+void MainWindow::clearThumbnails() {
+    if (!m_thumbModel || !m_thumbView) return;
+    m_thumbModel->setPaths({});
+    m_thumbView->clearSelection();
+    m_thumbView->setCurrentIndex({});
 }
 
 void MainWindow::syncThumbnails() {
@@ -631,7 +645,10 @@ void MainWindow::dropEvent(QDropEvent* e) {
     if (local.isEmpty()) return;
     if (QFileInfo(local).isDir()) {
         auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
-        if (nav && nav->setCurrent(local)) openCurrent();
+        if (nav && nav->setCurrent(local))
+            openCurrent();
+        else
+            clearThumbnails();
     } else {
         openPath(local);
     }

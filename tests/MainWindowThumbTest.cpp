@@ -11,22 +11,51 @@
 #include <QtTest>
 #include <QAbstractItemModel>
 #include <QApplication>
+#include <QDragEnterEvent>
 #include <QDir>
 #include <QDockWidget>
+#include <QDropEvent>
 #include <QFile>
 #include <QImage>
 #include <QLabel>
 #include <QListView>
+#include <QMimeData>
 #include <QPixmap>
 #include <QTemporaryDir>
+#include <QUrl>
 
 using namespace janus;
+
+namespace {
+
+QString writeImage(const QDir& dir, const QString& name, QColor color = QColor(220, 0, 200)) {
+    QImage image(200, 150, QImage::Format_RGB32);
+    image.fill(color);
+    const QString path = dir.absoluteFilePath(name);
+    if (!image.save(path, "PNG")) {
+        qFatal("failed to write test image: %s", qPrintable(path));
+    }
+    return path;
+}
+
+void dropLocalPath(QWidget& target, const QString& path) {
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(path)});
+    QDragEnterEvent enter(QPoint(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&target, &enter);
+    QDropEvent event(QPointF(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&target, &event);
+}
+
+}  // namespace
 
 class MainWindowThumbTest : public QObject {
     Q_OBJECT
 private slots:
     void thumbnailStripLaysOutAndLoads();
     void errorClearsLoadingPlaceholder();
+    void openingBrokenImageClearsPreviousThumbnails();
+    void openingEmptyFolderClearsPreviousThumbnails();
 };
 
 void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
@@ -35,11 +64,7 @@ void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
     QDir dir(tmp.path());
     QStringList paths;
     for (int i = 0; i < 3; ++i) {
-        QImage src(200, 150, QImage::Format_RGB32);
-        src.fill(QColor(220, 0, 200));
-        const QString p = dir.absoluteFilePath(QStringLiteral("p%1.png").arg(i));
-        QVERIFY(src.save(p, "PNG"));
-        paths << p;
+        paths << writeImage(dir, QStringLiteral("p%1.png").arg(i));
     }
 
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("MWThumbTest"));
@@ -98,6 +123,73 @@ void MainWindowThumbTest::errorClearsLoadingPlaceholder() {
     // 解码失败后占位必须切到错误文案，而不是卡在“加载中…”
     QTRY_COMPARE_WITH_TIMEOUT(ph->text(), QStringLiteral("无法打开此图片"), 5000);
     QVERIFY(ph->isVisible());
+}
+
+void MainWindowThumbTest::openingBrokenImageClearsPreviousThumbnails() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString first = writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"));
+    writeImage(dir, QStringLiteral("c.png"));
+    const QString broken = dir.absoluteFilePath(QStringLiteral("broken.png"));
+    { QFile f(broken); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("not a real png"); }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("MWThumbBrokenClear"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    QVERIFY(dock);
+    auto* view = qobject_cast<QListView*>(dock->widget());
+    QVERIFY(view);
+    QAbstractItemModel* model = view->model();
+    QVERIFY(model);
+
+    ctx.navigator()->setCurrent(first);
+    QVERIFY(ctx.document()->open(first));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, 3000);
+
+    QVERIFY(ctx.navigator()->setCurrent(broken));
+    QVERIFY(ctx.document()->open(broken));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 0, 5000);
+}
+
+void MainWindowThumbTest::openingEmptyFolderClearsPreviousThumbnails() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString first = writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"));
+    writeImage(dir, QStringLiteral("c.png"));
+    QVERIFY(dir.mkdir(QStringLiteral("empty")));
+    const QString emptyDir = dir.absoluteFilePath(QStringLiteral("empty"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("MWThumbEmptyClear"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    QVERIFY(dock);
+    auto* view = qobject_cast<QListView*>(dock->widget());
+    QVERIFY(view);
+    QAbstractItemModel* model = view->model();
+    QVERIFY(model);
+
+    ctx.navigator()->setCurrent(first);
+    QVERIFY(ctx.document()->open(first));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 3000);
+
+    dropLocalPath(window, emptyDir);
+    QCOMPARE(model->rowCount(), 0);
 }
 
 int main(int argc, char** argv) {

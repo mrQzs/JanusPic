@@ -65,6 +65,7 @@ private:
     void restoreWindowSession();
     void restoreLastDocument();
     void saveWindowSession();
+    void clearThumbnails();
     void syncThumbnails();
     void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
     QMenu* ensureMenuForAnchor(const QString& anchor);
