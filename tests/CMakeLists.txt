@@ -143,7 +143,7 @@ add_executable(tSortingPluginUi SortingPluginUiTest.cpp)
 target_link_libraries(tSortingPluginUi PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
     Qt6::Widgets Qt6::Test)
-add_dependencies(tSortingPluginUi sample-hello sorting)
+add_dependencies(tSortingPluginUi sorting)
 add_test(NAME SortingPluginUi COMMAND tSortingPluginUi)
 
 # AerialOverlay 是 ui/src 私有类，单测直接编译其源文件，避免对外暴露。
