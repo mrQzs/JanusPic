@@ -49,6 +49,10 @@ constexpr int kWindowStateVersion = 1;
 constexpr auto kWindowGeometryKey = "ui/windowGeometry";
 constexpr auto kWindowStateKey = "ui/windowState";
 constexpr auto kLastDocumentKey = "session/lastDocument";
+constexpr auto kLastZoomKey = "session/lastZoom";
+constexpr auto kLastRotationKey = "session/lastRotation";
+constexpr auto kLastFlipHKey = "session/lastFlipH";
+constexpr auto kLastFlipVKey = "session/lastFlipV";
 constexpr int kThumbCellWidth = 96;
 constexpr int kThumbCellHeight = 96;
 constexpr int kThumbImageEdge = 68;
@@ -288,6 +292,21 @@ void MainWindow::buildMenus() {
     auto* zoomOutAct = m_viewMenu->addAction(QStringLiteral("缩小"));
     zoomOutAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Minus));
     connect(zoomOutAct, &QAction::triggered, m_view, &ImageView::zoomOut);
+
+    m_viewMenu->addSeparator();
+
+    // 视图 — 旋转 / 翻转（显示级，不改源文件；按需暂不绑定快捷键）
+    auto* rotateRightAct = m_viewMenu->addAction(QStringLiteral("向右旋转 90°"));
+    connect(rotateRightAct, &QAction::triggered, m_view, &ImageView::rotateRight);
+
+    auto* rotateLeftAct = m_viewMenu->addAction(QStringLiteral("向左旋转 90°"));
+    connect(rotateLeftAct, &QAction::triggered, m_view, &ImageView::rotateLeft);
+
+    auto* flipHAct = m_viewMenu->addAction(QStringLiteral("水平翻转"));
+    connect(flipHAct, &QAction::triggered, m_view, &ImageView::flipHorizontal);
+
+    auto* flipVAct = m_viewMenu->addAction(QStringLiteral("垂直翻转"));
+    connect(flipVAct, &QAction::triggered, m_view, &ImageView::flipVertical);
 
     m_viewMenu->addSeparator();
 
@@ -547,6 +566,16 @@ void MainWindow::restoreLastDocument() {
         cfg->sync();
         return;
     }
+    // 暂存视图状态，待该文档在 kDocumentOpened 中实际加载后施加一次（fitInView
+    // 会先覆盖缩放，所以恢复必须发生在 setImage 之后）。
+    const qreal savedZoom = cfg->get(QString::fromLatin1(kLastZoomKey), 0.0).toReal();
+    if (savedZoom > 0.0) {
+        m_pendingRestorePath = path;
+        m_pendingZoom        = savedZoom;
+        m_pendingRotation    = cfg->get(QString::fromLatin1(kLastRotationKey), 0).toInt();
+        m_pendingFlipH       = cfg->get(QString::fromLatin1(kLastFlipHKey), false).toBool();
+        m_pendingFlipV       = cfg->get(QString::fromLatin1(kLastFlipVKey), false).toBool();
+    }
     openPath(path);
 }
 
@@ -556,7 +585,21 @@ void MainWindow::saveWindowSession() {
 
     cfg->set(QString::fromLatin1(kWindowGeometryKey), saveGeometry());
     cfg->set(QString::fromLatin1(kWindowStateKey), saveState(kWindowStateVersion));
+    saveCurrentViewState();
     cfg->sync();
+}
+
+void MainWindow::saveCurrentViewState() {
+    auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
+    auto* doc = (m_ctx ? m_ctx->document() : nullptr);
+    if (!cfg || !m_view || !doc || !doc->isOpen()) return;   // 无图时不覆盖既有记录
+    // 路径与视图状态作为一个快照原子写入：任何持久化的 lastDocument 一定配套
+    // 同一文档的 zoom/rotation/flip，杜绝"A 的缩放配 B 的路径"错位。
+    cfg->set(QString::fromLatin1(kLastDocumentKey), doc->currentPath());
+    cfg->set(QString::fromLatin1(kLastZoomKey), m_view->zoom());
+    cfg->set(QString::fromLatin1(kLastRotationKey), m_view->rotation());
+    cfg->set(QString::fromLatin1(kLastFlipHKey), m_view->flippedH());
+    cfg->set(QString::fromLatin1(kLastFlipVKey), m_view->flippedV());
 }
 
 void MainWindow::onOverlayToggled(bool on) {
@@ -635,8 +678,17 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         const QString path = payload.value(QStringLiteral("path")).toString();
         if (m_ctx && m_ctx->document())
             m_view->setImage(m_ctx->document()->currentImage());
+        // 会话恢复：仅当这是启动时记录的"最后文档"时施加一次。setOrientation 必须
+        // 在 setZoom 之前——非 Fit 模式下 applyOrientation 会用当前缩放重排，先定朝向
+        // 再定缩放才能得到正确结果。
+        if (m_view && !m_pendingRestorePath.isEmpty() && path == m_pendingRestorePath) {
+            m_view->setOrientation(m_pendingRotation, m_pendingFlipH, m_pendingFlipV);
+            m_view->setZoom(m_pendingZoom);
+            m_pendingRestorePath.clear();
+        }
+        // 原子持久化：path 与 zoom/rotation/flip 一起写，避免崩溃时两者错位。
         if (m_ctx && m_ctx->config()) {
-            m_ctx->config()->set(QString::fromLatin1(kLastDocumentKey), path);
+            saveCurrentViewState();
             m_ctx->config()->sync();
         }
         if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }

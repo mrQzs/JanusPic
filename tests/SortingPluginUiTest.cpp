@@ -89,7 +89,7 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
     bool sortingLoaded = false;
     for (const auto& entry : plugins.entries()) {
         if (entry.metadata.id == QStringLiteral("com.janus.sorting"))
-            sortingLoaded = entry.state == plugin::PluginState::Initialized;
+            sortingLoaded = entry.state == plugin::PluginState::Active;
     }
     QVERIFY(sortingLoaded);
 

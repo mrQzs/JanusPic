@@ -71,6 +71,7 @@ private:
     void restoreWindowSession();
     void restoreLastDocument();
     void saveWindowSession();
+    void saveCurrentViewState();   // 持久化当前 ImageView 的缩放/旋转/翻转
     void clearThumbnails();
     void syncThumbnails();
     bool addThumbnailControl(const QString& id, QWidget* widget);
@@ -102,6 +103,13 @@ private:
     QHash<QString, QMenu*>                    m_anchorMenus;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;
+
+    // 会话恢复：启动时把"最后文档"的视图状态读入暂存，待该文档实际打开后施加一次。
+    QString                                   m_pendingRestorePath;
+    qreal                                     m_pendingZoom     = 0.0;
+    int                                       m_pendingRotation = 0;
+    bool                                      m_pendingFlipH    = false;
+    bool                                      m_pendingFlipV    = false;
 };
 
 }  // namespace janus::ui

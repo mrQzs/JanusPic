@@ -37,11 +37,22 @@ public:
     QPointF center()    const noexcept  override;
     void    setCenter(QPointF pt)       override;
 
+    // 显示级朝向（旋转/翻转）：作用于显示，不改源图像。
+    int  rotation()  const noexcept { return m_rotation; }   // 0/90/180/270
+    bool flippedH()  const noexcept { return m_flipH; }
+    bool flippedV()  const noexcept { return m_flipV; }
+    void setOrientation(int rotation, bool flipH, bool flipV);   // 会话恢复用
+
 public slots:
     void fitToWindow();   // 模式 -> Fit
     void actualSize();    // 模式 -> Actual（1:1）
     void zoomIn();        // 模式 -> Free
     void zoomOut();
+    void rotateLeft();        // 逆时针 90°
+    void rotateRight();       // 顺时针 90°
+    void flipHorizontal();    // 水平翻转
+    void flipVertical();      // 垂直翻转
+    void resetOrientation();  // 复位为 0°、未翻转
 
 signals:
     void zoomChanged(qreal factor);
@@ -58,6 +69,8 @@ private:
     void refit();                     // fitInView + 同步 m_scale
     void updateOverlay();             // 显隐规则 + 同步可见矩形
     void positionOverlay();           // 摆到视口右下角
+    void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
+    void applyOrientation();          // 由 m_source 经旋转/翻转算出显示图并重载
 
     QGraphicsScene*      m_scene           = nullptr;
     QGraphicsPixmapItem* m_item            = nullptr;
@@ -66,6 +79,10 @@ private:
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;
+    QImage               m_source;                 // 原始图像（朝向变换的输入）
+    int                  m_rotation        = 0;    // 0/90/180/270，顺时针
+    bool                 m_flipH           = false;
+    bool                 m_flipV           = false;
 
     static constexpr qreal kMin  = 0.02;
     static constexpr qreal kMax  = 64.0;

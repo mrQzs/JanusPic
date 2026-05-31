@@ -6,6 +6,8 @@
 #include <QtTest>
 #include <QCoreApplication>
 #include <QDir>
+#include <QSettings>
+#include <QStandardPaths>
 
 using namespace janus;
 
@@ -27,6 +29,7 @@ plugin::PluginEntry onlyEntry(const plugin::PluginManager& manager) {
 class PluginManagerTest : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase();
     void loadsCompatibleAbiPlugin();
     void rejectsMissingAbiEntryPoint();
     void rejectsIncompatibleBinaryAbi();
@@ -34,7 +37,17 @@ private slots:
     void skipsDisabledPlugin();
     void rejectsMissingDependency();
     void rejectsDependencyCycle();
+    void drivesActivateThenDeactivate();
 };
+
+void PluginManagerTest::initTestCase() {
+    // 把整个测试进程的 UserScope QSettings 重定向到隔离临时目录，避免真实
+    // ConfigStore 写入 %APPDATA%/注册表污染用户配置。
+    const QString sandbox =
+        QDir::tempPath() + QStringLiteral("/janus-plugin-mgr-test-cfg");
+    QDir().mkpath(sandbox);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, sandbox);
+}
 
 void PluginManagerTest::loadsCompatibleAbiPlugin() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerCompatible"));
@@ -47,7 +60,7 @@ void PluginManagerTest::loadsCompatibleAbiPlugin() {
     QCOMPARE(manager.loadAll(), 1);
 
     const plugin::PluginEntry entry = onlyEntry(manager);
-    QCOMPARE(entry.state, plugin::PluginState::Initialized);
+    QCOMPARE(entry.state, plugin::PluginState::Active);
     QVERIFY2(entry.error.isEmpty(), qPrintable(entry.error));
 }
 
@@ -92,7 +105,7 @@ void PluginManagerTest::loadsDependenciesBeforeDependents() {
     QCOMPARE(manager.loadAll(), 2);
 
     for (const plugin::PluginEntry& entry : manager.entries()) {
-        QCOMPARE(entry.state, plugin::PluginState::Initialized);
+        QCOMPARE(entry.state, plugin::PluginState::Active);
         QVERIFY2(entry.error.isEmpty(), qPrintable(entry.error));
     }
 }
@@ -119,7 +132,7 @@ void PluginManagerTest::skipsDisabledPlugin() {
     QCOMPARE(manager.loadAll(), 1);
     entry = onlyEntry(manager);
     QCOMPARE(entry.enabled, true);
-    QCOMPARE(entry.state, plugin::PluginState::Initialized);
+    QCOMPARE(entry.state, plugin::PluginState::Active);
 }
 
 void PluginManagerTest::rejectsMissingDependency() {
@@ -151,6 +164,32 @@ void PluginManagerTest::rejectsDependencyCycle() {
         QCOMPARE(entry.state, plugin::PluginState::Error);
         QVERIFY2(entry.error.contains(QStringLiteral("cyclic plugin dependency")), qPrintable(entry.error));
     }
+}
+
+void PluginManagerTest::drivesActivateThenDeactivate() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerLifecycle"));
+    cfg.remove(QStringLiteral("lifecycle/trace"));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("lifecycle-root")));
+
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 1);
+
+    // After loadAll: framework drove initialize() then activate(), so the
+    // plugin reaches the Active state.
+    QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Active);
+    QCOMPARE(cfg.get(QStringLiteral("lifecycle/trace"), QStringList{}).toStringList(),
+             (QStringList{QStringLiteral("init"), QStringLiteral("activate")}));
+
+    manager.unloadAll();
+
+    // After unloadAll: deactivate() runs before shutdown().
+    QCOMPARE(cfg.get(QStringLiteral("lifecycle/trace"), QStringList{}).toStringList(),
+             (QStringList{QStringLiteral("init"), QStringLiteral("activate"),
+                          QStringLiteral("deactivate"), QStringLiteral("shutdown")}));
 }
 
 QTEST_MAIN(PluginManagerTest)

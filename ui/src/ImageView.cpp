@@ -45,19 +45,27 @@ ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
 
 ImageView::~ImageView() = default;
 
-void ImageView::setImage(const QImage& img) {
+void ImageView::setDisplayImage(const QImage& shown) {
     if (m_placeholder) m_placeholder->hide();
-    m_item->setPixmap(QPixmap::fromImage(img));
+    m_item->setPixmap(QPixmap::fromImage(shown));
     m_scene->setSceneRect(m_item->boundingRect());
 
-    if (!img.isNull()) {
-        const QImage thumb = img.scaled(
+    if (!shown.isNull()) {
+        const QImage thumb = shown.scaled(
             kOverlayMaxEdge, kOverlayMaxEdge,
             Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        if (m_overlay) m_overlay->setImageData(thumb, img.size());
+        if (m_overlay) m_overlay->setImageData(thumb, shown.size());
     } else if (m_overlay) {
         m_overlay->setImageData(QImage(), QSize());
     }
+}
+
+void ImageView::setImage(const QImage& img) {
+    m_source   = img;
+    m_rotation = 0;
+    m_flipH    = false;
+    m_flipV    = false;
+    setDisplayImage(img);   // 新图复位朝向，显示图即源图
 
     const QSize vp = viewport()->size();
     if (!img.isNull() && (img.width() > vp.width() || img.height() > vp.height()))
@@ -68,8 +76,46 @@ void ImageView::setImage(const QImage& img) {
     updateOverlay();
 }
 
+void ImageView::applyOrientation() {
+    if (m_source.isNull()) { setDisplayImage(QImage()); updateOverlay(); return; }
+
+    QTransform t;
+    if (m_rotation != 0) t.rotate(m_rotation);   // 先旋转
+    if (m_flipH)         t.scale(-1.0, 1.0);      // 再翻转
+    if (m_flipV)         t.scale(1.0, -1.0);
+
+    const QImage shown = t.isIdentity()
+        ? m_source
+        : m_source.transformed(t, Qt::FastTransformation);   // 正交变换无插值
+    setDisplayImage(shown);
+
+    if (m_mode == Mode::Fit) refit();
+    else                     setAbsoluteScale(m_scale);
+    updateOverlay();
+}
+
+void ImageView::setOrientation(int rotation, bool flipH, bool flipV) {
+    m_rotation = (((rotation / 90) % 4) + 4) % 4 * 90;   // 规整到 0/90/180/270
+    m_flipH    = flipH;
+    m_flipV    = flipV;
+    applyOrientation();
+}
+
+void ImageView::rotateLeft()     { m_rotation = (m_rotation + 270) % 360; applyOrientation(); }
+void ImageView::rotateRight()    { m_rotation = (m_rotation + 90)  % 360; applyOrientation(); }
+void ImageView::flipHorizontal() { m_flipH = !m_flipH;                    applyOrientation(); }
+void ImageView::flipVertical()   { m_flipV = !m_flipV;                    applyOrientation(); }
+void ImageView::resetOrientation() {
+    m_rotation = 0; m_flipH = false; m_flipV = false;
+    applyOrientation();
+}
+
 void ImageView::clearImage() {
     if (m_placeholder) m_placeholder->hide();
+    m_source   = QImage();
+    m_rotation = 0;
+    m_flipH    = false;
+    m_flipV    = false;
     m_item->setPixmap(QPixmap());
     m_scene->setSceneRect(QRectF());
     if (m_overlay) m_overlay->setImageData(QImage(), QSize());

@@ -24,6 +24,7 @@ janus_add_test_plugin(tPluginBadAbi fixtures/plugins/BadAbiPlugin.cpp)
 janus_add_test_plugin(tPluginMissingAbi fixtures/plugins/MissingAbiPlugin.cpp)
 janus_add_test_plugin(tPluginDependencyProvider fixtures/plugins/DependencyProviderPlugin.cpp)
 janus_add_test_plugin(tPluginDependencyConsumer fixtures/plugins/DependencyConsumerPlugin.cpp)
+janus_add_test_plugin(tPluginLifecycle fixtures/plugins/LifecyclePlugin.cpp)
 
 add_executable(tPluginManager PluginManagerTest.cpp)
 target_link_libraries(tPluginManager PRIVATE
@@ -40,6 +41,7 @@ add_custom_target(tPluginManagerFixtures ALL
         "${_plugin_fixture_root}/missing-dependency-root/com.janus.test-missing-dependency"
         "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-a"
         "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-b"
+        "${_plugin_fixture_root}/lifecycle-root/com.janus.test-lifecycle"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:tPluginCompatible>"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/$<TARGET_FILE_NAME:tPluginCompatible>"
@@ -65,6 +67,9 @@ add_custom_target(tPluginManagerFixtures ALL
         "$<TARGET_FILE:tPluginCompatible>"
         "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-b/$<TARGET_FILE_NAME:tPluginCompatible>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginLifecycle>"
+        "${_plugin_fixture_root}/lifecycle-root/com.janus.test-lifecycle/$<TARGET_FILE_NAME:tPluginLifecycle>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/compatible-plugin.json.in"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/plugin.json"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -88,13 +93,17 @@ add_custom_target(tPluginManagerFixtures ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/cycle-b-plugin.json.in"
         "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-b/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/lifecycle-plugin.json.in"
+        "${_plugin_fixture_root}/lifecycle-root/com.janus.test-lifecycle/plugin.json"
     VERBATIM)
 add_dependencies(tPluginManagerFixtures
     tPluginCompatible
     tPluginBadAbi
     tPluginMissingAbi
     tPluginDependencyProvider
-    tPluginDependencyConsumer)
+    tPluginDependencyConsumer
+    tPluginLifecycle)
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 
@@ -156,6 +165,20 @@ target_include_directories(tAerialOverlay PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tAerialOverlay PRIVATE Qt6::Widgets Qt6::Test)
 add_test(NAME AerialOverlay COMMAND tAerialOverlay)
 
+# ImageView 同为 ui/src 私有类，单测直接编译其源文件（连带 AerialOverlay 依赖）。
+add_executable(tImageViewOrientation
+    ImageViewOrientationTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+)
+target_include_directories(tImageViewOrientation PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tImageViewOrientation PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewOrientation COMMAND tImageViewOrientation)
+
 # 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
 add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
 target_link_libraries(tAerialOverlayE2E PRIVATE
@@ -188,5 +211,5 @@ if(JANUS_HAS_OPENCV)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

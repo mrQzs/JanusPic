@@ -13,6 +13,8 @@
 #include <QDockWidget>
 #include <QImage>
 #include <QListView>
+#include <QRegularExpression>
+#include <QStatusBar>
 #include <QTemporaryDir>
 
 using namespace janus;
@@ -50,6 +52,8 @@ private slots:
     void pluginMenuContainsManagerAction();
     void restoresLastDocumentOnStartup();
     void dropsMissingLastDocument();
+    void savesViewStateOnClose();
+    void restoresZoomAndRotation();
 };
 
 void MainWindowSessionTest::savesAndRestoresWindowLayout() {
@@ -142,6 +146,70 @@ void MainWindowSessionTest::dropsMissingLastDocument() {
 
     QVERIFY(!ctx.document()->isOpen());
     QVERIFY(cfg.get(QStringLiteral("session/lastDocument")).toString().isEmpty());
+}
+
+void MainWindowSessionTest::savesViewStateOnClose() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = writeImage(dir, QStringLiteral("view.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(path));
+    QVERIFY(ctx.document()->open(path));
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), path, 5000);
+
+    // 触发缩放/旋转：通过菜单动作驱动（ImageView 未导出，走公共面板）。
+    QAction* zoomInAct = nullptr;
+    QAction* rotRightAct = nullptr;
+    for (QAction* a : window.findChildren<QAction*>()) {
+        if (a->text() == QStringLiteral("放大")) zoomInAct = a;
+        else if (a->text().contains(QStringLiteral("向右旋转"))) rotRightAct = a;
+    }
+    QVERIFY(zoomInAct);
+    QVERIFY(rotRightAct);
+    zoomInAct->trigger();
+    rotRightAct->trigger();
+
+    window.close();   // closeEvent -> saveWindowSession -> saveCurrentViewState
+
+    QVERIFY(cfg.values.contains(QStringLiteral("session/lastZoom")));
+    QVERIFY(cfg.get(QStringLiteral("session/lastZoom")).toReal() > 0.0);
+    QCOMPARE(cfg.get(QStringLiteral("session/lastRotation")).toInt(), 90);
+}
+
+void MainWindowSessionTest::restoresZoomAndRotation() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = writeImage(dir, QStringLiteral("restore.png"));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("session/lastDocument"), path);
+    cfg.set(QStringLiteral("session/lastZoom"), 2.0);
+    cfg.set(QStringLiteral("session/lastRotation"), 90);
+    cfg.set(QStringLiteral("session/lastFlipH"), false);
+    cfg.set(QStringLiteral("session/lastFlipV"), false);
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // 恢复在 kDocumentOpened 中施加 setZoom(2.0) -> zoomChanged -> 状态栏末尾百分比为 200。
+    // 提取尾部数字而非匹配字面量 "200%"，与显示格式（分隔符/文件名/尺寸）解耦。
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), path, 5000);
+    const QRegularExpression pctRe(QStringLiteral("(\\d+)%\\s*$"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        pctRe.match(window.statusBar()->currentMessage()).hasMatch(), 5000);
+    const auto m = pctRe.match(window.statusBar()->currentMessage());
+    QCOMPARE(m.captured(1).toInt(), 200);
 }
 
 int main(int argc, char** argv) {

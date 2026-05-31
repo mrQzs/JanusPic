@@ -277,6 +277,32 @@ int PluginManager::loadAll() {
             continue;
         }
 
+        // Drive the lifecycle past Initialized into Active before tracking the
+        // plugin, so an activate() failure can be cleaned up symmetrically
+        // (shutdown the just-initialized plugin) without leaving a
+        // half-activated record in m_loaded.
+        try {
+            p->activate();
+        } catch (const std::exception& ex) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("plugin activate() threw: %1")
+                              .arg(QString::fromUtf8(ex.what()));
+            p->shutdown();
+            destroy(p);
+            lib->unload();
+            log.warn(kLogCat, QStringLiteral("activate failed %1: %2")
+                                  .arg(entry.metadata.id, entry.error));
+            continue;
+        } catch (...) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("plugin activate() threw unknown exception");
+            p->shutdown();
+            destroy(p);
+            lib->unload();
+            log.warn(kLogCat, QStringLiteral("activate failed %1").arg(entry.metadata.id));
+            continue;
+        }
+
         auto rec = std::make_unique<Loaded>();
         rec->entry   = &entry;
         rec->library = std::move(lib);
@@ -284,7 +310,7 @@ int PluginManager::loadAll() {
         rec->destroy = destroy;
         m_loaded.push_back(std::move(rec));
 
-        entry.state = PluginState::Initialized;
+        entry.state = PluginState::Active;
         loadedIds.insert(entry.metadata.id);
         log.info(kLogCat, QStringLiteral("loaded %1 (%2)")
                               .arg(entry.metadata.id, entry.metadata.version));
@@ -297,6 +323,7 @@ void PluginManager::unloadAll() {
     // Reverse order so plugins that registered services are torn down first.
     for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
         auto& rec = *it;
+        if (rec->plugin) rec->plugin->deactivate();
         if (rec->plugin) rec->plugin->shutdown();
         if (rec->destroy && rec->plugin) rec->destroy(rec->plugin);
         rec->plugin = nullptr;
