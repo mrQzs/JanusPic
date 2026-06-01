@@ -162,7 +162,10 @@ void MainWindowSessionTest::savesViewStateOnClose() {
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QVERIFY(ctx.navigator()->setCurrent(path));
     QVERIFY(ctx.document()->open(path));
-    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), path, 5000);
+    // 等到图像真正解码完成（currentImage 非空），而非仅 currentPath 就绪。
+    // saveCurrentViewState 的 C2 守卫只在解码成功后才保存，过早关窗会被正确跳过。
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+    QCOMPARE(ctx.document()->currentPath(), path);
 
     // 触发缩放/旋转：通过菜单动作驱动（ImageView 未导出，走公共面板）。
     QAction* zoomInAct = nullptr;
@@ -192,7 +195,7 @@ void MainWindowSessionTest::restoresZoomAndRotation() {
     cfg.set(QStringLiteral("session/lastDocument"), path);
     cfg.set(QStringLiteral("session/lastZoom"), 2.0);
     cfg.set(QStringLiteral("session/lastRotation"), 90);
-    cfg.set(QStringLiteral("session/lastFlipH"), false);
+    cfg.set(QStringLiteral("session/lastFlipH"), true);
     cfg.set(QStringLiteral("session/lastFlipV"), false);
 
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
@@ -210,6 +213,14 @@ void MainWindowSessionTest::restoresZoomAndRotation() {
         pctRe.match(window.statusBar()->currentMessage()).hasMatch(), 5000);
     const auto m = pctRe.match(window.statusBar()->currentMessage());
     QCOMPARE(m.captured(1).toInt(), 200);
+
+    // 验证朝向也被恢复（而非只恢复缩放）：setImage 会先把 rotation/flip 复位为
+    // 0/false，随后 kDocumentOpened 里的 saveCurrentViewState() 又把"当前视图"
+    // 写回 config。因此若朝向确实被施加到视图，config 仍应保持 90/true；若恢复
+    // 漏掉朝向，则会被回存的 0/false 覆盖。
+    QCOMPARE(cfg.get(QStringLiteral("session/lastRotation")).toInt(), 90);
+    QCOMPARE(cfg.get(QStringLiteral("session/lastFlipH")).toBool(), true);
+    QCOMPARE(cfg.get(QStringLiteral("session/lastFlipV")).toBool(), false);
 }
 
 int main(int argc, char** argv) {

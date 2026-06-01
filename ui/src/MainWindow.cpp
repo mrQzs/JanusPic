@@ -593,6 +593,10 @@ void MainWindow::saveCurrentViewState() {
     auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
     auto* doc = (m_ctx ? m_ctx->document() : nullptr);
     if (!cfg || !m_view || !doc || !doc->isOpen()) return;   // 无图时不覆盖既有记录
+    // isOpen() 只表示 open() 已受理，不代表解码成功。加载中/解码失败时关窗会把
+    // 目标 path 配上空视图或上一张图残留的 zoom 写进存档，恢复时就会错位。
+    // 仅当确有已解码图像、且视图确有像素尺寸时才保存这份快照。
+    if (doc->currentImage().isNull() || m_view->imageSize().isEmpty()) return;
     // 路径与视图状态作为一个快照原子写入：任何持久化的 lastDocument 一定配套
     // 同一文档的 zoom/rotation/flip，杜绝"A 的缩放配 B 的路径"错位。
     cfg->set(QString::fromLatin1(kLastDocumentKey), doc->currentPath());

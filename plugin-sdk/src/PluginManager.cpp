@@ -179,6 +179,13 @@ void PluginManager::scan(const QString& pluginsDir) {
 
 int PluginManager::loadAll() {
     auto& log = janus::base::Logger::instance();
+    // Idempotency guard: loadAll() is not reentrant. Without this, a second
+    // call would create/initialize/activate a fresh instance of every already
+    // loaded plugin and append a duplicate to m_loaded (double registration of
+    // UI/services/event subscriptions). Tear down any existing instances first
+    // so a repeat call reloads cleanly rather than stacking.
+    if (!m_loaded.empty()) unloadAll();
+
     int loaded = 0;
     QSet<QString> loadedIds;
     const QVector<int> loadOrder = resolveDependencyOrder(m_entries);
@@ -320,12 +327,44 @@ int PluginManager::loadAll() {
 }
 
 void PluginManager::unloadAll() {
+    auto& log = janus::base::Logger::instance();
     // Reverse order so plugins that registered services are torn down first.
+    // Each teardown step is isolated: a third-party plugin throwing from
+    // deactivate()/shutdown()/destroy() must not abort the loop (leaving later
+    // plugins loaded) nor escape ~PluginManager() (which would call
+    // std::terminate). The plugin ABI does not mark these noexcept, so we
+    // defend here.
     for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
         auto& rec = *it;
-        if (rec->plugin) rec->plugin->deactivate();
-        if (rec->plugin) rec->plugin->shutdown();
-        if (rec->destroy && rec->plugin) rec->destroy(rec->plugin);
+        const QString id = rec->entry ? rec->entry->metadata.id : QString();
+        if (rec->plugin) {
+            try {
+                rec->plugin->deactivate();
+            } catch (const std::exception& ex) {
+                log.warn(kLogCat, QStringLiteral("plugin deactivate() threw %1: %2")
+                                      .arg(id, QString::fromUtf8(ex.what())));
+            } catch (...) {
+                log.warn(kLogCat, QStringLiteral("plugin deactivate() threw %1").arg(id));
+            }
+            try {
+                rec->plugin->shutdown();
+            } catch (const std::exception& ex) {
+                log.warn(kLogCat, QStringLiteral("plugin shutdown() threw %1: %2")
+                                      .arg(id, QString::fromUtf8(ex.what())));
+            } catch (...) {
+                log.warn(kLogCat, QStringLiteral("plugin shutdown() threw %1").arg(id));
+            }
+            if (rec->destroy) {
+                try {
+                    rec->destroy(rec->plugin);
+                } catch (const std::exception& ex) {
+                    log.warn(kLogCat, QStringLiteral("plugin destroy() threw %1: %2")
+                                          .arg(id, QString::fromUtf8(ex.what())));
+                } catch (...) {
+                    log.warn(kLogCat, QStringLiteral("plugin destroy() threw %1").arg(id));
+                }
+            }
+        }
         rec->plugin = nullptr;
         if (rec->entry) rec->entry->state = PluginState::Unloaded;
         // Note: we keep QLibrary loaded (PreventUnloadHint) to avoid late
