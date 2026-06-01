@@ -4,6 +4,7 @@ set(_public_headers
     include/janus/core/IDocumentSession.h
     include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
+    include/janus/core/ImageMetadata.h
     include/janus/core/RecentFiles.h
     include/janus/core/FrameCache.h
     include/janus/core/CoreContext.h
@@ -15,6 +16,7 @@ set(_sources
     src/DirectoryNavigator.h
     src/DocumentSession.cpp
     src/DocumentSession.h
+    src/ImageMetadata.cpp
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h
     src/QtImageSource.cpp
@@ -85,6 +87,18 @@ if(JANUS_HAS_LIBRAW)
                 ${JANUS_LIBRAW_RUNTIME_DLLS}
                 "$<TARGET_FILE_DIR:janus-core>"
         COMMENT "Copying LibRaw runtime DLLs next to janus-core"
+        VERBATIM
+    )
+endif()
+
+if(JANUS_HAS_LIBEXIF)
+    target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBEXIF=1)
+    target_link_libraries(janus-core PRIVATE janus::libexif)
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${JANUS_LIBEXIF_RUNTIME_DLLS}
+                "$<TARGET_FILE_DIR:janus-core>"
+        COMMENT "Copying libexif runtime DLLs next to janus-core"
         VERBATIM
     )
 endif()

@@ -1,6 +1,7 @@
 #include "janus/ui/MainWindow.h"
 
 #include "ImageView.h"
+#include "ImagePropertiesDialog.h"
 #include "ThumbnailModel.h"
 #include "MemorySettingsDialog.h"
 #include "PluginManagerDialog.h"
@@ -269,6 +270,12 @@ void MainWindow::buildMenus() {
     connect(openDirAct, &QAction::triggered, this, &MainWindow::onActionOpenFolder);
 
     m_recentMenu = m_fileMenu->addMenu(QStringLiteral("最近文件(&R)"));
+
+    m_fileMenu->addSeparator();
+    m_propertiesAct = m_fileMenu->addAction(QStringLiteral("属性(&I)..."));
+    m_propertiesAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
+    m_propertiesAct->setEnabled(false);
+    connect(m_propertiesAct, &QAction::triggered, this, &MainWindow::onImageProperties);
 
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
@@ -630,6 +637,14 @@ void MainWindow::onMemorySettings() {
     }
 }
 
+void MainWindow::onImageProperties() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    const QString fileName = QFileInfo(doc->currentPath()).fileName();
+    ImagePropertiesDialog dlg(fileName, m_currentMeta, this);
+    dlg.exec();
+}
+
 void MainWindow::wireBusSubscriptions() {
     auto* bus = m_ctx ? m_ctx->eventBus() : nullptr;
     if (!bus) return;
@@ -697,6 +712,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         }
         if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }
         m_zoom = m_view->zoom();
+        m_currentMeta = readImageMetadata(path);   // 打开时解析一次，状态栏/属性对话框复用
+        if (m_propertiesAct) m_propertiesAct->setEnabled(true);
         updateStatus();
         syncThumbnails();
         watchCurrentDir();   // 任何方式打开文档（菜单/DnD/插件/最近文件）都重新对齐目录监控
@@ -715,16 +732,24 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         }
     } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
+        // 切换/加载新文档时立即作废旧元数据并禁用属性入口，避免在加载完成前
+        // 用新文件名展示上一张图的 EXIF（仅 kDocumentOpened 解析成功后再启用）。
+        m_currentMeta = janus::core::ImageMetadata{};
+        if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         m_view->setPlaceholder(QStringLiteral("加载中…"));
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
         m_view->clearImage();
         clearThumbnails();
+        m_currentMeta = janus::core::ImageMetadata{};
+        if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         const QString message = payload.value(QStringLiteral("message")).toString();
         clearThumbnails();
+        m_currentMeta = janus::core::ImageMetadata{};
+        if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在"加载中…"
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }

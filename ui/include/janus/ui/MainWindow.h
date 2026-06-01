@@ -2,6 +2,8 @@
 
 #include "janus/ui/janus_ui_export.h"
 
+#include "janus/core/ImageMetadata.h"
+
 #include <QHash>
 #include <QMainWindow>
 #include <QString>
@@ -44,6 +46,7 @@ private slots:
     void onActionOpenFolder();
     void onActionFullScreen();
     void onActionAbout();
+    void onImageProperties();
     void onPluginManager();
     void onMemorySettings();
     void onOverlayToggled(bool on);
@@ -96,6 +99,7 @@ private:
     QMenu*                                    m_settingsMenu = nullptr;
     QMenu*                                    m_helpMenu   = nullptr;
     QAction*                                  m_overlayAct = nullptr;
+    QAction*                                  m_propertiesAct = nullptr;
     QFileSystemWatcher*                       m_dirWatcher = nullptr;
     QTimer*                                   m_dirRefreshTimer = nullptr;
     QString                                   m_watchedDir;
@@ -103,6 +107,7 @@ private:
     QHash<QString, QMenu*>                    m_anchorMenus;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;
+    janus::core::ImageMetadata                m_currentMeta;   // 打开时解析一次，状态栏复用
 
     // 会话恢复：启动时把"最后文档"的视图状态读入暂存，待该文档实际打开后施加一次。
     QString                                   m_pendingRestorePath;

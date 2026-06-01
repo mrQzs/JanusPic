@@ -8,6 +8,8 @@ set(_sources
     src/AerialOverlay.h
     src/ImageView.cpp
     src/ImageView.h
+    src/ImagePropertiesDialog.cpp
+    src/ImagePropertiesDialog.h
     src/ThumbnailLoader.cpp
     src/ThumbnailLoader.h
     src/ThumbnailModel.cpp

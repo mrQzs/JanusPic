@@ -137,6 +137,13 @@ if(JANUS_HAS_OPENCV)
     add_test(NAME OpenCvImageSource COMMAND tOpenCvImageSource)
 endif()
 
+if(JANUS_HAS_LIBEXIF)
+    add_executable(tImageMetadata ImageMetadataTest.cpp)
+    target_link_libraries(tImageMetadata PRIVATE
+        janus::janus-core janus::janus-base janus::libexif Qt6::Test)
+    add_test(NAME ImageMetadata COMMAND tImageMetadata)
+endif()
+
 # 端到端：真实 MainWindow，回归“缩略图条重置后必须重排并显示”。
 add_executable(tMainWindowThumb MainWindowThumbTest.cpp)
 target_link_libraries(tMainWindowThumb PRIVATE
@@ -208,6 +215,11 @@ endif()
 if(JANUS_HAS_OPENCV)
     set_tests_properties(OpenCvImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+endif()
+
+if(JANUS_HAS_LIBEXIF)
+    set_tests_properties(ImageMetadata PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。

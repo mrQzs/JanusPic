@@ -171,6 +171,46 @@ else()
     set(JANUS_HAS_LIBRAW OFF)
 endif()
 
+# ----- libexif (headers + exif.lib/exif-12.dll) --------------------------
+set(_libexif_root "${JANUS_3RDPARTY_DIR}/libexif")
+find_path(JANUS_LIBEXIF_INCLUDE_DIR libexif/exif-data.h
+    HINTS "${_libexif_root}/include"
+    NO_DEFAULT_PATH)
+find_library(JANUS_LIBEXIF_LIBRARY
+    NAMES exif libexif
+    HINTS "${_libexif_root}/lib"
+    NO_DEFAULT_PATH)
+find_file(JANUS_LIBEXIF_DLL
+    NAMES exif-12.dll libexif.dll exif.dll
+    HINTS "${_libexif_root}/bin"
+    NO_DEFAULT_PATH)
+if(JANUS_LIBEXIF_INCLUDE_DIR AND JANUS_LIBEXIF_LIBRARY AND JANUS_LIBEXIF_DLL)
+    add_library(janus::libexif SHARED IMPORTED)
+    set_target_properties(janus::libexif PROPERTIES
+        IMPORTED_IMPLIB               "${JANUS_LIBEXIF_LIBRARY}"
+        IMPORTED_LOCATION             "${JANUS_LIBEXIF_DLL}"
+        INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBEXIF_INCLUDE_DIR}")
+    set(JANUS_LIBEXIF_RUNTIME_DLLS "${JANUS_LIBEXIF_DLL}")
+    # libexif drags in gettext/iconv runtime DLLs; they must sit next to the exe.
+    foreach(_dll_name IN ITEMS iconv-2.dll intl-8.dll charset-1.dll)
+        string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)
+        string(TOUPPER "${_dll_var}" _dll_var)
+        find_file(JANUS_LIBEXIF_DEP_${_dll_var}
+            NAMES "${_dll_name}"
+            HINTS "${_libexif_root}/bin"
+            NO_DEFAULT_PATH)
+        if(JANUS_LIBEXIF_DEP_${_dll_var})
+            list(APPEND JANUS_LIBEXIF_RUNTIME_DLLS "${JANUS_LIBEXIF_DEP_${_dll_var}}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES JANUS_LIBEXIF_RUNTIME_DLLS)
+    message(STATUS "JanusPic: libexif -> ${JANUS_LIBEXIF_LIBRARY}")
+    set(JANUS_HAS_LIBEXIF ON)
+else()
+    message(STATUS "JanusPic: libexif not found under ${_libexif_root} — EXIF reading disabled.")
+    set(JANUS_HAS_LIBEXIF OFF)
+endif()
+
 # ----- Breakpad client (Windows static libs) -----------------------------
 set(_breakpad_root "${JANUS_3RDPARTY_DIR}/breakpad")
 find_path(JANUS_BREAKPAD_INCLUDE_DIR client/windows/handler/exception_handler.h
