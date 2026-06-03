@@ -28,6 +28,7 @@
 #include <QImage>
 #include <QImageReader>
 #include <QKeySequence>
+#include <QLabel>
 #include <QMovie>
 #include <QListView>
 #include <QHBoxLayout>
@@ -60,6 +61,7 @@ constexpr int kThumbSizeDefault = 96;
 constexpr int kThumbSizeMin     = 32;
 constexpr int kThumbSizeMax     = 256;
 constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
+constexpr auto kHudEnabledKey   = "ui/hudEnabled";
 
 // 缩略图绘制：上方图片、下方文件名，格子大小由 setCellSize() 动态调节。
 class ThumbnailDelegate final : public QStyledItemDelegate {
@@ -169,6 +171,18 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     setCentralWidget(m_view);
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
 
+    // P06 HUD：半透明文字悬浮层，位于图像左上角
+    m_hudLabel = new QLabel(m_view->viewport());
+    m_hudLabel->setObjectName(QStringLiteral("hudLabel"));
+    m_hudLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_hudLabel->setWordWrap(false);
+    m_hudLabel->setStyleSheet(QStringLiteral(
+        "color:#fff; background:rgba(0,0,0,140); "
+        "padding:5px 8px; border-radius:5px; font-size:12px;"));
+    m_hudLabel->move(10, 10);
+    m_hudLabel->hide();
+    m_hudLabel->raise();
+
     statusBar()->showMessage(QStringLiteral("就绪 — 打开图片或文件夹 (Ctrl+O)"));
 
     if (m_ctx && m_ctx->config())
@@ -243,6 +257,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     }
     applyMemoryBudgetFromConfig();
     applyOverlayFromConfig();
+    // Restore HUD toggle state
+    if (m_hudAct && m_ctx && m_ctx->config()) {
+        const bool on = m_ctx->config()->get(
+            QString::fromLatin1(kHudEnabledKey), false).toBool();
+        QSignalBlocker block(m_hudAct);
+        m_hudAct->setChecked(on);
+    }
 
     // 当前目录文件监控：外部增删/重命名后自动 refresh navigator + 缩略图条。
     // 多次 directoryChanged 防抖合并（保存图片常会连续触发）。
@@ -389,6 +410,12 @@ void MainWindow::buildMenus() {
         auto* act = thumbSizeMenu->addAction(QString::fromUtf8(label));
         connect(act, &QAction::triggered, this, [this, px]() { setThumbnailSize(px); });
     }
+
+    m_hudAct = m_viewMenu->addAction(QStringLiteral("图像信息(&H)"));
+    m_hudAct->setCheckable(true);
+    m_hudAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
+    connect(m_hudAct, &QAction::toggled, this, &MainWindow::onHudToggled);
+    addAction(m_hudAct);
 
     m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
     m_overlayAct->setCheckable(true);
@@ -591,6 +618,42 @@ void MainWindow::applyOverlayFromConfig() {
     QSignalBlocker block(m_overlayAct);
     m_overlayAct->setChecked(enabled);
     m_view->setOverlayEnabled(enabled);
+}
+
+void MainWindow::onHudToggled(bool on) {
+    if (m_ctx && m_ctx->config())
+        m_ctx->config()->set(QString::fromLatin1(kHudEnabledKey), on);
+    if (!on) { if (m_hudLabel) m_hudLabel->hide(); return; }
+    updateHud();
+}
+
+void MainWindow::updateHud() {
+    if (!m_hudLabel || !m_hudAct || !m_hudAct->isChecked()) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || doc->currentImage().isNull()) {
+        m_hudLabel->hide();
+        return;
+    }
+    const QImage img = doc->currentImage();
+    const QString name = QFileInfo(doc->currentPath()).fileName();
+    QStringList lines;
+    lines << name;
+    lines << QStringLiteral("%1 × %2").arg(img.width()).arg(img.height());
+    if (m_currentMeta.hasExif) {
+        QStringList exif;
+        if (!m_currentMeta.cameraModel.isEmpty())
+            exif << m_currentMeta.cameraModel;
+        else if (!m_currentMeta.cameraMake.isEmpty())
+            exif << m_currentMeta.cameraMake;
+        if (!m_currentMeta.dateTimeOriginal.isEmpty())
+            exif << m_currentMeta.dateTimeOriginal;
+        if (!exif.isEmpty()) lines << exif.join(QStringLiteral(" · "));
+    }
+    lines << QStringLiteral("%1%").arg(qRound(m_zoom * 100));
+    m_hudLabel->setText(lines.join(QStringLiteral("\n")));
+    m_hudLabel->adjustSize();
+    m_hudLabel->raise();
+    m_hudLabel->show();
 }
 
 void MainWindow::restoreWindowSession() {
@@ -802,6 +865,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_propertiesAct) m_propertiesAct->setEnabled(true);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(true);
         updateStatus();
+        updateHud();
         syncThumbnails();
         watchCurrentDir();   // 任何方式打开文档（菜单/DnD/插件/最近文件）都重新对齐目录监控
         setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
@@ -824,6 +888,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_hudLabel)      m_hudLabel->hide();
         m_view->setPlaceholder(QStringLiteral("加载中…"));
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
@@ -832,6 +897,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_hudLabel)      m_hudLabel->hide();
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
@@ -840,6 +906,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_hudLabel)      m_hudLabel->hide();
         m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在"加载中…"
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }
@@ -848,6 +915,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
 void MainWindow::onZoomChanged(qreal factor) {
     m_zoom = factor;
     updateStatus();
+    updateHud();
 }
 
 void MainWindow::updateStatus() {

@@ -10,6 +10,7 @@
 
 #include <memory>
 
+class QLabel;
 class QMenu;
 class QDockWidget;
 class QHBoxLayout;
@@ -51,6 +52,7 @@ private slots:
     void onPluginManager();
     void onMemorySettings();
     void onOverlayToggled(bool on);
+    void onHudToggled(bool on);
     void onDirectoryChanged();
     void onSafeSaveAs();
 
@@ -84,6 +86,7 @@ private:
     bool addThumbnailControl(const QString& id, QWidget* widget);
     bool removeThumbnailControl(const QString& id);
     void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
+    void updateHud();         // 刷新 HUD 文字；若 HUD 不可见则无操作
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
     janus::core::ICoreContext*                m_ctx        = nullptr;
@@ -104,8 +107,10 @@ private:
     QMenu*                                    m_settingsMenu = nullptr;
     QMenu*                                    m_helpMenu   = nullptr;
     QAction*                                  m_overlayAct    = nullptr;
+    QAction*                                  m_hudAct        = nullptr;
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
+    QLabel*                                   m_hudLabel      = nullptr;
     QFileSystemWatcher*                       m_dirWatcher = nullptr;
     QTimer*                                   m_dirRefreshTimer = nullptr;
     QString                                   m_watchedDir;
