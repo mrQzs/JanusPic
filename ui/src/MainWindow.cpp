@@ -305,6 +305,13 @@ void MainWindow::buildMenus() {
     m_propertiesAct->setEnabled(false);
     connect(m_propertiesAct, &QAction::triggered, this, &MainWindow::onImageProperties);
 
+    // P07 partial: safe save-as strips all EXIF/metadata. Qt's QImage::save doesn't
+    // write any metadata, so plain save gives a clean copy.
+    m_safeSaveAct = m_fileMenu->addAction(QStringLiteral("安全另存为(&E)..."));
+    m_safeSaveAct->setStatusTip(QStringLiteral("另存为新文件并移除所有 EXIF/GPS 等隐私元数据"));
+    m_safeSaveAct->setEnabled(false);
+    connect(m_safeSaveAct, &QAction::triggered, this, &MainWindow::onSafeSaveAs);
+
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
     quitAct->setShortcut(QKeySequence::Quit);
@@ -681,6 +688,32 @@ void MainWindow::onImageProperties() {
     dlg.exec();
 }
 
+void MainWindow::onSafeSaveAs() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    const QImage img = doc->currentImage();
+    if (img.isNull()) return;
+
+    // Suggest a save path next to the original with "_safe" suffix
+    const QFileInfo fi(doc->currentPath());
+    const QString suggested = fi.dir().absoluteFilePath(
+        fi.baseName() + QStringLiteral("_safe.png"));
+
+    const QString filter = QStringLiteral(
+        "PNG 图像 (*.png);;JPEG 图像 (*.jpg *.jpeg);;BMP 图像 (*.bmp)");
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("安全另存为 — 无元数据"), suggested, filter);
+    if (path.isEmpty()) return;
+
+    // Qt's QImage::save writes no metadata, so the output is EXIF/GPS-free.
+    if (img.save(path))
+        statusBar()->showMessage(
+            QStringLiteral("已保存（元数据已清除）: %1").arg(QFileInfo(path).fileName()), 4000);
+    else
+        QMessageBox::warning(this, QStringLiteral("保存失败"),
+                             QStringLiteral("无法写入文件：%1").arg(path));
+}
+
 void MainWindow::wireBusSubscriptions() {
     auto* bus = m_ctx ? m_ctx->eventBus() : nullptr;
     if (!bus) return;
@@ -767,6 +800,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_zoom = m_view->zoom();
         m_currentMeta = readImageMetadata(path);   // 打开时解析一次，状态栏/属性对话框复用
         if (m_propertiesAct) m_propertiesAct->setEnabled(true);
+        if (m_safeSaveAct)   m_safeSaveAct->setEnabled(true);
         updateStatus();
         syncThumbnails();
         watchCurrentDir();   // 任何方式打开文档（菜单/DnD/插件/最近文件）都重新对齐目录监控
@@ -789,6 +823,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // 用新文件名展示上一张图的 EXIF（仅 kDocumentOpened 解析成功后再启用）。
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
+        if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         m_view->setPlaceholder(QStringLiteral("加载中…"));
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
@@ -796,6 +831,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
+        if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
@@ -803,6 +839,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
+        if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在"加载中…"
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }

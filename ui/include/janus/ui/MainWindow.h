@@ -52,6 +52,7 @@ private slots:
     void onMemorySettings();
     void onOverlayToggled(bool on);
     void onDirectoryChanged();
+    void onSafeSaveAs();
 
     void onNavNext();
     void onNavPrev();
@@ -102,8 +103,9 @@ private:
     QMenu*                                    m_pluginMenu = nullptr;
     QMenu*                                    m_settingsMenu = nullptr;
     QMenu*                                    m_helpMenu   = nullptr;
-    QAction*                                  m_overlayAct = nullptr;
+    QAction*                                  m_overlayAct    = nullptr;
     QAction*                                  m_propertiesAct = nullptr;
+    QAction*                                  m_safeSaveAct   = nullptr;
     QFileSystemWatcher*                       m_dirWatcher = nullptr;
     QTimer*                                   m_dirRefreshTimer = nullptr;
     QString                                   m_watchedDir;
