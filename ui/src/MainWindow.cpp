@@ -774,8 +774,21 @@ void MainWindow::updateStatus() {
         : QString::number(cnt);
     const QString pos = (idx >= 0 && cnt > 0)
         ? QStringLiteral("第 %1/%2").arg(idx + 1).arg(countText) : QString();
-    statusBar()->showMessage(QStringLiteral("%1 — %2×%3 — %4 — %5%")
-        .arg(name).arg(img.width()).arg(img.height()).arg(pos).arg(qRound(m_zoom * 100)));
+    // EXIF 摘要（相机型号 · 拍摄时间）插在缩放百分比之前；末尾必须保持 "<zoom>%"，
+    // 会话测试用末尾锚定正则 (\d+)%\s*$ 断言缩放，勿在其后追加内容。
+    QString exifInfo;
+    if (m_currentMeta.hasExif) {
+        QStringList parts;
+        if (!m_currentMeta.cameraModel.isEmpty())     parts << m_currentMeta.cameraModel;
+        else if (!m_currentMeta.cameraMake.isEmpty()) parts << m_currentMeta.cameraMake;
+        if (!m_currentMeta.dateTimeOriginal.isEmpty()) parts << m_currentMeta.dateTimeOriginal;
+        if (!parts.isEmpty()) exifInfo = parts.join(QStringLiteral(" · ")) + QStringLiteral(" — ");
+    }
+    QString line = QStringLiteral("%1 — %2×%3 — %4 — ")
+        .arg(name).arg(img.width()).arg(img.height()).arg(pos);
+    line += exifInfo;                                       // 无 EXIF 时为空
+    line += QStringLiteral("%1%").arg(qRound(m_zoom * 100));
+    statusBar()->showMessage(line);
 }
 
 void MainWindow::clearThumbnails() {
