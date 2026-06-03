@@ -186,7 +186,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     statusBar()->showMessage(QStringLiteral("就绪 — 打开图片或文件夹 (Ctrl+O)"));
 
     if (m_ctx && m_ctx->config())
-        m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 5);
+        m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 20);
 
     // 底部缩略图条
     m_thumbModel = new ThumbnailModel(m_ctx ? m_ctx->imageSources() : nullptr, this);
@@ -205,6 +205,39 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_thumbView, &QListView::clicked, this, [this](const QModelIndex& idx) {
         if (idx.isValid()) openPath(m_thumbModel->pathAt(idx.row()));
     });
+    // P03 完成：Ctrl+滚轮调节缩略图大小（步长 16px，范围同 setThumbnailSize）
+    m_thumbView->setContextMenuPolicy(Qt::NoContextMenu);
+    m_thumbView->installEventFilter(this);
+
+    // P10: 图像区域右键上下文菜单
+    m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_view, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) {
+                auto* doc = m_ctx ? m_ctx->document() : nullptr;
+                const bool hasImage = doc && doc->isOpen() && !doc->currentImage().isNull();
+
+                QMenu menu(this);
+                auto* fitAct  = menu.addAction(QStringLiteral("适应窗口"));
+                auto* actAct  = menu.addAction(QStringLiteral("实际大小"));
+                menu.addSeparator();
+                auto* zInAct  = menu.addAction(QStringLiteral("放大"));
+                auto* zOutAct = menu.addAction(QStringLiteral("缩小"));
+                menu.addSeparator();
+                auto* saveAct = menu.addAction(QStringLiteral("安全另存为..."));
+                saveAct->setEnabled(hasImage);
+                menu.addSeparator();
+                auto* propAct = menu.addAction(QStringLiteral("属性..."));
+                propAct->setEnabled(hasImage);
+
+                connect(fitAct,  &QAction::triggered, m_view, &ImageView::fitToWindow);
+                connect(actAct,  &QAction::triggered, m_view, &ImageView::actualSize);
+                connect(zInAct,  &QAction::triggered, m_view, &ImageView::zoomIn);
+                connect(zOutAct, &QAction::triggered, m_view, &ImageView::zoomOut);
+                connect(saveAct, &QAction::triggered, this,   &MainWindow::onSafeSaveAs);
+                connect(propAct, &QAction::triggered, this,   &MainWindow::onImageProperties);
+
+                menu.exec(m_view->mapToGlobal(pos));
+            });
 
     m_thumbDock = new QDockWidget(QStringLiteral("缩略图栏"), this);
     m_thumbHost = new QWidget(this);
@@ -1009,6 +1042,20 @@ void MainWindow::syncThumbnails() {
         m_thumbView->setCurrentIndex(mi);
         m_thumbView->scrollTo(mi, QAbstractItemView::PositionAtCenter);
     }
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    // P03 完成：Ctrl+滚轮调节缩略图大小
+    if (watched == m_thumbView && event->type() == QEvent::Wheel) {
+        auto* we = static_cast<QWheelEvent*>(event);
+        if (we->modifiers() & Qt::ControlModifier) {
+            const int delta = we->angleDelta().y() > 0 ? 16 : -16;
+            setThumbnailSize(thumbnailSize() + delta);
+            we->accept();
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
