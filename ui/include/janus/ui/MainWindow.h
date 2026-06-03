@@ -14,6 +14,7 @@ class QMenu;
 class QDockWidget;
 class QHBoxLayout;
 class QListView;
+class QStyledItemDelegate;
 class QFileSystemWatcher;
 class QTimer;
 class QCloseEvent;
@@ -77,6 +78,8 @@ private:
     void saveCurrentViewState();   // 持久化当前 ImageView 的缩放/旋转/翻转
     void clearThumbnails();
     void syncThumbnails();
+    void setThumbnailSize(int px);   // 32–256; persists to config
+    int  thumbnailSize() const noexcept;
     bool addThumbnailControl(const QString& id, QWidget* widget);
     bool removeThumbnailControl(const QString& id);
     void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
@@ -89,9 +92,10 @@ private:
     QWidget*                                  m_thumbHost  = nullptr;
     QWidget*                                  m_thumbControls = nullptr;
     QHBoxLayout*                              m_thumbControlsLayout = nullptr;
-    QListView*                                m_thumbView  = nullptr;
-    ThumbnailModel*                           m_thumbModel = nullptr;
-    ThumbnailStripUiService*                  m_thumbService = nullptr;
+    QListView*                                m_thumbView      = nullptr;
+    QStyledItemDelegate*                      m_thumbDelegate  = nullptr;
+    ThumbnailModel*                           m_thumbModel     = nullptr;
+    ThumbnailStripUiService*                  m_thumbService   = nullptr;
     QMenu*                                    m_fileMenu   = nullptr;
     QMenu*                                    m_recentMenu = nullptr;
     QMenu*                                    m_viewMenu   = nullptr;

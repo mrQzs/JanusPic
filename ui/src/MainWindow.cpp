@@ -56,18 +56,21 @@ constexpr auto kLastZoomKey = "session/lastZoom";
 constexpr auto kLastRotationKey = "session/lastRotation";
 constexpr auto kLastFlipHKey = "session/lastFlipH";
 constexpr auto kLastFlipVKey = "session/lastFlipV";
-constexpr int kThumbCellWidth = 96;
-constexpr int kThumbCellHeight = 96;
-constexpr int kThumbImageEdge = 68;
-constexpr int kThumbTextHeight = 18;
+constexpr int kThumbSizeDefault = 96;
+constexpr int kThumbSizeMin     = 32;
+constexpr int kThumbSizeMax     = 256;
+constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
 
-// 缩略图绘制：上方图片、下方文件名，固定格子避免异步加载导致布局跳动。
+// 缩略图绘制：上方图片、下方文件名，格子大小由 setCellSize() 动态调节。
 class ThumbnailDelegate final : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit ThumbnailDelegate(QObject* parent) : QStyledItemDelegate(parent) {}
+
+    void setCellSize(int sz) { m_size = qBound(kThumbSizeMin, sz, kThumbSizeMax); }
+    int  cellSize() const noexcept { return m_size; }
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
-        return QSize(kThumbCellWidth, kThumbCellHeight);
+        return QSize(m_size, m_size);
     }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt,
@@ -85,7 +88,9 @@ public:
             p->drawRect(cell.adjusted(1, 1, -2, -2));
         }
 
-        const QRect imageR = cell.adjusted(6, 5, -6, -(kThumbTextHeight + 5));
+        const int textH = (m_size >= 56) ? 18 : 0;
+        const int vpad  = (textH > 0) ? 5 : 3;
+        const QRect imageR = cell.adjusted(4, vpad, -4, -(textH + vpad));
         const QPixmap pm = index.data(Qt::DecorationRole).value<QPixmap>();
         if (!pm.isNull()) {
             QSize sz = pm.size();
@@ -95,15 +100,20 @@ public:
             p->drawPixmap(target, pm);
         }
 
-        const QString name = index.data(Qt::DisplayRole).toString();
-        if (!name.isEmpty()) {
-            const QRect textR = cell.adjusted(4, cell.height() - kThumbTextHeight - 3, -4, -2);
-            const QString clipped = opt.fontMetrics.elidedText(name, Qt::ElideMiddle, textR.width());
-            p->setPen(opt.palette.color(QPalette::Text));
-            p->drawText(textR, Qt::AlignCenter, clipped);
+        if (textH > 0) {
+            const QString name = index.data(Qt::DisplayRole).toString();
+            if (!name.isEmpty()) {
+                const QRect textR = cell.adjusted(4, cell.height() - textH - 3, -4, -2);
+                const QString clipped = opt.fontMetrics.elidedText(name, Qt::ElideMiddle, textR.width());
+                p->setPen(opt.palette.color(QPalette::Text));
+                p->drawText(textR, Qt::AlignCenter, clipped);
+            }
         }
         p->restore();
     }
+
+private:
+    int m_size = kThumbSizeDefault;
 };
 
 }  // namespace
@@ -117,6 +127,8 @@ public:
     bool addControl(const QString& id, QWidget* widget) override;
     bool removeControl(const QString& id) override;
     void refresh() override;
+    void setThumbnailSize(int px) override;
+    int  thumbnailSize() const override;
 
 private:
     QPointer<MainWindow> m_window;
@@ -135,6 +147,14 @@ void ThumbnailStripUiService::refresh() {
         m_window->syncThumbnails();
         m_window->updateStatus();
     }
+}
+
+void ThumbnailStripUiService::setThumbnailSize(int px) {
+    if (m_window) m_window->setThumbnailSize(px);
+}
+
+int ThumbnailStripUiService::thumbnailSize() const {
+    return m_window ? m_window->thumbnailSize() : kThumbSizeDefault;
 }
 
 MainWindow::MainWindow(janus::core::ICoreContext* ctx,
@@ -162,10 +182,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_thumbView->setFlow(QListView::LeftToRight);
     m_thumbView->setWrapping(false);
     m_thumbView->setMovement(QListView::Static);
-    m_thumbView->setItemDelegate(new ThumbnailDelegate(m_thumbView));
-    m_thumbView->setIconSize(QSize(kThumbImageEdge, kThumbImageEdge));
-    m_thumbView->setGridSize(QSize(kThumbCellWidth, kThumbCellHeight));
-    m_thumbView->setFixedHeight(112);            // 图片 + 一行文件名 + 横向滚动区域
+    m_thumbDelegate = new ThumbnailDelegate(m_thumbView);
+    m_thumbView->setItemDelegate(m_thumbDelegate);
+    m_thumbView->setFixedHeight(kThumbSizeDefault + 16);   // 初始；setThumbnailSize 会更新
     m_thumbView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_thumbView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_thumbView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -215,6 +234,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     rebuildRecentMenu();
     wireBusSubscriptions();
     wireCommandRegistry();
+    // Apply persisted thumbnail size (P03) after menus are built
+    {
+        const int savedSize = (m_ctx && m_ctx->config())
+            ? m_ctx->config()->get(QString::fromLatin1(kThumbSizeKey), kThumbSizeDefault).toInt()
+            : kThumbSizeDefault;
+        setThumbnailSize(savedSize);
+    }
     applyMemoryBudgetFromConfig();
     applyOverlayFromConfig();
 
@@ -347,6 +373,14 @@ void MainWindow::buildMenus() {
         toggleThumb->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
         m_viewMenu->addAction(toggleThumb);
         addAction(toggleThumb);
+    }
+
+    // 缩略图大小（P03）：四档预设，运行时生效并持久化
+    auto* thumbSizeMenu = m_viewMenu->addMenu(QStringLiteral("缩略图大小(&Z)"));
+    for (auto [px, label] : {std::pair{48, "小 (48px)"}, {96, "中 (96px)"},
+                              {128, "大 (128px)"}, {192, "特大 (192px)"}}) {
+        auto* act = thumbSizeMenu->addAction(QString::fromUtf8(label));
+        connect(act, &QAction::triggered, this, [this, px]() { setThumbnailSize(px); });
     }
 
     m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
@@ -815,6 +849,24 @@ void MainWindow::clearThumbnails() {
     m_thumbModel->setPaths({});
     m_thumbView->clearSelection();
     m_thumbView->setCurrentIndex({});
+}
+
+void MainWindow::setThumbnailSize(int px) {
+    if (!m_thumbView || !m_thumbDelegate) return;
+    px = qBound(kThumbSizeMin, px, kThumbSizeMax);
+    static_cast<ThumbnailDelegate*>(m_thumbDelegate)->setCellSize(px);
+    const int iconEdge = qMax(8, px - 28);
+    m_thumbView->setIconSize(QSize(iconEdge, iconEdge));
+    m_thumbView->setGridSize(QSize(px, px));
+    m_thumbView->setFixedHeight(px + 16);
+    m_thumbView->reset();   // force re-layout with new size hints
+    if (m_ctx && m_ctx->config())
+        m_ctx->config()->set(QString::fromLatin1(kThumbSizeKey), px);
+}
+
+int MainWindow::thumbnailSize() const noexcept {
+    if (!m_thumbDelegate) return kThumbSizeDefault;
+    return static_cast<const ThumbnailDelegate*>(m_thumbDelegate)->cellSize();
 }
 
 bool MainWindow::addThumbnailControl(const QString& id, QWidget* widget) {
