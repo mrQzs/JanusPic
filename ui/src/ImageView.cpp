@@ -6,6 +6,7 @@
 #include <QGraphicsScene>
 #include <QImage>
 #include <QLabel>
+#include <QMovie>
 #include <QPainter>
 #include <QPixmap>
 #include <QResizeEvent>
@@ -61,6 +62,7 @@ void ImageView::setDisplayImage(const QImage& shown) {
 }
 
 void ImageView::setImage(const QImage& img) {
+    stopMovie();
     m_source   = img;
     m_rotation = 0;
     m_flipH    = false;
@@ -74,6 +76,43 @@ void ImageView::setImage(const QImage& img) {
         actualSize();
 
     updateOverlay();
+}
+
+void ImageView::setMovie(QMovie* movie) {
+    stopMovie();
+    if (!movie) { clearImage(); return; }
+
+    m_movie = movie;
+    m_movie->setParent(this);
+
+    // Reset orientation like setImage() does
+    m_rotation = 0;
+    m_flipH    = false;
+    m_flipV    = false;
+
+    if (m_placeholder) m_placeholder->hide();
+
+    // Each decoded frame: update m_source and re-apply orientation transform
+    connect(m_movie, &QMovie::frameChanged, this, [this](int) {
+        const QImage frame = m_movie->currentImage();
+        if (!frame.isNull()) { m_source = frame; applyOrientation(); }
+    });
+
+    // Prime the first frame so the view is non-empty before start()
+    m_movie->jumpToFrame(0);
+    const QImage first = m_movie->currentImage();
+    if (!first.isNull()) {
+        m_source = first;
+        setDisplayImage(first);
+        const QSize vp = viewport()->size();
+        if (first.width() > vp.width() || first.height() > vp.height())
+            fitToWindow();
+        else
+            actualSize();
+        updateOverlay();
+    }
+
+    m_movie->start();
 }
 
 void ImageView::applyOrientation() {
@@ -110,7 +149,15 @@ void ImageView::resetOrientation() {
     applyOrientation();
 }
 
+void ImageView::stopMovie() {
+    if (!m_movie) return;
+    m_movie->stop();
+    delete m_movie;
+    m_movie = nullptr;
+}
+
 void ImageView::clearImage() {
+    stopMovie();
     if (m_placeholder) m_placeholder->hide();
     m_source   = QImage();
     m_rotation = 0;

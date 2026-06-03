@@ -8,6 +8,7 @@ class QGraphicsScene;
 class QGraphicsPixmapItem;
 class QImage;
 class QLabel;
+class QMovie;
 class QResizeEvent;
 class QWheelEvent;
 
@@ -23,8 +24,9 @@ public:
     ~ImageView() override;
 
     void setImage(const QImage& img);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
+    void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
     void clearImage();
-    void setPlaceholder(const QString& text);   // 显示居中提示（如“加载中…”），清空当前图
+    void setPlaceholder(const QString& text);   // 显示居中提示（如”加载中…”），清空当前图
 
     // 鸟瞰图浮层：默认启用；不可见时不画，但仍生成缩略数据（按规格 §6 简化）。
     void setOverlayEnabled(bool on);
@@ -69,6 +71,7 @@ private:
     void refit();                     // fitInView + 同步 m_scale
     void updateOverlay();             // 显隐规则 + 同步可见矩形
     void positionOverlay();           // 摆到视口右下角
+    void stopMovie();                             // 停止并销毁 m_movie（idempotent）
     void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
     void applyOrientation();          // 由 m_source 经旋转/翻转算出显示图并重载
 
@@ -76,6 +79,7 @@ private:
     QGraphicsPixmapItem* m_item            = nullptr;
     QLabel*              m_placeholder     = nullptr;
     AerialOverlay*       m_overlay         = nullptr;
+    QMovie*              m_movie           = nullptr;  // non-null while playing animation
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;

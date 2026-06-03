@@ -26,7 +26,9 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QImage>
+#include <QImageReader>
 #include <QKeySequence>
+#include <QMovie>
 #include <QListView>
 #include <QHBoxLayout>
 #include <QPainter>
@@ -695,8 +697,25 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     using namespace janus::core;
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
-        if (m_ctx && m_ctx->document())
+        // Route animated images (multi-frame GIF / animated WebP) via QMovie so
+        // the viewer cycles frames.  Static images go through the usual decode path.
+        bool animated = false;
+        {
+            QImageReader reader(path);
+            animated = reader.supportsAnimation() && reader.imageCount() != 1;
+        }
+        if (animated) {
+            auto* movie = new QMovie(path);
+            if (movie->isValid())
+                m_view->setMovie(movie);
+            else {
+                delete movie;
+                if (m_ctx && m_ctx->document())
+                    m_view->setImage(m_ctx->document()->currentImage());
+            }
+        } else if (m_ctx && m_ctx->document()) {
             m_view->setImage(m_ctx->document()->currentImage());
+        }
         // 会话恢复：仅当这是启动时记录的"最后文档"时施加一次。setOrientation 必须
         // 在 setZoom 之前——非 Fit 模式下 applyOrientation 会用当前缩放重排，先定朝向
         // 再定缩放才能得到正确结果。

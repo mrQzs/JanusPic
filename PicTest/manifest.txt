@@ -1,0 +1,12 @@
+01-small.png
+02-photo.jpg
+03-bitmap.bmp
+04-large-overlay.png
+05-wide.jpg
+nested/06-nested.png
+07-webp.webp
+08-gif.gif
+invalid/broken.jpg
+invalid/broken.cr2
+09-multipage.tif
+11-anim.gif
