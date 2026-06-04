@@ -4,11 +4,14 @@
 
 #include <QGraphicsView>
 
+class QColor;
 class QGraphicsScene;
 class QGraphicsPixmapItem;
 class QImage;
 class QLabel;
+class QMouseEvent;
 class QMovie;
+class QPoint;
 class QResizeEvent;
 class QWheelEvent;
 
@@ -56,13 +59,23 @@ public slots:
     void flipVertical();      // 垂直翻转
     void resetOrientation();  // 复位为 0°、未翻转
 
+    // P05 颜色拾取器：激活后光标变十字，移动时实时发出像素颜色，点击时发出 colorPicked。
+    void setColorPickerMode(bool on);
+    bool colorPickerMode() const noexcept { return m_pickerMode; }
+
 signals:
     void zoomChanged(qreal factor);
+    // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）
+    void colorHovered(QColor color, QPoint imagePos);
+    // 鼠标左键点击时发出（取色模式激活时）
+    void colorPicked(QColor color, QPoint imagePos);
 
 protected:
-    void wheelEvent(QWheelEvent* e)   override;
-    void resizeEvent(QResizeEvent* e) override;
-    void scrollContentsBy(int dx, int dy) override;
+    void mouseMoveEvent(QMouseEvent* e)    override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void wheelEvent(QWheelEvent* e)        override;
+    void resizeEvent(QResizeEvent* e)      override;
+    void scrollContentsBy(int dx, int dy)  override;
 
 private:
     enum class Mode { Fit, Actual, Free };
@@ -80,6 +93,7 @@ private:
     QLabel*              m_placeholder     = nullptr;
     AerialOverlay*       m_overlay         = nullptr;
     QMovie*              m_movie           = nullptr;  // non-null while playing animation
+    bool                 m_pickerMode      = false;
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;

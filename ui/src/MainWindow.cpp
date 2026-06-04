@@ -18,6 +18,8 @@
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QAction>
+#include <QClipboard>
+#include <QColor>
 #include <QCloseEvent>
 #include <QDockWidget>
 #include <QDragEnterEvent>
@@ -39,6 +41,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QGuiApplication>
 #include <QMimeData>
 #include <QPointer>
 #include <QSignalBlocker>
@@ -170,6 +173,26 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_view = new ImageView(this);
     setCentralWidget(m_view);
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
+
+    // P05 颜色拾取器信号
+    connect(m_view, &ImageView::colorHovered, this, [this](const QColor& c, const QPoint& p) {
+        // 将 QColor 转为显示字符串，在状态栏实时刷新（不影响 updateStatus 的持久内容）
+        const auto cmyk = c.toCmyk();
+        statusBar()->showMessage(QStringLiteral(
+            "(%1, %2)  RGB(%3, %4, %5)  #%6  HSL(%7°, %8%, %9%)  CMYK(%10%, %11%, %12%, %13%)")
+            .arg(p.x()).arg(p.y())
+            .arg(c.red()).arg(c.green()).arg(c.blue())
+            .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper()
+            .arg(c.hslHue()).arg(qRound(c.hslSaturationF() * 100)).arg(qRound(c.lightnessF() * 100))
+            .arg(qRound(cmyk.cyanF() * 100)).arg(qRound(cmyk.magentaF() * 100))
+            .arg(qRound(cmyk.yellowF() * 100)).arg(qRound(cmyk.blackF() * 100)));
+    });
+    connect(m_view, &ImageView::colorPicked, this, [this](const QColor& c, const QPoint&) {
+        const QString hex = QStringLiteral("#%1").arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
+        QGuiApplication::clipboard()->setText(hex);
+        statusBar()->showMessage(QStringLiteral("已复制到剪贴板：%1  RGB(%2, %3, %4)")
+            .arg(hex).arg(c.red()).arg(c.green()).arg(c.blue()), 3000);
+    });
 
     // P06 HUD：半透明文字悬浮层，位于图像左上角
     m_hudLabel = new QLabel(m_view->viewport());
@@ -450,6 +473,14 @@ void MainWindow::buildMenus() {
     connect(m_hudAct, &QAction::toggled, this, &MainWindow::onHudToggled);
     addAction(m_hudAct);
 
+    // P05 颜色拾取器
+    m_pickerAct = m_viewMenu->addAction(QStringLiteral("颜色拾取(&P)"));
+    m_pickerAct->setCheckable(true);
+    m_pickerAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
+    m_pickerAct->setStatusTip(QStringLiteral("激活后移动鼠标查看像素颜色，左键点击复制到剪贴板"));
+    connect(m_pickerAct, &QAction::toggled, this, &MainWindow::onPickerToggled);
+    addAction(m_pickerAct);
+
     m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
     m_overlayAct->setCheckable(true);
     m_overlayAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
@@ -658,6 +689,11 @@ void MainWindow::onHudToggled(bool on) {
         m_ctx->config()->set(QString::fromLatin1(kHudEnabledKey), on);
     if (!on) { if (m_hudLabel) m_hudLabel->hide(); return; }
     updateHud();
+}
+
+void MainWindow::onPickerToggled(bool on) {
+    if (m_view) m_view->setColorPickerMode(on);
+    if (!on) updateStatus();   // 退出取色模式时恢复正常状态栏
 }
 
 void MainWindow::updateHud() {
@@ -931,6 +967,11 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
+        if (m_pickerAct && m_pickerAct->isChecked()) {
+            QSignalBlocker b(m_pickerAct);
+            m_pickerAct->setChecked(false);
+            m_view->setColorPickerMode(false);
+        }
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {

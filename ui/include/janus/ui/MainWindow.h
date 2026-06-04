@@ -54,6 +54,7 @@ private slots:
     void onMemorySettings();
     void onOverlayToggled(bool on);
     void onHudToggled(bool on);
+    void onPickerToggled(bool on);
     void onDirectoryChanged();
     void onSafeSaveAs();
 
@@ -109,6 +110,7 @@ private:
     QMenu*                                    m_helpMenu   = nullptr;
     QAction*                                  m_overlayAct    = nullptr;
     QAction*                                  m_hudAct        = nullptr;
+    QAction*                                  m_pickerAct     = nullptr;
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
     QLabel*                                   m_hudLabel      = nullptr;

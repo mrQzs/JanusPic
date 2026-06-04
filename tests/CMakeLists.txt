@@ -186,6 +186,20 @@ target_include_directories(tImageViewOrientation PRIVATE
 target_link_libraries(tImageViewOrientation PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewOrientation COMMAND tImageViewOrientation)
 
+# P05 颜色拾取器：取色模式切换、像素读取、旋转/翻转后坐标逆变换。
+add_executable(tImageViewColorPicker
+    ImageViewColorPickerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+)
+target_include_directories(tImageViewColorPicker PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tImageViewColorPicker PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewColorPicker COMMAND tImageViewColorPicker)
+
 # 动画 GIF/WebP：setMovie() 接管 QMovie，帧更新经朝向变换后刷新 pixmap。
 add_executable(tImageViewAnimation
     ImageViewAnimationTest.cpp
@@ -237,5 +251,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

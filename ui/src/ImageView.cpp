@@ -2,10 +2,12 @@
 
 #include "AerialOverlay.h"
 
+#include <QColor>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QImage>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QMovie>
 #include <QPainter>
 #include <QPixmap>
@@ -113,6 +115,79 @@ void ImageView::setMovie(QMovie* movie) {
     }
 
     m_movie->start();
+}
+
+void ImageView::setColorPickerMode(bool on) {
+    m_pickerMode = on;
+    if (on) {
+        setCursor(Qt::CrossCursor);
+        setDragMode(QGraphicsView::NoDrag);
+        setMouseTracking(true);
+        viewport()->setMouseTracking(true);
+    } else {
+        unsetCursor();
+        setDragMode(QGraphicsView::ScrollHandDrag);
+        setMouseTracking(false);
+        viewport()->setMouseTracking(false);
+    }
+}
+
+// 将显示图像素坐标逆变换回 m_source 像素坐标（rotation/flipH/flipV 为正向变换参数）。
+static QPoint viewportToSource(int rotation, bool flipH, bool flipV,
+                                const QSize& displaySize, const QPoint& srcPixel)
+{
+    // srcPixel 已是显示图（transformed）坐标；变换是正交的，逆变换也是正交的。
+    int x = srcPixel.x();
+    int y = srcPixel.y();
+    const int W = displaySize.width();
+    const int H = displaySize.height();
+
+    // 先逆翻转
+    if (flipH) x = W - 1 - x;
+    if (flipV) y = H - 1 - y;
+    // 再逆旋转（旋转和翻转的顺序与 applyOrientation 一致：先旋转再翻转）
+    int sx = x, sy = y;
+    switch (rotation) {
+        case 90:  sx = y;         sy = W - 1 - x; break;   // 逆时针90 = 顺时针270
+        case 180: sx = W - 1 - x; sy = H - 1 - y; break;
+        case 270: sx = H - 1 - y; sy = x;          break;
+        default: break;
+    }
+    return {sx, sy};
+}
+
+void ImageView::mouseMoveEvent(QMouseEvent* e) {
+    if (m_pickerMode && !m_source.isNull()) {
+        // 从视口坐标 -> 场景坐标 -> 像素坐标（显示图）
+        const QPointF scene = mapToScene(e->pos());
+        const QPoint  disp(qRound(scene.x()), qRound(scene.y()));
+        // 显示图尺寸 = m_item->pixmap().size()
+        const QSize   dispSz = m_item ? m_item->pixmap().size() : QSize();
+        if (!dispSz.isEmpty() && QRect(QPoint(0,0), dispSz).contains(disp)) {
+            const QPoint src = viewportToSource(
+                m_rotation, m_flipH, m_flipV, dispSz, disp);
+            if (m_source.rect().contains(src)) {
+                emit colorHovered(m_source.pixelColor(src), src);
+            }
+        }
+    }
+    QGraphicsView::mouseMoveEvent(e);
+}
+
+void ImageView::mouseReleaseEvent(QMouseEvent* e) {
+    if (m_pickerMode && e->button() == Qt::LeftButton && !m_source.isNull()) {
+        const QPointF scene = mapToScene(e->pos());
+        const QPoint  disp(qRound(scene.x()), qRound(scene.y()));
+        const QSize   dispSz = m_item ? m_item->pixmap().size() : QSize();
+        if (!dispSz.isEmpty() && QRect(QPoint(0,0), dispSz).contains(disp)) {
+            const QPoint src = viewportToSource(
+                m_rotation, m_flipH, m_flipV, dispSz, disp);
+            if (m_source.rect().contains(src)) {
+                emit colorPicked(m_source.pixelColor(src), src);
+            }
+        }
+    }
+    QGraphicsView::mouseReleaseEvent(e);
 }
 
 void ImageView::applyOrientation() {
