@@ -21,6 +21,7 @@ public:
                             QObject* parent = nullptr);
 
     void    setPaths(const QStringList& paths);   // 仅当与现列表不同才 reset
+    void    setEdge(int edge);   // 更新解码边长并清旧缓存；范围 [8, 512]
     QString pathAt(int row) const;
 
     int      rowCount(const QModelIndex& parent = QModelIndex()) const override;

@@ -89,6 +89,7 @@ private:
     bool removeThumbnailControl(const QString& id);
     void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
     void updateHud();         // 刷新 HUD 文字；若 HUD 不可见则无操作
+    QString exifSummary() const;  // cameraModel/Make · datetime，无 EXIF 返回空串
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
     janus::core::ICoreContext*                m_ctx        = nullptr;
@@ -108,6 +109,7 @@ private:
     QMenu*                                    m_pluginMenu = nullptr;
     QMenu*                                    m_settingsMenu = nullptr;
     QMenu*                                    m_helpMenu   = nullptr;
+    QTimer*                                   m_thumbSizePersistTimer = nullptr;
     QAction*                                  m_overlayAct    = nullptr;
     QAction*                                  m_hudAct        = nullptr;
     QAction*                                  m_pickerAct     = nullptr;

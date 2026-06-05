@@ -31,6 +31,7 @@
 #include <QImageReader>
 #include <QKeySequence>
 #include <QLabel>
+#include <QScrollBar>
 #include <QMovie>
 #include <QListView>
 #include <QHBoxLayout>
@@ -183,7 +184,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             .arg(p.x()).arg(p.y())
             .arg(c.red()).arg(c.green()).arg(c.blue())
             .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper()
-            .arg(c.hslHue()).arg(qRound(c.hslSaturationF() * 100)).arg(qRound(c.lightnessF() * 100))
+            .arg(qMax(0, c.hslHue())).arg(qRound(c.hslSaturationF() * 100)).arg(qRound(c.lightnessF() * 100))
             .arg(qRound(cmyk.cyanF() * 100)).arg(qRound(cmyk.magentaF() * 100))
             .arg(qRound(cmyk.yellowF() * 100)).arg(qRound(cmyk.blackF() * 100)));
     });
@@ -299,6 +300,15 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         m_thumbService = new ThumbnailStripUiService(this);
         m_ctx->services()->registerService<IThumbnailStripUiService>(m_thumbService);
     }
+
+    // 缩略图大小 debounce 持久化定时器（fix #7）
+    m_thumbSizePersistTimer = new QTimer(this);
+    m_thumbSizePersistTimer->setSingleShot(true);
+    m_thumbSizePersistTimer->setInterval(400);
+    connect(m_thumbSizePersistTimer, &QTimer::timeout, this, [this]() {
+        if (m_ctx && m_ctx->config())
+            m_ctx->config()->set(QString::fromLatin1(kThumbSizeKey), thumbnailSize());
+    });
 
     buildMenus();
     rebuildRecentMenu();
@@ -696,6 +706,18 @@ void MainWindow::onPickerToggled(bool on) {
     if (!on) updateStatus();   // 退出取色模式时恢复正常状态栏
 }
 
+QString MainWindow::exifSummary() const {
+    if (!m_currentMeta.hasExif) return {};
+    QStringList parts;
+    if (!m_currentMeta.cameraModel.isEmpty())
+        parts << m_currentMeta.cameraModel;
+    else if (!m_currentMeta.cameraMake.isEmpty())
+        parts << m_currentMeta.cameraMake;
+    if (!m_currentMeta.dateTimeOriginal.isEmpty())
+        parts << m_currentMeta.dateTimeOriginal;
+    return parts.join(QStringLiteral(" · "));
+}
+
 void MainWindow::updateHud() {
     if (!m_hudLabel || !m_hudAct || !m_hudAct->isChecked()) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
@@ -704,22 +726,15 @@ void MainWindow::updateHud() {
         return;
     }
     const QImage img = doc->currentImage();
-    const QString name = QFileInfo(doc->currentPath()).fileName();
     QStringList lines;
-    lines << name;
+    lines << QFileInfo(doc->currentPath()).fileName();
     lines << QStringLiteral("%1 × %2").arg(img.width()).arg(img.height());
-    if (m_currentMeta.hasExif) {
-        QStringList exif;
-        if (!m_currentMeta.cameraModel.isEmpty())
-            exif << m_currentMeta.cameraModel;
-        else if (!m_currentMeta.cameraMake.isEmpty())
-            exif << m_currentMeta.cameraMake;
-        if (!m_currentMeta.dateTimeOriginal.isEmpty())
-            exif << m_currentMeta.dateTimeOriginal;
-        if (!exif.isEmpty()) lines << exif.join(QStringLiteral(" · "));
-    }
+    const QString exif = exifSummary();
+    if (!exif.isEmpty()) lines << exif;
     lines << QStringLiteral("%1%").arg(qRound(m_zoom * 100));
-    m_hudLabel->setText(lines.join(QStringLiteral("\n")));
+    const QString newText = lines.join(QStringLiteral("\n"));
+    if (m_hudLabel->text() == newText && m_hudLabel->isVisible()) return;   // 避免重复刷新
+    m_hudLabel->setText(newText);
     m_hudLabel->adjustSize();
     m_hudLabel->raise();
     m_hudLabel->show();
@@ -823,7 +838,10 @@ void MainWindow::onImageProperties() {
 void MainWindow::onSafeSaveAs() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    const QImage img = doc->currentImage();
+    // 优先用 ImageView 的当前帧（动画时为实际显示帧），无图时回退到 session 解码帧
+    const QImage img = (m_view && !m_view->currentSourceImage().isNull())
+                       ? m_view->currentSourceImage()
+                       : doc->currentImage();
     if (img.isNull()) return;
 
     // Suggest a save path next to the original with "_safe" suffix
@@ -896,12 +914,16 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     using namespace janus::core;
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
-        // Route animated images (multi-frame GIF / animated WebP) via QMovie so
-        // the viewer cycles frames.  Static images go through the usual decode path.
+        // 仅对已知可能含多帧的格式做第二次 QImageReader 探测，避免对 PNG/JPG/RAW
+        // 等静态格式重复打开文件（fix #10）。
         bool animated = false;
         {
-            QImageReader reader(path);
-            animated = reader.supportsAnimation() && reader.imageCount() != 1;
+            static const QSet<QString> kAnimExts{
+                QStringLiteral("gif"), QStringLiteral("webp"), QStringLiteral("apng")};
+            if (kAnimExts.contains(QFileInfo(path).suffix().toLower())) {
+                QImageReader reader(path);
+                animated = reader.supportsAnimation() && reader.imageCount() != 1;
+            }
         }
         if (animated) {
             auto* movie = new QMovie(path);
@@ -958,6 +980,11 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
+        if (m_pickerAct && m_pickerAct->isChecked()) {
+            QSignalBlocker b(m_pickerAct);
+            m_pickerAct->setChecked(false);
+            m_view->setColorPickerMode(false);
+        }
         m_view->setPlaceholder(QStringLiteral("加载中…"));
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
@@ -1008,14 +1035,9 @@ void MainWindow::updateStatus() {
         ? QStringLiteral("第 %1/%2").arg(idx + 1).arg(countText) : QString();
     // EXIF 摘要（相机型号 · 拍摄时间）插在缩放百分比之前；末尾必须保持 "<zoom>%"，
     // 会话测试用末尾锚定正则 (\d+)%\s*$ 断言缩放，勿在其后追加内容。
-    QString exifInfo;
-    if (m_currentMeta.hasExif) {
-        QStringList parts;
-        if (!m_currentMeta.cameraModel.isEmpty())     parts << m_currentMeta.cameraModel;
-        else if (!m_currentMeta.cameraMake.isEmpty()) parts << m_currentMeta.cameraMake;
-        if (!m_currentMeta.dateTimeOriginal.isEmpty()) parts << m_currentMeta.dateTimeOriginal;
-        if (!parts.isEmpty()) exifInfo = parts.join(QStringLiteral(" · ")) + QStringLiteral(" — ");
-    }
+    const QString exifPart = exifSummary();
+    const QString exifInfo = exifPart.isEmpty() ? QString{}
+                                                : exifPart + QStringLiteral(" — ");
     QString line = QStringLiteral("%1 — %2×%3 — %4 — ")
         .arg(name).arg(img.width()).arg(img.height()).arg(pos);
     line += exifInfo;                                       // 无 EXIF 时为空
@@ -1034,13 +1056,31 @@ void MainWindow::setThumbnailSize(int px) {
     if (!m_thumbView || !m_thumbDelegate) return;
     px = qBound(kThumbSizeMin, px, kThumbSizeMax);
     static_cast<ThumbnailDelegate*>(m_thumbDelegate)->setCellSize(px);
-    const int iconEdge = qMax(8, px - 28);
+
+    // iconEdge 与 delegate 的 imageR 高度保持一致（fix #5）
+    const int textH    = (px >= 56) ? 18 : 0;
+    const int vpad     = (textH > 0) ? 5 : 3;
+    const int iconEdge = qMax(8, px - textH - 2 * vpad);
+
     m_thumbView->setIconSize(QSize(iconEdge, iconEdge));
     m_thumbView->setGridSize(QSize(px, px));
     m_thumbView->setFixedHeight(px + 16);
-    m_thumbView->reset();   // force re-layout with new size hints
-    if (m_ctx && m_ctx->config())
-        m_ctx->config()->set(QString::fromLatin1(kThumbSizeKey), px);
+
+    // 通知 ThumbnailModel 以新尺寸重新解码缩略图（fix #1）
+    if (m_thumbModel) m_thumbModel->setEdge(iconEdge);
+
+    // 保持滚动位置（fix #7 副产品）后再 reset
+    const int prevScroll = m_thumbView->horizontalScrollBar()
+                           ? m_thumbView->horizontalScrollBar()->value() : 0;
+    m_thumbView->reset();
+    if (m_thumbView->horizontalScrollBar())
+        QMetaObject::invokeMethod(m_thumbView, [this, prevScroll]() {
+            if (m_thumbView && m_thumbView->horizontalScrollBar())
+                m_thumbView->horizontalScrollBar()->setValue(prevScroll);
+        }, Qt::QueuedConnection);
+
+    // 持久化 debounce：Ctrl+Scroll 停止 400ms 后才写 config（fix #7）
+    if (m_thumbSizePersistTimer) m_thumbSizePersistTimer->start();
 }
 
 int MainWindow::thumbnailSize() const noexcept {

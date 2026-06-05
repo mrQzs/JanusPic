@@ -13,6 +13,16 @@ ThumbnailModel::ThumbnailModel(janus::core::IImageSourceRegistry* registry, QObj
     connect(m_loader, &ThumbnailLoader::ready, this, &ThumbnailModel::onReady);
 }
 
+void ThumbnailModel::setEdge(int edge) {
+    edge = qBound(8, edge, 512);
+    if (m_edge == edge) return;
+    m_edge = edge;
+    m_cache.clear();
+    m_requested.clear();   // 允许以新尺寸重新解码
+    if (rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {Qt::DecorationRole});
+}
+
 void ThumbnailModel::setPaths(const QStringList& paths) {
     if (paths == m_paths) return;
     beginResetModel();

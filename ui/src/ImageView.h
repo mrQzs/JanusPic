@@ -28,6 +28,7 @@ public:
 
     void setImage(const QImage& img);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
     void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
+    QImage currentSourceImage() const noexcept { return m_source; }   // 当前帧（含动画当前帧）
     void clearImage();
     void setPlaceholder(const QString& text);   // 显示居中提示（如”加载中…”），清空当前图
 
@@ -87,6 +88,7 @@ private:
     void stopMovie();                             // 停止并销毁 m_movie（idempotent）
     void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
     void applyOrientation();          // 由 m_source 经旋转/翻转算出显示图并重载
+    bool pickHitTest(const QPointF& viewportPos, QColor& outColor, QPoint& outImgPos) const;
 
     QGraphicsScene*      m_scene           = nullptr;
     QGraphicsPixmapItem* m_item            = nullptr;

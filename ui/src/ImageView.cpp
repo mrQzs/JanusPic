@@ -156,36 +156,30 @@ static QPoint viewportToSource(int rotation, bool flipH, bool flipV,
     return {sx, sy};
 }
 
+bool ImageView::pickHitTest(const QPointF& viewportPos,
+                            QColor& outColor, QPoint& outImgPos) const {
+    if (!m_pickerMode || m_source.isNull()) return false;
+    const QPointF scene = mapToScene(viewportPos.toPoint());
+    const QPoint  disp(qRound(scene.x()), qRound(scene.y()));
+    const QSize   dispSz = m_item ? m_item->pixmap().size() : QSize();
+    if (dispSz.isEmpty() || !QRect(QPoint(0,0), dispSz).contains(disp)) return false;
+    const QPoint src = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz, disp);
+    if (!m_source.rect().contains(src)) return false;
+    outColor  = m_source.pixelColor(src);
+    outImgPos = src;
+    return true;
+}
+
 void ImageView::mouseMoveEvent(QMouseEvent* e) {
-    if (m_pickerMode && !m_source.isNull()) {
-        // 从视口坐标 -> 场景坐标 -> 像素坐标（显示图）
-        const QPointF scene = mapToScene(e->pos());
-        const QPoint  disp(qRound(scene.x()), qRound(scene.y()));
-        // 显示图尺寸 = m_item->pixmap().size()
-        const QSize   dispSz = m_item ? m_item->pixmap().size() : QSize();
-        if (!dispSz.isEmpty() && QRect(QPoint(0,0), dispSz).contains(disp)) {
-            const QPoint src = viewportToSource(
-                m_rotation, m_flipH, m_flipV, dispSz, disp);
-            if (m_source.rect().contains(src)) {
-                emit colorHovered(m_source.pixelColor(src), src);
-            }
-        }
-    }
+    QColor c; QPoint p;
+    if (pickHitTest(e->position(), c, p)) emit colorHovered(c, p);
     QGraphicsView::mouseMoveEvent(e);
 }
 
 void ImageView::mouseReleaseEvent(QMouseEvent* e) {
-    if (m_pickerMode && e->button() == Qt::LeftButton && !m_source.isNull()) {
-        const QPointF scene = mapToScene(e->pos());
-        const QPoint  disp(qRound(scene.x()), qRound(scene.y()));
-        const QSize   dispSz = m_item ? m_item->pixmap().size() : QSize();
-        if (!dispSz.isEmpty() && QRect(QPoint(0,0), dispSz).contains(disp)) {
-            const QPoint src = viewportToSource(
-                m_rotation, m_flipH, m_flipV, dispSz, disp);
-            if (m_source.rect().contains(src)) {
-                emit colorPicked(m_source.pixelColor(src), src);
-            }
-        }
+    if (e->button() == Qt::LeftButton) {
+        QColor c; QPoint p;
+        if (pickHitTest(e->position(), c, p)) emit colorPicked(c, p);
     }
     QGraphicsView::mouseReleaseEvent(e);
 }
@@ -278,8 +272,10 @@ void ImageView::setAbsoluteScale(qreal s) {
     QTransform t; t.scale(s, s);
     setTransform(t);
     setTransformationAnchor(saved);
-    m_scale = s;
-    emit zoomChanged(m_scale);
+    if (!qFuzzyCompare(s, m_scale)) {
+        m_scale = s;
+        emit zoomChanged(m_scale);
+    }
     updateOverlay();
 }
 
@@ -288,8 +284,11 @@ void ImageView::zoomBy(qreal factor) { setAbsoluteScale(m_scale * factor); }
 void ImageView::refit() {
     if (!m_item || m_item->pixmap().isNull()) return;
     fitInView(m_item, Qt::KeepAspectRatio);
-    m_scale = transform().m11();
-    emit zoomChanged(m_scale);
+    const qreal newScale = transform().m11();
+    if (!qFuzzyCompare(newScale, m_scale)) {
+        m_scale = newScale;
+        emit zoomChanged(m_scale);
+    }
     updateOverlay();
 }
 
