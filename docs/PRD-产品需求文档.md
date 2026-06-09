@@ -294,7 +294,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 |------|----------|
 | HEVC/AVC 专利（libheif 解码 HEVC，商业发行需 MPEG-LA 授权） | 插件化 + 系统 HEIF 组件回退；商业版默认不内置 HEIC 编码 |
 | Qt LGPLv3 | 必须**动态链接** |
-| exiv2 GPLv2 / FFmpeg LGPL / LibRaw LGPL-CDDL / PoDoFo LGPL | 动态链接隔离或法务审查 |
+| libexif LGPL-2.1 / FFmpeg LGPL / LibRaw LGPL-CDDL / PoDoFo LGPL | 动态链接隔离或法务审查（libexif 为 LGPL，动态链接即合规） |
 | pngquant / libsmbclient GPLv3 | 外置为可选下载组件，下沉到 P100 市场 |
 
 > 完整 License 风险逐库清单见[技术架构文档](./技术架构文档.md)依赖章节。
@@ -309,7 +309,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 | 阶段 | 内容 | 工作量 | 状态 |
 |------|------|--------|------|
-| **Phase A** 基础设施对齐 | 构建系统迁移、Qt 子模块拉齐、OpenCV 升级、libexif→exiv2、测试基线 ≥50% | 1.5~2 周 | 🚧 部分（见下偏差） |
+| **Phase A** 基础设施对齐 | 构建系统迁移、Qt 子模块拉齐、OpenCV 升级、EXIF 读取（libexif，已定为正式选型）、测试基线 ≥50% | 1.5~2 周 | 🚧 部分（见下偏差） |
 | **Phase B** 内核瘦身 | 抽取 IPlugin/ICoreContext/EventBus/CommandRegistry 到 SDK；拆 P11~P14/P07/P45/P46/P15/P16 | 2~3 周 | 🚧 SDK 抽取✅；插件拆分未开始 |
 | **Phase C** 渐进补能力 | 按 Tier 0~7 顺序滚动开发，每档发布小版本 | 持续 | 📋 |
 | **Phase D** AI 子进程沙箱 | Tier 7 前完成 PluginIPC 基建（共享内存 + 命名管道 + 崩溃保护） | 里程碑 | 📋 |
@@ -368,14 +368,14 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 ## 9. 开放问题
 
-> ✅ **已决策**（v2.0 汇总稿）：Qt 锁定 6.10.1；依赖采用本地 `3rdparty/`（非 vcpkg）；测试框架采用 Qt Test；OpenCV 启用（CUDA 12.8 已具备）。详见架构 ADR-001 / 002 / 008 / 009。
+> ✅ **已决策**（v2.0 汇总稿）：Qt 锁定 6.10.1；依赖采用本地 `3rdparty/`（非 vcpkg）；测试框架采用 Qt Test；OpenCV 启用（CUDA 12.8 已具备）；**EXIF 库定为 libexif**（LGPL-2.1，动态链接，不再迁移 exiv2）。详见架构 ADR-001 / 002 / 008 / 009 / 010。
 
 | 编号 | 问题 | 现状 |
 |------|------|------|
 | OQ-1 | libheif 系统组件 vs 自带库优先级（Windows 版本差异） | 待决 |
 | OQ-2 | psd_sdk vs libpsd / PoDoFo vs QPdfWriter / Breakpad vs Crashpad 三组二选一 | 待决 |
 | OQ-3 | 插件签名机制与插件市场仓库托管/审核流程（P100） | 待决 |
-| OQ-4 | 日志/JSON/EXIF 库：自研 Logger·Qt JSON·libexif vs 蓝图 spdlog·nlohmann·exiv2 是否统一 | 待决 |
+| OQ-4 | 日志/JSON 库：自研 Logger·Qt JSON vs 蓝图 spdlog·nlohmann 是否统一 | 部分决策（EXIF 已定 libexif，见 ADR-010；Logger/JSON 暂沿用现状，待决） |
 
 ---
 
@@ -394,7 +394,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | P04 | 文件名搜索 | Ctrl+F 通配符/正则搜索 |
 | P05 | 颜色拾取器 | 取像素 RGB/HEX/HSL/CMYK |
 | P06 | HUD 信息覆盖 | 图上叠加文件名/尺寸/EXIF |
-| P07 | EXIF 查看与擦除 | 查看元数据 + 安全另存擦除 GPS/序列号（exiv2） |
+| P07 | EXIF 查看与擦除 | 查看元数据 + 安全另存擦除 GPS/序列号（libexif） |
 | P08 | 快捷键自定义 | 自定义所有命令快捷键 + 预设 |
 | P09 | 最近浏览历史 | 最近 100 张，按时间分组 |
 | P10 | 右键快速另存为 | 免对话框另存 PNG/JPG/WebP/TIFF |
@@ -510,7 +510,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | P92 | AI 去水印 | LaMa Inpainting（合规提示） |
 | P93 | 屏幕录制 GIF | DXGI Desktop Duplication |
 | P94 | GIF 合成/逐帧编辑 | giflib |
-| P95 | EXIF 编辑 | 修正拍摄时间/型号（exiv2） |
+| P95 | EXIF 编辑 | 修正拍摄时间/型号（libexif） |
 | P96 | 证件照处理 | 国标尺寸 + 换底色 |
 | P97 | 图标提取 | 从 exe/dll 提取图标 |
 | P98 | 损坏图片修复 | libjpeg-turbo 容错模式 |
