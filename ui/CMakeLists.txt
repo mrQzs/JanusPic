@@ -18,6 +18,8 @@ set(_sources
     src/MemorySettingsDialog.h
     src/PluginManagerDialog.cpp
     src/PluginManagerDialog.h
+    src/RecentHistoryDialog.cpp
+    src/RecentHistoryDialog.h
     src/MainWindow.cpp
 )
 

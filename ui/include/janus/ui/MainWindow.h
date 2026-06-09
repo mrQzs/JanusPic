@@ -63,6 +63,7 @@ private slots:
     void onFindTextChanged();   // 实时过滤
     void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
     void onFindClose();         // Esc / 关闭按钮：清除过滤并隐藏搜索栏
+    void onRecentHistory();     // P09：打开按时间分组的浏览历史对话框
 
     void onNavNext();
     void onNavPrev();

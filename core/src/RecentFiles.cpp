@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QVariantMap>
 
 #include <utility>
 
@@ -18,11 +19,33 @@ QString normalize(const QString& path) {
 RecentFiles::RecentFiles(janus::base::IConfigStore* config, int maxItems, QString key)
     : m_config(config), m_max(maxItems > 0 ? maxItems : 5), m_key(std::move(key)) {}
 
+QString RecentFiles::timeKey() const { return m_key + QStringLiteral("Times"); }
+
 QStringList RecentFiles::items() const {
     if (!m_config) return {};
     QStringList list = m_config->get(m_key, QStringList{}).toStringList();
     if (list.size() > m_max) list = list.mid(0, m_max);   // 容忍旧/手改配置超限
     return list;
+}
+
+QList<RecentEntry> RecentFiles::entries() const {
+    QList<RecentEntry> out;
+    if (!m_config) return out;
+    const QStringList list = items();
+    const QVariantMap times = m_config->get(timeKey(), QVariantMap{}).toMap();
+    out.reserve(list.size());
+    for (const QString& p : list) {
+        RecentEntry e;
+        e.path = p;
+        const auto it = times.constFind(p);
+        if (it != times.constEnd()) {
+            bool ok = false;
+            const qint64 ms = it.value().toLongLong(&ok);
+            if (ok && ms > 0) e.lastOpened = QDateTime::fromMSecsSinceEpoch(ms);
+        }
+        out.append(e);
+    }
+    return out;
 }
 
 void RecentFiles::add(const QString& path) {
@@ -37,13 +60,24 @@ void RecentFiles::add(const QString& path) {
     list.prepend(norm);
     while (list.size() > m_max) list.removeLast();
 
+    // 时间映射：记录本次打开时间，并裁剪到当前列表（键为列表中的规范化路径）。
+    QVariantMap times = m_config->get(timeKey(), QVariantMap{}).toMap();
+    times.insert(norm, QDateTime::currentDateTime().toMSecsSinceEpoch());
+    QVariantMap pruned;
+    for (const QString& p : list) {
+        const auto it = times.constFind(p);
+        if (it != times.constEnd()) pruned.insert(p, it.value());
+    }
+
     m_config->set(m_key, list);
+    m_config->set(timeKey(), pruned);
     m_config->sync();
 }
 
 void RecentFiles::clear() {
     if (!m_config) return;
     m_config->remove(m_key);
+    m_config->remove(timeKey());
     m_config->sync();
 }
 

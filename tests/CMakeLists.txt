@@ -214,6 +214,18 @@ target_include_directories(tImageViewAnimation PRIVATE
 target_link_libraries(tImageViewAnimation PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewAnimation COMMAND tImageViewAnimation)
 
+# P09 浏览历史对话框：ui/src 私有类，直接编译其源文件回归时间分组与双击行为。
+add_executable(tRecentHistoryDialog
+    RecentHistoryDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/RecentHistoryDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/RecentHistoryDialog.h
+)
+target_include_directories(tRecentHistoryDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tRecentHistoryDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME RecentHistoryDialog COMMAND tRecentHistoryDialog)
+
 # 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
 add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
 target_link_libraries(tAerialOverlayE2E PRIVATE
@@ -251,5 +263,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

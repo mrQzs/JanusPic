@@ -5,6 +5,7 @@
 #include "ThumbnailModel.h"
 #include "MemorySettingsDialog.h"
 #include "PluginManagerDialog.h"
+#include "RecentHistoryDialog.h"
 
 #include "janus/ui/IThumbnailStripUiService.h"
 #include "janus/core/ICoreContext.h"
@@ -72,6 +73,7 @@ constexpr int kThumbSizeMin     = 32;
 constexpr int kThumbSizeMax     = 256;
 constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
 constexpr auto kHudEnabledKey   = "ui/hudEnabled";
+constexpr int  kRecentMenuMax   = 12;   // 最近文件子菜单最多直显条数（更多见浏览历史）
 
 // 缩略图绘制：上方图片、下方文件名，格子大小由 setCellSize() 动态调节。
 class ThumbnailDelegate final : public QStyledItemDelegate {
@@ -217,7 +219,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     statusBar()->showMessage(QStringLiteral("就绪 — 打开图片或文件夹 (Ctrl+O)"));
 
     if (m_ctx && m_ctx->config())
-        m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 20);
+        m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 100);   // P09：保留最近 100 条
 
     // 底部缩略图条
     m_thumbModel = new ThumbnailModel(m_ctx ? m_ctx->imageSources() : nullptr, this);
@@ -393,6 +395,12 @@ void MainWindow::buildMenus() {
     connect(openDirAct, &QAction::triggered, this, &MainWindow::onActionOpenFolder);
 
     m_recentMenu = m_fileMenu->addMenu(QStringLiteral("最近文件(&R)"));
+
+    // P09：按时间分组的浏览历史（最近文件只直显前若干条，完整历史在此）
+    auto* historyAct = m_fileMenu->addAction(QStringLiteral("浏览历史(&Y)..."));
+    historyAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
+    connect(historyAct, &QAction::triggered, this, &MainWindow::onRecentHistory);
+    addAction(historyAct);
 
     m_fileMenu->addSeparator();
     m_propertiesAct = m_fileMenu->addAction(QStringLiteral("属性(&I)..."));
@@ -704,6 +712,7 @@ void MainWindow::rebuildRecentMenu() {
     }
     int i = 1;
     for (const QString& path : items) {
+        if (i > kRecentMenuMax) break;   // 超出部分走"浏览历史"
         auto* act = m_recentMenu->addAction(
             QStringLiteral("&%1  %2").arg(i++).arg(QFileInfo(path).fileName()));
         act->setToolTip(path);
@@ -715,6 +724,19 @@ void MainWindow::rebuildRecentMenu() {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
     });
+}
+
+void MainWindow::onRecentHistory() {
+    if (!m_recent) return;
+    RecentHistoryDialog dlg(m_recent->entries(), this);
+    connect(&dlg, &RecentHistoryDialog::clearRequested, this, [this]() {
+        if (m_recent) m_recent->clear();
+        rebuildRecentMenu();
+    });
+    if (dlg.exec() == QDialog::Accepted) {
+        const QString path = dlg.selectedPath();
+        if (!path.isEmpty()) openPath(path);
+    }
 }
 
 void MainWindow::openPath(const QString& path) {

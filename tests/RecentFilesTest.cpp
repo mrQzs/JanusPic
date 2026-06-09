@@ -3,7 +3,9 @@
 
 #include <QtTest>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QHash>
+#include <QList>
 #include <QStringList>
 #include <QVariant>
 
@@ -30,6 +32,9 @@ private slots:
     void clearEmpties();
     void dedupesCaseInsensitively();
     void capsStoredOverflowOnRead();
+    void recordsTimestamps();
+    void clearAlsoDropsTimes();
+    void legacyEntriesHaveNoTime();
 };
 
 void RecentFilesTest::prependsAndDedupes() {
@@ -82,6 +87,38 @@ void RecentFilesTest::capsStoredOverflowOnRead() {
                         QStringLiteral("g")});
     core::RecentFiles recent(&cfg, 5);
     QCOMPARE(recent.items().size(), 5);   // 读取时也截断到上限
+}
+
+void RecentFilesTest::recordsTimestamps() {
+    FakeConfig cfg;
+    core::RecentFiles recent(&cfg, 5);
+    const QDateTime before = QDateTime::currentDateTime().addSecs(-2);
+    recent.add(QStringLiteral("C:/img/a.png"));
+
+    const QList<core::RecentEntry> es = recent.entries();
+    QCOMPARE(es.size(), 1);
+    QVERIFY(es.first().path.endsWith(QStringLiteral("a.png")));
+    QVERIFY(es.first().lastOpened.isValid());
+    QVERIFY(es.first().lastOpened >= before);
+}
+
+void RecentFilesTest::clearAlsoDropsTimes() {
+    FakeConfig cfg;
+    core::RecentFiles recent(&cfg, 5);
+    recent.add(QStringLiteral("C:/x.png"));
+    recent.clear();
+    QVERIFY(recent.entries().isEmpty());   // 路径与时间映射都被清掉
+}
+
+void RecentFilesTest::legacyEntriesHaveNoTime() {
+    FakeConfig cfg;
+    // 旧配置只有路径列表、没有时间映射 -> entries() 给出 invalid 时间（归"更早"）
+    cfg.set(QStringLiteral("recentFiles"), QStringList{QStringLiteral("C:/legacy.png")});
+    core::RecentFiles recent(&cfg, 5);
+
+    const QList<core::RecentEntry> es = recent.entries();
+    QCOMPARE(es.size(), 1);
+    QVERIFY(!es.first().lastOpened.isValid());
 }
 
 int main(int argc, char** argv) {
