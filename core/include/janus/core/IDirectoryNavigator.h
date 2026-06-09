@@ -37,6 +37,15 @@ public:
     virtual void setNameFilter(const QString& text) = 0;
     virtual QString nameFilter() const = 0;
     virtual int unfilteredCount() const = 0;
+
+    // --- appended (P04 文件名搜索：通配符 / 正则模式，ABI append-only) ---
+    // 文件名匹配模式。Substring=子串（默认，与单参 setNameFilter 等价）；
+    // Wildcard=通配符（* ?，按整文件名匹配）；Regex=正则（部分匹配=搜索）。
+    enum class NameFilterMode { Substring = 0, Wildcard = 1, Regex = 2 };
+    // 以指定模式设置过滤串（大小写不敏感）。无效的正则/通配符 → 匹配结果为空
+    // （count()==0），调用方据此提示"无匹配/无效模式"。
+    virtual void setNameFilter(const QString& text, NameFilterMode mode) = 0;
+    virtual NameFilterMode nameFilterMode() const = 0;
 };
 
 }  // namespace janus::core

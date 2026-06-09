@@ -29,12 +29,18 @@
 #include <QFileSystemWatcher>
 #include <QImage>
 #include <QImageReader>
+#include <QKeyEvent>
 #include <QKeySequence>
+#include <QRegularExpression>
 #include <QLabel>
+#include <QLineEdit>
+#include <QComboBox>
 #include <QScrollBar>
 #include <QMovie>
 #include <QListView>
 #include <QHBoxLayout>
+#include <QToolBar>
+#include <QToolButton>
 #include <QPainter>
 #include <QSizePolicy>
 #include <QStyledItemDelegate>
@@ -172,7 +178,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     setAcceptDrops(true);
 
     m_view = new ImageView(this);
-    setCentralWidget(m_view);
+    setCentralWidget(m_view);   // 中央始终是 ImageView（测试/插件据此 qobject_cast）
+    buildFindBar();             // P04 文件名搜索栏：顶部可隐藏工具条，默认隐藏
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
 
     // P05 颜色拾取器信号
@@ -343,6 +350,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             this, &MainWindow::onDirectoryChanged);
 
     restoreWindowSession();
+    if (m_findBar) m_findBar->hide();   // 搜索栏永远默认隐藏，不随窗口状态恢复显示
     QTimer::singleShot(0, this, &MainWindow::restoreLastDocument);
 }
 
@@ -439,6 +447,15 @@ void MainWindow::buildMenus() {
 
     m_viewMenu->addSeparator();
 
+    // P04 文件名搜索：Ctrl+F 唤出搜索栏（addAction 到窗口，全屏隐藏菜单时仍生效）
+    auto* findAct = m_viewMenu->addAction(QStringLiteral("查找文件名(&F)..."));
+    findAct->setShortcut(QKeySequence::Find);
+    findAct->setStatusTip(QStringLiteral("按文件名过滤当前文件夹（支持子串/通配符/正则）"));
+    connect(findAct, &QAction::triggered, this, &MainWindow::onFindToggle);
+    addAction(findAct);
+
+    m_viewMenu->addSeparator();
+
     // 视图 — 浏览（同时 addAction 到窗口，保证全屏隐藏菜单后快捷键仍生效）
     auto* prevAct = m_viewMenu->addAction(QStringLiteral("上一张"));
     prevAct->setShortcut(QKeySequence(Qt::Key_Left));
@@ -511,6 +528,142 @@ void MainWindow::buildMenus() {
 
     auto* aboutAct = m_helpMenu->addAction(QStringLiteral("关于"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::onActionAbout);
+}
+
+// ---- P04 文件名搜索栏 ----
+void MainWindow::buildFindBar() {
+    // 用顶部可隐藏工具条承载，保持 centralWidget() 仍为 ImageView，且无需手动定位/跟随缩放。
+    auto* bar = new QToolBar(QStringLiteral("查找"), this);
+    bar->setObjectName(QStringLiteral("findToolBar"));
+    bar->setMovable(false);
+    bar->setFloatable(false);
+    m_findBar = bar;
+
+    auto* caption = new QLabel(QStringLiteral(" 查找: "), bar);
+
+    m_findEdit = new QLineEdit(bar);
+    m_findEdit->setObjectName(QStringLiteral("findEdit"));
+    m_findEdit->setClearButtonEnabled(true);
+    m_findEdit->setMinimumWidth(240);
+    m_findEdit->setPlaceholderText(QStringLiteral("按文件名过滤当前文件夹…（Enter 打开下一匹配，Esc 关闭）"));
+
+    m_findModeCombo = new QComboBox(bar);
+    m_findModeCombo->setObjectName(QStringLiteral("findModeCombo"));
+    m_findModeCombo->addItem(QStringLiteral("子串"));     // NameFilterMode::Substring
+    m_findModeCombo->addItem(QStringLiteral("通配符"));   // NameFilterMode::Wildcard
+    m_findModeCombo->addItem(QStringLiteral("正则"));     // NameFilterMode::Regex
+    if (m_ctx && m_ctx->config()) {
+        const int mode = m_ctx->config()->get(QStringLiteral("ui/findMode"), 0).toInt();
+        m_findModeCombo->setCurrentIndex(qBound(0, mode, 2));
+    }
+
+    m_findCountLabel = new QLabel(bar);
+    m_findCountLabel->setObjectName(QStringLiteral("findCountLabel"));
+    m_findCountLabel->setMinimumWidth(72);
+    m_findCountLabel->setContentsMargins(8, 0, 8, 0);
+
+    auto* closeBtn = new QToolButton(bar);
+    closeBtn->setObjectName(QStringLiteral("findCloseButton"));
+    closeBtn->setText(QStringLiteral("✕"));
+    closeBtn->setAutoRaise(true);
+    closeBtn->setToolTip(QStringLiteral("关闭 (Esc)"));
+
+    bar->addWidget(caption);
+    bar->addWidget(m_findEdit);
+    bar->addWidget(m_findModeCombo);
+    bar->addWidget(m_findCountLabel);
+    bar->addWidget(closeBtn);
+
+    addToolBar(Qt::TopToolBarArea, bar);
+
+    connect(m_findEdit, &QLineEdit::textChanged, this, &MainWindow::onFindTextChanged);
+    connect(m_findEdit, &QLineEdit::returnPressed, this, &MainWindow::onFindSubmit);
+    connect(m_findModeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int idx) {
+                if (m_ctx && m_ctx->config())
+                    m_ctx->config()->set(QStringLiteral("ui/findMode"), idx);
+                applyNameSearch();   // 模式切换即时重过滤
+            });
+    connect(closeBtn, &QToolButton::clicked, this, &MainWindow::onFindClose);
+
+    // 在搜索栏所有子控件上装事件过滤器：焦点无论在输入框/模式下拉/关闭键，Esc 均能关闭。
+    for (QWidget* w : m_findBar->findChildren<QWidget*>())
+        w->installEventFilter(this);
+    m_findBar->hide();
+}
+
+void MainWindow::onFindToggle() {
+    if (!m_findBar || !m_findEdit) return;
+    m_findBar->show();
+    m_findEdit->setFocus();
+    m_findEdit->selectAll();
+    updateFindCount();
+}
+
+void MainWindow::onFindTextChanged() { applyNameSearch(); }
+
+void MainWindow::applyNameSearch() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!nav || !m_findEdit || !m_findModeCombo) return;
+    const auto mode = static_cast<janus::core::IDirectoryNavigator::NameFilterMode>(
+        m_findModeCombo->currentIndex());
+    nav->setNameFilter(m_findEdit->text(), mode);
+    syncThumbnails();
+    updateStatus();
+    updateFindCount();
+}
+
+void MainWindow::updateFindCount() {
+    if (!m_findCountLabel) return;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    const QString text = m_findEdit ? m_findEdit->text().trimmed() : QString();
+    if (!nav || text.isEmpty()) {
+        m_findCountLabel->clear();
+        m_findCountLabel->setStyleSheet(QString());
+        return;
+    }
+    const int mode = m_findModeCombo ? m_findModeCombo->currentIndex() : 0;
+    if (mode == 2 /*Regex*/ && !QRegularExpression(text).isValid()) {
+        m_findCountLabel->setText(QStringLiteral("无效正则"));
+        m_findCountLabel->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        return;
+    }
+    const int cnt   = nav->count();
+    const int total = nav->unfilteredCount();
+    if (cnt == 0) {
+        m_findCountLabel->setText(QStringLiteral("无匹配"));
+        m_findCountLabel->setStyleSheet(QStringLiteral("color:#c0392b;"));
+    } else {
+        m_findCountLabel->setText(QStringLiteral("%1 / %2").arg(cnt).arg(total));
+        m_findCountLabel->setStyleSheet(QString());
+    }
+}
+
+void MainWindow::onFindSubmit() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    auto* doc = m_ctx ? m_ctx->document()  : nullptr;
+    if (!nav || !doc || nav->count() == 0) return;
+    // 当前显示的若已是当前匹配，回车跳到下一个匹配；否则打开当前匹配。
+    if (!doc->currentPath().isEmpty() &&
+        QString::compare(nav->currentPath(), doc->currentPath(), Qt::CaseInsensitive) == 0)
+        nav->next();
+    openCurrent();
+}
+
+void MainWindow::onFindClose() {
+    if (!m_findBar) return;
+    if (m_findEdit) {
+        QSignalBlocker b(m_findEdit);
+        m_findEdit->clear();
+    }
+    if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
+        nav->setNameFilter(QString());   // 恢复完整列表（子串空过滤）
+        syncThumbnails();
+        updateStatus();
+    }
+    if (m_findCountLabel) { m_findCountLabel->clear(); m_findCountLabel->setStyleSheet(QString()); }
+    m_findBar->hide();
+    if (m_view) m_view->setFocus();
 }
 
 QMenu* MainWindow::ensureMenuForAnchor(const QString& anchor) {
@@ -1126,6 +1279,23 @@ void MainWindow::syncThumbnails() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    // P04：搜索栏内（输入框/模式下拉/关闭键）按 Esc 关闭搜索栏。窗口级 Esc QAction
+    // （退出全屏）会先以快捷键抢走按键，故先在 ShortcutOverride 阶段认领，逼 Qt 以
+    // 普通按键投递再处理。按控件归属判定，覆盖整条搜索栏而不仅是输入框。
+    if (m_findBar && m_findBar->isVisible()) {
+        auto* w = qobject_cast<QWidget*>(watched);
+        if (w && (w == m_findBar || m_findBar->isAncestorOf(w))) {
+            if (event->type() == QEvent::ShortcutOverride) {
+                if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+                    event->accept(); return true;
+                }
+            } else if (event->type() == QEvent::KeyPress) {
+                if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+                    onFindClose(); return true;
+                }
+            }
+        }
+    }
     // P03 完成：Ctrl+滚轮调节缩略图大小
     if (watched == m_thumbView && event->type() == QEvent::Wheel) {
         auto* we = static_cast<QWheelEvent*>(event);

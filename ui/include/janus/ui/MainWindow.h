@@ -15,6 +15,8 @@ class QMenu;
 class QDockWidget;
 class QHBoxLayout;
 class QListView;
+class QLineEdit;
+class QComboBox;
 class QStyledItemDelegate;
 class QFileSystemWatcher;
 class QTimer;
@@ -57,6 +59,10 @@ private slots:
     void onPickerToggled(bool on);
     void onDirectoryChanged();
     void onSafeSaveAs();
+    void onFindToggle();        // Ctrl+F：显示/聚焦文件名搜索栏
+    void onFindTextChanged();   // 实时过滤
+    void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
+    void onFindClose();         // Esc / 关闭按钮：清除过滤并隐藏搜索栏
 
     void onNavNext();
     void onNavPrev();
@@ -69,6 +75,9 @@ private slots:
 
 private:
     void buildMenus();
+    void buildFindBar();              // 构建文件名搜索栏（默认隐藏）
+    void applyNameSearch();           // 把搜索栏内容/模式套到 navigator 过滤
+    void updateFindCount();           // 刷新 "N/M" 匹配计数标签
     void wireBusSubscriptions();
     void wireCommandRegistry();
     void openPath(const QString& path);   // setCurrent + openCurrent
@@ -116,6 +125,10 @@ private:
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
     QLabel*                                   m_hudLabel      = nullptr;
+    QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
+    QLineEdit*                                m_findEdit      = nullptr;
+    QComboBox*                                m_findModeCombo = nullptr;
+    QLabel*                                   m_findCountLabel = nullptr;
     QFileSystemWatcher*                       m_dirWatcher = nullptr;
     QTimer*                                   m_dirRefreshTimer = nullptr;
     QString                                   m_watchedDir;

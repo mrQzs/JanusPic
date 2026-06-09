@@ -26,6 +26,8 @@ public:
     QString sortMode() const override { return m_sortMode; }
     bool    sortDescending() const override { return m_sortDescending; }
     void    setNameFilter(const QString& text) override;
+    void    setNameFilter(const QString& text, NameFilterMode mode) override;
+    NameFilterMode nameFilterMode() const override { return m_nameFilterMode; }
     QString nameFilter() const override { return m_nameFilter; }
     int     unfilteredCount() const override { return int(m_allEntries.size()); }
 
@@ -40,6 +42,7 @@ private:
     QStringList           m_entries;   // 已排序的绝对路径
     QString               m_sortMode = QStringLiteral("name");
     QString               m_nameFilter;
+    NameFilterMode        m_nameFilterMode = NameFilterMode::Substring;
     bool                  m_sortDescending = false;
     int                   m_index = -1;
 };

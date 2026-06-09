@@ -42,6 +42,10 @@ private slots:
     void exposesEntriesInOrder();
     void sortsBySizeAndKeepsCurrent();
     void filtersByFileName();
+    void filtersByWildcard();
+    void filtersByRegex();
+    void invalidRegexMatchesNothing();
+    void emptyPatternAndCaseInsensitive();
     void refreshKeepsSortAndFilter();
     void refreshTracksCurrentAndRescans();
     void refreshCanRecoverFromEmptyDirectory();
@@ -217,6 +221,114 @@ void DirectoryNavigatorTest::filtersByFileName() {
 
     nav->setNameFilter({});
     QCOMPARE(nav->count(), 3);
+}
+
+void DirectoryNavigatorTest::filtersByWildcard() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, "IMG_0001.png");
+    touch(dir, "IMG_0002.png");
+    touch(dir, "scan_0001.png");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavWildcard"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("scan_0001.png")));
+    using Mode = core::IDirectoryNavigator::NameFilterMode;
+    // 通配符按整文件名匹配，大小写不敏感
+    nav->setNameFilter(QStringLiteral("img_*.png"), Mode::Wildcard);
+    QCOMPARE(nav->nameFilterMode(), Mode::Wildcard);
+    QCOMPARE(nav->count(), 2);
+    QCOMPARE(nav->unfilteredCount(), 3);
+    QStringList names;
+    for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
+    QCOMPARE(names, (QStringList{QStringLiteral("IMG_0001.png"),
+                                 QStringLiteral("IMG_0002.png")}));
+
+    // 整名匹配语义：裸 "img" 不应匹配（无 *）
+    nav->setNameFilter(QStringLiteral("img"), Mode::Wildcard);
+    QCOMPARE(nav->count(), 0);
+}
+
+void DirectoryNavigatorTest::filtersByRegex() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, "cat-01.png");
+    touch(dir, "cat-02.png");
+    touch(dir, "dog-10.png");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavRegex"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("dog-10.png")));
+    using Mode = core::IDirectoryNavigator::NameFilterMode;
+    // 正则为部分匹配（搜索语义）
+    nav->setNameFilter(QStringLiteral("0[12]"), Mode::Regex);
+    QCOMPARE(nav->count(), 2);
+    QStringList names;
+    for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
+    QCOMPARE(names, (QStringList{QStringLiteral("cat-01.png"),
+                                 QStringLiteral("cat-02.png")}));
+
+    // 切回子串模式时同样的串应按字面量匹配（此处无匹配）
+    nav->setNameFilter(QStringLiteral("0[12]"), Mode::Substring);
+    QCOMPARE(nav->count(), 0);
+}
+
+void DirectoryNavigatorTest::invalidRegexMatchesNothing() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, "a.png");
+    touch(dir, "b.png");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavBadRegex"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("a.png")));
+    using Mode = core::IDirectoryNavigator::NameFilterMode;
+    nav->setNameFilter(QStringLiteral("(["), Mode::Regex);   // 非法正则
+    QCOMPARE(nav->count(), 0);
+    QCOMPARE(nav->unfilteredCount(), 2);
+
+    nav->setNameFilter({}, Mode::Substring);   // 清空恢复
+    QCOMPARE(nav->count(), 2);
+}
+
+void DirectoryNavigatorTest::emptyPatternAndCaseInsensitive() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, "Cat.png");
+    touch(dir, "dog.png");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavEmptyCase"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("dog.png")));
+    using Mode = core::IDirectoryNavigator::NameFilterMode;
+
+    // 空模式在任意模式下都表示"不过滤"
+    nav->setNameFilter(QString(), Mode::Wildcard);
+    QCOMPARE(nav->count(), 2);
+    nav->setNameFilter(QStringLiteral("   "), Mode::Regex);   // 仅空白，trim 后为空
+    QCOMPARE(nav->count(), 2);
+
+    // 正则大小写不敏感：小写 pattern 命中大写文件名
+    nav->setNameFilter(QStringLiteral("^cat"), Mode::Regex);
+    QCOMPARE(nav->count(), 1);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("Cat.png"));
+
+    // 通配符同样大小写不敏感
+    nav->setNameFilter(QStringLiteral("CAT.*"), Mode::Wildcard);
+    QCOMPARE(nav->count(), 1);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("Cat.png"));
 }
 
 void DirectoryNavigatorTest::refreshKeepsSortAndFilter() {

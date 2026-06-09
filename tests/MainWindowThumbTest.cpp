@@ -8,6 +8,7 @@
 
 #include <QtTest>
 #include <QAbstractItemModel>
+#include <QAction>
 #include <QApplication>
 #include <QDragEnterEvent>
 #include <QDir>
@@ -17,6 +18,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListView>
 #include <QMimeData>
 #include <QPixmap>
@@ -68,6 +70,7 @@ private slots:
     void errorClearsLoadingPlaceholder();
     void openingBrokenImageClearsPreviousThumbnails();
     void openingEmptyFolderClearsPreviousThumbnails();
+    void findBarFiltersThumbnails();
 };
 
 void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
@@ -220,6 +223,55 @@ void MainWindowThumbTest::openingEmptyFolderClearsPreviousThumbnails() {
 
     dropLocalPath(window, emptyDir);
     QCOMPARE(model->rowCount(), 0);
+}
+
+// P04：Ctrl+F 搜索栏按文件名过滤缩略图条；清空后恢复完整列表。
+void MainWindowThumbTest::findBarFiltersThumbnails() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeImage(dir, QStringLiteral("cat-1.png"));
+    writeImage(dir, QStringLiteral("cat-2.png"));
+    writeImage(dir, QStringLiteral("dog-1.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("MWFindBar"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* view = thumbnailView(window);
+    QVERIFY(view);
+    QAbstractItemModel* model = view->model();
+    QVERIFY(model);
+
+    ctx.navigator()->setCurrent(dir.absoluteFilePath("dog-1.png"));
+    QVERIFY(ctx.document()->open(dir.absoluteFilePath("dog-1.png")));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 3000);
+
+    // 触发 Ctrl+F 对应的动作，唤出搜索栏
+    QAction* findAct = nullptr;
+    for (QAction* a : window.findChildren<QAction*>())
+        if (a->text().startsWith(QStringLiteral("查找文件名"))) { findAct = a; break; }
+    QVERIFY(findAct);
+    findAct->trigger();
+
+    auto* edit = window.findChild<QLineEdit*>(QStringLiteral("findEdit"));
+    QVERIFY(edit);
+    QVERIFY(edit->isVisible());
+
+    edit->setText(QStringLiteral("cat"));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, 2000);
+
+    auto* countLabel = window.findChild<QLabel*>(QStringLiteral("findCountLabel"));
+    QVERIFY(countLabel);
+    QCOMPARE(countLabel->text(), QStringLiteral("2 / 3"));
+
+    // 清空过滤 → 恢复完整列表
+    edit->clear();
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 2000);
 }
 
 int main(int argc, char** argv) {

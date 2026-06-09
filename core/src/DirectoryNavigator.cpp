@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFileInfoList>
+#include <QRegularExpression>
 
 #include <algorithm>
 
@@ -92,10 +93,23 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
     const QString needle = m_nameFilter.trimmed();
     if (needle.isEmpty()) {
         m_entries = m_allEntries;
-    } else {
+    } else if (m_nameFilterMode == NameFilterMode::Substring) {
         for (const QString& path : m_allEntries) {
             if (QFileInfo(path).fileName().contains(needle, Qt::CaseInsensitive))
                 m_entries << path;
+        }
+    } else {
+        // 通配符整名匹配，正则按部分匹配（搜索语义）。编译一次复用于全部条目。
+        const QString pattern = (m_nameFilterMode == NameFilterMode::Wildcard)
+            ? QRegularExpression::wildcardToRegularExpression(needle)
+            : needle;
+        const QRegularExpression re(pattern, QRegularExpression::CaseInsensitiveOption);
+        // 无效模式（用户输错正则）→ 不匹配任何项，m_entries 保持空，由 UI 提示。
+        if (re.isValid()) {
+            for (const QString& path : m_allEntries) {
+                if (re.match(QFileInfo(path).fileName()).hasMatch())
+                    m_entries << path;
+            }
         }
     }
 
@@ -179,11 +193,17 @@ void DirectoryNavigator::setSortMode(const QString& mode, bool descending) {
 }
 
 void DirectoryNavigator::setNameFilter(const QString& text) {
+    // 单参版固定为子串模式，保持既有插件/调用方行为不变。
+    setNameFilter(text, NameFilterMode::Substring);
+}
+
+void DirectoryNavigator::setNameFilter(const QString& text, NameFilterMode mode) {
     const QString normalized = text.trimmed();
-    if (m_nameFilter == normalized) return;
+    if (m_nameFilter == normalized && m_nameFilterMode == mode) return;
 
     const QString oldPath = currentPath();
     m_nameFilter = normalized;
+    m_nameFilterMode = mode;
     applyView(oldPath, 0);
 }
 
