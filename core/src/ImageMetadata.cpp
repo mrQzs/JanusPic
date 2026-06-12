@@ -38,9 +38,27 @@ QString entryValue(ExifData* data, ExifIfd ifd, ExifTag tag) {
     return decodeExifText(buf);
 }
 
-// 累积全部条目到键值对列表（C 回调，userData 指向输出列表）。
+// IFD → 展示分组。EXIF IFD 中镜头相关 tag（EXIF 2.3 0xA432~0xA435：
+// LensSpecification/LensMake/LensModel/LensSerialNumber）单独归"镜头"组。
+ExifGroup groupFor(ExifIfd ifd, ExifTag tag) {
+    switch (ifd) {
+    case EXIF_IFD_0:
+        return ExifGroup::Basic;
+    case EXIF_IFD_EXIF: {
+        const quint16 t = static_cast<quint16>(tag);
+        if (t >= 0xA432 && t <= 0xA435) return ExifGroup::Lens;
+        return ExifGroup::Camera;
+    }
+    case EXIF_IFD_GPS:
+        return ExifGroup::Gps;
+    default:   // 缩略图 IFD1 / 互操作 IFD
+        return ExifGroup::Misc;
+    }
+}
+
+// 累积全部条目到列表（C 回调，userData 指向输出列表）。
 void collectEntry(ExifEntry* entry, void* userData) {
-    auto* out = static_cast<QList<QPair<QString, QString>>*>(userData);
+    auto* out = static_cast<QList<ExifEntryInfo>*>(userData);
     char buf[1024];
     buf[0] = '\0';
     exif_entry_get_value(entry, buf, sizeof(buf));
@@ -51,7 +69,12 @@ void collectEntry(ExifEntry* entry, void* userData) {
     const QString key = name
         ? QString::fromUtf8(name)
         : QStringLiteral("0x%1").arg(entry->tag, 4, 16, QLatin1Char('0'));
-    out->append(qMakePair(key, value));
+    ExifEntryInfo info;
+    info.group = groupFor(ifd, entry->tag);
+    info.tag   = static_cast<quint16>(entry->tag);
+    info.key   = key;
+    info.value = value;
+    out->append(info);
 }
 
 void collectContent(ExifContent* content, void* userData) {

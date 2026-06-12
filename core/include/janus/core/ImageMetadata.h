@@ -3,10 +3,23 @@
 #include "janus/core/janus_core_export.h"
 
 #include <QList>
-#include <QPair>
 #include <QString>
+#include <QtGlobal>
 
 namespace janus::core {
+
+// EXIF 条目的展示分组（P07 属性面板：基本 / 相机 / 镜头 / GPS / 杂项）。
+// 由 IFD 推导：IFD0→Basic，EXIF IFD→Camera（镜头相关 tag 归 Lens），
+// GPS IFD→Gps，其余（缩略图 IFD / 互操作 IFD）→Misc。
+enum class ExifGroup { Basic, Camera, Lens, Gps, Misc };
+
+// 单条 EXIF 条目：分组 + 原始 tag 号（跨 IFD 不唯一，仅供同组内识别）+ 可读键值。
+struct ExifEntryInfo {
+    ExifGroup group = ExifGroup::Misc;
+    quint16   tag   = 0;
+    QString   key;
+    QString   value;
+};
 
 // 解析自图像文件的只读 EXIF 元数据快照。按文件路径独立解析（libexif
 // exif_data_new_from_file），与解码用哪个 ImageSource 无关，因此不触及
@@ -26,8 +39,8 @@ struct JANUS_CORE_API ImageMetadata {
     QString gpsLatitude;
     QString gpsLongitude;
 
-    // 完整键值对（标签名 -> 可读值），供属性对话框展开显示。
-    QList<QPair<QString, QString>> all;
+    // 完整条目列表（含分组信息），供属性对话框分组展开显示。
+    QList<ExifEntryInfo> all;
 
     bool isEmpty() const noexcept { return !hasExif && all.isEmpty(); }
 };

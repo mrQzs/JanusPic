@@ -8,8 +8,8 @@ class QTableWidget;
 
 namespace janus::ui {
 
-// 只读图像属性对话框：以两列表格展示 EXIF 元数据（先列常用字段，再展开全部
-// 键值对）。无 EXIF 时显示一行提示。
+// 只读图像属性对话框：两列表格按 基本/相机/镜头/GPS/杂项 分节展示 EXIF
+// 元数据（P07），已知 tag 显示中文标签。无 EXIF 时显示一行提示。
 class ImagePropertiesDialog final : public QDialog {
     Q_OBJECT
 public:

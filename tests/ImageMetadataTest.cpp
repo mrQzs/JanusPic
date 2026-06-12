@@ -141,12 +141,23 @@ void ImageMetadataTest::readsInjectedExif() {
     const ImageMetadata meta = readImageMetadata(path);
     qDebug() << "DEBUG hasExif=" << meta.hasExif << "make=" << meta.cameraMake
              << "model=" << meta.cameraModel << "orient=" << meta.orientation;
-    qDebug() << "DEBUG all=" << meta.all;
     QVERIFY(meta.hasExif);
     QCOMPARE(meta.cameraMake, QStringLiteral("JanusCam"));
     QCOMPARE(meta.cameraModel, QStringLiteral("JX-100"));
     QCOMPARE(meta.orientation, 6);
     QVERIFY(!meta.all.isEmpty());
+
+    // P07 分组：IFD0 条目（Make）应归"基本"组，且携带原始 tag 号。
+    bool foundMake = false;
+    for (const auto& e : meta.all) {
+        if (e.key == QStringLiteral("Make")) {
+            foundMake = true;
+            QCOMPARE(e.group, janus::core::ExifGroup::Basic);
+            QCOMPARE(e.tag, static_cast<quint16>(EXIF_TAG_MAKE));
+            QCOMPARE(e.value, QStringLiteral("JanusCam"));
+        }
+    }
+    QVERIFY2(foundMake, "meta.all 中未找到 Make 条目");
 }
 
 void ImageMetadataTest::degradesOnImageWithoutExif() {

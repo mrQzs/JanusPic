@@ -13,6 +13,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/QuickSaver.h"
+#include "janus/core/SafeSaver.h"
 #include "janus/core/RecentFiles.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -382,6 +383,40 @@ void MainWindow::buildMenus() {
     auto* memAct = m_settingsMenu->addAction(QStringLiteral("内存优化设置..."));
     connect(memAct, &QAction::triggered, this, &MainWindow::onMemorySettings);
 
+    // P07：安全另存擦除策略（擦除全部 / 保留拍摄参数）。保留拍摄参数仅对 JPG
+    // 输出生效——其它格式无法嵌入 EXIF，自动退化为全擦除。
+    auto* safeStrategyMenu = m_settingsMenu->addMenu(QStringLiteral("安全另存策略"));
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        const QString cur = cfg
+            ? cfg->get(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all")).toString()
+            : QStringLiteral("all");
+        auto* group = new QActionGroup(safeStrategyMenu);
+        auto addStrategy = [&](const QString& text, const QString& mode) {
+            QAction* a = safeStrategyMenu->addAction(text);
+            a->setCheckable(true);
+            a->setChecked(cur == mode);
+            group->addAction(a);
+            connect(a, &QAction::triggered, this, [this, mode]() {
+                if (m_ctx && m_ctx->config())
+                    m_ctx->config()->set(QStringLiteral("ui/safeSaveStrategy"), mode);
+            });
+            return a;
+        };
+        QAction* allAct  = addStrategy(QStringLiteral("擦除全部元数据"),
+                                       QStringLiteral("all"));
+        QAction* keepAct = addStrategy(QStringLiteral("保留拍摄参数（仅 JPG）"),
+                                       QStringLiteral("keepShooting"));
+        // 无 libexif 的构建无法回填拍摄参数：禁用该选项并强制全擦除，
+        // 避免 UI 报"已保留"而实际全擦（Codex review P2）。
+        if (!core::SafeSaver::keepShootingSupported()) {
+            keepAct->setEnabled(false);
+            keepAct->setChecked(false);
+            keepAct->setStatusTip(QStringLiteral("本构建未包含 libexif，无法保留拍摄参数"));
+        }
+        if (!keepAct->isChecked()) allAct->setChecked(true);
+    }
+
     m_anchorMenus.insert(QStringLiteral("main_menu/file"),    m_fileMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/view"),    m_viewMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/plugins"), m_pluginMenu);
@@ -413,10 +448,10 @@ void MainWindow::buildMenus() {
     m_propertiesAct->setEnabled(false);
     connect(m_propertiesAct, &QAction::triggered, this, &MainWindow::onImageProperties);
 
-    // P07 partial: safe save-as strips all EXIF/metadata. Qt's QImage::save doesn't
-    // write any metadata, so plain save gives a clean copy.
+    // P07：安全另存为——按配置策略擦除元数据，core::SafeSaver 原子写盘。
     m_safeSaveAct = m_fileMenu->addAction(QStringLiteral("安全另存为(&E)..."));
-    m_safeSaveAct->setStatusTip(QStringLiteral("另存为新文件并移除所有 EXIF/GPS 等隐私元数据"));
+    m_safeSaveAct->setStatusTip(
+        QStringLiteral("另存为新文件并擦除 EXIF/GPS 等隐私元数据（策略可在设置菜单配置）"));
     m_safeSaveAct->setEnabled(false);
     connect(m_safeSaveAct, &QAction::triggered, this, &MainWindow::onSafeSaveAs);
 
@@ -1099,13 +1134,34 @@ void MainWindow::onSafeSaveAs() {
         this, QStringLiteral("安全另存为 — 无元数据"), suggested, filter);
     if (path.isEmpty()) return;
 
-    // Qt's QImage::save writes no metadata, so the output is EXIF/GPS-free.
-    if (img.save(path))
+    // P07：按配置策略擦除元数据，SafeSaver 原子写盘（失败不触碰既有目标文件）。
+    // 提示以 save 返回的实际结果为准：keepShooting 在非 JPEG 输出/源无 EXIF/
+    // 无 libexif 时会退化为全擦除，不能按请求的策略误报"已保留"。
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const bool wantKeep = core::SafeSaver::keepShootingSupported()
+        && cfg
+        && cfg->get(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"))
+               .toString() == QLatin1String("keepShooting");
+    const auto result = core::SafeSaver::save(
+        img, doc->currentPath(), path,
+        wantKeep ? core::SafeSaver::Strategy::KeepShooting
+                 : core::SafeSaver::Strategy::EraseAll);
+    switch (result) {
+    case core::SafeSaver::Result::SavedKeptShooting:
         statusBar()->showMessage(
-            QStringLiteral("已保存（元数据已清除）: %1").arg(QFileInfo(path).fileName()), 4000);
-    else
+            QStringLiteral("已保存（保留拍摄参数，隐私元数据已清除）: %1")
+                .arg(QFileInfo(path).fileName()), 4000);
+        break;
+    case core::SafeSaver::Result::SavedClean:
+        statusBar()->showMessage(
+            QStringLiteral("已保存（元数据已清除）: %1")
+                .arg(QFileInfo(path).fileName()), 4000);
+        break;
+    case core::SafeSaver::Result::Failed:
         QMessageBox::warning(this, QStringLiteral("保存失败"),
                              QStringLiteral("无法写入文件：%1").arg(path));
+        break;
+    }
 }
 
 void MainWindow::onQuickSaveTo(const QString& suffix) {

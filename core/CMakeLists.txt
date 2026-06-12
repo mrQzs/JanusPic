@@ -7,6 +7,7 @@ set(_public_headers
     include/janus/core/ImageMetadata.h
     include/janus/core/QuickSaver.h
     include/janus/core/RecentFiles.h
+    include/janus/core/SafeSaver.h
     include/janus/core/FrameCache.h
     include/janus/core/CoreContext.h
 )
@@ -24,6 +25,7 @@ set(_sources
     src/QtImageSource.h
     src/QuickSaver.cpp
     src/RecentFiles.cpp
+    src/SafeSaver.cpp
 )
 
 if(JANUS_HAS_TIFF)

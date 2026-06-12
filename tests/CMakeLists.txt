@@ -142,7 +142,25 @@ if(JANUS_HAS_LIBEXIF)
     target_link_libraries(tImageMetadata PRIVATE
         janus::janus-core janus::janus-base janus::libexif Qt6::Test)
     add_test(NAME ImageMetadata COMMAND tImageMetadata)
+
+    # P07 安全另存为：擦除策略（擦除全部/保留拍摄参数）+ 原子写盘失败不碰既有目标。
+    add_executable(tSafeSaver SafeSaverTest.cpp)
+    target_link_libraries(tSafeSaver PRIVATE
+        janus::janus-core janus::janus-base janus::libexif Qt6::Gui Qt6::Test)
+    add_test(NAME SafeSaver COMMAND tSafeSaver)
 endif()
+
+# P07 属性面板分组显示：ui/src 私有类，直接编译其源文件。
+add_executable(tImagePropertiesDialog
+    ImagePropertiesDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImagePropertiesDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImagePropertiesDialog.h
+)
+target_include_directories(tImagePropertiesDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tImagePropertiesDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImagePropertiesDialog COMMAND tImagePropertiesDialog)
 
 # P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
 add_executable(tQuickSaver QuickSaverTest.cpp)
@@ -272,8 +290,10 @@ endif()
 if(JANUS_HAS_LIBEXIF)
     set_tests_properties(ImageMetadata PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+    set_tests_properties(SafeSaver PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
