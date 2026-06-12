@@ -1,0 +1,206 @@
+#include "FavoritesStore.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariant>
+
+#include <atomic>
+
+namespace {
+
+// 实例唯一的 QSqlDatabase 连接名。
+QString nextConnectionName() {
+    static std::atomic<quint64> counter{0};
+    return QStringLiteral("janus_favorites_%1").arg(counter.fetch_add(1));
+}
+
+// 文件内容 sha1（hex）。分块读，避免整图入内存；失败返回空串。
+QString sha1OfFile(const QString& filePath) {
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    if (!hash.addData(&f)) return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+QString normalized(const QString& filePath) {
+    return QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+}
+
+}  // namespace
+
+FavoritesStore::FavoritesStore(const QString& dbPath)
+    : m_connection(nextConnectionName()) {
+    const QFileInfo info(dbPath);
+    if (!QDir().mkpath(info.absolutePath())) return;
+
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
+    db.setDatabaseName(dbPath);
+    if (!db.open()) return;
+
+    QSqlQuery query(db);
+    if (!query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS favorites ("
+            " path TEXT PRIMARY KEY,"
+            " sha1 TEXT NOT NULL,"
+            " added_at INTEGER NOT NULL)"))) return;
+    if (!query.exec(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS idx_favorites_sha1 ON favorites(sha1)"))) return;
+    m_valid = true;
+}
+
+FavoritesStore::~FavoritesStore() {
+    {
+        QSqlDatabase db = QSqlDatabase::database(m_connection, /*open=*/false);
+        if (db.isValid() && db.isOpen()) db.close();
+    }
+    // QSqlDatabase 句柄须先离开作用域才能安全移除连接。
+    QSqlDatabase::removeDatabase(m_connection);
+}
+
+bool FavoritesStore::isValid() const noexcept { return m_valid; }
+
+bool FavoritesStore::add(const QString& filePath) {
+    if (!m_valid) return false;
+    const QString path = normalized(filePath);
+    const QString sha1 = sha1OfFile(path);
+    if (sha1.isEmpty()) return false;   // 文件不可读：无法建立内容 key
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+
+    // 已按路径收藏：内容可能已变化，仅刷新 sha1。
+    query.prepare(QStringLiteral("UPDATE favorites SET sha1 = ? WHERE path = ?"));
+    query.addBindValue(sha1);
+    query.addBindValue(path);
+    if (!query.exec()) return false;
+    if (query.numRowsAffected() > 0) return true;
+
+    // 同内容旧记录（文件被移动）：迁移到新路径，保留收藏时间。
+    query.prepare(QStringLiteral("UPDATE favorites SET path = ? WHERE sha1 = ?"));
+    query.addBindValue(path);
+    query.addBindValue(sha1);
+    if (!query.exec()) return false;
+    if (query.numRowsAffected() > 0) return true;
+
+    query.prepare(QStringLiteral(
+        "INSERT INTO favorites (path, sha1, added_at) VALUES (?, ?, ?)"));
+    query.addBindValue(path);
+    query.addBindValue(sha1);
+    query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    return query.exec();
+}
+
+bool FavoritesStore::remove(const QString& filePath) {
+    if (!m_valid) return false;
+    const QString path = normalized(filePath);
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral("DELETE FROM favorites WHERE path = ?"));
+    query.addBindValue(path);
+    if (!query.exec()) return false;
+    if (query.numRowsAffected() > 0) return true;
+
+    // 路径未命中：文件可能被移动过，按内容 sha1 删。
+    const QString sha1 = sha1OfFile(path);
+    if (sha1.isEmpty()) return false;
+    query.prepare(QStringLiteral("DELETE FROM favorites WHERE sha1 = ?"));
+    query.addBindValue(sha1);
+    if (!query.exec()) return false;
+    return query.numRowsAffected() > 0;
+}
+
+bool FavoritesStore::contains(const QString& filePath) const {
+    if (!m_valid) return false;
+    const QString path = normalized(filePath);
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral("SELECT 1 FROM favorites WHERE path = ? LIMIT 1"));
+    query.addBindValue(path);
+    if (query.exec() && query.next()) return true;
+
+    const QString sha1 = sha1OfFile(path);
+    if (sha1.isEmpty()) return false;
+    query.prepare(QStringLiteral("SELECT 1 FROM favorites WHERE sha1 = ? LIMIT 1"));
+    query.addBindValue(sha1);
+    return query.exec() && query.next();
+}
+
+bool FavoritesStore::toggle(const QString& filePath) {
+    if (!m_valid) return false;
+    if (contains(filePath)) {
+        remove(filePath);
+        return false;
+    }
+    return add(filePath);
+}
+
+QStringList FavoritesStore::allPaths() const {
+    QStringList out;
+    if (!m_valid) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    if (!query.exec(QStringLiteral(
+            "SELECT path FROM favorites ORDER BY added_at DESC, rowid DESC"))) return out;
+    while (query.next()) out << query.value(0).toString();
+    return out;
+}
+
+int FavoritesStore::count() const {
+    if (!m_valid) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    if (!query.exec(QStringLiteral("SELECT COUNT(*) FROM favorites")) || !query.next())
+        return 0;
+    return query.value(0).toInt();
+}
+
+bool FavoritesStore::exportM3u(const QString& outPath) const {
+    if (!m_valid) return false;
+    QFile f(outPath);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+    f.write("#EXTM3U\n");
+    const QStringList paths = allPaths();
+    for (const QString& p : paths) {
+        f.write(p.toUtf8());
+        f.write("\n");
+    }
+    return true;
+}
+
+bool FavoritesStore::exportJson(const QString& outPath) const {
+    if (!m_valid) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    if (!query.exec(QStringLiteral(
+            "SELECT path, sha1, added_at FROM favorites"
+            " ORDER BY added_at DESC, rowid DESC"))) return false;
+
+    QJsonArray favorites;
+    while (query.next()) {
+        QJsonObject entry;
+        entry.insert(QStringLiteral("path"),    query.value(0).toString());
+        entry.insert(QStringLiteral("sha1"),    query.value(1).toString());
+        entry.insert(QStringLiteral("addedAt"), query.value(2).toDouble());
+        favorites.append(entry);
+    }
+    QJsonObject root;
+    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("favorites"), favorites);
+
+    QFile f(outPath);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    return true;
+}

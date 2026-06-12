@@ -150,6 +150,16 @@ if(JANUS_HAS_LIBEXIF)
     add_test(NAME SafeSaver COMMAND tSafeSaver)
 endif()
 
+# P02 收藏存储：插件私有类，直接编译其源文件（SQLite 路径+sha1 双 key）。
+add_executable(tFavoritesStore
+    FavoritesStoreTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/favorites/src/FavoritesStore.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/favorites/src/FavoritesStore.h
+)
+target_include_directories(tFavoritesStore PRIVATE ${CMAKE_SOURCE_DIR}/plugins/favorites/src)
+target_link_libraries(tFavoritesStore PRIVATE Qt6::Core Qt6::Sql Qt6::Test)
+add_test(NAME FavoritesStore COMMAND tFavoritesStore)
+
 # P07 属性面板分组显示：ui/src 私有类，直接编译其源文件。
 add_executable(tImagePropertiesDialog
     ImagePropertiesDialogTest.cpp
@@ -271,6 +281,10 @@ add_test(NAME FileWatcherE2E COMMAND tFileWatcherE2E)
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
 set_tests_properties(DirectoryNavigator RecentFiles PluginManager CrashHandler FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+# QSQLITE 驱动从 QT_PLUGIN_PATH/sqldrivers 加载。
+set_tests_properties(FavoritesStore PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 if(JANUS_HAS_TIFF)
     set_tests_properties(TiffImageSource PROPERTIES
