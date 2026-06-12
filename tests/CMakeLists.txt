@@ -232,6 +232,27 @@ target_link_libraries(tGeometryPluginUi PRIVATE
 add_dependencies(tGeometryPluginUi geometry)
 add_test(NAME GeometryPluginUi COMMAND tGeometryPluginUi)
 
+# P12 ResizeEngine：插件私有纯函数，直接编译源文件；OpenCV 提供插值核。
+add_executable(tResizeEngine
+    ResizeEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeEngine.h
+)
+target_include_directories(tResizeEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/resize/src)
+target_link_libraries(tResizeEngine PRIVATE Qt6::Gui Qt6::Test)
+if(JANUS_HAS_OPENCV)
+    target_compile_definitions(tResizeEngine PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
+    target_link_libraries(tResizeEngine PRIVATE ${JANUS_OPENCV_LIBS})
+endif()
+add_test(NAME ResizeEngine COMMAND tResizeEngine)
+if(JANUS_HAS_OPENCV)
+    set_tests_properties(ResizeEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+else()
+    set_tests_properties(ResizeEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
 # P08 KeybindingsStore：插件私有类，直接编译其源文件（覆盖/冲突/JSON/预设）。
 add_executable(tKeybindingsStore
     KeybindingsStoreTest.cpp

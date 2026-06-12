@@ -1,0 +1,118 @@
+// P12 ResizeEngine：目标尺寸精确、最近邻 2x 放大块状像素级断言、
+// 平滑核与最近邻产生不同边缘、降采样、百分比换算、非法输入失败安全。
+
+#include "ResizeEngine.h"
+
+#include <QtTest>
+
+using resize_engine::Algorithm;
+
+namespace {
+
+// 2x2 棋盘：黑白分明，放大后按算法可区分。
+QImage makeChecker() {
+    QImage img(2, 2, QImage::Format_ARGB32);
+    img.setPixelColor(0, 0, QColor(255, 255, 255));
+    img.setPixelColor(1, 0, QColor(0, 0, 0));
+    img.setPixelColor(0, 1, QColor(0, 0, 0));
+    img.setPixelColor(1, 1, QColor(255, 255, 255));
+    return img;
+}
+
+}  // namespace
+
+class ResizeEngineTest : public QObject {
+    Q_OBJECT
+private slots:
+    void nearestUpscaleKeepsHardBlocks();
+    void smoothKernelsBlendEdges();
+    void downscaleHitsExactTarget();
+    void scaledSizePercentMath();
+    void invalidInputsFailSafely();
+    void transparentEdgesDontBleedHiddenColor();
+};
+
+void ResizeEngineTest::nearestUpscaleKeepsHardBlocks() {
+    const QImage out = resize_engine::resize(makeChecker(), QSize(4, 4), Algorithm::Nearest);
+    QCOMPARE(out.size(), QSize(4, 4));
+    // 最近邻 2x：每个源像素变 2x2 纯色块，无中间灰。
+    QCOMPARE(out.pixelColor(0, 0), QColor(255, 255, 255));
+    QCOMPARE(out.pixelColor(1, 1), QColor(255, 255, 255));
+    QCOMPARE(out.pixelColor(2, 0), QColor(0, 0, 0));
+    QCOMPARE(out.pixelColor(3, 1), QColor(0, 0, 0));
+    QCOMPARE(out.pixelColor(0, 2), QColor(0, 0, 0));
+    QCOMPARE(out.pixelColor(2, 2), QColor(255, 255, 255));
+}
+
+void ResizeEngineTest::smoothKernelsBlendEdges() {
+    // 双线性/双三次/Lanczos 放大棋盘必然产生中间色（与最近邻可区分）。
+    const QImage nearest = resize_engine::resize(makeChecker(), QSize(8, 8), Algorithm::Nearest);
+    for (Algorithm algo : {Algorithm::Bilinear, Algorithm::Bicubic, Algorithm::Lanczos}) {
+        const QImage out = resize_engine::resize(makeChecker(), QSize(8, 8), algo);
+        QCOMPARE(out.size(), QSize(8, 8));
+        QVERIFY2(out != nearest, "平滑核输出不应与最近邻完全一致");
+        bool hasMidTone = false;
+        for (int y = 0; y < out.height() && !hasMidTone; ++y) {
+            for (int x = 0; x < out.width(); ++x) {
+                const int v = qGray(out.pixel(x, y));
+                if (v > 32 && v < 224) { hasMidTone = true; break; }
+            }
+        }
+        QVERIFY2(hasMidTone, "平滑核应在黑白边界产生中间色");
+    }
+}
+
+void ResizeEngineTest::downscaleHitsExactTarget() {
+    QImage src(64, 48, QImage::Format_RGB32);
+    src.fill(QColor(50, 100, 150));
+    for (Algorithm algo : {Algorithm::Nearest, Algorithm::Bilinear,
+                           Algorithm::Bicubic, Algorithm::Lanczos}) {
+        const QImage out = resize_engine::resize(src, QSize(20, 15), algo);
+        QCOMPARE(out.size(), QSize(20, 15));
+        QCOMPARE(out.pixelColor(10, 7), QColor(50, 100, 150));   // 纯色不变
+    }
+}
+
+void ResizeEngineTest::scaledSizePercentMath() {
+    QCOMPARE(resize_engine::scaledSize(QSize(64, 48), 50.0),  QSize(32, 24));
+    QCOMPARE(resize_engine::scaledSize(QSize(64, 48), 200.0), QSize(128, 96));
+    QCOMPARE(resize_engine::scaledSize(QSize(3, 3), 33.0),    QSize(1, 1));
+    QCOMPARE(resize_engine::scaledSize(QSize(2, 2), 1.0),     QSize(1, 1));   // 钳制 ≥1
+    QVERIFY(!resize_engine::scaledSize(QSize(64, 48), 0.0).isValid());
+    QVERIFY(!resize_engine::scaledSize(QSize(64, 48), -10.0).isValid());
+}
+
+void ResizeEngineTest::invalidInputsFailSafely() {
+    QVERIFY(resize_engine::resize(QImage(), QSize(10, 10), Algorithm::Bilinear).isNull());
+    QImage src(8, 8, QImage::Format_RGB32);
+    src.fill(Qt::white);
+    QVERIFY(resize_engine::resize(src, QSize(0, 10), Algorithm::Bilinear).isNull());
+    QVERIFY(resize_engine::resize(src, QSize(10, -1), Algorithm::Bilinear).isNull());
+}
+
+// 回归（Codex review P2）：直通 alpha 插值会把全透明像素的隐藏 RGB 晕染进
+// 可见边缘。左半全透明但隐藏色为纯红，右半不透明白——缩放后任何可见像素
+// 都不得发红（须预乘 alpha 再插值）。
+void ResizeEngineTest::transparentEdgesDontBleedHiddenColor() {
+    QImage src(4, 4, QImage::Format_ARGB32);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x)
+            src.setPixel(x, y, x < 2 ? qRgba(255, 0, 0, 0) : qRgba(255, 255, 255, 255));
+    }
+    for (Algorithm algo : {Algorithm::Bilinear, Algorithm::Bicubic, Algorithm::Lanczos}) {
+        const QImage out = resize_engine::resize(src, QSize(8, 8), algo);
+        QCOMPARE(out.size(), QSize(8, 8));
+        for (int y = 0; y < out.height(); ++y) {
+            for (int x = 0; x < out.width(); ++x) {
+                const QColor c = out.pixelColor(x, y);
+                if (c.alpha() == 0) continue;   // 不可见像素任意
+                QVERIFY2(c.red() - qMax(c.green(), c.blue()) < 32,
+                         qPrintable(QStringLiteral("算法 %1 在 (%2,%3) 晕染出隐藏红色: %4")
+                                        .arg(int(algo)).arg(x).arg(y).arg(c.name())));
+            }
+        }
+    }
+}
+
+QTEST_MAIN(ResizeEngineTest)
+#include "ResizeEngineTest.moc"
