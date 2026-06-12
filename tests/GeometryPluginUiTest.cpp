@@ -18,7 +18,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QImage>
+#include <QGraphicsView>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QTemporaryDir>
 
 using namespace janus;
@@ -57,6 +59,7 @@ class GeometryPluginUiTest : public QObject {
     Q_OBJECT
 private slots:
     void rotateFlipUndoRedoRoundTrip();
+    void cropViaRubberBandAppliesWithUndo();
 };
 
 void GeometryPluginUiTest::rotateFlipUndoRedoRoundTrip() {
@@ -126,6 +129,70 @@ void GeometryPluginUiTest::rotateFlipUndoRedoRoundTrip() {
     QCOMPARE(edit->currentImage().pixelColor(32, 8), QColor(220, 30, 30));    // 复原：上红
     redoAct->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(48, 64), 5000);
+}
+
+void GeometryPluginUiTest::cropViaRubberBandAppliesWithUndo() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeProbeImage(dir, QStringLiteral("probe.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("GeometryPluginUiCrop"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* cropAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (cropAct = findPluginActionByText(&window, QStringLiteral("裁剪（自由）"))) != nullptr,
+        5000);
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销变换"));
+    QVERIFY(undoAct);
+
+    // 中央画布是 QGraphicsView（基类公开 API 足够驱动拖拽）。
+    auto* view = window.findChild<QGraphicsView*>();
+    QVERIFY(view);
+
+    cropAct->trigger();   // 进入圈选模式
+    const auto sendMouse = [view](QEvent::Type type, const QPoint& pos,
+                                  Qt::MouseButton btn, Qt::MouseButtons btns) {
+        const QPointF fpos(pos);
+        QMouseEvent e(type, fpos, fpos, fpos, btn, btns, Qt::NoModifier);
+        QCoreApplication::sendEvent(view->viewport(), &e);
+    };
+    // 圈选源图 (8,8)-(40,32) → 裁出 33x25。
+    sendMouse(QEvent::MouseButtonPress, view->mapFromScene(QPointF(8, 8)),
+              Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, view->mapFromScene(QPointF(40, 32)),
+              Qt::NoButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseButtonRelease, view->mapFromScene(QPointF(40, 32)),
+              Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(33, 25), 5000);
+    // 裁剪区起于 (8,8)：左上像素应为红（原上半区）。
+    QCOMPARE(edit->currentImage().pixelColor(0, 0), QColor(220, 30, 30));
+
+    undoAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(64, 48), 5000);
 }
 
 int main(int argc, char** argv) {

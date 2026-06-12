@@ -8,11 +8,13 @@ class QColor;
 class QGraphicsScene;
 class QGraphicsPixmapItem;
 class QImage;
+class QKeyEvent;
 class QLabel;
 class QMouseEvent;
 class QMovie;
 class QPoint;
 class QResizeEvent;
+class QRubberBand;
 class QWheelEvent;
 
 namespace janus::ui {
@@ -64,16 +66,29 @@ public slots:
     void setColorPickerMode(bool on);
     bool colorPickerMode() const noexcept { return m_pickerMode; }
 
+    // P11 切片 3：交互式矩形裁剪圈选。激活后左键拖拽 QRubberBand；
+    // aspectRatio>0 锁定屏幕纵横比（w/h）。松开发出 cropSelected（源图坐标，
+    // 已按显示朝向逆变换），Esc 取消发出 cropCanceled。无图时调用无效。
+    void beginCropSelection(double aspectRatio);
+    void cancelCropSelection();
+    bool cropSelectionActive() const noexcept { return m_cropMode; }
+
 signals:
     void zoomChanged(qreal factor);
     // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）
     void colorHovered(QColor color, QPoint imagePos);
     // 鼠标左键点击时发出（取色模式激活时）
     void colorPicked(QColor color, QPoint imagePos);
+    // P11：裁剪圈选完成（源图像素坐标，已钳制到图内）/ 取消
+    void cropSelected(QRect imageRect);
+    void cropCanceled();
 
 protected:
+    bool event(QEvent* e)                  override;
+    void mousePressEvent(QMouseEvent* e)   override;
     void mouseMoveEvent(QMouseEvent* e)    override;
     void mouseReleaseEvent(QMouseEvent* e) override;
+    void keyPressEvent(QKeyEvent* e)       override;
     void wheelEvent(QWheelEvent* e)        override;
     void resizeEvent(QResizeEvent* e)      override;
     void scrollContentsBy(int dx, int dy)  override;
@@ -89,12 +104,21 @@ private:
     void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
     void applyOrientation();          // 由 m_source 经旋转/翻转算出显示图并重载
     bool pickHitTest(const QPointF& viewportPos, QColor& outColor, QPoint& outImgPos) const;
+    void  finishCropMode();                            // 退出圈选态（恢复拖拽/光标）
+    QRect cropBandRect(const QPoint& pos) const;       // 视口坐标圈选框（含比例锁定）
+    QRect bandToSourceRect(const QRect& band) const;   // 视口框 → 源图像素矩形（钳制）
 
     QGraphicsScene*      m_scene           = nullptr;
     QGraphicsPixmapItem* m_item            = nullptr;
     QLabel*              m_placeholder     = nullptr;
     AerialOverlay*       m_overlay         = nullptr;
     QMovie*              m_movie           = nullptr;  // non-null while playing animation
+    QRubberBand*         m_rubber          = nullptr;  // P11 裁剪圈选框（懒创建）
+    bool                 m_cropMode        = false;
+    bool                 m_cropDragging    = false;
+    double               m_cropAspect      = 0.0;      // 0 = 自由比例
+    QPoint               m_cropOrigin;                 // 视口坐标
+    DragMode             m_dragModeBackup  = NoDrag;   // 圈选期间暂停平移
     bool                 m_pickerMode      = false;
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;

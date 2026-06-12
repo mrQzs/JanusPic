@@ -6,12 +6,14 @@
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QMovie>
 #include <QPainter>
 #include <QPixmap>
 #include <QResizeEvent>
+#include <QRubberBand>
 #include <QTransform>
 #include <QWheelEvent>
 
@@ -64,6 +66,7 @@ void ImageView::setDisplayImage(const QImage& shown) {
 }
 
 void ImageView::setImage(const QImage& img) {
+    cancelCropSelection();   // 圈选中换图：取消会话，旧图坐标不可跨图使用
     stopMovie();
     m_source   = img;
     m_rotation = 0;
@@ -81,6 +84,7 @@ void ImageView::setImage(const QImage& img) {
 }
 
 void ImageView::setMovie(QMovie* movie) {
+    cancelCropSelection();   // 圈选中切动画：取消会话
     stopMovie();
     if (!movie) { clearImage(); return; }
 
@@ -170,13 +174,138 @@ bool ImageView::pickHitTest(const QPointF& viewportPos,
     return true;
 }
 
+// ---- P11 切片 3：交互式裁剪圈选 ----
+
+void ImageView::beginCropSelection(double aspectRatio) {
+    if (m_source.isNull() || m_cropMode) return;
+    m_cropMode     = true;
+    m_cropDragging = false;
+    m_cropAspect   = aspectRatio > 0.0 ? aspectRatio : 0.0;
+    m_dragModeBackup = dragMode();
+    setDragMode(QGraphicsView::NoDrag);   // 圈选期间禁用拖拽平移
+    viewport()->setCursor(Qt::CrossCursor);
+}
+
+void ImageView::cancelCropSelection() {
+    if (!m_cropMode) return;
+    finishCropMode();
+    emit cropCanceled();
+}
+
+void ImageView::finishCropMode() {
+    m_cropMode     = false;
+    m_cropDragging = false;
+    if (m_rubber) m_rubber->hide();
+    setDragMode(m_dragModeBackup);
+    viewport()->unsetCursor();
+}
+
+QRect ImageView::cropBandRect(const QPoint& pos) const {
+    int dx = pos.x() - m_cropOrigin.x();
+    int dy = pos.y() - m_cropOrigin.y();
+    if (m_cropAspect > 0.0) {
+        // 主导轴跟随：哪个方向位移产生更大的框，另一轴按比例锁定。
+        if (qAbs(dx) >= qAbs(dy) * m_cropAspect) {
+            const int mag = qRound(qAbs(dx) / m_cropAspect);
+            dy = (dy >= 0) ? mag : -mag;
+        } else {
+            const int mag = qRound(qAbs(dy) * m_cropAspect);
+            dx = (dx >= 0) ? mag : -mag;
+        }
+    }
+    // 同样避开 QRect::normalized() 的反向角点 ±1 修正（向左上拖拽时触发）。
+    const QPoint p2 = m_cropOrigin + QPoint(dx, dy);
+    return QRect(QPoint(qMin(m_cropOrigin.x(), p2.x()), qMin(m_cropOrigin.y(), p2.y())),
+                 QPoint(qMax(m_cropOrigin.x(), p2.x()), qMax(m_cropOrigin.y(), p2.y())));
+}
+
+QRect ImageView::bandToSourceRect(const QRect& band) const {
+    const QSize dispSz = m_item ? m_item->pixmap().size() : QSize();
+    if (dispSz.isEmpty() || m_source.isNull()) return {};
+
+    // 先在场景空间判交：完全落在图像外的圈选必须判无效，
+    // 否则下面的钳制会把它折叠成边缘 1px 假裁剪（Codex review P2）。
+    {
+        const QPointF s1 = mapToScene(band.topLeft());
+        const QPointF s2 = mapToScene(band.bottomRight());
+        const QRectF sceneBand(QPointF(qMin(s1.x(), s2.x()), qMin(s1.y(), s2.y())),
+                               QPointF(qMax(s1.x(), s2.x()), qMax(s1.y(), s2.y())));
+        if (!sceneBand.intersects(QRectF(QPointF(0, 0), QSizeF(dispSz)))) return {};
+    }
+
+    const auto clampDisp = [&dispSz](const QPointF& p) {
+        return QPoint(qBound(0, qRound(p.x()), dispSz.width() - 1),
+                      qBound(0, qRound(p.y()), dispSz.height() - 1));
+    };
+    // 两角分别映射到显示图像素，逆朝向变换回源图坐标。注意不能用
+    // QRect(a,b).normalized()：对反向角点它做 ±1 修正会把矩形两端各缩 1px
+    // （Qt 历史怪癖），旋转逆映射必然产生反向角点，故手工 min/max 构造。
+    const QPoint a = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz,
+                                      clampDisp(mapToScene(band.topLeft())));
+    const QPoint b = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz,
+                                      clampDisp(mapToScene(band.bottomRight())));
+    const QRect r(QPoint(qMin(a.x(), b.x()), qMin(a.y(), b.y())),
+                  QPoint(qMax(a.x(), b.x()), qMax(a.y(), b.y())));
+    return r.intersected(m_source.rect());
+}
+
+bool ImageView::event(QEvent* e) {
+    // 圈选中先认领 Esc 的 ShortcutOverride，否则窗口级"退出全屏"动作会抢走按键
+    // （同 P04 搜索栏的处理思路）。
+    if (m_cropMode && e->type() == QEvent::ShortcutOverride) {
+        if (static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+            e->accept();
+            return true;
+        }
+    }
+    return QGraphicsView::event(e);
+}
+
+void ImageView::mousePressEvent(QMouseEvent* e) {
+    if (m_cropMode && e->button() == Qt::LeftButton) {
+        m_cropDragging = true;
+        m_cropOrigin   = e->position().toPoint();
+        if (!m_rubber) m_rubber = new QRubberBand(QRubberBand::Rectangle, viewport());
+        m_rubber->setGeometry(QRect(m_cropOrigin, QSize()));
+        m_rubber->show();
+        e->accept();
+        return;
+    }
+    QGraphicsView::mousePressEvent(e);
+}
+
+void ImageView::keyPressEvent(QKeyEvent* e) {
+    if (m_cropMode && e->key() == Qt::Key_Escape) {
+        cancelCropSelection();
+        e->accept();
+        return;
+    }
+    QGraphicsView::keyPressEvent(e);
+}
+
 void ImageView::mouseMoveEvent(QMouseEvent* e) {
+    if (m_cropMode && m_cropDragging) {
+        if (m_rubber) m_rubber->setGeometry(cropBandRect(e->position().toPoint()));
+        e->accept();
+        return;
+    }
     QColor c; QPoint p;
     if (pickHitTest(e->position(), c, p)) emit colorHovered(c, p);
     QGraphicsView::mouseMoveEvent(e);
 }
 
 void ImageView::mouseReleaseEvent(QMouseEvent* e) {
+    if (m_cropMode && m_cropDragging && e->button() == Qt::LeftButton) {
+        const QRect band = cropBandRect(e->position().toPoint());
+        finishCropMode();
+        const QRect srcRect = bandToSourceRect(band);
+        if (srcRect.isValid())
+            emit cropSelected(srcRect);
+        else
+            emit cropCanceled();
+        e->accept();
+        return;
+    }
     if (e->button() == Qt::LeftButton) {
         QColor c; QPoint p;
         if (pickHitTest(e->position(), c, p)) emit colorPicked(c, p);
@@ -226,6 +355,7 @@ void ImageView::stopMovie() {
 }
 
 void ImageView::clearImage() {
+    cancelCropSelection();   // 圈选中关图：取消会话
     stopMovie();
     if (m_placeholder) m_placeholder->hide();
     m_source   = QImage();

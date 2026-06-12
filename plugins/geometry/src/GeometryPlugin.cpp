@@ -76,6 +76,16 @@ public:
                           QStringLiteral("垂直翻转"), QStringLiteral("Ctrl+Alt+V"),
                           [](const QImage& img) { return geometry::flipVertical(img); });
 
+        // 交互式裁剪：自由 / 1:1 / 4:3 / 16:9（圈选 Rubber Band，比例锁定）。
+        registerCrop(QStringLiteral("com.janus.geometry.crop-free"),
+                     QStringLiteral("裁剪（自由）..."), 0.0);
+        registerCrop(QStringLiteral("com.janus.geometry.crop-1-1"),
+                     QStringLiteral("裁剪 1:1..."), 1.0);
+        registerCrop(QStringLiteral("com.janus.geometry.crop-4-3"),
+                     QStringLiteral("裁剪 4:3..."), 4.0 / 3.0);
+        registerCrop(QStringLiteral("com.janus.geometry.crop-16-9"),
+                     QStringLiteral("裁剪 16:9..."), 16.0 / 9.0);
+
         if (geometry::arbitraryRotationSupported()) {
             janus::plugin::Command cmd;
             cmd.id      = QStringLiteral("com.janus.geometry.rotate-arbitrary");
@@ -128,6 +138,24 @@ private:
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = shortcut;
         cmd.trigger  = [this, title, op = std::move(op)]() { applyTransform(title, op); };
+        m_ctx->commands()->registerCommand(cmd);
+        m_commandIds << id;
+    }
+
+    void registerCrop(const QString& id, const QString& title, double aspect) {
+        janus::plugin::Command cmd;
+        cmd.id      = id;
+        cmd.title   = title;
+        cmd.anchor  = QStringLiteral("main_menu/plugins");
+        cmd.trigger = [this, aspect]() {
+            if (!m_edit) return;
+            m_edit->beginCropSelection(aspect, [this](const QRect& rect) {
+                if (!rect.isValid()) return;   // Esc 取消
+                applyTransform(QStringLiteral("裁剪"), [rect](const QImage& img) {
+                    return geometry::crop(img, rect);
+                });
+            });
+        };
         m_ctx->commands()->registerCommand(cmd);
         m_commandIds << id;
     }

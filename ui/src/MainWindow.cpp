@@ -202,6 +202,34 @@ public:
         return true;
     }
 
+    bool beginCropSelection(double aspectRatio,
+                            std::function<void(const QRect&)> done) override {
+        if (!m_window || !m_window->m_view || !done) return false;
+        auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
+        if (!doc || !doc->isOpen()) return false;
+        ImageView* view = m_window->m_view;
+        if (view->cropSelectionActive()) return false;
+
+        // 单次会话：选择或取消任一信号触发后即断开（以临时上下文对象承载连接）。
+        auto* once = new QObject(view);
+        QObject::connect(view, &ImageView::cropSelected, once,
+                         [once, done](const QRect& rect) {
+                             done(rect);
+                             once->deleteLater();
+                         });
+        QObject::connect(view, &ImageView::cropCanceled, once,
+                         [once, done]() {
+                             done(QRect());
+                             once->deleteLater();
+                         });
+        view->beginCropSelection(aspectRatio);
+        if (!view->cropSelectionActive()) {   // 无图等原因未进入圈选
+            once->deleteLater();
+            return false;
+        }
+        return true;
+    }
+
 private:
     QPointer<MainWindow> m_window;
 };

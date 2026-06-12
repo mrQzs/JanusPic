@@ -3,6 +3,9 @@
 #include "janus/ui/janus_ui_export.h"
 
 #include <QImage>
+#include <QRect>
+
+#include <functional>
 
 namespace janus::ui {
 
@@ -17,6 +20,12 @@ public:
 
     // 用编辑结果替换当前显示图。空图或无打开文档返回 false。
     virtual bool applyImage(const QImage& image) = 0;
+
+    // P11 切片 3：进入交互式裁剪圈选（aspectRatio>0 锁定屏幕纵横比）。
+    // 用户松开后以源图坐标矩形回调；Esc 取消回调空 QRect。
+    // 无打开文档、已有圈选会话或回调为空时返回 false。
+    virtual bool beginCropSelection(double aspectRatio,
+                                    std::function<void(const QRect&)> done) = 0;
 };
 
 }  // namespace janus::ui
