@@ -202,12 +202,33 @@ target_link_libraries(tSortingPluginUi PRIVATE
 add_dependencies(tSortingPluginUi sorting)
 add_test(NAME SortingPluginUi COMMAND tSortingPluginUi)
 
+# P08 KeybindingsStore：插件私有类，直接编译其源文件（覆盖/冲突/JSON/预设）。
+add_executable(tKeybindingsStore
+    KeybindingsStoreTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsStore.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsStore.h
+)
+target_include_directories(tKeybindingsStore PRIVATE ${CMAKE_SOURCE_DIR}/plugins/keybindings/src)
+target_link_libraries(tKeybindingsStore PRIVATE
+    janus::janus-plugin-sdk janus::janus-base Qt6::Core Qt6::Test)
+add_test(NAME KeybindingsStore COMMAND tKeybindingsStore)
+set_tests_properties(KeybindingsStore PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # P08 切片 1：命令快捷键的配置覆盖与 keybindings.changed 总线重绑。
 add_executable(tKeybindingsCore KeybindingsCoreTest.cpp)
 target_link_libraries(tKeybindingsCore PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
     Qt6::Widgets Qt6::Test)
 add_test(NAME KeybindingsCore COMMAND tKeybindingsCore)
+
+# P08 快捷键管理器端到端：装载真实插件 DLL，覆盖改键应用与冲突拒绝。
+add_executable(tKeybindingsPluginUi KeybindingsPluginUiTest.cpp)
+target_link_libraries(tKeybindingsPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tKeybindingsPluginUi keybindings favorites)
+add_test(NAME KeybindingsPluginUi COMMAND tKeybindingsPluginUi)
 
 # P02 收藏插件端到端：装载真实插件 DLL，覆盖 F 键 toggle 与收藏夹对话框。
 add_executable(tFavoritesPluginUi
@@ -329,5 +350,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

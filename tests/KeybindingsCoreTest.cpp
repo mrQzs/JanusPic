@@ -38,6 +38,7 @@ class KeybindingsCoreTest : public QObject {
     Q_OBJECT
 private slots:
     void overrideAppliesAndBusEventRebinds();
+    void emptyOverridePersistsUnbindAcrossStartup();
 };
 
 void KeybindingsCoreTest::overrideAppliesAndBusEventRebinds() {
@@ -91,6 +92,38 @@ void KeybindingsCoreTest::overrideAppliesAndBusEventRebinds() {
     payload.insert(QStringLiteral("shortcut"), QString());
     ctx.eventBus()->publish(QStringLiteral("keybindings.changed"), payload);
     QTRY_VERIFY_WITH_TIMEOUT(act->shortcut().isEmpty(), 5000);
+}
+
+// 回归（Codex review 质疑点）：用户解绑（空覆盖）后重启，声明键不得复活。
+void KeybindingsCoreTest::emptyOverridePersistsUnbindAcrossStartup() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("KeybindingsCoreUnbind"));
+    cfg.remove(QStringLiteral("keybindings"));
+    const QString cmdId = QStringLiteral("com.janus.test.unbound");
+    cfg.set(QStringLiteral("keybindings/overrides/") + cmdId, QString());   // 解绑覆盖
+    cfg.sync();
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    int fired = 0;
+    plugin::Command cmd;
+    cmd.id       = cmdId;
+    cmd.title    = QStringLiteral("解绑持久化测试命令");
+    cmd.anchor   = QStringLiteral("main_menu/plugins");
+    cmd.shortcut = QStringLiteral("G");   // 声明键不得在解绑后复活
+    cmd.trigger  = [&fired]() { ++fired; };
+    QVERIFY(ctx.commands()->registerCommand(cmd));
+
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (act = findActionByText(&window, QStringLiteral("解绑持久化测试命令"))) != nullptr, 5000);
+    QVERIFY2(act->shortcut().isEmpty(), "空覆盖（解绑）重启后必须保持无快捷键");
+    QTest::keyClick(window.windowHandle(), Qt::Key_G);
+    QTest::qWait(100);
+    QCOMPARE(fired, 0);
 }
 
 int main(int argc, char** argv) {
