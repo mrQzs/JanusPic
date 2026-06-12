@@ -5,6 +5,7 @@ set(_public_headers
     include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
     include/janus/core/ImageMetadata.h
+    include/janus/core/QuickSaver.h
     include/janus/core/RecentFiles.h
     include/janus/core/FrameCache.h
     include/janus/core/CoreContext.h
@@ -21,6 +22,7 @@ set(_sources
     src/ImageSourceRegistry.h
     src/QtImageSource.cpp
     src/QtImageSource.h
+    src/QuickSaver.cpp
     src/RecentFiles.cpp
 )
 

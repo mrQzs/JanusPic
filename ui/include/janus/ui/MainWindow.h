@@ -59,6 +59,7 @@ private slots:
     void onPickerToggled(bool on);
     void onDirectoryChanged();
     void onSafeSaveAs();
+    void onQuickSaveTo(const QString& suffix);   // P10：免对话框快速另存为 png/jpg/webp/tif
     void onFindToggle();        // Ctrl+F：显示/聚焦文件名搜索栏
     void onFindTextChanged();   // 实时过滤
     void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
@@ -125,6 +126,7 @@ private:
     QAction*                                  m_pickerAct     = nullptr;
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
+    QMenu*                                    m_quickSaveMenu = nullptr;   // P10 快速另存为子菜单
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
     QLineEdit*                                m_findEdit      = nullptr;

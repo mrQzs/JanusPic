@@ -12,6 +12,7 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/QuickSaver.h"
 #include "janus/core/RecentFiles.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -19,9 +20,11 @@
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QClipboard>
 #include <QColor>
 #include <QCloseEvent>
+#include <QDir>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -53,6 +56,7 @@
 #include <QMimeData>
 #include <QPointer>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QStringList>
 #include <QTimer>
@@ -258,6 +262,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 menu.addSeparator();
                 auto* saveAct = menu.addAction(QStringLiteral("安全另存为..."));
                 saveAct->setEnabled(hasImage);
+                if (m_quickSaveMenu) menu.addMenu(m_quickSaveMenu);   // P10 快速另存为
                 menu.addSeparator();
                 auto* propAct = menu.addAction(QStringLiteral("属性..."));
                 propAct->setEnabled(hasImage);
@@ -414,6 +419,70 @@ void MainWindow::buildMenus() {
     m_safeSaveAct->setStatusTip(QStringLiteral("另存为新文件并移除所有 EXIF/GPS 等隐私元数据"));
     m_safeSaveAct->setEnabled(false);
     connect(m_safeSaveAct, &QAction::triggered, this, &MainWindow::onSafeSaveAs);
+
+    // P10：免对话框快速另存为。QImage 写盘不带元数据；命名冲突自动追加 "(n)"。
+    m_quickSaveMenu = m_fileMenu->addMenu(QStringLiteral("快速另存为(&Q)"));
+    m_quickSaveMenu->menuAction()->setStatusTip(
+        QStringLiteral("免对话框按默认参数另存 PNG/JPG/WebP/TIFF（JPG q=92 / WebP q=85）"));
+    m_quickSaveMenu->setEnabled(false);
+    static constexpr struct { const char* text; const char* suffix; } kQuickFormats[] = {
+        {"PNG", "png"}, {"JPG", "jpg"}, {"WebP", "webp"}, {"TIFF", "tif"},
+    };
+    for (const auto& f : kQuickFormats) {
+        auto* act = m_quickSaveMenu->addAction(QString::fromLatin1(f.text));
+        const QString suffix = QString::fromLatin1(f.suffix);
+        connect(act, &QAction::triggered, this, [this, suffix]() { onQuickSaveTo(suffix); });
+    }
+    m_quickSaveMenu->addSeparator();
+    auto* quickDirMenu = m_quickSaveMenu->addMenu(QStringLiteral("输出目录"));
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        const QString curMode = cfg
+            ? cfg->get(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same")).toString()
+            : QStringLiteral("same");
+        auto* group = new QActionGroup(quickDirMenu);
+        auto addMode = [&](const QString& text, const QString& mode) {
+            QAction* a = quickDirMenu->addAction(text);
+            a->setCheckable(true);
+            a->setChecked(curMode == mode);
+            group->addAction(a);
+            return a;
+        };
+        QAction* sameAct = addMode(QStringLiteral("与原图同目录"), QStringLiteral("same"));
+        QAction* deskAct = addMode(QStringLiteral("桌面"),       QStringLiteral("desktop"));
+        QAction* custAct = addMode(QStringLiteral("自定义..."),   QStringLiteral("custom"));
+        if (!deskAct->isChecked() && !custAct->isChecked()) sameAct->setChecked(true);
+        connect(sameAct, &QAction::triggered, this, [this]() {
+            if (m_ctx && m_ctx->config())
+                m_ctx->config()->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same"));
+        });
+        connect(deskAct, &QAction::triggered, this, [this]() {
+            if (m_ctx && m_ctx->config())
+                m_ctx->config()->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("desktop"));
+        });
+        connect(custAct, &QAction::triggered, this, [this, sameAct, deskAct, custAct]() {
+            auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+            const QString prev = cfg
+                ? cfg->get(QStringLiteral("ui/quickSaveDirPath"), QString{}).toString()
+                : QString{};
+            const QString picked = QFileDialog::getExistingDirectory(
+                this, QStringLiteral("选择快速另存为输出目录"), prev);
+            if (picked.isEmpty()) {
+                // 取消选择：勾选回退到当前配置的模式
+                const QString mode = cfg
+                    ? cfg->get(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same")).toString()
+                    : QStringLiteral("same");
+                sameAct->setChecked(mode == QLatin1String("same"));
+                deskAct->setChecked(mode == QLatin1String("desktop"));
+                custAct->setChecked(mode == QLatin1String("custom"));
+                return;
+            }
+            if (cfg) {
+                cfg->set(QStringLiteral("ui/quickSaveDirPath"), picked);
+                cfg->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("custom"));
+            }
+        });
+    }
 
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
@@ -1039,6 +1108,40 @@ void MainWindow::onSafeSaveAs() {
                              QStringLiteral("无法写入文件：%1").arg(path));
 }
 
+void MainWindow::onQuickSaveTo(const QString& suffix) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    // 与安全另存一致：优先 ImageView 当前帧（动画时为实际显示帧），否则 session 解码帧
+    const QImage img = (m_view && !m_view->currentSourceImage().isNull())
+                       ? m_view->currentSourceImage()
+                       : doc->currentImage();
+    if (img.isNull()) return;
+
+    const QFileInfo fi(doc->currentPath());
+    QString dirPath = fi.absolutePath();
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const QString mode = cfg
+        ? cfg->get(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same")).toString()
+        : QStringLiteral("same");
+    if (mode == QLatin1String("desktop")) {
+        const QString desk = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+        if (!desk.isEmpty()) dirPath = desk;
+    } else if (mode == QLatin1String("custom")) {
+        const QString custom = cfg
+            ? cfg->get(QStringLiteral("ui/quickSaveDirPath"), QString{}).toString()
+            : QString{};
+        if (!custom.isEmpty() && QDir(custom).exists()) dirPath = custom;   // 失效则回退同目录
+    }
+
+    const QString saved = core::QuickSaver::save(img, dirPath, fi.completeBaseName(), suffix);
+    if (!saved.isEmpty())
+        statusBar()->showMessage(
+            QStringLiteral("已快速另存: %1").arg(QDir::toNativeSeparators(saved)), 4000);
+    else
+        QMessageBox::warning(this, QStringLiteral("保存失败"),
+                             QStringLiteral("无法写入目录：%1").arg(dirPath));
+}
+
 void MainWindow::wireBusSubscriptions() {
     auto* bus = m_ctx ? m_ctx->eventBus() : nullptr;
     if (!bus) return;
@@ -1128,8 +1231,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }
         m_zoom = m_view->zoom();
         m_currentMeta = readImageMetadata(path);   // 打开时解析一次，状态栏/属性对话框复用
-        if (m_propertiesAct) m_propertiesAct->setEnabled(true);
-        if (m_safeSaveAct)   m_safeSaveAct->setEnabled(true);
+        if (m_propertiesAct)  m_propertiesAct->setEnabled(true);
+        if (m_safeSaveAct)    m_safeSaveAct->setEnabled(true);
+        if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(true);
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -1154,6 +1258,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -1168,6 +1273,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -1182,6 +1288,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在"加载中…"
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);

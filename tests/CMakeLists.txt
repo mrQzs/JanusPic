@@ -144,6 +144,18 @@ if(JANUS_HAS_LIBEXIF)
     add_test(NAME ImageMetadata COMMAND tImageMetadata)
 endif()
 
+# P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
+add_executable(tQuickSaver QuickSaverTest.cpp)
+target_link_libraries(tQuickSaver PRIVATE
+    janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+add_test(NAME QuickSaver COMMAND tQuickSaver)
+
+# P10 端到端：MainWindow 快速另存为子菜单（免对话框、冲突让位、自定义输出目录、禁用态）。
+add_executable(tQuickSaveE2E QuickSaveE2ETest.cpp)
+target_link_libraries(tQuickSaveE2E PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME QuickSaveE2E COMMAND tQuickSaveE2E)
+
 # 端到端：真实 MainWindow，回归“缩略图条重置后必须重排并显示”。
 add_executable(tMainWindowThumb MainWindowThumbTest.cpp)
 target_link_libraries(tMainWindowThumb PRIVATE
@@ -263,5 +275,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

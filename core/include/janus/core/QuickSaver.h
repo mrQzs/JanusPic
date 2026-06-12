@@ -1,0 +1,29 @@
+#pragma once
+
+#include "janus/core/janus_core_export.h"
+
+#include <QString>
+
+class QImage;
+
+namespace janus::core {
+
+// P10 快速另存为：免对话框、按格式默认参数写盘。
+// png/tif 无损；jpg quality=92；webp quality=85（规格 §P10）。
+class JANUS_CORE_API QuickSaver {
+public:
+    // 在 dirPath 下为 "baseName.suffix" 找首个不存在的路径；
+    // 命名冲突时在主名后追加 " (1)" / " (2)" …，返回绝对路径。
+    static QString resolveOutputPath(const QString& dirPath,
+                                     const QString& baseName,
+                                     const QString& suffix);
+
+    // 按 suffix（"png"/"jpg"/"webp"/"tif"）的默认参数保存，命名冲突自动让位。
+    // 成功返回实际写入的绝对路径；图像为空/目录不存在/编码失败返回空串。
+    static QString save(const QImage& image,
+                        const QString& dirPath,
+                        const QString& baseName,
+                        const QString& suffix);
+};
+
+}  // namespace janus::core

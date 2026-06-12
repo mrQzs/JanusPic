@@ -1,0 +1,54 @@
+#include "janus/core/QuickSaver.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QImage>
+#include <QImageWriter>
+
+namespace janus::core {
+
+namespace {
+
+// 后缀 -> QImageWriter 规范格式名。
+QByteArray writerFormat(const QString& suffix) {
+    const QString s = suffix.toLower();
+    if (s == QStringLiteral("jpg") || s == QStringLiteral("jpeg")) return QByteArrayLiteral("jpeg");
+    if (s == QStringLiteral("tif") || s == QStringLiteral("tiff")) return QByteArrayLiteral("tiff");
+    return s.toLatin1();
+}
+
+// 规格 §P10：jpg quality=92，webp quality=85；png/tif 无损（写入器默认）。
+int qualityFor(const QByteArray& format) {
+    if (format == "jpeg") return 92;
+    if (format == "webp") return 85;
+    return -1;
+}
+
+}  // namespace
+
+QString QuickSaver::resolveOutputPath(const QString& dirPath,
+                                      const QString& baseName,
+                                      const QString& suffix) {
+    const QDir dir(dirPath);
+    QString candidate = dir.absoluteFilePath(baseName + QLatin1Char('.') + suffix);
+    for (int n = 1; QFileInfo::exists(candidate); ++n)
+        candidate = dir.absoluteFilePath(
+            QStringLiteral("%1 (%2).%3").arg(baseName).arg(n).arg(suffix));
+    return candidate;
+}
+
+QString QuickSaver::save(const QImage& image,
+                         const QString& dirPath,
+                         const QString& baseName,
+                         const QString& suffix) {
+    if (image.isNull() || !QDir(dirPath).exists()) return {};
+
+    const QString path = resolveOutputPath(dirPath, baseName, suffix);
+    QImageWriter writer(path, writerFormat(suffix));
+    const int quality = qualityFor(writerFormat(suffix));
+    if (quality >= 0) writer.setQuality(quality);
+    if (!writer.write(image)) return {};
+    return path;
+}
+
+}  // namespace janus::core
