@@ -223,6 +223,15 @@ else()
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
+# P11 几何变换插件端到端：装载真实插件 DLL，旋转/翻转/撤销/重做经
+# IImageEditUiService 像素级断言。
+add_executable(tGeometryPluginUi GeometryPluginUiTest.cpp)
+target_link_libraries(tGeometryPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tGeometryPluginUi geometry)
+add_test(NAME GeometryPluginUi COMMAND tGeometryPluginUi)
+
 # P08 KeybindingsStore：插件私有类，直接编译其源文件（覆盖/冲突/JSON/预设）。
 add_executable(tKeybindingsStore
     KeybindingsStoreTest.cpp
@@ -371,5 +380,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

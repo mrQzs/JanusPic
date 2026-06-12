@@ -30,10 +30,12 @@ namespace janus::ui {
 class ImageView;
 class ThumbnailModel;
 class ThumbnailStripUiService;
+class ImageEditUiService;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
     friend class ThumbnailStripUiService;
+    friend class ImageEditUiService;   // P11：编辑服务读/换当前显示图
 public:
     explicit MainWindow(janus::core::ICoreContext* ctx,
                         janus::plugin::IPluginManager* pluginManager = nullptr,

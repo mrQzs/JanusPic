@@ -1,0 +1,137 @@
+// P11 几何变换插件端到端：插件装载 → 旋转/翻转命令出现在菜单 → 触发后
+// 当前显示图（经 IImageEditUiService 读取）像素级变换 → 撤销/重做往返。
+
+#include "janus/ui/MainWindow.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IImageEditUiService.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
+#include <QImage>
+#include <QMenu>
+#include <QTemporaryDir>
+
+using namespace janus;
+
+namespace {
+
+// 64x48，上半红下半蓝：旋转/翻转后可按象限断言。
+QString writeProbeImage(const QDir& dir, const QString& name) {
+    QImage img(64, 48, QImage::Format_RGB32);
+    img.fill(QColor(220, 30, 30));
+    for (int y = 24; y < 48; ++y)
+        for (int x = 0; x < 64; ++x)
+            img.setPixelColor(x, y, QColor(30, 30, 220));
+    const QString path = dir.absoluteFilePath(name);
+    if (!img.save(path, "PNG")) qFatal("failed to write probe image");
+    return path;
+}
+
+// 仅在"插件"菜单内找：内核视图菜单有同名"水平/垂直翻转"（显示级，不改源图），
+// 插件的像素级命令锚定在 main_menu/plugins。
+QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
+    const auto menus = root->findChildren<QMenu*>();
+    for (QMenu* menu : menus) {
+        if (!menu->title().contains(QStringLiteral("插件"))) continue;
+        const auto actions = menu->actions();
+        for (QAction* action : actions) {
+            if (action->text().contains(fragment)) return action;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+class GeometryPluginUiTest : public QObject {
+    Q_OBJECT
+private slots:
+    void rotateFlipUndoRedoRoundTrip();
+};
+
+void GeometryPluginUiTest::rotateFlipUndoRedoRoundTrip() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeProbeImage(dir, QStringLiteral("probe.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("GeometryPluginUi"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    bool active = false;
+    for (const auto& entry : plugins.entries()) {
+        if (entry.metadata.id == QStringLiteral("com.janus.geometry"))
+            active = entry.state == plugin::PluginState::Active;
+    }
+    QVERIFY2(active, "geometry 插件未激活");
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY2(edit, "IImageEditUiService 未注册");
+
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+    QCOMPARE(edit->currentImage().size(), QSize(64, 48));
+
+    QAction* rotateAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (rotateAct = findPluginActionByText(&window, QStringLiteral("顺时针旋转 90°"))) != nullptr, 5000);
+    QAction* flipHAct = findPluginActionByText(&window, QStringLiteral("水平翻转"));
+    QAction* undoAct  = findPluginActionByText(&window, QStringLiteral("撤销变换"));
+    QAction* redoAct  = findPluginActionByText(&window, QStringLiteral("重做变换"));
+    QVERIFY(flipHAct);
+    QVERIFY(undoAct);
+    QVERIFY(redoAct);
+
+    // 旋转 90°：尺寸换边；原上半红 → 右半红。
+    rotateAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(48, 64), 5000);
+    QCOMPARE(edit->currentImage().pixelColor(40, 32), QColor(220, 30, 30));   // 右侧红
+    QCOMPARE(edit->currentImage().pixelColor(8, 32),  QColor(30, 30, 220));   // 左侧蓝
+
+    // 水平翻转：红蓝换边。
+    flipHAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(8, 32),
+                              QColor(220, 30, 30), 5000);
+    QCOMPARE(edit->currentImage().pixelColor(40, 32), QColor(30, 30, 220));
+
+    // 撤销翻转 → 撤销旋转 → 重做旋转。
+    undoAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(40, 32),
+                              QColor(220, 30, 30), 5000);
+    undoAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(64, 48), 5000);
+    QCOMPARE(edit->currentImage().pixelColor(32, 8), QColor(220, 30, 30));    // 复原：上红
+    redoAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(48, 64), 5000);
+}
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    GeometryPluginUiTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "GeometryPluginUiTest.moc"

@@ -7,6 +7,7 @@
 #include "PluginManagerDialog.h"
 #include "RecentHistoryDialog.h"
 
+#include "janus/ui/IImageEditUiService.h"
 #include "janus/ui/IThumbnailStripUiService.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
@@ -176,6 +177,35 @@ int ThumbnailStripUiService::thumbnailSize() const {
     return m_window ? m_window->thumbnailSize() : kThumbSizeDefault;
 }
 
+// P11：编辑类插件的显示图通道（IImageEditUiService 的窗口侧实现）。
+class ImageEditUiService final : public QObject, public IImageEditUiService {
+public:
+    explicit ImageEditUiService(MainWindow* window) : QObject(window), m_window(window) {}
+
+    QImage currentImage() const override {
+        if (!m_window) return {};
+        auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
+        if (!doc || !doc->isOpen()) return {};
+        // 与保存链路同源：优先 ImageView 当前帧（动画时为实际显示帧）。
+        if (m_window->m_view) {
+            const QImage img = m_window->m_view->currentSourceImage();
+            if (!img.isNull()) return img;
+        }
+        return doc->currentImage();
+    }
+
+    bool applyImage(const QImage& image) override {
+        if (!m_window || image.isNull()) return false;
+        auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
+        if (!doc || !doc->isOpen() || !m_window->m_view) return false;
+        m_window->m_view->setImage(image);
+        return true;
+    }
+
+private:
+    QPointer<MainWindow> m_window;
+};
+
 MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                        janus::plugin::IPluginManager* pluginManager,
                        QWidget* parent)
@@ -314,6 +344,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     if (m_ctx && m_ctx->services()) {
         m_thumbService = new ThumbnailStripUiService(this);
         m_ctx->services()->registerService<IThumbnailStripUiService>(m_thumbService);
+        m_ctx->services()->registerService<IImageEditUiService>(
+            new ImageEditUiService(this));   // QObject 父子随窗口销毁
     }
 
     // 缩略图大小 debounce 持久化定时器（fix #7）
@@ -363,8 +395,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
 }
 
 MainWindow::~MainWindow() {
-    if (m_ctx && m_ctx->services())
+    if (m_ctx && m_ctx->services()) {
         m_ctx->services()->unregisterService<IThumbnailStripUiService>();
+        m_ctx->services()->unregisterService<IImageEditUiService>();
+    }
     m_thumbService = nullptr;
 }
 

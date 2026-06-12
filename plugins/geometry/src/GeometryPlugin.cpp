@@ -1,0 +1,180 @@
+#include "GeometryEngine.h"
+
+#include "janus/core/ICoreContext.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/plugin/IPlugin.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IImageEditUiService.h"
+
+#include <QApplication>
+#include <QImage>
+#include <QInputDialog>
+#include <QUndoCommand>
+#include <QUndoStack>
+
+#include <functional>
+#include <utility>
+
+namespace {
+
+// 一次几何变换的撤销单元：保存前后整图（Tier 1 图幅下内存可接受）。
+class TransformCommand final : public QUndoCommand {
+public:
+    TransformCommand(janus::ui::IImageEditUiService* edit,
+                     QImage before, QImage after, const QString& text)
+        : m_edit(edit), m_before(std::move(before)), m_after(std::move(after)) {
+        setText(text);
+    }
+    void undo() override { if (m_edit) m_edit->applyImage(m_before); }
+    void redo() override { if (m_edit) m_edit->applyImage(m_after); }
+
+private:
+    janus::ui::IImageEditUiService* m_edit;
+    QImage m_before;
+    QImage m_after;
+};
+
+class GeometryPlugin final : public janus::plugin::IPlugin {
+public:
+    janus::plugin::PluginMetadata metadata() const override {
+        janus::plugin::PluginMetadata m;
+        m.id        = QStringLiteral("com.janus.geometry");
+        m.name      = QStringLiteral("Geometry Transform");
+        m.version   = QStringLiteral("1.0.0");
+        m.author    = QStringLiteral("JanusPic");
+        m.license   = QStringLiteral("Apache-2.0");
+        m.abi       = QStringLiteral("janus-plugin-1.x");
+        m.category  = QStringLiteral("edit");
+        m.lazy      = false;
+        m.load_mode = QStringLiteral("in-process");
+        m.ui_anchors = {QStringLiteral("main_menu/plugins")};
+        return m;
+    }
+
+    bool initialize(janus::core::ICoreContext* ctx) override {
+        m_ctx = ctx;
+        if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
+        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        if (!m_edit) return false;
+
+        // 快捷键留 Ctrl+Alt 区避免与内核显示级旋转冲突；用户可经 P08 重绑。
+        registerTransform(QStringLiteral("com.janus.geometry.rotate90"),
+                          QStringLiteral("顺时针旋转 90°"), QStringLiteral("Ctrl+Alt+Right"),
+                          [](const QImage& img) { return geometry::rotateQuarter(img, 1); });
+        registerTransform(QStringLiteral("com.janus.geometry.rotate270"),
+                          QStringLiteral("逆时针旋转 90°"), QStringLiteral("Ctrl+Alt+Left"),
+                          [](const QImage& img) { return geometry::rotateQuarter(img, 3); });
+        registerTransform(QStringLiteral("com.janus.geometry.rotate180"),
+                          QStringLiteral("旋转 180°"), QString(),
+                          [](const QImage& img) { return geometry::rotateQuarter(img, 2); });
+        registerTransform(QStringLiteral("com.janus.geometry.flip-h"),
+                          QStringLiteral("水平翻转"), QStringLiteral("Ctrl+Alt+H"),
+                          [](const QImage& img) { return geometry::flipHorizontal(img); });
+        registerTransform(QStringLiteral("com.janus.geometry.flip-v"),
+                          QStringLiteral("垂直翻转"), QStringLiteral("Ctrl+Alt+V"),
+                          [](const QImage& img) { return geometry::flipVertical(img); });
+
+        if (geometry::arbitraryRotationSupported()) {
+            janus::plugin::Command cmd;
+            cmd.id      = QStringLiteral("com.janus.geometry.rotate-arbitrary");
+            cmd.title   = QStringLiteral("任意角度旋转...");
+            cmd.anchor  = QStringLiteral("main_menu/plugins");
+            cmd.trigger = [this]() { onRotateArbitrary(); };
+            m_ctx->commands()->registerCommand(cmd);
+            m_commandIds << cmd.id;
+        }
+
+        registerSimple(QStringLiteral("com.janus.geometry.undo"),
+                       QStringLiteral("撤销变换"), QStringLiteral("Ctrl+Alt+Z"),
+                       [this]() { m_undo.undo(); });
+        registerSimple(QStringLiteral("com.janus.geometry.redo"),
+                       QStringLiteral("重做变换"), QStringLiteral("Ctrl+Alt+Y"),
+                       [this]() { m_undo.redo(); });
+
+        // 文档切换/关闭后，撤销栈里的前后图属于旧文档，必须清空。
+        if (auto* bus = m_ctx->eventBus()) {
+            const auto clear = [this](const QVariantMap&) { m_undo.clear(); };
+            m_subs << bus->subscribe(
+                QString::fromUtf8(janus::core::topics::kDocumentOpened), clear);
+            m_subs << bus->subscribe(
+                QString::fromUtf8(janus::core::topics::kDocumentClosed), clear);
+        }
+        return true;
+    }
+
+    void shutdown() override {
+        if (m_ctx && m_ctx->eventBus()) {
+            for (auto id : std::as_const(m_subs)) m_ctx->eventBus()->unsubscribe(id);
+        }
+        m_subs.clear();
+        if (m_ctx && m_ctx->commands()) {
+            for (const QString& id : std::as_const(m_commandIds))
+                m_ctx->commands()->unregisterCommand(id);
+        }
+        m_commandIds.clear();
+        m_undo.clear();
+        m_edit = nullptr;
+        m_ctx = nullptr;
+    }
+
+private:
+    void registerTransform(const QString& id, const QString& title, const QString& shortcut,
+                           std::function<QImage(const QImage&)> op) {
+        janus::plugin::Command cmd;
+        cmd.id       = id;
+        cmd.title    = title;
+        cmd.anchor   = QStringLiteral("main_menu/plugins");
+        cmd.shortcut = shortcut;
+        cmd.trigger  = [this, title, op = std::move(op)]() { applyTransform(title, op); };
+        m_ctx->commands()->registerCommand(cmd);
+        m_commandIds << id;
+    }
+
+    void registerSimple(const QString& id, const QString& title, const QString& shortcut,
+                        std::function<void()> fn) {
+        janus::plugin::Command cmd;
+        cmd.id       = id;
+        cmd.title    = title;
+        cmd.anchor   = QStringLiteral("main_menu/plugins");
+        cmd.shortcut = shortcut;
+        cmd.trigger  = std::move(fn);
+        m_ctx->commands()->registerCommand(cmd);
+        m_commandIds << id;
+    }
+
+    void applyTransform(const QString& title,
+                        const std::function<QImage(const QImage&)>& op) {
+        if (!m_edit) return;
+        const QImage before = m_edit->currentImage();
+        if (before.isNull()) return;
+        QImage after = op(before);
+        if (after.isNull()) return;
+        // push 时 QUndoStack 调一次 redo() → 立即应用到显示。
+        m_undo.push(new TransformCommand(m_edit, before, std::move(after), title));
+    }
+
+    void onRotateArbitrary() {
+        if (!m_edit || m_edit->currentImage().isNull()) return;
+        bool ok = false;
+        const double degrees = QInputDialog::getDouble(
+            QApplication::activeWindow(), QStringLiteral("任意角度旋转"),
+            QStringLiteral("角度（顺时针为正，扩展画布容纳整图）:"),
+            0.0, -360.0, 360.0, 1, &ok);
+        if (!ok || qFuzzyIsNull(degrees)) return;
+        applyTransform(QStringLiteral("任意角度旋转"), [degrees](const QImage& img) {
+            return geometry::rotateArbitrary(img, degrees, /*expandCanvas=*/true);
+        });
+    }
+
+    janus::core::ICoreContext*      m_ctx  = nullptr;
+    janus::ui::IImageEditUiService* m_edit = nullptr;
+    QUndoStack                      m_undo;
+    QStringList                     m_commandIds;
+    QList<janus::plugin::IEventBus::SubscriptionId> m_subs;
+};
+
+}  // namespace
+
+JANUS_PLUGIN_EXPORT(GeometryPlugin)
