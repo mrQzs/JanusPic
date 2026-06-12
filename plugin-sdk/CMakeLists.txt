@@ -4,6 +4,7 @@ set(_public_headers
     include/janus/plugin/PluginManager.h
     include/janus/plugin/EventBus.h
     include/janus/plugin/CommandRegistry.h
+    include/janus/plugin/IResizeService.h
     include/janus/plugin/ServiceLocator.h
 )
 

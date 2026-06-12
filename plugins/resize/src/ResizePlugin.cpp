@@ -1,0 +1,141 @@
+#include "ResizeDialog.h"
+#include "ResizeEngine.h"
+
+#include "janus/core/ICoreContext.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/IPlugin.h"
+#include "janus/plugin/IResizeService.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IImageEditUiService.h"
+
+#include <QApplication>
+#include <QImage>
+#include <QMainWindow>
+#include <QPointer>
+
+#include <memory>
+
+namespace {
+
+constexpr auto kResizeCommandId = "com.janus.resize.dialog";
+
+QWidget* mainWindowParent() {
+    if (QWidget* active = QApplication::activeWindow()) return active;
+    const auto tops = QApplication::topLevelWidgets();
+    for (QWidget* w : tops) {
+        if (qobject_cast<QMainWindow*>(w)) return w;
+    }
+    return nullptr;
+}
+
+resize_engine::Algorithm toEngine(janus::plugin::IResizeService::Algorithm algo) {
+    using A = janus::plugin::IResizeService::Algorithm;
+    switch (algo) {
+    case A::Nearest:  return resize_engine::Algorithm::Nearest;
+    case A::Bilinear: return resize_engine::Algorithm::Bilinear;
+    case A::Bicubic:  return resize_engine::Algorithm::Bicubic;
+    case A::Lanczos:  return resize_engine::Algorithm::Lanczos;
+    }
+    return resize_engine::Algorithm::Bilinear;
+}
+
+// 跨插件缩放服务：薄包装 resize_engine，注册进 ServiceLocator。
+class ResizeService final : public janus::plugin::IResizeService {
+public:
+    QImage resize(const QImage& src, const QSize& target,
+                  Algorithm algo) const override {
+        return resize_engine::resize(src, target, toEngine(algo));
+    }
+};
+
+class ResizePlugin final : public janus::plugin::IPlugin {
+public:
+    janus::plugin::PluginMetadata metadata() const override {
+        janus::plugin::PluginMetadata m;
+        m.id        = QStringLiteral("com.janus.resize");
+        m.name      = QStringLiteral("Resize");
+        m.version   = QStringLiteral("1.0.0");
+        m.author    = QStringLiteral("JanusPic");
+        m.license   = QStringLiteral("Apache-2.0");
+        m.abi       = QStringLiteral("janus-plugin-1.x");
+        m.category  = QStringLiteral("edit");
+        m.lazy      = false;
+        m.load_mode = QStringLiteral("in-process");
+        m.ui_anchors = {QStringLiteral("main_menu/plugins")};
+        return m;
+    }
+
+    bool initialize(janus::core::ICoreContext* ctx) override {
+        m_ctx = ctx;
+        if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
+        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        if (!m_edit) return false;
+
+        m_service = std::make_unique<ResizeService>();
+        m_ctx->services()->registerService<janus::plugin::IResizeService>(m_service.get());
+
+        janus::plugin::Command cmd;
+        cmd.id       = QString::fromLatin1(kResizeCommandId);
+        cmd.title    = QStringLiteral("缩放尺寸(&R)...");
+        cmd.anchor   = QStringLiteral("main_menu/plugins");
+        cmd.shortcut = QStringLiteral("Ctrl+Alt+S");
+        cmd.trigger  = [this]() { onResize(); };
+        return m_ctx->commands()->registerCommand(cmd);
+    }
+
+    void shutdown() override {
+        if (m_ctx && m_ctx->commands())
+            m_ctx->commands()->unregisterCommand(QString::fromLatin1(kResizeCommandId));
+        if (m_ctx && m_ctx->services())
+            m_ctx->services()->unregisterService<janus::plugin::IResizeService>();
+        if (m_dialog) m_dialog->deleteLater();
+        m_dialog = nullptr;
+        m_service.reset();
+        m_edit = nullptr;
+        m_ctx = nullptr;
+    }
+
+private:
+    void onResize() {
+        if (!m_edit || !m_ctx || !m_ctx->document()) return;
+        const QImage source = m_edit->currentImage();
+        if (source.isNull()) return;
+        if (m_dialog) {   // 已开着：置前
+            m_dialog->raise();
+            m_dialog->activateWindow();
+            return;
+        }
+        // 记录打开时的文档：accept 时校验未被切换，防止把 A 的缩放结果
+        // 盖到 B 上（Codex review P2）。窗口模态再挡住用户层面的导航。
+        const QString openedFor = m_ctx->document()->currentPath();
+        m_dialog = new ResizeDialog(source, mainWindowParent());
+        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
+        m_dialog->setWindowModality(Qt::WindowModal);
+        QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
+                         [this, source, openedFor]() {
+            if (!m_dialog || !m_edit || !m_ctx) return;
+            auto* doc = m_ctx->document();
+            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
+            QImage out = resize_engine::resize(
+                source, m_dialog->targetSize(), m_dialog->algorithm());
+            if (out.isNull()) return;
+            if (m_dialog->dpi() > 0) {
+                const int dpm = qRound(m_dialog->dpi() / 0.0254);   // dpi → dots/m
+                out.setDotsPerMeterX(dpm);
+                out.setDotsPerMeterY(dpm);
+            }
+            m_edit->applyImage(out);
+        });
+        m_dialog->show();
+    }
+
+    janus::core::ICoreContext*       m_ctx  = nullptr;
+    janus::ui::IImageEditUiService*  m_edit = nullptr;
+    std::unique_ptr<ResizeService>   m_service;
+    QPointer<ResizeDialog>           m_dialog;
+};
+
+}  // namespace
+
+JANUS_PLUGIN_EXPORT(ResizePlugin)

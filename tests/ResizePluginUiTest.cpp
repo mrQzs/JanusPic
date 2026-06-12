@@ -1,0 +1,199 @@
+// P12 缩放插件端到端：插件装载 → IResizeService 注册可用 → "缩放尺寸"对话框
+// 宽高联动（纵横比锁定）→ 确认后当前显示图变为目标尺寸。
+
+#include "janus/ui/MainWindow.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/IResizeService.h"
+#include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IImageEditUiService.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QImage>
+#include <QMenu>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTemporaryDir>
+
+using namespace janus;
+
+namespace {
+
+QString writeImage(const QDir& dir, const QString& name) {
+    QImage img(64, 48, QImage::Format_RGB32);
+    img.fill(QColor(90, 140, 60));
+    const QString path = dir.absoluteFilePath(name);
+    if (!img.save(path, "PNG")) qFatal("failed to write test image");
+    return path;
+}
+
+QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
+    const auto menus = root->findChildren<QMenu*>();
+    for (QMenu* menu : menus) {
+        if (!menu->title().contains(QStringLiteral("插件"))) continue;
+        const auto actions = menu->actions();
+        for (QAction* action : actions) {
+            if (action->text().contains(fragment)) return action;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+class ResizePluginUiTest : public QObject {
+    Q_OBJECT
+private slots:
+    void serviceAndDialogResizeCurrentImage();
+    void staleDialogDoesNotApplyToDifferentImage();
+};
+
+void ResizePluginUiTest::serviceAndDialogResizeCurrentImage() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeImage(dir, QStringLiteral("img.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ResizePluginUi"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    bool active = false;
+    for (const auto& entry : plugins.entries()) {
+        if (entry.metadata.id == QStringLiteral("com.janus.resize"))
+            active = entry.state == plugin::PluginState::Active;
+    }
+    QVERIFY2(active, "resize 插件未激活");
+
+    // 跨插件服务可用且按目标尺寸缩放。
+    auto* svc = ctx.services()->get<plugin::IResizeService>();
+    QVERIFY2(svc, "IResizeService 未注册");
+    QImage probe(10, 10, QImage::Format_RGB32);
+    probe.fill(Qt::white);
+    QCOMPARE(svc->resize(probe, QSize(5, 5),
+                         plugin::IResizeService::Algorithm::Bilinear).size(),
+             QSize(5, 5));
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* resizeAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (resizeAct = findPluginActionByText(&window, QStringLiteral("缩放尺寸"))) != nullptr,
+        5000);
+    resizeAct->trigger();
+
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("resizeDialog"))) != nullptr
+            && dlg->isVisible(), 5000);
+    auto* width  = dlg->findChild<QSpinBox*>(QStringLiteral("resizeWidth"));
+    auto* height = dlg->findChild<QSpinBox*>(QStringLiteral("resizeHeight"));
+    QVERIFY(width);
+    QVERIFY(height);
+    QCOMPARE(width->value(), 64);
+    QCOMPARE(height->value(), 48);
+
+    width->setValue(32);                  // 纵横比锁定：高自动跟随 24
+    QCOMPARE(height->value(), 24);
+
+    auto* buttons = dlg->findChild<QDialogButtonBox*>();
+    QVERIFY(buttons);
+    buttons->button(QDialogButtonBox::Ok)->click();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(32, 24), 5000);
+    QCOMPARE(edit->currentImage().pixelColor(16, 12), QColor(90, 140, 60));
+}
+
+// 回归（Codex review P2）：对图 A 打开缩放对话框后切换到图 B，确认不得把
+// A 的缩放结果盖到 B 上（accept 时校验文档路径）。
+void ResizePluginUiTest::staleDialogDoesNotApplyToDifferentImage() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString a = writeImage(dir, QStringLiteral("a.png"));   // 64x48
+    QImage other(40, 40, QImage::Format_RGB32);
+    other.fill(QColor(10, 10, 10));
+    const QString b = dir.absoluteFilePath(QStringLiteral("b.png"));
+    QVERIFY(other.save(b, "PNG"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("ResizePluginUiStale"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(a));
+    QVERIFY(ctx.document()->open(a));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* resizeAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (resizeAct = findPluginActionByText(&window, QStringLiteral("缩放尺寸"))) != nullptr,
+        5000);
+    resizeAct->trigger();
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("resizeDialog"))) != nullptr
+            && dlg->isVisible(), 5000);
+    auto* width = dlg->findChild<QSpinBox*>(QStringLiteral("resizeWidth"));
+    QVERIFY(width);
+    width->setValue(32);
+
+    // 对话框开着时切到 B（程序化路径，模态挡不住 API 调用）。
+    QVERIFY(ctx.navigator()->setCurrent(b));
+    QVERIFY(ctx.document()->open(b));
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(40, 40), 5000);
+
+    auto* buttons = dlg->findChild<QDialogButtonBox*>();
+    QVERIFY(buttons);
+    buttons->button(QDialogButtonBox::Ok)->click();
+    QTest::qWait(200);
+    // B 的显示图必须保持 40x40，不得被 A 的 32x24 缩放结果覆盖。
+    QCOMPARE(edit->currentImage().size(), QSize(40, 40));
+}
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    ResizePluginUiTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "ResizePluginUiTest.moc"
