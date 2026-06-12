@@ -202,6 +202,19 @@ target_link_libraries(tSortingPluginUi PRIVATE
 add_dependencies(tSortingPluginUi sorting)
 add_test(NAME SortingPluginUi COMMAND tSortingPluginUi)
 
+# P02 收藏插件端到端：装载真实插件 DLL，覆盖 F 键 toggle 与收藏夹对话框。
+add_executable(tFavoritesPluginUi
+    FavoritesPluginUiTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/favorites/src/FavoritesStore.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/favorites/src/FavoritesStore.h
+)
+target_include_directories(tFavoritesPluginUi PRIVATE ${CMAKE_SOURCE_DIR}/plugins/favorites/src)
+target_link_libraries(tFavoritesPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Sql Qt6::Test)
+add_dependencies(tFavoritesPluginUi favorites)
+add_test(NAME FavoritesPluginUi COMMAND tFavoritesPluginUi)
+
 # AerialOverlay 是 ui/src 私有类，单测直接编译其源文件，避免对外暴露。
 add_executable(tAerialOverlay
     AerialOverlayTest.cpp
@@ -309,5 +322,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

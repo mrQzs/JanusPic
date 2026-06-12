@@ -11,16 +11,18 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUuid>
 #include <QVariant>
-
-#include <atomic>
 
 namespace {
 
-// 实例唯一的 QSqlDatabase 连接名。
+// 实例唯一的 QSqlDatabase 连接名。注意：本文件可能同时编译进插件 DLL 与
+// 测试 exe，static 计数器会在每个模块各有一份并都从 0 起——同名连接会被
+// QSqlDatabase::addDatabase 顶替，悄悄杀掉另一个模块的连接。改用 QUuid
+// 保证进程内全局唯一。
 QString nextConnectionName() {
-    static std::atomic<quint64> counter{0};
-    return QStringLiteral("janus_favorites_%1").arg(counter.fetch_add(1));
+    return QStringLiteral("janus_favorites_")
+           + QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
 // 文件内容 sha1（hex）。分块读，避免整图入内存；失败返回空串。

@@ -1233,7 +1233,11 @@ void MainWindow::wireCommandRegistry() {
             if (!self) return;
             QMenu* menu = self->ensureMenuForAnchor(anchor);
             auto* act = menu->addAction(title);
-            if (!shortcut.isEmpty()) act->setShortcut(QKeySequence::fromString(shortcut));
+            if (!shortcut.isEmpty()) {
+                act->setShortcut(QKeySequence::fromString(shortcut));
+                // 同 historyAct 先例：把 action 挂到主窗口，快捷键不依赖菜单弹出。
+                self->addAction(act);
+            }
             QObject::connect(act, &QAction::triggered, self.data(),
                              [self, id]() { self->onPluginCommand(id); });
         }, Qt::QueuedConnection);
