@@ -137,6 +137,7 @@ private:
     QString                                   m_watchedDir;
     QHash<QString, QWidget*>                  m_thumbControlWidgets;
     QHash<QString, QMenu*>                    m_anchorMenus;
+    QHash<QString, QAction*>                  m_commandActions;   // P08：命令 id → 菜单动作（重绑快捷键用）
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;
     janus::core::ImageMetadata                m_currentMeta;   // 打开时解析一次，状态栏复用

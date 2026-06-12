@@ -1217,6 +1217,20 @@ void MainWindow::wireBusSubscriptions() {
                    forward(QString::fromUtf8(janus::core::topics::kDocumentClosed)));
     bus->subscribe(QString::fromUtf8(janus::core::topics::kDocumentError),
                    forward(QString::fromUtf8(janus::core::topics::kDocumentError)));
+
+    // P08：运行时重绑命令快捷键。payload: {id, shortcut}，shortcut 空串=移除绑定。
+    bus->subscribe(QStringLiteral("keybindings.changed"),
+                   [self](const QVariantMap& payload) {
+                       if (!self) return;
+                       const QString id = payload.value(QStringLiteral("id")).toString();
+                       const QString sc = payload.value(QStringLiteral("shortcut")).toString();
+                       QMetaObject::invokeMethod(self.data(), [self, id, sc]() {
+                           if (!self) return;
+                           if (QAction* act = self->m_commandActions.value(id))
+                               act->setShortcut(sc.isEmpty() ? QKeySequence()
+                                                             : QKeySequence::fromString(sc));
+                       }, Qt::QueuedConnection);
+                   });
 }
 
 void MainWindow::wireCommandRegistry() {
@@ -1233,11 +1247,17 @@ void MainWindow::wireCommandRegistry() {
             if (!self) return;
             QMenu* menu = self->ensureMenuForAnchor(anchor);
             auto* act = menu->addAction(title);
-            if (!shortcut.isEmpty()) {
-                act->setShortcut(QKeySequence::fromString(shortcut));
-                // 同 historyAct 先例：把 action 挂到主窗口，快捷键不依赖菜单弹出。
-                self->addAction(act);
-            }
+            // P08：配置覆盖优先于命令声明的快捷键（keybindings/overrides/<id>）。
+            auto* cfg = self->m_ctx ? self->m_ctx->config() : nullptr;
+            const QString effective = cfg
+                ? cfg->get(QStringLiteral("keybindings/overrides/") + id, shortcut).toString()
+                : shortcut;
+            if (!effective.isEmpty())
+                act->setShortcut(QKeySequence::fromString(effective));
+            // 同 historyAct 先例：挂到主窗口，快捷键不依赖菜单弹出；无条件挂上，
+            // 这样后续 keybindings.changed 重绑（含从无到有）也能生效。
+            self->addAction(act);
+            self->m_commandActions.insert(id, act);
             QObject::connect(act, &QAction::triggered, self.data(),
                              [self, id]() { self->onPluginCommand(id); });
         }, Qt::QueuedConnection);
