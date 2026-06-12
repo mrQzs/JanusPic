@@ -202,6 +202,27 @@ target_link_libraries(tSortingPluginUi PRIVATE
 add_dependencies(tSortingPluginUi sorting)
 add_test(NAME SortingPluginUi COMMAND tSortingPluginUi)
 
+# P11 GeometryEngine：插件私有纯函数，直接编译源文件；OpenCV 可用时启用任意角旋转。
+add_executable(tGeometryEngine
+    GeometryEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
+)
+target_include_directories(tGeometryEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
+target_link_libraries(tGeometryEngine PRIVATE Qt6::Gui Qt6::Test)
+if(JANUS_HAS_OPENCV)
+    target_compile_definitions(tGeometryEngine PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
+    target_link_libraries(tGeometryEngine PRIVATE ${JANUS_OPENCV_LIBS})
+endif()
+add_test(NAME GeometryEngine COMMAND tGeometryEngine)
+if(JANUS_HAS_OPENCV)
+    set_tests_properties(GeometryEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+else()
+    set_tests_properties(GeometryEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
 # P08 KeybindingsStore：插件私有类，直接编译其源文件（覆盖/冲突/JSON/预设）。
 add_executable(tKeybindingsStore
     KeybindingsStoreTest.cpp
