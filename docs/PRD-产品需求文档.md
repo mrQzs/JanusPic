@@ -338,7 +338,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 13 — 其它增强 | 插件管理器 UI、动图 GIF/WebP（FR-IO-4）、显示级旋转/翻转（P11 部分）、会话缩放/旋转恢复（补齐切片 9 遗留） | ✅ |
 | 切片 14 — P02 收藏 | FavoritesStore 存储层（SQLite 路径+sha1 双 key、防移动识别、m3u/JSON 导出）+ favorites 插件（第二个真实插件：F 键收藏、收藏夹面板双击/回车打开、导出入口、Qt6Sql 随插件部署） | ✅ |
 | 切片 15 — P08 快捷键自定义 | 内核接线（keybindings/overrides 配置覆盖 + keybindings.changed 总线重绑）+ keybindings 插件（第三个真实插件：管理器对话框、QKeySequenceEdit 捕获、生效键冲突检测、JSON 导入导出、default/photoshop/irfanview 预设） | ✅ |
-| 切片 16 — P11 几何变换 (Tier 1) | 切片 1：GeometryEngine 纯函数引擎（90°系/翻转/裁剪/OpenCV Lanczos 任意角，无 OpenCV 降级）✅；切片 2：QUndoStack 编辑会话 + geometry 插件命令 📋；切片 3：交互式裁剪（Rubber Band + 比例锁定）📋；切片 4：jpegtran 无损 JPEG 旋转（需 ADR）📋 | 🚧 |
+| 切片 16 — P11 几何变换 (Tier 1) | 切片 1：GeometryEngine 纯函数引擎（90°系/翻转/裁剪/OpenCV Lanczos 任意角，无 OpenCV 降级）✅；切片 2：IImageEditUiService + geometry 插件（第四个真实插件：6 变换命令 + QUndoStack 撤销/重做，编辑后保存链路自动生效）✅；切片 3：交互式裁剪（Rubber Band + 比例锁定）📋；切片 4：jpegtran 无损 JPEG 旋转（需 ADR）📋 | 🚧 |
 
 ### 7.3 已确认的技术决策与待补能力
 
