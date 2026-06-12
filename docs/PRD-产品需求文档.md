@@ -339,6 +339,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 14 — P02 收藏 | FavoritesStore 存储层（SQLite 路径+sha1 双 key、防移动识别、m3u/JSON 导出）+ favorites 插件（第二个真实插件：F 键收藏、收藏夹面板双击/回车打开、导出入口、Qt6Sql 随插件部署） | ✅ |
 | 切片 15 — P08 快捷键自定义 | 内核接线（keybindings/overrides 配置覆盖 + keybindings.changed 总线重绑）+ keybindings 插件（第三个真实插件：管理器对话框、QKeySequenceEdit 捕获、生效键冲突检测、JSON 导入导出、default/photoshop/irfanview 预设） | ✅ |
 | 切片 16 — P11 几何变换 (Tier 1) | 切片 1：GeometryEngine 纯函数引擎（90°系/翻转/裁剪/OpenCV Lanczos 任意角，无 OpenCV 降级）✅；切片 2：IImageEditUiService + geometry 插件（第四个真实插件：6 变换命令 + QUndoStack 撤销/重做，编辑后保存链路自动生效）✅；切片 3：交互式裁剪（Rubber Band 圈选 + 自由/1:1/4:3/16:9 比例锁定 + Esc 取消 + 旋转态逆映射）✅；切片 4：jpegtran 无损 JPEG 旋转（需新增第三方依赖与 ADR，待决） 📋 | 🚧 |
+| 切片 17 — P12 缩放尺寸 (Tier 1) | 切片 1：ResizeEngine（最近邻/双线性/双三次/Lanczos4，预乘 alpha 防透明边晕染，无 OpenCV 降级；Mitchell 核 OpenCV 无内置实现暂缓）✅；切片 2：resize 插件（缩放对话框：像素/百分比 + 纵横比锁定 + 算法选择 + dpi + 预览，IResizeService 供批量插件调用）📋 | 🚧 |
 
 ### 7.3 已确认的技术决策与待补能力
 
