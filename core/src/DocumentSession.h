@@ -4,6 +4,7 @@
 #include "janus/core/IImageSource.h"
 #include "janus/core/FrameCache.h"
 
+#include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QThreadPool>
@@ -28,10 +29,11 @@ public:
     QImage  currentImage() const override { return m_currentImage; }
     void    prefetch(const QStringList& paths) override;
     void    setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) override;
+    void    invalidate(const QString& filePath) override;
 
 private:
     void   requestDecode(const QString& path);                  // 缓存/在飞去重后提交 worker
-    void   onFrameReady(const QString& path, const QImage& img); // GUI 线程
+    void   onFrameReady(const QString& path, const QImage& img, int generation); // GUI 线程
     QImage decode(const QString& path) const;                   // worker 安全
 
     IImageSourceRegistry*        m_registry = nullptr;
@@ -42,6 +44,7 @@ private:
     FrameCache                   m_cache;
     QThreadPool                  m_pool;
     QSet<QString>                m_inFlight;   // 仅 GUI 线程访问
+    QHash<QString, int>          m_generation; // 路径代际：invalidate 递增，飞行中旧结果按代丢弃
 };
 
 }  // namespace janus::core

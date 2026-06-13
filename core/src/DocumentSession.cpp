@@ -33,14 +33,18 @@ void DocumentSession::requestDecode(const QString& path) {
     if (m_cache.contains(path) || m_inFlight.contains(path)) return;
     m_inFlight.insert(path);
     const QString p = path;
-    m_pool.start([this, p]() {
+    const int gen = m_generation.value(path, 0);
+    m_pool.start([this, p, gen]() {
         const QImage img = decode(p);
-        QMetaObject::invokeMethod(this, [this, p, img]() { onFrameReady(p, img); },
+        QMetaObject::invokeMethod(this, [this, p, img, gen]() { onFrameReady(p, img, gen); },
                                   Qt::QueuedConnection);
     });
 }
 
-void DocumentSession::onFrameReady(const QString& path, const QImage& img) {
+void DocumentSession::onFrameReady(const QString& path, const QImage& img, int generation) {
+    // 文件在解码期间被 invalidate（重写）：本结果是旧字节解出的陈旧帧，
+    // 整体丢弃，且不得清掉新一代飞行标记。
+    if (generation != m_generation.value(path, 0)) return;
     m_inFlight.remove(path);
     if (!img.isNull()) m_cache.put(path, img);
 
@@ -73,6 +77,13 @@ bool DocumentSession::open(const QString& filePath) {
     if (m_bus) m_bus->publish(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
     requestDecode(filePath);
     return true;
+}
+
+void DocumentSession::invalidate(const QString& filePath) {
+    if (filePath.isEmpty()) return;
+    ++m_generation[filePath];        // 飞行中的旧解码按代丢弃
+    m_inFlight.remove(filePath);     // 允许随后的 open 立即发起新解码
+    m_cache.remove(filePath);
 }
 
 void DocumentSession::prefetch(const QStringList& paths) {

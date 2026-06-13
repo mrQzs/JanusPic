@@ -9,8 +9,14 @@
 #include "janus/ui/IImageEditUiService.h"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QInputDialog>
+#include <QProcess>
+#include <QSaveFile>
 #include <QUndoCommand>
 #include <QUndoStack>
 
@@ -18,6 +24,12 @@
 #include <utility>
 
 namespace {
+
+// jpegtran 随 geometry 插件部署到 exe 目录（CMake POST_BUILD）。
+QString jpegtranPath() {
+    return QDir(QCoreApplication::applicationDirPath())
+        .absoluteFilePath(QStringLiteral("jpegtran.exe"));
+}
 
 // 一次几何变换的撤销单元：保存前后整图（Tier 1 图幅下内存可接受）。
 class TransformCommand final : public QUndoCommand {
@@ -103,6 +115,20 @@ public:
                        QStringLiteral("重做变换"), QStringLiteral("Ctrl+Alt+Y"),
                        [this]() { m_undo.redo(); });
 
+        // P11 切片 4：无损 JPEG 旋转（jpegtran，文件级，免重编码）。
+        // 工具不存在的构建不注册命令。
+        if (QFile::exists(jpegtranPath())) {
+            registerSimple(QStringLiteral("com.janus.geometry.lossless-90"),
+                           QStringLiteral("无损旋转 JPEG 90°（文件）"), QString(),
+                           [this]() { onLosslessRotate(90); });
+            registerSimple(QStringLiteral("com.janus.geometry.lossless-270"),
+                           QStringLiteral("无损旋转 JPEG -90°（文件）"), QString(),
+                           [this]() { onLosslessRotate(270); });
+            registerSimple(QStringLiteral("com.janus.geometry.lossless-180"),
+                           QStringLiteral("无损旋转 JPEG 180°（文件）"), QString(),
+                           [this]() { onLosslessRotate(180); });
+        }
+
         // 文档切换/关闭后，撤销栈里的前后图属于旧文档，必须清空。
         if (auto* bus = m_ctx->eventBus()) {
             const auto clear = [this](const QVariantMap&) { m_undo.clear(); };
@@ -181,6 +207,70 @@ private:
         if (after.isNull()) return;
         // push 时 QUndoStack 调一次 redo() → 立即应用到显示。
         m_undo.push(new TransformCommand(m_edit, before, std::move(after), title));
+    }
+
+    // 无损 JPEG 旋转：jpegtran 输出临时文件 → QSaveFile 原子替换原文件 →
+    // 重载文档。-trim 裁掉无法无损变换的边缘残块；-copy all 保留元数据。
+    void onLosslessRotate(int degrees) {
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (!doc || !doc->isOpen()) {
+            qWarning("geometry: lossless 无打开文档");
+            return;
+        }
+        const QString path = doc->currentPath();
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        if (suffix != QLatin1String("jpg") && suffix != QLatin1String("jpeg")) {
+            qWarning("geometry: lossless 非 JPEG: %s", qPrintable(path));
+            return;
+        }
+
+        const QString tmpOut = path + QStringLiteral(".jt-tmp");
+        QProcess proc;
+        proc.start(jpegtranPath(),
+                   {QStringLiteral("-rotate"), QString::number(degrees),
+                    QStringLiteral("-trim"), QStringLiteral("-copy"), QStringLiteral("all"),
+                    QStringLiteral("-optimize"),
+                    QStringLiteral("-outfile"), QDir::toNativeSeparators(tmpOut),
+                    QDir::toNativeSeparators(path)});
+        const bool ok = proc.waitForFinished(15000)
+                        && proc.exitStatus() == QProcess::NormalExit
+                        && proc.exitCode() == 0;
+        if (!ok) {
+            qWarning("geometry: jpegtran 失败 state=%d exit=%d err=%s stderr=%s",
+                     int(proc.state()), proc.exitCode(),
+                     qPrintable(proc.errorString()),
+                     proc.readAllStandardError().constData());
+        }
+        QByteArray rotated;
+        if (ok) {
+            QFile in(tmpOut);
+            if (in.open(QIODevice::ReadOnly)) rotated = in.readAll();
+        }
+        QFile::remove(tmpOut);
+        if (rotated.isEmpty()) {
+            if (ok) qWarning("geometry: lossless 临时输出读取失败: %s", qPrintable(tmpOut));
+            return;
+        }
+
+        QSaveFile out(path);
+        if (!out.open(QIODevice::WriteOnly)) {
+            qWarning("geometry: lossless 目标打不开: %s", qPrintable(out.errorString()));
+            return;
+        }
+        if (out.write(rotated) != rotated.size()) {
+            out.cancelWriting();
+            qWarning("geometry: lossless 写入不完整");
+            return;
+        }
+        if (!out.commit()) {
+            qWarning("geometry: lossless 提交失败: %s", qPrintable(out.errorString()));
+            return;
+        }
+
+        m_undo.clear();        // 文件本体已变，旧前后图快照失效
+        doc->invalidate(path); // 丢弃按路径缓存的陈旧帧
+        doc->close();
+        doc->open(path);       // 强制重解码新像素
     }
 
     void onRotateArbitrary() {

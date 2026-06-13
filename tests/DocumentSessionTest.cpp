@@ -29,6 +29,8 @@ class DocumentSessionTest : public QObject {
 private slots:
     void asyncOpenEmitsLoadingThenOpened();
     void prefetchedOpenHitsCacheNoLoading();
+    void invalidateDropsStaleFrameAfterFileRewrite();
+    void invalidateDropsInFlightDecode();
 };
 
 void DocumentSessionTest::asyncOpenEmitsLoadingThenOpened() {
@@ -78,4 +80,75 @@ int main(int argc, char** argv) {
     DocumentSessionTest tc;
     return QTest::qExec(&tc, argc, argv);
 }
+// P11 切片 4 回归：文件被外部/工具重写后，invalidate 必须丢弃陈旧缓存帧，
+// close+open 后解码出新像素（FrameCache 仅按路径作键）。
+void DocumentSessionTest::invalidateDropsStaleFrameAfterFileRewrite() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = dir.absoluteFilePath(QStringLiteral("c.png"));
+    {
+        QImage red(8, 8, QImage::Format_RGB32);
+        red.fill(QColor(200, 0, 0));
+        QVERIFY(red.save(path, "PNG"));
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+
+    QVERIFY(doc->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().pixelColor(4, 4), QColor(200, 0, 0));
+
+    // 文件被重写为蓝色。
+    {
+        QImage blue(8, 8, QImage::Format_RGB32);
+        blue.fill(QColor(0, 0, 200));
+        QVERIFY(blue.save(path, "PNG"));
+    }
+
+    doc->invalidate(path);
+    doc->close();
+    QVERIFY(doc->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().pixelColor(4, 4), QColor(0, 0, 200));
+}
+
+// 回归（Codex review P2）：解码仍在飞行时 invalidate——旧字节解出的结果必须
+// 按代丢弃，不得回填缓存或覆盖重读后的新帧。
+void DocumentSessionTest::invalidateDropsInFlightDecode() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = dir.absoluteFilePath(QStringLiteral("race.png"));
+    {
+        QImage red(64, 64, QImage::Format_RGB32);
+        red.fill(QColor(200, 0, 0));
+        QVERIFY(red.save(path, "PNG"));
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocTest"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+
+    // 发起解码后立刻重写文件并 invalidate + 重开：飞行中的旧解码（可能读到
+    // 红色旧字节）必须被丢弃，最终帧只能是蓝色。
+    QVERIFY(doc->open(path));
+    {
+        QImage blue(64, 64, QImage::Format_RGB32);
+        blue.fill(QColor(0, 0, 200));
+        QVERIFY(blue.save(path, "PNG"));
+    }
+    doc->invalidate(path);
+    doc->close();
+    QVERIFY(doc->open(path));
+
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().pixelColor(32, 32), QColor(0, 0, 200));
+    // 静置片刻：若旧飞行结果迟到且未被代际丢弃，会把当前帧改回红色。
+    QTest::qWait(300);
+    QCOMPARE(doc->currentImage().pixelColor(32, 32), QColor(0, 0, 200));
+}
+
 #include "DocumentSessionTest.moc"

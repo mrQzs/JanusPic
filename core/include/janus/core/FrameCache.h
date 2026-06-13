@@ -37,6 +37,11 @@ public:
         m_cache.insert(path, new QImage(img), costKb);
     }
 
+    void remove(const QString& path) {
+        QMutexLocker lock(&m_mutex);
+        m_cache.remove(path);
+    }
+
     void clear() {
         QMutexLocker lock(&m_mutex);
         m_cache.clear();

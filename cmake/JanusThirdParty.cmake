@@ -236,3 +236,18 @@ else()
     message(STATUS "JanusPic: Breakpad not found under ${_breakpad_root} — crash dumps disabled.")
     set(JANUS_HAS_BREAKPAD OFF)
 endif()
+
+# ---------------------------------------------------------------------------
+# jpegtran（libjpeg-turbo 命令行工具）：P11 切片 4 无损 JPEG 旋转。
+# 工具级依赖（QProcess 调用），不参与链接；随 geometry 插件部署到 exe 目录。
+set(_jpegtran_root "${JANUS_3RDPARTY_DIR}/libjpeg-turbo")
+if(EXISTS "${_jpegtran_root}/bin/jpegtran.exe")
+    set(JANUS_JPEGTRAN_FILES
+        "${_jpegtran_root}/bin/jpegtran.exe"
+        "${_jpegtran_root}/bin/jpeg62.dll")
+    message(STATUS "JanusPic: jpegtran -> ${_jpegtran_root}/bin（无损 JPEG 旋转启用）")
+    set(JANUS_HAS_JPEGTRAN ON)
+else()
+    message(STATUS "JanusPic: jpegtran not found under ${_jpegtran_root} — 无损 JPEG 旋转禁用。")
+    set(JANUS_HAS_JPEGTRAN OFF)
+endif()

@@ -24,6 +24,10 @@ public:
 
     // 运行时调整预读缓存预算（总字节 / 单帧上限字节）。追加式保持 ABI。
     virtual void    setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) = 0;
+
+    // --- ABI：新虚函数仅允许追加在末尾 ---
+    // 丢弃某路径的缓存帧（文件被重写/外部修改后调用；之后 close+open 强制重解码）。
+    virtual void    invalidate(const QString& filePath) = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.

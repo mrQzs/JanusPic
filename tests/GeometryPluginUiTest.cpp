@@ -8,6 +8,7 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
@@ -60,6 +61,7 @@ class GeometryPluginUiTest : public QObject {
 private slots:
     void rotateFlipUndoRedoRoundTrip();
     void cropViaRubberBandAppliesWithUndo();
+    void losslessJpegRotateRewritesFile();
 };
 
 void GeometryPluginUiTest::rotateFlipUndoRedoRoundTrip() {
@@ -193,6 +195,58 @@ void GeometryPluginUiTest::cropViaRubberBandAppliesWithUndo() {
 
     undoAct->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(64, 48), 5000);
+}
+
+// P11 切片 4：无损 JPEG 旋转（jpegtran，文件级）。源文件被原子替换为旋转后
+// 的 JPEG（尺寸换边），文档自动重载。jpegtran.exe 随 geometry 插件部署。
+void GeometryPluginUiTest::losslessJpegRotateRewritesFile() {
+    // jpegtran 是可选依赖（CMake JANUS_HAS_JPEGTRAN）：未部署的构建跳过本用例。
+    if (!QFile::exists(QDir(QCoreApplication::applicationDirPath())
+                           .absoluteFilePath(QStringLiteral("jpegtran.exe"))))
+        QSKIP("jpegtran 未部署（可选依赖），跳过无损旋转用例");
+
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString jpg = dir.absoluteFilePath(QStringLiteral("photo.jpg"));
+    {
+        QImage img(64, 48, QImage::Format_RGB32);
+        img.fill(QColor(180, 90, 40));
+        QVERIFY(img.save(jpg, "JPEG"));
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("GeometryPluginUiLossless"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(jpg));
+    QVERIFY(ctx.document()->open(jpg));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* losslessAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (losslessAct = findPluginActionByText(
+             &window, QStringLiteral("无损旋转 JPEG 90°"))) != nullptr, 5000);
+    losslessAct->trigger();
+
+    // 文件本体被无损旋转：磁盘上的 JPEG 尺寸换边，文档重载后显示图同步。
+    QTRY_COMPARE_WITH_TIMEOUT(QImage(jpg).size(), QSize(48, 64), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(48, 64), 10000);
 }
 
 int main(int argc, char** argv) {
