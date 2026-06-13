@@ -223,7 +223,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 100 个插件分 **Tier 0~7** 八档，由易到难。本节按档位概述；完整逐项清单见[附录 A.1](#a1-插件完整清单p01p100)。各插件详细功能描述见需求基线文档 `日常看图软件_v2_插件化架构.md` §4。
 
-> **当前状态**：示例插件 `sample-hello` 已被首个真实插件 **P01 排序与筛选**（`plugins/sorting`）取代。**Tier 0 全部 10 项（P01–P10）已完成**（✅）；Tier 1 已落地 **P11 几何变换 / P12 缩放尺寸 / P13 调色 / P14 自动色彩增强 / P15 马赛克涂抹**（✅，含 8 个真实插件 sorting/favorites/keybindings/geometry/resize/color-adjust/auto-enhance/mosaic）；P16–P33 及 Tier 2~7 未开始（📋）。逐项见 §7.2。
+> **当前状态**：示例插件 `sample-hello` 已被首个真实插件 **P01 排序与筛选**（`plugins/sorting`）取代。**Tier 0 全部 10 项（P01–P10）已完成**（✅）；Tier 1 已落地 **P11–P16**（几何变换 / 缩放 / 调色 / 自动增强 / 马赛克 / 水印，✅，含 9 个真实插件 sorting/favorites/keybindings/geometry/resize/color-adjust/auto-enhance/mosaic/watermark）；P17–P33 及 Tier 2~7 未开始（📋）。逐项见 §7.2。
 
 | Tier | 主题 | 项数 | 单项工作量 | 代表插件 | 优先项 |
 |------|------|------|-----------|----------|--------|
@@ -343,6 +343,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 18 — P13 调色 (Tier 1) | ColorAdjustEngine（LUT 管线：亮度/对比度/Gamma/色温/色调/阴影高光 + Rec.601 饱和度混合；⚠️ 16-bit 源精度缓冲依赖内核 PrecisionImageBuffer 暂为 8-bit 路径）+ color-adjust 插件（第六个真实插件：8 滑杆面板 + 200ms 防抖缩略预览 + 一键复位 + 预设保存/应用 + 分通道直方图实时刷新） | ✅ |
 | 切片 19 — P14 自动色彩增强 (Tier 1) | AutoEnhanceEngine（灰世界白平衡纯 Qt 恒可用 / Retinex 单尺度 log 域 / CLAHE LAB-L 限制对比度均衡，后两者依赖 OpenCV）+ auto-enhance 插件（第七个真实插件：三策略命令按可用性注册）+ SDK IAutoEnhanceService 供批处理调用 | ✅ |
 | 切片 20 — P15 马赛克涂抹 (Tier 1) | MosaicEngine（像素块/高斯模糊/黑块，strength 钳制防溢出）+ mosaic 插件（第八个真实插件：矩形框选一次性应用三风格 + QUndoStack）+ IImageEditUiService 圈选原语泛化为 beginRegionSelection（裁剪/马赛克共用）；⚠️ 画笔涂抹/人脸自动定位为后续 | ✅ |
+| 切片 21 — P16 文字/图片水印 (Tier 1) | WatermarkEngine（九宫格定位 + 偏移/不透明度/平铺相位 + 文字描边阴影）+ watermark 插件（第九个真实插件：文字水印对话框 + 实时预览）+ SDK IWatermarkService（图片/文字，批处理复用）；SDK 公开链接 Qt6::Gui 补齐服务头依赖；⚠️ 图片水印源/模板保存为后续 | ✅ |
 
 ### 7.3 已确认的技术决策与待补能力
 
