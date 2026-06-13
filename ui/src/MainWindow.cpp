@@ -202,8 +202,8 @@ public:
         return true;
     }
 
-    bool beginCropSelection(double aspectRatio,
-                            std::function<void(const QRect&)> done) override {
+    bool beginRegionSelection(double aspectRatio,
+                              std::function<void(const QRect&)> done) override {
         if (!m_window || !m_window->m_view || !done) return false;
         auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
         if (!doc || !doc->isOpen()) return false;

@@ -289,6 +289,14 @@ target_link_libraries(tAutoEnhancePluginUi PRIVATE
 add_dependencies(tAutoEnhancePluginUi auto-enhance)
 add_test(NAME AutoEnhancePluginUi COMMAND tAutoEnhancePluginUi)
 
+# P15 马赛克插件端到端：装载真实插件 DLL，框选黑块 + 撤销。
+add_executable(tMosaicPluginUi MosaicPluginUiTest.cpp)
+target_link_libraries(tMosaicPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tMosaicPluginUi mosaic)
+add_test(NAME MosaicPluginUi COMMAND tMosaicPluginUi)
+
 # P15 MosaicEngine：插件私有纯函数，直接编译源文件（像素块/高斯/黑块）。
 add_executable(tMosaicEngine
     MosaicEngineTest.cpp
@@ -508,5 +516,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

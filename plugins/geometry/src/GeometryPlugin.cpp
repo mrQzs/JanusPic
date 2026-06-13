@@ -175,7 +175,7 @@ private:
         cmd.anchor  = QStringLiteral("main_menu/plugins");
         cmd.trigger = [this, aspect]() {
             if (!m_edit) return;
-            m_edit->beginCropSelection(aspect, [this](const QRect& rect) {
+            m_edit->beginRegionSelection(aspect, [this](const QRect& rect) {
                 if (!rect.isValid()) return;   // Esc 取消
                 applyTransform(QStringLiteral("裁剪"), [rect](const QImage& img) {
                     return geometry::crop(img, rect);
