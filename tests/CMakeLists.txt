@@ -329,6 +329,38 @@ target_link_libraries(tRedEyePluginUi PRIVATE
 add_dependencies(tRedEyePluginUi redeye)
 add_test(NAME RedEyePluginUi COMMAND tRedEyePluginUi)
 
+# P21 MagnifierWidget：浮窗渲染（in-process 编译，含 moc）。
+add_executable(tMagnifierWidget
+    MagnifierWidgetTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/magnifier/src/MagnifierWidget.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/magnifier/src/MagnifierWidget.h
+    ${CMAKE_SOURCE_DIR}/plugins/magnifier/src/MagnifierEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/magnifier/src/MagnifierEngine.h
+)
+target_include_directories(tMagnifierWidget PRIVATE ${CMAKE_SOURCE_DIR}/plugins/magnifier/src)
+target_link_libraries(tMagnifierWidget PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME MagnifierWidget COMMAND tMagnifierWidget)
+
+# P21 放大镜插件端到端：装载真实插件 DLL，开关 + 按住左键弹浮窗。
+add_executable(tMagnifierPluginUi MagnifierPluginUiTest.cpp)
+target_link_libraries(tMagnifierPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tMagnifierPluginUi magnifier)
+add_test(NAME MagnifierPluginUi COMMAND tMagnifierPluginUi)
+
+# P21 MagnifierEngine：放大镜渲染（逆向采样 + 圆/方），插件私有，直接编译源文件。
+add_executable(tMagnifierEngine
+    MagnifierEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/magnifier/src/MagnifierEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/magnifier/src/MagnifierEngine.h
+)
+target_include_directories(tMagnifierEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/magnifier/src)
+target_link_libraries(tMagnifierEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME MagnifierEngine COMMAND tMagnifierEngine)
+set_tests_properties(MagnifierEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P20 RedEyeEngine：红眼修正（HSV 红检测 + 圆形区域），插件私有，直接编译源文件。
 add_executable(tRedEyeEngine
     RedEyeEngineTest.cpp
@@ -616,5 +648,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
