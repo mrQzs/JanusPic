@@ -297,6 +297,18 @@ target_link_libraries(tMosaicPluginUi PRIVATE
 add_dependencies(tMosaicPluginUi mosaic)
 add_test(NAME MosaicPluginUi COMMAND tMosaicPluginUi)
 
+# P16 WatermarkEngine：插件私有纯函数，直接编译源文件（九宫格/不透明度/平铺/文字）。
+add_executable(tWatermarkEngine
+    WatermarkEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/watermark/src/WatermarkEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/watermark/src/WatermarkEngine.h
+)
+target_include_directories(tWatermarkEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/watermark/src)
+target_link_libraries(tWatermarkEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME WatermarkEngine COMMAND tWatermarkEngine)
+set_tests_properties(WatermarkEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P15 MosaicEngine：插件私有纯函数，直接编译源文件（像素块/高斯/黑块）。
 add_executable(tMosaicEngine
     MosaicEngineTest.cpp
