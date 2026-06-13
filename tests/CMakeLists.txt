@@ -281,6 +281,35 @@ target_include_directories(tHistogramWidget PRIVATE ${CMAKE_SOURCE_DIR}/plugins/
 target_link_libraries(tHistogramWidget PRIVATE Qt6::Widgets Qt6::Test)
 add_test(NAME HistogramWidget COMMAND tHistogramWidget)
 
+# P14 自动增强插件端到端：装载真实插件 DLL，IAutoEnhanceService + 灰世界中和。
+add_executable(tAutoEnhancePluginUi AutoEnhancePluginUiTest.cpp)
+target_link_libraries(tAutoEnhancePluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tAutoEnhancePluginUi auto-enhance)
+add_test(NAME AutoEnhancePluginUi COMMAND tAutoEnhancePluginUi)
+
+# P14 AutoEnhanceEngine：插件私有纯函数，直接编译源文件（灰世界/Retinex/CLAHE）。
+add_executable(tAutoEnhanceEngine
+    AutoEnhanceEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/auto-enhance/src/AutoEnhanceEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/auto-enhance/src/AutoEnhanceEngine.h
+)
+target_include_directories(tAutoEnhanceEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/auto-enhance/src)
+target_link_libraries(tAutoEnhanceEngine PRIVATE Qt6::Gui Qt6::Test)
+if(JANUS_HAS_OPENCV)
+    target_compile_definitions(tAutoEnhanceEngine PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
+    target_link_libraries(tAutoEnhanceEngine PRIVATE ${JANUS_OPENCV_LIBS})
+endif()
+add_test(NAME AutoEnhanceEngine COMMAND tAutoEnhanceEngine)
+if(JANUS_HAS_OPENCV)
+    set_tests_properties(AutoEnhanceEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+else()
+    set_tests_properties(AutoEnhanceEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
 # P13 切片 3：Histogram 分通道直方图（纯函数）。
 add_executable(tHistogram
     HistogramTest.cpp
@@ -467,5 +496,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
