@@ -223,7 +223,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 100 个插件分 **Tier 0~7** 八档，由易到难。本节按档位概述；完整逐项清单见[附录 A.1](#a1-插件完整清单p01p100)。各插件详细功能描述见需求基线文档 `日常看图软件_v2_插件化架构.md` §4。
 
-> **当前状态**：示例插件 `sample-hello` 已被首个真实插件 **P01 排序与筛选**（`plugins/sorting`）取代。**Tier 0 全部 10 项（P01–P10）已完成**（✅）；Tier 1 已落地 **P11 几何变换 / P12 缩放尺寸 / P13 调色**（✅，含 6 个真实插件 sorting/favorites/keybindings/geometry/resize/color-adjust）；P14–P33 及 Tier 2~7 未开始（📋）。逐项见 §7.2。
+> **当前状态**：示例插件 `sample-hello` 已被首个真实插件 **P01 排序与筛选**（`plugins/sorting`）取代。**Tier 0 全部 10 项（P01–P10）已完成**（✅）；Tier 1 已落地 **P11 几何变换 / P12 缩放尺寸 / P13 调色 / P14 自动色彩增强**（✅，含 7 个真实插件 sorting/favorites/keybindings/geometry/resize/color-adjust/auto-enhance）；P15–P33 及 Tier 2~7 未开始（📋）。逐项见 §7.2。
 
 | Tier | 主题 | 项数 | 单项工作量 | 代表插件 | 优先项 |
 |------|------|------|-----------|----------|--------|
@@ -341,6 +341,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 16 — P11 几何变换 (Tier 1) | 切片 1：GeometryEngine 纯函数引擎（90°系/翻转/裁剪/OpenCV Lanczos 任意角，无 OpenCV 降级）✅；切片 2：IImageEditUiService + geometry 插件（第四个真实插件：6 变换命令 + QUndoStack 撤销/重做，编辑后保存链路自动生效）✅；切片 3：交互式裁剪（Rubber Band 圈选 + 自由/1:1/4:3/16:9 比例锁定 + Esc 取消 + 旋转态逆映射）✅；切片 4：jpegtran 无损 JPEG 旋转（ADR-011：libjpeg-turbo 3.1.4.1 可选工具依赖，3rdparty 本机放置 + CMake 探测 + QSKIP 降级；文件级原子替换 + 文档缓存代际失效）✅ | ✅ |
 | 切片 17 — P12 缩放尺寸 (Tier 1) | ResizeEngine（最近邻/双线性/双三次/Lanczos4，预乘 alpha 防透明边晕染，无 OpenCV 降级；Mitchell 核 OpenCV 无内置实现暂缓）+ resize 插件（第五个真实插件：缩放对话框 像素宽高/纵横比锁定/算法选择/DPI/实时预览 + 防陈旧应用守卫；SDK 新增 IResizeService 供批量插件调用） | ✅ |
 | 切片 18 — P13 调色 (Tier 1) | ColorAdjustEngine（LUT 管线：亮度/对比度/Gamma/色温/色调/阴影高光 + Rec.601 饱和度混合；⚠️ 16-bit 源精度缓冲依赖内核 PrecisionImageBuffer 暂为 8-bit 路径）+ color-adjust 插件（第六个真实插件：8 滑杆面板 + 200ms 防抖缩略预览 + 一键复位 + 预设保存/应用 + 分通道直方图实时刷新） | ✅ |
+| 切片 19 — P14 自动色彩增强 (Tier 1) | AutoEnhanceEngine（灰世界白平衡纯 Qt 恒可用 / Retinex 单尺度 log 域 / CLAHE LAB-L 限制对比度均衡，后两者依赖 OpenCV）+ auto-enhance 插件（第七个真实插件：三策略命令按可用性注册）+ SDK IAutoEnhanceService 供批处理调用 | ✅ |
 
 ### 7.3 已确认的技术决策与待补能力
 
