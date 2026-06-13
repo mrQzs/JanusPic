@@ -7,6 +7,10 @@ janus_add_plugin(color-adjust
         src/ColorAdjustEngine.h
         src/ColorAdjustDialog.cpp
         src/ColorAdjustDialog.h
+        src/Histogram.cpp
+        src/Histogram.h
+        src/HistogramWidget.cpp
+        src/HistogramWidget.h
     LINKS
         Qt6::Core
         Qt6::Widgets

@@ -1,5 +1,7 @@
 #include "ColorAdjustDialog.h"
 
+#include "HistogramWidget.h"
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -78,6 +80,10 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_preview->setAlignment(Qt::AlignCenter);
     m_preview->setFrameShape(QFrame::StyledPanel);
     layout->addWidget(m_preview);
+
+    m_histogram = new HistogramWidget(this);
+    m_histogram->setObjectName(QStringLiteral("caHistogram"));
+    layout->addWidget(m_histogram);
 
     auto* presetRow = new QHBoxLayout;
     m_presets = new QComboBox(this);
@@ -192,7 +198,10 @@ void ColorAdjustDialog::schedulePreview() {
 void ColorAdjustDialog::updatePreview() {
     if (m_previewBase.isNull() || !m_preview) return;
     const QImage shown = color_adjust::apply(m_previewBase, params());
-    if (!shown.isNull()) m_preview->setPixmap(QPixmap::fromImage(shown));
+    if (!shown.isNull()) {
+        m_preview->setPixmap(QPixmap::fromImage(shown));
+        if (m_histogram) m_histogram->setImage(shown);   // 直方图随调色实时刷新
+    }
 }
 
 void ColorAdjustDialog::reloadPresets() {

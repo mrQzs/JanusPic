@@ -107,6 +107,24 @@ void ColorAdjustPluginUiTest::dialogAppliesAdjustmentAndResetIsNoop() {
     auto* brightness = dlg->findChild<QSlider*>(QStringLiteral("caBrightness"));
     QVERIFY(brightness);
     QVERIFY(dlg->findChild<QComboBox*>(QStringLiteral("caPresets")));
+
+    // P13 切片 3：直方图控件存在且实际绘制（跨 DLL 边界无法按类型 findChild，
+    // 故按 objectName 取 QWidget 并渲染，断言画出了非背景的柱条 = setImage 已喂入
+    // 真实直方图；直方图计算正确性由 tHistogram / tHistogramWidget 覆盖）。
+    auto* hist = dlg->findChild<QWidget*>(QStringLiteral("caHistogram"));
+    QVERIFY2(hist, "调色面板缺少直方图控件");
+    QTRY_VERIFY_WITH_TIMEOUT(hist->width() > 0 && hist->height() > 0, 2000);
+    QTest::qWait(250);   // 等防抖刷新
+    QImage shot(hist->size(), QImage::Format_ARGB32);
+    shot.fill(Qt::transparent);
+    hist->render(&shot);
+    bool painted = false;
+    for (int y = 0; y < shot.height() && !painted; ++y)
+        for (int x = 0; x < shot.width(); ++x)
+            if (shot.pixelColor(x, y) != QColor(24, 24, 24)
+                && shot.pixelColor(x, y).alpha() > 0) { painted = true; break; }
+    QVERIFY2(painted, "直方图控件未绘制任何柱条");
+
     brightness->setValue(40);
     auto* buttons = dlg->findChild<QDialogButtonBox*>();
     QVERIFY(buttons);

@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QImage>
 
+class HistogramWidget;
 class QComboBox;
 class QLabel;
 class QSlider;
@@ -45,6 +46,7 @@ private:
     QSlider* m_shadows     = nullptr;
     QSlider* m_highlights  = nullptr;
     QLabel*  m_preview     = nullptr;
+    HistogramWidget* m_histogram = nullptr;   // P13 切片 3：实时分通道直方图
     QComboBox* m_presets   = nullptr;
     QTimer*  m_debounce    = nullptr;
 

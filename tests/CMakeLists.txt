@@ -269,6 +269,30 @@ target_link_libraries(tColorAdjustPluginUi PRIVATE
 add_dependencies(tColorAdjustPluginUi color-adjust)
 add_test(NAME ColorAdjustPluginUi COMMAND tColorAdjustPluginUi)
 
+# P13 切片 3：HistogramWidget 显示控件（in-process 编译，含 moc）。
+add_executable(tHistogramWidget
+    HistogramWidgetTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/HistogramWidget.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/HistogramWidget.h
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/Histogram.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/Histogram.h
+)
+target_include_directories(tHistogramWidget PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
+target_link_libraries(tHistogramWidget PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME HistogramWidget COMMAND tHistogramWidget)
+
+# P13 切片 3：Histogram 分通道直方图（纯函数）。
+add_executable(tHistogram
+    HistogramTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/Histogram.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/Histogram.h
+)
+target_include_directories(tHistogram PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
+target_link_libraries(tHistogram PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME Histogram COMMAND tHistogram)
+set_tests_properties(Histogram PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P13 ColorAdjustEngine：插件私有纯函数，直接编译源文件（LUT 调色管线）。
 add_executable(tColorAdjustEngine
     ColorAdjustEngineTest.cpp
@@ -443,5 +467,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
