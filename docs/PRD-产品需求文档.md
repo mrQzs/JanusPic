@@ -344,6 +344,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 19 — P14 自动色彩增强 (Tier 1) | AutoEnhanceEngine（灰世界白平衡纯 Qt 恒可用 / Retinex 单尺度 log 域 / CLAHE LAB-L 限制对比度均衡，后两者依赖 OpenCV）+ auto-enhance 插件（第七个真实插件：三策略命令按可用性注册）+ SDK IAutoEnhanceService 供批处理调用 | ✅ |
 | 切片 20 — P15 马赛克涂抹 (Tier 1) | MosaicEngine（像素块/高斯模糊/黑块，strength 钳制防溢出）+ mosaic 插件（第八个真实插件：矩形框选一次性应用三风格 + QUndoStack）+ IImageEditUiService 圈选原语泛化为 beginRegionSelection（裁剪/马赛克共用）；⚠️ 画笔涂抹/人脸自动定位为后续 | ✅ |
 | 切片 21 — P16 文字/图片水印 (Tier 1) | WatermarkEngine（九宫格定位 + 偏移/不透明度/平铺相位 + 文字描边阴影）+ watermark 插件（第九个真实插件：文字水印对话框 + 实时预览）+ SDK IWatermarkService（图片/文字，批处理复用）；SDK 公开链接 Qt6::Gui 补齐服务头依赖；⚠️ 图片水印源/模板保存为后续 | ✅ |
+| 切片 22 — P17 画笔标注 (Tier 1) | 切片 1：AnnotationDoc 矢量模型（6 类标注 + 增删改/平移/z-order/形状感知命中/扁平化渲染）✅；切片 2：annotation 插件（ImageView 交互绘制/选移删 + 颜色线宽透明度面板 + 导出带标注 PNG）📋 | 🚧 |
 
 ### 7.3 已确认的技术决策与待补能力
 
