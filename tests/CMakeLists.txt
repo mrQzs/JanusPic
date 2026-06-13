@@ -305,6 +305,18 @@ target_link_libraries(tWatermarkPluginUi PRIVATE
 add_dependencies(tWatermarkPluginUi watermark)
 add_test(NAME WatermarkPluginUi COMMAND tWatermarkPluginUi)
 
+# P17 标注文档：插件私有矢量模型 + 扁平化渲染，直接编译源文件。
+add_executable(tAnnotationDoc
+    AnnotationDocTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.h
+)
+target_include_directories(tAnnotationDoc PRIVATE ${CMAKE_SOURCE_DIR}/plugins/annotation/src)
+target_link_libraries(tAnnotationDoc PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME AnnotationDoc COMMAND tAnnotationDoc)
+set_tests_properties(AnnotationDoc PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P16 WatermarkEngine：插件私有纯函数，直接编译源文件（九宫格/不透明度/平铺/文字）。
 add_executable(tWatermarkEngine
     WatermarkEngineTest.cpp
