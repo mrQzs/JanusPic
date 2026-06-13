@@ -261,6 +261,18 @@ target_link_libraries(tResizePluginUi PRIVATE
 add_dependencies(tResizePluginUi resize)
 add_test(NAME ResizePluginUi COMMAND tResizePluginUi)
 
+# P13 ColorAdjustEngine：插件私有纯函数，直接编译源文件（LUT 调色管线）。
+add_executable(tColorAdjustEngine
+    ColorAdjustEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.h
+)
+target_include_directories(tColorAdjustEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
+target_link_libraries(tColorAdjustEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME ColorAdjustEngine COMMAND tColorAdjustEngine)
+set_tests_properties(ColorAdjustEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P08 KeybindingsStore：插件私有类，直接编译其源文件（覆盖/冲突/JSON/预设）。
 add_executable(tKeybindingsStore
     KeybindingsStoreTest.cpp
