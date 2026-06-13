@@ -261,6 +261,14 @@ target_link_libraries(tResizePluginUi PRIVATE
 add_dependencies(tResizePluginUi resize)
 add_test(NAME ResizePluginUi COMMAND tResizePluginUi)
 
+# P13 调色插件端到端：装载真实插件 DLL，滑杆 → 确认应用 → 复位 no-op。
+add_executable(tColorAdjustPluginUi ColorAdjustPluginUiTest.cpp)
+target_link_libraries(tColorAdjustPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tColorAdjustPluginUi color-adjust)
+add_test(NAME ColorAdjustPluginUi COMMAND tColorAdjustPluginUi)
+
 # P13 ColorAdjustEngine：插件私有纯函数，直接编译源文件（LUT 调色管线）。
 add_executable(tColorAdjustEngine
     ColorAdjustEngineTest.cpp
@@ -435,5 +443,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

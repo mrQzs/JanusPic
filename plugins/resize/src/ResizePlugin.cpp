@@ -101,6 +101,11 @@ private:
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
         const QImage source = m_edit->currentImage();
         if (source.isNull()) return;
+        // 已隐藏的对话框是 accept/close 后等待 deleteLater 的尸体：丢弃重建。
+        if (m_dialog && !m_dialog->isVisible()) {
+            m_dialog->deleteLater();
+            m_dialog = nullptr;
+        }
         if (m_dialog) {   // 已开着：置前
             m_dialog->raise();
             m_dialog->activateWindow();
