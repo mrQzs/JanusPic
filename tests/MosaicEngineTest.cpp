@@ -1,0 +1,139 @@
+// P15 MosaicEngine：像素块 cell 取均值、黑块填充、高斯模糊降方差、区域外不变、
+// 区域钳制、alpha 保持、退化输入安全。
+
+#include "MosaicEngine.h"
+
+#include <QtTest>
+
+using mosaic::applyRegion;
+using mosaic::Style;
+
+namespace {
+
+// 横向 4 色阶梯（每列均匀），纵向不变。便于断言像素块 cell 均值。
+QImage stairs() {
+    QImage img(4, 4, QImage::Format_ARGB32);
+    const int col[4] = {0, 64, 128, 192};
+    for (int x = 0; x < 4; ++x)
+        for (int y = 0; y < 4; ++y)
+            img.setPixelColor(x, y, QColor(col[x], col[x], col[x]));
+    return img;
+}
+
+double regionVariance(const QImage& img, const QRect& r) {
+    double sum = 0, sum2 = 0;
+    int n = 0;
+    for (int y = r.top(); y <= r.bottom(); ++y)
+        for (int x = r.left(); x <= r.right(); ++x) {
+            const int v = qGray(img.pixel(x, y));
+            sum += v; sum2 += double(v) * v; ++n;
+        }
+    return n ? sum2 / n - (sum / n) * (sum / n) : 0.0;
+}
+
+}  // namespace
+
+class MosaicEngineTest : public QObject {
+    Q_OBJECT
+private slots:
+    void pixelBlockAveragesCells();
+    void blackBlockFillsRegion();
+    void gaussianBlurReducesVariance();
+    void outsideRegionUnchanged();
+    void regionClampedToImage();
+    void alphaPreserved();
+    void degenerateInputsSafe();
+    void hugeStrengthClampedNoOverflow();
+};
+
+void MosaicEngineTest::pixelBlockAveragesCells() {
+    // strength=2 → 2x2 cell。左 cell {0,64}=avg32，右 cell {128,192}=avg160。
+    const QImage out = applyRegion(stairs(), QRect(0, 0, 4, 4), Style::PixelBlock, 2);
+    QCOMPARE(out.size(), QSize(4, 4));
+    QCOMPARE(out.pixelColor(0, 0).red(), 32);
+    QCOMPARE(out.pixelColor(1, 1).red(), 32);
+    QCOMPARE(out.pixelColor(2, 0).red(), 160);
+    QCOMPARE(out.pixelColor(3, 3).red(), 160);
+}
+
+void MosaicEngineTest::blackBlockFillsRegion() {
+    QImage src(8, 8, QImage::Format_ARGB32);
+    src.fill(QColor(200, 100, 50));
+    const QImage out = applyRegion(src, QRect(2, 2, 4, 4), Style::BlackBlock, 1);
+    QCOMPARE(out.pixelColor(3, 3), QColor(0, 0, 0));
+    QCOMPARE(out.pixelColor(5, 5), QColor(0, 0, 0));
+    QCOMPARE(out.pixelColor(0, 0), QColor(200, 100, 50));   // 区域外不变
+}
+
+void MosaicEngineTest::gaussianBlurReducesVariance() {
+    // 棋盘高频区域：模糊后方差应显著下降。
+    QImage src(16, 16, QImage::Format_ARGB32);
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+            src.setPixelColor(x, y, ((x + y) & 1) ? Qt::white : Qt::black);
+    const QRect region(0, 0, 16, 16);
+    const double before = regionVariance(src, region);
+    const QImage out = applyRegion(src, region, Style::GaussianBlur, 3);
+    const double after = regionVariance(out, region);
+    QVERIFY2(after < before * 0.6, "高斯模糊应显著降低区域方差");
+}
+
+void MosaicEngineTest::outsideRegionUnchanged() {
+    QImage src(8, 8, QImage::Format_ARGB32);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+            src.setPixelColor(x, y, QColor(x * 30, y * 30, 100));
+    const QImage out = applyRegion(src, QRect(2, 2, 3, 3), Style::PixelBlock, 2);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+            if (!QRect(2, 2, 3, 3).contains(x, y))
+                QCOMPARE(out.pixelColor(x, y), src.pixelColor(x, y));
+}
+
+void MosaicEngineTest::regionClampedToImage() {
+    QImage src(8, 8, QImage::Format_ARGB32);
+    src.fill(Qt::white);
+    // 越界矩形：只影响交集，不崩溃。
+    const QImage out = applyRegion(src, QRect(6, 6, 100, 100), Style::BlackBlock, 1);
+    QCOMPARE(out.pixelColor(7, 7), QColor(0, 0, 0));
+    QCOMPARE(out.pixelColor(0, 0), QColor(255, 255, 255));
+    QCOMPARE(out.size(), QSize(8, 8));
+}
+
+void MosaicEngineTest::alphaPreserved() {
+    QImage src(8, 8, QImage::Format_ARGB32);
+    src.fill(QColor(120, 120, 120, 88));
+    const QImage out = applyRegion(src, QRect(0, 0, 8, 8), Style::PixelBlock, 4);
+    QCOMPARE(out.pixelColor(4, 4).alpha(), 88);
+}
+
+void MosaicEngineTest::degenerateInputsSafe() {
+    QImage src(8, 8, QImage::Format_ARGB32);
+    src.fill(Qt::white);
+    // 完全界外矩形 → 原样拷贝。
+    QCOMPARE(applyRegion(src, QRect(20, 20, 4, 4), Style::BlackBlock, 1), src);
+    // strength<1 钳制为 1（至少逐像素），不崩溃。
+    QVERIFY(!applyRegion(src, QRect(0, 0, 8, 8), Style::PixelBlock, 0).isNull());
+    QVERIFY(applyRegion(QImage(), QRect(0, 0, 4, 4), Style::BlackBlock, 1).isNull());
+}
+
+// 回归（Codex review P2）：超大 strength 必须钳制到区域尺寸，既不溢出坐标
+// 也不令模糊路径迭代爆炸。像素块超大 → 整区一格 = 区域均值。
+void MosaicEngineTest::hugeStrengthClampedNoOverflow() {
+    const QImage out = applyRegion(stairs(), QRect(0, 0, 4, 4),
+                                   Style::PixelBlock, 1000000000);
+    QCOMPARE(out.size(), QSize(4, 4));
+    // 整区一格：均值 = (0+64+128+192)/4 = 96，全区统一。
+    QCOMPARE(out.pixelColor(0, 0).red(), 96);
+    QCOMPARE(out.pixelColor(3, 3).red(), 96);
+    QCOMPARE(out.pixelColor(1, 2).red(), 96);
+
+    // 模糊路径超大 strength 不挂起（钳制后有界），快速返回有效图。
+    QImage big(32, 32, QImage::Format_ARGB32);
+    big.fill(Qt::white);
+    QVERIFY(!applyRegion(big, QRect(0, 0, 32, 32),
+                         Style::GaussianBlur, 2000000000).isNull());
+}
+
+QTEST_MAIN(MosaicEngineTest)
+#include "MosaicEngineTest.moc"

@@ -289,6 +289,18 @@ target_link_libraries(tAutoEnhancePluginUi PRIVATE
 add_dependencies(tAutoEnhancePluginUi auto-enhance)
 add_test(NAME AutoEnhancePluginUi COMMAND tAutoEnhancePluginUi)
 
+# P15 MosaicEngine：插件私有纯函数，直接编译源文件（像素块/高斯/黑块）。
+add_executable(tMosaicEngine
+    MosaicEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
+)
+target_include_directories(tMosaicEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
+target_link_libraries(tMosaicEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME MosaicEngine COMMAND tMosaicEngine)
+set_tests_properties(MosaicEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P14 AutoEnhanceEngine：插件私有纯函数，直接编译源文件（灰世界/Retinex/CLAHE）。
 add_executable(tAutoEnhanceEngine
     AutoEnhanceEngineTest.cpp
