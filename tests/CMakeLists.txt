@@ -313,6 +313,26 @@ target_link_libraries(tFramePluginUi PRIVATE
 add_dependencies(tFramePluginUi frame)
 add_test(NAME FramePluginUi COMMAND tFramePluginUi)
 
+# P19 滤镜插件端到端：装载真实插件 DLL，IFilterService + 滤镜库对话框灰度化。
+add_executable(tFiltersPluginUi FiltersPluginUiTest.cpp)
+target_link_libraries(tFiltersPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tFiltersPluginUi filters)
+add_test(NAME FiltersPluginUi COMMAND tFiltersPluginUi)
+
+# P19 Lut3D：滤镜库 3D LUT（.cube 解析 + 三线性插值），插件私有，直接编译源文件。
+add_executable(tLut3D
+    Lut3DTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.h
+)
+target_include_directories(tLut3D PRIVATE ${CMAKE_SOURCE_DIR}/plugins/filters/src)
+target_link_libraries(tLut3D PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME Lut3D COMMAND tLut3D)
+set_tests_properties(Lut3D PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P18 FrameEngine：插件私有纯函数，直接编译源文件（四边边框/渐变/caption）。
 add_executable(tFrameEngine
     FrameEngineTest.cpp
@@ -576,5 +596,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

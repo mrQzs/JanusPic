@@ -1,0 +1,176 @@
+// P19 Lut3D：.cube 解析、恒等 LUT 保形、反相 LUT、通道交换、三线性插值、
+// 强度混合、alpha 保持、解析失败安全。
+
+#include "Lut3D.h"
+
+#include <QtTest>
+
+#include <functional>
+
+using filters::Lut3D;
+
+namespace {
+
+// 生成 size^3 的 .cube 文本；f(r,g,b) 各取 0..1 输入返回输出 (R,G,B)。
+QString makeCube(int size, std::function<void(double, double, double, double&, double&, double&)> f) {
+    QString out = QStringLiteral("# test cube\nLUT_3D_SIZE %1\n").arg(size);
+    for (int b = 0; b < size; ++b)
+        for (int g = 0; g < size; ++g)
+            for (int r = 0; r < size; ++r) {
+                const double ri = double(r) / (size - 1);
+                const double gi = double(g) / (size - 1);
+                const double bi = double(b) / (size - 1);
+                double oR, oG, oB;
+                f(ri, gi, bi, oR, oG, oB);
+                out += QStringLiteral("%1 %2 %3\n")
+                           .arg(oR, 0, 'f', 6).arg(oG, 0, 'f', 6).arg(oB, 0, 'f', 6);
+            }
+    return out;
+}
+
+QImage solid(int w, int h, QColor c) {
+    QImage img(w, h, QImage::Format_ARGB32);
+    img.fill(c);
+    return img;
+}
+
+}  // namespace
+
+class Lut3DTest : public QObject {
+    Q_OBJECT
+private slots:
+    void parsesCubeSize();
+    void identityPreservesColors();
+    void invertLut();
+    void channelSwapRGtoGR();
+    void trilinearInterpolatesBetweenNodes();
+    void strengthBlends();
+    void alphaPreserved();
+    void invalidCubeFailsSafely();
+    void oversizedLutRejected();
+    void zeroStrengthReturnsSourceUnchanged();
+};
+
+void Lut3DTest::parsesCubeSize() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                               double& oR, double& oG, double& oB) {
+        oR = r; oG = g; oB = b;
+    })));
+    QVERIFY(lut.isValid());
+    QCOMPARE(lut.size(), 2);
+}
+
+void Lut3DTest::identityPreservesColors() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(17, [](double r, double g, double b,
+                                                double& oR, double& oG, double& oB) {
+        oR = r; oG = g; oB = b;
+    })));
+    const QImage out = lut.apply(solid(8, 8, QColor(123, 200, 60)), 1.0);
+    const QColor c = out.pixelColor(4, 4);
+    QVERIFY(qAbs(c.red() - 123)   <= 1);
+    QVERIFY(qAbs(c.green() - 200) <= 1);
+    QVERIFY(qAbs(c.blue() - 60)   <= 1);
+}
+
+void Lut3DTest::invertLut() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                               double& oR, double& oG, double& oB) {
+        oR = 1.0 - r; oG = 1.0 - g; oB = 1.0 - b;
+    })));
+    const QColor c = lut.apply(solid(4, 4, QColor(200, 50, 10)), 1.0).pixelColor(1, 1);
+    QVERIFY(qAbs(c.red() - 55)   <= 1);   // 255-200
+    QVERIFY(qAbs(c.green() - 205) <= 1);  // 255-50
+    QVERIFY(qAbs(c.blue() - 245)  <= 1);  // 255-10
+}
+
+void Lut3DTest::channelSwapRGtoGR() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                               double& oR, double& oG, double& oB) {
+        oR = g; oG = r; oB = b;   // 交换 R/G
+    })));
+    const QColor c = lut.apply(solid(4, 4, QColor(200, 40, 90)), 1.0).pixelColor(1, 1);
+    QVERIFY(qAbs(c.red() - 40)   <= 1);
+    QVERIFY(qAbs(c.green() - 200) <= 1);
+    QVERIFY(qAbs(c.blue() - 90)   <= 1);
+}
+
+void Lut3DTest::trilinearInterpolatesBetweenNodes() {
+    // size=2 的反相 LUT：中间灰输入应插值到中间灰输出（无台阶）。
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                               double& oR, double& oG, double& oB) {
+        oR = 1.0 - r; oG = 1.0 - g; oB = 1.0 - b;
+    })));
+    const QColor c = lut.apply(solid(4, 4, QColor(128, 128, 128)), 1.0).pixelColor(1, 1);
+    QVERIFY2(qAbs(c.red() - 127) <= 2, "三线性插值应得到约 255-128=127");
+}
+
+void Lut3DTest::strengthBlends() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                               double& oR, double& oG, double& oB) {
+        oR = 1.0 - r; oG = 1.0 - g; oB = 1.0 - b;   // 反相
+    })));
+    const QImage src = solid(4, 4, QColor(200, 50, 10));
+    // strength 0 → 原图。
+    QCOMPARE(lut.apply(src, 0.0).pixelColor(1, 1), QColor(200, 50, 10));
+    // strength 0.5 → 原(200)与反相(55)的中点 ≈ 127。
+    const QColor mid = lut.apply(src, 0.5).pixelColor(1, 1);
+    QVERIFY(qAbs(mid.red() - 127) <= 2);
+}
+
+void Lut3DTest::alphaPreserved() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                               double& oR, double& oG, double& oB) {
+        oR = 1.0 - r; oG = 1.0 - g; oB = 1.0 - b;
+    })));
+    QImage src = solid(4, 4, QColor(200, 50, 10, 123));
+    QCOMPARE(lut.apply(src, 1.0).pixelColor(1, 1).alpha(), 123);
+}
+
+void Lut3DTest::invalidCubeFailsSafely() {
+    Lut3D lut;
+    QVERIFY(!lut.loadFromCubeText(QStringLiteral("not a cube\nrandom text")));
+    QVERIFY(!lut.isValid());
+    // 无效 LUT apply 返回原图拷贝。
+    const QImage src = solid(4, 4, QColor(10, 20, 30));
+    QCOMPARE(lut.apply(src, 1.0).pixelColor(1, 1), QColor(10, 20, 30));
+    // size 与数据行数不符 → 失败。
+    QVERIFY(!lut.loadFromCubeText(QStringLiteral("LUT_3D_SIZE 2\n0 0 0\n1 1 1\n")));
+}
+
+// 回归（Codex review P2）：超大 LUT_3D_SIZE 导致 size^3*3 溢出 int 可能算成 0，
+// 空数据块不得被误判为有效，apply 也不得越界。
+void Lut3DTest::oversizedLutRejected() {
+    Lut3D lut;
+    // 4096^3*3 在 32 位下溢出。无配套数据 → 必须拒绝。
+    QVERIFY(!lut.loadFromCubeText(QStringLiteral("LUT_3D_SIZE 4096\n")));
+    QVERIFY(!lut.isValid());
+    // apply 在无效 LUT 上返回原图拷贝，不崩溃。
+    QImage src(4, 4, QImage::Format_ARGB32);
+    src.fill(QColor(10, 20, 30));
+    QCOMPARE(lut.apply(src, 1.0).pixelColor(1, 1), QColor(10, 20, 30));
+}
+
+// 回归（Codex review P2）：strength=0 必须原样返回源（含格式），否则上层
+// out!=source 因格式变化误判为有效编辑。用 RGB32 源（非 ARGB32）验证。
+void Lut3DTest::zeroStrengthReturnsSourceUnchanged() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                               double& oR, double& oG, double& oB) {
+        oR = 1.0 - r; oG = 1.0 - g; oB = 1.0 - b;
+    })));
+    QImage rgb32(4, 4, QImage::Format_RGB32);
+    rgb32.fill(QColor(200, 50, 10));
+    const QImage out = lut.apply(rgb32, 0.0);
+    QCOMPARE(out.format(), QImage::Format_RGB32);   // 格式未变
+    QCOMPARE(out, rgb32);                            // 像素与格式全等
+}
+
+QTEST_MAIN(Lut3DTest)
+#include "Lut3DTest.moc"
