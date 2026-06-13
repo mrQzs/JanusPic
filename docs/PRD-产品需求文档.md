@@ -340,6 +340,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 切片 15 — P08 快捷键自定义 | 内核接线（keybindings/overrides 配置覆盖 + keybindings.changed 总线重绑）+ keybindings 插件（第三个真实插件：管理器对话框、QKeySequenceEdit 捕获、生效键冲突检测、JSON 导入导出、default/photoshop/irfanview 预设） | ✅ |
 | 切片 16 — P11 几何变换 (Tier 1) | 切片 1：GeometryEngine 纯函数引擎（90°系/翻转/裁剪/OpenCV Lanczos 任意角，无 OpenCV 降级）✅；切片 2：IImageEditUiService + geometry 插件（第四个真实插件：6 变换命令 + QUndoStack 撤销/重做，编辑后保存链路自动生效）✅；切片 3：交互式裁剪（Rubber Band 圈选 + 自由/1:1/4:3/16:9 比例锁定 + Esc 取消 + 旋转态逆映射）✅；切片 4：jpegtran 无损 JPEG 旋转（ADR-011：libjpeg-turbo 3.1.4.1 可选工具依赖，3rdparty 本机放置 + CMake 探测 + QSKIP 降级；文件级原子替换 + 文档缓存代际失效）✅ | ✅ |
 | 切片 17 — P12 缩放尺寸 (Tier 1) | ResizeEngine（最近邻/双线性/双三次/Lanczos4，预乘 alpha 防透明边晕染，无 OpenCV 降级；Mitchell 核 OpenCV 无内置实现暂缓）+ resize 插件（第五个真实插件：缩放对话框 像素宽高/纵横比锁定/算法选择/DPI/实时预览 + 防陈旧应用守卫；SDK 新增 IResizeService 供批量插件调用） | ✅ |
+| 切片 18 — P13 调色 (Tier 1) | 切片 1：ColorAdjustEngine（LUT 管线：亮度/对比度/Gamma/色温/色调/阴影高光 + Rec.601 饱和度混合；⚠️ 16-bit 源精度缓冲依赖内核 PrecisionImageBuffer 暂为 8-bit 路径）✅；切片 2：color-adjust 插件（面板实时预览 200ms 防抖、一键复位、预设保存）📋；切片 3：分通道直方图 📋 | 🚧 |
 
 ### 7.3 已确认的技术决策与待补能力
 
