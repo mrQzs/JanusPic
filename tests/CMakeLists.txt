@@ -321,6 +321,26 @@ target_link_libraries(tFiltersPluginUi PRIVATE
 add_dependencies(tFiltersPluginUi filters)
 add_test(NAME FiltersPluginUi COMMAND tFiltersPluginUi)
 
+# P20 红眼插件端到端：装载真实插件 DLL，框选去红 + 撤销。
+add_executable(tRedEyePluginUi RedEyePluginUiTest.cpp)
+target_link_libraries(tRedEyePluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tRedEyePluginUi redeye)
+add_test(NAME RedEyePluginUi COMMAND tRedEyePluginUi)
+
+# P20 RedEyeEngine：红眼修正（HSV 红检测 + 圆形区域），插件私有，直接编译源文件。
+add_executable(tRedEyeEngine
+    RedEyeEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/redeye/src/RedEyeEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/redeye/src/RedEyeEngine.h
+)
+target_include_directories(tRedEyeEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/redeye/src)
+target_link_libraries(tRedEyeEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME RedEyeEngine COMMAND tRedEyeEngine)
+set_tests_properties(RedEyeEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P19 Lut3D：滤镜库 3D LUT（.cube 解析 + 三线性插值），插件私有，直接编译源文件。
 add_executable(tLut3D
     Lut3DTest.cpp
@@ -596,5 +616,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
