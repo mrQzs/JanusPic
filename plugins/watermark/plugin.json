@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "id": "com.janus.watermark",
+  "name": "Watermark",
+  "version": "1.0.0",
+  "author": "JanusPic",
+  "license": "Apache-2.0",
+  "abi": "janus-plugin-1.x",
+  "category": "edit",
+  "tier": 1,
+  "load_mode": "in-process",
+  "lazy": false,
+  "depends_on": [],
+  "third_party": [],
+  "ui_anchors": ["main_menu/plugins"],
+  "permissions": []
+}

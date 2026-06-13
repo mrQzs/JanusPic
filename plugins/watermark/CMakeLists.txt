@@ -1,0 +1,17 @@
+janus_add_plugin(watermark
+    ID        com.janus.watermark
+    MANIFEST  plugin.json
+    SOURCES
+        src/WatermarkPlugin.cpp
+        src/WatermarkEngine.cpp
+        src/WatermarkEngine.h
+        src/WatermarkDialog.cpp
+        src/WatermarkDialog.h
+    LINKS
+        Qt6::Core
+        Qt6::Widgets
+        janus::janus-plugin-sdk
+        janus::janus-core
+        janus::janus-ui
+        janus::janus-base
+)

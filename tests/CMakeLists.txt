@@ -297,6 +297,14 @@ target_link_libraries(tMosaicPluginUi PRIVATE
 add_dependencies(tMosaicPluginUi mosaic)
 add_test(NAME MosaicPluginUi COMMAND tMosaicPluginUi)
 
+# P16 水印插件端到端：装载真实插件 DLL，IWatermarkService + 文字水印对话框。
+add_executable(tWatermarkPluginUi WatermarkPluginUiTest.cpp)
+target_link_libraries(tWatermarkPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tWatermarkPluginUi watermark)
+add_test(NAME WatermarkPluginUi COMMAND tWatermarkPluginUi)
+
 # P16 WatermarkEngine：插件私有纯函数，直接编译源文件（九宫格/不透明度/平铺/文字）。
 add_executable(tWatermarkEngine
     WatermarkEngineTest.cpp
@@ -528,5 +536,5 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi HistogramWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
