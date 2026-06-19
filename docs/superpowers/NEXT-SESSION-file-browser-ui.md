@@ -2,18 +2,18 @@
 
 > 把下面「续点」与代码块贴进一个干净会话即可继续。
 
-## 当前进度（2026-06-19 更新）
+## 当前进度（2026-06-20 更新）—— 文件浏览特性全部完成并合入 master
 
-已**合入 master**(全量 66/66 绿,均 TDD + 双审 + Codex 审核):
+已**全部合入 master**(全量 69/69 绿,均 TDD + 逐任务双审 + Codex 审核):
 - Plan ①（令牌刷新）`docs/superpowers/plans/2026-06-19-token-refresh.md` ✅
 - Plan ②（BrowseModel 数据引擎）`docs/superpowers/plans/2026-06-19-browse-model.md` ✅
 - Plan ③（chrome 控件 BreadcrumbBar/FolderTreePanel/FileInfoPanel）`docs/superpowers/plans/2026-06-19-browse-chrome-widgets.md` ✅
+- **Plan ④（视图与窗口）`docs/superpowers/plans/2026-06-19-browse-window.md` ✅**（2026-06-20 合入,master `d5d9105`,特性分支 `feat/file-browser-window` 已删除）
+  - Task 1 `ThumbnailGridView` 虚拟化布局/滚动范围、Task 2 绘制可视单元 + 缩略图(共享 ThumbnailLoader、仅可视请求)、Task 3 选择/激活命中测试、Task 4 `BrowseDetailsView`、Task 5 `FileBrowserWindow` 组装、Task 6 main.cpp 接线 + 看图「浏览…」+ E2E、Task 7 全量回归 + Codex 审核 — 全部 ✅。
+  - 落地件:`ui/src/{BrowseModel,BreadcrumbBar,FolderTreePanel,FileInfoPanel,ThumbnailGridView,BrowseDetailsView}.{h,cpp}`、`ui/include/janus/ui/FileBrowserWindow.h` + `ui/src/FileBrowserWindow.cpp`(导出窗口)、`ui/src/ThumbnailLoader.h`(异步缩略图)。新增测试套件:ThumbnailGridView / BrowseDetailsView / FileBrowserWindowE2E。
+  - Codex 收尾审核修复(均经 TDD 红→绿):①文件夹激活进入目录而非交看图窗;②「在看图中打开」/快捷看图遵从文件夹导航;③详情视图键盘选中(currentChanged)同步焦点;④详情视图 model reset 时清焦点去重态。另拒绝 1 个 Codex 编码误报(中文注释"吞代码"的 cannot-compile P1,以全量构建+ctest 为证)。
 
-进行中:**Plan ④（视图与窗口）`docs/superpowers/plans/2026-06-19-browse-window.md`**,在分支 **`feat/file-browser-window`**(未合并):
-- Task 1 `ThumbnailGridView` 虚拟化布局/滚动范围 ✅(已实现+双审,2/2;commit 4f35cd8)
-- **续点 = Plan ④ Task 2**:`ThumbnailGridView` 绘制可视单元 + 缩略图(共享 ThumbnailLoader、仅可视请求、generation 防护)→ 然后 Task 3 选择/激活、Task 4 BrowseDetailsView、Task 5 FileBrowserWindow 组装、Task 6 main.cpp 接线 + 看图「浏览…」+ E2E、Task 7 全量回归。
-
-**续做方式**:先 `git checkout feat/file-browser-window`,读 `docs/superpowers/plans/2026-06-19-browse-window.md`,用 subagent-driven-development 从 Task 2 起逐任务执行(每任务双审;Plan 末了配合 Codex 工作树/diff 审核并修复至干净),最后 finishing-a-development-branch 合入。已落地件:`ui/src/{BrowseModel,BreadcrumbBar,FolderTreePanel,FileInfoPanel,ThumbnailGridView}.{h,cpp}`、`ui/src/ThumbnailLoader.h`(异步缩略图)。
+**无续点 —— 文件浏览特性(Plans ①②③④)已完整交付。** 后续若扩展(spec 中的 deferred:评分/标签/收藏夹树/磁盘用量/视频/拖放/Wildcard·Regex 搜索/自绘窗口控件/网格方向键导航等),另起新 plan。
 
 ---
 
