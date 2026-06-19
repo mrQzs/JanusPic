@@ -100,6 +100,26 @@ private slots:
         QVERIFY2(view.cachedThumbnailCountForTest() < 50,
                  qPrintable(QStringLiteral("cached=%1").arg(view.cachedThumbnailCountForTest())));
     }
+    void selectByPathUpdatesFocusAndSignals() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("only.png"), 16, 16);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        ThumbnailGridView view; view.setLoader(m_loader); view.setModel(&model);
+        view.resize(600, 400);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        const QString p = QDir(tmp.path()).absoluteFilePath("only.png");
+        QSignalSpy focus(&view, &ThumbnailGridView::focusEntryChanged);
+        QSignalSpy act(&view, &ThumbnailGridView::activated);
+        view.selectByPath(p);
+        QCOMPARE(view.focusPath(), p);
+        QCOMPARE(focus.count(), 1);
+        view.activateFocused();
+        QCOMPARE(act.count(), 1);
+        QCOMPARE(act.at(0).at(0).toString(), p);
+    }
 };
 
 QTEST_MAIN(ThumbnailGridViewTest)

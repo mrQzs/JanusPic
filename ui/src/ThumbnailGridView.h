@@ -27,6 +27,10 @@ public:
 
     QString focusPath() const { return m_focusPath; }
 
+    QString entryPathAt(const QPoint& viewportPos) const;   // 命中测试；无命中返回 {}
+    void    selectByPath(const QString& path);              // 程序化选中 + 发 focusEntryChanged
+    void    activateFocused();                              // 发 activated(focusPath)
+
 signals:
     void focusEntryChanged(const QString& path);
     void activated(const QString& path);

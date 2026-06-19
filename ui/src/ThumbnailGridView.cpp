@@ -3,6 +3,8 @@
 #include "BrowseModel.h"
 #include "ThumbnailLoader.h"
 
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -158,8 +160,55 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
     }
 }
 
-void ThumbnailGridView::mousePressEvent(QMouseEvent*) {}
-void ThumbnailGridView::mouseDoubleClickEvent(QMouseEvent*) {}
-void ThumbnailGridView::keyPressEvent(QKeyEvent*) {}
+QString ThumbnailGridView::entryPathAt(const QPoint& vp) const {
+    if (!m_model) return {};
+    const int scroll = verticalScrollBar()->value();
+    const int yAbs = vp.y() + scroll;
+    const int cellStride = rowPitch();
+    int y = 0;
+    for (int g = 0; g < m_model->groupCount(); ++g) {
+        y += kHeaderH;
+        const int n = m_model->itemCount(g);
+        const int rows = (n + m_cols - 1) / std::max(1, m_cols);
+        const int blockH = rows * cellStride;
+        if (yAbs >= y && yAbs < y + blockH) {
+            const int r = (yAbs - y) / cellStride;
+            const int c = (vp.x() - kPad) / (m_cellSize + kGap);
+            if (c < 0 || c >= m_cols) return {};
+            const int idx = r * m_cols + c;
+            if (idx >= 0 && idx < n) return m_model->entryAt(g, idx).path;
+            return {};
+        }
+        y += blockH;
+    }
+    return {};
+}
+
+void ThumbnailGridView::selectByPath(const QString& path) {
+    if (path == m_focusPath) return;
+    m_focusPath = path;
+    viewport()->update();
+    emit focusEntryChanged(m_focusPath);
+    emit selectionChanged(m_focusPath.isEmpty() ? QStringList() : QStringList{m_focusPath});
+}
+
+void ThumbnailGridView::activateFocused() {
+    if (!m_focusPath.isEmpty()) emit activated(m_focusPath);
+}
+
+void ThumbnailGridView::mousePressEvent(QMouseEvent* e) {
+    const QString p = entryPathAt(e->pos());
+    if (!p.isEmpty()) selectByPath(p);
+}
+
+void ThumbnailGridView::mouseDoubleClickEvent(QMouseEvent* e) {
+    const QString p = entryPathAt(e->pos());
+    if (!p.isEmpty()) { selectByPath(p); emit activated(p); }
+}
+
+void ThumbnailGridView::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) activateFocused();
+    else QAbstractScrollArea::keyPressEvent(e);
+}
 
 }  // namespace janus::ui
