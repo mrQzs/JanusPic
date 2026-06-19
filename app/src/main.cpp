@@ -57,6 +57,7 @@ int main(int argc, char** argv) {
     const int rc = app.exec();
 
     pluginMgr.unloadAll();
+    ctx.services()->unregisterService<janus::plugin::IThemeService>();
     logger.info("janus.app", QStringLiteral("JanusPic exited with %1").arg(rc));
     return rc;
 }
