@@ -85,7 +85,7 @@ BrowseModel::ScanResult BrowseModel::scan(janus::core::IImageSourceRegistry* reg
 void BrowseModel::onScanFinished() {
     const ScanResult r = m_watcher->result();
     if (r.generation != m_generation) return;   // 过期结果丢弃（F8）
-    if (!r.ok) { setState(State::Error, r.error); m_groups.clear(); emit reset(); return; }
+    if (!r.ok) { setState(State::Error, r.error); m_folders.clear(); m_images.clear(); m_groups.clear(); emit reset(); return; }
     m_folders = r.folders;
     m_images  = r.images;
     rebuildGroups();

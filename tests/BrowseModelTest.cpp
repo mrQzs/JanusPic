@@ -60,9 +60,24 @@ private slots:
     }
 
     void invalidDirReportsError() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());   // 存在的父目录下取一个未创建的子路径
         BrowseModel m(m_ctx->imageSources());
-        m.setDirectory(QStringLiteral("Z:/no/such/dir/in/this/universe"));
+        m.setDirectory(QDir(tmp.path()).filePath("definitely-missing-subdir"));
         QTRY_COMPARE(m.state(), BrowseModel::State::Error);
+    }
+
+    void errorAfterSuccessClearsTotals() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        writePng(QDir(tmp.path()).filePath("only.png"), 12, 12);
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        QCOMPARE(m.totalImages(), 1);
+        // 切到不存在目录 → Error，计数必须清零（不得保留上次扫描结果）
+        m.setDirectory(QDir(tmp.path()).filePath("no-such-subdir"));
+        QTRY_COMPARE(m.state(), BrowseModel::State::Error);
+        QCOMPARE(m.totalImages(), 0);
+        QCOMPARE(m.totalFolders(), 0);
     }
 };
 
