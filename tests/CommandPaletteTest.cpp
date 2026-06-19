@@ -112,6 +112,25 @@ private slots:
         }
     }
 
+    // Codex P2 回归：父子菜单被禁用时，叶子命令应继承禁用态（不暴露为可执行）。
+    void collect_disabledSubmenuPropagates() {
+        QMenuBar bar;
+        QMenu* file = bar.addMenu(QStringLiteral("文件(&F)"));
+        QMenu* quick = file->addMenu(QStringLiteral("快速另存为(&Q)"));
+        quick->setEnabled(false);                       // 子菜单禁用（QMenu widget 路径）
+        QAction* png = quick->addAction(QStringLiteral("PNG"));   // 子项自身仍 enabled
+        QAction* open = file->addAction(QStringLiteral("打开(&O)..."));
+
+        const auto cmds = collectCommandsFromMenuBar(&bar, {}, {}, {});
+        QCOMPARE(cmds.size(), 2);
+        bool sawPng = false, sawOpen = false;
+        for (const auto& c : cmds) {
+            if (c.action == png)  { sawPng = true;  QVERIFY(!c.enabled); }   // 继承父菜单禁用
+            if (c.action == open) { sawOpen = true; QVERIFY(c.enabled); }    // 兄弟项不受影响
+        }
+        QVERIFY(sawPng && sawOpen);
+    }
+
     void view_emptyQueryGroupsAndRecent() {
         janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Palette"));
         janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);

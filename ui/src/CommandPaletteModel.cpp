@@ -92,7 +92,7 @@ QString cleanCommandTitle(const QString& raw) {
 }
 
 namespace {
-void collectFromMenu(QMenu* menu, const QString& topTitle,
+void collectFromMenu(QMenu* menu, const QString& topTitle, bool ancestorEnabled,
                      const QHash<QAction*, QString>& idByAction,
                      const QSet<QMenu*>& excludeMenus,
                      const QSet<QAction*>& excludeActions,
@@ -103,7 +103,10 @@ void collectFromMenu(QMenu* menu, const QString& topTitle,
         if (excludeActions.contains(a)) continue;
         if (QMenu* sub = a->menu()) {
             if (excludeMenus.contains(sub)) continue;
-            collectFromMenu(sub, topTitle, idByAction, excludeMenus, excludeActions, out);
+            // 子菜单禁用态传播给后代：菜单 action 与 QMenu widget 任一禁用即视为禁用
+            // （MainWindow 用 QMenu::setEnabled，如未开图时的「快速另存为」）。
+            const bool subEnabled = ancestorEnabled && a->isEnabled() && sub->isEnabled();
+            collectFromMenu(sub, topTitle, subEnabled, idByAction, excludeMenus, excludeActions, out);
             continue;   // 子菜单父项本身不作命令
         }
         PaletteCommand c;
@@ -115,7 +118,7 @@ void collectFromMenu(QMenu* menu, const QString& topTitle,
                    : QStringLiteral("builtin/%1/%2").arg(topTitle, c.title);
         c.category = mapCategory(c.id, topTitle);
         c.shortcut = a->shortcut().toString(QKeySequence::NativeText);
-        c.enabled  = a->isEnabled();
+        c.enabled  = ancestorEnabled && a->isEnabled();
         c.action   = a;
         out.append(c);
     }
@@ -134,7 +137,8 @@ QList<PaletteCommand> collectCommandsFromMenuBar(
         QMenu* top = topAct->menu();
         if (!top || excludeMenus.contains(top)) continue;
         const QString topTitle = cleanCommandTitle(topAct->text());
-        collectFromMenu(top, topTitle, idByAction, excludeMenus, excludeActions, out);
+        collectFromMenu(top, topTitle, topAct->isEnabled() && top->isEnabled(),
+                        idByAction, excludeMenus, excludeActions, out);
     }
     return out;
 }
