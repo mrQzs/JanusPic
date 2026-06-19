@@ -529,6 +529,10 @@ void MainWindow::buildMenus() {
     openDirAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
     connect(openDirAct, &QAction::triggered, this, &MainWindow::onActionOpenFolder);
 
+    // 文件浏览窗：发 browseRequested 让 main 唤起/前置 FileBrowserWindow。
+    auto* browseAct = m_fileMenu->addAction(QStringLiteral("浏览…"));
+    connect(browseAct, &QAction::triggered, this, &MainWindow::browseRequested);
+
     m_recentMenu = m_fileMenu->addMenu(QStringLiteral("最近文件(&R)"));
 
     // P09：按时间分组的浏览历史（最近文件只直显前若干条，完整历史在此）
@@ -937,6 +941,8 @@ void MainWindow::onRecentHistory() {
         if (!path.isEmpty()) openPath(path);
     }
 }
+
+void MainWindow::openImage(const QString& path) { openPath(path); }
 
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty() || !m_ctx) return;

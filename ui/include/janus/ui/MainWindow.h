@@ -42,6 +42,11 @@ public:
                         QWidget* parent = nullptr);
     ~MainWindow() override;
 
+    void openImage(const QString& path);   // 供浏览窗请求在看图窗打开
+
+signals:
+    void browseRequested();   // 文件▸浏览… 触发
+
 protected:
     void closeEvent(QCloseEvent* e) override;
     void dragEnterEvent(QDragEnterEvent* e) override;

@@ -741,6 +741,36 @@ add_test(NAME BrowseDetailsView COMMAND tBrowseDetailsView)
 set_tests_properties(BrowseDetailsView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
 
+# 文件浏览 · FileBrowserWindow E2E（编入窗口 + 全部浏览部件源；中和导出宏,不链 janus-ui）。
+add_executable(tFileBrowserWindowE2E
+    FileBrowserWindowE2ETest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/FileBrowserWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FileBrowserWindow.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailGridView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailGridView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseDetailsView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseDetailsView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BreadcrumbBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BreadcrumbBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FolderTreePanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FolderTreePanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
+)
+target_compile_definitions(tFileBrowserWindowE2E PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tFileBrowserWindowE2E PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tFileBrowserWindowE2E PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME FileBrowserWindowE2E COMMAND tFileBrowserWindowE2E)
+set_tests_properties(FileBrowserWindowE2E PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+
 # 文件浏览 · BrowseModel 数据引擎（内部 ui 类，编入测试 exe；需图像源 DLL 在 PATH）。
 add_executable(tBrowseModel
     BrowseModelTest.cpp

@@ -1,0 +1,61 @@
+#include "janus/ui/FileBrowserWindow.h"
+#include "ThumbnailGridView.h"
+
+#include "janus/core/CoreContext.h"
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+
+#include <QtTest/QtTest>
+#include <QApplication>
+#include <QDir>
+#include <QImage>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+
+using janus::ui::FileBrowserWindow;
+using janus::ui::ThumbnailGridView;
+
+static void writePng(const QString& p, int w, int h) {
+    QImage img(w, h, QImage::Format_RGB32); img.fill(Qt::gray);
+    QVERIFY2(img.save(p, "PNG"), qPrintable(p));
+}
+
+class FileBrowserWindowE2ETest : public QObject {
+    Q_OBJECT
+    janus::base::ConfigStore* m_cfg = nullptr;
+    janus::core::CoreContext* m_ctx = nullptr;
+private slots:
+    void initTestCase() {
+        m_cfg = new janus::base::ConfigStore(QStringLiteral("JanusPicTest"), QStringLiteral("BrowseE2E"));
+        m_ctx = new janus::core::CoreContext(&janus::base::Logger::instance(), m_cfg);
+        m_ctx->registerBuiltinImageSources();
+    }
+    void cleanupTestCase() { delete m_ctx; delete m_cfg; }
+
+    void activatingGridEmitsOpenImageRequested() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        for (int i = 0; i < 3; ++i) writePng(d.filePath(QStringLiteral("e%1.png").arg(i)), 20, 20);
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(grid);
+        QTRY_VERIFY(grid->contentHeight() > 0);   // 模型就绪 + 网格已布局
+
+        const QString target = QDir(tmp.path()).absoluteFilePath("e1.png");
+        QSignalSpy spy(&window, &FileBrowserWindow::openImageRequested);
+        grid->selectByPath(target);
+        QCOMPARE(grid->focusPath(), target);
+        grid->activateFocused();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), target);
+    }
+};
+
+QTEST_MAIN(FileBrowserWindowE2ETest)
+#include "FileBrowserWindowE2ETest.moc"
