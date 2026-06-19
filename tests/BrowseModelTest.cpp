@@ -79,6 +79,75 @@ private slots:
         QCOMPARE(m.totalImages(), 0);
         QCOMPARE(m.totalFolders(), 0);
     }
+
+    void foldersAlwaysFirstAndNameSorted() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir("zeta")); QVERIFY(d.mkdir("alpha"));
+        writePng(d.filePath("img.png"), 10, 10);
+        BrowseModel m(m_ctx->imageSources());
+        m.setSort(BrowseModel::SortMode::Name, false);
+        m.setGroupMode(BrowseModel::GroupMode::Name);
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        QCOMPARE(m.groupTitle(0), QStringLiteral("文件夹"));
+        // 文件夹恒按名称升序，与图片排序无关
+        QCOMPARE(m.entryAt(0, 0).name, QStringLiteral("alpha"));
+        QCOMPARE(m.entryAt(0, 1).name, QStringLiteral("zeta"));
+    }
+
+    void nameSortDescendingImages() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("a.png"), 10, 10);
+        writePng(d.filePath("c.png"), 10, 10);
+        writePng(d.filePath("b.png"), 10, 10);
+        BrowseModel m(m_ctx->imageSources());
+        m.setGroupMode(BrowseModel::GroupMode::Name);
+        m.setSort(BrowseModel::SortMode::Name, true);   // 降序
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        const int g = m.groupCount() - 1;   // 最后一组为图像
+        QCOMPARE(m.groupTitle(g), QStringLiteral("图像"));
+        QCOMPARE(m.entryAt(g, 0).name, QStringLiteral("c.png"));
+        QCOMPARE(m.entryAt(g, 2).name, QStringLiteral("a.png"));
+    }
+
+    void dateGroupingBuckets() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("today.png"), 10, 10);
+        writePng(d.filePath("old.png"), 10, 10);
+        const QDateTime now = QDateTime::currentDateTime();
+        QFile f1(d.filePath("today.png")); QVERIFY(f1.open(QIODevice::ReadWrite));
+        f1.setFileTime(now, QFileDevice::FileModificationTime); f1.close();
+        QFile f2(d.filePath("old.png")); QVERIFY(f2.open(QIODevice::ReadWrite));
+        f2.setFileTime(now.addDays(-30), QFileDevice::FileModificationTime); f2.close();
+        BrowseModel m(m_ctx->imageSources());
+        m.setGroupMode(BrowseModel::GroupMode::Date);
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        // 至少出现「今天」与「更早」两个日期分组
+        QStringList titles;
+        for (int g = 0; g < m.groupCount(); ++g) titles << m.groupTitle(g);
+        QVERIFY(titles.contains(QStringLiteral("今天")));
+        QVERIFY(titles.contains(QStringLiteral("更早")));
+    }
+
+    void searchFiltersByName() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("harbour.png"), 10, 10);
+        writePng(d.filePath("forest.png"), 10, 10);
+        BrowseModel m(m_ctx->imageSources());
+        m.setGroupMode(BrowseModel::GroupMode::Name);
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        m.setSearch(QStringLiteral("har"));   // 子串，大小写不敏感
+        int shown = 0;
+        for (int g = 0; g < m.groupCount(); ++g) shown += m.itemCount(g);
+        QCOMPARE(shown, 1);   // 仅 harbour.png
+    }
 };
 
 QTEST_MAIN(BrowseModelTest)
