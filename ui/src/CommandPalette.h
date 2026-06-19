@@ -1,0 +1,65 @@
+#pragma once
+
+#include "CommandPaletteModel.h"
+
+#include <QColor>
+#include <QList>
+#include <QStringList>
+#include <QWidget>
+
+class QFrame;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+
+namespace janus::core { class ICoreContext; }
+
+namespace janus::ui {
+
+// 看图态命令面板浮层：MainWindow 的子控件，覆盖整窗 + scrim。内部类（非导出）。
+class CommandPalette : public QWidget {
+    Q_OBJECT
+public:
+    explicit CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
+
+    void setCommands(const QList<PaletteCommand>& cmds);
+    void setRecentIds(const QStringList& ids);
+    void popup();   // 取主题色 → 覆盖整窗 → 清空查询 → 重建 → 显示 → 聚焦搜索
+
+    // ---- 测试钩子 ----
+    int     rowCountForTest() const;          // 列表总行数（含分组头）
+    int     commandRowCountForTest() const;   // 可选命令行数
+    QString currentTitleForTest() const;      // 当前选中命令标题（无则 ""）
+    void    setQueryForTest(const QString& q);
+    bool    activateCurrentForTest();         // 执行当前；有命令触发返回 true
+
+signals:
+    void commandExecuted(const QString& id);
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    bool eventFilter(QObject*, QEvent*) override;
+
+private:
+    void rebuild();
+    void applyTheme();
+    void positionPanel();
+    void moveSelection(int dir);
+    void selectFirstCommand();
+    void executeCurrent();
+    void dismiss();
+
+    janus::core::ICoreContext* m_ctx = nullptr;
+    QFrame*      m_panel  = nullptr;
+    QLineEdit*   m_search = nullptr;
+    QListWidget* m_list   = nullptr;
+    QLabel*      m_count  = nullptr;
+
+    QList<PaletteCommand> m_commands;
+    QStringList           m_recentIds;
+    QColor                m_scrim;
+};
+
+}  // namespace janus::ui

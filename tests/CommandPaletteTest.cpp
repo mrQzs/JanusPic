@@ -1,11 +1,33 @@
 #include "CommandPaletteModel.h"
+#include "CommandPalette.h"
+
+#include "janus/core/CoreContext.h"
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/plugin/ServiceLocator.h"
 
 #include <QAction>
 #include <QMenu>
 #include <QMenuBar>
+#include <QSignalSpy>
 #include <QtTest/QtTest>
 
 using namespace janus::ui;
+
+namespace {
+class FakeTheme : public janus::plugin::IThemeService {
+public:
+    janus::plugin::ThemeMode   mode()   const override { return janus::plugin::ThemeMode::Light; }
+    janus::plugin::ThemeAccent accent() const override { return janus::plugin::ThemeAccent::Viewer; }
+    void setMode(janus::plugin::ThemeMode) override {}
+    void setAccent(janus::plugin::ThemeAccent) override {}
+    QColor color(janus::plugin::ThemeToken) const override { return QColor(0x40, 0x40, 0x40); }
+};
+PaletteCommand mk(const QString& id, const QString& title, const QString& cat, bool en = true) {
+    PaletteCommand c; c.id = id; c.title = title; c.category = cat; c.enabled = en; return c;
+}
+}  // namespace
 
 class CommandPaletteTest : public QObject {
     Q_OBJECT
@@ -88,6 +110,74 @@ private slots:
                 QCOMPARE(c.id, QStringLiteral("com.janus.color-adjust.dialog"));
             }
         }
+    }
+
+    void view_emptyQueryGroupsAndRecent() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Palette"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme;
+        ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+
+        CommandPalette pal(&ctx);
+        QList<PaletteCommand> cmds{
+            mk("builtin/文件/打开", QStringLiteral("打开"), QStringLiteral("文件")),
+            mk("com.janus.color-adjust.dialog", QStringLiteral("调色"), QStringLiteral("调整")),
+            mk("com.janus.geometry.rotate90", QStringLiteral("向右旋转"), QStringLiteral("几何变换")),
+        };
+        pal.setCommands(cmds);
+        pal.setRecentIds({QStringLiteral("com.janus.color-adjust.dialog")});
+        pal.popup();
+
+        QCOMPARE(pal.commandRowCountForTest(), 4);   // 最近(1) + 文件(1)+几何(1)+调整(1)
+        QCOMPARE(pal.currentTitleForTest(), QStringLiteral("调色"));  // 最近置顶 → 首个可选
+        QVERIFY(pal.rowCountForTest() > 4);          // 含分组头
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
+    void view_queryFiltersAndHighlights() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Palette"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme; ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+
+        CommandPalette pal(&ctx);
+        pal.setCommands({
+            mk("a", QStringLiteral("调色"), QStringLiteral("调整")),
+            mk("b", QStringLiteral("裁剪"), QStringLiteral("几何变换")),
+        });
+        pal.popup();
+        pal.setQueryForTest(QStringLiteral("调"));
+        QCOMPARE(pal.commandRowCountForTest(), 1);
+        QCOMPARE(pal.currentTitleForTest(), QStringLiteral("调色"));
+        pal.setQueryForTest(QStringLiteral("zzz"));
+        QCOMPARE(pal.commandRowCountForTest(), 0);   // 空态
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
+    void view_disabledSkippedAndExecuteFires() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Palette"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme; ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+
+        QAction act(QStringLiteral("调色"));
+        int fired = 0;
+        QObject::connect(&act, &QAction::triggered, [&fired] { ++fired; });
+
+        PaletteCommand enabled = mk("a", QStringLiteral("调色"), QStringLiteral("调整"), true);
+        enabled.action = &act;
+        PaletteCommand disabled = mk("b", QStringLiteral("属性"), QStringLiteral("文件"), false);
+
+        CommandPalette pal(&ctx);
+        pal.setCommands({disabled, enabled});   // disabled 在前，验证首选跳到 enabled
+        pal.popup();
+        QCOMPARE(pal.currentTitleForTest(), QStringLiteral("调色"));   // 禁用项被跳过
+
+        QSignalSpy spy(&pal, &CommandPalette::commandExecuted);
+        QVERIFY(pal.activateCurrentForTest());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().first().toString(), QStringLiteral("a"));
+        QCOMPARE(fired, 1);                       // 底层 QAction 被 trigger
+        QVERIFY(!pal.isVisible());                // 执行后关闭
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
     }
 };
 

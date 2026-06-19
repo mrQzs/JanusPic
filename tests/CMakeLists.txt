@@ -846,6 +846,8 @@ add_executable(tCommandPalette
     CommandPaletteTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CommandPaletteModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CommandPaletteModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CommandPalette.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CommandPalette.h
 )
 target_include_directories(tCommandPalette PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)

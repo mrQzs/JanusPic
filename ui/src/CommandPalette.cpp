@@ -1,0 +1,412 @@
+#include "CommandPalette.h"
+
+#include "janus/core/ICoreContext.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/plugin/ServiceLocator.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QFrame>
+#include <QGraphicsDropShadowEffect>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QStyledItemDelegate>
+#include <QVBoxLayout>
+
+namespace janus::ui {
+
+namespace {
+enum Roles {
+    IsHeaderRole = Qt::UserRole + 1,
+    TitleRole,
+    ShortcutRole,
+    MatchStartRole,
+    MatchLenRole,
+    CmdIndexRole,
+};
+
+// delegate 取色（applyTheme 写入；瞬时浮层，仅主线程读写——非计数器型可变 static）。
+struct PaletteColors {
+    QColor text       = QColor(0x20, 0x22, 0x26);
+    QColor textFaint  = QColor(0x8a, 0x8f, 0x98);
+    QColor accent     = QColor(0x1c, 0xa2, 0xc3);
+    QColor accentSoft = QColor(0xe4, 0xf3, 0xf7);
+    QColor onAccent   = QColor(0xff, 0xff, 0xff);
+    QColor sunken     = QColor(0xf1, 0xf2, 0xf4);
+    QColor hairline   = QColor(0xe2, 0xe4, 0xe8);
+};
+PaletteColors g_colors;
+
+class RowDelegate : public QStyledItemDelegate {
+public:
+    explicit RowDelegate(const PaletteColors* c, QObject* p = nullptr)
+        : QStyledItemDelegate(p), m_c(c) {}
+
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& idx) const override {
+        return idx.data(IsHeaderRole).toBool() ? QSize(0, 28) : QSize(0, 44);
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
+        const PaletteColors& c = *m_c;
+        const QRect r = opt.rect;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+
+        if (idx.data(IsHeaderRole).toBool()) {
+            p->setPen(c.textFaint);
+            QFont f = opt.font; f.setBold(true); f.setPointSizeF(f.pointSizeF() * 0.82);
+            p->setFont(f);
+            p->drawText(r.adjusted(14, 0, -12, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                        idx.data(Qt::DisplayRole).toString());
+            p->restore();
+            return;
+        }
+
+        const bool sel      = opt.state & QStyle::State_Selected;
+        const bool disabled = !(idx.flags() & Qt::ItemIsEnabled);
+
+        if (sel) {
+            const QRectF bg = r.adjusted(6, 3, -6, -3);
+            p->setPen(Qt::NoPen); p->setBrush(c.accentSoft);
+            p->drawRoundedRect(bg, 6, 6);
+            p->setBrush(c.accent);
+            p->drawRoundedRect(QRectF(r.left(), r.top() + 7, 3, r.height() - 14), 1.5, 1.5);
+        }
+
+        // 图标块
+        const QRect tile(r.left() + 14, r.center().y() - 15, 30, 30);
+        p->setPen(QPen(c.hairline, 1));
+        p->setBrush(sel ? c.accent : c.sunken);
+        p->drawRoundedRect(tile, 6, 6);
+        const QIcon ic = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
+        if (!ic.isNull())
+            ic.paint(p, tile.adjusted(6, 6, -6, -6), Qt::AlignCenter,
+                     disabled ? QIcon::Disabled : QIcon::Normal);
+
+        // 标题（命中高亮）
+        const QString title = idx.data(TitleRole).toString();
+        const int ms = idx.data(MatchStartRole).toInt();
+        const int ml = idx.data(MatchLenRole).toInt();
+        const int textLeft = tile.right() + 12;
+        const QString sc = idx.data(ShortcutRole).toString();
+
+        const QFontMetrics fm(opt.font);
+        int rightReserve = 14;
+        QRect scRect;
+        if (!sc.isEmpty()) {
+            const int sw = fm.horizontalAdvance(sc) + 16;
+            scRect = QRect(r.right() - 12 - sw, r.center().y() - 11, sw, 22);
+            rightReserve = sw + 22;
+        }
+        const QRect titleRect(textLeft, r.top(), r.right() - textLeft - rightReserve, r.height());
+
+        const QColor base = disabled ? c.textFaint : (sel ? c.accent : c.text);
+        p->setFont(opt.font);
+        if (ml > 0 && ms >= 0 && ms + ml <= title.size()) {
+            int x = titleRect.left();
+            const int y = titleRect.center().y() + fm.ascent() / 2 - 1;
+            auto draw = [&](const QString& s, const QColor& col) {
+                p->setPen(col); p->drawText(x, y, s); x += fm.horizontalAdvance(s);
+            };
+            draw(title.left(ms), base);
+            draw(title.mid(ms, ml), c.accent);
+            draw(title.mid(ms + ml), base);
+        } else {
+            p->setPen(base);
+            p->drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft,
+                        fm.elidedText(title, Qt::ElideRight, titleRect.width()));
+        }
+
+        // 快捷键 kbd
+        if (!sc.isEmpty()) {
+            p->setPen(QPen(c.hairline, 1));
+            p->setBrush(c.sunken);
+            p->drawRoundedRect(scRect, 4, 4);
+            p->setPen(c.textFaint);
+            p->drawText(scRect, Qt::AlignCenter, sc);
+        }
+        p->restore();
+    }
+
+private:
+    const PaletteColors* m_c;
+};
+
+QListWidgetItem* makeHeader(const QString& title) {
+    auto* it = new QListWidgetItem(title);
+    it->setData(IsHeaderRole, true);
+    it->setFlags(Qt::NoItemFlags);
+    return it;
+}
+QListWidgetItem* makeRow(const PaletteCommand& c, int cmdIndex, int matchStart, int matchLen) {
+    auto* it = new QListWidgetItem();
+    it->setData(IsHeaderRole, false);
+    it->setData(TitleRole, c.title);
+    it->setData(ShortcutRole, c.shortcut);
+    it->setData(MatchStartRole, matchStart);
+    it->setData(MatchLenRole, matchLen);
+    it->setData(CmdIndexRole, cmdIndex);
+    if (c.action && !c.action->icon().isNull()) it->setData(Qt::DecorationRole, c.action->icon());
+    it->setFlags(c.enabled ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
+    return it;
+}
+}  // namespace
+
+CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
+    : QWidget(parent), m_ctx(ctx) {
+    setObjectName(QStringLiteral("commandPalette"));
+    hide();
+
+    m_panel = new QFrame(this);
+    m_panel->setObjectName(QStringLiteral("cmdPalettePanel"));
+
+    m_search = new QLineEdit(m_panel);
+    m_search->setObjectName(QStringLiteral("cmdPaletteSearch"));
+    m_search->setPlaceholderText(QStringLiteral("搜索命令…"));
+    m_search->setClearButtonEnabled(true);
+
+    m_list = new QListWidget(m_panel);
+    m_list->setObjectName(QStringLiteral("cmdPaletteList"));
+    m_list->setFrameShape(QFrame::NoFrame);
+    m_list->setUniformItemSizes(false);
+    m_list->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_list->setItemDelegate(new RowDelegate(&g_colors, m_list));
+
+    m_count = new QLabel(m_panel);
+    m_count->setObjectName(QStringLiteral("cmdPaletteCount"));
+
+    auto* lay = new QVBoxLayout(m_panel);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+    lay->addWidget(m_search);
+    lay->addWidget(m_list, 1);
+    lay->addWidget(m_count);
+
+    auto* shadow = new QGraphicsDropShadowEffect(m_panel);
+    shadow->setBlurRadius(40); shadow->setOffset(0, 12);
+    shadow->setColor(QColor(0, 0, 0, 90));
+    m_panel->setGraphicsEffect(shadow);
+
+    connect(m_search, &QLineEdit::textChanged, this, [this](const QString&) { rebuild(); });
+    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem*) { executeCurrent(); });
+
+    m_search->installEventFilter(this);
+    if (parent) parent->installEventFilter(this);
+
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+        if (!isVisible() || !now) return;
+        if (now == this || isAncestorOf(now)) return;
+        dismiss();
+    });
+}
+
+void CommandPalette::setCommands(const QList<PaletteCommand>& cmds) { m_commands = cmds; }
+void CommandPalette::setRecentIds(const QStringList& ids)           { m_recentIds = ids; }
+
+void CommandPalette::popup() {
+    if (parentWidget()) setGeometry(parentWidget()->rect());
+    applyTheme();
+    m_search->blockSignals(true);
+    m_search->clear();
+    m_search->blockSignals(false);
+    rebuild();
+    show();
+    raise();
+    positionPanel();
+    m_search->setFocus();
+}
+
+void CommandPalette::applyTheme() {
+    using janus::plugin::IThemeService;
+    using janus::plugin::ThemeToken;
+    auto* ts = (m_ctx && m_ctx->services())
+                   ? m_ctx->services()->get<IThemeService>() : nullptr;
+    if (ts) {
+        auto C = [&](ThemeToken t) { return ts->color(t); };
+        g_colors.text       = C(ThemeToken::Text);
+        g_colors.textFaint  = C(ThemeToken::TextFaint);
+        g_colors.accent     = C(ThemeToken::AccentCyan);
+        g_colors.accentSoft = C(ThemeToken::AccentCyanSoft);
+        g_colors.onAccent   = C(ThemeToken::TextOnAccent);
+        g_colors.sunken     = C(ThemeToken::SurfaceSunken);
+        g_colors.hairline   = C(ThemeToken::Hairline);
+        const QColor raised = C(ThemeToken::SurfaceRaised);
+        const QColor stage  = C(ThemeToken::StageEdge);
+        m_scrim = QColor(stage.red(), stage.green(), stage.blue(), 150);
+        m_panel->setStyleSheet(QStringLiteral(
+            "#cmdPalettePanel{background:%1;border:1px solid %2;border-radius:14px;}"
+            "#cmdPaletteSearch{border:none;border-bottom:1px solid %2;border-radius:0;"
+            "background:transparent;padding:14px 16px;font-size:18px;}"
+            "#cmdPaletteList{background:transparent;border:none;}"
+            "#cmdPaletteCount{color:%3;border-top:1px solid %2;padding:8px 16px;}")
+            .arg(raised.name(), g_colors.hairline.name(), g_colors.textFaint.name()));
+    } else {
+        m_scrim = QColor(0, 0, 0, 110);
+    }
+}
+
+void CommandPalette::positionPanel() {
+    const int w = qBound(280, qMin(660, width() - 48), qMax(280, width() - 16));
+    const int maxH = qMax(200, qMin(560, height() - 140));
+    m_panel->setFixedWidth(w);
+    m_panel->setMaximumHeight(maxH);
+    m_panel->adjustSize();
+    const int h = qMin(maxH, m_panel->height());
+    m_panel->setGeometry((width() - w) / 2, 88, w, h);
+}
+
+void CommandPalette::resizeEvent(QResizeEvent*) { if (isVisible()) positionPanel(); }
+
+void CommandPalette::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.fillRect(rect(), m_scrim);
+}
+
+void CommandPalette::mousePressEvent(QMouseEvent* e) {
+    if (m_panel && !m_panel->geometry().contains(e->pos())) dismiss();
+    else QWidget::mousePressEvent(e);
+}
+
+void CommandPalette::dismiss() { hide(); }
+
+void CommandPalette::rebuild() {
+    m_list->clear();
+    const QString q = m_search->text().trimmed();
+
+    if (q.isEmpty()) {
+        // 最近执行
+        QList<PaletteCommand> recent;
+        for (const QString& id : m_recentIds)
+            for (const auto& c : m_commands)
+                if (c.id == id) { recent.append(c); break; }
+        if (!recent.isEmpty()) {
+            m_list->addItem(makeHeader(QStringLiteral("最近执行")));
+            for (const auto& c : recent) {
+                const int idx = m_commands.indexOf(c);
+                m_list->addItem(makeRow(c, idx, -1, 0));
+            }
+        }
+        // 其余按固定分类序
+        static const char* kOrder[] = {"文件", "视图", "几何变换", "调整",
+                                        "标注 · 修饰", "工具", "设置", "插件", "帮助"};
+        for (const char* catC : kOrder) {
+            const QString cat = QString::fromUtf8(catC);
+            bool head = false;
+            for (int i = 0; i < m_commands.size(); ++i) {
+                if (m_commands[i].category != cat) continue;
+                if (!head) { m_list->addItem(makeHeader(cat)); head = true; }
+                m_list->addItem(makeRow(m_commands[i], i, -1, 0));
+            }
+        }
+        // 兜底：未列入 kOrder 的分类
+        for (int i = 0; i < m_commands.size(); ++i) {
+            const QString& cat = m_commands[i].category;
+            bool known = false;
+            for (const char* k : kOrder) if (cat == QString::fromUtf8(k)) { known = true; break; }
+            if (known) continue;
+            m_list->addItem(makeRow(m_commands[i], i, -1, 0));
+        }
+    } else {
+        const auto ranked = rankCommands(q, m_commands);
+        if (ranked.isEmpty()) {
+            m_list->addItem(makeHeader(QStringLiteral("没有匹配「%1」的命令").arg(q)));
+        } else {
+            m_list->addItem(makeHeader(QStringLiteral("命令结果")));
+            const QString ql = q.toLower();
+            for (const auto& c : ranked) {
+                const int idx = m_commands.indexOf(c);
+                const int ms = c.title.toLower().indexOf(ql);
+                m_list->addItem(makeRow(c, idx, ms, ms >= 0 ? ql.size() : 0));
+            }
+        }
+    }
+
+    selectFirstCommand();
+    int cmdRows = 0;
+    for (int i = 0; i < m_list->count(); ++i)
+        if (m_list->item(i)->flags() & Qt::ItemIsSelectable) ++cmdRows;
+    m_count->setText(QStringLiteral("%1 条命令").arg(cmdRows));
+}
+
+void CommandPalette::selectFirstCommand() {
+    for (int i = 0; i < m_list->count(); ++i)
+        if (m_list->item(i)->flags() & Qt::ItemIsSelectable) {
+            m_list->setCurrentRow(i);
+            return;
+        }
+    m_list->setCurrentRow(-1);
+}
+
+void CommandPalette::moveSelection(int dir) {
+    const int n = m_list->count();
+    if (n == 0) return;
+    int cur = m_list->currentRow();
+    if (cur < 0) cur = dir > 0 ? -1 : 0;
+    for (int step = 0; step < n; ++step) {
+        cur = (cur + dir + n) % n;
+        if (m_list->item(cur)->flags() & Qt::ItemIsSelectable) {
+            m_list->setCurrentRow(cur);
+            return;
+        }
+    }
+}
+
+void CommandPalette::executeCurrent() {
+    auto* it = m_list->currentItem();
+    if (!it || !(it->flags() & Qt::ItemIsSelectable)) return;
+    const int idx = it->data(CmdIndexRole).toInt();
+    if (idx < 0 || idx >= m_commands.size()) return;
+    const PaletteCommand c = m_commands.at(idx);
+    if (!c.enabled) return;
+    dismiss();
+    emit commandExecuted(c.id);
+    if (c.action) c.action->trigger();
+}
+
+bool CommandPalette::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_search && event->type() == QEvent::KeyPress) {
+        auto* ke = static_cast<QKeyEvent*>(event);
+        switch (ke->key()) {
+            case Qt::Key_Down:     moveSelection(1);  return true;
+            case Qt::Key_Up:       moveSelection(-1); return true;
+            case Qt::Key_PageDown: for (int i = 0; i < 6; ++i) moveSelection(1);  return true;
+            case Qt::Key_PageUp:   for (int i = 0; i < 6; ++i) moveSelection(-1); return true;
+            case Qt::Key_Return:
+            case Qt::Key_Enter:    executeCurrent(); return true;
+            case Qt::Key_Escape:   dismiss();        return true;
+            default: break;
+        }
+    }
+    if (watched == parentWidget() && event->type() == QEvent::Resize && isVisible()) {
+        setGeometry(parentWidget()->rect());
+        positionPanel();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+// ---- 测试钩子 ----
+int CommandPalette::rowCountForTest() const { return m_list->count(); }
+int CommandPalette::commandRowCountForTest() const {
+    int n = 0;
+    for (int i = 0; i < m_list->count(); ++i)
+        if (m_list->item(i)->flags() & Qt::ItemIsSelectable) ++n;
+    return n;
+}
+QString CommandPalette::currentTitleForTest() const {
+    auto* it = m_list->currentItem();
+    return (it && (it->flags() & Qt::ItemIsSelectable)) ? it->data(TitleRole).toString() : QString();
+}
+void CommandPalette::setQueryForTest(const QString& q) { m_search->setText(q); }
+bool CommandPalette::activateCurrentForTest() {
+    auto* it = m_list->currentItem();
+    if (!it || !(it->flags() & Qt::ItemIsSelectable)) return false;
+    executeCurrent();
+    return true;
+}
+
+}  // namespace janus::ui

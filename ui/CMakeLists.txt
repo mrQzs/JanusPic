@@ -18,6 +18,10 @@ set(_sources
     src/ThumbnailModel.h
     src/SettingsDialog.cpp
     src/SettingsDialog.h
+    src/CommandPalette.cpp
+    src/CommandPalette.h
+    src/CommandPaletteModel.cpp
+    src/CommandPaletteModel.h
     src/PluginManagerDialog.cpp
     src/PluginManagerDialog.h
     src/RecentHistoryDialog.cpp
