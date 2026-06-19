@@ -4,8 +4,11 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/plugin/ServiceLocator.h"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -13,6 +16,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -71,7 +75,77 @@ void SettingsDialog::addPage(const QString& title, QWidget* page) {
     m_stack->addWidget(page);
 }
 
-QWidget* SettingsDialog::buildAppearancePage() { return new QWidget(this); }   // Task 3 填充
+QWidget* SettingsDialog::buildAppearancePage() {
+    auto* page = new QWidget(this);
+    page->setObjectName(QStringLiteral("appearancePage"));
+
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+
+    // 主题:浅色/深色,经主题服务即时切换。
+    m_themeLight = new QRadioButton(QStringLiteral("浅色"), page);
+    m_themeLight->setObjectName(QStringLiteral("themeLight"));
+    m_themeDark = new QRadioButton(QStringLiteral("深色"), page);
+    m_themeDark->setObjectName(QStringLiteral("themeDark"));
+    auto* themeGroup = new QButtonGroup(page);
+    themeGroup->addButton(m_themeLight);
+    themeGroup->addButton(m_themeDark);
+    {
+        QSignalBlocker bl(m_themeLight);
+        QSignalBlocker bd(m_themeDark);
+        const bool dark = ts && ts->mode() == janus::plugin::ThemeMode::Dark;
+        m_themeLight->setChecked(!dark);
+        m_themeDark->setChecked(dark);
+    }
+    connect(m_themeDark, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* t = (m_ctx && m_ctx->services())
+                ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr)
+            t->setMode(janus::plugin::ThemeMode::Dark);
+    });
+    connect(m_themeLight, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* t = (m_ctx && m_ctx->services())
+                ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr)
+            t->setMode(janus::plugin::ThemeMode::Light);
+    });
+
+    // 缩略图大小:滑块 + 数值标签,变化即发信号。
+    m_thumbSize = new QSlider(Qt::Horizontal, page);
+    m_thumbSize->setObjectName(QStringLiteral("thumbSize"));
+    m_thumbSize->setRange(32, 256);
+    m_thumbSize->setSingleStep(16);
+    m_thumbSizeLabel = new QLabel(QString::number(m_thumbSize->value()), page);
+    connect(m_thumbSize, &QSlider::valueChanged, page, [this](int v) {
+        m_thumbSizeLabel->setText(QString::number(v));
+        emit thumbnailSizeChanged(v);
+    });
+    auto* sizeRow = new QHBoxLayout;
+    sizeRow->addWidget(new QLabel(QStringLiteral("缩略图大小"), page));
+    sizeRow->addWidget(m_thumbSize, 1);
+    sizeRow->addWidget(m_thumbSizeLabel);
+
+    // HUD 默认显示 / 缩略图条默认可见。
+    m_hudDefault = new QCheckBox(QStringLiteral("HUD 默认显示"), page);
+    m_hudDefault->setObjectName(QStringLiteral("hudDefault"));
+    connect(m_hudDefault, &QCheckBox::toggled, page,
+            [this](bool on) { emit hudDefaultChanged(on); });
+    m_thumbStrip = new QCheckBox(QStringLiteral("缩略图条默认可见"), page);
+    m_thumbStrip->setObjectName(QStringLiteral("thumbStripVisible"));
+    connect(m_thumbStrip, &QCheckBox::toggled, page,
+            [this](bool on) { emit thumbStripVisibleChanged(on); });
+
+    auto* lay = new QVBoxLayout(page);
+    lay->addWidget(new QLabel(QStringLiteral("主题"), page));
+    lay->addWidget(m_themeLight);
+    lay->addWidget(m_themeDark);
+    lay->addSpacing(12);
+    lay->addLayout(sizeRow);
+    lay->addWidget(m_hudDefault);
+    lay->addWidget(m_thumbStrip);
+    lay->addStretch(1);
+    return page;
+}
 QWidget* SettingsDialog::buildPerformancePage() {
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("perfPage"));
@@ -220,7 +294,16 @@ QWidget* SettingsDialog::buildKeysPage() {
     return page;
 }
 
-void SettingsDialog::setViewerState(int, bool, bool) {}   // Task 3 填充
+void SettingsDialog::setViewerState(int size, bool hud, bool strip) {
+    // 初值注入:屏蔽信号,不触发 viewer-state 发射(主题在 ctor 已从服务读取)。
+    QSignalBlocker bs(m_thumbSize);
+    QSignalBlocker bh(m_hudDefault);
+    QSignalBlocker bt(m_thumbStrip);
+    m_thumbSize->setValue(size);
+    m_thumbSizeLabel->setText(QString::number(m_thumbSize->value()));
+    m_hudDefault->setChecked(hud);
+    m_thumbStrip->setChecked(strip);
+}
 void SettingsDialog::restoreDefaults() {}                 // Task 5 填充
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }

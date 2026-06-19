@@ -4,8 +4,11 @@
 #include <QString>
 
 class QButtonGroup;
+class QCheckBox;
+class QLabel;
 class QListWidget;
 class QRadioButton;
+class QSlider;
 class QSpinBox;
 class QStackedWidget;
 
@@ -42,6 +45,14 @@ private:
     QListWidget*    m_nav   = nullptr;
     QStackedWidget* m_stack = nullptr;
     bool m_hasKeysPage = false;
+
+    // 外观与主题页(供 Task 5 restoreDefaults / setViewerState 注入复用)
+    QRadioButton* m_themeLight = nullptr;
+    QRadioButton* m_themeDark  = nullptr;
+    QSlider*      m_thumbSize  = nullptr;
+    QLabel*       m_thumbSizeLabel = nullptr;
+    QCheckBox*    m_hudDefault = nullptr;
+    QCheckBox*    m_thumbStrip = nullptr;
 
     // 性能与缓存页(供 Task 5 restoreDefaults 复用)
     QButtonGroup* m_memGroup    = nullptr;

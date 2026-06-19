@@ -7,7 +7,9 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/plugin/CommandRegistry.h"
 
+#include <QCheckBox>
 #include <QRadioButton>
+#include <QSlider>
 #include <QtTest/QtTest>
 
 using janus::ui::SettingsDialog;
@@ -70,6 +72,32 @@ private slots:
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/preset")).toString(), QStringLiteral("low"));
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB")).toInt(), 128);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/maxFrameMP")).toInt(), 16);
+    }
+
+    void themeTogglesViaService() {
+        SettingsDialog dlg(m_ctx);
+        auto* ap = dlg.findChild<QWidget*>(QStringLiteral("appearancePage"));
+        QVERIFY(ap);
+        auto* dark = ap->findChild<QRadioButton*>(QStringLiteral("themeDark"));
+        QVERIFY(dark);
+        dark->click();
+        QCOMPARE(m_theme->mode(), ThemeMode::Dark);
+    }
+    void viewerControlsEmitSignals() {
+        SettingsDialog dlg(m_ctx);
+        dlg.setViewerState(96, false, true);
+        auto* ap = dlg.findChild<QWidget*>(QStringLiteral("appearancePage"));
+        auto* size = ap->findChild<QSlider*>(QStringLiteral("thumbSize"));
+        auto* hud  = ap->findChild<QCheckBox*>(QStringLiteral("hudDefault"));
+        QVERIFY(size && hud);
+        QSignalSpy sizeSpy(&dlg, &SettingsDialog::thumbnailSizeChanged);
+        QSignalSpy hudSpy(&dlg, &SettingsDialog::hudDefaultChanged);
+        size->setValue(160);
+        hud->setChecked(true);
+        QCOMPARE(sizeSpy.count(), 1);
+        QCOMPARE(sizeSpy.at(0).at(0).toInt(), 160);
+        QCOMPARE(hudSpy.count(), 1);
+        QCOMPARE(hudSpy.at(0).at(0).toBool(), true);
     }
 };
 
