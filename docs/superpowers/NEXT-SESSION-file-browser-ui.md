@@ -1,6 +1,23 @@
-# 新会话提示词 — 文件浏览 UI（Plan ③/④）
+# 新会话提示词 — 文件浏览 UI（Plan ④ 续）
 
-> 把下面代码块整段贴进一个干净会话即可继续。地基(令牌刷新 + BrowseModel)已合入 master(63/63 绿)。
+> 把下面「续点」与代码块贴进一个干净会话即可继续。
+
+## 当前进度（2026-06-19 更新）
+
+已**合入 master**(全量 66/66 绿,均 TDD + 双审 + Codex 审核):
+- Plan ①（令牌刷新）`docs/superpowers/plans/2026-06-19-token-refresh.md` ✅
+- Plan ②（BrowseModel 数据引擎）`docs/superpowers/plans/2026-06-19-browse-model.md` ✅
+- Plan ③（chrome 控件 BreadcrumbBar/FolderTreePanel/FileInfoPanel）`docs/superpowers/plans/2026-06-19-browse-chrome-widgets.md` ✅
+
+进行中:**Plan ④（视图与窗口）`docs/superpowers/plans/2026-06-19-browse-window.md`**,在分支 **`feat/file-browser-window`**(未合并):
+- Task 1 `ThumbnailGridView` 虚拟化布局/滚动范围 ✅(已实现+双审,2/2;commit 4f35cd8)
+- **续点 = Plan ④ Task 2**:`ThumbnailGridView` 绘制可视单元 + 缩略图(共享 ThumbnailLoader、仅可视请求、generation 防护)→ 然后 Task 3 选择/激活、Task 4 BrowseDetailsView、Task 5 FileBrowserWindow 组装、Task 6 main.cpp 接线 + 看图「浏览…」+ E2E、Task 7 全量回归。
+
+**续做方式**:先 `git checkout feat/file-browser-window`,读 `docs/superpowers/plans/2026-06-19-browse-window.md`,用 subagent-driven-development 从 Task 2 起逐任务执行(每任务双审;Plan 末了配合 Codex 工作树/diff 审核并修复至干净),最后 finishing-a-development-branch 合入。已落地件:`ui/src/{BrowseModel,BreadcrumbBar,FolderTreePanel,FileInfoPanel,ThumbnailGridView}.{h,cpp}`、`ui/src/ThumbnailLoader.h`(异步缩略图)。
+
+---
+
+> 以下为原始完整提示词(背景/约定仍适用)。地基(令牌刷新 + BrowseModel)已合入 master。
 
 ```text
 继续 JanusPic 的「文件浏览」功能(browse.html 的 Qt 落地)。地基已完成并合入 master,本会话负责写并执行 Plan ③、Plan ④,把 FileBrowserWindow 做出来。全程用简体中文回复(代码/标识符/路径/命令保持英文)。
