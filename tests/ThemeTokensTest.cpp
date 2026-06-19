@@ -19,11 +19,10 @@ private slots:
     }
     void accentCyanLightMatchesAccentToken() {
         // AccentCyan is the light interactive accent (tokens.css --accent):
-        // oklch(0.62 0.115 222) — NOT the --janus-cyan brand anchor (0.66/0.115/220).
-        // Guards the table's oklch triple for this slot; oklchToSrgb is
-        // independently anchored in Task 1.
+        // oklch(0.575 0.135 232). Guards the table's oklch triple for this slot;
+        // oklchToSrgb is independently anchored in OklchColorTest.
         QCOMPARE(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light),
-                 janus::core::oklchToSrgb(0.62, 0.115, 222.0));
+                 janus::core::oklchToSrgb(0.575, 0.135, 232.0));
     }
     void lightAndDarkSurfacesDiffer() {
         QVERIFY(tokenColor(ThemeToken::Surface, ThemeMode::Light)
@@ -35,11 +34,12 @@ private slots:
     }
     void darkSoftTokenCarriesAlpha() {
         const QColor c = tokenColor(ThemeToken::AccentCyanSoft, ThemeMode::Dark);
-        QCOMPARE(c.alpha(), 41);   // qRound(0.16 * 255) == 41
+        QCOMPARE(c.alpha(), 46);   // qRound(0.18 * 255) == 46
     }
-    void lightSoftTokenIsOpaque() {
+    void lightSoftTokenCarriesAlpha() {
+        // New tokens.css makes light --accent-soft alpha-based: oklch(... / 0.12).
         const QColor c = tokenColor(ThemeToken::AccentCyanSoft, ThemeMode::Light);
-        QCOMPARE(c.alpha(), 255);
+        QCOMPARE(c.alpha(), 31);   // qRound(0.12 * 255) == 31
     }
     void everyTokenResolvesValid() {
         for (int i = 0; i < static_cast<int>(ThemeToken::Count); ++i) {
