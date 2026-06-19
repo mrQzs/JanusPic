@@ -11,7 +11,8 @@
 ### 收纳(v1,均已验证有后端 + 持久化键)
 - **外观与主题**:主题浅/深(`theme/mode`,经 `IThemeService`)、缩略图大小(`kThumbSizeKey`,32–256)、缩略图条默认可见(`ui/thumbStripVisible`)、HUD 默认显示(`kHudEnabledKey`)。
 - **性能与缓存**:内存预设 + 缓存预算 MB + 单帧上限 MP(`memory/preset` ∈ {low,balanced,performance,custom}、`memory/cacheBudgetMB`、`memory/maxFrameMP`)——吸收并取代 `MemorySettingsDialog`。
-- **常规 / 文件操作**:安全另存策略(`ui/safeSaveStrategy` ∈ {all, keepShooting})、快速另存目录(`ui/quickSaveDirMode` ∈ {same, desktop, custom} + `ui/quickSaveDirPath`)。
+- **常规 / 文件操作**:安全另存策略(`ui/safeSaveStrategy` ∈ {all, keepShooting})。
+  - 注:快速另存目录(`ui/quickSaveDirMode`/`ui/quickSaveDirPath`)**不进 Settings**——它不在设计稿的 Settings 内,且已有 File ▸ 快速另存为 ▸ 输出目录 子菜单作为单一入口;在 Settings 内重复会导致菜单勾选态不同步(Codex P3)。保留于 File 菜单。
 - **快捷键**:按钮「打开快捷键管理器…」→ `ctx->commands()->trigger("com.janus.keybindings.manager")`;该命令未注册(P08 插件未加载)时隐藏此导航项。
 
 ### 明确 deferred(v1 不做;无后端或需新建后端,后续另起 plan)
