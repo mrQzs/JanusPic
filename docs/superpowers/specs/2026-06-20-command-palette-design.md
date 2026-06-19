@@ -27,7 +27,7 @@
 
 ## 架构
 
-- **`CommandPalette`**（`ui/src/CommandPalette.{h,cpp}`，标 `JANUS_UI_API` 以便测试驱动，仿 `SettingsDialog` 的 `...ForTest()` 钩子）：`QWidget` 子类，作为 **`MainWindow` 本体的子控件**（非 central widget 子级），几何覆盖整窗（含菜单栏），`raise()` 置顶。
+- **`CommandPalette`**（`ui/src/CommandPalette.{h,cpp}`，**内部非导出类**，仅 `MainWindow` 使用——与 `SettingsDialog` 同档次；测试通过把 `.cpp` 直接编入 `tCommandPalette` 驱动，配 `...ForTest()` 钩子）：`QWidget` 子类，作为 **`MainWindow` 本体的子控件**（非 central widget 子级），几何覆盖整窗（含菜单栏），`raise()` 置顶。
   - **为什么用窗口内子控件浮层而非 QDialog**：设计稿 scrim 需压暗整个看图器（含菜单栏）并随主窗 resize；QDialog 无法压暗父窗。子控件 + `raise()` 可覆盖菜单栏；主窗 resize 时经 `MainWindow` 事件过滤器同步几何。
   - 常驻复用（隐藏而非销毁），由 `MainWindow` 持有 `CommandPalette* m_palette`（惰性创建）。
 - **`CommandPaletteModel`**（`ui/src/CommandPaletteModel.{h,cpp}`）：**纯逻辑**自由函数，无可变 static（规避跨模块 static 重复坑），编入测试目标直接单测：
@@ -53,12 +53,12 @@
 
 ### 分类映射表（`mapCategory`，id 前缀 → 设计分类，低维护）
 
-| 前缀 | 设计分类 |
+| 前缀（真实 id 字面量） | 设计分类 |
 |---|---|
-| `com.janus.geometry.` | 几何变换 |
-| `com.janus.coloradjust` / `com.janus.resize` / `com.janus.filters` / `com.janus.autoenhance` | 调整 |
+| `com.janus.geometry` | 几何变换 |
+| `com.janus.color-adjust` / `com.janus.resize` / `com.janus.filters` / `com.janus.auto-enhance` | 调整 |
 | `com.janus.mosaic` / `com.janus.watermark` / `com.janus.frame` / `com.janus.annotation` / `com.janus.redeye` | 标注 · 修饰 |
-| `com.janus.favorites` / `com.janus.keybindings` / `com.janus.magnifier` | 工具 |
+| `com.janus.favorites` / `com.janus.keybindings` / `com.janus.magnifier` / `com.janus.sorting` | 工具 |
 | 其他 / 内置 | 回退到所在顶层菜单（文件 / 视图 / 插件 / 设置 / 帮助） |
 
 > 前缀匹配对单插件多命令（geometry/annotation/mosaic）天然成立；新插件未列入时自动落到「插件」兜底，不阻塞。分组显示顺序：最近执行 → 文件 → 视图 → 几何变换 → 调整 → 标注·修饰 → 工具 → 设置 → 插件 → 帮助（固定序，缺组跳过）。
