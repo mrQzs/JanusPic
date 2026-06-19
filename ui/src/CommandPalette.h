@@ -11,6 +11,7 @@ class QFrame;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QListWidgetItem;
 
 namespace janus::core { class ICoreContext; }
 
@@ -32,6 +33,7 @@ public:
     QString currentTitleForTest() const;      // 当前选中命令标题（无则 ""）
     void    setQueryForTest(const QString& q);
     bool    activateCurrentForTest();         // 执行当前；有命令触发返回 true
+    void    activateRowForTest(int row);      // 模拟点击第 row 行（验证非命令行不误触发）
 
 signals:
     void commandExecuted(const QString& id);
@@ -48,7 +50,8 @@ private:
     void positionPanel();
     void moveSelection(int dir);
     void selectFirstCommand();
-    void executeCurrent();
+    void executeItem(QListWidgetItem* it);   // 执行指定行（按可选性守卫）
+    void executeCurrent();                   // = executeItem(当前行)
     void dismiss();
 
     janus::core::ICoreContext* m_ctx = nullptr;

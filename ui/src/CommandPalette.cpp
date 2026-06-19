@@ -193,7 +193,7 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     m_panel->setGraphicsEffect(shadow);
 
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString&) { rebuild(); });
-    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem*) { executeCurrent(); });
+    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) { executeItem(it); });
 
     m_search->installEventFilter(this);
     if (parent) parent->installEventFilter(this);
@@ -356,8 +356,9 @@ void CommandPalette::moveSelection(int dir) {
     }
 }
 
-void CommandPalette::executeCurrent() {
-    auto* it = m_list->currentItem();
+void CommandPalette::executeItem(QListWidgetItem* it) {
+    // 仅执行被指定的可选命令行；分组头/禁用行（非 selectable）一律忽略，
+    // 避免点击分组头时误触发「当前选中」的命令（Codex P2）。
     if (!it || !(it->flags() & Qt::ItemIsSelectable)) return;
     const int idx = it->data(CmdIndexRole).toInt();
     if (idx < 0 || idx >= m_commands.size()) return;
@@ -367,6 +368,8 @@ void CommandPalette::executeCurrent() {
     emit commandExecuted(c.id);
     if (c.action) c.action->trigger();
 }
+
+void CommandPalette::executeCurrent() { executeItem(m_list->currentItem()); }
 
 bool CommandPalette::eventFilter(QObject* watched, QEvent* event) {
     if (watched == m_search && event->type() == QEvent::KeyPress) {
@@ -408,5 +411,6 @@ bool CommandPalette::activateCurrentForTest() {
     executeCurrent();
     return true;
 }
+void CommandPalette::activateRowForTest(int row) { executeItem(m_list->item(row)); }
 
 }  // namespace janus::ui

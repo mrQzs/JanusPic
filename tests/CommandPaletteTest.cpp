@@ -179,6 +179,33 @@ private slots:
         QVERIFY(!pal.isVisible());                // 执行后关闭
         ctx.services()->unregisterService<janus::plugin::IThemeService>();
     }
+
+    // Codex P2 回归：点击分组头/非命令行不得误触发当前选中命令。
+    void view_clickHeaderDoesNotExecute() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Palette"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme; ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+
+        QAction act(QStringLiteral("调色"));
+        PaletteCommand enabled = mk("a", QStringLiteral("调色"), QStringLiteral("调整"), true);
+        enabled.action = &act;
+
+        CommandPalette pal(&ctx);
+        pal.setCommands({enabled});
+        pal.popup();
+        // 空查询：row 0 是分组头「调整」，row 1 是命令「调色」（当前选中）。
+        QVERIFY(pal.currentTitleForTest() == QStringLiteral("调色"));
+
+        QSignalSpy spy(&pal, &CommandPalette::commandExecuted);
+        pal.activateRowForTest(0);                // 点分组头
+        QCOMPARE(spy.count(), 0);                 // 不执行
+        QVERIFY(pal.isVisible());                 // 不关闭
+
+        pal.activateRowForTest(1);                // 点命令行
+        QCOMPARE(spy.count(), 1);                 // 执行被点项
+        QVERIFY(!pal.isVisible());
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
 };
 
 QTEST_MAIN(CommandPaletteTest)
