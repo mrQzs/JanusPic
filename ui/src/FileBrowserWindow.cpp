@@ -1,0 +1,464 @@
+#include "janus/ui/FileBrowserWindow.h"
+
+#include "BreadcrumbBar.h"
+#include "BrowseDetailsView.h"
+#include "BrowseModel.h"
+#include "FileInfoPanel.h"
+#include "FolderTreePanel.h"
+#include "ThumbnailGridView.h"
+#include "ThumbnailLoader.h"
+
+#include "janus/core/ICoreContext.h"
+#include "janus/core/ThemeTokens.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/plugin/ThemeTypes.h"
+
+#include <QAction>
+#include <QActionGroup>
+#include <QColor>
+#include <QComboBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QLabel>
+#include <QLineEdit>
+#include <QLocale>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPointer>
+#include <QSlider>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QString>
+#include <QStringList>
+#include <QToolBar>
+#include <QVariantMap>
+#include <QWidget>
+
+namespace janus::ui {
+
+// ── pimpl: 所有成员 widget 的裸指针都挂到窗口/子部件上,由 Qt 负责销毁 ──
+struct FileBrowserWindow::Impl {
+    janus::core::ICoreContext* ctx = nullptr;
+
+    BrowseModel*       model   = nullptr;
+    ThumbnailLoader*   loader  = nullptr;
+    BreadcrumbBar*     crumbs  = nullptr;
+    FolderTreePanel*   tree    = nullptr;
+    ThumbnailGridView* grid    = nullptr;
+    BrowseDetailsView* details = nullptr;
+    FileInfoPanel*     info    = nullptr;
+    QStackedWidget*    viewStack = nullptr;   // grid / details
+
+    QLabel* statusLeft  = nullptr;   // 总计 / 状态
+    QLabel* statusRight = nullptr;   // 当前焦点
+
+    // 查看菜单 / 工具栏共享的信息面板开关(保持同步)
+    QAction* menuInfoAct    = nullptr;
+    QAction* toolbarInfoAct = nullptr;
+    // 查看菜单的视图切换(网格/详情),与工具栏的切换动作同步
+    QAction* menuGridAct    = nullptr;
+    QAction* menuDetailsAct = nullptr;
+
+    QSlider*   sizeSlider = nullptr;
+    QComboBox* sortCombo  = nullptr;
+    QAction*   sortDescAct = nullptr;
+
+    QString focusPath;
+
+    janus::plugin::IEventBus::SubscriptionId themeSub = 0;
+};
+
+namespace {
+
+// 浏览专属面板的小补充样式表:背景/边框/文字均由 token 派生,随主题重建。
+// 作为自由函数实现(公开头文件按契约固定,不能新增成员声明)。
+void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
+    using janus::core::tokenColor;
+    using janus::plugin::ThemeMode;
+    using janus::plugin::ThemeToken;
+
+    auto* ts = (ctx && ctx->services())
+                   ? ctx->services()->get<janus::plugin::IThemeService>()
+                   : nullptr;
+    const ThemeMode mode = ts ? ts->mode() : ThemeMode::Light;
+
+    const QColor surface  = tokenColor(ThemeToken::Surface, mode);
+    const QColor hairline = tokenColor(ThemeToken::Hairline, mode);
+    const QColor text     = tokenColor(ThemeToken::Text, mode);
+
+    const QString qss = QStringLiteral(
+        "janus--ui--FileBrowserWindow QSplitter::handle { background:%2; }"
+        "janus--ui--FolderTreePanel,"
+        "janus--ui--FileInfoPanel,"
+        "janus--ui--BrowseDetailsView,"
+        "janus--ui--ThumbnailGridView {"
+        " background:%1; color:%3; border:1px solid %2;"
+        "}")
+        .arg(surface.name(), hairline.name(), text.name());
+    window->setStyleSheet(qss);
+}
+
+// 在模型分组里按 path 线性查找条目;命中返回 true 并填充 out。
+bool entryByPath(BrowseModel* model, const QString& path, BrowseModel::Entry& out) {
+    if (!model || path.isEmpty())
+        return false;
+    const int groups = model->groupCount();
+    for (int g = 0; g < groups; ++g) {
+        const int rows = model->itemCount(g);
+        for (int r = 0; r < rows; ++r) {
+            const BrowseModel::Entry& e = model->entryAt(g, r);
+            if (e.path == path) {
+                out = e;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* parent)
+    : QMainWindow(parent), d(std::make_unique<Impl>()) {
+    d->ctx = ctx;
+
+    janus::core::IImageSourceRegistry* sources = ctx ? ctx->imageSources() : nullptr;
+
+    // ── 数据引擎 + 缩略图加载器(QObject,parent=this) ──
+    d->model  = new BrowseModel(sources, this);
+    d->loader = new ThumbnailLoader(sources, this);
+
+    // ── 视图部件 ──
+    d->grid = new ThumbnailGridView;
+    d->grid->setLoader(d->loader);
+    d->grid->setModel(d->model);
+
+    d->details = new BrowseDetailsView;
+    d->details->setModel(d->model);
+
+    d->crumbs = new BreadcrumbBar;
+    d->tree   = new FolderTreePanel;
+    d->info   = new FileInfoPanel;
+
+    d->viewStack = new QStackedWidget;
+    d->viewStack->addWidget(d->grid);      // index 0
+    d->viewStack->addWidget(d->details);   // index 1
+
+    // ── 菜单栏 ──
+    QMenu* fileMenu = menuBar()->addMenu(tr("文件"));
+    QAction* openDirAct = fileMenu->addAction(tr("打开文件夹…"));
+    connect(openDirAct, &QAction::triggered, this, [this] {
+        const QString start = d->model ? d->model->currentDir() : QString();
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("选择文件夹"), start);
+        if (!dir.isEmpty())
+            setDirectory(dir);
+    });
+    QAction* openInViewerAct = fileMenu->addAction(tr("在看图中打开"));
+    connect(openInViewerAct, &QAction::triggered, this, [this] {
+        if (!d->focusPath.isEmpty())
+            emit openImageRequested(d->focusPath);
+    });
+    fileMenu->addSeparator();
+    QAction* closeAct = fileMenu->addAction(tr("关闭"));
+    connect(closeAct, &QAction::triggered, this, [this] { close(); });
+
+    QMenu* viewMenu = menuBar()->addMenu(tr("查看"));
+    auto* viewGroup = new QActionGroup(this);
+    viewGroup->setExclusive(true);
+    d->menuGridAct = viewMenu->addAction(tr("网格视图"));
+    d->menuGridAct->setCheckable(true);
+    d->menuGridAct->setChecked(true);
+    viewGroup->addAction(d->menuGridAct);
+    d->menuDetailsAct = viewMenu->addAction(tr("详情视图"));
+    d->menuDetailsAct->setCheckable(true);
+    viewGroup->addAction(d->menuDetailsAct);
+    connect(d->menuGridAct, &QAction::triggered, this, [this](bool on) {
+        if (on) d->viewStack->setCurrentIndex(0);
+    });
+    connect(d->menuDetailsAct, &QAction::triggered, this, [this](bool on) {
+        if (on) d->viewStack->setCurrentIndex(1);
+    });
+
+    viewMenu->addSeparator();
+    d->menuInfoAct = viewMenu->addAction(tr("信息面板"));
+    d->menuInfoAct->setCheckable(true);
+    d->menuInfoAct->setChecked(true);
+    connect(d->menuInfoAct, &QAction::toggled, this, [this](bool on) {
+        d->info->setVisible(on);
+        if (d->toolbarInfoAct && d->toolbarInfoAct->isChecked() != on)
+            d->toolbarInfoAct->setChecked(on);
+    });
+
+    viewMenu->addSeparator();
+    auto* themeGroup = new QActionGroup(this);
+    themeGroup->setExclusive(true);
+    QAction* lightAct = viewMenu->addAction(tr("浅色主题"));
+    lightAct->setCheckable(true);
+    themeGroup->addAction(lightAct);
+    QAction* darkAct = viewMenu->addAction(tr("深色主题"));
+    darkAct->setCheckable(true);
+    themeGroup->addAction(darkAct);
+    if (auto* ts = (ctx && ctx->services())
+                       ? ctx->services()->get<janus::plugin::IThemeService>()
+                       : nullptr) {
+        lightAct->setChecked(ts->mode() == janus::plugin::ThemeMode::Light);
+        darkAct->setChecked(ts->mode() == janus::plugin::ThemeMode::Dark);
+    } else {
+        lightAct->setChecked(true);
+    }
+    connect(lightAct, &QAction::triggered, this, [this] {
+        if (auto* ts = (d->ctx && d->ctx->services())
+                           ? d->ctx->services()->get<janus::plugin::IThemeService>()
+                           : nullptr)
+            ts->setMode(janus::plugin::ThemeMode::Light);
+    });
+    connect(darkAct, &QAction::triggered, this, [this] {
+        if (auto* ts = (d->ctx && d->ctx->services())
+                           ? d->ctx->services()->get<janus::plugin::IThemeService>()
+                           : nullptr)
+            ts->setMode(janus::plugin::ThemeMode::Dark);
+    });
+
+    QMenu* helpMenu = menuBar()->addMenu(tr("帮助"));
+    QAction* aboutAct = helpMenu->addAction(tr("关于"));
+    connect(aboutAct, &QAction::triggered, this, [this] {
+        QMessageBox::about(this, tr("关于 文件浏览"),
+                           tr("JanusPic 文件浏览器\n按文件夹浏览图片,双击在看图窗中打开。"));
+    });
+
+    // ── 菜单栏角落快捷栏(看图模式 / 主题切换),保持最小 ──
+    auto* corner = new QToolBar(this);
+    corner->setMovable(false);
+    corner->setFloatable(false);
+    QAction* quickViewAct = corner->addAction(tr("看图模式"));
+    connect(quickViewAct, &QAction::triggered, this, [this] {
+        if (!d->focusPath.isEmpty())
+            emit openImageRequested(d->focusPath);
+    });
+    QAction* quickThemeAct = corner->addAction(tr("主题切换"));
+    connect(quickThemeAct, &QAction::triggered, this, [this] {
+        if (auto* ts = (d->ctx && d->ctx->services())
+                           ? d->ctx->services()->get<janus::plugin::IThemeService>()
+                           : nullptr) {
+            ts->setMode(ts->mode() == janus::plugin::ThemeMode::Light
+                            ? janus::plugin::ThemeMode::Dark
+                            : janus::plugin::ThemeMode::Light);
+        }
+    });
+    menuBar()->setCornerWidget(corner, Qt::TopRightCorner);
+
+    // ── 浏览工具栏 ──
+    QToolBar* nav = addToolBar(tr("浏览"));
+    nav->setMovable(false);
+    // 后退/前进:v1 暂为禁用占位(无历史栈),向上/刷新可用。
+    QAction* backAct = nav->addAction(tr("后退"));
+    backAct->setEnabled(false);
+    QAction* fwdAct = nav->addAction(tr("前进"));
+    fwdAct->setEnabled(false);
+    QAction* upAct = nav->addAction(tr("向上"));
+    connect(upAct, &QAction::triggered, this, [this] {
+        const QString cur = d->model ? d->model->currentDir() : QString();
+        if (cur.isEmpty())
+            return;
+        QDir dir(cur);
+        if (dir.cdUp())
+            setDirectory(dir.absolutePath());
+    });
+    QAction* refreshAct = nav->addAction(tr("刷新"));
+    connect(refreshAct, &QAction::triggered, this, [this] {
+        const QString cur = d->model ? d->model->currentDir() : QString();
+        if (!cur.isEmpty())
+            setDirectory(cur);
+    });
+
+    nav->addSeparator();
+    nav->addWidget(d->crumbs);
+    nav->addSeparator();
+
+    // 排序:名称/日期/大小/类型
+    d->sortCombo = new QComboBox;
+    d->sortCombo->addItem(tr("名称"), int(BrowseModel::SortMode::Name));
+    d->sortCombo->addItem(tr("日期"), int(BrowseModel::SortMode::Date));
+    d->sortCombo->addItem(tr("大小"), int(BrowseModel::SortMode::Size));
+    d->sortCombo->addItem(tr("类型"), int(BrowseModel::SortMode::Type));
+    d->sortCombo->setCurrentIndex(1);   // 默认日期(模型默认 Date 降序)
+    nav->addWidget(d->sortCombo);
+    d->sortDescAct = nav->addAction(tr("降序"));
+    d->sortDescAct->setCheckable(true);
+    d->sortDescAct->setChecked(true);
+    auto applySort = [this] {
+        const auto mode = BrowseModel::SortMode(
+            d->sortCombo->currentData().toInt());
+        d->model->setSort(mode, d->sortDescAct->isChecked());
+    };
+    connect(d->sortCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [applySort](int) { applySort(); });
+    connect(d->sortDescAct, &QAction::toggled, this, [applySort](bool) { applySort(); });
+
+    nav->addSeparator();
+    // 搜索
+    auto* search = new QLineEdit;
+    search->setPlaceholderText(tr("搜索…"));
+    search->setClearButtonEnabled(true);
+    search->setMaximumWidth(200);
+    nav->addWidget(search);
+    connect(search, &QLineEdit::textChanged, this,
+            [this](const QString& t) { d->model->setSearch(t); });
+
+    nav->addSeparator();
+    // 视图切换(网格/详情)— 与查看菜单同步
+    QAction* viewToggleAct = nav->addAction(tr("网格/详情"));
+    viewToggleAct->setCheckable(true);   // checked = 详情
+    connect(viewToggleAct, &QAction::toggled, this, [this](bool details) {
+        const int idx = details ? 1 : 0;
+        if (d->viewStack->currentIndex() != idx)
+            d->viewStack->setCurrentIndex(idx);
+    });
+    // 反向同步:菜单切换时回写工具栏动作。
+    connect(d->viewStack, &QStackedWidget::currentChanged, this,
+            [this, viewToggleAct](int idx) {
+                const bool details = (idx == 1);
+                if (viewToggleAct->isChecked() != details)
+                    viewToggleAct->setChecked(details);
+                if (d->menuDetailsAct && d->menuDetailsAct->isChecked() != details)
+                    d->menuDetailsAct->setChecked(details);
+                if (d->menuGridAct && d->menuGridAct->isChecked() == details)
+                    d->menuGridAct->setChecked(!details);
+            });
+
+    nav->addSeparator();
+    // 缩略图尺寸
+    d->sizeSlider = new QSlider(Qt::Horizontal);
+    d->sizeSlider->setRange(120, 248);
+    d->sizeSlider->setValue(168);
+    d->sizeSlider->setMaximumWidth(120);
+    nav->addWidget(d->sizeSlider);
+    connect(d->sizeSlider, &QSlider::valueChanged, this,
+            [this](int px) { d->grid->setCellSize(px); });
+
+    nav->addSeparator();
+    // 信息面板开关 — 与查看菜单同步
+    d->toolbarInfoAct = nav->addAction(tr("信息面板"));
+    d->toolbarInfoAct->setCheckable(true);
+    d->toolbarInfoAct->setChecked(true);
+    connect(d->toolbarInfoAct, &QAction::toggled, this, [this](bool on) {
+        if (d->menuInfoAct && d->menuInfoAct->isChecked() != on)
+            d->menuInfoAct->setChecked(on);   // 经 menuInfoAct 统一驱动 info 可见性
+    });
+
+    // ── 主体:树 | 视图栈 | 信息面板 ──
+    auto* splitter = new QSplitter(Qt::Horizontal);
+    splitter->addWidget(d->tree);
+    splitter->addWidget(d->viewStack);
+    splitter->addWidget(d->info);
+    splitter->setStretchFactor(0, 0);
+    splitter->setStretchFactor(1, 1);   // 中央视图栈占据伸展空间
+    splitter->setStretchFactor(2, 0);
+    splitter->setSizes({220, 720, 280});
+    setCentralWidget(splitter);
+
+    // ── 状态栏 ──
+    d->statusLeft = new QLabel;
+    d->statusRight = new QLabel;
+    statusBar()->addWidget(d->statusLeft, 1);
+    statusBar()->addPermanentWidget(d->statusRight);
+
+    // ── 接线 ──
+    connect(d->crumbs, &BreadcrumbBar::navigate, this, &FileBrowserWindow::setDirectory);
+    connect(d->tree, &FolderTreePanel::navigate, this, &FileBrowserWindow::setDirectory);
+
+    connect(d->model, &BrowseModel::stateChanged, this,
+            [this](BrowseModel::State state, const QString& detail) {
+                QString text;
+                switch (state) {
+                case BrowseModel::State::Loading: text = tr("正在加载…"); break;
+                case BrowseModel::State::Ready:   text = QString(); break;   // reset() 会填充总计
+                case BrowseModel::State::Empty:   text = tr("此文件夹为空"); break;
+                case BrowseModel::State::Error:
+                    text = detail.isEmpty() ? tr("加载失败")
+                                            : tr("加载失败:%1").arg(detail);
+                    break;
+                }
+                if (!text.isEmpty())
+                    d->statusLeft->setText(text);
+            });
+
+    connect(d->model, &BrowseModel::reset, this, [this] {
+        const QString size = QLocale().formattedDataSize(d->model->totalBytes());
+        d->statusLeft->setText(tr("%1 张图片 · %2 文件夹 · %3")
+                                   .arg(d->model->totalImages())
+                                   .arg(d->model->totalFolders())
+                                   .arg(size));
+    });
+
+    auto onFocusChanged = [this](const QString& path) {
+        d->focusPath = path;
+        BrowseModel::Entry e;
+        if (entryByPath(d->model, path, e)) {
+            d->info->showEntry(e);
+            d->statusRight->setText(e.name);
+        } else {
+            d->info->clear();
+            d->statusRight->clear();
+        }
+    };
+    connect(d->grid, &ThumbnailGridView::focusEntryChanged, this, onFocusChanged);
+    connect(d->details, &BrowseDetailsView::focusEntryChanged, this, onFocusChanged);
+
+    connect(d->grid, &ThumbnailGridView::activated, this,
+            [this](const QString& path) { emit openImageRequested(path); });
+    connect(d->details, &BrowseDetailsView::activated, this,
+            [this](const QString& path) { emit openImageRequested(path); });
+
+    connect(d->info, &FileInfoPanel::openRequested, this,
+            [this](const QString& path) { emit openImageRequested(path); });
+    connect(d->info, &FileInfoPanel::editRequested, this,
+            [this](const QString& path) { emit openImageRequested(path); });
+
+    // ── 主题:初次构建 + 订阅变更 ──
+    rebuildStyleSheet(this, d->ctx);
+    if (auto* bus = ctx ? ctx->eventBus() : nullptr) {
+        QPointer<FileBrowserWindow> self(this);
+        d->themeSub = bus->subscribe(
+            QString::fromUtf8(janus::plugin::kThemeChangedTopic),
+            [self](const QVariantMap&) {
+                if (!self)
+                    return;
+                QMetaObject::invokeMethod(
+                    self.data(),
+                    [self] {
+                        if (self)
+                            rebuildStyleSheet(self.data(), self->d->ctx);
+                    },
+                    Qt::QueuedConnection);
+            });
+    }
+
+    setWindowTitle(tr("文件浏览"));
+    resize(1200, 760);
+}
+
+FileBrowserWindow::~FileBrowserWindow() {
+    if (d && d->ctx) {
+        if (auto* bus = d->ctx->eventBus()) {
+            if (d->themeSub != 0)
+                bus->unsubscribe(d->themeSub);
+        }
+    }
+}
+
+void FileBrowserWindow::setDirectory(const QString& dir) {
+    if (d->model)
+        d->model->setDirectory(dir);
+    if (d->crumbs)
+        d->crumbs->setPath(dir);
+    if (d->tree)
+        d->tree->setCurrentDir(dir);
+}
+
+}  // namespace janus::ui
