@@ -1,4 +1,4 @@
-﻿set(_public_headers
+set(_public_headers
     include/janus/ui/IThumbnailStripUiService.h
     include/janus/ui/MainWindow.h
     include/janus/ui/ThemeService.h

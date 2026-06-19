@@ -22,7 +22,9 @@ public:
     enum class Kind { Folder, Image, Raw, Gif };
     Q_ENUM(Kind)
     enum class GroupMode { Date, Name };
+    Q_ENUM(GroupMode)
     enum class SortMode { Name, Date, Size, Type };
+    Q_ENUM(SortMode)
 
     struct Entry {
         QString   path;
