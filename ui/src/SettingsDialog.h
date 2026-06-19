@@ -3,7 +3,10 @@
 #include <QDialog>
 #include <QString>
 
+class QButtonGroup;
 class QListWidget;
+class QRadioButton;
+class QSpinBox;
 class QStackedWidget;
 
 namespace janus::core { class ICoreContext; }
@@ -39,6 +42,12 @@ private:
     QListWidget*    m_nav   = nullptr;
     QStackedWidget* m_stack = nullptr;
     bool m_hasKeysPage = false;
+
+    // 性能与缓存页(供 Task 5 restoreDefaults 复用)
+    QButtonGroup* m_memGroup    = nullptr;
+    QRadioButton* m_memBalanced = nullptr;
+    QSpinBox*     m_memBudget   = nullptr;
+    QSpinBox*     m_memMaxMp    = nullptr;
 };
 
 }  // namespace janus::ui

@@ -1,12 +1,19 @@
 #include "SettingsDialog.h"
 
 #include "janus/core/ICoreContext.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
 
+#include <QButtonGroup>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -15,7 +22,14 @@ namespace janus::ui {
 
 namespace {
 constexpr auto kKeybindingsCommandId = "com.janus.keybindings.manager";
+
+struct PresetVals { int mb; int mp; };
+PresetVals valuesFor(const QString& preset) {
+    if (preset == QLatin1String("low"))         return {128, 16};
+    if (preset == QLatin1String("performance")) return {512, 64};
+    return {256, 32};   // balanced
 }
+}  // namespace
 
 SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
@@ -58,7 +72,134 @@ void SettingsDialog::addPage(const QString& title, QWidget* page) {
 }
 
 QWidget* SettingsDialog::buildAppearancePage() { return new QWidget(this); }   // Task 3 填充
-QWidget* SettingsDialog::buildPerformancePage() { return new QWidget(this); }  // Task 2 填充
+QWidget* SettingsDialog::buildPerformancePage() {
+    auto* page = new QWidget(this);
+    page->setObjectName(QStringLiteral("perfPage"));
+
+    auto* low  = new QRadioButton(QStringLiteral("省内存（缓存 128 MB，单图上限 16 MP）"), page);
+    low->setObjectName(QStringLiteral("memLow"));
+    m_memBalanced = new QRadioButton(QStringLiteral("平衡（缓存 256 MB，单图上限 32 MP）"), page);
+    m_memBalanced->setObjectName(QStringLiteral("memBalanced"));
+    auto* perf = new QRadioButton(QStringLiteral("流畅（缓存 512 MB，单图上限 64 MP）"), page);
+    perf->setObjectName(QStringLiteral("memPerf"));
+    auto* custom = new QRadioButton(QStringLiteral("自定义"), page);
+    custom->setObjectName(QStringLiteral("memCustom"));
+
+    m_memGroup = new QButtonGroup(page);
+    m_memGroup->addButton(low);
+    m_memGroup->addButton(m_memBalanced);
+    m_memGroup->addButton(perf);
+    m_memGroup->addButton(custom);
+
+    m_memBudget = new QSpinBox(page);
+    m_memBudget->setObjectName(QStringLiteral("memBudget"));
+    m_memBudget->setRange(64, 4096);
+    m_memBudget->setSingleStep(64);
+    m_memBudget->setSuffix(QStringLiteral(" MB"));
+    m_memMaxMp = new QSpinBox(page);
+    m_memMaxMp->setObjectName(QStringLiteral("memMaxMp"));
+    m_memMaxMp->setRange(4, 256);
+    m_memMaxMp->setSuffix(QStringLiteral(" MP"));
+
+    auto* customRow = new QHBoxLayout;
+    customRow->addSpacing(20);
+    customRow->addWidget(new QLabel(QStringLiteral("缓存"), page));
+    customRow->addWidget(m_memBudget);
+    customRow->addSpacing(12);
+    customRow->addWidget(new QLabel(QStringLiteral("单图上限"), page));
+    customRow->addWidget(m_memMaxMp);
+    customRow->addStretch();
+
+    auto* tip = new QLabel(
+        QStringLiteral("超过“单图上限”的图不进缓存，改走异步加载（不卡，但翻页有短暂加载）。"), page);
+    tip->setWordWrap(true);
+    tip->setStyleSheet(QStringLiteral("color:#888;"));
+
+    auto* lay = new QVBoxLayout(page);
+    lay->addWidget(low);
+    lay->addWidget(m_memBalanced);
+    lay->addWidget(perf);
+    lay->addWidget(custom);
+    lay->addLayout(customRow);
+    lay->addWidget(tip);
+    lay->addStretch(1);
+
+    // 即时落库 + 调整文档缓存预算
+    auto applyMemory = [this](const QString& preset, int mb, int mp) {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        if (!cfg) return;
+        cfg->set(QStringLiteral("memory/preset"), preset);
+        cfg->set(QStringLiteral("memory/cacheBudgetMB"), mb);
+        cfg->set(QStringLiteral("memory/maxFrameMP"), mp);
+        if (m_ctx->document())
+            m_ctx->document()->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+    };
+
+    auto presetOf = [low, perf, custom]() -> QString {
+        if (low->isChecked())    return QStringLiteral("low");
+        if (perf->isChecked())   return QStringLiteral("performance");
+        if (custom->isChecked()) return QStringLiteral("custom");
+        return QStringLiteral("balanced");
+    };
+
+    // 预设单选切换:非自定义时回填并禁用 spins 并 applyMemory(预设值);自定义时启用 spins。
+    auto onPresetToggled = [this, applyMemory, presetOf, custom](bool on) {
+        if (!on) return;
+        const bool isCustom = custom->isChecked();
+        m_memBudget->setEnabled(isCustom);
+        m_memMaxMp->setEnabled(isCustom);
+        if (isCustom) {
+            applyMemory(QStringLiteral("custom"), m_memBudget->value(), m_memMaxMp->value());
+        } else {
+            const QString p = presetOf();
+            const PresetVals v = valuesFor(p);
+            { QSignalBlocker b1(m_memBudget); QSignalBlocker b2(m_memMaxMp);
+              m_memBudget->setValue(v.mb); m_memMaxMp->setValue(v.mp); }
+            applyMemory(p, v.mb, v.mp);
+        }
+    };
+    for (QRadioButton* r : {low, m_memBalanced, perf, custom})
+        connect(r, &QRadioButton::toggled, page, onPresetToggled);
+
+    // 自定义模式下 spins 变化即落库(由预设回填触发的变化已被 QSignalBlocker 屏蔽)。
+    auto onSpinChanged = [this, applyMemory, custom](int) {
+        if (custom->isChecked())
+            applyMemory(QStringLiteral("custom"), m_memBudget->value(), m_memMaxMp->value());
+    };
+    connect(m_memBudget, qOverload<int>(&QSpinBox::valueChanged), page, onSpinChanged);
+    connect(m_memMaxMp,  qOverload<int>(&QSpinBox::valueChanged), page, onSpinChanged);
+
+    // 初值:读 config(默认 balanced),全程 QSignalBlocker 防止初始化触发 apply。
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const QString initPreset = cfg
+        ? cfg->get(QStringLiteral("memory/preset"), QStringLiteral("balanced")).toString()
+        : QStringLiteral("balanced");
+    {
+        QSignalBlocker bl(low);
+        QSignalBlocker bba(m_memBalanced);
+        QSignalBlocker bp(perf);
+        QSignalBlocker bc(custom);
+        QSignalBlocker bb(m_memBudget);
+        QSignalBlocker bm(m_memMaxMp);
+        if (initPreset == QLatin1String("low"))              low->setChecked(true);
+        else if (initPreset == QLatin1String("performance")) perf->setChecked(true);
+        else if (initPreset == QLatin1String("custom"))      custom->setChecked(true);
+        else                                                 m_memBalanced->setChecked(true);
+
+        const bool isCustom = (initPreset == QLatin1String("custom"));
+        m_memBudget->setEnabled(isCustom);
+        m_memMaxMp->setEnabled(isCustom);
+        if (isCustom) {
+            m_memBudget->setValue(cfg ? cfg->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt() : 256);
+            m_memMaxMp->setValue(cfg ? cfg->get(QStringLiteral("memory/maxFrameMP"), 32).toInt() : 32);
+        } else {
+            const PresetVals v = valuesFor(initPreset);
+            m_memBudget->setValue(v.mb);
+            m_memMaxMp->setValue(v.mp);
+        }
+    }
+    return page;
+}
 QWidget* SettingsDialog::buildGeneralPage() { return new QWidget(this); }      // Task 4 填充
 
 QWidget* SettingsDialog::buildKeysPage() {

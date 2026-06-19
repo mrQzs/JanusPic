@@ -7,6 +7,7 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/plugin/CommandRegistry.h"
 
+#include <QRadioButton>
 #include <QtTest/QtTest>
 
 using janus::ui::SettingsDialog;
@@ -57,6 +58,18 @@ private slots:
         SettingsDialog dlg(m_ctx);
         QVERIFY(dlg.hasKeysPageForTest());
         QCOMPARE(dlg.pageCountForTest(), 4);
+    }
+
+    void performanceWritesMemoryConfig() {
+        SettingsDialog dlg(m_ctx);
+        auto* perf = dlg.findChild<QWidget*>(QStringLiteral("perfPage"));
+        QVERIFY(perf);
+        auto* low = perf->findChild<QRadioButton*>(QStringLiteral("memLow"));
+        QVERIFY(low);
+        low->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/preset")).toString(), QStringLiteral("low"));
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB")).toInt(), 128);
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/maxFrameMP")).toInt(), 16);
     }
 };
 
