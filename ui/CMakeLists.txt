@@ -27,6 +27,8 @@ set(_sources
     src/BrowseModel.h
     src/ThumbnailGridView.cpp
     src/ThumbnailGridView.h
+    src/BrowseDetailsView.cpp
+    src/BrowseDetailsView.h
     src/BreadcrumbBar.cpp
     src/BreadcrumbBar.h
     src/FolderTreePanel.cpp

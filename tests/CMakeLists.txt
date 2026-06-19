@@ -725,6 +725,22 @@ add_test(NAME ThumbnailGridView COMMAND tThumbnailGridView)
 set_tests_properties(ThumbnailGridView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
 
+# 文件浏览 · BrowseDetailsView 详情视图（编入源 + 复用 BrowseModel）。
+add_executable(tBrowseDetailsView
+    BrowseDetailsViewTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseDetailsView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseDetailsView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+)
+target_include_directories(tBrowseDetailsView PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tBrowseDetailsView PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME BrowseDetailsView COMMAND tBrowseDetailsView)
+set_tests_properties(BrowseDetailsView PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+
 # 文件浏览 · BrowseModel 数据引擎（内部 ui 类，编入测试 exe；需图像源 DLL 在 PATH）。
 add_executable(tBrowseModel
     BrowseModelTest.cpp
