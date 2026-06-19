@@ -1,5 +1,6 @@
 #include "janus/ui/FileBrowserWindow.h"
 #include "ThumbnailGridView.h"
+#include "BreadcrumbBar.h"
 
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
@@ -14,6 +15,7 @@
 
 using janus::ui::FileBrowserWindow;
 using janus::ui::ThumbnailGridView;
+using janus::ui::BreadcrumbBar;
 
 static void writePng(const QString& p, int w, int h) {
     QImage img(w, h, QImage::Format_RGB32); img.fill(Qt::gray);
@@ -54,6 +56,33 @@ private slots:
         grid->activateFocused();
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy.at(0).at(0).toString(), target);
+    }
+
+    void activatingFolderNavigatesNotOpens() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir(QStringLiteral("sub")));
+        writePng(QDir(d.filePath(QStringLiteral("sub"))).filePath(QStringLiteral("inner.png")), 20, 20);
+        writePng(d.filePath(QStringLiteral("top.png")), 20, 20);   // 顶层非空
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(grid);
+        auto* crumbs = window.findChild<BreadcrumbBar*>();
+        QVERIFY(crumbs);
+        QTRY_VERIFY(grid->contentHeight() > 0);
+
+        const QString subPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("sub"));
+        QSignalSpy spy(&window, &FileBrowserWindow::openImageRequested);
+        grid->selectByPath(subPath);
+        grid->activateFocused();
+        // 文件夹激活:不应发 openImageRequested,而应导航进入该文件夹(面包屑路径更新)
+        QCOMPARE(spy.count(), 0);
+        QTRY_COMPARE(crumbs->path(), subPath);
     }
 };
 

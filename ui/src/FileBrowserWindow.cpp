@@ -410,15 +410,21 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(d->grid, &ThumbnailGridView::focusEntryChanged, this, onFocusChanged);
     connect(d->details, &BrowseDetailsView::focusEntryChanged, this, onFocusChanged);
 
-    connect(d->grid, &ThumbnailGridView::activated, this,
-            [this](const QString& path) { emit openImageRequested(path); });
-    connect(d->details, &BrowseDetailsView::activated, this,
-            [this](const QString& path) { emit openImageRequested(path); });
-
-    connect(d->info, &FileInfoPanel::openRequested, this,
-            [this](const QString& path) { emit openImageRequested(path); });
-    connect(d->info, &FileInfoPanel::editRequested, this,
-            [this](const QString& path) { emit openImageRequested(path); });
+    auto onActivated = [this](const QString& activatedPath) {
+        // 复制一份:activatedPath 可能是发信源(如 ThumbnailGridView::m_focusPath)的引用,
+        // 而 setDirectory→model->setDirectory(reset) 会同步清空网格焦点,从而把该引用清成空串,
+        // 导致后续 crumbs->setPath() 收到空路径退化为 CWD。先拷贝可保证路径在整条链路稳定。
+        const QString path = activatedPath;
+        BrowseModel::Entry e;
+        if (entryByPath(d->model, path, e) && e.isFolder)
+            setDirectory(path);                 // 进入文件夹(导航,不交看图窗)
+        else
+            emit openImageRequested(path);      // 图片/非文件夹 → 交看图窗
+    };
+    connect(d->grid, &ThumbnailGridView::activated, this, onActivated);
+    connect(d->details, &BrowseDetailsView::activated, this, onActivated);
+    connect(d->info, &FileInfoPanel::openRequested, this, onActivated);
+    connect(d->info, &FileInfoPanel::editRequested, this, onActivated);
 
     // ── 主题:初次构建 + 订阅变更 ──
     rebuildStyleSheet(this, d->ctx);
