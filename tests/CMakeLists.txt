@@ -840,3 +840,17 @@ target_link_libraries(tSettingsDialog PRIVATE
 add_test(NAME SettingsDialog COMMAND tSettingsDialog)
 set_tests_properties(SettingsDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 命令面板（纯逻辑 + 视图，编入源；offscreen）。
+add_executable(tCommandPalette
+    CommandPaletteTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CommandPaletteModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CommandPaletteModel.h
+)
+target_include_directories(tCommandPalette PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tCommandPalette PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME CommandPalette COMMAND tCommandPalette)
+set_tests_properties(CommandPalette PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
