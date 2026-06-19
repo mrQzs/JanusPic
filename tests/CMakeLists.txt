@@ -706,3 +706,18 @@ target_link_libraries(tThemeFonts PRIVATE
 add_test(NAME ThemeFonts COMMAND tThemeFonts)
 set_tests_properties(ThemeFonts PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# 文件浏览 · BrowseModel 数据引擎（内部 ui 类，编入测试 exe；需图像源 DLL 在 PATH）。
+add_executable(tBrowseModel
+    BrowseModelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+)
+target_include_directories(tBrowseModel PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tBrowseModel PRIVATE
+    janus::janus-core janus::janus-base Qt6::Gui Qt6::Concurrent Qt6::Test)
+add_test(NAME BrowseModel COMMAND tBrowseModel)
+set_tests_properties(BrowseModel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")

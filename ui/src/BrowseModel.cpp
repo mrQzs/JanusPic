@@ -6,13 +6,21 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImageReader>
+#include <QSet>
 #include <QtConcurrent>
 
 namespace janus::ui {
 
 namespace {
 const BrowseModel::Entry kEmptyEntry{};
+
+BrowseModel::Kind kindForExt(const QString& extUpper) {
+    static const QStringList raw = {"ARW","CR2","CR3","NEF","DNG","RAF","ORF","RW2","PEF","SRW"};
+    if (extUpper == "GIF") return BrowseModel::Kind::Gif;
+    if (raw.contains(extUpper)) return BrowseModel::Kind::Raw;
+    return BrowseModel::Kind::Image;
 }
+}  // namespace
 
 BrowseModel::BrowseModel(janus::core::IImageSourceRegistry* registry, QObject* parent)
     : QObject(parent), m_registry(registry),
@@ -22,21 +30,95 @@ BrowseModel::BrowseModel(janus::core::IImageSourceRegistry* registry, QObject* p
 
 BrowseModel::~BrowseModel() = default;
 
-void BrowseModel::setDirectory(const QString&) {}
+void BrowseModel::setState(State s, const QString& detail) {
+    if (s == m_state && detail.isEmpty()) return;
+    m_state = s;
+    emit stateChanged(m_state, detail);
+}
+
+void BrowseModel::setDirectory(const QString& dir) {
+    m_dir = dir;
+    const quint64 gen = ++m_generation;   // 作废上一次扫描
+    setState(State::Loading, {});
+    m_folders.clear(); m_images.clear(); m_groups.clear();
+    emit reset();
+    auto* reg = m_registry;
+    m_watcher->setFuture(QtConcurrent::run([reg, dir, gen] { return scan(reg, dir, gen); }));
+}
+
+BrowseModel::ScanResult BrowseModel::scan(janus::core::IImageSourceRegistry* registry,
+                                          const QString& dir, quint64 generation) {
+    ScanResult r; r.dir = dir; r.generation = generation;
+    QDir d(dir);
+    if (!d.exists()) { r.ok = false; r.error = QStringLiteral("目录不存在或无法访问"); return r; }
+
+    QSet<QString> imgExt;
+    if (registry)
+        for (const QString& e : registry->supportedExtensions())
+            imgExt.insert(e.toUpper());
+
+    const auto items = d.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot,
+                                       QDir::Name | QDir::IgnoreCase);
+    for (const QFileInfo& fi : items) {
+        Entry e;
+        e.path  = fi.absoluteFilePath();
+        e.name  = fi.fileName();
+        e.mtime = fi.lastModified();
+        if (fi.isDir()) {
+            e.isFolder = true;
+            e.kind = Kind::Folder;
+            e.childCount = QDir(e.path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size();
+            r.folders.push_back(e);
+        } else {
+            e.ext = fi.suffix().toUpper();
+            if (!imgExt.contains(e.ext)) continue;   // 非受支持图片：跳过
+            e.kind  = kindForExt(e.ext);
+            e.bytes = fi.size();
+            e.pixelSize = QImageReader(e.path).size();   // 读头不整解
+            r.images.push_back(e);
+        }
+    }
+    r.ok = true;
+    return r;
+}
+
+void BrowseModel::onScanFinished() {
+    const ScanResult r = m_watcher->result();
+    if (r.generation != m_generation) return;   // 过期结果丢弃（F8）
+    if (!r.ok) { setState(State::Error, r.error); m_groups.clear(); emit reset(); return; }
+    m_folders = r.folders;
+    m_images  = r.images;
+    rebuildGroups();
+    setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+    emit reset();
+}
+
+int    BrowseModel::totalImages()  const { return m_images.size(); }
+int    BrowseModel::totalFolders() const { return m_folders.size(); }
+qint64 BrowseModel::totalBytes()   const {
+    qint64 t = 0; for (const Entry& e : m_images) t += e.bytes; return t;
+}
+
+QString BrowseModel::groupTitle(int group) const {
+    return (group >= 0 && group < m_groups.size()) ? m_groups[group].title : QString();
+}
+int BrowseModel::itemCount(int group) const {
+    return (group >= 0 && group < m_groups.size()) ? m_groups[group].rows.size() : 0;
+}
+const BrowseModel::Entry& BrowseModel::entryAt(int group, int row) const {
+    if (group < 0 || group >= m_groups.size()) return kEmptyEntry;
+    const auto& rows = m_groups[group].rows;
+    return (row >= 0 && row < rows.size()) ? rows[row] : kEmptyEntry;
+}
+
+void BrowseModel::rebuildGroups() {
+    m_groups.clear();
+    if (!m_folders.isEmpty()) m_groups.push_back({QStringLiteral("文件夹"), m_folders});
+    if (!m_images.isEmpty())  m_groups.push_back({QStringLiteral("图像"),  m_images});
+}
+
 void BrowseModel::setGroupMode(GroupMode) {}
 void BrowseModel::setSort(SortMode, bool) {}
 void BrowseModel::setSearch(const QString&) {}
-
-QString BrowseModel::groupTitle(int) const { return {}; }
-int     BrowseModel::itemCount(int) const { return 0; }
-const BrowseModel::Entry& BrowseModel::entryAt(int, int) const { return kEmptyEntry; }
-int     BrowseModel::totalImages() const { return 0; }
-int     BrowseModel::totalFolders() const { return 0; }
-qint64  BrowseModel::totalBytes() const { return 0; }
-
-void BrowseModel::onScanFinished() {}
-void BrowseModel::rebuildGroups() {}
-void BrowseModel::setState(State, const QString&) {}
-BrowseModel::ScanResult BrowseModel::scan(janus::core::IImageSourceRegistry*, const QString&, quint64) { return {}; }
 
 }  // namespace janus::ui
