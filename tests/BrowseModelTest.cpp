@@ -178,6 +178,20 @@ private slots:
         m.setSearch(QString());   // 清空搜索 → 恢复 Ready
         QCOMPARE(m.state(), BrowseModel::State::Ready);
     }
+
+    void rapidSwitchKeepsLastDirectory() {
+        QTemporaryDir a, b; QVERIFY(a.isValid()); QVERIFY(b.isValid());
+        writePng(QDir(a.path()).filePath("a.png"), 10, 10);
+        writePng(QDir(b.path()).filePath("b1.png"), 10, 10);
+        writePng(QDir(b.path()).filePath("b2.png"), 10, 10);
+        BrowseModel m(m_ctx->imageSources());
+        m.setGroupMode(BrowseModel::GroupMode::Name);
+        m.setDirectory(a.path());
+        m.setDirectory(b.path());   // 立刻切到 b，作废 a 的扫描
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        QCOMPARE(m.currentDir(), b.path());
+        QCOMPARE(m.totalImages(), 2);   // b 的两张；a 的过期结果被丢弃
+    }
 };
 
 QTEST_MAIN(BrowseModelTest)
