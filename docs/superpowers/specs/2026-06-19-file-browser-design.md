@@ -249,3 +249,51 @@ QStatusBar(文件夹 · 路径 · 计数 · 选择 · 总大小)
 2. 切片 1:`FileBrowserWindow` 在真实目录上可浏览——树/面包屑导航、网格与详情切换、缩略图异步出图、
    搜索过滤、信息面板 EXIF、状态栏计数;双击图片切到看图窗口打开;主题浅/深切换浏览窗同步;
    全部新测试 + 既有套件全绿。
+
+---
+
+## 设计修订（基于 Codex 审核,commit d60aa8d 之后）
+
+Codex 对本 spec 做了一轮设计评审,12 条均为有效设计问题(非编码误报)。以下逐条给出决策,作为
+plan 的强约束;与前文「留作 plan 细化/风险」的开放项一致,此处收口。
+
+1. **窗口生命周期与关闭语义(F1,High)**:`FileBrowserWindow` 与看图 `MainWindow` 均由
+   `main()` 持有(浏览窗惰性 `new` 后由 main 拥有)。**关闭浏览窗 = 隐藏,不退出应用**;看图为主
+   窗口。设 `qApp->setQuitOnLastWindowClosed(false)`,改由「看图主窗口关闭」驱动退出(或显式
+   `quit()`)。browse↔viewer 的跨窗信号用 `QPointer` + 接收方存活检查,避免悬挂连接。
+2. **大目录异步扫描(F2,High)**:`BrowseModel::setDirectory()` **不得在 GUI 线程同步整扫**。
+   用 `QtConcurrent`/工作线程做目录枚举(子目录 `QDir` + 图片经独立 `DirectoryNavigator`),完成后
+   经队列回主线程 `reset()`;扫描期间模型处于 `Loading` 态。换目录立即作废上一次扫描(生成号/
+   `QFutureWatcher` 取消),结果回来按当前生成号校验后才采用。
+3. **网格虚拟化(F3,High)**:`ThumbnailGridView` **必须虚拟化**——仅为可视区(+少量缓冲行)
+   实例化/绘制单元;滚动范围由 条目数 / 列数 / 单元尺寸 计算;缩略图请求**仅对可视单元**发起,
+   滚动停驻后再补,离屏不请求;LRU 缓存上限受控。这是 R1 的硬性要求。
+4. **空/加载/错误态(F4,Medium)**:定义并实现:扫描中(Loading 占位)、空文件夹、无受支持图片、
+   目录不可访问/无权限、文件已删除/解码失败。参考看图侧既有处理(`MainWindow` 空夹提示与占位)。
+   网格区与信息面板都要有对应占位文案。
+5. **排序/搜索契约(F5,Medium)**:排序枚举 `SortMode { Name, Date, Size, Type }`(对应
+   `IDirectoryNavigator::setSortMode` 的字符串模式);搜索经 `IDirectoryNavigator::setNameFilter(text,
+   NameFilterMode)`,v1 用 `Substring`,无效正则/通配 → 空结果并状态栏提示;**文件夹恒按名称排序且
+   永远置顶**,搜索过滤同时作用于图片与文件夹名。
+6. **拖放(F6,Medium)→ v1 明确不做**:浏览窗 v1 不支持拖入/拖出(导航靠树/面包屑/双击)。列入
+   §deferred,后续切片再加(拖文件夹导航、拖图打开、拖出复制)。
+7. **共享缩略图加载器(F7,Medium)**:**整个浏览窗只用一个 `ThumbnailLoader` 实例**(由窗口持有),
+   注入给网格 / 详情 / 信息面板共用,避免多个线程池重复解码。
+8. **失效结果防护(F8,Medium)**:`ThumbnailLoader::clearPending()` 不能取消正在运行的解码,
+   `ready` 仍可能迟到回来。自绘网格需用**生成号 / 路径有效性校验**(仿 `ThumbnailModel::onReady` 的
+   `m_paths` 校验)丢弃过期回包,换目录不串图。
+9. **browse.html 仅视觉参考(F9,Medium)**:本仓库无 `QWebEngineView`/`QWebChannel` 约定。
+   **`browse.html` 仅作视觉基准,不做运行时 HTML 集成**;实现为纯原生 Qt 控件(自绘 + QSS)。
+10. **第二个 QMainWindow 与插件父窗(F10,Medium)**:现有插件用 `QApplication::activeWindow()`/
+    首个顶层 `QMainWindow` 找父窗(favorites/keybindings/filters 等)。v1 **浏览窗不作为插件宿主**、
+    不挂插件菜单;「打开/编辑」一律先 `raise()`+`activateWindow()` 看图主窗口再交其处理,确保插件
+    动作运行时活动窗口是看图窗。文档显式声明:插件仍以看图 `MainWindow` 为父。
+11. **主题订阅用既有排队回调范式(F11,Medium)**:浏览窗订阅 `kThemeChangedTopic` 时,必须仿
+    `MainWindow::wireBusSubscriptions()` 用 `QPointer` + `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`
+    切回 GUI 线程后再改 UI(总线可能从非 GUI 线程 publish)。
+12. **详情视图与选择模型(F12,Low / 即 R3)**:`BrowseModel` 暴露稳定可索引结构(分组段 + 段内行);
+    `BrowseDetailsView` 用 `QAbstractItemModel` 适配(或 BrowseModel 本身即 model)含分组行;**选择状态
+    单一来源**(由窗口持有一个 selection 集合 / `QItemSelectionModel`),网格与详情共享、不双份;
+    列排序点击复用 `SortMode`;行激活语义同网格(双击/回车 = `activated`)。
+
+§「v1 暂不做」据 F6 增补:**拖放**。其余 deferred 不变。
