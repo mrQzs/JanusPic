@@ -11,7 +11,6 @@
 
 #include <QtTest/QtTest>
 #include <QApplication>
-#include <QAction>
 #include <QHash>
 
 using janus::plugin::ThemeMode;
@@ -25,13 +24,6 @@ public:
     void sync() override {}
     QHash<QString, QVariant> m;
 };
-
-static QAction* findActionByText(QObject* root, const QString& text) {
-    const auto actions = root->findChildren<QAction*>();
-    for (QAction* a : actions)
-        if (a->text() == text) return a;
-    return nullptr;
-}
 
 class ThemeToggleE2ETest : public QObject {
     Q_OBJECT
@@ -48,11 +40,8 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-        QAction* dark = findActionByText(&window, QStringLiteral("深色"));
-        QVERIFY2(dark, "未找到 外观>深色 菜单项");
-        dark->trigger();
-
-        QCOMPARE(theme.mode(), ThemeMode::Dark);
+        // 主题入口已迁入 SettingsDialog;此处直接验证 IThemeService→app 样式表基建仍工作。
+        theme.setMode(ThemeMode::Dark);
         QVERIFY(qApp->styleSheet().contains(
             janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Dark).name()));
         QCOMPARE(cfg.get("theme/mode", 0).toInt(), 1);

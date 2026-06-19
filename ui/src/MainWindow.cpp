@@ -3,7 +3,7 @@
 #include "ImageView.h"
 #include "ImagePropertiesDialog.h"
 #include "ThumbnailModel.h"
-#include "MemorySettingsDialog.h"
+#include "SettingsDialog.h"
 #include "PluginManagerDialog.h"
 #include "RecentHistoryDialog.h"
 
@@ -443,74 +443,9 @@ void MainWindow::buildMenus() {
     m_settingsMenu = menuBar()->addMenu(QStringLiteral("设置(&S)"));
     m_helpMenu     = menuBar()->addMenu(QStringLiteral("帮助(&H)"));
 
-    auto* memAct = m_settingsMenu->addAction(QStringLiteral("内存优化设置..."));
-    connect(memAct, &QAction::triggered, this, &MainWindow::onMemorySettings);
-
-    // P07：安全另存擦除策略（擦除全部 / 保留拍摄参数）。保留拍摄参数仅对 JPG
-    // 输出生效——其它格式无法嵌入 EXIF，自动退化为全擦除。
-    auto* safeStrategyMenu = m_settingsMenu->addMenu(QStringLiteral("安全另存策略"));
-    {
-        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
-        const QString cur = cfg
-            ? cfg->get(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all")).toString()
-            : QStringLiteral("all");
-        auto* group = new QActionGroup(safeStrategyMenu);
-        auto addStrategy = [&](const QString& text, const QString& mode) {
-            QAction* a = safeStrategyMenu->addAction(text);
-            a->setCheckable(true);
-            a->setChecked(cur == mode);
-            group->addAction(a);
-            connect(a, &QAction::triggered, this, [this, mode]() {
-                if (m_ctx && m_ctx->config())
-                    m_ctx->config()->set(QStringLiteral("ui/safeSaveStrategy"), mode);
-            });
-            return a;
-        };
-        QAction* allAct  = addStrategy(QStringLiteral("擦除全部元数据"),
-                                       QStringLiteral("all"));
-        QAction* keepAct = addStrategy(QStringLiteral("保留拍摄参数（仅 JPG）"),
-                                       QStringLiteral("keepShooting"));
-        // 无 libexif 的构建无法回填拍摄参数：禁用该选项并强制全擦除，
-        // 避免 UI 报"已保留"而实际全擦（Codex review P2）。
-        if (!core::SafeSaver::keepShootingSupported()) {
-            keepAct->setEnabled(false);
-            keepAct->setChecked(false);
-            keepAct->setStatusTip(QStringLiteral("本构建未包含 libexif，无法保留拍摄参数"));
-        }
-        if (!keepAct->isChecked()) allAct->setChecked(true);
-    }
-
-    // 外观（主题）：浅/深 + 看图态(青)/编辑态(品红)。驱动已注册的 IThemeService。
-    auto* locator = (m_ctx ? m_ctx->services() : nullptr);
-    if (auto* theme = locator ? locator->get<janus::plugin::IThemeService>() : nullptr) {
-        QMenu* appearance = m_settingsMenu->addMenu(tr("外观"));
-
-        auto* modeGroup = new QActionGroup(this);
-        modeGroup->setExclusive(true);
-        QAction* lightAct = appearance->addAction(tr("浅色"));
-        QAction* darkAct  = appearance->addAction(tr("深色"));
-        for (QAction* a : {lightAct, darkAct}) { a->setCheckable(true); modeGroup->addAction(a); }
-        lightAct->setChecked(theme->mode() == janus::plugin::ThemeMode::Light);
-        darkAct->setChecked(theme->mode() == janus::plugin::ThemeMode::Dark);
-        connect(lightAct, &QAction::triggered, this,
-                [theme] { theme->setMode(janus::plugin::ThemeMode::Light); });
-        connect(darkAct, &QAction::triggered, this,
-                [theme] { theme->setMode(janus::plugin::ThemeMode::Dark); });
-
-        appearance->addSeparator();
-
-        auto* accentGroup = new QActionGroup(this);
-        accentGroup->setExclusive(true);
-        QAction* viewerAct = appearance->addAction(tr("看图态（青）"));
-        QAction* editorAct = appearance->addAction(tr("编辑态（品红）"));
-        for (QAction* a : {viewerAct, editorAct}) { a->setCheckable(true); accentGroup->addAction(a); }
-        viewerAct->setChecked(theme->accent() == janus::plugin::ThemeAccent::Viewer);
-        editorAct->setChecked(theme->accent() == janus::plugin::ThemeAccent::Editor);
-        connect(viewerAct, &QAction::triggered, this,
-                [theme] { theme->setAccent(janus::plugin::ThemeAccent::Viewer); });
-        connect(editorAct, &QAction::triggered, this,
-                [theme] { theme->setAccent(janus::plugin::ThemeAccent::Editor); });
-    }
+    auto* settingsAct = m_settingsMenu->addAction(QStringLiteral("设置..."));
+    settingsAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+    connect(settingsAct, &QAction::triggered, this, &MainWindow::onSettings);
 
     m_anchorMenus.insert(QStringLiteral("main_menu/file"),    m_fileMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/view"),    m_viewMenu);
@@ -1191,20 +1126,23 @@ void MainWindow::onOverlayToggled(bool on) {
     }
 }
 
-void MainWindow::onMemorySettings() {
-    if (!m_ctx || !m_ctx->config()) return;
-    auto* cfg = m_ctx->config();
-    MemorySettingsDialog dlg(this);
-    dlg.setValues(cfg->get(QStringLiteral("memory/preset"), QStringLiteral("balanced")).toString(),
-                  cfg->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt(),
-                  cfg->get(QStringLiteral("memory/maxFrameMP"), 32).toInt());
-    if (dlg.exec() == QDialog::Accepted) {
-        cfg->set(QStringLiteral("memory/preset"), dlg.preset());
-        cfg->set(QStringLiteral("memory/cacheBudgetMB"), dlg.budgetMB());
-        cfg->set(QStringLiteral("memory/maxFrameMP"), dlg.maxMP());
-        cfg->sync();
-        applyMemoryBudgetFromConfig();
-    }
+void MainWindow::onSettings() {
+    if (!m_ctx) return;
+    SettingsDialog dlg(m_ctx, this);
+    // 注入看图窗视图态初值
+    const int size = thumbnailSize();
+    const bool hud = m_hudAct ? m_hudAct->isChecked() : false;
+    const bool strip = m_thumbDock ? m_thumbDock->isVisible() : true;
+    dlg.setViewerState(size, hud, strip);
+    // 视图态变更即时应用(各自既有路径已负责持久化)
+    connect(&dlg, &SettingsDialog::thumbnailSizeChanged, this, [this](int px){ setThumbnailSize(px); });
+    connect(&dlg, &SettingsDialog::hudDefaultChanged, this, [this](bool on){
+        if (m_hudAct) m_hudAct->setChecked(on);   // 触发 onHudToggled → 应用 + 写 ui/hudEnabled
+    });
+    connect(&dlg, &SettingsDialog::thumbStripVisibleChanged, this, [this](bool v){
+        if (m_thumbDock) m_thumbDock->setVisible(v);   // visibilityChanged → 写 ui/thumbStripVisible
+    });
+    dlg.exec();
 }
 
 void MainWindow::onImageProperties() {

@@ -60,7 +60,7 @@ private slots:
     void onActionAbout();
     void onImageProperties();
     void onPluginManager();
-    void onMemorySettings();
+    void onSettings();
     void onOverlayToggled(bool on);
     void onHudToggled(bool on);
     void onPickerToggled(bool on);

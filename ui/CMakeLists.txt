@@ -16,8 +16,6 @@ set(_sources
     src/ThumbnailLoader.h
     src/ThumbnailModel.cpp
     src/ThumbnailModel.h
-    src/MemorySettingsDialog.cpp
-    src/MemorySettingsDialog.h
     src/SettingsDialog.cpp
     src/SettingsDialog.h
     src/PluginManagerDialog.cpp
