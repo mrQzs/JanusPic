@@ -4,6 +4,7 @@
 #include "ImagePropertiesDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
+#include "CommandPalette.h"
 #include "PluginManagerDialog.h"
 #include "RecentHistoryDialog.h"
 
@@ -503,7 +504,8 @@ void MainWindow::buildMenus() {
         connect(act, &QAction::triggered, this, [this, suffix]() { onQuickSaveTo(suffix); });
     }
     m_quickSaveMenu->addSeparator();
-    auto* quickDirMenu = m_quickSaveMenu->addMenu(QStringLiteral("输出目录"));
+    m_quickSaveDirMenu = m_quickSaveMenu->addMenu(QStringLiteral("输出目录"));
+    auto* quickDirMenu = m_quickSaveDirMenu;
     {
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
         const QString curMode = cfg
@@ -665,6 +667,12 @@ void MainWindow::buildMenus() {
     fsAct->setShortcut(QKeySequence(Qt::Key_F11));
     connect(fsAct, &QAction::triggered, this, &MainWindow::onActionFullScreen);
     addAction(fsAct);
+
+    m_viewMenu->addSeparator();
+    m_paletteAct = m_viewMenu->addAction(QStringLiteral("命令面板..."));
+    m_paletteAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
+    connect(m_paletteAct, &QAction::triggered, this, &MainWindow::onCommandPalette);
+    addAction(m_paletteAct);   // 菜单未弹也生效（historyAct 先例）
 
     auto* escAct = new QAction(this);
     escAct->setShortcut(QKeySequence(Qt::Key_Escape));
@@ -1143,6 +1151,42 @@ void MainWindow::onSettings() {
         if (m_thumbDock) m_thumbDock->setVisible(v);   // visibilityChanged → 写 ui/thumbStripVisible
     });
     dlg.exec();
+}
+
+void MainWindow::buildPaletteCommands() {
+    if (!m_palette) return;
+    // 插件命令 QAction*→id 反向表（内置动作不在表内，靠合成 id 兜底）。
+    QHash<QAction*, QString> idByAction;
+    for (auto it = m_commandActions.constBegin(); it != m_commandActions.constEnd(); ++it)
+        idByAction.insert(it.value(), it.key());
+    QSet<QMenu*> exMenus;
+    if (m_recentMenu)       exMenus.insert(m_recentMenu);
+    if (m_quickSaveDirMenu) exMenus.insert(m_quickSaveDirMenu);
+    QSet<QAction*> exActions;
+    if (m_paletteAct) exActions.insert(m_paletteAct);
+    m_palette->setCommands(
+        collectCommandsFromMenuBar(menuBar(), idByAction, exMenus, exActions));
+}
+
+void MainWindow::onCommandPalette() {
+    if (!m_ctx) return;
+    if (!m_palette) {
+        m_palette = new CommandPalette(m_ctx, this);
+        connect(m_palette, &CommandPalette::commandExecuted, this, [this](const QString& id) {
+            auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+            if (!cfg) return;
+            const QStringList mru =
+                cfg->get(QStringLiteral("ui/palette/recentIds"), QStringList{}).toStringList();
+            cfg->set(QStringLiteral("ui/palette/recentIds"), pushRecent(mru, id, 8));
+        });
+    }
+    buildPaletteCommands();
+    auto* cfg = m_ctx->config();
+    const QStringList mru = cfg
+        ? cfg->get(QStringLiteral("ui/palette/recentIds"), QStringList{}).toStringList()
+        : QStringList{};
+    m_palette->setRecentIds(mru);
+    m_palette->popup();
 }
 
 void MainWindow::onImageProperties() {

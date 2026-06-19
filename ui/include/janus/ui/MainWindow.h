@@ -31,6 +31,7 @@ class ImageView;
 class ThumbnailModel;
 class ThumbnailStripUiService;
 class ImageEditUiService;
+class CommandPalette;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -72,6 +73,7 @@ private slots:
     void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
     void onFindClose();         // Esc / 关闭按钮：清除过滤并隐藏搜索栏
     void onRecentHistory();     // P09：打开按时间分组的浏览历史对话框
+    void onCommandPalette();    // Ctrl+K：唤出命令面板
 
     void onNavNext();
     void onNavPrev();
@@ -84,6 +86,7 @@ private slots:
 
 private:
     void buildMenus();
+    void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
     void buildFindBar();              // 构建文件名搜索栏（默认隐藏）
     void applyNameSearch();           // 把搜索栏内容/模式套到 navigator 过滤
     void updateFindCount();           // 刷新 "N/M" 匹配计数标签
@@ -134,6 +137,9 @@ private:
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
     QMenu*                                    m_quickSaveMenu = nullptr;   // P10 快速另存为子菜单
+    QMenu*                                    m_quickSaveDirMenu = nullptr;   // 命令面板排除的「输出目录」子菜单
+    QAction*                                  m_paletteAct    = nullptr;   // 命令面板自身（排除自列）
+    CommandPalette*                           m_palette       = nullptr;   // 惰性创建
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
     QLineEdit*                                m_findEdit      = nullptr;
