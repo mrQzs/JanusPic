@@ -112,6 +112,32 @@ private slots:
         QTRY_COMPARE(focus.count(), 1);
         QCOMPARE(focus.at(0).at(0).toString(), QDir(tmp.path()).absoluteFilePath("only.png"));
     }
+
+    void focusReEmitsAfterReset() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("only.png"), 10, 10);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view; view.setModel(&model);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+
+        QSignalSpy focus(&view, &BrowseDetailsView::focusEntryChanged);
+        const QModelIndex g1 = tree->model()->index(0, 0);
+        tree->setCurrentIndex(tree->model()->index(0, 0, g1));
+        QTRY_COMPARE(focus.count(), 1);
+
+        // 触发一次 reset(重新分组，不重扫)——only.png 仍在
+        model.setGroupMode(BrowseModel::GroupMode::Date);
+        // 重建后重新选中同一条目：复位 m_lastFocusPath 后应再次发出焦点
+        const QModelIndex g2 = tree->model()->index(0, 0);
+        tree->setCurrentIndex(tree->model()->index(0, 0, g2));
+        QTRY_COMPARE(focus.count(), 2);
+        QCOMPARE(focus.at(1).at(0).toString(), QDir(tmp.path()).absoluteFilePath("only.png"));
+    }
 };
 
 QTEST_MAIN(BrowseDetailsViewTest)

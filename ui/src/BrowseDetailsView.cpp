@@ -104,8 +104,12 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
     if (m_model) m_model->disconnect(this);
     m_model = model;
     if (m_model) {
-        connect(m_model, &BrowseModel::reset, this,
-                [this] { rebuildInto(m_tree, m_model); });
+        connect(m_model, &BrowseModel::reset, this, [this] {
+            // 复位焦点去重态:树重建后即便重选同一路径，也应再次发出焦点
+            //（与 ThumbnailGridView::rebuildFromModel 清焦点保持一致）。
+            m_lastFocusPath.clear();
+            rebuildInto(m_tree, m_model);
+        });
     }
     rebuildInto(m_tree, m_model);
 }
