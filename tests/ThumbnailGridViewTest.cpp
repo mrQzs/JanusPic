@@ -80,6 +80,26 @@ private slots:
         view.viewport()->repaint();
         QTRY_VERIFY(view.cachedThumbnailCountForTest() >= 1);
     }
+    void offscreenCellsNotRequested() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        for (int i = 0; i < 100; ++i) writePng(d.filePath(QStringLiteral("g%1.png").arg(i)), 16, 16);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(600, 400);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        view.viewport()->repaint();
+        // 至少有可视单元被请求…
+        QTRY_VERIFY(view.cachedThumbnailCountForTest() >= 1);
+        // …但虚拟化保证远不会请求全部 100 张(仅可视行)。
+        QVERIFY2(view.cachedThumbnailCountForTest() < 50,
+                 qPrintable(QStringLiteral("cached=%1").arg(view.cachedThumbnailCountForTest())));
+    }
 };
 
 QTEST_MAIN(ThumbnailGridViewTest)

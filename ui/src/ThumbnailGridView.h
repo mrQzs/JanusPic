@@ -42,6 +42,8 @@ protected:
 private:
     void relayout();
     void rebuildFromModel();
+    // 垂直行步进(单一来源):缩略图高 + 名称区高 + 间距。定义于 .cpp(依赖匿名命名空间常量)。
+    int rowPitch() const;
 
     BrowseModel*     m_model = nullptr;
     ThumbnailLoader* m_loader = nullptr;
@@ -51,7 +53,6 @@ private:
     QString m_focusPath;
 
     QHash<QString, QPixmap> m_cache;
-    quint64 m_generation = 0;
 };
 
 }  // namespace janus::ui

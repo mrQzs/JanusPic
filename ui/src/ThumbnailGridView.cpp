@@ -6,7 +6,6 @@
 #include <QPainter>
 #include <QResizeEvent>
 #include <QScrollBar>
-#include <QtMath>
 
 #include <algorithm>
 
@@ -27,6 +26,7 @@ ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(pare
 
 void ThumbnailGridView::setLoader(ThumbnailLoader* loader) {
     if (m_loader == loader) return;
+    if (m_loader) m_loader->disconnect(this);   // 切换 loader 时断开旧连接,避免旧 ready 双发
     m_loader = loader;
     if (m_loader)
         connect(m_loader, &ThumbnailLoader::ready, this,
@@ -54,6 +54,8 @@ void ThumbnailGridView::setCellSize(int px) {
     viewport()->update();
 }
 
+int ThumbnailGridView::rowPitch() const { return m_cellSize + kCaptionH + kGap; }
+
 void ThumbnailGridView::relayout() {
     const int avail = viewport()->width() - 2 * kPad;
     const int cellStride = m_cellSize + kGap;
@@ -64,7 +66,7 @@ void ThumbnailGridView::relayout() {
         for (int g = 0; g < m_model->groupCount(); ++g) {
             const int n = m_model->itemCount(g);
             const int rows = (n + m_cols - 1) / std::max(1, m_cols);
-            h += kHeaderH + rows * (m_cellSize + kCaptionH + kGap);
+            h += kHeaderH + rows * rowPitch();
         }
     }
     m_contentH = h;
@@ -73,8 +75,10 @@ void ThumbnailGridView::relayout() {
 }
 
 void ThumbnailGridView::rebuildFromModel() {
+    // 换目录时缓存失效:清空缓存 + 清空在飞登记。绘制按当前条目绝对路径查缓存,
+    // 故旧目录的迟到缩略图永不会被绘制,无需 generation 令牌。
     m_cache.clear();
-    ++m_generation;
+    if (m_loader) m_loader->clearPending();
     relayout();
     viewport()->update();
 }
@@ -86,18 +90,24 @@ void ThumbnailGridView::resizeEvent(QResizeEvent* e) {
 
 void ThumbnailGridView::paintEvent(QPaintEvent*) {
     QPainter p(viewport());
-    p.fillRect(viewport()->rect(), palette().base());
+    // 调色板色一次取出,在逐单元循环中复用。
+    const QColor base = palette().color(QPalette::Base);
+    const QColor altBase = palette().color(QPalette::AlternateBase);
+    const QColor text = palette().color(QPalette::WindowText);
+    const QColor highlight = palette().color(QPalette::Highlight);
+    p.fillRect(viewport()->rect(), base);
     if (!m_model) return;
 
     const int scroll = verticalScrollBar()->value();
     const int vpTop = scroll, vpBot = scroll + viewport()->height();
-    const int cellStride = m_cellSize + kCaptionH + kGap;
+    // 假定 relayout() 已按当前 m_cellSize/宽度跑过(由 setCellSize/resizeEvent/rebuildFromModel 维护此不变量)。
+    const int cellStride = rowPitch();
 
     int y = 0;
     for (int g = 0; g < m_model->groupCount(); ++g) {
         // 分组标题
         if (y + kHeaderH > vpTop && y < vpBot) {
-            p.setPen(palette().color(QPalette::WindowText));
+            p.setPen(text);
             p.drawText(QRect(kPad, y - scroll, viewport()->width() - 2 * kPad, kHeaderH),
                        Qt::AlignVCenter, m_model->groupTitle(g));
         }
@@ -126,20 +136,20 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
                                         s.width(), s.height());
                         p.drawPixmap(dst, pm);
                     } else {
-                        p.fillRect(thumbRect, palette().alternateBase());
+                        p.fillRect(thumbRect, altBase);
                         if (m_loader) m_loader->request(e.path, m_cellSize);   // 仅可视单元请求
                     }
                 } else {
-                    p.fillRect(thumbRect, palette().alternateBase());
+                    p.fillRect(thumbRect, altBase);
                     p.drawText(thumbRect, Qt::AlignCenter, QStringLiteral("📁"));
                 }
-                // 选中描边
+                // 选中描边:adjusted(1,1,-1,-1) 内缩 1px,避免描边在单元边缘被裁剪
                 if (e.path == m_focusPath) {
-                    p.setPen(QPen(palette().color(QPalette::Highlight), 2));
+                    p.setPen(QPen(highlight, 2));
                     p.drawRect(thumbRect.adjusted(1, 1, -1, -1));
                 }
-                // 名称
-                p.setPen(palette().color(QPalette::WindowText));
+                // 名称:+4 为名称区顶部内边距,高度 kCaptionH-4 与之对应
+                p.setPen(text);
                 p.drawText(QRect(x, thumbRect.bottom() + 4, m_cellSize, kCaptionH - 4),
                            Qt::AlignHCenter | Qt::TextSingleLine, e.name);
             }
