@@ -33,6 +33,8 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     auto emitQuick = [this](QListWidgetItem* it) {
         if (it) emit navigate(it->data(Qt::UserRole).toString());
     };
+    // 注:双击会同时触发 itemClicked+itemActivated → navigate 可能重复发一次;
+    // BrowseModel::setDirectory 幂等(generation 防护),v1 可接受;去重留待历史栈引入时处理。
     connect(m_quick, &QListWidget::itemClicked, this, emitQuick);
     connect(m_quick, &QListWidget::itemActivated, this, emitQuick);
     lay->addWidget(m_quick);
@@ -55,11 +57,23 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
 }
 
 void FolderTreePanel::setCurrentDir(const QString& dir) {
-    if (!m_model || dir.isEmpty()) return;
-    const QModelIndex idx = m_model->index(dir);
-    if (idx.isValid()) {
-        m_tree->setCurrentIndex(idx);
-        m_tree->scrollTo(idx);
+    if (dir.isEmpty()) return;
+
+    // 同步快速访问选中(匹配则选中,否则清除),避免左栏选中态陈旧。
+    if (m_quick) {
+        m_quick->setCurrentItem(nullptr);
+        const QString norm = QDir(dir).absolutePath();
+        for (int i = 0; i < m_quick->count(); ++i) {
+            if (QDir(m_quick->item(i)->data(Qt::UserRole).toString()).absolutePath() == norm) {
+                m_quick->setCurrentRow(i);
+                break;
+            }
+        }
+    }
+    // 同步文件系统树高亮。
+    if (m_model) {
+        const QModelIndex idx = m_model->index(dir);
+        if (idx.isValid()) { m_tree->setCurrentIndex(idx); m_tree->scrollTo(idx); }
     }
 }
 

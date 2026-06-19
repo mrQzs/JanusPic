@@ -52,6 +52,15 @@ private slots:
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy.at(0).at(0).toString(), e.path);
     }
+    void showEntryHasPreviewPixmap() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const auto e = imageEntry(QDir(tmp.path()).filePath("p.png"), 64, 48);
+        FileInfoPanel panel;
+        panel.showEntry(e);
+        auto* prev = panel.findChild<QLabel*>(QStringLiteral("infoPreview"));
+        QVERIFY(prev);
+        QVERIFY(!prev->pixmap().isNull());
+    }
 };
 
 QTEST_MAIN(FileInfoPanelTest)

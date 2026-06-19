@@ -17,16 +17,18 @@ void BreadcrumbBar::setPath(const QString& dir) {
     m_path = QDir(dir).absolutePath();   // 统一为 '/' 分隔
 
     while (QLayoutItem* it = m_layout->takeAt(0)) {
-        if (QWidget* w = it->widget()) w->deleteLater();
+        if (QWidget* w = it->widget()) { w->hide(); w->setParent(nullptr); w->deleteLater(); }
         delete it;
     }
 
+    const bool unc = m_path.startsWith(QStringLiteral("//"));
     const QStringList parts = m_path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
     QString cum;
     for (int i = 0; i < parts.size(); ++i) {
         if (i == 0)
-            cum = parts[0].endsWith(QLatin1Char(':')) ? parts[0] + QLatin1Char('/')
-                                                       : QLatin1Char('/') + parts[0];
+            cum = unc ? QStringLiteral("//") + parts[0]                       // UNC: //server
+                      : parts[0].endsWith(QLatin1Char(':')) ? parts[0] + QLatin1Char('/')  // 盘符 D: → D:/
+                                                            : QLatin1Char('/') + parts[0];  // POSIX 根
         else
             cum += (cum.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + parts[i];
 

@@ -39,6 +39,31 @@ private slots:
         QCOMPARE(spy.count(), 1);
         QCOMPARE(QDir(spy.at(0).at(0).toString()).absolutePath(), QDir(alpha).absolutePath());
     }
+    void uncPathKeepsDoubleSlash() {
+        BreadcrumbBar bar;
+        bar.setPath(QStringLiteral("//server/share/photos"));
+        QSignalSpy spy(&bar, &BreadcrumbBar::navigate);
+        for (QToolButton* b : bar.findChildren<QToolButton*>())
+            if (b->text() == QStringLiteral("share")) { b->click(); break; }
+        QCOMPARE(spy.count(), 1);
+        QVERIFY2(spy.at(0).at(0).toString().startsWith(QStringLiteral("//server/share")),
+                 qPrintable(spy.at(0).at(0).toString()));
+    }
+    void repeatedSetPathDoesNotAccumulate() {
+        BreadcrumbBar bar;
+        bar.setPath(QStringLiteral("/a/b/c/d"));
+        bar.setPath(QStringLiteral("/x/y"));
+        // 第二次 setPath 后,叶子段应是 y,不应残留上一次的段
+        const auto btns = bar.findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly);
+        // 取当前布局里的按钮(已 setParent(nullptr) 的旧按钮不再是子对象)
+        bool hasY = false, hasD = false;
+        for (QToolButton* b : bar.findChildren<QToolButton*>()) {
+            if (b->text() == QStringLiteral("y")) hasY = true;
+            if (b->text() == QStringLiteral("d")) hasD = true;
+        }
+        QVERIFY(hasY);
+        QVERIFY(!hasD);   // 旧段已从对象树摘除
+    }
 };
 
 QTEST_MAIN(BreadcrumbBarTest)

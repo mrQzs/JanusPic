@@ -4,8 +4,10 @@
 
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QImageReader>
 #include <QLabel>
 #include <QLocale>
+#include <QPixmap>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -32,7 +34,7 @@ FileInfoPanel::FileInfoPanel(QWidget* parent) : QWidget(parent) {
 void FileInfoPanel::clear() {
     m_currentPath.clear();
     while (QLayoutItem* it = m_body->takeAt(0)) {
-        if (QWidget* w = it->widget()) w->deleteLater();
+        if (QWidget* w = it->widget()) { w->hide(); w->setParent(nullptr); w->deleteLater(); }
         delete it;
     }
     auto* empty = new QLabel(QStringLiteral("未选择项目"), this);
@@ -44,9 +46,28 @@ void FileInfoPanel::clear() {
 void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     m_currentPath = e.path;
     while (QLayoutItem* it = m_body->takeAt(0)) {
-        if (QWidget* w = it->widget()) w->deleteLater();
+        if (QWidget* w = it->widget()) { w->hide(); w->setParent(nullptr); w->deleteLater(); }
         delete it;
     }
+
+    // 预览：图片用有界缩放解码(单张,非热路径);文件夹/失败用占位文字。
+    auto* prev = new QLabel(this);
+    prev->setObjectName(QStringLiteral("infoPreview"));
+    prev->setAlignment(Qt::AlignCenter);
+    prev->setMinimumHeight(140);
+    prev->setProperty("role", "preview");
+    if (!e.isFolder) {
+        QImageReader reader(e.path);
+        reader.setAutoTransform(true);
+        const QSize sz = reader.size();
+        if (sz.isValid()) reader.setScaledSize(sz.scaled(254, 200, Qt::KeepAspectRatio));
+        const QImage img = reader.read();
+        if (!img.isNull()) prev->setPixmap(QPixmap::fromImage(img));
+        else prev->setText(QStringLiteral("无预览"));
+    } else {
+        prev->setText(QStringLiteral("文件夹"));
+    }
+    m_body->addWidget(prev);
 
     auto* name = new QLabel(e.name, this);
     name->setWordWrap(true);
