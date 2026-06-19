@@ -1,6 +1,7 @@
 set(_public_headers
     include/janus/ui/IThumbnailStripUiService.h
     include/janus/ui/MainWindow.h
+    include/janus/ui/ThemeService.h
 )
 
 set(_sources
@@ -21,6 +22,7 @@ set(_sources
     src/RecentHistoryDialog.cpp
     src/RecentHistoryDialog.h
     src/MainWindow.cpp
+    src/ThemeService.cpp
 )
 
 janus_add_module(janus-ui

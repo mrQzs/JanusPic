@@ -679,3 +679,12 @@ target_link_libraries(tThemeStyleSheet PRIVATE
 add_test(NAME ThemeStyleSheet COMMAND tThemeStyleSheet)
 set_tests_properties(ThemeStyleSheet PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# UI 主题地基 · ThemeService 集成（链接 janus-ui，offscreen QApplication）。
+add_executable(tThemeService ThemeServiceTest.cpp)
+target_link_libraries(tThemeService PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_test(NAME ThemeService COMMAND tThemeService)
+set_tests_properties(ThemeService PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
