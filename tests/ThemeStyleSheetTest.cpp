@@ -1,0 +1,50 @@
+#include "janus/core/ThemeStyleSheet.h"
+#include "janus/core/ThemeTokens.h"
+
+#include <QtTest/QtTest>
+
+using janus::core::buildPalette;
+using janus::core::generateStyleSheet;
+using janus::core::tokenColor;
+using janus::plugin::ThemeAccent;
+using janus::plugin::ThemeMode;
+using janus::plugin::ThemeToken;
+
+class ThemeStyleSheetTest : public QObject {
+    Q_OBJECT
+private slots:
+    void styleSheetIsNonEmpty() {
+        QVERIFY(!generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer).isEmpty());
+    }
+    void styleSheetCarriesSurfaceAndAccent() {
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(tokenColor(ThemeToken::Surface, ThemeMode::Light).name()));
+        QVERIFY(qss.contains(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light).name()));
+    }
+    void viewerUsesCyanEditorUsesMagenta() {
+        const QString viewer = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        const QString editor = generateStyleSheet(ThemeMode::Light, ThemeAccent::Editor);
+        QVERIFY(viewer.contains(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light).name()));
+        QVERIFY(editor.contains(tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light).name()));
+        QVERIFY(viewer != editor);
+    }
+    void lightAndDarkDiffer() {
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer)
+                != generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer));
+    }
+    void paletteWindowMatchesSurface() {
+        const QPalette p = buildPalette(ThemeMode::Light, ThemeAccent::Viewer);
+        QCOMPARE(p.color(QPalette::Window), tokenColor(ThemeToken::Surface, ThemeMode::Light));
+    }
+    void paletteHighlightFollowsAccent() {
+        const QPalette viewer = buildPalette(ThemeMode::Light, ThemeAccent::Viewer);
+        const QPalette editor = buildPalette(ThemeMode::Light, ThemeAccent::Editor);
+        QCOMPARE(viewer.color(QPalette::Highlight),
+                 tokenColor(ThemeToken::AccentCyan, ThemeMode::Light));
+        QCOMPARE(editor.color(QPalette::Highlight),
+                 tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light));
+    }
+};
+
+QTEST_MAIN(ThemeStyleSheetTest)
+#include "ThemeStyleSheetTest.moc"

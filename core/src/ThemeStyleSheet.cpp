@@ -1,0 +1,185 @@
+#include "janus/core/ThemeStyleSheet.h"
+#include "janus/core/ThemeTokens.h"
+
+#include <QHash>
+
+namespace janus::core {
+
+namespace {
+using janus::plugin::ThemeAccent;
+using janus::plugin::ThemeMode;
+using janus::plugin::ThemeToken;
+
+QString css(const QColor& c) {
+    if (c.alpha() == 255)
+        return c.name(QColor::HexRgb);   // "#rrggbb"
+    return QStringLiteral("rgba(%1, %2, %3, %4)")
+        .arg(c.red()).arg(c.green()).arg(c.blue())
+        .arg(QString::number(c.alphaF(), 'f', 3));
+}
+
+// Active-accent token families: Viewer -> cyan, Editor -> magenta.
+struct AccentSet {
+    ThemeToken base, hover, press, soft, line;
+};
+AccentSet accentTokens(ThemeAccent a) {
+    if (a == ThemeAccent::Editor)
+        return {ThemeToken::AccentMagenta, ThemeToken::AccentMagentaHover,
+                ThemeToken::AccentMagentaPress, ThemeToken::AccentMagentaSoft,
+                ThemeToken::AccentMagentaLine};
+    return {ThemeToken::AccentCyan, ThemeToken::AccentCyanHover,
+            ThemeToken::AccentCyanPress, ThemeToken::AccentCyanSoft,
+            ThemeToken::AccentCyanLine};
+}
+
+QColor withAlpha(QColor c, double a) { c.setAlphaF(a); return c; }
+}  // namespace
+
+QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
+    const AccentSet acc = accentTokens(accent);
+    const QColor accentBase = tokenColor(acc.base, mode);
+
+    QHash<QString, QString> v;
+    v["surface"]        = css(tokenColor(ThemeToken::Surface, mode));
+    v["surface-raised"] = css(tokenColor(ThemeToken::SurfaceRaised, mode));
+    v["surface-sunken"] = css(tokenColor(ThemeToken::SurfaceSunken, mode));
+    v["surface-hover"]  = css(tokenColor(ThemeToken::SurfaceHover, mode));
+    v["surface-active"] = css(tokenColor(ThemeToken::SurfaceActive, mode));
+    v["hairline"]       = css(tokenColor(ThemeToken::Hairline, mode));
+    v["hairline-strong"]= css(tokenColor(ThemeToken::HairlineStrong, mode));
+    v["text"]           = css(tokenColor(ThemeToken::Text, mode));
+    v["text-muted"]     = css(tokenColor(ThemeToken::TextMuted, mode));
+    v["text-faint"]     = css(tokenColor(ThemeToken::TextFaint, mode));
+    v["text-on-accent"] = css(tokenColor(ThemeToken::TextOnAccent, mode));
+    v["accent"]         = css(accentBase);
+    v["accent-hover"]   = css(tokenColor(acc.hover, mode));
+    v["accent-press"]   = css(tokenColor(acc.press, mode));
+    v["accent-soft"]    = css(tokenColor(acc.soft, mode));
+    v["accent-line"]    = css(tokenColor(acc.line, mode));
+    v["selection"]      = css(withAlpha(accentBase, 0.18));   // tokens.css --selection
+    v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
+
+    // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
+    QString qss = QStringLiteral(R"(
+QWidget {
+    background-color: %surface%;
+    color: %text%;
+    font-family: "Space Grotesk", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+}
+QMainWindow, QDialog { background-color: %surface%; }
+QToolTip {
+    background-color: %surface-raised%;
+    color: %text%;
+    border: 1px solid %hairline-strong%;
+    padding: 4px 8px;
+}
+QMenuBar { background-color: %surface%; border-bottom: 1px solid %hairline%; }
+QMenuBar::item { background: transparent; padding: 4px 10px; }
+QMenuBar::item:selected { background-color: %accent-soft%; color: %text%; }
+QMenuBar::item:pressed { background-color: %accent%; color: %text-on-accent%; }
+QMenu { background-color: %surface-raised%; border: 1px solid %hairline-strong%; padding: 4px; }
+QMenu::item { padding: 5px 24px 5px 12px; border-radius: 6px; }
+QMenu::item:selected { background-color: %accent%; color: %text-on-accent%; }
+QMenu::separator { height: 1px; background: %hairline%; margin: 4px 8px; }
+QStatusBar { background-color: %surface-sunken%; color: %text-muted%; border-top: 1px solid %hairline%; }
+QStatusBar::item { border: none; }
+QPushButton {
+    background-color: %surface-raised%;
+    color: %text%;
+    border: 1px solid %hairline-strong%;
+    border-radius: 6px;
+    padding: 5px 14px;
+}
+QPushButton:hover { background-color: %surface-hover%; border-color: %accent-line%; }
+QPushButton:pressed { background-color: %surface-active%; }
+QPushButton:default { background-color: %accent%; color: %text-on-accent%; border-color: %accent%; }
+QPushButton:default:hover { background-color: %accent-hover%; }
+QPushButton:default:pressed { background-color: %accent-press%; }
+QPushButton:disabled { color: %text-faint%; border-color: %hairline%; }
+QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTextEdit {
+    background-color: %surface-raised%;
+    color: %text%;
+    border: 1px solid %hairline-strong%;
+    border-radius: 6px;
+    padding: 4px 8px;
+    selection-background-color: %accent%;
+    selection-color: %text-on-accent%;
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid %accent%; }
+QComboBox::drop-down { border: none; width: 18px; }
+QComboBox QAbstractItemView {
+    background-color: %surface-raised%;
+    border: 1px solid %hairline-strong%;
+    selection-background-color: %accent%;
+    selection-color: %text-on-accent%;
+}
+QListView, QTreeView, QTableView {
+    background-color: %surface%;
+    border: 1px solid %hairline%;
+    outline: none;
+}
+QListView::item:hover, QTreeView::item:hover { background-color: %surface-hover%; }
+QListView::item:selected, QTreeView::item:selected {
+    background-color: %accent%;
+    color: %text-on-accent%;
+}
+QDockWidget { titlebar-close-icon: none; }
+QDockWidget::title {
+    background-color: %surface-sunken%;
+    padding: 5px 8px;
+    border-bottom: 1px solid %hairline%;
+}
+QScrollBar:vertical { background: transparent; width: 12px; margin: 0; }
+QScrollBar::handle:vertical { background: %hairline-strong%; border-radius: 5px; min-height: 28px; }
+QScrollBar::handle:vertical:hover { background: %accent-line%; }
+QScrollBar:horizontal { background: transparent; height: 12px; margin: 0; }
+QScrollBar::handle:horizontal { background: %hairline-strong%; border-radius: 5px; min-width: 28px; }
+QScrollBar::handle:horizontal:hover { background: %accent-line%; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QCheckBox, QRadioButton { spacing: 6px; }
+QTabBar::tab {
+    background: %surface-sunken%;
+    color: %text-muted%;
+    padding: 6px 14px;
+    border: 1px solid %hairline%;
+    border-bottom: none;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+}
+QTabBar::tab:selected { background: %surface-raised%; color: %text%; }
+QTabWidget::pane { border: 1px solid %hairline%; top: -1px; }
+)");
+
+    for (auto it = v.cbegin(); it != v.cend(); ++it)
+        qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
+    return qss;
+}
+
+QPalette buildPalette(ThemeMode mode, ThemeAccent accent) {
+    const QColor accentBase = tokenColor(accentTokens(accent).base, mode);
+    QPalette p;
+    p.setColor(QPalette::Window,          tokenColor(ThemeToken::Surface, mode));
+    p.setColor(QPalette::WindowText,      tokenColor(ThemeToken::Text, mode));
+    p.setColor(QPalette::Base,            tokenColor(ThemeToken::SurfaceRaised, mode));
+    p.setColor(QPalette::AlternateBase,   tokenColor(ThemeToken::SurfaceSunken, mode));
+    p.setColor(QPalette::Text,            tokenColor(ThemeToken::Text, mode));
+    p.setColor(QPalette::Button,          tokenColor(ThemeToken::SurfaceRaised, mode));
+    p.setColor(QPalette::ButtonText,      tokenColor(ThemeToken::Text, mode));
+    p.setColor(QPalette::ToolTipBase,     tokenColor(ThemeToken::SurfaceRaised, mode));
+    p.setColor(QPalette::ToolTipText,     tokenColor(ThemeToken::Text, mode));
+    p.setColor(QPalette::PlaceholderText, tokenColor(ThemeToken::TextFaint, mode));
+    p.setColor(QPalette::Highlight,       accentBase);
+    p.setColor(QPalette::HighlightedText, tokenColor(ThemeToken::TextOnAccent, mode));
+    p.setColor(QPalette::Link,            accentBase);
+    p.setColor(QPalette::LinkVisited,     tokenColor(accentTokens(accent).press, mode));
+
+    const QColor faint = tokenColor(ThemeToken::TextFaint, mode);
+    p.setColor(QPalette::Disabled, QPalette::WindowText, faint);
+    p.setColor(QPalette::Disabled, QPalette::Text, faint);
+    p.setColor(QPalette::Disabled, QPalette::ButtonText, faint);
+    return p;
+}
+
+}  // namespace janus::core
