@@ -733,3 +733,15 @@ target_link_libraries(tBreadcrumbBar PRIVATE Qt6::Widgets Qt6::Test)
 add_test(NAME BreadcrumbBar COMMAND tBreadcrumbBar)
 set_tests_properties(BreadcrumbBar PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# 文件浏览 · FolderTreePanel 文件夹面板（内部 ui 类，编入测试 exe）。
+add_executable(tFolderTreePanel
+    FolderTreePanelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FolderTreePanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FolderTreePanel.h
+)
+target_include_directories(tFolderTreePanel PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tFolderTreePanel PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME FolderTreePanel COMMAND tFolderTreePanel)
+set_tests_properties(FolderTreePanel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
