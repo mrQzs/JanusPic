@@ -2,6 +2,7 @@
 
 #include "BrowseModel.h"
 
+#include <QAbstractItemView>
 #include <QLocale>
 #include <QStandardItem>
 #include <QStandardItemModel>
@@ -11,10 +12,13 @@
 namespace janus::ui {
 
 namespace {
+// 列索引：保证表头顺序与每条目 cells 构建顺序不会悄悄错位。
+enum Col { Name = 0, Type, Mtime, Size, Dim, ColCount };
+
 // 名称列上携带条目路径的角色：分组标题行不设置，故据此区分分组/条目。
 QString pathFromIndex(const QModelIndex& index) {
     if (!index.isValid()) return {};
-    return index.siblingAtColumn(0).data(Qt::UserRole).toString();
+    return index.siblingAtColumn(Col::Name).data(Qt::UserRole).toString();
 }
 
 // 从 BrowseModel 全量重建 QStandardItemModel：分组为顶层行，条目为 5 列子行。
@@ -22,9 +26,13 @@ void rebuildInto(QTreeView* tree, BrowseModel* model) {
     auto* sm = qobject_cast<QStandardItemModel*>(tree->model());
     if (!sm) return;
     sm->clear();
-    sm->setHorizontalHeaderLabels(
-        {QStringLiteral("名称"), QStringLiteral("类型"), QStringLiteral("修改日期"),
-         QStringLiteral("大小"), QStringLiteral("尺寸")});
+    QStringList headers(Col::ColCount);
+    headers[Col::Name]  = QStringLiteral("名称");
+    headers[Col::Type]  = QStringLiteral("类型");
+    headers[Col::Mtime] = QStringLiteral("修改日期");
+    headers[Col::Size]  = QStringLiteral("大小");
+    headers[Col::Dim]   = QStringLiteral("尺寸");
+    sm->setHorizontalHeaderLabels(headers);
     if (!model) return;
 
     const QLocale locale;
@@ -49,9 +57,12 @@ void rebuildInto(QTreeView* tree, BrowseModel* model) {
                                           .arg(e.pixelSize.height())
                                     : QStringLiteral("—");
 
-            QList<QStandardItem*> cells{nameItem, new QStandardItem(type),
-                                        new QStandardItem(mtime), new QStandardItem(size),
-                                        new QStandardItem(dim)};
+            QList<QStandardItem*> cells(Col::ColCount);
+            cells[Col::Name]  = nameItem;
+            cells[Col::Type]  = new QStandardItem(type);
+            cells[Col::Mtime] = new QStandardItem(mtime);
+            cells[Col::Size]  = new QStandardItem(size);
+            cells[Col::Dim]   = new QStandardItem(dim);
             for (auto* cell : cells) cell->setEditable(false);
             groupItem->appendRow(cells);
         }
@@ -67,12 +78,17 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
     m_tree = new QTreeView(this);
     m_tree->setRootIsDecorated(true);
     m_tree->setUniformRowHeights(true);
+    m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_tree->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tree->setModel(new QStandardItemModel(m_tree));
     layout->addWidget(m_tree);
 
     connect(m_tree, &QTreeView::clicked, this, [this](const QModelIndex& index) {
         const QString path = pathFromIndex(index);
-        if (!path.isEmpty()) emit focusEntryChanged(path);
+        if (path.isEmpty() || path == m_lastFocusPath) return;
+        m_lastFocusPath = path;
+        emit focusEntryChanged(path);
     });
     connect(m_tree, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const QString path = pathFromIndex(index);

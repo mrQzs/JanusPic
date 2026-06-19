@@ -23,6 +23,7 @@ signals:
 private:
     BrowseModel* m_model = nullptr;
     QTreeView*   m_tree  = nullptr;
+    QString      m_lastFocusPath;
 };
 
 }  // namespace janus::ui

@@ -7,6 +7,8 @@
 #include <QtTest/QtTest>
 #include <QDir>
 #include <QImage>
+#include <QModelIndex>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTreeView>
 
@@ -44,6 +46,52 @@ private slots:
         QTRY_VERIFY(tree->model());
         QCOMPARE(tree->model()->rowCount(), 1);
         QCOMPARE(tree->model()->rowCount(tree->model()->index(0, 0)), 2);
+    }
+
+    void entryRowCarriesPathAndColumns() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("only.png"), 10, 10);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view; view.setModel(&model);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* m = tree->model();
+        QTRY_COMPARE(m->rowCount(), 1);
+        const QModelIndex group = m->index(0, 0);
+        QVERIFY(m->data(group, Qt::UserRole).toString().isEmpty());   // 分组头无路径
+        QCOMPARE(m->rowCount(group), 1);
+        const QModelIndex c0 = m->index(0, 0, group);                 // 条目 col0
+        const QString path = m->data(c0, Qt::UserRole).toString();
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(path, QDir(tmp.path()).absoluteFilePath("only.png"));
+        // 尺寸列(col4)应为 "10×10"
+        const QModelIndex cDim = m->index(0, 4, group);
+        QCOMPARE(m->data(cDim).toString(), QStringLiteral("10×10"));
+    }
+
+    void enterActivatesEntry() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("z.png"), 10, 10);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view; view.setModel(&model);
+        view.resize(600, 400); view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        const QModelIndex group = tree->model()->index(0, 0);
+        const QModelIndex c0 = tree->model()->index(0, 0, group);
+        tree->setCurrentIndex(c0);
+        QSignalSpy act(&view, &BrowseDetailsView::activated);
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_COMPARE(act.count(), 1);
+        QCOMPARE(act.at(0).at(0).toString(), QDir(tmp.path()).absoluteFilePath("z.png"));
     }
 };
 
