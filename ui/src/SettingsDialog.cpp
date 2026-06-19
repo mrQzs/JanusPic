@@ -11,10 +11,8 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialogButtonBox>
-#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
@@ -316,82 +314,10 @@ QWidget* SettingsDialog::buildGeneralPage() {
         m_safeAll->setChecked(true);
     }
 
-    // 快速另存目录:原目录 / 桌面 / 自定义。即时落库 ui/quickSaveDirMode + ui/quickSaveDirPath。
-    m_qsSame = new QRadioButton(QStringLiteral("原目录"), page);
-    m_qsSame->setObjectName(QStringLiteral("qsSame"));
-    m_qsDesktop = new QRadioButton(QStringLiteral("桌面"), page);
-    m_qsDesktop->setObjectName(QStringLiteral("qsDesktop"));
-    m_qsCustom = new QRadioButton(QStringLiteral("自定义"), page);
-    m_qsCustom->setObjectName(QStringLiteral("qsCustom"));
-    auto* qsGroup = new QButtonGroup(page);
-    qsGroup->addButton(m_qsSame);
-    qsGroup->addButton(m_qsDesktop);
-    qsGroup->addButton(m_qsCustom);
-
-    m_qsPath = new QLineEdit(page);
-    m_qsPath->setObjectName(QStringLiteral("qsPath"));
-    m_qsPath->setReadOnly(true);
-    auto* browse = new QPushButton(QStringLiteral("浏览…"), page);
-    auto syncCustom = [this, browse](bool on) {   // 自定义时才启用/显示路径栏 + 浏览
-        m_qsPath->setEnabled(on);
-        m_qsPath->setVisible(on);
-        browse->setEnabled(on);
-        browse->setVisible(on);
-    };
-    connect(m_qsSame, &QRadioButton::toggled, page, [this](bool on) {
-        if (!on) return;
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same"));
-    });
-    connect(m_qsDesktop, &QRadioButton::toggled, page, [this](bool on) {
-        if (!on) return;
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("desktop"));
-    });
-    connect(m_qsCustom, &QRadioButton::toggled, page, [this, syncCustom](bool on) {
-        syncCustom(on);
-        if (!on) return;
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("custom"));
-    });
-    connect(browse, &QPushButton::clicked, page, [this] {
-        const QString d = QFileDialog::getExistingDirectory(
-            this, QStringLiteral("选择文件夹"), m_qsPath->text());
-        if (d.isEmpty()) return;
-        m_qsPath->setText(d);
-        if (!m_qsCustom->isChecked()) m_qsCustom->setChecked(true);   // 触发 mode=custom
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/quickSaveDirPath"), d);
-    });
-    {   // 初值:屏蔽信号,避免打开对话框就回写 config。
-        QSignalBlocker bs(m_qsSame);
-        QSignalBlocker bd(m_qsDesktop);
-        QSignalBlocker bc(m_qsCustom);
-        const QString mode = cfg
-            ? cfg->get(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same")).toString()
-            : QStringLiteral("same");
-        m_qsPath->setText(cfg ? cfg->get(QStringLiteral("ui/quickSaveDirPath")).toString() : QString());
-        if (mode == QLatin1String("desktop"))     m_qsDesktop->setChecked(true);
-        else if (mode == QLatin1String("custom")) m_qsCustom->setChecked(true);
-        else                                      m_qsSame->setChecked(true);
-        syncCustom(m_qsCustom->isChecked());
-    }
-
-    auto* pathRow = new QHBoxLayout;
-    pathRow->addSpacing(20);
-    pathRow->addWidget(m_qsPath, 1);
-    pathRow->addWidget(browse);
-
     auto* lay = new QVBoxLayout(page);
     lay->addWidget(new QLabel(QStringLiteral("安全另存策略"), page));
     lay->addWidget(m_safeAll);
     lay->addWidget(m_safeKeep);
-    lay->addSpacing(12);
-    lay->addWidget(new QLabel(QStringLiteral("快速另存目录"), page));
-    lay->addWidget(m_qsSame);
-    lay->addWidget(m_qsDesktop);
-    lay->addWidget(m_qsCustom);
-    lay->addLayout(pathRow);
     lay->addStretch(1);
     return page;
 }
@@ -447,11 +373,9 @@ void SettingsDialog::restoreDefaults() {
     if (m_memBudget)  { QSignalBlocker b(m_memBudget);  m_memBudget->setValue(256); m_memBudget->setEnabled(false); }
     if (m_memMaxMp)   { QSignalBlocker b(m_memMaxMp);   m_memMaxMp->setValue(32);   m_memMaxMp->setEnabled(false); }
 
-    // 安全另存 → all;快速另存 → same(显式写 + 同步 UI)
+    // 安全另存 → all(显式写 + 同步 UI)
     if (cfg) cfg->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"));
     if (m_safeAll) { QSignalBlocker b(m_safeAll); m_safeAll->setChecked(true); }
-    if (cfg) cfg->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same"));
-    if (m_qsSame) { QSignalBlocker b(m_qsSame); m_qsSame->setChecked(true); }
 
     // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
     setViewerState(96, false, true);

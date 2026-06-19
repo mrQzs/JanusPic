@@ -133,7 +133,6 @@ private slots:
         QCOMPARE(m_theme->mode(), ThemeMode::Light);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/preset")).toString(), QStringLiteral("balanced"));
         QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(), QStringLiteral("all"));
-        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/quickSaveDirMode")).toString(), QStringLiteral("same"));
         QCOMPARE(sizeSpy.count(), 1);
         QCOMPARE(sizeSpy.at(0).at(0).toInt(), 96);
         QCOMPARE(hudSpy.count(), 1);
