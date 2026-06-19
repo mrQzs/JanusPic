@@ -93,6 +93,25 @@ private slots:
         QTRY_COMPARE(act.count(), 1);
         QCOMPARE(act.at(0).at(0).toString(), QDir(tmp.path()).absoluteFilePath("z.png"));
     }
+
+    void currentChangedEmitsFocus() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("only.png"), 10, 10);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view; view.setModel(&model);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        const QModelIndex group = tree->model()->index(0, 0);
+        const QModelIndex c0 = tree->model()->index(0, 0, group);
+        QSignalSpy focus(&view, &BrowseDetailsView::focusEntryChanged);
+        tree->setCurrentIndex(c0);   // 模拟键盘/程序化当前行变化（非鼠标点击）
+        QTRY_COMPARE(focus.count(), 1);
+        QCOMPARE(focus.at(0).at(0).toString(), QDir(tmp.path()).absoluteFilePath("only.png"));
+    }
 };
 
 QTEST_MAIN(BrowseDetailsViewTest)

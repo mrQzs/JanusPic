@@ -39,6 +39,8 @@
 #include <QVariantMap>
 #include <QWidget>
 
+#include <functional>
+
 namespace janus::ui {
 
 // ── pimpl: 所有成员 widget 的裸指针都挂到窗口/子部件上,由 Qt 负责销毁 ──
@@ -69,6 +71,11 @@ struct FileBrowserWindow::Impl {
     QAction*   sortDescAct = nullptr;
 
     QString focusPath;
+
+    // 共享激活处理:文件夹→导航进入,图片/非文件夹→交看图窗。
+    // 所有激活入口(网格/详情双击、信息面板打开/编辑、文件菜单/角落快捷)统一经此,
+    // 以确保文件夹守卫不被绕过。
+    std::function<void(const QString&)> activate;
 
     janus::plugin::IEventBus::SubscriptionId themeSub = 0;
 };
@@ -145,6 +152,17 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->tree   = new FolderTreePanel;
     d->info   = new FileInfoPanel;
 
+    // ── 共享激活处理(在任何引用它的入口被触发前赋值即可) ──
+    d->activate = [this](const QString& activatedPath) {
+        // 拷贝:activatedPath 可能是 m_focusPath 的引用,setDirectory 的同步 reset 会清空它。
+        const QString path = activatedPath;
+        BrowseModel::Entry e;
+        if (entryByPath(d->model, path, e) && e.isFolder)
+            setDirectory(path);                 // 进入文件夹
+        else
+            emit openImageRequested(path);      // 图片/非文件夹 → 交看图窗
+    };
+
     d->viewStack = new QStackedWidget;
     d->viewStack->addWidget(d->grid);      // index 0
     d->viewStack->addWidget(d->details);   // index 1
@@ -160,8 +178,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     });
     QAction* openInViewerAct = fileMenu->addAction(tr("在看图中打开"));
     connect(openInViewerAct, &QAction::triggered, this, [this] {
-        if (!d->focusPath.isEmpty())
-            emit openImageRequested(d->focusPath);
+        if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
     });
     fileMenu->addSeparator();
     QAction* closeAct = fileMenu->addAction(tr("关闭"));
@@ -237,8 +254,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     corner->setFloatable(false);
     QAction* quickViewAct = corner->addAction(tr("看图模式"));
     connect(quickViewAct, &QAction::triggered, this, [this] {
-        if (!d->focusPath.isEmpty())
-            emit openImageRequested(d->focusPath);
+        if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
     });
     QAction* quickThemeAct = corner->addAction(tr("主题切换"));
     connect(quickThemeAct, &QAction::triggered, this, [this] {
@@ -410,21 +426,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(d->grid, &ThumbnailGridView::focusEntryChanged, this, onFocusChanged);
     connect(d->details, &BrowseDetailsView::focusEntryChanged, this, onFocusChanged);
 
-    auto onActivated = [this](const QString& activatedPath) {
-        // 复制一份:activatedPath 可能是发信源(如 ThumbnailGridView::m_focusPath)的引用,
-        // 而 setDirectory→model->setDirectory(reset) 会同步清空网格焦点,从而把该引用清成空串,
-        // 导致后续 crumbs->setPath() 收到空路径退化为 CWD。先拷贝可保证路径在整条链路稳定。
-        const QString path = activatedPath;
-        BrowseModel::Entry e;
-        if (entryByPath(d->model, path, e) && e.isFolder)
-            setDirectory(path);                 // 进入文件夹(导航,不交看图窗)
-        else
-            emit openImageRequested(path);      // 图片/非文件夹 → 交看图窗
-    };
-    connect(d->grid, &ThumbnailGridView::activated, this, onActivated);
-    connect(d->details, &BrowseDetailsView::activated, this, onActivated);
-    connect(d->info, &FileInfoPanel::openRequested, this, onActivated);
-    connect(d->info, &FileInfoPanel::editRequested, this, onActivated);
+    // 四个激活源统一经共享的 d->activate(含文件夹守卫):
+    connect(d->grid, &ThumbnailGridView::activated, this, d->activate);
+    connect(d->details, &BrowseDetailsView::activated, this, d->activate);
+    connect(d->info, &FileInfoPanel::openRequested, this, d->activate);
+    connect(d->info, &FileInfoPanel::editRequested, this, d->activate);
 
     // ── 主题:初次构建 + 订阅变更 ──
     rebuildStyleSheet(this, d->ctx);

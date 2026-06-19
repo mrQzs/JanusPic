@@ -3,6 +3,7 @@
 #include "BrowseModel.h"
 
 #include <QAbstractItemView>
+#include <QItemSelectionModel>
 #include <QLocale>
 #include <QStandardItem>
 #include <QStandardItemModel>
@@ -84,12 +85,14 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
     m_tree->setModel(new QStandardItemModel(m_tree));
     layout->addWidget(m_tree);
 
-    connect(m_tree, &QTreeView::clicked, this, [this](const QModelIndex& index) {
-        const QString path = pathFromIndex(index);
-        if (path.isEmpty() || path == m_lastFocusPath) return;
-        m_lastFocusPath = path;
-        emit focusEntryChanged(path);
-    });
+    // 由当前行变化驱动焦点:同时覆盖鼠标选择与键盘方向键(clicked 仅覆盖鼠标)。
+    connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            [this](const QModelIndex& current, const QModelIndex&) {
+                const QString path = pathFromIndex(current);
+                if (path.isEmpty() || path == m_lastFocusPath) return;
+                m_lastFocusPath = path;
+                emit focusEntryChanged(path);
+            });
     connect(m_tree, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const QString path = pathFromIndex(index);
         if (!path.isEmpty()) emit activated(path);

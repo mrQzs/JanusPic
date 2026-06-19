@@ -7,6 +7,7 @@
 #include "janus/base/Logger.h"
 
 #include <QtTest/QtTest>
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QImage>
@@ -20,6 +21,12 @@ using janus::ui::BreadcrumbBar;
 static void writePng(const QString& p, int w, int h) {
     QImage img(w, h, QImage::Format_RGB32); img.fill(Qt::gray);
     QVERIFY2(img.save(p, "PNG"), qPrintable(p));
+}
+
+static QAction* findActionByText(QObject* root, const QString& text) {
+    const auto actions = root->findChildren<QAction*>();
+    for (QAction* a : actions) if (a->text() == text) return a;
+    return nullptr;
 }
 
 class FileBrowserWindowE2ETest : public QObject {
@@ -83,6 +90,34 @@ private slots:
         // 文件夹激活:不应发 openImageRequested,而应导航进入该文件夹(面包屑路径更新)
         QCOMPARE(spy.count(), 0);
         QTRY_COMPARE(crumbs->path(), subPath);
+    }
+
+    void openInViewerActionRespectsFolders() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir(QStringLiteral("sub")));
+        writePng(QDir(d.filePath(QStringLiteral("sub"))).filePath(QStringLiteral("inner.png")), 20, 20);
+        writePng(d.filePath(QStringLiteral("top.png")), 20, 20);
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(grid);
+        auto* crumbs = window.findChild<BreadcrumbBar*>();
+        QVERIFY(crumbs);
+        QTRY_VERIFY(grid->contentHeight() > 0);
+
+        const QString subPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("sub"));
+        grid->selectByPath(subPath);   // 聚焦文件夹（经 focusEntryChanged → window 设 focusPath）
+        QAction* openInViewer = findActionByText(&window, QStringLiteral("在看图中打开"));
+        QVERIFY(openInViewer);
+        QSignalSpy spy(&window, &FileBrowserWindow::openImageRequested);
+        openInViewer->trigger();
+        QCOMPARE(spy.count(), 0);                      // 文件夹不应交看图窗
+        QTRY_COMPARE(crumbs->path(), subPath);         // 而应导航进入
     }
 };
 
