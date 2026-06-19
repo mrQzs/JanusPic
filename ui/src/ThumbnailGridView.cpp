@@ -21,6 +21,7 @@ constexpr int kCaptionH = 34;
 }
 
 ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(parent) {
+    setFocusPolicy(Qt::StrongFocus);   // 否则滚动区控件拿不到键盘焦点,Return/Enter 处理形同虚设
     verticalScrollBar()->setSingleStep(24);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, viewport(),
             QOverload<>::of(&QWidget::update));
@@ -82,6 +83,9 @@ void ThumbnailGridView::rebuildFromModel() {
     m_cache.clear();
     if (m_loader) m_loader->clearPending();
     relayout();
+    // 换目录后清空焦点选中,避免 focusPath()/activateFocused() 指向已不存在的旧目录路径。
+    // selectByPath 在路径未变时早退,故初次空焦点 setModel 时为无副作用的 no-op。
+    selectByPath(QString());
     viewport()->update();
 }
 
@@ -173,7 +177,12 @@ QString ThumbnailGridView::entryPathAt(const QPoint& vp) const {
         const int blockH = rows * cellStride;
         if (yAbs >= y && yAbs < y + blockH) {
             const int r = (yAbs - y) / cellStride;
+            // 左边距 [0, kPad) 内点击无命中:C++ 整数除法向零截断,(负值)/正除数 == 0
+            // 会误判为第 0 列,故除法前先挡掉。
+            if (vp.x() < kPad) return {};
             const int c = (vp.x() - kPad) / (m_cellSize + kGap);
+            // 宽松命中:落在单元间 kGap 或名称区/行间 gap 的点击,会命中相邻/所属单元
+            // (点文件名即选中其文件),此为有意行为,不做额外收紧。
             if (c < 0 || c >= m_cols) return {};
             const int idx = r * m_cols + c;
             if (idx >= 0 && idx < n) return m_model->entryAt(g, idx).path;

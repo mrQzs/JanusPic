@@ -120,6 +120,27 @@ private slots:
         QCOMPARE(act.count(), 1);
         QCOMPARE(act.at(0).at(0).toString(), p);
     }
+    void entryPathAtHitTest() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        for (int i = 0; i < 4; ++i) writePng(d.filePath(QStringLiteral("h%1.png").arg(i)), 16, 16);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        ThumbnailGridView view; view.setLoader(m_loader); view.setModel(&model);
+        view.resize(800, 600);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        // 首格中心(默认 cellSize 168,pad 22,header 34,未滚动)→ 命中第 0 个条目
+        const QString first = view.entryPathAt(QPoint(22 + 80, 34 + 80));
+        QVERIFY(!first.isEmpty());
+        QCOMPARE(first, model.entryAt(0, 0).path);
+        // 分组标题区(y < kHeaderH)→ 无命中
+        QVERIFY(view.entryPathAt(QPoint(22 + 80, 10)).isEmpty());
+        // 左边距(x < kPad)→ 无命中
+        QVERIFY(view.entryPathAt(QPoint(5, 34 + 80)).isEmpty());
+        // 远超右侧列范围 → 无命中
+        QVERIFY(view.entryPathAt(QPoint(100000, 34 + 80)).isEmpty());
+    }
 };
 
 QTEST_MAIN(ThumbnailGridViewTest)
