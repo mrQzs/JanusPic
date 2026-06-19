@@ -23,6 +23,7 @@ set(_sources
     src/RecentHistoryDialog.h
     src/MainWindow.cpp
     src/ThemeService.cpp
+    resources/janus_theme.qrc
 )
 
 janus_add_module(janus-ui

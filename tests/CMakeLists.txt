@@ -697,3 +697,12 @@ target_link_libraries(tThemeToggleE2E PRIVATE
 add_test(NAME ThemeToggleE2E COMMAND tThemeToggleE2E)
 set_tests_properties(ThemeToggleE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# UI 主题地基 · 内嵌设计字体资源加载（addApplicationFontFromData 在 offscreen 可用）。
+add_executable(tThemeFonts ThemeFontsTest.cpp)
+target_link_libraries(tThemeFonts PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_test(NAME ThemeFonts COMMAND tThemeFonts)
+set_tests_properties(ThemeFonts PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
