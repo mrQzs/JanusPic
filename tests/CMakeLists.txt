@@ -745,3 +745,20 @@ target_link_libraries(tFolderTreePanel PRIVATE Qt6::Widgets Qt6::Test)
 add_test(NAME FolderTreePanel COMMAND tFolderTreePanel)
 set_tests_properties(FolderTreePanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# 文件浏览 · FileInfoPanel 信息面板（内部 ui 类 + BrowseModel；需图像源 DLL 在 PATH 取 EXIF）。
+add_executable(tFileInfoPanel
+    FileInfoPanelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+)
+target_include_directories(tFileInfoPanel PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tFileInfoPanel PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME FileInfoPanel COMMAND tFileInfoPanel)
+set_tests_properties(FileInfoPanel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")

@@ -29,6 +29,8 @@ set(_sources
     src/BreadcrumbBar.h
     src/FolderTreePanel.cpp
     src/FolderTreePanel.h
+    src/FileInfoPanel.cpp
+    src/FileInfoPanel.h
     resources/janus_theme.qrc
 )
 
