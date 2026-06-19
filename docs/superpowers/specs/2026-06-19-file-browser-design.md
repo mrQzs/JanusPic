@@ -297,3 +297,22 @@ plan 的强约束;与前文「留作 plan 细化/风险」的开放项一致,此
     列排序点击复用 `SortMode`;行激活语义同网格(双击/回车 = `activated`)。
 
 §「v1 暂不做」据 F6 增补:**拖放**。其余 deferred 不变。
+
+### 复审补遗（第二轮 Codex 后,F5/F11 部分项 + 3 个新点）
+
+- **F5a 升降序默认与控件**:默认排序方向——日期=降序(最新在前)、名称/类型/大小=升序;排序选择器
+  带一个方向切换(经 `IDirectoryNavigator::setSortMode(mode, descending)`)。**文件夹恒按名称升序且置顶**,
+  不随图片排序方向改变。
+- **F5b 搜索模式范围**:**v1 搜索仅 `Substring`**(无模式切换 UI)。`Wildcard`/`Regex`(底层
+  `IDirectoryNavigator` 已支持)连同「无效模式 → 空结果 + 状态栏提示」一并**划入 deferred**——避免出现
+  无 UI 入口的死规格。增补 §「v1 暂不做」:**通配符/正则搜索模式**。
+- **F11b 事件总线退订**:`FileBrowserWindow` 订阅 `kThemeChangedTopic` 后**保存 `SubscriptionId`,在析构时
+  `eventBus()->unsubscribe(id)`**,防止窗口销毁后回调悬挂(与看图侧一致)。
+- **新点 1 · 模型状态机信号**:`BrowseModel` 增 `enum class State { Loading, Ready, Empty, Error }` 与信号
+  `void stateChanged(State state, const QString& detail)`(`detail` 承载无权限/路径无效等错误文案)。视图据此
+  在网格区与信息面板切换 加载中/空/错误 占位,替代仅靠 `reset()`。
+- **新点 3 · 浏览窗菜单构成**:v1 菜单栏收为 **文件 / 查看 / 帮助** 三项,去掉会变空的 编辑/工具:
+  - 文件:打开文件夹、在看图中打开、关闭。
+  - 查看:网格/详情切换、信息面板开关、主题(浅/深)。
+  - 帮助:关于。
+  排序·分组·搜索·视图切换·尺寸 全部在**浏览工具栏**承载,不依赖任何插件动作(与 F10「浏览窗非插件宿主」一致)。
