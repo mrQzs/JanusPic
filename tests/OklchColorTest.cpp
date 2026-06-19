@@ -19,6 +19,7 @@ private slots:
         QCOMPARE(c.red(), 255);
         QCOMPARE(c.green(), 255);
         QCOMPARE(c.blue(), 255);
+        QCOMPARE(c.alpha(), 255);
     }
     void achromaticIsNeutralGray() {
         const QColor c = oklchToSrgb(0.5, 0.0, 0.0);
@@ -37,10 +38,14 @@ private slots:
         QVERIFY2(qAbs(c.blue()  - 195) <= 2, qPrintable(QString::number(c.blue())));
     }
     void outOfGamutIsClamped() {
+        // oklch(0.7, 0.4, 25): a very saturated red whose linear RGB is
+        // (~1.89, ~-0.18, ~-0.04) — out of sRGB on all three channels. Assert the
+        // clamp actually saturated each channel to its bound (plain range checks
+        // are tautological: QColor channels are int[0,255] by construction).
         const QColor c = oklchToSrgb(0.7, 0.4, 25.0);
-        QVERIFY(c.red() >= 0 && c.red() <= 255);
-        QVERIFY(c.green() >= 0 && c.green() <= 255);
-        QVERIFY(c.blue() >= 0 && c.blue() <= 255);
+        QCOMPARE(c.red(),   255);
+        QCOMPARE(c.green(),   0);
+        QCOMPARE(c.blue(),    0);
     }
 };
 
