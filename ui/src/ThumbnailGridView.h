@@ -1,0 +1,56 @@
+#pragma once
+
+#include <QAbstractScrollArea>
+#include <QHash>
+#include <QPixmap>
+#include <QString>
+#include <QVector>
+
+namespace janus::ui {
+
+class BrowseModel;
+class ThumbnailLoader;
+
+// 虚拟化分组缩略图网格：从 BrowseModel 计算几何，仅绘制可视行，仅为可视单元请求缩略图。
+class ThumbnailGridView : public QAbstractScrollArea {
+    Q_OBJECT
+public:
+    explicit ThumbnailGridView(QWidget* parent = nullptr);
+
+    void setModel(BrowseModel* model);
+    void setLoader(ThumbnailLoader* loader);
+    void setCellSize(int px);            // 120..248（自动 clamp）
+
+    int  contentHeight() const { return m_contentH; }
+    int  columnsForTest() const { return m_cols; }
+
+    QString focusPath() const { return m_focusPath; }
+
+signals:
+    void focusEntryChanged(const QString& path);
+    void activated(const QString& path);
+    void selectionChanged(const QStringList& paths);
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
+
+private:
+    void relayout();
+    void rebuildFromModel();
+
+    BrowseModel*     m_model = nullptr;
+    ThumbnailLoader* m_loader = nullptr;
+    int   m_cellSize = 168;
+    int   m_cols = 1;
+    int   m_contentH = 0;
+    QString m_focusPath;
+
+    QHash<QString, QPixmap> m_cache;
+    quint64 m_generation = 0;
+};
+
+}  // namespace janus::ui
