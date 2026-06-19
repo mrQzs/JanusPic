@@ -688,3 +688,12 @@ target_link_libraries(tThemeService PRIVATE
 add_test(NAME ThemeService COMMAND tThemeService)
 set_tests_properties(ThemeService PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# UI 主题地基 · 外观菜单端到端（真实 MainWindow 切深色）。
+add_executable(tThemeToggleE2E ThemeToggleE2ETest.cpp)
+target_link_libraries(tThemeToggleE2E PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_test(NAME ThemeToggleE2E COMMAND tThemeToggleE2E)
+set_tests_properties(ThemeToggleE2E PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

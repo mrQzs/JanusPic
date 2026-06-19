@@ -19,6 +19,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QAction>
@@ -477,6 +478,37 @@ void MainWindow::buildMenus() {
             keepAct->setStatusTip(QStringLiteral("本构建未包含 libexif，无法保留拍摄参数"));
         }
         if (!keepAct->isChecked()) allAct->setChecked(true);
+    }
+
+    // 外观（主题）：浅/深 + 看图态(青)/编辑态(品红)。驱动已注册的 IThemeService。
+    if (auto* theme = m_ctx->services()->get<janus::plugin::IThemeService>()) {
+        QMenu* appearance = m_settingsMenu->addMenu(tr("外观"));
+
+        auto* modeGroup = new QActionGroup(this);
+        modeGroup->setExclusive(true);
+        QAction* lightAct = appearance->addAction(tr("浅色"));
+        QAction* darkAct  = appearance->addAction(tr("深色"));
+        for (QAction* a : {lightAct, darkAct}) { a->setCheckable(true); modeGroup->addAction(a); }
+        lightAct->setChecked(theme->mode() == janus::plugin::ThemeMode::Light);
+        darkAct->setChecked(theme->mode() == janus::plugin::ThemeMode::Dark);
+        connect(lightAct, &QAction::triggered, this,
+                [theme] { theme->setMode(janus::plugin::ThemeMode::Light); });
+        connect(darkAct, &QAction::triggered, this,
+                [theme] { theme->setMode(janus::plugin::ThemeMode::Dark); });
+
+        appearance->addSeparator();
+
+        auto* accentGroup = new QActionGroup(this);
+        accentGroup->setExclusive(true);
+        QAction* viewerAct = appearance->addAction(tr("看图态（青）"));
+        QAction* editorAct = appearance->addAction(tr("编辑态（品红）"));
+        for (QAction* a : {viewerAct, editorAct}) { a->setCheckable(true); accentGroup->addAction(a); }
+        viewerAct->setChecked(theme->accent() == janus::plugin::ThemeAccent::Viewer);
+        editorAct->setChecked(theme->accent() == janus::plugin::ThemeAccent::Editor);
+        connect(viewerAct, &QAction::triggered, this,
+                [theme] { theme->setAccent(janus::plugin::ThemeAccent::Viewer); });
+        connect(editorAct, &QAction::triggered, this,
+                [theme] { theme->setAccent(janus::plugin::ThemeAccent::Editor); });
     }
 
     m_anchorMenus.insert(QStringLiteral("main_menu/file"),    m_fileMenu);
