@@ -481,7 +481,8 @@ void MainWindow::buildMenus() {
     }
 
     // 外观（主题）：浅/深 + 看图态(青)/编辑态(品红)。驱动已注册的 IThemeService。
-    if (auto* theme = m_ctx->services()->get<janus::plugin::IThemeService>()) {
+    auto* locator = (m_ctx ? m_ctx->services() : nullptr);
+    if (auto* theme = locator ? locator->get<janus::plugin::IThemeService>() : nullptr) {
         QMenu* appearance = m_settingsMenu->addMenu(tr("外观"));
 
         auto* modeGroup = new QActionGroup(this);
