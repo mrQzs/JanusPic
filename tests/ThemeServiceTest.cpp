@@ -71,6 +71,18 @@ private slots:
         QCOMPARE(svc.color(ThemeToken::Surface),
                  janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Dark));
     }
+    void redundantSetDoesNotPublish() {
+        // No-op guard: setting the already-current mode/accent must not restyle
+        // or fire a spurious theme.changed event.
+        FakeConfig cfg; janus::plugin::EventBus bus;
+        janus::ui::ThemeService svc(&cfg, &bus);   // defaults Light/Viewer
+        int events = 0;
+        bus.subscribe(janus::plugin::kThemeChangedTopic,
+                      [&](const QVariantMap&) { ++events; });
+        svc.setMode(ThemeMode::Light);
+        svc.setAccent(ThemeAccent::Viewer);
+        QCOMPARE(events, 0);
+    }
 };
 
 QTEST_MAIN(ThemeServiceTest)
