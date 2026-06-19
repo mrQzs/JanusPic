@@ -17,11 +17,13 @@ private slots:
         QCOMPARE(c.blue(), 255);
         QCOMPARE(c.alpha(), 255);
     }
-    void accentCyanLightMatchesReference() {
-        const QColor c = tokenColor(ThemeToken::AccentCyan, ThemeMode::Light);
-        QVERIFY(qAbs(c.red() - 27) <= 2);
-        QVERIFY(qAbs(c.green() - 162) <= 2);
-        QVERIFY(qAbs(c.blue() - 195) <= 2);
+    void accentCyanLightMatchesAccentToken() {
+        // AccentCyan is the light interactive accent (tokens.css --accent):
+        // oklch(0.62 0.115 222) — NOT the --janus-cyan brand anchor (0.66/0.115/220).
+        // Guards the table's oklch triple for this slot; oklchToSrgb is
+        // independently anchored in Task 1.
+        QCOMPARE(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light),
+                 janus::core::oklchToSrgb(0.62, 0.115, 222.0));
     }
     void lightAndDarkSurfacesDiffer() {
         QVERIFY(tokenColor(ThemeToken::Surface, ThemeMode::Light)

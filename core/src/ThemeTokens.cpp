@@ -28,7 +28,7 @@ constexpr std::array<Oklch, kCount> kLight = {{
     /* TextMuted        */ {0.50,  0.010, 250, 1.0},
     /* TextFaint        */ {0.64,  0.008, 250, 1.0},
     /* TextOnAccent     */ {0.99,  0.005, 220, 1.0},
-    /* AccentCyan       */ {0.66,  0.115, 220, 1.0},
+    /* AccentCyan       */ {0.62,  0.115, 222, 1.0},
     /* AccentCyanHover  */ {0.56,  0.120, 222, 1.0},
     /* AccentCyanPress  */ {0.50,  0.120, 222, 1.0},
     /* AccentCyanSoft   */ {0.93,  0.035, 220, 1.0},
