@@ -424,7 +424,41 @@ void SettingsDialog::setViewerState(int size, bool hud, bool strip) {
     m_hudDefault->setChecked(hud);
     m_thumbStrip->setChecked(strip);
 }
-void SettingsDialog::restoreDefaults() {}                 // Task 5 填充
+void SettingsDialog::restoreDefaults() {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+
+    // 主题 → Light(经服务即时生效)
+    if (m_ctx && m_ctx->services()) {
+        if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>()) {
+            ts->setMode(janus::plugin::ThemeMode::Light);
+            if (m_themeLight) { QSignalBlocker b(m_themeLight); m_themeLight->setChecked(true); }
+        }
+    }
+
+    // 内存 → balanced(256/32):显式写 config + 应用 + 同步 UI
+    if (cfg) {
+        cfg->set(QStringLiteral("memory/preset"), QStringLiteral("balanced"));
+        cfg->set(QStringLiteral("memory/cacheBudgetMB"), 256);
+        cfg->set(QStringLiteral("memory/maxFrameMP"), 32);
+    }
+    if (m_ctx && m_ctx->document())
+        m_ctx->document()->setCacheBudget(qint64(256) * 1048576, qint64(32) * 4000000);
+    if (m_memBalanced) { QSignalBlocker b(m_memBalanced); m_memBalanced->setChecked(true); }
+    if (m_memBudget)  { QSignalBlocker b(m_memBudget);  m_memBudget->setValue(256); m_memBudget->setEnabled(false); }
+    if (m_memMaxMp)   { QSignalBlocker b(m_memMaxMp);   m_memMaxMp->setValue(32);   m_memMaxMp->setEnabled(false); }
+
+    // 安全另存 → all;快速另存 → same(显式写 + 同步 UI)
+    if (cfg) cfg->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"));
+    if (m_safeAll) { QSignalBlocker b(m_safeAll); m_safeAll->setChecked(true); }
+    if (cfg) cfg->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same"));
+    if (m_qsSame) { QSignalBlocker b(m_qsSame); m_qsSame->setChecked(true); }
+
+    // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
+    setViewerState(96, false, true);
+    emit thumbnailSizeChanged(96);
+    emit hudDefaultChanged(false);
+    emit thumbStripVisibleChanged(true);
+}
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }
 bool SettingsDialog::hasKeysPageForTest() const { return m_hasKeysPage; }

@@ -8,6 +8,7 @@
 #include "janus/plugin/CommandRegistry.h"
 
 #include <QCheckBox>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QSlider>
 #include <QtTest/QtTest>
@@ -116,6 +117,29 @@ private slots:
         QCOMPARE(sizeSpy.at(0).at(0).toInt(), 160);
         QCOMPARE(hudSpy.count(), 1);
         QCOMPARE(hudSpy.at(0).at(0).toBool(), true);
+    }
+
+    void restoreDefaultsResetsAll() {
+        m_ctx->config()->set(QStringLiteral("memory/preset"), QStringLiteral("performance"));
+        m_theme->setMode(ThemeMode::Dark);
+        SettingsDialog dlg(m_ctx);
+        dlg.setViewerState(200, true, false);
+        QSignalSpy sizeSpy(&dlg, &SettingsDialog::thumbnailSizeChanged);
+        QSignalSpy hudSpy(&dlg, &SettingsDialog::hudDefaultChanged);
+        QSignalSpy stripSpy(&dlg, &SettingsDialog::thumbStripVisibleChanged);
+        auto* btn = dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"));
+        QVERIFY(btn);
+        btn->click();
+        QCOMPARE(m_theme->mode(), ThemeMode::Light);
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/preset")).toString(), QStringLiteral("balanced"));
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(), QStringLiteral("all"));
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/quickSaveDirMode")).toString(), QStringLiteral("same"));
+        QCOMPARE(sizeSpy.count(), 1);
+        QCOMPARE(sizeSpy.at(0).at(0).toInt(), 96);
+        QCOMPARE(hudSpy.count(), 1);
+        QCOMPARE(hudSpy.at(0).at(0).toBool(), false);
+        QCOMPARE(stripSpy.count(), 1);
+        QCOMPARE(stripSpy.at(0).at(0).toBool(), true);
     }
 };
 
