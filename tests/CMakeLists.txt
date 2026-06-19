@@ -721,3 +721,15 @@ target_link_libraries(tBrowseModel PRIVATE
 add_test(NAME BrowseModel COMMAND tBrowseModel)
 set_tests_properties(BrowseModel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+
+# 文件浏览 · BreadcrumbBar 面包屑（内部 ui 类，编入测试 exe）。
+add_executable(tBreadcrumbBar
+    BreadcrumbBarTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BreadcrumbBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BreadcrumbBar.h
+)
+target_include_directories(tBreadcrumbBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tBreadcrumbBar PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME BreadcrumbBar COMMAND tBreadcrumbBar)
+set_tests_properties(BreadcrumbBar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

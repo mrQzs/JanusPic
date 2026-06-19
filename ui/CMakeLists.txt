@@ -25,6 +25,8 @@ set(_sources
     src/ThemeService.cpp
     src/BrowseModel.cpp
     src/BrowseModel.h
+    src/BreadcrumbBar.cpp
+    src/BreadcrumbBar.h
     resources/janus_theme.qrc
 )
 
