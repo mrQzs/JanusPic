@@ -148,6 +148,36 @@ private slots:
         for (int g = 0; g < m.groupCount(); ++g) shown += m.itemCount(g);
         QCOMPARE(shown, 1);   // 仅 harbour.png
     }
+
+    void numericNameSort() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("img2.png"), 10, 10);
+        writePng(d.filePath("img10.png"), 10, 10);
+        writePng(d.filePath("img1.png"), 10, 10);
+        BrowseModel m(m_ctx->imageSources());
+        m.setGroupMode(BrowseModel::GroupMode::Name);
+        m.setSort(BrowseModel::SortMode::Name, false);
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        const int g = m.groupCount() - 1;
+        QCOMPARE(m.entryAt(g, 0).name, QStringLiteral("img1.png"));
+        QCOMPARE(m.entryAt(g, 1).name, QStringLiteral("img2.png"));
+        QCOMPARE(m.entryAt(g, 2).name, QStringLiteral("img10.png"));   // 数字感知：10 在 2 之后
+    }
+
+    void searchNoMatchGoesEmpty() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        writePng(QDir(tmp.path()).filePath("harbour.png"), 10, 10);
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        m.setSearch(QStringLiteral("zzz-no-match"));
+        QCOMPARE(m.state(), BrowseModel::State::Empty);
+        QCOMPARE(m.groupCount(), 0);
+        m.setSearch(QString());   // 清空搜索 → 恢复 Ready
+        QCOMPARE(m.state(), BrowseModel::State::Ready);
+    }
 };
 
 QTEST_MAIN(BrowseModelTest)

@@ -58,9 +58,10 @@ public:
     int          itemCount(int group) const;
     const Entry& entryAt(int group, int row) const;   // 越界返回静态空 Entry
 
+    // 目录总数：反映当前目录的全部条目，不随搜索过滤变化（用于状态栏的"N 张图片 · M 文件夹 · 大小"）。
     int    totalImages() const;
     int    totalFolders() const;
-    qint64 totalBytes() const;   // 图片字节合计
+    qint64 totalBytes() const;   // 图片字节合计（目录总计，不随搜索过滤）
 
 signals:
     void stateChanged(janus::ui::BrowseModel::State state, const QString& detail);

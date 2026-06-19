@@ -2,6 +2,7 @@
 
 #include "janus/core/IImageSource.h"
 
+#include <QCollator>
 #include <QDir>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -129,18 +130,22 @@ const BrowseModel::Entry& BrowseModel::entryAt(int group, int row) const {
 void BrowseModel::rebuildGroups() {
     m_groups.clear();
 
-    // 文件夹恒按名称升序（与图片排序方向无关）。
-    auto byName = [](const Entry& a, const Entry& b) {
-        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    // 文件名比较用数字感知排序（img2 在 img10 之前），与 DirectoryNavigator 行为一致。
+    QCollator coll;
+    coll.setNumericMode(true);
+    coll.setCaseSensitivity(Qt::CaseInsensitive);
+    auto byName = [&coll](const Entry& a, const Entry& b) {
+        return coll.compare(a.name, b.name) < 0;
     };
 
-    // 文件夹组（恒名称升序 + 过滤）
+    // 文件夹组：恒按名称升序（与图片排序方向无关）+ 搜索过滤。
     QVector<Entry> folders;
     for (const Entry& e : m_folders) if (passesSearch(e, m_search)) folders.push_back(e);
     std::sort(folders.begin(), folders.end(), byName);
     if (!folders.isEmpty()) m_groups.push_back({QStringLiteral("文件夹"), folders});
 
-    // 图片：先过滤，再按 SortMode 排序（方向用 stable + reverse 处理）
+    // 图片：搜索过滤后按 SortMode 排序。方向用「方向感知比较器」处理，
+    // 保证升/降序在相等键上的并列次序一致稳定（不用 reverse）。
     QVector<Entry> imgs;
     for (const Entry& e : m_images) if (passesSearch(e, m_search)) imgs.push_back(e);
     auto lessImg = [&](const Entry& a, const Entry& b) {
@@ -155,18 +160,21 @@ void BrowseModel::rebuildGroups() {
             default: return byName(a, b);
         }
     };
-    std::stable_sort(imgs.begin(), imgs.end(), lessImg);
-    if (m_descending) std::reverse(imgs.begin(), imgs.end());
+    std::stable_sort(imgs.begin(), imgs.end(),
+        [&](const Entry& a, const Entry& b) {
+            return m_descending ? lessImg(b, a) : lessImg(a, b);
+        });
 
     if (m_groupMode == GroupMode::Date) {
         const QDateTime now = QDateTime::currentDateTime();
-        // 桶顺序：今天 / 昨天 / 本周 / 更早（缺则跳过）
         const QStringList order = {QStringLiteral("今天"), QStringLiteral("昨天"),
                                    QStringLiteral("本周"), QStringLiteral("更早")};
         QHash<QString, QVector<Entry>> buckets;
         for (const Entry& e : imgs) buckets[dateBucket(e.mtime, now)].push_back(e);
-        for (const QString& b : order)
-            if (buckets.contains(b)) m_groups.push_back({b, buckets.value(b)});
+        for (const QString& b : order) {
+            auto it = buckets.find(b);
+            if (it != buckets.end()) m_groups.push_back({b, it.value()});
+        }
     } else {
         if (!imgs.isEmpty()) m_groups.push_back({QStringLiteral("图像"), imgs});
     }
@@ -175,17 +183,29 @@ void BrowseModel::rebuildGroups() {
 void BrowseModel::setGroupMode(GroupMode mode) {
     if (mode == m_groupMode) return;
     m_groupMode = mode;
-    if (m_state == State::Ready || m_state == State::Empty) { rebuildGroups(); emit reset(); }
+    if (m_state == State::Ready || m_state == State::Empty) {
+        rebuildGroups();
+        setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+        emit reset();
+    }
 }
 void BrowseModel::setSort(SortMode mode, bool descending) {
     if (mode == m_sortMode && descending == m_descending) return;
     m_sortMode = mode; m_descending = descending;
-    if (m_state == State::Ready || m_state == State::Empty) { rebuildGroups(); emit reset(); }
+    if (m_state == State::Ready || m_state == State::Empty) {
+        rebuildGroups();
+        setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+        emit reset();
+    }
 }
 void BrowseModel::setSearch(const QString& text) {
     if (text == m_search) return;
     m_search = text;
-    if (m_state == State::Ready || m_state == State::Empty) { rebuildGroups(); emit reset(); }
+    if (m_state == State::Ready || m_state == State::Empty) {
+        rebuildGroups();
+        setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+        emit reset();
+    }
 }
 
 }  // namespace janus::ui
