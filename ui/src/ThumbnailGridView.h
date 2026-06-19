@@ -23,6 +23,7 @@ public:
 
     int  contentHeight() const { return m_contentH; }
     int  columnsForTest() const { return m_cols; }
+    int  cachedThumbnailCountForTest() const { return m_cache.size(); }
 
     QString focusPath() const { return m_focusPath; }
 

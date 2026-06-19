@@ -63,6 +63,23 @@ private slots:
         QVERIFY(c2 >= 1);
         QVERIFY2(c2 < c1, qPrintable(QStringLiteral("c1=%1 c2=%2").arg(c1).arg(c2)));  // 更大单元 → 更少列
     }
+    void visibleCellsRequestThumbnails() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        for (int i = 0; i < 6; ++i) writePng(d.filePath(QStringLiteral("p%1.png").arg(i)), 24, 24);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(600, 400);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        // 触发一次绘制以发起可视单元的缩略图请求
+        view.viewport()->repaint();
+        QTRY_VERIFY(view.cachedThumbnailCountForTest() >= 1);
+    }
 };
 
 QTEST_MAIN(ThumbnailGridViewTest)
