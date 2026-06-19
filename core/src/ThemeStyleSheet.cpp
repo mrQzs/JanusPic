@@ -32,7 +32,6 @@ AccentSet accentTokens(ThemeAccent a) {
             ThemeToken::AccentCyanLine};
 }
 
-QColor withAlpha(QColor c, double a) { c.setAlphaF(a); return c; }
 }  // namespace
 
 QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
@@ -56,9 +55,6 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
     v["accent-press"]   = css(tokenColor(acc.press, mode));
     v["accent-soft"]    = css(tokenColor(acc.soft, mode));
     v["accent-line"]    = css(tokenColor(acc.line, mode));
-    v["selection"]      = css(withAlpha(accentBase, 0.18));   // tokens.css --selection
-    v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
-
     // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
     QString qss = QStringLiteral(R"(
 QWidget {
