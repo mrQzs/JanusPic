@@ -11,11 +11,13 @@ set(_public_headers
     include/janus/core/FrameCache.h
     include/janus/core/CoreContext.h
     include/janus/core/OklchColor.h
+    include/janus/core/ThemeTokens.h
 )
 
 set(_sources
     src/CoreContext.cpp
     src/OklchColor.cpp
+    src/ThemeTokens.cpp
     src/DirectoryNavigator.cpp
     src/DirectoryNavigator.h
     src/DocumentSession.cpp
