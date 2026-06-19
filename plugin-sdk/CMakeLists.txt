@@ -5,6 +5,8 @@ set(_public_headers
     include/janus/plugin/EventBus.h
     include/janus/plugin/CommandRegistry.h
     include/janus/plugin/IAutoEnhanceService.h
+    include/janus/plugin/ThemeTypes.h
+    include/janus/plugin/IThemeService.h
     include/janus/plugin/IFilterService.h
     include/janus/plugin/IFrameService.h
     include/janus/plugin/IResizeService.h

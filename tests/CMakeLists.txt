@@ -624,6 +624,13 @@ add_test(NAME OklchColor COMMAND tOklchColor)
 set_tests_properties(OklchColor PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# UI 主题地基 · 跨模块枚举与接口词汇（header-only）。
+add_executable(tThemeTypes ThemeTypesTest.cpp)
+target_link_libraries(tThemeTypes PRIVATE janus::janus-plugin-sdk Qt6::Gui Qt6::Test)
+add_test(NAME ThemeTypes COMMAND tThemeTypes)
+set_tests_properties(ThemeTypes PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
 set_tests_properties(DirectoryNavigator RecentFiles PluginManager CrashHandler FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
