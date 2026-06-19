@@ -44,6 +44,17 @@ private slots:
         QCOMPARE(editor.color(QPalette::Highlight),
                  tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light));
     }
+    void darkSoftAccentRendersAsRgba() {
+        // Dark AccentCyanSoft has alpha 0.16 -> %accent-soft% must render via the
+        // css() semi-transparent branch as rgba(...), not #rrggbb.
+        const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
+        const QColor soft = tokenColor(ThemeToken::AccentCyanSoft, ThemeMode::Dark);
+        QVERIFY(soft.alpha() < 255);
+        const QString expected = QStringLiteral("rgba(%1, %2, %3, %4)")
+            .arg(soft.red()).arg(soft.green()).arg(soft.blue())
+            .arg(QString::number(soft.alphaF(), 'f', 3));
+        QVERIFY2(qss.contains(expected), qPrintable(expected));
+    }
 };
 
 QTEST_MAIN(ThemeStyleSheetTest)

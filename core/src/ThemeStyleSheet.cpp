@@ -154,7 +154,8 @@ QTabWidget::pane { border: 1px solid %hairline%; top: -1px; }
 }
 
 QPalette buildPalette(ThemeMode mode, ThemeAccent accent) {
-    const QColor accentBase = tokenColor(accentTokens(accent).base, mode);
+    const AccentSet acc = accentTokens(accent);
+    const QColor accentBase = tokenColor(acc.base, mode);
     QPalette p;
     p.setColor(QPalette::Window,          tokenColor(ThemeToken::Surface, mode));
     p.setColor(QPalette::WindowText,      tokenColor(ThemeToken::Text, mode));
@@ -169,7 +170,7 @@ QPalette buildPalette(ThemeMode mode, ThemeAccent accent) {
     p.setColor(QPalette::Highlight,       accentBase);
     p.setColor(QPalette::HighlightedText, tokenColor(ThemeToken::TextOnAccent, mode));
     p.setColor(QPalette::Link,            accentBase);
-    p.setColor(QPalette::LinkVisited,     tokenColor(accentTokens(accent).press, mode));
+    p.setColor(QPalette::LinkVisited,     tokenColor(acc.press, mode));
 
     const QColor faint = tokenColor(ThemeToken::TextFaint, mode);
     p.setColor(QPalette::Disabled, QPalette::WindowText, faint);
