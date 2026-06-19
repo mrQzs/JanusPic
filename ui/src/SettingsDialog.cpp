@@ -2,6 +2,7 @@
 
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/SafeSaver.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IThemeService.h"
@@ -10,8 +11,10 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
@@ -274,7 +277,124 @@ QWidget* SettingsDialog::buildPerformancePage() {
     }
     return page;
 }
-QWidget* SettingsDialog::buildGeneralPage() { return new QWidget(this); }      // Task 4 填充
+QWidget* SettingsDialog::buildGeneralPage() {
+    auto* page = new QWidget(this);
+    page->setObjectName(QStringLiteral("generalPage"));
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+
+    // 安全另存策略:擦除全部 / 保留拍摄参数(仅 JPG)。即时落库 ui/safeSaveStrategy。
+    m_safeAll = new QRadioButton(QStringLiteral("擦除全部元数据"), page);
+    m_safeAll->setObjectName(QStringLiteral("safeAll"));
+    m_safeKeep = new QRadioButton(QStringLiteral("保留拍摄参数（仅 JPG）"), page);
+    m_safeKeep->setObjectName(QStringLiteral("safeKeep"));
+    auto* safeGroup = new QButtonGroup(page);
+    safeGroup->addButton(m_safeAll);
+    safeGroup->addButton(m_safeKeep);
+    connect(m_safeAll, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"));
+    });
+    connect(m_safeKeep, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("keepShooting"));
+    });
+    {   // 初值:屏蔽信号,避免打开对话框就回写 config。
+        QSignalBlocker ba(m_safeAll);
+        QSignalBlocker bk(m_safeKeep);
+        const QString s = cfg
+            ? cfg->get(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all")).toString()
+            : QStringLiteral("all");
+        if (s == QLatin1String("keepShooting")) m_safeKeep->setChecked(true);
+        else                                    m_safeAll->setChecked(true);
+    }
+    // libexif 门禁:无 libexif 构建无法回填拍摄参数,禁用并强制全擦(对齐 MainWindow)。
+    if (!janus::core::SafeSaver::keepShootingSupported()) {
+        m_safeKeep->setEnabled(false);
+        m_safeKeep->setChecked(false);
+        m_safeAll->setChecked(true);
+    }
+
+    // 快速另存目录:原目录 / 桌面 / 自定义。即时落库 ui/quickSaveDirMode + ui/quickSaveDirPath。
+    m_qsSame = new QRadioButton(QStringLiteral("原目录"), page);
+    m_qsSame->setObjectName(QStringLiteral("qsSame"));
+    m_qsDesktop = new QRadioButton(QStringLiteral("桌面"), page);
+    m_qsDesktop->setObjectName(QStringLiteral("qsDesktop"));
+    m_qsCustom = new QRadioButton(QStringLiteral("自定义"), page);
+    m_qsCustom->setObjectName(QStringLiteral("qsCustom"));
+    auto* qsGroup = new QButtonGroup(page);
+    qsGroup->addButton(m_qsSame);
+    qsGroup->addButton(m_qsDesktop);
+    qsGroup->addButton(m_qsCustom);
+
+    m_qsPath = new QLineEdit(page);
+    m_qsPath->setObjectName(QStringLiteral("qsPath"));
+    m_qsPath->setReadOnly(true);
+    auto* browse = new QPushButton(QStringLiteral("浏览…"), page);
+    auto syncCustom = [this, browse](bool on) {   // 自定义时才启用/显示路径栏 + 浏览
+        m_qsPath->setEnabled(on);
+        m_qsPath->setVisible(on);
+        browse->setEnabled(on);
+        browse->setVisible(on);
+    };
+    connect(m_qsSame, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same"));
+    });
+    connect(m_qsDesktop, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("desktop"));
+    });
+    connect(m_qsCustom, &QRadioButton::toggled, page, [this, syncCustom](bool on) {
+        syncCustom(on);
+        if (!on) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("custom"));
+    });
+    connect(browse, &QPushButton::clicked, page, [this] {
+        const QString d = QFileDialog::getExistingDirectory(
+            this, QStringLiteral("选择文件夹"), m_qsPath->text());
+        if (d.isEmpty()) return;
+        m_qsPath->setText(d);
+        if (!m_qsCustom->isChecked()) m_qsCustom->setChecked(true);   // 触发 mode=custom
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/quickSaveDirPath"), d);
+    });
+    {   // 初值:屏蔽信号,避免打开对话框就回写 config。
+        QSignalBlocker bs(m_qsSame);
+        QSignalBlocker bd(m_qsDesktop);
+        QSignalBlocker bc(m_qsCustom);
+        const QString mode = cfg
+            ? cfg->get(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("same")).toString()
+            : QStringLiteral("same");
+        m_qsPath->setText(cfg ? cfg->get(QStringLiteral("ui/quickSaveDirPath")).toString() : QString());
+        if (mode == QLatin1String("desktop"))     m_qsDesktop->setChecked(true);
+        else if (mode == QLatin1String("custom")) m_qsCustom->setChecked(true);
+        else                                      m_qsSame->setChecked(true);
+        syncCustom(m_qsCustom->isChecked());
+    }
+
+    auto* pathRow = new QHBoxLayout;
+    pathRow->addSpacing(20);
+    pathRow->addWidget(m_qsPath, 1);
+    pathRow->addWidget(browse);
+
+    auto* lay = new QVBoxLayout(page);
+    lay->addWidget(new QLabel(QStringLiteral("安全另存策略"), page));
+    lay->addWidget(m_safeAll);
+    lay->addWidget(m_safeKeep);
+    lay->addSpacing(12);
+    lay->addWidget(new QLabel(QStringLiteral("快速另存目录"), page));
+    lay->addWidget(m_qsSame);
+    lay->addWidget(m_qsDesktop);
+    lay->addWidget(m_qsCustom);
+    lay->addLayout(pathRow);
+    lay->addStretch(1);
+    return page;
+}
 
 QWidget* SettingsDialog::buildKeysPage() {
     if (!m_ctx || !m_ctx->commands()) return nullptr;

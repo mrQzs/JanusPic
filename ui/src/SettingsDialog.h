@@ -6,6 +6,7 @@
 class QButtonGroup;
 class QCheckBox;
 class QLabel;
+class QLineEdit;
 class QListWidget;
 class QRadioButton;
 class QSlider;
@@ -59,6 +60,14 @@ private:
     QRadioButton* m_memBalanced = nullptr;
     QSpinBox*     m_memBudget   = nullptr;
     QSpinBox*     m_memMaxMp    = nullptr;
+
+    // 常规/文件操作页(供 Task 5 restoreDefaults 复用)
+    QRadioButton* m_safeAll   = nullptr;
+    QRadioButton* m_safeKeep  = nullptr;
+    QRadioButton* m_qsSame    = nullptr;
+    QRadioButton* m_qsDesktop = nullptr;
+    QRadioButton* m_qsCustom  = nullptr;
+    QLineEdit*    m_qsPath    = nullptr;
 };
 
 }  // namespace janus::ui

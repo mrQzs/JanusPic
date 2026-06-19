@@ -74,6 +74,24 @@ private slots:
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/maxFrameMP")).toInt(), 16);
     }
 
+    void safeSaveStrategyWritesConfig() {
+        SettingsDialog dlg(m_ctx);
+        auto* gp = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
+        QVERIFY(gp);
+        auto* keep = gp->findChild<QRadioButton*>(QStringLiteral("safeKeep"));
+        QVERIFY(keep);
+        if (keep->isEnabled()) {   // 无 libexif 构建会禁用,跳过
+            keep->click();
+            QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(),
+                     QStringLiteral("keepShooting"));
+        }
+        auto* all = gp->findChild<QRadioButton*>(QStringLiteral("safeAll"));
+        QVERIFY(all);
+        all->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(),
+                 QStringLiteral("all"));
+    }
+
     void themeTogglesViaService() {
         SettingsDialog dlg(m_ctx);
         auto* ap = dlg.findChild<QWidget*>(QStringLiteral("appearancePage"));
