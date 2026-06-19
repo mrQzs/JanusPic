@@ -617,6 +617,13 @@ target_link_libraries(tFileWatcherE2E PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME FileWatcherE2E COMMAND tFileWatcherE2E)
 
+# UI 主题地基 · oklch → sRGB 纯转换。
+add_executable(tOklchColor OklchColorTest.cpp)
+target_link_libraries(tOklchColor PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+add_test(NAME OklchColor COMMAND tOklchColor)
+set_tests_properties(OklchColor PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
 set_tests_properties(DirectoryNavigator RecentFiles PluginManager CrashHandler FrameCache DocumentSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
