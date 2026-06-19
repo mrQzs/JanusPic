@@ -7,8 +7,11 @@
 #include "janus/base/CrashHandler.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/plugin/IThemeService.h"
 #include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/MainWindow.h"
+#include "janus/ui/ThemeService.h"
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
@@ -34,6 +37,11 @@ int main(int argc, char** argv) {
 
     janus::core::CoreContext ctx(&logger, &config);
     ctx.registerBuiltinImageSources();
+
+    janus::ui::ThemeService theme(&config, ctx.eventBus(), &logger);
+    ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+    theme.loadBundledFonts();
+    theme.apply();
 
     janus::plugin::PluginManager pluginMgr(&ctx, &config);
     janus::ui::MainWindow window(&ctx, &pluginMgr);
