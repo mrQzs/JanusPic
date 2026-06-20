@@ -934,3 +934,15 @@ target_link_libraries(tInfoManagerDialog PRIVATE
 add_test(NAME InfoManagerDialog COMMAND tInfoManagerDialog)
 set_tests_properties(InfoManagerDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 对比选片 · 控制器 + 窗格几何（纯逻辑，GUILESS）。
+add_executable(tCompareController
+    CompareControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareController.h
+)
+target_include_directories(tCompareController PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tCompareController PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME CompareController COMMAND tCompareController)
+set_tests_properties(CompareController PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")

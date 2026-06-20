@@ -1,0 +1,49 @@
+#pragma once
+
+#include <QObject>
+#include <QRect>
+#include <QSize>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+namespace janus::ui {
+
+enum class CompareMode { Two, Four };
+
+// 对比选片状态：候选池 / 窗格槽位 / 活动窗格 / 模式 / 同步缩放。纯逻辑，可单测。
+class CompareController : public QObject {
+    Q_OBJECT
+public:
+    explicit CompareController(QObject* parent = nullptr);
+
+    void start(const QStringList& candidates, int startIndex);
+    void setMode(CompareMode m);
+    void setActivePane(int pane);
+    void cycleActivePane();
+    void loadIntoActivePane(int candidateIndex);
+    void setZoom(int percent);                 // 钳 [50, 400]
+
+    CompareMode mode() const { return m_mode; }
+    int     paneCount() const { return m_mode == CompareMode::Four ? 4 : 2; }
+    int     candidateCount() const { return int(m_candidates.size()); }
+    int     activePane() const { return m_active; }
+    int     zoom() const { return m_zoom; }
+    int     candidateAt(int pane) const;       // m_slots[pane]，越界 -1
+    QString pathForPane(int pane) const;
+
+signals:
+    void changed();
+
+private:
+    QStringList  m_candidates;
+    QVector<int> m_slots;          // 固定 4 槽；仅前 paneCount() 有效
+    int          m_active = 0;
+    CompareMode  m_mode = CompareMode::Two;
+    int          m_zoom = 100;
+};
+
+// 纯几何：viewport 等分 paneCount 窗格（2→1×2、4→2×2），gap 间隔，行优先。
+QVector<QRect> computeCompareRects(QSize viewport, int paneCount, int gap);
+
+}  // namespace janus::ui

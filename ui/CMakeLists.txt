@@ -16,6 +16,8 @@ set(_sources
     src/InfoManagerModel.h
     src/InfoManagerDialog.cpp
     src/InfoManagerDialog.h
+    src/CompareController.cpp
+    src/CompareController.h
     src/PrintLayout.cpp
     src/PrintLayout.h
     src/ThumbnailLoader.cpp
