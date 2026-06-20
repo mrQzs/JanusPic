@@ -60,13 +60,17 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     modeGroup->setExclusive(true);
     modeGroup->addButton(twoBtn);
     modeGroup->addButton(fourBtn);
+    auto* sliderBtn = new QPushButton(QStringLiteral("A·B"), m_topBar);
+    sliderBtn->setObjectName(QStringLiteral("cmpSliderBtn"));
+    sliderBtn->setCheckable(true);
+    modeGroup->addButton(sliderBtn);
     auto* minus = new QPushButton(QStringLiteral("−"), m_topBar);
     m_zoomLabel = new QLabel(m_topBar);
     m_zoomLabel->setObjectName(QStringLiteral("cmpZoom"));
     m_zoomLabel->setAlignment(Qt::AlignCenter);
     auto* plus = new QPushButton(QStringLiteral("+"), m_topBar);
     auto* closeBtn = new QPushButton(QStringLiteral("✕"), m_topBar);
-    th->addWidget(twoBtn); th->addWidget(fourBtn);
+    th->addWidget(twoBtn); th->addWidget(fourBtn); th->addWidget(sliderBtn);
     th->addStretch(1);
     th->addWidget(minus); th->addWidget(m_zoomLabel); th->addWidget(plus);
     th->addSpacing(10); th->addWidget(closeBtn);
@@ -97,16 +101,17 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
 
     connect(twoBtn,  &QPushButton::clicked, this, [this] { m_ctrl->setMode(CompareMode::Two); });
     connect(fourBtn, &QPushButton::clicked, this, [this] { m_ctrl->setMode(CompareMode::Four); });
+    connect(sliderBtn, &QPushButton::clicked, this, [this] { m_ctrl->setMode(CompareMode::Slider); });
     connect(minus, &QPushButton::clicked, this, [this] { m_ctrl->setZoom(m_ctrl->zoom() - 25); });
     connect(plus,  &QPushButton::clicked, this, [this] { m_ctrl->setZoom(m_ctrl->zoom() + 25); });
     connect(closeBtn, &QPushButton::clicked, this, [this] { close(); });
     connect(m_strip, &QListView::clicked, this, [this](const QModelIndex& idx) {
         if (idx.isValid()) m_ctrl->loadIntoActivePane(idx.row());
     });
-    connect(m_ctrl, &CompareController::changed, this, [this, twoBtn, fourBtn] {
-        const bool four = m_ctrl->mode() == CompareMode::Four;   // 键鼠统一：模式按钮跟随 controller
-        twoBtn->setChecked(!four);
-        fourBtn->setChecked(four);
+    connect(m_ctrl, &CompareController::changed, this, [this, twoBtn, fourBtn, sliderBtn] {
+        twoBtn->setChecked(m_ctrl->mode() == CompareMode::Two);       // 键鼠统一：三按钮跟随 controller
+        fourBtn->setChecked(m_ctrl->mode() == CompareMode::Four);
+        sliderBtn->setChecked(m_ctrl->mode() == CompareMode::Slider);
         updateZoomLabel();
         refreshCull();
         update();
@@ -230,6 +235,7 @@ void CompareWindow::paintEvent(QPaintEvent*) {
     p.fillRect(rect(), QColor(QString::fromUtf8(kBg)));
     const QRect canvas = canvasRect();
     if (canvas.width() <= 0 || canvas.height() <= 0) return;
+    if (m_ctrl->mode() == CompareMode::Slider) { paintSlider(p, canvas); return; }
     const auto rects = computeCompareRects(canvas.size(), m_ctrl->paneCount(), kGap);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     const double f = m_ctrl->zoom() / 100.0;
@@ -281,6 +287,12 @@ void CompareWindow::paintEvent(QPaintEvent*) {
 }
 
 void CompareWindow::mousePressEvent(QMouseEvent* e) {
+    if (m_ctrl->mode() == CompareMode::Slider) {
+        m_draggingSplit = true;
+        m_ctrl->setSplit(splitPercentForX(canvasRect(), e->pos().x()));
+        QWidget::mousePressEvent(e);
+        return;
+    }
     const QRect canvas = canvasRect();
     const auto rects = computeCompareRects(canvas.size(), m_ctrl->paneCount(), kGap);
     for (int i = 0; i < rects.size(); ++i) {
@@ -296,12 +308,54 @@ void CompareWindow::keyPressEvent(QKeyEvent* e) {
     switch (e->key()) {
         case Qt::Key_1: m_ctrl->setMode(CompareMode::Two);  e->accept(); return;
         case Qt::Key_2: m_ctrl->setMode(CompareMode::Four); e->accept(); return;
+        case Qt::Key_3: m_ctrl->setMode(CompareMode::Slider); e->accept(); return;
         case Qt::Key_Left:
         case Qt::Key_Right: m_ctrl->cycleActivePane();      e->accept(); return;
         case Qt::Key_Escape: close();                       e->accept(); return;
         default: break;
     }
     QWidget::keyPressEvent(e);
+}
+
+void CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
+    p.fillRect(canvas, QColor(QString::fromUtf8(kPaneBg)));
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    const double f = m_ctrl->zoom() / 100.0;
+    auto drawImg = [&](int candIdx, const QRect& clip) {
+        const QImage img = (candIdx >= 0) ? decodeCandidate(candIdx) : QImage();
+        if (img.isNull()) return;
+        QSize fit = img.size();
+        fit.scale(canvas.size(), Qt::KeepAspectRatio);
+        const QSize scaled(int(fit.width() * f), int(fit.height() * f));
+        QRect target(QPoint(0, 0), scaled);
+        target.moveCenter(canvas.center());
+        p.save();
+        p.setClipRect(clip);
+        p.drawImage(target, img);
+        p.restore();
+    };
+    const int splitX = splitXForCanvas(canvas, m_ctrl->split());
+    drawImg(m_ctrl->candidateAt(0), canvas);                                          // A 全幅
+    drawImg(m_ctrl->candidateAt(1),
+            QRect(splitX, canvas.top(), canvas.right() - splitX + 1, canvas.height()));  // B 右半
+    p.setPen(QPen(QColor(QString::fromUtf8(kAccent)), 2));
+    p.drawLine(splitX, canvas.top(), splitX, canvas.bottom());
+    p.setPen(QColor("#e8eaee"));
+    p.drawText(canvas.adjusted(10, 8, -10, -10), Qt::AlignTop | Qt::AlignLeft,
+               QStringLiteral("A · %1").arg(QFileInfo(m_ctrl->pathForPane(0)).fileName()));
+    p.drawText(canvas.adjusted(10, 8, -10, -10), Qt::AlignTop | Qt::AlignRight,
+               QStringLiteral("B · %1").arg(QFileInfo(m_ctrl->pathForPane(1)).fileName()));
+}
+
+void CompareWindow::mouseMoveEvent(QMouseEvent* e) {
+    if (m_draggingSplit && m_ctrl->mode() == CompareMode::Slider)
+        m_ctrl->setSplit(splitPercentForX(canvasRect(), e->pos().x()));
+    QWidget::mouseMoveEvent(e);
+}
+
+void CompareWindow::mouseReleaseEvent(QMouseEvent* e) {
+    m_draggingSplit = false;
+    QWidget::mouseReleaseEvent(e);
 }
 
 }  // namespace janus::ui

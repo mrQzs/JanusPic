@@ -41,6 +41,8 @@ private slots:
     void cullRatingActsOnActivePane();
     void cullBestExclusiveAcrossPanes();
     void cullPersistsViaConfig();
+    void sliderButtonSwitchesMode();
+    void sliderPaintSmoke();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -188,6 +190,35 @@ void CompareWindowTest::cullPersistsViaConfig() {
     }
     janus::ui::CullStore reopened(&cfg);
     QVERIFY(reopened.record(active).verdict == janus::ui::Verdict::Adopt);
+}
+
+void CompareWindowTest::sliderButtonSwitchesMode() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpSlider1"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    auto* sliderBtn = w.findChild<QPushButton*>(QStringLiteral("cmpSliderBtn"));
+    QVERIFY(sliderBtn);
+    sliderBtn->click();
+    QVERIFY(w.controllerForTest()->mode() == CompareMode::Slider);
+    QCOMPARE(w.controllerForTest()->paneCount(), 2);
+}
+
+void CompareWindowTest::sliderPaintSmoke() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpSlider2"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    w.controllerForTest()->setMode(CompareMode::Slider);
+    w.controllerForTest()->setSplit(70);
+    w.resize(900, 600);
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);                    // paintSlider 不崩
+    QVERIFY(!shot.isNull());
 }
 
 QTEST_MAIN(CompareWindowTest)

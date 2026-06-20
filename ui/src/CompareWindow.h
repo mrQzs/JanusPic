@@ -11,6 +11,7 @@
 
 class QLabel;
 class QListView;
+class QPainter;
 class QPushButton;
 
 namespace janus::core { class IImageSourceRegistry; }
@@ -37,6 +38,8 @@ protected:
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
 
 private:
     QRect canvasRect() const;     // 裁决行与胶片条之间的画布区
@@ -47,6 +50,7 @@ private:
     void applyRating(int n);
     void applyVerdict(Verdict v);
     void applyBest();
+    void paintSlider(QPainter& p, const QRect& canvas);
 
     janus::core::IImageSourceRegistry* m_sources = nullptr;
     CompareController* m_ctrl = nullptr;
@@ -63,6 +67,7 @@ private:
     QPushButton* m_rejectBtn = nullptr;
     QPushButton* m_bestBtn = nullptr;
     QLabel*      m_cullCounts = nullptr;
+    bool         m_draggingSplit = false;
 };
 
 }  // namespace janus::ui
