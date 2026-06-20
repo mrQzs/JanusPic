@@ -121,8 +121,10 @@ void ImagePropertiesDialog::buildAside(const QString& fileName, const QImage& im
     auto* thumb = new QLabel(m_aside);
     thumb->setObjectName(QStringLiteral("propThumb"));
     thumb->setAlignment(Qt::AlignCenter);
-    thumb->setPixmap(QPixmap::fromImage(image).scaled(
-        160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    // 先缩 QImage 再转 QPixmap，避免大图被整幅转成 pixmap（无谓全尺寸分配，Codex P2）。
+    const QImage thumbImg =
+        image.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    thumb->setPixmap(QPixmap::fromImage(thumbImg));
     col->addWidget(thumb);
 
     auto* name = new QLabel(fileName, m_aside);
