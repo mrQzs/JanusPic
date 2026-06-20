@@ -14,6 +14,8 @@ set(_sources
     src/ImagePropertiesDialog.h
     src/ImageHistogram.cpp
     src/ImageHistogram.h
+    src/PrintLayout.cpp
+    src/PrintLayout.h
     src/ThumbnailLoader.cpp
     src/ThumbnailLoader.h
     src/ThumbnailModel.cpp
@@ -55,7 +57,7 @@ set(_sources
 janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
-    PUBLIC_LINKS   Qt6::Widgets Qt6::Concurrent janus::janus-core janus::janus-plugin-sdk janus::janus-base
+    PUBLIC_LINKS   Qt6::Widgets Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
 )

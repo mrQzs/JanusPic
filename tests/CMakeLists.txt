@@ -187,6 +187,19 @@ add_test(NAME ImageHistogram COMMAND tImageHistogram)
 set_tests_properties(ImageHistogram PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# 打印页面适配几何（纯逻辑，编入源；offscreen）。
+add_executable(tPrintLayout
+    PrintLayoutTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintLayout.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintLayout.h
+)
+target_include_directories(tPrintLayout PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tPrintLayout PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
+add_test(NAME PrintLayout COMMAND tPrintLayout)
+set_tests_properties(PrintLayout PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
 add_executable(tQuickSaver QuickSaverTest.cpp)
 target_link_libraries(tQuickSaver PRIVATE
