@@ -71,6 +71,16 @@ private slots:
         QCOMPARE(chips.first()->text(), QStringLiteral("img0.png"));   // 文本=文件名
     }
 
+    // Codex P2 回归：最近清空后欢迎屏 chips 必须同步清掉。
+    void recentChipsClearWhenEmpty() {
+        StateView v(m_ctx);
+        v.setRecentFiles({QStringLiteral("C:/pics/a.png"), QStringLiteral("C:/pics/b.png")});
+        v.showWelcome();
+        QCOMPARE(v.recentChipCountForTest(), 2);
+        v.setRecentFiles({});                       // 清空
+        QCOMPARE(v.recentChipCountForTest(), 0);
+    }
+
     void emitsOpenAndFolderSignals() {
         StateView v(m_ctx);
         v.showWelcome();

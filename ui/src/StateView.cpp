@@ -271,7 +271,9 @@ void StateView::changeEvent(QEvent* e) {
 QString StateView::loadingTextForTest() const { return m_loadName ? m_loadName->text() : QString(); }
 QString StateView::errorTextForTest() const   { return m_errBox ? m_errBox->text() : QString(); }
 int     StateView::recentChipCountForTest() const {
-    return m_welcome ? m_welcome->findChildren<QPushButton*>(QStringLiteral("stateRecentChip")).size() : 0;
+    // 用布局项数而非 findChildren：takeAt 同步移除，立即反映清空（findChildren
+    // 仍会数到 deleteLater 待删的旧 chip）。m_recentRow 只含 chip 按钮，无 spacer。
+    return m_recentRow ? m_recentRow->count() : 0;
 }
 
 }  // namespace janus::ui

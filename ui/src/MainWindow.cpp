@@ -867,6 +867,7 @@ void MainWindow::rebuildRecentMenu() {
     if (!m_recentMenu) return;
     m_recentMenu->clear();
     const QStringList items = m_recent ? m_recent->items() : QStringList{};
+    if (m_stateView) m_stateView->setRecentFiles(items);   // 同步欢迎屏 chips（含清空路径）
     if (items.isEmpty()) {
         auto* empty = m_recentMenu->addAction(QStringLiteral("(无)"));
         empty->setEnabled(false);
@@ -886,7 +887,6 @@ void MainWindow::rebuildRecentMenu() {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
     });
-    if (m_stateView) m_stateView->setRecentFiles(m_recent ? m_recent->items() : QStringList{});
 }
 
 void MainWindow::onRecentHistory() {
