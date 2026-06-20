@@ -100,6 +100,7 @@ private:
     void openCurrent();                   // open navigator()->currentPath()
     void updateStatus();
     void rebuildRecentMenu();
+    void openInfoManager(int initialPage);   // 信息与管理对话框：0=属性 1=历史 2=插件
     void applyMemoryBudgetFromConfig();
     void applyOverlayFromConfig();
     void restoreWindowSession();

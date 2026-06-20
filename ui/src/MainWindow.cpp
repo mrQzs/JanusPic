@@ -1,15 +1,13 @@
 #include "janus/ui/MainWindow.h"
 
 #include "ImageView.h"
-#include "ImagePropertiesDialog.h"
+#include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
 #include "CommandPalette.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
 #include "PrintLayout.h"
-#include "PluginManagerDialog.h"
-#include "RecentHistoryDialog.h"
 
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/ui/IThumbnailStripUiService.h"
@@ -904,18 +902,7 @@ void MainWindow::rebuildRecentMenu() {
     });
 }
 
-void MainWindow::onRecentHistory() {
-    if (!m_recent) return;
-    RecentHistoryDialog dlg(m_recent->entries(), this);
-    connect(&dlg, &RecentHistoryDialog::clearRequested, this, [this]() {
-        if (m_recent) m_recent->clear();
-        rebuildRecentMenu();
-    });
-    if (dlg.exec() == QDialog::Accepted) {
-        const QString path = dlg.selectedPath();
-        if (!path.isEmpty()) openPath(path);
-    }
-}
+void MainWindow::onRecentHistory() { openInfoManager(1); }
 
 void MainWindow::openImage(const QString& path) { openPath(path); }
 
@@ -1029,10 +1016,7 @@ void MainWindow::onActionAbout() {
                                       "Qt %1").arg(QT_VERSION_STR));
 }
 
-void MainWindow::onPluginManager() {
-    PluginManagerDialog dlg(m_pluginManager, this);
-    dlg.exec();
-}
+void MainWindow::onPluginManager() { openInfoManager(2); }
 
 void MainWindow::applyMemoryBudgetFromConfig() {
     if (!m_ctx || !m_ctx->config() || !m_ctx->document()) return;
@@ -1250,11 +1234,27 @@ void MainWindow::onSlideshow() {
     m_slideshow->showFullScreen();
 }
 
-void MainWindow::onImageProperties() {
+void MainWindow::onImageProperties() { openInfoManager(0); }
+
+void MainWindow::openInfoManager(int initialPage) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    if (!doc || !doc->isOpen()) return;
-    const QString fileName = QFileInfo(doc->currentPath()).fileName();
-    ImagePropertiesDialog dlg(fileName, m_currentMeta, doc->currentImage(), this);
+    QString fileName;
+    QImage  image;
+    if (doc && doc->isOpen()) {
+        fileName = QFileInfo(doc->currentPath()).fileName();
+        image    = doc->currentImage();
+    }
+    const QList<janus::core::RecentEntry> recent =
+        m_recent ? m_recent->entries() : QList<janus::core::RecentEntry>{};
+
+    InfoManagerDialog dlg(fileName, m_currentMeta, image, recent, m_pluginManager,
+                          static_cast<InfoManagerDialog::Page>(initialPage), this);
+    connect(&dlg, &InfoManagerDialog::openRequested, this,
+            [this](const QString& p) { openPath(p); });
+    connect(&dlg, &InfoManagerDialog::clearHistoryRequested, this, [this]() {
+        if (m_recent) m_recent->clear();
+        rebuildRecentMenu();
+    });
     dlg.exec();
 }
 
