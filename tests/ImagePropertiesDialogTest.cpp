@@ -3,9 +3,12 @@
 // ImagePropertiesDialog 是 ui/src 私有类，直接编译其源文件。
 
 #include "ImagePropertiesDialog.h"
+#include "ImageHistogram.h"
 
 #include "janus/core/ImageMetadata.h"
 
+#include <QImage>
+#include <QLabel>
 #include <QTableWidget>
 #include <QtTest>
 
@@ -60,6 +63,8 @@ private slots:
     void knownTagsUseFriendlyLabels();
     void emptyGroupsOmitHeaders();
     void noExifShowsFallbackRow();
+    void withImageShowsHistogramAside();
+    void withoutImageHasNoAside();
 };
 
 void ImagePropertiesDialogTest::groupHeadersRenderInSpecOrder() {
@@ -144,6 +149,28 @@ void ImagePropertiesDialogTest::noExifShowsFallbackRow() {
     QVERIFY(!col0.contains(QStringLiteral("相机")));
     // 无 EXIF 时仍应有文件名行。
     QVERIFY(col0.contains(QStringLiteral("文件名")));
+}
+
+void ImagePropertiesDialogTest::withImageShowsHistogramAside() {
+    QImage img(16, 16, QImage::Format_ARGB32);
+    img.fill(QColor(255, 0, 0));
+    ImagePropertiesDialog dlg(QStringLiteral("red.png"), ImageMetadata{}, img);
+
+    auto* histo = dlg.findChild<janus::ui::HistogramView*>();
+    QVERIFY(histo);
+    QCOMPARE(histo->histogram().total, 256u);
+
+    auto* dims = dlg.findChild<QLabel*>(QStringLiteral("propDims"));
+    QVERIFY(dims);
+    QVERIFY(dims->text().contains(QStringLiteral("16 × 16")));
+
+    QVERIFY(dlg.findChild<QTableWidget*>());   // EXIF 表仍在
+}
+
+void ImagePropertiesDialogTest::withoutImageHasNoAside() {
+    ImagePropertiesDialog dlg(QStringLiteral("plain.png"), ImageMetadata{});
+    QVERIFY(!dlg.findChild<janus::ui::HistogramView*>());   // 无信息栏
+    QVERIFY(dlg.findChild<QTableWidget*>());                // 仅表格
 }
 
 QTEST_MAIN(ImagePropertiesDialogTest)

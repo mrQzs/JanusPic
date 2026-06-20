@@ -165,6 +165,8 @@ add_executable(tImagePropertiesDialog
     ImagePropertiesDialogTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImagePropertiesDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImagePropertiesDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.h
 )
 target_include_directories(tImagePropertiesDialog PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src

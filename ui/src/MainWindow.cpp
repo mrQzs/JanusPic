@@ -1245,7 +1245,7 @@ void MainWindow::onImageProperties() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
     const QString fileName = QFileInfo(doc->currentPath()).fileName();
-    ImagePropertiesDialog dlg(fileName, m_currentMeta, this);
+    ImagePropertiesDialog dlg(fileName, m_currentMeta, doc->currentImage(), this);
     dlg.exec();
 }
 

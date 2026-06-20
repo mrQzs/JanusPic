@@ -1,8 +1,13 @@
 #include "ImagePropertiesDialog.h"
 
+#include "ImageHistogram.h"
+
 #include <QDialogButtonBox>
 #include <QFont>
+#include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLabel>
+#include <QPixmap>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -72,12 +77,19 @@ QString friendlyLabel(const ExifEntryInfo& e) {
 
 ImagePropertiesDialog::ImagePropertiesDialog(const QString& fileName,
                                              const janus::core::ImageMetadata& meta,
+                                             const QImage& image,
                                              QWidget* parent)
     : QDialog(parent) {
     setWindowTitle(QStringLiteral("属性 — %1").arg(fileName));
-    resize(420, 480);
+    resize(image.isNull() ? 420 : 640, 480);
 
-    auto* layout = new QVBoxLayout(this);
+    auto* root = new QVBoxLayout(this);
+    auto* body = new QHBoxLayout;
+
+    if (!image.isNull()) {
+        buildAside(fileName, image);
+        body->addWidget(m_aside);
+    }
 
     m_table = new QTableWidget(this);
     m_table->setColumnCount(2);
@@ -87,14 +99,54 @@ ImagePropertiesDialog::ImagePropertiesDialog(const QString& fileName,
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    layout->addWidget(m_table);
+    body->addWidget(m_table, 1);
+
+    root->addLayout(body, 1);
 
     populate(fileName, meta);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    layout->addWidget(buttons);
+    root->addWidget(buttons);
+}
+
+void ImagePropertiesDialog::buildAside(const QString& fileName, const QImage& image) {
+    m_aside = new QWidget(this);
+    m_aside->setObjectName(QStringLiteral("propAside"));
+    m_aside->setFixedWidth(196);
+    auto* col = new QVBoxLayout(m_aside);
+    col->setContentsMargins(0, 0, 12, 0);
+
+    auto* thumb = new QLabel(m_aside);
+    thumb->setObjectName(QStringLiteral("propThumb"));
+    thumb->setAlignment(Qt::AlignCenter);
+    thumb->setPixmap(QPixmap::fromImage(image).scaled(
+        160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    col->addWidget(thumb);
+
+    auto* name = new QLabel(fileName, m_aside);
+    name->setObjectName(QStringLiteral("propName"));
+    name->setWordWrap(true);
+    name->setAlignment(Qt::AlignCenter);
+    col->addWidget(name);
+
+    auto* dims = new QLabel(m_aside);
+    dims->setObjectName(QStringLiteral("propDims"));
+    dims->setAlignment(Qt::AlignCenter);
+    const double mp = double(image.width()) * double(image.height()) / 1.0e6;
+    dims->setText(QStringLiteral("%1 × %2（%3 MP）")
+                      .arg(image.width()).arg(image.height()).arg(mp, 0, 'f', 1));
+    col->addWidget(dims);
+
+    auto* histLbl = new QLabel(QStringLiteral("直方图 · RGB"), m_aside);
+    histLbl->setObjectName(QStringLiteral("propHistLbl"));
+    col->addWidget(histLbl);
+
+    m_histo = new HistogramView(m_aside);
+    m_histo->setImage(image);
+    col->addWidget(m_histo);
+    col->addStretch(1);
 }
 
 void ImagePropertiesDialog::populate(const QString& fileName,
