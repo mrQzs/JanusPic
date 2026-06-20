@@ -160,20 +160,6 @@ target_include_directories(tFavoritesStore PRIVATE ${CMAKE_SOURCE_DIR}/plugins/f
 target_link_libraries(tFavoritesStore PRIVATE Qt6::Core Qt6::Sql Qt6::Test)
 add_test(NAME FavoritesStore COMMAND tFavoritesStore)
 
-# P07 属性面板分组显示：ui/src 私有类，直接编译其源文件。
-add_executable(tImagePropertiesDialog
-    ImagePropertiesDialogTest.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/ImagePropertiesDialog.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/ImagePropertiesDialog.h
-    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.h
-)
-target_include_directories(tImagePropertiesDialog PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/core/include)
-target_link_libraries(tImagePropertiesDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
-add_test(NAME ImagePropertiesDialog COMMAND tImagePropertiesDialog)
-
 # RGB 直方图（纯计算 + 控件，编入源；offscreen）。
 add_executable(tImageHistogram
     ImageHistogramTest.cpp
@@ -621,18 +607,6 @@ target_include_directories(tImageViewCrop PRIVATE
 target_link_libraries(tImageViewCrop PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewCrop COMMAND tImageViewCrop)
 
-# P09 浏览历史对话框：ui/src 私有类，直接编译其源文件回归时间分组与双击行为。
-add_executable(tRecentHistoryDialog
-    RecentHistoryDialogTest.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/RecentHistoryDialog.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/RecentHistoryDialog.h
-)
-target_include_directories(tRecentHistoryDialog PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/core/include)
-target_link_libraries(tRecentHistoryDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
-add_test(NAME RecentHistoryDialog COMMAND tRecentHistoryDialog)
-
 # 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
 add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
 target_link_libraries(tAerialOverlayE2E PRIVATE
@@ -697,7 +671,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop RecentHistoryDialog QuickSaver QuickSaveE2E ImagePropertiesDialog PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

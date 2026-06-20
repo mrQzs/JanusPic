@@ -10,8 +10,6 @@ set(_sources
     src/AerialOverlay.h
     src/ImageView.cpp
     src/ImageView.h
-    src/ImagePropertiesDialog.cpp
-    src/ImagePropertiesDialog.h
     src/ImageHistogram.cpp
     src/ImageHistogram.h
     src/InfoManagerModel.cpp
@@ -36,10 +34,6 @@ set(_sources
     src/SlideshowController.h
     src/SlideshowWindow.cpp
     src/SlideshowWindow.h
-    src/PluginManagerDialog.cpp
-    src/PluginManagerDialog.h
-    src/RecentHistoryDialog.cpp
-    src/RecentHistoryDialog.h
     src/MainWindow.cpp
     src/ThemeService.cpp
     src/BrowseModel.cpp
