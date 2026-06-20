@@ -946,3 +946,23 @@ target_link_libraries(tCompareController PRIVATE Qt6::Gui Qt6::Test)
 add_test(NAME CompareController COMMAND tCompareController)
 set_tests_properties(CompareController PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+# 对比选片 · 窗口冒烟（编入源 + 控制器 + ThumbnailModel/Loader + CoreContext builtin sources；offscreen）。
+add_executable(tCompareWindow
+    CompareWindowTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareWindow.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareController.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
+)
+target_include_directories(tCompareWindow PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tCompareWindow PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME CompareWindow COMMAND tCompareWindow)
+set_tests_properties(CompareWindow PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")

@@ -18,6 +18,8 @@ set(_sources
     src/InfoManagerDialog.h
     src/CompareController.cpp
     src/CompareController.h
+    src/CompareWindow.cpp
+    src/CompareWindow.h
     src/PrintLayout.cpp
     src/PrintLayout.h
     src/ThumbnailLoader.cpp
