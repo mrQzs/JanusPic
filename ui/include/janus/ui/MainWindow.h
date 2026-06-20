@@ -32,6 +32,7 @@ class ThumbnailModel;
 class ThumbnailStripUiService;
 class ImageEditUiService;
 class CommandPalette;
+class StateView;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -99,7 +100,7 @@ private:
     void applyMemoryBudgetFromConfig();
     void applyOverlayFromConfig();
     void restoreWindowSession();
-    void restoreLastDocument();
+    bool restoreLastDocument();   // 返回是否已发起打开（无文档时显欢迎屏）
     void saveWindowSession();
     void saveCurrentViewState();   // 持久化当前 ImageView 的缩放/旋转/翻转
     void clearThumbnails();
@@ -140,6 +141,8 @@ private:
     QMenu*                                    m_quickSaveDirMenu = nullptr;   // 命令面板排除的「输出目录」子菜单
     QAction*                                  m_paletteAct    = nullptr;   // 命令面板自身（排除自列）
     CommandPalette*                           m_palette       = nullptr;   // 惰性创建
+    StateView*                                m_stateView     = nullptr;   // 看图态 空/加载/错误 覆盖层
+    QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
     QLineEdit*                                m_findEdit      = nullptr;

@@ -152,14 +152,16 @@ void MainWindowThumbTest::errorClearsLoadingPlaceholder() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    QWidget* canvas = window.centralWidget();
-    QVERIFY(canvas);
-    QLabel* ph = canvas->findChild<QLabel*>();
-    QVERIFY(ph);
+    // 错误态由 StateView 承载（替代旧的 ImageView 文本占位）。
+    QLabel* errTitle = window.findChild<QLabel*>(QStringLiteral("stateErrorTitle"));
+    QLabel* errBox   = window.findChild<QLabel*>(QStringLiteral("stateErrBox"));
+    QVERIFY(errTitle);
+    QVERIFY(errBox);
 
     QVERIFY(ctx.document()->open(broken));
-    QTRY_COMPARE_WITH_TIMEOUT(ph->text(), cannotOpenText(), 5000);
-    QVERIFY(ph->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(errBox->isVisible(), 5000);
+    QCOMPARE(errTitle->text(), cannotOpenText());
+    QVERIFY(errBox->text().contains(QStringLiteral("broken.png")));
 }
 
 void MainWindowThumbTest::openingBrokenImageClearsPreviousThumbnails() {

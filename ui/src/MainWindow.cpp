@@ -5,6 +5,7 @@
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
 #include "CommandPalette.h"
+#include "StateView.h"
 #include "PluginManagerDialog.h"
 #include "RecentHistoryDialog.h"
 
@@ -281,10 +282,23 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_hudLabel->hide();
     m_hudLabel->raise();
 
+    // 看图态状态覆盖层（欢迎/加载/错误），覆盖画布视口。
+    m_stateView = new StateView(m_ctx, m_view->viewport());
+    m_stateView->setGeometry(m_view->viewport()->rect());
+    m_stateView->raise();
+    m_view->viewport()->installEventFilter(this);   // 视口 resize → 同步几何
+    connect(m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
+    connect(m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
+    connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
+    connect(m_stateView, &StateView::retryRequested,      this, [this]() {
+        if (!m_lastOpenPath.isEmpty()) openPath(m_lastOpenPath); else onActionOpen();
+    });
+
     statusBar()->showMessage(QStringLiteral("就绪 — 打开图片或文件夹 (Ctrl+O)"));
 
     if (m_ctx && m_ctx->config())
         m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 100);   // P09：保留最近 100 条
+    if (m_stateView) m_stateView->setRecentFiles(m_recent ? m_recent->items() : QStringList{});
 
     // 底部缩略图条
     m_thumbModel = new ThumbnailModel(m_ctx ? m_ctx->imageSources() : nullptr, this);
@@ -421,7 +435,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
 
     restoreWindowSession();
     if (m_findBar) m_findBar->hide();   // 搜索栏永远默认隐藏，不随窗口状态恢复显示
-    QTimer::singleShot(0, this, &MainWindow::restoreLastDocument);
+    QTimer::singleShot(0, this, [this]() {
+        if (!restoreLastDocument() && m_stateView) m_stateView->showWelcome();
+    });
 }
 
 MainWindow::~MainWindow() {
@@ -870,6 +886,7 @@ void MainWindow::rebuildRecentMenu() {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
     });
+    if (m_stateView) m_stateView->setRecentFiles(m_recent ? m_recent->items() : QStringList{});
 }
 
 void MainWindow::onRecentHistory() {
@@ -889,6 +906,8 @@ void MainWindow::openImage(const QString& path) { openPath(path); }
 
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty() || !m_ctx) return;
+    m_lastOpenPath = path;   // 供错误态「重试」复用
+
     // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
     // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
     if (auto* nav = m_ctx->navigator(); nav && !nav->setCurrent(path))
@@ -1074,17 +1093,17 @@ void MainWindow::restoreWindowSession() {
     if (!state.isEmpty()) restoreState(state, kWindowStateVersion);
 }
 
-void MainWindow::restoreLastDocument() {
+bool MainWindow::restoreLastDocument() {
     auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
-    if (!cfg) return;
+    if (!cfg) return false;
 
     const QString path = cfg->get(QString::fromLatin1(kLastDocumentKey)).toString();
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) return false;
 
     if (!QFileInfo(path).isFile()) {
         cfg->remove(QString::fromLatin1(kLastDocumentKey));
         cfg->sync();
-        return;
+        return false;
     }
     // 暂存视图状态，待该文档在 kDocumentOpened 中实际加载后施加一次（fitInView
     // 会先覆盖缩放，所以恢复必须发生在 setImage 之后）。
@@ -1097,6 +1116,7 @@ void MainWindow::restoreLastDocument() {
         m_pendingFlipV       = cfg->get(QString::fromLatin1(kLastFlipVKey), false).toBool();
     }
     openPath(path);
+    return true;
 }
 
 void MainWindow::saveWindowSession() {
@@ -1378,6 +1398,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         } else if (m_ctx && m_ctx->document()) {
             m_view->setImage(m_ctx->document()->currentImage());
         }
+        if (m_stateView) m_stateView->clear();   // 露出画布
         // 会话恢复：仅当这是启动时记录的"最后文档"时施加一次。setOrientation 必须
         // 在 setZoom 之前——非 Fit 模式下 applyOrientation 会用当前缩放重排，先定朝向
         // 再定缩放才能得到正确结果。
@@ -1428,7 +1449,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_pickerAct->setChecked(false);
             m_view->setColorPickerMode(false);
         }
-        m_view->setPlaceholder(QStringLiteral("加载中…"));
+        if (m_stateView) m_stateView->showLoading(QFileInfo(path).fileName());
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
         m_view->clearImage();
@@ -1445,15 +1466,19 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         }
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
+        if (m_stateView) m_stateView->showWelcome();
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         const QString message = payload.value(QStringLiteral("message")).toString();
+        const QString errPath = payload.value(QStringLiteral("path")).toString();
+        if (!errPath.isEmpty()) m_lastOpenPath = errPath;   // 「重试」复用失败文件
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
-        m_view->setPlaceholder(QStringLiteral("无法打开此图片"));   // 别卡在"加载中…"
+        if (m_stateView)
+            m_stateView->showError(QFileInfo(errPath).fileName(), message);
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }
 }
@@ -1598,6 +1623,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             return true;
         }
     }
+    if (m_stateView && watched == m_view->viewport() && event->type() == QEvent::Resize)
+        m_stateView->setGeometry(m_view->viewport()->rect());
     return QMainWindow::eventFilter(watched, event);
 }
 
