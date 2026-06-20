@@ -958,9 +958,11 @@ add_executable(tCompareWindow
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
 )
 target_include_directories(tCompareWindow PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
 target_link_libraries(tCompareWindow PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
 add_test(NAME CompareWindow COMMAND tCompareWindow)

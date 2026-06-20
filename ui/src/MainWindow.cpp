@@ -1247,7 +1247,8 @@ void MainWindow::onCompare() {
     }
     if (m_compare) { m_compare->raise(); m_compare->activateWindow(); return; }
 
-    m_compare = new CompareWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0, this);
+    m_compare = new CompareWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0,
+                                  m_ctx ? m_ctx->config() : nullptr, this);
     m_compare->setAttribute(Qt::WA_DeleteOnClose);
     connect(m_compare, &QObject::destroyed, this, [this] { m_compare = nullptr; });
     m_compare->show();

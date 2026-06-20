@@ -26,7 +26,8 @@ constexpr int kDecodeBudgetKb = 512 * 1024;   // 全分辨率解码缓存上限 
 }
 
 CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
-                             const QStringList& paths, int startIndex, QWidget* parent)
+                             const QStringList& paths, int startIndex,
+                             janus::base::IConfigStore* config, QWidget* parent)
     : QWidget(parent, Qt::Window), m_sources(sources) {
     setObjectName(QStringLiteral("compareWindow"));
     setFocusPolicy(Qt::StrongFocus);
@@ -43,6 +44,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
 
     m_ctrl = new CompareController(this);
     m_decoded.setMaxCost(kDecodeBudgetKb);
+    m_cull = std::make_unique<CullStore>(config);
 
     // 顶栏：2/4 联段选 + 缩放
     m_topBar = new QWidget(this);
@@ -88,6 +90,8 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     auto* trow = new QHBoxLayout;
     trow->addWidget(m_topBar); trow->addStretch(1);
     root->addLayout(trow);
+    buildCullBar();
+    root->addWidget(m_cullBar);
     root->addStretch(1);          // 画布区（paintEvent 绘制）
     root->addWidget(m_strip);
 
@@ -104,11 +108,13 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         twoBtn->setChecked(!four);
         fourBtn->setChecked(four);
         updateZoomLabel();
+        refreshCull();
         update();
     });
 
     m_ctrl->start(paths, startIndex);
     updateZoomLabel();
+    refreshCull();
 }
 
 QImage CompareWindow::decodeCandidate(int candidateIndex) {
@@ -128,13 +134,95 @@ QImage CompareWindow::decodeCandidate(int candidateIndex) {
 }
 
 QRect CompareWindow::canvasRect() const {
-    const int top = m_topBar ? m_topBar->geometry().bottom() + kGap : kGap;
+    const QWidget* topMost = m_cullBar ? m_cullBar : m_topBar;
+    const int top = topMost ? topMost->geometry().bottom() + kGap : kGap;
     const int bottom = m_strip ? m_strip->geometry().top() - kGap : height() - kGap;
     return QRect(kGap, top, width() - 2 * kGap, bottom - top);
 }
 
 void CompareWindow::updateZoomLabel() {
     if (m_zoomLabel) m_zoomLabel->setText(QStringLiteral("%1%").arg(m_ctrl->zoom()));
+}
+
+QString CompareWindow::activePath() const {
+    return m_ctrl->pathForPane(m_ctrl->activePane());
+}
+
+void CompareWindow::buildCullBar() {
+    m_cullBar = new QWidget(this);
+    m_cullBar->setObjectName(QStringLiteral("cullBar"));
+    auto* h = new QHBoxLayout(m_cullBar);
+    h->setContentsMargins(14, 6, 14, 6);
+    for (int i = 0; i < 5; ++i) {
+        m_stars[i] = new QPushButton(QStringLiteral("★"), m_cullBar);
+        m_stars[i]->setObjectName(QStringLiteral("cullStar%1").arg(i + 1));
+        m_stars[i]->setCheckable(true);
+        m_stars[i]->setFlat(true);
+        const int n = i + 1;
+        connect(m_stars[i], &QPushButton::clicked, this, [this, n] { applyRating(n); });
+        h->addWidget(m_stars[i]);
+    }
+    h->addSpacing(16);
+    m_adoptBtn = new QPushButton(QStringLiteral("采用"), m_cullBar);
+    m_adoptBtn->setObjectName(QStringLiteral("cullAdopt"));
+    m_adoptBtn->setCheckable(true);
+    m_rejectBtn = new QPushButton(QStringLiteral("淘汰"), m_cullBar);
+    m_rejectBtn->setObjectName(QStringLiteral("cullReject"));
+    m_rejectBtn->setCheckable(true);
+    m_bestBtn = new QPushButton(QStringLiteral("最佳"), m_cullBar);
+    m_bestBtn->setObjectName(QStringLiteral("cullBest"));
+    m_bestBtn->setCheckable(true);
+    connect(m_adoptBtn,  &QPushButton::clicked, this, [this] { applyVerdict(Verdict::Adopt); });
+    connect(m_rejectBtn, &QPushButton::clicked, this, [this] { applyVerdict(Verdict::Reject); });
+    connect(m_bestBtn,   &QPushButton::clicked, this, [this] { applyBest(); });
+    h->addWidget(m_adoptBtn); h->addWidget(m_rejectBtn); h->addWidget(m_bestBtn);
+    h->addStretch(1);
+    m_cullCounts = new QLabel(m_cullBar);
+    m_cullCounts->setObjectName(QStringLiteral("cullCounts"));
+    h->addWidget(m_cullCounts);
+}
+
+void CompareWindow::applyRating(int n) {
+    const QString p = activePath();
+    if (p.isEmpty()) return;
+    const int cur = m_cull->record(p).rating;
+    m_cull->setRating(p, (n == cur) ? 0 : n);   // 再点同级 = 归零
+    refreshCull(); update();
+}
+
+void CompareWindow::applyVerdict(Verdict v) {
+    const QString p = activePath();
+    if (p.isEmpty()) return;
+    const Verdict cur = m_cull->record(p).verdict;
+    m_cull->setVerdict(p, (cur == v) ? Verdict::None : v);   // 再点同值 = 取消
+    refreshCull(); update();
+}
+
+void CompareWindow::applyBest() {
+    const QString p = activePath();
+    if (p.isEmpty()) return;
+    if (m_cull->record(p).best) m_cull->clearBest();
+    else m_cull->setBest(p);
+    refreshCull(); update();
+}
+
+void CompareWindow::refreshCull() {
+    const CullRecord r = m_cull->record(activePath());
+    for (int i = 0; i < 5; ++i)
+        if (m_stars[i]) m_stars[i]->setChecked(i < r.rating);
+    if (m_adoptBtn)  m_adoptBtn->setChecked(r.verdict == Verdict::Adopt);
+    if (m_rejectBtn) m_rejectBtn->setChecked(r.verdict == Verdict::Reject);
+    if (m_bestBtn)   m_bestBtn->setChecked(r.best);
+    if (m_cullCounts) {
+        int a = 0, rj = 0;                                  // 仅统计本次候选（非全局历史）
+        for (int i = 0; i < m_ctrl->candidateCount(); ++i) {
+            const Verdict v = m_cull->record(m_stripModel->pathAt(i)).verdict;
+            if (v == Verdict::Adopt) ++a;
+            else if (v == Verdict::Reject) ++rj;
+        }
+        const int todo = qMax(0, m_ctrl->candidateCount() - a - rj);
+        m_cullCounts->setText(QStringLiteral("采用 %1 · 淘汰 %2 · 待定 %3").arg(a).arg(rj).arg(todo));
+    }
 }
 
 void CompareWindow::paintEvent(QPaintEvent*) {
@@ -165,6 +253,24 @@ void CompareWindow::paintEvent(QPaintEvent*) {
         if (!name.isEmpty()) {
             p.setPen(QColor("#e8eaee"));
             p.drawText(pane.adjusted(10, 8, -10, -10), Qt::AlignTop | Qt::AlignLeft, name);
+        }
+        const CullRecord rec = m_cull->record(m_ctrl->pathForPane(i));
+        if (rec.verdict == Verdict::Reject)
+            p.fillRect(pane, QColor(0, 0, 0, 90));            // 淘汰：压暗
+        if (rec.verdict != Verdict::None) {
+            const bool adopt = rec.verdict == Verdict::Adopt;
+            const QRect badge(pane.right() - 64, pane.top() + 8, 56, 22);
+            p.fillRect(badge, adopt ? QColor("#2f9e44") : QColor("#c92a2a"));
+            p.setPen(Qt::white);
+            p.drawText(badge, Qt::AlignCenter, adopt ? QStringLiteral("采用") : QStringLiteral("淘汰"));
+        }
+        if (rec.best) {
+            p.setPen(QColor("#ffd43b"));
+            p.drawText(pane.adjusted(10, 30, -10, -10), Qt::AlignTop | Qt::AlignLeft, QStringLiteral("★ 最佳"));
+        }
+        if (rec.rating > 0) {
+            p.setPen(QColor("#ffd43b"));
+            p.drawText(pane.adjusted(10, 0, -10, -8), Qt::AlignBottom | Qt::AlignLeft, QString(rec.rating, QChar(u'●')));
         }
         if (i == m_ctrl->activePane()) {
             p.setPen(QPen(QColor(QString::fromUtf8(kAccent)), 2));

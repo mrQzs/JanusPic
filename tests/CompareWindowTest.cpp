@@ -3,6 +3,7 @@
 
 #include "CompareWindow.h"
 #include "CompareController.h"
+#include "CullStore.h"
 
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
@@ -11,6 +12,7 @@
 #include <QtTest>
 #include <QDir>
 #include <QImage>
+#include <QLabel>
 #include <QListView>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -35,6 +37,10 @@ private slots:
     void loadIntoActiveChangesPath();
     void decodeReturnsImage();
     void modeSyncsToggleButtons();
+    void cullAdoptActsOnActivePane();
+    void cullRatingActsOnActivePane();
+    void cullBestExclusiveAcrossPanes();
+    void cullPersistsViaConfig();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -115,6 +121,73 @@ void CompareWindowTest::modeSyncsToggleButtons() {
     w.controllerForTest()->setMode(CompareMode::Four);   // 键盘路径同样经 controller -> changed
     QVERIFY(four->isChecked());
     QVERIFY(!two->isChecked());
+}
+
+void CompareWindowTest::cullAdoptActsOnActivePane() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpCull1"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    w.controllerForTest()->setActivePane(1);
+    auto* adopt = w.findChild<QPushButton*>(QStringLiteral("cullAdopt"));
+    QVERIFY(adopt);
+    adopt->click();
+    const QString active = w.controllerForTest()->pathForPane(1);
+    QVERIFY(w.cullStoreForTest()->record(active).verdict == janus::ui::Verdict::Adopt);
+    auto* counts = w.findChild<QLabel*>(QStringLiteral("cullCounts"));
+    QVERIFY(counts && counts->text().contains(QStringLiteral("采用 1")));
+}
+
+void CompareWindowTest::cullRatingActsOnActivePane() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpCull2"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    auto* star3 = w.findChild<QPushButton*>(QStringLiteral("cullStar3"));
+    QVERIFY(star3);
+    star3->click();
+    const QString active = w.controllerForTest()->pathForPane(0);
+    QCOMPARE(w.cullStoreForTest()->record(active).rating, 3);
+}
+
+void CompareWindowTest::cullBestExclusiveAcrossPanes() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpCull3"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    auto* best = w.findChild<QPushButton*>(QStringLiteral("cullBest"));
+    QVERIFY(best);
+    const QString p0 = w.controllerForTest()->pathForPane(0);
+    best->click();                                   // 活动=0 设最佳
+    w.controllerForTest()->setActivePane(1);
+    const QString p1 = w.controllerForTest()->pathForPane(1);
+    best->click();                                   // 活动=1 设最佳（互斥）
+    QVERIFY(!w.cullStoreForTest()->record(p0).best);
+    QVERIFY(w.cullStoreForTest()->record(p1).best);
+}
+
+void CompareWindowTest::cullPersistsViaConfig() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpCullRT"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    QString active;
+    {
+        CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+        auto* adopt = w.findChild<QPushButton*>(QStringLiteral("cullAdopt"));
+        QVERIFY(adopt);
+        adopt->click();
+        active = w.controllerForTest()->pathForPane(0);
+    }
+    janus::ui::CullStore reopened(&cfg);
+    QVERIFY(reopened.record(active).verdict == janus::ui::Verdict::Adopt);
 }
 
 QTEST_MAIN(CompareWindowTest)

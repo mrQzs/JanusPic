@@ -1,12 +1,17 @@
 #pragma once
 
+#include "CullStore.h"
+
 #include <QCache>
 #include <QImage>
 #include <QStringList>
 #include <QWidget>
 
+#include <memory>
+
 class QLabel;
 class QListView;
+class QPushButton;
 
 namespace janus::core { class IImageSourceRegistry; }
 
@@ -20,9 +25,12 @@ class CompareWindow : public QWidget {
     Q_OBJECT
 public:
     CompareWindow(janus::core::IImageSourceRegistry* sources,
-                  const QStringList& paths, int startIndex, QWidget* parent = nullptr);
+                  const QStringList& paths, int startIndex,
+                  janus::base::IConfigStore* config = nullptr,
+                  QWidget* parent = nullptr);
 
     CompareController* controllerForTest() const { return m_ctrl; }
+    CullStore* cullStoreForTest() const { return m_cull.get(); }
     QImage decodeCandidate(int candidateIndex);   // open->readFrame(0)，按 index 缓存（公开供单测）
 
 protected:
@@ -31,8 +39,14 @@ protected:
     void mousePressEvent(QMouseEvent*) override;
 
 private:
-    QRect canvasRect() const;     // 顶栏与胶片条之间的画布区
+    QRect canvasRect() const;     // 裁决行与胶片条之间的画布区
     void updateZoomLabel();
+    void buildCullBar();
+    void refreshCull();
+    QString activePath() const;
+    void applyRating(int n);
+    void applyVerdict(Verdict v);
+    void applyBest();
 
     janus::core::IImageSourceRegistry* m_sources = nullptr;
     CompareController* m_ctrl = nullptr;
@@ -41,6 +55,14 @@ private:
     QWidget*           m_topBar = nullptr;
     QLabel*            m_zoomLabel = nullptr;
     QCache<int, QImage> m_decoded;   // candidateIndex -> 解码图（按字节有界 LRU）
+
+    std::unique_ptr<CullStore> m_cull;
+    QWidget*     m_cullBar = nullptr;
+    QPushButton* m_stars[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    QPushButton* m_adoptBtn = nullptr;
+    QPushButton* m_rejectBtn = nullptr;
+    QPushButton* m_bestBtn = nullptr;
+    QLabel*      m_cullCounts = nullptr;
 };
 
 }  // namespace janus::ui
