@@ -142,7 +142,10 @@ void CompareWindow::paintEvent(QPaintEvent*) {
             const QSize scaled(int(fit.width() * f), int(fit.height() * f));
             QRect target(QPoint(0, 0), scaled);
             target.moveCenter(pane.center());
+            p.save();
+            p.setClipRect(pane);          // 缩放 >100% 时裁掉溢出，避免盖住相邻窗格
             p.drawImage(target, img);
+            p.restore();
         }
         const QString name = QFileInfo(m_ctrl->pathForPane(i)).fileName();
         if (!name.isEmpty()) {
