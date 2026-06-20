@@ -1449,6 +1449,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_pickerAct->setChecked(false);
             m_view->setColorPickerMode(false);
         }
+        m_view->clearImage();   // 清旧图，避免慢解码期间旧像素从状态覆盖层透出
         if (m_stateView) m_stateView->showLoading(QFileInfo(path).fileName());
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
@@ -1471,6 +1472,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         const QString message = payload.value(QStringLiteral("message")).toString();
         const QString errPath = payload.value(QStringLiteral("path")).toString();
         if (!errPath.isEmpty()) m_lastOpenPath = errPath;   // 「重试」复用失败文件
+        m_view->clearImage();   // 失败：清旧图，别让上一张残留在错误覆盖层之下
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
