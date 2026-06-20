@@ -7,6 +7,7 @@
 #include "CommandPalette.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
+#include "PrintLayout.h"
 #include "PluginManagerDialog.h"
 #include "RecentHistoryDialog.h"
 
@@ -52,6 +53,8 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QPainter>
+#include <QPrintPreviewDialog>
+#include <QPrinter>
 #include <QSizePolicy>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -571,6 +574,12 @@ void MainWindow::buildMenus() {
             }
         });
     }
+
+    m_printAct = m_fileMenu->addAction(QStringLiteral("打印..."));
+    m_printAct->setEnabled(false);
+    m_printAct->setStatusTip(
+        QStringLiteral("打印当前图片（适配页面，原生预览可选纸张/方向/边距/份数）"));
+    connect(m_printAct, &QAction::triggered, this, &MainWindow::onPrint);
 
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
@@ -1299,6 +1308,30 @@ void MainWindow::onSafeSaveAs() {
     }
 }
 
+void MainWindow::onPrint() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    // 与安全另存一致：优先打印 ImageView 当前显示帧（动画/旋转翻转后），回退 session 帧。
+    const QImage img = (m_view && !m_view->currentSourceImage().isNull())
+                       ? m_view->currentSourceImage()
+                       : doc->currentImage();
+    if (img.isNull()) return;
+
+    QPrinter printer(QPrinter::HighResolution);
+    printer.setDocName(QFileInfo(doc->currentPath()).fileName());
+
+    QPrintPreviewDialog preview(&printer, this);
+    connect(&preview, &QPrintPreviewDialog::paintRequested, this, [img](QPrinter* p) {
+        QPainter painter(p);
+        const QRectF page = p->pageRect(QPrinter::DevicePixel);
+        const QRectF target = computePrintTarget(QSizeF(img.size()), page);
+        if (target.isEmpty()) return;
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter.drawImage(target, img);
+    });
+    preview.exec();
+}
+
 void MainWindow::onQuickSaveTo(const QString& suffix) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
@@ -1450,6 +1483,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_propertiesAct)  m_propertiesAct->setEnabled(true);
         if (m_safeSaveAct)    m_safeSaveAct->setEnabled(true);
         if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(true);
+        if (m_printAct)       m_printAct->setEnabled(true);
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -1475,6 +1509,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
+        if (m_printAct)      m_printAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -1491,6 +1526,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
+        if (m_printAct)      m_printAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -1510,6 +1546,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
+        if (m_printAct)      m_printAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);
