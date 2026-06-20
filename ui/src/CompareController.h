@@ -9,7 +9,7 @@
 
 namespace janus::ui {
 
-enum class CompareMode { Two, Four };
+enum class CompareMode { Two, Four, Slider };
 
 // 对比选片状态：候选池 / 窗格槽位 / 活动窗格 / 模式 / 同步缩放。纯逻辑，可单测。
 class CompareController : public QObject {
@@ -23,6 +23,8 @@ public:
     void cycleActivePane();
     void loadIntoActivePane(int candidateIndex);
     void setZoom(int percent);                 // 钳 [50, 400]
+    void setSplit(int percent);                // 钳 [0, 100]（A·B 滑块分隔）
+    int  split() const { return m_split; }
 
     CompareMode mode() const { return m_mode; }
     int     paneCount() const { return m_mode == CompareMode::Four ? 4 : 2; }
@@ -41,9 +43,14 @@ private:
     int          m_active = 0;
     CompareMode  m_mode = CompareMode::Two;
     int          m_zoom = 100;
+    int          m_split = 50;
 };
 
 // 纯几何：viewport 等分 paneCount 窗格（2→1×2、4→2×2），gap 间隔，行优先。
 QVector<QRect> computeCompareRects(QSize viewport, int paneCount, int gap);
+
+// A·B 滑块几何：split% ↔ canvas 内分隔 x（纯函数，可测）。
+int splitXForCanvas(const QRect& canvas, int splitPercent);
+int splitPercentForX(const QRect& canvas, int x);
 
 }  // namespace janus::ui

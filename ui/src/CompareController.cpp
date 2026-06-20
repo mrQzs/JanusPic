@@ -57,6 +57,13 @@ void CompareController::setZoom(int percent) {
     emit changed();
 }
 
+void CompareController::setSplit(int percent) {
+    const int s = std::clamp(percent, 0, 100);
+    if (s == m_split) return;
+    m_split = s;
+    emit changed();
+}
+
 int CompareController::candidateAt(int pane) const {
     if (pane < 0 || pane >= m_slots.size()) return -1;
     return m_slots[pane];
@@ -84,6 +91,15 @@ QVector<QRect> computeCompareRects(QSize viewport, int paneCount, int gap) {
               << QRect(cw + gap, 0, W - cw - gap, H);
     }
     return rects;
+}
+
+int splitXForCanvas(const QRect& canvas, int splitPercent) {
+    return canvas.left() + canvas.width() * std::clamp(splitPercent, 0, 100) / 100;
+}
+
+int splitPercentForX(const QRect& canvas, int x) {
+    if (canvas.width() <= 0) return 0;
+    return std::clamp(int((x - canvas.left()) * 100 / canvas.width()), 0, 100);
 }
 
 }  // namespace janus::ui

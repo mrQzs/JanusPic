@@ -16,6 +16,10 @@ private slots:
     void setZoom_clamps();
     void rects_twoUp();
     void rects_fourUp();
+    void slider_paneCountAndClamp();
+    void setSplit_clamps();
+    void splitXForCanvas_maps();
+    void splitPercentForX_maps();
 };
 
 void CompareControllerTest::start_initsSlots() {
@@ -83,6 +87,39 @@ void CompareControllerTest::rects_fourUp() {
     QVERIFY(r[1].left() >= r[0].right());          // 右上在右
     QVERIFY(r[2].top() >= r[0].bottom());          // 左下在下
     QVERIFY(r[3].right() <= 800 && r[3].bottom() <= 600);
+}
+
+void CompareControllerTest::slider_paneCountAndClamp() {
+    CompareController c;
+    c.start({"0", "1", "2", "3", "4", "5"}, 0);
+    c.setMode(CompareMode::Four);
+    c.setActivePane(3);
+    c.setMode(CompareMode::Slider);
+    QCOMPARE(c.paneCount(), 2);
+    QVERIFY(c.activePane() < 2);
+}
+
+void CompareControllerTest::setSplit_clamps() {
+    CompareController c;
+    QCOMPARE(c.split(), 50);
+    c.setSplit(-5);   QCOMPARE(c.split(), 0);
+    c.setSplit(150);  QCOMPARE(c.split(), 100);
+    c.setSplit(60);   QCOMPARE(c.split(), 60);
+}
+
+void CompareControllerTest::splitXForCanvas_maps() {
+    const QRect canvas(100, 0, 800, 600);
+    QCOMPARE(splitXForCanvas(canvas, 50), 500);
+    QCOMPARE(splitXForCanvas(canvas, 0), 100);
+    QCOMPARE(splitXForCanvas(canvas, 100), 900);
+}
+
+void CompareControllerTest::splitPercentForX_maps() {
+    const QRect canvas(100, 0, 800, 600);
+    QCOMPARE(splitPercentForX(canvas, 500), 50);
+    QCOMPARE(splitPercentForX(canvas, 50), 0);      // 越左 -> 0
+    QCOMPARE(splitPercentForX(canvas, 2000), 100);  // 越右 -> 100
+    QCOMPARE(splitPercentForX(QRect(0, 0, 0, 10), 5), 0);   // 宽 0 不崩
 }
 
 QTEST_GUILESS_MAIN(CompareControllerTest)
