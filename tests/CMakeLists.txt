@@ -942,3 +942,21 @@ target_link_libraries(tInfoManagerModel PRIVATE
 add_test(NAME InfoManagerModel COMMAND tInfoManagerModel)
 set_tests_properties(InfoManagerModel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 信息与管理 · 统一对话框（轨 + 堆叠三页；编入源 + 模型 + 直方图；offscreen）。
+add_executable(tInfoManagerDialog
+    InfoManagerDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.h
+)
+target_include_directories(tInfoManagerDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tInfoManagerDialog PRIVATE
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_test(NAME InfoManagerDialog COMMAND tInfoManagerDialog)
+set_tests_properties(InfoManagerDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

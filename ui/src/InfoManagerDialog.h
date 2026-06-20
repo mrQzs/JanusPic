@@ -1,0 +1,47 @@
+#pragma once
+
+#include "janus/core/ImageMetadata.h"
+#include "janus/core/RecentFiles.h"
+#include "janus/plugin/PluginManager.h"
+
+#include <QDialog>
+#include <QImage>
+#include <QList>
+
+class QListWidget;
+class QStackedWidget;
+
+namespace janus::ui {
+
+// 信息与管理统一对话框：左导航轨 + 堆叠三页（属性 / 浏览历史 / 插件管理），
+// 合并原 ImagePropertiesDialog / RecentHistoryDialog / PluginManagerDialog。
+// 分组逻辑见 InfoManagerModel（纯函数）；本类只做薄视图装配。
+class InfoManagerDialog final : public QDialog {
+    Q_OBJECT
+public:
+    enum class Page { Properties = 0, History = 1, Plugins = 2 };
+
+    InfoManagerDialog(const QString& fileName,
+                      const janus::core::ImageMetadata& meta,
+                      const QImage& image,
+                      const QList<janus::core::RecentEntry>& recent,
+                      janus::plugin::IPluginManager* plugins,
+                      Page initialPage = Page::Properties,
+                      QWidget* parent = nullptr);
+
+signals:
+    void openRequested(const QString& path);   // 历史页打开某文件
+    void clearHistoryRequested();              // 历史页清空
+
+private:
+    QWidget* buildPropertiesPage(const QString& fileName,
+                                 const janus::core::ImageMetadata& meta,
+                                 const QImage& image);
+    QWidget* buildHistoryPage(const QList<janus::core::RecentEntry>& recent);
+    QWidget* buildPluginsPage(janus::plugin::IPluginManager* plugins);
+
+    QListWidget*    m_rail = nullptr;
+    QStackedWidget* m_stack = nullptr;
+};
+
+}  // namespace janus::ui
