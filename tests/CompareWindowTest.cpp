@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QImage>
 #include <QListView>
+#include <QPushButton>
 #include <QTemporaryDir>
 
 using namespace janus::ui;
@@ -33,6 +34,7 @@ private slots:
     void modeSwitchExpandsPanes();
     void loadIntoActiveChangesPath();
     void decodeReturnsImage();
+    void modeSyncsToggleButtons();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -95,6 +97,24 @@ void CompareWindowTest::decodeReturnsImage() {
     const QImage img = w.decodeCandidate(0);
     QVERIFY(!img.isNull());
     QCOMPARE(img.size(), QSize(16, 16));
+}
+
+void CompareWindowTest::modeSyncsToggleButtons() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Compare5"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    CompareWindow w(ctx.imageSources(), paths, 0);
+    auto* two  = w.findChild<QPushButton*>(QStringLiteral("cmpTwoBtn"));
+    auto* four = w.findChild<QPushButton*>(QStringLiteral("cmpFourBtn"));
+    QVERIFY(two && four);
+    QVERIFY(two->isChecked());
+    QVERIFY(!four->isChecked());
+    w.controllerForTest()->setMode(CompareMode::Four);   // 键盘路径同样经 controller -> changed
+    QVERIFY(four->isChecked());
+    QVERIFY(!two->isChecked());
 }
 
 QTEST_MAIN(CompareWindowTest)

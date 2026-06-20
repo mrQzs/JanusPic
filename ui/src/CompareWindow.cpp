@@ -4,6 +4,7 @@
 #include "ThumbnailModel.h"
 #include "janus/core/IImageSource.h"
 
+#include <QButtonGroup>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -50,7 +51,13 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     th->setContentsMargins(14, 8, 14, 8);
     auto* twoBtn  = new QPushButton(QStringLiteral("2 联"), m_topBar);
     auto* fourBtn = new QPushButton(QStringLiteral("4 联"), m_topBar);
+    twoBtn->setObjectName(QStringLiteral("cmpTwoBtn"));
+    fourBtn->setObjectName(QStringLiteral("cmpFourBtn"));
     twoBtn->setCheckable(true); fourBtn->setCheckable(true); twoBtn->setChecked(true);
+    auto* modeGroup = new QButtonGroup(this);   // 互斥：点击不取消当前模式
+    modeGroup->setExclusive(true);
+    modeGroup->addButton(twoBtn);
+    modeGroup->addButton(fourBtn);
     auto* minus = new QPushButton(QStringLiteral("−"), m_topBar);
     m_zoomLabel = new QLabel(m_topBar);
     m_zoomLabel->setObjectName(QStringLiteral("cmpZoom"));
@@ -84,17 +91,21 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     root->addStretch(1);          // 画布区（paintEvent 绘制）
     root->addWidget(m_strip);
 
-    connect(twoBtn,  &QPushButton::clicked, this, [this, twoBtn, fourBtn] {
-        m_ctrl->setMode(CompareMode::Two);  twoBtn->setChecked(true);  fourBtn->setChecked(false); });
-    connect(fourBtn, &QPushButton::clicked, this, [this, twoBtn, fourBtn] {
-        m_ctrl->setMode(CompareMode::Four); fourBtn->setChecked(true); twoBtn->setChecked(false); });
+    connect(twoBtn,  &QPushButton::clicked, this, [this] { m_ctrl->setMode(CompareMode::Two); });
+    connect(fourBtn, &QPushButton::clicked, this, [this] { m_ctrl->setMode(CompareMode::Four); });
     connect(minus, &QPushButton::clicked, this, [this] { m_ctrl->setZoom(m_ctrl->zoom() - 25); });
     connect(plus,  &QPushButton::clicked, this, [this] { m_ctrl->setZoom(m_ctrl->zoom() + 25); });
     connect(closeBtn, &QPushButton::clicked, this, [this] { close(); });
     connect(m_strip, &QListView::clicked, this, [this](const QModelIndex& idx) {
         if (idx.isValid()) m_ctrl->loadIntoActivePane(idx.row());
     });
-    connect(m_ctrl, &CompareController::changed, this, [this] { updateZoomLabel(); update(); });
+    connect(m_ctrl, &CompareController::changed, this, [this, twoBtn, fourBtn] {
+        const bool four = m_ctrl->mode() == CompareMode::Four;   // 键鼠统一：模式按钮跟随 controller
+        twoBtn->setChecked(!four);
+        fourBtn->setChecked(four);
+        updateZoomLabel();
+        update();
+    });
 
     m_ctrl->start(paths, startIndex);
     updateZoomLabel();
