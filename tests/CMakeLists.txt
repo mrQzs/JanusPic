@@ -856,3 +856,17 @@ target_link_libraries(tCommandPalette PRIVATE
 add_test(NAME CommandPalette COMMAND tCommandPalette)
 set_tests_properties(CommandPalette PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 状态视图（欢迎/加载/错误，编入源 + CoreContext + FakeThemeService；offscreen）。
+add_executable(tStateView
+    StateViewTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/StateView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/StateView.h
+)
+target_include_directories(tStateView PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tStateView PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME StateView COMMAND tStateView)
+set_tests_properties(StateView PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

@@ -22,6 +22,8 @@ set(_sources
     src/CommandPalette.h
     src/CommandPaletteModel.cpp
     src/CommandPaletteModel.h
+    src/StateView.cpp
+    src/StateView.h
     src/PluginManagerDialog.cpp
     src/PluginManagerDialog.h
     src/RecentHistoryDialog.cpp
