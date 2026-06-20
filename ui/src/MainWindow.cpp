@@ -7,6 +7,7 @@
 #include "CommandPalette.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
+#include "CompareWindow.h"
 #include "PrintLayout.h"
 
 #include "janus/ui/IImageEditUiService.h"
@@ -698,6 +699,9 @@ void MainWindow::buildMenus() {
     connect(slideshowAct, &QAction::triggered, this, &MainWindow::onSlideshow);
     addAction(slideshowAct);
 
+    auto* compareAct = m_viewMenu->addAction(QStringLiteral("对比选片"));
+    connect(compareAct, &QAction::triggered, this, &MainWindow::onCompare);
+
     m_paletteAct = m_viewMenu->addAction(QStringLiteral("命令面板..."));
     m_paletteAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
     connect(m_paletteAct, &QAction::triggered, this, &MainWindow::onCommandPalette);
@@ -1232,6 +1236,21 @@ void MainWindow::onSlideshow() {
     });
     connect(m_slideshow, &QObject::destroyed, this, [this] { m_slideshow = nullptr; });
     m_slideshow->showFullScreen();
+}
+
+void MainWindow::onCompare() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    const QStringList paths = nav ? nav->entries() : QStringList{};
+    if (paths.size() < 2) {
+        statusBar()->showMessage(QStringLiteral("需要至少两张图片才能对比"), 3000);
+        return;
+    }
+    if (m_compare) { m_compare->raise(); m_compare->activateWindow(); return; }
+
+    m_compare = new CompareWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0, this);
+    m_compare->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_compare, &QObject::destroyed, this, [this] { m_compare = nullptr; });
+    m_compare->show();
 }
 
 void MainWindow::onImageProperties() { openInfoManager(0); }
