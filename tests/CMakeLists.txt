@@ -172,6 +172,19 @@ target_include_directories(tImagePropertiesDialog PRIVATE
 target_link_libraries(tImagePropertiesDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImagePropertiesDialog COMMAND tImagePropertiesDialog)
 
+# RGB 直方图（纯计算 + 控件，编入源；offscreen）。
+add_executable(tImageHistogram
+    ImageHistogramTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.h
+)
+target_include_directories(tImageHistogram PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tImageHistogram PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageHistogram COMMAND tImageHistogram)
+set_tests_properties(ImageHistogram PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
 add_executable(tQuickSaver QuickSaverTest.cpp)
 target_link_libraries(tQuickSaver PRIVATE
