@@ -870,3 +870,33 @@ target_link_libraries(tStateView PRIVATE
 add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 幻灯片控制器（纯逻辑，编入源；offscreen）。
+add_executable(tSlideshowController
+    SlideshowControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.h
+)
+target_include_directories(tSlideshowController PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tSlideshowController PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME SlideshowController COMMAND tSlideshowController)
+set_tests_properties(SlideshowController PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 幻灯片窗口（呈现冒烟，编入源 + 控制器 + CoreContext builtin sources；offscreen）。
+add_executable(tSlideshowWindow
+    SlideshowWindowTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowWindow.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.h
+)
+target_include_directories(tSlideshowWindow PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tSlideshowWindow PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME SlideshowWindow COMMAND tSlideshowWindow)
+set_tests_properties(SlideshowWindow PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")

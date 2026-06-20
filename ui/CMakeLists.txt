@@ -24,6 +24,10 @@ set(_sources
     src/CommandPaletteModel.h
     src/StateView.cpp
     src/StateView.h
+    src/SlideshowController.cpp
+    src/SlideshowController.h
+    src/SlideshowWindow.cpp
+    src/SlideshowWindow.h
     src/PluginManagerDialog.cpp
     src/PluginManagerDialog.h
     src/RecentHistoryDialog.cpp
