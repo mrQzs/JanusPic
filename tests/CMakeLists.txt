@@ -966,3 +966,16 @@ target_link_libraries(tCompareWindow PRIVATE
 add_test(NAME CompareWindow COMMAND tCompareWindow)
 set_tests_properties(CompareWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+
+# 对比选片 · 裁决存储（持久化逻辑；真实 ConfigStore，GUILESS）。
+add_executable(tCullStore
+    CullStoreTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
+)
+target_include_directories(tCullStore PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/base/include)
+target_link_libraries(tCullStore PRIVATE janus::janus-base Qt6::Test)
+add_test(NAME CullStore COMMAND tCullStore)
+set_tests_properties(CullStore PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")

@@ -20,6 +20,8 @@ set(_sources
     src/CompareController.h
     src/CompareWindow.cpp
     src/CompareWindow.h
+    src/CullStore.cpp
+    src/CullStore.h
     src/PrintLayout.cpp
     src/PrintLayout.h
     src/ThumbnailLoader.cpp
