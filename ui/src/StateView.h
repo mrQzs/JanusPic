@@ -33,6 +33,7 @@ public:
     QString loadingTextForTest() const;
     QString errorTextForTest() const;
     int     recentChipCountForTest() const;
+    QColor  backgroundForTest() const { return m_bg; }
 
 signals:
     void openRequested();
@@ -42,6 +43,7 @@ signals:
 
 protected:
     void changeEvent(QEvent* e) override;
+    void paintEvent(QPaintEvent* e) override;   // 不透明主题底，遮住 ImageView 深色画布
 
 private:
     QWidget* buildWelcomePage();
@@ -65,6 +67,8 @@ private:
 
     QWidget* m_error    = nullptr;
     QLabel*  m_errBox   = nullptr;        // error 信息盒
+
+    QColor   m_bg{Qt::white};             // 不透明主题底色
 };
 
 }  // namespace janus::ui

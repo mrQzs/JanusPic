@@ -247,6 +247,8 @@ void StateView::applyTheme() {
         magenta = ts->color(ThemeToken::AccentMagenta);
     }
     if (m_logo) m_logo->setColors(cyan, magenta, surface);
+    m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
+    update();
     setStyleSheet(QStringLiteral(
         "#stateTitle{font-size:22px;font-weight:600;}"
         "#stateSubtitle{color:%1;font-size:14px;}"
@@ -256,6 +258,11 @@ void StateView::applyTheme() {
         "#stateErrBox{font-family:'JetBrains Mono','Consolas',monospace;color:%1;"
         "background:%3;border:1px solid %2;border-radius:9px;padding:10px 14px;}")
         .arg(faint.name(), hair.name(), sunken.name(), danger.name()));
+}
+
+void StateView::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.fillRect(rect(), m_bg);   // 透明子页之下的不透明主题底
 }
 
 void StateView::changeEvent(QEvent* e) {

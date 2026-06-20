@@ -81,6 +81,13 @@ private slots:
         QCOMPARE(v.recentChipCountForTest(), 0);
     }
 
+    // Codex P2 回归：状态层必须有不透明主题底，遮住 ImageView 深色画布。
+    void hasOpaqueThemedBackground() {
+        StateView v(m_ctx);
+        QCOMPARE(v.backgroundForTest().alpha(), 255);                 // 不透明
+        QCOMPARE(v.backgroundForTest(), QColor(0x40, 0x40, 0x40));    // 取自主题 token（FakeTheme）
+    }
+
     void emitsOpenAndFolderSignals() {
         StateView v(m_ctx);
         v.showWelcome();
