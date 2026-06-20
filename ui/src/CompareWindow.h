@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QHash>
+#include <QCache>
 #include <QImage>
 #include <QStringList>
 #include <QWidget>
@@ -40,7 +40,7 @@ private:
     QListView*         m_strip = nullptr;
     QWidget*           m_topBar = nullptr;
     QLabel*            m_zoomLabel = nullptr;
-    QHash<int, QImage> m_decoded;
+    QCache<int, QImage> m_decoded;   // candidateIndex -> 解码图（按字节有界 LRU）
 };
 
 }  // namespace janus::ui

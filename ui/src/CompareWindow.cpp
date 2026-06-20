@@ -21,6 +21,7 @@ constexpr const char* kBg = "#0b0d12";
 constexpr const char* kPaneBg = "#05070a";
 constexpr const char* kAccent = "#1ca2c3";
 constexpr int kGap = 10;
+constexpr int kDecodeBudgetKb = 512 * 1024;   // 全分辨率解码缓存上限 ~512MB
 }
 
 CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
@@ -40,6 +41,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         .arg(QString::fromUtf8(kBg), QString::fromUtf8(kAccent)));
 
     m_ctrl = new CompareController(this);
+    m_decoded.setMaxCost(kDecodeBudgetKb);
 
     // 顶栏：2/4 联段选 + 缩放
     m_topBar = new QWidget(this);
@@ -99,8 +101,8 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
 }
 
 QImage CompareWindow::decodeCandidate(int candidateIndex) {
-    auto it = m_decoded.find(candidateIndex);
-    if (it != m_decoded.end()) return it.value();
+    if (const QImage* cached = m_decoded.object(candidateIndex))
+        return *cached;
     QImage img;
     if (m_sources && candidateIndex >= 0) {
         const QString path = m_stripModel->pathAt(candidateIndex);
@@ -109,7 +111,8 @@ QImage CompareWindow::decodeCandidate(int candidateIndex) {
             if (stream) img = stream->readFrame(0);
         }
     }
-    m_decoded.insert(candidateIndex, img);
+    const int costKb = qMax(1, int(img.sizeInBytes() / 1024));
+    m_decoded.insert(candidateIndex, new QImage(img), costKb);   // 有界 LRU，防会话内累积
     return img;
 }
 
