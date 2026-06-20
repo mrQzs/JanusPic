@@ -6,6 +6,7 @@
 #include "SettingsDialog.h"
 #include "CommandPalette.h"
 #include "StateView.h"
+#include "SlideshowWindow.h"
 #include "PluginManagerDialog.h"
 #include "RecentHistoryDialog.h"
 
@@ -685,6 +686,11 @@ void MainWindow::buildMenus() {
     addAction(fsAct);
 
     m_viewMenu->addSeparator();
+    auto* slideshowAct = m_viewMenu->addAction(QStringLiteral("幻灯片放映"));
+    slideshowAct->setShortcut(QKeySequence(Qt::Key_F5));
+    connect(slideshowAct, &QAction::triggered, this, &MainWindow::onSlideshow);
+    addAction(slideshowAct);
+
     m_paletteAct = m_viewMenu->addAction(QStringLiteral("命令面板..."));
     m_paletteAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
     connect(m_paletteAct, &QAction::triggered, this, &MainWindow::onCommandPalette);
@@ -1207,6 +1213,32 @@ void MainWindow::onCommandPalette() {
         : QStringList{};
     m_palette->setRecentIds(mru);
     m_palette->popup();
+}
+
+void MainWindow::onSlideshow() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    const QStringList paths = nav ? nav->entries() : QStringList{};
+    if (paths.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("没有可放映的图片"), 3000);
+        return;
+    }
+    if (m_slideshow) { m_slideshow->raise(); m_slideshow->activateWindow(); return; }
+
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const int  interval = cfg ? cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt() : 5;
+    const bool loop     = cfg ? cfg->get(QStringLiteral("ui/slideshow/loop"), true).toBool() : true;
+
+    m_slideshow = new SlideshowWindow(m_ctx->imageSources(), paths, nav->index(),
+                                      interval, loop, this);
+    m_slideshow->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_slideshow, &SlideshowWindow::closing, this, [this](int sec, bool lp) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->set(QStringLiteral("ui/slideshow/intervalSec"), sec);
+            c->set(QStringLiteral("ui/slideshow/loop"), lp);
+        }
+    });
+    connect(m_slideshow, &QObject::destroyed, this, [this] { m_slideshow = nullptr; });
+    m_slideshow->showFullScreen();
 }
 
 void MainWindow::onImageProperties() {
