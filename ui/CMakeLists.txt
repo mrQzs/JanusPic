@@ -14,6 +14,8 @@ set(_sources
     src/ImagePropertiesDialog.h
     src/ImageHistogram.cpp
     src/ImageHistogram.h
+    src/InfoManagerModel.cpp
+    src/InfoManagerModel.h
     src/PrintLayout.cpp
     src/PrintLayout.h
     src/ThumbnailLoader.cpp

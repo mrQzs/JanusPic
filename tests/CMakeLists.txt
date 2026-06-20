@@ -928,3 +928,17 @@ target_link_libraries(tSlideshowWindow PRIVATE
 add_test(NAME SlideshowWindow COMMAND tSlideshowWindow)
 set_tests_properties(SlideshowWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+
+# 信息与管理 · 纯函数模型（属性分组/历史分桶/插件分 tier；无 widget，GUILESS）。
+add_executable(tInfoManagerModel
+    InfoManagerModelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerModel.h
+)
+target_include_directories(tInfoManagerModel PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tInfoManagerModel PRIVATE
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME InfoManagerModel COMMAND tInfoManagerModel)
+set_tests_properties(InfoManagerModel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
