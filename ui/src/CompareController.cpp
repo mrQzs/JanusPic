@@ -75,6 +75,12 @@ QString CompareController::pathForPane(int pane) const {
     return m_candidates[c];
 }
 
+int CompareController::paneOfCandidate(int candidateIndex) const {
+    for (int pane = 0; pane < paneCount(); ++pane)
+        if (m_slots.value(pane, -1) == candidateIndex) return pane;
+    return -1;
+}
+
 QVector<QRect> computeCompareRects(QSize viewport, int paneCount, int gap) {
     QVector<QRect> rects;
     const int W = viewport.width(), H = viewport.height();

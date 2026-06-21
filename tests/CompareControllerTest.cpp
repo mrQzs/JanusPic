@@ -20,6 +20,9 @@ private slots:
     void setSplit_clamps();
     void splitXForCanvas_maps();
     void splitPercentForX_maps();
+    void paneOfCandidate_twoUp();
+    void paneOfCandidate_fourUp();
+    void paneOfCandidate_afterLoad();
 };
 
 void CompareControllerTest::start_initsSlots() {
@@ -120,6 +123,31 @@ void CompareControllerTest::splitPercentForX_maps() {
     QCOMPARE(splitPercentForX(canvas, 50), 0);      // 越左 -> 0
     QCOMPARE(splitPercentForX(canvas, 2000), 100);  // 越右 -> 100
     QCOMPARE(splitPercentForX(QRect(0, 0, 0, 10), 5), 0);   // 宽 0 不崩
+}
+
+void CompareControllerTest::paneOfCandidate_twoUp() {
+    CompareController c;
+    c.start({"0", "1", "2", "3", "4", "5"}, 0);
+    QCOMPARE(c.paneOfCandidate(0), 0);
+    QCOMPARE(c.paneOfCandidate(1), 1);
+    QCOMPARE(c.paneOfCandidate(2), -1);   // 超出 paneCount(2)
+}
+
+void CompareControllerTest::paneOfCandidate_fourUp() {
+    CompareController c;
+    c.start({"0", "1", "2", "3", "4", "5"}, 0);
+    c.setMode(CompareMode::Four);
+    QCOMPARE(c.paneOfCandidate(2), 2);
+    QCOMPARE(c.paneOfCandidate(3), 3);
+}
+
+void CompareControllerTest::paneOfCandidate_afterLoad() {
+    CompareController c;
+    c.start({"0", "1", "2", "3", "4", "5"}, 0);
+    c.setActivePane(0);
+    c.loadIntoActivePane(5);
+    QCOMPARE(c.paneOfCandidate(5), 0);
+    QCOMPARE(c.paneOfCandidate(0), -1);
 }
 
 QTEST_GUILESS_MAIN(CompareControllerTest)

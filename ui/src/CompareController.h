@@ -33,6 +33,7 @@ public:
     int     zoom() const { return m_zoom; }
     int     candidateAt(int pane) const;       // m_slots[pane]，越界 -1
     QString pathForPane(int pane) const;
+    int     paneOfCandidate(int candidateIndex) const;   // 候选所在窗格(0..paneCount-1)，不在则 -1
 
 signals:
     void changed();
