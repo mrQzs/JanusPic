@@ -116,7 +116,6 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         sliderBtn->setChecked(m_ctrl->mode() == CompareMode::Slider);
         updateZoomLabel();
         refreshCull();
-        if (m_strip) m_strip->viewport()->update();   // 胶片条徽标随裁决/槽位刷新
         update();
     });
 
@@ -231,6 +230,8 @@ void CompareWindow::refreshCull() {
         const int todo = qMax(0, m_ctrl->candidateCount() - a - rj);
         m_cullCounts->setText(QStringLiteral("采用 %1 · 淘汰 %2 · 待定 %3").arg(a).arg(rj).arg(todo));
     }
+    // 胶片条徽标随裁决/槽位刷新（refreshCull 是裁决与状态变更的公共路径）。
+    if (m_strip) m_strip->viewport()->update();
 }
 
 void CompareWindow::paintEvent(QPaintEvent*) {
