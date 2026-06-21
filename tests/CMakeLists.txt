@@ -960,6 +960,8 @@ add_executable(tCompareWindow
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareStripDelegate.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareStripDelegate.h
 )
 target_include_directories(tCompareWindow PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)

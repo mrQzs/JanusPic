@@ -1,6 +1,7 @@
 #include "CompareWindow.h"
 
 #include "CompareController.h"
+#include "CompareStripDelegate.h"
 #include "ThumbnailModel.h"
 #include "janus/core/IImageSource.h"
 
@@ -88,6 +89,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     m_strip->setFixedHeight(112);
     m_strip->setIconSize(QSize(96, 96));
     m_strip->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_strip->setItemDelegate(new CompareStripDelegate(m_ctrl, m_cull.get(), m_stripModel, this));
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(kGap, kGap, kGap, kGap);
@@ -114,6 +116,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         sliderBtn->setChecked(m_ctrl->mode() == CompareMode::Slider);
         updateZoomLabel();
         refreshCull();
+        if (m_strip) m_strip->viewport()->update();   // 胶片条徽标随裁决/槽位刷新
         update();
     });
 

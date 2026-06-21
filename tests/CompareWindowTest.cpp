@@ -3,6 +3,7 @@
 
 #include "CompareWindow.h"
 #include "CompareController.h"
+#include "CompareStripDelegate.h"
 #include "CullStore.h"
 
 #include "janus/core/CoreContext.h"
@@ -43,6 +44,8 @@ private slots:
     void cullPersistsViaConfig();
     void sliderButtonSwitchesMode();
     void sliderPaintSmoke();
+    void stripDelegateInstalled();
+    void stripBadgePaintSmoke();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -218,6 +221,33 @@ void CompareWindowTest::sliderPaintSmoke() {
     w.resize(900, 600);
     QImage shot(w.size(), QImage::Format_ARGB32);
     w.render(&shot);                    // paintSlider 不崩
+    QVERIFY(!shot.isNull());
+}
+
+void CompareWindowTest::stripDelegateInstalled() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpBadge1"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    auto* strip = w.findChild<QListView*>(QStringLiteral("compareStrip"));
+    QVERIFY(strip);
+    QVERIFY(qobject_cast<janus::ui::CompareStripDelegate*>(strip->itemDelegate()) != nullptr);
+}
+
+void CompareWindowTest::stripBadgePaintSmoke() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpBadge2"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    w.cullStoreForTest()->setVerdict(paths[0], janus::ui::Verdict::Adopt);
+    w.cullStoreForTest()->setRating(paths[0], 3);
+    w.resize(900, 600);
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);                    // delegate 叠徽标不崩
     QVERIFY(!shot.isNull());
 }
 

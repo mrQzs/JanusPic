@@ -22,6 +22,8 @@ set(_sources
     src/CompareWindow.h
     src/CullStore.cpp
     src/CullStore.h
+    src/CompareStripDelegate.cpp
+    src/CompareStripDelegate.h
     src/PrintLayout.cpp
     src/PrintLayout.h
     src/ThumbnailLoader.cpp
