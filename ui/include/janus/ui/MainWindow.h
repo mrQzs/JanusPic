@@ -36,6 +36,7 @@ class StateView;
 class SlideshowWindow;
 class CompareWindow;
 class PluginHubWindow;
+class DualPageWindow;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -82,6 +83,7 @@ private slots:
     void onCommandPalette();    // Ctrl+K：唤出命令面板
     void onSlideshow();         // F5：启动全屏幻灯片放映
     void onCompare();           // 对比选片窗口
+    void onDualPage();          // 双页阅读窗口
 
     void onNavNext();
     void onNavPrev();
@@ -154,6 +156,7 @@ private:
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
     PluginHubWindow*                          m_pluginHub     = nullptr;   // 插件中心（惰性，WA_DeleteOnClose）
+    DualPageWindow*                           m_dualPage      = nullptr;   // 双页阅读（惰性，WA_DeleteOnClose）
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏

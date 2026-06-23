@@ -30,6 +30,10 @@ set(_sources
     src/PluginHubModel.h
     src/PluginHubWindow.cpp
     src/PluginHubWindow.h
+    src/DualPageController.cpp
+    src/DualPageController.h
+    src/DualPageWindow.cpp
+    src/DualPageWindow.h
     src/PrintLayout.cpp
     src/PrintLayout.h
     src/ThumbnailLoader.cpp

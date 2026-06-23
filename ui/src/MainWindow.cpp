@@ -9,6 +9,7 @@
 #include "SlideshowWindow.h"
 #include "CompareWindow.h"
 #include "PluginHubWindow.h"
+#include "DualPageWindow.h"
 #include "PrintLayout.h"
 
 #include "janus/ui/IImageEditUiService.h"
@@ -704,6 +705,8 @@ void MainWindow::buildMenus() {
 
     auto* compareAct = m_viewMenu->addAction(QStringLiteral("对比选片"));
     connect(compareAct, &QAction::triggered, this, &MainWindow::onCompare);
+    auto* dualPageAct = m_viewMenu->addAction(QStringLiteral("双页阅读"));
+    connect(dualPageAct, &QAction::triggered, this, &MainWindow::onDualPage);
 
     m_paletteAct = m_viewMenu->addAction(QStringLiteral("命令面板..."));
     m_paletteAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
@@ -1263,6 +1266,21 @@ void MainWindow::onCompare() {
     m_compare->setAttribute(Qt::WA_DeleteOnClose);
     connect(m_compare, &QObject::destroyed, this, [this] { m_compare = nullptr; });
     m_compare->show();
+}
+
+void MainWindow::onDualPage() {
+    if (m_dualPage) { m_dualPage->raise(); m_dualPage->activateWindow(); return; }
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    const QStringList paths = nav ? nav->entries() : QStringList{};
+    if (paths.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("没有可阅读的图片"), 3000);
+        return;
+    }
+    m_dualPage = new DualPageWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0,
+                                    m_ctx ? m_ctx->config() : nullptr, this);
+    m_dualPage->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_dualPage, &QObject::destroyed, this, [this] { m_dualPage = nullptr; });
+    m_dualPage->showFullScreen();          // 漫画/绘本阅读：全屏沉浸
 }
 
 void MainWindow::onImageProperties() { openInfoManager(0); }
