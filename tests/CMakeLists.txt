@@ -1015,6 +1015,18 @@ add_test(NAME PluginHubModel COMMAND tPluginHubModel)
 set_tests_properties(PluginHubModel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# 双页模式 · 控制器（配对/翻页/方向纯逻辑，GUILESS）。
+add_executable(tDualPageController
+    DualPageControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DualPageController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DualPageController.h
+)
+target_include_directories(tDualPageController PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tDualPageController PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME DualPageController COMMAND tDualPageController)
+set_tests_properties(DualPageController PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # 插件中心 · 窗口（编入源 + 模型；FakePluginManager 注入；offscreen）。
 add_executable(tPluginHubWindow
     PluginHubWindowTest.cpp
