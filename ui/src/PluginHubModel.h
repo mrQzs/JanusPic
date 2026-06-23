@@ -1,0 +1,38 @@
+#pragma once
+
+#include "janus/plugin/PluginManager.h"   // PluginEntry / PluginMetadata / PluginState
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+// 插件中心的纯函数模型层：把已扫描插件投影为可渲染条目，并提供视图过滤 / 搜索 /
+// tier 分组 / 统计。全部无 I/O、无 widget，离线可测。
+// 范围限定在真实 IPluginManager 能力（本地扫描 + 启停）内；市场为占位，不在本层。
+namespace janus::ui {
+
+enum class HubView { Installed, Enabled, Disabled, Market };
+enum class PluginKind { View, Edit };                      // tier 0→View(青) / ≥1→Edit(品红)
+
+struct HubItem {
+    QString id, name, version, author, category, libraryPath, error;
+    QStringList permissions, dependsOn;
+    int tier = 0;
+    PluginKind kind = PluginKind::View;
+    janus::plugin::PluginState state = janus::plugin::PluginState::Unloaded;
+    bool enabled = false;
+};
+struct HubTierGroup { int tier = 0; QString title; QVector<HubItem> rows; };
+struct HubStats { int scanned = 0; int enabled = 0; int disabled = 0; };
+
+PluginKind kindForTier(int tier);                          // 0→View,≥1→Edit
+QString    hubStatusText(const HubItem& item);             // 加载失败 / 已启用 / 已禁用
+QVector<HubItem> toHubItems(const QList<janus::plugin::PluginEntry>& entries);
+bool matchesView(const HubItem& item, HubView view);       // Enabled: enabled&&!Error；Disabled: !enabled||Error
+bool matchesQuery(const HubItem& item, const QString& query);  // name/id/author/category 大小写不敏
+QVector<HubItem> filterHub(const QVector<HubItem>& items, HubView view, const QString& query);
+QVector<HubTierGroup> groupHubByTier(const QVector<HubItem>& items);  // tier 升序，组内保序
+HubStats hubStats(const QVector<HubItem>& items);          // 全量（不受视图/搜索影响）
+
+}  // namespace janus::ui

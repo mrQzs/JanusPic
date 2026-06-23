@@ -35,6 +35,7 @@ class CommandPalette;
 class StateView;
 class SlideshowWindow;
 class CompareWindow;
+class PluginHubWindow;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -64,6 +65,7 @@ private slots:
     void onActionAbout();
     void onImageProperties();
     void onPluginManager();
+    void onPluginHub();         // 插件中心窗口
     void onSettings();
     void onOverlayToggled(bool on);
     void onHudToggled(bool on);
@@ -151,6 +153,7 @@ private:
     StateView*                                m_stateView     = nullptr;   // 看图态 空/加载/错误 覆盖层
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
+    PluginHubWindow*                          m_pluginHub     = nullptr;   // 插件中心（惰性，WA_DeleteOnClose）
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏

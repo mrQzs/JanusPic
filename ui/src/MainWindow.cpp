@@ -8,6 +8,7 @@
 #include "StateView.h"
 #include "SlideshowWindow.h"
 #include "CompareWindow.h"
+#include "PluginHubWindow.h"
 #include "PrintLayout.h"
 
 #include "janus/ui/IImageEditUiService.h"
@@ -472,6 +473,8 @@ void MainWindow::buildMenus() {
     m_anchorMenus.insert(QStringLiteral("main_menu/plugins"), m_pluginMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/help"),    m_helpMenu);
 
+    auto* pluginHubAct = m_pluginMenu->addAction(QStringLiteral("插件中心..."));
+    connect(pluginHubAct, &QAction::triggered, this, &MainWindow::onPluginHub);
     auto* pluginManagerAct = m_pluginMenu->addAction(QStringLiteral("插件管理..."));
     connect(pluginManagerAct, &QAction::triggered, this, &MainWindow::onPluginManager);
     m_pluginMenu->addSeparator();
@@ -1021,6 +1024,14 @@ void MainWindow::onActionAbout() {
 }
 
 void MainWindow::onPluginManager() { openInfoManager(2); }
+
+void MainWindow::onPluginHub() {
+    if (m_pluginHub) { m_pluginHub->raise(); m_pluginHub->activateWindow(); return; }
+    m_pluginHub = new PluginHubWindow(m_pluginManager, this);
+    m_pluginHub->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_pluginHub, &QObject::destroyed, this, [this] { m_pluginHub = nullptr; });
+    m_pluginHub->show();
+}
 
 void MainWindow::applyMemoryBudgetFromConfig() {
     if (!m_ctx || !m_ctx->config() || !m_ctx->document()) return;

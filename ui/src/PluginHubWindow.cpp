@@ -1,0 +1,242 @@
+#include "PluginHubWindow.h"
+
+#include "janus/plugin/PluginManager.h"
+
+#include <QCheckBox>
+#include <QColor>
+#include <QFont>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QSignalBlocker>
+#include <QStackedWidget>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QVBoxLayout>
+
+namespace janus::ui {
+
+namespace {
+constexpr const char* kCyan = "#1ca2c3";       // 体验类(tier 0)
+constexpr const char* kMagenta = "#c64b8b";    // 编辑类(tier ≥1)
+constexpr int kIdRole = Qt::UserRole + 1;
+
+int rowForView(HubView v) {
+    switch (v) {
+        case HubView::Installed: return 0;
+        case HubView::Enabled:   return 1;
+        case HubView::Disabled:  return 2;
+        case HubView::Market:    return 3;
+    }
+    return 0;
+}
+HubView viewForRow(int row) {
+    switch (row) {
+        case 1: return HubView::Enabled;
+        case 2: return HubView::Disabled;
+        case 3: return HubView::Market;
+        default: return HubView::Installed;
+    }
+}
+}  // namespace
+
+PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget* parent)
+    : QWidget(parent, Qt::Window), m_plugins(plugins) {
+    setObjectName(QStringLiteral("pluginHubWindow"));
+    setWindowTitle(QStringLiteral("插件中心"));
+    resize(960, 640);
+
+    m_items = toHubItems(plugins ? plugins->entries() : QList<janus::plugin::PluginEntry>{});
+
+    auto* root = new QVBoxLayout(this);
+
+    // 顶部搜索
+    m_search = new QLineEdit(this);
+    m_search->setObjectName(QStringLiteral("hubSearch"));
+    m_search->setPlaceholderText(QStringLiteral("搜索插件 · 名称 / ID / 作者 / 分类"));
+    root->addWidget(m_search);
+
+    // 中部三栏：导航 | 主区(列表/市场占位) | 详情抽屉
+    auto* mid = new QHBoxLayout;
+    m_nav = new QListWidget(this);
+    m_nav->setObjectName(QStringLiteral("hubNav"));
+    m_nav->setFixedWidth(180);
+    m_nav->addItem(QStringLiteral("全部已安装"));
+    m_nav->addItem(QStringLiteral("已启用"));
+    m_nav->addItem(QStringLiteral("已禁用 / 异常"));
+    m_nav->addItem(QStringLiteral("插件市场"));
+    mid->addWidget(m_nav);
+
+    m_stack = new QStackedWidget(this);
+    m_stack->setObjectName(QStringLiteral("hubStack"));
+    m_list = new QTreeWidget(this);
+    m_list->setObjectName(QStringLiteral("hubList"));
+    m_list->setColumnCount(3);
+    m_list->setHeaderLabels({QStringLiteral("插件"), QStringLiteral("状态"), QStringLiteral("启用")});
+    m_list->setRootIsDecorated(true);
+    m_list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_marketStub = new QWidget(this);
+    m_marketStub->setObjectName(QStringLiteral("hubMarketStub"));
+    auto* stubLay = new QVBoxLayout(m_marketStub);
+    auto* stubLabel = new QLabel(
+        QStringLiteral("插件市场即将推出\n\n当前版本仅支持本地插件的扫描与启停。"), m_marketStub);
+    stubLabel->setAlignment(Qt::AlignCenter);
+    stubLay->addStretch(1); stubLay->addWidget(stubLabel); stubLay->addStretch(1);
+    m_stack->addWidget(m_list);
+    m_stack->addWidget(m_marketStub);
+    mid->addWidget(m_stack, 1);
+
+    auto* drawer = new QWidget(this);
+    drawer->setObjectName(QStringLiteral("hubDrawer"));
+    drawer->setFixedWidth(280);
+    auto* dLay = new QVBoxLayout(drawer);
+    m_drawerBody = new QLabel(QStringLiteral("选择左侧插件查看详情。"), drawer);
+    m_drawerBody->setObjectName(QStringLiteral("hubDrawerBody"));
+    m_drawerBody->setWordWrap(true);
+    m_drawerBody->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    m_drawerBody->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    dLay->addWidget(m_drawerBody, 1);
+    mid->addWidget(drawer);
+
+    root->addLayout(mid, 1);
+
+    // 底栏统计
+    m_foot = new QLabel(this);
+    m_foot->setObjectName(QStringLiteral("hubFoot"));
+    root->addWidget(m_foot);
+
+    connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (row < 0) return;
+        m_view = viewForRow(row);
+        rebuild();
+    });
+    connect(m_search, &QLineEdit::textChanged, this, [this](const QString& q) {
+        m_query = q;
+        rebuild();
+    });
+    connect(m_list, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it, int) {
+        const QString id = it ? it->data(0, kIdRole).toString() : QString();
+        if (!id.isEmpty()) selectRow(id);
+    });
+
+    m_nav->setCurrentRow(0);    // 触发首次 rebuild
+    refreshStats();
+}
+
+void PluginHubWindow::rebuild() {
+    if (!m_list || !m_stack) return;
+    m_list->clear();
+    if (m_view == HubView::Market) {
+        m_stack->setCurrentWidget(m_marketStub);
+        return;
+    }
+    m_stack->setCurrentWidget(m_list);
+
+    const QVector<HubItem> filtered = filterHub(m_items, m_view, m_query);
+    const QVector<HubTierGroup> groups = groupHubByTier(filtered);
+    for (const HubTierGroup& g : groups) {
+        auto* gi = new QTreeWidgetItem(m_list);
+        gi->setText(0, g.title);
+        gi->setFirstColumnSpanned(true);
+        gi->setFlags(Qt::ItemIsEnabled);
+        QFont f = gi->font(0); f.setBold(true); gi->setFont(0, f);
+        gi->setExpanded(true);
+        for (const HubItem& h : g.rows) {
+            auto* it = new QTreeWidgetItem(gi);
+            it->setText(0, h.version.isEmpty()
+                ? QStringLiteral("%1  [%2]").arg(h.name, h.id)
+                : QStringLiteral("%1  [%2]  v%3").arg(h.name, h.id, h.version));
+            it->setForeground(0, QColor(h.kind == PluginKind::View ? kCyan : kMagenta));
+            it->setText(1, hubStatusText(h));
+            it->setData(0, kIdRole, h.id);
+            if (!h.error.isEmpty()) it->setToolTip(1, h.error);
+
+            auto* sw = new QCheckBox(m_list);
+            sw->setProperty("pluginId", h.id);
+            sw->setChecked(h.enabled);                  // 先设初态……
+            const QString id = h.id;
+            connect(sw, &QCheckBox::toggled, this,      // ……再连信号，避免构造期误触发
+                    [this, id](bool on) { onToggle(id, on); });
+            m_list->setItemWidget(it, 2, sw);
+        }
+    }
+}
+
+void PluginHubWindow::onToggle(const QString& id, bool on) {
+    if (m_plugins) m_plugins->setPluginEnabled(id, on);
+    for (HubItem& h : m_items)
+        if (h.id == id) { h.enabled = on; break; }
+    // 就地更新该行状态文本(不做结构性 rebuild，避免删除正发信号的开关)。
+    for (QTreeWidgetItemIterator it(m_list); *it; ++it) {
+        if ((*it)->data(0, kIdRole).toString() == id) {
+            HubItem probe; probe.enabled = on;
+            for (const HubItem& h : m_items) if (h.id == id) { probe = h; break; }
+            (*it)->setText(1, hubStatusText(probe));
+            break;
+        }
+    }
+    refreshStats();
+}
+
+void PluginHubWindow::refreshStats() {
+    if (!m_foot) return;
+    const HubStats s = hubStats(m_items);
+    m_foot->setText(QStringLiteral("已扫描 %1 个插件 · %2 已启用").arg(s.scanned).arg(s.enabled));
+}
+
+void PluginHubWindow::showDetail(const HubItem& h) {
+    if (!m_drawerBody) return;
+    QStringList lines;
+    lines << (h.version.isEmpty() ? h.name : QStringLiteral("%1 · v%2").arg(h.name, h.version));
+    if (!h.author.isEmpty())   lines << QStringLiteral("作者：%1").arg(h.author);
+    if (!h.category.isEmpty()) lines << QStringLiteral("分类：%1").arg(h.category);
+    lines << QStringLiteral("状态：%1").arg(hubStatusText(h));
+    if (!h.error.isEmpty())    lines << QStringLiteral("错误：%1").arg(h.error);
+    lines << QString();
+    lines << QStringLiteral("权限：");
+    if (h.permissions.isEmpty()) lines << QStringLiteral("  · 无需特殊权限");
+    else for (const QString& p : h.permissions) lines << QStringLiteral("  · %1").arg(p);
+    if (!h.dependsOn.isEmpty())
+        lines << QStringLiteral("依赖：%1").arg(h.dependsOn.join(QStringLiteral(", ")));
+    if (!h.libraryPath.isEmpty())
+        lines << QString() << QStringLiteral("库路径：%1").arg(h.libraryPath);
+    m_drawerBody->setText(lines.join(QChar('\n')));
+}
+
+// ── 可测种子 ──────────────────────────────────────────────────────────────
+void PluginHubWindow::setView(HubView v) {
+    m_view = v;
+    if (m_nav) { QSignalBlocker b(m_nav); m_nav->setCurrentRow(rowForView(v)); }
+    rebuild();
+}
+
+void PluginHubWindow::setSearch(const QString& q) {
+    m_query = q;
+    if (m_search && m_search->text() != q) { QSignalBlocker b(m_search); m_search->setText(q); }
+    rebuild();
+}
+
+int PluginHubWindow::visibleRowCount() const {
+    if (!m_list) return 0;
+    int n = 0;
+    for (int i = 0; i < m_list->topLevelItemCount(); ++i)
+        n += m_list->topLevelItem(i)->childCount();
+    return n;
+}
+
+QString PluginHubWindow::statsText() const { return m_foot ? m_foot->text() : QString(); }
+
+void PluginHubWindow::selectRow(const QString& id) {
+    for (const HubItem& h : m_items)
+        if (h.id == id) { showDetail(h); return; }
+}
+
+bool PluginHubWindow::marketShown() const {
+    return m_stack && m_stack->currentWidget() == m_marketStub;
+}
+
+QString PluginHubWindow::detailText() const { return m_drawerBody ? m_drawerBody->text() : QString(); }
+
+}  // namespace janus::ui

@@ -1000,3 +1000,33 @@ target_link_libraries(tCullActions PRIVATE janus::janus-base Qt6::Test)
 add_test(NAME CullActions COMMAND tCullActions)
 set_tests_properties(CullActions PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+# 插件中心 · 纯函数模型（kind/状态/投影/视图过滤/搜索/tier 分组/统计；GUILESS）。
+add_executable(tPluginHubModel
+    PluginHubModelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.h
+)
+target_include_directories(tPluginHubModel PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tPluginHubModel PRIVATE
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME PluginHubModel COMMAND tPluginHubModel)
+set_tests_properties(PluginHubModel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+# 插件中心 · 窗口（编入源 + 模型；FakePluginManager 注入；offscreen）。
+add_executable(tPluginHubWindow
+    PluginHubWindowTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubWindow.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.h
+)
+target_include_directories(tPluginHubWindow PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
+target_link_libraries(tPluginHubWindow PRIVATE
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_test(NAME PluginHubWindow COMMAND tPluginHubWindow)
+set_tests_properties(PluginHubWindow PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

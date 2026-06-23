@@ -26,6 +26,10 @@ set(_sources
     src/CullActions.h
     src/CompareStripDelegate.cpp
     src/CompareStripDelegate.h
+    src/PluginHubModel.cpp
+    src/PluginHubModel.h
+    src/PluginHubWindow.cpp
+    src/PluginHubWindow.h
     src/PrintLayout.cpp
     src/PrintLayout.h
     src/ThumbnailLoader.cpp
