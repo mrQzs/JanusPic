@@ -12,6 +12,8 @@
 
 #include <QtTest>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QLabel>
 #include <QListView>
@@ -46,6 +48,9 @@ private slots:
     void sliderPaintSmoke();
     void stripDelegateInstalled();
     void stripBadgePaintSmoke();
+    void exportAdoptedToCopiesAdopted();
+    void moveRejectedToSubfolderRelocates();
+    void batchButtonsEnabledByVerdict();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -249,6 +254,60 @@ void CompareWindowTest::stripBadgePaintSmoke() {
     QImage shot(w.size(), QImage::Format_ARGB32);
     w.render(&shot);                    // delegate 叠徽标不崩
     QVERIFY(!shot.isNull());
+}
+
+void CompareWindowTest::exportAdoptedToCopiesAdopted() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpBatch1"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    w.cullStoreForTest()->setVerdict(paths[0], janus::ui::Verdict::Adopt);   // 仅 a 采用
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    const int n = w.exportAdoptedTo(dest.path());
+    QCOMPARE(n, 1);
+    QVERIFY(QFile::exists(QDir(dest.path()).absoluteFilePath(QStringLiteral("a.png"))));
+    QVERIFY(QFile::exists(paths[0]));                                        // 复制:原件仍在
+}
+
+void CompareWindowTest::moveRejectedToSubfolderRelocates() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpBatch2"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    w.cullStoreForTest()->setVerdict(paths[1], janus::ui::Verdict::Reject);  // b 淘汰
+    const int n = w.moveRejectedToSubfolder();
+    QCOMPARE(n, 1);
+    const QString moved = QDir(tmp.path()).absoluteFilePath(QStringLiteral("_rejected/b.png"));
+    QVERIFY(QFile::exists(moved));
+    QVERIFY(!QFile::exists(paths[1]));                                       // 原路径消失
+}
+
+void CompareWindowTest::batchButtonsEnabledByVerdict() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpBatch3"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+    auto* exportBtn = w.findChild<QPushButton*>(QStringLiteral("cullExport"));
+    auto* moveBtn = w.findChild<QPushButton*>(QStringLiteral("cullMoveReject"));
+    QVERIFY(exportBtn && moveBtn);
+    QVERIFY(!exportBtn->isEnabled());                  // 初始无裁决 → 皆禁用
+    QVERIFY(!moveBtn->isEnabled());
+    auto* adopt = w.findChild<QPushButton*>(QStringLiteral("cullAdopt"));
+    QVERIFY(adopt);
+    adopt->click();                                    // 活动=0 采用 → 导出启用
+    QVERIFY(exportBtn->isEnabled());
+    QVERIFY(!moveBtn->isEnabled());
+    w.controllerForTest()->setActivePane(1);
+    auto* reject = w.findChild<QPushButton*>(QStringLiteral("cullReject"));
+    QVERIFY(reject);
+    reject->click();                                   // 活动=1 淘汰 → 移走启用
+    QVERIFY(moveBtn->isEnabled());
 }
 
 QTEST_MAIN(CompareWindowTest)

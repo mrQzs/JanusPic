@@ -960,6 +960,8 @@ add_executable(tCompareWindow
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CullActions.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullActions.h
     ${CMAKE_SOURCE_DIR}/ui/src/CompareStripDelegate.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CompareStripDelegate.h
 )
@@ -982,4 +984,19 @@ target_include_directories(tCullStore PRIVATE
 target_link_libraries(tCullStore PRIVATE janus::janus-base Qt6::Test)
 add_test(NAME CullStore COMMAND tCullStore)
 set_tests_properties(CullStore PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+# 对比选片 · 批量操作（纯 planner 注入 exists + 薄 executor 真实 FS via QTemporaryDir；GUILESS）。
+add_executable(tCullActions
+    CullActionsTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullActions.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullActions.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
+)
+target_include_directories(tCullActions PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/base/include)
+target_link_libraries(tCullActions PRIVATE janus::janus-base Qt6::Test)
+add_test(NAME CullActions COMMAND tCullActions)
+set_tests_properties(CullActions PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")

@@ -34,6 +34,10 @@ public:
     CullStore* cullStoreForTest() const { return m_cull.get(); }
     QImage decodeCandidate(int candidateIndex);   // open->readFrame(0)，按 index 缓存（公开供单测）
 
+    // 批量操作种子（不弹对话框，供单测与按钮槽复用）：返回成功处理的文件数。
+    int exportAdoptedTo(const QString& destDir);   // 复制 Adopt 候选到 destDir（非破坏）
+    int moveRejectedToSubfolder();                 // 移动 Reject 候选到各自 _rejected 子文件夹（可逆）
+
 protected:
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
@@ -47,6 +51,7 @@ private:
     void buildCullBar();
     void refreshCull();
     QString activePath() const;
+    QStringList candidatePaths() const;          // 本次全部候选路径（按胶片条次序）
     void applyRating(int n);
     void applyVerdict(Verdict v);
     void applyBest();
@@ -66,6 +71,8 @@ private:
     QPushButton* m_adoptBtn = nullptr;
     QPushButton* m_rejectBtn = nullptr;
     QPushButton* m_bestBtn = nullptr;
+    QPushButton* m_exportBtn = nullptr;
+    QPushButton* m_moveRejectBtn = nullptr;
     QLabel*      m_cullCounts = nullptr;
     bool         m_draggingSplit = false;
 };

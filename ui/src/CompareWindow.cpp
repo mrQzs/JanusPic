@@ -2,15 +2,19 @@
 
 #include "CompareController.h"
 #include "CompareStripDelegate.h"
+#include "CullActions.h"
 #include "ThumbnailModel.h"
 #include "janus/core/IImageSource.h"
 
 #include <QButtonGroup>
+#include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -183,6 +187,33 @@ void CompareWindow::buildCullBar() {
     connect(m_rejectBtn, &QPushButton::clicked, this, [this] { applyVerdict(Verdict::Reject); });
     connect(m_bestBtn,   &QPushButton::clicked, this, [this] { applyBest(); });
     h->addWidget(m_adoptBtn); h->addWidget(m_rejectBtn); h->addWidget(m_bestBtn);
+    h->addSpacing(16);
+    m_exportBtn = new QPushButton(QStringLiteral("导出采用…"), m_cullBar);
+    m_exportBtn->setObjectName(QStringLiteral("cullExport"));
+    m_moveRejectBtn = new QPushButton(QStringLiteral("移走淘汰…"), m_cullBar);
+    m_moveRejectBtn->setObjectName(QStringLiteral("cullMoveReject"));
+    connect(m_exportBtn, &QPushButton::clicked, this, [this] {
+        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择导出目录"));
+        if (dir.isEmpty()) return;
+        const int n = exportAdoptedTo(dir);
+        QMessageBox::information(this, QStringLiteral("导出采用"),
+            QStringLiteral("已复制 %1 张采用照片到\n%2").arg(n).arg(dir));
+    });
+    connect(m_moveRejectBtn, &QPushButton::clicked, this, [this] {
+        int rj = 0;
+        for (const QString& p : candidatePaths())
+            if (m_cull->record(p).verdict == Verdict::Reject) ++rj;
+        if (rj == 0) return;
+        const auto choice = QMessageBox::question(this, QStringLiteral("移走淘汰"),
+            QStringLiteral("将 %1 张淘汰照片移动到各自目录的 _rejected 子文件夹?\n"
+                           "(文件不会被删除,可手动移回)").arg(rj));
+        if (choice != QMessageBox::Yes) return;
+        const int n = moveRejectedToSubfolder();
+        refreshCull();
+        update();
+        QMessageBox::information(this, QStringLiteral("移走淘汰"), QStringLiteral("已移走 %1 张。").arg(n));
+    });
+    h->addWidget(m_exportBtn); h->addWidget(m_moveRejectBtn);
     h->addStretch(1);
     m_cullCounts = new QLabel(m_cullBar);
     m_cullCounts->setObjectName(QStringLiteral("cullCounts"));
@@ -220,16 +251,18 @@ void CompareWindow::refreshCull() {
     if (m_adoptBtn)  m_adoptBtn->setChecked(r.verdict == Verdict::Adopt);
     if (m_rejectBtn) m_rejectBtn->setChecked(r.verdict == Verdict::Reject);
     if (m_bestBtn)   m_bestBtn->setChecked(r.best);
+    int a = 0, rj = 0;                                      // 仅统计本次候选（非全局历史）
+    for (int i = 0; i < m_ctrl->candidateCount(); ++i) {
+        const Verdict v = m_cull->record(m_stripModel->pathAt(i)).verdict;
+        if (v == Verdict::Adopt) ++a;
+        else if (v == Verdict::Reject) ++rj;
+    }
     if (m_cullCounts) {
-        int a = 0, rj = 0;                                  // 仅统计本次候选（非全局历史）
-        for (int i = 0; i < m_ctrl->candidateCount(); ++i) {
-            const Verdict v = m_cull->record(m_stripModel->pathAt(i)).verdict;
-            if (v == Verdict::Adopt) ++a;
-            else if (v == Verdict::Reject) ++rj;
-        }
         const int todo = qMax(0, m_ctrl->candidateCount() - a - rj);
         m_cullCounts->setText(QStringLiteral("采用 %1 · 淘汰 %2 · 待定 %3").arg(a).arg(rj).arg(todo));
     }
+    if (m_exportBtn)     m_exportBtn->setEnabled(a > 0);    // 有采用才可导出
+    if (m_moveRejectBtn) m_moveRejectBtn->setEnabled(rj > 0);  // 有淘汰才可移走
     // 胶片条徽标随裁决/槽位刷新（refreshCull 是裁决与状态变更的公共路径）。
     if (m_strip) m_strip->viewport()->update();
 }
@@ -360,6 +393,27 @@ void CompareWindow::mouseMoveEvent(QMouseEvent* e) {
 void CompareWindow::mouseReleaseEvent(QMouseEvent* e) {
     m_draggingSplit = false;
     QWidget::mouseReleaseEvent(e);
+}
+
+// ── 批量操作 ─────────────────────────────────────────────────────────────
+QStringList CompareWindow::candidatePaths() const {
+    QStringList out;
+    const int n = m_ctrl->candidateCount();
+    out.reserve(n);
+    for (int i = 0; i < n; ++i) out << m_stripModel->pathAt(i);
+    return out;
+}
+
+int CompareWindow::exportAdoptedTo(const QString& destDir) {
+    if (destDir.isEmpty()) return 0;
+    const auto exists = [](const QString& p) { return QFileInfo::exists(p); };
+    return executeBatch(planExportAdopted(candidatePaths(), *m_cull, destDir, exists)).ok;
+}
+
+int CompareWindow::moveRejectedToSubfolder() {
+    const auto exists = [](const QString& p) { return QFileInfo::exists(p); };
+    return executeBatch(
+        planMoveRejected(candidatePaths(), *m_cull, QStringLiteral("_rejected"), exists)).ok;
 }
 
 }  // namespace janus::ui
