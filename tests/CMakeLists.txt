@@ -1027,6 +1027,22 @@ add_test(NAME DualPageController COMMAND tDualPageController)
 set_tests_properties(DualPageController PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# 双页模式 · 窗口（编入源 + 控制器 + CoreContext builtin sources；offscreen）。
+add_executable(tDualPageWindow
+    DualPageWindowTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DualPageWindow.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DualPageWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DualPageController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DualPageController.h
+)
+target_include_directories(tDualPageWindow PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
+target_link_libraries(tDualPageWindow PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME DualPageWindow COMMAND tDualPageWindow)
+set_tests_properties(DualPageWindow PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+
 # 插件中心 · 窗口（编入源 + 模型；FakePluginManager 注入；offscreen）。
 add_executable(tPluginHubWindow
     PluginHubWindowTest.cpp
