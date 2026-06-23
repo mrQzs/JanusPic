@@ -88,11 +88,16 @@ HubStats             hubStats(const QVector<HubItem>&);             // 全量(�
 | 规则 | 定义 |
 |---|---|
 | kind | `tier==0` → View(青);`tier>=1` → Edit(品红) |
-| 已启用视图 | `enabled && state != Error` |
-| 已禁用·异常视图 | `!enabled || state == Error` |
-| 状态文本 | `Error`→加载失败;else `enabled`?已启用:已禁用 |
+| 已启用视图 | `state == Active`（**运行态**，非 enabled 期望） |
+| 已禁用·异常视图 | `state != Active`（未加载 / 加载失败） |
+| 状态文本 | `Error`→加载失败;`Active`→已启用;else→已禁用 |
 | 搜索命中 | `name/id/author/category` 任一含 query(大小写不敏) |
-| 统计 | scanned=总数;enabled=启用且非错;disabled=其余 |
+| 统计 | scanned=总数;enabled=`state==Active` 数;disabled=其余 |
+
+**启停语义(关键)**：`setPluginEnabled` 只持久化「下次启动是否加载」的期望(`enabled` flag)，
+**不卸载本会话已加载插件**。故 hub 的状态/视图/统计一律按**运行态 `state`** 呈现，checkbox 反映
+**期望 `enabled`**，toggle 改期望、不改运行态，且窗口常驻提示「切换启停将在下次启动生效」。
+这避免把仍在运行(`Active`)的插件在 toggle 后误标「已禁用」/移出「已启用」视图。
 
 ## 测试策略(TDD)
 

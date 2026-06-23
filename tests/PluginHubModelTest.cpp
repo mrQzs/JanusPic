@@ -28,6 +28,7 @@ private slots:
     void matchesView_enabled();
     void matchesView_disabled();
     void matchesView_installedAll();
+    void matchesView_byRuntimeNotEnabled();
     void matchesQuery_caseInsensitive();
     void filterHub_viewAndSearch();
     void groupHubByTier_sortedStable();
@@ -93,6 +94,15 @@ void PluginHubModelTest::matchesView_disabled() {
 void PluginHubModelTest::matchesView_installedAll() {
     QVERIFY(matchesView(mkItem("a", 0, true, PluginState::Active), HubView::Installed));
     QVERIFY(matchesView(mkItem("b", 0, false, PluginState::Error), HubView::Installed));
+}
+
+void PluginHubModelTest::matchesView_byRuntimeNotEnabled() {
+    // 关键语义:toggle off 一个仍在运行(Active)的插件 → enabled=false 但 state=Active。
+    // 视图/状态须按运行态(state),不按期望(enabled),故它仍属「已启用」,不立即移出。
+    const HubItem h = mkItem("x", 1, /*enabled*/ false, PluginState::Active);
+    QVERIFY(matchesView(h, HubView::Enabled));
+    QVERIFY(!matchesView(h, HubView::Disabled));
+    QCOMPARE(hubStatusText(h), QStringLiteral("已启用"));
 }
 
 void PluginHubModelTest::matchesQuery_caseInsensitive() {

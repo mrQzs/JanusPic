@@ -74,7 +74,8 @@ private slots:
     void marketShowsStub();
     void drawerFillsOnSelect();
     void footStatsText();
-    void toggleReappliesFilter();
+    void toggleKeepsActiveVisible();
+    void hintMentionsRestart();
 };
 
 void PluginHubWindowTest::constructsWithDefaults() {
@@ -142,18 +143,29 @@ void PluginHubWindowTest::footStatsText() {
     QVERIFY(s.contains(QStringLiteral("2 已启用")));     // P01 + P13
 }
 
-void PluginHubWindowTest::toggleReappliesFilter() {
+void PluginHubWindowTest::toggleKeepsActiveVisible() {
+    // 启停只改「下次启动期望」,不卸载本会话已加载插件:仍 Active 的插件不被立即移出「已启用」。
     FakePluginManager f = makeFake();
     PluginHubWindow w(&f);
     w.setView(HubView::Enabled);
-    QCOMPARE(w.visibleRowCount(), 2);            // P01 + P13 启用
+    QCOMPARE(w.visibleRowCount(), 2);            // P01 + P13(state Active）
     QCheckBox* sw = nullptr;
     for (QCheckBox* c : w.findChildren<QCheckBox*>())
         if (c->property("pluginId").toString() == QStringLiteral("P13")) { sw = c; break; }
     QVERIFY(sw);
-    sw->click();                                 // 关闭 P13
-    QCoreApplication::processEvents();           // 执行延迟重排
-    QCOMPARE(w.visibleRowCount(), 1);            // P13 移出“已启用”视图,仅剩 P01
+    sw->click();                                 // 期望关闭 P13(下次启动生效）
+    QCoreApplication::processEvents();
+    QCOMPARE(f.calls.value(QStringLiteral("P13")), false);   // 期望已持久化
+    w.setView(HubView::Enabled);                 // 强制重排,仍按运行态
+    QCOMPARE(w.visibleRowCount(), 2);            // P13 本会话仍 Active → 不被移出
+}
+
+void PluginHubWindowTest::hintMentionsRestart() {
+    FakePluginManager f = makeFake();
+    PluginHubWindow w(&f);
+    auto* hint = w.findChild<QLabel*>(QStringLiteral("hubHint"));
+    QVERIFY(hint);
+    QVERIFY(hint->text().contains(QStringLiteral("启动")));    // 明确「下次启动生效」语义
 }
 
 QTEST_MAIN(PluginHubWindowTest)

@@ -102,6 +102,10 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
 
     root->addLayout(mid, 1);
 
+    auto* hint = new QLabel(QStringLiteral("切换启停将在下次启动生效。"), this);
+    hint->setObjectName(QStringLiteral("hubHint"));
+    root->addWidget(hint);
+
     // 底栏统计
     m_foot = new QLabel(this);
     m_foot->setObjectName(QStringLiteral("hubFoot"));
@@ -165,13 +169,11 @@ void PluginHubWindow::rebuild() {
 }
 
 void PluginHubWindow::onToggle(const QString& id, bool on) {
-    if (m_plugins) m_plugins->setPluginEnabled(id, on);
+    if (m_plugins) m_plugins->setPluginEnabled(id, on);   // 持久化期望:下次启动是否加载
     for (HubItem& h : m_items)
-        if (h.id == id) { h.enabled = on; break; }
-    refreshStats();
-    // 延迟到事件循环再重排过滤视图(让“已启用/已禁用/搜索”视图随启停即时增删行）：
-    // 直接同步 rebuild 会删除正发出 toggled 的开关（delete-sender），故走 QueuedConnection。
-    QMetaObject::invokeMethod(this, [this] { rebuild(); }, Qt::QueuedConnection);
+        if (h.id == id) { h.enabled = on; break; }        // 仅改期望;运行态 state 不变
+    // 视图/状态/统计均按运行态(state)呈现：setPluginEnabled 不会卸载本会话已加载的插件，
+    // 故此处不重排、不改状态文本——避免把仍在运行的插件误标为「已禁用」。下次启动方生效。
 }
 
 void PluginHubWindow::refreshStats() {

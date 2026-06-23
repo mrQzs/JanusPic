@@ -12,8 +12,9 @@ PluginKind kindForTier(int tier) {
 }
 
 QString hubStatusText(const HubItem& item) {
+    // 运行态(非期望):state 才是本会话实际状态；enabled 仅是「下次启动是否加载」。
     if (item.state == PluginState::Error) return QStringLiteral("加载失败");
-    return item.enabled ? QStringLiteral("已启用") : QStringLiteral("已禁用");
+    return item.state == PluginState::Active ? QStringLiteral("已启用") : QStringLiteral("已禁用");
 }
 
 QVector<HubItem> toHubItems(const QList<PluginEntry>& entries) {
@@ -42,8 +43,8 @@ QVector<HubItem> toHubItems(const QList<PluginEntry>& entries) {
 bool matchesView(const HubItem& item, HubView view) {
     switch (view) {
         case HubView::Installed: return true;
-        case HubView::Enabled:   return item.enabled && item.state != PluginState::Error;
-        case HubView::Disabled:  return !item.enabled || item.state == PluginState::Error;
+        case HubView::Enabled:   return item.state == PluginState::Active;   // 本会话运行中
+        case HubView::Disabled:  return item.state != PluginState::Active;   // 未加载 / 加载失败
         case HubView::Market:    return false;   // 市场不含已装条目
     }
     return false;
@@ -88,7 +89,7 @@ HubStats hubStats(const QVector<HubItem>& items) {
     HubStats s;
     s.scanned = int(items.size());
     for (const HubItem& h : items) {
-        if (h.enabled && h.state != PluginState::Error) ++s.enabled;
+        if (h.state == PluginState::Active) ++s.enabled;   // 统计运行中数(非期望启停)
         else ++s.disabled;
     }
     return s;
