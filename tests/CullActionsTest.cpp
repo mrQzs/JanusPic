@@ -35,6 +35,7 @@ class CullActionsTest : public QObject {
 private slots:
     void export_plansAdoptedOnly();
     void export_dedupWithinPlan();
+    void export_dedupCaseInsensitive();
     void export_dedupAgainstDisk();
     void move_plansRejectedOnly();
     void move_skipsAlreadyInSubfolder();
@@ -69,6 +70,18 @@ void CullActionsTest::export_dedupWithinPlan() {
     QCOMPARE(int(plan.ops.size()), 2);
     QCOMPARE(plan.ops[0].dst, QStringLiteral("/dest/img.png"));
     QCOMPARE(plan.ops[1].dst, QStringLiteral("/dest/img (2).png"));   // 同名让位
+}
+
+void CullActionsTest::export_dedupCaseInsensitive() {
+    // Windows/macOS 文件系统大小写不敏:仅大小写不同的目标名亦视为撞名,须让位。
+    CullStore cull(nullptr);
+    const QStringList cands = {"/d1/IMG.png", "/d2/img.png"};
+    cull.setVerdict(QStringLiteral("/d1/IMG.png"), Verdict::Adopt);
+    cull.setVerdict(QStringLiteral("/d2/img.png"), Verdict::Adopt);
+    const BatchPlan plan = planExportAdopted(cands, cull, QStringLiteral("/dest"), noDisk());
+    QCOMPARE(int(plan.ops.size()), 2);
+    QCOMPARE(plan.ops[0].dst, QStringLiteral("/dest/IMG.png"));          // 原大小写保留
+    QCOMPARE(plan.ops[1].dst, QStringLiteral("/dest/img (2).png"));      // 大小写不敏撞名 → 让位
 }
 
 void CullActionsTest::export_dedupAgainstDisk() {

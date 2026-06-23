@@ -7,7 +7,9 @@
 namespace janus::ui {
 
 namespace {
-QString normKey(const QString& p) { return QDir::cleanPath(p); }
+// 消歧键大小写不敏:Windows/macOS 文件系统大小写不敏,仅大小写不同的目标名实为撞名,
+// 否则执行时 QFile::copy/rename 会撞已存在文件而失败。对 Linux 偏保守(多让一个后缀),无损不会错。
+QString normKey(const QString& p) { return QDir::cleanPath(p).toLower(); }
 }  // namespace
 
 QString uniqueDestPath(const QString& desiredPath, const PathExists& exists, QSet<QString>& taken) {
