@@ -8,6 +8,7 @@
 
 #include <QtTest>
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QHash>
 #include <QLabel>
 #include <QLineEdit>
@@ -73,6 +74,7 @@ private slots:
     void marketShowsStub();
     void drawerFillsOnSelect();
     void footStatsText();
+    void toggleReappliesFilter();
 };
 
 void PluginHubWindowTest::constructsWithDefaults() {
@@ -138,6 +140,20 @@ void PluginHubWindowTest::footStatsText() {
     const QString s = w.statsText();
     QVERIFY(s.contains(QStringLiteral("已扫描 3")));
     QVERIFY(s.contains(QStringLiteral("2 已启用")));     // P01 + P13
+}
+
+void PluginHubWindowTest::toggleReappliesFilter() {
+    FakePluginManager f = makeFake();
+    PluginHubWindow w(&f);
+    w.setView(HubView::Enabled);
+    QCOMPARE(w.visibleRowCount(), 2);            // P01 + P13 启用
+    QCheckBox* sw = nullptr;
+    for (QCheckBox* c : w.findChildren<QCheckBox*>())
+        if (c->property("pluginId").toString() == QStringLiteral("P13")) { sw = c; break; }
+    QVERIFY(sw);
+    sw->click();                                 // 关闭 P13
+    QCoreApplication::processEvents();           // 执行延迟重排
+    QCOMPARE(w.visibleRowCount(), 1);            // P13 移出“已启用”视图,仅剩 P01
 }
 
 QTEST_MAIN(PluginHubWindowTest)

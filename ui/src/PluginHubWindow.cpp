@@ -168,16 +168,10 @@ void PluginHubWindow::onToggle(const QString& id, bool on) {
     if (m_plugins) m_plugins->setPluginEnabled(id, on);
     for (HubItem& h : m_items)
         if (h.id == id) { h.enabled = on; break; }
-    // 就地更新该行状态文本(不做结构性 rebuild，避免删除正发信号的开关)。
-    for (QTreeWidgetItemIterator it(m_list); *it; ++it) {
-        if ((*it)->data(0, kIdRole).toString() == id) {
-            HubItem probe; probe.enabled = on;
-            for (const HubItem& h : m_items) if (h.id == id) { probe = h; break; }
-            (*it)->setText(1, hubStatusText(probe));
-            break;
-        }
-    }
     refreshStats();
+    // 延迟到事件循环再重排过滤视图(让“已启用/已禁用/搜索”视图随启停即时增删行）：
+    // 直接同步 rebuild 会删除正发出 toggled 的开关（delete-sender），故走 QueuedConnection。
+    QMetaObject::invokeMethod(this, [this] { rebuild(); }, Qt::QueuedConnection);
 }
 
 void PluginHubWindow::refreshStats() {
