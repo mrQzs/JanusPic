@@ -7,21 +7,59 @@
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileInfo>
+#include <QFont>
 #include <QKeyEvent>
+#include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRadialGradient>
 #include <QTimer>
+#include <QVariantAnimation>
 
 namespace janus::ui {
 
 namespace {
-constexpr const char* kBg = "#05070a";
-constexpr const char* kAccent = "#1ca2c3";
-constexpr int kGap = 14;
+// ── 配色（设计稿 oklch 已转 sRGB；恒暗沉浸阅读器，对应 tokens.css data-theme=dark）──
+constexpr const char* kBg       = "#05070a";   // 舞台边缘
+const QColor kBgCenter(0x11, 0x16, 0x1d);      // radial 中心
+const QColor kAccent (0x1c, 0xa2, 0xc3);       // --janus-cyan
+const QColor kPaper  (0xf2, 0xf0, 0xe8);       // 书页纸色 oklch(0.95 .008 92)
+const QColor kPanelBg(0x14, 0x16, 0x1c);       // 无图时页内底
+const QColor kSpine  (40, 32, 20);             // 书脊/装订暗色 oklch(0.2 .02 60)
+const QColor kFolio  (0x6b, 0x65, 0x5a);       // 页角页码 oklch(0.45 .02 70)
+const QColor kTitle  (0xe8, 0xea, 0xee);
+const QColor kCounter(0xea, 0xec, 0xef);
+const QColor kCounterMuted(0x97, 0x9d, 0xa6);  // span / 120 页
+const QColor kHint   (0x8b, 0x90, 0x97);
+const QColor kHintHi (0xc9, 0xcd, 0xd2);
+const QColor kChevBg (20, 28, 38, 200);
+
+constexpr int kGap = 14;                        // 双页书脊缝宽
+constexpr int kTopBar = 56;
+constexpr int kBotBar = 56;
 constexpr int kDecodeBudgetKb = 512 * 1024;     // 解码缓存上限 ~512MB
 constexpr int kIdleMs = 2200;
+constexpr double kNavFrac = 0.22;               // 翻页热区宽度占比
 const char* const kKeyDir = "dualPage/direction";
 const char* const kKeyCover = "dualPage/coverAlone";
+
+// 首选设计字体，再以中文族兜底——QFont 单 family 不会为中字自动 fallback。
+QFont uiFont(int px, QFont::Weight w = QFont::Normal) {
+    QFont f;
+    f.setFamilies({QStringLiteral("Space Grotesk"), QStringLiteral("Noto Sans SC"),
+                   QStringLiteral("Microsoft YaHei")});
+    f.setPixelSize(px);
+    f.setWeight(w);
+    return f;
+}
+QFont monoFont(int px) {
+    QFont f;
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Noto Sans SC"),
+                   QStringLiteral("Microsoft YaHei"), QStringLiteral("Consolas")});
+    f.setPixelSize(px);
+    return f;
+}
 }  // namespace
 
 DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const QStringList& paths,
@@ -52,7 +90,20 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     m_idleTimer = new QTimer(this);
     m_idleTimer->setSingleShot(true);
     m_idleTimer->setInterval(kIdleMs);
-    connect(m_idleTimer, &QTimer::timeout, this, [this] { m_idle = true; update(); });
+    connect(m_idleTimer, &QTimer::timeout, this, [this] {
+        m_idle = true;
+        setCursor(Qt::BlankCursor);          // idle：沉浸态隐藏光标
+        update();
+    });
+
+    // 翻页过渡：0→1 缓动，paint 时把 spread 从 scale .985/透明 92% 收回常态。
+    m_turnAnim = new QVariantAnimation(this);
+    m_turnAnim->setStartValue(0.0);
+    m_turnAnim->setEndValue(1.0);
+    m_turnAnim->setDuration(180);
+    m_turnAnim->setEasingCurve(QEasingCurve::OutCubic);
+    connect(m_turnAnim, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant& v) { m_turnT = v.toDouble(); update(); });
 
     connect(m_ctrl, &DualPageController::changed, this, [this] { update(); });
     poke();
@@ -72,71 +123,244 @@ QImage DualPageWindow::decodePage(int page) {
 }
 
 QRect DualPageWindow::canvasRect() const {
-    return QRect(kGap, 56, width() - 2 * kGap, height() - 56 - 44);   // 让出顶栏/底栏
+    return QRect(kGap, kTopBar, width() - 2 * kGap, height() - kTopBar - kBotBar);
 }
 
-void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page) {
-    p.fillRect(cell, QColor(20, 22, 28));
+// ── 几何：热区 / 进度条（纯函数，供交互与单测）─────────────────────────
+DualPageWindow::NavZone DualPageWindow::navZoneAt(QPoint pos) const {
+    const int band = int(width() * kNavFrac);
+    if (pos.x() < band) return NavZone::Left;
+    if (pos.x() >= width() - band) return NavZone::Right;
+    return NavZone::None;
+}
+
+QRect DualPageWindow::scrubTrackRect() const {
+    const int w = qMin(760, width() - 80);
+    const int x = (width() - w) / 2 + 64;        // 让出左侧 pageno
+    return QRect(x, height() - 30, qMax(0, w - 64), 5);
+}
+
+bool DualPageWindow::isOnScrub(QPoint pos) const {
+    return scrubTrackRect().adjusted(-6, -12, 6, 12).contains(pos);   // 放大命中域
+}
+
+int DualPageWindow::pageFromScrubX(int x) const {
+    const QRect t = scrubTrackRect();
+    const int last = qMax(0, m_ctrl->pageCount() - 1);
+    if (t.width() <= 0 || last == 0) return 0;
+    double r = double(x - t.left()) / t.width();
+    r = qBound(0.0, r, 1.0);
+    if (m_ctrl->direction() == ReadDir::RTL) r = 1.0 - r;
+    return int(r * last + 0.5);
+}
+
+// ── 绘制 ─────────────────────────────────────────────────────────────
+void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, bool left, bool right) {
+    p.fillRect(cell, kPanelBg);
     const QImage img = (page >= 0) ? decodePage(page) : QImage();
-    if (img.isNull()) return;
-    QSize fit = img.size();
-    fit.scale(cell.size(), Qt::KeepAspectRatio);
-    QRect target(QPoint(0, 0), fit);
-    target.moveCenter(cell.center());
-    p.drawImage(target, img);
+    if (!img.isNull()) {
+        // 纸色衬底（图未铺满处露暖白，贴合书页观感）
+        p.fillRect(cell, kPaper);
+        QSize fit = img.size();
+        fit.scale(cell.size(), Qt::KeepAspectRatio);
+        QRect target(QPoint(0, 0), fit);
+        target.moveCenter(cell.center());
+        p.drawImage(target, img);
+    }
+    // 书脊侧内阴影：模拟装订处书页弯入（朝书脊方向渐暗）
+    if (left || right) {
+        const int w = qMin(28, cell.width() / 4);
+        QRect band = right ? QRect(cell.left(), cell.top(), w, cell.height())
+                           : QRect(cell.right() - w + 1, cell.top(), w, cell.height());
+        QLinearGradient g(band.topLeft(), band.topRight());
+        QColor dark = kSpine; dark.setAlpha(150);
+        QColor clear = kSpine; clear.setAlpha(0);
+        g.setColorAt(right ? 0.0 : 1.0, dark);
+        g.setColorAt(right ? 1.0 : 0.0, clear);
+        p.fillRect(band, g);
+    }
+    // 页角页码（folio）
+    if (page >= 0 && !img.isNull()) {
+        p.setFont(monoFont(12));
+        p.setPen(kFolio);
+        const QString folio = QString::number(page + 1);
+        QRect fr = cell.adjusted(14, 0, -14, -10);
+        const int align = right ? (Qt::AlignRight | Qt::AlignBottom)
+                                : (Qt::AlignLeft | Qt::AlignBottom);
+        p.drawText(fr, align, folio);
+    }
 }
 
 void DualPageWindow::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(), QColor(QString::fromUtf8(kBg)));
-    const QRect canvas = canvasRect();
-    if (canvas.width() <= 0 || canvas.height() <= 0) return;
+    p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
+    // 背景：径向渐变（中心略亮 → 边缘极暗），对应稿子 radial-gradient
+    QRadialGradient bg(rect().center() - QPoint(0, height() / 10), width() * 0.75);
+    bg.setColorAt(0.0, kBgCenter);
+    bg.setColorAt(0.76, QColor(QString::fromUtf8(kBg)));
+    p.fillRect(rect(), bg);
+
+    const QRect canvas = canvasRect();
+    if (canvas.width() <= 0 || canvas.height() <= 0) return;
+
     const Spread sp = m_ctrl->currentSpread();
+    const bool rtl = m_ctrl->direction() == ReadDir::RTL;
+
+    // 翻页过渡：以画布中心为锚，整体轻微缩放 + 淡入
+    p.save();
+    const double scale = 0.985 + 0.015 * m_turnT;
+    const double op = 0.92 + 0.08 * m_turnT;
+    p.setOpacity(op);
+    p.translate(canvas.center());
+    p.scale(scale, scale);
+    p.translate(-canvas.center());
+
     if (sp.right < 0) {                                  // 单页居中
-        QRect cell(0, 0, canvas.width() / 2, canvas.height());
+        QRect cell(0, 0, qMin(canvas.width(), int(canvas.height() * 0.69)), canvas.height());
         cell.moveCenter(canvas.center());
-        drawPage(p, cell, sp.left);
-    } else {                                             // 双页 + 书脊
+        p.fillRect(cell.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));   // 页投影
+        drawPage(p, cell, sp.left, false, false);
+    } else {                                             // 双页 + 书脊缝
         const int half = (canvas.width() - kGap) / 2;
         QRect leftCell(canvas.left(), canvas.top(), half, canvas.height());
         QRect rightCell(canvas.right() - half + 1, canvas.top(), half, canvas.height());
-        const bool rtl = m_ctrl->direction() == ReadDir::RTL;
-        drawPage(p, rtl ? rightCell : leftCell, sp.left);    // RTL：left 页摆右侧
-        drawPage(p, rtl ? leftCell : rightCell, sp.right);
-        p.setPen(QPen(QColor(0, 0, 0, 140), 2));
+        // 页投影（整跨页一块柔和阴影）
+        QRect spread(leftCell.united(rightCell));
+        p.fillRect(spread.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));
+        // RTL：left 页摆右侧
+        drawPage(p, rtl ? rightCell : leftCell, sp.left, !rtl, rtl);
+        drawPage(p, rtl ? leftCell : rightCell, sp.right, rtl, !rtl);
+        // 书脊缝渐变（深→浅→深）
         const int mid = canvas.center().x();
-        p.drawLine(mid, canvas.top(), mid, canvas.bottom());
+        QRect gut(mid - kGap / 2, canvas.top(), kGap, canvas.height());
+        QLinearGradient gg(gut.topLeft(), gut.topRight());
+        gg.setColorAt(0.0, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 140));
+        gg.setColorAt(0.5, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 30));
+        gg.setColorAt(1.0, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 140));
+        p.fillRect(gut, gg);
     }
+    p.restore();
 
-    if (m_idle) return;                                  // idle 时隐藏 chrome
+    if (m_idle) return;                                  // idle 时隐藏全部 chrome
+    drawChrome(p);
+    drawNavHint(p);
+}
 
-    // 顶栏：书名 + 页码
-    p.setPen(QColor("#e8eaee"));
-    if (!m_title.isEmpty())
-        p.drawText(QRect(kGap + 6, 14, width() - 2 * kGap, 28), Qt::AlignLeft | Qt::AlignVCenter, m_title);
-    QString counter;
+void DualPageWindow::drawChrome(QPainter& p) {
+    const Spread sp = m_ctrl->currentSpread();
+    const bool rtl = m_ctrl->direction() == ReadDir::RTL;
+
+    // 顶/底 scrim 渐变遮罩，提升 chrome 可读性
+    QLinearGradient topScrim(0, 0, 0, 128);
+    topScrim.setColorAt(0.0, QColor(6, 9, 14, 150));
+    topScrim.setColorAt(1.0, QColor(6, 9, 14, 0));
+    p.fillRect(QRect(0, 0, width(), 128), topScrim);
+    QLinearGradient botScrim(0, height() - 110, 0, height());
+    botScrim.setColorAt(0.0, QColor(6, 9, 14, 0));
+    botScrim.setColorAt(1.0, QColor(6, 9, 14, 140));
+    p.fillRect(QRect(0, height() - 110, width(), 110), botScrim);
+
+    // 顶栏：书名（卷号段 cyan）+ 计数器（页码白、单位 muted）
+    p.setFont(uiFont(16, QFont::DemiBold));
+    if (!m_title.isEmpty()) {
+        p.setPen(kTitle);
+        p.drawText(QRect(kGap + 10, 14, width() / 2, 28), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+    }
+    // 计数器：右对齐，"封面/1–2  / N 页"
+    QString head;
     if (sp.right < 0)
-        counter = (sp.left == 0) ? QStringLiteral("封面 / %1").arg(m_ctrl->pageCount())
-                                 : QStringLiteral("%1 / %2").arg(sp.left + 1).arg(m_ctrl->pageCount());
+        head = (sp.left == 0) ? QStringLiteral("封面") : QString::number(sp.left + 1);
     else
-        counter = QStringLiteral("%1–%2 / %3").arg(sp.left + 1).arg(sp.right + 1).arg(m_ctrl->pageCount());
-    p.drawText(QRect(kGap, 14, width() - 2 * kGap - 6, 28), Qt::AlignRight | Qt::AlignVCenter, counter);
+        head = QStringLiteral("%1–%2").arg(sp.left + 1).arg(sp.right + 1);
+    const QString unit = QStringLiteral(" / %1 页").arg(m_ctrl->pageCount());
+    p.setFont(monoFont(14));
+    const int unitW = p.fontMetrics().horizontalAdvance(unit);
+    const int headW = p.fontMetrics().horizontalAdvance(head);
+    const int rightX = width() - kGap - 10;
+    QRect unitR(rightX - unitW, 14, unitW, 28);
+    QRect headR(rightX - unitW - headW, 14, headW, 28);
+    p.setPen(kCounterMuted);
+    p.drawText(unitR, Qt::AlignVCenter | Qt::AlignLeft, unit);
+    p.setPen(kCounter);
+    p.drawText(headR, Qt::AlignVCenter | Qt::AlignLeft, head);
 
-    // 底栏：进度条（方向感知）
-    const int barY = height() - 26;
-    const QRect track(kGap + 40, barY, width() - 2 * kGap - 80, 5);
-    p.fillRect(track, QColor(255, 255, 255, 38));
-    const int fillW = int(track.width() * m_ctrl->progress());
-    QRect fill = (m_ctrl->direction() == ReadDir::RTL)
-        ? QRect(track.right() - fillW + 1, track.top(), fillW, track.height())
-        : QRect(track.left(), track.top(), fillW, track.height());
-    p.fillRect(fill, QColor(QString::fromUtf8(kAccent)));
+    // 键位提示（底部居中一行）
+    p.setFont(uiFont(11));
+    p.setPen(kHint);
+    p.drawText(QRect(0, height() - 64, width(), 16), Qt::AlignHCenter | Qt::AlignVCenter,
+               QStringLiteral("空格 / 方向键 翻页    ·    C 切封面偏移    ·    D 切方向    ·    Esc 退出"));
+
+    // 底栏：pageno（mono）+ 进度条（方向感知）
+    const QRect track = scrubTrackRect();
+    p.setFont(monoFont(12));
+    p.setPen(kHintHi);
+    const int last = (sp.right >= 0 ? sp.right : sp.left) + 1;
+    p.drawText(QRect(track.left() - 64, track.center().y() - 10, 60, 20),
+               Qt::AlignRight | Qt::AlignVCenter,
+               QStringLiteral("%1/%2").arg(last).arg(m_ctrl->pageCount()));
+    // 轨道 + 填充
+    QPainterPath trackPath;
+    const bool hot = isOnScrub(m_mousePos);
+    QRect t = hot ? track.adjusted(0, -1, 0, 1) : track;     // hover 加高
+    trackPath.addRoundedRect(t, t.height() / 2.0, t.height() / 2.0);
+    p.fillPath(trackPath, QColor(255, 255, 255, 38));
+    const int fillW = int(t.width() * m_ctrl->progress());
+    QRect fill = rtl ? QRect(t.right() - fillW + 1, t.top(), fillW, t.height())
+                     : QRect(t.left(), t.top(), fillW, t.height());
+    QPainterPath fillPath;
+    fillPath.addRoundedRect(fill, t.height() / 2.0, t.height() / 2.0);
+    p.fillPath(fillPath, kAccent);
+}
+
+void DualPageWindow::drawNavHint(QPainter& p) {
+    const NavZone z = navZoneAt(m_mousePos);
+    if (z == NavZone::None) return;
+    const bool left = (z == NavZone::Left);
+    const int band = int(width() * kNavFrac);
+    // 热区柔光
+    QRect zoneR = left ? QRect(0, kTopBar, band, height() - kTopBar - kBotBar)
+                       : QRect(width() - band, kTopBar, band, height() - kTopBar - kBotBar);
+    QLinearGradient glow(zoneR.topLeft(), zoneR.topRight());
+    QColor c = kAccent; c.setAlpha(36);
+    glow.setColorAt(left ? 0.0 : 1.0, c);
+    glow.setColorAt(left ? 1.0 : 0.0, QColor(c.red(), c.green(), c.blue(), 0));
+    p.fillRect(zoneR, glow);
+
+    // 圆形 chevron 按钮
+    const int r = 23;
+    QPoint c0 = left ? QPoint(28 + r, height() / 2) : QPoint(width() - 28 - r, height() / 2);
+    p.setBrush(kChevBg);
+    p.setPen(Qt::NoPen);
+    p.drawEllipse(c0, r, r);
+    // 箭头方向：左热区=上一跨页(←)，右热区=下一跨页(→)；RTL 整体镜像
+    const bool rtl = m_ctrl->direction() == ReadDir::RTL;
+    const bool pointLeft = rtl ? !left : left;
+    p.setPen(QPen(Qt::white, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    const int a = 6;
+    if (pointLeft) {
+        p.drawLine(c0 + QPoint(a / 2, -a), c0 + QPoint(-a / 2, 0));
+        p.drawLine(c0 + QPoint(-a / 2, 0), c0 + QPoint(a / 2, a));
+    } else {
+        p.drawLine(c0 + QPoint(-a / 2, -a), c0 + QPoint(a / 2, 0));
+        p.drawLine(c0 + QPoint(a / 2, 0), c0 + QPoint(-a / 2, a));
+    }
+}
+
+// ── 交互 ─────────────────────────────────────────────────────────────
+void DualPageWindow::startTurnAnim() {
+    if (!m_turnAnim) return;
+    m_turnT = 0.0;
+    m_turnAnim->stop();
+    m_turnAnim->start();
 }
 
 void DualPageWindow::turnByReadingKey(bool forward) {
+    const int before = m_ctrl->spreadIndex();
     if (forward) m_ctrl->nextSpread(); else m_ctrl->prevSpread();
+    if (m_ctrl->spreadIndex() != before) startTurnAnim();
 }
 
 void DualPageWindow::keyPressEvent(QKeyEvent* e) {
@@ -158,15 +382,31 @@ void DualPageWindow::keyPressEvent(QKeyEvent* e) {
 }
 
 void DualPageWindow::mousePressEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton) { QWidget::mousePressEvent(e); return; }
+    if (m_idle) { poke(); return; }                      // idle 先唤醒，不误翻
+
+    if (isOnScrub(e->pos())) {                            // 进度条：跳页
+        m_scrubbing = true;
+        m_ctrl->goToPage(pageFromScrubX(e->pos().x()));
+        return;
+    }
+    // 翻页：左右半屏（方向感知）。视觉右半 = 阅读“下一页”(LTR)/“上一页”(RTL)
     const bool rtl = m_ctrl->direction() == ReadDir::RTL;
     const bool rightHalf = e->pos().x() >= width() / 2;
-    // 视觉右半 = 阅读“下一页”(LTR) / “上一页”(RTL)
     turnByReadingKey(rtl ? !rightHalf : rightHalf);
     QWidget::mousePressEvent(e);
 }
 
+void DualPageWindow::mouseReleaseEvent(QMouseEvent* e) {
+    m_scrubbing = false;
+    QWidget::mouseReleaseEvent(e);
+}
+
 void DualPageWindow::mouseMoveEvent(QMouseEvent* e) {
+    m_mousePos = e->pos();
+    if (m_scrubbing) m_ctrl->goToPage(pageFromScrubX(e->pos().x()));
     poke();
+    update();                                            // 刷新 hover 热区/进度条
     QWidget::mouseMoveEvent(e);
 }
 
@@ -177,6 +417,7 @@ void DualPageWindow::closeEvent(QCloseEvent* e) {
 
 void DualPageWindow::poke() {
     if (m_idle) { m_idle = false; update(); }
+    unsetCursor();                                       // 退出 idle：恢复光标
     if (m_idleTimer) m_idleTimer->start();
 }
 

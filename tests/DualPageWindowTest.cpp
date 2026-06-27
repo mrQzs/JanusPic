@@ -35,6 +35,9 @@ private slots:
     void decodeReturnsImage();
     void paintSmoke();
     void persistsDirection();
+    void navZoneHitTest();
+    void scrubMapsToPage();
+    void scrubRespectsDirection();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -137,6 +140,48 @@ void DualPageWindowTest::persistsDirection() {
     DualPageWindow w2(ctx.imageSources(), paths, 0, &cfg);
     QVERIFY(w2.controllerForTest()->direction() == ReadDir::RTL);
     QVERIFY(!w2.controllerForTest()->coverAlone());
+}
+
+void DualPageWindowTest::navZoneHitTest() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualNav"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    w.resize(1000, 700);                                   // 热区 band = 220
+    QVERIFY(w.navZoneAt(QPoint(10, 350)) == DualPageWindow::NavZone::Left);
+    QVERIFY(w.navZoneAt(QPoint(990, 350)) == DualPageWindow::NavZone::Right);
+    QVERIFY(w.navZoneAt(QPoint(500, 350)) == DualPageWindow::NavZone::None);
+}
+
+void DualPageWindowTest::scrubMapsToPage() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualScrub"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);        // 6 页 → last=5
+    w.resize(1000, 700);
+    const QRect t = w.scrubTrackRect();
+    QCOMPARE(w.pageFromScrubX(t.left()), 0);               // 左端 → 首页
+    QCOMPARE(w.pageFromScrubX(t.right()), 5);              // 右端 → 末页
+    QCOMPARE(w.pageFromScrubX(t.left() - 50), 0);          // 越界钳制
+    QCOMPARE(w.pageFromScrubX(t.right() + 50), 5);
+}
+
+void DualPageWindowTest::scrubRespectsDirection() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualScrubR"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    w.resize(1000, 700);
+    w.controllerForTest()->setDirection(ReadDir::RTL);
+    const QRect t = w.scrubTrackRect();
+    QCOMPARE(w.pageFromScrubX(t.left()), 5);               // RTL：左端 → 末页
+    QCOMPARE(w.pageFromScrubX(t.right()), 0);              // RTL：右端 → 首页
 }
 
 QTEST_MAIN(DualPageWindowTest)
