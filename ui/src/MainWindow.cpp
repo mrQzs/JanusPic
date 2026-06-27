@@ -251,6 +251,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     setAcceptDrops(true);
 
     m_view = new ImageView(this);
+    if (m_ctx && m_ctx->services()) {                // 画布舞台底色随主题
+        if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>())
+            m_view->setThemeService(ts);
+    }
     setCentralWidget(m_view);   // 中央始终是 ImageView（测试/插件据此 qobject_cast）
     buildFindBar();             // P04 文件名搜索栏：顶部可隐藏工具条，默认隐藏
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);

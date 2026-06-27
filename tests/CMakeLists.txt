@@ -561,9 +561,25 @@ add_executable(tImageViewOrientation
 )
 target_include_directories(tImageViewOrientation PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
 target_link_libraries(tImageViewOrientation PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewOrientation COMMAND tImageViewOrientation)
+
+# 画布舞台底色随主题（Stage 令牌）；假 IThemeService 注入，GUILESS-ish。
+add_executable(tImageViewTheme
+    ImageViewThemeTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+)
+target_include_directories(tImageViewTheme PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tImageViewTheme PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewTheme COMMAND tImageViewTheme)
 
 # P05 颜色拾取器：取色模式切换、像素读取、旋转/翻转后坐标逆变换。
 add_executable(tImageViewColorPicker
@@ -575,7 +591,8 @@ add_executable(tImageViewColorPicker
 )
 target_include_directories(tImageViewColorPicker PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
 target_link_libraries(tImageViewColorPicker PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewColorPicker COMMAND tImageViewColorPicker)
 
@@ -589,7 +606,8 @@ add_executable(tImageViewAnimation
 )
 target_include_directories(tImageViewAnimation PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
 target_link_libraries(tImageViewAnimation PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewAnimation COMMAND tImageViewAnimation)
 
@@ -603,7 +621,8 @@ add_executable(tImageViewCrop
 )
 target_include_directories(tImageViewCrop PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
 target_link_libraries(tImageViewCrop PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewCrop COMMAND tImageViewCrop)
 
@@ -671,7 +690,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

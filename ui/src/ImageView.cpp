@@ -2,6 +2,8 @@
 
 #include "AerialOverlay.h"
 
+#include "janus/plugin/IThemeService.h"
+
 #include <QColor>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
@@ -32,13 +34,12 @@ ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
     setResizeAnchor(QGraphicsView::AnchorViewCenter);
     setAlignment(Qt::AlignCenter);
-    setBackgroundBrush(QColor(32, 32, 32));
     setFrameShape(QFrame::NoFrame);
 
     m_placeholder = new QLabel(viewport());
     m_placeholder->setAlignment(Qt::AlignCenter);
-    m_placeholder->setStyleSheet(QStringLiteral("color:#888; background:transparent; font-size:15px;"));
     m_placeholder->hide();
+    applyTheme();   // 设画布底色 + 占位文字色（无主题时为恒深兜底）
 
     m_overlay = new AerialOverlay(viewport());
     m_overlay->hide();
@@ -49,6 +50,30 @@ ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
 }
 
 ImageView::~ImageView() = default;
+
+void ImageView::setThemeService(janus::plugin::IThemeService* theme) {
+    m_theme = theme;
+    applyTheme();
+}
+
+void ImageView::applyTheme() {
+    using janus::plugin::ThemeToken;
+    QColor stage(32, 32, 32), faint(0x88, 0x88, 0x88);   // 兜底：恒深画布 + 灰占位
+    if (m_theme) {
+        stage = m_theme->color(ThemeToken::Stage);
+        faint = m_theme->color(ThemeToken::TextFaint);
+    }
+    setBackgroundBrush(stage);
+    if (m_placeholder)
+        m_placeholder->setStyleSheet(
+            QStringLiteral("color:%1; background:transparent; font-size:15px;").arg(faint.name()));
+}
+
+void ImageView::changeEvent(QEvent* e) {
+    QGraphicsView::changeEvent(e);
+    if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)
+        applyTheme();   // qApp 切主题会派发这两个事件 → 重读令牌
+}
 
 void ImageView::setDisplayImage(const QImage& shown) {
     if (m_placeholder) m_placeholder->hide();

@@ -17,6 +17,8 @@ class QResizeEvent;
 class QRubberBand;
 class QWheelEvent;
 
+namespace janus::plugin { class IThemeService; }
+
 namespace janus::ui {
 
 class AerialOverlay;
@@ -27,6 +29,10 @@ class ImageView final : public QGraphicsView, public janus::core::IPyramidViewer
 public:
     explicit ImageView(QWidget* parent = nullptr);
     ~ImageView() override;
+
+    // 注入主题服务：画布舞台底色随主题（Stage）、占位文字随 TextFaint。
+    // 不接管所有权；nullptr 时回退恒深兜底色。运行时切主题经 changeEvent 自动重读。
+    void setThemeService(janus::plugin::IThemeService* theme);
 
     void setImage(const QImage& img);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
     void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
@@ -92,9 +98,11 @@ protected:
     void wheelEvent(QWheelEvent* e)        override;
     void resizeEvent(QResizeEvent* e)      override;
     void scrollContentsBy(int dx, int dy)  override;
+    void changeEvent(QEvent* e)            override;   // 主题切换（StyleChange/PaletteChange）重读
 
 private:
     enum class Mode { Fit, Actual, Free };
+    void applyTheme();                // 由 m_theme 重设画布底色与占位文字色（带兜底）
     void setAbsoluteScale(qreal s);   // 围绕视图中心，钳制到 [kMin,kMax]
     void zoomBy(qreal factor);        // 围绕视图中心相对缩放
     void refit();                     // fitInView + 同步 m_scale
@@ -108,6 +116,7 @@ private:
     QRect cropBandRect(const QPoint& pos) const;       // 视口坐标圈选框（含比例锁定）
     QRect bandToSourceRect(const QRect& band) const;   // 视口框 → 源图像素矩形（钳制）
 
+    janus::plugin::IThemeService* m_theme  = nullptr;   // 不拥有；主题取色源
     QGraphicsScene*      m_scene           = nullptr;
     QGraphicsPixmapItem* m_item            = nullptr;
     QLabel*              m_placeholder     = nullptr;
