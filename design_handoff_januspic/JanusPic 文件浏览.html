@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 文件浏览</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="browse.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="app" id="app" data-view="grid" data-info="on" data-group="date">
+
+  <!-- ===== 菜单栏 ===== -->
+  <div class="menubar">
+    <div class="brand">
+      <div class="logo" title="Janus · 一体两面"></div>
+      <div class="wordmark"><span class="j-a">Janus</span><b>Pic</b></div>
+    </div>
+    <nav class="menus">
+      <button class="menu-item">文件<span style="opacity:.5;font-size:11px">(F)</span></button>
+      <button class="menu-item">视图<span style="opacity:.5;font-size:11px">(V)</span></button>
+      <button class="menu-item">插件<span style="opacity:.5;font-size:11px">(P)</span></button>
+      <button class="menu-item">设置<span style="opacity:.5;font-size:11px">(S)</span></button>
+      <button class="menu-item">帮助<span style="opacity:.5;font-size:11px">(H)</span></button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="qbar">
+      <button class="iconbtn" title="打开… (Ctrl+O)"><svg class="i"><use href="#i-open"></use></svg></button>
+      <button class="iconbtn" title="刷新 (F5)"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+      <button class="iconbtn" title="新建文件夹"><svg class="i"><use href="#i-folder"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" title="放映选中 (F5)"><svg class="i"><use href="#i-fullscreen"></use></svg></button>
+      <button class="iconbtn" id="btn-theme" title="切换深/浅主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div class="winctrls">
+      <button class="winbtn" title="最小化"><svg class="i i-sm"><use href="#i-win-min"></use></svg></button>
+      <button class="winbtn" title="最大化"><svg class="i i-sm"><use href="#i-win-max"></use></svg></button>
+      <button class="winbtn close" title="关闭"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- ===== 路径 / 工具栏 ===== -->
+  <div class="browsebar">
+    <div class="navgrp">
+      <button class="iconbtn sm" title="后退 (Alt+←)"><svg class="i"><use href="#i-prev"></use></svg></button>
+      <button class="iconbtn sm" disabled title="前进"><svg class="i"><use href="#i-next"></use></svg></button>
+      <button class="iconbtn sm" title="上一级"><svg class="i"><use href="#i-first" style="transform:rotate(90deg);transform-origin:center"></use></svg></button>
+    </div>
+    <div class="crumb" id="crumb"></div>
+    <label class="bb-search"><svg class="i i-sm"><use href="#i-search"></use></svg><input id="bbSearch" placeholder="在「挪威」中搜索…"></label>
+    <div class="view-seg" id="viewSeg">
+      <button data-view-val="grid" class="on" title="网格"><svg class="i"><use href="#i-grid"></use></svg></button>
+      <button data-view-val="details" title="详情"><svg class="i"><use href="#i-thumbnails"></use></svg></button>
+    </div>
+    <div class="minisel" id="sortSel">排序:日期<svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+    <div class="size-ctl">
+      <svg class="i"><use href="#i-image"></use></svg>
+      <input type="range" id="sizeRange" min="120" max="260" step="4" value="168">
+    </div>
+  </div>
+
+  <!-- ===== 三栏主体 ===== -->
+  <div class="browse-body">
+    <!-- 文件夹树 -->
+    <nav class="tree" id="tree"></nav>
+
+    <!-- 网格 / 详情 -->
+    <div class="grid-wrap" id="gridWrap"></div>
+
+    <!-- 信息面板 -->
+    <aside class="info" id="info"></aside>
+  </div>
+
+  <!-- ===== 状态栏 ===== -->
+  <div class="statusbar">
+    <div class="sb-group"><svg class="i"><use href="#i-folder"></use></svg><b id="sbCount">22 个项目</b></div>
+    <div class="sb-sep"></div>
+    <div class="sb-group" id="sbSel"><span class="sb-selinfo">已选 1 项 · 3.82 MB</span></div>
+    <div class="sb-right">
+      <div class="sb-group"><svg class="i"><use href="#i-image"></use></svg>3 个文件夹 · 19 张图像</div>
+      <div class="sb-sep"></div>
+      <div class="sb-group">D: 剩余 184 GB</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 演示控制（复用主界面面板样式）===== -->
+<div class="demo" id="demo">
+  <button class="d-collapse" id="demoCollapse" title="折叠"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+  <div class="d-title"><span class="pip"></span>演示控制 · 文件浏览</div>
+  <div class="d-body" style="display:flex;flex-direction:column;gap:11px;margin-top:2px">
+    <div class="d-group">
+      <span class="d-lbl">视图模式</span>
+      <div class="d-seg" id="segView">
+        <button data-view-val="grid" class="on cyan"><svg class="i i-sm"><use href="#i-grid"></use></svg>网格</button>
+        <button data-view-val="details"><svg class="i i-sm"><use href="#i-thumbnails"></use></svg>详情</button>
+      </div>
+    </div>
+    <div class="d-group">
+      <span class="d-lbl">分组方式</span>
+      <div class="d-seg" id="segGroup">
+        <button data-group-val="date" class="on cyan">按日期</button>
+        <button data-group-val="folder">文件夹优先</button>
+      </div>
+    </div>
+    <div class="d-group">
+      <span class="d-lbl">显示</span>
+      <div class="d-toggles" id="ovs" style="grid-template-columns:1fr">
+        <div class="d-tog on" data-toggle="info"><svg class="i"><use href="#i-info"></use></svg>信息面板</div>
+      </div>
+    </div>
+    <div class="d-group">
+      <span class="d-lbl">主题</span>
+      <div class="d-seg" id="segTheme">
+        <button data-theme-val="light" class="on cyan"><svg class="i i-sm"><use href="#i-sun"></use></svg>浅色</button>
+        <button data-theme-val="dark"><svg class="i i-sm"><use href="#i-moon"></use></svg>深色</button>
+      </div>
+    </div>
+    <div class="d-hint">双击文件夹进入、单击图片选择。<br><a class="doclink" href="JanusPic 主界面.html">→ 打开看图器</a></div>
+  </div>
+</div>
+
+<script src="browse.js"></script>
+</body>
+</html>

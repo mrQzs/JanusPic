@@ -1,0 +1,128 @@
+/* ============================================================
+   JanusPic · 标注 / 圈注 P21 — 专属样式
+   画布浮动工具条 + 标注层(SVG 矢量 + HTML 标注) + 图层列表。
+   复用 tokens / edit / plugins kit。编辑态品红作用域。
+   ============================================================ */
+
+/* ---- 画布浮动工具条 ---- */
+.an-tools { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); z-index: 12;
+  display: flex; flex-direction: column; gap: 3px; padding: 6px; background: var(--surface-raised);
+  border: 1px solid var(--hairline); border-radius: var(--radius-md); box-shadow: var(--shadow-3); }
+.an-tool { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid transparent;
+  border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); position: relative; }
+.an-tool .i { width: 19px; height: 19px; }
+.an-tool:hover { background: var(--surface-hover); color: var(--text); }
+.an-tool.on { background: var(--accent-2-soft); color: var(--accent-2); border-color: var(--accent-2-line); }
+.an-tool .tip { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%) scale(.96);
+  white-space: nowrap; background: var(--hud-bg); color: var(--hud-text); font-size: var(--text-sm);
+  padding: 5px 10px; border-radius: var(--radius-sm); opacity: 0; pointer-events: none;
+  transition: opacity .12s, transform .12s; z-index: 60; }
+.an-tool .tip b { color: oklch(0.8 0.06 352); font-family: var(--font-mono); margin-left: 7px; font-weight: var(--weight-medium); }
+.an-tool:hover .tip { opacity: 1; transform: translateY(-50%) scale(1); }
+.an-sep { height: 1px; width: 24px; margin: 4px auto; background: var(--hairline); }
+
+/* ---- 标注层 ---- */
+.an-layer { position: absolute; inset: 0; z-index: 8; container-type: size; }
+.frame.tool-draw .an-layer { cursor: crosshair; }
+.an-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+
+/* 通用标注体 */
+.anno { position: absolute; box-sizing: border-box; }
+.anno.sel { outline: 1.5px dashed var(--accent-2); outline-offset: 4px; cursor: move; }
+
+/* 椭圆圈选 */
+.anno-ellipse { border: var(--aw, 3px) solid var(--ac, #f2a93b); border-radius: 50%;
+  box-shadow: 0 1px 6px rgba(0,0,0,.18); }
+
+/* 高亮标记(正片叠底,像马克笔) */
+.anno-hl { background: var(--ac, #f2c34a); mix-blend-mode: multiply; opacity: .5; border-radius: 2px; }
+
+/* 隐私遮挡 / 模糊 */
+.anno-blur { border-radius: 2px; overflow: hidden;
+  background-color: oklch(0.55 0.02 250 / 0.35);
+  backdrop-filter: blur(5px) saturate(0.7);
+  -webkit-backdrop-filter: blur(5px) saturate(0.7);
+  background-image:
+    linear-gradient(oklch(1 0 0 / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(1 0 0 / 0.06) 1px, transparent 1px);
+  background-size: 9px 9px; box-shadow: inset 0 0 0 1px oklch(0.4 0.02 250 / 0.25); }
+
+/* 文字标注 */
+.anno-text { color: var(--ac, #fff); font-family: 'Space Grotesk', 'Noto Sans SC', sans-serif;
+  font-weight: 600; white-space: nowrap; text-shadow: 0 1px 5px rgba(0,0,0,.65), 0 0 1px rgba(0,0,0,.5);
+  line-height: 1.2; }
+
+/* 步骤序号 */
+.anno-num { width: 26px; height: 26px; border-radius: 50%; background: var(--ac, #e8483c); color: #fff;
+  display: grid; place-items: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700;
+  font-size: 14px; box-shadow: 0 2px 7px rgba(0,0,0,.35), inset 0 0 0 2px rgba(255,255,255,.85);
+  transform: translate(-50%, -50%); }
+
+/* 气泡标注 */
+.anno-callout { background: var(--surface-raised); border: 1.5px solid var(--ac, #2ea8d8);
+  border-radius: var(--radius-md); padding: 9px 13px; box-shadow: var(--shadow-3); min-width: 132px; max-width: 220px; }
+.anno-callout::before { content: ""; position: absolute; left: 22px; bottom: -8px; width: 14px; height: 14px;
+  background: var(--surface-raised); border-right: 1.5px solid var(--ac, #2ea8d8); border-bottom: 1.5px solid var(--ac, #2ea8d8);
+  transform: rotate(45deg); }
+.anno-callout .co-t { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text); white-space: nowrap; }
+.anno-callout .co-d { font-size: var(--text-xs); color: var(--text-muted); margin-top: 3px; text-wrap: pretty; }
+
+/* 选择手柄(选中时显示) */
+.anno .h { display: none; }
+.anno.sel .h { display: block; position: absolute; width: 9px; height: 9px; background: var(--surface-raised);
+  border: 1.5px solid var(--accent-2); border-radius: 2px; z-index: 2; }
+.anno.sel .h.nw { left: -4.5px; top: -4.5px; cursor: nwse-resize; }
+.anno.sel .h.ne { right: -4.5px; top: -4.5px; cursor: nesw-resize; }
+.anno.sel .h.sw { left: -4.5px; bottom: -4.5px; cursor: nesw-resize; }
+.anno.sel .h.se { right: -4.5px; bottom: -4.5px; cursor: nwse-resize; }
+.anno.sel .h.n { left: 50%; top: -4.5px; transform: translateX(-50%); cursor: ns-resize; }
+.anno.sel .h.s { left: 50%; bottom: -4.5px; transform: translateX(-50%); cursor: ns-resize; }
+.anno.sel .h.w { left: -4.5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.anno.sel .h.e { right: -4.5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+
+/* ---- 画布提示条 ---- */
+.an-hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 7;
+  display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: var(--radius-pill);
+  background: var(--hud-bg); color: var(--hud-text); font-size: var(--text-sm); opacity: .92;
+  pointer-events: none; max-width: 80%; }
+.an-hint .i { width: 15px; height: 15px; flex: none; }
+.an-hint .ht { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-hint b { color: oklch(0.86 0.05 352); font-weight: var(--weight-medium); }
+
+/* ---- 右侧:颜色 ---- */
+.sw-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.an-sw { width: 26px; height: 26px; border-radius: 50%; cursor: pointer; position: relative;
+  box-shadow: inset 0 0 0 1px oklch(0.5 0.02 250 / 0.2); }
+.an-sw.on { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.an-sw.on::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--surface); }
+
+/* ---- 分段控件 ---- */
+.seg3 { display: flex; background: var(--surface-sunken); border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm); padding: 3px; gap: 3px; }
+.seg3 button { flex: 1; border: 0; background: transparent; padding: 6px 4px; border-radius: var(--radius-xs);
+  font-size: var(--text-sm); color: var(--text-muted); white-space: nowrap; }
+.seg3 button.on { background: var(--surface-raised); color: var(--accent-2); box-shadow: var(--shadow-1); font-weight: var(--weight-medium); }
+
+/* ---- 文字底色板勾选 ---- */
+.chk2 { cursor: pointer; color: var(--text); }
+.chk2 .box.off { background: var(--surface-active) !important; color: transparent !important; }
+
+/* ---- 标注图层列表 ---- */
+.lyr-list { display: flex; flex-direction: column; gap: 2px; }
+.lyr { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius-sm);
+  border: 1px solid transparent; cursor: default; }
+.lyr:hover { background: var(--surface-hover); }
+.lyr.sel { background: var(--accent-2-soft); border-color: var(--accent-2-line); }
+.lyr-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px oklch(0.5 0.02 250 / 0.2); }
+.lyr-ic { width: 24px; height: 24px; border-radius: var(--radius-xs); display: grid; place-items: center;
+  background: var(--surface-sunken); flex: none; }
+.lyr-ic .i { width: 14px; height: 14px; color: var(--text-muted); }
+.lyr-meta { flex: 1; min-width: 0; }
+.lyr-name { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyr-sub { font-size: var(--text-2xs); color: var(--text-faint); font-family: var(--font-mono); margin-top: 1px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyr-eye { width: 26px; height: 26px; display: grid; place-items: center; border: 0; background: transparent;
+  color: var(--text-faint); border-radius: var(--radius-xs); flex: none; }
+.lyr-eye:hover { background: var(--surface-active); color: var(--text); }
+.lyr-eye .i { width: 15px; height: 15px; }
+.lyr.hidden .lyr-name, .lyr.hidden .lyr-sub { opacity: .45; }

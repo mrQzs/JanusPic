@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 对比选片</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="compare.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="app" id="app" data-mode="2" data-sync="on">
+
+  <!-- ===== 菜单栏 ===== -->
+  <div class="menubar">
+    <div class="brand">
+      <div class="logo" title="Janus · 一体两面"></div>
+      <div class="wordmark"><span class="j-a">Janus</span><b>Pic</b></div>
+    </div>
+    <nav class="menus">
+      <button class="menu-item">文件<span style="opacity:.5;font-size:11px">(F)</span></button>
+      <button class="menu-item">视图<span style="opacity:.5;font-size:11px">(V)</span></button>
+      <button class="menu-item">插件<span style="opacity:.5;font-size:11px">(P)</span></button>
+      <button class="menu-item">设置<span style="opacity:.5;font-size:11px">(S)</span></button>
+      <button class="menu-item">帮助<span style="opacity:.5;font-size:11px">(H)</span></button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="qbar">
+      <button class="iconbtn" title="打开… (Ctrl+O)"><svg class="i"><use href="#i-open"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" title="适应窗口"><svg class="i"><use href="#i-fit"></use></svg></button>
+      <button class="iconbtn" title="实际大小"><svg class="i"><use href="#i-actual"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" id="btn-theme" title="切换深/浅主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div class="winctrls">
+      <button class="winbtn" title="最小化"><svg class="i i-sm"><use href="#i-win-min"></use></svg></button>
+      <button class="winbtn" title="最大化"><svg class="i i-sm"><use href="#i-win-max"></use></svg></button>
+      <button class="winbtn close" title="关闭"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- ===== 对比工具栏 ===== -->
+  <div class="cmpbar">
+    <span class="lbl">对比</span>
+    <div class="mode-seg" id="modeSeg">
+      <button data-mode-val="2" class="on"><svg class="i"><use href="#i-tile"></use></svg>2 联</button>
+      <button data-mode-val="4"><svg class="i"><use href="#i-grid"></use></svg>4 联</button>
+      <button data-mode-val="slider"><svg class="i"><use href="#i-border"></use></svg>A·B 滑块</button>
+    </div>
+    <div class="check on" id="syncChk"><span class="box"><svg class="i"><use href="#i-check"></use></svg></span>同步缩放</div>
+    <div class="sync-ctl">
+      <input type="range" id="zoomRange" min="100" max="400" step="5" value="100">
+      <span class="zoomval" id="zoomVal">100%</span>
+    </div>
+    <div class="sp"></div>
+    <div class="verdict-counts" id="vCounts">
+      <span class="vc adopt"><span class="d"></span>采用 <b id="cAdopt">0</b></span>
+      <span class="vc reject"><span class="d"></span>淘汰 <b id="cReject">0</b></span>
+      <span class="vc todo"><span class="d"></span>待定 <b id="cTodo">8</b></span>
+    </div>
+    <button class="cmp-done"><svg class="i"><use href="#i-check"></use></svg>完成选片</button>
+  </div>
+
+  <!-- ===== 对比舞台 ===== -->
+  <div class="cmp-stage">
+    <div class="panes" id="panes"></div>
+  </div>
+
+  <!-- ===== 候选胶片条 ===== -->
+  <div class="dock">
+    <div class="dock-controls">
+      <span class="label">候选 · 8 张</span>
+      <span class="lbl" style="font-size:var(--text-xs);color:var(--text-faint)">点击缩略图载入当前槽位</span>
+      <div class="spacer"></div>
+      <span class="label">活动槽位</span>
+      <div class="minisel" id="slotSel" style="padding:0 10px">A</div>
+      <div class="minisel">排序:相似<svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+    </div>
+    <div class="strip" id="strip"></div>
+  </div>
+
+  <!-- ===== 状态栏 ===== -->
+  <div class="statusbar">
+    <div class="sb-group"><svg class="i"><use href="#i-tile"></use></svg><b id="sbMode">2 联对比</b></div>
+    <div class="sb-sep"></div>
+    <div class="sb-group" id="sbActive">活动:A · harbour_sunrise_05.jpg</div>
+    <div class="sb-right">
+      <div class="sb-group"><svg class="i"><use href="#i-actual"></use></svg>同步 <b id="sbZoom">100%</b></div>
+      <div class="sb-sep"></div>
+      <div class="sb-group">harbour_sunrise 系列 · 8 候选</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 演示控制 ===== -->
+<div class="demo" id="demo">
+  <button class="d-collapse" id="demoCollapse" title="折叠"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+  <div class="d-title"><span class="pip"></span>演示控制 · 对比选片</div>
+  <div class="d-body" style="display:flex;flex-direction:column;gap:11px;margin-top:2px">
+    <div class="d-group">
+      <span class="d-lbl">对比模式</span>
+      <div class="d-seg" id="segMode">
+        <button data-mode-val="2" class="on cyan">2 联</button>
+        <button data-mode-val="4">4 联</button>
+        <button data-mode-val="slider">滑块</button>
+      </div>
+    </div>
+    <div class="d-group">
+      <span class="d-lbl">缩放</span>
+      <div class="d-seg" id="segZoom">
+        <button data-zoom-val="100" class="on cyan">100%</button>
+        <button data-zoom-val="200">200%</button>
+        <button data-zoom-val="400">400%</button>
+      </div>
+    </div>
+    <div class="d-group">
+      <span class="d-lbl">主题</span>
+      <div class="d-seg" id="segTheme">
+        <button data-theme-val="light" class="on cyan"><svg class="i i-sm"><use href="#i-sun"></use></svg>浅色</button>
+        <button data-theme-val="dark"><svg class="i i-sm"><use href="#i-moon"></use></svg>深色</button>
+      </div>
+    </div>
+    <div class="d-hint">在窗格里评级 / 采用 / 淘汰;★ 设为最佳。<br><a class="doclink" href="JanusPic 文件浏览.html">→ 返回文件浏览</a></div>
+  </div>
+</div>
+
+<script src="compare.js"></script>
+</body>
+</html>

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 标注 / 圈注 P21</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+<link rel="stylesheet" href="annotate.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="标注 P21">
+
+  <!-- ===== 插件坞 ===== -->
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn on" href="JanusPic 标注.html"><svg class="i"><use href="#i-annotate"></use></svg><span class="tip">标注 / 圈注<b>P21</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <!-- ===== 顶栏 ===== -->
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-annotate"></use></svg></div>
+      <div class="ws-name">标注 / 圈注</div>
+      <div class="ws-badge">P21</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="ws-note"><span class="dotg"></span>8 个标注 · 可再编辑图层</div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 画布 ===== -->
+  <div class="ws-canvas">
+
+    <!-- 标注工具栏 -->
+    <div class="an-tools" id="anTools">
+      <button class="an-tool" data-t="select"><svg class="i"><use href="#i-cursor"></use></svg><span class="tip">选择 / 移动<b>V</b></span></button>
+      <div class="an-sep"></div>
+      <button class="an-tool on" data-t="arrow"><svg class="i"><use href="#i-arrow-ur"></use></svg><span class="tip">箭头<b>A</b></span></button>
+      <button class="an-tool" data-t="line"><svg class="i"><use href="#i-line"></use></svg><span class="tip">直线<b>L</b></span></button>
+      <button class="an-tool" data-t="rect"><svg class="i"><use href="#i-square"></use></svg><span class="tip">矩形<b>R</b></span></button>
+      <button class="an-tool" data-t="ellipse"><svg class="i"><use href="#i-circle"></use></svg><span class="tip">椭圆<b>O</b></span></button>
+      <button class="an-tool" data-t="pen"><svg class="i"><use href="#i-annotate"></use></svg><span class="tip">画笔<b>P</b></span></button>
+      <button class="an-tool" data-t="hl"><svg class="i"><use href="#i-highlight"></use></svg><span class="tip">高亮<b>H</b></span></button>
+      <div class="an-sep"></div>
+      <button class="an-tool" data-t="text"><svg class="i"><use href="#i-type"></use></svg><span class="tip">文字<b>T</b></span></button>
+      <button class="an-tool" data-t="callout"><svg class="i"><use href="#i-callout"></use></svg><span class="tip">气泡标注<b>C</b></span></button>
+      <button class="an-tool" data-t="num"><svg class="i"><use href="#i-number"></use></svg><span class="tip">步骤序号<b>N</b></span></button>
+      <button class="an-tool" data-t="blur"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">遮挡 / 模糊<b>B</b></span></button>
+    </div>
+
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <div class="scene">
+          <div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span>
+        </div>
+
+        <!-- 标注层 -->
+        <div class="an-layer" id="anLayer">
+          <!-- 矢量:箭头 + 引线 -->
+          <svg class="an-svg" viewBox="0 0 300 200" preserveAspectRatio="none">
+            <defs>
+              <marker id="ah" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M1 1 L10 6 L1 11 Z" fill="#e8483c"></path>
+              </marker>
+            </defs>
+            <path data-anno="arrow" d="M96 150 Q150 120 196 78" fill="none" stroke="#e8483c" stroke-width="3" stroke-linecap="round" marker-end="url(#ah)"></path>
+            <line data-anno="lead" x1="182" y1="120" x2="216" y2="104" stroke="#2ea8d8" stroke-width="2" stroke-dasharray="5 4"></line>
+          </svg>
+
+          <!-- 椭圆圈选(太阳) -->
+          <div class="anno anno-ellipse" data-anno="ellipse" style="left:59%;top:15%;width:22%;height:32%;--ac:#f2a93b;--aw:3px"></div>
+
+          <!-- 高亮:天际线 -->
+          <div class="anno anno-hl" data-anno="hl" style="left:12%;top:44.5%;width:40%;height:5.5%;--ac:#f2c34a"></div>
+
+          <!-- 遮挡:左下区域 -->
+          <div class="anno anno-blur" data-anno="blur" style="left:6%;top:74%;width:21%;height:15%"></div>
+
+          <!-- 文字 -->
+          <div class="anno anno-text" data-anno="text" style="left:9%;top:9%;font-size:15px;--ac:#ffffff">日出方位 · +0.7&nbsp;EV ↑</div>
+
+          <!-- 序号 -->
+          <div class="anno anno-num" data-anno="num1" style="left:22%;top:65%;--ac:#e8483c">1</div>
+          <div class="anno anno-num" data-anno="num2" style="left:74%;top:39%;--ac:#e8483c">2</div>
+
+          <!-- 气泡标注(默认选中) -->
+          <div class="anno anno-callout sel" data-anno="callout" style="left:62%;top:58%;--ac:#2ea8d8">
+            <div class="co-t">桅杆高光溢出</div>
+            <div class="co-d">建议 高光 −20 · 局部减淡</div>
+            <span class="h nw"></span><span class="h ne"></span><span class="h sw"></span><span class="h se"></span>
+            <span class="h n"></span><span class="h s"></span><span class="h w"></span><span class="h e"></span>
+          </div>
+        </div>
+
+        <div class="an-hint"><svg class="i"><use href="#i-annotate"></use></svg><span class="ht">已选 <b>箭头</b> 工具 · 在图上拖动绘制 · <b>双击</b>文字可编辑</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 右侧面板 ===== -->
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel" style="padding:0 16px">
+
+      <!-- 样式 -->
+      <div class="sec" style="border-top:0">
+        <div class="sec-head"><span class="sec-title">样式</span><button class="sec-reset" id="styReset">重置</button></div>
+        <div class="sec-body">
+          <div class="field-label" style="font-size:var(--text-2xs);color:var(--text-faint);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">颜色</div>
+          <div class="sw-row" id="swRow">
+            <span class="an-sw" data-c="#e8483c" style="background:#e8483c"></span>
+            <span class="an-sw" data-c="#f2a93b" style="background:#f2a93b"></span>
+            <span class="an-sw" data-c="#36b37e" style="background:#36b37e"></span>
+            <span class="an-sw on" data-c="#2ea8d8" style="background:#2ea8d8"></span>
+            <span class="an-sw" data-c="#d6499b" style="background:#d6499b"></span>
+            <span class="an-sw" data-c="#ffffff" style="background:#ffffff"></span>
+            <span class="an-sw" data-c="#1d2330" style="background:#1d2330"></span>
+          </div>
+
+          <div class="ctrl" style="margin-top:16px"><div class="ctrl-top"><span class="ctrl-lbl">描边粗细</span><span class="ctrl-val" data-valof="weight"></span></div>
+            <div class="slider" data-key="weight" data-min="1" data-max="24" data-reset="3" data-unit="px"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="1" max="24" value="3" step="1"></div></div>
+
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">不透明度</span><span class="ctrl-val" data-valof="opacity"></span></div>
+            <div class="slider" data-key="opacity" data-min="10" data-max="100" data-reset="100" data-unit="%"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="10" max="100" value="100" step="1"></div></div>
+
+          <div class="ctrl" style="margin-bottom:12px"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">填充</span></div>
+            <div class="seg3" id="fillSeg"><button data-v="none" class="on">无</button><button data-v="soft">半透明</button><button data-v="solid">实色</button></div></div>
+
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">箭头端点</span></div>
+            <div class="seg3" id="capSeg"><button data-v="one" class="on">单向</button><button data-v="both">双向</button><button data-v="none">无</button></div></div>
+        </div>
+      </div>
+
+      <!-- 文字 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">文字</span></div>
+        <div class="sec-body">
+          <div class="ctrl" style="margin-bottom:12px"><div class="ctrl-top"><span class="ctrl-lbl">字号</span><span class="ctrl-val" data-valof="fsize"></span></div>
+            <div class="slider" data-key="fsize" data-min="10" data-max="72" data-reset="22" data-unit="px"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="10" max="72" value="22" step="1"></div></div>
+          <label class="chk2" style="display:flex;align-items:center;gap:8px;font-size:var(--text-base)"><span class="box" id="bgChk" style="width:18px;height:18px;border-radius:var(--radius-xs);background:var(--accent-2);display:grid;place-items:center;color:#fff"><svg class="i" style="width:13px;height:13px;stroke-width:2.6"><use href="#i-check"></use></svg></span>文字底色板</label>
+        </div>
+      </div>
+
+      <!-- 图层 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">标注图层</span><span class="hc" id="lyrCount" style="margin-left:auto;font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint);background:var(--surface-sunken);border:1px solid var(--hairline);padding:1px 7px;border-radius:var(--radius-pill)">8</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="lyr-list" id="lyrList"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== 底栏 ===== -->
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销 (Ctrl+Z)"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做 (Ctrl+Y)"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnClearAll">清除全部</button>
+    <span class="foot-hint">非破坏 · 标注存为可再编辑图层,随时改动</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用</button>
+      <button class="btn-apply-more" id="btnExport" title="导出带标注副本…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="annotate.js"></script>
+</body>
+</html>

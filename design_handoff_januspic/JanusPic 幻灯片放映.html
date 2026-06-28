@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 幻灯片放映</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="slideshow.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="player" id="player" data-playing="1" data-transition="fade" data-ken="on" data-info="on" data-order="seq" data-loop="on">
+
+  <!-- 舞台:双层交叉转场 -->
+  <div class="stage" id="stage">
+    <div class="layer" id="layerA"><div class="frame"><div class="ken"></div></div></div>
+    <div class="layer" id="layerB"><div class="frame"><div class="ken"></div></div></div>
+    <div class="vignette"></div>
+  </div>
+
+  <!-- 顶部信息 -->
+  <div class="scrim-top"></div>
+  <div class="info-ov" id="infoOv">
+    <div class="fn" id="ovName">harbour_sunrise_07.jpg</div>
+    <div class="ex" id="ovEx"></div>
+  </div>
+  <div class="counter"><b id="ovIdx">1</b> / <span id="ovTotal">19</span></div>
+
+  <!-- 底部 -->
+  <div class="scrim-bot"></div>
+
+  <!-- 控制条 -->
+  <div class="controls" id="controls">
+    <div class="ticks" id="ticks"></div>
+    <div class="crow">
+      <span class="time"><span id="tCur">0:00</span> / <span id="tDur">0:06</span></span>
+      <div class="sp"></div>
+      <div class="transport">
+        <button class="cbtn" id="btnPrev" title="上一张 (←)"><svg class="i"><use href="#i-prev"></use></svg></button>
+        <button class="cbtn play" id="btnPlay" title="播放 / 暂停 (空格)"><svg class="i"><use href="#i-pause"></use></svg></button>
+        <button class="cbtn" id="btnNext" title="下一张 (→)"><svg class="i"><use href="#i-next"></use></svg></button>
+      </div>
+      <div class="sp"></div>
+      <button class="opt on" id="optLoop" title="循环播放"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+      <button class="opt" id="optShuffle" title="随机顺序"><svg class="i"><use href="#i-shuffle"></use></svg></button>
+      <button class="opt on" id="optInfo" title="显示信息浮层"><svg class="i"><use href="#i-info"></use></svg></button>
+      <span class="csep"></span>
+      <button class="opt" id="optSet" title="放映设置"><svg class="i"><use href="#i-settings"></use></svg></button>
+      <a class="opt" href="JanusPic 文件浏览.html" title="退出放映 (Esc)"><svg class="i"><use href="#i-fullscreen-exit"></use></svg></a>
+    </div>
+  </div>
+
+  <!-- 设置浮层 -->
+  <div class="setpop" id="setpop">
+    <div class="sp-t">播放</div>
+    <div class="set-row">
+      <div class="sl">切换间隔</div>
+      <div class="popslider"><input type="range" id="setInterval" min="2" max="15" step="1" value="6"><span class="v" id="setIntervalV">6s</span></div>
+    </div>
+    <div class="set-row stack">
+      <div class="sl">转场效果</div>
+      <div class="popseg" id="setTrans">
+        <button data-trans="fade" class="on">淡入</button><button data-trans="slide">滑动</button><button data-trans="zoom">缩放</button><button data-trans="none">无</button>
+      </div>
+    </div>
+    <div class="set-row"><div><div class="sl">Ken Burns 运镜</div><div class="sd">缓慢平移与缩放</div></div><div class="sp" style="flex:1"></div><button class="tsw on" id="setKen"></button></div>
+    <div class="sp-t">画面</div>
+    <div class="set-row">
+      <div class="sl">播放顺序</div>
+      <div class="popseg" id="setOrder"><button data-order="seq" class="on">顺序</button><button data-order="shuffle">随机</button></div>
+    </div>
+    <div class="set-row"><div class="sl">循环播放</div><div class="sp" style="flex:1"></div><button class="tsw on" id="setLoop"></button></div>
+    <div class="set-row"><div class="sl">显示信息浮层</div><div class="sp" style="flex:1"></div><button class="tsw on" id="setInfo"></button></div>
+    <div class="set-row"><div><div class="sl">背景音乐</div><div class="sd">ambient_north.flac</div></div><div class="sp" style="flex:1"></div><button class="tsw" id="setMusic"></button></div>
+  </div>
+</div>
+
+<!-- 演示控制 -->
+<div class="demo" id="demo">
+  <div class="pip" title="演示控制 · 幻灯片放映"></div>
+  <div class="sep"></div>
+  <button class="pbtn" id="dPlay" title="播放 / 暂停"><svg class="i"><use href="#i-pause"></use></svg></button>
+  <button class="pbtn on" id="dKen" title="Ken Burns"><svg class="i"><use href="#i-image"></use></svg></button>
+  <button class="pbtn on" id="dInfo" title="信息浮层"><svg class="i"><use href="#i-info"></use></svg></button>
+  <div class="sep"></div>
+  <a class="pbtn" href="JanusPic 文件浏览.html" title="退出到文件浏览"><svg class="i"><use href="#i-grid"></use></svg></a>
+</div>
+
+<script src="slideshow.js"></script>
+</body>
+</html>

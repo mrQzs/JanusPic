@@ -53,7 +53,7 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
 
     m_conflict = new QLabel(this);
     m_conflict->setObjectName(QStringLiteral("keybindingsConflictLabel"));
-    m_conflict->setStyleSheet(QStringLiteral("color: #c0392b;"));
+    m_conflict->setProperty("janusRole", "danger");   // 危险色随全局主题（Danger 令牌）
     layout->addWidget(m_conflict);
 
     auto* bottom = new QHBoxLayout;

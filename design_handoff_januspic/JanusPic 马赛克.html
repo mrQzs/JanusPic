@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 马赛克 P17</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="马赛克 P17">
+
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 滤镜库.html"><svg class="i"><use href="#i-filter"></use></svg><span class="tip">滤镜库<b>P19</b></span></a>
+    <a class="dock-btn" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn on" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-mosaic"></use></svg></div>
+      <div class="ws-name">马赛克</div>
+      <div class="ws-badge">P17</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="cmp-seg" id="cmpSeg">
+        <button data-c="before">原图</button>
+        <button data-c="compare">对比</button>
+        <button data-c="after" class="on">结果</button>
+      </div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <!-- 原图底 -->
+        <div class="cv-before"><div class="scene"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:71%;height:16%"></span></div></div>
+        <!-- 打码区域容器 -->
+        <div id="regions" style="position:absolute;inset:0;z-index:5"></div>
+        <span class="ph-tag" id="hint">拖拽框选要打码的区域 · 可多个</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel" style="padding-left:16px;padding-right:16px">
+
+      <!-- 模式 -->
+      <div class="sec" style="border-top:0">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">遮蔽方式</span></div>
+        <div class="ratio-grid" id="modeGrid" style="grid-template-columns:repeat(2,1fr)">
+          <button class="ratio-cell on" data-mode="pixel"><span class="glyph"><svg class="i"><use href="#i-mosaic"></use></svg></span>像素化</button>
+          <button class="ratio-cell" data-mode="blur"><span class="glyph"><svg class="i"><use href="#i-aerial"></use></svg></span>高斯模糊</button>
+          <button class="ratio-cell" data-mode="solid"><span class="glyph"><div style="width:20px;height:14px;background:currentColor;border-radius:2px"></div></span>纯色块</button>
+          <button class="ratio-cell" data-mode="frost"><span class="glyph"><div style="width:20px;height:14px;background:currentColor;border-radius:2px;opacity:.4"></div></span>磨砂</button>
+        </div>
+      </div>
+
+      <!-- 形状 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">选区形状</span></div>
+        <div class="seg2" style="display:flex;gap:4px;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px" id="shapeSeg">
+          <button class="on" data-shape="rect" style="flex:1;border:0;background:transparent;padding:7px;border-radius:var(--radius-xs);font-size:var(--text-sm);color:var(--text-muted)">矩形</button>
+          <button data-shape="ellipse" style="flex:1;border:0;background:transparent;padding:7px;border-radius:var(--radius-xs);font-size:var(--text-sm);color:var(--text-muted)">椭圆</button>
+          <button data-shape="brush" style="flex:1;border:0;background:transparent;padding:7px;border-radius:var(--radius-xs);font-size:var(--text-sm);color:var(--text-muted)">画笔</button>
+        </div>
+      </div>
+
+      <!-- 强度 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">强度</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl" id="strLabel">块大小</span><span class="ctrl-val" data-valof="amount"></span></div>
+            <div class="slider" data-key="amount" data-min="4" data-max="60" data-reset="22"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="4" max="60" value="22" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">边缘羽化</span><span class="ctrl-val" data-valof="feather"></span></div>
+            <div class="slider" data-key="feather" data-min="0" data-max="40" data-reset="0"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="40" value="0" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 自动检测 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">智能识别</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="orient-row">
+            <button class="iconbtn" id="detectFace" style="width:auto;flex:1;height:38px;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--surface-raised);gap:6px"><svg class="i i-sm"><use href="#i-redeye"></use></svg>识别人脸</button>
+            <button class="iconbtn" id="detectText" style="width:auto;flex:1;height:38px;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--surface-raised);gap:6px"><svg class="i i-sm"><use href="#i-type"></use></svg>识别文字</button>
+          </div>
+          <div style="font-size:var(--text-2xs);color:var(--text-faint);margin-top:8px">自动框选画面中的人脸 / 车牌 / 证件号等敏感信息</div>
+        </div>
+      </div>
+
+      <!-- 区域列表 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">已打码区域</span><span class="badge-mini" id="regionCount">0</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div id="regionList" style="display:flex;flex-direction:column;gap:6px"></div>
+          <div id="regionEmpty" style="font-size:var(--text-sm);color:var(--text-faint);text-align:center;padding:14px 0">还没有区域,在画布上拖拽创建</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnReset">清空</button>
+    <span class="foot-hint">遮蔽不可逆 · 导出后原信息无法恢复</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用</button>
+      <button class="btn-apply-more" id="btnExport" title="应用并另存为…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="mosaic.js"></script>
+</body>
+</html>

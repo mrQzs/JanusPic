@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 打印预览 P23</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+<link rel="stylesheet" href="print.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="打印预览 P23">
+
+  <!-- ===== 插件坞 ===== -->
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 批处理.html"><svg class="i"><use href="#i-grid"></use></svg><span class="tip">批量处理<b>P20</b></span></a>
+    <a class="dock-btn" href="JanusPic 格式转换.html"><svg class="i"><use href="#i-enhance"></use></svg><span class="tip">RAW 冲洗 / 转换<b>P22</b></span></a>
+    <div class="dock-sep"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 标注.html"><svg class="i"><use href="#i-annotate"></use></svg><span class="tip">标注 / 圈注<b>P21</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <div class="dock-sep"></div>
+    <button class="dock-btn on" title="打印预览"><svg class="i"><use href="#i-print"></use></svg><span class="tip">打印预览<b>P23</b></span></button>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <!-- ===== 顶栏 ===== -->
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-print"></use></svg></div>
+      <div class="ws-name">打印预览</div>
+      <div class="ws-badge">P23</div>
+      <div class="ws-file" id="srcFile">已选 24 张 · 港口日出辑</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">适应</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 画布:纸张台面 ===== -->
+  <div class="ws-canvas">
+    <div class="sheet-stage" id="stage">
+      <div class="paper-chip" id="paperChip">
+        <span id="chipName">A4</span>
+        <span class="dimx" id="chipDim">210 × 297 mm</span>
+        <span class="ori" id="chipOri">纵向</span>
+      </div>
+      <div class="sheet" id="sheet">
+        <div class="sheet-margin" id="sheetMargin"></div>
+        <div class="layout" id="layout"></div>
+        <span class="cropmark tl"></span><span class="cropmark tr"></span>
+        <span class="cropmark bl"></span><span class="cropmark br"></span>
+      </div>
+      <div class="page-float">
+        <button id="pgFirst" title="首页"><svg class="i"><use href="#i-first"></use></svg></button>
+        <button id="pgPrev" title="上一页"><svg class="i"><use href="#i-prev"></use></svg></button>
+        <span class="lbl" id="pgLbl">第 1 页 / 共 1 页</span>
+        <button id="pgNext" title="下一页"><svg class="i"><use href="#i-next"></use></svg></button>
+        <button id="pgLast" title="末页"><svg class="i"><use href="#i-last"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 右侧面板 ===== -->
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel">
+
+      <!-- 打印机 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">打印机</span></div>
+        <div class="sec-body">
+          <div class="selectf" id="printerSel" data-menu="printer">EPSON SureColor P700 <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+          <div class="printer-status"><span class="dotg"></span><span id="prnState">就绪</span><span class="sep">·</span><span>A4 光面照片纸 已装</span><span class="sep">·</span><span>墨量充足</span></div>
+        </div>
+      </div>
+
+      <!-- 纸张与方向 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">纸张与方向</span></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">纸张尺寸</span></div>
+            <div class="selectf" id="paperSel" data-menu="paper">A4 (210 × 297 mm) <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div></div>
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">方向</span></div>
+            <div class="rseg" id="oriSeg"><button data-v="portrait" class="on">纵向</button><button data-v="landscape">横向</button></div></div>
+          <div class="optrow"><div><div class="tlbl">无边距打印</div><div class="tsub">图像满版出血至纸边</div></div><div class="sp"></div><div class="switch" id="tBorderless" data-toggle></div></div>
+        </div>
+      </div>
+
+      <!-- 版式 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">版式</span></div>
+        <div class="sec-body">
+          <div class="layout-cards" id="layCards">
+            <div class="lay-card on" data-l="single"><div class="gly"><div class="g1"></div></div><div class="ln">单张</div></div>
+            <div class="lay-card" data-l="nup"><div class="gly"><div class="g4"><i></i><i></i><i></i><i></i></div></div><div class="ln">多版</div></div>
+            <div class="lay-card" data-l="contact"><div class="gly"><div class="gc"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="ln">联系表</div></div>
+          </div>
+
+          <!-- 多版:每页张数 -->
+          <div class="sub" id="subNup" style="display:none">
+            <div class="sub-lbl">每页张数</div>
+            <div class="rseg" id="nupSeg"><button data-v="2">2</button><button data-v="4" class="on">4</button><button data-v="6">6</button><button data-v="9">9</button><button data-v="16">16</button></div>
+          </div>
+
+          <!-- 联系表:列数 -->
+          <div class="sub" id="subContact" style="display:none">
+            <div class="ctrl" style="margin-bottom:0"><div class="ctrl-top"><span class="ctrl-lbl">列数</span><span class="ctrl-val" data-valof="cols"></span></div>
+              <div class="slider" data-key="cols" data-min="2" data-max="8" data-reset="5"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="2" max="8" value="5" step="1"></div></div>
+          </div>
+
+          <!-- 间距 + 旋转适应 -->
+          <div class="sub" id="subGutter" style="display:none">
+            <div class="ctrl" style="margin-bottom:0"><div class="ctrl-top"><span class="ctrl-lbl">图像间距</span><span class="ctrl-val" data-valof="gutter"></span></div>
+              <div class="slider" data-key="gutter" data-min="0" data-max="12" data-reset="3" data-unit=" mm"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="12" value="3" step="1"></div></div>
+            <div class="optrow"><div><div class="tlbl">旋转以适应</div><div class="tsub">横竖混排自动转向铺满</div></div><div class="sp"></div><div class="switch on" id="tRotate" data-toggle></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 缩放 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">图像缩放</span></div>
+        <div class="sec-body">
+          <div class="rseg" id="scaleSeg"><button data-v="fit" class="on">适应</button><button data-v="fill">填满</button><button data-v="actual">实际</button><button data-v="custom">自定义</button></div>
+          <div class="sub" id="subScale" style="display:none">
+            <div class="ctrl" style="margin-bottom:0"><div class="ctrl-top"><span class="ctrl-lbl">缩放比例</span><span class="ctrl-val" data-valof="scalepct"></span></div>
+              <div class="slider" data-key="scalepct" data-min="10" data-max="200" data-reset="100" data-unit="%"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="10" max="200" value="100" step="1"></div></div>
+          </div>
+          <div class="optrow" id="centerRow"><div><div class="tlbl">居中放置</div></div><div class="sp"></div><div class="switch on" id="tCenter" data-toggle></div></div>
+        </div>
+      </div>
+
+      <!-- 边距 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">页边距</span><button class="sec-reset" id="marginReset">重置</button></div>
+        <div class="sec-body">
+          <div class="chips" data-group="marginpreset" style="margin-bottom:16px">
+            <button class="chip2">无</button><button class="chip2 on">默认</button><button class="chip2">窄</button><button class="chip2">宽</button>
+          </div>
+          <div class="margin-grid" id="marginGrid">
+            <div class="mfield mtop"><input id="mT" value="12" inputmode="decimal"><span class="u">mm</span></div>
+            <div class="mfield mleft"><input id="mL" value="12" inputmode="decimal"><span class="u">mm</span></div>
+            <button class="mlock-btn on" id="mLock" title="四边联动"><svg class="i"><use href="#i-link"></use></svg></button>
+            <div class="mfield mright"><input id="mR" value="12" inputmode="decimal"><span class="u">mm</span></div>
+            <div class="mfield mbottom"><input id="mB" value="12" inputmode="decimal"><span class="u">mm</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 份数 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">份数</span></div>
+        <div class="sec-body">
+          <div class="copies-row">
+            <div class="stepper">
+              <button id="copMinus"><svg class="i"><use href="#i-win-min"></use></svg></button>
+              <input id="copies" value="1" inputmode="numeric">
+              <button id="copPlus"><svg class="i"><use href="#i-plus"></use></svg></button>
+            </div>
+            <span style="font-size:var(--text-sm);color:var(--text-muted)">份</span>
+          </div>
+          <div class="optrow" style="margin-top:4px"><div><div class="tlbl">逐份打印</div><div class="tsub">整套输出后再印下一份</div></div><div class="sp"></div><div class="switch on" id="tCollate" data-toggle></div></div>
+          <div class="optrow"><div><div class="tlbl">倒序打印</div></div><div class="sp"></div><div class="switch" id="tReverse" data-toggle></div></div>
+        </div>
+      </div>
+
+      <!-- 色彩管理 -->
+      <div class="sec">
+        <div class="sec-head click"><span class="sec-title">色彩管理</span><svg class="i i-sm chev" style="margin-left:auto"><use href="#i-chevron-down"></use></svg></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">输出</span></div>
+            <div class="rseg" id="colorSeg"><button data-v="color" class="on">彩色</button><button data-v="gray">灰度</button></div></div>
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">色彩处理</span></div>
+            <div class="selectf" id="cmsSel" data-menu="cms">由 JanusPic 管理 <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div></div>
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">打印机特性档</span></div>
+            <div class="selectf" id="iccSel" data-menu="icc">SC-P700 Glossy Photo <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div></div>
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">渲染意图</span></div>
+            <div class="selectf" id="intentSel" data-menu="intent">可感知 <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div></div>
+          <div class="ctrl" style="margin-bottom:0"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">打印锐化</span></div>
+            <div class="rseg" id="sharpSeg"><button data-v="off">关</button><button data-v="std" class="on">标准</button><button data-v="high">高</button></div></div>
+        </div>
+      </div>
+
+      <!-- 页面标记 -->
+      <div class="sec">
+        <div class="sec-head click"><span class="sec-title">页面标记</span><svg class="i i-sm chev" style="margin-left:auto"><use href="#i-chevron-down"></use></svg></div>
+        <div class="sec-body">
+          <div class="optrow"><div><div class="tlbl">裁切标记</div><div class="tsub">可打印区四角对齐线</div></div><div class="sp"></div><div class="switch" id="tCrop" data-toggle></div></div>
+          <div class="optrow"><div><div class="tlbl">文件名</div></div><div class="sp"></div><div class="switch" id="tName" data-toggle></div></div>
+          <div class="optrow"><div><div class="tlbl">序号标签</div></div><div class="sp"></div><div class="switch" id="tNum" data-toggle></div></div>
+        </div>
+      </div>
+
+      <!-- 输出摘要 -->
+      <div class="sec summary">
+        <div class="sec-head"><span class="sec-title" style="color:var(--accent-2)">输出摘要</span></div>
+        <div class="sec-body" style="margin-top:2px">
+          <div class="kv"><span class="k">纸张</span><span class="v" id="sumPaper">A4 · 210×297mm</span></div>
+          <div class="kv"><span class="k">版式</span><span class="v" id="sumLayout">单张 · 1 图/页</span></div>
+          <div class="kv"><span class="k">用纸</span><span class="v" id="sumSheets">24 张 光面照片纸</span></div>
+          <div class="kv"><span class="k">预计耗时</span><span class="v" id="sumTime">~12 分</span></div>
+          <div class="total"><span class="tl">总页数</span><span class="tv" id="sumPages">24</span><span class="tu">页</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== 底栏 ===== -->
+  <div class="ws-foot">
+    <button class="foot-reset" id="btnReset">恢复默认</button>
+    <span class="foot-hint">预览按 SC-P700 Glossy 特性档软打样 · 实际色彩以打印机为准</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnPrint"><svg class="i"><use href="#i-print"></use></svg>打印</button>
+      <button class="btn-apply-more" id="btnPrintMore" title="存为 PDF / 打印到文件…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="print.js"></script>
+</body>
+</html>

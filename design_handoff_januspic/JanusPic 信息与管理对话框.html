@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 信息与管理对话框</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="info.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<!-- 淡化看图器背景 -->
+<div class="bg">
+  <div class="bg-menubar">
+    <div class="bg-logo"></div><div class="bg-word">JanusPic</div>
+    <div class="bg-menu"><span class="act">文件</span><span>视图</span><span>插件</span><span>设置</span><span>帮助</span></div>
+  </div>
+  <div class="bg-stage"><div class="bg-photo"></div></div>
+  <div class="bg-status"></div>
+</div>
+<div class="scrim"></div>
+
+<!-- ===== 属性 ===== -->
+<div class="idlg" id="dlg-prop" style="width:min(760px,calc(100vw - 64px))">
+  <div class="id-head">
+    <div class="id-ic"><svg class="i"><use href="#i-info"></use></svg></div>
+    <div class="id-title">属性</div>
+    <div class="id-count">EXIF · 32 项</div>
+    <div class="sp"></div>
+    <button class="id-x"><svg class="i"><use href="#i-close"></use></svg></button>
+  </div>
+  <div class="id-body" id="propBody"></div>
+  <div class="id-foot">
+    <button class="lbtn ghost"><svg class="i"><use href="#i-pick"></use></svg>复制全部</button>
+    <div class="sp"></div>
+    <button class="lbtn"><svg class="i"><use href="#i-folder"></use></svg>在文件夹中显示</button>
+    <button class="lbtn primary">关闭</button>
+  </div>
+</div>
+
+<!-- ===== 浏览历史 ===== -->
+<div class="idlg" id="dlg-history" style="width:min(680px,calc(100vw - 64px));height:min(640px,calc(100vh - 72px))">
+  <div class="id-head">
+    <div class="id-ic"><svg class="i"><use href="#i-thumbnails"></use></svg></div>
+    <div class="id-title">浏览历史</div>
+    <div class="id-count">最近 100 张</div>
+    <div class="sp"></div>
+    <button class="id-x"><svg class="i"><use href="#i-close"></use></svg></button>
+  </div>
+  <div class="id-tools">
+    <div class="id-search"><svg class="i i-sm"><use href="#i-search"></use></svg><input placeholder="搜索文件名 / 路径…"></div>
+    <div class="sp"></div>
+    <button class="lbtn ghost danger"><svg class="i"><use href="#i-close"></use></svg>清空历史</button>
+  </div>
+  <div class="id-body" id="histBody"></div>
+</div>
+
+<!-- ===== 插件管理 ===== -->
+<div class="idlg" id="dlg-plugins" style="width:min(720px,calc(100vw - 64px))">
+  <div class="id-head">
+    <div class="id-ic"><svg class="i"><use href="#i-plugins"></use></svg></div>
+    <div class="id-title">插件管理</div>
+    <div class="id-count">已扫描 14 · 12 已启用</div>
+    <div class="sp"></div>
+    <button class="id-x"><svg class="i"><use href="#i-close"></use></svg></button>
+  </div>
+  <div class="id-tools">
+    <div class="id-search"><svg class="i i-sm"><use href="#i-search"></use></svg><input placeholder="搜索插件…"></div>
+    <div class="id-seg">
+      <button class="on">全部</button><button>已启用</button><button>已禁用</button>
+    </div>
+    <div class="sp"></div>
+  </div>
+  <div class="id-body" id="plugBody"></div>
+  <div class="id-foot">
+    <button class="lbtn ghost"><svg class="i"><use href="#i-folder"></use></svg>打开插件目录</button>
+    <div class="sp"></div>
+    <button class="lbtn"><svg class="i"><use href="#i-rotate-cw"></use></svg>重新扫描</button>
+    <button class="lbtn primary">关闭</button>
+  </div>
+</div>
+
+<!-- ===== 收藏夹 ===== -->
+<div class="idlg" id="dlg-fav" style="width:min(800px,calc(100vw - 64px))">
+  <div class="id-head">
+    <div class="id-ic"><svg class="i"><use href="#i-favorite"></use></svg></div>
+    <div class="id-title">收藏夹</div>
+    <div class="sp"></div>
+    <button class="id-x"><svg class="i"><use href="#i-close"></use></svg></button>
+  </div>
+  <div class="id-tools">
+    <div class="fav-tabs">
+      <button class="on">全部收藏<span class="n">12</span></button>
+      <button>旅行<span class="n">5</span></button>
+      <button>选片<span class="n">4</span></button>
+      <button>素材<span class="n">3</span></button>
+    </div>
+    <div class="sp"></div>
+    <button class="lbtn ghost"><svg class="i"><use href="#i-open"></use></svg>新建收藏集</button>
+  </div>
+  <div class="id-body" id="favBody"></div>
+  <div class="id-foot">
+    <button class="lbtn ghost danger"><svg class="i"><use href="#i-close"></use></svg>全部移除</button>
+    <div class="sp"></div>
+    <button class="lbtn"><svg class="i"><use href="#i-folder"></use></svg>导出列表…</button>
+    <button class="lbtn primary"><svg class="i"><use href="#i-fullscreen"></use></svg>放映收藏</button>
+  </div>
+</div>
+
+<!-- ===== 演示控制（右缘竖排）===== -->
+<div class="demo">
+  <div class="pip" title="演示控制 · 信息与管理对话框"></div>
+  <div class="sep"></div>
+  <button class="pbtn on" data-p="prop" title="属性"><svg class="i"><use href="#i-info"></use></svg></button>
+  <button class="pbtn" data-p="history" title="浏览历史"><svg class="i"><use href="#i-thumbnails"></use></svg></button>
+  <button class="pbtn" data-p="plugins" title="插件管理"><svg class="i"><use href="#i-plugins"></use></svg></button>
+  <button class="pbtn" data-p="fav" title="收藏夹"><svg class="i"><use href="#i-favorite"></use></svg></button>
+  <div class="sep"></div>
+  <div id="segTheme">
+    <button class="pbtn on" data-t="light" title="浅色主题"><svg class="i"><use href="#i-sun"></use></svg></button>
+    <button class="pbtn" data-t="dark" title="深色主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+</div>
+
+<script src="info.js"></script>
+</body>
+</html>

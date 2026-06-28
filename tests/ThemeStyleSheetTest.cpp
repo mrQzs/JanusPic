@@ -44,6 +44,19 @@ private slots:
         QCOMPARE(editor.color(QPalette::Highlight),
                  tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light));
     }
+    void styleSheetCarriesSemanticDanger() {
+        // 语义危险色经动态属性选择器接入全局 QSS：选择器存在且色值为 Danger 令牌。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"danger\"")));
+        QVERIFY(qss.contains(tokenColor(ThemeToken::Danger, ThemeMode::Light).name()));
+    }
+    void dangerFollowsMode() {
+        // 危险色随明暗模式切换（Danger 令牌明/暗两套取值不同）。
+        const QString light = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        const QString dark  = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
+        QVERIFY(light.contains(tokenColor(ThemeToken::Danger, ThemeMode::Light).name()));
+        QVERIFY(dark.contains(tokenColor(ThemeToken::Danger, ThemeMode::Dark).name()));
+    }
     void darkSoftAccentRendersAsRgba() {
         // Dark AccentCyanSoft has alpha 0.16 -> %accent-soft% must render via the
         // css() semi-transparent branch as rgba(...), not #rrggbb.

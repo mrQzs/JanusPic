@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 裁剪 / 旋转 P11</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="裁剪旋转 P11">
+
+  <!-- ===== 左侧插件坞 ===== -->
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 滤镜库.html"><svg class="i"><use href="#i-filter"></use></svg><span class="tip">滤镜库<b>P19</b></span></a>
+    <a class="dock-btn on" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <!-- ===== 顶栏 ===== -->
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-crop"></use></svg></div>
+      <div class="ws-name">裁剪 / 旋转</div>
+      <div class="ws-badge">P11</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="ws-note"><span class="dotg"></span>原图 4000 × 2667</div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 画布 ===== -->
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <div class="cv-before"><div class="scene" id="scene"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span></div></div>
+        <!-- crop overlay -->
+        <div class="crop-overlay" id="cropOverlay">
+          <div class="crop-win" id="cropWin">
+            <div class="crop-thirds"></div>
+            <div class="crop-dim" id="cropDim">3200 × 2133</div>
+            <div class="crop-h corner tl" data-h="tl"></div>
+            <div class="crop-h corner tr" data-h="tr"></div>
+            <div class="crop-h corner bl" data-h="bl"></div>
+            <div class="crop-h corner br" data-h="br"></div>
+          </div>
+        </div>
+        <span class="ph-tag">［ 示例图像占位 ］</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 右侧面板 ===== -->
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel" style="padding-left:16px;padding-right:16px">
+
+      <!-- 比例 -->
+      <div class="sec" style="border-top:0">
+        <div class="sec-head" style="padding-left:0;padding-right:0"><span class="sec-title">裁剪比例</span></div>
+        <div class="ratio-grid" id="ratioGrid">
+          <button class="ratio-cell on" data-ratio="free"><span class="glyph"><div style="width:22px;height:16px;border-style:dashed"></div></span>自由</button>
+          <button class="ratio-cell" data-ratio="1"><span class="glyph"><div style="width:18px;height:18px"></div></span>1:1</button>
+          <button class="ratio-cell" data-ratio="1.333"><span class="glyph"><div style="width:22px;height:16.5px"></div></span>4:3</button>
+          <button class="ratio-cell" data-ratio="1.5"><span class="glyph"><div style="width:24px;height:16px"></div></span>3:2</button>
+          <button class="ratio-cell" data-ratio="1.777"><span class="glyph"><div style="width:24px;height:13.5px"></div></span>16:9</button>
+          <button class="ratio-cell" data-ratio="0.8"><span class="glyph"><div style="width:14px;height:18px"></div></span>4:5</button>
+          <button class="ratio-cell" data-ratio="0.5625"><span class="glyph"><div style="width:11px;height:19px"></div></span>9:16</button>
+          <button class="ratio-cell" data-ratio="orig"><span class="glyph"><div style="width:22px;height:15px"></div></span>原始</button>
+          <button class="ratio-cell" data-ratio="lock"><span class="glyph"><svg class="i i-sm"><use href="#i-lock"></use></svg></span>锁定</button>
+        </div>
+      </div>
+
+      <!-- 拉直 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">拉直 / 旋转</span><button class="sec-reset" id="angleReset" style="margin-left:auto">重置</button></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="dial" id="dial">
+            <div class="dial-ticks" id="dialTicks"></div>
+            <div class="dial-center"></div>
+            <div class="dial-val" id="dialVal">0.0°</div>
+            <input type="range" min="-45" max="45" value="0" step="0.1" id="angleInput">
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:var(--text-2xs);color:var(--text-faint);margin-top:6px"><span>−45°</span><span>拖动校正地平线</span><span>+45°</span></div>
+        </div>
+      </div>
+
+      <!-- 方向 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">方向</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="orient-row" style="margin-bottom:8px">
+            <button class="iconbtn" data-rot="-90"><svg class="i i-sm"><use href="#i-rotate-ccw"></use></svg>左转 90°</button>
+            <button class="iconbtn" data-rot="90"><svg class="i i-sm"><use href="#i-rotate-cw"></use></svg>右转 90°</button>
+          </div>
+          <div class="orient-row">
+            <button class="iconbtn" data-flip="h"><svg class="i i-sm"><use href="#i-flip-h"></use></svg>水平翻转</button>
+            <button class="iconbtn" data-flip="v"><svg class="i i-sm"><use href="#i-flip-v"></use></svg>垂直翻转</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 输出尺寸 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">裁剪结果</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="kv"><span class="k">裁剪区域</span><span class="v" id="kvArea">3200 × 2133 px</span></div>
+          <div class="kv"><span class="k">比例</span><span class="v" id="kvRatio">3 : 2</span></div>
+          <div class="kv"><span class="k">校正角度</span><span class="v" id="kvAngle">0.0°</span></div>
+          <div class="kv"><span class="k">占原图</span><span class="v" id="kvPct">64 %</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== 底栏 ===== -->
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnReset">重置全部</button>
+    <span class="foot-hint">拖动手柄调整裁剪框 · 拖动画布平移</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用裁剪</button>
+      <button class="btn-apply-more" id="btnExport" title="应用并另存为…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="crop.js"></script>
+</body>
+</html>

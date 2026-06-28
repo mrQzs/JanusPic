@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 缩放 / 导出 P12</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="缩放导出 P12">
+
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 滤镜库.html"><svg class="i"><use href="#i-filter"></use></svg><span class="tip">滤镜库<b>P19</b></span></a>
+    <a class="dock-btn" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn on" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-resize"></use></svg></div>
+      <div class="ws-name">缩放 / 导出</div>
+      <div class="ws-badge">P12</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="ws-note"><span class="dotg"></span>原图 4000 × 2667 · 9.4 MB</div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <div class="cv-before"><div class="scene"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:71%;height:16%"></span></div></div>
+        <!-- 尺寸示意框 -->
+        <div id="sizeBox" style="position:absolute;z-index:6;border:2px solid var(--accent-2);box-shadow:0 0 0 9999px oklch(0.1 0.01 250 / 0.5);left:0;top:0;width:80%;height:80%;display:grid;place-items:center;transition:width .25s,height .25s">
+          <div style="background:var(--accent-2);color:#fff;font-family:var(--font-mono);font-size:var(--text-sm);padding:4px 11px;border-radius:var(--radius-pill)" id="sizeBadge">2000 × 1333</div>
+        </div>
+        <div class="cv-dim" id="cvScale">缩放至 50%</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel" style="padding-left:16px;padding-right:16px">
+
+      <!-- 预设 -->
+      <div class="sec" style="border-top:0">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">尺寸预设</span></div>
+        <div class="chips" data-group="dimpreset" style="padding-left:0">
+          <button class="chip2">原始</button><button class="chip2 on">50%</button><button class="chip2">25%</button>
+          <button class="chip2">4K</button><button class="chip2">1080p</button><button class="chip2">微信</button>
+          <button class="chip2">微博</button><button class="chip2">头像</button>
+        </div>
+      </div>
+
+      <!-- 尺寸 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">像素尺寸</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div style="display:flex;align-items:center;gap:10px">
+            <div style="flex:1">
+              <div style="font-size:var(--text-2xs);color:var(--text-faint);margin-bottom:4px">宽度</div>
+              <div style="display:flex;align-items:center;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--surface-raised);overflow:hidden">
+                <input class="text-input" id="inW" value="2000" style="border:0;text-align:right;font-family:var(--font-mono)">
+                <span style="padding:0 10px;color:var(--text-faint);font-size:var(--text-sm);border-left:1px solid var(--hairline)">px</span>
+              </div>
+            </div>
+            <button class="iconbtn on" id="lockBtn" title="锁定纵横比" style="margin-top:18px;border:1px solid var(--accent-2-line);border-radius:var(--radius-sm)"><svg class="i i-sm"><use href="#i-link"></use></svg></button>
+            <div style="flex:1">
+              <div style="font-size:var(--text-2xs);color:var(--text-faint);margin-bottom:4px">高度</div>
+              <div style="display:flex;align-items:center;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--surface-raised);overflow:hidden">
+                <input class="text-input" id="inH" value="1333" style="border:0;text-align:right;font-family:var(--font-mono)">
+                <span style="padding:0 10px;color:var(--text-faint);font-size:var(--text-sm);border-left:1px solid var(--hairline)">px</span>
+              </div>
+            </div>
+          </div>
+          <div class="ctrl" style="margin-top:14px"><div class="ctrl-top"><span class="ctrl-lbl">缩放比例</span><span class="ctrl-val" data-valof="scale"></span></div>
+            <div class="slider" data-key="scale" data-min="5" data-max="200" data-reset="50" data-unit="%"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="5" max="200" value="50" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 重采样 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">重采样算法</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="selectf" id="resample">Lanczos(锐利,推荐) <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+        </div>
+      </div>
+
+      <!-- 格式 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">导出格式</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="fmt-row" id="fmtRow">
+            <div class="fmt-card on" data-f="jpg"><div class="ff">JPG</div><div class="fd">通用 · 有损</div></div>
+            <div class="fmt-card" data-f="png"><div class="ff">PNG</div><div class="fd">无损 · 透明</div></div>
+            <div class="fmt-card" data-f="webp"><div class="ff">WebP</div><div class="fd">更小 · 现代</div></div>
+            <div class="fmt-card" data-f="avif"><div class="ff">AVIF</div><div class="fd">最小 · 新</div></div>
+          </div>
+          <div class="ctrl" id="qualityCtrl" style="margin-top:14px"><div class="ctrl-top"><span class="ctrl-lbl">质量</span><span class="ctrl-val" data-valof="quality"></span></div>
+            <div class="slider" data-key="quality" data-min="10" data-max="100" data-reset="86"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="10" max="100" value="86" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 元数据 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">导出选项</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div id="optList"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 底栏：含体积估算 -->
+  <div class="ws-foot">
+    <div style="display:flex;align-items:baseline;gap:8px">
+      <span style="font-size:var(--text-xs);color:var(--text-muted)">预计输出</span>
+      <span style="font-family:var(--font-mono);font-size:var(--text-lg);font-weight:var(--weight-semibold);color:var(--accent-2)" id="estSize">1.2 MB</span>
+      <span style="font-size:var(--text-xs);color:var(--text-faint)" id="estDelta">↓ 87%</span>
+    </div>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnExport2"><svg class="i"><use href="#i-download"></use></svg>导出</button>
+      <button class="btn-apply-more" id="btnBatch" title="批量导出…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="resize.js"></script>
+</body>
+</html>

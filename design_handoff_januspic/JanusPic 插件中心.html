@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 插件中心</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="pluginhub.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<!-- 淡化看图器背景 -->
+<div class="bg">
+  <div class="bg-menubar">
+    <div class="bg-logo"></div><div class="bg-word">JanusPic</div>
+    <div class="bg-menu"><span>文件</span><span>视图</span><span class="act">插件</span><span>设置</span><span>帮助</span></div>
+  </div>
+  <div class="bg-stage"><div class="bg-photo"></div></div>
+  <div class="bg-status"></div>
+</div>
+<div class="scrim"></div>
+
+<!-- ===== 插件中心 ===== -->
+<div class="hub">
+  <div class="hub-head">
+    <div class="hub-ic"><svg class="i"><use href="#i-plugins"></use></svg></div>
+    <div class="hub-title">插件中心<span>Plugin Hub</span></div>
+    <div class="sp"></div>
+    <label class="hub-find"><svg class="i i-sm"><use href="#i-search"></use></svg>
+      <input id="hubSearch" placeholder="搜索已安装与市场插件…"></label>
+    <button class="hub-x"><svg class="i"><use href="#i-close"></use></svg></button>
+  </div>
+
+  <div class="hub-body">
+    <!-- 左导航 -->
+    <nav class="hub-nav" id="hubNav">
+      <div class="nav-cap">我的库</div>
+      <button class="navitem on" data-v="installed"><svg class="i"><use href="#i-plugins"></use></svg>全部已安装<span class="badge">14</span></button>
+      <button class="navitem" data-v="enabled"><svg class="i"><use href="#i-check"></use></svg>已启用<span class="badge">12</span></button>
+      <button class="navitem" data-v="disabled"><svg class="i"><use href="#i-image-off"></use></svg>已禁用 / 异常<span class="badge">2</span></button>
+      <button class="navitem" data-v="updates"><svg class="i"><use href="#i-download"></use></svg>可更新<span class="badge up">2</span></button>
+
+      <div class="nav-cap">市场</div>
+      <button class="navitem" data-v="featured"><svg class="i"><use href="#i-favorite"></use></svg>精选</button>
+      <button class="navitem" data-v="mkt-experience"><svg class="i"><use href="#i-magnifier"></use></svg>体验增强</button>
+      <button class="navitem" data-v="mkt-edit"><svg class="i"><use href="#i-adjust"></use></svg>编辑工具</button>
+      <button class="navitem" data-v="mkt-format"><svg class="i"><use href="#i-image"></use></svg>格式支持</button>
+      <button class="navitem" data-v="mkt-batch"><svg class="i"><use href="#i-sort"></use></svg>批处理</button>
+      <button class="navitem" data-v="mkt-external"><svg class="i"><use href="#i-link"></use></svg>外部集成</button>
+    </nav>
+
+    <!-- 主区 -->
+    <div class="hub-main" id="hubMain"></div>
+
+    <!-- 详情抽屉 -->
+    <div class="drawer-scrim" id="drawerScrim"></div>
+    <aside class="drawer" id="drawer">
+      <div class="dw-head" id="dwHead"></div>
+      <div class="dw-body" id="dwBody"></div>
+    </aside>
+  </div>
+
+  <div class="hub-foot">
+    <span class="fstat"><span class="dot"></span><span id="footStat">已扫描 14 个插件 · 12 已启用 · 2 个可更新</span></span>
+    <div class="sp"></div>
+    <button class="btn"><svg class="i"><use href="#i-folder"></use></svg>打开插件目录</button>
+    <button class="btn"><svg class="i"><use href="#i-rotate-cw"></use></svg>重新扫描</button>
+    <button class="btn primary">关闭</button>
+  </div>
+</div>
+
+<!-- ===== 演示控制（右缘竖排）===== -->
+<div class="demo">
+  <div class="pip" title="演示控制 · 插件中心"></div>
+  <div class="sep"></div>
+  <button class="pbtn on" data-v="installed" title="全部已安装"><svg class="i"><use href="#i-plugins"></use></svg></button>
+  <button class="pbtn" data-v="updates" title="可更新"><svg class="i"><use href="#i-download"></use></svg></button>
+  <button class="pbtn" data-v="featured" title="市场 · 精选"><svg class="i"><use href="#i-favorite"></use></svg></button>
+  <button class="pbtn" data-v="mkt-edit" title="市场 · 编辑工具"><svg class="i"><use href="#i-adjust"></use></svg></button>
+  <div class="sep"></div>
+  <div id="segTheme">
+    <button class="pbtn on" data-t="light" title="浅色主题"><svg class="i"><use href="#i-sun"></use></svg></button>
+    <button class="pbtn" data-t="dark" title="深色主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+</div>
+
+<script src="pluginhub.js"></script>
+</body>
+</html>

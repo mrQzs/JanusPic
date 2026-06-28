@@ -55,6 +55,7 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
     v["accent-press"]   = css(tokenColor(acc.press, mode));
     v["accent-soft"]    = css(tokenColor(acc.soft, mode));
     v["accent-line"]    = css(tokenColor(acc.line, mode));
+    v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
     // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
     QString qss = QStringLiteral(R"(
 QWidget {
@@ -146,6 +147,8 @@ QTabBar::tab {
 }
 QTabBar::tab:selected { background: %surface-raised%; color: %text%; }
 QTabWidget::pane { border: 1px solid %hairline%; top: -1px; }
+/* 语义色：打 janusRole="danger" 动态属性的标签随主题取 Danger 令牌。 */
+QLabel[janusRole="danger"] { color: %danger%; background: transparent; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

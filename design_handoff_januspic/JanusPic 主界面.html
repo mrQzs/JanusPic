@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 主看图界面</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="app" id="app">
+
+  <!-- ===== 菜单栏 ===== -->
+  <div class="menubar">
+    <div class="brand">
+      <div class="logo" title="Janus · 一体两面"></div>
+      <div class="wordmark"><span class="j-a">Janus</span><b>Pic</b></div>
+    </div>
+
+    <nav class="menus" id="menus">
+      <button class="menu-item" data-menu="file">文件<span style="opacity:.5;font-size:11px">(F)</span></button>
+      <button class="menu-item" data-menu="view">视图<span style="opacity:.5;font-size:11px">(V)</span></button>
+      <button class="menu-item" data-menu="plugins">插件<span style="opacity:.5;font-size:11px">(P)</span></button>
+      <button class="menu-item" data-menu="settings">设置<span style="opacity:.5;font-size:11px">(S)</span></button>
+      <button class="menu-item" data-menu="help">帮助<span style="opacity:.5;font-size:11px">(H)</span></button>
+    </nav>
+
+    <div class="spacer"></div>
+
+    <!-- 高频动作图标体系 -->
+    <div class="qbar">
+      <button class="iconbtn" title="打开… (Ctrl+O)"><svg class="i"><use href="#i-open"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" title="上一张 (←)"><svg class="i"><use href="#i-prev"></use></svg></button>
+      <button class="iconbtn" title="下一张 (→)"><svg class="i"><use href="#i-next"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" title="适应窗口 (Ctrl+0)"><svg class="i"><use href="#i-fit"></use></svg></button>
+      <button class="iconbtn" title="实际大小 (Ctrl+1)"><svg class="i"><use href="#i-actual"></use></svg></button>
+      <button class="iconbtn" title="缩小 (Ctrl-−)"><svg class="i"><use href="#i-zoom-out"></use></svg></button>
+      <button class="iconbtn" title="放大 (Ctrl+)"><svg class="i"><use href="#i-zoom-in"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" title="向左旋转90°"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+      <button class="iconbtn" title="向右旋转90°"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" id="btn-find" title="查找文件名 (Ctrl+F)"><svg class="i"><use href="#i-search"></use></svg></button>
+      <button class="iconbtn" id="btn-fs" title="全屏 (F11)"><svg class="i"><use href="#i-fullscreen"></use></svg></button>
+      <button class="iconbtn" id="btn-theme" title="切换深/浅主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+    </div>
+
+    <div class="winctrls">
+      <button class="winbtn" title="最小化"><svg class="i i-sm"><use href="#i-win-min"></use></svg></button>
+      <button class="winbtn" title="最大化"><svg class="i i-sm"><use href="#i-win-max"></use></svg></button>
+      <button class="winbtn close" title="关闭"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- ===== 查找工具条（默认隐藏） ===== -->
+  <div class="findbar" id="findbar">
+    <span style="color:var(--text-faint)"><svg class="i i-sm" style="display:inline-block;vertical-align:-3px"><use href="#i-search"></use></svg></span>
+    <div class="field"><input type="text" placeholder="按文件名过滤…" value=""></div>
+    <div class="seg">
+      <button class="on">子串</button><button>通配符</button><button>正则</button>
+    </div>
+    <span class="count">12 / 248</span>
+    <div class="spacer"></div>
+    <button class="iconbtn" id="btn-find-close" title="关闭"><svg class="i i-sm"><use href="#i-close"></use></svg></button>
+  </div>
+
+  <!-- ===== 中央画布 ===== -->
+  <div class="stage" id="stage">
+
+    <div class="photo" id="photo">
+      <div class="plabel">
+        <div class="pname">harbour_sunrise_07.jpg</div>
+        <div class="pmeta">［ 示例图像占位 ］ &nbsp;4000 × 2667 · sRGB · 3.8 MB</div>
+      </div>
+    </div>
+
+    <!-- 叠加层 -->
+    <div class="hud overlay" data-ov="hud">
+      <div class="h-name"><span class="dot"></span>harbour_sunrise_07.jpg</div>
+      <div class="h-row"><span>尺寸</span><span>4000 × 2667</span></div>
+      <div class="h-row"><span>缩放</span><span>64%</span></div>
+      <div class="h-row"><span>相机</span><span>SONY α7 IV</span></div>
+      <div class="h-row"><span>曝光</span><span>1/250 · ƒ8 · ISO100</span></div>
+    </div>
+
+    <div class="aerial overlay" data-ov="aerial">
+      <div class="a-img"><div class="a-view"></div></div>
+    </div>
+
+    <div class="pick-cross overlay" data-ov="pick"></div>
+    <div class="pick-readout overlay" data-ov="pick">
+      <div class="swatch" style="background:oklch(0.62 0.10 215)"></div>
+      <div class="pk-grid">
+        <div><span>XY</span> <b>2184, 1130</b></div>
+        <div><span>RGB</span> <b>74 138 162</b></div>
+        <div><span>HEX</span> <b>#4A8AA2</b></div>
+        <div><span>HSL</span> <b>196° 38% 46%</b></div>
+      </div>
+    </div>
+
+    <div class="magnifier overlay" data-ov="magnifier"><div class="m-zoom">400%</div></div>
+
+    <!-- 全屏悬浮控制条 -->
+    <div class="fs-bar">
+      <button class="iconbtn" title="上一张"><svg class="i"><use href="#i-prev"></use></svg></button>
+      <span class="fs-count">7 / 248</span>
+      <button class="iconbtn" title="下一张"><svg class="i"><use href="#i-next"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" title="适应窗口"><svg class="i"><use href="#i-fit"></use></svg></button>
+      <button class="iconbtn" title="实际大小"><svg class="i"><use href="#i-actual"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" title="向右旋转"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+      <button class="iconbtn" title="图像信息"><svg class="i"><use href="#i-info"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="iconbtn" id="btn-fs-exit" title="退出全屏 (Esc)"><svg class="i"><use href="#i-fullscreen-exit"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- ===== 底部缩略图栏 ===== -->
+  <div class="dock" id="dock">
+    <div class="dock-controls">
+      <span class="label">排序筛选 · P01</span>
+      <div class="minisel">排序<svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+      <div class="minisel">名称<svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+      <div class="check on" id="chk-desc"><span class="box"><svg class="i"><use href="#i-check"></use></svg></span>降序</div>
+      <div class="field" style="height:26px"><svg class="i i-sm" style="color:var(--text-faint)"><use href="#i-filter"></use></svg><input type="text" placeholder="筛选缩略图…" style="width:120px"></div>
+      <div class="spacer"></div>
+      <span class="label">缩略图大小</span>
+      <div class="minisel" style="padding:0 10px">96 px</div>
+    </div>
+    <div class="strip" id="strip"></div>
+  </div>
+
+  <!-- ===== 状态栏 ===== -->
+  <div class="statusbar">
+    <div class="sb-group"><svg class="i"><use href="#i-actual"></use></svg><b>64%</b></div>
+    <div class="sb-sep"></div>
+    <div class="sb-group"><svg class="i"><use href="#i-info"></use></svg>SONY α7 IV · 2025-04-12 06:18</div>
+    <div class="sb-sep"></div>
+    <div class="sb-group"><span class="sb-swatch"></span><span class="sb-mono">2184,1130 · #4A8AA2 · rgb(74,138,162)</span></div>
+    <div class="toast"><svg class="i"><use href="#i-check"></use></svg>已保存到 桌面 · harbour_sunrise_07.png</div>
+  </div>
+</div>
+
+<!-- ===== 演示控制（非产品 UI，仅供评审切换） ===== -->
+<div class="demo" id="demo">
+  <button class="d-collapse" id="demo-collapse" title="折叠"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+  <div class="d-title"><span class="pip"></span>演示控制</div>
+  <div class="d-body" style="display:flex;flex-direction:column;gap:11px;margin-top:2px">
+    <div class="d-group">
+      <span class="d-lbl">主题</span>
+      <div class="d-seg" id="seg-theme">
+        <button data-theme-val="light" class="on cyan"><svg class="i i-sm"><use href="#i-sun"></use></svg>浅色</button>
+        <button data-theme-val="dark"><svg class="i i-sm"><use href="#i-moon"></use></svg>深色</button>
+      </div>
+    </div>
+    <div class="d-group">
+      <span class="d-lbl">界面状态</span>
+      <div class="d-seg" id="seg-state">
+        <button data-state="default" class="on cyan">默认态</button>
+        <button data-state="fs">全屏沉浸态</button>
+      </div>
+    </div>
+    <div class="d-group">
+      <span class="d-lbl">画布叠加层</span>
+      <div class="d-toggles" id="ovs">
+        <div class="d-tog on" data-ov="hud"><svg class="i"><use href="#i-info"></use></svg>HUD 信息</div>
+        <div class="d-tog on" data-ov="aerial"><svg class="i"><use href="#i-aerial"></use></svg>鸟瞰图</div>
+        <div class="d-tog" data-ov="pick"><svg class="i"><use href="#i-pick"></use></svg>取色读数</div>
+        <div class="d-tog" data-ov="magnifier"><svg class="i"><use href="#i-magnifier"></use></svg>放大镜</div>
+      </div>
+    </div>
+    <div class="d-hint">高频图标在菜单栏右侧；叠加层避让遵循 z 层级规范。<br><a class="doclink" href="JanusPic 设计系统.html">→ 查看设计系统与 Tokens</a></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

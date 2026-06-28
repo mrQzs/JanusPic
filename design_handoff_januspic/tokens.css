@@ -1,0 +1,194 @@
+/* ============================================================
+   JanusPic · Design Tokens
+   一体两面：青(看图态) ↔ 品红(编辑态)。浅色默认 + 深色护眼。
+   可直接映射到 Qt QPalette + QSS 变量。
+   ============================================================ */
+
+:root {
+  /* ---- 品牌双主色（跨主题恒定的语义锚点） ---- */
+  --janus-cyan:    oklch(0.66 0.115 220);
+  --janus-magenta: oklch(0.60 0.180 352);
+
+  /* ---- 间距 (4pt) ---- */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* ---- 圆角 ---- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* ---- 描边宽度 ---- */
+  --stroke-hair: 1px;
+  --stroke-1: 1.5px;
+  --stroke-2: 2px;
+
+  /* ---- 字体 ---- */
+  --font-ui:  'Space Grotesk', 'Noto Sans SC', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --font-num: 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono:'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', ui-monospace, monospace;
+
+  /* ---- 字阶 (桌面 HiDPI，基准 13) ---- */
+  --text-2xs: 10px;
+  --text-xs:  11px;
+  --text-sm:  12px;
+  --text-base:13px;
+  --text-md:  14px;
+  --text-lg:  16px;
+  --text-xl:  20px;
+  --text-2xl: 26px;
+  --text-3xl: 34px;
+  --text-4xl: 46px;
+
+  --leading-tight: 1.2;
+  --leading-normal: 1.45;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* ---- z 层级（画布叠加层避让规范） ---- */
+  --z-stage: 0;
+  --z-overlay-aerial: 20;   /* 鸟瞰图（右下） */
+  --z-overlay-hud: 30;      /* HUD 信息浮层（左上） */
+  --z-overlay-pick: 40;     /* 取色十字 + 读数 */
+  --z-overlay-band: 50;     /* 圈选 Rubber Band */
+  --z-overlay-magnifier: 60;/* 放大镜浮窗（跟随鼠标，最高） */
+  --z-chrome: 100;          /* 菜单/状态/缩略图栏 */
+  --z-toolbar-float: 120;   /* 全屏悬浮控制 */
+  --z-dialog: 200;
+}
+
+/* ============================================================
+   浅色主题（默认）— 明快、亲和、留白
+   ============================================================ */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* 画布舞台 */
+  --stage:        oklch(0.925 0.004 240);
+  --stage-edge:   oklch(0.90 0.004 240);
+  --checker-a:    oklch(0.95 0.003 240);
+  --checker-b:    oklch(0.90 0.004 240);
+
+  /* 表面层 */
+  --surface:        oklch(0.992 0.002 240);
+  --surface-raised: oklch(1 0 0);
+  --surface-sunken: oklch(0.965 0.003 240);
+  --surface-hover:  oklch(0.955 0.004 240);
+  --surface-active: oklch(0.93 0.006 240);
+
+  /* 描边 */
+  --hairline:        oklch(0.90 0.004 240);
+  --hairline-strong: oklch(0.84 0.005 240);
+
+  /* 文字 */
+  --text:        oklch(0.28 0.012 250);
+  --text-muted:  oklch(0.50 0.010 250);
+  --text-faint:  oklch(0.64 0.008 250);
+  --text-on-accent: oklch(0.99 0.005 220);
+
+  /* 交互主色（青 = 看图态） */
+  --accent:        oklch(0.62 0.115 222);
+  --accent-hover:  oklch(0.56 0.120 222);
+  --accent-press:  oklch(0.50 0.120 222);
+  --accent-soft:   oklch(0.93 0.035 220);
+  --accent-line:   oklch(0.78 0.075 220);
+
+  /* 次色（品红 = 编辑态/工作台） */
+  --accent-2:      oklch(0.56 0.175 352);
+  --accent-2-hover: oklch(0.50 0.180 352);
+  --accent-2-press: oklch(0.44 0.175 352);
+  --accent-2-soft: oklch(0.94 0.045 350);
+  --accent-2-line: oklch(0.80 0.090 350);
+  --focus-ring-2:  oklch(0.56 0.175 352 / 0.40);
+
+  --focus-ring:    oklch(0.62 0.115 222 / 0.45);
+  --selection:     oklch(0.62 0.115 222 / 0.18);
+
+  /* 画布叠加层（半透明面板，浅色舞台上用深底白字保证对比） */
+  --hud-bg:      oklch(0.22 0.02 250 / 0.78);
+  --hud-text:    oklch(0.98 0.004 250);
+  --hud-muted:   oklch(0.80 0.006 250);
+  --hud-hairline:oklch(1 0 0 / 0.12);
+  --pick-crosshair: oklch(0.30 0.02 250 / 0.9);
+
+  /* 状态色 */
+  --success: oklch(0.60 0.13 155);
+  --warning: oklch(0.70 0.14 75);
+  --danger:  oklch(0.58 0.18 25);
+
+  /* 阴影（Qt: 需自绘/有限，HTML 稿用以示意层级） */
+  --shadow-1: 0 1px 2px oklch(0.3 0.02 250 / 0.06), 0 1px 1px oklch(0.3 0.02 250 / 0.04);
+  --shadow-2: 0 4px 12px oklch(0.3 0.02 250 / 0.10), 0 1px 3px oklch(0.3 0.02 250 / 0.06);
+  --shadow-3: 0 12px 32px oklch(0.3 0.02 250 / 0.16), 0 3px 8px oklch(0.3 0.02 250 / 0.08);
+  --shadow-overlay: 0 8px 24px oklch(0.15 0.02 250 / 0.28);
+}
+
+/* ============================================================
+   深色主题 — 长时间看图护眼、沉浸
+   ============================================================ */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --stage:        oklch(0.155 0.006 250);
+  --stage-edge:   oklch(0.12 0.006 250);
+  --checker-a:    oklch(0.20 0.006 250);
+  --checker-b:    oklch(0.165 0.006 250);
+
+  --surface:        oklch(0.215 0.007 250);
+  --surface-raised: oklch(0.255 0.008 250);
+  --surface-sunken: oklch(0.185 0.006 250);
+  --surface-hover:  oklch(0.275 0.009 250);
+  --surface-active: oklch(0.315 0.010 250);
+
+  --hairline:        oklch(0.30 0.008 250);
+  --hairline-strong: oklch(0.38 0.010 250);
+
+  --text:        oklch(0.93 0.004 250);
+  --text-muted:  oklch(0.70 0.008 250);
+  --text-faint:  oklch(0.55 0.008 250);
+  --text-on-accent: oklch(0.16 0.01 250);
+
+  --accent:        oklch(0.74 0.115 220);
+  --accent-hover:  oklch(0.80 0.110 220);
+  --accent-press:  oklch(0.68 0.115 220);
+  --accent-soft:   oklch(0.74 0.115 220 / 0.16);
+  --accent-line:   oklch(0.74 0.115 220 / 0.40);
+
+  --accent-2:      oklch(0.70 0.165 352);
+  --accent-2-hover: oklch(0.76 0.160 352);
+  --accent-2-press: oklch(0.64 0.165 352);
+  --accent-2-soft: oklch(0.70 0.165 352 / 0.16);
+  --accent-2-line: oklch(0.70 0.165 352 / 0.40);
+  --focus-ring-2:  oklch(0.70 0.165 352 / 0.50);
+
+  --focus-ring:    oklch(0.74 0.115 220 / 0.55);
+  --selection:     oklch(0.74 0.115 220 / 0.22);
+
+  --hud-bg:      oklch(0.12 0.008 250 / 0.74);
+  --hud-text:    oklch(0.96 0.004 250);
+  --hud-muted:   oklch(0.72 0.008 250);
+  --hud-hairline:oklch(1 0 0 / 0.10);
+  --pick-crosshair: oklch(0.95 0.004 250 / 0.85);
+
+  --success: oklch(0.72 0.13 155);
+  --warning: oklch(0.78 0.13 75);
+  --danger:  oklch(0.68 0.17 25);
+
+  --shadow-1: 0 1px 2px oklch(0 0 0 / 0.30);
+  --shadow-2: 0 4px 12px oklch(0 0 0 / 0.40), 0 1px 3px oklch(0 0 0 / 0.30);
+  --shadow-3: 0 14px 36px oklch(0 0 0 / 0.55), 0 3px 10px oklch(0 0 0 / 0.40);
+  --shadow-overlay: 0 10px 30px oklch(0 0 0 / 0.55);
+}

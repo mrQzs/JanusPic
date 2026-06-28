@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 边框 / EXIF P18</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="边框EXIF P18">
+
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 滤镜库.html"><svg class="i"><use href="#i-filter"></use></svg><span class="tip">滤镜库<b>P19</b></span></a>
+    <a class="dock-btn" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn on" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-border"></use></svg></div>
+      <div class="ws-name">边框 / EXIF</div>
+      <div class="ws-badge">P18</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="cmp-seg" id="cmpSeg">
+        <button data-c="before">原图</button>
+        <button data-c="compare">对比</button>
+        <button data-c="after" class="on">结果</button>
+      </div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <!-- 外层 = 边框；内层 = 图 -->
+      <div id="matte" style="background:#fff;padding:5%;border-radius:2px;box-shadow:var(--shadow-overlay);width:min(100%,680px);max-height:100%;display:flex;flex-direction:column;transition:padding .2s,background-color .2s">
+        <div class="frame" id="frame" style="box-shadow:none;border-radius:0;width:100%;max-width:none;flex:none">
+          <div class="cv-before"><div class="scene"><div class="sky-sun"></div><div class="skyline"></div>
+            <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:71%;height:16%"></span></div></div>
+        </div>
+        <!-- EXIF 卡 -->
+        <div id="exifBar" style="display:none;padding:14px 4px 2px;color:#1a1a1a;font-family:'Space Grotesk','Noto Sans SC',sans-serif"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel" style="padding-left:16px;padding-right:16px">
+
+      <!-- 边框样式 -->
+      <div class="sec" style="border-top:0">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">边框样式</span></div>
+        <div class="ratio-grid" id="styleGrid" style="grid-template-columns:repeat(3,1fr)"></div>
+      </div>
+
+      <!-- 颜色 -->
+      <div class="sec" id="colorSec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">边框颜色</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div style="display:flex;gap:8px" id="matteColors">
+            <span class="msw on" data-c="#ffffff" style="width:30px;height:30px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1px var(--hairline-strong);cursor:pointer"></span>
+            <span class="msw" data-c="#000000" style="width:30px;height:30px;border-radius:50%;background:#000;cursor:pointer"></span>
+            <span class="msw" data-c="#f2ede4" style="width:30px;height:30px;border-radius:50%;background:#f2ede4;cursor:pointer"></span>
+            <span class="msw" data-c="#1a1d22" style="width:30px;height:30px;border-radius:50%;background:#1a1d22;cursor:pointer"></span>
+            <span class="msw" data-c="#e0457b" style="width:30px;height:30px;border-radius:50%;background:#e0457b;cursor:pointer"></span>
+            <span class="msw" data-c="#19b3c4" style="width:30px;height:30px;border-radius:50%;background:#19b3c4;cursor:pointer"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 尺寸 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">边框尺寸</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">宽度</span><span class="ctrl-val" data-valof="bwidth"></span></div>
+            <div class="slider" data-key="bwidth" data-min="0" data-max="18" data-reset="5" data-unit="%"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="18" value="5" step="0.5"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">圆角</span><span class="ctrl-val" data-valof="bradius"></span></div>
+            <div class="slider" data-key="bradius" data-min="0" data-max="40" data-reset="2"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="40" value="2" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">投影</span><span class="ctrl-val" data-valof="bshadow"></span></div>
+            <div class="slider" data-key="bshadow" data-min="0" data-max="100" data-reset="40"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="40" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- EXIF 卡 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">EXIF 信息卡</span>
+          <label style="margin-left:auto;cursor:pointer"><span class="tog" id="exifTog" style="width:34px;height:20px;border-radius:10px;background:var(--surface-active);position:relative;display:block;flex:none"><span style="position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:var(--shadow-1);transition:left .15s"></span></span></label>
+        </div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="chips" data-group="exifLayout" style="padding-left:0">
+            <button class="chip2 on">精简</button><button class="chip2">详细</button><button class="chip2">徽标</button>
+          </div>
+          <div style="margin-top:6px">
+            <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:var(--text-sm);color:var(--text-muted)">相机型号<span style="font-family:var(--font-mono);color:var(--text)">SONY α7 IV</span></label>
+            <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:var(--text-sm);color:var(--text-muted)">镜头<span style="font-family:var(--font-mono);color:var(--text)">FE 24-70 F2.8</span></label>
+            <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:var(--text-sm);color:var(--text-muted)">参数<span style="font-family:var(--font-mono);color:var(--text)">35mm · f/8 · 1/250 · ISO100</span></label>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnReset">重置</button>
+    <span class="foot-hint">边框会增大画布尺寸 · EXIF 读自原文件</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用</button>
+      <button class="btn-apply-more" id="btnExport" title="应用并另存为…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="border.js"></script>
+</body>
+</html>

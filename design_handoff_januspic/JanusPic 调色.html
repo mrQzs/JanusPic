@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 调色 P13</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="调色 P13">
+
+  <!-- ===== 左侧插件坞 ===== -->
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn on" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 滤镜库.html"><svg class="i"><use href="#i-filter"></use></svg><span class="tip">滤镜库<b>P19</b></span></a>
+    <a class="dock-btn" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <!-- ===== 顶栏 ===== -->
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-adjust"></use></svg></div>
+      <div class="ws-name">调色</div>
+      <div class="ws-badge">P13</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="cmp-seg" id="cmpSeg">
+        <button data-c="before">原图</button>
+        <button data-c="compare" class="on">对比</button>
+        <button data-c="after">结果</button>
+      </div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 画布 ===== -->
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <div class="cv-before"><div class="scene"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span></div></div>
+        <div class="cv-after clip" id="cvAfter"><div class="scene"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span></div></div>
+        <div class="cv-split" id="cvSplit"></div>
+        <div class="cv-tag b">原图</div>
+        <div class="cv-tag a">结果</div>
+        <span class="ph-tag">［ 示例图像占位 · 4000 × 2667 ］</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 右侧面板 ===== -->
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel">
+
+      <!-- 直方图 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">直方图 · RGB</span>
+          <span style="margin-left:auto;font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint)" id="clipReadout">无溢出</span></div>
+        <div class="histo" id="histo" style="height:74px;padding:0;border:1px solid var(--hairline);border-radius:var(--radius-xs);overflow:hidden"></div>
+      </div>
+
+      <!-- 白平衡 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">白平衡</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl" style="display:flex;gap:8px;align-items:center;margin-bottom:14px">
+            <button class="iconbtn" id="wbPick" title="点击画布取中性灰" style="width:38px;height:38px;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--surface-raised)"><svg class="i"><use href="#i-pick"></use></svg></button>
+            <div class="selectf" style="flex:1" id="wbPreset">自动 <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-top"><span class="ctrl-lbl">色温</span><span class="ctrl-val" data-valof="temp"></span></div>
+            <div class="slider grad" data-key="temp" data-min="-100" data-max="100" data-bip="1" style="--gradtrack:linear-gradient(90deg,#5b9fd6,#cfd6dc 50%,#f0c060)">
+              <div class="track"></div><div class="knob"></div><input type="range" min="-100" max="100" value="8" step="1"></div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-top"><span class="ctrl-lbl">色调</span><span class="ctrl-val" data-valof="tint"></span></div>
+            <div class="slider grad" data-key="tint" data-min="-100" data-max="100" data-bip="1" style="--gradtrack:linear-gradient(90deg,#5bbd6a,#d6d6d6 50%,#c264c2)">
+              <div class="track"></div><div class="knob"></div><input type="range" min="-100" max="100" value="0" step="1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 基础影调 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">基础影调</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">曝光</span><span class="ctrl-val" data-valof="exposure"></span></div>
+            <div class="slider" data-key="exposure" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="12" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">对比度</span><span class="ctrl-val" data-valof="contrast"></span></div>
+            <div class="slider" data-key="contrast" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="10" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">高光</span><span class="ctrl-val" data-valof="highlights"></span></div>
+            <div class="slider" data-key="highlights" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="-28" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">阴影</span><span class="ctrl-val" data-valof="shadows"></span></div>
+            <div class="slider" data-key="shadows" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="22" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">白色</span><span class="ctrl-val" data-valof="whites"></span></div>
+            <div class="slider" data-key="whites" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="0" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">黑色</span><span class="ctrl-val" data-valof="blacks"></span></div>
+            <div class="slider" data-key="blacks" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="-6" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 偏好 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">外观</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">清晰度</span><span class="ctrl-val" data-valof="clarity"></span></div>
+            <div class="slider" data-key="clarity" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="16" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">自然饱和度</span><span class="ctrl-val" data-valof="vibrance"></span></div>
+            <div class="slider" data-key="vibrance" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="20" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">饱和度</span><span class="ctrl-val" data-valof="saturation"></span></div>
+            <div class="slider" data-key="saturation" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="6" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 色调曲线 -->
+      <div class="sec">
+        <div class="sec-head click"><span class="sec-title">色调曲线</span><button class="sec-reset" id="curveReset" style="margin-left:auto">重置</button><svg class="i i-sm chev" style="margin-left:10px"><use href="#i-chevron-down"></use></svg></div>
+        <div class="sec-body">
+          <div class="curve-chan" id="curveChan">
+            <button data-ch="rgb" class="on">RGB</button>
+            <button data-ch="r">R</button>
+            <button data-ch="g">G</button>
+            <button data-ch="b">B</button>
+          </div>
+          <div class="curve-wrap">
+            <div class="curve-box" id="curveBox"></div>
+          </div>
+          <div style="font-size:var(--text-2xs);color:var(--text-faint);margin-top:8px;text-align:center">拖动控制点 · 点击曲线添加点 · 双击删除</div>
+        </div>
+      </div>
+
+      <!-- HSL / 颜色 -->
+      <div class="sec">
+        <div class="sec-head click"><span class="sec-title">HSL / 颜色</span><svg class="i i-sm chev" style="margin-left:auto"><use href="#i-chevron-down"></use></svg></div>
+        <div class="sec-body">
+          <div class="hsl-channels" id="hslChannels"></div>
+          <div class="hsl-readout" id="hslReadout">红色通道</div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">色相</span><span class="ctrl-val" data-valof="hsl_h"></span></div>
+            <div class="slider grad" data-key="hsl_h" data-min="-100" data-max="100" data-bip="1" id="hslH"><div class="track"></div><div class="knob"></div><input type="range" min="-100" max="100" value="0" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">饱和度</span><span class="ctrl-val" data-valof="hsl_s"></span></div>
+            <div class="slider grad" data-key="hsl_s" data-min="-100" data-max="100" data-bip="1" id="hslS"><div class="track"></div><div class="knob"></div><input type="range" min="-100" max="100" value="0" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">明度</span><span class="ctrl-val" data-valof="hsl_l"></span></div>
+            <div class="slider grad" data-key="hsl_l" data-min="-100" data-max="100" data-bip="1" id="hslL"><div class="track"></div><div class="knob"></div><input type="range" min="-100" max="100" value="0" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 细节 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">细节</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">锐化</span><span class="ctrl-val" data-valof="sharpen"></span></div>
+            <div class="slider" data-key="sharpen" data-min="0" data-max="100" data-reset="0"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="24" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">降噪</span><span class="ctrl-val" data-valof="denoise"></span></div>
+            <div class="slider" data-key="denoise" data-min="0" data-max="100" data-reset="0"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="10" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 预设 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">预设</span></div>
+        <div class="chips" data-group="cpreset">
+          <button class="chip2 on">自动</button><button class="chip2">原始</button><button class="chip2">人像</button>
+          <button class="chip2">风景</button><button class="chip2">胶片</button><button class="chip2">黑白</button>
+          <button class="chip2">青橙</button><button class="chip2">褪色</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== 底栏 ===== -->
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销 (Ctrl+Z)"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做 (Ctrl+Y)"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnReset">重置全部</button>
+    <span class="foot-hint">非破坏 · 替换显示图,原文件不动</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用</button>
+      <button class="btn-apply-more" id="btnExport" title="应用并另存为…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="color.js"></script>
+</body>
+</html>

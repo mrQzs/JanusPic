@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 编辑对话框统一模板</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<!-- 淡化的看图器背景 -->
+<div class="bg">
+  <div class="bg-menubar">
+    <div class="bg-logo"></div><div class="bg-word">JanusPic</div>
+    <div class="bg-menu"><span>文件</span><span>视图</span><span class="act">插件</span><span>设置</span><span>帮助</span></div>
+  </div>
+  <div class="bg-stage"><div class="bg-photo"></div></div>
+  <div class="bg-status"></div>
+</div>
+
+<div class="scrim"></div>
+
+<!-- ===== 统一编辑对话框 ===== -->
+<div class="dialog">
+  <div class="d-head">
+    <div class="d-icon" id="dIcon"></div>
+    <div class="d-title" id="dTitle">调色</div>
+    <div class="d-badge" id="dBadge">P13</div>
+    <div class="sp"></div>
+    <div class="d-note"><span class="dotg"></span>非破坏 · 替换显示图，原文件不动</div>
+    <button class="d-x" id="dClose"><svg class="i"><use href="#i-close"></use></svg></button>
+  </div>
+
+  <div class="d-body">
+    <div class="d-preview">
+      <div class="pv-stage">
+        <div class="pv-frame" id="pvFrame">
+          <div class="pv-img pv-before"></div>
+          <div class="pv-img pv-after clip" id="pvAfter"></div>
+          <div class="pv-wm" id="pvWm"></div>
+          <div class="pv-border" id="pvBorder"></div>
+          <div class="pv-split" id="pvSplit"></div>
+          <div class="pv-tag b">原图</div>
+          <div class="pv-tag a">结果</div>
+          <div class="pv-dim" id="pvDim"></div>
+        </div>
+      </div>
+      <div class="pv-bar">
+        <div class="pv-seg" id="cmpSeg">
+          <button data-c="before">原图</button>
+          <button data-c="compare" class="on">对比</button>
+          <button data-c="after">结果</button>
+        </div>
+        <div class="pv-zoom">
+          <button class="iconbtn" title="适应"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+          <button class="iconbtn"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+          <span class="z">86%</span>
+          <button class="iconbtn"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="d-rail"><div class="rail-scroll" id="rail"></div></div>
+  </div>
+
+  <div class="d-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销 (Ctrl+Z)"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做 (Ctrl+Y)"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnReset">重置全部</button>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用</button>
+      <button class="btn-apply-more" title="应用并另存为…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 画布圈选态（裁剪/马赛克）===== -->
+<div class="cropmode">
+  <div class="cm-top">
+    <svg class="i"><use href="#i-crop"></use></svg>
+    <span class="title">裁剪</span>
+    <span class="hint">在画布拖动选框 · Esc 取消</span>
+    <div class="ratios">
+      <button class="on">自由</button><button>1:1</button><button>4:3</button><button>16:9</button>
+    </div>
+  </div>
+  <div class="cm-stage">
+    <div class="cm-photo">
+      <div class="cm-band">
+        <div class="grid3"></div>
+        <div class="dim">2240 × 1680</div>
+        <span class="h tl"></span><span class="h tr"></span><span class="h bl"></span><span class="h br"></span>
+      </div>
+    </div>
+    <div class="urtoast" id="urtoast2"></div>
+    <div class="cm-bar">
+      <button class="iconbtn" id="cmUndo" title="撤销"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+      <button class="iconbtn" title="重做" disabled><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+      <span class="qsep"></span>
+      <button class="cm-cancel" id="cmCancel">取消</button>
+      <button class="cm-apply" id="cmApply"><svg class="i i-sm"><use href="#i-check"></use></svg>应用裁剪</button>
+    </div>
+  </div>
+</div>
+
+<!-- undo/redo toast (dialog) -->
+<div class="urtoast" id="urtoast"><svg class="i"><use href="#i-check"></use></svg><span>已应用</span></div>
+
+<!-- ===== 演示控制（右缘竖排）===== -->
+<div class="demo">
+  <div class="pip" title="演示控制 · 编辑模板"></div>
+  <div class="sep"></div>
+  <button class="pbtn on" data-p="color" title="调色 P13"><svg class="i"><use href="#i-adjust"></use></svg></button>
+  <button class="pbtn" data-p="resize" title="缩放尺寸 P12"><svg class="i"><use href="#i-resize"></use></svg></button>
+  <button class="pbtn" data-p="watermark" title="添加水印 P16"><svg class="i"><use href="#i-watermark"></use></svg></button>
+  <button class="pbtn" data-p="border" title="加边框 P18"><svg class="i"><use href="#i-border"></use></svg></button>
+  <button class="pbtn" data-p="filter" title="滤镜库 P19"><svg class="i"><use href="#i-filter"></use></svg></button>
+  <div class="sep"></div>
+  <button class="pbtn" data-p="crop" title="画布圈选态（裁剪 / 马赛克）"><svg class="i"><use href="#i-crop"></use></svg></button>
+  <div class="sep"></div>
+  <div id="segTheme">
+    <button class="pbtn on" data-t="light" title="浅色主题"><svg class="i"><use href="#i-sun"></use></svg></button>
+    <button class="pbtn" data-t="dark" title="深色主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+</div>
+
+<script src="edit.js"></script>
+</body>
+</html>

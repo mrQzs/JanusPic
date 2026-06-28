@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 设置 / 偏好</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<!-- 淡化看图器背景 -->
+<div class="bg">
+  <div class="bg-menubar">
+    <div class="bg-logo"></div><div class="bg-word">JanusPic</div>
+    <div class="bg-menu"><span>文件</span><span>视图</span><span>插件</span><span class="act">设置</span><span>帮助</span></div>
+  </div>
+  <div class="bg-stage"><div class="bg-photo"></div></div>
+  <div class="bg-status"></div>
+</div>
+<div class="scrim"></div>
+
+<!-- ===== 偏好窗 ===== -->
+<div class="pref">
+  <div class="pf-head">
+    <div class="pf-ic"><svg class="i"><use href="#i-settings"></use></svg></div>
+    <div class="pf-title">设置<span>偏好</span></div>
+    <div class="sp"></div>
+    <label class="pf-find"><svg class="i i-sm"><use href="#i-search"></use></svg>
+      <input id="prefSearch" placeholder="搜索设置项…"><kbd>Ctrl K</kbd></label>
+    <button class="pf-x"><svg class="i"><use href="#i-close"></use></svg></button>
+  </div>
+
+  <div class="pf-body">
+    <!-- 左侧导航 -->
+    <nav class="pf-nav" id="prefNav">
+      <div class="nav-cap">偏好</div>
+      <button class="navitem on" data-p="general"><svg class="i"><use href="#i-settings"></use></svg>常规</button>
+      <button class="navitem" data-p="appearance"><svg class="i"><use href="#i-sun"></use></svg>外观与主题</button>
+      <button class="navitem" data-p="assoc"><svg class="i"><use href="#i-image"></use></svg>文件关联<span class="badge" id="assocBadge">9</span></button>
+      <button class="navitem" data-p="perf"><svg class="i"><use href="#i-histogram"></use></svg>性能与缓存</button>
+      <button class="navitem" data-p="keys"><svg class="i"><use href="#i-type"></use></svg>快捷键<span class="badge">P08</span></button>
+    </nav>
+
+    <!-- 右侧内容 -->
+    <div class="pf-main" id="prefMain">
+
+      <!-- ============ 常规 ============ -->
+      <section class="panel show" data-p="general">
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-open"></use></svg>启动</div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">启动时</div><div class="ld">打开 JanusPic 后默认呈现的内容。</div></div>
+            <div class="sctrl"><div class="sselect"><select>
+              <option>恢复上次的图片</option><option>显示空白起始页</option><option>打开指定文件夹…</option>
+            </select></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">单实例运行</div><div class="ld">从资源管理器打开新图片时复用当前窗口,而非另开进程。</div></div>
+            <div class="sctrl"><div class="switch on" data-sw></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">启动时检查更新</div></div>
+            <div class="sctrl"><div class="switch on" data-sw></div></div>
+          </div>
+        </div>
+
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-next"></use></svg>浏览</div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">滚轮行为</div><div class="ld">在画布上滚动鼠标滚轮时执行的动作。</div></div>
+            <div class="sctrl"><div class="sseg" data-seg>
+              <button class="on">切换图片</button><button>缩放</button>
+            </div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">循环浏览</div><div class="ld">到达最后一张后按「下一张」回到第一张。</div></div>
+            <div class="sctrl"><div class="switch on" data-sw></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">记住每张图的缩放与旋转</div><div class="ld">在会话内为每个文件单独保留查看状态。</div></div>
+            <div class="sctrl"><div class="switch" data-sw></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">幻灯片间隔</div></div>
+            <div class="sctrl"><div class="sslider"><input type="range" min="1" max="30" value="5" data-unit=" 秒"><span class="val">5 秒</span></div></div>
+          </div>
+        </div>
+
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-folder"></use></svg>文件操作</div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">删除文件时</div></div>
+            <div class="sctrl"><div class="sseg" data-seg>
+              <button class="on">移到回收站</button><button>永久删除</button>
+            </div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">覆盖原文件前确认</div><div class="ld">编辑为非破坏式,仅在你选择「保存到原文件」时提示。</div></div>
+            <div class="sctrl"><div class="switch on" data-sw></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">界面语言</div></div>
+            <div class="sctrl"><div class="sselect"><select>
+              <option>简体中文</option><option>繁體中文</option><option>English</option><option>日本語</option>
+            </select></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 外观与主题 ============ -->
+      <section class="panel" data-p="appearance">
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-sun"></use></svg>主题</div>
+          <div class="sgroup-d">「一体两面」配色在任意主题下恒定:青为看图态,品红为编辑态。</div>
+          <div class="srow col">
+            <div class="theme-cards" id="themeCards">
+              <div class="tcard lite on" data-t="light">
+                <div class="preview"><div class="pv-bar"><span class="pv-dot c"></span><span class="pv-dot m"></span></div><div class="pv-canvas"><div class="pv-photo"></div></div></div>
+                <div class="meta"><span class="nm">浅色</span><span class="rd"></span></div>
+              </div>
+              <div class="tcard dark" data-t="dark">
+                <div class="preview"><div class="pv-bar"><span class="pv-dot c"></span><span class="pv-dot m"></span></div><div class="pv-canvas"><div class="pv-photo"></div></div></div>
+                <div class="meta"><span class="nm">深色</span><span class="rd"></span></div>
+              </div>
+              <div class="tcard auto" data-t="auto">
+                <div class="preview"><div class="pv-bar"><span class="pv-dot c"></span><span class="pv-dot m"></span></div><div class="pv-canvas"><div class="pv-photo"></div></div></div>
+                <div class="meta"><span class="nm">跟随系统</span><span class="rd"></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">品牌强调色锚点</div><div class="ld">固定的语义双色,不可更改以保持识别一致。</div></div>
+            <div class="sctrl"><div class="accent-anchor">
+              <div class="aa"><span class="sw c"></span><div class="txt"><div class="n">看图 · 青</div><div class="s">oklch .62 .115 222</div></div></div>
+              <div class="aa"><span class="sw m"></span><div class="txt"><div class="n">编辑 · 品红</div><div class="s">oklch .56 .175 352</div></div></div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-fit"></use></svg>界面</div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">界面密度</div><div class="ld">影响工具条、列表与对话框的内边距。</div></div>
+            <div class="sctrl"><div class="sseg" data-seg>
+              <button>紧凑</button><button class="on">标准</button><button>宽松</button>
+            </div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">界面字号缩放</div></div>
+            <div class="sctrl"><div class="sslider"><input type="range" min="85" max="130" step="5" value="100" data-unit="%"><span class="val">100%</span></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">缩略图栏位置</div></div>
+            <div class="sctrl"><div class="sselect"><select>
+              <option>底部</option><option>顶部</option><option>左侧</option><option>右侧</option><option>隐藏</option>
+            </select></div></div>
+          </div>
+        </div>
+
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-image"></use></svg>画布</div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">透明背景棋盘格</div><div class="ld">为含 Alpha 通道的图像显示棋盘格底纹。</div></div>
+            <div class="sctrl"><div class="switch on" data-sw></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">默认显示 HUD 信息浮层</div><div class="ld">画布左上角叠加文件名、尺寸、相机等。</div></div>
+            <div class="sctrl"><div class="switch" data-sw></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">显示底部状态栏</div></div>
+            <div class="sctrl"><div class="switch on" data-sw></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 文件关联 ============ -->
+      <section class="panel" data-p="assoc">
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-image"></use></svg>用 JanusPic 打开这些格式</div>
+          <div class="sgroup-d">勾选的格式会在系统中以 JanusPic 作为默认看图程序双击打开。</div>
+          <div class="assoc-bar">
+            <button class="minibtn" data-assoc-all="1"><svg class="i"><use href="#i-check"></use></svg>全选</button>
+            <button class="minibtn" data-assoc-all="0">全不选</button>
+            <button class="minibtn" data-assoc-common>仅常用</button>
+            <div class="sp"></div>
+            <span style="font-size:var(--text-sm);color:var(--text-faint)" id="assocCount">已选 9 / 14</span>
+          </div>
+          <div class="assoc-grid" id="assocGrid"></div>
+          <div class="assoc-note"><svg class="i"><use href="#i-alert"></use></svg>
+            <span>在 Windows 上更改默认程序需要管理员权限,确认后系统会弹出一次授权提示。RAW 与 PSD 仅做查看,不修改原文件。</span></div>
+        </div>
+        <div class="sgroup">
+          <div class="srow">
+            <div class="slabel"><div class="lt">设为系统默认看图器</div><div class="ld">将以上全部已勾选格式一次性注册到当前用户。</div></div>
+            <div class="sctrl"><button class="minibtn"><svg class="i"><use href="#i-check"></use></svg>立即设为默认</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 性能与缓存 ============ -->
+      <section class="panel" data-p="perf">
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-histogram"></use></svg>解码与加载</div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">解码线程数</div><div class="ld">并行解码线程。0 = 自动(随 CPU 核心)。当前机器 16 核。</div></div>
+            <div class="sctrl"><div class="sslider"><input type="range" min="0" max="16" value="0" data-unit="" data-auto0><span class="val">自动</span></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">预加载相邻图片</div><div class="ld">提前在后台解码前后各 N 张,翻页更顺滑。</div></div>
+            <div class="sctrl"><div class="sslider"><input type="range" min="0" max="8" value="2" data-unit=" 张"><span class="val">2 张</span></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">GPU 加速渲染</div><div class="ld">使用显卡进行缩放与滤镜预览。检测到:NVIDIA RTX。</div></div>
+            <div class="sctrl"><div class="switch on" data-sw></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">RAW 解码方式</div><div class="ld">「嵌入预览」秒开;「完整解码」画质最佳但更慢。</div></div>
+            <div class="sctrl"><div class="sseg" data-seg>
+              <button class="on">嵌入预览</button><button>完整解码</button>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-thumbnails"></use></svg>缓存</div>
+          <div class="srow col">
+            <div class="slabel" style="width:100%"><div class="lt">缩略图缓存用量</div></div>
+            <div class="usage">
+              <div class="usage-bar"><span class="u a" style="width:48%"></span><span class="u b" style="width:14%"></span></div>
+              <div class="usage-legend">
+                <span class="lg"><span class="d a"></span>缩略图 612 MB</span>
+                <span class="lg"><span class="d b"></span>预览缓存 178 MB</span>
+                <span class="lg"><span class="d free"></span>剩余 1.21 GB / 上限 2 GB</span>
+              </div>
+            </div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">缓存大小上限</div></div>
+            <div class="sctrl"><div class="sslider"><input type="range" min="256" max="8192" step="256" value="2048" data-gb><span class="val">2.0 GB</span></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">缓存位置</div></div>
+            <div class="sctrl"><div class="sfield"><input value="C:\Users\Z\AppData\Local\JanusPic\cache" readonly><button class="browse">浏览…</button></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">清除缓存</div><div class="ld">删除全部缩略图与预览缓存,下次浏览时重新生成。</div></div>
+            <div class="sctrl"><button class="minibtn danger"><svg class="i"><use href="#i-close"></use></svg>清除 790 MB</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 快捷键 ============ -->
+      <section class="panel" data-p="keys">
+        <div class="sgroup" style="padding-top:18px">
+          <div class="sc-toolbar">
+            <label class="sc-search"><svg class="i i-sm"><use href="#i-search"></use></svg><input id="keySearch" placeholder="搜索命令或按键…"></label>
+            <div class="sp"></div>
+            <div class="sselect"><select id="keyPreset">
+              <option>预设:JanusPic 默认</option><option>预设:Photoshop 风格</option><option>预设:ACDSee 风格</option>
+            </select></div>
+            <button class="minibtn" title="导入预设"><svg class="i"><use href="#i-upload"></use></svg></button>
+            <button class="minibtn" title="导出预设"><svg class="i"><use href="#i-download"></use></svg></button>
+          </div>
+          <div id="keyList"></div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <div class="pf-foot">
+    <button class="btn ghost" id="btnRestore"><svg class="i"><use href="#i-rotate-ccw"></use></svg>恢复默认</button>
+    <span class="saved" id="savedTag" style="display:none"><svg class="i"><use href="#i-check"></use></svg>已自动保存</span>
+    <div class="sp"></div>
+    <button class="btn">取消</button>
+    <button class="btn primary"><svg class="i"><use href="#i-check"></use></svg>确定</button>
+  </div>
+</div>
+
+<!-- ===== 演示控制（右缘竖排）===== -->
+<div class="demo">
+  <div class="pip" title="演示控制 · 设置 / 偏好"></div>
+  <div class="sep"></div>
+  <button class="pbtn on" data-p="general" title="常规"><svg class="i"><use href="#i-settings"></use></svg></button>
+  <button class="pbtn" data-p="appearance" title="外观与主题"><svg class="i"><use href="#i-sun"></use></svg></button>
+  <button class="pbtn" data-p="assoc" title="文件关联"><svg class="i"><use href="#i-image"></use></svg></button>
+  <button class="pbtn" data-p="perf" title="性能与缓存"><svg class="i"><use href="#i-histogram"></use></svg></button>
+  <button class="pbtn" data-p="keys" title="快捷键"><svg class="i"><use href="#i-type"></use></svg></button>
+  <div class="sep"></div>
+  <div id="segTheme">
+    <button class="pbtn on" data-t="light" title="浅色主题"><svg class="i"><use href="#i-sun"></use></svg></button>
+    <button class="pbtn" data-t="dark" title="深色主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+</div>
+
+<script src="settings.js"></script>
+</body>
+</html>

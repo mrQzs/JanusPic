@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 水印 P16</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="水印 P16">
+
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 滤镜库.html"><svg class="i"><use href="#i-filter"></use></svg><span class="tip">滤镜库<b>P19</b></span></a>
+    <a class="dock-btn" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn on" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-watermark"></use></svg></div>
+      <div class="ws-name">水印</div>
+      <div class="ws-badge">P16</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="cmp-seg" id="cmpSeg">
+        <button data-c="before">原图</button>
+        <button data-c="compare" class="on">对比</button>
+        <button data-c="after">结果</button>
+      </div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <div class="cv-before"><div class="scene"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:71%;height:16%"></span></div></div>
+        <div class="cv-after clip" id="cvAfter"><div class="scene"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:71%;height:16%"></span></div>
+          <div id="wmLayer" style="position:absolute;inset:0;z-index:4;pointer-events:none"></div>
+        </div>
+        <div class="cv-split" id="cvSplit"></div>
+        <div class="cv-tag b">原图</div>
+        <div class="cv-tag a">结果</div>
+        <span class="ph-tag">［ 示例图像占位 · 4000 × 2667 ］</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel" style="padding-left:16px;padding-right:16px">
+
+      <!-- 类型 -->
+      <div class="seg2" style="display:flex;gap:4px;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px;margin:14px 0 4px" id="wmType">
+        <button class="on" data-t="text" style="flex:1;border:0;background:transparent;padding:7px;border-radius:var(--radius-xs);font-size:var(--text-sm);color:var(--text-muted);display:flex;align-items:center;justify-content:center;gap:6px"><svg class="i i-sm"><use href="#i-type"></use></svg>文字</button>
+        <button data-t="logo" style="flex:1;border:0;background:transparent;padding:7px;border-radius:var(--radius-xs);font-size:var(--text-sm);color:var(--text-muted);display:flex;align-items:center;justify-content:center;gap:6px"><svg class="i i-sm"><use href="#i-image"></use></svg>Logo</button>
+      </div>
+
+      <!-- 文字组 -->
+      <div class="sec" id="textGroup">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">水印文字</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <input class="text-input" id="wmText" value="© JanusPic · 2026" style="margin-bottom:10px">
+          <div class="selectf" id="wmFont" style="margin-bottom:10px">Space Grotesk <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span style="font-size:var(--text-sm);color:var(--text-muted)">颜色</span>
+            <div style="display:flex;gap:6px" id="wmColors">
+              <span class="sw on" data-c="#ffffff" style="width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1px var(--hairline-strong);cursor:pointer"></span>
+              <span class="sw" data-c="#111111" style="width:24px;height:24px;border-radius:50%;background:#111;cursor:pointer"></span>
+              <span class="sw" data-c="#e0457b" style="width:24px;height:24px;border-radius:50%;background:#e0457b;cursor:pointer"></span>
+              <span class="sw" data-c="#19b3c4" style="width:24px;height:24px;border-radius:50%;background:#19b3c4;cursor:pointer"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Logo组 -->
+      <div class="sec" id="logoGroup" style="display:none">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">Logo 图像</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div style="display:flex;align-items:center;gap:10px;padding:14px 12px;border:1px dashed var(--hairline-strong);border-radius:var(--radius-sm);color:var(--text-muted);font-size:var(--text-sm)">
+            <svg class="i"><use href="#i-upload"></use></svg>
+            <div><div>导入 PNG / SVG Logo</div><div style="font-size:var(--text-2xs);color:var(--text-faint);margin-top:1px">建议透明背景</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 位置 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">位置</span><span style="margin-left:auto;font-size:var(--text-2xs);color:var(--text-faint)" id="posLabel">右下</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div id="anchorGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;aspect-ratio:3/2;margin-bottom:12px"></div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:var(--text-sm);color:var(--text-muted);cursor:pointer">
+            <span class="tog" id="tileTog" style="width:34px;height:20px;border-radius:10px;background:var(--surface-active);position:relative;transition:background .15s;flex:none"><span style="position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:var(--shadow-1);transition:left .15s"></span></span>
+            平铺水印(防裁切)
+          </label>
+        </div>
+      </div>
+
+      <!-- 外观 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">外观</span></div>
+        <div class="sec-body" style="padding-left:0;padding-right:0">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">大小</span><span class="ctrl-val" data-valof="size"></span></div>
+            <div class="slider" data-key="size" data-min="2" data-max="20" data-reset="6"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="2" max="20" value="6" step="0.5"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">不透明度</span><span class="ctrl-val" data-valof="opacity"></span></div>
+            <div class="slider" data-key="opacity" data-min="0" data-max="100" data-reset="70"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="70" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">旋转</span><span class="ctrl-val" data-valof="rotate"></span></div>
+            <div class="slider" data-key="rotate" data-min="-90" data-max="90" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-90" max="90" value="0" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">边距</span><span class="ctrl-val" data-valof="margin"></span></div>
+            <div class="slider" data-key="margin" data-min="0" data-max="12" data-reset="4"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="12" value="4" step="0.5"></div></div>
+        </div>
+      </div>
+
+      <!-- 效果 -->
+      <div class="sec">
+        <div class="sec-head" style="padding-left:0"><span class="sec-title">效果</span></div>
+        <div class="chips" data-group="shadow" style="padding-left:0">
+          <button class="chip2 on">无</button><button class="chip2">阴影</button><button class="chip2">描边</button><button class="chip2">底板</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnReset">重置</button>
+    <span class="foot-hint">可拖动画布上的水印微调位置</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用</button>
+      <button class="btn-apply-more" id="btnExport" title="批量加水印…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="watermark.js"></script>
+</body>
+</html>

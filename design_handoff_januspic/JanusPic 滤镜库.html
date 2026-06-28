@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 滤镜库 P19</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="滤镜库 P19">
+
+  <!-- ===== 左侧插件坞 ===== -->
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn on" href="JanusPic 滤镜库.html"><svg class="i"><use href="#i-filter"></use></svg><span class="tip">滤镜库<b>P19</b></span></a>
+    <a class="dock-btn" href="JanusPic 裁剪旋转.html"><svg class="i"><use href="#i-crop"></use></svg><span class="tip">裁剪 / 旋转<b>P11</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <a class="dock-btn" href="JanusPic 马赛克.html"><svg class="i"><use href="#i-mosaic"></use></svg><span class="tip">马赛克<b>P17</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <!-- ===== 顶栏 ===== -->
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-filter"></use></svg></div>
+      <div class="ws-name">滤镜库</div>
+      <div class="ws-badge">P19</div>
+      <div class="ws-file">harbour_sunrise_07.jpg</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="cmp-seg" id="cmpSeg">
+        <button data-c="before">原图</button>
+        <button data-c="compare" class="on">对比</button>
+        <button data-c="after">结果</button>
+      </div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 画布 ===== -->
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <div class="cv-before"><div class="scene" id="sceneB"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span></div></div>
+        <div class="cv-after clip" id="cvAfter"><div class="scene" id="sceneA"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span></div>
+          <div class="grain" id="grain"></div></div>
+        <div class="cv-split" id="cvSplit"></div>
+        <div class="cv-tag b">原图</div>
+        <div class="cv-tag a" id="afterTag">CLARENDON</div>
+        <span class="ph-tag">［ 示例图像占位 · 4000 × 2667 ］</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 右侧面板 ===== -->
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel" style="padding-left:16px;padding-right:16px">
+
+      <div style="display:flex;align-items:center;gap:8px;padding:14px 0 12px">
+        <div class="searchf" style="flex:1;display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--surface-sunken);color:var(--text-faint)">
+          <svg class="i i-sm"><use href="#i-search"></use></svg><span style="font-size:var(--text-sm)">搜索滤镜…</span>
+        </div>
+        <button class="iconbtn" id="favFilter" title="只看收藏" style="border:1px solid var(--hairline);border-radius:var(--radius-sm)"><svg class="i i-sm"><use href="#i-favorite"></use></svg></button>
+      </div>
+
+      <div class="lab-cat" id="labCat">
+        <button class="on" data-cat="全部">全部</button>
+        <button data-cat="经典">经典</button>
+        <button data-cat="胶片">胶片</button>
+        <button data-cat="黑白">黑白</button>
+        <button data-cat="电影">电影</button>
+        <button data-cat="LUT">LUT</button>
+      </div>
+
+      <div class="lab-grid" id="labGrid"></div>
+
+      <!-- 强度 + 颗粒 -->
+      <div class="sec" style="margin-top:6px">
+        <div class="sec-head"><span class="sec-title">滤镜参数</span><span class="badge-mini" id="curName">CLARENDON</span></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">强度</span><span class="ctrl-val" data-valof="strength"></span></div>
+            <div class="slider" data-key="strength" data-min="0" data-max="100" data-reset="100"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="80" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">颗粒</span><span class="ctrl-val" data-valof="grain"></span></div>
+            <div class="slider" data-key="grain" data-min="0" data-max="100" data-reset="0"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="18" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">暗角</span><span class="ctrl-val" data-valof="vignette"></span></div>
+            <div class="slider" data-key="vignette" data-min="0" data-max="100" data-reset="0"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="24" step="1"></div></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">LUT 文件</span></div>
+        <div class="sec-body">
+          <div style="display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px dashed var(--hairline-strong);border-radius:var(--radius-sm);color:var(--text-muted);font-size:var(--text-sm)">
+            <svg class="i"><use href="#i-upload"></use></svg>
+            <div><div>导入 .cube / .3dl LUT</div><div style="font-size:var(--text-2xs);color:var(--text-faint);margin-top:1px">拖拽文件到此或点击浏览</div></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== 底栏 ===== -->
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销 (Ctrl+Z)"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做 (Ctrl+Y)"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <span class="foot-hint" style="margin-left:6px">实时预览 · 36 款滤镜 + 自定义 LUT</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-check"></use></svg>应用</button>
+      <button class="btn-apply-more" id="btnExport" title="应用并另存为…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="filters.js"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+/* ============================================================
+   JanusPic · 格式转换 / RAW 冲洗 P22 — 专属样式
+   复用 tokens / edit / plugins kit。新增:相机铭牌 / 直方图溢出灯 /
+   下拉菜单 / 输出格式与体积估算。
+   ============================================================ */
+
+/* 直方图溢出指示灯 */
+.clip-dots { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.clip-dot { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono);
+  font-size: var(--text-2xs); color: var(--text-faint); }
+.clip-dot i { width: 8px; height: 8px; border-radius: 2px; background: var(--surface-active);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong); display: inline-block; }
+.clip-dot.on.sh i { background: #3b6fe0; box-shadow: none; }
+.clip-dot.on.hi i { background: #e8483c; box-shadow: none; }
+.clip-dot.on { color: var(--text); }
+
+/* RAW 相机铭牌 */
+.raw-meta { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 5px 10px; font-family: var(--font-mono);
+  font-size: var(--text-2xs); color: var(--text-muted); }
+.raw-meta .rawb { font-weight: 600; color: var(--accent-2); background: var(--accent-2-soft);
+  border: 1px solid var(--accent-2-line); border-radius: var(--radius-xs); padding: 0 5px; }
+.raw-meta span.dim { color: var(--text-faint); }
+
+/* selectf 下拉菜单 */
+.selectf { cursor: pointer; }
+.selectf.open { border-color: var(--accent-2); }
+.rawmenu { position: fixed; z-index: 250; background: var(--surface-raised); border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm); box-shadow: var(--shadow-3); padding: 5px; min-width: 160px; display: none; }
+.rawmenu.show { display: block; }
+.rawmenu .mi { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--radius-xs);
+  font-size: var(--text-base); white-space: nowrap; color: var(--text); }
+.rawmenu .mi small { margin-left: auto; color: var(--text-faint); font-family: var(--font-mono); font-size: var(--text-2xs); }
+.rawmenu .mi:hover { background: var(--accent-2-soft); color: var(--accent-2); }
+.rawmenu .mi.on { color: var(--accent-2); }
+.rawmenu .mi.on small { color: var(--accent-2); }
+
+/* 输出体积估算行 */
+.out-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-family: var(--font-mono); font-size: var(--text-xs); margin-top: 2px; }
+.out-summary .src { color: var(--text-faint); white-space: nowrap; }
+.out-summary .arrow { color: var(--text-faint); }
+.out-summary .dst { color: var(--accent-2); font-weight: var(--weight-medium); white-space: nowrap; }
+.out-est { display: flex; align-items: baseline; gap: 6px; margin-top: 8px; }
+.out-est .lbl { font-size: var(--text-2xs); color: var(--text-faint); text-transform: uppercase; letter-spacing: .06em; }
+.out-est .val { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--text); }
+
+/* 镜头校正小开关行复用 togglerow,补间距 */
+.lenstoggle + .lenstoggle { border-top: 1px solid var(--hairline); }
+.lenstoggle { display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+.lenstoggle .tlbl { font-size: var(--text-base); white-space: nowrap; }
+.lenstoggle .tsub { font-size: var(--text-2xs); color: var(--text-faint); margin-top: 2px; }
+.lenstoggle .sp { flex: 1; }

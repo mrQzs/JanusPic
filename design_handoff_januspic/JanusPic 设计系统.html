@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 设计系统与 Tokens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--font-ui); color: var(--text); background: var(--stage-edge);
+  font-size: var(--text-md); line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+}
+.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; display: block; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 40px; }
+
+/* ---- top bar ---- */
+.top { position: sticky; top: 0; z-index: 50; background: var(--surface);
+  border-bottom: 1px solid var(--hairline); }
+.top .wrap { display: flex; align-items: center; gap: 16px; height: 64px; }
+.logo { width: 30px; height: 30px; border-radius: 50%; position: relative; flex: none;
+  background: linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 1px),
+    var(--surface) calc(50% - 1px) calc(50% + 1px), var(--janus-magenta) calc(50% + 1px) 100%);
+  box-shadow: inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12); }
+.logo::after { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: var(--surface);
+  box-shadow: inset 0 0 0 1px oklch(0.5 0.02 250 / 0.10); }
+.logo::before { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; border-radius: 50%;
+  transform: translate(-50%,-50%); z-index: 1;
+  background: linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%); }
+.top .name { font-weight: var(--weight-semibold); font-size: 17px; white-space: nowrap; }
+.top .name span { color: var(--text-faint); font-weight: var(--weight-regular); margin-left: 8px; font-size: 14px; }
+.top .sp { flex: 1; }
+.tbtn { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; cursor: pointer;
+  border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--surface-raised);
+  color: var(--text-muted); font-family: inherit; font-size: var(--text-base); }
+.tbtn:hover { background: var(--surface-hover); color: var(--text); }
+.tbtn .i { width: 16px; height: 16px; }
+a.tbtn { text-decoration: none; }
+
+/* ---- sections ---- */
+section { padding: 64px 0 8px; }
+.eyebrow { font-size: var(--text-xs); letter-spacing: .18em; text-transform: uppercase;
+  color: var(--accent); font-weight: var(--weight-semibold); margin: 0 0 10px; }
+h2 { font-size: var(--text-3xl); font-weight: var(--weight-semibold); margin: 0 0 12px; letter-spacing: -0.01em; }
+.lede { font-size: var(--text-lg); color: var(--text-muted); margin: 0 0 36px; max-width: 64ch; }
+h3 { font-size: var(--text-lg); font-weight: var(--weight-semibold); margin: 40px 0 16px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
+.muted { color: var(--text-muted); }
+.mono { font-family: var(--font-mono); }
+
+/* ---- hero brand ---- */
+.hero { display: grid; grid-template-columns: 280px 1fr; gap: 48px; align-items: center;
+  padding: 56px 0 24px; }
+.markbox { aspect-ratio: 1; border-radius: var(--radius-xl); display: grid; place-items: center;
+  background: var(--surface); border: 1px solid var(--hairline); box-shadow: var(--shadow-2); position: relative; overflow: hidden; }
+.markbox::before { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%); opacity: .05; }
+.bigmark { width: 132px; height: 132px; border-radius: 50%; position: relative;
+  background: linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 1.6px),
+    var(--surface) calc(50% - 1.6px) calc(50% + 1.6px), var(--janus-magenta) calc(50% + 1.6px) 100%);
+  box-shadow: var(--shadow-2), inset 0 0 0 1px oklch(0.5 0.02 250 / 0.10); }
+.bigmark::after { content: ""; position: absolute; inset: 34px; border-radius: 50%; background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px oklch(0.5 0.02 250 / 0.10); }
+.bigmark::before { content: ""; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; border-radius: 50%;
+  transform: translate(-50%,-50%); z-index: 1;
+  background: linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%); }
+.faces { display: flex; gap: 16px; margin-top: 24px; }
+.face { flex: 1; border: 1px solid var(--hairline); border-radius: var(--radius-md); padding: 16px 18px; background: var(--surface); }
+.face .ftag { display: flex; align-items: center; gap: 8px; font-weight: var(--weight-semibold); margin-bottom: 6px; }
+.face .ftag .d { width: 11px; height: 11px; border-radius: 3px; }
+.face .fdesc { font-size: var(--text-base); color: var(--text-muted); }
+
+/* ---- swatches ---- */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.sw { border: 1px solid var(--hairline); border-radius: var(--radius-md); overflow: hidden; background: var(--surface); }
+.sw .chip { height: 76px; border-bottom: 1px solid var(--hairline); }
+.sw .meta { padding: 9px 11px; }
+.sw .vn { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.sw .vv { font-size: var(--text-xs); color: var(--text-faint); font-family: var(--font-mono); margin-top: 2px; word-break: break-all; }
+.themecol { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.themecol h4 { font-size: var(--text-md); margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+.themecol h4 .i { width: 17px; height: 17px; color: var(--text-faint); }
+.panelL { background: oklch(0.97 0.003 240); border: 1px solid oklch(0.90 0.004 240); border-radius: var(--radius-lg); padding: 20px; }
+.panelD { background: oklch(0.18 0.006 250); border: 1px solid oklch(0.30 0.008 250); border-radius: var(--radius-lg); padding: 20px; }
+.panelD .sw { background: oklch(0.215 0.007 250); border-color: oklch(0.30 0.008 250); }
+.panelD .sw .chip { border-color: oklch(0.30 0.008 250); }
+.panelD .vn { color: oklch(0.93 0.004 250); }
+.panelD .vv { color: oklch(0.60 0.008 250); }
+
+/* ---- type ---- */
+.typerow { display: flex; align-items: baseline; gap: 24px; padding: 14px 0; border-bottom: 1px solid var(--hairline); }
+.typerow .tk { width: 120px; flex: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-faint); }
+.typerow .ts { flex: none; width: 70px; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-faint); }
+.typerow .sample { flex: 1; }
+.font-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; }
+.font-card { border: 1px solid var(--hairline); border-radius: var(--radius-md); padding: 22px; background: var(--surface); }
+.font-card .glyphs { font-size: 38px; font-weight: var(--weight-medium); letter-spacing: .01em; }
+.font-card .fname { font-size: var(--text-base); color: var(--text-muted); margin-top: 14px; }
+.font-card .fname b { color: var(--text); font-weight: var(--weight-semibold); }
+
+/* ---- scale chips (spacing/radius) ---- */
+.scalegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px,1fr)); gap: 12px; }
+.scale { border: 1px solid var(--hairline); border-radius: var(--radius-md); padding: 14px; background: var(--surface); }
+.scale .bar { background: var(--accent-soft); border: 1px solid var(--accent-line); height: 26px; border-radius: 3px; }
+.scale .rc { background: var(--accent-soft); border: 1.5px solid var(--accent); width: 46px; height: 46px; }
+.scale .lab { font-size: var(--text-sm); margin-top: 12px; font-weight: var(--weight-medium); }
+.scale .val { font-size: var(--text-xs); color: var(--text-faint); font-family: var(--font-mono); }
+
+/* ---- shadows ---- */
+.shadowgrid { display: grid; grid-template-columns: repeat(4,1fr); gap: 18px; }
+.shadowcard { height: 100px; border-radius: var(--radius-md); background: var(--surface-raised);
+  display: grid; place-items: end center; padding-bottom: 12px; font-size: var(--text-xs); color: var(--text-faint); font-family: var(--font-mono); }
+
+/* ---- icons ---- */
+.icongrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px,1fr)); gap: 10px; }
+.iconcell { border: 1px solid var(--hairline); border-radius: var(--radius-md); padding: 16px 8px 10px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; background: var(--surface); }
+.iconcell .i { width: 26px; height: 26px; color: var(--text); }
+.iconcell .il { font-size: var(--text-xs); color: var(--text-muted); }
+.iconcell .ik { font-size: var(--text-2xs); color: var(--text-faint); font-family: var(--font-mono); }
+
+/* ---- components ---- */
+.compgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.comp { border: 1px solid var(--hairline); border-radius: var(--radius-lg); padding: 22px; background: var(--surface); }
+.comp h4 { margin: 0 0 16px; font-size: var(--text-base); color: var(--text-faint);
+  text-transform: uppercase; letter-spacing: .1em; font-weight: var(--weight-semibold); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 16px; border-radius: var(--radius-sm);
+  font-family: inherit; font-size: var(--text-base); font-weight: var(--weight-medium); border: 1px solid transparent; cursor: pointer; }
+.btn .i { width: 16px; height: 16px; }
+.btn-primary { background: var(--accent); color: var(--text-on-accent); }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-secondary { background: var(--surface-raised); color: var(--text); border-color: var(--hairline-strong); }
+.btn-secondary:hover { background: var(--surface-hover); }
+.btn-ghost { background: transparent; color: var(--accent); }
+.btn-ghost:hover { background: var(--accent-soft); }
+.btn-edit { background: var(--accent-2); color: #fff; }
+.field2 { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; background: var(--surface-raised);
+  border: 1px solid var(--hairline); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-base); }
+.field2.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); color: var(--text); }
+.field2 .i { width: 15px; height: 15px; }
+.seg2 { display: inline-flex; background: var(--surface-sunken); border: 1px solid var(--hairline); border-radius: var(--radius-sm); padding: 3px; gap: 3px; }
+.seg2 button { border: 0; background: transparent; padding: 5px 13px; border-radius: var(--radius-xs); font-family: inherit;
+  font-size: var(--text-sm); color: var(--text-muted); cursor: pointer; }
+.seg2 button.on { background: var(--accent); color: var(--text-on-accent); }
+.chk2 { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-base); }
+.chk2 .box { width: 18px; height: 18px; border-radius: var(--radius-xs); background: var(--accent); display: grid; place-items: center; color: var(--text-on-accent); }
+.chk2 .box .i { width: 13px; height: 13px; stroke-width: 2.6; }
+.badge2 { font-size: var(--text-xs); padding: 2px 9px; border-radius: var(--radius-pill); font-weight: var(--weight-medium); }
+.badge-cyan { background: var(--accent-soft); color: var(--accent); }
+.badge-mag { background: var(--accent-2-soft); color: var(--accent-2); }
+.menurow2 { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); font-size: var(--text-base); white-space: nowrap; }
+.menurow2:hover { background: var(--accent-soft); color: var(--accent); }
+.menurow2 .i { width: 16px; height: 16px; color: var(--text-faint); }
+.menurow2:hover .i { color: var(--accent); }
+.menurow2 .k { margin-left: auto; font-size: var(--text-xs); color: var(--text-faint); font-family: var(--font-mono); }
+.hudchip { display: inline-block; background: var(--hud-bg); color: var(--hud-text); border: 1px solid var(--hud-hairline);
+  border-radius: var(--radius-md); padding: 12px 14px; font-variant-numeric: tabular-nums; }
+.hudchip .hn { font-size: var(--text-base); margin-bottom: 6px; display: flex; gap: 7px; align-items: center; }
+.hudchip .hn .d { width: 6px; height: 6px; border-radius: 50%; background: var(--janus-cyan); }
+.hudchip .hr { display: flex; justify-content: space-between; gap: 22px; font-size: var(--text-xs); color: var(--hud-muted); line-height: 1.7; }
+.hudchip .hr b { color: var(--hud-text); font-weight: var(--weight-medium); }
+
+footer { padding: 64px 0 80px; color: var(--text-faint); font-size: var(--text-sm); }
+.notebox { border: 1px solid var(--accent-2-line); background: var(--accent-2-soft); border-radius: var(--radius-md);
+  padding: 16px 20px; margin-top: 16px; font-size: var(--text-base); color: var(--text); }
+.notebox b { color: var(--accent-2); }
+@media (max-width: 860px) { .hero, .themecol, .compgrid, .font-cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="top">
+  <div class="wrap">
+    <div class="logo"></div>
+    <div class="name">JanusPic <span>设计系统 · Design Tokens</span></div>
+    <div class="sp"></div>
+    <a class="tbtn" href="JanusPic 主界面.html"><svg class="i"><use href="#i-grid"></use></svg>主看图界面</a>
+    <button class="tbtn" id="themeBtn"><svg class="i"><use href="#i-moon"></use></svg><span id="themeLbl">深色预览</span></button>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="markbox"><div class="bigmark"></div></div>
+    <div>
+      <p class="eyebrow">Brand · 一体两面</p>
+      <h2 style="font-size:var(--text-4xl)">Janus 双面神</h2>
+      <p class="lede" style="margin-bottom:0">极简看图内核 + 渐进式插件生态。标记取「镜头光圈」劈为左右镜像两半——同一只眼睛的两面：左为<b style="color:var(--accent)">看图态</b>，右为<b style="color:var(--accent-2)">编辑/工作台态</b>。克制、对称、可在 16px 下清晰辨识。</p>
+      <div class="faces">
+        <div class="face">
+          <div class="ftag"><span class="d" style="background:var(--janus-cyan)"></span>看图态 · 青</div>
+          <div class="fdesc">默认、平静、为「看」优化。主交互色：选中、激活、聚焦。</div>
+        </div>
+        <div class="face">
+          <div class="ftag"><span class="d" style="background:var(--janus-magenta)"></span>编辑态 · 品红</div>
+          <div class="fdesc">能力按需浮现。次强调色：编辑/工作台、插件徽标、破坏性提示。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- COLORS -->
+  <section>
+    <p class="eyebrow">Color</p>
+    <h2>色彩 Tokens</h2>
+    <p class="lede">浅色优先、深色护眼，两套主题共用同一语义层。下列为可直接映射到 QPalette / QSS 变量的语义令牌。</p>
+
+    <h3>品牌双主色（跨主题恒定）</h3>
+    <div class="swatches" id="brandSw"></div>
+
+    <h3>语义调色板 · 浅 / 深</h3>
+    <div class="themecol">
+      <div>
+        <h4><svg class="i"><use href="#i-sun"></use></svg>浅色主题（默认）</h4>
+        <div class="panelL"><div class="swatches" id="lightSw"></div></div>
+      </div>
+      <div>
+        <h4><svg class="i"><use href="#i-moon"></use></svg>深色主题</h4>
+        <div class="panelD"><div class="swatches" id="darkSw"></div></div>
+      </div>
+    </div>
+    <div class="notebox"><b>取色逻辑</b> ｜ 中性色一律低饱和（白/黑 chroma ≤ 0.01），仅品牌青/品红承载彩度；强调色在两套主题各自取最佳对比的明度，色相恒定。</div>
+  </section>
+
+  <!-- TYPE -->
+  <section>
+    <p class="eyebrow">Type</p>
+    <h2>字体与字阶</h2>
+    <p class="lede">几何无衬线承载品牌与数字，思源黑体承载中文正文；通过 font-family 回退实现中英混排，长度差异留弹性。</p>
+    <div class="font-cards">
+      <div class="font-card">
+        <div class="glyphs" style="font-family:'Space Grotesk'">Aa Gg 0123 ƒ8</div>
+        <div class="fname"><b>Space Grotesk</b> · 拉丁 / 数字 / 品牌 — 几何、等宽数字、克制的设计师气质</div>
+      </div>
+      <div class="font-card">
+        <div class="glyphs" style="font-family:'Noto Sans SC'">看图 编辑 工作台</div>
+        <div class="fname"><b>思源黑体 Noto Sans SC</b> · 中文 UI 与正文 — 清晰、屏显友好</div>
+      </div>
+    </div>
+    <div id="typeScale"></div>
+  </section>
+
+  <!-- SPACING / RADIUS -->
+  <section>
+    <p class="eyebrow">Space &amp; Shape</p>
+    <h2>间距 · 圆角 · 描边 · 阴影</h2>
+    <p class="lede">4pt 间距栅格；圆角分级以适配 Qt QSS 的 border-radius 能力；阴影在 Qt 中需自绘，此处示意层级。</p>
+    <h3>间距 Spacing（4pt 基准）</h3>
+    <div class="scalegrid" id="spaceScale"></div>
+    <h3>圆角 Radius</h3>
+    <div class="scalegrid" id="radiusScale"></div>
+    <h3>阴影 Elevation</h3>
+    <div class="shadowgrid">
+      <div class="shadowcard" style="box-shadow:var(--shadow-1)">shadow-1</div>
+      <div class="shadowcard" style="box-shadow:var(--shadow-2)">shadow-2</div>
+      <div class="shadowcard" style="box-shadow:var(--shadow-3)">shadow-3</div>
+      <div class="shadowcard" style="box-shadow:var(--shadow-overlay)">overlay</div>
+    </div>
+  </section>
+
+  <!-- ICONS -->
+  <section>
+    <p class="eyebrow">Iconography</p>
+    <h2>图标体系</h2>
+    <p class="lede">24px 网格 · 2px 中粗描边 · 圆角端点 · currentColor 单色。矢量优先以适配高 DPI；高频动作图标与主界面菜单栏、状态栏、叠加层共用。</p>
+    <div class="icongrid" id="iconGrid"></div>
+  </section>
+
+  <!-- COMPONENTS -->
+  <section>
+    <p class="eyebrow">Components</p>
+    <h2>组件样式</h2>
+    <p class="lede">由 tokens 派生的基础控件——按钮、输入、分段、勾选、菜单行、徽标与画布 HUD。编辑类（品红）与看图类（青）通过强调色区分语义。</p>
+    <div class="compgrid">
+      <div class="comp">
+        <h4>按钮 Buttons</h4>
+        <div class="row" style="margin-bottom:12px">
+          <button class="btn btn-primary"><svg class="i"><use href="#i-open"></use></svg>打开</button>
+          <button class="btn btn-secondary">取消</button>
+          <button class="btn btn-ghost">应用</button>
+        </div>
+        <div class="row">
+          <button class="btn btn-edit"><svg class="i"><use href="#i-adjust"></use></svg>调色</button>
+          <span class="badge2 badge-cyan">看图态</span>
+          <span class="badge2 badge-mag">编辑态 · P13</span>
+        </div>
+      </div>
+      <div class="comp">
+        <h4>输入 / 分段 / 勾选</h4>
+        <div class="row" style="margin-bottom:12px">
+          <div class="field2 focus"><svg class="i"><use href="#i-search"></use></svg>harbour</div>
+          <div class="seg2"><button class="on">子串</button><button>通配</button><button>正则</button></div>
+        </div>
+        <div class="row">
+          <label class="chk2"><span class="box"><svg class="i"><use href="#i-check"></use></svg></span>降序</label>
+          <label class="chk2" style="color:var(--text-muted)"><span class="box" style="background:transparent;border:1.5px solid var(--hairline-strong)"></span>仅收藏</label>
+        </div>
+      </div>
+      <div class="comp">
+        <h4>菜单行 Menu rows</h4>
+        <div class="menurow2"><svg class="i"><use href="#i-fit"></use></svg>适应窗口<span class="k">Ctrl+0</span></div>
+        <div class="menurow2"><svg class="i"><use href="#i-watermark"></use></svg>添加水印…<span class="badge2 badge-mag" style="margin-left:auto">P16</span></div>
+        <div class="menurow2"><svg class="i"><use href="#i-favorite"></use></svg>收藏 / 收藏夹…<span class="k">F</span></div>
+      </div>
+      <div class="comp">
+        <h4>画布 HUD 叠加层</h4>
+        <div class="hudchip">
+          <div class="hn"><span class="d"></span>harbour_sunrise_07.jpg</div>
+          <div class="hr"><span>尺寸</span><b>4000 × 2667</b></div>
+          <div class="hr"><span>缩放</span><b>64%</b></div>
+          <div class="hr"><span>曝光</span><b>1/250 · ƒ8 · ISO100</b></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    JanusPic · 设计系统 v1 — 垂直切片：主题皮肤（Tokens + 浅/深主题）+ 主看图界面。
+    后续轮次：插件命令 IA（命令面板 / 分组工具栏）、编辑对话框统一规范、属性 / 历史 / 调色 / 滤镜库等高保真界面。
+  </footer>
+</div>
+
+<script>
+(function(){
+  function sw(name, val, host){
+    const el = document.createElement('div');
+    el.className = 'sw';
+    el.innerHTML = `<div class="chip" style="background:${val}"></div><div class="meta"><div class="vn">${name}</div><div class="vv">${val}</div></div>`;
+    host.appendChild(el);
+  }
+  const brand = [['--janus-cyan','oklch(0.66 0.115 220)'],['--janus-magenta','oklch(0.60 0.180 352)']];
+  brand.forEach(([n,v])=>sw(n,v,document.getElementById('brandSw')));
+
+  const light = [
+    ['stage','oklch(0.925 0.004 240)'],['surface','oklch(0.992 0.002 240)'],['surface-sunken','oklch(0.965 0.003 240)'],
+    ['hairline','oklch(0.90 0.004 240)'],['text','oklch(0.28 0.012 250)'],['text-muted','oklch(0.50 0.010 250)'],
+    ['text-faint','oklch(0.64 0.008 250)'],['accent','oklch(0.62 0.115 222)'],['accent-soft','oklch(0.93 0.035 220)'],
+    ['accent-2','oklch(0.56 0.175 352)'],['success','oklch(0.60 0.13 155)'],['danger','oklch(0.58 0.18 25)']
+  ];
+  light.forEach(([n,v])=>sw(n,v,document.getElementById('lightSw')));
+
+  const dark = [
+    ['stage','oklch(0.155 0.006 250)'],['surface','oklch(0.215 0.007 250)'],['surface-sunken','oklch(0.185 0.006 250)'],
+    ['hairline','oklch(0.30 0.008 250)'],['text','oklch(0.93 0.004 250)'],['text-muted','oklch(0.70 0.008 250)'],
+    ['text-faint','oklch(0.55 0.008 250)'],['accent','oklch(0.74 0.115 220)'],['accent-soft','oklch(0.30 0.05 220)'],
+    ['accent-2','oklch(0.70 0.165 352)'],['success','oklch(0.72 0.13 155)'],['danger','oklch(0.68 0.17 25)']
+  ];
+  dark.forEach(([n,v])=>sw(n,v,document.getElementById('darkSw')));
+
+  // type scale
+  const ts = [['--text-4xl','46','看图，安静。 Quiet by default'],['--text-3xl','34','一体两面 Two faces'],
+    ['--text-2xl','26','主看图界面 Main viewer'],['--text-xl','20','缩略图与属性'],['--text-lg','16','区段标题 Section'],
+    ['--text-md','14','正文 Body · 4000 × 2667 · sRGB'],['--text-base','13','UI 默认 · 菜单 / 状态栏'],
+    ['--text-sm','12','次要信息 Secondary'],['--text-xs','11','元数据 Meta · #4A8AA2']];
+  const th = document.getElementById('typeScale');
+  ts.forEach(([k,px,sample])=>{
+    const r = document.createElement('div'); r.className='typerow';
+    r.innerHTML = `<div class="tk">${k}</div><div class="ts">${px}px</div><div class="sample" style="font-size:${px}px">${sample}</div>`;
+    th.appendChild(r);
+  });
+
+  // spacing
+  const sp = [['1','4'],['2','8'],['3','12'],['4','16'],['5','24'],['6','32'],['7','48'],['8','64']];
+  const sph = document.getElementById('spaceScale');
+  sp.forEach(([n,px])=>{ const c=document.createElement('div'); c.className='scale';
+    c.innerHTML=`<div class="bar" style="width:${px}px"></div><div class="lab">space-${n}</div><div class="val">${px}px</div>`; sph.appendChild(c); });
+  // radius
+  const rd = [['xs','4'],['sm','6'],['md','9'],['lg','14'],['xl','20']];
+  const rdh = document.getElementById('radiusScale');
+  rd.forEach(([n,px])=>{ const c=document.createElement('div'); c.className='scale';
+    c.innerHTML=`<div class="rc" style="border-radius:${px}px"></div><div class="lab">radius-${n}</div><div class="val">${px}px</div>`; rdh.appendChild(c); });
+
+  // icons
+  const icons = [
+    ['i-open','打开'],['i-folder','文件夹'],['i-fit','适应窗口'],['i-actual','实际大小'],['i-zoom-in','放大'],['i-zoom-out','缩小'],
+    ['i-rotate-cw','右旋90°'],['i-rotate-ccw','左旋90°'],['i-flip-h','水平翻转'],['i-flip-v','垂直翻转'],['i-prev','上一张'],['i-next','下一张'],
+    ['i-first','第一张'],['i-last','最后一张'],['i-fullscreen','全屏'],['i-fullscreen-exit','退出全屏'],['i-info','信息'],['i-pick','取色'],
+    ['i-aerial','鸟瞰图'],['i-magnifier','放大镜'],['i-search','查找'],['i-thumbnails','缩略图栏'],['i-sort','排序'],['i-filter','筛选'],
+    ['i-settings','设置'],['i-plugins','插件'],['i-favorite','收藏'],['i-crop','裁剪'],['i-adjust','调色'],['i-filter','滤镜库'],
+    ['i-watermark','水印'],['i-border','加边框'],['i-mosaic','马赛克'],['i-annotate','标注'],['i-enhance','自动增强'],['i-redeye','红眼消除'],
+    ['i-resize','缩放尺寸'],['i-histogram','直方图'],['i-sun','浅色'],['i-moon','深色']
+  ];
+  const ig = document.getElementById('iconGrid');
+  icons.forEach(([id,label])=>{ const c=document.createElement('div'); c.className='iconcell';
+    c.innerHTML=`<svg class="i"><use href="#${id}"></use></svg><div class="il">${label}</div><div class="ik">${id}</div>`; ig.appendChild(c); });
+
+  // theme toggle
+  const btn = document.getElementById('themeBtn');
+  btn.addEventListener('click', ()=>{
+    const dark = document.documentElement.getAttribute('data-theme')==='dark';
+    document.documentElement.setAttribute('data-theme', dark?'light':'dark');
+    document.getElementById('themeLbl').textContent = dark?'深色预览':'浅色预览';
+    btn.querySelector('use').setAttribute('href', dark?'#i-moon':'#i-sun');
+  });
+})();
+</script>
+</body>
+</html>

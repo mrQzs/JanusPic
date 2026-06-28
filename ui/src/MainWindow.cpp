@@ -45,6 +45,7 @@
 #include <QKeySequence>
 #include <QRegularExpression>
 #include <QLabel>
+#include <QStyle>
 #include <QLineEdit>
 #include <QComboBox>
 #include <QScrollBar>
@@ -812,27 +813,35 @@ void MainWindow::applyNameSearch() {
 
 void MainWindow::updateFindCount() {
     if (!m_findCountLabel) return;
+    // 危险态走全局主题语义色（Danger 令牌）：切换动态属性并重抛样式，而非硬编码色。
+    auto setDanger = [this](bool danger) {
+        const QVariant want = danger ? QVariant(QStringLiteral("danger")) : QVariant();
+        if (m_findCountLabel->property("janusRole") == want) return;
+        m_findCountLabel->setProperty("janusRole", want);
+        m_findCountLabel->style()->unpolish(m_findCountLabel);
+        m_findCountLabel->style()->polish(m_findCountLabel);
+    };
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const QString text = m_findEdit ? m_findEdit->text().trimmed() : QString();
     if (!nav || text.isEmpty()) {
         m_findCountLabel->clear();
-        m_findCountLabel->setStyleSheet(QString());
+        setDanger(false);
         return;
     }
     const int mode = m_findModeCombo ? m_findModeCombo->currentIndex() : 0;
     if (mode == 2 /*Regex*/ && !QRegularExpression(text).isValid()) {
         m_findCountLabel->setText(QStringLiteral("无效正则"));
-        m_findCountLabel->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        setDanger(true);
         return;
     }
     const int cnt   = nav->count();
     const int total = nav->unfilteredCount();
     if (cnt == 0) {
         m_findCountLabel->setText(QStringLiteral("无匹配"));
-        m_findCountLabel->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        setDanger(true);
     } else {
         m_findCountLabel->setText(QStringLiteral("%1 / %2").arg(cnt).arg(total));
-        m_findCountLabel->setStyleSheet(QString());
+        setDanger(false);
     }
 }
 

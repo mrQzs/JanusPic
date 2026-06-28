@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 插件命令面板</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="palette.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<!-- 淡化看图器背景 -->
+<div class="bg">
+  <div class="bg-menubar">
+    <div class="bg-logo"></div><div class="bg-word">JanusPic</div>
+    <div class="bg-menu"><span>文件</span><span>视图</span><span class="act">插件</span><span>设置</span><span>帮助</span></div>
+  </div>
+  <div class="bg-stage"><div class="bg-photo"></div></div>
+  <div class="bg-status"></div>
+</div>
+<div class="scrim"></div>
+
+<!-- ===== 命令面板 ===== -->
+<div class="palette">
+  <div class="pal-search">
+    <svg class="i si"><use href="#i-search"></use></svg>
+    <input id="palInput" placeholder="搜索命令、插件、设置…  试试「调色 / crop / shuiyin / P16」" autocomplete="off" spellcheck="false">
+    <span class="pal-mode">命令</span>
+    <span class="pal-esc"><kbd>Esc</kbd></span>
+  </div>
+  <div class="pal-list" id="palList"></div>
+  <div class="pal-foot">
+    <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> 导航</span>
+    <span class="hint"><kbd>↵</kbd> 执行</span>
+    <span class="hint"><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>P</kbd> 唤出</span>
+    <span class="sp"></span>
+    <span class="cnt" id="palCnt"></span>
+  </div>
+</div>
+
+<!-- demo rail -->
+<div class="demo">
+  <div class="pip" title="演示控制 · 命令面板"></div>
+  <div class="sep"></div>
+  <button class="pbtn on" data-p="palette" title="命令面板"><svg class="i"><use href="#i-plugins"></use></svg></button>
+  <div class="sep"></div>
+  <div id="segTheme">
+    <button class="pbtn on" data-t="light" title="浅色主题"><svg class="i"><use href="#i-sun"></use></svg></button>
+    <button class="pbtn" data-t="dark" title="深色主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+</div>
+
+<!-- toast -->
+<div class="toast" id="toast"><svg class="i"><use href="#i-check"></use></svg>已执行 · <b class="tn"></b></div>
+
+<script src="palette.js"></script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 格式转换 / RAW 冲洗 P22</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="edit.css">
+<link rel="stylesheet" href="plugins.css">
+<link rel="stylesheet" href="raw.css">
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="ws" id="ws" data-screen-label="格式转换 / RAW 冲洗 P22">
+
+  <!-- ===== 插件坞 ===== -->
+  <div class="ws-dock">
+    <div class="dock-logo" title="JanusPic 编辑工作台"></div>
+    <a class="dock-btn" href="JanusPic 批处理.html"><svg class="i"><use href="#i-grid"></use></svg><span class="tip">批量处理<b>P20</b></span></a>
+    <button class="dock-btn on" title="格式转换 / RAW 冲洗"><svg class="i"><use href="#i-enhance"></use></svg><span class="tip">RAW 冲洗 / 转换<b>P22</b></span></button>
+    <div class="dock-sep"></div>
+    <a class="dock-btn" href="JanusPic 调色.html"><svg class="i"><use href="#i-adjust"></use></svg><span class="tip">调色<b>P13</b></span></a>
+    <a class="dock-btn" href="JanusPic 标注.html"><svg class="i"><use href="#i-annotate"></use></svg><span class="tip">标注 / 圈注<b>P21</b></span></a>
+    <a class="dock-btn" href="JanusPic 水印.html"><svg class="i"><use href="#i-watermark"></use></svg><span class="tip">水印<b>P16</b></span></a>
+    <a class="dock-btn" href="JanusPic 缩放导出.html"><svg class="i"><use href="#i-resize"></use></svg><span class="tip">缩放 / 导出<b>P12</b></span></a>
+    <a class="dock-btn" href="JanusPic 边框.html"><svg class="i"><use href="#i-border"></use></svg><span class="tip">边框 / EXIF<b>P18</b></span></a>
+    <div class="sp"></div>
+    <button class="dock-btn" data-theme-toggle title="切换主题"><svg class="i"><use href="#i-moon"></use></svg></button>
+  </div>
+
+  <!-- ===== 顶栏 ===== -->
+  <div class="ws-top">
+    <div class="ws-id">
+      <div class="ws-ic"><svg class="i"><use href="#i-enhance"></use></svg></div>
+      <div class="ws-name">RAW 冲洗 / 转换</div>
+      <div class="ws-badge">P22</div>
+      <div class="ws-file">cliff_path_18.arw</div>
+    </div>
+    <div class="sp"></div>
+    <div class="ws-tools">
+      <div class="cmp-seg" id="cmpSeg">
+        <button data-c="before">RAW</button>
+        <button data-c="compare" class="on">对比</button>
+        <button data-c="after">冲洗后</button>
+      </div>
+      <div class="tsep"></div>
+      <div class="zoom">
+        <button class="iconbtn" data-z="fit" title="适应窗口"><svg class="i i-sm"><use href="#i-fit"></use></svg></button>
+        <button class="iconbtn" data-z="out"><svg class="i i-sm"><use href="#i-zoom-out"></use></svg></button>
+        <span class="z">100%</span>
+        <button class="iconbtn" data-z="in"><svg class="i i-sm"><use href="#i-zoom-in"></use></svg></button>
+      </div>
+      <div class="tsep"></div>
+      <button class="iconbtn" data-theme-toggle title="切换主题"><svg class="i i-sm"><use href="#i-moon"></use></svg></button>
+      <div class="winctrls">
+        <button class="winbtn ws-close" title="关闭工作台"><svg class="i i-sm"><use href="#i-win-close"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 画布 ===== -->
+  <div class="ws-canvas">
+    <div class="cv-pad">
+      <div class="frame" id="frame">
+        <div class="cv-before"><div class="scene" id="sceneBefore"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span></div></div>
+        <div class="cv-after clip" id="cvAfter"><div class="scene" id="sceneAfter"><div class="sky-sun"></div><div class="skyline"></div>
+          <span class="post" style="left:24%;height:14%"></span><span class="post" style="left:25.2%;height:11%"></span>
+          <span class="post" style="left:71%;height:16%"></span><span class="post" style="left:72.4%;height:12%;width:3px"></span></div></div>
+        <div class="cv-split" id="cvSplit"></div>
+        <div class="cv-tag b">RAW · 未冲洗</div>
+        <div class="cv-tag a">冲洗后</div>
+        <span class="ph-tag">［ RAW 占位 · 6000 × 4000 · 14-bit ］</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 右侧面板 ===== -->
+  <div class="ws-panel">
+    <div class="panel-scroll" id="panel">
+
+      <!-- 直方图 + 相机铭牌 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">直方图 · RGB</span>
+          <div class="clip-dots">
+            <span class="clip-dot sh" id="clipSh" title="暗部溢出"><i></i>S</span>
+            <span class="clip-dot hi on" id="clipHi" title="高光溢出"><i></i>H</span>
+          </div>
+        </div>
+        <div class="histo" id="histo" style="height:72px;padding:0;border:1px solid var(--hairline);border-radius:var(--radius-xs);overflow:hidden"></div>
+        <div class="raw-meta">
+          <span class="rawb">ARW</span>
+          <span>SONY α7 IV</span>
+          <span class="dim">·</span><span>FE 24-70mm F2.8 GM</span>
+          <span class="dim">·</span><span>ISO 400</span>
+          <span class="dim">·</span><span>1/500s</span>
+          <span class="dim">·</span><span>ƒ/5.6</span>
+          <span class="dim">·</span><span>14-bit · 48.2 MB</span>
+        </div>
+      </div>
+
+      <!-- 相机配置 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">相机配置</span></div>
+        <div class="sec-body">
+          <div class="selectf" id="profileSel" data-menu="profile">Adobe 标准 <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+        </div>
+      </div>
+
+      <!-- 白平衡 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">白平衡</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl" style="display:flex;gap:8px;align-items:center;margin-bottom:14px">
+            <button class="iconbtn" id="wbPick" title="点击画布取中性灰" style="width:38px;height:38px;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--surface-raised)"><svg class="i"><use href="#i-pick"></use></svg></button>
+            <div class="selectf" style="flex:1" id="wbSel" data-menu="wb">拍摄设置 <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-top"><span class="ctrl-lbl">色温</span><span class="ctrl-val" data-valof="temp"></span></div>
+            <div class="slider grad" data-key="temp" data-min="2000" data-max="12000" data-unit=" K" style="--gradtrack:linear-gradient(90deg,#5b9fd6,#cfd6dc 45%,#f0c060 75%,#f09040)">
+              <div class="track"></div><div class="knob"></div><input type="range" min="2000" max="12000" value="5200" step="50"></div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-top"><span class="ctrl-lbl">色调</span><span class="ctrl-val" data-valof="tint"></span></div>
+            <div class="slider grad" data-key="tint" data-min="-100" data-max="100" data-bip="1" style="--gradtrack:linear-gradient(90deg,#5bbd6a,#d6d6d6 50%,#c264c2)">
+              <div class="track"></div><div class="knob"></div><input type="range" min="-100" max="100" value="6" step="1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 影调还原 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">影调还原</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">曝光</span><span class="ctrl-val" data-valof="exposure"></span></div>
+            <div class="slider" data-key="exposure" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="35" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">对比度</span><span class="ctrl-val" data-valof="contrast"></span></div>
+            <div class="slider" data-key="contrast" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="18" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">高光</span><span class="ctrl-val" data-valof="highlights"></span></div>
+            <div class="slider" data-key="highlights" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="-58" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">阴影</span><span class="ctrl-val" data-valof="shadows"></span></div>
+            <div class="slider" data-key="shadows" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="44" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">白色</span><span class="ctrl-val" data-valof="whites"></span></div>
+            <div class="slider" data-key="whites" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="10" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">黑色</span><span class="ctrl-val" data-valof="blacks"></span></div>
+            <div class="slider" data-key="blacks" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="-14" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 偏好 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">偏好</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">纹理</span><span class="ctrl-val" data-valof="texture"></span></div>
+            <div class="slider" data-key="texture" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="14" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">清晰度</span><span class="ctrl-val" data-valof="clarity"></span></div>
+            <div class="slider" data-key="clarity" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="20" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">去雾</span><span class="ctrl-val" data-valof="dehaze"></span></div>
+            <div class="slider" data-key="dehaze" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="16" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">自然饱和度</span><span class="ctrl-val" data-valof="vibrance"></span></div>
+            <div class="slider" data-key="vibrance" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="28" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">饱和度</span><span class="ctrl-val" data-valof="saturation"></span></div>
+            <div class="slider" data-key="saturation" data-min="-100" data-max="100" data-bip="1"><div class="track"></div><div class="tick0"></div><div class="fill"></div><div class="knob"></div><input type="range" min="-100" max="100" value="6" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- 镜头校正 -->
+      <div class="sec">
+        <div class="sec-head click"><span class="sec-title">镜头校正</span><svg class="i i-sm chev" style="margin-left:auto"><use href="#i-chevron-down"></use></svg></div>
+        <div class="sec-body">
+          <div class="lenstoggle"><div><div class="tlbl">配置文件校正</div><div class="tsub">FE 24-70 F2.8 GM · 已匹配</div></div><div class="sp"></div><div class="switch on" data-toggle></div></div>
+          <div class="lenstoggle"><div><div class="tlbl">去暗角</div></div><div class="sp"></div><div class="switch on" data-toggle></div></div>
+          <div class="lenstoggle"><div><div class="tlbl">色差消除</div><div class="tsub">紫边 / 绿边</div></div><div class="sp"></div><div class="switch on" data-toggle></div></div>
+          <div class="lenstoggle"><div><div class="tlbl">去边几何校正</div></div><div class="sp"></div><div class="switch" data-toggle></div></div>
+        </div>
+      </div>
+
+      <!-- 细节 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">细节</span><button class="sec-reset" data-reset-sec>重置</button></div>
+        <div class="sec-body">
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">锐化</span><span class="ctrl-val" data-valof="sharpen"></span></div>
+            <div class="slider" data-key="sharpen" data-min="0" data-max="100" data-reset="40"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="40" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">明度降噪</span><span class="ctrl-val" data-valof="lumnr"></span></div>
+            <div class="slider" data-key="lumnr" data-min="0" data-max="100" data-reset="25"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="25" step="1"></div></div>
+          <div class="ctrl"><div class="ctrl-top"><span class="ctrl-lbl">彩色降噪</span><span class="ctrl-val" data-valof="colornr"></span></div>
+            <div class="slider" data-key="colornr" data-min="0" data-max="100" data-reset="30"><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="0" max="100" value="30" step="1"></div></div>
+        </div>
+      </div>
+
+      <!-- ====== 转换为 / 输出格式 ====== -->
+      <div class="sec" style="background:var(--surface-sunken);margin:0 -16px;padding:16px;border-top:1px solid var(--hairline)">
+        <div class="sec-head"><span class="sec-title" style="color:var(--accent-2)">转换为 · 输出格式</span></div>
+        <div class="sec-body">
+          <div class="fmt-row" id="fmtRow">
+            <div class="fmt-card on" data-f="jpg"><div class="ff">JPG</div><div class="fd">通用分享</div></div>
+            <div class="fmt-card" data-f="heic"><div class="ff">HEIC</div><div class="fd">更小 · Apple</div></div>
+            <div class="fmt-card" data-f="tiff"><div class="ff">TIFF</div><div class="fd">无损 · 印刷</div></div>
+            <div class="fmt-card" data-f="dng"><div class="ff">DNG</div><div class="fd">通用 RAW</div></div>
+          </div>
+
+          <div class="ctrl" style="margin-top:14px"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">色彩空间</span></div>
+            <div class="selectf" id="csSel" data-menu="cs">sRGB <svg class="i i-sm"><use href="#i-chevron-down"></use></svg></div></div>
+
+          <div class="ctrl"><div class="ctrl-top" style="margin-bottom:8px"><span class="ctrl-lbl">位深</span></div>
+            <div class="rseg" id="bitSeg"><button data-v="8" class="on">8-bit</button><button data-v="16">16-bit</button></div></div>
+
+          <div class="ctrl" id="qualityCtrl"><div class="ctrl-top"><span class="ctrl-lbl">质量</span><span class="ctrl-val" data-valof="quality"></span></div>
+            <div class="slider" data-key="quality" data-min="10" data-max="100" data-reset="88" data-unit=""><div class="track"></div><div class="fill"></div><div class="knob"></div><input type="range" min="10" max="100" value="88" step="1"></div></div>
+
+          <div class="out-est">
+            <span class="lbl">预计输出</span><span class="val" id="outSize">~6.4 MB</span>
+          </div>
+          <div class="meter"><div class="bar" id="outBar" style="width:8%"></div></div>
+          <div class="out-summary">
+            <span class="src">ARW · 48.2 MB</span>
+            <span class="arrow">→</span>
+            <span class="dst" id="outDesc">JPG · sRGB · 8-bit</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 预设 -->
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">冲洗预设</span></div>
+        <div class="chips" data-group="rawpreset">
+          <button class="chip2 on">自动冲洗</button><button class="chip2">中性</button><button class="chip2">风光增强</button>
+          <button class="chip2">人像</button><button class="chip2">高动态</button><button class="chip2">黑白</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== 底栏 ===== -->
+  <div class="ws-foot">
+    <button class="foot-icon" id="btnUndo" title="撤销 (Ctrl+Z)"><svg class="i"><use href="#i-rotate-ccw"></use></svg></button>
+    <button class="foot-icon" id="btnRedo" title="重做 (Ctrl+Y)"><svg class="i"><use href="#i-rotate-cw"></use></svg></button>
+    <button class="foot-reset" id="btnReset">重置全部</button>
+    <span class="foot-hint">非破坏冲洗 · 原 RAW 不动,冲洗参数存为附带配方</span>
+    <div class="sp"></div>
+    <button class="btn2 btn-cancel" id="btnCancel">取消</button>
+    <div class="applywrap">
+      <button class="btn2 btn-apply" id="btnApply"><svg class="i"><use href="#i-download"></use></svg>冲洗导出</button>
+      <button class="btn-apply-more" id="btnBatch" title="批量冲洗整个文件夹…"><svg class="i i-sm"><use href="#i-chevron-down"></use></svg></button>
+    </div>
+  </div>
+
+</div>
+
+<script src="plugins.js"></script>
+<script src="raw.js"></script>
+</body>
+</html>
