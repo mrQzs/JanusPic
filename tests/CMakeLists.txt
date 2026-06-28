@@ -237,6 +237,29 @@ else()
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
+# 裁剪/旋转工作台纯逻辑模型：编译模型 + 引擎源文件，OpenCV 可用时启用任意角合成。
+add_executable(tCropRotateModel
+    CropRotateModelTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.h
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
+)
+target_include_directories(tCropRotateModel PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
+target_link_libraries(tCropRotateModel PRIVATE Qt6::Gui Qt6::Test)
+if(JANUS_HAS_OPENCV)
+    target_compile_definitions(tCropRotateModel PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
+    target_link_libraries(tCropRotateModel PRIVATE ${JANUS_OPENCV_LIBS})
+endif()
+add_test(NAME CropRotateModel COMMAND tCropRotateModel)
+if(JANUS_HAS_OPENCV)
+    set_tests_properties(CropRotateModel PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+else()
+    set_tests_properties(CropRotateModel PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
 # P11 几何变换插件端到端：装载真实插件 DLL，旋转/翻转/撤销/重做经
 # IImageEditUiService 像素级断言。
 add_executable(tGeometryPluginUi GeometryPluginUiTest.cpp)
