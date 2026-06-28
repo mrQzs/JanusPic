@@ -1,0 +1,116 @@
+// 马赛克工作台视图：风格按钮 → 模型、强度盘 → 模型+标签、画布框选新建/角标删除、
+// 应用合成结果、清空。驱动控件/鼠标断言模型与结果。
+
+#include "MosaicDialog.h"
+
+#include <QButtonGroup>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QSlider>
+#include <QtTest>
+
+using mosaic::MosaicDialog;
+using mosaic::MosaicCanvas;
+using mosaic::Style;
+
+namespace {
+QImage makeRed() {
+    QImage img(64, 48, QImage::Format_ARGB32);
+    img.fill(QColor(220, 30, 30));
+    return img;
+}
+void sendMouse(QWidget* w, QEvent::Type type, QPoint pos,
+               Qt::MouseButton btn, Qt::MouseButtons btns) {
+    QMouseEvent e(type, QPointF(pos), QPointF(pos), QPointF(w->mapToGlobal(pos)),
+                  btn, btns, Qt::NoModifier);
+    QCoreApplication::sendEvent(w, &e);
+}
+}  // namespace
+
+class MosaicDialogTest : public QObject {
+    Q_OBJECT
+private slots:
+    void styleButtonSetsModelAndLabel();
+    void strengthSliderDrivesModel();
+    void drawingOnCanvasAddsRegion();
+    void clickingDeleteCornerRemovesRegion();
+    void applyComposesResult();
+    void clearRemovesAllRegions();
+};
+
+void MosaicDialogTest::styleButtonSetsModelAndLabel() {
+    MosaicDialog dlg(makeRed());
+    dlg.findChild<QPushButton*>(QStringLiteral("mzStyleBlur"))->click();
+    QCOMPARE(dlg.model()->style(), Style::GaussianBlur);
+    QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("mzStrengthLabel"))->text(),
+             QStringLiteral("模糊半径"));
+    dlg.findChild<QPushButton*>(QStringLiteral("mzStyleBlack"))->click();
+    QCOMPARE(dlg.model()->style(), Style::BlackBlock);
+}
+
+void MosaicDialogTest::strengthSliderDrivesModel() {
+    MosaicDialog dlg(makeRed());
+    auto* s = dlg.findChild<QSlider*>(QStringLiteral("mzStrength"));
+    QVERIFY(s);
+    s->setValue(30);
+    QCOMPARE(dlg.model()->strength(), 30);
+}
+
+void MosaicDialogTest::drawingOnCanvasAddsRegion() {
+    MosaicDialog dlg(makeRed());
+    dlg.resize(1040, 680);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+    auto* cv = dlg.canvas();
+    const QRect dr = cv->displayRect();
+    QVERIFY(!dr.isEmpty());
+    const QPoint a = dr.topLeft() + QPoint(12, 12);
+    const QPoint b = dr.center();
+    sendMouse(cv, QEvent::MouseButtonPress,   a, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(cv, QEvent::MouseMove,          b, Qt::NoButton,   Qt::LeftButton);
+    sendMouse(cv, QEvent::MouseButtonRelease, b, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(dlg.model()->count(), 1);
+}
+
+void MosaicDialogTest::clickingDeleteCornerRemovesRegion() {
+    MosaicDialog dlg(makeRed());
+    dlg.resize(1040, 680);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+    const int id = dlg.model()->addRegion(QRectF(0.2, 0.2, 0.5, 0.5));
+    QVERIFY(id > 0);
+    auto* cv = dlg.canvas();
+    const QRect rr = cv->regionRectInWidget(dlg.model()->regionAt(id)->box);
+    const QPoint del(rr.right() - 8, rr.top() + 8);   // 右上角删除标
+    bool onDel = false;
+    QCOMPARE(cv->regionIdAt(del, &onDel), id);
+    QVERIFY(onDel);
+    sendMouse(cv, QEvent::MouseButtonPress, del, Qt::LeftButton, Qt::LeftButton);
+    QCOMPARE(dlg.model()->count(), 0);
+}
+
+void MosaicDialogTest::applyComposesResult() {
+    MosaicDialog dlg(makeRed());
+    dlg.findChild<QPushButton*>(QStringLiteral("mzStyleBlack"))->click();
+    dlg.model()->addRegion(QRectF(0.25, 0.25, 0.5, 0.5));
+    dlg.findChild<QPushButton*>(QStringLiteral("mzApply"))->click();
+    const QImage out = dlg.result();
+    QVERIFY(!out.isNull());
+    QCOMPARE(out.size(), QSize(64, 48));
+    QCOMPARE(out.pixelColor(32, 24), QColor(0, 0, 0));        // 区域内变黑
+    QCOMPARE(out.pixelColor(1, 1),   QColor(220, 30, 30));    // 区域外仍红
+}
+
+void MosaicDialogTest::clearRemovesAllRegions() {
+    MosaicDialog dlg(makeRed());
+    dlg.model()->addRegion(QRectF(0.1, 0.1, 0.3, 0.3));
+    dlg.model()->addRegion(QRectF(0.5, 0.5, 0.3, 0.3));
+    dlg.findChild<QPushButton*>(QStringLiteral("mzClear"))->click();
+    QCOMPARE(dlg.model()->count(), 0);
+    QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("mzCount"))->text(),
+             QStringLiteral("已标记 0 处"));
+}
+
+QTEST_MAIN(MosaicDialogTest)
+#include "MosaicDialogTest.moc"

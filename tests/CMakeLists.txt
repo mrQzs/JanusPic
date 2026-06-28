@@ -517,6 +517,22 @@ add_test(NAME MosaicModel COMMAND tMosaicModel)
 set_tests_properties(MosaicModel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 马赛克工作台视图：对话框 + 画布 + 模型 + 引擎源直接编译；驱动控件/鼠标断言模型/结果。
+add_executable(tMosaicDialog
+    MosaicDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicModel.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicModel.h
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
+)
+target_include_directories(tMosaicDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
+target_link_libraries(tMosaicDialog PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME MosaicDialog COMMAND tMosaicDialog)
+set_tests_properties(MosaicDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P14 AutoEnhanceEngine：插件私有纯函数，直接编译源文件（灰世界/Retinex/CLAHE）。
 add_executable(tAutoEnhanceEngine
     AutoEnhanceEngineTest.cpp

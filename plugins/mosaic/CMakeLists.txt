@@ -7,6 +7,8 @@ janus_add_plugin(mosaic
         src/MosaicEngine.h
         src/MosaicModel.cpp
         src/MosaicModel.h
+        src/MosaicDialog.cpp
+        src/MosaicDialog.h
     LINKS
         Qt6::Core
         Qt6::Widgets
