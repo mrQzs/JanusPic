@@ -48,6 +48,8 @@ void HistogramView::setImage(const QImage& img) {
 
 void HistogramView::paintEvent(QPaintEvent*) {
     QPainter p(this);
+    // 故意恒暗、不随主题：下方通道用 CompositionMode_Plus 加色叠绘，
+    // 必须深底才能显现（浅底会冲到全白）。同专业修图软件直方图惯例。
     p.fillRect(rect(), QColor(0x16, 0x18, 0x1c));
     const quint32 pk = m_hist.peak();
     if (pk == 0) return;

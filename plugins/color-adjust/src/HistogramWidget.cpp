@@ -14,6 +14,8 @@ void HistogramWidget::setImage(const QImage& img) {
 
 void HistogramWidget::paintEvent(QPaintEvent*) {
     QPainter p(this);
+    // 故意恒暗、不随主题：下方通道用 CompositionMode_Plus 加色叠绘，
+    // 必须深底才能显现（浅底会冲到全白）。同专业修图软件直方图惯例。
     p.fillRect(rect(), QColor(24, 24, 24));
 
     const uint32_t peak = m_hist.peak();
