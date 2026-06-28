@@ -170,12 +170,13 @@ void MosaicCanvas::mouseReleaseEvent(QMouseEvent* e) {
 
 // ============================== MosaicDialog ==============================
 
-MosaicDialog::MosaicDialog(const QImage& source, QWidget* parent)
+MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("mosaicDialog"));
     setWindowTitle(QStringLiteral("马赛克 / 打码"));
     resize(1040, 680);
     m_model.setImageSize(source.size());
+    m_model.setStrength(initialStrength);   // 先定初值，滑块据此初始化，避免显示与实际不符
 
     auto* root = new QVBoxLayout(this);
     auto* body = new QHBoxLayout;

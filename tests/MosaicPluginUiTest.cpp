@@ -21,7 +21,9 @@
 #include <QImage>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using namespace janus;
 
@@ -56,6 +58,7 @@ class MosaicPluginUiTest : public QObject {
     Q_OBJECT
 private slots:
     void blackBlockRegionViaSelectionWithUndo();
+    void workbenchAppliesRegionsWithUndo();
 };
 
 void MosaicPluginUiTest::blackBlockRegionViaSelectionWithUndo() {
@@ -124,6 +127,79 @@ void MosaicPluginUiTest::blackBlockRegionViaSelectionWithUndo() {
 
     undoAct->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(20, 16), QColor(220, 30, 30), 5000);
+}
+
+// 马赛克工作台端到端：触发命令打开模态对话框，singleShot 在 exec 嵌套事件循环里
+// 选黑块、在画布上拖出覆盖全图的选区、点“应用”，合成图经 IImageEditUiService
+// 应用并入撤销栈；撤销还原。
+void MosaicPluginUiTest::workbenchAppliesRegionsWithUndo() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeHalves(dir, QStringLiteral("probe.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("MosaicPluginUiWorkbench"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* workbenchAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (workbenchAct = findPluginActionByText(&window, QStringLiteral("马赛克工作台")))
+            != nullptr, 5000);
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销马赛克"));
+    QVERIFY(undoAct);
+
+    QTimer::singleShot(0, [] {
+        QWidget* dlg = nullptr;
+        for (int i = 0; i < 200 && !dlg; ++i) {
+            dlg = QApplication::activeModalWidget();
+            if (!dlg) QTest::qWait(5);
+        }
+        if (!dlg) return;
+        if (auto* black = dlg->findChild<QPushButton*>(QStringLiteral("mzStyleBlack")))
+            black->click();
+        if (auto* cv = dlg->findChild<QWidget*>(QStringLiteral("mosaicCanvas"))) {
+            const QRect r = cv->rect();
+            auto send = [cv](QEvent::Type t, QPoint p, Qt::MouseButton b, Qt::MouseButtons bs) {
+                QMouseEvent e(t, QPointF(p), QPointF(p), QPointF(cv->mapToGlobal(p)),
+                              b, bs, Qt::NoModifier);
+                QCoreApplication::sendEvent(cv, &e);
+            };
+            const QPoint a = r.topLeft() + QPoint(30, 30);
+            const QPoint z = r.bottomRight() - QPoint(30, 30);
+            send(QEvent::MouseButtonPress,   a, Qt::LeftButton, Qt::LeftButton);
+            send(QEvent::MouseMove,          z, Qt::NoButton,   Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, z, Qt::LeftButton, Qt::NoButton);
+        }
+        if (auto* apply = dlg->findChild<QPushButton*>(QStringLiteral("mzApply")))
+            apply->click();      // → accept()，exec 返回，插件应用合成图
+    });
+    workbenchAct->trigger();
+
+    // 选区覆盖全图、黑块风格 → 中央像素变黑；撤销后还原为源（上半红）。
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(32, 24), QColor(0, 0, 0), 5000);
+    QCOMPARE(edit->currentImage().size(), QSize(64, 48));
+    undoAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(20, 10), QColor(220, 30, 30), 5000);
 }
 
 int main(int argc, char** argv) {

@@ -55,7 +55,8 @@ private:
 class MosaicDialog final : public QDialog {
     Q_OBJECT
 public:
-    explicit MosaicDialog(const QImage& source, QWidget* parent = nullptr);
+    explicit MosaicDialog(const QImage& source, int initialStrength = 12,
+                          QWidget* parent = nullptr);
 
     QImage result() const { return m_result; }
     MosaicModel*  model()  { return &m_model; }

@@ -37,6 +37,7 @@ private slots:
     void clickingDeleteCornerRemovesRegion();
     void applyComposesResult();
     void clearRemovesAllRegions();
+    void initialStrengthSyncsModelAndSlider();
 };
 
 void MosaicDialogTest::styleButtonSetsModelAndLabel() {
@@ -110,6 +111,13 @@ void MosaicDialogTest::clearRemovesAllRegions() {
     QCOMPARE(dlg.model()->count(), 0);
     QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("mzCount"))->text(),
              QStringLiteral("已标记 0 处"));
+}
+
+// Codex review P2 回归：构造初始强度须同步到模型与滑块，避免显示与实际不符。
+void MosaicDialogTest::initialStrengthSyncsModelAndSlider() {
+    MosaicDialog dlg(makeRed(), 28);
+    QCOMPARE(dlg.model()->strength(), 28);
+    QCOMPARE(dlg.findChild<QSlider*>(QStringLiteral("mzStrength"))->value(), 28);
 }
 
 QTEST_MAIN(MosaicDialogTest)

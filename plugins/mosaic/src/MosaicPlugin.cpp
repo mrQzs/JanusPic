@@ -1,4 +1,5 @@
 #include "MosaicEngine.h"
+#include "MosaicDialog.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
@@ -9,6 +10,8 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
 
+#include <QApplication>
+#include <QDialog>
 #include <QImage>
 #include <QRect>
 #include <QStringList>
@@ -70,6 +73,16 @@ public:
         registerStyle(QStringLiteral("com.janus.mosaic.black"),
                       QStringLiteral("马赛克：黑块（框选）"), QString(),
                       mosaic::Style::BlackBlock);
+        // 马赛克工作台：多选区可视化打码（像素块/高斯/黑块 + 强度），一次合成应用。
+        {
+            janus::plugin::Command cmd;
+            cmd.id      = QStringLiteral("com.janus.mosaic.workbench");
+            cmd.title   = QStringLiteral("马赛克工作台...");
+            cmd.anchor  = QStringLiteral("main_menu/plugins");
+            cmd.trigger = [this]() { onMosaicWorkbench(); };
+            if (m_ctx->commands()->registerCommand(cmd)) m_commandIds << cmd.id;
+        }
+
         registerSimple(QStringLiteral("com.janus.mosaic.undo"),
                        QStringLiteral("撤销马赛克"), QStringLiteral("Ctrl+Alt+Shift+Z"),
                        [this]() { m_undo.undo(); });
@@ -128,6 +141,18 @@ private:
         cmd.shortcut = shortcut;
         cmd.trigger  = std::move(fn);
         if (m_ctx->commands()->registerCommand(cmd)) m_commandIds << id;
+    }
+
+    // 打开马赛克工作台对话框；用户应用后把合成图作为一个撤销单元压栈。
+    void onMosaicWorkbench() {
+        if (!m_edit) return;
+        const QImage before = m_edit->currentImage();
+        if (before.isNull()) return;
+        mosaic::MosaicDialog dlg(before, strength(), QApplication::activeWindow());
+        if (dlg.exec() != QDialog::Accepted) return;
+        const QImage after = dlg.result();
+        if (after.isNull() || after == before) return;
+        m_undo.push(new MosaicCommand(m_edit, before, after));
     }
 
     void beginMosaic(mosaic::Style style) {
