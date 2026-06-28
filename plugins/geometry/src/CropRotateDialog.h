@@ -1,0 +1,79 @@
+#pragma once
+
+#include "CropRotateModel.h"
+
+#include <QDialog>
+#include <QImage>
+#include <QWidget>
+
+class QLabel;
+class QSlider;
+class QPushButton;
+class QAbstractButton;
+class QButtonGroup;
+
+namespace geometry {
+
+// 画布：渲染源图（rot90+翻转+校正角预览）+ 裁剪框浮层（三分网格/角手柄/尺寸徽标），
+// 把鼠标拖拽转成模型的 dragBy。命中测试 gripAt 对外暴露便于测试。
+class CropCanvas final : public QWidget {
+    Q_OBJECT
+public:
+    explicit CropCanvas(CropRotateModel* model, QWidget* parent = nullptr);
+    void setImage(const QImage& img);
+
+    QRect displayRect() const;                       // 朝向后图像（不含角度）在控件内的绘制矩形
+    CropRotateModel::Grip gripAt(QPoint pos, bool* hit = nullptr) const;
+
+signals:
+    void boxChanged();                               // 拖拽改变裁剪框后发出
+
+protected:
+    void paintEvent(QPaintEvent*)        override;
+    void mousePressEvent(QMouseEvent*)   override;
+    void mouseMoveEvent(QMouseEvent*)    override;
+    void mouseReleaseEvent(QMouseEvent*) override;
+
+private:
+    QRect boxRectInWidget() const;                   // 裁剪框映射到控件坐标
+
+    CropRotateModel* m_model;                        // 不拥有
+    QImage           m_image;
+    CropRotateModel::Grip m_grip = CropRotateModel::Grip::Move;
+    bool   m_dragging = false;
+    QPoint m_last;
+    static constexpr int kHandle = 14;               // 角手柄命中半径（像素）
+    static constexpr int kMargin = 24;               // 画布内边距
+};
+
+// 裁剪/旋转工作台（模态大对话框）：画布 + 右栏（比例网格/角度盘/旋转翻转/读数）+ 页脚。
+// 取源图，accept 后调用方读 result() 取合成像素。不依赖 ICoreContext。
+class CropRotateDialog final : public QDialog {
+    Q_OBJECT
+public:
+    explicit CropRotateDialog(const QImage& source, QWidget* parent = nullptr);
+
+    QImage result() const { return m_result; }       // accept 后的合成图
+    CropRotateModel* model()  { return &m_model; }    // 测试/驱动用
+    CropCanvas*      canvas() { return m_canvas; }
+
+private:
+    void refreshReadouts();
+    void applyAndAccept();
+    void resetAll_impl();
+    QPushButton* makeRatioCell(const QString& text, const QString& objectName);
+
+    CropRotateModel m_model;
+    QImage          m_source;
+    QImage          m_result;
+    CropCanvas*     m_canvas   = nullptr;
+    QSlider*        m_angle    = nullptr;
+    QButtonGroup*   m_ratioGrp = nullptr;
+    QLabel*         m_kvArea   = nullptr;
+    QLabel*         m_kvRatio  = nullptr;
+    QLabel*         m_kvAngle  = nullptr;
+    QLabel*         m_kvPct    = nullptr;
+    QLabel*         m_dialVal  = nullptr;
+};
+
+}  // namespace geometry

@@ -7,6 +7,8 @@ janus_add_plugin(geometry
         src/GeometryEngine.h
         src/CropRotateModel.cpp
         src/CropRotateModel.h
+        src/CropRotateDialog.cpp
+        src/CropRotateDialog.h
     LINKS
         Qt6::Core
         Qt6::Widgets

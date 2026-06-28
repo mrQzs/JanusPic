@@ -260,6 +260,31 @@ else()
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
+# 裁剪/旋转工作台视图：对话框 + 画布 + 模型 + 引擎源直接编译；驱动控件断言模型/结果。
+add_executable(tCropRotateDialog
+    CropRotateDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.h
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
+)
+target_include_directories(tCropRotateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
+target_link_libraries(tCropRotateDialog PRIVATE Qt6::Widgets Qt6::Test)
+if(JANUS_HAS_OPENCV)
+    target_compile_definitions(tCropRotateDialog PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
+    target_link_libraries(tCropRotateDialog PRIVATE ${JANUS_OPENCV_LIBS})
+endif()
+add_test(NAME CropRotateDialog COMMAND tCropRotateDialog)
+if(JANUS_HAS_OPENCV)
+    set_tests_properties(CropRotateDialog PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+else()
+    set_tests_properties(CropRotateDialog PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
 # P11 几何变换插件端到端：装载真实插件 DLL，旋转/翻转/撤销/重做经
 # IImageEditUiService 像素级断言。
 add_executable(tGeometryPluginUi GeometryPluginUiTest.cpp)
