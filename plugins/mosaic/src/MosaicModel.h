@@ -1,0 +1,60 @@
+#pragma once
+
+#include "MosaicEngine.h"
+
+#include <QImage>
+#include <QRect>
+#include <QRectF>
+#include <QSize>
+#include <QVector>
+
+// 马赛克工作台纯逻辑模型（无 Qt Widget 依赖）：管理多个矩形打码选区
+// （归一化于图像空间）、风格与强度，负责增删/移动选区、像素矩形映射，
+// 以及把所有选区依次合成到源图（对标 CropRotateModel 套路）。
+namespace mosaic {
+
+class MosaicModel {
+public:
+    struct Region {
+        int    id;
+        QRectF box;   // 归一化 [0,1]，图像空间
+    };
+
+    explicit MosaicModel(QSize imageSize = QSize());
+
+    void  setImageSize(QSize size);
+    QSize imageSize() const { return m_src; }
+
+    // 增加一个归一化选区（钳制到 [0,1] 且不小于最小尺寸），返回新 id；过小返回 -1。
+    int  addRegion(QRectF boxNorm);
+    bool moveRegion(int id, QPointF deltaNorm);   // 平移并钳制到边界
+    bool removeRegion(int id);
+    void clear();
+
+    const QVector<Region>& regions() const { return m_regions; }
+    int   count() const { return int(m_regions.size()); }
+    // 选区映射到像素矩形（钳制图内）。pixelRect 用存储的 imageSize；
+    // pixelRectFor 用显式尺寸——compose 据此按实际源图映射，免受 m_src 失同步影响。
+    QRect pixelRect(const Region& r) const;
+    static QRect pixelRectFor(const QRectF& boxNorm, QSize size);
+    const Region* regionAt(int id) const;
+
+    Style style()    const { return m_style; }
+    int   strength() const { return m_strength; }
+    void  setStyle(Style s)      { m_style = s; }
+    void  setStrength(int s)     { m_strength = s > 1 ? s : 1; }
+
+    // 把所有选区依次施加到源图；无选区或空图返回源图拷贝（空图返回空图）。
+    QImage compose(const QImage& src) const;
+
+    static constexpr double kMinFrac = 0.02;      // 选区最小边（归一化）
+
+private:
+    QSize           m_src;
+    QVector<Region> m_regions;
+    int             m_nextId  = 1;
+    Style           m_style   = Style::PixelBlock;
+    int             m_strength = 12;
+};
+
+}  // namespace mosaic

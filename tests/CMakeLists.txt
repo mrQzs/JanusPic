@@ -503,6 +503,20 @@ add_test(NAME MosaicEngine COMMAND tMosaicEngine)
 set_tests_properties(MosaicEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 马赛克工作台纯逻辑模型：编译模型 + 引擎源文件（纯 Qt，不依赖 OpenCV）。
+add_executable(tMosaicModel
+    MosaicModelTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicModel.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicModel.h
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
+)
+target_include_directories(tMosaicModel PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
+target_link_libraries(tMosaicModel PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME MosaicModel COMMAND tMosaicModel)
+set_tests_properties(MosaicModel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P14 AutoEnhanceEngine：插件私有纯函数，直接编译源文件（灰世界/Retinex/CLAHE）。
 add_executable(tAutoEnhanceEngine
     AutoEnhanceEngineTest.cpp
