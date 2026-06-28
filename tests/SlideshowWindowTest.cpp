@@ -54,6 +54,18 @@ private slots:
         QVERIFY(name->text().contains(QStringLiteral("b.png")));
     }
 
+    // 回归：mono 标签（计数器/间隔）字体栈含 CJK 回退，避免中文场景豆腐块。
+    void monoLabelsHaveCjkFallback() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        QStringList paths{writePng(dir, QStringLiteral("a.png"))};
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("SlideFont"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        SlideshowWindow w(ctx.imageSources(), paths, 0, 5, true);
+        QVERIFY(w.styleSheet().contains(QStringLiteral("'Noto Sans SC'")));
+    }
+
     void escClosesAndEmitsClosing() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir dir(tmp.path());

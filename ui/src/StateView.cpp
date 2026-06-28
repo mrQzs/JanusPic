@@ -255,7 +255,7 @@ void StateView::applyTheme() {
         "#stateDropzone{border:2px dashed %2;border-radius:14px;}"
         "#stateLoadName{font-weight:500;}"
         "#stateErrorTitle{font-size:20px;font-weight:600;color:%4;}"
-        "#stateErrBox{font-family:'JetBrains Mono','Consolas',monospace;color:%1;"
+        "#stateErrBox{font-family:'JetBrains Mono','Consolas','Noto Sans SC','Microsoft YaHei',monospace;color:%1;"
         "background:%3;border:1px solid %2;border-radius:9px;padding:10px 14px;}")
         .arg(faint.name(), hair.name(), sunken.name(), danger.name()));
 }

@@ -51,6 +51,7 @@ private slots:
     void exportAdoptedToCopiesAdopted();
     void moveRejectedToSubfolderRelocates();
     void batchButtonsEnabledByVerdict();
+    void monoZoomLabelHasCjkFallback();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -308,6 +309,17 @@ void CompareWindowTest::batchButtonsEnabledByVerdict() {
     QVERIFY(reject);
     reject->click();                                   // 活动=1 淘汰 → 移走启用
     QVERIFY(moveBtn->isEnabled());
+}
+
+// 回归：缩放标签为 mono 字体，其字体栈含 CJK 回退，避免中文场景豆腐块。
+void CompareWindowTest::monoZoomLabelHasCjkFallback() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("CmpFont"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0);
+    QVERIFY(w.styleSheet().contains(QStringLiteral("'Noto Sans SC'")));
 }
 
 QTEST_MAIN(CompareWindowTest)

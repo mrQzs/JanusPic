@@ -6,6 +6,7 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 
+#include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
@@ -86,6 +87,16 @@ private slots:
         StateView v(m_ctx);
         QCOMPARE(v.backgroundForTest().alpha(), 255);                 // 不透明
         QCOMPARE(v.backgroundForTest(), QColor(0x40, 0x40, 0x40));    // 取自主题 token（FakeTheme）
+    }
+
+    // 回归：错误框为 mono 字体，其字体栈必须含 CJK 回退，
+    // 否则中文错误信息/中文文件名会渲染成豆腐块（□）。
+    void errorBoxMonoHasCjkFallback() {
+        StateView v(m_ctx);
+        v.showError(QStringLiteral("照片.psd"), QStringLiteral("解码失败：无法读取"));
+        auto* box = v.findChild<QLabel*>(QStringLiteral("stateErrBox"));
+        QVERIFY(box);                                                  // 错误态下错误框存在
+        QVERIFY(v.styleSheet().contains(QStringLiteral("'Noto Sans SC'")));   // mono 栈含 CJK 回退
     }
 
     void emitsOpenAndFolderSignals() {
