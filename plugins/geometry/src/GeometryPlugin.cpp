@@ -1,4 +1,5 @@
 #include "GeometryEngine.h"
+#include "CropRotateDialog.h"
 
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -97,6 +98,17 @@ public:
                      QStringLiteral("裁剪 4:3..."), 4.0 / 3.0);
         registerCrop(QStringLiteral("com.janus.geometry.crop-16-9"),
                      QStringLiteral("裁剪 16:9..."), 16.0 / 9.0);
+
+        // 裁剪/旋转工作台：可视化裁剪框 + 比例预设 + 校正角 + 旋转翻转，一次合成应用。
+        {
+            janus::plugin::Command cmd;
+            cmd.id      = QStringLiteral("com.janus.geometry.crop-rotate");
+            cmd.title   = QStringLiteral("裁剪 / 旋转工作台...");
+            cmd.anchor  = QStringLiteral("main_menu/plugins");
+            cmd.trigger = [this]() { onCropRotateWorkbench(); };
+            m_ctx->commands()->registerCommand(cmd);
+            m_commandIds << cmd.id;
+        }
 
         if (geometry::arbitraryRotationSupported()) {
             janus::plugin::Command cmd;
@@ -271,6 +283,18 @@ private:
         doc->invalidate(path); // 丢弃按路径缓存的陈旧帧
         doc->close();
         doc->open(path);       // 强制重解码新像素
+    }
+
+    // 打开裁剪/旋转工作台对话框；用户应用后把合成图作为一个撤销单元压栈。
+    void onCropRotateWorkbench() {
+        if (!m_edit) return;
+        const QImage before = m_edit->currentImage();
+        if (before.isNull()) return;
+        geometry::CropRotateDialog dlg(before, QApplication::activeWindow());
+        if (dlg.exec() != QDialog::Accepted) return;
+        const QImage after = dlg.result();
+        if (after.isNull()) return;
+        m_undo.push(new TransformCommand(m_edit, before, after, QStringLiteral("裁剪/旋转")));
     }
 
     void onRotateArbitrary() {

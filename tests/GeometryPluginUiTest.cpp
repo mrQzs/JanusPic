@@ -22,7 +22,9 @@
 #include <QGraphicsView>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using namespace janus;
 
@@ -61,6 +63,7 @@ class GeometryPluginUiTest : public QObject {
 private slots:
     void rotateFlipUndoRedoRoundTrip();
     void cropViaRubberBandAppliesWithUndo();
+    void cropRotateWorkbenchAppliesWithUndo();
     void losslessJpegRotateRewritesFile();
 };
 
@@ -191,6 +194,67 @@ void GeometryPluginUiTest::cropViaRubberBandAppliesWithUndo() {
 
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(33, 25), 5000);
     // 裁剪区起于 (8,8)：左上像素应为红（原上半区）。
+    QCOMPARE(edit->currentImage().pixelColor(0, 0), QColor(220, 30, 30));
+
+    undoAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(64, 48), 5000);
+}
+
+// 裁剪/旋转工作台端到端：触发命令打开模态对话框，singleShot 在 exec 的嵌套
+// 事件循环里点“应用裁剪”，合成图经 IImageEditUiService 应用并入撤销栈。
+void GeometryPluginUiTest::cropRotateWorkbenchAppliesWithUndo() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeProbeImage(dir, QStringLiteral("probe.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("GeometryPluginUiWorkbench"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* workbenchAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (workbenchAct = findPluginActionByText(&window, QStringLiteral("裁剪 / 旋转工作台")))
+            != nullptr, 5000);
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销变换"));
+    QVERIFY(undoAct);
+
+    // exec() 模态阻塞：先排队一个任务进它的嵌套事件循环，找到对话框点“应用裁剪”。
+    QTimer::singleShot(0, [] {
+        QWidget* dlg = nullptr;
+        for (int i = 0; i < 200 && !dlg; ++i) {
+            dlg = QApplication::activeModalWidget();
+            if (!dlg) QTest::qWait(5);
+        }
+        if (!dlg) return;
+        if (auto* apply = dlg->findChild<QPushButton*>(QStringLiteral("cropApply")))
+            apply->click();          // → accept()，exec 返回，插件应用合成图
+        else
+            dlg->close();            // 兜底：避免挂起
+    });
+    workbenchAct->trigger();
+
+    // 默认框对 64x48 源裁出 54x38（rot=(5,5,54,38)）；左上像素取自源 (5,5) 红区。
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(54, 38), 5000);
     QCOMPARE(edit->currentImage().pixelColor(0, 0), QColor(220, 30, 30));
 
     undoAct->trigger();
