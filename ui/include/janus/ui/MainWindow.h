@@ -39,6 +39,7 @@ class PluginHubWindow;
 class DualPageWindow;
 class JanusStatusBar;
 class SegmentedControl;
+class ThumbSizeSelector;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -134,6 +135,7 @@ private:
     QWidget*                                  m_thumbHost  = nullptr;
     QWidget*                                  m_thumbControls = nullptr;
     QHBoxLayout*                              m_thumbControlsLayout = nullptr;
+    ThumbSizeSelector*                        m_thumbSizeSel = nullptr;   // 坞控制条:缩略图大小步进器
     QListView*                                m_thumbView      = nullptr;
     QStyledItemDelegate*                      m_thumbDelegate  = nullptr;
     ThumbnailModel*                           m_thumbModel     = nullptr;

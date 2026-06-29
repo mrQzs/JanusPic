@@ -3,6 +3,7 @@
 #include "ImageView.h"
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
+#include "ThumbSizeSelector.h"
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -372,11 +373,17 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     thumbLayout->setContentsMargins(0, 0, 0, 0);
     thumbLayout->setSpacing(0);
     m_thumbControls = new QWidget(m_thumbHost);
-    m_thumbControls->setVisible(false);
     m_thumbControlsLayout = new QHBoxLayout(m_thumbControls);
     m_thumbControlsLayout->setContentsMargins(6, 4, 6, 4);
     m_thumbControlsLayout->setSpacing(6);
-    m_thumbControlsLayout->addStretch(1);
+    m_thumbControlsLayout->addStretch(1);   // 插件排序控件插在 stretch 左侧
+    // 右侧常驻:缩略图大小标签 + 步进器(对齐设计稿坞控制条)。
+    m_thumbControlsLayout->addWidget(new QLabel(QStringLiteral("缩略图大小"), m_thumbControls));
+    m_thumbSizeSel = new ThumbSizeSelector(kThumbSizeMin, kThumbSizeMax, 16, m_thumbControls);
+    m_thumbControlsLayout->addWidget(m_thumbSizeSel);
+    connect(m_thumbSizeSel, &ThumbSizeSelector::sizeChanged, this,
+            [this](int px) { setThumbnailSize(px); });
+    m_thumbControls->setVisible(true);      // 含常驻尺寸选择器,始终可见
     thumbLayout->addWidget(m_thumbControls);
     thumbLayout->addWidget(m_thumbView);
 
@@ -1678,6 +1685,7 @@ void MainWindow::clearThumbnails() {
 void MainWindow::setThumbnailSize(int px) {
     if (!m_thumbView || !m_thumbDelegate) return;
     px = qBound(kThumbSizeMin, px, kThumbSizeMax);
+    if (m_thumbSizeSel) m_thumbSizeSel->setSize(px);   // 回灌步进器显示(静默,不回环)
     static_cast<ThumbnailDelegate*>(m_thumbDelegate)->setCellSize(px);
 
     // iconEdge 与 delegate 的 imageR 高度保持一致（fix #5）
@@ -1717,8 +1725,9 @@ bool MainWindow::addThumbnailControl(const QString& id, QWidget* widget) {
 
     widget->setParent(m_thumbControls);
     widget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    const int stretchIndex = std::max(0, m_thumbControlsLayout->count() - 1);
-    m_thumbControlsLayout->insertWidget(stretchIndex, widget);
+    // 插件排序控件插在 stretch 左侧(stretch 右侧是常驻的缩略图大小组)。
+    const int insertAt = int(m_thumbControlWidgets.size());
+    m_thumbControlsLayout->insertWidget(insertAt, widget);
     m_thumbControlWidgets.insert(id, widget);
     if (m_thumbControls) m_thumbControls->setVisible(true);
     return true;
@@ -1732,7 +1741,7 @@ bool MainWindow::removeThumbnailControl(const QString& id) {
     m_thumbControlWidgets.erase(it);
     if (m_thumbControlsLayout && widget) m_thumbControlsLayout->removeWidget(widget);
     if (widget) widget->deleteLater();
-    if (m_thumbControls) m_thumbControls->setVisible(!m_thumbControlWidgets.isEmpty());
+    if (m_thumbControls) m_thumbControls->setVisible(true);   // 常驻尺寸选择器在,始终可见
     return true;
 }
 
