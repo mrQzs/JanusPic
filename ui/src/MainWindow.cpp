@@ -5,6 +5,8 @@
 #include "SegmentedControl.h"
 #include "ThumbSizeSelector.h"
 #include "BrandBadge.h"
+
+#include <functional>   // std::function（qbar 动作回调）
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -479,6 +481,8 @@ void MainWindow::buildMenus() {
     // 品牌徽标放菜单栏左角(对齐设计稿 .brand);菜单随其右排。
     m_brand = new BrandBadge(this);
     menuBar()->setCornerWidget(m_brand, Qt::TopLeftCorner);
+    // 高频动作条放右角(对齐设计稿 .qbar)。
+    menuBar()->setCornerWidget(buildQuickBar(), Qt::TopRightCorner);
 
     m_fileMenu     = menuBar()->addMenu(QStringLiteral("文件(&F)"));
     m_viewMenu     = menuBar()->addMenu(QStringLiteral("视图(&V)"));
@@ -745,6 +749,72 @@ void MainWindow::buildMenus() {
 }
 
 // ---- P04 文件名搜索栏 ----
+QWidget* MainWindow::buildQuickBar() {
+    auto* bar = new QWidget(this);
+    bar->setObjectName(QStringLiteral("quickBar"));
+    auto* row = new QHBoxLayout(bar);
+    row->setContentsMargins(4, 0, 8, 0);
+    row->setSpacing(2);
+
+    const auto add = [&](const QString& glyph, const QString& tip,
+                         const QString& name, std::function<void()> fn) {
+        auto* b = new QToolButton(bar);
+        b->setObjectName(name);
+        b->setText(glyph);
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        b->setCursor(Qt::PointingHandCursor);
+        connect(b, &QToolButton::clicked, this, [fn = std::move(fn)]() { fn(); });
+        row->addWidget(b);
+    };
+    const auto sep = [&]() {
+        auto* s = new QFrame(bar);
+        s->setObjectName(QStringLiteral("qbSep"));
+        s->setFrameShape(QFrame::VLine);
+        s->setFrameShadow(QFrame::Plain);
+        row->addWidget(s);
+    };
+
+    add(QStringLiteral("⊕"), QStringLiteral("打开… (Ctrl+O)"), QStringLiteral("qbOpen"),
+        [this] { onActionOpen(); });
+    sep();
+    add(QStringLiteral("‹"), QStringLiteral("上一张 (←)"), QStringLiteral("qbPrev"),
+        [this] { onNavPrev(); });
+    add(QStringLiteral("›"), QStringLiteral("下一张 (→)"), QStringLiteral("qbNext"),
+        [this] { onNavNext(); });
+    sep();
+    add(QStringLiteral("▣"), QStringLiteral("适应窗口"), QStringLiteral("qbFit"),
+        [this] { if (m_view) m_view->fitToWindow(); });
+    add(QStringLiteral("1:1"), QStringLiteral("实际大小"), QStringLiteral("qbActual"),
+        [this] { if (m_view) m_view->actualSize(); });
+    add(QStringLiteral("−"), QStringLiteral("缩小"), QStringLiteral("qbZoomOut"),
+        [this] { if (m_view) m_view->zoomOut(); });
+    add(QStringLiteral("+"), QStringLiteral("放大"), QStringLiteral("qbZoomIn"),
+        [this] { if (m_view) m_view->zoomIn(); });
+    sep();
+    add(QStringLiteral("↺"), QStringLiteral("向左旋转 90°"), QStringLiteral("qbRotL"),
+        [this] { if (m_view) m_view->rotateLeft(); });
+    add(QStringLiteral("↻"), QStringLiteral("向右旋转 90°"), QStringLiteral("qbRotR"),
+        [this] { if (m_view) m_view->rotateRight(); });
+    sep();
+    add(QStringLiteral("⌕"), QStringLiteral("查找文件名 (Ctrl+F)"), QStringLiteral("qbFind"),
+        [this] { onFindToggle(); });
+    add(QStringLiteral("⛶"), QStringLiteral("全屏 (F11)"), QStringLiteral("qbFull"),
+        [this] { onActionFullScreen(); });
+    add(QStringLiteral("◐"), QStringLiteral("切换深/浅主题"), QStringLiteral("qbTheme"),
+        [this] { toggleThemeMode(); });
+    return bar;
+}
+
+void MainWindow::toggleThemeMode() {
+    if (!m_ctx || !m_ctx->services()) return;
+    auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>();
+    if (!ts) return;
+    ts->setMode(ts->mode() == janus::plugin::ThemeMode::Dark
+                    ? janus::plugin::ThemeMode::Light
+                    : janus::plugin::ThemeMode::Dark);
+}
+
 void MainWindow::buildFindBar() {
     // 用顶部可隐藏工具条承载，保持 centralWidget() 仍为 ImageView，且无需手动定位/跟随缩放。
     auto* bar = new QToolBar(QStringLiteral("查找"), this);

@@ -100,6 +100,8 @@ private slots:
 
 private:
     void buildMenus();
+    QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
+    void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
     void buildFindBar();              // 构建文件名搜索栏（默认隐藏）
     void applyNameSearch();           // 把搜索栏内容/模式套到 navigator 过滤
