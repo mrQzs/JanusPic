@@ -1,0 +1,96 @@
+#include "JanusStatusBar.h"
+
+#include <QEvent>
+#include <QFrame>
+#include <QLabel>
+
+#include <algorithm>
+
+namespace janus::ui {
+
+namespace {
+// 等宽字体栈含 CJK 回退(与全局字体修复一致)。
+QFont monoFont(const QFont& base) {
+    QFont f = base;
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
+                   QStringLiteral("Noto Sans SC"), QStringLiteral("Microsoft YaHei")});
+    return f;
+}
+}  // namespace
+
+JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
+    setObjectName(QStringLiteral("janusStatusBar"));
+    setSizeGripEnabled(false);
+
+    // 右侧常驻分组(addPermanentWidget 靠右,按添加顺序排列)。
+    m_zoom = new QLabel(this);
+    m_zoom->setObjectName(QStringLiteral("sbZoom"));
+    addPermanentWidget(m_zoom);
+
+    auto* sep = new QFrame(this);
+    sep->setObjectName(QStringLiteral("sbSep"));
+    sep->setFrameShape(QFrame::VLine);
+    sep->setFrameShadow(QFrame::Plain);
+    addPermanentWidget(sep);
+
+    m_swatch = new QLabel(this);
+    m_swatch->setObjectName(QStringLiteral("sbSwatch"));
+    addPermanentWidget(m_swatch);
+
+    m_mono = new QLabel(this);
+    m_mono->setObjectName(QStringLiteral("sbMono"));
+    m_mono->setFont(monoFont(font()));
+    addPermanentWidget(m_mono);
+
+    relayoutSwatch();
+    clearReadout();
+}
+
+void JanusStatusBar::relayoutSwatch() {
+    if (!m_swatch) return;
+    // 边长取字高派生(随 DPI/主题字号缩放),不写死像素。
+    const int s = std::max(8, fontMetrics().height() - 4);
+    m_swatch->setFixedSize(s, s);
+    const QString border = m_swatchColor.isValid()
+        ? QStringLiteral("border:1px solid rgba(255,255,255,0.25);") : QString();
+    const QString bg = m_swatchColor.isValid()
+        ? QStringLiteral("background:%1;").arg(m_swatchColor.name()) : QStringLiteral("background:transparent;");
+    m_swatch->setStyleSheet(
+        QStringLiteral("%1%2border-radius:%3px;").arg(bg, border).arg(std::max(2, s / 4)));
+}
+
+void JanusStatusBar::setReadout(QPoint imagePos, QColor color) {
+    m_swatchColor = color;
+    relayoutSwatch();
+    m_swatch->setVisible(true);
+    const QString hex = QStringLiteral("#%1")
+        .arg(color.rgb() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
+    m_mono->setText(QStringLiteral("%1,%2 · %3 · rgb(%4,%5,%6)")
+        .arg(imagePos.x()).arg(imagePos.y()).arg(hex)
+        .arg(color.red()).arg(color.green()).arg(color.blue()));
+}
+
+void JanusStatusBar::clearReadout() {
+    m_swatchColor = QColor();
+    relayoutSwatch();
+    if (m_swatch) m_swatch->setVisible(false);
+    if (m_mono) m_mono->clear();
+}
+
+void JanusStatusBar::setZoomPercent(int pct) {
+    if (m_zoom) m_zoom->setText(QStringLiteral("%1%").arg(pct));
+}
+
+QString JanusStatusBar::readoutText() const { return m_mono ? m_mono->text() : QString(); }
+QString JanusStatusBar::zoomText()    const { return m_zoom ? m_zoom->text() : QString(); }
+int     JanusStatusBar::swatchSide()  const { return m_swatch ? m_swatch->width() : 0; }
+
+void JanusStatusBar::changeEvent(QEvent* e) {
+    QStatusBar::changeEvent(e);
+    if (e->type() == QEvent::FontChange || e->type() == QEvent::StyleChange) {
+        if (m_mono) m_mono->setFont(monoFont(font()));
+        relayoutSwatch();
+    }
+}
+
+}  // namespace janus::ui

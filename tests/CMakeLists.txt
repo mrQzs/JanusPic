@@ -1000,6 +1000,18 @@ add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# 定制状态栏控件:直接编译源文件,驱动 API 断言读出格式与色板自适应(offscreen)。
+add_executable(tJanusStatusBar
+    JanusStatusBarTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/JanusStatusBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/JanusStatusBar.h
+)
+target_include_directories(tJanusStatusBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tJanusStatusBar PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME JanusStatusBar COMMAND tJanusStatusBar)
+set_tests_properties(JanusStatusBar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 幻灯片控制器（纯逻辑，编入源；offscreen）。
 add_executable(tSlideshowController
     SlideshowControllerTest.cpp

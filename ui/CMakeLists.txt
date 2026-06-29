@@ -8,6 +8,8 @@ set(_public_headers
 set(_sources
     src/AerialOverlay.cpp
     src/AerialOverlay.h
+    src/JanusStatusBar.cpp
+    src/JanusStatusBar.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp

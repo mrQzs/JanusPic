@@ -1,0 +1,42 @@
+#pragma once
+
+#include <QColor>
+#include <QPoint>
+#include <QStatusBar>
+
+class QLabel;
+
+namespace janus::ui {
+
+// 定制状态栏:右侧常驻「缩放% · 分隔 · 色板+等宽坐标/颜色读出」分组,对齐设计稿。
+// 保留 QStatusBar::showMessage 左侧瞬时消息,既有调用不受影响。
+// 自适应:色板边长由字体度量(字高)派生,随 DPI/主题字号缩放,不写死像素。
+class JanusStatusBar final : public QStatusBar {
+    Q_OBJECT
+public:
+    explicit JanusStatusBar(QWidget* parent = nullptr);
+
+    // 实时坐标/颜色读出:swatch 取色,mono 文本形如 "x,y · #RRGGBB · rgb(r,g,b)"。
+    void setReadout(QPoint imagePos, QColor color);
+    void clearReadout();
+    void setZoomPercent(int pct);
+
+    // 测试访问器。
+    QString readoutText() const;
+    QColor  swatchColor() const { return m_swatchColor; }
+    QString zoomText()    const;
+    int     swatchSide()  const;   // 当前色板边长(像素),验证随字体自适应
+
+protected:
+    void changeEvent(QEvent* e) override;   // 字体变化时重算色板尺寸
+
+private:
+    void relayoutSwatch();                  // 由字体度量重算色板边长 + 圆角
+
+    QLabel* m_zoom    = nullptr;
+    QLabel* m_swatch  = nullptr;
+    QLabel* m_mono    = nullptr;
+    QColor  m_swatchColor;
+};
+
+}  // namespace janus::ui
