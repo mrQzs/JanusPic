@@ -16,6 +16,8 @@ set(_sources
     src/ThumbSizeSelector.h
     src/BrandBadge.cpp
     src/BrandBadge.h
+    src/IconRepository.cpp
+    src/IconRepository.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp
@@ -81,7 +83,7 @@ set(_sources
 janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
-    PUBLIC_LINKS   Qt6::Widgets Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
+    PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
 )

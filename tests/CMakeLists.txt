@@ -1024,6 +1024,18 @@ add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# 矢量图标库:直接编译源文件,断言渲染/着色/在册(offscreen)。
+add_executable(tIconRepository
+    IconRepositoryTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+)
+target_include_directories(tIconRepository PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tIconRepository PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME IconRepository COMMAND tIconRepository)
+set_tests_properties(IconRepository PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 品牌徽标:直接编译源文件,断言字标与 logo 自适应(offscreen)。
 add_executable(tBrandBadge
     BrandBadgeTest.cpp
