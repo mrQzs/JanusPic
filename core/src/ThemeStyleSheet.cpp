@@ -176,6 +176,10 @@ QToolButton[janusQuickBtn="true"]:disabled, QPushButton[janusQuickBtn="true"]:di
 /* 细分隔线(qbar / 状态栏):1px hairline 平线,替代默认凹陷 VLine;margin 上下内缩。 */
 QFrame#qbSep { background-color: %hairline%; border: none; margin: 7px 0; }
 QFrame#sbSep { background-color: %hairline%; border: none; margin: 5px 0; }
+/* 自绘窗口控制(对齐设计稿 .winbtn):方角、悬停 surface-hover;关闭键悬停 Danger 红。 */
+QToolButton[janusWinBtn="true"] { background: transparent; border: none; border-radius: 0; }
+QToolButton[janusWinBtn="true"]:hover { background: %surface-hover%; }
+QToolButton[janusWinClose="true"]:hover { background: %danger%; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

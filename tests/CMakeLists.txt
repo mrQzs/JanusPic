@@ -1024,6 +1024,20 @@ add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# 自绘窗口控制:编译控件 + 图标库源,断言信号/状态/图标/自适应(offscreen)。
+add_executable(tWindowControls
+    WindowControlsTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/WindowControls.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/WindowControls.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+)
+target_include_directories(tWindowControls PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tWindowControls PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME WindowControls COMMAND tWindowControls)
+set_tests_properties(WindowControls PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 矢量图标库:直接编译源文件,断言渲染/着色/在册(offscreen)。
 add_executable(tIconRepository
     IconRepositoryTest.cpp

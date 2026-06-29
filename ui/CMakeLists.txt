@@ -18,6 +18,8 @@ set(_sources
     src/BrandBadge.h
     src/IconRepository.cpp
     src/IconRepository.h
+    src/WindowControls.cpp
+    src/WindowControls.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp

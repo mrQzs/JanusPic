@@ -35,6 +35,15 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M4 9V5.5a1.5 1.5 0 0 1 1.5-1.5H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>)")},
         {QStringLiteral("theme"),
          QStringLiteral(R"(<path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"/>)")},
+        // 自绘窗口控制图标。
+        {QStringLiteral("winMin"),
+         QStringLiteral(R"(<path d="M5 12h14"/>)")},
+        {QStringLiteral("winMax"),
+         QStringLiteral(R"(<rect x="5.5" y="5.5" width="13" height="13" rx="1"/>)")},
+        {QStringLiteral("winRestore"),
+         QStringLiteral(R"(<rect x="8" y="8" width="10.5" height="10.5" rx="1"/><path d="M5.5 14.5V6.5a1 1 0 0 1 1-1h8"/>)")},
+        {QStringLiteral("winClose"),
+         QStringLiteral(R"(<path d="M6 6l12 12M18 6 6 18"/>)")},
     };
     return g;
 }

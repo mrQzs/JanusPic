@@ -15,6 +15,7 @@ private slots:
     void unknownIdIsEmpty();
     void colorChangesPixels();
     void allQuickBarIconsPresent();
+    void windowControlIconsPresent();
     void zeroSizeIsEmpty();
 };
 
@@ -53,6 +54,12 @@ void IconRepositoryTest::allQuickBarIconsPresent() {
                               QStringLiteral("theme")}) {
         QVERIFY2(IconRepository::has(id), qPrintable(id));
     }
+}
+
+void IconRepositoryTest::windowControlIconsPresent() {
+    for (const QString& id : {QStringLiteral("winMin"), QStringLiteral("winMax"),
+                              QStringLiteral("winRestore"), QStringLiteral("winClose")})
+        QVERIFY2(IconRepository::has(id), qPrintable(id));
 }
 
 void IconRepositoryTest::zeroSizeIsEmpty() {

@@ -69,6 +69,8 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("janusQuickBtn=\"true\"")));
         QVERIFY(qss.contains(QStringLiteral("QFrame#qbSep")));
         QVERIFY(qss.contains(QStringLiteral("QFrame#sbSep")));
+        QVERIFY(qss.contains(QStringLiteral("janusWinBtn=\"true\"")));    // 窗口控制
+        QVERIFY(qss.contains(QStringLiteral("janusWinClose=\"true\"")));  // 关闭键悬停红
     }
     void darkSoftAccentRendersAsRgba() {
         // Dark AccentCyanSoft has alpha 0.16 -> %accent-soft% must render via the
