@@ -81,6 +81,10 @@ void JanusStatusBar::setZoomPercent(int pct) {
     if (m_zoom) m_zoom->setText(QStringLiteral("%1%").arg(pct));
 }
 
+void JanusStatusBar::clearZoom() {
+    if (m_zoom) m_zoom->clear();
+}
+
 QString JanusStatusBar::readoutText() const { return m_mono ? m_mono->text() : QString(); }
 QString JanusStatusBar::zoomText()    const { return m_zoom ? m_zoom->text() : QString(); }
 int     JanusStatusBar::swatchSide()  const { return m_swatch ? m_swatch->width() : 0; }

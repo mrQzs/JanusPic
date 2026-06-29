@@ -14,6 +14,7 @@ private slots:
     void hexIsUppercaseZeroPadded();
     void clearBlanksReadout();
     void zoomPercentText();
+    void clearZoomBlanksLabel();
     void swatchSideAdaptsToFont();
 };
 
@@ -42,6 +43,13 @@ void JanusStatusBarTest::zoomPercentText() {
     JanusStatusBar bar;
     bar.setZoomPercent(64);
     QCOMPARE(bar.zoomText(), QStringLiteral("64%"));
+}
+
+void JanusStatusBarTest::clearZoomBlanksLabel() {
+    JanusStatusBar bar;
+    bar.setZoomPercent(100);
+    bar.clearZoom();
+    QVERIFY(bar.zoomText().isEmpty());   // 无图时不残留旧缩放值
 }
 
 void JanusStatusBarTest::swatchSideAdaptsToFont() {

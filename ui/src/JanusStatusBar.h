@@ -20,6 +20,7 @@ public:
     void setReadout(QPoint imagePos, QColor color);
     void clearReadout();
     void setZoomPercent(int pct);
+    void clearZoom();              // 无打开文档时清空缩放%标签(避免残留旧值)
 
     // 测试访问器。
     QString readoutText() const;

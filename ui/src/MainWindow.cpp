@@ -1,6 +1,7 @@
 #include "janus/ui/MainWindow.h"
 
 #include "ImageView.h"
+#include "JanusStatusBar.h"
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -257,11 +258,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             m_view->setThemeService(ts);
     }
     setCentralWidget(m_view);   // 中央始终是 ImageView（测试/插件据此 qobject_cast）
+    setStatusBar(m_statusBar = new JanusStatusBar(this));   // 定制状态栏（对齐设计稿）
     buildFindBar();             // P04 文件名搜索栏：顶部可隐藏工具条，默认隐藏
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
 
     // P05 颜色拾取器信号
     connect(m_view, &ImageView::colorHovered, this, [this](const QColor& c, const QPoint& p) {
+        if (m_statusBar) m_statusBar->setReadout(p, c);   // 右侧常驻读出（色板+坐标/颜色）
         // 将 QColor 转为显示字符串，在状态栏实时刷新（不影响 updateStatus 的持久内容）
         const auto cmyk = c.toCmyk();
         statusBar()->showMessage(QStringLiteral(
@@ -1075,7 +1078,10 @@ void MainWindow::onHudToggled(bool on) {
 
 void MainWindow::onPickerToggled(bool on) {
     if (m_view) m_view->setColorPickerMode(on);
-    if (!on) updateStatus();   // 退出取色模式时恢复正常状态栏
+    if (!on) {
+        if (m_statusBar) m_statusBar->clearReadout();   // 退出取色清右侧读出
+        updateStatus();   // 退出取色模式时恢复正常状态栏
+    }
 }
 
 QString MainWindow::exifSummary() const {
@@ -1578,6 +1584,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_pickerAct->setChecked(false);
             m_view->setColorPickerMode(false);
         }
+        if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 换图:清旧读出+旧缩放%
         m_view->clearImage();   // 清旧图，避免慢解码期间旧像素从状态覆盖层透出
         if (m_stateView) m_stateView->showLoading(QFileInfo(path).fileName());
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
@@ -1595,6 +1602,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_pickerAct->setChecked(false);
             m_view->setColorPickerMode(false);
         }
+        if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 关文档:清读出+缩放%
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
         if (m_stateView) m_stateView->showWelcome();
@@ -1603,6 +1611,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         const QString errPath = payload.value(QStringLiteral("path")).toString();
         if (!errPath.isEmpty()) m_lastOpenPath = errPath;   // 「重试」复用失败文件
         m_view->clearImage();   // 失败：清旧图，别让上一张残留在错误覆盖层之下
+        if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 失败:清残留读出+缩放%
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
@@ -1618,15 +1627,20 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
 
 void MainWindow::onZoomChanged(qreal factor) {
     m_zoom = factor;
-    updateStatus();
+    updateStatus();   // 内部据 m_view->zoom() 刷新 sbZoom
     updateHud();
 }
 
 void MainWindow::updateStatus() {
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
-    if (!doc || !doc->isOpen()) { statusBar()->showMessage(QStringLiteral("就绪")); return; }
+    if (!doc || !doc->isOpen()) {
+        statusBar()->showMessage(QStringLiteral("就绪"));
+        if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%
+        return;
+    }
     const QImage img = doc->currentImage();
+    if (m_view && !img.isNull()) m_zoom = m_view->zoom();   // 仅有解码图时同步真实缩放
     const QString name = QFileInfo(doc->currentPath()).fileName();
     const int idx = nav ? nav->index() : -1;
     const int cnt = nav ? nav->count() : 0;
@@ -1646,6 +1660,11 @@ void MainWindow::updateStatus() {
     line += exifInfo;                                       // 无 EXIF 时为空
     line += QStringLiteral("%1%").arg(qRound(m_zoom * 100));
     statusBar()->showMessage(line);
+    // 无解码图(异步加载中/解码失败但 isOpen 仍真)等同无图:不显示缩放%/读出,避免残留。
+    if (m_statusBar) {
+        if (img.isNull()) { m_statusBar->clearZoom(); m_statusBar->clearReadout(); }
+        else              m_statusBar->setZoomPercent(qRound(m_zoom * 100));
+    }
 }
 
 void MainWindow::clearThumbnails() {
