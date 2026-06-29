@@ -57,6 +57,12 @@ private slots:
         QVERIFY(light.contains(tokenColor(ThemeToken::Danger, ThemeMode::Light).name()));
         QVERIFY(dark.contains(tokenColor(ThemeToken::Danger, ThemeMode::Dark).name()));
     }
+    void styleSheetCarriesSegmentedRule() {
+        // 分段控件选中段经 janusSegment 属性选择器取强调色。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("janusSegment=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusSegmentPos=\"first\"")));
+    }
     void darkSoftAccentRendersAsRgba() {
         // Dark AccentCyanSoft has alpha 0.16 -> %accent-soft% must render via the
         // css() semi-transparent branch as rgba(...), not #rrggbb.

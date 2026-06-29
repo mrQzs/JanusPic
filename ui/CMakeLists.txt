@@ -10,6 +10,8 @@ set(_sources
     src/AerialOverlay.h
     src/JanusStatusBar.cpp
     src/JanusStatusBar.h
+    src/SegmentedControl.cpp
+    src/SegmentedControl.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp

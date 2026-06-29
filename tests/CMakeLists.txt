@@ -1006,6 +1006,18 @@ add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# 分段控件:直接编译源文件,驱动 API 断言选中/信号/互斥/自适应(offscreen)。
+add_executable(tSegmentedControl
+    SegmentedControlTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.h
+)
+target_include_directories(tSegmentedControl PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tSegmentedControl PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME SegmentedControl COMMAND tSegmentedControl)
+set_tests_properties(SegmentedControl PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 定制状态栏控件:直接编译源文件,驱动 API 断言读出格式与色板自适应(offscreen)。
 add_executable(tJanusStatusBar
     JanusStatusBarTest.cpp

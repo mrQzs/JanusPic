@@ -149,6 +149,22 @@ QTabBar::tab:selected { background: %surface-raised%; color: %text%; }
 QTabWidget::pane { border: 1px solid %hairline%; top: -1px; }
 /* 语义色：打 janusRole="danger" 动态属性的标签随主题取 Danger 令牌。 */
 QLabel[janusRole="danger"] { color: %danger%; background: transparent; }
+/* 分段控件：janusSegment 段按钮无缝拼接，选中段取强调色；首/尾段外侧圆角。 */
+QPushButton[janusSegment="true"] {
+    background: %surface-sunken%;
+    color: %text-muted%;
+    border: 1px solid %hairline%;
+    border-radius: 0;
+    padding: 3px 10px;
+}
+QPushButton[janusSegment="true"]:hover { background: %surface-hover%; color: %text%; }
+QPushButton[janusSegment="true"]:checked {
+    background: %accent%; color: %text-on-accent%; border-color: %accent%;
+}
+QPushButton[janusSegmentPos="first"] { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+QPushButton[janusSegmentPos="last"]  { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+QPushButton[janusSegmentPos="mid"]   { border-left: none; border-right: none; }
+QPushButton[janusSegmentPos="only"]  { border-radius: 6px; }   /* 单段:两侧皆圆角 */
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)
