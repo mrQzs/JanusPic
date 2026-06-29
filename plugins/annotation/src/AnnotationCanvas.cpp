@@ -104,6 +104,10 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent* e) {
         update();
         return;
     }
+    if (m_tool == Tool::Text) {
+        emit textRequested(img);   // 文字定位点击，宿主取文本后回调 addText
+        return;
+    }
     m_dragging = true;
     m_startImg = m_curImg = img;
     m_path.clear();
@@ -147,6 +151,25 @@ bool AnnotationCanvas::deleteSelected() {
 void AnnotationCanvas::clearSelection() {
     m_selected = -1;
     emit selectionChanged(-1);
+    update();
+}
+
+void AnnotationCanvas::selectId(int id) {
+    m_selected = (m_doc && m_doc->item(id)) ? id : -1;
+    emit selectionChanged(m_selected);
+    update();
+}
+
+void AnnotationCanvas::addText(QPoint imagePoint, const QString& text, int fontPointSize) {
+    if (!m_doc || text.isEmpty()) return;
+    Item it;
+    it.type = Type::Text;
+    it.text = text;
+    it.color = m_color;
+    it.fontPointSize = fontPointSize > 1 ? fontPointSize : 16;
+    it.points = {imagePoint};
+    m_doc->add(it);
+    emit documentChanged();
     update();
 }
 

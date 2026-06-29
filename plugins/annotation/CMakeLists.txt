@@ -7,6 +7,8 @@ janus_add_plugin(annotation
         src/AnnotationDoc.h
         src/AnnotationCanvas.cpp
         src/AnnotationCanvas.h
+        src/AnnotationDialog.cpp
+        src/AnnotationDialog.h
     LINKS
         Qt6::Core
         Qt6::Widgets

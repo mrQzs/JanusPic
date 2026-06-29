@@ -14,7 +14,7 @@ namespace annotation {
 class AnnotationCanvas final : public QWidget {
     Q_OBJECT
 public:
-    enum class Tool { Select, Rect, Ellipse, Arrow, Line, Freehand };
+    enum class Tool { Select, Rect, Ellipse, Arrow, Line, Freehand, Text };
 
     AnnotationCanvas(Document* doc, QWidget* parent = nullptr);
     void setBase(const QImage& base);             // 底图（标注的画布与坐标基准）
@@ -23,11 +23,16 @@ public:
     void setColor(QColor c)     { m_color = c; }
     void setLineWidth(int w)    { m_width = w > 1 ? w : 1; }
     void setFilled(bool on)     { m_filled = on; }
-    Tool  tool()      const { return m_tool; }
-    int   selectedId() const { return m_selected; }
+    Tool   tool()      const { return m_tool; }
+    QColor color()     const { return m_color; }
+    int    lineWidth() const { return m_width; }
+    bool   filled()    const { return m_filled; }
+    int    selectedId() const { return m_selected; }
 
     bool deleteSelected();                        // 删除当前选中对象
     void clearSelection();
+    void selectId(int id);                        // 外部（图层表）设选中并高亮
+    void addText(QPoint imagePoint, const QString& text, int fontPointSize);  // 文字工具落库
 
     QRect displayRect() const;                    // 底图在控件内的绘制矩形
     QPoint widgetToImage(QPoint pos) const;       // 控件坐标 → 图像像素（钳制图内）
@@ -35,6 +40,7 @@ public:
 signals:
     void documentChanged();
     void selectionChanged(int id);
+    void textRequested(QPoint imagePoint);        // 文字工具点击：请宿主取文本
 
 protected:
     void paintEvent(QPaintEvent*)        override;

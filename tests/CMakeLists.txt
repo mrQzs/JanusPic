@@ -479,6 +479,22 @@ add_test(NAME AnnotationDoc COMMAND tAnnotationDoc)
 set_tests_properties(AnnotationDoc PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 标注工作台视图：对话框 + 画布 + 文档源直接编译；驱动控件断言画布/文档/结果。
+add_executable(tAnnotationDialog
+    AnnotationDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationCanvas.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationCanvas.h
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.h
+)
+target_include_directories(tAnnotationDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/annotation/src)
+target_link_libraries(tAnnotationDialog PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME AnnotationDialog COMMAND tAnnotationDialog)
+set_tests_properties(AnnotationDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 标注画布交互：编译画布 + 文档源；驱动鼠标断言文档内容（offscreen）。
 add_executable(tAnnotationCanvas
     AnnotationCanvasTest.cpp
