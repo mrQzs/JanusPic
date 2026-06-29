@@ -22,6 +22,9 @@ private slots:
     void brandBadgeInMenuBarLeftCorner();
     void quickBarInMenuBarRightCorner();
     void quickBarFindButtonTogglesFindBar();
+    void windowControlsInRightCluster();
+    void maximizeButtonTogglesWindowState();
+    void closeButtonClosesWindow();
 };
 
 void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
@@ -46,9 +49,10 @@ void MainWindowChromeTest::quickBarInMenuBarRightCorner() {
     ui::MainWindow window(&ctx);
 
     QWidget* corner = window.menuBar()->cornerWidget(Qt::TopRightCorner);
-    QVERIFY(corner);                                          // 右角有 qbar
-    QCOMPARE(corner->objectName(), QStringLiteral("quickBar"));
-    // 关键快捷动作按钮齐全。
+    QVERIFY(corner);   // Windows: 右簇(qbar+窗口控制);其它平台:qbar 本体
+    QVERIFY(corner->objectName() == QStringLiteral("quickBar")
+            || corner->findChild<QWidget*>(QStringLiteral("quickBar")));
+    // 关键快捷动作按钮齐全(在簇内递归查找)。
     for (const QString& name : {QStringLiteral("qbOpen"), QStringLiteral("qbPrev"),
                                 QStringLiteral("qbNext"), QStringLiteral("qbFit"),
                                 QStringLiteral("qbZoomIn"), QStringLiteral("qbRotR"),
@@ -75,6 +79,60 @@ void MainWindowChromeTest::quickBarFindButtonTogglesFindBar() {
     QVERIFY(!edit->isVisible());            // 查找栏默认隐藏
     find->click();                          // qbar 查找键 → 唤出查找栏
     QVERIFY(edit->isVisible());
+}
+
+void MainWindowChromeTest::windowControlsInRightCluster() {
+#ifndef Q_OS_WIN
+    QSKIP("自绘窗口控制仅在无边框平台(Windows)启用");
+#endif
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome4"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    QWidget* corner = window.menuBar()->cornerWidget(Qt::TopRightCorner);
+    QVERIFY(corner);
+    auto* wc = corner->findChild<QWidget*>(QStringLiteral("windowControls"));
+    QVERIFY(wc);                                              // 右簇含自绘窗口控制
+    QVERIFY(wc->findChild<QToolButton*>(QStringLiteral("winMinBtn")));
+    QVERIFY(wc->findChild<QToolButton*>(QStringLiteral("winMaxBtn")));
+    QVERIFY(wc->findChild<QToolButton*>(QStringLiteral("winCloseBtn")));
+    QVERIFY(corner->findChild<QToolButton*>(QStringLiteral("qbOpen")));   // qbar 仍在同簇
+}
+
+void MainWindowChromeTest::maximizeButtonTogglesWindowState() {
+#ifndef Q_OS_WIN
+    QSKIP("自绘窗口控制仅在无边框平台(Windows)启用");
+#endif
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome5"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(900, 640);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* maxBtn = window.findChild<QToolButton*>(QStringLiteral("winMaxBtn"));
+    QVERIFY(maxBtn);
+    maxBtn->click();
+    QTRY_VERIFY_WITH_TIMEOUT(window.isMaximized(), 3000);     // 最大化键 → 窗口最大化
+    maxBtn->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!window.isMaximized(), 3000);    // 再点 → 还原
+}
+
+void MainWindowChromeTest::closeButtonClosesWindow() {
+#ifndef Q_OS_WIN
+    QSKIP("自绘窗口控制仅在无边框平台(Windows)启用");
+#endif
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome6"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(900, 640);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* closeBtn = window.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
+    QVERIFY(closeBtn);
+    closeBtn->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);      // 关闭键 → 窗口关闭
 }
 
 QTEST_MAIN(MainWindowChromeTest)

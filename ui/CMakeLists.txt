@@ -91,3 +91,8 @@ janus_add_module(janus-ui
 )
 
 target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
+
+# 无边框窗口:DWM 阴影/帧扩展(MainWindow::setupFramelessWindow / nativeEvent)。
+if(WIN32)
+    target_link_libraries(janus-ui PRIVATE dwmapi)
+endif()

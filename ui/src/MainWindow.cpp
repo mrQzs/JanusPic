@@ -6,9 +6,24 @@
 #include "ThumbSizeSelector.h"
 #include "BrandBadge.h"
 #include "IconRepository.h"
+#include "WindowControls.h"
 
+#include <QAbstractButton>
 #include <QEvent>
+#include <algorithm>
 #include <functional>   // std::function（qbar 动作回调）
+
+#ifdef Q_OS_WIN
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#  include <windowsx.h>
+#  include <dwmapi.h>
+#endif
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -266,6 +281,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     }
     setCentralWidget(m_view);   // 中央始终是 ImageView（测试/插件据此 qobject_cast）
     setStatusBar(m_statusBar = new JanusStatusBar(this));   // 定制状态栏（对齐设计稿）
+    setupFramelessWindow();     // 无边框 + DWM 阴影(标题栏由 nativeEvent 抹除,自绘窗口控制接管)
     buildFindBar();             // P04 文件名搜索栏：顶部可隐藏工具条，默认隐藏
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
 
@@ -483,8 +499,25 @@ void MainWindow::buildMenus() {
     // 品牌徽标放菜单栏左角(对齐设计稿 .brand);菜单随其右排。
     m_brand = new BrandBadge(this);
     menuBar()->setCornerWidget(m_brand, Qt::TopLeftCorner);
-    // 高频动作条放右角(对齐设计稿 .qbar)。
+#ifdef Q_OS_WIN
+    // 无边框平台:右角簇 = 高频动作条 + 自绘窗口控制(对齐设计稿 .qbar + .winctrls)。
+    auto* rightCluster = new QWidget(this);
+    rightCluster->setObjectName(QStringLiteral("menuRightCluster"));
+    auto* rcl = new QHBoxLayout(rightCluster);
+    rcl->setContentsMargins(0, 0, 0, 0);
+    rcl->setSpacing(2);
+    rcl->addWidget(buildQuickBar());
+    m_winControls = new WindowControls(rightCluster);
+    rcl->addWidget(m_winControls);
+    connect(m_winControls, &WindowControls::minimizeRequested, this, &QWidget::showMinimized);
+    connect(m_winControls, &WindowControls::maximizeToggleRequested, this,
+            [this] { if (isMaximized()) showNormal(); else showMaximized(); });
+    connect(m_winControls, &WindowControls::closeRequested, this, &QWidget::close);
+    menuBar()->setCornerWidget(rightCluster, Qt::TopRightCorner);
+#else
+    // 其它平台:保留原生标题栏与窗口控制,右角仅放高频动作条。
     menuBar()->setCornerWidget(buildQuickBar(), Qt::TopRightCorner);
+#endif
 
     m_fileMenu     = menuBar()->addMenu(QStringLiteral("文件(&F)"));
     m_viewMenu     = menuBar()->addMenu(QStringLiteral("视图(&V)"));
@@ -828,6 +861,91 @@ void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)
         retintQuickBar();   // 主题切换重渲图标(随 TextMuted 令牌)
+    else if (e->type() == QEvent::WindowStateChange && m_winControls)
+        m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
+}
+
+void MainWindow::setupFramelessWindow() {
+#ifdef Q_OS_WIN
+    HWND hwnd = reinterpret_cast<HWND>(winId());
+    if (!hwnd) return;
+    // 不改窗口样式(保留 WS_THICKFRAME 原生缩放 / WS_CAPTION 吸附与动画):
+    // 由 WM_NCCALCSIZE 抹掉非客户区(标题栏),WM_NCHITTEST 还原拖拽/缩放交互。
+    const MARGINS shadow{0, 0, 0, 1};           // 延伸 1px 触发 DWM 投影
+    DwmExtendFrameIntoClientArea(hwnd, &shadow);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+#endif
+}
+
+bool MainWindow::isInTitleBar(const QPoint& local) const {
+    if (!menuBar()) return false;
+    if (!menuBar()->geometry().contains(local)) return false;   // 仅菜单栏纵向带
+    QWidget* w = const_cast<MainWindow*>(this)->childAt(local);
+    if (!w || w == menuBar()) {
+        // 空白菜单栏区可拖;但菜单项位置让出(以便点开菜单)。
+        const QPoint mbLocal = menuBar()->mapFrom(const_cast<MainWindow*>(this), local);
+        return menuBar()->actionAt(mbLocal) == nullptr;
+    }
+    // 交互按钮(qbar/winctrls)不可拖;品牌等非交互可拖。
+    return qobject_cast<QAbstractButton*>(w) == nullptr;
+}
+
+bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
+#ifdef Q_OS_WIN
+    if (eventType == "windows_generic_MSG" && message) {
+        MSG* msg = static_cast<MSG*>(message);
+        switch (msg->message) {
+        case WM_NCCALCSIZE: {
+            if (msg->wParam == FALSE) break;
+            auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+            WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
+            if (GetWindowPlacement(msg->hwnd, &wp) && wp.showCmd == SW_SHOWMAXIMIZED) {
+                // 最大化:按该窗口所在显示器 DPI 的 frame 内缩,避免溢出任务栏/相邻屏
+                // (混合 DPI 多屏下 GetSystemMetrics 取系统 DPI 会算错)。
+                const UINT dpi = GetDpiForWindow(msg->hwnd);
+                const int fx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
+                             + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                const int fy = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
+                             + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                p->rgrc[0].left += fx; p->rgrc[0].right -= fx;
+                p->rgrc[0].top  += fy; p->rgrc[0].bottom -= fy;
+            }
+            *result = 0;   // 客户区覆盖整窗 → 无标题栏
+            return true;
+        }
+        case WM_NCHITTEST: {
+            const LONG px = GET_X_LPARAM(msg->lParam);
+            const LONG py = GET_Y_LPARAM(msg->lParam);
+            RECT rw; GetWindowRect(msg->hwnd, &rw);
+            const qreal dpr = devicePixelRatioF();
+            // 窗口内逻辑坐标(单屏正确;混合 DPI 多屏为近似)。
+            const QPoint local(qRound((px - rw.left) / dpr), qRound((py - rw.top) / dpr));
+            // 1) 贴边按钮(qbar/窗口控制)优先客户区,确保整键可点(缩放边框不抢)。
+            if (qobject_cast<QAbstractButton*>(childAt(local))) { *result = HTCLIENT; return true; }
+            // 2) 缩放边框(非按钮处;最大化/全屏时无缩放边)。
+            const int bw = std::max(4, int(8 * dpr));
+            if (!isMaximized() && !isFullScreen()) {
+                const bool L = px < rw.left + bw, R = px >= rw.right - bw;
+                const bool T = py < rw.top + bw,  B = py >= rw.bottom - bw;
+                if (T && L) { *result = HTTOPLEFT; return true; }
+                if (T && R) { *result = HTTOPRIGHT; return true; }
+                if (B && L) { *result = HTBOTTOMLEFT; return true; }
+                if (B && R) { *result = HTBOTTOMRIGHT; return true; }
+                if (L) { *result = HTLEFT; return true; }
+                if (R) { *result = HTRIGHT; return true; }
+                if (T) { *result = HTTOP; return true; }
+                if (B) { *result = HTBOTTOM; return true; }
+            }
+            // 3) 标题栏拖拽 vs 客户区。
+            *result = isInTitleBar(local) ? HTCAPTION : HTCLIENT;
+            return true;
+        }
+        default: break;
+        }
+    }
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
 }
 
 void MainWindow::toggleThemeMode() {
