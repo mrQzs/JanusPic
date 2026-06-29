@@ -5,7 +5,9 @@
 #include "SegmentedControl.h"
 #include "ThumbSizeSelector.h"
 #include "BrandBadge.h"
+#include "IconRepository.h"
 
+#include <QEvent>
 #include <functional>   // std::function（qbar 动作回调）
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
@@ -756,15 +758,16 @@ QWidget* MainWindow::buildQuickBar() {
     row->setContentsMargins(4, 0, 8, 0);
     row->setSpacing(2);
 
-    const auto add = [&](const QString& glyph, const QString& tip,
+    const auto add = [&](const QString& iconId, const QString& tip,
                          const QString& name, std::function<void()> fn) {
         auto* b = new QToolButton(bar);
         b->setObjectName(name);
-        b->setText(glyph);
         b->setToolTip(tip);
         b->setAutoRaise(true);
         b->setProperty("janusQuickBtn", true);   // 全局 QSS 取 .iconbtn 风格
         b->setCursor(Qt::PointingHandCursor);
+        b->setIconSize(QSize(18, 18));            // 矢量图标(retintQuickBar 按主题色渲染)
+        m_quickBtnIcons.insert(b, iconId);
         connect(b, &QToolButton::clicked, this, [fn = std::move(fn)]() { fn(); });
         row->addWidget(b);
     };
@@ -778,35 +781,53 @@ QWidget* MainWindow::buildQuickBar() {
         row->addSpacing(5);
     };
 
-    add(QStringLiteral("⊕"), QStringLiteral("打开… (Ctrl+O)"), QStringLiteral("qbOpen"),
+    add(QStringLiteral("open"), QStringLiteral("打开… (Ctrl+O)"), QStringLiteral("qbOpen"),
         [this] { onActionOpen(); });
     sep();
-    add(QStringLiteral("‹"), QStringLiteral("上一张 (←)"), QStringLiteral("qbPrev"),
+    add(QStringLiteral("prev"), QStringLiteral("上一张 (←)"), QStringLiteral("qbPrev"),
         [this] { onNavPrev(); });
-    add(QStringLiteral("›"), QStringLiteral("下一张 (→)"), QStringLiteral("qbNext"),
+    add(QStringLiteral("next"), QStringLiteral("下一张 (→)"), QStringLiteral("qbNext"),
         [this] { onNavNext(); });
     sep();
-    add(QStringLiteral("▣"), QStringLiteral("适应窗口"), QStringLiteral("qbFit"),
+    add(QStringLiteral("fit"), QStringLiteral("适应窗口"), QStringLiteral("qbFit"),
         [this] { if (m_view) m_view->fitToWindow(); });
-    add(QStringLiteral("1:1"), QStringLiteral("实际大小"), QStringLiteral("qbActual"),
+    add(QStringLiteral("actual"), QStringLiteral("实际大小"), QStringLiteral("qbActual"),
         [this] { if (m_view) m_view->actualSize(); });
-    add(QStringLiteral("−"), QStringLiteral("缩小"), QStringLiteral("qbZoomOut"),
+    add(QStringLiteral("zoomOut"), QStringLiteral("缩小"), QStringLiteral("qbZoomOut"),
         [this] { if (m_view) m_view->zoomOut(); });
-    add(QStringLiteral("+"), QStringLiteral("放大"), QStringLiteral("qbZoomIn"),
+    add(QStringLiteral("zoomIn"), QStringLiteral("放大"), QStringLiteral("qbZoomIn"),
         [this] { if (m_view) m_view->zoomIn(); });
     sep();
-    add(QStringLiteral("↺"), QStringLiteral("向左旋转 90°"), QStringLiteral("qbRotL"),
+    add(QStringLiteral("rotateCcw"), QStringLiteral("向左旋转 90°"), QStringLiteral("qbRotL"),
         [this] { if (m_view) m_view->rotateLeft(); });
-    add(QStringLiteral("↻"), QStringLiteral("向右旋转 90°"), QStringLiteral("qbRotR"),
+    add(QStringLiteral("rotateCw"), QStringLiteral("向右旋转 90°"), QStringLiteral("qbRotR"),
         [this] { if (m_view) m_view->rotateRight(); });
     sep();
-    add(QStringLiteral("⌕"), QStringLiteral("查找文件名 (Ctrl+F)"), QStringLiteral("qbFind"),
+    add(QStringLiteral("search"), QStringLiteral("查找文件名 (Ctrl+F)"), QStringLiteral("qbFind"),
         [this] { onFindToggle(); });
-    add(QStringLiteral("⛶"), QStringLiteral("全屏 (F11)"), QStringLiteral("qbFull"),
+    add(QStringLiteral("fullscreen"), QStringLiteral("全屏 (F11)"), QStringLiteral("qbFull"),
         [this] { onActionFullScreen(); });
-    add(QStringLiteral("◐"), QStringLiteral("切换深/浅主题"), QStringLiteral("qbTheme"),
+    add(QStringLiteral("theme"), QStringLiteral("切换深/浅主题"), QStringLiteral("qbTheme"),
         [this] { toggleThemeMode(); });
+    retintQuickBar();   // 初次按主题色渲染图标
     return bar;
+}
+
+void MainWindow::retintQuickBar() {
+    QColor c;
+    if (m_ctx && m_ctx->services()) {
+        if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>())
+            c = ts->color(janus::plugin::ThemeToken::TextMuted);
+    }
+    if (!c.isValid()) c = palette().color(QPalette::WindowText);
+    for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it)
+        it.key()->setIcon(IconRepository::icon(it.value(), c, 18));
+}
+
+void MainWindow::changeEvent(QEvent* e) {
+    QMainWindow::changeEvent(e);
+    if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)
+        retintQuickBar();   // 主题切换重渲图标(随 TextMuted 令牌)
 }
 
 void MainWindow::toggleThemeMode() {

@@ -54,7 +54,9 @@ void MainWindowChromeTest::quickBarInMenuBarRightCorner() {
                                 QStringLiteral("qbZoomIn"), QStringLiteral("qbRotR"),
                                 QStringLiteral("qbFind"), QStringLiteral("qbFull"),
                                 QStringLiteral("qbTheme")}) {
-        QVERIFY2(corner->findChild<QToolButton*>(name), qPrintable(name));
+        auto* b = corner->findChild<QToolButton*>(name);
+        QVERIFY2(b, qPrintable(name));
+        QVERIFY2(!b->icon().isNull(), qPrintable(name + " 应有矢量图标"));   // 非 Unicode 字形
     }
 }
 

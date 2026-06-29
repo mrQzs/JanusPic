@@ -20,6 +20,7 @@ class QComboBox;
 class QStyledItemDelegate;
 class QFileSystemWatcher;
 class QTimer;
+class QToolButton;
 class QCloseEvent;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
@@ -59,6 +60,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* e) override;
+    void changeEvent(QEvent* e) override;   // 主题切换:重渲 qbar 矢量图标
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dropEvent(QDropEvent* e) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -102,6 +104,7 @@ private:
     void buildMenus();
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
+    void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
     void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
     void buildFindBar();              // 构建文件名搜索栏（默认隐藏）
     void applyNameSearch();           // 把搜索栏内容/模式套到 navigator 过滤
@@ -135,6 +138,7 @@ private:
     ImageView*                                m_view       = nullptr;
     JanusStatusBar*                           m_statusBar  = nullptr;   // 定制状态栏(读出/缩放%)
     BrandBadge*                               m_brand      = nullptr;   // 菜单栏左角品牌徽标
+    QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
     QDockWidget*                              m_thumbDock  = nullptr;
     QWidget*                                  m_thumbHost  = nullptr;
     QWidget*                                  m_thumbControls = nullptr;
