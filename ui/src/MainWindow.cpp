@@ -4,6 +4,7 @@
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
 #include "ThumbSizeSelector.h"
+#include "BrandBadge.h"
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -475,6 +476,10 @@ void MainWindow::closeEvent(QCloseEvent* e) {
 }
 
 void MainWindow::buildMenus() {
+    // 品牌徽标放菜单栏左角(对齐设计稿 .brand);菜单随其右排。
+    m_brand = new BrandBadge(this);
+    menuBar()->setCornerWidget(m_brand, Qt::TopLeftCorner);
+
     m_fileMenu     = menuBar()->addMenu(QStringLiteral("文件(&F)"));
     m_viewMenu     = menuBar()->addMenu(QStringLiteral("视图(&V)"));
     m_pluginMenu   = menuBar()->addMenu(QStringLiteral("插件(&P)"));

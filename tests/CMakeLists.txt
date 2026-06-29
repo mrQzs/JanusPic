@@ -227,6 +227,12 @@ target_link_libraries(tMainWindowDock PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowDock COMMAND tMainWindowDock)
 
+# 主界面集成:顶栏品牌徽标(菜单栏左角)等定制外壳。
+add_executable(tMainWindowChrome MainWindowChromeTest.cpp)
+target_link_libraries(tMainWindowChrome PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowChrome COMMAND tMainWindowChrome)
+
 add_executable(tSortingPluginUi SortingPluginUiTest.cpp)
 target_link_libraries(tSortingPluginUi PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
@@ -816,7 +822,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowStatusBar MainWindowFindBar MainWindowDock SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。
@@ -1017,6 +1023,18 @@ target_link_libraries(tStateView PRIVATE
 add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 品牌徽标:直接编译源文件,断言字标与 logo 自适应(offscreen)。
+add_executable(tBrandBadge
+    BrandBadgeTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+)
+target_include_directories(tBrandBadge PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tBrandBadge PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME BrandBadge COMMAND tBrandBadge)
+set_tests_properties(BrandBadge PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # 缩略图大小步进器:直接编译源文件,驱动 API 断言钳制/步进/信号/边界/自适应(offscreen)。
 add_executable(tThumbSizeSelector

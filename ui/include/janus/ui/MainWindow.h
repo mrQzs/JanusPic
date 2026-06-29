@@ -40,6 +40,7 @@ class DualPageWindow;
 class JanusStatusBar;
 class SegmentedControl;
 class ThumbSizeSelector;
+class BrandBadge;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -131,6 +132,7 @@ private:
     janus::plugin::IPluginManager*            m_pluginManager = nullptr;
     ImageView*                                m_view       = nullptr;
     JanusStatusBar*                           m_statusBar  = nullptr;   // 定制状态栏(读出/缩放%)
+    BrandBadge*                               m_brand      = nullptr;   // 菜单栏左角品牌徽标
     QDockWidget*                              m_thumbDock  = nullptr;
     QWidget*                                  m_thumbHost  = nullptr;
     QWidget*                                  m_thumbControls = nullptr;

@@ -14,6 +14,8 @@ set(_sources
     src/SegmentedControl.h
     src/ThumbSizeSelector.cpp
     src/ThumbSizeSelector.h
+    src/BrandBadge.cpp
+    src/BrandBadge.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp
