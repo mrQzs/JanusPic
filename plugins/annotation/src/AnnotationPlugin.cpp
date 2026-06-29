@@ -1,4 +1,5 @@
 #include "AnnotationDoc.h"
+#include "AnnotationDialog.h"
 
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -8,6 +9,8 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
 
+#include <QApplication>
+#include <QDialog>
 #include <QImage>
 #include <QInputDialog>
 #include <QRect>
@@ -40,10 +43,50 @@ public:
 
     void reset() { m_doc = annotation::Document{}; m_base = QImage(); }
 
+    // 工作台应用后重定基线：以扁平化结果为新底图、清空矢量文档，
+    // 使后续经典标注画在工作台结果之上（不再丢失其像素）。
+    void rebaseTo(const QImage& image) { m_doc = annotation::Document{}; m_base = image; }
+
+    // 撤销工作台时恢复会话快照（底图 + 矢量文档），与 displayBefore 一并复原。
+    void restoreState(const QImage& base, const annotation::Document& doc) {
+        m_base = base;
+        m_doc = doc;
+    }
+
 private:
     janus::ui::IImageEditUiService* m_edit = nullptr;
     annotation::Document            m_doc;
     QImage                          m_base;
+};
+
+// 工作台快照命令：把扁平化结果作为单个撤销单元，并同步会话基线。
+// redo 重定基线到结果（后续经典标注画在其上）；undo 恢复会话快照与原显示图。
+class WorkbenchCommand final : public QUndoCommand {
+public:
+    WorkbenchCommand(AnnotationSession* s, janus::ui::IImageEditUiService* edit,
+                     QImage baseBefore, annotation::Document docBefore,
+                     QImage displayBefore, QImage after)
+        : m_s(s), m_edit(edit), m_baseBefore(std::move(baseBefore)),
+          m_docBefore(std::move(docBefore)), m_displayBefore(std::move(displayBefore)),
+          m_after(std::move(after)) {
+        setText(QStringLiteral("标注工作台"));
+    }
+    void redo() override {
+        if (m_s) m_s->rebaseTo(m_after);
+        if (m_edit) m_edit->applyImage(m_after);
+    }
+    void undo() override {
+        if (m_s) m_s->restoreState(m_baseBefore, m_docBefore);
+        if (m_edit) m_edit->applyImage(m_displayBefore);
+    }
+
+private:
+    AnnotationSession*   m_s;
+    janus::ui::IImageEditUiService* m_edit;
+    QImage               m_baseBefore;
+    annotation::Document m_docBefore;
+    QImage               m_displayBefore;
+    QImage               m_after;
 };
 
 // 整文档快照命令：redo/undo 切换到对应文档状态并重扁平化。
@@ -100,6 +143,17 @@ public:
                       QStringLiteral("标注：直线（框选）"), QString(),
                       annotation::Type::Line);
         registerText();
+
+        // 标注工作台：可视化多工具标注（矩形/椭圆/箭头/直线/画笔/文字 + 颜色/线宽/填充）。
+        {
+            janus::plugin::Command cmd;
+            cmd.id      = QStringLiteral("com.janus.annotation.workbench");
+            cmd.title   = QStringLiteral("标注工作台...");
+            cmd.anchor  = QStringLiteral("main_menu/plugins");
+            cmd.trigger = [this]() { onWorkbench(); };
+            if (m_ctx->commands()->registerCommand(cmd)) m_commandIds << cmd.id;
+        }
+
         registerSimple(QStringLiteral("com.janus.annotation.undo"),
                        QStringLiteral("撤销标注"), QStringLiteral("Ctrl+Alt+Shift+Z"),
                        [this]() { m_undo.undo(); });
@@ -174,6 +228,20 @@ private:
         after.add(item);
         m_undo.push(new DocCommand(&m_session, before, std::move(after),
                                    QStringLiteral("添加标注")));
+    }
+
+    // 打开标注工作台对话框；应用后把扁平化结果作为单个撤销单元压栈。
+    void onWorkbench() {
+        if (!m_edit) return;
+        const QImage before = m_edit->currentImage();
+        if (before.isNull()) return;
+        annotation::AnnotationDialog dlg(before, QApplication::activeWindow());
+        if (dlg.exec() != QDialog::Accepted) return;
+        const QImage after = dlg.result();
+        if (after.isNull() || after == before) return;
+        // 携带会话快照：应用后重定基线，撤销后复原，避免与经典矢量标注互相覆盖。
+        m_undo.push(new WorkbenchCommand(&m_session, m_edit,
+                                         m_session.base(), m_session.doc(), before, after));
     }
 
     void beginShape(annotation::Type type) {
