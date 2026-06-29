@@ -165,6 +165,16 @@ QPushButton[janusSegmentPos="first"] { border-top-left-radius: 6px; border-botto
 QPushButton[janusSegmentPos="last"]  { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 QPushButton[janusSegmentPos="mid"]   { border-left: none; border-right: none; }
 QPushButton[janusSegmentPos="only"]  { border-radius: 6px; }   /* 单段:两侧皆圆角 */
+/* qbar 高频动作按钮(对齐设计稿 .iconbtn):透明、悬停 surface-hover、按下 surface-active。 */
+QToolButton[janusQuickBtn="true"] {
+    background: transparent; color: %text-muted%;
+    border: none; border-radius: 6px; padding: 4px 7px;
+}
+QToolButton[janusQuickBtn="true"]:hover   { background: %surface-hover%;  color: %text%; }
+QToolButton[janusQuickBtn="true"]:pressed { background: %surface-active%; color: %text%; }
+/* 细分隔线(qbar / 状态栏):1px hairline 平线,替代默认凹陷 VLine;margin 上下内缩。 */
+QFrame#qbSep { background-color: %hairline%; border: none; margin: 7px 0; }
+QFrame#sbSep { background-color: %hairline%; border: none; margin: 5px 0; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

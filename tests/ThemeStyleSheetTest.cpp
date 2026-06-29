@@ -63,6 +63,13 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("janusSegment=\"true\"")));
         QVERIFY(qss.contains(QStringLiteral("janusSegmentPos=\"first\"")));
     }
+    void styleSheetCarriesQuickBarAndSeparator() {
+        // qbar 按钮与细分隔线的主题 QSS 规则存在(视觉打磨)。
+        const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("janusQuickBtn=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("QFrame#qbSep")));
+        QVERIFY(qss.contains(QStringLiteral("QFrame#sbSep")));
+    }
     void darkSoftAccentRendersAsRgba() {
         // Dark AccentCyanSoft has alpha 0.16 -> %accent-soft% must render via the
         // css() semi-transparent branch as rgba(...), not #rrggbb.

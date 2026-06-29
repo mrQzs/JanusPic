@@ -12,14 +12,10 @@ BrandBadge::BrandBadge(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("brandBadge"));
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(10, 0, 8, 0);
-    row->setSpacing(7);
+    row->setSpacing(0);   // 字标 Janus|Pic 紧贴;logo 与字标间距单独加
 
     m_logo = new QLabel(this);
-    m_logo->setObjectName(QStringLiteral("brandLogo"));
-    // 固定品牌色:青→品红斜向渐变(“一体两面”),不随主题。
-    m_logo->setStyleSheet(QStringLiteral(
-        "background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
-        "stop:0 #22d3ee, stop:1 #e879f9); border-radius:5px;"));
+    m_logo->setObjectName(QStringLiteral("brandLogo"));   // 圆形双面 logo,样式在 relayoutLogo 按尺寸设
 
     m_janus = new QLabel(QStringLiteral("Janus"), this);
     m_janus->setObjectName(QStringLiteral("brandJanus"));
@@ -29,6 +25,7 @@ BrandBadge::BrandBadge(QWidget* parent) : QWidget(parent) {
     m_pic->setStyleSheet(QStringLiteral("font-weight:800;"));
 
     row->addWidget(m_logo);
+    row->addSpacing(7);     // logo 与字标间距
     row->addWidget(m_janus);
     row->addWidget(m_pic);
 
@@ -39,6 +36,10 @@ void BrandBadge::relayoutLogo() {
     if (!m_logo) return;
     const int s = std::max(12, fontMetrics().height() + 2);   // 由字高派生,随 DPI/字号缩放
     m_logo->setFixedSize(s, s);
+    // 圆形「一体两面」:左青右品红横向对分(固定品牌色,不随主题)。
+    m_logo->setStyleSheet(QStringLiteral(
+        "background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+        "stop:0.49 #22d3ee, stop:0.49 #e879f9); border-radius:%1px;").arg(s / 2));
 }
 
 QString BrandBadge::wordmark() const {

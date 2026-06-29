@@ -763,16 +763,19 @@ QWidget* MainWindow::buildQuickBar() {
         b->setText(glyph);
         b->setToolTip(tip);
         b->setAutoRaise(true);
+        b->setProperty("janusQuickBtn", true);   // 全局 QSS 取 .iconbtn 风格
         b->setCursor(Qt::PointingHandCursor);
         connect(b, &QToolButton::clicked, this, [fn = std::move(fn)]() { fn(); });
         row->addWidget(b);
     };
     const auto sep = [&]() {
         auto* s = new QFrame(bar);
-        s->setObjectName(QStringLiteral("qbSep"));
-        s->setFrameShape(QFrame::VLine);
-        s->setFrameShadow(QFrame::Plain);
+        s->setObjectName(QStringLiteral("qbSep"));   // 1px hairline 平线(全局 QSS 着色+上下 margin 内缩)
+        s->setFixedWidth(1);
+        s->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        row->addSpacing(5);
         row->addWidget(s);
+        row->addSpacing(5);
     };
 
     add(QStringLiteral("⊕"), QStringLiteral("打开… (Ctrl+O)"), QStringLiteral("qbOpen"),

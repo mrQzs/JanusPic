@@ -28,9 +28,9 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     addPermanentWidget(m_zoom);
 
     auto* sep = new QFrame(this);
-    sep->setObjectName(QStringLiteral("sbSep"));
-    sep->setFrameShape(QFrame::VLine);
-    sep->setFrameShadow(QFrame::Plain);
+    sep->setObjectName(QStringLiteral("sbSep"));   // 1px hairline 平线(全局 QSS 着色+上下 margin 内缩)
+    sep->setFixedWidth(1);
+    sep->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     addPermanentWidget(sep);
 
     m_swatch = new QLabel(this);
