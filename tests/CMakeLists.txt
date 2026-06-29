@@ -479,6 +479,20 @@ add_test(NAME AnnotationDoc COMMAND tAnnotationDoc)
 set_tests_properties(AnnotationDoc PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 标注画布交互：编译画布 + 文档源；驱动鼠标断言文档内容（offscreen）。
+add_executable(tAnnotationCanvas
+    AnnotationCanvasTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationCanvas.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationCanvas.h
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.h
+)
+target_include_directories(tAnnotationCanvas PRIVATE ${CMAKE_SOURCE_DIR}/plugins/annotation/src)
+target_link_libraries(tAnnotationCanvas PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME AnnotationCanvas COMMAND tAnnotationCanvas)
+set_tests_properties(AnnotationCanvas PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P16 WatermarkEngine：插件私有纯函数，直接编译源文件（九宫格/不透明度/平铺/文字）。
 add_executable(tWatermarkEngine
     WatermarkEngineTest.cpp
