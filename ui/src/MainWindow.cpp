@@ -2,6 +2,7 @@
 
 #include "ImageView.h"
 #include "JanusStatusBar.h"
+#include "SegmentedControl.h"
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -748,14 +749,14 @@ void MainWindow::buildFindBar() {
     m_findEdit->setMinimumWidth(240);
     m_findEdit->setPlaceholderText(QStringLiteral("按文件名过滤当前文件夹…（Enter 打开下一匹配，Esc 关闭）"));
 
-    m_findModeCombo = new QComboBox(bar);
-    m_findModeCombo->setObjectName(QStringLiteral("findModeCombo"));
-    m_findModeCombo->addItem(QStringLiteral("子串"));     // NameFilterMode::Substring
-    m_findModeCombo->addItem(QStringLiteral("通配符"));   // NameFilterMode::Wildcard
-    m_findModeCombo->addItem(QStringLiteral("正则"));     // NameFilterMode::Regex
+    m_findModeSeg = new SegmentedControl(bar);
+    m_findModeSeg->setObjectName(QStringLiteral("findModeSeg"));
+    m_findModeSeg->setSegments({QStringLiteral("子串"),      // NameFilterMode::Substring
+                                QStringLiteral("通配符"),    // NameFilterMode::Wildcard
+                                QStringLiteral("正则")});    // NameFilterMode::Regex
     if (m_ctx && m_ctx->config()) {
         const int mode = m_ctx->config()->get(QStringLiteral("ui/findMode"), 0).toInt();
-        m_findModeCombo->setCurrentIndex(qBound(0, mode, 2));
+        m_findModeSeg->setCurrentIndex(qBound(0, mode, 2));   // 连接前设值,不触发过滤
     }
 
     m_findCountLabel = new QLabel(bar);
@@ -771,7 +772,7 @@ void MainWindow::buildFindBar() {
 
     bar->addWidget(caption);
     bar->addWidget(m_findEdit);
-    bar->addWidget(m_findModeCombo);
+    bar->addWidget(m_findModeSeg);
     bar->addWidget(m_findCountLabel);
     bar->addWidget(closeBtn);
 
@@ -779,7 +780,7 @@ void MainWindow::buildFindBar() {
 
     connect(m_findEdit, &QLineEdit::textChanged, this, &MainWindow::onFindTextChanged);
     connect(m_findEdit, &QLineEdit::returnPressed, this, &MainWindow::onFindSubmit);
-    connect(m_findModeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+    connect(m_findModeSeg, &SegmentedControl::currentIndexChanged, this,
             [this](int idx) {
                 if (m_ctx && m_ctx->config())
                     m_ctx->config()->set(QStringLiteral("ui/findMode"), idx);
@@ -805,9 +806,9 @@ void MainWindow::onFindTextChanged() { applyNameSearch(); }
 
 void MainWindow::applyNameSearch() {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
-    if (!nav || !m_findEdit || !m_findModeCombo) return;
+    if (!nav || !m_findEdit || !m_findModeSeg) return;
     const auto mode = static_cast<janus::core::IDirectoryNavigator::NameFilterMode>(
-        m_findModeCombo->currentIndex());
+        m_findModeSeg->currentIndex());
     nav->setNameFilter(m_findEdit->text(), mode);
     syncThumbnails();
     updateStatus();
@@ -831,7 +832,7 @@ void MainWindow::updateFindCount() {
         setDanger(false);
         return;
     }
-    const int mode = m_findModeCombo ? m_findModeCombo->currentIndex() : 0;
+    const int mode = m_findModeSeg ? m_findModeSeg->currentIndex() : 0;
     if (mode == 2 /*Regex*/ && !QRegularExpression(text).isValid()) {
         m_findCountLabel->setText(QStringLiteral("无效正则"));
         setDanger(true);

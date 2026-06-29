@@ -38,6 +38,7 @@ class CompareWindow;
 class PluginHubWindow;
 class DualPageWindow;
 class JanusStatusBar;
+class SegmentedControl;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -163,7 +164,7 @@ private:
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
     QLineEdit*                                m_findEdit      = nullptr;
-    QComboBox*                                m_findModeCombo = nullptr;
+    SegmentedControl*                         m_findModeSeg   = nullptr;   // 查找模式分段控件
     QLabel*                                   m_findCountLabel = nullptr;
     QFileSystemWatcher*                       m_dirWatcher = nullptr;
     QTimer*                                   m_dirRefreshTimer = nullptr;
