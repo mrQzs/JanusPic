@@ -18,6 +18,7 @@ ThumbSizeSelector::ThumbSizeSelector(int minPx, int maxPx, int stepPx, QWidget* 
 
     m_dec = new QPushButton(QStringLiteral("−"), this);
     m_dec->setObjectName(QStringLiteral("thumbSizeDec"));
+    m_dec->setProperty("janusQuickBtn", true);   // 紧凑图标按钮风格(全局 QSS)
     m_dec->setCursor(Qt::PointingHandCursor);
     m_label = new QLabel(this);
     m_label->setObjectName(QStringLiteral("thumbSizeLabel"));
@@ -29,6 +30,7 @@ ThumbSizeSelector::ThumbSizeSelector(int minPx, int maxPx, int stepPx, QWidget* 
     m_label->setFont(f);
     m_inc = new QPushButton(QStringLiteral("+"), this);
     m_inc->setObjectName(QStringLiteral("thumbSizeInc"));
+    m_inc->setProperty("janusQuickBtn", true);   // 紧凑图标按钮风格(全局 QSS)
     m_inc->setCursor(Qt::PointingHandCursor);
 
     row->addWidget(m_dec);
