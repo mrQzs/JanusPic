@@ -12,6 +12,8 @@ set(_sources
     src/JanusStatusBar.h
     src/SegmentedControl.cpp
     src/SegmentedControl.h
+    src/ThumbSizeSelector.cpp
+    src/ThumbSizeSelector.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp

@@ -1012,6 +1012,18 @@ add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# 缩略图大小步进器:直接编译源文件,驱动 API 断言钳制/步进/信号/边界/自适应(offscreen)。
+add_executable(tThumbSizeSelector
+    ThumbSizeSelectorTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbSizeSelector.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbSizeSelector.h
+)
+target_include_directories(tThumbSizeSelector PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tThumbSizeSelector PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME ThumbSizeSelector COMMAND tThumbSizeSelector)
+set_tests_properties(ThumbSizeSelector PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 分段控件:直接编译源文件,驱动 API 断言选中/信号/互斥/自适应(offscreen)。
 add_executable(tSegmentedControl
     SegmentedControlTest.cpp
