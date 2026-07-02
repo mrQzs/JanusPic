@@ -35,6 +35,18 @@ QByteArray writerFormat(const QString& suffix) {
 
 #if JANUS_HAS_LIBEXIF
 
+// exif_data_save_data 的输出缓冲由 exif-12.dll(Release CRT)分配;Debug
+// 构建下本模块的 std::free 走 ucrtbased 堆,跨堆释放是 UB(触发
+// _CrtIsValidHeapPointer 断言弹窗,无人值守环境曾与输入法服务死锁挂起)。
+// 必须经 libexif 自身分配器同侧释放。
+void exifFree(void* p) {
+    if (!p) return;
+    ExifMem* mem = exif_mem_new_default();   // 其 free 指针位于 libexif DLL 内
+    if (!mem) return;                        // OOM:宁泄漏勿空指针调用
+    exif_mem_free(mem, p);
+    exif_mem_unref(mem);
+}
+
 // 与 ImageMetadata.cpp 同法：ExifLoader 分块喂入，绕开 fopen 对 Windows
 // Unicode 路径的限制，拿到完整 EXIF 块即提前停止。
 ExifData* loadExif(const QString& filePath) {
@@ -115,11 +127,11 @@ QByteArray sanitizedExifBlob(const QString& sourcePath) {
     exif_data_save_data(dst, &blob, &len);
     exif_data_unref(dst);
     if (!blob || len == 0) {
-        std::free(blob);
+        exifFree(blob);
         return {};
     }
     QByteArray out(reinterpret_cast<const char*>(blob), static_cast<int>(len));
-    std::free(blob);
+    exifFree(blob);
     return out;
 }
 

@@ -1,5 +1,7 @@
 #include "janus/core/ImageMetadata.h"
 
+#include "ExifTestSupport.h"
+
 #include <libexif/exif-data.h>
 #include <libexif/exif-entry.h>
 #include <libexif/exif-ifd.h>
@@ -24,6 +26,7 @@ using janus::core::readImageMetadata;
 class ImageMetadataTest : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase() { janus::test::failFastOnCrtReports(); }
     void readsInjectedExif();
     void degradesOnImageWithoutExif();
 
@@ -90,7 +93,7 @@ QString ImageMetadataTest::writeJpegWithExif(const QDir& dir, const QString& nam
     unsigned int exifLen = 0;
     exif_data_save_data(exif, &exifData, &exifLen);
     exif_data_unref(exif);
-    if (!exifData || exifLen == 0) return {};
+    if (!exifData || exifLen == 0) { janus::test::exifFree(exifData); return {}; }
 
     // 2) 用 Qt 生成一张最小 JPEG（不带 EXIF），随后手工拼 APP1 段
     QByteArray jpeg;
@@ -99,13 +102,13 @@ QString ImageMetadataTest::writeJpegWithExif(const QDir& dir, const QString& nam
         img.fill(Qt::gray);
         QBuffer buf(&jpeg);
         buf.open(QIODevice::WriteOnly);
-        if (!img.save(&buf, "JPEG")) { free(exifData); return {}; }
+        if (!img.save(&buf, "JPEG")) { janus::test::exifFree(exifData); return {}; }
     }
     // JPEG 以 FFD8 开头；在其后插入 APP1(FFE1) + 长度 + exif 块。
     // 注意：exif_data_save_data 产出的 blob 已自带 "Exif\0\0" 前缀，切勿重复添加。
     if (jpeg.size() < 2 || static_cast<unsigned char>(jpeg[0]) != 0xFF
         || static_cast<unsigned char>(jpeg[1]) != 0xD8) {
-        free(exifData);
+        janus::test::exifFree(exifData);
         return {};
     }
     QByteArray app1;
@@ -116,7 +119,7 @@ QString ImageMetadataTest::writeJpegWithExif(const QDir& dir, const QString& nam
     app1.append(u8(segLen >> 8));
     app1.append(u8(segLen));
     app1.append(reinterpret_cast<const char*>(exifData), static_cast<int>(exifLen));
-    free(exifData);
+    janus::test::exifFree(exifData);
 
     QByteArray out;
     out.append(jpeg.constData(), 2);          // FFD8

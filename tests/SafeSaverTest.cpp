@@ -5,6 +5,7 @@
 
 #include "janus/core/SafeSaver.h"
 
+#include "ExifTestSupport.h"
 #include "janus/core/ImageMetadata.h"
 
 #include <libexif/exif-data.h>
@@ -69,7 +70,7 @@ QString writeExifJpeg(const QDir& dir, const QString& name, QColor color) {
     unsigned int exifLen = 0;
     exif_data_save_data(exif, &exifData, &exifLen);
     exif_data_unref(exif);
-    if (!exifData || exifLen == 0) return {};
+    if (!exifData || exifLen == 0) { janus::test::exifFree(exifData); return {}; }
 
     QByteArray jpeg;
     {
@@ -77,11 +78,11 @@ QString writeExifJpeg(const QDir& dir, const QString& name, QColor color) {
         img.fill(color);
         QBuffer buf(&jpeg);
         buf.open(QIODevice::WriteOnly);
-        if (!img.save(&buf, "JPEG")) { free(exifData); return {}; }
+        if (!img.save(&buf, "JPEG")) { janus::test::exifFree(exifData); return {}; }
     }
     if (jpeg.size() < 2 || static_cast<unsigned char>(jpeg[0]) != 0xFF
         || static_cast<unsigned char>(jpeg[1]) != 0xD8) {
-        free(exifData);
+        janus::test::exifFree(exifData);
         return {};
     }
     QByteArray app1;
@@ -92,7 +93,7 @@ QString writeExifJpeg(const QDir& dir, const QString& name, QColor color) {
     app1.append(u8(segLen >> 8));
     app1.append(u8(segLen));
     app1.append(reinterpret_cast<const char*>(exifData), static_cast<int>(exifLen));
-    free(exifData);
+    janus::test::exifFree(exifData);
 
     QByteArray out;
     out.append(jpeg.constData(), 2);
@@ -124,6 +125,7 @@ bool hasGroup(const ImageMetadata& meta, ExifGroup group) {
 class SafeSaverTest : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase() { janus::test::failFastOnCrtReports(); }
     void keepShootingSupportedInLibexifBuild();
     void eraseAllStripsEverything();
     void keepShootingKeepsParamsStripsPrivacy();
