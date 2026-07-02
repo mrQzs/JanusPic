@@ -1,20 +1,41 @@
-// 主界面集成:品牌徽标装入菜单栏左角(对齐设计稿 .brand),字标为 JanusPic。
+// 主界面集成:品牌徽标装入菜单栏左角(对齐设计稿 .brand),字标为 JanusPic;
+// 插件菜单按功能分类子菜单收纳(降低顶层密度)。
 
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/plugin/CommandRegistry.h"
 
 #include <QtTest>
 #include <QApplication>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMenuBar>
 #include <QToolButton>
 #include <QWidget>
 
 using namespace janus;
+
+namespace {
+
+// 按标题片段在菜单栏顶层找菜单(如「插件(&P)」)。
+QMenu* findMenuByTitle(QMenuBar* bar, const QString& contains) {
+    for (QAction* a : bar->actions())
+        if (a->menu() && a->text().contains(contains)) return a->menu();
+    return nullptr;
+}
+
+// 菜单顶层是否含指定标题的 action(不递归子菜单)。
+bool topLevelContains(QMenu* menu, const QString& title) {
+    for (QAction* a : menu->actions())
+        if (a->text() == title) return true;
+    return false;
+}
+
+}  // namespace
 
 class MainWindowChromeTest : public QObject {
     Q_OBJECT
@@ -25,6 +46,9 @@ private slots:
     void windowControlsInRightCluster();
     void maximizeButtonTogglesWindowState();
     void closeButtonClosesWindow();
+    void pluginMenuHasCategoryGroups();
+    void pluginCommandLandsInCategoryGroup();
+    void unknownPluginCommandStaysTopLevel();
 };
 
 void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
@@ -133,6 +157,71 @@ void MainWindowChromeTest::closeButtonClosesWindow() {
     QVERIFY(closeBtn);
     closeBtn->click();
     QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);      // 关闭键 → 窗口关闭
+}
+
+void MainWindowChromeTest::pluginMenuHasCategoryGroups() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome7"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    QMenu* plugins = findMenuByTitle(window.menuBar(), QStringLiteral("插件"));
+    QVERIFY(plugins);
+    // 固定分类子菜单在册(插件命令按功能归组,顶层不再平铺)。
+    for (const char* name : {"pluginGroupAdjust", "pluginGroupDecorate",
+                             "pluginGroupTransform", "pluginGroupTools"}) {
+        QVERIFY2(plugins->findChild<QMenu*>(QLatin1String(name),
+                                            Qt::FindDirectChildrenOnly),
+                 name);
+    }
+}
+
+void MainWindowChromeTest::pluginCommandLandsInCategoryGroup() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome8"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    int fired = 0;
+    plugin::Command cmd;
+    cmd.id      = QStringLiteral("com.janus.filters.dialog");
+    cmd.title   = QStringLiteral("滤镜库(&L)...");
+    cmd.anchor  = QStringLiteral("main_menu/plugins");
+    cmd.trigger = [&fired]() { ++fired; };
+    QVERIFY(ctx.commands()->registerCommand(cmd));
+
+    QMenu* plugins = findMenuByTitle(window.menuBar(), QStringLiteral("插件"));
+    QVERIFY(plugins);
+    auto* adjust = plugins->findChild<QMenu*>(QStringLiteral("pluginGroupAdjust"),
+                                              Qt::FindDirectChildrenOnly);
+    QVERIFY(adjust);
+    // 挂载经 queued invokeMethod,QTRY 等到位,避免单轮 processEvents 偶发不够
+    QTRY_VERIFY2_WITH_TIMEOUT(topLevelContains(adjust, cmd.title),
+                              "滤镜命令应归入「调整增强」组", 3000);
+    QVERIFY2(!topLevelContains(plugins, cmd.title), "顶层不应再平铺该命令");
+    // 触发组内 action,回执到注册的 trigger,验证挂进来的正是本命令
+    for (QAction* a : adjust->actions())
+        if (a->text() == cmd.title) { a->trigger(); break; }
+    QCOMPARE(fired, 1);
+}
+
+void MainWindowChromeTest::unknownPluginCommandStaysTopLevel() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome9"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    plugin::Command cmd;
+    cmd.id      = QStringLiteral("com.example.thirdparty.hello");
+    cmd.title   = QStringLiteral("第三方示例...");
+    cmd.anchor  = QStringLiteral("main_menu/plugins");
+    cmd.trigger = []() {};
+    QVERIFY(ctx.commands()->registerCommand(cmd));
+
+    QMenu* plugins = findMenuByTitle(window.menuBar(), QStringLiteral("插件"));
+    QVERIFY(plugins);
+    QTRY_VERIFY2_WITH_TIMEOUT(topLevelContains(plugins, cmd.title),
+                              "未在分类表中的插件命令保持顶层(新插件默认可见)", 3000);
 }
 
 QTEST_MAIN(MainWindowChromeTest)

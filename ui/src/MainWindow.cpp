@@ -540,6 +540,21 @@ void MainWindow::buildMenus() {
     connect(pluginManagerAct, &QAction::triggered, this, &MainWindow::onPluginManager);
     m_pluginMenu->addSeparator();
 
+    // 插件命令分类子菜单:顶层只留固定项 + 4 组,不再平铺全部插件命令。
+    // 锚点段为稳定英文 id(main_menu/plugins/<组>),显示名中文;
+    // 归组映射见 groupedPluginAnchor(按命令 id 的插件段查表)。
+    const struct { const char* seg; const char* objName; QString title; } kGroups[] = {
+        {"adjust",    "pluginGroupAdjust",    QStringLiteral("调整增强(&A)")},
+        {"decorate",  "pluginGroupDecorate",  QStringLiteral("修饰叠加(&D)")},
+        {"transform", "pluginGroupTransform", QStringLiteral("变换尺寸(&T)")},
+        {"tools",     "pluginGroupTools",     QStringLiteral("工具(&U)")},
+    };
+    for (const auto& g : kGroups) {
+        QMenu* sub = m_pluginMenu->addMenu(g.title);
+        sub->setObjectName(QLatin1String(g.objName));
+        m_anchorMenus.insert(QStringLiteral("main_menu/plugins/") + QLatin1String(g.seg), sub);
+    }
+
     auto* openAct = m_fileMenu->addAction(QStringLiteral("打开(&O)..."));
     openAct->setShortcut(QKeySequence::Open);
     connect(openAct, &QAction::triggered, this, &MainWindow::onActionOpen);
@@ -1694,6 +1709,34 @@ void MainWindow::wireBusSubscriptions() {
                    });
 }
 
+// 插件命令归组:落在 main_menu/plugins 顶层的命令按 com.janus.<插件> 前缀
+// 查表映射到分类子锚点(动作段不参与);不在表内的(如第三方插件)保持顶层
+// 直接可见。插件也可直接声明 main_menu/plugins/<组> 锚点命中同一分类。
+// 分类子菜单在 buildMenus 预建。
+static QString groupedPluginAnchor(const QString& commandId) {
+    static const QHash<QString, QString> kGroupByPlugin = {
+        {QStringLiteral("auto-enhance"), QStringLiteral("adjust")},
+        {QStringLiteral("color-adjust"), QStringLiteral("adjust")},
+        {QStringLiteral("filters"),      QStringLiteral("adjust")},
+        {QStringLiteral("redeye"),       QStringLiteral("adjust")},
+        {QStringLiteral("annotation"),   QStringLiteral("decorate")},
+        {QStringLiteral("watermark"),    QStringLiteral("decorate")},
+        {QStringLiteral("mosaic"),       QStringLiteral("decorate")},
+        {QStringLiteral("frame"),        QStringLiteral("decorate")},
+        {QStringLiteral("geometry"),     QStringLiteral("transform")},
+        {QStringLiteral("resize"),       QStringLiteral("transform")},
+        {QStringLiteral("magnifier"),    QStringLiteral("tools")},
+        {QStringLiteral("keybindings"),  QStringLiteral("tools")},
+    };
+    const QStringList parts = commandId.split(QLatin1Char('.'));
+    if (parts.size() < 3 || parts.at(0) != QLatin1String("com")
+        || parts.at(1) != QLatin1String("janus"))
+        return QStringLiteral("main_menu/plugins");
+    const QString group = kGroupByPlugin.value(parts.at(2));
+    if (group.isEmpty()) return QStringLiteral("main_menu/plugins");
+    return QStringLiteral("main_menu/plugins/") + group;
+}
+
 void MainWindow::wireCommandRegistry() {
     auto* reg = m_ctx ? m_ctx->commands() : nullptr;
     if (!reg) return;
@@ -1702,7 +1745,9 @@ void MainWindow::wireCommandRegistry() {
         if (!self) return;
         const QString id       = cmd.id;
         const QString title    = cmd.title.isEmpty() ? cmd.id : cmd.title;
-        const QString anchor   = cmd.anchor.isEmpty() ? QStringLiteral("main_menu/plugins") : cmd.anchor;
+        QString anchor = cmd.anchor.isEmpty() ? QStringLiteral("main_menu/plugins") : cmd.anchor;
+        if (anchor == QLatin1String("main_menu/plugins"))
+            anchor = groupedPluginAnchor(cmd.id);   // 归组收纳,降低顶层密度
         const QString shortcut = cmd.shortcut;
         QMetaObject::invokeMethod(self.data(), [self, id, title, anchor, shortcut]() {
             if (!self) return;
