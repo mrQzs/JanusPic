@@ -4,9 +4,12 @@
 #include <QStringList>
 #include <QWidget>
 
+class QFrame;
 class QLabel;
 class QPushButton;
+class QSlider;
 class QTimer;
+class QVariantAnimation;
 
 namespace janus::core { class IImageSourceRegistry; }
 
@@ -14,44 +17,91 @@ namespace janus::ui {
 
 class SlideshowController;
 
+// P15 放映设置（打开时读入、关闭时回传持久化）。
+struct SlideshowSettings {
+    int  intervalSec = 5;
+    int  transition  = 1;     // 0 无 / 1 淡入 / 2 滑动 / 3 缩放
+    bool kenBurns    = true;  // 设计默认开（沉浸运镜）
+    bool loop        = true;
+    bool shuffle     = false;
+    bool showInfo    = true;
+};
+
 // 全屏恒暗幻灯片呈现窗口。内部非导出类，仅 MainWindow 使用。
+// P15 增强：双层交叉转场（淡入/滑动/缩放/无）+ Ken Burns 运镜 +
+// 分段刻度进度（每张一段，当前段实时填充，点击跳转）+ 时间读数 +
+// 循环/随机/信息开关 + 放映设置浮层 + 信息浮层（EXIF·相机）+ 暗角。
 class SlideshowWindow : public QWidget {
     Q_OBJECT
 public:
     SlideshowWindow(janus::core::IImageSourceRegistry* sources,
                     const QStringList& paths, int startIndex,
-                    int intervalSec, bool loop, QWidget* parent = nullptr);
+                    const SlideshowSettings& settings,
+                    QWidget* parent = nullptr);
 
     SlideshowController* controllerForTest() const { return m_ctrl; }
 
 signals:
-    void closing(int intervalSec, bool loop);   // 关闭时回传供持久化
+    void closing(const janus::ui::SlideshowSettings& settings);   // 关闭回传持久化
 
 protected:
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void closeEvent(QCloseEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
 
 private:
+    class TickBar;
+
     QImage decode(const QString& path) const;
+    void buildChrome();
+    void buildSettingsPopover();
     void onIndexChanged(int index, const QString& path);
     void onPlayingChanged(bool on);
     void showChrome();
     void hideChrome();
-    void updateIntervalLabel();
+    void updateInfoOverlay(const QString& path);
+    void updateTimeLabel();
+    void applyShuffle(bool on);
+    SlideshowSettings currentSettings() const;
+    QRectF kenBurnsSource(const QImage& img, double progress, int seed) const;
 
     janus::core::IImageSourceRegistry* m_sources = nullptr;
     SlideshowController* m_ctrl = nullptr;
-    QImage   m_current;
+
+    // 双层交叉转场：previous 淡出 / current 淡入。
+    QImage m_current;
+    QImage m_previous;
+    QVariantAnimation* m_transition = nullptr;   // 0..1
+    int    m_transitionKind = 1;
+    bool   m_kenBurns = true;
+    bool   m_showInfo = true;
+
+    // 顶部信息浮层
     QWidget* m_topBar = nullptr;
     QLabel*  m_nameLabel = nullptr;
+    QLabel*  m_exifLabel = nullptr;
     QLabel*  m_counterLabel = nullptr;
+
+    // 底部控制条
     QWidget* m_controls = nullptr;
+    TickBar* m_ticks = nullptr;
+    QLabel*  m_timeLabel = nullptr;
     QPushButton* m_playBtn = nullptr;
-    QLabel*  m_intervalLabel = nullptr;
     QPushButton* m_loopBtn = nullptr;
+    QPushButton* m_shuffleBtn = nullptr;
+    QPushButton* m_infoBtn = nullptr;
+
+    // 放映设置浮层
+    QFrame*  m_setPop = nullptr;
+    QSlider* m_intervalSlider = nullptr;
+    QLabel*  m_intervalValue = nullptr;
+
     QTimer*  m_idleTimer = nullptr;
+    QTimer*  m_frameTimer = nullptr;   // 进度/运镜重绘节拍
 };
 
 }  // namespace janus::ui
+
+Q_DECLARE_METATYPE(janus::ui::SlideshowSettings)

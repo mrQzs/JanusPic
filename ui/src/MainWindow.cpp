@@ -1643,16 +1643,31 @@ void MainWindow::onSlideshow() {
     if (m_slideshow) { m_slideshow->raise(); m_slideshow->activateWindow(); return; }
 
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
-    const int  interval = cfg ? cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt() : 5;
-    const bool loop     = cfg ? cfg->get(QStringLiteral("ui/slideshow/loop"), true).toBool() : true;
+    SlideshowSettings settings;
+    if (cfg) {
+        // 损坏/越界配置入口归一化:间隔钳设计范围 2-15,转场钳 0-3。
+        settings.intervalSec = qBound(2,
+            cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 15);
+        settings.loop        = cfg->get(QStringLiteral("ui/slideshow/loop"), true).toBool();
+        settings.transition  = qBound(0,
+            cfg->get(QStringLiteral("ui/slideshow/transition"), 1).toInt(), 3);
+        settings.kenBurns    = cfg->get(QStringLiteral("ui/slideshow/kenBurns"), true).toBool();
+        settings.shuffle     = cfg->get(QStringLiteral("ui/slideshow/shuffle"), false).toBool();
+        settings.showInfo    = cfg->get(QStringLiteral("ui/slideshow/showInfo"), true).toBool();
+    }
 
     m_slideshow = new SlideshowWindow(m_ctx->imageSources(), paths, nav->index(),
-                                      interval, loop, this);
+                                      settings, this);
     m_slideshow->setAttribute(Qt::WA_DeleteOnClose);
-    connect(m_slideshow, &SlideshowWindow::closing, this, [this](int sec, bool lp) {
+    connect(m_slideshow, &SlideshowWindow::closing, this,
+            [this](const SlideshowSettings& s) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
-            c->set(QStringLiteral("ui/slideshow/intervalSec"), sec);
-            c->set(QStringLiteral("ui/slideshow/loop"), lp);
+            c->set(QStringLiteral("ui/slideshow/intervalSec"), s.intervalSec);
+            c->set(QStringLiteral("ui/slideshow/loop"), s.loop);
+            c->set(QStringLiteral("ui/slideshow/transition"), s.transition);
+            c->set(QStringLiteral("ui/slideshow/kenBurns"), s.kenBurns);
+            c->set(QStringLiteral("ui/slideshow/shuffle"), s.shuffle);
+            c->set(QStringLiteral("ui/slideshow/showInfo"), s.showInfo);
         }
     });
     connect(m_slideshow, &QObject::destroyed, this, [this] { m_slideshow = nullptr; });

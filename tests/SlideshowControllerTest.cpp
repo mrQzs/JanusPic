@@ -61,6 +61,42 @@ private slots:
         c.setIntervalSec(0);
         QCOMPARE(c.intervalSec(), 1);
     }
+    // P15 随机顺序:一轮遍历覆盖全集不重复;当前张打头;回顺序从当前继续。
+    void shuffleVisitsAllOnce() {
+        SlideshowController c;
+        QStringList paths;
+        for (int i = 0; i < 8; ++i) paths << QStringLiteral("p%1.png").arg(i);
+        c.setPlaying(false);
+        c.start(paths, 3);
+        c.setOrder(SlideshowController::Order::Shuffle);
+        QCOMPARE(c.index(), 3);          // 洗牌后当前张不变(表首)
+        QSet<int> seen{c.index()};
+        for (int i = 0; i < 7; ++i) {
+            c.next();
+            seen.insert(c.index());
+        }
+        QCOMPARE(seen.size(), 8);        // 一轮全覆盖、无重复
+        c.setOrder(SlideshowController::Order::Sequential);
+        const int cur = c.index();
+        c.next();
+        QCOMPARE(c.index(), (cur + 1) % 8);   // 顺序自然衔接
+    }
+
+    void shuffleAdvanceRebuildsAtRoundEnd() {
+        SlideshowController c;
+        QStringList paths{QStringLiteral("a"), QStringLiteral("b"),
+                          QStringLiteral("c")};
+        c.setPlaying(false);
+        c.setLoop(true);
+        c.start(paths, 0);
+        c.setOrder(SlideshowController::Order::Shuffle);
+        // 循环 + 乱序:推进 9 次跨三轮不应停,索引恒有效。
+        for (int i = 0; i < 9; ++i) {
+            c.advanceForTest();
+            QVERIFY(c.index() >= 0 && c.index() < 3);
+        }
+    }
+
     void timerAutoAdvances() {
         SlideshowController c;
         c.setIntervalSec(1);
