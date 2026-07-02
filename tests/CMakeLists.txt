@@ -374,6 +374,18 @@ add_test(NAME ConvertEngine COMMAND tConvertEngine)
 set_tests_properties(ConvertEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# P19 FilterLooks：设计 22 款风格表/分类元数据/颗粒暗角，直接编译源文件。
+add_executable(tFilterLooks
+    FilterLooksTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/FilterPresets.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/FilterPresets.h
+)
+target_include_directories(tFilterLooks PRIVATE ${CMAKE_SOURCE_DIR}/plugins/filters/src)
+target_link_libraries(tFilterLooks PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME FilterLooks COMMAND tFilterLooks)
+set_tests_properties(FilterLooks PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P20 BatchEngine：批处理流水线/命名模板/冲突策略/输出编码，直接编译源文件
 # （服务指针全空走降级路径；真服务链路经插件 DLL 在 UI 测试覆盖）。
 add_executable(tBatchEngine

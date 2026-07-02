@@ -109,8 +109,24 @@ void FiltersPluginUiTest::serviceAndDialogApplyGrayscale() {
     // 选中「黑白」项。
     int row = -1;
     for (int i = 0; i < list->count(); ++i)
-        if (list->item(i)->text() == QStringLiteral("黑白")) { row = i; break; }
+        // 行文本含分类后缀("黑白 · 经典"),按 UserRole+1 原名匹配。
+        if (list->item(i)->data(Qt::UserRole + 1).toString()
+                == QStringLiteral("黑白")) { row = i; break; }
     QVERIFY2(row >= 0, "滤镜列表缺少黑白");
+    // 回归(Codex review):双击收藏不得把选中重置为原图。
+    list->setCurrentRow(row);
+    QTest::qWait(50);
+    emit list->itemDoubleClicked(list->item(row));
+    QTest::qWait(50);
+    QVERIFY(list->currentItem());
+    QCOMPARE(list->currentItem()->data(Qt::UserRole + 1).toString(),
+             QStringLiteral("黑白"));
+    // 收藏★前缀出现后,重找该行继续原流程。
+    row = -1;
+    for (int i = 0; i < list->count(); ++i)
+        if (list->item(i)->data(Qt::UserRole + 1).toString()
+                == QStringLiteral("黑白")) { row = i; break; }
+    QVERIFY(row >= 0);
     list->setCurrentRow(row);
 
     auto* buttons = dlg->findChild<QDialogButtonBox*>();

@@ -2,6 +2,7 @@
 #include "FilterPresets.h"
 #include "Lut3D.h"
 
+#include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -127,14 +128,29 @@ private:
             mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
+        // P19 收藏持久化(ConfigStore,注入读写)。
+        if (auto* cfg = m_ctx->config()) {
+            const QStringList favs = cfg->get(
+                QStringLiteral("plugins/filters/favorites"), QStringList{})
+                .toStringList();
+            m_dialog->setFavorites(favs, [this](const QStringList& names) {
+                if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+                    c->set(QStringLiteral("plugins/filters/favorites"), names);
+            });
+        }
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
                          [this, source, openedFor]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
             auto* doc = m_ctx->document();
             if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
             const QString cube = m_dialog->selectedCube();
-            if (cube.isEmpty()) return;   // 原图，不改
-            const QImage out = applyCubeText(source, cube, m_dialog->strength());
+            const int grain = m_dialog->grain();
+            const int vignette = m_dialog->vignette();
+            if (cube.isEmpty() && grain <= 0 && vignette <= 0) return;   // 原图,不改
+            QImage out = cube.isEmpty()
+                ? source : applyCubeText(source, cube, m_dialog->strength());
+            if (grain > 0 || vignette > 0)
+                out = filters::applyGrainVignette(out, grain, vignette);
             if (!out.isNull() && out != source) m_edit->applyImage(out);
         });
         m_dialog->show();

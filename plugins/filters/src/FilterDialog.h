@@ -2,10 +2,13 @@
 
 #include <QDialog>
 #include <QImage>
+#include <QSet>
 #include <QString>
 
 class QLabel;
+class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSlider;
 
 // P19 滤镜库对话框：左侧滤镜列表（含小预览），右侧大预览 + 强度滑杆，
@@ -23,6 +26,12 @@ public:
 
     QString selectedCube() const { return m_selectedCube; }
     double  strength() const;
+    int     grain() const;       // 0..100 颗粒
+    int     vignette() const;    // 0..100 暗角
+
+    // P19 收藏(插件注入 ConfigStore 读写;对话框内星标切换即时保存)。
+    using FavoritesSaver = std::function<void(const QStringList&)>;
+    void setFavorites(const QStringList& names, FavoritesSaver saver);
 
 private:
     void rebuildList();
@@ -37,4 +46,15 @@ private:
     QListWidget*  m_list = nullptr;
     QSlider*      m_strength = nullptr;
     QLabel*       m_preview = nullptr;
+
+    // P19 滤镜库扩容
+    QLineEdit*    m_search = nullptr;
+    QVector<QPushButton*> m_catSeg;
+    QString       m_category;      // 当前分类("全部")
+    QPushButton*  m_favOnly = nullptr;
+    QSet<QString> m_favorites;
+    FavoritesSaver m_saveFavorites;
+    QSlider*      m_grain = nullptr;
+    QSlider*      m_vignette = nullptr;
+    QVector<QPair<QString, QString>> m_imported;   // 导入 .cube(名, 文本)
 };

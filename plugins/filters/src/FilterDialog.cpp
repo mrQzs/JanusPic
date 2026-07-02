@@ -1,5 +1,10 @@
 #include "FilterDialog.h"
 
+#include "FilterPresets.h"
+
+#include <QLineEdit>
+#include <QToolButton>
+
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFile>
@@ -25,6 +30,39 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
         : source;
 
     auto* layout = new QVBoxLayout(this);
+
+    // ---- 顶部:分类段 + 搜索 + 只看收藏(设计 lab-cat / searchf / favFilter) ----
+    auto* topRow = new QHBoxLayout;
+    m_category = QStringLiteral("全部");
+    for (const QString& cat : filters::lookCategories()) {
+        auto* seg = new QPushButton(cat, this);
+        seg->setObjectName(QStringLiteral("filterCat_") + cat);
+        seg->setCheckable(true);
+        seg->setChecked(cat == m_category);
+        seg->setAutoDefault(false);
+        connect(seg, &QPushButton::clicked, this, [this, cat]() {
+            m_category = cat;
+            for (QPushButton* other : m_catSeg)
+                other->setChecked(other->text() == cat);
+            rebuildList();
+        });
+        m_catSeg.push_back(seg);
+        topRow->addWidget(seg);
+    }
+    m_search = new QLineEdit(this);
+    m_search->setObjectName(QStringLiteral("filterSearch"));
+    m_search->setPlaceholderText(QStringLiteral("搜索滤镜…"));
+    m_search->setClearButtonEnabled(true);
+    connect(m_search, &QLineEdit::textChanged, this, [this]() { rebuildList(); });
+    topRow->addWidget(m_search, /*stretch=*/1);
+    m_favOnly = new QPushButton(QStringLiteral("只看收藏"), this);
+    m_favOnly->setObjectName(QStringLiteral("filterFavOnly"));
+    m_favOnly->setCheckable(true);
+    m_favOnly->setAutoDefault(false);
+    connect(m_favOnly, &QPushButton::toggled, this, [this]() { rebuildList(); });
+    topRow->addWidget(m_favOnly);
+    layout->addLayout(topRow);
+
     auto* row = new QHBoxLayout;
 
     m_list = new QListWidget(this);
@@ -48,6 +86,18 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     m_strength->setRange(0, 100);
     m_strength->setValue(100);
     sRow->addWidget(m_strength);
+    sRow->addWidget(new QLabel(QStringLiteral("颗粒:"), this));
+    m_grain = new QSlider(Qt::Horizontal, this);
+    m_grain->setObjectName(QStringLiteral("filterGrain"));
+    m_grain->setRange(0, 100);
+    connect(m_grain, &QSlider::valueChanged, this, [this]() { updatePreview(); });
+    sRow->addWidget(m_grain);
+    sRow->addWidget(new QLabel(QStringLiteral("暗角:"), this));
+    m_vignette = new QSlider(Qt::Horizontal, this);
+    m_vignette->setObjectName(QStringLiteral("filterVignette"));
+    m_vignette->setRange(0, 100);
+    connect(m_vignette, &QSlider::valueChanged, this, [this]() { updatePreview(); });
+    sRow->addWidget(m_vignette);
     auto* importBtn = new QPushButton(QStringLiteral("导入 .cube..."), this);
     importBtn->setObjectName(QStringLiteral("filterImport"));
     importBtn->setAutoDefault(false);
@@ -65,6 +115,17 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
         if (item) m_selectedCube = item->data(Qt::UserRole).toString();
         updatePreview();
     });
+    // 双击行切换收藏(★ 前缀即时刷新并持久化)。
+    connect(m_list, &QListWidget::itemDoubleClicked, this,
+            [this](QListWidgetItem* item) {
+        const QString name = item->data(Qt::UserRole + 1).toString();
+        if (name.isEmpty()) return;   // 原图/导入项不参与收藏
+        if (m_favorites.contains(name)) m_favorites.remove(name);
+        else m_favorites.insert(name);
+        if (m_saveFavorites)
+            m_saveFavorites(QStringList(m_favorites.begin(), m_favorites.end()));
+        rebuildList();
+    });
     connect(m_strength, &QSlider::valueChanged, this, [this]() { updatePreview(); });
     connect(importBtn, &QPushButton::clicked, this, [this]() {
         const QString path = QFileDialog::getOpenFileName(
@@ -74,8 +135,11 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return;
         const QString cube = QString::fromUtf8(f.readAll());
-        auto* item = new QListWidgetItem(QFileInfo(path).completeBaseName());
+        const QString name = QFileInfo(path).completeBaseName();
+        m_imported.push_back({name, cube});   // 重建列表时恢复
+        auto* item = new QListWidgetItem(name);
         item->setData(Qt::UserRole, cube);
+        item->setData(Qt::UserRole + 1, name);
         m_list->addItem(item);
         m_list->setCurrentItem(item);
     });
@@ -84,14 +148,41 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
 }
 
 void FilterDialog::rebuildList() {
-    // 「原图」项（空 cube）+ 各预设小预览。
+    // 保存当前选中(原名或导入名),重建后恢复(Codex review 高级项:
+    // 双击收藏不得把选中重置为原图)。
+    QString keepName;
+    if (auto* cur = m_list->currentItem())
+        keepName = cur->data(Qt::UserRole + 1).toString();
+    m_list->clear();
+    // 「原图」项(空 cube,恒显示)+ 通过分类/搜索/收藏过滤的预设。
     auto* none = new QListWidgetItem(QStringLiteral("原图"));
     none->setData(Qt::UserRole, QString());
     m_list->addItem(none);
+    const QString query = m_search ? m_search->text().trimmed() : QString();
+    const bool favOnly = m_favOnly && m_favOnly->isChecked();
     for (const QString& name : m_presets) {
+        const QString cat = filters::lookCategory(name);
+        if (m_category != QStringLiteral("全部") && cat != m_category) continue;
+        if (favOnly && !m_favorites.contains(name)) continue;
+        if (!query.isEmpty()
+            && !name.contains(query, Qt::CaseInsensitive)
+            && !filters::lookKeyword(name).contains(query, Qt::CaseInsensitive))
+            continue;
         const QString cube = m_cubeForPreset ? m_cubeForPreset(name) : QString();
-        auto* item = new QListWidgetItem(name);
+        // 行文本:收藏★ + 名称 + LUT ◆ 徽标 + 分类。
+        QString text = (m_favorites.contains(name) ? QStringLiteral("★ ")
+                                                   : QString())
+                       + name;
+        const QString kind = (filters::lookIsLut(name) ? QStringLiteral("◆ ")
+                                                       : QString())
+                             + cat;
+        if (!kind.trimmed().isEmpty())
+            text += QStringLiteral("  · ") + kind;
+        auto* item = new QListWidgetItem(text);
         item->setData(Qt::UserRole, cube);
+        item->setData(Qt::UserRole + 1, name);   // 原名(收藏切换用)
+        if (!filters::lookKeyword(name).isEmpty())
+            item->setToolTip(filters::lookKeyword(name));
         // 小预览缩略图作为图标。
         if (m_apply && !m_previewBase.isNull()) {
             const QImage thumb = m_apply(
@@ -100,13 +191,43 @@ void FilterDialog::rebuildList() {
         }
         m_list->addItem(item);
     }
-    m_list->setCurrentRow(0);
+    // 导入的 .cube 项恒存活(不受分类/搜索/收藏过滤影响)。
+    for (const auto& imported : m_imported) {
+        auto* item = new QListWidgetItem(imported.first);
+        item->setData(Qt::UserRole, imported.second);
+        item->setData(Qt::UserRole + 1, imported.first);
+        m_list->addItem(item);
+    }
+    // 恢复选中;过滤后不可见则回退原图。
+    int restore = 0;
+    if (!keepName.isEmpty()) {
+        for (int i = 0; i < m_list->count(); ++i) {
+            if (m_list->item(i)->data(Qt::UserRole + 1).toString() == keepName) {
+                restore = i;
+                break;
+            }
+        }
+    }
+    m_list->setCurrentRow(restore);
 }
+
+void FilterDialog::setFavorites(const QStringList& names, FavoritesSaver saver) {
+    m_favorites = QSet<QString>(names.begin(), names.end());
+    m_saveFavorites = std::move(saver);
+    rebuildList();
+}
+
+int FilterDialog::grain() const { return m_grain ? m_grain->value() : 0; }
+int FilterDialog::vignette() const { return m_vignette ? m_vignette->value() : 0; }
 
 double FilterDialog::strength() const { return m_strength->value() / 100.0; }
 
 void FilterDialog::updatePreview() {
     if (m_previewBase.isNull() || !m_preview || !m_apply) return;
-    const QImage shown = m_apply(m_previewBase, m_selectedCube, strength());
-    if (!shown.isNull()) m_preview->setPixmap(QPixmap::fromImage(shown));
+    QImage shown = m_apply(m_previewBase, m_selectedCube, strength());
+    if (shown.isNull()) return;
+    if (m_grain && (m_grain->value() > 0 || m_vignette->value() > 0))
+        shown = filters::applyGrainVignette(shown, m_grain->value(),
+                                            m_vignette->value());
+    m_preview->setPixmap(QPixmap::fromImage(shown));
 }
