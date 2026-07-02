@@ -32,9 +32,11 @@ public:
 
     // image：要写盘的像素（已应用显示朝向，故不回填 Orientation tag）；
     // sourcePath：原文件路径（KeepShooting 时读取其 EXIF）；
-    // targetPath：目标完整路径，后缀决定输出格式。
+    // targetPath：目标完整路径，后缀决定输出格式；
+    // quality：有损编码质量 1..100，<=0 取编码器默认（批处理质量滑杆经此生效）。
     static Result save(const QImage& image, const QString& sourcePath,
-                       const QString& targetPath, Strategy strategy);
+                       const QString& targetPath, Strategy strategy,
+                       int quality = -1);
 };
 
 }  // namespace janus::core

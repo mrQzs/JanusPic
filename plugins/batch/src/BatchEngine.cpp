@@ -1,0 +1,303 @@
+#include "BatchEngine.h"
+
+#include "janus/core/SafeSaver.h"
+
+#include <QColorSpace>
+#include <QDir>
+#include <QFileInfo>
+#include <QFont>
+#include <QImageWriter>
+#include <QSaveFile>
+#include <QTransform>
+
+#include <algorithm>
+#include <cmath>
+
+namespace batch_engine {
+
+namespace {
+
+QSize longEdgeTarget(const QSize& src, int longEdge) {
+    if (src.isEmpty() || longEdge < 1) return src;
+    if (src.width() >= src.height()) {
+        return QSize(longEdge,
+                     std::max(1, qRound(double(longEdge) * src.height() / src.width())));
+    }
+    return QSize(std::max(1, qRound(double(longEdge) * src.width() / src.height())),
+                 longEdge);
+}
+
+QImage applyResize(const QImage& src, const Step& step, const Services& svc) {
+    const int curLong = std::max(src.width(), src.height());
+    if (step.noUpscale && curLong <= step.longEdge) return src;   // 不放大
+    const QSize target = longEdgeTarget(src.size(), step.longEdge);
+    if (svc.resize) {
+        return svc.resize->resize(src, target,
+                                  janus::plugin::IResizeService::Algorithm::Lanczos);
+    }
+    // 服务缺席：Qt 平滑缩放降级。
+    return src.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
+QImage applyCropRatio(const QImage& src, const Step& step) {
+    // NaN/Inf 比例会绕过 <=0 判定并把 UB 带进 qRound（Codex review 高级项）。
+    if (src.isNull() || !std::isfinite(step.cropW) || !std::isfinite(step.cropH)
+        || step.cropW <= 0.0 || step.cropH <= 0.0) {
+        return src;
+    }
+    const double targetRatio = step.cropW / step.cropH;
+    if (!std::isfinite(targetRatio) || targetRatio <= 0.0) return src;
+    const double srcRatio = double(src.width()) / double(src.height());
+    QRect r;
+    if (srcRatio > targetRatio) {   // 太宽：裁左右
+        const int w = std::clamp(qRound(src.height() * targetRatio), 1, src.width());
+        r = QRect((src.width() - w) / 2, 0, w, src.height());
+    } else {                        // 太高：裁上下
+        const int h = std::clamp(qRound(src.width() / targetRatio), 1, src.height());
+        r = QRect(0, (src.height() - h) / 2, src.width(), h);
+    }
+    return src.copy(r);
+}
+
+QImage applyWatermarkStep(const QImage& src, const Step& step, const Services& svc) {
+    if (!svc.watermark || step.wmText.isEmpty()) return src;
+    janus::plugin::IWatermarkService::TextSpec text;
+    text.text = step.wmText;
+    QFont f;
+    // 字号按图像短边比例（设计"大小"为相对语义），下限 10pt。
+    f.setPointSize(std::max(10, std::min(src.width(), src.height()) / 24));
+    text.font = f;
+    text.color = Qt::white;
+    text.shadow = true;
+    janus::plugin::IWatermarkService::Placement place;
+    place.anchor = janus::plugin::IWatermarkService::Anchor::BottomRight;
+    place.opacity = step.wmOpacity;
+    const int margin = std::max(8, std::min(src.width(), src.height()) / 40);
+    place.offset = QPoint(-margin, -margin);
+    return svc.watermark->applyTextWatermark(src, text, place);
+}
+
+QImage applyFrameStep(const QImage& src, const Step& step, const Services& svc,
+                      const QString& exifCaption) {
+    if (!svc.frame) return src;
+    janus::plugin::IFrameService::Spec spec;
+    const int border = std::max(
+        1, qRound(std::min(src.width(), src.height()) * step.framePercent));
+    spec.left = spec.top = spec.right = border;
+    spec.bottom = border;
+    spec.fill = janus::plugin::IFrameService::Fill::Solid;
+    spec.color = Qt::white;
+    if (step.frameExifCaption && !exifCaption.isEmpty()) {
+        spec.caption = exifCaption;
+        spec.bottom = border * 3;   // 铭牌需要更厚的底边
+    }
+    return svc.frame->applyFrame(src, spec);
+}
+
+QImage applyRotateExif(const QImage& src, int orientation) {
+    // EXIF Orientation 1..8 → 显示朝向校正（与看图内核一致的标准映射）。
+    QTransform t;
+    switch (orientation) {
+    case 2: return src.flipped(Qt::Horizontal);
+    case 3: t.rotate(180); break;
+    case 4: return src.flipped(Qt::Vertical);
+    case 5: t.rotate(90);  return src.transformed(t).flipped(Qt::Horizontal);
+    case 6: t.rotate(90);  break;
+    case 7: t.rotate(-90); return src.transformed(t).flipped(Qt::Horizontal);
+    case 8: t.rotate(-90); break;
+    default: return src;
+    }
+    return src.transformed(t);
+}
+
+QByteArray writerFormatFor(const QString& fmt) {
+    if (fmt == QLatin1String("jpg"))  return QByteArrayLiteral("jpg");
+    if (fmt == QLatin1String("png"))  return QByteArrayLiteral("png");
+    if (fmt == QLatin1String("webp")) return QByteArrayLiteral("webp");
+    if (fmt == QLatin1String("avif")) return QByteArrayLiteral("avif");
+    return {};
+}
+
+}  // namespace
+
+QString stepTitle(StepType type) {
+    switch (type) {
+    case StepType::Resize:      return QStringLiteral("调整尺寸");
+    case StepType::ColorPreset: return QStringLiteral("调色预设");
+    case StepType::Watermark:   return QStringLiteral("添加水印");
+    case StepType::CropRatio:   return QStringLiteral("裁剪比例");
+    case StepType::Frame:       return QStringLiteral("添加边框");
+    case StepType::AutoEnhance: return QStringLiteral("自动增强");
+    case StepType::RotateExif:  return QStringLiteral("旋转 / 拉直");
+    case StepType::Filter:      return QStringLiteral("套用滤镜");
+    }
+    return {};
+}
+
+QString stepSummary(const Step& step) {
+    switch (step.type) {
+    case StepType::Resize:
+        return QStringLiteral("长边 %1 px · Lanczos%2")
+            .arg(step.longEdge)
+            .arg(step.noUpscale ? QStringLiteral(" · 不放大") : QString());
+    case StepType::ColorPreset:
+        return QStringLiteral("应用预设 %1 · 强度 %2%")
+            .arg(step.presetName)
+            .arg(qRound(step.strength * 100));
+    case StepType::Watermark:
+        return QStringLiteral("文字 %1 · 右下 · 不透明度 %2%")
+            .arg(step.wmText)
+            .arg(qRound(step.wmOpacity * 100));
+    case StepType::CropRatio:
+        return QStringLiteral("统一裁切到 %1 : %2 · 居中")
+            .arg(step.cropW).arg(step.cropH);
+    case StepType::Frame:
+        return QStringLiteral("白色 %1% 描边%2")
+            .arg(qRound(step.framePercent * 100))
+            .arg(step.frameExifCaption ? QStringLiteral(" + EXIF 铭牌") : QString());
+    case StepType::AutoEnhance:
+        return QStringLiteral("一键对比度 / 白平衡（灰世界）");
+    case StepType::RotateExif:
+        return QStringLiteral("按 EXIF 方向自动校正");
+    case StepType::Filter:
+        return QStringLiteral("滤镜 %1 · 强度 %2%")
+            .arg(step.presetName)
+            .arg(qRound(step.strength * 100));
+    }
+    return {};
+}
+
+QImage applyPipeline(const QImage& src, const QVector<Step>& steps,
+                     const Services& svc, int exifOrientation,
+                     const QString& exifCaption) {
+    if (src.isNull()) return {};
+    QImage img = src;
+    for (const Step& step : steps) {
+        if (!step.enabled) continue;   // 开关临时停用
+        switch (step.type) {
+        case StepType::Resize:
+            img = applyResize(img, step, svc);
+            break;
+        case StepType::ColorPreset:
+        case StepType::Filter:
+            if (svc.filter && !step.presetName.isEmpty())
+                img = svc.filter->applyBuiltin(img, step.presetName, step.strength);
+            break;
+        case StepType::Watermark:
+            img = applyWatermarkStep(img, step, svc);
+            break;
+        case StepType::CropRatio:
+            img = applyCropRatio(img, step);
+            break;
+        case StepType::Frame:
+            img = applyFrameStep(img, step, svc, exifCaption);
+            break;
+        case StepType::AutoEnhance:
+            if (svc.enhance) {
+                const QImage out = svc.enhance->enhance(
+                    img, janus::plugin::IAutoEnhanceService::Strategy::GrayWorld);
+                if (!out.isNull()) img = out;
+            }
+            break;
+        case StepType::RotateExif:
+            img = applyRotateExif(img, exifOrientation);
+            break;
+        }
+        if (img.isNull()) return {};
+    }
+    return img;
+}
+
+QString renderName(const QString& tmpl, const QString& baseName, int seq,
+                   const QDate& date, const QSize& size,
+                   const QString& presetName) {
+    QString out = tmpl.isEmpty() ? QStringLiteral("{name}") : tmpl;
+    out.replace(QStringLiteral("{name}"), baseName);
+    out.replace(QStringLiteral("{seq}"),
+                QStringLiteral("%1").arg(seq, 2, 10, QLatin1Char('0')));
+    out.replace(QStringLiteral("{date}"), date.toString(QStringLiteral("yyyyMMdd")));
+    out.replace(QStringLiteral("{wxh}"),
+                QStringLiteral("%1x%2").arg(size.width()).arg(size.height()));
+    out.replace(QStringLiteral("{preset}"), presetName);
+    return out;
+}
+
+QString resolveConflict(const QString& path, Conflict policy) {
+    if (!QFile::exists(path)) return path;
+    switch (policy) {
+    case Conflict::Overwrite: return path;
+    case Conflict::Skip:      return {};
+    case Conflict::AutoRename: {
+        const QFileInfo fi(path);
+        for (int i = 2; i < 10000; ++i) {
+            const QString candidate = fi.dir().absoluteFilePath(
+                QStringLiteral("%1_%2.%3")
+                    .arg(fi.completeBaseName()).arg(i).arg(fi.suffix()));
+            if (!QFile::exists(candidate)) return candidate;
+        }
+        return {};
+    }
+    }
+    return path;
+}
+
+bool outputFormatWritable(const QString& format) {
+    const QByteArray wf = writerFormatFor(format);
+    if (wf.isEmpty()) return false;
+    return QImageWriter::supportedImageFormats().contains(wf);
+}
+
+QString writeOutput(const QImage& img, const QString& sourcePath,
+                    const OutputSpec& spec, int seq, const QString& presetName,
+                    bool* skipped, QString* note) {
+    if (skipped) *skipped = false;
+    if (note) note->clear();
+    if (img.isNull() || !outputFormatWritable(spec.format)) return {};
+
+    QImage out = img;
+    if (spec.toSrgb) {
+        if (out.colorSpace().isValid())
+            out = out.convertedToColorSpace(QColorSpace(QColorSpace::SRgb));
+        else
+            out.setColorSpace(QColorSpace(QColorSpace::SRgb));
+    }
+
+    const QString base = renderName(spec.nameTemplate,
+                                    QFileInfo(sourcePath).completeBaseName(),
+                                    seq, QDate::currentDate(), out.size(),
+                                    presetName);
+    const QString wanted = QDir(spec.dir).absoluteFilePath(
+        base + QLatin1Char('.') + spec.format);
+    const QString target = resolveConflict(wanted, spec.conflict);
+    if (target.isEmpty()) {
+        if (skipped) *skipped = true;   // 冲突策略=跳过
+        return {};
+    }
+
+    // JPG + 保留 EXIF：SafeSaver 拍摄参数白名单回填（天然不含 GPS/序列号）。
+    if (spec.format == QLatin1String("jpg") && spec.keepExif) {
+        // 质量滑杆经 quality 参数生效；真实结果回传 note（SafeSaver 约定：
+        // KeepShooting 可能退化为全擦除，须按真实结果提示）。
+        using janus::core::SafeSaver;
+        const auto result = SafeSaver::save(out, sourcePath, target,
+                                            SafeSaver::Strategy::KeepShooting,
+                                            spec.quality);
+        if (result == SafeSaver::Result::Failed) return {};
+        // SavedClean 的退化原因不止"源无 EXIF"(还有无 libexif/序列化失败),
+        // 按 SafeSaver 约定用通用表述。
+        if (note && result == SafeSaver::Result::SavedClean)
+            *note = QStringLiteral("未保留拍摄参数 · 输出不含元数据");
+        return target;
+    }
+
+    QSaveFile file(target);
+    if (!file.open(QIODevice::WriteOnly)) return {};
+    QImageWriter writer(&file, writerFormatFor(spec.format));
+    if (spec.format != QLatin1String("png"))
+        writer.setQuality(std::clamp(spec.quality, 1, 100));
+    if (!writer.write(out)) return {};
+    if (!file.commit()) return {};
+    return target;
+}
+
+}  // namespace batch_engine

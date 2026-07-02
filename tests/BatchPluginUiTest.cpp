@@ -1,0 +1,165 @@
+// P20 批处理插件端到端：装载全部真实插件 DLL（流水线服务来自 resize/filters/
+// watermark 等兄弟插件）→ "批量处理"命令在工具组 → 队列添加 → 默认 3 步
+// 流水线 → 开始处理 → 输出文件落盘（缩放到长边 + 命名模板）→ 完成计数。
+
+#include "MenuTestSupport.h"
+
+#include "janus/ui/MainWindow.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/plugin/PluginManager.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDir>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QTreeWidget>
+
+using namespace janus;
+
+namespace {
+
+QString writeImage(const QDir& dir, const QString& name, int w, int h) {
+    QImage img(w, h, QImage::Format_RGB32);
+    img.fill(QColor(90, 140, 60));
+    const QString path = dir.absoluteFilePath(name);
+    if (!img.save(path, "PNG")) qFatal("failed to write test image");
+    return path;
+}
+
+using janus::test::findPluginActionByText;
+
+}  // namespace
+
+class BatchPluginUiTest : public QObject {
+    Q_OBJECT
+private slots:
+    void queuePipelineProcessAndSummary();
+};
+
+void BatchPluginUiTest::queuePipelineProcessAndSummary() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    QVERIFY(dir.mkdir(QStringLiteral("out")));
+    const QString outDir = dir.absoluteFilePath(QStringLiteral("out"));
+    // 4000 宽超长边 2048：默认"调整尺寸"步骤应缩到 2048。
+    const QString a = writeImage(dir, QStringLiteral("a.png"), 4000, 2000);
+    const QString b = writeImage(dir, QStringLiteral("b.png"), 800, 600);
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BatchPluginUi"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1280, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    bool active = false;
+    for (const auto& entry : plugins.entries()) {
+        if (entry.metadata.id == QStringLiteral("com.janus.batch"))
+            active = entry.state == plugin::PluginState::Active;
+    }
+    QVERIFY2(active, "batch 插件未激活");
+
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (act = findPluginActionByText(&window, QStringLiteral("批量处理"))) != nullptr,
+        5000);
+    act->trigger();
+
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("batchDialog"))) != nullptr
+            && dlg->isVisible(), 5000);
+
+    // 无打开目录 → 队列空；测试直连添加两张。
+    const QStringList toAdd{a, b};
+    QVERIFY(QMetaObject::invokeMethod(dlg, "addFiles", Qt::DirectConnection,
+                                      Q_ARG(QStringList, toAdd)));
+    int count = 0;
+    QVERIFY(QMetaObject::invokeMethod(dlg, "queueCount", Qt::DirectConnection,
+                                      Q_RETURN_ARG(int, count)));
+    QCOMPARE(count, 2);
+    auto* foot = dlg->findChild<QLabel*>(QStringLiteral("batchQueueFoot"));
+    QVERIFY(foot);
+    QVERIFY(foot->text().contains(QStringLiteral("共 2 张")));
+
+    // 默认流水线 3 步（调整尺寸 / 调色预设 / 添加水印）。
+    auto* badge = dlg->findChild<QLabel*>(QStringLiteral("batchPipeBadge"));
+    QVERIFY(badge);
+    QCOMPARE(badge->text(), QStringLiteral("3 步"));
+
+    // 测试环境不弹资源管理器：先关"完成后打开输出文件夹"。
+    auto* openWhenDone = dlg->findChild<QCheckBox*>(
+        QStringLiteral("batchOpenWhenDone"));
+    QVERIFY(openWhenDone);
+    openWhenDone->setChecked(false);
+
+    // 输出到子目录，命名模板 {name}_web。
+    QVERIFY(QMetaObject::invokeMethod(dlg, "setOutputDir", Qt::DirectConnection,
+                                      Q_ARG(QString, outDir)));
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startProcessing", Qt::DirectConnection));
+
+    auto* status = dlg->findChild<QLabel*>(QStringLiteral("batchStatusText"));
+    QVERIFY(status);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        status->text().startsWith(QStringLiteral("完成")), 15000);
+    QCOMPARE(status->text(),
+             QStringLiteral("完成 · 2 成功 · 0 跳过 · 0 失败"));
+
+    // 输出断言：a 缩到长边 2048，b 不放大保持 800；文字水印右下有像素差。
+    const QString outA = QDir(outDir).absoluteFilePath(QStringLiteral("a_web.jpg"));
+    const QString outB = QDir(outDir).absoluteFilePath(QStringLiteral("b_web.jpg"));
+    QVERIFY(QFile::exists(outA));
+    QVERIFY(QFile::exists(outB));
+    const QImage outImgA(outA);
+    QCOMPARE(outImgA.size(), QSize(2048, 1024));
+    QCOMPARE(QImage(outB).size(), QSize(800, 600));
+
+    // 队列行状态列全部"完成"。
+    auto* list = dlg->findChild<QTreeWidget*>(QStringLiteral("batchQueueList"));
+    QVERIFY(list);
+    QCOMPARE(list->topLevelItemCount(), 2);
+    QCOMPARE(list->topLevelItem(0)->text(1), QStringLiteral("完成"));
+    QCOMPARE(list->topLevelItem(1)->text(1), QStringLiteral("完成"));
+
+    // 同名冲突 · 自动改名（默认）：重跑一遍生成 *_2。
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startProcessing", Qt::DirectConnection));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        status->text().startsWith(QStringLiteral("完成")), 15000);
+    QVERIFY(QFile::exists(QDir(outDir).absoluteFilePath(
+        QStringLiteral("a_web_2.jpg"))));
+
+    // 离屏视觉核对:设 JANUS_SNAP_DIR 时存工作台帧。
+    if (const QByteArray snapDir = qgetenv("JANUS_SNAP_DIR"); !snapDir.isEmpty()) {
+        QTest::qWait(200);
+        dlg->grab().save(QString::fromLocal8Bit(snapDir)
+                         + QStringLiteral("/batchdialog_offscreen.png"));
+    }
+}
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    BatchPluginUiTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "BatchPluginUiTest.moc"

@@ -1,0 +1,101 @@
+#pragma once
+
+#include "janus/plugin/IAutoEnhanceService.h"
+#include "janus/plugin/IFilterService.h"
+#include "janus/plugin/IFrameService.h"
+#include "janus/plugin/IResizeService.h"
+#include "janus/plugin/IWatermarkService.h"
+
+#include <QDate>
+#include <QImage>
+#include <QSize>
+#include <QString>
+#include <QVector>
+
+// P20 批处理引擎：流水线步骤（复用既有插件服务）+ 命名模板 + 冲突策略 +
+// 输出编码。纯函数/值类型，UI 与执行调度在 BatchDialog/BatchRunner。
+namespace batch_engine {
+
+// 步骤类型（设计稿流水线默认 3 步 + 添加操作菜单；"调色预设"落地为
+// IFilterService 内置滤镜——P13 调色未导出服务；"马赛克遮挡"因人脸检测
+// 依赖 OpenCV(仅 Release) 且 mosaic 未导出服务而不做，记遗留）。
+enum class StepType {
+    Resize,        // 调整尺寸：长边 N px · 不放大
+    ColorPreset,   // 调色预设：内置滤镜名 + 强度
+    Watermark,     // 添加水印：文字 · 右下 · 不透明度
+    CropRatio,     // 裁剪比例：统一裁切 W:H · 居中
+    Frame,         // 添加边框：白色 N% 描边 (+ EXIF 铭牌)
+    AutoEnhance,   // 自动增强：一键对比度/白平衡
+    RotateExif,    // 旋转/拉直：按 EXIF 方向自动校正
+    Filter,        // 套用滤镜：滤镜名 + 强度
+};
+
+struct Step {
+    StepType type = StepType::Resize;
+    bool enabled = true;
+    // 各类型使用其参数子集（默认值取设计稿操作卡摘要）。
+    int     longEdge = 2048;                       // Resize
+    bool    noUpscale = true;                      // Resize
+    QString presetName;                            // ColorPreset / Filter
+    double  strength = 0.7;                        // ColorPreset / Filter
+    QString wmText = QStringLiteral("© Studio Janus");   // Watermark
+    double  wmOpacity = 0.36;                      // Watermark（右下）
+    double  cropW = 3.0, cropH = 2.0;              // CropRatio（居中）
+    double  framePercent = 0.04;                   // Frame（白 4% 描边）
+    bool    frameExifCaption = true;               // Frame：EXIF 铭牌
+};
+
+QString stepTitle(StepType type);
+// 操作卡摘要行（设计稿文案形态，如 "长边 2048 px · Lanczos · 不放大"）。
+QString stepSummary(const Step& step);
+
+// 流水线可用的跨插件服务（空指针=该步骤降级：Resize 退 Qt 平滑缩放，
+// 其余原样跳过）。
+struct Services {
+    const janus::plugin::IResizeService*      resize    = nullptr;
+    const janus::plugin::IFilterService*      filter    = nullptr;
+    const janus::plugin::IWatermarkService*   watermark = nullptr;
+    const janus::plugin::IFrameService*       frame     = nullptr;
+    const janus::plugin::IAutoEnhanceService* enhance   = nullptr;
+};
+
+// 依序应用全部启用步骤。exifOrientation：EXIF 1..8（RotateExif 用，0/1 不动）；
+// exifCaption：Frame 步骤铭牌文案（frameExifCaption 时使用）。
+QImage applyPipeline(const QImage& src, const QVector<Step>& steps,
+                     const Services& svc, int exifOrientation,
+                     const QString& exifCaption);
+
+// 命名模板令牌：{name} {seq} {date} {wxh} {preset}。seq 两位补零起步。
+QString renderName(const QString& tmpl, const QString& baseName, int seq,
+                   const QDate& date, const QSize& size,
+                   const QString& presetName);
+
+// 同名冲突策略（设计稿三段：覆盖 / 跳过 / 自动改名）。
+enum class Conflict { Overwrite, Skip, AutoRename };
+// 返回可写路径；Skip 且已存在返回空串；AutoRename 追加 _2/_3…。
+QString resolveConflict(const QString& path, Conflict policy);
+
+struct OutputSpec {
+    QString  dir;
+    QString  nameTemplate = QStringLiteral("{name}");
+    QString  format = QStringLiteral("jpg");   // jpg/png/webp/avif
+    int      quality = 86;                     // png 无损忽略
+    Conflict conflict = Conflict::AutoRename;
+    bool     keepExif = true;    // 仅 JPG：SafeSaver 拍摄参数白名单回填
+    bool     toSrgb = false;     // 写盘前转换至 sRGB
+    bool     openWhenDone = true;
+};
+
+// 本构建能否编码该格式（jpg/png 恒可用；webp/avif 视 Qt 插件）。
+bool outputFormatWritable(const QString& format);
+
+// 写出一张：命名模板 → 冲突解析 → 编码（JPG+keepExif 走 SafeSaver 白名单，
+// 其余 QSaveFile 原子写）。返回实际写出路径；跳过返回空串且 *skipped=true；
+// 失败返回空串且 *skipped=false。
+// note（可空)回传真实结果说明——SafeSaver KeepShooting 对无 EXIF 源
+// 退化为全擦除时按其约定提示。
+QString writeOutput(const QImage& img, const QString& sourcePath,
+                    const OutputSpec& spec, int seq, const QString& presetName,
+                    bool* skipped, QString* note = nullptr);
+
+}  // namespace batch_engine

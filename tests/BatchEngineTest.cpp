@@ -1,0 +1,226 @@
+// P20 批处理引擎单测：命名模板令牌、冲突三策略、流水线步骤（服务降级路径：
+// 缩放退 Qt、裁剪/旋转纯几何、缺服务步骤跳过）、输出写盘（PNG/JPG + 跳过）。
+
+#include "BatchEngine.h"
+
+#include <QtTest>
+#include <QImage>
+#include <QTemporaryDir>
+
+#include <limits>
+
+using namespace batch_engine;
+
+namespace {
+
+QImage sample(int w, int h) {
+    QImage img(w, h, QImage::Format_ARGB32);
+    img.fill(QColor(90, 140, 60));
+    return img;
+}
+
+}  // namespace
+
+class BatchEngineTest : public QObject {
+    Q_OBJECT
+private slots:
+    void renderNameReplacesAllTokens() {
+        const QString out = renderName(
+            QStringLiteral("{name}_{seq}_{date}_{wxh}_{preset}"),
+            QStringLiteral("harbour"), 7, QDate(2026, 7, 3), QSize(2048, 1365),
+            QStringLiteral("web"));
+        QCOMPARE(out, QStringLiteral("harbour_07_20260703_2048x1365_web"));
+    }
+    void renderNameEmptyTemplateFallsBackToName() {
+        QCOMPARE(renderName(QString(), QStringLiteral("a"), 1,
+                            QDate(2026, 1, 1), QSize(1, 1), QString()),
+                 QStringLiteral("a"));
+    }
+    void conflictPolicies() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString existing = tmp.filePath(QStringLiteral("x.jpg"));
+        { QFile f(existing); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        // 覆盖：原路径原样返回。
+        QCOMPARE(resolveConflict(existing, Conflict::Overwrite), existing);
+        // 跳过：空串。
+        QCOMPARE(resolveConflict(existing, Conflict::Skip), QString());
+        // 自动改名：x_2.jpg。
+        QCOMPARE(resolveConflict(existing, Conflict::AutoRename),
+                 tmp.filePath(QStringLiteral("x_2.jpg")));
+        // 不存在时三种策略都原样返回。
+        const QString fresh = tmp.filePath(QStringLiteral("y.jpg"));
+        QCOMPARE(resolveConflict(fresh, Conflict::Skip), fresh);
+    }
+    void resizeStepShrinksByLongEdgeWithoutService() {
+        Step s; s.type = StepType::Resize; s.longEdge = 100; s.noUpscale = true;
+        const QImage out = applyPipeline(sample(400, 200), {s}, Services{}, 0, {});
+        QCOMPARE(out.size(), QSize(100, 50));
+    }
+    void resizeStepNoUpscaleKeepsSmallImage() {
+        Step s; s.type = StepType::Resize; s.longEdge = 1000; s.noUpscale = true;
+        const QImage out = applyPipeline(sample(400, 200), {s}, Services{}, 0, {});
+        QCOMPARE(out.size(), QSize(400, 200));   // 不放大
+    }
+    void disabledStepIsSkipped() {
+        Step s; s.type = StepType::Resize; s.longEdge = 100; s.enabled = false;
+        const QImage out = applyPipeline(sample(400, 200), {s}, Services{}, 0, {});
+        QCOMPARE(out.size(), QSize(400, 200));
+    }
+    void cropRatioCentersToTargetRatio() {
+        Step s; s.type = StepType::CropRatio; s.cropW = 1; s.cropH = 1;
+        const QImage out = applyPipeline(sample(400, 200), {s}, Services{}, 0, {});
+        QCOMPARE(out.size(), QSize(200, 200));   // 太宽裁左右
+        Step s2; s2.type = StepType::CropRatio; s2.cropW = 4; s2.cropH = 1;
+        const QImage out2 = applyPipeline(sample(200, 400), {s2}, Services{}, 0, {});
+        QCOMPARE(out2.size(), QSize(200, 50));   // 太高裁上下
+    }
+    void rotateExifOrientation6Rotates90() {
+        Step s; s.type = StepType::RotateExif;
+        const QImage out = applyPipeline(sample(400, 200), {s}, Services{}, 6, {});
+        QCOMPARE(out.size(), QSize(200, 400));
+        // orientation 1 不动。
+        const QImage out1 = applyPipeline(sample(400, 200), {s}, Services{}, 1, {});
+        QCOMPARE(out1.size(), QSize(400, 200));
+    }
+    void missingServiceStepsAreNoOp() {
+        // 无 IFilterService/IWatermarkService/IFrameService/IAutoEnhanceService
+        // 时对应步骤原样通过。
+        QVector<Step> steps;
+        Step f; f.type = StepType::Filter; f.presetName = QStringLiteral("黑白");
+        Step w; w.type = StepType::Watermark;
+        Step fr; fr.type = StepType::Frame;
+        Step e; e.type = StepType::AutoEnhance;
+        steps << f << w << fr << e;
+        const QImage src = sample(64, 48);
+        const QImage out = applyPipeline(src, steps, Services{}, 0, {});
+        QCOMPARE(out.size(), src.size());
+        QCOMPARE(out.pixelColor(32, 24), src.pixelColor(32, 24));
+    }
+    void stepSummariesMatchDesignPhrasing() {
+        Step r; r.type = StepType::Resize;
+        QCOMPARE(stepSummary(r), QStringLiteral("长边 2048 px · Lanczos · 不放大"));
+        Step w; w.type = StepType::Watermark;
+        QCOMPARE(stepSummary(w),
+                 QStringLiteral("文字 © Studio Janus · 右下 · 不透明度 36%"));
+        QCOMPARE(stepTitle(StepType::RotateExif), QStringLiteral("旋转 / 拉直"));
+    }
+    void writeOutputPngAndSkip() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        OutputSpec spec;
+        spec.dir = tmp.path();
+        spec.nameTemplate = QStringLiteral("{name}_web");
+        spec.format = QStringLiteral("png");
+        spec.conflict = Conflict::Skip;
+        bool skipped = true;
+        const QString written = writeOutput(
+            sample(32, 20), QStringLiteral("D:/x/shot.jpg"), spec, 1,
+            QString(), &skipped);
+        QVERIFY(!skipped);
+        QCOMPARE(written, QDir(tmp.path()).absoluteFilePath(
+            QStringLiteral("shot_web.png")));
+        QVERIFY(QFile::exists(written));
+        QCOMPARE(QImage(written).size(), QSize(32, 20));
+        // 第二次同名 + Skip → 跳过。
+        const QString second = writeOutput(
+            sample(32, 20), QStringLiteral("D:/x/shot.jpg"), spec, 2,
+            QString(), &skipped);
+        QVERIFY(skipped);
+        QVERIFY(second.isEmpty());
+    }
+    void writeOutputJpegWithKeepExifFromPlainSource() {
+        // 源无 EXIF：KeepShooting 退化为全擦除，仍应成功写盘。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString src = tmp.filePath(QStringLiteral("src.png"));
+        QVERIFY(sample(24, 24).save(src, "PNG"));
+        OutputSpec spec;
+        spec.dir = tmp.path();
+        spec.format = QStringLiteral("jpg");
+        spec.keepExif = true;
+        bool skipped = true;
+        const QString written = writeOutput(sample(24, 24), src, spec, 1,
+                                            QString(), &skipped);
+        QVERIFY(!written.isEmpty());
+        QVERIFY(QFile::exists(written));
+    }
+    void writabilityTable() {
+        QVERIFY(outputFormatWritable(QStringLiteral("jpg")));
+        QVERIFY(outputFormatWritable(QStringLiteral("png")));
+        QVERIFY(!outputFormatWritable(QStringLiteral("bogus")));
+    }
+    void cropRatioRejectsNonFiniteValues() {
+        // NaN/Inf 比例不得进入 qRound(UB);应原样返回。
+        Step s; s.type = StepType::CropRatio;
+        s.cropW = std::numeric_limits<double>::quiet_NaN();
+        s.cropH = 1.0;
+        QCOMPARE(applyPipeline(sample(40, 20), {s}, Services{}, 0, {}).size(),
+                 QSize(40, 20));
+        s.cropW = std::numeric_limits<double>::infinity();
+        QCOMPARE(applyPipeline(sample(40, 20), {s}, Services{}, 0, {}).size(),
+                 QSize(40, 20));
+    }
+    void rotateExifOutOfRangeIsNoOp() {
+        Step s; s.type = StepType::RotateExif;
+        QCOMPARE(applyPipeline(sample(40, 20), {s}, Services{}, 9, {}).size(),
+                 QSize(40, 20));
+        QCOMPARE(applyPipeline(sample(40, 20), {s}, Services{}, -1, {}).size(),
+                 QSize(40, 20));
+    }
+    void overwritePolicyReplacesExistingFile() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        OutputSpec spec;
+        spec.dir = tmp.path();
+        spec.format = QStringLiteral("png");
+        spec.conflict = Conflict::Overwrite;
+        bool skipped = true;
+        const QString first = writeOutput(sample(32, 20),
+                                          QStringLiteral("D:/x/s.jpg"),
+                                          spec, 1, QString(), &skipped);
+        QVERIFY(!first.isEmpty());
+        // 覆盖策略:同名第二次写不同尺寸,文件被真实替换。
+        const QString second = writeOutput(sample(16, 10),
+                                           QStringLiteral("D:/x/s.jpg"),
+                                           spec, 2, QString(), &skipped);
+        QCOMPARE(second, first);
+        QCOMPARE(QImage(first).size(), QSize(16, 10));
+    }
+    void keepExifJpegHonorsQuality() {
+        // SafeSaver 质量参数生效:高低质量文件体积应有显著差异。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QImage noisy(256, 256, QImage::Format_ARGB32);
+        for (int y = 0; y < 256; ++y)
+            for (int x = 0; x < 256; ++x)
+                noisy.setPixelColor(x, y, QColor((x * 7 + y * 13) % 255,
+                                                 (x * 3 + y * 29) % 255,
+                                                 (x * 17 + y * 5) % 255));
+        const QString src = tmp.filePath(QStringLiteral("noisy.png"));
+        QVERIFY(noisy.save(src, "PNG"));
+        OutputSpec hi; hi.dir = tmp.path(); hi.format = QStringLiteral("jpg");
+        hi.keepExif = true; hi.quality = 95;
+        hi.nameTemplate = QStringLiteral("hi");
+        OutputSpec lo = hi; lo.quality = 15;
+        lo.nameTemplate = QStringLiteral("lo");
+        bool skipped = false;
+        const QString hiPath = writeOutput(noisy, src, hi, 1, {}, &skipped);
+        const QString loPath = writeOutput(noisy, src, lo, 2, {}, &skipped);
+        QVERIFY(!hiPath.isEmpty());
+        QVERIFY(!loPath.isEmpty());
+        QVERIFY(QFileInfo(hiPath).size() > QFileInfo(loPath).size() * 2);
+    }
+    void keepExifPlainSourceReportsCleanNote() {
+        // 无 EXIF 源:KeepShooting 退化为全擦除,note 按 SafeSaver 约定回传。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString src = tmp.filePath(QStringLiteral("src.png"));
+        QVERIFY(sample(24, 24).save(src, "PNG"));
+        OutputSpec spec; spec.dir = tmp.path();
+        spec.format = QStringLiteral("jpg"); spec.keepExif = true;
+        bool skipped = false;
+        QString note;
+        const QString written = writeOutput(sample(24, 24), src, spec, 1,
+                                            QString(), &skipped, &note);
+        QVERIFY(!written.isEmpty());
+        QVERIFY2(note.contains(QStringLiteral("未保留拍摄参数")), qPrintable(note));
+    }
+};
+
+QTEST_APPLESS_MAIN(BatchEngineTest)
+#include "BatchEngineTest.moc"

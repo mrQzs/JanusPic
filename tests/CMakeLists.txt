@@ -358,6 +358,21 @@ add_test(NAME ConvertEngine COMMAND tConvertEngine)
 set_tests_properties(ConvertEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# P20 BatchEngine：批处理流水线/命名模板/冲突策略/输出编码，直接编译源文件
+# （服务指针全空走降级路径；真服务链路经插件 DLL 在 UI 测试覆盖）。
+add_executable(tBatchEngine
+    BatchEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/batch/src/BatchEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/batch/src/BatchEngine.h
+)
+target_include_directories(tBatchEngine PRIVATE
+    ${CMAKE_SOURCE_DIR}/plugins/batch/src
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tBatchEngine PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
+add_test(NAME BatchEngine COMMAND tBatchEngine)
+set_tests_properties(BatchEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # P12 缩放插件端到端：装载真实插件 DLL，IResizeService + 对话框宽高联动缩放。
 add_executable(tResizePluginUi ResizePluginUiTest.cpp)
 target_link_libraries(tResizePluginUi PRIVATE
@@ -365,6 +380,15 @@ target_link_libraries(tResizePluginUi PRIVATE
     Qt6::Widgets Qt6::Test)
 add_dependencies(tResizePluginUi resize)
 add_test(NAME ResizePluginUi COMMAND tResizePluginUi)
+
+# P20 批处理插件端到端：装载全部插件 DLL（流水线服务来自兄弟插件）→
+# 队列 → 默认流水线 → 处理 → 输出落盘 + 完成计数 + 自动改名冲突。
+add_executable(tBatchPluginUi BatchPluginUiTest.cpp)
+target_link_libraries(tBatchPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tBatchPluginUi batch resize filters watermark frame auto-enhance)
+add_test(NAME BatchPluginUi COMMAND tBatchPluginUi)
 
 # P22 格式转换插件端到端：装载真实插件 DLL，预设 chip 联动 → 位深随格式
 # 校正 → 冲洗导出写盘 + 配方 sidecar。
@@ -859,7 +883,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。
