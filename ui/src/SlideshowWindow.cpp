@@ -306,7 +306,8 @@ void SlideshowWindow::buildSettingsPopover() {
     intervalRow->addWidget(new QLabel(QStringLiteral("切换间隔"), m_setPop));
     m_intervalSlider = new QSlider(Qt::Horizontal, m_setPop);
     m_intervalSlider->setObjectName(QStringLiteral("ssIntervalSlider"));
-    m_intervalSlider->setRange(2, 15);   // 设计 2–15s
+    // 间隔范围统一 1-30s(设置页 P25 全局定义;浮层稿 2-15 从属)。
+    m_intervalSlider->setRange(1, 30);
     m_intervalSlider->setValue(m_ctrl->intervalSec());
     m_intervalValue = new QLabel(QStringLiteral("%1s").arg(m_ctrl->intervalSec()),
                                  m_setPop);

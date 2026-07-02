@@ -128,8 +128,8 @@ private slots:
 
         auto* slider = w.findChild<QSlider*>(QStringLiteral("ssIntervalSlider"));
         QVERIFY(slider);
-        QCOMPARE(slider->minimum(), 2);
-        QCOMPARE(slider->maximum(), 15);
+        QCOMPARE(slider->minimum(), 1);    // 统一设置页 1-30
+        QCOMPARE(slider->maximum(), 30);
         slider->setValue(9);
         QCOMPARE(w.controllerForTest()->intervalSec(), 9);
 

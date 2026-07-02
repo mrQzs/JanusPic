@@ -2,6 +2,7 @@
 
 #include <QDialog>
 #include <QString>
+#include <QVector>
 
 class QButtonGroup;
 class QCheckBox;
@@ -11,6 +12,7 @@ class QRadioButton;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
+class QToolButton;
 
 namespace janus::core { class ICoreContext; }
 
@@ -32,13 +34,21 @@ signals:
     void thumbnailSizeChanged(int px);
     void hudDefaultChanged(bool on);
     void thumbStripVisibleChanged(bool visible);
+    // P25 扩容:即时生效项经信号交给 MainWindow 应用。
+    void fontScalePercentChanged(int percent);
+    void statusBarVisibleChanged(bool visible);
+    void wheelNavigatesChanged(bool navigates);
+    void wrapAroundChanged(bool wrap);
+    void prefetchNeighborsChanged(int n);
 
 private:
     void addPage(const QString& title, QWidget* page);  // 注册一页到 nav+stack
     QWidget* buildAppearancePage();
     QWidget* buildPerformancePage();
     QWidget* buildGeneralPage();
+    QWidget* buildFileAssocPage();   // P25 文件关联(HKCU 注册 + 系统设置引导)
     QWidget* buildKeysPage();        // 命令未注册返回 nullptr
+    void     refreshAssocCount();
     void     restoreDefaults();
 
     janus::core::ICoreContext* m_ctx = nullptr;
@@ -63,6 +73,19 @@ private:
     // 常规/文件操作页(供 Task 5 restoreDefaults 复用)
     QRadioButton* m_safeAll   = nullptr;
     QRadioButton* m_safeKeep  = nullptr;
+
+    // P25 扩容成员
+    QRadioButton* m_themeAuto = nullptr;
+    QSlider*      m_fontScale = nullptr;
+    QCheckBox*    m_statusBarVisible = nullptr;
+    QRadioButton* m_wheelNav  = nullptr;   // 滚轮=切换图片
+    QRadioButton* m_wheelZoom = nullptr;   // 滚轮=缩放画布
+    QCheckBox*    m_restoreSession = nullptr;
+    QCheckBox*    m_wrapAround = nullptr;
+    QSpinBox*     m_slideInterval = nullptr;
+    QSpinBox*     m_prefetch = nullptr;
+    QVector<QToolButton*> m_assocTiles;
+    QLabel*       m_assocCount = nullptr;
 };
 
 }  // namespace janus::ui

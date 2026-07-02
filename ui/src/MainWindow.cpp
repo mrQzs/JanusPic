@@ -82,6 +82,8 @@
 #include <QToolButton>
 #include <QPainter>
 #include <QProcess>
+#include <QApplication>
+#include <QStyleHints>
 #include <QSizePolicy>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -544,8 +546,50 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
 
     restoreWindowSession();
     if (m_findBar) m_findBar->hide();   // 搜索栏永远默认隐藏，不随窗口状态恢复显示
+
+    // P25 设置项启动应用:字号缩放/状态栏可见/滚轮模式/循环浏览/跟随系统主题。
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
+        const int fontScale = qBound(85,
+            cfg->get(QStringLiteral("ui/appearance/fontScale"), 100).toInt(), 130);
+        if (fontScale != 100) applyFontScale(fontScale);
+        statusBar()->setVisible(
+            cfg->get(QStringLiteral("ui/appearance/statusBar"), true).toBool());
+        if (m_view)
+            m_view->setWheelNavigatesImages(
+                cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool());
+        m_wrapAround = cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool();
+        const auto applySystemScheme = [this]() {
+            const bool dark = QGuiApplication::styleHints()->colorScheme()
+                              == Qt::ColorScheme::Dark;
+            if (auto* t = (m_ctx && m_ctx->services())
+                    ? m_ctx->services()->get<janus::plugin::IThemeService>()
+                    : nullptr)
+                t->setMode(dark ? janus::plugin::ThemeMode::Dark
+                                : janus::plugin::ThemeMode::Light);
+        };
+        if (cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool())
+            applySystemScheme();
+        // 监听无条件建立:lambda 每次读最新 config,运行期在设置中开启
+        // 跟随后同样联动(Codex review 高级项)。
+        connect(QGuiApplication::styleHints(),
+                &QStyleHints::colorSchemeChanged, this,
+                [this, applySystemScheme](Qt::ColorScheme) {
+            if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+                if (c->get(QStringLiteral("ui/theme/followSystem"), false).toBool())
+                    applySystemScheme();
+        });
+    }
+    if (m_view)
+        connect(m_view, &ImageView::wheelNavigateRequested, this, [this](int step) {
+            step > 0 ? onNavNext() : onNavPrev();
+        });
+
     QTimer::singleShot(0, this, [this]() {
-        if (!restoreLastDocument() && m_stateView) m_stateView->showWelcome();
+        const bool restore = !m_ctx || !m_ctx->config()
+            || m_ctx->config()->get(QStringLiteral("ui/general/restoreSession"),
+                                    true).toBool();
+        if (!(restore && restoreLastDocument()) && m_stateView)
+            m_stateView->showWelcome();
     });
 }
 
@@ -1378,8 +1422,32 @@ void MainWindow::onActionOpenFolder() {
     }
 }
 
-void MainWindow::onNavNext()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->next();     openCurrent(); } }
-void MainWindow::onNavPrev()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->previous(); openCurrent(); } }
+void MainWindow::applyFontScale(int percent) {
+    // 基准字号首次记录,避免相对缩放累乘漂移。
+    static const qreal kBasePt = []() {
+        const qreal pt = QApplication::font().pointSizeF();
+        return pt > 0 ? pt : 9.0;
+    }();
+    QFont f = QApplication::font();
+    f.setPointSizeF(kBasePt * percent / 100.0);
+    QApplication::setFont(f);
+}
+
+void MainWindow::onNavNext()  {
+    auto* n = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!n) return;
+    // 循环浏览关:到末张停(P25 常规)。
+    if (!m_wrapAround && n->count() > 0 && n->index() >= n->count() - 1) return;
+    n->next();
+    openCurrent();
+}
+void MainWindow::onNavPrev()  {
+    auto* n = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!n) return;
+    if (!m_wrapAround && n->index() <= 0) return;
+    n->previous();
+    openCurrent();
+}
 void MainWindow::onNavFirst() { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->first();    openCurrent(); } }
 void MainWindow::onNavLast()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->last();     openCurrent(); } }
 
@@ -1609,6 +1677,16 @@ void MainWindow::onSettings() {
     connect(&dlg, &SettingsDialog::thumbStripVisibleChanged, this, [this](bool v){
         if (m_thumbDock) m_thumbDock->setVisible(v);   // visibilityChanged → 写 ui/thumbStripVisible
     });
+    // P25 扩容项即时应用(config 写入由对话框完成)。
+    connect(&dlg, &SettingsDialog::fontScalePercentChanged, this,
+            [this](int percent) { applyFontScale(percent); });
+    connect(&dlg, &SettingsDialog::statusBarVisibleChanged, this,
+            [this](bool on) { statusBar()->setVisible(on); });
+    connect(&dlg, &SettingsDialog::wheelNavigatesChanged, this, [this](bool nav) {
+        if (m_view) m_view->setWheelNavigatesImages(nav);
+    });
+    connect(&dlg, &SettingsDialog::wrapAroundChanged, this,
+            [this](bool wrap) { m_wrapAround = wrap; });
     dlg.exec();
 }
 
@@ -1661,8 +1739,8 @@ void MainWindow::onSlideshow() {
     SlideshowSettings settings;
     if (cfg) {
         // 损坏/越界配置入口归一化:间隔钳设计范围 2-15,转场钳 0-3。
-        settings.intervalSec = qBound(2,
-            cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 15);
+        settings.intervalSec = qBound(1,
+            cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 30);
         settings.loop        = cfg->get(QStringLiteral("ui/slideshow/loop"), true).toBool();
         settings.transition  = qBound(0,
             cfg->get(QStringLiteral("ui/slideshow/transition"), 1).toInt(), 3);
@@ -2024,10 +2102,20 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             const int n = all.size();
             if (n > 1) {
                 const int idx = nav->index();
-                QStringList around{all.at((idx - 1 + n) % n), all.at((idx + 1) % n)};
+                // P25 预加载相邻:前后各 N 张(0=关)。
+                const int reach = m_ctx->config()
+                    ? qBound(0, m_ctx->config()->get(
+                          QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 8)
+                    : 1;
+                QStringList around;
+                for (int d = 1; d <= reach; ++d) {
+                    around << all.at((idx - d + n * d) % n)
+                           << all.at((idx + d) % n);
+                }
                 around.removeAll(path);
                 around.removeDuplicates();
-                if (m_ctx->document()) m_ctx->document()->prefetch(around);
+                if (reach > 0 && m_ctx->document())
+                    m_ctx->document()->prefetch(around);
             }
         }
     } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {

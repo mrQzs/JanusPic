@@ -9,6 +9,15 @@
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QButtonGroup>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QGridLayout>
+#include <QGuiApplication>
+#include <QSettings>
+#include <QStyleHints>
+#include <QToolButton>
+#include <QUrl>
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -49,6 +58,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     addPage(QStringLiteral("外观与主题"), buildAppearancePage());
     addPage(QStringLiteral("性能与缓存"), buildPerformancePage());
     addPage(QStringLiteral("常规"), buildGeneralPage());
+    addPage(QStringLiteral("文件关联"), buildFileAssocPage());
     if (QWidget* keys = buildKeysPage()) { m_hasKeysPage = true; addPage(QStringLiteral("快捷键"), keys); }
     if (m_nav->count() > 0) m_nav->setCurrentRow(0);
 
@@ -136,14 +146,93 @@ QWidget* SettingsDialog::buildAppearancePage() {
     connect(m_thumbStrip, &QCheckBox::toggled, page,
             [this](bool on) { emit thumbStripVisibleChanged(on); });
 
+    // 跟随系统(Qt styleHints 色案;运行时变化由 MainWindow 监听)。
+    m_themeAuto = new QRadioButton(QStringLiteral("跟随系统"), page);
+    m_themeAuto->setObjectName(QStringLiteral("themeAuto"));
+    themeGroup->addButton(m_themeAuto);
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        const bool follow = cfg
+            && cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool();
+        if (follow) {
+            QSignalBlocker ba(m_themeAuto);
+            m_themeAuto->setChecked(true);
+        }
+    }
+    connect(m_themeAuto, &QRadioButton::toggled, page, [this](bool on) {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        if (cfg) cfg->set(QStringLiteral("ui/theme/followSystem"), on);
+        if (!on) return;
+        const bool sysDark = QGuiApplication::styleHints()->colorScheme()
+                             == Qt::ColorScheme::Dark;
+        if (auto* t = (m_ctx && m_ctx->services())
+                ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr)
+            t->setMode(sysDark ? janus::plugin::ThemeMode::Dark
+                               : janus::plugin::ThemeMode::Light);
+    });
+    // 手选浅/深 = 退出跟随系统。
+    const auto leaveAuto = [this](bool on) {
+        if (!on) return;
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+    };
+    connect(m_themeLight, &QRadioButton::toggled, page, leaveAuto);
+    connect(m_themeDark, &QRadioButton::toggled, page, leaveAuto);
+
+    // 界面字号缩放 85–130%(设计):释放时应用并持久化。
+    m_fontScale = new QSlider(Qt::Horizontal, page);
+    m_fontScale->setObjectName(QStringLiteral("fontScale"));
+    m_fontScale->setRange(85, 130);
+    auto* fontScaleLabel = new QLabel(page);
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        const int cur = cfg
+            ? qBound(85, cfg->get(QStringLiteral("ui/appearance/fontScale"), 100).toInt(), 130)
+            : 100;
+        QSignalBlocker b(m_fontScale);
+        m_fontScale->setValue(cur);
+        fontScaleLabel->setText(QStringLiteral("%1%").arg(cur));
+    }
+    connect(m_fontScale, &QSlider::valueChanged, page, [fontScaleLabel](int v) {
+        fontScaleLabel->setText(QStringLiteral("%1%").arg(v));
+    });
+    connect(m_fontScale, &QSlider::sliderReleased, page, [this]() {
+        const int v = m_fontScale->value();
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/appearance/fontScale"), v);
+        emit fontScalePercentChanged(v);
+    });
+    auto* fontRow = new QHBoxLayout;
+    fontRow->addWidget(new QLabel(QStringLiteral("界面字号缩放"), page));
+    fontRow->addWidget(m_fontScale, 1);
+    fontRow->addWidget(fontScaleLabel);
+
+    // 显示底部状态栏(设计画布组)。
+    m_statusBarVisible = new QCheckBox(QStringLiteral("显示底部状态栏"), page);
+    m_statusBarVisible->setObjectName(QStringLiteral("statusBarVisible"));
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        QSignalBlocker b(m_statusBarVisible);
+        m_statusBarVisible->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/appearance/statusBar"), true).toBool());
+    }
+    connect(m_statusBarVisible, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/appearance/statusBar"), on);
+        emit statusBarVisibleChanged(on);
+    });
+
     auto* lay = new QVBoxLayout(page);
     lay->addWidget(new QLabel(QStringLiteral("主题"), page));
     lay->addWidget(m_themeLight);
     lay->addWidget(m_themeDark);
+    lay->addWidget(m_themeAuto);
     lay->addSpacing(12);
     lay->addLayout(sizeRow);
+    lay->addLayout(fontRow);
     lay->addWidget(m_hudDefault);
     lay->addWidget(m_thumbStrip);
+    lay->addWidget(m_statusBarVisible);
     lay->addStretch(1);
     return page;
 }
@@ -190,6 +279,48 @@ QWidget* SettingsDialog::buildPerformancePage() {
     tip->setWordWrap(true);
     tip->setStyleSheet(QStringLiteral("color:#888;"));
 
+    // P25 预加载相邻(0=不预读;接内核 DocumentSession::prefetch 管线)。
+    m_prefetch = new QSpinBox(page);
+    m_prefetch->setObjectName(QStringLiteral("prefetchNeighbors"));
+    m_prefetch->setRange(0, 8);
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        QSignalBlocker b(m_prefetch);
+        m_prefetch->setValue(cfg
+            ? qBound(0, cfg->get(QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 8)
+            : 1);
+    }
+    connect(m_prefetch, qOverload<int>(&QSpinBox::valueChanged), page, [this](int n) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), n);
+        emit prefetchNeighborsChanged(n);
+    });
+    auto* prefetchRow = new QHBoxLayout;
+    prefetchRow->addWidget(new QLabel(QStringLiteral("预加载相邻图片"), page));
+    prefetchRow->addWidget(m_prefetch);
+    prefetchRow->addWidget(new QLabel(QStringLiteral("张（前后各 N）"), page));
+    prefetchRow->addStretch(1);
+
+    // 清除缓存:预算归零再恢复=清空帧缓存。
+    auto* clearCache = new QPushButton(QStringLiteral("清除缓存"), page);
+    clearCache->setObjectName(QStringLiteral("clearCacheBtn"));
+    auto* clearNote = new QLabel(page);
+    clearNote->setObjectName(QStringLiteral("clearCacheNote"));
+    connect(clearCache, &QPushButton::clicked, page, [this, clearNote]() {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (!doc) return;
+        const int mb = cfg ? cfg->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt() : 256;
+        const int mp = cfg ? cfg->get(QStringLiteral("memory/maxFrameMP"), 32).toInt() : 32;
+        doc->setCacheBudget(0, 0);   // 清空
+        doc->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+        clearNote->setText(QStringLiteral("已清除帧缓存"));
+    });
+    auto* clearRow = new QHBoxLayout;
+    clearRow->addWidget(clearCache);
+    clearRow->addWidget(clearNote);
+    clearRow->addStretch(1);
+
     auto* lay = new QVBoxLayout(page);
     lay->addWidget(low);
     lay->addWidget(m_memBalanced);
@@ -197,6 +328,9 @@ QWidget* SettingsDialog::buildPerformancePage() {
     lay->addWidget(custom);
     lay->addLayout(customRow);
     lay->addWidget(tip);
+    lay->addSpacing(12);
+    lay->addLayout(prefetchRow);
+    lay->addLayout(clearRow);
     lay->addStretch(1);
 
     // 即时落库 + 调整文档缓存预算
@@ -314,12 +448,220 @@ QWidget* SettingsDialog::buildGeneralPage() {
         m_safeAll->setChecked(true);
     }
 
+    // ---- P25 启动 ----
+    m_restoreSession = new QCheckBox(QStringLiteral("启动时恢复上次会话"), page);
+    m_restoreSession->setObjectName(QStringLiteral("restoreSession"));
+    {
+        QSignalBlocker b(m_restoreSession);
+        m_restoreSession->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool());
+    }
+    connect(m_restoreSession, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/restoreSession"), on);
+    });
+
+    // ---- P25 浏览:滚轮行为 / 循环浏览 / 幻灯片间隔 ----
+    m_wheelNav = new QRadioButton(QStringLiteral("滚轮切换图片（Ctrl+滚轮缩放）"), page);
+    m_wheelNav->setObjectName(QStringLiteral("wheelNavigate"));
+    m_wheelZoom = new QRadioButton(QStringLiteral("滚轮缩放画布"), page);
+    m_wheelZoom->setObjectName(QStringLiteral("wheelZoom"));
+    auto* wheelGroup = new QButtonGroup(page);
+    wheelGroup->addButton(m_wheelNav);
+    wheelGroup->addButton(m_wheelZoom);
+    {
+        QSignalBlocker bn(m_wheelNav);
+        QSignalBlocker bz(m_wheelZoom);
+        const bool nav = !cfg
+            || cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool();
+        m_wheelNav->setChecked(nav);
+        m_wheelZoom->setChecked(!nav);
+    }
+    connect(m_wheelNav, &QRadioButton::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/wheelNavigates"), on);
+        emit wheelNavigatesChanged(on);
+    });
+
+    m_wrapAround = new QCheckBox(QStringLiteral("循环浏览（到末张回到第一张）"), page);
+    m_wrapAround->setObjectName(QStringLiteral("wrapAround"));
+    {
+        QSignalBlocker b(m_wrapAround);
+        m_wrapAround->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool());
+    }
+    connect(m_wrapAround, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/wrapAround"), on);
+        emit wrapAroundChanged(on);
+    });
+
+    m_slideInterval = new QSpinBox(page);
+    m_slideInterval->setObjectName(QStringLiteral("slideIntervalSec"));
+    m_slideInterval->setRange(1, 30);
+    m_slideInterval->setSuffix(QStringLiteral(" 秒"));
+    {
+        QSignalBlocker b(m_slideInterval);
+        m_slideInterval->setValue(cfg
+            ? qBound(1, cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 30)
+            : 5);
+    }
+    connect(m_slideInterval, qOverload<int>(&QSpinBox::valueChanged), page, [this](int v) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/slideshow/intervalSec"), v);
+    });
+    auto* slideRow = new QHBoxLayout;
+    slideRow->addWidget(new QLabel(QStringLiteral("幻灯片切换间隔"), page));
+    slideRow->addWidget(m_slideInterval);
+    slideRow->addStretch(1);
+
     auto* lay = new QVBoxLayout(page);
+    lay->addWidget(new QLabel(QStringLiteral("启动"), page));
+    lay->addWidget(m_restoreSession);
+    lay->addSpacing(10);
+    lay->addWidget(new QLabel(QStringLiteral("浏览"), page));
+    lay->addWidget(m_wheelNav);
+    lay->addWidget(m_wheelZoom);
+    lay->addWidget(m_wrapAround);
+    lay->addLayout(slideRow);
+    lay->addSpacing(10);
     lay->addWidget(new QLabel(QStringLiteral("安全另存策略"), page));
     lay->addWidget(m_safeAll);
     lay->addWidget(m_safeKeep);
     lay->addStretch(1);
     return page;
+}
+
+QWidget* SettingsDialog::buildFileAssocPage() {
+    // P25 文件关联:14 格式磁贴 + 全选/全不选/仅常用 + HKCU 注册 +
+    // 系统默认应用设置引导(Windows 10+ 默认应用受 UserChoice 保护,
+    // 程序侧只能注册能力并引导用户确认)。
+    auto* page = new QWidget(this);
+    page->setObjectName(QStringLiteral("fileAssocPage"));
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+
+    static const QStringList kFormats{
+        QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
+        QStringLiteral("gif"),  QStringLiteral("bmp"),  QStringLiteral("webp"),
+        QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("heic"),
+        QStringLiteral("avif"), QStringLiteral("svg"),  QStringLiteral("ico"),
+        QStringLiteral("arw"),  QStringLiteral("cr2")};
+    static const QStringList kCommon{
+        QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
+        QStringLiteral("gif"), QStringLiteral("webp")};
+
+    const QStringList saved = cfg
+        ? cfg->get(QStringLiteral("ui/assoc/extensions"), kCommon).toStringList()
+        : kCommon;
+
+    auto* grid = new QGridLayout;
+    grid->setSpacing(8);
+    int i = 0;
+    for (const QString& ext : kFormats) {
+        auto* tile = new QToolButton(page);
+        tile->setObjectName(QStringLiteral("assoc_") + ext);
+        tile->setText(ext.toUpper());
+        tile->setCheckable(true);
+        tile->setChecked(saved.contains(ext));
+        tile->setMinimumSize(72, 40);
+        connect(tile, &QToolButton::toggled, page,
+                [this]() { refreshAssocCount(); });
+        m_assocTiles.push_back(tile);
+        grid->addWidget(tile, i / 5, i % 5);
+        ++i;
+    }
+
+    auto* opsRow = new QHBoxLayout;
+    auto* selAll = new QPushButton(QStringLiteral("全选"), page);
+    selAll->setObjectName(QStringLiteral("assocSelectAll"));
+    auto* selNone = new QPushButton(QStringLiteral("全不选"), page);
+    selNone->setObjectName(QStringLiteral("assocSelectNone"));
+    auto* selCommon = new QPushButton(QStringLiteral("仅常用"), page);
+    selCommon->setObjectName(QStringLiteral("assocSelectCommon"));
+    m_assocCount = new QLabel(page);
+    m_assocCount->setObjectName(QStringLiteral("assocCount"));
+    connect(selAll, &QPushButton::clicked, page, [this]() {
+        for (QToolButton* t : m_assocTiles) t->setChecked(true);
+    });
+    connect(selNone, &QPushButton::clicked, page, [this]() {
+        for (QToolButton* t : m_assocTiles) t->setChecked(false);
+    });
+    connect(selCommon, &QPushButton::clicked, page, [this]() {
+        for (QToolButton* t : m_assocTiles)
+            t->setChecked(kCommon.contains(
+                t->objectName().mid(QStringLiteral("assoc_").size())));
+    });
+    opsRow->addWidget(selAll);
+    opsRow->addWidget(selNone);
+    opsRow->addWidget(selCommon);
+    opsRow->addStretch(1);
+    opsRow->addWidget(m_assocCount);
+
+    auto* registerBtn = new QPushButton(QStringLiteral("注册所选文件类型"), page);
+    registerBtn->setObjectName(QStringLiteral("assocRegister"));
+    auto* note = new QLabel(page);
+    note->setObjectName(QStringLiteral("assocNote"));
+    note->setWordWrap(true);
+    connect(registerBtn, &QPushButton::clicked, page, [this, note]() {
+        // HKCU 注册 ProgId + OpenWithProgids(不触碰系统 UserChoice)。
+        QStringList picked;
+        for (QToolButton* t : m_assocTiles)
+            if (t->isChecked())
+                picked << t->objectName().mid(QStringLiteral("assoc_").size());
+        const QString exe = QDir::toNativeSeparators(
+            QCoreApplication::applicationFilePath());
+        QSettings classes(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes"),
+                          QSettings::NativeFormat);
+        classes.setValue(QStringLiteral("JanusPic.Image/."),
+                         QStringLiteral("JanusPic 图片"));
+        classes.setValue(QStringLiteral("JanusPic.Image/shell/open/command/."),
+                         QStringLiteral("\"%1\" \"%2\"").arg(exe, QStringLiteral("%1")));
+        for (QToolButton* t : m_assocTiles) {
+            const QString ext = t->objectName().mid(QStringLiteral("assoc_").size());
+            const QString key =
+                QStringLiteral(".%1/OpenWithProgids/JanusPic.Image").arg(ext);
+            if (t->isChecked()) classes.setValue(key, QString());
+            else                classes.remove(key);
+        }
+        classes.sync();
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/assoc/extensions"), picked);
+        note->setText(QStringLiteral(
+            "已注册 %1 个类型到「打开方式」候选。设为默认需在系统设置中确认。")
+                          .arg(picked.size()));
+    });
+
+    auto* defaultsBtn = new QPushButton(
+        QStringLiteral("设为系统默认看图器…"), page);
+    defaultsBtn->setObjectName(QStringLiteral("assocOpenSystemDefaults"));
+    connect(defaultsBtn, &QPushButton::clicked, page, []() {
+        // Windows 默认应用页(UserChoice 受保护,由用户在系统 UI 完成)。
+        QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
+    });
+
+    auto* lay = new QVBoxLayout(page);
+    lay->addWidget(new QLabel(QStringLiteral("关联的图片格式"), page));
+    lay->addLayout(grid);
+    lay->addLayout(opsRow);
+    lay->addSpacing(8);
+    auto* actRow = new QHBoxLayout;
+    actRow->addWidget(registerBtn);
+    actRow->addWidget(defaultsBtn);
+    actRow->addStretch(1);
+    lay->addLayout(actRow);
+    lay->addWidget(note);
+    lay->addStretch(1);
+    refreshAssocCount();
+    return page;
+}
+
+void SettingsDialog::refreshAssocCount() {
+    if (!m_assocCount) return;
+    int n = 0;
+    for (QToolButton* t : m_assocTiles)
+        if (t->isChecked()) ++n;
+    m_assocCount->setText(QStringLiteral("已选 %1 / %2")
+                              .arg(n).arg(m_assocTiles.size()));
 }
 
 QWidget* SettingsDialog::buildKeysPage() {

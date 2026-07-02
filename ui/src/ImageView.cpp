@@ -461,6 +461,13 @@ void ImageView::wheelEvent(QWheelEvent* e) {
     const int dy = e->angleDelta().y();
     if (dy == 0) { QGraphicsView::wheelEvent(e); return; }
 
+    // 滚轮切换图片模式（Ctrl+滚轮保留缩放，看图器惯例）。
+    if (m_wheelNavigates && !(e->modifiers() & Qt::ControlModifier)) {
+        emit wheelNavigateRequested(dy > 0 ? -1 : +1);   // 上滚=上一张
+        e->accept();
+        return;
+    }
+
     qreal factor = dy > 0 ? kStep : 1.0 / kStep;
     const qreal target = std::clamp(m_scale * factor, kMin, kMax);
     factor = target / m_scale;                 // 钳制后的实际增量

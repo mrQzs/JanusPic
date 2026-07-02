@@ -52,6 +52,11 @@ public:
     QPointF center()    const noexcept  override;
     void    setCenter(QPointF pt)       override;
 
+    // 滚轮行为（设计稿 P25 常规）：true=滚轮切换图片（发信号由宿主导航），
+    // false=滚轮缩放画布。Ctrl+滚轮恒为缩放。
+    void setWheelNavigatesImages(bool on) { m_wheelNavigates = on; }
+    bool wheelNavigatesImages() const noexcept { return m_wheelNavigates; }
+
     // 显示级朝向（旋转/翻转）：作用于显示，不改源图像。
     int  rotation()  const noexcept { return m_rotation; }   // 0/90/180/270
     bool flippedH()  const noexcept { return m_flipH; }
@@ -89,6 +94,8 @@ signals:
     // P11：裁剪圈选完成（源图像素坐标，已钳制到图内）/ 取消
     void cropSelected(QRect imageRect);
     void cropCanceled();
+    // 滚轮切换图片模式：+1=下一张，-1=上一张（宿主接管导航）。
+    void wheelNavigateRequested(int step);
 
 protected:
     bool event(QEvent* e)                  override;
@@ -130,6 +137,7 @@ private:
     QPoint               m_cropOrigin;                 // 视口坐标
     DragMode             m_dragModeBackup  = NoDrag;   // 圈选期间暂停平移
     bool                 m_pickerMode      = false;
+    bool                 m_wheelNavigates  = false;
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;

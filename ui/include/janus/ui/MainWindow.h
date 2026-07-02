@@ -127,7 +127,9 @@ private:
     void applyMemoryBudgetFromConfig();
     void applyOverlayFromConfig();
     void restoreWindowSession();
-    bool restoreLastDocument();   // 返回是否已发起打开（无文档时显欢迎屏）
+    bool restoreLastDocument();
+    // P25 界面字号缩放:进程级 QApplication 字体,基准字号首次记录防累乘。
+    void applyFontScale(int percent);   // 返回是否已发起打开（无文档时显欢迎屏）
     void saveWindowSession();
     void saveCurrentViewState();   // 持久化当前 ImageView 的缩放/旋转/翻转
     void clearThumbnails();
@@ -183,6 +185,7 @@ private:
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
     PluginHubWindow*                          m_pluginHub     = nullptr;   // 插件中心（惰性，WA_DeleteOnClose）
     DualPageWindow*                           m_dualPage      = nullptr;   // 双页阅读（惰性，WA_DeleteOnClose）
+    bool                                      m_wrapAround   = true;   // P25 循环浏览
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏

@@ -11,6 +11,10 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSlider>
+#include <QLabel>
+#include <QSpinBox>
+#include <QToolButton>
+#include <QRegularExpression>
 #include <QtTest/QtTest>
 
 using janus::ui::SettingsDialog;
@@ -47,9 +51,9 @@ private slots:
         m_ctx = nullptr; m_cfg = nullptr; m_theme = nullptr;
     }
 
-    void hasThreeBasePagesNoKeysWhenCommandAbsent() {
+    void hasFourBasePagesNoKeysWhenCommandAbsent() {
         SettingsDialog dlg(m_ctx);
-        QCOMPARE(dlg.pageCountForTest(), 3);     // 外观/性能/常规
+        QCOMPARE(dlg.pageCountForTest(), 4);     // 外观/性能/常规/文件关联
         QVERIFY(!dlg.hasKeysPageForTest());      // 未注册命令 → 无快捷键区
     }
     void keysPageAppearsWhenCommandRegistered() {
@@ -60,7 +64,7 @@ private slots:
         m_ctx->commands()->registerCommand(c);
         SettingsDialog dlg(m_ctx);
         QVERIFY(dlg.hasKeysPageForTest());
-        QCOMPARE(dlg.pageCountForTest(), 4);
+        QCOMPARE(dlg.pageCountForTest(), 5);
     }
 
     void performanceWritesMemoryConfig() {
@@ -139,6 +143,97 @@ private slots:
         QCOMPARE(hudSpy.at(0).at(0).toBool(), false);
         QCOMPARE(stripSpy.count(), 1);
         QCOMPARE(stripSpy.at(0).at(0).toBool(), true);
+    }
+
+    // ---- P25 扩容 ----
+    void generalBrowseControlsWriteConfigAndEmit() {
+        // 用例开头显式复位所写键,防跨次自污染(项目教训)。
+        m_cfg->set(QStringLiteral("ui/general/wheelNavigates"), true);
+        m_cfg->set(QStringLiteral("ui/general/wrapAround"), true);
+        m_cfg->set(QStringLiteral("ui/general/restoreSession"), true);
+        m_cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 5);
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy wheelSpy(&dlg, &SettingsDialog::wheelNavigatesChanged);
+        QSignalSpy wrapSpy(&dlg, &SettingsDialog::wrapAroundChanged);
+        auto* zoom = dlg.findChild<QRadioButton*>(QStringLiteral("wheelZoom"));
+        QVERIFY(zoom);
+        zoom->setChecked(true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool(),
+                 false);
+        QCOMPARE(wheelSpy.count(), 1);
+        auto* wrap = dlg.findChild<QCheckBox*>(QStringLiteral("wrapAround"));
+        QVERIFY(wrap);
+        wrap->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool(),
+                 false);
+        QCOMPARE(wrapSpy.count(), 1);
+        auto* restore = dlg.findChild<QCheckBox*>(QStringLiteral("restoreSession"));
+        QVERIFY(restore);
+        restore->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool(),
+                 false);
+        auto* interval = dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"));
+        QVERIFY(interval);
+        interval->setValue(12);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 12);
+    }
+
+    void appearanceExtrasWriteConfigAndEmit() {
+        m_cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
+        m_cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy sbSpy(&dlg, &SettingsDialog::statusBarVisibleChanged);
+        auto* sb = dlg.findChild<QCheckBox*>(QStringLiteral("statusBarVisible"));
+        QVERIFY(sb);
+        sb->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/statusBar"), true).toBool(),
+                 false);
+        QCOMPARE(sbSpy.count(), 1);
+        auto* autoTheme = dlg.findChild<QRadioButton*>(QStringLiteral("themeAuto"));
+        QVERIFY(autoTheme);
+        autoTheme->setChecked(true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool(),
+                 true);
+        // 手选深色退出跟随。
+        dlg.findChild<QRadioButton*>(QStringLiteral("themeDark"))->setChecked(true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool(),
+                 false);
+        auto* fontScale = dlg.findChild<QSlider*>(QStringLiteral("fontScale"));
+        QVERIFY(fontScale);
+        QCOMPARE(fontScale->minimum(), 85);
+        QCOMPARE(fontScale->maximum(), 130);
+    }
+
+    void prefetchSpinWritesConfig() {
+        m_cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy spy(&dlg, &SettingsDialog::prefetchNeighborsChanged);
+        auto* spin = dlg.findChild<QSpinBox*>(QStringLiteral("prefetchNeighbors"));
+        QVERIFY(spin);
+        QCOMPARE(spin->maximum(), 8);
+        spin->setValue(4);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 4);
+        QCOMPARE(spy.count(), 1);
+    }
+
+    void fileAssocTilesAndBulkOps() {
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
+        SettingsDialog dlg(m_ctx);
+        const auto tiles = dlg.findChildren<QToolButton*>(
+            QRegularExpression(QStringLiteral("^assoc_")));
+        QCOMPARE(tiles.size(), 14);   // 设计 14 格式磁贴
+        auto* count = dlg.findChild<QLabel*>(QStringLiteral("assocCount"));
+        QVERIFY(count);
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
+        QCOMPARE(count->text(), QStringLiteral("已选 14 / 14"));
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        QCOMPARE(count->text(), QStringLiteral("已选 0 / 14"));
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectCommon"))->click();
+        QCOMPARE(count->text(), QStringLiteral("已选 5 / 14"));
+        // 注册/系统设置按钮存在(注册写 HKCU,单测不触发)。
+        QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("assocRegister")));
+        QVERIFY(dlg.findChild<QPushButton*>(
+            QStringLiteral("assocOpenSystemDefaults")));
     }
 };
 
