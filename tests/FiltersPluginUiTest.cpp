@@ -1,6 +1,8 @@
 // P19 滤镜插件端到端：插件装载 → IFilterService 内置滤镜（黑白确定性）→
 // "滤镜库"对话框选黑白 → 确认后显示图灰度化。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -38,16 +40,7 @@ QString writeSolid(const QDir& dir, const QString& name, QColor c) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions)
-            if (action->text().contains(fragment)) return action;
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 }  // namespace
 

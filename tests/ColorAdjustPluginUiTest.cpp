@@ -1,6 +1,8 @@
 // P13 调色插件端到端：插件装载 → "调色"对话框滑杆 → 确认后当前显示图
 // 按引擎公式变化；一键复位回恒等（确认为 no-op）；预设保存后出现在列表。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -38,17 +40,7 @@ QString writeGray(const QDir& dir, const QString& name) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions) {
-            if (action->text().contains(fragment)) return action;
-        }
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 }  // namespace
 

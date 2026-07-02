@@ -1,6 +1,8 @@
 // P12 缩放插件端到端：插件装载 → IResizeService 注册可用 → "缩放尺寸"对话框
 // 宽高联动（纵横比锁定）→ 确认后当前显示图变为目标尺寸。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -38,17 +40,7 @@ QString writeImage(const QDir& dir, const QString& name) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions) {
-            if (action->text().contains(fragment)) return action;
-        }
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 }  // namespace
 

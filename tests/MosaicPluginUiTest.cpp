@@ -1,6 +1,8 @@
 // P15 马赛克插件端到端：插件装载 → "黑块（框选）"命令进入区域圈选 →
 // 拖拽选区 → 区域变黑、区域外不变 → 撤销还原。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -40,17 +42,7 @@ QString writeHalves(const QDir& dir, const QString& name) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions) {
-            if (action->text().contains(fragment)) return action;
-        }
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 }  // namespace
 

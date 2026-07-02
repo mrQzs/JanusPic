@@ -1,6 +1,8 @@
 // P14 自动增强插件端到端：插件装载 → IAutoEnhanceService 注册可用 →
 // "自动白平衡（灰世界）"命令把暖偏图中和到中性灰。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -34,17 +36,7 @@ QString writeSolid(const QDir& dir, const QString& name, QColor c) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions) {
-            if (action->text().contains(fragment)) return action;
-        }
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 }  // namespace
 

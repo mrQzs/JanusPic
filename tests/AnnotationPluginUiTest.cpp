@@ -1,6 +1,8 @@
 // P17 标注插件端到端：插件装载 → "标注：矩形（框选）"进入区域圈选 →
 // 拖拽框选 → 矩形标注画到显示图 → 撤销还原。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -38,16 +40,7 @@ QString writeSolid(const QDir& dir, const QString& name, QColor c) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions)
-            if (action->text().contains(fragment)) return action;
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 }  // namespace
 

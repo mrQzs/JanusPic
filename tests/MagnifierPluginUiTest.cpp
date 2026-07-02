@@ -1,6 +1,8 @@
 // P21 放大镜插件端到端：插件装载 → "放大镜"命令开启 → 在视口按住左键拖动 →
 // 放大镜浮窗出现并可见 → 松开隐藏 → 再次命令关闭功能后按住不再弹出。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -38,16 +40,7 @@ QString writeSolid(const QDir& dir, const QString& name) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions)
-            if (action->text().contains(fragment)) return action;
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 QWidget* magnifierWidget(QWidget* window) {
     return window->findChild<QWidget*>(QStringLiteral("magnifierWidget"));

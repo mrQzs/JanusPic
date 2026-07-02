@@ -1,6 +1,8 @@
 // P20 红眼插件端到端：插件装载 → "红眼消除（框选眼睛）"进入区域圈选 →
 // 框选红斑 → 圆内红被去除（区域外红保留）→ 撤销还原。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -36,16 +38,7 @@ QString writeRed(const QDir& dir, const QString& name) {
     return path;
 }
 
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions)
-            if (action->text().contains(fragment)) return action;
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 bool isRedish(const QColor& c) {
     return c.red() > 150 && c.green() < 90 && c.blue() < 90;

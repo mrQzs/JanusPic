@@ -1,6 +1,8 @@
 // P11 几何变换插件端到端：插件装载 → 旋转/翻转命令出现在菜单 → 触发后
 // 当前显示图（经 IImageEditUiService 读取）像素级变换 → 撤销/重做往返。
 
+#include "MenuTestSupport.h"
+
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -44,17 +46,7 @@ QString writeProbeImage(const QDir& dir, const QString& name) {
 
 // 仅在"插件"菜单内找：内核视图菜单有同名"水平/垂直翻转"（显示级，不改源图），
 // 插件的像素级命令锚定在 main_menu/plugins。
-QAction* findPluginActionByText(QWidget* root, const QString& fragment) {
-    const auto menus = root->findChildren<QMenu*>();
-    for (QMenu* menu : menus) {
-        if (!menu->title().contains(QStringLiteral("插件"))) continue;
-        const auto actions = menu->actions();
-        for (QAction* action : actions) {
-            if (action->text().contains(fragment)) return action;
-        }
-    }
-    return nullptr;
-}
+using janus::test::findPluginActionByText;
 
 }  // namespace
 
