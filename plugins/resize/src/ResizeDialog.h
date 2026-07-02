@@ -7,6 +7,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QSlider;
 class QLabel;
 class QSpinBox;
 
@@ -22,8 +23,10 @@ public:
     int dpi() const;   // <=0 表示不修改 DPI
 
 private:
+    void applyPresetSize(int w, int h);   // 预设 chips(w<0=百分比)
     void syncFromWidth();    // 比例锁定时由宽推高
     void syncFromHeight();   // 比例锁定时由高推宽
+    void syncScaleSlider();  // 手改宽高回写比例滑杆
     void updatePreview();
 
     QImage     m_source;
@@ -33,6 +36,7 @@ private:
     QSpinBox*  m_height = nullptr;
     QCheckBox* m_lock   = nullptr;
     QComboBox* m_algo   = nullptr;
+    QSlider*   m_scalePct = nullptr;   // P12 比例滑杆 5-200%
     QSpinBox*  m_dpi    = nullptr;
     QLabel*    m_preview = nullptr;
 };

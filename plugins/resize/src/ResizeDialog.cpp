@@ -7,8 +7,12 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QPushButton>
+#include <QHBoxLayout>
+#include <QSlider>
 #include <QSpinBox>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 ResizeDialog::ResizeDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
@@ -21,6 +25,29 @@ ResizeDialog::ResizeDialog(const QImage& source, QWidget* parent)
 
     auto* layout = new QVBoxLayout(this);
     auto* form = new QFormLayout;
+
+    // ---- 尺寸预设 chips(设计 P12) ----
+    auto* chipsRow = new QHBoxLayout;
+    struct Preset { const char* text; int w; int h; };   // w<0=按比例
+    const Preset kPresets[] = {
+        // 设计 resize.js 逐字转录(1080p 为 1620×1080)。
+        {"原始", -100, 0}, {"50%", -50, 0}, {"25%", -25, 0},
+        {"4K", 3840, 2560}, {"1080p", 1620, 1080},
+        {"微信", 1280, 853}, {"微博", 2048, 1365}, {"头像", 800, 800},
+    };
+    int pi = 0;
+    for (const Preset& pr : kPresets) {
+        auto* chip = new QPushButton(QString::fromUtf8(pr.text), this);
+        chip->setObjectName(QStringLiteral("resizePreset%1").arg(pi++));
+        chip->setAutoDefault(false);
+        const int w = pr.w, h = pr.h;
+        connect(chip, &QPushButton::clicked, this, [this, w, h]() {
+            applyPresetSize(w, h);
+        });
+        chipsRow->addWidget(chip);
+    }
+    chipsRow->addStretch(1);
+    layout->addLayout(chipsRow);
 
     m_width = new QSpinBox(this);
     m_width->setObjectName(QStringLiteral("resizeWidth"));
@@ -53,6 +80,22 @@ ResizeDialog::ResizeDialog(const QImage& source, QWidget* parent)
                     int(resize_engine::Algorithm::Lanczos));
     m_algo->setCurrentIndex(3);   // 默认 Lanczos（质量优先）
     form->addRow(QStringLiteral("算法:"), m_algo);
+
+    // ---- 缩放比例滑杆 5-200%(设计 P12;联动宽高,锁比语义) ----
+    m_scalePct = new QSlider(Qt::Horizontal, this);
+    m_scalePct->setObjectName(QStringLiteral("resizeScalePct"));
+    m_scalePct->setRange(5, 200);
+    m_scalePct->setValue(100);
+    form->addRow(QStringLiteral("比例 %:"), m_scalePct);
+    connect(m_scalePct, &QSlider::valueChanged, this, [this](int v) {
+        if (m_syncing) return;
+        m_syncing = true;
+        const QSize src = m_source.size();
+        m_width->setValue(qMax(1, int(std::lround(src.width() * v / 100.0))));
+        m_height->setValue(qMax(1, int(std::lround(src.height() * v / 100.0))));
+        m_syncing = false;
+        updatePreview();
+    });
 
     m_dpi = new QSpinBox(this);
     m_dpi->setObjectName(QStringLiteral("resizeDpi"));
@@ -100,17 +143,58 @@ resize_engine::Algorithm ResizeDialog::algorithm() const {
 
 int ResizeDialog::dpi() const { return m_dpi->value(); }
 
-void ResizeDialog::syncFromWidth() {
-    if (m_syncing || !m_lock->isChecked()) return;
+void ResizeDialog::applyPresetSize(int w, int h) {
     m_syncing = true;
-    m_height->setValue(qMax(1, qRound(m_width->value() / m_ratio)));
+    const QSize src = m_source.size();
+    if (w < 0) {
+        // 百分比预设(原始/50%/25%)。
+        const int pct = -w;
+        m_width->setValue(qMax(1, int(std::lround(src.width() * pct / 100.0))));
+        m_height->setValue(qMax(1, int(std::lround(src.height() * pct / 100.0))));
+        if (m_scalePct) m_scalePct->setValue(qBound(5, pct, 200));
+    } else {
+        // 具名尺寸:锁比时按长边适配目标框,免拉伸变形;
+        // 头像等方形预设自动解锁比例(设计语义)。
+        if (w == h && m_lock->isChecked()) m_lock->setChecked(false);
+        if (m_lock->isChecked()) {
+            const double k = qMin(double(w) / src.width(), double(h) / src.height());
+            m_width->setValue(qMax(1, int(std::lround(src.width() * k))));
+            m_height->setValue(qMax(1, int(std::lround(src.height() * k))));
+        } else {
+            m_width->setValue(w);
+            m_height->setValue(h);
+        }
+        if (m_scalePct)
+            m_scalePct->setValue(qBound(
+                5, int(std::lround(100.0 * m_width->value() / qMax(1, src.width()))),
+                200));
+    }
+    m_syncing = false;
+    updatePreview();
+}
+
+void ResizeDialog::syncFromWidth() {
+    if (m_syncing) return;
+    m_syncing = true;
+    if (m_lock->isChecked())
+        m_height->setValue(qMax(1, qRound(m_width->value() / m_ratio)));
+    syncScaleSlider();
     m_syncing = false;
 }
 
+// 手改宽高回写比例滑杆(resize.js 同语义;m_syncing 已由调用方持有)。
+void ResizeDialog::syncScaleSlider() {
+    if (!m_scalePct || m_source.width() <= 0) return;
+    m_scalePct->setValue(qBound(
+        5, int(std::lround(100.0 * m_width->value() / m_source.width())), 200));
+}
+
 void ResizeDialog::syncFromHeight() {
-    if (m_syncing || !m_lock->isChecked()) return;
+    if (m_syncing) return;
     m_syncing = true;
-    m_width->setValue(qMax(1, qRound(m_height->value() * m_ratio)));
+    if (m_lock->isChecked())
+        m_width->setValue(qMax(1, qRound(m_height->value() * m_ratio)));
+    syncScaleSlider();
     m_syncing = false;
 }
 

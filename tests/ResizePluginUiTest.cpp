@@ -25,6 +25,8 @@
 #include <QImage>
 #include <QMenu>
 #include <QPushButton>
+#include <QCheckBox>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTemporaryDir>
 
@@ -49,6 +51,8 @@ class ResizePluginUiTest : public QObject {
 private slots:
     void serviceAndDialogResizeCurrentImage();
     void staleDialogDoesNotApplyToDifferentImage();
+
+    void presetChipsAndScaleSlider();
 };
 
 void ResizePluginUiTest::serviceAndDialogResizeCurrentImage() {
@@ -180,6 +184,81 @@ void ResizePluginUiTest::staleDialogDoesNotApplyToDifferentImage() {
     QTest::qWait(200);
     // B 的显示图必须保持 40x40，不得被 A 的 32x24 缩放结果覆盖。
     QCOMPARE(edit->currentImage().size(), QSize(40, 40));
+}
+
+
+// P12 扩容:尺寸预设 chips 与比例滑杆(50% 半尺寸/滑杆联动/头像解锁)。
+void ResizePluginUiTest::presetChipsAndScaleSlider() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeImage(dir, QStringLiteral("img.png"));   // 64x48
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("ResizePreset"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* resizeAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (resizeAct = findPluginActionByText(&window, QStringLiteral("缩放尺寸"))) != nullptr,
+        5000);
+    resizeAct->trigger();
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("resizeDialog"))) != nullptr
+            && dlg->isVisible(), 5000);
+
+    auto* w = dlg->findChild<QSpinBox*>(QStringLiteral("resizeWidth"));
+    auto* h = dlg->findChild<QSpinBox*>(QStringLiteral("resizeHeight"));
+    auto* lock = dlg->findChild<QCheckBox*>(QStringLiteral("resizeLockAspect"));
+    auto* pct = dlg->findChild<QSlider*>(QStringLiteral("resizeScalePct"));
+    QVERIFY(w && h && lock && pct);
+    QCOMPARE(w->value(), 64);
+
+    // 50% 预设(chip 序号 1)→ 32×24,滑杆同步 50。
+    auto* half = dlg->findChild<QPushButton*>(QStringLiteral("resizePreset1"));
+    QVERIFY(half);
+    half->click();
+    QCOMPARE(w->value(), 32);
+    QCOMPARE(h->value(), 24);
+    QCOMPARE(pct->value(), 50);
+
+    // 比例滑杆 → 尺寸联动(200% = 128×96)。
+    pct->setValue(200);
+    QCOMPARE(w->value(), 128);
+    QCOMPARE(h->value(), 96);
+
+    // 手改宽度 → 滑杆回写(Codex review 中级项,resize.js 同语义)。
+    w->setValue(64);
+    QCOMPARE(pct->value(), 100);
+
+    // 头像 800×800(chip 7)自动解锁比例。
+    lock->setChecked(true);
+    auto* avatar = dlg->findChild<QPushButton*>(QStringLiteral("resizePreset7"));
+    QVERIFY(avatar);
+    avatar->click();
+    QVERIFY(!lock->isChecked());
+    QCOMPARE(w->value(), 800);
+    QCOMPARE(h->value(), 800);
+    dlg->reject();
 }
 
 int main(int argc, char** argv) {
