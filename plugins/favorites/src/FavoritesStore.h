@@ -25,6 +25,12 @@ public:
     QStringList allPaths() const;             // 按加入时间倒序
     int count() const;
 
+    // ---- P02 收藏集(collection 列,旧库自动迁移;空串=未分组) ----
+    bool setCollection(const QString& filePath, const QString& name);
+    QString collectionOf(const QString& filePath) const;
+    QStringList collections() const;                  // distinct 非空,字典序
+    QStringList pathsInCollection(const QString& name) const;   // 空=全部
+
     bool exportM3u(const QString& outPath) const;    // #EXTM3U + 每行一个绝对路径
     bool exportJson(const QString& outPath) const;   // {"version":1,"favorites":[...]}
 

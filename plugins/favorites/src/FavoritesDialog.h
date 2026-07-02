@@ -4,6 +4,7 @@
 
 class FavoritesStore;
 class QListWidget;
+class QTabBar;
 
 namespace janus::core { class ICoreContext; }
 
@@ -21,4 +22,5 @@ private:
     FavoritesStore*            m_store = nullptr;
     janus::core::ICoreContext* m_ctx   = nullptr;
     QListWidget*               m_list  = nullptr;
+    QTabBar*                   m_tabs  = nullptr;   // P02 收藏集
 };

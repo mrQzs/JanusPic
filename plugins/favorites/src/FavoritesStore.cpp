@@ -55,6 +55,27 @@ FavoritesStore::FavoritesStore(const QString& dbPath)
             " path TEXT PRIMARY KEY,"
             " sha1 TEXT NOT NULL,"
             " added_at INTEGER NOT NULL)"))) return;
+    // P02 收藏集:旧库无 collection 列时补列。先 PRAGMA 探测,只有确实
+    // 缺列才 ALTER,迁移失败(锁/IO/权限)记日志并按无收藏集降级,不与
+    // "列已存在"混淆(Codex review 高级项)。
+    bool hasCollectionCol = false;
+    QSqlQuery probe(db);
+    if (probe.exec(QStringLiteral("PRAGMA table_info(favorites)"))) {
+        while (probe.next()) {
+            if (probe.value(1).toString() == QStringLiteral("collection")) {
+                hasCollectionCol = true;
+                break;
+            }
+        }
+    }
+    if (!hasCollectionCol) {
+        QSqlQuery mig(db);
+        if (!mig.exec(QStringLiteral(
+                "ALTER TABLE favorites ADD COLUMN collection TEXT NOT NULL DEFAULT ''"))) {
+            qWarning("FavoritesStore: collection 列迁移失败: %s",
+                     qPrintable(mig.lastError().text()));
+        }
+    }
     if (!query.exec(QStringLiteral(
             "CREATE INDEX IF NOT EXISTS idx_favorites_sha1 ON favorites(sha1)"))) return;
     m_valid = true;
@@ -205,4 +226,55 @@ bool FavoritesStore::exportJson(const QString& outPath) const {
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
     return true;
+}
+
+bool FavoritesStore::setCollection(const QString& filePath, const QString& name) {
+    // 存在性单独判定:UPDATE 同值时部分驱动 numRowsAffected 返回 0,
+    // 不能当失败(Codex review 中级项)。
+    if (!m_valid || !contains(filePath)) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "UPDATE favorites SET collection = :c WHERE path = :p"));
+    query.bindValue(QStringLiteral(":c"), name);
+    query.bindValue(QStringLiteral(":p"), filePath);
+    return query.exec();
+}
+
+QString FavoritesStore::collectionOf(const QString& filePath) const {
+    if (!m_valid) return {};
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT collection FROM favorites WHERE path = :p"));
+    query.bindValue(QStringLiteral(":p"), filePath);
+    if (!query.exec() || !query.next()) return {};
+    return query.value(0).toString();
+}
+
+QStringList FavoritesStore::collections() const {
+    QStringList out;
+    if (!m_valid) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    if (!query.exec(QStringLiteral(
+            "SELECT DISTINCT collection FROM favorites "
+            "WHERE collection <> '' ORDER BY collection")))
+        return out;
+    while (query.next()) out << query.value(0).toString();
+    return out;
+}
+
+QStringList FavoritesStore::pathsInCollection(const QString& name) const {
+    if (name.isEmpty()) return allPaths();
+    QStringList out;
+    if (!m_valid) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT path FROM favorites WHERE collection = :c ORDER BY added_at DESC"));
+    query.bindValue(QStringLiteral(":c"), name);
+    if (!query.exec()) return out;
+    while (query.next()) out << query.value(0).toString();
+    return out;
 }

@@ -1891,6 +1891,14 @@ void MainWindow::openInfoManager(int initialPage) {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
     });
+    connect(&dlg, &InfoManagerDialog::showInFolderRequested, this, [this]() {
+        // 在资源管理器中定位当前文件(P10 属性页脚)。
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (!doc || !doc->isOpen()) return;
+        QProcess::startDetached(QStringLiteral("explorer.exe"),
+            {QStringLiteral("/select,"),
+             QDir::toNativeSeparators(doc->currentPath())});
+    });
     dlg.exec();
 }
 

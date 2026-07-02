@@ -31,7 +31,8 @@ public:
 
 signals:
     void openRequested(const QString& path);   // 历史页打开某文件
-    void clearHistoryRequested();              // 历史页清空
+    void clearHistoryRequested();
+    void showInFolderRequested();   // P10 属性页脚:在文件夹中显示              // 历史页清空
 
 private:
     QWidget* buildPropertiesPage(const QString& fileName,

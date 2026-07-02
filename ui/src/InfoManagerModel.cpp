@@ -1,5 +1,7 @@
 #include "InfoManagerModel.h"
 
+#include <QSet>
+
 #include <QFileInfo>
 #include <QMap>
 
@@ -52,10 +54,18 @@ QString histTimeText(const QDateTime& dt, HistoryBucket b) {
 QVector<PropertyGroup> groupImageProperties(const QString& fileName,
                                             const janus::core::ImageMetadata& meta) {
     using janus::core::ExifGroup;
+    // 设计 P10:曝光独立组(曝光时间/光圈/ISO/曝光补偿/测光/焦距),
+    // 不动 core 分组,从相机组按 tag 抽出。
+    static const QSet<quint16> kExposureTags = {
+        0x829A /*曝光时间*/, 0x829D /*光圈*/, 0x8827 /*ISO*/,
+        0x9204 /*曝光补偿*/, 0x9207 /*测光模式*/, 0x9209 /*闪光灯*/,
+        0x920A /*焦距*/,
+    };
     struct Section { ExifGroup group; const char16_t* title; };
     static constexpr Section kSections[] = {
         {ExifGroup::Basic,  u"基本"},
         {ExifGroup::Camera, u"相机"},
+        {ExifGroup::Camera, u"曝光"},   // 同源 Camera,按 tag 拆分
         {ExifGroup::Lens,   u"镜头"},
         {ExifGroup::Gps,    u"GPS"},
         {ExifGroup::Misc,   u"杂项"},
@@ -64,11 +74,14 @@ QVector<PropertyGroup> groupImageProperties(const QString& fileName,
     for (const auto& sec : kSections) {
         PropertyGroup g;
         g.title = QString::fromUtf16(sec.title);
+        const bool exposureSection = g.title == QStringLiteral("曝光");
         if (sec.group == ExifGroup::Basic)
             g.rows.push_back({QStringLiteral("文件名"), fileName, false});
         if (!meta.isEmpty()) {
             for (const auto& e : meta.all) {
                 if (e.group != sec.group) continue;
+                const bool isExposure = kExposureTags.contains(e.tag);
+                if (exposureSection != isExposure) continue;
                 g.rows.push_back({friendlyLabel(e), e.value, true});
             }
         }

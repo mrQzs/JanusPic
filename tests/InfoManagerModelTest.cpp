@@ -56,6 +56,7 @@ private slots:
     void props_emptyGroupsOmitted();
     void deriveTags_formatAndGps();
     void formatFileSize_units();
+    void exposureGroupSplitFromCamera();
     // 历史
     void historyBucket_boundaries();
     void groupRecent_orderingSkipAndTime();
@@ -75,8 +76,10 @@ void InfoManagerModelTest::props_basicAlwaysPresentEvenEmpty() {
 
 void InfoManagerModelTest::props_groupsRenderInSpecOrder() {
     const auto g = ui::groupImageProperties(QStringLiteral("photo.jpg"), fullMeta());
+    // P10 组序:曝光独立组从相机组拆出;fullMeta 唯一相机键即曝光时间,
+    // 相机组因此为空省略(相机+曝光并存见 exposureGroupSplitFromCamera)。
     QCOMPARE(groupTitles(g),
-             (QStringList{QStringLiteral("基本"), QStringLiteral("相机"),
+             (QStringList{QStringLiteral("基本"), QStringLiteral("曝光"),
                           QStringLiteral("镜头"), QStringLiteral("GPS"), QStringLiteral("杂项")}));
     // 文件名仍是「基本」组首行。
     QCOMPARE(g[0].rows.first().key, QStringLiteral("文件名"));
@@ -172,6 +175,31 @@ void InfoManagerModelTest::pluginStateText_map() {
     QCOMPARE(ui::pluginStateText(plugin::PluginState::Error), QStringLiteral("错误"));
     QCOMPARE(ui::pluginStateText(plugin::PluginState::Initialized), QStringLiteral("已启用"));
     QCOMPARE(ui::pluginStateText(plugin::PluginState::Active), QStringLiteral("运行中"));
+}
+
+
+// P10:曝光独立组(曝光时间/ISO 从相机组拆出)。
+void InfoManagerModelTest::exposureGroupSplitFromCamera() {
+    janus::core::ImageMetadata meta;
+    meta.hasExif = true;
+    meta.all.push_back({janus::core::ExifGroup::Camera, 0x0110,
+                        QStringLiteral("Model"), QStringLiteral("X-T5")});
+    meta.all.push_back({janus::core::ExifGroup::Camera, 0x829A,
+                        QStringLiteral("ExposureTime"), QStringLiteral("1/250 s")});
+    meta.all.push_back({janus::core::ExifGroup::Camera, 0x8827,
+                        QStringLiteral("ISO"), QStringLiteral("200")});
+    const auto groups = ui::groupImageProperties(QStringLiteral("x.jpg"), meta);
+    QStringList titles;
+    for (const auto& g : groups) titles << g.title;
+    QVERIFY(titles.contains(QStringLiteral("相机")));
+    QVERIFY(titles.contains(QStringLiteral("曝光")));
+    for (const auto& g : groups) {
+        if (g.title == QStringLiteral("曝光")) {
+            QCOMPARE(g.rows.size(), 2);
+        } else if (g.title == QStringLiteral("相机")) {
+            QCOMPARE(g.rows.size(), 1);   // 仅型号,曝光键已拆出
+        }
+    }
 }
 
 QTEST_GUILESS_MAIN(InfoManagerModelTest)

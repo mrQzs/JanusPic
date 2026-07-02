@@ -10,6 +10,7 @@
 #include "janus/core/RecentFiles.h"
 #include "janus/plugin/PluginManager.h"
 
+#include <QLineEdit>
 #include <QtTest>
 #include <QCheckBox>
 #include <QLabel>
@@ -80,6 +81,38 @@ private slots:
     void history_clearEmitsAndEmptiesTree();
     void plugins_toggleAppliesImmediately();
     void plugins_groupedByTier();
+
+    // P10:历史搜索过滤+计数;属性页脚动作钮存在。
+    void historySearchAndFooters() {
+        QList<janus::core::RecentEntry> recent;
+        janus::core::RecentEntry e1;
+        e1.path = QStringLiteral("C:/pics/sunset.jpg");
+        e1.lastOpened = QDateTime::currentDateTime();
+        janus::core::RecentEntry e2;
+        e2.path = QStringLiteral("C:/pics/mountain.png");
+        e2.lastOpened = QDateTime::currentDateTime();
+        recent << e1 << e2;
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::gray);
+        janus::core::ImageMetadata meta;
+        ui::InfoManagerDialog dlg(QStringLiteral("x.jpg"), meta, img, recent, nullptr);
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("histSearch"));
+        auto* count = dlg.findChild<QLabel*>(QStringLiteral("histCount"));
+        auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("histList"));
+        QVERIFY(search && count && tree);
+        QVERIFY(count->text().contains(QStringLiteral("2")));
+        search->setText(QStringLiteral("sunset"));
+        int visibleRows = 0;
+        for (int gi = 0; gi < tree->topLevelItemCount(); ++gi) {
+            auto* g = tree->topLevelItem(gi);
+            if (g->isHidden()) continue;
+            for (int ri = 0; ri < g->childCount(); ++ri)
+                if (!g->child(ri)->isHidden()) ++visibleRows;
+        }
+        QCOMPARE(visibleRows, 1);
+        QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("propCopyAll")));
+        QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("propShowInFolder")));
+    }
 };
 
 void InfoManagerDialogTest::initialPage_locatesRequestedPage() {

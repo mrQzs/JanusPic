@@ -10,7 +10,10 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPixmap>
 #include <QPushButton>
@@ -135,7 +138,33 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     }
     vbox->addStretch(1);
     scroll->setWidget(inner);
-    body->addWidget(scroll, 1);
+
+    // 右列:滚动主区 + 页脚动作(复制全部/在文件夹中显示,设计 P10)。
+    auto* rightCol = new QVBoxLayout;
+    rightCol->addWidget(scroll, 1);
+    auto* footRow = new QHBoxLayout;
+    auto* copyAll = new QPushButton(QStringLiteral("复制全部"), page);
+    copyAll->setObjectName(QStringLiteral("propCopyAll"));
+    copyAll->setAutoDefault(false);
+    connect(copyAll, &QPushButton::clicked, this, [fileName, meta] {
+        QStringList lines;
+        for (const auto& g : groupImageProperties(fileName, meta)) {
+            lines << g.title;
+            for (const auto& r : g.rows)
+                lines << QStringLiteral("  %1: %2").arg(r.key, r.value);
+        }
+        QGuiApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
+    });
+    footRow->addWidget(copyAll);
+    auto* showIn = new QPushButton(QStringLiteral("在文件夹中显示"), page);
+    showIn->setObjectName(QStringLiteral("propShowInFolder"));
+    showIn->setAutoDefault(false);
+    connect(showIn, &QPushButton::clicked, this,
+            [this] { emit showInFolderRequested(); });
+    footRow->addWidget(showIn);
+    footRow->addStretch(1);
+    rightCol->addLayout(footRow);
+    body->addLayout(rightCol, 1);
     return page;
 }
 
@@ -143,6 +172,13 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("infoHistoryPage"));
     auto* v = new QVBoxLayout(page);
+
+    // 历史搜索(文件名过滤)+ 计数(设计 P10)。
+    auto* search = new QLineEdit(page);
+    search->setObjectName(QStringLiteral("histSearch"));
+    search->setPlaceholderText(QStringLiteral("搜索历史文件名…"));
+    search->setClearButtonEnabled(true);
+    v->addWidget(search);
 
     auto* tree = new QTreeWidget(page);
     tree->setObjectName(QStringLiteral("histList"));
@@ -172,10 +208,33 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
         }
     }
 
+    auto* footRowH = new QHBoxLayout;
     auto* clear = new QPushButton(QStringLiteral("清空历史"), page);
     clear->setObjectName(QStringLiteral("histClear"));
     clear->setAutoDefault(false);
-    v->addWidget(clear, 0, Qt::AlignLeft);
+    footRowH->addWidget(clear);
+    auto* histCount = new QLabel(page);
+    histCount->setObjectName(QStringLiteral("histCount"));
+    histCount->setText(QStringLiteral("最近 %1 张").arg(recent.size()));
+    footRowH->addStretch(1);
+    footRowH->addWidget(histCount);
+    v->addLayout(footRowH);
+
+    // 搜索过滤:文件名不区分大小写;组标题随其可见子项显隐。
+    connect(search, &QLineEdit::textChanged, this, [tree](const QString& q) {
+        for (int gi = 0; gi < tree->topLevelItemCount(); ++gi) {
+            QTreeWidgetItem* group = tree->topLevelItem(gi);
+            int visible = 0;
+            for (int ri = 0; ri < group->childCount(); ++ri) {
+                QTreeWidgetItem* row = group->child(ri);
+                const bool hit = q.trimmed().isEmpty()
+                    || row->text(0).contains(q.trimmed(), Qt::CaseInsensitive);
+                row->setHidden(!hit);
+                if (hit) ++visible;
+            }
+            group->setHidden(visible == 0);
+        }
+    });
 
     // 双击或回车（itemActivated）打开文件行；组标题无路径 -> 忽略。离屏下合成鼠标双击
     // 不达 item-view，故同时接 itemActivated 走键盘路径（见 ui-test-constraints）。

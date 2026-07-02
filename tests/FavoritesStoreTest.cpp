@@ -36,6 +36,29 @@ private slots:
     void exportsM3u();
     void exportsJson();
     void invalidDbDirFailsSafely();
+
+    // P02 收藏集:指派/查询/枚举/过滤;旧库迁移由 ALTER 容错承担。
+    void collectionsRoundtrip() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString db = QDir(tmp.path()).absoluteFilePath(QStringLiteral("f.db"));
+        FavoritesStore store(db);
+        QVERIFY(store.isValid());
+        QDir dir(tmp.path());
+        const QString a = writeFile(dir, QStringLiteral("a.png"),
+                                    QByteArrayLiteral("aa"));
+        const QString b = writeFile(dir, QStringLiteral("b.png"),
+                                    QByteArrayLiteral("bb"));
+        QVERIFY(store.add(a));
+        QVERIFY(store.add(b));
+        QVERIFY(store.collections().isEmpty());
+        QVERIFY(store.setCollection(a, QStringLiteral("旅行")));
+        QCOMPARE(store.collectionOf(a), QStringLiteral("旅行"));
+        QCOMPARE(store.collections(), QStringList{QStringLiteral("旅行")});
+        QCOMPARE(store.pathsInCollection(QStringLiteral("旅行")),
+                 QStringList{a});
+        QCOMPARE(store.pathsInCollection(QString()).size(), 2);   // 空=全部
+        QVERIFY(!store.setCollection(QStringLiteral("no/such"), QStringLiteral("x")));
+    }
 };
 
 void FavoritesStoreTest::createsDbAndStartsEmpty() {
