@@ -649,6 +649,14 @@ add_test(NAME KeybindingsStore COMMAND tKeybindingsStore)
 set_tests_properties(KeybindingsStore PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# 命令注册表:注销通知契约(UI 层据此清理菜单项,插件卸载不残留)。
+add_executable(tCommandRegistry CommandRegistryTest.cpp)
+target_link_libraries(tCommandRegistry PRIVATE
+    janus::janus-plugin-sdk Qt6::Core Qt6::Test)
+add_test(NAME CommandRegistry COMMAND tCommandRegistry)
+set_tests_properties(CommandRegistry PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # P08 切片 1：命令快捷键的配置覆盖与 keybindings.changed 总线重绑。
 add_executable(tKeybindingsCore KeybindingsCoreTest.cpp)
 target_link_libraries(tKeybindingsCore PRIVATE

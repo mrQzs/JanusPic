@@ -21,7 +21,8 @@ struct JANUS_PLUGIN_API Command {
 
 class JANUS_PLUGIN_API ICommandRegistry {
 public:
-    using ChangeHandler = std::function<void(const Command&)>;
+    using ChangeHandler  = std::function<void(const Command&)>;
+    using RemovalHandler = std::function<void(const QString&)>;
 
     virtual ~ICommandRegistry() = default;
 
@@ -31,8 +32,10 @@ public:
 
     virtual QList<Command> all() const = 0;
 
-    // Allow the UI layer to react when commands appear.
+    // Allow the UI layer to react when commands appear / disappear
+    // (e.g. remove menu actions when a plugin unloads at runtime).
     virtual void onCommandRegistered(ChangeHandler h) = 0;
+    virtual void onCommandUnregistered(RemovalHandler h) = 0;
 };
 
 class JANUS_PLUGIN_API CommandRegistry final : public ICommandRegistry {
@@ -46,11 +49,13 @@ public:
 
     QList<Command> all() const override;
     void           onCommandRegistered(ChangeHandler h) override;
+    void           onCommandUnregistered(RemovalHandler h) override;
 
 private:
     mutable std::mutex      m_mutex;
     QHash<QString, Command> m_commands;
     QList<ChangeHandler>    m_listeners;
+    QList<RemovalHandler>   m_removalListeners;
 };
 
 }  // namespace janus::plugin

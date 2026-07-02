@@ -49,6 +49,7 @@ private slots:
     void pluginMenuHasCategoryGroups();
     void pluginCommandLandsInCategoryGroup();
     void unknownPluginCommandStaysTopLevel();
+    void unregisterRemovesMenuActionAndReregisterNoDup();
 };
 
 void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
@@ -222,6 +223,43 @@ void MainWindowChromeTest::unknownPluginCommandStaysTopLevel() {
     QVERIFY(plugins);
     QTRY_VERIFY2_WITH_TIMEOUT(topLevelContains(plugins, cmd.title),
                               "未在分类表中的插件命令保持顶层(新插件默认可见)", 3000);
+}
+
+void MainWindowChromeTest::unregisterRemovesMenuActionAndReregisterNoDup() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome10"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    plugin::Command cmd;
+    cmd.id      = QStringLiteral("com.janus.watermark.dialog");
+    cmd.title   = QStringLiteral("添加水印(&W)...");
+    cmd.anchor  = QStringLiteral("main_menu/plugins");
+    cmd.trigger = []() {};
+
+    QMenu* plugins = findMenuByTitle(window.menuBar(), QStringLiteral("插件"));
+    QVERIFY(plugins);
+    auto* decorate = plugins->findChild<QMenu*>(QStringLiteral("pluginGroupDecorate"),
+                                                Qt::FindDirectChildrenOnly);
+    QVERIFY(decorate);
+
+    auto countInMenu = [decorate](const QString& title) {
+        int n = 0;
+        for (QAction* a : decorate->actions())
+            if (a->text() == title) ++n;
+        return n;
+    };
+
+    QVERIFY(ctx.commands()->registerCommand(cmd));
+    QTRY_COMPARE_WITH_TIMEOUT(countInMenu(cmd.title), 1, 3000);
+
+    // 注销(如插件运行时卸载)→ 菜单项移除,不残留死项
+    QVERIFY(ctx.commands()->unregisterCommand(cmd.id));
+    QTRY_COMPARE_WITH_TIMEOUT(countInMenu(cmd.title), 0, 3000);
+
+    // 重注册同 id(插件重新启用)→ 恰好一条,不重复
+    QVERIFY(ctx.commands()->registerCommand(cmd));
+    QTRY_COMPARE_WITH_TIMEOUT(countInMenu(cmd.title), 1, 3000);
 }
 
 QTEST_MAIN(MainWindowChromeTest)

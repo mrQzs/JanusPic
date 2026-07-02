@@ -1768,6 +1768,21 @@ void MainWindow::wireCommandRegistry() {
                              [self, id]() { self->onPluginCommand(id); });
         }, Qt::QueuedConnection);
     });
+    // 注销即清理菜单项:插件运行时卸载后不残留死项(点击会打到已卸载的
+    // trigger)。与注册同为 queued,同一事件队列保序,先卸后装不串扰。
+    // 已知窗口:若注销通知尚在队列时同 id 被重注册,take(id) 会摘到新 action。
+    // 实际插件重载(unload→register)隔着完整 DLL 装卸,不会同批次交错;若未来
+    // 支持热重载需引入注册代计数校验。
+    reg->onCommandUnregistered([self](const QString& id) {
+        if (!self) return;
+        QMetaObject::invokeMethod(self.data(), [self, id]() {
+            if (!self) return;
+            if (QAction* act = self->m_commandActions.take(id)) {
+                self->removeAction(act);   // 摘除窗口级快捷键挂载
+                act->deleteLater();        // 析构时自动退出所有菜单
+            }
+        }, Qt::QueuedConnection);
+    });
 }
 
 void MainWindow::onPluginCommand(QString commandId) {
