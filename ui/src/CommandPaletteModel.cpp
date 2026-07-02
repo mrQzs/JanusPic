@@ -23,11 +23,138 @@ int fuzzyScore(const QString& query, const QString& title) {
     return qi == q.size() ? 200 : -1;
 }
 
+
+namespace {
+
+// palette.js CMDS 转录：清洗标题 → {关键词, 插件码}。
+struct DesignMeta { const char* title; const char* kw; const char* code; };
+const DesignMeta kDesignMeta[] = {
+    {"打开", "open file dakai", ""},
+    {"打开文件夹", "open folder wenjianjia", ""},
+    {"浏览历史", "history lishi recent", ""},
+    {"属性", "properties exif shuxing", ""},
+    {"安全另存为", "save export anquan lingcun", ""},
+    {"快速另存为 PNG", "save png kuaisu", ""},
+    {"快速另存为 JPG", "save jpg kuaisu", ""},
+    {"适应窗口", "fit shiying", ""},
+    {"实际大小", "actual shiji 100", ""},
+    {"放大", "zoom in fangda", ""},
+    {"缩小", "zoom out suoxiao", ""},
+    {"向右旋转 90°", "rotate right xuanzhuan", ""},
+    {"向左旋转 90°", "rotate left xuanzhuan", ""},
+    {"水平翻转", "flip horizontal fanzhuan", ""},
+    {"垂直翻转", "flip vertical fanzhuan", ""},
+    {"上一张", "previous shangyizhang", ""},
+    {"下一张", "next xiayizhang", ""},
+    {"缩略图栏", "thumbnails suolvetu", ""},
+    {"图像信息 HUD", "hud info tuxiang xinxi", ""},
+    {"颜色拾取", "color picker quse", ""},
+    {"鸟瞰图", "aerial navigator niaokan", ""},
+    {"全屏", "fullscreen quanping", ""},
+    {"查找文件名", "find search chazhao", ""},
+    {"旋转 180°", "rotate 180", "P11"},
+    {"任意角度旋转", "rotate angle renyi", "P11"},
+    {"裁剪旋转", "crop rotate caijian", "P11"},
+    {"无损旋转 JPEG", "lossless rotate wusun jpeg", "P11"},
+    {"调色", "color adjust tiaose curves", "P13"},
+    {"缩放尺寸", "resize scale suofang chicun", "P12"},
+    {"滤镜库", "filter lut lvjing cube", "P19"},
+    {"自动白平衡（灰世界）", "auto white balance baipingheng", "P14"},
+    {"自动增强", "auto enhance zengqiang retinex clahe", "P14"},
+    {"马赛克工作台", "mosaic masaike", "P15"},
+    {"添加水印", "watermark shuiyin", "P16"},
+    {"加边框", "border frame biankuang", "P18"},
+    {"标注工作台", "annotate biaozhu", "P17"},
+    {"标注：矩形", "annotate rect biaozhu", "P17"},
+    {"标注：箭头", "annotate arrow biaozhu", "P17"},
+    {"标注：文字（框选定位）", "annotate text biaozhu", "P17"},
+    {"红眼消除", "red eye hongyan", "P20"},
+    {"收藏 / 取消收藏", "favorite star shoucang", "P02"},
+    {"收藏夹", "favorites shoucangjia", "P02"},
+    {"快捷键管理器", "shortcut keymap kuaijiejian", "P08"},
+    {"全屏放大镜", "magnifier loupe fangdajing", "P21"},
+    {"格式转换 / RAW 冲洗", "convert raw geshi zhuanhuan", "P22"},
+    {"批量处理", "batch pipeline piliang chuli", "P20"},
+    {"设置", "settings shezhi preferences", ""},
+    {"插件中心", "plugin manager chajian", ""},
+    {"关于 JanusPic", "about guanyu", ""},
+    // —— 真实菜单/插件标题别名(cleanCommandTitle 后精确匹配) ——
+    {"插件管理", "plugin manager chajian", ""},
+    {"浏览", "browse liulan folder", ""},
+    {"快速另存为 WebP", "save webp kuaisu", ""},
+    {"快速另存为 TIFF", "save tiff kuaisu", ""},
+    {"打印", "print dayin", ""},
+    {"退出", "quit exit tuichu", ""},
+    {"第一张", "first diyizhang", ""},
+    {"最后一张", "last zuihouyizhang", ""},
+    {"悬浮工具栏", "float toolbar xuanfu", ""},
+    {"图像信息", "hud info tuxiang xinxi", ""},
+    {"幻灯片放映", "slideshow huandengpian", ""},
+    {"对比选片", "compare cull duibi xuanpian", ""},
+    {"双页阅读", "dual page shuangye yuedu", ""},
+    {"关于", "about guanyu", ""},
+    {"标注：矩形（框选）", "annotate rect biaozhu", "P17"},
+    {"标注：椭圆（框选）", "annotate ellipse biaozhu", "P17"},
+    {"标注：箭头（框选）", "annotate arrow biaozhu", "P17"},
+    {"标注：直线（框选）", "annotate line biaozhu", "P17"},
+    {"撤销/重做标注", "undo redo annotate biaozhu", "P17"},
+    {"裁剪 / 旋转工作台", "crop rotate caijian xuanzhuan", "P11"},
+    {"撤销/重做变换", "undo redo transform bianhuan", "P11"},
+    {"无损旋转 JPEG：右转 90°（文件）", "lossless rotate wusun jpeg", "P11"},
+    {"无损旋转 JPEG：左转 90°（文件）", "lossless rotate wusun jpeg", "P11"},
+    {"无损旋转 JPEG：180°（文件）", "lossless rotate wusun jpeg", "P11"},
+    {"放大镜（按住左键，M 开关）", "magnifier loupe fangdajing", "P21"},
+    {"马赛克：像素块（框选）", "mosaic pixel masaike", "P15"},
+    {"马赛克：高斯模糊（框选）", "mosaic blur gaussian masaike", "P15"},
+    {"马赛克：黑块（框选）", "mosaic black masaike", "P15"},
+    {"撤销/重做马赛克", "undo redo mosaic masaike", "P15"},
+    {"红眼消除（框选眼睛）", "red eye hongyan", "P20"},
+    {"撤销/重做红眼消除", "undo redo red eye hongyan", "P20"},
+};
+
+}  // namespace
+
+void designMetaFor(const QString& cleanTitle, QString* keywords,
+                   QString* pluginCode) {
+    if (keywords) keywords->clear();
+    if (pluginCode) pluginCode->clear();
+    for (const DesignMeta& m : kDesignMeta) {
+        if (cleanTitle == QString::fromUtf8(m.title)) {
+            if (keywords) *keywords = QString::fromUtf8(m.kw);
+            if (pluginCode) *pluginCode = QString::fromUtf8(m.code);
+            return;
+        }
+    }
+}
+
+int fuzzyScore(const QString& query, const QString& title,
+               const QString& keywords) {
+    // palette.js 权重：title 前缀(1000)/子串(800-idx) 优先；关键词命中
+    // 降档：hay 子串(500-idx)、hay 子序列(200)。保证标题命中恒压过
+    // keyword/插件码命中(Codex review 高级项)。
+    if (query.isEmpty()) return 0;
+    const int byTitle = fuzzyScore(query, title);
+    if (byTitle > 200) return byTitle;          // title 前缀/子串
+    if (keywords.isEmpty()) return byTitle;     // 无 kw:与双参严格等价
+    const QString hay = (title + QLatin1Char(' ') + keywords).toLower();
+    const QString q = query.toLower();
+    const qsizetype idx = hay.indexOf(q);
+    if (idx >= 0) return 500 - int(idx);        // hay 子串
+    qsizetype i = 0;
+    for (QChar ch : hay) {
+        if (i < q.size() && ch == q.at(i)) ++i;
+    }
+    if (i == q.size()) return 200;              // hay 子序列
+    return byTitle;                             // title 子序列(200) 或 -1
+}
+
 QList<PaletteCommand> rankCommands(const QString& query, const QList<PaletteCommand>& all) {
     QList<QPair<int, PaletteCommand>> scored;
     scored.reserve(all.size());
     for (const auto& c : all) {
-        const int s = fuzzyScore(query, c.title);
+        const int s = fuzzyScore(
+            query, c.title,
+            c.keywords + QLatin1Char(' ') + c.pluginCode);
         if (s >= 0) scored.append({s, c});
     }
     std::stable_sort(scored.begin(), scored.end(),
@@ -117,6 +244,10 @@ void collectFromMenu(QMenu* menu, const QString& topTitle, bool ancestorEnabled,
                    ? it.value()
                    : QStringLiteral("builtin/%1/%2").arg(topTitle, c.title);
         c.category = mapCategory(c.id, topTitle);
+        // 设计关键词表(拼音/英文/插件码可搜);id 段兜底为英文别名。
+        designMetaFor(c.title, &c.keywords, &c.pluginCode);
+        if (c.keywords.isEmpty() && c.id.startsWith(QStringLiteral("com.janus.")))
+            c.keywords = c.id.section(QLatin1Char('.'), 2, 2);
         c.shortcut = a->shortcut().toString(QKeySequence::NativeText);
         c.enabled  = ancestorEnabled && a->isEnabled();
         c.action   = a;

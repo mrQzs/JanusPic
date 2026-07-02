@@ -18,6 +18,8 @@ struct PaletteCommand {
     QString  title;              // 清洗后的可读标题
     QString  category;           // 设计分类（经 mapCategory）
     QString  shortcut;           // QKeySequence::NativeText
+    QString  keywords;           // 检索关键词（拼音/英文别名，palette.js kw 转录）
+    QString  pluginCode;         // 插件码徽标（如 "P13"，可搜可显示）
     bool     enabled = true;     // 对应 QAction::isEnabled()
     QAction* action  = nullptr;  // 执行时 trigger()
 };
@@ -30,6 +32,14 @@ inline bool operator==(const PaletteCommand& a, const PaletteCommand& b) {
 // 移植 palette.js::score：前缀(1000) > 子串(800-idx) > 子序列(200) > 不匹配(-1)。
 // 空查询返回 0；大小写无关。
 int fuzzyScore(const QString& query, const QString& title);
+// palette.js 同式：haystack = title + ' ' + keywords（拼音/英文/插件码可搜）。
+int fuzzyScore(const QString& query, const QString& title,
+               const QString& keywords);
+
+// 设计稿命令关键词表（palette.js CMDS 转录）：按清洗标题查 kw 与插件码。
+// 未收录的命令返回空（仍可按标题搜索）。
+void designMetaFor(const QString& cleanTitle, QString* keywords,
+                   QString* pluginCode);
 
 // 过滤 score<0，按 score 降序（stable）。
 QList<PaletteCommand> rankCommands(const QString& query, const QList<PaletteCommand>& all);

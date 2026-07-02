@@ -24,6 +24,7 @@ enum Roles {
     IsHeaderRole = Qt::UserRole + 1,
     TitleRole,
     ShortcutRole,
+    PluginCodeRole,
     MatchStartRole,
     MatchLenRole,
     CmdIndexRole,
@@ -93,6 +94,7 @@ public:
         const int ml = idx.data(MatchLenRole).toInt();
         const int textLeft = tile.right() + 12;
         const QString sc = idx.data(ShortcutRole).toString();
+        const QString code = idx.data(PluginCodeRole).toString();
 
         const QFontMetrics fm(opt.font);
         int rightReserve = 14;
@@ -102,11 +104,21 @@ public:
             scRect = QRect(r.right() - 12 - sw, r.center().y() - 11, sw, 22);
             rightReserve = sw + 22;
         }
+        // 插件码徽标(设计 .pl,mono 小字,快捷键左侧)。
+        QRect codeRect;
+        if (!code.isEmpty()) {
+            const int cw = fm.horizontalAdvance(code) + 10;
+            codeRect = QRect(r.right() - rightReserve - cw,
+                             r.center().y() - 10, cw, 20);
+            rightReserve += cw + 8;
+        }
         const QRect titleRect(textLeft, r.top(), r.right() - textLeft - rightReserve, r.height());
 
         const QColor base = disabled ? c.textFaint : (sel ? c.accent : c.text);
         p->setFont(opt.font);
         if (ml > 0 && ms >= 0 && ms + ml <= title.size()) {
+            p->save();
+            p->setClipRect(titleRect);   // 长标题命中不画进徽标/快捷键区
             int x = titleRect.left();
             const int y = titleRect.center().y() + fm.ascent() / 2 - 1;
             auto draw = [&](const QString& s, const QColor& col) {
@@ -115,10 +127,19 @@ public:
             draw(title.left(ms), base);
             draw(title.mid(ms, ml), c.accent);
             draw(title.mid(ms + ml), base);
+            p->restore();
         } else {
             p->setPen(base);
             p->drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft,
                         fm.elidedText(title, Qt::ElideRight, titleRect.width()));
+        }
+
+        if (!code.isEmpty()) {
+            p->setPen(QPen(c.hairline, 1));
+            p->setBrush(Qt::NoBrush);
+            p->drawRoundedRect(codeRect, 4, 4);
+            p->setPen(c.textFaint);
+            p->drawText(codeRect, Qt::AlignCenter, code);
         }
 
         // 快捷键 kbd
@@ -147,6 +168,7 @@ QListWidgetItem* makeRow(const PaletteCommand& c, int cmdIndex, int matchStart, 
     it->setData(IsHeaderRole, false);
     it->setData(TitleRole, c.title);
     it->setData(ShortcutRole, c.shortcut);
+    it->setData(PluginCodeRole, c.pluginCode);
     it->setData(MatchStartRole, matchStart);
     it->setData(MatchLenRole, matchLen);
     it->setData(CmdIndexRole, cmdIndex);
@@ -166,7 +188,7 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
 
     m_search = new QLineEdit(m_panel);
     m_search->setObjectName(QStringLiteral("cmdPaletteSearch"));
-    m_search->setPlaceholderText(QStringLiteral("搜索命令…"));
+    m_search->setPlaceholderText(QStringLiteral("搜索命令、插件、设置… 试试「调色 / crop / shuiyin / P16」"));
     m_search->setClearButtonEnabled(true);
 
     m_list = new QListWidget(m_panel);
@@ -330,7 +352,8 @@ void CommandPalette::rebuild() {
     int cmdRows = 0;
     for (int i = 0; i < m_list->count(); ++i)
         if (m_list->item(i)->flags() & Qt::ItemIsSelectable) ++cmdRows;
-    m_count->setText(QStringLiteral("%1 条命令").arg(cmdRows));
+    m_count->setText(
+        QStringLiteral("↑↓ 导航 · ↵ 执行 · Ctrl K 唤出 · %1 条命令").arg(cmdRows));
 }
 
 void CommandPalette::selectFirstCommand() {

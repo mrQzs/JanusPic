@@ -43,9 +43,15 @@ private slots:
     }
     void rankCommands_filtersAndSorts() {
         QList<PaletteCommand> all;
-        all.append({"a", QStringLiteral("调色"),   {}, {}, true, nullptr});
-        all.append({"b", QStringLiteral("色调曲线"), {}, {}, true, nullptr});
-        all.append({"c", QStringLiteral("裁剪"),   {}, {}, true, nullptr});
+        const auto make = [](const char* id, const QString& title) {
+            PaletteCommand c;
+            c.id = QString::fromLatin1(id);
+            c.title = title;
+            return c;
+        };
+        all.append(make("a", QStringLiteral("调色")));
+        all.append(make("b", QStringLiteral("色调曲线")));
+        all.append(make("c", QStringLiteral("裁剪")));
         const auto r = rankCommands(QStringLiteral("调"), all);
         QCOMPARE(r.size(), 2);                                  // 裁剪被过滤
         QCOMPARE(r.first().id, QStringLiteral("a"));            // 前缀命中排首
@@ -224,6 +230,84 @@ private slots:
         QCOMPARE(spy.count(), 1);                 // 执行被点项
         QVERIFY(!pal.isVisible());
         ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
+    // P22 检索增强:拼音/英文/插件码经 keywords 命中(palette.js 语义)。
+    void keywordsAndPluginCodeSearchable() {
+        using janus::ui::fuzzyScore;
+        // 三参:hay = title + ' ' + kw。
+        QVERIFY(fuzzyScore(QStringLiteral("tiaose"), QStringLiteral("调色"),
+                           QStringLiteral("color adjust tiaose curves")) > 0);
+        QVERIFY(fuzzyScore(QStringLiteral("crop"), QStringLiteral("裁剪旋转"),
+                           QStringLiteral("crop rotate caijian")) > 0);
+        QVERIFY(fuzzyScore(QStringLiteral("shuiyin"), QStringLiteral("添加水印"),
+                           QStringLiteral("watermark shuiyin P16")) > 0);
+        QVERIFY(fuzzyScore(QStringLiteral("P16"), QStringLiteral("添加水印"),
+                           QStringLiteral("watermark shuiyin P16")) > 0);
+        // 无关键词回退纯标题(三参与双参严格等价)。
+        QCOMPARE(fuzzyScore(QStringLiteral("调"), QStringLiteral("调色"),
+                            QString()),
+                 fuzzyScore(QStringLiteral("调"), QStringLiteral("调色")));
+        QVERIFY(fuzzyScore(QStringLiteral("xyz"), QStringLiteral("调色"),
+                           QString()) < 0);
+        // palette.js 权重:title 命中恒压过 kw 命中。
+        const int byTitle = fuzzyScore(QStringLiteral("调色"),
+                                       QStringLiteral("调色"),
+                                       QStringLiteral("kw"));
+        QCOMPARE(byTitle, 1000);                          // title 前缀
+        const int byKw = fuzzyScore(QStringLiteral("tiaose"),
+                                    QStringLiteral("调色"),
+                                    QStringLiteral("color tiaose"));
+        // hay="调色 color tiaose",idx("tiaose")=9 → 500-9=491(<800 档)。
+        QCOMPARE(byKw, 491);
+        // hay 子序列 → 200("cl" 在 "color" 中非连续)。
+        QCOMPARE(fuzzyScore(QStringLiteral("cl"), QStringLiteral("调色"),
+                            QStringLiteral("color")),
+                 200);
+    }
+    void designMetaTableResolves() {
+        QString kw, code;
+        janus::ui::designMetaFor(QStringLiteral("调色"), &kw, &code);
+        QCOMPARE(code, QStringLiteral("P13"));
+        QVERIFY(kw.contains(QStringLiteral("tiaose")));
+        janus::ui::designMetaFor(QStringLiteral("添加水印"), &kw, &code);
+        QCOMPARE(code, QStringLiteral("P16"));
+        janus::ui::designMetaFor(QStringLiteral("不存在的命令"), &kw, &code);
+        QVERIFY(kw.isEmpty());
+        QVERIFY(code.isEmpty());
+    }
+    void rankUsesKeywords() {
+        using janus::ui::PaletteCommand;
+        PaletteCommand tint;
+        tint.id = QStringLiteral("com.janus.color-adjust.dialog");
+        tint.title = QStringLiteral("调色");
+        tint.keywords = QStringLiteral("color adjust tiaose curves");
+        tint.pluginCode = QStringLiteral("P13");
+        PaletteCommand other;
+        other.id = QStringLiteral("builtin/x/y");
+        other.title = QStringLiteral("打开");
+        const auto ranked = janus::ui::rankCommands(
+            QStringLiteral("tiaose"), {other, tint});
+        QCOMPARE(ranked.size(), 1);
+        QCOMPARE(ranked.first().title, QStringLiteral("调色"));
+        // 插件码也可搜,且命中项正确。
+        const auto byCode = janus::ui::rankCommands(
+            QStringLiteral("P13"), {other, tint});
+        QCOMPARE(byCode.size(), 1);
+        QCOMPARE(byCode.first().title, QStringLiteral("调色"));
+    }
+    void designMetaMatchesRealCleanedTitles() {
+        // 真实清洗标题样本(Codex review:表 key 与实际命令对齐)。
+        QString kw, code;
+        janus::ui::designMetaFor(QStringLiteral("标注：矩形（框选）"), &kw, &code);
+        QCOMPARE(code, QStringLiteral("P17"));
+        janus::ui::designMetaFor(QStringLiteral("裁剪 / 旋转工作台"), &kw, &code);
+        QCOMPARE(code, QStringLiteral("P11"));
+        janus::ui::designMetaFor(QStringLiteral("幻灯片放映"), &kw, &code);
+        QVERIFY(kw.contains(QStringLiteral("slideshow")));
+        janus::ui::designMetaFor(
+            QStringLiteral("放大镜（按住左键，M 开关）"), &kw, &code);
+        QCOMPARE(code, QStringLiteral("P21"));
     }
 };
 
