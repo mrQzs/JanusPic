@@ -1,5 +1,7 @@
 #include "AerialOverlay.h"
 
+#include "janus/core/OklchColor.h"
+
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
@@ -68,8 +70,12 @@ void AerialOverlay::paintEvent(QPaintEvent*) {
                       m_visibleInImage.height() * sy);
         mapped = mapped.intersected(QRectF(r));
         if (!mapped.isEmpty()) {
-            p.setPen(QPen(QColor(255, 200, 0, 230), 2));
-            p.setBrush(QColor(255, 200, 0, 40));
+            // 可视框用品牌青（tokens.css --janus-cyan，跨主题恒定语义锚点）。
+            const QColor cyan = core::oklchToSrgb(0.66, 0.115, 220.0);
+            QColor line = cyan; line.setAlpha(230);
+            QColor fill = cyan; fill.setAlpha(40);
+            p.setPen(QPen(line, 2));
+            p.setBrush(fill);
             p.drawRect(mapped);
         }
     }

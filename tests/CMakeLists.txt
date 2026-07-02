@@ -691,8 +691,10 @@ add_executable(tAerialOverlay
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
 )
-target_include_directories(tAerialOverlay PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tAerialOverlay PRIVATE Qt6::Widgets Qt6::Test)
+target_include_directories(tAerialOverlay PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tAerialOverlay PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME AerialOverlay COMMAND tAerialOverlay)
 
 # ImageView 同为 ui/src 私有类，单测直接编译其源文件（连带 AerialOverlay 依赖）。
