@@ -5,6 +5,8 @@ janus_add_plugin(color-adjust
         src/ColorAdjustPlugin.cpp
         src/ColorAdjustEngine.cpp
         src/ColorAdjustEngine.h
+        src/CurveEditor.cpp
+        src/CurveEditor.h
         src/ColorAdjustDialog.cpp
         src/ColorAdjustDialog.h
         src/Histogram.cpp

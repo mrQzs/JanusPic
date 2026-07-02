@@ -8,8 +8,11 @@
 class HistogramWidget;
 class QComboBox;
 class QLabel;
+class QPushButton;
 class QSlider;
 class QTimer;
+
+namespace color_adjust { class CurveEditor; }
 
 // P13 调色面板：8 参数滑杆 + 200ms 防抖实时预览（缩略路径）+ 一键复位 +
 // 预设保存/应用（ConfigStore JSON）。accept 后由调用方取 params() 应用全图。
@@ -26,6 +29,10 @@ public:
                       QWidget* parent = nullptr);
 
     color_adjust::Params params() const;
+    void setParams(const color_adjust::Params& p);   // 预设/内置 chips 共用
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;   // 吸管取样
 
 private:
     void resetAll();
@@ -49,6 +56,29 @@ private:
     HistogramWidget* m_histogram = nullptr;   // P13 切片 3：实时分通道直方图
     QComboBox* m_presets   = nullptr;
     QTimer*  m_debounce    = nullptr;
+
+    // P13 扩容:白/黑/清晰/自然饱和/锐化/降噪 + 白平衡预设/吸管 +
+    // 曲线(4 通道) + HSL 八域 + 内置预设 chips + 溢出读数。
+    QSlider* m_whites   = nullptr;
+    QSlider* m_blacks   = nullptr;
+    QSlider* m_clarity  = nullptr;
+    QSlider* m_vibrance = nullptr;
+    QSlider* m_sharpen  = nullptr;
+    QSlider* m_denoise  = nullptr;
+    QComboBox* m_wbPresetBox = nullptr;
+    QPushButton* m_wbPick = nullptr;
+    bool m_pickArmed = false;
+    color_adjust::CurveEditor* m_curve = nullptr;
+    QVector<QPushButton*> m_curveSeg;
+    int m_curveChannel = 0;                       // 0=RGB 1=R 2=G 3=B
+    std::array<color_adjust::CurvePoints, 4> m_curves;
+    QVector<QPushButton*> m_hslChips;
+    int m_hslIndex = 0;
+    QSlider* m_hslHue = nullptr;
+    QSlider* m_hslSat = nullptr;
+    QSlider* m_hslLum = nullptr;
+    std::array<color_adjust::HslShift, 8> m_hslState{};
+    QLabel*  m_clipReadout = nullptr;
 
     PresetSaver  m_save;
     PresetLoader m_list;

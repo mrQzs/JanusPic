@@ -1,6 +1,10 @@
 #include "ColorAdjustDialog.h"
 
+#include "CurveEditor.h"
 #include "HistogramWidget.h"
+
+#include <QEvent>
+#include <QMouseEvent>
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -30,6 +34,13 @@ QString paramsToJson(const color_adjust::Params& p) {
     o.insert(QStringLiteral("tint"), p.tint);
     o.insert(QStringLiteral("shadows"), p.shadows);
     o.insert(QStringLiteral("highlights"), p.highlights);
+    // P13 扩容字段(曲线/HSL 不入用户预设,应用走 setParams 全字段覆盖归零)。
+    o.insert(QStringLiteral("whites"), p.whites);
+    o.insert(QStringLiteral("blacks"), p.blacks);
+    o.insert(QStringLiteral("clarity"), p.clarity);
+    o.insert(QStringLiteral("vibrance"), p.vibrance);
+    o.insert(QStringLiteral("sharpen"), p.sharpen);
+    o.insert(QStringLiteral("denoise"), p.denoise);
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
@@ -44,6 +55,12 @@ color_adjust::Params paramsFromJson(const QString& json) {
     p.tint        = o.value(QStringLiteral("tint")).toInt(0);
     p.shadows     = o.value(QStringLiteral("shadows")).toInt(0);
     p.highlights  = o.value(QStringLiteral("highlights")).toInt(0);
+    p.whites      = o.value(QStringLiteral("whites")).toInt(0);
+    p.blacks      = o.value(QStringLiteral("blacks")).toInt(0);
+    p.clarity     = o.value(QStringLiteral("clarity")).toInt(0);
+    p.vibrance    = o.value(QStringLiteral("vibrance")).toInt(0);
+    p.sharpen     = o.value(QStringLiteral("sharpen")).toInt(0);
+    p.denoise     = o.value(QStringLiteral("denoise")).toInt(0);
     return p;
 }
 
@@ -72,7 +89,155 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_tint        = addSlider(form, QStringLiteral("色调"),   QStringLiteral("caTint"),        -100, 100, 0);
     m_shadows     = addSlider(form, QStringLiteral("阴影"),   QStringLiteral("caShadows"),     -100, 100, 0);
     m_highlights  = addSlider(form, QStringLiteral("高光"),   QStringLiteral("caHighlights"),  -100, 100, 0);
+    m_whites      = addSlider(form, QStringLiteral("白色"),   QStringLiteral("caWhites"),      -100, 100, 0);
+    m_blacks      = addSlider(form, QStringLiteral("黑色"),   QStringLiteral("caBlacks"),      -100, 100, 0);
+    m_clarity     = addSlider(form, QStringLiteral("清晰度"), QStringLiteral("caClarity"),     -100, 100, 0);
+    m_vibrance    = addSlider(form, QStringLiteral("自然饱和度"), QStringLiteral("caVibrance"), -100, 100, 0);
+    m_sharpen     = addSlider(form, QStringLiteral("锐化"),   QStringLiteral("caSharpen"),        0, 100, 0);
+    m_denoise     = addSlider(form, QStringLiteral("降噪"),   QStringLiteral("caDenoise"),        0, 100, 0);
     layout->addLayout(form);
+
+    // ---- 白平衡:预设下拉 + 吸管取中性灰(点击预览) ----
+    auto* wbRow = new QHBoxLayout;
+    wbRow->addWidget(new QLabel(QStringLiteral("白平衡:"), this));
+    m_wbPresetBox = new QComboBox(this);
+    m_wbPresetBox->setObjectName(QStringLiteral("caWbPreset"));
+    m_wbPresetBox->addItem(QStringLiteral("自定义"));
+    for (const auto& wp : color_adjust::wbPresets())
+        m_wbPresetBox->addItem(wp.name);
+    connect(m_wbPresetBox, &QComboBox::currentTextChanged, this,
+            [this](const QString& name) {
+        for (const auto& wp : color_adjust::wbPresets()) {
+            if (wp.name == name) {
+                const QSignalBlocker bt(m_temperature), bi(m_tint);
+                m_temperature->setValue(wp.temp);
+                m_tint->setValue(wp.tint);
+                schedulePreview();
+                return;
+            }
+        }
+    });
+    m_wbPick = new QPushButton(QStringLiteral("吸管"), this);
+    m_wbPick->setObjectName(QStringLiteral("caWbPick"));
+    m_wbPick->setCheckable(true);
+    m_wbPick->setToolTip(QStringLiteral("点击预览中的中性灰区域取样"));
+    m_wbPick->setAutoDefault(false);
+    connect(m_wbPick, &QPushButton::toggled, this,
+            [this](bool on) { m_pickArmed = on; });
+    wbRow->addWidget(m_wbPresetBox, 1);
+    wbRow->addWidget(m_wbPick);
+    layout->addLayout(wbRow);
+
+    // ---- 色调曲线:通道段 + 编辑器 ----
+    auto* curveRow = new QHBoxLayout;
+    curveRow->addWidget(new QLabel(QStringLiteral("色调曲线:"), this));
+    const struct { QString text; QColor color; } kChannels[] = {
+        {QStringLiteral("RGB"), QColor(0xe8, 0xea, 0xee)},
+        {QStringLiteral("R"),   QColor(0xe8, 0x48, 0x3c)},
+        {QStringLiteral("G"),   QColor(0x36, 0xb3, 0x7e)},
+        {QStringLiteral("B"),   QColor(0x3b, 0x82, 0xf6)},
+    };
+    for (int i = 0; i < 4; ++i) {
+        auto* seg = new QPushButton(kChannels[i].text, this);
+        seg->setObjectName(QStringLiteral("caCurveChan%1").arg(i));
+        seg->setCheckable(true);
+        seg->setChecked(i == 0);
+        seg->setAutoDefault(false);
+        const QColor col = kChannels[i].color;
+        connect(seg, &QPushButton::clicked, this, [this, i, col]() {
+            m_curveChannel = i;
+            for (int k = 0; k < m_curveSeg.size(); ++k)
+                m_curveSeg[k]->setChecked(k == i);
+            m_curve->setCurveColor(col);
+            m_curve->setPoints(m_curves[size_t(i)]);
+        });
+        m_curveSeg.push_back(seg);
+        curveRow->addWidget(seg);
+    }
+    auto* curveReset = new QPushButton(QStringLiteral("重置曲线"), this);
+    curveReset->setObjectName(QStringLiteral("caCurveReset"));
+    curveReset->setAutoDefault(false);
+    curveRow->addStretch(1);
+    curveRow->addWidget(curveReset);
+    layout->addLayout(curveRow);
+    m_curve = new color_adjust::CurveEditor(this);
+    m_curve->setObjectName(QStringLiteral("caCurve"));
+    for (auto& c : m_curves) c = {QPointF(0, 0), QPointF(1, 1)};
+    connect(m_curve, &color_adjust::CurveEditor::curveChanged, this,
+            [this](const color_adjust::CurvePoints& pts) {
+        m_curves[size_t(m_curveChannel)] = pts;
+        schedulePreview();
+    });
+    connect(curveReset, &QPushButton::clicked, this,
+            [this]() { m_curve->reset(); });
+    layout->addWidget(m_curve);
+
+    // ---- HSL / 颜色:8 域 chips + 三滑杆 ----
+    auto* hslRow = new QHBoxLayout;
+    hslRow->addWidget(new QLabel(QStringLiteral("HSL:"), this));
+    const QColor kHslColors[8] = {
+        QColor(0xe8, 0x48, 0x3c), QColor(0xf2, 0xa9, 0x3b),
+        QColor(0xf2, 0xc3, 0x4a), QColor(0x36, 0xb3, 0x7e),
+        QColor(0x2e, 0xa8, 0xd8), QColor(0x3b, 0x82, 0xf6),
+        QColor(0x8b, 0x5c, 0xf6), QColor(0xd6, 0x49, 0x9b)};
+    for (int i = 0; i < 8; ++i) {
+        auto* chip = new QPushButton(this);
+        chip->setObjectName(QStringLiteral("caHsl%1").arg(i));
+        chip->setCheckable(true);
+        chip->setChecked(i == 0);
+        chip->setFixedSize(22, 22);
+        chip->setAutoDefault(false);
+        chip->setStyleSheet(QStringLiteral(
+            "QPushButton{background:%1;border-radius:11px;border:1px solid #666;}"
+            "QPushButton:checked{border:2px solid #d6499b;}")
+                                .arg(kHslColors[i].name()));
+        connect(chip, &QPushButton::clicked, this, [this, i]() {
+            m_hslIndex = i;
+            for (int k = 0; k < m_hslChips.size(); ++k)
+                m_hslChips[k]->setChecked(k == i);
+            const QSignalBlocker bh(m_hslHue), bs(m_hslSat), bl(m_hslLum);
+            m_hslHue->setValue(m_hslState[size_t(i)].hue);
+            m_hslSat->setValue(m_hslState[size_t(i)].saturation);
+            m_hslLum->setValue(m_hslState[size_t(i)].lightness);
+        });
+        m_hslChips.push_back(chip);
+        hslRow->addWidget(chip);
+    }
+    hslRow->addStretch(1);
+    layout->addLayout(hslRow);
+    auto* hslForm = new QFormLayout;
+    m_hslHue = addSlider(hslForm, QStringLiteral("色相"),
+                         QStringLiteral("caHslHue"), -100, 100, 0);
+    m_hslSat = addSlider(hslForm, QStringLiteral("饱和"),
+                         QStringLiteral("caHslSat"), -100, 100, 0);
+    m_hslLum = addSlider(hslForm, QStringLiteral("明度"),
+                         QStringLiteral("caHslLum"), -100, 100, 0);
+    const auto syncHsl = [this]() {
+        auto& st = m_hslState[size_t(m_hslIndex)];
+        st.hue = m_hslHue->value();
+        st.saturation = m_hslSat->value();
+        st.lightness = m_hslLum->value();
+    };
+    connect(m_hslHue, &QSlider::valueChanged, this, syncHsl);
+    connect(m_hslSat, &QSlider::valueChanged, this, syncHsl);
+    connect(m_hslLum, &QSlider::valueChanged, this, syncHsl);
+    layout->addLayout(hslForm);
+
+    // ---- 内置预设 chips(设计 8 项) ----
+    auto* chipsRow = new QHBoxLayout;
+    chipsRow->addWidget(new QLabel(QStringLiteral("内置预设:"), this));
+    const auto builtins = color_adjust::builtinPresets();
+    for (int i = 0; i < builtins.size(); ++i) {
+        auto* chip = new QPushButton(builtins[i].name, this);
+        chip->setObjectName(QStringLiteral("caPresetChip%1").arg(i));
+        chip->setAutoDefault(false);
+        connect(chip, &QPushButton::clicked, this, [this, i]() {
+            setParams(color_adjust::builtinPresets()[i].params);
+        });
+        chipsRow->addWidget(chip);
+    }
+    chipsRow->addStretch(1);
+    layout->addLayout(chipsRow);
 
     m_preview = new QLabel(this);
     m_preview->setObjectName(QStringLiteral("caPreview"));
@@ -84,6 +249,10 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_histogram = new HistogramWidget(this);
     m_histogram->setObjectName(QStringLiteral("caHistogram"));
     layout->addWidget(m_histogram);
+    m_clipReadout = new QLabel(QStringLiteral("无溢出"), this);
+    m_clipReadout->setObjectName(QStringLiteral("caClipReadout"));
+    layout->addWidget(m_clipReadout);
+    m_preview->installEventFilter(this);   // 白平衡吸管取样
 
     auto* presetRow = new QHBoxLayout;
     m_presets = new QComboBox(this);
@@ -122,19 +291,9 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     connect(resetBtn, &QPushButton::clicked, this, [this]() { resetAll(); });
     connect(applyPresetBtn, &QPushButton::clicked, this, [this]() {
         if (!m_read || m_presets->currentText().isEmpty()) return;
-        const color_adjust::Params p = paramsFromJson(m_read(m_presets->currentText()));
-        const QSignalBlocker b1(m_brightness), b2(m_contrast), b3(m_gamma),
-            b4(m_saturation), b5(m_temperature), b6(m_tint), b7(m_shadows),
-            b8(m_highlights);
-        m_brightness->setValue(p.brightness);
-        m_contrast->setValue(qRound(p.contrast * 100));
-        m_gamma->setValue(qRound(p.gamma * 100));
-        m_saturation->setValue(qRound(p.saturation * 100));
-        m_temperature->setValue(p.temperature);
-        m_tint->setValue(p.tint);
-        m_shadows->setValue(p.shadows);
-        m_highlights->setValue(p.highlights);
-        schedulePreview();
+        // setParams 全字段覆盖:新增字段生效,曲线/HSL 一并归位
+        // (Codex review 高级项:旧逐控件赋值会保留新增字段旧状态)。
+        setParams(paramsFromJson(m_read(m_presets->currentText())));
     });
     connect(savePresetBtn, &QPushButton::clicked, this, [this]() {
         if (!m_save) return;
@@ -174,21 +333,95 @@ color_adjust::Params ColorAdjustDialog::params() const {
     p.tint        = m_tint->value();
     p.shadows     = m_shadows->value();
     p.highlights  = m_highlights->value();
+    p.whites      = m_whites->value();
+    p.blacks      = m_blacks->value();
+    p.clarity     = m_clarity->value();
+    p.vibrance    = m_vibrance->value();
+    p.sharpen     = m_sharpen->value();
+    p.denoise     = m_denoise->value();
+    // 恒等曲线((0,0)-(1,1))不入参,保持 isIdentity 快速路径。
+    const auto nonTrivial = [](const color_adjust::CurvePoints& pts) {
+        return !(pts.size() == 2 && pts.first() == QPointF(0, 0)
+                 && pts.last() == QPointF(1, 1))
+               && !pts.isEmpty();
+    };
+    if (nonTrivial(m_curves[0])) p.curveRgb = m_curves[0];
+    if (nonTrivial(m_curves[1])) p.curveR = m_curves[1];
+    if (nonTrivial(m_curves[2])) p.curveG = m_curves[2];
+    if (nonTrivial(m_curves[3])) p.curveB = m_curves[3];
+    p.hsl = m_hslState;
     return p;
 }
 
-void ColorAdjustDialog::resetAll() {
+void ColorAdjustDialog::setParams(const color_adjust::Params& p) {
     const QSignalBlocker b1(m_brightness), b2(m_contrast), b3(m_gamma),
-        b4(m_saturation), b5(m_temperature), b6(m_tint), b7(m_shadows), b8(m_highlights);
-    m_brightness->setValue(0);
-    m_contrast->setValue(100);
-    m_gamma->setValue(100);
-    m_saturation->setValue(100);
-    m_temperature->setValue(0);
-    m_tint->setValue(0);
-    m_shadows->setValue(0);
-    m_highlights->setValue(0);
+        b4(m_saturation), b5(m_temperature), b6(m_tint), b7(m_shadows),
+        b8(m_highlights), b9(m_whites), b10(m_blacks), b11(m_clarity),
+        b12(m_vibrance), b13(m_sharpen), b14(m_denoise);
+    m_brightness->setValue(p.brightness);
+    m_contrast->setValue(qRound(p.contrast * 100));
+    m_gamma->setValue(qRound(p.gamma * 100));
+    m_saturation->setValue(qRound(p.saturation * 100));
+    m_temperature->setValue(p.temperature);
+    m_tint->setValue(p.tint);
+    m_shadows->setValue(p.shadows);
+    m_highlights->setValue(p.highlights);
+    m_whites->setValue(p.whites);
+    m_blacks->setValue(p.blacks);
+    m_clarity->setValue(p.clarity);
+    m_vibrance->setValue(p.vibrance);
+    m_sharpen->setValue(p.sharpen);
+    m_denoise->setValue(p.denoise);
+    m_hslState = p.hsl;
+    {
+        const QSignalBlocker bh(m_hslHue), bs(m_hslSat), bl(m_hslLum);
+        m_hslHue->setValue(m_hslState[size_t(m_hslIndex)].hue);
+        m_hslSat->setValue(m_hslState[size_t(m_hslIndex)].saturation);
+        m_hslLum->setValue(m_hslState[size_t(m_hslIndex)].lightness);
+    }
+    m_curves[0] = p.curveRgb.isEmpty()
+        ? color_adjust::CurvePoints{QPointF(0, 0), QPointF(1, 1)} : p.curveRgb;
+    m_curves[1] = p.curveR.isEmpty()
+        ? color_adjust::CurvePoints{QPointF(0, 0), QPointF(1, 1)} : p.curveR;
+    m_curves[2] = p.curveG.isEmpty()
+        ? color_adjust::CurvePoints{QPointF(0, 0), QPointF(1, 1)} : p.curveG;
+    m_curves[3] = p.curveB.isEmpty()
+        ? color_adjust::CurvePoints{QPointF(0, 0), QPointF(1, 1)} : p.curveB;
+    if (m_curve) m_curve->setPoints(m_curves[size_t(m_curveChannel)]);
     schedulePreview();
+}
+
+bool ColorAdjustDialog::eventFilter(QObject* watched, QEvent* event) {
+    // 白平衡吸管:点击预览取样 → 反推色温/色调补偿。
+    if (watched == m_preview && m_pickArmed
+        && event->type() == QEvent::MouseButtonPress) {
+        auto* me = static_cast<QMouseEvent*>(event);
+        const QPixmap pm = m_preview->pixmap();
+        if (!pm.isNull()) {
+            const QImage img = pm.toImage();
+            // 预览居中显示:映射点击点到图像坐标。
+            const int offX = (m_preview->width() - img.width()) / 2;
+            const int offY = (m_preview->height() - img.height()) / 2;
+            const int px = int(me->position().x()) - offX;
+            const int py = int(me->position().y()) - offY;
+            if (px >= 0 && py >= 0 && px < img.width() && py < img.height()) {
+                int t = 0, ti = 0;
+                color_adjust::neutralizeFromSample(img.pixelColor(px, py), &t, &ti);
+                const QSignalBlocker bt(m_temperature), bi(m_tint);
+                m_temperature->setValue(t);
+                m_tint->setValue(ti);
+                m_pickArmed = false;
+                m_wbPick->setChecked(false);
+                schedulePreview();
+            }
+        }
+        return true;
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void ColorAdjustDialog::resetAll() {
+    setParams(color_adjust::Params{});   // 全字段中性(含曲线/HSL)
 }
 
 void ColorAdjustDialog::schedulePreview() {
@@ -201,6 +434,30 @@ void ColorAdjustDialog::updatePreview() {
     if (!shown.isNull()) {
         m_preview->setPixmap(QPixmap::fromImage(shown));
         if (m_histogram) m_histogram->setImage(shown);   // 直方图随调色实时刷新
+        if (m_clipReadout) {
+            // 溢出读数:高光(>=254)/暗部(<=1) 像素占比超 0.5% 视为溢出。
+            qint64 hi = 0, lo = 0, n = 0;
+            for (int y = 0; y < shown.height(); ++y) {
+                const QRgb* row = reinterpret_cast<const QRgb*>(shown.constScanLine(y));
+                for (int x = 0; x < shown.width(); ++x) {
+                    const int mx = qMax(qRed(row[x]), qMax(qGreen(row[x]), qBlue(row[x])));
+                    const int mn = qMin(qRed(row[x]), qMin(qGreen(row[x]), qBlue(row[x])));
+                    if (mx >= 254) ++hi;
+                    if (mn <= 1) ++lo;
+                    ++n;
+                }
+            }
+            const bool clipHi = n > 0 && double(hi) / double(n) > 0.005;
+            const bool clipLo = n > 0 && double(lo) / double(n) > 0.005;
+            if (!clipHi && !clipLo)
+                m_clipReadout->setText(QStringLiteral("无溢出"));
+            else if (clipHi && clipLo)
+                m_clipReadout->setText(QStringLiteral("高光/暗部溢出"));
+            else if (clipHi)
+                m_clipReadout->setText(QStringLiteral("高光溢出"));
+            else
+                m_clipReadout->setText(QStringLiteral("暗部溢出"));
+        }
     }
 }
 
