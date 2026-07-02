@@ -10,10 +10,13 @@
 
 #include <QtTest>
 #include <QApplication>
+#include <QColor>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QWidget>
 
@@ -51,6 +54,7 @@ private slots:
     void unknownPluginCommandStaysTopLevel();
     void unregisterRemovesMenuActionAndReregisterNoDup();
     void fullScreenTogglesFloatingBar();
+    void floatToolbarFollowsDocAndFullscreen();
 };
 
 void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
@@ -296,6 +300,65 @@ void MainWindowChromeTest::fullScreenTogglesFloatingBar() {
     QTRY_VERIFY_WITH_TIMEOUT(!window.isFullScreen(), 3000);
     QTRY_VERIFY_WITH_TIMEOUT(!fsBar->isVisible(), 3000);
     QVERIFY(window.menuBar()->isVisible());
+}
+
+void MainWindowChromeTest::floatToolbarFollowsDocAndFullscreen() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString img = tmp.filePath(QStringLiteral("ft.png"));
+    {
+        QImage px(64, 48, QImage::Format_RGB32);
+        px.fill(QColor(90, 140, 200));
+        QVERIFY(px.save(img, "PNG"));
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome12"));
+    // 该用例结尾会把开关写成 false 持久化;开头显式复位,避免跨次自污染。
+    cfg.set(QStringLiteral("ui/floatToolbar/visible"), true);
+    cfg.set(QStringLiteral("ui/floatToolbar/relX"), -1.0);
+    cfg.set(QStringLiteral("ui/floatToolbar/relY"), -1.0);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* bar = window.findChild<QWidget*>(QStringLiteral("floatToolbar"));
+    QVERIFY(bar);
+    QVERIFY2(!bar->isVisible(), "无图时悬浮工具栏应隐藏(画布让给状态页)");
+
+    window.openImage(img);                       // 开图 → 亮相,默认贴左缘
+    QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), 3000);
+    QVERIFY2(bar->x() < window.width() / 4, "默认位应贴画布左缘");
+
+    // 离屏视觉核对:设 JANUS_SNAP_DIR 时存窗口态浮条帧。
+    if (const QByteArray snapDir = qgetenv("JANUS_SNAP_DIR"); !snapDir.isEmpty()) {
+        QTest::qWait(200);
+        window.grab().save(QString::fromLocal8Bit(snapDir)
+                           + QStringLiteral("/floattoolbar_offscreen.png"));
+    }
+
+    auto* full = window.findChild<QToolButton*>(QStringLiteral("qbFull"));
+    QVERIFY(full);
+    full->click();                               // 进全屏 → 与 fs-bar 互斥
+    QTRY_VERIFY_WITH_TIMEOUT(window.isFullScreen(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 3000);
+    full->click();                               // 退出 → 恢复
+    QTRY_VERIFY_WITH_TIMEOUT(!window.isFullScreen(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), 3000);
+
+    // 视图菜单开关:取消勾选 → 隐藏并持久化。
+    QMenu* view = findMenuByTitle(window.menuBar(), QStringLiteral("视图"));
+    QVERIFY(view);
+    QAction* toggle = nullptr;
+    for (QAction* a : view->actions())
+        if (a->text().contains(QStringLiteral("悬浮工具栏"))) { toggle = a; break; }
+    QVERIFY(toggle);
+    QVERIFY(toggle->isCheckable() && toggle->isChecked());
+    toggle->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 3000);
+    QCOMPARE(cfg.get(QStringLiteral("ui/floatToolbar/visible"), true).toBool(), false);
 }
 
 QTEST_MAIN(MainWindowChromeTest)

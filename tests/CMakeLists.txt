@@ -1062,6 +1062,20 @@ add_test(NAME IconRepository COMMAND tIconRepository)
 set_tests_properties(IconRepository PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 窗口悬浮工具栏:直接编译源文件,断言按钮/信号/拖拽钳制/复位/比例记忆/自适应(offscreen)。
+add_executable(tFloatToolbar
+    FloatToolbarTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FloatToolbar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FloatToolbar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+)
+target_include_directories(tFloatToolbar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tFloatToolbar PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME FloatToolbar COMMAND tFloatToolbar)
+set_tests_properties(FloatToolbar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 全屏悬浮控制条:直接编译源文件,断言按钮/图标/页码/信号/自适应(offscreen)。
 add_executable(tFullScreenBar
     FullScreenBarTest.cpp

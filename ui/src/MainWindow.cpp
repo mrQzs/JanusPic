@@ -28,6 +28,7 @@
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
 #include "CommandPalette.h"
+#include "FloatToolbar.h"
 #include "FullScreenBar.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
@@ -335,6 +336,42 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_fsBar, &FullScreenBar::infoRequested,   this,
             [this] { openInfoManager(0); });
     connect(m_fsBar, &FullScreenBar::exitRequested,   this, &MainWindow::onActionFullScreen);
+
+    // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
+    // 与全屏 fs-bar 互斥;有图且非全屏才显示(refreshFloatToolbar 集中判定)。
+    m_floatBar = new FloatToolbar(m_view->viewport());
+    m_floatBar->hide();
+    connect(m_floatBar, &FloatToolbar::fitRequested,    this,
+            [this] { if (m_view) m_view->fitToWindow(); });
+    connect(m_floatBar, &FloatToolbar::actualRequested, this,
+            [this] { if (m_view) m_view->actualSize(); });
+    connect(m_floatBar, &FloatToolbar::zoomInRequested,  this,
+            [this] { if (m_view) m_view->zoomIn(); });
+    connect(m_floatBar, &FloatToolbar::zoomOutRequested, this,
+            [this] { if (m_view) m_view->zoomOut(); });
+    connect(m_floatBar, &FloatToolbar::rotateLeftRequested,  this,
+            [this] { if (m_view) m_view->rotateLeft(); });
+    connect(m_floatBar, &FloatToolbar::rotateRightRequested, this,
+            [this] { if (m_view) m_view->rotateRight(); });
+    connect(m_floatBar, &FloatToolbar::infoRequested,   this,
+            [this] { openInfoManager(0); });
+    connect(m_floatBar, &FloatToolbar::fullscreenRequested, this,
+            &MainWindow::onActionFullScreen);
+    // 位置记忆:相对画布比例持久化;-1 表示默认位(左缘垂直居中)。
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
+        const double rx = cfg->get(QStringLiteral("ui/floatToolbar/relX"), -1.0).toDouble();
+        const double ry = cfg->get(QStringLiteral("ui/floatToolbar/relY"), -1.0).toDouble();
+        if (rx >= 0 && ry >= 0) m_floatBar->setRelativePos(QPointF(rx, ry));
+    }
+    connect(m_floatBar, &FloatToolbar::placementChanged, this, [this] {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        if (!cfg || !m_floatBar) return;
+        // 复位后 relativePos() 为 (-1,-1):哨兵语义与上方读入端的 -1=默认约定配对。
+        const QPointF rel = m_floatBar->relativePos();
+        cfg->set(QStringLiteral("ui/floatToolbar/relX"), rel.x());
+        cfg->set(QStringLiteral("ui/floatToolbar/relY"), rel.y());
+    });
+    retintFloatToolbar();
 
     // 看图态状态覆盖层（欢迎/加载/错误），覆盖画布视口。
     m_stateView = new StateView(m_ctx, m_view->viewport());
@@ -756,6 +793,20 @@ void MainWindow::buildMenus() {
         addAction(toggleThumb);
     }
 
+    // 窗口悬浮工具栏开关:默认开,持久化;显隐还叠加「有图 && 非全屏」条件。
+    m_floatBarAct = m_viewMenu->addAction(QStringLiteral("悬浮工具栏(&B)"));
+    m_floatBarAct->setCheckable(true);
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        m_floatBarAct->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/floatToolbar/visible"), true).toBool());
+    }
+    connect(m_floatBarAct, &QAction::toggled, this, [this](bool on) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/floatToolbar/visible"), on);
+        refreshFloatToolbar();
+    });
+
     // 缩略图大小（P03）：四档预设，运行时生效并持久化
     auto* thumbSizeMenu = m_viewMenu->addMenu(QStringLiteral("缩略图大小(&Z)"));
     for (auto [px, label] : {std::pair{48, "小 (48px)"}, {96, "中 (96px)"},
@@ -890,12 +941,49 @@ void MainWindow::retintQuickBar() {
         it.key()->setIcon(IconRepository::icon(it.value(), c, 18));
 }
 
+void MainWindow::retintFloatToolbar() {
+    if (!m_floatBar) return;
+    using janus::plugin::ThemeToken;
+    janus::plugin::IThemeService* ts =
+        (m_ctx && m_ctx->services())
+            ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    FloatToolbar::Theme t;
+    if (ts) {
+        t.surface   = ts->color(ThemeToken::SurfaceRaised);
+        t.hairline  = ts->color(ThemeToken::Hairline);
+        t.icon      = ts->color(ThemeToken::TextMuted);
+        t.iconHover = ts->color(ThemeToken::Text);
+        t.hoverBg   = ts->color(ThemeToken::SurfaceHover);
+    } else {   // 无主题服务(测试等):调色板近似
+        t.surface   = palette().color(QPalette::Base);
+        t.hairline  = palette().color(QPalette::Mid);
+        t.icon      = palette().color(QPalette::WindowText);
+        t.iconHover = palette().color(QPalette::Text);
+        t.hoverBg   = palette().color(QPalette::Midlight);
+    }
+    m_floatBar->retint(t);
+}
+
+void MainWindow::refreshFloatToolbar() {
+    if (!m_floatBar) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const bool on = m_floatBarAct && m_floatBarAct->isChecked()
+                    && doc && doc->isOpen() && !isFullScreen();
+    if (on) m_floatBar->relayout();
+    m_floatBar->setVisible(on);
+    if (on) m_floatBar->raise();
+}
+
 void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
-    if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)
-        retintQuickBar();   // 主题切换重渲图标(随 TextMuted 令牌)
-    else if (e->type() == QEvent::WindowStateChange && m_winControls)
-        m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
+    if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange) {
+        retintQuickBar();        // 主题切换重渲图标(随 TextMuted 令牌)
+        retintFloatToolbar();    // 悬浮工具栏随主题令牌换肤
+    }
+    else if (e->type() == QEvent::WindowStateChange) {
+        if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
+        refreshFloatToolbar();   // 系统级全屏还原(非 F11 路径)也保持显隐一致
+    }
 }
 
 void MainWindow::setupFramelessWindow() {
@@ -1294,6 +1382,7 @@ void MainWindow::onActionFullScreen() {
             for (auto* a : anims) a->stop();   // 停在途淡入(finished 会卸 effect)
             m_fsBar->hide();
         }
+        refreshFloatToolbar();   // 退出全屏:按条件恢复窗口悬浮工具栏
     } else {
         menuBar()->hide();
         statusBar()->hide();
@@ -1301,6 +1390,7 @@ void MainWindow::onActionFullScreen() {
         m_dockBeforeFs = m_thumbDock && m_thumbDock->isVisible();
         if (m_thumbDock) m_thumbDock->hide();
         showFullScreen();
+        refreshFloatToolbar();   // 进入全屏:窗口悬浮工具栏让位 fs-bar(互斥)
         if (m_fsBar) {
             // 快速连按 F11 的重入:先停上一轮在途动画(其 finished 卸旧 effect),
             // 再起新一轮,避免旧收尾把新 effect 拔掉造成淡入突变。
@@ -1983,6 +2073,7 @@ void MainWindow::updateStatus() {
         statusBar()->showMessage(QStringLiteral("就绪"));
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%
         if (m_fsBar) m_fsBar->setCount(0, 0);
+        refreshFloatToolbar();   // 无图:悬浮工具栏隐藏(画布让给状态页)
         return;
     }
     const QImage img = doc->currentImage();
@@ -1992,6 +2083,7 @@ void MainWindow::updateStatus() {
     const int cnt = nav ? nav->count() : 0;
     const int total = nav ? nav->unfilteredCount() : 0;
     if (m_fsBar) m_fsBar->setCount(idx + 1, cnt);   // 全屏悬浮条页码同步
+    refreshFloatToolbar();                          // 有图:按条件亮相悬浮工具栏
     const QString countText = (total > cnt)
         ? QStringLiteral("%1/%2").arg(cnt).arg(total)
         : QString::number(cnt);
@@ -2129,6 +2221,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_fsBar && m_fsBar->isVisible() && watched == m_view->viewport()
         && event->type() == QEvent::Resize)
         m_fsBar->relayout();   // 全屏分辨率/旋转变化时保持贴底居中
+    if (m_floatBar && m_floatBar->isVisible() && watched == m_view->viewport()
+        && event->type() == QEvent::Resize)
+        m_floatBar->relayout();   // 画布尺寸变化按比例位置重排
     return QMainWindow::eventFilter(watched, event);
 }
 

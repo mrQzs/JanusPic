@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 窗口悬浮工具栏(竖向 · 可拖拽)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+/* ============================================================
+   窗口态悬浮工具栏 .float-tools — 竖向 · 可拖拽 · 默认贴画布左缘
+   与 .an-tools(标注浮条)同基因:surface 主题化浮层(非 HUD 深底,
+   随明暗主题);与 .fs-bar 互斥出现(fs-bar 属全屏态)。
+   z 层级:--z-toolbar-float(120,与 fs-bar 共享:两者不同态互斥)。
+   ============================================================ */
+.float-tools {
+  position: absolute; left: 18px; top: 50%; transform: translateY(-50%);
+  z-index: var(--z-toolbar-float);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 5px 6px 6px;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  user-select: none;
+}
+/* 拖拽把手:6 点阵。整条可拖,把手是可供性提示;双击复位默认位。 */
+.ft-grip {
+  width: 38px; height: 14px; display: grid; place-items: center;
+  cursor: grab; color: var(--text-faint); border-radius: var(--radius-xs);
+}
+.ft-grip:active { cursor: grabbing; }
+.ft-grip:hover { color: var(--text-muted); background: var(--surface-hover); }
+.ft-grip svg { width: 14px; height: 8px; }
+/* 工具钮:38×38(同 .an-tools),图标 19px,主题色 text-muted → hover text。 */
+.ft-btn {
+  width: 38px; height: 38px; display: grid; place-items: center;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-muted); position: relative;
+}
+.ft-btn .i { width: 19px; height: 19px; }
+.ft-btn:hover { background: var(--surface-hover); color: var(--text); }
+.ft-btn:active { background: var(--accent-soft); color: var(--accent); }
+/* 快捷键气泡:右侧弹出(同 .an-tools .tip)。 */
+.ft-btn .tip {
+  position: absolute; left: calc(100% + 10px); top: 50%;
+  transform: translateY(-50%) scale(.96); white-space: nowrap;
+  background: var(--hud-bg); color: var(--hud-text); font-size: var(--text-sm);
+  padding: 5px 10px; border-radius: var(--radius-sm);
+  opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s;
+  z-index: 60;
+}
+.ft-btn .tip b { color: oklch(0.8 0.06 220); font-family: var(--font-mono);
+  margin-left: 7px; font-weight: var(--weight-medium); }
+.ft-btn:hover .tip { opacity: 1; transform: translateY(-50%) scale(1); }
+.ft-sep { height: 1px; width: 24px; margin: 3px auto; background: var(--hairline); }
+
+/* ---- 本页演示布景(非交付样式) ---- */
+.demo-stage { position: relative; height: 560px; background: var(--stage);
+  border: 1px solid var(--hairline); border-radius: var(--radius-md); overflow: hidden; }
+.demo-photo { position: absolute; inset: 0; margin: auto; width: 56%; height: 68%;
+  background: linear-gradient(135deg, oklch(0.55 0.10 250), oklch(0.35 0.06 280));
+  border-radius: 4px; box-shadow: var(--shadow-3); display: grid; place-items: center;
+  color: oklch(0.9 0.01 250); font-size: var(--text-sm); }
+.spec { max-width: 980px; margin: 26px auto; padding: 0 20px; }
+.spec h1 { font-size: var(--text-xl); margin: 18px 0 6px; }
+.spec h2 { font-size: var(--text-lg); margin: 22px 0 8px; }
+.spec p, .spec li { color: var(--text-muted); line-height: var(--leading-normal); }
+.spec table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); }
+.spec td, .spec th { border: 1px solid var(--hairline); padding: 7px 10px; text-align: left; }
+.spec th { background: var(--surface-sunken); color: var(--text); }
+.theme-toggle { position: fixed; right: 18px; top: 14px; z-index: 999; }
+</style>
+</head>
+<body>
+<script src="icons.js"></script>
+
+<div class="spec">
+  <h1>窗口悬浮工具栏 <span style="color:var(--text-faint);font-weight:400">· 竖向 · 可拖拽 · 默认贴画布左缘</span></h1>
+  <p>窗口态画布上的就近操作条,与全屏 <code>.fs-bar</code> 互斥(进全屏时隐藏,由 fs-bar 接管)。
+     视觉基因取自标注浮条 <code>.an-tools</code>:主题化 surface 浮层,随明暗主题;区别于 HUD 深底(那是全屏/放映专用)。</p>
+
+  <button class="iconbtn theme-toggle" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme==='dark'?'light':'dark'" title="切换明暗预览">
+    <svg class="i"><use href="#i-moon"></use></svg>
+  </button>
+
+  <div class="demo-stage">
+    <div class="demo-photo">［ 画布 · 示例图像 ］</div>
+
+    <!-- ===== 交付组件:.float-tools ===== -->
+    <div class="float-tools" id="ft">
+      <div class="ft-grip" title="拖拽移动 · 双击复位">
+        <svg viewBox="0 0 14 8" fill="currentColor">
+          <circle cx="2" cy="2" r="1.15"/><circle cx="7" cy="2" r="1.15"/><circle cx="12" cy="2" r="1.15"/>
+          <circle cx="2" cy="6" r="1.15"/><circle cx="7" cy="6" r="1.15"/><circle cx="12" cy="6" r="1.15"/>
+        </svg>
+      </div>
+      <div class="ft-sep"></div>
+      <button class="ft-btn"><svg class="i"><use href="#i-fit"></use></svg><span class="tip">适应窗口<b>Ctrl+0</b></span></button>
+      <button class="ft-btn"><svg class="i"><use href="#i-actual"></use></svg><span class="tip">实际大小<b>Ctrl+1</b></span></button>
+      <button class="ft-btn"><svg class="i"><use href="#i-zoom-in"></use></svg><span class="tip">放大<b>Ctrl +</b></span></button>
+      <button class="ft-btn"><svg class="i"><use href="#i-zoom-out"></use></svg><span class="tip">缩小<b>Ctrl −</b></span></button>
+      <div class="ft-sep"></div>
+      <button class="ft-btn"><svg class="i"><use href="#i-rotate-ccw"></use></svg><span class="tip">向左旋转<b>Ctrl+L</b></span></button>
+      <button class="ft-btn"><svg class="i"><use href="#i-rotate-cw"></use></svg><span class="tip">向右旋转<b>Ctrl+R</b></span></button>
+      <div class="ft-sep"></div>
+      <button class="ft-btn"><svg class="i"><use href="#i-info"></use></svg><span class="tip">图像信息<b>Alt+Enter</b></span></button>
+      <button class="ft-btn"><svg class="i"><use href="#i-fullscreen"></use></svg><span class="tip">全屏<b>F11</b></span></button>
+    </div>
+  </div>
+
+  <h2>规格</h2>
+  <table>
+    <tr><th>项</th><th>值</th><th>说明</th></tr>
+    <tr><td>方向 / 结构</td><td>竖向:把手 + 8 钮 + 2 分隔</td><td>看图组(适应/实际/放大/缩小)· 旋转组 · 信息/全屏组</td></tr>
+    <tr><td>默认位置</td><td>画布左缘 18px,垂直居中</td><td>与 .an-tools 同锚点;随画布(非窗口)定位</td></tr>
+    <tr><td>拖拽</td><td>整条可拖,把手为可供性;限制在画布内</td><td>释放后记忆位置(相对画布比例持久化);<b>双击把手复位默认位</b></td></tr>
+    <tr><td>底 / 边 / 影</td><td>surface-raised · 1px hairline · shadow-3</td><td>主题化,跟随明暗;圆角 radius-lg(14px)</td></tr>
+    <tr><td>按钮</td><td>38×38,图标 19px</td><td>色 text-muted → hover text+surface-hover → active accent-soft</td></tr>
+    <tr><td>气泡</td><td>右弹 HUD 深底,含快捷键</td><td>拖到右半区时左弹(避出画布)</td></tr>
+    <tr><td>z 层级</td><td>--z-toolbar-float(120)</td><td>与 fs-bar 共享层级:两者分属窗口/全屏态,互斥出现</td></tr>
+    <tr><td>显隐</td><td>视图菜单「悬浮工具栏」勾选,默认开</td><td>状态持久化;全屏时自动隐藏,退出全屏还原</td></tr>
+    <tr><td>自适应</td><td>全部尺寸按字高派生</td><td>38≈2.3×字高、图标≈1.15×、间距按比例;4K 不失衡</td></tr>
+  </table>
+
+  <h2>行为细则</h2>
+  <ul>
+    <li>拖拽中条体轻微升影(shadow-overlay),释放落回 shadow-3;不吸附、不越出画布可视区(至少留 8px)。</li>
+    <li>画布 resize 时按记忆的比例位置重排;比例位置超界时钳制回界内。</li>
+    <li>与鸟瞰(20)/HUD(30)/取色(40)/放大镜(60)可同屏:工具栏 120 恒在其上;与它们几何重叠时用户可拖开。</li>
+    <li>无图(欢迎/加载态)时隐藏——操作对象不存在,画布让给状态页。</li>
+  </ul>
+</div>
+
+<script>
+/* 预览页演示:拖拽 + 双击复位(交付实现以 Qt 为准) */
+(function(){
+  const ft = document.getElementById('ft'), stage = ft.parentElement;
+  let sx=0, sy=0, ox=0, oy=0, drag=false;
+  ft.addEventListener('pointerdown', e => {
+    if (e.target.closest('.ft-btn')) return;
+    drag = true; ft.setPointerCapture(e.pointerId);
+    const r = ft.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    ft.style.transform = 'none'; ft.style.left = (r.left - s.left) + 'px'; ft.style.top = (r.top - s.top) + 'px';
+    sx = e.clientX; sy = e.clientY; ox = r.left - s.left; oy = r.top - s.top;
+  });
+  ft.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const s = stage.getBoundingClientRect();
+    const nx = Math.min(Math.max(8, ox + e.clientX - sx), s.width - ft.offsetWidth - 8);
+    const ny = Math.min(Math.max(8, oy + e.clientY - sy), s.height - ft.offsetHeight - 8);
+    ft.style.left = nx + 'px'; ft.style.top = ny + 'px';
+  });
+  ft.addEventListener('pointerup', () => drag = false);
+  ft.querySelector('.ft-grip').addEventListener('dblclick', () => {
+    ft.style.left = '18px'; ft.style.top = '50%'; ft.style.transform = 'translateY(-50%)';
+  });
+})();
+</script>
+</body>
+</html>

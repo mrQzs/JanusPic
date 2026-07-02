@@ -22,6 +22,8 @@ set(_sources
     src/WindowControls.h
     src/FullScreenBar.cpp
     src/FullScreenBar.h
+    src/FloatToolbar.cpp
+    src/FloatToolbar.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp
