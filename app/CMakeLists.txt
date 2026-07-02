@@ -1,6 +1,13 @@
 qt_add_executable(JanusPic
     src/main.cpp
+    resources/JanusPic.qrc
 )
+
+# exe 图标(资源管理器/任务栏/快捷方式):多尺寸 ICO 经 .rc 编入。
+# 同一 ICO 也经 qrc 供 setWindowIcon,窗口图标与 exe 图标逐帧一致。
+if(WIN32)
+    target_sources(JanusPic PRIVATE resources/JanusPic.rc)
+endif()
 
 set_target_properties(JanusPic PROPERTIES
     WIN32_EXECUTABLE TRUE

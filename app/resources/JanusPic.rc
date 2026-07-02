@@ -1,0 +1,3 @@
+// JanusPic Windows 资源:exe 图标(资源管理器/任务栏/快捷方式)。
+// 多尺寸 ICO 由 Logo/Logo.png 预处理生成(白底转透明,16~256px 七帧)。
+IDI_ICON1 ICON "JanusPic.ico"

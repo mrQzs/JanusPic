@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QIcon>
 #include <QStandardPaths>
 #include <QString>
 
@@ -25,6 +26,8 @@ int main(int argc, char** argv) {
     QCoreApplication::setOrganizationDomain(QStringLiteral("janus.local"));
     QCoreApplication::setApplicationName(QStringLiteral("JanusPic"));
     QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+    // 任务栏/Alt-Tab 图标:多尺寸 ICO(与 exe 资源图标同源,见 JanusPic.rc)
+    app.setWindowIcon(QIcon(QStringLiteral(":/app/JanusPic.ico")));
 
     janus::base::ConfigStore config(QStringLiteral("JanusPic"),
                                     QStringLiteral("JanusPic"));
