@@ -88,7 +88,8 @@ public slots:
 signals:
     void zoomChanged(qreal factor);
     // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）
-    void colorHovered(QColor color, QPoint imagePos);
+    // viewPos:产生事件的视口坐标(取色浮层定位用;旧双参槽仍可连接)。
+    void colorHovered(QColor color, QPoint imagePos, QPoint viewPos = QPoint());
     // 鼠标左键点击时发出（取色模式激活时）
     void colorPicked(QColor color, QPoint imagePos);
     // P11：裁剪圈选完成（源图像素坐标，已钳制到图内）/ 取消

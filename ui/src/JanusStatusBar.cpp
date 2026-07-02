@@ -22,6 +22,12 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     setObjectName(QStringLiteral("janusStatusBar"));
     setSizeGripEnabled(false);
 
+    // 左侧常驻:「相机 · 日期」组(设计主界面稿,空则隐藏)。
+    m_camera = new QLabel(this);
+    m_camera->setObjectName(QStringLiteral("sbCamera"));
+    m_camera->hide();
+    addWidget(m_camera);
+
     // 右侧常驻分组(addPermanentWidget 靠右,按添加顺序排列)。
     m_zoom = new QLabel(this);
     m_zoom->setObjectName(QStringLiteral("sbZoom"));
@@ -95,6 +101,12 @@ void JanusStatusBar::changeEvent(QEvent* e) {
         if (m_mono) m_mono->setFont(monoFont(font()));
         relayoutSwatch();
     }
+}
+
+void JanusStatusBar::setCameraInfo(const QString& text) {
+    if (!m_camera) return;
+    m_camera->setText(text);
+    m_camera->setVisible(!text.isEmpty());
 }
 
 }  // namespace janus::ui

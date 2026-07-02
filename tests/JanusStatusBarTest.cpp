@@ -3,6 +3,7 @@
 
 #include "JanusStatusBar.h"
 
+#include <QLabel>
 #include <QtTest>
 
 using janus::ui::JanusStatusBar;
@@ -16,6 +17,19 @@ private slots:
     void zoomPercentText();
     void clearZoomBlanksLabel();
     void swatchSideAdaptsToFont();
+
+    // 「相机 · 日期」常驻组:空隐藏,非空显示。
+    void cameraInfoGroupVisibility() {
+        janus::ui::JanusStatusBar bar;
+        auto* cam = bar.findChild<QLabel*>(QStringLiteral("sbCamera"));
+        QVERIFY(cam);
+        QVERIFY(!cam->isVisibleTo(&bar));               // 初始隐藏
+        bar.setCameraInfo(QStringLiteral("X-T5 · 2024-06-01"));
+        QVERIFY(cam->isVisibleTo(&bar));
+        QCOMPARE(cam->text(), QStringLiteral("X-T5 · 2024-06-01"));
+        bar.setCameraInfo(QString());
+        QVERIFY(!cam->isVisibleTo(&bar));
+    }
 };
 
 void JanusStatusBarTest::readoutFormatsText() {

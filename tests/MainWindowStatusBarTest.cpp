@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFrame>
 #include <QImage>
+#include <QGraphicsView>
 #include <QLabel>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -39,6 +40,49 @@ private slots:
     void zoomPercentPopulatedAfterOpen();
     void zoomClearedOnDocumentClose();
     void zoomClearedOnDecodeError();
+
+    // P05 取色画布浮层:悬停显示(含 HSL 行),取色复制后隐藏。
+    void pickReadoutOverlayShowsAndHides() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QImage img(24, 24, QImage::Format_RGB32);
+        img.fill(QColor(200, 40, 40));
+        const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("r.png"));
+        QVERIFY(img.save(path, "PNG"));
+
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("PickReadout"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        janus::ui::MainWindow w(&ctx);
+        w.resize(800, 600);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(ctx.document()->open(path));
+        // ImageView 为 ui/src 私有类型:经基类指针+元系统发信号驱动。
+        auto* view = w.findChild<QGraphicsView*>();
+        QVERIFY(view);
+        auto* overlay = w.findChild<QLabel*>(QStringLiteral("pickReadout"));
+        QVERIFY(overlay);
+        QVERIFY(!overlay->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(
+            view, "colorHovered", Qt::DirectConnection,
+            Q_ARG(QColor, QColor(200, 40, 40)), Q_ARG(QPoint, QPoint(3, 5)),
+            Q_ARG(QPoint, QPoint(700, 500))));   // 右下角:触发翻转+夹取
+        QVERIFY(overlay->isVisible());
+        QVERIFY(overlay->text().contains(QStringLiteral("HSL")));
+        QVERIFY(overlay->text().contains(QStringLiteral("3, 5")));
+        // 位置不越界(Codex review:翻转后双向 qBound)。
+        QVERIFY(overlay->pos().x() >= 0);
+        QVERIFY(overlay->pos().y() >= 0);
+        QVERIFY(overlay->pos().x() + overlay->width()
+                <= view->viewport()->width());
+        QVERIFY(overlay->pos().y() + overlay->height()
+                <= view->viewport()->height());
+        QVERIFY(QMetaObject::invokeMethod(
+            view, "colorPicked", Qt::DirectConnection,
+            Q_ARG(QColor, QColor(200, 40, 40)), Q_ARG(QPoint, QPoint(3, 5))));
+        QVERIFY(!overlay->isVisible());
+    }
 };
 
 void MainWindowStatusBarTest::customStatusBarInstalled() {

@@ -147,6 +147,7 @@ private:
     janus::plugin::IPluginManager*            m_pluginManager = nullptr;
     ImageView*                                m_view       = nullptr;
     JanusStatusBar*                           m_statusBar  = nullptr;   // 定制状态栏(读出/缩放%)
+    QLabel*                                   m_pickReadout = nullptr;  // P05 取色画布浮层
     BrandBadge*                               m_brand      = nullptr;   // 菜单栏左角品牌徽标
     WindowControls*                           m_winControls = nullptr;  // 自绘窗口控制(无边框)
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)

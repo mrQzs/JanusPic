@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QFrame>
 #include <QMouseEvent>
+#include <QGraphicsDropShadowEffect>
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolButton>
@@ -17,6 +18,12 @@ namespace janus::ui {
 
 FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("floatToolbar"));
+    // 设计 shadow-3:悬浮工具条投影(blur/offset 按字高派生,适配 DPI)。
+    auto* shadow = new QGraphicsDropShadowEffect(this);
+    shadow->setBlurRadius(fontMetrics().height() * 3 / 2);
+    shadow->setOffset(0, fontMetrics().height() / 4);
+    shadow->setColor(QColor(0, 0, 0, 90));
+    setGraphicsEffect(shadow);
     // 全局 QSS 会给 QWidget 涂 surface 底,盖住自绘圆角;本子树背景清零
     // (fs-bar 同法;按钮局部样式随 retint 单独设置,优先级更高)。
     setStyleSheet(QStringLiteral(
@@ -125,7 +132,9 @@ void FloatToolbar::retint(const Theme& t) {
 }
 
 int FloatToolbar::edgeMargin() const {
-    return std::max(6, int(std::lround(fontMetrics().height() * 0.5)));   // 设计稿 8px
+    // 注:留白至少容纳投影外扩(blur+offset),贴边时阴影不被视口裁掉。
+    // 1.75×字高 ≈ blur(1.5h)+offset(0.25h),兼作设计稿 8px 视觉留白。
+    return std::max(6, int(std::lround(fontMetrics().height() * 1.75)));
 }
 
 QPoint FloatToolbar::clampedTo(const QRect& area, QPoint p) const {

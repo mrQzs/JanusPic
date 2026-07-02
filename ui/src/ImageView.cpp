@@ -315,7 +315,8 @@ void ImageView::mouseMoveEvent(QMouseEvent* e) {
         return;
     }
     QColor c; QPoint p;
-    if (pickHitTest(e->position(), c, p)) emit colorHovered(c, p);
+    if (pickHitTest(e->position(), c, p))
+        emit colorHovered(c, p, e->position().toPoint());
     QGraphicsView::mouseMoveEvent(e);
 }
 

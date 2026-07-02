@@ -290,9 +290,62 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     buildFindBar();             // P04 文件名搜索栏：顶部可隐藏工具条，默认隐藏
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
 
+    // P05 取色画布浮层(.pick-readout):色板 + X,Y/RGB/HEX/HSL 四行,
+    // 跟随光标(右下偏移,越界翻转),仅取色悬停时可见。
+    m_pickReadout = new QLabel(m_view->viewport());
+    m_pickReadout->setObjectName(QStringLiteral("pickReadout"));
+    m_pickReadout->setTextFormat(Qt::RichText);
+    m_pickReadout->setStyleSheet(QStringLiteral(
+        "color:#e8eaee; background:rgba(16,19,26,225); padding:7px 10px;"
+        "border:1px solid rgba(255,255,255,28); border-radius:8px;"
+        "font-family:'Cascadia Mono','Consolas',monospace; font-size:11px;"));
+    m_pickReadout->hide();
+
     // P05 颜色拾取器信号
-    connect(m_view, &ImageView::colorHovered, this, [this](const QColor& c, const QPoint& p) {
+    connect(m_view, &ImageView::colorHovered, this,
+            [this](const QColor& c, const QPoint& p, const QPoint& viewPos) {
+        // 悬停去重:同像素同色跳过(高频 mouseMove 下避免 RichText 重排)。
+        static QPoint lastPos(-1, -1);
+        static QRgb lastRgb = 0;
+        if (p == lastPos && c.rgba() == lastRgb) return;
+        lastPos = p;
+        lastRgb = c.rgba();
         if (m_statusBar) m_statusBar->setReadout(p, c);   // 右侧常驻读出（色板+坐标/颜色）
+        if (m_pickReadout) {
+            const QString hex = QStringLiteral("#%1")
+                .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
+            m_pickReadout->setText(QStringLiteral(
+                "<table cellspacing='0' cellpadding='1'>"
+                "<tr><td rowspan='4' style='padding-right:8px'>"
+                "<div style='background:%1;'>&nbsp;&nbsp;&nbsp;&nbsp;</div></td>"
+                "<td style='color:#9aa3b2'>X,Y&nbsp;&nbsp;</td><td>%2, %3</td></tr>"
+                "<tr><td style='color:#9aa3b2'>RGB</td><td>%4, %5, %6</td></tr>"
+                "<tr><td style='color:#9aa3b2'>HEX</td><td>%7</td></tr>"
+                "<tr><td style='color:#9aa3b2'>HSL</td><td>%8&#176;, %9%, %10%</td></tr>"
+                "</table>")
+                .arg(c.name()).arg(p.x()).arg(p.y())
+                .arg(c.red()).arg(c.green()).arg(c.blue())
+                .arg(hex)
+                .arg(qMax(0, c.hslHue()))
+                .arg(qRound(c.hslSaturationF() * 100))
+                .arg(qRound(c.lightnessF() * 100)));
+            m_pickReadout->adjustSize();
+            // 事件视口坐标定位(与光标全局态解耦),右/下越界翻转后双向夹取。
+            QPoint pos = viewPos + QPoint(18, 18);
+            if (pos.x() + m_pickReadout->width() > m_view->viewport()->width())
+                pos.setX(viewPos.x() - m_pickReadout->width() - 18);
+            if (pos.y() + m_pickReadout->height() > m_view->viewport()->height())
+                pos.setY(viewPos.y() - m_pickReadout->height() - 18);
+            pos.setX(qBound(0, pos.x(),
+                            qMax(0, m_view->viewport()->width()
+                                        - m_pickReadout->width())));
+            pos.setY(qBound(0, pos.y(),
+                            qMax(0, m_view->viewport()->height()
+                                        - m_pickReadout->height())));
+            m_pickReadout->move(pos);
+            m_pickReadout->raise();
+            m_pickReadout->show();
+        }
         // 将 QColor 转为显示字符串，在状态栏实时刷新（不影响 updateStatus 的持久内容）
         const auto cmyk = c.toCmyk();
         statusBar()->showMessage(QStringLiteral(
@@ -305,6 +358,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             .arg(qRound(cmyk.yellowF() * 100)).arg(qRound(cmyk.blackF() * 100)));
     });
     connect(m_view, &ImageView::colorPicked, this, [this](const QColor& c, const QPoint&) {
+        if (m_pickReadout) m_pickReadout->hide();
         const QString hex = QStringLiteral("#%1").arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
         QGuiApplication::clipboard()->setText(hex);
         statusBar()->showMessage(QStringLiteral("已复制到剪贴板：%1  RGB(%2, %3, %4)")
@@ -316,12 +370,16 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_hudLabel->setObjectName(QStringLiteral("hudLabel"));
     m_hudLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_hudLabel->setWordWrap(false);
+    m_hudLabel->setTextFormat(Qt::RichText);   // P06 键值行
     m_hudLabel->setStyleSheet(QStringLiteral(
         "color:#fff; background:rgba(0,0,0,140); "
         "padding:5px 8px; border-radius:5px; font-size:12px;"));
     m_hudLabel->move(10, 10);
     m_hudLabel->hide();
     m_hudLabel->raise();
+
+    // 状态栏「相机 · 日期」常驻组(设计主界面稿,exifSummary 同源)。
+    if (m_statusBar) m_statusBar->setCameraInfo(QString());
 
     // 全屏悬浮控制条(对齐设计稿 .fs-bar):挂画布视口,仅全屏时显示。
     m_fsBar = new FullScreenBar(m_view->viewport());
@@ -1550,6 +1608,7 @@ void MainWindow::onHudToggled(bool on) {
 void MainWindow::onPickerToggled(bool on) {
     if (m_view) m_view->setColorPickerMode(on);
     if (!on) {
+        if (m_pickReadout) m_pickReadout->hide();       // 退出取色收浮层
         if (m_statusBar) m_statusBar->clearReadout();   // 退出取色清右侧读出
         updateStatus();   // 退出取色模式时恢复正常状态栏
     }
@@ -1575,13 +1634,26 @@ void MainWindow::updateHud() {
         return;
     }
     const QImage img = doc->currentImage();
-    QStringList lines;
-    lines << QFileInfo(doc->currentPath()).fileName();
-    lines << QStringLiteral("%1 × %2").arg(img.width()).arg(img.height());
-    const QString exif = exifSummary();
-    if (!exif.isEmpty()) lines << exif;
-    lines << QStringLiteral("%1%").arg(qRound(m_zoom * 100));
-    const QString newText = lines.join(QStringLiteral("\n"));
+    // 设计 P06:键值行(label 弱色 + value 白)+ 标题行青点。
+    QString rows;
+    const auto addRow = [&rows](const QString& k, const QString& v) {
+        rows += QStringLiteral(
+            "<tr><td style='color:#9aa3b2;padding-right:10px'>%1</td>"
+            "<td>%2</td></tr>").arg(k, v.toHtmlEscaped());
+    };
+    addRow(QStringLiteral("尺寸"),
+           QStringLiteral("%1 × %2").arg(img.width()).arg(img.height()));
+    if (!m_currentMeta.cameraModel.isEmpty())
+        addRow(QStringLiteral("相机"), m_currentMeta.cameraModel);
+    else if (!m_currentMeta.cameraMake.isEmpty())
+        addRow(QStringLiteral("相机"), m_currentMeta.cameraMake);
+    if (!m_currentMeta.dateTimeOriginal.isEmpty())
+        addRow(QStringLiteral("拍摄"), m_currentMeta.dateTimeOriginal);
+    addRow(QStringLiteral("缩放"), QStringLiteral("%1%").arg(qRound(m_zoom * 100)));
+    const QString newText = QStringLiteral(
+        "<div><span style='color:#19b3c4'>&#9679;</span> <b>%1</b></div>"
+        "<table cellspacing='0' cellpadding='1'>%2</table>")
+        .arg(QFileInfo(doc->currentPath()).fileName().toHtmlEscaped(), rows);
     if (m_hudLabel->text() == newText && m_hudLabel->isVisible()) return;   // 避免重复刷新
     m_hudLabel->setText(newText);
     m_hudLabel->adjustSize();
@@ -2218,6 +2290,9 @@ void MainWindow::updateStatus() {
         if (img.isNull()) { m_statusBar->clearZoom(); m_statusBar->clearReadout(); }
         else              m_statusBar->setZoomPercent(qRound(m_zoom * 100));
     }
+    // 「相机 · 日期」常驻组独立刷新:不依赖 HUD 开关,打开/切换/关闭/
+    // 错误路径均经 updateStatus 收敛(Codex review 高级项)。
+    if (m_statusBar) m_statusBar->setCameraInfo(exifSummary());
 }
 
 void MainWindow::clearThumbnails() {
