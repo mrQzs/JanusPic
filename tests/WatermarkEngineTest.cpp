@@ -33,8 +33,86 @@ private slots:
     void textZeroOpacityLeavesBaseUnchanged();
     void degenerateInputsSafe();
 
+    // ---- P16 扩容:边距 / 旋转 / 底板(slots,类内定义) ----
+    void marginInsetsFromEdges() {
+        QImage base(100, 100, QImage::Format_ARGB32);
+        base.fill(Qt::black);
+        QImage mark(10, 10, QImage::Format_ARGB32);
+        mark.fill(QColor(255, 0, 0));
+        watermark::Placement p;
+        p.anchor = watermark::Anchor::BottomRight;
+        p.margin = 12;
+        p.opacity = 1.0;
+        const QImage out = watermark::applyImageWatermark(base, mark, p);
+        // 右下角 12px 内缩:水印右下角落在 (87,87),边缘 (95,95) 仍黑。
+        QCOMPARE(out.pixelColor(87, 87), QColor(255, 0, 0));
+        QCOMPARE(out.pixelColor(95, 95), QColor(0, 0, 0));
+        // 居中锚点不受 margin 影响。
+        watermark::Placement c;
+        c.anchor = watermark::Anchor::Center;
+        c.margin = 20;
+        const QImage outC = watermark::applyImageWatermark(base, mark, c);
+        QCOMPARE(outC.pixelColor(50, 50), QColor(255, 0, 0));
+    }
+    void rotationRotatesMark() {
+        QImage base(100, 100, QImage::Format_ARGB32);
+        base.fill(Qt::black);
+        QImage mark(40, 4, QImage::Format_ARGB32);   // 长横条
+        mark.fill(QColor(0, 255, 0));
+        watermark::Placement p;
+        p.anchor = watermark::Anchor::Center;
+        p.rotationDeg = 90;
+        const QImage out = watermark::applyImageWatermark(base, mark, p);
+        // 旋转 90° 后变竖条:中心上下 15px 内为绿,左右 15px 处为黑。
+        QCOMPARE(out.pixelColor(50, 35), QColor(0, 255, 0));
+        QCOMPARE(out.pixelColor(50, 65), QColor(0, 255, 0));
+        QCOMPARE(out.pixelColor(35, 50), QColor(0, 0, 0));
+        QCOMPARE(out.pixelColor(65, 50), QColor(0, 0, 0));
+    }
+    void backplateDrawsRoundedPanel() {
+        QImage base(240, 120, QImage::Format_ARGB32);
+        base.fill(Qt::white);
+        watermark::TextStyle st;
+        st.text = QStringLiteral("JanusPic");
+        QFont f;
+        f.setPointSize(16);
+        st.font = f;
+        st.color = Qt::white;
+        st.backplate = true;
+        st.backplateColor = QColor(0, 0, 0, 255);   // 纯黑便于断言
+        watermark::Placement p;
+        p.anchor = watermark::Anchor::Center;
+        const QImage out = watermark::applyTextWatermark(base, st, p);
+        // 中心区域出现底板暗色(白字含于黑板,采样字间空隙近中心必有暗点)。
+        int dark = 0;
+        for (int y = 50; y < 70; ++y)
+            for (int x = 100; x < 140; ++x)
+                if (out.pixelColor(x, y).lightness() < 80) ++dark;
+        QVERIFY(dark > 40);
+    }    void rotation45AtCornerStaysInBounds() {
+        // 语义:旋转后外接矩形参与锚定,右下角锚点整体不越界。
+        QImage base(100, 100, QImage::Format_ARGB32);
+        base.fill(Qt::black);
+        QImage mark(30, 6, QImage::Format_ARGB32);
+        mark.fill(QColor(255, 255, 0));
+        watermark::Placement p;
+        p.anchor = watermark::Anchor::BottomRight;
+        p.rotationDeg = 45;
+        const QImage out = watermark::applyImageWatermark(base, mark, p);
+        QCOMPARE(out.size(), base.size());
+        // 外接矩形贴右下:中心 (100-13,100-13) 附近有黄色像素。
+        bool hasYellow = false;
+        for (int y = 78; y < 98 && !hasYellow; ++y)
+            for (int x = 78; x < 98 && !hasYellow; ++x)
+                if (out.pixelColor(x, y).red() > 200
+                    && out.pixelColor(x, y).green() > 200)
+                    hasYellow = true;
+        QVERIFY(hasYellow);
+    }
+
 private:
     QString m_font;   // 实测可用字体族；空表示本环境无字体（文字用例 QSKIP）
+
 };
 
 void WatermarkEngineTest::initTestCase() {

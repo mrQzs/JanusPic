@@ -3,6 +3,7 @@
 #include <QFontMetrics>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTransform>
 
 namespace watermark {
 
@@ -11,15 +12,16 @@ namespace {
 // 九宫格锚点左上角 + offset → 水印在 base 中的左上角坐标。
 QPoint anchorTopLeft(const QSize& base, const QSize& mark, const Placement& p) {
     int x = 0, y = 0;
+    const int m = qMax(0, p.margin);   // 边缘侧向内缩,居中轴不动
     switch (p.anchor) {
-    case Anchor::TopLeft:     case Anchor::MiddleLeft:  case Anchor::BottomLeft:   x = 0; break;
+    case Anchor::TopLeft:     case Anchor::MiddleLeft:  case Anchor::BottomLeft:   x = m; break;
     case Anchor::TopCenter:   case Anchor::Center:      case Anchor::BottomCenter: x = (base.width() - mark.width()) / 2; break;
-    case Anchor::TopRight:    case Anchor::MiddleRight:  case Anchor::BottomRight:  x = base.width() - mark.width(); break;
+    case Anchor::TopRight:    case Anchor::MiddleRight:  case Anchor::BottomRight:  x = base.width() - mark.width() - m; break;
     }
     switch (p.anchor) {
-    case Anchor::TopLeft:     case Anchor::TopCenter:    case Anchor::TopRight:     y = 0; break;
+    case Anchor::TopLeft:     case Anchor::TopCenter:    case Anchor::TopRight:     y = m; break;
     case Anchor::MiddleLeft:  case Anchor::Center:       case Anchor::MiddleRight:  y = (base.height() - mark.height()) / 2; break;
-    case Anchor::BottomLeft:  case Anchor::BottomCenter: case Anchor::BottomRight:  y = base.height() - mark.height(); break;
+    case Anchor::BottomLeft:  case Anchor::BottomCenter: case Anchor::BottomRight:  y = base.height() - mark.height() - m; break;
     }
     return QPoint(x, y) + p.offset;
 }
@@ -52,10 +54,16 @@ void paintMark(QPainter& painter, const QSize& base, const QImage& mark,
 QImage applyImageWatermark(const QImage& base, const QImage& mark, const Placement& p) {
     if (base.isNull()) return {};
     if (mark.isNull()) return base;
+    QImage stamp = mark.convertToFormat(QImage::Format_ARGB32);
+    // 旋转:预先把水印图绕中心旋出新图(单点与平铺共用)。
+    const int deg = qBound(-90, p.rotationDeg, 90);
+    if (deg != 0)
+        stamp = stamp.transformed(QTransform().rotate(deg),
+                                  Qt::SmoothTransformation);
     QImage out = base.convertToFormat(QImage::Format_ARGB32);
     QPainter painter(&out);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
-    paintMark(painter, out.size(), mark.convertToFormat(QImage::Format_ARGB32), p);
+    paintMark(painter, out.size(), stamp, p);
     painter.end();
     return out;
 }
@@ -67,9 +75,11 @@ QImage applyTextWatermark(const QImage& base, const TextStyle& style, const Plac
     // 文字先渲染到透明小图（含描边/阴影），再当作图片水印合成，复用定位/平铺/不透明度。
     const QFontMetrics fm(style.font);
     const QRect textRect = fm.boundingRect(style.text);
-    const int pad = qMax(style.strokeWidth, style.shadow
-                             ? qMax(qAbs(style.shadowOffset.x()), qAbs(style.shadowOffset.y()))
-                             : 0) + 2;
+    int pad = qMax(style.strokeWidth, style.shadow
+                       ? qMax(qAbs(style.shadowOffset.x()), qAbs(style.shadowOffset.y()))
+                       : 0) + 2;
+    // 底板留白:约 1/3 字高,保证圆角底板包住文字。
+    if (style.backplate) pad += qMax(3, fm.height() / 3);
     const QSize markSize(textRect.width() + 2 * pad, fm.height() + 2 * pad);
     if (markSize.isEmpty()) return base;
 
@@ -84,6 +94,13 @@ QImage applyTextWatermark(const QImage& base, const TextStyle& style, const Plac
         QPainterPath path;
         path.addText(baseline, style.font, style.text);
 
+        if (style.backplate) {
+            const qreal radius = qMax(3, fm.height() / 4);
+            tp.setPen(Qt::NoPen);
+            tp.setBrush(style.backplateColor);
+            tp.drawRoundedRect(QRectF(QPointF(0, 0), QSizeF(markSize)),
+                               radius, radius);
+        }
         if (style.shadow) {
             QPainterPath shadowPath;
             shadowPath.addText(baseline + QPointF(style.shadowOffset), style.font, style.text);

@@ -41,6 +41,8 @@ watermark::Placement toEnginePlacement(
     e.opacity = p.opacity;
     e.tile    = p.tile;
     e.tileGap = p.tileGap;
+    e.rotationDeg = p.rotationDeg;   // P16 透传(服务级同能力)
+    e.margin = p.margin;
     return e;
 }
 
@@ -57,6 +59,7 @@ public:
         s.text = t.text; s.font = t.font; s.color = t.color;
         s.strokeWidth = t.strokeWidth; s.strokeColor = t.strokeColor;
         s.shadow = t.shadow; s.shadowOffset = t.shadowOffset; s.shadowColor = t.shadowColor;
+        s.backplate = t.backplate; s.backplateColor = t.backplateColor;
         return watermark::applyTextWatermark(base, s, toEnginePlacement(p));
     }
 };
@@ -131,8 +134,13 @@ private:
             if (!m_dialog || !m_edit || !m_ctx) return;
             auto* doc = m_ctx->document();
             if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
-            const QImage out = watermark::applyTextWatermark(
-                source, m_dialog->textStyle(), m_dialog->placement());
+            // 有 Logo 走图片水印(引擎已就绪,P16 补 UI 接线)。
+            const QImage logo = m_dialog->logoImage();
+            const QImage out = logo.isNull()
+                ? watermark::applyTextWatermark(
+                      source, m_dialog->textStyle(), m_dialog->placement())
+                : watermark::applyImageWatermark(
+                      source, logo, m_dialog->placement());
             if (!out.isNull() && out != source) m_edit->applyImage(out);
         });
         m_dialog->show();

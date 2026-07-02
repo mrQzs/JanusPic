@@ -27,6 +27,8 @@ public:
         double opacity = 1.0;
         bool   tile    = false;
         int    tileGap = 0;
+        int    rotationDeg = 0;   // P16:旋转 -90..90(绕水印中心)
+        int    margin = 0;        // P16:锚点内缩边距(像素;tile 模式无效)
     };
 
     struct TextSpec {
@@ -38,6 +40,8 @@ public:
         bool    shadow      = false;
         QPoint  shadowOffset{2, 2};
         QColor  shadowColor = QColor(0, 0, 0, 160);
+        bool    backplate   = false;                    // P16:圆角底板
+        QColor  backplateColor = QColor(0, 0, 0, 110);
     };
 
     // base/mark 为空或 text 为空时返回 base 拷贝（base 空返回空图）。

@@ -23,9 +23,11 @@ struct Placement {
     double opacity = 1.0;          // 0..1
     bool   tile    = false;        // 平铺覆盖整图
     int    tileGap = 0;            // 平铺间距（额外像素）
+    int    rotationDeg = 0;        // 旋转 -90..90（绕水印中心，设计 P16）
+    int    margin = 0;             // 锚点内缩边距（像素；居中轴不受影响）
 };
 
-// 文字水印样式：字体、颜色、描边、阴影。
+// 文字水印样式：字体、颜色、描边、阴影、底板（设计效果四选一，可组合）。
 struct TextStyle {
     QString text;
     QFont   font;
@@ -35,6 +37,8 @@ struct TextStyle {
     bool    shadow      = false;
     QPoint  shadowOffset{2, 2};
     QColor  shadowColor = QColor(0, 0, 0, 160);
+    bool    backplate   = false;                    // 圆角半透明底板
+    QColor  backplateColor = QColor(0, 0, 0, 110);
 };
 
 // 把 mark 合成到 base，返回新图；base 或 mark 为空返回 base 的拷贝。
