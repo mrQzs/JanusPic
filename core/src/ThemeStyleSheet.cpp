@@ -71,7 +71,7 @@ QToolTip {
     border: 1px solid %hairline-strong%;
     padding: 4px 8px;
 }
-QMenuBar { background-color: %surface%; border-bottom: 1px solid %hairline%; }
+QMenuBar { padding: 5px 0px; background-color: %surface%; border-bottom: 1px solid %hairline%; }
 QMenuBar::item { background: transparent; padding: 4px 10px; }
 QMenuBar::item:selected { background-color: %accent-soft%; color: %text%; }
 QMenuBar::item:pressed { background-color: %accent%; color: %text-on-accent%; }

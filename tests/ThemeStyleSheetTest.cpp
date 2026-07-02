@@ -72,6 +72,12 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("janusWinBtn=\"true\"")));    // 窗口控制
         QVERIFY(qss.contains(QStringLiteral("janusWinClose=\"true\"")));  // 关闭键悬停红
     }
+    void menuBarCarriesTitleBarPadding() {
+        // 无边框自定义标题栏带 = QMenuBar:上下 padding 各 5px(整条加高 10px,
+        // 菜单项/两角控件垂直居中,拖拽热区随 geometry 自适应)。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 5px 0px;")));
+    }
     void darkSoftAccentRendersAsRgba() {
         // Dark AccentCyanSoft has alpha 0.16 -> %accent-soft% must render via the
         // css() semi-transparent branch as rgba(...), not #rrggbb.
