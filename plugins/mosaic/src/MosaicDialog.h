@@ -7,6 +7,7 @@
 #include <QWidget>
 
 class QLabel;
+class QListWidget;
 class QSlider;
 class QPushButton;
 class QAbstractButton;
@@ -75,6 +76,7 @@ private:
     QButtonGroup* m_styleGrp = nullptr;
     QLabel*       m_strLabel = nullptr;
     QLabel*       m_count    = nullptr;
+    QListWidget*  m_regionList = nullptr;   // P15:已打码区域列表
 };
 
 }  // namespace mosaic

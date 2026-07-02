@@ -8,6 +8,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSlider>
+#include <QListWidget>
 #include <QtTest>
 
 using mosaic::MosaicDialog;
@@ -38,6 +39,29 @@ private slots:
     void applyComposesResult();
     void clearRemovesAllRegions();
     void initialStrengthSyncsModelAndSlider();
+
+    // P15 回归:区域列表双击删除 → 模型移除+列表重编号+空态。
+    void regionListDoubleClickRemoves() {
+        QImage src(200, 150, QImage::Format_ARGB32);
+        src.fill(Qt::gray);
+        MosaicDialog dlg(src);
+        const int a = dlg.model()->addRegion(QRectF(0.05, 0.05, 0.3, 0.3));
+        const int b = dlg.model()->addRegion(QRectF(0.55, 0.55, 0.3, 0.3));
+        QVERIFY(a > 0 && b > 0);
+        emit dlg.canvas()->regionsChanged();   // 触发列表重建
+        auto* list = dlg.findChild<QListWidget*>(QStringLiteral("mzRegionList"));
+        QVERIFY(list);
+        QCOMPARE(list->count(), 2);
+        emit list->itemDoubleClicked(list->item(1));   // 删第二项(id=b)
+        QCOMPARE(dlg.model()->count(), 1);
+        QCOMPARE(dlg.model()->regions().first().id, a);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(list->item(0)->text().startsWith(QStringLiteral("1 ")));
+        emit list->itemDoubleClicked(list->item(0));
+        QCOMPARE(dlg.model()->count(), 0);
+        QCOMPARE(list->count(), 1);            // 空态占位行
+        QVERIFY(list->item(0)->text().contains(QStringLiteral("还没有区域")));
+    }
 };
 
 void MosaicDialogTest::styleButtonSetsModelAndLabel() {
@@ -46,8 +70,8 @@ void MosaicDialogTest::styleButtonSetsModelAndLabel() {
     QCOMPARE(dlg.model()->style(), Style::GaussianBlur);
     QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("mzStrengthLabel"))->text(),
              QStringLiteral("模糊半径"));
-    dlg.findChild<QPushButton*>(QStringLiteral("mzStyleBlack"))->click();
-    QCOMPARE(dlg.model()->style(), Style::BlackBlock);
+    dlg.findChild<QPushButton*>(QStringLiteral("mzStyleSolid"))->click();
+    QCOMPARE(dlg.model()->style(), Style::SolidColor);
 }
 
 void MosaicDialogTest::strengthSliderDrivesModel() {
@@ -93,7 +117,7 @@ void MosaicDialogTest::clickingDeleteCornerRemovesRegion() {
 
 void MosaicDialogTest::applyComposesResult() {
     MosaicDialog dlg(makeRed());
-    dlg.findChild<QPushButton*>(QStringLiteral("mzStyleBlack"))->click();
+    dlg.findChild<QPushButton*>(QStringLiteral("mzStyleSolid"))->click();
     dlg.model()->addRegion(QRectF(0.25, 0.25, 0.5, 0.5));
     dlg.findChild<QPushButton*>(QStringLiteral("mzApply"))->click();
     const QImage out = dlg.result();

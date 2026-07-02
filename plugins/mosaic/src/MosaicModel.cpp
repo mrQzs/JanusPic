@@ -13,14 +13,14 @@ MosaicModel::MosaicModel(QSize imageSize) : m_src(imageSize) {}
 
 void MosaicModel::setImageSize(QSize size) { m_src = size; }
 
-int MosaicModel::addRegion(QRectF boxNorm) {
+int MosaicModel::addRegion(QRectF boxNorm, Shape shape) {
     double w = clampd(boxNorm.width(),  0.0, 1.0);
     double h = clampd(boxNorm.height(), 0.0, 1.0);
     if (w < kMinFrac || h < kMinFrac) return -1;          // 过小不收
     double x = clampd(boxNorm.x(), 0.0, 1.0 - w);
     double y = clampd(boxNorm.y(), 0.0, 1.0 - h);
     const int id = m_nextId++;
-    m_regions.push_back({id, QRectF(x, y, w, h)});
+    m_regions.push_back({id, QRectF(x, y, w, h), shape});
     return id;
 }
 
@@ -71,8 +71,16 @@ QImage MosaicModel::compose(const QImage& src) const {
     if (src.isNull()) return QImage();
     QImage out = src;
     // 按实际传入源图尺寸映射选区，免受 m_src 未设置/失同步影响（Codex review P2）。
-    for (const Region& r : m_regions)
-        out = applyRegion(out, pixelRectFor(r.box, src.size()), m_style, m_strength);
+    for (const Region& r : m_regions) {
+        RegionSpec spec;
+        spec.rect = pixelRectFor(r.box, src.size());
+        spec.shape = r.shape;
+        spec.style = m_style;
+        spec.strength = m_strength;
+        spec.feather = m_feather;
+        spec.solidColor = m_solidColor;
+        out = applyRegionSpec(out, spec);
+    }
     return out;
 }
 

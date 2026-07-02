@@ -72,7 +72,9 @@ public:
                       mosaic::Style::GaussianBlur);
         registerStyle(QStringLiteral("com.janus.mosaic.black"),
                       QStringLiteral("马赛克：黑块（框选）"), QString(),
-                      mosaic::Style::BlackBlock);
+                      // 旧"黑块"快捷命令 = 纯色(默认黑)快速路径,
+                      // 与工作台"纯色"口径统一(Codex review 中级项)。
+                      mosaic::Style::SolidColor);
         // 马赛克工作台：多选区可视化打码（像素块/高斯/黑块 + 强度），一次合成应用。
         {
             janus::plugin::Command cmd;

@@ -18,6 +18,7 @@ public:
     struct Region {
         int    id;
         QRectF box;   // 归一化 [0,1]，图像空间
+        Shape  shape = Shape::Rect;   // P15:矩形/椭圆
     };
 
     explicit MosaicModel(QSize imageSize = QSize());
@@ -26,7 +27,7 @@ public:
     QSize imageSize() const { return m_src; }
 
     // 增加一个归一化选区（钳制到 [0,1] 且不小于最小尺寸），返回新 id；过小返回 -1。
-    int  addRegion(QRectF boxNorm);
+    int  addRegion(QRectF boxNorm, Shape shape = Shape::Rect);
     bool moveRegion(int id, QPointF deltaNorm);   // 平移并钳制到边界
     bool removeRegion(int id);
     void clear();
@@ -43,6 +44,13 @@ public:
     int   strength() const { return m_strength; }
     void  setStyle(Style s)      { m_style = s; }
     void  setStrength(int s)     { m_strength = s > 1 ? s : 1; }
+    // P15 扩容:羽化/纯色/新建形状。
+    int    feather() const { return m_feather; }
+    void   setFeather(int f) { m_feather = qBound(0, f, 40); }
+    QColor solidColor() const { return m_solidColor; }
+    void   setSolidColor(const QColor& c) { if (c.isValid()) m_solidColor = c; }
+    Shape  drawShape() const { return m_drawShape; }
+    void   setDrawShape(Shape s) { m_drawShape = s; }
 
     // 把所有选区依次施加到源图；无选区或空图返回源图拷贝（空图返回空图）。
     QImage compose(const QImage& src) const;
@@ -55,6 +63,9 @@ private:
     int             m_nextId  = 1;
     Style           m_style   = Style::PixelBlock;
     int             m_strength = 12;
+    int             m_feather  = 0;
+    QColor          m_solidColor = Qt::black;
+    Shape           m_drawShape = Shape::Rect;
 };
 
 }  // namespace mosaic

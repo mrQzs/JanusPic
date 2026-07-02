@@ -167,7 +167,7 @@ void MosaicPluginUiTest::workbenchAppliesRegionsWithUndo() {
             if (!dlg) QTest::qWait(5);
         }
         if (!dlg) return;
-        if (auto* black = dlg->findChild<QPushButton*>(QStringLiteral("mzStyleBlack")))
+        if (auto* black = dlg->findChild<QPushButton*>(QStringLiteral("mzStyleSolid")))
             black->click();
         if (auto* cv = dlg->findChild<QWidget*>(QStringLiteral("mosaicCanvas"))) {
             const QRect r = cv->rect();

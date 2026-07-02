@@ -11,6 +11,9 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <QColorDialog>
+#include <QListWidget>
+
 #include <cmath>
 
 namespace mosaic {
@@ -21,6 +24,7 @@ double clampd(double v, double lo, double hi) { return std::max(lo, std::min(hi,
 QString strengthLabelFor(Style s) {
     if (s == Style::PixelBlock)   return QStringLiteral("块大小");
     if (s == Style::GaussianBlur) return QStringLiteral("模糊半径");
+    if (s == Style::Frost)        return QStringLiteral("磨砂程度");
     return QStringLiteral("强度");
 }
 }  // namespace
@@ -96,7 +100,8 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
         const QRect rr = regionRectInWidget(r.box);
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(accent, 1.5));
-        p.drawRect(rr);
+        if (r.shape == Shape::Ellipse) p.drawEllipse(rr);
+        else p.drawRect(rr);
         // 序号徽标。
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(20, 24, 30, 200));
@@ -119,7 +124,8 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
         const QRect g = QRect(m_drawStart, m_drawCur).normalized();
         p.setBrush(QColor(120, 200, 230, 40));
         p.setPen(QPen(accent, 1.2, Qt::DashLine));
-        p.drawRect(g);
+        if (m_model->drawShape() == Shape::Ellipse) p.drawEllipse(g);
+        else p.drawRect(g);
     }
 }
 
@@ -161,7 +167,7 @@ void MosaicCanvas::mouseReleaseEvent(QMouseEvent* e) {
         const QPointF a = toNorm(m_drawStart), b = toNorm(e->pos());
         const QRectF box(std::min(a.x(), b.x()), std::min(a.y(), b.y()),
                          std::abs(a.x() - b.x()), std::abs(a.y() - b.y()));
-        m_model->addRegion(box);   // 过小由模型拒收
+        m_model->addRegion(box, m_model->drawShape());   // 过小由模型拒收
         update();
         emit regionsChanged();
     }
@@ -189,6 +195,32 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     auto* panel = new QVBoxLayout;
     body->addLayout(panel);
 
+    // —— 形状(P15:矩形/椭圆;画笔涂抹记遗留) ——
+    panel->addWidget(new QLabel(QStringLiteral("形状"), this));
+    auto* shapeRow = new QHBoxLayout;
+    auto* shpRect = new QPushButton(QStringLiteral("矩形"), this);
+    shpRect->setObjectName(QStringLiteral("mzShapeRect"));
+    auto* shpEllipse = new QPushButton(QStringLiteral("椭圆"), this);
+    shpEllipse->setObjectName(QStringLiteral("mzShapeEllipse"));
+    for (QPushButton* b : {shpRect, shpEllipse}) {
+        b->setCheckable(true);
+        b->setCursor(Qt::PointingHandCursor);
+        shapeRow->addWidget(b);
+    }
+    shpRect->setChecked(true);
+    connect(shpRect, &QPushButton::clicked, this, [this, shpRect, shpEllipse] {
+        m_model.setDrawShape(Shape::Rect);
+        shpRect->setChecked(true);
+        shpEllipse->setChecked(false);
+    });
+    connect(shpEllipse, &QPushButton::clicked, this, [this, shpRect, shpEllipse] {
+        m_model.setDrawShape(Shape::Ellipse);
+        shpEllipse->setChecked(true);
+        shpRect->setChecked(false);
+    });
+    panel->addLayout(shapeRow);
+    panel->addSpacing(8);
+
     // —— 风格 ——
     panel->addWidget(new QLabel(QStringLiteral("风格"), this));
     m_styleGrp = new QButtonGroup(this);
@@ -197,7 +229,8 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     const Sb sbs[] = {
         {QStringLiteral("像素块"),   QStringLiteral("mzStylePixel"), Style::PixelBlock},
         {QStringLiteral("高斯模糊"), QStringLiteral("mzStyleBlur"),  Style::GaussianBlur},
-        {QStringLiteral("黑块"),     QStringLiteral("mzStyleBlack"), Style::BlackBlock},
+        {QStringLiteral("纯色"),     QStringLiteral("mzStyleSolid"), Style::SolidColor},
+        {QStringLiteral("磨砂"),     QStringLiteral("mzStyleFrost"), Style::Frost},
     };
     auto* styleRow = new QHBoxLayout;
     for (const Sb& s : sbs) {
@@ -230,11 +263,53 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
         m_canvas->update();
     });
 
+    // —— 纯色配色(仅纯色方式相关) ——
+    auto* solidBtn = new QPushButton(QStringLiteral("遮挡颜色…"), this);
+    solidBtn->setObjectName(QStringLiteral("mzSolidColor"));
+    solidBtn->setCursor(Qt::PointingHandCursor);
+    panel->addWidget(solidBtn);
+    connect(solidBtn, &QPushButton::clicked, this, [this] {
+        const QColor c = QColorDialog::getColor(
+            m_model.solidColor(), this, QStringLiteral("遮挡颜色"));
+        if (c.isValid()) {
+            m_model.setSolidColor(c);
+            m_canvas->update();
+        }
+    });
+
+    // —— 边缘羽化 0-40 ——
+    panel->addSpacing(8);
+    panel->addWidget(new QLabel(QStringLiteral("边缘羽化"), this));
+    auto* feather = new QSlider(Qt::Horizontal, this);
+    feather->setObjectName(QStringLiteral("mzFeather"));
+    feather->setRange(0, 40);
+    feather->setValue(m_model.feather());
+    panel->addWidget(feather);
+    connect(feather, &QSlider::valueChanged, this, [this](int v) {
+        m_model.setFeather(v);
+        m_canvas->update();
+    });
+
     // —— 计数 ——
     panel->addSpacing(8);
     m_count = new QLabel(this);
     m_count->setObjectName(QStringLiteral("mzCount"));
     panel->addWidget(m_count);
+    // —— 已打码区域列表(双击删除) ——
+    m_regionList = new QListWidget(this);
+    m_regionList->setObjectName(QStringLiteral("mzRegionList"));
+    m_regionList->setMaximumHeight(140);
+    m_regionList->setToolTip(QStringLiteral("双击移除该区域"));
+    panel->addWidget(m_regionList);
+    connect(m_regionList, &QListWidget::itemDoubleClicked, this,
+            [this](QListWidgetItem* item) {
+        const int id = item->data(Qt::UserRole).toInt();
+        if (m_model.removeRegion(id)) {
+            m_canvas->update();
+            refreshReadouts();
+        }
+    });
+
     panel->addWidget(new QLabel(QStringLiteral("在画布上拖拽框选打码区域；\n框内拖动可移动，点右上角 × 删除。"), this));
     panel->addStretch(1);
 
@@ -248,6 +323,10 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     apply->setObjectName(QStringLiteral("mzApply"));
     apply->setDefault(true);
     footer->addWidget(clear);
+    auto* warn = new QLabel(
+        QStringLiteral("遮蔽不可逆 · 导出后原信息无法恢复"), this);
+    warn->setObjectName(QStringLiteral("mzWarn"));
+    footer->addWidget(warn);
     footer->addStretch(1);
     footer->addWidget(cancel);
     footer->addWidget(apply);
@@ -264,6 +343,29 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
 
 void MosaicDialog::refreshReadouts() {
     m_count->setText(QStringLiteral("已标记 %1 处").arg(m_model.count()));
+    // 已打码区域列表:序号 · 形状 · W×H(像素);空态占位。
+    if (!m_regionList) return;
+    m_regionList->clear();
+    if (m_model.count() == 0) {
+        auto* hint = new QListWidgetItem(
+            QStringLiteral("还没有区域,在画布上拖拽创建"));
+        hint->setFlags(Qt::NoItemFlags);
+        m_regionList->addItem(hint);
+        return;
+    }
+    int idx = 1;
+    for (const auto& r : m_model.regions()) {
+        const QRect px = m_model.pixelRectFor(r.box, m_source.size());
+        auto* item = new QListWidgetItem(
+            QStringLiteral("%1 · %2 · %3×%4")
+                .arg(idx++)
+                .arg(r.shape == Shape::Ellipse ? QStringLiteral("椭圆")
+                                               : QStringLiteral("矩形"))
+                .arg(px.width())
+                .arg(px.height()));
+        item->setData(Qt::UserRole, r.id);
+        m_regionList->addItem(item);
+    }
 }
 
 void MosaicDialog::clearAll() {

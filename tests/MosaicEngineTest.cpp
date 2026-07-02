@@ -44,6 +44,64 @@ private slots:
     void alphaPreserved();
     void degenerateInputsSafe();
     void hugeStrengthClampedNoOverflow();
+
+    // ---- P15 扩容:纯色可配 / 磨砂 / 椭圆 / 羽化 ----
+    void solidColorConfigurable() {
+        QImage src(40, 40, QImage::Format_ARGB32);
+        src.fill(QColor(50, 90, 130));
+        mosaic::RegionSpec spec;
+        spec.rect = QRect(10, 10, 20, 20);
+        spec.style = mosaic::Style::SolidColor;
+        spec.solidColor = QColor(220, 40, 60);
+        const QImage out = mosaic::applyRegionSpec(src, spec);
+        QCOMPARE(out.pixelColor(20, 20), QColor(220, 40, 60));
+        QCOMPARE(out.pixelColor(5, 5), QColor(50, 90, 130));   // 区域外不变
+    }
+    void frostShufflesWithinRegionDeterministically() {
+        // 渐变图:磨砂后区域内出现与原像素不同的值,区域外不变;两次一致。
+        QImage src(60, 60, QImage::Format_ARGB32);
+        for (int y = 0; y < 60; ++y)
+            for (int x = 0; x < 60; ++x)
+                src.setPixelColor(x, y, QColor((x * 4) % 256, (y * 4) % 256, 128));
+        mosaic::RegionSpec spec;
+        spec.rect = QRect(10, 10, 40, 40);
+        spec.style = mosaic::Style::Frost;
+        spec.strength = 8;
+        const QImage a = mosaic::applyRegionSpec(src, spec);
+        const QImage b = mosaic::applyRegionSpec(src, spec);
+        QCOMPARE(a, b);                                        // 确定性
+        QCOMPARE(a.pixelColor(5, 30), src.pixelColor(5, 30));  // 区域外
+        int changed = 0;
+        for (int y = 12; y < 48; ++y)
+            for (int x = 12; x < 48; ++x)
+                if (a.pixelColor(x, y) != src.pixelColor(x, y)) ++changed;
+        QVERIFY(changed > 200);                                // 区域内明显重排
+    }
+    void ellipseMasksCorners() {
+        QImage src(40, 40, QImage::Format_ARGB32);
+        src.fill(QColor(200, 200, 200));
+        mosaic::RegionSpec spec;
+        spec.rect = QRect(0, 0, 40, 40);
+        spec.shape = mosaic::Shape::Ellipse;
+        spec.style = mosaic::Style::SolidColor;
+        spec.solidColor = Qt::black;
+        const QImage out = mosaic::applyRegionSpec(src, spec);
+        QCOMPARE(out.pixelColor(20, 20), QColor(0, 0, 0));       // 椭圆内
+        QCOMPARE(out.pixelColor(1, 1), QColor(200, 200, 200));   // 角落在椭圆外
+    }
+    void featherBlendsEdges() {
+        QImage src(60, 60, QImage::Format_ARGB32);
+        src.fill(QColor(255, 255, 255));
+        mosaic::RegionSpec spec;
+        spec.rect = QRect(10, 10, 40, 40);
+        spec.style = mosaic::Style::SolidColor;
+        spec.solidColor = Qt::black;
+        spec.feather = 12;
+        const QImage out = mosaic::applyRegionSpec(src, spec);
+        QCOMPARE(out.pixelColor(30, 30), QColor(0, 0, 0));   // 中心全效果
+        const int edge = out.pixelColor(12, 30).red();        // 距边 2px
+        QVERIFY(edge > 100 && edge < 255);                    // 渐变带
+    }
 };
 
 void MosaicEngineTest::pixelBlockAveragesCells() {

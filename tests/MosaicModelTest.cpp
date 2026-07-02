@@ -30,6 +30,26 @@ private slots:
     void composeBlackensRegionKeepsOutside();
     void composeNoRegionsReturnsCopy();
     void composeMapsAgainstSourceWhenSizeUnset();
+
+    // P15:形状存取与 compose 经 spec(椭圆角落保留)。
+    void shapeAndFeatherRoundtrip() {
+        mosaic::MosaicModel m(QSize(100, 100));
+        m.setDrawShape(mosaic::Shape::Ellipse);
+        QCOMPARE(m.drawShape(), mosaic::Shape::Ellipse);
+        const int id = m.addRegion(QRectF(0, 0, 1, 1), mosaic::Shape::Ellipse);
+        QVERIFY(id > 0);
+        QCOMPARE(m.regions().first().shape, mosaic::Shape::Ellipse);
+        m.setStyle(mosaic::Style::SolidColor);
+        m.setSolidColor(QColor(10, 20, 30));
+        m.setFeather(50);                       // 越界钳到 40
+        QCOMPARE(m.feather(), 40);
+        m.setFeather(0);
+        QImage src(100, 100, QImage::Format_ARGB32);
+        src.fill(QColor(240, 240, 240));
+        const QImage out = m.compose(src);
+        QCOMPARE(out.pixelColor(50, 50), QColor(10, 20, 30));    // 椭圆心
+        QCOMPARE(out.pixelColor(2, 2), QColor(240, 240, 240));   // 角落
+    }
 };
 
 void MosaicModelTest::addRegionAssignsIdsClampsAndRejectsTiny() {
