@@ -52,6 +52,8 @@ set(_sources
     src/DualPageWindow.h
     src/PrintLayout.cpp
     src/PrintLayout.h
+    src/PrintPreviewDialog.cpp
+    src/PrintPreviewDialog.h
     src/ThumbnailLoader.cpp
     src/ThumbnailLoader.h
     src/ThumbnailModel.cpp

@@ -338,18 +338,20 @@ void ImageView::mouseReleaseEvent(QMouseEvent* e) {
     QGraphicsView::mouseReleaseEvent(e);
 }
 
-void ImageView::applyOrientation() {
-    if (m_source.isNull()) { setDisplayImage(QImage()); updateOverlay(); return; }
-
+QImage ImageView::orientedImage() const {
+    if (m_source.isNull()) return {};
     QTransform t;
     if (m_rotation != 0) t.rotate(m_rotation);   // 先旋转
     if (m_flipH)         t.scale(-1.0, 1.0);      // 再翻转
     if (m_flipV)         t.scale(1.0, -1.0);
-
-    const QImage shown = t.isIdentity()
+    return t.isIdentity()
         ? m_source
         : m_source.transformed(t, Qt::FastTransformation);   // 正交变换无插值
-    setDisplayImage(shown);
+}
+
+void ImageView::applyOrientation() {
+    if (m_source.isNull()) { setDisplayImage(QImage()); updateOverlay(); return; }
+    setDisplayImage(orientedImage());
 
     if (m_mode == Mode::Fit) refit();
     else                     setAbsoluteScale(m_scale);

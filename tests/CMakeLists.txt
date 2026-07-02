@@ -195,6 +195,22 @@ add_test(NAME PrintLayout COMMAND tPrintLayout)
 set_tests_properties(PrintLayout PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# P23 打印工作台：版式/页数/边距联动 + 页码导航 + PDF 导出（编入源；
+# 依赖 Qt6::PrintSupport；offscreen）。
+add_executable(tPrintPreviewDialog
+    PrintPreviewDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintPreviewDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintPreviewDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintLayout.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintLayout.h
+)
+target_include_directories(tPrintPreviewDialog PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tPrintPreviewDialog PRIVATE
+    Qt6::Widgets Qt6::PrintSupport Qt6::Test)
+add_test(NAME PrintPreviewDialog COMMAND tPrintPreviewDialog)
+set_tests_properties(PrintPreviewDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
 add_executable(tQuickSaver QuickSaverTest.cpp)
 target_link_libraries(tQuickSaver PRIVATE

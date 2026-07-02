@@ -35,7 +35,7 @@
 #include "CompareWindow.h"
 #include "PluginHubWindow.h"
 #include "DualPageWindow.h"
-#include "PrintLayout.h"
+#include "PrintPreviewDialog.h"
 
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/ui/IThumbnailStripUiService.h"
@@ -81,8 +81,6 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QPainter>
-#include <QPrintPreviewDialog>
-#include <QPrinter>
 #include <QSizePolicy>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -1769,25 +1767,21 @@ void MainWindow::onSafeSaveAs() {
 void MainWindow::onPrint() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    // 与安全另存一致：优先打印 ImageView 当前显示帧（动画/旋转翻转后），回退 session 帧。
-    const QImage img = (m_view && !m_view->currentSourceImage().isNull())
-                       ? m_view->currentSourceImage()
-                       : doc->currentImage();
-    if (img.isNull()) return;
-
-    QPrinter printer(QPrinter::HighResolution);
-    printer.setDocName(QFileInfo(doc->currentPath()).fileName());
-
-    QPrintPreviewDialog preview(&printer, this);
-    connect(&preview, &QPrintPreviewDialog::paintRequested, this, [img](QPrinter* p) {
-        QPainter painter(p);
-        const QRectF page = p->pageRect(QPrinter::DevicePixel);
-        const QRectF target = computePrintTarget(QSizeF(img.size()), page);
-        if (target.isEmpty()) return;
-        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        painter.drawImage(target, img);
-    });
-    preview.exec();
+    // P23 自绘打印工作台：单张=每页一图；多版/联系表填充当前浏览清单
+    // （navigator 有序快照，含排序/过滤）。
+    QStringList paths = m_ctx->navigator() ? m_ctx->navigator()->entries()
+                                           : QStringList{};
+    int currentIndex = m_ctx->navigator() ? m_ctx->navigator()->index() : 0;
+    if (paths.isEmpty()) {
+        paths = {doc->currentPath()};
+        currentIndex = 0;
+    }
+    // 当前图传显示帧（旋转/翻转/动画当前帧所见即所得），其余从文件读。
+    // 用 orientedImage()：currentSourceImage() 未应用显示朝向（Codex review）。
+    QImage shown = m_view ? m_view->orientedImage() : QImage();
+    if (shown.isNull()) shown = doc->currentImage();
+    PrintPreviewDialog dlg(paths, std::max(0, currentIndex), shown, this);
+    dlg.exec();
 }
 
 void MainWindow::onQuickSaveTo(const QString& suffix) {
