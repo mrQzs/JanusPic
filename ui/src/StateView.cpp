@@ -50,9 +50,11 @@ StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
     m_welcome = buildWelcomePage();
     m_loading = buildLoadingPage();
     m_error   = buildErrorPage();
+    m_emptyFolder = buildEmptyFolderPage();
     m_stack->addWidget(m_welcome);
     m_stack->addWidget(m_loading);
     m_stack->addWidget(m_error);
+    m_stack->addWidget(m_emptyFolder);
 
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
@@ -71,22 +73,30 @@ QWidget* StateView::buildWelcomePage() {
     m_logo = new LogoBadge(page);
     col->addWidget(m_logo, 0, Qt::AlignHCenter);
 
-    auto* title = new QLabel(QStringLiteral("未打开图片"), page);
+    auto* title = new QLabel(QStringLiteral("打开图片，开始浏览"), page);
     title->setObjectName(QStringLiteral("stateTitle"));
     title->setAlignment(Qt::AlignCenter);
     col->addWidget(title);
 
-    auto* sub = new QLabel(QStringLiteral("拖入图片到此处，或选择一张打开"), page);
+    auto* sub = new QLabel(QStringLiteral("极简看图内核 · 秒开、流畅、不崩。能力按需浮现。"), page);
     sub->setObjectName(QStringLiteral("stateSubtitle"));
     sub->setAlignment(Qt::AlignCenter);
     col->addWidget(sub);
 
     auto* drop = new QFrame(page);
     drop->setObjectName(QStringLiteral("stateDropzone"));
-    auto* drow = new QHBoxLayout(drop);
-    drow->setContentsMargins(20, 16, 20, 16);
+    auto* dcol = new QVBoxLayout(drop);
+    dcol->setContentsMargins(20, 16, 20, 16);
+    dcol->setSpacing(10);
+    auto* dropHint = new QLabel(
+        QStringLiteral("把图片或文件夹拖到这里，或点击选择"), drop);
+    dropHint->setObjectName(QStringLiteral("stateSubtitle"));
+    dropHint->setAlignment(Qt::AlignCenter);
+    dcol->addWidget(dropHint);
+    auto* drow = new QHBoxLayout;
     drow->setSpacing(10);
-    auto* openBtn = new QPushButton(QStringLiteral("打开图片…"), drop);
+    dcol->addLayout(drow);
+    auto* openBtn = new QPushButton(QStringLiteral("打开文件…"), drop);
     openBtn->setObjectName(QStringLiteral("stateOpenBtn"));
     openBtn->setDefault(true);   // 复用全局 QSS 的 :default 主色
     auto* openDirBtn = new QPushButton(QStringLiteral("打开文件夹…"), drop);
@@ -105,7 +115,7 @@ QWidget* StateView::buildWelcomePage() {
     auto* rcol = new QVBoxLayout(recentWrap);
     rcol->setContentsMargins(0, 14, 0, 0);
     rcol->setSpacing(8);
-    auto* rl = new QLabel(QStringLiteral("最近"), recentWrap);
+    auto* rl = new QLabel(QStringLiteral("最近打开"), recentWrap);
     rl->setObjectName(QStringLiteral("stateSubtitle"));
     rl->setAlignment(Qt::AlignCenter);
     rcol->addWidget(rl);
@@ -142,6 +152,12 @@ QWidget* StateView::buildLoadingPage() {
     hint->setObjectName(QStringLiteral("stateSubtitle"));
     hint->setAlignment(Qt::AlignCenter);
     col->addWidget(hint);
+
+    auto* cancel = new QPushButton(QStringLiteral("取消"), page);
+    cancel->setObjectName(QStringLiteral("stateCancelBtn"));
+    connect(cancel, &QPushButton::clicked, this, &StateView::cancelRequested);
+    col->addSpacing(6);
+    col->addWidget(cancel, 0, Qt::AlignHCenter);
     return page;
 }
 
@@ -151,10 +167,16 @@ QWidget* StateView::buildErrorPage() {
     col->setAlignment(Qt::AlignCenter);
     col->setSpacing(10);
 
-    auto* title = new QLabel(QStringLiteral("无法打开此图片"), page);
+    auto* title = new QLabel(QStringLiteral("无法显示这张图片"), page);
     title->setObjectName(QStringLiteral("stateErrorTitle"));
     title->setAlignment(Qt::AlignCenter);
     col->addWidget(title);
+
+    auto* desc = new QLabel(
+        QStringLiteral("文件可能已损坏，或当前格式尚无对应解码插件。"), page);
+    desc->setObjectName(QStringLiteral("stateSubtitle"));
+    desc->setAlignment(Qt::AlignCenter);
+    col->addWidget(desc);
 
     m_errBox = new QLabel(page);
     m_errBox->setObjectName(QStringLiteral("stateErrBox"));
@@ -167,16 +189,74 @@ QWidget* StateView::buildErrorPage() {
     auto* retry = new QPushButton(QStringLiteral("重试"), page);
     retry->setObjectName(QStringLiteral("stateRetryBtn"));
     retry->setDefault(true);
-    auto* other = new QPushButton(QStringLiteral("打开其他图片…"), page);
-    other->setObjectName(QStringLiteral("stateOpenOtherBtn"));
+    auto* openWith = new QPushButton(QStringLiteral("用其他程序打开"), page);
+    openWith->setObjectName(QStringLiteral("stateOpenWithBtn"));
+    auto* skip = new QPushButton(QStringLiteral("跳到下一张"), page);
+    skip->setObjectName(QStringLiteral("stateSkipBtn"));
     btnRow->addStretch(1);
     btnRow->addWidget(retry);
-    btnRow->addWidget(other);
+    btnRow->addWidget(openWith);
+    btnRow->addWidget(skip);
     btnRow->addStretch(1);
     col->addSpacing(6);
     col->addLayout(btnRow);
     connect(retry, &QPushButton::clicked, this, &StateView::retryRequested);
-    connect(other, &QPushButton::clicked, this, &StateView::openRequested);
+    connect(openWith, &QPushButton::clicked, this, &StateView::openWithRequested);
+    connect(skip, &QPushButton::clicked, this, &StateView::skipRequested);
+    return page;
+}
+
+QWidget* StateView::buildEmptyFolderPage() {
+    // 空文件夹整页态（设计 emptyf）：标题 + 路径 + 支持格式 chips + 动作。
+    auto* page = new QWidget(this);
+    auto* col = new QVBoxLayout(page);
+    col->setAlignment(Qt::AlignCenter);
+    col->setSpacing(10);
+
+    auto* title = new QLabel(QStringLiteral("这个文件夹里没有图片"), page);
+    title->setObjectName(QStringLiteral("stateTitle"));
+    title->setAlignment(Qt::AlignCenter);
+    col->addWidget(title);
+
+    m_emptyPath = new QLabel(page);
+    m_emptyPath->setObjectName(QStringLiteral("stateEmptyPath"));
+    m_emptyPath->setTextFormat(Qt::PlainText);   // 路径纯文本,通用防御
+    m_emptyPath->setAlignment(Qt::AlignCenter);
+    col->addWidget(m_emptyPath);
+
+    // 支持格式 chips（取内核解码源扩展名的常见前列）。
+    auto* chipsHost = new QWidget(page);
+    auto* chips = new QHBoxLayout(chipsHost);
+    chips->setContentsMargins(0, 4, 0, 0);
+    chips->setSpacing(6);
+    chips->setAlignment(Qt::AlignCenter);
+    QStringList exts{QStringLiteral("JPG"), QStringLiteral("PNG"),
+                     QStringLiteral("WebP"), QStringLiteral("GIF"),
+                     QStringLiteral("BMP"), QStringLiteral("TIFF"),
+                     QStringLiteral("HEIC"), QStringLiteral("AVIF"),
+                     QStringLiteral("RAW")};
+    for (const QString& ext : exts) {
+        auto* chip = new QLabel(ext, chipsHost);
+        chip->setObjectName(QStringLiteral("stateFormatChip"));
+        chips->addWidget(chip);
+    }
+    col->addWidget(chipsHost);
+
+    auto* btnRow = new QHBoxLayout;
+    btnRow->setSpacing(10);
+    auto* otherDir = new QPushButton(QStringLiteral("打开其他文件夹…"), page);
+    otherDir->setObjectName(QStringLiteral("stateOtherFolderBtn"));
+    otherDir->setDefault(true);
+    auto* openFile = new QPushButton(QStringLiteral("打开文件…"), page);
+    openFile->setObjectName(QStringLiteral("stateEmptyOpenBtn"));
+    btnRow->addStretch(1);
+    btnRow->addWidget(otherDir);
+    btnRow->addWidget(openFile);
+    btnRow->addStretch(1);
+    col->addSpacing(6);
+    col->addLayout(btnRow);
+    connect(otherDir, &QPushButton::clicked, this, &StateView::openFolderRequested);
+    connect(openFile, &QPushButton::clicked, this, &StateView::openRequested);
     return page;
 }
 
@@ -224,6 +304,13 @@ void StateView::showError(const QString& fileName, const QString& message) {
     m_stack->setCurrentWidget(m_error);
     show(); raise();
 }
+void StateView::showEmptyFolder(const QString& dirPath) {
+    m_kind = Kind::EmptyFolder;
+    if (m_emptyPath) m_emptyPath->setText(dirPath);
+    m_stack->setCurrentWidget(m_emptyFolder);
+    show(); raise();
+}
+
 void StateView::clear() {
     m_kind = Kind::None;
     hide();
@@ -255,6 +342,8 @@ void StateView::applyTheme() {
         "#stateDropzone{border:2px dashed %2;border-radius:14px;}"
         "#stateLoadName{font-weight:500;}"
         "#stateErrorTitle{font-size:20px;font-weight:600;color:%4;}"
+        "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
+        "#stateFormatChip{color:%1;border:1px solid %2;border-radius:9px;padding:2px 10px;font-size:12px;}"
         "#stateErrBox{font-family:'JetBrains Mono','Consolas','Noto Sans SC','Microsoft YaHei',monospace;color:%1;"
         "background:%3;border:1px solid %2;border-radius:9px;padding:10px 14px;}")
         .arg(faint.name(), hair.name(), sunken.name(), danger.name()));

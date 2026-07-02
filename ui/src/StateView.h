@@ -14,11 +14,11 @@ namespace janus::ui {
 
 class LogoBadge;   // 定义在 StateView.cpp（自绘 Janus 双色徽标，无 Q_OBJECT）
 
-// 看图态「无图像」状态视图：欢迎/加载/错误三页。内部非导出类，仅 MainWindow 使用。
+// 看图态「无图像」状态视图：欢迎/加载/错误/空文件夹四页（设计稿 P24）。内部非导出类，仅 MainWindow 使用。
 class StateView : public QWidget {
     Q_OBJECT
 public:
-    enum class Kind { None, Welcome, Loading, Error };
+    enum class Kind { None, Welcome, Loading, Error, EmptyFolder };
 
     explicit StateView(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
 
@@ -26,6 +26,7 @@ public:
     void showWelcome();
     void showLoading(const QString& fileName);
     void showError(const QString& fileName, const QString& message);
+    void showEmptyFolder(const QString& dirPath);    // 空文件夹整页态
     void clear();                                    // Kind::None + hide
 
     // ---- 测试钩子 ----
@@ -40,6 +41,9 @@ signals:
     void openFolderRequested();
     void retryRequested();
     void recentActivated(const QString& path);
+    void cancelRequested();     // 加载态取消
+    void openWithRequested();   // 错误态:用其他程序打开
+    void skipRequested();       // 错误态:跳到下一张
 
 protected:
     void changeEvent(QEvent* e) override;
@@ -49,6 +53,7 @@ private:
     QWidget* buildWelcomePage();
     QWidget* buildLoadingPage();
     QWidget* buildErrorPage();
+    QWidget* buildEmptyFolderPage();
     void     applyTheme();
     void     rebuildRecentChips();
 
@@ -67,6 +72,9 @@ private:
 
     QWidget* m_error    = nullptr;
     QLabel*  m_errBox   = nullptr;        // error 信息盒
+
+    QWidget* m_emptyFolder = nullptr;
+    QLabel*  m_emptyPath   = nullptr;     // 空文件夹路径行
 
     QColor   m_bg{Qt::white};             // 不透明主题底色
 };

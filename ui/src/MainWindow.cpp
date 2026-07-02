@@ -81,6 +81,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QPainter>
+#include <QProcess>
 #include <QSizePolicy>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -379,6 +380,19 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
     connect(m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
     connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
+    connect(m_stateView, &StateView::cancelRequested, this, [this]() {
+        // 加载态取消：关文档回欢迎页（closed 事件自动切换）。
+        if (m_ctx && m_ctx->document()) m_ctx->document()->close();
+    });
+    connect(m_stateView, &StateView::skipRequested, this, &MainWindow::onNavNext);
+    connect(m_stateView, &StateView::openWithRequested, this, [this]() {
+        // 系统「打开方式」对话框（Windows shell）。
+        if (!m_lastOpenPath.isEmpty()) {
+            QProcess::startDetached(QStringLiteral("rundll32"),
+                {QStringLiteral("shell32.dll,OpenAs_RunDLL"),
+                 QDir::toNativeSeparators(m_lastOpenPath)});
+        }
+    });
     connect(m_stateView, &StateView::retryRequested,      this, [this]() {
         if (!m_lastOpenPath.isEmpty()) openPath(m_lastOpenPath); else onActionOpen();
     });
@@ -1357,9 +1371,10 @@ void MainWindow::onActionOpenFolder() {
     if (nav && nav->setCurrent(dir))
         openCurrent();
     else {
+        // 关旧文档避免残留(视图/标题/动作随 closed 事件复位),再切整页态。
+        if (m_ctx && m_ctx->document()) m_ctx->document()->close();
         clearThumbnails();
-        QMessageBox::information(this, QStringLiteral("空文件夹"),
-                                 QStringLiteral("该文件夹没有可显示的图片。"));
+        if (m_stateView) m_stateView->showEmptyFolder(dir);
     }
 }
 
@@ -2249,10 +2264,15 @@ void MainWindow::dropEvent(QDropEvent* e) {
     if (local.isEmpty()) return;
     if (QFileInfo(local).isDir()) {
         auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
-        if (nav && nav->setCurrent(local))
+        if (nav && nav->setCurrent(local)) {
             openCurrent();
-        else
+        } else {
+            // 与菜单入口一致：关旧文档（closed 事件清视图/标题），
+            // 再切空文件夹整页态。
+            if (m_ctx && m_ctx->document()) m_ctx->document()->close();
             clearThumbnails();
+            if (m_stateView) m_stateView->showEmptyFolder(local);
+        }
     } else {
         openPath(local);
     }

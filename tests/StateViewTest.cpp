@@ -99,6 +99,66 @@ private slots:
         QVERIFY(v.styleSheet().contains(QStringLiteral("'Noto Sans SC'")));   // mono 栈含 CJK 回退
     }
 
+    // P24 空文件夹整页态:路径展示 + 格式 chips + 双动作信号。
+    void emptyFolderPageShowsPathAndEmits() {
+        StateView v(m_ctx);
+        v.showEmptyFolder(QStringLiteral("D:/Photos/空目录"));
+        QCOMPARE(v.currentKindForTest(), StateView::Kind::EmptyFolder);
+        auto* path = v.findChild<QLabel*>(QStringLiteral("stateEmptyPath"));
+        QVERIFY(path);
+        QCOMPARE(path->text(), QStringLiteral("D:/Photos/空目录"));
+        const auto chips = v.findChildren<QLabel*>(
+            QStringLiteral("stateFormatChip"));
+        QStringList chipTexts;
+        for (QLabel* c : chips) chipTexts << c->text();
+        QVERIFY(chipTexts.contains(QStringLiteral("JPG")));
+        QVERIFY(chipTexts.contains(QStringLiteral("HEIC")));
+        QVERIFY(chipTexts.contains(QStringLiteral("AVIF")));
+        QSignalSpy dirSpy(&v, &StateView::openFolderRequested);
+        QSignalSpy openSpy(&v, &StateView::openRequested);
+        v.findChild<QPushButton*>(QStringLiteral("stateOtherFolderBtn"))->click();
+        v.findChild<QPushButton*>(QStringLiteral("stateEmptyOpenBtn"))->click();
+        QCOMPARE(dirSpy.count(), 1);
+        QCOMPARE(openSpy.count(), 1);
+    }
+
+    // P24 加载态取消钮 + 错误态"用其他程序打开/跳到下一张"。
+    void loadingCancelAndErrorExtraActions() {
+        StateView v(m_ctx);
+        v.showLoading(QStringLiteral("huge.tiff"));
+        QSignalSpy cancelSpy(&v, &StateView::cancelRequested);
+        v.findChild<QPushButton*>(QStringLiteral("stateCancelBtn"))->click();
+        QCOMPARE(cancelSpy.count(), 1);
+
+        v.showError(QStringLiteral("bad.psd"), QStringLiteral("解码失败"));
+        // 说明段为设计原文。
+        bool hasDesc = false;
+        for (QLabel* l : v.findChildren<QLabel*>())
+            if (l->text() == QStringLiteral(
+                    "文件可能已损坏，或当前格式尚无对应解码插件。"))
+                hasDesc = true;
+        QVERIFY(hasDesc);
+        QSignalSpy withSpy(&v, &StateView::openWithRequested);
+        QSignalSpy skipSpy(&v, &StateView::skipRequested);
+        v.findChild<QPushButton*>(QStringLiteral("stateOpenWithBtn"))->click();
+        v.findChild<QPushButton*>(QStringLiteral("stateSkipBtn"))->click();
+        QCOMPARE(withSpy.count(), 1);
+        QCOMPARE(skipSpy.count(), 1);
+    }
+
+    // 设计文案对齐:欢迎标题/按钮/最近打开。
+    void welcomeCopyMatchesDesign() {
+        StateView v(m_ctx);
+        v.showWelcome();
+        bool hasTitle = false;
+        const auto labels = v.findChildren<QLabel*>();
+        for (QLabel* l : labels)
+            if (l->text() == QStringLiteral("打开图片，开始浏览")) hasTitle = true;
+        QVERIFY(hasTitle);
+        QVERIFY(v.findChild<QPushButton*>(QStringLiteral("stateOpenBtn"))
+                    ->text().contains(QStringLiteral("打开文件")));
+    }
+
     void emitsOpenAndFolderSignals() {
         StateView v(m_ctx);
         v.showWelcome();
