@@ -15,12 +15,12 @@ QImage whiteBase(int w = 40, int h = 40) {
     return img;
 }
 
-Item rectItem(const QPoint& a, const QPoint& b, QColor c, bool filled = true) {
+Item rectItem(const QPoint& a, const QPoint& b, QColor c, bool solid = true) {
     Item it;
     it.type = Type::Rect;
     it.points = {a, b};
     it.color = c;
-    it.filled = filled;
+    it.fillMode = solid ? FillMode::Solid : FillMode::None;
     it.lineWidth = 2;
     return it;
 }
@@ -42,6 +42,12 @@ private slots:
     void flattenRespectsZOrder();
     void flattenOpacityBlends();
     void flattenEmptyReturnsCopy();
+    void hiddenItemSkipsRenderAndHit();
+    void stepNumberAutoIncrementBasis();
+    void highlightDarkensByMultiply();
+    void blurPixelatesRegion();
+    void calloutRendersBoxAndHits();
+    void arrowCapNoneOmitsHead();
 };
 
 void AnnotationDocTest::addAssignsStableIdsAndCounts() {
@@ -112,7 +118,7 @@ void AnnotationDocTest::hitTestOutlinedEllipseHollowCenter() {
     Item ell;
     ell.type = Type::Ellipse;
     ell.points = {QPoint(0, 0), QPoint(60, 40)};
-    ell.filled = false;
+    ell.fillMode = FillMode::None;
     ell.lineWidth = 2;
     const int id = doc.add(ell);
 
@@ -121,7 +127,7 @@ void AnnotationDocTest::hitTestOutlinedEllipseHollowCenter() {
 
     // 填充椭圆则中心命中。
     Item filled = ell;
-    filled.filled = true;
+    filled.fillMode = FillMode::Solid;
     Document doc2;
     const int id2 = doc2.add(filled);
     QCOMPARE(doc2.hitTest(QPoint(30, 20)), id2);
@@ -139,7 +145,7 @@ void AnnotationDocTest::raiseToTopChangesZAndHit() {
 
 void AnnotationDocTest::flattenFilledRectPaintsRegion() {
     Document doc;
-    doc.add(rectItem({10, 10}, {20, 20}, QColor(0, 128, 0), /*filled=*/true));
+    doc.add(rectItem({10, 10}, {20, 20}, QColor(0, 128, 0), /*solid=*/true));
     const QImage out = doc.flatten(whiteBase());
     QCOMPARE(out.size(), QSize(40, 40));
     QCOMPARE(out.pixelColor(15, 15), QColor(0, 128, 0));   // 区域内填充
@@ -172,6 +178,116 @@ void AnnotationDocTest::flattenEmptyReturnsCopy() {
     const QImage base = whiteBase();
     QCOMPARE(doc.flatten(base), base);
     QVERIFY(doc.flatten(QImage()).isNull());
+}
+
+void AnnotationDocTest::hiddenItemSkipsRenderAndHit() {
+    Document doc;
+    const int id = doc.add(rectItem({10, 10}, {30, 30}, QColor(200, 0, 0)));
+    QVERIFY(doc.setVisible(id, false));
+    // 隐藏：flatten 不渲染、hitTest 不命中。
+    const QImage flat = doc.flatten(whiteBase());
+    QCOMPARE(flat.pixelColor(20, 20), QColor(Qt::white));
+    QCOMPARE(doc.hitTest(QPoint(20, 20)), -1);
+    QVERIFY(doc.setVisible(id, true));
+    QCOMPARE(doc.hitTest(QPoint(20, 20)), id);
+}
+
+void AnnotationDocTest::stepNumberAutoIncrementBasis() {
+    Document doc;
+    QCOMPARE(doc.maxStepNumber(), 0);
+    annotation::Item n1;
+    n1.type = Type::StepNumber;
+    n1.number = 1;
+    n1.points = {QPoint(10, 10)};
+    doc.add(n1);
+    annotation::Item n5 = n1;
+    n5.number = 5;
+    n5.points = {QPoint(40, 10)};
+    doc.add(n5);
+    QCOMPARE(doc.maxStepNumber(), 5);
+    // 圆徽渲染：中心为本色。
+    n1.color = QColor(0xe8, 0x48, 0x3c);
+    Document doc2;
+    doc2.add(n1);
+    const QImage flat = doc2.flatten(whiteBase());
+    QCOMPARE(flat.pixelColor(10, 10).red() > 150, true);
+}
+
+void AnnotationDocTest::highlightDarkensByMultiply() {
+    Document doc;
+    annotation::Item hl;
+    hl.type = Type::Highlight;
+    hl.color = QColor(0xf2, 0xc3, 0x4a);   // 设计高亮黄
+    hl.points = {QPoint(5, 5), QPoint(40, 30)};
+    doc.add(hl);
+    const QImage flat = doc.flatten(whiteBase());
+    const QColor inside = flat.pixelColor(20, 18);
+    // 正片叠底半透明：白底应被压暗且偏色（蓝通道显著下降）。
+    QVERIFY(inside.blue() < 250);
+    QVERIFY(inside != QColor(Qt::white));
+    QCOMPARE(flat.pixelColor(2, 2), QColor(Qt::white));   // 区域外不动
+}
+
+void AnnotationDocTest::blurPixelatesRegion() {
+    // 棋盘细节区域像素化后应变均匀（相邻块差异消失）。
+    QImage base(64, 48, QImage::Format_ARGB32);
+    for (int y = 0; y < 48; ++y)
+        for (int x = 0; x < 64; ++x)
+            base.setPixelColor(x, y, ((x + y) % 2) ? Qt::black : Qt::white);
+    Document doc;
+    annotation::Item blur;
+    blur.type = Type::Blur;
+    blur.points = {QPoint(8, 8), QPoint(56, 40)};
+    doc.add(blur);
+    const QImage flat = doc.flatten(base);
+    // 区域内相邻像素不再黑白交替（被块状均值化为灰）。
+    const QColor a = flat.pixelColor(24, 24);
+    const QColor b = flat.pixelColor(25, 24);
+    QVERIFY(qAbs(a.red() - b.red()) < 100);
+    // 区域外棋盘保持锐利。
+    QVERIFY(qAbs(flat.pixelColor(2, 2).red()
+                 - flat.pixelColor(3, 2).red()) > 200);
+}
+
+void AnnotationDocTest::calloutRendersBoxAndHits() {
+    Document doc;
+    annotation::Item co;
+    co.type = Type::Callout;
+    co.text = QStringLiteral("桅杆高光溢出");
+    co.text2 = QStringLiteral("建议 高光 −20");
+    co.fontPointSize = 10;
+    co.points = {QPoint(10, 6), QPoint(40, 44)};
+    const int id = doc.add(co);
+    const QImage flat = doc.flatten(whiteBase(128, 96));
+    // 气泡白底框内应有非白像素（描边/文字），框左上角命中。
+    QCOMPARE(doc.hitTest(QPoint(14, 10)), id);
+    bool nonWhite = false;
+    for (int y = 6; y < 40 && !nonWhite; ++y)
+        for (int x = 10; x < 120 && !nonWhite; ++x)
+            if (flat.pixelColor(x, y) != QColor(Qt::white)) nonWhite = true;
+    QVERIFY(nonWhite);
+}
+
+void AnnotationDocTest::arrowCapNoneOmitsHead() {
+    // 端点=无：箭头退化为纯直线（终点附近无三角填充）。
+    annotation::Item arrow;
+    arrow.type = Type::Arrow;
+    arrow.color = QColor(200, 0, 0);
+    arrow.lineWidth = 1;
+    arrow.points = {QPoint(4, 24), QPoint(56, 24)};
+    arrow.arrowCap = annotation::ArrowCap::None;
+    Document none;
+    none.add(arrow);
+    const QImage flatNone = none.flatten(whiteBase(64, 48));
+    arrow.arrowCap = annotation::ArrowCap::Single;
+    Document single;
+    single.add(arrow);
+    const QImage flatSingle = single.flatten(whiteBase(64, 48));
+    // 单向端点在终点上方有三角红像素；无端点则该处为白。
+    // tip=(56,24) len=8:x=53 处三角 y∈[22.6,25.4];1px 线仅盖 y=24,
+    // 故 (53,23) 无端点时为白、单向端点时为三角红。
+    QCOMPARE(flatNone.pixelColor(53, 23), QColor(Qt::white));
+    QVERIFY(flatSingle.pixelColor(53, 23) != QColor(Qt::white));
 }
 
 QTEST_MAIN(AnnotationDocTest)

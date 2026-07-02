@@ -25,6 +25,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QToolButton>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -180,10 +181,12 @@ void AnnotationPluginUiTest::workbenchAppliesWithUndo() {
             if (!dlg) QTest::qWait(5);
         }
         if (!dlg) return;
+        if (auto* rectTool = dlg->findChild<QToolButton*>(QStringLiteral("anToolRect")))
+            rectTool->click();
         if (auto* black = dlg->findChild<QPushButton*>(QStringLiteral("anColorBlack")))
             black->click();
-        if (auto* fill = dlg->findChild<QCheckBox*>(QStringLiteral("anFill")))
-            fill->setChecked(true);
+        if (auto* fill = dlg->findChild<QPushButton*>(QStringLiteral("anFillSolid")))
+            fill->click();
         if (auto* cv = dlg->findChild<QWidget*>(QStringLiteral("annotationCanvas"))) {
             const QRect r = cv->rect();
             auto send = [cv](QEvent::Type t, QPoint p, Qt::MouseButton b, Qt::MouseButtons bs) {
@@ -203,7 +206,7 @@ void AnnotationPluginUiTest::workbenchAppliesWithUndo() {
     workbenchAct->trigger();
 
     // 黑色填充矩形覆盖中心 → 中心像素变黑；撤销后全白还原。
-    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(40, 30), QColor(20, 20, 20), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(40, 30), QColor(0x1d, 0x23, 0x30), 5000);
     QCOMPARE(edit->currentImage().size(), QSize(80, 60));
     undoAct->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(40, 30), QColor(255, 255, 255), 5000);
@@ -271,8 +274,9 @@ void AnnotationPluginUiTest::workbenchSurvivesLaterClassicAnnotation() {
             if (!dlg) QTest::qWait(5);
         }
         if (!dlg) return;
+        if (auto* rectTool = dlg->findChild<QToolButton*>(QStringLiteral("anToolRect"))) rectTool->click();
         if (auto* black = dlg->findChild<QPushButton*>(QStringLiteral("anColorBlack"))) black->click();
-        if (auto* fill = dlg->findChild<QCheckBox*>(QStringLiteral("anFill"))) fill->setChecked(true);
+        if (auto* fill = dlg->findChild<QPushButton*>(QStringLiteral("anFillSolid"))) fill->click();
         if (auto* cv = dlg->findChild<QWidget*>(QStringLiteral("annotationCanvas"))) {
             const QRect r = cv->rect();
             auto send = [cv](QEvent::Type t, QPoint p, Qt::MouseButton b, Qt::MouseButtons bs) {
@@ -286,7 +290,7 @@ void AnnotationPluginUiTest::workbenchSurvivesLaterClassicAnnotation() {
         if (auto* apply = dlg->findChild<QPushButton*>(QStringLiteral("anApply"))) apply->click();
     });
     workbenchAct->trigger();
-    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(40, 30), QColor(20, 20, 20), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(40, 30), QColor(0x1d, 0x23, 0x30), 5000);
 
     // 3) 再加经典椭圆（远离中心）。工作台像素必须存活。
     QAction* ellipseAct = findPluginActionByText(&window, QStringLiteral("标注：椭圆"));
@@ -294,7 +298,7 @@ void AnnotationPluginUiTest::workbenchSurvivesLaterClassicAnnotation() {
     ellipseAct->trigger();
     selectRegion(QPointF(62, 46), QPointF(76, 56));
 
-    QCOMPARE(edit->currentImage().pixelColor(40, 30), QColor(20, 20, 20));   // 工作台黑块未被抹掉
+    QCOMPARE(edit->currentImage().pixelColor(40, 30), QColor(0x1d, 0x23, 0x30));   // 工作台黑块未被抹掉
 }
 
 int main(int argc, char** argv) {

@@ -12,11 +12,13 @@ namespace annotation {
 namespace {
 Type toolToType(AnnotationCanvas::Tool t) {
     switch (t) {
-        case AnnotationCanvas::Tool::Ellipse:  return Type::Ellipse;
-        case AnnotationCanvas::Tool::Arrow:    return Type::Arrow;
-        case AnnotationCanvas::Tool::Line:     return Type::Line;
-        case AnnotationCanvas::Tool::Freehand: return Type::Freehand;
-        default:                               return Type::Rect;
+        case AnnotationCanvas::Tool::Ellipse:    return Type::Ellipse;
+        case AnnotationCanvas::Tool::Arrow:      return Type::Arrow;
+        case AnnotationCanvas::Tool::Line:       return Type::Line;
+        case AnnotationCanvas::Tool::Freehand:   return Type::Freehand;
+        case AnnotationCanvas::Tool::Highlight:  return Type::Highlight;
+        case AnnotationCanvas::Tool::Blur:       return Type::Blur;
+        default:                                 return Type::Rect;
     }
 }
 }  // namespace
@@ -64,8 +66,12 @@ Item AnnotationCanvas::makeItem(const QVector<QPoint>& pts) const {
     it.points = pts;
     it.color = m_color;
     it.lineWidth = m_width;
-    it.opacity = 1.0;
-    it.filled = (it.type == Type::Rect || it.type == Type::Ellipse) ? m_filled : false;
+    it.opacity = m_opacity;
+    it.arrowCap = m_arrowCap;
+    it.fontPointSize = m_fontSize;
+    it.textBackplate = m_textBackplate;
+    it.fillMode = (it.type == Type::Rect || it.type == Type::Ellipse)
+                      ? m_fillMode : FillMode::None;
     return it;
 }
 
@@ -97,15 +103,33 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent* e) {
         emit selectionChanged(id);
         if (id != -1) {
             m_moving = true;
+            m_moved = false;
             m_lastImg = img;
+            // 已在顶层的点选不进撤销历史（Codex review：无变化不压栈）。
+            const QList<int> z = m_doc->idsByZ();
+            const bool wasTop = !z.isEmpty() && z.last() == id;
             m_doc->raiseToTop(id);
-            emit documentChanged();
+            if (!wasTop) emit documentChanged();
         }
         update();
         return;
     }
     if (m_tool == Tool::Text) {
         emit textRequested(img);   // 文字定位点击，宿主取文本后回调 addText
+        return;
+    }
+    if (m_tool == Tool::Callout) {
+        emit calloutRequested(img);   // 气泡定位点击，宿主取标题/描述后回调
+        return;
+    }
+    if (m_tool == Tool::StepNumber) {
+        // 依次单击放置 · 序号自动递增（设计 hint）。
+        Item it = makeItem({img});
+        it.type = Type::StepNumber;
+        it.number = m_doc->maxStepNumber() + 1;
+        m_doc->add(it);
+        emit documentChanged();
+        update();
         return;
     }
     m_dragging = true;
@@ -119,9 +143,11 @@ void AnnotationCanvas::mouseMoveEvent(QMouseEvent* e) {
     if (!m_doc) return;
     if (m_moving && m_selected != -1) {
         const QPoint img = widgetToImage(e->pos());
+        if (img != m_lastImg) m_moved = true;
         m_doc->move(m_selected, img - m_lastImg);
         m_lastImg = img;
-        emit documentChanged();
+        // 拖动期间只重绘；documentChanged 留到释放时发一次，
+        // 撤销粒度=整次拖拽（Codex review 中级项）。
         update();
     } else if (m_dragging) {
         m_curImg = widgetToImage(e->pos());
@@ -131,7 +157,12 @@ void AnnotationCanvas::mouseMoveEvent(QMouseEvent* e) {
 }
 
 void AnnotationCanvas::mouseReleaseEvent(QMouseEvent* e) {
-    if (m_moving) { m_moving = false; return; }
+    if (m_moving) {
+        m_moving = false;
+        if (m_moved) emit documentChanged();   // 一次拖拽 = 一个撤销点
+        m_moved = false;
+        return;
+    }
     if (m_dragging) {
         m_dragging = false;
         commitDrag(widgetToImage(e->pos()));
@@ -166,8 +197,28 @@ void AnnotationCanvas::addText(QPoint imagePoint, const QString& text, int fontP
     it.type = Type::Text;
     it.text = text;
     it.color = m_color;
-    it.fontPointSize = fontPointSize > 1 ? fontPointSize : 16;
+    it.opacity = m_opacity;
+    it.textBackplate = m_textBackplate;
+    it.fontPointSize = fontPointSize > 1 ? fontPointSize : m_fontSize;
     it.points = {imagePoint};
+    m_doc->add(it);
+    emit documentChanged();
+    update();
+}
+
+void AnnotationCanvas::addCallout(QPoint imagePoint, const QString& title,
+                                  const QString& desc) {
+    if (!m_doc || title.isEmpty()) return;
+    Item it;
+    it.type = Type::Callout;
+    it.text = title;
+    it.text2 = desc;
+    it.color = m_color;
+    it.lineWidth = qMax(1, m_width);
+    it.opacity = m_opacity;
+    it.fontPointSize = qMax(10, m_fontSize / 2 + 4);   // 气泡字略小于正文字号
+    // 放置点为框左上；尾巴默认指向下方 60px 处，选择工具可整体拖动。
+    it.points = {imagePoint, imagePoint + QPoint(30, 90)};
     m_doc->add(it);
     emit documentChanged();
     update();
@@ -198,7 +249,8 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
     // 正在绘制的预览。
     if (m_dragging) {
         p.setPen(QPen(m_color, m_width));
-        p.setBrush(m_filled ? QBrush(m_color) : QBrush(Qt::NoBrush));
+        p.setBrush(m_fillMode != FillMode::None ? QBrush(m_color)
+                                                : QBrush(Qt::NoBrush));
         const QPoint a = imageToWidget(m_startImg, dr, m_base);
         const QPoint b = imageToWidget(m_curImg, dr, m_base);
         switch (m_tool) {
@@ -206,6 +258,18 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
             case Tool::Ellipse: p.drawEllipse(QRect(a, b).normalized()); break;
             case Tool::Line:
             case Tool::Arrow:   p.drawLine(a, b); break;
+            case Tool::Highlight: {
+                // 高亮/遮挡预览：半透明色块示意范围。
+                QColor c = m_color; c.setAlpha(96);
+                p.fillRect(QRect(a, b).normalized(), c);
+                break;
+            }
+            case Tool::Blur: {
+                p.setBrush(QColor(120, 128, 142, 110));
+                p.setPen(QPen(QColor(80, 88, 100), 1, Qt::DashLine));
+                p.drawRect(QRect(a, b).normalized());
+                break;
+            }
             case Tool::Freehand: {
                 p.setBrush(Qt::NoBrush);
                 for (int i = 1; i < m_path.size(); ++i)

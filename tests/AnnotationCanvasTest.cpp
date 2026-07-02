@@ -126,7 +126,7 @@ void AnnotationCanvasTest::selectMovesItem() {
     Document doc;
     Item rect;
     rect.type = Type::Rect;
-    rect.filled = true;                      // 填充：区域内可命中
+    rect.fillMode = annotation::FillMode::Solid;                      // 填充：区域内可命中
     rect.points = {QPoint(10, 10), QPoint(50, 40)};
     const int id = doc.add(rect);
     AnnotationCanvas cv(&doc);
@@ -143,7 +143,7 @@ void AnnotationCanvasTest::deleteSelectedRemovesItem() {
     Document doc;
     Item rect;
     rect.type = Type::Rect;
-    rect.filled = true;
+    rect.fillMode = annotation::FillMode::Solid;
     rect.points = {QPoint(10, 10), QPoint(50, 40)};
     doc.add(rect);
     AnnotationCanvas cv(&doc);

@@ -5,17 +5,25 @@
 
 #include <QDialog>
 #include <QImage>
+#include <QVector>
 
-class QLabel;
-class QSlider;
+#include <functional>
+
 class QCheckBox;
+class QLabel;
 class QListWidget;
-class QButtonGroup;
+class QPushButton;
+class QSlider;
+class QToolButton;
 
 namespace annotation {
 
-// 标注工作台（模态大对话框）：画布 + 右栏（工具盘/颜色/线宽/填充/图层表）+ 页脚。
-// 取源图，accept 后 result() 返回扁平化合成图。不依赖 ICoreContext。
+// P21 标注工作台：画布左缘竖排浮动工具条（11 工具 + 单键快捷键
+// V/A/L/R/O/P/H/T/C/N/B）+ 底部提示条 + 右栏样式（颜色/描边/不透明度/
+// 填充/箭头端点/文字）+ 富图层表（色点/名称/副标/眼睛）+ 底栏（撤销/
+// 重做/清除全部/应用/导出带标注副本）。样式控件联动当前选中标注
+// （设计 annotate.js 语义），无选中时设定新建默认。
+// 非破坏：应用=替换显示图，原文件不动。
 class AnnotationDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -25,22 +33,54 @@ public:
     AnnotationCanvas* canvas() { return m_canvas; }
     Document*         document() { return &m_doc; }
 
-private:
-    void refreshLayers();
-    void applyAndAccept();
-    void clearAll();
-    void onTextRequested(QPoint imagePoint);
+    // 导出带标注副本到指定路径（测试直连；按钮路径先弹保存对话框）。
+    Q_INVOKABLE bool exportCopyTo(const QString& filePath);
 
-    Document          m_doc;
-    QImage            m_source;
-    QImage            m_result;
-    AnnotationCanvas* m_canvas    = nullptr;
-    QSlider*          m_width     = nullptr;
-    QCheckBox*        m_fill      = nullptr;
-    QListWidget*      m_layerList = nullptr;
-    QLabel*           m_count     = nullptr;
-    QButtonGroup*     m_toolGrp   = nullptr;
-    QButtonGroup*     m_colorGrp  = nullptr;
+private:
+    QWidget* buildFloatTools(QWidget* host);   // .an-tools 竖排浮条
+    QWidget* buildStylePanel();                // 右栏
+    QWidget* buildFooter();
+    void wireShortcuts();
+    void setActiveTool(AnnotationCanvas::Tool tool);
+    void updateHint();                         // .an-hint 工具提示条
+    void positionOverlays();                   // 浮条贴画布左缘 + 提示条底部
+    // 样式变化分发：改选中项（有选中）+ 同步新建默认。
+    void applyStyle(const std::function<bool(Item&)>& mutator);
+    void pushUndoSnapshot();
+    void undo();
+    void redo();
+    void refreshLayers();
+    void onTextRequested(QPoint imagePoint);
+    void onCalloutRequested(QPoint imagePoint);
+    void clearAll();
+    void applyAndAccept();
+
+    void resizeEvent(QResizeEvent* e) override;
+    void showEvent(QShowEvent* e) override;
+
+    Document  m_doc;
+    QImage    m_source;
+    QImage    m_result;
+
+    AnnotationCanvas* m_canvas = nullptr;
+    QWidget*          m_tools = nullptr;       // 浮条（画布子控件）
+    QLabel*           m_hint = nullptr;        // 提示条（画布子控件）
+    QVector<QToolButton*> m_toolButtons;
+
+    QVector<QPushButton*> m_swatches;
+    QSlider*   m_width = nullptr;
+    QSlider*   m_opacity = nullptr;
+    QVector<QPushButton*> m_fillSeg;
+    QVector<QPushButton*> m_capSeg;
+    QSlider*   m_fontSize = nullptr;
+    QCheckBox* m_backplate = nullptr;
+    QListWidget* m_layerList = nullptr;
+    QLabel*      m_count = nullptr;
+
+    // 撤销/重做（文档快照栈；Document 为值类型可拷贝）。
+    QVector<Document> m_undoStack;
+    int  m_undoIndex = -1;
+    bool m_restoring = false;
 };
 
 }  // namespace annotation
