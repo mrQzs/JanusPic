@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QLabel>
+#include <QPushButton>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTreeWidget>
@@ -76,6 +77,18 @@ private slots:
     void footStatsText();
     void toggleKeepsActiveVisible();
     void hintMentionsRestart();
+
+    // P09 底栏:打开插件目录/重新扫描按钮存在,重扫不崩且列表保持。
+    void footerActionButtons() {
+        FakePluginManager plugins;
+        janus::ui::PluginHubWindow w(&plugins);
+        auto* openDir = w.findChild<QPushButton*>(QStringLiteral("hubOpenDir"));
+        auto* rescan = w.findChild<QPushButton*>(QStringLiteral("hubRescan"));
+        QVERIFY(openDir);
+        QVERIFY(rescan);
+        rescan->click();   // FakePluginManager::scan no-op,重建列表不崩
+        QVERIFY(w.findChild<QLabel*>(QStringLiteral("hubFoot")));
+    }
 };
 
 void PluginHubWindowTest::constructsWithDefaults() {

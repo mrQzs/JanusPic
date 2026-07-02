@@ -117,11 +117,19 @@ QVector<int> resolveDependencyOrder(QList<PluginEntry>& entries) {
 }  // namespace
 
 struct PluginManager::Loaded {
-    PluginEntry*                  entry = nullptr;
+    // 按 id 关联登记表:scan() 会重建 m_entries(QList 重分配),
+    // 裸指针会悬空(Codex review 阻断项),改为 id 查找。
+    QString                       entryId;
     std::unique_ptr<QLibrary>     library;
     IPlugin*                      plugin = nullptr;
     void                        (*destroy)(IPlugin*) = nullptr;
 };
+
+PluginEntry* PluginManager::entryById(const QString& id) {
+    for (PluginEntry& e : m_entries)
+        if (e.metadata.id == id) return &e;
+    return nullptr;
+}
 
 PluginManager::PluginManager(janus::core::ICoreContext* ctx,
                              janus::base::IConfigStore* config)
@@ -171,6 +179,20 @@ void PluginManager::scan(const QString& pluginsDir) {
             log.warn(kLogCat, QStringLiteral("plugin library not found for %1").arg(entry.metadata.id));
         }
         m_entries.append(std::move(entry));
+    }
+
+    // 重扫后恢复活实例状态:已加载插件不因登记表重建而谎报为未加载;
+    // manifest 被移除的活插件保留占位条目(重启后卸载)。
+    for (const auto& rec : m_loaded) {
+        if (PluginEntry* e = entryById(rec->entryId)) {
+            e->state = PluginState::Active;
+        } else {
+            PluginEntry ghost;
+            ghost.metadata.id = rec->entryId;
+            ghost.state = PluginState::Active;
+            ghost.error = QStringLiteral("插件目录已移除,重启后卸载");
+            m_entries.append(ghost);
+        }
     }
 
     log.info(kLogCat, QStringLiteral("scanned %1 plugin(s) under %2")
@@ -311,7 +333,7 @@ int PluginManager::loadAll() {
         }
 
         auto rec = std::make_unique<Loaded>();
-        rec->entry   = &entry;
+        rec->entryId = entry.metadata.id;
         rec->library = std::move(lib);
         rec->plugin  = p;
         rec->destroy = destroy;
@@ -336,7 +358,7 @@ void PluginManager::unloadAll() {
     // defend here.
     for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
         auto& rec = *it;
-        const QString id = rec->entry ? rec->entry->metadata.id : QString();
+        const QString id = rec->entryId;
         if (rec->plugin) {
             try {
                 rec->plugin->deactivate();
@@ -366,7 +388,7 @@ void PluginManager::unloadAll() {
             }
         }
         rec->plugin = nullptr;
-        if (rec->entry) rec->entry->state = PluginState::Unloaded;
+        if (PluginEntry* e = entryById(id)) e->state = PluginState::Unloaded;
         // Note: we keep QLibrary loaded (PreventUnloadHint) to avoid late
         //       static-destructor crashes on Windows.
     }

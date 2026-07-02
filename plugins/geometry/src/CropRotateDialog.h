@@ -3,6 +3,8 @@
 #include "CropRotateModel.h"
 
 #include <QDialog>
+
+#include <optional>
 #include <QImage>
 #include <QWidget>
 
@@ -27,6 +29,8 @@ public:
 
 signals:
     void boxChanged();                               // 拖拽改变裁剪框后发出
+    void dragStarted();                              // 按下开始拖拽(撤销压栈点)
+    void dragFinished();                             // 释放(清对话框 pending)
 
 protected:
     void paintEvent(QPaintEvent*)        override;
@@ -61,9 +65,18 @@ private:
     void refreshReadouts();
     void applyAndAccept();
     void resetAll_impl();
+    void resetAll_impl_pushed();   // 重置也入撤销栈
+    void syncControlsFromModel();  // restore 后同步控件(角度滑杆/读数)
+    void pushUndo();          // 变更前压栈(去重),清空重做
+    void undoStep();
+    void redoStep();
     QPushButton* makeRatioCell(const QString& text, const QString& objectName);
 
     CropRotateModel m_model;
+    // P11 底栏撤销/重做:交互前压快照(拖拽/旋转/翻转/角度/比例)。
+    QVector<CropRotateModel::Snapshot> m_undoStack;
+    QVector<CropRotateModel::Snapshot> m_redoStack;
+    std::optional<CropRotateModel::Snapshot> m_pendingDrag;   // 拖拽起点(首个 boxChanged 入栈)
     QImage          m_source;
     QImage          m_result;
     CropCanvas*     m_canvas   = nullptr;

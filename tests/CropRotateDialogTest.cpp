@@ -33,6 +33,71 @@ private slots:
     void canvasHitTestInsideAndOutside();
     void applyComposesResult();
     void resetAllRestoresDefaults();
+
+    // P11 底栏撤销/重做:旋转两次 → 撤销/重做/再撤销链。
+    void undoRedoButtons() {
+        QImage src(120, 90, QImage::Format_ARGB32);
+        src.fill(Qt::darkGray);
+        CropRotateDialog dlg(src);
+        auto* undoBtn = dlg.findChild<QPushButton*>(QStringLiteral("cropUndo"));
+        auto* redoBtn = dlg.findChild<QPushButton*>(QStringLiteral("cropRedo"));
+        auto* rotR = dlg.findChild<QPushButton*>(QStringLiteral("cropRotR"));
+        QVERIFY(undoBtn && redoBtn && rotR);
+        QCOMPARE(dlg.model()->rot90(), 0);
+        rotR->click();
+        rotR->click();
+        QCOMPARE(dlg.model()->rot90(), 180);
+        undoBtn->click();
+        QCOMPARE(dlg.model()->rot90(), 90);
+        undoBtn->click();
+        QCOMPARE(dlg.model()->rot90(), 0);
+        redoBtn->click();
+        QCOMPARE(dlg.model()->rot90(), 90);
+        // 新操作清空重做。
+        rotR->click();
+        QCOMPARE(dlg.model()->rot90(), 180);
+        redoBtn->click();
+        QCOMPARE(dlg.model()->rot90(), 180);
+    }
+
+    // Codex review:键盘步进角度入撤销栈;undo 后滑杆同步;空白 press 不清 redo。
+    void keyboardAngleUndoAndSliderSync() {
+        QImage src(120, 90, QImage::Format_ARGB32);
+        src.fill(Qt::darkGray);
+        CropRotateDialog dlg(src);
+        auto* angle = dlg.findChild<QSlider*>(QStringLiteral("cropAngle"));
+        auto* undoBtn = dlg.findChild<QPushButton*>(QStringLiteral("cropUndo"));
+        QVERIFY(angle && undoBtn);
+        // 键盘步进(triggerAction 即 actionTriggered 路径)。
+        angle->triggerAction(QAbstractSlider::SliderSingleStepAdd);
+        QVERIFY(dlg.model()->angle() > 0.0);
+        undoBtn->click();
+        QCOMPARE(dlg.model()->angle(), 0.0);
+        QCOMPARE(angle->value(), 0);   // restore 后滑杆同步
+
+        // 角度重置钮入栈可撤销。
+        angle->triggerAction(QAbstractSlider::SliderPageStepAdd);
+        const double before = dlg.model()->angle();
+        QVERIFY(before > 0.0);
+        auto* reset = dlg.findChild<QPushButton*>(QStringLiteral("cropAngleReset"));
+        QVERIFY(reset);
+        reset->click();
+        QCOMPARE(dlg.model()->angle(), 0.0);
+        undoBtn->click();
+        QCOMPARE(dlg.model()->angle(), before);
+
+        // 比例撤销后按钮勾选同步(1:1 → 撤销 → 自由)。
+        auto* r11 = dlg.findChild<QPushButton*>(QStringLiteral("cropRatio11"));
+        auto* rFree = dlg.findChild<QPushButton*>(QStringLiteral("cropRatioFree"));
+        QVERIFY(r11 && rFree);
+        r11->click();
+        QVERIFY(dlg.model()->ratioLocked());
+        undoBtn->click();
+        QVERIFY(!dlg.model()->ratioLocked());
+        QVERIFY(rFree->isChecked());
+        QVERIFY(!r11->isChecked());
+    }
+
 };
 
 void CropRotateDialogTest::ratioButtonLocksModelAndReadout() {

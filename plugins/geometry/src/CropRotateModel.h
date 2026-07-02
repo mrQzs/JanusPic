@@ -56,6 +56,25 @@ public:
 
     void reset();                            // 复位裁剪框/比例/角度/旋转/翻转
 
+    // ---- 撤销/重做快照(P11 底栏;全量字段,对话框侧持栈) ----
+    struct Snapshot {
+        QRectF box;
+        bool   ratioLocked;
+        double ratio;
+        double angle;
+        int    rot90;
+        bool   flipH;
+        bool   flipV;
+        bool operator==(const Snapshot& o) const {
+            return box == o.box && ratioLocked == o.ratioLocked
+                   && qFuzzyCompare(ratio + 1.0, o.ratio + 1.0)
+                   && qFuzzyCompare(angle + 100.0, o.angle + 100.0)
+                   && rot90 == o.rot90 && flipH == o.flipH && flipV == o.flipV;
+        }
+    };
+    Snapshot snapshot() const;
+    void restore(const Snapshot& s);
+
     // 合成最终像素：rot90 → 翻转 → 校正角 → 裁剪。空图或合成失败返回空图。
     // angle==0 路径不依赖 OpenCV；angle!=0 需任意角旋转支持，不可用时忽略角度。
     QImage compose(const QImage& src) const;

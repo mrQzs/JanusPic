@@ -180,4 +180,20 @@ QImage CropRotateModel::compose(const QImage& src) const {
     return crop(img, cropRectFor(m_box, img.size()));
 }
 
+
+CropRotateModel::Snapshot CropRotateModel::snapshot() const {
+    return {m_box, m_ratioLocked, m_ratio, m_angle, m_rot90, m_flipH, m_flipV};
+}
+
+void CropRotateModel::restore(const Snapshot& s) {
+    m_box = s.box;
+    m_ratioLocked = s.ratioLocked;
+    m_ratio = s.ratio;
+    m_angle = s.angle;
+    m_rot90 = s.rot90;
+    m_flipH = s.flipH;
+    m_flipV = s.flipV;
+    clampBox();
+}
+
 }  // namespace geometry

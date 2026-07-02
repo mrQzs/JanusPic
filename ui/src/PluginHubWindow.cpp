@@ -7,6 +7,11 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QDesktopServices>
+#include <QUrl>
+#include <QCoreApplication>
+#include <QPushButton>
+#include <QDir>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -106,10 +111,35 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     hint->setObjectName(QStringLiteral("hubHint"));
     root->addWidget(hint);
 
-    // 底栏统计
+    // 底栏统计 + 操作(打开插件目录/重新扫描,设计 P09 底栏)
+    auto* footRow = new QHBoxLayout;
     m_foot = new QLabel(this);
     m_foot->setObjectName(QStringLiteral("hubFoot"));
-    root->addWidget(m_foot);
+    footRow->addWidget(m_foot, 1);
+    auto* openDirBtn = new QPushButton(QStringLiteral("打开插件目录"), this);
+    openDirBtn->setObjectName(QStringLiteral("hubOpenDir"));
+    openDirBtn->setAutoDefault(false);
+    connect(openDirBtn, &QPushButton::clicked, this, [] {
+        const QString dir = QDir(QCoreApplication::applicationDirPath())
+                                .absoluteFilePath(QStringLiteral("plugins"));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    });
+    footRow->addWidget(openDirBtn);
+    auto* rescanBtn = new QPushButton(QStringLiteral("重新扫描"), this);
+    rescanBtn->setObjectName(QStringLiteral("hubRescan"));
+    rescanBtn->setAutoDefault(false);
+    connect(rescanBtn, &QPushButton::clicked, this, [this] {
+        // 只登记新条目(DLL 不热装,激活待重启,提示语义同 hubHint);
+        // 重扫后刷新数据源(Codex review 高级项:m_items 是快照)。
+        if (m_plugins) {
+            m_plugins->scan(QDir(QCoreApplication::applicationDirPath())
+                                .absoluteFilePath(QStringLiteral("plugins")));
+            m_items = toHubItems(m_plugins->entries());
+        }
+        rebuild();
+    });
+    footRow->addWidget(rescanBtn);
+    root->addLayout(footRow);
 
     connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row < 0) return;

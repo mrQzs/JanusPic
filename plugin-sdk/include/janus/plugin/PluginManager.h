@@ -58,6 +58,7 @@ public:
 
 private:
     struct Loaded;
+    PluginEntry* entryById(const QString& id);
     janus::core::ICoreContext*                  m_ctx;
     janus::base::IConfigStore*                  m_config;
     QList<PluginEntry>                          m_entries;

@@ -150,7 +150,11 @@ void CropCanvas::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
     bool hit = false;
     m_grip = gripAt(e->pos(), &hit);
-    if (hit) { m_dragging = true; m_last = e->pos(); }
+    if (hit) {
+        m_dragging = true;
+        m_last = e->pos();
+        emit dragStarted();   // 仅命中抓手才进入撤销压栈流程
+    }
 }
 
 void CropCanvas::mouseMoveEvent(QMouseEvent* e) {
@@ -224,6 +228,7 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     panel->addLayout(grid);
 
     connect(m_ratioGrp, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* btn) {
+        pushUndo();
         const QString n = btn->objectName();
         if      (n == QLatin1String("cropRatioFree")) m_model.setFreeRatio();
         else if (n == QLatin1String("cropRatio11"))   m_model.setFixedRatio(1.0);
@@ -250,6 +255,12 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     m_angle->setRange(-450, 450);   // ×10 → [-45.0, 45.0]
     m_angle->setValue(0);
     panel->addWidget(m_angle);
+    connect(m_angle, &QSlider::sliderPressed, this, [this] { pushUndo(); });
+    // 键盘方向键/PageUp/Down 步进不触发 sliderPressed,经 actionTriggered
+    // 压栈(SliderMove 拖拽由 sliderPressed 覆盖;Codex review 高级项)。
+    connect(m_angle, &QSlider::actionTriggered, this, [this](int action) {
+        if (action != QAbstractSlider::SliderMove) pushUndo();
+    });
     connect(m_angle, &QSlider::valueChanged, this, [this](int v) {
         m_model.setAngle(v / 10.0);
         m_dialVal->setText(m_model.angleText());
@@ -258,7 +269,10 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     });
     auto* angleReset = new QPushButton(QStringLiteral("校正角重置"), this);
     angleReset->setObjectName(QStringLiteral("cropAngleReset"));
-    connect(angleReset, &QPushButton::clicked, this, [this] { m_angle->setValue(0); });
+    connect(angleReset, &QPushButton::clicked, this, [this] {
+        pushUndo();   // 程序性 setValue 不触发滑杆交互信号,显式入栈
+        m_angle->setValue(0);
+    });
     panel->addWidget(angleReset);
 
     auto* rotRow = new QHBoxLayout;
@@ -278,10 +292,10 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     flipRow->addWidget(flipV);
     panel->addLayout(flipRow);
     const auto afterTransform = [this] { m_canvas->update(); refreshReadouts(); };
-    connect(rotL,  &QPushButton::clicked, this, [this, afterTransform] { m_model.rotateCounterClockwise(); afterTransform(); });
-    connect(rotR,  &QPushButton::clicked, this, [this, afterTransform] { m_model.rotateClockwise();        afterTransform(); });
-    connect(flipH, &QPushButton::clicked, this, [this, afterTransform] { m_model.flipHorizontal();         afterTransform(); });
-    connect(flipV, &QPushButton::clicked, this, [this, afterTransform] { m_model.flipVertical();           afterTransform(); });
+    connect(rotL,  &QPushButton::clicked, this, [this, afterTransform] { pushUndo(); m_model.rotateCounterClockwise(); afterTransform(); });
+    connect(rotR,  &QPushButton::clicked, this, [this, afterTransform] { pushUndo(); m_model.rotateClockwise();        afterTransform(); });
+    connect(flipH, &QPushButton::clicked, this, [this, afterTransform] { pushUndo(); m_model.flipHorizontal();         afterTransform(); });
+    connect(flipV, &QPushButton::clicked, this, [this, afterTransform] { pushUndo(); m_model.flipVertical();           afterTransform(); });
 
     // —— 读数 ——
     panel->addSpacing(8);
@@ -302,6 +316,16 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
 
     // —— 页脚 ——
     auto* footer = new QHBoxLayout;
+    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), this);
+    undoBtn->setObjectName(QStringLiteral("cropUndo"));
+    undoBtn->setShortcut(QKeySequence::Undo);
+    auto* redoBtn = new QPushButton(QStringLiteral("重做"), this);
+    redoBtn->setObjectName(QStringLiteral("cropRedo"));
+    redoBtn->setShortcut(QKeySequence::Redo);
+    footer->addWidget(undoBtn);
+    footer->addWidget(redoBtn);
+    connect(undoBtn, &QPushButton::clicked, this, [this] { undoStep(); });
+    connect(redoBtn, &QPushButton::clicked, this, [this] { redoStep(); });
     auto* resetAll = new QPushButton(QStringLiteral("重置全部"), this);
     resetAll->setObjectName(QStringLiteral("cropResetAll"));
     auto* cancel = new QPushButton(QStringLiteral("取消"), this);
@@ -314,10 +338,29 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     footer->addWidget(cancel);
     footer->addWidget(apply);
     root->addLayout(footer);
-    connect(resetAll, &QPushButton::clicked, this, [this] { resetAll_impl(); });
+    connect(resetAll, &QPushButton::clicked, this, [this] { resetAll_impl_pushed(); });
     connect(cancel,   &QPushButton::clicked, this, &QDialog::reject);
     connect(apply,    &QPushButton::clicked, this, [this] { applyAndAccept(); });
-    connect(m_canvas, &CropCanvas::boxChanged, this, [this] { refreshReadouts(); });
+    connect(m_canvas, &CropCanvas::boxChanged, this, [this] {
+        // 拖拽真正改变裁剪框时才把起点快照入栈(no-op 按下不污染历史)。
+        if (m_pendingDrag) {
+            const auto snap = *m_pendingDrag;
+            // 零位移/被 clamp 的 move:模型未变,保留 pending 不入栈。
+            if (!(m_model.snapshot() == snap)) {
+                m_pendingDrag.reset();
+                if (m_undoStack.isEmpty() || !(m_undoStack.last() == snap)) {
+                    m_undoStack.push_back(snap);
+                    m_redoStack.clear();
+                    if (m_undoStack.size() > 64) m_undoStack.pop_front();
+                }
+            }
+        }
+        refreshReadouts();
+    });
+    connect(m_canvas, &CropCanvas::dragStarted, this,
+            [this] { m_pendingDrag = m_model.snapshot(); });
+    connect(m_canvas, &CropCanvas::dragFinished, this,
+            [this] { m_pendingDrag.reset(); });   // 拖后残留不得污染后续历史
 
     // 初始：选中“自由”，刷新读数。
     if (auto* freeBtn = findChild<QPushButton*>(QStringLiteral("cropRatioFree")))
@@ -332,6 +375,66 @@ void CropRotateDialog::refreshReadouts() {
     m_kvAngle->setText(m_model.angleText());
     m_kvPct->setText(QStringLiteral("%1 %").arg(m_model.areaPercent()));
 }
+
+void CropRotateDialog::pushUndo() {
+    const auto snap = m_model.snapshot();
+    if (!m_undoStack.isEmpty() && m_undoStack.last() == snap) return;   // no-op 不入栈
+    m_undoStack.push_back(snap);
+    m_redoStack.clear();
+    if (m_undoStack.size() > 64) m_undoStack.pop_front();
+}
+
+void CropRotateDialog::undoStep() {
+    if (m_undoStack.isEmpty()) return;
+    m_redoStack.push_back(m_model.snapshot());
+    m_model.restore(m_undoStack.takeLast());
+    syncControlsFromModel();
+}
+
+void CropRotateDialog::redoStep() {
+    if (m_redoStack.isEmpty()) return;
+    m_undoStack.push_back(m_model.snapshot());
+    m_model.restore(m_redoStack.takeLast());
+    syncControlsFromModel();
+}
+
+// restore 后同步控件显示(角度滑杆/读数/比例组勾选;Codex review 高级项)。
+void CropRotateDialog::syncControlsFromModel() {
+    if (m_angle) {
+        const QSignalBlocker b(m_angle);
+        m_angle->setValue(int(std::lround(m_model.angle() * 10.0)));
+    }
+    if (m_dialVal) m_dialVal->setText(m_model.angleText());
+    if (m_ratioGrp) {
+        // 比例组:锁定态按 ratio 匹配预设,未锁定勾"自由";无匹配全不勾。
+        struct Map { const char* name; double ratio; };
+        static const Map kMap[] = {
+            {"cropRatio11", 1.0},          {"cropRatio43", 4.0 / 3.0},
+            {"cropRatio32", 3.0 / 2.0},    {"cropRatio169", 16.0 / 9.0},
+            {"cropRatio45", 4.0 / 5.0},    {"cropRatio916", 9.0 / 16.0},
+        };
+        QString target;
+        if (!m_model.ratioLocked()) {
+            target = QStringLiteral("cropRatioFree");
+        } else {
+            for (const Map& m : kMap) {
+                if (qAbs(m_model.ratio() - m.ratio) < 1e-6) {
+                    target = QString::fromUtf8(m.name);
+                    break;
+                }
+            }
+        }
+        m_ratioGrp->setExclusive(false);
+        const auto buttons = m_ratioGrp->buttons();
+        for (QAbstractButton* b : buttons)
+            b->setChecked(!target.isEmpty() && b->objectName() == target);
+        m_ratioGrp->setExclusive(true);
+    }
+    m_canvas->update();
+    refreshReadouts();
+}
+
+void CropRotateDialog::resetAll_impl_pushed() { pushUndo(); resetAll_impl(); }
 
 void CropRotateDialog::resetAll_impl() {
     m_model.reset();

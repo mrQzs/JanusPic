@@ -36,6 +36,35 @@ private slots:
     void composeRotatesAndCropsWithoutOpenCv();
     void composeCropsExpectedPixels();
     void resetRestoresDefaults();
+
+    // P11 底栏撤销:快照/恢复全字段往返。
+    void snapshotRestoreRoundtrip() {
+        geometry::CropRotateModel m(QSize(400, 300));
+        const auto before = m.snapshot();
+        m.rotateClockwise();
+        m.flipHorizontal();
+        m.setAngle(7.5);
+        m.setFixedRatio(1.0);
+        m.dragBy(geometry::CropRotateModel::Grip::Move, QPointF(0.05, 0.05));
+        const auto after = m.snapshot();
+        QVERIFY(!(before == after));
+        m.restore(before);
+        QVERIFY(m.snapshot() == before);
+        QCOMPARE(m.rot90(), 0);
+        QCOMPARE(m.angle(), 0.0);
+        QVERIFY(!m.flipH());
+        m.restore(after);
+        QVERIFY(m.snapshot() == after);
+        QCOMPARE(m.rot90(), 90);
+        QVERIFY(m.ratioLocked());
+        QCOMPARE(m.ratio(), 1.0);
+        QVERIFY(!m.flipV());
+        // 越界快照:restore 后 clampBox 收回图内。
+        auto wild = after;
+        wild.box = QRectF(-0.4, -0.4, 2.0, 2.0);
+        m.restore(wild);
+        QVERIFY(QRectF(0, 0, 1, 1).contains(m.snapshot().box));
+    }
 };
 
 void CropRotateModelTest::orientedSizeSwapsOnQuarterTurns() {
