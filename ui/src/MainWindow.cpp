@@ -28,6 +28,7 @@
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
 #include "CommandPalette.h"
+#include "FullScreenBar.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
 #include "CompareWindow.h"
@@ -62,6 +63,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QGraphicsOpacityEffect>
 #include <QImage>
 #include <QImageReader>
 #include <QKeyEvent>
@@ -89,6 +91,7 @@
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QPointer>
+#include <QPropertyAnimation>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -317,6 +320,21 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_hudLabel->move(10, 10);
     m_hudLabel->hide();
     m_hudLabel->raise();
+
+    // 全屏悬浮控制条(对齐设计稿 .fs-bar):挂画布视口,仅全屏时显示。
+    m_fsBar = new FullScreenBar(m_view->viewport());
+    m_fsBar->hide();
+    connect(m_fsBar, &FullScreenBar::prevRequested,   this, &MainWindow::onNavPrev);
+    connect(m_fsBar, &FullScreenBar::nextRequested,   this, &MainWindow::onNavNext);
+    connect(m_fsBar, &FullScreenBar::fitRequested,    this,
+            [this] { if (m_view) m_view->fitToWindow(); });
+    connect(m_fsBar, &FullScreenBar::actualRequested, this,
+            [this] { if (m_view) m_view->actualSize(); });
+    connect(m_fsBar, &FullScreenBar::rotateRequested, this,
+            [this] { if (m_view) m_view->rotateRight(); });
+    connect(m_fsBar, &FullScreenBar::infoRequested,   this,
+            [this] { openInfoManager(0); });
+    connect(m_fsBar, &FullScreenBar::exitRequested,   this, &MainWindow::onActionFullScreen);
 
     // 看图态状态覆盖层（欢迎/加载/错误），覆盖画布视口。
     m_stateView = new StateView(m_ctx, m_view->viewport());
@@ -1269,10 +1287,52 @@ void MainWindow::onActionFullScreen() {
         showNormal();
         menuBar()->show();
         statusBar()->show();
+        // 还原进入前的坞(全屏中 Ctrl+T 的临时切换不持久:退出=恢复进入前布局)。
+        if (m_thumbDock && m_dockBeforeFs) m_thumbDock->show();
+        if (m_fsBar) {
+            const auto anims = m_fsBar->findChildren<QPropertyAnimation*>();
+            for (auto* a : anims) a->stop();   // 停在途淡入(finished 会卸 effect)
+            m_fsBar->hide();
+        }
     } else {
         menuBar()->hide();
         statusBar()->hide();
+        // 设计稿 .app.fs:chrome(菜单/状态/缩略图坞)全部让位沉浸。
+        m_dockBeforeFs = m_thumbDock && m_thumbDock->isVisible();
+        if (m_thumbDock) m_thumbDock->hide();
         showFullScreen();
+        if (m_fsBar) {
+            // 快速连按 F11 的重入:先停上一轮在途动画(其 finished 卸旧 effect),
+            // 再起新一轮,避免旧收尾把新 effect 拔掉造成淡入突变。
+            const auto anims = m_fsBar->findChildren<QPropertyAnimation*>();
+            for (auto* a : anims) a->stop();
+            updateStatus();          // 同步页码后再亮相
+            m_fsBar->relayout();
+            m_fsBar->raise();
+            m_fsBar->show();
+            // 设计稿动效:0.2s 淡入 + 上浮 14px(ease)。
+            auto* fade = new QGraphicsOpacityEffect(m_fsBar);
+            m_fsBar->setGraphicsEffect(fade);
+            auto* anim = new QPropertyAnimation(fade, "opacity", m_fsBar);
+            anim->setDuration(200);
+            anim->setStartValue(0.0);
+            anim->setEndValue(1.0);
+            anim->setEasingCurve(QEasingCurve::OutCubic);
+            const QPoint end = m_fsBar->pos();
+            auto* rise = new QPropertyAnimation(m_fsBar, "pos", m_fsBar);
+            rise->setDuration(200);
+            rise->setStartValue(end + QPoint(0, 14));
+            rise->setEndValue(end);
+            rise->setEasingCurve(QEasingCurve::OutCubic);
+            // 用毕即卸(避免常驻合成开销);仅当 effect 仍是本轮的才卸,防误拔后来者。
+            connect(anim, &QPropertyAnimation::finished, m_fsBar,
+                    [this, fade] {
+                        if (m_fsBar->graphicsEffect() == fade)
+                            m_fsBar->setGraphicsEffect(nullptr);
+                    });
+            anim->start(QAbstractAnimation::DeleteWhenStopped);
+            rise->start(QAbstractAnimation::DeleteWhenStopped);
+        }
     }
 }
 
@@ -1922,6 +1982,7 @@ void MainWindow::updateStatus() {
     if (!doc || !doc->isOpen()) {
         statusBar()->showMessage(QStringLiteral("就绪"));
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%
+        if (m_fsBar) m_fsBar->setCount(0, 0);
         return;
     }
     const QImage img = doc->currentImage();
@@ -1930,6 +1991,7 @@ void MainWindow::updateStatus() {
     const int idx = nav ? nav->index() : -1;
     const int cnt = nav ? nav->count() : 0;
     const int total = nav ? nav->unfilteredCount() : 0;
+    if (m_fsBar) m_fsBar->setCount(idx + 1, cnt);   // 全屏悬浮条页码同步
     const QString countText = (total > cnt)
         ? QStringLiteral("%1/%2").arg(cnt).arg(total)
         : QString::number(cnt);
@@ -2064,6 +2126,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     }
     if (m_stateView && watched == m_view->viewport() && event->type() == QEvent::Resize)
         m_stateView->setGeometry(m_view->viewport()->rect());
+    if (m_fsBar && m_fsBar->isVisible() && watched == m_view->viewport()
+        && event->type() == QEvent::Resize)
+        m_fsBar->relayout();   // 全屏分辨率/旋转变化时保持贴底居中
     return QMainWindow::eventFilter(watched, event);
 }
 

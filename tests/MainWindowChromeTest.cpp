@@ -50,6 +50,7 @@ private slots:
     void pluginCommandLandsInCategoryGroup();
     void unknownPluginCommandStaysTopLevel();
     void unregisterRemovesMenuActionAndReregisterNoDup();
+    void fullScreenTogglesFloatingBar();
 };
 
 void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
@@ -260,6 +261,41 @@ void MainWindowChromeTest::unregisterRemovesMenuActionAndReregisterNoDup() {
     // 重注册同 id(插件重新启用)→ 恰好一条,不重复
     QVERIFY(ctx.commands()->registerCommand(cmd));
     QTRY_COMPARE_WITH_TIMEOUT(countInMenu(cmd.title), 1, 3000);
+}
+
+void MainWindowChromeTest::fullScreenTogglesFloatingBar() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome11"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* fsBar = window.findChild<QWidget*>(QStringLiteral("fullScreenBar"));
+    QVERIFY(fsBar);
+    QVERIFY(!fsBar->isVisible());               // 非全屏隐藏
+
+    auto* full = window.findChild<QToolButton*>(QStringLiteral("qbFull"));
+    QVERIFY(full);
+    full->click();                              // 进入全屏 → 悬浮条亮相
+    QTRY_VERIFY_WITH_TIMEOUT(window.isFullScreen(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(fsBar->isVisible(), 3000);
+    QVERIFY(!window.menuBar()->isVisible());    // chrome 让位沉浸
+
+    // 离屏视觉核对:设 JANUS_SNAP_DIR 时把全屏帧存为 PNG(等淡入动画收尾)。
+    if (const QByteArray snapDir = qgetenv("JANUS_SNAP_DIR"); !snapDir.isEmpty()) {
+        QTest::qWait(300);
+        window.grab().save(QString::fromLocal8Bit(snapDir)
+                           + QStringLiteral("/fsbar_offscreen.png"));
+    }
+
+    auto* exit = fsBar->findChild<QToolButton*>(QStringLiteral("fsExit"));
+    QVERIFY(exit);
+    exit->click();                              // 悬浮条退出键 → 还原
+    QTRY_VERIFY_WITH_TIMEOUT(!window.isFullScreen(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!fsBar->isVisible(), 3000);
+    QVERIFY(window.menuBar()->isVisible());
 }
 
 QTEST_MAIN(MainWindowChromeTest)

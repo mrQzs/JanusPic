@@ -33,6 +33,11 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<circle cx="10.5" cy="10.5" r="6"/><path d="M20 20l-5.2-5.2"/>)")},
         {QStringLiteral("fullscreen"),
          QStringLiteral(R"(<path d="M4 9V5.5a1.5 1.5 0 0 1 1.5-1.5H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>)")},
+        // 全屏悬浮控制条(fs-bar)补充图标。
+        {QStringLiteral("fullscreenExit"),
+         QStringLiteral(R"(<path d="M8.5 4v3A1.5 1.5 0 0 1 7 8.5H4M16 8.5h-3A1.5 1.5 0 0 1 11.5 7V4M11.5 20v-3a1.5 1.5 0 0 1 1.5-1.5h3M4 15.5h3A1.5 1.5 0 0 1 8.5 17v3"/>)")},
+        {QStringLiteral("info"),
+         QStringLiteral(R"(<circle cx="12" cy="12" r="8.2"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r="0.4"/>)")},
         {QStringLiteral("theme"),
          QStringLiteral(R"(<path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"/>)")},
         // 自绘窗口控制图标。

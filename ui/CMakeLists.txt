@@ -20,6 +20,8 @@ set(_sources
     src/IconRepository.h
     src/WindowControls.cpp
     src/WindowControls.h
+    src/FullScreenBar.cpp
+    src/FullScreenBar.h
     src/ImageView.cpp
     src/ImageView.h
     src/ImageHistogram.cpp

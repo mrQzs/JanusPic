@@ -34,6 +34,7 @@ class ThumbnailStripUiService;
 class ImageEditUiService;
 class CommandPalette;
 class StateView;
+class FullScreenBar;
 class SlideshowWindow;
 class CompareWindow;
 class PluginHubWindow;
@@ -171,6 +172,8 @@ private:
     QAction*                                  m_paletteAct    = nullptr;   // 命令面板自身（排除自列）
     CommandPalette*                           m_palette       = nullptr;   // 惰性创建
     StateView*                                m_stateView     = nullptr;   // 看图态 空/加载/错误 覆盖层
+    FullScreenBar*                            m_fsBar         = nullptr;   // 全屏悬浮控制条(仅全屏可见)
+    bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
     PluginHubWindow*                          m_pluginHub     = nullptr;   // 插件中心（惰性，WA_DeleteOnClose）

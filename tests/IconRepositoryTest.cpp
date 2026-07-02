@@ -16,6 +16,7 @@ private slots:
     void colorChangesPixels();
     void allQuickBarIconsPresent();
     void windowControlIconsPresent();
+    void fullScreenBarIconsPresent();
     void zeroSizeIsEmpty();
 };
 
@@ -59,6 +60,12 @@ void IconRepositoryTest::allQuickBarIconsPresent() {
 void IconRepositoryTest::windowControlIconsPresent() {
     for (const QString& id : {QStringLiteral("winMin"), QStringLiteral("winMax"),
                               QStringLiteral("winRestore"), QStringLiteral("winClose")})
+        QVERIFY2(IconRepository::has(id), qPrintable(id));
+}
+
+void IconRepositoryTest::fullScreenBarIconsPresent() {
+    // 全屏悬浮控制条:图像信息与退出全屏图标在册(其余复用 qbar 套)。
+    for (const QString& id : {QStringLiteral("info"), QStringLiteral("fullscreenExit")})
         QVERIFY2(IconRepository::has(id), qPrintable(id));
 }
 
