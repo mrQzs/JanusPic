@@ -80,6 +80,7 @@ set(_sources
     src/FileInfoPanel.h
     src/FileBrowserWindow.cpp
     resources/janus_theme.qrc
+    resources/janus_brand.qrc
 )
 
 janus_add_module(janus-ui

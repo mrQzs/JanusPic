@@ -1,0 +1,6 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/janus/brand">
+    <file alias="logo.png">brand/logo.png</file>
+  </qresource>
+</RCC>

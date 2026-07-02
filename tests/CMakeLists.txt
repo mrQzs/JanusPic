@@ -1050,11 +1050,12 @@ add_test(NAME IconRepository COMMAND tIconRepository)
 set_tests_properties(IconRepository PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
-# 品牌徽标:直接编译源文件,断言字标与 logo 自适应(offscreen)。
+# 品牌徽标:直接编译源文件,断言字标、logo 自适应与品牌图渲染(offscreen)。
 add_executable(tBrandBadge
     BrandBadgeTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
 )
 target_include_directories(tBrandBadge PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tBrandBadge PRIVATE Qt6::Widgets Qt6::Test)

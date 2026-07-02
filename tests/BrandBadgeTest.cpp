@@ -1,4 +1,5 @@
-// 品牌徽标:字标为 JanusPic、logo 方形且随字体自适应(1080p/4K 不写死像素)。
+// 品牌徽标:字标为 JanusPic、logo 方形且随字体自适应(1080p/4K 不写死像素)、
+// logo 渲染品牌图片(左青右品红,资源 :/janus/brand/logo.png)。
 
 #include "BrandBadge.h"
 
@@ -6,11 +7,24 @@
 
 using janus::ui::BrandBadge;
 
+namespace {
+
+// 像素是否接近品牌色(容差覆盖缩放插值与图片色差)
+bool nearColor(QRgb px, QRgb want, int tol = 28) {
+    return qAlpha(px) > 200
+        && qAbs(qRed(px) - qRed(want)) <= tol
+        && qAbs(qGreen(px) - qGreen(want)) <= tol
+        && qAbs(qBlue(px) - qBlue(want)) <= tol;
+}
+
+}  // namespace
+
 class BrandBadgeTest : public QObject {
     Q_OBJECT
 private slots:
     void wordmarkIsJanusPic();
     void logoSquareScalesWithFont();
+    void logoShowsBrandImage();
 };
 
 void BrandBadgeTest::wordmarkIsJanusPic() {
@@ -26,6 +40,30 @@ void BrandBadgeTest::logoSquareScalesWithFont() {
     const int s2 = badge.logoSide();
     QVERIFY(s1 > 0);
     QVERIFY2(s2 > s1, "logo 边长应随字号增大(自适应,非写死)");
+}
+
+void BrandBadgeTest::logoShowsBrandImage() {
+    BrandBadge badge;
+    QVERIFY2(!badge.logoPixmap().isNull(), "logo 应加载品牌图片资源");
+
+    badge.resize(badge.sizeHint());
+    const QImage img = badge.grab().toImage();
+    // 品牌双色为跨主题恒定标识:图中应同时出现青(左半)与品红(右半)。
+    const QRgb cyan = qRgb(0x22, 0xd3, 0xee);
+    const QRgb magenta = qRgb(0xe8, 0x79, 0xf9);
+    qint64 cyanSumX = 0, magentaSumX = 0;
+    int cyanN = 0, magentaN = 0;
+    for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) {
+            const QRgb px = img.pixel(x, y);
+            if (nearColor(px, cyan))    { cyanSumX += x;    ++cyanN; }
+            if (nearColor(px, magenta)) { magentaSumX += x; ++magentaN; }
+        }
+    }
+    QVERIFY2(cyanN > 0, "徽标中应有品牌青像素");
+    QVERIFY2(magentaN > 0, "徽标中应有品牌品红像素");
+    QVERIFY2(cyanSumX / cyanN < magentaSumX / magentaN,
+             "青应在左、品红在右(Janus 一体两面)");
 }
 
 QTEST_MAIN(BrandBadgeTest)

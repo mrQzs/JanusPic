@@ -8,14 +8,17 @@
 
 namespace janus::ui {
 
-BrandBadge::BrandBadge(QWidget* parent) : QWidget(parent) {
+BrandBadge::BrandBadge(QWidget* parent)
+    : QWidget(parent),
+      m_logoSource(QStringLiteral(":/janus/brand/logo.png")) {
     setObjectName(QStringLiteral("brandBadge"));
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(10, 0, 8, 0);
     row->setSpacing(0);   // 字标 Janus|Pic 紧贴;logo 与字标间距单独加
 
     m_logo = new QLabel(this);
-    m_logo->setObjectName(QStringLiteral("brandLogo"));   // 圆形双面 logo,样式在 relayoutLogo 按尺寸设
+    m_logo->setObjectName(QStringLiteral("brandLogo"));   // 品牌图,relayoutLogo 按尺寸/DPR 缩放
+    m_logo->setAlignment(Qt::AlignCenter);
 
     m_janus = new QLabel(QStringLiteral("Janus"), this);
     m_janus->setObjectName(QStringLiteral("brandJanus"));
@@ -36,10 +39,12 @@ void BrandBadge::relayoutLogo() {
     if (!m_logo) return;
     const int s = std::max(12, fontMetrics().height() + 2);   // 由字高派生,随 DPI/字号缩放
     m_logo->setFixedSize(s, s);
-    // 圆形「一体两面」:左青右品红横向对分(固定品牌色,不随主题)。
-    m_logo->setStyleSheet(QStringLiteral(
-        "background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
-        "stop:0.49 #22d3ee, stop:0.49 #e879f9); border-radius:%1px;").arg(s / 2));
+    // 物理像素级缩放 + DPR 标记,HiDPI 下保持锐利(源图 512px,足够 4K 标题栏)。
+    const qreal dpr = devicePixelRatioF();
+    QPixmap px = m_logoSource.scaled(QSize(s, s) * dpr, Qt::KeepAspectRatio,
+                                     Qt::SmoothTransformation);
+    px.setDevicePixelRatio(dpr);
+    m_logo->setPixmap(px);
 }
 
 QString BrandBadge::wordmark() const {
@@ -49,9 +54,14 @@ QString BrandBadge::wordmark() const {
 
 int BrandBadge::logoSide() const { return m_logo ? m_logo->width() : 0; }
 
+QPixmap BrandBadge::logoPixmap() const {
+    return m_logo ? m_logo->pixmap() : QPixmap();
+}
+
 void BrandBadge::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::FontChange) relayoutLogo();
+    if (e->type() == QEvent::FontChange
+        || e->type() == QEvent::DevicePixelRatioChange) relayoutLogo();
 }
 
 }  // namespace janus::ui
