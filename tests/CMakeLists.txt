@@ -134,7 +134,16 @@ endif()
 if(JANUS_HAS_OPENCV)
     add_executable(tOpenCvImageSource OpenCvImageSourceTest.cpp)
     target_link_libraries(tOpenCvImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
-    add_test(NAME OpenCvImageSource COMMAND tOpenCvImageSource)
+    # 该测试验证「OpenCV 集成存在」;Debug 配置下 OpenCV 被门控禁用。
+    # 多配置生成器以 CONFIGURATIONS 限定;单配置生成器 CONFIGURATIONS 不读
+    # CMAKE_BUILD_TYPE(裸 ctest 会静默过滤成假阴性),故按构建类型注册。
+    get_property(_janus_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(_janus_is_multi_config)
+        add_test(NAME OpenCvImageSource COMMAND tOpenCvImageSource
+                 CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+    elseif(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        add_test(NAME OpenCvImageSource COMMAND tOpenCvImageSource)
+    endif()
 endif()
 
 if(JANUS_HAS_LIBEXIF)
@@ -249,8 +258,7 @@ add_executable(tGeometryEngine
 target_include_directories(tGeometryEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
 target_link_libraries(tGeometryEngine PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
-    target_compile_definitions(tGeometryEngine PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
-    target_link_libraries(tGeometryEngine PRIVATE ${JANUS_OPENCV_LIBS})
+    target_link_libraries(tGeometryEngine PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
 add_test(NAME GeometryEngine COMMAND tGeometryEngine)
 if(JANUS_HAS_OPENCV)
@@ -272,8 +280,7 @@ add_executable(tCropRotateModel
 target_include_directories(tCropRotateModel PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
 target_link_libraries(tCropRotateModel PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
-    target_compile_definitions(tCropRotateModel PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
-    target_link_libraries(tCropRotateModel PRIVATE ${JANUS_OPENCV_LIBS})
+    target_link_libraries(tCropRotateModel PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
 add_test(NAME CropRotateModel COMMAND tCropRotateModel)
 if(JANUS_HAS_OPENCV)
@@ -297,8 +304,7 @@ add_executable(tCropRotateDialog
 target_include_directories(tCropRotateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
 target_link_libraries(tCropRotateDialog PRIVATE Qt6::Widgets Qt6::Test)
 if(JANUS_HAS_OPENCV)
-    target_compile_definitions(tCropRotateDialog PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
-    target_link_libraries(tCropRotateDialog PRIVATE ${JANUS_OPENCV_LIBS})
+    target_link_libraries(tCropRotateDialog PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
 add_test(NAME CropRotateDialog COMMAND tCropRotateDialog)
 if(JANUS_HAS_OPENCV)
@@ -327,8 +333,7 @@ add_executable(tResizeEngine
 target_include_directories(tResizeEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/resize/src)
 target_link_libraries(tResizeEngine PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
-    target_compile_definitions(tResizeEngine PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
-    target_link_libraries(tResizeEngine PRIVATE ${JANUS_OPENCV_LIBS})
+    target_link_libraries(tResizeEngine PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
 add_test(NAME ResizeEngine COMMAND tResizeEngine)
 if(JANUS_HAS_OPENCV)
@@ -596,8 +601,7 @@ add_executable(tAutoEnhanceEngine
 target_include_directories(tAutoEnhanceEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/auto-enhance/src)
 target_link_libraries(tAutoEnhanceEngine PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
-    target_compile_definitions(tAutoEnhanceEngine PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
-    target_link_libraries(tAutoEnhanceEngine PRIVATE ${JANUS_OPENCV_LIBS})
+    target_link_libraries(tAutoEnhanceEngine PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
 add_test(NAME AutoEnhanceEngine COMMAND tAutoEnhanceEngine)
 if(JANUS_HAS_OPENCV)
@@ -809,7 +813,7 @@ if(JANUS_HAS_LIBRAW)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 
-if(JANUS_HAS_OPENCV)
+if(JANUS_HAS_OPENCV AND TEST OpenCvImageSource)   # 单配置 Debug 下未注册
     set_tests_properties(OpenCvImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
 endif()

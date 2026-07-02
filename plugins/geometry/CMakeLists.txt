@@ -19,9 +19,9 @@ janus_add_plugin(geometry
 )
 
 # 任意角度旋转走 OpenCV（运行时 DLL 已由 janus-core 的 POST_BUILD 复制到 exe 目录）。
+# 经 janus::opencv 门控:Debug 配置自动禁用(仅 Release 库,混链是 UB),该功能降级不可用。
 if(JANUS_HAS_OPENCV)
-    target_compile_definitions(geometry PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
-    target_link_libraries(geometry PRIVATE ${JANUS_OPENCV_LIBS})
+    target_link_libraries(geometry PRIVATE janus::opencv)
 endif()
 
 # P11 切片 4：jpegtran 随插件部署到 exe 目录（QProcess 运行时调用）。

@@ -1,5 +1,9 @@
 #include "OpenCvImageSource.h"
 
+// Debug 配置经 janus::opencv 门控无 OpenCV(仅 Release 库,混链是 UB):
+// 本翻译单元整体空编译,CoreContext 的注册点同样被 #if 掉。
+#if JANUS_HAS_OPENCV
+
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -120,3 +124,5 @@ QStringList OpenCvImageSource::supportedExtensions() const {
 }
 
 }  // namespace janus::core
+
+#endif  // JANUS_HAS_OPENCV

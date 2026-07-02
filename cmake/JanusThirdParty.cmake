@@ -77,6 +77,17 @@ if(JANUS_USE_OPENCV)
                 INTERFACE_INCLUDE_DIRECTORIES "${JANUS_OPENCV_INCLUDE_DIR}")
         endforeach()
         set(JANUS_OPENCV_LIBS janus::opencv_core janus::opencv_imgcodecs janus::opencv_imgproc)
+        # Debug 配置禁用 OpenCV:3rdparty 仅有 Release 库,MSVC Debug(MDd)与其
+        # 混链是未定义行为(曾致 cv::Mat::release 段错误;OpenCV 官方 guard 即为
+        # 此设,不再 CV_IGNORE_DEBUG_BUILD_GUARD 绕过)。消费方统一链 janus::opencv
+        # 门控库:非 Debug 配置才注入 JANUS_HAS_OPENCV 宏与链接;Debug 下
+        # #if JANUS_HAS_OPENCV 走各自的无 OpenCV 降级路径(灰世界/90° 旋转等仍可用)。
+        add_library(janus-opencv-gate INTERFACE)
+        target_compile_definitions(janus-opencv-gate INTERFACE
+            $<$<NOT:$<CONFIG:Debug>>:JANUS_HAS_OPENCV=1>)
+        target_link_libraries(janus-opencv-gate INTERFACE
+            "$<$<NOT:$<CONFIG:Debug>>:${JANUS_OPENCV_LIBS}>")
+        add_library(janus::opencv ALIAS janus-opencv-gate)
         set(JANUS_OPENCV_RUNTIME_DLLS
             "${JANUS_OPENCV_CORE_DLL}"
             "${JANUS_OPENCV_IMGCODECS_DLL}"

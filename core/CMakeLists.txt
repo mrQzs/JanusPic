@@ -66,8 +66,8 @@ janus_add_module(janus-core
 target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
 
 if(JANUS_HAS_OPENCV)
-    target_compile_definitions(janus-core PRIVATE JANUS_HAS_OPENCV=1 CV_IGNORE_DEBUG_BUILD_GUARD)
-    target_link_libraries(janus-core PRIVATE ${JANUS_OPENCV_LIBS})
+    # 经 janus::opencv 门控:Debug 配置自动禁用(仅 Release 库,混链是 UB)。
+    target_link_libraries(janus-core PRIVATE janus::opencv)
     add_custom_command(TARGET janus-core POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${JANUS_OPENCV_RUNTIME_DLLS}
