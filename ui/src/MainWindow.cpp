@@ -1875,6 +1875,7 @@ static QString groupedPluginAnchor(const QString& commandId) {
         {QStringLiteral("frame"),        QStringLiteral("decorate")},
         {QStringLiteral("geometry"),     QStringLiteral("transform")},
         {QStringLiteral("resize"),       QStringLiteral("transform")},
+        {QStringLiteral("convert"),      QStringLiteral("transform")},
         {QStringLiteral("magnifier"),    QStringLiteral("tools")},
         {QStringLiteral("keybindings"),  QStringLiteral("tools")},
     };

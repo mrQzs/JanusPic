@@ -344,6 +344,20 @@ else()
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
+# P22 ConvertEngine：格式转换/RAW 冲洗引擎，直接编译源文件（不带 LibRaw，
+# 覆盖 loadRawFullSize 降级路径与扩展名判定；LibRaw 全尺寸解码无 RAW
+# fixture 可用，属未覆盖生产路径——改动 LibRaw 调用时需人工验证）。
+add_executable(tConvertEngine
+    ConvertEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.h
+)
+target_include_directories(tConvertEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/convert/src)
+target_link_libraries(tConvertEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME ConvertEngine COMMAND tConvertEngine)
+set_tests_properties(ConvertEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P12 缩放插件端到端：装载真实插件 DLL，IResizeService + 对话框宽高联动缩放。
 add_executable(tResizePluginUi ResizePluginUiTest.cpp)
 target_link_libraries(tResizePluginUi PRIVATE
@@ -351,6 +365,15 @@ target_link_libraries(tResizePluginUi PRIVATE
     Qt6::Widgets Qt6::Test)
 add_dependencies(tResizePluginUi resize)
 add_test(NAME ResizePluginUi COMMAND tResizePluginUi)
+
+# P22 格式转换插件端到端：装载真实插件 DLL，预设 chip 联动 → 位深随格式
+# 校正 → 冲洗导出写盘 + 配方 sidecar。
+add_executable(tConvertPluginUi ConvertPluginUiTest.cpp)
+target_link_libraries(tConvertPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tConvertPluginUi convert)
+add_test(NAME ConvertPluginUi COMMAND tConvertPluginUi)
 
 # P13 调色插件端到端：装载真实插件 DLL，滑杆 → 确认应用 → 复位 no-op。
 add_executable(tColorAdjustPluginUi ColorAdjustPluginUiTest.cpp)
@@ -836,7 +859,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。
