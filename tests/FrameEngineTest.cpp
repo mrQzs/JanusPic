@@ -31,8 +31,106 @@ private slots:
     void zeroBordersReturnsCopy();
     void nullInputFailsSafely();
 
+    // ---- P18 扩容:六样式 / 圆角 / 投影 / 齿孔(slots,类内定义) ----
+    void shadowLookExpandsWithTransparentPad() {
+        QImage src(60, 40, QImage::Format_ARGB32);
+        src.fill(QColor(120, 160, 200));
+        frame::Spec sp;
+        sp.look = frame::Look::Shadow;
+        sp.shadowStrength = 60;
+        const QImage out = frame::apply(src, sp);
+        QVERIFY(out.width() > src.width());
+        QVERIFY(out.height() > src.height());
+        QCOMPARE(out.pixelColor(0, 0).alpha(), 0);   // 角落透明
+        // 中心仍是原图色。
+        QCOMPARE(out.pixelColor(out.width() / 2, out.height() / 2 - 5),
+                 QColor(120, 160, 200));
+    }
+    void filmLookDrawsPerforations() {
+        QImage src(200, 100, QImage::Format_ARGB32);
+        src.fill(QColor(90, 90, 90));
+        frame::Spec sp;
+        sp.look = frame::Look::Film;
+        sp.top = sp.bottom = 24;
+        sp.left = sp.right = 0;
+        const QImage out = frame::apply(src, sp);
+        // 上边带:既有深黑底也有白孔。
+        bool dark = false, hole = false;
+        for (int x = 0; x < out.width(); ++x) {
+            const QColor c = out.pixelColor(x, 12);
+            if (c.lightness() < 40) dark = true;
+            if (c.lightness() > 200) hole = true;
+        }
+        QVERIFY(dark);
+        QVERIFY(hole);
+    }
+    void thinLookDrawsInnerOutline() {
+        QImage src(80, 60, QImage::Format_ARGB32);
+        src.fill(QColor(240, 240, 240));
+        frame::Spec sp;
+        sp.look = frame::Look::Thin;
+        sp.left = sp.top = sp.right = sp.bottom = 8;
+        sp.color = Qt::white;
+        const QImage out = frame::apply(src, sp);
+        // 图片左上角边缘(8,8)应叠了半透明深线 → 比纯白暗。
+        QVERIFY(out.pixelColor(8, 8).lightness() < 240);
+    }
+    void cornerRadiusClipsCorners() {
+        QImage src(60, 60, QImage::Format_ARGB32);
+        src.fill(QColor(200, 60, 60));
+        frame::Spec sp;
+        sp.left = sp.top = sp.right = sp.bottom = 10;
+        sp.cornerRadius = 20;
+        const QImage out = frame::apply(src, sp);
+        QCOMPARE(out.pixelColor(0, 0).alpha(), 0);       // 圆角裁掉
+        QVERIFY(out.pixelColor(out.width() / 2, out.height() / 2).alpha() == 255);
+    }
+    void detailedLayoutRendersTwoLines() {
+        QImage src(300, 100, QImage::Format_ARGB32);
+        src.fill(QColor(80, 80, 80));
+        frame::Spec sp;
+        sp.bottom = 48;
+        sp.color = Qt::white;
+        sp.caption = QStringLiteral("X-T5  ·  f/2.8");
+        sp.captionLine2 = QStringLiteral("50.0 mm  ·  XF50mmF2");
+        sp.exifLayout = frame::ExifLayout::Detailed;
+        const QImage out = frame::apply(src, sp);
+        // 底带上下两半都出现深色文字像素。
+        const int bandTop = out.height() - 48;
+        bool inkTop = false, inkLow = false;
+        for (int y = bandTop; y < bandTop + 24 && !inkTop; ++y)
+            for (int x = 0; x < out.width(); ++x)
+                if (out.pixelColor(x, y).lightness() < 120) { inkTop = true; break; }
+        for (int y = bandTop + 24; y < out.height() && !inkLow; ++y)
+            for (int x = 0; x < out.width(); ++x)
+                if (out.pixelColor(x, y).lightness() < 120) { inkLow = true; break; }
+        QVERIFY(inkTop);
+        QVERIFY(inkLow);
+    }
+    void badgeLayoutDrawsCyanDot() {
+        QImage src(300, 100, QImage::Format_ARGB32);
+        src.fill(QColor(80, 80, 80));
+        frame::Spec sp;
+        sp.bottom = 40;
+        sp.color = Qt::white;
+        sp.caption = QStringLiteral("PHOTO");
+        sp.exifLayout = frame::ExifLayout::Badge;
+        const QImage out = frame::apply(src, sp);
+        bool cyan = false;
+        for (int y = out.height() - 40; y < out.height() && !cyan; ++y)
+            for (int x = 0; x < out.width(); ++x) {
+                const QColor c = out.pixelColor(x, y);
+                if (c.blue() > 150 && c.green() > 130 && c.red() < 100) {
+                    cyan = true;
+                    break;
+                }
+            }
+        QVERIFY(cyan);
+    }
+
 private:
     QString m_font;
+
 };
 
 void FrameEngineTest::initTestCase() {

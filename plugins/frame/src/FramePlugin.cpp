@@ -112,6 +112,19 @@ private:
         return parts.join(QStringLiteral("  ·  "));
     }
 
+    // 详细布局第二行:焦距 + 镜头(P18 EXIF 卡)。
+    QString exifLine2() const {
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (!doc || !doc->isOpen()) return {};
+        const janus::core::ImageMetadata meta =
+            janus::core::readImageMetadata(doc->currentPath());
+        if (!meta.hasExif) return {};
+        QStringList parts;
+        if (!meta.focalLength.isEmpty()) parts << meta.focalLength;
+        if (!meta.lens.isEmpty())        parts << meta.lens;
+        return parts.join(QStringLiteral("  ·  "));
+    }
+
     void onFrame() {
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
         const QImage source = m_edit->currentImage();
@@ -126,7 +139,7 @@ private:
             return;
         }
         const QString openedFor = m_ctx->document()->currentPath();
-        m_dialog = new FrameDialog(source, exifCaption(), mainWindowParent());
+        m_dialog = new FrameDialog(source, exifCaption(), exifLine2(), mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
@@ -135,7 +148,9 @@ private:
             auto* doc = m_ctx->document();
             if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
             const QImage out = frame::apply(source, m_dialog->spec());
-            if (!out.isNull() && out.size() != source.size()) m_edit->applyImage(out);
+            // 内容比较:四边全 0 的纯圆角/投影尺寸不变但内容已变
+            // (Codex review 高级项:尺寸判定会丢弃该路径)。
+            if (!out.isNull() && out != source) m_edit->applyImage(out);
         });
         m_dialog->show();
     }
