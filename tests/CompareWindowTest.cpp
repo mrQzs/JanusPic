@@ -16,6 +16,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QLabel>
+#include <QSlider>
 #include <QListView>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -59,6 +60,37 @@ private:
         return {writePng(dir, QStringLiteral("a.png"), Qt::red),
                 writePng(dir, QStringLiteral("b.png"), Qt::green),
                 writePng(dir, QStringLiteral("c.png"), Qt::blue)};
+    }
+
+    // P07 扩容:dock 头计数/缩放滑杆联动/完成选片钮。
+    void dockHeadSliderAndDoneButton() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QStringList paths{writePng(dir, QStringLiteral("a.png"), Qt::red),
+                                writePng(dir, QStringLiteral("b.png"), Qt::green)};
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("CompareDock"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        CompareWindow w(ctx.imageSources(), paths, 0, &cfg);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+
+        auto* head = w.findChild<QLabel*>(QStringLiteral("cmpHead"));
+        QVERIFY(head);
+        QVERIFY(head->text().contains(QStringLiteral("候选 · 2 张")));
+        QVERIFY(head->text().contains(QStringLiteral("活动槽 A")));
+
+        auto* slider = w.findChild<QSlider*>(QStringLiteral("cmpZoomSlider"));
+        QVERIFY(slider);
+        QCOMPARE(slider->minimum(), 100);
+        QCOMPARE(slider->maximum(), 400);
+        slider->setValue(200);
+        QCOMPARE(w.controllerForTest()->zoom(), 200);
+
+        auto* done = w.findChild<QPushButton*>(QStringLiteral("cullDone"));
+        QVERIFY(done);
+        QVERIFY(done->isVisibleTo(&w));   // 已入 cullBar 布局(回归:曾漏 addWidget)
     }
 };
 

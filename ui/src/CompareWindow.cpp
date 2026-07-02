@@ -3,6 +3,8 @@
 #include "CompareController.h"
 #include "CompareStripDelegate.h"
 #include "CullActions.h"
+
+#include "janus/core/ImageMetadata.h"
 #include "ThumbnailModel.h"
 #include "janus/core/IImageSource.h"
 
@@ -15,6 +17,7 @@
 #include <QLabel>
 #include <QListView>
 #include <QMessageBox>
+#include <QSlider>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -70,14 +73,23 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     sliderBtn->setCheckable(true);
     modeGroup->addButton(sliderBtn);
     auto* minus = new QPushButton(QStringLiteral("−"), m_topBar);
+    m_zoomSlider = new QSlider(Qt::Horizontal, m_topBar);
+    m_zoomSlider->setObjectName(QStringLiteral("cmpZoomSlider"));
+    m_zoomSlider->setRange(100, 400);   // 设计同步缩放滑杆 100-400%
+    m_zoomSlider->setFixedWidth(120);
     m_zoomLabel = new QLabel(m_topBar);
     m_zoomLabel->setObjectName(QStringLiteral("cmpZoom"));
     m_zoomLabel->setAlignment(Qt::AlignCenter);
     auto* plus = new QPushButton(QStringLiteral("+"), m_topBar);
     auto* closeBtn = new QPushButton(QStringLiteral("✕"), m_topBar);
     th->addWidget(twoBtn); th->addWidget(fourBtn); th->addWidget(sliderBtn);
+    th->addSpacing(12);
+    m_headLabel = new QLabel(m_topBar);
+    m_headLabel->setObjectName(QStringLiteral("cmpHead"));
+    th->addWidget(m_headLabel);
     th->addStretch(1);
-    th->addWidget(minus); th->addWidget(m_zoomLabel); th->addWidget(plus);
+    th->addWidget(minus); th->addWidget(m_zoomSlider);
+    th->addWidget(m_zoomLabel); th->addWidget(plus);
     th->addSpacing(10); th->addWidget(closeBtn);
 
     // 胶片条（复用主窗缩略图模型）
@@ -100,6 +112,15 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     auto* trow = new QHBoxLayout;
     trow->addWidget(m_topBar); trow->addStretch(1);
     root->addLayout(trow);
+    connect(m_zoomSlider, &QSlider::valueChanged, this,
+            [this](int v) { m_ctrl->setZoom(v); });
+    connect(m_ctrl, &CompareController::changed, this, [this] {
+        if (m_zoomSlider && m_zoomSlider->value() != m_ctrl->zoom()) {
+            const QSignalBlocker b(m_zoomSlider);
+            m_zoomSlider->setValue(m_ctrl->zoom());
+        }
+    });
+
     buildCullBar();
     root->addWidget(m_cullBar);
     root->addStretch(1);          // 画布区（paintEvent 绘制）
@@ -159,6 +180,22 @@ QString CompareWindow::activePath() const {
     return m_ctrl->pathForPane(m_ctrl->activePane());
 }
 
+// 窗格 EXIF 行:快门 · 光圈 · ISO(按路径缓存,无 EXIF 空串)。
+QString CompareWindow::exifLineForPane(int pane) {
+    const QString path = m_ctrl->pathForPane(pane);
+    if (path.isEmpty()) return {};
+    const auto it = m_exifCache.constFind(path);
+    if (it != m_exifCache.constEnd()) return it.value();
+    const janus::core::ImageMetadata meta = janus::core::readImageMetadata(path);
+    QStringList parts;
+    if (!meta.exposureTime.isEmpty()) parts << meta.exposureTime;
+    if (!meta.fNumber.isEmpty())      parts << meta.fNumber;
+    if (!meta.isoSpeed.isEmpty())     parts << (QStringLiteral("ISO ") + meta.isoSpeed);
+    const QString line = parts.join(QStringLiteral(" · "));
+    m_exifCache.insert(path, line);
+    return line;
+}
+
 void CompareWindow::buildCullBar() {
     m_cullBar = new QWidget(this);
     m_cullBar->setObjectName(QStringLiteral("cullBar"));
@@ -188,6 +225,8 @@ void CompareWindow::buildCullBar() {
     connect(m_bestBtn,   &QPushButton::clicked, this, [this] { applyBest(); });
     h->addWidget(m_adoptBtn); h->addWidget(m_rejectBtn); h->addWidget(m_bestBtn);
     h->addSpacing(16);
+    m_doneBtn = new QPushButton(QStringLiteral("完成选片"), m_cullBar);
+    m_doneBtn->setObjectName(QStringLiteral("cullDone"));
     m_exportBtn = new QPushButton(QStringLiteral("导出采用…"), m_cullBar);
     m_exportBtn->setObjectName(QStringLiteral("cullExport"));
     m_moveRejectBtn = new QPushButton(QStringLiteral("移走淘汰…"), m_cullBar);
@@ -198,6 +237,22 @@ void CompareWindow::buildCullBar() {
         const int n = exportAdoptedTo(dir);
         QMessageBox::information(this, QStringLiteral("导出采用"),
             QStringLiteral("已复制 %1 张采用照片到\n%2").arg(n).arg(dir));
+    });
+    connect(m_doneBtn, &QPushButton::clicked, this, [this] {
+        // 完成选片:汇总采用/淘汰/最佳后关闭(设计底栏主按钮)。
+        int adopted = 0, rejected = 0, best = 0;
+        const QStringList all = candidatePaths();
+        for (const QString& path : all) {
+            const CullRecord rec = m_cull->record(path);
+            if (rec.verdict == Verdict::Adopt) ++adopted;
+            if (rec.verdict == Verdict::Reject) ++rejected;
+            if (rec.best) ++best;
+        }
+        QMessageBox::information(
+            this, QStringLiteral("完成选片"),
+            QStringLiteral("采用 %1 张 · 淘汰 %2 张 · 最佳 %3 张")
+                .arg(adopted).arg(rejected).arg(best));
+        close();
     });
     connect(m_moveRejectBtn, &QPushButton::clicked, this, [this] {
         int rj = 0;
@@ -213,6 +268,7 @@ void CompareWindow::buildCullBar() {
         update();
         QMessageBox::information(this, QStringLiteral("移走淘汰"), QStringLiteral("已移走 %1 张。").arg(n));
     });
+    h->addWidget(m_doneBtn);
     h->addWidget(m_exportBtn); h->addWidget(m_moveRejectBtn);
     h->addStretch(1);
     m_cullCounts = new QLabel(m_cullBar);
@@ -245,6 +301,15 @@ void CompareWindow::applyBest() {
 }
 
 void CompareWindow::refreshCull() {
+    // 预热窗格 EXIF 行缓存:磁盘 IO 收敛到状态变更路径,绘制恒命中
+    // (Codex review:paintEvent 内首读会卡顿)。
+    for (int i = 0; i < m_ctrl->paneCount(); ++i)
+        exifLineForPane(i);
+    if (m_headLabel) {
+        m_headLabel->setText(QStringLiteral("候选 · %1 张 · 活动槽 %2")
+                                 .arg(m_ctrl->candidateCount())
+                                 .arg(QChar('A' + m_ctrl->activePane())));
+    }
     const CullRecord r = m_cull->record(activePath());
     for (int i = 0; i < 5; ++i)
         if (m_stars[i]) m_stars[i]->setChecked(i < r.rating);
@@ -292,11 +357,29 @@ void CompareWindow::paintEvent(QPaintEvent*) {
             p.drawImage(target, img);
             p.restore();
         }
+        // 槽标 A/B/C/D(设计 .slot-tag,左上角小徽)。
+        {
+            const QRect tag(pane.left() + 8, pane.top() + 6, 20, 18);
+            p.fillRect(tag, QColor(16, 19, 26, 200));
+            p.setPen(QColor(QString::fromUtf8(kAccent)));
+            p.drawText(tag, Qt::AlignCenter, QString(QChar('A' + i)));
+        }
         const QString name = QFileInfo(m_ctrl->pathForPane(i)).fileName();
         if (!name.isEmpty()) {
             p.setPen(QColor("#e8eaee"));
-            p.drawText(pane.adjusted(10, 8, -10, -10), Qt::AlignTop | Qt::AlignLeft, name);
+            p.drawText(pane.adjusted(34, 8, -10, -10), Qt::AlignTop | Qt::AlignLeft, name);
         }
+        // 窗格 EXIF 行(快门 · 光圈 · ISO,底部左;按路径缓存)。
+        const QString exifLine = exifLineForPane(i);
+        if (!exifLine.isEmpty()) {
+            p.setPen(QColor(154, 163, 178));
+            p.drawText(pane.adjusted(10, 0, -10, -26),
+                       Qt::AlignBottom | Qt::AlignLeft, exifLine);
+        }
+        // 右下缩放%(设计 .zoom-badge)。
+        p.setPen(QColor(154, 163, 178));
+        p.drawText(pane.adjusted(10, 0, -10, -8), Qt::AlignBottom | Qt::AlignRight,
+                   QStringLiteral("%1%").arg(m_ctrl->zoom()));
         const CullRecord rec = m_cull->record(m_ctrl->pathForPane(i));
         if (rec.verdict == Verdict::Reject)
             p.fillRect(pane, QColor(0, 0, 0, 90));            // 淘汰：压暗
@@ -312,8 +395,9 @@ void CompareWindow::paintEvent(QPaintEvent*) {
             p.drawText(pane.adjusted(10, 30, -10, -10), Qt::AlignTop | Qt::AlignLeft, QStringLiteral("★ 最佳"));
         }
         if (rec.rating > 0) {
-            p.setPen(QColor("#ffd43b"));
-            p.drawText(pane.adjusted(10, 0, -10, -8), Qt::AlignBottom | Qt::AlignLeft, QString(rec.rating, QChar(u'●')));
+            p.setPen(QColor(0xe0, 0x45, 0x7b));   // 设计品红星
+            p.drawText(pane.adjusted(10, 0, -10, -8), Qt::AlignBottom | Qt::AlignLeft,
+                       QString(rec.rating, QChar(u'★')));
         }
         if (i == m_ctrl->activePane()) {
             p.setPen(QPen(QColor(QString::fromUtf8(kAccent)), 2));

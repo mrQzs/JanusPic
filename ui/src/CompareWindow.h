@@ -3,6 +3,7 @@
 #include "CullStore.h"
 
 #include <QCache>
+#include <QHash>
 #include <QImage>
 #include <QStringList>
 #include <QWidget>
@@ -10,6 +11,7 @@
 #include <memory>
 
 class QLabel;
+class QSlider;
 class QListView;
 class QPainter;
 class QPushButton;
@@ -50,6 +52,7 @@ private:
     void updateZoomLabel();
     void buildCullBar();
     void refreshCull();
+    QString exifLineForPane(int pane);   // 快门·光圈·ISO(按路径缓存)
     QString activePath() const;
     QStringList candidatePaths() const;          // 本次全部候选路径（按胶片条次序）
     void applyRating(int n);
@@ -72,6 +75,10 @@ private:
     QPushButton* m_rejectBtn = nullptr;
     QPushButton* m_bestBtn = nullptr;
     QPushButton* m_exportBtn = nullptr;
+    QSlider*     m_zoomSlider = nullptr;   // 同步缩放滑杆 100-400%
+    QLabel*      m_headLabel = nullptr;    // dock 头:候选·N张·活动槽
+    QPushButton* m_doneBtn   = nullptr;    // 完成选片
+    QHash<QString, QString> m_exifCache;   // 窗格 EXIF 行缓存
     QPushButton* m_moveRejectBtn = nullptr;
     QLabel*      m_cullCounts = nullptr;
     bool         m_draggingSplit = false;
