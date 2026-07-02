@@ -6,6 +6,9 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
+#include <QPushButton>
+#include <QLineEdit>
+#include <QLabel>
 #include <QtTest/QtTest>
 #include <QAction>
 #include <QApplication>
@@ -118,6 +121,25 @@ private slots:
         openInViewer->trigger();
         QCOMPARE(spy.count(), 0);                      // 文件夹不应交看图窗
         QTRY_COMPARE(crumbs->path(), subPath);         // 而应导航进入
+    }
+
+    // 设计补齐:状态栏磁盘剩余/新建文件夹钮/搜索占位随目录。
+    void richChromeElements() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        writePng(QDir(tmp.path()).filePath(QStringLiteral("a.png")), 20, 20);
+        FileBrowserWindow w(m_ctx);
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setDirectory(tmp.path());
+        QTRY_VERIFY_WITH_TIMEOUT(
+            w.findChild<QLabel*>(QStringLiteral("fbDisk")) != nullptr, 3000);
+        auto* disk = w.findChild<QLabel*>(QStringLiteral("fbDisk"));
+        QTRY_VERIFY_WITH_TIMEOUT(disk->text().contains(QStringLiteral("剩余")), 3000);
+        QVERIFY(w.findChild<QPushButton*>(QStringLiteral("fbNewFolder")));
+        auto* search = w.findChild<QLineEdit*>();
+        QVERIFY(search);
+        QVERIFY(search->placeholderText().contains(QStringLiteral("中搜索")));
     }
 };
 

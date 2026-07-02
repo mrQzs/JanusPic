@@ -4,6 +4,8 @@
 #include <QWidget>
 
 class QListWidget;
+class QLabel;
+class QProgressBar;
 class QTreeView;
 class QFileSystemModel;
 
@@ -24,6 +26,8 @@ signals:
 private:
     QListWidget*      m_quick = nullptr;
     QTreeView*        m_tree  = nullptr;
+    QLabel*           m_disk  = nullptr;   // 磁盘用量条(X% 已用 · 剩余 Y GB)
+    QProgressBar*     m_diskBar = nullptr;
     QFileSystemModel* m_model = nullptr;
 };
 

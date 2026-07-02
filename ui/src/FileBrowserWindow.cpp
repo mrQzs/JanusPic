@@ -22,6 +22,10 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QStorageInfo>
+#include <QInputDialog>
+#include <QPushButton>
+#include <QSet>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -58,6 +62,8 @@ struct FileBrowserWindow::Impl {
 
     QLabel* statusLeft  = nullptr;   // 总计 / 状态
     QLabel* statusRight = nullptr;   // 当前焦点
+    QLabel* statusDisk  = nullptr;   // 磁盘剩余(设计 D: 剩余 X GB)
+    QLineEdit* searchBox = nullptr;  // 「在「X」中搜索…」占位
 
     // 查看菜单 / 工具栏共享的信息面板开关(保持同步)
     QAction* menuInfoAct    = nullptr;
@@ -320,9 +326,35 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // 搜索
     auto* search = new QLineEdit;
     search->setPlaceholderText(tr("搜索…"));
+    d->searchBox = search;   // 换目录时更新「在「X」中搜索…」占位
+
+    // 角落快捷:新建文件夹(设计;放映选中记遗留——浏览器无放映管线)。
+    auto* newFolderBtn = new QPushButton(tr("新建文件夹"), this);
+    newFolderBtn->setObjectName(QStringLiteral("fbNewFolder"));
+    newFolderBtn->setAutoDefault(false);
+    connect(newFolderBtn, &QPushButton::clicked, this, [this] {
+        bool ok = false;
+        const QString name = QInputDialog::getText(
+            this, tr("新建文件夹"), tr("名称:"), QLineEdit::Normal,
+            tr("新建文件夹"), &ok).trimmed();
+        if (!ok || name.isEmpty()) return;
+        QDir cur(d->model->currentDir());
+        if (cur.exists(name)) {
+            QMessageBox::warning(this, tr("新建文件夹"),
+                                 tr("「%1」已存在。").arg(name));
+            return;
+        }
+        if (cur.mkdir(name)) {
+            setDirectory(d->model->currentDir());   // 重扫显示新文件夹
+        } else {
+            QMessageBox::warning(this, tr("新建文件夹"),
+                                 tr("无法创建「%1」(无权限或名称非法)。").arg(name));
+        }
+    });
     search->setClearButtonEnabled(true);
     search->setMaximumWidth(200);
     nav->addWidget(search);
+    nav->addWidget(newFolderBtn);
     connect(search, &QLineEdit::textChanged, this,
             [this](const QString& t) { d->model->setSearch(t); });
 
@@ -350,7 +382,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     nav->addSeparator();
     // 缩略图尺寸
     d->sizeSlider = new QSlider(Qt::Horizontal);
-    d->sizeSlider->setRange(120, 248);
+    d->sizeSlider->setRange(120, 260);   // 设计滑杆上限 260
     d->sizeSlider->setValue(168);
     d->sizeSlider->setMaximumWidth(120);
     nav->addWidget(d->sizeSlider);
@@ -381,8 +413,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // ── 状态栏 ──
     d->statusLeft = new QLabel;
     d->statusRight = new QLabel;
+    d->statusDisk = new QLabel;
+    d->statusDisk->setObjectName(QStringLiteral("fbDisk"));
     statusBar()->addWidget(d->statusLeft, 1);
     statusBar()->addPermanentWidget(d->statusRight);
+    statusBar()->addPermanentWidget(d->statusDisk);
 
     // ── 接线 ──
     connect(d->crumbs, &BreadcrumbBar::navigate, this, &FileBrowserWindow::setDirectory);
@@ -410,6 +445,26 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                                    .arg(d->model->totalImages())
                                    .arg(d->model->totalFolders())
                                    .arg(size));
+    });
+
+    connect(d->grid, &ThumbnailGridView::selectionChanged, this,
+            [this](const QStringList& paths) {
+        if (paths.size() <= 1) return;   // 单选沿用焦点文件名显示
+        // 单遍模型 O(m+k):集合命中累加,避免逐路径线性查
+        // (Codex review 高级项:万张目录全选不得 O(k·m))。
+        const QSet<QString> want(paths.begin(), paths.end());
+        qint64 bytes = 0;
+        for (int g = 0; g < d->model->groupCount(); ++g) {
+            const int n = d->model->itemCount(g);
+            for (int i = 0; i < n; ++i) {
+                const auto& e = d->model->entryAt(g, i);
+                if (want.contains(e.path)) bytes += e.bytes;
+            }
+        }
+        d->statusRight->setText(
+            tr("已选 %1 项 · %2")
+                .arg(paths.size())
+                .arg(QLocale().formattedDataSize(bytes)));
     });
 
     auto onFocusChanged = [this](const QString& path) {
@@ -471,6 +526,23 @@ void FileBrowserWindow::setDirectory(const QString& dir) {
         d->crumbs->setPath(dir);
     if (d->tree)
         d->tree->setCurrentDir(dir);
+    // 设计:搜索占位「在「X」中搜索…」/状态栏磁盘剩余,随目录联动。
+    if (d->searchBox)
+        d->searchBox->setPlaceholderText(
+            tr("在「%1」中搜索…").arg(QFileInfo(dir).fileName().isEmpty()
+                                          ? dir : QFileInfo(dir).fileName()));
+    if (d->statusDisk) {
+        const QStorageInfo st(dir);
+        if (st.isValid() && st.bytesTotal() > 0) {
+            const double freeGb = double(st.bytesAvailable()) / (1024.0 * 1024 * 1024);
+            d->statusDisk->setText(
+                tr("%1 剩余 %2 GB")
+                    .arg(QDir::toNativeSeparators(st.rootPath()))
+                    .arg(freeGb, 0, 'f', 0));
+        } else {
+            d->statusDisk->clear();
+        }
+    }
 }
 
 }  // namespace janus::ui

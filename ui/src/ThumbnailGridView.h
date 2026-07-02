@@ -19,10 +19,11 @@ public:
 
     void setModel(BrowseModel* model);
     void setLoader(ThumbnailLoader* loader);
-    void setCellSize(int px);            // 120..248（自动 clamp）
+    void setCellSize(int px);            // 120..260（自动 clamp,设计滑杆上限）
 
     int  contentHeight() const { return m_contentH; }
     int  columnsForTest() const { return m_cols; }
+    int  cellSizeForTest() const { return m_cellSize; }
     int  cachedThumbnailCountForTest() const { return m_cache.size(); }
 
     QString focusPath() const { return m_focusPath; }

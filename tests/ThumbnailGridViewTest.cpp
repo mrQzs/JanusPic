@@ -141,6 +141,17 @@ private slots:
         // 远超右侧列范围 → 无命中
         QVERIFY(view.entryPathAt(QPoint(100000, 34 + 80)).isEmpty());
     }
+
+    // 设计滑杆上限 260:setCellSize 不再被旧 248 上限截断(Codex review 高级项)。
+    void cellSize260Effective() {
+        janus::ui::ThumbnailGridView view;
+        view.setCellSize(260);
+        QCOMPARE(view.cellSizeForTest(), 260);
+        view.setCellSize(500);
+        QCOMPARE(view.cellSizeForTest(), 260);   // 上限夹取
+        view.setCellSize(60);
+        QCOMPARE(view.cellSizeForTest(), 120);   // 下限夹取
+    }
 };
 
 QTEST_MAIN(ThumbnailGridViewTest)

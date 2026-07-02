@@ -5,6 +5,9 @@
 #include <QListWidget>
 #include <QStandardPaths>
 #include <QTreeView>
+#include <QLabel>
+#include <QProgressBar>
+#include <QStorageInfo>
 #include <QVBoxLayout>
 
 namespace janus::ui {
@@ -54,10 +57,45 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     connect(m_tree, &QTreeView::clicked, this, emitTree);
     connect(m_tree, &QTreeView::activated, this, emitTree);
     lay->addWidget(m_tree, 1);
+
+    // ---- 磁盘用量条(设计:X% 已用 · 剩余 Y GB,随当前目录联动) ----
+    m_diskBar = new QProgressBar(this);
+    m_diskBar->setObjectName(QStringLiteral("treeDiskBar"));
+    m_diskBar->setRange(0, 100);
+    m_diskBar->setTextVisible(false);
+    // 设计 5px @100%:按字高派生(≈h/3)保持高 DPI 等比,不固定像素
+    // (项目自适应铁律优先于设计像素值)。
+    m_diskBar->setFixedHeight(qMax(4, fontMetrics().height() / 3));
+    lay->addWidget(m_diskBar);
+    m_disk = new QLabel(this);
+    m_disk->setObjectName(QStringLiteral("treeDiskLabel"));
+    lay->addWidget(m_disk);
+    m_diskBar->hide();
+    m_disk->hide();
 }
 
 void FolderTreePanel::setCurrentDir(const QString& dir) {
     if (dir.isEmpty()) return;
+
+    // 磁盘用量条随目录所在卷刷新。
+    if (m_diskBar && m_disk) {
+        const QStorageInfo st(dir);
+        if (st.isValid() && st.bytesTotal() > 0) {
+            const qint64 used = st.bytesTotal() - st.bytesAvailable();
+            const int pct = int(100.0 * double(used) / double(st.bytesTotal()));
+            const double freeGb = double(st.bytesAvailable())
+                                  / (1024.0 * 1024 * 1024);
+            m_diskBar->setValue(pct);
+            m_disk->setText(QStringLiteral("%1% 已用 · 剩余 %2 GB")
+                                .arg(pct)
+                                .arg(freeGb, 0, 'f', 0));
+            m_diskBar->show();
+            m_disk->show();
+        } else {
+            m_diskBar->hide();
+            m_disk->hide();
+        }
+    }
 
     // 同步快速访问选中(匹配则选中,否则清除),避免左栏选中态陈旧。
     if (m_quick) {

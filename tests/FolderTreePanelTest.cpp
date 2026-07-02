@@ -1,5 +1,7 @@
 #include "FolderTreePanel.h"
 
+#include <QProgressBar>
+#include <QLabel>
 #include <QtTest/QtTest>
 #include <QListWidget>
 #include <QSignalSpy>
@@ -37,6 +39,19 @@ private slots:
         panel.setCurrentDir(p);
         QCOMPARE(list->currentRow(), 0);          // 快速访问选中已同步
         QCOMPARE(spy.count(), 0);                 // setCurrentDir 不得发 navigate
+    }
+
+    // 磁盘用量条:setCurrentDir 后可见且文案含「已用/剩余」。
+    void diskBarShowsUsage() {
+        janus::ui::FolderTreePanel panel;
+        panel.setCurrentDir(QDir::homePath());
+        auto* bar = panel.findChild<QProgressBar*>(QStringLiteral("treeDiskBar"));
+        auto* lbl = panel.findChild<QLabel*>(QStringLiteral("treeDiskLabel"));
+        QVERIFY(bar && lbl);
+        QVERIFY(bar->isVisibleTo(&panel));
+        QVERIFY(bar->value() >= 0 && bar->value() <= 100);
+        QVERIFY(lbl->text().contains(QStringLiteral("已用")));
+        QVERIFY(lbl->text().contains(QStringLiteral("剩余")));
     }
 };
 

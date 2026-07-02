@@ -5,6 +5,7 @@
 
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QLocale>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -17,7 +18,15 @@ namespace {
 constexpr int kGap = 14;
 constexpr int kPad = 22;
 constexpr int kHeaderH = 34;
-constexpr int kCaptionH = 34;
+constexpr int kCaptionH = 50;   // 名称行 + cmeta 行(W×H·大小 / N 项)
+
+bool isRawExt(const QString& ext) {
+    static const QStringList kRaw{
+        QStringLiteral("ARW"), QStringLiteral("CR2"), QStringLiteral("CR3"),
+        QStringLiteral("NEF"), QStringLiteral("RAF"), QStringLiteral("DNG"),
+        QStringLiteral("ORF"), QStringLiteral("RW2")};
+    return kRaw.contains(ext);
+}
 }
 
 ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(parent) {
@@ -50,7 +59,7 @@ void ThumbnailGridView::setModel(BrowseModel* model) {
 }
 
 void ThumbnailGridView::setCellSize(int px) {
-    px = std::clamp(px, 120, 248);
+    px = std::clamp(px, 120, 260);
     if (px == m_cellSize) return;
     m_cellSize = px;
     relayout();
@@ -154,10 +163,49 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
                     p.setPen(QPen(highlight, 2));
                     p.drawRect(thumbRect.adjusted(1, 1, -1, -1));
                 }
-                // 名称:+4 为名称区顶部内边距,高度 kCaptionH-4 与之对应
+                // 徽标(设计 badge):RAW/GIF 左上角小签。
+                const bool raw = !e.isFolder && isRawExt(e.ext);
+                const bool gif = !e.isFolder && e.ext == QStringLiteral("GIF");
+                if (raw || gif) {
+                    const QString tag = raw ? QStringLiteral("RAW")
+                                            : QStringLiteral("GIF");
+                    const QFontMetrics fm = p.fontMetrics();
+                    // 设计 browse.css:badge 位于左下角(left 7, bottom 7)。
+                    const int bh = fm.height() + 2;
+                    const QRect badge(thumbRect.left() + 7,
+                                      thumbRect.bottom() - 7 - bh,
+                                      fm.horizontalAdvance(tag) + 10, bh);
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(QColor(16, 19, 26, 210));
+                    p.drawRoundedRect(badge, 4, 4);
+                    p.setPen(raw ? QColor(0xe0, 0x45, 0x7b) : QColor(0x19, 0xb3, 0xc4));
+                    p.drawText(badge, Qt::AlignCenter, tag);
+                    p.setBrush(Qt::NoBrush);
+                }
+                // 名称:+4 为名称区顶部内边距。
                 p.setPen(text);
-                p.drawText(QRect(x, thumbRect.bottom() + 4, m_cellSize, kCaptionH - 4),
+                p.drawText(QRect(x, thumbRect.bottom() + 4, m_cellSize,
+                                 kCaptionH / 2 - 2),
                            Qt::AlignHCenter | Qt::TextSingleLine, e.name);
+                // cmeta 行(设计):图片 W×H · 大小;文件夹 N 项。
+                QString meta;
+                if (e.isFolder) {
+                    meta = QStringLiteral("%1 项").arg(e.childCount);
+                } else {
+                    if (e.pixelSize.isValid())
+                        meta = QStringLiteral("%1×%2 · %3")
+                                   .arg(e.pixelSize.width())
+                                   .arg(e.pixelSize.height())
+                                   .arg(QLocale().formattedDataSize(e.bytes, 1));
+                    else
+                        meta = QLocale().formattedDataSize(e.bytes, 1);
+                }
+                QColor faint = text;
+                faint.setAlpha(150);
+                p.setPen(faint);
+                p.drawText(QRect(x, thumbRect.bottom() + kCaptionH / 2 + 2,
+                                 m_cellSize, kCaptionH / 2 - 4),
+                           Qt::AlignHCenter | Qt::TextSingleLine, meta);
             }
         }
         y += rows * cellStride;
