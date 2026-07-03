@@ -97,6 +97,30 @@ private slots:
                  QStringLiteral("all"));
     }
 
+    void perfDecodeAndRawWriteConfig() {   // A6:解码线程数+RAW 打开方式
+        m_cfg->set(QStringLiteral("perf/decodeThreads"), 2);      // 复位
+        m_cfg->set(QStringLiteral("perf/rawFullDecode"), false);
+        SettingsDialog dlg(m_ctx);
+        auto* perf = dlg.findChild<QWidget*>(QStringLiteral("perfPage"));
+        QVERIFY(perf);
+        auto* threads = perf->findChild<QSpinBox*>(QStringLiteral("decodeThreads"));
+        QVERIFY(threads);
+        QCOMPARE(threads->value(), 2);   // 默认
+        threads->setValue(6);
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/decodeThreads")).toInt(), 6);
+
+        auto* rawFull = perf->findChild<QRadioButton*>(QStringLiteral("rawFullDecode"));
+        auto* rawPrev = perf->findChild<QRadioButton*>(QStringLiteral("rawPreview"));
+        QVERIFY(rawFull); QVERIFY(rawPrev);
+        QVERIFY(rawPrev->isChecked());   // 默认嵌入预览
+        rawFull->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/rawFullDecode"),
+                                      false).toBool(), true);
+        rawPrev->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/rawFullDecode"),
+                                      false).toBool(), false);
+    }
+
     void deleteModeAndOverwriteWriteConfig() {   // A5:删除策略+覆盖确认
         m_cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
         m_cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);   // 复位

@@ -66,7 +66,13 @@ void CoreContext::registerBuiltinImageSources() {
     m_impl->imageSources.registerSource(std::make_shared<TiffImageSource>());
 #endif
 #if JANUS_HAS_LIBRAW
-    m_impl->imageSources.registerSource(std::make_shared<RawImageSource>());
+    // A6:RAW 打开方式按 perf/rawFullDecode 读定(默认嵌入预览,秒开;
+    // true 走全尺寸冲洗)。注册时一次读定,重启生效——IImageSource 在
+    // 解码线程被调用,运行中改读 IConfigStore(QSettings)非线程安全。
+    m_impl->imageSources.registerSource(std::make_shared<RawImageSource>(
+        m_impl->config
+            && m_impl->config->get(QStringLiteral("perf/rawFullDecode"), false)
+                   .toBool()));
 #endif
 #if JANUS_HAS_OPENCV
     m_impl->imageSources.registerSource(std::make_shared<OpenCvImageSource>());

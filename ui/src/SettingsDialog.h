@@ -81,6 +81,9 @@ private:
     QRadioButton* m_themeAuto = nullptr;
     QSlider*      m_fontScale = nullptr;
     QCheckBox*    m_statusBarVisible = nullptr;
+    QSpinBox*     m_decodeThreads = nullptr;   // A6:解码线程数(重启生效)
+    QRadioButton* m_rawPreview = nullptr;      // A6:RAW 嵌入预览(默认)
+    QRadioButton* m_rawFull    = nullptr;      // A6:RAW 完整解码
     QRadioButton* m_wheelNav  = nullptr;   // 滚轮=切换图片
     QRadioButton* m_wheelZoom = nullptr;   // 滚轮=缩放画布
     QCheckBox*    m_restoreSession = nullptr;

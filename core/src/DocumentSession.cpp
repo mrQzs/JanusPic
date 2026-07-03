@@ -1,5 +1,7 @@
 #include "DocumentSession.h"
 
+#include <algorithm>
+
 #include "janus/base/Logger.h"
 #include "janus/plugin/EventBus.h"
 
@@ -88,6 +90,12 @@ void DocumentSession::invalidate(const QString& filePath) {
 
 void DocumentSession::prefetch(const QStringList& paths) {
     for (const QString& p : paths) requestDecode(p);
+}
+
+void DocumentSession::setDecodeThreads(int n) {
+    // A6:1..16 防误配(0/负值会瘫痪解码,过大无益)。运行中调整仅
+    // 影响后续任务的并发上限,在飞任务不受影响。
+    m_pool.setMaxThreadCount(std::clamp(n, 1, 16));
 }
 
 void DocumentSession::setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) {

@@ -28,6 +28,11 @@ public:
     // --- ABI：新虚函数仅允许追加在末尾 ---
     // 丢弃某路径的缓存帧（文件被重写/外部修改后调用；之后 close+open 强制重解码）。
     virtual void    invalidate(const QString& filePath) = 0;
+
+    // A6:解码线程池上限(当前图+预读并发)。实现方钳 1..16(编程接口
+    // 宽松防误配);设置页 UI 有意只暴露 1..8(保守,超 8 对图片解码
+    // 收益趋零)。MainWindow 启动时按 perf/decodeThreads 应用。
+    virtual void    setDecodeThreads(int n) = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.

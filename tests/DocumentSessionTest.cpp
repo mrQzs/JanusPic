@@ -31,6 +31,7 @@ private slots:
     void prefetchedOpenHitsCacheNoLoading();
     void invalidateDropsStaleFrameAfterFileRewrite();
     void invalidateDropsInFlightDecode();
+    void setDecodeThreadsExtremesKeepDecoding();   // A6:极值钳制不瘫痪
 };
 
 void DocumentSessionTest::asyncOpenEmitsLoadingThenOpened() {
@@ -51,6 +52,27 @@ void DocumentSessionTest::asyncOpenEmitsLoadingThenOpened() {
     QVERIFY(ctx.document()->currentImage().isNull());      // 解码尚未完成
     QTRY_VERIFY_WITH_TIMEOUT(opened == 1, 5000);           // 异步解码完成 -> opened
     QVERIFY(!ctx.document()->currentImage().isNull());
+}
+
+// A6:解码线程数极值(负/超大)被钳制,调整前后解码链路都保持可用。
+void DocumentSessionTest::setDecodeThreadsExtremesKeepDecoding() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString a = makePng(dir, QStringLiteral("t1.png"));
+    const QString b = makePng(dir, QStringLiteral("t2.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocThreads"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ctx.document()->setDecodeThreads(-3);   // 钳 1:仍能解码
+    QVERIFY(ctx.document()->open(a));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    ctx.document()->setDecodeThreads(999);  // 钳 16:仍能解码
+    ctx.document()->close();
+    QVERIFY(ctx.document()->open(b));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
 }
 
 void DocumentSessionTest::prefetchedOpenHitsCacheNoLoading() {

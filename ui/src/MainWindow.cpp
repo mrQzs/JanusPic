@@ -1597,6 +1597,9 @@ void MainWindow::applyMemoryBudgetFromConfig() {
     const int mb = m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt();
     const int mp = m_ctx->config()->get(QStringLiteral("memory/maxFrameMP"), 32).toInt();
     m_ctx->document()->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+    // A6:解码线程数(当前图+预读并发)。启动读定,设置改键后重启生效。
+    m_ctx->document()->setDecodeThreads(
+        qBound(1, m_ctx->config()->get(QStringLiteral("perf/decodeThreads"), 2).toInt(), 8));
 }
 
 void MainWindow::applyOverlayFromConfig() {

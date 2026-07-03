@@ -30,6 +30,9 @@ public:
     void    prefetch(const QStringList& paths) override;
     void    setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) override;
     void    invalidate(const QString& filePath) override;
+    void    setDecodeThreads(int n) override;         // A6:钳 1..16
+
+    int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
 
 private:
     void   requestDecode(const QString& path);                  // 缓存/在飞去重后提交 worker

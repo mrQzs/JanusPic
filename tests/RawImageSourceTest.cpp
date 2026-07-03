@@ -16,7 +16,8 @@ namespace {
 QString makeCorruptRaw(const QDir& dir, const QString& name) {
     const QString path = dir.absoluteFilePath(name);
     QFile file(path);
-    Q_ASSERT(file.open(QIODevice::WriteOnly));
+    if (!file.open(QIODevice::WriteOnly))       // 前置失败必须炸,含 release
+        qFatal("cannot write corrupt raw fixture: %s", qPrintable(path));
     file.write("not a valid raw file");
     return path;
 }
@@ -29,6 +30,7 @@ private slots:
     void registersRawSource();
     void advertisesCommonRawExtensions();
     void rejectsCorruptRawWithoutFallback();
+    void fullDecodeModeRejectsCorruptToo();   // A6:完整解码模式回退链
 };
 
 void RawImageSourceTest::registersRawSource() {
@@ -61,6 +63,24 @@ void RawImageSourceTest::rejectsCorruptRawWithoutFallback() {
     const QString path = makeCorruptRaw(dir, QStringLiteral("broken.cr2"));
 
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("RawCorrupt"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    QVERIFY(!ctx.imageSources()->open(path));
+}
+
+// A6:perf/rawFullDecode=true 时注册完整解码模式,损坏文件在
+// 完整解码 → 回退预览的全链路上仍被干净拒绝(不崩、不误开)。
+// 合法 RAW 的全像素验证需真实样张,留人工验收。
+void RawImageSourceTest::fullDecodeModeRejectsCorruptToo() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = makeCorruptRaw(dir, QStringLiteral("broken2.arw"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("RawFullDecode"));
+    cfg.set(QStringLiteral("perf/rawFullDecode"), true);
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
 

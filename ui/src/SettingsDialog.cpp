@@ -321,6 +321,48 @@ QWidget* SettingsDialog::buildPerformancePage() {
     clearRow->addWidget(clearNote);
     clearRow->addStretch(1);
 
+    // ---- A6 解码线程数(重启生效) ----
+    m_decodeThreads = new QSpinBox(page);
+    m_decodeThreads->setObjectName(QStringLiteral("decodeThreads"));
+    m_decodeThreads->setRange(1, 8);
+    {
+        QSignalBlocker b(m_decodeThreads);
+        auto* c = m_ctx ? m_ctx->config() : nullptr;
+        m_decodeThreads->setValue(
+            c ? qBound(1, c->get(QStringLiteral("perf/decodeThreads"), 2).toInt(), 8) : 2);
+    }
+    connect(m_decodeThreads, qOverload<int>(&QSpinBox::valueChanged), page, [this](int v) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("perf/decodeThreads"), v);
+    });
+    auto* threadsRow = new QHBoxLayout;
+    threadsRow->addWidget(new QLabel(QStringLiteral("解码线程数"), page));
+    threadsRow->addWidget(m_decodeThreads);
+    threadsRow->addWidget(new QLabel(QStringLiteral("（重启生效）"), page));
+    threadsRow->addStretch(1);
+
+    // ---- A6 RAW 打开方式(重启生效;看图路径默认嵌入预览秒开) ----
+    m_rawPreview = new QRadioButton(QStringLiteral("RAW 嵌入预览（秒开，推荐）"), page);
+    m_rawPreview->setObjectName(QStringLiteral("rawPreview"));
+    m_rawFull = new QRadioButton(QStringLiteral("RAW 完整解码（全像素，较慢，重启生效）"), page);
+    m_rawFull->setObjectName(QStringLiteral("rawFullDecode"));
+    auto* rawGroup = new QButtonGroup(page);
+    rawGroup->addButton(m_rawPreview);
+    rawGroup->addButton(m_rawFull);
+    {
+        QSignalBlocker bp(m_rawPreview);
+        QSignalBlocker bf(m_rawFull);
+        auto* c = m_ctx ? m_ctx->config() : nullptr;
+        const bool full = c
+            && c->get(QStringLiteral("perf/rawFullDecode"), false).toBool();
+        m_rawFull->setChecked(full);
+        m_rawPreview->setChecked(!full);
+    }
+    connect(m_rawFull, &QRadioButton::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("perf/rawFullDecode"), on);
+    });
+
     auto* lay = new QVBoxLayout(page);
     lay->addWidget(low);
     lay->addWidget(m_memBalanced);
@@ -330,6 +372,9 @@ QWidget* SettingsDialog::buildPerformancePage() {
     lay->addWidget(tip);
     lay->addSpacing(12);
     lay->addLayout(prefetchRow);
+    lay->addLayout(threadsRow);
+    lay->addWidget(m_rawPreview);
+    lay->addWidget(m_rawFull);
     lay->addLayout(clearRow);
     lay->addStretch(1);
 

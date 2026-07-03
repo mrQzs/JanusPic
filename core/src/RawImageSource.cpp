@@ -118,6 +118,32 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     const int openStatus = raw.open_file(pathBytes.constData());
 #endif
     if (openStatus != LIBRAW_SUCCESS) return nullptr;
+
+    // A6 完整解码:unpack + dcraw_process 全尺寸冲洗(耗时,跑在解码
+    // 线程不卡 UI);任何一步失败回退嵌入预览,不让用户黑屏。
+    if (m_fullDecode) {
+        raw.imgdata.params.output_bps = 8;   // 显式 8-bit:锁定与转换假设一致
+        if (raw.unpack() == LIBRAW_SUCCESS
+            && raw.dcraw_process() == LIBRAW_SUCCESS) {
+            int fullStatus = LIBRAW_SUCCESS;
+            RawThumb full(raw.dcraw_make_mem_image(&fullStatus));
+            if (full && fullStatus == LIBRAW_SUCCESS) {
+                QImage image = bitmapThumbToImage(*full);
+                if (!image.isNull())
+                    return std::make_unique<RawImageStream>(std::move(image));
+            }
+        }
+        raw.recycle();   // 冲洗残留清理后重开走预览路径
+#ifdef Q_OS_WIN
+        if (raw.open_file(reinterpret_cast<const wchar_t*>(filePath.utf16()))
+            != LIBRAW_SUCCESS)
+            return nullptr;
+#else
+        if (raw.open_file(pathBytes.constData()) != LIBRAW_SUCCESS)
+            return nullptr;
+#endif
+    }
+
     if (raw.unpack_thumb() != LIBRAW_SUCCESS) return nullptr;
 
     int thumbStatus = LIBRAW_SUCCESS;
