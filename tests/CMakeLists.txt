@@ -246,6 +246,27 @@ target_link_libraries(tSlideshowRequestE2E PRIVATE
     Qt6::Widgets Qt6::Test)
 add_test(NAME SlideshowRequestE2E COMMAND tSlideshowRequestE2E)
 
+# C2 相似排序:dHash/汉明/贪心聚拢纯函数(GUILESS)。
+add_executable(tSimilaritySort
+    SimilaritySortTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SimilaritySort.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SimilaritySort.h
+)
+target_include_directories(tSimilaritySort PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tSimilaritySort PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME SimilaritySort COMMAND tSimilaritySort)
+
+# A4 检查更新:file:// 清单模拟端点(更高版本/同低版本/损坏与缺失)。
+add_executable(tUpdateChecker
+    UpdateCheckerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.h
+)
+target_include_directories(tUpdateChecker PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tUpdateChecker PRIVATE
+    Qt6::Widgets Qt6::Network Qt6::Test)
+add_test(NAME UpdateChecker COMMAND tUpdateChecker)
+
 # A5 删除管线:永久删除路径的导航跳邻/清空回欢迎屏/无文档禁用。
 add_executable(tDeletePipelineE2E DeletePipelineE2ETest.cpp)
 target_link_libraries(tDeletePipelineE2E PRIVATE
@@ -1101,11 +1122,13 @@ add_executable(tSettingsDialog
     SettingsDialogTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.h
 )
 target_include_directories(tSettingsDialog PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tSettingsDialog PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Network Qt6::Test)
 add_test(NAME SettingsDialog COMMAND tSettingsDialog)
 set_tests_properties(SettingsDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
@@ -1327,6 +1350,8 @@ add_executable(tCompareWindow
     ${CMAKE_SOURCE_DIR}/ui/src/CompareWindow.h
     ${CMAKE_SOURCE_DIR}/ui/src/CompareController.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CompareController.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SimilaritySort.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SimilaritySort.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp

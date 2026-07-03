@@ -1577,9 +1577,12 @@ void MainWindow::onActionFullScreen() {
 }
 
 void MainWindow::onActionAbout() {
+    // A4:关于页版本行取 applicationVersion(与更新检查同源)。
     QMessageBox::about(this, QStringLiteral("关于 JanusPic"),
-                       QStringLiteral("JanusPic Viewer v2.0 — 微内核 + 插件化\n"
-                                      "Qt %1").arg(QT_VERSION_STR));
+                       QStringLiteral("JanusPic Viewer v%1 — 微内核 + 插件化\n"
+                                      "Qt %2")
+                           .arg(QCoreApplication::applicationVersion(),
+                                QString::fromLatin1(QT_VERSION_STR)));
 }
 
 void MainWindow::onPluginManager() { openInfoManager(2); }

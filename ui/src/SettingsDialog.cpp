@@ -1,5 +1,7 @@
 #include "SettingsDialog.h"
 
+#include "UpdateChecker.h"
+
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/SafeSaver.h"
@@ -18,6 +20,7 @@
 #include <QStyleHints>
 #include <QToolButton>
 #include <QUrl>
+#include <QMessageBox>
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -535,6 +538,53 @@ QWidget* SettingsDialog::buildGeneralPage() {
             c->set(QStringLiteral("ui/general/confirmOverwrite"), on);
     });
 
+    // ---- A4 检查更新:端点可经 update/endpoint 覆写(默认官方清单);
+    //      结果即席提示,网络故障不阻塞 ----
+    auto* checkUpdateBtn = new QPushButton(QStringLiteral("检查更新…"), page);
+    checkUpdateBtn->setObjectName(QStringLiteral("checkUpdate"));
+    checkUpdateBtn->setAutoDefault(false);
+    m_updateNote = new QLabel(page);
+    m_updateNote->setObjectName(QStringLiteral("updateNote"));
+    // 惰性创建:QNetworkAccessManager 构造在部分环境(离线/offscreen)
+    // 会触发代理/网络会话探测阻塞,首次点击再建。
+    const auto ensureChecker = [this]() -> UpdateChecker* {
+        if (m_updateChecker) return m_updateChecker;
+        m_updateChecker = new UpdateChecker(this);
+        connect(m_updateChecker, &UpdateChecker::newerAvailable, this,
+            [this](const QString& v, const QString& url) {
+        m_updateNote->setText(QStringLiteral("发现新版本 %1").arg(v));
+        const auto ret = QMessageBox::question(
+            this, QStringLiteral("发现新版本"),
+            QStringLiteral("检测到 JanusPic %1(当前 %2)。\n前往下载页?")
+                .arg(v, QCoreApplication::applicationVersion()),
+            QMessageBox::Yes | QMessageBox::No);
+        if (ret == QMessageBox::Yes && !url.isEmpty())
+            QDesktopServices::openUrl(QUrl(url));
+    });
+        connect(m_updateChecker, &UpdateChecker::upToDate, this, [this] {
+            m_updateNote->setText(QStringLiteral("已是最新版本"));
+        });
+        connect(m_updateChecker, &UpdateChecker::failed, this,
+                [this](const QString& err) {
+            m_updateNote->setText(QStringLiteral("检查失败:%1").arg(err));
+        });
+        return m_updateChecker;
+    };
+    connect(checkUpdateBtn, &QPushButton::clicked, this, [this, ensureChecker] {
+        m_updateNote->setText(QStringLiteral("正在检查…"));
+        auto* c = m_ctx ? m_ctx->config() : nullptr;
+        const QString endpoint = c
+            ? c->get(QStringLiteral("update/endpoint"),
+                     QStringLiteral("https://janus.local/updates/latest.json"))
+                  .toString()
+            : QStringLiteral("https://janus.local/updates/latest.json");
+        ensureChecker()->check(QUrl(endpoint),
+                               QCoreApplication::applicationVersion());
+    });
+    auto* updateRow = new QHBoxLayout;
+    updateRow->addWidget(checkUpdateBtn);
+    updateRow->addWidget(m_updateNote, 1);
+
     // ---- P25 启动 ----
     m_restoreSession = new QCheckBox(QStringLiteral("启动时恢复上次会话"), page);
     m_restoreSession->setObjectName(QStringLiteral("restoreSession"));
@@ -635,6 +685,9 @@ QWidget* SettingsDialog::buildGeneralPage() {
     lay->addWidget(m_deleteTrash);
     lay->addWidget(m_deletePermanent);
     lay->addWidget(m_confirmOverwrite);
+    lay->addSpacing(10);
+    lay->addWidget(new QLabel(QStringLiteral("更新"), page));
+    lay->addLayout(updateRow);
     lay->addStretch(1);
     return page;
 }

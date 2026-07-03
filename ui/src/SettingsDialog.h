@@ -18,6 +18,8 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
+class UpdateChecker;
+
 // 偏好对话框:左导航 + 分页,即时生效。仅 MainWindow 使用(内部类,非导出)。
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -76,6 +78,8 @@ private:
     QRadioButton* m_deleteTrash     = nullptr;   // A5:删除到回收站(默认)
     QRadioButton* m_deletePermanent = nullptr;   // A5:永久删除
     QCheckBox*    m_confirmOverwrite = nullptr;  // A5:覆盖前确认
+    UpdateChecker* m_updateChecker  = nullptr;   // A4:检查更新
+    QLabel*        m_updateNote     = nullptr;   // A4:检查结果即席提示
 
     // P25 扩容成员
     QRadioButton* m_themeAuto = nullptr;

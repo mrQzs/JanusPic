@@ -8,8 +8,12 @@
 #include "janus/plugin/CommandRegistry.h"
 
 #include <QCheckBox>
+#include <QDir>
+#include <QFile>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QSlider>
 #include <QLabel>
 #include <QSpinBox>
@@ -95,6 +99,38 @@ private slots:
         all->click();
         QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(),
                  QStringLiteral("all"));
+    }
+
+    void checkUpdateViaFileEndpoint() {   // A4:file:// 模拟端点全链路
+        // 测试 exe 未设版本号:空版本会误判"有新版"弹模态框卡死,
+        // 与 app main() 对齐显式设置。
+        QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString manifest = QDir(tmp.path()).filePath(QStringLiteral("m.json"));
+        {
+            QFile f(manifest);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("{\"version\":\"1.0.0\"}");   // 低于 2.0.0 → 已是最新
+        }
+        m_cfg->set(QStringLiteral("update/endpoint"),
+                   QUrl::fromLocalFile(manifest).toString());
+        SettingsDialog dlg(m_ctx);
+        auto* gp = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
+        QVERIFY(gp);
+        auto* btn = gp->findChild<QPushButton*>(QStringLiteral("checkUpdate"));
+        auto* note = gp->findChild<QLabel*>(QStringLiteral("updateNote"));
+        QVERIFY(btn); QVERIFY(note);
+        btn->click();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            note->text().contains(QStringLiteral("已是最新")), 5000);
+
+        // 端点失联:提示失败,不阻塞(异步回调落地即通过)。
+        m_cfg->set(QStringLiteral("update/endpoint"),
+                   QUrl::fromLocalFile(QDir(tmp.path()).filePath(
+                       QStringLiteral("gone.json"))).toString());
+        btn->click();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            note->text().contains(QStringLiteral("检查失败")), 5000);
     }
 
     void perfDecodeAndRawWriteConfig() {   // A6:解码线程数+RAW 打开方式

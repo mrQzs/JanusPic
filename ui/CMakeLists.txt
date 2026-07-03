@@ -85,6 +85,10 @@ set(_sources
     src/FileInfoPanel.cpp
     src/FileInfoPanel.h
     src/FileBrowserWindow.cpp
+    src/SimilaritySort.cpp
+    src/SimilaritySort.h
+    src/UpdateChecker.cpp
+    src/UpdateChecker.h
     resources/janus_theme.qrc
     resources/janus_brand.qrc
 )
@@ -93,6 +97,7 @@ janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
     PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
+    PRIVATE_LINKS  Qt6::Network   # A4 检查更新(UpdateChecker)
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
 )
