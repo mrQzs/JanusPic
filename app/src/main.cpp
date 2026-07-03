@@ -11,6 +11,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/CrashHandler.h"
 #include "janus/base/Logger.h"
+#include "janus/base/SingleInstanceGuard.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/IThemeService.h"
@@ -34,6 +35,32 @@ int main(int argc, char** argv) {
     janus::base::ILogger& logger = janus::base::Logger::instance();
     logger.info("janus.app", QStringLiteral("JanusPic %1 starting")
                                   .arg(QCoreApplication::applicationVersion()));
+
+    // ---- A3 单实例(默认开):命令行文件路径经 arguments() 取 Unicode 无损值;
+    //      已有主实例则转投路径并退出,转投失败退化为独立实例继续启动。
+    QStringList cliPaths;
+    const QStringList rawArgs = QCoreApplication::arguments();
+    for (qsizetype i = 1; i < rawArgs.size(); ++i) {
+        const QFileInfo fi(rawArgs.at(i));
+        if (fi.isFile()) cliPaths << fi.absoluteFilePath();
+    }
+    janus::base::SingleInstanceGuard instanceGuard(QStringLiteral("JanusPic"));
+    if (config.get(QStringLiteral("ui/general/singleInstance"), true).toBool()) {
+        if (!instanceGuard.tryBecomePrimary()) {
+            if (instanceGuard.sendToPrimary(cliPaths)) {
+                logger.info("janus.app",
+                            QStringLiteral("forwarded %1 path(s) to primary instance, exiting")
+                                .arg(cliPaths.size()));
+                return 0;
+            }
+            // 转投失败(主实例卡死/锁初始化失败等):退化为独立实例继续
+            // 启动,留痕便于排查,不阻断用户。
+            logger.warn("janus.app",
+                        QStringLiteral("single-instance forwarding failed (%1); "
+                                       "continuing standalone")
+                            .arg(instanceGuard.lastError()));
+        }
+    }
     const janus::base::CrashHandlerStatus crashHandler =
         janus::base::installCrashHandler();
     if (crashHandler.installed) {
@@ -97,6 +124,22 @@ int main(int argc, char** argv) {
                          b->raise();
                          b->activateWindow();
                      });
+
+    // A3:主实例收到次实例转投的路径 → 逐张打开(末张为当前)并抢前台;
+    //     空列表 = 次实例无参启动,仅激活既有窗口。
+    QObject::connect(&instanceGuard,
+                     &janus::base::SingleInstanceGuard::pathsReceived,
+                     &window, [&window](const QStringList& paths) {
+                         for (const QString& p : paths) window.openImage(p);
+                         window.show();
+                         window.setWindowState(window.windowState()
+                                               & ~Qt::WindowMinimized);
+                         window.raise();
+                         window.activateWindow();
+                     });
+
+    // 命令行带图启动(资源管理器双击/「打开方式」):覆盖会话恢复的当前图。
+    if (!cliPaths.isEmpty()) window.openImage(cliPaths.constFirst());
 
     window.show();
 

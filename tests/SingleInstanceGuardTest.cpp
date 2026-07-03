@@ -1,0 +1,236 @@
+#include "janus/base/SingleInstanceGuard.h"
+
+#include <QDataStream>
+#include <QLocalSocket>
+#include <QSignalSpy>
+#include <QUuid>
+#include <QtTest/QtTest>
+
+#include <future>
+#include <latch>
+
+using janus::base::SingleInstanceGuard;
+
+class SingleInstanceGuardTest : public QObject {
+    Q_OBJECT
+
+    // 每用例唯一 key:避免与并行测试进程或历史崩溃残留的管道冲突。
+    static QString freshKey() {
+        return QStringLiteral("janus-test-")
+            + QUuid::createUuid().toString(QUuid::Id128).left(16);
+    }
+
+    // 真实场景里主/次实例是两个进程:主实例事件循环持续在跑。单进程
+    // 测试里 sendToPrimary 的阻塞 wait 会饿死同线程的 server accept,
+    // 故放到工作线程发送,主线程用 QTRY_* 驱动事件循环接收。
+    static std::future<bool> sendAsync(SingleInstanceGuard& g,
+                                       const QStringList& paths) {
+        return std::async(std::launch::async,
+                          [&g, paths] { return g.sendToPrimary(paths); });
+    }
+
+private slots:
+    void firstBecomesPrimary() {
+        SingleInstanceGuard g(freshKey());
+        QVERIFY(g.tryBecomePrimary());
+        QVERIFY(g.isPrimary());
+        QVERIFY(g.tryBecomePrimary());   // 幂等:再次调用仍为主
+    }
+
+    void secondSeesPrimary() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+        QVERIFY(!second.isPrimary());
+    }
+
+    void pathsDeliveredToPrimary() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+        const QStringList paths{QStringLiteral("C:/图 片/a b.jpg"),
+                                QStringLiteral("C:/b.png")};
+        auto sent = sendAsync(second, paths);
+
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(sent.get());
+        QCOMPARE(spy.at(0).at(0).toStringList(), paths);
+    }
+
+    void emptySendMeansActivateOnly() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+        auto sent = sendAsync(second, {});
+
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(sent.get());
+        QVERIFY(spy.at(0).at(0).toStringList().isEmpty());
+    }
+
+    void twoSendsArriveSeparately() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+        auto sent1 = sendAsync(second, {QStringLiteral("1.jpg")});
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(sent1.get());
+        auto sent2 = sendAsync(second, {QStringLiteral("2.jpg")});
+        QTRY_COMPARE(spy.count(), 2);
+        QVERIFY(sent2.get());
+
+        QCOMPARE(spy.at(0).at(0).toStringList(),
+                 QStringList{QStringLiteral("1.jpg")});
+        QCOMPARE(spy.at(1).at(0).toStringList(),
+                 QStringList{QStringLiteral("2.jpg")});
+    }
+
+    void sendWithoutPrimaryFails() {
+        SingleInstanceGuard g(freshKey());
+        QVERIFY(!g.sendToPrimary({QStringLiteral("x.jpg")}, 200));
+    }
+
+    void sendRetriesUntilServerReady() {
+        // 主实例"已夺锁未 listen"的启动窗口:次实例的重试应覆盖它。
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        SingleInstanceGuard second(key);
+        auto sent = sendAsync(second, {QStringLiteral("late.jpg")});   // 此刻无 server
+        QTest::qWait(200);
+        QVERIFY(primary.tryBecomePrimary());   // 200ms 后 server 才就绪
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(sent.get());
+        QCOMPARE(spy.at(0).at(0).toStringList(),
+                 QStringList{QStringLiteral("late.jpg")});
+    }
+
+    void primaryReleasedOnDestroy() {
+        const QString key = freshKey();
+        {
+            SingleInstanceGuard first(key);
+            QVERIFY(first.tryBecomePrimary());
+        }
+        SingleInstanceGuard next(key);
+        QVERIFY(next.tryBecomePrimary());   // 锁与 server 随析构释放,可再夺主
+    }
+
+    void malformedMagicIgnoredServerSurvives() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+
+        {   // 原始 socket 直写错误魔数帧:不得触发信号,server 不得受损
+            QLocalSocket raw;
+            raw.connectToServer(primary.serverName());
+            QVERIFY(raw.waitForConnected(2000));
+            QByteArray blob;
+            QDataStream out(&blob, QIODevice::WriteOnly);
+            out.setVersion(QDataStream::Qt_6_0);
+            out << quint32(0xDEADBEEF)
+                << QStringList{QStringLiteral("evil.jpg")};
+            raw.write(blob);
+            raw.flush();
+            QTest::qWait(100);   // 跑事件循环让 server 消化
+            QCOMPARE(spy.count(), 0);
+        }
+
+        SingleInstanceGuard second(key);   // 正常投递仍然工作
+        QVERIFY(!second.tryBecomePrimary());
+        auto sent = sendAsync(second, {QStringLiteral("ok.jpg")});
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(sent.get());
+        QCOMPARE(spy.at(0).at(0).toStringList(),
+                 QStringList{QStringLiteral("ok.jpg")});
+    }
+
+    void chunkedFrameStillDelivered() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+
+        QByteArray blob;
+        {
+            QDataStream out(&blob, QIODevice::WriteOnly);
+            out.setVersion(QDataStream::Qt_6_0);
+            out << quint32(0x4A505349)   // kProtocolMagic("JPSI")
+                << QStringList{QStringLiteral("分块到达.jpg")};
+        }
+        QLocalSocket raw;
+        raw.connectToServer(primary.serverName());
+        QVERIFY(raw.waitForConnected(2000));
+        const int half = int(blob.size()) / 2;
+        raw.write(blob.constData(), half);          // 半包:事务应回滚等待
+        raw.flush();
+        QTest::qWait(100);
+        QCOMPARE(spy.count(), 0);
+        raw.write(blob.constData() + half, blob.size() - half);   // 续包
+        raw.flush();
+        QTRY_COMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toStringList(),
+                 QStringList{QStringLiteral("分块到达.jpg")});
+    }
+
+    void oversizedFrameCutOff() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+
+        {   // 2MB 垃圾流:超过单帧上限应被切断,不 emit、不影响后续
+            QLocalSocket raw;
+            raw.connectToServer(primary.serverName());
+            QVERIFY(raw.waitForConnected(2000));
+            const QByteArray junk(2 * 1024 * 1024, 'x');
+            raw.write(junk);
+            raw.flush();
+            QTRY_VERIFY(raw.state() != QLocalSocket::ConnectedState
+                        || raw.bytesToWrite() == 0);
+            QTest::qWait(100);
+            QCOMPARE(spy.count(), 0);
+        }
+
+        SingleInstanceGuard second(key);   // server 仍健康
+        QVERIFY(!second.tryBecomePrimary());
+        auto sent = sendAsync(second, {QStringLiteral("after.jpg")});
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(sent.get());
+    }
+
+    void concurrentElectionPicksExactlyOne() {
+        const QString key = freshKey();
+        // guard 全程活在各自线程(QLocalServer 以 guard 为 parent,须同
+        // 线程创建);两道 latch 保证判定发生在双方都存活的窗口内。
+        std::latch created(2);
+        std::latch judged(2);
+        auto elect = [&] {
+            SingleInstanceGuard g(key);
+            created.arrive_and_wait();
+            const bool primary = g.tryBecomePrimary();
+            judged.arrive_and_wait();
+            return primary;
+        };
+        auto fa = std::async(std::launch::async, elect);
+        auto fb = std::async(std::launch::async, elect);
+        QCOMPARE(int(fa.get()) + int(fb.get()), 1);   // 恰一个夺主
+    }
+};
+
+QTEST_GUILESS_MAIN(SingleInstanceGuardTest)
+#include "SingleInstanceGuardTest.moc"

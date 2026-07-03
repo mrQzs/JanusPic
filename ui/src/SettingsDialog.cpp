@@ -461,6 +461,20 @@ QWidget* SettingsDialog::buildGeneralPage() {
             c->set(QStringLiteral("ui/general/restoreSession"), on);
     });
 
+    // A3 单实例:重复启动把文件转投已开实例。main() 启动时读键,重启生效。
+    m_singleInstance = new QCheckBox(
+        QStringLiteral("单实例运行（重复打开转投已开窗口，重启生效）"), page);
+    m_singleInstance->setObjectName(QStringLiteral("singleInstance"));
+    {
+        QSignalBlocker b(m_singleInstance);
+        m_singleInstance->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/general/singleInstance"), true).toBool());
+    }
+    connect(m_singleInstance, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/singleInstance"), on);
+    });
+
     // ---- P25 浏览:滚轮行为 / 循环浏览 / 幻灯片间隔 ----
     m_wheelNav = new QRadioButton(QStringLiteral("滚轮切换图片（Ctrl+滚轮缩放）"), page);
     m_wheelNav->setObjectName(QStringLiteral("wheelNavigate"));
@@ -518,6 +532,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     auto* lay = new QVBoxLayout(page);
     lay->addWidget(new QLabel(QStringLiteral("启动"), page));
     lay->addWidget(m_restoreSession);
+    lay->addWidget(m_singleInstance);
     lay->addSpacing(10);
     lay->addWidget(new QLabel(QStringLiteral("浏览"), page));
     lay->addWidget(m_wheelNav);

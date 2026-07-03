@@ -2,18 +2,21 @@ set(_public_headers
     include/janus/base/CrashHandler.h
     include/janus/base/Logger.h
     include/janus/base/ConfigStore.h
+    include/janus/base/SingleInstanceGuard.h
 )
 
 set(_sources
     src/CrashHandler.cpp
     src/Logger.cpp
     src/ConfigStore.cpp
+    src/SingleInstanceGuard.cpp
 )
 
 janus_add_module(janus-base
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
     PUBLIC_LINKS   Qt6::Core
+    PRIVATE_LINKS  Qt6::Network
     EXPORT_MACRO   JANUS_BASE_API
     EXPORT_HEADER  janus/base/janus_base_export.h
 )

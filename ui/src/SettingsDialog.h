@@ -81,6 +81,7 @@ private:
     QRadioButton* m_wheelNav  = nullptr;   // 滚轮=切换图片
     QRadioButton* m_wheelZoom = nullptr;   // 滚轮=缩放画布
     QCheckBox*    m_restoreSession = nullptr;
+    QCheckBox*    m_singleInstance = nullptr;   // A3:单实例运行(重启生效)
     QCheckBox*    m_wrapAround = nullptr;
     QSpinBox*     m_slideInterval = nullptr;
     QSpinBox*     m_prefetch = nullptr;

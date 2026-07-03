@@ -10,6 +10,11 @@ target_link_libraries(tRecentFiles PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME RecentFiles COMMAND tRecentFiles)
 
+add_executable(tSingleInstanceGuard SingleInstanceGuardTest.cpp)
+target_link_libraries(tSingleInstanceGuard PRIVATE
+    janus::janus-base Qt6::Test Qt6::Network)   # Network:测试用原始 QLocalSocket 直连
+add_test(NAME SingleInstanceGuard COMMAND tSingleInstanceGuard)
+
 function(janus_add_test_plugin target source)
     add_library(${target} MODULE "${source}")
     set_target_properties(${target} PROPERTIES

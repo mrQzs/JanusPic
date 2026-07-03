@@ -97,6 +97,22 @@ private slots:
                  QStringLiteral("all"));
     }
 
+    void singleInstanceTogglesConfig() {   // A3:单实例开关写 ui/general/singleInstance
+        m_cfg->set(QStringLiteral("ui/general/singleInstance"), true);   // 用例开头复位
+        SettingsDialog dlg(m_ctx);
+        auto* gp = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
+        QVERIFY(gp);
+        auto* si = gp->findChild<QCheckBox*>(QStringLiteral("singleInstance"));
+        QVERIFY(si);
+        QVERIFY(si->isChecked());   // 默认开
+        si->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/singleInstance"), true).toBool(),
+                 false);
+        si->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/singleInstance"), true).toBool(),
+                 true);
+    }
+
     void themeTogglesViaService() {
         SettingsDialog dlg(m_ctx);
         auto* ap = dlg.findChild<QWidget*>(QStringLiteral("appearancePage"));
