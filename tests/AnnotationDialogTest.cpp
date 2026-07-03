@@ -58,8 +58,12 @@ void AnnotationDialogTest::floatToolbarHasElevenToolsAndSwitches() {
         QStringLiteral("anToolHighlight"), QStringLiteral("anToolText"),
         QStringLiteral("anToolCallout"), QStringLiteral("anToolNumber"),
         QStringLiteral("anToolBlur")};
-    for (const QString& n : names)
-        QVERIFY2(dlg.findChild<QToolButton*>(n), qPrintable(n));
+    for (const QString& n : names) {
+        auto* b = dlg.findChild<QToolButton*>(n);
+        QVERIFY2(b, qPrintable(n));
+        // C4b:11 工具全部换用库矢量图标(icons.js 设计名),不再字形占位。
+        QVERIFY2(!b->icon().isNull(), qPrintable(n));
+    }
     // 浮条容器存在且为画布子控件（贴画布左缘的浮层）。
     auto* tools = dlg.findChild<QWidget*>(QStringLiteral("anTools"));
     QVERIFY(tools);

@@ -1,7 +1,7 @@
 #include "ThumbnailGridView.h"
 
 #include "BrowseModel.h"
-#include "IconRepository.h"
+#include "janus/ui/IconRepository.h"
 #include "ThumbnailLoader.h"
 
 #include <QKeyEvent>

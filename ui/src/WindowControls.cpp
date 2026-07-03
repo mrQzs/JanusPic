@@ -1,6 +1,6 @@
 #include "WindowControls.h"
 
-#include "IconRepository.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>

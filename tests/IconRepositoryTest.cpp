@@ -1,6 +1,6 @@
 // 矢量图标库:已知 id 渲出非空像素、未知 id 空、颜色影响渲染结果、qbar 全套图标在册。
 
-#include "IconRepository.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QColor>
 #include <QImage>

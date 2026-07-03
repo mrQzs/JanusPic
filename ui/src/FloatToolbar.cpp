@@ -1,6 +1,6 @@
 #include "FloatToolbar.h"
 
-#include "IconRepository.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QEvent>
 #include <QFrame>

@@ -57,6 +57,7 @@ private:
 
     void resizeEvent(QResizeEvent* e) override;
     void showEvent(QShowEvent* e) override;
+    void changeEvent(QEvent* e) override;   // C4b:主题切换重渲浮条图标
 
     Document  m_doc;
     QImage    m_source;

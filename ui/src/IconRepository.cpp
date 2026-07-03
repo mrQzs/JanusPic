@@ -1,4 +1,4 @@
-#include "IconRepository.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QColor>
 #include <QHash>

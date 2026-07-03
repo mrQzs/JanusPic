@@ -1,5 +1,7 @@
 #include "AnnotationDialog.h"
 
+#include "janus/ui/IconRepository.h"
+
 #include <QApplication>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -19,27 +21,28 @@ namespace annotation {
 
 namespace {
 
-// 设计稿 11 工具表：文案 / 快捷键 / 浮条符号（图标库无对应矢量时的字形）。
+// 设计稿 11 工具表:文案 / 快捷键 / 库图标 id(C4b 矢量化)/ 回退字形。
 struct ToolSpec {
     AnnotationCanvas::Tool tool;
     QString name;
     QString key;
+    QString iconId;   // IconRepository 设计名;渲染失败回退 glyph
     QString glyph;
     QString objectName;
 };
 const QVector<ToolSpec>& toolSpecs() {
     static const QVector<ToolSpec> kTools = {
-        {AnnotationCanvas::Tool::Select,     QStringLiteral("选择 / 移动"), QStringLiteral("V"), QStringLiteral("⇱"), QStringLiteral("anToolSelect")},
-        {AnnotationCanvas::Tool::Arrow,      QStringLiteral("箭头"),       QStringLiteral("A"), QStringLiteral("↗"), QStringLiteral("anToolArrow")},
-        {AnnotationCanvas::Tool::Line,       QStringLiteral("直线"),       QStringLiteral("L"), QStringLiteral("╱"), QStringLiteral("anToolLine")},
-        {AnnotationCanvas::Tool::Rect,       QStringLiteral("矩形"),       QStringLiteral("R"), QStringLiteral("▭"), QStringLiteral("anToolRect")},
-        {AnnotationCanvas::Tool::Ellipse,    QStringLiteral("椭圆"),       QStringLiteral("O"), QStringLiteral("◯"), QStringLiteral("anToolEllipse")},
-        {AnnotationCanvas::Tool::Freehand,   QStringLiteral("画笔"),       QStringLiteral("P"), QStringLiteral("✎"), QStringLiteral("anToolFree")},
-        {AnnotationCanvas::Tool::Highlight,  QStringLiteral("高亮"),       QStringLiteral("H"), QStringLiteral("▤"), QStringLiteral("anToolHighlight")},
-        {AnnotationCanvas::Tool::Text,       QStringLiteral("文字"),       QStringLiteral("T"), QStringLiteral("T"), QStringLiteral("anToolText")},
-        {AnnotationCanvas::Tool::Callout,    QStringLiteral("气泡标注"),   QStringLiteral("C"), QStringLiteral("💬"), QStringLiteral("anToolCallout")},
-        {AnnotationCanvas::Tool::StepNumber, QStringLiteral("步骤序号"),   QStringLiteral("N"), QStringLiteral("①"), QStringLiteral("anToolNumber")},
-        {AnnotationCanvas::Tool::Blur,       QStringLiteral("遮挡 / 模糊"), QStringLiteral("B"), QStringLiteral("▦"), QStringLiteral("anToolBlur")},
+        {AnnotationCanvas::Tool::Select,     QStringLiteral("选择 / 移动"), QStringLiteral("V"), QStringLiteral("cursor"),    QStringLiteral("⇱"), QStringLiteral("anToolSelect")},
+        {AnnotationCanvas::Tool::Arrow,      QStringLiteral("箭头"),       QStringLiteral("A"), QStringLiteral("arrow-ur"),  QStringLiteral("↗"), QStringLiteral("anToolArrow")},
+        {AnnotationCanvas::Tool::Line,       QStringLiteral("直线"),       QStringLiteral("L"), QStringLiteral("line"),      QStringLiteral("╱"), QStringLiteral("anToolLine")},
+        {AnnotationCanvas::Tool::Rect,       QStringLiteral("矩形"),       QStringLiteral("R"), QStringLiteral("square"),    QStringLiteral("▭"), QStringLiteral("anToolRect")},
+        {AnnotationCanvas::Tool::Ellipse,    QStringLiteral("椭圆"),       QStringLiteral("O"), QStringLiteral("circle"),    QStringLiteral("◯"), QStringLiteral("anToolEllipse")},
+        {AnnotationCanvas::Tool::Freehand,   QStringLiteral("画笔"),       QStringLiteral("P"), QStringLiteral("annotate"),  QStringLiteral("✎"), QStringLiteral("anToolFree")},
+        {AnnotationCanvas::Tool::Highlight,  QStringLiteral("高亮"),       QStringLiteral("H"), QStringLiteral("highlight"), QStringLiteral("▤"), QStringLiteral("anToolHighlight")},
+        {AnnotationCanvas::Tool::Text,       QStringLiteral("文字"),       QStringLiteral("T"), QStringLiteral("type"),      QStringLiteral("T"), QStringLiteral("anToolText")},
+        {AnnotationCanvas::Tool::Callout,    QStringLiteral("气泡标注"),   QStringLiteral("C"), QStringLiteral("callout"),   QStringLiteral("💬"), QStringLiteral("anToolCallout")},
+        {AnnotationCanvas::Tool::StepNumber, QStringLiteral("步骤序号"),   QStringLiteral("N"), QStringLiteral("number"),    QStringLiteral("①"), QStringLiteral("anToolNumber")},
+        {AnnotationCanvas::Tool::Blur,       QStringLiteral("遮挡 / 模糊"), QStringLiteral("B"), QStringLiteral("eye-off"),   QStringLiteral("▦"), QStringLiteral("anToolBlur")},
     };
     return kTools;
 }
@@ -169,7 +172,18 @@ QWidget* AnnotationDialog::buildFloatTools(QWidget* host) {
     for (const ToolSpec& spec : toolSpecs()) {
         auto* b = new QToolButton(bar);
         b->setObjectName(spec.objectName);
-        b->setText(spec.glyph);
+        // C4b:设计矢量图标优先(随按钮文本色着色,字高派生尺寸);
+        // 库缺该 id 时回退 Unicode 字形。着色统一走 retintToolIcons,
+        // 主题切换(PaletteChange)时重渲。
+        const int iconPx = b->fontMetrics().height() + 4;
+        const QIcon icon = janus::ui::IconRepository::icon(
+            spec.iconId, b->palette().color(QPalette::ButtonText), iconPx);
+        if (!icon.isNull()) {
+            b->setIcon(icon);
+            b->setIconSize(QSize(iconPx, iconPx));
+        } else {
+            b->setText(spec.glyph);
+        }
         b->setCheckable(true);
         b->setFixedSize(btn, btn);
         b->setToolTip(QStringLiteral("%1  %2").arg(spec.name, spec.key));
@@ -490,6 +504,23 @@ void AnnotationDialog::resizeEvent(QResizeEvent* e) {
 void AnnotationDialog::showEvent(QShowEvent* e) {
     QDialog::showEvent(e);
     positionOverlays();
+}
+
+void AnnotationDialog::changeEvent(QEvent* e) {
+    QDialog::changeEvent(e);
+    // C4b:主题/调色板变化 → 浮条矢量图标按新 ButtonText 色重渲
+    // (构建时生成的 pixmap 不会随 palette 自动换色)。
+    if (e->type() != QEvent::PaletteChange && e->type() != QEvent::StyleChange)
+        return;
+    const auto& specs = toolSpecs();
+    for (int i = 0; i < m_toolButtons.size() && i < specs.size(); ++i) {
+        QToolButton* b = m_toolButtons.at(i);
+        if (!b || b->icon().isNull()) continue;   // 字形回退按钮无需重渲
+        const int iconPx = b->fontMetrics().height() + 4;
+        b->setIcon(janus::ui::IconRepository::icon(
+            specs.at(i).iconId, b->palette().color(QPalette::ButtonText),
+            iconPx));
+    }
 }
 
 void AnnotationDialog::applyStyle(const std::function<bool(Item&)>& mutator) {

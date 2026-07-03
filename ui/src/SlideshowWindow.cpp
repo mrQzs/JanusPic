@@ -1,6 +1,6 @@
 #include "SlideshowWindow.h"
 
-#include "IconRepository.h"
+#include "janus/ui/IconRepository.h"
 #include "SlideshowController.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/ImageMetadata.h"

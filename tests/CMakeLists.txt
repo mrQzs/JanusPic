@@ -631,9 +631,13 @@ add_executable(tAnnotationDialog
     ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationCanvas.h
     ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.cpp
     ${CMAKE_SOURCE_DIR}/plugins/annotation/src/AnnotationDoc.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
-target_include_directories(tAnnotationDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/annotation/src)
-target_link_libraries(tAnnotationDialog PRIVATE Qt6::Widgets Qt6::Test)
+target_include_directories(tAnnotationDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/annotation/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tAnnotationDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tAnnotationDialog PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME AnnotationDialog COMMAND tAnnotationDialog)
 set_tests_properties(AnnotationDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -998,10 +1002,12 @@ add_executable(tThumbnailGridView
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tThumbnailGridView PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tThumbnailGridView PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tThumbnailGridView PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME ThumbnailGridView COMMAND tThumbnailGridView)
@@ -1044,7 +1050,7 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
 )
@@ -1169,9 +1175,11 @@ add_executable(tWindowControls
     ${CMAKE_SOURCE_DIR}/ui/src/WindowControls.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/WindowControls.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
-target_include_directories(tWindowControls PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_include_directories(tWindowControls PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tWindowControls PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tWindowControls PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME WindowControls COMMAND tWindowControls)
 set_tests_properties(WindowControls PROPERTIES
@@ -1181,9 +1189,12 @@ set_tests_properties(WindowControls PROPERTIES
 add_executable(tIconRepository
     IconRepositoryTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
-target_include_directories(tIconRepository PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_compile_definitions(tIconRepository PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tIconRepository PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tIconRepository PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME IconRepository COMMAND tIconRepository)
 set_tests_properties(IconRepository PROPERTIES
@@ -1195,9 +1206,11 @@ add_executable(tFloatToolbar
     ${CMAKE_SOURCE_DIR}/ui/src/FloatToolbar.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FloatToolbar.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
-target_include_directories(tFloatToolbar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_include_directories(tFloatToolbar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tFloatToolbar PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tFloatToolbar PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME FloatToolbar COMMAND tFloatToolbar)
 set_tests_properties(FloatToolbar PROPERTIES
@@ -1209,9 +1222,11 @@ add_executable(tFullScreenBar
     ${CMAKE_SOURCE_DIR}/ui/src/FullScreenBar.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FullScreenBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
-target_include_directories(tFullScreenBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_include_directories(tFullScreenBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tFullScreenBar PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tFullScreenBar PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME FullScreenBar COMMAND tFullScreenBar)
 set_tests_properties(FullScreenBar PROPERTIES
@@ -1288,10 +1303,12 @@ add_executable(tSlideshowWindow
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tSlideshowWindow PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tSlideshowWindow PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tSlideshowWindow PRIVATE
     janus::janus-core janus::janus-base janus::janus-plugin-sdk
     Qt6::Widgets Qt6::Svg Qt6::Test)
