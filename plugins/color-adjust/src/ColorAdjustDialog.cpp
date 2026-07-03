@@ -272,6 +272,14 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
 
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    // B3 apply-more:应用后由插件发 save-as.requested 进入另存为流程。
+    auto* applySaveAs = buttons->addButton(QStringLiteral("应用并另存为…"),
+                                           QDialogButtonBox::ActionRole);
+    applySaveAs->setObjectName(QStringLiteral("caApplySaveAs"));
+    connect(applySaveAs, &QPushButton::clicked, this, [this] {
+        m_saveAsRequested = true;
+        accept();
+    });
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);

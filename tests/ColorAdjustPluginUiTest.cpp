@@ -10,6 +10,7 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
@@ -27,6 +28,7 @@
 #include <QPushButton>
 #include <QSlider>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using namespace janus;
 
@@ -141,6 +143,40 @@ void ColorAdjustPluginUiTest::dialogAppliesAdjustmentAndResetIsNoop() {
     QVERIFY(buttons2);
     buttons2->button(QDialogButtonBox::Ok)->click();
     QTest::qWait(200);
+    QCOMPARE(edit->currentImage().pixelColor(32, 24), QColor(151, 151, 151));
+
+    // 第三轮:B3「应用并另存为…」→ 插件 publish save-as.requested,
+    // MainWindow 弹另存为(offscreen 用 Qt 版对话框),关闭器取消防挂起。
+    int saveAsRequests = 0;
+    ctx.eventBus()->subscribe(
+        QString::fromUtf8(core::topics::kSaveAsRequested),
+        [&saveAsRequests](const QVariantMap&) { ++saveAsRequests; });
+
+    bool sawFileDialog = false;   // 记录另存为对话框确实弹过,排除假绿
+    auto* closer = new QTimer(&window);
+    closer->setInterval(50);
+    QObject::connect(closer, &QTimer::timeout, closer, [closer, &sawFileDialog] {
+        QWidget* m = QApplication::activeModalWidget();
+        if (m && QByteArray(m->metaObject()->className()).contains("QFileDialog")) {
+            sawFileDialog = true;
+            m->close();
+            closer->stop();
+            closer->deleteLater();
+        }
+    });
+    closer->start();
+
+    act->trigger();
+    QDialog* dlg3 = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg3 = window.findChild<QDialog*>(QStringLiteral("colorAdjustDialog"))) != nullptr
+            && dlg3->isVisible(), 5000);
+    auto* saveAsBtn = dlg3->findChild<QPushButton*>(QStringLiteral("caApplySaveAs"));
+    QVERIFY(saveAsBtn);
+    saveAsBtn->click();   // 恒等参数:不改图,但另存为意图仍应传达
+    QTRY_COMPARE_WITH_TIMEOUT(saveAsRequests, 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(sawFileDialog, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(QApplication::activeModalWidget() == nullptr, 5000);
     QCOMPARE(edit->currentImage().pixelColor(32, 24), QColor(151, 151, 151));
 }
 

@@ -2060,6 +2060,15 @@ void MainWindow::wireBusSubscriptions() {
                        }, Qt::QueuedConnection);
                    });
 
+    // B3:编辑对话框「应用并另存为…」→ 对当前(已应用)图走安全另存为。
+    bus->subscribe(QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                   [self](const QVariantMap&) {
+                       if (!self) return;
+                       QMetaObject::invokeMethod(self.data(), [self] {
+                           if (self) self->onSafeSaveAs();
+                       }, Qt::QueuedConnection);
+                   });
+
     // P08：运行时重绑命令快捷键。payload: {id, shortcut}，shortcut 空串=移除绑定。
     bus->subscribe(QStringLiteral("keybindings.changed"),
                    [self](const QVariantMap& payload) {

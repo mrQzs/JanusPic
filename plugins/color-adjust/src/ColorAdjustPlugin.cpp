@@ -5,6 +5,7 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
@@ -128,9 +129,14 @@ private:
             auto* doc = m_ctx->document();
             if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
             const color_adjust::Params p = m_dialog->params();
-            if (p.isIdentity()) return;
-            const QImage out = color_adjust::apply(source, p);
-            if (!out.isNull()) m_edit->applyImage(out);
+            if (!p.isIdentity()) {
+                const QImage out = color_adjust::apply(source, p);
+                if (!out.isNull()) m_edit->applyImage(out);
+            }
+            // B3「应用并另存为…」:即便参数为恒等(仅另存当前图)也尊重意图。
+            if (m_dialog->saveAsRequested() && m_ctx->eventBus())
+                m_ctx->eventBus()->publish(
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested));
         });
         m_dialog->show();
     }

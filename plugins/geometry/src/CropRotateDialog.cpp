@@ -330,17 +330,25 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     resetAll->setObjectName(QStringLiteral("cropResetAll"));
     auto* cancel = new QPushButton(QStringLiteral("取消"), this);
     cancel->setObjectName(QStringLiteral("cropCancel"));
+    // B3 apply-more:应用后由插件发 save-as.requested 进入另存为流程。
+    auto* applySaveAs = new QPushButton(QStringLiteral("应用并另存为…"), this);
+    applySaveAs->setObjectName(QStringLiteral("cropApplySaveAs"));
     auto* apply = new QPushButton(QStringLiteral("应用裁剪"), this);
     apply->setObjectName(QStringLiteral("cropApply"));
     apply->setDefault(true);
     footer->addWidget(resetAll);
     footer->addStretch(1);
     footer->addWidget(cancel);
+    footer->addWidget(applySaveAs);
     footer->addWidget(apply);
     root->addLayout(footer);
     connect(resetAll, &QPushButton::clicked, this, [this] { resetAll_impl_pushed(); });
     connect(cancel,   &QPushButton::clicked, this, &QDialog::reject);
     connect(apply,    &QPushButton::clicked, this, [this] { applyAndAccept(); });
+    connect(applySaveAs, &QPushButton::clicked, this, [this] {
+        m_saveAsRequested = true;
+        applyAndAccept();
+    });
     connect(m_canvas, &CropCanvas::boxChanged, this, [this] {
         // 拖拽真正改变裁剪框时才把起点快照入栈(no-op 按下不污染历史)。
         if (m_pendingDrag) {

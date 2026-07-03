@@ -30,6 +30,9 @@ public:
 
     color_adjust::Params params() const;
     void setParams(const color_adjust::Params& p);   // 预设/内置 chips 共用
+    // B3:「应用并另存为…」被点下时置位;插件 accepted 后据此发
+    // save-as.requested(对话框不依赖 ICoreContext,总线由插件发)。
+    bool saveAsRequested() const { return m_saveAsRequested; }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;   // 吸管取样
@@ -68,6 +71,7 @@ private:
     QComboBox* m_wbPresetBox = nullptr;
     QPushButton* m_wbPick = nullptr;
     bool m_pickArmed = false;
+    bool m_saveAsRequested = false;   // B3:应用并另存为
     color_adjust::CurveEditor* m_curve = nullptr;
     QVector<QPushButton*> m_curveSeg;
     int m_curveChannel = 0;                       // 0=RGB 1=R 2=G 3=B

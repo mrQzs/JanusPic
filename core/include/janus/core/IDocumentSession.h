@@ -44,6 +44,10 @@ inline constexpr auto kDirectoryChanged = "directory.changed";
 // 跨层入口发布,MainWindow 订阅并起 SlideshowWindow)。
 // payload: {"paths": QStringList, "startIndex": int(可选,默认 0)}
 inline constexpr auto kSlideshowRequested = "slideshow.requested";
+
+// 请求对当前显示图弹出安全另存为(编辑对话框「应用并另存为…」发布,
+// MainWindow 订阅并走既有另存为流程)。空 payload。
+inline constexpr auto kSaveAsRequested = "save-as.requested";
 }  // namespace topics
 
 }  // namespace janus::core

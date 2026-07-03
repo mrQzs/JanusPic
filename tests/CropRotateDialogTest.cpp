@@ -32,6 +32,7 @@ private slots:
     void rotateSwapsOrientationAndCanvas();
     void canvasHitTestInsideAndOutside();
     void applyComposesResult();
+    void applySaveAsComposesAndSetsFlag();
     void resetAllRestoresDefaults();
 
     // P11 底栏撤销/重做:旋转两次 → 撤销/重做/再撤销链。
@@ -155,6 +156,18 @@ void CropRotateDialogTest::applyComposesResult() {
     QVERIFY(apply);
     apply->click();
     QCOMPARE(dlg.result().isNull(), false);
+    QCOMPARE(dlg.result().size(), dlg.model()->cropRect().size());
+    QVERIFY(!dlg.saveAsRequested());   // 普通应用不请求另存为
+}
+
+void CropRotateDialogTest::applySaveAsComposesAndSetsFlag() {
+    CropRotateDialog dlg(makeProbe());
+    QVERIFY(!dlg.saveAsRequested());
+    auto* btn = dlg.findChild<QPushButton*>(QStringLiteral("cropApplySaveAs"));
+    QVERIFY(btn);
+    btn->click();
+    QVERIFY(dlg.saveAsRequested());              // B3:另存为意图置位
+    QCOMPARE(dlg.result().isNull(), false);      // 且图已合成(先应用后另存)
     QCOMPARE(dlg.result().size(), dlg.model()->cropRect().size());
 }
 

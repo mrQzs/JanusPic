@@ -295,6 +295,10 @@ private:
         const QImage after = dlg.result();
         if (after.isNull()) return;
         m_undo.push(new TransformCommand(m_edit, before, after, QStringLiteral("裁剪/旋转")));
+        // B3「应用并另存为…」:图已应用,请求 MainWindow 弹安全另存为。
+        if (dlg.saveAsRequested() && m_ctx->eventBus())
+            m_ctx->eventBus()->publish(
+                QString::fromUtf8(janus::core::topics::kSaveAsRequested));
     }
 
     void onRotateArbitrary() {

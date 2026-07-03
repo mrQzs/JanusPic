@@ -60,6 +60,9 @@ public:
     QImage result() const { return m_result; }       // accept 后的合成图
     CropRotateModel* model()  { return &m_model; }    // 测试/驱动用
     CropCanvas*      canvas() { return m_canvas; }
+    // B3:「应用并另存为…」被点下时置位;调用方 accept 后据此发
+    // save-as.requested(对话框不依赖 ICoreContext,总线由插件发)。
+    bool saveAsRequested() const { return m_saveAsRequested; }
 
 private:
     void refreshReadouts();
@@ -87,6 +90,7 @@ private:
     QLabel*         m_kvAngle  = nullptr;
     QLabel*         m_kvPct    = nullptr;
     QLabel*         m_dialVal  = nullptr;
+    bool            m_saveAsRequested = false;   // B3:应用并另存为
 };
 
 }  // namespace geometry

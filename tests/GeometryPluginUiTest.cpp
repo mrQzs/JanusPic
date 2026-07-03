@@ -11,6 +11,7 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
@@ -56,6 +57,7 @@ private slots:
     void rotateFlipUndoRedoRoundTrip();
     void cropViaRubberBandAppliesWithUndo();
     void cropRotateWorkbenchAppliesWithUndo();
+    void cropRotateWorkbenchApplySaveAsPublishes();
     void losslessJpegRotateRewritesFile();
 };
 
@@ -251,6 +253,85 @@ void GeometryPluginUiTest::cropRotateWorkbenchAppliesWithUndo() {
 
     undoAct->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(64, 48), 5000);
+}
+
+// B3 apply-more:工作台点「应用并另存为…」→ 图已应用 + 插件发
+// save-as.requested → MainWindow 弹另存为(offscreen 非原生,由关闭器取消)。
+void GeometryPluginUiTest::cropRotateWorkbenchApplySaveAsPublishes() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeProbeImage(dir, QStringLiteral("probe.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("GeometryPluginUiSaveAs"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* workbenchAct = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (workbenchAct = findPluginActionByText(&window, QStringLiteral("裁剪 / 旋转工作台")))
+            != nullptr, 5000);
+
+    int saveAsRequests = 0;
+    ctx.eventBus()->subscribe(
+        QString::fromUtf8(core::topics::kSaveAsRequested),
+        [&saveAsRequests](const QVariantMap&) { ++saveAsRequests; });
+
+    // 关闭器:MainWindow 收到事件后会弹模态另存为对话框(offscreen 用
+    // Qt 版 QFileDialog),重复定时器逮到即取消,防测试挂起。sawFileDialog
+    // 记录确实弹过,排除"从未弹窗"的假绿。
+    bool sawFileDialog = false;
+    auto* closer = new QTimer(&window);
+    closer->setInterval(50);
+    QObject::connect(closer, &QTimer::timeout, closer, [closer, &sawFileDialog] {
+        QWidget* m = QApplication::activeModalWidget();
+        if (m && QByteArray(m->metaObject()->className()).contains("QFileDialog")) {
+            sawFileDialog = true;
+            m->close();
+            closer->stop();
+            closer->deleteLater();
+        }
+    });
+    closer->start();
+
+    // exec() 模态阻塞:排队进嵌套事件循环点「应用并另存为…」。
+    QTimer::singleShot(0, [] {
+        QWidget* dlg = nullptr;
+        for (int i = 0; i < 200 && !dlg; ++i) {
+            QWidget* m = QApplication::activeModalWidget();
+            if (m && m->findChild<QPushButton*>(QStringLiteral("cropApplySaveAs")))
+                dlg = m;
+            if (!dlg) QTest::qWait(5);
+        }
+        if (!dlg) return;
+        dlg->findChild<QPushButton*>(QStringLiteral("cropApplySaveAs"))->click();
+    });
+    workbenchAct->trigger();
+
+    QCOMPARE(saveAsRequests, 1);   // 插件在 exec 返回后同步 publish
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(54, 38), 5000);
+    // 另存为对话框确实弹过且已被关闭器消化,不残留模态窗。
+    QTRY_VERIFY_WITH_TIMEOUT(sawFileDialog, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(QApplication::activeModalWidget() == nullptr, 5000);
 }
 
 // P11 切片 4：无损 JPEG 旋转（jpegtran，文件级）。源文件被原子替换为旋转后
