@@ -3,6 +3,7 @@
 #include "MosaicModel.h"
 
 #include <QDialog>
+#include <QVector>
 #include <QImage>
 #include <QWidget>
 
@@ -45,6 +46,7 @@ private:
     bool   m_drawing  = false;
     QPoint m_drawStart;
     QPoint m_drawCur;
+    QVector<QPointF> m_strokeNorm;   // C3:画笔录制(归一化点列)
     int    m_moveId   = -1;
     QPoint m_last;
     static constexpr int kMargin = 24;

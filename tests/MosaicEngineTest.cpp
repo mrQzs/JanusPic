@@ -44,6 +44,10 @@ private slots:
     void alphaPreserved();
     void degenerateInputsSafe();
     void hugeStrengthClampedNoOverflow();
+    void brushStrokeMasksAlongPath();        // C3
+    void brushSinglePointPaintsDot();        // C3
+    void brushEmptyStrokeReturnsOriginal();  // C3
+    void brushFeatherBlendsEdge();           // C3
 
     // ---- P15 扩容:纯色可配 / 磨砂 / 椭圆 / 羽化 ----
     void solidColorConfigurable() {
@@ -191,6 +195,64 @@ void MosaicEngineTest::hugeStrengthClampedNoOverflow() {
     big.fill(Qt::white);
     QVERIFY(!applyRegion(big, QRect(0, 0, 32, 32),
                          Style::GaussianBlur, 2000000000).isNull());
+}
+
+// ---- C3 画笔:笔画内覆盖/笔画外原样/单点圆斑/空笔画原图/羽化渐变 ----
+void MosaicEngineTest::brushStrokeMasksAlongPath() {
+    QImage src(80, 60, QImage::Format_ARGB32);
+    src.fill(QColor(200, 40, 40));
+    mosaic::RegionSpec spec;
+    spec.shape = mosaic::Shape::Brush;
+    spec.style = mosaic::Style::SolidColor;
+    spec.solidColor = Qt::blue;
+    spec.brushRadius = 6;
+    spec.stroke = {QPointF(15, 30), QPointF(60, 30)};   // 水平一笔
+    const QImage out = mosaic::applyRegionSpec(src, spec);
+    QCOMPARE(out.pixelColor(38, 30), QColor(Qt::blue));      // 笔迹中心
+    QCOMPARE(out.pixelColor(38, 30 - 4), QColor(Qt::blue));  // 半径内
+    QCOMPARE(out.pixelColor(38, 5), QColor(200, 40, 40));    // 远离笔迹原样
+    QCOMPARE(out.pixelColor(5, 55), QColor(200, 40, 40));
+}
+
+void MosaicEngineTest::brushSinglePointPaintsDot() {
+    QImage src(40, 40, QImage::Format_ARGB32);
+    src.fill(QColor(10, 200, 10));
+    mosaic::RegionSpec spec;
+    spec.shape = mosaic::Shape::Brush;
+    spec.style = mosaic::Style::BlackBlock;
+    spec.brushRadius = 5;
+    spec.stroke = {QPointF(20, 20)};
+    const QImage out = mosaic::applyRegionSpec(src, spec);
+    QCOMPARE(out.pixelColor(20, 20), QColor(Qt::black));     // 圆斑中心
+    QCOMPARE(out.pixelColor(20, 32), QColor(10, 200, 10));   // 圆外原样
+}
+
+void MosaicEngineTest::brushEmptyStrokeReturnsOriginal() {
+    QImage src(20, 20, QImage::Format_ARGB32);
+    src.fill(QColor(1, 2, 3));
+    mosaic::RegionSpec spec;
+    spec.shape = mosaic::Shape::Brush;
+    spec.stroke = {};
+    const QImage out = mosaic::applyRegionSpec(src, spec);
+    QCOMPARE(out.pixelColor(10, 10), QColor(1, 2, 3));
+}
+
+void MosaicEngineTest::brushFeatherBlendsEdge() {
+    QImage src(80, 60, QImage::Format_ARGB32);
+    src.fill(QColor(255, 0, 0));
+    mosaic::RegionSpec spec;
+    spec.shape = mosaic::Shape::Brush;
+    spec.style = mosaic::Style::SolidColor;
+    spec.solidColor = Qt::blue;
+    spec.brushRadius = 8;
+    spec.feather = 6;
+    spec.stroke = {QPointF(20, 30), QPointF(60, 30)};
+    const QImage out = mosaic::applyRegionSpec(src, spec);
+    // 中心仍近全效果;半径边缘外的羽化带出现红蓝混合(非纯红非纯蓝)。
+    const QColor center = out.pixelColor(40, 30);
+    QVERIFY(center.blue() > 200 && center.red() < 60);
+    const QColor edge = out.pixelColor(40, 30 - (8 + 3));   // 羽化带
+    QVERIFY(edge.red() > 40 && edge.blue() > 10);           // 混合而非二值
 }
 
 QTEST_MAIN(MosaicEngineTest)

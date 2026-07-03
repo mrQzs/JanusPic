@@ -35,6 +35,7 @@ private slots:
     void styleButtonSetsModelAndLabel();
     void strengthSliderDrivesModel();
     void drawingOnCanvasAddsRegion();
+    void brushDragRecordsStrokeRegion();   // C3
     void clickingDeleteCornerRemovesRegion();
     void applyComposesResult();
     void clearRemovesAllRegions();
@@ -96,6 +97,50 @@ void MosaicDialogTest::drawingOnCanvasAddsRegion() {
     sendMouse(cv, QEvent::MouseMove,          b, Qt::NoButton,   Qt::LeftButton);
     sendMouse(cv, QEvent::MouseButtonRelease, b, Qt::LeftButton, Qt::NoButton);
     QCOMPARE(dlg.model()->count(), 1);
+}
+
+// C3:切「画笔」后拖拽录制笔画区域,列表显示「画笔 · N 点」,
+// 笔刷滑杆写模型。
+void MosaicDialogTest::brushDragRecordsStrokeRegion() {
+    MosaicDialog dlg(makeRed());
+    dlg.resize(1040, 680);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+
+    auto* brushBtn = dlg.findChild<QPushButton*>(QStringLiteral("mzShapeBrush"));
+    QVERIFY(brushBtn);
+    brushBtn->click();
+    QCOMPARE(int(dlg.model()->drawShape()), int(mosaic::Shape::Brush));
+
+    auto* slider = dlg.findChild<QSlider*>(QStringLiteral("mzBrushRadius"));
+    QVERIFY(slider);
+    slider->setValue(24);
+    QCOMPARE(dlg.model()->brushRadiusPx(), 24);
+
+    auto* cv = dlg.canvas();
+    const QRect dr = cv->displayRect();
+    QVERIFY(!dr.isEmpty());
+    const QPoint a = dr.center() - QPoint(60, 0);
+    const QPoint m1 = dr.center() - QPoint(20, 10);
+    const QPoint m2 = dr.center() + QPoint(20, 10);
+    const QPoint b = dr.center() + QPoint(60, 0);
+    sendMouse(cv, QEvent::MouseButtonPress,   a,  Qt::LeftButton, Qt::LeftButton);
+    sendMouse(cv, QEvent::MouseMove,          m1, Qt::NoButton,   Qt::LeftButton);
+    sendMouse(cv, QEvent::MouseMove,          m2, Qt::NoButton,   Qt::LeftButton);
+    sendMouse(cv, QEvent::MouseButtonRelease, b,  Qt::LeftButton, Qt::NoButton);
+
+    QCOMPARE(dlg.model()->count(), 1);
+    const auto& r = dlg.model()->regions().first();
+    QCOMPARE(int(r.shape), int(mosaic::Shape::Brush));
+    QVERIFY(r.strokeNorm.size() >= 3);   // 起点+途经+终点(抽稀后)
+    QVERIFY(r.radiusNorm > 0.0);
+
+    // 区域列表显示「画笔 · N 点」。
+    auto* list = dlg.findChild<QListWidget*>(QStringLiteral("mzRegionList"));
+    QVERIFY(list);
+    QVERIFY(list->count() >= 1);
+    QVERIFY(list->item(0)->text().contains(QStringLiteral("画笔")));
+    QVERIFY(list->item(0)->text().contains(QStringLiteral("点")));
 }
 
 void MosaicDialogTest::clickingDeleteCornerRemovesRegion() {

@@ -21,6 +21,7 @@ QImage makeRed() {
 class MosaicModelTest : public QObject {
     Q_OBJECT
 private slots:
+    void brushRegionAddMoveCompose();   // C3
     void addRegionAssignsIdsClampsAndRejectsTiny();
     void moveRegionStaysInBounds();
     void removeAndClear();
@@ -145,6 +146,34 @@ void MosaicModelTest::composeMapsAgainstSourceWhenSizeUnset() {
     QVERIFY(!out.isNull());
     QCOMPARE(out.pixelColor(32, 24), QColor(0, 0, 0));        // 中央仍被打码
     QCOMPARE(out.pixelColor(1, 1),   QColor(220, 30, 30));
+}
+
+// ---- C3 画笔区域:增删/移动同步/compose 像素映射 ----
+void MosaicModelTest::brushRegionAddMoveCompose() {
+    mosaic::MosaicModel m(QSize(100, 100));
+    QVERIFY(m.addBrushRegion({}, 0.05) == -1);              // 空笔画拒收
+    QVERIFY(m.addBrushRegion({QPointF(0.3, 0.5)}, 0.0) == -1);   // 零半径拒收
+    const int id = m.addBrushRegion(
+        {QPointF(0.2, 0.5), QPointF(0.6, 0.5)}, 0.05);
+    QVERIFY(id > 0);
+    const auto* r = m.regionAt(id);
+    QVERIFY(r);
+    QCOMPARE(r->shape, mosaic::Shape::Brush);
+    QCOMPARE(r->strokeNorm.size(), 2);
+
+    // 移动:笔画点与包围盒同步平移。
+    const QPointF before = r->strokeNorm.first();
+    QVERIFY(m.moveRegion(id, QPointF(0.1, 0.0)));
+    QCOMPARE(m.regionAt(id)->strokeNorm.first().x(), before.x() + 0.1);
+
+    // compose:笔迹处被打码(纯色可断言)。
+    m.setStyle(mosaic::Style::SolidColor);
+    m.setSolidColor(Qt::blue);
+    QImage src(100, 100, QImage::Format_ARGB32);
+    src.fill(QColor(240, 240, 240));
+    const QImage out = m.compose(src);
+    QCOMPARE(out.pixelColor(50, 50), QColor(Qt::blue));     // 笔迹中段
+    QCOMPARE(out.pixelColor(50, 10), QColor(240, 240, 240)); // 远处原样
 }
 
 QTEST_MAIN(MosaicModelTest)

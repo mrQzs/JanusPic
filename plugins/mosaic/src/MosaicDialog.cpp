@@ -99,9 +99,27 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
     for (const auto& r : m_model->regions()) {
         const QRect rr = regionRectInWidget(r.box);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(accent, 1.5));
-        if (r.shape == Shape::Ellipse) p.drawEllipse(rr);
-        else p.drawRect(rr);
+        if (r.shape == Shape::Brush) {   // C3:半透明粗折线示意笔画
+            const QRect dr = displayRect();
+            QPolygonF poly;
+            for (const QPointF& pt : r.strokeNorm)
+                poly << QPointF(dr.left() + pt.x() * dr.width(),
+                                dr.top() + pt.y() * dr.height());
+            const double rw = r.radiusNorm * dr.width() * 2.0;
+            QColor soft = accent; soft.setAlpha(110);
+            p.setPen(QPen(soft, std::max(2.0, rw), Qt::SolidLine,
+                          Qt::RoundCap, Qt::RoundJoin));
+            if (poly.size() == 1)
+                p.drawPoint(poly.first());
+            else
+                p.drawPolyline(poly);
+            p.setPen(QPen(accent, 1.2, Qt::DashLine));
+            p.drawRect(rr);   // 包围盒虚线(命中/删除角标参照)
+        } else {
+            p.setPen(QPen(accent, 1.5));
+            if (r.shape == Shape::Ellipse) p.drawEllipse(rr);
+            else p.drawRect(rr);
+        }
         // 序号徽标。
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(20, 24, 30, 200));
@@ -119,13 +137,30 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
         p.drawLine(x.topRight(), x.bottomLeft());
     }
 
-    // 正在框选的虚线幽灵框。
+    // 正在框选的虚线幽灵框 / 画笔进行中的预览笔迹。
     if (m_drawing) {
-        const QRect g = QRect(m_drawStart, m_drawCur).normalized();
-        p.setBrush(QColor(120, 200, 230, 40));
-        p.setPen(QPen(accent, 1.2, Qt::DashLine));
-        if (m_model->drawShape() == Shape::Ellipse) p.drawEllipse(g);
-        else p.drawRect(g);
+        if (m_model->drawShape() == Shape::Brush) {   // C3
+            const QRect dr = displayRect();
+            QPolygonF poly;
+            for (const QPointF& pt : m_strokeNorm)
+                poly << QPointF(dr.left() + pt.x() * dr.width(),
+                                dr.top() + pt.y() * dr.height());
+            const double rw = m_model->imageSize().width() > 0
+                ? double(m_model->brushRadiusPx())
+                      / m_model->imageSize().width() * dr.width() * 2.0
+                : 8.0;
+            QColor soft = accent; soft.setAlpha(90);
+            p.setPen(QPen(soft, std::max(2.0, rw), Qt::SolidLine,
+                          Qt::RoundCap, Qt::RoundJoin));
+            if (poly.size() == 1) p.drawPoint(poly.first());
+            else if (poly.size() > 1) p.drawPolyline(poly);
+        } else {
+            const QRect g = QRect(m_drawStart, m_drawCur).normalized();
+            p.setBrush(QColor(120, 200, 230, 40));
+            p.setPen(QPen(accent, 1.2, Qt::DashLine));
+            if (m_model->drawShape() == Shape::Ellipse) p.drawEllipse(g);
+            else p.drawRect(g);
+        }
     }
 }
 
@@ -142,6 +177,10 @@ void MosaicCanvas::mousePressEvent(QMouseEvent* e) {
     if (id != -1) { m_moveId = id; m_last = e->pos(); return; }
     m_drawing = true;
     m_drawStart = m_drawCur = e->pos();
+    if (m_model->drawShape() == Shape::Brush) {   // C3:起录笔画
+        m_strokeNorm.clear();
+        m_strokeNorm << toNorm(e->pos());
+    }
 }
 
 void MosaicCanvas::mouseMoveEvent(QMouseEvent* e) {
@@ -157,6 +196,12 @@ void MosaicCanvas::mouseMoveEvent(QMouseEvent* e) {
         emit regionsChanged();
     } else if (m_drawing) {
         m_drawCur = e->pos();
+        if (m_model->drawShape() == Shape::Brush) {   // C3:抽稀录点
+            if ((e->pos() - m_last).manhattanLength() >= 2) {
+                m_strokeNorm << toNorm(e->pos());
+                m_last = e->pos();
+            }
+        }
         update();
     }
 }
@@ -164,10 +209,20 @@ void MosaicCanvas::mouseMoveEvent(QMouseEvent* e) {
 void MosaicCanvas::mouseReleaseEvent(QMouseEvent* e) {
     if (m_drawing && m_model) {
         m_drawing = false;
-        const QPointF a = toNorm(m_drawStart), b = toNorm(e->pos());
-        const QRectF box(std::min(a.x(), b.x()), std::min(a.y(), b.y()),
-                         std::abs(a.x() - b.x()), std::abs(a.y() - b.y()));
-        m_model->addRegion(box, m_model->drawShape());   // 过小由模型拒收
+        if (m_model->drawShape() == Shape::Brush) {   // C3:收录笔画
+            m_strokeNorm << toNorm(e->pos());
+            const QRect dr = displayRect();
+            const double radiusNorm = dr.width() > 0
+                ? double(m_model->brushRadiusPx()) / m_model->imageSize().width()
+                : 0.0;
+            m_model->addBrushRegion(m_strokeNorm, radiusNorm);
+            m_strokeNorm.clear();
+        } else {
+            const QPointF a = toNorm(m_drawStart), b = toNorm(e->pos());
+            const QRectF box(std::min(a.x(), b.x()), std::min(a.y(), b.y()),
+                             std::abs(a.x() - b.x()), std::abs(a.y() - b.y()));
+            m_model->addRegion(box, m_model->drawShape());   // 过小由模型拒收
+        }
         update();
         emit regionsChanged();
     }
@@ -195,30 +250,56 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     auto* panel = new QVBoxLayout;
     body->addLayout(panel);
 
-    // —— 形状(P15:矩形/椭圆;画笔涂抹记遗留) ——
+    // —— 形状(P15:矩形/椭圆;C3:画笔) ——
     panel->addWidget(new QLabel(QStringLiteral("形状"), this));
     auto* shapeRow = new QHBoxLayout;
     auto* shpRect = new QPushButton(QStringLiteral("矩形"), this);
     shpRect->setObjectName(QStringLiteral("mzShapeRect"));
     auto* shpEllipse = new QPushButton(QStringLiteral("椭圆"), this);
     shpEllipse->setObjectName(QStringLiteral("mzShapeEllipse"));
-    for (QPushButton* b : {shpRect, shpEllipse}) {
+    auto* shpBrush = new QPushButton(QStringLiteral("画笔"), this);
+    shpBrush->setObjectName(QStringLiteral("mzShapeBrush"));
+    for (QPushButton* b : {shpRect, shpEllipse, shpBrush}) {
         b->setCheckable(true);
         b->setCursor(Qt::PointingHandCursor);
         shapeRow->addWidget(b);
     }
     shpRect->setChecked(true);
-    connect(shpRect, &QPushButton::clicked, this, [this, shpRect, shpEllipse] {
+    const auto checkOnly = [shpRect, shpEllipse, shpBrush](QPushButton* on) {
+        for (QPushButton* b : {shpRect, shpEllipse, shpBrush})
+            b->setChecked(b == on);
+    };
+    connect(shpRect, &QPushButton::clicked, this, [this, checkOnly, shpRect] {
         m_model.setDrawShape(Shape::Rect);
-        shpRect->setChecked(true);
-        shpEllipse->setChecked(false);
+        checkOnly(shpRect);
     });
-    connect(shpEllipse, &QPushButton::clicked, this, [this, shpRect, shpEllipse] {
+    connect(shpEllipse, &QPushButton::clicked, this,
+            [this, checkOnly, shpEllipse] {
         m_model.setDrawShape(Shape::Ellipse);
-        shpEllipse->setChecked(true);
-        shpRect->setChecked(false);
+        checkOnly(shpEllipse);
+    });
+    connect(shpBrush, &QPushButton::clicked, this, [this, checkOnly, shpBrush] {
+        m_model.setDrawShape(Shape::Brush);
+        checkOnly(shpBrush);
     });
     panel->addLayout(shapeRow);
+
+    // C3 笔刷大小(像素半径,画笔形状时生效)。
+    auto* brushRow = new QHBoxLayout;
+    auto* brushSlider = new QSlider(Qt::Horizontal, this);
+    brushSlider->setObjectName(QStringLiteral("mzBrushRadius"));
+    brushSlider->setRange(4, 120);
+    brushSlider->setValue(m_model.brushRadiusPx());
+    auto* brushVal = new QLabel(QString::number(m_model.brushRadiusPx()), this);
+    connect(brushSlider, &QSlider::valueChanged, this,
+            [this, brushVal](int v) {
+        m_model.setBrushRadiusPx(v);
+        brushVal->setText(QString::number(v));
+    });
+    brushRow->addWidget(new QLabel(QStringLiteral("笔刷"), this));
+    brushRow->addWidget(brushSlider, 1);
+    brushRow->addWidget(brushVal);
+    panel->addLayout(brushRow);
     panel->addSpacing(8);
 
     // —— 风格 ——
@@ -359,8 +440,10 @@ void MosaicDialog::refreshReadouts() {
         auto* item = new QListWidgetItem(
             QStringLiteral("%1 · %2 · %3×%4")
                 .arg(idx++)
-                .arg(r.shape == Shape::Ellipse ? QStringLiteral("椭圆")
-                                               : QStringLiteral("矩形"))
+                .arg(r.shape == Shape::Brush
+                         ? QStringLiteral("画笔 · %1 点").arg(r.strokeNorm.size())
+                         : (r.shape == Shape::Ellipse ? QStringLiteral("椭圆")
+                                                      : QStringLiteral("矩形")))
                 .arg(px.width())
                 .arg(px.height()));
         item->setData(Qt::UserRole, r.id);

@@ -17,8 +17,11 @@ class MosaicModel {
 public:
     struct Region {
         int    id;
-        QRectF box;   // 归一化 [0,1]，图像空间
-        Shape  shape = Shape::Rect;   // P15:矩形/椭圆
+        QRectF box;   // 归一化 [0,1]，图像空间(Brush 为笔画包围盒)
+        Shape  shape = Shape::Rect;   // P15:矩形/椭圆;C3:画笔
+        // C3 Brush:归一化笔画点列 + 归一化笔刷半径(相对图宽)。
+        QVector<QPointF> strokeNorm;
+        double radiusNorm = 0.0;
     };
 
     explicit MosaicModel(QSize imageSize = QSize());
@@ -28,6 +31,9 @@ public:
 
     // 增加一个归一化选区（钳制到 [0,1] 且不小于最小尺寸），返回新 id；过小返回 -1。
     int  addRegion(QRectF boxNorm, Shape shape = Shape::Rect);
+    // C3:画笔区域(归一化点列 + 相对图宽半径)。空点列返回 -1;
+    // box 取笔画包围盒(含半径外扩)供命中/角标定位。
+    int  addBrushRegion(const QVector<QPointF>& strokeNorm, double radiusNorm);
     bool moveRegion(int id, QPointF deltaNorm);   // 平移并钳制到边界
     bool removeRegion(int id);
     void clear();
@@ -51,6 +57,9 @@ public:
     void   setSolidColor(const QColor& c) { if (c.isValid()) m_solidColor = c; }
     Shape  drawShape() const { return m_drawShape; }
     void   setDrawShape(Shape s) { m_drawShape = s; }
+    // C3:画笔半径(像素,UI 滑杆;compose 换算按图宽归一化存入区域)。
+    int    brushRadiusPx() const { return m_brushRadiusPx; }
+    void   setBrushRadiusPx(int px) { m_brushRadiusPx = qBound(4, px, 200); }
 
     // 把所有选区依次施加到源图；无选区或空图返回源图拷贝（空图返回空图）。
     QImage compose(const QImage& src) const;
@@ -66,6 +75,7 @@ private:
     int             m_feather  = 0;
     QColor          m_solidColor = Qt::black;
     Shape           m_drawShape = Shape::Rect;
+    int             m_brushRadiusPx = 16;   // C3
 };
 
 }  // namespace mosaic

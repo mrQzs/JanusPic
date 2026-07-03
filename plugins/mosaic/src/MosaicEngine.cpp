@@ -1,5 +1,8 @@
 #include "MosaicEngine.h"
 
+#include <QPainter>
+#include <QPainterPath>
+
 #include <algorithm>
 #include <cmath>
 
@@ -139,9 +142,138 @@ QImage applyRegion(const QImage& src, const QRect& rect, Style style, int streng
     return out;
 }
 
+namespace {
+
+// C3:灰度 mask 盒滤波(3 趟近似高斯),feather 半径向外柔化笔画边缘。
+void blurMask(QImage& mask, int radius) {
+    if (radius <= 0 || mask.isNull()) return;
+    const int w = mask.width(), h = mask.height();
+    QVector<quint16> tmp(w * h);
+    for (int pass = 0; pass < 3; ++pass) {
+        // 水平
+        for (int y = 0; y < h; ++y) {
+            const uchar* line = mask.constScanLine(y);
+            quint32 acc = 0;
+            const int win = radius * 2 + 1;
+            for (int x = -radius; x <= radius; ++x)
+                acc += line[std::clamp(x, 0, w - 1)];
+            for (int x = 0; x < w; ++x) {
+                tmp[y * w + x] = quint16(acc / win);
+                const int add = std::clamp(x + radius + 1, 0, w - 1);
+                const int sub = std::clamp(x - radius, 0, w - 1);
+                acc += line[add] - line[sub];
+            }
+        }
+        // 垂直
+        for (int x = 0; x < w; ++x) {
+            quint32 acc = 0;
+            const int win = radius * 2 + 1;
+            for (int y = -radius; y <= radius; ++y)
+                acc += tmp[std::clamp(y, 0, h - 1) * w + x];
+            for (int y = 0; y < h; ++y) {
+                mask.scanLine(y)[x] = uchar(acc / win);
+                const int add = std::clamp(y + radius + 1, 0, h - 1);
+                const int sub = std::clamp(y - radius, 0, h - 1);
+                acc += tmp[add * w + x] - tmp[sub * w + x];
+            }
+        }
+    }
+}
+
+// C3:Brush 笔画光栅化为灰度 mask(相对 r 原点),圆帽圆接;单点画圆斑。
+QImage rasterizeStroke(const QVector<QPointF>& stroke, int radius,
+                       const QRect& r) {
+    // QPainter 不支持在 Grayscale8 上绘制(engine==0):先画 ARGB32
+    // 黑底白笔,再转灰度供混合。
+    QImage canvas(r.size(), QImage::Format_ARGB32);
+    canvas.fill(Qt::black);
+    QPainter p(&canvas);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.translate(-r.topLeft());
+    if (stroke.size() == 1) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(Qt::white);
+        p.drawEllipse(stroke.first(), qreal(radius), qreal(radius));
+    } else {
+        QPen pen(Qt::white, radius * 2.0, Qt::SolidLine, Qt::RoundCap,
+                 Qt::RoundJoin);
+        p.setPen(pen);
+        QPainterPath path(stroke.first());
+        for (int i = 1; i < stroke.size(); ++i) path.lineTo(stroke.at(i));
+        p.drawPath(path);
+    }
+    p.end();
+    return canvas.convertToFormat(QImage::Format_Grayscale8);
+}
+
+}  // namespace
+
 QImage applyRegionSpec(const QImage& src, const RegionSpec& spec) {
     if (src.isNull()) return {};
     QImage base = src.convertToFormat(QImage::Format_ARGB32);
+
+    // ---- C3 Brush:笔画包围盒外扩为效果区,mask(光栅化+羽化模糊)加权混合 ----
+    if (spec.shape == Shape::Brush) {
+        if (spec.stroke.isEmpty()) return base;
+        const int radius = std::max(1, spec.brushRadius);
+        // 手动 min/max 求包围盒:QRectF::united 会忽略 null(零尺寸)
+        // 矩形,点矩形并不进去。
+        qreal minX = spec.stroke.first().x(), maxX = minX;
+        qreal minY = spec.stroke.first().y(), maxY = minY;
+        for (const QPointF& pt : spec.stroke) {
+            minX = std::min(minX, pt.x()); maxX = std::max(maxX, pt.x());
+            minY = std::min(minY, pt.y()); maxY = std::max(maxY, pt.y());
+        }
+        const QRectF bb(QPointF(minX, minY), QPointF(maxX, maxY));
+        const int pad = radius + std::max(0, spec.feather) + 2;
+        const QRect r = bb.toAlignedRect()
+                            .adjusted(-pad, -pad, pad, pad)
+                            .intersected(base.rect());
+        if (r.isEmpty()) return base;
+
+        QImage effect = base;
+        const int s = std::clamp(spec.strength, 1,
+                                 std::max(r.width(), r.height()));
+        switch (spec.style) {
+        case Style::PixelBlock:   pixelBlock(effect, r, s);   break;
+        case Style::GaussianBlur: gaussianBlur(effect, r, s); break;
+        case Style::BlackBlock:   blackBlock(effect, r);      break;
+        case Style::SolidColor:   solidFill(effect, r, spec.solidColor); break;
+        case Style::Frost:        frost(effect, r, s);        break;
+        }
+
+        QImage mask = rasterizeStroke(spec.stroke, radius, r);
+        if (spec.feather > 0) {
+            // 模糊副本与原 mask 逐像素取 max:核心保持全遮蔽(模糊会
+            // 侵蚀窄笔画中心),边缘获得向外的柔化渐变。
+            QImage soft = mask;
+            blurMask(soft, spec.feather);
+            for (int y = 0; y < mask.height(); ++y) {
+                uchar* dst = mask.scanLine(y);
+                const uchar* sl = soft.constScanLine(y);
+                for (int x = 0; x < mask.width(); ++x)
+                    dst[x] = std::max(dst[x], sl[x]);
+            }
+        }
+        for (int y = r.top(); y <= r.bottom(); ++y) {
+            QRgb* dst = reinterpret_cast<QRgb*>(base.scanLine(y));
+            const QRgb* eff =
+                reinterpret_cast<const QRgb*>(effect.constScanLine(y));
+            const uchar* m = mask.constScanLine(y - r.top());
+            for (int x = r.left(); x <= r.right(); ++x) {
+                const double w = m[x - r.left()] / 255.0;
+                if (w <= 0.0) continue;
+                if (w >= 1.0) { dst[x] = eff[x]; continue; }
+                const QRgb a = dst[x], b = eff[x];
+                dst[x] = qRgba(int(qRed(a) + (qRed(b) - qRed(a)) * w),
+                               int(qGreen(a) + (qGreen(b) - qGreen(a)) * w),
+                               int(qBlue(a) + (qBlue(b) - qBlue(a)) * w),
+                               qAlpha(a));
+            }
+        }
+        return base;
+    }
+
     const QRect r = spec.rect.intersected(base.rect());
     if (r.isEmpty()) return base;
 

@@ -24,11 +24,43 @@ int MosaicModel::addRegion(QRectF boxNorm, Shape shape) {
     return id;
 }
 
+int MosaicModel::addBrushRegion(const QVector<QPointF>& strokeNorm,
+                                double radiusNorm) {
+    if (strokeNorm.isEmpty() || radiusNorm <= 0.0) return -1;
+    QVector<QPointF> pts;
+    pts.reserve(strokeNorm.size());
+    // 手动 min/max 求包围盒(united 忽略零尺寸点矩形)。
+    double minX = 1.0, maxX = 0.0, minY = 1.0, maxY = 0.0;
+    for (const QPointF& p : strokeNorm) {
+        const QPointF c(clampd(p.x(), 0.0, 1.0), clampd(p.y(), 0.0, 1.0));
+        pts << c;
+        minX = std::min(minX, c.x()); maxX = std::max(maxX, c.x());
+        minY = std::min(minY, c.y()); maxY = std::max(maxY, c.y());
+    }
+    const QRectF bb(QPointF(minX, minY), QPointF(maxX, maxY));
+    // box = 包围盒外扩半径(命中/角标定位用),钳制图内。
+    const double pad = radiusNorm;
+    QRectF box(bb.left() - pad, bb.top() - pad,
+               bb.width() + pad * 2, bb.height() + pad * 2);
+    box = box.intersected(QRectF(0, 0, 1, 1));
+    const int id = m_nextId++;
+    Region r{id, box, Shape::Brush};
+    r.strokeNorm = pts;
+    r.radiusNorm = radiusNorm;
+    m_regions.push_back(r);
+    return id;
+}
+
 bool MosaicModel::moveRegion(int id, QPointF deltaNorm) {
     for (Region& r : m_regions) {
         if (r.id != id) continue;
         const double x = clampd(r.box.x() + deltaNorm.x(), 0.0, 1.0 - r.box.width());
         const double y = clampd(r.box.y() + deltaNorm.y(), 0.0, 1.0 - r.box.height());
+        // C3 Brush:笔画点随包围盒同步平移(用实际生效位移,含边界钳制)。
+        const QPointF applied(x - r.box.x(), y - r.box.y());
+        if (r.shape == Shape::Brush) {
+            for (QPointF& p : r.strokeNorm) p += applied;
+        }
         r.box.moveTo(x, y);
         return true;
     }
@@ -79,6 +111,14 @@ QImage MosaicModel::compose(const QImage& src) const {
         spec.strength = m_strength;
         spec.feather = m_feather;
         spec.solidColor = m_solidColor;
+        if (r.shape == Shape::Brush) {   // C3:归一化笔画映射到像素
+            spec.stroke.reserve(r.strokeNorm.size());
+            for (const QPointF& p : r.strokeNorm)
+                spec.stroke << QPointF(p.x() * src.width(),
+                                       p.y() * src.height());
+            spec.brushRadius =
+                std::max(1, int(std::lround(r.radiusNorm * src.width())));
+        }
         out = applyRegionSpec(out, spec);
     }
     return out;
