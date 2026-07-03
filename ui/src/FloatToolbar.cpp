@@ -46,17 +46,17 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     addButton(QStringLiteral("actual"), QStringLiteral("实际大小 (Ctrl+1)"),
               QStringLiteral("ftActual"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::actualRequested);
-    addButton(QStringLiteral("zoomIn"), QStringLiteral("放大 (Ctrl+=)"),
+    addButton(QStringLiteral("zoom-in"), QStringLiteral("放大 (Ctrl+=)"),
               QStringLiteral("ftZoomIn"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::zoomInRequested);
-    addButton(QStringLiteral("zoomOut"), QStringLiteral("缩小 (Ctrl+-)"),
+    addButton(QStringLiteral("zoom-out"), QStringLiteral("缩小 (Ctrl+-)"),
               QStringLiteral("ftZoomOut"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::zoomOutRequested);
     addSeparator(col);
-    addButton(QStringLiteral("rotateCcw"), QStringLiteral("向左旋转 90°"),
+    addButton(QStringLiteral("rotate-ccw"), QStringLiteral("向左旋转 90°"),
               QStringLiteral("ftRotateL"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateLeftRequested);
-    addButton(QStringLiteral("rotateCw"), QStringLiteral("向右旋转 90°"),
+    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90°"),
               QStringLiteral("ftRotateR"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateRightRequested);
     addSeparator(col);

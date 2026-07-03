@@ -56,14 +56,14 @@ FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
               QStringLiteral("fsActual"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::actualRequested);
     addSeparator(row);
-    addButton(QStringLiteral("rotateCw"), QStringLiteral("向右旋转 90°"),
+    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90°"),
               QStringLiteral("fsRotate"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::rotateRequested);
     addButton(QStringLiteral("info"), QStringLiteral("图像信息"),
               QStringLiteral("fsInfo"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::infoRequested);
     addSeparator(row);
-    addButton(QStringLiteral("fullscreenExit"), QStringLiteral("退出全屏 (Esc)"),
+    addButton(QStringLiteral("fullscreen-exit"), QStringLiteral("退出全屏 (Esc)"),
               QStringLiteral("fsExit"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::exitRequested);
 

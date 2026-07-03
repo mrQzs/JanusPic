@@ -1034,21 +1034,21 @@ QWidget* MainWindow::buildQuickBar() {
         [this] { if (m_view) m_view->fitToWindow(); });
     add(QStringLiteral("actual"), QStringLiteral("实际大小"), QStringLiteral("qbActual"),
         [this] { if (m_view) m_view->actualSize(); });
-    add(QStringLiteral("zoomOut"), QStringLiteral("缩小"), QStringLiteral("qbZoomOut"),
+    add(QStringLiteral("zoom-out"), QStringLiteral("缩小"), QStringLiteral("qbZoomOut"),
         [this] { if (m_view) m_view->zoomOut(); });
-    add(QStringLiteral("zoomIn"), QStringLiteral("放大"), QStringLiteral("qbZoomIn"),
+    add(QStringLiteral("zoom-in"), QStringLiteral("放大"), QStringLiteral("qbZoomIn"),
         [this] { if (m_view) m_view->zoomIn(); });
     sep();
-    add(QStringLiteral("rotateCcw"), QStringLiteral("向左旋转 90°"), QStringLiteral("qbRotL"),
+    add(QStringLiteral("rotate-ccw"), QStringLiteral("向左旋转 90°"), QStringLiteral("qbRotL"),
         [this] { if (m_view) m_view->rotateLeft(); });
-    add(QStringLiteral("rotateCw"), QStringLiteral("向右旋转 90°"), QStringLiteral("qbRotR"),
+    add(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90°"), QStringLiteral("qbRotR"),
         [this] { if (m_view) m_view->rotateRight(); });
     sep();
     add(QStringLiteral("search"), QStringLiteral("查找文件名 (Ctrl+F)"), QStringLiteral("qbFind"),
         [this] { onFindToggle(); });
     add(QStringLiteral("fullscreen"), QStringLiteral("全屏 (F11)"), QStringLiteral("qbFull"),
         [this] { onActionFullScreen(); });
-    add(QStringLiteral("theme"), QStringLiteral("切换深/浅主题"), QStringLiteral("qbTheme"),
+    add(QStringLiteral("moon"), QStringLiteral("切换深/浅主题"), QStringLiteral("qbTheme"),
         [this] { toggleThemeMode(); });
     retintQuickBar();   // 初次按主题色渲染图标
     return bar;

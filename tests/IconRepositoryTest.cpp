@@ -18,6 +18,7 @@ private slots:
     void windowControlIconsPresent();
     void fullScreenBarIconsPresent();
     void zeroSizeIsEmpty();
+    void allDesignIconsPresentAndRender();   // C4:82 枚设计名全量
 };
 
 void IconRepositoryTest::knownIdRendersNonEmpty() {
@@ -44,33 +45,90 @@ void IconRepositoryTest::colorChangesPixels() {
     const QImage blue = IconRepository::pixmap(QStringLiteral("search"), QColor(30, 30, 220), 24).toImage();
     QVERIFY(!red.isNull() && !blue.isNull());
     QVERIFY(red != blue);                          // 描边色不同 → 像素不同
+
+    // 实心图标(favorite-on 用 fill="currentColor")同样必须随传色变化:
+    // 外层 color 属性是 currentColor 的取值来源(Codex 审核中级项回归)。
+    const QImage redF  = IconRepository::pixmap(QStringLiteral("favorite-on"),
+                                                QColor(220, 30, 30), 24).toImage();
+    const QImage blueF = IconRepository::pixmap(QStringLiteral("favorite-on"),
+                                                QColor(30, 30, 220), 24).toImage();
+    QVERIFY(!redF.isNull() && !blueF.isNull());
+    QVERIFY(redF != blueF);
+    bool sawRed = false;   // 且确实以传入红色着了色(非黑/透明兜底)
+    for (int y = 0; y < redF.height() && !sawRed; ++y)
+        for (int x = 0; x < redF.width(); ++x) {
+            const QRgb px = redF.pixel(x, y);
+            if (qAlpha(px) > 200 && qRed(px) > 180 && qBlue(px) < 80) {
+                sawRed = true;
+                break;
+            }
+        }
+    QVERIFY(sawRed);
 }
 
 void IconRepositoryTest::allQuickBarIconsPresent() {
     for (const QString& id : {QStringLiteral("open"), QStringLiteral("prev"), QStringLiteral("next"),
                               QStringLiteral("fit"), QStringLiteral("actual"),
-                              QStringLiteral("zoomIn"), QStringLiteral("zoomOut"),
-                              QStringLiteral("rotateCw"), QStringLiteral("rotateCcw"),
+                              QStringLiteral("zoom-in"), QStringLiteral("zoom-out"),
+                              QStringLiteral("rotate-cw"), QStringLiteral("rotate-ccw"),
                               QStringLiteral("search"), QStringLiteral("fullscreen"),
-                              QStringLiteral("theme")}) {
+                              QStringLiteral("moon")}) {
         QVERIFY2(IconRepository::has(id), qPrintable(id));
     }
 }
 
 void IconRepositoryTest::windowControlIconsPresent() {
-    for (const QString& id : {QStringLiteral("winMin"), QStringLiteral("winMax"),
-                              QStringLiteral("winRestore"), QStringLiteral("winClose")})
+    for (const QString& id : {QStringLiteral("win-min"), QStringLiteral("win-max"),
+                              QStringLiteral("win-restore"), QStringLiteral("win-close")})
         QVERIFY2(IconRepository::has(id), qPrintable(id));
 }
 
 void IconRepositoryTest::fullScreenBarIconsPresent() {
     // 全屏悬浮控制条:图像信息与退出全屏图标在册(其余复用 qbar 套)。
-    for (const QString& id : {QStringLiteral("info"), QStringLiteral("fullscreenExit")})
+    for (const QString& id : {QStringLiteral("info"), QStringLiteral("fullscreen-exit")})
         QVERIFY2(IconRepository::has(id), qPrintable(id));
 }
 
 void IconRepositoryTest::zeroSizeIsEmpty() {
     QVERIFY(IconRepository::pixmap(QStringLiteral("open"), QColor(Qt::black), 0).isNull());
+}
+
+void IconRepositoryTest::allDesignIconsPresentAndRender() {
+    // C4:设计稿 icons.js 82 枚全量在册(kebab 设计名),逐枚渲出非空像素。
+    static const char* kDesignIcons[] = {
+        "open", "folder", "fit", "actual", "zoom-in", "zoom-out",
+        "rotate-cw", "rotate-ccw", "flip-h", "flip-v", "prev", "next",
+        "first", "last", "fullscreen", "fullscreen-exit", "info", "pick",
+        "aerial", "magnifier", "search", "thumbnails", "settings", "plugins",
+        "favorite", "favorite-on", "sort", "crop", "adjust", "filter",
+        "watermark", "border", "mosaic", "annotate", "enhance", "redeye",
+        "histogram", "sun", "moon", "menu", "chevron-down", "close",
+        "win-min", "win-max", "win-close", "check", "grid", "resize",
+        "image", "image-off", "alert", "inbox", "clock", "download",
+        "upload", "lock", "unlock", "link", "tile", "type", "play",
+        "pause", "shuffle", "plus", "trash", "grip", "folder-out",
+        "cursor", "arrow-ur", "line", "square", "circle", "callout",
+        "highlight", "number", "eye-off", "print", "page", "layout-grid",
+        "droplet", "margins", "stack",
+    };
+    QCOMPARE(int(std::size(kDesignIcons)), 82);   // 与 icons.js symbol 总数一致
+    int checked = 0;
+    for (const char* raw : kDesignIcons) {
+        const QString id = QString::fromLatin1(raw);
+        QVERIFY2(IconRepository::has(id), qPrintable(id));
+        const QImage img =
+            IconRepository::pixmap(id, QColor(20, 20, 20), 16).toImage();
+        QVERIFY2(!img.isNull(), qPrintable(id));
+        bool anyOpaque = false;
+        for (int y = 0; y < img.height() && !anyOpaque; ++y)
+            for (int x = 0; x < img.width(); ++x)
+                if (qAlpha(img.pixel(x, y)) > 0) { anyOpaque = true; break; }
+        QVERIFY2(anyOpaque, qPrintable(id));
+        ++checked;
+    }
+    QCOMPARE(checked, 82);
+    // 自造补充(设计无「还原」态)仍在册。
+    QVERIFY(IconRepository::has(QStringLiteral("win-restore")));
 }
 
 QTEST_MAIN(IconRepositoryTest)
