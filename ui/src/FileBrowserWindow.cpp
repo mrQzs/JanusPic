@@ -8,6 +8,7 @@
 #include "ThumbnailGridView.h"
 #include "ThumbnailLoader.h"
 
+#include "janus/base/ConfigStore.h"        // A5:删除策略配置键
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
 #include "janus/core/ThemeTokens.h"
@@ -21,6 +22,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QStorageInfo>
@@ -186,6 +188,41 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     QAction* openInViewerAct = fileMenu->addAction(tr("在看图中打开"));
     connect(openInViewerAct, &QAction::triggered, this, [this] {
         if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
+    });
+    fileMenu->addSeparator();
+    // A5:删除焦点文件(仅文件;回收站/永久按 ui/general/deleteMode),
+    // 删除后重扫目录同步网格/详情/树。
+    QAction* deleteAct = fileMenu->addAction(tr("删除"));
+    deleteAct->setObjectName(QStringLiteral("fbDelete"));
+    deleteAct->setShortcut(QKeySequence::Delete);
+    connect(deleteAct, &QAction::triggered, this, [this] {
+        const QString path = d->focusPath;
+        const QFileInfo fi(path);
+        if (path.isEmpty() || !fi.exists() || fi.isDir()) return;   // 仅文件
+        auto* cfg = d->ctx ? d->ctx->config() : nullptr;
+        const bool permanent = cfg
+            && cfg->get(QStringLiteral("ui/general/deleteMode"),
+                        QStringLiteral("trash")).toString()
+                   == QLatin1String("permanent");
+        if (auto* doc = d->ctx ? d->ctx->document() : nullptr) {
+            // 看图窗正显示该文件时先释放句柄,并作废缓存帧。
+            if (doc->currentPath() == path) doc->close();
+            doc->invalidate(path);
+        }
+        const bool ok = permanent ? QFile::remove(path)
+                                  : QFile::moveToTrash(path);
+        if (!ok) {
+            QMessageBox::warning(this, tr("删除失败"),
+                                 tr("无法删除：%1")
+                                     .arg(QDir::toNativeSeparators(path)));
+            return;
+        }
+        statusBar()->showMessage(
+            permanent ? tr("已永久删除: %1").arg(fi.fileName())
+                      : tr("已移入回收站: %1").arg(fi.fileName()),
+            4000);
+        if (d->model && !d->model->currentDir().isEmpty())
+            setDirectory(d->model->currentDir());   // 重扫同步视图
     });
     fileMenu->addSeparator();
     QAction* closeAct = fileMenu->addAction(tr("关闭"));
@@ -436,6 +473,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     // ── 状态栏 ──
     d->statusLeft = new QLabel;
+    d->statusLeft->setObjectName(QStringLiteral("fbStatusLeft"));
     d->statusRight = new QLabel;
     d->statusDisk = new QLabel;
     d->statusDisk->setObjectName(QStringLiteral("fbDisk"));

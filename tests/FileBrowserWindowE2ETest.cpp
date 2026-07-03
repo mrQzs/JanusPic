@@ -167,6 +167,47 @@ private slots:
         QCOMPARE(gotStart, gotPaths.indexOf(imgs.at(1)));
     }
 
+    // A5 浏览器删除:fbDelete 永久删焦点文件 → 重扫后网格少一项;
+    // 焦点为文件夹时不动作。
+    void deleteRemovesFocusedFileOnly() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir(QStringLiteral("sub")));
+        const QString f0 = d.filePath(QStringLiteral("d0.png"));
+        const QString f1 = d.filePath(QStringLiteral("d1.png"));
+        writePng(f0, 20, 20);
+        writePng(f1, 20, 20);
+        m_cfg->set(QStringLiteral("ui/general/deleteMode"),
+                   QStringLiteral("permanent"));   // 不触碰真实回收站
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(grid);
+        QTRY_VERIFY(grid->contentHeight() > 0);
+        auto* del = window.findChild<QAction*>(QStringLiteral("fbDelete"));
+        QVERIFY(del);
+
+        // 焦点文件夹:删除不动作。
+        grid->selectByPath(d.filePath(QStringLiteral("sub")));
+        del->trigger();
+        QVERIFY(QFileInfo::exists(d.filePath(QStringLiteral("sub"))));
+
+        // 焦点文件:删除后文件消失,重扫后状态栏总计随之减一。
+        grid->selectByPath(f0);
+        del->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(f0), 5000);
+        QVERIFY(QFileInfo::exists(f1));
+        auto* left = window.findChild<QLabel*>(QStringLiteral("fbStatusLeft"));
+        QVERIFY(left);
+        QTRY_VERIFY_WITH_TIMEOUT(left->text().contains(QStringLiteral("1 张图片")), 5000);
+        m_cfg->set(QStringLiteral("ui/general/deleteMode"),
+                   QStringLiteral("trash"));   // 复位,防串号后续用例
+    }
+
     // 设计补齐:状态栏磁盘剩余/新建文件夹钮/搜索占位随目录。
     void richChromeElements() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());

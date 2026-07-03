@@ -44,6 +44,7 @@ private slots:
     void saveResolvesNameConflict();
     void saveIntoMissingDirReturnsEmpty();
     void saveNullImageReturnsEmpty();
+    void saveToOverwritesExisting();   // A5:覆盖分支直写目标路径
 };
 
 void QuickSaverTest::resolveReturnsPlainPathWhenFree() {
@@ -136,6 +137,21 @@ void QuickSaverTest::saveNullImageReturnsEmpty() {
     const QString saved = core::QuickSaver::save(
         QImage(), tmp.path(), QStringLiteral("photo"), QStringLiteral("png"));
     QVERIFY(saved.isEmpty());
+}
+
+void QuickSaverTest::saveToOverwritesExisting() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString target = QDir(tmp.path()).absoluteFilePath(QStringLiteral("photo.png"));
+    // 先写一张小图占位,再 saveTo 覆盖为测试图:同路径、内容更新、无副本。
+    QImage small(8, 8, QImage::Format_RGB32);
+    small.fill(Qt::black);
+    QVERIFY(small.save(target, "PNG"));
+    const QImage img = makeTestImage();
+    const QString saved = core::QuickSaver::saveTo(img, target);
+    QCOMPARE(saved, target);
+    QCOMPARE(QImage(target).size(), img.size());   // 已覆盖(尺寸变化)
+    QVERIFY(!QFile::exists(QDir(tmp.path())
+                               .absoluteFilePath(QStringLiteral("photo (1).png"))));
 }
 
 QTEST_MAIN(QuickSaverTest)

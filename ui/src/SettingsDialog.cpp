@@ -448,6 +448,48 @@ QWidget* SettingsDialog::buildGeneralPage() {
         m_safeAll->setChecked(true);
     }
 
+    // ---- A5 文件操作:删除策略 + 覆盖前确认 ----
+    m_deleteTrash = new QRadioButton(QStringLiteral("删除到回收站（可还原）"), page);
+    m_deleteTrash->setObjectName(QStringLiteral("deleteTrash"));
+    m_deletePermanent = new QRadioButton(QStringLiteral("永久删除（不可恢复）"), page);
+    m_deletePermanent->setObjectName(QStringLiteral("deletePermanent"));
+    auto* delGroup = new QButtonGroup(page);
+    delGroup->addButton(m_deleteTrash);
+    delGroup->addButton(m_deletePermanent);
+    {
+        QSignalBlocker bt(m_deleteTrash);
+        QSignalBlocker bp(m_deletePermanent);
+        const bool permanent = cfg
+            && cfg->get(QStringLiteral("ui/general/deleteMode"),
+                        QStringLiteral("trash")).toString()
+                   == QLatin1String("permanent");
+        m_deletePermanent->setChecked(permanent);
+        m_deleteTrash->setChecked(!permanent);
+    }
+    connect(m_deleteTrash, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
+    });
+    connect(m_deletePermanent, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
+    });
+
+    m_confirmOverwrite = new QCheckBox(
+        QStringLiteral("覆盖前确认（快速另存为命中同名文件时询问）"), page);
+    m_confirmOverwrite->setObjectName(QStringLiteral("confirmOverwrite"));
+    {
+        QSignalBlocker b(m_confirmOverwrite);
+        m_confirmOverwrite->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/general/confirmOverwrite"), true).toBool());
+    }
+    connect(m_confirmOverwrite, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/confirmOverwrite"), on);
+    });
+
     // ---- P25 启动 ----
     m_restoreSession = new QCheckBox(QStringLiteral("启动时恢复上次会话"), page);
     m_restoreSession->setObjectName(QStringLiteral("restoreSession"));
@@ -543,6 +585,11 @@ QWidget* SettingsDialog::buildGeneralPage() {
     lay->addWidget(new QLabel(QStringLiteral("安全另存策略"), page));
     lay->addWidget(m_safeAll);
     lay->addWidget(m_safeKeep);
+    lay->addSpacing(10);
+    lay->addWidget(new QLabel(QStringLiteral("文件操作"), page));
+    lay->addWidget(m_deleteTrash);
+    lay->addWidget(m_deletePermanent);
+    lay->addWidget(m_confirmOverwrite);
     lay->addStretch(1);
     return page;
 }

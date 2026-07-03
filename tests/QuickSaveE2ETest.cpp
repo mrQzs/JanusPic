@@ -15,8 +15,10 @@
 #include <QDir>
 #include <QImage>
 #include <QMenu>
+#include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using namespace janus;
 
@@ -63,6 +65,7 @@ private slots:
     void savesPngNextToOriginalWithConflictSuffix();
     void savesJpgWithExtension();
     void customOutputDirFromConfig();
+    void overwriteConfirmOffersThreeChoices();   // A5:覆盖/保留两者/取消
 };
 
 void QuickSaveE2ETest::menuDisabledUntilDocumentOpen() {
@@ -95,6 +98,8 @@ void QuickSaveE2ETest::savesPngNextToOriginalWithConflictSuffix() {
 
     resetTestSettings(QStringLiteral("QuickSavePng"));
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("QuickSavePng"));
+    // A5 覆盖前确认关闭:本用例锁定 P10「静默让位」契约;确认框走独立用例。
+    cfg.set(QStringLiteral("ui/general/confirmOverwrite"), false);
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
 
@@ -179,6 +184,68 @@ void QuickSaveE2ETest::customOutputDirFromConfig() {
     const QString expect = QDir(out.path()).absoluteFilePath(QStringLiteral("img.webp"));
     QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(expect), 5000);
     QCOMPARE(QImage(expect).size(), QSize(64, 48));
+}
+
+// A5 覆盖前确认(默认开):目标同名已存在时弹三选框。依次驱动
+// 「保留两者」(生成 (1) 副本)与「覆盖」(重写目标,不再新增副本)。
+void QuickSaveE2ETest::overwriteConfirmOffersThreeChoices() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString p = writeImage(dir, QStringLiteral("img.png"), 64, 48,
+                                 QColor(10, 200, 90));
+
+    resetTestSettings(QStringLiteral("QuickSaveOverwrite"));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("QuickSaveOverwrite"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    ctx.navigator()->setCurrent(p);
+    QVERIFY(ctx.document()->open(p));
+    QMenu* qs = findQuickSaveMenu(&window);
+    QVERIFY(qs);
+    QTRY_VERIFY_WITH_TIMEOUT(qs->menuAction()->isEnabled(), 5000);
+    QAction* png = findFormatAction(qs, QStringLiteral("PNG"));
+    QVERIFY(png);
+
+    // 弹框驱动器:等 quickSaveOverwriteBox 出现,按文本点按钮。
+    const auto driveBox = [&window](const QString& buttonText) {
+        auto* driver = new QTimer(&window);
+        driver->setInterval(50);
+        QObject::connect(driver, &QTimer::timeout, driver,
+                         [driver, buttonText] {
+            QWidget* m = QApplication::activeModalWidget();
+            if (!m || m->objectName() != QStringLiteral("quickSaveOverwriteBox"))
+                return;
+            const auto buttons = m->findChildren<QPushButton*>();
+            for (QPushButton* b : buttons) {
+                if (b->text() == buttonText) {
+                    b->click();
+                    driver->stop();
+                    driver->deleteLater();
+                    return;
+                }
+            }
+        });
+        driver->start();
+    };
+
+    // 第一次:img.png(源自身)已存在 → 选「保留两者」→ 让位 img (1).png。
+    driveBox(QStringLiteral("保留两者"));
+    png->trigger();
+    const QString copy1 = dir.absoluteFilePath(QStringLiteral("img (1).png"));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(copy1), 5000);
+
+    // 第二次:选「覆盖」→ 重写 img.png,不得出现 img (2).png。
+    driveBox(QStringLiteral("覆盖"));
+    png->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(QApplication::activeModalWidget() == nullptr, 5000);
+    QVERIFY(!QFile::exists(dir.absoluteFilePath(QStringLiteral("img (2).png"))));
+    QCOMPARE(QImage(p).pixelColor(5, 5), QColor(10, 200, 90));   // 覆盖后内容仍为当前图
 }
 
 QTEST_MAIN(QuickSaveE2ETest)

@@ -73,6 +73,9 @@ private:
     // 常规/文件操作页(供 Task 5 restoreDefaults 复用)
     QRadioButton* m_safeAll   = nullptr;
     QRadioButton* m_safeKeep  = nullptr;
+    QRadioButton* m_deleteTrash     = nullptr;   // A5:删除到回收站(默认)
+    QRadioButton* m_deletePermanent = nullptr;   // A5:永久删除
+    QCheckBox*    m_confirmOverwrite = nullptr;  // A5:覆盖前确认
 
     // P25 扩容成员
     QRadioButton* m_themeAuto = nullptr;

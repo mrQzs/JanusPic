@@ -42,13 +42,17 @@ QString QuickSaver::save(const QImage& image,
                          const QString& baseName,
                          const QString& suffix) {
     if (image.isNull() || !QDir(dirPath).exists()) return {};
+    return saveTo(image, resolveOutputPath(dirPath, baseName, suffix));
+}
 
-    const QString path = resolveOutputPath(dirPath, baseName, suffix);
-    QImageWriter writer(path, writerFormat(suffix));
+QString QuickSaver::saveTo(const QImage& image, const QString& absolutePath) {
+    if (image.isNull() || absolutePath.isEmpty()) return {};
+    const QString suffix = QFileInfo(absolutePath).suffix();
+    QImageWriter writer(absolutePath, writerFormat(suffix));
     const int quality = qualityFor(writerFormat(suffix));
     if (quality >= 0) writer.setQuality(quality);
     if (!writer.write(image)) return {};
-    return path;
+    return absolutePath;
 }
 
 }  // namespace janus::core

@@ -246,6 +246,12 @@ target_link_libraries(tSlideshowRequestE2E PRIVATE
     Qt6::Widgets Qt6::Test)
 add_test(NAME SlideshowRequestE2E COMMAND tSlideshowRequestE2E)
 
+# A5 删除管线:永久删除路径的导航跳邻/清空回欢迎屏/无文档禁用。
+add_executable(tDeletePipelineE2E DeletePipelineE2ETest.cpp)
+target_link_libraries(tDeletePipelineE2E PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME DeletePipelineE2E COMMAND tDeletePipelineE2E)
+
 # 主界面集成:定制状态栏装入 + 缩放% 接线(链 janus-ui,经 objectName/子标签断言)。
 add_executable(tMainWindowStatusBar MainWindowStatusBarTest.cpp)
 target_link_libraries(tMainWindowStatusBar PRIVATE

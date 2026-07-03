@@ -24,6 +24,10 @@ public:
                         const QString& dirPath,
                         const QString& baseName,
                         const QString& suffix);
+
+    // A5 覆盖前确认的「覆盖」分支:直接写指定绝对路径(存在即覆盖),
+    // 格式与质量参数按后缀同 save()。成功返回该路径,失败返回空串。
+    static QString saveTo(const QImage& image, const QString& absolutePath);
 };
 
 }  // namespace janus::core

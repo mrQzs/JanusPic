@@ -61,6 +61,7 @@
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -90,6 +91,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QPointer>
@@ -827,6 +829,14 @@ void MainWindow::buildMenus() {
     m_printAct->setStatusTip(
         QStringLiteral("打印当前图片（适配页面，原生预览可选纸张/方向/边距/份数）"));
     connect(m_printAct, &QAction::triggered, this, &MainWindow::onPrint);
+
+    // A5:删除当前图。回收站/永久按 ui/general/deleteMode,删除后跳最近邻。
+    m_deleteAct = m_fileMenu->addAction(QStringLiteral("删除(&T)"));
+    m_deleteAct->setShortcut(QKeySequence::Delete);
+    m_deleteAct->setEnabled(false);
+    m_deleteAct->setStatusTip(
+        QStringLiteral("删除当前图片（回收站或永久删除，可在设置▸常规配置）"));
+    connect(m_deleteAct, &QAction::triggered, this, &MainWindow::onDeleteCurrent);
 
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
@@ -2016,13 +2026,82 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
         if (!custom.isEmpty() && QDir(custom).exists()) dirPath = custom;   // 失效则回退同目录
     }
 
-    const QString saved = core::QuickSaver::save(img, dirPath, fi.completeBaseName(), suffix);
+    // A5 覆盖前确认:目标同名已存在且开关开(默认)→ 三选(覆盖/保留两者/
+    // 取消);关闭开关或无同名 → 维持 P10 契约(自动让位,永不覆盖)。
+    const QString target = QDir(dirPath).absoluteFilePath(
+        fi.completeBaseName() + QLatin1Char('.') + suffix);
+    const bool confirmOverwrite = !cfg
+        || cfg->get(QStringLiteral("ui/general/confirmOverwrite"), true).toBool();
+    QString saved;
+    bool cancelled = false;
+    if (QFileInfo::exists(target) && confirmOverwrite) {
+        QMessageBox box(QMessageBox::Question, QStringLiteral("目标已存在"),
+                        QStringLiteral("「%1」已存在。\n覆盖它,还是保留两者(自动编号)?")
+                            .arg(QFileInfo(target).fileName()),
+                        QMessageBox::NoButton, this);
+        box.setObjectName(QStringLiteral("quickSaveOverwriteBox"));
+        auto* overwriteBtn = box.addButton(QStringLiteral("覆盖"),
+                                           QMessageBox::AcceptRole);
+        auto* keepBothBtn  = box.addButton(QStringLiteral("保留两者"),
+                                           QMessageBox::ActionRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(keepBothBtn);
+        box.exec();
+        if (box.clickedButton() == overwriteBtn)
+            saved = core::QuickSaver::saveTo(img, target);
+        else if (box.clickedButton() == keepBothBtn)
+            saved = core::QuickSaver::save(img, dirPath, fi.completeBaseName(), suffix);
+        else
+            cancelled = true;
+    } else {
+        saved = core::QuickSaver::save(img, dirPath, fi.completeBaseName(), suffix);
+    }
+    if (cancelled) return;
     if (!saved.isEmpty())
         statusBar()->showMessage(
             QStringLiteral("已快速另存: %1").arg(QDir::toNativeSeparators(saved)), 4000);
     else
         QMessageBox::warning(this, QStringLiteral("保存失败"),
                              QStringLiteral("无法写入目录：%1").arg(dirPath));
+}
+
+// A5:删除当前图。回收站(默认,可还原)或永久删除按 ui/general/deleteMode;
+// 先关文档释放句柄与缓存,删除后 navigator refresh 取最近邻续看,
+// 目录已空则停在欢迎屏。失败则重开原图并提示。
+void MainWindow::onDeleteCurrent() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    const QString path = doc->currentPath();
+    if (path.isEmpty() || !QFileInfo::exists(path)) return;
+
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const bool permanent = cfg
+        && cfg->get(QStringLiteral("ui/general/deleteMode"),
+                    QStringLiteral("trash")).toString()
+               == QLatin1String("permanent");
+
+    doc->close();            // 释放解码器/动画对文件的占用(Windows 删除前提)
+    doc->invalidate(path);   // 缓存帧一并作废
+    const bool ok = permanent ? QFile::remove(path)
+                              : QFile::moveToTrash(path);
+    if (!ok) {
+        QMessageBox::warning(this, QStringLiteral("删除失败"),
+                             QStringLiteral("无法删除：%1")
+                                 .arg(QDir::toNativeSeparators(path)));
+        openPath(path);   // 文件仍在:恢复显示
+        return;
+    }
+    statusBar()->showMessage(
+        permanent ? QStringLiteral("已永久删除: %1").arg(QFileInfo(path).fileName())
+                  : QStringLiteral("已移入回收站: %1").arg(QFileInfo(path).fileName()),
+        4000);
+    if (nav) {
+        nav->refresh();   // 重扫目录,游标取最近邻(IDirectoryNavigator 契约)
+        const QString next = nav->currentPath();
+        if (!next.isEmpty()) openPath(next);
+        // 目录已无图:保持关闭态(kDocumentClosed 已切欢迎屏)
+    }
 }
 
 void MainWindow::wireBusSubscriptions() {
@@ -2214,6 +2293,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)    m_safeSaveAct->setEnabled(true);
         if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(true);
         if (m_printAct)       m_printAct->setEnabled(true);
+        if (m_deleteAct)      m_deleteAct->setEnabled(true);
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -2250,6 +2330,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
+        if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2268,6 +2349,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
+        if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2290,6 +2372,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
+        if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);

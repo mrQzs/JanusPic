@@ -97,6 +97,31 @@ private slots:
                  QStringLiteral("all"));
     }
 
+    void deleteModeAndOverwriteWriteConfig() {   // A5:删除策略+覆盖确认
+        m_cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
+        m_cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);   // 复位
+        SettingsDialog dlg(m_ctx);
+        auto* gp = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
+        QVERIFY(gp);
+        auto* permanent = gp->findChild<QRadioButton*>(QStringLiteral("deletePermanent"));
+        auto* trash = gp->findChild<QRadioButton*>(QStringLiteral("deleteTrash"));
+        QVERIFY(permanent); QVERIFY(trash);
+        QVERIFY(trash->isChecked());   // 默认回收站
+        permanent->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/deleteMode")).toString(),
+                 QStringLiteral("permanent"));
+        trash->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/deleteMode")).toString(),
+                 QStringLiteral("trash"));
+
+        auto* confirm = gp->findChild<QCheckBox*>(QStringLiteral("confirmOverwrite"));
+        QVERIFY(confirm);
+        QVERIFY(confirm->isChecked());   // 默认开
+        confirm->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/confirmOverwrite"),
+                                      true).toBool(), false);
+    }
+
     void singleInstanceTogglesConfig() {   // A3:单实例开关写 ui/general/singleInstance
         m_cfg->set(QStringLiteral("ui/general/singleInstance"), true);   // 用例开头复位
         SettingsDialog dlg(m_ctx);
