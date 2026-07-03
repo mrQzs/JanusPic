@@ -9,7 +9,9 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IFavoritesService.h"
 #include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
 
 #include "FavoritesStore.h"
 
@@ -169,6 +171,24 @@ void FavoritesPluginUiTest::pluginTogglesAndPanelOpens() {
     slideshowBtn->click();
     QTRY_COMPARE_WITH_TIMEOUT(requested, 1, 3000);
     QCOMPARE(requestedPaths, QStringList{a});
+
+    // B1 IFavoritesService:插件已注册服务,contains/allPaths 与库一致;
+    // 经服务 toggle 落库并广播 favorites.changed。
+    auto* svc = ctx.services()->get<plugin::IFavoritesService>();
+    QVERIFY2(svc, "favorites 插件应注册 IFavoritesService");
+    QVERIFY(svc->contains(a));
+    QVERIFY(!svc->contains(b));
+    QCOMPARE(svc->allPaths(), QStringList{a});
+    const int changedBefore = changedCount;
+    QVERIFY(svc->toggle(b));                    // 收藏 b
+    QCOMPARE(changedCount, changedBefore + 1);  // 服务路径同样广播
+    QCOMPARE(lastChange.value(QStringLiteral("path")).toString(), b);
+    QCOMPARE(lastChange.value(QStringLiteral("favorited")).toBool(), true);
+    {
+        FavoritesStore check(dbPath);
+        QVERIFY(check.contains(b));
+    }
+    QVERIFY(!svc->toggle(b));                   // 取消收藏 b,恢复现场
 }
 
 int main(int argc, char** argv) {

@@ -1,6 +1,7 @@
 #include "ThumbnailGridView.h"
 
 #include "BrowseModel.h"
+#include "IconRepository.h"
 #include "ThumbnailLoader.h"
 
 #include <QKeyEvent>
@@ -56,6 +57,12 @@ void ThumbnailGridView::setModel(BrowseModel* model) {
     if (m_model)
         connect(m_model, &BrowseModel::reset, this, &ThumbnailGridView::rebuildFromModel);
     rebuildFromModel();
+}
+
+void ThumbnailGridView::setStarredPaths(const QSet<QString>& paths) {
+    if (m_starred == paths) return;
+    m_starred = paths;
+    viewport()->update();
 }
 
 void ThumbnailGridView::setCellSize(int px) {
@@ -181,6 +188,28 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
                     p.setPen(raw ? QColor(0xe0, 0x45, 0x7b) : QColor(0x19, 0xb3, 0xc4));
                     p.drawText(badge, Qt::AlignCenter, tag);
                     p.setBrush(Qt::NoBrush);
+                }
+                // B1 star 收藏角标(设计 badge star):右上角实心星,
+                // 底板压暗保证任意图上可读。尺寸随字高派生(自适应铁律)。
+                if (!e.isFolder && m_starred.contains(e.path)) {
+                    const int starPx = p.fontMetrics().height() + 2;
+                    if (m_starBadge.isNull()
+                        || m_starBadge.deviceIndependentSize().toSize().width()
+                               != starPx) {
+                        m_starBadge = IconRepository::pixmap(
+                            QStringLiteral("favorite-on"),
+                            QColor(0xf6, 0xb7, 0x3c), starPx);
+                    }
+                    const int pad = 4;
+                    const QRect plate(thumbRect.right() - 7 - starPx - pad * 2 + 1,
+                                      thumbRect.top() + 7,
+                                      starPx + pad * 2, starPx + pad * 2);
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(QColor(16, 19, 26, 170));
+                    p.drawEllipse(plate);
+                    p.setBrush(Qt::NoBrush);
+                    p.drawPixmap(plate.left() + pad, plate.top() + pad,
+                                 m_starBadge);
                 }
                 // 名称:+4 为名称区顶部内边距。
                 p.setPen(text);

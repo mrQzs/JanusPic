@@ -3,6 +3,7 @@
 #include "BreadcrumbBar.h"
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
+#include "CullStore.h"
 #include "FileInfoPanel.h"
 #include "FolderTreePanel.h"
 #include "ThumbnailGridView.h"
@@ -13,6 +14,7 @@
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
 #include "janus/core/ThemeTokens.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IFavoritesService.h"   // B1:star 收藏角标数据源
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/plugin/ThemeTypes.h"
@@ -47,6 +49,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <memory>
 
 namespace janus::ui {
 
@@ -85,8 +88,13 @@ struct FileBrowserWindow::Impl {
     // 所有激活入口(网格/详情双击、信息面板打开/编辑、文件菜单/角落快捷)统一经此,
     // 以确保文件夹守卫不被绕过。
     std::function<void(const QString&)> activate;
+    // B1:重建收藏星集注入网格(模型 reset / favorites.changed 共用)。
+    std::function<void()> refreshStars;
+    // B1b:信息面板评分星的存储(compareCull 键,与对比选片互通)。
+    std::unique_ptr<CullStore> cull;
 
     janus::plugin::IEventBus::SubscriptionId themeSub = 0;
+    janus::plugin::IEventBus::SubscriptionId favSub   = 0;
 };
 
 namespace {
@@ -160,6 +168,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->crumbs = new BreadcrumbBar;
     d->tree   = new FolderTreePanel;
     d->info   = new FileInfoPanel;
+    // B1b:信息面板评分星写 CullStore(compareCull 键,与对比选片互通)。
+    d->cull = std::make_unique<CullStore>(ctx ? ctx->config() : nullptr);
+    d->info->setCullStore(d->cull.get());
 
     // ── 共享激活处理(在任何引用它的入口被触发前赋值即可) ──
     d->activate = [this](const QString& activatedPath) {
@@ -574,6 +585,36 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             });
     }
 
+    // ── B1 star 收藏角标:经 IFavoritesService 建收藏集注入网格;
+    //    模型重建与收藏变化(favorites.changed,可能来自任意线程)时
+    //    重注;favorites 插件未装载 → 空集,优雅无星 ──
+    d->refreshStars = [this] {
+        QSet<QString> stars;
+        if (auto* svc = (d->ctx && d->ctx->services())
+                            ? d->ctx->services()
+                                  ->get<janus::plugin::IFavoritesService>()
+                            : nullptr) {
+            const QStringList all = svc->allPaths();
+            stars = QSet<QString>(all.begin(), all.end());
+        }
+        if (d->grid) d->grid->setStarredPaths(stars);
+    };
+    connect(d->model, &BrowseModel::reset, this, [this] { d->refreshStars(); });
+    if (auto* bus = ctx ? ctx->eventBus() : nullptr) {
+        QPointer<FileBrowserWindow> self(this);
+        d->favSub = bus->subscribe(
+            QStringLiteral("favorites.changed"),
+            [self](const QVariantMap&) {
+                if (!self) return;
+                QMetaObject::invokeMethod(
+                    self.data(),
+                    [self] {
+                        if (self && self->d->refreshStars) self->d->refreshStars();
+                    },
+                    Qt::QueuedConnection);
+            });
+    }
+
     setWindowTitle(tr("文件浏览"));
     resize(1200, 760);
 }
@@ -583,6 +624,8 @@ FileBrowserWindow::~FileBrowserWindow() {
         if (auto* bus = d->ctx->eventBus()) {
             if (d->themeSub != 0)
                 bus->unsubscribe(d->themeSub);
+            if (d->favSub != 0)
+                bus->unsubscribe(d->favSub);
         }
     }
 }

@@ -1,5 +1,6 @@
 #include "FileInfoPanel.h"
 #include "BrowseModel.h"
+#include "CullStore.h"
 
 #include <QtTest/QtTest>
 #include <QDir>
@@ -60,6 +61,52 @@ private slots:
         auto* prev = panel.findChild<QLabel*>(QStringLiteral("infoPreview"));
         QVERIFY(prev);
         QVERIFY(!prev->pixmap().isNull());
+    }
+
+    // B1b 评分星:点第 3 星写 CullStore=3;再点同星归零;重开条目回显;
+    // 未注入 store 时评分行不出现。
+    void starsWriteCullStoreAndToggleZero() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const auto e = imageEntry(QDir(tmp.path()).filePath("r.png"), 16, 16);
+
+        janus::ui::CullStore cull(nullptr);   // 纯内存,不持久
+        FileInfoPanel panel;
+        panel.setCullStore(&cull);
+        panel.showEntry(e);
+
+        auto* row = panel.findChild<QWidget*>(QStringLiteral("infoStarsRow"));
+        QVERIFY(row);
+        auto* star3 = row->findChild<QPushButton*>(QStringLiteral("infoStar3"));
+        QVERIFY(star3);
+        star3->click();
+        QCOMPARE(cull.record(e.path).rating, 3);
+
+        // 重绘后第 1-3 星实心,第 4 星空心。
+        auto* s1 = row->findChild<QPushButton*>(QStringLiteral("infoStar1"));
+        auto* s4 = row->findChild<QPushButton*>(QStringLiteral("infoStar4"));
+        QVERIFY(s1); QVERIFY(s4);
+        QCOMPARE(s1->text(), QStringLiteral("★"));
+        QCOMPARE(s4->text(), QStringLiteral("☆"));
+
+        // 点同星归零。
+        row->findChild<QPushButton*>(QStringLiteral("infoStar3"))->click();
+        QCOMPARE(cull.record(e.path).rating, 0);
+
+        // 预置评分,重开条目回显。
+        cull.setRating(e.path, 5);
+        panel.showEntry(e);
+        auto* row2 = panel.findChild<QWidget*>(QStringLiteral("infoStarsRow"));
+        QVERIFY(row2);
+        QCOMPARE(row2->findChild<QPushButton*>(QStringLiteral("infoStar5"))->text(),
+                 QStringLiteral("★"));
+    }
+
+    void starsRowAbsentWithoutStore() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const auto e = imageEntry(QDir(tmp.path()).filePath("n.png"), 16, 16);
+        FileInfoPanel panel;   // 未注入 CullStore
+        panel.showEntry(e);
+        QVERIFY(!panel.findChild<QWidget*>(QStringLiteral("infoStarsRow")));
     }
 };
 

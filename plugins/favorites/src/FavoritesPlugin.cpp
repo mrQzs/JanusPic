@@ -6,7 +6,9 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IFavoritesService.h"
 #include "janus/plugin/IPlugin.h"
+#include "janus/plugin/ServiceLocator.h"
 
 #include <QApplication>
 #include <QMainWindow>
@@ -33,6 +35,37 @@ QWidget* mainWindowParent() {
     return nullptr;
 }
 
+// B1:IFavoritesService 实现——包装插件私有 FavoritesStore,宿主侧 UI
+// (浏览器星标/幻灯片收藏)经 ServiceLocator 查询与切换;toggle 负责
+// 广播 favorites.changed,与命令路径 onToggle 的语义一致。
+class FavoritesService final : public janus::plugin::IFavoritesService {
+public:
+    FavoritesService(FavoritesStore* store, janus::core::ICoreContext* ctx)
+        : m_store(store), m_ctx(ctx) {}
+
+    bool contains(const QString& filePath) const override {
+        return m_store && m_store->contains(filePath);
+    }
+    bool toggle(const QString& filePath) override {
+        if (!m_store || filePath.isEmpty()) return false;
+        const bool favorited = m_store->toggle(filePath);
+        if (auto* bus = m_ctx ? m_ctx->eventBus() : nullptr) {
+            QVariantMap payload;
+            payload.insert(QStringLiteral("path"), filePath);
+            payload.insert(QStringLiteral("favorited"), favorited);
+            bus->publish(QString::fromLatin1(kChangedTopic), payload);
+        }
+        return favorited;
+    }
+    QStringList allPaths() const override {
+        return m_store ? m_store->allPaths() : QStringList{};
+    }
+
+private:
+    FavoritesStore*            m_store = nullptr;   // 插件拥有,生命周期同步
+    janus::core::ICoreContext* m_ctx   = nullptr;
+};
+
 class FavoritesPlugin final : public janus::plugin::IPlugin {
 public:
     janus::plugin::PluginMetadata metadata() const override {
@@ -57,6 +90,8 @@ public:
         m_store = std::make_unique<FavoritesStore>(dbPath());
         if (!m_store->isValid()) return false;
 
+        m_service = std::make_unique<FavoritesService>(m_store.get(), m_ctx);
+
         janus::plugin::Command toggle;
         toggle.id       = QString::fromLatin1(kToggleCommandId);
         toggle.title    = QStringLiteral("收藏/取消收藏(&F)");
@@ -72,6 +107,14 @@ public:
         panel.shortcut = QStringLiteral("Ctrl+Shift+B");
         panel.trigger  = [this]() { onPanel(); };
         if (!m_ctx->commands()->registerCommand(panel)) return false;
+
+        // B1:注册收藏查询服务(IResizeService 同模式),宿主 UI 跨层取用;
+        // 服务同时是插件内 toggle 的单一实现(落库+广播)。放在全部命令
+        // 注册成功之后:任何前序失败路径不会给 ServiceLocator 留悬空指针
+        // (PluginManager 对 initialize 失败不调 shutdown,Codex 审核中级项)。
+        if (m_ctx->services())
+            m_ctx->services()->registerService<janus::plugin::IFavoritesService>(
+                m_service.get());
         return true;
     }
 
@@ -80,8 +123,15 @@ public:
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kToggleCommandId));
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kPanelCommandId));
         }
+        if (m_ctx && m_ctx->services())
+            m_ctx->services()->unregisterService<janus::plugin::IFavoritesService>();
+        // 服务已注销:广播一次变化,让已开的浏览器窗口重查(得到空集)
+        // 清掉残留星标(Codex 审核中级项)。
+        if (m_ctx && m_ctx->eventBus())
+            m_ctx->eventBus()->publish(QString::fromLatin1(kChangedTopic));
         if (m_dialog) m_dialog->deleteLater();
         m_dialog = nullptr;
+        m_service.reset();
         m_store.reset();
         m_ctx = nullptr;
     }
@@ -99,17 +149,11 @@ private:
 
     void onToggle() {
         auto* doc = m_ctx ? m_ctx->document() : nullptr;
-        if (!doc || !doc->isOpen() || !m_store) return;
+        if (!doc || !doc->isOpen() || !m_service) return;
         const QString path = doc->currentPath();
         if (path.isEmpty()) return;
 
-        const bool favorited = m_store->toggle(path);
-        if (auto* bus = m_ctx->eventBus()) {
-            QVariantMap payload;
-            payload.insert(QStringLiteral("path"), path);
-            payload.insert(QStringLiteral("favorited"), favorited);
-            bus->publish(QString::fromLatin1(kChangedTopic), payload);
-        }
+        m_service->toggle(path);   // 落库 + 广播 favorites.changed(单一来源)
         if (m_dialog) m_dialog->reload();
     }
 
@@ -125,9 +169,10 @@ private:
         m_dialog->activateWindow();
     }
 
-    janus::core::ICoreContext*      m_ctx = nullptr;
-    std::unique_ptr<FavoritesStore> m_store;
-    QPointer<FavoritesDialog>       m_dialog;
+    janus::core::ICoreContext*        m_ctx = nullptr;
+    std::unique_ptr<FavoritesStore>   m_store;
+    std::unique_ptr<FavoritesService> m_service;   // B1:注册进 ServiceLocator
+    QPointer<FavoritesDialog>         m_dialog;
 };
 
 }  // namespace

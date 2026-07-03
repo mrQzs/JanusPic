@@ -5,6 +5,8 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IFavoritesService.h"
+#include "janus/plugin/ServiceLocator.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
@@ -206,6 +208,69 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(left->text().contains(QStringLiteral("1 张图片")), 5000);
         m_cfg->set(QStringLiteral("ui/general/deleteMode"),
                    QStringLiteral("trash"));   // 复位,防串号后续用例
+    }
+
+    // B1 star 角标联动:注册假 IFavoritesService → 模型就绪后网格收到
+    // 收藏集;favorites.changed 事件 → 重查服务刷新;注销后重扫无星。
+    void starBadgeFollowsServiceAndEvents() {
+        struct FakeFavorites final : janus::plugin::IFavoritesService {
+            QStringList paths;
+            bool contains(const QString& p) const override { return paths.contains(p); }
+            bool toggle(const QString& p) override {
+                if (paths.removeAll(p) > 0) return false;
+                paths << p;
+                return true;
+            }
+            QStringList allPaths() const override { return paths; }
+        };
+
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        const QString s0 = d.filePath(QStringLiteral("s0.png"));
+        const QString s1 = d.filePath(QStringLiteral("s1.png"));
+        writePng(s0, 20, 20);
+        writePng(s1, 20, 20);
+
+        FakeFavorites fake;
+        fake.paths << s0;
+        m_ctx->services()->registerService<janus::plugin::IFavoritesService>(&fake);
+
+        {
+            FileBrowserWindow window(m_ctx);
+            window.resize(1000, 700);
+            window.setDirectory(tmp.path());
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto* grid = window.findChild<ThumbnailGridView*>();
+            QVERIFY(grid);
+            QTRY_VERIFY(grid->contentHeight() > 0);
+            QTRY_VERIFY(grid->isStarredForTest(s0));   // 模型就绪即注入
+            QVERIFY(!grid->isStarredForTest(s1));
+
+            fake.toggle(s1);   // 服务侧变化 + 广播 → 浏览器重查刷新
+            m_ctx->eventBus()->publish(QStringLiteral("favorites.changed"),
+                                       {{QStringLiteral("path"), s1},
+                                        {QStringLiteral("favorited"), true}});
+            QTRY_VERIFY(grid->isStarredForTest(s1));
+
+            // 插件卸载语义:注销服务 + 补发一次变化广播 → 既有窗口清星
+            // (FavoritesPlugin::shutdown 同序,Codex 审核中级项回归)。
+            m_ctx->services()->unregisterService<janus::plugin::IFavoritesService>();
+            m_ctx->eventBus()->publish(QStringLiteral("favorites.changed"));
+            QTRY_VERIFY(!grid->isStarredForTest(s0));
+            QTRY_VERIFY(!grid->isStarredForTest(s1));
+        }
+
+        // 服务缺席:新窗口优雅无星。
+        FileBrowserWindow bare(m_ctx);
+        bare.resize(1000, 700);
+        bare.setDirectory(tmp.path());
+        bare.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bare));
+        auto* grid2 = bare.findChild<ThumbnailGridView*>();
+        QVERIFY(grid2);
+        QTRY_VERIFY(grid2->contentHeight() > 0);
+        QVERIFY(!grid2->isStarredForTest(s0));
     }
 
     // 设计补齐:状态栏磁盘剩余/新建文件夹钮/搜索占位随目录。

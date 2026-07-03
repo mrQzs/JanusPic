@@ -4,6 +4,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
 class QFrame;
 class QLabel;
 class QPushButton;
@@ -11,7 +13,8 @@ class QSlider;
 class QTimer;
 class QVariantAnimation;
 
-namespace janus::core { class IImageSourceRegistry; }
+namespace janus::core   { class IImageSourceRegistry; }
+namespace janus::plugin { class IFavoritesService; }
 
 namespace janus::ui {
 
@@ -40,6 +43,15 @@ public:
                     QWidget* parent = nullptr);
 
     SlideshowController* controllerForTest() const { return m_ctrl; }
+
+    // D9 放映中收藏:MainWindow 起窗后注入供应器,每次使用现查
+    // ServiceLocator——favorites 插件运行时卸载后自然降级为隐藏,
+    // 不持裸指针(悬空风险)。供应器返回 nullptr → 顶栏 ★ 按钮隐藏。
+    using FavoritesProvider = std::function<janus::plugin::IFavoritesService*()>;
+    void setFavoritesProvider(FavoritesProvider provider);
+    // 收藏态外部变化(favorites.changed / 插件装卸)时由 MainWindow 转调,
+    // 立即重查供应器刷新 ★ 显隐与状态。
+    void refreshFavoritesState() { refreshFavoriteButton(); }
 
 signals:
     void closing(const janus::ui::SlideshowSettings& settings);   // 关闭回传持久化
@@ -83,6 +95,9 @@ private:
     QLabel*  m_nameLabel = nullptr;
     QLabel*  m_exifLabel = nullptr;
     QLabel*  m_counterLabel = nullptr;
+    QPushButton* m_favBtn = nullptr;              // D9 ★ 收藏
+    FavoritesProvider m_favoritesProvider;        // 注入,用时现查(可空)
+    void refreshFavoriteButton();                 // 随换片/切换刷新 ★ 态
 
     // 底部控制条
     QWidget* m_controls = nullptr;

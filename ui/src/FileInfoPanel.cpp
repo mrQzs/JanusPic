@@ -1,5 +1,6 @@
 #include "FileInfoPanel.h"
 
+#include "CullStore.h"
 #include "janus/core/ImageMetadata.h"
 
 #include <QFileInfo>
@@ -99,6 +100,19 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     addRow(QStringLiteral("大小"), humanSize(e.bytes));
     addRow(QStringLiteral("修改"), e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm")));
 
+    // B1b 评分星:写 CullStore(与对比选片同存储互通);点同星归零。
+    if (m_cull && !e.isFolder) {
+        m_cull->reload();   // 换条目时拉别窗口新写,显示保持新鲜
+        m_body->addWidget(sectionTitle(QStringLiteral("评分"), this));
+        auto* stars = new QWidget(this);
+        stars->setObjectName(QStringLiteral("infoStarsRow"));
+        auto* sh = new QHBoxLayout(stars);
+        sh->setContentsMargins(0, 0, 0, 0);
+        sh->setSpacing(2);
+        rebuildStarsRow(stars, e.path);
+        m_body->addWidget(stars);
+    }
+
     m_body->addWidget(sectionTitle(QStringLiteral("相机"), this));
     const janus::core::ImageMetadata meta = janus::core::readImageMetadata(e.path);
     if (meta.hasExif) {
@@ -124,6 +138,41 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     m_body->addWidget(actions);
 
     m_body->addStretch(1);
+}
+
+// 5 星行:实心 ★(琥珀)= 已达评分,空心 ☆(弱色)= 未达;点第 n 星
+// 设评分 n,再点同星归零。按钮只建一次(点击回调栈上不得销毁 sender),
+// 之后仅刷新文字与配色。字符星随字体缩放,无需图标位图。
+void FileInfoPanel::rebuildStarsRow(QWidget* row, const QString& path) {
+    auto* lay = qobject_cast<QHBoxLayout*>(row->layout());
+    if (!lay || !m_cull) return;
+    if (lay->count() == 0) {
+        for (int i = 1; i <= 5; ++i) {
+            auto* star = new QPushButton(row);
+            star->setObjectName(QStringLiteral("infoStar%1").arg(i));
+            star->setFlat(true);
+            star->setCursor(Qt::PointingHandCursor);
+            star->setFixedWidth(star->fontMetrics().height() + 6);
+            connect(star, &QPushButton::clicked, this, [this, row, path, i] {
+                if (!m_cull) return;
+                const int cur = m_cull->record(path).rating;
+                m_cull->setRating(path, cur == i ? 0 : i);   // 点同星归零
+                rebuildStarsRow(row, path);
+            });
+            lay->addWidget(star);
+        }
+        lay->addStretch(1);
+    }
+    const int rating = m_cull->record(path).rating;
+    for (int i = 1; i <= 5; ++i) {
+        auto* star = row->findChild<QPushButton*>(
+            QStringLiteral("infoStar%1").arg(i));
+        if (!star) continue;
+        star->setText(i <= rating ? QStringLiteral("★") : QStringLiteral("☆"));
+        star->setStyleSheet(i <= rating
+            ? QStringLiteral("color:#f6b73c;border:none;padding:0;")
+            : QStringLiteral("color:#8a8f98;border:none;padding:0;"));
+    }
 }
 
 }  // namespace janus::ui

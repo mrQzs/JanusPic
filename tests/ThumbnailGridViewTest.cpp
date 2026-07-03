@@ -152,6 +152,59 @@ private slots:
         view.setCellSize(60);
         QCOMPARE(view.cellSizeForTest(), 120);   // 下限夹取
     }
+
+    // B1 star 收藏角标:注入收藏集后,收藏单元右上渲出琥珀星,未收藏格无;
+    // 清空集合星移除。
+    void starBadgeRendersForStarredPaths() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        const QString starred = d.filePath(QStringLiteral("a-star.png"));
+        const QString plain   = d.filePath(QStringLiteral("b-plain.png"));
+        writePng(starred, 24, 24);
+        writePng(plain, 24, 24);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(800, 600);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        view.setStarredPaths({starred});
+        QVERIFY(view.isStarredForTest(starred));
+        QVERIFY(!view.isStarredForTest(plain));
+
+        const auto renderShot = [&view] {
+            QImage shot(view.viewport()->size(), QImage::Format_ARGB32);
+            shot.fill(Qt::white);
+            view.viewport()->render(&shot);
+            return shot;
+        };
+        const auto hasAmber = [](const QImage& shot, const QRect& r) {
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    if (!shot.rect().contains(x, y)) continue;
+                    const QColor c = shot.pixelColor(x, y);
+                    if (c.red() > 200 && c.green() > 130 && c.blue() < 110)
+                        return true;
+                }
+            return false;
+        };
+        // 默认 cellSize 168、pad 22、header 34、gap 14:
+        // 格 0 缩略区右上 44px 见方;格 1 同理向右平移一格。
+        const QRect cell0TopRight(22 + 168 - 44, 34 + 2, 44, 44);
+        const QRect cell1TopRight(22 + 168 + 14 + 168 - 44, 34 + 2, 44, 44);
+        const QImage shot = renderShot();
+        QVERIFY(hasAmber(shot, cell0TopRight));    // a-star.png(名称升序第 0 格)
+        QVERIFY(!hasAmber(shot, cell1TopRight));   // b-plain.png 无星
+
+        view.setStarredPaths({});                  // 清空:星移除
+        QVERIFY(!hasAmber(renderShot(), cell0TopRight));
+    }
 };
 
 QTEST_MAIN(ThumbnailGridViewTest)

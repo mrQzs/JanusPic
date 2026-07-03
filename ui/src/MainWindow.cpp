@@ -49,6 +49,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IFavoritesService.h"   // D9:放映窗收藏服务注入
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 
@@ -1847,6 +1848,14 @@ void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
     m_slideshow = new SlideshowWindow(m_ctx->imageSources(), paths,
                                       qBound(0, startIndex, int(paths.size()) - 1),
                                       settings, this);
+    // D9:注入收藏服务供应器——放映窗每次使用现查 ServiceLocator,
+    // favorites 插件运行时装卸随之生效,不持悬空指针。
+    m_slideshow->setFavoritesProvider(
+        [ctx = m_ctx]() -> janus::plugin::IFavoritesService* {
+            return (ctx && ctx->services())
+                ? ctx->services()->get<janus::plugin::IFavoritesService>()
+                : nullptr;
+        });
     m_slideshow->setAttribute(Qt::WA_DeleteOnClose);
     // 关旧开新时旧窗的 destroyed 可能晚于新窗创建才送达:按捕获指针判等,
     // 避免旧窗的清空回调误清新窗指针(Codex 审核中级项)。
@@ -2136,6 +2145,16 @@ void MainWindow::wireBusSubscriptions() {
                        QMetaObject::invokeMethod(self.data(), [self, paths, start] {
                            if (!self) return;
                            self->startSlideshow(paths, start);
+                       }, Qt::QueuedConnection);
+                   });
+
+    // B1/D9:收藏变化(含插件卸载时的清空广播)→ 放映窗 ★ 态即时刷新。
+    bus->subscribe(QStringLiteral("favorites.changed"),
+                   [self](const QVariantMap&) {
+                       if (!self) return;
+                       QMetaObject::invokeMethod(self.data(), [self] {
+                           if (self && self->m_slideshow)
+                               self->m_slideshow->refreshFavoritesState();
                        }, Qt::QueuedConnection);
                    });
 

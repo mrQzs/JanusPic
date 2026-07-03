@@ -3,6 +3,7 @@
 #include <QAbstractScrollArea>
 #include <QHash>
 #include <QPixmap>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -32,6 +33,11 @@ public:
     void    selectByPath(const QString& path);              // 程序化选中 + 发 focusEntryChanged
     void    activateFocused();                              // 发 activated(focusPath)
 
+    // B1:收藏路径集(星角标数据源)。窗口层从 IFavoritesService 建集注入,
+    // favorites.changed 时重注;插件缺席传空集 = 无星。
+    void setStarredPaths(const QSet<QString>& paths);
+    bool isStarredForTest(const QString& path) const { return m_starred.contains(path); }
+
 signals:
     void focusEntryChanged(const QString& path);
     void activated(const QString& path);
@@ -58,6 +64,8 @@ private:
     QString m_focusPath;
 
     QHash<QString, QPixmap> m_cache;
+    QSet<QString> m_starred;      // B1:收藏路径集(星角标)
+    QPixmap       m_starBadge;    // 按 cellSize 缓存的 favorite-on 渲染
 };
 
 }  // namespace janus::ui

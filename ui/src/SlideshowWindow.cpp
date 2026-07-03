@@ -1,8 +1,10 @@
 #include "SlideshowWindow.h"
 
+#include "IconRepository.h"
 #include "SlideshowController.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/ImageMetadata.h"
+#include "janus/plugin/IFavoritesService.h"
 
 #include <QCloseEvent>
 #include <QFileInfo>
@@ -187,8 +189,25 @@ void SlideshowWindow::buildChrome() {
     names->addWidget(m_exifLabel);
     m_counterLabel = new QLabel(m_topBar);
     m_counterLabel->setObjectName(QStringLiteral("ssCounter"));
+    // D9 ★ 收藏:服务注入前隐藏;点击 toggle 当前图并刷新 ★ 态。
+    m_favBtn = new QPushButton(m_topBar);
+    m_favBtn->setObjectName(QStringLiteral("ssFavorite"));
+    m_favBtn->setFlat(true);
+    m_favBtn->setCursor(Qt::PointingHandCursor);
+    m_favBtn->hide();
+    connect(m_favBtn, &QPushButton::clicked, this, [this] {
+        auto* svc = m_favoritesProvider ? m_favoritesProvider() : nullptr;
+        if (!svc || !m_ctrl) { refreshFavoriteButton(); return; }
+        const QString path = m_ctrl->currentPath();
+        if (path.isEmpty()) return;
+        svc->toggle(path);
+        refreshFavoriteButton();
+        showChrome();
+    });
     th->addLayout(names);
     th->addStretch(1);
+    th->addWidget(m_favBtn);
+    th->addSpacing(8);
     th->addWidget(m_counterLabel);
 
     // 底部控制条：刻度进度 + 时间 + 传输键 + 开关组 + 设置/退出。
@@ -398,6 +417,7 @@ void SlideshowWindow::onIndexChanged(int index, const QString& path) {
         m_previous = QImage();
     }
     m_nameLabel->setText(QFileInfo(path).fileName());
+    refreshFavoriteButton();   // D9:★ 态随换片刷新
     updateInfoOverlay(path);
     m_counterLabel->setText(QStringLiteral("%1 / %2")
                                 .arg(index + 1).arg(m_ctrl->count()));
@@ -570,9 +590,43 @@ void SlideshowWindow::keyPressEvent(QKeyEvent* e) {
         case Qt::Key_Left:   m_ctrl->previous();   showChrome(); e->accept(); return;
         case Qt::Key_Right:  m_ctrl->next();       showChrome(); e->accept(); return;
         case Qt::Key_Escape: close();              e->accept(); return;
+        case Qt::Key_F: {    // D9:放映中收藏(与主窗 F 键一致)
+            auto* svc = m_favoritesProvider ? m_favoritesProvider() : nullptr;
+            if (svc && m_ctrl && !m_ctrl->currentPath().isEmpty()) {
+                svc->toggle(m_ctrl->currentPath());
+                refreshFavoriteButton();
+                showChrome();
+            } else {
+                // 服务已注销(插件卸载):顺手隐藏残留 ★(Codex 审核中级项)。
+                refreshFavoriteButton();
+            }
+            e->accept();
+            return;
+        }
         default: break;
     }
     QWidget::keyPressEvent(e);
+}
+
+void SlideshowWindow::setFavoritesProvider(FavoritesProvider provider) {
+    m_favoritesProvider = std::move(provider);
+    refreshFavoriteButton();
+}
+
+void SlideshowWindow::refreshFavoriteButton() {
+    if (!m_favBtn) return;
+    auto* svc = m_favoritesProvider ? m_favoritesProvider() : nullptr;
+    m_favBtn->setVisible(svc != nullptr);   // 服务注销(插件卸载)即隐藏
+    if (!svc || !m_ctrl) return;
+    const QString path = m_ctrl->currentPath();
+    const bool on = !path.isEmpty() && svc->contains(path);
+    const int px = m_favBtn->fontMetrics().height() + 2;   // 字高派生,自适应
+    m_favBtn->setIcon(IconRepository::icon(
+        on ? QStringLiteral("favorite-on") : QStringLiteral("favorite"),
+        on ? QColor(0xf6, 0xb7, 0x3c) : QColor(0xe8, 0xea, 0xf0), px));
+    m_favBtn->setIconSize(QSize(px, px));
+    m_favBtn->setToolTip(on ? QStringLiteral("取消收藏 (F)")
+                            : QStringLiteral("收藏 (F)"));
 }
 
 void SlideshowWindow::mouseMoveEvent(QMouseEvent* e) {

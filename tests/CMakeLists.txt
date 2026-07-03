@@ -976,11 +976,13 @@ add_executable(tThumbnailGridView
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
 )
 target_include_directories(tThumbnailGridView PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tThumbnailGridView PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME ThumbnailGridView COMMAND tThumbnailGridView)
 set_tests_properties(ThumbnailGridView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
@@ -1020,13 +1022,18 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
 )
 target_compile_definitions(tFileBrowserWindowE2E PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tFileBrowserWindowE2E PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
     ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tFileBrowserWindowE2E PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME FileBrowserWindowE2E COMMAND tFileBrowserWindowE2E)
 set_tests_properties(FileBrowserWindowE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
@@ -1077,6 +1084,8 @@ add_executable(tFileInfoPanel
     ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
 )
 target_include_directories(tFileInfoPanel PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -1255,11 +1264,14 @@ add_executable(tSlideshowWindow
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowWindow.h
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.h
 )
 target_include_directories(tSlideshowWindow PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tSlideshowWindow PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME SlideshowWindow COMMAND tSlideshowWindow)
 set_tests_properties(SlideshowWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
