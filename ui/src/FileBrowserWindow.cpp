@@ -9,6 +9,7 @@
 #include "ThumbnailLoader.h"
 
 #include "janus/core/ICoreContext.h"
+#include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
 #include "janus/core/ThemeTokens.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IThemeService.h"
@@ -254,13 +255,36 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                            tr("JanusPic 文件浏览器\n按文件夹浏览图片,双击在看图窗中打开。"));
     });
 
-    // ── 菜单栏角落快捷栏(看图模式 / 主题切换),保持最小 ──
+    // ── 菜单栏角落快捷栏(看图模式 / 放映选中 / 主题切换),保持最小 ──
     auto* corner = new QToolBar(this);
     corner->setMovable(false);
     corner->setFloatable(false);
     QAction* quickViewAct = corner->addAction(tr("看图模式"));
     connect(quickViewAct, &QAction::triggered, this, [this] {
         if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
+    });
+    // B2 放映选中:当前(过滤后)图片列表经事件总线交 MainWindow 全屏
+    // 放映,从选中(焦点)项起播。网格为单选模型,「选中」即焦点图。
+    QAction* quickSlideshowAct = corner->addAction(tr("放映选中"));
+    quickSlideshowAct->setObjectName(QStringLiteral("fbSlideshow"));
+    connect(quickSlideshowAct, &QAction::triggered, this, [this] {
+        auto* bus = d->ctx ? d->ctx->eventBus() : nullptr;
+        if (!bus || !d->model) return;
+        QStringList paths;
+        int startIndex = 0;
+        for (int g = 0; g < d->model->groupCount(); ++g) {
+            const int n = d->model->itemCount(g);
+            for (int i = 0; i < n; ++i) {
+                const auto& e = d->model->entryAt(g, i);
+                if (e.isFolder) continue;
+                if (e.path == d->focusPath) startIndex = int(paths.size());
+                paths << e.path;
+            }
+        }
+        if (paths.isEmpty()) return;
+        bus->publish(QString::fromUtf8(janus::core::topics::kSlideshowRequested),
+                     {{QStringLiteral("paths"), paths},
+                      {QStringLiteral("startIndex"), startIndex}});
     });
     QAction* quickThemeAct = corner->addAction(tr("主题切换"));
     connect(quickThemeAct, &QAction::triggered, this, [this] {
@@ -328,7 +352,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     search->setPlaceholderText(tr("搜索…"));
     d->searchBox = search;   // 换目录时更新「在「X」中搜索…」占位
 
-    // 角落快捷:新建文件夹(设计;放映选中记遗留——浏览器无放映管线)。
+    // 角落快捷:新建文件夹(设计;放映选中已落地于菜单栏角落快捷栏)。
     auto* newFolderBtn = new QPushButton(tr("新建文件夹"), this);
     newFolderBtn->setObjectName(QStringLiteral("fbNewFolder"));
     newFolderBtn->setAutoDefault(false);

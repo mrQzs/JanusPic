@@ -1805,7 +1805,20 @@ void MainWindow::onSlideshow() {
         statusBar()->showMessage(QStringLiteral("没有可放映的图片"), 3000);
         return;
     }
+    // F5 重复触发 = 回到已开放映窗;指定列表的事件请求走 startSlideshow 关旧开新。
     if (m_slideshow) { m_slideshow->raise(); m_slideshow->activateWindow(); return; }
+    startSlideshow(paths, nav->index());
+}
+
+void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
+    if (paths.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("没有可放映的图片"), 3000);
+        return;
+    }
+    if (m_slideshow) {   // 新请求携带明确列表:关旧开新
+        m_slideshow->close();   // WA_DeleteOnClose → destroyed 置空 m_slideshow
+        m_slideshow = nullptr;
+    }
 
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     SlideshowSettings settings;
@@ -1821,9 +1834,13 @@ void MainWindow::onSlideshow() {
         settings.showInfo    = cfg->get(QStringLiteral("ui/slideshow/showInfo"), true).toBool();
     }
 
-    m_slideshow = new SlideshowWindow(m_ctx->imageSources(), paths, nav->index(),
+    m_slideshow = new SlideshowWindow(m_ctx->imageSources(), paths,
+                                      qBound(0, startIndex, int(paths.size()) - 1),
                                       settings, this);
     m_slideshow->setAttribute(Qt::WA_DeleteOnClose);
+    // 关旧开新时旧窗的 destroyed 可能晚于新窗创建才送达:按捕获指针判等,
+    // 避免旧窗的清空回调误清新窗指针(Codex 审核中级项)。
+    SlideshowWindow* created = m_slideshow;
     connect(m_slideshow, &SlideshowWindow::closing, this,
             [this](const SlideshowSettings& s) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
@@ -1835,7 +1852,9 @@ void MainWindow::onSlideshow() {
             c->set(QStringLiteral("ui/slideshow/showInfo"), s.showInfo);
         }
     });
-    connect(m_slideshow, &QObject::destroyed, this, [this] { m_slideshow = nullptr; });
+    connect(m_slideshow, &QObject::destroyed, this, [this, created] {
+        if (m_slideshow == created) m_slideshow = nullptr;
+    });
     m_slideshow->showFullScreen();
 }
 
@@ -2025,6 +2044,21 @@ void MainWindow::wireBusSubscriptions() {
                    forward(QString::fromUtf8(janus::core::topics::kDocumentClosed)));
     bus->subscribe(QString::fromUtf8(janus::core::topics::kDocumentError),
                    forward(QString::fromUtf8(janus::core::topics::kDocumentError)));
+
+    // B2:跨层放映请求(收藏夹「放映收藏」/浏览器「放映选中」)。
+    // payload: {paths: QStringList, startIndex: int 可选}。
+    bus->subscribe(QString::fromUtf8(janus::core::topics::kSlideshowRequested),
+                   [self](const QVariantMap& payload) {
+                       if (!self) return;
+                       const QStringList paths =
+                           payload.value(QStringLiteral("paths")).toStringList();
+                       const int start =
+                           payload.value(QStringLiteral("startIndex"), 0).toInt();
+                       QMetaObject::invokeMethod(self.data(), [self, paths, start] {
+                           if (!self) return;
+                           self->startSlideshow(paths, start);
+                       }, Qt::QueuedConnection);
+                   });
 
     // P08：运行时重绑命令快捷键。payload: {id, shortcut}，shortcut 空串=移除绑定。
     bus->subscribe(QStringLiteral("keybindings.changed"),

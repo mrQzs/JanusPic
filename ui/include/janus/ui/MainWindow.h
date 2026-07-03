@@ -119,6 +119,9 @@ private:
     void updateFindCount();           // 刷新 "N/M" 匹配计数标签
     void wireBusSubscriptions();
     void wireCommandRegistry();
+    // B2:放映指定列表(onSlideshow 与 slideshow.requested 事件共用;
+    // 已在放映时关旧开新,尊重新请求的列表)。
+    void startSlideshow(const QStringList& paths, int startIndex);
     void openPath(const QString& path);   // setCurrent + openCurrent
     void openCurrent();                   // open navigator()->currentPath()
     void updateStatus();

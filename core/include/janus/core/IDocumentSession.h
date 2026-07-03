@@ -39,6 +39,11 @@ inline constexpr auto kDocumentError   = "document.error";    // payload: {"path
 
 // 当前浏览目录的内容发生变化（外部增删/重命名后 UI 已 refresh）。空 payload。
 inline constexpr auto kDirectoryChanged = "directory.changed";
+
+// 请求全屏放映指定路径列表(收藏夹「放映收藏」/浏览器「放映选中」等
+// 跨层入口发布,MainWindow 订阅并起 SlideshowWindow)。
+// payload: {"paths": QStringList, "startIndex": int(可选,默认 0)}
+inline constexpr auto kSlideshowRequested = "slideshow.requested";
 }  // namespace topics
 
 }  // namespace janus::core

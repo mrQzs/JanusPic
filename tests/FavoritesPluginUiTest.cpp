@@ -22,6 +22,7 @@
 #include <QImage>
 #include <QListWidget>
 #include <QMenu>
+#include <QPushButton>
 #include <QTemporaryDir>
 
 using namespace janus;
@@ -151,6 +152,21 @@ void FavoritesPluginUiTest::pluginTogglesAndPanelOpens() {
     list->setFocus();
     QTest::keyClick(list, Qt::Key_Return);
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);
+
+    // B2 放映收藏:点按钮 → 事件总线收到 slideshow.requested,paths 为当前收藏。
+    auto* slideshowBtn = dlg->findChild<QPushButton*>(QStringLiteral("favSlideshow"));
+    QVERIFY(slideshowBtn);
+    QStringList requestedPaths;
+    int requested = 0;
+    ctx.eventBus()->subscribe(
+        QString::fromUtf8(core::topics::kSlideshowRequested),
+        [&requested, &requestedPaths](const QVariantMap& payload) {
+            ++requested;
+            requestedPaths = payload.value(QStringLiteral("paths")).toStringList();
+        });
+    slideshowBtn->click();
+    QTRY_COMPARE_WITH_TIMEOUT(requested, 1, 3000);
+    QCOMPARE(requestedPaths, QStringList{a});
 }
 
 int main(int argc, char** argv) {

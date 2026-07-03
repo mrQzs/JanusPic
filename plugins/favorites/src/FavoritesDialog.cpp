@@ -5,6 +5,7 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/plugin/EventBus.h"
 
 #include <QFileDialog>
 #include <QImageReader>
@@ -44,6 +45,8 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     layout->addWidget(m_list);
 
     auto* buttons = new QHBoxLayout;
+    auto* slideshowBtn  = new QPushButton(QStringLiteral("放映收藏"), this);
+    slideshowBtn->setObjectName(QStringLiteral("favSlideshow"));
     auto* exportM3uBtn  = new QPushButton(QStringLiteral("导出 M3U..."), this);
     auto* exportJsonBtn = new QPushButton(QStringLiteral("导出 JSON..."), this);
     auto* removeBtn     = new QPushButton(QStringLiteral("移除选中"), this);
@@ -56,11 +59,12 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     exportJsonBtn->setObjectName(QStringLiteral("favoritesExportJson"));
     removeBtn->setObjectName(QStringLiteral("favoritesRemoveSelected"));
     // 列表内回车 = 打开图片；不能让 autoDefault 按钮抢走 Enter 误触导出。
-    for (QPushButton* btn : {exportM3uBtn, exportJsonBtn, removeBtn, newColBtn,
-                             assignBtn, closeBtn}) {
+    for (QPushButton* btn : {slideshowBtn, exportM3uBtn, exportJsonBtn, removeBtn,
+                             newColBtn, assignBtn, closeBtn}) {
         btn->setAutoDefault(false);
         btn->setDefault(false);
     }
+    buttons->addWidget(slideshowBtn);
     buttons->addWidget(exportM3uBtn);
     buttons->addWidget(exportJsonBtn);
     buttons->addWidget(removeBtn);
@@ -69,6 +73,18 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     buttons->addStretch();
     buttons->addWidget(closeBtn);
     layout->addLayout(buttons);
+
+    // B2 放映收藏:当前收藏集(或全部)经事件总线交 MainWindow 全屏放映。
+    connect(slideshowBtn, &QPushButton::clicked, this, [this] {
+        if (!m_ctx || !m_ctx->eventBus() || !m_store) return;
+        const QString activeCol = (m_tabs && m_tabs->currentIndex() > 0)
+            ? m_tabs->tabText(m_tabs->currentIndex()) : QString();
+        const QStringList paths = m_store->pathsInCollection(activeCol);
+        if (paths.isEmpty()) return;
+        m_ctx->eventBus()->publish(
+            QString::fromUtf8(janus::core::topics::kSlideshowRequested),
+            {{QStringLiteral("paths"), paths}});
+    });
 
     // 双击或回车（itemActivated）打开对应图片（目录导航也切过去），
     // 面板保持打开便于连续浏览收藏。

@@ -239,6 +239,13 @@ target_link_libraries(tMainWindowSession PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowSession COMMAND tMainWindowSession)
 
+# B2 跨层放映通道:slideshow.requested 事件 → MainWindow 起放映窗。
+add_executable(tSlideshowRequestE2E SlideshowRequestE2ETest.cpp)
+target_link_libraries(tSlideshowRequestE2E PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_test(NAME SlideshowRequestE2E COMMAND tSlideshowRequestE2E)
+
 # 主界面集成:定制状态栏装入 + 缩放% 接线(链 janus-ui,经 objectName/子标签断言)。
 add_executable(tMainWindowStatusBar MainWindowStatusBarTest.cpp)
 target_link_libraries(tMainWindowStatusBar PRIVATE

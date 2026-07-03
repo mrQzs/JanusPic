@@ -3,6 +3,8 @@
 #include "BreadcrumbBar.h"
 
 #include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
+#include "janus/plugin/EventBus.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
@@ -121,6 +123,48 @@ private slots:
         openInViewer->trigger();
         QCOMPARE(spy.count(), 0);                      // 文件夹不应交看图窗
         QTRY_COMPARE(crumbs->path(), subPath);         // 而应导航进入
+    }
+
+    // B2 放映选中:角落快捷发 slideshow.requested,paths 为当前图片列表
+    // (不含文件夹),startIndex 指向焦点图。
+    void slideshowSelectedPublishesEvent() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir(QStringLiteral("sub")));   // 文件夹不得进放映列表
+        QStringList imgs;
+        for (int i = 0; i < 3; ++i) {
+            const QString p = d.filePath(QStringLiteral("s%1.png").arg(i));
+            writePng(p, 20, 20);
+            imgs << p;
+        }
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(grid);
+        QTRY_VERIFY(grid->contentHeight() > 0);
+
+        QStringList gotPaths;
+        int gotStart = -1, calls = 0;
+        m_ctx->eventBus()->subscribe(
+            QString::fromUtf8(janus::core::topics::kSlideshowRequested),
+            [&](const QVariantMap& payload) {
+                ++calls;
+                gotPaths = payload.value(QStringLiteral("paths")).toStringList();
+                gotStart = payload.value(QStringLiteral("startIndex")).toInt();
+            });
+
+        grid->selectByPath(imgs.at(1));   // 焦点第 2 张
+        QAction* act = findActionByText(&window, QStringLiteral("放映选中"));
+        QVERIFY(act);
+        act->trigger();
+        QCOMPARE(calls, 1);
+        QCOMPARE(gotPaths.size(), 3);            // 仅图片,无 sub 文件夹
+        QVERIFY(!gotPaths.contains(d.filePath(QStringLiteral("sub"))));
+        QCOMPARE(gotStart, gotPaths.indexOf(imgs.at(1)));
     }
 
     // 设计补齐:状态栏磁盘剩余/新建文件夹钮/搜索占位随目录。
