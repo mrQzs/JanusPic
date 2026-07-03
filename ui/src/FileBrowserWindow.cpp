@@ -204,9 +204,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             && cfg->get(QStringLiteral("ui/general/deleteMode"),
                         QStringLiteral("trash")).toString()
                    == QLatin1String("permanent");
+        bool reopenViewer = false;
         if (auto* doc = d->ctx ? d->ctx->document() : nullptr) {
             // 看图窗正显示该文件时先释放句柄,并作废缓存帧。
-            if (doc->currentPath() == path) doc->close();
+            if (doc->currentPath() == path) { doc->close(); reopenViewer = true; }
             doc->invalidate(path);
         }
         const bool ok = permanent ? QFile::remove(path)
@@ -215,6 +216,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             QMessageBox::warning(this, tr("删除失败"),
                                  tr("无法删除：%1")
                                      .arg(QDir::toNativeSeparators(path)));
+            // 文件仍在:恢复看图窗被关闭的显示(Codex 审核中级项)。
+            if (reopenViewer) {
+                if (auto* doc = d->ctx ? d->ctx->document() : nullptr)
+                    doc->open(path);
+            }
             return;
         }
         statusBar()->showMessage(
