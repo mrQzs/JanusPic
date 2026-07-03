@@ -1,6 +1,7 @@
 #include "CompareWindow.h"
 
 #include "CompareController.h"
+#include "SimilaritySort.h"
 #include "CompareStripDelegate.h"
 #include "CullActions.h"
 
@@ -13,7 +14,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QImageReader>
 #include <QKeyEvent>
+#include <QtConcurrent/QtConcurrentMap>
 #include <QLabel>
 #include <QListView>
 #include <QMessageBox>
@@ -82,7 +85,11 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     m_zoomLabel->setAlignment(Qt::AlignCenter);
     auto* plus = new QPushButton(QStringLiteral("+"), m_topBar);
     auto* closeBtn = new QPushButton(QStringLiteral("✕"), m_topBar);
+    // C2 排序:相似——dHash 后台哈希 + 贪心聚拢连拍,重排胶片条。
+    auto* sortSimBtn = new QPushButton(QStringLiteral("相似排序"), m_topBar);
+    sortSimBtn->setObjectName(QStringLiteral("cmpSortSim"));
     th->addWidget(twoBtn); th->addWidget(fourBtn); th->addWidget(sliderBtn);
+    th->addWidget(sortSimBtn);
     th->addSpacing(12);
     m_headLabel = new QLabel(m_topBar);
     m_headLabel->setObjectName(QStringLiteral("cmpHead"));
@@ -132,6 +139,42 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     connect(minus, &QPushButton::clicked, this, [this] { m_ctrl->setZoom(m_ctrl->zoom() - 25); });
     connect(plus,  &QPushButton::clicked, this, [this] { m_ctrl->setZoom(m_ctrl->zoom() + 25); });
     connect(closeBtn, &QPushButton::clicked, this, [this] { close(); });
+    connect(sortSimBtn, &QPushButton::clicked, this, [this, sortSimBtn] {
+        if (m_hashWatcher) return;   // 一次一批,防重入
+        const QStringList paths = candidatePaths();
+        if (paths.size() < 2) return;
+        sortSimBtn->setEnabled(false);
+        sortSimBtn->setText(QStringLiteral("排序中…"));
+        m_hashWatcher = new QFutureWatcher<quint64>(this);
+        connect(m_hashWatcher, &QFutureWatcher<quint64>::finished, this,
+                [this, sortSimBtn] {
+            const QList<quint64> results = m_hashWatcher->future().results();
+            m_hashWatcher->deleteLater();
+            m_hashWatcher = nullptr;
+            sortSimBtn->setEnabled(true);
+            sortSimBtn->setText(QStringLiteral("相似排序"));
+            const QVector<quint64> hashes(results.cbegin(), results.cend());
+            const QVector<int> order = greedyOrderBySimilarity(hashes);
+            m_ctrl->reorderCandidates(order);
+            // 胶片条按 controller 新序重建(candidatePaths() 走 stripModel,
+            // 此刻仍是旧序,不可用)。
+            m_stripModel->setPaths(m_ctrl->candidates());
+            refreshCull();
+            update();
+        });
+        // 32×32 限宽解码后 dHash:解码为主开销,后台池并行;失败图哈希 0
+        // (聚到序尾/首邻,可接受)。
+        m_hashWatcher->setFuture(QtConcurrent::mapped(paths, [](const QString& p) {
+            QImageReader reader(p);
+            reader.setAutoTransform(true);
+            QSize sz = reader.size();
+            if (sz.isValid()) {
+                sz.scale(32, 32, Qt::KeepAspectRatio);
+                reader.setScaledSize(sz);
+            }
+            return dHash64(reader.read());
+        }));
+    });
     connect(m_strip, &QListView::clicked, this, [this](const QModelIndex& idx) {
         if (idx.isValid()) m_ctrl->loadIntoActivePane(idx.row());
     });

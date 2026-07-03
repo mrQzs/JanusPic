@@ -26,6 +26,20 @@ void CompareController::start(const QStringList& candidates, int startIndex) {
     emit changed();
 }
 
+void CompareController::reorderCandidates(const QVector<int>& order) {
+    const int n = candidateCount();
+    if (int(order.size()) != n || n == 0) return;
+    QVector<bool> seen(n, false);
+    for (int idx : order) {
+        if (idx < 0 || idx >= n || seen[idx]) return;   // 非排列:忽略
+        seen[idx] = true;
+    }
+    QStringList reordered;
+    reordered.reserve(n);
+    for (int idx : order) reordered << m_candidates.at(idx);
+    start(reordered, 0);   // 复用装填逻辑:新序首张起
+}
+
 void CompareController::setMode(CompareMode m) {
     if (m_mode == m) return;
     m_mode = m;

@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QImage>
 #include <QStringList>
+#include <QFutureWatcher>
 #include <QWidget>
 
 #include <memory>
@@ -63,6 +64,7 @@ private:
     janus::core::IImageSourceRegistry* m_sources = nullptr;
     CompareController* m_ctrl = nullptr;
     ThumbnailModel*    m_stripModel = nullptr;
+    QFutureWatcher<quint64>* m_hashWatcher = nullptr;   // C2:相似排序在飞批
     QListView*         m_strip = nullptr;
     QWidget*           m_topBar = nullptr;
     QLabel*            m_zoomLabel = nullptr;

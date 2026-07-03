@@ -23,6 +23,7 @@ private slots:
     void paneOfCandidate_twoUp();
     void paneOfCandidate_fourUp();
     void paneOfCandidate_afterLoad();
+    void reorderCandidates_appliesPermutationAndRefills();   // C2
 };
 
 void CompareControllerTest::start_initsSlots() {
@@ -148,6 +149,27 @@ void CompareControllerTest::paneOfCandidate_afterLoad() {
     c.loadIntoActivePane(5);
     QCOMPARE(c.paneOfCandidate(5), 0);
     QCOMPARE(c.paneOfCandidate(0), -1);
+}
+
+// C2:合法排列重排候选并从新首张装填;非排列(长度/重复/越界)忽略。
+void CompareControllerTest::reorderCandidates_appliesPermutationAndRefills() {
+    janus::ui::CompareController c;
+    c.start({QStringLiteral("a"), QStringLiteral("b"),
+             QStringLiteral("c"), QStringLiteral("d")}, 0);
+    c.reorderCandidates({2, 0, 3, 1});
+    QCOMPARE(c.candidates(),
+             (QStringList{QStringLiteral("c"), QStringLiteral("a"),
+                          QStringLiteral("d"), QStringLiteral("b")}));
+    QCOMPARE(c.candidateAt(0), 0);   // 新序首张起装填
+    QCOMPARE(c.pathForPane(0), QStringLiteral("c"));
+
+    const QStringList before = c.candidates();
+    c.reorderCandidates({0, 1});            // 长度不符:忽略
+    QCOMPARE(c.candidates(), before);
+    c.reorderCandidates({0, 0, 1, 2});      // 重复:忽略
+    QCOMPARE(c.candidates(), before);
+    c.reorderCandidates({0, 1, 2, 9});      // 越界:忽略
+    QCOMPARE(c.candidates(), before);
 }
 
 QTEST_GUILESS_MAIN(CompareControllerTest)

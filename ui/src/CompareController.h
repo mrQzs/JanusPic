@@ -18,6 +18,10 @@ public:
     explicit CompareController(QObject* parent = nullptr);
 
     void start(const QStringList& candidates, int startIndex);
+    // C2 相似排序:按新顺序(原下标序列)重排候选并从新首张重新装填
+    // 窗格(聚拢连拍的语义即重排胶片条)。order 必须是 0..n-1 的排列,
+    // 否则忽略。
+    void reorderCandidates(const QVector<int>& order);
     void setMode(CompareMode m);
     void setActivePane(int pane);
     void cycleActivePane();
@@ -29,6 +33,7 @@ public:
     CompareMode mode() const { return m_mode; }
     int     paneCount() const { return m_mode == CompareMode::Four ? 4 : 2; }
     int     candidateCount() const { return int(m_candidates.size()); }
+    QStringList candidates() const { return m_candidates; }   // C2:当前候选序
     int     activePane() const { return m_active; }
     int     zoom() const { return m_zoom; }
     int     candidateAt(int pane) const;       // m_slots[pane]，越界 -1

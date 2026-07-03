@@ -18,6 +18,7 @@
 #include <QLabel>
 #include <QSlider>
 #include <QListView>
+#include <QPainter>
 #include <QPushButton>
 #include <QTemporaryDir>
 
@@ -46,6 +47,7 @@ private slots:
     void cullBestExclusiveAcrossPanes();
     void cullPersistsViaConfig();
     void sliderButtonSwitchesMode();
+    void similaritySortClustersStrip();   // C2
     void sliderPaintSmoke();
     void stripDelegateInstalled();
     void stripBadgePaintSmoke();
@@ -231,6 +233,49 @@ void CompareWindowTest::cullPersistsViaConfig() {
     }
     janus::ui::CullStore reopened(&cfg);
     QVERIFY(reopened.record(active).verdict == janus::ui::Verdict::Adopt);
+}
+
+// C2:两对近似图乱序 [A,B,A2,B2] → 点「相似排序」→ 胶片序聚拢(A 组
+// 相邻、B 组相邻),窗格从新序首张装填。
+void CompareWindowTest::similaritySortClustersStrip() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const auto writePattern = [&dir](const QString& name, int blockX,
+                                     bool invert) {
+        QImage img(64, 48, QImage::Format_RGB32);
+        QPainter p(&img);
+        for (int x = 0; x < 64; ++x) {
+            const int g = invert ? 255 - x * 4 : x * 4;
+            p.setPen(QColor(g, g, g));
+            p.drawLine(x, 0, x, 47);
+        }
+        p.fillRect(blockX, 12, 18, 18, invert ? Qt::white : Qt::black);
+        const QString path = dir.absoluteFilePath(name);
+        if (!img.save(path, "PNG")) qFatal("save failed");
+        return path;
+    };
+    const QString a  = writePattern(QStringLiteral("a.png"), 10, false);
+    const QString b  = writePattern(QStringLiteral("b.png"), 40, true);
+    const QString a2 = writePattern(QStringLiteral("a2.png"), 12, false);
+    const QString b2 = writePattern(QStringLiteral("b2.png"), 42, true);
+
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                 QStringLiteral("CmpSortSim"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), {a, b, a2, b2}, 0, &cfg);
+    auto* btn = w.findChild<QPushButton*>(QStringLiteral("cmpSortSim"));
+    QVERIFY(btn);
+    btn->click();
+    // 后台哈希完成后按钮恢复文字,候选序聚拢:a 后紧邻 a2。
+    QTRY_COMPARE_WITH_TIMEOUT(btn->text(), QStringLiteral("相似排序"), 5000);
+    const QStringList sorted = w.controllerForTest()->candidates();
+    QCOMPARE(sorted.at(0), a);
+    QCOMPARE(sorted.at(1), a2);
+    const int posB  = int(sorted.indexOf(b));
+    const int posB2 = int(sorted.indexOf(b2));
+    QCOMPARE(qAbs(posB - posB2), 1);
+    QCOMPARE(w.controllerForTest()->pathForPane(0), a);   // 新序首张装填
 }
 
 void CompareWindowTest::sliderButtonSwitchesMode() {
