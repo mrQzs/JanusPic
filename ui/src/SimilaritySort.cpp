@@ -23,13 +23,15 @@ int hammingDistance(quint64 a, quint64 b) {
     return qPopulationCount(a ^ b);
 }
 
-QVector<int> greedyOrderBySimilarity(const QVector<quint64>& hashes) {
+QVector<int> greedyOrderBySimilarity(const QVector<quint64>& hashes,
+                                     int anchorIndex) {
     const int n = int(hashes.size());
     QVector<int> order;
     order.reserve(n);
     if (n == 0) return order;
     QVector<bool> used(n, false);
-    int cur = 0;   // 锚定首张:保持用户当前起点,后续逐张贴最近邻
+    // 锚定用户正在看的那张(Codex 审核中级项):排序后它仍是第一张。
+    int cur = (anchorIndex >= 0 && anchorIndex < n) ? anchorIndex : 0;
     for (int step = 0; step < n; ++step) {
         order << cur;
         used[cur] = true;

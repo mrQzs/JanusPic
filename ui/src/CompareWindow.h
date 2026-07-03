@@ -28,6 +28,7 @@ class ThumbnailModel;
 class CompareWindow : public QWidget {
     Q_OBJECT
 public:
+    ~CompareWindow() override;   // C2:取消在飞哈希批,防后台空转
     CompareWindow(janus::core::IImageSourceRegistry* sources,
                   const QStringList& paths, int startIndex,
                   janus::base::IConfigStore* config = nullptr,

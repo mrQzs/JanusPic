@@ -154,8 +154,14 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
             sortSimBtn->setEnabled(true);
             sortSimBtn->setText(QStringLiteral("相似排序"));
             const QVector<quint64> hashes(results.cbegin(), results.cend());
-            const QVector<int> order = greedyOrderBySimilarity(hashes);
+            // 锚定活动窗格正显示的候选:排序后用户正看的那张居首。
+            const int anchor = m_ctrl->candidateAt(m_ctrl->activePane());
+            const QVector<int> order =
+                greedyOrderBySimilarity(hashes, anchor < 0 ? 0 : anchor);
             m_ctrl->reorderCandidates(order);
+            // 解码缓存按候选下标为键:重排后旧键配新图,必须清
+            // (Codex 审核高危项:旧画面配新文件名/徽标)。
+            m_decoded.clear();
             // 胶片条按 controller 新序重建(candidatePaths() 走 stripModel,
             // 此刻仍是旧序,不可用)。
             m_stripModel->setPaths(m_ctrl->candidates());
@@ -520,6 +526,15 @@ void CompareWindow::mouseMoveEvent(QMouseEvent* e) {
 void CompareWindow::mouseReleaseEvent(QMouseEvent* e) {
     m_draggingSplit = false;
     QWidget::mouseReleaseEvent(e);
+}
+
+CompareWindow::~CompareWindow() {
+    // 关窗时在飞哈希批取消并等待:mapped 任务只做限宽解码,颗粒小,
+    // 等待有界;不等待则任务继续空转占池(Codex 审核低级项)。
+    if (m_hashWatcher) {
+        m_hashWatcher->cancel();
+        m_hashWatcher->waitForFinished();
+    }
 }
 
 // ── 批量操作 ─────────────────────────────────────────────────────────────

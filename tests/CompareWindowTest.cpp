@@ -276,6 +276,17 @@ void CompareWindowTest::similaritySortClustersStrip() {
     const int posB2 = int(sorted.indexOf(b2));
     QCOMPARE(qAbs(posB - posB2), 1);
     QCOMPARE(w.controllerForTest()->pathForPane(0), a);   // 新序首张装填
+
+    // 锚点回归:活动窗格装入 b 后再排序 → b 居首且 b2 紧邻。
+    const QStringList cur = w.controllerForTest()->candidates();
+    w.controllerForTest()->setActivePane(0);
+    w.controllerForTest()->loadIntoActivePane(int(cur.indexOf(b)));
+    btn->click();
+    QTRY_COMPARE_WITH_TIMEOUT(btn->text(), QStringLiteral("相似排序"), 5000);
+    const QStringList re = w.controllerForTest()->candidates();
+    QCOMPARE(re.at(0), b);
+    QCOMPARE(re.at(1), b2);
+    QCOMPARE(w.controllerForTest()->pathForPane(0), b);
 }
 
 void CompareWindowTest::sliderButtonSwitchesMode() {

@@ -79,6 +79,17 @@ private slots:
         QCOMPARE(qAbs(posB - posB2), 1);
     }
 
+    void anchorIndexLeadsOrder() {
+        // 锚点参数:排序从用户正看的那张起(它保持第一);越界钳 0。
+        const quint64 A  = dHash64(patternImage(10, Qt::red));
+        const quint64 A2 = dHash64(patternImage(12, Qt::red));
+        const quint64 C  = dHash64(patternImage(40, Qt::blue));
+        const QVector<int> fromC = greedyOrderBySimilarity({A, A2, C}, 2);
+        QCOMPARE(fromC.at(0), 2);
+        const QVector<int> oob = greedyOrderBySimilarity({A, A2, C}, 99);
+        QCOMPARE(oob.at(0), 0);   // 越界钳 0
+    }
+
     void degenerateInputsSafe() {
         QVERIFY(greedyOrderBySimilarity({}).isEmpty());
         QCOMPARE(greedyOrderBySimilarity({42}), QVector<int>{0});
