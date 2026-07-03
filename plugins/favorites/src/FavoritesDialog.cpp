@@ -16,13 +16,42 @@
 #include <QHBoxLayout>
 #include <QListWidget>
 #include <QPushButton>
+#include <QThread>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentMap>
+
+namespace {
+
+// A8:后台解码 96×72 内缩略(限宽解码,与旧同步路径同参;失败返回空图)。
+QImage decodeFavoriteThumb(const QString& path) {
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    QSize sz = reader.size();
+    if (sz.isValid()) {
+        sz.scale(96, 72, Qt::KeepAspectRatio);
+        reader.setScaledSize(sz);
+    }
+    return reader.read();
+}
+
+}  // namespace
 
 FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContext* ctx,
                                  QWidget* parent)
     : QDialog(parent), m_store(store), m_ctx(ctx) {
     setObjectName(QStringLiteral("favoritesDialog"));
     resize(560, 420);
+
+    // A8 后台缩略图:受限池不抢全局并发;结果按行序渐进回填。
+    m_thumbPool.setMaxThreadCount(qMin(4, QThread::idealThreadCount()));
+    m_thumbWatcher = new QFutureWatcher<QImage>(this);
+    connect(m_thumbWatcher, &QFutureWatcher<QImage>::resultReadyAt, this,
+            [this](int row) {
+        if (!m_list || row < 0 || row >= m_list->count()) return;
+        const QImage thumb = m_thumbWatcher->resultAt(row);
+        if (!thumb.isNull())
+            m_list->item(row)->setIcon(QIcon(QPixmap::fromImage(thumb)));
+    });
 
     auto* layout = new QVBoxLayout(this);
 
@@ -173,31 +202,28 @@ void FavoritesDialog::reload() {
     m_list->clear();
     const QStringList paths = m_store ? m_store->pathsInCollection(activeCol)
                                       : QStringList{};
-    // 同步解码上限:超出仅文字行,防大收藏夹阻塞 UI(Codex review 中级项;
-    // 后台缩略图管线记遗留)。
-    constexpr int kThumbBudget = 200;
-    int decoded = 0;
+    // A8:文字行同步就位,缩略图交后台池渐进回填(无张数上限,大收藏
+    // 集打开不卡 UI)。mapped 结果序 == 此处行序;setFuture 换新批后
+    // 旧批结果不再派发,行序校验因此始终对当前列表有效。
     for (const QString& path : paths) {
         const QFileInfo info(path);
         auto* item = new QListWidgetItem(info.fileName());
         item->setData(Qt::UserRole, path);
         item->setToolTip(QDir::toNativeSeparators(path));
-        if (++decoded > kThumbBudget) {
-            m_list->addItem(item);
-            continue;
-        }
-        // 网格缩略图(限宽解码,失败回退无图标)。
-        QImageReader reader(path);
-        reader.setAutoTransform(true);
-        QSize sz = reader.size();
-        if (sz.isValid()) {
-            sz.scale(96, 72, Qt::KeepAspectRatio);
-            reader.setScaledSize(sz);
-        }
-        const QImage thumb = reader.read();
-        if (!thumb.isNull())
-            item->setIcon(QIcon(QPixmap::fromImage(thumb)));
         m_list->addItem(item);
     }
+    // 换批前显式取消旧批:setFuture 只断开旧 watcher 输出,不取消旧任务,
+    // 频繁 reload(切 tab/连续 toggle)会积压占池(Codex 审核中级项)。
+    m_thumbWatcher->cancel();
+    m_thumbWatcher->setFuture(
+        QtConcurrent::mapped(&m_thumbPool, paths, decodeFavoriteThumb));
     setWindowTitle(QStringLiteral("收藏夹 (%1)").arg(paths.size()));
+}
+
+FavoritesDialog::~FavoritesDialog() {
+    // 先停后台批再走基类析构:池成员先于 QObject children 析构,
+    // 不给回投留悬空窗口。
+    m_thumbWatcher->cancel();
+    m_thumbPool.clear();
+    m_thumbPool.waitForDone();
 }

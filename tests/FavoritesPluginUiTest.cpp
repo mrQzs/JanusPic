@@ -145,6 +145,8 @@ void FavoritesPluginUiTest::pluginTogglesAndPanelOpens() {
     QVERIFY(list);
     QCOMPARE(list->count(), 1);
     QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), a);
+    // A8:缩略图由后台池解码渐进回填(文字行先就位,icon 随后到)。
+    QTRY_VERIFY_WITH_TIMEOUT(!list->item(0)->icon().isNull(), 5000);
 
     // 键盘激活（回车）与双击等价（offscreen 下合成鼠标双击不可靠，键盘路径已验证可靠）。
     QVERIFY(QTest::qWaitForWindowExposed(dlg));
