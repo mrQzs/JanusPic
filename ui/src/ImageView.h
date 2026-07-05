@@ -57,6 +57,15 @@ public:
     void setWheelNavigatesImages(bool on) { m_wheelNavigates = on; }
     bool wheelNavigatesImages() const noexcept { return m_wheelNavigates; }
 
+    // P13 视图锁定：切换图片（setImage/setMovie）时保持视图状态，不再每张重置。
+    // lockZoom：保持显示模式——Fit 各图自适应、Actual 恒 1:1、Free 保持数值倍率；
+    // lockPan：锁定生效时视口中心按相对比例映射到新图（关闭则新图居中）。
+    // 首图或 clearImage 后无前态，仍走默认策略（大图→适应，小图→1:1）。
+    void setLockZoom(bool on) { m_lockZoom = on; }
+    bool lockZoom() const noexcept { return m_lockZoom; }
+    void setLockPan(bool on) { m_lockPan = on; }
+    bool lockPan() const noexcept { return m_lockPan; }
+
     // 显示级朝向（旋转/翻转）：作用于显示，不改源图像。
     int  rotation()  const noexcept { return m_rotation; }   // 0/90/180/270
     bool flippedH()  const noexcept { return m_flipH; }
@@ -111,6 +120,16 @@ protected:
 
 private:
     enum class Mode { Fit, Actual, Free };
+    // P13：切图前捕获的旧图视图状态（锁定缩放/平移用）。
+    struct PriorView {
+        bool    valid = false;
+        Mode    mode  = Mode::Fit;
+        qreal   scale = 1.0;
+        QPointF centerRatio{0.5, 0.5};   // 视口中心在旧显示图内的相对位置（0..1）
+    };
+    PriorView capturePriorView() const;   // 须在替换 pixmap 前调用
+    // 新图装载后决定视图：锁定且有前态时沿用旧模式/倍率并映射平移，否则默认策略。
+    void applyViewPolicy(const PriorView& prior, const QSize& displaySize);
     void applyTheme();                // 由 m_theme 重设画布底色与占位文字色（带兜底）
     void setAbsoluteScale(qreal s);   // 围绕视图中心，钳制到 [kMin,kMax]
     void zoomBy(qreal factor);        // 围绕视图中心相对缩放
@@ -139,6 +158,8 @@ private:
     DragMode             m_dragModeBackup  = NoDrag;   // 圈选期间暂停平移
     bool                 m_pickerMode      = false;
     bool                 m_wheelNavigates  = false;
+    bool                 m_lockZoom        = false;   // P13 锁定缩放（切图保持模式/倍率）
+    bool                 m_lockPan         = false;   // P13 保持平移（中心比例映射）
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;

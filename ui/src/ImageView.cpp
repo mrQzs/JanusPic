@@ -92,6 +92,7 @@ void ImageView::setDisplayImage(const QImage& shown) {
 
 void ImageView::setImage(const QImage& img) {
     cancelCropSelection();   // 圈选中换图：取消会话，旧图坐标不可跨图使用
+    const PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
     stopMovie();
     m_source   = img;
     m_rotation = 0;
@@ -99,17 +100,49 @@ void ImageView::setImage(const QImage& img) {
     m_flipV    = false;
     setDisplayImage(img);   // 新图复位朝向，显示图即源图
 
+    applyViewPolicy(prior, img.size());
+    updateOverlay();
+}
+
+ImageView::PriorView ImageView::capturePriorView() const {
+    PriorView p;
+    if (!m_item || m_item->pixmap().isNull()) return p;
+    p.valid = true;
+    p.mode  = m_mode;
+    p.scale = m_scale;
+    const QSizeF sz = m_item->boundingRect().size();
+    if (sz.width() > 0.0 && sz.height() > 0.0) {
+        const QPointF c = center();
+        p.centerRatio = QPointF(c.x() / sz.width(), c.y() / sz.height());
+    }
+    return p;
+}
+
+void ImageView::applyViewPolicy(const PriorView& prior, const QSize& displaySize) {
+    if (m_lockZoom && prior.valid && !displaySize.isEmpty()) {
+        switch (prior.mode) {
+        case Mode::Fit:    fitToWindow();          break;   // 锁定的是模式：各图自适应
+        case Mode::Actual: actualSize();           break;
+        case Mode::Free:   setZoom(prior.scale);   break;   // 倍率锁定
+        }
+        // 平移：比例映射保持视野区域；不锁平移则显式居中，避免残留旧滚动位置。
+        const QPointF ratio = m_lockPan ? prior.centerRatio : QPointF(0.5, 0.5);
+        setCenter(QPointF(ratio.x() * displaySize.width(),
+                          ratio.y() * displaySize.height()));
+        return;
+    }
+    // 默认策略：大于视口 → 适应窗口，否则 1:1（维持既有行为）。
     const QSize vp = viewport()->size();
-    if (!img.isNull() && (img.width() > vp.width() || img.height() > vp.height()))
+    if (!displaySize.isEmpty() &&
+        (displaySize.width() > vp.width() || displaySize.height() > vp.height()))
         fitToWindow();
     else
         actualSize();
-
-    updateOverlay();
 }
 
 void ImageView::setMovie(QMovie* movie) {
     cancelCropSelection();   // 圈选中切动画：取消会话
+    const PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
     stopMovie();
     if (!movie) { clearImage(); return; }
 
@@ -135,11 +168,7 @@ void ImageView::setMovie(QMovie* movie) {
     if (!first.isNull()) {
         m_source = first;
         setDisplayImage(first);
-        const QSize vp = viewport()->size();
-        if (first.width() > vp.width() || first.height() > vp.height())
-            fitToWindow();
-        else
-            actualSize();
+        applyViewPolicy(prior, first.size());
         updateOverlay();
     }
 

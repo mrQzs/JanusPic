@@ -946,6 +946,21 @@ target_include_directories(tImageViewCrop PRIVATE
 target_link_libraries(tImageViewCrop PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewCrop COMMAND tImageViewCrop)
 
+# P13 视图锁定：切图保持缩放/平移（锁定缩放、保持平移、首图默认策略、动画同步）。
+add_executable(tImageViewLock
+    ImageViewLockTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+)
+target_include_directories(tImageViewLock PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tImageViewLock PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewLock COMMAND tImageViewLock)
+
 # 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
 add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
 target_link_libraries(tAerialOverlayE2E PRIVATE
