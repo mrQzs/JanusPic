@@ -22,6 +22,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
+using janus::ui::BrowseModel;
 using janus::ui::FileBrowserWindow;
 using janus::ui::ThumbnailGridView;
 using janus::ui::BreadcrumbBar;

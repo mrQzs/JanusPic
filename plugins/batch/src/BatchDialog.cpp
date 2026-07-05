@@ -261,7 +261,7 @@ QWidget* BatchDialog::buildPipelineColumn() {
     lay->addWidget(addOp);
 
     // ── 片9:效果预览(设计中列底部 原图 → 输出 对比条)──
-    lay->addWidget(sectionLabel(QStringLiteral("效果预览"), col));
+    lay->addWidget(sectionLabel(QStringLiteral("效果预览(近似)"), col));
     auto* prevRow = new QHBoxLayout;
     m_previewBefore = new QLabel(col);
     m_previewBefore->setObjectName(QStringLiteral("batchPreviewBefore"));
@@ -290,6 +290,8 @@ QWidget* BatchDialog::buildPipelineColumn() {
 // 片9:取队列选中项(无选中取首项)限宽解码,前图直显,后图按当前
 // 流水线跑 applyPipeline。队列空回占位。小图(≤160px)同步计算,
 // 不引入线程(services 指针的线程契约未定义,保守在 GUI 线程)。
+// 注:预览是效果近似——尺寸类步骤按小图跑(Resize noUpscale 会跳过、
+// 水印/边框比例按 160px 算),不代表最终输出尺寸(Codex 片9中级项注记)。
 void BatchDialog::updateEffectPreview() {
     if (!m_previewBefore || !m_previewAfter) return;
     int row = m_queueList ? m_queueList->indexOfTopLevelItem(
@@ -303,6 +305,19 @@ void BatchDialog::updateEffectPreview() {
         return;
     }
     const QString path = m_queue[row].path;
+    // RAW 无缩略流时 QImageReader 限宽解码仍可能全幅反马赛克,GUI 线程
+    // 会卡分钟级——RAW 源诚实降级为占位(Codex 片9高级项)。
+    static const QSet<QString> kRawExts{
+        QStringLiteral("arw"), QStringLiteral("cr2"), QStringLiteral("cr3"),
+        QStringLiteral("nef"), QStringLiteral("dng"), QStringLiteral("orf"),
+        QStringLiteral("raf"), QStringLiteral("rw2")};
+    if (kRawExts.contains(QFileInfo(path).suffix().toLower())) {
+        m_previewBefore->setText(QStringLiteral("RAW 源\n不生成预览"));
+        m_previewBefore->setPixmap(QPixmap());
+        m_previewAfter->setText(QStringLiteral("RAW 源\n不生成预览"));
+        m_previewAfter->setPixmap(QPixmap());
+        return;
+    }
     QImageReader reader(path);
     reader.setAutoTransform(true);
     const QSize sz = reader.size();
@@ -314,13 +329,32 @@ void BatchDialog::updateEffectPreview() {
         m_previewAfter->setText(QStringLiteral("无预览"));
         return;
     }
-    m_previewBefore->setPixmap(QPixmap::fromImage(before));
-    const auto meta = janus::core::readImageMetadata(path);
+    // metadata 按 path 缓存:步骤开关/排序高频重算不重复解析 EXIF
+    // (Codex 片9中级项)。
+    if (m_previewMetaPath != path) {
+        m_previewMeta = janus::core::readImageMetadata(path);
+        m_previewMetaPath = path;
+    }
+    // Frame 铭牌 caption 与正式处理同构(相机 · 焦段 · 光圈 · 快门 · ISO),
+    // 预览所见即输出所得(Codex 片9低级项)。
+    QString caption;
+    if (!m_previewMeta.cameraModel.isEmpty()) {
+        QStringList parts{m_previewMeta.cameraModel};
+        if (!m_previewMeta.focalLength.isEmpty())  parts << m_previewMeta.focalLength;
+        if (!m_previewMeta.fNumber.isEmpty())      parts << m_previewMeta.fNumber;
+        if (!m_previewMeta.exposureTime.isEmpty()) parts << m_previewMeta.exposureTime;
+        if (!m_previewMeta.isoSpeed.isEmpty())
+            parts << QStringLiteral("ISO ") + m_previewMeta.isoSpeed;
+        caption = parts.join(QStringLiteral(" · "));
+    }
     const QImage after = batch_engine::applyPipeline(
-        before, m_steps, services(), meta.orientation,
-        QFileInfo(path).fileName());
-    m_previewAfter->setPixmap(QPixmap::fromImage(
-        after.isNull() ? before : after));
+        before, m_steps, services(), m_previewMeta.orientation, caption);
+    // 按 label 当前尺寸适配(窗口缩放不裁切,Codex 片9中级项)。
+    const QImage shownAfter = after.isNull() ? before : after;
+    m_previewBefore->setPixmap(QPixmap::fromImage(before).scaled(
+        m_previewBefore->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    m_previewAfter->setPixmap(QPixmap::fromImage(shownAfter).scaled(
+        m_previewAfter->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
 QWidget* BatchDialog::buildOutputColumn() {

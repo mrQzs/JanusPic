@@ -710,6 +710,26 @@ add_test(NAME MosaicDialog COMMAND tMosaicDialog)
 set_tests_properties(MosaicDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片10a ColorAdjustDialog 三态对比+撤销重做:插件私有对话框直接编译。
+add_executable(tColorAdjustDialog
+    ColorAdjustDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.h
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/CurveEditor.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/CurveEditor.h
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/Histogram.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/Histogram.h
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/HistogramWidget.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/HistogramWidget.h
+)
+target_include_directories(tColorAdjustDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
+target_link_libraries(tColorAdjustDialog PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME ColorAdjustDialog COMMAND tColorAdjustDialog)
+set_tests_properties(ColorAdjustDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 片7 NavigationHistory 导航历史双栈(纯头文件类)。
 add_executable(tNavigationHistory NavigationHistoryTest.cpp)
 target_include_directories(tNavigationHistory PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)

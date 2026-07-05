@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSlider>
@@ -239,6 +240,32 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     chipsRow->addStretch(1);
     layout->addLayout(chipsRow);
 
+    // 片10a:三态对比段选(设计 .cmp-seg:原图/对比/结果;对比=左原右调
+    // 中缝分割,Convert P22 同款)。
+    auto* segRow = new QHBoxLayout;
+    const QStringList segLabels{QStringLiteral("原图"), QStringLiteral("对比"),
+                                QStringLiteral("结果")};
+    const QStringList segNames{QStringLiteral("caViewBefore"),
+                               QStringLiteral("caViewCompare"),
+                               QStringLiteral("caViewAfter")};
+    for (int i = 0; i < 3; ++i) {
+        auto* b = new QPushButton(segLabels[i], this);
+        b->setObjectName(segNames[i]);
+        b->setCheckable(true);
+        b->setChecked(i == m_viewMode);
+        b->setAutoDefault(false);
+        connect(b, &QPushButton::clicked, this, [this, i]() {
+            m_viewMode = i;
+            for (int k = 0; k < m_viewSeg.size(); ++k)
+                m_viewSeg[k]->setChecked(k == i);
+            updatePreview();
+        });
+        m_viewSeg.push_back(b);
+        segRow->addWidget(b);
+    }
+    segRow->addStretch(1);
+    layout->addLayout(segRow);
+
     m_preview = new QLabel(this);
     m_preview->setObjectName(QStringLiteral("caPreview"));
     m_preview->setMinimumSize(240, 160);
@@ -255,6 +282,15 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_preview->installEventFilter(this);   // 白平衡吸管取样
 
     auto* presetRow = new QHBoxLayout;
+    // 片10a:参数级撤销/重做(设计底栏;快照在 debounce 超时统一记录)。
+    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), this);
+    undoBtn->setObjectName(QStringLiteral("caUndo"));
+    auto* redoBtn = new QPushButton(QStringLiteral("重做"), this);
+    redoBtn->setObjectName(QStringLiteral("caRedo"));
+    connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
+    connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
+    presetRow->addWidget(undoBtn);
+    presetRow->addWidget(redoBtn);
     m_presets = new QComboBox(this);
     m_presets->setObjectName(QStringLiteral("caPresets"));
     auto* applyPresetBtn = new QPushButton(QStringLiteral("应用预设"), this);
@@ -285,16 +321,21 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     layout->addWidget(buttons);
 
     // 滑杆交互不能让 Enter 被 autoDefault 按钮抢走（收藏夹面板同款教训）。
-    for (QPushButton* btn : {applyPresetBtn, savePresetBtn, resetBtn}) {
+    for (QPushButton* btn : {applyPresetBtn, savePresetBtn, resetBtn,
+                             undoBtn, redoBtn}) {
         btn->setAutoDefault(false);
         btn->setDefault(false);
     }
 
-    // 200ms 防抖：拖拽期间合并预览刷新（规格 §P13）。
+    // 200ms 防抖：拖拽期间合并预览刷新（规格 §P13）;超时顺带记撤销
+    // 快照(Convert P22 同款,拖动全程只记一次)。
     m_debounce = new QTimer(this);
     m_debounce->setSingleShot(true);
     m_debounce->setInterval(200);
-    connect(m_debounce, &QTimer::timeout, this, [this]() { updatePreview(); });
+    connect(m_debounce, &QTimer::timeout, this, [this]() {
+        pushUndoSnapshot();
+        updatePreview();
+    });
 
     connect(resetBtn, &QPushButton::clicked, this, [this]() { resetAll(); });
     connect(applyPresetBtn, &QPushButton::clicked, this, [this]() {
@@ -316,6 +357,31 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
 
     reloadPresets();
     updatePreview();
+    pushUndoSnapshot();   // 片10a:初始态入栈(可撤回底)
+}
+
+// 片10a:参数快照撤销/重做(Convert P22 同范式;JSON 序列化比较去重,
+// 曲线/HSL 等复合字段一并覆盖)。
+void ColorAdjustDialog::pushUndoSnapshot() {
+    const QString cur = paramsToJson(params());
+    if (m_undoIndex >= 0 && m_undoIndex < m_undoStack.size()) {
+        if (m_undoStack[m_undoIndex] == cur) return;   // 无变化不重复入栈
+        m_undoStack.resize(m_undoIndex + 1);           // 截断 redo 尾
+    }
+    m_undoStack.push_back(cur);
+    m_undoIndex = int(m_undoStack.size()) - 1;
+}
+
+void ColorAdjustDialog::undo() {
+    if (m_undoIndex <= 0) return;
+    --m_undoIndex;
+    setParams(paramsFromJson(m_undoStack[m_undoIndex]));
+}
+
+void ColorAdjustDialog::redo() {
+    if (m_undoIndex + 1 >= m_undoStack.size()) return;
+    ++m_undoIndex;
+    setParams(paramsFromJson(m_undoStack[m_undoIndex]));
 }
 
 QSlider* ColorAdjustDialog::addSlider(QFormLayout* form, const QString& label,
@@ -438,16 +504,34 @@ void ColorAdjustDialog::schedulePreview() {
 
 void ColorAdjustDialog::updatePreview() {
     if (m_previewBase.isNull() || !m_preview) return;
-    const QImage shown = color_adjust::apply(m_previewBase, params());
+    const QImage after = color_adjust::apply(m_previewBase, params());
+    // 片10a 三态:0 原图 / 1 对比(左原右调+中缝) / 2 结果(Convert 同款)。
+    QImage shown;
+    if (m_viewMode == 0) {
+        shown = m_previewBase;
+    } else if (m_viewMode == 2 || after.isNull()) {
+        shown = after.isNull() ? m_previewBase : after;
+    } else {
+        shown = m_previewBase.convertToFormat(QImage::Format_ARGB32);
+        QPainter p(&shown);
+        const int half = shown.width() / 2;
+        p.drawImage(QRect(half, 0, shown.width() - half, shown.height()),
+                    after,
+                    QRect(half, 0, shown.width() - half, shown.height()));
+        p.fillRect(half, 0, 1, shown.height(), QColor(255, 255, 255, 180));
+    }
     if (!shown.isNull()) {
         m_preview->setPixmap(QPixmap::fromImage(shown));
-        if (m_histogram) m_histogram->setImage(shown);   // 直方图随调色实时刷新
+        // 直方图/溢出恒统计调色结果(对比/原图态下仍反映当前参数)。
+        if (m_histogram) m_histogram->setImage(after.isNull() ? shown : after);
         if (m_clipReadout) {
             // 溢出读数:高光(>=254)/暗部(<=1) 像素占比超 0.5% 视为溢出。
+            // 恒统计调色结果(与直方图同源),不随三态视图切换。
+            const QImage& stat = after.isNull() ? shown : after;
             qint64 hi = 0, lo = 0, n = 0;
-            for (int y = 0; y < shown.height(); ++y) {
-                const QRgb* row = reinterpret_cast<const QRgb*>(shown.constScanLine(y));
-                for (int x = 0; x < shown.width(); ++x) {
+            for (int y = 0; y < stat.height(); ++y) {
+                const QRgb* row = reinterpret_cast<const QRgb*>(stat.constScanLine(y));
+                for (int x = 0; x < stat.width(); ++x) {
                     const int mx = qMax(qRed(row[x]), qMax(qGreen(row[x]), qBlue(row[x])));
                     const int mn = qMin(qRed(row[x]), qMin(qGreen(row[x]), qBlue(row[x])));
                     if (mx >= 254) ++hi;

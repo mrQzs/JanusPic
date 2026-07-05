@@ -42,6 +42,10 @@ private:
     void schedulePreview();   // 200ms 防抖
     void updatePreview();
     void reloadPresets();
+    // 片10a:三态对比 + 参数快照撤销/重做(Convert P22 同范式)。
+    void pushUndoSnapshot();
+    void undo();
+    void redo();
     QSlider* addSlider(class QFormLayout* form, const QString& label,
                        const QString& objectName, int min, int max, int value);
 
@@ -78,6 +82,12 @@ private:
     std::array<color_adjust::CurvePoints, 4> m_curves;
     QVector<QPushButton*> m_hslChips;
     int m_hslIndex = 0;
+
+    // 片10a:三态对比(0 原图/1 对比/2 结果)与撤销栈(JSON 快照去重)。
+    int m_viewMode = 2;
+    QVector<QPushButton*> m_viewSeg;
+    QVector<QString> m_undoStack;   // paramsToJson 快照
+    int m_undoIndex = -1;
     QSlider* m_hslHue = nullptr;
     QSlider* m_hslSat = nullptr;
     QSlider* m_hslLum = nullptr;

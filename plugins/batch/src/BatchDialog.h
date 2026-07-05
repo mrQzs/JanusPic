@@ -2,6 +2,8 @@
 
 #include "BatchEngine.h"
 
+#include "janus/core/ImageMetadata.h"
+
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QStringList>
@@ -80,6 +82,8 @@ private:
     QLabel*      m_previewBefore = nullptr;   // 片9:效果预览 原图
     QLabel*      m_previewAfter  = nullptr;   // 片9:效果预览 输出
     QTimer*      m_previewTimer  = nullptr;   // 片9:debounce
+    QString      m_previewMetaPath;           // 片9:metadata 缓存键
+    janus::core::ImageMetadata m_previewMeta; // 片9:按 path 缓存的 EXIF
 
     // 输出列
     QLineEdit* m_outDir = nullptr;
