@@ -211,6 +211,9 @@ private:
     qreal                                     m_zoom       = 1.0;
     janus::core::ImageMetadata                m_currentMeta;   // 打开时解析一次，状态栏复用
 
+    // P13d 每图视图状态记忆：当前已显示文档路径（换图/关文档时作为记录 key）。
+    QString                                   m_shownPath;
+
     // 会话恢复：启动时把"最后文档"的视图状态读入暂存，待该文档实际打开后施加一次。
     QString                                   m_pendingRestorePath;
     qreal                                     m_pendingZoom     = 0.0;

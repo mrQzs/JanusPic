@@ -59,6 +59,8 @@ private slots:
     void navigationKeepsZoomWhenLockedByDefault();   // P13:锁定缩放默认开
     void navigationResetsZoomWhenLockDisabled();     // P13:关锁后回落默认策略
     void navigationKeepsZoomThroughLoadingClear();   // P13 复核修正:未预读路径
+    void revisitRestoresPerImageState();             // P13d:每图记忆优先于锁定
+    void perImageDisabledFollowsLock();              // P13d:关记忆后回落锁定语义
 
     // 片3:启动时检查更新——配置关(默认)不建 checker;开则建且幂等,
     // 端点用 file:// 低版本清单(upToDate 静默,无模态框)。
@@ -272,6 +274,7 @@ namespace {
 struct NavZoomRig {
     QAction* zoomInAct = nullptr;
     QAction* nextAct   = nullptr;
+    QAction* prevAct   = nullptr;
     QString  pathA, pathB;
 };
 
@@ -283,6 +286,7 @@ NavZoomRig setupNavZoom(janus::ui::MainWindow& window, janus::core::CoreContext&
     for (QAction* act : window.findChildren<QAction*>()) {
         if (act->text() == QStringLiteral("放大")) rig.zoomInAct = act;
         else if (act->text() == QStringLiteral("下一张")) rig.nextAct = act;
+        else if (act->text() == QStringLiteral("上一张")) rig.prevAct = act;
     }
     if (!ctx.navigator()->setCurrent(rig.pathA)) rig.zoomInAct = nullptr;   // 触发用例失败
     if (!ctx.document()->open(rig.pathA)) rig.zoomInAct = nullptr;
@@ -388,6 +392,83 @@ void MainWindowSessionTest::navigationKeepsZoomThroughLoadingClear() {
         window.statusBar()->currentMessage().contains(QStringLiteral("b.png"))
             && statusPct(window) >= 0, 5000);
     QCOMPARE(statusPct(window), 125);
+}
+
+// P13d:离开 a 时记录其视图状态(125%);在 b 上再放大到 156% 后回看 a,
+// 每图记忆应还原 125%,而非锁定沿用的 156%——记忆优先于锁定。
+void MainWindowSessionTest::revisitRestoresPerImageState() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"), QColor(200, 60, 60));
+
+    FakeConfig cfg;   // 锁定与每图记忆均默认开
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const NavZoomRig rig = setupNavZoom(window, ctx, dir);
+    QVERIFY(rig.zoomInAct); QVERIFY(rig.nextAct); QVERIFY(rig.prevAct);
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    rig.zoomInAct->trigger();   // a → 125%
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 125, 5000);
+
+    rig.nextAct->trigger();     // b:锁定沿用 125%
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathB, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("b.png"))
+            && statusPct(window) >= 0, 5000);
+    QCOMPARE(statusPct(window), 125);
+
+    rig.zoomInAct->trigger();   // b → 156%(1.25²=1.5625)
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 156, 5000);
+
+    rig.prevAct->trigger();     // 回看 a:每图记忆还原 125%
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathA, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("a.png"))
+            && statusPct(window) >= 0, 5000);
+    QCOMPARE(statusPct(window), 125);
+}
+
+// P13d:关闭每图记忆后,回看走锁定语义(沿用当前 156%),验证开关接线。
+void MainWindowSessionTest::perImageDisabledFollowsLock() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"), QColor(200, 60, 60));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/viewer/perImageView"), false);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const NavZoomRig rig = setupNavZoom(window, ctx, dir);
+    QVERIFY(rig.zoomInAct); QVERIFY(rig.nextAct); QVERIFY(rig.prevAct);
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    rig.zoomInAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 125, 5000);
+    rig.nextAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathB, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("b.png"))
+            && statusPct(window) >= 0, 5000);
+    rig.zoomInAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 156, 5000);
+
+    rig.prevAct->trigger();     // 记忆关闭:锁定沿用 156%
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathA, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("a.png"))
+            && statusPct(window) >= 0, 5000);
+    QCOMPARE(statusPct(window), 156);
 }
 
 int main(int argc, char** argv) {

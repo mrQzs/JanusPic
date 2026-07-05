@@ -704,6 +704,21 @@ QWidget* SettingsDialog::buildGeneralPage() {
         emit upscaleSmallChanged(on);
     });
 
+    // P13d:每图视图状态记忆(会话内回看还原,优先于锁定;默认开)。
+    m_perImageView = new QCheckBox(
+        QStringLiteral("记住每张图的视图状态（本次运行内，回看时还原）"), page);
+    m_perImageView->setObjectName(QStringLiteral("perImageView"));
+    {
+        QSignalBlocker b(m_perImageView);
+        m_perImageView->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/viewer/perImageView"), true).toBool());
+    }
+    connect(m_perImageView, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/viewer/perImageView"), on);
+        emit perImageViewChanged(on);
+    });
+
     m_slideInterval = new QSpinBox(page);
     m_slideInterval->setObjectName(QStringLiteral("slideIntervalSec"));
     m_slideInterval->setRange(1, 30);
@@ -735,6 +750,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     lay->addWidget(m_lockZoom);
     lay->addWidget(m_lockPan);
     lay->addWidget(m_upscaleSmall);
+    lay->addWidget(m_perImageView);
     lay->addLayout(slideRow);
     lay->addSpacing(10);
     lay->addWidget(new QLabel(QStringLiteral("安全另存策略"), page));
@@ -962,6 +978,7 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("ui/viewer/lockZoom"), true);
         cfg->set(QStringLiteral("ui/viewer/lockPan"), true);
         cfg->set(QStringLiteral("ui/viewer/upscaleSmall"), false);
+        cfg->set(QStringLiteral("ui/viewer/perImageView"), true);
         cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 5);
         cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
         cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
@@ -980,6 +997,7 @@ void SettingsDialog::restoreDefaults() {
     if (m_lockPan)        { QSignalBlocker b(m_lockPan);        m_lockPan->setChecked(true);
                             m_lockPan->setEnabled(true); }
     if (m_upscaleSmall)   { QSignalBlocker b(m_upscaleSmall);   m_upscaleSmall->setChecked(false); }
+    if (m_perImageView)   { QSignalBlocker b(m_perImageView);   m_perImageView->setChecked(true); }
     if (m_slideInterval)  { QSignalBlocker b(m_slideInterval);  m_slideInterval->setValue(5); }
     if (m_deleteTrash)    { QSignalBlocker b(m_deleteTrash);    m_deleteTrash->setChecked(true); }
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
@@ -992,6 +1010,7 @@ void SettingsDialog::restoreDefaults() {
     emit lockZoomChanged(true);
     emit lockPanChanged(true);
     emit upscaleSmallChanged(false);
+    emit perImageViewChanged(true);
 }
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }

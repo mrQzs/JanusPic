@@ -389,6 +389,20 @@ private slots:
         QCOMPARE(spy.at(0).at(0).toBool(), true);
     }
 
+    void perImageViewToggleWritesConfigAndEmit() {   // P13d:每图视图状态记忆
+        m_cfg->remove(QStringLiteral("ui/viewer/perImageView"));
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy spy(&dlg, &SettingsDialog::perImageViewChanged);
+        auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("perImageView"));
+        QVERIFY(box);
+        QVERIFY(box->isChecked());   // 默认勾选(人性化设置需求)
+        box->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/viewer/perImageView"), true).toBool(),
+                 false);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), false);
+    }
+
     // P13 顺带补债:restoreDefaults 此前遗漏浏览/查看/外观扩容/性能扩容/文件操作键。
     void restoreDefaultsCoversAllPages() {
         m_cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);
@@ -397,6 +411,7 @@ private slots:
         m_cfg->set(QStringLiteral("ui/viewer/lockZoom"), false);
         m_cfg->set(QStringLiteral("ui/viewer/lockPan"), false);
         m_cfg->set(QStringLiteral("ui/viewer/upscaleSmall"), true);
+        m_cfg->set(QStringLiteral("ui/viewer/perImageView"), false);
         m_cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
         m_cfg->set(QStringLiteral("ui/general/confirmOverwrite"), false);
         m_cfg->set(QStringLiteral("ui/general/restoreSession"), false);
@@ -421,6 +436,7 @@ private slots:
         QCOMPARE(cfg->get(QStringLiteral("ui/viewer/lockZoom"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/viewer/lockPan"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), true).toBool(), false);
+        QCOMPARE(cfg->get(QStringLiteral("ui/viewer/perImageView"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/general/deleteMode")).toString(),
                  QStringLiteral("trash"));
         QCOMPARE(cfg->get(QStringLiteral("ui/general/confirmOverwrite"), false).toBool(), true);

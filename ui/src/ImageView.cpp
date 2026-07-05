@@ -419,9 +419,60 @@ void ImageView::stopMovie() {
 
 void ImageView::clearImageForReload() {
     // P13:加载过渡清屏——先捕获前态,清屏后暂存,随后的 setImage/setMovie 消费。
-    const PriorView prior = capturePriorView();
-    clearImage();
+    // 连续两次加载(快速翻页,前一张尚未解码完)时视图已空:沿用未消费的旧暂存,
+    // 不得用无效捕获覆盖唯一的锁定来源(Codex 中级项)。
+    PriorView prior = capturePriorView();
+    if (!prior.valid) prior = m_transientPrior;
+    clearImage();   // 内部会清 m_transientPrior
     m_transientPrior = prior;
+}
+
+// ---- P13d 每图视图状态记忆(会话级 LRU) ----
+
+void ImageView::setViewMemoryEnabled(bool on) {
+    m_viewMemoryEnabled = on;
+    if (!on) {   // 关闭即清空:避免残留状态在重新开启后"隔空"生效
+        m_viewMemory.clear();
+        m_viewMemoryLru.clear();
+    }
+}
+
+void ImageView::rememberViewState(const QString& key) {
+    if (!m_viewMemoryEnabled || key.isEmpty()) return;
+    const PriorView prior = capturePriorView();
+    if (!prior.valid) return;   // 空视图(加载过渡/失败态)不覆盖已有记录
+    ViewMemState s;
+    s.view     = prior;
+    s.rotation = m_rotation;
+    s.flipH    = m_flipH;
+    s.flipV    = m_flipV;
+    m_viewMemory.insert(key, s);
+    m_viewMemoryLru.removeAll(key);
+    m_viewMemoryLru.append(key);
+    while (m_viewMemoryLru.size() > kViewMemoryCap)
+        m_viewMemory.remove(m_viewMemoryLru.takeFirst());
+}
+
+bool ImageView::restoreViewState(const QString& key) {
+    if (!m_viewMemoryEnabled) return false;
+    const auto it = m_viewMemory.constFind(key);
+    if (it == m_viewMemory.constEnd()) return false;
+    if (!m_item || m_item->pixmap().isNull()) return false;   // 无图不施加
+    const ViewMemState s = *it;
+    // 先朝向后缩放(同会话恢复):非 Fit 模式下 applyOrientation 用当前缩放重排。
+    setOrientation(s.rotation, s.flipH, s.flipV);
+    switch (s.view.mode) {
+    case Mode::Fit:    fitToWindow();         break;
+    case Mode::Actual: actualSize();          break;
+    case Mode::Free:   setZoom(s.view.scale); break;
+    }
+    const QSizeF sz = m_item->boundingRect().size();
+    if (sz.width() > 0.0 && sz.height() > 0.0)
+        setCenter(QPointF(s.view.centerRatio.x() * sz.width(),
+                          s.view.centerRatio.y() * sz.height()));
+    m_viewMemoryLru.removeAll(key);   // 触达即刷新访问序
+    m_viewMemoryLru.append(key);
+    return true;
 }
 
 void ImageView::clearImage() {

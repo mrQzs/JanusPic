@@ -3,6 +3,8 @@
 #include "janus/core/IPyramidViewer.h"
 
 #include <QGraphicsView>
+#include <QHash>
+#include <QStringList>
 
 class QColor;
 class QGraphicsScene;
@@ -76,6 +78,15 @@ public:
     // 普通 clearImage()(关文档语义)会连同前态一起丢弃。
     void clearImageForReload();
 
+    // P13d 每图视图状态记忆(会话级,LRU 上限 kViewMemoryCap):宿主在换图前
+    // rememberViewState(路径),回看打开后 restoreViewState(路径) 还原缩放/
+    // 平移比例/朝向,有记录并施加返回 true。空视图的 remember 是 no-op(不覆盖
+    // 旧记录)。关闭开关即清空全部记录,关闭期间两者均为 no-op。
+    void setViewMemoryEnabled(bool on);
+    bool viewMemoryEnabled() const noexcept { return m_viewMemoryEnabled; }
+    void rememberViewState(const QString& key);
+    bool restoreViewState(const QString& key);
+
     // 显示级朝向（旋转/翻转）：作用于显示，不改源图像。
     int  rotation()  const noexcept { return m_rotation; }   // 0/90/180/270
     bool flippedH()  const noexcept { return m_flipH; }
@@ -140,6 +151,13 @@ private:
     PriorView capturePriorView() const;   // 须在替换 pixmap 前调用
     // 新图装载后决定视图：锁定且有前态时沿用旧模式/倍率并映射平移，否则默认策略。
     void applyViewPolicy(const PriorView& prior, const QSize& displaySize);
+    // P13d：每图记忆条目 = 视图前态 + 显示朝向。
+    struct ViewMemState {
+        PriorView view;
+        int  rotation = 0;
+        bool flipH = false;
+        bool flipV = false;
+    };
     void applyTheme();                // 由 m_theme 重设画布底色与占位文字色（带兜底）
     void setAbsoluteScale(qreal s);   // 围绕视图中心，钳制到 [kMin,kMax]
     void zoomBy(qreal factor);        // 围绕视图中心相对缩放
@@ -172,6 +190,9 @@ private:
     bool                 m_lockPan         = false;   // P13 保持平移（中心比例映射）
     bool                 m_upscaleSmallFit = false;   // P13c 小图放大适应窗口
     PriorView            m_transientPrior;            // 加载过渡暂存前态（消费一次）
+    bool                 m_viewMemoryEnabled = false; // P13d 每图记忆开关
+    QHash<QString, ViewMemState> m_viewMemory;        // P13d key(路径)→状态
+    QStringList          m_viewMemoryLru;             // 访问序：头旧尾新
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;
@@ -185,6 +206,8 @@ private:
     static constexpr qreal kStep = 1.25;
     static constexpr int   kOverlayMaxEdge = 180;
     static constexpr int   kOverlayMargin  = 12;
+    static constexpr int   kViewMemoryCap  = 100;   // P13d 每图记忆容量上限
+
 };
 
 }  // namespace janus::ui

@@ -666,6 +666,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 cfg->get(QStringLiteral("ui/viewer/lockPan"), true).toBool());
             m_view->setUpscaleSmallFit(
                 cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), false).toBool());
+            m_view->setViewMemoryEnabled(
+                cfg->get(QStringLiteral("ui/viewer/perImageView"), true).toBool());
         }
         m_wrapAround = cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool();
         const auto applySystemScheme = [this]() {
@@ -1873,6 +1875,9 @@ void MainWindow::onSettings() {
     connect(&dlg, &SettingsDialog::upscaleSmallChanged, this, [this](bool on) {
         if (m_view) m_view->setUpscaleSmallFit(on);
     });
+    connect(&dlg, &SettingsDialog::perImageViewChanged, this, [this](bool on) {
+        if (m_view) m_view->setViewMemoryEnabled(on);
+    });
     dlg.exec();
 }
 
@@ -2382,6 +2387,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     using namespace janus::core;
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
+        // P13d:换图前记录旧图视图状态。缓存命中路径没有 kDocumentLoading,须在
+        // 此兜底;未缓存路径由 loading 记录,此处视图已清、捕获无效自动跳过。
+        if (m_view) m_view->rememberViewState(m_shownPath);
         // 仅对已知可能含多帧的格式做第二次 QImageReader 探测，避免对 PNG/JPG/RAW
         // 等静态格式重复打开文件（fix #10）。
         bool animated = false;
@@ -2414,6 +2422,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_view->setZoom(m_pendingZoom);
             m_pendingRestorePath.clear();
         }
+        // P13d:回看时还原该图记录的视图状态(优先于锁定沿用;无记录则维持
+        // setImage 的锁定/默认结果)。启动首图记忆为空,不与会话恢复冲突。
+        if (m_view) m_view->restoreViewState(path);
+        m_shownPath = path;
         // 原子持久化：path 与 zoom/rotation/flip 一起写，避免崩溃时两者错位。
         if (m_ctx && m_ctx->config()) {
             saveCurrentViewState();
@@ -2471,12 +2483,15 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_view->setColorPickerMode(false);
         }
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 换图:清旧读出+旧缩放%
+        if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:清屏前记录旧图状态
         // 清旧图，避免慢解码期间旧像素从状态覆盖层透出;用 ForReload 变体暂存
         // 视图前态,否则 P13 锁定缩放在未预读命中路径静默失效(Codex 高级项)。
         m_view->clearImageForReload();
         if (m_stateView) m_stateView->showLoading(QFileInfo(path).fileName());
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
+        if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:会话内重开可还原
+        m_shownPath.clear();
         m_view->clearImage();
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};

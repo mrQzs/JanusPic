@@ -71,8 +71,11 @@ private slots:
     void lockedZoomAppliesToMovie();
     void reloadClearKeepsLockAcrossLoadingGap();   // 复核修正:加载清屏不丢前态
     void transientPriorConsumedOnce();
+    void consecutiveReloadClearsKeepPrior();       // 13c复核修正:连续加载不丢前态
     void upscaleOnFitsSmallImage();                // P13c:小图放大适应窗口
     void upscaleDoesNotOverrideLock();
+    void viewMemoryRememberRestoreRoundTrip();     // P13d:每图视图状态记忆
+    void viewMemoryDisabledClearsRecords();
 };
 
 // 回归：默认不锁定，切图重置为默认策略（大图→适应窗口）。
@@ -232,6 +235,21 @@ void ImageViewLockTest::transientPriorConsumedOnce() {
     QVERIFY(view.zoom() < 1.0);                    // 回默认 fit,无残留 3.0
 }
 
+// Codex 中级项复核修正:快速翻页时 loading 事件连发(前一张从未 opened),
+// 第二次清屏不得用空视图的无效前态覆盖仍未消费的有效暂存。
+void ImageViewLockTest::consecutiveReloadClearsKeepPrior() {
+    ImageView view;
+    prepareView(view);
+    view.setLockZoom(true);
+    view.setImage(makeImage(800, 600));
+    view.setZoom(2.5);
+
+    view.clearImageForReload();   // loading:A → B
+    view.clearImageForReload();   // loading:B → C(B 未及解码)
+    view.setImage(makeImage(800, 600));
+    QCOMPARE(view.zoom(), qreal(2.5));   // 前态穿过两次清屏仍保持
+}
+
 // P13c:开启"小图放大适应窗口"后,默认策略对小图也进 Fit(放大铺满);
 // 关闭(默认)保持既有行为(小图 1:1)。
 void ImageViewLockTest::upscaleOnFitsSmallImage() {
@@ -260,6 +278,49 @@ void ImageViewLockTest::upscaleDoesNotOverrideLock() {
 
     view.setImage(makeImage(100, 50));             // 锁定优先:保持 2.0 而非放大适应
     QCOMPARE(view.zoom(), qreal(2.0));
+}
+
+// P13d:每图视图状态记忆——宿主换图前 remember(key),回看打开后 restore(key),
+// 缩放/平移比例/朝向全部还原;与锁定无关(独立生效)。
+void ImageViewLockTest::viewMemoryRememberRestoreRoundTrip() {
+    ImageView view;
+    prepareView(view, 200, 200);
+    view.setViewMemoryEnabled(true);
+    view.setImage(makeImage(1000, 1000));
+    view.rotateRight();                        // 90°(方图,显示尺寸不变)
+    view.setZoom(2.0);
+    view.setCenter(QPointF(750.0, 500.0));
+    view.rememberViewState(QStringLiteral("a"));
+
+    view.setImage(makeImage(800, 600));        // 换图:默认策略 + 朝向复位
+    QCOMPARE(view.rotation(), 0);
+    QVERIFY(!view.restoreViewState(QStringLiteral("unknown")));   // 无记录
+
+    view.setImage(makeImage(1000, 1000));      // 回看 a
+    QVERIFY(view.restoreViewState(QStringLiteral("a")));
+    QCOMPARE(view.rotation(), 90);
+    QCOMPARE(view.zoom(), qreal(2.0));
+    const QPointF c = view.center();
+    QVERIFY(qAbs(c.x() - 750.0) < 8.0);
+    QVERIFY(qAbs(c.y() - 500.0) < 8.0);
+}
+
+// 记忆开关:关闭即清空既有记录;关闭期间 remember 为 no-op。
+void ImageViewLockTest::viewMemoryDisabledClearsRecords() {
+    ImageView view;
+    prepareView(view);
+    view.setViewMemoryEnabled(true);
+    view.setImage(makeImage(800, 600));
+    view.setZoom(2.0);
+    view.rememberViewState(QStringLiteral("a"));
+
+    view.setViewMemoryEnabled(false);
+    QVERIFY(!view.restoreViewState(QStringLiteral("a")));   // 关闭:不还原
+    view.rememberViewState(QStringLiteral("b"));            // 关闭:不记录
+
+    view.setViewMemoryEnabled(true);
+    QVERIFY(!view.restoreViewState(QStringLiteral("a")));   // 记录已清空
+    QVERIFY(!view.restoreViewState(QStringLiteral("b")));
 }
 
 QTEST_MAIN(ImageViewLockTest)
