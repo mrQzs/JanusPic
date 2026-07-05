@@ -4,6 +4,9 @@
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
 #include "NavigationHistory.h"
+
+#include <QScopeGuard>
+#include <algorithm>
 #include "CullStore.h"
 #include "FileInfoPanel.h"
 #include "FolderTreePanel.h"
@@ -366,27 +369,26 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     nav->setMovable(false);
     // 片7:后退/前进接历史双栈(资源管理器语义);Alt+←/→(标准 Back/
     // Forward 键)全窗生效。
-    d->backAct = nav->addAction(tr("后退"));
-    d->backAct->setShortcut(QKeySequence::Back);
-    d->backAct->setEnabled(false);
-    connect(d->backAct, &QAction::triggered, this, [this] {
-        const QString target = d->history.goBack();
+    // 历史移动共用:flag 经 RAII 复位(setDirectory 异常也不残留)。
+    const auto navigateHistory = [this](const QString& target) {
         if (target.isEmpty()) return;
         d->navigatingHistory = true;
+        const auto guard = qScopeGuard([this] { d->navigatingHistory = false; });
         setDirectory(target);
-        d->navigatingHistory = false;
-    });
+    };
+    d->backAct = nav->addAction(tr("后退"));
+    d->backAct->setShortcut(QKeySequence::Back);
+    d->backAct->setShortcutContext(Qt::WindowShortcut);
+    d->backAct->setEnabled(false);
+    connect(d->backAct, &QAction::triggered, this,
+            [this, navigateHistory] { navigateHistory(d->history.goBack()); });
     addAction(d->backAct);
     d->fwdAct = nav->addAction(tr("前进"));
     d->fwdAct->setShortcut(QKeySequence::Forward);
+    d->fwdAct->setShortcutContext(Qt::WindowShortcut);
     d->fwdAct->setEnabled(false);
-    connect(d->fwdAct, &QAction::triggered, this, [this] {
-        const QString target = d->history.goForward();
-        if (target.isEmpty()) return;
-        d->navigatingHistory = true;
-        setDirectory(target);
-        d->navigatingHistory = false;
-    });
+    connect(d->fwdAct, &QAction::triggered, this,
+            [this, navigateHistory] { navigateHistory(d->history.goForward()); });
     addAction(d->fwdAct);
     QAction* upAct = nav->addAction(tr("向上"));
     connect(upAct, &QAction::triggered, this, [this] {
@@ -627,6 +629,19 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         }
         if (d->grid) d->grid->setStarredPaths(stars);
         if (d->details) d->details->setStarredPaths(stars);   // 片4:详情视图名称星同源
+        // 片8:树面板收藏夹分区——收藏图片的去重父目录(名称序)。
+        if (d->tree) {
+            QSet<QString> dirSet;
+            for (const QString& p : std::as_const(stars))
+                dirSet.insert(QFileInfo(p).absolutePath());
+            QStringList dirs(dirSet.begin(), dirSet.end());
+            std::sort(dirs.begin(), dirs.end(),
+                      [](const QString& a, const QString& b) {
+                          return QDir(a).dirName().localeAwareCompare(
+                                     QDir(b).dirName()) < 0;
+                      });
+            d->tree->setFavoriteDirs(dirs);
+        }
     };
     // 片4:信息面板名称星——showEntry 时现查服务(插件装卸随之生效)。
     d->info->setStarResolver([this](const QString& path) {
@@ -693,7 +708,11 @@ FileBrowserWindow::~FileBrowserWindow() {
 
 void FileBrowserWindow::setDirectory(const QString& dir) {
     // 片7:用户主动导航入历史;后退/前进自身经 flag 绕过(不再入栈)。
-    if (!d->navigatingHistory) d->history.visit(dir);
+    // 仅真实目录入栈(不存在/已删除路径不污染历史),绝对化归一去重。
+    if (!d->navigatingHistory) {
+        const QFileInfo fi(dir);
+        if (fi.isDir()) d->history.visit(fi.absoluteFilePath());
+    }
     if (d->backAct) d->backAct->setEnabled(d->history.canBack());
     if (d->fwdAct) d->fwdAct->setEnabled(d->history.canForward());
     if (d->model)

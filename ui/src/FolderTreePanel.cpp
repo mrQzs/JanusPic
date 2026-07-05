@@ -42,6 +42,24 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     connect(m_quick, &QListWidget::itemActivated, this, emitQuick);
     lay->addWidget(m_quick);
 
+    // ---- 片8:收藏夹分区(收藏图片的去重父目录;空集整区隐藏) ----
+    m_favTitle = new QLabel(QStringLiteral("收藏夹"), this);
+    m_favTitle->setObjectName(QStringLiteral("favDirsTitle"));
+    m_favTitle->setProperty("role", "section");
+    m_favTitle->setContentsMargins(8, 6, 8, 2);
+    m_favTitle->hide();
+    lay->addWidget(m_favTitle);
+    m_favDirs = new QListWidget(this);
+    m_favDirs->setObjectName(QStringLiteral("favDirsList"));
+    m_favDirs->setFrameShape(QFrame::NoFrame);
+    m_favDirs->hide();
+    auto emitFav = [this](QListWidgetItem* it) {
+        if (it) emit navigate(it->data(Qt::UserRole).toString());
+    };
+    connect(m_favDirs, &QListWidget::itemClicked, this, emitFav);
+    connect(m_favDirs, &QListWidget::itemActivated, this, emitFav);
+    lay->addWidget(m_favDirs);
+
     // ---- 文件系统目录树 ----
     m_model = new QFileSystemModel(this);
     m_model->setFilter(QDir::Dirs | QDir::Drives | QDir::NoDotAndDotDot);
@@ -72,6 +90,31 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     lay->addWidget(m_disk);
     m_diskBar->hide();
     m_disk->hide();
+}
+
+void FolderTreePanel::setFavoriteDirs(const QStringList& dirs) {
+    if (!m_favDirs || !m_favTitle) return;
+    m_favDirs->clear();
+    for (const QString& dir : dirs) {
+        const QString name = QDir(dir).dirName();
+        auto* it = new QListWidgetItem(
+            name.isEmpty() ? dir : name, m_favDirs);   // 盘根无名时显全路径
+        it->setData(Qt::UserRole, dir);
+        it->setToolTip(dir);
+    }
+    const bool has = !dirs.isEmpty();
+    m_favTitle->setVisible(has);
+    m_favDirs->setVisible(has);
+    if (has) {
+        // 列表高度贴内容(行数有限;树占剩余主导空间)。
+        const int rowH = m_favDirs->sizeHintForRow(0);
+        m_favDirs->setFixedHeight(
+            qMax(0, rowH) * m_favDirs->count() + 2 * m_favDirs->frameWidth() + 4);
+    }
+}
+
+int FolderTreePanel::favoriteDirCountForTest() const {
+    return m_favDirs ? m_favDirs->count() : 0;
 }
 
 void FolderTreePanel::setCurrentDir(const QString& dir) {

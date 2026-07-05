@@ -41,6 +41,34 @@ private slots:
         QCOMPARE(spy.count(), 0);                 // setCurrentDir 不得发 navigate
     }
 
+    // 片8:收藏夹分区——注入去重父目录后列表可见、行数与数据正确,
+    // 点击发 navigate;空集整区隐藏。
+    void favoriteDirsSectionShowsAndNavigates() {
+        janus::ui::FolderTreePanel panel;
+        auto* title = panel.findChild<QLabel*>(QStringLiteral("favDirsTitle"));
+        auto* list = panel.findChild<QListWidget*>(QStringLiteral("favDirsList"));
+        QVERIFY(title && list);
+        QVERIFY(!title->isVisibleTo(&panel));   // 初始空:隐藏
+        QVERIFY(!list->isVisibleTo(&panel));
+
+        const QString dirA = QDir::homePath();
+        panel.setFavoriteDirs({dirA, QStringLiteral("C:/photos/挪威精选")});
+        QCOMPARE(panel.favoriteDirCountForTest(), 2);
+        QVERIFY(title->isVisibleTo(&panel));
+        QVERIFY(list->isVisibleTo(&panel));
+        QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), dirA);
+
+        QSignalSpy spy(&panel, &janus::ui::FolderTreePanel::navigate);
+        emit list->itemClicked(list->item(0));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), dirA);
+
+        panel.setFavoriteDirs({});              // 清空:回隐藏
+        QCOMPARE(panel.favoriteDirCountForTest(), 0);
+        QVERIFY(!title->isVisibleTo(&panel));
+        QVERIFY(!list->isVisibleTo(&panel));
+    }
+
     // 磁盘用量条:setCurrentDir 后可见且文案含「已用/剩余」。
     void diskBarShowsUsage() {
         janus::ui::FolderTreePanel panel;

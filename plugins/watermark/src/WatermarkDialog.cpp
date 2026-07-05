@@ -113,7 +113,6 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
 
     m_tile = new QCheckBox(QStringLiteral("平铺覆盖整图"), this);
     m_tile->setObjectName(QStringLiteral("wmTile"));
-    m_tile->setObjectName(QStringLiteral("wmTile"));
     form->addRow(QString(), m_tile);
 
     m_rotation = new QSlider(Qt::Horizontal, this);

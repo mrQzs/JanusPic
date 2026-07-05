@@ -54,6 +54,16 @@ private slots:
         QVERIFY(!h.canBack());
         QCOMPARE(h.current(), QStringLiteral("C:/a"));
     }
+
+    void backStackCappedAtLimit() {
+        NavigationHistory h;
+        for (int i = 0; i <= 150; ++i)          // 超 100 上限
+            h.visit(QStringLiteral("C:/d%1").arg(i));
+        int steps = 0;
+        while (h.canBack()) { h.goBack(); ++steps; }
+        QCOMPARE(steps, 100);                   // 最旧被裁,栈深恒 ≤ 上限
+        QCOMPARE(h.current(), QStringLiteral("C:/d50"));   // 150-100
+    }
 };
 
 QTEST_MAIN(NavigationHistoryTest)

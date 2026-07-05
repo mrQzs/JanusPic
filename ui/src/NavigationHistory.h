@@ -14,6 +14,8 @@ public:
     void visit(const QString& path) {
         if (path.isEmpty() || path == m_current) return;
         if (!m_current.isEmpty()) m_back.push_back(m_current);
+        if (m_back.size() > kMaxEntries)   // 上限裁最旧(长期运行不膨胀)
+            m_back.removeFirst();
         m_current = path;
         m_forward.clear();   // 新导航令前进分支失效
     }
@@ -37,6 +39,7 @@ public:
     }
 
 private:
+    static constexpr int kMaxEntries = 100;   // back 栈上限
     QVector<QString> m_back;
     QVector<QString> m_forward;
     QString m_current;

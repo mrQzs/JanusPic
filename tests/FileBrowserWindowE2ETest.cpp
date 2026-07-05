@@ -1,4 +1,5 @@
 #include "janus/ui/FileBrowserWindow.h"
+#include "BrowseModel.h"
 #include "ThumbnailGridView.h"
 #include "BreadcrumbBar.h"
 
@@ -95,21 +96,28 @@ private slots:
         QVERIFY(!back->isEnabled());
         QVERIFY(!fwd->isEnabled());
 
+        auto* model = window.findChild<BrowseModel*>();
+        const auto curDir = [&window, model]() {
+            return model ? QDir(model->currentDir()).absolutePath() : QString();
+        };
         window.setDirectory(tmpA.path());
         window.setDirectory(tmpB.path());
         QVERIFY(back->isEnabled());
         QVERIFY(!fwd->isEnabled());
 
-        back->trigger();                       // B → A
-        QTRY_COMPARE(window.findChild<ThumbnailGridView*>()
-                         ->focusPath().isEmpty(), true);
+        back->trigger();                       // B → A(断言真实目录)
+        QCOMPARE(curDir(), QDir(tmpA.path()).absolutePath());
         QVERIFY(fwd->isEnabled());
         fwd->trigger();                        // A → B
+        QCOMPARE(curDir(), QDir(tmpB.path()).absolutePath());
         QVERIFY(back->isEnabled());
         QVERIFY(!fwd->isEnabled());
 
         back->trigger();                       // 回 A
-        window.setDirectory(QDir::tempPath()); // 新导航:前进分支失效
+        QTemporaryDir tmpC; QVERIFY(tmpC.isValid());   // 私有目录,不依赖宿主 temp
+        writePng(QDir(tmpC.path()).filePath(QStringLiteral("c.png")), 20, 20);
+        window.setDirectory(tmpC.path());      // 新导航:前进分支失效
+        QCOMPARE(curDir(), QDir(tmpC.path()).absolutePath());
         QVERIFY(!fwd->isEnabled());
         QVERIFY(back->isEnabled());
     }
