@@ -53,10 +53,10 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
               QStringLiteral("ftZoomOut"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::zoomOutRequested);
     addSeparator(col);
-    addButton(QStringLiteral("rotate-ccw"), QStringLiteral("向左旋转 90°"),
+    addButton(QStringLiteral("rotate-ccw"), QStringLiteral("向左旋转 90° (Ctrl+L)"),
               QStringLiteral("ftRotateL"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateLeftRequested);
-    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90°"),
+    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90° (Ctrl+R)"),
               QStringLiteral("ftRotateR"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateRightRequested);
     addSeparator(col);

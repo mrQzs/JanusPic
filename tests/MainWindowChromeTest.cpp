@@ -55,7 +55,48 @@ private slots:
     void unregisterRemovesMenuActionAndReregisterNoDup();
     void fullScreenTogglesFloatingBar();
     void floatToolbarFollowsDocAndFullscreen();
+    void rotateShortcutsBound();
+    void commandPaletteDualShortcut();
 };
+
+// 设计悬浮工具栏稿:左旋 Ctrl+L / 右旋 Ctrl+R;action 挂窗口,全屏隐藏菜单时仍生效。
+void MainWindowChromeTest::rotateShortcutsBound() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeRot"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    QMenu* view = findMenuByTitle(window.menuBar(), QStringLiteral("查看"));
+    if (!view) view = findMenuByTitle(window.menuBar(), QStringLiteral("视图"));
+    QVERIFY(view);
+    QAction* right = nullptr;
+    QAction* left  = nullptr;
+    for (QAction* a : view->actions()) {
+        if (a->text().contains(QStringLiteral("向右旋转"))) right = a;
+        if (a->text().contains(QStringLiteral("向左旋转"))) left  = a;
+    }
+    QVERIFY(right && left);
+    QCOMPARE(right->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_R));
+    QCOMPARE(left->shortcut(),  QKeySequence(Qt::CTRL | Qt::Key_L));
+    QVERIFY(window.actions().contains(right));   // 全屏无菜单时快捷键仍可达
+    QVERIFY(window.actions().contains(left));
+}
+
+// 设计快捷键表:命令面板 Ctrl+Shift+P;既有 Ctrl+K 保留为双绑定。
+void MainWindowChromeTest::commandPaletteDualShortcut() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeCp"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    QAction* palette = nullptr;
+    for (QAction* a : window.findChildren<QAction*>())
+        if (a->text().contains(QStringLiteral("命令面板"))) { palette = a; break; }
+    QVERIFY(palette);
+    const auto keys = palette->shortcuts();
+    QVERIFY(keys.contains(QKeySequence(Qt::CTRL | Qt::Key_K)));
+    QVERIFY(keys.contains(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P)));
+}
 
 void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome1"));

@@ -431,9 +431,8 @@ void SlideshowWindow::updateInfoOverlay(const QString& path) {
     // EXIF 行：快门 · 光圈 · ISO · 相机型号（无 EXIF 留空）。
     const auto meta = janus::core::readImageMetadata(path);
     QStringList parts;
-    if (!meta.exposureTime.isEmpty()) parts << meta.exposureTime;
-    if (!meta.fNumber.isEmpty())      parts << meta.fNumber;
-    if (!meta.isoSpeed.isEmpty())     parts << QStringLiteral("ISO ") + meta.isoSpeed;
+    const QString expo = janus::core::exposureSummary(meta);
+    if (!expo.isEmpty())              parts << expo;
     if (!meta.cameraModel.isEmpty())  parts << meta.cameraModel;
     m_exifLabel->setText(parts.join(QStringLiteral(" · ")));
     m_exifLabel->setVisible(!parts.isEmpty());

@@ -48,4 +48,8 @@ struct JANUS_CORE_API ImageMetadata {
 // 读取给定文件的 EXIF 元数据。永不抛出；失败/无库返回空快照。
 JANUS_CORE_API ImageMetadata readImageMetadata(const QString& filePath);
 
+// 曝光摘要："快门 · 光圈 · ISO xxx"，按存在性拼接；全空返回空串。
+// HUD 曝光行与幻灯片信息层共用（设计 P06 / 幻灯片顶栏 EXIF 行）。
+JANUS_CORE_API QString exposureSummary(const ImageMetadata& meta);
+
 }  // namespace janus::core

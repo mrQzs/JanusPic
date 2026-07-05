@@ -864,12 +864,16 @@ void MainWindow::buildMenus() {
 
     m_viewMenu->addSeparator();
 
-    // 视图 — 旋转 / 翻转（显示级，不改源文件；按需暂不绑定快捷键）
+    // 视图 — 旋转 / 翻转（显示级，不改源文件；快捷键对齐设计悬浮工具栏稿 Ctrl+L/R）
     auto* rotateRightAct = m_viewMenu->addAction(QStringLiteral("向右旋转 90°"));
+    rotateRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
     connect(rotateRightAct, &QAction::triggered, m_view, &ImageView::rotateRight);
+    addAction(rotateRightAct);   // 全屏隐藏菜单时快捷键仍生效
 
     auto* rotateLeftAct = m_viewMenu->addAction(QStringLiteral("向左旋转 90°"));
+    rotateLeftAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
     connect(rotateLeftAct, &QAction::triggered, m_view, &ImageView::rotateLeft);
+    addAction(rotateLeftAct);
 
     auto* flipHAct = m_viewMenu->addAction(QStringLiteral("水平翻转"));
     connect(flipHAct, &QAction::triggered, m_view, &ImageView::flipHorizontal);
@@ -978,7 +982,9 @@ void MainWindow::buildMenus() {
     connect(dualPageAct, &QAction::triggered, this, &MainWindow::onDualPage);
 
     m_paletteAct = m_viewMenu->addAction(QStringLiteral("命令面板..."));
-    m_paletteAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
+    // Ctrl+K 为主(既有习惯);Ctrl+Shift+P 对齐设计快捷键表(P25)。
+    m_paletteAct->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_K),
+                                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P)});
     connect(m_paletteAct, &QAction::triggered, this, &MainWindow::onCommandPalette);
     addAction(m_paletteAct);   // 菜单未弹也生效（historyAct 先例）
 
@@ -1664,6 +1670,10 @@ void MainWindow::updateHud() {
         addRow(QStringLiteral("相机"), m_currentMeta.cameraModel);
     else if (!m_currentMeta.cameraMake.isEmpty())
         addRow(QStringLiteral("相机"), m_currentMeta.cameraMake);
+    // 设计 P06:曝光行「快门 · 光圈 · ISO」（无 EXIF 时整行省略）。
+    const QString expo = core::exposureSummary(m_currentMeta);
+    if (!expo.isEmpty())
+        addRow(QStringLiteral("曝光"), expo);
     if (!m_currentMeta.dateTimeOriginal.isEmpty())
         addRow(QStringLiteral("拍摄"), m_currentMeta.dateTimeOriginal);
     addRow(QStringLiteral("缩放"), QStringLiteral("%1%").arg(qRound(m_zoom * 100)));

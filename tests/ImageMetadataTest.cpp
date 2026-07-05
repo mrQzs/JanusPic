@@ -30,6 +30,26 @@ private slots:
     void readsInjectedExif();
     void degradesOnImageWithoutExif();
 
+    // 曝光摘要:快门 · 光圈 · ISO 三段按存在性拼接(HUD/幻灯片共用)。
+    void exposureSummaryJoinsParts() {
+        ImageMetadata meta;
+        QVERIFY(janus::core::exposureSummary(meta).isEmpty());   // 全空 → 空串
+
+        meta.exposureTime = QStringLiteral("1/200 sec");
+        meta.fNumber      = QStringLiteral("f/2.8");
+        meta.isoSpeed     = QStringLiteral("100");
+        QCOMPARE(janus::core::exposureSummary(meta),
+                 QStringLiteral("1/200 sec · f/2.8 · ISO 100"));
+
+        meta.exposureTime.clear();                               // 缺快门 → 两段
+        QCOMPARE(janus::core::exposureSummary(meta),
+                 QStringLiteral("f/2.8 · ISO 100"));
+
+        meta.fNumber.clear();                                    // 仅 ISO
+        QCOMPARE(janus::core::exposureSummary(meta),
+                 QStringLiteral("ISO 100"));
+    }
+
 private:
     // 写一张带指定 MAKE/MODEL/ORIENTATION 的 JPEG，返回路径；失败返回空串。
     static QString writeJpegWithExif(const QDir& dir, const QString& name,

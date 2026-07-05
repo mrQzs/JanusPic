@@ -31,6 +31,11 @@ void FloatToolbarTest::buttonsAndIconsPresent() {
         QVERIFY2(!b->icon().isNull(), name);
     }
     QVERIFY(!bar.gripRect().isEmpty());   // 拖拽把手区存在
+    // 设计稿:旋转钮气泡标注 Ctrl+L / Ctrl+R。
+    QCOMPARE(bar.findChild<QToolButton*>(QStringLiteral("ftRotateL"))
+                 ->toolTip(), QStringLiteral("向左旋转 90° (Ctrl+L)"));
+    QCOMPARE(bar.findChild<QToolButton*>(QStringLiteral("ftRotateR"))
+                 ->toolTip(), QStringLiteral("向右旋转 90° (Ctrl+R)"));
 }
 
 void FloatToolbarTest::clicksEmitSignals() {

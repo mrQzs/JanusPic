@@ -155,4 +155,12 @@ ImageMetadata readImageMetadata(const QString& filePath) {
     return meta;
 }
 
+QString exposureSummary(const ImageMetadata& meta) {
+    QStringList parts;
+    if (!meta.exposureTime.isEmpty()) parts << meta.exposureTime;
+    if (!meta.fNumber.isEmpty())      parts << meta.fNumber;
+    if (!meta.isoSpeed.isEmpty())     parts << QStringLiteral("ISO ") + meta.isoSpeed;
+    return parts.join(QStringLiteral(" · "));
+}
+
 }  // namespace janus::core
