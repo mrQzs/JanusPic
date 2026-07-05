@@ -10,6 +10,7 @@
 #include <cmath>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QMouseEvent>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -104,6 +105,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
 
     m_anchor = new QComboBox(this);
     m_anchor->setObjectName(QStringLiteral("wmAnchor"));
+    m_anchor->setObjectName(QStringLiteral("wmAnchor"));
     const char* kAnchors[] = {"左上", "上中", "右上", "左中", "居中",
                               "右中", "左下", "下中", "右下"};
     for (int i = 0; i < 9; ++i) m_anchor->addItem(QString::fromUtf8(kAnchors[i]), i);
@@ -164,6 +166,9 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     m_preview->setMinimumSize(240, 160);
     m_preview->setAlignment(Qt::AlignCenter);
     m_preview->setFrameShape(QFrame::StyledPanel);
+    // 片6:预览上拖拽微调水印位置(offset);抓手光标提示可拖。
+    m_preview->setCursor(Qt::OpenHandCursor);
+    m_preview->installEventFilter(this);
     layout->addWidget(m_preview);
 
     auto* buttons = new QDialogButtonBox(
@@ -190,7 +195,10 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
         updatePreview();
     });
     connect(m_opacity, &QSlider::valueChanged, this, [this]() { updatePreview(); });
-    connect(m_anchor, &QComboBox::currentIndexChanged, this, [this]() { updatePreview(); });
+    connect(m_anchor, &QComboBox::currentIndexChanged, this, [this]() {
+        m_offset = QPoint();   // 片6:换锚点=重新定位,拖拽偏移复位
+        updatePreview();
+    });
     connect(m_tile, &QCheckBox::toggled, this, [this](bool on) {
         if (m_margin) m_margin->setEnabled(!on);   // 平铺无锚点边距语义
         updatePreview();
@@ -235,7 +243,49 @@ watermark::Placement WatermarkDialog::placement() const {
     p.tile = m_tile->isChecked();
     p.rotationDeg = m_rotation ? m_rotation->value() : 0;
     p.margin = m_margin ? m_margin->value() : 0;
+    p.offset = m_offset;   // 片6:画布拖拽微调(源图像素)
     return p;
+}
+
+double WatermarkDialog::previewScale() const {
+    return (m_source.width() > 0 && m_previewBase.width() > 0)
+               ? double(m_previewBase.width()) / double(m_source.width())
+               : 1.0;
+}
+
+bool WatermarkDialog::eventFilter(QObject* watched, QEvent* event) {
+    if (watched != m_preview) return QDialog::eventFilter(watched, event);
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: {
+        auto* me = static_cast<QMouseEvent*>(event);
+        if (me->button() != Qt::LeftButton) break;
+        m_dragging = true;
+        m_dragLast = me->pos();
+        m_preview->setCursor(Qt::ClosedHandCursor);
+        return true;
+    }
+    case QEvent::MouseMove: {
+        if (!m_dragging) break;
+        auto* me = static_cast<QMouseEvent*>(event);
+        const QPoint delta = me->pos() - m_dragLast;
+        m_dragLast = me->pos();
+        const double scale = previewScale();
+        // 预览像素 → 源图像素(scale≤1 时放大);跟手累计,实时重渲。
+        m_offset += QPoint(int(std::lround(delta.x() / scale)),
+                           int(std::lround(delta.y() / scale)));
+        updatePreview();
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        if (!m_dragging) break;
+        m_dragging = false;
+        m_preview->setCursor(Qt::OpenHandCursor);
+        return true;
+    }
+    default:
+        break;
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void WatermarkDialog::updatePreview() {
@@ -259,7 +309,13 @@ void WatermarkDialog::updatePreview() {
         pl.margin = int(std::lround(pl.margin * scale));
         shown = watermark::applyImageWatermark(m_previewBase, mark, pl);
     } else {
-        shown = watermark::applyTextWatermark(m_previewBase, textStyle(), placement());
+        // 片6:offset 语义为源图像素,预览按比例缩放保证拖拽跟手
+        // (margin/字号维持既有"简化处理"不缩)。
+        watermark::Placement pl = placement();
+        const double scale = previewScale();
+        pl.offset = QPoint(int(std::lround(pl.offset.x() * scale)),
+                           int(std::lround(pl.offset.y() * scale)));
+        shown = watermark::applyTextWatermark(m_previewBase, textStyle(), pl);
     }
     if (!shown.isNull()) m_preview->setPixmap(QPixmap::fromImage(shown));
 }

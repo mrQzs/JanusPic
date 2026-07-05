@@ -11,6 +11,7 @@
 #include <QIcon>
 #include <QLabel>
 #include <QListWidget>
+#include <QSignalBlocker>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSlider>
@@ -126,7 +127,10 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     layout->addLayout(footer);
     connect(resetBtn,  &QPushButton::clicked, this, [this] { resetAll(); });
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
-    connect(applyBtn,  &QPushButton::clicked, this, &QDialog::accept);
+    connect(applyBtn,  &QPushButton::clicked, this, [this] {
+        m_saveAsRequested = false;   // 复用防残留(Codex 片5中级项)
+        accept();
+    });
     connect(applySaveAsBtn, &QPushButton::clicked, this, [this] {
         m_saveAsRequested = true;   // B3:accept 后插件发 save-as.requested
         accept();
@@ -170,11 +174,20 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
 }
 
 void FilterDialog::resetAll() {
-    // 选中回「原图」(首项恒存);三滑杆回默认。信号联动自会刷新预览。
-    if (m_list && m_list->count() > 0) m_list->setCurrentRow(0);
-    if (m_strength) m_strength->setValue(100);
-    if (m_grain)    m_grain->setValue(0);
-    if (m_vignette) m_vignette->setValue(0);
+    // 批量复位屏蔽联动信号,末尾手动刷一次预览——避免 4 连
+    // updatePreview 同步重算(Codex 片5低级项)。
+    {
+        QSignalBlocker bl(m_list);
+        QSignalBlocker bs(m_strength);
+        QSignalBlocker bg(m_grain);
+        QSignalBlocker bv(m_vignette);
+        if (m_list && m_list->count() > 0) m_list->setCurrentRow(0);
+        if (m_strength) m_strength->setValue(100);
+        if (m_grain)    m_grain->setValue(0);
+        if (m_vignette) m_vignette->setValue(0);
+    }
+    m_selectedCube.clear();   // 信号被屏蔽,同步维护选中 cube
+    updatePreview();
 }
 
 void FilterDialog::rebuildList() {

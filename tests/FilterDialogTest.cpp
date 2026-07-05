@@ -64,6 +64,16 @@ private slots:
         QCOMPARE(dlg->result(), int(QDialog::Accepted));
         delete dlg;
     }
+
+    // Codex 片5中级项:同实例先另存 accept,再普通应用不残留 flag。
+    void applyResetsStaleSaveAsFlag() {
+        auto* dlg = makeDialog();
+        dlg->findChild<QPushButton*>(QStringLiteral("filterApplySaveAs"))->click();
+        QVERIFY(dlg->saveAsRequested());
+        dlg->findChild<QPushButton*>(QStringLiteral("filterApply"))->click();
+        QVERIFY(!dlg->saveAsRequested());
+        delete dlg;
+    }
 };
 
 QTEST_MAIN(FilterDialogTest)

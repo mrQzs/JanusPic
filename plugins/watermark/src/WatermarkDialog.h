@@ -25,9 +25,15 @@ public:
     watermark::Placement placement() const;
     QImage logoImage() const { return m_logo; }   // 空=文字水印
 
+protected:
+    // 片6:预览画布拖拽微调——delta 按预览缩放比换算成源图像素累计到
+    // m_offset(引擎 Placement::offset 语义);换锚点复位。
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void updatePreview();
     void selectEffect(int index);   // 效果四选一(0无/1阴影/2描边/3底板)
+    double previewScale() const;    // previewBase / source 宽比(≤1)
 
     QImage     m_source;
     QImage     m_previewBase;
@@ -49,4 +55,9 @@ private:
     bool       m_backplate = false;
     QImage     m_logo;
     QLabel*    m_logoLabel = nullptr;
+
+    // 片6:拖拽微调状态。
+    QPoint m_offset;              // 源图像素偏移(placement() 透出)
+    bool   m_dragging = false;
+    QPoint m_dragLast;            // 预览坐标系上次位置
 };

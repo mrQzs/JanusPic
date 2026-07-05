@@ -418,7 +418,10 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     root->addLayout(footer);
     connect(clear,  &QPushButton::clicked, this, [this] { clearAll(); });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    connect(apply,  &QPushButton::clicked, this, [this] { applyAndAccept(); });
+    connect(apply,  &QPushButton::clicked, this, [this] {
+        m_saveAsRequested = false;   // 复用防残留(Codex 片5中级项)
+        applyAndAccept();
+    });
     connect(applySaveAs, &QPushButton::clicked, this, [this] {
         m_saveAsRequested = true;
         applyAndAccept();
