@@ -24,6 +24,11 @@ public:
     explicit MosaicCanvas(MosaicModel* model, QWidget* parent = nullptr);
     void setImage(const QImage& img);
 
+    // 片10c:三态视图(0 原图/1 对比/2 结果+交互)。非结果态只读查看,
+    // 圈选/移动/删除交互仅结果态开放。
+    void setViewMode(int mode);
+    int  viewMode() const { return m_viewMode; }
+
     QRect displayRect() const;                            // 图像在控件内的绘制矩形
     QRect regionRectInWidget(const QRectF& boxNorm) const;
     int   regionIdAt(QPoint pos, bool* onDelete = nullptr) const;  // 命中的选区 id，无则 -1
@@ -43,6 +48,7 @@ private:
 
     MosaicModel* m_model;                                 // 不拥有
     QImage       m_image;
+    int    m_viewMode = 2;   // 片10c:三态(默认结果)
     bool   m_drawing  = false;
     QPoint m_drawStart;
     QPoint m_drawCur;
@@ -73,6 +79,10 @@ private:
     void refreshReadouts();
     void applyAndAccept();
     void clearAll();
+    // 片10c:区域列表快照撤销/重做(regionsChanged 防抖压栈)。
+    void pushUndoSnapshot();
+    void undo();
+    void redo();
 
     MosaicModel   m_model;
     QImage        m_source;
@@ -84,6 +94,12 @@ private:
     QLabel*       m_count    = nullptr;
     QListWidget*  m_regionList = nullptr;   // P15:已打码区域列表
     bool          m_saveAsRequested = false;   // 片5:B3 另存意图
+
+    // 片10c:三态段选与区域撤销栈(值拷贝快照;移动高频经防抖收敛)。
+    QVector<QPushButton*> m_viewSeg;
+    class QTimer* m_undoTimer = nullptr;
+    QVector<QVector<MosaicModel::Region>> m_undoStack;
+    int m_undoIndex = -1;
 };
 
 }  // namespace mosaic

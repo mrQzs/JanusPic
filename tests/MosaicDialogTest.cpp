@@ -41,6 +41,62 @@ private slots:
     void clearRemovesAllRegions();
     void initialStrengthSyncsModelAndSlider();
 
+    // 片10c:三态段选——非结果态画布只读(拖拽不建区),回结果态恢复交互。
+    void viewModesGateCanvasInteraction() {
+        MosaicDialog dlg(makeRed());
+        dlg.resize(600, 400);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* before = dlg.findChild<QPushButton*>(QStringLiteral("mzViewBefore"));
+        auto* afterB = dlg.findChild<QPushButton*>(QStringLiteral("mzViewAfter"));
+        QVERIFY(before && afterB);
+        QVERIFY(afterB->isChecked());   // 默认结果态
+
+        before->click();                // 原图态:拖拽不建区
+        MosaicCanvas* canvas = dlg.canvas();
+        const QRect dr = canvas->displayRect();
+        sendMouse(canvas, QEvent::MouseButtonPress, dr.center() - QPoint(20, 15),
+                  Qt::LeftButton, Qt::LeftButton);
+        sendMouse(canvas, QEvent::MouseMove, dr.center() + QPoint(20, 15),
+                  Qt::NoButton, Qt::LeftButton);
+        sendMouse(canvas, QEvent::MouseButtonRelease, dr.center() + QPoint(20, 15),
+                  Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(dlg.model()->count(), 0);
+
+        afterB->click();                // 结果态:同样拖拽建区成功
+        sendMouse(canvas, QEvent::MouseButtonPress, dr.center() - QPoint(20, 15),
+                  Qt::LeftButton, Qt::LeftButton);
+        sendMouse(canvas, QEvent::MouseMove, dr.center() + QPoint(20, 15),
+                  Qt::NoButton, Qt::LeftButton);
+        sendMouse(canvas, QEvent::MouseButtonRelease, dr.center() + QPoint(20, 15),
+                  Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(dlg.model()->count(), 1);
+    }
+
+    // 片10c:区域撤销/重做——建区快照 → undo 回空 → redo 恢复;清空可撤销。
+    void undoRedoRegions() {
+        MosaicDialog dlg(makeRed());
+        auto* undoBtn = dlg.findChild<QPushButton*>(QStringLiteral("mzUndo"));
+        auto* redoBtn = dlg.findChild<QPushButton*>(QStringLiteral("mzRedo"));
+        auto* clearBtn = dlg.findChild<QPushButton*>(QStringLiteral("mzClear"));
+        QVERIFY(undoBtn && redoBtn && clearBtn);
+
+        dlg.model()->addRegion(QRectF(0.1, 0.1, 0.3, 0.3));
+        emit dlg.canvas()->regionsChanged();
+        QTest::qWait(300);              // 越过防抖:快照 1(一个区域)
+        QCOMPARE(dlg.model()->count(), 1);
+
+        undoBtn->click();               // 回初始空态
+        QCOMPARE(dlg.model()->count(), 0);
+        redoBtn->click();               // 恢复区域
+        QCOMPARE(dlg.model()->count(), 1);
+
+        clearBtn->click();              // 清空(立即压栈)
+        QCOMPARE(dlg.model()->count(), 0);
+        undoBtn->click();               // 清空可撤销
+        QCOMPARE(dlg.model()->count(), 1);
+    }
+
     // 片5 B3 铺开:「应用并另存为…」置另存意图并走 applyAndAccept。
     void applySaveAsSetsFlagAndAccepts() {
         MosaicDialog dlg(makeRed());

@@ -8,6 +8,7 @@
 #include <QPaintEvent>
 #include <QPushButton>
 #include <QSlider>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -82,6 +83,11 @@ int MosaicCanvas::regionIdAt(QPoint pos, bool* onDelete) const {
     return -1;
 }
 
+void MosaicCanvas::setViewMode(int mode) {
+    m_viewMode = qBound(0, mode, 2);
+    update();
+}
+
 void MosaicCanvas::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.fillRect(rect(), palette().color(QPalette::Window).darker(115));
@@ -91,6 +97,22 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
     // 缩放预览图上合成各选区效果（选区归一化，直接作用于缩放图，所见即所得）。
     const QImage scaled = m_image.scaled(dr.size(), Qt::IgnoreAspectRatio,
                                          Qt::SmoothTransformation);
+    // 片10c 三态:0 原图(纯源,不画框) / 1 对比(左原右遮,中缝) / 2 结果+交互。
+    if (m_viewMode == 0) {
+        p.drawImage(dr.topLeft(), scaled);
+        return;
+    }
+    if (m_viewMode == 1) {
+        QImage composite = m_model->compose(scaled);
+        QPainter cp(&composite);
+        const int half = composite.width() / 2;
+        cp.drawImage(QRect(0, 0, half, composite.height()), scaled,
+                     QRect(0, 0, half, composite.height()));
+        cp.fillRect(half, 0, 1, composite.height(), QColor(255, 255, 255, 180));
+        cp.end();
+        p.drawImage(dr.topLeft(), composite);
+        return;   // 只读查看,不画选区框/角标/笔迹
+    }
     p.drawImage(dr.topLeft(), m_model->compose(scaled));
 
     // 选区轮廓 + 序号 + 删除角标。
@@ -165,6 +187,7 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
 }
 
 void MosaicCanvas::mousePressEvent(QMouseEvent* e) {
+    if (m_viewMode != 2) return;   // 片10c:非结果态只读
     if (e->button() != Qt::LeftButton || !m_model) return;
     bool onDel = false;
     const int id = regionIdAt(e->pos(), &onDel);
@@ -184,6 +207,7 @@ void MosaicCanvas::mousePressEvent(QMouseEvent* e) {
 }
 
 void MosaicCanvas::mouseMoveEvent(QMouseEvent* e) {
+    if (m_viewMode != 2) return;   // 片10c:非结果态只读
     if (!m_model) return;
     if (m_moveId != -1) {
         const QRect dr = displayRect();
@@ -243,9 +267,36 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     auto* body = new QHBoxLayout;
     root->addLayout(body, 1);
 
+    // 片10c:画布列 = 三态段选(原图/对比/结果)+ 画布(调色/滤镜同范式;
+    // 非结果态画布只读,圈选交互仅结果态)。
+    auto* canvasCol = new QVBoxLayout;
+    auto* segRow = new QHBoxLayout;
+    const QStringList segLabels{QStringLiteral("原图"), QStringLiteral("对比"),
+                                QStringLiteral("结果")};
+    const QStringList segNames{QStringLiteral("mzViewBefore"),
+                               QStringLiteral("mzViewCompare"),
+                               QStringLiteral("mzViewAfter")};
+    for (int i = 0; i < 3; ++i) {
+        auto* b = new QPushButton(segLabels[i], this);
+        b->setObjectName(segNames[i]);
+        b->setCheckable(true);
+        b->setChecked(i == 2);
+        b->setAutoDefault(false);
+        connect(b, &QPushButton::clicked, this, [this, i]() {
+            for (int k = 0; k < m_viewSeg.size(); ++k)
+                m_viewSeg[k]->setChecked(k == i);
+            if (m_canvas) m_canvas->setViewMode(i);
+        });
+        m_viewSeg.push_back(b);
+        segRow->addWidget(b);
+    }
+    segRow->addStretch(1);
+    canvasCol->addLayout(segRow);
+
     m_canvas = new MosaicCanvas(&m_model, this);
     m_canvas->setImage(source);
-    body->addWidget(m_canvas, 1);
+    canvasCol->addWidget(m_canvas, 1);
+    body->addLayout(canvasCol, 1);
 
     auto* panel = new QVBoxLayout;
     body->addLayout(panel);
@@ -388,6 +439,7 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
         if (m_model.removeRegion(id)) {
             m_canvas->update();
             refreshReadouts();
+            if (m_undoTimer) m_undoTimer->start();   // 片10c:删除可撤销
         }
     });
 
@@ -396,6 +448,16 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
 
     // —— 页脚 ——
     auto* footer = new QHBoxLayout;
+    // 片10c:区域级撤销/重做(设计底栏)。
+    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), this);
+    undoBtn->setObjectName(QStringLiteral("mzUndo"));
+    auto* redoBtn = new QPushButton(QStringLiteral("重做"), this);
+    redoBtn->setObjectName(QStringLiteral("mzRedo"));
+    for (QPushButton* b : {undoBtn, redoBtn}) b->setAutoDefault(false);
+    connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
+    connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
+    footer->addWidget(undoBtn);
+    footer->addWidget(redoBtn);
     auto* clear  = new QPushButton(QStringLiteral("清空"), this);
     clear->setObjectName(QStringLiteral("mzClear"));
     auto* cancel = new QPushButton(QStringLiteral("取消"), this);
@@ -428,8 +490,60 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     });
     connect(m_canvas, &MosaicCanvas::regionsChanged, this, [this] { refreshReadouts(); });
 
+    // 片10c:区域快照防抖压栈——移动拖拽高频发 regionsChanged,
+    // 200ms 收敛为一次(拖动全程只记最终态,调色/滤镜同款)。
+    m_undoTimer = new QTimer(this);
+    m_undoTimer->setSingleShot(true);
+    m_undoTimer->setInterval(200);
+    connect(m_undoTimer, &QTimer::timeout, this,
+            [this] { pushUndoSnapshot(); });
+    connect(m_canvas, &MosaicCanvas::regionsChanged, this,
+            [this] { m_undoTimer->start(); });
+
     if (auto* pix = findChild<QPushButton*>(QStringLiteral("mzStylePixel")))
         pix->setChecked(true);
+    refreshReadouts();
+    pushUndoSnapshot();   // 初始空区域态入栈(可撤回底)
+}
+
+// 片10c:区域列表逐字段比较(Region 无 operator==)。
+static bool sameRegions(const QVector<MosaicModel::Region>& a,
+                        const QVector<MosaicModel::Region>& b) {
+    if (a.size() != b.size()) return false;
+    for (int i = 0; i < a.size(); ++i) {
+        if (a[i].id != b[i].id || a[i].box != b[i].box
+            || a[i].shape != b[i].shape
+            || a[i].strokeNorm != b[i].strokeNorm
+            || a[i].radiusNorm != b[i].radiusNorm)
+            return false;
+    }
+    return true;
+}
+
+void MosaicDialog::pushUndoSnapshot() {
+    const QVector<MosaicModel::Region> cur = m_model.regions();
+    if (m_undoIndex >= 0 && m_undoIndex < m_undoStack.size()) {
+        if (sameRegions(m_undoStack[m_undoIndex], cur)) return;
+        m_undoStack.resize(m_undoIndex + 1);   // 截断 redo 尾
+    }
+    m_undoStack.push_back(cur);
+    if (m_undoStack.size() > 100) m_undoStack.removeFirst();   // 上限裁最旧
+    m_undoIndex = int(m_undoStack.size()) - 1;
+}
+
+void MosaicDialog::undo() {
+    if (m_undoIndex <= 0) return;
+    --m_undoIndex;
+    m_model.setRegions(m_undoStack[m_undoIndex]);
+    if (m_canvas) m_canvas->update();
+    refreshReadouts();
+}
+
+void MosaicDialog::redo() {
+    if (m_undoIndex + 1 >= m_undoStack.size()) return;
+    ++m_undoIndex;
+    m_model.setRegions(m_undoStack[m_undoIndex]);
+    if (m_canvas) m_canvas->update();
     refreshReadouts();
 }
 
@@ -466,6 +580,7 @@ void MosaicDialog::clearAll() {
     m_model.clear();
     m_canvas->update();
     refreshReadouts();
+    pushUndoSnapshot();   // 片10c:清空本身可撤销
 }
 
 void MosaicDialog::applyAndAccept() {

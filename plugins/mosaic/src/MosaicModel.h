@@ -37,6 +37,9 @@ public:
     bool moveRegion(int id, QPointF deltaNorm);   // 平移并钳制到边界
     bool removeRegion(int id);
     void clear();
+    // 片10c:整体替换区域列表(撤销/重做恢复);nextId 越过现存最大 id,
+    // 恢复后新建区域不与旧 id 冲突。
+    void setRegions(const QVector<Region>& regions);
 
     const QVector<Region>& regions() const { return m_regions; }
     int   count() const { return int(m_regions.size()); }

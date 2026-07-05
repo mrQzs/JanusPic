@@ -11,6 +11,8 @@
 #include <QIcon>
 #include <QLabel>
 #include <QListWidget>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalBlocker>
 #include <QPainter>
 #include <QPixmap>
@@ -346,34 +348,45 @@ void FilterDialog::schedulePreview() {
     else updatePreview();                  // 构造早期兜底
 }
 
-// 片10b:状态快照(选中滤镜名 + 三滑杆),US 分隔符编码。
+// 片10b:状态快照 JSON {name, cube, s, g, v}——结构化编码不受名字字符
+// 影响;cube 文本入照,重名导入项也按内容精确恢复(Codex 片10b 中级项)。
 QString FilterDialog::snapshotState() const {
     QString name;
     if (auto* cur = m_list ? m_list->currentItem() : nullptr)
         name = cur->data(Qt::UserRole + 1).toString();   // 原图/导入项为空
-    return name + QChar(0x1f) + QString::number(m_strength->value())
-        + QChar(0x1f) + QString::number(m_grain->value())
-        + QChar(0x1f) + QString::number(m_vignette->value());
+    QJsonObject o;
+    o.insert(QStringLiteral("name"), name);
+    o.insert(QStringLiteral("cube"), m_selectedCube);
+    o.insert(QStringLiteral("s"), m_strength->value());
+    o.insert(QStringLiteral("g"), m_grain->value());
+    o.insert(QStringLiteral("v"), m_vignette->value());
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
 void FilterDialog::restoreState(const QString& snap) {
-    const QStringList parts = snap.split(QChar(0x1f));
-    if (parts.size() != 4) return;
+    const QJsonObject o = QJsonDocument::fromJson(snap.toUtf8()).object();
+    if (o.isEmpty()) return;
+    const QString cube = o.value(QStringLiteral("cube")).toString();
+    const QString name = o.value(QStringLiteral("name")).toString();
     {
         QSignalBlocker bl(m_list);
         QSignalBlocker bs(m_strength);
         QSignalBlocker bg(m_grain);
         QSignalBlocker bv(m_vignette);
-        int row = 0;   // 缺省回「原图」(首项)
+        // 先按 cube 内容精确匹配行(重名导入项也不会错);退按名字;再退原图。
+        int row = 0;
         for (int i = 0; i < m_list->count(); ++i)
-            if (m_list->item(i)->data(Qt::UserRole + 1).toString()
-                == parts[0]) { row = i; break; }
+            if (m_list->item(i)->data(Qt::UserRole).toString() == cube
+                && !cube.isEmpty()) { row = i; break; }
+        if (row == 0 && !name.isEmpty())
+            for (int i = 0; i < m_list->count(); ++i)
+                if (m_list->item(i)->data(Qt::UserRole + 1).toString()
+                    == name) { row = i; break; }
         m_list->setCurrentRow(row);
-        m_selectedCube =
-            m_list->currentItem()->data(Qt::UserRole).toString();
-        m_strength->setValue(parts[1].toInt());
-        m_grain->setValue(parts[2].toInt());
-        m_vignette->setValue(parts[3].toInt());
+        m_selectedCube = cube;   // 选中效果以快照为准(列表行仅视觉锚点)
+        m_strength->setValue(o.value(QStringLiteral("s")).toInt());
+        m_grain->setValue(o.value(QStringLiteral("g")).toInt());
+        m_vignette->setValue(o.value(QStringLiteral("v")).toInt());
     }
     updatePreview();   // 信号被屏蔽,手动刷一次(不压栈)
 }

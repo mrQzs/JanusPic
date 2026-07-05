@@ -77,6 +77,13 @@ bool MosaicModel::removeRegion(int id) {
 
 void MosaicModel::clear() { m_regions.clear(); }
 
+void MosaicModel::setRegions(const QVector<Region>& regions) {
+    m_regions = regions;
+    int maxId = 0;
+    for (const Region& r : m_regions) maxId = std::max(maxId, r.id);
+    m_nextId = std::max(m_nextId, maxId + 1);
+}
+
 QRect MosaicModel::pixelRectFor(const QRectF& box, QSize size) {
     const int w = size.width(), h = size.height();
     if (w <= 0 || h <= 0) return QRect();
