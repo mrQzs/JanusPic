@@ -107,6 +107,13 @@ void BatchPluginUiTest::queuePipelineProcessAndSummary() {
     QVERIFY(badge);
     QCOMPARE(badge->text(), QStringLiteral("3 步"));
 
+    // 片9:效果预览——debounce 后 原图→输出 两图均有像素。
+    auto* prevBefore = dlg->findChild<QLabel*>(QStringLiteral("batchPreviewBefore"));
+    auto* prevAfter = dlg->findChild<QLabel*>(QStringLiteral("batchPreviewAfter"));
+    QVERIFY(prevBefore && prevAfter);
+    QTRY_VERIFY_WITH_TIMEOUT(!prevBefore->pixmap().isNull(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!prevAfter->pixmap().isNull(), 5000);
+
     // 测试环境不弹资源管理器：先关"完成后打开输出文件夹"。
     auto* openWhenDone = dlg->findChild<QCheckBox*>(
         QStringLiteral("batchOpenWhenDone"));

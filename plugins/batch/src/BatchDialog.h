@@ -15,6 +15,7 @@ class QListWidget;
 class QProgressBar;
 class QPushButton;
 class QSlider;
+class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -52,6 +53,8 @@ private:
     void refreshQueueFoot();
     void refreshQueueRow(int index);
     void refreshPipelineList();
+    void schedulePreview();        // 片9:debounce 后重算效果预览
+    void updateEffectPreview();    // 片9:原图→输出 对比条
     void refreshNamePreview();
     void refreshFooterIdle();
     void addStep(batch_engine::StepType type);
@@ -74,6 +77,9 @@ private:
     // 流水线列
     QListWidget* m_pipeList = nullptr;
     QLabel*      m_pipeBadge = nullptr;
+    QLabel*      m_previewBefore = nullptr;   // 片9:效果预览 原图
+    QLabel*      m_previewAfter  = nullptr;   // 片9:效果预览 输出
+    QTimer*      m_previewTimer  = nullptr;   // 片9:debounce
 
     // 输出列
     QLineEdit* m_outDir = nullptr;

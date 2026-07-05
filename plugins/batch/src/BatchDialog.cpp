@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -137,6 +138,7 @@ QWidget* BatchDialog::buildQueueColumn() {
         m_queueList->clear();
         refreshQueueFoot();
         refreshFooterIdle();
+        schedulePreview();   // 片9:清空回占位
     });
     head->addWidget(clearBtn);
     lay->addLayout(head);
@@ -149,6 +151,9 @@ QWidget* BatchDialog::buildQueueColumn() {
     m_queueList->header()->setStretchLastSection(false);
     m_queueList->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_queueList->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    // 片9:切换选中即重算效果预览(以选中项为预览源)。
+    connect(m_queueList, &QTreeWidget::currentItemChanged, this,
+            [this]() { schedulePreview(); });
     lay->addWidget(m_queueList, /*stretch=*/1);
 
     m_queueFoot = new QLabel(col);
@@ -254,7 +259,68 @@ QWidget* BatchDialog::buildPipelineColumn() {
     }
     addOp->setMenu(menu);
     lay->addWidget(addOp);
+
+    // ── 片9:效果预览(设计中列底部 原图 → 输出 对比条)──
+    lay->addWidget(sectionLabel(QStringLiteral("效果预览"), col));
+    auto* prevRow = new QHBoxLayout;
+    m_previewBefore = new QLabel(col);
+    m_previewBefore->setObjectName(QStringLiteral("batchPreviewBefore"));
+    m_previewAfter = new QLabel(col);
+    m_previewAfter->setObjectName(QStringLiteral("batchPreviewAfter"));
+    for (QLabel* l : {m_previewBefore, m_previewAfter}) {
+        l->setAlignment(Qt::AlignCenter);
+        l->setFrameShape(QFrame::StyledPanel);
+        l->setMinimumHeight(90);
+        l->setText(QStringLiteral("—"));
+    }
+    auto* arrow = new QLabel(QStringLiteral("→"), col);
+    prevRow->addWidget(m_previewBefore, 1);
+    prevRow->addWidget(arrow);
+    prevRow->addWidget(m_previewAfter, 1);
+    lay->addLayout(prevRow);
+    // debounce:步骤/队列高频变化合并为一次重算(小图同步管线,毫秒级)。
+    m_previewTimer = new QTimer(this);
+    m_previewTimer->setSingleShot(true);
+    m_previewTimer->setInterval(200);
+    connect(m_previewTimer, &QTimer::timeout, this,
+            [this] { updateEffectPreview(); });
     return col;
+}
+
+// 片9:取队列选中项(无选中取首项)限宽解码,前图直显,后图按当前
+// 流水线跑 applyPipeline。队列空回占位。小图(≤160px)同步计算,
+// 不引入线程(services 指针的线程契约未定义,保守在 GUI 线程)。
+void BatchDialog::updateEffectPreview() {
+    if (!m_previewBefore || !m_previewAfter) return;
+    int row = m_queueList ? m_queueList->indexOfTopLevelItem(
+                                m_queueList->currentItem()) : -1;
+    if (row < 0 && !m_queue.isEmpty()) row = 0;
+    if (row < 0 || row >= m_queue.size()) {
+        m_previewBefore->setText(QStringLiteral("—"));
+        m_previewBefore->setPixmap(QPixmap());
+        m_previewAfter->setText(QStringLiteral("—"));
+        m_previewAfter->setPixmap(QPixmap());
+        return;
+    }
+    const QString path = m_queue[row].path;
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const QSize sz = reader.size();
+    if (sz.isValid())
+        reader.setScaledSize(sz.scaled(160, 120, Qt::KeepAspectRatio));
+    const QImage before = reader.read();
+    if (before.isNull()) {
+        m_previewBefore->setText(QStringLiteral("无预览"));
+        m_previewAfter->setText(QStringLiteral("无预览"));
+        return;
+    }
+    m_previewBefore->setPixmap(QPixmap::fromImage(before));
+    const auto meta = janus::core::readImageMetadata(path);
+    const QImage after = batch_engine::applyPipeline(
+        before, m_steps, services(), meta.orientation,
+        QFileInfo(path).fileName());
+    m_previewAfter->setPixmap(QPixmap::fromImage(
+        after.isNull() ? before : after));
 }
 
 QWidget* BatchDialog::buildOutputColumn() {
@@ -445,6 +511,7 @@ void BatchDialog::addFiles(const QStringList& paths) {
     }
     refreshQueueFoot();
     refreshFooterIdle();
+    schedulePreview();   // 片9:队列变化重算效果预览
 }
 
 void BatchDialog::setOutputDir(const QString& dir) { m_outDir->setText(dir); }
@@ -487,6 +554,11 @@ void BatchDialog::refreshPipelineList() {
     }
     m_pipeBadge->setText(QStringLiteral("%1 步").arg(m_steps.size()));
     refreshFooterIdle();
+    schedulePreview();   // 片9:步骤增删改/排序/启停重算效果预览
+}
+
+void BatchDialog::schedulePreview() {
+    if (m_previewTimer) m_previewTimer->start();   // 重启即 debounce
 }
 
 void BatchDialog::refreshNamePreview() {

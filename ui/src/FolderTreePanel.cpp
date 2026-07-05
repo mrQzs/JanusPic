@@ -95,10 +95,13 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
 void FolderTreePanel::setFavoriteDirs(const QStringList& dirs) {
     if (!m_favDirs || !m_favTitle) return;
     m_favDirs->clear();
+    // 跨盘/网络路径同名目录不可区分:重复展示名改显完整路径(Codex 低级项)。
+    QHash<QString, int> nameCount;
+    for (const QString& dir : dirs) ++nameCount[QDir(dir).dirName()];
     for (const QString& dir : dirs) {
         const QString name = QDir(dir).dirName();
-        auto* it = new QListWidgetItem(
-            name.isEmpty() ? dir : name, m_favDirs);   // 盘根无名时显全路径
+        const bool ambiguous = name.isEmpty() || nameCount.value(name) > 1;
+        auto* it = new QListWidgetItem(ambiguous ? dir : name, m_favDirs);
         it->setData(Qt::UserRole, dir);
         it->setToolTip(dir);
     }
@@ -106,10 +109,12 @@ void FolderTreePanel::setFavoriteDirs(const QStringList& dirs) {
     m_favTitle->setVisible(has);
     m_favDirs->setVisible(has);
     if (has) {
-        // 列表高度贴内容(行数有限;树占剩余主导空间)。
-        const int rowH = m_favDirs->sizeHintForRow(0);
-        m_favDirs->setFixedHeight(
-            qMax(0, rowH) * m_favDirs->count() + 2 * m_favDirs->frameWidth() + 4);
+        // 高度上限 8 可视行,超出列表内滚动——大收藏集不挤压文件系统树
+        // (Codex 中级项)。
+        const int rowH = qMax(1, m_favDirs->sizeHintForRow(0));
+        const int rows = qMin(m_favDirs->count(), 8);
+        m_favDirs->setMaximumHeight(
+            rowH * rows + 2 * m_favDirs->frameWidth() + 4);
     }
 }
 

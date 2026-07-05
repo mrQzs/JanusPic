@@ -96,6 +96,8 @@ struct FileBrowserWindow::Impl {
     std::function<void()> refreshStars;
     // 片4:重建评分表注入网格(模型 reset / 面板点星共用)。
     std::function<void()> refreshRatings;
+    // 片8:重建树面板收藏夹分区(仅 favorites.changed/构造初始)。
+    std::function<void()> refreshFavDirs;
     // B1b:信息面板评分星的存储(compareCull 键,与对比选片互通)。
     std::unique_ptr<CullStore> cull;
     // 片7:导航历史(后退/前进);navigatingHistory 置位时 setDirectory
@@ -629,20 +631,32 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         }
         if (d->grid) d->grid->setStarredPaths(stars);
         if (d->details) d->details->setStarredPaths(stars);   // 片4:详情视图名称星同源
-        // 片8:树面板收藏夹分区——收藏图片的去重父目录(名称序)。
-        if (d->tree) {
-            QSet<QString> dirSet;
-            for (const QString& p : std::as_const(stars))
-                dirSet.insert(QFileInfo(p).absolutePath());
-            QStringList dirs(dirSet.begin(), dirSet.end());
-            std::sort(dirs.begin(), dirs.end(),
-                      [](const QString& a, const QString& b) {
-                          return QDir(a).dirName().localeAwareCompare(
-                                     QDir(b).dirName()) < 0;
-                      });
-            d->tree->setFavoriteDirs(dirs);
-        }
     };
+    // 片8:树面板收藏夹分区——收藏图片的去重父目录。只随收藏变化重建
+    // (favorites.changed/构造初始),不进 model reset 热路径(Codex 中级项)。
+    d->refreshFavDirs = [this] {
+        if (!d->tree) return;
+        QSet<QString> dirSet;
+        if (auto* svc = (d->ctx && d->ctx->services())
+                            ? d->ctx->services()
+                                  ->get<janus::plugin::IFavoritesService>()
+                            : nullptr) {
+            const QStringList all = svc->allPaths();
+            for (const QString& p : all)
+                dirSet.insert(QFileInfo(p).absolutePath());
+        }
+        QStringList dirs(dirSet.begin(), dirSet.end());
+        std::sort(dirs.begin(), dirs.end(),
+                  [](const QString& a, const QString& b) {
+                      // 展示名 locale 序;同名以完整路径决胜(总序稳定,
+                      // 刷新不抖动——Codex 中级项)。
+                      const int byName = QDir(a).dirName().localeAwareCompare(
+                          QDir(b).dirName());
+                      return byName != 0 ? byName < 0 : a < b;
+                  });
+        d->tree->setFavoriteDirs(dirs);
+    };
+    d->refreshFavDirs();   // 初始一次(插件此刻若未装载则为空,changed 再补)
     // 片4:信息面板名称星——showEntry 时现查服务(插件装卸随之生效)。
     d->info->setStarResolver([this](const QString& path) {
         auto* svc = (d->ctx && d->ctx->services())
@@ -685,7 +699,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 QMetaObject::invokeMethod(
                     self.data(),
                     [self] {
-                        if (self && self->d->refreshStars) self->d->refreshStars();
+                        if (!self) return;
+                        if (self->d->refreshStars) self->d->refreshStars();
+                        if (self->d->refreshFavDirs) self->d->refreshFavDirs();
                     },
                     Qt::QueuedConnection);
             });

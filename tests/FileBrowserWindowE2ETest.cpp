@@ -97,8 +97,9 @@ private slots:
         QVERIFY(!fwd->isEnabled());
 
         auto* model = window.findChild<BrowseModel*>();
-        const auto curDir = [&window, model]() {
-            return model ? QDir(model->currentDir()).absolutePath() : QString();
+        QVERIFY(model);   // 失败即刻定位,不落到空串目录比较
+        const auto curDir = [model]() {
+            return QDir(model->currentDir()).absolutePath();
         };
         window.setDirectory(tmpA.path());
         window.setDirectory(tmpB.path());
