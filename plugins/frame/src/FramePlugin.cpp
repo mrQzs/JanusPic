@@ -152,6 +152,7 @@ private:
             // (Codex review 高级项:尺寸判定会丢弃该路径)。
             if (!out.isNull() && out != source) m_edit->applyImage(out);
         });
+        m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();
     }
 

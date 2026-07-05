@@ -57,12 +57,28 @@ private slots:
             janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Dark).name()));
     }
     void constructorReadsPersistedValues() {
+        // mode 持久化恢复;accent 是运行时状态(一体两面:编辑对话框
+        // 在开才品红),冷启动恒 Viewer——陈旧的 theme/accent 残留被忽略。
         FakeConfig cfg; janus::plugin::EventBus bus;
         cfg.set("theme/mode", 1);     // Dark
-        cfg.set("theme/accent", 1);   // Editor
+        cfg.set("theme/accent", 1);   // 旧版残留(曾持久化)
         janus::ui::ThemeService svc(&cfg, &bus);
         QCOMPARE(svc.mode(), ThemeMode::Dark);
+        QCOMPARE(svc.accent(), ThemeAccent::Viewer);
+    }
+    void setAccentAppliesWithoutPersisting() {
+        // 编辑态品红只作用于当前会话:重样式+广播,但不写 theme/accent。
+        FakeConfig cfg; janus::plugin::EventBus bus;
+        janus::ui::ThemeService svc(&cfg, &bus);
+        svc.apply();
+        int events = 0; QVariantMap last;
+        bus.subscribe(janus::plugin::kThemeChangedTopic,
+                      [&](const QVariantMap& p) { ++events; last = p; });
+        svc.setAccent(ThemeAccent::Editor);
         QCOMPARE(svc.accent(), ThemeAccent::Editor);
+        QCOMPARE(events, 1);
+        QCOMPARE(last.value("accent").toInt(), 1);
+        QCOMPARE(cfg.get("theme/accent", -1).toInt(), -1);   // 未落盘
     }
     void colorResolvesForCurrentMode() {
         FakeConfig cfg; janus::plugin::EventBus bus;

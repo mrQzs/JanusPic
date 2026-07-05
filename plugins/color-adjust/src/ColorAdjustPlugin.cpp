@@ -138,6 +138,7 @@ private:
                 m_ctx->eventBus()->publish(
                     QString::fromUtf8(janus::core::topics::kSaveAsRequested));
         });
+        m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();
     }
 

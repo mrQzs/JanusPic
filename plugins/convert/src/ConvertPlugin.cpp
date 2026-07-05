@@ -102,6 +102,7 @@ private:
         m_dialog = new ConvertDialog(source, path, entries, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
+        m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();
     }
 

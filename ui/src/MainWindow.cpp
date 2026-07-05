@@ -73,6 +73,7 @@
 #include <QKeySequence>
 #include <QRegularExpression>
 #include <QLabel>
+#include <QSet>
 #include <QStyle>
 #include <QLineEdit>
 #include <QComboBox>
@@ -270,8 +271,43 @@ public:
         return true;
     }
 
+    // 片2「一体两面」:登记的编辑对话框任一可见 → 品红,全部关闭 → 回青。
+    void adoptEditorDialog(QWidget* dialog) override {
+        if (!dialog || m_editorDialogs.contains(dialog)) return;
+        m_editorDialogs.insert(dialog);
+        dialog->installEventFilter(this);
+        QObject::connect(dialog, &QObject::destroyed, this, [this, dialog]() {
+            m_editorDialogs.remove(dialog);
+            refreshEditorAccent();
+        });
+        refreshEditorAccent();   // adopt 时窗口可能已可见
+    }
+
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        const auto t = event->type();
+        if ((t == QEvent::Show || t == QEvent::Hide)
+            && m_editorDialogs.contains(static_cast<QWidget*>(watched)))
+            refreshEditorAccent();
+        return QObject::eventFilter(watched, event);
+    }
+
 private:
+    void refreshEditorAccent() {
+        auto* services = (m_window && m_window->m_ctx)
+                             ? m_window->m_ctx->services() : nullptr;
+        auto* theme = services
+                          ? services->get<janus::plugin::IThemeService>() : nullptr;
+        if (!theme) return;
+        bool anyVisible = false;
+        for (QWidget* w : std::as_const(m_editorDialogs))
+            if (w->isVisible()) { anyVisible = true; break; }
+        const auto want = anyVisible ? janus::plugin::ThemeAccent::Editor
+                                     : janus::plugin::ThemeAccent::Viewer;
+        if (theme->accent() != want) theme->setAccent(want);
+    }
+
     QPointer<MainWindow> m_window;
+    QSet<QWidget*>       m_editorDialogs;   // destroyed 即时摘除,无悬空
 };
 
 MainWindow::MainWindow(janus::core::ICoreContext* ctx,

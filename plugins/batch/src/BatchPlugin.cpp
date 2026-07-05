@@ -4,6 +4,8 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IImageEditUiService.h"
 
 #include <QApplication>
 #include <QMainWindow>
@@ -80,6 +82,11 @@ private:
             const QStringList entries = m_ctx->navigator()->entries();
             if (!entries.isEmpty()) m_dialog->addFiles(entries);
         }
+        // 片2:可见期品红编辑态(batch 不持 m_edit,现查服务)。
+        if (auto* edit = m_ctx->services()
+                             ? m_ctx->services()->get<janus::ui::IImageEditUiService>()
+                             : nullptr)
+            edit->adoptEditorDialog(m_dialog);
         m_dialog->show();
     }
 

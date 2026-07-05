@@ -236,6 +236,7 @@ private:
         const QImage before = m_edit->currentImage();
         if (before.isNull()) return;
         annotation::AnnotationDialog dlg(before, QApplication::activeWindow());
+        m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
         if (dlg.exec() != QDialog::Accepted) return;
         const QImage after = dlg.result();
         if (after.isNull() || after == before) return;

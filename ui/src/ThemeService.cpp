@@ -30,7 +30,8 @@ ThemeService::ThemeService(janus::base::IConfigStore* config,
       m_mode(ThemeMode::Light), m_accent(ThemeAccent::Viewer) {
     if (m_config) {
         m_mode = modeFromInt(m_config->get(QStringLiteral("theme/mode"), 0).toInt());
-        m_accent = accentFromInt(m_config->get(QStringLiteral("theme/accent"), 0).toInt());
+        // accent 是运行时状态(编辑对话框在开才品红),冷启动恒 Viewer;
+        // 忽略旧版曾持久化的 theme/accent 残留。
     }
 }
 
@@ -51,8 +52,7 @@ void ThemeService::setAccent(ThemeAccent accent) {
     if (accent == m_accent) return;
     m_accent = accent;
     apply();
-    persist();
-    broadcast();
+    broadcast();   // 不持久化:品红只属于编辑会话期
 }
 
 QColor ThemeService::color(janus::plugin::ThemeToken token) const {
@@ -101,7 +101,6 @@ QStringList ThemeService::loadBundledFonts() {
 void ThemeService::persist() {
     if (!m_config) return;
     m_config->set(QStringLiteral("theme/mode"), static_cast<int>(m_mode));
-    m_config->set(QStringLiteral("theme/accent"), static_cast<int>(m_accent));
     m_config->sync();
 }
 

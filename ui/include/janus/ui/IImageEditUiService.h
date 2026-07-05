@@ -7,6 +7,8 @@
 
 #include <functional>
 
+class QWidget;
+
 namespace janus::ui {
 
 // P11+ 编辑类插件的显示图通道：读取当前显示图、用编辑结果替换显示
@@ -26,6 +28,11 @@ public:
     // 无打开文档、已有圈选会话或回调为空时返回 false。
     virtual bool beginRegionSelection(double aspectRatio,
                                       std::function<void(const QRect&)> done) = 0;
+
+    // 片2「一体两面」：登记编辑对话框——任一登记窗口可见期间，应用主色
+    // 切品红编辑态（ThemeAccent::Editor），全部关闭/销毁后回看图青（Viewer）。
+    // 空指针忽略；重复登记幂等。ABI 追加：保持尾部。
+    virtual void adoptEditorDialog(QWidget* dialog) = 0;
 };
 
 }  // namespace janus::ui

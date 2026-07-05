@@ -132,6 +132,7 @@ private:
             }
             m_edit->applyImage(out);
         });
+        m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();
     }
 

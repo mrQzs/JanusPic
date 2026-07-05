@@ -13,4 +13,5 @@ janus_add_plugin(batch
         janus::janus-plugin-sdk
         janus::janus-core
         janus::janus-base
+        janus::janus-ui
 )
