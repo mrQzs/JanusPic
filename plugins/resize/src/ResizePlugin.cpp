@@ -10,6 +10,7 @@
 #include "janus/ui/IImageEditUiService.h"
 
 #include <QApplication>
+#include <QMessageBox>
 #include <QImage>
 #include <QMainWindow>
 #include <QPointer>
@@ -117,12 +118,16 @@ private:
         m_dialog = new ResizeDialog(source, openedFor, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
-        // 片11b:「批量处理…」经命令注册表转发 batch 对话框(缺席即隐藏)。
+        // 片11b:「批量处理…」经命令注册表转发 batch 对话框;trigger 返回
+        // false(插件未装载)时明确提示,不静默(Codex 片11b 中级项)。
         if (m_ctx->commands())
             m_dialog->setBatchLauncher([this]() {
-                if (m_ctx && m_ctx->commands())
-                    m_ctx->commands()->trigger(
-                        QStringLiteral("com.janus.batch.dialog"));
+                if (!m_ctx || !m_ctx->commands()) return;
+                if (!m_ctx->commands()->trigger(
+                        QStringLiteral("com.janus.batch.dialog")))
+                    QMessageBox::information(
+                        m_dialog, QStringLiteral("批量处理"),
+                        QStringLiteral("批量处理插件不可用(未装载或已禁用)。"));
             });
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
                          [this, source, openedFor]() {

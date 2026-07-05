@@ -12,8 +12,11 @@
 #include <QImageWriter>
 #include <QLabel>
 #include <QLocale>
+#include <QGuiApplication>
 #include <QMessageBox>
 #include <QPainter>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QPixmap>
 #include <QPushButton>
 #include <QHBoxLayout>
@@ -35,6 +38,21 @@ QImage flattenForFormat(const QImage& src, const QString& fmt) {
     QPainter p(&flat);
     p.drawImage(0, 0, src);
     return flat;
+}
+
+// 建议文件名平台安全化:替换 Windows 非法字符/控制符,裁尾空格与点,
+// 规避保留设备名;空回退「导出」(Codex 片11b 低级项)。
+QString sanitizeBaseName(QString base) {
+    static const QRegularExpression kIllegal(
+        QStringLiteral("[<>:\"/\\\\|?*\\x00-\\x1f]"));
+    base.replace(kIllegal, QStringLiteral("_"));
+    while (base.endsWith(QLatin1Char(' ')) || base.endsWith(QLatin1Char('.')))
+        base.chop(1);
+    static const QRegularExpression kReserved(
+        QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (kReserved.match(base).hasMatch()) base.prepend(QLatin1Char('_'));
+    return base.isEmpty() ? QStringLiteral("导出") : base;
 }
 }  // namespace
 
@@ -217,12 +235,15 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     auto* exportBtn = new QPushButton(QStringLiteral("导出…"), this);
     exportBtn->setObjectName(QStringLiteral("rsExport"));
     exportBtn->setAutoDefault(false);
-    connect(exportBtn, &QPushButton::clicked, this, [this]() {
+    connect(exportBtn, &QPushButton::clicked, this, [this, exportBtn]() {
+        exportBtn->setEnabled(false);   // 防重入(同步导出期间)
+        const auto btnGuard = qScopeGuard(
+            [exportBtn] { exportBtn->setEnabled(true); });
         // 建议名:源名(_宽x高)。无源路径回退「导出」。
         const QSize t = targetSize();
         const QString base = m_sourcePath.isEmpty()
             ? QStringLiteral("导出")
-            : QFileInfo(m_sourcePath).completeBaseName();
+            : sanitizeBaseName(QFileInfo(m_sourcePath).completeBaseName());
         const QString stem = m_suffix && m_suffix->isChecked()
             ? QStringLiteral("%1_%2x%3").arg(base).arg(t.width()).arg(t.height())
             : base;
@@ -363,8 +384,14 @@ void ResizeDialog::setBatchLauncher(std::function<void()> launcher) {
 }
 
 // 片11b:全尺寸缩放 → 可选 sRGB → 按格式/质量编码写盘。成功即席提示。
+// GUI 线程有限阻塞:与打开/保存等既有同步动作一致(可开的图就可导);
+// 等待光标示忙,导出钮由调用方禁用防重入(Codex 片11b 高级项轻处理,
+// 异步 worker 留待整体管线异步化时统一)。
 bool ResizeDialog::exportTo(const QString& targetPath) {
     if (m_source.isNull() || targetPath.isEmpty()) return false;
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto cursorGuard = qScopeGuard(
+        [] { QGuiApplication::restoreOverrideCursor(); });
     QImage out = resize_engine::resize(
         m_source, targetSize().expandedTo(QSize(1, 1)), algorithm());
     if (out.isNull()) return false;
