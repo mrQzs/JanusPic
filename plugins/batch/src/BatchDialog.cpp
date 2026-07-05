@@ -307,10 +307,13 @@ void BatchDialog::updateEffectPreview() {
     const QString path = m_queue[row].path;
     // RAW 无缩略流时 QImageReader 限宽解码仍可能全幅反马赛克,GUI 线程
     // 会卡分钟级——RAW 源诚实降级为占位(Codex 片9高级项)。
+    // 与 core/src/RawImageSource.cpp 的 RAW 表同步(srw/pef/erf 补齐,
+    // Codex 片10a 中级项);此处仅作预览降级判定,漏项只影响体验不致错。
     static const QSet<QString> kRawExts{
         QStringLiteral("arw"), QStringLiteral("cr2"), QStringLiteral("cr3"),
         QStringLiteral("nef"), QStringLiteral("dng"), QStringLiteral("orf"),
-        QStringLiteral("raf"), QStringLiteral("rw2")};
+        QStringLiteral("raf"), QStringLiteral("rw2"), QStringLiteral("srw"),
+        QStringLiteral("pef"), QStringLiteral("erf")};
     if (kRawExts.contains(QFileInfo(path).suffix().toLower())) {
         m_previewBefore->setText(QStringLiteral("RAW 源\n不生成预览"));
         m_previewBefore->setPixmap(QPixmap());

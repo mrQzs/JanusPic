@@ -12,9 +12,11 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QSignalBlocker>
+#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSlider>
+#include <QTimer>
 #include <QVBoxLayout>
 
 FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
@@ -71,12 +73,39 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     m_list->setMaximumWidth(180);
     row->addWidget(m_list);
 
+    // 片10b:预览列 = 三态段选(原图/对比/结果)+ 大预览(调色同范式)。
+    auto* prevCol = new QVBoxLayout;
+    auto* segRow = new QHBoxLayout;
+    const QStringList segLabels{QStringLiteral("原图"), QStringLiteral("对比"),
+                                QStringLiteral("结果")};
+    const QStringList segNames{QStringLiteral("filterViewBefore"),
+                               QStringLiteral("filterViewCompare"),
+                               QStringLiteral("filterViewAfter")};
+    for (int i = 0; i < 3; ++i) {
+        auto* b = new QPushButton(segLabels[i], this);
+        b->setObjectName(segNames[i]);
+        b->setCheckable(true);
+        b->setChecked(i == m_viewMode);
+        b->setAutoDefault(false);
+        connect(b, &QPushButton::clicked, this, [this, i]() {
+            m_viewMode = i;
+            for (int k = 0; k < m_viewSeg.size(); ++k)
+                m_viewSeg[k]->setChecked(k == i);
+            updatePreview();
+        });
+        m_viewSeg.push_back(b);
+        segRow->addWidget(b);
+    }
+    segRow->addStretch(1);
+    prevCol->addLayout(segRow);
+
     m_preview = new QLabel(this);
     m_preview->setObjectName(QStringLiteral("filterPreview"));
     m_preview->setMinimumSize(360, 240);
     m_preview->setAlignment(Qt::AlignCenter);
     m_preview->setFrameShape(QFrame::StyledPanel);
-    row->addWidget(m_preview, /*stretch=*/1);
+    prevCol->addWidget(m_preview, /*stretch=*/1);
+    row->addLayout(prevCol, /*stretch=*/1);
     layout->addLayout(row);
 
     auto* sRow = new QHBoxLayout;
@@ -90,13 +119,13 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     m_grain = new QSlider(Qt::Horizontal, this);
     m_grain->setObjectName(QStringLiteral("filterGrain"));
     m_grain->setRange(0, 100);
-    connect(m_grain, &QSlider::valueChanged, this, [this]() { updatePreview(); });
+    connect(m_grain, &QSlider::valueChanged, this, [this]() { schedulePreview(); });
     sRow->addWidget(m_grain);
     sRow->addWidget(new QLabel(QStringLiteral("暗角:"), this));
     m_vignette = new QSlider(Qt::Horizontal, this);
     m_vignette->setObjectName(QStringLiteral("filterVignette"));
     m_vignette->setRange(0, 100);
-    connect(m_vignette, &QSlider::valueChanged, this, [this]() { updatePreview(); });
+    connect(m_vignette, &QSlider::valueChanged, this, [this]() { schedulePreview(); });
     sRow->addWidget(m_vignette);
     auto* importBtn = new QPushButton(QStringLiteral("导入 .cube..."), this);
     importBtn->setObjectName(QStringLiteral("filterImport"));
@@ -107,6 +136,17 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     // 片5:设计底栏(重置全部 | 取消 · 应用并另存为… · 应用),
     // 替换早期 Ok/Cancel(裁剪工作台同范式)。
     auto* footer = new QHBoxLayout;
+    // 片10b:状态撤销/重做(设计底栏)。
+    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), this);
+    undoBtn->setObjectName(QStringLiteral("filterUndo"));
+    undoBtn->setAutoDefault(false);
+    auto* redoBtn = new QPushButton(QStringLiteral("重做"), this);
+    redoBtn->setObjectName(QStringLiteral("filterRedo"));
+    redoBtn->setAutoDefault(false);
+    connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
+    connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
+    footer->addWidget(undoBtn);
+    footer->addWidget(redoBtn);
     auto* resetBtn = new QPushButton(QStringLiteral("重置全部"), this);
     resetBtn->setObjectName(QStringLiteral("filterResetAll"));
     resetBtn->setAutoDefault(false);
@@ -139,7 +179,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     connect(m_list, &QListWidget::currentRowChanged, this, [this](int) {
         auto* item = m_list->currentItem();
         if (item) m_selectedCube = item->data(Qt::UserRole).toString();
-        updatePreview();
+        schedulePreview();   // 片10b:防抖合并 + 超时记撤销快照
     });
     // 双击行切换收藏(★ 前缀即时刷新并持久化)。
     connect(m_list, &QListWidget::itemDoubleClicked, this,
@@ -152,7 +192,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
             m_saveFavorites(QStringList(m_favorites.begin(), m_favorites.end()));
         rebuildList();
     });
-    connect(m_strength, &QSlider::valueChanged, this, [this]() { updatePreview(); });
+    connect(m_strength, &QSlider::valueChanged, this, [this]() { schedulePreview(); });
     connect(importBtn, &QPushButton::clicked, this, [this]() {
         const QString path = QFileDialog::getOpenFileName(
             this, QStringLiteral("导入 .cube"), QString(),
@@ -170,7 +210,17 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
         m_list->setCurrentItem(item);
     });
 
+    // 片10b:200ms 防抖(超时统一记撤销快照,拖动全程一次;调色同款)。
+    m_debounce = new QTimer(this);
+    m_debounce->setSingleShot(true);
+    m_debounce->setInterval(200);
+    connect(m_debounce, &QTimer::timeout, this, [this]() {
+        pushUndoSnapshot();
+        updatePreview();
+    });
+
     rebuildList();
+    pushUndoSnapshot();   // 初始态入栈(可撤回底)
 }
 
 void FilterDialog::resetAll() {
@@ -188,6 +238,7 @@ void FilterDialog::resetAll() {
     }
     m_selectedCube.clear();   // 信号被屏蔽,同步维护选中 cube
     updatePreview();
+    pushUndoSnapshot();   // 片10b:复位本身可撤销
 }
 
 void FilterDialog::rebuildList() {
@@ -267,10 +318,85 @@ double FilterDialog::strength() const { return m_strength->value() / 100.0; }
 
 void FilterDialog::updatePreview() {
     if (m_previewBase.isNull() || !m_preview || !m_apply) return;
-    QImage shown = m_apply(m_previewBase, m_selectedCube, strength());
-    if (shown.isNull()) return;
+    QImage after = m_apply(m_previewBase, m_selectedCube, strength());
+    if (after.isNull()) return;
     if (m_grain && (m_grain->value() > 0 || m_vignette->value() > 0))
-        shown = filters::applyGrainVignette(shown, m_grain->value(),
+        after = filters::applyGrainVignette(after, m_grain->value(),
                                             m_vignette->value());
+    // 片10b 三态:0 原图 / 1 对比(左原右滤+中缝) / 2 结果。
+    QImage shown;
+    if (m_viewMode == 0) {
+        shown = m_previewBase;
+    } else if (m_viewMode == 2) {
+        shown = after;
+    } else {
+        shown = m_previewBase.convertToFormat(QImage::Format_ARGB32);
+        QPainter p(&shown);
+        const int half = shown.width() / 2;
+        p.drawImage(QRect(half, 0, shown.width() - half, shown.height()),
+                    after,
+                    QRect(half, 0, shown.width() - half, shown.height()));
+        p.fillRect(half, 0, 1, shown.height(), QColor(255, 255, 255, 180));
+    }
     m_preview->setPixmap(QPixmap::fromImage(shown));
+}
+
+void FilterDialog::schedulePreview() {
+    if (m_debounce) m_debounce->start();   // 重复触发续期 = 防抖
+    else updatePreview();                  // 构造早期兜底
+}
+
+// 片10b:状态快照(选中滤镜名 + 三滑杆),US 分隔符编码。
+QString FilterDialog::snapshotState() const {
+    QString name;
+    if (auto* cur = m_list ? m_list->currentItem() : nullptr)
+        name = cur->data(Qt::UserRole + 1).toString();   // 原图/导入项为空
+    return name + QChar(0x1f) + QString::number(m_strength->value())
+        + QChar(0x1f) + QString::number(m_grain->value())
+        + QChar(0x1f) + QString::number(m_vignette->value());
+}
+
+void FilterDialog::restoreState(const QString& snap) {
+    const QStringList parts = snap.split(QChar(0x1f));
+    if (parts.size() != 4) return;
+    {
+        QSignalBlocker bl(m_list);
+        QSignalBlocker bs(m_strength);
+        QSignalBlocker bg(m_grain);
+        QSignalBlocker bv(m_vignette);
+        int row = 0;   // 缺省回「原图」(首项)
+        for (int i = 0; i < m_list->count(); ++i)
+            if (m_list->item(i)->data(Qt::UserRole + 1).toString()
+                == parts[0]) { row = i; break; }
+        m_list->setCurrentRow(row);
+        m_selectedCube =
+            m_list->currentItem()->data(Qt::UserRole).toString();
+        m_strength->setValue(parts[1].toInt());
+        m_grain->setValue(parts[2].toInt());
+        m_vignette->setValue(parts[3].toInt());
+    }
+    updatePreview();   // 信号被屏蔽,手动刷一次(不压栈)
+}
+
+void FilterDialog::pushUndoSnapshot() {
+    const QString cur = snapshotState();
+    if (m_undoIndex >= 0 && m_undoIndex < m_undoStack.size()) {
+        if (m_undoStack[m_undoIndex] == cur) return;
+        m_undoStack.resize(m_undoIndex + 1);   // 截断 redo 尾
+    }
+    m_undoStack.push_back(cur);
+    if (m_undoStack.size() > 100) m_undoStack.removeFirst();   // 上限裁最旧
+    m_undoIndex = int(m_undoStack.size()) - 1;
+}
+
+void FilterDialog::undo() {
+    if (m_undoIndex <= 0) return;
+    --m_undoIndex;
+    restoreState(m_undoStack[m_undoIndex]);
+}
+
+void FilterDialog::redo() {
+    if (m_undoIndex + 1 >= m_undoStack.size()) return;
+    ++m_undoIndex;
+    restoreState(m_undoStack[m_undoIndex]);
 }

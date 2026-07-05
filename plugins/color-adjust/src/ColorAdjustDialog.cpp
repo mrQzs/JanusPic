@@ -369,6 +369,7 @@ void ColorAdjustDialog::pushUndoSnapshot() {
         m_undoStack.resize(m_undoIndex + 1);           // 截断 redo 尾
     }
     m_undoStack.push_back(cur);
+    if (m_undoStack.size() > 100) m_undoStack.removeFirst();   // 上限裁最旧
     m_undoIndex = int(m_undoStack.size()) - 1;
 }
 
@@ -466,13 +467,14 @@ void ColorAdjustDialog::setParams(const color_adjust::Params& p) {
 }
 
 bool ColorAdjustDialog::eventFilter(QObject* watched, QEvent* event) {
-    // 白平衡吸管:点击预览取样 → 反推色温/色调补偿。
+    // 白平衡吸管:点击预览取样 → 反推色温/色调补偿。取样恒读
+    // m_previewBase 原始像素——三态视图(原图/对比/结果)显示内容不同,
+    // 白平衡语义是"指认原图中的中性灰",不随视图态漂移(Codex 片10a 中级项)。
     if (watched == m_preview && m_pickArmed
         && event->type() == QEvent::MouseButtonPress) {
         auto* me = static_cast<QMouseEvent*>(event);
-        const QPixmap pm = m_preview->pixmap();
-        if (!pm.isNull()) {
-            const QImage img = pm.toImage();
+        const QImage& img = m_previewBase;   // 显示 pixmap 与 base 同尺寸
+        if (!img.isNull()) {
             // 预览居中显示:映射点击点到图像坐标。
             const int offX = (m_preview->width() - img.width()) / 2;
             const int offY = (m_preview->height() - img.height()) / 2;
