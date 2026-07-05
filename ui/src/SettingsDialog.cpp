@@ -661,6 +661,35 @@ QWidget* SettingsDialog::buildGeneralPage() {
         emit wrapAroundChanged(on);
     });
 
+    // ---- P13 视图锁定:切图保持缩放/平移(看图器惯例,默认开启) ----
+    m_lockZoom = new QCheckBox(QStringLiteral("切换图片时保持缩放倍率"), page);
+    m_lockZoom->setObjectName(QStringLiteral("lockZoom"));
+    {
+        QSignalBlocker b(m_lockZoom);
+        m_lockZoom->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/viewer/lockZoom"), true).toBool());
+    }
+    connect(m_lockZoom, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/viewer/lockZoom"), on);
+        if (m_lockPan) m_lockPan->setEnabled(on);   // 不锁缩放时平移保持无意义
+        emit lockZoomChanged(on);
+    });
+
+    m_lockPan = new QCheckBox(QStringLiteral("切换图片时保持平移位置"), page);
+    m_lockPan->setObjectName(QStringLiteral("lockPan"));
+    {
+        QSignalBlocker b(m_lockPan);
+        m_lockPan->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/viewer/lockPan"), true).toBool());
+    }
+    m_lockPan->setEnabled(m_lockZoom->isChecked());
+    connect(m_lockPan, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/viewer/lockPan"), on);
+        emit lockPanChanged(on);
+    });
+
     m_slideInterval = new QSpinBox(page);
     m_slideInterval->setObjectName(QStringLiteral("slideIntervalSec"));
     m_slideInterval->setRange(1, 30);
@@ -689,6 +718,8 @@ QWidget* SettingsDialog::buildGeneralPage() {
     lay->addWidget(m_wheelNav);
     lay->addWidget(m_wheelZoom);
     lay->addWidget(m_wrapAround);
+    lay->addWidget(m_lockZoom);
+    lay->addWidget(m_lockPan);
     lay->addLayout(slideRow);
     lay->addSpacing(10);
     lay->addWidget(new QLabel(QStringLiteral("安全另存策略"), page));
@@ -899,6 +930,50 @@ void SettingsDialog::restoreDefaults() {
     emit thumbnailSizeChanged(96);
     emit hudDefaultChanged(false);
     emit thumbStripVisibleChanged(true);
+
+    // P13 补债:此前"恢复默认"遗漏了浏览/查看/外观扩容/性能扩容/文件操作各键,
+    // 统一按「显式写 config + blocked 同步 UI + 有信号的发一次」补齐。
+    if (cfg) {
+        cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+        cfg->set(QStringLiteral("ui/appearance/fontScale"), 100);
+        cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
+        cfg->set(QStringLiteral("perf/decodeThreads"), 2);
+        cfg->set(QStringLiteral("perf/rawFullDecode"), false);
+        cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
+        cfg->set(QStringLiteral("ui/general/restoreSession"), true);
+        cfg->set(QStringLiteral("ui/general/singleInstance"), true);
+        cfg->set(QStringLiteral("ui/general/wheelNavigates"), true);
+        cfg->set(QStringLiteral("ui/general/wrapAround"), true);
+        cfg->set(QStringLiteral("ui/viewer/lockZoom"), true);
+        cfg->set(QStringLiteral("ui/viewer/lockPan"), true);
+        cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 5);
+        cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
+        cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
+        cfg->set(QStringLiteral("update/checkOnLaunch"), false);
+    }
+    if (m_fontScale) m_fontScale->setValue(100);   // 不阻塞:valueChanged 只刷新标签,写键在上面
+    if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
+    if (m_decodeThreads)  { QSignalBlocker b(m_decodeThreads);  m_decodeThreads->setValue(2); }
+    if (m_rawPreview)     { QSignalBlocker b(m_rawPreview);     m_rawPreview->setChecked(true); }
+    if (m_prefetch)       { QSignalBlocker b(m_prefetch);       m_prefetch->setValue(1); }
+    if (m_restoreSession) { QSignalBlocker b(m_restoreSession); m_restoreSession->setChecked(true); }
+    if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
+    if (m_wheelNav)       { QSignalBlocker b(m_wheelNav);       m_wheelNav->setChecked(true); }
+    if (m_wrapAround)     { QSignalBlocker b(m_wrapAround);     m_wrapAround->setChecked(true); }
+    if (m_lockZoom)       { QSignalBlocker b(m_lockZoom);       m_lockZoom->setChecked(true); }
+    if (m_lockPan)        { QSignalBlocker b(m_lockPan);        m_lockPan->setChecked(true);
+                            m_lockPan->setEnabled(true); }
+    if (m_slideInterval)  { QSignalBlocker b(m_slideInterval);  m_slideInterval->setValue(5); }
+    if (m_deleteTrash)    { QSignalBlocker b(m_deleteTrash);    m_deleteTrash->setChecked(true); }
+    if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
+    if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
+    emit fontScalePercentChanged(100);
+    emit statusBarVisibleChanged(true);
+    emit prefetchNeighborsChanged(1);
+    emit wheelNavigatesChanged(true);
+    emit wrapAroundChanged(true);
+    emit lockZoomChanged(true);
+    emit lockPanChanged(true);
 }
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }

@@ -656,9 +656,15 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         if (fontScale != 100) applyFontScale(fontScale);
         statusBar()->setVisible(
             cfg->get(QStringLiteral("ui/appearance/statusBar"), true).toBool());
-        if (m_view)
+        if (m_view) {
             m_view->setWheelNavigatesImages(
                 cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool());
+            // P13 视图锁定:切图保持缩放/平移,默认开启。
+            m_view->setLockZoom(
+                cfg->get(QStringLiteral("ui/viewer/lockZoom"), true).toBool());
+            m_view->setLockPan(
+                cfg->get(QStringLiteral("ui/viewer/lockPan"), true).toBool());
+        }
         m_wrapAround = cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool();
         const auto applySystemScheme = [this]() {
             const bool dark = QGuiApplication::styleHints()->colorScheme()
@@ -1856,6 +1862,12 @@ void MainWindow::onSettings() {
     });
     connect(&dlg, &SettingsDialog::wrapAroundChanged, this,
             [this](bool wrap) { m_wrapAround = wrap; });
+    connect(&dlg, &SettingsDialog::lockZoomChanged, this, [this](bool on) {
+        if (m_view) m_view->setLockZoom(on);
+    });
+    connect(&dlg, &SettingsDialog::lockPanChanged, this, [this](bool on) {
+        if (m_view) m_view->setLockPan(on);
+    });
     dlg.exec();
 }
 

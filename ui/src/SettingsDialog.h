@@ -42,6 +42,9 @@ signals:
     void wheelNavigatesChanged(bool navigates);
     void wrapAroundChanged(bool wrap);
     void prefetchNeighborsChanged(int n);
+    // P13 视图锁定:切图保持缩放/平移(即时生效,MainWindow 应用到 ImageView)。
+    void lockZoomChanged(bool on);
+    void lockPanChanged(bool on);
 
 private:
     void addPage(const QString& title, QWidget* page);  // 注册一页到 nav+stack
@@ -94,6 +97,8 @@ private:
     QCheckBox*    m_restoreSession = nullptr;
     QCheckBox*    m_singleInstance = nullptr;   // A3:单实例运行(重启生效)
     QCheckBox*    m_wrapAround = nullptr;
+    QCheckBox*    m_lockZoom = nullptr;   // P13:切图保持缩放倍率(默认勾选)
+    QCheckBox*    m_lockPan  = nullptr;   // P13:切图保持平移位置(默认勾选)
     QSpinBox*     m_slideInterval = nullptr;
     QSpinBox*     m_prefetch = nullptr;
     QVector<QToolButton*> m_assocTiles;

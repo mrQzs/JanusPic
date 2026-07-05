@@ -333,6 +333,105 @@ private slots:
         QCOMPARE(spy.count(), 1);
     }
 
+    // ---- P13 视图锁定 ----
+    void viewerLockTogglesWriteConfigAndEmit() {
+        m_cfg->set(QStringLiteral("ui/viewer/lockZoom"), true);
+        m_cfg->set(QStringLiteral("ui/viewer/lockPan"), true);
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy zoomSpy(&dlg, &SettingsDialog::lockZoomChanged);
+        QSignalSpy panSpy(&dlg, &SettingsDialog::lockPanChanged);
+        auto* lockZoom = dlg.findChild<QCheckBox*>(QStringLiteral("lockZoom"));
+        auto* lockPan  = dlg.findChild<QCheckBox*>(QStringLiteral("lockPan"));
+        QVERIFY(lockZoom); QVERIFY(lockPan);
+        QVERIFY(lockZoom->isChecked());
+        QVERIFY(lockPan->isChecked());
+        QVERIFY(lockPan->isEnabled());
+
+        lockZoom->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/viewer/lockZoom"), true).toBool(),
+                 false);
+        QCOMPARE(zoomSpy.count(), 1);
+        QCOMPARE(zoomSpy.at(0).at(0).toBool(), false);
+        QVERIFY(!lockPan->isEnabled());   // 锁缩放关闭时,保持平移无意义 → 置灰
+
+        lockZoom->setChecked(true);
+        QVERIFY(lockPan->isEnabled());
+
+        lockPan->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/viewer/lockPan"), true).toBool(),
+                 false);
+        QCOMPARE(panSpy.count(), 1);
+        QCOMPARE(panSpy.at(0).at(0).toBool(), false);
+    }
+
+    void viewerLockDefaultsOnWhenUnset() {   // 需求:人性化设置默认勾选
+        m_cfg->remove(QStringLiteral("ui/viewer/lockZoom"));
+        m_cfg->remove(QStringLiteral("ui/viewer/lockPan"));
+        SettingsDialog dlg(m_ctx);
+        auto* lockZoom = dlg.findChild<QCheckBox*>(QStringLiteral("lockZoom"));
+        auto* lockPan  = dlg.findChild<QCheckBox*>(QStringLiteral("lockPan"));
+        QVERIFY(lockZoom); QVERIFY(lockPan);
+        QVERIFY(lockZoom->isChecked());
+        QVERIFY(lockPan->isChecked());
+    }
+
+    // P13 顺带补债:restoreDefaults 此前遗漏浏览/查看/外观扩容/性能扩容/文件操作键。
+    void restoreDefaultsCoversAllPages() {
+        m_cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);
+        m_cfg->set(QStringLiteral("ui/general/wrapAround"), false);
+        m_cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 12);
+        m_cfg->set(QStringLiteral("ui/viewer/lockZoom"), false);
+        m_cfg->set(QStringLiteral("ui/viewer/lockPan"), false);
+        m_cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
+        m_cfg->set(QStringLiteral("ui/general/confirmOverwrite"), false);
+        m_cfg->set(QStringLiteral("ui/general/restoreSession"), false);
+        m_cfg->set(QStringLiteral("ui/general/singleInstance"), false);
+        m_cfg->set(QStringLiteral("update/checkOnLaunch"), true);
+        m_cfg->set(QStringLiteral("ui/theme/followSystem"), true);
+        m_cfg->set(QStringLiteral("ui/appearance/fontScale"), 120);
+        m_cfg->set(QStringLiteral("ui/appearance/statusBar"), false);
+        m_cfg->set(QStringLiteral("perf/decodeThreads"), 6);
+        m_cfg->set(QStringLiteral("perf/rawFullDecode"), true);
+        m_cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 4);
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy zoomSpy(&dlg, &SettingsDialog::lockZoomChanged);
+        QSignalSpy wheelSpy(&dlg, &SettingsDialog::wheelNavigatesChanged);
+        QSignalSpy fontSpy(&dlg, &SettingsDialog::fontScalePercentChanged);
+        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+
+        auto* cfg = m_ctx->config();   // 接口指针:get 带缺省参,键缺失时取反默认值使断言失败
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/wheelNavigates"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/wrapAround"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 0).toInt(), 5);
+        QCOMPARE(cfg->get(QStringLiteral("ui/viewer/lockZoom"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/viewer/lockPan"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/deleteMode")).toString(),
+                 QStringLiteral("trash"));
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/confirmOverwrite"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/restoreSession"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/singleInstance"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("update/checkOnLaunch"), true).toBool(), false);
+        QCOMPARE(cfg->get(QStringLiteral("ui/theme/followSystem"), true).toBool(), false);
+        QCOMPARE(cfg->get(QStringLiteral("ui/appearance/fontScale"), 0).toInt(), 100);
+        QCOMPARE(cfg->get(QStringLiteral("ui/appearance/statusBar"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("perf/decodeThreads"), 0).toInt(), 2);
+        QCOMPARE(cfg->get(QStringLiteral("perf/rawFullDecode"), true).toBool(), false);
+        QCOMPARE(cfg->get(QStringLiteral("ui/perf/prefetchNeighbors"), 0).toInt(), 1);
+
+        QCOMPARE(zoomSpy.count(), 1);
+        QCOMPARE(zoomSpy.at(0).at(0).toBool(), true);
+        QCOMPARE(wheelSpy.count(), 1);
+        QCOMPARE(wheelSpy.at(0).at(0).toBool(), true);
+        QCOMPARE(fontSpy.count(), 1);
+        QCOMPARE(fontSpy.at(0).at(0).toInt(), 100);
+
+        // UI 同步抽查(config 与控件一致,防"看着没恢复"错觉)
+        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockZoom"))->isChecked());
+        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockPan"))->isEnabled());
+        QVERIFY(dlg.findChild<QRadioButton*>(QStringLiteral("wheelNavigate"))->isChecked());
+        QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"))->value(), 5);
+    }
+
     void fileAssocTilesAndBulkOps() {
         m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
         SettingsDialog dlg(m_ctx);

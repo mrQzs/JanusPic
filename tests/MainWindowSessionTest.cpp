@@ -56,6 +56,8 @@ private slots:
     void dropsMissingLastDocument();
     void savesViewStateOnClose();
     void restoresZoomAndRotation();
+    void navigationKeepsZoomWhenLockedByDefault();   // P13:锁定缩放默认开
+    void navigationResetsZoomWhenLockDisabled();     // P13:关锁后回落默认策略
 
     // 片3:启动时检查更新——配置关(默认)不建 checker;开则建且幂等,
     // 端点用 file:// 低版本清单(upToDate 静默,无模态框)。
@@ -260,6 +262,93 @@ void MainWindowSessionTest::restoresZoomAndRotation() {
     QCOMPARE(cfg.get(QStringLiteral("session/lastRotation")).toInt(), 90);
     QCOMPARE(cfg.get(QStringLiteral("session/lastFlipH")).toBool(), true);
     QCOMPARE(cfg.get(QStringLiteral("session/lastFlipV")).toBool(), false);
+}
+
+namespace {
+
+// P13 公共装置:目录内 a/b 两图,打开 a 并放大一档到 125%,返回状态栏尾部百分比匹配器。
+// 通过菜单动作驱动(ImageView 未导出)。
+struct NavZoomRig {
+    QAction* zoomInAct = nullptr;
+    QAction* nextAct   = nullptr;
+    QString  pathA, pathB;
+};
+
+NavZoomRig setupNavZoom(janus::ui::MainWindow& window, janus::core::CoreContext& ctx,
+                        QDir dir) {
+    NavZoomRig rig;
+    rig.pathA = dir.absoluteFilePath(QStringLiteral("a.png"));
+    rig.pathB = dir.absoluteFilePath(QStringLiteral("b.png"));
+    for (QAction* act : window.findChildren<QAction*>()) {
+        if (act->text() == QStringLiteral("放大")) rig.zoomInAct = act;
+        else if (act->text() == QStringLiteral("下一张")) rig.nextAct = act;
+    }
+    if (!ctx.navigator()->setCurrent(rig.pathA)) rig.zoomInAct = nullptr;   // 触发用例失败
+    if (!ctx.document()->open(rig.pathA)) rig.zoomInAct = nullptr;
+    return rig;
+}
+
+int statusPct(janus::ui::MainWindow& window) {
+    static const QRegularExpression pctRe(QStringLiteral("(\\d+)%\\s*$"));
+    const auto m = pctRe.match(window.statusBar()->currentMessage());
+    return m.hasMatch() ? m.captured(1).toInt() : -1;
+}
+
+}  // namespace
+
+// P13:锁定缩放默认开启——翻页保持手动缩放倍率,不再每张重置。
+void MainWindowSessionTest::navigationKeepsZoomWhenLockedByDefault() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"), QColor(200, 60, 60));
+
+    FakeConfig cfg;   // 不预置 ui/viewer/lockZoom → 验证默认值即锁定
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const NavZoomRig rig = setupNavZoom(window, ctx, dir);
+    QVERIFY(rig.zoomInAct); QVERIFY(rig.nextAct);
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    rig.zoomInAct->trigger();   // 160x120 小图默认 1:1,放大一档 → 125%
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 125, 5000);
+
+    rig.nextAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathB, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+    QTest::qWait(150);   // 让 kDocumentOpened → setImage → 状态栏刷新落地
+    QCOMPARE(statusPct(window), 125);   // 锁定生效:倍率保持
+}
+
+// P13:显式关闭锁定后,翻页回落默认策略(小图 → 1:1 = 100%)。
+void MainWindowSessionTest::navigationResetsZoomWhenLockDisabled() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"), QColor(200, 60, 60));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/viewer/lockZoom"), false);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const NavZoomRig rig = setupNavZoom(window, ctx, dir);
+    QVERIFY(rig.zoomInAct); QVERIFY(rig.nextAct);
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    rig.zoomInAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 125, 5000);
+
+    rig.nextAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathB, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 100, 5000);   // 重置为 1:1
 }
 
 int main(int argc, char** argv) {
