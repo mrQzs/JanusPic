@@ -38,6 +38,11 @@ public:
     void setStarredPaths(const QSet<QString>& paths);
     bool isStarredForTest(const QString& path) const { return m_starred.contains(path); }
 
+    // 片4:评分表(设计 .rating 左下 5 点)。窗口层从 CullStore 建表注入,
+    // model reset / 评分变化时重注;无评分条目不必入表。
+    void setRatings(const QHash<QString, int>& ratings);
+    int ratingForTest(const QString& path) const { return m_ratings.value(path, 0); }
+
 signals:
     void focusEntryChanged(const QString& path);
     void activated(const QString& path);
@@ -66,6 +71,7 @@ private:
     QHash<QString, QPixmap> m_cache;
     QSet<QString> m_starred;      // B1:收藏路径集(星角标)
     QPixmap       m_starBadge;    // 按 cellSize 缓存的 favorite-on 渲染
+    QHash<QString, int> m_ratings;   // 片4:路径 → 评分(1..5;缺省无点)
 };
 
 }  // namespace janus::ui

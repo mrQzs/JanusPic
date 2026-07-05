@@ -2181,10 +2181,15 @@ void MainWindow::onDeleteCurrent() {
     // 有限重试:缩略图后台解码/防病毒常以不含 FILE_SHARE_DELETE 的读句柄
     // 短暂占用文件(毫秒级),首删失败先等释放再试,约 1s 仍失败才提示。
     // (曾因立即弹「删除失败」模态框,在无人值守测试环境间歇挂死 300s。)
-    bool ok = false;
-    for (int attempt = 0; attempt < 10 && !ok; ++attempt) {
-        if (attempt > 0) QThread::msleep(100);
-        ok = permanent ? QFile::remove(path) : QFile::moveToTrash(path);
+    bool ok = permanent ? QFile::remove(path) : QFile::moveToTrash(path);
+    if (!ok) {
+        // 重试期给等待光标:主线程有限阻塞(≤ ~1s),用户可感知在处理。
+        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+        for (int attempt = 1; attempt < 10 && !ok; ++attempt) {
+            QThread::msleep(100);
+            ok = permanent ? QFile::remove(path) : QFile::moveToTrash(path);
+        }
+        QGuiApplication::restoreOverrideCursor();
     }
     if (!ok) {
         QMessageBox::warning(this, QStringLiteral("删除失败"),

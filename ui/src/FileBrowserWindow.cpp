@@ -90,6 +90,8 @@ struct FileBrowserWindow::Impl {
     std::function<void(const QString&)> activate;
     // B1:重建收藏星集注入网格(模型 reset / favorites.changed 共用)。
     std::function<void()> refreshStars;
+    // 片4:重建评分表注入网格(模型 reset / 面板点星共用)。
+    std::function<void()> refreshRatings;
     // B1b:信息面板评分星的存储(compareCull 键,与对比选片互通)。
     std::unique_ptr<CullStore> cull;
 
@@ -598,8 +600,38 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             stars = QSet<QString>(all.begin(), all.end());
         }
         if (d->grid) d->grid->setStarredPaths(stars);
+        if (d->details) d->details->setStarredPaths(stars);   // 片4:详情视图名称星同源
     };
-    connect(d->model, &BrowseModel::reset, this, [this] { d->refreshStars(); });
+    // 片4:信息面板名称星——showEntry 时现查服务(插件装卸随之生效)。
+    d->info->setStarResolver([this](const QString& path) {
+        auto* svc = (d->ctx && d->ctx->services())
+                        ? d->ctx->services()
+                              ->get<janus::plugin::IFavoritesService>()
+                        : nullptr;
+        return svc && svc->contains(path);
+    });
+    // 片4:网格评分点——CullStore 建表注入(reset 重注;面板点星即时联动)。
+    d->refreshRatings = [this] {
+        if (!d->grid || !d->model) return;
+        QHash<QString, int> ratings;
+        if (d->cull) {
+            d->cull->reload();   // 拉对比选片窗等他处的新写
+            for (int g = 0; g < d->model->groupCount(); ++g)
+                for (int r = 0; r < d->model->itemCount(g); ++r) {
+                    const auto& e = d->model->entryAt(g, r);
+                    if (e.isFolder) continue;
+                    const int rating = d->cull->record(e.path).rating;
+                    if (rating > 0) ratings.insert(e.path, rating);
+                }
+        }
+        d->grid->setRatings(ratings);
+    };
+    connect(d->info, &FileInfoPanel::ratingChanged, this,
+            [this](const QString&, int) { d->refreshRatings(); });
+    connect(d->model, &BrowseModel::reset, this, [this] {
+        d->refreshStars();
+        d->refreshRatings();
+    });
     if (auto* bus = ctx ? ctx->eventBus() : nullptr) {
         QPointer<FileBrowserWindow> self(this);
         d->favSub = bus->subscribe(

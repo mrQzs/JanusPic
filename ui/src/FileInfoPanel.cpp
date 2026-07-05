@@ -2,6 +2,7 @@
 
 #include "CullStore.h"
 #include "janus/core/ImageMetadata.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -70,10 +71,25 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     }
     m_body->addWidget(prev);
 
-    auto* name = new QLabel(e.name, this);
+    // 名称行:名称 + 收藏星(片4,设计 .info-name .star;resolver 现查,
+    // 色沿用琥珀与网格/详情一致)。
+    auto* nameRow = new QWidget(this);
+    auto* nameLay = new QHBoxLayout(nameRow);
+    nameLay->setContentsMargins(0, 0, 0, 0);
+    nameLay->setSpacing(4);
+    auto* name = new QLabel(e.name, nameRow);
     name->setWordWrap(true);
     name->setProperty("role", "title");
-    m_body->addWidget(name);
+    nameLay->addWidget(name, 1);
+    if (!e.isFolder && m_isStarred && m_isStarred(e.path)) {
+        auto* star = new QLabel(nameRow);
+        star->setObjectName(QStringLiteral("infoNameStar"));
+        const int px = star->fontMetrics().height() + 2;
+        star->setPixmap(IconRepository::pixmap(
+            QStringLiteral("favorite-on"), QColor(0xf6, 0xb7, 0x3c), px));
+        nameLay->addWidget(star, 0, Qt::AlignTop);
+    }
+    m_body->addWidget(nameRow);
 
     const QString dims = e.pixelSize.isValid()
         ? QStringLiteral("%1 × %2").arg(e.pixelSize.width()).arg(e.pixelSize.height())
@@ -156,8 +172,10 @@ void FileInfoPanel::rebuildStarsRow(QWidget* row, const QString& path) {
             connect(star, &QPushButton::clicked, this, [this, row, path, i] {
                 if (!m_cull) return;
                 const int cur = m_cull->record(path).rating;
-                m_cull->setRating(path, cur == i ? 0 : i);   // 点同星归零
+                const int next = (cur == i) ? 0 : i;         // 点同星归零
+                m_cull->setRating(path, next);
                 rebuildStarsRow(row, path);
+                emit ratingChanged(path, next);   // 片4:网格评分点即时联动
             });
             lay->addWidget(star);
         }

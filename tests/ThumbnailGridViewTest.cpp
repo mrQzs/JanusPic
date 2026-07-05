@@ -205,6 +205,68 @@ private slots:
         view.setStarredPaths({});                  // 清空:星移除
         QVERIFY(!hasAmber(renderShot(), cell0TopRight));
     }
+
+    // 片4 评分圆点(设计 .rating:rate>0 时缩略图左下 5 点,on=accent):
+    // 注入评分表后可查询;左下角渲出 accent 青色点,未评分格无。
+    void ratingDotsRenderForRatedPaths() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        const QString rated = d.filePath(QStringLiteral("a-rated.png"));
+        const QString plain = d.filePath(QStringLiteral("b-plain.png"));
+        writePng(rated, 24, 24);
+        writePng(plain, 24, 24);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(800, 600);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        view.setRatings({{rated, 4}});
+        QCOMPARE(view.ratingForTest(rated), 4);
+        QCOMPARE(view.ratingForTest(plain), 0);
+
+        QImage shot(view.viewport()->size(), QImage::Format_ARGB32);
+        shot.fill(Qt::white);
+        view.viewport()->render(&shot);
+        // accent 青(设计 --accent oklch(0.62 0.115 222) ≈ 蓝多红少)。
+        const auto hasAccentDot = [&shot](const QRect& r) {
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    if (!shot.rect().contains(x, y)) continue;
+                    const QColor c = shot.pixelColor(x, y);
+                    if (c.blue() > 140 && c.blue() > c.red() + 40
+                        && c.green() > c.red())
+                        return true;
+                }
+            return false;
+        };
+        const int cell = view.cellSizeForTest();
+        // 单元 0(a-rated)缩略图左下区;+34 为组头,布局参数同星标测试。
+        const QRect cell0BottomLeft(8, 34 + cell - 24, 40, 24);
+        const QRect cell1BottomLeft(8 + cell + 14, 34 + cell - 24, 40, 24);
+        QVERIFY(hasAccentDot(cell0BottomLeft));    // 有评分 → 青点
+        QVERIFY(!hasAccentDot(cell1BottomLeft));   // 无评分 → 无点
+
+        view.setRatings({});                       // 清空:点移除
+        QImage shot2(view.viewport()->size(), QImage::Format_ARGB32);
+        shot2.fill(Qt::white);
+        view.viewport()->render(&shot2);
+        bool any = false;
+        for (int y = cell0BottomLeft.top(); y <= cell0BottomLeft.bottom() && !any; ++y)
+            for (int x = cell0BottomLeft.left(); x <= cell0BottomLeft.right(); ++x) {
+                const QColor c = shot2.pixelColor(x, y);
+                if (c.blue() > 140 && c.blue() > c.red() + 40 && c.green() > c.red()) {
+                    any = true; break;
+                }
+            }
+        QVERIFY(!any);
+    }
 };
 
 QTEST_MAIN(ThumbnailGridViewTest)

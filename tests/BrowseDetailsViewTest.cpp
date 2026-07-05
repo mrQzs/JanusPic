@@ -73,6 +73,39 @@ private slots:
         QCOMPARE(m->data(cDim).toString(), QStringLiteral("10×10"));
     }
 
+    // 片4:详情视图名称旁收藏星(设计 .det-name .star)——注入收藏集后,
+    // 收藏条目名称列带星 icon,未收藏无;重注空集移除。
+    void starredEntryShowsIconOnName() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("fav.png"), 10, 10);
+        writePng(d.filePath("plain.png"), 10, 10);
+        const QString fav = d.absoluteFilePath("fav.png");
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        BrowseDetailsView view; view.setModel(&model);
+        view.setStarredPaths({fav});
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* m = tree->model();
+        QTRY_COMPARE(m->rowCount(), 1);
+        const QModelIndex group = m->index(0, 0);
+        QCOMPARE(m->rowCount(group), 2);
+        const QModelIndex rowFav   = m->index(0, 0, group);   // fav.png(名称升序)
+        const QModelIndex rowPlain = m->index(1, 0, group);
+        QCOMPARE(m->data(rowFav, Qt::UserRole).toString(), fav);
+        QVERIFY(!m->data(rowFav, Qt::DecorationRole).value<QIcon>().isNull());
+        QVERIFY(m->data(rowPlain, Qt::DecorationRole).value<QIcon>().isNull());
+
+        view.setStarredPaths({});                              // 清空:星移除
+        QTRY_VERIFY(tree->model()
+                        ->data(tree->model()->index(0, 0, tree->model()->index(0, 0)),
+                               Qt::DecorationRole).value<QIcon>().isNull());
+    }
+
     void enterActivatesEntry() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir d(tmp.path());

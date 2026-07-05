@@ -65,6 +65,12 @@ void ThumbnailGridView::setStarredPaths(const QSet<QString>& paths) {
     viewport()->update();
 }
 
+void ThumbnailGridView::setRatings(const QHash<QString, int>& ratings) {
+    if (m_ratings == ratings) return;
+    m_ratings = ratings;
+    viewport()->update();
+}
+
 void ThumbnailGridView::setCellSize(int px) {
     px = std::clamp(px, 120, 260);
     if (px == m_cellSize) return;
@@ -210,6 +216,26 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
                     p.setBrush(Qt::NoBrush);
                     p.drawPixmap(plate.left() + pad, plate.top() + pad,
                                  m_starBadge);
+                }
+                // 片4 评分圆点(设计 .rating:左下 5 点,gap 2,on=accent 青,
+                // off 白 55%;与 RAW/GIF 徽标同角,共存时上移让位)。
+                const int rating =
+                    e.isFolder ? 0 : qBound(0, m_ratings.value(e.path, 0), 5);
+                if (rating > 0) {
+                    const int dotPx = qMax(3, p.fontMetrics().height() / 4);
+                    const int gap = 2;
+                    int dy = thumbRect.bottom() - 7 - dotPx;
+                    if (raw || gif)   // 徽标在位:点排到徽标上方 4px
+                        dy -= (p.fontMetrics().height() + 2) + 4;
+                    int dx = thumbRect.left() + 7;
+                    p.setPen(Qt::NoPen);
+                    for (int i = 0; i < 5; ++i) {
+                        p.setBrush(i < rating ? highlight
+                                              : QColor(255, 255, 255, 140));
+                        p.drawEllipse(QRect(dx, dy, dotPx, dotPx));
+                        dx += dotPx + gap;
+                    }
+                    p.setBrush(Qt::NoBrush);
                 }
                 // 名称:+4 为名称区顶部内边距。
                 p.setPen(text);

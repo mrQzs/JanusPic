@@ -178,7 +178,9 @@ private slots:
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL, nullptr);
         QVERIFY(h != INVALID_HANDLE_VALUE);
-        std::thread releaser([h]() {
+        // jthread:析构自动 join——QVERIFY 失败早退不再触发 std::terminate,
+        // 且句柄总在线程内关闭,无泄漏(Codex 中级项)。
+        std::jthread releaser([h]() {
             ::Sleep(300);
             ::CloseHandle(h);
         });
@@ -187,7 +189,6 @@ private slots:
         QVERIFY(del);
         QTRY_VERIFY_WITH_TIMEOUT(del->isEnabled(), 5000);
         del->trigger();   // 首次 remove 失败 → 重试至句柄释放
-        releaser.join();
 
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(b), 5000);   // 重试后删成
         QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);

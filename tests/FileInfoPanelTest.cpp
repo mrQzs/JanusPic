@@ -39,6 +39,41 @@ private slots:
         QVERIFY(nameShown);
         QVERIFY(dimShown);
     }
+    // 片4:名称旁收藏星(设计 .info-name .star)——resolver 判真显示星
+    // label,判假不显示。
+    void nameRowShowsStarWhenResolved() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const auto e = imageEntry(QDir(tmp.path()).filePath("fav.png"), 10, 10);
+        FileInfoPanel panel;
+        panel.setStarResolver([&e](const QString& p) { return p == e.path; });
+        panel.showEntry(e);
+        QVERIFY(panel.findChild<QLabel*>(QStringLiteral("infoNameStar")));
+
+        const auto plain = imageEntry(QDir(tmp.path()).filePath("plain.png"), 10, 10);
+        panel.showEntry(plain);
+        QVERIFY(!panel.findChild<QLabel*>(QStringLiteral("infoNameStar")));
+    }
+
+    // 片4:点评分星后发 ratingChanged(浏览窗接以刷新网格评分点)。
+    void ratingChangeEmitsSignal() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const auto e = imageEntry(QDir(tmp.path()).filePath("r.png"), 10, 10);
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("InfoPanelRating"));
+        cfg.remove(QStringLiteral("compareCull"));
+        janus::ui::CullStore cull(&cfg);
+        FileInfoPanel panel;
+        panel.setCullStore(&cull);
+        panel.showEntry(e);
+        QSignalSpy spy(&panel, &FileInfoPanel::ratingChanged);
+        auto* row = panel.findChild<QWidget*>(QStringLiteral("infoStarsRow"));
+        QVERIFY(row);
+        row->findChild<QPushButton*>(QStringLiteral("infoStar3"))->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), e.path);
+        QCOMPARE(spy.at(0).at(1).toInt(), 3);
+    }
+
     void openButtonEmitsOpenRequested() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const auto e = imageEntry(QDir(tmp.path()).filePath("a.png"), 10, 10);

@@ -1030,11 +1030,15 @@ add_executable(tBrowseDetailsView
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseDetailsView.h
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tBrowseDetailsView PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tBrowseDetailsView PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tBrowseDetailsView PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME BrowseDetailsView COMMAND tBrowseDetailsView)
 set_tests_properties(BrowseDetailsView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
@@ -1122,12 +1126,15 @@ add_executable(tFileInfoPanel
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tFileInfoPanel PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tFileInfoPanel PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tFileInfoPanel PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME FileInfoPanel COMMAND tFileInfoPanel)
 set_tests_properties(FileInfoPanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")

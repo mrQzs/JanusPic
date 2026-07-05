@@ -1,8 +1,10 @@
 #include "BrowseDetailsView.h"
 
 #include "BrowseModel.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QAbstractItemView>
+#include <QIcon>
 #include <QItemSelectionModel>
 #include <QLocale>
 #include <QStandardItem>
@@ -23,7 +25,8 @@ QString pathFromIndex(const QModelIndex& index) {
 }
 
 // 从 BrowseModel 全量重建 QStandardItemModel：分组为顶层行，条目为 5 列子行。
-void rebuildInto(QTreeView* tree, BrowseModel* model) {
+void rebuildInto(QTreeView* tree, BrowseModel* model,
+                 const QSet<QString>& starred) {
     auto* sm = qobject_cast<QStandardItemModel*>(tree->model());
     if (!sm) return;
     sm->clear();
@@ -47,6 +50,13 @@ void rebuildInto(QTreeView* tree, BrowseModel* model) {
 
             auto* nameItem = new QStandardItem(e.name);
             nameItem->setData(e.path, Qt::UserRole);
+            // 片4:收藏条目名称旁星(设计 .det-name .star 14px;
+            // 色沿用网格星角标琥珀,产品内三处一致优先于稿面 accent-2)。
+            if (!e.isFolder && starred.contains(e.path)) {
+                const int px = tree->fontMetrics().height() + 1;
+                nameItem->setIcon(QIcon(IconRepository::pixmap(
+                    QStringLiteral("favorite-on"), QColor(0xf6, 0xb7, 0x3c), px)));
+            }
 
             const QString type = e.isFolder ? QStringLiteral("文件夹") : e.ext;
             const QString mtime = e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
@@ -108,10 +118,18 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
             // 复位焦点去重态:树重建后即便重选同一路径，也应再次发出焦点
             //（与 ThumbnailGridView::rebuildFromModel 清焦点保持一致）。
             m_lastFocusPath.clear();
-            rebuildInto(m_tree, m_model);
+            rebuild();
         });
     }
-    rebuildInto(m_tree, m_model);
+    rebuild();
 }
+
+void BrowseDetailsView::setStarredPaths(const QSet<QString>& paths) {
+    if (m_starred == paths) return;
+    m_starred = paths;
+    rebuild();   // 星集变更即重建(与网格 setStarredPaths 重绘同步语义)
+}
+
+void BrowseDetailsView::rebuild() { rebuildInto(m_tree, m_model, m_starred); }
 
 }  // namespace janus::ui

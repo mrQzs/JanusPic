@@ -5,6 +5,8 @@
 #include <QString>
 #include <QWidget>
 
+#include <functional>
+
 class QLabel;
 class QVBoxLayout;
 
@@ -22,12 +24,19 @@ public:
     // 未注入时评分行隐藏。
     void setCullStore(CullStore* store) { m_cull = store; }
 
+    // 片4:收藏判定回调(设计 .info-name .star 名称旁星)。showEntry 时
+    // 现查——收藏插件运行时装卸随之生效;未注入不显示。
+    void setStarResolver(std::function<bool(const QString&)> resolver) {
+        m_isStarred = std::move(resolver);
+    }
+
     void showEntry(const BrowseModel::Entry& entry);
     void clear();
 
 signals:
     void openRequested(const QString& path);
     void editRequested(const QString& path);
+    void ratingChanged(const QString& path, int rating);   // 片4:星评写入后广播
 
 private:
     void rebuildStarsRow(QWidget* row, const QString& path);   // 按当前评分重绘 5 星
@@ -35,6 +44,7 @@ private:
     QVBoxLayout* m_body = nullptr;
     QString      m_currentPath;
     CullStore*   m_cull = nullptr;   // B1b:评分读写(可空)
+    std::function<bool(const QString&)> m_isStarred;   // 片4:收藏判定(可空)
 };
 
 }  // namespace janus::ui

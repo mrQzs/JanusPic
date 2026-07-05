@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSet>
 #include <QString>
 #include <QWidget>
 
@@ -16,14 +17,20 @@ public:
     explicit BrowseDetailsView(QWidget* parent = nullptr);
     void setModel(BrowseModel* model);
 
+    // 片4:收藏路径集(设计 .det-name .star 名称旁星)。窗口层与网格同源注入。
+    void setStarredPaths(const QSet<QString>& paths);
+
 signals:
     void focusEntryChanged(const QString& path);
     void activated(const QString& path);
 
 private:
-    BrowseModel* m_model = nullptr;
-    QTreeView*   m_tree  = nullptr;
-    QString      m_lastFocusPath;
+    void rebuild();
+
+    BrowseModel*  m_model = nullptr;
+    QTreeView*    m_tree  = nullptr;
+    QString       m_lastFocusPath;
+    QSet<QString> m_starred;   // 片4:名称旁星数据源
 };
 
 }  // namespace janus::ui
