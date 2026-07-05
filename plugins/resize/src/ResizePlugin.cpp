@@ -89,7 +89,7 @@ public:
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kResizeCommandId));
         if (m_ctx && m_ctx->services())
             m_ctx->services()->unregisterService<janus::plugin::IResizeService>();
-        if (m_dialog) m_dialog->deleteLater();
+        if (m_dialog) { m_dialog->hide(); m_dialog->deleteLater(); }   // 先 hide:accent 即时回青
         m_dialog = nullptr;
         m_service.reset();
         m_edit = nullptr;

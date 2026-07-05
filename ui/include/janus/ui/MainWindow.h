@@ -45,6 +45,7 @@ class SegmentedControl;
 class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
+class UpdateChecker;
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -92,6 +93,7 @@ private slots:
     void onFindClose();         // Esc / 关闭按钮：清除过滤并隐藏搜索栏
     void onRecentHistory();     // P09：打开按时间分组的浏览历史对话框
     void onCommandPalette();    // Ctrl+K：唤出命令面板
+    void onLaunchUpdateCheck(); // 片3：启动时静默检查更新（update/checkOnLaunch 开启时）
     void onSlideshow();         // F5：启动全屏幻灯片放映
     void onCompare();           // 对比选片窗口
     void onDualPage();          // 双页阅读窗口
@@ -193,6 +195,7 @@ private:
     DualPageWindow*                           m_dualPage      = nullptr;   // 双页阅读（惰性，WA_DeleteOnClose）
     bool                                      m_wrapAround   = true;   // P25 循环浏览
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
+    UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
     QLineEdit*                                m_findEdit      = nullptr;

@@ -80,6 +80,7 @@ private:
     QCheckBox*    m_confirmOverwrite = nullptr;  // A5:覆盖前确认
     UpdateChecker* m_updateChecker  = nullptr;   // A4:检查更新
     QLabel*        m_updateNote     = nullptr;   // A4:检查结果即席提示
+    QCheckBox*     m_checkOnLaunch  = nullptr;   // 片3:启动时自动检查
 
     // P25 扩容成员
     QRadioButton* m_themeAuto = nullptr;

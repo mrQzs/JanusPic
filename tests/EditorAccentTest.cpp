@@ -77,6 +77,18 @@ private slots:
         QVERIFY(guard.isNull());
         QCOMPARE(theme.accent(), ThemeAccent::Viewer);
 
+        // 插件热卸载惯例序列(shutdown: hide + deleteLater):hide 即回青,
+        // 不等 DeferredDelete 落地(Codex 片2中级项)。
+        auto* dlg2 = new QDialog(&window);
+        edit->adoptEditorDialog(dlg2);
+        dlg2->show();
+        QCOMPARE(theme.accent(), ThemeAccent::Editor);
+        dlg2->hide();
+        dlg2->deleteLater();
+        QCOMPARE(theme.accent(), ThemeAccent::Viewer);   // 即时,非延迟
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(theme.accent(), ThemeAccent::Viewer);   // 落地后维持
+
         ctx.services()->unregisterService<plugin::IThemeService>();
     }
 };

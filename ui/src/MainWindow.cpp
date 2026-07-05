@@ -36,6 +36,7 @@
 #include "PluginHubWindow.h"
 #include "DualPageWindow.h"
 #include "PrintPreviewDialog.h"
+#include "UpdateChecker.h"
 
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/ui/IThumbnailStripUiService.h"
@@ -73,8 +74,10 @@
 #include <QKeySequence>
 #include <QRegularExpression>
 #include <QLabel>
+#include <QDesktopServices>
 #include <QSet>
 #include <QStyle>
+#include <QThread>
 #include <QLineEdit>
 #include <QComboBox>
 #include <QScrollBar>
@@ -285,9 +288,11 @@ public:
 
     bool eventFilter(QObject* watched, QEvent* event) override {
         const auto t = event->type();
-        if ((t == QEvent::Show || t == QEvent::Hide)
-            && m_editorDialogs.contains(static_cast<QWidget*>(watched)))
-            refreshEditorAccent();
+        if (t == QEvent::Show || t == QEvent::Hide) {
+            // qobject_cast 判空:filter 只装在 QWidget 上,但不依赖该隐含不变量。
+            auto* w = qobject_cast<QWidget*>(watched);
+            if (w && m_editorDialogs.contains(w)) refreshEditorAccent();
+        }
         return QObject::eventFilter(watched, event);
     }
 
@@ -688,6 +693,35 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         if (!(restore && restoreLastDocument()) && m_stateView)
             m_stateView->showWelcome();
     });
+
+    // 片3:启动后延迟静默检查更新(配置判断在 slot 内,默认关)。
+    // 延迟避开启动解码/网络会话竞争;QNAM 惰性建在 slot 里。
+    QTimer::singleShot(3000, this, &MainWindow::onLaunchUpdateCheck);
+}
+
+void MainWindow::onLaunchUpdateCheck() {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg || !cfg->get(QStringLiteral("update/checkOnLaunch"), false).toBool())
+        return;                                  // 默认关:不做未经同意的网络请求
+    if (m_launchUpdateChecker) return;           // 幂等(重复触发不重建不重查)
+    m_launchUpdateChecker = new UpdateChecker(this);
+    m_launchUpdateChecker->setObjectName(QStringLiteral("launchUpdateChecker"));
+    // 仅发现新版提示;upToDate/failed 静默(启动路径不打扰)。
+    connect(m_launchUpdateChecker, &UpdateChecker::newerAvailable, this,
+            [this](const QString& v, const QString& url) {
+        const auto ret = QMessageBox::question(
+            this, QStringLiteral("发现新版本"),
+            QStringLiteral("检测到 JanusPic %1(当前 %2)。\n前往下载页?")
+                .arg(v, QCoreApplication::applicationVersion()),
+            QMessageBox::Yes | QMessageBox::No);
+        if (ret == QMessageBox::Yes && !url.isEmpty())
+            QDesktopServices::openUrl(QUrl(url));
+    });
+    const QString endpoint = cfg->get(
+        QStringLiteral("update/endpoint"),
+        QStringLiteral("https://janus.local/updates/latest.json")).toString();
+    m_launchUpdateChecker->check(QUrl(endpoint),
+                                 QCoreApplication::applicationVersion());
 }
 
 MainWindow::~MainWindow() {
@@ -2144,8 +2178,14 @@ void MainWindow::onDeleteCurrent() {
 
     doc->close();            // 释放解码器/动画对文件的占用(Windows 删除前提)
     doc->invalidate(path);   // 缓存帧一并作废
-    const bool ok = permanent ? QFile::remove(path)
-                              : QFile::moveToTrash(path);
+    // 有限重试:缩略图后台解码/防病毒常以不含 FILE_SHARE_DELETE 的读句柄
+    // 短暂占用文件(毫秒级),首删失败先等释放再试,约 1s 仍失败才提示。
+    // (曾因立即弹「删除失败」模态框,在无人值守测试环境间歇挂死 300s。)
+    bool ok = false;
+    for (int attempt = 0; attempt < 10 && !ok; ++attempt) {
+        if (attempt > 0) QThread::msleep(100);
+        ok = permanent ? QFile::remove(path) : QFile::moveToTrash(path);
+    }
     if (!ok) {
         QMessageBox::warning(this, QStringLiteral("删除失败"),
                              QStringLiteral("无法删除：%1")

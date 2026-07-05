@@ -585,6 +585,20 @@ QWidget* SettingsDialog::buildGeneralPage() {
     updateRow->addWidget(checkUpdateBtn);
     updateRow->addWidget(m_updateNote, 1);
 
+    // 片3:启动时自动检查(默认关——不做未经同意的网络请求)。
+    m_checkOnLaunch = new QCheckBox(
+        QStringLiteral("启动时自动检查更新（仅发现新版本时提示）"), page);
+    m_checkOnLaunch->setObjectName(QStringLiteral("checkUpdateOnLaunch"));
+    {
+        QSignalBlocker b(m_checkOnLaunch);
+        m_checkOnLaunch->setChecked(
+            cfg && cfg->get(QStringLiteral("update/checkOnLaunch"), false).toBool());
+    }
+    connect(m_checkOnLaunch, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("update/checkOnLaunch"), on);
+    });
+
     // ---- P25 启动 ----
     m_restoreSession = new QCheckBox(QStringLiteral("启动时恢复上次会话"), page);
     m_restoreSession->setObjectName(QStringLiteral("restoreSession"));
@@ -688,6 +702,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     lay->addSpacing(10);
     lay->addWidget(new QLabel(QStringLiteral("更新"), page));
     lay->addLayout(updateRow);
+    lay->addWidget(m_checkOnLaunch);
     lay->addStretch(1);
     return page;
 }

@@ -133,6 +133,22 @@ private slots:
             note->text().contains(QStringLiteral("检查失败")), 5000);
     }
 
+    void checkOnLaunchToggleWritesConfig() {   // 片3:启动时自动检查更新开关
+        m_cfg->remove(QStringLiteral("update/checkOnLaunch"));
+        SettingsDialog dlg(m_ctx);
+        auto* gp = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
+        QVERIFY(gp);
+        auto* box = gp->findChild<QCheckBox*>(QStringLiteral("checkUpdateOnLaunch"));
+        QVERIFY(box);
+        QVERIFY(!box->isChecked());   // 默认关(不做未经同意的网络请求)
+        box->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("update/checkOnLaunch"),
+                                      false).toBool(), true);
+        box->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("update/checkOnLaunch"),
+                                      false).toBool(), false);
+    }
+
     void perfDecodeAndRawWriteConfig() {   // A6:解码线程数+RAW 打开方式
         m_cfg->set(QStringLiteral("perf/decodeThreads"), 2);      // 复位
         m_cfg->set(QStringLiteral("perf/rawFullDecode"), false);

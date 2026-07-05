@@ -20,6 +20,14 @@
 #include <QSettings>
 #include <QTemporaryDir>
 
+#ifdef Q_OS_WIN
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#  include <thread>
+#endif
+
 using namespace janus;
 
 namespace {
@@ -135,6 +143,57 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->isOpen(), 5000);   // 欢迎屏
         QTRY_VERIFY_WITH_TIMEOUT(!del->isEnabled(), 5000);           // 随关闭禁用
     }
+
+#ifdef Q_OS_WIN
+    // 缺陷回归:缩略图后台解码/防病毒以无 FILE_SHARE_DELETE 的读句柄
+    // 短暂占用文件时,删除首次失败曾直接弹「删除失败」模态框(无人值守
+    // 测试环境即 300s 看门狗击杀——本轮全量测试间歇挂死的根因)。
+    // 期望:有限重试等句柄释放,窗口内成功,不弹框。
+    void permanentDeleteRetriesWhileHandleHeld() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString a = writePng(dir, QStringLiteral("a.png"));
+        const QString b = writePng(dir, QStringLiteral("b.png"));
+
+        resetTestSettings(QStringLiteral("DeleteRetry"));
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                              QStringLiteral("DeleteRetry"));
+        cfg.set(QStringLiteral("ui/general/deleteMode"),
+                QStringLiteral("permanent"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+
+        ui::MainWindow window(&ctx);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        ctx.navigator()->setSortMode(QStringLiteral("name"), false);
+        QVERIFY(ctx.navigator()->setCurrent(b));
+        QVERIFY(ctx.document()->open(b));
+        QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+        // 模拟短暂占用:原生读句柄(故意不含 FILE_SHARE_DELETE),
+        // 后台线程 300ms 后释放——落在重试窗口(约 1s)之内。
+        HANDLE h = CreateFileW(
+            reinterpret_cast<const wchar_t*>(b.utf16()), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(h != INVALID_HANDLE_VALUE);
+        std::thread releaser([h]() {
+            ::Sleep(300);
+            ::CloseHandle(h);
+        });
+
+        QAction* del = findDeleteAction(&window);
+        QVERIFY(del);
+        QTRY_VERIFY_WITH_TIMEOUT(del->isEnabled(), 5000);
+        del->trigger();   // 首次 remove 失败 → 重试至句柄释放
+        releaser.join();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(b), 5000);   // 重试后删成
+        QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);
+        QVERIFY(!QApplication::activeModalWidget());          // 未弹「删除失败」
+    }
+#endif
 };
 
 QTEST_MAIN(DeletePipelineE2ETest)

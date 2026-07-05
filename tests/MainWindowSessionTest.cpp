@@ -11,11 +11,13 @@
 #include <QApplication>
 #include <QDir>
 #include <QDockWidget>
+#include <QFile>
 #include <QImage>
 #include <QListView>
 #include <QRegularExpression>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include <QUrl>
 
 using namespace janus;
 
@@ -54,6 +56,43 @@ private slots:
     void dropsMissingLastDocument();
     void savesViewStateOnClose();
     void restoresZoomAndRotation();
+
+    // 片3:启动时检查更新——配置关(默认)不建 checker;开则建且幂等,
+    // 端点用 file:// 低版本清单(upToDate 静默,无模态框)。
+    void launchUpdateCheckHonorsConfig() {
+        QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+        FakeConfig cfg;
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        ui::MainWindow window(&ctx);
+
+        // 默认关:触发启动检查逻辑,不应创建 checker。
+        QVERIFY(QMetaObject::invokeMethod(&window, "onLaunchUpdateCheck",
+                                          Qt::DirectConnection));
+        QVERIFY(!window.findChild<QObject*>(QStringLiteral("launchUpdateChecker")));
+
+        // 开:file:// 端点(1.0.0 < 2.0.0 → upToDate,静默不弹框)。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString manifest = QDir(tmp.path()).filePath(QStringLiteral("m.json"));
+        {
+            QFile f(manifest);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("{\"version\":\"1.0.0\"}");
+        }
+        cfg.set(QStringLiteral("update/checkOnLaunch"), true);
+        cfg.set(QStringLiteral("update/endpoint"),
+                QUrl::fromLocalFile(manifest).toString());
+        QVERIFY(QMetaObject::invokeMethod(&window, "onLaunchUpdateCheck",
+                                          Qt::DirectConnection));
+        auto* checker =
+            window.findChild<QObject*>(QStringLiteral("launchUpdateChecker"));
+        QVERIFY(checker);
+        QVERIFY(QMetaObject::invokeMethod(&window, "onLaunchUpdateCheck",
+                                          Qt::DirectConnection));   // 幂等
+        QCOMPARE(window.findChildren<QObject*>(
+                     QStringLiteral("launchUpdateChecker")).size(), 1);
+        QTest::qWait(150);   // 让异步回调落地(静默路径无 UI 副作用)
+    }
 };
 
 void MainWindowSessionTest::savesAndRestoresWindowLayout() {

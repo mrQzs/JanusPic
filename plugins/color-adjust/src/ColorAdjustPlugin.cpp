@@ -66,7 +66,7 @@ public:
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
-        if (m_dialog) m_dialog->deleteLater();
+        if (m_dialog) { m_dialog->hide(); m_dialog->deleteLater(); }   // 先 hide:accent 即时回青
         m_dialog = nullptr;
         m_edit = nullptr;
         m_ctx = nullptr;
