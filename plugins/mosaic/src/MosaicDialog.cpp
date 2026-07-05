@@ -400,6 +400,9 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     clear->setObjectName(QStringLiteral("mzClear"));
     auto* cancel = new QPushButton(QStringLiteral("取消"), this);
     cancel->setObjectName(QStringLiteral("mzCancel"));
+    // 片5 B3 铺开:应用并进入另存为流程(裁剪/调色/滤镜同范式)。
+    auto* applySaveAs = new QPushButton(QStringLiteral("应用并另存为…"), this);
+    applySaveAs->setObjectName(QStringLiteral("mzApplySaveAs"));
     auto* apply  = new QPushButton(QStringLiteral("应用"), this);
     apply->setObjectName(QStringLiteral("mzApply"));
     apply->setDefault(true);
@@ -410,11 +413,16 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     footer->addWidget(warn);
     footer->addStretch(1);
     footer->addWidget(cancel);
+    footer->addWidget(applySaveAs);
     footer->addWidget(apply);
     root->addLayout(footer);
     connect(clear,  &QPushButton::clicked, this, [this] { clearAll(); });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(apply,  &QPushButton::clicked, this, [this] { applyAndAccept(); });
+    connect(applySaveAs, &QPushButton::clicked, this, [this] {
+        m_saveAsRequested = true;
+        applyAndAccept();
+    });
     connect(m_canvas, &MosaicCanvas::regionsChanged, this, [this] { refreshReadouts(); });
 
     if (auto* pix = findChild<QPushButton*>(QStringLiteral("mzStylePixel")))

@@ -154,8 +154,12 @@ private:
         m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
         if (dlg.exec() != QDialog::Accepted) return;
         const QImage after = dlg.result();
-        if (after.isNull() || after == before) return;
-        m_undo.push(new MosaicCommand(m_edit, before, after));
+        if (!after.isNull() && after != before)
+            m_undo.push(new MosaicCommand(m_edit, before, after));
+        // 片5 B3:无区域恒等(仅另存当前图)也尊重另存意图——调色同语义。
+        if (dlg.saveAsRequested() && m_ctx && m_ctx->eventBus())
+            m_ctx->eventBus()->publish(
+                QString::fromUtf8(janus::core::topics::kSaveAsRequested));
     }
 
     void beginMosaic(mosaic::Style style) {

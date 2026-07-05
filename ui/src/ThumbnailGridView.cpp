@@ -71,6 +71,13 @@ void ThumbnailGridView::setRatings(const QHash<QString, int>& ratings) {
     viewport()->update();
 }
 
+void ThumbnailGridView::setRating(const QString& path, int rating) {
+    if (m_ratings.value(path, 0) == rating) return;
+    if (rating > 0) m_ratings.insert(path, rating);
+    else m_ratings.remove(path);
+    viewport()->update();
+}
+
 void ThumbnailGridView::setCellSize(int px) {
     px = std::clamp(px, 120, 260);
     if (px == m_cellSize) return;
@@ -222,16 +229,19 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
                 const int rating =
                     e.isFolder ? 0 : qBound(0, m_ratings.value(e.path, 0), 5);
                 if (rating > 0) {
-                    const int dotPx = qMax(3, p.fontMetrics().height() / 4);
+                    // 色/尺寸每帧常量,单元循环外不可得(fontH 依赖 painter),
+                    // 就地 static 化 off 色即可(Codex 片4低级项微优化)。
+                    static const QColor kDotOff(255, 255, 255, 140);
+                    const int fontH = p.fontMetrics().height();
+                    const int dotPx = qMax(3, fontH / 4);
                     const int gap = 2;
                     int dy = thumbRect.bottom() - 7 - dotPx;
                     if (raw || gif)   // 徽标在位:点排到徽标上方 4px
-                        dy -= (p.fontMetrics().height() + 2) + 4;
+                        dy -= (fontH + 2) + 4;
                     int dx = thumbRect.left() + 7;
                     p.setPen(Qt::NoPen);
                     for (int i = 0; i < 5; ++i) {
-                        p.setBrush(i < rating ? highlight
-                                              : QColor(255, 255, 255, 140));
+                        p.setBrush(i < rating ? highlight : kDotOff);
                         p.drawEllipse(QRect(dx, dy, dotPx, dotPx));
                         dx += dotPx + gap;
                     }

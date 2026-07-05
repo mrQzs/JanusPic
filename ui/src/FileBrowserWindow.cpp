@@ -627,7 +627,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         d->grid->setRatings(ratings);
     };
     connect(d->info, &FileInfoPanel::ratingChanged, this,
-            [this](const QString&, int) { d->refreshRatings(); });
+            [this](const QString& path, int rating) {
+                // 增量单点:面板点星不触发全目录 O(N) 建表(Codex 片4高级项)。
+                if (d->grid) d->grid->setRating(path, rating);
+            });
     connect(d->model, &BrowseModel::reset, this, [this] {
         d->refreshStars();
         d->refreshRatings();

@@ -5,7 +5,6 @@
 #include <QLineEdit>
 #include <QToolButton>
 
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFile>
 #include <QHBoxLayout>
@@ -104,11 +103,34 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     sRow->addWidget(importBtn);
     layout->addLayout(sRow);
 
-    auto* buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttons);
+    // 片5:设计底栏(重置全部 | 取消 · 应用并另存为… · 应用),
+    // 替换早期 Ok/Cancel(裁剪工作台同范式)。
+    auto* footer = new QHBoxLayout;
+    auto* resetBtn = new QPushButton(QStringLiteral("重置全部"), this);
+    resetBtn->setObjectName(QStringLiteral("filterResetAll"));
+    resetBtn->setAutoDefault(false);
+    auto* cancelBtn = new QPushButton(QStringLiteral("取消"), this);
+    cancelBtn->setObjectName(QStringLiteral("filterCancel"));
+    cancelBtn->setAutoDefault(false);
+    auto* applySaveAsBtn = new QPushButton(QStringLiteral("应用并另存为…"), this);
+    applySaveAsBtn->setObjectName(QStringLiteral("filterApplySaveAs"));
+    applySaveAsBtn->setAutoDefault(false);
+    auto* applyBtn = new QPushButton(QStringLiteral("应用"), this);
+    applyBtn->setObjectName(QStringLiteral("filterApply"));
+    applyBtn->setDefault(true);
+    footer->addWidget(resetBtn);
+    footer->addStretch(1);
+    footer->addWidget(cancelBtn);
+    footer->addWidget(applySaveAsBtn);
+    footer->addWidget(applyBtn);
+    layout->addLayout(footer);
+    connect(resetBtn,  &QPushButton::clicked, this, [this] { resetAll(); });
+    connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+    connect(applyBtn,  &QPushButton::clicked, this, &QDialog::accept);
+    connect(applySaveAsBtn, &QPushButton::clicked, this, [this] {
+        m_saveAsRequested = true;   // B3:accept 后插件发 save-as.requested
+        accept();
+    });
 
     connect(m_list, &QListWidget::currentRowChanged, this, [this](int) {
         auto* item = m_list->currentItem();
@@ -145,6 +167,14 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     });
 
     rebuildList();
+}
+
+void FilterDialog::resetAll() {
+    // 选中回「原图」(首项恒存);三滑杆回默认。信号联动自会刷新预览。
+    if (m_list && m_list->count() > 0) m_list->setCurrentRow(0);
+    if (m_strength) m_strength->setValue(100);
+    if (m_grain)    m_grain->setValue(0);
+    if (m_vignette) m_vignette->setValue(0);
 }
 
 void FilterDialog::rebuildList() {

@@ -6,6 +6,7 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/IFilterService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -146,12 +147,18 @@ private:
             const QString cube = m_dialog->selectedCube();
             const int grain = m_dialog->grain();
             const int vignette = m_dialog->vignette();
-            if (cube.isEmpty() && grain <= 0 && vignette <= 0) return;   // 原图,不改
-            QImage out = cube.isEmpty()
-                ? source : applyCubeText(source, cube, m_dialog->strength());
-            if (grain > 0 || vignette > 0)
-                out = filters::applyGrainVignette(out, grain, vignette);
-            if (!out.isNull() && out != source) m_edit->applyImage(out);
+            const bool identity = cube.isEmpty() && grain <= 0 && vignette <= 0;
+            if (!identity) {
+                QImage out = cube.isEmpty()
+                    ? source : applyCubeText(source, cube, m_dialog->strength());
+                if (grain > 0 || vignette > 0)
+                    out = filters::applyGrainVignette(out, grain, vignette);
+                if (!out.isNull() && out != source) m_edit->applyImage(out);
+            }
+            // 片5 B3:恒等参数(仅另存当前图)也尊重另存意图——调色同语义。
+            if (m_dialog->saveAsRequested() && m_ctx->eventBus())
+                m_ctx->eventBus()->publish(
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested));
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();

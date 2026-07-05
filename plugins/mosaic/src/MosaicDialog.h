@@ -65,6 +65,10 @@ public:
     MosaicModel*  model()  { return &m_model; }
     MosaicCanvas* canvas() { return m_canvas; }
 
+    // 片5 B3 铺开:「应用并另存为…」按下并 accept 后为真,插件据此
+    // publish save-as.requested(裁剪/调色/滤镜同范式)。
+    bool saveAsRequested() const { return m_saveAsRequested; }
+
 private:
     void refreshReadouts();
     void applyAndAccept();
@@ -79,6 +83,7 @@ private:
     QLabel*       m_strLabel = nullptr;
     QLabel*       m_count    = nullptr;
     QListWidget*  m_regionList = nullptr;   // P15:已打码区域列表
+    bool          m_saveAsRequested = false;   // 片5:B3 另存意图
 };
 
 }  // namespace mosaic

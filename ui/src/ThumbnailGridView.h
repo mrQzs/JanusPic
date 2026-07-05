@@ -39,8 +39,10 @@ public:
     bool isStarredForTest(const QString& path) const { return m_starred.contains(path); }
 
     // 片4:评分表(设计 .rating 左下 5 点)。窗口层从 CullStore 建表注入,
-    // model reset / 评分变化时重注;无评分条目不必入表。
+    // model reset 时重注;无评分条目不必入表。
     void setRatings(const QHash<QString, int>& ratings);
+    // 单点增量(面板点星联动):避免大目录 O(N) 重建表(Codex 片4高级项)。
+    void setRating(const QString& path, int rating);
     int ratingForTest(const QString& path) const { return m_ratings.value(path, 0); }
 
 signals:

@@ -33,9 +33,14 @@ public:
     using FavoritesSaver = std::function<void(const QStringList&)>;
     void setFavorites(const QStringList& names, FavoritesSaver saver);
 
+    // 片5 B3 铺开:「应用并另存为…」按下并 accept 后为真,插件据此
+    // publish save-as.requested(裁剪/调色同范式)。
+    bool saveAsRequested() const { return m_saveAsRequested; }
+
 private:
     void rebuildList();
     void updatePreview();
+    void resetAll();   // 片5:选中回「原图」,强度 100/颗粒 0/暗角 0
 
     QImage        m_source;
     QImage        m_previewBase;
@@ -57,4 +62,5 @@ private:
     QSlider*      m_grain = nullptr;
     QSlider*      m_vignette = nullptr;
     QVector<QPair<QString, QString>> m_imported;   // 导入 .cube(名, 文本)
+    bool          m_saveAsRequested = false;       // 片5:B3 另存意图
 };

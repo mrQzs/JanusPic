@@ -41,6 +41,19 @@ private slots:
     void clearRemovesAllRegions();
     void initialStrengthSyncsModelAndSlider();
 
+    // 片5 B3 铺开:「应用并另存为…」置另存意图并走 applyAndAccept。
+    void applySaveAsSetsFlagAndAccepts() {
+        MosaicDialog dlg(makeRed());
+        QVERIFY(!dlg.saveAsRequested());
+        dlg.model()->addRegion(QRectF(0.1, 0.1, 0.3, 0.3));
+        auto* btn = dlg.findChild<QPushButton*>(QStringLiteral("mzApplySaveAs"));
+        QVERIFY(btn);
+        btn->click();
+        QVERIFY(dlg.saveAsRequested());
+        QVERIFY(!dlg.result().isNull());                   // 已合成
+        QCOMPARE(dlg.QDialog::result(), int(QDialog::Accepted));
+    }
+
     // P15 回归:区域列表双击删除 → 模型移除+列表重编号+空态。
     void regionListDoubleClickRemoves() {
         QImage src(200, 150, QImage::Format_ARGB32);

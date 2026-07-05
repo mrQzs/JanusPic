@@ -227,21 +227,32 @@ private slots:
         model.setDirectory(tmp.path());
         QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
 
+        // 显式钉死 Highlight(实现取 palette Highlight):平台/主题无关
+        // (Codex 片4低级项——不依赖系统高亮色恰为蓝系)。
+        QPalette pal = view.palette();
+        const QColor kProbe(25, 179, 196);   // 设计 accent 青
+        pal.setColor(QPalette::Highlight, kProbe);
+        view.setPalette(pal);
+
         view.setRatings({{rated, 4}});
         QCOMPARE(view.ratingForTest(rated), 4);
+        QCOMPARE(view.ratingForTest(plain), 0);
+        view.setRating(plain, 2);            // 增量单点(高级项修正 API)
+        QCOMPARE(view.ratingForTest(plain), 2);
+        view.setRating(plain, 0);            // 归零即出表
         QCOMPARE(view.ratingForTest(plain), 0);
 
         QImage shot(view.viewport()->size(), QImage::Format_ARGB32);
         shot.fill(Qt::white);
         view.viewport()->render(&shot);
-        // accent 青(设计 --accent oklch(0.62 0.115 222) ≈ 蓝多红少)。
-        const auto hasAccentDot = [&shot](const QRect& r) {
+        const auto hasAccentDot = [&shot, &kProbe](const QRect& r) {
             for (int y = r.top(); y <= r.bottom(); ++y)
                 for (int x = r.left(); x <= r.right(); ++x) {
                     if (!shot.rect().contains(x, y)) continue;
                     const QColor c = shot.pixelColor(x, y);
-                    if (c.blue() > 140 && c.blue() > c.red() + 40
-                        && c.green() > c.red())
+                    if (qAbs(c.red() - kProbe.red()) < 40
+                        && qAbs(c.green() - kProbe.green()) < 40
+                        && qAbs(c.blue() - kProbe.blue()) < 40)
                         return true;
                 }
             return false;
@@ -261,11 +272,15 @@ private slots:
         for (int y = cell0BottomLeft.top(); y <= cell0BottomLeft.bottom() && !any; ++y)
             for (int x = cell0BottomLeft.left(); x <= cell0BottomLeft.right(); ++x) {
                 const QColor c = shot2.pixelColor(x, y);
-                if (c.blue() > 140 && c.blue() > c.red() + 40 && c.green() > c.red()) {
+                if (qAbs(c.red() - kProbe.red()) < 40
+                    && qAbs(c.green() - kProbe.green()) < 40
+                    && qAbs(c.blue() - kProbe.blue()) < 40) {
                     any = true; break;
                 }
             }
         QVERIFY(!any);
+        // RAW/GIF 徽标共存的上移让位为纯布局偏移(dy -= 徽标高+4),
+        // 像素级探测受品红徽标底干扰,以实现内定值为准不另行截图断言。
     }
 };
 

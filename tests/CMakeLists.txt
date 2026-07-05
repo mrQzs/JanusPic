@@ -710,6 +710,20 @@ add_test(NAME MosaicDialog COMMAND tMosaicDialog)
 set_tests_properties(MosaicDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片5 FilterDialog 底栏(重置全部/应用并另存为):插件私有对话框直接编译。
+add_executable(tFilterDialog
+    FilterDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/FilterDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/FilterDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/FilterPresets.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/FilterPresets.h
+)
+target_include_directories(tFilterDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/filters/src)
+target_link_libraries(tFilterDialog PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME FilterDialog COMMAND tFilterDialog)
+set_tests_properties(FilterDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P14 AutoEnhanceEngine：插件私有纯函数，直接编译源文件（灰世界/Retinex/CLAHE）。
 add_executable(tAutoEnhanceEngine
     AutoEnhanceEngineTest.cpp

@@ -129,9 +129,10 @@ void FiltersPluginUiTest::serviceAndDialogApplyGrayscale() {
     QVERIFY(row >= 0);
     list->setCurrentRow(row);
 
-    auto* buttons = dlg->findChild<QDialogButtonBox*>();
-    QVERIFY(buttons);
-    buttons->button(QDialogButtonBox::Ok)->click();
+    // 片5:底栏改为具名「应用」按钮(重置全部/取消/应用并另存为/应用)。
+    auto* applyBtn = dlg->findChild<QPushButton*>(QStringLiteral("filterApply"));
+    QVERIFY(applyBtn);
+    applyBtn->click();
 
     // 显示图灰度化：原 (200,50,10) → R==G==B。
     QTRY_VERIFY_WITH_TIMEOUT([edit]() {

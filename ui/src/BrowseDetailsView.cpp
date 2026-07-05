@@ -127,7 +127,28 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
 void BrowseDetailsView::setStarredPaths(const QSet<QString>& paths) {
     if (m_starred == paths) return;
     m_starred = paths;
-    rebuild();   // 星集变更即重建(与网格 setStarredPaths 重绘同步语义)
+    // 只更新既有行的 DecorationRole,不 clear/重建——大目录保住当前行与
+    // 滚动位置(Codex 片4中级项)。首建仍走 rebuild(setModel/reset 路径)。
+    auto* sm = qobject_cast<QStandardItemModel*>(m_tree->model());
+    if (!sm || sm->rowCount() == 0) { rebuild(); return; }
+    const int starPx = m_tree->fontMetrics().height() + 1;
+    for (int g = 0; g < sm->rowCount(); ++g) {
+        QStandardItem* group = sm->item(g, 0);
+        if (!group) continue;
+        for (int r = 0; r < group->rowCount(); ++r) {
+            QStandardItem* nameItem = group->child(r, 0);
+            if (!nameItem) continue;
+            const QString path = nameItem->data(Qt::UserRole).toString();
+            if (path.isEmpty()) continue;
+            const bool want = m_starred.contains(path);
+            const bool has = !nameItem->icon().isNull();
+            if (want == has) continue;
+            nameItem->setIcon(want ? QIcon(IconRepository::pixmap(
+                                         QStringLiteral("favorite-on"),
+                                         QColor(0xf6, 0xb7, 0x3c), starPx))
+                                   : QIcon());
+        }
+    }
 }
 
 void BrowseDetailsView::rebuild() { rebuildInto(m_tree, m_model, m_starred); }
