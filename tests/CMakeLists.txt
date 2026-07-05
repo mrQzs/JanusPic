@@ -710,6 +710,14 @@ add_test(NAME MosaicDialog COMMAND tMosaicDialog)
 set_tests_properties(MosaicDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片7 NavigationHistory 导航历史双栈(纯头文件类)。
+add_executable(tNavigationHistory NavigationHistoryTest.cpp)
+target_include_directories(tNavigationHistory PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tNavigationHistory PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME NavigationHistory COMMAND tNavigationHistory)
+set_tests_properties(NavigationHistory PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 片6 WatermarkDialog 拖拽微调(offset 换算/锚点复位):插件私有对话框直接编译。
 add_executable(tWatermarkDialog
     WatermarkDialogTest.cpp

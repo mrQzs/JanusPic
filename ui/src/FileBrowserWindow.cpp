@@ -3,6 +3,7 @@
 #include "BreadcrumbBar.h"
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
+#include "NavigationHistory.h"
 #include "CullStore.h"
 #include "FileInfoPanel.h"
 #include "FolderTreePanel.h"
@@ -94,6 +95,12 @@ struct FileBrowserWindow::Impl {
     std::function<void()> refreshRatings;
     // B1b:信息面板评分星的存储(compareCull 键,与对比选片互通)。
     std::unique_ptr<CullStore> cull;
+    // 片7:导航历史(后退/前进);navigatingHistory 置位时 setDirectory
+    // 不再 visit(历史移动不产生新历史)。
+    NavigationHistory history;
+    QAction* backAct = nullptr;
+    QAction* fwdAct  = nullptr;
+    bool     navigatingHistory = false;
 
     janus::plugin::IEventBus::SubscriptionId themeSub = 0;
     janus::plugin::IEventBus::SubscriptionId favSub   = 0;
@@ -357,11 +364,30 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // ── 浏览工具栏 ──
     QToolBar* nav = addToolBar(tr("浏览"));
     nav->setMovable(false);
-    // 后退/前进:v1 暂为禁用占位(无历史栈),向上/刷新可用。
-    QAction* backAct = nav->addAction(tr("后退"));
-    backAct->setEnabled(false);
-    QAction* fwdAct = nav->addAction(tr("前进"));
-    fwdAct->setEnabled(false);
+    // 片7:后退/前进接历史双栈(资源管理器语义);Alt+←/→(标准 Back/
+    // Forward 键)全窗生效。
+    d->backAct = nav->addAction(tr("后退"));
+    d->backAct->setShortcut(QKeySequence::Back);
+    d->backAct->setEnabled(false);
+    connect(d->backAct, &QAction::triggered, this, [this] {
+        const QString target = d->history.goBack();
+        if (target.isEmpty()) return;
+        d->navigatingHistory = true;
+        setDirectory(target);
+        d->navigatingHistory = false;
+    });
+    addAction(d->backAct);
+    d->fwdAct = nav->addAction(tr("前进"));
+    d->fwdAct->setShortcut(QKeySequence::Forward);
+    d->fwdAct->setEnabled(false);
+    connect(d->fwdAct, &QAction::triggered, this, [this] {
+        const QString target = d->history.goForward();
+        if (target.isEmpty()) return;
+        d->navigatingHistory = true;
+        setDirectory(target);
+        d->navigatingHistory = false;
+    });
+    addAction(d->fwdAct);
     QAction* upAct = nav->addAction(tr("向上"));
     connect(upAct, &QAction::triggered, this, [this] {
         const QString cur = d->model ? d->model->currentDir() : QString();
@@ -666,6 +692,10 @@ FileBrowserWindow::~FileBrowserWindow() {
 }
 
 void FileBrowserWindow::setDirectory(const QString& dir) {
+    // 片7:用户主动导航入历史;后退/前进自身经 flag 绕过(不再入栈)。
+    if (!d->navigatingHistory) d->history.visit(dir);
+    if (d->backAct) d->backAct->setEnabled(d->history.canBack());
+    if (d->fwdAct) d->fwdAct->setEnabled(d->history.canForward());
     if (d->model)
         d->model->setDirectory(dir);
     if (d->crumbs)

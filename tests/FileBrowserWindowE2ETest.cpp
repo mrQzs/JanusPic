@@ -72,6 +72,48 @@ private slots:
         QCOMPARE(spy.at(0).at(0).toString(), target);
     }
 
+    // 片7:后退/前进历史——两次导航后可后退,后退到位可前进,
+    // 新导航清前进分支;action 启停随栈状态。
+    void backForwardNavigatesHistory() {
+        QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+        QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+        writePng(QDir(tmpA.path()).filePath(QStringLiteral("a.png")), 20, 20);
+        writePng(QDir(tmpB.path()).filePath(QStringLiteral("b.png")), 20, 20);
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        QAction* back = nullptr;
+        QAction* fwd  = nullptr;
+        for (QAction* a : window.findChildren<QAction*>()) {
+            if (a->text() == QStringLiteral("后退")) back = a;
+            if (a->text() == QStringLiteral("前进")) fwd  = a;
+        }
+        QVERIFY(back && fwd);
+        QVERIFY(!back->isEnabled());
+        QVERIFY(!fwd->isEnabled());
+
+        window.setDirectory(tmpA.path());
+        window.setDirectory(tmpB.path());
+        QVERIFY(back->isEnabled());
+        QVERIFY(!fwd->isEnabled());
+
+        back->trigger();                       // B → A
+        QTRY_COMPARE(window.findChild<ThumbnailGridView*>()
+                         ->focusPath().isEmpty(), true);
+        QVERIFY(fwd->isEnabled());
+        fwd->trigger();                        // A → B
+        QVERIFY(back->isEnabled());
+        QVERIFY(!fwd->isEnabled());
+
+        back->trigger();                       // 回 A
+        window.setDirectory(QDir::tempPath()); // 新导航:前进分支失效
+        QVERIFY(!fwd->isEnabled());
+        QVERIFY(back->isEnabled());
+    }
+
     void activatingFolderNavigatesNotOpens() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir d(tmp.path());

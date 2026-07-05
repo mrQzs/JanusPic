@@ -105,7 +105,6 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
 
     m_anchor = new QComboBox(this);
     m_anchor->setObjectName(QStringLiteral("wmAnchor"));
-    m_anchor->setObjectName(QStringLiteral("wmAnchor"));
     const char* kAnchors[] = {"左上", "上中", "右上", "左中", "居中",
                               "右中", "左下", "下中", "右下"};
     for (int i = 0; i < 9; ++i) m_anchor->addItem(QString::fromUtf8(kAnchors[i]), i);
@@ -113,6 +112,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     form->addRow(QStringLiteral("位置:"), m_anchor);
 
     m_tile = new QCheckBox(QStringLiteral("平铺覆盖整图"), this);
+    m_tile->setObjectName(QStringLiteral("wmTile"));
     m_tile->setObjectName(QStringLiteral("wmTile"));
     form->addRow(QString(), m_tile);
 
@@ -201,6 +201,8 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     });
     connect(m_tile, &QCheckBox::toggled, this, [this](bool on) {
         if (m_margin) m_margin->setEnabled(!on);   // 平铺无锚点边距语义
+        m_offset = QPoint();   // 片6修正:offset 在 tile(相位)/非 tile(锚点)
+                               // 语义不同,切换即复位防跳位(Codex 中级项)
         updatePreview();
     });
     connect(m_font, &QFontComboBox::currentFontChanged, this,
@@ -259,6 +261,15 @@ bool WatermarkDialog::eventFilter(QObject* watched, QEvent* event) {
     case QEvent::MouseButtonPress: {
         auto* me = static_cast<QMouseEvent*>(event);
         if (me->button() != Qt::LeftButton) break;
+        // 仅 pixmap 实际区域(QLabel 居中留白不算画布,Codex 中级项)。
+        const QPixmap pm = m_preview->pixmap();
+        if (!pm.isNull()) {
+            const QSize ps = pm.deviceIndependentSize().toSize();
+            const QRect pmRect(QPoint((m_preview->width() - ps.width()) / 2,
+                                      (m_preview->height() - ps.height()) / 2),
+                               ps);
+            if (!pmRect.contains(me->pos())) break;
+        }
         m_dragging = true;
         m_dragLast = me->pos();
         m_preview->setCursor(Qt::ClosedHandCursor);
@@ -269,8 +280,9 @@ bool WatermarkDialog::eventFilter(QObject* watched, QEvent* event) {
         auto* me = static_cast<QMouseEvent*>(event);
         const QPoint delta = me->pos() - m_dragLast;
         m_dragLast = me->pos();
-        const double scale = previewScale();
-        // 预览像素 → 源图像素(scale≤1 时放大);跟手累计,实时重渲。
+        // 预览像素 → 源图像素(scale≤1 时放大);极端比例钳制防暴增
+        // (Codex 中级项)。跟手累计,实时重渲。
+        const double scale = qMax(previewScale(), 1e-6);
         m_offset += QPoint(int(std::lround(delta.x() / scale)),
                            int(std::lround(delta.y() / scale)));
         updatePreview();
