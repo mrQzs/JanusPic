@@ -1,10 +1,13 @@
 #include "ResizeDialog.h"
 
+#include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QImageWriter>
 #include <QLabel>
+#include <QLocale>
 #include <QPixmap>
 #include <QPushButton>
 #include <QHBoxLayout>
@@ -18,6 +21,11 @@ ResizeDialog::ResizeDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("resizeDialog"));
     setWindowTitle(QStringLiteral("缩放尺寸"));
+    // 片11a:估算编码源(≤256px 小图,每次估算毫秒级)。
+    m_estimateBase = (source.width() > 256 || source.height() > 256)
+        ? source.scaled(256, 256, Qt::KeepAspectRatio,
+                        Qt::SmoothTransformation)
+        : source;
 
     const QSize srcSize = source.size();
     m_ratio = srcSize.height() > 0
@@ -112,6 +120,51 @@ ResizeDialog::ResizeDialog(const QImage& source, QWidget* parent)
     m_preview->setAlignment(Qt::AlignCenter);
     m_preview->setFrameShape(QFrame::StyledPanel);
     layout->addWidget(m_preview);
+
+    // ── 片11a:导出组(设计 P12 右栏——格式卡/质量/体积估算)──
+    layout->addWidget(new QLabel(QStringLiteral("导出格式"), this));
+    auto* fmtRow = new QHBoxLayout;
+    const struct { const char* label; const char* fmt; } kFmts[] = {
+        {"JPG", "jpg"}, {"PNG", "png"}, {"WebP", "webp"}, {"AVIF", "avif"},
+    };
+    const auto writable = QImageWriter::supportedImageFormats();
+    for (const auto& f : kFmts) {
+        auto* card = new QPushButton(QString::fromLatin1(f.label), this);
+        card->setObjectName(QStringLiteral("rsFmt") + QString::fromLatin1(f.fmt));
+        card->setCheckable(true);
+        card->setAutoDefault(false);
+        const QString fmt = QString::fromLatin1(f.fmt);
+        // Qt 编码器缺席(如无 AVIF 插件)禁用卡,诚实降级。
+        if (!writable.contains(fmt.toLatin1())) card->setEnabled(false);
+        card->setChecked(fmt == m_fmt);
+        connect(card, &QPushButton::clicked, this, [this, fmt]() {
+            m_fmt = fmt;
+            for (QPushButton* c : m_fmtCards)
+                c->setChecked(c->objectName()
+                              == QStringLiteral("rsFmt") + fmt);
+            if (m_quality)   // png 无损:质量滑杆禁用
+                m_quality->setEnabled(fmt != QStringLiteral("png"));
+            updateEstimate();
+        });
+        m_fmtCards.push_back(card);
+        fmtRow->addWidget(card);
+    }
+    fmtRow->addStretch(1);
+    layout->addLayout(fmtRow);
+
+    auto* qRow = new QHBoxLayout;
+    qRow->addWidget(new QLabel(QStringLiteral("质量:"), this));
+    m_quality = new QSlider(Qt::Horizontal, this);
+    m_quality->setObjectName(QStringLiteral("rsQuality"));
+    m_quality->setRange(1, 100);
+    m_quality->setValue(92);
+    connect(m_quality, &QSlider::valueChanged, this,
+            [this]() { updateEstimate(); });
+    qRow->addWidget(m_quality, 1);
+    m_estimate = new QLabel(this);
+    m_estimate->setObjectName(QStringLiteral("rsEstimate"));
+    qRow->addWidget(m_estimate);
+    layout->addLayout(qRow);
 
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -209,4 +262,38 @@ void ResizeDialog::updatePreview() {
         m_source, fit.expandedTo(QSize(1, 1)), algorithm());
     if (!preview.isNull())
         m_preview->setPixmap(QPixmap::fromImage(preview));
+    updateEstimate();   // 片11a:目标尺寸变化联动体积估算
+}
+
+int ResizeDialog::exportQuality() const {
+    return m_quality ? m_quality->value() : 92;
+}
+
+// 片11a:体积估算——估算小图按当前格式/质量真实编码到内存,按目标
+// 像素数比例外推(Convert P22 estimateBytes 同思路,独立实现避免
+// 跨插件链接)。png 忽略质量;编码失败显示「—」。
+void ResizeDialog::updateEstimate() {
+    if (!m_estimate) return;
+    if (m_estimateBase.isNull()) {
+        m_estimate->setText(QStringLiteral("预计输出:—"));
+        return;
+    }
+    QByteArray buf;
+    QBuffer io(&buf);
+    io.open(QIODevice::WriteOnly);
+    const bool lossless = m_fmt == QStringLiteral("png");
+    const bool ok = m_estimateBase.save(
+        &io, m_fmt.toLatin1().constData(),
+        lossless ? -1 : exportQuality());
+    if (!ok || buf.isEmpty()) {
+        m_estimate->setText(QStringLiteral("预计输出:—"));
+        return;
+    }
+    const QSize t = targetSize();
+    const double ratio =
+        double(qint64(t.width()) * t.height())
+        / double(qint64(m_estimateBase.width()) * m_estimateBase.height());
+    const qint64 bytes = qint64(double(buf.size()) * qMax(ratio, 0.0));
+    m_estimate->setText(QStringLiteral("预计输出:约 %1")
+                            .arg(QLocale().formattedDataSize(bytes, 1)));
 }

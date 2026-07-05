@@ -85,7 +85,14 @@ int MosaicCanvas::regionIdAt(QPoint pos, bool* onDelete) const {
 
 void MosaicCanvas::setViewMode(int mode) {
     m_viewMode = qBound(0, mode, 2);
+    if (m_viewMode != 2) cancelInteraction();   // 切出结果态清拖拽残态
     update();
+}
+
+void MosaicCanvas::cancelInteraction() {
+    m_drawing = false;
+    m_moveId = -1;
+    m_strokeNorm.clear();
 }
 
 void MosaicCanvas::paintEvent(QPaintEvent*) {
@@ -535,7 +542,7 @@ void MosaicDialog::undo() {
     if (m_undoIndex <= 0) return;
     --m_undoIndex;
     m_model.setRegions(m_undoStack[m_undoIndex]);
-    if (m_canvas) m_canvas->update();
+    if (m_canvas) { m_canvas->cancelInteraction(); m_canvas->update(); }
     refreshReadouts();
 }
 
@@ -543,7 +550,7 @@ void MosaicDialog::redo() {
     if (m_undoIndex + 1 >= m_undoStack.size()) return;
     ++m_undoIndex;
     m_model.setRegions(m_undoStack[m_undoIndex]);
-    if (m_canvas) m_canvas->update();
+    if (m_canvas) { m_canvas->cancelInteraction(); m_canvas->update(); }
     refreshReadouts();
 }
 

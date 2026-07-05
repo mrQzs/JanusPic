@@ -26,6 +26,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QCheckBox>
+#include <QLabel>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -258,6 +259,23 @@ void ResizePluginUiTest::presetChipsAndScaleSlider() {
     QVERIFY(!lock->isChecked());
     QCOMPARE(w->value(), 800);
     QCOMPARE(h->value(), 800);
+
+    // 片11a 导出组:格式卡互斥(png 禁质量),估算随格式/质量/尺寸联动。
+    auto* fmtJpg = dlg->findChild<QPushButton*>(QStringLiteral("rsFmtjpg"));
+    auto* fmtPng = dlg->findChild<QPushButton*>(QStringLiteral("rsFmtpng"));
+    auto* quality = dlg->findChild<QSlider*>(QStringLiteral("rsQuality"));
+    auto* estimate = dlg->findChild<QLabel*>(QStringLiteral("rsEstimate"));
+    QVERIFY(fmtJpg && fmtPng && quality && estimate);
+    QVERIFY(fmtJpg->isChecked());              // 默认 JPG
+    QVERIFY(quality->isEnabled());
+    QVERIFY(estimate->text().contains(QStringLiteral("预计输出")));
+    QVERIFY(!estimate->text().contains(QStringLiteral("—")));   // 已有估算值
+    const QString jpgEst = estimate->text();
+    fmtPng->click();                           // 切 PNG:质量禁用,估算变化
+    QVERIFY(fmtPng->isChecked());
+    QVERIFY(!fmtJpg->isChecked());
+    QVERIFY(!quality->isEnabled());
+    QVERIFY(estimate->text() != jpgEst);       // 无损体积估算必不同
     dlg->reject();
 }
 

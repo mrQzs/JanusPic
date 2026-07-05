@@ -28,6 +28,8 @@ public:
     // 圈选/移动/删除交互仅结果态开放。
     void setViewMode(int mode);
     int  viewMode() const { return m_viewMode; }
+    // 取消在飞交互(切出结果态/撤销重做恢复后调用,防拖拽残态提交)。
+    void cancelInteraction();
 
     QRect displayRect() const;                            // 图像在控件内的绘制矩形
     QRect regionRectInWidget(const QRectF& boxNorm) const;
