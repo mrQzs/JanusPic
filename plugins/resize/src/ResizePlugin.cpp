@@ -114,9 +114,16 @@ private:
         // 记录打开时的文档：accept 时校验未被切换，防止把 A 的缩放结果
         // 盖到 B 上（Codex review P2）。窗口模态再挡住用户层面的导航。
         const QString openedFor = m_ctx->document()->currentPath();
-        m_dialog = new ResizeDialog(source, mainWindowParent());
+        m_dialog = new ResizeDialog(source, openedFor, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
+        // 片11b:「批量处理…」经命令注册表转发 batch 对话框(缺席即隐藏)。
+        if (m_ctx->commands())
+            m_dialog->setBatchLauncher([this]() {
+                if (m_ctx && m_ctx->commands())
+                    m_ctx->commands()->trigger(
+                        QStringLiteral("com.janus.batch.dialog"));
+            });
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
                          [this, source, openedFor]() {
             if (!m_dialog || !m_edit || !m_ctx) return;

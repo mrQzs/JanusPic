@@ -29,6 +29,8 @@
 #include <QLabel>
 #include <QSlider>
 #include <QSpinBox>
+#include <QFile>
+#include <QImageReader>
 #include <QTemporaryDir>
 
 using namespace janus;
@@ -268,14 +270,41 @@ void ResizePluginUiTest::presetChipsAndScaleSlider() {
     QVERIFY(fmtJpg && fmtPng && quality && estimate);
     QVERIFY(fmtJpg->isChecked());              // 默认 JPG
     QVERIFY(quality->isEnabled());
-    QVERIFY(estimate->text().contains(QStringLiteral("预计输出")));
+    // 估算走 200ms 防抖:等首次填充。
+    QTRY_VERIFY_WITH_TIMEOUT(
+        estimate->text().contains(QStringLiteral("粗略估算")), 3000);
     QVERIFY(!estimate->text().contains(QStringLiteral("—")));   // 已有估算值
     const QString jpgEst = estimate->text();
     fmtPng->click();                           // 切 PNG:质量禁用,估算变化
     QVERIFY(fmtPng->isChecked());
     QVERIFY(!fmtJpg->isChecked());
     QVERIFY(!quality->isEnabled());
-    QVERIFY(estimate->text() != jpgEst);       // 无损体积估算必不同
+    QTRY_VERIFY_WITH_TIMEOUT(estimate->text() != jpgEst, 3000);   // 防抖后重算
+
+    // 片11b:导出流程——exportTo 直连写盘,尺寸=目标尺寸,提示更新。
+    QTemporaryDir outDir;
+    QVERIFY(outDir.isValid());
+    w->setValue(48);                           // 头像预设已解锁比例:宽高分设
+    h->setValue(36);
+    const QString outPath =
+        QDir(outDir.path()).absoluteFilePath(QStringLiteral("out.png"));
+    bool exported = false;
+    QVERIFY(QMetaObject::invokeMethod(dlg, "exportTo", Qt::DirectConnection,
+                                      Q_RETURN_ARG(bool, exported),
+                                      Q_ARG(QString, outPath)));
+    QVERIFY(exported);
+    QVERIFY(QFile::exists(outPath));
+    QImageReader reader(outPath);
+    QCOMPARE(reader.size(), QSize(48, 36));
+    auto* note = dlg->findChild<QLabel*>(QStringLiteral("rsExportNote"));
+    QVERIFY(note);
+    QVERIFY(note->text().contains(QStringLiteral("out.png")));
+    // 导出选项与批量钮存在(批量回调由插件注入,可见)。
+    QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("rsSrgb")));
+    QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("rsSuffix")));
+    auto* batchBtn = dlg->findChild<QPushButton*>(QStringLiteral("rsBatch"));
+    QVERIFY(batchBtn);
+    QVERIFY(batchBtn->isVisibleTo(dlg));
     dlg->reject();
 }
 

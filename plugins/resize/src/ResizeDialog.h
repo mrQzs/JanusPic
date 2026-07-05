@@ -5,6 +5,8 @@
 #include <QDialog>
 #include <QImage>
 
+#include <functional>
+
 class QCheckBox;
 class QComboBox;
 class QSlider;
@@ -17,7 +19,8 @@ class QSpinBox;
 class ResizeDialog final : public QDialog {
     Q_OBJECT
 public:
-    explicit ResizeDialog(const QImage& source, QWidget* parent = nullptr);
+    explicit ResizeDialog(const QImage& source, const QString& sourcePath = {},
+                          QWidget* parent = nullptr);
 
     QSize targetSize() const;
     resize_engine::Algorithm algorithm() const;
@@ -27,13 +30,21 @@ public:
     QString exportFormat() const { return m_fmt; }   // jpg/png/webp/avif
     int     exportQuality() const;                   // 1..100(png 忽略)
 
+    // 片11b:「批量处理…」转发回调(插件注入,经 CommandRegistry 触发
+    // batch 对话框;未注入按钮隐藏)。
+    void setBatchLauncher(std::function<void()> launcher);
+    // 片11b:导出到指定路径(测试直连;运行时按钮经 QFileDialog 取路径)。
+    // 全尺寸按所选算法缩放,按格式/质量编码,可选嵌入 sRGB。
+    Q_INVOKABLE bool exportTo(const QString& targetPath);
+
 private:
     void applyPresetSize(int w, int h);   // 预设 chips(w<0=百分比)
     void syncFromWidth();    // 比例锁定时由宽推高
     void syncFromHeight();   // 比例锁定时由高推宽
     void syncScaleSlider();  // 手改宽高回写比例滑杆
     void updatePreview();
-    void updateEstimate();   // 片11a:小图真实编码按像素比外推体积
+    void updateEstimate();      // 片11a:重启防抖(200ms 后真算)
+    void updateEstimateNow();   // 小图真实编码按像素比外推体积
 
     QImage     m_source;
     double     m_ratio = 1.0;   // 源宽/高
@@ -52,4 +63,13 @@ private:
     QSlider*   m_quality = nullptr;
     QLabel*    m_estimate = nullptr;
     QImage     m_estimateBase;   // 估算用小图(编码源,构造时缩好)
+
+    // 片11b:导出选项与流程。
+    QString    m_sourcePath;               // 建议目录/文件名来源(可空)
+    QCheckBox* m_srgb = nullptr;           // 嵌入 sRGB(默认开)
+    QCheckBox* m_suffix = nullptr;         // 文件名追加 _宽x高(默认开)
+    QLabel*    m_exportNote = nullptr;     // 导出结果即席提示
+    QPushButton* m_batchBtn = nullptr;     // 批量处理…(回调注入后显示)
+    std::function<void()> m_batchLauncher;
+    class QTimer* m_estimateTimer = nullptr;   // 估算防抖(WebP 编码防卡)
 };
