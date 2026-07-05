@@ -45,6 +45,7 @@ signals:
     // P13 视图锁定:切图保持缩放/平移(即时生效,MainWindow 应用到 ImageView)。
     void lockZoomChanged(bool on);
     void lockPanChanged(bool on);
+    void upscaleSmallChanged(bool on);   // P13c:小图放大适应窗口
 
 private:
     void addPage(const QString& title, QWidget* page);  // 注册一页到 nav+stack
@@ -99,6 +100,7 @@ private:
     QCheckBox*    m_wrapAround = nullptr;
     QCheckBox*    m_lockZoom = nullptr;   // P13:切图保持缩放倍率(默认勾选)
     QCheckBox*    m_lockPan  = nullptr;   // P13:切图保持平移位置(默认勾选)
+    QCheckBox*    m_upscaleSmall = nullptr;   // P13c:小图放大适应窗口(默认关)
     QSpinBox*     m_slideInterval = nullptr;
     QSpinBox*     m_prefetch = nullptr;
     QVector<QToolButton*> m_assocTiles;

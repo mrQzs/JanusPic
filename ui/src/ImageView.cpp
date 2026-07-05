@@ -92,7 +92,9 @@ void ImageView::setDisplayImage(const QImage& shown) {
 
 void ImageView::setImage(const QImage& img) {
     cancelCropSelection();   // 圈选中换图：取消会话，旧图坐标不可跨图使用
-    const PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
+    PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
+    if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
+    m_transientPrior = PriorView{};               // 仅消费一次
     stopMovie();
     m_source   = img;
     m_rotation = 0;
@@ -131,10 +133,12 @@ void ImageView::applyViewPolicy(const PriorView& prior, const QSize& displaySize
                           ratio.y() * displaySize.height()));
         return;
     }
-    // 默认策略：大于视口 → 适应窗口，否则 1:1（维持既有行为）。
+    // 默认策略：大于视口 → 适应窗口，否则 1:1；开启小图放大(P13c)后小图也进
+    // 适应窗口（fitInView 会放大铺满）。
     const QSize vp = viewport()->size();
     if (!displaySize.isEmpty() &&
-        (displaySize.width() > vp.width() || displaySize.height() > vp.height()))
+        (m_upscaleSmallFit ||
+         displaySize.width() > vp.width() || displaySize.height() > vp.height()))
         fitToWindow();
     else
         actualSize();
@@ -142,7 +146,9 @@ void ImageView::applyViewPolicy(const PriorView& prior, const QSize& displaySize
 
 void ImageView::setMovie(QMovie* movie) {
     cancelCropSelection();   // 圈选中切动画：取消会话
-    const PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
+    PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
+    if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
+    m_transientPrior = PriorView{};               // 仅消费一次
     stopMovie();
     if (!movie) { clearImage(); return; }
 
@@ -411,8 +417,16 @@ void ImageView::stopMovie() {
     m_movie = nullptr;
 }
 
+void ImageView::clearImageForReload() {
+    // P13:加载过渡清屏——先捕获前态,清屏后暂存,随后的 setImage/setMovie 消费。
+    const PriorView prior = capturePriorView();
+    clearImage();
+    m_transientPrior = prior;
+}
+
 void ImageView::clearImage() {
     cancelCropSelection();   // 圈选中关图：取消会话
+    m_transientPrior = PriorView{};   // 关文档语义:前态一并丢弃
     stopMovie();
     if (m_placeholder) m_placeholder->hide();
     m_source   = QImage();

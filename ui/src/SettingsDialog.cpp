@@ -690,6 +690,20 @@ QWidget* SettingsDialog::buildGeneralPage() {
         emit lockPanChanged(on);
     });
 
+    // P13c:小图放大适应窗口(IrfanView 式"所有图适配";默认关=小图 1:1)。
+    m_upscaleSmall = new QCheckBox(QStringLiteral("将小图放大到适应窗口"), page);
+    m_upscaleSmall->setObjectName(QStringLiteral("upscaleSmall"));
+    {
+        QSignalBlocker b(m_upscaleSmall);
+        m_upscaleSmall->setChecked(
+            cfg && cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), false).toBool());
+    }
+    connect(m_upscaleSmall, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/viewer/upscaleSmall"), on);
+        emit upscaleSmallChanged(on);
+    });
+
     m_slideInterval = new QSpinBox(page);
     m_slideInterval->setObjectName(QStringLiteral("slideIntervalSec"));
     m_slideInterval->setRange(1, 30);
@@ -720,6 +734,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     lay->addWidget(m_wrapAround);
     lay->addWidget(m_lockZoom);
     lay->addWidget(m_lockPan);
+    lay->addWidget(m_upscaleSmall);
     lay->addLayout(slideRow);
     lay->addSpacing(10);
     lay->addWidget(new QLabel(QStringLiteral("安全另存策略"), page));
@@ -901,13 +916,13 @@ void SettingsDialog::setViewerState(int size, bool hud, bool strip) {
 void SettingsDialog::restoreDefaults() {
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
 
-    // 主题 → Light(经服务即时生效)
+    // 主题 → Light(经服务即时生效);单选 UI 无论有无主题服务都同步,
+    // 否则无服务场景下 followSystem 已写回 false 而 UI 仍显示"跟随系统"(Codex 低级项)。
     if (m_ctx && m_ctx->services()) {
-        if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>()) {
+        if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>())
             ts->setMode(janus::plugin::ThemeMode::Light);
-            if (m_themeLight) { QSignalBlocker b(m_themeLight); m_themeLight->setChecked(true); }
-        }
     }
+    if (m_themeLight) { QSignalBlocker b(m_themeLight); m_themeLight->setChecked(true); }
 
     // 内存 → balanced(256/32):显式写 config + 应用 + 同步 UI
     if (cfg) {
@@ -946,6 +961,7 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("ui/general/wrapAround"), true);
         cfg->set(QStringLiteral("ui/viewer/lockZoom"), true);
         cfg->set(QStringLiteral("ui/viewer/lockPan"), true);
+        cfg->set(QStringLiteral("ui/viewer/upscaleSmall"), false);
         cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 5);
         cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
         cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
@@ -963,6 +979,7 @@ void SettingsDialog::restoreDefaults() {
     if (m_lockZoom)       { QSignalBlocker b(m_lockZoom);       m_lockZoom->setChecked(true); }
     if (m_lockPan)        { QSignalBlocker b(m_lockPan);        m_lockPan->setChecked(true);
                             m_lockPan->setEnabled(true); }
+    if (m_upscaleSmall)   { QSignalBlocker b(m_upscaleSmall);   m_upscaleSmall->setChecked(false); }
     if (m_slideInterval)  { QSignalBlocker b(m_slideInterval);  m_slideInterval->setValue(5); }
     if (m_deleteTrash)    { QSignalBlocker b(m_deleteTrash);    m_deleteTrash->setChecked(true); }
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
@@ -974,6 +991,7 @@ void SettingsDialog::restoreDefaults() {
     emit wrapAroundChanged(true);
     emit lockZoomChanged(true);
     emit lockPanChanged(true);
+    emit upscaleSmallChanged(false);
 }
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }

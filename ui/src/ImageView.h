@@ -66,6 +66,16 @@ public:
     void setLockPan(bool on) { m_lockPan = on; }
     bool lockPan() const noexcept { return m_lockPan; }
 
+    // P13c 小图放大:默认策略下把小于视口的图也放大到适应窗口(默认关=1:1)。
+    // 仅影响无锁定前态时的默认选择;锁定生效时按锁定语义走。
+    void setUpscaleSmallFit(bool on) { m_upscaleSmallFit = on; }
+    bool upscaleSmallFit() const noexcept { return m_upscaleSmallFit; }
+
+    // P13 加载过渡专用:清屏(避免慢解码期间旧像素透出)但暂存视图前态,
+    // 供随后的 setImage/setMovie 按锁定策略沿用(仅消费一次)。
+    // 普通 clearImage()(关文档语义)会连同前态一起丢弃。
+    void clearImageForReload();
+
     // 显示级朝向（旋转/翻转）：作用于显示，不改源图像。
     int  rotation()  const noexcept { return m_rotation; }   // 0/90/180/270
     bool flippedH()  const noexcept { return m_flipH; }
@@ -160,6 +170,8 @@ private:
     bool                 m_wheelNavigates  = false;
     bool                 m_lockZoom        = false;   // P13 锁定缩放（切图保持模式/倍率）
     bool                 m_lockPan         = false;   // P13 保持平移（中心比例映射）
+    bool                 m_upscaleSmallFit = false;   // P13c 小图放大适应窗口
+    PriorView            m_transientPrior;            // 加载过渡暂存前态（消费一次）
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;

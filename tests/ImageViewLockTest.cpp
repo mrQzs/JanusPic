@@ -69,6 +69,10 @@ private slots:
     void lockedPanKeepsRelativeCenter();
     void panLockOffRecentersNewImage();
     void lockedZoomAppliesToMovie();
+    void reloadClearKeepsLockAcrossLoadingGap();   // 复核修正:加载清屏不丢前态
+    void transientPriorConsumedOnce();
+    void upscaleOnFitsSmallImage();                // P13c:小图放大适应窗口
+    void upscaleDoesNotOverrideLock();
 };
 
 // 回归：默认不锁定，切图重置为默认策略（大图→适应窗口）。
@@ -188,6 +192,74 @@ void ImageViewLockTest::lockedZoomAppliesToMovie() {
     view.setMovie(movie);   // 所有权移交
     QCOMPARE(view.imageSize(), QSize(1, 1));
     QCOMPARE(view.zoom(), qreal(3.0));
+}
+
+// Codex 高级发现的复核修正:宿主加载路径(kDocumentLoading)会先清屏再 setImage,
+// clearImageForReload() 须暂存前态,否则锁定在慢解码/未预读路径静默失效。
+void ImageViewLockTest::reloadClearKeepsLockAcrossLoadingGap() {
+    ImageView view;
+    prepareView(view, 200, 200);
+    view.setLockZoom(true);
+    view.setLockPan(true);
+    view.setImage(makeImage(1000, 1000));
+    view.setZoom(2.5);
+    view.setCenter(QPointF(750.0, 500.0));
+
+    view.clearImageForReload();                    // 加载过渡:清屏但保留前态
+    QCOMPARE(view.imageSize(), QSize(0, 0));
+
+    view.setImage(makeImage(500, 1000));
+    QCOMPARE(view.zoom(), qreal(2.5));             // 倍率跨过加载间隙保持
+    const QPointF c = view.center();
+    QVERIFY(qAbs(c.x() - 375.0) < 8.0);            // 平移比例同样保持
+    QVERIFY(qAbs(c.y() - 500.0) < 8.0);
+}
+
+// 暂存前态只消费一次;普通 clearImage() 则彻底丢弃前态(关文档语义)。
+void ImageViewLockTest::transientPriorConsumedOnce() {
+    ImageView view;
+    prepareView(view);
+    view.setLockZoom(true);
+    view.setImage(makeImage(800, 600));
+    view.setZoom(3.0);
+
+    view.clearImageForReload();
+    view.setImage(makeImage(800, 600));
+    QCOMPARE(view.zoom(), qreal(3.0));
+
+    view.clearImage();                             // 关文档:丢弃前态
+    view.setImage(makeImage(800, 600));
+    QVERIFY(view.zoom() < 1.0);                    // 回默认 fit,无残留 3.0
+}
+
+// P13c:开启"小图放大适应窗口"后,默认策略对小图也进 Fit(放大铺满);
+// 关闭(默认)保持既有行为(小图 1:1)。
+void ImageViewLockTest::upscaleOnFitsSmallImage() {
+    ImageView view;
+    prepareView(view, 400, 300);
+
+    view.setImage(makeImage(100, 50));             // 默认:小图 1:1
+    QCOMPARE(view.zoom(), qreal(1.0));
+
+    view.setUpscaleSmallFit(true);
+    view.setImage(makeImage(100, 50));             // 开启:放大适应(≈3 倍)
+    QVERIFY(view.zoom() > 1.5);
+
+    view.setImage(makeImage(800, 600));            // 大图仍适应缩小
+    QVERIFY(view.zoom() < 1.0);
+}
+
+// 小图放大只改"默认策略";锁定生效时仍按锁定沿用旧倍率。
+void ImageViewLockTest::upscaleDoesNotOverrideLock() {
+    ImageView view;
+    prepareView(view);
+    view.setUpscaleSmallFit(true);
+    view.setLockZoom(true);
+    view.setImage(makeImage(800, 600));
+    view.setZoom(2.0);
+
+    view.setImage(makeImage(100, 50));             // 锁定优先:保持 2.0 而非放大适应
+    QCOMPARE(view.zoom(), qreal(2.0));
 }
 
 QTEST_MAIN(ImageViewLockTest)

@@ -664,6 +664,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 cfg->get(QStringLiteral("ui/viewer/lockZoom"), true).toBool());
             m_view->setLockPan(
                 cfg->get(QStringLiteral("ui/viewer/lockPan"), true).toBool());
+            m_view->setUpscaleSmallFit(
+                cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), false).toBool());
         }
         m_wrapAround = cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool();
         const auto applySystemScheme = [this]() {
@@ -1868,6 +1870,9 @@ void MainWindow::onSettings() {
     connect(&dlg, &SettingsDialog::lockPanChanged, this, [this](bool on) {
         if (m_view) m_view->setLockPan(on);
     });
+    connect(&dlg, &SettingsDialog::upscaleSmallChanged, this, [this](bool on) {
+        if (m_view) m_view->setUpscaleSmallFit(on);
+    });
     dlg.exec();
 }
 
@@ -2466,7 +2471,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_view->setColorPickerMode(false);
         }
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 换图:清旧读出+旧缩放%
-        m_view->clearImage();   // 清旧图，避免慢解码期间旧像素从状态覆盖层透出
+        // 清旧图，避免慢解码期间旧像素从状态覆盖层透出;用 ForReload 变体暂存
+        // 视图前态,否则 P13 锁定缩放在未预读命中路径静默失效(Codex 高级项)。
+        m_view->clearImageForReload();
         if (m_stateView) m_stateView->showLoading(QFileInfo(path).fileName());
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {

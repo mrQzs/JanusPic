@@ -375,6 +375,20 @@ private slots:
         QVERIFY(lockPan->isChecked());
     }
 
+    void upscaleSmallToggleWritesConfigAndEmit() {   // P13c:小图放大适应窗口
+        m_cfg->remove(QStringLiteral("ui/viewer/upscaleSmall"));
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy spy(&dlg, &SettingsDialog::upscaleSmallChanged);
+        auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("upscaleSmall"));
+        QVERIFY(box);
+        QVERIFY(!box->isChecked());   // 默认不勾:小图 1:1 是看图器通行默认
+        box->setChecked(true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), false).toBool(),
+                 true);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), true);
+    }
+
     // P13 顺带补债:restoreDefaults 此前遗漏浏览/查看/外观扩容/性能扩容/文件操作键。
     void restoreDefaultsCoversAllPages() {
         m_cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);
@@ -382,6 +396,7 @@ private slots:
         m_cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 12);
         m_cfg->set(QStringLiteral("ui/viewer/lockZoom"), false);
         m_cfg->set(QStringLiteral("ui/viewer/lockPan"), false);
+        m_cfg->set(QStringLiteral("ui/viewer/upscaleSmall"), true);
         m_cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
         m_cfg->set(QStringLiteral("ui/general/confirmOverwrite"), false);
         m_cfg->set(QStringLiteral("ui/general/restoreSession"), false);
@@ -405,6 +420,7 @@ private slots:
         QCOMPARE(cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 0).toInt(), 5);
         QCOMPARE(cfg->get(QStringLiteral("ui/viewer/lockZoom"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/viewer/lockPan"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), true).toBool(), false);
         QCOMPARE(cfg->get(QStringLiteral("ui/general/deleteMode")).toString(),
                  QStringLiteral("trash"));
         QCOMPARE(cfg->get(QStringLiteral("ui/general/confirmOverwrite"), false).toBool(), true);

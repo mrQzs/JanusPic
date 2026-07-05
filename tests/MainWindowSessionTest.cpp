@@ -58,6 +58,7 @@ private slots:
     void restoresZoomAndRotation();
     void navigationKeepsZoomWhenLockedByDefault();   // P13:锁定缩放默认开
     void navigationResetsZoomWhenLockDisabled();     // P13:关锁后回落默认策略
+    void navigationKeepsZoomThroughLoadingClear();   // P13 复核修正:未预读路径
 
     // 片3:启动时检查更新——配置关(默认)不建 checker;开则建且幂等,
     // 端点用 file:// 低版本清单(upToDate 静默,无模态框)。
@@ -319,8 +320,11 @@ void MainWindowSessionTest::navigationKeepsZoomWhenLockedByDefault() {
 
     rig.nextAct->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathB, 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
-    QTest::qWait(150);   // 让 kDocumentOpened → setImage → 状态栏刷新落地
+    // 等状态栏出现 b.png 的完整行(含缩放%)再断言——文件名锚定,消除翻页前
+    // 残留 125% 造成的误通过(Codex 低级项);"正在加载: b.png" 行无 % 不会误配。
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("b.png"))
+            && statusPct(window) >= 0, 5000);
     QCOMPARE(statusPct(window), 125);   // 锁定生效:倍率保持
 }
 
@@ -348,7 +352,42 @@ void MainWindowSessionTest::navigationResetsZoomWhenLockDisabled() {
 
     rig.nextAct->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathB, 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 100, 5000);   // 重置为 1:1
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("b.png"))
+            && statusPct(window) >= 0, 5000);
+    QCOMPARE(statusPct(window), 100);   // 重置为 1:1
+}
+
+// P13 复核修正回归(Codex 高级项):关闭预读(prefetch=0)强制走 kDocumentLoading
+// 清屏路径——此前 clearImage() 丢失前态,锁定在未预读命中路径静默失效;
+// 修正后 clearImageForReload() 暂存前态,倍率跨过加载间隙保持。
+void MainWindowSessionTest::navigationKeepsZoomThroughLoadingClear() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"), QColor(200, 60, 60));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/perf/prefetchNeighbors"), 0);   // 强制未缓存路径
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const NavZoomRig rig = setupNavZoom(window, ctx, dir);
+    QVERIFY(rig.zoomInAct); QVERIFY(rig.nextAct);
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    rig.zoomInAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 125, 5000);
+
+    rig.nextAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), rig.pathB, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("b.png"))
+            && statusPct(window) >= 0, 5000);
+    QCOMPARE(statusPct(window), 125);
 }
 
 int main(int argc, char** argv) {
