@@ -129,7 +129,10 @@ public:
         // 清掉残留星标(Codex 审核中级项)。
         if (m_ctx && m_ctx->eventBus())
             m_ctx->eventBus()->publish(QString::fromLatin1(kChangedTopic));
-        if (m_dialog) m_dialog->deleteLater();
+        // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
+        // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩根因,
+        // FavoritesPluginUi 偶发 SIGSEGV:~MainWindow → deleteChildren → 悬空 vtable)。
+        if (m_dialog) delete m_dialog;
         m_dialog = nullptr;
         m_service.reset();
         m_store.reset();

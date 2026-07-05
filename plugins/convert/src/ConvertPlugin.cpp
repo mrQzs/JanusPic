@@ -64,7 +64,9 @@ public:
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kConvertCommandId));
-        if (m_dialog) { m_dialog->hide(); m_dialog->deleteLater(); }   // 先 hide:accent 即时回青
+        // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
+        // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
+        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
         m_dialog = nullptr;
         m_edit = nullptr;
         m_ctx = nullptr;

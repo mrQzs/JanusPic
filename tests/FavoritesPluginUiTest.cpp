@@ -189,6 +189,13 @@ void FavoritesPluginUiTest::pluginTogglesAndPanelOpens() {
         QVERIFY(check.contains(b));
     }
     QVERIFY(!svc->toggle(b));                   // 取消收藏 b,恢复现场
+
+    // 卸载时序回归:shutdown 必须同步销毁对话框。deleteLater 的延迟删除晚于
+    // unloadAll 内的 DLL 卸载,残留对话框在宿主析构子控件时会调用已卸载
+    // 代码段的虚函数(本测试偶发 SIGSEGV 的根因)。
+    plugins.unloadAll();
+    QVERIFY2(!window.findChild<QDialog*>(QStringLiteral("favoritesDialog")),
+             "卸载后收藏夹对话框必须已同步销毁,不得等待 deleteLater");
 }
 
 int main(int argc, char** argv) {
