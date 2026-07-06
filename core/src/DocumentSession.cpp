@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "janus/base/Logger.h"
+#include "janus/core/Precision.h"
 #include "janus/plugin/EventBus.h"
 
 #include <QVariantMap>
@@ -13,8 +14,10 @@ namespace { constexpr auto kLogCat = "janus.core.document"; }
 
 DocumentSession::DocumentSession(IImageSourceRegistry*     registry,
                                  janus::plugin::IEventBus* bus,
-                                 janus::base::ILogger*     logger)
-    : m_registry(registry), m_bus(bus), m_logger(logger) {
+                                 janus::base::ILogger*     logger,
+                                 bool                      precisionPipeline)
+    : m_registry(registry), m_bus(bus), m_logger(logger),
+      m_precisionPipeline(precisionPipeline) {
     m_pool.setMaxThreadCount(2);   // 当前图 + 预读
 }
 
@@ -27,7 +30,14 @@ QImage DocumentSession::decode(const QString& path) const {
     if (!m_registry) return {};
     auto stream = m_registry->open(path);
     if (!stream) return {};
-    return stream->readFrame(0);
+    QImage img = stream->readFrame(0);
+    // 16d 逃生舱(设计 D2):edit/precisionPipeline=false 时全链降 8——
+    // 高位深帧在会话出口即钳回现状路径。构造时一次读定(A6 先例:
+    // IConfigStore 跨解码线程读不安全),重启生效;m_precisionPipeline
+    // 构造后只读,worker 线程访问安全。
+    if (!m_precisionPipeline && isDeepColor(img))
+        img = img.convertToFormat(QImage::Format_ARGB32);
+    return img;
 }
 
 void DocumentSession::requestDecode(const QString& path) {

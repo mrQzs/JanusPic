@@ -42,8 +42,10 @@ CoreContext::CoreContext(janus::base::ILogger*      logger,
     : m_impl(std::make_unique<Impl>()) {
     m_impl->logger = logger;
     m_impl->config = config;
+    // 16d:高位深管线逃生舱(设计 D2,默认开)。构造一次读定,重启生效。
     m_impl->document = std::make_unique<DocumentSession>(
-        &m_impl->imageSources, &m_impl->eventBus, m_impl->logger);
+        &m_impl->imageSources, &m_impl->eventBus, m_impl->logger,
+        !config || config->get(QStringLiteral("edit/precisionPipeline"), true).toBool());
 }
 
 CoreContext::~CoreContext() = default;

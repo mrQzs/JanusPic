@@ -1685,7 +1685,10 @@ void MainWindow::applyMemoryBudgetFromConfig() {
     if (!m_ctx || !m_ctx->config() || !m_ctx->document()) return;
     const int mb = m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt();
     const int mp = m_ctx->config()->get(QStringLiteral("memory/maxFrameMP"), 32).toInt();
-    m_ctx->document()->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+    // 16d:单帧上限按最深工作位深换算(RGBA64 8B/px)——原 4B/px 会让
+    // 32MP 的 16-bit 帧(约 256MB)超限不缓存,预读/切图劣化(设计阻断项 3);
+    // 8-bit 帧等效上限放宽一倍,总预算 maxBytes 仍封顶,无害。
+    m_ctx->document()->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 8000000);
     // A6:解码线程数(当前图+预读并发)。启动读定,设置改键后重启生效。
     m_ctx->document()->setDecodeThreads(
         qBound(1, m_ctx->config()->get(QStringLiteral("perf/decodeThreads"), 2).toInt(), 8));

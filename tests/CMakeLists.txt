@@ -893,6 +893,21 @@ target_include_directories(tImageViewOrientation PRIVATE
 target_link_libraries(tImageViewOrientation PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewOrientation COMMAND tImageViewOrientation)
 
+# A1 16-bit 管线(16d)· 高位深帧「源保留、显示降 8」(设计 D5)。
+add_executable(tImageViewDeepColor
+    ImageViewDeepColorTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+)
+target_include_directories(tImageViewDeepColor PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tImageViewDeepColor PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewDeepColor COMMAND tImageViewDeepColor)
+
 # 画布舞台底色随主题（Stage 令牌）；假 IThemeService 注入，GUILESS-ish。
 add_executable(tImageViewTheme
     ImageViewThemeTest.cpp

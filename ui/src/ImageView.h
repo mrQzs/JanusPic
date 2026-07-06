@@ -40,6 +40,7 @@ public:
     void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
     QImage orientedImage() const;   // 当前帧应用显示朝向（旋转/翻转）后的像素
     QImage currentSourceImage() const noexcept { return m_source; }   // 当前帧（含动画当前帧）
+    QImage displayedImageForTest() const;   // 16d:显示 pixmap 回读（高位深应已降 8）
     void clearImage();
     void setPlaceholder(const QString& text);   // 显示居中提示（如”加载中…”），清空当前图
 

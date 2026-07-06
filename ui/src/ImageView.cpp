@@ -2,6 +2,7 @@
 
 #include "AerialOverlay.h"
 
+#include "janus/core/Precision.h"
 #include "janus/plugin/IThemeService.h"
 
 #include <QColor>
@@ -77,17 +78,27 @@ void ImageView::changeEvent(QEvent* e) {
 
 void ImageView::setDisplayImage(const QImage& shown) {
     if (m_placeholder) m_placeholder->hide();
-    m_item->setPixmap(QPixmap::fromImage(shown));
+    // 16d(设计 D5):高位深帧显示前显式降 8——单点覆盖所有显示路径
+    // (换图/旋转翻转/动画帧),QPixmap 转换与鸟瞰缩略全在 8-bit 上跑,
+    // 交互性能与现状一致;m_source 保留高位深供编辑链取真值。
+    const QImage display = janus::core::isDeepColor(shown)
+        ? shown.convertToFormat(QImage::Format_ARGB32)
+        : shown;
+    m_item->setPixmap(QPixmap::fromImage(display));
     m_scene->setSceneRect(m_item->boundingRect());
 
-    if (!shown.isNull()) {
-        const QImage thumb = shown.scaled(
+    if (!display.isNull()) {
+        const QImage thumb = display.scaled(
             kOverlayMaxEdge, kOverlayMaxEdge,
             Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        if (m_overlay) m_overlay->setImageData(thumb, shown.size());
+        if (m_overlay) m_overlay->setImageData(thumb, display.size());
     } else if (m_overlay) {
         m_overlay->setImageData(QImage(), QSize());
     }
+}
+
+QImage ImageView::displayedImageForTest() const {
+    return m_item ? m_item->pixmap().toImage() : QImage();
 }
 
 void ImageView::setImage(const QImage& img) {

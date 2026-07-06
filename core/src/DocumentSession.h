@@ -17,9 +17,11 @@ namespace janus::core {
 class DocumentSession final : public QObject, public IDocumentSession {
     Q_OBJECT
 public:
+    // precisionPipeline:16d 逃生舱(D2),false=全链降 8。构造读定,重启生效。
     DocumentSession(IImageSourceRegistry*        registry,
                     janus::plugin::IEventBus*    bus,
-                    janus::base::ILogger*        logger);
+                    janus::base::ILogger*        logger,
+                    bool                         precisionPipeline = true);
     ~DocumentSession() override;
 
     bool    open(const QString& filePath) override;   // 受理即 true（解码成败走事件）
@@ -46,6 +48,7 @@ private:
     QImage                       m_currentImage;
     FrameCache                   m_cache;
     QThreadPool                  m_pool;
+    const bool                   m_precisionPipeline = true;   // 构造后只读,worker 可安全访问
     QSet<QString>                m_inFlight;   // 仅 GUI 线程访问
     QHash<QString, int>          m_generation; // 路径代际：invalidate 递增，飞行中旧结果按代丢弃
 };

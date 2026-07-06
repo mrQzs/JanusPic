@@ -22,6 +22,15 @@ QString makePng(const QDir& dir, const QString& name) {
     src.save(p, "PNG");
     return p;
 }
+
+QString makeDeepPng(const QDir& dir, const QString& name) {
+    QImage src(120, 80, QImage::Format_RGBX64);
+    src.fill(Qt::black);
+    reinterpret_cast<QRgba64*>(src.scanLine(3))[5] = qRgba64(51400, 1000, 65534, 65535);
+    const QString p = dir.absoluteFilePath(name);
+    src.save(p, "PNG");
+    return p;
+}
 }  // namespace
 
 class DocumentSessionTest : public QObject {
@@ -32,6 +41,8 @@ private slots:
     void invalidateDropsStaleFrameAfterFileRewrite();
     void invalidateDropsInFlightDecode();
     void setDecodeThreadsExtremesKeepDecoding();   // A6:极值钳制不瘫痪
+    void deepFrameFlowsThroughSession();           // 16d:高位深帧透传固化
+    void precisionEscapeHatchDowngrades();         // 16d:逃生舱关=全链降 8(D2)
 };
 
 void DocumentSessionTest::asyncOpenEmitsLoadingThenOpened() {
@@ -73,6 +84,43 @@ void DocumentSessionTest::setDecodeThreadsExtremesKeepDecoding() {
     ctx.document()->close();
     QVERIFY(ctx.document()->open(b));
     QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+}
+
+// 16-bit 源经会话透传不降位深(D2 默认开):16b/16c 已保源头,此处固化
+// 会话段。janus::core::isDeepColor 不直接链入本测试,按格式白名单断言。
+void DocumentSessionTest::deepFrameFlowsThroughSession() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString png = makeDeepPng(dir, QStringLiteral("deep.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocDeep"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    QVERIFY(ctx.document()->open(png));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+    const QImage frame = ctx.document()->currentImage();
+    QVERIFY(frame.format() == QImage::Format_RGBX64 ||
+            frame.format() == QImage::Format_RGBA64 ||
+            frame.format() == QImage::Format_RGBA64_Premultiplied);
+    const QImage cmp = frame.convertToFormat(QImage::Format_RGBA64);
+    QCOMPARE(reinterpret_cast<const QRgba64*>(cmp.constScanLine(3))[5].red(),
+             quint16(51400));
+}
+
+void DocumentSessionTest::precisionEscapeHatchDowngrades() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString png = makeDeepPng(dir, QStringLiteral("deep2.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocHatch"));
+    cfg.set(QStringLiteral("edit/precisionPipeline"), false);   // 构造前写定(重启生效语义)
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    QVERIFY(ctx.document()->open(png));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+    QCOMPARE(ctx.document()->currentImage().format(), QImage::Format_ARGB32);
 }
 
 void DocumentSessionTest::prefetchedOpenHitsCacheNoLoading() {
