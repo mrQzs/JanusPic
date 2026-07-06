@@ -167,14 +167,20 @@ bool readDeepTiles(TIFF* tiff, const DeepLayout& layout, QImage& img) {
     if (tileWidth == 0 || tileLength == 0) return false;
     const tmsize_t tileSize = TIFFTileSize(tiff);
     if (tileSize <= 0) return false;
-    std::vector<uint8_t> buf(static_cast<size_t>(tileSize));
     const size_t tileRowBytes = size_t(tileWidth) * layout.spp * 2;
+    // 畸形 tag 防御(与 strip 分支坏档判定对等):声称的 tile 几何若大于实际
+    // tile 缓冲,copyDeepRow 会按 tileRowBytes 行距越界读——判坏档回退。
+    // 除法比较,避免恶意超大 tile 尺寸下乘法回绕绕过判定。
+    if (static_cast<size_t>(tileSize) / tileLength < tileRowBytes) return false;
+    std::vector<uint8_t> buf(static_cast<size_t>(tileSize));
     for (uint32_t ty = 0; ty < layout.height; ty += tileLength) {
         for (uint32_t tx = 0; tx < layout.width; tx += tileWidth) {
-            if (TIFFReadTile(tiff, buf.data(), tx, ty, uint32_t(0), uint16_t(0)) < 0)
-                return false;
+            const tmsize_t got =
+                TIFFReadTile(tiff, buf.data(), tx, ty, uint32_t(0), uint16_t(0));
+            if (got < 0) return false;
             const uint32_t rows = std::min(tileLength, layout.height - ty);
             const uint32_t cols = std::min(tileWidth, layout.width - tx);  // 边缘 tile 裁剪
+            if (static_cast<size_t>(got) < tileRowBytes * rows) return false;
             for (uint32_t r = 0; r < rows; ++r) {
                 copyDeepRow(
                     reinterpret_cast<const uint16_t*>(buf.data() + size_t(r) * tileRowBytes),

@@ -77,6 +77,9 @@ struct DeepSpec {
     uint16_t planar = PLANARCONFIG_CONTIG;
     int      extraSample = EXTRASAMPLE_UNASSALPHA;  // spp=4 用;-1=不写 tag
     uint16_t orientation = ORIENTATION_TOPLEFT;
+    uint16_t compression = COMPRESSION_NONE;
+    uint32_t rowsPerStrip = 7;           // 缺省非整除高度,覆盖尾 strip
+    bool     bigEndian = false;          // true=以大端序写出("wb" 模式)
 };
 
 // 可预测像素:通道 c 在 (x,y) 的 16-bit 值。模 65521(质数)避开 257 整倍数,
@@ -94,7 +97,7 @@ void writeDeepTiffDirectory(TIFF* tiff, const DeepSpec& s) {
     TIFFSetField(tiff, TIFFTAG_PLANARCONFIG, s.planar);
     TIFFSetField(tiff, TIFFTAG_PHOTOMETRIC,
                  s.spp == 1 ? PHOTOMETRIC_MINISBLACK : PHOTOMETRIC_RGB);
-    TIFFSetField(tiff, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    TIFFSetField(tiff, TIFFTAG_COMPRESSION, s.compression);
     if (s.explicitSampleFormat)
         TIFFSetField(tiff, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
     if (s.spp == 4 && s.extraSample >= 0) {
@@ -131,7 +134,7 @@ void writeDeepTiffDirectory(TIFF* tiff, const DeepSpec& s) {
             }
         }
     } else {
-        TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, 7);  // 非整除高度,覆盖尾 strip
+        TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, s.rowsPerStrip);
         std::vector<uint16_t> row(size_t(s.width) * s.spp);
         for (uint32_t y = 0; y < s.height; ++y) {
             for (uint32_t x = 0; x < s.width; ++x)
@@ -145,10 +148,11 @@ void writeDeepTiffDirectory(TIFF* tiff, const DeepSpec& s) {
 
 QString makeDeepTiff(const QDir& dir, const QString& name, const DeepSpec& spec) {
     const QString path = dir.absoluteFilePath(name);
+    const char* mode = spec.bigEndian ? "wb" : "w";  // 'b' = 大端序写出
 #ifdef Q_OS_WIN
-    TIFF* tiff = TIFFOpenW(reinterpret_cast<const wchar_t*>(path.utf16()), "w");
+    TIFF* tiff = TIFFOpenW(reinterpret_cast<const wchar_t*>(path.utf16()), mode);
 #else
-    TIFF* tiff = TIFFOpen(path.toUtf8().constData(), "w");
+    TIFF* tiff = TIFFOpen(path.toUtf8().constData(), mode);
 #endif
     Q_ASSERT(tiff);
     writeDeepTiffDirectory(tiff, spec);
@@ -186,6 +190,10 @@ private slots:
     void planarSeparateFallsBackToEightBit();
     void nonTopLeftOrientationFallsBack();
     void mixedDepthMultiPageDecodesPerDirectory();
+    // 16b Codex 复核补充:D6 声明支持但首版未测的三类组合
+    void sixteenBitLzwCompressedDecodesDeep();
+    void sixteenBitBigEndianDecodesDeep();
+    void sixteenBitSingleRowStripsDecodeDeep();
 
 private:
     QImage openSingleFrame(const QString& path, int frame = 0) {
@@ -371,6 +379,41 @@ void TiffImageSourceTest::mixedDepthMultiPageDecodesPerDirectory() {
     const QImage deep = stream->readFrame(1);
     QCOMPARE(deep.format(), QImage::Format_RGBA64);
     VERIFY_DEEP_RGB(deep, 15, 11);
+}
+
+void TiffImageSourceTest::sixteenBitLzwCompressedDecodesDeep() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.compression = COMPRESSION_LZW;  // Encoded 接口透明解压
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("lzw16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_RGBA64);
+    VERIFY_DEEP_RGB(img, 0, 0);
+    VERIFY_DEEP_RGB(img, 31, 23);
+    VERIFY_DEEP_RGB(img, 15, 11);
+}
+
+void TiffImageSourceTest::sixteenBitBigEndianDecodesDeep() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.bigEndian = true;  // libTIFF 负责字节序换向,读回 native 序
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("be16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_RGBA64);
+    VERIFY_DEEP_RGB(img, 0, 0);
+    VERIFY_DEEP_RGB(img, 31, 23);  // 值精确匹配即证明 swab 正确(deepValue 非对称)
+    VERIFY_DEEP_RGB(img, 15, 11);
+}
+
+void TiffImageSourceTest::sixteenBitSingleRowStripsDecodeDeep() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.rowsPerStrip = 1;  // 每行一 strip 的极端分条
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("rps1.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_RGBA64);
+    VERIFY_DEEP_RGB(img, 0, 0);
+    VERIFY_DEEP_RGB(img, 31, 23);
 }
 
 int main(int argc, char** argv) {
