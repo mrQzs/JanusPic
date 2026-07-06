@@ -1,5 +1,7 @@
 #include "GeometryEngine.h"
 
+#include "janus/core/Precision.h"   // 16i:高位深分派(设计 16i)
+
 #include <QTransform>
 #include <QtMath>
 
@@ -41,7 +43,18 @@ QImage crop(const QImage& src, const QRect& rect) {
 
 namespace {
 
+// 16i:高位深走 CV_16UC4(warpAffine/Lanczos4 原生支持 16U,插值在
+// 16-bit 域执行);8-bit 原路径不动。warp 通道序无关,两分支均直接
+// view 内存不做 cvtColor(与既有 8-bit 行为一致:非预乘直插值,透明
+// 边缘晕染的既有取舍两位深同构)。
 cv::Mat toMat(const QImage& src) {
+    if (janus::core::isDeepColor(src)) {
+        const QImage converted = src.convertToFormat(QImage::Format_RGBA64);
+        cv::Mat view(converted.height(), converted.width(), CV_16UC4,
+                     const_cast<uchar*>(converted.constBits()),
+                     static_cast<size_t>(converted.bytesPerLine()));
+        return view.clone();
+    }
     const QImage converted = src.convertToFormat(QImage::Format_ARGB32);
     cv::Mat view(converted.height(), converted.width(), CV_8UC4,
                  const_cast<uchar*>(converted.constBits()),
@@ -50,6 +63,11 @@ cv::Mat toMat(const QImage& src) {
 }
 
 QImage toImage(const cv::Mat& mat) {
+    if (mat.type() == CV_16UC4) {
+        const QImage view(mat.data, mat.cols, mat.rows,
+                          static_cast<qsizetype>(mat.step), QImage::Format_RGBA64);
+        return view.copy();
+    }
     const QImage view(mat.data, mat.cols, mat.rows,
                       static_cast<qsizetype>(mat.step), QImage::Format_ARGB32);
     return view.copy();

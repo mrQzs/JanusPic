@@ -36,6 +36,51 @@ private slots:
     void cropClampsToImageBounds();
     void arbitraryRotationExpandsCanvas();
     void arbitraryRotationKeepsSizeWhenNotExpanding();
+
+// ---- 16i:高位深路径 ----
+
+void quarterTurnsAndFlipsKeepDeepBits() {
+    // Qt 正交变换位深无关:90° 旋转/翻转/裁剪对 RGBA64 位级保真。
+    QImage img(8, 6, QImage::Format_RGBA64);
+    img.fill(Qt::black);
+    reinterpret_cast<QRgba64*>(img.scanLine(1))[2] = qRgba64(51500, 1000, 65534, 65535);
+    const QImage r = geometry::rotateQuarter(img, 1);
+    QCOMPARE(r.format(), QImage::Format_RGBA64);
+    bool found = false;   // 旋转后该像素仍位级存在
+    for (int y = 0; y < r.height() && !found; ++y) {
+        const auto* row = reinterpret_cast<const QRgba64*>(r.constScanLine(y));
+        for (int x = 0; x < r.width() && !found; ++x)
+            found = row[x].red() == 51500 && row[x].blue() == 65534;
+    }
+    QVERIFY(found);
+    QCOMPARE(geometry::flipHorizontal(img).format(), QImage::Format_RGBA64);
+    QCOMPARE(geometry::crop(img, QRect(1, 1, 4, 4)).format(), QImage::Format_RGBA64);
+}
+
+void arbitraryRotationDeepStaysSixteenBit() {
+    if (!geometry::arbitraryRotationSupported())
+        QSKIP("OpenCV 未启用(Debug 门控)");
+    QImage img(40, 30, QImage::Format_RGBA64);
+    for (int y = 0; y < 30; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 40; ++x) {
+            const quint16 v = quint16(5000 + x * 1500);
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    const QImage out = geometry::rotateArbitrary(img, 15.0, true);
+    QVERIFY(!out.isNull());
+    QCOMPARE(out.format(), QImage::Format_RGBA64);   // CV_16UC4 直通
+    // Lanczos 插值在 16-bit 域:内容区出现非 257 倍数中间值。
+    bool sawDeepValue = false;
+    for (int y = out.height() / 2 - 2; y <= out.height() / 2 + 2 && !sawDeepValue; ++y) {
+        const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(y));
+        for (int x = 4; x < out.width() - 4 && !sawDeepValue; ++x)
+            sawDeepValue = row[x].alpha() == 65535 && row[x].red() > 5000
+                           && row[x].red() % 257 != 0;
+    }
+    QVERIFY(sawDeepValue);
+}
 };
 
 void GeometryEngineTest::rotate90MovesPixelsClockwise() {

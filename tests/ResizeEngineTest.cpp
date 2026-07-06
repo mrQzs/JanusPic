@@ -30,6 +30,34 @@ private slots:
     void scaledSizePercentMath();
     void invalidInputsFailSafely();
     void transparentEdgesDontBleedHiddenColor();
+
+// ---- 16i:高位深路径(OpenCV CV_16UC4 / Qt scaled 均保位深)----
+
+void deepResizeStaysSixteenBitAndInterpolatesDeeply() {
+    // 输入用 16-bit 渐变(值本身非 257 倍数):任何插值核的输出都在
+    // 16-bit 域取中间值,断言不依赖采样点与色块边界的对齐关系
+    //(双色块方案在整数比例下采样点恰落块内,过渡带为零——两版扑空的教训)。
+    QImage img(32, 32, QImage::Format_RGBA64);
+    for (int y = 0; y < 32; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 32; ++x) {
+            const quint16 v = quint16(20000 + x * 300);   // 渐变,全部非 257 倍数
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    const QImage out = resize_engine::resize(img, QSize(20, 20),
+                                             resize_engine::Algorithm::Bilinear);
+    QVERIFY(!out.isNull());
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    // 输出保持 16-bit 域取值(存在非 257 倍数)且随 x 单调递增(插值语义)。
+    bool sawDeep = false;
+    const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(10));
+    for (int x = 1; x < 20; ++x) {
+        QVERIFY(row[x].red() >= row[x - 1].red());
+        if (row[x].red() % 257 != 0) sawDeep = true;
+    }
+    QVERIFY(sawDeep);
+}
 };
 
 void ResizeEngineTest::nearestUpscaleKeepsHardBlocks() {

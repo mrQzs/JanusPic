@@ -318,7 +318,7 @@ add_executable(tGeometryEngine
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
 )
 target_include_directories(tGeometryEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
-target_link_libraries(tGeometryEngine PRIVATE Qt6::Gui Qt6::Test)
+target_link_libraries(tGeometryEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tGeometryEngine PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
@@ -340,7 +340,7 @@ add_executable(tCropRotateModel
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
 )
 target_include_directories(tCropRotateModel PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
-target_link_libraries(tCropRotateModel PRIVATE Qt6::Gui Qt6::Test)
+target_link_libraries(tCropRotateModel PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:引擎依赖 core 精度工具
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tCropRotateModel PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
@@ -364,7 +364,7 @@ add_executable(tCropRotateDialog
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
 )
 target_include_directories(tCropRotateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
-target_link_libraries(tCropRotateDialog PRIVATE Qt6::Widgets Qt6::Test)
+target_link_libraries(tCropRotateDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16i
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tCropRotateDialog PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
@@ -393,7 +393,7 @@ add_executable(tResizeEngine
     ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeEngine.h
 )
 target_include_directories(tResizeEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/resize/src)
-target_link_libraries(tResizeEngine PRIVATE Qt6::Gui Qt6::Test)
+target_link_libraries(tResizeEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tResizeEngine PRIVATE janus::opencv)   # Debug 自动禁用
 endif()
@@ -1013,6 +1013,19 @@ target_link_libraries(tPrecision PRIVATE janus::janus-core janus::janus-base Qt6
 add_test(NAME Precision COMMAND tPrecision)
 set_tests_properties(Precision PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+# A1 16-bit 管线(16i)· 端到端验收:16-bit TIFF → 极端 S 曲线 → PNG16,
+# 直方图覆盖率对照断言无 8-bit 色带;QuickSaver 高位深落盘往返。
+add_executable(tDeepPipelineE2E
+    DeepPipelineE2ETest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.h
+)
+target_include_directories(tDeepPipelineE2E PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
+target_link_libraries(tDeepPipelineE2E PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+add_test(NAME DeepPipelineE2E COMMAND tDeepPipelineE2E)
+set_tests_properties(DeepPipelineE2E PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # A1 16-bit 管线(16c)· 高位深源固化:PNG16 保位深 + 源优先级(不落 OpenCV 兜底降 8)。
 add_executable(tDeepColorSource DeepColorSourceTest.cpp)
