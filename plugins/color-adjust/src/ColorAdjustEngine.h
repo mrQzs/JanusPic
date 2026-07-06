@@ -84,4 +84,11 @@ QVector<BuiltinPreset> builtinPresets();
 // 白平衡吸管：以取样像素为中性灰反推色温/色调补偿（夹 ±100）。
 void neutralizeFromSample(const QColor& sample, int* tempOut, int* tintOut);
 
+namespace detail {
+// HSL 域权重(片P5:查表化,原 std::exp 逐像素直算)。dist 为色相距离
+// [0,180],返回 exp(-dist²/(2·30²)) 的查表近似。测试锚点:精度契约
+// (与直算差 ≤2e-3)由 tColorAdjustEngine::hslWeightLutMatchesExp 钉死。
+double hslDomainWeight(double dist);
+}  // namespace detail
+
 }  // namespace color_adjust

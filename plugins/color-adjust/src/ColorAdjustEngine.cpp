@@ -26,6 +26,29 @@ bool Params::isIdentity() const noexcept {
            && qFuzzyCompare(saturation, 1.0);
 }
 
+namespace detail {
+
+// 片P5:HSL 域权重查表(替换逐像素 std::exp——最坏 8 域全开时 8 次/px,
+// 12.6MP 即 1 亿次;基准对照 color/hsl8-worst 见 docs/perf/2026-07-07-
+// optimization-eval.md)。0.1° 量化:|dw/dd|=d/900·w 峰值 ~0.0202/°(d=30),
+// 半步 0.05° → |Δw|≤~1.0e-3,精度契约(≤2e-3,tColorAdjustEngine::
+// hslWeightLutMatchesExp)细扫钉死;表 1801 项 ×8B=14KB,首调一次构建。
+// dist 由调用方保证 ∈[0,180](色相距离取劣弧),索引不会越界。
+double hslDomainWeight(double dist) {
+    constexpr double kStep = 0.1;
+    static const auto lut = [] {
+        std::vector<double> t(1801);
+        for (size_t i = 0; i < t.size(); ++i) {
+            const double d = double(i) * kStep;
+            t[i] = std::exp(-(d * d) / (2.0 * 30.0 * 30.0));
+        }
+        return t;
+    }();
+    return lut[size_t(dist / kStep + 0.5)];
+}
+
+}  // namespace detail
+
 namespace {
 
 // 头文件文档中的标量管线——16e:唯一浮点核(设计 D3),8/16 两端采样器
@@ -365,7 +388,7 @@ QImage applyDeep(const QImage& working, const Params& params) {
                     if (sft.isZero()) continue;
                     double dist = std::fabs(hh - kHslCenters[size_t(k)]);
                     dist = std::min(dist, 360.0 - dist);
-                    const double w = std::exp(-(dist * dist) / (2.0 * 30.0 * 30.0));
+                    const double w = detail::hslDomainWeight(dist);   // 片P5:查表
                     if (w < 1e-3) continue;
                     dH += w * sft.hue / 100.0 * 30.0;
                     mulS += w * sft.saturation / 100.0;
@@ -488,7 +511,7 @@ QImage apply(const QImage& src, const Params& params) {
                     if (sft.isZero()) continue;
                     double dist = std::fabs(hh - kHslCenters[size_t(k)]);
                     dist = std::min(dist, 360.0 - dist);
-                    const double w = std::exp(-(dist * dist) / (2.0 * 30.0 * 30.0));
+                    const double w = detail::hslDomainWeight(dist);   // 片P5:查表
                     if (w < 1e-3) continue;
                     dH += w * sft.hue / 100.0 * 30.0;
                     mulS += w * sft.saturation / 100.0;   // -100 → 完全去饱和

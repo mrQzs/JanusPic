@@ -6,6 +6,8 @@
 #include <QtMath>
 #include <QtTest>
 
+#include <cmath>
+
 using color_adjust::Params;
 
 namespace {
@@ -471,6 +473,21 @@ void saturationVibranceComboIsBounded() {
     const QColor c = color_adjust::apply(src, p).pixelColor(0, 0);
     QVERIFY(c.red() >= c.green());   // 主色方向不反转
     QVERIFY(c.green() >= 0 && c.blue() >= 0);
+}
+
+void hslWeightLutMatchesExp() {
+    // 片P5:HSL 域权重查表的精度契约——0..180° 以 0.05° 细扫,查表值与
+    // std::exp 直算差 ≤2e-3。上界推导:0.1° 表半步 0.05°,|dw/dd|=d/900·w
+    // 峰值在 d=30(≈0.0202/°),0.05°×0.0202≈1.0e-3,断言留 2× 余量;
+    // 粗表(如 5° 步长,半步误差 ~0.05)必红——该断言是查表化唯一的语义
+    // 变更面,像素级行为由既有 HSL 方向性用例 + 8/16 一致性用例共同锁定。
+    double worst = 0.0;
+    for (double d = 0.0; d <= 180.0; d += 0.05) {
+        const double exact = std::exp(-(d * d) / (2.0 * 30.0 * 30.0));
+        const double lut = color_adjust::detail::hslDomainWeight(d);
+        worst = std::max(worst, std::fabs(lut - exact));
+    }
+    QVERIFY2(worst < 2e-3, qPrintable(QStringLiteral("查表最大偏差 %1").arg(worst)));
 }
 };
 
