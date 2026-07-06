@@ -10,6 +10,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QtTest>
@@ -85,6 +86,17 @@ class MainWindowUndoTest : public QObject {
         return false;
     }
 
+    // 文档事件经 QueuedConnection 投递到 onDocumentEvent,同步 openImage/close
+    // 返回时尚未派发——泵事件循环直到撤销动作变为期望的失效态(或超时)。
+    static bool waitUndoDisabled(Env& e, int timeoutMs = 5000) {
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < timeoutMs) {
+            if (!e.undoAct->isEnabled()) return true;
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        }
+        return false;
+    }
+
 private slots:
     void applyThenUndoRedoRestoresPixels() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
@@ -151,6 +163,67 @@ private slots:
         QVERIFY(!e.redoAct->isEnabled());                // redo 链作废
         e.undoAct->trigger();
         QCOMPARE(e.edit->currentImage().pixelColor(0, 0), QColor(Qt::blue));
+    }
+
+    // Codex 复核高危项:未命中缓存打开新图的 loading 窗口期,DocumentSession
+    // 的 isOpen() 已为真(currentPath 已设)但新帧未到——此时旧图历史必须
+    // 已作废,否则 Ctrl+Z 把上一文档历史帧回写到正在加载的新图视图。
+    void loadingPhaseDisablesUndoNoCrossDocWriteback() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString a = writeImage(dir, QStringLiteral("a.png"), Qt::blue);
+        const QString b = writeImage(dir, QStringLiteral("b.png"), Qt::green);
+        Env e;
+        QVERIFY(makeEnv(e, a));
+        QVERIFY(waitPixel(e, Qt::blue));
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));      // a 上有历史
+        QVERIFY(e.undoAct->isEnabled());
+
+        // invalidate 使 b 必走未命中缓存的异步路径(open→loading→异步解码)。
+        // 事件经 QueuedConnection 投递,泵到撤销失效即验证 loading 分支已清史;
+        // 关键跨文档不变量:全程任何时刻 Ctrl+Z 都不得把 a 的红帧写到 b 的视图。
+        e.ctx->document()->invalidate(b);
+        e.window->openImage(b);
+        QVERIFY(waitUndoDisabled(e));                    // loading→opened 期撤销失效
+        QVERIFY(!e.redoAct->isEnabled());
+        e.undoAct->trigger();                            // 即便触发也不得回写红
+        QVERIFY(e.edit->currentImage().pixelColor(0, 0) != QColor(Qt::red));
+        QVERIFY(waitPixel(e, Qt::green));                // 新图正常落地为绿
+    }
+
+    // Codex 复核高危项:解码失败后 currentPath 仍保留(isOpen 为真),旧历史
+    // 不得长期回写到错误态界面。用写入非图像字节的 .png 触发解码失败。
+    void errorStateDisablesUndo() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString good = writeImage(dir, QStringLiteral("a.png"), Qt::blue);
+        const QString bad = dir.absoluteFilePath(QStringLiteral("broken.png"));
+        { QFile f(bad); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("not a png"); }
+        Env e;
+        QVERIFY(makeEnv(e, good));
+        QVERIFY(waitPixel(e, Qt::blue));
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        QVERIFY(e.undoAct->isEnabled());
+
+        e.ctx->document()->invalidate(bad);
+        e.window->openImage(bad);                        // 解码失败 → document.error
+        QVERIFY(waitUndoDisabled(e));                    // 错误态撤销失效(异步落地)
+        QVERIFY(!e.redoAct->isEnabled());
+    }
+
+    // 关文档后动作置灰、历史释放(不再驻留旧图快照)。
+    void closingDocumentClearsUndo() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        Env e;
+        QVERIFY(makeEnv(e, writeImage(dir, QStringLiteral("a.png"), Qt::blue)));
+        QVERIFY(waitPixel(e, Qt::blue));
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        QVERIFY(e.undoAct->isEnabled());
+
+        e.ctx->document()->close();                      // 事件 queued,泵到失效
+        QVERIFY(waitUndoDisabled(e));
+        QVERIFY(!e.redoAct->isEnabled());
     }
 };
 

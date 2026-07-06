@@ -2555,6 +2555,11 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // 清旧图，避免慢解码期间旧像素从状态覆盖层透出;用 ForReload 变体暂存
         // 视图前态,否则 P13 锁定缩放在未预读命中路径静默失效(Codex 高级项)。
         m_view->clearImageForReload();
+        // 片U1(Codex 复核高危项):loading 期 DocumentSession::isOpen() 已为真
+        // (currentPath 已设)但新帧未到,旧图撤销历史必须立即作废——否则此刻
+        // Ctrl+Z 会把上一文档历史帧回写到正在加载的新图视图(跨文档污染)。
+        // 新基态待 kDocumentOpened 解码成功后重建。
+        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
         if (m_stateView) m_stateView->showLoading(QFileInfo(path).fileName());
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
@@ -2563,6 +2568,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_view->clearImage();
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
+        // 片U1:关文档作废撤销历史(动作置灰,释放最多 512MB 快照驻留)。
+        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
@@ -2585,6 +2592,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_view->clearImage();   // 失败：清旧图，别让上一张残留在错误覆盖层之下
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 失败:清残留读出+缩放%
         clearThumbnails();
+        // 片U1(Codex 复核高危项):解码失败后 currentPath 仍保留、isOpen 为真,
+        // 旧图历史必须作废,否则可长期回写到错误态界面。
+        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);

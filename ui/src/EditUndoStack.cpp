@@ -58,6 +58,10 @@ void EditUndoStack::evictOverBudget() {
     // 预算只计历史帧(游标帧与 ImageView 显示帧隐式共享,非额外驻留)。
     // 逐出顺序:先最老 undo 端,再 redo 远端——优先保住「最近可撤」;
     // 游标帧永不逐出(预算再小也不破坏当前状态,只是历史变浅)。
+    // 计量按 sizeInBytes 逐帧独立累加:若两历史帧 QImage 隐式共享同一底层
+    // 数据(未 detach),会被重复计入 → 预算高估、逐出偏早,是保守安全方向
+    // (宁可少留历史,不冒超预算驻留),不做去重(共享判定需比对 constBits,
+    // 得不偿失)。每轮 O(n) 重算:栈深受预算约束(512MB≈16bit 5 帧),n 小。
     const auto historyBytes = [this] {
         qint64 sum = 0;
         for (int i = 0; i < m_states.size(); ++i)
