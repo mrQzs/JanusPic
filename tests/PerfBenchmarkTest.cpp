@@ -1,0 +1,272 @@
+// 性能/内存基准(不入默认 ctest 门禁,手动跑):
+//   构建后直接执行 bin\<config>\tPerfBenchmark.exe(同目录已有 Qt 部署)。
+// 输出:控制台对齐表(场景|中位耗时|持有期内存增量)+ 工作目录 janus-perf.csv,
+// 供定位内存/性能痛点与建立基线;断言仅设灾难性上界,数值波动不红。
+// 场景矩阵覆盖 A1 16-bit 管线前后对照(8bit vs 16bit 同参),痛点一目了然。
+
+#include "BenchUtil.h"
+
+#include "ColorAdjustEngine.h"
+#include "ConvertEngine.h"
+#include "Lut3D.h"
+#include "MosaicEngine.h"
+
+#include "janus/core/CoreContext.h"
+#include "janus/core/IImageSource.h"
+#include "janus/core/Precision.h"
+#include "janus/core/QuickSaver.h"
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+
+#include <QtTest>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QImageWriter>
+#include <QTemporaryDir>
+#include <QTextStream>
+
+using namespace janus;
+
+namespace {
+
+constexpr int kW = 4096, kH = 3072;   // 12.6MP:主流单反/手机档
+
+QImage makeGradient(QImage::Format fmt) {
+    QImage img(kW, kH, fmt);
+    const bool deep = core::isDeepColor(img);
+    for (int y = 0; y < kH; ++y) {
+        if (deep) {
+            auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+            for (int x = 0; x < kW; ++x) {
+                const quint16 r = quint16((x * 16 + y) & 0xFFFF);
+                row[x] = qRgba64(r, quint16(65535 - r), quint16((x + y * 7) & 0xFFFF), 65535);
+            }
+        } else {
+            auto* row = reinterpret_cast<QRgb*>(img.scanLine(y));
+            for (int x = 0; x < kW; ++x)
+                row[x] = qRgba((x / 16) & 0xFF, 255 - ((y / 12) & 0xFF), (x + y) & 0xFF, 255);
+        }
+    }
+    return img;
+}
+
+color_adjust::Params fullColorParams() {
+    color_adjust::Params p;
+    p.brightness = 15; p.contrast = 1.25; p.gamma = 1.1;
+    p.temperature = 20; p.tint = -10;
+    p.shadows = 20; p.highlights = -15; p.whites = 10; p.blacks = -10;
+    p.saturation = 1.3; p.vibrance = 25;
+    p.curveRgb = {QPointF(0, 0), QPointF(0.4, 0.35), QPointF(0.7, 0.8), QPointF(1, 1)};
+    p.hsl[0].hue = 20; p.hsl[3].saturation = -30;   // 触发 HSL 逐像素分支
+    return p;
+}
+
+convert_engine::DevelopParams fullDevelopParams() {
+    convert_engine::DevelopParams p;
+    p.exposure = 25; p.contrast = 20; p.temperature = 6200; p.tint = 8;
+    p.highlights = -30; p.shadows = 25; p.saturation = 15; p.vibrance = 20;
+    p.dehaze = 10; p.lumaNR = 30; p.chromaNR = 25;
+    return p;
+}
+
+}  // namespace
+
+class PerfBenchmarkTest : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+    QString m_png8, m_png16, m_tiff16, m_jpeg;
+    QVector<bench::Row> m_rows;
+
+    // 计时 runs 次取中位;结果持有期采内存增量(热身产物先释放再取基线)。
+    void benchImage(const QString& name, int runs,
+                    const std::function<QImage()>& produce) {
+        QImage held = produce();   // 热身
+        held = QImage();
+        const auto before = bench::sampleMemory();
+        std::vector<double> times;
+        for (int i = 0; i < runs; ++i) {
+            QElapsedTimer t; t.start();
+            held = produce();
+            times.push_back(double(t.nsecsElapsed()) / 1e6);
+        }
+        const auto after = bench::sampleMemory();
+        std::sort(times.begin(), times.end());
+        bench::Row r;
+        r.name = name;
+        r.ms = times[times.size() / 2];
+        r.wsDeltaMB = after.workingSetMB - before.workingSetMB;
+        r.privDeltaMB = after.privateMB - before.privateMB;
+        m_rows << r;
+        held = QImage();
+    }
+
+    QImage openVia(core::CoreContext& ctx, const QString& path) {
+        auto s = ctx.imageSources()->open(path);
+        return s ? s->readFrame(0) : QImage();
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        QDir dir(m_dir.path());
+        const QImage g8 = makeGradient(QImage::Format_ARGB32);
+        const QImage g16 = makeGradient(QImage::Format_RGBX64);
+        m_png8 = dir.absoluteFilePath(QStringLiteral("g8.png"));
+        m_png16 = dir.absoluteFilePath(QStringLiteral("g16.png"));
+        m_tiff16 = dir.absoluteFilePath(QStringLiteral("g16.tif"));
+        m_jpeg = dir.absoluteFilePath(QStringLiteral("g8.jpg"));
+        QVERIFY(QImageWriter(m_png8, "png").write(g8));
+        QVERIFY(QImageWriter(m_png16, "png").write(g16));
+        QVERIFY(QImageWriter(m_tiff16, "tiff").write(g16));
+        QImageWriter jw(m_jpeg, "jpg"); jw.setQuality(92);
+        QVERIFY(jw.write(g8));
+        qInfo("fixture 12.6MP: png8=%.1fMB png16=%.1fMB tiff16=%.1fMB jpg=%.1fMB",
+              QFile(m_png8).size() / 1048576.0, QFile(m_png16).size() / 1048576.0,
+              QFile(m_tiff16).size() / 1048576.0, QFile(m_jpeg).size() / 1048576.0);
+    }
+
+    void decodeScenarios() {
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Bench"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        benchImage(QStringLiteral("decode/jpeg-12MP"), 3,
+                   [&] { return openVia(ctx, m_jpeg); });
+        benchImage(QStringLiteral("decode/png8-12MP"), 3,
+                   [&] { return openVia(ctx, m_png8); });
+        benchImage(QStringLiteral("decode/png16-12MP"), 3,
+                   [&] { return openVia(ctx, m_png16); });
+        benchImage(QStringLiteral("decode/tiff16-12MP"), 3,
+                   [&] { return openVia(ctx, m_tiff16); });
+    }
+
+    void displayScenarios() {
+        const QImage deep = makeGradient(QImage::Format_RGBA64);
+        benchImage(QStringLiteral("display/rgba64-to-argb32"), 3,
+                   [&] { return deep.convertToFormat(QImage::Format_ARGB32); });
+        benchImage(QStringLiteral("display/rotate90-rgba64"), 3, [&] {
+            QTransform t; t.rotate(90);
+            return deep.transformed(t, Qt::FastTransformation);
+        });
+    }
+
+    void colorAdjustScenarios() {
+        const QImage src8 = makeGradient(QImage::Format_ARGB32);
+        const QImage src16 = makeGradient(QImage::Format_RGBA64);
+        const auto p = fullColorParams();
+        benchImage(QStringLiteral("color/full-8bit"), 3,
+                   [&] { return color_adjust::apply(src8, p); });
+        benchImage(QStringLiteral("color/full-16bit"), 3,
+                   [&] { return color_adjust::apply(src16, p); });
+        color_adjust::Params clarity; clarity.clarity = 50;
+        benchImage(QStringLiteral("color/clarity-conv-8bit"), 3,
+                   [&] { return color_adjust::apply(src8, clarity); });
+        benchImage(QStringLiteral("color/clarity-conv-16bit"), 3,
+                   [&] { return color_adjust::apply(src16, clarity); });
+    }
+
+    void convertScenarios() {
+        const QImage src8 = makeGradient(QImage::Format_ARGB32);
+        const QImage src16 = makeGradient(QImage::Format_RGBA64);
+        const auto p = fullDevelopParams();
+        benchImage(QStringLiteral("develop/full-8bit"), 3,
+                   [&] { return convert_engine::develop(src8, p); });
+        benchImage(QStringLiteral("develop/full-16bit"), 3,
+                   [&] { return convert_engine::develop(src16, p); });
+        benchImage(QStringLiteral("encode/prepare-tiff16-from16"), 3, [&] {
+            return convert_engine::prepareForEncode(
+                src16, QStringLiteral("tiff"), 16, QStringLiteral("sRGB"));
+        });
+    }
+
+    void filterAndMosaicScenarios() {
+        filters::Lut3D lut;
+        QString cube = QStringLiteral("LUT_3D_SIZE 17\n");
+        for (int b = 0; b < 17; ++b)
+            for (int g = 0; g < 17; ++g)
+                for (int r = 0; r < 17; ++r)
+                    cube += QStringLiteral("%1 %2 %3\n")
+                                .arg(1.0 - r / 16.0).arg(g / 16.0).arg(b / 16.0);
+        QVERIFY(lut.loadFromCubeText(cube));
+        const QImage src8 = makeGradient(QImage::Format_ARGB32);
+        const QImage src16 = makeGradient(QImage::Format_RGBA64);
+        benchImage(QStringLiteral("lut3d/17-8bit"), 3,
+                   [&] { return lut.apply(src8, 1.0); });
+        benchImage(QStringLiteral("lut3d/17-16bit"), 3,
+                   [&] { return lut.apply(src16, 1.0); });
+        const QRect region(kW / 4, kH / 4, kW / 2, kH / 2);
+        benchImage(QStringLiteral("mosaic/gauss-center-16bit"), 3, [&] {
+            return mosaic::applyRegion(src16, region, mosaic::Style::GaussianBlur, 24);
+        });
+    }
+
+    void exportScenarios() {
+        const QImage src16 = makeGradient(QImage::Format_RGBA64);
+        const QImage src8 = makeGradient(QImage::Format_ARGB32);
+        int seq = 0;
+        benchImage(QStringLiteral("export/png16-write"), 3, [&] {
+            const QString p = core::QuickSaver::save(
+                src16, m_dir.path(), QStringLiteral("bench16_%1").arg(seq++),
+                QStringLiteral("png"));
+            return QImage(1, 1, QImage::Format_ARGB32);   // 占位,时间为主
+        });
+        benchImage(QStringLiteral("export/png8-write"), 3, [&] {
+            core::QuickSaver::save(src8, m_dir.path(),
+                                   QStringLiteral("bench8_%1").arg(seq++),
+                                   QStringLiteral("png"));
+            return QImage(1, 1, QImage::Format_ARGB32);
+        });
+    }
+
+    void leakSlope() {
+        // 开图→释放 ×30(registry 直开,无缓存),尾-首 RSS 差近似泄漏斜率。
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BenchLeak"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        for (int i = 0; i < 5; ++i) { openVia(ctx, m_png16); }   // 爬坡期
+        const auto start = bench::sampleMemory();
+        for (int i = 0; i < 30; ++i) { openVia(ctx, m_png16); }
+        const auto end = bench::sampleMemory();
+        const double slope = (end.privateMB - start.privateMB) / 30.0;
+        bench::Row r;
+        r.name = QStringLiteral("leak/open-close-png16-x30-MB-per-iter");
+        r.ms = 0.0;
+        r.privDeltaMB = slope;
+        r.wsDeltaMB = (end.workingSetMB - start.workingSetMB) / 30.0;
+        m_rows << r;
+        QVERIFY2(slope < 2.0, qPrintable(QString::number(slope)));   // 灾难兜底
+    }
+
+    void cleanupTestCase() {
+        const auto peak = bench::sampleMemory();
+        qInfo(" ");
+        qInfo("================ JanusPic 性能/内存基准(12.6MP)================");
+        qInfo("%-34s %10s %12s %12s", "场景", "中位ms", "WS增量MB", "Priv增量MB");
+        for (const auto& r : m_rows)
+            qInfo("%-34s %10.1f %12.1f %12.1f",
+                  qPrintable(r.name), r.ms, r.wsDeltaMB, r.privDeltaMB);
+        qInfo("进程峰值 WorkingSet: %.0f MB", peak.peakMB);
+        qInfo("===============================================================");
+
+        QFile csv(QDir::current().absoluteFilePath(QStringLiteral("janus-perf.csv")));
+        if (csv.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            QTextStream ts(&csv);
+            ts << "scene,median_ms,ws_delta_mb,priv_delta_mb\n";
+            for (const auto& r : m_rows)
+                ts << r.name << ',' << r.ms << ',' << r.wsDeltaMB << ','
+                   << r.privDeltaMB << '\n';
+            ts << "peak_working_set_mb," << peak.peakMB << ",,\n";
+            qInfo("CSV: %s", qPrintable(csv.fileName()));
+        }
+    }
+};
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    PerfBenchmarkTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "PerfBenchmarkTest.moc"

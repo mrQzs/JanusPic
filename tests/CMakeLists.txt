@@ -1014,6 +1014,32 @@ add_test(NAME Precision COMMAND tPrecision)
 set_tests_properties(Precision PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# 性能/内存基准(不注册 ctest,手动跑):构建后直接执行
+#   bin\<config>\tPerfBenchmark.exe
+# 输出控制台表 + 工作目录 janus-perf.csv;用于定位内存/性能痛点与建基线。
+add_executable(tPerfBenchmark
+    PerfBenchmarkTest.cpp
+    BenchUtil.h
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.h
+    ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.h
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.h
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
+)
+target_include_directories(tPerfBenchmark PRIVATE
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src
+    ${CMAKE_SOURCE_DIR}/plugins/convert/src
+    ${CMAKE_SOURCE_DIR}/plugins/filters/src
+    ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
+target_link_libraries(tPerfBenchmark PRIVATE
+    janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+if(WIN32)
+    target_link_libraries(tPerfBenchmark PRIVATE Psapi)   # GetProcessMemoryInfo
+endif()
+
 # A1 16-bit 管线(16i)· 端到端验收:16-bit TIFF → 极端 S 曲线 → PNG16,
 # 直方图覆盖率对照断言无 8-bit 色带;QuickSaver 高位深落盘往返。
 add_executable(tDeepPipelineE2E
