@@ -137,8 +137,15 @@ if(JANUS_HAS_LIBRAW)
 endif()
 
 if(JANUS_HAS_OPENCV)
-    add_executable(tOpenCvImageSource OpenCvImageSourceTest.cpp)
-    target_link_libraries(tOpenCvImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+    # 编入 OpenCvImageSource.cpp(私有类,DLL 不导出):高位深 matToImage 用例
+    # 需直接实例化该源(绕开 registry 里其他源对 TIFF 的抢先),样张经 cv::imwrite
+    # 直写,故测试自身也链 janus::opencv(Debug 下宏缺席,用例 QSKIP)。
+    add_executable(tOpenCvImageSource OpenCvImageSourceTest.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/OpenCvImageSource.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/OpenCvImageSource.h)
+    target_include_directories(tOpenCvImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+    target_link_libraries(tOpenCvImageSource PRIVATE
+        janus::janus-core janus::janus-base janus::opencv Qt6::Test)
     # 该测试验证「OpenCV 集成存在」;Debug 配置下 OpenCV 被门控禁用。
     # 多配置生成器以 CONFIGURATIONS 限定;单配置生成器 CONFIGURATIONS 不读
     # CMAKE_BUILD_TYPE(裸 ctest 会静默过滤成假阴性),故按构建类型注册。
