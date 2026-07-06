@@ -59,7 +59,9 @@ color_adjust::Params fullColorParams() {
     p.shadows = 20; p.highlights = -15; p.whites = 10; p.blacks = -10;
     p.saturation = 1.3; p.vibrance = 25;
     p.curveRgb = {QPointF(0, 0), QPointF(0.4, 0.35), QPointF(0.7, 0.8), QPointF(1, 1)};
-    p.hsl[0].hue = 20; p.hsl[3].saturation = -30;   // 触发 HSL 逐像素分支
+    // 触发 HSL 逐像素分支——注意仅设 2 域,非 8 域全开的最坏路径
+    //(Codex 复核:评估 HSL 最坏成本时勿用本数据外推)。
+    p.hsl[0].hue = 20; p.hsl[3].saturation = -30;
     return p;
 }
 
@@ -96,7 +98,10 @@ class PerfBenchmarkTest : public QObject {
         std::sort(times.begin(), times.end());
         bench::Row r;
         r.name = name;
+        r.msMin = times.front();
         r.ms = times[times.size() / 2];
+        r.msMax = times.back();
+        r.memSupported = before.supported && after.supported;
         r.wsDeltaMB = after.workingSetMB - before.workingSetMB;
         r.privDeltaMB = after.privateMB - before.privateMB;
         m_rows << r;
@@ -210,12 +215,15 @@ private slots:
             const QString p = core::QuickSaver::save(
                 src16, m_dir.path(), QStringLiteral("bench16_%1").arg(seq++),
                 QStringLiteral("png"));
+            // 失败会把 1×1 占位的耗时记成写盘成绩,基准不可信(Codex 复核)。
+            if (p.isEmpty()) qFatal("export/png16 保存失败,基准中止");
             return QImage(1, 1, QImage::Format_ARGB32);   // 占位,时间为主
         });
         benchImage(QStringLiteral("export/png8-write"), 3, [&] {
-            core::QuickSaver::save(src8, m_dir.path(),
-                                   QStringLiteral("bench8_%1").arg(seq++),
-                                   QStringLiteral("png"));
+            const QString p = core::QuickSaver::save(
+                src8, m_dir.path(), QStringLiteral("bench8_%1").arg(seq++),
+                QStringLiteral("png"));
+            if (p.isEmpty()) qFatal("export/png8 保存失败,基准中止");
             return QImage(1, 1, QImage::Format_ARGB32);
         });
     }
@@ -233,31 +241,48 @@ private slots:
         bench::Row r;
         r.name = QStringLiteral("leak/open-close-png16-x30-MB-per-iter");
         r.ms = 0.0;
+        r.memSupported = start.supported && end.supported;
         r.privDeltaMB = slope;
         r.wsDeltaMB = (end.workingSetMB - start.workingSetMB) / 30.0;
         m_rows << r;
+        // 灵敏度边界(Codex 复核):~2MB/次量级的粗筛,小泄漏与分配器缓存
+        // 爬坡不可分辨——结论只能说「无明显泄漏迹象」,非严格无泄漏证明。
         QVERIFY2(slope < 2.0, qPrintable(QString::number(slope)));   // 灾难兜底
     }
 
     void cleanupTestCase() {
         const auto peak = bench::sampleMemory();
         qInfo(" ");
-        qInfo("================ JanusPic 性能/内存基准(12.6MP)================");
-        qInfo("%-34s %10s %12s %12s", "场景", "中位ms", "WS增量MB", "Priv增量MB");
-        for (const auto& r : m_rows)
-            qInfo("%-34s %10.1f %12.1f %12.1f",
-                  qPrintable(r.name), r.ms, r.wsDeltaMB, r.privDeltaMB);
-        qInfo("进程峰值 WorkingSet: %.0f MB", peak.peakMB);
-        qInfo("===============================================================");
+        qInfo("============== JanusPic perf/mem baseline (12.6MP) ==============");
+        qInfo("%-36s %8s %8s %8s %10s %10s", "scene", "min", "med", "max",
+              "wsDelta", "privDelta");
+        for (const auto& r : m_rows) {
+            if (r.memSupported)
+                qInfo("%-36s %8.1f %8.1f %8.1f %9.1fM %9.1fM",
+                      qPrintable(r.name), r.msMin, r.ms, r.msMax,
+                      r.wsDeltaMB, r.privDeltaMB);
+            else
+                qInfo("%-36s %8.1f %8.1f %8.1f %10s %10s",
+                      qPrintable(r.name), r.msMin, r.ms, r.msMax, "n/a", "n/a");
+        }
+        // 峰值为进程级全局值,串行多场景互相污染——仅整体参考,勿归因单场景。
+        if (peak.supported)
+            qInfo("peak working set (global, not per-scene): %.0f MB", peak.peakMB);
+        qInfo("=================================================================");
 
         QFile csv(QDir::current().absoluteFilePath(QStringLiteral("janus-perf.csv")));
         if (csv.open(QIODevice::WriteOnly | QIODevice::Text)) {
             QTextStream ts(&csv);
-            ts << "scene,median_ms,ws_delta_mb,priv_delta_mb\n";
-            for (const auto& r : m_rows)
-                ts << r.name << ',' << r.ms << ',' << r.wsDeltaMB << ','
-                   << r.privDeltaMB << '\n';
-            ts << "peak_working_set_mb," << peak.peakMB << ",,\n";
+            ts << "scene,min_ms,median_ms,max_ms,ws_delta_mb,priv_delta_mb\n";
+            for (const auto& r : m_rows) {
+                ts << r.name << ',' << r.msMin << ',' << r.ms << ',' << r.msMax << ',';
+                if (r.memSupported)
+                    ts << r.wsDeltaMB << ',' << r.privDeltaMB << '\n';
+                else
+                    ts << "n/a,n/a\n";
+            }
+            if (peak.supported)
+                ts << "peak_working_set_mb_global," << peak.peakMB << ",,,,\n";
             qInfo("CSV: %s", qPrintable(csv.fileName()));
         }
     }

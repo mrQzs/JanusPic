@@ -21,6 +21,7 @@
 namespace bench {
 
 struct MemSample {
+    bool   supported    = false;   // false=平台不支持/采样失败,数值无意义
     double workingSetMB = 0.0;
     double privateMB    = 0.0;
     double peakMB       = 0.0;   // 进程级历史峰值(全局)
@@ -34,11 +35,14 @@ inline MemSample sampleMemory() {
     if (GetProcessMemoryInfo(GetCurrentProcess(),
                              reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc),
                              sizeof(pmc))) {
+        s.supported    = true;
         s.workingSetMB = double(pmc.WorkingSetSize) / (1024.0 * 1024.0);
         s.privateMB    = double(pmc.PrivateUsage) / (1024.0 * 1024.0);
         s.peakMB       = double(pmc.PeakWorkingSetSize) / (1024.0 * 1024.0);
     }
 #endif
+    // 非 Windows/失败:supported=false,消费端应显示 n/a 而非 0
+    //(Codex 复核:静默 0 会被误读为「内存开销为零」)。
     return s;
 }
 
@@ -58,12 +62,16 @@ inline double medianMs(int runs, const std::function<void()>& fn) {
     return times[times.size() / 2];
 }
 
-// 单行结果:场景名 | 中位耗时 | 持有期 WorkingSet 增量 | Private 增量。
+// 单行结果:场景名 | 耗时 min/中位/max | 持有期 WorkingSet/Private 增量。
+// min/max 供判断抖动与磁盘缓存影响(Codex 复核建议)。
 struct Row {
     QString name;
-    double  ms = 0.0;
+    double  msMin = 0.0;
+    double  ms = 0.0;       // median
+    double  msMax = 0.0;
     double  wsDeltaMB = 0.0;
     double  privDeltaMB = 0.0;
+    bool    memSupported = false;
 };
 
 }  // namespace bench
