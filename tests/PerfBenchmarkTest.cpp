@@ -12,11 +12,13 @@
 #include "MosaicEngine.h"
 
 #include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/Precision.h"
 #include "janus/core/QuickSaver.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/plugin/EventBus.h"
 
 #include <QtTest>
 #include <QCoreApplication>
@@ -230,6 +232,93 @@ private slots:
                    [&] { return openVia(ctx, m_png16n); });
         benchImage(QStringLiteral("decode/tiff16-noise"), 3,
                    [&] { return openVia(ctx, m_tiff16n); });
+    }
+
+    // 片P3:FrameCache 命中与 prefetch 覆盖场景——支撑「预读覆盖 png16 解码
+    // 延迟」的体验结论(07-06 基线待办)。计时语义:close+invalidate 微秒级,
+    // 主体是 open→帧可用(泵事件循环,含 QThreadPool 调度与 GUI 线程回投),
+    // 即用户感知的翻页延迟;fixture 用 png16-noise(P2 论证其解码耗时对真实
+    // 内容较稳)。
+    void cacheAndPrefetchScenarios() {
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BenchCache"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        auto* doc = ctx.document();
+
+        // 帧可用等待:open 未命中缓存时 currentImage 先被置空再异步填充,
+        // 空转泵事件直到非空;命中则同步非空,立即返回。
+        const auto waitImage = [&](int timeoutMs) {
+            QElapsedTimer t; t.start();
+            while (doc->currentImage().isNull() && t.elapsed() < timeoutMs)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            return !doc->currentImage().isNull();
+        };
+        int loadingCount = 0;
+        ctx.eventBus()->subscribe(QStringLiteral("document.loading"),
+                                  [&loadingCount](const QVariantMap&) { ++loadingCount; });
+
+        // 1) miss:invalidate 清缓存后 open——无预读时的翻页感知延迟。
+        benchImage(QStringLiteral("cache/open-miss-png16-noise"), 3, [&] {
+            doc->close();
+            doc->invalidate(m_png16n);
+            if (!doc->open(m_png16n) || !waitImage(15000))
+                qFatal("cache/open-miss 打开失败,基准中止");
+            return doc->currentImage();
+        });
+
+        // 2) hit:上一场景末次解码已回填缓存,重复 open 同路径(重看同一张)。
+        benchImage(QStringLiteral("cache/open-hit-png16-noise"), 3, [&] {
+            doc->close();
+            if (!doc->open(m_png16n) || doc->currentImage().isNull())
+                qFatal("cache/open-hit 未命中缓存:场景前置被破坏,基准中止");
+            return doc->currentImage();
+        });
+
+        // 3) prefetch 完成后翻页:预读留足时间(1500ms ≈ 直解中位 10× 余量),
+        //    open 应同步命中——settleLoading 断言钉死「不走 loading」,任一次
+        //    走异步路径即场景语义不成立(预读未覆盖)。
+        // 计时只包 open→帧可用段:settle 等待(qWait 1500ms ≈ 直解中位 10×
+        // 余量)是场景前置而非被测延迟,不得计入(经 benchImage 会把等待算进
+        // 中位,表格失真)——手工循环构造 Row(leakSlope 先例);帧驻缓存,
+        // 持有期内存增量无意义,标 memSupported=false 显示 n/a。
+        {
+            std::vector<double> times;
+            int settleLoading = 0;
+            for (int i = 0; i < 4; ++i) {   // 1 热身 + 3 计时
+                doc->close();
+                doc->invalidate(m_png16n);
+                doc->prefetch({m_png16n});
+                QTest::qWait(1500);
+                const int before = loadingCount;
+                QElapsedTimer t; t.start();
+                if (!doc->open(m_png16n) || !waitImage(15000))
+                    qFatal("prefetch/settle 打开失败,基准中止");
+                const double ms = double(t.nsecsElapsed()) / 1e6;
+                settleLoading += loadingCount - before;
+                if (i > 0) times.push_back(ms);
+            }
+            std::sort(times.begin(), times.end());
+            bench::Row r;
+            r.name = QStringLiteral("prefetch/settle-then-open-png16-noise");
+            r.msMin = times.front();
+            r.ms = times[times.size() / 2];
+            r.msMax = times.back();
+            m_rows << r;
+            QVERIFY2(settleLoading == 0,
+                     qPrintable(QStringLiteral("prefetch 后 open 走了 %1 次 loading:预读未覆盖")
+                                    .arg(settleLoading)));
+        }
+
+        // 4) prefetch 提交后立即翻页(预读只完成一半):in-flight 去重应共享
+        //    同一次解码(不双解),感知延迟 ≈ miss,不得劣化为两次解码。
+        benchImage(QStringLiteral("prefetch/immediate-open-png16-noise"), 3, [&] {
+            doc->close();
+            doc->invalidate(m_png16n);
+            doc->prefetch({m_png16n});
+            if (!doc->open(m_png16n) || !waitImage(15000))
+                qFatal("prefetch/immediate 打开失败,基准中止");
+            return doc->currentImage();
+        });
     }
 
     void displayScenarios() {
