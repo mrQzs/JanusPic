@@ -205,6 +205,11 @@ private slots:
         benchImage(QStringLiteral("mosaic/gauss-center-16bit"), 3, [&] {
             return mosaic::applyRegion(src16, region, mosaic::Style::GaussianBlur, 24);
         });
+        // 片17 滑窗化灾难兜底:朴素 O(radius) 实现此场景 4.2s,滑窗后 236ms;
+        // 上界 2000ms 仅拦复杂度回退,数值波动不红(本文件断言惯例)。
+        QVERIFY2(m_rows.last().ms < 2000.0,
+                 qPrintable(QStringLiteral("mosaic 高斯 %1ms:疑似滑窗退化为朴素 O(radius)")
+                                .arg(m_rows.last().ms)));
     }
 
     void exportScenarios() {

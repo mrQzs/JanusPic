@@ -47,35 +47,76 @@ void blackBlock(QImage& img, const QRect& r) {
 }
 
 // 单趟水平+垂直箱式模糊（半径 radius），只在 region 内读写、边界钳制到 region。
+// 片17:滑动窗口 O(1)/像素(原朴素 O(radius)/像素,6.3MP 区域 radius=24 实测
+// 4.2s,docs/perf/2026-07-06-baseline.md 头号痛点)。纯等价变换,语义不变:
+// 窗口 = [i-radius, i+radius] ∩ region,越界样本跳过 ⇒ 计数 n 随边界动态收缩
+// (非 color-adjust 的钳制式恒定 2r+1 窗口——那会改变区域边缘输出);alpha
+// 保留原像素。进/出窗样本按是否落在 region 内条件加减维护 sum/n,整数和与
+// 求和顺序无关,输出与朴素版逐位一致(MosaicEngineTest::blurMatchesNaiveOracle*)。
 void boxBlurPass(const QImage& srcRegion, QImage& dst, const QRect& r, int radius) {
-    // 水平
+    const int left = r.left(), right = r.right();
+    const int top = r.top(), bottom = r.bottom();
+    // 水平:逐行滑窗。
     QImage tmp = srcRegion;
-    for (int y = r.top(); y <= r.bottom(); ++y) {
+    for (int y = top; y <= bottom; ++y) {
         const QRgb* in = reinterpret_cast<const QRgb*>(srcRegion.constScanLine(y));
         QRgb* out = reinterpret_cast<QRgb*>(tmp.scanLine(y));
-        for (int x = r.left(); x <= r.right(); ++x) {
-            quint64 sr = 0, sg = 0, sb = 0; int n = 0;
-            for (int dx = -radius; dx <= radius; ++dx) {
-                const int xx = x + dx;
-                if (xx < r.left() || xx > r.right()) continue;
-                sr += qRed(in[xx]); sg += qGreen(in[xx]); sb += qBlue(in[xx]); ++n;
-            }
+        quint64 sr = 0, sg = 0, sb = 0;
+        int n = 0;
+        for (int xx = left; xx <= std::min(right, left + radius); ++xx) {
+            sr += qRed(in[xx]); sg += qGreen(in[xx]); sb += qBlue(in[xx]); ++n;
+        }
+        for (int x = left; x <= right; ++x) {
             out[x] = qRgba(int(sr / n), int(sg / n), int(sb / n), qAlpha(in[x]));
+            const int add = x + radius + 1;
+            if (add <= right) {
+                sr += qRed(in[add]); sg += qGreen(in[add]); sb += qBlue(in[add]); ++n;
+            }
+            const int sub = x - radius;
+            if (sub >= left) {
+                sr -= qRed(in[sub]); sg -= qGreen(in[sub]); sb -= qBlue(in[sub]); --n;
+            }
         }
     }
-    // 垂直
-    for (int x = r.left(); x <= r.right(); ++x) {
-        for (int y = r.top(); y <= r.bottom(); ++y) {
-            quint64 sr = 0, sg = 0, sb = 0; int n = 0;
-            for (int dy = -radius; dy <= radius; ++dy) {
-                const int yy = y + dy;
-                if (yy < r.top() || yy > r.bottom()) continue;
-                const QRgb* in = reinterpret_cast<const QRgb*>(tmp.constScanLine(yy));
-                sr += qRed(in[x]); sg += qGreen(in[x]); sb += qBlue(in[x]); ++n;
+    // 垂直:列累加数组 + 行式扫描(逐列走 scanLine 会跨行跳读,大图上缓存
+    // 不友好);窗口只受 top/bottom 钳制,n 与列无关,标量维护即可。
+    const int w = right - left + 1;
+    std::vector<quint64> colR(size_t(w), 0), colG(size_t(w), 0), colB(size_t(w), 0);
+    int n = 0;
+    for (int yy = top; yy <= std::min(bottom, top + radius); ++yy) {
+        const QRgb* in = reinterpret_cast<const QRgb*>(tmp.constScanLine(yy));
+        for (int i = 0; i < w; ++i) {
+            colR[i] += qRed(in[left + i]);
+            colG[i] += qGreen(in[left + i]);
+            colB[i] += qBlue(in[left + i]);
+        }
+        ++n;
+    }
+    for (int y = top; y <= bottom; ++y) {
+        QRgb* out = reinterpret_cast<QRgb*>(dst.scanLine(y));
+        const QRgb* keep = reinterpret_cast<const QRgb*>(tmp.constScanLine(y));
+        for (int i = 0; i < w; ++i)
+            out[left + i] = qRgba(int(colR[i] / n), int(colG[i] / n),
+                                  int(colB[i] / n), qAlpha(keep[left + i]));
+        const int add = y + radius + 1;
+        if (add <= bottom) {
+            const QRgb* in = reinterpret_cast<const QRgb*>(tmp.constScanLine(add));
+            for (int i = 0; i < w; ++i) {
+                colR[i] += qRed(in[left + i]);
+                colG[i] += qGreen(in[left + i]);
+                colB[i] += qBlue(in[left + i]);
             }
-            QRgb* out = reinterpret_cast<QRgb*>(dst.scanLine(y));
-            const QRgb* keep = reinterpret_cast<const QRgb*>(tmp.constScanLine(y));
-            out[x] = qRgba(int(sr / n), int(sg / n), int(sb / n), qAlpha(keep[x]));
+            ++n;
+        }
+        const int sub = y - radius;
+        if (sub >= top) {
+            const QRgb* in = reinterpret_cast<const QRgb*>(tmp.constScanLine(sub));
+            for (int i = 0; i < w; ++i) {
+                colR[i] -= qRed(in[left + i]);
+                colG[i] -= qGreen(in[left + i]);
+                colB[i] -= qBlue(in[left + i]);
+            }
+            --n;
         }
     }
 }
@@ -159,35 +200,69 @@ void blackBlockDeep(QImage& img, const QRect& r) {
     }
 }
 
+// 片17:与 8-bit 版逐行同构的滑动窗口化(语义同上:动态 n + alpha 保留)。
 void boxBlurPassDeep(const QImage& srcRegion, QImage& dst, const QRect& r, int radius) {
+    const int left = r.left(), right = r.right();
+    const int top = r.top(), bottom = r.bottom();
     QImage tmp = srcRegion;
-    for (int y = r.top(); y <= r.bottom(); ++y) {
+    for (int y = top; y <= bottom; ++y) {
         const auto* in = reinterpret_cast<const QRgba64*>(srcRegion.constScanLine(y));
         auto* out = reinterpret_cast<QRgba64*>(tmp.scanLine(y));
-        for (int x = r.left(); x <= r.right(); ++x) {
-            quint64 sr = 0, sg = 0, sb = 0; int n = 0;
-            for (int dx = -radius; dx <= radius; ++dx) {
-                const int xx = x + dx;
-                if (xx < r.left() || xx > r.right()) continue;
-                sr += in[xx].red(); sg += in[xx].green(); sb += in[xx].blue(); ++n;
-            }
+        quint64 sr = 0, sg = 0, sb = 0;
+        int n = 0;
+        for (int xx = left; xx <= std::min(right, left + radius); ++xx) {
+            sr += in[xx].red(); sg += in[xx].green(); sb += in[xx].blue(); ++n;
+        }
+        for (int x = left; x <= right; ++x) {
             out[x] = qRgba64(quint16(sr / n), quint16(sg / n), quint16(sb / n),
                              in[x].alpha());
+            const int add = x + radius + 1;
+            if (add <= right) {
+                sr += in[add].red(); sg += in[add].green(); sb += in[add].blue(); ++n;
+            }
+            const int sub = x - radius;
+            if (sub >= left) {
+                sr -= in[sub].red(); sg -= in[sub].green(); sb -= in[sub].blue(); --n;
+            }
         }
     }
-    for (int x = r.left(); x <= r.right(); ++x) {
-        for (int y = r.top(); y <= r.bottom(); ++y) {
-            quint64 sr = 0, sg = 0, sb = 0; int n = 0;
-            for (int dy = -radius; dy <= radius; ++dy) {
-                const int yy = y + dy;
-                if (yy < r.top() || yy > r.bottom()) continue;
-                const auto* in = reinterpret_cast<const QRgba64*>(tmp.constScanLine(yy));
-                sr += in[x].red(); sg += in[x].green(); sb += in[x].blue(); ++n;
+    const int w = right - left + 1;
+    std::vector<quint64> colR(size_t(w), 0), colG(size_t(w), 0), colB(size_t(w), 0);
+    int n = 0;
+    for (int yy = top; yy <= std::min(bottom, top + radius); ++yy) {
+        const auto* in = reinterpret_cast<const QRgba64*>(tmp.constScanLine(yy));
+        for (int i = 0; i < w; ++i) {
+            colR[i] += in[left + i].red();
+            colG[i] += in[left + i].green();
+            colB[i] += in[left + i].blue();
+        }
+        ++n;
+    }
+    for (int y = top; y <= bottom; ++y) {
+        auto* out = reinterpret_cast<QRgba64*>(dst.scanLine(y));
+        const auto* keep = reinterpret_cast<const QRgba64*>(tmp.constScanLine(y));
+        for (int i = 0; i < w; ++i)
+            out[left + i] = qRgba64(quint16(colR[i] / n), quint16(colG[i] / n),
+                                    quint16(colB[i] / n), keep[left + i].alpha());
+        const int add = y + radius + 1;
+        if (add <= bottom) {
+            const auto* in = reinterpret_cast<const QRgba64*>(tmp.constScanLine(add));
+            for (int i = 0; i < w; ++i) {
+                colR[i] += in[left + i].red();
+                colG[i] += in[left + i].green();
+                colB[i] += in[left + i].blue();
             }
-            auto* out = reinterpret_cast<QRgba64*>(dst.scanLine(y));
-            const auto* keep = reinterpret_cast<const QRgba64*>(tmp.constScanLine(y));
-            out[x] = qRgba64(quint16(sr / n), quint16(sg / n), quint16(sb / n),
-                             keep[x].alpha());
+            ++n;
+        }
+        const int sub = y - radius;
+        if (sub >= top) {
+            const auto* in = reinterpret_cast<const QRgba64*>(tmp.constScanLine(sub));
+            for (int i = 0; i < w; ++i) {
+                colR[i] -= in[left + i].red();
+                colG[i] -= in[left + i].green();
+                colB[i] -= in[left + i].blue();
+            }
+            --n;
         }
     }
 }

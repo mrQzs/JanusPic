@@ -3,7 +3,10 @@
 
 #include "MosaicEngine.h"
 
+#include <QElapsedTimer>
 #include <QtTest>
+
+#include <algorithm>
 
 using mosaic::applyRegion;
 using mosaic::Style;
@@ -31,6 +34,87 @@ double regionVariance(const QImage& img, const QRect& r) {
     return n ? sum2 / n - (sum / n) * (sum / n) : 0.0;
 }
 
+// ---- 片17 语义锁定 oracle:按定义直译的朴素 O(radius) 三趟盒式模糊 ----
+// 语义:窗口 = [i-radius, i+radius] ∩ region(越界样本跳过,计数 n 随边界
+// 动态收缩,非恒定 2r+1),RGB 取窗口整除均值,alpha 保留原像素;三趟迭代,
+// 每趟输入为上一趟输出。引擎的滑动窗口实现是纯等价变换(整数和与求和顺序
+// 无关),输出必须与本 oracle 逐位一致——含 radius ≥ 区域尺寸的全收缩窗口。
+
+QImage naiveGaussOracle8(const QImage& src, const QRect& r, int radius) {
+    QImage img = src;
+    for (int pass = 0; pass < 3; ++pass) {
+        const QImage snapshot = img;
+        QImage tmp = snapshot;
+        for (int y = r.top(); y <= r.bottom(); ++y) {
+            const QRgb* in = reinterpret_cast<const QRgb*>(snapshot.constScanLine(y));
+            QRgb* out = reinterpret_cast<QRgb*>(tmp.scanLine(y));
+            for (int x = r.left(); x <= r.right(); ++x) {
+                quint64 sr = 0, sg = 0, sb = 0; int n = 0;
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const int xx = x + dx;
+                    if (xx < r.left() || xx > r.right()) continue;
+                    sr += qRed(in[xx]); sg += qGreen(in[xx]); sb += qBlue(in[xx]); ++n;
+                }
+                out[x] = qRgba(int(sr / n), int(sg / n), int(sb / n), qAlpha(in[x]));
+            }
+        }
+        for (int y = r.top(); y <= r.bottom(); ++y) {
+            QRgb* out = reinterpret_cast<QRgb*>(img.scanLine(y));
+            const QRgb* keep = reinterpret_cast<const QRgb*>(tmp.constScanLine(y));
+            for (int x = r.left(); x <= r.right(); ++x) {
+                quint64 sr = 0, sg = 0, sb = 0; int n = 0;
+                for (int dy = -radius; dy <= radius; ++dy) {
+                    const int yy = y + dy;
+                    if (yy < r.top() || yy > r.bottom()) continue;
+                    const QRgb px = reinterpret_cast<const QRgb*>(tmp.constScanLine(yy))[x];
+                    sr += qRed(px); sg += qGreen(px); sb += qBlue(px); ++n;
+                }
+                out[x] = qRgba(int(sr / n), int(sg / n), int(sb / n), qAlpha(keep[x]));
+            }
+        }
+    }
+    return img;
+}
+
+QImage naiveGaussOracle16(const QImage& src, const QRect& r, int radius) {
+    QImage img = src;
+    for (int pass = 0; pass < 3; ++pass) {
+        const QImage snapshot = img;
+        QImage tmp = snapshot;
+        for (int y = r.top(); y <= r.bottom(); ++y) {
+            const auto* in = reinterpret_cast<const QRgba64*>(snapshot.constScanLine(y));
+            auto* out = reinterpret_cast<QRgba64*>(tmp.scanLine(y));
+            for (int x = r.left(); x <= r.right(); ++x) {
+                quint64 sr = 0, sg = 0, sb = 0; int n = 0;
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const int xx = x + dx;
+                    if (xx < r.left() || xx > r.right()) continue;
+                    sr += in[xx].red(); sg += in[xx].green(); sb += in[xx].blue(); ++n;
+                }
+                out[x] = qRgba64(quint16(sr / n), quint16(sg / n), quint16(sb / n),
+                                 in[x].alpha());
+            }
+        }
+        for (int y = r.top(); y <= r.bottom(); ++y) {
+            auto* out = reinterpret_cast<QRgba64*>(img.scanLine(y));
+            const auto* keep = reinterpret_cast<const QRgba64*>(tmp.constScanLine(y));
+            for (int x = r.left(); x <= r.right(); ++x) {
+                quint64 sr = 0, sg = 0, sb = 0; int n = 0;
+                for (int dy = -radius; dy <= radius; ++dy) {
+                    const int yy = y + dy;
+                    if (yy < r.top() || yy > r.bottom()) continue;
+                    const QRgba64 px =
+                        reinterpret_cast<const QRgba64*>(tmp.constScanLine(yy))[x];
+                    sr += px.red(); sg += px.green(); sb += px.blue(); ++n;
+                }
+                out[x] = qRgba64(quint16(sr / n), quint16(sg / n), quint16(sb / n),
+                                 keep[x].alpha());
+            }
+        }
+    }
+    return img;
+}
+
 }  // namespace
 
 class MosaicEngineTest : public QObject {
@@ -48,6 +132,11 @@ private slots:
     void brushSinglePointPaintsDot();        // C3
     void brushEmptyStrokeReturnsOriginal();  // C3
     void brushFeatherBlendsEdge();           // C3
+
+    // ---- 片17:boxBlur 滑窗化(O(radius)/px → O(1)/px)语义锁定 + 复杂度红线 ----
+    void blurMatchesNaiveOracle8();
+    void blurMatchesNaiveOracle16();
+    void blurCostIndependentOfRadius();
 
 // ---- 16g:16-bit 分支(五方式 deep 版 + 混合行级统一)----
 
@@ -363,6 +452,90 @@ void MosaicEngineTest::brushFeatherBlendsEdge() {
     QVERIFY(center.blue() > 200 && center.red() < 60);
     const QColor edge = out.pixelColor(40, 30 - (8 + 3));   // 羽化带
     QVERIFY(edge.red() > 40 && edge.blue() > 10);           // 混合而非二值
+}
+
+// ---- 片17:滑窗化语义锁定——引擎输出与朴素 oracle 逐位一致 ----
+
+void MosaicEngineTest::blurMatchesNaiveOracle8() {
+    // 每像素 RGBA 全不同的确定性图案:变化 alpha 一并锁定"alpha 保留原像素"。
+    QImage src(61, 47, QImage::Format_ARGB32);
+    for (int y = 0; y < 47; ++y) {
+        QRgb* row = reinterpret_cast<QRgb*>(src.scanLine(y));
+        for (int x = 0; x < 61; ++x)
+            row[x] = qRgba((x * 7 + y * 13) & 0xFF, (x * 3 + y * 5) & 0xFF,
+                           (x * 11 + y) & 0xFF, (x + y * 9) & 0xFF);
+    }
+    const struct { QRect r; int radius; } cases[] = {
+        {QRect(7, 5, 30, 24), 1},     // 最小半径
+        {QRect(7, 5, 30, 24), 8},     // 常规:窗口含完整段与边缘收缩段
+        {QRect(7, 5, 30, 24), 29},    // radius ≥ 区域高:窗口全程收缩,动态 n 全程生效
+        {QRect(0, 0, 20, 16), 5},     // 区域贴图左上角
+        {QRect(41, 27, 20, 20), 6},   // 区域贴图右下角
+    };
+    for (const auto& c : cases) {
+        const QImage out = applyRegion(src, c.r, Style::GaussianBlur, c.radius);
+        const QImage want = naiveGaussOracle8(src, c.r, c.radius);
+        QVERIFY2(out == want,
+                 qPrintable(QStringLiteral("region=(%1,%2 %3x%4) radius=%5 与朴素语义不一致")
+                                .arg(c.r.x()).arg(c.r.y()).arg(c.r.width())
+                                .arg(c.r.height()).arg(c.radius)));
+    }
+}
+
+void MosaicEngineTest::blurMatchesNaiveOracle16() {
+    // 16-bit 值覆盖高低区间(含 >32767),alpha 逐像素变化。
+    QImage src(53, 41, QImage::Format_RGBA64);
+    for (int y = 0; y < 41; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(src.scanLine(y));
+        for (int x = 0; x < 53; ++x)
+            row[x] = qRgba64(quint16(x * 1259 + y * 2477),
+                             quint16(65535 - x * 907 - y * 353),
+                             quint16(x * 5501 + y * 131),
+                             quint16(30000 + x * 401 + y * 577));
+    }
+    const struct { QRect r; int radius; } cases[] = {
+        {QRect(6, 4, 28, 22), 3},     // 常规
+        {QRect(6, 4, 28, 22), 27},    // radius ≥ 区域高(22)且接近宽:全收缩窗口
+        {QRect(0, 0, 53, 41), 9},     // 整图区域
+    };
+    for (const auto& c : cases) {
+        const QImage out = applyRegion(src, c.r, Style::GaussianBlur, c.radius);
+        const QImage want = naiveGaussOracle16(src, c.r, c.radius);
+        QVERIFY2(out == want,
+                 qPrintable(QStringLiteral("region=(%1,%2 %3x%4) radius=%5 与朴素语义不一致")
+                                .arg(c.r.x()).arg(c.r.y()).arg(c.r.width())
+                                .arg(c.r.height()).arg(c.radius)));
+    }
+}
+
+// 片17 性能回归红线(Codex 审核中级项修正:原墙钟阈值在 Debug/慢机/CI 虚拟机
+// 上会环境性误红,改为复杂度特征断言;灾难性墙钟上界移入 tPerfBenchmark)。
+// 滑动窗口 O(1)/像素的耗时与 radius 无关,朴素 O(radius)/像素则近似线性:
+// radius 8→128 采样量 17→257 约 15 倍。断言大半径耗时 ≤ 小半径 4 倍 + 200ms
+// 容差(大半径取两次最小值,单次调度突发不误红)——对机器绝对速度不敏感,
+// 仅对复杂度回归敏感,回退为朴素实现必红(实测朴素比值 >10)。
+void MosaicEngineTest::blurCostIndependentOfRadius() {
+    QImage src(768, 768, QImage::Format_RGBA64);
+    for (int y = 0; y < 768; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(src.scanLine(y));
+        for (int x = 0; x < 768; ++x)
+            row[x] = qRgba64(quint16(x * 85), quint16(y * 85),
+                             quint16((x + y) * 42), 65535);
+    }
+    const QRect all(0, 0, 768, 768);
+    auto timeBlur = [&](int radius) -> qint64 {
+        QElapsedTimer t;
+        t.start();
+        const QImage out = applyRegion(src, all, Style::GaussianBlur, radius);
+        return out.isNull() ? -1 : t.elapsed();
+    };
+    const qint64 tSmall = timeBlur(8);
+    const qint64 tLarge = std::min(timeBlur(128), timeBlur(128));
+    QVERIFY(tSmall >= 0 && tLarge >= 0);
+    QVERIFY2(tLarge <= tSmall * 4 + 200,
+             qPrintable(QStringLiteral("radius=128 耗时 %1ms vs radius=8 耗时 %2ms:"
+                                       "耗时随半径增长,疑似滑窗退化为朴素 O(radius)")
+                            .arg(tLarge).arg(tSmall)));
 }
 
 QTEST_MAIN(MosaicEngineTest)
