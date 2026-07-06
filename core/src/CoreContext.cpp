@@ -9,6 +9,9 @@
 #include "DirectoryNavigator.h"
 #include "DocumentSession.h"
 #include "ImageSourceRegistry.h"
+#if JANUS_HAS_LIBHEIF
+#include "HeifImageSource.h"
+#endif
 #if JANUS_HAS_OPENCV
 #include "OpenCvImageSource.h"
 #endif
@@ -78,6 +81,11 @@ void CoreContext::registerBuiltinImageSources() {
 #endif
 #if JANUS_HAS_OPENCV
     m_impl->imageSources.registerSource(std::make_shared<OpenCvImageSource>());
+#endif
+#if JANUS_HAS_LIBHEIF
+    // 片H1:HEIC/HEIF(iPhone 默认格式)。扩展名与 ftyp 魔数分流,与其他
+    // 源无交集;>8bit 直通 RGBA64(A1 管线)。
+    m_impl->imageSources.registerSource(std::make_shared<HeifImageSource>());
 #endif
 }
 

@@ -182,6 +182,43 @@ else()
     set(JANUS_HAS_LIBRAW OFF)
 endif()
 
+# ----- libheif (HEIC/HEIF 解码;libde265 HEVC 后端静态编入 heif.dll) ------
+# 片H1:源码构建 libheif 1.23.1 + libde265 1.1.1(仅解码 + uncompressed
+# 编解码供测试 roundtrip;x265/AVIF 后端未编入——HEIC 解码是产品诉求,
+# 编码不承诺)。布局同 libraw:3rdparty/libheif/{include,lib,bin}。
+set(_libheif_root "${JANUS_3RDPARTY_DIR}/libheif")
+find_path(JANUS_LIBHEIF_INCLUDE_DIR libheif/heif.h
+    HINTS "${_libheif_root}/include"
+    NO_DEFAULT_PATH)
+find_library(JANUS_LIBHEIF_LIBRARY
+    NAMES heif libheif
+    HINTS "${_libheif_root}/lib"
+    NO_DEFAULT_PATH)
+find_file(JANUS_LIBHEIF_DLL
+    NAMES heif.dll libheif.dll
+    HINTS "${_libheif_root}/bin"
+    NO_DEFAULT_PATH)
+if(JANUS_LIBHEIF_INCLUDE_DIR AND JANUS_LIBHEIF_LIBRARY AND JANUS_LIBHEIF_DLL)
+    add_library(janus::libheif SHARED IMPORTED)
+    set_target_properties(janus::libheif PROPERTIES
+        IMPORTED_IMPLIB              "${JANUS_LIBHEIF_LIBRARY}"
+        IMPORTED_LOCATION            "${JANUS_LIBHEIF_DLL}"
+        INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBHEIF_INCLUDE_DIR}")
+    set(JANUS_LIBHEIF_RUNTIME_DLLS "${JANUS_LIBHEIF_DLL}")
+    find_file(JANUS_LIBHEIF_DEP_LIBDE265_DLL
+        NAMES libde265.dll de265.dll
+        HINTS "${_libheif_root}/bin"
+        NO_DEFAULT_PATH)
+    if(JANUS_LIBHEIF_DEP_LIBDE265_DLL)
+        list(APPEND JANUS_LIBHEIF_RUNTIME_DLLS "${JANUS_LIBHEIF_DEP_LIBDE265_DLL}")
+    endif()
+    message(STATUS "JanusPic: libheif -> ${JANUS_LIBHEIF_LIBRARY}")
+    set(JANUS_HAS_LIBHEIF ON)
+else()
+    message(STATUS "JanusPic: libheif not found under ${_libheif_root} — HEIF source disabled.")
+    set(JANUS_HAS_LIBHEIF OFF)
+endif()
+
 # ----- libexif (headers + exif.lib/exif-12.dll) --------------------------
 set(_libexif_root "${JANUS_3RDPARTY_DIR}/libexif")
 find_path(JANUS_LIBEXIF_INCLUDE_DIR libexif/exif-data.h

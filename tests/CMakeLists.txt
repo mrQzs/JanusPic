@@ -158,6 +158,20 @@ if(JANUS_HAS_OPENCV)
     endif()
 endif()
 
+if(JANUS_HAS_LIBHEIF)
+    # 片H1 HEIC 解码:私有源直接实例化(先例 tOpenCvImageSource)+ registry
+    # 端到端;样张固件按源码树绝对路径注入(构建树运行无拷贝)。
+    add_executable(tHeifImageSource HeifImageSourceTest.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/HeifImageSource.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/HeifImageSource.h)
+    target_include_directories(tHeifImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+    target_compile_definitions(tHeifImageSource PRIVATE
+        JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/heif")
+    target_link_libraries(tHeifImageSource PRIVATE
+        janus::janus-core janus::janus-base janus::libheif Qt6::Test)
+    add_test(NAME HeifImageSource COMMAND tHeifImageSource)
+endif()
+
 if(JANUS_HAS_LIBEXIF)
     add_executable(tImageMetadata ImageMetadataTest.cpp)
     target_link_libraries(tImageMetadata PRIVATE
@@ -1108,6 +1122,11 @@ endif()
 if(JANUS_HAS_OPENCV AND TEST OpenCvImageSource)   # 单配置 Debug 下未注册
     set_tests_properties(OpenCvImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+endif()
+
+if(JANUS_HAS_LIBHEIF AND TEST HeifImageSource)
+    set_tests_properties(HeifImageSource PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/libheif/bin")
 endif()
 
 if(JANUS_HAS_LIBEXIF)

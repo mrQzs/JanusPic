@@ -57,6 +57,13 @@ if(JANUS_HAS_OPENCV)
     )
 endif()
 
+if(JANUS_HAS_LIBHEIF)
+    list(APPEND _sources
+        src/HeifImageSource.cpp
+        src/HeifImageSource.h
+    )
+endif()
+
 janus_add_module(janus-core
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
@@ -99,6 +106,18 @@ if(JANUS_HAS_LIBRAW)
                 ${JANUS_LIBRAW_RUNTIME_DLLS}
                 "$<TARGET_FILE_DIR:janus-core>"
         COMMENT "Copying LibRaw runtime DLLs next to janus-core"
+        VERBATIM
+    )
+endif()
+
+if(JANUS_HAS_LIBHEIF)
+    target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBHEIF=1)
+    target_link_libraries(janus-core PRIVATE janus::libheif)
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${JANUS_LIBHEIF_RUNTIME_DLLS}
+                "$<TARGET_FILE_DIR:janus-core>"
+        COMMENT "Copying libheif runtime DLLs next to janus-core"
         VERBATIM
     )
 endif()

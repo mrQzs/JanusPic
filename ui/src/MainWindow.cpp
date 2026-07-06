@@ -1840,6 +1840,11 @@ bool MainWindow::restoreLastDocument() {
     auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
     if (!cfg) return false;
 
+    // 片H1 顺修:命令行带图冷启动(main.cpp 同步 openImage 在先,本函数经
+    // singleShot(0) 在后)必须让位——否则上次会话盖掉用户双击的文件。
+    // 返回 true:文档已在,不落欢迎屏。
+    if (m_ctx->document() && m_ctx->document()->isOpen()) return true;
+
     const QString path = cfg->get(QString::fromLatin1(kLastDocumentKey)).toString();
     if (path.isEmpty()) return false;
 

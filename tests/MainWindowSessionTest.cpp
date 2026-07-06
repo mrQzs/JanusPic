@@ -53,6 +53,7 @@ private slots:
     void savesAndRestoresWindowLayout();
     void pluginMenuContainsManagerAction();
     void restoresLastDocumentOnStartup();
+    void cliOpenBeatsSessionRestore();   // 片H1 顺修:CLI 开图压过会话恢复
     void dropsMissingLastDocument();
     void savesViewStateOnClose();
     void restoresZoomAndRotation();
@@ -173,6 +174,28 @@ void MainWindowSessionTest::restoresLastDocumentOnStartup() {
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), path, 5000);
+}
+
+// 片H1 顺修:命令行带图冷启动必须压过会话恢复(main.cpp 同步 openImage
+// 在先,restoreLastDocument 经 singleShot(0) 在后且此前无「已开文档」守卫,
+// 上次会话会盖掉用户双击的文件——真机验证 HEIC 时暴露)。
+void MainWindowSessionTest::cliOpenBeatsSessionRestore() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString last = writeImage(dir, QStringLiteral("last.png"));
+    const QString cli  = writeImage(dir, QStringLiteral("cli.png"), QColor(200, 40, 40));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("session/lastDocument"), last);   // 上次会话在案
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.openImage(cli);            // 模拟 main.cpp:构造后、事件循环前
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(300);                // 放行 singleShot(0) 的恢复路径
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), cli, 5000);
 }
 
 void MainWindowSessionTest::dropsMissingLastDocument() {

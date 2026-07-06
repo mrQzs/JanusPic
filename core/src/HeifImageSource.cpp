@@ -1,0 +1,154 @@
+#include "HeifImageSource.h"
+
+#include <libheif/heif.h>
+
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QSet>
+
+#include <cstring>
+#include <memory>
+
+namespace janus::core {
+
+namespace {
+
+// RAII:libheif C 句柄的独占包装(异常/早退路径不泄漏)。
+struct CtxDeleter    { void operator()(heif_context* p) const { heif_context_free(p); } };
+struct HandleDeleter { void operator()(heif_image_handle* p) const { heif_image_handle_release(p); } };
+struct ImageDeleter  { void operator()(heif_image* p) const { heif_image_release(p); } };
+using CtxPtr    = std::unique_ptr<heif_context, CtxDeleter>;
+using HandlePtr = std::unique_ptr<heif_image_handle, HandleDeleter>;
+using ImagePtr  = std::unique_ptr<heif_image, ImageDeleter>;
+
+// ftyp 主/兼容 brand 判定:HEIF 容器前 12 字节为 [size][ftyp][brand]。
+// 只认 HEVC 系与 MIAF 通用 brand(avif 交给将来 AVIF 后端,当前构建
+// 未编入 AV1 解码器,认了也解不开)。
+bool hasHeifMagic(const QByteArray& magic) {
+    if (magic.size() < 12) return false;
+    if (std::memcmp(magic.constData() + 4, "ftyp", 4) != 0) return false;
+    static const QSet<QByteArray> kBrands{
+        "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"};
+    return kBrands.contains(QByteArray(magic.constData() + 8, 4));
+}
+
+// 解码一帧:>8bit 源直通 RGBA64(A1 高位深管线),8bit 走 ARGB32 现状。
+// bpp∈(8,16):libheif 输出值域为 0..(2^bpp-1) 存于 16bit 槽,乘法映射
+// 扩到满量程(v*65535/maxIn,10/12bit HDR HEIC 无样张,扩位语义留人工
+// ——先例 RAW A6);bpp==16(无压缩 HEIF)已满量程,恒等映射直拷。
+QImage decodePrimary(heif_image_handle* handle) {
+    const int  bpp      = heif_image_handle_get_luma_bits_per_pixel(handle);
+    const bool deep     = bpp > 8;
+    const bool hasAlpha = heif_image_handle_has_alpha_channel(handle) != 0;
+
+    heif_image* rawImg = nullptr;
+    const heif_error err = heif_decode_image(
+        handle, &rawImg, heif_colorspace_RGB,
+        deep ? heif_chroma_interleaved_RRGGBBAA_LE : heif_chroma_interleaved_RGBA,
+        nullptr);
+    if (err.code != heif_error_Ok || !rawImg) return {};
+    ImagePtr img(rawImg);
+
+    const int w = heif_image_get_primary_width(img.get());
+    const int h = heif_image_get_primary_height(img.get());
+    if (w <= 0 || h <= 0) return {};
+    size_t stride = 0;
+    const uint8_t* src = heif_image_get_plane_readonly2(
+        img.get(), heif_channel_interleaved, &stride);
+    if (!src) return {};
+
+    if (deep) {
+        QImage out(w, h, hasAlpha ? QImage::Format_RGBA64 : QImage::Format_RGBX64);
+        if (out.isNull()) return {};
+        const quint32 maxIn = (bpp >= 16) ? 65535u : ((1u << bpp) - 1u);
+        for (int y = 0; y < h; ++y) {
+            const auto* in = reinterpret_cast<const quint16*>(src + size_t(y) * stride);
+            auto* dst = reinterpret_cast<quint16*>(out.scanLine(y));
+            if (maxIn == 65535u) {
+                std::memcpy(dst, in, size_t(w) * 8);
+            } else {
+                for (int i = 0; i < w * 4; ++i)
+                    dst[i] = quint16((quint32(in[i]) * 65535u + maxIn / 2) / maxIn);
+            }
+            if (!hasAlpha) {   // RGBX64 约定 X=65535(16f 先例)
+                for (int x = 0; x < w; ++x) dst[size_t(x) * 4 + 3] = 65535;
+            }
+        }
+        return out;
+    }
+
+    QImage out(w, h, QImage::Format_RGBA8888);
+    if (out.isNull()) return {};
+    for (int y = 0; y < h; ++y)
+        std::memcpy(out.scanLine(y), src + size_t(y) * stride, size_t(w) * 4);
+    return out.convertToFormat(hasAlpha ? QImage::Format_ARGB32
+                                        : QImage::Format_RGB32);
+}
+
+// 流:open 时仅解析容器(轻),readFrame 才解码;文件字节须存活到解码完
+// (read_from_memory_without_copy 引用外部缓冲),由本流持有。
+class HeifStream final : public IImageStream {
+public:
+    HeifStream(QByteArray bytes, CtxPtr ctx, HandlePtr handle, QSize size)
+        : m_bytes(std::move(bytes)), m_ctx(std::move(ctx)),
+          m_handle(std::move(handle)), m_size(size) {}
+
+    QSize  size() const noexcept override { return m_size; }
+    QImage readFrame(int index) override {
+        if (index != 0 || !m_handle) return {};
+        return decodePrimary(m_handle.get());
+    }
+
+private:
+    QByteArray m_bytes;
+    CtxPtr     m_ctx;
+    HandlePtr  m_handle;
+    QSize      m_size;
+};
+
+}  // namespace
+
+bool HeifImageSource::canHandle(const QByteArray& magic, const QString& filePath) const {
+    const QString ext = QFileInfo(filePath).suffix().toLower();
+    if (ext == QStringLiteral("heic") || ext == QStringLiteral("heif") ||
+        ext == QStringLiteral("hif"))
+        return true;
+    return hasHeifMagic(magic);
+}
+
+std::unique_ptr<IImageStream> HeifImageSource::open(const QString& filePath) {
+    // 经 QFile 全量读入内存再解析:libheif 的 read_from_file 走 ANSI fopen,
+    // Windows 中文路径不安全;HEIC 文件量级为 MB,内存读代价可忽略。
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly)) return nullptr;
+    QByteArray bytes = f.readAll();
+    f.close();
+    if (bytes.size() < 12) return nullptr;
+
+    CtxPtr ctx(heif_context_alloc());
+    if (!ctx) return nullptr;
+    const heif_error rerr = heif_context_read_from_memory_without_copy(
+        ctx.get(), bytes.constData(), size_t(bytes.size()), nullptr);
+    if (rerr.code != heif_error_Ok) return nullptr;
+
+    heif_image_handle* rawHandle = nullptr;
+    if (heif_context_get_primary_image_handle(ctx.get(), &rawHandle).code !=
+            heif_error_Ok || !rawHandle)
+        return nullptr;
+    HandlePtr handle(rawHandle);
+
+    // handle 尺寸为 ispe/irot/imir 变换后的显示尺寸(libheif 默认应用变换)。
+    const QSize size(heif_image_handle_get_width(handle.get()),
+                     heif_image_handle_get_height(handle.get()));
+    if (size.isEmpty()) return nullptr;
+
+    return std::make_unique<HeifStream>(std::move(bytes), std::move(ctx),
+                                        std::move(handle), size);
+}
+
+QStringList HeifImageSource::supportedExtensions() const {
+    return {QStringLiteral("heic"), QStringLiteral("heif"), QStringLiteral("hif")};
+}
+
+}  // namespace janus::core
