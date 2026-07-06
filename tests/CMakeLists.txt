@@ -994,6 +994,13 @@ add_test(NAME Precision COMMAND tPrecision)
 set_tests_properties(Precision PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# A1 16-bit 管线(16c)· 高位深源固化:PNG16 保位深 + 源优先级(不落 OpenCV 兜底降 8)。
+add_executable(tDeepColorSource DeepColorSourceTest.cpp)
+target_link_libraries(tDeepColorSource PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+add_test(NAME DeepColorSource COMMAND tDeepColorSource)
+set_tests_properties(DeepColorSource PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # UI 主题地基 · 跨模块枚举与接口词汇（header-only）。
 add_executable(tThemeTypes ThemeTypesTest.cpp)
 target_link_libraries(tThemeTypes PRIVATE janus::janus-plugin-sdk Qt6::Gui Qt6::Test)

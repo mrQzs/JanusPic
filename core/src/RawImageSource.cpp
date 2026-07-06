@@ -39,6 +39,22 @@ QImage bitmapThumbToImage(const libraw_processed_image_t& thumb) {
     if (thumb.width == 0 || thumb.height == 0 || thumb.data_size == 0) return {};
 
     const uchar* data = thumb.data;
+    // 16c:全尺寸冲洗 output_bps=16 的 16-bit RGB 出 RGBA64(设计 D7)。
+    // LibRaw mem image 为 native 序紧凑行;预览 thumb 恒 8-bit,不进此分支。
+    if (thumb.colors == 3 && thumb.bits == 16) {
+        const qsizetype expected = qsizetype(thumb.width) * thumb.height * 3 * 2;
+        if (expected > qsizetype(thumb.data_size)) return {};
+        QImage image(thumb.width, thumb.height, QImage::Format_RGBA64);
+        if (image.isNull()) return {};
+        const auto* src = reinterpret_cast<const quint16*>(data);
+        for (int y = 0; y < int(thumb.height); ++y) {
+            auto* dst = reinterpret_cast<QRgba64*>(image.scanLine(y));
+            const quint16* row = src + qsizetype(y) * thumb.width * 3;
+            for (int x = 0; x < int(thumb.width); ++x)
+                dst[x] = qRgba64(row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 0xFFFF);
+        }
+        return image;
+    }
     if (thumb.colors == 1 && thumb.bits == 8) {
         const qsizetype expected = qsizetype(thumb.width) * thumb.height;
         if (expected > thumb.data_size) return {};
@@ -122,7 +138,9 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     // A6 完整解码:unpack + dcraw_process 全尺寸冲洗(耗时,跑在解码
     // 线程不卡 UI);任何一步失败回退嵌入预览,不让用户黑屏。
     if (m_fullDecode) {
-        raw.imgdata.params.output_bps = 8;   // 显式 8-bit:锁定与转换假设一致
+        // 16c:16-bit 冲洗保 RAW 源精度(设计 D7),经 bitmapThumbToImage
+        // 16-bit 分支出 RGBA64;合法样张全像素验证留人工(无 RAW fixture)。
+        raw.imgdata.params.output_bps = 16;
         if (raw.unpack() == LIBRAW_SUCCESS
             && raw.dcraw_process() == LIBRAW_SUCCESS) {
             int fullStatus = LIBRAW_SUCCESS;
