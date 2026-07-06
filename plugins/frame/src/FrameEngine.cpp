@@ -13,6 +13,8 @@ namespace {
 
 // 16h:画布格式跟随源位深——deep 用 RGBA64_Premultiplied(QPainter 64-bit
 // 快路径,合成 16-bit 域),8-bit 维持 ARGB32;出口统一由 apply() 转回。
+// 保真边界:不透明像素预乘往返位级无损;半透明像素 unpremul 舍入随
+// 1/alpha 放大,不承诺位级保真(照片源通常全不透明)。
 QImage::Format canvasFormatFor(const QImage& img) {
     return janus::core::isDeepColor(img)
         ? QImage::Format_RGBA64_Premultiplied

@@ -55,6 +55,25 @@ void deepSourceKeepsRgba64AndContentPixels() {
     QCOMPARE(border.red(), quint16(200 * 257));
 }
 
+void deepGradientBorderVariesTopToBottom() {
+    // 16h 复核补充:渐变填充在 64-bit 画布上生效(上下端异色)。
+    QImage src(20, 20, QImage::Format_RGBA64);
+    src.fill(QColor(50, 50, 50));
+    frame::Spec spec;
+    spec.left = spec.right = 0;
+    spec.top = spec.bottom = 10;
+    spec.fill = frame::Fill::VerticalGradient;
+    spec.color = QColor(255, 0, 0);
+    spec.color2 = QColor(0, 0, 255);
+    const QImage out = frame::apply(src, spec);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    const QRgba64 top = reinterpret_cast<const QRgba64*>(out.constScanLine(1))[10];
+    const QRgba64 bot = reinterpret_cast<const QRgba64*>(
+        out.constScanLine(out.height() - 2))[10];
+    QVERIFY(top.red() > bot.red());
+    QVERIFY(bot.blue() > top.blue());
+}
+
 void deepShadowLookProducesDeepCanvas() {
     QImage src(20, 20, QImage::Format_RGBA64);
     src.fill(QColor(120, 130, 140));

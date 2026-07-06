@@ -65,8 +65,10 @@ QImage applyImageWatermark(const QImage& base, const QImage& mark, const Placeme
     // 16h(设计 D8):高位深底图经 RGBA64_Premultiplied 画布中转——QPainter
     // 64-bit 快路径,合成在 16-bit 域执行,底图未覆盖区精度保留,出口转回
     // 非预乘工作格式(16a 契约:premul 仅作画布中转)。水印素材保持 8-bit
-    // (内容语义即 8-bit);不透明底图像素预乘往返无损,半透明像素有
-    // 1LSB 级预乘舍入(照片底图通常不透明,可接受)。8-bit 路径不动。
+    // (内容语义即 8-bit)。保真边界(Codex 16h 复核):不透明像素
+    // (a=65535)预乘往返位级无损;半透明像素 unpremul 舍入误差随 1/alpha
+    // 放大(a≈50% 约 ±1LSB,低 alpha 可显著漂移)——半透明底图未覆盖区
+    // 不承诺位级保真;照片底图通常全不透明,取舍可接受。8-bit 路径不动。
     const bool deep = janus::core::isDeepColor(base);
     QImage out = base.convertToFormat(deep ? QImage::Format_RGBA64_Premultiplied
                                            : QImage::Format_ARGB32);

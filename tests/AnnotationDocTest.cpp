@@ -72,6 +72,23 @@ void deepFlattenKeepsRgba64AndUntouchedPixels() {
     QVERIFY(inRect.green() < 5000);
 }
 
+void deepFlattenSemiTransparentItemBlendsInDeepDomain() {
+    // 16h 复核补充:半透明标注 opacity 混合在 16-bit 域完成(非 257 倍数)。
+    QImage base(30, 30, QImage::Format_RGBA64);
+    for (int y = 0; y < 30; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(base.scanLine(y));
+        for (int x = 0; x < 30; ++x) row[x] = qRgba64(20000, 20000, 20000, 65535);
+    }
+    Document doc;
+    Item it = rectItem(QPoint(5, 5), QPoint(25, 25), QColor(255, 255, 255));
+    it.opacity = 0.5;
+    doc.add(it);
+    const QImage out = doc.flatten(base);
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(15))[15];
+    QVERIFY(o.red() > 30000 && o.red() < 55000);   // 半混中间值
+    QVERIFY(o.red() % 257 != 0);                    // 16-bit 域混合
+}
+
 void deepFlattenBlurItemRuns() {
     QImage base(64, 48, QImage::Format_RGBA64);
     for (int y = 0; y < 48; ++y) {

@@ -76,6 +76,21 @@ void deepSemiTransparentMarkBlendsInDeepDomain() {
     QVERIFY(o.red() % 257 != 0);   // 混合在 16-bit 域完成
 }
 
+void deepRotatedMarkRuns() {
+    // 16h 复核补充:旋转分支(素材 ARGB32 域 Smooth 变换)在 deep 底图上跑通。
+    QImage base(48, 48, QImage::Format_RGBA64);
+    base.fill(QColor(60, 70, 80));
+    QImage mark(12, 12, QImage::Format_ARGB32);
+    mark.fill(QColor(0, 255, 0));
+    watermark::Placement p;
+    p.anchor = watermark::Anchor::Center;
+    p.rotationDeg = 45;
+    p.opacity = 1.0;
+    const QImage out = watermark::applyImageWatermark(base, mark, p);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    QVERIFY(reinterpret_cast<const QRgba64*>(out.constScanLine(24))[24].green() > 50000);
+}
+
 void deepWatermarkPerformanceSanity() {
     // 性能基准(设计 D8/Codex 16d 高风险 2):premul 画布是 Qt「次级优化」
     // 路径——输出实测值供人工评估,宽松上界仅拦灾难性慢路径。

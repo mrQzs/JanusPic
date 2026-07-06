@@ -369,7 +369,9 @@ QImage Document::flatten(const QImage& base) const {
     if (m_entries.isEmpty()) return base;   // 无标注时原样返回（含原格式）
     // 16h(设计 D8):高位深底图经 RGBA64_Premultiplied 画布中转(QPainter
     // 64-bit 快路径,矢量元素合成 16-bit 域;pixelateRegion 全 QImage API,
-    // 位深无关),出口转回非预乘;8-bit 路径不变。
+    // 位深无关),出口转回非预乘;8-bit 路径不变。保真边界:不透明像素
+    // 预乘往返位级无损;半透明像素 unpremul 舍入随 1/alpha 放大,不承诺
+    // 位级保真(照片底图通常全不透明)。
     const bool deep = janus::core::isDeepColor(base);
     QImage out = base.convertToFormat(deep ? QImage::Format_RGBA64_Premultiplied
                                            : QImage::Format_ARGB32);
