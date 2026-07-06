@@ -481,13 +481,18 @@ void hslWeightLutMatchesExp() {
     // 峰值在 d=30(≈0.0202/°),0.05°×0.0202≈1.0e-3,断言留 2× 余量;
     // 粗表(如 5° 步长,半步误差 ~0.05)必红——该断言是查表化唯一的语义
     // 变更面,像素级行为由既有 HSL 方向性用例 + 8/16 一致性用例共同锁定。
-    double worst = 0.0;
-    for (double d = 0.0; d <= 180.0; d += 0.05) {
+    double worst = 0.0, worstD = 0.0;
+    for (int i = 0; i <= 3600; ++i) {   // 整数步进:0.05 的 double 累加扫不到精确 180.0(Codex 复核)
+        const double d = double(i) * 0.05;
         const double exact = std::exp(-(d * d) / (2.0 * 30.0 * 30.0));
         const double lut = color_adjust::detail::hslDomainWeight(d);
-        worst = std::max(worst, std::fabs(lut - exact));
+        if (std::fabs(lut - exact) > worst) {
+            worst = std::fabs(lut - exact);
+            worstD = d;
+        }
     }
-    QVERIFY2(worst < 2e-3, qPrintable(QStringLiteral("查表最大偏差 %1").arg(worst)));
+    QVERIFY2(worst < 2e-3, qPrintable(QStringLiteral("查表最大偏差 %1(位于 %2°)")
+                                          .arg(worst).arg(worstD)));
 }
 };
 
