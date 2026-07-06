@@ -194,8 +194,11 @@ void MainWindowSessionTest::cliOpenBeatsSessionRestore() {
     window.openImage(cli);            // 模拟 main.cpp:构造后、事件循环前
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QTest::qWait(300);                // 放行 singleShot(0) 的恢复路径
+    // singleShot(0) 的恢复路径在事件循环内执行;QTRY 泵事件条件等待即覆盖,
+    // 不用固定 qWait(Codex 复核低级项:时间型等待慢 CI 欠稳)。
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), cli, 5000);
+    QTest::qWait(100);                // 再放行一拍:恢复若误触发会在此改路径
+    QCOMPARE(ctx.document()->currentPath(), cli);
 }
 
 void MainWindowSessionTest::dropsMissingLastDocument() {

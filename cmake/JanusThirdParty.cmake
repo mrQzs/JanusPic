@@ -198,24 +198,36 @@ find_file(JANUS_LIBHEIF_DLL
     NAMES heif.dll libheif.dll
     HINTS "${_libheif_root}/bin"
     NO_DEFAULT_PATH)
-if(JANUS_LIBHEIF_INCLUDE_DIR AND JANUS_LIBHEIF_LIBRARY AND JANUS_LIBHEIF_DLL)
+# Codex 复核(中):heif.dll 动态依赖 libde265.dll(HEVC 后端)与 zlib.dll
+# (uncompressed 编解码的 deflate)——dumpbin /dependents 实证。两者必须
+# 纳入启用条件,缺任一即整体降级,禁止「构建期启用、运行期加载失败」的
+# 半配置状态;zlib.dll 自带于 libheif/bin(不借道 OpenCV 段的顺带拷贝,
+# Debug/无 OpenCV 构建同样自足)。
+find_file(JANUS_LIBHEIF_DEP_LIBDE265_DLL
+    NAMES libde265.dll de265.dll
+    HINTS "${_libheif_root}/bin"
+    NO_DEFAULT_PATH)
+find_file(JANUS_LIBHEIF_DEP_ZLIB_DLL
+    NAMES zlib.dll
+    HINTS "${_libheif_root}/bin" "${JANUS_3RDPARTY_DIR}/libzlib/bin"
+    NO_DEFAULT_PATH)
+if(JANUS_LIBHEIF_INCLUDE_DIR AND JANUS_LIBHEIF_LIBRARY AND JANUS_LIBHEIF_DLL
+        AND JANUS_LIBHEIF_DEP_LIBDE265_DLL AND JANUS_LIBHEIF_DEP_ZLIB_DLL)
     add_library(janus::libheif SHARED IMPORTED)
     set_target_properties(janus::libheif PROPERTIES
         IMPORTED_IMPLIB              "${JANUS_LIBHEIF_LIBRARY}"
         IMPORTED_LOCATION            "${JANUS_LIBHEIF_DLL}"
         INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBHEIF_INCLUDE_DIR}")
-    set(JANUS_LIBHEIF_RUNTIME_DLLS "${JANUS_LIBHEIF_DLL}")
-    find_file(JANUS_LIBHEIF_DEP_LIBDE265_DLL
-        NAMES libde265.dll de265.dll
-        HINTS "${_libheif_root}/bin"
-        NO_DEFAULT_PATH)
-    if(JANUS_LIBHEIF_DEP_LIBDE265_DLL)
-        list(APPEND JANUS_LIBHEIF_RUNTIME_DLLS "${JANUS_LIBHEIF_DEP_LIBDE265_DLL}")
-    endif()
+    set(JANUS_LIBHEIF_RUNTIME_DLLS
+        "${JANUS_LIBHEIF_DLL}"
+        "${JANUS_LIBHEIF_DEP_LIBDE265_DLL}"
+        "${JANUS_LIBHEIF_DEP_ZLIB_DLL}")
+    list(REMOVE_DUPLICATES JANUS_LIBHEIF_RUNTIME_DLLS)
     message(STATUS "JanusPic: libheif -> ${JANUS_LIBHEIF_LIBRARY}")
     set(JANUS_HAS_LIBHEIF ON)
 else()
-    message(STATUS "JanusPic: libheif not found under ${_libheif_root} — HEIF source disabled.")
+    message(STATUS "JanusPic: libheif (or libde265.dll/zlib.dll runtime deps) "
+                   "not found under ${_libheif_root} — HEIF source disabled.")
     set(JANUS_HAS_LIBHEIF OFF)
 endif()
 

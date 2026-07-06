@@ -87,6 +87,27 @@ private slots:
         QVERIFY2(core::isDeepColor(img),
                  qPrintable(QStringLiteral("期望高位深,实得 format=%1")
                                 .arg(int(img.format()))));
+        // Codex 复核(低):收紧断言——无 alpha 三通道样张应落 RGBX64,
+        // 且 X 槽按 16f 约定恒 65535(抓通道错位/alpha 槽漏写)。
+        QCOMPARE(img.format(), QImage::Format_RGBX64);
+        QVERIFY(img.width() > 0 && img.height() > 0);
+        const auto* row = reinterpret_cast<const QRgba64*>(img.constScanLine(0));
+        for (int x = 0; x < img.width(); ++x)
+            QCOMPARE(row[x].alpha(), quint16(65535));
+    }
+
+    // Codex 复核(中):mif1/msf1 等通用 MIAF brand 可能装着 AVIF(av01)——
+    // 当前构建无 AV1 解码器,open() 必须在容器解析后做「主项编码可解」
+    // 检查并返回 nullptr,让 registry 有机会回退其他源;否则 HeifStream
+    // 被吃下,readFrame 恒空,文件被本源锁死。样张:libheif tests/data 的
+    // AVIF 改扩展名走进本源(模拟 mif1 容器场景)。
+    void rejectsAvifPrimaryWithoutAv1Decoder() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString disguised = QDir(tmp.path()).filePath(QStringLiteral("looks.heif"));
+        QVERIFY(QFile::copy(fixturePath("simple_osm_tile_meta.avif"), disguised));
+        core::HeifImageSource src;
+        QVERIFY2(src.open(disguised) == nullptr,
+                 "无 AV1 解码器却吃下 AVIF 主项:registry 无法回退");
     }
 
     void rejectsGarbageBytesSafely() {

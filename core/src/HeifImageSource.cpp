@@ -1,6 +1,7 @@
 #include "HeifImageSource.h"
 
 #include <libheif/heif.h>
+#include <libheif/heif_items.h>
 
 #include <QFile>
 #include <QFileInfo>
@@ -21,6 +22,36 @@ struct ImageDeleter  { void operator()(heif_image* p) const { heif_image_release
 using CtxPtr    = std::unique_ptr<heif_context, CtxDeleter>;
 using HandlePtr = std::unique_ptr<heif_image_handle, HandleDeleter>;
 using ImagePtr  = std::unique_ptr<heif_image, ImageDeleter>;
+
+// Codex 复核(中):mif1/msf1 是 MIAF 通用 brand,AVIF 也可能用——brand
+// 只做粗分流,「主项编码是否可解」由 open() 的 primaryDecodable 钉死,
+// 不可解则返回 nullptr 让 registry 回退,避免本源吃死文件。
+constexpr uint32_t fourcc(const char (&s)[5]) {
+    return (uint32_t(uint8_t(s[0])) << 24) | (uint32_t(uint8_t(s[1])) << 16) |
+           (uint32_t(uint8_t(s[2])) << 8) | uint32_t(uint8_t(s[3]));
+}
+
+// 主图像项的编码是否为当前构建可解:
+// - hvc1(HEVC)/unci(ISO 23001-17 无压缩)按编入的解码器查询;
+// - grid/iden/iovl 派生项放行(iPhone 大图即 grid 拼 HEVC tile,tile 编码
+//   在子项,逐项深查得不偿失——若真是 AVIF-grid,readFrame 失败为可接受
+//   灰区,注释声明);
+// - av01 及其他未知编码(jpeg/j2k1/vvc1…)一律判不可解 → open 返回空。
+bool primaryDecodable(heif_context* ctx, heif_image_handle* handle) {
+    const uint32_t type =
+        heif_item_get_item_type(ctx, heif_image_handle_get_item_id(handle));
+    if (type == fourcc("grid") || type == fourcc("iden") || type == fourcc("iovl"))
+        return true;
+    heif_compression_format fmt = heif_compression_undefined;
+    if (type == fourcc("hvc1"))
+        fmt = heif_compression_HEVC;
+    else if (type == fourcc("unci"))
+        fmt = heif_compression_uncompressed;
+    else if (type == fourcc("av01"))
+        fmt = heif_compression_AV1;
+    if (fmt == heif_compression_undefined) return false;
+    return heif_have_decoder_for_format(fmt) != 0;
+}
 
 // ftyp 主/兼容 brand 判定:HEIF 容器前 12 字节为 [size][ftyp][brand]。
 // 只认 HEVC 系与 MIAF 通用 brand(avif 交给将来 AVIF 后端,当前构建
@@ -137,6 +168,10 @@ std::unique_ptr<IImageStream> HeifImageSource::open(const QString& filePath) {
             heif_error_Ok || !rawHandle)
         return nullptr;
     HandlePtr handle(rawHandle);
+
+    // 主项编码不可解(如 mif1 容器装 AVIF 而本构建无 AV1)→ 让位 registry
+    // 回退,不吃死文件(Codex 复核中级项)。
+    if (!primaryDecodable(ctx.get(), handle.get())) return nullptr;
 
     // handle 尺寸为 ispe/irot/imir 变换后的显示尺寸(libheif 默认应用变换)。
     const QSize size(heif_image_handle_get_width(handle.get()),
