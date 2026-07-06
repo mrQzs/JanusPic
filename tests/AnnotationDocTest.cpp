@@ -48,6 +48,48 @@ private slots:
     void blurPixelatesRegion();
     void calloutRendersBoxAndHits();
     void arrowCapNoneOmitsHead();
+
+// ---- 16h:高位深底图 premul 画布中转(设计 D8)----
+
+void deepFlattenKeepsRgba64AndUntouchedPixels() {
+    QImage base(40, 30, QImage::Format_RGBA64);
+    for (int y = 0; y < 30; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(base.scanLine(y));
+        for (int x = 0; x < 40; ++x)
+            row[x] = qRgba64(quint16(3000 + x * 1500), 20001, 8888, 65535);
+    }
+    Document doc;
+    doc.add(rectItem(QPoint(25, 5), QPoint(38, 15), QColor(255, 0, 0)));
+    const QImage out = doc.flatten(base);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    // 未标注区:位级保真。
+    const QRgba64 far0 = reinterpret_cast<const QRgba64*>(out.constScanLine(25))[3];
+    QCOMPARE(far0.red(), quint16(3000 + 3 * 1500));
+    QCOMPARE(far0.green(), quint16(20001));
+    // 标注区:被填充色覆盖。
+    const QRgba64 inRect = reinterpret_cast<const QRgba64*>(out.constScanLine(10))[30];
+    QVERIFY(inRect.red() > 60000);
+    QVERIFY(inRect.green() < 5000);
+}
+
+void deepFlattenBlurItemRuns() {
+    QImage base(64, 48, QImage::Format_RGBA64);
+    for (int y = 0; y < 48; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(base.scanLine(y));
+        for (int x = 0; x < 64; ++x) {
+            const quint16 v = quint16((x * 137 + y * 91) % 60000);
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    Document doc;
+    Item it;
+    it.type = Type::Blur;
+    it.points = {QPoint(8, 8), QPoint(40, 32)};
+    doc.add(it);
+    const QImage out = doc.flatten(base);   // pixelateRegion 全 QImage API,位深无关
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    QCOMPARE(out.size(), base.size());
+}
 };
 
 void AnnotationDocTest::addAssignsStableIdsAndCounts() {

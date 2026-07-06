@@ -1,5 +1,7 @@
 #include "AnnotationDoc.h"
 
+#include "janus/core/Precision.h"   // 16h:高位深画布中转(设计 D8)
+
 #include <QFontMetrics>
 #include <QPainter>
 #include <QPainterPath>
@@ -364,8 +366,13 @@ QList<int> Document::idsByZ() const {
 
 QImage Document::flatten(const QImage& base) const {
     if (base.isNull()) return {};
-    QImage out = base.convertToFormat(QImage::Format_ARGB32);
     if (m_entries.isEmpty()) return base;   // 无标注时原样返回（含原格式）
+    // 16h(设计 D8):高位深底图经 RGBA64_Premultiplied 画布中转(QPainter
+    // 64-bit 快路径,矢量元素合成 16-bit 域;pixelateRegion 全 QImage API,
+    // 位深无关),出口转回非预乘;8-bit 路径不变。
+    const bool deep = janus::core::isDeepColor(base);
+    QImage out = base.convertToFormat(deep ? QImage::Format_RGBA64_Premultiplied
+                                           : QImage::Format_ARGB32);
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing, false);   // 像素级断言需关抗锯齿
     for (const auto& e : m_entries) {                 // 自底向上
@@ -385,7 +392,7 @@ QImage Document::flatten(const QImage& base) const {
         p.restore();
     }
     p.end();
-    return out;
+    return deep ? out.convertToFormat(QImage::Format_RGBA64) : out;
 }
 
 }  // namespace annotation

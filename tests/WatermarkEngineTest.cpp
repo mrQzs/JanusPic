@@ -33,6 +33,74 @@ private slots:
     void textZeroOpacityLeavesBaseUnchanged();
     void degenerateInputsSafe();
 
+// ---- 16h:高位深底图 premul 画布中转(设计 D8)----
+
+void deepBaseKeepsRgba64AndUncoveredPixels() {
+    QImage base(64, 48, QImage::Format_RGBA64);
+    for (int y = 0; y < 48; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(base.scanLine(y));
+        for (int x = 0; x < 64; ++x)
+            row[x] = qRgba64(quint16(1000 + x * 900), 30001, 9999, 65535);   // 非 257 倍数
+    }
+    QImage mark(8, 8, QImage::Format_ARGB32);
+    mark.fill(QColor(255, 0, 0));
+    watermark::Placement p;
+    p.anchor = watermark::Anchor::BottomRight;
+    p.opacity = 1.0;
+    const QImage out = watermark::applyImageWatermark(base, mark, p);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    // 远离水印区:位级保真(不透明像素预乘往返无损)。
+    const QRgba64 far0 = reinterpret_cast<const QRgba64*>(out.constScanLine(2))[3];
+    QCOMPARE(far0.red(), quint16(1000 + 3 * 900));
+    QCOMPARE(far0.green(), quint16(30001));
+    // 水印覆盖区:被替换为水印色(合成生效)。
+    const QRgba64 covered = reinterpret_cast<const QRgba64*>(out.constScanLine(44))[60];
+    QVERIFY(covered.red() > 60000);
+    QVERIFY(covered.green() < 5000);
+}
+
+void deepSemiTransparentMarkBlendsInDeepDomain() {
+    QImage base(16, 16, QImage::Format_RGBA64);
+    for (int y = 0; y < 16; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(base.scanLine(y));
+        for (int x = 0; x < 16; ++x) row[x] = qRgba64(20000, 20000, 20000, 65535);
+    }
+    QImage mark(16, 16, QImage::Format_ARGB32);
+    mark.fill(QColor(255, 255, 255));
+    watermark::Placement p;
+    p.anchor = watermark::Anchor::TopLeft;
+    p.opacity = 0.5;   // 半透明混合:(20000+65535)/2 量级,16-bit 域中间值
+    const QImage out = watermark::applyImageWatermark(base, mark, p);
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(8))[8];
+    QVERIFY(o.red() > 30000 && o.red() < 55000);
+    QVERIFY(o.red() % 257 != 0);   // 混合在 16-bit 域完成
+}
+
+void deepWatermarkPerformanceSanity() {
+    // 性能基准(设计 D8/Codex 16d 高风险 2):premul 画布是 Qt「次级优化」
+    // 路径——输出实测值供人工评估,宽松上界仅拦灾难性慢路径。
+    QImage base(1024, 1024, QImage::Format_RGBA64);
+    base.fill(QColor(80, 90, 100));
+    QImage mark(128, 128, QImage::Format_ARGB32);
+    mark.fill(QColor(255, 0, 0, 128));
+    watermark::Placement p;
+    p.tile = true;
+    p.opacity = 0.6;
+    QElapsedTimer timer;
+    timer.start();
+    const QImage out = watermark::applyImageWatermark(base, mark, p);
+    const qint64 deepMs = timer.elapsed();
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+
+    QImage base8 = base.convertToFormat(QImage::Format_ARGB32);
+    timer.restart();
+    watermark::applyImageWatermark(base8, mark, p);
+    const qint64 shallowMs = timer.elapsed();
+    qInfo("16h 性能基准 1024²平铺水印: deep=%lldms shallow=%lldms",
+          qlonglong(deepMs), qlonglong(shallowMs));
+    QVERIFY2(deepMs < 3000, qPrintable(QString::number(deepMs)));   // 灾难兜底
+}
+
     // ---- P16 扩容:边距 / 旋转 / 底板(slots,类内定义) ----
     void marginInsetsFromEdges() {
         QImage base(100, 100, QImage::Format_ARGB32);

@@ -1,5 +1,7 @@
 #include "WatermarkEngine.h"
 
+#include "janus/core/Precision.h"   // 16h:高位深底图判定(设计 D8)
+
 #include <QFontMetrics>
 #include <QPainter>
 #include <QPainterPath>
@@ -60,12 +62,19 @@ QImage applyImageWatermark(const QImage& base, const QImage& mark, const Placeme
     if (deg != 0)
         stamp = stamp.transformed(QTransform().rotate(deg),
                                   Qt::SmoothTransformation);
-    QImage out = base.convertToFormat(QImage::Format_ARGB32);
+    // 16h(设计 D8):高位深底图经 RGBA64_Premultiplied 画布中转——QPainter
+    // 64-bit 快路径,合成在 16-bit 域执行,底图未覆盖区精度保留,出口转回
+    // 非预乘工作格式(16a 契约:premul 仅作画布中转)。水印素材保持 8-bit
+    // (内容语义即 8-bit);不透明底图像素预乘往返无损,半透明像素有
+    // 1LSB 级预乘舍入(照片底图通常不透明,可接受)。8-bit 路径不动。
+    const bool deep = janus::core::isDeepColor(base);
+    QImage out = base.convertToFormat(deep ? QImage::Format_RGBA64_Premultiplied
+                                           : QImage::Format_ARGB32);
     QPainter painter(&out);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
     paintMark(painter, out.size(), stamp, p);
     painter.end();
-    return out;
+    return deep ? out.convertToFormat(QImage::Format_RGBA64) : out;
 }
 
 QImage applyTextWatermark(const QImage& base, const TextStyle& style, const Placement& p) {

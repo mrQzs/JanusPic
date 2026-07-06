@@ -31,6 +31,42 @@ private slots:
     void zeroBordersReturnsCopy();
     void nullInputFailsSafely();
 
+// ---- 16h:高位深源画布中转(设计 D8)----
+
+void deepSourceKeepsRgba64AndContentPixels() {
+    QImage src(32, 24, QImage::Format_RGBA64);
+    for (int y = 0; y < 24; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(src.scanLine(y));
+        for (int x = 0; x < 32; ++x)
+            row[x] = qRgba64(quint16(2000 + x * 1900), 40001, 12345, 65535);
+    }
+    frame::Spec spec;
+    spec.left = spec.top = spec.right = spec.bottom = 6;
+    spec.color = QColor(200, 100, 50);
+    const QImage out = frame::apply(src, spec);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    QCOMPARE(out.size(), QSize(32 + 12, 24 + 12));
+    // 图内容区位级保真(不透明像素 premul 往返 + SourceOver 到不透明底无损)。
+    const QRgba64 content = reinterpret_cast<const QRgba64*>(out.constScanLine(6 + 3))[6 + 5];
+    QCOMPARE(content.red(), quint16(2000 + 5 * 1900));
+    QCOMPARE(content.green(), quint16(40001));
+    // 边框区:8-bit 规格色升格(×257)。
+    const QRgba64 border = reinterpret_cast<const QRgba64*>(out.constScanLine(2))[2];
+    QCOMPARE(border.red(), quint16(200 * 257));
+}
+
+void deepShadowLookProducesDeepCanvas() {
+    QImage src(20, 20, QImage::Format_RGBA64);
+    src.fill(QColor(120, 130, 140));
+    frame::Spec spec;
+    spec.look = frame::Look::Shadow;
+    spec.cornerRadius = 4;
+    spec.shadowStrength = 40;
+    const QImage out = frame::apply(src, spec);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    QVERIFY(out.width() > 20);   // 画布扩边(影区)
+}
+
     // ---- P18 扩容:六样式 / 圆角 / 投影 / 齿孔(slots,类内定义) ----
     void shadowLookExpandsWithTransparentPad() {
         QImage src(60, 40, QImage::Format_ARGB32);

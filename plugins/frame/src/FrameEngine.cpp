@@ -1,5 +1,7 @@
 #include "FrameEngine.h"
 
+#include "janus/core/Precision.h"   // 16h:高位深画布中转(设计 D8)
+
 #include <QGuiApplication>
 #include <QLinearGradient>
 #include <QPainter>
@@ -9,10 +11,18 @@ namespace frame {
 
 namespace {
 
+// 16h:画布格式跟随源位深——deep 用 RGBA64_Premultiplied(QPainter 64-bit
+// 快路径,合成 16-bit 域),8-bit 维持 ARGB32;出口统一由 apply() 转回。
+QImage::Format canvasFormatFor(const QImage& img) {
+    return janus::core::isDeepColor(img)
+        ? QImage::Format_RGBA64_Premultiplied
+        : QImage::Format_ARGB32;
+}
+
 // 输出圆角:按 radius 对整图 alpha 裁切。
 QImage roundClip(const QImage& img, int radius) {
     if (radius <= 0) return img;
-    QImage out(img.size(), QImage::Format_ARGB32);
+    QImage out(img.size(), canvasFormatFor(img));
     out.fill(Qt::transparent);
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -29,7 +39,7 @@ QImage withShadow(const QImage& img, int strength, int cornerRadius) {
     if (strength <= 0) return img;
     const int pad = qMax(6, strength / 3);           // 影半径按强度
     QImage out(img.width() + pad * 2, img.height() + pad * 2 + pad / 2,
-               QImage::Format_ARGB32);
+               canvasFormatFor(img));
     out.fill(Qt::transparent);
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -70,12 +80,19 @@ void drawFilmPerforations(QPainter& p, const QRect& band) {
 
 QImage apply(const QImage& src, const Spec& spec) {
     if (src.isNull()) return {};
-    const QImage in = src.convertToFormat(QImage::Format_ARGB32);
+    // 16h(设计 D8):高位深源保 RGBA64 进画布链(中间画布 premul 中转),
+    // 出口统一转回非预乘工作格式;8-bit 路径不变。
+    const bool deep = janus::core::isDeepColor(src);
+    const QImage in = deep ? janus::core::toWorkingFormat(src)
+                           : src.convertToFormat(QImage::Format_ARGB32);
+    const auto finish = [deep](QImage img) {
+        return deep ? img.convertToFormat(QImage::Format_RGBA64) : img;
+    };
 
     // 浮影:无边框,圆角图+软投影。
     if (spec.look == Look::Shadow) {
         const QImage rounded = roundClip(in, spec.cornerRadius);
-        return withShadow(rounded, qMax(1, spec.shadowStrength), spec.cornerRadius);
+        return finish(withShadow(rounded, qMax(1, spec.shadowStrength), spec.cornerRadius));
     }
 
     const int l = qMax(0, spec.left), t = qMax(0, spec.top);
@@ -85,10 +102,10 @@ QImage apply(const QImage& src, const Spec& spec) {
         QImage out = roundClip(in, spec.cornerRadius);
         if (spec.shadowStrength > 0)
             out = withShadow(out, spec.shadowStrength, spec.cornerRadius);
-        return out;
+        return finish(out);
     }
 
-    QImage out(in.width() + l + r, in.height() + t + b, QImage::Format_ARGB32);
+    QImage out(in.width() + l + r, in.height() + t + b, canvasFormatFor(in));
 
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing, false);
@@ -169,7 +186,7 @@ QImage apply(const QImage& src, const Spec& spec) {
     QImage result = roundClip(out, spec.cornerRadius);
     if (spec.shadowStrength > 0 && spec.look != Look::Shadow)
         result = withShadow(result, spec.shadowStrength, spec.cornerRadius);
-    return result;
+    return finish(result);
 }
 
 }  // namespace frame
