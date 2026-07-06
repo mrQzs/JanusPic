@@ -96,6 +96,10 @@ QImage Lut3D::apply(const QImage& src, double strength) const {
             const double fr = px[0] * scale;
             const double fg = px[1] * scale;
             const double fb = px[2] * scale;
+            // 16g 复核:输入恰落格点时,float/double 精度差可使 floor 取到
+            // 相邻 base index——但两种取法权重互补(dr≈0 ↔ dr≈1),三线性
+            // 插值在格点处连续,输出差为浮点误差级,无需防御(Codex 审核
+            // 中断前发现,数学论证闭环)。
             const int r0 = int(std::floor(fr)), g0 = int(std::floor(fg)), b0 = int(std::floor(fb));
             const double dr = fr - r0, dg = fg - g0, db = fb - b0;
 
