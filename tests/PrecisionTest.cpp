@@ -3,6 +3,9 @@
 #include <QImage>
 #include <QtTest/QtTest>
 
+#include <cstring>
+#include <limits>
+
 using namespace janus::core;
 
 // 16a 内核精度工具:位深判定、工作格式选择、行级归一化读写。
@@ -160,6 +163,117 @@ private slots:
         QCOMPARE(px.red(), quint16(0));
         QCOMPARE(px.green(), quint16(65535));
         QCOMPARE(px.alpha(), quint16(65535));
+    }
+
+    void writeTreatsNanAsZero() {
+        QImage img(1, 1, QImage::Format_RGBA64);
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        const float rgba[4] = {nan, 0.5f, nan, 1.0f};
+        writeNormalizedRow(img, 0, rgba);
+        const QRgba64 px = reinterpret_cast<const QRgba64*>(img.constScanLine(0))[0];
+        QCOMPARE(px.red(), quint16(0));
+        QCOMPARE(px.blue(), quint16(0));
+        QCOMPARE(px.alpha(), quint16(65535));
+    }
+
+    void rowAccessRespectsExternalStridePadding() {
+        // 自定义 bytesPerLine(行尾 8 字节 padding)的两行图:行级读写不得跨行误触。
+        constexpr int w = 3, h = 2, bpp = 8, pad = 8;
+        constexpr int stride = w * bpp + pad;
+        alignas(4) uchar buf[stride * h];
+        memset(buf, 0xAB, sizeof(buf));  // 哨兵
+        QImage img(buf, w, h, stride, QImage::Format_RGBA64);
+        QRgba64* row1 = reinterpret_cast<QRgba64*>(img.scanLine(1));
+        for (int x = 0; x < w; ++x) row1[x] = qRgba64(1000 * (x + 1), 0, 65535, 65535);
+
+        float rgba[w * 4] = {};
+        readNormalizedRow(img, 1, rgba);
+        QCOMPARE(rgba[0], 1000.0f / 65535.0f);
+        QCOMPARE(rgba[8], 3000.0f / 65535.0f);
+
+        writeNormalizedRow(img, 0, rgba);  // 写第 0 行,第 1 行与 padding 不得变
+        QCOMPARE(reinterpret_cast<const QRgba64*>(img.constScanLine(1))[2].red(), quint16(3000));
+        for (int i = w * bpp; i < stride; ++i)
+            QCOMPARE(buf[stride * 0 + i], uchar(0xAB));  // 第 0 行行尾哨兵完好
+    }
+
+    // --- code value 行接口:统一 0..65535 域,供 65536 级 LUT 直索引(D3) ---
+
+    void readCodeValueRowFromRgba64IsNative() {
+        QImage img(2, 1, QImage::Format_RGBA64);
+        QRgba64* row = reinterpret_cast<QRgba64*>(img.scanLine(0));
+        row[0] = qRgba64(0, 257, 32768, 65535);
+        row[1] = qRgba64(65534, 1, 513, 51400);
+        int codes[2 * 4] = {};
+        readCodeValueRow(img, 0, codes);
+        QCOMPARE(codes[0], 0);
+        QCOMPARE(codes[1], 257);
+        QCOMPARE(codes[2], 32768);
+        QCOMPARE(codes[3], 65535);
+        QCOMPARE(codes[4], 65534);
+        QCOMPARE(codes[7], 51400);
+    }
+
+    void readCodeValueRowFromArgb32ScalesBy257() {
+        // 8-bit code v 放大为 v*257:与 D3 的求值点重合性质一致(x=v*257/65535=v/255)。
+        QImage img(2, 1, QImage::Format_ARGB32);
+        QRgb* row = reinterpret_cast<QRgb*>(img.scanLine(0));
+        row[0] = qRgba(0, 1, 128, 255);
+        row[1] = qRgba(255, 64, 0, 200);
+        int codes[2 * 4] = {};
+        readCodeValueRow(img, 0, codes);
+        QCOMPARE(codes[0], 0);
+        QCOMPARE(codes[1], 257);
+        QCOMPARE(codes[2], 128 * 257);
+        QCOMPARE(codes[3], 65535);
+        QCOMPARE(codes[4], 65535);
+        QCOMPARE(codes[7], 200 * 257);
+    }
+
+    void writeCodeValueRowRoundTripsBothDepths() {
+        // RGBA64:原生直写;ARGB32:qRound(c/257) 缩回,v*257 精确还原。
+        QImage deep(1, 1, QImage::Format_RGBA64);
+        const int deepCodes[4] = {65534, 0, 257, 32768};
+        writeCodeValueRow(deep, 0, deepCodes);
+        const QRgba64 px = reinterpret_cast<const QRgba64*>(deep.constScanLine(0))[0];
+        QCOMPARE(px.red(), quint16(65534));
+        QCOMPARE(px.blue(), quint16(257));
+
+        QImage shallow(256, 1, QImage::Format_ARGB32);
+        QVector<int> codes(256 * 4);
+        for (int v = 0; v < 256; ++v) {
+            codes[v * 4 + 0] = v * 257;
+            codes[v * 4 + 1] = (255 - v) * 257;
+            codes[v * 4 + 2] = 0;
+            codes[v * 4 + 3] = 65535;
+        }
+        writeCodeValueRow(shallow, 0, codes.data());
+        for (int v = 0; v < 256; ++v) {
+            QCOMPARE(qRed(shallow.pixel(v, 0)), v);
+            QCOMPARE(qGreen(shallow.pixel(v, 0)), 255 - v);
+        }
+    }
+
+    void writeCodeValueRowClampsOutOfRange() {
+        QImage img(1, 1, QImage::Format_RGBA64);
+        const int codes[4] = {-5, 70000, 0, 65535};
+        writeCodeValueRow(img, 0, codes);
+        const QRgba64 px = reinterpret_cast<const QRgba64*>(img.constScanLine(0))[0];
+        QCOMPARE(px.red(), quint16(0));
+        QCOMPARE(px.green(), quint16(65535));
+    }
+
+    void oddWidthRowsReadAndWriteCleanly() {
+        QImage img(3, 1, QImage::Format_ARGB32);
+        QRgb* row = reinterpret_cast<QRgb*>(img.scanLine(0));
+        row[0] = qRgba(10, 20, 30, 40);
+        row[1] = qRgba(50, 60, 70, 80);
+        row[2] = qRgba(90, 100, 110, 120);
+        float rgba[3 * 4] = {};
+        readNormalizedRow(img, 0, rgba);
+        QImage out(3, 1, QImage::Format_ARGB32);
+        writeNormalizedRow(out, 0, rgba);
+        QCOMPARE(memcmp(out.constScanLine(0), img.constScanLine(0), size_t(3) * 4), 0);
     }
 };
 

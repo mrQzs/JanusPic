@@ -24,10 +24,20 @@ JANUS_CORE_API QImage::Format workingFormatFor(const QImage& source);
 JANUS_CORE_API QImage toWorkingFormat(const QImage& source);
 
 // 行级归一化读写:工作格式一行 ↔ float RGBA [0,1](非预乘,顺序 R,G,B,A,
-// rgba 长度 ≥ width()*4)。写入端对超界值钳制到 [0,1] 后按位深舍入;
-// 16-bit 值经 float 往返位级无损(f32 尾数 24 位 > 16 位)。
-// 前置:image 为 ARGB32 或 RGBA64 且 0 <= y < height(),违反即断言。
+// rgba 长度 ≥ width()*4)。写入端对超界值钳制到 [0,1]、NaN 归 0,再按位深
+// 舍入。16-bit 值经 float 往返位级无损:f32 含隐藏位有 24 位有效精度,可精确
+// 表示 ≤2^24 的整数,covers 0..65535(2^16-1)且除/乘 65535 的舍入余量充足。
+// 契约:行级通道只处理两种**非预乘**工作格式(ARGB32/RGBA64);
+// RGBA64_Premultiplied 仅作 QPainter 画布中转格式,进出中转由调用方
+// convertToFormat 负责(16h),不进入行级读写。违反前置(格式/y 越界)即断言。
 JANUS_CORE_API void readNormalizedRow(const QImage& image, int y, float* rgba);
 JANUS_CORE_API void writeNormalizedRow(QImage& image, int y, const float* rgba);
+
+// 行级 code value 读写:统一 0..65535 整数域(顺序/长度/前置同上),供
+// 65536 级 LUT 直索引(设计 D3),免去「整数→float→整数索引」的往返与
+// 舍入耦合。8-bit 图读出 v×257(求值点与 8-bit 路径重合:x=v×257/65535=v/255),
+// 写回 qRound(c/257)——v×257 精确还原;16-bit 图原生直通。写入端钳 [0,65535]。
+JANUS_CORE_API void readCodeValueRow(const QImage& image, int y, int* rgba);
+JANUS_CORE_API void writeCodeValueRow(QImage& image, int y, const int* rgba);
 
 }  // namespace janus::core
