@@ -52,6 +52,43 @@ QImage makeGradient(QImage::Format fmt) {
     return img;
 }
 
+// 片P2:确定性伪随机噪声 fixture(xorshift32,种子写死)——跨运行/跨机器
+// 同 fixture,数值可历史对照(禁用时间/random_device 种子:不可复现即不可
+// 对照)。渐变 fixture 对 PNG/JPEG 高度可压缩,压缩/解码/导出场景的绝对值
+// 与排序被显著扭曲(07-06 基线 Codex 复核结论)——噪声版是这类场景的真实
+// 负载上界对照。单一状态流贯穿全图(勿逐行重置种子:行间重复会被 PNG
+// 行间预测器压掉,破坏「不可压缩」语义)。
+QImage makeNoise(QImage::Format fmt) {
+    QImage img(kW, kH, fmt);
+    const bool deep = core::isDeepColor(img);
+    quint32 s = 0x9E3779B9u;   // 固定种子;哨兵断言锁定其不漂移
+    const auto next = [&s] {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        return s;
+    };
+    for (int y = 0; y < kH; ++y) {
+        if (deep) {
+            auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+            for (int x = 0; x < kW; ++x) {
+                const quint32 a = next();
+                const quint32 b = next();
+                row[x] = qRgba64(quint16(a & 0xFFFF), quint16(a >> 16),
+                                 quint16(b & 0xFFFF), 65535);
+            }
+        } else {
+            auto* row = reinterpret_cast<QRgb*>(img.scanLine(y));
+            for (int x = 0; x < kW; ++x) {
+                const quint32 v = next();
+                row[x] = qRgba(int(v & 0xFF), int((v >> 8) & 0xFF),
+                               int((v >> 16) & 0xFF), 255);
+            }
+        }
+    }
+    return img;
+}
+
 color_adjust::Params fullColorParams() {
     color_adjust::Params p;
     p.brightness = 15; p.contrast = 1.25; p.gamma = 1.1;
@@ -80,6 +117,7 @@ class PerfBenchmarkTest : public QObject {
 
     QTemporaryDir m_dir;
     QString m_png8, m_png16, m_tiff16, m_jpeg;
+    QString m_png8n, m_png16n, m_tiff16n, m_jpegn;   // 片P2:噪声版 fixture
     QVector<bench::Row> m_rows;
 
     // 计时 runs 次取中位;结果持有期采内存增量(热身产物先释放再取基线)。
@@ -131,6 +169,43 @@ private slots:
         qInfo("fixture 12.6MP: png8=%.1fMB png16=%.1fMB tiff16=%.1fMB jpg=%.1fMB",
               QFile(m_png8).size() / 1048576.0, QFile(m_png16).size() / 1048576.0,
               QFile(m_tiff16).size() / 1048576.0, QFile(m_jpeg).size() / 1048576.0);
+
+        // ---- 片P2:噪声版 fixture ----
+        const QImage n8 = makeNoise(QImage::Format_ARGB32);
+        const QImage n16 = makeNoise(QImage::Format_RGBX64);
+        // 哨兵像素:期望值由 xorshift32 递推关系离线预计算(种子 0x9E3779B9
+        // 的第 1/2 个输出),锁定种子/遍历顺序不漂移——漂移 = fixture 变体,
+        // 历史数值对照全部失效,必须显式换日期重建基线而非静默通过。
+        QCOMPARE(reinterpret_cast<const QRgb*>(n8.constScanLine(0))[0],
+                 qRgba(25, 70, 12, 255));
+        QCOMPARE(reinterpret_cast<const QRgba64*>(n16.constScanLine(0))[0],
+                 qRgba64(17945, 20748, 21822, 65535));
+        m_png8n = dir.absoluteFilePath(QStringLiteral("n8.png"));
+        m_png16n = dir.absoluteFilePath(QStringLiteral("n16.png"));
+        m_tiff16n = dir.absoluteFilePath(QStringLiteral("n16.tif"));
+        m_jpegn = dir.absoluteFilePath(QStringLiteral("n8.jpg"));
+        QVERIFY(QImageWriter(m_png8n, "png").write(n8));
+        QVERIFY(QImageWriter(m_png16n, "png").write(n16));
+        QVERIFY(QImageWriter(m_tiff16n, "tiff").write(n16));
+        QImageWriter njw(m_jpegn, "jpg"); njw.setQuality(92);
+        QVERIFY(njw.write(n8));
+        // 压缩性红线(灾难兜底量级):噪声版必须显著大于渐变版,否则 fixture
+        // 已退化(如占位渐变/逐行重置种子被行间预测压掉),对照失去意义。
+        // 阈值远低于理论不可压缩体积(png8≈36MB、png16≈72MB、jpg q92 噪声
+        // 数十 MB),只拦「假噪声」级错误,不钉编码器实现细节。tiff16 无压缩
+        // (渐变版即 72MB),不设此断言。
+        QVERIFY2(QFile(m_png8n).size() > 5 * 1024 * 1024,
+                 qPrintable(QStringLiteral("png8-noise 仅 %1B,疑似假噪声")
+                                .arg(QFile(m_png8n).size())));
+        QVERIFY2(QFile(m_png16n).size() > 20 * 1024 * 1024,
+                 qPrintable(QStringLiteral("png16-noise 仅 %1B,疑似假噪声")
+                                .arg(QFile(m_png16n).size())));
+        QVERIFY2(QFile(m_jpegn).size() > 4 * 1024 * 1024,
+                 qPrintable(QStringLiteral("jpeg-noise 仅 %1B,疑似假噪声")
+                                .arg(QFile(m_jpegn).size())));
+        qInfo("fixture noise: png8=%.1fMB png16=%.1fMB tiff16=%.1fMB jpg=%.1fMB",
+              QFile(m_png8n).size() / 1048576.0, QFile(m_png16n).size() / 1048576.0,
+              QFile(m_tiff16n).size() / 1048576.0, QFile(m_jpegn).size() / 1048576.0);
     }
 
     void decodeScenarios() {
@@ -145,6 +220,16 @@ private slots:
                    [&] { return openVia(ctx, m_png16); });
         benchImage(QStringLiteral("decode/tiff16-12MP"), 3,
                    [&] { return openVia(ctx, m_tiff16); });
+        // 片P2 噪声对照:压缩格式(jpeg/png)解码耗时依赖内容熵,渐变行
+        // 偏乐观;tiff16 无压缩,理论上内容不敏感,作组内对照。
+        benchImage(QStringLiteral("decode/jpeg-noise"), 3,
+                   [&] { return openVia(ctx, m_jpegn); });
+        benchImage(QStringLiteral("decode/png8-noise"), 3,
+                   [&] { return openVia(ctx, m_png8n); });
+        benchImage(QStringLiteral("decode/png16-noise"), 3,
+                   [&] { return openVia(ctx, m_png16n); });
+        benchImage(QStringLiteral("decode/tiff16-noise"), 3,
+                   [&] { return openVia(ctx, m_tiff16n); });
     }
 
     void displayScenarios() {
@@ -229,6 +314,24 @@ private slots:
                 src8, m_dir.path(), QStringLiteral("bench8_%1").arg(seq++),
                 QStringLiteral("png"));
             if (p.isEmpty()) qFatal("export/png8 保存失败,基准中止");
+            return QImage(1, 1, QImage::Format_ARGB32);
+        });
+        // 片P2 噪声对照:PNG 编码(deflate)耗时强依赖内容熵,渐变行偏乐观;
+        // 噪声行是真实照片负载的上界近似(自然图像熵介于两者之间)。
+        const QImage noise16 = makeNoise(QImage::Format_RGBA64);
+        const QImage noise8 = makeNoise(QImage::Format_ARGB32);
+        benchImage(QStringLiteral("export/png16-write-noise"), 3, [&] {
+            const QString p = core::QuickSaver::save(
+                noise16, m_dir.path(), QStringLiteral("benchn16_%1").arg(seq++),
+                QStringLiteral("png"));
+            if (p.isEmpty()) qFatal("export/png16-noise 保存失败,基准中止");
+            return QImage(1, 1, QImage::Format_ARGB32);
+        });
+        benchImage(QStringLiteral("export/png8-write-noise"), 3, [&] {
+            const QString p = core::QuickSaver::save(
+                noise8, m_dir.path(), QStringLiteral("benchn8_%1").arg(seq++),
+                QStringLiteral("png"));
+            if (p.isEmpty()) qFatal("export/png8-noise 保存失败,基准中止");
             return QImage(1, 1, QImage::Format_ARGB32);
         });
     }
