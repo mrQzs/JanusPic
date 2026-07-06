@@ -240,6 +240,9 @@ namespace {
 
 // ---- 16e:16-bit 空间域(与 8-bit 版逐行同构,quint16 通道 quint32 累加;
 // radius≤min(w,h)/48 → 窗口 ≤2r+1,65535×win 远离 2^32 回绕)----
+// 注意:模糊结果为 RGB-only 临时图(alpha 恒写 65535)——仅供 USM/降噪读
+// RGB 差值,最终 alpha 一律从原像素回写;勿把返回值当完整图使用(Codex
+// 16e 建议项:helper 语义显式化防误用)。
 
 QImage boxBlurDeep(const QImage& src, int radius) {
     if (radius < 1 || src.isNull()) return src;

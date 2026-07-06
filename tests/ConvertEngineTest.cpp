@@ -48,6 +48,104 @@ double avgChannel(const QImage& img, int ch, QRect r = QRect()) {
 class ConvertEngineTest : public QObject {
     Q_OBJECT
 private slots:
+
+// ---- 16f:16-bit 冲洗与真 16-bit 编码(设计 D3/D11)----
+
+void developDeepKeepsRgba64AndAlpha() {
+    QImage img(6, 4, QImage::Format_RGBA64);
+    for (int y = 0; y < 4; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 6; ++x) row[x] = qRgba64(20000, 30000, 40000, 51400);
+    }
+    DevelopParams p; p.exposure = 40;
+    const QImage out = develop(img, p);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(1))[3];
+    QCOMPARE(o.alpha(), quint16(51400));           // alpha 16-bit 保真
+    QVERIFY(o.red() > 20000);                      // 曝光方向正确
+}
+
+void developDeepAgreesWithShallowWithinOne() {
+    // 行级统一后 8/16 共用同一浮点核:同图双位深冲洗,降 8 逐像素 ±1。
+    QImage shallow(256, 1, QImage::Format_ARGB32);
+    QImage deep(256, 1, QImage::Format_RGBA64);
+    auto* srow = reinterpret_cast<QRgb*>(shallow.scanLine(0));
+    auto* drow = reinterpret_cast<QRgba64*>(deep.scanLine(0));
+    for (int x = 0; x < 256; ++x) {
+        srow[x] = qRgba(x, (x * 7) % 256, 255 - x, 255);
+        drow[x] = qRgba64(quint16(x * 257), quint16(((x * 7) % 256) * 257),
+                          quint16((255 - x) * 257), 65535);
+    }
+    DevelopParams p;
+    p.exposure = 30; p.contrast = 20; p.saturation = 15;
+    p.temperature = 6000; p.highlights = -20; p.shadows = 15;
+    const QImage outS = develop(shallow, p);
+    const QImage outD = develop(deep, p);
+    const auto* os = reinterpret_cast<const QRgb*>(outS.constScanLine(0));
+    const auto* od = reinterpret_cast<const QRgba64*>(outD.constScanLine(0));
+    for (int x = 0; x < 256; ++x) {
+        QVERIFY2(qAbs(qRed(os[x])   - qRound(od[x].red()   / 257.0)) <= 1,
+                 qPrintable(QStringLiteral("x=%1").arg(x)));
+        QVERIFY(qAbs(qGreen(os[x]) - qRound(od[x].green() / 257.0)) <= 1);
+        QVERIFY(qAbs(qBlue(os[x])  - qRound(od[x].blue()  / 257.0)) <= 1);
+    }
+}
+
+void developDeepSpatialAndNoiseRun() {
+    QImage img(32, 32, QImage::Format_RGBA64);
+    for (int y = 0; y < 32; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 32; ++x) {
+            const quint16 v = ((x + y) % 2) ? 42000 : 22000;   // 细噪纹理
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    // 纯降噪:相邻差被拉平(锐化类与降噪方向相反,分开断言)。
+    DevelopParams nr;
+    nr.lumaNR = 60; nr.chromaNR = 40;
+    const QImage outNr = develop(img, nr);
+    QCOMPARE(outNr.format(), QImage::Format_RGBA64);
+    const auto* o = reinterpret_cast<const QRgba64*>(outNr.constScanLine(16));
+    const auto* i0 = reinterpret_cast<const QRgba64*>(img.constScanLine(16));
+    QVERIFY(qAbs(int(o[16].red()) - int(o[15].red()))
+            < qAbs(int(i0[16].red()) - int(i0[15].red())));
+    // 细节多趟(clarity/texture/sharpen)在 RGBA64 上跑通且保持格式与 alpha。
+    DevelopParams det;
+    det.clarity = 40; det.texture = 30; det.sharpen = 50;
+    const QImage outDet = develop(img, det);
+    QCOMPARE(outDet.format(), QImage::Format_RGBA64);
+    QCOMPARE(reinterpret_cast<const QRgba64*>(outDet.constScanLine(8))[8].alpha(),
+             quint16(65535));
+}
+
+void prepareForEncodeKeepsTrueSixteen() {
+    // D11 根治断言:高位深冲洗结果 → tiff/16 编码准备不再经 RGB32 中转
+    // 杀精度——51500 非 257 倍数,旧实现会塌到 51400(200×257)。
+    QImage developed(2, 2, QImage::Format_RGBA64);
+    for (int y = 0; y < 2; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(developed.scanLine(y));
+        for (int x = 0; x < 2; ++x) row[x] = qRgba64(51500, 1000, 65534, 65535);
+    }
+    const QImage img = prepareForEncode(developed, QStringLiteral("tiff"), 16,
+                                        QStringLiteral("sRGB"));
+    QCOMPARE(img.format(), QImage::Format_RGBX64);
+    const QRgba64 px = reinterpret_cast<const QRgba64*>(img.constScanLine(0))[0];
+    QCOMPARE(px.red(), quint16(51500));
+    QCOMPARE(px.green(), quint16(1000));
+    QCOMPARE(px.blue(), quint16(65534));
+}
+
+void prepareForEncodeEightBitTiff16StillUpscales() {
+    // 8-bit 冲洗结果 → tiff/16:升格行为保持(v×257 填充,不劣于现状)。
+    const QImage img = prepareForEncode(flatImage(2, 2, QColor(200, 100, 50)),
+                                        QStringLiteral("tiff"), 16,
+                                        QStringLiteral("sRGB"));
+    QCOMPARE(img.format(), QImage::Format_RGBX64);
+    const QRgba64 px = reinterpret_cast<const QRgba64*>(img.constScanLine(0))[0];
+    QCOMPARE(px.red(), quint16(200 * 257));
+    QCOMPARE(px.green(), quint16(100 * 257));
+}
+
     void neutralDevelopIsIdentity() {
         const QImage src = triToneImage();
         DevelopParams p;

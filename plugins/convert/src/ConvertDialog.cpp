@@ -1,6 +1,7 @@
 #include "ConvertDialog.h"
 
 #include "janus/core/ImageMetadata.h"
+#include "janus/core/Precision.h"   // 16f:预览基图显式降 8(设计 D4)
 
 #include <QApplication>
 #include <QComboBox>
@@ -115,9 +116,13 @@ ConvertDialog::ConvertDialog(const QImage& source, const QString& sourcePath,
     const int fh = fontMetrics().height();
     resize(fh * 62, fh * 40);
 
+    // 16f(设计 D4):预览基图显式降 8——防抖预览不进 16-bit 冲洗分支;
+    // 「转换」仍以全尺寸高位深原帧冲洗,精度不受预览影响。
     m_previewBase = (m_source.width() > 720 || m_source.height() > 540)
         ? m_source.scaled(720, 540, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : m_source;
+    if (janus::core::isDeepColor(m_previewBase))
+        m_previewBase = m_previewBase.convertToFormat(QImage::Format_ARGB32);
 
     auto* root = new QVBoxLayout(this);
     auto* body = new QHBoxLayout;

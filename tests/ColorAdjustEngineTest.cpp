@@ -208,6 +208,100 @@ void deepSpatialEffectsRunOnRgba64() {
     QCOMPARE(color_adjust::apply(img, cl).format(), QImage::Format_RGBA64);
 }
 
+void steeperCurveStaysWithinTwoAndUnbiased() {
+    // 16e 复核补充(Codex 高风险):更陡但非极端的常用 S 曲线(局部斜率
+    // 约 2.7)仍须 ±2 且均值无偏——覆盖「代表性曲线」上限档。
+    QImage shallow(256, 1, QImage::Format_ARGB32);
+    QImage deep(256, 1, QImage::Format_RGBA64);
+    auto* srow = reinterpret_cast<QRgb*>(shallow.scanLine(0));
+    auto* drow = reinterpret_cast<QRgba64*>(deep.scanLine(0));
+    for (int x = 0; x < 256; ++x) {
+        srow[x] = qRgba(x, x, x, 255);
+        drow[x] = qRgba64(quint16(x * 257), quint16(x * 257), quint16(x * 257), 65535);
+    }
+    Params p;
+    p.curveRgb = {QPointF(0, 0), QPointF(0.3, 0.1), QPointF(0.7, 0.9), QPointF(1, 1)};
+    const QImage outS = color_adjust::apply(shallow, p);
+    const QImage outD = color_adjust::apply(deep, p);
+    const auto* os = reinterpret_cast<const QRgb*>(outS.constScanLine(0));
+    const auto* od = reinterpret_cast<const QRgba64*>(outD.constScanLine(0));
+    double sumDiff = 0.0;
+    for (int x = 0; x < 256; ++x) {
+        const int diff = qRed(os[x]) - qRound(od[x].red() / 257.0);
+        QVERIFY2(qAbs(diff) <= 2, qPrintable(QStringLiteral("x=%1 diff=%2")
+                                                 .arg(x).arg(diff)));
+        sumDiff += diff;
+    }
+    QVERIFY(qAbs(sumDiff / 256.0) < 0.5);
+}
+
+void deepVibranceBoostsLowSaturationMore() {
+    // 16e 复核补充:vibrance 深分支——低饱和像素增幅大于高饱和像素。
+    QImage img(2, 1, QImage::Format_RGBA64);
+    auto* row = reinterpret_cast<QRgba64*>(img.scanLine(0));
+    row[0] = qRgba64(36000, 32000, 30000, 65535);   // 低饱和
+    row[1] = qRgba64(60000, 20000, 10000, 65535);   // 高饱和
+    Params p; p.vibrance = 60;
+    const QImage out = color_adjust::apply(img, p);
+    const auto* o = reinterpret_cast<const QRgba64*>(out.constScanLine(0));
+    const auto spread = [](QRgba64 v) {
+        return int(qMax(v.red(), qMax(v.green(), v.blue())))
+             - int(qMin(v.red(), qMin(v.green(), v.blue())));
+    };
+    const auto spreadIn = [&row, &spread](int i) { return spread(row[i]); };
+    const double gainLow  = double(spread(o[0])) / qMax(1, spreadIn(0));
+    const double gainHigh = double(spread(o[1])) / qMax(1, spreadIn(1));
+    QVERIFY(gainLow > gainHigh);   // 低饱和受加权更强
+}
+
+void deepNegativeClaritySoftens() {
+    // 16e 复核补充:clarity 负值柔化——边缘对比降低。
+    QImage img(48, 48, QImage::Format_RGBA64);
+    for (int y = 0; y < 48; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 48; ++x) {
+            const quint16 v = (x < 24) ? 15000 : 50000;   // 竖直硬边
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    Params p; p.clarity = -70;
+    const QImage out = color_adjust::apply(img, p);
+    const auto* o = reinterpret_cast<const QRgba64*>(out.constScanLine(24));
+    const auto* i0 = reinterpret_cast<const QRgba64*>(img.constScanLine(24));
+    const int edgeOrig = qAbs(int(i0[24].red()) - int(i0[23].red()));
+    const int edgeOut  = qAbs(int(o[24].red()) - int(o[23].red()));
+    QVERIFY(edgeOut < edgeOrig);
+}
+
+void deepSpatialEffectsPreserveAlpha() {
+    // 16e 复核补充:空间域三效均从原像素回写 alpha(模糊临时图 RGB-only)。
+    QImage img(24, 24, QImage::Format_RGBA64);
+    for (int y = 0; y < 24; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 24; ++x)
+            row[x] = qRgba64(quint16(x * 2500), 30000, 20000, 51400);
+    }
+    for (auto setter : {+[](Params& p) { p.clarity = 50; },
+                        +[](Params& p) { p.sharpen = 60; },
+                        +[](Params& p) { p.denoise = 60; }}) {
+        Params p; setter(p);
+        const QImage out = color_adjust::apply(img, p);
+        QCOMPARE(reinterpret_cast<const QRgba64*>(out.constScanLine(12))[12].alpha(),
+                 quint16(51400));
+    }
+}
+
+void rgbx64SourceIsPromotedAndProcessed() {
+    // 16e 复核补充:RGBX64(无 alpha 的 16-bit PNG 常见格式)直入。
+    QImage img(4, 4, QImage::Format_RGBX64);
+    img.fill(QColor(100, 60, 30));
+    Params p; p.brightness = 20;
+    const QImage out = color_adjust::apply(img, p);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    QCOMPARE(reinterpret_cast<const QRgba64*>(out.constScanLine(0))[0].alpha(),
+             quint16(65535));
+}
+
 void deepGray16SourceIsPromotedToWorkingFormat() {
     QImage gray(4, 4, QImage::Format_Grayscale16);
     gray.fill(Qt::black);

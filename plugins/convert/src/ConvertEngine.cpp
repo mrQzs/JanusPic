@@ -1,5 +1,7 @@
 #include "ConvertEngine.h"
 
+#include "janus/core/Precision.h"   // 16f:位深分派 + 行级归一化读写
+
 #if JANUS_CONVERT_HAS_LIBRAW
 #include <libraw/libraw.h>
 #endif
@@ -16,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace convert_engine {
 
@@ -83,22 +86,85 @@ QImage boxBlur(const QImage& src, int radius) {
     return img;
 }
 
+// 16f:16-bit 盒式模糊(与 8-bit 版逐行同构;QRgba64 通道 quint32 累加,
+// 窗口 2r+1 有限,65535×win 远离 2^32;无符号差值经模运算自洽)。
+// 注意:结果为 RGB-only 临时图(alpha 恒 65535),仅供 USM/降噪读 RGB 差值,
+// 最终 alpha 从原像素回写;勿当完整图使用。
+QImage boxBlurDeep(const QImage& src, int radius) {
+    if (radius < 1 || src.isNull()) return src;
+    QImage img = src;
+    const int w = img.width(), h = img.height();
+    QImage tmp(w, h, QImage::Format_RGBA64);
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int y = 0; y < h; ++y) {
+            const auto* in = reinterpret_cast<const QRgba64*>(img.constScanLine(y));
+            auto* out = reinterpret_cast<QRgba64*>(tmp.scanLine(y));
+            quint32 sr = 0, sg = 0, sb = 0;
+            const int win = 2 * radius + 1;
+            for (int x = -radius; x <= radius; ++x) {
+                const QRgba64 p = in[std::clamp(x, 0, w - 1)];
+                sr += p.red(); sg += p.green(); sb += p.blue();
+            }
+            for (int x = 0; x < w; ++x) {
+                out[x] = qRgba64(quint16(sr / win), quint16(sg / win),
+                                 quint16(sb / win), 65535);
+                const QRgba64 add = in[std::clamp(x + radius + 1, 0, w - 1)];
+                const QRgba64 sub = in[std::clamp(x - radius, 0, w - 1)];
+                sr += add.red()   - sub.red();
+                sg += add.green() - sub.green();
+                sb += add.blue()  - sub.blue();
+            }
+        }
+        for (int x = 0; x < w; ++x) {
+            quint32 sr = 0, sg = 0, sb = 0;
+            const int win = 2 * radius + 1;
+            for (int y = -radius; y <= radius; ++y) {
+                const QRgba64 p = reinterpret_cast<const QRgba64*>(
+                    tmp.constScanLine(std::clamp(y, 0, h - 1)))[x];
+                sr += p.red(); sg += p.green(); sb += p.blue();
+            }
+            for (int y = 0; y < h; ++y) {
+                reinterpret_cast<QRgba64*>(img.scanLine(y))[x] =
+                    qRgba64(quint16(sr / win), quint16(sg / win),
+                            quint16(sb / win), 65535);
+                const QRgba64 add = reinterpret_cast<const QRgba64*>(
+                    tmp.constScanLine(std::clamp(y + radius + 1, 0, h - 1)))[x];
+                const QRgba64 sub = reinterpret_cast<const QRgba64*>(
+                    tmp.constScanLine(std::clamp(y - radius, 0, h - 1)))[x];
+                sr += add.red()   - sub.red();
+                sg += add.green() - sub.green();
+                sb += add.blue()  - sub.blue();
+            }
+        }
+    }
+    return img;
+}
+
+// 位深分派:deep 走 16-bit 模糊(8-bit 版入口会 convertToFormat(ARGB32)
+// 杀位深),8-bit 走原实现。
+QImage blurFor(const QImage& src, int radius) {
+    return janus::core::isDeepColor(src) ? boxBlurDeep(src, radius)
+                                         : boxBlur(src, radius);
+}
+
 // USM：out = base + (base − blur(base, radius)) × amount。amount 可负（柔化）。
+// 16f:行级归一化读写统一 8/16 位深——数学只有一份,位深适配在两端(D3)。
 void unsharpInPlace(QImage& base, int radius, double amount) {
     if (radius < 1 || qFuzzyIsNull(amount)) return;
-    const QImage blurred = boxBlur(base, radius);
+    const QImage blurred = blurFor(base, radius);
     const int w = base.width(), h = base.height();
+    std::vector<float> rowP(size_t(w) * 4), rowQ(size_t(w) * 4);
     for (int y = 0; y < h; ++y) {
-        QRgb* row = reinterpret_cast<QRgb*>(base.scanLine(y));
-        const QRgb* blr = reinterpret_cast<const QRgb*>(blurred.constScanLine(y));
+        janus::core::readNormalizedRow(base, y, rowP.data());
+        janus::core::readNormalizedRow(blurred, y, rowQ.data());
         for (int x = 0; x < w; ++x) {
-            const QRgb p = row[x], q = blr[x];
-            const int r = qRed(p)   + int(std::lround((qRed(p)   - qRed(q))   * amount));
-            const int g = qGreen(p) + int(std::lround((qGreen(p) - qGreen(q)) * amount));
-            const int b = qBlue(p)  + int(std::lround((qBlue(p)  - qBlue(q))  * amount));
-            row[x] = qRgba(std::clamp(r, 0, 255), std::clamp(g, 0, 255),
-                           std::clamp(b, 0, 255), qAlpha(p));
+            for (int c = 0; c < 3; ++c) {   // alpha(c=3)原样
+                const float p = rowP[size_t(x) * 4 + size_t(c)];
+                const float q = rowQ[size_t(x) * 4 + size_t(c)];
+                rowP[size_t(x) * 4 + size_t(c)] = float(p + (p - q) * amount);
+            }
         }
+        janus::core::writeNormalizedRow(base, y, rowP.data());   // 写入端钳制
     }
 }
 
@@ -134,19 +200,7 @@ QColorSpace colorSpaceFor(const QString& name) {
     return QColorSpace(QColorSpace::SRgb);
 }
 
-// 编码准备：色彩空间转换 + 位深规整。developed 视为 sRGB 像素。
-QImage prepareForEncode(const QImage& developed, const QString& fmt,
-                        int bitDepth, const QString& colorSpace) {
-    QImage img = developed.convertToFormat(QImage::Format_RGB32);
-    img.setColorSpace(QColorSpace(QColorSpace::SRgb));
-    const QColorSpace target = colorSpaceFor(colorSpace);
-    if (target != img.colorSpace())
-        img = img.convertedToColorSpace(target);
-    // 16-bit 输出：像素源自 8bpc 管线，位深规整为 16bpc 落盘（TIFF）。
-    if (fmt == QLatin1String("tiff") && bitDepth == 16)
-        img = img.convertToFormat(QImage::Format_RGBX64);
-    return img;
-}
+// (16f:prepareForEncode 提升公开,定义移至匿名 namespace 之后。)
 
 }  // namespace
 
@@ -205,9 +259,35 @@ DevelopParams sanitized(const DevelopParams& in) {
 
 }  // namespace
 
+// 编码准备：色彩空间转换 + 位深规整。developed 视为 sRGB 像素。
+// 16f(D11 根治):16-bit TIFF 目标全程高位深——旧实现先 convertToFormat
+// (RGB32) 把 16-bit 冲洗结果杀成 8-bit 再升回 RGBX64,是「假 16-bit」根源;
+// 现高位深直通,8-bit 输入的升格行为(v×257)与旧实现等价。
+QImage prepareForEncode(const QImage& developed, const QString& fmt,
+                        int bitDepth, const QString& colorSpace) {
+    const QColorSpace target = colorSpaceFor(colorSpace);
+    if (fmt == QLatin1String("tiff") && bitDepth == 16) {
+        QImage img = developed.convertToFormat(QImage::Format_RGBX64);
+        img.setColorSpace(QColorSpace(QColorSpace::SRgb));
+        if (target != img.colorSpace())
+            img = img.convertedToColorSpace(target);   // 64 位上做色彩空间转换
+        return img;
+    }
+    QImage img = developed.convertToFormat(QImage::Format_RGB32);
+    img.setColorSpace(QColorSpace(QColorSpace::SRgb));
+    if (target != img.colorSpace())
+        img = img.convertedToColorSpace(target);
+    return img;
+}
+
 QImage develop(const QImage& src, const DevelopParams& params) {
     if (src.isNull()) return {};
-    QImage img = src.convertToFormat(QImage::Format_ARGB32);
+    // 16f:高位深源统一 RGBA64 工作格式,8-bit 维持 ARGB32;主循环与降噪
+    // 循环经行级归一化读写(janus::core)通吃两种位深——七阶段数学核只有
+    // 一份(设计 D3「归一化浮点在中间、位深适配在两端」)。
+    QImage img = janus::core::isDeepColor(src)
+        ? janus::core::toWorkingFormat(src)
+        : src.convertToFormat(QImage::Format_ARGB32);
     const DevelopParams p = sanitized(params);
     if (p.isNeutral()) return img;
 
@@ -228,12 +308,12 @@ QImage develop(const QImage& src, const DevelopParams& params) {
     const double vib = p.vibrance / 100.0;
 
     const int w = img.width(), h = img.height();
+    std::vector<float> rowBuf(size_t(w) * 4);
     for (int y = 0; y < h; ++y) {
-        QRgb* row = reinterpret_cast<QRgb*>(img.scanLine(y));
+        janus::core::readNormalizedRow(img, y, rowBuf.data());
         for (int x = 0; x < w; ++x) {
-            const QRgb px = row[x];
-            double r = qRed(px) / 255.0, g = qGreen(px) / 255.0,
-                   b = qBlue(px) / 255.0;
+            float* px = rowBuf.data() + size_t(x) * 4;   // RGBA;alpha 原样回写
+            double r = px[0], g = px[1], b = px[2];
             // 1. 白平衡
             r *= rGain * rbTint; g *= gGain; b *= bGain * rbTint;
             // 2. 曝光
@@ -267,10 +347,11 @@ QImage develop(const QImage& src, const DevelopParams& params) {
             b = l2 + (b - l2) * f;
             // 7. 单色（相机配置）
             if (p.monochrome) { const double m = lumaOf(r, g, b); r = g = b = m; }
-            row[x] = qRgba(int(std::lround(clamp01(r) * 255.0)),
-                           int(std::lround(clamp01(g) * 255.0)),
-                           int(std::lround(clamp01(b) * 255.0)), qAlpha(px));
+            px[0] = float(clamp01(r));
+            px[1] = float(clamp01(g));
+            px[2] = float(clamp01(b));
         }
+        janus::core::writeNormalizedRow(img, y, rowBuf.data());
     }
 
     // 细节多趟（参数非零才做，避免无谓卷积）。
@@ -283,47 +364,42 @@ QImage develop(const QImage& src, const DevelopParams& params) {
         unsharpInPlace(img, 1, p.sharpen / 100.0 * 0.8);
     if (p.lumaNR > 0.0 || p.chromaNR > 0.0) {
         // 降噪：往模糊图回混。明度/色度分离的简化实现——明度用小半径、
-        // 色度用大半径分别混合。
-        const QImage soft1 = boxBlur(img, 1);
-        const QImage soft2 = (p.chromaNR > 0.0) ? boxBlur(img, 3) : QImage();
+        // 色度用大半径分别混合。行级归一化读写,位深无关。
+        const QImage soft1 = blurFor(img, 1);
+        const QImage soft2 = (p.chromaNR > 0.0) ? blurFor(img, 3) : QImage();
         const double lm = p.lumaNR / 100.0 * 0.6;
         const double cm = p.chromaNR / 100.0 * 0.8;
+        std::vector<float> rowS1(size_t(w) * 4), rowS2(size_t(w) * 4);
         for (int y = 0; y < h; ++y) {
-            QRgb* row = reinterpret_cast<QRgb*>(img.scanLine(y));
-            const QRgb* s1 = reinterpret_cast<const QRgb*>(soft1.constScanLine(y));
-            const QRgb* s2 = soft2.isNull()
-                ? nullptr : reinterpret_cast<const QRgb*>(soft2.constScanLine(y));
+            janus::core::readNormalizedRow(img, y, rowBuf.data());
+            janus::core::readNormalizedRow(soft1, y, rowS1.data());
+            if (!soft2.isNull()) janus::core::readNormalizedRow(soft2, y, rowS2.data());
             for (int x = 0; x < w; ++x) {
-                double r = qRed(row[x]) / 255.0, g = qGreen(row[x]) / 255.0,
-                       b = qBlue(row[x]) / 255.0;
+                float* px = rowBuf.data() + size_t(x) * 4;
+                double r = px[0], g = px[1], b = px[2];
                 if (lm > 0.0) {
-                    const double ln = lumaOf(qRed(s1[x]) / 255.0,
-                                             qGreen(s1[x]) / 255.0,
-                                             qBlue(s1[x]) / 255.0);
+                    const float* s1 = rowS1.data() + size_t(x) * 4;
+                    const double ln = lumaOf(s1[0], s1[1], s1[2]);
                     const double lc = lumaOf(r, g, b);
                     const double dl = (ln - lc) * lm;
                     r += dl; g += dl; b += dl;
                 }
-                if (s2 && cm > 0.0) {
+                if (!soft2.isNull() && cm > 0.0) {
+                    const float* s2 = rowS2.data() + size_t(x) * 4;
                     const double lc = lumaOf(r, g, b);
-                    const double nr = qRed(s2[x]) / 255.0 - lumaOf(
-                        qRed(s2[x]) / 255.0, qGreen(s2[x]) / 255.0,
-                        qBlue(s2[x]) / 255.0);
-                    const double ng = qGreen(s2[x]) / 255.0 - lumaOf(
-                        qRed(s2[x]) / 255.0, qGreen(s2[x]) / 255.0,
-                        qBlue(s2[x]) / 255.0);
-                    const double nb = qBlue(s2[x]) / 255.0 - lumaOf(
-                        qRed(s2[x]) / 255.0, qGreen(s2[x]) / 255.0,
-                        qBlue(s2[x]) / 255.0);
+                    const double l2s = lumaOf(s2[0], s2[1], s2[2]);
+                    const double nr = s2[0] - l2s;
+                    const double ng = s2[1] - l2s;
+                    const double nb = s2[2] - l2s;
                     r = lc + ((r - lc) * (1.0 - cm) + nr * cm);
                     g = lc + ((g - lc) * (1.0 - cm) + ng * cm);
                     b = lc + ((b - lc) * (1.0 - cm) + nb * cm);
                 }
-                row[x] = qRgba(int(std::lround(clamp01(r) * 255.0)),
-                               int(std::lround(clamp01(g) * 255.0)),
-                               int(std::lround(clamp01(b) * 255.0)),
-                               qAlpha(row[x]));
+                px[0] = float(clamp01(r));
+                px[1] = float(clamp01(g));
+                px[2] = float(clamp01(b));
             }
+            janus::core::writeNormalizedRow(img, y, rowBuf.data());
         }
     }
     return img;
@@ -346,7 +422,9 @@ QImage loadRawFullSize(const QString& path) {
 #endif
     if (raw.unpack() != LIBRAW_SUCCESS) return {};
     raw.imgdata.params.use_camera_wb = 1;   // 冲洗基底用相机白平衡
-    raw.imgdata.params.output_bps   = 8;
+    // 16f:16-bit 冲洗基底(设计 D7 同源)。布局假设(native 序紧凑行)与
+    // core RawImageSource 一致,留真实样张人工验证;8-bit 分支保留作容错。
+    raw.imgdata.params.output_bps   = 16;
     if (raw.dcraw_process() != LIBRAW_SUCCESS) return {};
     int status = LIBRAW_SUCCESS;
     libraw_processed_image_t* mem = raw.dcraw_make_mem_image(&status);
@@ -355,8 +433,21 @@ QImage loadRawFullSize(const QString& path) {
         return {};
     }
     QImage out;
-    if (mem->type == LIBRAW_IMAGE_BITMAP && mem->colors == 3 && mem->bits == 8
-        && qsizetype(mem->width) * mem->height * 3 <= qsizetype(mem->data_size)) {
+    if (mem->type == LIBRAW_IMAGE_BITMAP && mem->colors == 3 && mem->bits == 16
+        && qsizetype(mem->width) * mem->height * 3 * 2 <= qsizetype(mem->data_size)) {
+        QImage img(mem->width, mem->height, QImage::Format_RGBA64);
+        if (!img.isNull()) {
+            const auto* srcPx = reinterpret_cast<const quint16*>(mem->data);
+            for (int y = 0; y < int(mem->height); ++y) {
+                auto* dst = reinterpret_cast<QRgba64*>(img.scanLine(y));
+                const quint16* row = srcPx + qsizetype(y) * mem->width * 3;
+                for (int x = 0; x < int(mem->width); ++x)
+                    dst[x] = qRgba64(row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 0xFFFF);
+            }
+            out = img;
+        }
+    } else if (mem->type == LIBRAW_IMAGE_BITMAP && mem->colors == 3 && mem->bits == 8
+               && qsizetype(mem->width) * mem->height * 3 <= qsizetype(mem->data_size)) {
         out = QImage(mem->data, mem->width, mem->height, mem->width * 3,
                      QImage::Format_RGB888).copy();
     }

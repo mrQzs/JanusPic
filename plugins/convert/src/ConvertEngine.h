@@ -58,6 +58,11 @@ bool formatWritable(const QString& fmt);
 // 色彩空间名（设计稿四选）→ QColorSpace 转换在 encode 内完成。
 QStringList colorSpaceNames();   // sRGB / Adobe RGB / Display P3 / ProPhoto RGB
 
+// 编码准备:色彩空间转换 + 位深规整(16f 提升公开供直测)。tiff/16 高位深
+// 直通出 RGBX64(真 16-bit,设计 D11);其余降 RGB32。developed 视为 sRGB。
+QImage prepareForEncode(const QImage& developed, const QString& fmt,
+                        int bitDepth, const QString& colorSpace);
+
 // 编码写盘。fmt：jpg/heic/tiff；bitDepth 8/16（16 仅 tiff）；quality 10..100
 // （仅有损格式使用）。colorSpace 为 colorSpaceNames() 之一。
 // 成功返回 true；不支持的格式（dng）或空图返回 false，不触碰目标文件。

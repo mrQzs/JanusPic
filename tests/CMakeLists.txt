@@ -415,7 +415,8 @@ add_executable(tConvertEngine
     ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.h
 )
 target_include_directories(tConvertEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/convert/src)
-target_link_libraries(tConvertEngine PRIVATE Qt6::Gui Qt6::Test)
+# 16f:引擎行级归一化读写与位深分派用 janus::core 精度工具。
+target_link_libraries(tConvertEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
 add_test(NAME ConvertEngine COMMAND tConvertEngine)
 set_tests_properties(ConvertEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
