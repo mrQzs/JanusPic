@@ -732,7 +732,8 @@ add_executable(tColorAdjustDialog
     ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/HistogramWidget.h
 )
 target_include_directories(tColorAdjustDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
-target_link_libraries(tColorAdjustDialog PRIVATE Qt6::Widgets Qt6::Test)
+# 16e:引擎/对话框用 janus::core 精度工具(isDeepColor 分派/预览降 8)。
+target_link_libraries(tColorAdjustDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME ColorAdjustDialog COMMAND tColorAdjustDialog)
 set_tests_properties(ColorAdjustDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -812,7 +813,8 @@ add_executable(tColorAdjustEngine
     ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.h
 )
 target_include_directories(tColorAdjustEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
-target_link_libraries(tColorAdjustEngine PRIVATE Qt6::Gui Qt6::Test)
+# 16e:引擎 16-bit 分派用 janus::core 精度工具(isDeepColor/toWorkingFormat)。
+target_link_libraries(tColorAdjustEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
 add_test(NAME ColorAdjustEngine COMMAND tColorAdjustEngine)
 set_tests_properties(ColorAdjustEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

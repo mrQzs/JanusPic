@@ -40,6 +40,185 @@ private slots:
     void alphaPreserved();
     void nullInputFailsSafely();
 
+// ---- 16e:16-bit 分支(65536 级直索引 LUT + HSL/饱和浮点,设计 D3)----
+
+void deepIdentityReturnsSource() {
+    QImage img(4, 4, QImage::Format_RGBA64);
+    img.fill(QColor(80, 120, 200));
+    const QImage out = color_adjust::apply(img, Params{});
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    QCOMPARE(out.constBits(), img.constBits());   // isIdentity 原样返回(隐式共享)
+}
+
+void deepOutputKeepsRgba64AndAlpha() {
+    QImage img(4, 4, QImage::Format_RGBA64);
+    QRgba64 px = qRgba64(30000, 20000, 10000, 51400);
+    for (int y = 0; y < 4; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 4; ++x) row[x] = px;
+    }
+    Params p; p.brightness = 30;
+    const QImage out = color_adjust::apply(img, p);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(1))[2];
+    QCOMPARE(o.alpha(), quint16(51400));           // alpha 16-bit 保真
+    QVERIFY(o.red() > px.red());                   // 亮度方向正确
+}
+
+void deepBrightnessMatchesFloatReference() {
+    QImage img(2, 1, QImage::Format_RGBA64);
+    auto* row = reinterpret_cast<QRgba64*>(img.scanLine(0));
+    row[0] = qRgba64(32768, 16384, 49152, 65535);
+    row[1] = qRgba64(257, 65000, 8192, 65535);
+    Params p; p.brightness = 25; p.contrast = 1.3; p.gamma = 1.4;
+    const QImage out = color_adjust::apply(img, p);
+    const auto* o = reinterpret_cast<const QRgba64*>(out.constScanLine(0));
+    auto ref16 = [&p](quint16 v) {
+        double x = v / 65535.0;
+        x += p.brightness / 100.0 * 0.5;
+        x = (x - 0.5) * p.contrast + 0.5;
+        x = qBound(0.0, x, 1.0);
+        x = qPow(x, 1.0 / p.gamma);
+        return quint16(qRound(qBound(0.0, x, 1.0) * 65535.0));
+    };
+    QVERIFY(qAbs(int(o[0].red())   - int(ref16(32768))) <= 2);
+    QVERIFY(qAbs(int(o[0].green()) - int(ref16(16384))) <= 2);
+    QVERIFY(qAbs(int(o[1].green()) - int(ref16(65000))) <= 2);
+    QVERIFY(qAbs(int(o[1].red())   - int(ref16(257)))   <= 2);
+}
+
+void deepPathAgreesWithShallowWithinOne() {
+    // 验收 4(无曲线):代表性滑杆参数下,8-bit 源走 8 路径 vs 同源 ×257 升
+    // 16 走 16 路径再降 8(qRound(c/257)),逐像素 ±1——D3 求值点重合性质,
+    // 两路径仅输出量化不同。
+    QImage shallow(256, 1, QImage::Format_ARGB32);
+    QImage deep(256, 1, QImage::Format_RGBA64);
+    auto* srow = reinterpret_cast<QRgb*>(shallow.scanLine(0));
+    auto* drow = reinterpret_cast<QRgba64*>(deep.scanLine(0));
+    for (int x = 0; x < 256; ++x) {
+        srow[x] = qRgba(x, 255 - x, (x * 3) % 256, 255);
+        drow[x] = qRgba64(quint16(x * 257), quint16((255 - x) * 257),
+                          quint16(((x * 3) % 256) * 257), 65535);
+    }
+    Params p;
+    p.brightness = 20; p.contrast = 1.2; p.gamma = 1.1;
+    p.temperature = 15; p.saturation = 1.3; p.shadows = 10;
+    const QImage outS = color_adjust::apply(shallow, p);
+    const QImage outD = color_adjust::apply(deep, p);
+    const auto* os = reinterpret_cast<const QRgb*>(outS.constScanLine(0));
+    const auto* od = reinterpret_cast<const QRgba64*>(outD.constScanLine(0));
+    for (int x = 0; x < 256; ++x) {
+        QVERIFY2(qAbs(qRed(os[x])   - qRound(od[x].red()   / 257.0)) <= 1,
+                 qPrintable(QStringLiteral("x=%1 r8=%2 r16=%3")
+                                .arg(x).arg(qRed(os[x])).arg(od[x].red())));
+        QVERIFY(qAbs(qGreen(os[x]) - qRound(od[x].green() / 257.0)) <= 1);
+        QVERIFY(qAbs(qBlue(os[x])  - qRound(od[x].blue()  / 257.0)) <= 1);
+    }
+}
+
+void deepPathWithCurveAgreesWithinTwo() {
+    // 验收 4(含曲线):8-bit 路径曲线是「表组合」——curve 输入先量化到
+    // 256 级再查表;16-bit 是函数组合(输入 65535 级)。中间量化差 0.5/255
+    // × 曲线斜率,降 8 后可差 2(16-bit 更准,量化差恰是本工程要消的)。
+    // 容差 ±2,并断言系统性偏差不存在(均值差 <0.5)。
+    QImage shallow(256, 1, QImage::Format_ARGB32);
+    QImage deep(256, 1, QImage::Format_RGBA64);
+    auto* srow = reinterpret_cast<QRgb*>(shallow.scanLine(0));
+    auto* drow = reinterpret_cast<QRgba64*>(deep.scanLine(0));
+    for (int x = 0; x < 256; ++x) {
+        srow[x] = qRgba(x, x, x, 255);
+        drow[x] = qRgba64(quint16(x * 257), quint16(x * 257), quint16(x * 257), 65535);
+    }
+    Params p;
+    p.curveRgb = {QPointF(0, 0), QPointF(0.5, 0.6), QPointF(1, 1)};
+    p.brightness = 10;
+    const QImage outS = color_adjust::apply(shallow, p);
+    const QImage outD = color_adjust::apply(deep, p);
+    const auto* os = reinterpret_cast<const QRgb*>(outS.constScanLine(0));
+    const auto* od = reinterpret_cast<const QRgba64*>(outD.constScanLine(0));
+    double sumDiff = 0.0;
+    for (int x = 0; x < 256; ++x) {
+        const int diff = qRed(os[x]) - qRound(od[x].red() / 257.0);
+        QVERIFY2(qAbs(diff) <= 2, qPrintable(QStringLiteral("x=%1 diff=%2")
+                                                 .arg(x).arg(diff)));
+        sumDiff += diff;
+    }
+    QVERIFY(qAbs(sumDiff / 256.0) < 0.5);   // 无系统性偏移,仅量化抖动
+}
+
+void extremeSCurveOnDeepGradientHasNoBanding() {
+    // 消色带核心验收:4096 级 16-bit 渐变过极端 S 曲线,输出相邻跳变必须
+    // 远小于 8-bit 台阶(257);且出现非 257 倍数值(证明真 16-bit 处理)。
+    QImage deep(4096, 1, QImage::Format_RGBA64);
+    auto* row = reinterpret_cast<QRgba64*>(deep.scanLine(0));
+    for (int x = 0; x < 4096; ++x) {
+        const quint16 v = quint16(x * 16);
+        row[x] = qRgba64(v, v, v, 65535);
+    }
+    Params p;
+    p.curveRgb = {QPointF(0, 0), QPointF(0.2, 0.05), QPointF(0.8, 0.95), QPointF(1, 1)};
+    const QImage out = color_adjust::apply(deep, p);
+    const auto* o = reinterpret_cast<const QRgba64*>(out.constScanLine(0));
+    int maxStep = 0;
+    bool sawNonMultiple = false;
+    for (int x = 1; x < 4096; ++x) {
+        maxStep = qMax(maxStep, qAbs(int(o[x].red()) - int(o[x - 1].red())));
+        if (o[x].red() % 257 != 0) sawNonMultiple = true;
+    }
+    QVERIFY2(maxStep < 257, qPrintable(QString::number(maxStep)));  // 无 8-bit 台阶
+    QVERIFY(sawNonMultiple);
+}
+
+void deepHslShiftMovesRedDomain() {
+    QImage img(2, 2, QImage::Format_RGBA64);
+    for (int y = 0; y < 2; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 2; ++x) row[x] = qRgba64(60000, 8000, 8000, 65535);
+    }
+    Params p;
+    p.hsl[0].hue = 60;   // 红域向橙黄移
+    const QImage out = color_adjust::apply(img, p);
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(0))[0];
+    QVERIFY(o.green() > 20000);   // 色相偏移后绿分量显著上升
+}
+
+void deepSpatialEffectsRunOnRgba64() {
+    // 空间域(清晰度/锐化/降噪)16-bit 版:跑通 + 方向正确。
+    QImage img(32, 32, QImage::Format_RGBA64);
+    for (int y = 0; y < 32; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 32; ++x) {
+            const quint16 v = ((x / 4 + y / 4) % 2) ? 45000 : 20000;  // 粗棋盘
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    Params sharp; sharp.sharpen = 80;
+    const QImage outSharp = color_adjust::apply(img, sharp);
+    QCOMPARE(outSharp.format(), QImage::Format_RGBA64);
+    Params dn; dn.denoise = 80;
+    const QImage outDn = color_adjust::apply(img, dn);
+    QCOMPARE(outDn.format(), QImage::Format_RGBA64);
+    // 降噪拉平边缘:块交界两侧的差应小于原图
+    const auto* dr = reinterpret_cast<const QRgba64*>(outDn.constScanLine(16));
+    const auto* orig = reinterpret_cast<const QRgba64*>(img.constScanLine(16));
+    const int stepOrig = qAbs(int(orig[4].red()) - int(orig[3].red()));
+    const int stepDn = qAbs(int(dr[4].red()) - int(dr[3].red()));
+    QVERIFY(stepDn < stepOrig);
+    Params cl; cl.clarity = 60;
+    QCOMPARE(color_adjust::apply(img, cl).format(), QImage::Format_RGBA64);
+}
+
+void deepGray16SourceIsPromotedToWorkingFormat() {
+    QImage gray(4, 4, QImage::Format_Grayscale16);
+    gray.fill(Qt::black);
+    for (int y = 0; y < 4; ++y)
+        reinterpret_cast<quint16*>(gray.scanLine(y))[1] = 33333;
+    Params p; p.brightness = 10;
+    const QImage out = color_adjust::apply(gray, p);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);   // 工作格式统一
+    QVERIFY(reinterpret_cast<const QRgba64*>(out.constScanLine(0))[1].red() > 33333);
+}
+
 // ---- P13 扩容:曲线 / HSL / 白黑 / 自然饱和 / 预设表 / 吸管 ----
 
 void sampleCurveIdentityAndMonotone() {

@@ -3,6 +3,8 @@
 #include "CurveEditor.h"
 #include "HistogramWidget.h"
 
+#include "janus/core/Precision.h"   // 16e:预览基图显式降 8(设计 D4)
+
 #include <QEvent>
 #include <QMouseEvent>
 
@@ -76,9 +78,14 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     setWindowTitle(QStringLiteral("调色"));
 
     // 预览缩略基图：实时预览只在小图上跑管线（规格的缩略路径）。
+    // 16e(设计 D4):预览显式降 8——高位深源若直通会让 apply 走 16-bit
+    // 分支(65536 级 LUT 每次重建),防抖预览无谓变慢;「应用」时仍以全尺寸
+    // 高位深原帧走 16-bit 管线,精度不受预览影响。
     m_previewBase = source.width() > 360 || source.height() > 240
         ? source.scaled(360, 240, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
+    if (janus::core::isDeepColor(m_previewBase))
+        m_previewBase = m_previewBase.convertToFormat(QImage::Format_ARGB32);
 
     auto* layout = new QVBoxLayout(this);
     auto* form = new QFormLayout;

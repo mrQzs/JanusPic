@@ -22,8 +22,10 @@
 //   8) HSL 八域   按色相距 8 个中心角的高斯权重应用 H/S/L 偏移
 //   9) 饱和度     luma 锚点混合；vibrance 对低饱和像素加权更强
 //  10) 空间域     clarity(大半径 USM) / sharpen(小半径) / denoise(box 回混)
-// 注：规格要求的 16-bit 源精度缓冲依赖内核 PrecisionImageBuffer（📋），
-// 当前为 8-bit LUT 路径，偏差记录于 PRD 切片 18。
+// 16e(A1 16-bit 管线):高位深源(RGBA64/RGBX64/Grayscale16)走 16-bit
+// 分支——同一浮点核采样 65536 级直索引 LUT,HSL/饱和逐像素浮点(0..65535
+// 域),空间域 deep 版;8-bit 源走上述历史路径不变。PRD 切片 18 的 16-bit
+// 源精度要求已落地(设计 docs/superpowers/specs/2026-07-06-16bit-*.md D3)。
 namespace color_adjust {
 
 // 单条色调曲线：控制点（x 升序，含端点），空 = 恒等。

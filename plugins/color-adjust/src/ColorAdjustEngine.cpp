@@ -1,9 +1,12 @@
 #include "ColorAdjustEngine.h"
 
+#include "janus/core/Precision.h"   // 16e:isDeepColor/toWorkingFormat 分派
+
 #include <QtMath>
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace color_adjust {
 
@@ -25,20 +28,32 @@ bool Params::isIdentity() const noexcept {
 
 namespace {
 
-// 头文件文档中的标量管线，烘焙为单通道 256 级 LUT。
+// 头文件文档中的标量管线——16e:唯一浮点核(设计 D3),8/16 两端采样器
+// 共用同一份数学,杜绝双路径语义漂移。0..1 入出。
+double toneScalar(const Params& p, double gain, double v01) {
+    double v = v01 * gain;
+    v += p.shadows / 100.0 * (1.0 - v) * (1.0 - v) * 0.5;
+    v += p.highlights / 100.0 * v * v * 0.5;
+    v += p.whites / 100.0 * v * v * v * 0.25;
+    v += p.blacks / 100.0 * (1.0 - v) * (1.0 - v) * (1.0 - v) * 0.25;
+    v += p.brightness / 100.0 * 0.5;
+    v = (v - 0.5) * p.contrast + 0.5;
+    v = qBound(0.0, v, 1.0);
+    v = std::pow(v, 1.0 / p.gamma);
+    return qBound(0.0, v, 1.0);
+}
+
+// 8-bit 采样器:烘焙 256 级 LUT(行为与历史实现逐值一致)。
 void buildLut(const Params& p, double gain, uchar* lut) {
-    for (int i = 0; i < 256; ++i) {
-        double v = i / 255.0 * gain;
-        v += p.shadows / 100.0 * (1.0 - v) * (1.0 - v) * 0.5;
-        v += p.highlights / 100.0 * v * v * 0.5;
-        v += p.whites / 100.0 * v * v * v * 0.25;
-        v += p.blacks / 100.0 * (1.0 - v) * (1.0 - v) * (1.0 - v) * 0.25;
-        v += p.brightness / 100.0 * 0.5;
-        v = (v - 0.5) * p.contrast + 0.5;
-        v = qBound(0.0, v, 1.0);
-        v = std::pow(v, 1.0 / p.gamma);
-        lut[i] = static_cast<uchar>(qRound(qBound(0.0, v, 1.0) * 255.0));
-    }
+    for (int i = 0; i < 256; ++i)
+        lut[i] = static_cast<uchar>(qRound(toneScalar(p, gain, i / 255.0) * 255.0));
+}
+
+// 16-bit 采样器:65536 级直索引 LUT(quint16,无插值——量化台阶即 16-bit
+// LSB,无色带;8-bit 源升 16(v×257)的求值点 x=v/255 与 256 表重合)。
+void buildDeepLut(const Params& p, double gain, quint16* lut) {
+    for (int i = 0; i < 65536; ++i)
+        lut[i] = static_cast<quint16>(qRound(toneScalar(p, gain, i / 65535.0) * 65535.0));
 }
 
 void identityLut(uchar* lut) {
@@ -149,63 +164,277 @@ void hslToRgb(double h, double s, double l, double* r, double* g, double* b) {
     *b = hueToRgb(p, q, hn - 1.0 / 3.0);
 }
 
+// 单调 PCHIP(Fritsch–Carlson)求值器——16e 提取:规整(排序/夹取/去重)
+// 与插值只有一份,8-bit(256 级)与 16-bit(65536 级)采样共用。
+// 不越过控制点、无振铃;重复/近重复 x(<1e-4)去除防区间退化(Codex 中级项)。
+class CurveSampler {
+public:
+    explicit CurveSampler(const CurvePoints& pointsIn) {
+        CurvePoints pts = pointsIn;
+        for (QPointF& pt : pts) {
+            pt.setX(qBound(0.0, pt.x(), 1.0));
+            pt.setY(qBound(0.0, pt.y(), 1.0));
+        }
+        std::sort(pts.begin(), pts.end(),
+                  [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); });
+        for (int i = int(pts.size()) - 1; i > 0; --i) {
+            if (pts[i].x() - pts[i - 1].x() < 1e-4) pts.removeAt(i);
+        }
+        if (pts.size() < 2) return;   // identity
+        m_identity = false;
+        m_pts = pts;
+        const int n = int(pts.size());
+        m_h.resize(n - 1);
+        m_m.resize(n);
+        QVector<double> delta(n - 1);
+        for (int i = 0; i < n - 1; ++i) {
+            m_h[i] = std::max(1e-6, pts[i + 1].x() - pts[i].x());
+            delta[i] = (pts[i + 1].y() - pts[i].y()) / m_h[i];
+        }
+        m_m[0] = delta[0];
+        m_m[n - 1] = delta[n - 2];
+        for (int i = 1; i < n - 1; ++i) {
+            if (delta[i - 1] * delta[i] <= 0.0) m_m[i] = 0.0;
+            else {
+                const double w1 = 2.0 * m_h[i] + m_h[i - 1];
+                const double w2 = m_h[i] + 2.0 * m_h[i - 1];
+                m_m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+            }
+        }
+    }
+
+    bool isIdentity() const noexcept { return m_identity; }
+
+    double eval(double x) const {
+        if (m_identity) return x;
+        if (x <= m_pts.first().x()) return m_pts.first().y();
+        if (x >= m_pts.last().x())  return m_pts.last().y();
+        const int n = int(m_pts.size());
+        int k = 0;
+        while (k < n - 2 && x > m_pts[k + 1].x()) ++k;
+        const double t = (x - m_pts[k].x()) / m_h[k];
+        const double t2 = t * t, t3 = t2 * t;
+        return m_pts[k].y() * (2 * t3 - 3 * t2 + 1)
+             + m_m[k] * m_h[k] * (t3 - 2 * t2 + t)
+             + m_pts[k + 1].y() * (-2 * t3 + 3 * t2)
+             + m_m[k + 1] * m_h[k] * (t3 - t2);
+    }
+
+private:
+    bool            m_identity = true;
+    CurvePoints     m_pts;
+    QVector<double> m_h, m_m;
+};
+
 }  // namespace
 
 void sampleCurve(const CurvePoints& pointsIn, uchar* lut) {
-    // 规整：按 x 排序、夹取 0..1；<2 点恒等。
-    CurvePoints pts = pointsIn;
-    // 夹取 0..1 并去除重复/近重复 x(<1e-4):重复 x 会让 PCHIP 区间退化
-    // 产生巨幅插值(Codex review 中级项)。
-    for (QPointF& pt : pts) {
-        pt.setX(qBound(0.0, pt.x(), 1.0));
-        pt.setY(qBound(0.0, pt.y(), 1.0));
-    }
-    std::sort(pts.begin(), pts.end(),
-              [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); });
-    for (int i = int(pts.size()) - 1; i > 0; --i) {
-        if (pts[i].x() - pts[i - 1].x() < 1e-4) pts.removeAt(i);
-    }
-    if (pts.size() < 2) { identityLut(lut); return; }
-    const int n = int(pts.size());
+    const CurveSampler curve(pointsIn);
+    if (curve.isIdentity()) { identityLut(lut); return; }
+    for (int i = 0; i < 256; ++i)
+        lut[i] = static_cast<uchar>(
+            qRound(qBound(0.0, curve.eval(i / 255.0), 1.0) * 255.0));
+}
 
-    // 单调 PCHIP（Fritsch–Carlson）：不越过控制点、无振铃。
-    QVector<double> h(n - 1), delta(n - 1), m(n);
-    for (int i = 0; i < n - 1; ++i) {
-        h[i] = std::max(1e-6, pts[i + 1].x() - pts[i].x());
-        delta[i] = (pts[i + 1].y() - pts[i].y()) / h[i];
-    }
-    m[0] = delta[0];
-    m[n - 1] = delta[n - 2];
-    for (int i = 1; i < n - 1; ++i) {
-        if (delta[i - 1] * delta[i] <= 0.0) m[i] = 0.0;
-        else {
-            const double w1 = 2.0 * h[i] + h[i - 1];
-            const double w2 = h[i] + 2.0 * h[i - 1];
-            m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+namespace {
+
+// ---- 16e:16-bit 空间域(与 8-bit 版逐行同构,quint16 通道 quint32 累加;
+// radius≤min(w,h)/48 → 窗口 ≤2r+1,65535×win 远离 2^32 回绕)----
+
+QImage boxBlurDeep(const QImage& src, int radius) {
+    if (radius < 1 || src.isNull()) return src;
+    QImage img = src;
+    const int w = img.width(), h = img.height();
+    QImage tmp(w, h, QImage::Format_RGBA64);
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int y = 0; y < h; ++y) {
+            const auto* in = reinterpret_cast<const QRgba64*>(img.constScanLine(y));
+            auto* out = reinterpret_cast<QRgba64*>(tmp.scanLine(y));
+            quint32 sr = 0, sg = 0, sb = 0;
+            const int win = 2 * radius + 1;
+            for (int x = -radius; x <= radius; ++x) {
+                const QRgba64 px = in[std::clamp(x, 0, w - 1)];
+                sr += px.red(); sg += px.green(); sb += px.blue();
+            }
+            for (int x = 0; x < w; ++x) {
+                out[x] = qRgba64(quint16(sr / win), quint16(sg / win),
+                                 quint16(sb / win), 65535);
+                const QRgba64 add = in[std::clamp(x + radius + 1, 0, w - 1)];
+                const QRgba64 sub = in[std::clamp(x - radius, 0, w - 1)];
+                sr += add.red()   - sub.red();
+                sg += add.green() - sub.green();
+                sb += add.blue()  - sub.blue();
+            }
+        }
+        for (int x = 0; x < w; ++x) {
+            quint32 sr = 0, sg = 0, sb = 0;
+            const int win = 2 * radius + 1;
+            for (int y = -radius; y <= radius; ++y) {
+                const QRgba64 px = reinterpret_cast<const QRgba64*>(
+                    tmp.constScanLine(std::clamp(y, 0, h - 1)))[x];
+                sr += px.red(); sg += px.green(); sb += px.blue();
+            }
+            for (int y = 0; y < h; ++y) {
+                reinterpret_cast<QRgba64*>(img.scanLine(y))[x] =
+                    qRgba64(quint16(sr / win), quint16(sg / win),
+                            quint16(sb / win), 65535);
+                const QRgba64 add = reinterpret_cast<const QRgba64*>(
+                    tmp.constScanLine(std::clamp(y + radius + 1, 0, h - 1)))[x];
+                const QRgba64 sub = reinterpret_cast<const QRgba64*>(
+                    tmp.constScanLine(std::clamp(y - radius, 0, h - 1)))[x];
+                sr += add.red()   - sub.red();
+                sg += add.green() - sub.green();
+                sb += add.blue()  - sub.blue();
+            }
         }
     }
-    for (int i = 0; i < 256; ++i) {
-        const double x = i / 255.0;
-        double y;
-        if (x <= pts.first().x())      y = pts.first().y();
-        else if (x >= pts.last().x())  y = pts.last().y();
-        else {
-            int k = 0;
-            while (k < n - 2 && x > pts[k + 1].x()) ++k;
-            const double t = (x - pts[k].x()) / h[k];
-            const double t2 = t * t, t3 = t2 * t;
-            y = pts[k].y() * (2 * t3 - 3 * t2 + 1)
-              + m[k] * h[k] * (t3 - 2 * t2 + t)
-              + pts[k + 1].y() * (-2 * t3 + 3 * t2)
-              + m[k + 1] * h[k] * (t3 - t2);
+    return img;
+}
+
+void unsharpDeepInPlace(QImage& base, int radius, double amount) {
+    if (radius < 1 || qFuzzyIsNull(amount)) return;
+    const QImage blurred = boxBlurDeep(base, radius);
+    const int w = base.width(), h = base.height();
+    for (int y = 0; y < h; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(base.scanLine(y));
+        const auto* blr = reinterpret_cast<const QRgba64*>(blurred.constScanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const QRgba64 p = row[x], q = blr[x];
+            const int r = p.red()   + int(std::lround((int(p.red())   - int(q.red()))   * amount));
+            const int g = p.green() + int(std::lround((int(p.green()) - int(q.green())) * amount));
+            const int b = p.blue()  + int(std::lround((int(p.blue())  - int(q.blue()))  * amount));
+            row[x] = qRgba64(quint16(std::clamp(r, 0, 65535)),
+                             quint16(std::clamp(g, 0, 65535)),
+                             quint16(std::clamp(b, 0, 65535)), p.alpha());
         }
-        lut[i] = static_cast<uchar>(qRound(qBound(0.0, y, 1.0) * 255.0));
     }
 }
+
+// 16-bit 主管线:与 8-bit apply 逐段同构——65536 级直索引 LUT(单一浮点核
+// 采样)、曲线函数组合、HSL 八域/饱和在 0..65535 域逐像素浮点、空间域 deep 版。
+QImage applyDeep(const QImage& working, const Params& params) {
+    std::vector<quint16> lutR(65536), lutG(65536), lutB(65536);
+    buildDeepLut(params, 1.0 + params.temperature / 200.0, lutR.data());
+    buildDeepLut(params, 1.0 + params.tint / 200.0,        lutG.data());
+    buildDeepLut(params, 1.0 - params.temperature / 200.0, lutB.data());
+
+    if (!params.curveRgb.isEmpty() || !params.curveR.isEmpty()
+        || !params.curveG.isEmpty() || !params.curveB.isEmpty()) {
+        const CurveSampler main(params.curveRgb);
+        // 与 8-bit 组合语义一致:f(v) = chan(main(base(v))),函数组合直接
+        // 作用于 65536 级表,无中间表量化。
+        const auto composeInto = [&main](const CurvePoints& chanPts, quint16* lut) {
+            const CurveSampler chan(chanPts);
+            if (main.isIdentity() && chan.isIdentity()) return;
+            for (int i = 0; i < 65536; ++i) {
+                const double x = lut[i] / 65535.0;
+                const double y = chan.eval(qBound(0.0, main.eval(x), 1.0));
+                lut[i] = static_cast<quint16>(qRound(qBound(0.0, y, 1.0) * 65535.0));
+            }
+        };
+        composeInto(params.curveR, lutR.data());
+        composeInto(params.curveG, lutG.data());
+        composeInto(params.curveB, lutB.data());
+    }
+
+    const bool anyHsl = std::any_of(params.hsl.begin(), params.hsl.end(),
+                                    [](const HslShift& s) { return !s.isZero(); });
+    const bool resaturate = !qFuzzyCompare(params.saturation, 1.0)
+                            || params.vibrance != 0;
+
+    QImage out = working;   // 隐式共享,scanLine 首写 detach
+    for (int y = 0; y < out.height(); ++y) {
+        auto* line = reinterpret_cast<QRgba64*>(out.scanLine(y));
+        for (int x = 0; x < out.width(); ++x) {
+            const QRgba64 px = line[x];
+            double r = lutR[px.red()];
+            double g = lutG[px.green()];
+            double b = lutB[px.blue()];
+
+            if (anyHsl) {
+                double hh, ss, ll;
+                double rn = r / 65535.0, gn = g / 65535.0, bn = b / 65535.0;
+                rgbToHsl(rn, gn, bn, &hh, &ss, &ll);
+                double dH = 0.0, mulS = 1.0, dL = 0.0, wSum = 0.0;
+                if (ss >= 0.02)   // 灰像素不归任何色域(与 8-bit 同)
+                for (int k = 0; k < 8; ++k) {
+                    const HslShift& sft = params.hsl[size_t(k)];
+                    if (sft.isZero()) continue;
+                    double dist = std::fabs(hh - kHslCenters[size_t(k)]);
+                    dist = std::min(dist, 360.0 - dist);
+                    const double w = std::exp(-(dist * dist) / (2.0 * 30.0 * 30.0));
+                    if (w < 1e-3) continue;
+                    dH += w * sft.hue / 100.0 * 30.0;
+                    mulS += w * sft.saturation / 100.0;
+                    dL += w * sft.lightness / 100.0 * 0.25;
+                    wSum += w;
+                }
+                if (wSum > 0.0) {
+                    hh = std::fmod(hh + dH + 360.0, 360.0);
+                    ss = qBound(0.0, ss * std::max(0.0, mulS), 1.0);
+                    ll = qBound(0.0, ll + dL, 1.0);
+                    hslToRgb(hh, ss, ll, &rn, &gn, &bn);
+                    r = rn * 65535.0; g = gn * 65535.0; b = bn * 65535.0;
+                }
+            }
+
+            if (resaturate) {
+                const double luma = 0.299 * r + 0.587 * g + 0.114 * b;   // Rec.601(同 8-bit)
+                double f = params.saturation;
+                if (params.vibrance != 0) {
+                    const double mx = std::max({r, g, b}), mn = std::min({r, g, b});
+                    const double satLevel = qBound(0.0, (mx - mn) / 65535.0, 1.0);
+                    const double vib = qBound(
+                        0.0, 1.0 + params.vibrance / 100.0 * (1.0 - satLevel), 2.0);
+                    f = qBound(0.0, f * vib, 4.0);
+                }
+                r = luma + (r - luma) * f;
+                g = luma + (g - luma) * f;
+                b = luma + (b - luma) * f;
+            }
+            line[x] = qRgba64(quint16(qRound(qBound(0.0, r, 65535.0))),
+                              quint16(qRound(qBound(0.0, g, 65535.0))),
+                              quint16(qRound(qBound(0.0, b, 65535.0))),
+                              px.alpha());
+        }
+    }
+
+    if (params.clarity != 0) {
+        const int radius = std::max(2, std::min(out.width(), out.height()) / 48);
+        unsharpDeepInPlace(out, radius, params.clarity / 100.0 * 0.55);
+    }
+    if (params.sharpen > 0)
+        unsharpDeepInPlace(out, 1, params.sharpen / 100.0 * 0.8);
+    if (params.denoise > 0) {
+        const QImage soft = boxBlurDeep(out, 1);
+        const double mix = params.denoise / 100.0 * 0.6;
+        for (int y = 0; y < out.height(); ++y) {
+            auto* row = reinterpret_cast<QRgba64*>(out.scanLine(y));
+            const auto* sr = reinterpret_cast<const QRgba64*>(soft.constScanLine(y));
+            for (int x = 0; x < out.width(); ++x) {
+                const auto lerp = [mix](int a, int b) {
+                    return quint16(std::lround(a + (b - a) * mix));
+                };
+                row[x] = qRgba64(lerp(row[x].red(),   sr[x].red()),
+                                 lerp(row[x].green(), sr[x].green()),
+                                 lerp(row[x].blue(),  sr[x].blue()),
+                                 row[x].alpha());
+            }
+        }
+    }
+    return out;
+}
+
+}  // namespace
 
 QImage apply(const QImage& src, const Params& params) {
     if (src.isNull()) return {};
     if (params.isIdentity()) return src;
+
+    // 16e 分派:高位深源(RGBA64/RGBX64/Grayscale16 …)统一到 RGBA64 工作
+    // 格式走 16-bit 管线;其余走既有 8-bit 路径(代码不动,回归零风险)。
+    if (janus::core::isDeepColor(src))
+        return applyDeep(janus::core::toWorkingFormat(src), params);
 
     // 色温/色调以通道增益进入管线：暖 = R 增 B 减，绿 = G 增。
     uchar lutR[256], lutG[256], lutB[256];
