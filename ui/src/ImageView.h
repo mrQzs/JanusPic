@@ -167,7 +167,9 @@ private:
     void positionOverlay();           // 摆到视口右下角
     void stopMovie();                             // 停止并销毁 m_movie（idempotent）
     void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
-    void applyOrientation();          // 由 m_source 经旋转/翻转算出显示图并重载
+    void applyOrientation();          // 由 m_displayBase 经旋转/翻转算出显示图并重载
+    void updateSourceAndDisplayBase(const QImage& img);   // 16d:源与 8-bit 显示基准同步更新
+    QImage orientedCopy(const QImage& base) const;         // 按当前朝向变换任意基准帧
     bool pickHitTest(const QPointF& viewportPos, QColor& outColor, QPoint& outImgPos) const;
     void  finishCropMode();                            // 退出圈选态（恢复拖拽/光标）
     QRect cropBandRect(const QPoint& pos) const;       // 视口坐标圈选框（含比例锁定）
@@ -197,7 +199,8 @@ private:
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;
-    QImage               m_source;                 // 原始图像（朝向变换的输入）
+    QImage               m_source;                 // 原始图像（朝向变换的输入；高位深保留,取色/编辑链真值取样）
+    QImage               m_displayBase;            // 16d:显示基准帧（高位深降 8 缓存,朝向变换只作用于它）
     int                  m_rotation        = 0;    // 0/90/180/270，顺时针
     bool                 m_flipH           = false;
     bool                 m_flipV           = false;

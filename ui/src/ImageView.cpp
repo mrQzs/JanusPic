@@ -101,17 +101,26 @@ QImage ImageView::displayedImageForTest() const {
     return m_item ? m_item->pixmap().toImage() : QImage();
 }
 
+void ImageView::updateSourceAndDisplayBase(const QImage& img) {
+    m_source = img;
+    // 16d:降 8 只在源更新时做一次;后续旋转/翻转全在 8-bit 缓存帧上变换。
+    // 8-bit 源隐式共享零拷贝;QMovie 帧恒 8-bit,动画路径零额外开销。
+    m_displayBase = janus::core::isDeepColor(img)
+        ? img.convertToFormat(QImage::Format_ARGB32)
+        : img;
+}
+
 void ImageView::setImage(const QImage& img) {
     cancelCropSelection();   // 圈选中换图：取消会话，旧图坐标不可跨图使用
     PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
     stopMovie();
-    m_source   = img;
+    updateSourceAndDisplayBase(img);
     m_rotation = 0;
     m_flipH    = false;
     m_flipV    = false;
-    setDisplayImage(img);   // 新图复位朝向，显示图即源图
+    setDisplayImage(m_displayBase);   // 新图复位朝向，显示图即源图(高位深已降 8)
 
     applyViewPolicy(prior, img.size());
     updateOverlay();
@@ -176,15 +185,15 @@ void ImageView::setMovie(QMovie* movie) {
     // Each decoded frame: update m_source and re-apply orientation transform
     connect(m_movie, &QMovie::frameChanged, this, [this](int) {
         const QImage frame = m_movie->currentImage();
-        if (!frame.isNull()) { m_source = frame; applyOrientation(); }
+        if (!frame.isNull()) { updateSourceAndDisplayBase(frame); applyOrientation(); }
     });
 
     // Prime the first frame so the view is non-empty before start()
     m_movie->jumpToFrame(0);
     const QImage first = m_movie->currentImage();
     if (!first.isNull()) {
-        m_source = first;
-        setDisplayImage(first);
+        updateSourceAndDisplayBase(first);
+        setDisplayImage(m_displayBase);
         applyViewPolicy(prior, first.size());
         updateOverlay();
     }
@@ -385,20 +394,27 @@ void ImageView::mouseReleaseEvent(QMouseEvent* e) {
     QGraphicsView::mouseReleaseEvent(e);
 }
 
-QImage ImageView::orientedImage() const {
-    if (m_source.isNull()) return {};
+QImage ImageView::orientedCopy(const QImage& base) const {
+    if (base.isNull()) return {};
     QTransform t;
     if (m_rotation != 0) t.rotate(m_rotation);   // 先旋转
     if (m_flipH)         t.scale(-1.0, 1.0);      // 再翻转
     if (m_flipV)         t.scale(1.0, -1.0);
     return t.isIdentity()
-        ? m_source
-        : m_source.transformed(t, Qt::FastTransformation);   // 正交变换无插值
+        ? base
+        : base.transformed(t, Qt::FastTransformation);   // 正交变换无插值
+}
+
+QImage ImageView::orientedImage() const {
+    return orientedCopy(m_source);   // 真值接口:源位深保持(打印/放映用)
 }
 
 void ImageView::applyOrientation() {
     if (m_source.isNull()) { setDisplayImage(QImage()); updateOverlay(); return; }
-    setDisplayImage(orientedImage());
+    // 16d 复核修正:朝向显示走 8-bit 缓存帧(m_displayBase),旋转/翻转
+    // 不再对全尺寸 RGBA64 做变换+降 8(Codex 16d 高风险 1:8K 深色帧
+    // 每次方向变化的全图开销);真值 orientedImage() 语义不变。
+    setDisplayImage(orientedCopy(m_displayBase));
 
     if (m_mode == Mode::Fit) refit();
     else                     setAbsoluteScale(m_scale);
@@ -491,7 +507,8 @@ void ImageView::clearImage() {
     m_transientPrior = PriorView{};   // 关文档语义:前态一并丢弃
     stopMovie();
     if (m_placeholder) m_placeholder->hide();
-    m_source   = QImage();
+    m_source      = QImage();
+    m_displayBase = QImage();
     m_rotation = 0;
     m_flipH    = false;
     m_flipV    = false;

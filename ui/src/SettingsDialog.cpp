@@ -2,6 +2,7 @@
 
 #include "UpdateChecker.h"
 
+#include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/SafeSaver.h"
@@ -316,7 +317,8 @@ QWidget* SettingsDialog::buildPerformancePage() {
         const int mb = cfg ? cfg->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt() : 256;
         const int mp = cfg ? cfg->get(QStringLiteral("memory/maxFrameMP"), 32).toInt() : 32;
         doc->setCacheBudget(0, 0);   // 清空
-        doc->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+        doc->setCacheBudget(qint64(mb) * 1048576,
+                            qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
         clearNote->setText(QStringLiteral("已清除帧缓存"));
     });
     auto* clearRow = new QHBoxLayout;
@@ -389,7 +391,8 @@ QWidget* SettingsDialog::buildPerformancePage() {
         cfg->set(QStringLiteral("memory/cacheBudgetMB"), mb);
         cfg->set(QStringLiteral("memory/maxFrameMP"), mp);
         if (m_ctx->document())
-            m_ctx->document()->setCacheBudget(qint64(mb) * 1048576, qint64(mp) * 4000000);
+            m_ctx->document()->setCacheBudget(
+                qint64(mb) * 1048576, qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
     };
 
     auto presetOf = [low, perf, custom]() -> QString {
@@ -947,7 +950,8 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("memory/maxFrameMP"), 32);
     }
     if (m_ctx && m_ctx->document())
-        m_ctx->document()->setCacheBudget(qint64(256) * 1048576, qint64(32) * 4000000);
+        m_ctx->document()->setCacheBudget(
+            qint64(256) * 1048576, qint64(32) * janus::core::kFrameBudgetBytesPerMegapixel);
     if (m_memBalanced) { QSignalBlocker b(m_memBalanced); m_memBalanced->setChecked(true); }
     if (m_memBudget)  { QSignalBlocker b(m_memBudget);  m_memBudget->setValue(256); m_memBudget->setEnabled(false); }
     if (m_memMaxMp)   { QSignalBlocker b(m_memMaxMp);   m_memMaxMp->setValue(32);   m_memMaxMp->setEnabled(false); }

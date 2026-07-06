@@ -9,6 +9,12 @@
 
 namespace janus::core {
 
+// 16d:memory/maxFrameMP → 单帧字节上限的统一换算系数,按最深工作位深
+// (RGBA64 = 8 B/px)。曾按 4 B/px 换算导致 32MP 的 16-bit 帧超单帧上限
+// 不缓存(设计阻断项 3);所有换算点(启动/设置页应用/清缓存/恢复默认)
+// 必须引用本常量,禁止再写魔数。
+inline constexpr qint64 kFrameBudgetBytesPerMegapixel = 8'000'000;
+
 // 线程安全的解码帧 LRU 缓存：按总字节封顶；单帧超过 maxEntryBytes 不缓存
 // （巨图靠异步加载，不让其占满缓存）。Header-only。
 class FrameCache {

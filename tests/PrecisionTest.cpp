@@ -263,6 +263,26 @@ private slots:
         QCOMPARE(px.green(), quint16(65535));
     }
 
+    void deepDowngradeStaysWithinOneOfShift() {
+        // 16d 复核(Codex 高风险 2):逃生舱降 8 走 convertToFormat(round 语义),
+        // TIFF 回退路径走 libTIFF RGBA 的 >>8 截断——固化两者全值域最大差
+        // 1 LSB,即两条 8-bit 路径对用户不可感知地一致。
+        QImage deep(4096, 1, QImage::Format_RGBA64);
+        auto* row = reinterpret_cast<QRgba64*>(deep.scanLine(0));
+        for (int x = 0; x < 4096; ++x) {
+            const quint16 v = quint16(x * 16 + (x % 16));
+            row[x] = qRgba64(v, quint16(65535 - v), quint16(v / 2), 65535);
+        }
+        const QImage shallow = deep.convertToFormat(QImage::Format_ARGB32);
+        const auto* out = reinterpret_cast<const QRgb*>(shallow.constScanLine(0));
+        for (int x = 0; x < 4096; ++x) {
+            const QRgba64 src = row[x];
+            QVERIFY(qAbs(qRed(out[x])   - (src.red() >> 8))   <= 1);
+            QVERIFY(qAbs(qGreen(out[x]) - (src.green() >> 8)) <= 1);
+            QVERIFY(qAbs(qBlue(out[x])  - (src.blue() >> 8))  <= 1);
+        }
+    }
+
     void oddWidthRowsReadAndWriteCleanly() {
         QImage img(3, 1, QImage::Format_ARGB32);
         QRgb* row = reinterpret_cast<QRgb*>(img.scanLine(0));
