@@ -65,8 +65,10 @@ void developDeepKeepsRgba64AndAlpha() {
     QVERIFY(o.red() > 20000);                      // 曝光方向正确
 }
 
-void developDeepAgreesWithShallowWithinOne() {
+void mainLoopDeepAgreesWithShallowWithinOne() {
     // 行级统一后 8/16 共用同一浮点核:同图双位深冲洗,降 8 逐像素 ±1。
+    // 覆盖范围=主循环七阶段(无空间域):blur 类在各自位深域截断,±1 无
+    // 数学保证,空间域滑杆不入此承诺(Codex 16f 高风险项,验收 4 同步注明)。
     QImage shallow(256, 1, QImage::Format_ARGB32);
     QImage deep(256, 1, QImage::Format_RGBA64);
     auto* srow = reinterpret_cast<QRgb*>(shallow.scanLine(0));
@@ -133,6 +135,60 @@ void prepareForEncodeKeepsTrueSixteen() {
     QCOMPARE(px.red(), quint16(51500));
     QCOMPARE(px.green(), quint16(1000));
     QCOMPARE(px.blue(), quint16(65534));
+}
+
+void mainLoopGoldenAgainstScalarReference() {
+    // 16f 复核补充(Codex 建议 1):行级 float 归一化重构的逐像素 golden——
+    // 全 256 级灰阶 + 固定参数,输出与独立标量参考(double 直算)±1,
+    // 挡住 float 中转把临界值推到相邻舍入桶的单像素回归。
+    QImage img(256, 1, QImage::Format_ARGB32);
+    auto* row = reinterpret_cast<QRgb*>(img.scanLine(0));
+    for (int x = 0; x < 256; ++x) row[x] = qRgba(x, x, x, 255);
+    DevelopParams p;
+    p.exposure = 25; p.contrast = 30; p.highlights = -40; p.shadows = 30;
+    const QImage out = develop(img, p);
+    const auto* o = reinterpret_cast<const QRgb*>(out.constScanLine(0));
+    const double expMul = std::pow(2.0, p.exposure / 100.0 * 1.5);
+    const double contrastF = 1.0 + p.contrast / 100.0 * 0.85;
+    const auto smoothstep = [](double a, double b, double x) {
+        const double t = qBound(0.0, (x - a) / (b - a), 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    };
+    for (int x = 0; x < 256; ++x) {
+        double v = x / 255.0;
+        v *= expMul;
+        const double luma = qBound(0.0, v, 1.0);   // 灰阶:luma == v
+        const double hiW = smoothstep(0.45, 0.95, luma);
+        const double shW = 1.0 - smoothstep(0.05, 0.55, luma);
+        const double whW = luma * luma * luma;
+        const double blW = (1.0 - luma) * (1.0 - luma) * (1.0 - luma);
+        v += p.highlights / 100.0 * 0.35 * hiW + p.shadows / 100.0 * 0.35 * shW
+           + p.whites / 100.0 * 0.15 * whW + p.blacks / 100.0 * 0.15 * blW;
+        v = (v - 0.5) * contrastF + 0.5;
+        const int ref = qRound(qBound(0.0, v, 1.0) * 255.0);
+        QVERIFY2(qAbs(qRed(o[x]) - ref) <= 1,
+                 qPrintable(QStringLiteral("x=%1 got=%2 ref=%3")
+                                .arg(x).arg(qRed(o[x])).arg(ref)));
+    }
+}
+
+void prepareForEncodeAdobeRgbKeepsDeepValues() {
+    // 16f 复核补充(Codex 建议 3):非 sRGB 目标下色彩空间转换在 64 位执行
+    // ——输出仍 RGBX64 且出现非 257 倍数值(未经 8-bit 中转)。
+    QImage developed(64, 1, QImage::Format_RGBA64);
+    auto* row = reinterpret_cast<QRgba64*>(developed.scanLine(0));
+    for (int x = 0; x < 64; ++x) {
+        const quint16 v = quint16(1000 + x * 1000);
+        row[x] = qRgba64(v, quint16(65535 - v), quint16(v / 2), 65535);
+    }
+    const QImage img = prepareForEncode(developed, QStringLiteral("tiff"), 16,
+                                        QStringLiteral("Adobe RGB"));
+    QCOMPARE(img.format(), QImage::Format_RGBX64);
+    bool sawNonMultiple = false;
+    const auto* o = reinterpret_cast<const QRgba64*>(img.constScanLine(0));
+    for (int x = 0; x < 64 && !sawNonMultiple; ++x)
+        sawNonMultiple = (o[x].red() % 257 != 0) || (o[x].green() % 257 != 0);
+    QVERIFY(sawNonMultiple);
 }
 
 void prepareForEncodeEightBitTiff16StillUpscales() {

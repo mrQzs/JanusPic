@@ -424,6 +424,8 @@ QImage loadRawFullSize(const QString& path) {
     raw.imgdata.params.use_camera_wb = 1;   // 冲洗基底用相机白平衡
     // 16f:16-bit 冲洗基底(设计 D7 同源)。布局假设(native 序紧凑行)与
     // core RawImageSource 一致,留真实样张人工验证;8-bit 分支保留作容错。
+    // 与 core 的差异:此处只接冲洗后的 3 通道 RGB bitmap(dcraw_process 输出
+    // 形态),core 侧另支持 1/4 通道——覆盖面收窄是有意为之,勿盲目同步。
     raw.imgdata.params.output_bps   = 16;
     if (raw.dcraw_process() != LIBRAW_SUCCESS) return {};
     int status = LIBRAW_SUCCESS;

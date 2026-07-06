@@ -292,14 +292,17 @@ void deepSpatialEffectsPreserveAlpha() {
 }
 
 void rgbx64SourceIsPromotedAndProcessed() {
-    // 16e 复核补充:RGBX64(无 alpha 的 16-bit PNG 常见格式)直入。
+    // 16e 复核补充:RGBX64(无 alpha 的 16-bit PNG 常见格式)直入,
+    // 且参数确实生效(非恒等)。
     QImage img(4, 4, QImage::Format_RGBX64);
     img.fill(QColor(100, 60, 30));
+    const quint16 inRed = reinterpret_cast<const QRgba64*>(img.constScanLine(0))[0].red();
     Params p; p.brightness = 20;
     const QImage out = color_adjust::apply(img, p);
     QCOMPARE(out.format(), QImage::Format_RGBA64);
-    QCOMPARE(reinterpret_cast<const QRgba64*>(out.constScanLine(0))[0].alpha(),
-             quint16(65535));
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(0))[0];
+    QCOMPARE(o.alpha(), quint16(65535));
+    QVERIFY(o.red() > inRed);   // 亮度 +20 确实作用于像素
 }
 
 void deepGray16SourceIsPromotedToWorkingFormat() {
