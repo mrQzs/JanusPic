@@ -15,9 +15,10 @@ using namespace janus;
 
 // 16c:高位深源行为固化(设计 D2/D6 关联)。
 // 1) Qt 原生 PNG16 路径保持 >8bpc 进内存(防 Qt 升级回归);
-// 2) 源优先级:16-bit PNG/TIFF 由高优先级源接手,不落 OpenCV 兜底被
-//    convertTo(CV_8U) 静默降 8(Codex 设计审核高风险 5)——若误落兜底,
-//    读回格式必为 8-bit,isDeepColor 断言即失败。
+// 2) 端到端保真:无论注册表最终由哪个源接手(OpenCV 兜底经独立修复后
+//    对 16-bit 彩图亦直通高位深),PNG16 开图必须 isDeepColor 且像素值
+//    位级保真(值取非 257 倍数,8 升 16 的假深度必被识破)——覆盖
+//    Codex 设计审核高风险 5「16-bit 图不被静默降 8」的实质诉求。
 class DeepColorSourceTest : public QObject {
     Q_OBJECT
 

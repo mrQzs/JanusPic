@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QImage>
 
+#include <algorithm>
 #include <memory>
 
 namespace janus::core {
@@ -39,19 +40,37 @@ QImage bitmapThumbToImage(const libraw_processed_image_t& thumb) {
     if (thumb.width == 0 || thumb.height == 0 || thumb.data_size == 0) return {};
 
     const uchar* data = thumb.data;
-    // 16c:全尺寸冲洗 output_bps=16 的 16-bit RGB 出 RGBA64(设计 D7)。
-    // LibRaw mem image 为 native 序紧凑行;预览 thumb 恒 8-bit,不进此分支。
-    if (thumb.colors == 3 && thumb.bits == 16) {
-        const qsizetype expected = qsizetype(thumb.width) * thumb.height * 3 * 2;
+    // 16c:全尺寸冲洗 output_bps=16 的 16-bit bitmap 出高位深(设计 D7)。
+    // 布局假设:LibRaw dcraw_make_mem_image 为 native 序、无行距 padding 的
+    // 紧凑行(dcraw 兼容约定)——仓库无 RAW fixture,该假设留真实样张人工
+    // 验证(Codex 16c 审核高风险项);不匹配的 colors/bits 组合安全回退
+    // 嵌入预览。width/height 为 ushort,qsizetype 乘法远离回绕(<2^33)。
+    // 预览 thumb 恒 8-bit,不进 16-bit 分支。
+    if (thumb.bits == 16 && (thumb.colors == 1 || thumb.colors == 3 || thumb.colors == 4)) {
+        const qsizetype expected =
+            qsizetype(thumb.width) * thumb.height * thumb.colors * 2;
         if (expected > qsizetype(thumb.data_size)) return {};
+        const auto* src = reinterpret_cast<const quint16*>(data);
+        if (thumb.colors == 1) {
+            QImage image(thumb.width, thumb.height, QImage::Format_Grayscale16);
+            if (image.isNull()) return {};
+            for (int y = 0; y < int(thumb.height); ++y) {
+                auto* dst = reinterpret_cast<quint16*>(image.scanLine(y));
+                const quint16* row = src + qsizetype(y) * thumb.width;
+                std::copy(row, row + thumb.width, dst);
+            }
+            return image;
+        }
         QImage image(thumb.width, thumb.height, QImage::Format_RGBA64);
         if (image.isNull()) return {};
-        const auto* src = reinterpret_cast<const quint16*>(data);
+        const int spp = thumb.colors;
         for (int y = 0; y < int(thumb.height); ++y) {
             auto* dst = reinterpret_cast<QRgba64*>(image.scanLine(y));
-            const quint16* row = src + qsizetype(y) * thumb.width * 3;
-            for (int x = 0; x < int(thumb.width); ++x)
-                dst[x] = qRgba64(row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 0xFFFF);
+            const quint16* row = src + qsizetype(y) * thumb.width * spp;
+            for (int x = 0; x < int(thumb.width); ++x) {
+                const quint16* px = row + qsizetype(x) * spp;
+                dst[x] = qRgba64(px[0], px[1], px[2], spp == 4 ? px[3] : quint16(0xFFFF));
+            }
         }
         return image;
     }
