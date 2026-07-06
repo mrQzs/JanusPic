@@ -66,6 +66,108 @@ QColor pixelColor(const QImage& image) {
     return image.convertToFormat(QImage::Format_RGBA8888).pixelColor(0, 0);
 }
 
+// --- 16b:16-bit fixture(libTIFF 手写,六维组合参数化,设计 D6) ---
+
+struct DeepSpec {
+    uint32_t width = 32;
+    uint32_t height = 24;
+    uint16_t spp = 3;                    // 1(灰)/3(RGB)/4(RGBA)
+    bool     tiled = false;              // false=strip true=tile(16×16)
+    bool     explicitSampleFormat = true;// false=缺省(不写 tag)
+    uint16_t planar = PLANARCONFIG_CONTIG;
+    int      extraSample = EXTRASAMPLE_UNASSALPHA;  // spp=4 用;-1=不写 tag
+    uint16_t orientation = ORIENTATION_TOPLEFT;
+};
+
+// 可预测像素:通道 c 在 (x,y) 的 16-bit 值。模 65521(质数)避开 257 整倍数,
+// 证明读到的是真 16-bit 而非 8 升 16 填充。
+uint16_t deepValue(uint32_t x, uint32_t y, int c) {
+    return uint16_t((x * 5003u + y * 271u + uint32_t(c) * 12345u) % 65521u);
+}
+
+void writeDeepTiffDirectory(TIFF* tiff, const DeepSpec& s) {
+    TIFFSetField(tiff, TIFFTAG_IMAGEWIDTH, s.width);
+    TIFFSetField(tiff, TIFFTAG_IMAGELENGTH, s.height);
+    TIFFSetField(tiff, TIFFTAG_SAMPLESPERPIXEL, s.spp);
+    TIFFSetField(tiff, TIFFTAG_BITSPERSAMPLE, 16);
+    TIFFSetField(tiff, TIFFTAG_ORIENTATION, s.orientation);
+    TIFFSetField(tiff, TIFFTAG_PLANARCONFIG, s.planar);
+    TIFFSetField(tiff, TIFFTAG_PHOTOMETRIC,
+                 s.spp == 1 ? PHOTOMETRIC_MINISBLACK : PHOTOMETRIC_RGB);
+    TIFFSetField(tiff, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    if (s.explicitSampleFormat)
+        TIFFSetField(tiff, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
+    if (s.spp == 4 && s.extraSample >= 0) {
+        const uint16_t extras[1] = {uint16_t(s.extraSample)};
+        TIFFSetField(tiff, TIFFTAG_EXTRASAMPLES, 1, extras);
+    }
+
+    if (s.tiled) {
+        Q_ASSERT(s.planar == PLANARCONFIG_CONTIG);
+        TIFFSetField(tiff, TIFFTAG_TILEWIDTH, 16);
+        TIFFSetField(tiff, TIFFTAG_TILELENGTH, 16);
+        std::vector<uint16_t> tile(size_t(16) * 16 * s.spp, 0);
+        for (uint32_t ty = 0; ty < s.height; ty += 16) {
+            for (uint32_t tx = 0; tx < s.width; tx += 16) {
+                for (uint32_t dy = 0; dy < 16; ++dy) {
+                    for (uint32_t dx = 0; dx < 16; ++dx) {
+                        const uint32_t x = tx + dx, y = ty + dy;
+                        for (int c = 0; c < int(s.spp); ++c) {
+                            tile[(size_t(dy) * 16 + dx) * s.spp + size_t(c)] =
+                                (x < s.width && y < s.height) ? deepValue(x, y, c) : 0;
+                        }
+                    }
+                }
+                QVERIFY(TIFFWriteTile(tiff, tile.data(), tx, ty, 0, 0) >= 0);
+            }
+        }
+    } else if (s.planar == PLANARCONFIG_SEPARATE) {
+        TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, s.height);
+        std::vector<uint16_t> row(s.width);
+        for (uint16_t c = 0; c < s.spp; ++c) {
+            for (uint32_t y = 0; y < s.height; ++y) {
+                for (uint32_t x = 0; x < s.width; ++x) row[x] = deepValue(x, y, c);
+                QVERIFY(TIFFWriteScanline(tiff, row.data(), y, c) >= 0);
+            }
+        }
+    } else {
+        TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, 7);  // 非整除高度,覆盖尾 strip
+        std::vector<uint16_t> row(size_t(s.width) * s.spp);
+        for (uint32_t y = 0; y < s.height; ++y) {
+            for (uint32_t x = 0; x < s.width; ++x)
+                for (int c = 0; c < int(s.spp); ++c)
+                    row[size_t(x) * s.spp + size_t(c)] = deepValue(x, y, c);
+            QVERIFY(TIFFWriteScanline(tiff, row.data(), y, 0) >= 0);
+        }
+    }
+    QVERIFY(TIFFWriteDirectory(tiff) == 1);
+}
+
+QString makeDeepTiff(const QDir& dir, const QString& name, const DeepSpec& spec) {
+    const QString path = dir.absoluteFilePath(name);
+#ifdef Q_OS_WIN
+    TIFF* tiff = TIFFOpenW(reinterpret_cast<const wchar_t*>(path.utf16()), "w");
+#else
+    TIFF* tiff = TIFFOpen(path.toUtf8().constData(), "w");
+#endif
+    Q_ASSERT(tiff);
+    writeDeepTiffDirectory(tiff, spec);
+    TIFFClose(tiff);
+    return path;
+}
+
+QRgba64 px64(const QImage& img, int x, int y) {
+    return reinterpret_cast<const QRgba64*>(img.constScanLine(y))[x];
+}
+
+#define VERIFY_DEEP_RGB(img, x, y)                                        \
+    do {                                                                  \
+        const QRgba64 p = px64(img, x, y);                                \
+        QCOMPARE(p.red(), deepValue(uint32_t(x), uint32_t(y), 0));        \
+        QCOMPARE(p.green(), deepValue(uint32_t(x), uint32_t(y), 1));      \
+        QCOMPARE(p.blue(), deepValue(uint32_t(x), uint32_t(y), 2));       \
+    } while (false)
+
 }  // namespace
 
 class TiffImageSourceTest : public QObject {
@@ -74,6 +176,28 @@ private slots:
     void registersTiffSource();
     void decodesSingleFrameTiff();
     void exposesMultiPageFrames();
+    // 16b:16-bit 直读路径(设计 D6)
+    void sixteenBitStripRgbDecodesToRgba64();
+    void sixteenBitTiledRgbDecodesToRgba64();
+    void sixteenBitRgbaKeepsAlpha();
+    void sixteenBitRgbaWithoutExtraSamplesStillDeep();
+    void sixteenBitGrayDecodesToGrayscale16();
+    void associatedAlphaFallsBackToEightBit();
+    void planarSeparateFallsBackToEightBit();
+    void nonTopLeftOrientationFallsBack();
+    void mixedDepthMultiPageDecodesPerDirectory();
+
+private:
+    QImage openSingleFrame(const QString& path, int frame = 0) {
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                              QStringLiteral("TiffDeep-%1").arg(m_cfgSeq++));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        auto stream = ctx.imageSources()->open(path);
+        if (!stream) return {};
+        return stream->readFrame(frame);
+    }
+    int m_cfgSeq = 0;
 };
 
 void TiffImageSourceTest::registersTiffSource() {
@@ -123,6 +247,130 @@ void TiffImageSourceTest::exposesMultiPageFrames() {
     QCOMPARE(pixelColor(stream->readFrame(0)), QColor(10, 80, 200, 255));
     QCOMPARE(pixelColor(stream->readFrame(1)), QColor(30, 180, 70, 255));
     QVERIFY(stream->readFrame(2).isNull());
+}
+
+void TiffImageSourceTest::sixteenBitStripRgbDecodesToRgba64() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s;  // 32×24 spp=3 strip(RowsPerStrip=7,尾 strip 不满)显式 UINT
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("rgb16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_RGBA64);
+    QCOMPARE(img.size(), QSize(32, 24));
+    VERIFY_DEEP_RGB(img, 0, 0);
+    VERIFY_DEEP_RGB(img, 31, 0);
+    VERIFY_DEEP_RGB(img, 0, 23);
+    VERIFY_DEEP_RGB(img, 31, 23);
+    VERIFY_DEEP_RGB(img, 15, 11);
+    QCOMPARE(px64(img, 15, 11).alpha(), quint16(65535));
+}
+
+void TiffImageSourceTest::sixteenBitTiledRgbDecodesToRgba64() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s;
+    s.width = 48; s.height = 40; s.tiled = true;   // 16×16 tile,40 行尾 tile 半空
+    s.explicitSampleFormat = false;                 // SampleFormat 缺省分支
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("rgb16t.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_RGBA64);
+    QCOMPARE(img.size(), QSize(48, 40));
+    VERIFY_DEEP_RGB(img, 0, 0);
+    VERIFY_DEEP_RGB(img, 47, 39);  // 边缘 tile 裁剪区
+    VERIFY_DEEP_RGB(img, 16, 16);  // tile 边界交点
+    VERIFY_DEEP_RGB(img, 33, 25);
+}
+
+void TiffImageSourceTest::sixteenBitRgbaKeepsAlpha() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.spp = 4;  // ExtraSamples=UNASSALPHA
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("rgba16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_RGBA64);
+    const QRgba64 p = px64(img, 5, 6);
+    QCOMPARE(p.red(), deepValue(5, 6, 0));
+    QCOMPARE(p.green(), deepValue(5, 6, 1));
+    QCOMPARE(p.blue(), deepValue(5, 6, 2));
+    QCOMPARE(p.alpha(), deepValue(5, 6, 3));  // alpha 通道 16-bit 保真
+}
+
+void TiffImageSourceTest::sixteenBitRgbaWithoutExtraSamplesStillDeep() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.spp = 4; s.extraSample = -1;  // 未声明 ExtraSamples 的野生 RGBA
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("rgba16nx.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_RGBA64);
+    QCOMPARE(px64(img, 3, 2).alpha(), deepValue(3, 2, 3));
+}
+
+void TiffImageSourceTest::sixteenBitGrayDecodesToGrayscale16() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.spp = 1;
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("gray16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_Grayscale16);
+    const auto* row = reinterpret_cast<const quint16*>(img.constScanLine(11));
+    QCOMPARE(row[15], deepValue(15, 11, 0));
+    QCOMPARE(row[0], deepValue(0, 11, 0));
+}
+
+void TiffImageSourceTest::associatedAlphaFallsBackToEightBit() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.spp = 4; s.extraSample = EXTRASAMPLE_ASSOCALPHA;  // 预乘:回退
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("assoc16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_ARGB32);
+}
+
+void TiffImageSourceTest::planarSeparateFallsBackToEightBit() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.planar = PLANARCONFIG_SEPARATE;
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("sep16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_ARGB32);
+    // 回退路径降 8:高字节近似(libTIFF RGBA 接口 16→8 取高 8 位)
+    const QColor c = img.pixelColor(0, 0);
+    QVERIFY(qAbs(c.red() - (deepValue(0, 0, 0) >> 8)) <= 1);
+    QVERIFY(qAbs(c.green() - (deepValue(0, 0, 1) >> 8)) <= 1);
+}
+
+void TiffImageSourceTest::nonTopLeftOrientationFallsBack() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    DeepSpec s; s.orientation = ORIENTATION_BOTLEFT;  // 方向翻转交给 8-bit 路径
+    const QImage img = openSingleFrame(makeDeepTiff(QDir(tmp.path()),
+                                                    QStringLiteral("bot16.tif"), s));
+    QVERIFY(!img.isNull());
+    QCOMPARE(img.format(), QImage::Format_ARGB32);
+}
+
+void TiffImageSourceTest::mixedDepthMultiPageDecodesPerDirectory() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("mixed.tif"));
+#ifdef Q_OS_WIN
+    TIFF* tiff = TIFFOpenW(reinterpret_cast<const wchar_t*>(path.utf16()), "w");
+#else
+    TIFF* tiff = TIFFOpen(path.toUtf8().constData(), "w");
+#endif
+    QVERIFY(tiff);
+    writeTiffDirectory(tiff, 32, 24, {200, 100, 50});  // 页 0:8-bit
+    writeDeepTiffDirectory(tiff, DeepSpec{});          // 页 1:16-bit
+    TIFFClose(tiff);
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("TiffMixed"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto stream = ctx.imageSources()->open(path);
+    QVERIFY(stream);
+    QCOMPARE(stream->frameCount(), 2);
+    QCOMPARE(stream->readFrame(0).format(), QImage::Format_ARGB32);   // 逐页判定
+    const QImage deep = stream->readFrame(1);
+    QCOMPARE(deep.format(), QImage::Format_RGBA64);
+    VERIFY_DEEP_RGB(deep, 15, 11);
 }
 
 int main(int argc, char** argv) {
