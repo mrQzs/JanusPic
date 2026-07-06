@@ -246,6 +246,19 @@ target_link_libraries(tMainWindowSession PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowSession COMMAND tMainWindowSession)
 
+# 片U1 全局编辑撤销:纯逻辑栈(直接编译 ui 私有源,先例 tColorAdjustEngine)
+# + MainWindow 集成(applyImage 挂接/文档切换清栈/快捷键)。
+add_executable(tEditUndoStack EditUndoStackTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/EditUndoStack.cpp)
+target_include_directories(tEditUndoStack PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tEditUndoStack PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME EditUndoStack COMMAND tEditUndoStack)
+
+add_executable(tMainWindowUndo MainWindowUndoTest.cpp)
+target_link_libraries(tMainWindowUndo PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowUndo COMMAND tMainWindowUndo)
+
 # B2 跨层放映通道:slideshow.requested 事件 → MainWindow 起放映窗。
 add_executable(tSlideshowRequestE2E SlideshowRequestE2ETest.cpp)
 target_link_libraries(tSlideshowRequestE2E PRIVATE
@@ -1105,7 +1118,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

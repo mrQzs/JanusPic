@@ -46,6 +46,7 @@ class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
 class UpdateChecker;
+class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -103,11 +104,16 @@ private slots:
     void onNavFirst();
     void onNavLast();
 
+    void onEditUndo();   // 片U1:Ctrl+Z 全局编辑撤销(快照栈)
+    void onEditRedo();   // 片U1:Ctrl+Y 重做
+
     void onPluginCommand(QString commandId);                  // queued from any thread
     void onDocumentEvent(QString topic, QVariantMap payload); // queued from any thread
     void onZoomChanged(qreal factor);
 
 private:
+    void recordEditState(const QImage& state);   // 片U1:applyImage 唯一挂接点
+    void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
     void buildMenus();
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
@@ -168,6 +174,7 @@ private:
     ThumbnailStripUiService*                  m_thumbService   = nullptr;
     QMenu*                                    m_fileMenu   = nullptr;
     QMenu*                                    m_recentMenu = nullptr;
+    QMenu*                                    m_editMenu   = nullptr;   // 片U1 编辑菜单(撤销/重做)
     QMenu*                                    m_viewMenu   = nullptr;
     QMenu*                                    m_pluginMenu = nullptr;
     QMenu*                                    m_settingsMenu = nullptr;
@@ -180,6 +187,9 @@ private:
     QAction*                                  m_safeSaveAct   = nullptr;
     QAction*                                  m_printAct      = nullptr;   // File ▸ 打印…（有图时启用）
     QAction*                                  m_deleteAct     = nullptr;   // A5 File ▸ 删除（有图时启用）
+    QAction*                                  m_undoAct       = nullptr;   // 片U1 编辑 ▸ 撤销
+    QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
+    std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)
     QMenu*                                    m_quickSaveMenu = nullptr;   // P10 快速另存为子菜单
     QMenu*                                    m_quickSaveDirMenu = nullptr;   // 命令面板排除的「输出目录」子菜单
     QAction*                                  m_paletteAct    = nullptr;   // 命令面板自身（排除自列）

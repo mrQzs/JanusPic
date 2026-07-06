@@ -1,5 +1,6 @@
 #include "janus/ui/MainWindow.h"
 
+#include "EditUndoStack.h"
 #include "ImageView.h"
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
@@ -244,6 +245,10 @@ public:
         auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
         if (!doc || !doc->isOpen() || !m_window->m_view) return false;
         m_window->m_view->setImage(image);
+        // 片U1:编辑类插件换帧的唯一通道,在此单点记录撤销状态——所有
+        // 插件自动获得 undo,无需各自改造。撤销/重做自身经 setImage 直写
+        // (不走本函数),不会自我污染。
+        m_window->recordEditState(image);
         return true;
     }
 
@@ -323,6 +328,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     setWindowTitle(QStringLiteral("JanusPic"));
     resize(1200, 800);
     setAcceptDrops(true);
+    m_undoStack = std::make_unique<EditUndoStack>();   // 片U1:默认 512MB 预算
 
     m_view = new ImageView(this);
     if (m_ctx && m_ctx->services()) {                // 画布舞台底色随主题
@@ -773,6 +779,7 @@ void MainWindow::buildMenus() {
 #endif
 
     m_fileMenu     = menuBar()->addMenu(QStringLiteral("文件(&F)"));
+    m_editMenu     = menuBar()->addMenu(QStringLiteral("编辑(&E)"));   // 片U1
     m_viewMenu     = menuBar()->addMenu(QStringLiteral("视图(&V)"));
     m_pluginMenu   = menuBar()->addMenu(QStringLiteral("插件(&P)"));
     m_settingsMenu = menuBar()->addMenu(QStringLiteral("设置(&S)"));
@@ -782,7 +789,21 @@ void MainWindow::buildMenus() {
     settingsAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
     connect(settingsAct, &QAction::triggered, this, &MainWindow::onSettings);
 
+    // 片U1:全局编辑撤销/重做——编辑类插件统一经 applyImage 换帧,此处是
+    // 用户侧唯一回撤入口;无历史时置灰(refreshUndoActions 联动)。
+    m_undoAct = m_editMenu->addAction(QStringLiteral("撤销(&U)"));
+    m_undoAct->setObjectName(QStringLiteral("actEditUndo"));
+    m_undoAct->setShortcut(QKeySequence::Undo);   // Windows: Ctrl+Z
+    m_undoAct->setEnabled(false);
+    connect(m_undoAct, &QAction::triggered, this, &MainWindow::onEditUndo);
+    m_redoAct = m_editMenu->addAction(QStringLiteral("重做(&R)"));
+    m_redoAct->setObjectName(QStringLiteral("actEditRedo"));
+    m_redoAct->setShortcut(QKeySequence::Redo);   // Windows: Ctrl+Y
+    m_redoAct->setEnabled(false);
+    connect(m_redoAct, &QAction::triggered, this, &MainWindow::onEditRedo);
+
     m_anchorMenus.insert(QStringLiteral("main_menu/file"),    m_fileMenu);
+    m_anchorMenus.insert(QStringLiteral("main_menu/edit"),    m_editMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/view"),    m_viewMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/plugins"), m_pluginMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/help"),    m_helpMenu);
@@ -1607,6 +1628,37 @@ void MainWindow::onNavPrev()  {
 void MainWindow::onNavFirst() { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->first();    openCurrent(); } }
 void MainWindow::onNavLast()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->last();     openCurrent(); } }
 
+// ---- 片U1:全局编辑撤销/重做 ----
+// 撤销/重做经 m_view->setImage 直写显示帧(不走 applyImage,不污染栈);
+// isOpen 守卫:文档被关闭/删除后残留历史不得回写到无文档视图。
+
+void MainWindow::onEditUndo() {
+    if (!m_undoStack || !m_undoStack->canUndo() || !m_view) return;
+    if (!m_ctx || !m_ctx->document() || !m_ctx->document()->isOpen()) return;
+    m_view->setImage(m_undoStack->undo());
+    refreshUndoActions();
+    updateStatus();
+}
+
+void MainWindow::onEditRedo() {
+    if (!m_undoStack || !m_undoStack->canRedo() || !m_view) return;
+    if (!m_ctx || !m_ctx->document() || !m_ctx->document()->isOpen()) return;
+    m_view->setImage(m_undoStack->redo());
+    refreshUndoActions();
+    updateStatus();
+}
+
+void MainWindow::recordEditState(const QImage& state) {
+    if (!m_undoStack) return;
+    m_undoStack->pushState(state);
+    refreshUndoActions();
+}
+
+void MainWindow::refreshUndoActions() {
+    if (m_undoAct) m_undoAct->setEnabled(m_undoStack && m_undoStack->canUndo());
+    if (m_redoAct) m_redoAct->setEnabled(m_undoStack && m_undoStack->canRedo());
+}
+
 void MainWindow::onActionFullScreen() {
     if (isFullScreen()) {
         showNormal();
@@ -2417,6 +2469,17 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             }
         } else if (m_ctx && m_ctx->document()) {
             m_view->setImage(m_ctx->document()->currentImage());
+        }
+        // 片U1:换图=编辑撤销历史作废,以新帧为基态;动画不参与编辑撤销
+        // (applyImage 对 QMovie 帧语义未定义),清空使动作置灰。
+        if (m_undoStack) {
+            if (animated)
+                m_undoStack->clear();
+            else
+                m_undoStack->reset(m_ctx && m_ctx->document()
+                                       ? m_ctx->document()->currentImage()
+                                       : QImage());
+            refreshUndoActions();
         }
         if (m_stateView) m_stateView->clear();   // 露出画布
         // 会话恢复：仅当这是启动时记录的"最后文档"时施加一次。setOrientation 必须

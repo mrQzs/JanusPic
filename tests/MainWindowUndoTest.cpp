@@ -1,0 +1,158 @@
+// 片U1:全局编辑撤销的 MainWindow 集成——编辑类插件统一走
+// IImageEditUiService::applyImage 单点,本测试全程经该公共服务面观察
+// (currentImage 读帧),动作经 objectName 定位(actEditUndo/actEditRedo)。
+// 覆盖:应用→撤销→重做像素往返;动作可用态联动;切换文档清栈;
+// 撤销后新编辑作废 redo 链。
+
+#include "janus/ui/MainWindow.h"
+#include "janus/ui/IImageEditUiService.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/plugin/ServiceLocator.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QDir>
+#include <QImage>
+#include <QTemporaryDir>
+
+using namespace janus;
+
+namespace {
+
+QString writeImage(const QDir& dir, const QString& name, QColor color) {
+    QImage image(64, 48, QImage::Format_RGB32);
+    image.fill(color);
+    const QString path = dir.absoluteFilePath(name);
+    if (!image.save(path, "PNG")) qFatal("写测试图失败: %s", qPrintable(path));
+    return path;
+}
+
+QImage tile(QColor c) {
+    QImage img(64, 48, QImage::Format_ARGB32);
+    img.fill(c);
+    return img;
+}
+
+class FakeConfig final : public base::IConfigStore {
+public:
+    QVariant get(const QString& k, const QVariant& d = {}) const override {
+        return values.value(k, d);
+    }
+    void set(const QString& k, const QVariant& v) override { values.insert(k, v); }
+    void remove(const QString& k) override { values.remove(k); }
+    void sync() override {}
+    QHash<QString, QVariant> values;
+};
+
+}  // namespace
+
+class MainWindowUndoTest : public QObject {
+    Q_OBJECT
+
+    // 各用例独立窗口环境;等待帧就绪(异步解码)后返回服务指针。
+    struct Env {
+        FakeConfig cfg;
+        std::unique_ptr<core::CoreContext> ctx;
+        std::unique_ptr<ui::MainWindow> window;
+        ui::IImageEditUiService* edit = nullptr;
+        QAction* undoAct = nullptr;
+        QAction* redoAct = nullptr;
+    };
+
+    bool makeEnv(Env& e, const QString& firstImage) {
+        e.ctx = std::make_unique<core::CoreContext>(&base::Logger::instance(), &e.cfg);
+        e.ctx->registerBuiltinImageSources();
+        e.window = std::make_unique<ui::MainWindow>(e.ctx.get());
+        e.edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        e.undoAct = e.window->findChild<QAction*>(QStringLiteral("actEditUndo"));
+        e.redoAct = e.window->findChild<QAction*>(QStringLiteral("actEditRedo"));
+        if (!e.edit || !e.undoAct || !e.redoAct) return false;
+        e.window->openImage(firstImage);
+        return true;
+    }
+
+    static bool waitPixel(Env& e, QColor expect, int timeoutMs = 5000) {
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < timeoutMs) {
+            const QImage img = e.edit->currentImage();
+            if (!img.isNull() && img.pixelColor(0, 0) == expect) return true;
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        }
+        return false;
+    }
+
+private slots:
+    void applyThenUndoRedoRestoresPixels() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        Env e;
+        QVERIFY(makeEnv(e, writeImage(dir, QStringLiteral("a.png"), Qt::blue)));
+        QVERIFY(waitPixel(e, Qt::blue));
+
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));      // 模拟一键增强
+        QCOMPARE(e.edit->currentImage().pixelColor(0, 0), QColor(Qt::red));
+
+        e.undoAct->trigger();                            // Ctrl+Z 同源动作
+        QCOMPARE(e.edit->currentImage().pixelColor(0, 0), QColor(Qt::blue));
+
+        e.redoAct->trigger();                            // Ctrl+Y
+        QCOMPARE(e.edit->currentImage().pixelColor(0, 0), QColor(Qt::red));
+    }
+
+    void actionEnablementFollowsHistory() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        Env e;
+        QVERIFY(makeEnv(e, writeImage(dir, QStringLiteral("a.png"), Qt::blue)));
+        QVERIFY(waitPixel(e, Qt::blue));
+        QVERIFY(!e.undoAct->isEnabled());                // 无编辑:双灰
+        QVERIFY(!e.redoAct->isEnabled());
+
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        QVERIFY(e.undoAct->isEnabled());
+        QVERIFY(!e.redoAct->isEnabled());
+
+        e.undoAct->trigger();                            // 撤到底
+        QVERIFY(!e.undoAct->isEnabled());
+        QVERIFY(e.redoAct->isEnabled());
+    }
+
+    void switchingDocumentClearsHistory() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString a = writeImage(dir, QStringLiteral("a.png"), Qt::blue);
+        const QString b = writeImage(dir, QStringLiteral("b.png"), Qt::green);
+        Env e;
+        QVERIFY(makeEnv(e, a));
+        QVERIFY(waitPixel(e, Qt::blue));
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        QVERIFY(e.undoAct->isEnabled());
+
+        e.window->openImage(b);                          // 翻页/换图
+        QVERIFY(waitPixel(e, Qt::green));
+        QVERIFY(!e.undoAct->isEnabled());                // 跨图历史作废
+        QVERIFY(!e.redoAct->isEnabled());
+    }
+
+    void newEditAfterUndoKillsRedoChain() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        Env e;
+        QVERIFY(makeEnv(e, writeImage(dir, QStringLiteral("a.png"), Qt::blue)));
+        QVERIFY(waitPixel(e, Qt::blue));
+
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        e.undoAct->trigger();                            // 回蓝,红进 redo 链
+        QVERIFY(e.edit->applyImage(tile(Qt::yellow)));   // 新编辑
+        QVERIFY(!e.redoAct->isEnabled());                // redo 链作废
+        e.undoAct->trigger();
+        QCOMPARE(e.edit->currentImage().pixelColor(0, 0), QColor(Qt::blue));
+    }
+};
+
+QTEST_MAIN(MainWindowUndoTest)
+#include "MainWindowUndoTest.moc"

@@ -1,0 +1,75 @@
+#include "EditUndoStack.h"
+
+namespace janus::ui {
+
+EditUndoStack::EditUndoStack(qint64 budgetBytes) : m_budget(budgetBytes) {}
+
+void EditUndoStack::reset(const QImage& base) {
+    m_states.clear();
+    m_cursor = -1;
+    if (base.isNull()) return;   // 空基态等价 clear(开图失败/动画帧)
+    m_states.append(base);
+    m_cursor = 0;
+}
+
+void EditUndoStack::clear() {
+    m_states.clear();
+    m_cursor = -1;
+}
+
+void EditUndoStack::pushState(const QImage& state) {
+    if (state.isNull()) return;                    // 防御:空图不产生状态
+    if (m_cursor < 0) {                            // 未 reset 即编辑:视作基态缺失,
+        reset(state);                              // 以首个编辑结果起链(不可撤,
+        return;                                    // 但后续编辑可撤到它)
+    }
+    m_states.resize(m_cursor + 1);                 // 截断 redo 链(新编辑作废)
+    m_states.append(state);
+    ++m_cursor;
+    evictOverBudget();
+}
+
+bool EditUndoStack::canUndo() const { return m_cursor > 0; }
+
+bool EditUndoStack::canRedo() const {
+    return m_cursor >= 0 && m_cursor + 1 < m_states.size();
+}
+
+QImage EditUndoStack::undo() {
+    if (!canUndo()) return {};
+    --m_cursor;
+    return m_states[m_cursor];
+}
+
+QImage EditUndoStack::redo() {
+    if (!canRedo()) return {};
+    ++m_cursor;
+    return m_states[m_cursor];
+}
+
+int EditUndoStack::stateCount() const { return int(m_states.size()); }
+
+void EditUndoStack::setBudgetBytes(qint64 bytes) {
+    m_budget = bytes;
+    evictOverBudget();
+}
+
+void EditUndoStack::evictOverBudget() {
+    // 预算只计历史帧(游标帧与 ImageView 显示帧隐式共享,非额外驻留)。
+    // 逐出顺序:先最老 undo 端,再 redo 远端——优先保住「最近可撤」;
+    // 游标帧永不逐出(预算再小也不破坏当前状态,只是历史变浅)。
+    const auto historyBytes = [this] {
+        qint64 sum = 0;
+        for (int i = 0; i < m_states.size(); ++i)
+            if (i != m_cursor) sum += qint64(m_states[i].sizeInBytes());
+        return sum;
+    };
+    while (m_cursor > 0 && historyBytes() > m_budget) {
+        m_states.removeFirst();
+        --m_cursor;
+    }
+    while (m_states.size() - 1 > m_cursor && historyBytes() > m_budget)
+        m_states.removeLast();
+}
+
+}  // namespace janus::ui

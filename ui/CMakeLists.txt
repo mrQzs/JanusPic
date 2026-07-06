@@ -9,6 +9,8 @@ set(_public_headers
 set(_sources
     src/AerialOverlay.cpp
     src/AerialOverlay.h
+    src/EditUndoStack.cpp
+    src/EditUndoStack.h
     src/JanusStatusBar.cpp
     src/JanusStatusBar.h
     src/SegmentedControl.cpp
