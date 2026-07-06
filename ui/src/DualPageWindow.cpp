@@ -54,8 +54,8 @@ QFont uiFont(int px, QFont::Weight w = QFont::Normal) {
 }
 QFont monoFont(int px) {
     QFont f;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Microsoft YaHei"),
-                   QStringLiteral("Consolas")});
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
+                   QStringLiteral("Microsoft YaHei")});
     f.setPixelSize(px);
     return f;
 }

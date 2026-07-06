@@ -19,9 +19,10 @@
 
 **结论**:主因是打包的 16.9MB `NotoSansSC-VariableFont_wght.ttf`(中文
 **变量字体**)经 `addApplicationFontFromData`(内存字体)注册后,Windows
-DirectWrite 引擎按变量字体的命名权重实例(Noto 约 9 个)多重驻留字体
-数据:17MB × ~10 份 ≈ 186MB,与实测吻合。程序自身底座(Qt 核心 +
-janus 库 + OpenCV/MKL + 17 插件 + 其余小字体)合计 ~85MB。
+DirectWrite 引擎多重驻留字体数据。「17MB × ~10 份」是由实测差额 186MB
+反推的**解释模型**(与 Noto 命名权重实例数 ~9 个量级吻合),非直接观测
+的驻留实例数(Codex 复核标注)。程序自身底座(Qt 核心 + janus 库 +
+OpenCV/MKL + 17 插件 + 其余小字体)合计 ~85MB。
 
 ## 方案 2(文件注册替代内存注册):实测无效,已回滚
 

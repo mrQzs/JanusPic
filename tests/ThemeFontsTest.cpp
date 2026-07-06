@@ -43,8 +43,8 @@ private slots:
         janus::ui::ThemeService svc(&cfg, &bus);
         const QStringList fams = svc.loadBundledFonts();
         // Assert the Latin UI + mono families by their stable names. Noto Sans SC
-        // is intentionally NOT asserted here: the CJK family name Qt reports can
-        // vary by platform/locale; resourcesArePresent already guards its bytes.
+        // is intentionally not registered/bundled anymore (片F1);
+        // resourcesArePresent guards against reintroducing its bytes.
         QVERIFY2(fams.contains(QStringLiteral("Space Grotesk")),
                  qPrintable(QStringLiteral("loaded: ") + fams.join(',')));
         QVERIFY(fams.contains(QStringLiteral("JetBrains Mono")));
