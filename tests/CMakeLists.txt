@@ -593,7 +593,8 @@ add_executable(tLut3D
     ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.h
 )
 target_include_directories(tLut3D PRIVATE ${CMAKE_SOURCE_DIR}/plugins/filters/src)
-target_link_libraries(tLut3D PRIVATE Qt6::Gui Qt6::Test)
+# 16g:引擎行级归一化读写用 janus::core 精度工具。
+target_link_libraries(tLut3D PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
 add_test(NAME Lut3D COMMAND tLut3D)
 set_tests_properties(Lut3D PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -683,7 +684,8 @@ add_executable(tMosaicEngine
     ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
 )
 target_include_directories(tMosaicEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
-target_link_libraries(tMosaicEngine PRIVATE Qt6::Gui Qt6::Test)
+# 16g:引擎位深分派与行级混合用 janus::core 精度工具。
+target_link_libraries(tMosaicEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
 add_test(NAME MosaicEngine COMMAND tMosaicEngine)
 set_tests_properties(MosaicEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -697,7 +699,7 @@ add_executable(tMosaicModel
     ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
 )
 target_include_directories(tMosaicModel PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
-target_link_libraries(tMosaicModel PRIVATE Qt6::Gui Qt6::Test)
+target_link_libraries(tMosaicModel PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16g:引擎依赖 core 精度工具
 add_test(NAME MosaicModel COMMAND tMosaicModel)
 set_tests_properties(MosaicModel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -713,7 +715,7 @@ add_executable(tMosaicDialog
     ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
 )
 target_include_directories(tMosaicDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
-target_link_libraries(tMosaicDialog PRIVATE Qt6::Widgets Qt6::Test)
+target_link_libraries(tMosaicDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16g:引擎依赖 core 精度工具
 add_test(NAME MosaicDialog COMMAND tMosaicDialog)
 set_tests_properties(MosaicDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

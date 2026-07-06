@@ -49,6 +49,116 @@ private slots:
     void brushEmptyStrokeReturnsOriginal();  // C3
     void brushFeatherBlendsEdge();           // C3
 
+// ---- 16g:16-bit 分支(五方式 deep 版 + 混合行级统一)----
+
+void deepRegionKeepsDepthOutsideAndAverages() {
+    QImage img(40, 20, QImage::Format_RGBA64);
+    for (int y = 0; y < 20; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 40; ++x)
+            row[x] = qRgba64(quint16(1000 + x * 1500), 30001, 9999, 65535);
+    }
+    const QImage out = mosaic::applyRegion(img, QRect(8, 4, 16, 8),
+                                           mosaic::Style::PixelBlock, 8);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    // 区域外像素位级不变(非 257 倍数原值,证明未经过降 8 往返)。
+    const QRgba64 outside = reinterpret_cast<const QRgba64*>(out.constScanLine(1))[2];
+    QCOMPARE(outside.red(), quint16(1000 + 2 * 1500));
+    QCOMPARE(outside.green(), quint16(30001));
+    // 区域内块均值生效:同块两像素同值。
+    const auto* r6 = reinterpret_cast<const QRgba64*>(out.constScanLine(6));
+    QCOMPARE(r6[9].red(), r6[10].red());
+}
+
+void deepBlurAveragesInDeepDomain() {
+    // 两值条纹模糊后出现 16-bit 精度中间值(非 257 倍数)=模糊在 16-bit
+    // 域执行,消 8-bit 台阶(A1 主旨在 mosaic 的落点)。
+    QImage img(32, 16, QImage::Format_RGBA64);
+    for (int y = 0; y < 16; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 32; ++x) {
+            const quint16 v = (x % 2) ? 30000 : 31000;
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    const QImage out = mosaic::applyRegion(img, QRect(4, 4, 24, 8),
+                                           mosaic::Style::GaussianBlur, 3);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    bool sawMidValue = false;
+    const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(8));
+    for (int x = 8; x < 24 && !sawMidValue; ++x)
+        sawMidValue = row[x].red() > 30000 && row[x].red() < 31000
+                      && row[x].red() % 257 != 0;
+    QVERIFY(sawMidValue);
+}
+
+void deepFrostBlackSolidRun() {
+    QImage img(24, 24, QImage::Format_RGBA64);
+    for (int y = 0; y < 24; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 24; ++x)
+            row[x] = qRgba64(quint16(x * 2000), quint16(y * 2000), 5000, 51400);
+    }
+    const QRect r(4, 4, 16, 16);
+    for (auto style : {mosaic::Style::Frost, mosaic::Style::BlackBlock,
+                       mosaic::Style::SolidColor}) {
+        const QImage out = mosaic::applyRegion(img, r, style, 4);
+        QCOMPARE(out.format(), QImage::Format_RGBA64);
+        // alpha 保真 + 区域外原值
+        const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(12))[12];
+        QCOMPARE(o.alpha(), quint16(51400));
+        const QRgba64 outside = reinterpret_cast<const QRgba64*>(out.constScanLine(1))[1];
+        QCOMPARE(outside.red(), quint16(1 * 2000));
+    }
+}
+
+void deepEllipseFeatherBlendsInDeepDomain() {
+    // 羽化过渡带在 16-bit 域混合:带内出现非 257 倍数值(行级 float 混合)。
+    QImage img(48, 48, QImage::Format_RGBA64);
+    for (int y = 0; y < 48; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 48; ++x) row[x] = qRgba64(51400, 51400, 51400, 65535);
+    }
+    mosaic::RegionSpec spec;
+    spec.rect = QRect(8, 8, 32, 32);
+    spec.shape = mosaic::Shape::Ellipse;
+    spec.style = mosaic::Style::BlackBlock;
+    spec.strength = 4;
+    spec.feather = 6;
+    const QImage out = mosaic::applyRegionSpec(img, spec);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    bool sawBlend = false;
+    for (int y = 8; y < 40 && !sawBlend; ++y) {
+        const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(y));
+        for (int x = 8; x < 40 && !sawBlend; ++x) {
+            const quint16 v = row[x].red();
+            sawBlend = v > 0 && v < 51400 && v % 257 != 0;
+        }
+    }
+    QVERIFY(sawBlend);
+}
+
+void deepBrushBlendsAndPreservesOutside() {
+    QImage img(40, 40, QImage::Format_RGBA64);
+    for (int y = 0; y < 40; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 40; ++x) row[x] = qRgba64(40001, 40001, 40001, 65535);
+    }
+    mosaic::RegionSpec spec;
+    spec.shape = mosaic::Shape::Brush;
+    spec.style = mosaic::Style::BlackBlock;
+    spec.strength = 4;
+    spec.brushRadius = 5;
+    spec.feather = 3;
+    spec.stroke = {QPointF(20, 20), QPointF(26, 20)};
+    const QImage out = mosaic::applyRegionSpec(img, spec);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    const QRgba64 center = reinterpret_cast<const QRgba64*>(out.constScanLine(20))[22];
+    QVERIFY(center.red() < 5000);   // 笔画中心被遮蔽
+    const QRgba64 corner = reinterpret_cast<const QRgba64*>(out.constScanLine(2))[2];
+    QCOMPARE(corner.red(), quint16(40001));   // 远处原值位级保真
+}
+
     // ---- P15 扩容:纯色可配 / 磨砂 / 椭圆 / 羽化 ----
     void solidColorConfigurable() {
         QImage src(40, 40, QImage::Format_ARGB32);

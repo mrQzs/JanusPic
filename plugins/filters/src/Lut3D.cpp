@@ -1,11 +1,14 @@
 #include "Lut3D.h"
 
+#include "janus/core/Precision.h"   // 16g:行级归一化读写统一 8/16 位深
+
 #include <QFile>
 #include <QRegularExpression>
 #include <QStringList>
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace filters {
 
@@ -76,17 +79,23 @@ QImage Lut3D::apply(const QImage& src, double strength) const {
     const double s = std::clamp(strength, 0.0, 1.0);
     if (s <= 0.0) return src;   // 强度 0 = 无操作，原样返回（含原格式，避免上层误判编辑）
 
-    QImage out = src.convertToFormat(QImage::Format_ARGB32);
+    // 16g:行级归一化读写统一 8/16 位深(设计 D3)——三线性插值与强度
+    // 混合本就是 0..1 浮点,高位深帧全程 16-bit 域,消 8-bit 台阶。
+    QImage out = janus::core::isDeepColor(src)
+        ? janus::core::toWorkingFormat(src)
+        : src.convertToFormat(QImage::Format_ARGB32);
     const double scale = m_size - 1;
+    const int w = out.width(), h = out.height();
+    std::vector<float> rowBuf(size_t(w) * 4);
 
-    for (int y = 0; y < out.height(); ++y) {
-        QRgb* line = reinterpret_cast<QRgb*>(out.scanLine(y));
-        for (int x = 0; x < out.width(); ++x) {
-            const QRgb px = line[x];
+    for (int y = 0; y < h; ++y) {
+        janus::core::readNormalizedRow(out, y, rowBuf.data());
+        for (int x = 0; x < w; ++x) {
+            float* px = rowBuf.data() + size_t(x) * 4;   // RGBA;alpha 原样回写
             // 归一化输入坐标到格点空间。
-            const double fr = qRed(px) / 255.0 * scale;
-            const double fg = qGreen(px) / 255.0 * scale;
-            const double fb = qBlue(px) / 255.0 * scale;
+            const double fr = px[0] * scale;
+            const double fg = px[1] * scale;
+            const double fb = px[2] * scale;
             const int r0 = int(std::floor(fr)), g0 = int(std::floor(fg)), b0 = int(std::floor(fb));
             const double dr = fr - r0, dg = fg - g0, db = fb - b0;
 
@@ -94,21 +103,18 @@ QImage Lut3D::apply(const QImage& src, double strength) const {
             double accR = 0, accG = 0, accB = 0;
             for (int i = 0; i < 8; ++i) {
                 const int oi = (i & 1), oj = (i >> 1) & 1, ok = (i >> 2) & 1;
-                const double w = (oi ? dr : 1 - dr) * (oj ? dg : 1 - dg) * (ok ? db : 1 - db);
-                if (w <= 0.0) continue;
+                const double w8 = (oi ? dr : 1 - dr) * (oj ? dg : 1 - dg) * (ok ? db : 1 - db);
+                if (w8 <= 0.0) continue;
                 double nr, ng, nb;
                 sampleNode(r0 + oi, g0 + oj, b0 + ok, nr, ng, nb);
-                accR += w * nr; accG += w * ng; accB += w * nb;
+                accR += w8 * nr; accG += w8 * ng; accB += w8 * nb;
             }
 
-            auto blend = [s](double lutVal01, int orig8) {
-                const double lut8 = lutVal01 * 255.0;
-                const double v = orig8 * (1.0 - s) + lut8 * s;
-                return std::clamp(int(std::lround(v)), 0, 255);
-            };
-            line[x] = qRgba(blend(accR, qRed(px)), blend(accG, qGreen(px)),
-                            blend(accB, qBlue(px)), qAlpha(px));
+            px[0] = float(px[0] * (1.0 - s) + accR * s);   // 写入端钳制+量化
+            px[1] = float(px[1] * (1.0 - s) + accG * s);
+            px[2] = float(px[2] * (1.0 - s) + accB * s);
         }
+        janus::core::writeNormalizedRow(out, y, rowBuf.data());
     }
     return out;
 }

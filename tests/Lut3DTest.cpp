@@ -49,7 +49,48 @@ private slots:
     void invalidCubeFailsSafely();
     void oversizedLutRejected();
     void zeroStrengthReturnsSourceUnchanged();
+    // 16g:16-bit 分支(行级归一化统一)
+    void deepInvertKeepsRgba64Precision();
+    void deepStrengthBlendsInDeepDomain();
 };
+
+void Lut3DTest::deepInvertKeepsRgba64Precision() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double r, double g, double b,
+                                                double& oR, double& oG, double& oB) {
+        oR = 1.0 - r; oG = 1.0 - g; oB = 1.0 - b;   // 反相
+    })));
+    QImage img(4, 4, QImage::Format_RGBA64);
+    QRgba64 px = qRgba64(51500, 1000, 30000, 51400);   // 非 257 倍数:真 16-bit
+    for (int y = 0; y < 4; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 4; ++x) row[x] = px;
+    }
+    const QImage out = lut.apply(img, 1.0);
+    QCOMPARE(out.format(), QImage::Format_RGBA64);
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(2))[2];
+    QVERIFY(qAbs(int(o.red())   - (65535 - 51500)) <= 2);   // 16-bit 域反相
+    QVERIFY(qAbs(int(o.green()) - (65535 - 1000))  <= 2);
+    QVERIFY(qAbs(int(o.blue())  - (65535 - 30000)) <= 2);
+    QCOMPARE(o.alpha(), quint16(51400));                    // alpha 16-bit 保真
+}
+
+void Lut3DTest::deepStrengthBlendsInDeepDomain() {
+    Lut3D lut;
+    QVERIFY(lut.loadFromCubeText(makeCube(2, [](double, double, double,
+                                                double& oR, double& oG, double& oB) {
+        oR = 1.0; oG = 1.0; oB = 1.0;   // 全白 LUT
+    })));
+    QImage img(2, 2, QImage::Format_RGBA64);
+    for (int y = 0; y < 2; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 2; ++x) row[x] = qRgba64(20000, 20000, 20000, 65535);
+    }
+    const QImage out = lut.apply(img, 0.5);   // 半混:(20000+65535)/2 ≈ 42768
+    const QRgba64 o = reinterpret_cast<const QRgba64*>(out.constScanLine(0))[0];
+    QVERIFY(qAbs(int(o.red()) - 42768) <= 2);
+    QVERIFY(o.red() % 257 != 0);   // 混合在 16-bit 域完成(非 8-bit 台阶值)
+}
 
 void Lut3DTest::parsesCubeSize() {
     Lut3D lut;

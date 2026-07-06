@@ -1,10 +1,13 @@
 #include "MosaicEngine.h"
 
+#include "janus/core/Precision.h"   // 16g:位深分派 + 混合行级统一
+
 #include <QPainter>
 #include <QPainterPath>
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace mosaic {
 
@@ -121,24 +124,147 @@ void frost(QImage& img, const QRect& r, int radius) {
     }
 }
 
+// ---- 16g:五方式 16-bit 同构版(QRgba64;遮挡语义下逻辑与 8-bit 逐行
+// 一致,模糊/均值在 16-bit 域执行消 8-bit 台阶;alpha 一律保留原像素)----
+
+void pixelBlockDeep(QImage& img, const QRect& r, int cell) {
+    for (int by = r.top(); by <= r.bottom(); by += cell) {
+        for (int bx = r.left(); bx <= r.right(); bx += cell) {
+            const int x1 = std::min(bx + cell - 1, r.right());
+            const int y1 = std::min(by + cell - 1, r.bottom());
+            quint64 sr = 0, sg = 0, sb = 0;
+            int n = 0;
+            for (int y = by; y <= y1; ++y) {
+                const auto* line = reinterpret_cast<const QRgba64*>(img.constScanLine(y));
+                for (int x = bx; x <= x1; ++x) {
+                    sr += line[x].red(); sg += line[x].green(); sb += line[x].blue(); ++n;
+                }
+            }
+            if (n == 0) continue;
+            const quint16 ar = quint16(sr / n), ag = quint16(sg / n), ab = quint16(sb / n);
+            for (int y = by; y <= y1; ++y) {
+                auto* line = reinterpret_cast<QRgba64*>(img.scanLine(y));
+                for (int x = bx; x <= x1; ++x)
+                    line[x] = qRgba64(ar, ag, ab, line[x].alpha());
+            }
+        }
+    }
+}
+
+void blackBlockDeep(QImage& img, const QRect& r) {
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        auto* line = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = r.left(); x <= r.right(); ++x)
+            line[x] = qRgba64(0, 0, 0, line[x].alpha());
+    }
+}
+
+void boxBlurPassDeep(const QImage& srcRegion, QImage& dst, const QRect& r, int radius) {
+    QImage tmp = srcRegion;
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        const auto* in = reinterpret_cast<const QRgba64*>(srcRegion.constScanLine(y));
+        auto* out = reinterpret_cast<QRgba64*>(tmp.scanLine(y));
+        for (int x = r.left(); x <= r.right(); ++x) {
+            quint64 sr = 0, sg = 0, sb = 0; int n = 0;
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const int xx = x + dx;
+                if (xx < r.left() || xx > r.right()) continue;
+                sr += in[xx].red(); sg += in[xx].green(); sb += in[xx].blue(); ++n;
+            }
+            out[x] = qRgba64(quint16(sr / n), quint16(sg / n), quint16(sb / n),
+                             in[x].alpha());
+        }
+    }
+    for (int x = r.left(); x <= r.right(); ++x) {
+        for (int y = r.top(); y <= r.bottom(); ++y) {
+            quint64 sr = 0, sg = 0, sb = 0; int n = 0;
+            for (int dy = -radius; dy <= radius; ++dy) {
+                const int yy = y + dy;
+                if (yy < r.top() || yy > r.bottom()) continue;
+                const auto* in = reinterpret_cast<const QRgba64*>(tmp.constScanLine(yy));
+                sr += in[x].red(); sg += in[x].green(); sb += in[x].blue(); ++n;
+            }
+            auto* out = reinterpret_cast<QRgba64*>(dst.scanLine(y));
+            const auto* keep = reinterpret_cast<const QRgba64*>(tmp.constScanLine(y));
+            out[x] = qRgba64(quint16(sr / n), quint16(sg / n), quint16(sb / n),
+                             keep[x].alpha());
+        }
+    }
+}
+
+void gaussianBlurDeep(QImage& img, const QRect& r, int radius) {
+    for (int pass = 0; pass < 3; ++pass) {
+        const QImage snapshot = img;
+        boxBlurPassDeep(snapshot, img, r, radius);
+    }
+}
+
+void solidFillDeep(QImage& img, const QRect& r, const QColor& color) {
+    const QRgba64 fill = QRgba64::fromRgba64(quint16(color.red() * 257),
+                                             quint16(color.green() * 257),
+                                             quint16(color.blue() * 257), 0);
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        auto* line = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = r.left(); x <= r.right(); ++x)
+            line[x] = qRgba64(fill.red(), fill.green(), fill.blue(), line[x].alpha());
+    }
+}
+
+void frostDeep(QImage& img, const QRect& r, int radius) {
+    const QImage snapshot = img;
+    const int win = 2 * radius + 1;
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        auto* line = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = r.left(); x <= r.right(); ++x) {
+            quint32 n = quint32(x) * 374761393u + quint32(y) * 668265263u;
+            n = (n ^ (n >> 13)) * 1274126177u;
+            const int dx = int(n % quint32(win)) - radius;
+            const int dy = int((n >> 8) % quint32(win)) - radius;
+            auto reflect = [](int v, int lo, int hi) {
+                if (v < lo) v = lo + (lo - v);
+                if (v > hi) v = hi - (v - hi);
+                return std::clamp(v, lo, hi);
+            };
+            const int sx = reflect(x + dx, r.left(), r.right());
+            const int sy = reflect(y + dy, r.top(), r.bottom());
+            const QRgba64 px = reinterpret_cast<const QRgba64*>(
+                snapshot.constScanLine(sy))[sx];
+            line[x] = qRgba64(px.red(), px.green(), px.blue(), line[x].alpha());
+        }
+    }
+}
+
+// 位深分派:img 已是工作格式(ARGB32 或 RGBA64)。
+void applyStyle(QImage& img, const QRect& r, Style style, int s, const QColor& solid) {
+    const bool deep = janus::core::isDeepColor(img);
+    switch (style) {
+    case Style::PixelBlock:   deep ? pixelBlockDeep(img, r, s)   : pixelBlock(img, r, s);   break;
+    case Style::GaussianBlur: deep ? gaussianBlurDeep(img, r, s) : gaussianBlur(img, r, s); break;
+    case Style::BlackBlock:   deep ? blackBlockDeep(img, r)      : blackBlock(img, r);      break;
+    case Style::SolidColor:   deep ? solidFillDeep(img, r, solid): solidFill(img, r, solid);break;
+    case Style::Frost:        deep ? frostDeep(img, r, s)        : frost(img, r, s);        break;
+    }
+}
+
+// 进入引擎的统一工作格式(设计 D1/D3)。
+QImage toEngineFormat(const QImage& src) {
+    return janus::core::isDeepColor(src)
+        ? janus::core::toWorkingFormat(src)
+        : src.convertToFormat(QImage::Format_ARGB32);
+}
+
 }  // namespace
 
 QImage applyRegion(const QImage& src, const QRect& rect, Style style, int strength) {
     if (src.isNull()) return {};
-    QImage out = src.convertToFormat(QImage::Format_ARGB32);
+    QImage out = toEngineFormat(src);
     const QRect r = rect.intersected(out.rect());
     if (r.isEmpty()) return out;
 
     // 钳制到区域尺寸：上界封顶防止 bx+cell-1 溢出 / 模糊半径令迭代爆炸
     // （Codex review P2）。cell 超过区域即整区一格，radius 超过即覆盖全区。
     const int s = std::clamp(strength, 1, std::max(r.width(), r.height()));
-    switch (style) {
-    case Style::PixelBlock:   pixelBlock(out, r, s);   break;
-    case Style::GaussianBlur: gaussianBlur(out, r, s); break;
-    case Style::BlackBlock:   blackBlock(out, r);      break;
-    case Style::SolidColor:   solidFill(out, r, Qt::black); break;
-    case Style::Frost:        frost(out, r, s);        break;
-    }
+    applyStyle(out, r, style, s, Qt::black);   // 写路径经 scanLine 触发 CoW,不改源
     return out;
 }
 
@@ -208,9 +334,37 @@ QImage rasterizeStroke(const QVector<QPointF>& stroke, int radius,
 
 }  // namespace
 
+namespace {
+
+// 16g:mask/权重混合行级统一(8/16 一条路径)——羽化过渡带是渐变生成器,
+// 高位深帧在 16-bit 域混合消台阶。weightAt(x) 返回 [0,1]。
+template <typename WeightFn>
+void blendRegionRows(QImage& base, const QImage& effect, const QRect& r,
+                     WeightFn weightAt) {
+    const int w = base.width();
+    std::vector<float> rowA(size_t(w) * 4), rowB(size_t(w) * 4);
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        janus::core::readNormalizedRow(base, y, rowA.data());
+        janus::core::readNormalizedRow(effect, y, rowB.data());
+        bool changed = false;
+        for (int x = r.left(); x <= r.right(); ++x) {
+            const double wgt = weightAt(x, y);
+            if (wgt <= 0.0) continue;
+            float* a = rowA.data() + size_t(x) * 4;
+            const float* b = rowB.data() + size_t(x) * 4;
+            for (int c = 0; c < 3; ++c)   // alpha 保留原像素
+                a[c] = float(a[c] + (b[c] - a[c]) * wgt);
+            changed = true;
+        }
+        if (changed) janus::core::writeNormalizedRow(base, y, rowA.data());
+    }
+}
+
+}  // namespace
+
 QImage applyRegionSpec(const QImage& src, const RegionSpec& spec) {
     if (src.isNull()) return {};
-    QImage base = src.convertToFormat(QImage::Format_ARGB32);
+    QImage base = toEngineFormat(src);
 
     // ---- C3 Brush:笔画包围盒外扩为效果区,mask(光栅化+羽化模糊)加权混合 ----
     if (spec.shape == Shape::Brush) {
@@ -234,13 +388,7 @@ QImage applyRegionSpec(const QImage& src, const RegionSpec& spec) {
         QImage effect = base;
         const int s = std::clamp(spec.strength, 1,
                                  std::max(r.width(), r.height()));
-        switch (spec.style) {
-        case Style::PixelBlock:   pixelBlock(effect, r, s);   break;
-        case Style::GaussianBlur: gaussianBlur(effect, r, s); break;
-        case Style::BlackBlock:   blackBlock(effect, r);      break;
-        case Style::SolidColor:   solidFill(effect, r, spec.solidColor); break;
-        case Style::Frost:        frost(effect, r, s);        break;
-        }
+        applyStyle(effect, r, spec.style, s, spec.solidColor);
 
         QImage mask = rasterizeStroke(spec.stroke, radius, r);
         if (spec.feather > 0) {
@@ -255,22 +403,9 @@ QImage applyRegionSpec(const QImage& src, const RegionSpec& spec) {
                     dst[x] = std::max(dst[x], sl[x]);
             }
         }
-        for (int y = r.top(); y <= r.bottom(); ++y) {
-            QRgb* dst = reinterpret_cast<QRgb*>(base.scanLine(y));
-            const QRgb* eff =
-                reinterpret_cast<const QRgb*>(effect.constScanLine(y));
-            const uchar* m = mask.constScanLine(y - r.top());
-            for (int x = r.left(); x <= r.right(); ++x) {
-                const double w = m[x - r.left()] / 255.0;
-                if (w <= 0.0) continue;
-                if (w >= 1.0) { dst[x] = eff[x]; continue; }
-                const QRgb a = dst[x], b = eff[x];
-                dst[x] = qRgba(int(qRed(a) + (qRed(b) - qRed(a)) * w),
-                               int(qGreen(a) + (qGreen(b) - qGreen(a)) * w),
-                               int(qBlue(a) + (qBlue(b) - qBlue(a)) * w),
-                               qAlpha(a));
-            }
-        }
+        blendRegionRows(base, effect, r, [&mask, &r](int x, int y) {
+            return mask.constScanLine(y - r.top())[x - r.left()] / 255.0;
+        });
         return base;
     }
 
@@ -280,57 +415,42 @@ QImage applyRegionSpec(const QImage& src, const RegionSpec& spec) {
     // 1) 整矩形效果图(在拷贝上跑既有管线;纯色用规格色)。
     QImage effect = base;
     const int s = std::clamp(spec.strength, 1, std::max(r.width(), r.height()));
-    switch (spec.style) {
-    case Style::PixelBlock:   pixelBlock(effect, r, s);   break;
-    case Style::GaussianBlur: gaussianBlur(effect, r, s); break;
-    case Style::BlackBlock:   blackBlock(effect, r);      break;
-    case Style::SolidColor:   solidFill(effect, r, spec.solidColor); break;
-    case Style::Frost:        frost(effect, r, s);        break;
-    }
+    applyStyle(effect, r, spec.style, s, spec.solidColor);
     if (spec.shape == Shape::Rect && spec.feather <= 0) return effect;
 
-    // 2) 形状/羽化遮罩混合:w=1 全效果,w=0 保留原图。
+    // 2) 形状/羽化遮罩混合:w=1 全效果,w=0 保留原图(行级统一,8/16 同路)。
     const double fe = std::max(0, spec.feather);
     const double cx = r.left() + r.width() / 2.0;
     const double cy = r.top() + r.height() / 2.0;
     const double ax = r.width() / 2.0, ay = r.height() / 2.0;
-    for (int y = r.top(); y <= r.bottom(); ++y) {
-        QRgb* dst = reinterpret_cast<QRgb*>(base.scanLine(y));
-        const QRgb* eff = reinterpret_cast<const QRgb*>(effect.constScanLine(y));
-        for (int x = r.left(); x <= r.right(); ++x) {
-            double w = 1.0;
-            if (spec.shape == Shape::Ellipse) {
-                const double dx = x - cx, dy = y - cy;
-                const double nx = dx / std::max(1.0, ax);
-                const double ny = dy / std::max(1.0, ay);
-                const double d = std::sqrt(nx * nx + ny * ny);   // 0 中心,1 边界
-                if (d >= 1.0) {
-                    w = 0.0;
-                } else if (fe > 0.0) {
-                    // 像素空间羽化:径向到边界距离 rB-rp = rp(1/d-1),
-                    // 长短轴一致地按像素计宽(Codex review 中级项)。
-                    const double rp = std::sqrt(dx * dx + dy * dy);
-                    if (rp < 1e-6) {
-                        w = 1.0;
-                    } else {
-                        const double toEdge = rp * (1.0 / d - 1.0);
-                        w = std::clamp(toEdge / fe, 0.0, 1.0);
-                    }
-                }
+    const Shape shape = spec.shape;
+    blendRegionRows(base, effect, r, [&](int x, int y) {
+        double w = 1.0;
+        if (shape == Shape::Ellipse) {
+            const double dx = x - cx, dy = y - cy;
+            const double nx = dx / std::max(1.0, ax);
+            const double ny = dy / std::max(1.0, ay);
+            const double d = std::sqrt(nx * nx + ny * ny);   // 0 中心,1 边界
+            if (d >= 1.0) {
+                w = 0.0;
             } else if (fe > 0.0) {
-                const int edge = std::min({x - r.left(), r.right() - x,
-                                           y - r.top(), r.bottom() - y});
-                w = std::clamp(edge / fe, 0.0, 1.0);
+                // 像素空间羽化:径向到边界距离 rB-rp = rp(1/d-1),
+                // 长短轴一致地按像素计宽(Codex review 中级项)。
+                const double rp = std::sqrt(dx * dx + dy * dy);
+                if (rp < 1e-6) {
+                    w = 1.0;
+                } else {
+                    const double toEdge = rp * (1.0 / d - 1.0);
+                    w = std::clamp(toEdge / fe, 0.0, 1.0);
+                }
             }
-            if (w >= 1.0) { dst[x] = eff[x]; continue; }
-            if (w <= 0.0) continue;
-            const QRgb a = dst[x], b = eff[x];
-            dst[x] = qRgba(int(qRed(a) + (qRed(b) - qRed(a)) * w),
-                           int(qGreen(a) + (qGreen(b) - qGreen(a)) * w),
-                           int(qBlue(a) + (qBlue(b) - qBlue(a)) * w),
-                           qAlpha(a));
+        } else if (fe > 0.0) {
+            const int edge = std::min({x - r.left(), r.right() - x,
+                                       y - r.top(), r.bottom() - y});
+            w = std::clamp(edge / fe, 0.0, 1.0);
         }
-    }
+        return w;
+    });
     return base;
 }
 
