@@ -29,6 +29,8 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 
+#include <array>
+
 using namespace janus;
 
 namespace {
@@ -101,6 +103,19 @@ color_adjust::Params fullColorParams() {
     // 触发 HSL 逐像素分支——注意仅设 2 域,非 8 域全开的最坏路径
     //(Codex 复核:评估 HSL 最坏成本时勿用本数据外推)。
     p.hsl[0].hue = 20; p.hsl[3].saturation = -30;
+    return p;
+}
+
+// 片P4:HSL 八域全开最坏参数——fullColorParams 仅开 2 域(07-06 基线
+// Codex 钉过:评估 HSL 最坏成本勿用其外推)。八域 hue/sat/light 全部非零,
+// 逐像素权重 exp 走满 8 次(apply/applyDeep 同构),即 HSL 的最坏路径。
+color_adjust::Params hsl8WorstParams() {
+    color_adjust::Params p = fullColorParams();   // 保持其他参数同 full,只放大 HSL 维度
+    for (size_t i = 0; i < p.hsl.size(); ++i) {
+        p.hsl[i].hue = (i % 2) ? -40 : 40;
+        p.hsl[i].saturation = (i % 2) ? 30 : -30;
+        p.hsl[i].lightness = (i % 2) ? -20 : 20;
+    }
     return p;
 }
 
@@ -386,6 +401,37 @@ private slots:
                                 .arg(m_rows.last().ms)));
     }
 
+    // 片P4:缺口场景——HSL 八域最坏路径 + mosaic 全图 deep blur(滑窗收益
+    // 上限:面积为中心场景 2×,strength 48 为 24 的 2×,滑窗 O(1)/px 应只随
+    // 面积近线性、与半径无关)。
+    void gapScenarios() {
+        const QImage src8 = makeGradient(QImage::Format_ARGB32);
+        const QImage src16 = makeGradient(QImage::Format_RGBA64);
+        const auto worst = hsl8WorstParams();
+        // 场景语义自检(小图 256²,一次性):八域输出必须区别于 2 域的
+        // fullColorParams——参数搭错(漏填域)会让本场景静默退化为已有
+        // full 场景的重复,数据表看似合理实则测错路径。
+        const QImage probe = src8.copy(0, 0, 256, 256);
+        QVERIFY2(color_adjust::apply(probe, worst) !=
+                     color_adjust::apply(probe, fullColorParams()),
+                 "hsl8-worst 参数与 2 域 full 输出一致:八域未真正全开,场景语义不成立");
+        benchImage(QStringLiteral("color/hsl8-worst-8bit"), 3,
+                   [&] { return color_adjust::apply(src8, worst); });
+        benchImage(QStringLiteral("color/hsl8-worst-16bit"), 3,
+                   [&] { return color_adjust::apply(src16, worst); });
+
+        benchImage(QStringLiteral("mosaic/gauss-full-16bit-s48"), 3, [&] {
+            return mosaic::applyRegion(src16, QRect(0, 0, kW, kH),
+                                       mosaic::Style::GaussianBlur, 48);
+        });
+        // 灾难兜底(惯例同片17):中心场景(6.3MP)滑窗后 ~236ms,全图 2×
+        // 面积应 ~2× 量级;上界只拦复杂度回退(朴素 O(radius) 在 s48 全图
+        // 会是数十秒),数值波动不红。
+        QVERIFY2(m_rows.last().ms < 2500.0,
+                 qPrintable(QStringLiteral("mosaic 全图 %1ms:疑似滑窗退化")
+                                .arg(m_rows.last().ms)));
+    }
+
     void exportScenarios() {
         const QImage src16 = makeGradient(QImage::Format_RGBA64);
         const QImage src8 = makeGradient(QImage::Format_ARGB32);
@@ -426,25 +472,52 @@ private slots:
     }
 
     void leakSlope() {
-        // 开图→释放 ×30(registry 直开,无缓存),尾-首 RSS 差近似泄漏斜率。
+        // 片P4 升级:开图→释放 ×300 分 6 段采样(registry 直开,无缓存)。
+        // 原 ×30 版灵敏度 ~2MB/次(小泄漏与分配器爬坡不可分辨);300 次
+        // 摊薄 + 分段后,爬坡集中在首段,尾段(后 100 次)斜率即泄漏近似:
+        // 0.1MB/次泄漏在尾 100 次应累计 ~10MB 漂移,显著高于分配器池噪声
+        // (实测 ~2MB 量级)——灵敏度达 0.1MB/次级;更小泄漏仍不可分辨,
+        // 结论措辞维持「无泄漏迹象(灵敏度内)」,非严格证明。
         base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BenchLeak"));
         core::CoreContext ctx(&base::Logger::instance(), &cfg);
         ctx.registerBuiltinImageSources();
         for (int i = 0; i < 5; ++i) { openVia(ctx, m_png16); }   // 爬坡期
-        const auto start = bench::sampleMemory();
-        for (int i = 0; i < 30; ++i) { openVia(ctx, m_png16); }
-        const auto end = bench::sampleMemory();
-        const double slope = (end.privateMB - start.privateMB) / 30.0;
+        constexpr int kSegments = 6, kPerSeg = 50;
+        std::array<bench::MemSample, kSegments + 1> marks{};
+        marks[0] = bench::sampleMemory();
+        for (int s = 0; s < kSegments; ++s) {
+            for (int i = 0; i < kPerSeg; ++i) { openVia(ctx, m_png16); }
+            marks[size_t(s) + 1] = bench::sampleMemory();
+        }
+        bool supported = true;
+        for (const auto& m : marks) supported = supported && m.supported;
+        for (int s = 0; s < kSegments; ++s)
+            qInfo("leak 段 %d(第 %d..%d 次):Priv %+.2f MB", s + 1,
+                  s * kPerSeg + 1, (s + 1) * kPerSeg,
+                  marks[size_t(s) + 1].privateMB - marks[size_t(s)].privateMB);
+        const double total =
+            (marks[kSegments].privateMB - marks[0].privateMB) / double(kSegments * kPerSeg);
+        const double tail =
+            (marks[kSegments].privateMB - marks[kSegments - 2].privateMB) / double(2 * kPerSeg);
         bench::Row r;
-        r.name = QStringLiteral("leak/open-close-png16-x30-MB-per-iter");
+        r.name = QStringLiteral("leak/open-close-png16-x300-MB-per-iter");
         r.ms = 0.0;
-        r.memSupported = start.supported && end.supported;
-        r.privDeltaMB = slope;
-        r.wsDeltaMB = (end.workingSetMB - start.workingSetMB) / 30.0;
+        r.memSupported = supported;
+        r.privDeltaMB = total;
+        r.wsDeltaMB = (marks[kSegments].workingSetMB - marks[0].workingSetMB) /
+                      double(kSegments * kPerSeg);
         m_rows << r;
-        // 灵敏度边界(Codex 复核):~2MB/次量级的粗筛,小泄漏与分配器缓存
-        // 爬坡不可分辨——结论只能说「无明显泄漏迹象」,非严格无泄漏证明。
-        QVERIFY2(slope < 2.0, qPrintable(QString::number(slope)));   // 灾难兜底
+        bench::Row rt;
+        rt.name = QStringLiteral("leak/tail-100-slope-MB-per-iter");
+        rt.ms = 0.0;
+        rt.memSupported = supported;
+        rt.privDeltaMB = tail;
+        rt.wsDeltaMB = (marks[kSegments].workingSetMB - marks[kSegments - 2].workingSetMB) /
+                       double(2 * kPerSeg);
+        m_rows << rt;
+        // 灾难兜底:尾段 0.5MB/次(=尾 100 次漂 50MB)必是真问题;本子项无
+        // 甄别性红仪式(不注入人工泄漏),断言仅拦灾难。
+        QVERIFY2(tail < 0.5, qPrintable(QString::number(tail)));
     }
 
     void cleanupTestCase() {
