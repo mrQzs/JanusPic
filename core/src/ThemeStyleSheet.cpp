@@ -61,7 +61,7 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
 QWidget {
     background-color: %surface%;
     color: %text%;
-    font-family: "Space Grotesk", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+    font-family: "Space Grotesk", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
     font-size: 13px;
 }
 QMainWindow, QDialog { background-color: %surface%; }

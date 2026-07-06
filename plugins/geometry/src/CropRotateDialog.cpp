@@ -140,7 +140,7 @@ void CropCanvas::paintEvent(QPaintEvent*) {
     p.setPen(QColor(245, 247, 250));
     QFont f = p.font();
     f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                   QStringLiteral("Noto Sans SC")});
+                   QStringLiteral("Microsoft YaHei")});
     f.setPointSizeF(f.pointSizeF() + 1);
     p.setFont(f);
     p.drawText(br.adjusted(8, 6, -8, -6), Qt::AlignTop | Qt::AlignHCenter, dimText);

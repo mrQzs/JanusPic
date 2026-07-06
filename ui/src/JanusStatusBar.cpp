@@ -13,7 +13,7 @@ namespace {
 QFont monoFont(const QFont& base) {
     QFont f = base;
     f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                   QStringLiteral("Noto Sans SC"), QStringLiteral("Microsoft YaHei")});
+                   QStringLiteral("Microsoft YaHei")});
     return f;
 }
 }  // namespace

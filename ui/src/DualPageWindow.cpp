@@ -47,16 +47,15 @@ const char* const kKeyCover = "dualPage/coverAlone";
 // 首选设计字体，再以中文族兜底——QFont 单 family 不会为中字自动 fallback。
 QFont uiFont(int px, QFont::Weight w = QFont::Normal) {
     QFont f;
-    f.setFamilies({QStringLiteral("Space Grotesk"), QStringLiteral("Noto Sans SC"),
-                   QStringLiteral("Microsoft YaHei")});
+    f.setFamilies({QStringLiteral("Space Grotesk"), QStringLiteral("Microsoft YaHei")});
     f.setPixelSize(px);
     f.setWeight(w);
     return f;
 }
 QFont monoFont(int px) {
     QFont f;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Noto Sans SC"),
-                   QStringLiteral("Microsoft YaHei"), QStringLiteral("Consolas")});
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Microsoft YaHei"),
+                   QStringLiteral("Consolas")});
     f.setPixelSize(px);
     return f;
 }

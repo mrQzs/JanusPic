@@ -1,8 +1,10 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
   <qresource prefix="/janus/fonts">
+    <!-- NotoSansSC 变量字体已移除(片F1):DirectWrite 按命名权重实例多重驻留,
+         16.9MB 实测放大 ~186MB Private(docs/perf/2026-07-07-startup-memory.md);
+         中文回退系统雅黑,各字体链显式列出。勿回加(ThemeFontsTest 断言钉死)。 -->
     <file alias="SpaceGrotesk-VariableFont_wght.ttf">fonts/SpaceGrotesk-VariableFont_wght.ttf</file>
-    <file alias="NotoSansSC-VariableFont_wght.ttf">fonts/NotoSansSC-VariableFont_wght.ttf</file>
     <file alias="JetBrainsMono-Regular.ttf">fonts/JetBrainsMono-Regular.ttf</file>
     <file alias="JetBrainsMono-Medium.ttf">fonts/JetBrainsMono-Medium.ttf</file>
   </qresource>

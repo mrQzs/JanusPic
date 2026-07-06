@@ -73,7 +73,8 @@ private slots:
         janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
         ctx.registerBuiltinImageSources();
         SlideshowWindow w(ctx.imageSources(), paths, 0, defaults());
-        QVERIFY(w.styleSheet().contains(QStringLiteral("'Noto Sans SC'")));
+        // CJK 回退换系统雅黑(片F1:NotoSansSC 不再打包,内存 ~186MB)
+        QVERIFY(w.styleSheet().contains(QStringLiteral("'Microsoft YaHei'")));
     }
 
     void escClosesAndEmitsFullSettings() {

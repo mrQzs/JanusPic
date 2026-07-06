@@ -31,16 +31,23 @@ janus 库 + OpenCV/MKL + 17 插件 + 其余小字体)合计 ~85MB。
 Qt(6.10)DirectWrite 字体库对文件注册的 application font 同样走内存
 驻留,不走 DWrite 文件引用映射。按「无效优化不入库」回滚,勿再试同路。
 
-## 方案 1(变量字体换静态权重):唯一有效杠杆
+## 方案 1 终案(片F1,已实施):移除 CJK 打包,中文回退系统雅黑
 
-- 实测锚点:摘除 NotoSansSC 后 85.4MB(理论下界,即完全不带 CJK)。
-- 预估(未实施,静态字体的 DWrite 驻留倍数未实测):静态 OTF 无命名
-  实例,每权重 ~1-2 份驻留。
-  - 静态双权重(Regular+Medium,每个 ~8-11MB):85 + 30~40 ≈
-    **115~125MB**(较现状省 ~150MB);
-  - 子集化(常用字库,每个 ~3-5MB):≈ **95~105MB**(省 ~170MB)。
-- 需引入静态字体资产(Google Fonts NotoSansSC 静态版或 pyftsubset
-  子集化),属视觉资产决策。
+用户决策「看图器职责还是看图」:不打包任何 CJK 字体。落地(TDD):
+- 删 qrc 条目与 17MB 字体文件;loadBundledFonts 移除该行;
+- 8 处字体回退链把 "Noto Sans SC" 换/删为显式 "Microsoft YaHei"
+  (ThemeStyleSheet 全局 QSS、DualPageWindow ui/mono、JanusStatusBar、
+  ThumbSizeSelector、CropRotateDialog、CompareWindow、SlideshowWindow、
+  StateView);
+- 红:ThemeFontsTest「Noto 资源不得存在」防回潜断言 + SlideshowWindow
+  雅黑断言先红;绿:资产移除后全过;StateView/CompareWindow 链本已含
+  雅黑(意图保持)。
+- **实测:裸启动 Private 81.0MB(原 264~271MB,省 ~190MB / -70%)**;
+  带会话恢复图 74.7MB 量级;全量 ctest 125/125 绿;真机截屏验证菜单/
+  状态栏/胶片栏中文(含中文文件名)雅黑渲染正常,无豆腐块。
+- 附带收益:安装包体积 -16.9MB。
+- 若将来品牌字形要求回归,备选是静态双权重(预估 115~125MB)或子集化
+  (95~105MB),勿再用变量字体内存注册。
 
 ## 其余观察
 

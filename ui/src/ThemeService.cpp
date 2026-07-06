@@ -67,9 +67,13 @@ void ThemeService::apply() {
 }
 
 QStringList ThemeService::loadBundledFonts() {
+    // 片F1(启动内存):NotoSansSC 变量字体已从打包移除——DirectWrite 对
+    // addApplicationFontFromData 的内存字体按命名权重实例(Noto ~9 个)多重
+    // 驻留,16.9MB 实测放大 ~186MB Private(诊断与替代方案证伪记录见
+    // docs/perf/2026-07-07-startup-memory.md;文件注册同样驻留,勿再试)。
+    // 中文回退系统雅黑:各处字体链已显式列 "Microsoft YaHei"。
     static const char* kFiles[] = {
         ":/janus/fonts/SpaceGrotesk-VariableFont_wght.ttf",
-        ":/janus/fonts/NotoSansSC-VariableFont_wght.ttf",
         ":/janus/fonts/JetBrainsMono-Regular.ttf",
         ":/janus/fonts/JetBrainsMono-Medium.ttf",
     };

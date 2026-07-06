@@ -344,7 +344,7 @@ void StateView::applyTheme() {
         "#stateErrorTitle{font-size:20px;font-weight:600;color:%4;}"
         "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
         "#stateFormatChip{color:%1;border:1px solid %2;border-radius:9px;padding:2px 10px;font-size:12px;}"
-        "#stateErrBox{font-family:'JetBrains Mono','Consolas','Noto Sans SC','Microsoft YaHei',monospace;color:%1;"
+        "#stateErrBox{font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;color:%1;"
         "background:%3;border:1px solid %2;border-radius:9px;padding:10px 14px;}")
         .arg(faint.name(), hair.name(), sunken.name(), danger.name()));
 }

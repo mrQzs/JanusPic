@@ -49,7 +49,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         "#cmpTop QPushButton{color:#e8eaee;background:transparent;border:0;border-radius:7px;padding:6px 12px;font-size:14px;}"
         "#cmpTop QPushButton:hover{background:rgba(255,255,255,28);}"
         "#cmpTop QPushButton:checked{color:%2;}"
-        "#cmpZoom{color:#f3f5f7;font-family:'JetBrains Mono','Consolas','Noto Sans SC','Microsoft YaHei',monospace;font-size:14px;min-width:48px;}"
+        "#cmpZoom{color:#f3f5f7;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:14px;min-width:48px;}"
         "#compareStrip{background:rgba(10,12,16,200);border:0;}")
         .arg(QString::fromUtf8(kBg), QString::fromUtf8(kAccent)));
 

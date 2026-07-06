@@ -26,7 +26,7 @@ ThumbSizeSelector::ThumbSizeSelector(int minPx, int maxPx, int stepPx, QWidget* 
     // 等宽字体栈含 CJK 回退(与全局字体修复一致);宽度按内容自适应。
     QFont f = m_label->font();
     f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                   QStringLiteral("Noto Sans SC")});
+                   QStringLiteral("Microsoft YaHei")});
     m_label->setFont(f);
     m_inc = new QPushButton(QStringLiteral("+"), this);
     m_inc->setObjectName(QStringLiteral("thumbSizeInc"));

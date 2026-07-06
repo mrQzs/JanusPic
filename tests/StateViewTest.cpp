@@ -96,7 +96,8 @@ private slots:
         v.showError(QStringLiteral("照片.psd"), QStringLiteral("解码失败：无法读取"));
         auto* box = v.findChild<QLabel*>(QStringLiteral("stateErrBox"));
         QVERIFY(box);                                                  // 错误态下错误框存在
-        QVERIFY(v.styleSheet().contains(QStringLiteral("'Noto Sans SC'")));   // mono 栈含 CJK 回退
+        // mono 栈须含 CJK 回退(片F1 起为系统雅黑,NotoSansSC 不再打包)
+        QVERIFY(v.styleSheet().contains(QStringLiteral("'Microsoft YaHei'")));
     }
 
     // P24 空文件夹整页态:路径展示 + 格式 chips + 双动作信号。

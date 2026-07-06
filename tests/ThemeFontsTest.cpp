@@ -21,16 +21,22 @@ class ThemeFontsTest : public QObject {
     Q_OBJECT
 private slots:
     void resourcesArePresent() {
-        // All four bundled font resources must be present (a missing entry would
-        // silently fail to load at runtime).
+        // Latin UI + mono 三个打包字体必须在资源里(缺项运行时静默丢字体)。
         for (const char* p : {
                  ":/janus/fonts/SpaceGrotesk-VariableFont_wght.ttf",
-                 ":/janus/fonts/NotoSansSC-VariableFont_wght.ttf",
                  ":/janus/fonts/JetBrainsMono-Regular.ttf",
                  ":/janus/fonts/JetBrainsMono-Medium.ttf"}) {
             QVERIFY2(QFile::exists(QString::fromLatin1(p)),
                      qPrintable(QStringLiteral("字体资源缺失: ") + QString::fromLatin1(p)));
         }
+        // 片F1(启动内存):NotoSansSC 变量字体不得再打包——DirectWrite 按
+        // 命名权重实例多重驻留内存字体,16.9MB 实测放大 ~186MB Private
+        // (docs/perf/2026-07-07-startup-memory.md);中文回退系统字体
+        // (Microsoft YaHei,各字体链显式列出)。此断言防资产回潜:qrc 里
+        // 重新出现即红(17MB 安装包体积 + 186MB 内存双害)。
+        QVERIFY2(!QFile::exists(QStringLiteral(
+                     ":/janus/fonts/NotoSansSC-VariableFont_wght.ttf")),
+                 "NotoSansSC 不得打包(内存驻留 ~186MB,中文走系统字体)");
     }
     void loadRegistersDesignFamilies() {
         FakeConfig cfg; janus::plugin::EventBus bus;
