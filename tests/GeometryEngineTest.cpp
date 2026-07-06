@@ -71,15 +71,20 @@ void arbitraryRotationDeepStaysSixteenBit() {
     const QImage out = geometry::rotateArbitrary(img, 15.0, true);
     QVERIFY(!out.isNull());
     QCOMPARE(out.format(), QImage::Format_RGBA64);   // CV_16UC4 直通
-    // Lanczos 插值在 16-bit 域:内容区出现非 257 倍数中间值。
-    bool sawDeepValue = false;
-    for (int y = out.height() / 2 - 2; y <= out.height() / 2 + 2 && !sawDeepValue; ++y) {
+    // Lanczos 插值在 16-bit 域:内容区出现非 257 倍数值;插值证据
+    // (16i Codex 复核):输入集合是 {5000+1500k},输出出现
+    // (v-5000)%1500≠0 的新值 = 邻域被真实卷积混合。
+    bool sawDeepValue = false, sawInterpolated = false;
+    for (int y = out.height() / 2 - 2; y <= out.height() / 2 + 2; ++y) {
         const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(y));
-        for (int x = 4; x < out.width() - 4 && !sawDeepValue; ++x)
-            sawDeepValue = row[x].alpha() == 65535 && row[x].red() > 5000
-                           && row[x].red() % 257 != 0;
+        for (int x = 4; x < out.width() - 4; ++x) {
+            if (row[x].alpha() != 65535 || row[x].red() <= 5000) continue;
+            if (row[x].red() % 257 != 0) sawDeepValue = true;
+            if ((row[x].red() - 5000) % 1500 != 0) sawInterpolated = true;
+        }
     }
     QVERIFY(sawDeepValue);
+    QVERIFY(sawInterpolated);
 }
 };
 

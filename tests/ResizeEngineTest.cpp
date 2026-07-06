@@ -49,14 +49,19 @@ void deepResizeStaysSixteenBitAndInterpolatesDeeply() {
                                              resize_engine::Algorithm::Bilinear);
     QVERIFY(!out.isNull());
     QCOMPARE(out.format(), QImage::Format_RGBA64);
-    // 输出保持 16-bit 域取值(存在非 257 倍数)且随 x 单调递增(插值语义)。
-    bool sawDeep = false;
+    // 输出保持 16-bit 域取值(存在非 257 倍数)且随 x 单调递增;
+    // 插值证据(16i Codex 复核):输入集合是 {20000+300k},输出出现
+    // (v-20000)%300≠0 的新值 = 相邻输入被真实混合,而非样点直取。
+    bool sawDeep = false, sawInterpolated = false;
     const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(10));
     for (int x = 1; x < 20; ++x) {
         QVERIFY(row[x].red() >= row[x - 1].red());
         if (row[x].red() % 257 != 0) sawDeep = true;
+        if (row[x].red() >= 20000 && (row[x].red() - 20000) % 300 != 0)
+            sawInterpolated = true;
     }
     QVERIFY(sawDeep);
+    QVERIFY(sawInterpolated);
 }
 };
 
