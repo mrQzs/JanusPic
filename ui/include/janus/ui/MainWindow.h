@@ -19,6 +19,7 @@ class QLineEdit;
 class QComboBox;
 class QStyledItemDelegate;
 class QFileSystemWatcher;
+class QFileInfo;
 class QTimer;
 class QToolButton;
 class QCloseEvent;
@@ -89,6 +90,8 @@ private slots:
     void onQuickSaveTo(const QString& suffix);   // P10：免对话框快速另存为 png/jpg/webp/tif
     void onDeleteCurrent();     // A5：删除当前图（回收站/永久按配置），导航跳最近邻
     void onRenameCurrent();     // 片F2a：F2 重命名当前文件，校验后无缝切新路径
+    void onCopyToFolder();      // 片F2b：复制当前图到所选文件夹（留在原图）
+    void onMoveToFolder();      // 片F2b：移动当前图到所选文件夹（切最近邻续看）
     void onFindToggle();        // Ctrl+F：显示/聚焦文件名搜索栏
     void onFindTextChanged();   // 实时过滤
     void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
@@ -134,6 +137,15 @@ private:
     void startSlideshow(const QStringList& paths, int startIndex);
     void openPath(const QString& path);   // setCurrent + openCurrent
     void openCurrent();                   // open navigator()->currentPath()
+    // 片F2b:复制/移动执行体。菜单槽弹目录框后转调;Q_INVOKABLE 供测试经
+    // moc 反射直调(绕开原生目录选择对话框)。返回是否实际完成。
+    Q_INVOKABLE bool copyCurrentTo(const QString& dirPath);
+    Q_INVOKABLE bool moveCurrentTo(const QString& dirPath);
+    QString pickTransferDir(const QString& title);   // 目录选择,记住上次目标
+    // 同名冲突解析(P10 语义):返回最终目标路径,空串=取消/不可行。
+    QString resolveTransferTarget(const QString& dirPath, const QFileInfo& srcInfo);
+    bool guardTransferDir(const QString& dirPath, const QFileInfo& srcInfo,
+                          const QString& opTitle);   // 目录存在/非源目录守卫
     void updateStatus();
     void rebuildRecentMenu();
     void openInfoManager(int initialPage);   // 信息与管理对话框：0=属性 1=历史 2=插件
@@ -189,6 +201,8 @@ private:
     QAction*                                  m_printAct      = nullptr;   // File ▸ 打印…（有图时启用）
     QAction*                                  m_deleteAct     = nullptr;   // A5 File ▸ 删除（有图时启用）
     QAction*                                  m_renameAct     = nullptr;   // 片F2a File ▸ 重命名（有图时启用）
+    QAction*                                  m_copyToAct     = nullptr;   // 片F2b File ▸ 复制到文件夹
+    QAction*                                  m_moveToAct     = nullptr;   // 片F2b File ▸ 移动到文件夹
     QAction*                                  m_undoAct       = nullptr;   // 片U1 编辑 ▸ 撤销
     QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
     std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)

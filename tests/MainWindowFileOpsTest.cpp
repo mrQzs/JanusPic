@@ -105,6 +105,13 @@ private slots:
     void renameUpdatesDocumentAndNavigator();
     void renameRejectsInvalidAndDuplicate();
     void renameMigratesViewMemory();
+
+    // 片F2b:复制到 / 移动到
+    void copyToFolderKeepsSourceAndCurrent();
+    void moveToFolderSwitchesToNeighbor();
+    void transferConflictThreeChoices();
+    void transferAutoRenamesWhenConfirmOff();
+    void transferToCurrentDirRejected();
 };
 
 // F2 重命名成功路:currentPath 切到新路径,旧文件消失,导航 entries 含新名,
@@ -222,6 +229,218 @@ void MainWindowFileOpsTest::renameMigratesViewMemory() {
         window.statusBar()->currentMessage().contains(QStringLiteral("kept.png"))
             && statusPct(window) >= 0, 5000);
     QCOMPARE(statusPct(window), 125);   // 记忆已随重命名迁移
+}
+
+namespace {
+
+// 冲突三选框驱动器:等 fileOpsOverwriteBox,按文本点按钮;buttonText 为空则
+// close()(等效取消)。照抄 QuickSaveE2E driveBox 手法。
+void driveConflictBox(QWidget* parent, const QString& buttonText) {
+    auto* driver = new QTimer(parent);
+    driver->setInterval(50);
+    QObject::connect(driver, &QTimer::timeout, driver, [driver, buttonText] {
+        QWidget* m = QApplication::activeModalWidget();
+        if (!m || m->objectName() != QStringLiteral("fileOpsOverwriteBox")) return;
+        if (buttonText.isEmpty()) {
+            m->close();
+            driver->stop();
+            driver->deleteLater();
+            return;
+        }
+        const auto buttons = m->findChildren<QPushButton*>();
+        for (QPushButton* b : buttons) {
+            if (b->text() == buttonText) {
+                b->click();
+                driver->stop();
+                driver->deleteLater();
+                return;
+            }
+        }
+    });
+    driver->start();
+}
+
+// 经 moc 反射调 MainWindow 私有 Q_INVOKABLE(绕开原生目录选择对话框,
+// 菜单槽仅负责弹目录框后转调这两个方法)。
+bool invokeTransfer(janus::ui::MainWindow& window, const char* method,
+                    const QString& dirPath) {
+    bool ret = false;
+    const bool called = QMetaObject::invokeMethod(
+        &window, method, Qt::DirectConnection,
+        Q_RETURN_ARG(bool, ret), Q_ARG(QString, dirPath));
+    return called && ret;
+}
+
+}  // namespace
+
+// 复制到文件夹:目标出现同名副本,源不动,看图窗仍停留在原图。
+void MainWindowFileOpsTest::copyToFolderKeepsSourceAndCurrent() {
+    QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+    QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+    QDir dirA(tmpA.path());
+    const QString src = writeImage(dirA, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    // 菜单动作存在且有图时启用(触发走原生目录框,此处只验证使能态)。
+    QAction* copyAct = findActionByName(window, QStringLiteral("actFileCopyTo"));
+    QVERIFY2(copyAct, "文件菜单缺少复制到文件夹动作(actFileCopyTo)");
+    QTRY_VERIFY_WITH_TIMEOUT(copyAct->isEnabled(), 5000);
+
+    QVERIFY(invokeTransfer(window, "copyCurrentTo", tmpB.path()));
+
+    const QString target = QDir(tmpB.path()).absoluteFilePath(QStringLiteral("a.png"));
+    QVERIFY(QFile::exists(target));            // 副本已落盘
+    QVERIFY(QFile::exists(src));               // 源不动
+    QCOMPARE(ctx.document()->currentPath(), src);   // 复制后留在原图
+    QCOMPARE(QImage(target).pixelColor(5, 5), QColor(30, 120, 220));
+}
+
+// 移动到文件夹:源消失,目标出现,看图窗按 A5 删除语义切到最近邻续看。
+void MainWindowFileOpsTest::moveToFolderSwitchesToNeighbor() {
+    QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+    QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+    QDir dirA(tmpA.path());
+    const QString src   = writeImage(dirA, QStringLiteral("a.png"));
+    const QString other = writeImage(dirA, QStringLiteral("b.png"), QColor(200, 60, 60));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    QAction* moveAct = findActionByName(window, QStringLiteral("actFileMoveTo"));
+    QVERIFY2(moveAct, "文件菜单缺少移动到文件夹动作(actFileMoveTo)");
+    QTRY_VERIFY_WITH_TIMEOUT(moveAct->isEnabled(), 5000);
+
+    QVERIFY(invokeTransfer(window, "moveCurrentTo", tmpB.path()));
+
+    const QString target = QDir(tmpB.path()).absoluteFilePath(QStringLiteral("a.png"));
+    QVERIFY(QFile::exists(target));
+    QVERIFY(!QFile::exists(src));                  // 源已移走
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), other, 5000);   // 最近邻续看
+}
+
+// 冲突三选(confirmOverwrite 默认开):取消=不动;保留两者=自动让位 (1);
+// 覆盖=重写目标不新增副本。复用 P10/A5 语义。
+void MainWindowFileOpsTest::transferConflictThreeChoices() {
+    QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+    QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+    QDir dirA(tmpA.path());
+    QDir dirB(tmpB.path());
+    const QString src = writeImage(dirA, QStringLiteral("a.png"));            // 蓝
+    writeImage(dirB, QStringLiteral("a.png"), QColor(60, 200, 60));           // 目标预置:绿
+
+    FakeConfig cfg;   // ui/general/confirmOverwrite 默认开
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    const QString target = dirB.absoluteFilePath(QStringLiteral("a.png"));
+    const QString copy1  = dirB.absoluteFilePath(QStringLiteral("a (1).png"));
+
+    // ① 取消:目标不动,无副本。
+    driveConflictBox(&window, QString());
+    QVERIFY(!invokeTransfer(window, "copyCurrentTo", tmpB.path()));
+    QCOMPARE(QImage(target).pixelColor(5, 5), QColor(60, 200, 60));
+    QVERIFY(!QFile::exists(copy1));
+
+    // ② 保留两者:让位 a (1).png,目标原件不动。
+    driveConflictBox(&window, QStringLiteral("保留两者"));
+    QVERIFY(invokeTransfer(window, "copyCurrentTo", tmpB.path()));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(copy1), 5000);
+    QCOMPARE(QImage(copy1).pixelColor(5, 5), QColor(30, 120, 220));
+    QCOMPARE(QImage(target).pixelColor(5, 5), QColor(60, 200, 60));
+
+    // ③ 覆盖:目标重写为源内容,不新增 a (2).png。
+    driveConflictBox(&window, QStringLiteral("覆盖"));
+    QVERIFY(invokeTransfer(window, "copyCurrentTo", tmpB.path()));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        QImage(target).pixelColor(5, 5) == QColor(30, 120, 220), 5000);
+    QVERIFY(!QFile::exists(dirB.absoluteFilePath(QStringLiteral("a (2).png"))));
+    QVERIFY(QFile::exists(src));   // 复制语义:源始终不动
+}
+
+// confirmOverwrite 关:不弹框,维持 P10「永不覆盖」契约自动让位。
+void MainWindowFileOpsTest::transferAutoRenamesWhenConfirmOff() {
+    QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+    QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+    QDir dirA(tmpA.path());
+    QDir dirB(tmpB.path());
+    const QString src = writeImage(dirA, QStringLiteral("a.png"));
+    writeImage(dirB, QStringLiteral("a.png"), QColor(60, 200, 60));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/general/confirmOverwrite"), false);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    QVERIFY(invokeTransfer(window, "copyCurrentTo", tmpB.path()));   // 无模态框直接完成
+
+    const QString target = dirB.absoluteFilePath(QStringLiteral("a.png"));
+    const QString copy1  = dirB.absoluteFilePath(QStringLiteral("a (1).png"));
+    QVERIFY(QFile::exists(copy1));                                    // 自动让位
+    QCOMPARE(QImage(copy1).pixelColor(5, 5), QColor(30, 120, 220));
+    QCOMPARE(QImage(target).pixelColor(5, 5), QColor(60, 200, 60));   // 原件未被覆盖
+    QVERIFY(QApplication::activeModalWidget() == nullptr);
+}
+
+// 守卫:目标即当前目录 → 拒绝(提示后不执行,不产生副本)。
+void MainWindowFileOpsTest::transferToCurrentDirRejected() {
+    QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+    QDir dirA(tmpA.path());
+    const QString src = writeImage(dirA, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    bool sawWarning = false;
+    dismissNextWarning(&window, &sawWarning);
+    QVERIFY(!invokeTransfer(window, "copyCurrentTo", tmpA.path()));
+    QTRY_VERIFY_WITH_TIMEOUT(sawWarning, 5000);
+
+    // 目录内除源外不得多出任何文件(无 a (1).png 之类)。
+    const QStringList files =
+        dirA.entryList(QDir::Files | QDir::NoDotAndDotDot);
+    QCOMPARE(files.size(), 1);
+    QVERIFY(QFile::exists(src));
+    QCOMPARE(ctx.document()->currentPath(), src);   // 仍停留在原图
 }
 
 int main(int argc, char** argv) {

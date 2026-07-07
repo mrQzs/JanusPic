@@ -951,6 +951,20 @@ void MainWindow::buildMenus() {
         QStringLiteral("重命名当前图片文件（同名不覆盖，缩放/朝向随新名保持）"));
     connect(m_renameAct, &QAction::triggered, this, &MainWindow::onRenameCurrent);
 
+    // 片F2b:复制到/移动到文件夹。目标经目录框选择并记住上次;同名冲突
+    // 复用 P10 三选语义(confirmOverwrite 关时自动让位,永不覆盖)。
+    m_copyToAct = m_fileMenu->addAction(QStringLiteral("复制到文件夹(&C)..."));
+    m_copyToAct->setObjectName(QStringLiteral("actFileCopyTo"));
+    m_copyToAct->setEnabled(false);
+    m_copyToAct->setStatusTip(QStringLiteral("把当前图片复制到所选文件夹（原图不动）"));
+    connect(m_copyToAct, &QAction::triggered, this, &MainWindow::onCopyToFolder);
+
+    m_moveToAct = m_fileMenu->addAction(QStringLiteral("移动到文件夹(&V)..."));
+    m_moveToAct->setObjectName(QStringLiteral("actFileMoveTo"));
+    m_moveToAct->setEnabled(false);
+    m_moveToAct->setStatusTip(QStringLiteral("把当前图片移动到所选文件夹（随后续看相邻图片）"));
+    connect(m_moveToAct, &QAction::triggered, this, &MainWindow::onMoveToFolder);
+
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
     quitAct->setShortcut(QKeySequence::Quit);
@@ -2387,6 +2401,166 @@ void MainWindow::onRenameCurrent() {
     openPath(newPath);   // setCurrent 以新路径重建目录上下文,标题/缩略图随 opened 同步
 }
 
+// 片F2b:目录选择对话框,复制/移动共用「上次目标」记忆(轮流整理到同一
+// 相册目录是主用法),存 ui/file/lastCopyTargetDir。
+QString MainWindow::pickTransferDir(const QString& title) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const QString last = cfg
+        ? cfg->get(QStringLiteral("ui/file/lastCopyTargetDir"), QString{}).toString()
+        : QString{};
+    const QString dir = QFileDialog::getExistingDirectory(this, title, last);
+    if (!dir.isEmpty() && cfg)
+        cfg->set(QStringLiteral("ui/file/lastCopyTargetDir"), dir);
+    return dir;
+}
+
+void MainWindow::onCopyToFolder() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    const QString dir = pickTransferDir(QStringLiteral("复制到文件夹"));
+    if (!dir.isEmpty()) copyCurrentTo(dir);
+}
+
+void MainWindow::onMoveToFolder() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    const QString dir = pickTransferDir(QStringLiteral("移动到文件夹"));
+    if (!dir.isEmpty()) moveCurrentTo(dir);
+}
+
+// 片F2b:目标目录守卫——不存在或就是源所在目录(Windows 大小写不敏感)
+// 时提示并拒绝,复制/移动共用。
+bool MainWindow::guardTransferDir(const QString& dirPath, const QFileInfo& srcInfo,
+                                  const QString& opTitle) {
+    if (dirPath.isEmpty() || !QDir(dirPath).exists()) {
+        QMessageBox::warning(this, opTitle,
+            QStringLiteral("目标文件夹不存在：%1").arg(QDir::toNativeSeparators(dirPath)));
+        return false;
+    }
+    if (QString::compare(QDir(dirPath).absolutePath(),
+                         QDir(srcInfo.absolutePath()).absolutePath(),
+                         Qt::CaseInsensitive) == 0) {
+        QMessageBox::warning(this, opTitle,
+            QStringLiteral("目标就是当前图片所在的文件夹。"));
+        return false;
+    }
+    return true;
+}
+
+// 片F2b:同名冲突解析,复用 P10/A5 语义。无冲突直接返回目标;有冲突且
+// confirmOverwrite 开(默认)→ 三选:覆盖(先移走旧目标,删不掉即中止,
+// 不做半套覆盖)/保留两者(QuickSaver 让位命名)/取消;开关关 → 自动让位,
+// 维持「永不覆盖」契约。看图窗打开的文件必有注册后缀,resolveOutputPath
+// 的 baseName+"."+suffix 拼接前提成立。
+QString MainWindow::resolveTransferTarget(const QString& dirPath,
+                                          const QFileInfo& srcInfo) {
+    const QString target = QDir(dirPath).absoluteFilePath(srcInfo.fileName());
+    if (!QFileInfo::exists(target)) return target;
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const bool confirmOverwrite = !cfg
+        || cfg->get(QStringLiteral("ui/general/confirmOverwrite"), true).toBool();
+    if (!confirmOverwrite)
+        return core::QuickSaver::resolveOutputPath(
+            dirPath, srcInfo.completeBaseName(), srcInfo.suffix());
+    QMessageBox box(QMessageBox::Question, QStringLiteral("目标已存在"),
+                    QStringLiteral("「%1」已存在。\n覆盖它,还是保留两者(自动编号)?")
+                        .arg(srcInfo.fileName()),
+                    QMessageBox::NoButton, this);
+    box.setObjectName(QStringLiteral("fileOpsOverwriteBox"));
+    auto* overwriteBtn = box.addButton(QStringLiteral("覆盖"), QMessageBox::AcceptRole);
+    auto* keepBothBtn  = box.addButton(QStringLiteral("保留两者"), QMessageBox::ActionRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(keepBothBtn);
+    box.exec();
+    if (box.clickedButton() == overwriteBtn) {
+        if (!QFile::remove(target)) {
+            QMessageBox::warning(this, QStringLiteral("覆盖失败"),
+                QStringLiteral("无法覆盖：%1").arg(QDir::toNativeSeparators(target)));
+            return {};
+        }
+        return target;
+    }
+    if (box.clickedButton() == keepBothBtn)
+        return core::QuickSaver::resolveOutputPath(
+            dirPath, srcInfo.completeBaseName(), srcInfo.suffix());
+    return {};   // 取消
+}
+
+// 片F2b:复制当前图到 dirPath。源不动,看图窗停留在原图,仅状态栏提示。
+bool MainWindow::copyCurrentTo(const QString& dirPath) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return false;
+    const QString src = doc->currentPath();
+    if (src.isEmpty() || !QFileInfo::exists(src)) return false;
+    const QFileInfo si(src);
+    if (!guardTransferDir(dirPath, si, QStringLiteral("复制到文件夹"))) return false;
+    const QString target = resolveTransferTarget(dirPath, si);
+    if (target.isEmpty()) return false;   // 取消/覆盖不可行
+    if (!QFile::copy(src, target)) {
+        QMessageBox::warning(this, QStringLiteral("复制失败"),
+            QStringLiteral("无法复制到：%1").arg(QDir::toNativeSeparators(target)));
+        return false;
+    }
+    statusBar()->showMessage(
+        QStringLiteral("已复制到: %1").arg(QDir::toNativeSeparators(target)), 4000);
+    return true;
+}
+
+// 片F2b:移动当前图到 dirPath。冲突解析同复制;执行对齐 A5 删除:先关文档
+// 释放句柄,同卷 QFile::rename 原子秒完,跨卷/占用回退 copy+remove(删源带
+// 短重试,仍失败则回滚副本,不留两处);失败重开原图,成功 navigator
+// refresh 取最近邻续看(目录空则停欢迎屏)。
+bool MainWindow::moveCurrentTo(const QString& dirPath) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!doc || !doc->isOpen()) return false;
+    const QString src = doc->currentPath();
+    if (src.isEmpty() || !QFileInfo::exists(src)) return false;
+    const QFileInfo si(src);
+    if (!guardTransferDir(dirPath, si, QStringLiteral("移动到文件夹"))) return false;
+    const QString target = resolveTransferTarget(dirPath, si);
+    if (target.isEmpty()) return false;
+
+    // P13d:视图记忆迁移到新位置键(之后从新路径打开可还原;开关关闭 no-op)。
+    if (m_view) m_view->rememberViewState(target);
+    doc->close();            // 释放解码器/动画对文件的占用(Windows 移动前提)
+    doc->invalidate(src);    // 旧路径缓存帧作废
+    bool ok = QFile::rename(src, target);
+    if (!ok) {
+        // 跨卷或短暂占用:copy 走读共享通常可成,再删源(A5 式短重试)。
+        if (QFile::copy(src, target)) {
+            bool removed = QFile::remove(src);
+            if (!removed) {
+                QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+                for (int attempt = 1; attempt < 10 && !removed; ++attempt) {
+                    QThread::msleep(100);
+                    removed = QFile::remove(src);
+                }
+                QGuiApplication::restoreOverrideCursor();
+            }
+            if (removed)
+                ok = true;
+            else
+                QFile::remove(target);   // 删源失败:回滚副本,避免两处并存
+        }
+    }
+    if (!ok) {
+        QMessageBox::warning(this, QStringLiteral("移动失败"),
+            QStringLiteral("无法移动到：%1").arg(QDir::toNativeSeparators(target)));
+        openPath(src);   // 源仍在:恢复显示
+        return false;
+    }
+    statusBar()->showMessage(
+        QStringLiteral("已移动到: %1").arg(QDir::toNativeSeparators(target)), 4000);
+    if (nav) {
+        nav->refresh();   // 重扫源目录,游标取最近邻(A5 删除语义)
+        const QString next = nav->currentPath();
+        if (!next.isEmpty()) openPath(next);
+        // 目录已无图:保持关闭态(kDocumentClosed 已切欢迎屏)
+    }
+    return true;
+}
+
 void MainWindow::wireBusSubscriptions() {
     auto* bus = m_ctx ? m_ctx->eventBus() : nullptr;
     if (!bus) return;
@@ -2606,6 +2780,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_printAct)       m_printAct->setEnabled(true);
         if (m_deleteAct)      m_deleteAct->setEnabled(true);
         if (m_renameAct)      m_renameAct->setEnabled(true);
+        if (m_copyToAct)      m_copyToAct->setEnabled(true);
+        if (m_moveToAct)      m_moveToAct->setEnabled(true);
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -2644,6 +2820,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
+        if (m_copyToAct)     m_copyToAct->setEnabled(false);
+        if (m_moveToAct)     m_moveToAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2676,6 +2854,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
+        if (m_copyToAct)     m_copyToAct->setEnabled(false);
+        if (m_moveToAct)     m_moveToAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2703,6 +2883,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
+        if (m_copyToAct)     m_copyToAct->setEnabled(false);
+        if (m_moveToAct)     m_moveToAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);
