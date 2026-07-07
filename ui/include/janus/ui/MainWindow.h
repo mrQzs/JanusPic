@@ -48,6 +48,7 @@ class BrandBadge;
 class WindowControls;
 class UpdateChecker;
 class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
+enum class WallpaperStyle : int;   // 片F4:壁纸样式(定义在 ui/src/WallpaperSetter.h)
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -144,6 +145,7 @@ private:
     void openIncomingTarget(const QString& localPath);
     bool pasteImageData(const QImage& image);   // 片F3:剪贴板位图→临时PNG→openPath
     void refreshPasteAction();                  // 片F3:粘贴可用态随剪贴板联动
+    void setWallpaperWithStyle(WallpaperStyle style);   // 片F4:显示帧→壁纸
     // 片F2b:复制/移动执行体。菜单槽弹目录框后转调;Q_INVOKABLE 供测试经
     // moc 反射直调(绕开原生目录选择对话框)。返回是否实际完成。
     Q_INVOKABLE bool copyCurrentTo(const QString& dirPath);
@@ -216,6 +218,7 @@ private:
     QAction*                                  m_copyImageAct  = nullptr;   // 片F3 编辑 ▸ 复制图像（有图时启用）
     QAction*                                  m_copyFileAct   = nullptr;   // 片F3 编辑 ▸ 复制文件（有图时启用）
     QAction*                                  m_pasteAct      = nullptr;   // 片F3 编辑 ▸ 粘贴（随剪贴板联动）
+    QMenu*                                    m_wallpaperMenu = nullptr;   // 片F4 File ▸ 设为壁纸（有图时启用）
     QAction*                                  m_undoAct       = nullptr;   // 片U1 编辑 ▸ 撤销
     QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
     std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)

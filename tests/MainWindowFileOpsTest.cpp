@@ -17,6 +17,7 @@
 #include <QFile>
 #include <QImage>
 #include <QInputDialog>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -153,6 +154,9 @@ private slots:
     void transferAutoRenamesWhenConfirmOff();
     void transferToCurrentDirRejected();
     void moveLockedSourceRollsBack();           // Codex 低级:回滚不留两处
+
+    // 片F4:设为壁纸菜单接线(不触发真实设置,系统调用留手测)
+    void wallpaperMenuEnablesWithDocument();
 };
 
 // F2 重命名成功路:currentPath 切到新路径,旧文件消失,导航 entries 含新名,
@@ -670,6 +674,36 @@ void MainWindowFileOpsTest::moveLockedSourceRollsBack() {
     QVERIFY(QFile::exists(src));                                        // 源仍在
     QVERIFY(dirB.entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty());   // 副本已回滚
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), src, 5000);     // 恢复显示
+}
+
+// 片F4:设为壁纸子菜单接线——无文档置灰,开图启用;三样式动作齐备。
+// 不触发动作本体:真实路径会改测试机桌面壁纸(注册表+SPI),纯逻辑已由
+// WallpaperSetterTest 覆盖,系统调用留手测矩阵。
+void MainWindowFileOpsTest::wallpaperMenuEnablesWithDocument() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* wallpaperMenu = window.findChild<QMenu*>(QStringLiteral("menuFileWallpaper"));
+    QVERIFY2(wallpaperMenu, "文件菜单缺少设为壁纸子菜单(menuFileWallpaper)");
+    QVERIFY(!wallpaperMenu->isEnabled());   // 未开文档:整组置灰
+
+    QVERIFY(findActionByName(window, QStringLiteral("actFileWallpaperFill")));
+    QVERIFY(findActionByName(window, QStringLiteral("actFileWallpaperCenter")));
+    QVERIFY(findActionByName(window, QStringLiteral("actFileWallpaperTile")));
+
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(wallpaperMenu->isEnabled(), 5000);
 }
 
 int main(int argc, char** argv) {

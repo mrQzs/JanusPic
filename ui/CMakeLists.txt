@@ -11,6 +11,8 @@ set(_sources
     src/AerialOverlay.h
     src/EditUndoStack.cpp
     src/EditUndoStack.h
+    src/WallpaperSetter.cpp
+    src/WallpaperSetter.h
     src/JanusStatusBar.cpp
     src/JanusStatusBar.h
     src/SegmentedControl.cpp
@@ -107,6 +109,7 @@ janus_add_module(janus-ui
 target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
 
 # 无边框窗口:DWM 阴影/帧扩展(MainWindow::setupFramelessWindow / nativeEvent)。
+# user32:片F4 设为壁纸(WallpaperSetter::applySystem 的 SystemParametersInfoW)。
 if(WIN32)
-    target_link_libraries(janus-ui PRIVATE dwmapi)
+    target_link_libraries(janus-ui PRIVATE dwmapi user32)
 endif()

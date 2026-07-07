@@ -1,6 +1,7 @@
 #include "janus/ui/MainWindow.h"
 
 #include "EditUndoStack.h"
+#include "WallpaperSetter.h"
 #include "ImageView.h"
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
@@ -85,6 +86,7 @@
 #include <QTextEdit>        // 片F3a:抢键守卫覆盖多行文本控件
 #include <QPlainTextEdit>
 #include <QComboBox>
+#include <QScreen>       // 片F4:壁纸降采样按屏幕物理像素
 #include <QScrollBar>
 #include <QMovie>
 #include <QListView>
@@ -557,6 +559,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 auto* saveAct = menu.addAction(QStringLiteral("安全另存为..."));
                 saveAct->setEnabled(hasImage);
                 if (m_quickSaveMenu) menu.addMenu(m_quickSaveMenu);   // P10 快速另存为
+                if (m_wallpaperMenu) menu.addMenu(m_wallpaperMenu);   // 片F4 设为壁纸
                 menu.addSeparator();
                 auto* propAct = menu.addAction(QStringLiteral("属性..."));
                 propAct->setEnabled(hasImage);
@@ -966,6 +969,26 @@ void MainWindow::buildMenus() {
     m_printAct->setStatusTip(
         QStringLiteral("打印当前图片（适配页面，原生预览可选纸张/方向/边距/份数）"));
     connect(m_printAct, &QAction::triggered, this, &MainWindow::onPrint);
+
+    // 片F4(P31):设为壁纸三样式子菜单。显示帧(含已应用编辑)经降采样落
+    // AppData 固定路径后交系统渲染;样式由注册表键控制,应用侧不合成。
+    m_wallpaperMenu = m_fileMenu->addMenu(QStringLiteral("设为壁纸(&W)"));
+    m_wallpaperMenu->setObjectName(QStringLiteral("menuFileWallpaper"));
+    m_wallpaperMenu->menuAction()->setStatusTip(
+        QStringLiteral("把当前显示图像设为桌面壁纸（含已应用的编辑效果）"));
+    m_wallpaperMenu->setEnabled(false);
+    const struct { WallpaperStyle style; const char* objName; QString text; }
+        kWallpaperStyles[] = {
+            {WallpaperStyle::Fill,   "actFileWallpaperFill",   QStringLiteral("填充（推荐）")},
+            {WallpaperStyle::Center, "actFileWallpaperCenter", QStringLiteral("居中")},
+            {WallpaperStyle::Tile,   "actFileWallpaperTile",   QStringLiteral("平铺")},
+        };
+    for (const auto& s : kWallpaperStyles) {
+        QAction* act = m_wallpaperMenu->addAction(s.text);
+        act->setObjectName(QLatin1String(s.objName));
+        connect(act, &QAction::triggered, this,
+                [this, style = s.style]() { setWallpaperWithStyle(style); });
+    }
 
     // A5:删除当前图。回收站/永久按 ui/general/deleteMode,删除后跳最近邻。
     m_deleteAct = m_fileMenu->addAction(QStringLiteral("删除(&T)"));
@@ -2919,6 +2942,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_moveToAct)      m_moveToAct->setEnabled(true);
         if (m_copyImageAct)   m_copyImageAct->setEnabled(true);   // 片F3
         if (m_copyFileAct)    m_copyFileAct->setEnabled(true);
+        if (m_wallpaperMenu)  m_wallpaperMenu->setEnabled(true);  // 片F4
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -2961,6 +2985,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_moveToAct)     m_moveToAct->setEnabled(false);
         if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
         if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
+        if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);  // 片F4
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2997,6 +3022,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_moveToAct)     m_moveToAct->setEnabled(false);
         if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
         if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
+        if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);  // 片F4
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -3028,6 +3054,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_moveToAct)     m_moveToAct->setEnabled(false);
         if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
         if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
+        if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);  // 片F4
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);
@@ -3364,6 +3391,37 @@ void MainWindow::refreshPasteAction() {
     if (!m_pasteAct) return;
     const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
     m_pasteAct->setEnabled(mime && (mime->hasImage() || mime->hasUrls()));
+}
+
+// 片F4:设为壁纸执行体。显示帧(与复制/保存链路同源,含已应用编辑)→
+// 按窗口所在屏物理像素降采样并落 AppData 固定路径(系统设置后自行转码
+// 持久副本,固定名覆盖写不堆积)→注册表样式键 + SPI 广播。
+void MainWindow::setWallpaperWithStyle(WallpaperStyle style) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    QImage img = m_view ? m_view->currentSourceImage() : QImage();
+    if (img.isNull()) img = doc->currentImage();
+    if (img.isNull()) {
+        statusBar()->showMessage(QStringLiteral("当前没有可用图像"), 4000);
+        return;
+    }
+    const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen();
+    const QSize screenPx = scr ? scr->size() * scr->devicePixelRatio() : QSize();
+    const QString target =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/wallpaper/current.png");
+
+    QString err;
+    if (!WallpaperSetter::prepareImageFile(img, screenPx, target, &err)
+        || !WallpaperSetter::applySystem(target, style, &err)) {
+        QMessageBox::warning(this, QStringLiteral("设为壁纸失败"), err);
+        return;
+    }
+    static constexpr const char* kStyleNames[] = {"填充", "居中", "平铺"};
+    statusBar()->showMessage(
+        QStringLiteral("已设为桌面壁纸（%1）")
+            .arg(QString::fromUtf8(kStyleNames[static_cast<int>(style)])),
+        4000);
 }
 
 }  // namespace janus::ui

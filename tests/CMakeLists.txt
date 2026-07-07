@@ -280,6 +280,18 @@ target_link_libraries(tMainWindowFileOps PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowFileOps COMMAND tMainWindowFileOps)
 
+# 片F4(P31) 设为壁纸:纯逻辑(映射/降采样/落盘)单测。源文件直接编入
+# (先例 tImageHistogram:ui/src 私有类不导出);user32 供 applySystem 链接。
+add_executable(tWallpaperSetter WallpaperSetterTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/WallpaperSetter.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/WallpaperSetter.h)
+target_include_directories(tWallpaperSetter PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tWallpaperSetter PRIVATE Qt6::Gui Qt6::Test)
+if(WIN32)
+    target_link_libraries(tWallpaperSetter PRIVATE user32)
+endif()
+add_test(NAME WallpaperSetter COMMAND tWallpaperSetter)
+
 # 片F3(P30) 剪贴板互通:复制图像/文件 + 粘贴打开(位图落临时 PNG)。
 # plugin-sdk:测试经 ServiceLocator 取 IImageEditUiService 模拟编辑换帧。
 add_executable(tMainWindowClipboard MainWindowClipboardTest.cpp)
