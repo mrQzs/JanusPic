@@ -2374,13 +2374,19 @@ void MainWindow::onPrint() {
     // 用 orientedImage()：currentSourceImage() 未应用显示朝向（Codex review）。
     QImage shown = m_view ? m_view->orientedImage() : QImage();
     if (shown.isNull()) shown = doc->currentImage();
-    // F06 片1：注入上次记住的打印设置；打印/导出成功（Accepted）后存回。
+    // F06：优先级「上次值(print/last) > 设置页默认(print/default) > 出厂」。
+    // baseline 同时作为工作台「恢复默认」的回退基线（片2）。
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    PrintPreviewDialog::Options baseline =
+        cfg ? loadPrintOptions(*cfg, QStringLiteral("print/default/"))
+            : PrintPreviewDialog::Options{};
     PrintPreviewDialog::Options initial =
-        cfg ? loadPrintOptions(*cfg) : PrintPreviewDialog::Options{};
-    PrintPreviewDialog dlg(paths, std::max(0, currentIndex), shown, initial, this);
+        cfg ? loadPrintOptions(*cfg, QStringLiteral("print/last/"), baseline)
+            : baseline;
+    PrintPreviewDialog dlg(paths, std::max(0, currentIndex), shown,
+                           initial, baseline, this);
     if (dlg.exec() == QDialog::Accepted && cfg)
-        savePrintOptions(*cfg, dlg.options());
+        savePrintOptions(*cfg, dlg.options());   // 存回 print/last/
 }
 
 void MainWindow::onQuickSaveTo(const QString& suffix) {

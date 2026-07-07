@@ -1,4 +1,5 @@
 #include "SettingsDialog.h"
+#include "PrintOptionsStore.h"   // F06 片2：设置页默认值往返校验
 
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
@@ -8,6 +9,7 @@
 #include "janus/plugin/CommandRegistry.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QPushButton>
@@ -57,7 +59,7 @@ private slots:
 
     void hasFourBasePagesNoKeysWhenCommandAbsent() {
         SettingsDialog dlg(m_ctx);
-        QCOMPARE(dlg.pageCountForTest(), 4);     // 外观/性能/常规/文件关联
+        QCOMPARE(dlg.pageCountForTest(), 5);     // 外观/性能/常规/文件关联/打印
         QVERIFY(!dlg.hasKeysPageForTest());      // 未注册命令 → 无快捷键区
     }
     void keysPageAppearsWhenCommandRegistered() {
@@ -68,7 +70,48 @@ private slots:
         m_ctx->commands()->registerCommand(c);
         SettingsDialog dlg(m_ctx);
         QVERIFY(dlg.hasKeysPageForTest());
-        QCOMPARE(dlg.pageCountForTest(), 5);
+        QCOMPARE(dlg.pageCountForTest(), 6);     // +快捷键
+    }
+
+    void printPageWritesAndRestoresDefaults() {
+        SettingsDialog dlg(m_ctx);
+        auto* pp = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
+        QVERIFY(pp);
+        auto* paper  = pp->findChild<QComboBox*>(QStringLiteral("printDefaultPaper"));
+        auto* mT     = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginTop"));
+        auto* copies = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultCopies"));
+        QVERIFY(paper); QVERIFY(mT); QVERIFY(copies);
+
+        // 初值 = 出厂 Options{}：A4(索引 2) / 12mm / 1 份。
+        QCOMPARE(paper->currentIndex(), 2);
+        QCOMPARE(mT->value(), 12);
+        QCOMPARE(copies->value(), 1);
+
+        // 改动即时写入 print/default/*。
+        paper->setCurrentIndex(4);   // Letter
+        mT->setValue(20);
+        copies->setValue(3);
+        auto* cfg = m_ctx->config();
+        QCOMPARE(cfg->get(QStringLiteral("print/default/paperIndex")).toInt(), 4);
+        QCOMPARE(cfg->get(QStringLiteral("print/default/marginTop")).toDouble(), 20.0);
+        QCOMPARE(cfg->get(QStringLiteral("print/default/copies")).toInt(), 3);
+
+        // 经 loadPrintOptions 往返一致（= 工作台 baseline 注入路径）。
+        const auto def =
+            janus::ui::loadPrintOptions(*m_cfg, QStringLiteral("print/default/"));
+        QCOMPARE(def.paperIndex, 4);
+        QCOMPARE(def.marginTop, 20.0);
+        QCOMPARE(def.copies, 3);
+
+        // 恢复默认 → 打印默认值回出厂并同步 UI。
+        auto* restore =
+            dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"));
+        QVERIFY(restore);
+        restore->click();
+        QCOMPARE(paper->currentIndex(), 2);
+        QCOMPARE(copies->value(), 1);
+        QCOMPARE(cfg->get(QStringLiteral("print/default/copies")).toInt(), 1);
+        QCOMPARE(cfg->get(QStringLiteral("print/default/paperIndex")).toInt(), 2);
     }
 
     void performanceWritesMemoryConfig() {

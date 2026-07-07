@@ -126,8 +126,9 @@ PrintPreviewDialog::PrintPreviewDialog(const QStringList& paths,
                                        int currentIndex,
                                        const QImage& currentOverride,
                                        const Options& initial,
+                                       const Options& resetDefaults,
                                        QWidget* parent)
-    : QDialog(parent), m_paths(paths), m_opt(initial),
+    : QDialog(parent), m_paths(paths), m_opt(initial), m_defaults(resetDefaults),
       m_anchorIndex(std::clamp(currentIndex, 0,
                                std::max(0, int(paths.size()) - 1))),
       m_override(currentOverride),
@@ -479,6 +480,11 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
                           int(std::lround(m_opt.marginRight)));
     m_mB = makeMarginSpin(QStringLiteral("printMarginBottom"),
                           int(std::lround(m_opt.marginBottom)));
+    // 归一到控件整数粒度（与 applyOptions 一致；手改配置可能带小数）。
+    m_opt.marginTop = m_mT->value();
+    m_opt.marginLeft = m_mL->value();
+    m_opt.marginRight = m_mR->value();
+    m_opt.marginBottom = m_mB->value();
     m_marginLock = new QPushButton(QStringLiteral("联动"), panel);
     m_marginLock->setObjectName(QStringLiteral("printMarginLock"));
     m_marginLock->setCheckable(true);
@@ -630,34 +636,9 @@ QWidget* PrintPreviewDialog::buildFooter() {
     auto* resetBtn = new QPushButton(QStringLiteral("恢复默认"), bar);
     resetBtn->setObjectName(QStringLiteral("printResetDefaults"));
     resetBtn->setAutoDefault(false);
-    connect(resetBtn, &QPushButton::clicked, this, [this]() {
-        m_opt = Options{};
-        m_paperSel->setCurrentIndex(m_opt.paperIndex);
-        for (int k = 0; k < m_oriSeg.size(); ++k) m_oriSeg[k]->setChecked(k == 0);
-        m_borderless->setChecked(false);
-        for (int k = 0; k < m_laySeg.size(); ++k) m_laySeg[k]->setChecked(k == 0);
-        for (QPushButton* b : m_nupSeg) b->setChecked(b->text().toInt() == 4);
-        m_columns->setValue(5);
-        m_gap->setValue(3);
-        m_rotateToFit->setChecked(true);
-        for (int k = 0; k < m_scaleSeg.size(); ++k)
-            m_scaleSeg[k]->setChecked(k == 0);
-        m_custom->setValue(100);
-        m_centered->setChecked(true);
-        applyMarginPreset(12.0);
-        m_copies->setValue(1);
-        m_collate->setChecked(true);
-        m_reverse->setChecked(false);
-        for (int k = 0; k < m_colorSeg.size(); ++k)
-            m_colorSeg[k]->setChecked(k == 0);
-        for (int k = 0; k < m_sharpenSeg.size(); ++k)
-            m_sharpenSeg[k]->setChecked(k == 1);
-        m_markCrop->setChecked(false);
-        m_markName->setChecked(false);
-        m_markNum->setChecked(false);
-        m_page = 0;
-        refreshAll();
-    });
+    // F06 片2：恢复到 m_defaults（设置页「打印」默认值；无则出厂 Options{}）。
+    connect(resetBtn, &QPushButton::clicked, this,
+            [this]() { applyOptions(m_defaults); });
 
     auto* hint = new QLabel(
         QStringLiteral("预览与打印共用同一版式渲染 · 实际色彩以打印机为准"), bar);
@@ -931,6 +912,64 @@ void PrintPreviewDialog::applyMarginPreset(double mm) {
     m_syncingMargins = false;
     m_opt.marginTop = m_opt.marginLeft = m_opt.marginRight
         = m_opt.marginBottom = mm;
+    refreshAll();
+}
+
+// 把一整套选项灌入 m_opt 并同步所有控件（「恢复默认」复用；控件 setter 会
+// 触发各自 lambda 回写 m_opt 单字段，因 m_opt 已先置为 o，回写值一致）。
+void PrintPreviewDialog::applyOptions(const Options& src) {
+    Options o = src;
+    o.paperIndex = std::clamp(o.paperIndex, 0, int(papers().size()) - 1);
+    m_opt = o;
+
+    m_paperSel->setCurrentIndex(o.paperIndex);
+    for (int k = 0; k < m_oriSeg.size(); ++k)
+        m_oriSeg[k]->setChecked(k == (o.landscape ? 1 : 0));
+    m_borderless->setChecked(o.borderless);
+    const int layIdx = o.layout == LayoutMode::Single ? 0
+                     : o.layout == LayoutMode::NUp ? 1 : 2;
+    for (int k = 0; k < m_laySeg.size(); ++k)
+        m_laySeg[k]->setChecked(k == layIdx);
+    for (QPushButton* b : m_nupSeg)
+        b->setChecked(b->text().toInt() == o.nupCount);
+    m_columns->setValue(o.contactColumns);
+    m_gap->setValue(int(o.gapMm));
+    m_rotateToFit->setChecked(o.rotateToFit);
+    const int scaleIdx = o.scale == ScaleMode::Fit ? 0
+                       : o.scale == ScaleMode::Fill ? 1
+                       : o.scale == ScaleMode::Actual ? 2 : 3;
+    for (int k = 0; k < m_scaleSeg.size(); ++k)
+        m_scaleSeg[k]->setChecked(k == scaleIdx);
+    m_custom->setValue(int(o.customPercent));
+    m_centered->setChecked(o.centered);
+    // 边距：syncingMargins 包住四次 setValue，避免联动锁把不等值拉平；
+    // 锁初值按四边是否对称决定（与构造一致）。
+    m_syncingMargins = true;
+    m_mT->setValue(int(std::lround(o.marginTop)));
+    m_mL->setValue(int(std::lround(o.marginLeft)));
+    m_mR->setValue(int(std::lround(o.marginRight)));
+    m_mB->setValue(int(std::lround(o.marginBottom)));
+    m_syncingMargins = false;
+    // 归一到控件整数粒度，避免 m_opt 保留小数与 UI/渲染/options() 不一致
+    // （syncingMargins 期间 lambda 不回写，须显式同步；Codex 复核）。
+    m_opt.marginTop = m_mT->value();
+    m_opt.marginLeft = m_mL->value();
+    m_opt.marginRight = m_mR->value();
+    m_opt.marginBottom = m_mB->value();
+    m_marginLock->setChecked(o.marginTop == o.marginLeft
+                             && o.marginTop == o.marginRight
+                             && o.marginTop == o.marginBottom);
+    m_copies->setValue(o.copies);
+    m_collate->setChecked(o.collate);
+    m_reverse->setChecked(o.reverse);
+    for (int k = 0; k < m_colorSeg.size(); ++k)
+        m_colorSeg[k]->setChecked(k == (o.grayscale ? 1 : 0));
+    for (int k = 0; k < m_sharpenSeg.size(); ++k)
+        m_sharpenSeg[k]->setChecked(k == o.sharpen);
+    m_markCrop->setChecked(o.markCrop);
+    m_markName->setChecked(o.markName);
+    m_markNum->setChecked(o.markNum);
+    m_page = 0;
     refreshAll();
 }
 

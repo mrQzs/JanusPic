@@ -1467,6 +1467,8 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.h
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.cpp   # F06 片2：loadPrintOptions
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.h
 )
 target_include_directories(tSettingsDialog PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)

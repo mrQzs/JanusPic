@@ -37,6 +37,8 @@ private slots:
     void pdfExportWritesFile();
     void initialOptionsSeedControls();
     void asymmetricMarginsDisableLock();
+    void resetRestoresInjectedBaseline();
+    void nonIntegerMarginNormalized();
 };
 
 void PrintPreviewDialogTest::layoutModesDrivePageCountAndSummary() {
@@ -253,6 +255,61 @@ void PrintPreviewDialogTest::asymmetricMarginsDisableLock() {
     // 联动关闭：改上边距不影响下边距。
     mT->setValue(15);
     QCOMPARE(mB->value(), 40);
+}
+
+void PrintPreviewDialogTest::resetRestoresInjectedBaseline() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString one = writeImage(dir, QStringLiteral("a.png"), 400, 300);
+
+    // baseline（设置页默认）：Letter / 横向 / 5 份 / 边距 8。
+    PrintPreviewDialog::Options baseline;
+    baseline.paperIndex = 4;
+    baseline.landscape = true;
+    baseline.copies = 5;
+    baseline.marginTop = baseline.marginLeft =
+        baseline.marginRight = baseline.marginBottom = 8;
+    // initial（上次值）与 baseline 不同。
+    PrintPreviewDialog::Options initial;
+    initial.paperIndex = 2;   // A4
+    initial.copies = 1;
+
+    PrintPreviewDialog dlg({one}, 0, QImage(), initial, baseline);
+    auto* paper  = dlg.findChild<QComboBox*>(QStringLiteral("printPaperSel"));
+    auto* copies = dlg.findChild<QSpinBox*>(QStringLiteral("printCopies"));
+    auto* reset  = dlg.findChild<QPushButton*>(QStringLiteral("printResetDefaults"));
+    QVERIFY(paper); QVERIFY(copies); QVERIFY(reset);
+
+    // 初始反映 initial（上次值），非 baseline。
+    QCOMPARE(paper->currentIndex(), 2);
+    QCOMPARE(copies->value(), 1);
+
+    // 用户改动后点「恢复默认」→ 回到 baseline（设置页默认），而非出厂 Options{}。
+    copies->setValue(9);
+    reset->click();
+    QCOMPARE(paper->currentIndex(), 4);   // Letter（baseline）
+    QCOMPARE(copies->value(), 5);
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("printOri1"))->isChecked());
+    QCOMPARE(dlg.options().paperIndex, 4);
+    QCOMPARE(dlg.options().copies, 5);
+    QVERIFY(dlg.options().landscape);
+}
+
+void PrintPreviewDialogTest::nonIntegerMarginNormalized() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString one = writeImage(dir, QStringLiteral("a.png"), 400, 300);
+
+    // 手改配置可能带小数边距：控件四舍五入显示，m_opt 须归一到同一整数，
+    // 保证 options()/渲染与 UI 一致（Codex 复核）。
+    PrintPreviewDialog::Options seed;
+    seed.marginTop = seed.marginLeft = seed.marginRight = seed.marginBottom = 12.7;
+    PrintPreviewDialog dlg({one}, 0, QImage(), seed);
+    auto* mT = dlg.findChild<QSpinBox*>(QStringLiteral("printMarginTop"));
+    QVERIFY(mT);
+    QCOMPARE(mT->value(), 13);
+    QCOMPARE(dlg.options().marginTop, 13.0);
+    QCOMPARE(dlg.options().marginBottom, 13.0);
 }
 
 QTEST_MAIN(PrintPreviewDialogTest)

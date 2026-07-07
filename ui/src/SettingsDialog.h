@@ -6,6 +6,7 @@
 
 class QButtonGroup;
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QListWidget;
 class QRadioButton;
@@ -54,6 +55,7 @@ private:
     QWidget* buildPerformancePage();
     QWidget* buildGeneralPage();
     QWidget* buildFileAssocPage();   // P25 文件关联(HKCU 注册 + 系统设置引导)
+    QWidget* buildPrintPage();       // F06 片2 打印默认值(print/default/*)
     QWidget* buildKeysPage();        // 命令未注册返回 nullptr
     void     refreshAssocCount();
     void     restoreDefaults();
@@ -107,6 +109,14 @@ private:
     QSpinBox*     m_prefetch = nullptr;
     QVector<QToolButton*> m_assocTiles;
     QLabel*       m_assocCount = nullptr;
+
+    // 打印默认值页(F06 片2:print/default/*，工作台首次/恢复默认的基线)
+    QComboBox* m_printPaper       = nullptr;
+    QSpinBox*  m_printMarginTop    = nullptr;
+    QSpinBox*  m_printMarginBottom = nullptr;
+    QSpinBox*  m_printMarginLeft   = nullptr;
+    QSpinBox*  m_printMarginRight  = nullptr;
+    QSpinBox*  m_printCopies       = nullptr;
 };
 
 }  // namespace janus::ui

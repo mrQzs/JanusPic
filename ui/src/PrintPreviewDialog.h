@@ -58,10 +58,13 @@ public:
     // currentIndex：初始定位到该图所在页。
     // currentOverride：当前图的显示帧（含旋转/翻转/动画当前帧），非空时
     // 替代从文件重读，保证打印所见即所得；paths 为当前浏览清单（含过滤）。
-    // initial：初始打印选项（F06 片1：注入上次记住的设置 / 设置页默认）。
+    // initial：初始打印选项（F06 片1：注入上次记住的设置）。
+    // resetDefaults：「恢复默认」按钮回退到的基线（F06 片2：设置页默认值；
+    // 缺省为出厂 Options{}）。
     explicit PrintPreviewDialog(const QStringList& paths, int currentIndex = 0,
                                 const QImage& currentOverride = QImage(),
                                 const Options& initial = Options{},
+                                const Options& resetDefaults = Options{},
                                 QWidget* parent = nullptr);
 
     Options options() const { return m_opt; }
@@ -92,11 +95,13 @@ private:
     void refreshAll();                   // 摘要/页码/预览联动
     void goToPage(int page);
     void applyMarginPreset(double mm);
+    void applyOptions(const Options& o); // 把整套选项灌入 m_opt + 所有控件
     void doPrint();
     void onSavePdfClicked();
 
     QStringList m_paths;
     Options     m_opt;
+    Options     m_defaults;              // 「恢复默认」基线（设置页默认/出厂）
     int         m_page = 0;
     int         m_anchorIndex = 0;       // 版式切换时保持可见的图
     QImage      m_override;              // 当前图显示帧（可空）

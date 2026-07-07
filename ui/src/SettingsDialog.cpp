@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 
+#include "PrintOptionsStore.h"   // F06 片2：打印默认值读写（print/default/*）
 #include "UpdateChecker.h"
 
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
@@ -12,6 +13,7 @@
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QButtonGroup>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -63,6 +65,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     addPage(QStringLiteral("性能与缓存"), buildPerformancePage());
     addPage(QStringLiteral("常规"), buildGeneralPage());
     addPage(QStringLiteral("文件关联"), buildFileAssocPage());
+    addPage(QStringLiteral("打印"), buildPrintPage());
     if (QWidget* keys = buildKeysPage()) { m_hasKeysPage = true; addPage(QStringLiteral("快捷键"), keys); }
     if (m_nav->count() > 0) m_nav->setCurrentRow(0);
 
@@ -932,6 +935,103 @@ void SettingsDialog::setViewerState(int size, bool hud, bool strip) {
     m_hudDefault->setChecked(hud);
     m_thumbStrip->setChecked(strip);
 }
+QWidget* SettingsDialog::buildPrintPage() {
+    auto* page = new QWidget(this);
+    page->setObjectName(QStringLiteral("printPage"));
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+
+    // 读当前设置页默认值（缺键回退出厂 Options{}，含钳制）。
+    const PrintPreviewDialog::Options def =
+        cfg ? loadPrintOptions(*cfg, QStringLiteral("print/default/"))
+            : PrintPreviewDialog::Options{};
+
+    // 纸张下拉：名称须与 PrintPreviewDialog::papers() 同步，数量 = kPaperCount。
+    static const QStringList kPaperNames{
+        QStringLiteral("A2"), QStringLiteral("A3"), QStringLiteral("A4"),
+        QStringLiteral("A5"), QStringLiteral("Letter"), QStringLiteral("Legal"),
+        QStringLiteral("4×6″"), QStringLiteral("5×7″")};
+    Q_ASSERT(kPaperNames.size() == PrintPreviewDialog::kPaperCount);
+    m_printPaper = new QComboBox(page);
+    m_printPaper->setObjectName(QStringLiteral("printDefaultPaper"));
+    m_printPaper->addItems(kPaperNames);
+    {
+        QSignalBlocker b(m_printPaper);
+        m_printPaper->setCurrentIndex(
+            qBound(0, def.paperIndex, PrintPreviewDialog::kPaperCount - 1));
+    }
+    connect(m_printPaper, &QComboBox::currentIndexChanged, page, [this](int i) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("print/default/paperIndex"), i);
+    });
+
+    // 页边距四向（mm，0–60，存 double 与序列化一致）。
+    const auto makeMarginSpin = [this, page](const QString& objName, int initial,
+                                             const QString& key) {
+        auto* spin = new QSpinBox(page);
+        spin->setObjectName(objName);
+        spin->setRange(0, 60);
+        spin->setSuffix(QStringLiteral(" mm"));
+        { QSignalBlocker b(spin); spin->setValue(qBound(0, initial, 60)); }
+        connect(spin, qOverload<int>(&QSpinBox::valueChanged), page,
+                [this, key](int v) {
+            if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+                c->set(key, double(v));
+        });
+        return spin;
+    };
+    m_printMarginTop = makeMarginSpin(QStringLiteral("printDefaultMarginTop"),
+        qRound(def.marginTop), QStringLiteral("print/default/marginTop"));
+    m_printMarginBottom = makeMarginSpin(QStringLiteral("printDefaultMarginBottom"),
+        qRound(def.marginBottom), QStringLiteral("print/default/marginBottom"));
+    m_printMarginLeft = makeMarginSpin(QStringLiteral("printDefaultMarginLeft"),
+        qRound(def.marginLeft), QStringLiteral("print/default/marginLeft"));
+    m_printMarginRight = makeMarginSpin(QStringLiteral("printDefaultMarginRight"),
+        qRound(def.marginRight), QStringLiteral("print/default/marginRight"));
+
+    // 默认份数（1–99）。
+    m_printCopies = new QSpinBox(page);
+    m_printCopies->setObjectName(QStringLiteral("printDefaultCopies"));
+    m_printCopies->setRange(1, 99);
+    { QSignalBlocker b(m_printCopies); m_printCopies->setValue(qBound(1, def.copies, 99)); }
+    connect(m_printCopies, qOverload<int>(&QSpinBox::valueChanged), page, [this](int v) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("print/default/copies"), v);
+    });
+
+    auto* paperRow = new QHBoxLayout;
+    paperRow->addWidget(new QLabel(QStringLiteral("默认纸张"), page));
+    paperRow->addWidget(m_printPaper, 1);
+
+    auto* marginGrid = new QGridLayout;
+    marginGrid->addWidget(new QLabel(QStringLiteral("上"), page), 0, 0);
+    marginGrid->addWidget(m_printMarginTop, 0, 1);
+    marginGrid->addWidget(new QLabel(QStringLiteral("下"), page), 0, 2);
+    marginGrid->addWidget(m_printMarginBottom, 0, 3);
+    marginGrid->addWidget(new QLabel(QStringLiteral("左"), page), 1, 0);
+    marginGrid->addWidget(m_printMarginLeft, 1, 1);
+    marginGrid->addWidget(new QLabel(QStringLiteral("右"), page), 1, 2);
+    marginGrid->addWidget(m_printMarginRight, 1, 3);
+
+    auto* copiesRow = new QHBoxLayout;
+    copiesRow->addWidget(new QLabel(QStringLiteral("默认份数"), page));
+    copiesRow->addWidget(m_printCopies);
+    copiesRow->addStretch(1);
+
+    auto* lay = new QVBoxLayout(page);
+    lay->addLayout(paperRow);
+    lay->addSpacing(8);
+    lay->addWidget(new QLabel(QStringLiteral("默认页边距"), page));
+    lay->addLayout(marginGrid);
+    lay->addSpacing(8);
+    lay->addLayout(copiesRow);
+    lay->addSpacing(8);
+    lay->addWidget(new QLabel(
+        QStringLiteral("用于新打开的打印预览；「上次使用的设置」优先，"
+                       "打印预览里的「恢复默认」也回退到这里。"), page));
+    lay->addStretch(1);
+    return page;
+}
+
 void SettingsDialog::restoreDefaults() {
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
 
@@ -987,6 +1087,10 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
         cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
         cfg->set(QStringLiteral("update/checkOnLaunch"), false);
+        // F06 打印默认值 → 完整出厂 Options{}。写全量(23 字段)而非仅暴露的
+        // 纸张/边距/份数,避免 print/default/ 残留隐藏字段污染 baseline(Codex 复核)。
+        savePrintOptions(*cfg, PrintPreviewDialog::Options{},
+                         QStringLiteral("print/default/"));
     }
     if (m_fontScale) m_fontScale->setValue(100);   // 不阻塞:valueChanged 只刷新标签,写键在上面
     if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
@@ -1006,6 +1110,12 @@ void SettingsDialog::restoreDefaults() {
     if (m_deleteTrash)    { QSignalBlocker b(m_deleteTrash);    m_deleteTrash->setChecked(true); }
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
     if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
+    if (m_printPaper)        { QSignalBlocker b(m_printPaper);        m_printPaper->setCurrentIndex(2); }
+    if (m_printMarginTop)    { QSignalBlocker b(m_printMarginTop);    m_printMarginTop->setValue(12); }
+    if (m_printMarginBottom) { QSignalBlocker b(m_printMarginBottom); m_printMarginBottom->setValue(12); }
+    if (m_printMarginLeft)   { QSignalBlocker b(m_printMarginLeft);   m_printMarginLeft->setValue(12); }
+    if (m_printMarginRight)  { QSignalBlocker b(m_printMarginRight);  m_printMarginRight->setValue(12); }
+    if (m_printCopies)       { QSignalBlocker b(m_printCopies);       m_printCopies->setValue(1); }
     emit fontScalePercentChanged(100);
     emit statusBarVisibleChanged(true);
     emit prefetchNeighborsChanged(1);
