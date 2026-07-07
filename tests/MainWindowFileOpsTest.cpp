@@ -19,6 +19,7 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QStandardPaths>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStatusBar>
@@ -157,6 +158,9 @@ private slots:
 
     // 片F4:设为壁纸菜单接线(不触发真实设置,系统调用留手测)
     void wallpaperMenuEnablesWithDocument();
+    // 片F4a Codex 复核补充:dryRun 缝下验证取帧朝向与样式绑定
+    void wallpaperDryRunUsesOrientedFrame();
+    void wallpaperDryRunBindsEachStyle();
 };
 
 // F2 重命名成功路:currentPath 切到新路径,旧文件消失,导航 entries 含新名,
@@ -706,8 +710,99 @@ void MainWindowFileOpsTest::wallpaperMenuEnablesWithDocument() {
     QTRY_VERIFY_WITH_TIMEOUT(wallpaperMenu->isEnabled(), 5000);
 }
 
+namespace {
+
+// 片F4a:触发菜单文案匹配的动作(旋转/壁纸样式经文案定位,避免暴露私有)。
+QAction* actionByText(janus::ui::MainWindow& window, const QString& text) {
+    for (QAction* a : window.findChildren<QAction*>())
+        if (a->text() == text) return a;
+    return nullptr;
+}
+
+// 片F4a:读 AppData/wallpaper 下最新落盘产物尺寸(dryRun 也真实落盘)。
+QSize latestWallpaperSize() {
+    const QString dirPath =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/wallpaper");
+    QDir dir(dirPath);
+    const auto files = dir.entryList({QStringLiteral("wallpaper_*.png")},
+                                     QDir::Files, QDir::Time);
+    return files.isEmpty() ? QSize() : QImage(dir.absoluteFilePath(files.first())).size();
+}
+
+}  // namespace
+
+// 片F4a(Codex 中级修正回归):旋转后设壁纸取 orientedImage——160×120 图
+// 向右旋转 90° 后,落盘产物应为 120×160(旋转前会是 160×120,即用了未应用
+// 朝向的 currentSourceImage 的 bug 现场)。dryRun 缝跳过真实系统调用。
+void MainWindowFileOpsTest::wallpaperDryRunUsesOrientedFrame() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));   // 160×120
+
+    FakeConfig cfg;
+    cfg.values.insert(QStringLiteral("ui/wallpaper/dryRun"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    QAction* rotate = actionByText(window, QStringLiteral("向右旋转 90°"));
+    QVERIFY2(rotate, "缺少向右旋转动作");
+    rotate->trigger();
+
+    QAction* fill = findActionByName(window, QStringLiteral("actFileWallpaperFill"));
+    QVERIFY(fill);
+    QTRY_VERIFY_WITH_TIMEOUT(fill->isEnabled(), 5000);
+    fill->trigger();
+
+    QTRY_COMPARE_WITH_TIMEOUT(latestWallpaperSize(), QSize(120, 160), 5000);
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("填充")));
+}
+
+// 片F4a(Codex 低级修正):三样式动作各自绑定到对应 WallpaperStyle——
+// dryRun 触发后状态栏文案区分填充/居中/平铺,防日后调数组顺序静默接错。
+void MainWindowFileOpsTest::wallpaperDryRunBindsEachStyle() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    cfg.values.insert(QStringLiteral("ui/wallpaper/dryRun"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    const struct { const char* obj; QString word; } cases[] = {
+        {"actFileWallpaperFill",   QStringLiteral("填充")},
+        {"actFileWallpaperCenter", QStringLiteral("居中")},
+        {"actFileWallpaperTile",   QStringLiteral("平铺")},
+    };
+    for (const auto& c : cases) {
+        QAction* act = findActionByName(window, QString::fromLatin1(c.obj));
+        QVERIFY2(act, c.obj);
+        QTRY_VERIFY_WITH_TIMEOUT(act->isEnabled(), 5000);
+        act->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            window.statusBar()->currentMessage().contains(c.word), 5000);
+    }
+}
+
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    // 片F4a:隔离 AppDataLocation 到测试目录,壁纸产物不落用户真实数据目录。
+    QStandardPaths::setTestModeEnabled(true);
     MainWindowFileOpsTest tc;
     return QTest::qExec(&tc, argc, argv);
 }

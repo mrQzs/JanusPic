@@ -1,10 +1,14 @@
-// 片F4(P31):设为桌面壁纸——纯逻辑(映射/降采样/落盘)与系统副作用
-// (注册表 + SPI 广播)分层,前者由 WallpaperSetterTest 覆盖。
+// 片F4(P31)/片F4a(Codex 复核修正):设为桌面壁纸——纯逻辑(映射/降采样/
+// alpha 合成/落盘/命名清理)与系统副作用(注册表 + SPI 广播)分层,前者由
+// WallpaperSetterTest 覆盖。
 #include "WallpaperSetter.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QPainter>
 #include <QSettings>
+
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #  ifndef NOMINMAX
@@ -40,6 +44,7 @@ void WallpaperSetter::styleRegistryValues(WallpaperStyle style,
 }
 
 bool WallpaperSetter::prepareImageFile(const QImage& src, const QSize& screenPx,
+                                       WallpaperStyle style,
                                        const QString& targetPath, QString* err) {
     if (src.isNull()) {
         if (err) *err = QStringLiteral("当前没有可用图像");
@@ -51,22 +56,57 @@ bool WallpaperSetter::prepareImageFile(const QImage& src, const QSize& screenPx,
         return false;
     }
     QImage out = src;
-    if (screenPx.isValid() && !screenPx.isEmpty()) {
-        const int maxW = screenPx.width() * 2;
-        const int maxH = screenPx.height() * 2;
-        if (out.width() > maxW || out.height() > maxH)
-            out = out.scaled(maxW, maxH, Qt::KeepAspectRatio,
-                             Qt::SmoothTransformation);
+    // 片F4a:仅 Fill 降采样,且按 cover 语义——缩放后任何一边都不低于屏幕
+    // (系统填充无需再放大),上限 2×cover 给多屏/HiDPI 留余量。Center/Tile
+    // 的原尺寸即语义,不动。
+    if (style == WallpaperStyle::Fill && screenPx.isValid() && !screenPx.isEmpty()) {
+        const double coverScale =
+            std::max(double(screenPx.width()) / out.width(),
+                     double(screenPx.height()) / out.height());
+        const double maxScale = 2.0 * coverScale;   // 允许保留到 2×cover
+        if (maxScale < 1.0)
+            out = out.scaled(std::max(1, int(std::lround(out.width() * maxScale))),
+                             std::max(1, int(std::lround(out.height() * maxScale))),
+                             Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
-    // 系统转码器按 8-bit 读取最稳;16-bit(A1 管线)在此收口降位深。
-    if (out.depth() > 32)
-        out = out.convertToFormat(out.hasAlphaChannel() ? QImage::Format_ARGB32
-                                                        : QImage::Format_RGB32);
+    // 片F4a:桌面壁纸无透明合成语义,带 alpha 的帧预合成到黑底(与系统
+    // 转码器的默认表现一致且跨版本可预期)。
+    if (out.hasAlphaChannel()) {
+        QImage flat(out.size(), QImage::Format_RGB32);
+        flat.fill(Qt::black);
+        QPainter p(&flat);
+        p.drawImage(0, 0, out);
+        p.end();
+        out = flat;
+    } else if (out.depth() > 32) {
+        out = out.convertToFormat(QImage::Format_RGB32);   // 16-bit 收口
+    }
     if (!out.save(targetPath, "PNG")) {
         if (err) *err = QStringLiteral("无法写入壁纸文件: %1").arg(targetPath);
         return false;
     }
     return true;
+}
+
+QString WallpaperSetter::uniqueTargetPath(const QString& dirPath, const QDateTime& now) {
+    const QDir dir(dirPath);
+    const QString stamp = now.toString(QStringLiteral("yyyyMMdd_hhmmsszzz"));
+    QString path = dir.absoluteFilePath(QStringLiteral("wallpaper_%1.png").arg(stamp));
+    for (int n = 2; QFile::exists(path); ++n)
+        path = dir.absoluteFilePath(QStringLiteral("wallpaper_%1_%2.png").arg(stamp).arg(n));
+    return path;
+}
+
+void WallpaperSetter::cleanupOldWallpapers(const QString& dirPath,
+                                           const QString& keepPath) {
+    QDir dir(dirPath);
+    const QString keepName = QFileInfo(keepPath).fileName();
+    const QStringList old = dir.entryList({QStringLiteral("wallpaper_*.png")},
+                                          QDir::Files);
+    for (const QString& name : old) {
+        if (name == keepName) continue;
+        QFile::remove(dir.absoluteFilePath(name));   // 失败忽略:下轮再清
+    }
 }
 
 bool WallpaperSetter::applySystem(const QString& absPath, WallpaperStyle style,
@@ -84,14 +124,24 @@ bool WallpaperSetter::applySystem(const QString& absPath, WallpaperStyle style,
     desktop.setValue(QStringLiteral("WallpaperStyle"), styleValue);
     desktop.setValue(QStringLiteral("TileWallpaper"), tileValue);
     desktop.sync();
+    // 片F4a(Codex 中级修正):注册表写失败即止——继续广播会以旧样式渲染
+    // 新图,用户看到的与所选样式不符且无从解释。
+    if (desktop.status() != QSettings::NoError) {
+        if (err) *err = QStringLiteral("无法写入壁纸样式注册表(HKCU\\Control Panel\\Desktop)");
+        return false;
+    }
 
     const QString native = QDir::toNativeSeparators(QFileInfo(absPath).absoluteFilePath());
     const bool ok = SystemParametersInfoW(
         SPI_SETDESKWALLPAPER, 0,
         const_cast<wchar_t*>(reinterpret_cast<const wchar_t*>(native.utf16())),
         SPIF_UPDATEINIFILE | SPIF_SENDWININICHANGE) != 0;
-    if (!ok && err)
-        *err = QStringLiteral("系统拒绝设置壁纸(SystemParametersInfo 失败)");
+    if (!ok && err) {
+        // 片F4a(Codex 低级修正):携带 Win32 错误码,便于区分策略禁用/
+        // 路径不可读/系统拒绝。
+        *err = QStringLiteral("系统拒绝设置壁纸(SystemParametersInfo 失败,"
+                              "错误码 %1)").arg(GetLastError());
+    }
     return ok;
 #else
     Q_UNUSED(absPath);

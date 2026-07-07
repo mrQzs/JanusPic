@@ -3299,8 +3299,10 @@ void MainWindow::onCopyImage() {
     if (copyFromFocusedEditorIfSelected()) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    // 与保存链路同源:优先 ImageView 当前帧(含已应用编辑/动画实际帧)。
-    QImage img = m_view ? m_view->currentSourceImage() : QImage();
+    // 片F4a(Codex 连带修正):复制取 orientedImage——旋转/翻转后的所见帧。
+    // currentSourceImage 未应用显示朝向,复制会得到未旋转图(与打印路径
+    // 同款教训);编辑帧与动画当前帧语义不变。
+    QImage img = m_view ? m_view->orientedImage() : QImage();
     if (img.isNull()) img = doc->currentImage();
     if (img.isNull()) {
         statusBar()->showMessage(QStringLiteral("当前没有可复制的图像"), 4000);
@@ -3393,30 +3395,44 @@ void MainWindow::refreshPasteAction() {
     m_pasteAct->setEnabled(mime && (mime->hasImage() || mime->hasUrls()));
 }
 
-// 片F4:设为壁纸执行体。显示帧(与复制/保存链路同源,含已应用编辑)→
-// 按窗口所在屏物理像素降采样并落 AppData 固定路径(系统设置后自行转码
-// 持久副本,固定名覆盖写不堆积)→注册表样式键 + SPI 广播。
+// 片F4:设为壁纸执行体。取 orientedImage(旋转/翻转/编辑后的所见帧,
+// 片F4a Codex 中级修正:currentSourceImage 未应用显示朝向,打印路径同款
+// 教训)→按窗口所在屏物理像素降采样→落 AppData 时间戳唯一名(旧壁纸源
+// 可能仍被系统引用,不就地覆盖)→注册表样式键 + SPI 广播→成功后清旧产物。
+// ui/wallpaper/dryRun(测试缝,不进设置 UI):跳过真实系统调用,其余路径
+// 原样执行,供自动化验证取帧/落盘/样式绑定而不改测试机桌面。
 void MainWindow::setWallpaperWithStyle(WallpaperStyle style) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    QImage img = m_view ? m_view->currentSourceImage() : QImage();
+    QImage img = m_view ? m_view->orientedImage() : QImage();
     if (img.isNull()) img = doc->currentImage();
     if (img.isNull()) {
         statusBar()->showMessage(QStringLiteral("当前没有可用图像"), 4000);
         return;
     }
+    const QString baseDir =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (baseDir.isEmpty()) {   // 片F4a(Codex 低级修正):异常环境显式报错
+        QMessageBox::warning(this, QStringLiteral("设为壁纸失败"),
+                             QStringLiteral("无法定位应用数据目录"));
+        return;
+    }
     const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen();
     const QSize screenPx = scr ? scr->size() * scr->devicePixelRatio() : QSize();
-    const QString target =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + QStringLiteral("/wallpaper/current.png");
+    const QString wallpaperDir = baseDir + QStringLiteral("/wallpaper");
+    const QString target = WallpaperSetter::uniqueTargetPath(
+        wallpaperDir, QDateTime::currentDateTime());
+    const bool dryRun =
+        m_ctx->config() && m_ctx->config()
+            ->get(QStringLiteral("ui/wallpaper/dryRun"), false).toBool();
 
     QString err;
-    if (!WallpaperSetter::prepareImageFile(img, screenPx, target, &err)
-        || !WallpaperSetter::applySystem(target, style, &err)) {
+    if (!WallpaperSetter::prepareImageFile(img, screenPx, style, target, &err)
+        || (!dryRun && !WallpaperSetter::applySystem(target, style, &err))) {
         QMessageBox::warning(this, QStringLiteral("设为壁纸失败"), err);
         return;
     }
+    WallpaperSetter::cleanupOldWallpapers(wallpaperDir, target);
     static constexpr const char* kStyleNames[] = {"填充", "居中", "平铺"};
     statusBar()->showMessage(
         QStringLiteral("已设为桌面壁纸（%1）")
