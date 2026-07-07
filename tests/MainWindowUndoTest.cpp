@@ -270,6 +270,46 @@ private slots:
         QVERIFY(!ba->isEnabled());                       // 跨图对比失效
         QVERIFY(!ba->isChecked());                       // 自动退出对比态
     }
+
+    // 片F6b:开对比 → 悬浮控制条现身;关对比 → 隐。经 objectName 观察(不依赖导出符号)。
+    void beforeAfterTogglesCompareBar() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        Env e;
+        QVERIFY(makeEnv(e, writeImage(dir, QStringLiteral("a.png"), Qt::blue)));
+        QVERIFY(waitPixel(e, Qt::blue));
+        auto* ba  = e.window->findChild<QAction*>(QStringLiteral("actBeforeAfter"));
+        auto* bar = e.window->findChild<QWidget*>(QStringLiteral("compareBar"));
+        QVERIFY(ba && bar);
+        QVERIFY(bar->isHidden());                        // 未对比:控制条隐
+        QVERIFY(e.window->findChild<QWidget*>(QStringLiteral("cmpBarStyle")));   // 段选就位
+
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        ba->trigger();                                   // 开对比
+        QVERIFY(!bar->isHidden());                       // 控制条现身
+        ba->trigger();                                   // 关对比
+        QVERIFY(bar->isHidden());                        // 控制条隐去
+    }
+
+    // Codex 复核中 1 回归:开对比后关文档,控制条必须隐去(clearImage 静默关对比时若
+    // 不发 compareChanged,控制条会残留在欢迎页)。
+    void closingDocumentHidesCompareBar() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        Env e;
+        QVERIFY(makeEnv(e, writeImage(dir, QStringLiteral("a.png"), Qt::blue)));
+        QVERIFY(waitPixel(e, Qt::blue));
+        auto* ba  = e.window->findChild<QAction*>(QStringLiteral("actBeforeAfter"));
+        auto* bar = e.window->findChild<QWidget*>(QStringLiteral("compareBar"));
+        QVERIFY(ba && bar);
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        ba->trigger();
+        QVERIFY(!bar->isHidden());                       // 对比中:控制条在
+
+        e.ctx->document()->close();                      // 关文档(事件 queued)
+        QVERIFY(waitUndoDisabled(e));                    // 泵到关态落地
+        QVERIFY(bar->isHidden());                        // 控制条随之隐去
+    }
 };
 
 QTEST_MAIN(MainWindowUndoTest)

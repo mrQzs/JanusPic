@@ -140,3 +140,43 @@ void refreshBeforeAfterAction();             // 可用/勾选态联动（并入 
 - **歧义**：①before 源空间保留、显示按当前朝向缓存对齐；②异尺寸左上对齐、轻微错位可接受；
   ③抓手近旁抓取、远离仍平移；④离屏不测真实拖拽，靠 `splitPercentForX` 纯函数 + 状态/不崩冒烟。
 - **风险**：`\` 裸键快捷键——沿用既有裸键（方向键/F2/Delete）+ 片F3a 抢键守卫，文本控件不误触。
+
+---
+
+## 片F6：完整 P24（方向 + 淡入淡出 + 悬浮控制条）
+
+承接片F5（竖直分屏对比），补齐 P24 剩余能力。已与用户确认：做**水平滑块 + 淡入淡出**，
+控制面用**悬浮控制条**；「任意两张图」判定为对比选片窗 A·B 滑块已覆盖，看图态不重复。
+
+### 片F6a：ImageView 方向 + 淡入淡出（后端）
+
+- `CompareController.h`：新增 inline `splitYForCanvas`/`splitPercentForY`（x 轴对偶，横向滑块）。
+- `ImageView`：
+  - `enum class CompareStyle { Split, Fade }`、`enum class CompareAxis { Vertical, Horizontal }`；
+    `setCompareStyle/Axis/Fade` + getters；`m_compareFade` 默认 50；`compareChanged()` 信号。
+  - `drawForeground`：Split 按方向裁一侧（竖→左半、横→上半）；Fade 用 `setOpacity(fade/100)`
+    整幅叠 before。视口层分界线/圆抓手（握柄线沿拖动方向）/「原图·结果」角标按方向摆位。
+  - 拖动：Split 时按 `compareAxis` 取轴（竖 x、横 y）改 split；Fade 无画布拖动。
+  - `compareSeam()`/`comparePointerPos()` 方向感知。
+- 测试（`tImageViewCompare` +6）：默认样式/轴/fade；fade 钳位；水平分区像素归属；
+  Fade 混合中心色（fade=100≈原图、0≈结果、50≈混合）；三样式×轴绘制冒烟；`compareChanged` 计次。
+
+### 片F6b：悬浮控制条 CompareBar（UI）
+
+- 新 `CompareBar`（仿 `FullScreenBar` 骨架）：viewport 子控件，贴下缘居中，surface 面板自绘 +
+  阴影；内容 `SegmentedControl`[分屏|淡入淡出] · [竖|横]（仅分屏） · `QSlider` 不透明度（仅淡入淡出）。
+  变更发 `styleChanged/axisChanged/fadeChanged`；`syncFrom()` 用 `QSignalBlocker` 防回环回写；
+  `setTheme()`（palette 兜底）；`applyStyleVisibility` 按样式显隐方向段/滑杆并 relayout。
+- `MainWindow`：`m_compareBar` 挂 viewport；信号→`setCompareStyle/Axis/Fade`；
+  `ImageView::compareChanged`→`refreshCompareBar`（syncFrom + 显隐 + relayout + raise）；
+  `retintCompareBar`（SurfaceRaised/Hairline 令牌 + changeEvent）；eventFilter viewport Resize→relayout。
+- 测试：`tCompareBar`（新，6 例：控件齐全/默认/样式切换显隐/信号/`syncFrom` 防回环/贴底居中）；
+  `tMainWindowUndo` +1（开/关对比→控制条显隐，经 objectName `compareBar` 观察）。
+
+### 片F6 文件清单
+
+**修改**：`CompareController.h`、`ImageView.{h,cpp}`、`MainWindow.{h,cpp}`、
+`ui/CMakeLists.txt`、`tests/CMakeLists.txt`、`ImageViewCompareTest.cpp`、`MainWindowUndoTest.cpp`。
+**新增**：`ui/src/CompareBar.{h,cpp}`、`tests/CompareBarTest.cpp`。
+
+（deferred 保留：任意两张图 → 复用对比选片窗 A·B 模式。）

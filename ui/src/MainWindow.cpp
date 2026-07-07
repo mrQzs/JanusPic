@@ -32,6 +32,7 @@
 #include "CommandPalette.h"
 #include "FloatToolbar.h"
 #include "FullScreenBar.h"
+#include "CompareBar.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
 #include "CompareWindow.h"
@@ -489,6 +490,24 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         cfg->set(QStringLiteral("ui/floatToolbar/relY"), rel.y());
     });
     retintFloatToolbar();
+
+    // 片F6b:前后对比悬浮控制条(挂画布视口;对比激活时贴下缘居中显示)。
+    // 变更发信号→转调 ImageView setter;ImageView::compareChanged→refreshCompareBar 回写同步。
+    m_compareBar = new CompareBar(m_view->viewport());
+    m_compareBar->hide();
+    connect(m_compareBar, &CompareBar::styleChanged, this, [this](int i) {
+        if (m_view) m_view->setCompareStyle(i == 0 ? ImageView::CompareStyle::Split
+                                                   : ImageView::CompareStyle::Fade);
+    });
+    connect(m_compareBar, &CompareBar::axisChanged, this, [this](int i) {
+        if (m_view) m_view->setCompareAxis(i == 0 ? ImageView::CompareAxis::Vertical
+                                                  : ImageView::CompareAxis::Horizontal);
+    });
+    connect(m_compareBar, &CompareBar::fadeChanged, this, [this](int v) {
+        if (m_view) m_view->setCompareFade(v);
+    });
+    connect(m_view, &ImageView::compareChanged, this, &MainWindow::refreshCompareBar);
+    retintCompareBar();
 
     // 看图态状态覆盖层（欢迎/加载/错误），覆盖画布视口。
     m_stateView = new StateView(m_ctx, m_view->viewport());
@@ -1298,15 +1317,46 @@ void MainWindow::refreshFloatToolbar() {
     if (on) m_floatBar->raise();
 }
 
+// 片F6b:对比激活时显控制条并把控件同步到 ImageView 当前样式/方向/不透明度(防回环);
+// 退出对比即隐。经 ImageView::compareChanged 驱动(开关/拖动/样式/方向/不透明度变更)。
+void MainWindow::refreshCompareBar() {
+    if (!m_compareBar || !m_view) return;
+    // 全屏时让位 fs-bar(二者皆贴下缘居中,互斥);对比仍在画布上渲染,仅控制条隐。
+    const bool on = m_view->compareActive() && !isFullScreen();
+    if (on) {
+        m_compareBar->syncFrom(
+            m_view->compareStyle() == ImageView::CompareStyle::Split ? 0 : 1,
+            m_view->compareAxis()  == ImageView::CompareAxis::Vertical ? 0 : 1,
+            m_view->compareFade());
+        m_compareBar->relayout();
+    }
+    m_compareBar->setVisible(on);
+    if (on) m_compareBar->raise();
+}
+
+void MainWindow::retintCompareBar() {
+    if (!m_compareBar) return;
+    using janus::plugin::ThemeToken;
+    janus::plugin::IThemeService* ts =
+        (m_ctx && m_ctx->services())
+            ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    if (ts) m_compareBar->setTheme(ts->color(ThemeToken::SurfaceRaised),
+                                   ts->color(ThemeToken::Hairline));
+    else    m_compareBar->setTheme(palette().color(QPalette::Base),
+                                   palette().color(QPalette::Mid));
+}
+
 void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange) {
         retintQuickBar();        // 主题切换重渲图标(随 TextMuted 令牌)
         retintFloatToolbar();    // 悬浮工具栏随主题令牌换肤
+        retintCompareBar();      // 片F6b:对比控制条面板随主题换肤
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
         refreshFloatToolbar();   // 系统级全屏还原(非 F11 路径)也保持显隐一致
+        refreshCompareBar();     // 片F6b:同上,系统级全屏切换保持控制条显隐一致
     }
 }
 
@@ -1804,6 +1854,7 @@ void MainWindow::onActionFullScreen() {
             m_fsBar->hide();
         }
         refreshFloatToolbar();   // 退出全屏:按条件恢复窗口悬浮工具栏
+        refreshCompareBar();     // 片F6b:退出全屏,对比激活则恢复控制条
     } else {
         menuBar()->hide();
         statusBar()->hide();
@@ -1812,6 +1863,7 @@ void MainWindow::onActionFullScreen() {
         if (m_thumbDock) m_thumbDock->hide();
         showFullScreen();
         refreshFloatToolbar();   // 进入全屏:窗口悬浮工具栏让位 fs-bar(互斥)
+        refreshCompareBar();     // 片F6b:进入全屏,对比控制条让位 fs-bar(互斥)
         if (m_fsBar) {
             // 快速连按 F11 的重入:先停上一轮在途动画(其 finished 卸旧 effect),
             // 再起新一轮,避免旧收尾把新 effect 拔掉造成淡入突变。
@@ -3281,6 +3333,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_floatBar && m_floatBar->isVisible() && watched == m_view->viewport()
         && event->type() == QEvent::Resize)
         m_floatBar->relayout();   // 画布尺寸变化按比例位置重排
+    if (m_compareBar && m_compareBar->isVisible() && watched == m_view->viewport()
+        && event->type() == QEvent::Resize)
+        m_compareBar->relayout();   // 片F6b:对比控制条随画布尺寸变化贴底居中
     return QMainWindow::eventFilter(watched, event);
 }
 

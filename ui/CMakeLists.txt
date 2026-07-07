@@ -40,6 +40,8 @@ set(_sources
     src/CompareController.h
     src/CompareWindow.cpp
     src/CompareWindow.h
+    src/CompareBar.cpp
+    src/CompareBar.h
     src/CullStore.cpp
     src/CullStore.h
     src/CullActions.cpp

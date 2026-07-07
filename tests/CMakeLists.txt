@@ -1511,6 +1511,21 @@ add_test(NAME SegmentedControl COMMAND tSegmentedControl)
 set_tests_properties(SegmentedControl PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片F6b 前后对比悬浮控制条:直接编译源 + SegmentedControl,驱动 API/信号断言控件齐全/
+# 默认/样式切换显隐/防回环/贴底居中(offscreen)。
+add_executable(tCompareBar
+    CompareBarTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CompareBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.h
+)
+target_include_directories(tCompareBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tCompareBar PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME CompareBar COMMAND tCompareBar)
+set_tests_properties(CompareBar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 定制状态栏控件:直接编译源文件,驱动 API 断言读出格式与色板自适应(offscreen)。
 add_executable(tJanusStatusBar
     JanusStatusBarTest.cpp

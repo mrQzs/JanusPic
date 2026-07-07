@@ -8,7 +8,11 @@
 
 #include <QImage>
 #include <QPixmap>
+#include <QSignalSpy>
 #include <QtTest/QtTest>
+
+using CompareStyle = janus::ui::ImageView::CompareStyle;
+using CompareAxis  = janus::ui::ImageView::CompareAxis;
 
 using janus::ui::ImageView;
 
@@ -180,6 +184,124 @@ private slots:
         view.setImage(solid(200, 150, Qt::green));   // 模拟应用编辑换 after
         QVERIFY(view.compareActive());
         QVERIFY(view.compareEnabled());
+    }
+
+    // ---- 片F6a:方向(竖/横)+ 淡入淡出 ----
+
+    void styleAxisFadeDefaults() {
+        ImageView view;
+        QVERIFY(view.compareStyle() == CompareStyle::Split);
+        QVERIFY(view.compareAxis()  == CompareAxis::Vertical);
+        QCOMPARE(view.compareFade(), 50);
+    }
+
+    void fadeClamps() {
+        ImageView view;
+        view.setCompareFade(-5);
+        QCOMPARE(view.compareFade(), 0);
+        view.setCompareFade(150);
+        QCOMPARE(view.compareFade(), 100);
+        view.setCompareFade(30);
+        QCOMPARE(view.compareFade(), 30);
+    }
+
+    void horizontalSplitPartitions() {
+        // 水平分界:split% 沿 y。split=100 分界在最下→原图铺满→中心为红(before);
+        // split=0 分界在最上→原图隐→中心为蓝(after)。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setCompareBefore(solid(200, 150, Qt::red));
+        view.setCompareEnabled(true);
+        view.setCompareAxis(CompareAxis::Horizontal);
+        view.actualSize();
+        QVERIFY(view.compareActive());
+        const QPoint c = view.viewport()->rect().center();
+
+        view.setCompareSplit(100);
+        QVERIFY2(nearColor(view.viewport()->grab().toImage().pixelColor(c), Qt::red),
+                 "水平 split=100 中心应为原图(红)");
+        view.setCompareSplit(0);
+        QVERIFY2(nearColor(view.viewport()->grab().toImage().pixelColor(c), Qt::blue),
+                 "水平 split=0 中心应为结果(蓝)");
+    }
+
+    void fadeBlendsCenter() {
+        // 淡入淡出:before 按不透明度整幅混合。fade=100 中心≈红、fade=0≈蓝、fade=50≈红蓝各半。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setCompareBefore(solid(200, 150, Qt::red));
+        view.setCompareEnabled(true);
+        view.setCompareStyle(CompareStyle::Fade);
+        view.actualSize();
+        QVERIFY(view.compareActive());
+        const QPoint c = view.viewport()->rect().center();
+
+        view.setCompareFade(100);
+        QColor full = view.viewport()->grab().toImage().pixelColor(c);
+        QVERIFY2(full.red() > 200 && full.blue() < 60, qPrintable(full.name()));   // ≈红
+
+        view.setCompareFade(0);
+        QColor none = view.viewport()->grab().toImage().pixelColor(c);
+        QVERIFY2(none.blue() > 200 && none.red() < 60, qPrintable(none.name()));   // ≈蓝
+
+        view.setCompareFade(50);
+        QColor half = view.viewport()->grab().toImage().pixelColor(c);
+        QVERIFY2(half.red() > 80 && half.red() < 180 && half.blue() > 80 && half.blue() < 180,
+                 qPrintable(half.name()));                                          // 红蓝混合
+    }
+
+    void paintSmokeAllStylesAxes() {
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setCompareBefore(solid(200, 150, Qt::red));
+        view.setCompareEnabled(true);
+        // Split 竖 / Split 横 / Fade,各若干参数值绘一遍不崩。
+        for (auto axis : {CompareAxis::Vertical, CompareAxis::Horizontal}) {
+            view.setCompareStyle(CompareStyle::Split);
+            view.setCompareAxis(axis);
+            for (int pct : {0, 50, 100}) {
+                view.setCompareSplit(pct);
+                QVERIFY(!view.viewport()->grab().isNull());
+            }
+        }
+        view.setCompareStyle(CompareStyle::Fade);
+        for (int f : {0, 50, 100}) {
+            view.setCompareFade(f);
+            QVERIFY(!view.viewport()->grab().isNull());
+        }
+    }
+
+    void clearImageEmitsCompareChangedWhenActive() {
+        // Codex 复核中 1:关文档(clearImage)静默关对比时必须发 compareChanged,
+        // 否则宿主控制条(仅靠该信号驱动显隐)残留在欢迎/错误页。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setCompareBefore(solid(200, 150, Qt::red));
+        view.setCompareEnabled(true);
+        QVERIFY(view.compareActive());
+        QSignalSpy spy(&view, &ImageView::compareChanged);
+        view.clearImage();
+        QVERIFY(!view.compareActive());
+        QCOMPARE(spy.count(), 1);          // 关态已通知
+    }
+
+    void compareChangedSignalFires() {
+        // 悬浮控制条靠 compareChanged 同步:开关/拖动/样式/方向/不透明度变更各发一次。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setCompareBefore(solid(200, 150, Qt::red));
+        QSignalSpy spy(&view, &ImageView::compareChanged);
+        view.setCompareEnabled(true);            QCOMPARE(spy.count(), 1);
+        view.setCompareSplit(20);                QCOMPARE(spy.count(), 2);
+        view.setCompareStyle(CompareStyle::Fade); QCOMPARE(spy.count(), 3);
+        view.setCompareFade(30);                 QCOMPARE(spy.count(), 4);
+        view.setCompareAxis(CompareAxis::Horizontal); QCOMPARE(spy.count(), 5);
+        view.setCompareSplit(20);                QCOMPARE(spy.count(), 5);   // 同值不发
     }
 };
 

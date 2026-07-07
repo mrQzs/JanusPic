@@ -67,5 +67,13 @@ inline int splitPercentForX(const QRect& canvas, int x) {
     if (canvas.width() <= 0) return 0;
     return std::clamp(int((x - canvas.left()) * 100 / canvas.width()), 0, 100);
 }
+// 片F6a:水平分界的 y 轴对偶(横向滑块)。与 x 轴同构,只换 top/height。
+inline int splitYForCanvas(const QRect& canvas, int splitPercent) {
+    return canvas.top() + canvas.height() * std::clamp(splitPercent, 0, 100) / 100;
+}
+inline int splitPercentForY(const QRect& canvas, int y) {
+    if (canvas.height() <= 0) return 0;
+    return std::clamp(int((y - canvas.top()) * 100 / canvas.height()), 0, 100);
+}
 
 }  // namespace janus::ui

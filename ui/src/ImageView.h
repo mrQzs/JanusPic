@@ -107,6 +107,18 @@ public:
     void setCompareSplit(int percent);                   // 钳 [0,100]，默认 50
     int  compareSplit()   const noexcept { return m_compareSplit; }
 
+    // 片F6a:对比样式与分界方向 + 淡入淡出。
+    // Split=硬分界(拖动分界揭示)；Fade=整幅按不透明度混合 before/after。
+    // 方向仅 Split 有效：Vertical=竖直分界(左原图/右结果)、Horizontal=水平分界(上原图/下结果)。
+    enum class CompareStyle { Split, Fade };
+    enum class CompareAxis  { Vertical, Horizontal };
+    void setCompareStyle(CompareStyle s);
+    CompareStyle compareStyle() const noexcept { return m_compareStyle; }
+    void setCompareAxis(CompareAxis a);
+    CompareAxis  compareAxis()  const noexcept { return m_compareAxis; }
+    void setCompareFade(int percent);                    // before 不透明度 [0,100]，默认 50
+    int  compareFade()  const noexcept { return m_compareFade; }
+
 public slots:
     void fitToWindow();   // 模式 -> Fit
     void actualSize();    // 模式 -> Actual（1:1）
@@ -131,6 +143,8 @@ public slots:
 
 signals:
     void zoomChanged(qreal factor);
+    // 片F6b:对比态/参数变化（开关、拖动改 split、样式/方向/不透明度切换）→ 悬浮控制条同步。
+    void compareChanged();
     // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）
     // viewPos:产生事件的视口坐标(取色浮层定位用;旧双参槽仍可连接)。
     void colorHovered(QColor color, QPoint imagePos, QPoint viewPos = QPoint());
@@ -189,7 +203,8 @@ private:
     QRect cropBandRect(const QPoint& pos) const;       // 视口坐标圈选框（含比例锁定）
     QRect bandToSourceRect(const QRect& band) const;   // 视口框 → 源图像素矩形（钳制）
     void  rebuildCompareBefore();                      // 片F5:before 源 → 降8 + 当前朝向显示缓存
-    int   compareSeamX() const;                        // 片F5:分界线视口 x（split% × 视口宽）
+    int   compareSeam() const;                         // 片F5/F6a:分界线视口坐标(竖→x、横→y)
+    int   comparePointerPos(const QPoint& p) const;    // 片F6a:指针在分界轴上的坐标(竖→x、横→y)
 
     janus::plugin::IThemeService* m_theme  = nullptr;   // 不拥有；主题取色源
     QGraphicsScene*      m_scene           = nullptr;
@@ -226,6 +241,9 @@ private:
     bool                 m_compareEnabled   = false;
     int                  m_compareSplit     = 50;   // 分界线位置百分比 [0,100]
     bool                 m_draggingCompare  = false;
+    CompareStyle         m_compareStyle     = CompareStyle::Split;      // 片F6a
+    CompareAxis          m_compareAxis      = CompareAxis::Vertical;    // 片F6a 分界方向
+    int                  m_compareFade      = 50;   // 片F6a 淡入淡出:before 不透明度 [0,100]
 
     static constexpr qreal kMin  = 0.02;
     static constexpr qreal kMax  = 64.0;

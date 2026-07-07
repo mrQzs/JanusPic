@@ -37,6 +37,7 @@ class CommandPalette;
 class StateView;
 class FullScreenBar;
 class FloatToolbar;
+class CompareBar;
 class SlideshowWindow;
 class CompareWindow;
 class PluginHubWindow;
@@ -130,6 +131,8 @@ private:
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
     void retintFloatToolbar();        // 按当前主题令牌给悬浮工具栏喂色
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏
+    void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
+    void refreshCompareBar();         // 片F6b:对比激活时显控制条并同步控件(compareChanged 驱动)
     void setupFramelessWindow();      // 无边框 + DWM 阴影(Windows)
     bool isInTitleBar(const QPoint& globalLogical) const;   // NC 命中:是否标题栏可拖区
     void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
@@ -233,6 +236,7 @@ private:
     FullScreenBar*                            m_fsBar         = nullptr;   // 全屏悬浮控制条(仅全屏可见)
     bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
     FloatToolbar*                             m_floatBar      = nullptr;   // 窗口悬浮工具栏(有图且非全屏)
+    CompareBar*                               m_compareBar    = nullptr;   // 片F6b 前后对比悬浮控制条(对比激活时)
     QAction*                                  m_floatBarAct   = nullptr;   // 视图菜单开关(持久化)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
