@@ -536,6 +536,14 @@ target_link_libraries(tColorAdjustPluginUi PRIVATE
 add_dependencies(tColorAdjustPluginUi color-adjust)
 add_test(NAME ColorAdjustPluginUi COMMAND tColorAdjustPluginUi)
 
+# 片G2(F05/P29) 调色板插件端到端:装载真实插件 DLL,提取主色 + 复制 + 导出色卡入口。
+add_executable(tPalettePluginUi PalettePluginUiTest.cpp)
+target_link_libraries(tPalettePluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tPalettePluginUi palette)
+add_test(NAME PalettePluginUi COMMAND tPalettePluginUi)
+
 # P13 切片 3：HistogramWidget 显示控件（in-process 编译，含 moc）。
 add_executable(tHistogramWidget
     HistogramWidgetTest.cpp
@@ -848,6 +856,26 @@ if(JANUS_HAS_OPENCV)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
 else()
     set_tests_properties(AutoEnhanceEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
+# 片G2(F05/P29) PaletteEngine:主色提取(kmeans/直方图降级)+ 色卡渲染,插件私有,直接编译源。
+add_executable(tPaletteEngine
+    PaletteEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/palette/src/PaletteEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/palette/src/PaletteEngine.h
+)
+target_include_directories(tPaletteEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/palette/src)
+target_link_libraries(tPaletteEngine PRIVATE Qt6::Gui Qt6::Test)
+if(JANUS_HAS_OPENCV)
+    target_link_libraries(tPaletteEngine PRIVATE janus::opencv)   # Debug 自动禁用→直方图降级
+endif()
+add_test(NAME PaletteEngine COMMAND tPaletteEngine)
+if(JANUS_HAS_OPENCV)
+    set_tests_properties(PaletteEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+else()
+    set_tests_properties(PaletteEngine PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
@@ -1232,7 +1260,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。
