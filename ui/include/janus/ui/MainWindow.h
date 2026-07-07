@@ -92,6 +92,9 @@ private slots:
     void onRenameCurrent();     // 片F2a：F2 重命名当前文件，校验后无缝切新路径
     void onCopyToFolder();      // 片F2b：复制当前图到所选文件夹（留在原图）
     void onMoveToFolder();      // 片F2b：移动当前图到所选文件夹（切最近邻续看）
+    void onCopyImage();         // 片F3：Ctrl+C 复制当前显示图（含已应用编辑）
+    void onCopyFile();          // 片F3：Ctrl+Shift+C 复制当前文件 URL
+    void onPasteClipboard();    // 片F3：Ctrl+V 粘贴打开（位图/文件/目录）
     void onFindToggle();        // Ctrl+F：显示/聚焦文件名搜索栏
     void onFindTextChanged();   // 实时过滤
     void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
@@ -137,6 +140,10 @@ private:
     void startSlideshow(const QStringList& paths, int startIndex);
     void openPath(const QString& path);   // setCurrent + openCurrent
     void openCurrent();                   // open navigator()->currentPath()
+    // 片F3:拖放/粘贴共用落地入口——目录建浏览上下文开首图,文件直开。
+    void openIncomingTarget(const QString& localPath);
+    bool pasteImageData(const QImage& image);   // 片F3:剪贴板位图→临时PNG→openPath
+    void refreshPasteAction();                  // 片F3:粘贴可用态随剪贴板联动
     // 片F2b:复制/移动执行体。菜单槽弹目录框后转调;Q_INVOKABLE 供测试经
     // moc 反射直调(绕开原生目录选择对话框)。返回是否实际完成。
     Q_INVOKABLE bool copyCurrentTo(const QString& dirPath);
@@ -206,6 +213,9 @@ private:
     QAction*                                  m_renameAct     = nullptr;   // 片F2a File ▸ 重命名（有图时启用）
     QAction*                                  m_copyToAct     = nullptr;   // 片F2b File ▸ 复制到文件夹
     QAction*                                  m_moveToAct     = nullptr;   // 片F2b File ▸ 移动到文件夹
+    QAction*                                  m_copyImageAct  = nullptr;   // 片F3 编辑 ▸ 复制图像（有图时启用）
+    QAction*                                  m_copyFileAct   = nullptr;   // 片F3 编辑 ▸ 复制文件（有图时启用）
+    QAction*                                  m_pasteAct      = nullptr;   // 片F3 编辑 ▸ 粘贴（随剪贴板联动）
     QAction*                                  m_undoAct       = nullptr;   // 片U1 编辑 ▸ 撤销
     QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
     std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)

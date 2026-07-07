@@ -280,6 +280,14 @@ target_link_libraries(tMainWindowFileOps PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowFileOps COMMAND tMainWindowFileOps)
 
+# 片F3(P30) 剪贴板互通:复制图像/文件 + 粘贴打开(位图落临时 PNG)。
+# plugin-sdk:测试经 ServiceLocator 取 IImageEditUiService 模拟编辑换帧。
+add_executable(tMainWindowClipboard MainWindowClipboardTest.cpp)
+target_link_libraries(tMainWindowClipboard PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowClipboard COMMAND tMainWindowClipboard)
+
 # B2 跨层放映通道:slideshow.requested 事件 → MainWindow 起放映窗。
 add_executable(tSlideshowRequestE2E SlideshowRequestE2ETest.cpp)
 target_link_libraries(tSlideshowRequestE2E PRIVATE

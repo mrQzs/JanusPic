@@ -102,6 +102,8 @@
 #include <QPushButton>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QDateTime>   // 片F3:粘贴落盘文件名时间戳
+#include <QUrl>
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QSignalBlocker>
@@ -802,6 +804,35 @@ void MainWindow::buildMenus() {
     m_redoAct->setShortcut(QKeySequence::Redo);   // Windows: Ctrl+Y
     m_redoAct->setEnabled(false);
     connect(m_redoAct, &QAction::triggered, this, &MainWindow::onEditRedo);
+
+    // 片F3(P30):剪贴板互通。复制走显示帧(含已应用编辑,与保存链路同源),
+    // 粘贴支持位图(截图)与文件/目录 URL;位图落临时 PNG 走常规打开。
+    m_editMenu->addSeparator();
+    m_copyImageAct = m_editMenu->addAction(QStringLiteral("复制图像(&C)"));
+    m_copyImageAct->setObjectName(QStringLiteral("actEditCopyImage"));
+    m_copyImageAct->setShortcut(QKeySequence::Copy);   // Windows: Ctrl+C
+    m_copyImageAct->setEnabled(false);
+    m_copyImageAct->setStatusTip(
+        QStringLiteral("把当前显示图像复制到剪贴板（含已应用的编辑效果）"));
+    connect(m_copyImageAct, &QAction::triggered, this, &MainWindow::onCopyImage);
+
+    m_copyFileAct = m_editMenu->addAction(QStringLiteral("复制文件(&F)"));
+    m_copyFileAct->setObjectName(QStringLiteral("actEditCopyFile"));
+    m_copyFileAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    m_copyFileAct->setEnabled(false);
+    m_copyFileAct->setStatusTip(
+        QStringLiteral("把当前图片文件复制到剪贴板（粘贴到资源管理器/聊天工具即为文件）"));
+    connect(m_copyFileAct, &QAction::triggered, this, &MainWindow::onCopyFile);
+
+    m_pasteAct = m_editMenu->addAction(QStringLiteral("粘贴(&P)"));
+    m_pasteAct->setObjectName(QStringLiteral("actEditPaste"));
+    m_pasteAct->setShortcut(QKeySequence::Paste);   // Windows: Ctrl+V
+    m_pasteAct->setStatusTip(QStringLiteral("打开剪贴板中的图像（截图）或文件/文件夹"));
+    connect(m_pasteAct, &QAction::triggered, this, &MainWindow::onPasteClipboard);
+    // 可用态随剪贴板内容联动(本进程与外部进程的变更都经 dataChanged 到达)。
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged,
+            this, &MainWindow::refreshPasteAction);
+    refreshPasteAction();
 
     m_anchorMenus.insert(QStringLiteral("main_menu/file"),    m_fileMenu);
     m_anchorMenus.insert(QStringLiteral("main_menu/edit"),    m_editMenu);
@@ -2884,6 +2915,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_renameAct)      m_renameAct->setEnabled(true);
         if (m_copyToAct)      m_copyToAct->setEnabled(true);
         if (m_moveToAct)      m_moveToAct->setEnabled(true);
+        if (m_copyImageAct)   m_copyImageAct->setEnabled(true);   // 片F3
+        if (m_copyFileAct)    m_copyFileAct->setEnabled(true);
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -2924,6 +2957,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);
         if (m_moveToAct)     m_moveToAct->setEnabled(false);
+        if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
+        if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2958,6 +2993,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);
         if (m_moveToAct)     m_moveToAct->setEnabled(false);
+        if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
+        if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2987,6 +3024,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);
         if (m_moveToAct)     m_moveToAct->setEnabled(false);
+        if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
+        if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);
@@ -3172,21 +3211,149 @@ void MainWindow::dropEvent(QDropEvent* e) {
     const auto urls = e->mimeData()->urls();
     if (urls.isEmpty()) return;
     const QString local = urls.first().toLocalFile();
-    if (local.isEmpty()) return;
-    if (QFileInfo(local).isDir()) {
+    if (!local.isEmpty()) openIncomingTarget(local);
+}
+
+// 片F3:拖放与粘贴共用的落地入口——目录建浏览上下文开首图,文件直开
+// (原 dropEvent 主体原样抽出,行为不变)。
+void MainWindow::openIncomingTarget(const QString& localPath) {
+    if (localPath.isEmpty()) return;
+    if (QFileInfo(localPath).isDir()) {
         auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
-        if (nav && nav->setCurrent(local)) {
+        if (nav && nav->setCurrent(localPath)) {
             openCurrent();
         } else {
             // 与菜单入口一致：关旧文档（closed 事件清视图/标题），
             // 再切空文件夹整页态。
             if (m_ctx && m_ctx->document()) m_ctx->document()->close();
             clearThumbnails();
-            if (m_stateView) m_stateView->showEmptyFolder(local);
+            if (m_stateView) m_stateView->showEmptyFolder(localPath);
         }
     } else {
-        openPath(local);
+        openPath(localPath);
     }
+}
+
+// 片F3:复制当前显示图。焦点在行编辑器(查找栏等)且有选中文本时让位给
+// 文本复制——菜单快捷键(WindowShortcut)优先级高于控件按键处理,不让位
+// 会把文本框里选中文字的 Ctrl+C 抢成「复制图像」;无选中则复制图像(复制
+// 空文本无意义,且避免焦点恰在步进器内嵌编辑框时静默吞掉动作)。
+void MainWindow::onCopyImage() {
+    if (auto* le = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+        le && le->hasSelectedText()) {
+        le->copy();
+        return;
+    }
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    // 与保存链路同源:优先 ImageView 当前帧(含已应用编辑/动画实际帧)。
+    QImage img = m_view ? m_view->currentSourceImage() : QImage();
+    if (img.isNull()) img = doc->currentImage();
+    if (img.isNull()) {
+        statusBar()->showMessage(QStringLiteral("当前没有可复制的图像"), 4000);
+        return;
+    }
+    // 8-bit 化:接收方(聊天/办公软件)普遍按 DIB 读取,16-bit 帧直接上
+    // 剪贴板会被部分应用拒读;有 alpha 保 ARGB32,否则 RGB32。
+    img = img.convertToFormat(img.hasAlphaChannel() ? QImage::Format_ARGB32
+                                                    : QImage::Format_RGB32);
+    QGuiApplication::clipboard()->setImage(img);
+    statusBar()->showMessage(
+        QStringLiteral("已复制图像 %1×%2").arg(img.width()).arg(img.height()), 4000);
+}
+
+// 片F3:复制当前文件 URL(资源管理器粘贴为文件,聊天工具粘贴为附件)。
+// 携带的是盘上原文件——未另存的编辑效果不在其中,文案以「文件」明示语义。
+void MainWindow::onCopyFile() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    const QString path = doc->currentPath();
+    if (path.isEmpty() || !QFile::exists(path)) {
+        statusBar()->showMessage(QStringLiteral("原文件已不存在，无法复制文件"), 4000);
+        return;
+    }
+    auto* mime = new QMimeData;   // 所有权移交剪贴板
+    mime->setUrls({QUrl::fromLocalFile(path)});
+    mime->setText(path);          // 顺带纯文本路径:贴到文本框即为路径
+    QGuiApplication::clipboard()->setMimeData(mime);
+    statusBar()->showMessage(
+        QStringLiteral("已复制文件：%1").arg(QFileInfo(path).fileName()), 4000);
+}
+
+// 片F3:粘贴打开。本地文件/目录 URL 优先(语义最完整),其次位图(截图);
+// 焦点在行编辑器且剪贴板带文本时让位给文本粘贴(同 onCopyImage 的抢键
+// 理由;纯位图对文本框无意义,不让位——注:剪贴板完全不可粘贴时本动作
+// 已置灰,快捷键自然落回控件默认处理,无需在此兜底)。
+void MainWindow::onPasteClipboard() {
+    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    if (auto* le = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+        le && mime && mime->hasText()) {
+        le->paste();
+        return;
+    }
+    if (mime) {
+        if (mime->hasUrls()) {
+            const auto urls = mime->urls();
+            for (const QUrl& url : urls) {
+                const QString local = url.toLocalFile();
+                if (!local.isEmpty() && QFileInfo::exists(local)) {
+                    openIncomingTarget(local);
+                    return;
+                }
+            }
+        }
+        if (mime->hasImage()) {
+            const QImage img = qvariant_cast<QImage>(mime->imageData());
+            if (!img.isNull() && pasteImageData(img)) return;
+        }
+    }
+    statusBar()->showMessage(QStringLiteral("剪贴板中没有可打开的图像或文件"), 4000);
+}
+
+// 片F3:剪贴板位图(截图)落成临时 PNG 再走常规打开——文档会话基于文件,
+// 落盘后另存/撤销/翻页(同目录即粘贴历史)全链路自然可用。目录固定在系统
+// 临时区子目录,随系统清理,不污染用户图片库。
+bool MainWindow::pasteImageData(const QImage& image) {
+    QDir dir(QDir::tempPath() + QStringLiteral("/JanusPic/pasted"));
+    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
+        QMessageBox::warning(this, QStringLiteral("粘贴失败"),
+                             QStringLiteral("无法创建临时目录: %1").arg(dir.absolutePath()));
+        return false;
+    }
+    const QString stamp =
+        QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss"));
+    QString path = dir.absoluteFilePath(QStringLiteral("粘贴_%1.png").arg(stamp));
+    for (int n = 2; QFile::exists(path); ++n)   // 同秒多次粘贴:追加序号
+        path = dir.absoluteFilePath(QStringLiteral("粘贴_%1_%2.png").arg(stamp).arg(n));
+    if (!image.save(path, "PNG")) {
+        QMessageBox::warning(this, QStringLiteral("粘贴失败"),
+                             QStringLiteral("无法写入临时文件: %1").arg(path));
+        return false;
+    }
+    openPath(path);
+    return true;
+}
+
+// 片F3:粘贴可用态跟随剪贴板。只探 formats 与小体积 urls 列表,不取位图
+// 数据,避免大剪贴板内容在每次 dataChanged 时的读取开销。
+void MainWindow::refreshPasteAction() {
+    if (!m_pasteAct) return;
+    bool pastable = false;
+    if (const QMimeData* mime = QGuiApplication::clipboard()->mimeData()) {
+        if (mime->hasImage()) {
+            pastable = true;
+        } else if (mime->hasUrls()) {
+            const auto urls = mime->urls();
+            for (const QUrl& url : urls) {
+                const QString local = url.toLocalFile();
+                if (!local.isEmpty() && QFileInfo::exists(local)) {
+                    pastable = true;
+                    break;
+                }
+            }
+        }
+    }
+    m_pasteAct->setEnabled(pastable);
 }
 
 }  // namespace janus::ui
