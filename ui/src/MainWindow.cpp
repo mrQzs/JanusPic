@@ -2362,15 +2362,58 @@ void MainWindow::onRenameCurrent() {
             QStringLiteral("文件名不能包含以下字符：\\ / : * ? \" < > |"));
         return;
     }
+    // Codex 中级项:Windows 结尾点会被系统静默剥离(名不符),保留设备名
+    // (CON/PRN/AUX/NUL/COM1-9/LPT1-9,带任意扩展名同病)会一路走到
+    // close+rename 才泛化失败——都在关文档前预检拒绝。
+    if (newName.endsWith(QLatin1Char('.'))) {
+        QMessageBox::warning(this, QStringLiteral("重命名"),
+            QStringLiteral("文件名不能以点结尾。"));
+        return;
+    }
+    static const QRegularExpression kReservedNames(
+        QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\.|$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (kReservedNames.match(newName).hasMatch()) {
+        QMessageBox::warning(this, QStringLiteral("重命名"),
+            QStringLiteral("「%1」是 Windows 保留设备名，不能用作文件名。").arg(newName));
+        return;
+    }
+    // Codex 中级项:更改扩展名后看图窗可能无法再打开(导航按扩展过滤),
+    // 对齐主流看图器弹确认,默认「否」。
+    if (QFileInfo(newName).suffix().toLower() != fi.suffix().toLower()) {
+        QMessageBox extBox(QMessageBox::Question, QStringLiteral("更改扩展名"),
+            QStringLiteral("把扩展名从「.%1」改为「.%2」后，文件可能无法在看图窗打开。\n确定更改吗？")
+                .arg(fi.suffix(), QFileInfo(newName).suffix()),
+            QMessageBox::Yes | QMessageBox::No, this);
+        extBox.setObjectName(QStringLiteral("renameExtChangeBox"));
+        extBox.setDefaultButton(QMessageBox::No);
+        if (extBox.exec() != QMessageBox::Yes) return;
+    }
     const QString newPath = fi.absolutePath() + QLatin1Char('/') + newName;
-    // 仅大小写变化在 Windows 上仍是同一文件,放行(QFileInfo::exists 对其恒真,
-    // 不能当冲突);其余同名一律拒绝,不提供覆盖。
+    // 仅大小写变化在 Windows 常规卷上仍是同一文件,放行(QFileInfo::exists 对
+    // 其恒真,不能当冲突);其余同名一律拒绝,不提供覆盖。
     const bool caseOnly =
         QString::compare(newName, fi.fileName(), Qt::CaseInsensitive) == 0;
     if (!caseOnly && QFileInfo::exists(newPath)) {
         QMessageBox::warning(this, QStringLiteral("重命名"),
             QStringLiteral("「%1」已存在，不会覆盖，请换一个名字。").arg(newName));
         return;
+    }
+    // Codex 中级项:目录开了 per-directory 大小写敏感(WSL 场景)时,仅大小写
+    // 不同的两个文件可并存。用目录实名列表精确判定:存在「不敏感同名但实名
+    // 不是源自己」的文件即冲突。(不用 canonicalFilePath——Windows 上它保留
+    // 查询串的文件名大小写,无法区分自身与并存文件。)
+    if (caseOnly) {
+        const QStringList names = QDir(fi.absolutePath())
+            .entryList(QDir::Files | QDir::Hidden | QDir::System);
+        for (const QString& n : names) {
+            if (QString::compare(n, newName, Qt::CaseInsensitive) == 0
+                && n != fi.fileName()) {
+                QMessageBox::warning(this, QStringLiteral("重命名"),
+                    QStringLiteral("「%1」已存在，不会覆盖，请换一个名字。").arg(newName));
+                return;
+            }
+        }
     }
 
     // P13d:把当前视图状态先记到新路径键下(记忆迁移;开关关闭时为 no-op)。
@@ -2428,8 +2471,10 @@ void MainWindow::onMoveToFolder() {
     if (!dir.isEmpty()) moveCurrentTo(dir);
 }
 
-// 片F2b:目标目录守卫——不存在或就是源所在目录(Windows 大小写不敏感)
-// 时提示并拒绝,复制/移动共用。
+// 片F2b:目标目录守卫——不存在或就是源所在目录时提示并拒绝,复制/移动
+// 共用。Codex 中级修正:用 canonicalFilePath 比较真实目录(解析符号链接/
+// junction/短路径别名),canonical 失败保守拒绝;目标为源的子目录是合法
+// 场景(移动到子相册),不禁。
 bool MainWindow::guardTransferDir(const QString& dirPath, const QFileInfo& srcInfo,
                                   const QString& opTitle) {
     if (dirPath.isEmpty() || !QDir(dirPath).exists()) {
@@ -2437,9 +2482,10 @@ bool MainWindow::guardTransferDir(const QString& dirPath, const QFileInfo& srcIn
             QStringLiteral("目标文件夹不存在：%1").arg(QDir::toNativeSeparators(dirPath)));
         return false;
     }
-    if (QString::compare(QDir(dirPath).absolutePath(),
-                         QDir(srcInfo.absolutePath()).absolutePath(),
-                         Qt::CaseInsensitive) == 0) {
+    const QString dstCanon    = QFileInfo(dirPath).canonicalFilePath();
+    const QString srcDirCanon = QFileInfo(srcInfo.absolutePath()).canonicalFilePath();
+    if (dstCanon.isEmpty() || srcDirCanon.isEmpty()
+        || QString::compare(dstCanon, srcDirCanon, Qt::CaseInsensitive) == 0) {
         QMessageBox::warning(this, opTitle,
             QStringLiteral("目标就是当前图片所在的文件夹。"));
         return false;
@@ -2447,13 +2493,33 @@ bool MainWindow::guardTransferDir(const QString& dirPath, const QFileInfo& srcIn
     return true;
 }
 
+namespace {
+
+// 片F2b(Codex 高危修正):覆盖前把旧目标让位为同目录临时备份,返回备份
+// 路径,失败空串。新内容写成后调用方删备份;写失败则还原,旧目标全程不丢。
+// 备份名带非图片后缀,不会被目录导航/缩略图收录。
+QString backupAside(const QString& target) {
+    const QFileInfo ti(target);
+    QString bak;
+    for (int n = 0; ; ++n) {
+        bak = ti.absolutePath() + QStringLiteral("/.") + ti.fileName()
+              + QStringLiteral(".janus-bak") + (n ? QString::number(n) : QString{});
+        if (!QFileInfo::exists(bak)) break;
+    }
+    return QFile::rename(target, bak) ? bak : QString{};
+}
+
+}  // namespace
+
 // 片F2b:同名冲突解析,复用 P10/A5 语义。无冲突直接返回目标;有冲突且
-// confirmOverwrite 开(默认)→ 三选:覆盖(先移走旧目标,删不掉即中止,
-// 不做半套覆盖)/保留两者(QuickSaver 让位命名)/取消;开关关 → 自动让位,
-// 维持「永不覆盖」契约。看图窗打开的文件必有注册后缀,resolveOutputPath
-// 的 baseName+"."+suffix 拼接前提成立。
+// confirmOverwrite 开(默认)→ 三选:覆盖(置 *overwrite,盘面动作由调用方
+// 以备份让位方式执行)/保留两者(QuickSaver 让位命名)/取消;开关关 →
+// 自动让位,维持「永不覆盖」契约。看图窗打开的文件必有注册后缀,
+// resolveOutputPath 的 baseName+"."+suffix 拼接前提成立。
 QString MainWindow::resolveTransferTarget(const QString& dirPath,
-                                          const QFileInfo& srcInfo) {
+                                          const QFileInfo& srcInfo,
+                                          bool* overwrite) {
+    if (overwrite) *overwrite = false;
     const QString target = QDir(dirPath).absoluteFilePath(srcInfo.fileName());
     if (!QFileInfo::exists(target)) return target;
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
@@ -2473,11 +2539,7 @@ QString MainWindow::resolveTransferTarget(const QString& dirPath,
     box.setDefaultButton(keepBothBtn);
     box.exec();
     if (box.clickedButton() == overwriteBtn) {
-        if (!QFile::remove(target)) {
-            QMessageBox::warning(this, QStringLiteral("覆盖失败"),
-                QStringLiteral("无法覆盖：%1").arg(QDir::toNativeSeparators(target)));
-            return {};
-        }
+        if (overwrite) *overwrite = true;
         return target;
     }
     if (box.clickedButton() == keepBothBtn)
@@ -2487,6 +2549,8 @@ QString MainWindow::resolveTransferTarget(const QString& dirPath,
 }
 
 // 片F2b:复制当前图到 dirPath。源不动,看图窗停留在原图,仅状态栏提示。
+// 覆盖走「备份让位→copy→成功删备份/失败还原」,任何失败旧目标不丢
+// (Codex 高危修正:此前先删目标,copy 失败即数据丢失)。
 bool MainWindow::copyCurrentTo(const QString& dirPath) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return false;
@@ -2494,9 +2558,26 @@ bool MainWindow::copyCurrentTo(const QString& dirPath) {
     if (src.isEmpty() || !QFileInfo::exists(src)) return false;
     const QFileInfo si(src);
     if (!guardTransferDir(dirPath, si, QStringLiteral("复制到文件夹"))) return false;
-    const QString target = resolveTransferTarget(dirPath, si);
-    if (target.isEmpty()) return false;   // 取消/覆盖不可行
-    if (!QFile::copy(src, target)) {
+    bool overwrite = false;
+    const QString target = resolveTransferTarget(dirPath, si, &overwrite);
+    if (target.isEmpty()) return false;   // 取消
+    QString backup;
+    if (overwrite) {
+        backup = backupAside(target);
+        if (backup.isEmpty()) {
+            QMessageBox::warning(this, QStringLiteral("覆盖失败"),
+                QStringLiteral("无法覆盖：%1").arg(QDir::toNativeSeparators(target)));
+            return false;
+        }
+    }
+    const bool ok = QFile::copy(src, target);
+    if (ok) {
+        // 删不掉备份也无数据风险(备份仍在盘上),静默留给用户处理。
+        if (!backup.isEmpty()) QFile::remove(backup);
+    } else if (!backup.isEmpty()) {
+        QFile::rename(backup, target);   // 还原旧目标
+    }
+    if (!ok) {
         QMessageBox::warning(this, QStringLiteral("复制失败"),
             QStringLiteral("无法复制到：%1").arg(QDir::toNativeSeparators(target)));
         return false;
@@ -2506,10 +2587,12 @@ bool MainWindow::copyCurrentTo(const QString& dirPath) {
     return true;
 }
 
-// 片F2b:移动当前图到 dirPath。冲突解析同复制;执行对齐 A5 删除:先关文档
-// 释放句柄,同卷 QFile::rename 原子秒完,跨卷/占用回退 copy+remove(删源带
-// 短重试,仍失败则回滚副本,不留两处);失败重开原图,成功 navigator
-// refresh 取最近邻续看(目录空则停欢迎屏)。
+// 片F2b:移动当前图到 dirPath。冲突解析同复制,覆盖走备份让位(见
+// copyCurrentTo,Codex 高危修正);执行对齐 A5 删除:先关文档释放句柄,
+// 同卷 QFile::rename 原子秒完,跨卷/占用回退 copy+remove(删源带短重试,
+// 仍失败回滚副本并验证结果,回滚也失败时明示两处并存;Codex 中级修正);
+// 失败还原备份并重开原图,成功 navigator refresh 取最近邻续看(目录空则
+// 停欢迎屏)。
 bool MainWindow::moveCurrentTo(const QString& dirPath) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
@@ -2518,14 +2601,26 @@ bool MainWindow::moveCurrentTo(const QString& dirPath) {
     if (src.isEmpty() || !QFileInfo::exists(src)) return false;
     const QFileInfo si(src);
     if (!guardTransferDir(dirPath, si, QStringLiteral("移动到文件夹"))) return false;
-    const QString target = resolveTransferTarget(dirPath, si);
+    bool overwrite = false;
+    const QString target = resolveTransferTarget(dirPath, si, &overwrite);
     if (target.isEmpty()) return false;
+    QString backup;
+    if (overwrite) {
+        // 备份让位在关文档前做(纯目标侧操作):失败即中止,源侧零扰动。
+        backup = backupAside(target);
+        if (backup.isEmpty()) {
+            QMessageBox::warning(this, QStringLiteral("覆盖失败"),
+                QStringLiteral("无法覆盖：%1").arg(QDir::toNativeSeparators(target)));
+            return false;
+        }
+    }
 
     // P13d:视图记忆迁移到新位置键(之后从新路径打开可还原;开关关闭 no-op)。
     if (m_view) m_view->rememberViewState(target);
     doc->close();            // 释放解码器/动画对文件的占用(Windows 移动前提)
     doc->invalidate(src);    // 旧路径缓存帧作废
     bool ok = QFile::rename(src, target);
+    bool strayCopy = false;   // 跨卷回退里副本回滚失败 → 两处并存,须明示
     if (!ok) {
         // 跨卷或短暂占用:copy 走读共享通常可成,再删源(A5 式短重试)。
         if (QFile::copy(src, target)) {
@@ -2541,15 +2636,22 @@ bool MainWindow::moveCurrentTo(const QString& dirPath) {
             if (removed)
                 ok = true;
             else
-                QFile::remove(target);   // 删源失败:回滚副本,避免两处并存
+                // 删源失败:回滚副本避免两处并存,并验证回滚结果(Codex 中级)。
+                strayCopy = !QFile::remove(target);
         }
     }
     if (!ok) {
+        if (!backup.isEmpty() && !strayCopy)
+            QFile::rename(backup, target);   // 还原被让位的旧目标
         QMessageBox::warning(this, QStringLiteral("移动失败"),
-            QStringLiteral("无法移动到：%1").arg(QDir::toNativeSeparators(target)));
+            strayCopy
+                ? QStringLiteral("源文件未能删除，且目标处已留下副本：\n%1\n请手动清理其一。")
+                      .arg(QDir::toNativeSeparators(target))
+                : QStringLiteral("无法移动到：%1").arg(QDir::toNativeSeparators(target)));
         openPath(src);   // 源仍在:恢复显示
         return false;
     }
+    if (!backup.isEmpty()) QFile::remove(backup);   // 删不掉也无数据风险,静默
     statusBar()->showMessage(
         QStringLiteral("已移动到: %1").arg(QDir::toNativeSeparators(target)), 4000);
     if (nav) {

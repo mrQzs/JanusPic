@@ -142,8 +142,11 @@ private:
     Q_INVOKABLE bool copyCurrentTo(const QString& dirPath);
     Q_INVOKABLE bool moveCurrentTo(const QString& dirPath);
     QString pickTransferDir(const QString& title);   // 目录选择,记住上次目标
-    // 同名冲突解析(P10 语义):返回最终目标路径,空串=取消/不可行。
-    QString resolveTransferTarget(const QString& dirPath, const QFileInfo& srcInfo);
+    // 同名冲突解析(P10 语义):返回最终目标路径,空串=取消。选「覆盖」时
+    // 置 *overwrite=true,由调用方走「备份让位→执行→成功删备份/失败还原」,
+    // 本函数不动盘面(Codex 高危项:预删目标会在后续失败时丢数据)。
+    QString resolveTransferTarget(const QString& dirPath, const QFileInfo& srcInfo,
+                                  bool* overwrite);
     bool guardTransferDir(const QString& dirPath, const QFileInfo& srcInfo,
                           const QString& opTitle);   // 目录存在/非源目录守卫
     void updateStatus();

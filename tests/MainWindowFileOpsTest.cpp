@@ -24,6 +24,9 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <functional>
+#include <memory>
+
 using namespace janus;
 
 namespace {
@@ -50,39 +53,73 @@ public:
     QHash<QString, QVariant> values;
 };
 
-// 重命名对话框驱动器:等 renameInputDialog 成为活动模态框,填新名并按 OK。
-void driveRenameDialog(QWidget* parent, const QString& newName) {
+// 模态框驱动器公共骨架:act 返回 true 表示已处理完毕。Codex 低级修正:加
+// deadline 兜底(约 6s),超时强关当前模态框防止卡死 exec 嵌套循环直到
+// ctest 全局超时——随后测试在断言处正常失败。
+void startModalDriver(QWidget* parent, std::function<bool()> act) {
     auto* driver = new QTimer(parent);
     driver->setInterval(50);
-    QObject::connect(driver, &QTimer::timeout, driver, [driver, newName] {
-        QWidget* m = QApplication::activeModalWidget();
-        if (!m || m->objectName() != QStringLiteral("renameInputDialog")) return;
-        auto* dlg = qobject_cast<QInputDialog*>(m);
-        if (!dlg) return;
-        dlg->setTextValue(newName);
-        auto* box = dlg->findChild<QDialogButtonBox*>();
-        QPushButton* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
-        if (!ok) return;
-        ok->click();
+    auto ticks = std::make_shared<int>(0);
+    QObject::connect(driver, &QTimer::timeout, driver, [driver, act, ticks] {
+        if (++*ticks > 120) {   // ~6s 未命中:强关脱困,交给断言报失败
+            if (QWidget* m = QApplication::activeModalWidget()) m->close();
+            driver->stop();
+            driver->deleteLater();
+            return;
+        }
+        if (!act()) return;
         driver->stop();
         driver->deleteLater();
     });
     driver->start();
 }
 
-// 警告框驱动器:等任意 QMessageBox 模态框出现,记录并关闭(校验被拒路径)。
+// 重命名对话框驱动器:等 renameInputDialog 成为活动模态框,填新名并按 OK。
+void driveRenameDialog(QWidget* parent, const QString& newName) {
+    startModalDriver(parent, [newName]() -> bool {
+        QWidget* m = QApplication::activeModalWidget();
+        if (!m || m->objectName() != QStringLiteral("renameInputDialog")) return false;
+        auto* dlg = qobject_cast<QInputDialog*>(m);
+        if (!dlg) return false;
+        dlg->setTextValue(newName);
+        auto* box = dlg->findChild<QDialogButtonBox*>();
+        QPushButton* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+        if (!ok) return false;
+        ok->click();
+        return true;
+    });
+}
+
+// 警告框驱动器:等静态 QMessageBox::warning(无 objectName)出现,记录并
+// 关闭。只认无名框,避免与指名框驱动器(answerBoxNamed/driveConflictBox)
+// 抢同一个模态框。
 void dismissNextWarning(QWidget* parent, bool* sawWarning) {
-    auto* driver = new QTimer(parent);
-    driver->setInterval(50);
-    QObject::connect(driver, &QTimer::timeout, driver, [driver, sawWarning] {
+    startModalDriver(parent, [sawWarning]() -> bool {
         auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (!box) return;
+        if (!box || !box->objectName().isEmpty()) return false;
         *sawWarning = true;
         box->close();
-        driver->stop();
-        driver->deleteLater();
+        return true;
     });
-    driver->start();
+}
+
+// 指名 QMessageBox 驱动器:等 objectName 匹配的框,按标准按钮回应(Yes/No);
+// button 为 NoButton 时 close()(走默认拒绝路径)。
+void answerBoxNamed(QWidget* parent, const QString& objectName,
+                    QMessageBox::StandardButton button, bool* saw) {
+    startModalDriver(parent, [objectName, button, saw]() -> bool {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box || box->objectName() != objectName) return false;
+        if (saw) *saw = true;
+        if (button == QMessageBox::NoButton) {
+            box->close();
+        } else if (QAbstractButton* b = box->button(button)) {
+            b->click();
+        } else {
+            box->close();
+        }
+        return true;
+    });
 }
 
 // 状态栏末尾缩放百分比(先例 MainWindowSessionTest::statusPct)。
@@ -105,6 +142,9 @@ private slots:
     void renameUpdatesDocumentAndNavigator();
     void renameRejectsInvalidAndDuplicate();
     void renameMigratesViewMemory();
+    void renameExtensionChangeNeedsConfirm();   // Codex 中级:扩展名变更确认
+    void renameCaseOnlySucceeds();              // Codex 中级:仅改大小写放行
+    void renameLockedFileRecovers();            // Codex 低级:失败恢复路径
 
     // 片F2b:复制到 / 移动到
     void copyToFolderKeepsSourceAndCurrent();
@@ -112,6 +152,7 @@ private slots:
     void transferConflictThreeChoices();
     void transferAutoRenamesWhenConfirmOff();
     void transferToCurrentDirRejected();
+    void moveLockedSourceRollsBack();           // Codex 低级:回滚不留两处
 };
 
 // F2 重命名成功路:currentPath 切到新路径,旧文件消失,导航 entries 含新名,
@@ -138,11 +179,14 @@ void MainWindowFileOpsTest::renameUpdatesDocumentAndNavigator() {
     QCOMPARE(renameAct->shortcut(), QKeySequence(Qt::Key_F2));
     QTRY_VERIFY_WITH_TIMEOUT(renameAct->isEnabled(), 5000);
 
+    bool stray = false;                       // 成功路径不该有任何警告框
+    dismissNextWarning(&window, &stray);      // 防挂器:意外警告关掉并记录
     driveRenameDialog(&window, QStringLiteral("renamed.png"));
     renameAct->trigger();
 
     const QString newPath = dir.absoluteFilePath(QStringLiteral("renamed.png"));
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), newPath, 5000);
+    QVERIFY(!stray);
     QVERIFY(!QFile::exists(pathA));
     QVERIFY(QFile::exists(newPath));
     QVERIFY(ctx.navigator()->entries().contains(newPath));
@@ -187,6 +231,8 @@ void MainWindowFileOpsTest::renameRejectsInvalidAndDuplicate() {
     rejectCase(QStringLiteral(" "));         // 空名(trim 后为空)
     rejectCase(QStringLiteral("a?b.png"));   // 非法字符
     rejectCase(QStringLiteral("b.png"));     // 同名已存在:提示且不覆盖
+    rejectCase(QStringLiteral("CON.png"));   // Windows 保留设备名(Codex 中级)
+    rejectCase(QStringLiteral("foo.png.")); // 结尾点:系统会静默剥离(Codex 中级)
 
     // b.png 内容未被覆盖(仍为红色测试图)。
     QCOMPARE(QImage(pathB).pixelColor(5, 5), QColor(200, 60, 60));
@@ -220,15 +266,136 @@ void MainWindowFileOpsTest::renameMigratesViewMemory() {
     QAction* renameAct = findActionByName(window, QStringLiteral("actFileRename"));
     QVERIFY(renameAct);
     QTRY_VERIFY_WITH_TIMEOUT(renameAct->isEnabled(), 5000);
+    bool stray = false;
+    dismissNextWarning(&window, &stray);      // 防挂器:成功路径不该有警告
     driveRenameDialog(&window, QStringLiteral("kept.png"));
     renameAct->trigger();
 
     const QString newPath = dir.absoluteFilePath(QStringLiteral("kept.png"));
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), newPath, 5000);
+    QVERIFY(!stray);
     QTRY_VERIFY_WITH_TIMEOUT(
         window.statusBar()->currentMessage().contains(QStringLiteral("kept.png"))
             && statusPct(window) >= 0, 5000);
     QCOMPARE(statusPct(window), 125);   // 记忆已随重命名迁移
+}
+
+// Codex 中级:更改扩展名弹确认(默认否)。选「否」不改名;选「是」执行
+// (文件改名成功,看图窗按新路径尝试打开,解码失败属预期,关掉其警告)。
+void MainWindowFileOpsTest::renameExtensionChangeNeedsConfirm() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    QAction* renameAct = findActionByName(window, QStringLiteral("actFileRename"));
+    QVERIFY(renameAct);
+    QTRY_VERIFY_WITH_TIMEOUT(renameAct->isEnabled(), 5000);
+
+    // ① 选「否」(close 走默认拒绝):不改名。
+    bool sawConfirm = false;
+    bool stray = false;
+    dismissNextWarning(&window, &stray);   // 防挂器:确认拒绝路径不该有警告
+    driveRenameDialog(&window, QStringLiteral("a.txt"));
+    answerBoxNamed(&window, QStringLiteral("renameExtChangeBox"),
+                   QMessageBox::NoButton, &sawConfirm);
+    renameAct->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(sawConfirm, 5000);
+    QVERIFY(QFile::exists(pathA));
+    QVERIFY(!QFile::exists(dir.absoluteFilePath(QStringLiteral("a.txt"))));
+    QCOMPARE(ctx.document()->currentPath(), pathA);
+
+    // ② 选「是」:盘上改名执行(txt 无解码器,打开失败警告属预期,关掉)。
+    bool sawOpenFail = false;
+    driveRenameDialog(&window, QStringLiteral("a.txt"));
+    answerBoxNamed(&window, QStringLiteral("renameExtChangeBox"),
+                   QMessageBox::Yes, nullptr);
+    dismissNextWarning(&window, &sawOpenFail);
+    renameAct->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        QFile::exists(dir.absoluteFilePath(QStringLiteral("a.txt"))), 5000);
+    QVERIFY(!QFile::exists(pathA));
+}
+
+// Codex 中级:仅大小写调整是同一文件(Windows 常规卷),放行不当冲突。
+void MainWindowFileOpsTest::renameCaseOnlySucceeds() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    QAction* renameAct = findActionByName(window, QStringLiteral("actFileRename"));
+    QVERIFY(renameAct);
+    QTRY_VERIFY_WITH_TIMEOUT(renameAct->isEnabled(), 5000);
+
+    bool stray = false;
+    dismissNextWarning(&window, &stray);      // 防挂器:成功路径不该有警告
+    driveRenameDialog(&window, QStringLiteral("A.png"));
+    renameAct->trigger();
+
+    const QString newPath = dir.absoluteFilePath(QStringLiteral("A.png"));
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), newPath, 5000);
+    QVERIFY(!stray);
+    // 盘上实名已是大写 A(entryList 返回实际存储名)。
+    QVERIFY(dir.entryList(QDir::Files).contains(QStringLiteral("A.png")));
+}
+
+// Codex 低级:重命名失败恢复——源被外部句柄占用(不共享删除),短重试
+// 用尽后警告并重开原图,盘面无变化。
+void MainWindowFileOpsTest::renameLockedFileRecovers() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    QAction* renameAct = findActionByName(window, QStringLiteral("actFileRename"));
+    QVERIFY(renameAct);
+    QTRY_VERIFY_WITH_TIMEOUT(renameAct->isEnabled(), 5000);
+
+    // 持读句柄(Qt 打开不含 FILE_SHARE_DELETE)→ MoveFile 全程失败。
+    QFile locker(pathA);
+    QVERIFY(locker.open(QIODevice::ReadOnly));
+
+    bool sawWarning = false;
+    driveRenameDialog(&window, QStringLiteral("locked.png"));
+    dismissNextWarning(&window, &sawWarning);
+    renameAct->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(sawWarning, 8000);   // 含 ~1s 重试期
+
+    locker.close();
+    QVERIFY(QFile::exists(pathA));
+    QVERIFY(!QFile::exists(dir.absoluteFilePath(QStringLiteral("locked.png"))));
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), pathA, 5000);   // 已恢复显示
 }
 
 namespace {
@@ -236,28 +403,22 @@ namespace {
 // 冲突三选框驱动器:等 fileOpsOverwriteBox,按文本点按钮;buttonText 为空则
 // close()(等效取消)。照抄 QuickSaveE2E driveBox 手法。
 void driveConflictBox(QWidget* parent, const QString& buttonText) {
-    auto* driver = new QTimer(parent);
-    driver->setInterval(50);
-    QObject::connect(driver, &QTimer::timeout, driver, [driver, buttonText] {
+    startModalDriver(parent, [buttonText]() -> bool {
         QWidget* m = QApplication::activeModalWidget();
-        if (!m || m->objectName() != QStringLiteral("fileOpsOverwriteBox")) return;
+        if (!m || m->objectName() != QStringLiteral("fileOpsOverwriteBox")) return false;
         if (buttonText.isEmpty()) {
             m->close();
-            driver->stop();
-            driver->deleteLater();
-            return;
+            return true;
         }
         const auto buttons = m->findChildren<QPushButton*>();
         for (QPushButton* b : buttons) {
             if (b->text() == buttonText) {
                 b->click();
-                driver->stop();
-                driver->deleteLater();
-                return;
+                return true;
             }
         }
+        return false;
     });
-    driver->start();
 }
 
 // 经 moc 反射调 MainWindow 私有 Q_INVOKABLE(绕开原生目录选择对话框,
@@ -296,7 +457,10 @@ void MainWindowFileOpsTest::copyToFolderKeepsSourceAndCurrent() {
     QVERIFY2(copyAct, "文件菜单缺少复制到文件夹动作(actFileCopyTo)");
     QTRY_VERIFY_WITH_TIMEOUT(copyAct->isEnabled(), 5000);
 
+    bool stray = false;
+    dismissNextWarning(&window, &stray);      // 防挂器:成功路径不该有警告
     QVERIFY(invokeTransfer(window, "copyCurrentTo", tmpB.path()));
+    QVERIFY(!stray);
 
     const QString target = QDir(tmpB.path()).absoluteFilePath(QStringLiteral("a.png"));
     QVERIFY(QFile::exists(target));            // 副本已落盘
@@ -328,12 +492,36 @@ void MainWindowFileOpsTest::moveToFolderSwitchesToNeighbor() {
     QVERIFY2(moveAct, "文件菜单缺少移动到文件夹动作(actFileMoveTo)");
     QTRY_VERIFY_WITH_TIMEOUT(moveAct->isEnabled(), 5000);
 
+    // 放大一档(125%):供移动后从新位置回开时验证 P13d 记忆迁移。
+    QAction* zoomInAct = nullptr;
+    for (QAction* a : window.findChildren<QAction*>())
+        if (a->text() == QStringLiteral("放大")) { zoomInAct = a; break; }
+    QVERIFY(zoomInAct);
+    zoomInAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(statusPct(window), 125, 5000);
+
+    bool stray = false;
+    dismissNextWarning(&window, &stray);      // 防挂器:成功路径不该有警告
     QVERIFY(invokeTransfer(window, "moveCurrentTo", tmpB.path()));
+    QVERIFY(!stray);
 
     const QString target = QDir(tmpB.path()).absoluteFilePath(QStringLiteral("a.png"));
     QVERIFY(QFile::exists(target));
     QVERIFY(!QFile::exists(src));                  // 源已移走
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), other, 5000);   // 最近邻续看
+
+    // Codex 低级:等过 watcher 防抖(200ms)再断言状态未被延迟回调打翻。
+    QTest::qWait(350);
+    QCOMPARE(ctx.document()->currentPath(), other);
+    QCOMPARE(ctx.navigator()->currentPath(), other);
+
+    // P13d 移动侧记忆迁移:从新位置回开,缩放还原 125%。
+    window.openImage(target);
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), target, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("a.png"))
+            && statusPct(window) >= 0, 5000);
+    QCOMPARE(statusPct(window), 125);
 }
 
 // 冲突三选(confirmOverwrite 默认开):取消=不动;保留两者=自动让位 (1);
@@ -359,6 +547,9 @@ void MainWindowFileOpsTest::transferConflictThreeChoices() {
 
     const QString target = dirB.absoluteFilePath(QStringLiteral("a.png"));
     const QString copy1  = dirB.absoluteFilePath(QStringLiteral("a (1).png"));
+
+    bool stray = false;
+    dismissNextWarning(&window, &stray);   // 防挂器:三选流程不该有额外警告框
 
     // ① 取消:目标不动,无副本。
     driveConflictBox(&window, QString());
@@ -403,7 +594,10 @@ void MainWindowFileOpsTest::transferAutoRenamesWhenConfirmOff() {
     QVERIFY(ctx.document()->open(src));
     QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
 
+    bool stray = false;
+    dismissNextWarning(&window, &stray);      // 防挂器:不该出现任何模态框
     QVERIFY(invokeTransfer(window, "copyCurrentTo", tmpB.path()));   // 无模态框直接完成
+    QVERIFY(!stray);
 
     const QString target = dirB.absoluteFilePath(QStringLiteral("a.png"));
     const QString copy1  = dirB.absoluteFilePath(QStringLiteral("a (1).png"));
@@ -441,6 +635,41 @@ void MainWindowFileOpsTest::transferToCurrentDirRejected() {
     QCOMPARE(files.size(), 1);
     QVERIFY(QFile::exists(src));
     QCOMPARE(ctx.document()->currentPath(), src);   // 仍停留在原图
+}
+
+// Codex 低级:移动失败回滚——源被外部句柄占用(rename 失败→copy 成功→
+// 删源失败→回滚删副本),不留两处,警告后恢复原图显示。
+void MainWindowFileOpsTest::moveLockedSourceRollsBack() {
+    QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+    QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+    QDir dirA(tmpA.path());
+    QDir dirB(tmpB.path());
+    const QString src = writeImage(dirA, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    // 持读句柄(不共享删除):rename/删源全程失败,copy 读共享可成。
+    QFile locker(src);
+    QVERIFY(locker.open(QIODevice::ReadOnly));
+
+    bool sawWarning = false;
+    dismissNextWarning(&window, &sawWarning);
+    QVERIFY(!invokeTransfer(window, "moveCurrentTo", tmpB.path()));
+    QVERIFY(sawWarning);   // invokeTransfer 同步返回时警告已弹过
+
+    locker.close();
+    QVERIFY(QFile::exists(src));                                        // 源仍在
+    QVERIFY(dirB.entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty());   // 副本已回滚
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), src, 5000);     // 恢复显示
 }
 
 int main(int argc, char** argv) {
