@@ -1,6 +1,7 @@
 #include "ImageView.h"
 
 #include "AerialOverlay.h"
+#include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
 #include "CompareController.h"   // 片F5:复用 splitXForCanvas/splitPercentForX 几何自由函数
 
 #include "janus/core/Precision.h"
@@ -49,6 +50,9 @@ ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
             [this](QPointF imagePos) {
                 centerOn(imagePos);   // 触发 scrollContentsBy → updateOverlay
             });
+
+    m_magnifier = new MagnifierPanel(viewport());   // 片G1 画中画放大面板(默认隐)
+    m_magnifier->hide();
 }
 
 ImageView::~ImageView() = default;
@@ -95,6 +99,12 @@ void ImageView::setDisplayImage(const QImage& shown) {
         if (m_overlay) m_overlay->setImageData(thumb, display.size());
     } else if (m_overlay) {
         m_overlay->setImageData(QImage(), QSize());
+    }
+    // 片G1:换帧/朝向变化后刷新放大面板采样源(仅激活时,内部按有无图显隐)。
+    if (m_magnifier && m_magnifierEnabled) {
+        if (!display.isNull()) m_magnifier->setSource(display);   // 复用局部,免再转换
+        m_magnifier->setVisible(!display.isNull());
+        if (!display.isNull()) { positionMagnifier(); m_magnifier->raise(); }
     }
 }
 
@@ -211,14 +221,64 @@ void ImageView::setColorPickerMode(bool on) {
     if (on) {
         setCursor(Qt::CrossCursor);
         setDragMode(QGraphicsView::NoDrag);
-        setMouseTracking(true);
-        viewport()->setMouseTracking(true);
     } else {
         unsetCursor();
         setDragMode(QGraphicsView::ScrollHandDrag);
-        setMouseTracking(false);
-        viewport()->setMouseTracking(false);
     }
+    syncMouseTracking();   // 片G1:取色/放大面板共享悬停追踪,任一激活即开
+}
+
+// ---- 片G1(F04/P22) 画中画放大面板 ----
+
+void ImageView::syncMouseTracking() {
+    const bool track = m_pickerMode || m_magnifierEnabled;
+    setMouseTracking(track);
+    viewport()->setMouseTracking(track);
+}
+
+void ImageView::positionMagnifier() {
+    if (!m_magnifier) return;
+    const QRect vp = viewport()->rect();
+    const QSize sz = m_magnifier->size();
+    // 右上角(与鸟瞰图右下角错开,互不遮挡)。
+    m_magnifier->move(vp.right() - sz.width() - kOverlayMargin + 1,
+                      vp.top() + kOverlayMargin);
+}
+
+void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
+    m_lastHoverViewportPos = viewportPos;
+    if (!m_magnifier || !m_magnifierEnabled) return;
+    // 视口坐标 → 场景(=显示图像素)坐标;越界由面板采样自然裁剪。
+    m_magnifier->setFocusPoint(mapToScene(viewportPos).toPoint());
+}
+
+// 片G1 Codex 复核中 1/2:缩放/换图/恢复视图等改变视图变换后,光标下的显示像素变了,
+// 但无鼠标移动;按末次悬停位重算聚焦点,避免面板滞留旧像素直到下次移动。
+void ImageView::refreshMagnifierFocus() {
+    if (m_magnifierEnabled && m_magnifier && m_lastHoverViewportPos.x() >= 0)
+        m_magnifier->setFocusPoint(mapToScene(m_lastHoverViewportPos).toPoint());
+}
+
+void ImageView::refreshMagnifierSource() {
+    if (!m_magnifier) return;
+    const bool has = m_magnifierEnabled && m_item && !m_item->pixmap().isNull();
+    // 复核中 3:无图分支显式清空采样源,避免关文档/加载失败后仍驻留上一帧(大图数百 MB)。
+    m_magnifier->setSource(has ? m_item->pixmap().toImage() : QImage());
+    m_magnifier->setVisible(has);
+    if (has) { positionMagnifier(); m_magnifier->raise(); }
+}
+
+void ImageView::setMagnifierEnabled(bool on) {
+    if (m_magnifierEnabled == on) return;
+    m_magnifierEnabled = on;
+    if (on) {
+        refreshMagnifierSource();
+        // 初始聚焦视口中心显示像素,启用即有内容(无需先动鼠标)。
+        updateMagnifierAt(viewport()->rect().center());
+    } else if (m_magnifier) {
+        m_magnifier->hide();
+    }
+    syncMouseTracking();
 }
 
 // 将显示图像素坐标逆变换回 m_source 像素坐标（rotation/flipH/flipV 为正向变换参数）。
@@ -402,6 +462,8 @@ void ImageView::mouseMoveEvent(QMouseEvent* e) {
         e->accept();
         return;
     }
+    // 片G1:放大面板悬停追踪(与取色/平移非互斥,不消费事件)。
+    if (m_magnifierEnabled) updateMagnifierAt(e->position().toPoint());
     QColor c; QPoint p;
     if (pickHitTest(e->position(), c, p))
         emit colorHovered(c, p, e->position().toPoint());
@@ -730,6 +792,10 @@ void ImageView::clearImage() {
     m_item->setPixmap(QPixmap());
     m_scene->setSceneRect(QRectF());
     if (m_overlay) m_overlay->setImageData(QImage(), QSize());
+    if (m_magnifier) {   // 片G1:无图隐面板(仍保持启用态,开图即回);清源避免驻留旧帧(复核中 3)
+        m_magnifier->setSource(QImage());
+        m_magnifier->hide();
+    }
     updateOverlay();
     // 状态全清后再通知:宿主 refreshCompareBar 读到 compareActive()==false 收起控制条。
     if (wasCompareEnabled) emit compareChanged();
@@ -774,6 +840,7 @@ void ImageView::setAbsoluteScale(qreal s) {
         emit zoomChanged(m_scale);
     }
     updateOverlay();
+    refreshMagnifierFocus();   // 片G1:变换改变后按末次悬停重算聚焦点(缩放/换图/恢复视图)
 }
 
 void ImageView::zoomBy(qreal factor) { setAbsoluteScale(m_scale * factor); }
@@ -787,6 +854,7 @@ void ImageView::refit() {
         emit zoomChanged(m_scale);
     }
     updateOverlay();
+    refreshMagnifierFocus();   // 片G1:适应窗口(fit)后同上
 }
 
 void ImageView::fitToWindow() { m_mode = Mode::Fit;    refit(); }
@@ -827,6 +895,7 @@ void ImageView::resizeEvent(QResizeEvent* e) {
     if (m_placeholder && m_placeholder->isVisible())
         m_placeholder->setGeometry(viewport()->rect());
     positionOverlay();
+    if (m_magnifier && m_magnifier->isVisible()) positionMagnifier();   // 片G1
     updateOverlay();
 }
 
@@ -835,6 +904,7 @@ void ImageView::scrollContentsBy(int dx, int dy) {
     // 片F5:对比叠加(before + 分界抓手)不是场景内容,QGraphicsView 平移的局部 blit 优化
     // 会拖影/错位分界线,故对比活动时强制整视口重绘(Codex 复核中 1)。
     if (compareActive()) viewport()->update();
+    refreshMagnifierFocus();   // 片G1:平移后光标下显示像素变了,按末次悬停重算聚焦点
     updateOverlay();
 }
 

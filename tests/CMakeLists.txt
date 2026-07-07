@@ -944,6 +944,8 @@ add_executable(tImageViewOrientation
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewOrientation PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -959,6 +961,8 @@ add_executable(tImageViewDeepColor
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewDeepColor PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -974,6 +978,8 @@ add_executable(tImageViewTheme
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewTheme PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -989,6 +995,8 @@ add_executable(tImageViewColorPicker
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewColorPicker PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -1004,6 +1012,8 @@ add_executable(tImageViewAnimation
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewAnimation PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -1019,6 +1029,8 @@ add_executable(tImageViewCrop
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewCrop PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -1034,6 +1046,8 @@ add_executable(tImageViewLock
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewLock PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -1050,6 +1064,8 @@ add_executable(tImageViewCompare
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewCompare PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src
@@ -1058,11 +1074,47 @@ target_include_directories(tImageViewCompare PRIVATE
 target_link_libraries(tImageViewCompare PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewCompare COMMAND tImageViewCompare)
 
+# 片G1(F04/P22) 画中画放大面板:采样绘制 + 准星(纯控件,直接编译源;offscreen)。
+add_executable(tMagnifierPanel
+    MagnifierPanelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
+)
+target_include_directories(tMagnifierPanel PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+target_link_libraries(tMagnifierPanel PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME MagnifierPanel COMMAND tMagnifierPanel)
+set_tests_properties(MagnifierPanel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# 片G1(F04) ImageView 画中画放大集成:启用/悬停追踪/面板显隐(编入源;offscreen)。
+add_executable(tImageViewMagnifier
+    ImageViewMagnifierTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
+)
+target_include_directories(tImageViewMagnifier PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tImageViewMagnifier PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewMagnifier COMMAND tImageViewMagnifier)
+
 # 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
 add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
 target_link_libraries(tAerialOverlayE2E PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME AerialOverlayE2E COMMAND tAerialOverlayE2E)
+
+# 片G1(F04) 端到端:MainWindow 视图菜单「画中画放大」→ 面板显隐(经 objectName 观察)。
+add_executable(tMagnifierPanelE2E MagnifierPanelE2ETest.cpp)
+target_link_libraries(tMagnifierPanelE2E PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MagnifierPanelE2E COMMAND tMagnifierPanelE2E)
 
 # 端到端：MainWindow 真实 QFileSystemWatcher 路径，覆盖外部增删/当前删除自动跳邻居。
 add_executable(tFileWatcherE2E FileWatcherE2ETest.cpp)
@@ -1180,7 +1232,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

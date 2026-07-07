@@ -86,6 +86,7 @@ private slots:
     void onOverlayToggled(bool on);
     void onHudToggled(bool on);
     void onPickerToggled(bool on);
+    void onMagnifierToggled(bool on);   // 片G1(F04):画中画放大面板开关
     void onDirectoryChanged();
     void onSafeSaveAs();
     void onPrint();             // File ▸ 打印…
@@ -213,6 +214,7 @@ private:
     QAction*                                  m_overlayAct    = nullptr;
     QAction*                                  m_hudAct        = nullptr;
     QAction*                                  m_pickerAct     = nullptr;
+    QAction*                                  m_magnifierAct  = nullptr;   // 片G1 视图 ▸ 画中画放大
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
     QAction*                                  m_printAct      = nullptr;   // File ▸ 打印…（有图时启用）

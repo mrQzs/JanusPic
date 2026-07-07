@@ -30,6 +30,8 @@ set(_sources
     src/FloatToolbar.h
     src/ImageView.cpp
     src/ImageView.h
+    src/MagnifierPanel.cpp
+    src/MagnifierPanel.h
     src/ImageHistogram.cpp
     src/ImageHistogram.h
     src/InfoManagerModel.cpp

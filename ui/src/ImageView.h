@@ -24,6 +24,7 @@ namespace janus::plugin { class IThemeService; }
 namespace janus::ui {
 
 class AerialOverlay;
+class MagnifierPanel;
 
 // 看图画布：QGraphicsView + 单个 pixmap item。滚轮指针锚定缩放、拖拽平移。
 class ImageView final : public QGraphicsView, public janus::core::IPyramidViewer {
@@ -48,6 +49,11 @@ public:
     // 鸟瞰图浮层：默认启用；不可见时不画，但仍生成缩略数据（按规格 §6 简化）。
     void setOverlayEnabled(bool on);
     bool overlayEnabled() const noexcept { return m_overlayEnabled; }
+
+    // 片G1(F04/P22)画中画放大面板：常驻画布一角,放大显示鼠标所在区域。激活时开启视口
+    // 悬停追踪,mouseMove 把光标下显示像素喂给面板。默认 3x。
+    void setMagnifierEnabled(bool on);
+    bool magnifierEnabled() const noexcept { return m_magnifierEnabled; }
 
     // IPyramidViewer
     QSize   imageSize() const noexcept override;
@@ -193,6 +199,11 @@ private:
     void refit();                     // fitInView + 同步 m_scale
     void updateOverlay();             // 显隐规则 + 同步可见矩形
     void positionOverlay();           // 摆到视口右下角
+    void positionMagnifier();         // 片G1:画中画面板摆到视口右上角
+    void updateMagnifierAt(const QPoint& viewportPos);   // 片G1:喂光标下显示像素给面板
+    void refreshMagnifierFocus();     // 片G1:按末次悬停重算聚焦点(缩放/换图/恢复视图后)
+    void refreshMagnifierSource();    // 片G1:刷新面板采样源(显示帧,换帧/朝向时)
+    void syncMouseTracking();         // 片G1:取色或放大面板任一激活即开视口悬停追踪
     void stopMovie();                             // 停止并销毁 m_movie（idempotent）
     void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
     void applyOrientation();          // 由 m_displayBase 经旋转/翻转算出显示图并重载
@@ -211,6 +222,9 @@ private:
     QGraphicsPixmapItem* m_item            = nullptr;
     QLabel*              m_placeholder     = nullptr;
     AerialOverlay*       m_overlay         = nullptr;
+    MagnifierPanel*      m_magnifier       = nullptr;  // 片G1 画中画放大面板(懒创建)
+    bool                 m_magnifierEnabled = false;
+    QPoint               m_lastHoverViewportPos{-1, -1};  // 片G1 末次悬停(缩放/平移刷新用)
     QMovie*              m_movie           = nullptr;  // non-null while playing animation
     QRubberBand*         m_rubber          = nullptr;  // P11 裁剪圈选框（懒创建）
     bool                 m_cropMode        = false;

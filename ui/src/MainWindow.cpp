@@ -1159,6 +1159,15 @@ void MainWindow::buildMenus() {
     connect(m_pickerAct, &QAction::toggled, this, &MainWindow::onPickerToggled);
     addAction(m_pickerAct);
 
+    // 片G1(F04/P22) 画中画放大:常驻角落面板放大显示鼠标所在区域细节(修图审片)。
+    m_magnifierAct = m_viewMenu->addAction(QStringLiteral("画中画放大(&M)"));
+    m_magnifierAct->setObjectName(QStringLiteral("actMagnifierPanel"));
+    m_magnifierAct->setCheckable(true);
+    m_magnifierAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
+    m_magnifierAct->setStatusTip(QStringLiteral("常驻小窗放大显示鼠标所在区域"));
+    connect(m_magnifierAct, &QAction::toggled, this, &MainWindow::onMagnifierToggled);
+    addAction(m_magnifierAct);   // 全屏隐藏菜单时快捷键仍生效
+
     m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
     m_overlayAct->setCheckable(true);
     m_overlayAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
@@ -1956,6 +1965,10 @@ void MainWindow::onPickerToggled(bool on) {
         if (m_statusBar) m_statusBar->clearReadout();   // 退出取色清右侧读出
         updateStatus();   // 退出取色模式时恢复正常状态栏
     }
+}
+
+void MainWindow::onMagnifierToggled(bool on) {
+    if (m_view) m_view->setMagnifierEnabled(on);   // 片G1(F04):画中画放大面板开关
 }
 
 QString MainWindow::exifSummary() const {
