@@ -82,6 +82,8 @@
 #include <QStyle>
 #include <QThread>
 #include <QLineEdit>
+#include <QTextEdit>        // 片F3a:抢键守卫覆盖多行文本控件
+#include <QPlainTextEdit>
 #include <QComboBox>
 #include <QScrollBar>
 #include <QMovie>
@@ -3234,16 +3236,40 @@ void MainWindow::openIncomingTarget(const QString& localPath) {
     }
 }
 
-// 片F3:复制当前显示图。焦点在行编辑器(查找栏等)且有选中文本时让位给
-// 文本复制——菜单快捷键(WindowShortcut)优先级高于控件按键处理,不让位
-// 会把文本框里选中文字的 Ctrl+C 抢成「复制图像」;无选中则复制图像(复制
-// 空文本无意义,且避免焦点恰在步进器内嵌编辑框时静默吞掉动作)。
-void MainWindow::onCopyImage() {
-    if (auto* le = qobject_cast<QLineEdit*>(QApplication::focusWidget());
-        le && le->hasSelectedText()) {
+// 片F3a(Codex 低级修正):焦点文本编辑控件让位判定,统一覆盖 QLineEdit
+// 与多行 QTextEdit/QPlainTextEdit(插件/对话框可能引入)。主窗快捷键
+// (WindowShortcut)优先于控件按键处理,不让位会抢走文本控件的 Ctrl+C/V。
+static bool copyFromFocusedEditorIfSelected() {
+    QWidget* fw = QApplication::focusWidget();
+    if (auto* le = qobject_cast<QLineEdit*>(fw); le && le->hasSelectedText()) {
         le->copy();
-        return;
+        return true;
     }
+    if (auto* te = qobject_cast<QTextEdit*>(fw); te && te->textCursor().hasSelection()) {
+        te->copy();
+        return true;
+    }
+    if (auto* pe = qobject_cast<QPlainTextEdit*>(fw);
+        pe && pe->textCursor().hasSelection()) {
+        pe->copy();
+        return true;
+    }
+    return false;
+}
+
+static bool pasteIntoFocusedEditor() {
+    QWidget* fw = QApplication::focusWidget();
+    if (auto* le = qobject_cast<QLineEdit*>(fw)) { le->paste(); return true; }
+    if (auto* te = qobject_cast<QTextEdit*>(fw)) { te->paste(); return true; }
+    if (auto* pe = qobject_cast<QPlainTextEdit*>(fw)) { pe->paste(); return true; }
+    return false;
+}
+
+// 片F3:复制当前显示图。焦点在文本编辑控件且有选中文本时让位给文本复制;
+// 无选中则复制图像(复制空文本无意义,且避免焦点恰在步进器内嵌编辑框时
+// 静默吞掉动作)。
+void MainWindow::onCopyImage() {
+    if (copyFromFocusedEditorIfSelected()) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
     // 与保存链路同源:优先 ImageView 当前帧(含已应用编辑/动画实际帧)。
@@ -3281,16 +3307,12 @@ void MainWindow::onCopyFile() {
 }
 
 // 片F3:粘贴打开。本地文件/目录 URL 优先(语义最完整),其次位图(截图);
-// 焦点在行编辑器且剪贴板带文本时让位给文本粘贴(同 onCopyImage 的抢键
-// 理由;纯位图对文本框无意义,不让位——注:剪贴板完全不可粘贴时本动作
-// 已置灰,快捷键自然落回控件默认处理,无需在此兜底)。
+// 焦点在文本编辑控件且剪贴板带文本时让位给文本粘贴(同 onCopyImage 的
+// 抢键理由;纯位图对文本框无意义,不让位——注:剪贴板完全不可粘贴时本
+// 动作已置灰,快捷键自然落回控件默认处理,无需在此兜底)。
 void MainWindow::onPasteClipboard() {
     const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
-    if (auto* le = qobject_cast<QLineEdit*>(QApplication::focusWidget());
-        le && mime && mime->hasText()) {
-        le->paste();
-        return;
-    }
+    if (mime && mime->hasText() && pasteIntoFocusedEditor()) return;
     if (mime) {
         if (mime->hasUrls()) {
             const auto urls = mime->urls();
@@ -3334,26 +3356,14 @@ bool MainWindow::pasteImageData(const QImage& image) {
     return true;
 }
 
-// 片F3:粘贴可用态跟随剪贴板。只探 formats 与小体积 urls 列表,不取位图
-// 数据,避免大剪贴板内容在每次 dataChanged 时的读取开销。
+// 片F3a(Codex 中级修正):粘贴可用态只做轻量格式探测——hasImage/hasUrls
+// 仅查 formats 列表,不取 urls 数据、不探文件存在性。OLE 延迟渲染、远程
+// 桌面剪贴板、网络路径场景下取数据/探盘会在 UI 线程阻塞(dataChanged 可能
+// 高频到达)。URL 本地性与存在性校验留给粘贴触发时,失败有状态栏兜底提示。
 void MainWindow::refreshPasteAction() {
     if (!m_pasteAct) return;
-    bool pastable = false;
-    if (const QMimeData* mime = QGuiApplication::clipboard()->mimeData()) {
-        if (mime->hasImage()) {
-            pastable = true;
-        } else if (mime->hasUrls()) {
-            const auto urls = mime->urls();
-            for (const QUrl& url : urls) {
-                const QString local = url.toLocalFile();
-                if (!local.isEmpty() && QFileInfo::exists(local)) {
-                    pastable = true;
-                    break;
-                }
-            }
-        }
-    }
-    m_pasteAct->setEnabled(pastable);
+    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    m_pasteAct->setEnabled(mime && (mime->hasImage() || mime->hasUrls()));
 }
 
 }  // namespace janus::ui

@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QLineEdit>
 #include <QMimeData>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -73,6 +74,13 @@ private slots:
     void pasteFileUrlOpensThatFile();
     void pasteDirUrlEntersFolder();
     void pasteUnusableClipboardDisablesAndKeepsDocument();
+
+    // 片F3a Codex 复核补充:抢键守卫与边界
+    void copyYieldsToFocusedEditorSelection();
+    void pasteYieldsToFocusedEditorWhenTextPresent();
+    void copyImageNormalizesDepthAndAlpha();
+    void pasteTwiceYieldsDistinctFiles();
+    void pasteSkipsMissingUrlAndOpensNext();
 };
 
 // 每用例收尾清空剪贴板:既隔离用例,也尽量少残留到开发机桌面。
@@ -306,6 +314,227 @@ void MainWindowClipboardTest::pasteUnusableClipboardDisablesAndKeepsDocument() {
     QGuiApplication::clipboard()->setText(QStringLiteral("hello"));
     QTRY_VERIFY_WITH_TIMEOUT(!pasteAct->isEnabled(), 5000);   // 纯文本亦不可粘贴
     QCOMPARE(ctx.document()->currentPath(), pathA);
+}
+
+// 片F3a:抢键让位(复制侧)。焦点文本框有选中文本时 Ctrl+C 让位给文本
+// 复制;取消选中后再触发则复制图像——守卫按「是否真的在复制文字」判定,
+// 避免焦点恰在内嵌编辑框(步进器等)时静默吞动作。
+void MainWindowClipboardTest::copyYieldsToFocusedEditorSelection() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    QAction* copyAct = findActionByName(window, QStringLiteral("actEditCopyImage"));
+    QVERIFY(copyAct);
+    QTRY_VERIFY_WITH_TIMEOUT(copyAct->isEnabled(), 5000);
+
+    auto* edit = new QLineEdit(&window);   // 模拟查找栏等主窗内文本控件
+    edit->setGeometry(4, 4, 120, 24);
+    edit->show();
+    window.activateWindow();
+    edit->setFocus();
+    QTRY_COMPARE_WITH_TIMEOUT(QApplication::focusWidget(),
+                              static_cast<QWidget*>(edit), 5000);
+
+    // 有选中文本:让位,剪贴板收到文本而非图像。
+    edit->setText(QStringLiteral("选中让位"));
+    edit->selectAll();
+    QGuiApplication::clipboard()->clear();
+    copyAct->trigger();
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("选中让位"));
+    QVERIFY(QGuiApplication::clipboard()->image().isNull());
+
+    // 无选中:不让位,照常复制图像。
+    edit->deselect();
+    copyAct->trigger();
+    QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(160, 120));
+}
+
+// 片F3a:抢键让位(粘贴侧)。剪贴板同时携带文本与 URL(如本应用「复制
+// 文件」的产物)且焦点在文本框:让位贴文本,不打开文件、当前文档不变。
+void MainWindowClipboardTest::pasteYieldsToFocusedEditorWhenTextPresent() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathA = writeImage(dir, QStringLiteral("a.png"));
+    const QString pathB = writeImage(dir, QStringLiteral("b.png"), QColor(200, 60, 60));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(pathA));
+    QVERIFY(ctx.document()->open(pathA));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    auto* mime = new QMimeData;   // 等价「复制文件」产物:urls + 文本路径
+    mime->setUrls({QUrl::fromLocalFile(pathB)});
+    mime->setText(pathB);
+    QGuiApplication::clipboard()->setMimeData(mime);
+
+    QAction* pasteAct = findActionByName(window, QStringLiteral("actEditPaste"));
+    QVERIFY(pasteAct);
+    QTRY_VERIFY_WITH_TIMEOUT(pasteAct->isEnabled(), 5000);
+
+    auto* edit = new QLineEdit(&window);
+    edit->setGeometry(4, 4, 120, 24);
+    edit->show();
+    window.activateWindow();
+    edit->setFocus();
+    QTRY_COMPARE_WITH_TIMEOUT(QApplication::focusWidget(),
+                              static_cast<QWidget*>(edit), 5000);
+
+    pasteAct->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(edit->text(), pathB, 5000);   // 文本进了文本框
+    QCOMPARE(ctx.document()->currentPath(), pathA);          // 未打开 b.png
+}
+
+// 片F3a:复制位深/alpha 归一。半透明 ARGB 源:复制后保留 alpha(ARGB32);
+// 16-bit 源(A1 管线解码为 RGBX64/RGBA64):复制后 8-bit 化,接收方按
+// DIB 可读。
+void MainWindowClipboardTest::copyImageNormalizesDepthAndAlpha() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+
+    // 半透明 ARGB 源
+    QImage argb(160, 120, QImage::Format_ARGB32);
+    argb.fill(QColor(255, 0, 0, 128));
+    const QString pathAlpha = dir.absoluteFilePath(QStringLiteral("alpha.png"));
+    QVERIFY(argb.save(pathAlpha, "PNG"));
+
+    // 16-bit 无 alpha 源
+    QImage deep(160, 120, QImage::Format_RGBX64);
+    deep.fill(QColor(30, 120, 220));
+    const QString pathDeep = dir.absoluteFilePath(QStringLiteral("deep16.png"));
+    QVERIFY(deep.save(pathDeep, "PNG"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QAction* copyAct = findActionByName(window, QStringLiteral("actEditCopyImage"));
+    QVERIFY(copyAct);
+
+    QVERIFY(ctx.navigator()->setCurrent(pathAlpha));
+    QVERIFY(ctx.document()->open(pathAlpha));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(copyAct->isEnabled(), 5000);
+    // 等 UI 侧真正换帧:标题与 ImageView::setImage 同在 opened 事件槽里
+    // 更新,标题到位即显示帧到位(复制优先取显示帧,不等会拿到旧帧)。
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.windowTitle().contains(QStringLiteral("alpha.png")), 5000);
+    QGuiApplication::clipboard()->clear();
+    copyAct->trigger();
+    QImage copied = QGuiApplication::clipboard()->image();
+    QVERIFY(copied.hasAlphaChannel());
+    QCOMPARE(copied.format(), QImage::Format_ARGB32);
+    QCOMPARE(copied.pixelColor(5, 5), QColor(255, 0, 0, 128));
+
+    QVERIFY(ctx.document()->open(pathDeep));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        ctx.document()->currentPath() == pathDeep
+            && !ctx.document()->currentImage().isNull(), 5000);
+    // 切换文档同样等 UI 换帧,否则复制拿到的是上一张的显示帧(见上)。
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.windowTitle().contains(QStringLiteral("deep16.png")), 5000);
+    QGuiApplication::clipboard()->clear();
+    copyAct->trigger();
+    copied = QGuiApplication::clipboard()->image();
+    // 关键承诺:8-bit 化 + 颜色不变。A1 管线可能以 RGBA64 表示不透明
+    // 16-bit 图(alpha 位面全 255),复制侧按格式保守保留 alpha——接收方
+    // 读 32bpp DIB 不受影响,故不强断言无 alpha。
+    QCOMPARE(copied.depth(), 32);
+    QVERIFY(copied.format() == QImage::Format_ARGB32
+            || copied.format() == QImage::Format_RGB32);
+    QCOMPARE(copied.pixelColor(5, 5), QColor(30, 120, 220));
+}
+
+// 片F3a:同秒连续粘贴两张不同截图,产物文件名互不覆盖(时间戳同则追加
+// 序号),两份都在盘上且第二次打开的是第二张。
+void MainWindowClipboardTest::pasteTwiceYieldsDistinctFiles() {
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QAction* pasteAct = findActionByName(window, QStringLiteral("actEditPaste"));
+    QVERIFY(pasteAct);
+
+    QImage first(100, 80, QImage::Format_RGB32);
+    first.fill(QColor(40, 180, 90));
+    QGuiApplication::clipboard()->setImage(first);
+    QTRY_VERIFY_WITH_TIMEOUT(pasteAct->isEnabled(), 5000);
+    pasteAct->trigger();
+    auto* doc = ctx.document();
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 5000);
+    const QString firstPath = doc->currentPath();
+
+    QImage second(100, 80, QImage::Format_RGB32);
+    second.fill(QColor(90, 90, 200));
+    QGuiApplication::clipboard()->setImage(second);
+    QTRY_VERIFY_WITH_TIMEOUT(pasteAct->isEnabled(), 5000);
+    pasteAct->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(doc->currentPath() != firstPath
+                                 && !doc->currentImage().isNull(), 5000);
+    const QString secondPath = doc->currentPath();
+
+    QVERIFY(QFile::exists(firstPath));    // 第一份未被覆盖
+    QVERIFY(QFile::exists(secondPath));
+    QCOMPARE(doc->currentImage().pixelColor(5, 5), QColor(90, 90, 200));
+
+    doc->close();
+    QVERIFY(QFile::remove(firstPath));
+    QVERIFY(QFile::remove(secondPath));
+}
+
+// 片F3a:多 URL 粘贴跳过不存在项,打开首个真实存在的本地文件(轻量启用
+// 态探测下,含失效 URL 的剪贴板也应可触发并正确落地)。
+void MainWindowClipboardTest::pasteSkipsMissingUrlAndOpensNext() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString pathB = writeImage(dir, QStringLiteral("b.png"), QColor(200, 60, 60));
+    const QString missing = dir.absoluteFilePath(QStringLiteral("missing.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* mime = new QMimeData;
+    mime->setUrls({QUrl::fromLocalFile(missing), QUrl::fromLocalFile(pathB)});
+    QGuiApplication::clipboard()->setMimeData(mime);
+
+    QAction* pasteAct = findActionByName(window, QStringLiteral("actEditPaste"));
+    QVERIFY(pasteAct);
+    QTRY_VERIFY_WITH_TIMEOUT(pasteAct->isEnabled(), 5000);
+    pasteAct->trigger();
+
+    auto* doc = ctx.document();
+    QTRY_COMPARE_WITH_TIMEOUT(doc->currentPath(), pathB, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
 }
 
 QTEST_MAIN(MainWindowClipboardTest)
