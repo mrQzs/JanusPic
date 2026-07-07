@@ -237,6 +237,21 @@ add_test(NAME PrintPreviewDialog COMMAND tPrintPreviewDialog)
 set_tests_properties(PrintPreviewDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# F06 片1：打印选项持久化 —— 往返 / 缺键回退 / 越界钳制 / 前缀隔离
+# （纯序列化，内存 IConfigStore；编入源；offscreen）。
+add_executable(tPrintOptionsStore
+    PrintOptionsStoreTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.h
+)
+target_include_directories(tPrintOptionsStore PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/base/include)
+target_link_libraries(tPrintOptionsStore PRIVATE
+    janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME PrintOptionsStore COMMAND tPrintOptionsStore)
+set_tests_properties(PrintOptionsStore PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")
+
 # P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
 add_executable(tQuickSaver QuickSaverTest.cpp)
 target_link_libraries(tQuickSaver PRIVATE

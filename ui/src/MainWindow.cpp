@@ -39,6 +39,7 @@
 #include "PluginHubWindow.h"
 #include "DualPageWindow.h"
 #include "PrintPreviewDialog.h"
+#include "PrintOptionsStore.h"
 #include "UpdateChecker.h"
 
 #include "janus/ui/IImageEditUiService.h"
@@ -2373,8 +2374,13 @@ void MainWindow::onPrint() {
     // 用 orientedImage()：currentSourceImage() 未应用显示朝向（Codex review）。
     QImage shown = m_view ? m_view->orientedImage() : QImage();
     if (shown.isNull()) shown = doc->currentImage();
-    PrintPreviewDialog dlg(paths, std::max(0, currentIndex), shown, this);
-    dlg.exec();
+    // F06 片1：注入上次记住的打印设置；打印/导出成功（Accepted）后存回。
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    PrintPreviewDialog::Options initial =
+        cfg ? loadPrintOptions(*cfg) : PrintPreviewDialog::Options{};
+    PrintPreviewDialog dlg(paths, std::max(0, currentIndex), shown, initial, this);
+    if (dlg.exec() == QDialog::Accepted && cfg)
+        savePrintOptions(*cfg, dlg.options());
 }
 
 void MainWindow::onQuickSaveTo(const QString& suffix) {

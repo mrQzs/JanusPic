@@ -62,6 +62,8 @@ set(_sources
     src/PrintLayout.h
     src/PrintPreviewDialog.cpp
     src/PrintPreviewDialog.h
+    src/PrintOptionsStore.cpp
+    src/PrintOptionsStore.h
     src/ThumbnailLoader.cpp
     src/ThumbnailLoader.h
     src/ThumbnailModel.cpp

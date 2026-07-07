@@ -26,13 +26,8 @@ namespace janus::ui {
 class PrintPreviewDialog final : public QDialog {
     Q_OBJECT
 public:
-    // paths：待打印图片集（单张版式=每页一张；多版/联系表按页填充）；
-    // currentIndex：初始定位到该图所在页。
-    // currentOverride：当前图的显示帧（含旋转/翻转/动画当前帧），非空时
-    // 替代从文件重读，保证打印所见即所得；paths 为当前浏览清单（含过滤）。
-    explicit PrintPreviewDialog(const QStringList& paths, int currentIndex = 0,
-                                const QImage& currentOverride = QImage(),
-                                QWidget* parent = nullptr);
+    // 纸张种类数（papers() 表长度，供选项序列化钳制 paperIndex）。
+    static constexpr int kPaperCount = 8;
 
     // 打印选项快照（渲染与打印共用）。
     struct Options {
@@ -58,6 +53,16 @@ public:
         bool   markName = false;
         bool   markNum = false;
     };
+
+    // paths：待打印图片集（单张版式=每页一张；多版/联系表按页填充）；
+    // currentIndex：初始定位到该图所在页。
+    // currentOverride：当前图的显示帧（含旋转/翻转/动画当前帧），非空时
+    // 替代从文件重读，保证打印所见即所得；paths 为当前浏览清单（含过滤）。
+    // initial：初始打印选项（F06 片1：注入上次记住的设置 / 设置页默认）。
+    explicit PrintPreviewDialog(const QStringList& paths, int currentIndex = 0,
+                                const QImage& currentOverride = QImage(),
+                                const Options& initial = Options{},
+                                QWidget* parent = nullptr);
 
     Options options() const { return m_opt; }
     int  totalPages() const;

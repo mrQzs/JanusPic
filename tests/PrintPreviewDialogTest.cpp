@@ -6,6 +6,7 @@
 #include <QtTest>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
 #include <QImage>
 #include <QLabel>
@@ -34,6 +35,8 @@ private slots:
     void layoutModesDrivePageCountAndSummary();
     void marginLockAndPresets();
     void pdfExportWritesFile();
+    void initialOptionsSeedControls();
+    void asymmetricMarginsDisableLock();
 };
 
 void PrintPreviewDialogTest::layoutModesDrivePageCountAndSummary() {
@@ -176,6 +179,80 @@ void PrintPreviewDialogTest::pdfExportWritesFile() {
         }
     }
     QVERIFY2(green > 10, "台面应渲染出绿色测试图内容");
+}
+
+void PrintPreviewDialogTest::initialOptionsSeedControls() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    QStringList paths;
+    for (int i = 0; i < 6; ++i)
+        paths << writeImage(dir, QStringLiteral("s%1.png").arg(i), 400, 300);
+
+    // F06 片1：注入一套非默认选项，验证工作台构造时各控件初值跟随。
+    PrintPreviewDialog::Options seed;
+    seed.paperIndex = 4;          // Letter
+    seed.landscape = true;
+    seed.layout = janus::ui::print_layout::LayoutMode::NUp;
+    seed.nupCount = 9;
+    seed.marginTop = seed.marginLeft = seed.marginRight = seed.marginBottom = 20;
+    seed.copies = 3;
+    seed.grayscale = true;
+    seed.sharpen = 2;
+
+    PrintPreviewDialog dlg(paths, 0, QImage(), seed);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+
+    // options() 反映注入值。
+    QCOMPARE(dlg.options().paperIndex, 4);
+    QVERIFY(dlg.options().landscape);
+    QCOMPARE(dlg.options().copies, 3);
+
+    // 控件初值跟随 m_opt。
+    QCOMPARE(dlg.findChild<QComboBox*>(QStringLiteral("printPaperSel"))
+                 ->currentIndex(), 4);
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("printOri1"))->isChecked());
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("printLayout1"))
+                ->isChecked());
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("printNup9"))->isChecked());
+    QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("printCopies"))->value(), 3);
+    QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("printMarginTop"))->value(),
+             20);
+    // 四边对称 → 联动锁默认开启。
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("printMarginLock"))
+                ->isChecked());
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("printColor1"))
+                ->isChecked());   // 灰度
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("printSharpen2"))
+                ->isChecked());   // 高锐化
+
+    // 多版 9：6 图 → 1 页，摘要联动正确。
+    QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("printSumPages"))->text(),
+             QStringLiteral("1"));
+}
+
+void PrintPreviewDialogTest::asymmetricMarginsDisableLock() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString one = writeImage(dir, QStringLiteral("a.png"), 400, 300);
+
+    // 注入非对称边距（模拟持久化恢复）：联动锁应默认关闭，改一边不牵连其它。
+    PrintPreviewDialog::Options seed;
+    seed.marginTop = 10; seed.marginLeft = 20;
+    seed.marginRight = 30; seed.marginBottom = 40;
+    PrintPreviewDialog dlg({one}, 0, QImage(), seed);
+
+    auto* lock = dlg.findChild<QPushButton*>(QStringLiteral("printMarginLock"));
+    auto* mT = dlg.findChild<QSpinBox*>(QStringLiteral("printMarginTop"));
+    auto* mB = dlg.findChild<QSpinBox*>(QStringLiteral("printMarginBottom"));
+    QVERIFY(lock); QVERIFY(mT); QVERIFY(mB);
+    QVERIFY(!lock->isChecked());
+    QCOMPARE(mT->value(), 10);
+    QCOMPARE(mB->value(), 40);
+
+    // 联动关闭：改上边距不影响下边距。
+    mT->setValue(15);
+    QCOMPARE(mB->value(), 40);
 }
 
 QTEST_MAIN(PrintPreviewDialogTest)

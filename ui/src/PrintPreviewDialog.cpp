@@ -125,12 +125,19 @@ const QVector<PrintPreviewDialog::PaperSpec>& PrintPreviewDialog::papers() {
 PrintPreviewDialog::PrintPreviewDialog(const QStringList& paths,
                                        int currentIndex,
                                        const QImage& currentOverride,
+                                       const Options& initial,
                                        QWidget* parent)
-    : QDialog(parent), m_paths(paths),
+    : QDialog(parent), m_paths(paths), m_opt(initial),
       m_anchorIndex(std::clamp(currentIndex, 0,
                                std::max(0, int(paths.size()) - 1))),
       m_override(currentOverride),
       m_overrideIndex(currentOverride.isNull() ? -1 : m_anchorIndex) {
+    // 护栏：kPaperCount 供序列化钳制用，须与 papers() 表长度一致（新增纸张
+    // 时同步）。防御：注入的 paperIndex 越界会让下拉初值与 m_opt 脱节，先钳；
+    // 用 papers().size() 而非 kPaperCount，release（Q_ASSERT 失效）下也准。
+    Q_ASSERT(int(papers().size()) == kPaperCount);
+    m_opt.paperIndex =
+        std::clamp(m_opt.paperIndex, 0, int(papers().size()) - 1);
     setObjectName(QStringLiteral("printPreviewDialog"));
     setWindowTitle(QStringLiteral("打印预览"));
     m_imageCache.setMaxCost(64 * 1024);   // ~64MB（cost 单位 KB）
@@ -244,7 +251,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
         auto* seg = new QPushButton(kOri[i], panel);
         seg->setObjectName(QStringLiteral("printOri%1").arg(i));
         seg->setCheckable(true);
-        seg->setChecked(i == 0);
+        seg->setChecked(i == (m_opt.landscape ? 1 : 0));
         seg->setAutoDefault(false);
         connect(seg, &QPushButton::clicked, this, [this, i]() {
             m_opt.landscape = (i == 1);
@@ -261,6 +268,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_borderless = new QCheckBox(QStringLiteral("无边距打印"), panel);
     m_borderless->setObjectName(QStringLiteral("printBorderless"));
     m_borderless->setToolTip(QStringLiteral("图像满版出血至纸边"));
+    m_borderless->setChecked(m_opt.borderless);
     connect(m_borderless, &QCheckBox::toggled, this, [this](bool on) {
         m_opt.borderless = on;
         refreshAll();
@@ -272,11 +280,13 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     auto* layRow = new QHBoxLayout;
     const QStringList kLay{QStringLiteral("单张"), QStringLiteral("多版"),
                            QStringLiteral("联系表")};
+    const int layIdx = m_opt.layout == LayoutMode::Single ? 0
+                     : m_opt.layout == LayoutMode::NUp ? 1 : 2;
     for (int i = 0; i < 3; ++i) {
         auto* seg = new QPushButton(kLay[i], panel);
         seg->setObjectName(QStringLiteral("printLayout%1").arg(i));
         seg->setCheckable(true);
-        seg->setChecked(i == 0);
+        seg->setChecked(i == layIdx);
         seg->setAutoDefault(false);
         connect(seg, &QPushButton::clicked, this, [this, i]() {
             m_opt.layout = i == 0 ? LayoutMode::Single
@@ -343,7 +353,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_gap->setObjectName(QStringLiteral("printGap"));
     m_gap->setRange(0, 12);
     m_gap->setValue(int(m_opt.gapMm));
-    auto* gapVal = new QLabel(QStringLiteral("3 mm"), panel);
+    auto* gapVal = new QLabel(QStringLiteral("%1 mm").arg(int(m_opt.gapMm)), panel);
     connect(m_gap, &QSlider::valueChanged, this, [this, gapVal](int v) {
         m_opt.gapMm = v;
         gapVal->setText(QStringLiteral("%1 mm").arg(v));
@@ -356,7 +366,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_rotateToFit = new QCheckBox(QStringLiteral("旋转以适应"), panel);
     m_rotateToFit->setObjectName(QStringLiteral("printRotateToFit"));
     m_rotateToFit->setToolTip(QStringLiteral("横竖混排自动转向铺满"));
-    m_rotateToFit->setChecked(true);
+    m_rotateToFit->setChecked(m_opt.rotateToFit);
     connect(m_rotateToFit, &QCheckBox::toggled, this, [this](bool on) {
         m_opt.rotateToFit = on;
         refreshAll();
@@ -368,11 +378,14 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     auto* scaleRow = new QHBoxLayout;
     const QStringList kScale{QStringLiteral("适应"), QStringLiteral("填满"),
                              QStringLiteral("实际"), QStringLiteral("自定义")};
+    const int scaleIdx = m_opt.scale == ScaleMode::Fit ? 0
+                       : m_opt.scale == ScaleMode::Fill ? 1
+                       : m_opt.scale == ScaleMode::Actual ? 2 : 3;
     for (int i = 0; i < 4; ++i) {
         auto* seg = new QPushButton(kScale[i], panel);
         seg->setObjectName(QStringLiteral("printScale%1").arg(i));
         seg->setCheckable(true);
-        seg->setChecked(i == 0);
+        seg->setChecked(i == scaleIdx);
         seg->setAutoDefault(false);
         connect(seg, &QPushButton::clicked, this, [this, i]() {
             m_opt.scale = i == 0 ? ScaleMode::Fit
@@ -394,8 +407,9 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_custom = new QSlider(Qt::Horizontal, m_customRow);
     m_custom->setObjectName(QStringLiteral("printCustomScale"));
     m_custom->setRange(10, 200);
-    m_custom->setValue(100);
-    auto* customVal = new QLabel(QStringLiteral("100%"), m_customRow);
+    m_custom->setValue(int(m_opt.customPercent));
+    auto* customVal = new QLabel(
+        QStringLiteral("%1%").arg(int(m_opt.customPercent)), m_customRow);
     connect(m_custom, &QSlider::valueChanged, this, [this, customVal](int v) {
         m_opt.customPercent = v;
         customVal->setText(QStringLiteral("%1%").arg(v));
@@ -407,7 +421,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
 
     m_centered = new QCheckBox(QStringLiteral("居中放置"), panel);
     m_centered->setObjectName(QStringLiteral("printCentered"));
-    m_centered->setChecked(true);
+    m_centered->setChecked(m_opt.centered);
     connect(m_centered, &QCheckBox::toggled, this, [this](bool on) {
         m_opt.centered = on;
         refreshAll();
@@ -434,11 +448,11 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addLayout(presetRow);
 
     auto* marginGrid = new QGridLayout;
-    const auto makeMarginSpin = [this, panel](const QString& name) {
+    const auto makeMarginSpin = [this, panel](const QString& name, int initial) {
         auto* spin = new QSpinBox(panel);
         spin->setObjectName(name);
         spin->setRange(0, 60);
-        spin->setValue(12);
+        spin->setValue(initial);
         spin->setSuffix(QStringLiteral(" mm"));
         connect(spin, qOverload<int>(&QSpinBox::valueChanged), this,
                 [this, spin](int v) {
@@ -457,14 +471,22 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
         });
         return spin;
     };
-    m_mT = makeMarginSpin(QStringLiteral("printMarginTop"));
-    m_mL = makeMarginSpin(QStringLiteral("printMarginLeft"));
-    m_mR = makeMarginSpin(QStringLiteral("printMarginRight"));
-    m_mB = makeMarginSpin(QStringLiteral("printMarginBottom"));
+    m_mT = makeMarginSpin(QStringLiteral("printMarginTop"),
+                          int(std::lround(m_opt.marginTop)));
+    m_mL = makeMarginSpin(QStringLiteral("printMarginLeft"),
+                          int(std::lround(m_opt.marginLeft)));
+    m_mR = makeMarginSpin(QStringLiteral("printMarginRight"),
+                          int(std::lround(m_opt.marginRight)));
+    m_mB = makeMarginSpin(QStringLiteral("printMarginBottom"),
+                          int(std::lround(m_opt.marginBottom)));
     m_marginLock = new QPushButton(QStringLiteral("联动"), panel);
     m_marginLock->setObjectName(QStringLiteral("printMarginLock"));
     m_marginLock->setCheckable(true);
-    m_marginLock->setChecked(true);
+    // 注入的四边可能不等（持久化恢复非对称边距）：仅当四边全等才默认开启
+    // 联动，否则关闭，避免用户改一边时被联动误拉平（Codex 复核）。
+    m_marginLock->setChecked(m_opt.marginTop == m_opt.marginLeft
+                             && m_opt.marginTop == m_opt.marginRight
+                             && m_opt.marginTop == m_opt.marginBottom);
     m_marginLock->setAutoDefault(false);
     marginGrid->addWidget(new QLabel(QStringLiteral("上"), panel), 0, 0);
     marginGrid->addWidget(m_mT, 0, 1);
@@ -483,6 +505,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_copies = new QSpinBox(panel);
     m_copies->setObjectName(QStringLiteral("printCopies"));
     m_copies->setRange(1, 99);
+    m_copies->setValue(m_opt.copies);
     connect(m_copies, qOverload<int>(&QSpinBox::valueChanged), this,
             [this](int v) { m_opt.copies = v; refreshAll(); });
     copiesRow->addWidget(m_copies);
@@ -491,12 +514,13 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_collate = new QCheckBox(QStringLiteral("逐份打印"), panel);
     m_collate->setObjectName(QStringLiteral("printCollate"));
     m_collate->setToolTip(QStringLiteral("整套输出后再印下一份"));
-    m_collate->setChecked(true);
+    m_collate->setChecked(m_opt.collate);
     connect(m_collate, &QCheckBox::toggled, this,
             [this](bool on) { m_opt.collate = on; });
     lay->addWidget(m_collate);
     m_reverse = new QCheckBox(QStringLiteral("倒序打印"), panel);
     m_reverse->setObjectName(QStringLiteral("printReverse"));
+    m_reverse->setChecked(m_opt.reverse);
     connect(m_reverse, &QCheckBox::toggled, this,
             [this](bool on) { m_opt.reverse = on; });
     lay->addWidget(m_reverse);
@@ -509,7 +533,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
         auto* seg = new QPushButton(kColor[i], panel);
         seg->setObjectName(QStringLiteral("printColor%1").arg(i));
         seg->setCheckable(true);
-        seg->setChecked(i == 0);
+        seg->setChecked(i == (m_opt.grayscale ? 1 : 0));
         seg->setAutoDefault(false);
         connect(seg, &QPushButton::clicked, this, [this, i]() {
             m_opt.grayscale = (i == 1);
@@ -529,7 +553,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
         auto* seg = new QPushButton(kSharpen[i], panel);
         seg->setObjectName(QStringLiteral("printSharpen%1").arg(i));
         seg->setCheckable(true);
-        seg->setChecked(i == 1);
+        seg->setChecked(i == m_opt.sharpen);
         seg->setAutoDefault(false);
         connect(seg, &QPushButton::clicked, this, [this, i]() {
             m_opt.sharpen = i;
@@ -551,6 +575,9 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_markName->setObjectName(QStringLiteral("printMarkName"));
     m_markNum = new QCheckBox(QStringLiteral("序号标签"), panel);
     m_markNum->setObjectName(QStringLiteral("printMarkNum"));
+    m_markCrop->setChecked(m_opt.markCrop);
+    m_markName->setChecked(m_opt.markName);
+    m_markNum->setChecked(m_opt.markNum);
     for (QCheckBox* c : {m_markCrop, m_markName, m_markNum}) {
         connect(c, &QCheckBox::toggled, this, [this]() {
             m_opt.markCrop = m_markCrop->isChecked();
