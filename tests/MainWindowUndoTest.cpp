@@ -225,6 +225,51 @@ private slots:
         QVERIFY(waitUndoDisabled(e));
         QVERIFY(!e.redoAct->isEnabled());
     }
+
+    // ---- 片F5(P24) 前后对比动作(与撤销历史同源联动) ----
+
+    void beforeAfterActionFollowsHistory() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        Env e;
+        QVERIFY(makeEnv(e, writeImage(dir, QStringLiteral("a.png"), Qt::blue)));
+        QVERIFY(waitPixel(e, Qt::blue));
+        auto* ba = e.window->findChild<QAction*>(QStringLiteral("actBeforeAfter"));
+        QVERIFY(ba);
+        QVERIFY(ba->isCheckable());
+        QVERIFY(!ba->isEnabled());                       // 无编辑:无「前后」可比,置灰
+
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));      // 一次编辑 → 出现历史
+        QVERIFY(ba->isEnabled());
+
+        ba->trigger();                                   // 开对比(checkable → 勾选)
+        QVERIFY(ba->isChecked());
+
+        e.undoAct->trigger();                            // 撤到底:当前帧回到基态
+        QVERIFY(!ba->isEnabled());                       // 无「前后」差异 → 置灰
+        QVERIFY(!ba->isChecked());                       // 且自动退出对比态
+    }
+
+    void switchingImageResetsBeforeAfter() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString a = writeImage(dir, QStringLiteral("a.png"), Qt::blue);
+        const QString b = writeImage(dir, QStringLiteral("b.png"), Qt::green);
+        Env e;
+        QVERIFY(makeEnv(e, a));
+        QVERIFY(waitPixel(e, Qt::blue));
+        auto* ba = e.window->findChild<QAction*>(QStringLiteral("actBeforeAfter"));
+        QVERIFY(ba);
+        QVERIFY(e.edit->applyImage(tile(Qt::red)));
+        ba->trigger();
+        QVERIFY(ba->isEnabled());
+        QVERIFY(ba->isChecked());
+
+        e.window->openImage(b);                          // 换图:新基态,历史作废
+        QVERIFY(waitPixel(e, Qt::green));
+        QVERIFY(!ba->isEnabled());                       // 跨图对比失效
+        QVERIFY(!ba->isChecked());                       // 自动退出对比态
+    }
 };
 
 QTEST_MAIN(MainWindowUndoTest)

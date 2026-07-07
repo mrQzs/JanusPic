@@ -1042,6 +1042,22 @@ target_include_directories(tImageViewLock PRIVATE
 target_link_libraries(tImageViewLock PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewLock COMMAND tImageViewLock)
 
+# 片F5(P24) Before/After 对比滑块：ImageView 对比态(叠原图 + 分界拖动)。ImageView 复用
+# CompareController.h 里 inline 的 splitXForCanvas/splitPercentForX(头内定义,无需连编其 .cpp)。
+add_executable(tImageViewCompare
+    ImageViewCompareTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+)
+target_include_directories(tImageViewCompare PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tImageViewCompare PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewCompare COMMAND tImageViewCompare)
+
 # 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
 add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
 target_link_libraries(tAerialOverlayE2E PRIVATE

@@ -41,6 +41,7 @@ public:
     QImage orientedImage() const;   // 当前帧应用显示朝向（旋转/翻转）后的像素
     QImage currentSourceImage() const noexcept { return m_source; }   // 当前帧（含动画当前帧）
     QImage displayedImageForTest() const;   // 16d:显示 pixmap 回读（高位深应已降 8）
+    QImage compareBeforeDisplayForTest() const { return m_compareBeforeDisplay; }   // 片F5:before 显示缓存回读
     void clearImage();
     void setPlaceholder(const QString& text);   // 显示居中提示（如”加载中…”），清空当前图
 
@@ -94,6 +95,18 @@ public:
     bool flippedV()  const noexcept { return m_flipV; }
     void setOrientation(int rotation, bool flipH, bool flipV);   // 会话恢复用
 
+    // 片F5(P24) Before/After 对比滑块：把「原图(before)」按竖直分界线叠在当前显示帧
+    // (after)左半，拖动分界揭示。before 传源空间原帧(撤销栈基态);显示按当前朝向缓存
+    // 对齐、随缩放/平移联动(drawForeground 在场景坐标绘)。宿主(MainWindow)据编辑历史
+    // 启停并喂入基态；关文档(clearImage)自动清态,换帧/撤销重做(setImage)保持态不变。
+    void setCompareBefore(const QImage& beforeSource);   // 源空间原图；null 清除并重建缓存
+    void setCompareEnabled(bool on);
+    bool compareEnabled() const noexcept { return m_compareEnabled; }
+    // 真正可绘：已启用 且 有 before 且 有当前帧。
+    bool compareActive()  const noexcept;
+    void setCompareSplit(int percent);                   // 钳 [0,100]，默认 50
+    int  compareSplit()   const noexcept { return m_compareSplit; }
+
 public slots:
     void fitToWindow();   // 模式 -> Fit
     void actualSize();    // 模式 -> Actual（1:1）
@@ -139,6 +152,7 @@ protected:
     void resizeEvent(QResizeEvent* e)      override;
     void scrollContentsBy(int dx, int dy)  override;
     void changeEvent(QEvent* e)            override;   // 主题切换（StyleChange/PaletteChange）重读
+    void drawForeground(QPainter* p, const QRectF& rect) override;   // 片F5:对比叠加 + 抓手
 
 private:
     enum class Mode { Fit, Actual, Free };
@@ -174,6 +188,8 @@ private:
     void  finishCropMode();                            // 退出圈选态（恢复拖拽/光标）
     QRect cropBandRect(const QPoint& pos) const;       // 视口坐标圈选框（含比例锁定）
     QRect bandToSourceRect(const QRect& band) const;   // 视口框 → 源图像素矩形（钳制）
+    void  rebuildCompareBefore();                      // 片F5:before 源 → 降8 + 当前朝向显示缓存
+    int   compareSeamX() const;                        // 片F5:分界线视口 x（split% × 视口宽）
 
     janus::plugin::IThemeService* m_theme  = nullptr;   // 不拥有；主题取色源
     QGraphicsScene*      m_scene           = nullptr;
@@ -204,6 +220,12 @@ private:
     int                  m_rotation        = 0;    // 0/90/180/270，顺时针
     bool                 m_flipH           = false;
     bool                 m_flipV           = false;
+    // 片F5(P24) Before/After 对比态。
+    QImage               m_compareBeforeSource;     // 源空间原图（真值,位深保留）
+    QImage               m_compareBeforeDisplay;    // 显示缓存（降8 + orientedCopy,逐帧免重算）
+    bool                 m_compareEnabled   = false;
+    int                  m_compareSplit     = 50;   // 分界线位置百分比 [0,100]
+    bool                 m_draggingCompare  = false;
 
     static constexpr qreal kMin  = 0.02;
     static constexpr qreal kMax  = 64.0;

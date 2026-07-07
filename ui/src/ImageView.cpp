@@ -1,6 +1,7 @@
 #include "ImageView.h"
 
 #include "AerialOverlay.h"
+#include "CompareController.h"   // 片F5:复用 splitXForCanvas/splitPercentForX 几何自由函数
 
 #include "janus/core/Precision.h"
 #include "janus/plugin/IThemeService.h"
@@ -121,6 +122,10 @@ void ImageView::setImage(const QImage& img) {
     m_flipH    = false;
     m_flipV    = false;
     setDisplayImage(m_displayBase);   // 新图复位朝向，显示图即源图(高位深已降 8)
+
+    // 片F5:换帧(撤销/重做/应用编辑)会复位朝向,before 显示缓存须随之重建到 0°,
+    // 否则「旋转→撤销」后 after 已回正而 before 缓存仍旧朝向 → 错位(Codex 复核高危 2)。
+    if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
 
     applyViewPolicy(prior, img.size());
     updateOverlay();
@@ -351,6 +356,18 @@ void ImageView::mousePressEvent(QMouseEvent* e) {
         e->accept();
         return;
     }
+    // 片F5:对比活动时,分界抓手近旁左键起拖(远离仍落到基类平移)。
+    if (compareActive() && e->button() == Qt::LeftButton) {
+        const int grab = qMax(12, qRound(fontMetrics().height() * 1.0));
+        const int x = e->position().toPoint().x();
+        if (qAbs(x - compareSeamX()) <= grab) {
+            m_draggingCompare = true;
+            setCompareSplit(splitPercentForX(viewport()->rect(), x));
+            viewport()->setCursor(Qt::SplitHCursor);
+            e->accept();
+            return;
+        }
+    }
     QGraphicsView::mousePressEvent(e);
 }
 
@@ -369,6 +386,12 @@ void ImageView::mouseMoveEvent(QMouseEvent* e) {
         e->accept();
         return;
     }
+    // 片F5:对比拖动进行中——按住移动即改分界(钳位由 setCompareSplit 负责)。
+    if (m_draggingCompare) {
+        setCompareSplit(splitPercentForX(viewport()->rect(), e->position().toPoint().x()));
+        e->accept();
+        return;
+    }
     QColor c; QPoint p;
     if (pickHitTest(e->position(), c, p))
         emit colorHovered(c, p, e->position().toPoint());
@@ -384,6 +407,13 @@ void ImageView::mouseReleaseEvent(QMouseEvent* e) {
             emit cropSelected(srcRect);
         else
             emit cropCanceled();
+        e->accept();
+        return;
+    }
+    // 片F5:结束对比分界拖动。
+    if (m_draggingCompare && e->button() == Qt::LeftButton) {
+        m_draggingCompare = false;
+        viewport()->unsetCursor();
         e->accept();
         return;
     }
@@ -416,6 +446,9 @@ void ImageView::applyOrientation() {
     // 每次方向变化的全图开销);真值 orientedImage() 语义不变。
     setDisplayImage(orientedCopy(m_displayBase));
 
+    // 片F5:对比活动时 before 缓存也随朝向重建,保持与 after 对齐。
+    if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
+
     if (m_mode == Mode::Fit) refit();
     else                     setAbsoluteScale(m_scale);
     updateOverlay();
@@ -435,6 +468,113 @@ void ImageView::flipVertical()   { m_flipV = !m_flipV;                    applyO
 void ImageView::resetOrientation() {
     m_rotation = 0; m_flipH = false; m_flipV = false;
     applyOrientation();
+}
+
+// ---- 片F5(P24) Before/After 对比滑块 ----
+
+bool ImageView::compareActive() const noexcept {
+    return m_compareEnabled
+        && !m_compareBeforeDisplay.isNull()
+        && m_item && !m_item->pixmap().isNull();
+}
+
+void ImageView::setCompareBefore(const QImage& beforeSource) {
+    m_compareBeforeSource = beforeSource;
+    rebuildCompareBefore();
+    if (m_compareEnabled) viewport()->update();
+}
+
+void ImageView::setCompareEnabled(bool on) {
+    if (m_compareEnabled == on) return;
+    m_compareEnabled = on;
+    if (!on) {
+        m_draggingCompare = false;
+        viewport()->unsetCursor();
+    }
+    viewport()->update();
+}
+
+void ImageView::setCompareSplit(int percent) {
+    const int p = std::clamp(percent, 0, 100);
+    if (p == m_compareSplit) return;
+    m_compareSplit = p;
+    if (compareActive()) viewport()->update();
+}
+
+int ImageView::compareSeamX() const {
+    return splitXForCanvas(viewport()->rect(), m_compareSplit);
+}
+
+void ImageView::rebuildCompareBefore() {
+    if (m_compareBeforeSource.isNull()) { m_compareBeforeDisplay = QImage(); return; }
+    // 与显示帧同规格:高位深降 8(设计 D5) → 按当前朝向变换,保证与 after 逐像素对齐。
+    const QImage base8 = janus::core::isDeepColor(m_compareBeforeSource)
+        ? m_compareBeforeSource.convertToFormat(QImage::Format_ARGB32)
+        : m_compareBeforeSource;
+    m_compareBeforeDisplay = orientedCopy(base8);
+}
+
+void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
+    QGraphicsView::drawForeground(p, rect);
+    if (!compareActive()) return;
+
+    const QRect vp = viewport()->rect();
+    if (vp.width() <= 0) return;
+    const int seamX = compareSeamX();
+
+    // (1) 原图(before):场景坐标绘于 item 原点(与 after 对齐),clip 到分界线左半。
+    //     drawForeground 的画笔处于场景坐标系(经视图变换映射到视口),故随缩放/平移联动。
+    const qreal seamSceneX = mapToScene(QPoint(seamX, 0)).x();
+    QRectF leftClip = rect;                 // rect = 当前曝光的场景区域
+    leftClip.setRight(seamSceneX);          // 只保留分界线左侧
+    if (leftClip.width() > 0.0) {
+        p->save();
+        p->setClipRect(leftClip);
+        p->setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p->drawImage(QPointF(0.0, 0.0), m_compareBeforeDisplay);   // item 在场景原点
+        p->restore();
+    }
+
+    // (2) 分界线 + 圆抓手 + 原图/结果角标:视口坐标绘(恒定尺寸,不随缩放)。
+    p->save();
+    p->setWorldMatrixEnabled(false);
+    p->setRenderHint(QPainter::Antialiasing, true);
+    QColor accent(0x1c, 0xa2, 0xc3);        // 兜底青(对齐 CompareWindow kAccent)
+    if (m_theme) accent = m_theme->color(janus::plugin::ThemeToken::AccentCyan);
+
+    p->setPen(QPen(accent, 2));
+    p->setBrush(Qt::NoBrush);
+    p->drawLine(seamX, vp.top(), seamX, vp.bottom());
+
+    // 抓手圆:半径按字体度量自适应(1080p/4K 不写死)。深底 + 青环 + 双向箭头。
+    const int r  = qMax(11, qRound(fontMetrics().height() * 0.9));
+    const int cy = vp.center().y();
+    p->setBrush(QColor(0, 0, 0, 150));
+    p->drawEllipse(QPoint(seamX, cy), r, r);
+    p->setPen(QColor(0xe8, 0xea, 0xee));
+    p->drawText(QRect(seamX - r, cy - r, 2 * r, 2 * r), Qt::AlignCenter,
+                QStringLiteral("‹ ›"));
+
+    // 角标:左=原图、右=结果(视口上缘半透明 chip);分界线过近该侧则不画,避免误导。
+    const int pad = qMax(6, r / 2);
+    p->setPen(Qt::NoPen);
+    auto tag = [&](const QString& s, bool leftSide) {
+        const QRect tb = fontMetrics().boundingRect(s);
+        QRect chip(0, vp.top() + pad, tb.width() + 2 * pad, tb.height() + pad);
+        if (leftSide) chip.moveLeft(vp.left() + pad);
+        else          chip.moveRight(vp.right() - pad);
+        // 该侧被分界线压没(可视宽 < chip)则跳过。
+        if (leftSide  && seamX < chip.right()) return;
+        if (!leftSide && seamX > chip.left())  return;
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(0, 0, 0, 120));
+        p->drawRoundedRect(chip, 4, 4);
+        p->setPen(QColor(0xe8, 0xea, 0xee));
+        p->drawText(chip, Qt::AlignCenter, s);
+    };
+    tag(QStringLiteral("原图"), true);
+    tag(QStringLiteral("结果"), false);
+    p->restore();
 }
 
 void ImageView::stopMovie() {
@@ -504,6 +644,11 @@ bool ImageView::restoreViewState(const QString& key) {
 
 void ImageView::clearImage() {
     cancelCropSelection();   // 圈选中关图：取消会话
+    // 片F5:关文档语义——对比态一并丢弃(换帧/撤销重做走 setImage,不经此,故保持态)。
+    m_compareEnabled  = false;
+    m_draggingCompare = false;
+    m_compareBeforeSource  = QImage();
+    m_compareBeforeDisplay = QImage();
     m_transientPrior = PriorView{};   // 关文档语义:前态一并丢弃
     stopMovie();
     if (m_placeholder) m_placeholder->hide();
@@ -615,6 +760,9 @@ void ImageView::resizeEvent(QResizeEvent* e) {
 
 void ImageView::scrollContentsBy(int dx, int dy) {
     QGraphicsView::scrollContentsBy(dx, dy);
+    // 片F5:对比叠加(before + 分界抓手)不是场景内容,QGraphicsView 平移的局部 blit 优化
+    // 会拖影/错位分界线,故对比活动时强制整视口重绘(Codex 复核中 1)。
+    if (compareActive()) viewport()->update();
     updateOverlay();
 }
 

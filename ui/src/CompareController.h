@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <algorithm>
+
 namespace janus::ui {
 
 enum class CompareMode { Two, Four, Slider };
@@ -56,7 +58,14 @@ private:
 QVector<QRect> computeCompareRects(QSize viewport, int paneCount, int gap);
 
 // A·B 滑块几何：split% ↔ canvas 内分隔 x（纯函数，可测）。
-int splitXForCanvas(const QRect& canvas, int splitPercent);
-int splitPercentForX(const QRect& canvas, int x);
+// 片F5:改 inline 头内定义——看图态 ImageView 头内即得,不引入跨 TU 链接依赖
+// (否则每个直接编译 ImageView.cpp 的测试 target 都要连编 CompareController.cpp)。
+inline int splitXForCanvas(const QRect& canvas, int splitPercent) {
+    return canvas.left() + canvas.width() * std::clamp(splitPercent, 0, 100) / 100;
+}
+inline int splitPercentForX(const QRect& canvas, int x) {
+    if (canvas.width() <= 0) return 0;
+    return std::clamp(int((x - canvas.left()) * 100 / canvas.width()), 0, 100);
+}
 
 }  // namespace janus::ui

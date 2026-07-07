@@ -1146,6 +1146,17 @@ void MainWindow::buildMenus() {
     connect(m_overlayAct, &QAction::toggled, this, &MainWindow::onOverlayToggled);
     addAction(m_overlayAct);   // 全屏隐藏菜单时快捷键仍生效
 
+    // 片F5(P24) 前后对比:把打开时原图按竖直分界叠在编辑结果左半,拖动揭示。
+    // 仅在存在编辑历史(可撤销)时可用;快捷键 `\`(Lightroom 惯例)。
+    m_beforeAfterAct = m_viewMenu->addAction(QStringLiteral("前后对比(&B)"));
+    m_beforeAfterAct->setObjectName(QStringLiteral("actBeforeAfter"));
+    m_beforeAfterAct->setCheckable(true);
+    m_beforeAfterAct->setShortcut(QKeySequence(Qt::Key_Backslash));
+    m_beforeAfterAct->setStatusTip(QStringLiteral("拖动分界线对比编辑前后（需有编辑历史）"));
+    m_beforeAfterAct->setEnabled(false);
+    connect(m_beforeAfterAct, &QAction::toggled, this, &MainWindow::onBeforeAfterToggled);
+    addAction(m_beforeAfterAct);   // 全屏隐藏菜单时快捷键仍生效
+
     m_viewMenu->addSeparator();
     auto* fsAct = m_viewMenu->addAction(QStringLiteral("全屏"));
     fsAct->setShortcut(QKeySequence(Qt::Key_F11));
@@ -1737,6 +1748,47 @@ void MainWindow::recordEditState(const QImage& state) {
 void MainWindow::refreshUndoActions() {
     if (m_undoAct) m_undoAct->setEnabled(m_undoStack && m_undoStack->canUndo());
     if (m_redoAct) m_redoAct->setEnabled(m_undoStack && m_undoStack->canRedo());
+    refreshBeforeAfterAction();   // 片F5:对比可用性随编辑历史/文档态同步联动
+}
+
+// 片F5(P24):前后对比开关。开=取撤销栈基态(打开时原图)喂入看图画布并启用叠加;
+// 关=停用。可用性由 refreshBeforeAfterAction 把关(此槽仅在动作可用时才可能触发,
+// 但仍守卫基态非空,避免竞态下喂空图)。
+void MainWindow::onBeforeAfterToggled(bool on) {
+    if (!m_view) return;
+    if (on) {
+        const QImage before = m_undoStack ? m_undoStack->baseState() : QImage();
+        if (before.isNull()) {   // 无原图可比:回退勾选,不进对比态
+            QSignalBlocker block(m_beforeAfterAct);
+            if (m_beforeAfterAct) m_beforeAfterAct->setChecked(false);
+            m_view->setCompareEnabled(false);
+            return;
+        }
+        m_view->setCompareBefore(before);
+        m_view->setCompareEnabled(true);
+    } else {
+        m_view->setCompareEnabled(false);
+    }
+}
+
+// 可用 = 有可撤销的编辑历史(游标>0 ⟺ 当前帧≠基态) 且 开图原帧仍在栈底(未被预算逐出,
+// 否则拿不到真原图) 且 文档打开。不可用且当前处于对比态时静默退出(撤到底/换图/关文档/
+// 原图逐出),并释放看图画布持有的原图缓存。
+void MainWindow::refreshBeforeAfterAction() {
+    if (!m_beforeAfterAct) return;
+    const bool avail = m_undoStack && m_undoStack->canUndo()
+                       && m_undoStack->originalRetained()
+                       && m_ctx && m_ctx->document() && m_ctx->document()->isOpen();
+    m_beforeAfterAct->setEnabled(avail);
+    if (!avail && (m_beforeAfterAct->isChecked() ||
+                   (m_view && m_view->compareEnabled()))) {
+        QSignalBlocker block(m_beforeAfterAct);
+        m_beforeAfterAct->setChecked(false);
+        if (m_view) {
+            m_view->setCompareEnabled(false);
+            m_view->setCompareBefore(QImage());   // 释放旧图,避免跨图残留
+        }
+    }
 }
 
 void MainWindow::onActionFullScreen() {

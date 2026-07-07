@@ -113,13 +113,6 @@ QVector<QRect> computeCompareRects(QSize viewport, int paneCount, int gap) {
     return rects;
 }
 
-int splitXForCanvas(const QRect& canvas, int splitPercent) {
-    return canvas.left() + canvas.width() * std::clamp(splitPercent, 0, 100) / 100;
-}
-
-int splitPercentForX(const QRect& canvas, int x) {
-    if (canvas.width() <= 0) return 0;
-    return std::clamp(int((x - canvas.left()) * 100 / canvas.width()), 0, 100);
-}
+// 片F5:splitXForCanvas / splitPercentForX 已移至头文件 inline 定义(看图态复用免链接依赖)。
 
 }  // namespace janus::ui

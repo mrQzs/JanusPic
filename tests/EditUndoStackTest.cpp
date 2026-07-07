@@ -112,6 +112,41 @@ private slots:
         QCOMPARE(last, QColor(Qt::cyan).rgba());
     }
 
+    void baseStateReturnsOriginalAcrossEdits() {
+        // 片F5:基态 = 开图原帧,编辑/撤销/重做只移游标,不动 states[0]。
+        EditUndoStack s;
+        QVERIFY(s.baseState().isNull());          // 空栈无基态
+        s.reset(tile(Qt::blue));
+        QCOMPARE(probe(s.baseState()), QColor(Qt::blue).rgba());
+        s.pushState(tile(Qt::red));
+        s.pushState(tile(Qt::green));
+        QCOMPARE(probe(s.baseState()), QColor(Qt::blue).rgba());   // 多次编辑后仍是原帧
+        s.undo();
+        QCOMPARE(probe(s.baseState()), QColor(Qt::blue).rgba());   // 撤销后不变
+        s.clear();
+        QVERIFY(s.baseState().isNull());          // 关文档后无基态
+    }
+
+    void originalRetainedUntilBaseEvicted() {
+        // Codex 复核高危 1:预算逐出会丢弃 states[0](开图原帧),此后 baseState() 不再是
+        // 原图,但 canUndo() 仍可为真——originalRetained() 必须转假,供对比侧禁用,绝不拿
+        // 错误 before 冒充原图。用 600B 预算(8×8 ARGB32≈256B/帧)连推四编辑触发逐出。
+        EditUndoStack s(600);
+        s.reset(tile(Qt::blue));
+        QVERIFY(s.originalRetained());            // 原图在栈底
+        s.pushState(tile(Qt::red));
+        QVERIFY(s.originalRetained());
+        s.pushState(tile(Qt::green));
+        s.pushState(tile(Qt::yellow));
+        s.pushState(tile(Qt::cyan));              // 逐出触发:blue 基态被丢弃
+        QVERIFY(s.canUndo());                     // 仍可撤销(游标>0)
+        QVERIFY(!s.originalRetained());           // 但原图已逐出 → 对比不可用
+        QVERIFY(probe(s.baseState()) != QColor(Qt::blue).rgba());   // first() 已非原图
+
+        s.reset(tile(Qt::magenta));               // 换图:原图重新在栈底
+        QVERIFY(s.originalRetained());
+    }
+
     void budgetNeverDropsCursorState() {
         // 预算小于单帧:也必须保住游标帧(当前状态不可破坏),只是无历史。
         EditUndoStack s(1);

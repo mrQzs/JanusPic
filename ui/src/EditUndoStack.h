@@ -23,6 +23,10 @@ public:
     void reset(const QImage& base);       // 开图/切图:唯一基态(空图等价 clear)
     void clear();                         // 关文档:空栈
     void pushState(const QImage& state);  // applyImage 后的新状态(空图忽略)
+    QImage baseState() const;             // 片F5:栈底基态(=开图原帧);空栈返回 null
+    // 片F5:开图原帧是否仍在栈底(预算逐出会丢弃 states[0],此后 baseState() 不再是原图)。
+    // 供「前后对比」把关:原图已逐出则禁用对比,绝不拿错误 before 冒充原图。
+    bool originalRetained() const;
     bool canUndo() const;
     bool canRedo() const;
     QImage undo();                        // 前置 canUndo();返回回退到的帧
@@ -36,6 +40,7 @@ private:
     QVector<QImage> m_states;
     int             m_cursor = -1;
     qint64          m_budget;
+    bool            m_baseEvicted = false;   // 片F5:原始基态(states[0])是否已被预算逐出
 };
 
 }  // namespace janus::ui

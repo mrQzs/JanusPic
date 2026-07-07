@@ -114,6 +114,7 @@ private slots:
 
     void onEditUndo();   // 片U1:Ctrl+Z 全局编辑撤销(快照栈)
     void onEditRedo();   // 片U1:Ctrl+Y 重做
+    void onBeforeAfterToggled(bool on);   // 片F5(P24):前后对比开关(看图态叠加原图)
 
     void onPluginCommand(QString commandId);                  // queued from any thread
     void onDocumentEvent(QString topic, QVariantMap payload); // queued from any thread
@@ -122,6 +123,7 @@ private slots:
 private:
     void recordEditState(const QImage& state);   // 片U1:applyImage 唯一挂接点
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
+    void refreshBeforeAfterAction();             // 片F5:前后对比可用/勾选态联动(并入 refreshUndoActions)
     void buildMenus();
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
@@ -221,6 +223,7 @@ private:
     QMenu*                                    m_wallpaperMenu = nullptr;   // 片F4 File ▸ 设为壁纸（有图时启用）
     QAction*                                  m_undoAct       = nullptr;   // 片U1 编辑 ▸ 撤销
     QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
+    QAction*                                  m_beforeAfterAct = nullptr;  // 片F5 视图 ▸ 前后对比(有编辑历史时启用)
     std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)
     QMenu*                                    m_quickSaveMenu = nullptr;   // P10 快速另存为子菜单
     QMenu*                                    m_quickSaveDirMenu = nullptr;   // 命令面板排除的「输出目录」子菜单

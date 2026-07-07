@@ -7,6 +7,7 @@ EditUndoStack::EditUndoStack(qint64 budgetBytes) : m_budget(budgetBytes) {}
 void EditUndoStack::reset(const QImage& base) {
     m_states.clear();
     m_cursor = -1;
+    m_baseEvicted = false;       // 片F5:新基态,原图重新在栈底
     if (base.isNull()) return;   // 空基态等价 clear(开图失败/动画帧)
     m_states.append(base);
     m_cursor = 0;
@@ -15,6 +16,7 @@ void EditUndoStack::reset(const QImage& base) {
 void EditUndoStack::clear() {
     m_states.clear();
     m_cursor = -1;
+    m_baseEvicted = false;
 }
 
 void EditUndoStack::pushState(const QImage& state) {
@@ -49,6 +51,18 @@ QImage EditUndoStack::redo() {
 
 int EditUndoStack::stateCount() const { return int(m_states.size()); }
 
+QImage EditUndoStack::baseState() const {
+    // 片F5:栈底基态。仅当 originalRetained() 为真时 first() 才是真正的开图原帧——
+    // 预算逐出会 removeFirst() 丢弃 states[0](m_baseEvicted 记之),此后 first() 是最老
+    // 留存历史帧,非原图;MainWindow 侧靠 originalRetained() 把关,原图逐出即禁用对比,
+    // 绝不拿错误 before 冒充原图(Codex 复核高危 1)。
+    return m_states.isEmpty() ? QImage() : m_states.first();
+}
+
+bool EditUndoStack::originalRetained() const {
+    return !m_states.isEmpty() && !m_baseEvicted;
+}
+
 void EditUndoStack::setBudgetBytes(qint64 bytes) {
     m_budget = bytes;
     evictOverBudget();
@@ -69,8 +83,9 @@ void EditUndoStack::evictOverBudget() {
         return sum;
     };
     while (m_cursor > 0 && historyBytes() > m_budget) {
-        m_states.removeFirst();
+        m_states.removeFirst();      // 丢最老历史帧;首次即丢弃开图原帧(states[0])
         --m_cursor;
+        m_baseEvicted = true;        // 片F5:原图已不在栈底,对比不得再拿 first() 当原图
     }
     while (m_states.size() - 1 > m_cursor && historyBytes() > m_budget)
         m_states.removeLast();
