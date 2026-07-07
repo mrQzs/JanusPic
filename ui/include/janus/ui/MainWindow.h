@@ -88,6 +88,7 @@ private slots:
     void onPrint();             // File ▸ 打印…
     void onQuickSaveTo(const QString& suffix);   // P10：免对话框快速另存为 png/jpg/webp/tif
     void onDeleteCurrent();     // A5：删除当前图（回收站/永久按配置），导航跳最近邻
+    void onRenameCurrent();     // 片F2a：F2 重命名当前文件，校验后无缝切新路径
     void onFindToggle();        // Ctrl+F：显示/聚焦文件名搜索栏
     void onFindTextChanged();   // 实时过滤
     void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
@@ -187,6 +188,7 @@ private:
     QAction*                                  m_safeSaveAct   = nullptr;
     QAction*                                  m_printAct      = nullptr;   // File ▸ 打印…（有图时启用）
     QAction*                                  m_deleteAct     = nullptr;   // A5 File ▸ 删除（有图时启用）
+    QAction*                                  m_renameAct     = nullptr;   // 片F2a File ▸ 重命名（有图时启用）
     QAction*                                  m_undoAct       = nullptr;   // 片U1 编辑 ▸ 撤销
     QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
     std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)

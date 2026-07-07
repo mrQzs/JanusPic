@@ -273,6 +273,13 @@ target_link_libraries(tMainWindowUndo PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowUndo COMMAND tMainWindowUndo)
 
+# 片F2a/F2b 文件整理三件套:重命名/复制到/移动到(真实 MainWindow + 临时目录,
+# 模态框 QTimer 驱动,先例 QuickSaveE2E)。
+add_executable(tMainWindowFileOps MainWindowFileOpsTest.cpp)
+target_link_libraries(tMainWindowFileOps PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowFileOps COMMAND tMainWindowFileOps)
+
 # B2 跨层放映通道:slideshow.requested 事件 → MainWindow 起放映窗。
 add_executable(tSlideshowRequestE2E SlideshowRequestE2ETest.cpp)
 target_link_libraries(tSlideshowRequestE2E PRIVATE

@@ -72,6 +72,7 @@
 #include <QGraphicsOpacityEffect>
 #include <QImage>
 #include <QImageReader>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QRegularExpression>
@@ -940,6 +941,15 @@ void MainWindow::buildMenus() {
     m_deleteAct->setStatusTip(
         QStringLiteral("删除当前图片（回收站或永久删除，可在设置▸常规配置）"));
     connect(m_deleteAct, &QAction::triggered, this, &MainWindow::onDeleteCurrent);
+
+    // 片F2a:重命名当前文件。F2 对齐主流看图器;成功后无缝续看新路径。
+    m_renameAct = m_fileMenu->addAction(QStringLiteral("重命名(&M)..."));
+    m_renameAct->setObjectName(QStringLiteral("actFileRename"));
+    m_renameAct->setShortcut(QKeySequence(Qt::Key_F2));
+    m_renameAct->setEnabled(false);
+    m_renameAct->setStatusTip(
+        QStringLiteral("重命名当前图片文件（同名不覆盖，缩放/朝向随新名保持）"));
+    connect(m_renameAct, &QAction::triggered, this, &MainWindow::onRenameCurrent);
 
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
@@ -2294,6 +2304,89 @@ void MainWindow::onDeleteCurrent() {
     }
 }
 
+// 片F2a:重命名当前文件(F2)。QInputDialog 预填当前名并选中主干;校验空名/
+// 非法字符/同名(P10「永不覆盖」契约:同名一律拒绝,仅大小写调整放行)。
+// 执行对齐 A5:先关文档释放句柄,QFile::rename 带短重试,失败重开原图;
+// 成功无缝切到新路径——P13d 视图记忆先迁移到新键,opened 事件里
+// restoreViewState(新路径) 命中,缩放/朝向跨重命名保持。
+void MainWindow::onRenameCurrent() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    const QString path = doc->currentPath();
+    if (path.isEmpty() || !QFileInfo::exists(path)) return;
+
+    const QFileInfo fi(path);
+    QInputDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("renameInputDialog"));
+    dlg.setWindowTitle(QStringLiteral("重命名"));
+    dlg.setLabelText(QStringLiteral("新文件名："));
+    dlg.setInputMode(QInputDialog::TextInput);
+    dlg.setTextValue(fi.fileName());
+    // QInputDialog 打开默认全选;改为仅选中主干(不含扩展名),直接输入即换名
+    // 不动后缀。singleShot(0) 在 exec 事件循环内执行,晚于其自身的全选。
+    if (const int stemLen = fi.completeBaseName().size(); stemLen > 0) {
+        QPointer<QInputDialog> dp(&dlg);
+        QTimer::singleShot(0, &dlg, [dp, stemLen] {
+            if (!dp) return;
+            if (auto* edit = dp->findChild<QLineEdit*>())
+                edit->setSelection(0, stemLen);
+        });
+    }
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    const QString newName = dlg.textValue().trimmed();
+    if (newName == fi.fileName()) return;   // 名字未变:静默返回
+    if (newName.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("重命名"),
+                             QStringLiteral("文件名不能为空。"));
+        return;
+    }
+    // Windows 文件名非法字符;含路径分隔符也在内,输入只允许纯文件名。
+    static const QRegularExpression kBadFsChars(QStringLiteral("[\\\\/:*?\"<>|]"));
+    if (newName.contains(kBadFsChars)) {
+        QMessageBox::warning(this, QStringLiteral("重命名"),
+            QStringLiteral("文件名不能包含以下字符：\\ / : * ? \" < > |"));
+        return;
+    }
+    const QString newPath = fi.absolutePath() + QLatin1Char('/') + newName;
+    // 仅大小写变化在 Windows 上仍是同一文件,放行(QFileInfo::exists 对其恒真,
+    // 不能当冲突);其余同名一律拒绝,不提供覆盖。
+    const bool caseOnly =
+        QString::compare(newName, fi.fileName(), Qt::CaseInsensitive) == 0;
+    if (!caseOnly && QFileInfo::exists(newPath)) {
+        QMessageBox::warning(this, QStringLiteral("重命名"),
+            QStringLiteral("「%1」已存在，不会覆盖，请换一个名字。").arg(newName));
+        return;
+    }
+
+    // P13d:把当前视图状态先记到新路径键下(记忆迁移;开关关闭时为 no-op)。
+    if (m_view) m_view->rememberViewState(newPath);
+    doc->close();            // 释放解码器/动画对文件的占用(Windows 改名前提)
+    doc->invalidate(path);   // 旧路径缓存帧作废
+    // A5 同款有限重试:缩略图后台解码/防病毒的短暂读句柄会让首次改名失败。
+    bool ok = QFile::rename(path, newPath);
+    if (!ok) {
+        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+        for (int attempt = 1; attempt < 10 && !ok; ++attempt) {
+            QThread::msleep(100);
+            ok = QFile::rename(path, newPath);
+        }
+        QGuiApplication::restoreOverrideCursor();
+    }
+    if (!ok) {
+        QMessageBox::warning(this, QStringLiteral("重命名失败"),
+                             QStringLiteral("无法重命名：%1")
+                                 .arg(QDir::toNativeSeparators(path)));
+        openPath(path);   // 文件仍在:恢复显示
+        return;
+    }
+    statusBar()->showMessage(
+        QStringLiteral("已重命名: %1 → %2").arg(fi.fileName(), newName), 4000);
+    // 最近文件旧条目不迁移(RecentFiles 无按路径摘除接口),与 A5 删除同策:
+    // 留由其自然失效;openPath 会把新路径记为最新条目。
+    openPath(newPath);   // setCurrent 以新路径重建目录上下文,标题/缩略图随 opened 同步
+}
+
 void MainWindow::wireBusSubscriptions() {
     auto* bus = m_ctx ? m_ctx->eventBus() : nullptr;
     if (!bus) return;
@@ -2512,6 +2605,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(true);
         if (m_printAct)       m_printAct->setEnabled(true);
         if (m_deleteAct)      m_deleteAct->setEnabled(true);
+        if (m_renameAct)      m_renameAct->setEnabled(true);
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -2549,6 +2643,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
+        if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2580,6 +2675,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
+        if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -2606,6 +2702,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
+        if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);
