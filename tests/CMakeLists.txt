@@ -914,6 +914,18 @@ else()
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
+# 片H1(F09/P26) SliceEngine:长图分割切点(等分/高度上限)+ 全宽裁切,插件私有,直接编译源。
+add_executable(tSliceEngine
+    SliceEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/long-image-split/src/SliceEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/long-image-split/src/SliceEngine.h
+)
+target_include_directories(tSliceEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/long-image-split/src)
+target_link_libraries(tSliceEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME SliceEngine COMMAND tSliceEngine)
+set_tests_properties(SliceEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 片G2(F05/P29) PaletteEngine:主色提取(kmeans/直方图降级)+ 色卡渲染,插件私有,直接编译源。
 add_executable(tPaletteEngine
     PaletteEngineTest.cpp
