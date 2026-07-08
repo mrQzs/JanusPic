@@ -1,0 +1,222 @@
+// F11 片1(P42) 网络 URL 直接打开——UrlImageFetcher 下载核心。file:// 本地
+// 图片模拟远端(先例 UpdateChecker 用 file:// 清单),覆盖:下载落临时区 +
+// 内容校验(magic bytes)+ 扩展名按内容校正(URL 后缀会撒谎)+ 非图片/超大/
+// 不支持协议失败 + 在飞守卫 + 冲突改名。全程异步不阻塞。
+#include "UrlImageFetcher.h"
+
+#include <QtTest/QtTest>
+#include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QUrl>
+
+using janus::ui::UrlImageFetcher;
+
+namespace {
+
+QString writeImage(const QDir& dir, const QString& name,
+                   QColor color = QColor(30, 120, 220),
+                   const char* fmt = "PNG") {
+    QImage image(160, 120, QImage::Format_RGB32);
+    image.fill(color);
+    const QString path = dir.absoluteFilePath(name);
+    if (!image.save(path, fmt))
+        qFatal("failed to write test image: %s", qPrintable(path));
+    return path;
+}
+
+// 下载产物应落在系统临时区的 JanusPic/downloaded 子目录。
+bool inDownloadDir(const QString& path) {
+    const QString base =
+        QDir::cleanPath(QDir::tempPath() + QStringLiteral("/JanusPic/downloaded"));
+    return QDir::cleanPath(path).startsWith(base);
+}
+
+}  // namespace
+
+class UrlImageFetcherTest : public QObject {
+    Q_OBJECT
+private slots:
+    void downloadsPngToTempAndDecodes();
+    void nameFromUrlButFormatFromContent();
+    void jpegFormatNormalizedToJpg();
+    void rejectsNonImagePayload();
+    void rejectsUnsupportedScheme();
+    void rejectsOversizePayload();
+    void inFlightSecondFetchIgnored();
+    void twiceYieldsDistinctFiles();
+    void looksLikeSupportedUrlClassifies();
+};
+
+// 核心承诺:file:// 图片被下载落临时区,产物可解码且像素与源一致,
+// 扩展名随内容(png)。
+void UrlImageFetcherTest::downloadsPngToTempAndDecodes() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("pic.png"),
+                                   QColor(30, 120, 220));
+
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(okSpy.count(), 1);
+    QCOMPARE(failSpy.count(), 0);
+
+    const QString out = okSpy.at(0).at(0).toString();
+    QVERIFY2(inDownloadDir(out), qPrintable(out));
+    QVERIFY2(out.endsWith(QStringLiteral(".png")), qPrintable(out));
+    QVERIFY(QFile::exists(out));
+    const QImage got(out);
+    QCOMPARE(got.size(), QSize(160, 120));
+    QCOMPARE(got.pixelColor(5, 5), QColor(30, 120, 220));
+
+    QVERIFY(QFile::remove(out));
+}
+
+// 内容优先:URL 名为 liar.jpg 但内容是 PNG，产物扩展名按内容校正为 .png，
+// 文件基名沿用 URL 的 liar（便于识别来源）。
+void UrlImageFetcherTest::nameFromUrlButFormatFromContent() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QImage img(64, 48, QImage::Format_RGB32);
+    img.fill(QColor(10, 200, 90));
+    const QString src = QDir(tmp.path()).absoluteFilePath(QStringLiteral("liar.jpg"));
+    QVERIFY(img.save(src, "PNG"));   // 内容是 PNG，撒谎的扩展名
+
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(okSpy.count(), 1);
+
+    const QString out = okSpy.at(0).at(0).toString();
+    QVERIFY2(out.endsWith(QStringLiteral(".png")), qPrintable(out));
+    QVERIFY2(QFileInfo(out).completeBaseName().startsWith(QStringLiteral("liar")),
+             qPrintable(out));
+    QVERIFY(QFile::remove(out));
+}
+
+// JPEG 归一：探测格式 jpeg → 扩展名 jpg。
+void UrlImageFetcherTest::jpegFormatNormalizedToJpg() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("shot.jpg"),
+                                   QColor(200, 60, 60), "JPG");
+
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(okSpy.count(), 1);
+    QCOMPARE(failSpy.count(), 0);
+
+    const QString out = okSpy.at(0).at(0).toString();
+    QVERIFY2(out.endsWith(QStringLiteral(".jpg")), qPrintable(out));
+    QVERIFY(QFile::remove(out));
+}
+
+// 非图片响应（HTML/文本）：按内容判定失败，不落盘。
+void UrlImageFetcherTest::rejectsNonImagePayload() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = QDir(tmp.path()).absoluteFilePath(QStringLiteral("note.txt"));
+    QFile fp(src);
+    QVERIFY(fp.open(QIODevice::WriteOnly));
+    fp.write("this is definitely not an image payload, just text");
+    fp.close();
+
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(failSpy.count(), 1);
+    QCOMPARE(okSpy.count(), 0);
+}
+
+// 不支持协议 / 无效 URL：同步失败，不触网。
+void UrlImageFetcherTest::rejectsUnsupportedScheme() {
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+
+    f.fetch(QUrl(QStringLiteral("ftp://example.test/a.png")));
+    QCOMPARE(failSpy.count(), 1);   // 同步 failed
+    f.fetch(QUrl());                // 无效端点
+    QCOMPARE(failSpy.count(), 2);
+    QCOMPARE(okSpy.count(), 0);
+    QVERIFY(!f.isBusy());
+}
+
+// 超大响应：小上限触发超限分支（不把巨响应读进内存）。
+void UrlImageFetcherTest::rejectsOversizePayload() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("big.png"));
+
+    UrlImageFetcher f;
+    f.setMaxBytes(16);   // 16 字节：任何真 PNG 都超
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(failSpy.count(), 1);
+    QCOMPARE(okSpy.count(), 0);
+}
+
+// 在飞守卫：同一 fetcher 连续两次 fetch，只有一发落地；完成后守卫复位可再抓。
+void UrlImageFetcherTest::inFlightSecondFetchIgnored() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("g.png"));
+
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    f.fetch(QUrl::fromLocalFile(src));
+    f.fetch(QUrl::fromLocalFile(src));   // 在飞：被忽略
+    QTRY_COMPARE(okSpy.count(), 1);
+    QTest::qWait(100);                   // 若第二发未被忽略会在此追上
+    QCOMPARE(okSpy.count(), 1);
+    QCOMPARE(failSpy.count(), 0);
+    QFile::remove(okSpy.at(0).at(0).toString());
+
+    f.fetch(QUrl::fromLocalFile(src));   // 守卫已复位
+    QTRY_COMPARE(okSpy.count(), 2);
+    QFile::remove(okSpy.at(1).at(0).toString());
+}
+
+// 冲突改名：两次抓同一图，产物文件互不覆盖，两份都在盘上。
+void UrlImageFetcherTest::twiceYieldsDistinctFiles() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("dup.png"));
+
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(okSpy.count(), 1);
+    const QString p1 = okSpy.at(0).at(0).toString();
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(okSpy.count(), 2);
+    const QString p2 = okSpy.at(1).at(0).toString();
+
+    QVERIFY2(p1 != p2, qPrintable(p1 + QStringLiteral(" == ") + p2));
+    QVERIFY(QFile::exists(p1));
+    QVERIFY(QFile::exists(p2));
+    QFile::remove(p1);
+    QFile::remove(p2);
+}
+
+// 协议分类：http/https/file 支持；ftp/相对/空不支持。供 UI 判定可抓取。
+void UrlImageFetcherTest::looksLikeSupportedUrlClassifies() {
+    QVERIFY(UrlImageFetcher::looksLikeSupportedUrl(
+        QUrl(QStringLiteral("http://x.test/a.png"))));
+    QVERIFY(UrlImageFetcher::looksLikeSupportedUrl(
+        QUrl(QStringLiteral("https://x.test/a.png?q=1"))));
+    QVERIFY(UrlImageFetcher::looksLikeSupportedUrl(
+        QUrl::fromLocalFile(QStringLiteral("C:/tmp/a.png"))));
+    QVERIFY(!UrlImageFetcher::looksLikeSupportedUrl(
+        QUrl(QStringLiteral("ftp://x.test/a.png"))));
+    QVERIFY(!UrlImageFetcher::looksLikeSupportedUrl(
+        QUrl(QStringLiteral("a.png"))));       // 相对，无协议
+    QVERIFY(!UrlImageFetcher::looksLikeSupportedUrl(QUrl()));
+}
+
+QTEST_MAIN(UrlImageFetcherTest)
+#include "UrlImageFetcherTest.moc"

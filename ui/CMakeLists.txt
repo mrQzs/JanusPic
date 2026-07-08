@@ -99,6 +99,8 @@ set(_sources
     src/SimilaritySort.h
     src/UpdateChecker.cpp
     src/UpdateChecker.h
+    src/UrlImageFetcher.cpp
+    src/UrlImageFetcher.h
     resources/janus_theme.qrc
     resources/janus_brand.qrc
 )

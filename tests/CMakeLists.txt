@@ -373,6 +373,21 @@ target_link_libraries(tUpdateChecker PRIVATE
     Qt6::Widgets Qt6::Network Qt6::Test)
 add_test(NAME UpdateChecker COMMAND tUpdateChecker)
 
+# F11 片1(P42) 网络 URL 直接打开:UrlImageFetcher 下载核心。file:// 本地图片
+# 模拟远端(先例 tUpdateChecker),直接编入 ui 私有源;Qt6::Network 提供 NAM,
+# QT_PLUGIN_PATH 供 QImageReader 的 jpeg 等格式插件解码。
+add_executable(tUrlImageFetcher
+    UrlImageFetcherTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UrlImageFetcher.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UrlImageFetcher.h
+)
+target_include_directories(tUrlImageFetcher PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tUrlImageFetcher PRIVATE
+    Qt6::Gui Qt6::Network Qt6::Test)
+add_test(NAME UrlImageFetcher COMMAND tUrlImageFetcher)
+set_tests_properties(UrlImageFetcher PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # A5 删除管线:永久删除路径的导航跳邻/清空回欢迎屏/无文档禁用。
 add_executable(tDeletePipelineE2E DeletePipelineE2ETest.cpp)
 target_link_libraries(tDeletePipelineE2E PRIVATE
