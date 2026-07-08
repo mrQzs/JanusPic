@@ -24,6 +24,10 @@ public:
 
     QSize sizeHint() const override;
 
+    // 保比贴合 area 的目标矩形:浮点缩放(避免 QSize 整数缩放把极端瘦高图算成 0 宽)、
+    // 可见维度钳到 ≥1、居中。img 或 area 为空 → 空矩形(调用方跳过绘制)。静态,供单测。
+    static QRect fittedTarget(const QSize& img, const QRect& area);
+
 protected:
     void paintEvent(QPaintEvent*) override;
 

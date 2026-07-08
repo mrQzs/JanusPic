@@ -110,6 +110,33 @@ private slots:
         QCOMPARE(files.size(), 2);
         QVERIFY(QFileInfo(files.first()).fileName().startsWith(QStringLiteral("长图_")));
     }
+
+    // Codex 复核(中):浮点缩放 + 维度钳 ≥1,极端瘦高图不再被整数缩放算成 0 宽而消失。
+    void previewFitClampsExtremeAspect() {
+        const QRect t = SplitPreview::fittedTarget(QSize(3, 50000), QRect(0, 0, 400, 600));
+        QVERIFY(t.width() >= 1);
+        QVERIFY(t.height() >= 1);
+        QVERIFY(t.height() <= 600);
+        QVERIFY(SplitPreview::fittedTarget(QSize(), QRect(0, 0, 400, 600)).isEmpty());
+        QVERIFY(SplitPreview::fittedTarget(QSize(100, 100), QRect()).isEmpty());
+    }
+
+    // Codex 复核(中):带 alpha 的切片导出 JPG 前合成白底,透明区不再被编码器当黑。
+    void jpgFlattensAlphaToWhite() {
+        QImage src(20, 40, QImage::Format_ARGB32);
+        src.fill(Qt::transparent);                                 // 全透明
+        LongImageSplitDialog dlg(src, QStringLiteral("t"));
+        dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->setValue(2);
+        dlg.findChild<QComboBox*>(QStringLiteral("lsFormat"))->setCurrentIndex(1);   // JPG
+        QTemporaryDir out; QVERIFY(out.isValid());
+        const QStringList files = dlg.exportTo(out.path());
+        QCOMPARE(files.size(), 2);
+        const QImage r(files.first());
+        QVERIFY(!r.isNull());
+        QVERIFY(!r.hasAlphaChannel());                             // JPG 无 alpha
+        const QColor c = r.pixelColor(10, 5);                      // 原透明处 → 白(JPG 有损,容差)
+        QVERIFY2(c.red() > 240 && c.green() > 240 && c.blue() > 240, qPrintable(c.name()));
+    }
 };
 
 int main(int argc, char** argv) {

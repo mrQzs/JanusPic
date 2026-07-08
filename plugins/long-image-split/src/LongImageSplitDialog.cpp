@@ -39,23 +39,33 @@ QSize SplitPreview::sizeHint() const {
     return QSize(fm.averageCharWidth() * 20, fm.height() * 20);   // 随字号/DPI 缩放
 }
 
+QRect SplitPreview::fittedTarget(const QSize& img, const QRect& area) {
+    if (img.width() <= 0 || img.height() <= 0 || area.width() <= 0 || area.height() <= 0)
+        return QRect();
+    // 浮点保比缩放,取限制维度;两维各钳到 ≥1(避免极端瘦高图整数缩放算成 0 宽 → 不显示)。
+    const double s = std::min(double(area.width()) / img.width(),
+                              double(area.height()) / img.height());
+    const int w = std::max(1, int(img.width() * s + 0.5));
+    const int h = std::max(1, int(img.height() * s + 0.5));
+    QRect target(0, 0, w, h);
+    target.moveCenter(area.center());
+    return target;
+}
+
 void SplitPreview::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     const QRect area = rect().adjusted(1, 1, -1, -1);
     p.fillRect(rect(), palette().color(QPalette::Base));
 
-    if (m_img.isNull() || m_img.height() <= 0) {
+    const QRect target = fittedTarget(m_img.size(), area);
+    if (m_img.isNull() || m_img.height() <= 0 || target.isEmpty()) {
         p.setPen(palette().color(QPalette::PlaceholderText));
         p.drawText(rect(), Qt::AlignCenter, QStringLiteral("无预览"));
         return;
     }
 
     // 整幅贴合(保比,居中)。
-    QSize fit = m_img.size();
-    fit.scale(area.size(), Qt::KeepAspectRatio);
-    QRect target(QPoint(0, 0), fit);
-    target.moveCenter(area.center());
     p.drawImage(target, m_img);
     p.setPen(palette().color(QPalette::Mid));
     p.drawRect(target);
@@ -183,9 +193,19 @@ QStringList LongImageSplitDialog::exportTo(const QString& dir) {
     const QString base = m_baseName.isEmpty() ? QStringLiteral("长图") : m_baseName;
     const int n = int(m_ranges.size());
     const int pad = QString::number(n).size();   // 补零宽度随片数
+    const bool flattenAlpha = (suffix == QStringLiteral("jpg"));
     for (int i = 0; i < n; ++i) {
-        const QImage part = sliceImage(m_source, m_ranges[i]);
+        QImage part = sliceImage(m_source, m_ranges[i]);
         if (part.isNull()) continue;             // 单片失败跳过,不中断其余
+        // JPG 不支持 alpha:带透明的切片先合成白底,否则透明区被编码器隐式当黑(Codex 复核 中)。
+        if (flattenAlpha && part.hasAlphaChannel()) {
+            QImage flat(part.size(), QImage::Format_RGB32);
+            flat.fill(Qt::white);
+            QPainter pr(&flat);
+            pr.drawImage(0, 0, part);
+            pr.end();
+            part = flat;
+        }
         const QString name =
             QStringLiteral("%1_%2").arg(base).arg(i + 1, pad, 10, QLatin1Char('0'));
         const QString path = janus::core::QuickSaver::save(part, dir, name, suffix);
