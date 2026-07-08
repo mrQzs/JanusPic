@@ -266,6 +266,11 @@ QString CollageDialog::currentSuffix() const {
     return m_format->currentData().toString();
 }
 
+QString CollageDialog::withSuffix(const QString& path, const QString& suffix) {
+    if (path.isEmpty() || !QFileInfo(path).suffix().isEmpty()) return path;
+    return path + QLatin1Char('.') + suffix;
+}
+
 QString CollageDialog::exportTo(const QString& filePath) {
     if (m_composite.isNull() || filePath.isEmpty()) return QString();
     QImage out = m_composite;
@@ -289,9 +294,10 @@ void CollageDialog::onExport() {
     const QString defName = QStringLiteral("%1_拼接.%2").arg(base, suffix);
     const QString filter = (suffix == QStringLiteral("png"))
                                ? QStringLiteral("PNG (*.png)") : QStringLiteral("JPG (*.jpg)");
-    const QString path = QFileDialog::getSaveFileName(
+    QString path = QFileDialog::getSaveFileName(
         this, QStringLiteral("导出拼接图"), defName, filter);
     if (path.isEmpty()) return;
+    path = withSuffix(path, suffix);   // 无后缀补上所选格式,避免 saveTo 无从判格式而失败
     const QString written = exportTo(path);
     if (written.isEmpty())
         QMessageBox::warning(this, QStringLiteral("图片拼接"),

@@ -46,13 +46,17 @@ public:
     CollageDialog(janus::core::IImageSourceRegistry* sources, const QStringList& paths,
                   const QString& baseName, QWidget* parent = nullptr);
 
-    // 测试观察。
-    int   imageCount() const { return int(m_images.size()); }
-    QSize compositeSizeForTest() const { return m_composite.size(); }
+    // 测试观察(Q_INVOKABLE:E2E 经 meta-object 跨 DLL 边界调用)。
+    Q_INVOKABLE int   imageCount() const { return int(m_images.size()); }
+    Q_INVOKABLE QSize compositeSizeForTest() const { return m_composite.size(); }
 
     // 测试/导出核心:把当前合成图写入 filePath(绕过 QFileDialog)。jpg 后缀先合成白底(去 alpha)。
     // 合成图为空或路径空 → 空串;成功返回实际写入路径。
-    QString exportTo(const QString& filePath);
+    Q_INVOKABLE QString exportTo(const QString& filePath);
+
+    // 规范化导出路径:无后缀时补上所选格式后缀(否则 saveTo 无从判格式而失败);
+    // 已有显式后缀则保留(尊重用户明确输入)。静态,供单测。
+    static QString withSuffix(const QString& path, const QString& suffix);
 
     static constexpr int kMaxImages = 16;   // 拼接张数上限(超则截断,info 提示)
 

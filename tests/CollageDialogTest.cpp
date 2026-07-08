@@ -113,6 +113,16 @@ private slots:
         QVERIFY(CollagePreview::fittedTarget(QSize(), QRect(0, 0, 400, 600)).isEmpty());
     }
 
+    // Codex 复核(中):导出路径无后缀时补所选格式后缀,有显式后缀则保留。
+    void withSuffixNormalizesPath() {
+        QCOMPARE(CollageDialog::withSuffix(QStringLiteral("foo"), QStringLiteral("png")),
+                 QStringLiteral("foo.png"));
+        QCOMPARE(CollageDialog::withSuffix(QStringLiteral("foo.jpg"), QStringLiteral("png")),
+                 QStringLiteral("foo.jpg"));   // 显式后缀尊重
+        QCOMPARE(CollageDialog::withSuffix(QStringLiteral("a/b/c"), QStringLiteral("jpg")),
+                 QStringLiteral("a/b/c.jpg"));
+    }
+
     void emptyPathsNoComposite() {
         CollageDialog dlg(sources(), QStringList{}, QStringLiteral("t"));
         QCOMPARE(dlg.imageCount(), 0);
