@@ -952,6 +952,16 @@ add_test(NAME CollageDialog COMMAND tCollageDialog)
 set_tests_properties(CollageDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片I3(F10/P27) 图片拼接插件端到端:装载真实 DLL → 命令弹对话框 → 跨 DLL 验张数 + 真导出。
+add_executable(tCollagePluginUi CollagePluginUiTest.cpp)
+target_link_libraries(tCollagePluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tCollagePluginUi collage)
+add_test(NAME CollagePluginUi COMMAND tCollagePluginUi)
+set_tests_properties(CollagePluginUi PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 片H2(F09/P26) 长图分割对话框:策略/参数→切片数 + QuickSaver 批量导出。直接编译对话框+引擎源。
 add_executable(tLongImageSplitDialog
     LongImageSplitDialogTest.cpp

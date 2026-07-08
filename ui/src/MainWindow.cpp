@@ -2938,6 +2938,8 @@ static QString groupedPluginAnchor(const QString& commandId) {
         {QStringLiteral("keybindings"),  QStringLiteral("tools")},
         {QStringLiteral("batch"),        QStringLiteral("tools")},
         {QStringLiteral("image-to-pdf"), QStringLiteral("tools")},
+        {QStringLiteral("long-image-split"), QStringLiteral("tools")},   // F09/P26
+        {QStringLiteral("collage"),          QStringLiteral("tools")},   // F10/P27
     };
     const QStringList parts = commandId.split(QLatin1Char('.'));
     if (parts.size() < 3 || parts.at(0) != QLatin1String("com")
