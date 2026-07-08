@@ -940,6 +940,16 @@ add_test(NAME LongImageSplitDialog COMMAND tLongImageSplitDialog)
 set_tests_properties(LongImageSplitDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片H3(F09/P26) 长图分割插件端到端:装载真实插件 DLL → 命令弹对话框 → 控件/提示/导出入口通达。
+add_executable(tLongImageSplitPluginUi LongImageSplitPluginUiTest.cpp)
+target_link_libraries(tLongImageSplitPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tLongImageSplitPluginUi long-image-split)
+add_test(NAME LongImageSplitPluginUi COMMAND tLongImageSplitPluginUi)
+set_tests_properties(LongImageSplitPluginUi PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 片G2(F05/P29) PaletteEngine:主色提取(kmeans/直方图降级)+ 色卡渲染,插件私有,直接编译源。
 add_executable(tPaletteEngine
     PaletteEngineTest.cpp
