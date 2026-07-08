@@ -2,6 +2,7 @@
 
 #include "EditUndoStack.h"
 #include "WallpaperSetter.h"
+#include "UrlImageFetcher.h"
 #include "ImageView.h"
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
@@ -893,6 +894,15 @@ void MainWindow::buildMenus() {
     auto* openDirAct = m_fileMenu->addAction(QStringLiteral("打开文件夹(&D)..."));
     openDirAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
     connect(openDirAct, &QAction::triggered, this, &MainWindow::onActionOpenFolder);
+
+    // F11(P42) 网络 URL 直接打开:输入/粘贴图片网址,下载到临时区走常规打开。
+    // 快捷入口另有 Ctrl+V 粘贴链接(onPasteClipboard 识别 http/https 文本)。
+    auto* openUrlAct = m_fileMenu->addAction(QStringLiteral("打开网络图片(&U)..."));
+    openUrlAct->setObjectName(QStringLiteral("actFileOpenUrl"));
+    openUrlAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_U));
+    openUrlAct->setStatusTip(QStringLiteral("输入或粘贴图片网址，下载后直接查看"));
+    connect(openUrlAct, &QAction::triggered, this, &MainWindow::onOpenFromUrl);
+    addAction(openUrlAct);
 
     // 文件浏览窗：发 browseRequested 让 main 唤起/前置 FileBrowserWindow。
     auto* browseAct = m_fileMenu->addAction(QStringLiteral("浏览…"));
@@ -3492,6 +3502,14 @@ void MainWindow::onPasteClipboard() {
             const QImage img = qvariant_cast<QImage>(mime->imageData());
             if (!img.isNull() && pasteImageData(img)) return;
         }
+        // F11:剩下的可能是网络图片链接。本地文件/位图都不匹配才走此路——
+        // 焦点在文本框时上面的让位已 return,不会误把正在编辑的 URL 抢去下载。
+        if (mime->hasText()) {
+            const QString text = mime->text().trimmed();
+            if (UrlImageFetcher::looksLikeSupportedUrl(QUrl(text, QUrl::StrictMode))
+                && openImageFromUrl(text))
+                return;
+        }
     }
     statusBar()->showMessage(QStringLiteral("剪贴板中没有可打开的图像或文件"), 4000);
 }
@@ -3527,7 +3545,71 @@ bool MainWindow::pasteImageData(const QImage& image) {
 void MainWindow::refreshPasteAction() {
     if (!m_pasteAct) return;
     const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
-    m_pasteAct->setEnabled(mime && (mime->hasImage() || mime->hasUrls()));
+    bool usable = mime && (mime->hasImage() || mime->hasUrls());
+    // F11:剪贴板文本是受支持的图片网址(http/https/file)时也可粘贴。仅在
+    // 无位图/URL 时才取文本(短路)——取文本数据本身轻量,不像 hasUrls 取
+    // urls 数据那样触发 OLE 延迟渲染/远程桌面阻塞面。
+    if (!usable && mime && mime->hasText())
+        usable = UrlImageFetcher::looksLikeSupportedUrl(
+            QUrl(mime->text().trimmed(), QUrl::StrictMode));
+    m_pasteAct->setEnabled(usable);
+}
+
+// F11(P42):文件菜单「打开网络图片…」。弹输入框收 URL(剪贴板是链接时预填),
+// 确认后转 openImageFromUrl 下载并打开。
+void MainWindow::onOpenFromUrl() {
+    QString preset;
+    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    if (mime && mime->hasText()) {
+        const QString text = mime->text().trimmed();
+        if (UrlImageFetcher::looksLikeSupportedUrl(QUrl(text, QUrl::StrictMode)))
+            preset = text;   // 剪贴板是链接:预填省得手打
+    }
+    bool ok = false;
+    const QString url = QInputDialog::getText(
+        this, QStringLiteral("打开网络图片"),
+        QStringLiteral("输入图片网址（http / https）："),
+        QLineEdit::Normal, preset, &ok);
+    if (!ok) return;
+    const QString trimmed = url.trimmed();
+    if (trimmed.isEmpty()) return;
+    if (!openImageFromUrl(trimmed))
+        statusBar()->showMessage(
+            QStringLiteral("无效的图片网址：%1").arg(trimmed), 4000);
+}
+
+// F11:网络 URL 直接打开执行体(Q_INVOKABLE 测试缝)。校验协议后惰性起
+// UrlImageFetcher:fetched→openPath 接现有打开流程,failed→状态栏提示。
+// 返回值:URL 协议不受支持→false(调用方另作处理/提示);已受理(发起下载
+// 或因在飞排队被拒并提示)→true。
+bool MainWindow::openImageFromUrl(const QString& url) {
+    const QUrl parsed(url.trimmed(), QUrl::StrictMode);
+    if (!UrlImageFetcher::looksLikeSupportedUrl(parsed)) return false;
+
+    if (!m_urlFetcher) {
+        m_urlFetcher = new UrlImageFetcher(this);
+        m_urlFetcher->setObjectName(QStringLiteral("urlImageFetcher"));
+        connect(m_urlFetcher, &UrlImageFetcher::fetched, this,
+                [this](const QString& localPath) {
+            statusBar()->showMessage(
+                QStringLiteral("已下载：%1").arg(QFileInfo(localPath).fileName()),
+                4000);
+            openPath(localPath);   // 临时区文件走常规打开(同片F3 粘贴落盘)
+        });
+        connect(m_urlFetcher, &UrlImageFetcher::failed, this,
+                [this](const QString& err) {
+            statusBar()->showMessage(
+                QStringLiteral("下载图片失败：%1").arg(err), 5000);
+        });
+    }
+    if (m_urlFetcher->isBusy()) {
+        statusBar()->showMessage(QStringLiteral("已有图片正在下载，请稍候"), 3000);
+        return true;   // 链接有效、已受理,只是排队被拒
+    }
+    statusBar()->showMessage(
+        QStringLiteral("正在下载：%1").arg(parsed.toString()), 0);
+    m_urlFetcher->fetch(parsed);
+    return true;
 }
 
 // 片F4:设为壁纸执行体。取 orientedImage(旋转/翻转/编辑后的所见帧,

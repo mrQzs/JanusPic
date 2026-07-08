@@ -48,6 +48,7 @@ class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
 class UpdateChecker;
+class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
 enum class WallpaperStyle : int;   // 片F4:壁纸样式(定义在 ui/src/WallpaperSetter.h)
 
@@ -97,7 +98,8 @@ private slots:
     void onMoveToFolder();      // 片F2b：移动当前图到所选文件夹（切最近邻续看）
     void onCopyImage();         // 片F3：Ctrl+C 复制当前显示图（含已应用编辑）
     void onCopyFile();          // 片F3：Ctrl+Shift+C 复制当前文件 URL
-    void onPasteClipboard();    // 片F3：Ctrl+V 粘贴打开（位图/文件/目录）
+    void onPasteClipboard();    // 片F3：Ctrl+V 粘贴打开（位图/文件/目录/网络URL）
+    void onOpenFromUrl();       // F11：文件菜单「打开网络图片…」弹框输入 URL 后抓取
     void onFindToggle();        // Ctrl+F：显示/聚焦文件名搜索栏
     void onFindTextChanged();   // 实时过滤
     void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
@@ -151,6 +153,11 @@ private:
     void openIncomingTarget(const QString& localPath);
     bool pasteImageData(const QImage& image);   // 片F3:剪贴板位图→临时PNG→openPath
     void refreshPasteAction();                  // 片F3:粘贴可用态随剪贴板联动
+    // F11:网络 URL 直接打开。校验协议(http/https/file)后惰性起 UrlImageFetcher
+    // 下载→fetched 接 openPath、failed 走状态栏。返回是否实际发起抓取。
+    // Q_INVOKABLE 供测试经 moc 反射直调(绕开输入框),url 为字符串(先例
+    // copyCurrentTo 的 QString 缝,免在头文件引入 QUrl)。
+    Q_INVOKABLE bool openImageFromUrl(const QString& url);
     void setWallpaperWithStyle(WallpaperStyle style);   // 片F4:显示帧→壁纸
     // 片F2b:复制/移动执行体。菜单槽弹目录框后转调;Q_INVOKABLE 供测试经
     // moc 反射直调(绕开原生目录选择对话框)。返回是否实际完成。
@@ -247,6 +254,7 @@ private:
     bool                                      m_wrapAround   = true;   // P25 循环浏览
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
+    UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
     QLineEdit*                                m_findEdit      = nullptr;
