@@ -12,6 +12,10 @@ namespace janus::collage {
 
 enum class Layout { Horizontal, Vertical, Grid };
 
+// 画布单边硬上限(px):合成尺寸(64 位算)超此即判失控 → compose 返回空图。
+// 既防 int 溢出 UB,也防失控大分配把负溢出伪装成 1px 画布静默裁剪。
+inline constexpr int kMaxCanvasDim = 200000;
+
 struct CollageOptions {
     Layout layout     = Layout::Horizontal;
     int    spacing    = 8;              // 图间与外边距(px),<0 视作 0

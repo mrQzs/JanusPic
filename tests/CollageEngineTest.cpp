@@ -6,6 +6,8 @@
 #include <QImage>
 #include <QtTest/QtTest>
 
+#include <limits>
+
 using namespace janus::collage;
 
 namespace {
@@ -116,6 +118,26 @@ private slots:
         opt.spacing = 0;
         const QImage out = compose({solid(10, 10, Qt::red), solid(10, 10, Qt::blue)}, opt);
         QCOMPARE(out.size(), QSize(10, 20));   // 1 列 2 行
+    }
+
+    // Codex 复核(高):列数上限钳到图片数,避免 rows=(n+cols-1)/cols 在超大 cols 下 int 溢出。
+    void gridColumnsClampedToImageCount() {
+        CollageOptions opt;
+        opt.layout = Layout::Grid;
+        opt.spacing = 0;
+        opt.columns = std::numeric_limits<int>::max();
+        const QImage out = compose({solid(10, 10, Qt::red), solid(10, 10, Qt::blue)}, opt);
+        QVERIFY(!out.isNull());
+        QCOMPARE(out.size(), QSize(20, 10));   // cols 钳到 2 → 1 行两列
+    }
+
+    // Codex 复核(高):画布单边超上限 → 返回空图(64 位计尺寸),不再被 max(1,·) 静默裁成 1px。
+    void oversizeCanvasReturnsNull() {
+        CollageOptions opt;
+        opt.layout = Layout::Horizontal;
+        opt.spacing = 0;
+        const QImage wide = solid(kMaxCanvasDim + 1, 1, Qt::red);
+        QVERIFY(compose({wide}, opt).isNull());
     }
 };
 
