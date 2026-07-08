@@ -926,6 +926,18 @@ add_test(NAME SliceEngine COMMAND tSliceEngine)
 set_tests_properties(SliceEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片I1(F10/P27) CollageEngine:横/竖/网格 QPainter 合成(间距+底色),插件私有,直接编译源。
+add_executable(tCollageEngine
+    CollageEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageEngine.h
+)
+target_include_directories(tCollageEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/collage/src)
+target_link_libraries(tCollageEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME CollageEngine COMMAND tCollageEngine)
+set_tests_properties(CollageEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 片H2(F09/P26) 长图分割对话框:策略/参数→切片数 + QuickSaver 批量导出。直接编译对话框+引擎源。
 add_executable(tLongImageSplitDialog
     LongImageSplitDialogTest.cpp
