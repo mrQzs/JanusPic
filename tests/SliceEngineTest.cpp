@@ -5,6 +5,8 @@
 #include <QImage>
 #include <QtTest/QtTest>
 
+#include <limits>
+
 using namespace janus::longsplit;
 
 namespace {
@@ -82,6 +84,18 @@ private slots:
     void maxHeightInvalidReturnsEmpty() {
         QVERIFY(maxHeightSlices(0, 30).isEmpty());
         QVERIFY(maxHeightSlices(100, 0).isEmpty());
+    }
+
+    // Codex 复核(中):按 h 推进而非 y+=maxH,规避超大高度/上限下的 int 溢出 UB。
+    // 仅 2 片,不吃内存;旧实现(y+=maxH)会在此输入上溢出 → 越界/无限循环。
+    void maxHeightNoIntOverflowNearIntMax() {
+        const int H = std::numeric_limits<int>::max();
+        const auto rs = maxHeightSlices(H, H - 1);
+        QCOMPARE(rs.size(), 2);
+        QCOMPARE(rs.at(0).y, 0);
+        QCOMPARE(rs.at(0).h, H - 1);
+        QCOMPARE(rs.at(1).y, H - 1);
+        QCOMPARE(rs.at(1).h, 1);
     }
 
     // ---- 裁切 ----

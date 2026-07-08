@@ -24,8 +24,13 @@ QVector<SliceRange> equalSlices(int height, int count) {
 QVector<SliceRange> maxHeightSlices(int height, int maxH) {
     QVector<SliceRange> out;
     if (height <= 0 || maxH <= 0) return out;
-    for (int y = 0; y < height; y += maxH)
-        out.push_back({y, std::min(maxH, height - y)});   // 末片取余数
+    // 按实际裁得的片高推进(而非 y+=maxH):末片 h==height-y 时 y 恰好到 height,
+    // 永不越过 → 规避超大图/超大 maxH 下 y+=maxH 的 int 有符号溢出 UB(Codex 复核 中)。
+    for (int y = 0; y < height; ) {
+        const int h = std::min(maxH, height - y);
+        out.push_back({y, h});
+        y += h;
+    }
     return out;
 }
 
