@@ -252,6 +252,19 @@ add_test(NAME PrintOptionsStore COMMAND tPrintOptionsStore)
 set_tests_properties(PrintOptionsStore PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")
 
+# F07 片1：图片转 PDF 渲染核心（QPdfWriter，纯 Qt Gui，编入源；offscreen）。
+add_executable(tPdfBuilder
+    PdfBuilderTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src/PdfBuilder.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src/PdfBuilder.h
+)
+target_include_directories(tPdfBuilder PRIVATE
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src)
+target_link_libraries(tPdfBuilder PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME PdfBuilder COMMAND tPdfBuilder)
+set_tests_properties(PdfBuilder PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
 add_executable(tQuickSaver QuickSaverTest.cpp)
 target_link_libraries(tQuickSaver PRIVATE
