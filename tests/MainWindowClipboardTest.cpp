@@ -311,8 +311,12 @@ void MainWindowClipboardTest::pasteUnusableClipboardDisablesAndKeepsDocument() {
     pasteAct->trigger();   // 置灰动作:no-op
     QCOMPARE(ctx.document()->currentPath(), pathA);
 
+    // 片F11(Codex 复核):纯文本乐观启用粘贴(能否打开推迟到触发时判定,
+    // 避免 dataChanged 上取剪贴板数据阻塞 UI);无编辑焦点下触发非 URL 文本
+    // 是 no-op,当前文档不受影响。
     QGuiApplication::clipboard()->setText(QStringLiteral("hello"));
-    QTRY_VERIFY_WITH_TIMEOUT(!pasteAct->isEnabled(), 5000);   // 纯文本亦不可粘贴
+    QTRY_VERIFY_WITH_TIMEOUT(pasteAct->isEnabled(), 5000);
+    pasteAct->trigger();
     QCOMPARE(ctx.document()->currentPath(), pathA);
 }
 

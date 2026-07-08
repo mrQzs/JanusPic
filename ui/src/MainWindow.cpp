@@ -3490,12 +3490,21 @@ void MainWindow::onPasteClipboard() {
     if (mime) {
         if (mime->hasUrls()) {
             const auto urls = mime->urls();
-            for (const QUrl& url : urls) {
+            for (const QUrl& url : urls) {   // 先本地文件/目录(语义最完整)
                 const QString local = url.toLocalFile();
                 if (!local.isEmpty() && QFileInfo::exists(local)) {
                     openIncomingTarget(local);
                     return;
                 }
+            }
+            // F11(Codex 复核低级项):本地都不命中时,可能是浏览器「复制图片
+            // 地址」给的 http(s) URL MIME——按网络图片下载打开,避免「粘贴可用
+            // 却无处理」的不一致。
+            for (const QUrl& url : urls) {
+                const QString sc = url.scheme().toLower();
+                if ((sc == QLatin1String("http") || sc == QLatin1String("https"))
+                    && openImageFromUrl(url.toString()))
+                    return;
             }
         }
         if (mime->hasImage()) {
@@ -3545,14 +3554,12 @@ bool MainWindow::pasteImageData(const QImage& image) {
 void MainWindow::refreshPasteAction() {
     if (!m_pasteAct) return;
     const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
-    bool usable = mime && (mime->hasImage() || mime->hasUrls());
-    // F11:剪贴板文本是受支持的图片网址(http/https/file)时也可粘贴。仅在
-    // 无位图/URL 时才取文本(短路)——取文本数据本身轻量,不像 hasUrls 取
-    // urls 数据那样触发 OLE 延迟渲染/远程桌面阻塞面。
-    if (!usable && mime && mime->hasText())
-        usable = UrlImageFetcher::looksLikeSupportedUrl(
-            QUrl(mime->text().trimmed(), QUrl::StrictMode));
-    m_pasteAct->setEnabled(usable);
+    // 可用态只做轻量格式探测(片F3a 边界,Codex 复核重申):绝不在高频
+    // dataChanged 上取任何剪贴板数据——含文本。有文本即乐观启用,真正能否
+    // 打开(网址 vs 无意义文本)推迟到触发时(onPasteClipboard,用户主动,
+    // 取数据可接受)判定;避免 OLE 延迟渲染/远程桌面剪贴板取数阻塞 UI 线程。
+    m_pasteAct->setEnabled(
+        mime && (mime->hasImage() || mime->hasUrls() || mime->hasText()));
 }
 
 // F11(P42):文件菜单「打开网络图片…」。弹输入框收 URL(剪贴板是链接时预填),
