@@ -30,8 +30,16 @@ public:
     qint64 maxBytes() const { return m_maxBytes; }
 
     // http/https/file 且 URL 合法(非相对、有协议)——供 UI 判定「这段
-    // 文本/链接可抓取」,与 fetch 的准入一致。
+    // 文本/链接可抓取」,与 fetch 的准入一致。file:// 保留主要作测试缝
+    // (离线模拟远端)兼本地便利;重定向禁跳 file://(见 isBlockedRedirect),
+    // 故无经由跳转的本地文件读取面。
     static bool looksLikeSupportedUrl(const QUrl& url);
+
+    // 重定向目标是否应拦截(SSRF 收敛):非 http/https,或 host 为环回/
+    // 链路本地(含云 metadata 169.254.169.254)/私网/ULA 的字面 IP。域名
+    // 不在此解析(不引入每跳 DNS 阻塞与 rebinding 复杂度);初始 URL 由用户
+    // 显式给出,不受此限,故 IP 相机/局域网 NAS 直填仍可用。
+    static bool isBlockedRedirect(const QUrl& url);
 
 signals:
     void fetched(const QString& localPath);

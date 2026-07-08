@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QImageReader>
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
@@ -50,6 +51,21 @@ bool UrlImageFetcher::looksLikeSupportedUrl(const QUrl& url) {
            || s == QLatin1String("file");
 }
 
+bool UrlImageFetcher::isBlockedRedirect(const QUrl& url) {
+    const QString s = url.scheme().toLower();
+    if (s != QLatin1String("http") && s != QLatin1String("https"))
+        return true;   // 禁跳 file:/data: 等——重定向绝不下沉到本地/其它协议
+    const QString host = url.host();
+    if (host.isEmpty()) return true;
+    if (host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0)
+        return true;
+    const QHostAddress addr(host);
+    if (addr.isNull()) return false;   // 域名字面量:不在此解析,放行
+    // isLinkLocal 覆盖 169.254/16(含云 metadata)与 fe80::/10;
+    // isPrivateUse 覆盖 RFC1918 私网与 RFC4193 ULA(Qt 6.6+)。
+    return addr.isLoopback() || addr.isLinkLocal() || addr.isPrivateUse();
+}
+
 void UrlImageFetcher::fetch(const QUrl& url) {
     if (m_inFlight) return;   // 在飞:忽略重复触发
     if (!looksLikeSupportedUrl(url)) {
@@ -59,20 +75,36 @@ void UrlImageFetcher::fetch(const QUrl& url) {
 
     QNetworkRequest req(url);
     req.setTransferTimeout(15000);   // 慢网兜底:15s 超时走 failed
-    // 图片 CDN 常跳转;跟随「不降级」重定向(禁 https→http、禁跳 file:),
-    // Qt6 默认即此,显式声明意图并防未来默认变更。
+    // 图片 CDN 常跨域跳转,需跟随;但「看似公网」的链接可能 302 到环回/内网/
+    // 云 metadata(SSRF)。改用「用户校验」策略:每跳前经 isBlockedRedirect
+    // 逐一放行/拦截,而非放任 NoLessSafeRedirectPolicy 只防协议降级。
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
+                     QNetworkRequest::UserVerifiedRedirectPolicy);
     // 部分站点对空 UA 返 403;给一个中性标识降低被拒概率。
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("JanusPic"));
 
     m_inFlight = true;
     QNetworkReply* reply = m_nam->get(req);
+    // 逐跳校验:安全目标放行(redirectAllowed),否则中止并记因(finish 取用)。
+    connect(reply, &QNetworkReply::redirected, this,
+            [reply](const QUrl& target) {
+        if (UrlImageFetcher::isBlockedRedirect(target)) {
+            reply->setProperty("janusAbortReason",
+                               QStringLiteral("重定向到不安全的地址被拦截：%1")
+                                   .arg(target.toString()));
+            reply->abort();
+        } else {
+            emit reply->redirectAllowed();   // Qt6 信号公开,按文档模式放行
+        }
+    });
     // 边下边卡上限:超过 maxBytes 立即中止,不把超大响应全读进内存。
     connect(reply, &QNetworkReply::downloadProgress, this,
             [this, reply](qint64 received, qint64 total) {
-        if ((total > 0 && total > m_maxBytes) || received > m_maxBytes)
+        if ((total > 0 && total > m_maxBytes) || received > m_maxBytes) {
+            reply->setProperty("janusAbortReason",
+                               QStringLiteral("图片过大或下载被中止"));
             reply->abort();   // finished 里按 OperationCanceled 归为超限
+        }
     });
     connect(reply, &QNetworkReply::finished, this,
             [this, reply] { finish(reply); });
@@ -83,10 +115,14 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
     reply->deleteLater();
 
     if (reply->error() != QNetworkReply::NoError) {
-        if (reply->error() == QNetworkReply::OperationCanceledError)
-            emit failed(QStringLiteral("图片过大或下载被中止"));
-        else
+        if (reply->error() == QNetworkReply::OperationCanceledError) {
+            // 主动中止(超限/拦截重定向):用记下的原因,更清楚。
+            const QString reason = reply->property("janusAbortReason").toString();
+            emit failed(reason.isEmpty()
+                            ? QStringLiteral("下载被中止") : reason);
+        } else {
             emit failed(reply->errorString());
+        }
         return;
     }
 
@@ -131,14 +167,34 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
         base = QStringLiteral("下载_%1").arg(
             QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss")));
 
-    QString path = dir.absoluteFilePath(QStringLiteral("%1.%2").arg(base, ext));
-    for (int n = 2; QFile::exists(path); ++n)   // 冲突:追加序号,不覆盖
-        path = dir.absoluteFilePath(
-            QStringLiteral("%1_%2.%3").arg(base).arg(n).arg(ext));
-
-    QFile out(path);
-    if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size()) {
-        emit failed(QStringLiteral("无法写入临时文件：%1").arg(path));
+    // 独占创建:NewOnly 在文件已存在时开失败,把「找空名」与「创建」合成
+    // 一步,消除 exists()+WriteOnly 的 TOCTOU 窗口与截断风险(WriteOnly 会
+    // 截断既存文件——本地同用户抢名/软链接可致覆盖)。开失败但文件不存在=
+    // 真错误(权限/目录),立即失败;存在则换下一个候选名。
+    QFile out;
+    QString path;
+    constexpr int kMaxTries = 10000;   // 兜底:防罕见死循环
+    int n = 1;
+    for (; n <= kMaxTries; ++n) {
+        path = (n == 1)
+                   ? dir.absoluteFilePath(QStringLiteral("%1.%2").arg(base, ext))
+                   : dir.absoluteFilePath(
+                         QStringLiteral("%1_%2.%3").arg(base).arg(n).arg(ext));
+        out.setFileName(path);
+        if (out.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+            break;                       // 独占创建成功
+        if (!out.exists()) {             // 非「已存在」的开失败:真错误
+            emit failed(QStringLiteral("无法写入临时文件：%1").arg(path));
+            return;
+        }
+    }
+    if (n > kMaxTries) {
+        emit failed(QStringLiteral("无法为下载生成唯一文件名"));
+        return;
+    }
+    if (out.write(data) != data.size()) {
+        out.close();
+        emit failed(QStringLiteral("写入临时文件不完整：%1").arg(path));
         return;
     }
     out.close();

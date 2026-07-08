@@ -50,6 +50,7 @@ private slots:
     void inFlightSecondFetchIgnored();
     void twiceYieldsDistinctFiles();
     void looksLikeSupportedUrlClassifies();
+    void redirectHostClassifierBlocksInternal();
 };
 
 // 核心承诺:file:// 图片被下载落临时区,产物可解码且像素与源一致,
@@ -216,6 +217,34 @@ void UrlImageFetcherTest::looksLikeSupportedUrlClassifies() {
     QVERIFY(!UrlImageFetcher::looksLikeSupportedUrl(
         QUrl(QStringLiteral("a.png"))));       // 相对，无协议
     QVERIFY(!UrlImageFetcher::looksLikeSupportedUrl(QUrl()));
+}
+
+// SSRF 收敛(Codex 复核):重定向分类器拦截环回/链路本地(云 metadata)/
+// 私网/ULA 字面 IP 与非 http(s) 目标,放行公网 IP 与域名(域名不解析)。
+void UrlImageFetcherTest::redirectHostClassifierBlocksInternal() {
+    // 拦截:环回 / localhost / 云 metadata / 私网 / ULA
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("http://127.0.0.1/a.png"))));
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("http://localhost/a.png"))));
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("http://169.254.169.254/latest/meta-data"))));
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("http://192.168.1.10/cam.jpg"))));
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("http://10.0.0.5/a.png"))));
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("http://[::1]/a.png"))));
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("https://[fc00::1]/a.png"))));
+    // 拦截:重定向绝不下沉到 file:/data: 等非 http(s)
+    QVERIFY(UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("file:///etc/passwd"))));
+    // 放行:公网字面 IP 与域名(域名不解析,交由后续网络层)
+    QVERIFY(!UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("http://93.184.216.34/a.png"))));
+    QVERIFY(!UrlImageFetcher::isBlockedRedirect(
+        QUrl(QStringLiteral("https://cdn.example.com/a.png"))));
 }
 
 QTEST_MAIN(UrlImageFetcherTest)
