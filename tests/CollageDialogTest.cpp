@@ -1,0 +1,130 @@
+// 片I2(F10/P27) 图片拼接对话框:解码清单、布局/间距→合成尺寸、导出单图、重排/移除、JPG。
+// 直接编译对话框+引擎源,链 janus-core(QuickSaver + 内建图源解码)。offscreen。
+
+#include "CollageDialog.h"
+#include "CollageEngine.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+
+#include <QtTest>
+#include <QApplication>
+#include <QComboBox>
+#include <QDir>
+#include <QImage>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTemporaryDir>
+
+using namespace janus;
+using namespace janus::collage;
+
+namespace {
+
+QString writeSolid(const QDir& dir, const QString& name, int w, int h, Qt::GlobalColor c) {
+    QImage img(w, h, QImage::Format_RGB32);
+    img.fill(c);
+    const QString p = dir.absoluteFilePath(name);
+    if (!img.save(p, "PNG")) qFatal("write test image failed");
+    return p;
+}
+
+}  // namespace
+
+class CollageDialogTest : public QObject {
+    Q_OBJECT
+private:
+    QScopedPointer<base::ConfigStore> m_cfg;
+    QScopedPointer<core::CoreContext> m_ctx;
+
+    QStringList three(const QDir& dir) {
+        return {writeSolid(dir, QStringLiteral("a.png"), 40, 40, Qt::red),
+                writeSolid(dir, QStringLiteral("b.png"), 40, 40, Qt::green),
+                writeSolid(dir, QStringLiteral("c.png"), 40, 40, Qt::blue)};
+    }
+    core::IImageSourceRegistry* sources() {
+        m_cfg.reset(new base::ConfigStore(QStringLiteral("JanusPicTest"),
+                                          QStringLiteral("CollageDlg")));
+        m_ctx.reset(new core::CoreContext(&base::Logger::instance(), m_cfg.data()));
+        m_ctx->registerBuiltinImageSources();
+        return m_ctx->imageSources();
+    }
+
+private slots:
+    void decodesAllAndHorizontalSize() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        QCOMPARE(dlg.imageCount(), 3);
+        // 横向默认间距 8:w=8*4+40*3=152,h=8*2+40=56。
+        QCOMPARE(dlg.compositeSizeForTest(), QSize(152, 56));
+    }
+
+    void gridLayoutSize() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        dlg.findChild<QSpinBox*>(QStringLiteral("clColumns"))->setValue(2);
+        dlg.findChild<QComboBox*>(QStringLiteral("clLayout"))->setCurrentIndex(2);   // 网格
+        // cols2 rows2 cell40 间距8 → w=8*3+80=104,h=8*3+80=104。
+        QCOMPARE(dlg.compositeSizeForTest(), QSize(104, 104));
+        QVERIFY(dlg.findChild<QSpinBox*>(QStringLiteral("clColumns"))->isEnabled());  // 网格才启用
+    }
+
+    void spacingAffectsSize() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        dlg.findChild<QSpinBox*>(QStringLiteral("clSpacing"))->setValue(0);
+        QCOMPARE(dlg.compositeSizeForTest(), QSize(120, 40));   // 无间距:40*3 × 40
+    }
+
+    void exportWritesComposite() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        const QString path = QDir(tmp.path()).filePath(QStringLiteral("out.png"));
+        QCOMPARE(dlg.exportTo(path), path);
+        const QImage r(path);
+        QVERIFY(!r.isNull());
+        QCOMPARE(r.size(), QSize(152, 56));
+    }
+
+    void removeReducesCountAndSize() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        dlg.findChild<QListWidget*>(QStringLiteral("clImages"))->setCurrentRow(0);
+        dlg.findChild<QPushButton*>(QStringLiteral("clRemove"))->click();
+        QCOMPARE(dlg.imageCount(), 2);
+        QCOMPARE(dlg.compositeSizeForTest(), QSize(104, 56));   // 8*3+40*2 × 56
+    }
+
+    void jpgExport() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        const QString path = QDir(tmp.path()).filePath(QStringLiteral("out.jpg"));
+        QCOMPARE(dlg.exportTo(path), path);
+        const QImage r(path);
+        QVERIFY(!r.isNull());
+        QVERIFY(!r.hasAlphaChannel());
+    }
+
+    void previewFitClampsExtremeAspect() {
+        const QRect t = CollagePreview::fittedTarget(QSize(3, 50000), QRect(0, 0, 400, 600));
+        QVERIFY(t.width() >= 1 && t.height() >= 1 && t.height() <= 600);
+        QVERIFY(CollagePreview::fittedTarget(QSize(), QRect(0, 0, 400, 600)).isEmpty());
+    }
+
+    void emptyPathsNoComposite() {
+        CollageDialog dlg(sources(), QStringList{}, QStringLiteral("t"));
+        QCOMPARE(dlg.imageCount(), 0);
+        QVERIFY(!dlg.findChild<QWidget*>(QStringLiteral("clExport"))->isEnabled());
+        QVERIFY(dlg.exportTo(QStringLiteral("x.png")).isEmpty());
+    }
+};
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    CollageDialogTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "CollageDialogTest.moc"

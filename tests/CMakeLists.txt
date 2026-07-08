@@ -938,6 +938,20 @@ add_test(NAME CollageEngine COMMAND tCollageEngine)
 set_tests_properties(CollageEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 片I2(F10/P27) 图片拼接对话框:布局/间距→合成尺寸 + QuickSaver 导出。直接编译对话框+引擎源。
+add_executable(tCollageDialog
+    CollageDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageEngine.h
+)
+target_include_directories(tCollageDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/collage/src)
+target_link_libraries(tCollageDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME CollageDialog COMMAND tCollageDialog)
+set_tests_properties(CollageDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 片H2(F09/P26) 长图分割对话框:策略/参数→切片数 + QuickSaver 批量导出。直接编译对话框+引擎源。
 add_executable(tLongImageSplitDialog
     LongImageSplitDialogTest.cpp

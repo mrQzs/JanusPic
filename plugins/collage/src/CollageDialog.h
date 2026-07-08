@@ -1,0 +1,88 @@
+#pragma once
+
+#include "CollageEngine.h"
+
+#include <QColor>
+#include <QDialog>
+#include <QImage>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <QWidget>
+
+class QComboBox;
+class QLabel;
+class QListWidget;
+class QPushButton;
+class QSpinBox;
+
+namespace janus::core { class IImageSourceRegistry; }
+
+namespace janus::collage {
+
+// 片I2(F10/P27) 拼接预览控件:把合成图整幅贴合本控件居中显示(浮点缩放,极端比例不消失)。
+// 只读绘制;无 Q_OBJECT(仅重写 paintEvent)。
+class CollagePreview final : public QWidget {
+public:
+    explicit CollagePreview(QWidget* parent = nullptr);
+    void setImage(const QImage& composite);
+    QSize sizeHint() const override;
+    // 保比贴合 area 的目标矩形(浮点缩放 + 维度钳 ≥1 + 居中);img/area 空 → 空矩形。静态供单测。
+    static QRect fittedTarget(const QSize& img, const QRect& area);
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    QImage m_img;
+};
+
+// 片I2 图片拼接对话框:左预览合成图,右侧可重排/删除的图片清单 + 布局(横/竖/网格)、间距、
+// 网格列数、底色、格式;导出单张合成图(复用 core QuickSaver)。
+class CollageDialog final : public QDialog {
+    Q_OBJECT
+public:
+    // sources:解码用(支持全部格式);paths:参与拼接的图(超上限截断);baseName:导出默认主名。
+    CollageDialog(janus::core::IImageSourceRegistry* sources, const QStringList& paths,
+                  const QString& baseName, QWidget* parent = nullptr);
+
+    // 测试观察。
+    int   imageCount() const { return int(m_images.size()); }
+    QSize compositeSizeForTest() const { return m_composite.size(); }
+
+    // 测试/导出核心:把当前合成图写入 filePath(绕过 QFileDialog)。jpg 后缀先合成白底(去 alpha)。
+    // 合成图为空或路径空 → 空串;成功返回实际写入路径。
+    QString exportTo(const QString& filePath);
+
+    static constexpr int kMaxImages = 16;   // 拼接张数上限(超则截断,info 提示)
+
+private:
+    void rebuild();          // 据控件重算合成 → 刷新预览与提示
+    void refreshList();      // 由 m_names 重建清单(保留选中位)
+    void moveCurrent(int delta);
+    void removeCurrent();
+    void onPickBackground();
+    void onExport();
+    CollageOptions optionsFromControls() const;
+    QString currentSuffix() const;
+
+    QVector<QImage> m_images;
+    QStringList     m_names;
+    QString         m_baseName;
+    QColor          m_background = Qt::white;
+    bool            m_truncated  = false;
+    QImage          m_composite;
+
+    CollagePreview* m_preview = nullptr;
+    QListWidget*    m_list    = nullptr;
+    QComboBox*      m_layout  = nullptr;
+    QSpinBox*       m_spacing = nullptr;
+    QSpinBox*       m_columns = nullptr;
+    QLabel*         m_columnsLabel = nullptr;
+    QPushButton*    m_bgBtn   = nullptr;
+    QComboBox*      m_format  = nullptr;
+    QLabel*         m_info    = nullptr;
+    QPushButton*    m_export  = nullptr;
+};
+
+}  // namespace janus::collage
