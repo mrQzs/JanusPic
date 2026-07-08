@@ -265,6 +265,23 @@ add_test(NAME PdfBuilder COMMAND tPdfBuilder)
 set_tests_properties(PdfBuilder PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# F07 片2：图片转 PDF 对话框（缩略图清单 + 按钮重排 + 页面设置 + 导出；
+# 编入源；offscreen）。
+add_executable(tImageToPdfDialog
+    ImageToPdfDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src/ImageToPdfDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src/ImageToPdfDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src/PdfBuilder.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src/PdfBuilder.h
+)
+target_include_directories(tImageToPdfDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src)
+target_link_libraries(tImageToPdfDialog PRIVATE
+    Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME ImageToPdfDialog COMMAND tImageToPdfDialog)
+set_tests_properties(ImageToPdfDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P10 快速另存为：免冲突命名解析 + png/jpg/webp/tif 四种格式实际写盘。
 add_executable(tQuickSaver QuickSaverTest.cpp)
 target_link_libraries(tQuickSaver PRIVATE
