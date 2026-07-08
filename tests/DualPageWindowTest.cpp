@@ -9,8 +9,11 @@
 #include "janus/base/Logger.h"
 
 #include <QtTest>
+#include <QApplication>
 #include <QDir>
+#include <QFile>
 #include <QImage>
+#include <QKeyEvent>
 #include <QTemporaryDir>
 
 using namespace janus::ui;
@@ -38,6 +41,9 @@ private slots:
     void navZoneHitTest();
     void scrubMapsToPage();
     void scrubRespectsDirection();
+    void scrubReachesLastPageLargeBook();   // 复核修正 F5:页数≫轨道像素时端点仍到首/末页
+    void keyboardWakesFromIdle();           // 复核修正 F1:键盘翻页唤醒 idle chrome
+    void failedDecodeNotCached();           // 复核修正 F4:空图不入缓存,可重试
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -182,6 +188,55 @@ void DualPageWindowTest::scrubRespectsDirection() {
     const QRect t = w.scrubTrackRect();
     QCOMPARE(w.pageFromScrubX(t.left()), 5);               // RTL：左端 → 末页
     QCOMPARE(w.pageFromScrubX(t.right()), 0);              // RTL：右端 → 首页
+}
+
+// 复核修正 F5(Codex 中):页数远多于轨道像素时，scrub 端点必须能到首/末页。
+// 旧实现用 t.width() 归一（可见端点是 width-1），最右端比例不足 1.0 → 尾页不可达。
+void DualPageWindowTest::scrubReachesLastPageLargeBook() {
+    QStringList many;
+    for (int i = 0; i < 400; ++i)
+        many << QStringLiteral("/nonexistent/p%1.png").arg(i);   // 仅需 pageCount，不必真解码
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualBig"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), many, 0);
+    w.resize(1000, 700);
+    const QRect t = w.scrubTrackRect();
+    QCOMPARE(w.pageFromScrubX(t.left()),  0);
+    QCOMPARE(w.pageFromScrubX(t.right()), 399);            // 末页可达
+    w.controllerForTest()->setDirection(ReadDir::RTL);
+    QCOMPARE(w.pageFromScrubX(t.left()),  399);            // RTL 镜像
+    QCOMPARE(w.pageFromScrubX(t.right()), 0);
+}
+
+// 复核修正 F1(Codex 高):进入 idle 后键盘翻页也应唤醒 chrome/光标（此前仅鼠标移动能唤醒）。
+void DualPageWindowTest::keyboardWakesFromIdle() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualIdle"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    w.forceIdleForTest();
+    QVERIFY(w.isIdleForTest());
+    QKeyEvent ev(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+    QApplication::sendEvent(&w, &ev);
+    QVERIFY(!w.isIdleForTest());                           // 空格翻页唤醒
+}
+
+// 复核修正 F4(Codex 中):解码失败的空图不得入缓存，否则该页永久命中空图无法重试。
+void DualPageWindowTest::failedDecodeNotCached() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualFail"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    QVERIFY(!w.decodePage(2).isNull());                   // 正常页解码并缓存
+    QVERIFY(w.cachedForTest(2));
+    QVERIFY(QFile::remove(paths.at(3)));                  // 删源 → 解码失败
+    QVERIFY(w.decodePage(3).isNull());
+    QVERIFY(!w.cachedForTest(3));                         // 空图未入缓存
 }
 
 QTEST_MAIN(DualPageWindowTest)

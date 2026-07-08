@@ -104,7 +104,9 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     connect(m_turnAnim, &QVariantAnimation::valueChanged, this,
             [this](const QVariant& v) { m_turnT = v.toDouble(); update(); });
 
-    connect(m_ctrl, &DualPageController::changed, this, [this] { update(); });
+    connect(m_ctrl, &DualPageController::changed, this,
+            [this] { refreshSpreadImages(); update(); });
+    refreshSpreadImages();   // 首帧解码当前跨页(start/config 恢复期的 changed 早于本连接，须显式补一次)
     poke();
 }
 
@@ -116,9 +118,19 @@ QImage DualPageWindow::decodePage(int page) {
         auto stream = m_sources->open(m_paths.at(page));
         if (stream) img = stream->readFrame(0);
     }
-    const int costKb = qMax(1, int(img.sizeInBytes() / 1024));
-    m_decoded.insert(page, new QImage(img), costKb);
+    // 复核修正(Codex 中):失败/越界的空图不入缓存——否则一次临时 open/readFrame 失败会
+    // 让该页在窗口生命周期内永久命中空图无法重试;不缓存则重新导航到该页可再解码。
+    if (!img.isNull()) {
+        const int costKb = qMax(1, int(img.sizeInBytes() / 1024));
+        m_decoded.insert(page, new QImage(img), costKb);
+    }
     return img;
+}
+
+void DualPageWindow::refreshSpreadImages() {
+    const Spread sp = m_ctrl->currentSpread();
+    m_leftImg  = (sp.left  >= 0) ? decodePage(sp.left)  : QImage();
+    m_rightImg = (sp.right >= 0) ? decodePage(sp.right) : QImage();
 }
 
 QRect DualPageWindow::canvasRect() const {
@@ -146,17 +158,20 @@ bool DualPageWindow::isOnScrub(QPoint pos) const {
 int DualPageWindow::pageFromScrubX(int x) const {
     const QRect t = scrubTrackRect();
     const int last = qMax(0, m_ctrl->pageCount() - 1);
-    if (t.width() <= 0 || last == 0) return 0;
-    double r = double(x - t.left()) / t.width();
+    // 复核修正(Codex 中):可见端点是 [left, right=left+width-1],须以 width-1 归一——
+    // 否则点最右端比例不足 1.0,页数多于轨道像素时 LTR 到不了末页、RTL 到不了第 0 页。
+    const int denom = t.width() - 1;
+    if (denom <= 0 || last == 0) return 0;
+    double r = double(x - t.left()) / denom;
     r = qBound(0.0, r, 1.0);
     if (m_ctrl->direction() == ReadDir::RTL) r = 1.0 - r;
     return int(r * last + 0.5);
 }
 
 // ── 绘制 ─────────────────────────────────────────────────────────────
-void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, bool left, bool right) {
+void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QImage& img,
+                              bool left, bool right) {
     p.fillRect(cell, kPanelBg);
-    const QImage img = (page >= 0) ? decodePage(page) : QImage();
     if (!img.isNull()) {
         // 纸色衬底（图未铺满处露暖白，贴合书页观感）
         p.fillRect(cell, kPaper);
@@ -220,7 +235,7 @@ void DualPageWindow::paintEvent(QPaintEvent*) {
         QRect cell(0, 0, qMin(canvas.width(), int(canvas.height() * 0.69)), canvas.height());
         cell.moveCenter(canvas.center());
         p.fillRect(cell.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));   // 页投影
-        drawPage(p, cell, sp.left, false, false);
+        drawPage(p, cell, sp.left, m_leftImg, false, false);
     } else {                                             // 双页 + 书脊缝
         const int half = (canvas.width() - kGap) / 2;
         QRect leftCell(canvas.left(), canvas.top(), half, canvas.height());
@@ -229,8 +244,8 @@ void DualPageWindow::paintEvent(QPaintEvent*) {
         QRect spread(leftCell.united(rightCell));
         p.fillRect(spread.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));
         // RTL：left 页摆右侧
-        drawPage(p, rtl ? rightCell : leftCell, sp.left, !rtl, rtl);
-        drawPage(p, rtl ? leftCell : rightCell, sp.right, rtl, !rtl);
+        drawPage(p, rtl ? rightCell : leftCell, sp.left, m_leftImg, !rtl, rtl);
+        drawPage(p, rtl ? leftCell : rightCell, sp.right, m_rightImg, rtl, !rtl);
         // 书脊缝渐变（深→浅→深）
         const int mid = canvas.center().x();
         QRect gut(mid - kGap / 2, canvas.top(), kGap, canvas.height());
@@ -364,16 +379,18 @@ void DualPageWindow::turnByReadingKey(bool forward) {
 
 void DualPageWindow::keyPressEvent(QKeyEvent* e) {
     const bool rtl = m_ctrl->direction() == ReadDir::RTL;
+    // 复核修正(Codex 高):键盘导航同样唤醒并重置 idle——否则纯键盘翻页时 chrome/光标
+    // 进入沉浸态后一直隐藏(仅鼠标移动能唤醒),看不到页码/进度。Esc 直接关不需唤醒。
     switch (e->key()) {
         case Qt::Key_Space:
-        case Qt::Key_PageDown: turnByReadingKey(true);  e->accept(); return;
-        case Qt::Key_PageUp:   turnByReadingKey(false); e->accept(); return;
-        case Qt::Key_Right:    turnByReadingKey(!rtl);   e->accept(); return;  // RTL：右键=上一页
-        case Qt::Key_Left:     turnByReadingKey(rtl);    e->accept(); return;
-        case Qt::Key_Home:     m_ctrl->goHome();         e->accept(); return;
-        case Qt::Key_End:      m_ctrl->goEnd();          e->accept(); return;
-        case Qt::Key_C:        m_ctrl->setCoverAlone(!m_ctrl->coverAlone()); e->accept(); return;
-        case Qt::Key_D:        m_ctrl->setDirection(rtl ? ReadDir::LTR : ReadDir::RTL); e->accept(); return;
+        case Qt::Key_PageDown: poke(); turnByReadingKey(true);  e->accept(); return;
+        case Qt::Key_PageUp:   poke(); turnByReadingKey(false); e->accept(); return;
+        case Qt::Key_Right:    poke(); turnByReadingKey(!rtl);  e->accept(); return;  // RTL：右键=上一页
+        case Qt::Key_Left:     poke(); turnByReadingKey(rtl);   e->accept(); return;
+        case Qt::Key_Home:     poke(); m_ctrl->goHome();        e->accept(); return;
+        case Qt::Key_End:      poke(); m_ctrl->goEnd();         e->accept(); return;
+        case Qt::Key_C:        poke(); m_ctrl->setCoverAlone(!m_ctrl->coverAlone()); e->accept(); return;
+        case Qt::Key_D:        poke(); m_ctrl->setDirection(rtl ? ReadDir::LTR : ReadDir::RTL); e->accept(); return;
         case Qt::Key_Escape:   close();                  e->accept(); return;
         default: break;
     }

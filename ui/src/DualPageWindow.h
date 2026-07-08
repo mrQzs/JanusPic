@@ -29,6 +29,8 @@ public:
     DualPageController* controllerForTest() const { return m_ctrl; }
     QImage decodePage(int page);          // open->readFrame(0)，按 page 有界缓存（公开供单测）
     bool isIdleForTest() const { return m_idle; }
+    void forceIdleForTest() { m_idle = true; }         // 免等 idle 计时，直接置沉浸态（供单测）
+    bool cachedForTest(int page) const { return m_decoded.contains(page); }  // 解码缓存命中回读
 
     // 翻页热区：视觉左/右各 ~22% 宽的竖条；中间区域不翻页（让位 scrub/取图）。
     enum class NavZone { None, Left, Right };
@@ -51,7 +53,10 @@ private:
     void persist();                       // dir/coverAlone 回写 config
     void turnByReadingKey(bool forward);  // 方向感知翻页（forward=阅读“下一页”）
     void startTurnAnim();                 // 触发翻页过渡（缩放/淡入）
-    void drawPage(QPainter& p, const QRect& cell, int page, bool left, bool right);
+    // 复核修正(Codex 高/中):当前跨页两页解码只在 spread 变更时做一次,存成员强引用；
+    // paint 不再解码(免每次重绘/翻页动画期同步 open()，且超缓存预算的大图不会被驱逐后反复重解码)。
+    void refreshSpreadImages();
+    void drawPage(QPainter& p, const QRect& cell, int page, const QImage& img, bool left, bool right);
     void drawChrome(QPainter& p);         // 顶/底栏、scrub、提示（非 idle 时）
     void drawNavHint(QPainter& p);        // hover 热区的圆形 chevron
 
@@ -60,6 +65,8 @@ private:
     QStringList m_paths;
     DualPageController* m_ctrl = nullptr;
     QCache<int, QImage> m_decoded;        // page -> 解码图（按字节有界 LRU）
+    QImage m_leftImg;                     // 当前跨页 sp.left  页解码图（强引用，paint 直接用）
+    QImage m_rightImg;                    // 当前跨页 sp.right 页解码图（单页时为空）
     QTimer* m_idleTimer = nullptr;
     QVariantAnimation* m_turnAnim = nullptr;
     bool m_idle = false;
