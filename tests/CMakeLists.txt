@@ -573,6 +573,16 @@ target_link_libraries(tConvertPluginUi PRIVATE
 add_dependencies(tConvertPluginUi convert)
 add_test(NAME ConvertPluginUi COMMAND tConvertPluginUi)
 
+# F07 片3 图片转 PDF 插件端到端：装载真实插件 DLL → 命令弹框 → 注入 → 导出。
+add_executable(tImageToPdfPluginUi ImageToPdfPluginUiTest.cpp)
+target_link_libraries(tImageToPdfPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tImageToPdfPluginUi image-to-pdf)
+add_test(NAME ImageToPdfPluginUi COMMAND tImageToPdfPluginUi)
+set_tests_properties(ImageToPdfPluginUi PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P13 调色插件端到端：装载真实插件 DLL，滑杆 → 确认应用 → 复位 no-op。
 add_executable(tColorAdjustPluginUi ColorAdjustPluginUiTest.cpp)
 target_link_libraries(tColorAdjustPluginUi PRIVATE

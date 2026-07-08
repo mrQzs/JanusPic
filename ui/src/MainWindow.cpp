@@ -2937,6 +2937,7 @@ static QString groupedPluginAnchor(const QString& commandId) {
         {QStringLiteral("magnifier"),    QStringLiteral("tools")},
         {QStringLiteral("keybindings"),  QStringLiteral("tools")},
         {QStringLiteral("batch"),        QStringLiteral("tools")},
+        {QStringLiteral("image-to-pdf"), QStringLiteral("tools")},
     };
     const QStringList parts = commandId.split(QLatin1Char('.'));
     if (parts.size() < 3 || parts.at(0) != QLatin1String("com")

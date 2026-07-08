@@ -182,6 +182,7 @@ QString mapCategory(const QString& id, const QString& fallbackMenuTitle) {
         {"com.janus.keybindings",  "工具"},
         {"com.janus.magnifier",    "工具"},
         {"com.janus.sorting",      "工具"},
+        {"com.janus.image-to-pdf", "工具"},
     };
     for (const auto& r : kRules)
         if (id.startsWith(QLatin1String(r.prefix)))
