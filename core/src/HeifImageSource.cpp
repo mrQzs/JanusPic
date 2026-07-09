@@ -187,6 +187,14 @@ std::unique_ptr<IImageStream> HeifImageSource::open(const QString& filePath) {
                      heif_image_handle_get_height(handle.get()));
     if (size.isEmpty()) return nullptr;
 
+    // R1/T6.3 Codex 复核(中):open 阶段即拒超限——此前像素门仅在
+    // readFrame 的 decodePrimary,超限 HEIF 被本流吃住(读头成功解码失败
+    // 不回退),设计「专用源拒绝→兜底接管(同口径护栏)」在 HEIF 上
+    // 不可达。open null 让位回退链:WIC ftyp 认领→读头同口径拒→错误态,
+    // 「回退不绕护栏」真实成立。decodePrimary 的门保留(防绕 open 的
+    // 调用面);无超限样张,调用点按 pixelLimitBoundary 先例审查信任。
+    if (!heifWithinPixelLimit(size.width(), size.height())) return nullptr;
+
     return std::make_unique<HeifStream>(std::move(bytes), std::move(ctx),
                                         std::move(handle), size);
 }
