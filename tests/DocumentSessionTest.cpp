@@ -110,6 +110,7 @@ private slots:
     void rapidPageFlipsConvergeToLast();           // ⑧:连发终态一致(×10)
     void prefetchThenOpenRestoresPageCount();      // ⑨:cache-hit 恢复页数
     void pendingContractAndPageErrorKeepsOld();    // ⑩:pending 契约/页失败停旧页
+    void pageFlipHitRevalidatesStamp();            // 复核修正(中1):翻页hit补文件级复核
 };
 
 namespace {
@@ -291,11 +292,19 @@ void DocumentSessionTest::rapidPageFlipsConvergeToLast() {
         const QString path = QStringLiteral("stub://race%1.tif").arg(round);
         QVERIFY(s.open(path));
         QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+        const auto base = s.statsForTest();
 
         s.setCurrentPage(1);                 // miss,慢解码在飞
         s.setCurrentPage(0);                 // 页 0 已缓存:同步命中发布
         QCOMPARE(s.currentPage(), 0);
-        QTest::qWait(250);                   // 让页 1 结果落定(被吞)
+        // 复核修正(实现门低1):固定 qWait 可 false-green——须确证页 1
+        // 任务已了结再断言。合法终态两种:已开跑→解完(decodeFinished 增,
+        // 结果被 pending 口径吞)/未开跑→软取消(skipped 增,回退自增的
+        // navGen 使然),都不得发布页 1。
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (s.statsForTest().decodeFinished + s.statsForTest().skipped) >=
+                (base.decodeFinished + base.skipped + 1), 5000);
+        QTest::qWait(50);                    // 排空 queued 回投
         QCOMPARE(s.currentPage(), 0);
         QCOMPARE(s.currentImage().pixel(2, 2), pageColor(0));
         QVERIFY2(openedPages.isEmpty() || openedPages.last() == 0,
@@ -331,6 +340,49 @@ void DocumentSessionTest::prefetchThenOpenRestoresPageCount() {
     QVERIFY(s.open(path));                                // 重开同 truth
     QCOMPARE(s.pageCount(), 2);
     QCOMPARE(s.currentPage(), 0);
+}
+
+// 复核修正(实现门中1):翻页 cache-hit 自增 navGen 会让 open 发起的
+// stamp verifier 在 worker 守卫处早退;翻页 hit 必须补发文件级复核,
+// 否则外部改写后连续 hit 可永久展示旧缓存。真实文件路径配 stub 注册表
+// (stamp 走真文件,解码走可控桩)。未修正时:复核缺席→invalidate 不
+// 触发→翻回页 0 命中旧缓存(decodeStarted 不增)→断言红。
+void DocumentSessionTest::pageFlipHitRevalidatesStamp() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("mp.bin"));
+    {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("v1");
+    }
+    MultiPageStubRegistry reg(2);
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+
+    QVERIFY(s.open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    s.setCurrentPage(1);
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(s.verifyInFlightForTest(), 0, 5000);   // 首轮复核清账
+
+    {   // 外部改写(size 变保证 stamp 必变,不赌 mtime 粒度)。
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("v2-rewritten");
+    }
+
+    s.close();
+    QVERIFY(s.open(path));                       // hit 页 0,发起复核
+    s.setCurrentPage(1);                          // hit 页 1:自增 navGen 杀旧
+                                                  // verifier,修正后补发自己的
+    QCOMPARE(s.currentPage(), 1);                 // 同步命中(旧缓存仍在)
+    QTRY_COMPARE_WITH_TIMEOUT(s.verifyInFlightForTest(), 0, 5000);   // 复核落定
+    QTest::qWait(30);                             // 排空 invalidate 的 queued 回投
+
+    const auto before = s.statsForTest().decodeStarted;
+    s.setCurrentPage(0);                          // 复核已 invalidate 全页 → miss 重解
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 0, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeStarted >= before + 1, 5000);
 }
 
 // ⑩ pending 契约:loading(带 page)期 currentPage/currentImage 报旧页;

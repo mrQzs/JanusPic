@@ -152,6 +152,27 @@ void DocumentSession::onStampVerified(const QString& path, bool stale) {
     if (stale) invalidate(path);
 }
 
+// R1/T4.3 共享复核入口:每路径同时只一个,**发起即必完成**——T8.1 复核
+// 修正(实现门中1)取消原 worker 的 navGen 早退守卫:翻页/导航都会自增
+// 代际,守卫使「open-hit 发起的文件级复核」被随后的翻页杀死,且补发会
+// 被 verifyInFlight 去重挡住(在飞标记未清),外部改写后连续 hit 可永久
+// 展示旧缓存。守卫的原收益(切走后省一次 stat/防无谓 invalidate)本就
+// 微弱:单 stat 轻量、每路径去重已防堆积、对已切走文件 invalidate 只清
+// 缓存(下次 open 更新鲜),无害。
+void DocumentSession::scheduleStampVerify(const QString& path,
+                                          qint64 mtimeMs, qint64 fileSize) {
+    if (mtimeMs < 0 || m_verifyInFlight.contains(path)) return;
+    m_verifyInFlight.insert(path);
+    const QString p = path;
+    m_pool.start([this, p, mtimeMs, fileSize]() {
+        const FileStamp now = statStamp(p);
+        const bool stale = !(now == FileStamp{mtimeMs, fileSize});
+        QMetaObject::invokeMethod(
+            this, [this, p, stale]() { onStampVerified(p, stale); },
+            Qt::QueuedConnection);
+    }, 0);   // Prefetch 级低优先
+}
+
 // R1/T3.2:软取消回投——按 navGen 匹配才清飞行标记(Codex 复核中级项:
 // 无条件 remove 会误删「invalidate 后同路径重开」的新一代条目并重复补提,
 // 造成双解码双 opened);匹配后若该路径恰是当前图(skip 在途时用户切回,
@@ -279,28 +300,8 @@ bool DocumentSession::open(const QString& filePath) {
                             {QStringLiteral("page"), 0},
                             {QStringLiteral("pageCount"), m_pageCount}});
         // R1/T4.3:命中立即显示(快路径零 stat),随后低优先后台复核文件戳
-        // ——外部改写且 watcher 未覆盖(网络盘)时自动换新帧。每路径同时
-        // 只一个复核;任务带导航代际,过期即弃。
-        if (cached.mtimeMs >= 0 && !m_verifyInFlight.contains(filePath)) {
-            m_verifyInFlight.insert(filePath);
-            const QString p = filePath;
-            const qint64 mt = cached.mtimeMs;
-            const qint64 sz = cached.fileSize;
-            const quint64 navGen = m_navGeneration.load(std::memory_order_relaxed);
-            m_pool.start([this, p, mt, sz, navGen]() {
-                if (navGen != m_navGeneration.load(std::memory_order_relaxed)) {
-                    QMetaObject::invokeMethod(
-                        this, [this, p]() { m_verifyInFlight.remove(p); },
-                        Qt::QueuedConnection);
-                    return;
-                }
-                const FileStamp now = statStamp(p);
-                const bool stale = !(now == FileStamp{mt, sz});
-                QMetaObject::invokeMethod(
-                    this, [this, p, stale]() { onStampVerified(p, stale); },
-                    Qt::QueuedConnection);
-            }, 0);   // Prefetch 级低优先
-        }
+        // ——外部改写且 watcher 未覆盖(网络盘)时自动换新帧。
+        scheduleStampVerify(filePath, cached.mtimeMs, cached.fileSize);
         return true;
     }
 
@@ -355,9 +356,11 @@ void DocumentSession::setCurrentPage(int page) {
                            {{QStringLiteral("path"), m_currentPath},
                             {QStringLiteral("page"), page},
                             {QStringLiteral("pageCount"), m_pageCount}});
+        // 复核修正(实现门中1):翻页自增 navGen 会让 open 发起的 verifier
+        // 在 worker 守卫处提前弃——此处必须补发文件级复核,否则外部改写
+        // 后连续 hit 翻页可永久展示旧缓存(原「翻页不复核」取简作废)。
+        scheduleStampVerify(m_currentPath, cached.mtimeMs, cached.fileSize);
         return;
-        // 命中不做 stamp 后台复核:文件级新鲜度由页 0 open 命中的复核入口
-        // 负责,翻页命中不重复发(设计 §2.2 取简)。
     }
 
     m_stats.cacheMiss.fetch_add(1, std::memory_order_relaxed);

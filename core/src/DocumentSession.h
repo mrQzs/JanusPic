@@ -62,6 +62,7 @@ public:
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测
     int  failCacheSizeForTest() const { return int(m_failCache.size()); }
+    int  verifyInFlightForTest() const { return int(m_verifyInFlight.size()); }   // T8.1 复核修正回归用
 
     SessionStats statsForTest() const {
         SessionStats s;
@@ -111,6 +112,11 @@ private:
                         quint64 navGen, const DecodeResult& r);
     void   onFrameSkipped(const QString& path, int page, quint64 navGen); // 软取消回投(按代匹配)
     void   onStampVerified(const QString& path, bool stale);    // GUI 线程:命中复核回投
+    // R1/T4.3 复核入口(T8.1 复核修正抽出共享):open/翻页 cache-hit 均须
+    // 发起文件级 stamp 后台复核——翻页自增 navGen 会让 open 发起的旧
+    // verifier 提前弃(worker 代际守卫),翻页 hit 不补发则文件级新鲜度
+    // 兜底被翻页动作杀掉(实现门中1)。GUI 线程调用。
+    void   scheduleStampVerify(const QString& path, qint64 mtimeMs, qint64 fileSize);
     DecodeResult decode(const QString& path, int page, bool forceFull) const;   // worker 安全
 
     IImageSourceRegistry*        m_registry = nullptr;
