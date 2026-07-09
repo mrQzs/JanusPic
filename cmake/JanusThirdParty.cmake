@@ -17,8 +17,11 @@ message(STATUS "JanusPic: 3rdparty root = ${JANUS_3RDPARTY_DIR}")
 
 # ----- OpenCV (manual minimal import) ------------------------------------
 # The bundled OpenCVConfig.cmake requires legacy CUDA package files even when
-# janus-core only needs imgcodecs/imgproc/core. Import the three DLL import libs
-# directly so JANUS_USE_OPENCV does not force CUDA package discovery.
+# consumers only need imgproc/core. Import the DLL import libs directly so
+# JANUS_USE_OPENCV does not force CUDA package discovery.
+# T10.1:模块集收缩为 core+imgproc——T6.5 后全仓零 imgcodecs 编译引用,
+# 4 消费插件 dumpbin 实测只 import core/imgproc(palette 仅 core);
+# imgcodecs(3.35MB)及其独占依赖 libpng16(0.19MB)不再进输出目录。
 option(JANUS_USE_OPENCV "Enable OpenCV via the local 3rdparty pre-built tree" OFF)
 set(JANUS_OPENCV_EXTRA_RUNTIME_DIRS "" CACHE STRING
     "Optional semicolon-separated directories containing OpenCV runtime dependency DLLs")
@@ -39,7 +42,7 @@ if(JANUS_USE_OPENCV)
         HINTS "${_opencv_root}/include"
         NO_DEFAULT_PATH)
 
-    foreach(_module IN ITEMS core imgcodecs imgproc)
+    foreach(_module IN ITEMS core imgproc)
         string(TOUPPER "${_module}" _module_upper)
         find_library(JANUS_OPENCV_${_module_upper}_IMPLIB
             NAMES opencv_${_module}4120 opencv_${_module}
@@ -51,8 +54,11 @@ if(JANUS_USE_OPENCV)
             NO_DEFAULT_PATH)
     endforeach()
 
+    # core 的 import 表硬依赖 tbb12/mkl_tbb_thread.2/zlib(dumpbin 实测)——
+    # 三者是运行时闭包;jpeg62/tiff 归 TIFF 段与 jpegtran 部署管,libpng16
+    # 随 imgcodecs 退场(T10.1)。
     set(_opencv_dependency_dlls)
-    foreach(_dll_name IN ITEMS tbb12.dll mkl_tbb_thread.2.dll zlib.dll jpeg62.dll libpng16.dll tiff.dll)
+    foreach(_dll_name IN ITEMS tbb12.dll mkl_tbb_thread.2.dll zlib.dll)
         string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)
         string(TOUPPER "${_dll_var}" _dll_var)
         find_file(JANUS_OPENCV_DEP_${_dll_var}
@@ -66,9 +72,8 @@ if(JANUS_USE_OPENCV)
 
     if(JANUS_OPENCV_INCLUDE_DIR
        AND JANUS_OPENCV_CORE_IMPLIB AND JANUS_OPENCV_CORE_DLL
-       AND JANUS_OPENCV_IMGCODECS_IMPLIB AND JANUS_OPENCV_IMGCODECS_DLL
        AND JANUS_OPENCV_IMGPROC_IMPLIB AND JANUS_OPENCV_IMGPROC_DLL)
-        foreach(_module IN ITEMS core imgcodecs imgproc)
+        foreach(_module IN ITEMS core imgproc)
             string(TOUPPER "${_module}" _module_upper)
             add_library(janus::opencv_${_module} SHARED IMPORTED)
             set_target_properties(janus::opencv_${_module} PROPERTIES
@@ -76,7 +81,7 @@ if(JANUS_USE_OPENCV)
                 IMPORTED_LOCATION "${JANUS_OPENCV_${_module_upper}_DLL}"
                 INTERFACE_INCLUDE_DIRECTORIES "${JANUS_OPENCV_INCLUDE_DIR}")
         endforeach()
-        set(JANUS_OPENCV_LIBS janus::opencv_core janus::opencv_imgcodecs janus::opencv_imgproc)
+        set(JANUS_OPENCV_LIBS janus::opencv_core janus::opencv_imgproc)
         # Debug 配置禁用 OpenCV:3rdparty 仅有 Release 库,MSVC Debug(MDd)与其
         # 混链是未定义行为(曾致 cv::Mat::release 段错误;OpenCV 官方 guard 即为
         # 此设,不再 CV_IGNORE_DEBUG_BUILD_GUARD 绕过)。消费方统一链 janus::opencv
@@ -90,7 +95,6 @@ if(JANUS_USE_OPENCV)
         add_library(janus::opencv ALIAS janus-opencv-gate)
         set(JANUS_OPENCV_RUNTIME_DLLS
             "${JANUS_OPENCV_CORE_DLL}"
-            "${JANUS_OPENCV_IMGCODECS_DLL}"
             "${JANUS_OPENCV_IMGPROC_DLL}"
             ${_opencv_dependency_dlls})
         list(REMOVE_DUPLICATES JANUS_OPENCV_RUNTIME_DLLS)
@@ -177,6 +181,10 @@ if(JANUS_LIBRAW_INCLUDE_DIR AND JANUS_LIBRAW_LIBRARY AND JANUS_LIBRAW_DLL)
         "${_libraw_root}/bin"
         "${JANUS_3RDPARTY_DIR}/lcms2/bin"
         "${JANUS_3RDPARTY_DIR}/libzlib/bin")
+    # T10.1 双 zlib 定案:zlib1.dll(raw_r.dll import 表写死的官方 DLL 名)
+    # 与 zlib.dll(libzlib 树,tiff/heif/opencv_core 引用)同为 1.3.1,无
+    # 版本分裂;合并须仓外重链预构建 LibRaw,90KB 收益不值。**勿因「重复」
+    # 表象删除 zlib1.dll——删之 RAW 解码即断**(设计 T10 §2.2)。
     set(JANUS_LIBRAW_RUNTIME_DLLS "${JANUS_LIBRAW_DLL}")
     foreach(_dll_name IN ITEMS lcms2-2.dll zlib1.dll)
         string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)

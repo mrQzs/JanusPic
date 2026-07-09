@@ -27,11 +27,15 @@ target_link_libraries(JanusPic PRIVATE
 # ${JANUS_RUNTIME_OUTPUT_DIR}/plugins.
 
 # Deploy Qt runtime (Qt6Core.dll, plugins/imageformats, etc.) next to the .exe.
+# T10.1:--no-system-dxc-compiler 剔除 dxcompiler.dll+dxil.dll(15.1MB)——
+# 纯 QWidget raster 应用无 D3D12 RHI shader 编译面(Qt 6.10 官方开关;
+# 验证:删净后重建不回位 + 真机启动冒烟,见设计 T10 §2.1)。
 if(WIN32)
     add_custom_command(TARGET JanusPic POST_BUILD
         COMMAND "${JANUS_QT_ROOT}/bin/windeployqt.exe"
                 --no-translations
                 --no-system-d3d-compiler
+                --no-system-dxc-compiler
                 --no-opengl-sw
                 --no-quick-import
                 "$<IF:$<CONFIG:Debug>,--debug,--release>"
