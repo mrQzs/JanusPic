@@ -492,6 +492,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         const QPointF rel = m_floatBar->relativePos();
         cfg->set(QStringLiteral("ui/floatToolbar/relX"), rel.x());
         cfg->set(QStringLiteral("ui/floatToolbar/relY"), rel.y());
+        refreshNavArrows();   // 工具栏拖动落点后,边缘箭头避让重评估
     });
     retintFloatToolbar();
 
@@ -1377,6 +1378,9 @@ void MainWindow::refreshFloatToolbar() {
     if (on) m_floatBar->relayout();
     m_floatBar->setVisible(on);
     if (on) m_floatBar->raise();
+    // 边缘导航箭头避让以工具栏落位为准,凡工具栏显隐/重排后统一重评估
+    // (开图/关图/全屏进出/窗口状态变化各路径均经此收敛)。
+    refreshNavArrows();
 }
 
 void MainWindow::retintDockToggle() {
@@ -1455,9 +1459,18 @@ void MainWindow::refreshNavArrows() {
     const QSize s = m_navPrev->sizeHint();
     const int margin = s.width() / 2;
     const int y = vp.center().y() - s.height() / 2;
-    m_navPrev->setGeometry(vp.left() + margin, y, s.width(), s.height());
-    m_navNext->setGeometry(vp.right() - margin - s.width() + 1, y,
-                           s.width(), s.height());
+    QRect prevGeo(vp.left() + margin, y, s.width(), s.height());
+    QRect nextGeo(vp.right() - margin - s.width() + 1, y, s.width(), s.height());
+    // 用户反馈:悬浮工具栏默认位=左缘垂直居中,与左箭头天然同位。相交时
+    // 箭头沿 x 向画布内侧避让(工具栏可拖,拖到右缘则右箭头对称让位;
+    // placementChanged/refreshFloatToolbar 均会重进此处重新评估)。
+    if (m_floatBar && m_floatBar->isVisible()) {
+        const QRect fb = m_floatBar->geometry();
+        if (prevGeo.intersects(fb)) prevGeo.moveLeft(fb.right() + 1 + margin);
+        if (nextGeo.intersects(fb)) nextGeo.moveRight(fb.left() - 1 - margin);
+    }
+    m_navPrev->setGeometry(prevGeo);
+    m_navNext->setGeometry(nextGeo);
     m_navPrev->show();
     m_navNext->show();
     m_navPrev->raise();
@@ -1507,8 +1520,7 @@ void MainWindow::changeEvent(QEvent* e) {
         refreshFloatToolbar();   // 系统级全屏还原(非 F11 路径)也保持显隐一致
         refreshCompareBar();     // 片F6b:同上,系统级全屏切换保持控制条显隐一致
         refreshDockToggle();     // 片2:全屏 chrome 让位/还原时手柄跟随
-        refreshNavArrows();      // Codex 复核中级:系统级窗口状态变化未必伴随
-                                 // viewport Resize,箭头几何/显隐在此显式收敛
+        // 边缘箭头经上面 refreshFloatToolbar 末尾统一收敛(避让以工具栏落位为准)
     }
     else if (e->type() == QEvent::FontChange) {
         // 片2 Codex 复核低级:字体缩放(设置页 applyFontScale/任意来源)后手柄
@@ -3374,8 +3386,7 @@ void MainWindow::updateStatus() {
         statusBar()->showMessage(QStringLiteral("就绪"));
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%
         if (m_fsBar) m_fsBar->setCount(0, 0);
-        refreshFloatToolbar();   // 无图:悬浮工具栏隐藏(画布让给状态页)
-        refreshNavArrows();      // 无图:边缘导航箭头一并隐藏
+        refreshFloatToolbar();   // 无图:悬浮工具栏隐藏(边缘箭头随之隐藏)
         return;
     }
     const QImage img = doc->currentImage();
@@ -3385,8 +3396,7 @@ void MainWindow::updateStatus() {
     const int cnt = nav ? nav->count() : 0;
     const int total = nav ? nav->unfilteredCount() : 0;
     if (m_fsBar) m_fsBar->setCount(idx + 1, cnt);   // 全屏悬浮条页码同步
-    refreshFloatToolbar();                          // 有图:按条件亮相悬浮工具栏
-    refreshNavArrows();                             // 有图:边缘导航箭头亮相
+    refreshFloatToolbar();                          // 有图:亮相悬浮工具栏+边缘箭头
     const QString countText = (total > cnt)
         ? QStringLiteral("%1/%2").arg(cnt).arg(total)
         : QString::number(cnt);

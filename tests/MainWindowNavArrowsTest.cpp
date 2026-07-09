@@ -16,8 +16,13 @@
 #include <QApplication>
 #include <QDir>
 #include <QImage>
+#include <QPointF>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QWheelEvent>
+
+#include <algorithm>
 
 using namespace janus;
 
@@ -79,6 +84,8 @@ private slots:
     void clickSwitchesPrevNext();
     void glyphsUseBrandColors();
     void fullScreenKeepsArrows();
+    void overlaysStayAnchoredOnZoomAndPan();
+    void prevArrowAvoidsFloatToolbar();
 };
 
 // 欢迎态(无图)隐藏——画布让给状态页;开图后两箭头亮相。
@@ -107,12 +114,14 @@ void MainWindowNavArrowsTest::hiddenOnWelcomeVisibleAfterOpen() {
 }
 
 // 骑 viewport 左右缘垂直居中(箭头为 viewport 子件,geometry 即 viewport 坐标);
-// viewport 尺寸变化(窗口 resize)跟随重排。
+// viewport 尺寸变化(窗口 resize)跟随重排。悬浮工具栏关闭:本用例断言
+// 纯贴缘语义(工具栏可见时左箭头避让内移,由 prevArrowAvoidsFloatToolbar 覆盖)。
 void MainWindowNavArrowsTest::rideViewportEdgesVerticallyCentered() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     const QString src = writeImage(QDir(tmp.path()), QStringLiteral("a.png"));
 
     FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/floatToolbar/visible"), false);
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
     ui::MainWindow window(&ctx);
@@ -238,6 +247,92 @@ void MainWindowNavArrowsTest::fullScreenKeepsArrows() {
     full->click();                               // 退出
     QTRY_VERIFY_WITH_TIMEOUT(!window.isFullScreen(), 3000);
     QTRY_VERIFY_WITH_TIMEOUT(a.prev->isVisible() && a.next->isVisible(), 3000);
+}
+
+// 用户反馈回归:放大/平移不得搬移悬浮层。QGraphicsView 平移经
+// viewport()->scroll() 物理搬移 viewport 全部子件——悬浮工具栏/箭头是
+// viewport 子件但非场景内容,滚动后必须留在原锚位(此前缩放靠 updateStatus
+// 侧带拉回掩盖,纯平移无人拉回,工具栏漂移)。
+void MainWindowNavArrowsTest::overlaysStayAnchoredOnZoomAndPan() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    auto* view = qobject_cast<QAbstractScrollArea*>(window.centralWidget());
+    QVERIFY(view);
+    auto* floatBar = window.findChild<QWidget*>(QStringLiteral("floatToolbar"));
+    const Arrows a = findArrows(window);
+    QVERIFY(a.prev && a.next);
+    QTRY_VERIFY_WITH_TIMEOUT(a.next->isVisible(), 3000);
+
+    // 滚轮放大(默认=缩放)直至内容超出 viewport,出现可平移的滚动范围。
+    QWidget* vp = view->viewport();
+    for (int i = 0; i < 14; ++i) {
+        const QPointF pos = QRectF(vp->rect()).center();
+        QWheelEvent we(pos, vp->mapToGlobal(pos.toPoint()), QPoint(),
+                       QPoint(0, 120), Qt::NoButton, Qt::NoModifier,
+                       Qt::NoScrollPhase, false);
+        QApplication::sendEvent(vp, &we);
+    }
+    QTRY_VERIFY2_WITH_TIMEOUT(view->horizontalScrollBar()->maximum() > 60,
+                              "放大后应出现可平移滚动范围(测试前提)", 3000);
+    // 滚动条占位是异步布局:等 viewport 收窄并让 Resize→箭头跟随收敛后
+    // 再取锚位基准,防把「合法跟随新缘」误判为漂移。
+    QTRY_VERIFY_WITH_TIMEOUT(view->viewport()->width() < view->width(), 3000);
+    QCoreApplication::processEvents();
+
+    const QPoint arrowPosBefore = a.next->pos();
+    const QPoint barPosBefore = floatBar ? floatBar->pos() : QPoint();
+
+    // 纯平移:直接推滚动条(等价拖拽平移),无 zoomChanged 侧带刷新。
+    view->horizontalScrollBar()->setValue(
+        view->horizontalScrollBar()->value() + 60);
+    view->verticalScrollBar()->setValue(
+        std::min(view->verticalScrollBar()->maximum(),
+                 view->verticalScrollBar()->value() + 40));
+    QCoreApplication::processEvents();
+
+    QCOMPARE(a.next->pos(), arrowPosBefore);           // 箭头不随内容漂移
+    if (floatBar && floatBar->isVisible())
+        QCOMPARE(floatBar->pos(), barPosBefore);       // 悬浮工具栏不漂移
+}
+
+// 用户反馈回归:悬浮工具栏默认位=画布左缘垂直居中,与左箭头天然同位——
+// 箭头须避让(相交时移到工具栏内侧),不得叠盖在工具栏上。
+void MainWindowNavArrowsTest::prevArrowAvoidsFloatToolbar() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("a.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    auto* floatBar = window.findChild<QWidget*>(QStringLiteral("floatToolbar"));
+    QVERIFY2(floatBar, "缺少 floatToolbar");
+    const Arrows a = findArrows(window);
+    QVERIFY(a.prev);
+    QTRY_VERIFY_WITH_TIMEOUT(a.prev->isVisible(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(floatBar->isVisible(), 3000);
+
+    QVERIFY2(!a.prev->geometry().intersects(floatBar->geometry()),
+             "左箭头不得与悬浮工具栏叠盖(默认位同在左缘垂直居中,须避让)");
 }
 
 QTEST_MAIN(MainWindowNavArrowsTest)

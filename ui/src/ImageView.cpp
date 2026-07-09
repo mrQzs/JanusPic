@@ -20,6 +20,7 @@
 #include <QResizeEvent>
 #include <QRubberBand>
 #include <QTransform>
+#include <QVarLengthArray>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -905,7 +906,19 @@ void ImageView::resizeEvent(QResizeEvent* e) {
 }
 
 void ImageView::scrollContentsBy(int dx, int dy) {
+    // 悬浮 UI(工具栏/状态页/HUD/边缘箭头等)是 viewport 子件但非场景内容,
+    // QGraphicsView 平移的 viewport()->scroll() 会把它们一并物理搬移(用户
+    // 反馈:放大/平移后悬浮工具栏漂移)。记录期望位,基类滚动后按「实际被
+    // 搬移与否」恢复——比盲减 (dx,dy) 稳:FullViewportUpdate 等分支只重绘
+    // 不搬子件,盲减反而错位。
+    const QList<QWidget*> kids =
+        viewport()->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
+    QVarLengthArray<QPoint, 16> anchors;
+    anchors.reserve(kids.size());
+    for (QWidget* w : kids) anchors.append(w->pos());
     QGraphicsView::scrollContentsBy(dx, dy);
+    for (qsizetype i = 0; i < kids.size(); ++i)
+        if (kids[i]->pos() != anchors[i]) kids[i]->move(anchors[i]);
     // 片F5:对比叠加(before + 分界抓手)不是场景内容,QGraphicsView 平移的局部 blit 优化
     // 会拖影/错位分界线,故对比活动时强制整视口重绘(Codex 复核中 1)。
     if (compareActive()) viewport()->update();
