@@ -25,8 +25,18 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <atomic>
 
 namespace janus::ui {
+
+namespace {
+// R1/T1.1:fromImage 耗时观测存储——单一 TU 所有权(见头文件注释)。
+std::atomic<qint64> s_lastFromImageMs{-1};
+}  // namespace
+
+qint64 ImageView::lastFromImageMsForTest() {
+    return s_lastFromImageMs.load(std::memory_order_relaxed);
+}
 
 ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
     m_scene = new QGraphicsScene(this);
