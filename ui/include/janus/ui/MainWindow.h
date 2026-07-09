@@ -49,6 +49,7 @@ class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
 class DockToggleHandle;   // 片2:坞折叠手柄(ui/src 私有)
+class NavEdgeArrow;       // 显示区边缘导航箭头(ui/src 私有)
 class UpdateChecker;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
@@ -140,6 +141,8 @@ private:
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏
     void retintDockToggle();          // 片2:坞折叠手柄随主题令牌换肤
     void refreshDockToggle();         // 片2:手柄位置/箭头/显隐跟随坞与全屏态
+    void retintNavArrows();           // 边缘导航箭头底盘随主题令牌换肤
+    void refreshNavArrows();          // 箭头显隐(有图)+骑 viewport 左右缘居中
     void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
     void refreshCompareBar();         // 片F6b:对比激活时显控制条并同步控件(compareChanged 驱动)
     void setupFramelessWindow();      // 无边框 + DWM 阴影(Windows)
@@ -209,6 +212,8 @@ private:
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
     QDockWidget*                              m_thumbDock  = nullptr;
     DockToggleHandle*                         m_dockHandle = nullptr;   // 片2:坞折叠手柄
+    NavEdgeArrow*                             m_navPrev    = nullptr;   // 显示区左缘 ← 上一张
+    NavEdgeArrow*                             m_navNext    = nullptr;   // 显示区右缘 → 下一张
     QWidget*                                  m_thumbHost  = nullptr;
     QWidget*                                  m_thumbControls = nullptr;
     QHBoxLayout*                              m_thumbControlsLayout = nullptr;

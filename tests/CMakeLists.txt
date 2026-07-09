@@ -362,6 +362,13 @@ target_link_libraries(tMainWindowDrop PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowDrop COMMAND tMainWindowDrop)
 
+# 显示区边缘导航箭头:显隐随文档、骑 viewport 左右缘居中、点击切图、
+# 品牌双色 glyph、全屏保留。
+add_executable(tMainWindowNavArrows MainWindowNavArrowsTest.cpp)
+target_link_libraries(tMainWindowNavArrows PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowNavArrows COMMAND tMainWindowNavArrows)
+
 # 滚轮默认行为回归:出厂默认滚轮=缩放(不切图);显式配置切图路径不退化。
 add_executable(tMainWindowWheel MainWindowWheelTest.cpp)
 target_link_libraries(tMainWindowWheel PRIVATE

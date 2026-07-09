@@ -9,6 +9,7 @@
 #include "ThumbSizeSelector.h"
 #include "BrandBadge.h"
 #include "DockToggleHandle.h"
+#include "NavEdgeArrow.h"
 #include "janus/ui/IconRepository.h"
 #include "WindowControls.h"
 
@@ -511,6 +512,18 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     });
     connect(m_view, &ImageView::compareChanged, this, &MainWindow::refreshCompareBar);
     retintCompareBar();
+
+    // 显示区边缘导航箭头(用户需求):骑 viewport 左右缘垂直居中,点击与
+    // 菜单「上一张/下一张」同链路切图;无图隐藏(画布让给状态页),全屏
+    // 保留(fs-bar 贴底自动隐藏时两侧仍可单手切图)。glyph 品牌双色恒定,
+    // 底盘随主题令牌换肤(retintNavArrows)。
+    m_navPrev = new NavEdgeArrow(NavEdgeArrow::Direction::Prev, m_view->viewport());
+    m_navNext = new NavEdgeArrow(NavEdgeArrow::Direction::Next, m_view->viewport());
+    m_navPrev->hide();
+    m_navNext->hide();
+    connect(m_navPrev, &QAbstractButton::clicked, this, &MainWindow::onNavPrev);
+    connect(m_navNext, &QAbstractButton::clicked, this, &MainWindow::onNavNext);
+    retintNavArrows();
 
     // 看图态状态覆盖层（欢迎/加载/错误），覆盖画布视口。
     m_stateView = new StateView(m_ctx, m_view->viewport());
@@ -1410,6 +1423,47 @@ void MainWindow::refreshDockToggle() {
     m_dockHandle->raise();
 }
 
+void MainWindow::retintNavArrows() {
+    if (!m_navPrev || !m_navNext) return;
+    using janus::plugin::ThemeToken;
+    janus::plugin::IThemeService* ts =
+        (m_ctx && m_ctx->services())
+            ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    NavEdgeArrow::Theme t;
+    if (ts) {
+        t.surface  = ts->color(ThemeToken::Surface);
+        t.hover    = ts->color(ThemeToken::SurfaceHover);
+        t.hairline = ts->color(ThemeToken::Hairline);
+    } else {   // 无主题服务(测试等):调色板近似
+        t.surface  = palette().color(QPalette::Window);
+        t.hover    = palette().color(QPalette::Midlight);
+        t.hairline = palette().color(QPalette::Mid);
+    }
+    m_navPrev->retint(t);
+    m_navNext->retint(t);
+}
+
+// 边缘导航箭头跟随:显隐(有图才有上下张可切)+ 位置(viewport 左右缘
+// 垂直居中,留白由钮径派生随字号/DPI 缩放)。viewport Resize(含全屏进出
+// 引发的布局变化)经 eventFilter 收敛到这里。
+void MainWindow::refreshNavArrows() {
+    if (!m_navPrev || !m_navNext || !m_view) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const bool on = doc && doc->isOpen();
+    if (!on) { m_navPrev->hide(); m_navNext->hide(); return; }
+    const QRect vp = m_view->viewport()->rect();
+    const QSize s = m_navPrev->sizeHint();
+    const int margin = s.width() / 2;
+    const int y = vp.center().y() - s.height() / 2;
+    m_navPrev->setGeometry(vp.left() + margin, y, s.width(), s.height());
+    m_navNext->setGeometry(vp.right() - margin - s.width() + 1, y,
+                           s.width(), s.height());
+    m_navPrev->show();
+    m_navNext->show();
+    m_navPrev->raise();
+    m_navNext->raise();
+}
+
 // 片F6b:对比激活时显控制条并把控件同步到 ImageView 当前样式/方向/不透明度(防回环);
 // 退出对比即隐。经 ImageView::compareChanged 驱动(开关/拖动/样式/方向/不透明度变更)。
 void MainWindow::refreshCompareBar() {
@@ -1446,6 +1500,7 @@ void MainWindow::changeEvent(QEvent* e) {
         retintFloatToolbar();    // 悬浮工具栏随主题令牌换肤
         retintCompareBar();      // 片F6b:对比控制条面板随主题换肤
         retintDockToggle();      // 片2:坞折叠手柄随主题令牌换肤
+        retintNavArrows();       // 边缘导航箭头底盘随主题令牌换肤
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
@@ -1458,6 +1513,9 @@ void MainWindow::changeEvent(QEvent* e) {
         // 尺寸由字高派生须跟随。字体传播父先于子:此刻手柄自身 fontMetrics
         // 还是旧值,队列化到事件级联收尾后再刷新(this 亡则自动取消)。
         QMetaObject::invokeMethod(this, &MainWindow::refreshDockToggle,
+                                  Qt::QueuedConnection);
+        // 箭头尺寸同样由字高派生,同款队列化跟随。
+        QMetaObject::invokeMethod(this, &MainWindow::refreshNavArrows,
                                   Qt::QueuedConnection);
     }
 }
@@ -3315,6 +3373,7 @@ void MainWindow::updateStatus() {
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%
         if (m_fsBar) m_fsBar->setCount(0, 0);
         refreshFloatToolbar();   // 无图:悬浮工具栏隐藏(画布让给状态页)
+        refreshNavArrows();      // 无图:边缘导航箭头一并隐藏
         return;
     }
     const QImage img = doc->currentImage();
@@ -3325,6 +3384,7 @@ void MainWindow::updateStatus() {
     const int total = nav ? nav->unfilteredCount() : 0;
     if (m_fsBar) m_fsBar->setCount(idx + 1, cnt);   // 全屏悬浮条页码同步
     refreshFloatToolbar();                          // 有图:按条件亮相悬浮工具栏
+    refreshNavArrows();                             // 有图:边缘导航箭头亮相
     const QString countText = (total > cnt)
         ? QStringLiteral("%1/%2").arg(cnt).arg(total)
         : QString::number(cnt);
@@ -3476,6 +3536,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_compareBar && m_compareBar->isVisible() && watched == m_view->viewport()
         && event->type() == QEvent::Resize)
         m_compareBar->relayout();   // 片F6b:对比控制条随画布尺寸变化贴底居中
+    if (watched == m_view->viewport() && event->type() == QEvent::Resize)
+        refreshNavArrows();         // 画布尺寸变化(含全屏进出)箭头跟随居中
     return QMainWindow::eventFilter(watched, event);
 }
 
