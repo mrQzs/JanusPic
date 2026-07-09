@@ -62,6 +62,13 @@ class MainWindowUndoTest : public QObject {
         ui::IImageEditUiService* edit = nullptr;
         QAction* undoAct = nullptr;
         QAction* redoAct = nullptr;
+        // kDocumentOpened 接线完成的探针:产品侧仅 opened 处理器 setEnabled(true),
+        // loading/closed/error 均置 false。注:它不是严格的「当前 open 世代」标记——
+        // 缓存命中的 open 直接发 opened、不经 loading 置灰,该动作可能沿用上一张图的
+        // true。故须与 waitPixel 的目标像素条件合取:编辑态切图时像素必等 opened 的
+        // setImage 才变,二者合起来才是本测试各路径下「已解码且视图/撤销栈已接线」的
+        // 充分信号。
+        QAction* openedProbe = nullptr;
     };
 
     bool makeEnv(Env& e, const QString& firstImage) {
@@ -71,16 +78,27 @@ class MainWindowUndoTest : public QObject {
         e.edit = e.ctx->services()->get<ui::IImageEditUiService>();
         e.undoAct = e.window->findChild<QAction*>(QStringLiteral("actEditUndo"));
         e.redoAct = e.window->findChild<QAction*>(QStringLiteral("actEditRedo"));
-        if (!e.edit || !e.undoAct || !e.redoAct) return false;
+        e.openedProbe = e.window->findChild<QAction*>(QStringLiteral("actFileRename"));
+        if (!e.edit || !e.undoAct || !e.redoAct || !e.openedProbe) return false;
         e.window->openImage(firstImage);
         return true;
     }
 
+    // 就绪 = 帧已解码为 expect 且 kDocumentOpened 接线已跑完(openedProbe 启用)。
+    // 二者缺一不可:未命中缓存的 open 走 loading→异步解码→opened,解码线程先把
+    // DocumentSession::m_currentImage 落地并投递 kDocumentOpened(QueuedConnection),
+    // 此刻 IImageEditUiService::currentImage() 已能经 doc->currentImage() 回退返回
+    // expect——但视图 setImage 与 m_undoStack->reset(基态) 都在尚未派发的 opened
+    // 处理器里。仅凭像素判就绪会早退一个事件轮次:随后 applyImage 落在未 reset 的
+    // 空栈上(pushState 把该帧当基态,canUndo=false),且待派发的 opened 会 reset
+    // 掉这次编辑——即本测试此前 11/13 失败的竞态根因。
     static bool waitPixel(Env& e, QColor expect, int timeoutMs = 5000) {
         QElapsedTimer t; t.start();
         while (t.elapsed() < timeoutMs) {
             const QImage img = e.edit->currentImage();
-            if (!img.isNull() && img.pixelColor(0, 0) == expect) return true;
+            if (!img.isNull() && img.pixelColor(0, 0) == expect
+                && e.openedProbe && e.openedProbe->isEnabled())
+                return true;
             QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
         }
         return false;
