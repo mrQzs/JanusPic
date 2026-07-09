@@ -30,11 +30,21 @@ inline DecodeDecision chooseTarget(QSize full, QSize viewportPhysPx,
         return {DecodeDecision::FullSize, {}};
 
     QSize target = full;
-    while (target.width() > viewportPhysPx.width() * 2 &&
-           target.height() > viewportPhysPx.height() * 2)
+    // qint64 比较:超大 viewport 值下 int*2 有符号溢出 UB(Codex 复核低级项)。
+    const qint64 budgetW = qint64(viewportPhysPx.width()) * 2;
+    const qint64 budgetH = qint64(viewportPhysPx.height()) * 2;
+    int halvings = 0;
+    while (qint64(target.width()) > budgetW && qint64(target.height()) > budgetH) {
         target = {target.width() / 2, target.height() / 2};
-    if (target == full) return {DecodeDecision::FullSize, {}};
-    return {DecodeDecision::Scaled, target};
+        ++halvings;
+    }
+    if (halvings == 0) return {DecodeDecision::FullSize, {}};
+    // 奇数逐级整除会累计纵横比漂移(1001×301 链上偏差可见)——最终目标
+    // 按原图比例从宽度重推高度(Codex 复核低级项;setScaledSize 不保比例,
+    // 目标必须自身无形变)。
+    const int w = target.width();
+    const int h = qMax(1, int((qint64(w) * full.height() + full.width() / 2) / full.width()));
+    return {DecodeDecision::Scaled, QSize(w, qMax(1, h))};
 }
 
 }  // namespace janus::core

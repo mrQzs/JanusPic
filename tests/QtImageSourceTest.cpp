@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QTemporaryDir>
 
@@ -16,6 +17,42 @@ using namespace janus;
 class QtImageSourceTest : public QObject {
     Q_OBJECT
 private slots:
+    // R1/T2.3 Codex 复核(中):EXIF orientation 90/270 下,读头 size() 是
+    // 未变换尺寸而 readFrame(autoTransform)输出已旋——stream->size() 必须
+    // 与实际帧一致,否则 chooseTarget/fullSize 用错轴。自洽断言:声明尺寸
+    // ==解码尺寸(orientation 6 样张:640×480 源→480×640 显示)。
+    void headerSizeMatchesAutoTransformedFrame() {
+        const QString path = QFileInfo(QStringLiteral(__FILE__))
+                                 .dir().absoluteFilePath(QStringLiteral("../PicTest/10-exif.jpg"));
+        if (!QFile::exists(path)) QSKIP("PicTest/10-exif.jpg 样张缺失");
+        core::QtImageSource src;
+        auto stream = src.open(path);
+        QVERIFY(stream != nullptr);
+        const QImage frame = stream->readFrame(0);
+        QVERIFY(!frame.isNull());
+        QCOMPARE(stream->size(), frame.size());          // 自洽:任意 orientation 成立
+        QCOMPARE(stream->size(), QSize(480, 640));       // orientation 6:宽高互换
+    }
+
+    // R1/T2.3:readFrameScaled 输出目标尺寸(JPEG 经 setScaledSize DCT 路径)。
+    void readFrameScaledHitsTarget() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("scale.jpg"));
+        {
+            QImage img(1600, 1200, QImage::Format_RGB32);
+            img.fill(Qt::darkCyan);
+            QVERIFY(img.save(path, "JPG"));
+        }
+        core::QtImageSource src;
+        auto stream = src.open(path);
+        QVERIFY(stream != nullptr);
+        const QImage scaled = stream->readFrameScaled(0, QSize(400, 300));
+        QCOMPARE(scaled.size(), QSize(400, 300));
+        // 空 target 等价全尺寸
+        QCOMPARE(stream->readFrameScaled(0, QSize()).size(), QSize(1600, 1200));
+    }
+
     // R1/T4.2:错后缀图按魔数认领(原 OpenCV 兜底职责,其禁用注册后由
     // 主源接住;QImageReader 内容探测自动识别真实格式)。
     void magicSniffHandlesWrongExtension() {

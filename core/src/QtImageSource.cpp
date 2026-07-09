@@ -92,7 +92,15 @@ std::unique_ptr<IImageStream> QtImageSource::open(const QString& filePath) {
     QImageReader reader(filePath);
     reader.setAutoTransform(true);
     if (!reader.canRead()) return nullptr;
-    const QSize size = reader.size();   // 个别格式读头不报尺寸(-1):流仍可解
+    QSize size = reader.size();   // 个别格式读头不报尺寸(-1):流仍可解
+    // R1/T2.3 Codex 复核(中):size() 是未变换尺寸,而 readFrame 开
+    // autoTransform 输出 EXIF 朝向后的图——orientation 90/270 时宽高互换,
+    // 否则 chooseTarget/fullSize 用错轴选错降采样目标。
+    const auto t = reader.transformation();
+    if (size.isValid() &&
+        (t & (QImageIOHandler::TransformationRotate90 |
+              QImageIOHandler::TransformationRotate270)))
+        size.transpose();
     return std::make_unique<QtImageStream>(filePath, size);
 }
 

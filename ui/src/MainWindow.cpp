@@ -1556,16 +1556,16 @@ void MainWindow::changeEvent(QEvent* e) {
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
     refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
-    updateViewportHint();  // R1/T2.3:解码降采样按新视口物理像素决策
+    updateViewportHint();  // R1:T2.5 前恒为空喂(全尺寸),接线点先就位
 }
 
-// R1/T2.3:喂解码视口提示(物理像素=视口逻辑尺寸×DPR;高 DPI 下不糊)。
-// 触发点:构造尾/resize/DPR 变化。hint 只影响后续解码,已缓存帧不动。
+// R1/T2.3 建、T2.5 启用:喂解码视口提示(物理像素=视口×DPR)。**降采样
+// 行为开关收在此处**——机制片(T2.3)不切换行为:「原始大小/放大」必须
+// 与 requestFullResolution 联动后才能启用(否则 1:1 显示的是缩小帧,
+// AerialOverlayE2E 溢出语义即刻回归红)。T2.5 实现联动后把空喂换真值。
 void MainWindow::updateViewportHint() {
-    if (!m_ctx || !m_ctx->document() || !m_view || !m_view->viewport()) return;
-    const qreal dpr = m_view->viewport()->devicePixelRatioF();
-    const QSize phys = (QSizeF(m_view->viewport()->size()) * dpr).toSize();
-    m_ctx->document()->setViewportHint(phys);
+    if (!m_ctx || !m_ctx->document()) return;
+    m_ctx->document()->setViewportHint(QSize{});   // T2.5 前:全尺寸(向后兼容)
 }
 
 bool MainWindow::event(QEvent* e) {

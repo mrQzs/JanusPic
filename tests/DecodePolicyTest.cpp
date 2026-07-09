@@ -46,6 +46,25 @@ private slots:
         QCOMPARE(d.target.width() * 600, d.target.height() * 800);
     }
 
+    // R1 复核(低):奇数逐级 /2 的纵横比漂移——最终目标按原比例从宽度
+    // 重推高度(setScaledSize 不保比例,目标须自身无形变)。
+    void oddDimensionsKeepAspect() {
+        const auto d = chooseTarget({1001, 301}, {60, 15});
+        QCOMPARE(d.action, DecodeDecision::Scaled);
+        // 宽 1001→500→250→125→62(125 仍 >2×60 再减);高按原比例
+        // round(62*301/1001)=19(整除链为 18,漂移被比例重推修正)
+        QCOMPARE(d.target, QSize(62, 19));
+        const double srcRatio = 1001.0 / 301.0;
+        const double dstRatio = double(d.target.width()) / d.target.height();
+        QVERIFY(qAbs(srcRatio - dstRatio) / srcRatio < 0.02);   // 比例偏差 <2%
+    }
+
+    // R1 复核(低):超大 viewport 值不得触发 int 溢出 UB(qint64 预算)。
+    void hugeViewportNoOverflow() {
+        QCOMPARE(chooseTarget({8000, 6000}, {2'000'000'000, 2'000'000'000}).action,
+                 DecodeDecision::FullSize);
+    }
+
     void largePhotoOn4kViewport() {
         // 12000×9000(108MP)对 4K 视口(3840×2160):/2→6000×4500,
         // 6000≤7680 但 4500>4320?4500>2*2160=4320 且 6000<7680 → 任一维

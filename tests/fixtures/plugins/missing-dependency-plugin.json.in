@@ -3,7 +3,7 @@
   "id": "com.janus.test-missing-dependency",
   "name": "Missing Dependency Test Plugin",
   "version": "1.0.0",
-  "abi": "janus-plugin-1.x",
+  "abi": "janus-plugin-2.0",
   "load_mode": "in-process",
   "depends_on": ["com.janus.test-does-not-exist"]
 }
