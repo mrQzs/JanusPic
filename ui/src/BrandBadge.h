@@ -22,7 +22,8 @@ public:
     QPixmap logoPixmap() const;          // 当前 logo 位图(测试用,非空即已加载品牌图)
 
 protected:
-    void changeEvent(QEvent* e) override;   // 字体/DPR 变化时重算 logo 尺寸
+    void changeEvent(QEvent* e) override;   // 字体变化时重算 logo 尺寸
+    bool event(QEvent* e) override;         // DevicePixelRatioChange 重渲 logo(F16/P58)
 
 private:
     void relayoutLogo();

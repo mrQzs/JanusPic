@@ -15,6 +15,7 @@ private slots:
     void maximizedTogglesStateAndIcon();
     void buttonsHaveIcons();
     void paletteChangeRetintsIcons();
+    void dprChangeRetintsIcons();
     void sizeScalesWithFont();
 };
 
@@ -62,6 +63,20 @@ void WindowControlsTest::paletteChangeRetintsIcons() {
     const QImage after = close->icon().pixmap(close->iconSize()).toImage();
     QVERIFY(!before.isNull() && !after.isNull());
     QVERIFY2(before != after, "调色板变化后图标应按新色重渲");
+}
+
+// F16/P58 回归:跨屏/热插拔更高 DPI 屏(DevicePixelRatioChange)须重渲图标,
+// 令 IconRepository 按新最高屏 DPR 供给保持锐利。清空图标后发事件,验证回填
+// (若无 DevicePixelRatioChange 分支则图标保持为空 → 用例失败)。
+void WindowControlsTest::dprChangeRetintsIcons() {
+    WindowControls wc;
+    auto* close = wc.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
+    QVERIFY(close);
+    close->setIcon(QIcon());
+    QVERIFY(close->icon().isNull());
+    QEvent ev(QEvent::DevicePixelRatioChange);
+    QCoreApplication::sendEvent(&wc, &ev);
+    QVERIFY2(!close->icon().isNull(), "DevicePixelRatioChange 应重渲图标(F16/P58)");
 }
 
 void WindowControlsTest::sizeScalesWithFont() {

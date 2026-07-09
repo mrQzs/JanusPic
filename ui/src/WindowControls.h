@@ -25,7 +25,8 @@ signals:
     void closeRequested();
 
 protected:
-    void changeEvent(QEvent* e) override;         // 字体变化重算尺寸
+    void changeEvent(QEvent* e) override;         // 字体/主题变化重算尺寸、重渲色
+    bool event(QEvent* e) override;               // DevicePixelRatioChange 重渲图标(F16/P58)
 
 private:
     void renderIcons();

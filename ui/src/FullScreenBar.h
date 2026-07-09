@@ -34,6 +34,7 @@ signals:
 protected:
     void paintEvent(QPaintEvent* e) override;   // 胶囊底 + 发丝描边
     void changeEvent(QEvent* e) override;       // 字体变化重算尺寸/重渲图标
+    bool event(QEvent* e) override;             // DevicePixelRatioChange 重渲图标(F16/P58)
 
 private:
     QToolButton* addButton(const QString& iconId, const QString& tip,

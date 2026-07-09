@@ -54,6 +54,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;   // 把手双击复位
     void changeEvent(QEvent* e) override;             // 字体变化重算/重渲
+    bool event(QEvent* e) override;                   // DevicePixelRatioChange 重渲图标(F16/P58)
 
 private:
     QToolButton* addButton(const QString& iconId, const QString& tip,

@@ -262,4 +262,13 @@ void FloatToolbar::changeEvent(QEvent* e) {
     if (e->type() == QEvent::FontChange) { relayoutMetrics(); relayout(); }
 }
 
+bool FloatToolbar::event(QEvent* e) {
+    // DevicePixelRatioChange 不经 changeEvent 派发,须在 event() 拦截(F16/P58):
+    // 跨屏/热插拔更高 DPI 屏时 retint 重渲图标令 IconRepository 按新最高屏 DPR
+    // 供给保持锐利;尺寸系字高派生跨 DPR 稳定,故只重着色无需重排。
+    const bool handled = QWidget::event(e);
+    if (e->type() == QEvent::DevicePixelRatioChange) retint(m_theme);
+    return handled;
+}
+
 }  // namespace janus::ui

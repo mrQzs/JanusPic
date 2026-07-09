@@ -3,6 +3,7 @@
 
 #include "BrandBadge.h"
 
+#include <QLabel>
 #include <QtTest>
 
 using janus::ui::BrandBadge;
@@ -25,6 +26,7 @@ private slots:
     void wordmarkIsJanusPic();
     void logoSquareScalesWithFont();
     void logoShowsBrandImage();
+    void dprChangeRerendersLogo();
 };
 
 void BrandBadgeTest::wordmarkIsJanusPic() {
@@ -64,6 +66,22 @@ void BrandBadgeTest::logoShowsBrandImage() {
     QVERIFY2(magentaN > 0, "徽标中应有品牌品红像素");
     QVERIFY2(cyanSumX / cyanN < magentaSumX / magentaN,
              "青应在左、品红在右(Janus 一体两面)");
+}
+
+// F16/P58 回归:DevicePixelRatioChange 不经 changeEvent 派发(QWidget::event
+// 内部消化后 break),原挂 changeEvent 是死代码;须在 event() 拦截重渲 logo。
+// 清空 logo 位图后发事件,验证被重渲回填(若无 event() 拦截则保持为空 → 失败)。
+void BrandBadgeTest::dprChangeRerendersLogo() {
+    BrandBadge badge;
+    QVERIFY(!badge.logoPixmap().isNull());
+    auto* logo = badge.findChild<QLabel*>(QStringLiteral("brandLogo"));
+    QVERIFY(logo);
+    logo->setPixmap(QPixmap());                 // 清空,验证事件确会重渲回填
+    QVERIFY(badge.logoPixmap().isNull());
+    QEvent ev(QEvent::DevicePixelRatioChange);
+    QCoreApplication::sendEvent(&badge, &ev);
+    QVERIFY2(!badge.logoPixmap().isNull(),
+             "DevicePixelRatioChange 应经 event() 重渲 logo(F16/P58)");
 }
 
 QTEST_MAIN(BrandBadgeTest)

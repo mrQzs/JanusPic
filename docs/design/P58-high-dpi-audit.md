@@ -15,7 +15,7 @@ F16 把剩余工作圈定为两点:**①图标资源 @2x;②跨屏拖动字体�
 
 **非目标(明确不做)**
 - 不引入 `@2x` 光栅图标资源:本项目图标全为运行时矢量渲染(见 §2.3),无 @1x 光栅可配 @2x;唯一光栅 logo 已物理缩放。
-- 不采用备选 B「每个控件按各自屏 DPR 精确渲染」(§4,过重);主体用「按在场最高屏 DPR 过量供给」解决锐度+启动时多屏跨屏。片2 仅给**常驻外壳**补 `DevicePixelRatioChange` 重渲(复用自动最高屏路径,非精确逐屏渲染),闭合运行时 DPI 变更;瞬态视图不逐一挂。
+- 不采用备选 B「每个控件按各自屏 DPR 精确渲染」(§4,过重);主体用「按在场最高屏 DPR 过量供给」解决锐度+启动时多屏跨屏。片2 仅给**常驻外壳**覆写 `event()` 拦 `DevicePixelRatioChange` 重渲(复用自动最高屏路径,非精确逐屏渲染),闭合运行时 DPI 变更;瞬态视图不逐一挂。
 - 不改自绘窗框 `WM_NCHITTEST` 的混合多屏近似(MainWindow.cpp:1436,已注释为「近似」,单屏正确,属已知取舍)。
 - 不动字体加载/回退策略(ThemeFontsTest 已钉死)。
 
@@ -81,7 +81,9 @@ JANUS_UI_API QIcon   icon  (const QString& id, const QColor& color, int logicalP
 ## 5. 分片计划
 
 - **片1(core+tests)**:`IconRepository` 新增 4 参 `pixmap/icon` 重载,`ss=clamp(ceil(effectiveDpr),2,4)`;3 参版转调(targetDpr=0=自动取最高屏 DPR)。`IconRepositoryTest` 补:显式 dpr=1.0/2.0/2.5/3.0 → 物理尺寸=`L*clamp(ceil(d),2,4)` 且 `devicePixelRatio()` 一致、逻辑尺寸恒 L;越界 dpr(如 8.0)被上限钳到 4;自动路径(3 参版)只断言逻辑尺寸恒定+非空(不硬断物理值,见 §6);既有「18 逻辑尺寸」回归。**调用点不改**(3 参版享自动路径),覆盖启动时在场多屏的跨屏拖动。
-- **片2(常驻外壳 DPR 重渲)**:给 `FloatToolbar`/`FullScreenBar`/`WindowControls` 的 `changeEvent` 补 `QEvent::DevicePixelRatioChange` 分支,复用各自既有渲染路径(`retint`/`renderIcons`)重渲图标——镜像 `BrandBadge.cpp:63-64` 既有范式,闭合运行时**热插拔更高 DPI 屏 / 系统缩放调高**的边角(见 §7 风险3)。属 UI 胶水,发一个 `DevicePixelRatioChange` 事件验证 `WindowControls` 路由到重渲不崩为代表用例。瞬态视图(缩略图角标/信息面板星标/幻灯收藏)在下次重建时自然重渲,列为可接受残留。
+- **片2(常驻外壳 DPR 重渲)**:给 `FloatToolbar`/`FullScreenBar`/`WindowControls` 重写 **`event()`**(非 `changeEvent`),拦截 `QEvent::DevicePixelRatioChange` 复用各自渲染路径(`retint`/`relayoutMetrics`/`renderIcons`)重渲图标,闭合运行时**热插拔更高 DPI 屏 / 系统缩放调高**(见 §7 风险3)。
+  - **实现期关键发现(经 Qt 6.10.1 源码 `qwidget.cpp:9415` 核实 + 测试实证)**:`QEvent::DevicePixelRatioChange` **不经 `changeEvent()` 派发**——`QWidget::event()` 对该类型内部更新字体/DPI 缓存后直接 `break`,不转发 `changeEvent`。故正确钩子是 `event()` 覆写(先调基类再重渲)。**连带修正**:`BrandBadge` 原把 DPR 处理挂在 `changeEvent`(BrandBadge.cpp:63-64)是**死代码**(从不触发),本片一并迁到 `event()`——正是高 DPI 专项审查该揪出的隐患。
+  - 代表用例(可离线实证):`WindowControls`/`BrandBadge` 清空图标 → `sendEvent(DevicePixelRatioChange)` → 断言图标被重渲回填(旧 `changeEvent` 写法此用例必失败)。瞬态视图(缩略图角标/信息面板星标/幻灯收藏)在下次重建时自然重渲,列为可接受残留。
 - 全量构建 + 全量 ctest 绿 → 标注差距文档 F16 已完成。
 
 ## 6. 测试计划(离线化)

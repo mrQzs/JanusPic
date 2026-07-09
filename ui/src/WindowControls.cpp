@@ -81,4 +81,13 @@ void WindowControls::changeEvent(QEvent* e) {
     }
 }
 
+bool WindowControls::event(QEvent* e) {
+    // DevicePixelRatioChange 不经 changeEvent 派发(QWidget::event 内部消化后 break),
+    // 须在 event() 直接拦截:跨屏/热插拔更高 DPI 屏时重渲图标,令 IconRepository
+    // 按新最高屏 DPR 供给保持锐利。先走基类(更新字体/DPI 缓存)再重渲(F16/P58)。
+    const bool handled = QWidget::event(e);
+    if (e->type() == QEvent::DevicePixelRatioChange) renderIcons();
+    return handled;
+}
+
 }  // namespace janus::ui

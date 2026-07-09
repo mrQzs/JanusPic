@@ -60,8 +60,16 @@ QPixmap BrandBadge::logoPixmap() const {
 
 void BrandBadge::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::FontChange
-        || e->type() == QEvent::DevicePixelRatioChange) relayoutLogo();
+    if (e->type() == QEvent::FontChange) relayoutLogo();
+}
+
+bool BrandBadge::event(QEvent* e) {
+    // DevicePixelRatioChange 不经 changeEvent 派发(QWidget::event 内部消化后 break),
+    // 原先挂在 changeEvent 里是死代码;须在 event() 拦截:跨屏/热插拔更高 DPI 屏时
+    // 按新 devicePixelRatioF() 重渲 logo 保持锐利(F16/P58)。
+    const bool handled = QWidget::event(e);
+    if (e->type() == QEvent::DevicePixelRatioChange) relayoutLogo();
+    return handled;
 }
 
 }  // namespace janus::ui

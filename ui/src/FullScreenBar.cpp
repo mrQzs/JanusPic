@@ -156,4 +156,13 @@ void FullScreenBar::changeEvent(QEvent* e) {
     if (e->type() == QEvent::FontChange) { relayoutMetrics(); relayout(); }
 }
 
+bool FullScreenBar::event(QEvent* e) {
+    // DevicePixelRatioChange 不经 changeEvent 派发,须在 event() 拦截(F16/P58):
+    // 跨屏/热插拔更高 DPI 屏时重渲图标(relayoutMetrics 内经 IconRepository 按新
+    // 最高屏 DPR 供给),保持锐利。先走基类更新 DPI 缓存再重渲。
+    const bool handled = QWidget::event(e);
+    if (e->type() == QEvent::DevicePixelRatioChange) { relayoutMetrics(); relayout(); }
+    return handled;
+}
+
 }  // namespace janus::ui
