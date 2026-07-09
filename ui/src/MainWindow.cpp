@@ -8,6 +8,7 @@
 #include "SegmentedControl.h"
 #include "ThumbSizeSelector.h"
 #include "BrandBadge.h"
+#include "DockToggleHandle.h"
 #include "janus/ui/IconRepository.h"
 #include "WindowControls.h"
 
@@ -634,6 +635,22 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             m_ctx->config()->set(QStringLiteral("ui/thumbStripVisible"), v);
     });
 
+    // 片2(app.html .dock-toggle):坞折叠手柄骑在坞上缘正中,点击与 Ctrl+T
+    // 同链路(toggleViewAction),状态经上面的 visibilityChanged 持久化;坞收起
+    // 后手柄贴 central 底缘留守,可再展开。
+    m_dockHandle = new DockToggleHandle(this);
+    connect(m_dockHandle, &QAbstractButton::clicked, this, [this] {
+        if (m_thumbDock) m_thumbDock->toggleViewAction()->trigger();
+    });
+    m_thumbDock->installEventFilter(this);   // 坞 Resize/Move(拖分隔条)→ 手柄重定位
+    connect(m_thumbDock, &QDockWidget::visibilityChanged, this,
+            [this](bool) { refreshDockToggle(); });
+    connect(m_thumbDock, &QDockWidget::dockLocationChanged, this,
+            [this](Qt::DockWidgetArea) { refreshDockToggle(); });
+    connect(m_thumbDock, &QDockWidget::topLevelChanged, this,
+            [this](bool) { refreshDockToggle(); });
+    retintDockToggle();
+
     if (m_ctx && m_ctx->services()) {
         m_thumbService = new ThumbnailStripUiService(this);
         m_ctx->services()->registerService<IThumbnailStripUiService>(m_thumbService);
@@ -771,6 +788,14 @@ void MainWindow::onLaunchUpdateCheck() {
 }
 
 MainWindow::~MainWindow() {
+    // 片2:先断坞→本窗的信号与事件过滤。子控件在 ~QObject 阶段按任意顺序
+    // 删除,坞拆除中仍会发 visibilityChanged/事件,而此时 QMainWindow 布局
+    // 已亡,refreshDockToggle 里的 dockWidgetArea() 会踩悬垂布局崩溃。
+    if (m_thumbDock) {
+        m_thumbDock->disconnect(this);
+        m_thumbDock->removeEventFilter(this);
+    }
+    m_dockHandle = nullptr;
     if (m_ctx && m_ctx->services()) {
         m_ctx->services()->unregisterService<IThumbnailStripUiService>();
         m_ctx->services()->unregisterService<IImageEditUiService>();
@@ -1335,6 +1360,50 @@ void MainWindow::refreshFloatToolbar() {
     if (on) m_floatBar->raise();
 }
 
+void MainWindow::retintDockToggle() {
+    if (!m_dockHandle) return;
+    using janus::plugin::ThemeToken;
+    janus::plugin::IThemeService* ts =
+        (m_ctx && m_ctx->services())
+            ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    DockToggleHandle::Theme t;
+    if (ts) {
+        t.surface  = ts->color(ThemeToken::Surface);
+        t.hover    = ts->color(ThemeToken::SurfaceHover);
+        t.hairline = ts->color(ThemeToken::Hairline);
+        t.icon     = ts->color(ThemeToken::TextMuted);
+    } else {   // 无主题服务(测试等):调色板近似
+        t.surface  = palette().color(QPalette::Window);
+        t.hover    = palette().color(QPalette::Midlight);
+        t.hairline = palette().color(QPalette::Mid);
+        t.icon     = palette().color(QPalette::WindowText);
+    }
+    m_dockHandle->retint(t);
+}
+
+// 片2:坞折叠手柄跟随——箭头方向(坞显隐)、位置(坞顶缘/收起后 central
+// 底缘=状态栏上方)、显隐(全屏 chrome 让位;坞浮出或不在底部区时无处可骑)。
+void MainWindow::refreshDockToggle() {
+    if (!m_dockHandle || !m_thumbDock) return;
+    const bool usable = !isFullScreen() && !m_thumbDock->isFloating()
+        && dockWidgetArea(m_thumbDock) == Qt::BottomDockWidgetArea;
+    if (!usable) { m_dockHandle->hide(); return; }
+    const bool shown = m_thumbDock->isVisible();
+    m_dockHandle->setCollapsed(!shown);
+    const QSize s = m_dockHandle->sizeHint();
+    int bottom;   // 手柄底缘所贴的 y
+    if (shown) {
+        bottom = m_thumbDock->y();
+    } else {
+        QWidget* cw = centralWidget();
+        bottom = cw ? cw->geometry().bottom() + 1 : height();
+    }
+    m_dockHandle->setGeometry((width() - s.width()) / 2, bottom - s.height(),
+                              s.width(), s.height());
+    m_dockHandle->show();
+    m_dockHandle->raise();
+}
+
 // 片F6b:对比激活时显控制条并把控件同步到 ImageView 当前样式/方向/不透明度(防回环);
 // 退出对比即隐。经 ImageView::compareChanged 驱动(开关/拖动/样式/方向/不透明度变更)。
 void MainWindow::refreshCompareBar() {
@@ -1367,15 +1436,22 @@ void MainWindow::retintCompareBar() {
 void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange) {
-        retintQuickBar();        // 主题切换重渲图标(随 TextMuted 令牌)
+        retintQuickBar();        // 主题切换重渲图标(渐变顶栏恒白,DPR 自愈复用)
         retintFloatToolbar();    // 悬浮工具栏随主题令牌换肤
         retintCompareBar();      // 片F6b:对比控制条面板随主题换肤
+        retintDockToggle();      // 片2:坞折叠手柄随主题令牌换肤
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
         refreshFloatToolbar();   // 系统级全屏还原(非 F11 路径)也保持显隐一致
         refreshCompareBar();     // 片F6b:同上,系统级全屏切换保持控制条显隐一致
+        refreshDockToggle();     // 片2:全屏 chrome 让位/还原时手柄跟随
     }
+}
+
+void MainWindow::resizeEvent(QResizeEvent* e) {
+    QMainWindow::resizeEvent(e);
+    refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
 }
 
 bool MainWindow::event(QEvent* e) {
@@ -3361,6 +3437,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             }
         }
     }
+    // 片2:坞尺寸/位置变化(拖分隔条等)→ 折叠手柄跟随重定位。
+    if (watched == m_thumbDock
+        && (event->type() == QEvent::Resize || event->type() == QEvent::Move))
+        refreshDockToggle();
     // P03 完成：Ctrl+滚轮调节缩略图大小
     if (watched == m_thumbView && event->type() == QEvent::Wheel) {
         auto* we = static_cast<QWheelEvent*>(event);

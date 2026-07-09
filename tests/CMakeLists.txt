@@ -1673,6 +1673,22 @@ add_test(NAME WindowControls COMMAND tWindowControls)
 set_tests_properties(WindowControls PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 坞折叠手柄:编译控件 + 图标库源,断言点击信号/收起翻转/自适应/换肤(offscreen)。
+add_executable(tDockToggleHandle
+    DockToggleHandleTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DockToggleHandle.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DockToggleHandle.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_include_directories(tDockToggleHandle PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tDockToggleHandle PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tDockToggleHandle PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME DockToggleHandle COMMAND tDockToggleHandle)
+set_tests_properties(DockToggleHandle PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 矢量图标库:直接编译源文件,断言渲染/着色/在册(offscreen)。
 add_executable(tIconRepository
     IconRepositoryTest.cpp

@@ -24,6 +24,8 @@ set(_sources
     src/IconRepository.cpp
     src/WindowControls.cpp
     src/WindowControls.h
+    src/DockToggleHandle.cpp
+    src/DockToggleHandle.h
     src/FullScreenBar.cpp
     src/FullScreenBar.h
     src/FloatToolbar.cpp

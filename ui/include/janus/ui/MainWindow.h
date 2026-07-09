@@ -23,6 +23,7 @@ class QFileInfo;
 class QTimer;
 class QToolButton;
 class QCloseEvent;
+class QResizeEvent;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
 namespace janus::plugin { class IPluginManager; struct Command; }
@@ -47,6 +48,7 @@ class SegmentedControl;
 class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
+class DockToggleHandle;   // 片2:坞折叠手柄(ui/src 私有)
 class UpdateChecker;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
@@ -70,6 +72,7 @@ signals:
 protected:
     void closeEvent(QCloseEvent* e) override;
     void changeEvent(QEvent* e) override;   // 主题切换:重渲 qbar 矢量图标
+    void resizeEvent(QResizeEvent* e) override;   // 片2:坞折叠手柄跟随重定位
     bool event(QEvent* e) override;         // DevicePixelRatioChange 重渲 qbar 图标(F16/P58)
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
@@ -135,6 +138,8 @@ private:
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
     void retintFloatToolbar();        // 按当前主题令牌给悬浮工具栏喂色
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏
+    void retintDockToggle();          // 片2:坞折叠手柄随主题令牌换肤
+    void refreshDockToggle();         // 片2:手柄位置/箭头/显隐跟随坞与全屏态
     void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
     void refreshCompareBar();         // 片F6b:对比激活时显控制条并同步控件(compareChanged 驱动)
     void setupFramelessWindow();      // 无边框 + DWM 阴影(Windows)
@@ -203,6 +208,7 @@ private:
     WindowControls*                           m_winControls = nullptr;  // 自绘窗口控制(无边框)
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
     QDockWidget*                              m_thumbDock  = nullptr;
+    DockToggleHandle*                         m_dockHandle = nullptr;   // 片2:坞折叠手柄
     QWidget*                                  m_thumbHost  = nullptr;
     QWidget*                                  m_thumbControls = nullptr;
     QHBoxLayout*                              m_thumbControlsLayout = nullptr;
