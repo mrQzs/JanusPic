@@ -110,7 +110,7 @@ void MainWindowDockTest::dockToggleClickCollapsesAndRestores() {
     QVERIFY(dock && handle);
     QVERIFY(dock->isVisible());
 
-    const int dockTopBefore = dock->y();
+    const int centralBottomBefore = window.centralWidget()->geometry().bottom();
     QTest::mouseClick(handle, Qt::LeftButton);               // 收起
     QTRY_VERIFY_WITH_TIMEOUT(!dock->isVisible(), 3000);
     QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripVisible"), true).toBool(), false);
@@ -118,9 +118,10 @@ void MainWindowDockTest::dockToggleClickCollapsesAndRestores() {
     QTRY_VERIFY_WITH_TIMEOUT(handle->property("collapsed").toBool(), 3000);
     // 位置跟随:坞隐后 central 扩张发生在下一轮布局,手柄须随之落到 central
     // 底缘,不能悬在原坞顶位置。先证 central 确已扩张(单比手柄与 central
-    // 会在两者同为过期值时假绿——真机曾漏此 bug),再比对齐。
+    // 会在两者同为过期值时假绿——真机曾漏此 bug;比收起前底缘而非固定
+    // 余量,极矮坞下也成立),再比对齐。
     QTRY_VERIFY2_WITH_TIMEOUT(
-        window.centralWidget()->geometry().bottom() > dockTopBefore + 10,
+        window.centralWidget()->geometry().bottom() > centralBottomBefore,
         "坞收起后 central 应向下扩张(布局收敛)", 3000);
     QTRY_VERIFY2_WITH_TIMEOUT(
         qAbs(handle->geometry().bottom() + 1
