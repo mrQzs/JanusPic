@@ -34,6 +34,7 @@ bool isFloatFormat(const WICPixelFormatGUID& f) {
            f == GUID_WICPixelFormat48bppRGBHalf ||
            f == GUID_WICPixelFormat64bppRGBHalf ||
            f == GUID_WICPixelFormat64bppRGBAHalf ||
+           f == GUID_WICPixelFormat64bppPRGBAHalf ||   // T6.2 复核:premul half 勿漏
            f == GUID_WICPixelFormat96bppRGBFloat ||
            f == GUID_WICPixelFormat128bppRGBFloat ||
            f == GUID_WICPixelFormat128bppRGBAFloat ||
@@ -43,6 +44,7 @@ bool isFloatFormat(const WICPixelFormatGUID& f) {
 
 bool floatHasAlpha(const WICPixelFormatGUID& f) {
     return f == GUID_WICPixelFormat64bppRGBAHalf ||
+           f == GUID_WICPixelFormat64bppPRGBAHalf ||
            f == GUID_WICPixelFormat128bppRGBAFloat ||
            f == GUID_WICPixelFormat128bppPRGBAFloat;
 }

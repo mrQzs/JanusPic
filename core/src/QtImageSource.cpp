@@ -32,8 +32,9 @@ namespace {
 // 候选源,复杂度不成比例)。
 class QtImageStream final : public IImageStream {
 public:
-    QtImageStream(QString filePath, QSize size)
-        : m_filePath(std::move(filePath)), m_size(size) {}
+    QtImageStream(QString filePath, QSize size, bool exifTransposed)
+        : m_filePath(std::move(filePath)), m_size(size),
+          m_exifTransposed(exifTransposed) {}
 
     QSize  size() const noexcept override { return m_size; }
     int    frameCount() const noexcept override { return 1; }
@@ -62,6 +63,11 @@ public:
                           .boundedTo(m_size);
             if (bounded.width() < 1) bounded.setWidth(1);
             if (bounded.height() < 1) bounded.setHeight(1);
+            // T6.2 Codex 复核(中):setScaledSize 在 handler 解码阶段生效,
+            // autoTransform 在 read() 末尾才旋转——期望的是**变换前**轴向。
+            // bounded 按显示轴向(m_size 已朝向修正)算好后,90/270 源须
+            // 转回原始轴向再喂,否则输出被旋成 target 的转置。
+            if (m_exifTransposed) bounded.transpose();
         }
         QImageReader reader(m_filePath);
         reader.setAutoTransform(true);
@@ -73,6 +79,7 @@ public:
 private:
     QString m_filePath;
     QSize   m_size;
+    bool    m_exifTransposed = false;
 };
 
 }  // namespace
@@ -111,11 +118,11 @@ std::unique_ptr<IImageStream> QtImageSource::open(const QString& filePath) {
     // autoTransform 输出 EXIF 朝向后的图——orientation 90/270 时宽高互换,
     // 否则 chooseTarget/fullSize 用错轴选错降采样目标。
     const auto t = reader.transformation();
-    if (size.isValid() &&
+    const bool transposed =
         (t & (QImageIOHandler::TransformationRotate90 |
-              QImageIOHandler::TransformationRotate270)))
-        size.transpose();
-    return std::make_unique<QtImageStream>(filePath, size);
+              QImageIOHandler::TransformationRotate270)) != 0;
+    if (size.isValid() && transposed) size.transpose();
+    return std::make_unique<QtImageStream>(filePath, size, transposed);
 }
 
 QStringList QtImageSource::supportedExtensions() const {

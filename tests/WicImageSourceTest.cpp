@@ -65,8 +65,9 @@ QString WicImageSourceTest::writeBc1Dds() {
     s.setByteOrder(QDataStream::LittleEndian);
     s.writeRawData("DDS ", 4);
     const quint32 kFlags = 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000;
+    // linearSize = 块数×8(8×8 BC1 是 2×2 块 =32;T6.2 复核低级项修正)。
     s << quint32(124) << kFlags << quint32(8) << quint32(8)
-      << quint32(2 * 8) << quint32(0) << quint32(0);
+      << quint32(2 * 2 * 8) << quint32(0) << quint32(0);
     for (int i = 0; i < 11; ++i) s << quint32(0);            // reserved1
     s << quint32(32) << quint32(0x4);                        // ddspf: FOURCC
     s.writeRawData("DXT1", 4);

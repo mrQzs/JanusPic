@@ -71,6 +71,21 @@ private slots:
         QCOMPARE(stream->readFrameScaled(0, QSize(100, 100)).size(), QSize(100, 50));
     }
 
+    // T6.2 Codex 复核(中):setScaledSize 期望变换前轴向(autoTransform
+    // 在 read() 末尾才旋转),bounded 按显示轴向算好后 90/270 源须转回
+    // 原始轴向喂——否则输出被旋成 target 的转置(120×90 而非 90×120)。
+    void readFrameScaledRespectsExifAxis() {
+        const QString path = QFileInfo(QStringLiteral(__FILE__))
+                                 .dir().absoluteFilePath(QStringLiteral("../PicTest/10-exif.jpg"));
+        if (!QFile::exists(path)) QSKIP("PicTest/10-exif.jpg 样张缺失");
+        core::QtImageSource src;
+        auto stream = src.open(path);
+        QVERIFY(stream != nullptr);
+        QCOMPARE(stream->size(), QSize(480, 640));   // orientation 6:显示轴向
+        // 显示轴向 480×640 → {120,120} 保比例 = 90×120(输出为显示轴向)。
+        QCOMPARE(stream->readFrameScaled(0, QSize(120, 120)).size(), QSize(90, 120));
+    }
+
     void readFrameScaledNeverUpscales() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

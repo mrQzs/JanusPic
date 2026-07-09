@@ -29,8 +29,9 @@ QByteArray buildBc1Dds(quint32 width, quint32 height, int blockCount) {
     s.setByteOrder(QDataStream::LittleEndian);
     s.writeRawData("DDS ", 4);
     const quint32 kFlags = 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000;
+    // linearSize = 顶层全部块字节数(T6.2 复核低级项:此前少算 height 维)。
     s << quint32(124) << kFlags << height << width
-      << quint32((width / 4) * 8) << quint32(0) << quint32(0);
+      << quint32((width / 4) * (height / 4) * 8) << quint32(0) << quint32(0);
     for (int i = 0; i < 11; ++i) s << quint32(0);
     s << quint32(32) << quint32(0x4);
     s.writeRawData("DXT1", 4);
