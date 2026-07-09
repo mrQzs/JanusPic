@@ -130,6 +130,17 @@ if(JANUS_HAS_TIFF)
     add_test(NAME TiffImageSource COMMAND tTiffImageSource)
 endif()
 
+# F12/P37:SVG 矢量图预览。SVG 常驻;svgz 相关用例经 JANUS_SVG_HAS_ZLIB 门控。
+# 需 core/src 以直测导出的纯函数(svgChooseRasterSize/svgSanitize/svgBoundedGunzip)。
+add_executable(tSvgImageSource SvgImageSourceTest.cpp)
+target_link_libraries(tSvgImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+target_include_directories(tSvgImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+if(JANUS_HAS_ZLIB)
+    target_link_libraries(tSvgImageSource PRIVATE janus::zlib)
+    target_compile_definitions(tSvgImageSource PRIVATE JANUS_SVG_HAS_ZLIB=1)
+endif()
+add_test(NAME SvgImageSource COMMAND tSvgImageSource)
+
 if(JANUS_HAS_LIBRAW)
     add_executable(tRawImageSource RawImageSourceTest.cpp)
     target_link_libraries(tRawImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
@@ -1385,6 +1396,10 @@ if(JANUS_HAS_TIFF)
     set_tests_properties(TiffImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
+
+# SVG 渲染走 QPainter/offscreen;janus-core 目录含 janus-core.dll 与(启用时)zlib.dll。
+set_tests_properties(SvgImageSource PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 if(JANUS_HAS_LIBRAW)
     set_tests_properties(RawImageSource PROPERTIES

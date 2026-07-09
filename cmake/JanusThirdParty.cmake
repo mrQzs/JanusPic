@@ -311,3 +311,33 @@ else()
     message(STATUS "JanusPic: jpegtran not found under ${_jpegtran_root} — 无损 JPEG 旋转禁用。")
     set(JANUS_HAS_JPEGTRAN OFF)
 endif()
+
+# ----- zlib (F12/P37: SVG .svgz 限界解压) --------------------------------
+# gzip inflate 需 zlib;得到则 core 启用 svgz,否则优雅降级为仅 svg。
+# 用 Release 库(zlib inflate ABI 稳,Debug 构建复用 Release DLL 安全,
+# 与已部署的 zlib.dll 一致);zlib.dll 已随 TIFF/HEIF 部署。
+set(_zlib_root "${JANUS_3RDPARTY_DIR}/libzlib")
+find_path(JANUS_ZLIB_INCLUDE_DIR zlib.h
+    HINTS "${_zlib_root}/include"
+    NO_DEFAULT_PATH)
+find_library(JANUS_ZLIB_IMPLIB
+    NAMES zlib
+    HINTS "${_zlib_root}/lib"
+    NO_DEFAULT_PATH)
+find_file(JANUS_ZLIB_DLL
+    NAMES zlib.dll
+    HINTS "${_zlib_root}/bin"
+    NO_DEFAULT_PATH)
+if(JANUS_ZLIB_INCLUDE_DIR AND JANUS_ZLIB_IMPLIB AND JANUS_ZLIB_DLL)
+    add_library(janus::zlib SHARED IMPORTED)
+    set_target_properties(janus::zlib PROPERTIES
+        IMPORTED_IMPLIB               "${JANUS_ZLIB_IMPLIB}"
+        IMPORTED_LOCATION             "${JANUS_ZLIB_DLL}"
+        INTERFACE_INCLUDE_DIRECTORIES "${JANUS_ZLIB_INCLUDE_DIR}")
+    set(JANUS_ZLIB_RUNTIME_DLLS "${JANUS_ZLIB_DLL}")
+    message(STATUS "JanusPic: zlib -> ${JANUS_ZLIB_IMPLIB} (SVG .svgz 启用)")
+    set(JANUS_HAS_ZLIB ON)
+else()
+    message(STATUS "JanusPic: zlib not found under ${_zlib_root} — SVG 仅支持 .svg(.svgz 禁用)。")
+    set(JANUS_HAS_ZLIB OFF)
+endif()

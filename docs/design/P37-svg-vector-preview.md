@@ -136,7 +136,7 @@ API 说明:`setOptions(QtSvg::Options)` 与 `setAnimationEnabled(bool)` 均须�
 3. **canHandle**:`.svg`/`.SVG`/`.svgz` 命中;`.png` 不命中。
 4. **合法 SVG(带 width/height)**:`open→readFrame(0)` 非空;尺寸 == `chooseRasterSize(defaultSize)`;`format()==ARGB32`;角落像素 `alpha==0`(透明背景)。
 5. **上采样**:32×32 SVG → 长边达 `kTargetLongSide`。
-6. **defaultSize 语义(按阶段B实测钉死)**:仅 `viewBox="0 0 300 150"`→按 300×150 比例;`width="50%" height="25%" viewBox="0 0 400 200"`→按 200×50;**真正空 SVG(`<svg/>`,defaultSize 为 0)→ 兜底 `kFallbackSide` 方形**(不再用「无尺寸但有内容」误当 fallback)。
+6. **defaultSize 语义(按阶段B实测钉死)**:仅 `viewBox="0 0 300 150"`→按 300×150 比例;**真正空 SVG(`<svg/>`,defaultSize 为 0)→ 兜底 `kFallbackSide` 方形并按常规上采样(结果 `kTargetLongSide` 方形)**(不再用「无尺寸但有内容」误当 fallback)。
 7. **超大尺寸**:`width="100000"` → 钳进 `kMaxSide`/`kMaxPixels`,`QImage` 非空且不 OOM。
 8. **非法输入**:空/非 SVG 文本/坏 XML → `open` 返回 `nullptr`(registry 回退)。
 9. **svgz(gzip)**:zlib 压出的 svgz → 正确解码为非空图。

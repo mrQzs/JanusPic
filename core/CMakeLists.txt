@@ -31,6 +31,8 @@ set(_sources
     src/Precision.cpp
     src/QtImageSource.cpp
     src/QtImageSource.h
+    src/SvgImageSource.cpp
+    src/SvgImageSource.h
     src/QuickSaver.cpp
     src/RecentFiles.cpp
     src/SafeSaver.cpp
@@ -73,6 +75,23 @@ janus_add_module(janus-core
 )
 
 target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
+
+# F12/P37:SVG 矢量图预览。Qt6::Svg 为顶层必需组件(UI 已用),常驻无需门控。
+target_link_libraries(janus-core PRIVATE Qt6::Svg)
+
+# svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。
+# 得到则启用 svgz,否则优雅降级为仅 svg。
+if(JANUS_HAS_ZLIB)
+    target_compile_definitions(janus-core PRIVATE JANUS_SVG_HAS_ZLIB=1)
+    target_link_libraries(janus-core PRIVATE janus::zlib)
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${JANUS_ZLIB_RUNTIME_DLLS}
+                "$<TARGET_FILE_DIR:janus-core>"
+        COMMENT "Copying zlib runtime DLL next to janus-core (SVG .svgz)"
+        VERBATIM
+    )
+endif()
 
 if(JANUS_HAS_OPENCV)
     # 经 janus::opencv 门控:Debug 配置自动禁用(仅 Release 库,混链是 UB)。

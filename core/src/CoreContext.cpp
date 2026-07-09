@@ -16,6 +16,7 @@
 #include "OpenCvImageSource.h"
 #endif
 #include "QtImageSource.h"
+#include "SvgImageSource.h"
 #if JANUS_HAS_LIBRAW
 #include "RawImageSource.h"
 #endif
@@ -67,6 +68,8 @@ IDirectoryNavigator*  CoreContext::navigator()    const noexcept { return &m_imp
 
 void CoreContext::registerBuiltinImageSources() {
     m_impl->imageSources.registerSource(std::make_shared<QtImageSource>());
+    // F12/P37:SVG 矢量图预览(QtSvg;priority 20 抢在 qsvg imageformat 插件之前)。
+    m_impl->imageSources.registerSource(std::make_shared<SvgImageSource>());
 #if JANUS_HAS_TIFF
     m_impl->imageSources.registerSource(std::make_shared<TiffImageSource>());
 #endif
