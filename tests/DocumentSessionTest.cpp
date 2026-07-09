@@ -54,13 +54,24 @@ class SlowStubRegistry : public core::IImageSourceRegistry {
 public:
     explicit SlowStubRegistry(int delayMs) : m_delayMs(delayMs) {}
     void registerSource(std::shared_ptr<core::IImageSource>) override {}
-    std::unique_ptr<core::IImageStream> open(const QString&) override {
+    std::unique_ptr<core::IImageStream> open(const QString& path) override {
+        {   // R1/T3.2:记录解码开跑顺序(worker 线程调用,mutex 保护)——
+            // 优先级断言用「顺序」而非「时刻」,不受 GUI 观察延迟影响。
+            QMutexLocker lock(&m_mutex);
+            m_openOrder << path;
+        }
         return std::make_unique<SlowStubStream>(m_delayMs);
     }
     QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
     QStringList sourceNames() const override { return {QStringLiteral("slow-stub")}; }
+    QStringList openOrder() const {
+        QMutexLocker lock(&m_mutex);
+        return m_openOrder;
+    }
 private:
     int m_delayMs;
+    mutable QMutex m_mutex;
+    QStringList m_openOrder;
 };
 }  // namespace
 
@@ -75,7 +86,68 @@ private slots:
     void deepFrameFlowsThroughSession();           // 16d:高位深帧透传固化
     void precisionEscapeHatchDowngrades();         // 16d:逃生舱关=全链降 8(D2)
     void statsTrackHitMissDecodeAndStale();        // R1/T1.1:统计计数器
+    void currentDecodePreemptsPrefetchQueue();     // R1/T3.2:优先级插队
+    void burstOpensSkipStaleDecodes();             // R1/T3.2:软取消收敛
+    void skipInFlightThenReopenRecovers();         // R1/T3.2:skip 补提竞态钉
 };
+
+// R1/T3.2:单线程池下,排队中的 Current 必须插到排队中的 Prefetch 之前
+// (QThreadPool priority)。红:FIFO 无优先级时 p3 要等 p2 解完才开跑。
+void DocumentSessionTest::currentDecodePreemptsPrefetchQueue() {
+    SlowStubRegistry reg(60);
+    core::DocumentSession s(&reg, nullptr, nullptr);
+    s.setDecodeThreads(1);
+
+    s.prefetch({QStringLiteral("stub://p1")});   // 立即占住唯一线程
+    s.prefetch({QStringLiteral("stub://p2")});   // 排队(Prefetch,低优先)
+    QVERIFY(s.open(QStringLiteral("stub://p3"))); // 排队(Current,高优先)
+
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    // 尾账:泵到 3 次解码全落地后,断言开跑顺序 p1→p3→p2(Current 插队;
+    // 顺序不受 GUI 回投观察延迟影响,慢机稳定)。
+    QTRY_COMPARE_WITH_TIMEOUT(s.statsForTest().decodeFinished, qint64(3), 5000);
+    QCOMPARE(reg.openOrder(),
+             (QStringList{QStringLiteral("stub://p1"), QStringLiteral("stub://p3"),
+                          QStringLiteral("stub://p2")}));
+}
+
+// R1/T3.2:快速连按 5 张(不等 opened)——开跑即过期的任务直接放弃
+// (skipped 计数),不白跑解码;末图正确显示。每任务恰记一账:
+// skipped + decodeStarted == 5。红:无软取消时 skipped 恒 0、全解。
+void DocumentSessionTest::burstOpensSkipStaleDecodes() {
+    SlowStubRegistry reg(60);
+    core::DocumentSession s(&reg, nullptr, nullptr);
+    s.setDecodeThreads(1);
+
+    for (int i = 1; i <= 5; ++i)
+        QVERIFY(s.open(QStringLiteral("stub://b%1").arg(i)));
+
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 8000);
+    QCOMPARE(s.currentPath(), QStringLiteral("stub://b5"));
+    const auto st = s.statsForTest();
+    QCOMPARE(st.skipped + st.decodeStarted, qint64(5));   // 每 open 恰一账
+    QVERIFY2(st.skipped >= 3,                              // b2..b4 必过期
+             qPrintable(QStringLiteral("skipped=%1").arg(st.skipped)));
+}
+
+// R1/T3.2 竞态钉(设计门中级项):旧代任务 skip 回投在途时,同路径已被
+// in-flight 去重拒绝重新提交——onFrameSkipped 清条目后若该路径仍是当前图,
+// 必须立即补提 Current,否则无人解码(死等)。
+void DocumentSessionTest::skipInFlightThenReopenRecovers() {
+    SlowStubRegistry reg(60);
+    core::DocumentSession s(&reg, nullptr, nullptr);
+    s.setDecodeThreads(1);
+
+    s.prefetch({QStringLiteral("stub://hold")});     // 占住唯一线程 60ms
+    QVERIFY(s.open(QStringLiteral("stub://x")));     // gen=G,排队
+    QVERIFY(s.open(QStringLiteral("stub://y")));     // gen=G+1:x 的任务将过期
+    QVERIFY(s.open(QStringLiteral("stub://x")));     // 回到 x:in-flight 命中被去重
+
+    // x 的旧代任务开跑→skip→补提新代 Current→解码→显示 x。
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 8000);
+    QCOMPARE(s.currentPath(), QStringLiteral("stub://x"));
+    QVERIFY(s.statsForTest().skipped >= 1);          // 旧代确实被跳过
+}
 
 // R1/T1.1:SessionStats 计数——未命中/命中/解码起止耗时/陈旧丢弃各就各位;
 // skipped 字段本片仅建位(T3.2 软取消启用)。

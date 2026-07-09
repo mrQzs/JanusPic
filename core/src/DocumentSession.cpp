@@ -41,13 +41,26 @@ QImage DocumentSession::decode(const QString& path) const {
     return img;
 }
 
-void DocumentSession::requestDecode(const QString& path) {
+void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
     if (path.isEmpty()) return;
+    // 在飞去重:Prefetch 在飞时 Current 到达沿用共享解码(结果回投走当前
+    // 路径分支正常发 opened,实测无双解码);运行中任务无法升优先级,队列
+    // 短(≤reach+1)可接受——设计 R1 §4 取舍。
     if (m_cache.contains(path) || m_inFlight.contains(path)) return;
-    m_inFlight.insert(path);
+    const quint64 navGen = m_navGeneration.load(std::memory_order_relaxed);
+    m_inFlight.insert(path, {cls, navGen});
     const QString p = path;
     const int gen = m_generation.value(path, 0);
-    m_pool.start([this, p, gen]() {
+    m_pool.start([this, p, gen, navGen, cls]() {
+        // R1/T3.2 软取消:仅 Current 检查导航代际——开跑时用户已切走则整体
+        // 放弃(不白跑解码);in-flight 是 GUI 线程数据,经回投清理。
+        if (cls == DecodeClass::Current &&
+            navGen != m_navGeneration.load(std::memory_order_relaxed)) {
+            m_stats.skipped.fetch_add(1, std::memory_order_relaxed);
+            QMetaObject::invokeMethod(this, [this, p]() { onFrameSkipped(p); },
+                                      Qt::QueuedConnection);
+            return;
+        }
         m_stats.decodeStarted.fetch_add(1, std::memory_order_relaxed);
         QElapsedTimer timer;
         timer.start();
@@ -61,7 +74,16 @@ void DocumentSession::requestDecode(const QString& path) {
                !m_stats.decodeMsMax.compare_exchange_weak(prevMax, ms, std::memory_order_relaxed)) {}
         QMetaObject::invokeMethod(this, [this, p, img, gen]() { onFrameReady(p, img, gen); },
                                   Qt::QueuedConnection);
-    });
+    }, cls == DecodeClass::Current ? 1 : 0);   // Current 插队(QThreadPool priority)
+}
+
+// R1/T3.2:软取消回投——清飞行标记;若该路径此刻恰是当前图(skip 在途时
+// 用户切回,同路径新 open 已被去重拒绝),立即补提 Current,堵死「无人解码」
+// 死等(设计门二轮竞态项)。
+void DocumentSession::onFrameSkipped(const QString& path) {
+    m_inFlight.remove(path);
+    if (path == m_currentPath && !m_cache.contains(path))
+        requestDecode(path, DecodeClass::Current);
 }
 
 void DocumentSession::onFrameReady(const QString& path, const QImage& img, int generation) {
@@ -91,6 +113,8 @@ void DocumentSession::onFrameReady(const QString& path, const QImage& img, int g
 
 bool DocumentSession::open(const QString& filePath) {
     if (filePath.isEmpty() || !m_registry) return false;
+    // R1/T3.2:每次用户导航推进代际——排队/在跑的旧 Current 任务开跑即放弃。
+    m_navGeneration.fetch_add(1, std::memory_order_relaxed);
     m_currentPath = filePath;
 
     if (const QImage cached = m_cache.get(filePath); !cached.isNull()) {
@@ -103,7 +127,7 @@ bool DocumentSession::open(const QString& filePath) {
     m_stats.cacheMiss.fetch_add(1, std::memory_order_relaxed);
     m_currentImage = QImage();
     if (m_bus) m_bus->publish(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
-    requestDecode(filePath);
+    requestDecode(filePath, DecodeClass::Current);
     return true;
 }
 
@@ -115,7 +139,7 @@ void DocumentSession::invalidate(const QString& filePath) {
 }
 
 void DocumentSession::prefetch(const QStringList& paths) {
-    for (const QString& p : paths) requestDecode(p);
+    for (const QString& p : paths) requestDecode(p, DecodeClass::Prefetch);
 }
 
 void DocumentSession::setDecodeThreads(int n) {

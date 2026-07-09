@@ -65,8 +65,14 @@ public:
     }
 
 private:
-    void   requestDecode(const QString& path);                  // 缓存/在飞去重后提交 worker
+    // R1/T3.2:解码任务分类——Current(用户正看,高优先+导航代际软取消)/
+    // Prefetch(预读,低优先,不软取消:结果入缓存总有用)。
+    enum class DecodeClass { Current, Prefetch };
+    struct InFlight { DecodeClass cls; quint64 navGen; };
+
+    void   requestDecode(const QString& path, DecodeClass cls); // 缓存/在飞去重后提交 worker
     void   onFrameReady(const QString& path, const QImage& img, int generation); // GUI 线程
+    void   onFrameSkipped(const QString& path);                 // GUI 线程:软取消回投
     QImage decode(const QString& path) const;                   // worker 安全
 
     IImageSourceRegistry*        m_registry = nullptr;
@@ -77,8 +83,11 @@ private:
     FrameCache                   m_cache;
     QThreadPool                  m_pool;
     const bool                   m_precisionPipeline = true;   // 构造后只读,worker 可安全访问
-    QSet<QString>                m_inFlight;   // 仅 GUI 线程访问
+    QHash<QString, InFlight>     m_inFlight;   // 仅 GUI 线程访问(worker 只读原子代际)
     QHash<QString, int>          m_generation; // 路径代际：invalidate 递增，飞行中旧结果按代丢弃
+    // R1/T3.2:导航代际——open() 自增;Current 任务开跑时不符即放弃(软取消)。
+    // 与 m_generation(文件失效)正交:前者防「切走后白跑」,后者防「重写后陈旧帧」。
+    std::atomic<quint64>         m_navGeneration{0};
 
     // R1/T1.1:计数器。decode 起止/耗时在 worker 线程更新,其余在 GUI 线程——
     // 统一 atomic,statsForTest 无锁快照。
