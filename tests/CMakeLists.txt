@@ -112,6 +112,11 @@ add_dependencies(tPluginManagerFixtures
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 
+# R1/T2.1:解码决策纯函数(header-only,全边界)。
+add_executable(tDecodePolicy DecodePolicyTest.cpp)
+target_link_libraries(tDecodePolicy PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+add_test(NAME DecodePolicy COMMAND tDecodePolicy)
+
 # R1/T4.4:缩略图代际守卫(直编 ui 内部类,AUTOMOC 处理 Q_OBJECT)。
 add_executable(tThumbnailLoader ThumbnailLoaderTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
