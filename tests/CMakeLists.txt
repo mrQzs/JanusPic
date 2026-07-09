@@ -141,6 +141,8 @@ add_executable(tQtImageSource QtImageSourceTest.cpp
 target_include_directories(tQtImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
 target_link_libraries(tQtImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME QtImageSource COMMAND tQtImageSource)
+set_tests_properties(QtImageSource PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 add_executable(tFrameCache FrameCacheTest.cpp)
 target_link_libraries(tFrameCache PRIVATE janus::janus-core janus::janus-base Qt6::Test)

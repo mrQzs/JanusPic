@@ -126,8 +126,9 @@ void DocumentSessionTest::dropsFrameWhenFileChangesMidDecode() {
     QCOMPARE(s.failCacheSizeForTest(), 0);           // 不登记负缓存
 }
 
-// R1/T4.3:命中缓存立即显示(快路径不变),随后低优先后台复核 stamp——
-// 文件被外部改写且 watcher 未覆盖(如网络盘)时自动换新帧。
+// R1/T4.3(Codex 复核高级项收敛):命中立即显示(快路径不变),后台复核
+// stamp 不符→**只作废缓存**(不自动重开:重开走完整导航路径会异步清撤销/
+// 覆盖编辑)。断言:复核后重开不再命中旧帧,解出新帧。
 void DocumentSessionTest::cachedHitRevalidatesStampInBackground() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     QDir dir(tmp.path());
@@ -157,7 +158,14 @@ void DocumentSessionTest::cachedHitRevalidatesStampInBackground() {
     doc->close();
     QVERIFY(doc->open(path));            // 命中旧帧:立即显示(快路径)
     QVERIFY(!doc->currentImage().isNull());
-    // 后台复核发现 stamp 不符 → invalidate + 重开 → 自动换新帧
+    QCOMPARE(doc->currentImage().pixelColor(4, 4), QColor(200, 0, 0));   // 旧帧
+
+    // 后台复核发现 stamp 不符 → 作废缓存(当前显示不受打扰);
+    // 下次重开走 miss 解出新帧(不再命中旧缓存)。
+    QTest::qWait(300);                   // 让低优先复核任务落定
+    QCOMPARE(doc->currentImage().pixelColor(4, 4), QColor(200, 0, 0));   // 未被打扰
+    doc->close();
+    QVERIFY(doc->open(path));
     QTRY_VERIFY_WITH_TIMEOUT(
         doc->currentImage().pixelColor(4, 4) == QColor(0, 0, 200), 5000);
 }

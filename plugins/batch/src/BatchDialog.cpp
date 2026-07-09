@@ -703,12 +703,14 @@ void BatchDialog::processNext() {
                               .arg(m_queue.size()));
 
     // 解码（经内核 ImageSourceRegistry，含 RAW 缩略图级）。
+    // R1/T4.2 Codex 复核(高):registry 拒绝即终止——此前 `src.load(path)`
+    // 兜底会把专用源(SVG 净化/HEIF/TIFF 像素上限)已拒绝的文件重新交给
+    // Qt 原生加载器无护栏重开,绕过安全边界(P37 同类高危回退绕过先例)。
     QImage src;
     if (m_ctx && m_ctx->imageSources()) {
         if (auto stream = m_ctx->imageSources()->open(item.path))
             src = stream->readFrame(0);
     }
-    if (src.isNull()) src.load(item.path);
 
     if (src.isNull()) {
         item.state = ItemState::Err;

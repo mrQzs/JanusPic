@@ -111,13 +111,15 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
     }, cls == DecodeClass::Current ? 1 : 0);   // Current 插队(QThreadPool priority)
 }
 
-// R1/T4.3:命中复核回投——文件戳不符则作废缓存帧;若仍是当前图则重开
-// (自动换新帧,经正常 loading→opened 流程)。
+// R1/T4.3(Codex 复核高级项收敛):文件戳不符只**作废缓存**,不自动重开
+// ——重开走完整导航路径(loading→动作禁用→撤销清空→150ms 清画布→opened
+// 重置基态),后台复核触发它会异步打断正在编辑的用户并覆盖编辑帧。
+// 保守语义:缓存不脏即达兜底目标;当前显示不受打扰,用户下次导航/重开
+// 或 watcher(可用时)自然拿到新帧。「脏态感知的静默刷新」需跨层编辑态
+// 查询,记设计遗留(§5)。
 void DocumentSession::onStampVerified(const QString& path, bool stale) {
     m_verifyInFlight.remove(path);
-    if (!stale) return;
-    invalidate(path);
-    if (path == m_currentPath) open(path);
+    if (stale) invalidate(path);
 }
 
 // R1/T3.2:软取消回投——按 navGen 匹配才清飞行标记(Codex 复核中级项:

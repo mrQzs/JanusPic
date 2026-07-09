@@ -112,7 +112,8 @@ struct FrameEntry {
 - **缓存 mtime 校验(值携带+后台复核)**:
   - key 保持 `path`(改 key 需重构全部调用点且 `open()` 快路径 stat 网络盘可能 10ms+,违背命中即时性——备选「key 带 mtime」**淘汰**)。
   - **stamp 双取**(Codex 中级采纳):decode worker 在**解码前后各取一次** `QFileInfo(path)` 的 mtime/size,两次不一致=解码期间文件被改写→结果整体丢弃(worker 返回空,负缓存不登记,onFrameReady 按失败-不缓存处理并可由 watcher/后续 open 重试);一致才随 FrameEntry 入缓存——堵死「旧字节配新戳」。
-  - `open()` 命中缓存**立即显示**(快路径不变),随后投一个 Prefetch 级低优先任务后台 stat 比对 FrameEntry.stamp,不符则 `invalidate + 重新 open`(自动换新帧)。每路径同时只一个校验任务,任务带 navGen 过期即弃。
+  - `open()` 命中缓存**立即显示**(快路径不变),随后投一个 Prefetch 级低优先任务后台 stat 比对 FrameEntry.stamp,不符则**仅 `invalidate`(实现门收敛,Codex 高级项)**——自动重开走完整导航路径会异步清撤销/闪 loading/覆盖编辑帧;保守语义下缓存不脏即达兜底目标,当前显示不受打扰,下次导航/watcher 自然拿新帧。「脏态感知的静默刷新」(编辑态跨层查询+reason 事件)记后续遗留。每路径同时只一个校验任务,任务带 navGen 过期即弃。
+  - **已知限制(实现门确认)**:stamp=mtime+size,FAT/网络盘 2s 粒度下「2 秒内同大小覆盖」漏检——后果仅为缓存条目多活一阵(保守语义下不影响正确显示路径),内容 hash 成本不值;记录为有意接受。
 - **缩略图代际**:`ThumbnailLoader` 加 `std::atomic<quint64> m_generation`,`clearPending()` 自增,worker 捕获提交代际,回投 lambda(GUI 线程)内校验不等则丢弃,不 `emit ready`。
 
 ### 子任务(片已拆独立)

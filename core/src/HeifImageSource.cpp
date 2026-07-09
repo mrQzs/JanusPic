@@ -159,6 +159,9 @@ std::unique_ptr<IImageStream> HeifImageSource::open(const QString& filePath) {
     // Windows 中文路径不安全;HEIC 文件量级为 MB,内存读代价可忽略。
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly)) return nullptr;
+    // R1/T4.2 Codex 复核(中):readAll 前文件级上限——像素门禁在解码入口,
+    // 管不住超大伪 HEIF 文件本身的整读分配(与 OpenCV 源同口径 512MB)。
+    if (f.size() > 512LL * 1024 * 1024) return nullptr;
     QByteArray bytes = f.readAll();
     f.close();
     if (bytes.size() < 12) return nullptr;
