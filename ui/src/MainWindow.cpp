@@ -1957,6 +1957,8 @@ void MainWindow::openPath(const QString& path) {
 
     // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
     // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
+    // T9.2 复核修正(中1):换目标即作废旧目录的 pending 多图意图。
+    m_pendingScanActions.clear();
     if (auto* nav = m_ctx->navigator(); nav && !nav->setCurrent(path))
         clearThumbnails();
     auto* doc = m_ctx->document();
@@ -2031,6 +2033,7 @@ void MainWindow::onActionOpenFolder() {
     // T9.2:目录 seed 走异步契约——setCurrent 受理即返,首图打开/空目录
     // 态由 onDirectoryScanCompleted(seedWasDirectory)接管(二审高1)。
     if (auto* nav = m_ctx->navigator()) {
+        m_pendingScanActions.clear();   // 复核修正(中1):换目录作废旧意图
         nav->setCurrent(dir);
         statusBar()->showMessage(QStringLiteral("正在扫描: %1").arg(dir), 2000);
     }
@@ -3396,6 +3399,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_shownPage   = payload.value(QStringLiteral("page"), 0).toInt();
         m_pagePending = false;
         updatePageUi();
+        // T9.2 复核修正(中2):scanCompleted 时文档尚无有效帧而未排水的
+        // pending 多图动作,在首图 opened 落定后排(画布已是新图)。
+        drainPendingScanActions();
         // 原子持久化：path 与 zoom/rotation/flip 一起写，避免崩溃时两者错位。
         if (m_ctx && m_ctx->config()) {
             saveCurrentViewState();
@@ -3613,6 +3619,15 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!nav) return;
+    // 复核修正(实现门中1):事件绑定校验——新扫描在飞=本事件必属被作废
+    // 的旧扫描(payload 代际消费侧拿不到 nav 现值,以 isScanning 判);
+    // 已完成但 dirPath 与现定位目录不符=晚到的旧目录事件,同丢。
+    if (nav->isScanning()) return;
+    const QString evDir = payload.value(QStringLiteral("dirPath")).toString();
+    if (!nav->currentPath().isEmpty() && !evDir.isEmpty() &&
+        QString::compare(QFileInfo(nav->currentPath()).absolutePath(), evDir,
+                         Qt::CaseInsensitive) != 0)
+        return;
 
     const bool seedWasDirectory =
         payload.value(QStringLiteral("seedWasDirectory")).toBool();
@@ -3635,13 +3650,23 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
 
     // 错误态守卫:doc 打不开(error 分支已 clearThumbnails 置错误态)时
     // 不回填缩略图——否则「开坏图」的清屏被完成事件拆台(旧行为锁定)。
+    // 复核修正(实现门中2):pending 排水同受此守卫——目录 seed 完成时
+    // openCurrent 仅受理(currentImage 空),此刻排水 pending 打印会拿旧
+    // 画布;留待 opened 处理器末尾排水(画布已是新首图)。
     if (doc && doc->isOpen() && !doc->currentImage().isNull()) {
         syncThumbnails();
         prefetchNeighbors();   // 补做 opened 时跳过的首轮预读
+        drainPendingScanActions();
     }
     updateStatus();
+}
 
-    // 排队的多图动作(放映/对比/双页/打印):此刻 entries() 已全量。
+// T9.2 复核修正(中2):pending 多图动作排水点——scanCompleted(文档
+// 有效态)与 opened(目录 seed 开首图落定后)两处,谁后到谁排。
+void MainWindow::drainPendingScanActions() {
+    if (m_pendingScanActions.isEmpty()) return;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (nav && nav->isScanning()) return;   // 新扫描又开始:等下一轮完成
     const auto pending = std::exchange(m_pendingScanActions, {});
     for (const auto& act : pending) act();
 }
@@ -3876,6 +3901,7 @@ void MainWindow::openIncomingTarget(const QString& localPath) {
         // T9.2:目录 seed 异步契约(与菜单入口一致)——首图/空目录态由
         // onDirectoryScanCompleted(seedWasDirectory)接管(二审高1)。
         if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
+            m_pendingScanActions.clear();   // 复核修正(中1):换目录作废旧意图
             nav->setCurrent(localPath);
             statusBar()->showMessage(
                 QStringLiteral("正在扫描: %1").arg(localPath), 2000);

@@ -151,8 +151,9 @@ private:
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
     void updatePageUi();                         // T8.2:翻页动作启停+状态栏页段
     // T9.2:目录扫描窗口的多图入口排队(放映/对比/双页/打印)——扫描中
-    // 记 pending,scanCompleted 统一执行(窗口=后台扫描耗时,本地百ms级)。
+    // 记 pending,scanCompleted/opened(文档有效态)统一执行。
     bool deferIfScanning(std::function<void()> retry);
+    void drainPendingScanActions();
     void prefetchNeighbors();                    // T9.2:邻居预读(opened/完成事件两挂点)
     void refreshBeforeAfterAction();             // 片F5:前后对比可用/勾选态联动(并入 refreshUndoActions)
     void buildMenus();

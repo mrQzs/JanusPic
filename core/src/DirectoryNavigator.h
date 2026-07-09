@@ -47,6 +47,9 @@ public:
 
     // T9.2 测试注入(设计门一审中5):替换扫描任务执行体——测试可持有
     // 任务、按序放行,代际/排水矩阵不赌 sleep 时序。不进公共接口。
+    // **契约(实现门低1)**:任务捕获 this,析构的 waitForDone 只覆盖默认
+    // 池——注入方持有的任务不得在 navigator 析构后执行(测试 harness 中
+    // executor 先于 navigator 析构、未放行任务随之丢弃即满足)。
     using ScanExecutor = std::function<void(std::function<void()>)>;
     void setScanExecutorForTest(ScanExecutor exec) { m_scanExecutor = std::move(exec); }
 
