@@ -240,11 +240,20 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   注入收敛,dumpbin 零 opencv 依赖)。原「PBGRA 单拷贝」按缓存真值
   语义定案为 straight BGRA(设计 §2.3)。
 - **T7 ICC→sRGB 入 worker**:QColorSpace 转换点与编辑链色彩语义交互,需独立设计。
-- **T8 多页 TIFF 翻页 UI**(设计已四审过门 2026-07-10,实施中):设计片
-  `docs/design/T8-multipage-tiff-paging.md`(一审 2高1中/二审 2高1中/
-  三审 1中,全采纳:异页陈旧回投 frameKey+navGen 双校验、FrameEntry 带
-  pageCount、pending 契约钉死、UI loading/error page-aware 分支、五编辑
-  对话框 (path,page) 守卫、applyImage 单点闸 pending 拦截)。
+- ✅ **T8 多页 TIFF 翻页 UI**(已完成,2026-07-10,2 片+2 轮复核修正):
+  设计片 `docs/design/T8-multipage-tiff-paging.md`(四审过门:一审 2高1中/
+  二审 2高1中/三审 1中全采纳)。实施 390ebbd..1710466——T8.1 会话页态
+  核心(ABI 尾插 pageCount/currentPage/setCurrentPage;页0=裸 path 复合
+  缓存 key 既有语义位零改动;回投按 pending 页匹配发布——设计原 navGen
+  校验被实现推演证伪并经审核独立确认:prefetch 共享解码会死等;
+  FrameEntry 带 pageCount 供 cache-hit 恢复;页级失败不入负缓存停旧页;
+  fullRefresh 分支保清晰化语义);T8.2 UI 接线(查看菜单上一页/下一页
+  Ctrl+PgUp/PgDn+状态栏页 x/N+loading/error 页级轻分支不清屏+applyImage
+  页闸 m_shownPage/m_pagePending+五编辑对话框 (path,page) 守卫)。复核
+  修正:stamp 复核「发起即必完成」(翻页代际曾杀死文件级新鲜度兜底且
+  补发被去重挡)、invalidate 补提 pending 翻页(防死等)、页 error undo
+  基态用画布真值、**ABI bump janus-plugin-2.1**(新插件+旧 host 方向由
+  版本门控把关,57 文件)。168/168 ctest 绿;E2E 真双页 TIFF 全链。
 - **T9 目录扫描后台化 + 排序键预取**:DirectoryNavigator 线程边界改造,涉 UI 同步语义。
 - ✅ **T10 部署裁剪 + LTO + OpenCV 插件延迟加载**(已完成,2026-07-10,
   3 片):设计片 `docs/design/T10-deploy-trim-lto.md`(三审过门,一审 4 条
