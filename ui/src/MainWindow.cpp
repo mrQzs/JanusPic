@@ -245,7 +245,11 @@ public:
         auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
         if (!doc || !doc->isOpen()) return {};
         // 与保存链路同源：优先 ImageView 当前帧（动画时为实际显示帧）。
-        if (m_window->m_view) {
+        // R1/T3.1:白屏修复后 loading 期旧帧保留在画布,但它属于上一文档
+        // (m_shownPath 尚未推进到 currentPath)——不得当作"当前文档帧"外流,
+        // 否则编辑服务把 A 的像素当 B 的帧(跨文档污染)。该窗口内回退会话
+        // 帧(加载中为空,语义正确)。
+        if (m_window->m_view && m_window->m_shownPath == doc->currentPath()) {
             const QImage img = m_window->m_view->currentSourceImage();
             if (!img.isNull()) return img;
         }
@@ -256,6 +260,10 @@ public:
         if (!m_window || image.isNull()) return false;
         auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
         if (!doc || !doc->isOpen() || !m_window->m_view) return false;
+        // R1/T3.1:loading 窗口期(显示帧≠目标文档)拒绝写入——setImage 会把
+        // 旧文档基的编辑盖到即将显示的新图并记错撤销归属。正常流程此期动作
+        // 已禁用,此处是插件直调的防御闸。
+        if (m_window->m_shownPath != doc->currentPath()) return false;
         m_window->m_view->setImage(image);
         // 片U1:编辑类插件换帧的唯一通道,在此单点记录撤销状态——所有
         // 插件自动获得 undo,无需各自改造。撤销/重做自身经 setImage 直写
@@ -531,6 +539,14 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_stateView->setGeometry(m_view->viewport()->rect());
     m_stateView->raise();
     m_view->viewport()->installEventFilter(this);   // 视口 resize → 同步几何
+    // R1/T3.1:未命中缓存不再立即清屏——旧帧保留 150ms,超时仍未 opened/error
+    // 才显示加载指示(短解码无白屏闪烁)。成员单定时器 + stop/start 串行于 GUI
+    // 线程,天然无「旧定时器晚触发盖新图」竞态(设计门二轮采纳的 token 语义)。
+    m_loadingDelayTimer = new QTimer(this);
+    m_loadingDelayTimer->setSingleShot(true);
+    m_loadingDelayTimer->setInterval(150);
+    connect(m_loadingDelayTimer, &QTimer::timeout,
+            this, &MainWindow::applyDeferredLoadingVisuals);
     connect(m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
     connect(m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
     connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
@@ -3181,9 +3197,30 @@ void MainWindow::onPluginCommand(QString commandId) {
     if (m_ctx && m_ctx->commands()) m_ctx->commands()->trigger(commandId);
 }
 
+// R1/T3.1:延迟视觉块——150ms 到期(或画布本无帧时立即)才清屏+显示加载
+// 指示。清屏用 ForReload 变体暂存视图前态(P13 锁定缩放在未预读命中路径
+// 的既有语义,原样保留);读出/缩放%随旧帧一起保留到此刻才清。
+void MainWindow::applyDeferredLoadingVisuals() {
+    if (m_pendingLoadingPath.isEmpty()) return;
+    if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }
+    if (m_view) m_view->clearImageForReload();
+    if (m_stateView)
+        m_stateView->showLoading(QFileInfo(m_pendingLoadingPath).fileName());
+}
+
+bool MainWindow::loadingStateVisibleForTest() const {
+    return m_stateView && m_stateView->isVisible() &&
+           m_stateView->currentKindForTest() == StateView::Kind::Loading;
+}
+
+bool MainWindow::canvasHasImageForTest() const {
+    return m_view && !m_view->currentSourceImage().isNull();
+}
+
 void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     using namespace janus::core;
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
+        if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:到帧停表
         const QString path = payload.value(QStringLiteral("path")).toString();
         // P13d:换图前记录旧图视图状态。缓存命中路径没有 kDocumentLoading,须在
         // 此兜底;未缓存路径由 loading 记录,此处视图已清、捕获无效自动跳过。
@@ -3303,19 +3340,23 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_pickerAct->setChecked(false);
             m_view->setColorPickerMode(false);
         }
-        if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 换图:清旧读出+旧缩放%
         if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:清屏前记录旧图状态
-        // 清旧图，避免慢解码期间旧像素从状态覆盖层透出;用 ForReload 变体暂存
-        // 视图前态,否则 P13 锁定缩放在未预读命中路径静默失效(Codex 高级项)。
-        m_view->clearImageForReload();
         // 片U1(Codex 复核高危项):loading 期 DocumentSession::isOpen() 已为真
         // (currentPath 已设)但新帧未到,旧图撤销历史必须立即作废——否则此刻
         // Ctrl+Z 会把上一文档历史帧回写到正在加载的新图视图(跨文档污染)。
         // 新基态待 kDocumentOpened 解码成功后重建。
         if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
-        if (m_stateView) m_stateView->showLoading(QFileInfo(path).fileName());
         statusBar()->showMessage(QStringLiteral("正在加载: %1").arg(QFileInfo(path).fileName()));
+        // R1/T3.1:视觉动作(清屏/加载指示/读出清理)延迟 150ms——短解码期间
+        // 旧帧保留,消除连按翻页的白屏闪烁;画布本无帧(首开/错误后重试)则
+        // 立即显示,不空等。正确性动作(上方禁用/撤销作废/状态记录)仍即时。
+        m_pendingLoadingPath = path;
+        if (m_view && !m_view->currentSourceImage().isNull())
+            m_loadingDelayTimer->start();
+        else
+            applyDeferredLoadingVisuals();
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
+        if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:关文档停表
         if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:会话内重开可还原
         m_shownPath.clear();
         m_view->clearImage();
@@ -3345,6 +3386,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         statusBar()->showMessage(QStringLiteral("就绪"));
         if (m_stateView) m_stateView->showWelcome();
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
+        if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:失败停表
         const QString message = payload.value(QStringLiteral("message")).toString();
         const QString errPath = payload.value(QStringLiteral("path")).toString();
         if (!errPath.isEmpty()) m_lastOpenPath = errPath;   // 「重试」复用失败文件

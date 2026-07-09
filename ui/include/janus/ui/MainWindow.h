@@ -67,6 +67,10 @@ public:
 
     void openImage(const QString& path);   // 供浏览窗请求在看图窗打开
 
+    // R1/T3.1 测试探针:白屏修复(150ms 延迟加载指示)的行为断言点。
+    bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
+    bool canvasHasImageForTest() const;        // 画布持有帧(旧帧保留断言)
+
 signals:
     void browseRequested();   // 文件▸浏览… 触发
 
@@ -82,6 +86,7 @@ protected:
 
 private slots:
     void onActionOpen();
+    void applyDeferredLoadingVisuals();   // R1/T3.1:清屏+加载指示(150ms 到期或首开立即)
     void onActionOpenFolder();
     void onActionFullScreen();
     void onActionAbout();
@@ -254,6 +259,8 @@ private:
     QAction*                                  m_paletteAct    = nullptr;   // 命令面板自身（排除自列）
     CommandPalette*                           m_palette       = nullptr;   // 惰性创建
     StateView*                                m_stateView     = nullptr;   // 看图态 空/加载/错误 覆盖层
+    QTimer*                                   m_loadingDelayTimer = nullptr;   // R1/T3.1:150ms 延迟加载指示
+    QString                                   m_pendingLoadingPath;            // 定时器触发时要展示的文件
     FullScreenBar*                            m_fsBar         = nullptr;   // 全屏悬浮控制条(仅全屏可见)
     bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
     FloatToolbar*                             m_floatBar      = nullptr;   // 窗口悬浮工具栏(有图且非全屏)
