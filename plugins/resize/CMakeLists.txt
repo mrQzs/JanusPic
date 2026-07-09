@@ -21,4 +21,5 @@ janus_add_plugin(resize
 if(JANUS_HAS_OPENCV)
     target_link_libraries(resize PRIVATE janus::opencv)
     janus_copy_opencv_runtime(resize)
+    janus_delayload_opencv(resize MODULES core imgproc)   # T10.2:load 不拖 OpenCV
 endif()

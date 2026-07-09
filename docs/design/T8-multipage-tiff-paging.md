@@ -17,6 +17,22 @@
 > 契约钉死:cache miss 翻页发 kDocumentLoading(payload 追加 page)复用
 > 既有动作禁用链,**currentPage 成功才提交**(pending 期状态栏/currentImage
 > 同步为旧页,opened 原子切新页;页失败发 error 停留旧页)(§2.1)。
+> **v3(2026-07-10)**——二审 3 条(2高1中)全采纳:①(高)「页失败
+> 停留旧页」未闭合到 UI——既有 loading 流程 150ms 后清旧画面、
+> kDocumentError 处理无条件 clearImage+清缩略图+禁用动作
+> (`MainWindow.cpp:3389/3456`),页级失败会话停旧页但 UI 变错误态不恢复
+> → loading/error 处理器加 **page-aware 分支**:payload 带 page 的翻页
+> loading 不清画面不走 150ms 清屏、仅禁危险动作;带 page 的页级 error
+> 仅状态栏提示、保持旧页画面与动作态(§2.4,§5 T8.2 页失败 UI 用例);
+> ②(高)**path-only 编辑对话框守卫漏审**——color-adjust/filters/frame/
+> resize/watermark 五插件对话框应用前仅比对 currentPath() 防陈旧,翻页
+> 同 path 可穿透,旧页对话框结果会应用到新页 → 守卫升级 (path, page)
+> 元组(currentPage() 已在尾插 ABI 面,五处同构小改)+ 回归用例
+> (§2.5 新增,T8.2 承接);③(中)pending 期 no-op 规则钉死:存在
+> pending 时任何 setCurrentPage(**含目标==已提交页**)都作为新导航处理
+> (自增 navGen 软取消旧 pending),仅「无 pending 且目标==当前页」才
+> no-op——防实现写 `if (page==m_currentPage) return` 使连发回退失效
+> (§2.1)。
 
 ## 1. 背景与目标
 
@@ -94,6 +110,12 @@ virtual void setCurrentPage(int page) = 0;   // 钳 [0, pageCount);受理即返
     不匹配的迟到结果**只入缓存不发布**(设计门高1:同文件异页 path
     相同,原「path==m_currentPath」校验放行旧页覆盖终态)。连发
     setCurrentPage(1)/(0) 的终态 = 最后请求页,为 §5 必跑用例。
+  - **no-op 规则**(设计门二审中1):存在 pending 翻页时,任何
+    `setCurrentPage`——**包括目标等于已提交 currentPage 的调用**——都
+    作为新导航请求处理(自增 navGen、软取消旧 pending、按缓存命中与否
+    走同步/异步);仅「无 pending 且目标 == 当前页」才静默 no-op。
+    禁止实现为 `if (page == m_currentPage) return`,否则 pending 期
+    「翻回原页」不推进代际,页 1 迟到回投仍会发布。
 - 页数来源:`DecodeResult` 追加 `int pageCount = 1`(worker 在 stream 上
   顺手取 `frameCount()`,零额外 I/O),`onFrameReady` 落入 `m_pageCount`。
   会话不持流(现架构 decode 即开即弃,不改)。
@@ -153,8 +175,35 @@ static QString frameKey(const QString& path, int page) {
   (不循环——扫描件语义,首尾回绕反直觉)。
 - 状态栏追加「页 x/N」段(JanusStatusBar 既有分段模式),单页隐藏;
   kDocumentOpened 处理器内统一刷新(查询会话 currentPage/pageCount)。
+- **loading/error 处理器 page-aware 分支**(设计门二审高1——否则会话
+  「页失败停旧页」被 UI 自行清屏拆台):
+  - `kDocumentLoading` payload 带 page(翻页产生)⇒ **不清旧画面、不走
+    150ms 延迟清屏/加载指示**,仅禁用保存/打印/编辑等危险动作(旧
+    undo 基态清理沿用——回投成功后重建);payload 无 page(开图)⇒
+    既有全量 loading 流程不变。
+  - `kDocumentError` payload 带 page(页级解码失败)⇒ 仅状态栏短提示
+    「第 N 页解码失败」,**不 clearImage、不清缩略图、不置错误态**,
+    并恢复危险动作启用(旧页仍是有效文档);无 page(文档级失败)⇒
+    既有错误态流程不变。
 - HUD/信息面板不加页字段(EXIF 是文件级;页尺寸差异经 opened 后
   currentImage 自然反映)。
+
+### 2.5 编辑对话框陈旧守卫升级 (path, page)
+
+既有五个编辑插件对话框(color-adjust/filters/frame/resize/watermark,
+如 `ColorAdjustPlugin.cpp:119`)在打开时捕获 `currentPath()`,应用前仅
+比对 path 防「切图后陈旧应用」——翻页同 path 可穿透:旧页打开的对话框
+结果会经 `ImageEditUiService::applyImage` 应用到新页(设计门二审高2)。
+
+**方案**:守卫捕获升级为 `(path, currentPage())` 元组,应用前双比对
+(五处同构 2 行改动;`currentPage()` 已在本片尾插 ABI 面,插件经
+IDocumentSession 可查)。翻页后 apply 被拒的行为与既有「切图后 apply
+被拒」一致(静默不应用/对话框自带提示,以现行为准)。
+- 备选:opened 且页变时由 MainWindow 统一关闭活跃编辑对话框——须依赖
+  adoptEditorDialog 登记面覆盖全部对话框(不保证),且强关丢用户参数,
+  淘汰。
+- 4 个订阅 opened 清中间态的插件(annotation/redeye/geometry/mosaic)
+  不受此项影响(事件驱动 clear,翻页即清,天然正确)。
 
 ## 3. 关键接口/类边界
 
@@ -174,7 +223,7 @@ static QString frameKey(const QString& path, int page) {
 | 片 | 内容 | 可独立提交验证 |
 |---|---|---|
 | T8.1 会话页态核心 | ABI 尾插 + decode 页参数化 + frameKey/removeByPrefix + DecodeResult.pageCount + opened 追加字段 | tDocumentSession 新用例(见 §5);全量构建+ctest |
-| T8.2 UI 接线 + E2E | 菜单/快捷键/状态栏 + 启停边界 + 切图确认沿用 | tMainWindowSession 翻页用例 + E2E 双页 TIFF 真翻;全量构建+ctest |
+| T8.2 UI 接线 + E2E | 菜单/快捷键/状态栏 + loading/error page-aware 分支 + 五对话框 (path,page) 守卫 + 切图确认沿用 | tMainWindowSession 翻页用例 + 页失败 UI 用例 + 守卫回归 + E2E 双页 TIFF 真翻;全量构建+ctest |
 
 ## 5. 测试计划
 
@@ -197,7 +246,11 @@ static QString frameKey(const QString& path, int page) {
   禁用「上一页」启用;③翻页后编辑插件中间态清理(复用既有 opened 清理
   断言模式);④E2E:真实双页 TIFF 文件开图→Ctrl+PgDn→帧像素换页断言。
   等待就绪用 opened 专属启用动作(防 currentImage 竞态,记忆
-  mainwindow-open-then-act-test-race)。
+  mainwindow-open-then-act-test-race);⑤**页失败 UI**(二审高1):页 1
+  损坏 fixture 翻页→状态栏提示、画面保持页 0、保存/打印动作恢复启用、
+  无错误态清屏;⑥**对话框守卫**(二审高2):模拟对话框于页 0 捕获
+  (path,page)→翻页 1→apply 被拒(可测核心为守卫谓词纯函数;五插件
+  UI 层抽验 1 家 + 谓词单测覆盖)。
 - 全量门:每片 `cmake --build`(Release)+ `ctest -C Release`,Debug 抽验;
   改 IDocumentSession 导出头 ⇒ 全量重建后再跑(ABI 记忆条目)。
 

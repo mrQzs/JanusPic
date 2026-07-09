@@ -560,6 +560,7 @@ target_link_libraries(tGeometryEngine PRIVATE janus::janus-core janus::janus-bas
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tGeometryEngine PRIVATE janus::opencv)   # Debug 自动禁用
     janus_copy_opencv_runtime(tGeometryEngine)   # T6.5:DLL 消费方自取
+    janus_delayload_opencv(tGeometryEngine MODULES core imgproc)   # T10.2:延迟触发全链回归
 endif()
 add_test(NAME GeometryEngine COMMAND tGeometryEngine)
 if(JANUS_HAS_OPENCV)
@@ -583,6 +584,7 @@ target_link_libraries(tCropRotateModel PRIVATE janus::janus-core janus::janus-ba
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tCropRotateModel PRIVATE janus::opencv)   # Debug 自动禁用
     janus_copy_opencv_runtime(tCropRotateModel)
+    janus_delayload_opencv(tCropRotateModel MODULES core imgproc)   # T10.2
 endif()
 add_test(NAME CropRotateModel COMMAND tCropRotateModel)
 if(JANUS_HAS_OPENCV)
@@ -608,6 +610,7 @@ target_link_libraries(tCropRotateDialog PRIVATE janus::janus-core janus::janus-b
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tCropRotateDialog PRIVATE janus::opencv)   # Debug 自动禁用
     janus_copy_opencv_runtime(tCropRotateDialog)
+    janus_delayload_opencv(tCropRotateDialog MODULES core imgproc)   # T10.2
 endif()
 add_test(NAME CropRotateDialog COMMAND tCropRotateDialog)
 if(JANUS_HAS_OPENCV)
@@ -638,6 +641,7 @@ target_link_libraries(tResizeEngine PRIVATE janus::janus-core janus::janus-base 
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tResizeEngine PRIVATE janus::opencv)   # Debug 自动禁用
     janus_copy_opencv_runtime(tResizeEngine)
+    janus_delayload_opencv(tResizeEngine MODULES core imgproc)   # T10.2
 endif()
 add_test(NAME ResizeEngine COMMAND tResizeEngine)
 if(JANUS_HAS_OPENCV)
@@ -1048,6 +1052,7 @@ target_link_libraries(tAutoEnhanceEngine PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tAutoEnhanceEngine PRIVATE janus::opencv)   # Debug 自动禁用
     janus_copy_opencv_runtime(tAutoEnhanceEngine)
+    janus_delayload_opencv(tAutoEnhanceEngine MODULES core imgproc)   # T10.2
 endif()
 add_test(NAME AutoEnhanceEngine COMMAND tAutoEnhanceEngine)
 if(JANUS_HAS_OPENCV)
@@ -1141,6 +1146,7 @@ target_link_libraries(tPaletteEngine PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tPaletteEngine PRIVATE janus::opencv)   # Debug 自动禁用→直方图降级
     janus_copy_opencv_runtime(tPaletteEngine)
+    janus_delayload_opencv(tPaletteEngine MODULES core)   # T10.2:仅 import core
 endif()
 add_test(NAME PaletteEngine COMMAND tPaletteEngine)
 if(JANUS_HAS_OPENCV)
@@ -1149,6 +1155,25 @@ if(JANUS_HAS_OPENCV)
 else()
     set_tests_properties(PaletteEngine PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
+# T10.2:OpenCV /DELAYLOAD 契约——复刻 PluginManager 生产加载面验证
+# 「加载+创建插件不拖 OpenCV 模块」+「core/imgproc 延迟解析可达」。
+# 模块名与 /DELAYLOAD、拷贝清单三处同源自 JANUS_OPENCV_*_DLL basename
+# (设计 T10 §5,三审过门)。不链 OpenCV,依赖 4 插件产物就位。
+if(JANUS_HAS_OPENCV)
+    add_executable(tOpenCvDelayLoad OpenCvDelayLoadTest.cpp)
+    get_filename_component(_t10_ocv_core "${JANUS_OPENCV_CORE_DLL}" NAME)
+    get_filename_component(_t10_ocv_imgproc "${JANUS_OPENCV_IMGPROC_DLL}" NAME)
+    target_compile_definitions(tOpenCvDelayLoad PRIVATE
+        JANUS_TEST_OPENCV_CORE_DLL="${_t10_ocv_core}"
+        JANUS_TEST_OPENCV_IMGPROC_DLL="${_t10_ocv_imgproc}")
+    target_link_libraries(tOpenCvDelayLoad PRIVATE
+        janus::janus-plugin-sdk Qt6::Core Qt6::Test)
+    add_dependencies(tOpenCvDelayLoad resize palette auto-enhance geometry)
+    add_test(NAME OpenCvDelayLoad COMMAND tOpenCvDelayLoad)
+    set_tests_properties(OpenCvDelayLoad PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 endif()
 
 # P13 切片 3：Histogram 分通道直方图（纯函数）。

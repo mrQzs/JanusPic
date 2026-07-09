@@ -23,6 +23,7 @@ janus_add_plugin(geometry
 if(JANUS_HAS_OPENCV)
     target_link_libraries(geometry PRIVATE janus::opencv)
     janus_copy_opencv_runtime(geometry)
+    janus_delayload_opencv(geometry MODULES core imgproc)   # T10.2:load 不拖 OpenCV
 endif()
 
 # P11 切片 4：jpegtran 随插件部署到 exe 目录（QProcess 运行时调用）。

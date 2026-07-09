@@ -19,4 +19,5 @@ janus_add_plugin(auto-enhance
 if(JANUS_HAS_OPENCV)
     target_link_libraries(auto-enhance PRIVATE janus::opencv)
     janus_copy_opencv_runtime(auto-enhance)
+    janus_delayload_opencv(auto-enhance MODULES core imgproc)   # T10.2:load 不拖 OpenCV
 endif()

@@ -113,6 +113,23 @@ if(JANUS_USE_OPENCV)
                 VERBATIM
             )
         endfunction()
+        # T10.2:OpenCV /DELAYLOAD——插件 load 不再拖 OpenCV 模块(连带
+        # MKL/TBB ~77MB 映射),首次 cv:: 调用才解析。DLL 名从 find 结果
+        # basename 生成(不硬编码版本号,3rdparty 换树自适配);Debug 配置
+        # 与链接门控同构跳过(无 import 挂 /DELAYLOAD 徒增 LNK4199)。
+        # 按目标实际 import 集精确挂载(palette 仅 core),验收零 LNK4199。
+        # 调用:janus_delayload_opencv(<target> MODULES core [imgproc])
+        function(janus_delayload_opencv target)
+            cmake_parse_arguments(DL "" "" "MODULES" ${ARGN})
+            foreach(_m IN LISTS DL_MODULES)
+                string(TOUPPER "${_m}" _M)
+                get_filename_component(_dll "${JANUS_OPENCV_${_M}_DLL}" NAME)
+                target_link_options(${target} PRIVATE
+                    "$<$<NOT:$<CONFIG:Debug>>:/DELAYLOAD:${_dll}>")
+            endforeach()
+            target_link_libraries(${target} PRIVATE
+                "$<$<NOT:$<CONFIG:Debug>>:delayimp>")
+        endfunction()
         message(STATUS "JanusPic: OpenCV minimal import -> ${_opencv_root}")
         if(JANUS_OPENCV_EXTRA_RUNTIME_DIRS)
             message(STATUS "JanusPic: OpenCV extra runtime dirs -> ${JANUS_OPENCV_EXTRA_RUNTIME_DIRS}")

@@ -22,4 +22,5 @@ janus_add_plugin(palette
 if(JANUS_HAS_OPENCV)
     target_link_libraries(palette PRIVATE janus::opencv)
     janus_copy_opencv_runtime(palette)
+    janus_delayload_opencv(palette MODULES core)   # T10.2:仅 import core(kmeans)
 endif()
