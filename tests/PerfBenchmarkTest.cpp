@@ -30,6 +30,7 @@
 #include <QTextStream>
 
 #include <array>
+#include <cmath>
 
 using namespace janus;
 
@@ -169,7 +170,7 @@ class PerfBenchmarkTest : public QObject {
     }
 
     // 片T1.2:分布场景出两行——常规 min/med/max 行 + P95 单值行(CSV 可
-    // 历史对照)。50 样本下 P95=第 48 个(0 基索引 47),粒度 ±2%。
+    // 历史对照)。nearest-rank 口径:50 样本下 P95=第 48 个(0 基 47),粒度 ±2%。
     void emitPercentileRows(const QString& name, std::vector<double> times) {
         std::sort(times.begin(), times.end());
         bench::Row full;
@@ -181,7 +182,10 @@ class PerfBenchmarkTest : public QObject {
         m_rows << full;
         bench::Row p95;
         p95.name = name + QStringLiteral("-p95");
-        p95.ms = times[size_t(double(times.size() - 1) * 0.95)];
+        // nearest-rank:P95 = 第 ceil(0.95n) 个样本(n=50 → 第 48 个,0 基 47)。
+        // Codex 复核低级项:原 (n-1)*0.95 截断=0 基 46,系统性低报一位。
+        const size_t rank = size_t(std::ceil(0.95 * double(times.size())));
+        p95.ms = times[std::min(times.size() - 1, std::max<size_t>(1, rank) - 1)];
         p95.msMin = p95.msMax = p95.ms;
         p95.memSupported = false;
         m_rows << p95;
@@ -459,6 +463,11 @@ private slots:
                     qFatal("nav/burst 末图路径不符,基准中止");
                 const double ms = double(t.nsecsElapsed()) / 1e6;
                 if (round > 0) times.push_back(ms);
+                // 轮间排空(Codex 复核中级项):waitImage 只等到末图可用,同批
+                // 中间图可能仍在另一线程解码;不排空则下一轮 invalidate 允许
+                // 重复提交,旧任务占线程池污染计时。1.2s ≈ 尾部最多 8 张
+                //(2 线程 ×~120ms/张)的 2.5× 余量。
+                QTest::qWait(1200);
             }
             std::sort(times.begin(), times.end());
             bench::Row r;
