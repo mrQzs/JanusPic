@@ -49,7 +49,64 @@ private slots:
     void refreshKeepsSortAndFilter();
     void refreshTracksCurrentAndRescans();
     void refreshCanRecoverFromEmptyDirectory();
+    // T9.1:排序键预取(Entry 结构)——防回归锁(设计 T9 §5)
+    void mtimeSortTiesFallBackToName();
+    void refreshUpdatesCachedSortKeys();
 };
+
+// T9.1:同 mtime 并列按名序(QCollator 数字感知)——键预取改造后
+// 并列语义不得漂移。同一瞬间 touch 的文件 mtime 相同(粒度内)。
+void DirectoryNavigatorTest::mtimeSortTiesFallBackToName() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, QStringLiteral("b10.png"));
+    touch(dir, QStringLiteral("b2.png"));
+    touch(dir, QStringLiteral("a.png"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavTies"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+    nav->setSortMode(QStringLiteral("mtime"), false);
+    QVERIFY(nav->setCurrent(dir.absolutePath()));
+
+    // mtime 全同(同瞬 touch)→ 名序:a < b2 < b10(数字感知)。
+    // 若底层 mtime 粒度导致不全同,序列仍须稳定可解释——断言名序仅在
+    // 全同时成立,故先验证同 mtime 前提,不同则跳过(环境粒度差异)。
+    const QFileInfo fa(dir.absoluteFilePath(QStringLiteral("a.png")));
+    const QFileInfo fb(dir.absoluteFilePath(QStringLiteral("b10.png")));
+    if (fa.lastModified() != fb.lastModified())
+        QSKIP("文件系统 mtime 粒度使三文件不同戳,本用例前提不成立");
+    const QStringList names = [&] {
+        QStringList out;
+        for (const QString& p : nav->entries()) out << QFileInfo(p).fileName();
+        return out;
+    }();
+    QCOMPARE(names, (QStringList{QStringLiteral("a.png"), QStringLiteral("b2.png"),
+                                 QStringLiteral("b10.png")}));
+}
+
+// T9.1:refresh 后排序键更新——键随条目重取(防「缓存键陈旧,改写
+// 文件后 size 排序位置不变」的回归)。
+void DirectoryNavigatorTest::refreshUpdatesCachedSortKeys() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeBytes(dir, QStringLiteral("small.png"), 10);
+    writeBytes(dir, QStringLiteral("big.png"), 1000);
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavKeys"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* nav = navFor(ctx);
+    nav->setSortMode(QStringLiteral("size"), false);
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath(QStringLiteral("small.png"))));
+    QCOMPARE(QFileInfo(nav->entries().first()).fileName(), QStringLiteral("small.png"));
+
+    writeBytes(dir, QStringLiteral("small.png"), 5000);   // 反转大小关系
+    QVERIFY(nav->refresh());
+    QCOMPARE(QFileInfo(nav->entries().first()).fileName(), QStringLiteral("big.png"));
+    QCOMPARE(QFileInfo(nav->entries().last()).fileName(), QStringLiteral("small.png"));
+}
 
 void DirectoryNavigatorTest::scansSortsAndPages() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());

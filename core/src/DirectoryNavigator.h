@@ -3,6 +3,7 @@
 #include "janus/core/IDirectoryNavigator.h"
 
 #include <QStringList>
+#include <QVector>
 
 namespace janus::core {
 
@@ -32,14 +33,25 @@ public:
     int     unfilteredCount() const override { return int(m_allEntries.size()); }
 
 private:
+    // T9.1:排序键预取——rescan 一次遍历把 entryInfoList 已填充的 stat
+    // 结果收进条目(此前丢弃只留 path,mtime/size 排序时 comparePath 每次
+    // 比较重新构造 QFileInfo = O(n·log n) 次文件系统 stat,万张网络盘
+    // 灾难级)。applyView 过滤/排序自此纯内存。
+    struct Entry {
+        QString path;
+        QString fileName;
+        qint64  mtimeMs = -1;
+        qint64  size    = -1;
+    };
+
     void rescan(const QString& dirPath);
     void applyView(const QString& preferredPath = {}, int fallbackIndex = 0);
     void locatePreferred(const QString& preferredPath, int fallbackIndex);
 
     IImageSourceRegistry* m_registry = nullptr;
     QString               m_dirPath;
-    QStringList           m_allEntries;
-    QStringList           m_entries;   // 已排序的绝对路径
+    QVector<Entry>        m_allEntries;
+    QStringList           m_entries;   // 已排序的绝对路径(对外投影,接口不变)
     QString               m_sortMode = QStringLiteral("name");
     QString               m_nameFilter;
     NameFilterMode        m_nameFilterMode = NameFilterMode::Substring;

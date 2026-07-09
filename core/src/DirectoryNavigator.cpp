@@ -18,27 +18,6 @@ bool samePath(const QString& a, const QString& b) {
     return QString::compare(a, b, Qt::CaseInsensitive) == 0;
 }
 
-int compareName(QCollator& collator, const QString& a, const QString& b) {
-    return collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName());
-}
-
-int comparePath(QCollator& collator, const QString& mode, const QString& a, const QString& b) {
-    const QFileInfo ai(a);
-    const QFileInfo bi(b);
-
-    if (mode == QStringLiteral("mtime")) {
-        if (ai.lastModified() < bi.lastModified()) return -1;
-        if (ai.lastModified() > bi.lastModified()) return 1;
-        return compareName(collator, a, b);
-    }
-    if (mode == QStringLiteral("size")) {
-        if (ai.size() < bi.size()) return -1;
-        if (ai.size() > bi.size()) return 1;
-        return compareName(collator, a, b);
-    }
-    return compareName(collator, a, b);
-}
-
 }  // namespace
 
 DirectoryNavigator::DirectoryNavigator(IImageSourceRegistry* registry)
@@ -81,22 +60,31 @@ void DirectoryNavigator::rescan(const QString& dirPath) {
     const QFileInfoList files =
         QDir(dirPath).entryInfoList(filters, QDir::Files, QDir::NoSort);
 
+    // T9.1:entryInfoList 产出的 QFileInfo stat 已填充——此处取值零额外
+    // I/O;排序/过滤自此不再重新 stat。
     m_allEntries.reserve(files.size());
     for (const QFileInfo& fi : files)
-        m_allEntries << fi.absoluteFilePath();
+        m_allEntries.append(Entry{fi.absoluteFilePath(), fi.fileName(),
+                                  fi.lastModified().toMSecsSinceEpoch(),
+                                  fi.size()});
 }
 
 void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackIndex) {
     m_entries.clear();
     m_index = -1;
 
+    // T9.1:过滤/排序全程用预取键(Entry.fileName/mtimeMs/size),
+    // 零 QFileInfo 构造零 stat——万张 mtime/size 排序从 O(n·log n) 次
+    // 文件系统 stat 降为纯内存比较。
+    QVector<const Entry*> view;
+    view.reserve(m_allEntries.size());
+
     const QString needle = m_nameFilter.trimmed();
     if (needle.isEmpty()) {
-        m_entries = m_allEntries;
+        for (const Entry& e : m_allEntries) view.append(&e);
     } else if (m_nameFilterMode == NameFilterMode::Substring) {
-        for (const QString& path : m_allEntries) {
-            if (QFileInfo(path).fileName().contains(needle, Qt::CaseInsensitive))
-                m_entries << path;
+        for (const Entry& e : m_allEntries) {
+            if (e.fileName.contains(needle, Qt::CaseInsensitive)) view.append(&e);
         }
     } else {
         // 通配符整名匹配，正则按部分匹配（搜索语义）。编译一次复用于全部条目。
@@ -106,9 +94,8 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
         const QRegularExpression re(pattern, QRegularExpression::CaseInsensitiveOption);
         // 无效模式（用户输错正则）→ 不匹配任何项，m_entries 保持空，由 UI 提示。
         if (re.isValid()) {
-            for (const QString& path : m_allEntries) {
-                if (re.match(QFileInfo(path).fileName()).hasMatch())
-                    m_entries << path;
+            for (const Entry& e : m_allEntries) {
+                if (re.match(e.fileName).hasMatch()) view.append(&e);
             }
         }
     }
@@ -116,11 +103,20 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
     QCollator collator;
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(m_entries.begin(), m_entries.end(),
-              [this, &collator](const QString& a, const QString& b) {
-                  const int cmp = comparePath(collator, m_sortMode, a, b);
-                  return m_sortDescending ? cmp > 0 : cmp < 0;
-              });
+    const auto compareEntry = [this, &collator](const Entry* a, const Entry* b) {
+        int cmp = 0;
+        if (m_sortMode == QStringLiteral("mtime")) {
+            cmp = (a->mtimeMs < b->mtimeMs) ? -1 : (a->mtimeMs > b->mtimeMs) ? 1 : 0;
+        } else if (m_sortMode == QStringLiteral("size")) {
+            cmp = (a->size < b->size) ? -1 : (a->size > b->size) ? 1 : 0;
+        }
+        if (cmp == 0) cmp = collator.compare(a->fileName, b->fileName);
+        return m_sortDescending ? cmp > 0 : cmp < 0;
+    };
+    std::sort(view.begin(), view.end(), compareEntry);
+
+    m_entries.reserve(view.size());
+    for (const Entry* e : view) m_entries << e->path;
 
     locatePreferred(preferredPath, fallbackIndex);
 }
