@@ -35,9 +35,21 @@ void ThumbnailLoader::request(const QString& path, int edgePx) {
     m_pool.start([this, registry, p, edge, gen]() {
         QImage thumb;
         if (auto stream = registry->open(p)) {
-            const QImage full = stream->readFrame(0);
-            if (!full.isNull())
-                thumb = full.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            // R1/T2.6:解码级降采样——读头(open 已轻)按 KeepAspectRatio 算
+            // 保比例目标再 readFrameScaled(setScaledSize 语义不保比例,直传
+            // edge×edge 会拉方);JPEG 直达 DCT 缩放,大图目录缩略不再全解。
+            // 读头无尺寸(个别格式)回退全解后缩(语义不变)。
+            const QSize full = stream->size();
+            if (full.isValid() && (full.width() > edge || full.height() > edge)) {
+                const QSize target =
+                    full.scaled(edge, edge, Qt::KeepAspectRatio);
+                thumb = stream->readFrameScaled(0, target);
+            } else {
+                const QImage img = stream->readFrame(0);
+                if (!img.isNull())
+                    thumb = img.scaled(edge, edge, Qt::KeepAspectRatio,
+                                       Qt::SmoothTransformation);
+            }
         }
         QMetaObject::invokeMethod(this, [this, p, thumb, gen]() {
             // R1/T4.4:旧代回投丢弃(in-flight 已在 clearPending 清空,勿动新代)。
