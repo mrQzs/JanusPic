@@ -269,6 +269,7 @@ private:
     StateView*                                m_stateView     = nullptr;   // 看图态 空/加载/错误 覆盖层
     QTimer*                                   m_loadingDelayTimer = nullptr;   // R1/T3.1:150ms 延迟加载指示
     QString                                   m_pendingLoadingPath;            // 定时器触发时要展示的文件
+    QTimer*                                   m_zoomSharpenTimer = nullptr;    // R1/T2.5:放大回清晰防抖
     FullScreenBar*                            m_fsBar         = nullptr;   // 全屏悬浮控制条(仅全屏可见)
     bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
     FloatToolbar*                             m_floatBar      = nullptr;   // 窗口悬浮工具栏(有图且非全屏)

@@ -18,6 +18,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QGraphicsView>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -104,6 +105,37 @@ private slots:
         act->trigger();
         const QImage copied = QGuiApplication::clipboard()->image();
         QCOMPARE(copied.size(), QSize(1600, 1200));
+    }
+
+    // R1/T2.5 端到端:UI 喂 hint 启用后大图自然降采样;放大(zoom>1)防抖
+    // 400ms 后自动全尺寸重解,帧替换且视图经 P13 恢复。
+    void zoomSharpenRestoresFullResolution() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = writeBig(QDir(tmp.path()), QStringLiteral("z.png"));
+        Env e;
+        e.ctx = std::make_unique<core::CoreContext>(&base::Logger::instance(), &e.cfg);
+        e.ctx->registerBuiltinImageSources();
+        e.window = std::make_unique<ui::MainWindow>(e.ctx.get());
+        e.window->resize(500, 400);   // 视口 ~480×300 → 1600×1200 必降采样
+        e.window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(e.window.get()));
+
+        e.window->openImage(path);
+        QElapsedTimer t; t.start();
+        while (e.window->shownPathForTest() != path && t.elapsed() < 5000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        QCOMPARE(e.window->shownPathForTest(), path);
+        QVERIFY2(e.ctx->document()->currentIsDownscaled(),
+                 "UI hint 启用后大图应降采样(viewport Resize 喂点)");
+
+        // 放大到 2×(zoom>1)→ 防抖 400ms → requestFullResolution → 帧替换
+        auto* canvas = qobject_cast<QGraphicsView*>(e.window->centralWidget());
+        QVERIFY(canvas);
+        QMetaObject::invokeMethod(canvas, "actualSize", Qt::DirectConnection);
+        QMetaObject::invokeMethod(canvas, "zoomIn", Qt::DirectConnection);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            e.ctx->document()->currentImage().size() == QSize(1600, 1200), 8000);
+        QVERIFY(!e.ctx->document()->currentIsDownscaled());
     }
 
     // 失败分支:降采样态源文件损毁 → ensure 失败 → 中止且零输出,现帧不动。

@@ -550,6 +550,15 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_loadingDelayTimer->setInterval(150);
     connect(m_loadingDelayTimer, &QTimer::timeout,
             this, &MainWindow::applyDeferredLoadingVisuals);
+    // R1/T2.5:放大回清晰防抖——滚轮连缩放只触发一次全尺寸重解。
+    m_zoomSharpenTimer = new QTimer(this);
+    m_zoomSharpenTimer->setSingleShot(true);
+    m_zoomSharpenTimer->setInterval(400);
+    connect(m_zoomSharpenTimer, &QTimer::timeout, this, [this]() {
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (doc && doc->currentIsDownscaled() && m_view && m_view->zoom() > 1.0)
+            doc->requestFullResolution();
+    });
     connect(m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
     connect(m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
     connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
@@ -1355,7 +1364,6 @@ QWidget* MainWindow::buildQuickBar() {
     add(QStringLiteral("moon"), QStringLiteral("切换深/浅主题"), QStringLiteral("qbTheme"),
         [this] { toggleThemeMode(); });
     retintQuickBar();   // 初次按主题色渲染图标
-    updateViewportHint();   // R1/T2.3:构造尾喂初始视口提示
     return bar;
 }
 
@@ -1557,7 +1565,6 @@ void MainWindow::changeEvent(QEvent* e) {
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
     refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
-    updateViewportHint();  // R1:T2.5 前恒为空喂(全尺寸),接线点先就位
 }
 
 // R1/T2.4:全尺寸保证——现帧非降采样直接返回(动画帧经 view 分支,
@@ -1585,13 +1592,15 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
     return {full, true};
 }
 
-// R1/T2.3 建、T2.5 启用:喂解码视口提示(物理像素=视口×DPR)。**降采样
-// 行为开关收在此处**——机制片(T2.3)不切换行为:「原始大小/放大」必须
-// 与 requestFullResolution 联动后才能启用(否则 1:1 显示的是缩小帧,
-// AerialOverlayE2E 溢出语义即刻回归红)。T2.5 实现联动后把空喂换真值。
+// R1/T2.5:喂解码视口提示(物理像素=视口×DPR;高 DPI 下不糊)。降采样
+// 行为在此启用——「放大/1:1 回清晰」联动(m_zoomSharpenTimer)已就位:
+// zoom>1 于降采样帧上防抖触发 requestFullResolution,替换帧经 P13
+// restoreViewState 保持视图。触发点:构造尾/resize/DPR 变化。
 void MainWindow::updateViewportHint() {
-    if (!m_ctx || !m_ctx->document()) return;
-    m_ctx->document()->setViewportHint(QSize{});   // T2.5 前:全尺寸(向后兼容)
+    if (!m_ctx || !m_ctx->document() || !m_view || !m_view->viewport()) return;
+    const qreal dpr = m_view->viewport()->devicePixelRatioF();
+    const QSize phys = (QSizeF(m_view->viewport()->size()) * dpr).toSize();
+    m_ctx->document()->setViewportHint(phys);
 }
 
 bool MainWindow::event(QEvent* e) {
@@ -3464,6 +3473,14 @@ void MainWindow::onZoomChanged(qreal factor) {
     m_zoom = factor;
     updateStatus();   // 内部据 m_view->zoom() 刷新 sbZoom
     updateHud();
+    // R1/T2.5:放大回清晰——视图倍率超过降采样帧原生分辨率(zoom>1:
+    // 屏幕像素多于帧像素,继续放大只会糊)时,防抖后异步全尺寸重解。
+    // 1:1(原始大小)命令同经此路(降采样帧上 zoom≥1 即触发);替换帧经
+    // opened→P13 restoreViewState 保持缩放/旋转,zoom 语义相对新帧即真
+    // 1:1(记忆值 1.0 应用于全尺寸帧=原图 100%)。
+    if (m_zoomSharpenTimer && factor > 1.0 && m_ctx && m_ctx->document() &&
+        m_ctx->document()->currentIsDownscaled())
+        m_zoomSharpenTimer->start();
 }
 
 void MainWindow::updateStatus() {
@@ -3626,6 +3643,11 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     }
     if (m_stateView && watched == m_view->viewport() && event->type() == QEvent::Resize)
         m_stateView->setGeometry(m_view->viewport()->rect());
+    // R1/T2.5:hint 以 viewport 自身 Resize 为准——MainWindow::resizeEvent
+    // 先于子布局完成会读到旧 viewport 尺寸(构造期极小值曾把 4000×3000
+    // 降到 125×94,AerialOverlayE2E 实证);此处是 viewport 实际尺寸变化点。
+    if (m_view && watched == m_view->viewport() && event->type() == QEvent::Resize)
+        updateViewportHint();
     if (m_fsBar && m_fsBar->isVisible() && watched == m_view->viewport()
         && event->type() == QEvent::Resize)
         m_fsBar->relayout();   // 全屏分辨率/旋转变化时保持贴底居中
