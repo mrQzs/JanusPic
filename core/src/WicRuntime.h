@@ -1,21 +1,42 @@
 #pragma once
 
+#include <wrl/client.h>
+
 struct IWICImagingFactory;
 
 namespace janus::core::wic {
 
-// R1/T6.1:确保本线程 COM 可用(thread_local RAII,按 MTA 请求)。
-// S_OK/S_FALSE 记账,线程退出时配对 CoUninitialize;RPC_E_CHANGED_MODE
-// (线程已在 STA,如 GUI 线程)不记账不配对,COM 已可用照常返回 true。
-// 仅 CoInitializeEx 真失败(E_OUTOFMEMORY 等)返回 false。
-bool ensureComOnThisThread();
+// R1/T6.1(Codex 实现门复核修正,2 中级):弃 thread_local 线程级方案,
+// 改调用级 RAII——
+// ① janus-core 是 DLL,TLS 析构在 DLL_THREAD_DETACH/loader lock 语境
+//    执行,在那里调 CoUninitialize 是官方禁忌(可能触发 codec DLL 卸载
+//    → 死锁;MS DllMain best practices);
+// ② 借用 STA(RPC_E_CHANGED_MODE,如 GUI 线程)时 TLS 缓存工厂的
+//    Release 会晚于外部 OleUninitialize(late release,shutdown 隐患)。
+// 调用级守卫全部在正常调用栈上构造/析构:完全配对、零 TLS、借用路径
+// 生命周期天然短于公寓所有者。MTA 重复初始化仅引用计数递增,开销
+// 相对解码可忽略。
+class ComCallGuard {
+public:
+    // 按 MTA 请求初始化本线程 COM。S_OK/S_FALSE 记账,析构在同一调用栈
+    // 配对 CoUninitialize;RPC_E_CHANGED_MODE(线程已 STA)不记账不配对,
+    // COM 已可用。
+    ComCallGuard();
+    ~ComCallGuard();
+    ComCallGuard(const ComCallGuard&)            = delete;
+    ComCallGuard& operator=(const ComCallGuard&) = delete;
 
-// 本线程 WIC 工厂(thread_local ComPtr,同线程重复取同一实例;失败
-// nullptr,调用方按 open-null 走回退)。有意不用进程单例:QThreadPool
-// 线程空闲过期退出会析构 thread_local 并 CoUninitialize,最后一个 MTA
-// 线程退出即拆公寓,跨公寓复用旧工厂指针是理论 UB;thread_local 工厂
-// 在守卫之后构造,线程退出逆序析构 ⇒ Release 先于 CoUninitialize,
-// 每线程自洽(解码线程 ≤16,每线程一次 CoCreateInstance 可忽略)。
-IWICImagingFactory* factory();
+    // COM 是否在本线程可用(仅 CoInitializeEx 真失败时 false)。
+    bool usable() const noexcept;
+
+private:
+    long m_hr = 0;   // HRESULT
+};
+
+// 新建 WIC 工厂(即建即弃,调用方 ComPtr 作用域持有,不做任何缓存——
+// 缓存的两条生命周期缺陷见上;CoCreateInstance inproc 微秒级)。
+// 须在 usable() 的 ComCallGuard 作用域内调用;失败返回空(调用方按
+// open-null 走回退)。
+Microsoft::WRL::ComPtr<IWICImagingFactory> createFactory();
 
 }  // namespace janus::core::wic

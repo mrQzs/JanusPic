@@ -1,6 +1,8 @@
-// R1/T6.1:WicRuntime COM 基建——thread_local RAII 三态处理 + 每线程
-// WIC 工厂。直接编入私有源(不导出,tOpenCvImageSource 先例)。
-// WIC 为 Windows 系统组件,Debug/Release 双配置均可用,无门控。
+// R1/T6.1(+Codex 复核修正):WicRuntime COM 基建——调用级 ComCallGuard
+// RAII 三态处理 + 工厂即建即弃。弃 thread_local 方案(实现门 2 中级:
+// DLL TLS 析构在 loader lock 下调 CoUninitialize 属官方禁忌;借用 STA 时
+// TLS 工厂 late release)。直接编入私有源(不导出,tOpenCvImageSource
+// 先例);WIC 为系统组件,双配置无门控。
 #include "WicRuntime.h"
 
 #include <QtTest>
@@ -9,79 +11,95 @@
 #include <QThreadPool>
 
 #include <objbase.h>
+#include <wincodec.h>   // ComPtr<IWICImagingFactory> 析构需完整类型
 
 #include <atomic>
 #include <thread>
 
-using janus::core::wic::ensureComOnThisThread;
-using janus::core::wic::factory;
+using janus::core::wic::ComCallGuard;
+using janus::core::wic::createFactory;
+
+namespace {
+
+bool guardAndFactoryUsable() {
+    ComCallGuard com;
+    if (!com.usable()) return false;
+    return createFactory().Get() != nullptr;
+    // 工厂 ComPtr 先于 guard 析构(栈序):Release 恒在 CoUninitialize 前。
+}
+
+}  // namespace
 
 class WicRuntimeTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void factoryOnMainThread();
-    void factoryStableWithinThread();
-    void factoryOnQThreadPoolWorker();
-    void factoryOnStdThread();
-    void threadChurnStress();
-    void staThreadStillUsable();
+    void usableOnMainThread();
+    void nestedGuardsOnSameThread();
+    void usableOnQThreadPoolWorker();
+    void usableOnStdThread();
+    void repeatedCallChurn();
+    void staThreadStillUsableAndIntact();
 };
 
-void WicRuntimeTest::factoryOnMainThread() {
-    QVERIFY(ensureComOnThisThread());
-    QVERIFY(factory() != nullptr);
+void WicRuntimeTest::usableOnMainThread() {
+    QVERIFY(guardAndFactoryUsable());
 }
 
-void WicRuntimeTest::factoryStableWithinThread() {
-    // 同线程重复取应是同一实例(thread_local 缓存,非每次新建)。
-    auto* a = factory();
-    auto* b = factory();
-    QVERIFY(a != nullptr);
-    QCOMPARE(a, b);
+void WicRuntimeTest::nestedGuardsOnSameThread() {
+    // 嵌套调用(open 内层再遇 decodeFrame 等):MTA 引用计数语义,
+    // 内层析构不得拆掉外层的 COM。
+    ComCallGuard outer;
+    QVERIFY(outer.usable());
+    QVERIFY(guardAndFactoryUsable());          // 内层完整走建/用/拆
+    QVERIFY(createFactory().Get() != nullptr); // 外层 COM 仍可用
 }
 
-void WicRuntimeTest::factoryOnQThreadPoolWorker() {
-    // 解码真实宿主:QThreadPool worker(COM 状态无保证,须自初始化)。
+void WicRuntimeTest::usableOnQThreadPoolWorker() {
+    // 解码真实宿主:QThreadPool worker(COM 状态无保证,守卫自初始化)。
     QSemaphore done;
     std::atomic<bool> ok{false};
     QThreadPool::globalInstance()->start([&] {
-        ok = ensureComOnThisThread() && factory() != nullptr;
+        ok = guardAndFactoryUsable();
         done.release();
     });
     QVERIFY(done.tryAcquire(1, 10000));
     QVERIFY(ok.load());
 }
 
-void WicRuntimeTest::factoryOnStdThread() {
+void WicRuntimeTest::usableOnStdThread() {
     std::atomic<bool> ok{false};
-    std::thread t([&] { ok = ensureComOnThisThread() && factory() != nullptr; });
+    std::thread t([&] { ok = guardAndFactoryUsable(); });
     t.join();
     QVERIFY(ok.load());
 }
 
-void WicRuntimeTest::threadChurnStress() {
-    // 线程反复建销:thread_local 守卫/工厂逆序析构(工厂 Release 先于
-    // CoUninitialize)每轮走全,任一轮崩溃/失败即红。压 QThreadPool
-    // 线程过期回收再新建的等价路径。
-    for (int i = 0; i < 50; ++i) {
+void WicRuntimeTest::repeatedCallChurn() {
+    // 反复初始化/反初始化配对(同线程 50 轮 + 跨线程 20 轮):
+    // 任一轮崩溃/失败即红。调用级方案下 MTA 公寓随最后一个引用拆建,
+    // 压的就是「拆了再建」路径。
+    for (int i = 0; i < 50; ++i)
+        QVERIFY2(guardAndFactoryUsable(),
+                 qPrintable(QStringLiteral("同线程第 %1 轮失败").arg(i)));
+    for (int i = 0; i < 20; ++i) {
         std::atomic<bool> ok{false};
-        std::thread t([&] { ok = ensureComOnThisThread() && factory() != nullptr; });
+        std::thread t([&] { ok = guardAndFactoryUsable(); });
         t.join();
-        QVERIFY2(ok.load(), qPrintable(QStringLiteral("第 %1 轮失败").arg(i)));
+        QVERIFY2(ok.load(), qPrintable(QStringLiteral("跨线程第 %1 轮失败").arg(i)));
     }
 }
 
-void WicRuntimeTest::staThreadStillUsable() {
-    // 线程已 STA(GUI 线程 QApplication/OleInitialize 情形)→ ensure 走
-    // RPC_E_CHANGED_MODE 三态:不记账不配对、COM 仍可用、不破坏既有公寓。
+void WicRuntimeTest::staThreadStillUsableAndIntact() {
+    // 线程已 STA(GUI 线程 QApplication/OleInitialize 情形)→ 守卫走
+    // RPC_E_CHANGED_MODE 三态:不记账不配对、COM 仍可用、析构不得拆掉
+    // 外部拥有的 STA。
     std::atomic<bool> comUsable{false};
     std::atomic<bool> staIntact{false};
     std::thread t([&] {
         const HRESULT sta = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        comUsable = ensureComOnThisThread() && factory() != nullptr;
-        // ensure 若误配对 CoUninitialize 会拆掉本线程 STA:再次 STA 请求
-        // 将报 S_OK(新建);公寓完好则报 S_FALSE(已在)。
+        comUsable = guardAndFactoryUsable();   // 守卫已析构(作用域内)
+        // 守卫若误配对 CoUninitialize 会拆本线程 STA:再次 STA 请求将报
+        // S_OK(重建);公寓完好则报 S_FALSE(已在)。
         const HRESULT again = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         staIntact = (again == S_FALSE);
         if (again == S_OK || again == S_FALSE) CoUninitialize();

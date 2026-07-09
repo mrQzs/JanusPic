@@ -67,8 +67,8 @@ bool deep16HasAlpha(const WICPixelFormatGUID& f) {
 
 // 读头即弃:每次调用重建 decoder,句柄不驻留跨调用(设计 §2.2,A5 句柄
 // 占用同型坑)。
-ComPtr<IWICBitmapDecoder> createDecoder(const QString& filePath) {
-    auto* factory = wic::factory();
+ComPtr<IWICBitmapDecoder> createDecoder(IWICImagingFactory* factory,
+                                        const QString&      filePath) {
     if (!factory) return {};
     ComPtr<IWICBitmapDecoder> decoder;
     if (FAILED(factory->CreateDecoderFromFilename(
@@ -148,9 +148,13 @@ QImage decodeFloatFrame(IWICImagingFactory* factory, IWICBitmapSource* frame,
 }
 
 QImage decodeFrame(const QString& filePath, int index, const QSize& target) {
-    auto* factory = wic::factory();
+    // 调用级 COM 守卫(T6.1 复核修正):栈上配对,零 TLS/loader lock。
+    wic::ComCallGuard com;
+    if (!com.usable()) return {};
+    auto factoryPtr = wic::createFactory();
+    auto* factory   = factoryPtr.Get();
     if (!factory) return {};
-    auto decoder = createDecoder(filePath);
+    auto decoder = createDecoder(factory, filePath);
     if (!decoder) return {};
 
     UINT frameCount = 0;
@@ -271,7 +275,10 @@ bool WicImageSource::canHandle(const QByteArray& magic,
 }
 
 std::unique_ptr<IImageStream> WicImageSource::open(const QString& filePath) {
-    auto decoder = createDecoder(filePath);
+    wic::ComCallGuard com;
+    if (!com.usable()) return nullptr;
+    auto factory = wic::createFactory();
+    auto decoder = createDecoder(factory.Get(), filePath);
     if (!decoder) return nullptr;
 
     UINT frameCount = 0;
