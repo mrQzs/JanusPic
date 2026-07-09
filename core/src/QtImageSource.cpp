@@ -47,12 +47,26 @@ public:
     // 1/8..1/2 缩放(不分配全图);其余格式 Qt 内部解后缩,与默认实现
     // 语义等价但省一次中间拷贝。autoTransform 与 scaledSize 组合由 Qt
     // 处理朝向后尺寸。
+    // R1/T6.2(设计门二审采纳):三分支契约收口到实现内——setScaledSize
+    // 本身不保比例也不禁放大,此前靠「调用方传保比例 target」的自觉;
+    // 现按接口默认实现语义 bounding(空/不小于原图→等价 readFrame,
+    // 缩小→KeepAspectRatio)。读头尺寸不可得的个别格式维持直喂旧行为。
     QImage readFrameScaled(int /*index*/, const QSize& targetSize) override {
         if (targetSize.isEmpty()) return readFrame(0);
+        QSize bounded = targetSize;
+        if (m_size.isValid()) {
+            if (targetSize.width() >= m_size.width() &&
+                targetSize.height() >= m_size.height())
+                return readFrame(0);
+            bounded = m_size.scaled(targetSize, Qt::KeepAspectRatio)
+                          .boundedTo(m_size);
+            if (bounded.width() < 1) bounded.setWidth(1);
+            if (bounded.height() < 1) bounded.setHeight(1);
+        }
         QImageReader reader(m_filePath);
         reader.setAutoTransform(true);
         reader.setAllocationLimit(allocationLimitMb());
-        reader.setScaledSize(targetSize);
+        reader.setScaledSize(bounded);
         return reader.read();
     }
 

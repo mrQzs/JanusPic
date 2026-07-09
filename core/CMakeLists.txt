@@ -35,6 +35,10 @@ set(_sources
     src/SvgImageSource.h
     src/WicRuntime.cpp
     src/WicRuntime.h
+    src/WicImageSource.cpp
+    src/WicImageSource.h
+    src/FloatNormalize.cpp
+    src/FloatNormalize.h
     src/QuickSaver.cpp
     src/RecentFiles.cpp
     src/SafeSaver.cpp

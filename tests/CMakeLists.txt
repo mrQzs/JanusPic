@@ -195,6 +195,27 @@ target_link_libraries(tWicRuntime PRIVATE
     janus::janus-core janus::janus-base Qt6::Test windowscodecs ole32)
 add_test(NAME WicRuntime COMMAND tWicRuntime)
 
+# R1/T6.2:FloatNormalize 纯函数件(float 科研值域归一,WIC/TIFF 共享)。
+add_executable(tFloatNormalize FloatNormalizeTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/FloatNormalize.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/FloatNormalize.h)
+target_include_directories(tFloatNormalize PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tFloatNormalize PRIVATE
+    janus::janus-core janus::janus-base Qt6::Test)
+add_test(NAME FloatNormalize COMMAND tFloatNormalize)
+
+# R1/T6.2:WicImageSource 解码核心(直接实例化,绕 registry;样张运行期
+# 生成:QImage 落盘 + BC1 DDS 手拼)。
+add_executable(tWicImageSource WicImageSourceTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/WicImageSource.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/WicImageSource.h
+    ${CMAKE_SOURCE_DIR}/core/src/WicRuntime.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/FloatNormalize.cpp)
+target_include_directories(tWicImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tWicImageSource PRIVATE
+    janus::janus-core janus::janus-base Qt6::Test windowscodecs ole32)
+add_test(NAME WicImageSource COMMAND tWicImageSource)
+
 if(JANUS_HAS_OPENCV)
     # 编入 OpenCvImageSource.cpp(私有类,DLL 不导出):高位深 matToImage 用例
     # 需直接实例化该源(绕开 registry 里其他源对 TIFF 的抢先),样张经 cv::imwrite
@@ -1490,7 +1511,7 @@ if(JANUS_HAS_LIBRAW)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 
-set_tests_properties(WicRuntime PROPERTIES
+set_tests_properties(WicRuntime FloatNormalize WicImageSource PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 if(JANUS_HAS_OPENCV AND TEST OpenCvImageSource)   # 单配置 Debug 下未注册

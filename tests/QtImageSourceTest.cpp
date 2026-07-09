@@ -53,6 +53,40 @@ private slots:
         QCOMPARE(stream->readFrameScaled(0, QSize()).size(), QSize(1600, 1200));
     }
 
+    // R1/T6.2(设计门二审采纳):三分支契约收口进实现——此前 override
+    // 直喂 setScaledSize(不保比例不禁放大),靠调用方自觉传保比例 target。
+    void readFrameScaledKeepsAspectRatio() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("ar.png"));
+        {
+            QImage img(400, 200, QImage::Format_RGB32);
+            img.fill(Qt::darkMagenta);
+            QVERIFY(img.save(path, "PNG"));
+        }
+        core::QtImageSource src;
+        auto stream = src.open(path);
+        QVERIFY(stream != nullptr);
+        // 非保比例 target:400×200 → {100,100} 须出 100×50(直喂会变形成 100×100)
+        QCOMPARE(stream->readFrameScaled(0, QSize(100, 100)).size(), QSize(100, 50));
+    }
+
+    void readFrameScaledNeverUpscales() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("up.png"));
+        {
+            QImage img(400, 200, QImage::Format_RGB32);
+            img.fill(Qt::darkYellow);
+            QVERIFY(img.save(path, "PNG"));
+        }
+        core::QtImageSource src;
+        auto stream = src.open(path);
+        QVERIFY(stream != nullptr);
+        // 放大 target 等价 readFrame(原尺寸,不放大不多分配)
+        QCOMPARE(stream->readFrameScaled(0, QSize(800, 800)).size(), QSize(400, 200));
+    }
+
     // R1/T4.2:错后缀图按魔数认领(原 OpenCV 兜底职责,其禁用注册后由
     // 主源接住;QImageReader 内容探测自动识别真实格式)。
     void magicSniffHandlesWrongExtension() {
