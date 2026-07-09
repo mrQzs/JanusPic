@@ -28,6 +28,7 @@ private slots:
     void dockToggleClickCollapsesAndRestores();
     void dockToggleHidesInFullScreen();
     void dockToggleFollowsFontScale();
+    void dockToggleStartupHiddenSitsAtBottom();
 };
 
 void MainWindowDockTest::dockHasSizeSelectorSyncedToDefault() {
@@ -182,6 +183,35 @@ void MainWindowDockTest::dockToggleFollowsFontScale() {
     window.setFont(f);                       // FontChange → 手柄几何应跟随
     QTRY_VERIFY2_WITH_TIMEOUT(handle->width() > w1,
                               "字体变大后手柄应随字高长大", 3000);
+}
+
+// 启动即坞隐藏(上次收起后重启):构造期 central 几何未经布局,手柄先被摆到
+// 无效位置;show 后布局收敛(central Resize)须把手柄拉到 central 底缘,
+// 不能滞留窗口上部。
+void MainWindowDockTest::dockToggleStartupHiddenSitsAtBottom() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DockTgl5"));
+    cfg.set(QStringLiteral("ui/thumbStripVisible"), false);   // 启动即隐藏
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    auto* handle = window.findChild<QAbstractButton*>(QStringLiteral("dockToggle"));
+    QVERIFY(dock && handle);
+    QVERIFY(!dock->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(handle->isVisible(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(handle->property("collapsed").toBool(), 3000);
+    // central 已占满至状态栏上缘,手柄贴其底缘(窗口下部,而非上部)。
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        window.centralWidget()->geometry().bottom() > window.height() / 2,
+        "启动布局收敛后 central 应占据窗口下半", 3000);
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        qAbs(handle->geometry().bottom() + 1
+             - (window.centralWidget()->geometry().bottom() + 1)) <= 2,
+        "启动即隐藏时手柄应贴 central 底缘", 3000);
 }
 
 QTEST_MAIN(MainWindowDockTest)
