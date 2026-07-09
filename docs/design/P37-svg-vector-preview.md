@@ -17,6 +17,7 @@ JanusPic 目前经 `IImageSourceRegistry` 分发多种图像源(`QtImageSource`/
 - **不做 SVG 动画**(SMIL / CSS animation):只呈现静态首帧。
 - **不做无限矢量缩放画布**:输出是**固定分辨率光栅**预览;放大超出该分辨率会插值模糊(见风险 §6.3)。真正的按 zoom 实时重渲需改查看器/接口,列为后续独立增强。
 - **不支持外部网络资源 / `<foreignObject>` HTML / 脚本**:既是安全考量,也是 QtSvg 本身不支持。
+- **不渲染 SVG 内嵌位图(`data:` 图片)**:阶段 D 高3 采纳——内嵌 `data:` 位图会在 `load()` 期被 QtSvg 解码,绕过输出像素上限造成内存 DoS;净化只放行 `#` 内部片段引用,`data:`/外部引用一并剥离。矢量预览只呈现矢量内容;内嵌位图显示为空白(安全换保真的取舍,后续可加「限维解码」再放开)。
 - **不改动 `IImageSource`/`IImageStream` 接口**:复用现状,不引入按缩放级别重渲的矢量视图 hook。
 
 ## 2. 方案与取舍
@@ -142,10 +143,11 @@ API 说明:`setOptions(QtSvg::Options)` 与 `setAnimationEnabled(bool)` 均须�
 9. **svgz(gzip)**:zlib 压出的 svgz → 正确解码为非空图。
 10. **中文路径**:`临时/中文名.svg` 可打开(`QFile` 读取)。
 11. **`chooseRasterSize` 纯函数边界**:`0×0`(→fallback)、`1×1`、极端宽高比(如 10000×1)、正好等阈值。
-12. **【安全】外链本地图片不渲染(高1)**:SVG 内 `<image href="<临时目录里一张纯红 PNG>">` 覆盖全画布 → 渲染结果**不含红色**(净化剥离了外链,画布保持透明/背景)。绝对路径、相对路径、`file://`、`http://` 各一例。
-13. **【安全】内部/内联引用保留(高1 回归)**:`<use href="#id">`(内部片段)与 `<image href="data:image/png;base64,...">`(内联)**照常渲染**——净化不误伤合法内容。
-14. **【安全】svgz 解压炸弹被拒(高2)**:构造解压态 > `kMaxDecompressedBytes` 的小 svgz(高度可压缩的重复字节)→ `open` 返回 `nullptr` 且**不耗尽内存**(boundedGunzip 中途 abort)。
-15. **【安全】`sanitizeSvg` 纯函数**:输入含混合 href(外链/`#`/`data:`)→ 输出仅剥外链、保留 `#`/`data:`;非法 XML → 返回空。
+12. **【安全】外链本地图片不渲染(阶段D 高1)**:SVG 内 `<image href="<临时目录里一张纯红 PNG>">` 覆盖全画布 → 渲染结果**不含红色**(净化剥外链,画布透明)。
+    - **12b 超限拒绝不回退(阶段D 高1 关键)**:> `kMaxInputBytes` 的合法 SVG → `open` 返回空,且因 QtImageSource 已排除 svg 而**不回退**无护栏通道 → 仍为空。
+13. **【安全】内部片段引用保留(净化不误伤)**:`<use href="#id">`(内部片段)**照常渲染**(如复用红 rect → 中心红)。
+14. **【安全】svgz 解压炸弹被拒(阶段D 高2)**:构造解压态 > `kMaxDecompressedBytes` 的小 svgz(高度可压缩的重复字节)→ `open` 返回 `nullptr` 且**不耗尽内存**(boundedGunzip 中途 abort)。
+15. **【安全】`sanitizeSvg` 纯函数**:混合 href(外链/`#`/`data:`)→ 仅保留 `#`,剥离外链**与 `data:` 内嵌位图**(阶段D 高3);`<?xml-stylesheet href=...?>` PI **被剥离**(阶段D 高2);非法 XML → 返回空。
 16. **【安全】`boundedGunzip` 纯函数**:合法 gzip 明文往返一致;超限返回空;非 gzip 明文直通(原样返回)。
 17. **E2E(片 2)**:经 `IImageSourceRegistry::open()` 打开真实 svg/svgz → `readFrame(0)` 非空。
 
@@ -161,7 +163,14 @@ QtSvg 无 JS 引擎:`<script>` 不执行,`<foreignObject>` 的 HTML 被忽略,�
 ### 6.2 外部资源引用 / SSRF / 本地文件读取 —— **已缓解(阶段B 高1 采纳)**
 SVG 可经 `<image xlink:href>`、`<use href>`、外部 CSS/字体引用外部资源。阶段 B Codex 实测 Qt 6.10:`http://` 引用**不触发网络请求**、`file://` **不渲染**,但裸绝对/相对本地路径的 `<image href="D:/...png">` **会被读取并渲染**(信息披露;且可借大图绕过 SVG 侧尺寸/输入钳制)。
 
-**缓解(主防线,版本无关)**:`open()` 在 `load()` 前经 `sanitizeSvg` 用 `QXmlStreamReader/Writer` 剥离一切 `href`/`xlink:href` 中**非 `#`(内部片段)、非 `data:`(内联)** 的外部引用 —— 外部本地路径 / `http(s)` / `file://` 全部被丢弃,内部/内联合法引用保留。不依赖 QtSvg options 的版本行为。**验收由测试 §5.12/§5.13/§5.15 钉死**(外链本地图片不进画布、内部/内联不误伤)。额外收口:`setOptions({})` 不含 `AssumeTrustedSource`(不继承 `QT_SVG_DEFAULT_OPTIONS` 环境默认)。
+**缓解(主防线,版本无关)**:`open()` 在 `load()` 前经 `sanitizeSvg` 用 `QXmlStreamReader/Writer`:
+- 剥离 `href`/`xlink:href` 中**非 `#`(内部片段)** 的一切引用 —— 外部本地路径 / `http(s)` / `file://` **及 `data:` 内嵌位图**全部丢弃(阶段 D 高3:`data:` 位图 load 期解码绕过像素上限);
+- **丢弃全部 Processing Instruction**(阶段 D 高2:`<?xml-stylesheet href=...?>` 会被 QtSvg 读取外部 CSS 文件,含 UNC 网络访问);
+- 丢弃 DTD(实体膨胀面)。
+
+不依赖 QtSvg options 的版本行为。额外收口:`setOptions({})` 不含 `AssumeTrustedSource`。
+
+**回退闭环(阶段 D 高1,关键)**:护栏的「拒绝」必须是**终止**而非回退。`SvgImageSource` 因超限/净化/坏档返回 `nullptr` 后,registry 会继续尝试低优先级源;若 `QtImageSource`(经 qsvg imageformat 插件)认领 `svg/svgz`,便会用**原始文件无护栏重开**,架空全部护栏。故 `QtImageSource::supportedExtensions()` **显式排除 `svg`/`svgz`**,使 `SvgImageSource` 成为唯一权威处理者(`OpenCvImageSource` 扩展名/魔数均不含 SVG,无此问题)。**验收由测试钉死**:外链本地图片不进画布(§5.12)、内部片段不误伤(§5.13)、`data:`/PI 被剥(§5.15)、超限 SVG 拒绝后不回退(§5.12b)。
 
 ### 6.3 固定分辨率光栅(功能局限,非安全)
 输出是选定分辨率的光栅图,放大超出该分辨率会插值模糊 —— 与「矢量无限清晰」的直觉有落差。文档明确标注:这是**预览**,非矢量画布。
@@ -207,3 +216,16 @@ Codex(high effort,grounded 读文档+对照既有源)按五维给 8 条(高3 中
 | 低8 | 测试漏安全缝 | 补 §5.12–16 安全用例 |
 
 结论(Codex):方案主体可落地(回退契约匹配、priority 无歧义、gzip 可识别、worker 线程渲染 reentrant),安全边界经上述修订后合格。
+
+## 9. 阶段 D 片1 审实现采纳记录
+
+Codex(high effort,**直接读 Qt 6.10.1 QtSvg 源码 `C:/Qt/6.10.1/Src/qtsvg/...` 佐证**)审片1 代码,给高3 中0 低1,三审后高危全采纳并补回归用例:
+
+| 级别 | 问题 | 采纳修法 | 回归用例 |
+|---|---|---|---|
+| 高1 | 护栏拒绝(返回 null)后 registry 回退到 `QtImageSource`,经 qsvg 插件用原始文件无护栏重开,架空全部护栏 | `QtImageSource::supportedExtensions()` 排除 `svg`/`svgz`,令 SvgImageSource 成唯一权威处理者(OpenCv 不认领 SVG) | `rejectsOversizeInputNoFallback` |
+| 高2 | `<?xml-stylesheet href=...?>` PI 未净化,QtSvg 会读外部 CSS 文件(含 UNC 网络) | `sanitizeSvg` 丢弃全部 Processing Instruction | `sanitizePureFunction`(PI 段) |
+| 高3 | `data:` 内嵌位图在 `load()` 期被 QtSvg 解码,绕过 16MP 输出上限 → 内存 DoS | 净化只放行 `#` 内部片段,`data:` 一并剥离(内嵌位图不渲染,入非目标) | `sanitizePureFunction`、`stripsExternalImageReference` |
+| 低1 | `svgBoundedGunzip` 不处理多成员 gzip(只返回第一 member) | 接受(单成员为 svgz 实际形态;多成员拼接后非合法 SVG,isValid 兜底拒绝),提交答复 | — |
+
+Codex 同时**排除**了若干疑似向量(读源码确认非缺陷):`style`/`<style>` 中 `fill/stroke/filter/mask/marker` 的 `url(...)` 在 QtSvg 只按 `#id` paint server 解析;`<feImage>` unsupported;`@font-face src` SVG font URI 解析为空操作 —— 故 `sanitizeSvg` 只需覆盖 `href`/`xlink:href` + PI。

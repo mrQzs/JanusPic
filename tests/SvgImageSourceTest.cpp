@@ -101,6 +101,7 @@ private slots:
     void emptySvgFallsBackToSquare();
     void clampsOversizeSvg();
     void rejectsInvalidSvg();
+    void rejectsOversizeInputNoFallback();
     void rendersInternalContent();
     void stripsExternalImageReference();
     void keepsInlineAndFragmentReferences();
@@ -209,6 +210,20 @@ void SvgImageSourceTest::rejectsInvalidSvg() {
     QVERIFY(openViaRegistry(empty).isNull());
 }
 
+void SvgImageSourceTest::rejectsOversizeInputNoFallback() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    // 合法但超 kSvgMaxInputBytes 的 SVG(空白填充):SvgImageSource 原始文件门拒绝。
+    QByteArray big = QByteArrayLiteral(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">"
+        "<rect width=\"16\" height=\"16\"/>");
+    big.append(QByteArray(int(core::kSvgMaxInputBytes) + 1024, ' '));
+    big.append("</svg>");
+    const QString p = writeFile(dir, QStringLiteral("huge_input.svg"), big);
+    // 关键回归(高1):QtImageSource 已排除 svg,拒绝后不回退到无护栏 qsvg 通道 → 仍为空。
+    QVERIFY(openViaRegistry(p).isNull());
+}
+
 // ---- 安全:外链剥离(行为端到端)----
 
 void SvgImageSourceTest::rendersInternalContent() {
@@ -311,8 +326,16 @@ void SvgImageSourceTest::sanitizePureFunction() {
     QVERIFY(!out.isEmpty());
     QVERIFY(!out.contains("evil.example"));      // 外部 http 剥离
     QVERIFY(!out.contains("C:/secret"));         // 外部本地路径剥离
-    QVERIFY(out.contains("data:image/png"));     // 内联 data: 保留
+    QVERIFY(!out.contains("data:image/png"));    // 内嵌 data: 位图剥离(防 load 期解码 DoS)
     QVERIFY(out.contains("#frag"));              // 内部片段保留
+
+    // xml-stylesheet PI 必须被剥离(否则 QtSvg 读外部 CSS 文件)。
+    const QByteArray withPi = QByteArrayLiteral(
+        "<?xml-stylesheet type=\"text/css\" href=\"C:/evil.css\"?>"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>");
+    const QByteArray sanitizedPi = svgSanitize(withPi);
+    QVERIFY(!sanitizedPi.contains("xml-stylesheet"));
+    QVERIFY(!sanitizedPi.contains("evil.css"));
 
     // 坏 XML → 返回空(open 据此回退)。
     QVERIFY(svgSanitize(QByteArrayLiteral("<svg><unclosed>")).isEmpty());

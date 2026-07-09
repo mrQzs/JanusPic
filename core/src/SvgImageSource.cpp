@@ -105,11 +105,11 @@ QByteArray svgSanitize(const QByteArray& svgUtf8) {
                 const QString qn = attr.qualifiedName().toString();
                 if (qn == QLatin1String("href") || qn.endsWith(QLatin1String(":href"))) {
                     const QString v = attr.value().trimmed().toString();
-                    // 仅放行内部片段(#id)与内联 data: URI,丢弃一切外部引用。
-                    if (!v.startsWith(QLatin1Char('#')) &&
-                        !v.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
-                        continue;
-                    }
+                    // 仅放行内部片段引用(#id,如 <use href="#g">)。丢弃:
+                    //  - 外部路径/URL(本地文件读取 / SSRF);
+                    //  - data: 内嵌位图(load 期被 QtSvg 解码,绕过输出像素上限
+                    //    → 内存 DoS;矢量预览不渲染内嵌位图,见设计非目标)。
+                    if (!v.startsWith(QLatin1Char('#'))) continue;
                 }
                 writer.writeAttribute(qn, attr.value().toString());
             }
@@ -124,14 +124,12 @@ QByteArray svgSanitize(const QByteArray& svgUtf8) {
             else
                 writer.writeCharacters(reader.text().toString());
             break;
-        case QXmlStreamReader::ProcessingInstruction:
-            writer.writeProcessingInstruction(reader.processingInstructionTarget().toString(),
-                                              reader.processingInstructionData().toString());
-            break;
         case QXmlStreamReader::DTD:
             // 丢弃 DTD:去除自定义实体定义(实体膨胀/XXE 面),SVG 渲染不需要。
             break;
         default:
+            // ProcessingInstruction 一并丢弃:<?xml-stylesheet href="...">
+            //   会被 QtSvg 读取外部 CSS 文件(本地读取/UNC 网络访问),必须剥离。
             // StartDocument/EndDocument/Comment/EntityReference 等:丢弃。
             // 未解析实体引用(DTD 已丢)不回写,天然阻断实体膨胀。
             break;
