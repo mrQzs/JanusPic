@@ -3,6 +3,7 @@ set(_public_headers
     include/janus/base/Logger.h
     include/janus/base/ConfigStore.h
     include/janus/base/SingleInstanceGuard.h
+    include/janus/base/ThreadPoolTuning.h
 )
 
 set(_sources
@@ -10,6 +11,7 @@ set(_sources
     src/Logger.cpp
     src/ConfigStore.cpp
     src/SingleInstanceGuard.cpp
+    src/ThreadPoolTuning.cpp
 )
 
 janus_add_module(janus-base

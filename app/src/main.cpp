@@ -10,6 +10,7 @@
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/CrashHandler.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/Logger.h"
 #include "janus/base/SingleInstanceGuard.h"
 #include "janus/core/CoreContext.h"
@@ -29,6 +30,10 @@ int main(int argc, char** argv) {
     QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
     // 任务栏/Alt-Tab 图标:多尺寸 ICO(与 exe 资源图标同源,见 JanusPic.rc)
     app.setWindowIcon(QIcon(QStringLiteral(":/app/JanusPic.ico")));
+
+    // R1/T3.3:全局池上限 = 核数-1(≥2)——扫描/相似排序两条重路径共用
+    // 全局池,不设限会占满全核挤压 UI 线程。
+    janus::base::capGlobalThreadPool();
 
     janus::base::ConfigStore config(QStringLiteral("JanusPic"),
                                     QStringLiteral("JanusPic"));
