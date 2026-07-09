@@ -57,7 +57,7 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
         if (cls == DecodeClass::Current &&
             navGen != m_navGeneration.load(std::memory_order_relaxed)) {
             m_stats.skipped.fetch_add(1, std::memory_order_relaxed);
-            QMetaObject::invokeMethod(this, [this, p]() { onFrameSkipped(p); },
+            QMetaObject::invokeMethod(this, [this, p, navGen]() { onFrameSkipped(p, navGen); },
                                       Qt::QueuedConnection);
             return;
         }
@@ -77,11 +77,14 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
     }, cls == DecodeClass::Current ? 1 : 0);   // Current 插队(QThreadPool priority)
 }
 
-// R1/T3.2:软取消回投——清飞行标记;若该路径此刻恰是当前图(skip 在途时
-// 用户切回,同路径新 open 已被去重拒绝),立即补提 Current,堵死「无人解码」
-// 死等(设计门二轮竞态项)。
-void DocumentSession::onFrameSkipped(const QString& path) {
-    m_inFlight.remove(path);
+// R1/T3.2:软取消回投——按 navGen 匹配才清飞行标记(Codex 复核中级项:
+// 无条件 remove 会误删「invalidate 后同路径重开」的新一代条目并重复补提,
+// 造成双解码双 opened);匹配后若该路径恰是当前图(skip 在途时用户切回,
+// 同路径新 open 已被去重拒绝),立即补提 Current,堵死「无人解码」死等。
+void DocumentSession::onFrameSkipped(const QString& path, quint64 navGen) {
+    const auto it = m_inFlight.constFind(path);
+    if (it == m_inFlight.constEnd() || it->navGen != navGen) return;   // 陈旧回投:丢弃
+    m_inFlight.erase(it);
     if (path == m_currentPath && !m_cache.contains(path))
         requestDecode(path, DecodeClass::Current);
 }

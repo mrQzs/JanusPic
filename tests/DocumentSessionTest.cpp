@@ -89,7 +89,33 @@ private slots:
     void currentDecodePreemptsPrefetchQueue();     // R1/T3.2:优先级插队
     void burstOpensSkipStaleDecodes();             // R1/T3.2:软取消收敛
     void skipInFlightThenReopenRecovers();         // R1/T3.2:skip 补提竞态钉
+    void staleSkipDoesNotEvictNewInFlight();       // R1/T3.2 复核:skip 回投 token 校验
 };
+
+// R1/T3.2 Codex 复核(中):旧代 skip 回投若无条件 remove(path),会误删
+// invalidate 后重开的同路径新一代 in-flight 条目并重复补提——同路径双解码
+// 双 opened。序列:open(P)旧代排队→open(Q)使其过期→invalidate(P)清旧
+// 条目→open(P)建新条目→旧 P 开跑 skip 回投:必须按 navGen 匹配才清理。
+void DocumentSessionTest::staleSkipDoesNotEvictNewInFlight() {
+    SlowStubRegistry reg(60);
+    core::DocumentSession s(&reg, nullptr, nullptr);
+    s.setDecodeThreads(1);
+
+    s.prefetch({QStringLiteral("stub://hold")});    // 占住唯一线程
+    QVERIFY(s.open(QStringLiteral("stub://P")));    // 旧代 Current,排队
+    QVERIFY(s.open(QStringLiteral("stub://Q")));    // P 过期
+    s.invalidate(QStringLiteral("stub://P"));       // 清旧 in-flight[P]
+    QVERIFY(s.open(QStringLiteral("stub://P")));    // 新一代 in-flight[P]
+
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 8000);
+    QCOMPARE(s.currentPath(), QStringLiteral("stub://P"));
+    // 泵空尾部任务后精确对账:实际解码仅 hold+新P(旧P/Q 均 skip);
+    // 误删+重复补提会多解一次(decodeStarted==3)且再发一次 opened。
+    QTest::qWait(300);
+    const auto st = s.statsForTest();
+    QCOMPARE(st.decodeStarted, qint64(2));
+    QCOMPARE(st.skipped, qint64(2));
+}
 
 // R1/T3.2:单线程池下,排队中的 Current 必须插到排队中的 Prefetch 之前
 // (QThreadPool priority)。红:FIFO 无优先级时 p3 要等 p2 解完才开跑。

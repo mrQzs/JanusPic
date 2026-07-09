@@ -72,7 +72,7 @@ private:
 
     void   requestDecode(const QString& path, DecodeClass cls); // 缓存/在飞去重后提交 worker
     void   onFrameReady(const QString& path, const QImage& img, int generation); // GUI 线程
-    void   onFrameSkipped(const QString& path);                 // GUI 线程:软取消回投
+    void   onFrameSkipped(const QString& path, quint64 navGen); // GUI 线程:软取消回投(按代匹配)
     QImage decode(const QString& path) const;                   // worker 安全
 
     IImageSourceRegistry*        m_registry = nullptr;
