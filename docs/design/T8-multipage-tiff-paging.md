@@ -4,6 +4,19 @@
 > `docs/技术审核报告-轻量化与Windows原生化评估-2026-07-09.md`(「正确性缺口:
 > 多页 TIFF 能力在 core 已有但 UI 不可达」;P2 第 4 条「纯接线」)。
 > 流程:本文过 Codex 设计门(2gate 阶段 B)后分片 TDD 实施,每片过实现门。
+> **修订记录**:v2(2026-07-10)——设计门一审 3 条(2高1中)全采纳:
+> ①(高)同 path 异页的陈旧回投覆盖终态——现 onFrameReady 只校验文件
+> 代际与 `path == m_currentPath`(`DocumentSession.cpp:168/200`),同文件
+> 异页 path 相同,晚到的旧页结果会通过并发布 opened → 回投显式携带
+> frameKey+navGen,翻页自增导航代际,不匹配「只入缓存不发布」(§2.1,
+> §5 必跑用例:连发 setCurrentPage(1)/(0) 终态一致);②(高)cache-hit
+> 路径丢 pageCount——prefetch→open / close→reopen 同步命中不经 worker
+> (`DocumentSession.cpp:226`),m_pageCount 停默认 1,翻页 UI 不可达 →
+> FrameEntry 追加 pageCount 字段随缓存恢复(§2.2,§5 用例:prefetch→open
+> 后 pageCount==2 且零解码);③(中)setCurrentPage 受理即返的 pending
+> 契约钉死:cache miss 翻页发 kDocumentLoading(payload 追加 page)复用
+> 既有动作禁用链,**currentPage 成功才提交**(pending 期状态栏/currentImage
+> 同步为旧页,opened 原子切新页;页失败发 error 停留旧页)(§2.1)。
 
 ## 1. 背景与目标
 
@@ -67,6 +80,20 @@ virtual void setCurrentPage(int page) = 0;   // 钳 [0, pageCount);受理即返
   导航代际软取消、降采样 hint 全沿用),完成发 `kDocumentOpened`
   (payload:path + **page + pageCount 追加字段**,既有消费方忽略未知
   字段零损)。
+- **翻页状态契约**(设计门中1钉死,防实现自猜):
+  - **currentPage 成功才提交**:pending 期 `currentPage()`/`currentImage()`
+    仍一致地报旧页,opened 回投时二者原子切新页——不存在「页号已到新页、
+    像素还是旧页」窗口;页解码失败发 `kDocumentError`(payload 加 page),
+    停留旧页,现态不动。
+  - **cache miss 翻页发 `kDocumentLoading`**(payload:path + page):
+    复用 MainWindow 既有 loading 处理(清 undo 基态、禁用保存/打印/删除
+    等动作,`MainWindow.cpp:3389/3416`)——pending 期对旧页的编辑/保存
+    入口自动关闭;cache hit 翻页同步发 opened,无 pending 窗口。
+  - **翻页自增导航代际**(`m_navGeneration`,翻页语义上就是导航动作):
+    在飞旧页 Current 任务软取消;**回投携带 frameKey+navGen 校验**——
+    不匹配的迟到结果**只入缓存不发布**(设计门高1:同文件异页 path
+    相同,原「path==m_currentPath」校验放行旧页覆盖终态)。连发
+    setCurrentPage(1)/(0) 的终态 = 最后请求页,为 §5 必跑用例。
 - 页数来源:`DecodeResult` 追加 `int pageCount = 1`(worker 在 stream 上
   顺手取 `frameCount()`,零额外 I/O),`onFrameReady` 落入 `m_pageCount`。
   会话不持流(现架构 decode 即开即弃,不改)。
@@ -91,6 +118,12 @@ static QString frameKey(const QString& path, int page) {
 - `\n` 在 Windows 路径中非法,天然无碰撞;页 0 保持裸 path ⇒ prefetch
   (永远页 0)、既有测试、负缓存、命中复核、mtime 双取等**全部既有语义位
   零改动**,只有翻页新路径产生复合 key。
+- **`FrameEntry` 追加 `int pageCount = 1`**(设计门高2):cache-hit 路径
+  (prefetch→open、close→reopen 同步命中,`DocumentSession.cpp:226` 不经
+  worker)从条目恢复 `m_pageCount`,否则多页文档命中缓存后翻页 UI 恒禁用
+  ——主功能不可达。worker 侧 put 时随 DecodeResult.pageCount 写入;
+  随 LRU 淘汰/removeByPrefix/invalidate 自动一致(条目级元数据先例:
+  fullSize/downscaled,R1/T4.3 同规)。
 - `FrameCache` 追加 `removeByPrefix(const QString& pathPrefix)`(QCache::keys
   锁内遍历,移除裸 path 与其所有 `path+"\n#page:"` 前缀条目);
   `invalidate(path)` 与文件重写检测改调它——文件级失效清全页。
@@ -151,7 +184,14 @@ static QString frameKey(const QString& path, int page) {
   (stats.cacheHit 增、decodeStarted 不增);④setCurrentPage 越界钳制;
   ⑤invalidate 后两页均重解码(removeByPrefix 生效);⑥单页文档
   setCurrentPage(1) 拒绝无事件;⑦降采样 hint 下翻页帧 downscaled 真值
-  正确、decodeCurrentFullSync 取当前页全尺寸(像素锚点)。
+  正确、decodeCurrentFullSync 取当前页全尺寸(像素锚点);
+  ⑧**连发 setCurrentPage(1) 后立即 setCurrentPage(0)**:终态 currentPage==0
+  且 currentImage 为页 0 像素锚点,晚到页 1 结果不发布(必跑,设计门高1;
+  压测 ×10 防弱等待偶合绿);⑨**prefetch→open 命中缓存后 pageCount==2**
+  且零解码、close→reopen 同 truth(设计门高2);⑩pending 契约:cache miss
+  翻页先收 loading(payload 含 page)、期间 currentPage()/currentImage()
+  仍报旧页,opened 后原子切换;页解码失败(fixture 页 1 截断)收 error
+  停留旧页。
 - **T8.2(tMainWindowSession 扩展 + E2E)**:①单页图两命令禁用、状态栏
   段隐藏;②双页 TIFF 开图→「下一页」启用→触发→状态栏「2/2」→「下一页」
   禁用「上一页」启用;③翻页后编辑插件中间态清理(复用既有 opened 清理
@@ -167,7 +207,9 @@ static QString frameKey(const QString& path, int page) {
 |---|---|---|
 | 尾插虚函数 ABI:旧插件二进制装新 host | 中 | manifest ABI 版本 bump 拒载(R1 §6.2 既有机制);仓内插件全源码同仓重编 |
 | 改导出头后陈旧测试 exe 栈越界伪 flaky | 中 | 全量重建后跑测(记忆 stale-exe-abi-after-header-change) |
-| 快速连翻的在飞竞态(页 A 未落、又翻页 B) | 中 | in-flight key 带页;导航代际软取消沿用(翻页视作导航动作自增代际,旧页结果按代丢弃);用例 ①连发 setCurrentPage(1)/(0) 终态一致 |
+| 快速连翻的在飞竞态(页 A 未落、又翻页 B) | 高→已机制化 | 开跑前软取消 + **回投侧 frameKey+navGen 双校验**(同 path 异页仅 path 校验必漏,设计门高1),不匹配只入缓存不发布;§5 用例⑧必跑 ×10 |
+| cache-hit 路径 pageCount 失真(prefetch→open/重开) | 高→已机制化 | FrameEntry 带 pageCount 随缓存恢复(设计门高2);§5 用例⑨ |
+| 翻页 pending 窗口对旧页误操作 | 中→已机制化 | cache miss 翻页发 loading 复用既有动作禁用链;currentPage 成功才提交(设计门中1);§5 用例⑩ |
 | invalidate 清不净复合 key(前缀误匹配) | 低 | `\n` 分隔符路径非法字符 + removeByPrefix 单测(相似路径 `a.tif` vs `a.tiff` 不互清) |
 | 巨型多页 TIFF(千页)状态栏/命令抖动 | 低 | 页数只读展示;setCurrentPage 钳制;无页枚举 UI(非目标) |
 | 翻页丢编辑未提示 | 低 | 沿用切图既有确认语义,不新增分支;用例 ③锁行为 |
