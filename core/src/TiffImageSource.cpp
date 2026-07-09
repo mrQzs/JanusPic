@@ -4,6 +4,7 @@
 
 #include <tiffio.h>
 
+#include <QColorSpace>
 #include <QFileInfo>
 #include <QImage>
 
@@ -396,6 +397,21 @@ QImage rasterToImage(const std::vector<uint32_t>& raster, uint32_t width, uint32
     return image;
 }
 
+// T7.2:ICC tag 如实提取到帧元数据(转换单点在 DocumentSession worker,
+// 设计 T7 §2.2:源只负责提取)。长度钳 16MB 防畸形声明拉大分配;解析
+// 失败(CMYK/畸形 profile)不设,维持现状语义。
+void applyIccProfile(TIFF* tiff, QImage& img) {
+    uint32_t len = 0;
+    void* data = nullptr;
+    if (!TIFFGetField(tiff, TIFFTAG_ICCPROFILE, &len, &data) || !data || len == 0)
+        return;
+    constexpr uint32_t kMaxIccBytes = 16u * 1024 * 1024;
+    if (len > kMaxIccBytes) return;
+    const QColorSpace cs = QColorSpace::fromIccProfile(
+        QByteArray(static_cast<const char*>(data), int(len)));
+    if (cs.isValid()) img.setColorSpace(cs);
+}
+
 QImage TiffImageStream::decodeFrame(const QString& filePath, int index) {
     if (index < 0) return {};
     TiffHandle tiff = openTiff(filePath);
@@ -403,10 +419,15 @@ QImage TiffImageStream::decodeFrame(const QString& filePath, int index) {
     if (!TIFFSetDirectory(tiff.get(), static_cast<tdir_t>(index))) return {};
 
     // 16-bit 直读:命中出 RGBA64/Grayscale16(自带尺寸守卫),未命中回退降 8。
-    if (QImage deep = tryDecodeDeep(tiff.get()); !deep.isNull()) return deep;
+    if (QImage deep = tryDecodeDeep(tiff.get()); !deep.isNull()) {
+        applyIccProfile(tiff.get(), deep);   // T7.2(灰度帧由 worker 白名单跳过归一)
+        return deep;
+    }
 
     // T6.4:32F float 直读(科研值域归一,自带尺寸守卫)——此前 32F 落
     // 降 8 路径被 TIFFReadRGBAImage 拒(32-bit 样本)成空帧错误态。
+    // T7:32F 分支**不提取 ICC**(FloatNormalize 值域拉伸无色彩管理语义,
+    // 设计 §1 G3 豁免锁定)。
     if (QImage f = tryDecodeFloat(tiff.get()); !f.isNull()) return f;
 
     uint32_t width = 0;
@@ -420,7 +441,9 @@ QImage TiffImageStream::decodeFrame(const QString& filePath, int index) {
     if (!TIFFReadRGBAImageOriented(tiff.get(), width, height, raster.data(), ORIENTATION_TOPLEFT, 0)) {
         return {};
     }
-    return rasterToImage(raster, width, height);
+    QImage img = rasterToImage(raster, width, height);
+    if (!img.isNull()) applyIccProfile(tiff.get(), img);   // T7.2
+    return img;
 }
 
 }  // namespace

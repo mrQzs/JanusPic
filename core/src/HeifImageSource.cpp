@@ -3,6 +3,7 @@
 #include <libheif/heif.h>
 #include <libheif/heif_items.h>
 
+#include <QColorSpace>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -68,6 +69,41 @@ bool hasHeifMagic(const QByteArray& magic) {
 // bpp∈(8,16):libheif 输出值域为 0..(2^bpp-1) 存于 16bit 槽,乘法映射
 // 扩到满量程(v*65535/maxIn,10/12bit HDR HEIC 无样张,扩位语义留人工
 // ——先例 RAW A6);bpp==16(无压缩 HEIF)已满量程,恒等映射直拷。
+// T7.2:色彩 profile 如实提取到帧元数据(转换单点在 DocumentSession
+// worker,设计 T7 §2.2)。ICC 型(prof/rICC)经 fromIccProfile 解析,
+// 长度钳 16MB;nclx 白名单仅 Display-P3(sRGB 不设——本就是默认消费
+// 语义);HDR(BT.2020/PQ/HLG)与未识别组合不设不转(设计 §1 非目标,
+// 无 tone-map 的强转错得更离谱)。失败一律静默(维持现状)。
+void applyHeifColorProfile(heif_image_handle* handle, QImage& img) {
+    const heif_color_profile_type type =
+        heif_image_handle_get_color_profile_type(handle);
+    if (type == heif_color_profile_type_prof ||
+        type == heif_color_profile_type_rICC) {
+        const size_t len = heif_image_handle_get_raw_color_profile_size(handle);
+        constexpr size_t kMaxIccBytes = 16u * 1024 * 1024;
+        if (len == 0 || len > kMaxIccBytes) return;
+        QByteArray buf(int(len), Qt::Uninitialized);
+        if (heif_image_handle_get_raw_color_profile(handle, buf.data()).code !=
+            heif_error_Ok)
+            return;
+        const QColorSpace cs = QColorSpace::fromIccProfile(buf);
+        if (cs.isValid()) img.setColorSpace(cs);
+        return;
+    }
+    if (type == heif_color_profile_type_nclx) {
+        heif_color_profile_nclx* nclx = nullptr;
+        if (heif_image_handle_get_nclx_color_profile(handle, &nclx).code !=
+                heif_error_Ok ||
+            !nclx)
+            return;
+        if (nclx->color_primaries == heif_color_primaries_SMPTE_EG_432_1 &&
+            nclx->transfer_characteristics ==
+                heif_transfer_characteristic_IEC_61966_2_1)
+            img.setColorSpace(QColorSpace(QColorSpace::DisplayP3));
+        heif_nclx_color_profile_free(nclx);
+    }
+}
+
 QImage decodePrimary(heif_image_handle* handle) {
     // R1/T4.2:大分配点(heif_decode_image)之前按容器声明尺寸拦超限——
     // 纯函数边界由 tHeifImageSource::pixelLimitBoundary 钉死。
@@ -112,6 +148,7 @@ QImage decodePrimary(heif_image_handle* handle) {
                 for (int x = 0; x < w; ++x) dst[size_t(x) * 4 + 3] = 65535;
             }
         }
+        applyHeifColorProfile(handle, out);   // T7.2
         return out;
     }
 
@@ -119,8 +156,10 @@ QImage decodePrimary(heif_image_handle* handle) {
     if (out.isNull()) return {};
     for (int y = 0; y < h; ++y)
         std::memcpy(out.scanLine(y), src + size_t(y) * stride, size_t(w) * 4);
-    return out.convertToFormat(hasAlpha ? QImage::Format_ARGB32
-                                        : QImage::Format_RGB32);
+    QImage converted = out.convertToFormat(hasAlpha ? QImage::Format_ARGB32
+                                                    : QImage::Format_RGB32);
+    applyHeifColorProfile(handle, converted);   // T7.2
+    return converted;
 }
 
 // 流:open 时仅解析容器(轻),readFrame 才解码;文件字节须存活到解码完

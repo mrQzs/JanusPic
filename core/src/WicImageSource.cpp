@@ -3,6 +3,7 @@
 #include "FloatNormalize.h"
 #include "WicRuntime.h"
 
+#include <QColorSpace>
 #include <QFileInfo>
 #include <QImage>
 
@@ -149,6 +150,37 @@ QImage decodeFloatFrame(IWICImagingFactory* factory, IWICBitmapSource* frame,
     return out;
 }
 
+// T7.2:首个 Profile 型 ColorContext 如实提取到帧元数据(转换单点在
+// DocumentSession worker,设计 T7 §2.2)。长度钳 16MB;非 Profile 型
+// (Exif 色域枚举)/多 context 深查不做——WIC 兜底流量低(JXR/DDS/
+// 损坏档),尽力提取,失败一律静默。
+void applyWicColorContext(IWICImagingFactory* factory,
+                          IWICBitmapFrameDecode* frame, QImage& img) {
+    UINT count = 0;
+    if (FAILED(frame->GetColorContexts(0, nullptr, &count)) || count == 0)
+        return;
+    ComPtr<IWICColorContext> ctx;
+    if (FAILED(factory->CreateColorContext(&ctx))) return;
+    IWICColorContext* ctxArr[1] = {ctx.Get()};
+    UINT got = 0;
+    if (FAILED(frame->GetColorContexts(1, ctxArr, &got)) || got == 0) return;
+    WICColorContextType type{};
+    if (FAILED(ctx->GetType(&type)) || type != WICColorContextProfile) return;
+    UINT len = 0;
+    constexpr UINT kMaxIccBytes = 16u * 1024 * 1024;
+    if (FAILED(ctx->GetProfileBytes(0, nullptr, &len)) || len == 0 ||
+        len > kMaxIccBytes)
+        return;
+    QByteArray buf(int(len), Qt::Uninitialized);
+    UINT written = 0;
+    if (FAILED(ctx->GetProfileBytes(len, reinterpret_cast<BYTE*>(buf.data()),
+                                    &written)) ||
+        written == 0)
+        return;
+    const QColorSpace cs = QColorSpace::fromIccProfile(buf);
+    if (cs.isValid()) img.setColorSpace(cs);
+}
+
 QImage decodeFrame(const QString& filePath, int index, const QSize& target) {
     // 调用级 COM 守卫(T6.1 复核修正):栈上配对,零 TLS/loader lock。
     wic::ComCallGuard com;
@@ -212,6 +244,7 @@ QImage decodeFrame(const QString& filePath, int index, const QSize& target) {
     if (FAILED(conv->CopyPixels(nullptr, UINT(out.bytesPerLine()),
                                 UINT(out.sizeInBytes()), out.bits())))
         return {};
+    applyWicColorContext(factory, frame.Get(), out);   // T7.2(float 路径豁免)
     return out;
 }
 

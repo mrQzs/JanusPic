@@ -1,4 +1,5 @@
 #include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -6,6 +7,7 @@
 #include <tiffio.h>
 
 #include <QtTest>
+#include <QColorSpace>
 #include <QCoreApplication>
 #include <QDir>
 #include <QImage>
@@ -194,6 +196,9 @@ private slots:
     void sixteenBitLzwCompressedDecodesDeep();
     void sixteenBitBigEndianDecodesDeep();
     void sixteenBitSingleRowStripsDecodeDeep();
+    // T7.2:ICC tag 提取(文件锚)+ registry 全链归一(设计 T7 §5)
+    void extractsIccProfileToFrame();
+    void iccTiffNormalizesEndToEnd();
 
 private:
     QImage openSingleFrame(const QString& path, int frame = 0) {
@@ -207,6 +212,61 @@ private:
     }
     int m_cfgSeq = 0;
 };
+
+namespace {
+// T7.2:带 ICC tag 的单页 RGB 样张(profile 字节自 QColorSpace 生成,
+// 与产品同一解析通道,零外部资产)。
+QString makeIccTiff(const QDir& dir, const QString& name, const QColorSpace& cs) {
+    const QString path = dir.absoluteFilePath(name);
+    TIFF* tiff = TIFFOpenW(reinterpret_cast<const wchar_t*>(path.utf16()), "w");
+    Q_ASSERT(tiff);
+    const QByteArray icc = cs.iccProfile();
+    Q_ASSERT(!icc.isEmpty());
+    TIFFSetField(tiff, TIFFTAG_ICCPROFILE, uint32_t(icc.size()), icc.constData());
+    writeTiffDirectory(tiff, 32, 24, {200, 80, 30});
+    TIFFClose(tiff);
+    return path;
+}
+}  // namespace
+
+// T7.2:整数路径 ICC tag 如实提取到帧元数据(转换不在源侧——单点在
+// DocumentSession worker);32F 分支不提取(代码路径无调用,科研值域
+// 豁免,设计 §1 G3)。
+void TiffImageSourceTest::extractsIccProfileToFrame() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString path = makeIccTiff(QDir(tmp.path()), QStringLiteral("icc.tif"),
+                                     QColorSpace(QColorSpace::AdobeRgb));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("TiffIcc"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto stream = ctx.imageSources()->open(path);
+    QVERIFY(stream);
+    const QImage frame = stream->readFrame(0);
+    QVERIFY(!frame.isNull());
+    QVERIFY(frame.colorSpace().isValid());
+    QCOMPARE(frame.colorSpace(), QColorSpace(QColorSpace::AdobeRgb));
+    QCOMPARE(pixelColor(frame), QColor(200, 80, 30, 255));   // 源侧不转换
+}
+
+// T7:registry 全链(TIFF 文件锚,PNG writer 不嵌 ICC 时的稳定 E2E)——
+// AdobeRGB TIFF 开图后缓存真值已归一 sRGB 且像素与独立参照一致。
+void TiffImageSourceTest::iccTiffNormalizesEndToEnd() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString path = makeIccTiff(QDir(tmp.path()), QStringLiteral("icc-e2e.tif"),
+                                     QColorSpace(QColorSpace::AdobeRgb));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("TiffIccE2E"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+    QVERIFY(doc->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().colorSpace(), QColorSpace(QColorSpace::SRgb));
+    QImage ref(8, 8, QImage::Format_RGB32);
+    ref.fill(QColor(200, 80, 30));
+    ref.setColorSpace(QColorSpace(QColorSpace::AdobeRgb));
+    ref.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
+    QCOMPARE(doc->currentImage().pixel(3, 3), ref.pixel(3, 3));
+}
 
 void TiffImageSourceTest::registersTiffSource() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("TiffSource"));
