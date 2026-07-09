@@ -216,6 +216,16 @@ target_link_libraries(tWicImageSource PRIVATE
     janus::janus-core janus::janus-base Qt6::Test windowscodecs ole32)
 add_test(NAME WicImageSource COMMAND tWicImageSource)
 
+# R1/T6.3:注册接线 E2E(经 CoreContext 内建 registry 走回退链;JXR 由
+# WIC encoder 运行期生成——编入 WicRuntime.cpp 仅为编码 helper,被测
+# 解码路径走 janus-core.dll 内注册的源)。
+add_executable(tWicRegistryE2E WicRegistryE2ETest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/WicRuntime.cpp)
+target_include_directories(tWicRegistryE2E PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tWicRegistryE2E PRIVATE
+    janus::janus-core janus::janus-base Qt6::Test windowscodecs ole32)
+add_test(NAME WicRegistryE2E COMMAND tWicRegistryE2E)
+
 if(JANUS_HAS_OPENCV)
     # 编入 OpenCvImageSource.cpp(私有类,DLL 不导出):高位深 matToImage 用例
     # 需直接实例化该源(绕开 registry 里其他源对 TIFF 的抢先),样张经 cv::imwrite
@@ -1511,7 +1521,7 @@ if(JANUS_HAS_LIBRAW)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 
-set_tests_properties(WicRuntime FloatNormalize WicImageSource PROPERTIES
+set_tests_properties(WicRuntime FloatNormalize WicImageSource WicRegistryE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 if(JANUS_HAS_OPENCV AND TEST OpenCvImageSource)   # 单配置 Debug 下未注册
