@@ -226,6 +226,15 @@ target_link_libraries(tWicRegistryE2E PRIVATE
     janus::janus-core janus::janus-base Qt6::Test windowscodecs ole32)
 add_test(NAME WicRegistryE2E COMMAND tWicRegistryE2E)
 
+# R1/T6.4:TiffImageSource 32F float 直读 E2E(经 registry;fixture 预生成
+# 入库 tests/fixtures/float-tiff/,断言真值由生成器侧计算硬编码)。
+if(JANUS_HAS_TIFF)
+    add_executable(tTiffFloatE2E TiffFloatE2ETest.cpp)
+    target_link_libraries(tTiffFloatE2E PRIVATE
+        janus::janus-core janus::janus-base Qt6::Test)
+    add_test(NAME TiffFloatE2E COMMAND tTiffFloatE2E)
+endif()
+
 if(JANUS_HAS_OPENCV)
     # 编入 OpenCvImageSource.cpp(私有类,DLL 不导出):高位深 matToImage 用例
     # 需直接实例化该源(绕开 registry 里其他源对 TIFF 的抢先),样张经 cv::imwrite
@@ -1523,6 +1532,11 @@ endif()
 
 set_tests_properties(WicRuntime FloatNormalize WicImageSource WicRegistryE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+if(JANUS_HAS_TIFF)
+    set_tests_properties(TiffFloatE2E PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+endif()
 
 if(JANUS_HAS_OPENCV AND TEST OpenCvImageSource)   # 单配置 Debug 下未注册
     set_tests_properties(OpenCvImageSource PROPERTIES

@@ -1,5 +1,7 @@
 #include "TiffImageSource.h"
 
+#include "FloatNormalize.h"
+
 #include <tiffio.h>
 
 #include <QFileInfo>
@@ -210,6 +212,161 @@ QImage tryDecodeDeep(TIFF* tiff) {
     return ok ? img : QImage();
 }
 
+// ---- T6.4:32F float 直读(设计 T6 §2.4)----
+// 布局白名单(bits=32 × IEEEFP × contig × TopLeft × gray1/RGB3/4)命中
+// 出归一 8bit 帧;未命中回退既有降 8 路径(对 32F 同样无能 → 空帧错误
+// 态,与现状一致不劣化)。两遍 strip/tile 读:第一遍仅统计(颜色样本,
+// alpha 不参与),第二遍映射写入——中间缓冲仅块大小,免全图 float 驻留。
+
+struct FloatLayout {
+    uint32_t width  = 0;
+    uint32_t height = 0;
+    uint16_t spp    = 0;
+    bool     gray   = false;
+};
+
+bool matchesFloatLayout(TIFF* tiff, FloatLayout& layout) {
+    if (!readDimensions(tiff, layout.width, layout.height)) return false;
+
+    uint16_t bits = 0, sampleFormat = SAMPLEFORMAT_UINT, planar = PLANARCONFIG_CONTIG;
+    uint16_t orientation = ORIENTATION_TOPLEFT, spp = 0, photometric = 0;
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_BITSPERSAMPLE, &bits);
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_SAMPLEFORMAT, &sampleFormat);
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_PLANARCONFIG, &planar);
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_ORIENTATION, &orientation);
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_SAMPLESPERPIXEL, &spp);
+    if (TIFFGetField(tiff, TIFFTAG_PHOTOMETRIC, &photometric) != 1) return false;
+
+    if (bits != 32 || sampleFormat != SAMPLEFORMAT_IEEEFP) return false;
+    if (planar != PLANARCONFIG_CONTIG) return false;
+    if (orientation != ORIENTATION_TOPLEFT) return false;
+
+    if (photometric == PHOTOMETRIC_MINISBLACK && spp == 1) {
+        layout.gray = true;
+    } else if (photometric == PHOTOMETRIC_RGB && (spp == 3 || spp == 4)) {
+        if (spp == 4) {
+            // 预乘 alpha 的 float 归一语义(un-premul 时机)复杂且无真实
+            // 需求先例:不进白名单,走回退(与 planar 同待遇)。
+            uint16_t  count  = 0;
+            uint16_t* extras = nullptr;
+            if (TIFFGetField(tiff, TIFFTAG_EXTRASAMPLES, &count, &extras) == 1 &&
+                count >= 1 && extras && extras[0] == EXTRASAMPLE_ASSOCALPHA) {
+                return false;
+            }
+        }
+    } else {
+        return false;
+    }
+    layout.spp = spp;
+    return true;
+}
+
+// 行遍历器:fn(rowPtr, y, xStart, count)——count 已按边缘裁剪,tile 的
+// padding 区不外流(否则污染 min/max 统计)。
+template <typename RowFn>
+bool forEachFloatRowStrips(TIFF* tiff, const FloatLayout& layout, RowFn fn) {
+    uint32_t rowsPerStrip = 0;
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
+    if (rowsPerStrip == 0) return false;
+    const tmsize_t stripSize = TIFFStripSize(tiff);
+    if (stripSize <= 0) return false;
+    std::vector<uint8_t> buf(static_cast<size_t>(stripSize));
+    const size_t rowBytes = size_t(layout.width) * layout.spp * 4;
+    const uint32_t stripCount = TIFFNumberOfStrips(tiff);
+    for (uint32_t strip = 0; strip < stripCount; ++strip) {
+        const uint32_t yStart = strip * rowsPerStrip;
+        if (yStart >= layout.height) break;
+        const tmsize_t got = TIFFReadEncodedStrip(tiff, strip, buf.data(), stripSize);
+        if (got < 0) return false;
+        const uint32_t rows = std::min(rowsPerStrip, layout.height - yStart);
+        if (size_t(got) < rowBytes * rows) return false;
+        for (uint32_t r = 0; r < rows; ++r) {
+            fn(reinterpret_cast<const float*>(buf.data() + size_t(r) * rowBytes),
+               yStart + r, uint32_t(0), layout.width);
+        }
+    }
+    return true;
+}
+
+template <typename RowFn>
+bool forEachFloatRowTiles(TIFF* tiff, const FloatLayout& layout, RowFn fn) {
+    uint32_t tileWidth = 0, tileLength = 0;
+    TIFFGetField(tiff, TIFFTAG_TILEWIDTH, &tileWidth);
+    TIFFGetField(tiff, TIFFTAG_TILELENGTH, &tileLength);
+    if (tileWidth == 0 || tileLength == 0) return false;
+    const tmsize_t tileSize = TIFFTileSize(tiff);
+    if (tileSize <= 0) return false;
+    const size_t tileRowBytes = size_t(tileWidth) * layout.spp * 4;
+    // 畸形 tag 防御(与 deep 分支对等):除法比较防乘法回绕。
+    if (static_cast<size_t>(tileSize) / tileLength < tileRowBytes) return false;
+    std::vector<uint8_t> buf(static_cast<size_t>(tileSize));
+    for (uint32_t ty = 0; ty < layout.height; ty += tileLength) {
+        for (uint32_t tx = 0; tx < layout.width; tx += tileWidth) {
+            const tmsize_t got =
+                TIFFReadTile(tiff, buf.data(), tx, ty, uint32_t(0), uint16_t(0));
+            if (got < 0) return false;
+            const uint32_t rows = std::min(tileLength, layout.height - ty);
+            const uint32_t cols = std::min(tileWidth, layout.width - tx);
+            if (static_cast<size_t>(got) < tileRowBytes * rows) return false;
+            for (uint32_t r = 0; r < rows; ++r) {
+                fn(reinterpret_cast<const float*>(buf.data() +
+                                                  size_t(r) * tileRowBytes),
+                   ty + r, tx, cols);
+            }
+        }
+    }
+    return true;
+}
+
+QImage tryDecodeFloat(TIFF* tiff) {
+    FloatLayout layout;
+    if (!matchesFloatLayout(tiff, layout)) return {};
+    if (!fitsQImageDimensions(layout.width, layout.height)) return {};
+    constexpr size_t kMaxFloatPixels = 134'217'728;   // 与 kMaxDeepPixels 同口径
+    if (layout.width > 0 &&
+        layout.height > (std::numeric_limits<size_t>::max() / layout.width)) {
+        return {};
+    }
+    if (size_t(layout.width) * layout.height > kMaxFloatPixels) return {};
+
+    const bool tiled = TIFFIsTiled(tiff);
+    const int  colorSamples = layout.gray ? 1 : 3;
+
+    // 第一遍:仅统计颜色样本(alpha 不参与——设计 §2.4 二审语义)。
+    floatnorm::Accumulator acc;
+    auto accumulateRow = [&](const float* row, uint32_t /*y*/,
+                             uint32_t /*xStart*/, uint32_t count) {
+        acc.addStridedPixels(row, count, layout.spp, colorSamples);
+    };
+    if (!(tiled ? forEachFloatRowTiles(tiff, layout, accumulateRow)
+                : forEachFloatRowStrips(tiff, layout, accumulateRow)))
+        return {};
+    const floatnorm::NormParams params = floatnorm::paramsFor(acc);
+
+    // 第二遍:映射写入(libtiff strip/tile 读取可随机重访)。
+    const QImage::Format fmt = layout.gray ? QImage::Format_Grayscale8
+                               : layout.spp == 4 ? QImage::Format_RGBA8888
+                                                 : QImage::Format_RGB888;
+    QImage img(int(layout.width), int(layout.height), fmt);
+    if (img.isNull()) return {};
+    const int outChannels = layout.gray ? 1 : (layout.spp == 4 ? 4 : 3);
+    auto mapRow = [&](const float* row, uint32_t y, uint32_t xStart,
+                      uint32_t count) {
+        uchar* dst = img.scanLine(int(y)) + size_t(xStart) * outChannels;
+        for (uint32_t x = 0; x < count; ++x) {
+            const float* px = row + size_t(x) * layout.spp;
+            for (int c = 0; c < colorSamples; ++c)
+                *dst++ = floatnorm::mapColor(px[c], params);
+            if (!layout.gray && layout.spp == 4)
+                *dst++ = floatnorm::mapAlpha(px[3]);
+        }
+    };
+    if (!(tiled ? forEachFloatRowTiles(tiff, layout, mapRow)
+                : forEachFloatRowStrips(tiff, layout, mapRow)))
+        return {};
+    return img;
+}
+
 QImage rasterToImage(const std::vector<uint32_t>& raster, uint32_t width, uint32_t height) {
     if (!fitsQImageDimensions(width, height)) return {};
 
@@ -235,6 +392,10 @@ QImage TiffImageStream::decodeFrame(const QString& filePath, int index) {
 
     // 16-bit 直读:命中出 RGBA64/Grayscale16(自带尺寸守卫),未命中回退降 8。
     if (QImage deep = tryDecodeDeep(tiff.get()); !deep.isNull()) return deep;
+
+    // T6.4:32F float 直读(科研值域归一,自带尺寸守卫)——此前 32F 落
+    // 降 8 路径被 TIFFReadRGBAImage 拒(32-bit 样本)成空帧错误态。
+    if (QImage f = tryDecodeFloat(tiff.get()); !f.isNull()) return f;
 
     uint32_t width = 0;
     uint32_t height = 0;
