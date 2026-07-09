@@ -112,6 +112,14 @@ add_dependencies(tPluginManagerFixtures
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 
+# R1/T4.4:缩略图代际守卫(直编 ui 内部类,AUTOMOC 处理 Q_OBJECT)。
+add_executable(tThumbnailLoader ThumbnailLoaderTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h)
+target_include_directories(tThumbnailLoader PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tThumbnailLoader PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME ThumbnailLoader COMMAND tThumbnailLoader)
+
 # R1/T3.3:全局线程池上限(纯逻辑,QCoreApplication 即可)。
 add_executable(tThreadPoolTuning ThreadPoolTuningTest.cpp)
 target_link_libraries(tThreadPoolTuning PRIVATE janus::janus-base Qt6::Test)

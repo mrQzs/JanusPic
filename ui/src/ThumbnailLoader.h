@@ -5,6 +5,8 @@
 #include <QString>
 #include <QThreadPool>
 
+#include <atomic>
+
 class QImage;
 
 namespace janus::core { class IImageSourceRegistry; }
@@ -30,6 +32,9 @@ private:
     janus::core::IImageSourceRegistry* m_registry = nullptr;
     QThreadPool                        m_pool;
     QSet<QString>                      m_inFlight;   // 仅 GUI 线程访问
+    // R1/T4.4:代际守卫——clearPending 只能丢排队任务,在跑任务完成后的
+    // 回投须按提交时代际丢弃,否则旧目录缩略图回投到新目录网格。
+    std::atomic<quint64>               m_generation{0};
 };
 
 }  // namespace janus::ui
