@@ -8,6 +8,7 @@
 #include "janus/plugin/IThemeService.h"
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QImage>
@@ -95,7 +96,12 @@ void ImageView::setDisplayImage(const QImage& shown) {
     const QImage display = janus::core::isDeepColor(shown)
         ? shown.convertToFormat(QImage::Format_ARGB32)
         : shown;
+    // R1/T1.1:fromImage 计时观测——为「premul 预转换」立项与否提供数据
+    // (设计 R1 §1:>16ms 才考虑;仅观测,无行为分支)。
+    QElapsedTimer fromImageTimer;
+    fromImageTimer.start();
     m_item->setPixmap(QPixmap::fromImage(display));
+    s_lastFromImageMs.store(fromImageTimer.elapsed(), std::memory_order_relaxed);
     m_scene->setSceneRect(m_item->boundingRect());
 
     if (!display.isNull()) {

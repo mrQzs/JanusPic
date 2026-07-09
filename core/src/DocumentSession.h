@@ -9,10 +9,25 @@
 #include <QSet>
 #include <QThreadPool>
 
+#include <atomic>
+
 namespace janus::base   { class ILogger; }
 namespace janus::plugin { class IEventBus; }
 
 namespace janus::core {
+
+// R1/T1.1:会话统计快照(仅测试/benchmark 消费,不进 IDocumentSession ABI 面)。
+// decodeMs* 哨兵 -1 = 尚无解码;skipped 由 T3.2 软取消启用,本片仅建位。
+struct SessionStats {
+    qint64 cacheHit       = 0;
+    qint64 cacheMiss      = 0;
+    qint64 decodeStarted  = 0;
+    qint64 decodeFinished = 0;
+    qint64 staleDropped   = 0;
+    qint64 skipped        = 0;
+    qint64 decodeMsLast   = -1;
+    qint64 decodeMsMax    = -1;
+};
 
 class DocumentSession final : public QObject, public IDocumentSession {
     Q_OBJECT
@@ -36,6 +51,19 @@ public:
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
 
+    SessionStats statsForTest() const {
+        SessionStats s;
+        s.cacheHit       = m_stats.cacheHit.load(std::memory_order_relaxed);
+        s.cacheMiss      = m_stats.cacheMiss.load(std::memory_order_relaxed);
+        s.decodeStarted  = m_stats.decodeStarted.load(std::memory_order_relaxed);
+        s.decodeFinished = m_stats.decodeFinished.load(std::memory_order_relaxed);
+        s.staleDropped   = m_stats.staleDropped.load(std::memory_order_relaxed);
+        s.skipped        = m_stats.skipped.load(std::memory_order_relaxed);
+        s.decodeMsLast   = m_stats.decodeMsLast.load(std::memory_order_relaxed);
+        s.decodeMsMax    = m_stats.decodeMsMax.load(std::memory_order_relaxed);
+        return s;
+    }
+
 private:
     void   requestDecode(const QString& path);                  // 缓存/在飞去重后提交 worker
     void   onFrameReady(const QString& path, const QImage& img, int generation); // GUI 线程
@@ -51,6 +79,20 @@ private:
     const bool                   m_precisionPipeline = true;   // 构造后只读,worker 可安全访问
     QSet<QString>                m_inFlight;   // 仅 GUI 线程访问
     QHash<QString, int>          m_generation; // 路径代际：invalidate 递增，飞行中旧结果按代丢弃
+
+    // R1/T1.1:计数器。decode 起止/耗时在 worker 线程更新,其余在 GUI 线程——
+    // 统一 atomic,statsForTest 无锁快照。
+    struct AtomicStats {
+        std::atomic<qint64> cacheHit{0};
+        std::atomic<qint64> cacheMiss{0};
+        std::atomic<qint64> decodeStarted{0};
+        std::atomic<qint64> decodeFinished{0};
+        std::atomic<qint64> staleDropped{0};
+        std::atomic<qint64> skipped{0};
+        std::atomic<qint64> decodeMsLast{-1};
+        std::atomic<qint64> decodeMsMax{-1};
+    };
+    mutable AtomicStats          m_stats;
 };
 
 }  // namespace janus::core

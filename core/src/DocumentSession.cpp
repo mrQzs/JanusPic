@@ -6,6 +6,7 @@
 #include "janus/core/Precision.h"
 #include "janus/plugin/EventBus.h"
 
+#include <QElapsedTimer>
 #include <QVariantMap>
 
 namespace janus::core {
@@ -47,7 +48,17 @@ void DocumentSession::requestDecode(const QString& path) {
     const QString p = path;
     const int gen = m_generation.value(path, 0);
     m_pool.start([this, p, gen]() {
+        m_stats.decodeStarted.fetch_add(1, std::memory_order_relaxed);
+        QElapsedTimer timer;
+        timer.start();
         const QImage img = decode(p);
+        const qint64 ms = timer.elapsed();
+        m_stats.decodeFinished.fetch_add(1, std::memory_order_relaxed);
+        m_stats.decodeMsLast.store(ms, std::memory_order_relaxed);
+        // CAS 循环:并发 worker 下 max 不丢更新。
+        qint64 prevMax = m_stats.decodeMsMax.load(std::memory_order_relaxed);
+        while (ms > prevMax &&
+               !m_stats.decodeMsMax.compare_exchange_weak(prevMax, ms, std::memory_order_relaxed)) {}
         QMetaObject::invokeMethod(this, [this, p, img, gen]() { onFrameReady(p, img, gen); },
                                   Qt::QueuedConnection);
     });
@@ -56,7 +67,10 @@ void DocumentSession::requestDecode(const QString& path) {
 void DocumentSession::onFrameReady(const QString& path, const QImage& img, int generation) {
     // 文件在解码期间被 invalidate（重写）：本结果是旧字节解出的陈旧帧，
     // 整体丢弃，且不得清掉新一代飞行标记。
-    if (generation != m_generation.value(path, 0)) return;
+    if (generation != m_generation.value(path, 0)) {
+        m_stats.staleDropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     m_inFlight.remove(path);
     if (!img.isNull()) m_cache.put(path, img);
 
@@ -80,11 +94,13 @@ bool DocumentSession::open(const QString& filePath) {
     m_currentPath = filePath;
 
     if (const QImage cached = m_cache.get(filePath); !cached.isNull()) {
+        m_stats.cacheHit.fetch_add(1, std::memory_order_relaxed);
         m_currentImage = cached;
         if (m_bus) m_bus->publish(topics::kDocumentOpened, {{QStringLiteral("path"), filePath}});
         return true;
     }
 
+    m_stats.cacheMiss.fetch_add(1, std::memory_order_relaxed);
     m_currentImage = QImage();
     if (m_bus) m_bus->publish(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
     requestDecode(filePath);

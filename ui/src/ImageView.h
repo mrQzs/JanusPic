@@ -6,6 +6,8 @@
 #include <QHash>
 #include <QStringList>
 
+#include <atomic>
+
 class QColor;
 class QGraphicsScene;
 class QGraphicsPixmapItem;
@@ -43,6 +45,9 @@ public:
     QImage currentSourceImage() const noexcept { return m_source; }   // 当前帧（含动画当前帧）
     QImage displayedImageForTest() const;   // 16d:显示 pixmap 回读（高位深应已降 8）
     QImage compareBeforeDisplayForTest() const { return m_compareBeforeDisplay; }   // 片F5:before 显示缓存回读
+    // R1/T1.1:最近一次 QPixmap::fromImage 耗时(ms,-1=尚未发生)。观测数据,
+    // 供「premul 预转换」立项决策(设计 R1:>16ms 才考虑),无行为分支。
+    static qint64 lastFromImageMsForTest() { return s_lastFromImageMs.load(std::memory_order_relaxed); }
     void clearImage();
     void setPlaceholder(const QString& text);   // 显示居中提示（如”加载中…”），清空当前图
 
@@ -266,6 +271,7 @@ private:
     static constexpr int   kOverlayMargin  = 12;
     static constexpr int   kViewMemoryCap  = 100;   // P13d 每图记忆容量上限
 
+    inline static std::atomic<qint64> s_lastFromImageMs{-1};   // R1/T1.1 观测
 };
 
 }  // namespace janus::ui

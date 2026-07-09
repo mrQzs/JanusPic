@@ -120,8 +120,13 @@ add_executable(tFrameCache FrameCacheTest.cpp)
 target_link_libraries(tFrameCache PRIVATE janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME FrameCache COMMAND tFrameCache)
 
-add_executable(tDocumentSession DocumentSessionTest.cpp)
-target_link_libraries(tDocumentSession PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+# R1/T1.1:统计计数器直测具体类(SessionStats 不进 IDocumentSession ABI 面),
+# 按 tOpenCvImageSource 先例把源编入测试目标(类未导出,DLL 副本与本地副本共存)。
+add_executable(tDocumentSession DocumentSessionTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.h)
+target_include_directories(tDocumentSession PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tDocumentSession PRIVATE janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
 add_test(NAME DocumentSession COMMAND tDocumentSession)
 
 if(JANUS_HAS_TIFF)

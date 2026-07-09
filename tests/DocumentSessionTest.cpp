@@ -1,5 +1,6 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
+#include "DocumentSession.h"   // R1/T1.1:直测具体类统计(源已编入本目标)
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/plugin/EventBus.h"
@@ -10,6 +11,7 @@
 #include <QImage>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QVariantMap>
 
 using namespace janus;
@@ -31,6 +33,35 @@ QString makeDeepPng(const QDir& dir, const QString& name) {
     src.save(p, "PNG");
     return p;
 }
+
+// R1/T1.1:可控延迟假源——稳定制造「解码在飞时 invalidate」的陈旧丢弃时序,
+// 不依赖真实 PNG 解码速度(几 ms,竞态不稳)。
+class SlowStubStream : public core::IImageStream {
+public:
+    explicit SlowStubStream(int delayMs) : m_delayMs(delayMs) {}
+    QSize  size() const noexcept override { return {8, 8}; }
+    QImage readFrame(int) override {
+        QThread::msleep(ulong(m_delayMs));
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::green);
+        return img;
+    }
+private:
+    int m_delayMs;
+};
+
+class SlowStubRegistry : public core::IImageSourceRegistry {
+public:
+    explicit SlowStubRegistry(int delayMs) : m_delayMs(delayMs) {}
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        return std::make_unique<SlowStubStream>(m_delayMs);
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("slow-stub")}; }
+private:
+    int m_delayMs;
+};
 }  // namespace
 
 class DocumentSessionTest : public QObject {
@@ -43,7 +74,52 @@ private slots:
     void setDecodeThreadsExtremesKeepDecoding();   // A6:极值钳制不瘫痪
     void deepFrameFlowsThroughSession();           // 16d:高位深帧透传固化
     void precisionEscapeHatchDowngrades();         // 16d:逃生舱关=全链降 8(D2)
+    void statsTrackHitMissDecodeAndStale();        // R1/T1.1:统计计数器
 };
+
+// R1/T1.1:SessionStats 计数——未命中/命中/解码起止耗时/陈旧丢弃各就各位;
+// skipped 字段本片仅建位(T3.2 软取消启用)。
+void DocumentSessionTest::statsTrackHitMissDecodeAndStale() {
+    SlowStubRegistry reg(60);   // 60ms:足以让 invalidate 稳定跑在解码完成前
+    core::DocumentSession s(&reg, /*bus=*/nullptr, /*logger=*/nullptr);
+
+    const auto st0 = s.statsForTest();
+    QCOMPARE(st0.cacheMiss, qint64(0));
+    QCOMPARE(st0.cacheHit, qint64(0));
+    QCOMPARE(st0.decodeStarted, qint64(0));
+    QCOMPARE(st0.decodeFinished, qint64(0));
+    QCOMPARE(st0.staleDropped, qint64(0));
+    QCOMPARE(st0.skipped, qint64(0));
+    QVERIFY(st0.decodeMsLast < 0);   // 尚无解码:哨兵 -1
+    QVERIFY(st0.decodeMsMax < 0);
+
+    // 未命中 → 异步解码一次
+    QVERIFY(s.open(QStringLiteral("stub://a")));
+    QCOMPARE(s.statsForTest().cacheMiss, qint64(1));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    const auto st1 = s.statsForTest();
+    QCOMPARE(st1.decodeStarted, qint64(1));
+    QCOMPARE(st1.decodeFinished, qint64(1));
+    QVERIFY(st1.decodeMsLast >= 0);
+    QVERIFY(st1.decodeMsMax >= st1.decodeMsLast);
+    QCOMPARE(st1.staleDropped, qint64(0));
+
+    // 重开同路径 → 命中,同步返回,不再解码
+    s.close();
+    QVERIFY(s.open(QStringLiteral("stub://a")));
+    QVERIFY(!s.currentImage().isNull());        // 命中即同步可用
+    const auto st2 = s.statsForTest();
+    QCOMPARE(st2.cacheHit, qint64(1));
+    QCOMPARE(st2.cacheMiss, qint64(1));                 // 未新增
+    QCOMPARE(st2.decodeStarted, qint64(1));             // 未新增解码
+
+    // 在飞时 invalidate → 代际不符,结果整体丢弃并计数
+    QVERIFY(s.open(QStringLiteral("stub://b")));
+    QCOMPARE(s.statsForTest().cacheMiss, qint64(2));
+    s.invalidate(QStringLiteral("stub://b"));   // 解码仍在 60ms 睡眠中
+    QTRY_COMPARE_WITH_TIMEOUT(s.statsForTest().staleDropped, qint64(1), 5000);
+    QCOMPARE(s.statsForTest().skipped, qint64(0));      // T3.2 前恒 0
+}
 
 void DocumentSessionTest::asyncOpenEmitsLoadingThenOpened() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
