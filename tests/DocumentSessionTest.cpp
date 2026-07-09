@@ -215,8 +215,19 @@ void DocumentSessionTest::deepAdobeRgbKeepsRgba64() {
 }
 
 // ④ 灰度带 profile:跳过归一,像素不变(非目标锁定,格式白名单)。
+// 复核修正(实现门低1):RGB 空间设不进 Grayscale16(Qt 拒绝,原 stub
+// 实为无 profile 帧假覆盖)——改用灰度构造(D65 白点+gamma 2.2)的
+// 合法灰度空间,并前置断言 stub 帧确实带 profile。
 void DocumentSessionTest::grayscaleProfileSkipped() {
-    ColorStubRegistry reg(QImage::Format_Grayscale16, QColorSpace(QColorSpace::AdobeRgb));
+    const QColorSpace grayCs(QPointF(0.3127, 0.3290),
+                             QColorSpace::TransferFunction::Gamma, 2.2f);
+    {   // stub 前置自检:该空间确实能设进灰度帧(否则测试退化为假覆盖)。
+        const QImage probe =
+            ColorStubStream(QImage::Format_Grayscale16, grayCs).readFrame(0);
+        QVERIFY2(probe.colorSpace().isValid(),
+                 "灰度 stub 必须真带 profile,否则测不到白名单跳过路径");
+    }
+    ColorStubRegistry reg(QImage::Format_Grayscale16, grayCs);
     plugin::EventBus bus;
     core::DocumentSession s(&reg, &bus, nullptr);
     QVERIFY(s.open(QStringLiteral("stub://gray16.png")));
@@ -225,6 +236,7 @@ void DocumentSessionTest::grayscaleProfileSkipped() {
     const QImage got = s.currentImage();
     QCOMPARE(got.format(), QImage::Format_Grayscale16);
     QCOMPARE(reinterpret_cast<const quint16*>(got.constScanLine(3))[3], quint16(40000));
+    QCOMPARE(got.colorSpace(), grayCs);   // 元数据原样保留(未被归一触碰)
 }
 
 // E2E 可用性:AdobeRGB PNG 经真实 registry 全链归一。Qt PNG writer 若不
