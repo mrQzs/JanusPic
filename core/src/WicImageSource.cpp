@@ -150,35 +150,48 @@ QImage decodeFloatFrame(IWICImagingFactory* factory, IWICBitmapSource* frame,
     return out;
 }
 
-// T7.2:首个 Profile 型 ColorContext 如实提取到帧元数据(转换单点在
-// DocumentSession worker,设计 T7 §2.2)。长度钳 16MB;非 Profile 型
-// (Exif 色域枚举)/多 context 深查不做——WIC 兜底流量低(JXR/DDS/
-// 损坏档),尽力提取,失败一律静默。
+// T7.2:遍历 ColorContexts 取**首个 Profile 型**如实提取到帧元数据
+// (转换单点在 DocumentSession worker,设计 T7 §2.2)。复核修正(中1):
+// 只取第一个 context 会在「Exif 色域枚举在前、ICC Profile 在后」的常见
+// 相机产物上漏提取。context 数钳 8、长度钳 16MB 防异常声明;失败一律
+// 静默(WIC 兜底流量低,尽力语义)。
 void applyWicColorContext(IWICImagingFactory* factory,
                           IWICBitmapFrameDecode* frame, QImage& img) {
     UINT count = 0;
     if (FAILED(frame->GetColorContexts(0, nullptr, &count)) || count == 0)
         return;
-    ComPtr<IWICColorContext> ctx;
-    if (FAILED(factory->CreateColorContext(&ctx))) return;
-    IWICColorContext* ctxArr[1] = {ctx.Get()};
+    constexpr UINT kMaxContexts = 8;
+    count = std::min(count, kMaxContexts);
+    std::vector<ComPtr<IWICColorContext>> owners(count);
+    std::vector<IWICColorContext*>        raw(count);
+    for (UINT i = 0; i < count; ++i) {
+        if (FAILED(factory->CreateColorContext(&owners[i]))) return;
+        raw[i] = owners[i].Get();
+    }
     UINT got = 0;
-    if (FAILED(frame->GetColorContexts(1, ctxArr, &got)) || got == 0) return;
-    WICColorContextType type{};
-    if (FAILED(ctx->GetType(&type)) || type != WICColorContextProfile) return;
-    UINT len = 0;
+    if (FAILED(frame->GetColorContexts(count, raw.data(), &got)) || got == 0)
+        return;
     constexpr UINT kMaxIccBytes = 16u * 1024 * 1024;
-    if (FAILED(ctx->GetProfileBytes(0, nullptr, &len)) || len == 0 ||
-        len > kMaxIccBytes)
-        return;
-    QByteArray buf(int(len), Qt::Uninitialized);
-    UINT written = 0;
-    if (FAILED(ctx->GetProfileBytes(len, reinterpret_cast<BYTE*>(buf.data()),
-                                    &written)) ||
-        written == 0)
-        return;
-    const QColorSpace cs = QColorSpace::fromIccProfile(buf);
-    if (cs.isValid()) img.setColorSpace(cs);
+    for (UINT i = 0; i < got; ++i) {
+        WICColorContextType type{};
+        if (FAILED(raw[i]->GetType(&type)) || type != WICColorContextProfile)
+            continue;
+        UINT len = 0;
+        if (FAILED(raw[i]->GetProfileBytes(0, nullptr, &len)) || len == 0 ||
+            len > kMaxIccBytes)
+            continue;
+        QByteArray buf(int(len), Qt::Uninitialized);
+        UINT written = 0;
+        if (FAILED(raw[i]->GetProfileBytes(
+                len, reinterpret_cast<BYTE*>(buf.data()), &written)) ||
+            written == 0)
+            continue;
+        const QColorSpace cs = QColorSpace::fromIccProfile(buf);
+        if (cs.isValid()) {
+            img.setColorSpace(cs);
+            return;
+        }
+    }
 }
 
 QImage decodeFrame(const QString& filePath, int index, const QSize& target) {
