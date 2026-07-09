@@ -643,8 +643,9 @@ QWidget* SettingsDialog::buildGeneralPage() {
     {
         QSignalBlocker bn(m_wheelNav);
         QSignalBlocker bz(m_wheelZoom);
-        const bool nav = !cfg
-            || cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool();
+        // 出厂默认滚轮=缩放(false);无 config(测试等)同取默认。
+        const bool nav = cfg
+            && cfg->get(QStringLiteral("ui/general/wheelNavigates"), false).toBool();
         m_wheelNav->setChecked(nav);
         m_wheelZoom->setChecked(!nav);
     }
@@ -1077,7 +1078,7 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
         cfg->set(QStringLiteral("ui/general/restoreSession"), true);
         cfg->set(QStringLiteral("ui/general/singleInstance"), true);
-        cfg->set(QStringLiteral("ui/general/wheelNavigates"), true);
+        cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);   // 默认滚轮=缩放
         cfg->set(QStringLiteral("ui/general/wrapAround"), true);
         cfg->set(QStringLiteral("ui/viewer/lockZoom"), true);
         cfg->set(QStringLiteral("ui/viewer/lockPan"), true);
@@ -1099,7 +1100,12 @@ void SettingsDialog::restoreDefaults() {
     if (m_prefetch)       { QSignalBlocker b(m_prefetch);       m_prefetch->setValue(1); }
     if (m_restoreSession) { QSignalBlocker b(m_restoreSession); m_restoreSession->setChecked(true); }
     if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
-    if (m_wheelNav)       { QSignalBlocker b(m_wheelNav);       m_wheelNav->setChecked(true); }
+    // 滚轮默认=缩放:双向 block(勾 zoom 会经按钮组反勾 nav,若 nav 未 block
+    // 会补写 config 并重复发 wheelNavigatesChanged)。
+    if (m_wheelNav && m_wheelZoom) {
+        QSignalBlocker bn(m_wheelNav); QSignalBlocker bz(m_wheelZoom);
+        m_wheelZoom->setChecked(true);
+    }
     if (m_wrapAround)     { QSignalBlocker b(m_wrapAround);     m_wrapAround->setChecked(true); }
     if (m_lockZoom)       { QSignalBlocker b(m_lockZoom);       m_lockZoom->setChecked(true); }
     if (m_lockPan)        { QSignalBlocker b(m_lockPan);        m_lockPan->setChecked(true);
@@ -1119,7 +1125,7 @@ void SettingsDialog::restoreDefaults() {
     emit fontScalePercentChanged(100);
     emit statusBarVisibleChanged(true);
     emit prefetchNeighborsChanged(1);
-    emit wheelNavigatesChanged(true);
+    emit wheelNavigatesChanged(false);   // 默认滚轮=缩放
     emit wrapAroundChanged(true);
     emit lockZoomChanged(true);
     emit lockPanChanged(true);

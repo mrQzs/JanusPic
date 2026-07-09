@@ -448,7 +448,8 @@ private slots:
 
     // P13 顺带补债:restoreDefaults 此前遗漏浏览/查看/外观扩容/性能扩容/文件操作键。
     void restoreDefaultsCoversAllPages() {
-        m_cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);
+        // 滚轮出厂默认已翻转为缩放(false):先写反值 true,验证恢复默认落回 false。
+        m_cfg->set(QStringLiteral("ui/general/wheelNavigates"), true);
         m_cfg->set(QStringLiteral("ui/general/wrapAround"), false);
         m_cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 12);
         m_cfg->set(QStringLiteral("ui/viewer/lockZoom"), false);
@@ -473,7 +474,7 @@ private slots:
         dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
 
         auto* cfg = m_ctx->config();   // 接口指针:get 带缺省参,键缺失时取反默认值使断言失败
-        QCOMPARE(cfg->get(QStringLiteral("ui/general/wheelNavigates"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool(), false);
         QCOMPARE(cfg->get(QStringLiteral("ui/general/wrapAround"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 0).toInt(), 5);
         QCOMPARE(cfg->get(QStringLiteral("ui/viewer/lockZoom"), false).toBool(), true);
@@ -496,14 +497,14 @@ private slots:
         QCOMPARE(zoomSpy.count(), 1);
         QCOMPARE(zoomSpy.at(0).at(0).toBool(), true);
         QCOMPARE(wheelSpy.count(), 1);
-        QCOMPARE(wheelSpy.at(0).at(0).toBool(), true);
+        QCOMPARE(wheelSpy.at(0).at(0).toBool(), false);   // 出厂默认:滚轮=缩放
         QCOMPARE(fontSpy.count(), 1);
         QCOMPARE(fontSpy.at(0).at(0).toInt(), 100);
 
         // UI 同步抽查(config 与控件一致,防"看着没恢复"错觉)
         QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockZoom"))->isChecked());
         QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockPan"))->isEnabled());
-        QVERIFY(dlg.findChild<QRadioButton*>(QStringLiteral("wheelNavigate"))->isChecked());
+        QVERIFY(dlg.findChild<QRadioButton*>(QStringLiteral("wheelZoom"))->isChecked());
         QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"))->value(), 5);
     }
 

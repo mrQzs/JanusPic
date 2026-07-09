@@ -714,8 +714,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         statusBar()->setVisible(
             cfg->get(QStringLiteral("ui/appearance/statusBar"), true).toBool());
         if (m_view) {
+            // 出厂默认滚轮=缩放(用户反馈,看图器常规预期);设置页可切回切图。
             m_view->setWheelNavigatesImages(
-                cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool());
+                cfg->get(QStringLiteral("ui/general/wheelNavigates"), false).toBool());
             // P13 视图锁定:切图保持缩放/平移,默认开启。
             m_view->setLockZoom(
                 cfg->get(QStringLiteral("ui/viewer/lockZoom"), true).toBool());
