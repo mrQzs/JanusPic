@@ -42,8 +42,9 @@ private slots:
         QVERIFY(!src.canHandle(QByteArray("not-an-image"), path));
     }
 
-    // 超过上限的图拒绝解码(open 返回 nullptr → registry 回退语义);
-    // 恢复默认后同图可解——证明拒绝确由本上限造成。
+    // 超过上限的图拒绝解码。R1/T2.2 读头化后语义:open 读头成功(读头不
+    // 分配全图,不受 allocationLimit 拦截),readFrame 解码时拒绝出空帧
+    // → DocumentSession 走错误态+负缓存;恢复默认后同流可解。
     void allocationLimitRejectsOversizedDecode() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
@@ -56,13 +57,37 @@ private slots:
         }
         core::QtImageSource src;
 
+        auto stream = src.open(path);
+        QVERIFY2(stream != nullptr, "读头应成功(不分配全图)");
+        QCOMPARE(stream->size(), QSize(6000, 6000));   // 声明尺寸随读头可得
+
         core::QtImageSource::setAllocationLimitMbForTest(50);   // 137MB > 50MB
-        QVERIFY2(!src.open(path), "超限图应拒绝解码(回退语义)");
+        QVERIFY2(stream->readFrame(0).isNull(), "超限解码应拒绝(空帧→错误态)");
 
         core::QtImageSource::setAllocationLimitMbForTest(512);  // 恢复默认
+        const QImage full = stream->readFrame(0);
+        QVERIFY2(!full.isNull(), "默认上限下同流应可解");
+        QCOMPARE(full.size(), QSize(6000, 6000));
+    }
+
+    // R1/T2.2:open 只读头不解码——用「读头远快于解码」的量级差断言
+    //(6000×6000 PNG 全解数百 ms,读头 ms 级;阈值 80ms 留 CI 抖动余量)。
+    void openIsHeaderOnlyAndFast() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("hdr.png"));
+        {
+            QImage img(6000, 6000, QImage::Format_RGB32);
+            img.fill(Qt::darkBlue);
+            QVERIFY(img.save(path, "PNG"));
+        }
+        core::QtImageSource src;
+        QElapsedTimer t;
+        t.start();
         auto stream = src.open(path);
-        QVERIFY2(stream != nullptr, "默认上限下同图应可解");
-        QCOMPARE(stream->size(), QSize(6000, 6000));
+        const qint64 ms = t.elapsed();
+        QVERIFY(stream != nullptr);
+        QVERIFY2(ms < 80, qPrintable(QStringLiteral("open 耗时 %1ms:疑似仍全解").arg(ms)));
     }
 };
 

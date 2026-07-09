@@ -12,6 +12,8 @@ namespace {
 // R1/T4.2:分配上限存储(MB)。atomic:解码在 worker 线程,ForTest 在主线程。
 std::atomic<int> s_allocLimitMb{512};
 
+int allocationLimitMb() { return s_allocLimitMb.load(std::memory_order_relaxed); }
+
 }  // namespace
 
 void QtImageSource::setAllocationLimitMbForTest(int mb) {
@@ -20,16 +22,31 @@ void QtImageSource::setAllocationLimitMbForTest(int mb) {
 
 namespace {
 
+// R1/T2.2(设计门一轮高级项落地):读头化——open() 仅探格式与尺寸,
+// readFrame 才新建 reader 解码。此前 open 即全尺寸 read(),降采样接口
+// (T2.3 readFrameScaled 经 setScaledSize 直达 libjpeg DCT)在旧结构上
+// 落不了地;顺带 open 变轻(ms 级),多消费点不再隐式全解。
+// 回退语义变化(设计显式取舍):读头失败→open null(回退保持);读头
+// 成功而解码失败→readFrame 空图→kDocumentError(不再回退——Qt 能读头
+// 却解不了的属损坏/截断档,负缓存兜底;为其保留回退需 registry 缓存全部
+// 候选源,复杂度不成比例)。
 class QtImageStream final : public IImageStream {
 public:
-    explicit QtImageStream(QImage image) : m_image(std::move(image)) {}
+    QtImageStream(QString filePath, QSize size)
+        : m_filePath(std::move(filePath)), m_size(size) {}
 
-    QSize  size() const noexcept override { return m_image.size(); }
+    QSize  size() const noexcept override { return m_size; }
     int    frameCount() const noexcept override { return 1; }
-    QImage readFrame(int /*index*/) override { return m_image; }
+    QImage readFrame(int /*index*/) override {
+        QImageReader reader(m_filePath);
+        reader.setAutoTransform(true);
+        reader.setAllocationLimit(allocationLimitMb());
+        return reader.read();
+    }
 
 private:
-    QImage m_image;
+    QString m_filePath;
+    QSize   m_size;
 };
 
 }  // namespace
@@ -58,12 +75,13 @@ bool QtImageSource::canHandle(const QByteArray& magic,
 }
 
 std::unique_ptr<IImageStream> QtImageSource::open(const QString& filePath) {
+    // R1/T2.2:仅读头——canRead 探格式(含内容嗅探),size 取声明尺寸,
+    // 不触发像素解码。读头失败 → null → registry 回退语义保持。
     QImageReader reader(filePath);
     reader.setAutoTransform(true);
-    reader.setAllocationLimit(s_allocLimitMb.load(std::memory_order_relaxed));   // R1/T4.2
-    QImage image = reader.read();
-    if (image.isNull()) return nullptr;
-    return std::make_unique<QtImageStream>(std::move(image));
+    if (!reader.canRead()) return nullptr;
+    const QSize size = reader.size();   // 个别格式读头不报尺寸(-1):流仍可解
+    return std::make_unique<QtImageStream>(filePath, size);
 }
 
 QStringList QtImageSource::supportedExtensions() const {
