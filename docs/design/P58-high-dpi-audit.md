@@ -81,7 +81,7 @@ JANUS_UI_API QIcon   icon  (const QString& id, const QColor& color, int logicalP
 ## 5. 分片计划
 
 - **片1(core+tests)**:`IconRepository` 新增 4 参 `pixmap/icon` 重载,`ss=clamp(ceil(effectiveDpr),2,4)`;3 参版转调(targetDpr=0=自动取最高屏 DPR)。`IconRepositoryTest` 补:显式 dpr=1.0/2.0/2.5/3.0 → 物理尺寸=`L*clamp(ceil(d),2,4)` 且 `devicePixelRatio()` 一致、逻辑尺寸恒 L;越界 dpr(如 8.0)被上限钳到 4;自动路径(3 参版)只断言逻辑尺寸恒定+非空(不硬断物理值,见 §6);既有「18 逻辑尺寸」回归。**调用点不改**(3 参版享自动路径),覆盖启动时在场多屏的跨屏拖动。
-- **片2(常驻外壳 DPR 重渲)**:给 `FloatToolbar`/`FullScreenBar`/`WindowControls` 重写 **`event()`**(非 `changeEvent`),拦截 `QEvent::DevicePixelRatioChange` 复用各自渲染路径(`retint`/`relayoutMetrics`/`renderIcons`)重渲图标,闭合运行时**热插拔更高 DPI 屏 / 系统缩放调高**(见 §7 风险3)。
+- **片2(常驻外壳 DPR 重渲)**:给 `FloatToolbar`/`FullScreenBar`/`WindowControls`/`MainWindow`(顶栏快捷条 `retintQuickBar`)重写 **`event()`**(非 `changeEvent`),拦截 `QEvent::DevicePixelRatioChange` 复用各自渲染路径(`retint`/`relayoutMetrics`/`renderIcons`/`retintQuickBar`)重渲图标,闭合运行时**热插拔更高 DPI 屏 / 系统缩放调高**(见 §7 风险3)。MainWindow 直属的 qbar `QToolButton` 无自渲逻辑,须由 MainWindow 处理(Codex 实现审 [中] 采纳)。
   - **实现期关键发现(经 Qt 6.10.1 源码 `qwidget.cpp:9415` 核实 + 测试实证)**:`QEvent::DevicePixelRatioChange` **不经 `changeEvent()` 派发**——`QWidget::event()` 对该类型内部更新字体/DPI 缓存后直接 `break`,不转发 `changeEvent`。故正确钩子是 `event()` 覆写(先调基类再重渲)。**连带修正**:`BrandBadge` 原把 DPR 处理挂在 `changeEvent`(BrandBadge.cpp:63-64)是**死代码**(从不触发),本片一并迁到 `event()`——正是高 DPI 专项审查该揪出的隐患。
   - 代表用例(可离线实证):`WindowControls`/`BrandBadge` 清空图标 → `sendEvent(DevicePixelRatioChange)` → 断言图标被重渲回填(旧 `changeEvent` 写法此用例必失败)。瞬态视图(缩略图角标/信息面板星标/幻灯收藏)在下次重建时自然重渲,列为可接受残留。
 - 全量构建 + 全量 ctest 绿 → 标注差距文档 F16 已完成。

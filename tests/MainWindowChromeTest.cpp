@@ -11,6 +11,7 @@
 #include <QtTest>
 #include <QApplication>
 #include <QColor>
+#include <QIcon>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -57,7 +58,27 @@ private slots:
     void floatToolbarFollowsDocAndFullscreen();
     void rotateShortcutsBound();
     void commandPaletteDualShortcut();
+    void quickBarRerendersOnDprChange();
 };
+
+// F16/P58 回归:运行期 DPR 升高(热插更高 DPI 屏/系统缩放调高)须重渲顶栏快捷条
+// 图标。DevicePixelRatioChange 不经 changeEvent 派发,MainWindow 覆写 event() 拦截
+// 调 retintQuickBar()。清空某键图标后发事件,验证回填(旧写法此用例必失败)。
+void MainWindowChromeTest::quickBarRerendersOnDprChange() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeDpr"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    auto* open = window.findChild<QToolButton*>(QStringLiteral("qbOpen"));
+    QVERIFY(open);
+    open->setIcon(QIcon());
+    QVERIFY(open->icon().isNull());
+    QEvent ev(QEvent::DevicePixelRatioChange);
+    QCoreApplication::sendEvent(&window, &ev);
+    QVERIFY2(!open->icon().isNull(),
+             "DevicePixelRatioChange 应经 MainWindow::event() 重渲 qbar 图标(F16/P58)");
+}
 
 // 设计悬浮工具栏稿:左旋 Ctrl+L / 右旋 Ctrl+R;action 挂窗口,全屏隐藏菜单时仍生效。
 void MainWindowChromeTest::rotateShortcutsBound() {

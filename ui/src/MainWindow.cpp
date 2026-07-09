@@ -1380,6 +1380,16 @@ void MainWindow::changeEvent(QEvent* e) {
     }
 }
 
+bool MainWindow::event(QEvent* e) {
+    // DevicePixelRatioChange 不经 changeEvent 派发(QWidget::event 内部消化后 break),
+    // 须在 event() 拦截:运行期热插更高 DPI 屏 / 系统缩放调高时重渲顶栏快捷条图标,
+    // 令 IconRepository 按新最高屏 DPR 供给保持锐利(F16/P58;悬浮条/窗控/徽标各自
+    // 覆写 event() 独立自愈,此处只补 MainWindow 直属的 qbar QToolButton)。
+    const bool handled = QMainWindow::event(e);
+    if (e->type() == QEvent::DevicePixelRatioChange) retintQuickBar();
+    return handled;
+}
+
 void MainWindow::setupFramelessWindow() {
 #ifdef Q_OS_WIN
     HWND hwnd = reinterpret_cast<HWND>(winId());

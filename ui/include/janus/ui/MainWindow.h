@@ -70,6 +70,7 @@ signals:
 protected:
     void closeEvent(QCloseEvent* e) override;
     void changeEvent(QEvent* e) override;   // 主题切换:重渲 qbar 矢量图标
+    bool event(QEvent* e) override;         // DevicePixelRatioChange 重渲 qbar 图标(F16/P58)
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dropEvent(QDropEvent* e) override;
