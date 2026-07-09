@@ -78,15 +78,49 @@ private slots:
         const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
         QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 5px 0px;")));
     }
-    void darkSoftAccentRendersAsRgba() {
-        // Dark AccentCyanSoft has alpha 0.16 -> %accent-soft% must render via the
-        // css() semi-transparent branch as rgba(...), not #rrggbb.
+    void menuBarUsesBrandGradientBothModes() {
+        // app.html 设计:菜单栏底色为品牌青→品红横向渐变(#00b1d0→#db3e97),
+        // 定义在主题块之外 → 跨明暗主题恒定(设计稿即字面量,非令牌)。
+        for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
+            const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
+            QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 5px 0px; "
+                "background-color: qlineargradient(")));
+            QVERIFY(qss.contains(QStringLiteral("#00b1d0")));
+            QVERIFY(qss.contains(QStringLiteral("#db3e97")));
+        }
+    }
+    void menuBarForegroundIsWhiteOnGradient() {
+        // 渐变底上前景一律白色:菜单项白字、悬停/按压半透明白;qbar 按钮
+        // 限定 #quickBar 作用域(坞里步进器同属性但仍走 surface 悬停);
+        // qsep 白 35%;窗控悬停半透明白(关闭键仍 Danger 红,另有专属规则)。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral(
+            "QMenuBar::item:selected { background-color: rgba(255, 255, 255, 0.20)")));
+        QVERIFY(qss.contains(QStringLiteral(
+            "#quickBar QToolButton[janusQuickBtn=\"true\"]:hover")));
+        QVERIFY(qss.contains(QStringLiteral(
+            "QFrame#qbSep { background-color: rgba(255, 255, 255, 0.35)")));
+        QVERIFY(qss.contains(QStringLiteral(
+            "QToolButton[janusWinBtn=\"true\"]:hover { background: rgba(255, 255, 255, 0.20)")));
+    }
+    void menuBarCornerWidgetsTransparent() {
+        // 渐变底下角部件(品牌标/右簇/qbar/窗控)须透底,防止 QWidget 基底
+        // surface 色刷出矩形色块盖住渐变。
         const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
-        const QColor soft = tokenColor(ThemeToken::AccentCyanSoft, ThemeMode::Dark);
-        QVERIFY(soft.alpha() < 255);
+        for (const char* id : {"#brandBadge", "#menuRightCluster",
+                               "#quickBar", "#windowControls"})
+            QVERIFY2(qss.contains(QLatin1String(id)), id);
+    }
+    void darkSoftAccentRendersAsRgba() {
+        // 半透明令牌必须走 css() 的 rgba 分支(而非 #rrggbb 丢 alpha)。
+        // 原以 %accent-soft% 覆盖;渐变顶栏后 QSS 不再消费该令牌,改用同样
+        // 带 alpha 且仍在消费的 %accent-line%(QPushButton 悬停边框等)。
+        const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
+        const QColor line = tokenColor(ThemeToken::AccentCyanLine, ThemeMode::Dark);
+        QVERIFY(line.alpha() < 255);
         const QString expected = QStringLiteral("rgba(%1, %2, %3, %4)")
-            .arg(soft.red()).arg(soft.green()).arg(soft.blue())
-            .arg(QString::number(soft.alphaF(), 'f', 3));
+            .arg(line.red()).arg(line.green()).arg(line.blue())
+            .arg(QString::number(line.alphaF(), 'f', 3));
         QVERIFY2(qss.contains(expected), qPrintable(expected));
     }
 };

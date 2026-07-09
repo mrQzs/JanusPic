@@ -18,6 +18,8 @@ public:
     void setMaximized(bool maximized);            // 切最大化/还原图标
     bool isMaximizedState() const { return m_maximized; }
     void retint(const QColor& color);             // 按主题色重渲图标
+    // 渐变顶栏:固定图标色(恒白),此后 PaletteChange 不再覆写;传无效色恢复跟随调色板。
+    void setFixedTint(const QColor& color);
 
 signals:
     void minimizeRequested();
@@ -36,6 +38,7 @@ private:
     QToolButton* m_max   = nullptr;
     QToolButton* m_close = nullptr;
     QColor       m_color;
+    QColor       m_fixedTint;        // 有效时优先于 m_color(渐变顶栏恒白)
     bool         m_maximized = false;
 };
 

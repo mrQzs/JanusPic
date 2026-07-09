@@ -15,6 +15,7 @@ private slots:
     void maximizedTogglesStateAndIcon();
     void buttonsHaveIcons();
     void paletteChangeRetintsIcons();
+    void fixedTintOverridesPaletteChange();
     void dprChangeRetintsIcons();
     void sizeScalesWithFont();
 };
@@ -63,6 +64,34 @@ void WindowControlsTest::paletteChangeRetintsIcons() {
     const QImage after = close->icon().pixmap(close->iconSize()).toImage();
     QVERIFY(!before.isNull() && !after.isNull());
     QVERIFY2(before != after, "调色板变化后图标应按新色重渲");
+}
+
+// app.html 渐变顶栏:窗控图标恒白。setFixedTint 固定色后,PaletteChange 不再
+// 覆写图标色(否则明主题切换会把白图标改回深色,在渐变底上不可见)。
+void WindowControlsTest::fixedTintOverridesPaletteChange() {
+    WindowControls wc;
+    wc.setFixedTint(QColor(Qt::white));
+    auto* close = wc.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
+    QVERIFY(close);
+    const QImage tinted = close->icon().pixmap(close->iconSize()).toImage();
+    // 确为白色描边:转非预乘格式判色(offscreen 下图标小、描边细,预乘
+    // ARGB 会把半透明白像素的 rgb 一并压低),白描边非预乘 rgb 恒 255。
+    const QImage straight = tinted.convertToFormat(QImage::Format_ARGB32);
+    bool hasWhite = false;
+    for (int y = 0; y < straight.height() && !hasWhite; ++y)
+        for (int x = 0; x < straight.width() && !hasWhite; ++x) {
+            const QRgb px = straight.pixel(x, y);
+            if (qAlpha(px) > 120 && qRed(px) >= 250 && qGreen(px) >= 250
+                && qBlue(px) >= 250)
+                hasWhite = true;
+        }
+    QVERIFY2(hasWhite, "固定白 tint 后图标应为白色描边");
+
+    QPalette pal = wc.palette();
+    pal.setColor(QPalette::WindowText, QColor(10, 200, 40));   // 触发 PaletteChange
+    wc.setPalette(pal);
+    const QImage after = close->icon().pixmap(close->iconSize()).toImage();
+    QVERIFY2(after == tinted, "固定 tint 下调色板变化不应改写图标色");
 }
 
 // F16/P58 回归:跨屏/热插拔更高 DPI 屏(DevicePixelRatioChange)须重渲图标,

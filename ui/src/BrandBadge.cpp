@@ -20,12 +20,13 @@ BrandBadge::BrandBadge(QWidget* parent)
     m_logo->setObjectName(QStringLiteral("brandLogo"));   // 品牌图,relayoutLogo 按尺寸/DPR 缩放
     m_logo->setAlignment(Qt::AlignCenter);
 
+    // 渐变顶栏(app.html .wordmark{color:#fff}):字标恒白,不随明暗主题。
     m_janus = new QLabel(QStringLiteral("Janus"), this);
     m_janus->setObjectName(QStringLiteral("brandJanus"));
-    m_janus->setStyleSheet(QStringLiteral("font-weight:500;"));
+    m_janus->setStyleSheet(QStringLiteral("font-weight:500; color:#fff;"));
     m_pic = new QLabel(QStringLiteral("Pic"), this);
     m_pic->setObjectName(QStringLiteral("brandPic"));
-    m_pic->setStyleSheet(QStringLiteral("font-weight:800;"));
+    m_pic->setStyleSheet(QStringLiteral("font-weight:800; color:#fff;"));
 
     row->addWidget(m_logo);
     row->addSpacing(7);     // logo 与字标间距

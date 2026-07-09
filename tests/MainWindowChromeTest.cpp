@@ -59,7 +59,47 @@ private slots:
     void rotateShortcutsBound();
     void commandPaletteDualShortcut();
     void quickBarRerendersOnDprChange();
+    void menuBarChromeWhiteOnGradient();
 };
+
+namespace {
+
+// 图标位图中是否存在白色描边像素。转非预乘格式判色(offscreen 下描边细,
+// 预乘 ARGB 会把半透明白像素的 rgb 一并压低),白描边非预乘 rgb 恒 255。
+bool iconHasWhiteStroke(const QIcon& icon, const QSize& size) {
+    const QImage img = icon.pixmap(size).toImage()
+                           .convertToFormat(QImage::Format_ARGB32);
+    for (int y = 0; y < img.height(); ++y)
+        for (int x = 0; x < img.width(); ++x) {
+            const QRgb px = img.pixel(x, y);
+            if (qAlpha(px) > 120 && qRed(px) >= 250 && qGreen(px) >= 250
+                && qBlue(px) >= 250)
+                return true;
+        }
+    return false;
+}
+
+}  // namespace
+
+// app.html 渐变顶栏:qbar 图标与窗控图标恒白(.menubar .iconbtn/.winbtn 白前景),
+// 不随明暗主题;否则浅色主题下深色图标在渐变底上不可见。
+void MainWindowChromeTest::menuBarChromeWhiteOnGradient() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeWhite"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    auto* open = window.findChild<QToolButton*>(QStringLiteral("qbOpen"));
+    QVERIFY(open);
+    QVERIFY2(iconHasWhiteStroke(open->icon(), open->iconSize()),
+             "qbar 图标应为白色描边(渐变顶栏)");
+#ifdef Q_OS_WIN
+    auto* close = window.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
+    QVERIFY(close);
+    QVERIFY2(iconHasWhiteStroke(close->icon(), close->iconSize()),
+             "窗控图标应为白色描边(渐变顶栏固定 tint)");
+#endif
+}
 
 // F16/P58 回归:运行期 DPR 升高(热插更高 DPI 屏/系统缩放调高)须重渲顶栏快捷条
 // 图标。DevicePixelRatioChange 不经 changeEvent 派发,MainWindow 覆写 event() 拦截

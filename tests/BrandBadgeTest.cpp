@@ -24,6 +24,7 @@ class BrandBadgeTest : public QObject {
     Q_OBJECT
 private slots:
     void wordmarkIsJanusPic();
+    void wordmarkWhiteOnGradientBar();
     void logoSquareScalesWithFont();
     void logoShowsBrandImage();
     void dprChangeRerendersLogo();
@@ -32,6 +33,18 @@ private slots:
 void BrandBadgeTest::wordmarkIsJanusPic() {
     BrandBadge badge;
     QCOMPARE(badge.wordmark(), QStringLiteral("JanusPic"));
+}
+
+// app.html 渐变顶栏:字标 Janus|Pic 恒白(.wordmark{color:#fff}),不随明暗主题。
+void BrandBadgeTest::wordmarkWhiteOnGradientBar() {
+    BrandBadge badge;
+    auto* j = badge.findChild<QLabel*>(QStringLiteral("brandJanus"));
+    auto* p = badge.findChild<QLabel*>(QStringLiteral("brandPic"));
+    QVERIFY(j && p);
+    QVERIFY2(j->styleSheet().contains(QStringLiteral("color:#fff")),
+             "Janus 字标应恒白(渐变顶栏)");
+    QVERIFY2(p->styleSheet().contains(QStringLiteral("color:#fff")),
+             "Pic 字标应恒白(渐变顶栏)");
 }
 
 void BrandBadgeTest::logoSquareScalesWithFont() {

@@ -52,11 +52,12 @@ void WindowControls::relayout() {
 }
 
 void WindowControls::renderIcons() {
-    if (m_min)   m_min->setIcon(IconRepository::icon(QStringLiteral("win-min"), m_color, m_min->iconSize().width()));
+    const QColor c = m_fixedTint.isValid() ? m_fixedTint : m_color;
+    if (m_min)   m_min->setIcon(IconRepository::icon(QStringLiteral("win-min"), c, m_min->iconSize().width()));
     if (m_max)   m_max->setIcon(IconRepository::icon(
                      m_maximized ? QStringLiteral("win-restore") : QStringLiteral("win-max"),
-                     m_color, m_max->iconSize().width()));
-    if (m_close) m_close->setIcon(IconRepository::icon(QStringLiteral("win-close"), m_color, m_close->iconSize().width()));
+                     c, m_max->iconSize().width()));
+    if (m_close) m_close->setIcon(IconRepository::icon(QStringLiteral("win-close"), c, m_close->iconSize().width()));
 }
 
 void WindowControls::setMaximized(bool maximized) {
@@ -67,6 +68,11 @@ void WindowControls::setMaximized(bool maximized) {
 
 void WindowControls::retint(const QColor& color) {
     m_color = color;
+    renderIcons();
+}
+
+void WindowControls::setFixedTint(const QColor& color) {
+    m_fixedTint = color;
     renderIcons();
 }
 

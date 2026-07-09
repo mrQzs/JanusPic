@@ -796,6 +796,7 @@ void MainWindow::buildMenus() {
     rcl->setSpacing(2);
     rcl->addWidget(buildQuickBar());
     m_winControls = new WindowControls(rightCluster);
+    m_winControls->setFixedTint(Qt::white);   // 渐变顶栏窗控恒白(关闭键悬停红底白叉)
     rcl->addWidget(m_winControls);
     connect(m_winControls, &WindowControls::minimizeRequested, this, &QWidget::showMinimized);
     connect(m_winControls, &WindowControls::maximizeToggleRequested, this,
@@ -1294,12 +1295,9 @@ QWidget* MainWindow::buildQuickBar() {
 }
 
 void MainWindow::retintQuickBar() {
-    QColor c;
-    if (m_ctx && m_ctx->services()) {
-        if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>())
-            c = ts->color(janus::plugin::ThemeToken::TextMuted);
-    }
-    if (!c.isValid()) c = palette().color(QPalette::WindowText);
+    // 渐变顶栏(app.html .menubar .iconbtn{color:#fff}):qbar 图标恒白,
+    // 不随明暗主题;仍保留调用点(DPR 变化按新倍率重渲保持锐利)。
+    const QColor c = Qt::white;
     for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it)
         it.key()->setIcon(IconRepository::icon(it.value(), c, 18));
 }
