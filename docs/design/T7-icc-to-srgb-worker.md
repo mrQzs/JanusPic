@@ -24,6 +24,13 @@
 > PNG/TIFF 真文件 E2E 为可用性验证,TIFF ICCPROFILE fixture 为稳定文件锚
 > (§5);⑤(低)HDR HEIF(BT.2020/PQ/HLG nclx)非目标明示——tone-map
 > 是独立任务,白名单仅 sRGB/P3,未识别不设不转(§1 非目标)。
+> **v3(2026-07-10)**——二审 2 条(1中1低,均文档措辞级)采纳:
+> ①(中)「colorSpace 恒有效且==sRGB」不变量与例外分叉(无 profile/
+> 灰度/32F/未识别帧保留 invalid 元数据)→ 不变量收窄为:「**目标 RGB
+> 帧归一后 colorSpace==sRGB;无 profile 帧按 sRGB 语义消费,元数据可为
+> 空**(不硬打标,行为最小)」,例外清单=非目标各条;②(低)「保持
+> 原帧」与原地 convert 伪码不符 → 伪码补 `original` 快照失败恢复
+> (§2.1)。二审确认产品定案自洽、其余 5 条一审修订闭合。**三审过门。**
 
 ## 1. 背景与目标
 
@@ -50,10 +57,12 @@
 **目标**:
 
 - G1 解码 worker 内色彩归一:**RGB 系**帧带有效非 sRGB `colorSpace()` 时
-  转 sRGB——**解码缓存真值恒 sRGB**(产品语义定案,一审高1:JanusPic
-  工作真值是 sRGB,广色域→sRGB 为单向归一,后续编辑/导出在 sRGB 基座
-  上派生;convert 四空间导出 = sRGB 内容的输出标定,不承诺恢复源色域)。
-  广色域照片**显示**正确是本片的正确性目标。
+  转 sRGB。不变量(二审中1收窄):**目标 RGB 帧归一后 colorSpace==sRGB;
+  无 profile 帧按 sRGB 语义消费(元数据可为空,不硬打标)**;例外=
+  非目标清单(灰度/32F/CMYK-Lab/HDR nclx)。产品语义定案(一审高1):
+  JanusPic 工作真值是 sRGB,广色域→sRGB 为单向归一,后续编辑/导出在
+  sRGB 基座上派生;convert 四空间导出 = sRGB 内容的输出标定,不承诺
+  恢复源色域。广色域照片**显示**正确是本片的正确性目标。
 - G2 专用源补 ICC 元数据提取:TIFF(`TIFFTAG_ICCPROFILE`)、WIC
   (ColorContexts)、HEIF(ICC/nclx 白名单),使 G1 的归一对其生效。
 - G3 8/16-bit 双位深保真:RGBA64 系帧转换保位深(A1 语义不动);
@@ -90,17 +99,21 @@
 `DocumentSession::decode()` 在 readFrame/readFrameScaled 返回后:
 
 ```cpp
-// T7:色彩归一——RGB 系帧的有效非 sRGB profile 统一转 sRGB(解码缓存
-// 真值语义)。灰度格式跳过(与 RGB 目标不兼容,非目标);32F 科研值域
-// 帧不带 colorSpace(FloatNormalize 无色彩管理语义)。转换后断言归一
-// 达成,未达成(Qt 对该 profile/格式组合 no-op)则日志并保持原帧——
-// 禁止「标记 sRGB 像素未变换」的静默假承诺(设计门中2)。
+// T7:色彩归一——RGB 系帧的有效非 sRGB profile 统一转 sRGB。不变量
+// (二审中1收窄):目标 RGB 帧归一后 colorSpace==sRGB;无 profile 帧按
+// sRGB 语义消费(元数据可为空,不硬打标)。灰度跳过(非目标);32F
+// 不带 colorSpace。转换未达成(Qt 对该组合 no-op/部分变更)则恢复原帧
+// 并日志——禁止「标记 sRGB 像素半变换」的假承诺(一审中2/二审低1)。
 const QColorSpace cs = img.colorSpace();
 if (cs.isValid() && cs != QColorSpace(QColorSpace::SRgb) &&
     !img.isGrayscale() /* 按格式白名单实作 */) {
+    const QImage original = img;
     img.convertToColorSpace(QColorSpace::SRgb);
-    if (img.colorSpace() != QColorSpace(QColorSpace::SRgb) && m_logger)
-        m_logger->warn(kLogCat, QStringLiteral("ICC normalize no-op: %1").arg(path));
+    if (img.colorSpace() != QColorSpace(QColorSpace::SRgb)) {
+        img = original;   // 隐式共享,快照零拷贝
+        if (m_logger)
+            m_logger->warn(kLogCat, QStringLiteral("ICC normalize no-op: %1").arg(path));
+    }
 }
 ```
 
