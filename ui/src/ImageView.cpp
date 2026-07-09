@@ -38,6 +38,11 @@ ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
     setResizeAnchor(QGraphicsView::AnchorViewCenter);
     setAlignment(Qt::AlignCenter);
     setFrameShape(QFrame::NoFrame);
+    // QGraphicsView 默认 acceptDrops=true:拖放目标解析自光标下控件上行,
+    // 到本视图即停,而场景无人处理 → 整个画布区拖不进图。显式关闭(连同
+    // viewport),让拖放继续上行由 MainWindow::dropEvent 兜底开图。
+    setAcceptDrops(false);
+    viewport()->setAcceptDrops(false);
 
     m_placeholder = new QLabel(viewport());
     m_placeholder->setAlignment(Qt::AlignCenter);

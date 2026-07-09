@@ -356,6 +356,12 @@ target_link_libraries(tMainWindowClipboard PRIVATE
     Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowClipboard COMMAND tMainWindowClipboard)
 
+# 拖拽落图回归:中央 ImageView 不得截胡拖放目标解析,MainWindow 拖放兜底开图。
+add_executable(tMainWindowDrop MainWindowDropTest.cpp)
+target_link_libraries(tMainWindowDrop PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowDrop COMMAND tMainWindowDrop)
+
 # F11 片2(P42) 网络 URL 直接打开:MainWindow 端到端——菜单入口 + Q_INVOKABLE
 # 下载→打开缝 + 粘贴识别网络链接 + 抢键让位。file:// 图片离线模拟远端。
 add_executable(tMainWindowUrlOpen MainWindowUrlOpenTest.cpp)
