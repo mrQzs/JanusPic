@@ -9,6 +9,7 @@
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/IDirectoryNavigator.h"
 
 #include <QtTest>
 #include <QAbstractScrollArea>
@@ -52,6 +53,7 @@ class MainWindowDropTest : public QObject {
     Q_OBJECT
 private slots:
     void centralViewMustNotSwallowDrops();
+    void dropTargetResolutionReachesWindow();
     void dropLocalFileOpensImage();
 };
 
@@ -75,8 +77,46 @@ void MainWindowDropTest::centralViewMustNotSwallowDrops() {
              "ImageView viewport 同理不得 acceptDrops");
 }
 
-// 端到端:携带本地图片 URL 的拖放送达 MainWindow → 经 openIncomingTarget
-// 打开该图(像素一致)。
+// Codex 复核中级项:上面的属性守卫只看 ImageView 本体;真实拖放目标解析
+// (QWidgetWindow::findDnDTarget)是自 childAt(光标位置) 沿父链向上取第一个
+// acceptDrops 的控件。忠实复刻该语义:窗口中央光标下最深子件到 MainWindow
+// 之间(欢迎态=StateView 层,开图态=viewport 层)不得有任何控件认领拖放,
+// 否则兜底被截胡——防未来新增覆盖层无意间开 acceptDrops 复发此 bug。
+void MainWindowDropTest::dropTargetResolutionReachesWindow() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("t.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    const auto assertChainClean = [&window](const char* stage) {
+        const QPoint center = window.centralWidget()->geometry().center();
+        for (QWidget* w = window.childAt(center); w && w != &window;
+             w = w->parentWidget()) {
+            QVERIFY2(!w->acceptDrops(),
+                     qPrintable(QStringLiteral("%1:%2(%3)不得认领拖放,"
+                                               "会截胡 MainWindow 兜底")
+                                    .arg(QLatin1String(stage),
+                                         w->objectName(),
+                                         QLatin1String(w->metaObject()->className()))));
+        }
+    };
+    assertChainClean("欢迎态");                       // StateView 覆盖层链
+
+    QVERIFY(ctx.navigator()->setCurrent(src));
+    QVERIFY(ctx.document()->open(src));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+    assertChainClean("开图态");                       // viewport/画布链
+}
+
+// MainWindow drop 处理器行为(非完整端到端:sendEvent 直达,绕过了真实
+// 目标解析——那一段由上面两用例守住):携带本地图片 URL 的拖放事件送达
+// MainWindow → 经 openIncomingTarget 打开该图(像素一致)。
 void MainWindowDropTest::dropLocalFileOpensImage() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     const QString src = writeImage(QDir(tmp.path()), QStringLiteral("dropped.png"),
