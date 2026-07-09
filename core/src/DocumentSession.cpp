@@ -97,7 +97,12 @@ void DocumentSession::onFrameReady(const QString& path, const QImage& img, int g
         return;
     }
     m_inFlight.remove(path);
-    if (!img.isNull()) m_cache.put(path, img);
+    if (!img.isNull()) {
+        m_cache.put(path, img);
+    } else {
+        // R1/T4.1:失败登记(预读失败同样登记——翻到坏图时同步报错不重解)。
+        m_failCache.insert(path, {generation, QDeadlineTimer(m_failTtlMs)});
+    }
 
     if (path != m_currentPath) return;   // 预读 / 陈旧结果：静默
 
@@ -127,6 +132,22 @@ bool DocumentSession::open(const QString& filePath) {
         return true;
     }
 
+    // R1/T4.1:负缓存命中——TTL 内且文件代际一致的已知坏文件,同步报错
+    // 不再触发解码(payload 带 cached=true 供测试/诊断区分);过期/失效
+    // 条目顺手清除,走正常解码重试。
+    if (const auto it = m_failCache.constFind(filePath); it != m_failCache.constEnd()) {
+        if (!it->ttl.hasExpired() && it->gen == m_generation.value(filePath, 0)) {
+            m_currentImage = QImage();
+            if (m_bus)
+                m_bus->publish(topics::kDocumentError,
+                               {{QStringLiteral("path"), filePath},
+                                {QStringLiteral("message"), QStringLiteral("decode failed")},
+                                {QStringLiteral("cached"), true}});
+            return true;
+        }
+        m_failCache.erase(it);
+    }
+
     m_stats.cacheMiss.fetch_add(1, std::memory_order_relaxed);
     m_currentImage = QImage();
     if (m_bus) m_bus->publish(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
@@ -139,6 +160,7 @@ void DocumentSession::invalidate(const QString& filePath) {
     ++m_generation[filePath];        // 飞行中的旧解码按代丢弃
     m_inFlight.remove(filePath);     // 允许随后的 open 立即发起新解码
     m_cache.remove(filePath);
+    m_failCache.remove(filePath);    // R1/T4.1:文件已变,失败结论作废
 }
 
 void DocumentSession::prefetch(const QStringList& paths) {

@@ -4,6 +4,7 @@
 #include "janus/core/IImageSource.h"
 #include "janus/core/FrameCache.h"
 
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QObject>
 #include <QSet>
@@ -50,6 +51,7 @@ public:
     void    setDecodeThreads(int n) override;         // A6:钳 1..16
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
+    void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测
 
     SessionStats statsForTest() const {
         SessionStats s;
@@ -88,6 +90,13 @@ private:
     // R1/T3.2:导航代际——open() 自增;Current 任务开跑时不符即放弃(软取消)。
     // 与 m_generation(文件失效)正交:前者防「切走后白跑」,后者防「重写后陈旧帧」。
     std::atomic<quint64>         m_navGeneration{0};
+
+    // R1/T4.1:失败负缓存——坏文件 TTL 内不反复重走全部源的解码回退链
+    //(现状每次切到坏图都全链重试)。gen 绑定文件代际:invalidate/重写后
+    // 失效;不放 FrameCache(QImage 语义,错误态污染职责)。仅 GUI 线程。
+    struct FailEntry { int gen; QDeadlineTimer ttl; };
+    QHash<QString, FailEntry>    m_failCache;
+    int                          m_failTtlMs = 30000;
 
     // R1/T1.1:计数器。decode 起止/耗时在 worker 线程更新,其余在 GUI 线程——
     // 统一 atomic,statsForTest 无锁快照。

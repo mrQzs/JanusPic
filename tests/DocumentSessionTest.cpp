@@ -60,6 +60,8 @@ public:
             QMutexLocker lock(&m_mutex);
             m_openOrder << path;
         }
+        // R1/T4.1:路径含 "bad" 的桩模拟解码失败(readFrame 出空帧)。
+        if (path.contains(QStringLiteral("bad"))) return nullptr;
         return std::make_unique<SlowStubStream>(m_delayMs);
     }
     QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
@@ -90,7 +92,54 @@ private slots:
     void burstOpensSkipStaleDecodes();             // R1/T3.2:软取消收敛
     void skipInFlightThenReopenRecovers();         // R1/T3.2:skip 补提竞态钉
     void staleSkipDoesNotEvictNewInFlight();       // R1/T3.2 复核:skip 回投 token 校验
+    void failureNegativeCacheAvoidsRedecode();     // R1/T4.1:失败负缓存
 };
+
+// R1/T4.1:坏文件解码失败入负缓存——TTL 内重开同路径不再触发解码,
+// 同步发 document.error(payload 带 cached=true);invalidate 清除立即
+// 可重试;TTL 过期自动重试。红:无负缓存时每次 open 都重走解码。
+void DocumentSessionTest::failureNegativeCacheAvoidsRedecode() {
+    SlowStubRegistry reg(10);
+    janus::plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+
+    int errors = 0, cachedErrors = 0;
+    bus.subscribe(QStringLiteral("document.error"), [&](const QVariantMap& p) {
+        ++errors;
+        if (p.value(QStringLiteral("cached")).toBool()) ++cachedErrors;
+    });
+
+    // 首次:异步解码失败 → error(非 cached)
+    QVERIFY(s.open(QStringLiteral("stub://bad1")));
+    QTRY_COMPARE_WITH_TIMEOUT(errors, 1, 5000);
+    QCOMPARE(cachedErrors, 0);
+    QCOMPARE(s.statsForTest().decodeStarted, qint64(1));
+
+    // TTL 内重开:同步 error(cached=true),不再解码
+    s.close();
+    QVERIFY(s.open(QStringLiteral("stub://bad1")));
+    QCOMPARE(errors, 2);                            // 同步路径,无需泵
+    QCOMPARE(cachedErrors, 1);
+    QCOMPARE(s.statsForTest().decodeStarted, qint64(1));
+
+    // invalidate 清负缓存:立即可重试(再次真解码)
+    s.invalidate(QStringLiteral("stub://bad1"));
+    QVERIFY(s.open(QStringLiteral("stub://bad1")));
+    QTRY_COMPARE_WITH_TIMEOUT(errors, 3, 5000);
+    QCOMPARE(s.statsForTest().decodeStarted, qint64(2));
+    QCOMPARE(cachedErrors, 1);
+
+    // TTL 过期自动重试
+    s.setFailureTtlForTest(50);
+    s.close();
+    QVERIFY(s.open(QStringLiteral("stub://bad2")));
+    QTRY_COMPARE_WITH_TIMEOUT(errors, 4, 5000);     // bad2 首败
+    QTest::qWait(80);                               // 越过 50ms TTL
+    s.close();
+    QVERIFY(s.open(QStringLiteral("stub://bad2")));
+    QTRY_COMPARE_WITH_TIMEOUT(errors, 5, 5000);
+    QCOMPARE(s.statsForTest().decodeStarted, qint64(4));   // bad2 解了两次
+}
 
 // R1/T3.2 Codex 复核(中):旧代 skip 回投若无条件 remove(path),会误删
 // invalidate 后重开的同路径新一代 in-flight 条目并重复补提——同路径双解码
