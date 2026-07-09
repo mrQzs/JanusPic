@@ -112,6 +112,16 @@ add_dependencies(tPluginManagerFixtures
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 
+# R1/T3.3:全局线程池上限(纯逻辑,QCoreApplication 即可)。
+add_executable(tThreadPoolTuning ThreadPoolTuningTest.cpp)
+target_link_libraries(tThreadPoolTuning PRIVATE janus::janus-base Qt6::Test)
+add_test(NAME ThreadPoolTuning COMMAND tThreadPoolTuning)
+
+# R1/T3.4:EventBus 线程契约告警。
+add_executable(tEventBusThread EventBusThreadTest.cpp)
+target_link_libraries(tEventBusThread PRIVATE janus::janus-plugin-sdk janus::janus-base Qt6::Test)
+add_test(NAME EventBusThread COMMAND tEventBusThread)
+
 add_executable(tCrashHandler CrashHandlerTest.cpp)
 target_link_libraries(tCrashHandler PRIVATE janus::janus-base Qt6::Test)
 add_test(NAME CrashHandler COMMAND tCrashHandler)
