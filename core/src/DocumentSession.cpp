@@ -7,6 +7,7 @@
 #include "janus/core/Precision.h"
 #include "janus/plugin/EventBus.h"
 
+#include <QColorSpace>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QVariantMap>
@@ -76,6 +77,35 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     // 构造后只读,worker 线程访问安全。
     if (!m_precisionPipeline && isDeepColor(img))
         img = img.convertToFormat(QImage::Format_ARGB32);
+    // T7:色彩归一(设计四审过门)——RGB 系帧的有效非 sRGB profile 统一
+    // 转 sRGB。不变量:目标 RGB 帧归一后 colorSpace==sRGB;无 profile 帧
+    // 按 sRGB 语义消费(元数据可为空,不硬打标)。灰度按**格式白名单**
+    // 跳过(QImage::isGrayscale() 遍历像素,昂贵且语义不同;灰度 profile
+    // 主要是 gamma 差异,非目标);32F 科研帧不带 colorSpace(FloatNormalize
+    // 值域拉伸无色彩管理语义)。转换未达成(Qt 对该 profile/格式组合
+    // no-op/部分变更)则恢复原帧并日志——禁止「标记 sRGB 像素半变换」的
+    // 假承诺。RGBA64 系保位深(A1 语义零触碰)。工作真值 = sRGB 为产品
+    // 定案:广色域→sRGB 单向归一,导出四空间是输出标定(设计 T7 §1)。
+    if (!img.isNull()) {
+        const QImage::Format fmt = img.format();
+        const bool grayish = fmt == QImage::Format_Grayscale8 ||
+                             fmt == QImage::Format_Grayscale16 ||
+                             fmt == QImage::Format_Alpha8 ||
+                             fmt == QImage::Format_Mono ||
+                             fmt == QImage::Format_MonoLSB;
+        const QColorSpace srgb(QColorSpace::SRgb);
+        const QColorSpace cs = img.colorSpace();
+        if (!grayish && cs.isValid() && cs != srgb) {
+            const QImage original = img;   // 隐式共享,快照零拷贝
+            img.convertToColorSpace(srgb);
+            if (img.colorSpace() != srgb) {
+                img = original;
+                if (m_logger)
+                    m_logger->warn(kLogCat,
+                                   QStringLiteral("ICC normalize no-op: %1").arg(path));
+            }
+        }
+    }
     r.image = img;
     return r;
 }

@@ -6,6 +6,7 @@
 #include "janus/plugin/EventBus.h"
 
 #include <QtTest>
+#include <QColorSpace>
 #include <QCoreApplication>
 #include <QDir>
 #include <QImage>
@@ -112,7 +113,160 @@ private slots:
     void pendingContractAndPageErrorKeepsOld();    // ⑩:pending 契约/页失败停旧页
     void pageFlipHitRevalidatesStamp();            // 复核修正(中1):翻页hit补文件级复核
     void invalidateDuringPendingFlipReissues();    // T8.2复核修正(中1):invalidate不吞pending
+    // --- T7.1:ICC→sRGB worker 归一(设计 T7 §5,四审过门;stub 注入主锚)---
+    void adobeRgbFrameNormalizedToSrgb();          // ①转换发生且像素==独立参照
+    void srgbAndUntaggedFramesUntouched();         // ②零成本路径逐位不变
+    void deepAdobeRgbKeepsRgba64();                // ③16-bit 保位深(A1 语义)
+    void grayscaleProfileSkipped();                // ④灰度跳过(非目标锁定)
+    void fullSyncNormalizesSameAsAsync();          // ⑤同步全解同真值
+    void adobeRgbPngEndToEnd();                    // E2E:真文件真 registry 全链
 };
+
+namespace {
+// T7.1:色彩桩——readFrame 返回指定格式+colorSpace 的已知色帧(内存注入,
+// 零编解码器依赖,设计门低1主锚)。
+class ColorStubStream : public core::IImageStream {
+public:
+    ColorStubStream(QImage::Format fmt, QColorSpace cs) : m_fmt(fmt), m_cs(cs) {}
+    QSize  size() const noexcept override { return {8, 8}; }
+    QImage readFrame(int) override {
+        QImage img(8, 8, m_fmt);
+        if (m_fmt == QImage::Format_Grayscale16) {
+            img.fill(40000);
+        } else if (m_fmt == QImage::Format_RGBA64) {
+            img.fill(QColor::fromRgba64(52000, 20000, 8000, 65535));
+        } else {
+            img.fill(QColor(200, 80, 30));
+        }
+        if (m_cs.isValid()) img.setColorSpace(m_cs);
+        return img;
+    }
+private:
+    QImage::Format m_fmt;
+    QColorSpace    m_cs;
+};
+
+class ColorStubRegistry : public core::IImageSourceRegistry {
+public:
+    ColorStubRegistry(QImage::Format fmt, QColorSpace cs) : m_fmt(fmt), m_cs(cs) {}
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        return std::make_unique<ColorStubStream>(m_fmt, m_cs);
+    }
+    QStringList supportedExtensions() const override { return {}; }
+    QStringList sourceNames() const override { return {QStringLiteral("color-stub")}; }
+private:
+    QImage::Format m_fmt;
+    QColorSpace    m_cs;
+};
+
+// 独立参照:与产品同一 Qt 通道换算期望值(锁「转换发生且正确」)。
+QImage srgbReference(QImage src) {
+    src.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
+    return src;
+}
+}  // namespace
+
+// ① AdobeRGB 打标帧:归一后 colorSpace==sRGB 且像素与独立参照逐位一致。
+void DocumentSessionTest::adobeRgbFrameNormalizedToSrgb() {
+    ColorStubRegistry reg(QImage::Format_RGB32, QColorSpace(QColorSpace::AdobeRgb));
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QVERIFY(s.open(QStringLiteral("stub://argb.png")));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+
+    const QImage got = s.currentImage();
+    QCOMPARE(got.colorSpace(), QColorSpace(QColorSpace::SRgb));
+    const QImage want = srgbReference(
+        ColorStubStream(QImage::Format_RGB32, QColorSpace(QColorSpace::AdobeRgb)).readFrame(0));
+    QCOMPARE(got.pixel(3, 3), want.pixel(3, 3));
+    QVERIFY(got.pixel(3, 3) != qRgb(200, 80, 30));   // 像素确实变换了
+}
+
+// ② sRGB 打标 / 无 profile:像素逐位不变(零成本路径;无 profile 帧按
+//    sRGB 语义消费,元数据可为空——G1 不变量)。
+void DocumentSessionTest::srgbAndUntaggedFramesUntouched() {
+    for (const QColorSpace cs :
+         {QColorSpace(QColorSpace::SRgb), QColorSpace()}) {
+        ColorStubRegistry reg(QImage::Format_RGB32, cs);
+        plugin::EventBus bus;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        QVERIFY(s.open(QStringLiteral("stub://plain.png")));
+        QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+        QCOMPARE(s.currentImage().pixel(3, 3), qRgb(200, 80, 30));
+    }
+}
+
+// ③ RGBA64 AdobeRGB:归一保位深(A1 16-bit 语义零触碰)且空间已归一。
+void DocumentSessionTest::deepAdobeRgbKeepsRgba64() {
+    ColorStubRegistry reg(QImage::Format_RGBA64, QColorSpace(QColorSpace::AdobeRgb));
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QVERIFY(s.open(QStringLiteral("stub://argb16.png")));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+
+    const QImage got = s.currentImage();
+    QCOMPARE(got.format(), QImage::Format_RGBA64);
+    QCOMPARE(got.colorSpace(), QColorSpace(QColorSpace::SRgb));
+    const QImage want = srgbReference(
+        ColorStubStream(QImage::Format_RGBA64, QColorSpace(QColorSpace::AdobeRgb)).readFrame(0));
+    QCOMPARE(reinterpret_cast<const QRgba64*>(got.constScanLine(3))[3],
+             reinterpret_cast<const QRgba64*>(want.constScanLine(3))[3]);
+}
+
+// ④ 灰度带 profile:跳过归一,像素不变(非目标锁定,格式白名单)。
+void DocumentSessionTest::grayscaleProfileSkipped() {
+    ColorStubRegistry reg(QImage::Format_Grayscale16, QColorSpace(QColorSpace::AdobeRgb));
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QVERIFY(s.open(QStringLiteral("stub://gray16.png")));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+
+    const QImage got = s.currentImage();
+    QCOMPARE(got.format(), QImage::Format_Grayscale16);
+    QCOMPARE(reinterpret_cast<const quint16*>(got.constScanLine(3))[3], quint16(40000));
+}
+
+// E2E 可用性:AdobeRGB PNG 经真实 registry 全链归一。Qt PNG writer 若不
+// 嵌 ICC(回读 colorSpace 无效)则 QSKIP——文件锚由 T7.2 的 TIFF
+// ICCPROFILE fixture 承接(设计 §5)。
+void DocumentSessionTest::adobeRgbPngEndToEnd() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("argb.png"));
+    QImage src(16, 16, QImage::Format_RGB32);
+    src.fill(QColor(200, 80, 30));
+    src.setColorSpace(QColorSpace(QColorSpace::AdobeRgb));
+    QVERIFY(src.save(path, "PNG"));
+    {   // 回读探测:writer 是否真嵌了 ICC。
+        QImage probe(path);
+        if (!probe.colorSpace().isValid())
+            QSKIP("Qt PNG writer 未嵌 ICC——E2E 文件锚由 T7.2 TIFF fixture 承接");
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocIccPng"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+    QVERIFY(doc->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().colorSpace(), QColorSpace(QColorSpace::SRgb));
+    QCOMPARE(doc->currentImage().pixel(3, 3), srgbReference(src).pixel(3, 3));
+}
+
+// ⑤ decodeCurrentFullSync 与异步路径同真值(同一 decode() 通道)。
+void DocumentSessionTest::fullSyncNormalizesSameAsAsync() {
+    ColorStubRegistry reg(QImage::Format_RGB32, QColorSpace(QColorSpace::AdobeRgb));
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QVERIFY(s.open(QStringLiteral("stub://sync.png")));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    const QRgb asyncPixel = s.currentImage().pixel(3, 3);
+
+    const QImage full = s.decodeCurrentFullSync();
+    QVERIFY(!full.isNull());
+    QCOMPARE(full.colorSpace(), QColorSpace(QColorSpace::SRgb));
+    QCOMPARE(full.pixel(3, 3), asyncPixel);
+}
 
 namespace {
 // T8.1:多页桩——页 i 纯色 (10+40i, 20, 30) 作像素锚点;delayMs 制造慢解码
