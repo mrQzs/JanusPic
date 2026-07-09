@@ -111,6 +111,7 @@ private slots:
     void prefetchThenOpenRestoresPageCount();      // ⑨:cache-hit 恢复页数
     void pendingContractAndPageErrorKeepsOld();    // ⑩:pending 契约/页失败停旧页
     void pageFlipHitRevalidatesStamp();            // 复核修正(中1):翻页hit补文件级复核
+    void invalidateDuringPendingFlipReissues();    // T8.2复核修正(中1):invalidate不吞pending
 };
 
 namespace {
@@ -340,6 +341,25 @@ void DocumentSessionTest::prefetchThenOpenRestoresPageCount() {
     QVERIFY(s.open(path));                                // 重开同 truth
     QCOMPARE(s.pageCount(), 2);
     QCOMPARE(s.currentPage(), 0);
+}
+
+// T8.2 复核修正(中1):verifier stale→invalidate 清掉 pending 翻页在飞
+// 任务(gen++ 回投丢弃)后必须补提——否则不发 opened 也不发 error,
+// pendingPage 永不复位(UI 动作长期禁用)。未修正:QTRY 超时死等。
+void DocumentSessionTest::invalidateDuringPendingFlipReissues() {
+    MultiPageStubRegistry reg(2, /*delayMs=*/150);   // 慢解码:invalidate 必然打在飞行中
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    const QString path = QStringLiteral("stub://invpend.tif");
+    QVERIFY(s.open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+
+    s.setCurrentPage(1);            // miss,150ms 在飞,pending=1
+    QCOMPARE(s.currentPage(), 0);
+    s.invalidate(path);             // 模拟 stamp 复核 stale(gen++ 清在飞)
+    // 修正后:invalidate 内补提 → 新代际任务解码 → 正常发布落定。
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+    QCOMPARE(s.currentImage().pixel(2, 2), pageColor(1));
 }
 
 // 复核修正(实现门中1):翻页 cache-hit 自增 navGen 会让 open 发起的

@@ -20,7 +20,7 @@ public:
         m.id = QStringLiteral("com.janus.test-lifecycle");
         m.name = QStringLiteral("Lifecycle Test Plugin");
         m.version = QStringLiteral("1.0.0");
-        m.abi = QStringLiteral("janus-plugin-2.0");
+        m.abi = QStringLiteral("janus-plugin-2.1");
         m.load_mode = QStringLiteral("in-process");
         return m;
     }

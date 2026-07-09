@@ -387,6 +387,13 @@ void DocumentSession::invalidate(const QString& filePath) {
     }
     m_cache.removeByPrefix(filePath);   // T8.1:文件级失效清全页
     m_failCache.remove(filePath);    // R1/T4.1:文件已变,失败结论作废
+    // T8.2 复核修正(中1):invalidate(典型:stamp 复核判 stale)会清掉
+    // pending 翻页的在飞任务(gen++ 使其回投按代丢弃)——若该文件正是
+    // 当前文档且有 pending 页,必须补提 Current(新代际解新字节,恰是
+    // 用户想要的新鲜帧),否则 m_pendingPage 永不复位:不发 opened 也
+    // 不发 error,UI 危险动作长期禁用、翻页 loading 无收口。
+    if (filePath == m_currentPath && m_pendingPage >= 0)
+        requestDecode(filePath, m_pendingPage, DecodeClass::Current);
 }
 
 void DocumentSession::prefetch(const QStringList& paths) {

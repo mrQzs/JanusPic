@@ -16,7 +16,7 @@ struct JANUS_PLUGIN_API PluginMetadata {
     QString     version;
     QString     author;
     QString     license;
-    QString     abi          = QStringLiteral("janus-plugin-2.0");
+    QString     abi          = QStringLiteral("janus-plugin-2.1");
     QString     category;
     int         tier         = 0;
     QString     load_mode    = QStringLiteral("in-process");

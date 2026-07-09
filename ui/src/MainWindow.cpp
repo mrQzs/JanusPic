@@ -3535,9 +3535,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_copyImageAct)  m_copyImageAct->setEnabled(true);
             if (m_copyFileAct)   m_copyFileAct->setEnabled(true);
             if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(true);
-            // 撤销基态重建为旧页帧(翻页 loading 曾清空防跨页污染)。
-            if (m_undoStack && m_ctx && m_ctx->document()) {
-                m_undoStack->reset(m_ctx->document()->currentImage());
+            // 撤销基态重建为**画布真值**(复核修正中2):applyImage 只改
+            // 视图不回写会话,doc->currentImage() 是未编辑原帧——画布若
+            // 带旧页编辑,用它作基态会让后续撤销回错帧;
+            // currentSourceImage 才是用户此刻所见。
+            if (m_undoStack && m_view) {
+                m_undoStack->reset(m_view->currentSourceImage());
                 refreshUndoActions();
             }
             updatePageUi();

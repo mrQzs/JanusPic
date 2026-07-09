@@ -3,6 +3,6 @@
   "id": "com.janus.test-bad-abi",
   "name": "Bad ABI Test Plugin",
   "version": "1.0.0",
-  "abi": "janus-plugin-2.0",
+  "abi": "janus-plugin-2.1",
   "load_mode": "in-process"
 }
