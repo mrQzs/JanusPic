@@ -124,8 +124,9 @@ QVector<Entry> m_allEntries;   // 原 QStringList
 记非目标。
 
 **方案**:DirectoryNavigator 改继承 QObject(实现类变化,
-`IDirectoryNavigator` 纯接口除两处尾插外不动);扫描任务进**独立
-单线程池**(防被解码任务饿死/防占解码槽)。
+`IDirectoryNavigator` 纯接口除 `isScanning()` 尾插与 setCurrent 契约
+注释修订外不动);扫描任务进**独立单线程池**(防被解码任务饿死/
+防占解码槽)。
 
 - **接口尾插×1 + 语义修订×1**(消费方零重编不成立——改导出头,
   全量重建,ABI 记忆条目适用):
