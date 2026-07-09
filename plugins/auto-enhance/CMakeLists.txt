@@ -14,8 +14,9 @@ janus_add_plugin(auto-enhance
         janus::janus-base
 )
 
-# Retinex/CLAHE 走 OpenCV（运行时 DLL 已由 janus-core 的 POST_BUILD 复制到 exe 目录）。
+# Retinex/CLAHE 走 OpenCV(T6.5:core 已退 OpenCV,运行时 DLL 由消费方自取)。
 # 经 janus::opencv 门控:Debug 配置自动禁用(仅 Release 库,混链是 UB),降级到灰世界。
 if(JANUS_HAS_OPENCV)
     target_link_libraries(auto-enhance PRIVATE janus::opencv)
+    janus_copy_opencv_runtime(auto-enhance)
 endif()

@@ -58,13 +58,6 @@ if(JANUS_HAS_LIBRAW)
     )
 endif()
 
-if(JANUS_HAS_OPENCV)
-    list(APPEND _sources
-        src/OpenCvImageSource.cpp
-        src/OpenCvImageSource.h
-    )
-endif()
-
 if(JANUS_HAS_LIBHEIF)
     list(APPEND _sources
         src/HeifImageSource.cpp
@@ -103,17 +96,10 @@ if(JANUS_HAS_ZLIB)
     )
 endif()
 
-if(JANUS_HAS_OPENCV)
-    # 经 janus::opencv 门控:Debug 配置自动禁用(仅 Release 库,混链是 UB)。
-    target_link_libraries(janus-core PRIVATE janus::opencv)
-    add_custom_command(TARGET janus-core POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${JANUS_OPENCV_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:janus-core>"
-        COMMENT "Copying OpenCV runtime DLLs next to janus-core"
-        VERBATIM
-    )
-endif()
+# R1/T6.5:core 不再依赖 OpenCV(OpenCvImageSource 已删,兜底由
+# WicImageSource 承担)。OpenCV 运行时 DLL 拷贝随迁给各消费方——链
+# janus::opencv 的插件/测试各自调 janus_copy_opencv_runtime(),谁被
+# 构建谁保证 DLL 在位(copy_if_different 幂等)。
 
 if(JANUS_HAS_TIFF)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_TIFF=1)

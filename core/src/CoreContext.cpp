@@ -12,9 +12,6 @@
 #if JANUS_HAS_LIBHEIF
 #include "HeifImageSource.h"
 #endif
-#if JANUS_HAS_OPENCV
-#include "OpenCvImageSource.h"
-#endif
 #include "QtImageSource.h"
 #include "SvgImageSource.h"
 #include "WicImageSource.h"
@@ -83,16 +80,9 @@ void CoreContext::registerBuiltinImageSources() {
             && m_impl->config->get(QStringLiteral("perf/rawFullDecode"), false)
                    .toBool()));
 #endif
-#if JANUS_HAS_OPENCV
-    // R1/T4.2(设计门二轮门禁执行):OPENCV_IO_MAX_IMAGE_PIXELS 在本 4.12
-    // 构建实测不生效——qputenv 与「进程启动前置 env=1000」双路下,6144px
-    // 样张均照常解出(tOpenCvImageSource 有事实哨兵钉住)。imdecode 无
-    // 分配前像素校验 = 兜底源对恶意/巨幅图无保护,按门禁**不注册**
-    // (「解码后检查释放」不防 OOM,不允许过门)。损失仅「Qt 失败后的
-    // 二次机会」(PNM 等 Qt 本就支持);根治在 T6 WIC 兜底替换。
-    // OpenCvImageSource 类保留编译(输入字节上限护栏在,供哨兵变绿后
-    // 重新启用/评估)。
-#endif
+    // R1/T6.5:OpenCvImageSource 已删除(T4.2 门禁起未注册的死代码,
+    // OPENCV_IO_MAX_IMAGE_PIXELS 实测不生效、imdecode 无分配前校验)。
+    // 兜底职责由文末 WicImageSource 承担(分配前拒超限,双配置可用)。
 #if JANUS_HAS_LIBHEIF
     // 片H1:HEIC/HEIF(iPhone 默认格式)。扩展名与 ftyp 魔数分流,与其他
     // 源无交集;>8bit 直通 RGBA64(A1 管线)。

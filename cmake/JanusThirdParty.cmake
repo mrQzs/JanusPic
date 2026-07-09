@@ -94,6 +94,21 @@ if(JANUS_USE_OPENCV)
             "${JANUS_OPENCV_IMGPROC_DLL}"
             ${_opencv_dependency_dlls})
         list(REMOVE_DUPLICATES JANUS_OPENCV_RUNTIME_DLLS)
+        # R1/T6.5:core 退出 OpenCV 后,运行时 DLL 拷贝由消费方自取——
+        # 每个链 janus::opencv 的目标调本函数(copy_if_different 幂等,
+        # 多目标重复调用无害;目的地与旧 core 拷贝点一致 = 测试 exe 与
+        # 主程序共用的输出目录)。tests 侧 3rdparty/opencv/bin 的 PATH
+        # 注入已一并删除:输出目录是 DLL 唯一运行来源,缺拷立红不再被
+        # PATH 兜住。
+        function(janus_copy_opencv_runtime target)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        ${JANUS_OPENCV_RUNTIME_DLLS}
+                        "$<TARGET_FILE_DIR:janus-core>"
+                COMMENT "Copying OpenCV runtime DLLs for ${target}"
+                VERBATIM
+            )
+        endfunction()
         message(STATUS "JanusPic: OpenCV minimal import -> ${_opencv_root}")
         if(JANUS_OPENCV_EXTRA_RUNTIME_DIRS)
             message(STATUS "JanusPic: OpenCV extra runtime dirs -> ${JANUS_OPENCV_EXTRA_RUNTIME_DIRS}")

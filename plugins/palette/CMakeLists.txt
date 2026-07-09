@@ -17,8 +17,9 @@ janus_add_plugin(palette
         janus::janus-base
 )
 
-# K-Means 主色聚类走 OpenCV(运行时 DLL 已由 janus-core POST_BUILD 复制到 exe 目录)。
+# K-Means 主色聚类走 OpenCV(T6.5:core 已退 OpenCV,运行时 DLL 由消费方自取)。
 # 经 janus::opencv 门控:Debug 配置自动禁用,降级到直方图取主色。
 if(JANUS_HAS_OPENCV)
     target_link_libraries(palette PRIVATE janus::opencv)
+    janus_copy_opencv_runtime(palette)
 endif()

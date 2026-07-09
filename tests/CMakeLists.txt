@@ -235,27 +235,9 @@ if(JANUS_HAS_TIFF)
     add_test(NAME TiffFloatE2E COMMAND tTiffFloatE2E)
 endif()
 
-if(JANUS_HAS_OPENCV)
-    # 编入 OpenCvImageSource.cpp(私有类,DLL 不导出):高位深 matToImage 用例
-    # 需直接实例化该源(绕开 registry 里其他源对 TIFF 的抢先),样张经 cv::imwrite
-    # 直写,故测试自身也链 janus::opencv(Debug 下宏缺席,用例 QSKIP)。
-    add_executable(tOpenCvImageSource OpenCvImageSourceTest.cpp
-        ${CMAKE_SOURCE_DIR}/core/src/OpenCvImageSource.cpp
-        ${CMAKE_SOURCE_DIR}/core/src/OpenCvImageSource.h)
-    target_include_directories(tOpenCvImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
-    target_link_libraries(tOpenCvImageSource PRIVATE
-        janus::janus-core janus::janus-base janus::opencv Qt6::Test)
-    # 该测试验证「OpenCV 集成存在」;Debug 配置下 OpenCV 被门控禁用。
-    # 多配置生成器以 CONFIGURATIONS 限定;单配置生成器 CONFIGURATIONS 不读
-    # CMAKE_BUILD_TYPE(裸 ctest 会静默过滤成假阴性),故按构建类型注册。
-    get_property(_janus_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-    if(_janus_is_multi_config)
-        add_test(NAME OpenCvImageSource COMMAND tOpenCvImageSource
-                 CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
-    elseif(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-        add_test(NAME OpenCvImageSource COMMAND tOpenCvImageSource)
-    endif()
-endif()
+# R1/T6.5:tOpenCvImageSource 已删——OpenCvImageSource 随 core 退出
+# OpenCV 移除;其 16U 直通/32F 科研值域语义契约由 tFloatNormalize(纯
+# 函数)+ tTiffFloatE2E(registry 端到端,覆盖面反超原直接实例化)承接。
 
 if(JANUS_HAS_LIBHEIF)
     # 片H1 HEIC 解码:私有源直接实例化(先例 tOpenCvImageSource)+ registry
@@ -577,11 +559,12 @@ target_include_directories(tGeometryEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/g
 target_link_libraries(tGeometryEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tGeometryEngine PRIVATE janus::opencv)   # Debug 自动禁用
+    janus_copy_opencv_runtime(tGeometryEngine)   # T6.5:DLL 消费方自取
 endif()
 add_test(NAME GeometryEngine COMMAND tGeometryEngine)
 if(JANUS_HAS_OPENCV)
     set_tests_properties(GeometryEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 else()
     set_tests_properties(GeometryEngine PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -599,11 +582,12 @@ target_include_directories(tCropRotateModel PRIVATE ${CMAKE_SOURCE_DIR}/plugins/
 target_link_libraries(tCropRotateModel PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:引擎依赖 core 精度工具
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tCropRotateModel PRIVATE janus::opencv)   # Debug 自动禁用
+    janus_copy_opencv_runtime(tCropRotateModel)
 endif()
 add_test(NAME CropRotateModel COMMAND tCropRotateModel)
 if(JANUS_HAS_OPENCV)
     set_tests_properties(CropRotateModel PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 else()
     set_tests_properties(CropRotateModel PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -623,11 +607,12 @@ target_include_directories(tCropRotateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins
 target_link_libraries(tCropRotateDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16i
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tCropRotateDialog PRIVATE janus::opencv)   # Debug 自动禁用
+    janus_copy_opencv_runtime(tCropRotateDialog)
 endif()
 add_test(NAME CropRotateDialog COMMAND tCropRotateDialog)
 if(JANUS_HAS_OPENCV)
     set_tests_properties(CropRotateDialog PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 else()
     set_tests_properties(CropRotateDialog PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -652,11 +637,12 @@ target_include_directories(tResizeEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/res
 target_link_libraries(tResizeEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tResizeEngine PRIVATE janus::opencv)   # Debug 自动禁用
+    janus_copy_opencv_runtime(tResizeEngine)
 endif()
 add_test(NAME ResizeEngine COMMAND tResizeEngine)
 if(JANUS_HAS_OPENCV)
     set_tests_properties(ResizeEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 else()
     set_tests_properties(ResizeEngine PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -1061,11 +1047,12 @@ target_include_directories(tAutoEnhanceEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugin
 target_link_libraries(tAutoEnhanceEngine PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tAutoEnhanceEngine PRIVATE janus::opencv)   # Debug 自动禁用
+    janus_copy_opencv_runtime(tAutoEnhanceEngine)
 endif()
 add_test(NAME AutoEnhanceEngine COMMAND tAutoEnhanceEngine)
 if(JANUS_HAS_OPENCV)
     set_tests_properties(AutoEnhanceEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 else()
     set_tests_properties(AutoEnhanceEngine PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -1153,11 +1140,12 @@ target_include_directories(tPaletteEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/pa
 target_link_libraries(tPaletteEngine PRIVATE Qt6::Gui Qt6::Test)
 if(JANUS_HAS_OPENCV)
     target_link_libraries(tPaletteEngine PRIVATE janus::opencv)   # Debug 自动禁用→直方图降级
+    janus_copy_opencv_runtime(tPaletteEngine)
 endif()
 add_test(NAME PaletteEngine COMMAND tPaletteEngine)
 if(JANUS_HAS_OPENCV)
     set_tests_properties(PaletteEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 else()
     set_tests_properties(PaletteEngine PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -1538,11 +1526,6 @@ if(JANUS_HAS_TIFF)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 
-if(JANUS_HAS_OPENCV AND TEST OpenCvImageSource)   # 单配置 Debug 下未注册
-    set_tests_properties(OpenCvImageSource PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
-endif()
-
 if(JANUS_HAS_LIBHEIF AND TEST HeifImageSource)
     set_tests_properties(HeifImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/libheif/bin")
@@ -1623,7 +1606,7 @@ target_link_libraries(tThumbnailGridView PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME ThumbnailGridView COMMAND tThumbnailGridView)
 set_tests_properties(ThumbnailGridView PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 文件浏览 · BrowseDetailsView 详情视图（编入源 + 复用 BrowseModel）。
 add_executable(tBrowseDetailsView
@@ -1643,7 +1626,7 @@ target_link_libraries(tBrowseDetailsView PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME BrowseDetailsView COMMAND tBrowseDetailsView)
 set_tests_properties(BrowseDetailsView PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 文件浏览 · FileBrowserWindow E2E（编入窗口 + 全部浏览部件源；中和导出宏,不链 janus-ui）。
 add_executable(tFileBrowserWindowE2E
@@ -1678,7 +1661,7 @@ target_link_libraries(tFileBrowserWindowE2E PRIVATE
     Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME FileBrowserWindowE2E COMMAND tFileBrowserWindowE2E)
 set_tests_properties(FileBrowserWindowE2E PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 文件浏览 · BrowseModel 数据引擎（内部 ui 类，编入测试 exe；需图像源 DLL 在 PATH）。
 add_executable(tBrowseModel
@@ -1693,7 +1676,7 @@ target_link_libraries(tBrowseModel PRIVATE
     janus::janus-core janus::janus-base Qt6::Gui Qt6::Concurrent Qt6::Test)
 add_test(NAME BrowseModel COMMAND tBrowseModel)
 set_tests_properties(BrowseModel PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 文件浏览 · BreadcrumbBar 面包屑（内部 ui 类，编入测试 exe）。
 add_executable(tBreadcrumbBar
@@ -1739,7 +1722,7 @@ target_link_libraries(tFileInfoPanel PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME FileInfoPanel COMMAND tFileInfoPanel)
 set_tests_properties(FileInfoPanel PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 设置对话框（编入源 + CoreContext + FakeThemeService；offscreen）。
 add_executable(tSettingsDialog
@@ -1965,7 +1948,7 @@ target_link_libraries(tSlideshowWindow PRIVATE
     Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME SlideshowWindow COMMAND tSlideshowWindow)
 set_tests_properties(SlideshowWindow PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 信息与管理 · 纯函数模型（属性分组/历史分桶/插件分 tier；无 widget，GUILESS）。
 add_executable(tInfoManagerModel
@@ -2037,7 +2020,7 @@ target_link_libraries(tCompareWindow PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
 add_test(NAME CompareWindow COMMAND tCompareWindow)
 set_tests_properties(CompareWindow PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 对比选片 · 裁决存储（持久化逻辑；真实 ConfigStore，GUILESS）。
 add_executable(tCullStore
@@ -2107,7 +2090,7 @@ target_link_libraries(tDualPageWindow PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME DualPageWindow COMMAND tDualPageWindow)
 set_tests_properties(DualPageWindow PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/opencv/bin")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 插件中心 · 窗口（编入源 + 模型；FakePluginManager 注入；offscreen）。
 add_executable(tPluginHubWindow
