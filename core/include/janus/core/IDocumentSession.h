@@ -46,6 +46,12 @@ public:
     // 异步全尺寸重解码当前图:完成经既有 opened 事件替换帧并覆盖缓存
     // (此后同帧命中直接复用,内存交 LRU——设计 §1 取舍)。
     virtual void    requestFullResolution() = 0;
+    // R1/T2.4:同步全尺寸解码当前图(GUI 线程直调解码内核,绕线程池)。
+    // ensure-full 通道专用:编辑/导出是重操作,忙光标下同步全解可接受
+    // (异步 ensure 引入重入/事件泵复杂度,设计 §6.4 取舍)。成功即覆盖
+    // 缓存与会话帧但**不发事件**(调用方自行更新视图/撤销基态);失败
+    // 返回空帧且不动现态。
+    virtual QImage  decodeCurrentFullSync() = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.

@@ -53,6 +53,7 @@ public:
     void    setViewportHint(const QSize& physicalPx) override;
     bool    currentIsDownscaled() const override;
     void    requestFullResolution() override;
+    QImage  decodeCurrentFullSync() override;   // R1/T2.4
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测

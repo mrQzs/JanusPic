@@ -67,6 +67,12 @@ public:
 
     void openImage(const QString& path);   // 供浏览窗请求在看图窗打开
 
+    // R1/T2.4:全尺寸保证通道——像素外流/进编辑的 8 入口统一收口
+    // (SafeSave/QuickSave/打印/复制/壁纸/编辑服务/undo 基态/编辑对话框)。
+    // fullAvailable=false(超限/损坏)时敏感入口**中止并提示,零静默降级**。
+    struct EnsureFullResult { QImage image; bool fullAvailable = false; };
+    EnsureFullResult ensureFullCurrentImage();
+
     // R1/T3.1 测试探针:白屏修复(150ms 延迟加载指示)的行为断言点。
     bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
     bool canvasHasImageForTest() const;        // 画布持有帧(旧帧保留断言)

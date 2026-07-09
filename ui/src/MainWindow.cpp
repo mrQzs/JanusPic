@@ -251,11 +251,12 @@ public:
         // 撤销基态接线在未派发的 opened 处理器里,提前暴露会让消费方在
         // 半接线状态动手(MainWindowUndo 竞态根因)。窗口期编辑动作本已禁用。
         if (m_window->m_shownPath != doc->currentPath()) return {};
-        if (m_window->m_view) {
-            const QImage img = m_window->m_view->currentSourceImage();
-            if (!img.isNull()) return img;
-        }
-        return doc->currentImage();
+        // R1/T2.4:编辑取帧过全尺寸保证——降采样帧进编辑=把缩小图当源图
+        // 处理,编辑结果永久缩小;不可得(超限/损坏)返回空,插件按「无帧」
+        // 拒绝进入编辑,零静默降级(设计 §6.4 失败语义)。
+        const auto full = m_window->ensureFullCurrentImage();
+        if (!full.fullAvailable) return {};
+        return full.image;
     }
 
     bool applyImage(const QImage& image) override {
@@ -1559,6 +1560,31 @@ void MainWindow::resizeEvent(QResizeEvent* e) {
     updateViewportHint();  // R1:T2.5 前恒为空喂(全尺寸),接线点先就位
 }
 
+// R1/T2.4:全尺寸保证——现帧非降采样直接返回(动画帧经 view 分支,
+// QMovie 不入缓存 downscaled 恒 false);降采样态忙光标同步全解,成功后
+// 更新视图(保持缩放/中心不 refit——setImage 会重排,此处直写显示基)
+// 并重置撤销基态(Codex 设计门:undo 回全尺寸)。失败不动现态。
+MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return {QImage(), false};
+    if (!doc->currentIsDownscaled()) {
+        QImage img = m_view ? m_view->currentSourceImage() : QImage();
+        if (img.isNull()) img = doc->currentImage();
+        return {img, !img.isNull()};
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const QImage full = doc->decodeCurrentFullSync();
+    QApplication::restoreOverrideCursor();
+    if (full.isNull()) {
+        statusBar()->showMessage(
+            QStringLiteral("原图无法完整解码,已取消以避免输出缩小图"), 5000);
+        return {m_view ? m_view->currentSourceImage() : QImage(), false};
+    }
+    if (m_view) m_view->setImage(full);
+    if (m_undoStack) { m_undoStack->reset(full); refreshUndoActions(); }
+    return {full, true};
+}
+
 // R1/T2.3 建、T2.5 启用:喂解码视口提示(物理像素=视口×DPR)。**降采样
 // 行为开关收在此处**——机制片(T2.3)不切换行为:「原始大小/放大」必须
 // 与 requestFullResolution 联动后才能启用(否则 1:1 显示的是缩小帧,
@@ -2522,10 +2548,10 @@ void MainWindow::openInfoManager(int initialPage) {
 void MainWindow::onSafeSaveAs() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    // 优先用 ImageView 的当前帧（动画时为实际显示帧），无图时回退到 session 解码帧
-    const QImage img = (m_view && !m_view->currentSourceImage().isNull())
-                       ? m_view->currentSourceImage()
-                       : doc->currentImage();
+    // R1/T2.4:像素外流入口先过全尺寸保证(降采样帧不得静默落盘)。
+    const auto full = ensureFullCurrentImage();
+    if (!full.fullAvailable) return;   // 已提示,零降级输出
+    const QImage img = full.image;
     if (img.isNull()) return;
 
     // Suggest a save path next to the original with "_safe" suffix
@@ -2583,6 +2609,9 @@ void MainWindow::onPrint() {
     }
     // 当前图传显示帧（旋转/翻转/动画当前帧所见即所得），其余从文件读。
     // 用 orientedImage()：currentSourceImage() 未应用显示朝向（Codex review）。
+    // R1/T2.4:打印为像素外流——先过全尺寸保证(helper 更新显示基后,
+    // orientedImage 反映全尺寸+朝向);不可得则中止。
+    if (!ensureFullCurrentImage().fullAvailable) return;
     QImage shown = m_view ? m_view->orientedImage() : QImage();
     if (shown.isNull()) shown = doc->currentImage();
     // F06：优先级「上次值(print/last) > 设置页默认(print/default) > 出厂」。
@@ -2603,10 +2632,10 @@ void MainWindow::onPrint() {
 void MainWindow::onQuickSaveTo(const QString& suffix) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    // 与安全另存一致：优先 ImageView 当前帧（动画时为实际显示帧），否则 session 解码帧
-    const QImage img = (m_view && !m_view->currentSourceImage().isNull())
-                       ? m_view->currentSourceImage()
-                       : doc->currentImage();
+    // 与安全另存一致;R1/T2.4:像素外流先过全尺寸保证。
+    const auto full = ensureFullCurrentImage();
+    if (!full.fullAvailable) return;
+    const QImage img = full.image;
     if (img.isNull()) return;
 
     const QFileInfo fi(doc->currentPath());
@@ -3681,6 +3710,8 @@ void MainWindow::onCopyImage() {
     // 片F4a(Codex 连带修正):复制取 orientedImage——旋转/翻转后的所见帧。
     // currentSourceImage 未应用显示朝向,复制会得到未旋转图(与打印路径
     // 同款教训);编辑帧与动画当前帧语义不变。
+    // R1/T2.4:像素外流先过全尺寸保证(helper 更新显示基,oriented 反映全帧)。
+    if (!ensureFullCurrentImage().fullAvailable) return;
     QImage img = m_view ? m_view->orientedImage() : QImage();
     if (img.isNull()) img = doc->currentImage();
     if (img.isNull()) {
@@ -3862,6 +3893,8 @@ bool MainWindow::openImageFromUrl(const QString& url) {
 void MainWindow::setWallpaperWithStyle(WallpaperStyle style) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
+    // R1/T2.4:像素外流先过全尺寸保证。
+    if (!ensureFullCurrentImage().fullAvailable) return;
     QImage img = m_view ? m_view->orientedImage() : QImage();
     if (img.isNull()) img = doc->currentImage();
     if (img.isNull()) {

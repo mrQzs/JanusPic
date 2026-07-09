@@ -292,6 +292,17 @@ bool DocumentSession::currentIsDownscaled() const {
     return m_cache.entry(m_currentPath).downscaled;
 }
 
+QImage DocumentSession::decodeCurrentFullSync() {
+    if (m_currentPath.isEmpty()) return {};
+    const DecodeResult r = decode(m_currentPath, /*forceFull=*/true);
+    if (r.image.isNull()) return {};
+    const FileStamp st = statStamp(m_currentPath);
+    m_cache.put(m_currentPath,
+                FrameEntry{r.image, st.mtimeMs, st.size, r.fullSize, false});
+    m_currentImage = r.image;
+    return r.image;
+}
+
 void DocumentSession::requestFullResolution() {
     if (m_currentPath.isEmpty() || !currentIsDownscaled()) return;
     // 全尺寸重解走既有 Current 通道(优先级/软取消/stamp 双取全部复用);

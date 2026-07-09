@@ -1,0 +1,137 @@
+// R1/T2.4(规划R1):ensure-full 全尺寸保证通道——像素外流/进编辑的入口
+// 在降采样态下必须拿到全尺寸帧(经 decodeCurrentFullSync 同步重解,helper
+// 更新显示基+撤销基态);全尺寸不可得(文件损毁)时敏感入口中止且零输出,
+// 现帧不受打扰(设计 §6.4 失败语义)。
+// 降采样态构造:session 级 setViewportHint 直调(UI 喂 hint 由 T2.5 启用,
+// 本片测保护通道本身)。
+
+#include "janus/ui/MainWindow.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/ui/IImageEditUiService.h"
+#include "janus/plugin/ServiceLocator.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QTemporaryDir>
+
+using namespace janus;
+
+namespace {
+
+class FakeConfig final : public base::IConfigStore {
+public:
+    QVariant get(const QString& k, const QVariant& d = {}) const override {
+        return values.value(k, d);
+    }
+    void set(const QString& k, const QVariant& v) override { values.insert(k, v); }
+    void remove(const QString& k) override { values.remove(k); }
+    void sync() override {}
+    QHash<QString, QVariant> values;
+};
+
+QString writeBig(const QDir& dir, const QString& name) {
+    QImage img(1600, 1200, QImage::Format_RGB32);
+    img.fill(QColor(90, 60, 200));
+    const QString p = dir.absoluteFilePath(name);
+    if (!img.save(p, "PNG")) qFatal("写测试图失败");
+    return p;
+}
+
+}  // namespace
+
+class MainWindowEnsureFullTest : public QObject {
+    Q_OBJECT
+
+    struct Env {
+        FakeConfig cfg;
+        std::unique_ptr<core::CoreContext> ctx;
+        std::unique_ptr<ui::MainWindow> window;
+    };
+
+    // 开图到已上屏,再构造降采样态(hint→invalidate→重开→帧为缩小版)。
+    static bool makeDownscaled(Env& e, const QString& path) {
+        e.ctx = std::make_unique<core::CoreContext>(&base::Logger::instance(), &e.cfg);
+        e.ctx->registerBuiltinImageSources();
+        e.window = std::make_unique<ui::MainWindow>(e.ctx.get());
+        e.window->show();
+        if (!QTest::qWaitForWindowExposed(e.window.get())) return false;
+
+        auto* doc = e.ctx->document();
+        doc->setViewportHint(QSize(200, 150));   // 1600×1200 → 400×300
+        e.window->openImage(path);
+        QElapsedTimer t; t.start();
+        while (e.window->shownPathForTest() != path && t.elapsed() < 5000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        return e.window->shownPathForTest() == path && doc->currentIsDownscaled();
+    }
+
+private slots:
+    // 编辑服务取帧:降采样态返回全尺寸,显示基与撤销基态同步替换。
+    void editFetchRestoresFullFrame() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = writeBig(QDir(tmp.path()), QStringLiteral("a.png"));
+        Env e;
+        QVERIFY(makeDownscaled(e, path));
+        QCOMPARE(e.ctx->document()->currentImage().size(), QSize(400, 300));
+
+        auto* edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        QVERIFY(edit);
+        const QImage img = edit->currentImage();
+        QCOMPARE(img.size(), QSize(1600, 1200));            // 全尺寸交付
+        QVERIFY(!e.ctx->document()->currentIsDownscaled()); // 缓存/会话帧已覆盖
+        QCOMPARE(e.ctx->document()->currentImage().size(), QSize(1600, 1200));
+    }
+
+    // 复制图像命令:降采样态剪贴板拿到全尺寸像素(offscreen 剪贴板隔离)。
+    void copyImageDeliversFullPixels() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = writeBig(QDir(tmp.path()), QStringLiteral("b.png"));
+        Env e;
+        QVERIFY(makeDownscaled(e, path));
+
+        auto* act = e.window->findChild<QAction*>(QStringLiteral("actEditCopyImage"));
+        QVERIFY(act);
+        QGuiApplication::clipboard()->clear();
+        act->trigger();
+        const QImage copied = QGuiApplication::clipboard()->image();
+        QCOMPARE(copied.size(), QSize(1600, 1200));
+    }
+
+    // 失败分支:降采样态源文件损毁 → ensure 失败 → 中止且零输出,现帧不动。
+    void ensureFailureAbortsWithoutDowngrade() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = writeBig(QDir(tmp.path()), QStringLiteral("c.png"));
+        Env e;
+        QVERIFY(makeDownscaled(e, path));
+
+        {   // 损毁源文件(全解必败;缓存中的降采样帧仍在显示)
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("broken");
+        }
+        auto* act = e.window->findChild<QAction*>(QStringLiteral("actEditCopyImage"));
+        QVERIFY(act);
+        QGuiApplication::clipboard()->clear();
+        act->trigger();
+        QVERIFY2(QGuiApplication::clipboard()->image().isNull(),
+                 "全尺寸不可得时不得输出降采样帧");
+        QVERIFY(e.window->canvasHasImageForTest());   // 现帧不受打扰
+    }
+};
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    MainWindowEnsureFullTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "MainWindowEnsureFullTest.moc"
