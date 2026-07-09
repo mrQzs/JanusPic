@@ -643,6 +643,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         if (m_thumbDock) m_thumbDock->toggleViewAction()->trigger();
     });
     m_thumbDock->installEventFilter(this);   // 坞 Resize/Move(拖分隔条)→ 手柄重定位
+    // 坞显隐后 central 的扩张/收缩发生在下一轮布局,visibilityChanged 时刻
+    // 读到的是过期几何(手柄会悬在原坞顶位置)→ 监听 central 的 Resize/Move
+    // 在布局真正收敛时重定位。
+    if (centralWidget()) centralWidget()->installEventFilter(this);
     connect(m_thumbDock, &QDockWidget::visibilityChanged, this,
             [this](bool) { refreshDockToggle(); });
     connect(m_thumbDock, &QDockWidget::dockLocationChanged, this,
@@ -795,6 +799,7 @@ MainWindow::~MainWindow() {
         m_thumbDock->disconnect(this);
         m_thumbDock->removeEventFilter(this);
     }
+    if (centralWidget()) centralWidget()->removeEventFilter(this);
     m_dockHandle = nullptr;
     if (m_ctx && m_ctx->services()) {
         m_ctx->services()->unregisterService<IThumbnailStripUiService>();
@@ -3444,8 +3449,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             }
         }
     }
-    // 片2:坞尺寸/位置变化(拖分隔条等)→ 折叠手柄跟随重定位。
-    if (watched == m_thumbDock
+    // 片2:坞尺寸/位置变化(拖分隔条等)、central 布局收敛(坞显隐后的
+    // 扩张/收缩)→ 折叠手柄跟随重定位。
+    if ((watched == m_thumbDock || watched == centralWidget())
         && (event->type() == QEvent::Resize || event->type() == QEvent::Move))
         refreshDockToggle();
     // P03 完成：Ctrl+滚轮调节缩略图大小

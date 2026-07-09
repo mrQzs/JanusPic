@@ -109,16 +109,31 @@ void MainWindowDockTest::dockToggleClickCollapsesAndRestores() {
     QVERIFY(dock && handle);
     QVERIFY(dock->isVisible());
 
+    const int dockTopBefore = dock->y();
     QTest::mouseClick(handle, Qt::LeftButton);               // 收起
     QTRY_VERIFY_WITH_TIMEOUT(!dock->isVisible(), 3000);
     QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripVisible"), true).toBool(), false);
     QVERIFY(handle->isVisible());                            // 手柄留守可再展开
     QTRY_VERIFY_WITH_TIMEOUT(handle->property("collapsed").toBool(), 3000);
+    // 位置跟随:坞隐后 central 扩张发生在下一轮布局,手柄须随之落到 central
+    // 底缘,不能悬在原坞顶位置。先证 central 确已扩张(单比手柄与 central
+    // 会在两者同为过期值时假绿——真机曾漏此 bug),再比对齐。
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        window.centralWidget()->geometry().bottom() > dockTopBefore + 10,
+        "坞收起后 central 应向下扩张(布局收敛)", 3000);
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        qAbs(handle->geometry().bottom() + 1
+             - (window.centralWidget()->geometry().bottom() + 1)) <= 2,
+        "坞收起后手柄应贴 central 底缘", 3000);
 
     QTest::mouseClick(handle, Qt::LeftButton);               // 复原
     QTRY_VERIFY_WITH_TIMEOUT(dock->isVisible(), 3000);
     QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripVisible"), true).toBool(), true);
     QVERIFY(!handle->property("collapsed").toBool());
+    // 复原同理:等布局收敛后手柄回到坞顶缘。
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        qAbs(handle->geometry().bottom() + 1 - dock->y()) <= 2,
+        "坞复原后手柄应回骑坞顶缘", 3000);
 }
 
 // 全屏 chrome 让位沉浸(app.css .app.fs .dock{display:none}):手柄一并隐藏,退出恢复。
