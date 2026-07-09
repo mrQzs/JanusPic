@@ -27,6 +27,7 @@ private slots:
     void dockToggleHandleRidesDockTopEdge();
     void dockToggleClickCollapsesAndRestores();
     void dockToggleHidesInFullScreen();
+    void dockToggleFollowsFontScale();
 };
 
 void MainWindowDockTest::dockHasSizeSelectorSyncedToDefault() {
@@ -143,6 +144,29 @@ void MainWindowDockTest::dockToggleHidesInFullScreen() {
     full->click();                                           // 退出 → 手柄复位
     QTRY_VERIFY_WITH_TIMEOUT(!window.isFullScreen(), 3000);
     QTRY_VERIFY_WITH_TIMEOUT(handle->isVisible(), 3000);
+}
+
+// 片2 Codex 复核低级:字体缩放(设置页 applyFontScale / 任意 FontChange)后
+// 手柄尺寸由字高派生应同步长大,无需等下一次窗口 resize/坞移动。
+void MainWindowDockTest::dockToggleFollowsFontScale() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DockTgl4"));
+    cfg.set(QStringLiteral("ui/thumbStripVisible"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* handle = window.findChild<QAbstractButton*>(QStringLiteral("dockToggle"));
+    QVERIFY(handle);
+    QTRY_VERIFY_WITH_TIMEOUT(handle->isVisible(), 3000);
+    const int w1 = handle->width();
+    QFont f = window.font();
+    f.setPointSize(f.pointSize() + 8);
+    window.setFont(f);                       // FontChange → 手柄几何应跟随
+    QTRY_VERIFY2_WITH_TIMEOUT(handle->width() > w1,
+                              "字体变大后手柄应随字高长大", 3000);
 }
 
 QTEST_MAIN(MainWindowDockTest)

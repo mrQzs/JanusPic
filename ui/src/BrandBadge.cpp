@@ -3,6 +3,7 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 
 #include <algorithm>
 
@@ -42,10 +43,27 @@ void BrandBadge::relayoutLogo() {
     m_logo->setFixedSize(s, s);
     // 物理像素级缩放 + DPR 标记,HiDPI 下保持锐利(源图 512px,足够 4K 标题栏)。
     const qreal dpr = devicePixelRatioF();
-    QPixmap px = m_logoSource.scaled(QSize(s, s) * dpr, Qt::KeepAspectRatio,
-                                     Qt::SmoothTransformation);
-    px.setDevicePixelRatio(dpr);
-    m_logo->setPixmap(px);
+    const QSize phys = QSize(s, s) * dpr;
+    QPixmap composed(phys);
+    composed.fill(Qt::transparent);
+    {
+        QPainter p(&composed);
+        p.setRenderHint(QPainter::Antialiasing);
+        // 片1 Codex 复核中级:logo.png 中缝/内孔为透明像素,旧菜单栏 surface
+        // 底色恰好衬出隔离环;渐变顶栏下青半环会没入同色背景。按设计稿 .logo
+        // (中缝/内圈取 var(--surface))以 surface 圆盘垫底:盘径 0.82 边,
+        // 边缘藏在不透明外环(外缘≈0.87 边)之下不外露;色取调色板 Window
+        // (=Surface 令牌),PaletteChange 时重渲随主题。
+        p.setPen(Qt::NoPen);
+        p.setBrush(palette().color(QPalette::Window));
+        const qreal d = phys.width() * 0.82;
+        const qreal off = (phys.width() - d) / 2.0;
+        p.drawEllipse(QRectF(off, off, d, d));
+        p.drawPixmap(0, 0, m_logoSource.scaled(phys, Qt::KeepAspectRatio,
+                                               Qt::SmoothTransformation));
+    }
+    composed.setDevicePixelRatio(dpr);
+    m_logo->setPixmap(composed);
 }
 
 QString BrandBadge::wordmark() const {
@@ -61,7 +79,9 @@ QPixmap BrandBadge::logoPixmap() const {
 
 void BrandBadge::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::FontChange) relayoutLogo();
+    // PaletteChange:垫盘色取自调色板 Window(=Surface 令牌),主题切换重渲。
+    if (e->type() == QEvent::FontChange || e->type() == QEvent::PaletteChange)
+        relayoutLogo();
 }
 
 bool BrandBadge::event(QEvent* e) {

@@ -1447,6 +1447,13 @@ void MainWindow::changeEvent(QEvent* e) {
         refreshCompareBar();     // 片F6b:同上,系统级全屏切换保持控制条显隐一致
         refreshDockToggle();     // 片2:全屏 chrome 让位/还原时手柄跟随
     }
+    else if (e->type() == QEvent::FontChange) {
+        // 片2 Codex 复核低级:字体缩放(设置页 applyFontScale/任意来源)后手柄
+        // 尺寸由字高派生须跟随。字体传播父先于子:此刻手柄自身 fontMetrics
+        // 还是旧值,队列化到事件级联收尾后再刷新(this 亡则自动取消)。
+        QMetaObject::invokeMethod(this, &MainWindow::refreshDockToggle,
+                                  Qt::QueuedConnection);
+    }
 }
 
 void MainWindow::resizeEvent(QResizeEvent* e) {

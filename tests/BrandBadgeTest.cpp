@@ -27,6 +27,7 @@ private slots:
     void wordmarkWhiteOnGradientBar();
     void logoSquareScalesWithFont();
     void logoShowsBrandImage();
+    void logoBacksTransparentCoreWithSurfaceDisc();
     void dprChangeRerendersLogo();
 };
 
@@ -79,6 +80,22 @@ void BrandBadgeTest::logoShowsBrandImage() {
     QVERIFY2(magentaN > 0, "徽标中应有品牌品红像素");
     QVERIFY2(cyanSumX / cyanN < magentaSumX / magentaN,
              "青应在左、品红在右(Janus 一体两面)");
+}
+
+// 片1 Codex 复核中级:logo.png 的中缝/内孔是透明像素,旧菜单栏 surface 底色
+// 恰好衬出隔离环;渐变顶栏下青半环会没入同色背景。按设计稿 .logo(中缝/内圈
+// 取 var(--surface))以 surface 圆盘垫底——取 logo 位图内孔带(距心 0.3R,
+// PNG 该处 alpha=0)采样,应被垫为不透明的调色板 Window(=Surface 令牌)色。
+void BrandBadgeTest::logoBacksTransparentCoreWithSurfaceDisc() {
+    BrandBadge badge;
+    const QImage img = badge.logoPixmap().toImage()
+                           .convertToFormat(QImage::Format_ARGB32);
+    QVERIFY(!img.isNull());
+    const int cx = img.width() / 2, cy = img.height() / 2;
+    const QRgb gap = img.pixel(cx + int(img.width() * 0.15), cy);   // 内孔带
+    QVERIFY2(qAlpha(gap) == 255, "logo 内孔应有 surface 圆盘垫底(渐变顶栏隔离)");
+    const QColor want = badge.palette().color(QPalette::Window);
+    QVERIFY2(nearColor(gap, want.rgb(), 12), "垫盘色应取调色板 Window(=Surface)");
 }
 
 // F16/P58 回归:DevicePixelRatioChange 不经 changeEvent 派发(QWidget::event
