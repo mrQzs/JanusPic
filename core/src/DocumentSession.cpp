@@ -7,7 +7,22 @@
 #include "janus/plugin/EventBus.h"
 
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QVariantMap>
+
+namespace {
+// R1/T4.3:文件戳(mtime/size)。worker 线程安全(QFileInfo 无共享态)。
+struct FileStamp {
+    qint64 mtimeMs = -1;
+    qint64 size    = -1;
+    bool operator==(const FileStamp& o) const { return mtimeMs == o.mtimeMs && size == o.size; }
+};
+FileStamp statStamp(const QString& path) {
+    const QFileInfo fi(path);
+    if (!fi.exists()) return {};
+    return {fi.lastModified().toMSecsSinceEpoch(), fi.size()};
+}
+}  // namespace
 
 namespace janus::core {
 
@@ -73,7 +88,13 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
         m_stats.decodeStarted.fetch_add(1, std::memory_order_relaxed);
         QElapsedTimer timer;
         timer.start();
-        const QImage img = decode(p);
+        // R1/T4.3:stamp 双取——解码前后各取一次,期间文件被改写则结果
+        // 整体丢弃(旧字节配新戳会让后台复核误判新鲜,Codex 设计门中级项)。
+        const FileStamp before = statStamp(p);
+        QImage img = decode(p);
+        const FileStamp after = statStamp(p);
+        const bool changedMidDecode = !img.isNull() && !(before == after);
+        if (changedMidDecode) img = QImage();
         const qint64 ms = timer.elapsed();
         m_stats.decodeFinished.fetch_add(1, std::memory_order_relaxed);
         m_stats.decodeMsLast.store(ms, std::memory_order_relaxed);
@@ -81,9 +102,22 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
         qint64 prevMax = m_stats.decodeMsMax.load(std::memory_order_relaxed);
         while (ms > prevMax &&
                !m_stats.decodeMsMax.compare_exchange_weak(prevMax, ms, std::memory_order_relaxed)) {}
-        QMetaObject::invokeMethod(this, [this, p, img, gen]() { onFrameReady(p, img, gen); },
-                                  Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            this,
+            [this, p, img, gen, after, changedMidDecode]() {
+                onFrameReady(p, img, gen, after.mtimeMs, after.size, changedMidDecode);
+            },
+            Qt::QueuedConnection);
     }, cls == DecodeClass::Current ? 1 : 0);   // Current 插队(QThreadPool priority)
+}
+
+// R1/T4.3:命中复核回投——文件戳不符则作废缓存帧;若仍是当前图则重开
+// (自动换新帧,经正常 loading→opened 流程)。
+void DocumentSession::onStampVerified(const QString& path, bool stale) {
+    m_verifyInFlight.remove(path);
+    if (!stale) return;
+    invalidate(path);
+    if (path == m_currentPath) open(path);
 }
 
 // R1/T3.2:软取消回投——按 navGen 匹配才清飞行标记(Codex 复核中级项:
@@ -98,7 +132,8 @@ void DocumentSession::onFrameSkipped(const QString& path, quint64 navGen) {
         requestDecode(path, DecodeClass::Current);
 }
 
-void DocumentSession::onFrameReady(const QString& path, const QImage& img, int generation) {
+void DocumentSession::onFrameReady(const QString& path, const QImage& img, int generation,
+                                   qint64 mtimeMs, qint64 fileSize, bool fileChanged) {
     // 文件在解码期间被 invalidate（重写）：本结果是旧字节解出的陈旧帧，
     // 整体丢弃，且不得清掉新一代飞行标记。
     if (generation != m_generation.value(path, 0)) {
@@ -107,11 +142,13 @@ void DocumentSession::onFrameReady(const QString& path, const QImage& img, int g
     }
     m_inFlight.remove(path);
     if (!img.isNull()) {
-        m_cache.put(path, img);
-    } else {
+        m_cache.put(path, FrameEntry{img, mtimeMs, fileSize, {}, false});
+    } else if (!fileChanged) {
         // R1/T4.1:失败登记(预读失败同样登记——翻到坏图时同步报错不重解)。
         // 复核(低):登记时机会性清过期项 + 容量上限 256——扫大量唯一坏
         // 文件不无界驻留;满则不插(退化为重解,由 TTL 自然腾位)。
+        // R1/T4.3:解码期间文件被改写(fileChanged)不登记——文件并非坏,
+        // watcher/重开即可解。
         for (auto it = m_failCache.begin(); it != m_failCache.end();)
             it = it->ttl.hasExpired() ? m_failCache.erase(it) : std::next(it);
         if (m_failCache.size() < 256)
@@ -125,7 +162,9 @@ void DocumentSession::onFrameReady(const QString& path, const QImage& img, int g
         if (m_bus)
             m_bus->publish(topics::kDocumentError,
                            {{QStringLiteral("path"), path},
-                            {QStringLiteral("message"), QStringLiteral("decode failed")}});
+                            {QStringLiteral("message"),
+                             fileChanged ? QStringLiteral("file changed during decode")
+                                         : QStringLiteral("decode failed")}});
         return;
     }
     m_currentImage = img;
@@ -139,10 +178,33 @@ bool DocumentSession::open(const QString& filePath) {
     m_navGeneration.fetch_add(1, std::memory_order_relaxed);
     m_currentPath = filePath;
 
-    if (const QImage cached = m_cache.get(filePath); !cached.isNull()) {
+    if (const FrameEntry cached = m_cache.entry(filePath); !cached.image.isNull()) {
         m_stats.cacheHit.fetch_add(1, std::memory_order_relaxed);
-        m_currentImage = cached;
+        m_currentImage = cached.image;
         if (m_bus) m_bus->publish(topics::kDocumentOpened, {{QStringLiteral("path"), filePath}});
+        // R1/T4.3:命中立即显示(快路径零 stat),随后低优先后台复核文件戳
+        // ——外部改写且 watcher 未覆盖(网络盘)时自动换新帧。每路径同时
+        // 只一个复核;任务带导航代际,过期即弃。
+        if (cached.mtimeMs >= 0 && !m_verifyInFlight.contains(filePath)) {
+            m_verifyInFlight.insert(filePath);
+            const QString p = filePath;
+            const qint64 mt = cached.mtimeMs;
+            const qint64 sz = cached.fileSize;
+            const quint64 navGen = m_navGeneration.load(std::memory_order_relaxed);
+            m_pool.start([this, p, mt, sz, navGen]() {
+                if (navGen != m_navGeneration.load(std::memory_order_relaxed)) {
+                    QMetaObject::invokeMethod(
+                        this, [this, p]() { m_verifyInFlight.remove(p); },
+                        Qt::QueuedConnection);
+                    return;
+                }
+                const FileStamp now = statStamp(p);
+                const bool stale = !(now == FileStamp{mt, sz});
+                QMetaObject::invokeMethod(
+                    this, [this, p, stale]() { onStampVerified(p, stale); },
+                    Qt::QueuedConnection);
+            }, 0);   // Prefetch 级低优先
+        }
         return true;
     }
 

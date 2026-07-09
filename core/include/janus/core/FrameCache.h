@@ -15,6 +15,17 @@ namespace janus::core {
 // 必须引用本常量,禁止再写魔数。
 inline constexpr qint64 kFrameBudgetBytesPerMegapixel = 8'000'000;
 
+// R1/T4.3:缓存条目——帧 + 文件戳 + 降采样元数据(T2 消费 fullSize/
+// downscaled)。条目级元数据随 LRU 淘汰/覆盖/clear 自动一致,替代独立
+// side-map(Codex 设计门中级项)。哨兵 -1 = 无戳(便捷 QImage 重载)。
+struct FrameEntry {
+    QImage image;
+    qint64 mtimeMs    = -1;
+    qint64 fileSize   = -1;
+    QSize  fullSize;
+    bool   downscaled = false;
+};
+
 // 线程安全的解码帧 LRU 缓存：按总字节封顶；单帧超过 maxEntryBytes 不缓存
 // （巨图靠异步加载，不让其占满缓存）。Header-only。
 class FrameCache {
@@ -26,8 +37,14 @@ public:
 
     QImage get(const QString& path) const {
         QMutexLocker lock(&m_mutex);
-        const QImage* p = m_cache.object(path);
-        return p ? *p : QImage();
+        const FrameEntry* p = m_cache.object(path);
+        return p ? p->image : QImage();
+    }
+
+    FrameEntry entry(const QString& path) const {
+        QMutexLocker lock(&m_mutex);
+        const FrameEntry* p = m_cache.object(path);
+        return p ? *p : FrameEntry{};
     }
 
     bool contains(const QString& path) const {
@@ -35,12 +52,14 @@ public:
         return m_cache.contains(path);
     }
 
-    void put(const QString& path, const QImage& img) {
-        if (img.isNull()) return;
-        const int costKb = int(std::max<qsizetype>(1, img.sizeInBytes() / 1024));
+    void put(const QString& path, const QImage& img) { put(path, FrameEntry{img, -1, -1, {}, false}); }
+
+    void put(const QString& path, const FrameEntry& e) {
+        if (e.image.isNull()) return;
+        const int costKb = int(std::max<qsizetype>(1, e.image.sizeInBytes() / 1024));
         QMutexLocker lock(&m_mutex);
         if (costKb > m_maxEntryKb) return;   // 单帧过大不缓存；m_maxEntryKb 读写均在锁内
-        m_cache.insert(path, new QImage(img), costKb);
+        m_cache.insert(path, new FrameEntry(e), costKb);
     }
 
     void remove(const QString& path) {
@@ -61,9 +80,9 @@ public:
     }
 
 private:
-    mutable QMutex          m_mutex;
-    QCache<QString, QImage> m_cache;
-    int                     m_maxEntryKb;
+    mutable QMutex              m_mutex;
+    QCache<QString, FrameEntry> m_cache;
+    int                         m_maxEntryKb;
 };
 
 }  // namespace janus::core

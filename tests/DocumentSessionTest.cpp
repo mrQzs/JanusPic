@@ -95,7 +95,72 @@ private slots:
     void failureNegativeCacheAvoidsRedecode();     // R1/T4.1:失败负缓存
     void prefetchSkipsNegativeCachedFailure();     // R1/T4.1 复核:预读不打坏文件
     void failCachePrunesExpiredOnInsert();         // R1/T4.1 复核:机会性 GC
+    void dropsFrameWhenFileChangesMidDecode();     // R1/T4.3:stamp 双取
+    void cachedHitRevalidatesStampInBackground();  // R1/T4.3:命中后台复核
 };
+
+// R1/T4.3:解码期间文件被改写——解码前后 stamp(mtime/size)不一致时
+// 结果整体丢弃(旧字节配新戳会让后台复核误判新鲜),发「文件已变化」
+// 错误且**不登记负缓存**(文件并非坏,watcher/重开可解)。
+void DocumentSessionTest::dropsFrameWhenFileChangesMidDecode() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = makePng(dir, QStringLiteral("mid.png"));   // 真文件供 stat
+
+    SlowStubRegistry reg(150);   // 解码窗口 150ms,期间改写文件
+    janus::plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    int errors = 0;
+    bus.subscribe(QStringLiteral("document.error"),
+                  [&](const QVariantMap&) { ++errors; });
+
+    QVERIFY(s.open(path));
+    QTest::qWait(40);                    // 解码已开跑(stamp1 已取)
+    {                                    // 改写:mtime/size 变化
+        QImage other(64, 48, QImage::Format_RGB32);
+        other.fill(Qt::magenta);
+        QVERIFY(other.save(path, "PNG"));
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(errors, 1, 5000);
+    QVERIFY(s.currentImage().isNull());              // 帧被弃
+    QCOMPARE(s.failCacheSizeForTest(), 0);           // 不登记负缓存
+}
+
+// R1/T4.3:命中缓存立即显示(快路径不变),随后低优先后台复核 stamp——
+// 文件被外部改写且 watcher 未覆盖(如网络盘)时自动换新帧。
+void DocumentSessionTest::cachedHitRevalidatesStampInBackground() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    QString path;
+    {
+        QImage red(16, 16, QImage::Format_RGB32);
+        red.fill(QColor(200, 0, 0));
+        path = dir.absoluteFilePath(QStringLiteral("swap.png"));
+        QVERIFY(red.save(path, "PNG"));
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocStamp"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+
+    QVERIFY(doc->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().pixelColor(4, 4), QColor(200, 0, 0));
+
+    QTest::qWait(20);   // 保证新写入的 mtime 与旧值可区分(文件系统粒度)
+    {                    // 外部改写(无 invalidate/watcher 参与)
+        QImage blue(16, 16, QImage::Format_RGB32);
+        blue.fill(QColor(0, 0, 200));
+        QVERIFY(blue.save(path, "PNG"));
+    }
+    doc->close();
+    QVERIFY(doc->open(path));            // 命中旧帧:立即显示(快路径)
+    QVERIFY(!doc->currentImage().isNull());
+    // 后台复核发现 stamp 不符 → invalidate + 重开 → 自动换新帧
+    QTRY_VERIFY_WITH_TIMEOUT(
+        doc->currentImage().pixelColor(4, 4) == QColor(0, 0, 200), 5000);
+}
 
 // R1/T4.1 Codex 复核(中):好/坏混排目录中,邻居预读会对 TTL 内已知
 // 坏文件反复重走解码链——prefetch 路径必须同样查负缓存(静默跳过,

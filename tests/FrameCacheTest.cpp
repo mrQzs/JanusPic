@@ -10,10 +10,44 @@ class FrameCacheTest : public QObject {
     Q_OBJECT
 private slots:
     void putGetContainsClear();
+    void entryCarriesStampMetadata();   // R1/T4.3:FrameEntry 元数据随条目
     void evictsByByteCap();
     void skipsOversizedFrame();
     void setBudgetAdjustsLive();
 };
+
+// R1/T4.3:条目级元数据(stamp/全尺寸标记)随 LRU 淘汰/覆盖自动一致——
+// 替代独立 side-map(Codex 设计门中级项)。便捷 QImage 重载语义不变。
+void FrameCacheTest::entryCarriesStampMetadata() {
+    FrameCache c;
+    QImage img(10, 10, QImage::Format_ARGB32);
+    img.fill(Qt::cyan);
+
+    FrameEntry e;
+    e.image = img;
+    e.mtimeMs = 12345;
+    e.fileSize = 678;
+    e.fullSize = QSize(100, 100);
+    e.downscaled = true;
+    c.put(QStringLiteral("a"), e);
+
+    const FrameEntry got = c.entry(QStringLiteral("a"));
+    QCOMPARE(got.image.size(), QSize(10, 10));
+    QCOMPARE(got.mtimeMs, qint64(12345));
+    QCOMPARE(got.fileSize, qint64(678));
+    QCOMPARE(got.fullSize, QSize(100, 100));
+    QVERIFY(got.downscaled);
+
+    // miss:空 entry(image null,哨兵 stamp)
+    const FrameEntry miss = c.entry(QStringLiteral("nope"));
+    QVERIFY(miss.image.isNull());
+    QCOMPARE(miss.mtimeMs, qint64(-1));
+
+    // 便捷重载往返:put(QImage) 的 entry 无 stamp(哨兵)
+    c.put(QStringLiteral("b"), img);
+    QCOMPARE(c.entry(QStringLiteral("b")).mtimeMs, qint64(-1));
+    QCOMPARE(c.get(QStringLiteral("b")).size(), QSize(10, 10));
+}
 
 void FrameCacheTest::putGetContainsClear() {
     FrameCache c;
