@@ -1594,11 +1594,12 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
     // R1 复核(高):setImage 会复位旋转/翻转并按默认策略 refit——旋转态下
     // 复制/打印会输出未旋转图且视图跳变。P13 记忆包夹:替换前记录,替换后
     // 还原缩放/旋转/翻转(不依赖锁定开关)。
-    const QString statePath = doc->currentPath();
     if (m_view) {
-        m_view->rememberViewState(statePath);
+        // R1 终审(中):就地快照包夹,不走 P13 记忆(perImageView 关闭时
+        // remember/restore no-op,旋转会丢)。
+        m_view->captureReplaceState();
         m_view->setImage(full);
-        m_view->restoreViewState(statePath);
+        m_view->restoreReplaceState();
     }
     if (m_undoStack) { m_undoStack->reset(m_view ? m_view->currentSourceImage() : full);
                        refreshUndoActions(); }

@@ -76,7 +76,7 @@ private:
     // R1/T3.2:解码任务分类——Current(用户正看,高优先+导航代际软取消)/
     // Prefetch(预读,低优先,不软取消:结果入缓存总有用)。
     enum class DecodeClass { Current, Prefetch };
-    struct InFlight { DecodeClass cls; quint64 navGen; };
+    struct InFlight { DecodeClass cls; quint64 navGen; bool forceFull = false; };
 
     // R1/T2.3:worker→GUI 的解码结果打包(参数爆炸收口)。
     struct DecodeResult {

@@ -99,6 +99,9 @@ public:
     bool viewMemoryEnabled() const noexcept { return m_viewMemoryEnabled; }
     void rememberViewState(const QString& key);
     bool restoreViewState(const QString& key);
+    // R1 终审:帧替换包夹(独立于 perImageView 开关,ensure-full 专用)。
+    void captureReplaceState();
+    void restoreReplaceState();
 
     // 显示级朝向（旋转/翻转）：作用于显示，不改源图像。
     int  rotation()  const noexcept { return m_rotation; }   // 0/90/180/270
@@ -263,6 +266,10 @@ private:
     CompareStyle         m_compareStyle     = CompareStyle::Split;      // 片F6a
     CompareAxis          m_compareAxis      = CompareAxis::Vertical;    // 片F6a 分界方向
     int                  m_compareFade      = 50;   // 片F6a 淡入淡出:before 不透明度 [0,100]
+
+    void applyViewMemState(const ViewMemState& s);   // R1 终审:恢复共用体
+    ViewMemState m_replaceState;                      // R1 终审:替换包夹快照
+    bool         m_replaceValid = false;
 
     static constexpr qreal kMin  = 0.02;
     static constexpr qreal kMax  = 64.0;

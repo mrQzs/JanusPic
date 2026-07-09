@@ -770,12 +770,7 @@ void ImageView::rememberViewState(const QString& key) {
         m_viewMemory.remove(m_viewMemoryLru.takeFirst());
 }
 
-bool ImageView::restoreViewState(const QString& key) {
-    if (!m_viewMemoryEnabled) return false;
-    const auto it = m_viewMemory.constFind(key);
-    if (it == m_viewMemory.constEnd()) return false;
-    if (!m_item || m_item->pixmap().isNull()) return false;   // 无图不施加
-    const ViewMemState s = *it;
+void ImageView::applyViewMemState(const ViewMemState& s) {
     // 先朝向后缩放(同会话恢复):非 Fit 模式下 applyOrientation 用当前缩放重排。
     setOrientation(s.rotation, s.flipH, s.flipV);
     switch (s.view.mode) {
@@ -787,9 +782,34 @@ bool ImageView::restoreViewState(const QString& key) {
     if (sz.width() > 0.0 && sz.height() > 0.0)
         setCenter(QPointF(s.view.centerRatio.x() * sz.width(),
                           s.view.centerRatio.y() * sz.height()));
+}
+
+bool ImageView::restoreViewState(const QString& key) {
+    if (!m_viewMemoryEnabled) return false;
+    const auto it = m_viewMemory.constFind(key);
+    if (it == m_viewMemory.constEnd()) return false;
+    if (!m_item || m_item->pixmap().isNull()) return false;   // 无图不施加
+    applyViewMemState(*it);
     m_viewMemoryLru.removeAll(key);   // 触达即刷新访问序
     m_viewMemoryLru.append(key);
     return true;
+}
+
+// R1 终审(中):ensure-full 帧替换包夹——**独立于 perImageView 开关**的
+// 就地快照/恢复。P13 remember/restore 在开关关闭时 no-op,曾致旋转态下
+// 复制/打印输出未旋转图(包夹失效)。
+void ImageView::captureReplaceState() {
+    const PriorView prior = capturePriorView();
+    m_replaceValid = prior.valid;
+    if (!prior.valid) return;
+    m_replaceState = ViewMemState{prior, m_rotation, m_flipH, m_flipV};
+}
+
+void ImageView::restoreReplaceState() {
+    if (!m_replaceValid) return;
+    m_replaceValid = false;
+    if (!m_item || m_item->pixmap().isNull()) return;
+    applyViewMemState(m_replaceState);
 }
 
 void ImageView::clearImage() {

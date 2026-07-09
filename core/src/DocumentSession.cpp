@@ -94,7 +94,7 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls, bool f
             return;
     }
     const quint64 navGen = m_navGeneration.load(std::memory_order_relaxed);
-    m_inFlight.insert(path, {cls, navGen});
+    m_inFlight.insert(path, {cls, navGen, forceFull});
     const QString p = path;
     const int gen = m_generation.value(path, 0);
     m_pool.start([this, p, gen, navGen, cls, forceFull]() {
@@ -153,9 +153,16 @@ void DocumentSession::onStampVerified(const QString& path, bool stale) {
 void DocumentSession::onFrameSkipped(const QString& path, quint64 navGen) {
     const auto it = m_inFlight.constFind(path);
     if (it == m_inFlight.constEnd() || it->navGen != navGen) return;   // 陈旧回投:丢弃
+    const bool wasForceFull = it->forceFull;
     m_inFlight.erase(it);
-    if (path == m_currentPath && !m_cache.contains(path))
+    if (path != m_currentPath) return;
+    if (!m_cache.contains(path)) {
         requestDecode(path, DecodeClass::Current);
+    } else if (wasForceFull && currentIsDownscaled()) {
+        // R1 终审(低):排队中的放大回清晰被导航代际吞(缓存有降采样帧,
+        // 上面分支不补)——按原意图重提 full-res,清晰化不必等下次 zoom。
+        requestDecode(path, DecodeClass::Current, /*forceFull=*/true);
+    }
 }
 
 void DocumentSession::onFrameReady(const QString& path, int generation,
