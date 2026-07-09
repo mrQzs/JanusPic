@@ -70,6 +70,7 @@ public:
     // R1/T3.1 测试探针:白屏修复(150ms 延迟加载指示)的行为断言点。
     bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
     bool canvasHasImageForTest() const;        // 画布持有帧(旧帧保留断言)
+    QString shownPathForTest() const { return m_shownPath; }   // opened 已接线的强就绪信号
 
 signals:
     void browseRequested();   // 文件▸浏览… 触发

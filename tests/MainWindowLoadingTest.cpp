@@ -6,7 +6,7 @@
 
 #include "janus/ui/MainWindow.h"
 
-#include "janus/base/ConfigStore.h"
+#include "janus/base/ConfigStore.h"   // 含 IConfigStore 接口
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -56,6 +56,20 @@ private:
     bool m_fail;
 };
 
+// 内存配置(undo 测试先例):不落注册表;prefetchNeighbors=0 隔离预读——
+// 共享目录下 opened 触发的邻居预读会把慢源桩拉进 2 线程解码池,占满池后
+// 快图排队超过 150ms 阈值,把「预读交叉」误报成「定时器闪现」。
+class FakeConfig final : public base::IConfigStore {
+public:
+    QVariant get(const QString& k, const QVariant& d = {}) const override {
+        return values.value(k, d);
+    }
+    void set(const QString& k, const QVariant& v) override { values.insert(k, v); }
+    void remove(const QString& k) override { values.remove(k); }
+    void sync() override {}
+    QHash<QString, QVariant> values;
+};
+
 class SlowSource : public core::IImageSource {
 public:
     bool canHandle(const QByteArray&, const QString& filePath) const override {
@@ -78,45 +92,44 @@ class MainWindowLoadingTest : public QObject {
     Q_OBJECT
 
     QTemporaryDir m_tmp;
-    base::ConfigStore* m_cfg = nullptr;
 
     struct Ctx {
+        FakeConfig cfg;
         core::CoreContext ctx;
-        explicit Ctx(base::IConfigStore* cfg)
-            : ctx(&base::Logger::instance(), cfg) {
+        Ctx() : ctx(&base::Logger::instance(), &cfg) {
+            cfg.set(QStringLiteral("ui/perf/prefetchNeighbors"), 0);   // 隔离预读
             ctx.registerBuiltinImageSources();
             ctx.imageSources()->registerSource(std::make_shared<SlowSource>());
         }
     };
 
-    // 等待文档 opened(currentImage 非空)——与 harness 同语义。
-    static bool waitOpened(core::CoreContext& ctx, int timeoutMs) {
+    // 强就绪等待:opened 事件已被 MainWindow 处理(m_shownPath 推进到目标)。
+    // 「doc 帧非空」不够——onFrameReady 落帧后 opened 经 QueuedConnection 才
+    // 派发,弱条件下断言会在视图/撤销接线前早退一个事件轮次(时序偶合绿)。
+    static bool waitShown(ui::MainWindow& w, const QString& path, int timeoutMs) {
         QElapsedTimer t; t.start();
-        while (ctx.document()->currentImage().isNull() && t.elapsed() < timeoutMs)
+        while (w.shownPathForTest() != path && t.elapsed() < timeoutMs)
             QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-        return !ctx.document()->currentImage().isNull();
+        return w.shownPathForTest() == path;
     }
 
 private slots:
-    void initTestCase() {
-        QVERIFY(m_tmp.isValid());
-        m_cfg = new base::ConfigStore(QStringLiteral("JanusPicTest"),
-                                      QStringLiteral("MainWindowLoading"));
-    }
-    void cleanupTestCase() { delete m_cfg; }
+    void initTestCase() { QVERIFY(m_tmp.isValid()); }
 
     // 慢源未命中:150ms 内旧帧保留、无加载指示;超时后显示;opened 后消失。
     void slowKeepsOldFrameUntilThreshold() {
         QDir dir(m_tmp.path());
+        QVERIFY(dir.mkpath(QStringLiteral("sub_slowKeeps")));
+        QVERIFY(dir.cd(QStringLiteral("sub_slowKeeps")));
         const QString png  = makePng(dir, QStringLiteral("old1.png"));
         const QString slow = makeStubFile(dir, QStringLiteral("s1.slowpng"));
-        Ctx c(m_cfg);
+        Ctx c;
         ui::MainWindow w(&c.ctx);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
 
         w.openImage(png);
-        QVERIFY(waitOpened(c.ctx, 5000));
+        QVERIFY(waitShown(w, png, 5000));
         QVERIFY(w.canvasHasImageForTest());
 
         w.openImage(slow);                    // 慢源:400ms 解码
@@ -132,15 +145,17 @@ private slots:
     // 快图切换(解码 << 150ms):加载指示全程不闪现。
     void fastSwitchNeverFlashesLoading() {
         QDir dir(m_tmp.path());
+        QVERIFY(dir.mkpath(QStringLiteral("sub_fast")));
+        QVERIFY(dir.cd(QStringLiteral("sub_fast")));
         const QString a = makePng(dir, QStringLiteral("fa.png"));
         const QString b = makePng(dir, QStringLiteral("fb.png"), QColor(10, 60, 200));
-        Ctx c(m_cfg);
+        Ctx c;
         ui::MainWindow w(&c.ctx);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
 
         w.openImage(a);
-        QVERIFY(waitOpened(c.ctx, 5000));
+        QVERIFY(waitShown(w, a, 5000));
 
         w.openImage(b);
         // 穿过 150ms 窗口持续监控:若定时器误触发,loading 会显示并保持
@@ -150,15 +165,17 @@ private slots:
             QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
             QVERIFY2(!w.loadingStateVisibleForTest(), "快图切换闪现了加载指示");
         }
-        QCOMPARE(c.ctx.document()->currentPath(), b);
+        QVERIFY(waitShown(w, b, 5000));
         QVERIFY(w.canvasHasImageForTest());
     }
 
     // 首开(画布无旧帧):立即显示加载指示,不等 150ms。
     void firstOpenShowsLoadingImmediately() {
         QDir dir(m_tmp.path());
+        QVERIFY(dir.mkpath(QStringLiteral("sub_first")));
+        QVERIFY(dir.cd(QStringLiteral("sub_first")));
         const QString slow = makeStubFile(dir, QStringLiteral("s2.slowpng"));
-        Ctx c(m_cfg);
+        Ctx c;
         ui::MainWindow w(&c.ctx);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
@@ -173,22 +190,23 @@ private slots:
     // 快图显示后不得再冒出加载指示(Codex 设计门中级项的回归钉)。
     void fastAfterSlowCancelsPendingTimer() {
         QDir dir(m_tmp.path());
+        QVERIFY(dir.mkpath(QStringLiteral("sub_race")));
+        QVERIFY(dir.cd(QStringLiteral("sub_race")));
         const QString a    = makePng(dir, QStringLiteral("ra.png"));
         const QString b    = makePng(dir, QStringLiteral("rb.png"), QColor(220, 180, 30));
         const QString slow = makeStubFile(dir, QStringLiteral("s3.slowpng"));
-        Ctx c(m_cfg);
+        Ctx c;
         ui::MainWindow w(&c.ctx);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
 
         w.openImage(a);
-        QVERIFY(waitOpened(c.ctx, 5000));
+        QVERIFY(waitShown(w, a, 5000));
 
         w.openImage(slow);        // t=0:启动 150ms 定时器
         QTest::qWait(50);
         w.openImage(b);           // 快图:loading 重启定时器,opened 立即停表
-        QTRY_COMPARE_WITH_TIMEOUT(c.ctx.document()->currentPath(), b, 5000);
-        QVERIFY(waitOpened(c.ctx, 5000));
+        QVERIFY(waitShown(w, b, 5000));
 
         // 穿过两个定时器的原定触发点(slow: t=150;b: t≈60+150)。
         QElapsedTimer t; t.start();
@@ -202,15 +220,17 @@ private slots:
     // 慢源失败:150ms 后显示加载指示,error 到达替换为错误态(停表对称性)。
     void slowFailureEndsInErrorState() {
         QDir dir(m_tmp.path());
+        QVERIFY(dir.mkpath(QStringLiteral("sub_error")));
+        QVERIFY(dir.cd(QStringLiteral("sub_error")));
         const QString png = makePng(dir, QStringLiteral("e1.png"));
         const QString bad = makeStubFile(dir, QStringLiteral("s4.slowbad"));
-        Ctx c(m_cfg);
+        Ctx c;
         ui::MainWindow w(&c.ctx);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
 
         w.openImage(png);
-        QVERIFY(waitOpened(c.ctx, 5000));
+        QVERIFY(waitShown(w, png, 5000));
 
         w.openImage(bad);
         QTRY_VERIFY_WITH_TIMEOUT(w.loadingStateVisibleForTest(), 2000);

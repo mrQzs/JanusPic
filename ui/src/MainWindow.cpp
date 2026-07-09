@@ -245,11 +245,13 @@ public:
         auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
         if (!doc || !doc->isOpen()) return {};
         // 与保存链路同源：优先 ImageView 当前帧（动画时为实际显示帧）。
-        // R1/T3.1:白屏修复后 loading 期旧帧保留在画布,但它属于上一文档
-        // (m_shownPath 尚未推进到 currentPath)——不得当作"当前文档帧"外流,
-        // 否则编辑服务把 A 的像素当 B 的帧(跨文档污染)。该窗口内回退会话
-        // 帧(加载中为空,语义正确)。
-        if (m_window->m_view && m_window->m_shownPath == doc->currentPath()) {
+        // R1/T3.1:文档过渡窗口(m_shownPath 尚未推进到 currentPath,即
+        // loading 期或命中路径的 opened 未派发期)编辑服务一律无帧——
+        // 旧帧属上一文档不得外流(跨文档污染);新帧虽已在会话落地,但视图/
+        // 撤销基态接线在未派发的 opened 处理器里,提前暴露会让消费方在
+        // 半接线状态动手(MainWindowUndo 竞态根因)。窗口期编辑动作本已禁用。
+        if (m_window->m_shownPath != doc->currentPath()) return {};
+        if (m_window->m_view) {
             const QImage img = m_window->m_view->currentSourceImage();
             if (!img.isNull()) return img;
         }
