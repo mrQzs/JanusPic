@@ -100,7 +100,43 @@ private slots:
     void viewportHintDownscalesLargeFrame();       // R1/T2.3:降采样接线
     void rejectsOverHardMaxWithMessage();          // R1/T2.3:巨图拒绝
     void requestFullResolutionRestores();          // R1/T2.3:全尺寸通道
+    void fullResFailureKeepsDownscaledFrame();     // R1/T2.3 复核(高):失败静默
 };
+
+// R1/T2.3 Codex 复核(高):放大回清晰失败(文件此刻不可解)不得把「能看
+// 降采样」退化为错误态——缓存条目保留、不入负缓存、不发 error、当前帧不动。
+void DocumentSessionTest::fullResFailureKeepsDownscaledFrame() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString big = dir.absoluteFilePath(QStringLiteral("fr.png"));
+    {
+        QImage img(1600, 1200, QImage::Format_RGB32);
+        img.fill(Qt::darkCyan);
+        QVERIFY(img.save(big, "PNG"));
+    }
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocFullFail"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+    int errors = 0;
+    ctx.eventBus()->subscribe(QStringLiteral("document.error"),
+                              [&](const QVariantMap&) { ++errors; });
+
+    doc->setViewportHint(QSize(200, 150));
+    QVERIFY(doc->open(big));
+    QTRY_VERIFY_WITH_TIMEOUT(doc->currentImage().size() == QSize(400, 300), 5000);
+
+    {   // 损毁源文件:全尺寸重解必败
+        QFile f(big);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("broken");
+    }
+    doc->requestFullResolution();
+    QTest::qWait(500);                                   // 让 forceFull 任务落定
+    QCOMPARE(doc->currentImage().size(), QSize(400, 300)); // 现帧不动
+    QVERIFY(doc->currentIsDownscaled());
+    QCOMPARE(errors, 0);                                  // 不发 error 不清画布
+}
 
 // R1/T2.3:喂视口提示后,大图按 ≥2× 视口逐级 /2 解码;帧缓存条目携带
 // downscaled/fullSize;不喂 hint 行为向后兼容(全尺寸)。

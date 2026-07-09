@@ -83,7 +83,7 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls, bool f
     // 在飞去重:Prefetch 在飞时 Current 到达沿用共享解码(结果回投走当前
     // 路径分支正常发 opened,实测无双解码);运行中任务无法升优先级,队列
     // 短(≤reach+1)可接受——设计 R1 §4 取舍。
-    if (m_cache.contains(path) || m_inFlight.contains(path)) return;
+    if ((!forceFull && m_cache.contains(path)) || m_inFlight.contains(path)) return;
     // R1/T4.1 复核(中):预读同样尊重负缓存——好/坏混排目录中邻居预读
     // 不反复重走已知坏文件的解码链(静默跳过,不发事件;Current 类由
     // open() 负责同步发 error,不会走到这里)。
@@ -114,6 +114,7 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls, bool f
         // 整体丢弃(旧字节配新戳会让后台复核误判新鲜,Codex 设计门中级项)。
         const FileStamp before = statStamp(p);
         DecodeResult r = decode(p, forceFull);
+        r.forcedFull = forceFull;
         const FileStamp after = statStamp(p);
         if (!r.image.isNull() && !(before == after)) {
             r.image = QImage();
@@ -169,6 +170,14 @@ void DocumentSession::onFrameReady(const QString& path, int generation,
     m_inFlight.remove(path);
     if (!img.isNull()) {
         m_cache.put(path, FrameEntry{img, r.mtimeMs, r.fileSize, r.fullSize, r.downscaled});
+    } else if (r.forcedFull) {
+        // R1 复核(高):放大回清晰失败=维持降采样现状,不入负缓存(降采样
+        // 可解≠文件坏,登记会让 30s 内普通 open 直接报错)、不发 error
+        // (error 会清画布,把「能看」变错误态)。仅日志。
+        if (m_logger)
+            m_logger->warn(kLogCat,
+                           QStringLiteral("full-res redecode failed, keep downscaled: %1").arg(path));
+        return;
     } else if (!r.fileChanged) {
         // R1/T4.1:失败登记(预读失败同样登记——翻到坏图时同步报错不重解)。
         // 复核(低):登记时机会性清过期项 + 容量上限 256——扫大量唯一坏
@@ -196,6 +205,7 @@ void DocumentSession::onFrameReady(const QString& path, int generation,
         return;
     }
     m_currentImage = img;
+    m_currentDownscaled = r.downscaled;   // R1 复核(高):真值不依赖缓存条目
     if (m_logger) m_logger->info(kLogCat, QStringLiteral("opened %1").arg(path));
     if (m_bus) m_bus->publish(topics::kDocumentOpened, {{QStringLiteral("path"), path}});
 }
@@ -209,6 +219,7 @@ bool DocumentSession::open(const QString& filePath) {
     if (const FrameEntry cached = m_cache.entry(filePath); !cached.image.isNull()) {
         m_stats.cacheHit.fetch_add(1, std::memory_order_relaxed);
         m_currentImage = cached.image;
+        m_currentDownscaled = cached.downscaled;
         if (m_bus) m_bus->publish(topics::kDocumentOpened, {{QStringLiteral("path"), filePath}});
         // R1/T4.3:命中立即显示(快路径零 stat),随后低优先后台复核文件戳
         // ——外部改写且 watcher 未覆盖(网络盘)时自动换新帧。每路径同时
@@ -254,6 +265,7 @@ bool DocumentSession::open(const QString& filePath) {
 
     m_stats.cacheMiss.fetch_add(1, std::memory_order_relaxed);
     m_currentImage = QImage();
+    m_currentDownscaled = false;
     if (m_bus) m_bus->publish(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
     requestDecode(filePath, DecodeClass::Current);
     return true;
@@ -289,26 +301,33 @@ void DocumentSession::setViewportHint(const QSize& physicalPx) {
 
 bool DocumentSession::currentIsDownscaled() const {
     if (m_currentPath.isEmpty() || m_currentImage.isNull()) return false;
-    return m_cache.entry(m_currentPath).downscaled;
+    return m_currentDownscaled;   // R1 复核(高):缓存条目可被预算拒收/LRU 淘汰
 }
 
 QImage DocumentSession::decodeCurrentFullSync() {
     if (m_currentPath.isEmpty()) return {};
+    // R1 复核(中):同步路径同样 stamp 双取——期间文件改写则弃(否则旧
+    // 字节配新戳,后台复核误判新鲜)。
+    const FileStamp before = statStamp(m_currentPath);
     const DecodeResult r = decode(m_currentPath, /*forceFull=*/true);
-    if (r.image.isNull()) return {};
-    const FileStamp st = statStamp(m_currentPath);
+    const FileStamp after = statStamp(m_currentPath);
+    if (r.image.isNull() || !(before == after)) return {};
+    // 覆盖缓存;超单帧预算被拒收时**移除旧降采样条目**(防后续命中旧帧
+    // 与真值矛盾;下次 open 走 miss 重解,正确性优先)。
     m_cache.put(m_currentPath,
-                FrameEntry{r.image, st.mtimeMs, st.size, r.fullSize, false});
+                FrameEntry{r.image, after.mtimeMs, after.size, r.fullSize, false});
+    if (m_cache.entry(m_currentPath).downscaled) m_cache.remove(m_currentPath);
     m_currentImage = r.image;
+    m_currentDownscaled = false;   // R1 复核(高):数据丢失链的钉子
     return r.image;
 }
 
 void DocumentSession::requestFullResolution() {
     if (m_currentPath.isEmpty() || !currentIsDownscaled()) return;
-    // 全尺寸重解走既有 Current 通道(优先级/软取消/stamp 双取全部复用);
-    // 完成经 opened 替换帧并覆盖缓存(此后命中直接复用,内存交 LRU)。
-    // 需先移除缓存条目:requestDecode 的 cache.contains 去重会拦住重解。
-    m_cache.remove(m_currentPath);
+    // 全尺寸重解走既有 Current 通道(优先级/软取消/stamp 双取全部复用),
+    // 成功经 onFrameReady put 覆盖同 key 条目。R1 复核(高):**不预删缓存**
+    // ——失败链会把「能看降采样」退化成错误态(条目没了+失败入负缓存+
+    // error 清画布);forceFull 在 requestDecode 内绕过 cache 去重。
     requestDecode(m_currentPath, DecodeClass::Current, /*forceFull=*/true);
 }
 
@@ -316,6 +335,7 @@ void DocumentSession::close() {
     if (!isOpen()) return;
     m_currentPath.clear();
     m_currentImage = QImage();
+    m_currentDownscaled = false;
     if (m_bus) m_bus->publish(topics::kDocumentClosed, {});
 }
 

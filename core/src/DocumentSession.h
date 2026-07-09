@@ -86,6 +86,7 @@ private:
         bool    fileChanged = false;   // 解码期间文件被改写(T4.3 双取)
         QSize   fullSize;              // 原始全尺寸(读头声明)
         bool    downscaled = false;    // 帧为降采样
+        bool    forcedFull = false;    // 放大回清晰通道(失败不入负缓存/不发 error)
         QString error;                 // 非空=定性错误消息(如 image too large)
     };
 
@@ -122,6 +123,10 @@ private:
     // R1/T2.3:视口物理像素提示(worker 读,GUI 写)。0=未设(全尺寸)。
     std::atomic<int>             m_hintW{0};
     std::atomic<int>             m_hintH{0};
+    // R1/T2.4 复核(高):当前帧降采样真值——不依赖缓存条目(超单帧预算
+    // put 被拒/LRU 淘汰时缓存判定失真,曾致「ensure 后仍误判→保存时磁盘
+    // 原图覆盖用户编辑」的数据丢失链)。仅 GUI 线程。
+    bool                         m_currentDownscaled = false;
 
     // R1/T1.1:计数器。decode 起止/耗时在 worker 线程更新,其余在 GUI 线程——
     // 统一 atomic,statsForTest 无锁快照。

@@ -138,6 +138,44 @@ private slots:
         QVERIFY(!e.ctx->document()->currentIsDownscaled());
     }
 
+    // R1/T2.4 复核(高,数据丢失钉):全尺寸帧超单帧缓存预算(put 被拒)
+    // 时,ensure 后 currentIsDownscaled 必须为 false(真值不依赖缓存条目)
+    // ——修前误判为 true,保存时 helper 会再次从磁盘解原图覆盖用户编辑。
+    void oversizedFullFrameClearsDownscaledFlag() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = writeBig(QDir(tmp.path()), QStringLiteral("d.png"));
+        Env e;
+        QVERIFY(makeDownscaled(e, path));
+        // 单帧上限 4MB < 1600×1200 ARGB32(~7.3MB):全尺寸帧无法入缓存
+        e.ctx->document()->setCacheBudget(64LL * 1024 * 1024, 4LL * 1024 * 1024);
+
+        auto* edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        QVERIFY(edit);
+        QCOMPARE(edit->currentImage().size(), QSize(1600, 1200));
+        QVERIFY2(!e.ctx->document()->currentIsDownscaled(),
+                 "超预算帧不入缓存时真值误判=保存覆盖编辑的数据丢失链");
+    }
+
+    // R1/T2.4 复核(高):旋转态下 ensure 不得复位朝向——复制输出旋转后
+    // 像素(P13 记忆包夹 setImage)。
+    void rotatedCopyKeepsOrientation() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = writeBig(QDir(tmp.path()), QStringLiteral("r.png"));
+        Env e;
+        QVERIFY(makeDownscaled(e, path));
+
+        auto* canvas = qobject_cast<QGraphicsView*>(e.window->centralWidget());
+        QVERIFY(canvas);
+        QMetaObject::invokeMethod(canvas, "rotateRight", Qt::DirectConnection);
+
+        auto* act = e.window->findChild<QAction*>(QStringLiteral("actEditCopyImage"));
+        QVERIFY(act);
+        QGuiApplication::clipboard()->clear();
+        act->trigger();
+        const QImage copied = QGuiApplication::clipboard()->image();
+        QCOMPARE(copied.size(), QSize(1200, 1600));   // 旋转 90° 后的全尺寸
+    }
+
     // 失败分支:降采样态源文件损毁 → ensure 失败 → 中止且零输出,现帧不动。
     void ensureFailureAbortsWithoutDowngrade() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());

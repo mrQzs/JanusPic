@@ -149,7 +149,7 @@ virtual QImage readFrameScaled(int index, const QSize& targetSize) {
 }
 ```
 
-- **ABI 事实(不声称二进制兼容)**:`IImageStream/IImageSource` 是插件可实现的 provider 接口——旧头编译的外部源插件 vtable 无新槽,新 core 调 `readFrameScaled` 即越界。防护:**bump 插件 ABI 字符串**(`janus_plugin_abi()` 现行 `janus-plugin-2.0` → `janus-plugin-2.0`),`PluginManager::isCompatibleAbi` 拒载旧编插件;仓库内 20 个插件随本片同库重编,零额外成本;当前外部格式源插件生态为零,破坏面为空。
+- **ABI 事实(不声称二进制兼容)**:`IImageStream/IImageSource` 是插件可实现的 provider 接口——旧头编译的外部源插件 vtable 无新槽,新 core 调 `readFrameScaled` 即越界。防护:**bump 插件 ABI 字符串**(`janus_plugin_abi()` 原 `janus-plugin-1.x` → `janus-plugin-2.0`),`PluginManager::isCompatibleAbi` 拒载旧编插件;仓库内 20 个插件随本片同库重编,零额外成本;当前外部格式源插件生态为零,破坏面为空。
   - 备选 A「独立 `IScaledImageStream` + dynamic_cast」:免 bump,但跨 DLL RTTI 依赖+调用点分叉(cast 失败走 readFrame+scaled),复杂度更高;记录为将来「不便 bump ABI 时」的替代路径。**本轮淘汰**。
 - **IDocumentSession 尾插方向性(措辞修正)**:host 新 + 插件旧(只调旧槽)= vtable 前缀安全;插件新(调新槽)+ host 旧 = 不兼容,由 manifest ABI/版本把关。本轮尾插:`setViewportHint(QSize)` / `bool currentIsDownscaled() const` / `void requestFullResolution()`。
 - **ABI 纪律**:改导出头的每片(T2.2/T2.3/T2.4)提交前全量 `cmake --build` + 全量 `ctest -C Release`(记忆 stale-exe-abi-after-header-change)。

@@ -120,6 +120,7 @@
 #include <QStatusBar>
 #include <QStringList>
 #include <QTimer>
+#include <QToolTip>
 #include <QVariantMap>
 
 namespace {
@@ -1583,13 +1584,25 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
     const QImage full = doc->decodeCurrentFullSync();
     QApplication::restoreOverrideCursor();
     if (full.isNull()) {
-        statusBar()->showMessage(
-            QStringLiteral("原图无法完整解码,已取消以避免输出缩小图"), 5000);
+        // R1 复核(中):全屏下状态栏隐藏,提示叠加全局气泡保证可见。
+        const QString msg = QStringLiteral("原图无法完整解码,已取消以避免输出缩小图");
+        statusBar()->showMessage(msg, 5000);
+        if (isFullScreen() && m_view)
+            QToolTip::showText(m_view->mapToGlobal(m_view->rect().center()), msg, m_view);
         return {m_view ? m_view->currentSourceImage() : QImage(), false};
     }
-    if (m_view) m_view->setImage(full);
-    if (m_undoStack) { m_undoStack->reset(full); refreshUndoActions(); }
-    return {full, true};
+    // R1 复核(高):setImage 会复位旋转/翻转并按默认策略 refit——旋转态下
+    // 复制/打印会输出未旋转图且视图跳变。P13 记忆包夹:替换前记录,替换后
+    // 还原缩放/旋转/翻转(不依赖锁定开关)。
+    const QString statePath = doc->currentPath();
+    if (m_view) {
+        m_view->rememberViewState(statePath);
+        m_view->setImage(full);
+        m_view->restoreViewState(statePath);
+    }
+    if (m_undoStack) { m_undoStack->reset(m_view ? m_view->currentSourceImage() : full);
+                       refreshUndoActions(); }
+    return {m_view ? m_view->currentSourceImage() : full, true};
 }
 
 // R1/T2.5:喂解码视口提示(物理像素=视口×DPR;高 DPI 下不糊)。降采样
