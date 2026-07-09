@@ -267,7 +267,22 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   补发被去重挡)、invalidate 补提 pending 翻页(防死等)、页 error undo
   基态用画布真值、**ABI bump janus-plugin-2.1**(新插件+旧 host 方向由
   版本门控把关,57 文件)。168/168 ctest 绿;E2E 真双页 TIFF 全链。
-- **T9 目录扫描后台化 + 排序键预取**:DirectoryNavigator 线程边界改造,涉 UI 同步语义。
+- ✅ **T9 目录扫描后台化 + 排序键预取**(已完成,2026-07-10,2 片+2 轮
+  复核修正):设计片 `docs/design/T9-async-directory-scan.md`(四审过门:
+  一审 2高3中——范围收窄仅 setCurrent 后台化 refresh 恒同步/isScanning
+  尾插/新 topic scanCompleted/seed 契约收紧/测试注入点;二审 1高1中1低
+  ——目录 seed 完成开首图/refresh 排水/措辞;三审 1 句)。实施
+  980e2db..9027810——T9.1 排序键预取(Entry{path,fileName,mtimeMs,size}
+  一次取 entryInfoList 已填充 stat,排序过滤纯内存——此前 comparePath
+  每比较重构 QFileInfo=O(n·log n) 次 stat,万张网络盘 mtime 排序灾难级;
+  invalid mtime 映射 LLONG_MIN 保比较语义);T9.2 扫描后台化(合法 seed
+  同步单条视图即看,独立单线程池+代际防护,scanCompleted 事件;
+  MainWindow:目录 seed 完成开首图/空目录空态、错误态守卫不回填缩略图、
+  四多图入口 pending 队列 drainPendingScanActions 两挂点排水、邻居预读
+  完成事件补做;扫描中同步 refresh 作废在飞并同步发事件排水)。复核
+  修正:pending 绑定(入口清+isScanning/dirPath 双守卫)、排水移文档
+  有效态防旧画布打印、注入 executor 析构契约。26 nav 用例(6 注入执行
+  器确定时序)+3 UI 测试时序适配;168/168 ctest 绿。
 - ✅ **T10 部署裁剪 + LTO + OpenCV 插件延迟加载**(已完成,2026-07-10,
   3 片):设计片 `docs/design/T10-deploy-trim-lto.md`(三审过门,一审 4 条
   +二审 2 条全采纳);实施 de2b7c4..9f834aa——T10.1 部署裁剪(windeployqt
