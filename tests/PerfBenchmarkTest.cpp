@@ -168,6 +168,25 @@ class PerfBenchmarkTest : public QObject {
         return s ? s->readFrame(0) : QImage();
     }
 
+    // 片T1.2:分布场景出两行——常规 min/med/max 行 + P95 单值行(CSV 可
+    // 历史对照)。50 样本下 P95=第 48 个(0 基索引 47),粒度 ±2%。
+    void emitPercentileRows(const QString& name, std::vector<double> times) {
+        std::sort(times.begin(), times.end());
+        bench::Row full;
+        full.name = name;
+        full.msMin = times.front();
+        full.ms = times[times.size() / 2];
+        full.msMax = times.back();
+        full.memSupported = false;   // 序列场景帧驻缓存,持有期增量无意义
+        m_rows << full;
+        bench::Row p95;
+        p95.name = name + QStringLiteral("-p95");
+        p95.ms = times[size_t(double(times.size() - 1) * 0.95)];
+        p95.msMin = p95.msMax = p95.ms;
+        p95.memSupported = false;
+        m_rows << p95;
+    }
+
 private slots:
     void initTestCase() {
         QVERIFY(m_dir.isValid());
@@ -334,6 +353,122 @@ private slots:
                 qFatal("prefetch/immediate 打开失败,基准中止");
             return doc->currentImage();
         });
+    }
+
+    // 片T1.2(规划R1):UI 级翻页延迟 harness——审核报告两处「需要实测」之一。
+    // 三场景:cold(纯 miss 的 P50/P95 分布,T2 降采样前后对照主指标)/
+    // warm(缓存全热连翻,预读覆盖上限)/burst(快速连按收敛总耗时,T3.2
+    // 软取消前后对照主指标)。计时语义与 P3 一致:open→currentImage 可用
+    // (泵事件 5ms 粒度)。fixture:12.6MP 噪声裁 3MP 存 jpeg 后复制 50 份
+    // 路径副本——FrameCache 按路径作键,内容相同不影响 miss 语义,免生成
+    // 50 张独立噪声的分钟级成本。
+    void navScenarios() {
+        QDir dir(m_dir.path());
+        QStringList navPaths;
+        {
+            const QImage noise3mp =
+                makeNoise(QImage::Format_ARGB32).copy(0, 0, 2048, 1536);
+            const QString base = dir.absoluteFilePath(QStringLiteral("nav-00.jpg"));
+            QImageWriter w(base, "jpg");
+            w.setQuality(92);
+            if (!w.write(noise3mp)) qFatal("nav fixture 写入失败,基准中止");
+            navPaths << base;
+            for (int i = 1; i < 50; ++i) {
+                const QString p = dir.absoluteFilePath(
+                    QStringLiteral("nav-%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+                if (!QFile::copy(base, p)) qFatal("nav fixture 复制失败,基准中止");
+                navPaths << p;
+            }
+        }
+
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BenchNav"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        auto* doc = ctx.document();
+        const auto waitImage = [&](int timeoutMs) {
+            QElapsedTimer t; t.start();
+            while (doc->currentImage().isNull() && t.elapsed() < timeoutMs)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            return !doc->currentImage().isNull();
+        };
+        int loadingCount = 0;
+        ctx.eventBus()->subscribe(QStringLiteral("document.loading"),
+                                  [&loadingCount](const QVariantMap&) { ++loadingCount; });
+
+        // 1) cold:全新会话逐张 open——纯 miss 翻页延迟分布(DocumentSession
+        //    不自动预读,预读是 UI 层显式调用,此处不调即「冷」)。
+        {
+            std::vector<double> times;
+            for (const QString& p : navPaths) {
+                doc->close();
+                QElapsedTimer t; t.start();
+                if (!doc->open(p) || !waitImage(15000))
+                    qFatal("nav/seq-cold 打开失败,基准中止");
+                times.push_back(double(t.nsecsElapsed()) / 1e6);
+            }
+            emitPercentileRows(QStringLiteral("nav/seq-50-cold-3MP"), times);
+        }
+
+        // 2) warm:预算调大避开 LRU 逐出(50×12MB=600MB > 默认 256MB,先设
+        //    预算再 prefetch——setBudget 会 clear),预读全部并留足 settle;
+        //    连翻断言 0 次 loading——任一 miss 即场景前置破坏(甄别性断言,
+        //    红仪式:settle=0 必红)。
+        {
+            doc->setCacheBudget(1024LL * 1024 * 1024, 64LL * 1024 * 1024);
+            doc->prefetch(navPaths);
+            // settle 8s:50 张 3MP jpeg / 2 线程 ≈ 0.6s 的 12× 余量(红仪式:
+            // 置 0 时连翻走 45 次 loading 被断言抓住,甄别力已验证)。
+            QTest::qWait(8000);
+            const int before = loadingCount;
+            std::vector<double> times;
+            for (const QString& p : navPaths) {
+                doc->close();
+                QElapsedTimer t; t.start();
+                if (!doc->open(p) || !waitImage(15000))
+                    qFatal("nav/seq-warm 打开失败,基准中止");
+                times.push_back(double(t.nsecsElapsed()) / 1e6);
+            }
+            QVERIFY2(loadingCount - before == 0,
+                     qPrintable(QStringLiteral("warm 连翻走了 %1 次 loading:预读未覆盖")
+                                    .arg(loadingCount - before)));
+            emitPercentileRows(QStringLiteral("nav/seq-50-warm-3MP"), times);
+        }
+
+        // 3) burst:12.6MP png16 噪声副本×10,连发 open 不等各自完成——
+        //    首 open→末图可用的收敛总耗时。现状:过期任务无取消,10 张全解
+        //    (2 线程串行 5 轮);T3.2 软取消后应显著下降,是其前后对照主指标。
+        {
+            QStringList burst;
+            burst << m_png16n;
+            for (int i = 1; i < 10; ++i) {
+                const QString p = dir.absoluteFilePath(
+                    QStringLiteral("burst-%1.png").arg(i));
+                if (!QFile::exists(p) && !QFile::copy(m_png16n, p))
+                    qFatal("burst fixture 复制失败,基准中止");
+                burst << p;
+            }
+            std::vector<double> times;
+            for (int round = 0; round < 4; ++round) {   // 1 热身 + 3 计时
+                doc->close();
+                for (const QString& p : burst) doc->invalidate(p);
+                QElapsedTimer t; t.start();
+                for (const QString& p : burst)
+                    if (!doc->open(p)) qFatal("nav/burst 打开失败,基准中止");
+                if (!waitImage(60000)) qFatal("nav/burst 末图超时,基准中止");
+                if (doc->currentPath() != burst.last())
+                    qFatal("nav/burst 末图路径不符,基准中止");
+                const double ms = double(t.nsecsElapsed()) / 1e6;
+                if (round > 0) times.push_back(ms);
+            }
+            std::sort(times.begin(), times.end());
+            bench::Row r;
+            r.name = QStringLiteral("nav/burst-10-12MP-converge");
+            r.msMin = times.front();
+            r.ms = times[times.size() / 2];
+            r.msMax = times.back();
+            r.memSupported = false;
+            m_rows << r;
+        }
     }
 
     void displayScenarios() {
