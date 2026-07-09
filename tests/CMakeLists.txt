@@ -402,6 +402,11 @@ add_executable(tMainWindowUrlOpen MainWindowUrlOpenTest.cpp)
 target_link_libraries(tMainWindowUrlOpen PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowUrlOpen COMMAND tMainWindowUrlOpen)
+# 剪贴板用例操作 QGuiApplication::clipboard():默认平台连系统剪贴板,
+# 桌面上任意进程写剪贴板都会翻断言(实测 ~10% flaky);offscreen 平台
+# 剪贴板进程内虚拟,与系统隔离(R1 期间随机红定位,与功能片无关)。
+set_tests_properties(MainWindowUrlOpen PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # B2 跨层放映通道:slideshow.requested 事件 → MainWindow 起放映窗。
 add_executable(tSlideshowRequestE2E SlideshowRequestE2ETest.cpp)
