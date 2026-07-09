@@ -77,6 +77,8 @@ public:
     bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
     bool canvasHasImageForTest() const;        // 画布持有帧(旧帧保留断言)
     QString shownPathForTest() const { return m_shownPath; }   // opened 已接线的强就绪信号
+    int     shownPageForTest() const { return m_shownPage; }   // T8.2:已展示页(闸真值)
+    bool    pagePendingForTest() const { return m_pagePending; }
 
 signals:
     void browseRequested();   // 文件▸浏览… 触发
@@ -145,6 +147,7 @@ private slots:
 private:
     void recordEditState(const QImage& state);   // 片U1:applyImage 唯一挂接点
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
+    void updatePageUi();                         // T8.2:翻页动作启停+状态栏页段
     void refreshBeforeAfterAction();             // 片F5:前后对比可用/勾选态联动(并入 refreshUndoActions)
     void buildMenus();
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
@@ -300,6 +303,14 @@ private:
 
     // P13d 每图视图状态记忆：当前已显示文档路径（换图/关文档时作为记录 key）。
     QString                                   m_shownPath;
+
+    // T8.2:多页翻页 UI。m_shownPage 随 opened 记录(applyImage 闸真值);
+    // m_pagePending=翻页 loading 发出后 opened/error 前的窗口(闸拒绝期,
+    // 设计 T8 §2.5 三审中1)。
+    QAction*                                  m_prevPageAct = nullptr;   // 查看 ▸ 上一页
+    QAction*                                  m_nextPageAct = nullptr;   // 查看 ▸ 下一页
+    int                                       m_shownPage   = 0;
+    bool                                      m_pagePending = false;
 
     // 会话恢复：启动时把"最后文档"的视图状态读入暂存，待该文档实际打开后施加一次。
     QString                                   m_pendingRestorePath;

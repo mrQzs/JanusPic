@@ -268,6 +268,12 @@ public:
         // 旧文档基的编辑盖到即将显示的新图并记错撤销归属。正常流程此期动作
         // 已禁用,此处是插件直调的防御闸。
         if (m_window->m_shownPath != doc->currentPath()) return false;
+        // T8.2(设计 §2.5 三审中1):翻页维度双闸——pending 窗口内一律拒
+        // (currentPage 契约仍报旧页,插件 (path,page) 守卫此期必然穿透);
+        // 完成后展示页与会话页不符(理论不达,防御)同拒。同文件异页
+        // path 相同,上一行 path 闸对翻页不设防,此两行是页维度的最后防线。
+        if (m_window->m_pagePending) return false;
+        if (m_window->m_shownPage != doc->currentPage()) return false;
         m_window->m_view->setImage(image);
         // 片U1:编辑类插件换帧的唯一通道,在此单点记录撤销状态——所有
         // 插件自动获得 undo,无需各自改造。撤销/重做自身经 setImage 直写
@@ -1199,6 +1205,28 @@ void MainWindow::buildMenus() {
     lastAct->setShortcut(QKeySequence(Qt::Key_End));
     connect(lastAct, &QAction::triggered, this, &MainWindow::onNavLast);
     addAction(lastAct);
+
+    // T8.2:多页文档翻页(Ctrl+PgUp/PgDn,IrfanView/XnView 同键惯例)。
+    // pageCount>1 才启用,边界方向禁用不循环(扫描件语义,设计 T8 §2.4)。
+    m_prevPageAct = m_viewMenu->addAction(QStringLiteral("上一页"));
+    m_prevPageAct->setObjectName(QStringLiteral("actPrevPage"));
+    m_prevPageAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageUp));
+    m_prevPageAct->setEnabled(false);
+    connect(m_prevPageAct, &QAction::triggered, this, [this]() {
+        if (auto* doc = m_ctx ? m_ctx->document() : nullptr)
+            doc->setCurrentPage(doc->currentPage() - 1);
+    });
+    addAction(m_prevPageAct);
+
+    m_nextPageAct = m_viewMenu->addAction(QStringLiteral("下一页"));
+    m_nextPageAct->setObjectName(QStringLiteral("actNextPage"));
+    m_nextPageAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown));
+    m_nextPageAct->setEnabled(false);
+    connect(m_nextPageAct, &QAction::triggered, this, [this]() {
+        if (auto* doc = m_ctx ? m_ctx->document() : nullptr)
+            doc->setCurrentPage(doc->currentPage() + 1);
+    });
+    addAction(m_nextPageAct);
 
     m_viewMenu->addSeparator();
     if (m_thumbDock) {
@@ -3340,6 +3368,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // setImage 的锁定/默认结果)。启动首图记忆为空,不与会话恢复冲突。
         if (m_view) m_view->restoreViewState(path);
         m_shownPath = path;
+        // T8.2:记录已展示页(applyImage 闸真值)并结束翻页 pending 窗口。
+        m_shownPage   = payload.value(QStringLiteral("page"), 0).toInt();
+        m_pagePending = false;
+        updatePageUi();
         // 原子持久化：path 与 zoom/rotation/flip 一起写，避免崩溃时两者错位。
         if (m_ctx && m_ctx->config()) {
             saveCurrentViewState();
@@ -3388,6 +3420,27 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         }
     } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
+        // T8.2:翻页 loading(payload 带 page)走轻量分支——同文件换页,
+        // 旧页画面保留(不走 150ms 清屏/加载指示/视图状态记录),仅关闭
+        // 危险动作与撤销基态(防跨页污染);opened/error 收口(设计 §2.4)。
+        if (payload.contains(QStringLiteral("page"))) {
+            m_pagePending = true;
+            if (m_propertiesAct) m_propertiesAct->setEnabled(false);
+            if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+            if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
+            if (m_printAct)      m_printAct->setEnabled(false);
+            if (m_deleteAct)     m_deleteAct->setEnabled(false);
+            if (m_renameAct)     m_renameAct->setEnabled(false);
+            if (m_copyToAct)     m_copyToAct->setEnabled(false);
+            if (m_moveToAct)     m_moveToAct->setEnabled(false);
+            if (m_copyImageAct)  m_copyImageAct->setEnabled(false);
+            if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
+            if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);
+            if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
+            statusBar()->showMessage(QStringLiteral("正在加载第 %1 页…")
+                .arg(payload.value(QStringLiteral("page")).toInt() + 1));
+            return;
+        }
         // 切换/加载新文档时立即作废旧元数据并禁用属性入口，避免在加载完成前
         // 用新文件名展示上一张图的 EXIF（仅 kDocumentOpened 解析成功后再启用）。
         m_currentMeta = janus::core::ImageMetadata{};
@@ -3427,6 +3480,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:关文档停表
         if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:会话内重开可还原
         m_shownPath.clear();
+        // T8.2:页态复位(页段清空/翻页动作禁用)。
+        m_shownPage   = 0;
+        m_pagePending = false;
+        updatePageUi();
         m_view->clearImage();
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
@@ -3457,6 +3514,35 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:失败停表
         const QString message = payload.value(QStringLiteral("message")).toString();
         const QString errPath = payload.value(QStringLiteral("path")).toString();
+        // T8.2:页级失败(payload 带 page)——会话已停留旧页,UI 同步轻量
+        // 处理:仅状态栏提示,不清画布/缩略图/不置错误态,恢复危险动作与
+        // 撤销基态(旧页仍是有效文档,设计 §2.4 二审高1)。
+        if (payload.contains(QStringLiteral("page"))) {
+            m_pagePending = false;
+            statusBar()->showMessage(
+                QStringLiteral("第 %1 页解码失败: %2")
+                    .arg(payload.value(QStringLiteral("page")).toInt() + 1)
+                    .arg(message),
+                5000);
+            if (m_propertiesAct) m_propertiesAct->setEnabled(true);
+            if (m_safeSaveAct)   m_safeSaveAct->setEnabled(true);
+            if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(true);
+            if (m_printAct)      m_printAct->setEnabled(true);
+            if (m_deleteAct)     m_deleteAct->setEnabled(true);
+            if (m_renameAct)     m_renameAct->setEnabled(true);
+            if (m_copyToAct)     m_copyToAct->setEnabled(true);
+            if (m_moveToAct)     m_moveToAct->setEnabled(true);
+            if (m_copyImageAct)  m_copyImageAct->setEnabled(true);
+            if (m_copyFileAct)   m_copyFileAct->setEnabled(true);
+            if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(true);
+            // 撤销基态重建为旧页帧(翻页 loading 曾清空防跨页污染)。
+            if (m_undoStack && m_ctx && m_ctx->document()) {
+                m_undoStack->reset(m_ctx->document()->currentImage());
+                refreshUndoActions();
+            }
+            updatePageUi();
+            return;
+        }
         if (!errPath.isEmpty()) m_lastOpenPath = errPath;   // 「重试」复用失败文件
         m_view->clearImage();   // 失败：清旧图，别让上一张残留在错误覆盖层之下
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 失败:清残留读出+缩放%
@@ -3480,6 +3566,24 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
+    }
+}
+
+// T8.2:翻页动作启停 + 状态栏「页 x/N」段。挂点:opened/closed/页级
+// error(pending 复位后)。单页/未开:两动作禁用、页段隐藏。
+void MainWindow::updatePageUi() {
+    auto* doc = (m_ctx && m_ctx->document() && m_ctx->document()->isOpen())
+                    ? m_ctx->document()
+                    : nullptr;
+    const int pc   = doc ? doc->pageCount() : 1;
+    const int page = doc ? doc->currentPage() : 0;
+    if (m_prevPageAct) m_prevPageAct->setEnabled(pc > 1 && page > 0);
+    if (m_nextPageAct) m_nextPageAct->setEnabled(pc > 1 && page < pc - 1);
+    if (m_statusBar) {
+        if (pc > 1)
+            m_statusBar->setPageInfo(page + 1, pc);
+        else
+            m_statusBar->clearPage();
     }
 }
 

@@ -116,7 +116,10 @@ private:
             return;
         }
         // 防陈旧应用：窗口模态 + accept 时校验文档未切换（resize 同款守卫）。
+        // T8.2:守卫升级 (path, page) 元组——多页文档翻页同 path,仅 path
+        // 比对会把旧页对话框结果应用到新页(设计 T8 §2.5 二审高2)。
         const QString openedFor = m_ctx->document()->currentPath();
+        const int openedForPage = m_ctx->document()->currentPage();
         m_dialog = new ColorAdjustDialog(
             source,
             [this](const QString& name, const QString& json) { savePreset(name, json); },
@@ -126,10 +129,11 @@ private:
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor]() {
+                         [this, source, openedFor, openedForPage]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
             auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
+            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
+                doc->currentPage() != openedForPage) return;
             const color_adjust::Params p = m_dialog->params();
             if (!p.isIdentity()) {
                 const QImage out = color_adjust::apply(source, p);

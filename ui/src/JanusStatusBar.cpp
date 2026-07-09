@@ -29,6 +29,12 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     addWidget(m_camera);
 
     // 右侧常驻分组(addPermanentWidget 靠右,按添加顺序排列)。
+    // T8.2:「页 x/N」段在缩放%左侧,多页文档才可见。
+    m_page = new QLabel(this);
+    m_page->setObjectName(QStringLiteral("sbPage"));
+    m_page->hide();
+    addPermanentWidget(m_page);
+
     m_zoom = new QLabel(this);
     m_zoom->setObjectName(QStringLiteral("sbZoom"));
     addPermanentWidget(m_zoom);
@@ -91,8 +97,28 @@ void JanusStatusBar::clearZoom() {
     if (m_zoom) m_zoom->clear();
 }
 
+// T8.2:多页页段——total<=1 隐藏(单页/未开不占位),页号 1-based 展示。
+void JanusStatusBar::setPageInfo(int page1Based, int total) {
+    if (!m_page) return;
+    if (total <= 1) {
+        clearPage();
+        return;
+    }
+    m_page->setText(QStringLiteral("页 %1/%2").arg(page1Based).arg(total));
+    m_page->setVisible(true);
+}
+
+void JanusStatusBar::clearPage() {
+    if (!m_page) return;
+    m_page->clear();
+    m_page->setVisible(false);
+}
+
 QString JanusStatusBar::readoutText() const { return m_mono ? m_mono->text() : QString(); }
 QString JanusStatusBar::zoomText()    const { return m_zoom ? m_zoom->text() : QString(); }
+QString JanusStatusBar::pageText()    const {
+    return (m_page && m_page->isVisible()) ? m_page->text() : QString();
+}
 int     JanusStatusBar::swatchSide()  const { return m_swatch ? m_swatch->width() : 0; }
 
 void JanusStatusBar::changeEvent(QEvent* e) {

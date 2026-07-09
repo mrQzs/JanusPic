@@ -121,7 +121,9 @@ private:
             m_dialog->activateWindow();
             return;
         }
+        // T8.2:守卫 (path, page)——翻页同 path,防旧页对话框应用到新页。
         const QString openedFor = m_ctx->document()->currentPath();
+        const int openedForPage = m_ctx->document()->currentPage();
         m_dialog = new FilterDialog(
             source, filters::builtinPresetNames(),
             [](const QString& name) { return filters::buildPresetCube(name); },
@@ -142,10 +144,11 @@ private:
             });
         }
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor]() {
+                         [this, source, openedFor, openedForPage]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
             auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
+            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
+                doc->currentPage() != openedForPage) return;
             const QString cube = m_dialog->selectedCube();
             const int grain = m_dialog->grain();
             const int vignette = m_dialog->vignette();

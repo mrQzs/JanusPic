@@ -140,15 +140,18 @@ private:
             m_dialog->activateWindow();
             return;
         }
+        // T8.2:守卫 (path, page)——翻页同 path,防旧页对话框应用到新页。
         const QString openedFor = m_ctx->document()->currentPath();
+        const int openedForPage = m_ctx->document()->currentPage();
         m_dialog = new FrameDialog(source, exifCaption(), exifLine2(), mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor]() {
+                         [this, source, openedFor, openedForPage]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
             auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
+            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
+                doc->currentPage() != openedForPage) return;
             const QImage out = frame::apply(source, m_dialog->spec());
             // 内容比较:四边全 0 的纯圆角/投影尺寸不变但内容已变
             // (Codex review 高级项:尺寸判定会丢弃该路径)。

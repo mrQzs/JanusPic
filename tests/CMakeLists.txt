@@ -386,6 +386,18 @@ target_link_libraries(tMainWindowSession PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowSession COMMAND tMainWindowSession)
 
+# T8.2 多页翻页 UI:E2E(真双页 TIFF,libtiff 直写 fixture)+ 合成事件驱动
+# 的 loading/error 轻量分支与 applyImage 页闸(设计 T8 §5,四审过门)。
+if(JANUS_HAS_TIFF)
+    add_executable(tMainWindowPaging MainWindowPagingTest.cpp)
+    target_link_libraries(tMainWindowPaging PRIVATE
+        janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+        TIFF::tiff Qt6::Widgets Qt6::Test)
+    add_test(NAME MainWindowPaging COMMAND tMainWindowPaging)
+    set_tests_properties(MainWindowPaging PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+endif()
+
 # 片U1 全局编辑撤销:纯逻辑栈(直接编译 ui 私有源,先例 tColorAdjustEngine)
 # + MainWindow 集成(applyImage 挂接/文档切换清栈/快捷键)。
 add_executable(tEditUndoStack EditUndoStackTest.cpp

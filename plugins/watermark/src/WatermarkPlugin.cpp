@@ -127,15 +127,18 @@ private:
             m_dialog->activateWindow();
             return;
         }
+        // T8.2:守卫 (path, page)——翻页同 path,防旧页对话框应用到新页。
         const QString openedFor = m_ctx->document()->currentPath();
+        const int openedForPage = m_ctx->document()->currentPage();
         m_dialog = new WatermarkDialog(source, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor]() {
+                         [this, source, openedFor, openedForPage]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
             auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
+            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
+                doc->currentPage() != openedForPage) return;
             // 有 Logo 走图片水印(引擎已就绪,P16 补 UI 接线)。
             const QImage logo = m_dialog->logoImage();
             const QImage out = logo.isNull()

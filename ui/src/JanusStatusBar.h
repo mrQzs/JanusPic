@@ -22,11 +22,15 @@ public:
     void setZoomPercent(int pct);
     void setCameraInfo(const QString& text);   // 「相机 · 日期」常驻组(空则隐藏)
     void clearZoom();              // 无打开文档时清空缩放%标签(避免残留旧值)
+    // T8.2:多页「页 x/N」段——total<=1 隐藏(单页/无文档不占位)。
+    void setPageInfo(int page1Based, int total);
+    void clearPage();
 
     // 测试访问器。
     QString readoutText() const;
     QColor  swatchColor() const { return m_swatchColor; }
     QString zoomText()    const;
+    QString pageText()    const;   // T8.2:页段文本(隐藏时空串)
     int     swatchSide()  const;   // 当前色板边长(像素),验证随字体自适应
 
 protected:
@@ -36,6 +40,7 @@ private:
     void relayoutSwatch();                  // 由字体度量重算色板边长 + 圆角
 
     QLabel* m_camera  = nullptr;   // 「相机 · 日期」常驻组
+    QLabel* m_page    = nullptr;   // T8.2:「页 x/N」段(多页才可见)
     QLabel* m_zoom    = nullptr;
     QLabel* m_swatch  = nullptr;
     QLabel* m_mono    = nullptr;

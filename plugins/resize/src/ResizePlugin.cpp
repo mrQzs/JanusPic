@@ -116,7 +116,9 @@ private:
         }
         // 记录打开时的文档：accept 时校验未被切换，防止把 A 的缩放结果
         // 盖到 B 上（Codex review P2）。窗口模态再挡住用户层面的导航。
+        // T8.2:守卫 (path, page)——翻页同 path,防旧页对话框应用到新页。
         const QString openedFor = m_ctx->document()->currentPath();
+        const int openedForPage = m_ctx->document()->currentPage();
         m_dialog = new ResizeDialog(source, openedFor, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
@@ -132,10 +134,11 @@ private:
                         QStringLiteral("批量处理插件不可用(未装载或已禁用)。"));
             });
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor]() {
+                         [this, source, openedFor, openedForPage]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
             auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor) return;
+            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
+                doc->currentPage() != openedForPage) return;
             QImage out = resize_engine::resize(
                 source, m_dialog->targetSize(), m_dialog->algorithm());
             if (out.isNull()) return;
