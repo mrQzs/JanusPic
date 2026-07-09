@@ -5,6 +5,25 @@
 > ICC 色彩管理在查看链路完全缺失(仅导出插件有),广色域屏上 P3/AdobeRGB
 > 照片会过饱和」;P2 第 3 条)。
 > 流程:本文过 Codex 设计门(2gate 阶段 B)后分片 TDD 实施,每片过实现门。
+> **修订记录**:v2(2026-07-10)——设计门一审 5 条(1高2中2低)全采纳:
+> ①(高)「查看正确」与「广色域导出保真」是两个承诺——decode 压 sRGB
+> 对 sRGB 外色域是**不可逆裁剪**,此后 convert 导 AdobeRGB/ProPhoto 无法
+> 恢复源色域 → **产品语义定案:JanusPic 工作真值 = sRGB**(看图器定位,
+> 与 IrfanView/XnView 同流派;双真值/源 master 架构是修图软件域,内存与
+> 复杂度不值),convert 四空间导出语义即「sRGB 内容的输出标定」(合法
+> 超集嵌入,无新增裁剪),§1/§2.3 明示单向性,验收与用户文档措辞对齐
+> (「广色域导出不恢复已归一色域」);②(中)灰度 ICC(Grayscale16 deep
+> 路径)与 RGB sRGB 目标格式不兼容,convertToColorSpace 可能 no-op 破坏
+> 「恒 sRGB」不变量 → 归一函数显式**跳过灰度格式**(记非目标)+转换后
+> 断言 colorSpace==SRgb,不成立则日志并保持原帧(禁静默假承诺)(§2.1);
+> ③(中)「8 入口全自动 sRGB」表述过满——编辑后真值在 ImageView/undo
+> 栈,doc->currentImage() 是未编辑原帧 → 改述「**解码缓存真值**恒 sRGB,
+> 编辑链在该基座上派生并继承语义」,测试按各入口真实消费对象取值(§2.3/
+> §5);④(低)「Qt save PNG 必嵌 ICC」假设脆 → 主锚改**内存注入 stub**
+> (stub 流 readFrame 返回 setColorSpace(AdobeRgb) 帧,零编解码器依赖),
+> PNG/TIFF 真文件 E2E 为可用性验证,TIFF ICCPROFILE fixture 为稳定文件锚
+> (§5);⑤(低)HDR HEIF(BT.2020/PQ/HLG nclx)非目标明示——tone-map
+> 是独立任务,白名单仅 sRGB/P3,未识别不设不转(§1 非目标)。
 
 ## 1. 背景与目标
 
@@ -30,11 +49,13 @@
 
 **目标**:
 
-- G1 解码 worker 内色彩归一:帧带有效非 sRGB `colorSpace()` 时
-  `convertedToColorSpace(QColorSpace::SRgb)`,缓存真值恒 sRGB 语义——
-  广色域照片显示/编辑/导出全链正确。
+- G1 解码 worker 内色彩归一:**RGB 系**帧带有效非 sRGB `colorSpace()` 时
+  转 sRGB——**解码缓存真值恒 sRGB**(产品语义定案,一审高1:JanusPic
+  工作真值是 sRGB,广色域→sRGB 为单向归一,后续编辑/导出在 sRGB 基座
+  上派生;convert 四空间导出 = sRGB 内容的输出标定,不承诺恢复源色域)。
+  广色域照片**显示**正确是本片的正确性目标。
 - G2 专用源补 ICC 元数据提取:TIFF(`TIFFTAG_ICCPROFILE`)、WIC
-  (ColorContexts)、HEIF(nclx/ICC profile),使 G1 的归一对其生效。
+  (ColorContexts)、HEIF(ICC/nclx 白名单),使 G1 的归一对其生效。
 - G3 8/16-bit 双位深保真:RGBA64 系帧转换保位深(A1 语义不动);
   32F 科研 TIFF 豁免(FloatNormalize 值域拉伸无色彩管理语义,注释锁定)。
 
@@ -49,6 +70,16 @@
 - 不做 RAW 源改造(LibRaw output_color 已 sRGB)。
 - 不做 CMYK/Lab 特种空间(QColorSpace 不支持的 profile:`isValid()`
   为假,自然跳过归一,行为与现状一致——按嵌入 profile 无效处理)。
+- **不做灰度 ICC 归一**(一审中2):Grayscale8/16 帧与 RGB sRGB 目标
+  格式不兼容(convertToColorSpace 可 no-op),归一函数显式跳过灰度
+  格式——灰度 profile 主要是 gamma 差异,显示失真远小于广色域彩色,
+  保持现状;若将来需要,升格 RGBA64 再转是通路(独立评估)。
+- **不做 HDR HEIF(BT.2020/PQ/HLG nclx)**(一审低2):无 tone-map
+  的强转会错得更离谱;nclx 白名单仅 sRGB/Display-P3,未识别不设不转
+  (维持现状显示),HDR tone-map 是独立任务。
+- **不承诺广色域导出保真**(一审高1定案):sRGB 归一单向,convert 导
+  AdobeRGB/ProPhoto 是输出标定而非色域恢复;需要广色域工作流的用户
+  属专业修图域(产品定位外)。
 - 不动降采样/ensure-full/多页(T8)语义:归一是 decode() 内帧后处理,
   对上层管线透明。
 
@@ -59,11 +90,18 @@
 `DocumentSession::decode()` 在 readFrame/readFrameScaled 返回后:
 
 ```cpp
-// T7:色彩归一——非 sRGB 的有效 profile 统一转 sRGB(缓存真值语义)。
-// 32F 科研值域帧不会带 colorSpace(FloatNormalize 无色彩管理语义)。
+// T7:色彩归一——RGB 系帧的有效非 sRGB profile 统一转 sRGB(解码缓存
+// 真值语义)。灰度格式跳过(与 RGB 目标不兼容,非目标);32F 科研值域
+// 帧不带 colorSpace(FloatNormalize 无色彩管理语义)。转换后断言归一
+// 达成,未达成(Qt 对该 profile/格式组合 no-op)则日志并保持原帧——
+// 禁止「标记 sRGB 像素未变换」的静默假承诺(设计门中2)。
 const QColorSpace cs = img.colorSpace();
-if (cs.isValid() && cs != QColorSpace(QColorSpace::SRgb))
+if (cs.isValid() && cs != QColorSpace(QColorSpace::SRgb) &&
+    !img.isGrayscale() /* 按格式白名单实作 */) {
     img.convertToColorSpace(QColorSpace::SRgb);
+    if (img.colorSpace() != QColorSpace(QColorSpace::SRgb) && m_logger)
+        m_logger->warn(kLogCat, QStringLiteral("ICC normalize no-op: %1").arg(path));
+}
 ```
 
 - worker 线程安全:QColorSpace 值类型,QImage detach 后转换,无共享态。
@@ -94,14 +132,20 @@ if (cs.isValid() && cs != QColorSpace(QColorSpace::SRgb))
   →QColorSpace(DisplayP3)),未识别不设。
 - Qt 源:零改动(QImageReader 已自动)。
 
-### 2.3 「缓存真值 = sRGB」的语义定案
+### 2.3 「解码缓存真值 = sRGB」的语义定案
 
-- FrameCache 条目、currentImage()、undo 基态、编辑链输入、导出/打印/
-  壁纸/复制 8 入口:全部自动获得 sRGB 语义,**无一处需要改动**。
+- **准确表述**(设计门中2:编辑后真值在 ImageView 画布/undo 栈,
+  `doc->currentImage()` 是未编辑原帧):FrameCache 条目与
+  `currentImage()`(解码基座)恒 sRGB;编辑链(applyImage→画布→undo)
+  在该基座上派生,像素运算不改色彩空间语义 → 各消费入口
+  (ensureFullCurrentImage/currentSourceImage/orientedImage)**继承**
+  sRGB 语义,零改动;测试按各入口真实消费对象取值(§5)。
 - 导出插件三处既有 `convertedToColorSpace/setColorSpace(SRgb)` 变为
   幂等安全网,保留不动(防绕过会话的直读路径)。
-- convert 的四空间导出:源恒 sRGB → 目标空间转换语义更准(此前对
-  无效 colorSpace 源盲设 sRGB,广色域源会错;归一后真值正确)。
+- convert 的四空间导出:源恒 sRGB → 目标空间**输出标定**(sRGB 内容
+  嵌入更大色域容器,合法无损;不恢复归一时已裁剪的源色域——单向性
+  见 §1 非目标)。此前对无效 colorSpace 源盲设 sRGB 在广色域源上是错
+  的,归一后反而更准。
 
 ## 3. 关键接口/类边界
 
@@ -120,19 +164,22 @@ if (cs.isValid() && cs != QColorSpace(QColorSpace::SRgb))
 
 ## 5. 测试计划
 
-- **T7.1(tDocumentSession 扩展)**:
-  ①AdobeRGB 样张构造:`QImage(Format_RGB32)` 填充已知色 →
-  `setColorSpace(QColorSpace::AdobeRgb)` → save PNG(Qt 自动嵌 ICC)→
-  open → currentImage `colorSpace()==SRgb` 且锚点像素值 == 参照转换值
-  (`convertedToColorSpace` 独立算参照,断言逐位一致——锁「转换发生且
-  正确」而非只锁「标记变了」);②sRGB/无 profile 源:像素逐位不变
-  (零成本路径);③RGBA64 AdobeRGB PNG16:转换后仍 RGBA64(位深保真)
-  且 colorSpace==SRgb;④decodeCurrentFullSync 与异步路径同真值。
-- **T7.2**:TIFF:libtiff 直写带 ICC tag 样张(fixture 先例扩展)→
-  TiffImageSource 直开 stream → readFrame colorSpace 有效;32F 分支
-  不带 colorSpace(豁免锁定);WIC/HEIF:各自样张可得则测,不可得
-  (WIC 需带 ICC 的 JXR/DDS 样张,构造成本高)则以「提取代码 + 失败
-  静默路径单测(空 ColorContexts 不崩)」为准并记录。
+- **T7.1(tDocumentSession 扩展)**:**主锚 = 内存注入 stub**(设计门
+  低1:零编解码器依赖)——stub 流 readFrame 返回
+  `setColorSpace(AdobeRgb)` 的已知色帧:①open → currentImage
+  `colorSpace()==SRgb` 且锚点像素 == `convertedToColorSpace` 独立参照
+  (锁「转换发生且正确」);②sRGB/无 profile stub:像素逐位不变;
+  ③RGBA64 AdobeRGB stub:转换后仍 RGBA64 且 sRGB(位深保真);
+  ④Grayscale16 带 profile stub:跳过归一、像素不变(非目标锁定);
+  ⑤decodeCurrentFullSync 与异步路径同真值(按 `currentImage()` 断言
+  ——本片消费对象即解码基座,编辑派生链非本片改动面)。
+  E2E 可用性:AdobeRGB PNG(setColorSpace+save,若 Qt 不嵌 ICC 则该
+  用例改用 T7.2 的 TIFF fixture 并记录)。
+- **T7.2**:TIFF:libtiff 直写带 `TIFFTAG_ICCPROFILE`(AdobeRGB profile
+  字节自 `QColorSpace(AdobeRgb).iccProfile()` 生成)样张 → 直开 stream
+  → readFrame colorSpace 有效——**稳定文件锚**;32F 分支不带 colorSpace
+  (豁免锁定);WIC/HEIF:样张可得则测,不可得(带 ICC 的 JXR/DDS
+  构造成本高)则以「提取代码 + 空 ColorContexts 不崩单测」为准并记录。
 - 全量门:每片 `cmake --build`(Release)+ `ctest -C Release`,Debug 抽验。
 - 人工档(不占片):广色域样张目测比对(审核报告验收项),记 docs/perf。
 
