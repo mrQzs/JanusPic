@@ -46,7 +46,8 @@
 - **导出侧已各自为政**:convert(四空间选择,`ConvertEngine.cpp:196`)、
   batch(`BatchEngine.cpp:259`)、resize(`ResizeDialog.cpp:405`)在编码
   前 `convertedToColorSpace(SRgb)`——源帧 colorSpace 无效时假定 sRGB。
-  查看链归一后这些点变为幂等(colorSpace 恒有效且==sRGB),行为不变。
+  查看链归一后这些点对已归一帧变为幂等;无 profile 帧仍按 sRGB 语义
+  消费(元数据可为空,G1 不变量),行为不变。
 - **16-bit 管线(A1,已定型勿动语义)**:工作格式 RGBA64/RGBX64 在两端、
   归一化浮点数学在中间;`QImage::convertedToColorSpace` 对 64-bit 格式
   保位深(Qt 支持),色彩归一不与位深语义冲突。
