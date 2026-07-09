@@ -33,6 +33,16 @@
 > (自增 navGen 软取消旧 pending),仅「无 pending 且目标==当前页」才
 > no-op——防实现写 `if (page==m_currentPage) return` 使连发回退失效
 > (§2.1)。
+> **v4(2026-07-10)**——三审 1 条中级采纳:(path,currentPage()) 守卫
+> 覆盖不到 **pending 窗口**(loading 发出后 opened/error 前,
+> currentPage() 按契约仍报旧页,旧页对话框 accept 双比对相等穿透;
+> `applyImage` 防御闸 `MainWindow.cpp:270` 也只按 path 拦,同文件异页
+> 挡不住)→ **applyImage 单点闸 page-aware 化**:m_shownPath 旁增
+> m_shownPage,带 page 的 loading 置 m_pagePending(opened/error 清),
+> 闸条件加 (path,page) 双比对 + m_pagePending 拒——两层互补:插件守卫
+> 挡「翻页完成后」陈旧,单点闸挡「pending 窗口」竞态(§2.5);§5 补
+> 用例「页0 开对话框→cache-miss 翻页→opened 前 accept→拒」。三审确认
+> 其余三条修订闭合。**四审过门。**
 
 ## 1. 背景与目标
 
@@ -199,8 +209,24 @@ static QString frameKey(const QString& path, int page) {
 (五处同构 2 行改动;`currentPage()` 已在本片尾插 ABI 面,插件经
 IDocumentSession 可查)。翻页后 apply 被拒的行为与既有「切图后 apply
 被拒」一致(静默不应用/对话框自带提示,以现行为准)。
-- 备选:opened 且页变时由 MainWindow 统一关闭活跃编辑对话框——须依赖
-  adoptEditorDialog 登记面覆盖全部对话框(不保证),且强关丢用户参数,
+
+**pending 窗口双保险**(三审中1:上述守卫在 pending 期穿透——契约
+规定 currentPage() 成功才提交,loading 后 opened 前仍报旧页,旧页
+对话框 accept 双比对相等即通过;`applyImage` 防御闸
+`MainWindow.cpp:270` 亦只按 path 拦不住同文件异页):
+
+- **applyImage 单点闸 page-aware 化**:`m_shownPath` 旁新增
+  `m_shownPage`(帧落地时同步记录);带 page 的 loading 置
+  `m_pagePending = true`(对应 opened/error 清)。闸条件升级:
+  `(m_shownPath, m_shownPage) != (doc->currentPath(), doc->currentPage())
+  || m_pagePending` ⇒ 拒。
+- 职责分层:插件侧 (path,page) 守卫挡「翻页**完成后**」的陈旧 apply
+  (对话框友好提示层);applyImage 单点闸挡「pending **窗口内**」的
+  竞态 apply(最后防线,既有「插件直调防御闸」注释语义的自然延伸,
+  所有编辑插件自动受保护,无需逐家改 pending 感知)。
+- 备选:守卫带 navGen token 让插件感知 pending——把会话内部代际泄给
+  插件 ABI 面,扩散大,淘汰;page-loading 时强关活跃对话框——
+  adoptEditorDialog 登记面不保证覆盖全部对话框,且强关丢用户参数,
   淘汰。
 - 4 个订阅 opened 清中间态的插件(annotation/redeye/geometry/mosaic)
   不受此项影响(事件驱动 clear,翻页即清,天然正确)。
@@ -250,7 +276,10 @@ IDocumentSession 可查)。翻页后 apply 被拒的行为与既有「切图后 
   损坏 fixture 翻页→状态栏提示、画面保持页 0、保存/打印动作恢复启用、
   无错误态清屏;⑥**对话框守卫**(二审高2):模拟对话框于页 0 捕获
   (path,page)→翻页 1→apply 被拒(可测核心为守卫谓词纯函数;五插件
-  UI 层抽验 1 家 + 谓词单测覆盖)。
+  UI 层抽验 1 家 + 谓词单测覆盖);⑦**pending 窗口闸**(三审中1):
+  页 0 开对话框→cache-miss 翻页(慢解码 fixture)→opened 前
+  applyImage→被拒(m_pagePending 闸),opened 后重试仍被拒
+  ((path,page) 双比对),画面/撤销栈无污染。
 - 全量门:每片 `cmake --build`(Release)+ `ctest -C Release`,Debug 抽验;
   改 IDocumentSession 导出头 ⇒ 全量重建后再跑(ABI 记忆条目)。
 
