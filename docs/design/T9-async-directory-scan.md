@@ -4,6 +4,32 @@
 > `docs/技术审核报告-轻量化与Windows原生化评估-2026-07-09.md`(P2 第 5 条
 > 「超万张/网络盘场景」)。
 > 流程:本文过 Codex 设计门(2gate 阶段 B)后分片 TDD 实施,每片过实现门。
+> **修订记录**:v2(2026-07-10)——设计门一审 5 条(2高3中)全采纳,
+> T9.2 **范围收窄+契约重定**:
+> ①(高)refresh() 受理制破坏删除/移动后同步取最近邻续看
+> (`MainWindow.cpp:2790/3134` 的 refresh→currentPath→openPath 链)→
+> **refresh() 维持同步语义不动**,T9.2 仅后台化 setCurrent(首开万张
+> 才是核心痛点;refresh 是刚扫过目录的重扫,OS dentry 缓存热,卡顿
+> 数量级小)——高1 连锁整体消解,watcher 判定也不迁;refresh 后台化
+> 独立评估记非目标;
+> ②(高)seed 单条视图污染快照型入口(放映/对比/双页/打印/插件
+> entries() 在扫描窗口拿 {seed} 建长期任务不自动扩展)→ 接口尾插
+> `bool isScanning() const`;MainWindow 四个多图入口在扫描中**排队到
+> 完成事件执行**(pending 动作,极短窗口);邻居预读移到完成事件;
+> 插件侧窗口(用户手动触发对话框,概率极低)记已知限制(§2.2);
+> ③(中)kDirectoryChanged 复用假设不成立(MainWindow 是其发布方
+> 而非订阅方,语义「变化且已 refresh」与「初次扫描完成」混杂)→
+> **新 topic `directory.scanCompleted`**(payload dirPath/generation/
+> currentStillExists),MainWindow 显式订阅做完成刷新+pending 执行+
+> 邻居预读;
+> ④(中)setCurrent 异常路径契约钉死:同步 seed 视图仅当
+> `exists && isFile && 扩展受支持`;missing/unsupported seed → 空视图
+> +受理扫描,完成事件后回退首图(旧语义异步达成);返回值语义改
+> 「seed 立即可用或目录已受理」,`openPath` 的失败清缩略图判定适配
+> (§2.2/§3);
+> ⑤(中)竞态测试加确定性注入点:实现类
+> `setScanExecutorForTest`(可阻塞/放行/插队,不进公共接口),
+> 代际/dirty 矩阵不靠 sleep 赌时序(§5)。
 
 ## 1. 背景与目标
 
@@ -74,44 +100,58 @@ QVector<Entry> m_allEntries;   // 原 QStringList
   refresh 不失效(拿旧值),且 d-ptr 较重;显式字段结构一次取值语义
   清晰。淘汰。
 
-### 2.2 T9.2 扫描后台化
+### 2.2 T9.2 setCurrent 扫描后台化(v2 收窄:refresh 维持同步)
 
-**方案(推荐)**:DirectoryNavigator 改继承 QObject(实现类变化,
-`IDirectoryNavigator` 纯接口不动,ABI 无涉);扫描任务进全局
-`QThreadPool`(与解码池隔离?——用独立单线程池,防扫描任务被解码
-任务排队饿死,也防扫描占用解码槽)。
+**范围定案(一审高1)**:仅后台化 **setCurrent**(首开陌生目录是
+万张/网络盘的核心痛点);**refresh() 同步语义原样保留**——删除/移动
+后「refresh→currentPath→openPath 最近邻」同步链(`MainWindow.cpp:
+2790/3134`)与 watcher 流程零改动,且 refresh 面向刚扫过的目录
+(OS dentry 缓存热),卡顿数量级本就小。refresh 后台化独立评估,
+记非目标。
 
-- **setCurrent(seed) 新时序**:
-  1. 同步:seed 是文件 → `m_entries={seed}, m_allEntries={seedEntry},
-     m_index=0` 立即可看可导航(单条视图);seed 是目录 → 空视图。
-     返回值语义改「受理且 seed 可用」。
-  2. 自增扫描代际 `m_scanGeneration`,worker 执行
-     `entryInfoList`+Entry 填充(**worker 只碰局部数据**,不读成员)。
-  3. 回投 GUI(QMetaObject::invokeMethod queued):代际不符丢弃;
-     符合则落 `m_allEntries` → applyView(保持当前路径定位,
-     locatePreferred 既有逻辑)→ 发完成事件。
-- **refresh() 同构**:同步保留现视图(不清空——刷新期间旧列表照常
-  可导航,这本身就是体验改进),后台重扫回投替换。返回值语义改
-  「受理」(原「当前路径仍在」的判定移到回投后事件消费方——
-  MainWindow watcher 流程的续看逻辑改在事件处理器里做,见 §3)。
-- **完成事件**:navigator 构造注入 `IEventBus*`(CoreContext 建它时
-  已有 bus),回投后 publish 既有 **`kDirectoryChanged`**(语义
-  「目录视图已更新」,消费方现有刷新逻辑复用——需审计订阅方对高频
-  发布的幂等性)+ payload 加 `{"origin":"scan"}` 供区分。
-  备选:新 topic——消费方须逐个新增订阅才能感知后台补齐,漏订即
-  列表陈旧;复用使既有刷新语义自动正确。淘汰新 topic。
-- **竞态矩阵**(§5 全覆盖):
-  - 连开 A/B 目录:B 自增代际,A 的回投丢弃;
-  - 扫描中 refresh / watcher 触发:代际去重(在飞同目录扫描存在则
-    仅标记 dirty,回投后自动补一轮);
-  - 扫描中 setSortMode/setNameFilter:作用于当前已知视图(纯内存,
-    立即生效),回投后 applyView 自然沿用新模式;
-  - 析构:代际置哨兵 + `waitForDone`(独立池,不拖解码池)。
-- **UI 语义变化(明示)**:扫描完成前 count()/entries() 只含 seed——
-  状态栏「x/y」短暂显示 1/1,完成事件后跳全量;next/previous 在此
-  窗口内回绕自身(无操作感)。窗口 = 后台扫描耗时(本地 SSD 万张
-  ~百 ms)。记录为可接受权衡;若需要,`isScanning()` 探针供 UI 显示
-  忙态(实施时按需)。
+**方案**:DirectoryNavigator 改继承 QObject(实现类变化,
+`IDirectoryNavigator` 纯接口除两处尾插外不动);扫描任务进**独立
+单线程池**(防被解码任务饿死/防占解码槽)。
+
+- **接口尾插×1 + 语义修订×1**(消费方零重编不成立——改导出头,
+  全量重建,ABI 记忆条目适用):
+  - `virtual bool isScanning() const`(尾插):后台扫描在飞。
+  - `setCurrent` 返回值语义改「seed 立即可用 **或** 目录扫描已受理」;
+    同步 seed 视图仅当 `exists() && isFile() && 扩展受支持`(一审
+    中4:missing/unsupported seed 不入 entries(),空视图受理扫描,
+    完成事件后 locatePreferred 回退首图——旧语义异步达成)。
+- **setCurrent(seed) 时序**:
+  1. 同步:合法 seed → `m_entries={seed}`、`m_index=0` 单条视图
+     立即可看;否则空视图。
+  2. 自增扫描代际,worker 执行 `entryInfoList`+Entry 填充
+     (**worker 只碰局部数据**,结果值传递)。
+  3. 回投 GUI(queued):代际不符丢弃;符合则落 `m_allEntries`
+     → applyView(locatePreferred 保持当前定位/回退首图)→ 发
+     完成事件。
+- **完成事件(一审中3:弃复用改新 topic)**:navigator 构造注入
+  `IEventBus*`(CoreContext 已有 bus),publish
+  **`directory.scanCompleted`**(payload:dirPath/generation/
+  currentStillExists)。MainWindow 显式订阅:①syncThumbnails/
+  updateStatus 全量刷新;②执行 pending 多图动作(下条);③邻居
+  预读(opened 时若 isScanning 则跳过,完成事件补做——一审高2 的
+  「首轮错过」);既有 `kDirectoryChanged`(watcher 发布,语义
+  「变化且已 refresh」)不动,两事件语义分离。
+- **扫描窗口的多图入口(一审高2)**:放映/对比选片/双页/打印四个
+  MainWindow 入口在 `isScanning()` 时**记入 pending 队列,完成事件
+  统一执行**(窗口=本地万张 ~百 ms,用户感知为「略迟弹出」);
+  插件面(batch/collage/convert/image-to-pdf 读 entries())为用户
+  手动触发对话框,命中窗口概率极低,拿到部分列表可经对话框内刷新
+  复原——记已知限制,不加插件侧接线(改动面/收益比失衡)。
+- **竞态矩阵**(§5 全覆盖,确定性注入见一审中5):
+  - 连开 A/B 目录:B 自增代际,A 回投丢弃;
+  - 扫描中 refresh():同步重扫**并使在飞扫描代际作废**(refresh
+    结果就是最新真值,回投到达时丢弃——同步优先);
+  - 扫描中 setSortMode/setNameFilter:作用于当前已知视图(纯内存
+    立即生效),回投后 applyView 沿用新模式;
+  - 析构:代际哨兵 + 独立池 `waitForDone`。
+- **UI 语义(明示)**:扫描窗口内 count()/entries() 只含合法 seed
+  (状态栏短暂 1/1);next/previous 单条回绕自身,不排队不重开
+  (显式 no-op 感,窗口极短)。
 
 ### 2.3 排序键与后台化的交互
 
@@ -120,14 +160,19 @@ Entry 在 worker 填充(stat 全在后台),GUI 侧 applyView 纯内存——
 
 ## 3. 关键接口/类边界
 
+- `core/include/janus/core/IDirectoryNavigator.h`:尾插
+  `isScanning()`,setCurrent 契约注释改写(**改导出头 ⇒ 全量重建**,
+  stale-exe 记忆条目适用)。
 - `core/src/DirectoryNavigator.{h,cpp}`:Entry 结构、QObject 化、
-  扫描池与代际、回投;`IDirectoryNavigator` 纯接口零变化(消费方
-  零改动编译)。
+  独立扫描池与代际、回投、`setScanExecutorForTest` 注入点。
 - `core/src/CoreContext.cpp`:构造注入 bus(一行)。
-- `ui/src/MainWindow.cpp`:watcher refresh 流程的「刷新后续看/最近邻」
-  判定从 refresh() 返回值迁到 kDirectoryChanged 处理器(该处理器
-  已存在,幂等性审计后小改);其余 12 处消费零改动。
-- 事件:复用 `kDirectoryChanged` + origin 字段。
+- `core/include/janus/core/IDocumentSession.h`(topics 区):新增
+  `kDirectoryScanCompleted`。
+- `ui/src/MainWindow.cpp`:订阅 scanCompleted(全量刷新+pending
+  多图动作+邻居预读补做);四个多图入口加 isScanning 排队;
+  openPath 失败判定适配新返回值语义;**refresh 相关 13 处消费零
+  改动**(同步语义保留)。
+- 事件:新 topic,`kDirectoryChanged` 语义不动。
 
 ## 4. 分片计划
 
@@ -141,13 +186,17 @@ Entry 在 worker 填充(stat 全在后台),GUI 侧 applyView 纯内存——
 - **T9.1**:①mtime/size/name 三模式排序结果与改造前 golden 一致
   (含同键并列按名序);②过滤+排序组合;③refresh 后键更新(改写
   文件 mtime → 重扫后排序位置变化);④降序;⑤空目录/单文件。
-- **T9.2(tDirectoryNavigator 扩展,QSignalSpy/EventBus 收集)**:
-  ①setCurrent(文件) 同步 seed 可看(count==1/currentPath==seed),
-  完成事件后全量(count==N/定位保持);②连开 A→B:A 回投丢弃,
-  终态 B(压测 ×10);③扫描中 refresh:dirty 补轮,终态最新;
-  ④扫描中 setSortMode:完成后新模式生效;⑤析构在飞不崩(ASAN 级
-  验证靠 ctest 全量);⑥MainWindow watcher:改目录内容 → refresh
-  受理 → 事件后续看/最近邻语义保持(既有 E2E 回归)。
+- **T9.2(tDirectoryNavigator 扩展;确定性靠 `setScanExecutorForTest`
+  注入——可阻塞/放行/按序释放回投,不赌 sleep 时序,一审中5)**:
+  ①setCurrent(合法文件) 同步 seed 可看(count==1/isScanning true),
+  放行后完成事件(count==N/定位保持/isScanning false);
+  ②setCurrent(missing/unsupported seed):同步空视图不入 entries,
+  完成后回退首图(旧契约异步达成);③连开 A→B:阻塞 A、放行 B、
+  再放 A——A 回投丢弃终态 B(注入点确定序);④扫描中同步 refresh():
+  立即最新真值且在飞回投作废;⑤扫描中 setSortMode:完成后新模式;
+  ⑥析构在飞不崩;⑦MainWindow:扫描中触发放映→pending→完成事件后
+  启动且拿全量列表;opened 时 isScanning 跳过邻居预读、完成事件补做
+  (计数断言);删除/移动最近邻既有 E2E 全绿(refresh 同步未动)。
 - 万张性能:手工基准记录(docs/perf,不入门禁)——本地万张目录
   setCurrent 的 GUI 阻塞时长前后对照。
 - 全量门:每片 `cmake --build`(Release)+ `ctest -C Release`,
@@ -157,11 +206,13 @@ Entry 在 worker 填充(stat 全在后台),GUI 侧 applyView 纯内存——
 
 | 风险 | 级 | 缓解 |
 |---|---|---|
-| refresh() 返回值语义变化破坏调用方 | 中 | 全部调用点审计(22 处);MainWindow watcher 判定迁事件处理器,专项回归 |
-| kDirectoryChanged 高频/重复发布触发消费方重活 | 中 | 订阅方审计(实施时逐个核);扫描代际去重天然限频 |
-| 扫描窗口内 UI 短暂 1/1 计数 | 低 | 明示权衡;isScanning 探针备用 |
+| setCurrent 返回值/seed 契约变化破坏调用方 | 中 | 契约收紧(合法 seed 才入视图);openPath 失败判定适配;missing-seed 用例②锁旧语义异步达成 |
+| 扫描窗口多图入口拿部分列表 | 高→已机制化 | MainWindow 四入口 pending 队列化+完成事件执行(一审高2);插件面记已知限制 |
+| scanCompleted 与 kDirectoryChanged 语义混用 | 中→已机制化 | 新 topic 分离(一审中3);watcher 链路零改动 |
+| 扫描窗口内 UI 短暂 1/1 计数 | 低 | 明示权衡;isScanning 探针已入接口 |
 | worker 与 GUI 数据竞争 | 中 | worker 只碰局部,结果值传递回投;成员仅 GUI 线程触碰(与 DocumentSession in-flight 同规) |
-| 析构时在飞任务 | 中 | 独立池 waitForDone + 代际哨兵;用例⑤ |
+| 析构时在飞任务 | 中 | 独立池 waitForDone + 代际哨兵;用例⑥ |
+| 改导出头后陈旧 exe 伪 flaky | 中 | 全量重建后跑测(stale-exe 记忆条目) |
 | entryInfoList 在网络盘极慢导致完成事件迟到 | 低 | 后台不卡 UI;seed 单条视图先行;超时不设(与现状一致,只是不卡) |
 
 安全面:无新增外部输入解析;路径全程 QDir/QFileInfo 标准通道。

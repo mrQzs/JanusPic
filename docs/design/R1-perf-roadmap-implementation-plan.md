@@ -239,7 +239,20 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   OpenCV 退 core(删死代码 −614 行,DLL 拷贝消费方自取,15 处 PATH
   注入收敛,dumpbin 零 opencv 依赖)。原「PBGRA 单拷贝」按缓存真值
   语义定案为 straight BGRA(设计 §2.3)。
-- **T7 ICC→sRGB 入 worker**:QColorSpace 转换点与编辑链色彩语义交互,需独立设计。
+- ✅ **T7 ICC→sRGB 入 worker**(已完成,2026-07-10,2 片+2 轮复核修正):
+  设计片 `docs/design/T7-icc-to-srgb-worker.md`(四审过门:一审 5 条
+  1高2中2低/二审 2 条/三审 1 句全采纳)。**产品语义定案:工作真值 =
+  sRGB**(广色域→sRGB 单向归一,convert 四空间导出=输出标定,看图器
+  定位)。实施 f7f3e19..a1c7f15——T7.1 decode() worker 帧后归一(格式
+  白名单跳灰度勿用 isGrayscale() 遍历像素;no-op 恢复 original 快照;
+  不变量:目标 RGB 帧归一后 sRGB,无 profile 帧按 sRGB 语义消费元数据
+  可空;RGBA64 保位深 A1 零触碰;32F 豁免),stub 注入主锚 5 用例+
+  PNG E2E 自适应;T7.2 专用源提取(TIFF ICCPROFILE tag 整数路径/WIC
+  遍历 ColorContexts 取首个 Profile 型——复核修正:Exif 枚举型在前的
+  相机产物曾漏提取/HEIF ICC+nclx 白名单仅 Display-P3,HDR 不设不转),
+  TIFF 文件锚 E2E:AdobeRGB TIFF 开图缓存真值 sRGB 像素==独立参照。
+  灰度用例复核修正:RGB 空间设不进 Grayscale16,改灰度构造真覆盖。
+  168/168 ctest 绿。人工档:广色域样张目测比对(记 docs/perf)。
 - ✅ **T8 多页 TIFF 翻页 UI**(已完成,2026-07-10,2 片+2 轮复核修正):
   设计片 `docs/design/T8-multipage-tiff-paging.md`(四审过门:一审 2高1中/
   二审 2高1中/三审 1中全采纳)。实施 390ebbd..1710466——T8.1 会话页态
