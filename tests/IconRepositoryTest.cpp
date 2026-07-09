@@ -19,6 +19,7 @@ private slots:
     void fullScreenBarIconsPresent();
     void zeroSizeIsEmpty();
     void allDesignIconsPresentAndRender();   // C4:82 枚设计名全量
+    void dprAwareSuperSampling();            // F16/P58:超采样随目标 DPR 自适应
 };
 
 void IconRepositoryTest::knownIdRendersNonEmpty() {
@@ -129,6 +130,47 @@ void IconRepositoryTest::allDesignIconsPresentAndRender() {
     QCOMPARE(checked, 82);
     // 自造补充(设计无「还原」态)仍在册。
     QVERIFY(IconRepository::has(QStringLiteral("win-restore")));
+}
+
+void IconRepositoryTest::dprAwareSuperSampling() {
+    // F16/P58:固定 2× 超采样在 >200% 屏发虚。新 4 参重载按目标 DPR 供给,
+    // 超采样/烙入 DPR 因子 ss = clamp(ceil(targetDpr), 2, 4)。
+    // 物理尺寸 = L*ss、devicePixelRatio()==ss、逻辑尺寸恒 L(跨 DPR 稳定)。
+    const int L = 18;
+    struct Case { qreal dpr; int ss; };
+    const Case cases[] = {
+        {1.0, 2}, {1.5, 2}, {2.0, 2},   // 下限 2:低 DPI 仍平滑下采样(= 旧行为)
+        {2.5, 3}, {3.0, 3},             // 锐度供给:250%/300% 精确覆盖
+        {3.5, 4}, {4.0, 4}, {8.0, 4},   // 上限钳 4:约束内存,越界不发散
+    };
+    for (const Case& c : cases) {
+        const QString tag = QStringLiteral("dpr=%1").arg(c.dpr);
+        const QPixmap pm =
+            IconRepository::pixmap(QStringLiteral("open"), QColor(20, 20, 20), L, c.dpr);
+        QVERIFY2(!pm.isNull(), qPrintable(tag));
+        QCOMPARE(pm.size(), QSize(L * c.ss, L * c.ss));                    // 物理 = L*ss
+        QCOMPARE(qRound(pm.devicePixelRatio()), c.ss);                     // 烙入 DPR = ss
+        QCOMPARE(pm.deviceIndependentSize().toSize(), QSize(L, L));        // 逻辑恒 L
+    }
+
+    // 显式非法 DPR(≤0)走自动路径:不硬断物理值(offscreen DPR 可受
+    // QT_SCALE_FACTOR 影响),只断非空 + 逻辑尺寸恒定 + 供给因子 ≥ 下限 2。
+    const QPixmap autoPm =
+        IconRepository::pixmap(QStringLiteral("open"), QColor(20, 20, 20), L, 0.0);
+    QVERIFY(!autoPm.isNull());
+    QCOMPARE(autoPm.deviceIndependentSize().toSize(), QSize(L, L));
+    QVERIFY(qRound(autoPm.devicePixelRatio()) >= 2);
+
+    // 3 参版 == 4 参版 targetDpr=0(自动):行为一致,旧调用点透明享受供给。
+    const QPixmap threeArg =
+        IconRepository::pixmap(QStringLiteral("open"), QColor(20, 20, 20), L);
+    QVERIFY(!threeArg.isNull());
+    QCOMPARE(threeArg.deviceIndependentSize().toSize(), QSize(L, L));
+    QVERIFY(qRound(threeArg.devicePixelRatio()) >= 2);
+    QCOMPARE(threeArg.size(), autoPm.size());   // 3 参 与 4 参(0) 同一路径
+
+    // icon 4 参重载可用且非空。
+    QVERIFY(!IconRepository::icon(QStringLiteral("open"), QColor(20, 20, 20), L, 3.0).isNull());
 }
 
 QTEST_MAIN(IconRepositoryTest)

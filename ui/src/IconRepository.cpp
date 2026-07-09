@@ -1,9 +1,15 @@
 #include "janus/ui/IconRepository.h"
 
 #include <QColor>
+#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QHash>
 #include <QPainter>
+#include <QScreen>
 #include <QSvgRenderer>
+
+#include <algorithm>
+#include <cmath>
 
 namespace janus::ui {
 namespace {
@@ -185,13 +191,32 @@ const QHash<QString, QString>& glyphs() {
     return g;
 }
 
+// F16/P58:在场最高屏 DPR。图标可跨屏搬动,按最高屏过量供给,则移到任一
+// ≤ 该值的屏都靠下采样保持锐利。无 qApp/无屏(早期或非 GUI)退化为 1。
+qreal maxScreenDpr() {
+    qreal m = 1.0;
+    if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        const auto screens = app->screens();
+        for (const QScreen* s : screens)
+            if (s) m = std::max(m, s->devicePixelRatio());
+    }
+    return m;
+}
+
+// 超采样/烙入 DPR 因子:下限 2(低 DPI 平滑下采样,保旧行为)、上限 4
+// (约束内存,400%+ 极罕见)。targetDpr≤0 走自动(取最高屏 DPR)。
+int superSampleFactor(qreal targetDpr) {
+    const qreal d = targetDpr > 0.0 ? targetDpr : maxScreenDpr();
+    return std::clamp(static_cast<int>(std::ceil(d)), 2, 4);
+}
+
 }  // namespace
 
 namespace IconRepository {
 
 bool has(const QString& id) { return glyphs().contains(id); }
 
-QPixmap pixmap(const QString& id, const QColor& color, int logicalPx) {
+QPixmap pixmap(const QString& id, const QColor& color, int logicalPx, qreal targetDpr) {
     if (logicalPx <= 0 || !glyphs().contains(id)) return QPixmap();
     // color 属性是 currentColor 的取值来源:favorite-on 等实心图标用
     // fill="currentColor",缺它则着色不可靠(Codex 审核中级项)。
@@ -203,7 +228,9 @@ QPixmap pixmap(const QString& id, const QColor& color, int logicalPx) {
     QSvgRenderer renderer(svg.toUtf8());
     if (!renderer.isValid()) return QPixmap();
 
-    const int scale = 2;   // 2× 超采样,HiDPI 清晰
+    // F16/P58:超采样因子随目标 DPR 自适应(ss=clamp(ceil(dpr),2,4)),
+    // >200% 屏也精确锐利;逻辑尺寸恒为 logicalPx。
+    const int scale = superSampleFactor(targetDpr);
     QPixmap pm(logicalPx * scale, logicalPx * scale);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
@@ -214,9 +241,17 @@ QPixmap pixmap(const QString& id, const QColor& color, int logicalPx) {
     return pm;
 }
 
-QIcon icon(const QString& id, const QColor& color, int logicalPx) {
-    const QPixmap pm = pixmap(id, color, logicalPx);
+QPixmap pixmap(const QString& id, const QColor& color, int logicalPx) {
+    return pixmap(id, color, logicalPx, 0.0);   // 自动取最高屏 DPR
+}
+
+QIcon icon(const QString& id, const QColor& color, int logicalPx, qreal targetDpr) {
+    const QPixmap pm = pixmap(id, color, logicalPx, targetDpr);
     return pm.isNull() ? QIcon() : QIcon(pm);
+}
+
+QIcon icon(const QString& id, const QColor& color, int logicalPx) {
+    return icon(id, color, logicalPx, 0.0);
 }
 
 }  // namespace IconRepository
