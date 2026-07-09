@@ -30,6 +30,30 @@ if(MSVC)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 endif()
 
+# T10.3:janus 自有二进制(4 模块+20 插件+exe)Release 开 IPO/LTO(/GL+
+# /LTCG,跨 TU 内联)。测试目标不开(LTCG 链接时间×170+ 目标不值,测试
+# 链接的是产品 DLL 导出面,语义回归由 ctest 锁)。LTO 引发 ICE/行为异动
+# 时 -DJANUS_ENABLE_LTO=OFF 一键回退(设计 T10 §2.5)。
+option(JANUS_ENABLE_LTO "janus 自有二进制 Release 开 IPO/LTO" ON)
+set(JANUS_LTO_RELEASE OFF)
+if(JANUS_ENABLE_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _janus_ipo_ok OUTPUT _janus_ipo_msg)
+    if(_janus_ipo_ok)
+        set(JANUS_LTO_RELEASE ON)
+        message(STATUS "JanusPic: IPO/LTO enabled for janus binaries (Release)")
+    else()
+        message(STATUS "JanusPic: IPO/LTO unsupported — ${_janus_ipo_msg}")
+    endif()
+endif()
+# 统一挂点:janus_add_module/janus_add_plugin(JanusHelpers)与 app 读取。
+function(janus_apply_lto target)
+    if(JANUS_LTO_RELEASE)
+        set_target_properties(${target} PROPERTIES
+            INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+    endif()
+endfunction()
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
 # ---------------------------------------------------------------------------

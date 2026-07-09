@@ -14,6 +14,8 @@ set_target_properties(JanusPic PROPERTIES
     OUTPUT_NAME      JanusPic
 )
 
+janus_apply_lto(JanusPic)   # T10.3:Release IPO/LTO(开关见顶层)
+
 target_link_libraries(JanusPic PRIVATE
     Qt6::Widgets
     janus::janus-base

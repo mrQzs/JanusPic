@@ -49,6 +49,8 @@ function(janus_add_module target)
         POSITION_INDEPENDENT_CODE  ON
         DEBUG_POSTFIX              "d"
     )
+
+    janus_apply_lto(${target})   # T10.3:Release IPO/LTO(开关见顶层)
 endfunction()
 
 
@@ -91,6 +93,8 @@ function(janus_add_plugin target)
     endif()
 
     target_link_libraries(${target} PRIVATE ${P_LINKS})
+
+    janus_apply_lto(${target})   # T10.3:Release IPO/LTO(开关见顶层)
 
     if(P_MANIFEST)
         add_custom_command(TARGET ${target} POST_BUILD
