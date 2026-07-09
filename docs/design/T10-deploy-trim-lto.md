@@ -17,6 +17,14 @@
 > `JANUS_OPENCV_*_DLL` 变量取 basename 生成,不硬编码 4120(§2.3);
 > ④(低)helper 带 MODULES 参数,palette 及 core-only 目标只挂 core,
 > 以链接零 LNK4199 为验收(§2.3)。
+> **v3(2026-07-10)**——二审 2 条(1高1中,均落在 v2 修订文字自身)采纳:
+> ①(高)§5 模块表断言曾写 `GetModuleHandleW(L"opencv_core*.dll")`——
+> 该 API 不支持通配符,恒 nullptr 假阴性 → 改为 CMake 注入精确 basename
+> (与 /DELAYLOAD、可达性清单三处同源),core/imgproc 逐一断言;
+> ②(中)§2.3 示例 `foreach(_m IN LISTS ARGN)` 会把 MODULES 关键字当
+> 模块名且 `_M` 未经 TOUPPER 生成 → 换 cmake_parse_arguments + TOUPPER
+> 真实可用版。二审确认其余(dxc 剔除/门控库收缩/双 zlib 定案/LTO 挂点)
+> 无新缺陷,修完即可过门。**三审过门。**
 
 ## 1. 背景与目标
 
@@ -131,9 +139,10 @@ DLL 名从 `JANUS_OPENCV_CORE_DLL`/`JANUS_OPENCV_IMGPROC_DLL` 取
 或 LNK4199——设计门低1):
 
 ```cmake
-# 示意(实名以 find 结果 basename 为准):
-function(janus_delayload_opencv target)  # ARGN = 模块集,如 core imgproc
-    foreach(_m IN LISTS ARGN)
+function(janus_delayload_opencv target)
+    cmake_parse_arguments(DL "" "" "MODULES" ${ARGN})
+    foreach(_m IN LISTS DL_MODULES)
+        string(TOUPPER "${_m}" _M)
         get_filename_component(_dll "${JANUS_OPENCV_${_M}_DLL}" NAME)
         target_link_options(${target} PRIVATE
             $<$<NOT:$<CONFIG:Debug>>:/DELAYLOAD:${_dll}>)
@@ -141,6 +150,8 @@ function(janus_delayload_opencv target)  # ARGN = 模块集,如 core imgproc
     target_link_libraries(${target} PRIVATE
         $<$<NOT:$<CONFIG:Debug>>:delayimp>)
 endfunction()
+# 调用:janus_delayload_opencv(resize MODULES core imgproc)
+#       janus_delayload_opencv(palette MODULES core)
 ```
 
 - 挂点:4 插件 + 6 个链 `janus::opencv` 的测试目标(tGeometryEngine/
@@ -233,9 +244,11 @@ IPO/LTO" ON)` + `check_ipo_supported`;`janus_add_module`/`janus_add_plugin`
   ResolveAllSymbolsHint)`,resolve `janus_plugin_abi/janus_plugin_create/
   janus_plugin_destroy`,调 `abi()` 与 `create()`/`destroy()`——与
   `PluginManager.cpp:256-293` 同构,initialize 需要完整 PluginContext
-  不在本测覆盖面,边界记录在案),每步后断言
-  `GetModuleHandleW(L"opencv_core*.dll")==nullptr`(核心:加载+创建
-  不拖);②可达性:**core 与 imgproc 两个 DLL 逐一** `LoadLibraryW`
+  不在本测覆盖面,边界记录在案),每步后断言 opencv 模块未加载——
+  **`GetModuleHandleW` 不支持通配符**(二审高1,`opencv_core*.dll`
+  字面查找恒 nullptr 是假阴性),模块名用 CMake 注入的精确 basename
+  (与②同一来源),**core 与 imgproc 两个名字逐一断言 `==nullptr`**
+  (核心:加载+创建不拖);②可达性:**core 与 imgproc 两个 DLL 逐一** `LoadLibraryW`
   成功后 FreeLibrary(设计门中2:防「删 imgproc 留 core」半分发态;
   DLL 名清单经 CMake `target_compile_definitions` 注入,与
   /DELAYLOAD 清单同源自 `JANUS_OPENCV_*_DLL` basename,防测试清单与
