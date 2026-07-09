@@ -1507,6 +1507,8 @@ void MainWindow::changeEvent(QEvent* e) {
         refreshFloatToolbar();   // 系统级全屏还原(非 F11 路径)也保持显隐一致
         refreshCompareBar();     // 片F6b:同上,系统级全屏切换保持控制条显隐一致
         refreshDockToggle();     // 片2:全屏 chrome 让位/还原时手柄跟随
+        refreshNavArrows();      // Codex 复核中级:系统级窗口状态变化未必伴随
+                                 // viewport Resize,箭头几何/显隐在此显式收敛
     }
     else if (e->type() == QEvent::FontChange) {
         // 片2 Codex 复核低级:字体缩放(设置页 applyFontScale/任意来源)后手柄
