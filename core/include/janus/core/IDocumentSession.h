@@ -78,6 +78,13 @@ inline constexpr auto kDocumentError   = "document.error";    // payload: {"path
 // 当前浏览目录的内容发生变化（外部增删/重命名后 UI 已 refresh）。空 payload。
 inline constexpr auto kDirectoryChanged = "directory.changed";
 
+// T9.2:setCurrent 的后台目录扫描完成(navigator 发布;扫描中同步
+// refresh() 达成同等真值时亦同步发布——事件负责排水 pending 多图动作/
+// 邻居预读,设计 T9 §2.2)。payload: {"dirPath": QString,
+// "generation": qulonglong, "currentStillExists": bool,
+// "seedWasDirectory": bool}(目录 seed 完成后由 MainWindow 开首图)。
+inline constexpr auto kDirectoryScanCompleted = "directory.scanCompleted";
+
 // 请求全屏放映指定路径列表(收藏夹「放映收藏」/浏览器「放映选中」等
 // 跨层入口发布,MainWindow 订阅并起 SlideshowWindow)。
 // payload: {"paths": QStringList, "startIndex": int(可选,默认 0)}

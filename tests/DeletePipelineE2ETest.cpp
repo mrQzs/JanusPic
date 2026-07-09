@@ -109,7 +109,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(b), 5000);   // 真删了
         // 导航跳最近邻(refresh 契约:原位取后继 → c.png)并已打开。
         QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), c, 5000);
-        QCOMPARE(ctx.navigator()->count(), 2);
+        // T9.2:续看 openPath(c) 会再发起后台扫描(seed 单条窗口),等
+        // 完成后断言全量计数。
+        QTRY_COMPARE_WITH_TIMEOUT(ctx.navigator()->count(), 2, 5000);
         QVERIFY(QFile::exists(a));
         QVERIFY(QFile::exists(c));
     }

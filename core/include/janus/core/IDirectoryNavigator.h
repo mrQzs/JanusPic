@@ -13,8 +13,13 @@ class JANUS_CORE_API IDirectoryNavigator {
 public:
     virtual ~IDirectoryNavigator() = default;
 
-    // 以 seedPath（文件或目录）为基准扫描所在目录、建立列表并定位游标。
-    // seed 为文件则定位到它；为目录则定位首张。返回是否至少有一张可显示图片。
+    // 以 seedPath（文件或目录）为基准建立所在目录的可显示图片列表并定位。
+    // T9.2 异步契约:目录扫描在后台执行——合法 seed 文件(存在且扩展受
+    // 支持)同步进入单条视图立即可看;目录/非法 seed 同步为空视图。全量
+    // 列表后台补齐后经 kDirectoryScanCompleted 事件生效(locatePreferred
+    // 保持定位或回退首张——旧「missing seed 回退首图」语义异步达成)。
+    // 返回「seed 立即可用或扫描已受理」;扫描窗口内 count()/entries()
+    // 只含 seed(isScanning() 探针区分)。
     virtual bool    setCurrent(const QString& seedPath) = 0;
     virtual QString next()        = 0;   // 移到下一张并返回其路径（环绕）；空列表返回 {}
     virtual QString previous()    = 0;
@@ -46,6 +51,12 @@ public:
     // （count()==0），调用方据此提示"无匹配/无效模式"。
     virtual void setNameFilter(const QString& text, NameFilterMode mode) = 0;
     virtual NameFilterMode nameFilterMode() const = 0;
+
+    // --- appended (T9.2 扫描后台化,ABI append-only) ---
+    // 后台目录扫描在飞(setCurrent 受理后、scanCompleted 事件前)。
+    // 多图快照型入口(放映/对比/批处理)在此窗口应延后或降级——窗口内
+    // entries() 只含 seed 单条(设计 T9 §2.2)。refresh() 恒同步,不置位。
+    virtual bool isScanning() const = 0;
 };
 
 }  // namespace janus::core

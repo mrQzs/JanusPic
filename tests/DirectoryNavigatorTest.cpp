@@ -1,7 +1,11 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"   // topics::kDirectoryScanCompleted
+#include "janus/core/IImageSource.h"       // 桩 registry 基类
+#include "DirectoryNavigator.h"            // T9.2:直测具体类(执行器注入)
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/plugin/EventBus.h"
 
 #include <QtTest>
 #include <QCoreApplication>
@@ -9,6 +13,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+
+#include <functional>
+#include <utility>
 
 using namespace janus;
 
@@ -26,6 +33,11 @@ void writeBytes(const QDir& dir, const QString& name, int bytes) {
     f.close();
 }
 core::IDirectoryNavigator* navFor(core::CoreContext& ctx) { return ctx.navigator(); }
+// T9.2:既有同步用例适配——setCurrent 异步契约下等待后台扫描完成再断言
+// 全量视图(真实池,本地小目录毫秒级;QTRY 泵事件循环处理 queued 回投)。
+void waitScanDone(core::IDirectoryNavigator* nav) {
+    QTRY_VERIFY_WITH_TIMEOUT(!nav->isScanning(), 5000);
+}
 }  // namespace
 
 class DirectoryNavigatorTest : public QObject {
@@ -52,7 +64,176 @@ private slots:
     // T9.1:排序键预取(Entry 结构)——防回归锁(设计 T9 §5)
     void mtimeSortTiesFallBackToName();
     void refreshUpdatesCachedSortKeys();
+    // T9.2:扫描后台化(注入执行器确定时序,设计 §5 ①-⑨)
+    void asyncSeedVisibleThenFullList();           // ①合法seed单条→完成全量
+    void missingSeedFallsBackAfterScan();          // ②非法seed空视图→完成回退首图
+    void staleScanDroppedOnRapidSetCurrent();      // ③连开A→B按序放行A回投丢弃
+    void syncRefreshDrainsInFlightScan();          // ④⑨refresh作废在飞+同步排水
+    void sortModeDuringScanAppliesOnCompletion();  // ⑤扫描中切排序完成后生效
+    void directorySeedScanCompletedPayload();      // ⑧目录seed事件payload
 };
+
+namespace {
+// T9.2:持任务执行器——测试按序放行,代际/排水矩阵不赌 sleep 时序
+// (设计门一审中5)。任务在测试线程直跑(回投仍 queued,qWait 泵)。
+struct HeldExecutor {
+    QList<std::function<void()>> held;
+    core::DirectoryNavigator::ScanExecutor executor() {
+        return [this](std::function<void()> task) { held << std::move(task); };
+    }
+    void releaseAll() {
+        const auto tasks = std::exchange(held, {});
+        for (const auto& t : tasks) t();
+    }
+};
+
+// 自构 harness(DocumentSession 直测同构):桩 registry 只供扩展名,
+// 具体类源编入本目标,不经 CoreContext(dll 私有类不导出)。
+class ExtStubRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override { return nullptr; }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {}; }
+};
+
+struct AsyncNavHarness {
+    ExtStubRegistry   registry;
+    plugin::EventBus  bus;
+    core::DirectoryNavigator nav{&registry, &bus};
+    HeldExecutor      exec;
+    int               completed = 0;
+    QVariantMap       lastPayload;
+    AsyncNavHarness() {
+        nav.setScanExecutorForTest(exec.executor());
+        bus.subscribe(QString::fromUtf8(core::topics::kDirectoryScanCompleted),
+                      [this](const QVariantMap& p) { lastPayload = p; ++completed; });
+    }
+};
+}  // namespace
+
+// ① 合法 seed:同步单条可看(isScanning),放行后完成事件+全量+定位保持。
+void DirectoryNavigatorTest::asyncSeedVisibleThenFullList() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, QStringLiteral("a.png"));
+    touch(dir, QStringLiteral("b.png"));
+    touch(dir, QStringLiteral("c.png"));
+
+    AsyncNavHarness h;
+    auto* nav = &h.nav;
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath(QStringLiteral("b.png"))));
+    QVERIFY(nav->isScanning());
+    QCOMPARE(nav->count(), 1);   // seed 单条视图
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("b.png"));
+
+    h.exec.releaseAll();
+    QTRY_COMPARE_WITH_TIMEOUT(h.completed, 1, 5000);   // queued 回投泵到
+    QVERIFY(!nav->isScanning());
+    QCOMPARE(nav->count(), 3);                        // 全量
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("b.png"));
+}
+
+// ② 非法 seed(不存在):同步空视图不入 entries,完成后回退首图(旧契约
+//    异步达成)。
+void DirectoryNavigatorTest::missingSeedFallsBackAfterScan() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, QStringLiteral("a.png"));
+
+    AsyncNavHarness h;
+    auto* nav = &h.nav;
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath(QStringLiteral("gone.png"))));
+    QCOMPARE(nav->count(), 0);           // 不存在的 seed 不入视图
+    QVERIFY(nav->currentPath().isEmpty());
+
+    h.exec.releaseAll();
+    QTRY_COMPARE_WITH_TIMEOUT(nav->count(), 1, 5000);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
+}
+
+// ③ 连开 A→B(A 任务被持,B 后放行,再放 A):A 回投代际不符丢弃,
+//    终态 B 目录。
+void DirectoryNavigatorTest::staleScanDroppedOnRapidSetCurrent() {
+    QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+    QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+    QDir dirA(tmpA.path()); touch(dirA, QStringLiteral("a1.png"));
+    QDir dirB(tmpB.path()); touch(dirB, QStringLiteral("b1.png"));
+    touch(dirB, QStringLiteral("b2.png"));
+
+    AsyncNavHarness h;
+    auto* nav = &h.nav;
+    QVERIFY(nav->setCurrent(dirA.absoluteFilePath(QStringLiteral("a1.png"))));
+    QVERIFY(nav->setCurrent(dirB.absoluteFilePath(QStringLiteral("b1.png"))));
+    QCOMPARE(h.exec.held.size(), 2);
+    h.exec.releaseAll();   // A 任务开跑即代际早退;B 正常回投
+    QTRY_VERIFY_WITH_TIMEOUT(!nav->isScanning(), 5000);
+    QCOMPARE(nav->count(), 2);   // B 目录全量(A 若未丢弃会是 1)
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("b1.png"));
+}
+
+// ④⑨ 扫描中同步 refresh():立即最新真值、在飞作废、scanCompleted 已
+//     同步发布(排水 pending 消费方);迟到回投不覆盖。
+void DirectoryNavigatorTest::syncRefreshDrainsInFlightScan() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, QStringLiteral("a.png"));
+    touch(dir, QStringLiteral("b.png"));
+
+    AsyncNavHarness h;
+    auto* nav = &h.nav;
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath(QStringLiteral("a.png"))));
+    QVERIFY(nav->isScanning());
+    QCOMPARE(h.completed, 0);
+
+    QVERIFY(nav->refresh());             // 同步达成全量真值
+    QCOMPARE(nav->count(), 2);
+    QVERIFY(!nav->isScanning());
+    QCOMPARE(h.completed, 1);            // 排水事件已同步发布
+
+    h.exec.releaseAll();                 // 被作废的扫描此刻才跑:开跑即早退
+    QTest::qWait(50);
+    QCOMPARE(nav->count(), 2);           // 无覆盖无二次事件
+    QCOMPARE(h.completed, 1);
+}
+
+// ⑤ 扫描中 setSortMode:作用于单条视图立即生效,完成后全量按新模式。
+void DirectoryNavigatorTest::sortModeDuringScanAppliesOnCompletion() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    writeBytes(dir, QStringLiteral("big.png"), 1000);
+    writeBytes(dir, QStringLiteral("small.png"), 10);
+
+    AsyncNavHarness h;
+    auto* nav = &h.nav;
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath(QStringLiteral("big.png"))));
+    nav->setSortMode(QStringLiteral("size"), false);   // 扫描中切模式
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!nav->isScanning(), 5000);
+    QCOMPARE(QFileInfo(nav->entries().first()).fileName(), QStringLiteral("small.png"));
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("big.png"));
+}
+
+// ⑧ 目录 seed:同步空视图受理,完成事件带 seedWasDirectory=true 且定位
+//    首图(MainWindow 据此开首图,设计门二审高1)。
+void DirectoryNavigatorTest::directorySeedScanCompletedPayload() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, QStringLiteral("z.png"));
+    touch(dir, QStringLiteral("a.png"));
+
+    AsyncNavHarness h;
+    auto* nav = &h.nav;
+    QVERIFY(nav->setCurrent(dir.absolutePath()));
+    QCOMPARE(nav->count(), 0);
+    QVERIFY(nav->isScanning());
+
+    h.exec.releaseAll();
+    QTRY_COMPARE_WITH_TIMEOUT(h.completed, 1, 5000);
+    QVERIFY(h.lastPayload.value(QStringLiteral("seedWasDirectory")).toBool());
+    QCOMPARE(nav->count(), 2);
+    QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
+}
 
 // T9.1:同 mtime 并列按名序(QCollator 数字感知)——键预取改造后
 // 并列语义不得漂移。同一瞬间 touch 的文件 mtime 相同(粒度内)。
@@ -69,6 +250,7 @@ void DirectoryNavigatorTest::mtimeSortTiesFallBackToName() {
     auto* nav = navFor(ctx);
     nav->setSortMode(QStringLiteral("mtime"), false);
     QVERIFY(nav->setCurrent(dir.absolutePath()));
+    waitScanDone(nav);
 
     // mtime 全同(同瞬 touch)→ 名序:a < b2 < b10(数字感知)。
     // 若底层 mtime 粒度导致不全同,序列仍须稳定可解释——断言名序仅在
@@ -100,6 +282,7 @@ void DirectoryNavigatorTest::refreshUpdatesCachedSortKeys() {
     auto* nav = navFor(ctx);
     nav->setSortMode(QStringLiteral("size"), false);
     QVERIFY(nav->setCurrent(dir.absoluteFilePath(QStringLiteral("small.png"))));
+    waitScanDone(nav);
     QCOMPARE(QFileInfo(nav->entries().first()).fileName(), QStringLiteral("small.png"));
 
     writeBytes(dir, QStringLiteral("small.png"), 5000);   // 反转大小关系
@@ -121,6 +304,7 @@ void DirectoryNavigatorTest::scansSortsAndPages() {
 
     auto* nav = navFor(ctx);
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("img1.png")));
+    waitScanDone(nav);
     QCOMPARE(nav->count(), 3);
     QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("img1.png"));
     QCOMPARE(QFileInfo(nav->next()).fileName(),        QStringLiteral("img2.png"));
@@ -135,6 +319,7 @@ void DirectoryNavigatorTest::wrapsAroundBothWays() {
     ctx.registerBuiltinImageSources();
     auto* nav = navFor(ctx);
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("a.png")));
+    waitScanDone(nav);
     QCOMPARE(QFileInfo(nav->previous()).fileName(), QStringLiteral("b.png")); // 环绕到末
     QCOMPARE(QFileInfo(nav->next()).fileName(),     QStringLiteral("a.png")); // 环绕回首
 }
@@ -147,6 +332,7 @@ void DirectoryNavigatorTest::locatesSeedFile() {
     ctx.registerBuiltinImageSources();
     auto* nav = navFor(ctx);
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("b.png")));
+    waitScanDone(nav);
     QCOMPARE(nav->index(), 1);
     QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("b.png"));
 }
@@ -158,7 +344,10 @@ void DirectoryNavigatorTest::emptyFolderReturnsFalse() {
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
     auto* nav = navFor(ctx);
-    QVERIFY(!nav->setCurrent(dir.absoluteFilePath("readme.txt")));
+    // T9.2 契约:非图片 seed 受理扫描(返回 true),完成后仍无可显示项
+    // ——「无图」由完成态判定(旧同步 false 语义的异步等价)。
+    QVERIFY(nav->setCurrent(dir.absoluteFilePath("readme.txt")));
+    waitScanDone(nav);
     QCOMPARE(nav->count(), 0);
     QCOMPARE(nav->index(), -1);
     QVERIFY(nav->next().isEmpty());
@@ -172,6 +361,7 @@ void DirectoryNavigatorTest::directorySeedStartsAtFirst() {
     ctx.registerBuiltinImageSources();
     auto* nav = navFor(ctx);
     QVERIFY(nav->setCurrent(dir.path()));   // 以目录为 seed
+    waitScanDone(nav);
     QCOMPARE(nav->index(), 0);
     QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
 }
@@ -184,6 +374,7 @@ void DirectoryNavigatorTest::singleFileSelfWraps() {
     ctx.registerBuiltinImageSources();
     auto* nav = navFor(ctx);
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("only.png")));
+    waitScanDone(nav);
     QCOMPARE(nav->count(), 1);
     QCOMPARE(QFileInfo(nav->next()).fileName(),     QStringLiteral("only.png")); // 自环
     QCOMPARE(QFileInfo(nav->previous()).fileName(), QStringLiteral("only.png")); // 自环
@@ -198,6 +389,7 @@ void DirectoryNavigatorTest::caseInsensitiveSeedMatch() {
     auto* nav = navFor(ctx);
     // seed 用不同大小写，应定位到磁盘上的 Photo.PNG（而非回退首张 a.png）
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("photo.png")));
+    waitScanDone(nav);
     QCOMPARE(QFileInfo(nav->currentPath()).fileName().toLower(), QStringLiteral("photo.png"));
 }
 
@@ -210,6 +402,7 @@ void DirectoryNavigatorTest::missingSeedFallsBackToFirst() {
     auto* nav = navFor(ctx);
     // seed 文件不存在但目录有图片：返回 true 并回退到首张（这是约定行为，故锁定之）
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("gone.png")));
+    waitScanDone(nav);
     QCOMPARE(nav->index(), 0);
     QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("a.png"));
 }
@@ -222,6 +415,7 @@ void DirectoryNavigatorTest::exposesEntriesInOrder() {
     ctx.registerBuiltinImageSources();
     auto* nav = navFor(ctx);
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("img1.png")));
+    waitScanDone(nav);
     QStringList names;
     for (const QString& p : nav->entries()) names << QFileInfo(p).fileName();
     QCOMPARE(names, (QStringList{QStringLiteral("img1.png"),
@@ -242,6 +436,7 @@ void DirectoryNavigatorTest::sortsBySizeAndKeepsCurrent() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("middle.png")));
+    waitScanDone(nav);
     nav->setSortMode(QStringLiteral("size"), true);
 
     QStringList names;
@@ -266,6 +461,7 @@ void DirectoryNavigatorTest::filtersByFileName() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("dog-01.png")));
+    waitScanDone(nav);
     nav->setNameFilter(QStringLiteral("cat"));
 
     QCOMPARE(nav->count(), 2);
@@ -293,6 +489,7 @@ void DirectoryNavigatorTest::filtersByWildcard() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("scan_0001.png")));
+    waitScanDone(nav);
     using Mode = core::IDirectoryNavigator::NameFilterMode;
     // 通配符按整文件名匹配，大小写不敏感
     nav->setNameFilter(QStringLiteral("img_*.png"), Mode::Wildcard);
@@ -322,6 +519,7 @@ void DirectoryNavigatorTest::filtersByRegex() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("dog-10.png")));
+    waitScanDone(nav);
     using Mode = core::IDirectoryNavigator::NameFilterMode;
     // 正则为部分匹配（搜索语义）
     nav->setNameFilter(QStringLiteral("0[12]"), Mode::Regex);
@@ -348,6 +546,7 @@ void DirectoryNavigatorTest::invalidRegexMatchesNothing() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("a.png")));
+    waitScanDone(nav);
     using Mode = core::IDirectoryNavigator::NameFilterMode;
     nav->setNameFilter(QStringLiteral("(["), Mode::Regex);   // 非法正则
     QCOMPARE(nav->count(), 0);
@@ -369,6 +568,7 @@ void DirectoryNavigatorTest::emptyPatternAndCaseInsensitive() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("dog.png")));
+    waitScanDone(nav);
     using Mode = core::IDirectoryNavigator::NameFilterMode;
 
     // 空模式在任意模式下都表示"不过滤"
@@ -401,6 +601,7 @@ void DirectoryNavigatorTest::refreshKeepsSortAndFilter() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("keep-small.png")));
+    waitScanDone(nav);
     nav->setSortMode(QStringLiteral("size"), true);
     nav->setNameFilter(QStringLiteral("keep"));
     QCOMPARE(nav->count(), 2);
@@ -425,6 +626,7 @@ void DirectoryNavigatorTest::refreshTracksCurrentAndRescans() {
     auto* nav = navFor(ctx);
 
     QVERIFY(nav->setCurrent(dir.absoluteFilePath("a.png")));
+    waitScanDone(nav);
     QCOMPARE(nav->count(), 3);
 
     // 1) 删除非当前文件 b.png → refresh 应保留当前在 a.png、列表收缩
@@ -466,7 +668,9 @@ void DirectoryNavigatorTest::refreshCanRecoverFromEmptyDirectory() {
     ctx.registerBuiltinImageSources();
     auto* nav = navFor(ctx);
 
-    QVERIFY(!nav->setCurrent(dir.path()));
+    // T9.2 契约:空目录 seed 受理扫描(返回 true),完成后无可显示项。
+    QVERIFY(nav->setCurrent(dir.path()));
+    waitScanDone(nav);
     QCOMPARE(nav->count(), 0);
     QCOMPARE(nav->index(), -1);
 

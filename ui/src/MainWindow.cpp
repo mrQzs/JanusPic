@@ -17,6 +17,7 @@
 #include <QEvent>
 #include <algorithm>
 #include <functional>   // std::function（qbar 动作回调）
+#include <utility>      // std::exchange（T9.2 pending 动作排水）
 
 #ifdef Q_OS_WIN
 #  ifndef NOMINMAX
@@ -2027,14 +2028,11 @@ void MainWindow::onActionOpenFolder() {
     if (!m_ctx) return;
     const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("打开文件夹"));
     if (dir.isEmpty()) return;
-    auto* nav = m_ctx->navigator();
-    if (nav && nav->setCurrent(dir))
-        openCurrent();
-    else {
-        // 关旧文档避免残留(视图/标题/动作随 closed 事件复位),再切整页态。
-        if (m_ctx && m_ctx->document()) m_ctx->document()->close();
-        clearThumbnails();
-        if (m_stateView) m_stateView->showEmptyFolder(dir);
+    // T9.2:目录 seed 走异步契约——setCurrent 受理即返,首图打开/空目录
+    // 态由 onDirectoryScanCompleted(seedWasDirectory)接管(二审高1)。
+    if (auto* nav = m_ctx->navigator()) {
+        nav->setCurrent(dir);
+        statusBar()->showMessage(QStringLiteral("正在扫描: %1").arg(dir), 2000);
     }
 }
 
@@ -2465,7 +2463,19 @@ void MainWindow::onCommandPalette() {
     m_palette->popup();
 }
 
+// T9.2:扫描窗口的多图入口排队——entries() 此期只含 seed 单条,直接
+// 消费会把放映/对比/批处理建在部分列表上(设计门一审高2);排队到
+// scanCompleted 统一执行(窗口=后台扫描耗时,用户感知为略迟弹出)。
+bool MainWindow::deferIfScanning(std::function<void()> retry) {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!nav || !nav->isScanning()) return false;
+    m_pendingScanActions << std::move(retry);
+    statusBar()->showMessage(QStringLiteral("目录扫描中,稍候…"), 2000);
+    return true;
+}
+
 void MainWindow::onSlideshow() {
+    if (deferIfScanning([this]() { onSlideshow(); })) return;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const QStringList paths = nav ? nav->entries() : QStringList{};
     if (paths.isEmpty()) {
@@ -2534,6 +2544,7 @@ void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
 }
 
 void MainWindow::onCompare() {
+    if (deferIfScanning([this]() { onCompare(); })) return;   // T9.2
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const QStringList paths = nav ? nav->entries() : QStringList{};
     if (paths.size() < 2) {
@@ -2551,6 +2562,7 @@ void MainWindow::onCompare() {
 
 void MainWindow::onDualPage() {
     if (m_dualPage) { m_dualPage->raise(); m_dualPage->activateWindow(); return; }
+    if (deferIfScanning([this]() { onDualPage(); })) return;   // T9.2
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const QStringList paths = nav ? nav->entries() : QStringList{};
     if (paths.isEmpty()) {
@@ -2649,6 +2661,7 @@ void MainWindow::onSafeSaveAs() {
 void MainWindow::onPrint() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
+    if (deferIfScanning([this]() { onPrint(); })) return;   // T9.2:多版/联系表要全量清单
     // P23 自绘打印工作台：单张=每页一图；多版/联系表填充当前浏览清单
     // （navigator 有序快照，含排序/过滤）。
     QStringList paths = m_ctx->navigator() ? m_ctx->navigator()->entries()
@@ -3184,6 +3197,17 @@ void MainWindow::wireBusSubscriptions() {
                        }, Qt::QueuedConnection);
                    });
 
+    // T9.2:目录后台扫描完成 → 全量刷新/pending 多图动作/预读补做/
+    // 目录 seed 开首图(navigator 在 GUI 线程发布,仍走 queued 与其余
+    // 订阅同规防重入)。
+    bus->subscribe(QString::fromUtf8(janus::core::topics::kDirectoryScanCompleted),
+                   [self](const QVariantMap& payload) {
+                       if (!self) return;
+                       QMetaObject::invokeMethod(self.data(), [self, payload] {
+                           if (self) self->onDirectoryScanCompleted(payload);
+                       }, Qt::QueuedConnection);
+                   });
+
     // B3:编辑对话框「应用并另存为…」→ 对当前(已应用)图走安全另存为。
     bus->subscribe(QString::fromUtf8(janus::core::topics::kSaveAsRequested),
                    [self](const QVariantMap&) {
@@ -3396,28 +3420,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         syncThumbnails();
         watchCurrentDir();   // 任何方式打开文档（菜单/DnD/插件/最近文件）都重新对齐目录监控
         setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
-        // 预读相邻帧，使后续 ←/→ 翻页瞬间显示
-        if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
-            const QStringList all = nav->entries();
-            const int n = all.size();
-            if (n > 1) {
-                const int idx = nav->index();
-                // P25 预加载相邻:前后各 N 张(0=关)。
-                const int reach = m_ctx->config()
-                    ? qBound(0, m_ctx->config()->get(
-                          QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 8)
-                    : 1;
-                QStringList around;
-                for (int d = 1; d <= reach; ++d) {
-                    around << all.at((idx - d + n * d) % n)
-                           << all.at((idx + d) % n);
-                }
-                around.removeAll(path);
-                around.removeDuplicates();
-                if (reach > 0 && m_ctx->document())
-                    m_ctx->document()->prefetch(around);
-            }
-        }
+        // 预读相邻帧，使后续 ←/→ 翻页瞬间显示。T9.2:扫描窗口 entries()
+        // 只含 seed,预读无意义——跳过,scanCompleted 事件补做(一审高2
+        // 「首轮错过」)。
+        if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+            nav && !nav->isScanning())
+            prefetchNeighbors();
     } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
         // T8.2:翻页 loading(payload 带 page)走轻量分支——同文件换页,
@@ -3570,6 +3578,72 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_stateView->showError(QFileInfo(errPath).fileName(), message);
         statusBar()->showMessage(QStringLiteral("错误: %1").arg(message), 5000);
     }
+}
+
+// T9.2:邻居预读(P25)——opened(非扫描窗口)与 scanCompleted 两挂点。
+void MainWindow::prefetchNeighbors() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!nav || !doc || !doc->isOpen()) return;
+    const QString path = doc->currentPath();
+    const QStringList all = nav->entries();
+    const int n = all.size();
+    if (n <= 1) return;
+    const int idx = nav->index();
+    // P25 预加载相邻:前后各 N 张(0=关)。
+    const int reach = m_ctx->config()
+        ? qBound(0, m_ctx->config()->get(
+              QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 8)
+        : 1;
+    QStringList around;
+    for (int d = 1; d <= reach; ++d) {
+        around << all.at((idx - d + n * d) % n)
+               << all.at((idx + d) % n);
+    }
+    around.removeAll(path);
+    around.removeDuplicates();
+    if (reach > 0) doc->prefetch(around);
+}
+
+// T9.2:目录扫描完成——①全量刷新(缩略图/状态栏);②执行扫描窗口
+// 排队的多图动作;③补做邻居预读(opened 时跳过的首轮);④目录 seed
+// 完成后开首图/空目录态(设计门二审高1:「打开文件夹/拖放目录」的
+// openCurrent 在异步下无 currentPath,首图打开移到此处)。
+void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!nav) return;
+
+    const bool seedWasDirectory =
+        payload.value(QStringLiteral("seedWasDirectory")).toBool();
+    if (seedWasDirectory) {
+        if (!nav->currentPath().isEmpty()) {
+            openCurrent();   // 目录 seed:扫描完成后打开首图(替换旧文档)
+        } else {
+            // 空目录:关旧文档避免残留,切整页空态(原同步分支语义——
+            // 不论此前是否开着文档,「打开/拖入空文件夹」都收敛到空态)。
+            if (doc && doc->isOpen()) doc->close();
+            clearThumbnails();
+            if (m_stateView) m_stateView->showEmptyFolder(
+                payload.value(QStringLiteral("dirPath")).toString());
+        }
+    } else if (nav->count() == 0) {
+        // 文件 seed 但目录扫描后无可显示项(seed 已失效/被过滤):
+        // 缩略图清理(openPath 原「setCurrent 失败清缩略图」的异步等价)。
+        clearThumbnails();
+    }
+
+    // 错误态守卫:doc 打不开(error 分支已 clearThumbnails 置错误态)时
+    // 不回填缩略图——否则「开坏图」的清屏被完成事件拆台(旧行为锁定)。
+    if (doc && doc->isOpen() && !doc->currentImage().isNull()) {
+        syncThumbnails();
+        prefetchNeighbors();   // 补做 opened 时跳过的首轮预读
+    }
+    updateStatus();
+
+    // 排队的多图动作(放映/对比/双页/打印):此刻 entries() 已全量。
+    const auto pending = std::exchange(m_pendingScanActions, {});
+    for (const auto& act : pending) act();
 }
 
 // T8.2:翻页动作启停 + 状态栏「页 x/N」段。挂点:opened/closed/页级
@@ -3799,15 +3873,12 @@ void MainWindow::dropEvent(QDropEvent* e) {
 void MainWindow::openIncomingTarget(const QString& localPath) {
     if (localPath.isEmpty()) return;
     if (QFileInfo(localPath).isDir()) {
-        auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
-        if (nav && nav->setCurrent(localPath)) {
-            openCurrent();
-        } else {
-            // 与菜单入口一致：关旧文档（closed 事件清视图/标题），
-            // 再切空文件夹整页态。
-            if (m_ctx && m_ctx->document()) m_ctx->document()->close();
-            clearThumbnails();
-            if (m_stateView) m_stateView->showEmptyFolder(localPath);
+        // T9.2:目录 seed 异步契约(与菜单入口一致)——首图/空目录态由
+        // onDirectoryScanCompleted(seedWasDirectory)接管(二审高1)。
+        if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
+            nav->setCurrent(localPath);
+            statusBar()->showMessage(
+                QStringLiteral("正在扫描: %1").arg(localPath), 2000);
         }
     } else {
         openPath(localPath);

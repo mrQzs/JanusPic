@@ -225,7 +225,8 @@ void MainWindowThumbTest::openingEmptyFolderClearsPreviousThumbnails() {
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 3000);
 
     dropLocalPath(window, emptyDir);
-    QCOMPARE(model->rowCount(), 0);
+    // T9.2:目录 seed 异步受理,空态清理在 scanCompleted 事件后达成。
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 0, 5000);
 }
 
 // P04：Ctrl+F 搜索栏按文件名过滤缩略图条；清空后恢复完整列表。

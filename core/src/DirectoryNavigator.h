@@ -2,16 +2,28 @@
 
 #include "janus/core/IDirectoryNavigator.h"
 
+#include <QObject>
 #include <QStringList>
+#include <QThreadPool>
 #include <QVector>
+
+#include <atomic>
+#include <functional>
+
+namespace janus::plugin { class IEventBus; }
 
 namespace janus::core {
 
 class IImageSourceRegistry;
 
-class DirectoryNavigator final : public IDirectoryNavigator {
+// T9.2:setCurrent 的目录扫描后台化(QObject 化供 queued 回投)。
+// refresh() 恒同步(v2 收窄:删除/移动最近邻与 watcher 链零改动)。
+class DirectoryNavigator final : public QObject, public IDirectoryNavigator {
+    Q_OBJECT
 public:
-    explicit DirectoryNavigator(IImageSourceRegistry* registry);
+    explicit DirectoryNavigator(IImageSourceRegistry* registry,
+                                janus::plugin::IEventBus* bus = nullptr);
+    ~DirectoryNavigator() override;
 
     bool    setCurrent(const QString& seedPath) override;
     QString next()        override;
@@ -31,6 +43,12 @@ public:
     NameFilterMode nameFilterMode() const override { return m_nameFilterMode; }
     QString nameFilter() const override { return m_nameFilter; }
     int     unfilteredCount() const override { return int(m_allEntries.size()); }
+    bool    isScanning() const override { return m_scanning; }
+
+    // T9.2 测试注入(设计门一审中5):替换扫描任务执行体——测试可持有
+    // 任务、按序放行,代际/排水矩阵不赌 sleep 时序。不进公共接口。
+    using ScanExecutor = std::function<void(std::function<void()>)>;
+    void setScanExecutorForTest(ScanExecutor exec) { m_scanExecutor = std::move(exec); }
 
 private:
     // T9.1:排序键预取——rescan 一次遍历把 entryInfoList 已填充的 stat
@@ -44,11 +62,19 @@ private:
         qint64  size    = -1;
     };
 
-    void rescan(const QString& dirPath);
+    QStringList extensionFilters() const;
+    static QVector<Entry> scanDirectory(const QString& dirPath,
+                                        const QStringList& filters);   // worker 安全
+    void rescan(const QString& dirPath);           // 同步(refresh 用)
+    void startScan(const QString& preferredPath, bool seedWasDirectory);
+    void onScanReady(quint64 gen, QVector<Entry> found,
+                     const QString& preferredPath, bool seedWasDirectory);
+    void publishScanCompleted(bool currentStillExists, bool seedWasDirectory);
     void applyView(const QString& preferredPath = {}, int fallbackIndex = 0);
     void locatePreferred(const QString& preferredPath, int fallbackIndex);
 
-    IImageSourceRegistry* m_registry = nullptr;
+    IImageSourceRegistry*      m_registry = nullptr;
+    janus::plugin::IEventBus*  m_bus      = nullptr;
     QString               m_dirPath;
     QVector<Entry>        m_allEntries;
     QStringList           m_entries;   // 已排序的绝对路径(对外投影,接口不变)
@@ -57,6 +83,14 @@ private:
     NameFilterMode        m_nameFilterMode = NameFilterMode::Substring;
     bool                  m_sortDescending = false;
     int                   m_index = -1;
+
+    // T9.2:扫描态(m_scanning/m_pendingSeedWasDirectory 仅 GUI 线程;
+    // 代际 atomic 供 worker 早退观察——与 DocumentSession 同规)。
+    QThreadPool           m_scanPool;
+    std::atomic<quint64>  m_scanGeneration{0};
+    bool                  m_scanning = false;
+    bool                  m_pendingSeedWasDirectory = false;
+    ScanExecutor          m_scanExecutor;
 };
 
 }  // namespace janus::core

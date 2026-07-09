@@ -35,7 +35,7 @@ struct CoreContext::Impl {
     janus::plugin::CommandRegistry  commands;
 
     ImageSourceRegistry  imageSources;
-    DirectoryNavigator   navigator{&imageSources};
+    DirectoryNavigator   navigator{&imageSources, &eventBus};   // T9.2:扫描完成事件
     std::unique_ptr<DocumentSession> document;
 };
 

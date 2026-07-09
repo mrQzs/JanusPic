@@ -1,14 +1,19 @@
 #include "DirectoryNavigator.h"
 
+#include "janus/core/IDocumentSession.h"   // topics::kDirectoryScanCompleted
 #include "janus/core/IImageSource.h"
+#include "janus/plugin/EventBus.h"
 
 #include <QCollator>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QFileInfoList>
 #include <QRegularExpression>
+#include <QVariantMap>
 
 #include <algorithm>
+#include <limits>
 
 namespace janus::core {
 
@@ -20,53 +25,147 @@ bool samePath(const QString& a, const QString& b) {
 
 }  // namespace
 
-DirectoryNavigator::DirectoryNavigator(IImageSourceRegistry* registry)
-    : m_registry(registry) {}
-
-bool DirectoryNavigator::setCurrent(const QString& seedPath) {
-    const QFileInfo info(seedPath);
-    QString dirPath;
-    QString targetFile;
-    if (info.isDir()) {
-        dirPath = info.absoluteFilePath();
-    } else {
-        dirPath    = info.absolutePath();
-        targetFile = info.absoluteFilePath();
-    }
-
-    rescan(dirPath);
-    applyView(targetFile, 0);
-    if (m_entries.isEmpty()) { m_index = -1; return false; }
-
-    if (targetFile.isEmpty())
-        m_index = 0;
-    return true;
+DirectoryNavigator::DirectoryNavigator(IImageSourceRegistry* registry,
+                                       janus::plugin::IEventBus* bus)
+    : m_registry(registry), m_bus(bus) {
+    // 独立单线程池:扫描不与解码抢槽,也不会被解码任务饿死(设计 §2.2)。
+    m_scanPool.setMaxThreadCount(1);
 }
 
-void DirectoryNavigator::rescan(const QString& dirPath) {
-    m_dirPath = dirPath;
-    m_allEntries.clear();
-    m_entries.clear();
-    m_index = -1;
+DirectoryNavigator::~DirectoryNavigator() {
+    // 代际哨兵:在飞任务回投时被丢弃;waitForDone 保证 worker 不再触碰 this。
+    m_scanGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_scanPool.clear();
+    m_scanPool.waitForDone();
+}
 
+QStringList DirectoryNavigator::extensionFilters() const {
     const QStringList exts = m_registry ? m_registry->supportedExtensions() : QStringList{};
     QStringList filters;
     for (const QString& e : exts) {
         const QString pat = QStringLiteral("*.") + e.toLower();
         if (!filters.contains(pat)) filters << pat;
     }
-    if (filters.isEmpty()) return;
+    return filters;
+}
 
+// worker 安全:只碰入参与局部,不读成员(GUI 侧把 filters 拿好值传入)。
+QVector<DirectoryNavigator::Entry> DirectoryNavigator::scanDirectory(
+    const QString& dirPath, const QStringList& filters) {
+    QVector<Entry> out;
+    if (filters.isEmpty()) return out;
     const QFileInfoList files =
         QDir(dirPath).entryInfoList(filters, QDir::Files, QDir::NoSort);
-
     // T9.1:entryInfoList 产出的 QFileInfo stat 已填充——此处取值零额外
-    // I/O;排序/过滤自此不再重新 stat。
-    m_allEntries.reserve(files.size());
-    for (const QFileInfo& fi : files)
-        m_allEntries.append(Entry{fi.absoluteFilePath(), fi.fileName(),
-                                  fi.lastModified().toMSecsSinceEpoch(),
-                                  fi.size()});
+    // I/O;排序/过滤自此不再重新 stat。invalid mtime(特殊/网络文件系统)
+    // 映射 LLONG_MIN——保持 QDateTime「invalid 小于一切 valid」的原比较
+    // 语义(invalid 调 toMSecsSinceEpoch 非有效契约,T9.1 实现门低1)。
+    out.reserve(files.size());
+    for (const QFileInfo& fi : files) {
+        const QDateTime mt = fi.lastModified();
+        out.append(Entry{fi.absoluteFilePath(), fi.fileName(),
+                         mt.isValid() ? mt.toMSecsSinceEpoch()
+                                      : std::numeric_limits<qint64>::min(),
+                         fi.size()});
+    }
+    return out;
+}
+
+bool DirectoryNavigator::setCurrent(const QString& seedPath) {
+    const QFileInfo info(seedPath);
+    QString dirPath;
+    QString targetFile;
+    bool seedWasDirectory = false;
+    if (info.isDir()) {
+        dirPath = info.absoluteFilePath();
+        seedWasDirectory = true;
+    } else {
+        dirPath    = info.absolutePath();
+        targetFile = info.absoluteFilePath();
+    }
+    if (dirPath.isEmpty()) return false;
+
+    m_dirPath = dirPath;
+    m_allEntries.clear();
+    m_entries.clear();
+    m_index = -1;
+
+    // T9.2 同步阶段:仅「存在的受支持图片文件」进单条视图(设计门一审
+    // 中4:missing/unsupported seed 不入 entries,空视图受理扫描,完成
+    // 事件后 locatePreferred 回退首图——旧语义异步达成)。
+    bool seedUsable = false;
+    if (!targetFile.isEmpty() && info.exists() && info.isFile()) {
+        const QStringList exts =
+            m_registry ? m_registry->supportedExtensions() : QStringList{};
+        if (exts.contains(info.suffix().toLower())) {
+            m_allEntries.append(Entry{targetFile, info.fileName(),
+                                      info.lastModified().toMSecsSinceEpoch(),
+                                      info.size()});
+            applyView(targetFile, 0);   // 过滤语义照常(不匹配则空视图)
+            seedUsable = (m_index >= 0);
+        }
+    }
+
+    startScan(targetFile, seedWasDirectory);
+    // 返回「seed 立即可用或扫描已受理」(契约修订,设计 §2.2)。
+    return seedUsable || !dirPath.isEmpty();
+}
+
+void DirectoryNavigator::startScan(const QString& preferredPath, bool seedWasDirectory) {
+    const quint64 gen = m_scanGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
+    m_scanning = true;
+    m_pendingSeedWasDirectory = seedWasDirectory;
+    const QString dirPath = m_dirPath;
+    const QStringList filters = extensionFilters();
+    auto task = [this, gen, dirPath, filters, preferredPath, seedWasDirectory]() {
+        // 开跑软取消:代际已推进(新 setCurrent/refresh 排水/析构)则不白扫。
+        if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+        QVector<Entry> found = scanDirectory(dirPath, filters);
+        QMetaObject::invokeMethod(
+            this,
+            [this, gen, found = std::move(found), preferredPath, seedWasDirectory]() mutable {
+                onScanReady(gen, std::move(found), preferredPath, seedWasDirectory);
+            },
+            Qt::QueuedConnection);
+    };
+    if (m_scanExecutor)
+        m_scanExecutor(std::move(task));
+    else
+        m_scanPool.start(std::move(task));
+}
+
+void DirectoryNavigator::onScanReady(quint64 gen, QVector<Entry> found,
+                                     const QString& preferredPath,
+                                     bool seedWasDirectory) {
+    // 陈旧扫描(其间有新 setCurrent / refresh 排水 / 析构哨兵):丢弃。
+    if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+    m_scanning = false;
+    m_allEntries = std::move(found);
+    // 定位优先级:当前已看路径(seed 单条期用户未动即 seed)> preferred
+    // > 首图(目录/非法 seed 的旧语义回归点)。
+    const QString keep = !currentPath().isEmpty() ? currentPath() : preferredPath;
+    applyView(keep, 0);
+    const bool stillThere = !keep.isEmpty() && samePath(currentPath(), keep);
+    publishScanCompleted(stillThere, seedWasDirectory);
+}
+
+void DirectoryNavigator::publishScanCompleted(bool currentStillExists,
+                                              bool seedWasDirectory) {
+    if (!m_bus) return;
+    m_bus->publish(topics::kDirectoryScanCompleted,
+                   {{QStringLiteral("dirPath"), m_dirPath},
+                    {QStringLiteral("generation"),
+                     quint64(m_scanGeneration.load(std::memory_order_relaxed))},
+                    {QStringLiteral("currentStillExists"), currentStillExists},
+                    {QStringLiteral("seedWasDirectory"), seedWasDirectory}});
+}
+
+// 同步重扫(refresh 专用,v2 收窄:同步语义保留)。
+void DirectoryNavigator::rescan(const QString& dirPath) {
+    m_dirPath = dirPath;
+    m_allEntries = scanDirectory(dirPath, extensionFilters());
+    m_entries.clear();
+    m_index = -1;
 }
 
 void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackIndex) {
@@ -172,6 +271,17 @@ bool DirectoryNavigator::refresh() {
     if (m_dirPath.isEmpty()) return false;
     rescan(m_dirPath);
     applyView(oldPath, oldIdx);
+
+    // T9.2(设计门二审中1):同步 refresh 达成最新真值——作废在飞扫描
+    // (代际推进,回投丢弃)并**同步发布同一完成事件**排水:pending 多图
+    // 动作/邻居预读等着的 scanCompleted 否则永不到来。
+    if (m_scanning) {
+        m_scanGeneration.fetch_add(1, std::memory_order_relaxed);
+        m_scanning = false;
+        const bool stillThere =
+            !oldPath.isEmpty() && samePath(currentPath(), oldPath);
+        publishScanCompleted(stillThere, m_pendingSeedWasDirectory);
+    }
 
     if (m_entries.isEmpty()) { m_index = -1; return false; }
     return !oldPath.isEmpty() && samePath(currentPath(), oldPath);

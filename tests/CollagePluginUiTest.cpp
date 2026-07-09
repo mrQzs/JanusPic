@@ -72,8 +72,11 @@ private slots:
         QVERIFY2(active, "collage 插件未激活");
 
         // 建立浏览清单(扫描该目录 → entries 三张),供命令预填。
+        // T9.2:setCurrent 异步——等扫描完成再触发命令(否则 entries 只含
+        // seed 单条,对话框预填 1 张;生产侧此窗口极短且属已知限制)。
         QVERIFY(ctx.navigator()->setCurrent(imgs.first()));
         QVERIFY(ctx.document()->open(imgs.first()));
+        QTRY_VERIFY_WITH_TIMEOUT(!ctx.navigator()->isScanning(), 5000);
 
         QAction* act = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT(
