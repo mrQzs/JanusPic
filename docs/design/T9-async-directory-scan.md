@@ -30,6 +30,19 @@
 > ⑤(中)竞态测试加确定性注入点:实现类
 > `setScanExecutorForTest`(可阻塞/放行/插队,不进公共接口),
 > 代际/dirty 矩阵不靠 sleep 赌时序(§5)。
+> **v3(2026-07-10)**——二审 3 条(1高1中1低)全采纳:
+> ①(高)**目录 seed 契约补齐**——「打开文件夹/拖放目录」入口
+> (`MainWindow.cpp:2031/3803`)是 setCurrent(dir)+立刻 openCurrent(),
+> 异步后同步阶段无 currentPath,openCurrent no-op 且完成事件未规划
+> 首图打开 → scanCompleted 处理器新增职责④:**目录 seed 的扫描完成后
+> openCurrent 打开首图(空目录则走既有空态 UI)**,payload 加
+> `seedWasDirectory`;专项用例(§5 ⑧);②(中)扫描中 refresh()
+> 作废在飞扫描后 scanCompleted 不发,pending 多图动作/邻居预读补做
+> **断链** → refresh 作废在飞扫描时**同步发布同一 scanCompleted**
+> (refresh 已同步达成同等真值,事件排水 pending;§2.2 竞态矩阵改);
+> ③(低)清除收窄前残留措辞(§1 G2「setCurrent/refresh 移出」→
+> 仅 setCurrent;§2.3「GUI 从此零遍历」→「首开路径零遍历,refresh
+> 遍历保留但排序 stat 归零」)。**三审过门待确认。**
 
 ## 1. 背景与目标
 
@@ -56,9 +69,10 @@
   收进条目结构(entryInfoList 的 stat 结果不再丢弃),applyView 排序
   纯内存比较——万张 mtime/size 排序**零额外 stat**,name 排序零 QFileInfo
   重复构造。同步语义与接口零变化,独立落袋。
-- G2 **扫描后台化**:setCurrent/refresh 的文件系统遍历移出 GUI 线程——
-  seed 文件即时可看(单条视图立即可用),全量列表后台补齐后经事件刷新
-  UI;开图路径不再被目录规模拖住。
+- G2 **扫描后台化(仅 setCurrent,v2 收窄)**:首开目录的文件系统遍历
+  移出 GUI 线程——seed 文件即时可看(单条视图立即可用),全量列表后台
+  补齐后经事件刷新 UI;开图路径不再被目录规模拖住。refresh() 维持同步
+  (删除/移动/watcher 链零改动),其遍历保留但排序 stat 经 G1 归零。
 - G3 竞态与生命周期全程可证:扫描代际(连开目录/refresh 竞态)、析构
   waitForDone、watcher 重入,专项用例锁死。
 
@@ -131,11 +145,15 @@ QVector<Entry> m_allEntries;   // 原 QStringList
 - **完成事件(一审中3:弃复用改新 topic)**:navigator 构造注入
   `IEventBus*`(CoreContext 已有 bus),publish
   **`directory.scanCompleted`**(payload:dirPath/generation/
-  currentStillExists)。MainWindow 显式订阅:①syncThumbnails/
-  updateStatus 全量刷新;②执行 pending 多图动作(下条);③邻居
-  预读(opened 时若 isScanning 则跳过,完成事件补做——一审高2 的
-  「首轮错过」);既有 `kDirectoryChanged`(watcher 发布,语义
-  「变化且已 refresh」)不动,两事件语义分离。
+  currentStillExists/**seedWasDirectory**)。MainWindow 显式订阅:
+  ①syncThumbnails/updateStatus 全量刷新;②执行 pending 多图动作
+  (下条);③邻居预读(opened 时若 isScanning 则跳过,完成事件
+  补做——一审高2 的「首轮错过」);④**目录 seed 完成后
+  openCurrent() 打开首图**(二审高1:「打开文件夹/拖放目录」入口
+  是 setCurrent(dir)+立刻 openCurrent,异步后同步阶段无 currentPath
+  → 首图打开移到完成事件;空目录走既有空态 UI)。既有
+  `kDirectoryChanged`(watcher 发布,语义「变化且已 refresh」)
+  不动,两事件语义分离。
 - **扫描窗口的多图入口(一审高2)**:放映/对比选片/双页/打印四个
   MainWindow 入口在 `isScanning()` 时**记入 pending 队列,完成事件
   统一执行**(窗口=本地万张 ~百 ms,用户感知为「略迟弹出」);
@@ -145,7 +163,10 @@ QVector<Entry> m_allEntries;   // 原 QStringList
 - **竞态矩阵**(§5 全覆盖,确定性注入见一审中5):
   - 连开 A/B 目录:B 自增代际,A 回投丢弃;
   - 扫描中 refresh():同步重扫**并使在飞扫描代际作废**(refresh
-    结果就是最新真值,回投到达时丢弃——同步优先);
+    结果就是最新真值,回投到达时丢弃——同步优先);**作废的同时
+    同步发布同一 scanCompleted**(二审中1:否则 pending 多图动作/
+    邻居预读等着永不到来的完成事件断链——refresh 已达成同等真值,
+    事件负责排水);
   - 扫描中 setSortMode/setNameFilter:作用于当前已知视图(纯内存
     立即生效),回投后 applyView 沿用新模式;
   - 析构:代际哨兵 + 独立池 `waitForDone`。
@@ -155,8 +176,10 @@ QVector<Entry> m_allEntries;   // 原 QStringList
 
 ### 2.3 排序键与后台化的交互
 
-Entry 在 worker 填充(stat 全在后台),GUI 侧 applyView 纯内存——
-两片叠加后,**GUI 线程从此零文件系统遍历/零排序 stat**。
+Entry 在 worker 填充(setCurrent 路径 stat 全在后台),GUI 侧 applyView
+纯内存——两片叠加后,**首开路径 GUI 零文件系统遍历**;refresh 仍在
+GUI 同步遍历(v2 收窄),但其排序 stat 经 T9.1 归零(热缓存目录的
+遍历本身毫秒级)。
 
 ## 3. 关键接口/类边界
 
@@ -196,7 +219,12 @@ Entry 在 worker 填充(stat 全在后台),GUI 侧 applyView 纯内存——
   立即最新真值且在飞回投作废;⑤扫描中 setSortMode:完成后新模式;
   ⑥析构在飞不崩;⑦MainWindow:扫描中触发放映→pending→完成事件后
   启动且拿全量列表;opened 时 isScanning 跳过邻居预读、完成事件补做
-  (计数断言);删除/移动最近邻既有 E2E 全绿(refresh 同步未动)。
+  (计数断言);删除/移动最近邻既有 E2E 全绿(refresh 同步未动);
+  ⑧**目录 seed**(二审高1):setCurrent(目录)→完成事件后首图已开
+  (打开文件夹/拖放目录两入口 E2E);空目录→空态 UI;
+  ⑨**扫描中 refresh 排水**(二审中1):阻塞扫描→排 pending 放映→
+  同步 refresh()→scanCompleted 已同步发布、pending 已执行、在飞回投
+  丢弃(注入点确定序)。
 - 万张性能:手工基准记录(docs/perf,不入门禁)——本地万张目录
   setCurrent 的 GUI 阻塞时长前后对照。
 - 全量门:每片 `cmake --build`(Release)+ `ctest -C Release`,
