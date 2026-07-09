@@ -240,9 +240,27 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   注入收敛,dumpbin 零 opencv 依赖)。原「PBGRA 单拷贝」按缓存真值
   语义定案为 straight BGRA(设计 §2.3)。
 - **T7 ICC→sRGB 入 worker**:QColorSpace 转换点与编辑链色彩语义交互,需独立设计。
-- **T8 多页 TIFF 翻页 UI**:页语义进会话(缓存 key 带页号)+ 翻页命令。
+- **T8 多页 TIFF 翻页 UI**(设计已四审过门 2026-07-10,实施中):设计片
+  `docs/design/T8-multipage-tiff-paging.md`(一审 2高1中/二审 2高1中/
+  三审 1中,全采纳:异页陈旧回投 frameKey+navGen 双校验、FrameEntry 带
+  pageCount、pending 契约钉死、UI loading/error page-aware 分支、五编辑
+  对话框 (path,page) 守卫、applyImage 单点闸 pending 拦截)。
 - **T9 目录扫描后台化 + 排序键预取**:DirectoryNavigator 线程边界改造,涉 UI 同步语义。
-- **T10 部署裁剪 + LTO**:dxcompiler/dxil 剔除实测、重复 zlib 清理、janus 库 IPO;纯构建,可与 T6 并行。
+- ✅ **T10 部署裁剪 + LTO + OpenCV 插件延迟加载**(已完成,2026-07-10,
+  3 片):设计片 `docs/design/T10-deploy-trim-lto.md`(三审过门,一审 4 条
+  +二审 2 条全采纳);实施 de2b7c4..9f834aa——T10.1 部署裁剪(windeployqt
+  `--no-system-dxc-compiler` 剔 dxcompiler/dxil −15.1MB;OpenCV 门控库
+  收缩 core+imgproc,无主 imgcodecs/libpng16 −3.5MB;双 zlib 同版 1.3.1
+  定案保留,raw_r import 写死勿删;验证:删净重建不回位+真机冒烟+166 绿),
+  T10.2 OpenCV delay-load(janus_delayload_opencv helper,DLL 名自 find
+  变量 basename;4 插件+6 测试挂载,palette 仅 core;tOpenCvDelayLoad
+  复刻 PluginManager 加载面断言「加载+创建不拖模块」+可达性,三处清单
+  同源;真机对照:启动模块表 opencv/mkl/tbb 从必载变零载,~77MB 映射
+  离开冷启动;零 LNK4199),T10.3 janus 二进制 Release IPO/LTO
+  (JANUS_ENABLE_LTO 开关+check_ipo_supported+helper 统一挂点,作用面
+  4 模块+20 插件+exe,测试目标不开;体积 core −3%/插件 −26KB)。
+  分发体积 130→~111MB;「OpenCV 换实现 −77MB」明示非目标,独立立项
+  待质量对齐论证(设计 §2.4)。
 
 ## 10. 验收标准(本轮 T1~T4+T2 全部完成时)
 
