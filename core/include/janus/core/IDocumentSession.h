@@ -33,6 +33,19 @@ public:
     // 宽松防误配);设置页 UI 有意只暴露 1..8(保守,超 8 对图片解码
     // 收益趋零)。MainWindow 启动时按 perf/decodeThreads 应用。
     virtual void    setDecodeThreads(int n) = 0;
+
+    // --- R1/T2.3(尾插×3,ABI 方向:host 新+插件旧安全;插件新+host 旧
+    //     由 manifest ABI 版本把关)---
+    // 显示视口物理像素提示(viewport×DPR):解码按 ≥2× 该尺寸降采样,
+    // 空 = 永远全尺寸(向后兼容)。UI 在启动/resize/DPR 变化时喂。
+    virtual void    setViewportHint(const QSize& physicalPx) = 0;
+    // 当前帧是否为降采样帧。**契约:显示帧可能为降采样——像素级消费
+    // (导出/编辑/打印)须经 UI 层 ensure-full 通道或先查本标志;绕行
+    // 直取 currentImage() 不保证全尺寸。**
+    virtual bool    currentIsDownscaled() const = 0;
+    // 异步全尺寸重解码当前图:完成经既有 opened 事件替换帧并覆盖缓存
+    // (此后同帧命中直接复用,内存交 LRU——设计 §1 取舍)。
+    virtual void    requestFullResolution() = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.

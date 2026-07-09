@@ -1354,6 +1354,7 @@ QWidget* MainWindow::buildQuickBar() {
     add(QStringLiteral("moon"), QStringLiteral("切换深/浅主题"), QStringLiteral("qbTheme"),
         [this] { toggleThemeMode(); });
     retintQuickBar();   // 初次按主题色渲染图标
+    updateViewportHint();   // R1/T2.3:构造尾喂初始视口提示
     return bar;
 }
 
@@ -1555,6 +1556,16 @@ void MainWindow::changeEvent(QEvent* e) {
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
     refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
+    updateViewportHint();  // R1/T2.3:解码降采样按新视口物理像素决策
+}
+
+// R1/T2.3:喂解码视口提示(物理像素=视口逻辑尺寸×DPR;高 DPI 下不糊)。
+// 触发点:构造尾/resize/DPR 变化。hint 只影响后续解码,已缓存帧不动。
+void MainWindow::updateViewportHint() {
+    if (!m_ctx || !m_ctx->document() || !m_view || !m_view->viewport()) return;
+    const qreal dpr = m_view->viewport()->devicePixelRatioF();
+    const QSize phys = (QSizeF(m_view->viewport()->size()) * dpr).toSize();
+    m_ctx->document()->setViewportHint(phys);
 }
 
 bool MainWindow::event(QEvent* e) {
@@ -1563,7 +1574,10 @@ bool MainWindow::event(QEvent* e) {
     // 令 IconRepository 按新最高屏 DPR 供给保持锐利(F16/P58;悬浮条/窗控/徽标各自
     // 覆写 event() 独立自愈,此处只补 MainWindow 直属的 qbar QToolButton)。
     const bool handled = QMainWindow::event(e);
-    if (e->type() == QEvent::DevicePixelRatioChange) retintQuickBar();
+    if (e->type() == QEvent::DevicePixelRatioChange) {
+        retintQuickBar();
+        updateViewportHint();   // R1/T2.3:DPR 变化 → 物理像素预算随之更新
+    }
     return handled;
 }
 

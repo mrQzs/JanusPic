@@ -43,6 +43,18 @@ public:
         reader.setAllocationLimit(allocationLimitMb());
         return reader.read();
     }
+    // R1/T2.3:原生降采样——setScaledSize 让 JPEG 直达 libjpeg DCT
+    // 1/8..1/2 缩放(不分配全图);其余格式 Qt 内部解后缩,与默认实现
+    // 语义等价但省一次中间拷贝。autoTransform 与 scaledSize 组合由 Qt
+    // 处理朝向后尺寸。
+    QImage readFrameScaled(int /*index*/, const QSize& targetSize) override {
+        if (targetSize.isEmpty()) return readFrame(0);
+        QImageReader reader(m_filePath);
+        reader.setAutoTransform(true);
+        reader.setAllocationLimit(allocationLimitMb());
+        reader.setScaledSize(targetSize);
+        return reader.read();
+    }
 
 private:
     QString m_filePath;

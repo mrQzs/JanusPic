@@ -52,5 +52,5 @@ public:
         delete p;                                                               \
     }                                                                           \
     JANUS_PLUGIN_C_EXPORT const char* janus_plugin_abi() {                      \
-        return "janus-plugin-1.x";                                              \
+        return "janus-plugin-2.0";                                              \
     }

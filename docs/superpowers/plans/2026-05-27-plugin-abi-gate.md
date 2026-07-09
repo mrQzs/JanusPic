@@ -5,7 +5,7 @@
 ## 范围
 
 - `plugin-sdk/src/PluginManager.cpp`
-  - manifest `abi` 必须为当前支持的 `janus-plugin-1.x`。
+  - manifest `abi` 必须为当前支持的 `janus-plugin-2.0`。
   - DLL 必须导出 `janus_plugin_abi` / `janus_plugin_create` / `janus_plugin_destroy`。
   - 二进制 ABI 必须与 manifest ABI 一致，且属于当前支持范围。
   - ABI 缺失、不匹配、返回 null 均标记 `PluginState::Error`，不调用 `create()` / `initialize()`。

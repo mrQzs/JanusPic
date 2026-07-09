@@ -49,6 +49,10 @@ public:
     void    setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) override;
     void    invalidate(const QString& filePath) override;
     void    setDecodeThreads(int n) override;         // A6:钳 1..16
+    // R1/T2.3
+    void    setViewportHint(const QSize& physicalPx) override;
+    bool    currentIsDownscaled() const override;
+    void    requestFullResolution() override;
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测
@@ -73,12 +77,22 @@ private:
     enum class DecodeClass { Current, Prefetch };
     struct InFlight { DecodeClass cls; quint64 navGen; };
 
-    void   requestDecode(const QString& path, DecodeClass cls); // 缓存/在飞去重后提交 worker
-    void   onFrameReady(const QString& path, const QImage& img, int generation,
-                        qint64 mtimeMs, qint64 fileSize, bool fileChanged); // GUI 线程
+    // R1/T2.3:worker→GUI 的解码结果打包(参数爆炸收口)。
+    struct DecodeResult {
+        QImage  image;
+        qint64  mtimeMs  = -1;
+        qint64  fileSize = -1;
+        bool    fileChanged = false;   // 解码期间文件被改写(T4.3 双取)
+        QSize   fullSize;              // 原始全尺寸(读头声明)
+        bool    downscaled = false;    // 帧为降采样
+        QString error;                 // 非空=定性错误消息(如 image too large)
+    };
+
+    void   requestDecode(const QString& path, DecodeClass cls, bool forceFull = false);
+    void   onFrameReady(const QString& path, int generation, const DecodeResult& r); // GUI 线程
     void   onFrameSkipped(const QString& path, quint64 navGen); // GUI 线程:软取消回投(按代匹配)
     void   onStampVerified(const QString& path, bool stale);    // GUI 线程:命中复核回投
-    QImage decode(const QString& path) const;                   // worker 安全
+    DecodeResult decode(const QString& path, bool forceFull) const;   // worker 安全
 
     IImageSourceRegistry*        m_registry = nullptr;
     janus::plugin::IEventBus*    m_bus      = nullptr;
@@ -103,6 +117,10 @@ private:
 
     // R1/T4.3:命中后台复核在飞去重(每路径同时只一个)。仅 GUI 线程。
     QSet<QString>                m_verifyInFlight;
+
+    // R1/T2.3:视口物理像素提示(worker 读,GUI 写)。0=未设(全尺寸)。
+    std::atomic<int>             m_hintW{0};
+    std::atomic<int>             m_hintH{0};
 
     // R1/T1.1:计数器。decode 起止/耗时在 worker 线程更新,其余在 GUI 线程——
     // 统一 atomic,statsForTest 无锁快照。

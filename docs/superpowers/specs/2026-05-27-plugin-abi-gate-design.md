@@ -4,7 +4,7 @@
 
 ## 1. 背景
 
-PRD/架构要求插件接口以 `abi: janus-plugin-1.x` 版本化；`JANUS_PLUGIN_EXPORT` 已导出 `janus_plugin_abi()`，但加载器此前只隐式接受 `manifest_version==1`，未校验 manifest ABI 与二进制 ABI。
+PRD/架构要求插件接口以 `abi: janus-plugin-2.0` 版本化；`JANUS_PLUGIN_EXPORT` 已导出 `janus_plugin_abi()`，但加载器此前只隐式接受 `manifest_version==1`，未校验 manifest ABI 与二进制 ABI。
 
 这会让旧 DLL、错误 DLL 或缺少 ABI 入口的 DLL 进入 `create()` / `initialize()` 路径，放大 ABI 不兼容风险。
 
@@ -12,7 +12,7 @@ PRD/架构要求插件接口以 `abi: janus-plugin-1.x` 版本化；`JANUS_PLUGI
 
 | 决策 | 结论 | 理由 |
 |------|------|------|
-| 当前支持范围 | 只接受 `janus-plugin-1.x` | 与现有 `JANUS_PLUGIN_EXPORT`、sample manifest 保持一致 |
+| 当前支持范围 | 只接受 `janus-plugin-2.0` | 与现有 `JANUS_PLUGIN_EXPORT`、sample manifest 保持一致 |
 | manifest gate | 加载 DLL 前检查 `PluginMetadata.abi` | 低成本快速拒绝明显不兼容插件 |
 | binary gate | DLL load 后、create 前解析 `janus_plugin_abi()` | 避免构造不兼容插件对象 |
 | mismatch 行为 | `PluginState::Error` + 明确 error 文本 | 与现有加载失败路径一致，便于 UI/日志展示 |
@@ -22,10 +22,10 @@ PRD/架构要求插件接口以 `abi: janus-plugin-1.x` 版本化；`JANUS_PLUGI
 
 | 场景 | manifest ABI | binary ABI | 期望 |
 |------|--------------|------------|------|
-| 兼容插件 | `janus-plugin-1.x` | `janus-plugin-1.x` | 初始化成功 |
-| 缺 ABI 入口 | `janus-plugin-1.x` | 无 `janus_plugin_abi` | 拒载，Error |
-| 二进制 ABI 不兼容 | `janus-plugin-1.x` | `janus-plugin-2.x` | 拒载，Error |
-| manifest ABI 不兼容 | 非 `janus-plugin-1.x` | 不加载 DLL | 拒载，Error |
+| 兼容插件 | `janus-plugin-2.0` | `janus-plugin-2.0` | 初始化成功 |
+| 缺 ABI 入口 | `janus-plugin-2.0` | 无 `janus_plugin_abi` | 拒载，Error |
+| 二进制 ABI 不兼容 | `janus-plugin-2.0` | `janus-plugin-2.x` | 拒载，Error |
+| manifest ABI 不兼容 | 非 `janus-plugin-2.0` | 不加载 DLL | 拒载，Error |
 
 ## 4. 后续边界
 

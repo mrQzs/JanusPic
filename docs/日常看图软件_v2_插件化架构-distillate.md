@@ -61,7 +61,7 @@ parts: 1
 - 导出宏 JANUS_PLUGIN_EXPORT 提供 janus_plugin_create/janus_plugin_destroy 两个 extern C 入口
 
 ## 插件元数据规范 (plugin.json)
-- 字段: manifest_version, id, name, version, author, license, abi (兼容版本如 janus-plugin-1.x), category, tier (0-7), load_mode (in-process | sub-process), lazy (布尔), depends_on (插件 ID 数组), third_party (库版本约束), ui_anchors, permissions (沙箱权限声明)
+- 字段: manifest_version, id, name, version, author, license, abi (兼容版本如 janus-plugin-2.0), category, tier (0-7), load_mode (in-process | sub-process), lazy (布尔), depends_on (插件 ID 数组), third_party (库版本约束), ui_anchors, permissions (沙箱权限声明)
 
 ## 插件通信机制
 - CommandRegistry: 插件注册命令到菜单/工具栏/快捷键; 同步、低开销

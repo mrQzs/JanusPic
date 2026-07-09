@@ -88,6 +88,7 @@ protected:
 private slots:
     void onActionOpen();
     void applyDeferredLoadingVisuals();   // R1/T3.1:清屏+加载指示(150ms 到期或首开立即)
+    void updateViewportHint();            // R1/T2.3:喂解码视口物理像素
     void onActionOpenFolder();
     void onActionFullScreen();
     void onActionAbout();

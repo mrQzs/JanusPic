@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "janus/base/Logger.h"
+#include "janus/core/DecodePolicy.h"
 #include "janus/core/Precision.h"
 #include "janus/plugin/EventBus.h"
 
@@ -42,21 +43,42 @@ DocumentSession::~DocumentSession() {
     m_pool.waitForDone();
 }
 
-QImage DocumentSession::decode(const QString& path) const {
-    if (!m_registry) return {};
+DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
+                                                      bool forceFull) const {
+    DecodeResult r;
+    if (!m_registry) return r;
     auto stream = m_registry->open(path);
-    if (!stream) return {};
-    QImage img = stream->readFrame(0);
+    if (!stream) return r;
+
+    // R1/T2.3:读头→决策→按需降采样。hint 空/forceFull → 全尺寸(向后
+    // 兼容+ensure-full 通道);读头无尺寸(个别格式)→ FullSize 直解。
+    const QSize full = stream->size();
+    r.fullSize = full;
+    const QSize hint = forceFull
+        ? QSize{}
+        : QSize{m_hintW.load(std::memory_order_relaxed),
+                m_hintH.load(std::memory_order_relaxed)};
+    const DecodeDecision d = chooseTarget(full, hint);
+    if (d.action == DecodeDecision::Reject) {
+        r.error = QStringLiteral("image too large");
+        return r;
+    }
+    QImage img = (d.action == DecodeDecision::Scaled)
+        ? stream->readFrameScaled(0, d.target)
+        : stream->readFrame(0);
+    r.downscaled = (d.action == DecodeDecision::Scaled) && !img.isNull();
+    if (r.fullSize.isEmpty()) r.fullSize = img.size();
     // 16d 逃生舱(设计 D2):edit/precisionPipeline=false 时全链降 8——
     // 高位深帧在会话出口即钳回现状路径。构造时一次读定(A6 先例:
     // IConfigStore 跨解码线程读不安全),重启生效;m_precisionPipeline
     // 构造后只读,worker 线程访问安全。
     if (!m_precisionPipeline && isDeepColor(img))
         img = img.convertToFormat(QImage::Format_ARGB32);
-    return img;
+    r.image = img;
+    return r;
 }
 
-void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
+void DocumentSession::requestDecode(const QString& path, DecodeClass cls, bool forceFull) {
     if (path.isEmpty()) return;
     // 在飞去重:Prefetch 在飞时 Current 到达沿用共享解码(结果回投走当前
     // 路径分支正常发 opened,实测无双解码);运行中任务无法升优先级,队列
@@ -75,7 +97,7 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
     m_inFlight.insert(path, {cls, navGen});
     const QString p = path;
     const int gen = m_generation.value(path, 0);
-    m_pool.start([this, p, gen, navGen, cls]() {
+    m_pool.start([this, p, gen, navGen, cls, forceFull]() {
         // R1/T3.2 软取消:仅 Current 检查导航代际——开跑时用户已切走则整体
         // 放弃(不白跑解码);in-flight 是 GUI 线程数据,经回投清理。
         if (cls == DecodeClass::Current &&
@@ -91,10 +113,14 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
         // R1/T4.3:stamp 双取——解码前后各取一次,期间文件被改写则结果
         // 整体丢弃(旧字节配新戳会让后台复核误判新鲜,Codex 设计门中级项)。
         const FileStamp before = statStamp(p);
-        QImage img = decode(p);
+        DecodeResult r = decode(p, forceFull);
         const FileStamp after = statStamp(p);
-        const bool changedMidDecode = !img.isNull() && !(before == after);
-        if (changedMidDecode) img = QImage();
+        if (!r.image.isNull() && !(before == after)) {
+            r.image = QImage();
+            r.fileChanged = true;
+        }
+        r.mtimeMs = after.mtimeMs;
+        r.fileSize = after.size;
         const qint64 ms = timer.elapsed();
         m_stats.decodeFinished.fetch_add(1, std::memory_order_relaxed);
         m_stats.decodeMsLast.store(ms, std::memory_order_relaxed);
@@ -103,10 +129,7 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
         while (ms > prevMax &&
                !m_stats.decodeMsMax.compare_exchange_weak(prevMax, ms, std::memory_order_relaxed)) {}
         QMetaObject::invokeMethod(
-            this,
-            [this, p, img, gen, after, changedMidDecode]() {
-                onFrameReady(p, img, gen, after.mtimeMs, after.size, changedMidDecode);
-            },
+            this, [this, p, gen, r]() { onFrameReady(p, gen, r); },
             Qt::QueuedConnection);
     }, cls == DecodeClass::Current ? 1 : 0);   // Current 插队(QThreadPool priority)
 }
@@ -134,8 +157,9 @@ void DocumentSession::onFrameSkipped(const QString& path, quint64 navGen) {
         requestDecode(path, DecodeClass::Current);
 }
 
-void DocumentSession::onFrameReady(const QString& path, const QImage& img, int generation,
-                                   qint64 mtimeMs, qint64 fileSize, bool fileChanged) {
+void DocumentSession::onFrameReady(const QString& path, int generation,
+                                   const DecodeResult& r) {
+    const QImage& img = r.image;
     // 文件在解码期间被 invalidate（重写）：本结果是旧字节解出的陈旧帧，
     // 整体丢弃，且不得清掉新一代飞行标记。
     if (generation != m_generation.value(path, 0)) {
@@ -144,8 +168,8 @@ void DocumentSession::onFrameReady(const QString& path, const QImage& img, int g
     }
     m_inFlight.remove(path);
     if (!img.isNull()) {
-        m_cache.put(path, FrameEntry{img, mtimeMs, fileSize, {}, false});
-    } else if (!fileChanged) {
+        m_cache.put(path, FrameEntry{img, r.mtimeMs, r.fileSize, r.fullSize, r.downscaled});
+    } else if (!r.fileChanged) {
         // R1/T4.1:失败登记(预读失败同样登记——翻到坏图时同步报错不重解)。
         // 复核(低):登记时机会性清过期项 + 容量上限 256——扫大量唯一坏
         // 文件不无界驻留;满则不插(退化为重解,由 TTL 自然腾位)。
@@ -160,13 +184,15 @@ void DocumentSession::onFrameReady(const QString& path, const QImage& img, int g
     if (path != m_currentPath) return;   // 预读 / 陈旧结果：静默
 
     if (img.isNull()) {
-        if (m_logger) m_logger->warn(kLogCat, QStringLiteral("decode failed: %1").arg(path));
+        const QString message = !r.error.isEmpty() ? r.error
+                              : r.fileChanged      ? QStringLiteral("file changed during decode")
+                                                   : QStringLiteral("decode failed");
+        if (m_logger)
+            m_logger->warn(kLogCat, QStringLiteral("decode failed: %1 (%2)").arg(path, message));
         if (m_bus)
             m_bus->publish(topics::kDocumentError,
                            {{QStringLiteral("path"), path},
-                            {QStringLiteral("message"),
-                             fileChanged ? QStringLiteral("file changed during decode")
-                                         : QStringLiteral("decode failed")}});
+                            {QStringLiteral("message"), message}});
         return;
     }
     m_currentImage = img;
@@ -253,6 +279,26 @@ void DocumentSession::setDecodeThreads(int n) {
 
 void DocumentSession::setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) {
     m_cache.setBudget(maxBytes, maxEntryBytes);
+}
+
+// --- R1/T2.3 ---
+void DocumentSession::setViewportHint(const QSize& physicalPx) {
+    m_hintW.store(qMax(0, physicalPx.width()), std::memory_order_relaxed);
+    m_hintH.store(qMax(0, physicalPx.height()), std::memory_order_relaxed);
+}
+
+bool DocumentSession::currentIsDownscaled() const {
+    if (m_currentPath.isEmpty() || m_currentImage.isNull()) return false;
+    return m_cache.entry(m_currentPath).downscaled;
+}
+
+void DocumentSession::requestFullResolution() {
+    if (m_currentPath.isEmpty() || !currentIsDownscaled()) return;
+    // 全尺寸重解走既有 Current 通道(优先级/软取消/stamp 双取全部复用);
+    // 完成经 opened 替换帧并覆盖缓存(此后命中直接复用,内存交 LRU)。
+    // 需先移除缓存条目:requestDecode 的 cache.contains 去重会拦住重解。
+    m_cache.remove(m_currentPath);
+    requestDecode(m_currentPath, DecodeClass::Current, /*forceFull=*/true);
 }
 
 void DocumentSession::close() {

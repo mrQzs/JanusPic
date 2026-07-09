@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "JanusPic",
   "license": "Apache-2.0",
-  "abi": "janus-plugin-1.x",
+  "abi": "janus-plugin-2.0",
   "category": "experience",
   "tier": 1,
   "load_mode": "in-process",

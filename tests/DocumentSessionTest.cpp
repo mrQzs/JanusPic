@@ -97,7 +97,96 @@ private slots:
     void failCachePrunesExpiredOnInsert();         // R1/T4.1 复核:机会性 GC
     void dropsFrameWhenFileChangesMidDecode();     // R1/T4.3:stamp 双取
     void cachedHitRevalidatesStampInBackground();  // R1/T4.3:命中后台复核
+    void viewportHintDownscalesLargeFrame();       // R1/T2.3:降采样接线
+    void rejectsOverHardMaxWithMessage();          // R1/T2.3:巨图拒绝
+    void requestFullResolutionRestores();          // R1/T2.3:全尺寸通道
 };
+
+// R1/T2.3:喂视口提示后,大图按 ≥2× 视口逐级 /2 解码;帧缓存条目携带
+// downscaled/fullSize;不喂 hint 行为向后兼容(全尺寸)。
+void DocumentSessionTest::viewportHintDownscalesLargeFrame() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString big = dir.absoluteFilePath(QStringLiteral("big.png"));
+    {
+        QImage img(1600, 1200, QImage::Format_RGB32);
+        img.fill(Qt::darkYellow);
+        QVERIFY(img.save(big, "PNG"));
+    }
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocHint"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+
+    // 未喂 hint:全尺寸(向后兼容)
+    QVERIFY(doc->open(big));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().size(), QSize(1600, 1200));
+    QVERIFY(!doc->currentIsDownscaled());
+
+    // 喂 200×150:1600×1200 → /2 →800×600(两维仍 >2×)→ /2 →400×300(贴合)
+    doc->setViewportHint(QSize(200, 150));
+    doc->invalidate(big);
+    doc->close();
+    QVERIFY(doc->open(big));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentImage().size(), QSize(400, 300));
+    QVERIFY(doc->currentIsDownscaled());
+}
+
+// R1/T2.3:读头声明尺寸超硬上限 → 不解码,错误消息定性「image too large」。
+void DocumentSessionTest::rejectsOverHardMaxWithMessage() {
+    class HugeStubStream : public core::IImageStream {
+    public:
+        QSize  size() const noexcept override { return {100000, 100000}; }   // 1e10 px
+        QImage readFrame(int) override { qFatal("超限图不得进入解码"); return {}; }
+    };
+    class HugeStubRegistry : public core::IImageSourceRegistry {
+    public:
+        void registerSource(std::shared_ptr<core::IImageSource>) override {}
+        std::unique_ptr<core::IImageStream> open(const QString&) override {
+            return std::make_unique<HugeStubStream>();
+        }
+        QStringList supportedExtensions() const override { return {}; }
+        QStringList sourceNames() const override { return {}; }
+    };
+    HugeStubRegistry reg;
+    janus::plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QString message;
+    bus.subscribe(QStringLiteral("document.error"), [&](const QVariantMap& p) {
+        message = p.value(QStringLiteral("message")).toString();
+    });
+    QVERIFY(s.open(QStringLiteral("stub://huge")));
+    QTRY_COMPARE_WITH_TIMEOUT(message, QStringLiteral("image too large"), 5000);
+    QVERIFY(s.currentImage().isNull());
+}
+
+// R1/T2.3:requestFullResolution——降采样帧经 Current 通道全尺寸重解,
+// opened 替换且缓存覆盖(downscaled 归 false)。
+void DocumentSessionTest::requestFullResolutionRestores() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString big = dir.absoluteFilePath(QStringLiteral("full.png"));
+    {
+        QImage img(1600, 1200, QImage::Format_RGB32);
+        img.fill(Qt::darkMagenta);
+        QVERIFY(img.save(big, "PNG"));
+    }
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DocFullRes"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+
+    doc->setViewportHint(QSize(200, 150));
+    QVERIFY(doc->open(big));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QVERIFY(doc->currentIsDownscaled());
+
+    doc->requestFullResolution();
+    QTRY_VERIFY_WITH_TIMEOUT(doc->currentImage().size() == QSize(1600, 1200), 5000);
+    QVERIFY(!doc->currentIsDownscaled());   // 缓存覆盖为全尺寸条目
+}
 
 // R1/T4.3:解码期间文件被改写——解码前后 stamp(mtime/size)不一致时
 // 结果整体丢弃(旧字节配新戳会让后台复核误判新鲜),发「文件已变化」

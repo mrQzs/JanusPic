@@ -19,6 +19,20 @@ public:
     virtual QSize   size() const noexcept   = 0;
     virtual int     frameCount() const noexcept { return 1; }
     virtual QImage  readFrame(int index = 0) = 0;
+
+    // R1/T2.3(接口版本 2,ABI:janus-plugin-2.0):按目标尺寸解码——默认
+    // 实现「全解后缩」保证所有实现语义可用;源可覆写为原生降采样(Qt 源经
+    // setScaledSize 直达 libjpeg DCT 1/8..1/2)。target 空/不小于原图时等价
+    // readFrame。**尾插虚函数对旧头编译的外部源插件不二进制兼容**——由
+    // 插件 ABI 字符串 bump 拒载防护(设计 R1 §6.2;备选 IScaledImageStream
+    // + dynamic_cast 记录在案)。
+    virtual QImage  readFrameScaled(int index, const QSize& targetSize) {
+        QImage full = readFrame(index);
+        if (full.isNull() || targetSize.isEmpty() ||
+            (full.width() <= targetSize.width() && full.height() <= targetSize.height()))
+            return full;
+        return full.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
 };
 
 class JANUS_CORE_API IImageSource {

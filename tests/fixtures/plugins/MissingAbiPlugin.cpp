@@ -14,7 +14,7 @@ public:
         m.id = QStringLiteral("com.janus.test-missing-abi");
         m.name = QStringLiteral("Missing ABI Test Plugin");
         m.version = QStringLiteral("1.0.0");
-        m.abi = QStringLiteral("janus-plugin-1.x");
+        m.abi = QStringLiteral("janus-plugin-2.0");
         m.load_mode = QStringLiteral("in-process");
         return m;
     }
