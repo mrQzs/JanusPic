@@ -16,7 +16,20 @@
 > 不禁放大,靠调用方自觉掩盖——T6.2 顺手对齐 + 两回归用例);②float
 > 归一统计**仅颜色通道**,alpha 不参与 min/max(synthetic alpha=1 会把
 > HDR 值域 min 拉偏),alpha 单独 [0,1] clamp 映射,输出格式按通道/透明
-> 支持分流。二审确认其余修订闭合、分片与并行判断成立。
+> 支持分流。二审确认其余修订闭合、分片与并行判断成立。**三审过门。**
+>
+> **实施终态(2026-07-10,5 片全绿)**:各片实现门修正——T6.1(中2)
+> 弃 thread_local 改调用级 ComCallGuard(DLL TLS 析构 loader lock 禁忌
+> /借用 STA late release),工厂即建即弃(v3.1 的 thread_local 工厂
+> 方案随之废弃);T6.2(中2低1)EXIF 90/270 源 bounded 需转回原始轴向
+> 喂 setScaledSize(autoTransform 在 read 末尾)、64bppPRGBAHalf 补
+> float 白名单、BC1 linearSize 头字段;T6.3(中1低1)HeifImageSource
+> open 阶段即拒超限(否则超限 HEIF 被流吃住不回退,WIC ftyp 护栏不可
+> 达)、无 WIC 环境加载期依赖记已知限制;T6.4(高1)TIFFTileSize 按
+> tag 声明计算,巨型 tile 声明可绕像素护栏触发 GB 级分配——四遍历器
+> 统一块级上限 512MB(RowsPerStrip 巨值 libtiff 自身钳到 height,实测
+> 无害;deep 分支同型同修);T6.5 验证三重:DLL 删净重建回位/dumpbin
+> 零依赖/166 全绿。
 
 ## 1. 背景与目标
 

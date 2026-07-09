@@ -128,6 +128,19 @@ private slots:
         QVERIFY(qAbs(gray(got, 31, 31) - 255) <= 1);
     }
 
+    // T6.4 Codex 复核(高)回归:畸形 tag 声明巨大 TileWidth/TileLength
+    // (65536×65536,TIFFTileSize 报 17GB)——tile 声明不受图尺寸 clamp
+    // (RowsPerStrip 巨值会被 libtiff 钳到 height,实测正常解出,strip
+    // 形态有内建防线),块级上限须在分配前拒绝,不 bad_alloc 不 OOM
+    // (fixture 由合法 tiled 样张手改 tag 322/323 而来)。
+    void hugeTileTagRejectedBeforeAllocation() {
+        auto stream = m_ctx->imageSources()->open(fixturePath(
+            QStringLiteral("f32_gray_hugetile.tif")));
+        QVERIFY2(stream != nullptr, "读头(仅维度)应可开");
+        QVERIFY2(stream->readFrame(0).isNull(),
+                 "巨型 tile 声明须分配前拒绝(空帧错误态,而非 OOM)");
+    }
+
     // planar(白名单外):回退降 8 路径对 32F 同样无能——行为与现状一致
     // (open 读头成功、readFrame 空帧走错误态),不崩、不劣化。
     void planarFallsBackWithoutRegression() {

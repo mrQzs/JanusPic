@@ -226,7 +226,19 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
 
 ## 9. 后续大任务(P2,占位,实施前各出设计片)
 
-- **T6 WicImageSource + OpenCV 退 core**:COM thread_local RAII / 读头→Scaler→PBGRA 单拷贝 / 替换 priority −10 兜底 / PicTest 格式矩阵回归 / cmake 解耦(预估 4 片)。
+- ✅ **T6 WicImageSource + OpenCV 退 core**(已完成,2026-07-10,5 片):
+  设计片 `docs/design/T6-wic-image-source.md`(三审过门,一审 4 条+二审
+  2 条全采纳);实施 e5bef35..(T6.1 COM 调用级 ComCallGuard RAII(复核
+  修正弃 thread_local:DLL TLS 析构 loader lock/借用 STA late release)、
+  T6.2 解码核心(三分支格式映射:float 归一/16bpc 直通/straight BGRA;
+  readFrameScaled 三分支契约并收口 QtImageSource 旧 override+EXIF 轴向
+  修正)、T6.3 注册接线(E2E 回退链+400MP 声明头分配前拒绝+HEIF open
+  阶段拒超限)、T6.4 TiffImageSource 32F float 直读(设计门一审高级项
+  承接:TIFF 到不了兜底,专用源内两遍 strip/tile 归一,E2E 直通此前
+  任何时代不可达;复核补块级缓冲上限防畸形 tile 声明 OOM)、T6.5
+  OpenCV 退 core(删死代码 −614 行,DLL 拷贝消费方自取,15 处 PATH
+  注入收敛,dumpbin 零 opencv 依赖)。原「PBGRA 单拷贝」按缓存真值
+  语义定案为 straight BGRA(设计 §2.3)。
 - **T7 ICC→sRGB 入 worker**:QColorSpace 转换点与编辑链色彩语义交互,需独立设计。
 - **T8 多页 TIFF 翻页 UI**:页语义进会话(缓存 key 带页号)+ 翻页命令。
 - **T9 目录扫描后台化 + 排序键预取**:DirectoryNavigator 线程边界改造,涉 UI 同步语义。

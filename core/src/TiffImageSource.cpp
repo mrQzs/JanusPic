@@ -71,6 +71,18 @@ bool fitsQImageDimensions(uint32_t width, uint32_t height) {
            height <= uint32_t(std::numeric_limits<int>::max());
 }
 
+// T6.4 Codex 复核(高):TIFFStripSize/TIFFTileSize 按 tag 声明计算,
+// 畸形档声明巨大 ROWSPERSTRIP/TILEWIDTH/TILELENGTH 可在像素护栏外触发
+// GB 级块缓冲分配(bad_alloc/OOM)。分配前统一块级上限(512MB,与
+// readAll 口径一致);合法巨幅「单 strip 整图」档被拒走回退,记已知
+// 限制(真实 deep/float TIFF 均合理 strip/tile 化)。deep 分支同型
+// 同修(16b 片以来即有,32F 直读让原空帧档新进该路径后被审出)。
+constexpr tmsize_t kMaxTiffBlockBytes = 512LL * 1024 * 1024;
+
+bool blockSizeOk(tmsize_t blockSize) {
+    return blockSize > 0 && blockSize <= kMaxTiffBlockBytes;
+}
+
 // ---- 16b:16-bit 直读路径(设计 D6)----
 // 六维组合命中(Photometric RGB/MinIsBlack × bits=16 × SampleFormat UINT/缺省
 // × spp 1/3/4 × PlanarConfig contig × strip/tile)出 RGBA64/Grayscale16;
@@ -143,7 +155,7 @@ bool readDeepStrips(TIFF* tiff, const DeepLayout& layout, QImage& img) {
     TIFFGetFieldDefaulted(tiff, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
     if (rowsPerStrip == 0) return false;
     const tmsize_t stripSize = TIFFStripSize(tiff);
-    if (stripSize <= 0) return false;
+    if (!blockSizeOk(stripSize)) return false;
     std::vector<uint8_t> buf(static_cast<size_t>(stripSize));
     const size_t rowBytes = size_t(layout.width) * layout.spp * 2;
     const uint32_t stripCount = TIFFNumberOfStrips(tiff);
@@ -168,7 +180,7 @@ bool readDeepTiles(TIFF* tiff, const DeepLayout& layout, QImage& img) {
     TIFFGetField(tiff, TIFFTAG_TILELENGTH, &tileLength);
     if (tileWidth == 0 || tileLength == 0) return false;
     const tmsize_t tileSize = TIFFTileSize(tiff);
-    if (tileSize <= 0) return false;
+    if (!blockSizeOk(tileSize)) return false;
     const size_t tileRowBytes = size_t(tileWidth) * layout.spp * 2;
     // 畸形 tag 防御(与 strip 分支坏档判定对等):声称的 tile 几何若大于实际
     // tile 缓冲,copyDeepRow 会按 tileRowBytes 行距越界读——判坏档回退。
@@ -269,7 +281,7 @@ bool forEachFloatRowStrips(TIFF* tiff, const FloatLayout& layout, RowFn fn) {
     TIFFGetFieldDefaulted(tiff, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
     if (rowsPerStrip == 0) return false;
     const tmsize_t stripSize = TIFFStripSize(tiff);
-    if (stripSize <= 0) return false;
+    if (!blockSizeOk(stripSize)) return false;
     std::vector<uint8_t> buf(static_cast<size_t>(stripSize));
     const size_t rowBytes = size_t(layout.width) * layout.spp * 4;
     const uint32_t stripCount = TIFFNumberOfStrips(tiff);
@@ -295,7 +307,7 @@ bool forEachFloatRowTiles(TIFF* tiff, const FloatLayout& layout, RowFn fn) {
     TIFFGetField(tiff, TIFFTAG_TILELENGTH, &tileLength);
     if (tileWidth == 0 || tileLength == 0) return false;
     const tmsize_t tileSize = TIFFTileSize(tiff);
-    if (tileSize <= 0) return false;
+    if (!blockSizeOk(tileSize)) return false;
     const size_t tileRowBytes = size_t(tileWidth) * layout.spp * 4;
     // 畸形 tag 防御(与 deep 分支对等):除法比较防乘法回绕。
     if (static_cast<size_t>(tileSize) / tileLength < tileRowBytes) return false;
