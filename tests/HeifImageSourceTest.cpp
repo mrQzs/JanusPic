@@ -42,6 +42,18 @@ private slots:
                  "16-bit 无压缩样张缺失");
     }
 
+    // R1/T4.2:像素上限纯函数边界——decodePrimary 在 heif_decode_image 之前
+    // 用容器声明尺寸调用它,超限拒绝(与 TIFF kMaxDeepPixels 同口径 128MP)。
+    // 无超限样张(构造巨幅合法 HEIC 需编码器),纯函数直测边界,生产路径
+    // 调用点由代码审查+集成信任(项目先例:SVG svgChooseRasterSize)。
+    void pixelLimitBoundary() {
+        QVERIFY(core::heifWithinPixelLimit(11585, 11585));    // 134,212,225 ≤ 128MP 上限
+        QVERIFY(!core::heifWithinPixelLimit(11586, 11586));   // 134,235,396 > 上限
+        QVERIFY(!core::heifWithinPixelLimit(0, 100));
+        QVERIFY(!core::heifWithinPixelLimit(100, -1));
+        QVERIFY(!core::heifWithinPixelLimit(1u << 30, 1u << 30));   // 溢出防线
+    }
+
     void canHandleByExtensionAndMagic() {
         core::HeifImageSource src;
         // 扩展名分流(magic 为空也认)

@@ -69,6 +69,12 @@ bool hasHeifMagic(const QByteArray& magic) {
 // 扩到满量程(v*65535/maxIn,10/12bit HDR HEIC 无样张,扩位语义留人工
 // ——先例 RAW A6);bpp==16(无压缩 HEIF)已满量程,恒等映射直拷。
 QImage decodePrimary(heif_image_handle* handle) {
+    // R1/T4.2:大分配点(heif_decode_image)之前按容器声明尺寸拦超限——
+    // 纯函数边界由 tHeifImageSource::pixelLimitBoundary 钉死。
+    if (!heifWithinPixelLimit(heif_image_handle_get_width(handle),
+                              heif_image_handle_get_height(handle)))
+        return {};
+
     const int  bpp      = heif_image_handle_get_luma_bits_per_pixel(handle);
     const bool deep     = bpp > 8;
     const bool hasAlpha = heif_image_handle_has_alpha_channel(handle) != 0;

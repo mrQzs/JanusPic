@@ -96,6 +96,8 @@ private slots:
     void keepsChannelOrderForFloatColorTiff();
     void clampsNonFiniteFloatTiff();
     void decodesGrayAlphaTiff();
+    void inputBytesLimitRejectsHugeFile();     // R1/T4.2:readAll 前字节上限
+    void envPixelLimitRejectsOversizedDecode(); // R1/T4.2:官方像素上限实测(置于最后:改进程 env)
 };
 
 void OpenCvImageSourceTest::registersOpenCvSource() {
@@ -104,10 +106,12 @@ void OpenCvImageSourceTest::registersOpenCvSource() {
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
 
+    // R1/T4.2 门禁执行:OPENCV_IO_MAX_IMAGE_PIXELS 实测不生效(见下方
+    // 事实哨兵)→ imdecode 无分配前保护 → 兜底源不注册(设计门二轮裁定,
+    // 根治在 T6 WIC)。本断言钉「不注册」不回潜;类本身保留编译可直构。
     const QStringList names = ctx.imageSources()->sourceNames();
     QVERIFY(names.contains(QStringLiteral("QtImageSource")));
-    QVERIFY(names.contains(QStringLiteral("OpenCvImageSource")));
-    QVERIFY(ctx.imageSources()->supportedExtensions().contains(QStringLiteral("jpg")));
+    QVERIFY(!names.contains(QStringLiteral("OpenCvImageSource")));
 #else
     QSKIP("Debug 配置无 OpenCV(janus::opencv 门控),注册点被 #if 掉");
 #endif
@@ -132,6 +136,8 @@ void OpenCvImageSourceTest::decodesPngAndJpeg() {
     QCOMPARE(jpgStream->size(), QSize(96, 64));
 }
 
+// R1/T4.2 语义更新:OpenCV 兜底禁用注册后,错后缀图由 QtImageSource 魔数
+// 嗅探接住(canHandle 增补)——用户可见行为不变(仍打得开),承担者迁移。
 void OpenCvImageSourceTest::decodesByMagicWhenExtensionIsUnknown() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     QDir dir(tmp.path());
@@ -303,6 +309,44 @@ void OpenCvImageSourceTest::decodesGrayAlphaTiff() {
     QCOMPARE(px.red(),   96);
     QCOMPARE(px.green(), 96);
     QCOMPARE(px.blue(),  96);
+#else
+    QSKIP("Debug 配置无 OpenCV(janus::opencv 门控)");
+#endif
+}
+
+// R1/T4.2:输入字节上限在 readAll 之前拦截——像素上限管不住编码文件本身
+// 过大(readAll 即分配文件级内存)。ForTest 缩到 1KB 直测拒绝路径。
+void OpenCvImageSourceTest::inputBytesLimitRejectsHugeFile() {
+#if JANUS_HAS_OPENCV
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString path = makeImage(QDir(tmp.path()), QStringLiteral("in.png"), "PNG");
+    const qint64 size = QFileInfo(path).size();
+    QVERIFY(size > 1);
+
+    core::OpenCvImageSource src;
+    core::OpenCvImageSource::setMaxInputBytesForTest(size - 1);   // 阈值自适应,恰好超限
+    QVERIFY2(!src.open(path), "超过输入字节上限应拒绝(readAll 前)");
+    core::OpenCvImageSource::setMaxInputBytesForTest(512LL * 1024 * 1024);
+    QVERIFY(src.open(path) != nullptr);
+#else
+    QSKIP("Debug 配置无 OpenCV(janus::opencv 门控)");
+#endif
+}
+
+// R1/T4.2 事实哨兵:本 OpenCV 4.12 构建不尊重 OPENCV_IO_MAX_IMAGE_PIXELS
+//(qputenv 与进程启动前置 env 双路实测均不拦截)——这正是兜底源被禁用
+// 注册的依据。**本用例若变红 = 构建/升级后开始拦截**,届时可评估恢复
+// CoreContext 注册(见 CoreContext.cpp 门禁注释)。置于最后:改进程 env。
+void OpenCvImageSourceTest::envPixelLimitRejectsOversizedDecode() {
+#if JANUS_HAS_OPENCV
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString path = makeImage(QDir(tmp.path()), QStringLiteral("px.png"), "PNG");   // 96×64=6144px
+    qputenv("OPENCV_IO_MAX_IMAGE_PIXELS", "1000");   // 上限 1000px < 6144px
+    core::OpenCvImageSource src;
+    const bool stillDecodes = (src.open(path) != nullptr);
+    qunsetenv("OPENCV_IO_MAX_IMAGE_PIXELS");
+    QVERIFY2(stillDecodes,
+             "变量开始生效了:像素上限机制可用,可评估恢复兜底源注册(撤销门禁)");
 #else
     QSKIP("Debug 配置无 OpenCV(janus::opencv 门控)");
 #endif

@@ -11,6 +11,10 @@ public:
     QStringList supportedExtensions() const override;
     int         priority() const override { return -10; }
     QString     name() const override { return QStringLiteral("OpenCvImageSource"); }
+
+    // R1/T4.2:输入字节上限(默认 512MB,readAll 之前拦截)——像素上限
+    // (OPENCV_IO_MAX_IMAGE_PIXELS,注册点设置)管不住编码文件本身过大。
+    static void setMaxInputBytesForTest(qint64 bytes);
 };
 
 }  // namespace janus::core

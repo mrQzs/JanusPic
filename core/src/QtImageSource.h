@@ -15,6 +15,10 @@ public:
     QStringList supportedExtensions() const override;
     int         priority() const override { return 0; }
     QString     name() const override { return QStringLiteral("QtImageSource"); }
+
+    // R1/T4.2:显式分配上限(MB,默认 512)——不再依赖 Qt 默认 allocation
+    // limit 的版本可变值;超限 read() 失败→open 返回 nullptr 走回退语义。
+    static void setAllocationLimitMbForTest(int mb);
 };
 
 }  // namespace janus::core

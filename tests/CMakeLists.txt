@@ -126,6 +126,14 @@ add_executable(tCrashHandler CrashHandlerTest.cpp)
 target_link_libraries(tCrashHandler PRIVATE janus::janus-base Qt6::Test)
 add_test(NAME CrashHandler COMMAND tCrashHandler)
 
+# R1/T4.2:Qt 源显式分配上限(直编源,先例 tOpenCvImageSource)。
+add_executable(tQtImageSource QtImageSourceTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/QtImageSource.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/QtImageSource.h)
+target_include_directories(tQtImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tQtImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+add_test(NAME QtImageSource COMMAND tQtImageSource)
+
 add_executable(tFrameCache FrameCacheTest.cpp)
 target_link_libraries(tFrameCache PRIVATE janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME FrameCache COMMAND tFrameCache)

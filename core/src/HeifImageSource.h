@@ -11,6 +11,15 @@ namespace janus::core {
 //   容器(A1 16-bit 管线),8bit 源走 ARGB32/RGBA 现状路径。
 // - Windows 中文路径:经 QFile 读入内存后 heif_context_read_from_memory
 //   解析(libheif 的 from_file 走 ANSI fopen,非 UTF-8 安全)。
+// R1/T4.2:像素上限纯函数——decodePrimary 在 heif_decode_image(大分配点)
+// 之前以容器声明尺寸调用;与 TIFF kMaxDeepPixels 同口径(128MP≈1GiB@RGBA64)。
+// 手工构造巨幅头的 HEIC 此前可绕过 Qt 分配限直达 libheif 大分配。
+inline constexpr qint64 kMaxHeifPixels = 134'217'728;
+inline constexpr bool heifWithinPixelLimit(qint64 w, qint64 h) {
+    return w > 0 && h > 0 && w <= 1'000'000 && h <= 1'000'000 &&
+           w * h <= kMaxHeifPixels;
+}
+
 class HeifImageSource final : public IImageSource {
 public:
     bool        canHandle(const QByteArray& magic, const QString& filePath) const override;

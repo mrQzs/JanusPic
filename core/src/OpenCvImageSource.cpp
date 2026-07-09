@@ -11,6 +11,7 @@
 #include <QImage>
 #include <QFile>
 
+#include <atomic>
 #include <limits>
 
 namespace janus::core {
@@ -163,9 +164,20 @@ bool OpenCvImageSource::canHandle(const QByteArray& magic, const QString& filePa
     });
 }
 
+namespace {
+// R1/T4.2:输入字节上限存储。atomic:解码在 worker,ForTest 在主线程。
+std::atomic<qint64> s_maxInputBytes{512LL * 1024 * 1024};
+}  // namespace
+
+void OpenCvImageSource::setMaxInputBytesForTest(qint64 bytes) {
+    s_maxInputBytes.store(bytes, std::memory_order_relaxed);
+}
+
 std::unique_ptr<IImageStream> OpenCvImageSource::open(const QString& filePath) {
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly)) return nullptr;
+    if (file.size() > s_maxInputBytes.load(std::memory_order_relaxed))
+        return nullptr;   // R1/T4.2:readAll 前拦截,防文件级大分配
     const QByteArray bytes = file.readAll();
     if (bytes.isEmpty()) return nullptr;
     if (bytes.size() > std::numeric_limits<int>::max()) return nullptr;
