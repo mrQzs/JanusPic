@@ -77,10 +77,14 @@ decode 在 `QThreadPool` worker 线程跑,COM 状态不保证。方案:
   同样配对)/ `RPC_E_CHANGED_MODE`(线程已是 STA——例如 GUI 主线程
   QApplication 已 `OleInitialize`)——**不记账、不 CoUninit,直接可用**:
   COM 已在该线程可用,WIC 工厂对象线程安全,STA 下调用合法。
-- 工厂:进程单例 `ComPtr<IWICImagingFactory>`(`CLSID_WICImagingFactory`,
+- 工厂:**thread_local** `ComPtr<IWICImagingFactory>`(`CLSID_WICImagingFactory`,
   基础版即可——Factory2 只是加 D2D 用的 CreateImageEncoder,无需求;基础
-  CLSID 兼容面最大),`std::call_once` 建立,WIC 工厂官方文档背书线程安全。
-  进程退出不显式释放(系统组件,进程级单例惯例)。
+  CLSID 兼容面最大)。T6.1 实现修订(v3.1):弃「进程单例+call_once」——
+  QThreadPool 线程空闲过期退出(expiryTimeout 默认 30s)会触发 thread_local
+  析构 CoUninitialize,最后一个 MTA 线程退出即拆公寓,**跨公寓复用旧工厂
+  指针是理论 UB**;thread_local 工厂 + 守卫先构造(逆序析构 ⇒ Release 先
+  于 CoUninitialize)每线程自洽,解码线程 ≤16,每线程一次 CoCreateInstance
+  开销可忽略。
 - 所有 `IWIC*` 指针一律 `Microsoft::WRL::ComPtr`,HRESULT 全检。
 
 **备选淘汰**:

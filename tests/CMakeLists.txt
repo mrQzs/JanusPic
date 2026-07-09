@@ -185,6 +185,16 @@ if(JANUS_HAS_LIBRAW)
     add_test(NAME RawImageSource COMMAND tRawImageSource)
 endif()
 
+# R1/T6.1:WicRuntime COM 基建(编入私有源直接调用,不经 DLL 导出;
+# WIC 为系统组件,双配置无门控)。
+add_executable(tWicRuntime WicRuntimeTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/WicRuntime.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/WicRuntime.h)
+target_include_directories(tWicRuntime PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tWicRuntime PRIVATE
+    janus::janus-core janus::janus-base Qt6::Test windowscodecs ole32)
+add_test(NAME WicRuntime COMMAND tWicRuntime)
+
 if(JANUS_HAS_OPENCV)
     # 编入 OpenCvImageSource.cpp(私有类,DLL 不导出):高位深 matToImage 用例
     # 需直接实例化该源(绕开 registry 里其他源对 TIFF 的抢先),样张经 cv::imwrite
@@ -1479,6 +1489,9 @@ if(JANUS_HAS_LIBRAW)
     set_tests_properties(RawImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
+
+set_tests_properties(WicRuntime PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 if(JANUS_HAS_OPENCV AND TEST OpenCvImageSource)   # 单配置 Debug 下未注册
     set_tests_properties(OpenCvImageSource PROPERTIES

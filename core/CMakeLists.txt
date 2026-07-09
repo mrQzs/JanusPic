@@ -33,6 +33,8 @@ set(_sources
     src/QtImageSource.h
     src/SvgImageSource.cpp
     src/SvgImageSource.h
+    src/WicRuntime.cpp
+    src/WicRuntime.h
     src/QuickSaver.cpp
     src/RecentFiles.cpp
     src/SafeSaver.cpp
@@ -78,6 +80,10 @@ target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
 
 # F12/P37:SVG 矢量图预览。Qt6::Svg 为顶层必需组件(UI 已用),常驻无需门控。
 target_link_libraries(janus-core PRIVATE Qt6::Svg)
+
+# R1/T6:WIC 兜底源基建。Windows 系统组件(Win7+ 恒有),零部署增量、
+# 双配置可用,不设 JANUS_HAS_* 门控(设计 T6 §3)。
+target_link_libraries(janus-core PRIVATE windowscodecs ole32)
 
 # svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。
 # 得到则启用 svgz,否则优雅降级为仅 svg。
