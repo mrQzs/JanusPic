@@ -47,6 +47,15 @@ void DocumentSession::requestDecode(const QString& path, DecodeClass cls) {
     // 路径分支正常发 opened,实测无双解码);运行中任务无法升优先级,队列
     // 短(≤reach+1)可接受——设计 R1 §4 取舍。
     if (m_cache.contains(path) || m_inFlight.contains(path)) return;
+    // R1/T4.1 复核(中):预读同样尊重负缓存——好/坏混排目录中邻居预读
+    // 不反复重走已知坏文件的解码链(静默跳过,不发事件;Current 类由
+    // open() 负责同步发 error,不会走到这里)。
+    if (cls == DecodeClass::Prefetch) {
+        if (const auto it = m_failCache.constFind(path);
+            it != m_failCache.constEnd() && !it->ttl.hasExpired() &&
+            it->gen == m_generation.value(path, 0))
+            return;
+    }
     const quint64 navGen = m_navGeneration.load(std::memory_order_relaxed);
     m_inFlight.insert(path, {cls, navGen});
     const QString p = path;
@@ -101,7 +110,12 @@ void DocumentSession::onFrameReady(const QString& path, const QImage& img, int g
         m_cache.put(path, img);
     } else {
         // R1/T4.1:失败登记(预读失败同样登记——翻到坏图时同步报错不重解)。
-        m_failCache.insert(path, {generation, QDeadlineTimer(m_failTtlMs)});
+        // 复核(低):登记时机会性清过期项 + 容量上限 256——扫大量唯一坏
+        // 文件不无界驻留;满则不插(退化为重解,由 TTL 自然腾位)。
+        for (auto it = m_failCache.begin(); it != m_failCache.end();)
+            it = it->ttl.hasExpired() ? m_failCache.erase(it) : std::next(it);
+        if (m_failCache.size() < 256)
+            m_failCache.insert(path, {generation, QDeadlineTimer(m_failTtlMs)});
     }
 
     if (path != m_currentPath) return;   // 预读 / 陈旧结果：静默

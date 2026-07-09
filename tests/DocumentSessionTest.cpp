@@ -93,7 +93,41 @@ private slots:
     void skipInFlightThenReopenRecovers();         // R1/T3.2:skip 补提竞态钉
     void staleSkipDoesNotEvictNewInFlight();       // R1/T3.2 复核:skip 回投 token 校验
     void failureNegativeCacheAvoidsRedecode();     // R1/T4.1:失败负缓存
+    void prefetchSkipsNegativeCachedFailure();     // R1/T4.1 复核:预读不打坏文件
+    void failCachePrunesExpiredOnInsert();         // R1/T4.1 复核:机会性 GC
 };
+
+// R1/T4.1 Codex 复核(中):好/坏混排目录中,邻居预读会对 TTL 内已知
+// 坏文件反复重走解码链——prefetch 路径必须同样查负缓存(静默跳过,
+// 不发事件;Current 仍由 open() 同步发 error)。
+void DocumentSessionTest::prefetchSkipsNegativeCachedFailure() {
+    SlowStubRegistry reg(10);
+    core::DocumentSession s(&reg, nullptr, nullptr);
+
+    QVERIFY(s.open(QStringLiteral("stub://bad1")));
+    QTRY_COMPARE_WITH_TIMEOUT(s.statsForTest().decodeStarted, qint64(1), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(s.failCacheSizeForTest(), 1, 5000);   // 已登记
+
+    s.prefetch({QStringLiteral("stub://bad1")});    // TTL 内预读:静默跳过
+    QTest::qWait(100);                              // 若误提交,10ms 桩早已开跑
+    QCOMPARE(s.statsForTest().decodeStarted, qint64(1));
+}
+
+// R1/T4.1 Codex 复核(低):负缓存登记时机会性清过期项+容量上限——
+// 扫大量唯一坏文件不无界驻留。
+void DocumentSessionTest::failCachePrunesExpiredOnInsert() {
+    SlowStubRegistry reg(10);
+    core::DocumentSession s(&reg, nullptr, nullptr);
+    s.setFailureTtlForTest(50);
+
+    QVERIFY(s.open(QStringLiteral("stub://bad1")));
+    QTRY_COMPARE_WITH_TIMEOUT(s.failCacheSizeForTest(), 1, 5000);
+    QTest::qWait(80);                               // bad1 条目过期
+
+    s.close();
+    QVERIFY(s.open(QStringLiteral("stub://bad2"))); // 登记 bad2 时顺手 GC bad1
+    QTRY_COMPARE_WITH_TIMEOUT(s.failCacheSizeForTest(), 1, 5000);
+}
 
 // R1/T4.1:坏文件解码失败入负缓存——TTL 内重开同路径不再触发解码,
 // 同步发 document.error(payload 带 cached=true);invalidate 清除立即
