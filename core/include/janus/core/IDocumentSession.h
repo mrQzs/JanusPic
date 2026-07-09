@@ -52,6 +52,20 @@ public:
     // 缓存与会话帧但**不发事件**(调用方自行更新视图/撤销基态);失败
     // 返回空帧且不动现态。
     virtual QImage  decodeCurrentFullSync() = 0;
+
+    // --- T8:多页文档(尾插×3,ABI 方向同 R1/T2.3 规约:host 新+插件旧
+    //     安全;插件新+host 旧由 manifest ABI 版本把关)---
+    // 当前文档总页数(未开/单页 = 1;opened 后有效,pending 期报旧值)。
+    virtual int     pageCount() const = 0;
+    // 当前已提交页(0-based;**成功才提交**——翻页 pending 期与
+    // currentImage() 一致地报旧页,opened 回投原子切换,设计 T8 §2.1)。
+    virtual int     currentPage() const = 0;
+    // 翻页:钳 [0, pageCount),受理即返,走异步解码管线(缓存命中则同步
+    // 完成)。完成发 kDocumentOpened(payload 带 page/pageCount);页级
+    // 失败发 kDocumentError(payload 带 page)且停留旧页。存在 pending
+    // 时任何调用(含目标==已提交页)都是新导航(自增代际软取消旧任务);
+    // 仅「无 pending 且目标==当前页」静默 no-op。
+    virtual void    setCurrentPage(int page) = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.

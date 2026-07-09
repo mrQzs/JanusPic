@@ -54,6 +54,10 @@ public:
     bool    currentIsDownscaled() const override;
     void    requestFullResolution() override;
     QImage  decodeCurrentFullSync() override;   // R1/T2.4
+    // T8.1:多页页态(currentPage 成功才提交;setCurrentPage 契约见接口注释)
+    int     pageCount() const override { return m_pageCount; }
+    int     currentPage() const override { return m_currentPage; }
+    void    setCurrentPage(int page) override;
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测
@@ -88,13 +92,26 @@ private:
         bool    downscaled = false;    // 帧为降采样
         bool    forcedFull = false;    // 放大回清晰通道(失败不入负缓存/不发 error)
         QString error;                 // 非空=定性错误消息(如 image too large)
+        int     pageCount = 1;         // T8.1:worker 从 stream 顺手取(≥1)
     };
 
-    void   requestDecode(const QString& path, DecodeClass cls, bool forceFull = false);
-    void   onFrameReady(const QString& path, int generation, const DecodeResult& r); // GUI 线程
-    void   onFrameSkipped(const QString& path, quint64 navGen); // GUI 线程:软取消回投(按代匹配)
+    // T8.1:缓存/在飞的复合 key——页 0 = 裸 path(prefetch/负缓存/复核等
+    // 既有语义位零改动);页 N = path+"\n#page:N"(\n 路径非法防碰撞)。
+    static QString frameKey(const QString& path, int page) {
+        return page <= 0 ? path
+                         : path + QLatin1String("\n#page:") + QString::number(page);
+    }
+
+    void   requestDecode(const QString& path, int page, DecodeClass cls,
+                         bool forceFull = false);
+    // GUI 线程回投。T8.1:携带 page+navGen——同文件异页 path 相同,仅
+    // path 校验会放行旧页覆盖终态(设计门一审高1);发布须 page 与
+    // pending 匹配且 navGen 现值一致,不匹配只入缓存不发布。
+    void   onFrameReady(const QString& path, int page, int generation,
+                        quint64 navGen, const DecodeResult& r);
+    void   onFrameSkipped(const QString& path, int page, quint64 navGen); // 软取消回投(按代匹配)
     void   onStampVerified(const QString& path, bool stale);    // GUI 线程:命中复核回投
-    DecodeResult decode(const QString& path, bool forceFull) const;   // worker 安全
+    DecodeResult decode(const QString& path, int page, bool forceFull) const;   // worker 安全
 
     IImageSourceRegistry*        m_registry = nullptr;
     janus::plugin::IEventBus*    m_bus      = nullptr;
@@ -127,6 +144,14 @@ private:
     // put 被拒/LRU 淘汰时缓存判定失真,曾致「ensure 后仍误判→保存时磁盘
     // 原图覆盖用户编辑」的数据丢失链)。仅 GUI 线程。
     bool                         m_currentDownscaled = false;
+
+    // T8.1:页态(仅 GUI 线程)。m_currentPage 成功才提交;m_pendingPage
+    // -1 = 无 pending(open 置 0 pending,setCurrentPage 置目标页,回投
+    // 发布/页失败/close 复位)。m_pageCount 由发布分支自 DecodeResult/
+    // FrameEntry 更新(预读结果不动它)。
+    int                          m_currentPage = 0;
+    int                          m_pageCount   = 1;
+    int                          m_pendingPage = -1;
 
     // R1/T1.1:计数器。decode 起止/耗时在 worker 线程更新,其余在 GUI 线程——
     // 统一 atomic,statsForTest 无锁快照。

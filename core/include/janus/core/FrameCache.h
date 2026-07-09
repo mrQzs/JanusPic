@@ -18,12 +18,15 @@ inline constexpr qint64 kFrameBudgetBytesPerMegapixel = 8'000'000;
 // R1/T4.3:缓存条目——帧 + 文件戳 + 降采样元数据(T2 消费 fullSize/
 // downscaled)。条目级元数据随 LRU 淘汰/覆盖/clear 自动一致,替代独立
 // side-map(Codex 设计门中级项)。哨兵 -1 = 无戳(便捷 QImage 重载)。
+// T8.1:pageCount 随条目——cache-hit(prefetch→open/重开)不经 worker,
+// 无它则多页文档命中缓存后翻页 UI 恒禁用(设计 T8 门二审高2)。默认 1。
 struct FrameEntry {
     QImage image;
     qint64 mtimeMs    = -1;
     qint64 fileSize   = -1;
     QSize  fullSize;
     bool   downscaled = false;
+    int    pageCount  = 1;
 };
 
 // 线程安全的解码帧 LRU 缓存：按总字节封顶；单帧超过 maxEntryBytes 不缓存
@@ -65,6 +68,18 @@ public:
     void remove(const QString& path) {
         QMutexLocker lock(&m_mutex);
         m_cache.remove(path);
+    }
+
+    // T8.1:清「裸 path + 其全部页条目(path\n#page:N)」——invalidate/
+    // 文件重写是文件级失效,须一次清全页。前缀匹配带分隔符 \n(Windows
+    // 路径非法字符),相似路径(a.tif vs a.tiff)不互清。
+    void removeByPrefix(const QString& path) {
+        const QString pagePrefix = path + QLatin1String("\n#page:");
+        QMutexLocker lock(&m_mutex);
+        m_cache.remove(path);
+        const QList<QString> keys = m_cache.keys();
+        for (const QString& k : keys)
+            if (k.startsWith(pagePrefix)) m_cache.remove(k);
     }
 
     void clear() {

@@ -14,7 +14,50 @@ private slots:
     void evictsByByteCap();
     void skipsOversizedFrame();
     void setBudgetAdjustsLive();
+    void entryCarriesPageCount();       // T8.1:pageCount 随条目(cache-hit 恢复页数)
+    void removeByPrefixClearsPagesOnly();   // T8.1:清全页不误伤相似路径
 };
+
+// T8.1:FrameEntry.pageCount 随条目存取——cache-hit 路径(prefetch→open/
+// 重开)从条目恢复 m_pageCount(设计门二审高2)。默认 1 向后兼容。
+void FrameCacheTest::entryCarriesPageCount() {
+    FrameCache c;
+    QImage img(8, 8, QImage::Format_ARGB32);
+    img.fill(Qt::gray);
+
+    FrameEntry e;
+    e.image = img;
+    e.pageCount = 5;
+    c.put(QStringLiteral("mp"), e);
+    QCOMPARE(c.entry(QStringLiteral("mp")).pageCount, 5);
+
+    c.put(QStringLiteral("plain"), img);   // 便捷重载:默认 1
+    QCOMPARE(c.entry(QStringLiteral("plain")).pageCount, 1);
+}
+
+// T8.1:removeByPrefix 清「裸 path + path\n#page:*」全部条目;相似路径
+// (a.tif vs a.tiff)不互清——\n 分隔符是 Windows 路径非法字符,前缀匹配
+// 必须含分隔符本身防误伤。
+void FrameCacheTest::removeByPrefixClearsPagesOnly() {
+    FrameCache c;
+    QImage img(8, 8, QImage::Format_ARGB32);
+    img.fill(Qt::white);
+
+    const QString base  = QStringLiteral("D:/x/a.tif");
+    const QString page1 = base + QLatin1String("\n#page:1");
+    const QString page2 = base + QLatin1String("\n#page:2");
+    const QString sibling = QStringLiteral("D:/x/a.tiff");   // 相似路径
+    const QString sibPage = sibling + QLatin1String("\n#page:1");
+    for (const QString& k : {base, page1, page2, sibling, sibPage})
+        c.put(k, img);
+
+    c.removeByPrefix(base);
+    QVERIFY(!c.contains(base));
+    QVERIFY(!c.contains(page1));
+    QVERIFY(!c.contains(page2));
+    QVERIFY(c.contains(sibling));    // 不误伤 a.tiff
+    QVERIFY(c.contains(sibPage));
+}
 
 // R1/T4.3:条目级元数据(stamp/全尺寸标记)随 LRU 淘汰/覆盖自动一致——
 // 替代独立 side-map(Codex 设计门中级项)。便捷 QImage 重载语义不变。

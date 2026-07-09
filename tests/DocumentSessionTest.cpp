@@ -101,7 +101,282 @@ private slots:
     void rejectsOverHardMaxWithMessage();          // R1/T2.3:巨图拒绝
     void requestFullResolutionRestores();          // R1/T2.3:全尺寸通道
     void fullResFailureKeepsDownscaledFrame();     // R1/T2.3 复核(高):失败静默
+    // --- T8.1:多页会话页态(设计 T8 §5,四审过门)---
+    void multiPageOpenAndFlipSwitchesFrames();     // ①②:pageCount/翻页/事件payload
+    void pageFlipBackHitsCache();                  // ③:翻回零解码
+    void pageClampAndSinglePageNoop();             // ④⑥:钳制/单页拒绝
+    void invalidateDropsAllPages();                // ⑤:removeByPrefix 全页失效
+    void downscaledPagingAndFullSyncCurrentPage(); // ⑦:hint 翻页/全尺寸当前页
+    void rapidPageFlipsConvergeToLast();           // ⑧:连发终态一致(×10)
+    void prefetchThenOpenRestoresPageCount();      // ⑨:cache-hit 恢复页数
+    void pendingContractAndPageErrorKeepsOld();    // ⑩:pending 契约/页失败停旧页
 };
+
+namespace {
+// T8.1:多页桩——页 i 纯色 (10+40i, 20, 30) 作像素锚点;delayMs 制造慢解码
+// pending 窗口;failPage 指定页出空帧(页级失败语义)。
+inline QRgb pageColor(int i) { return qRgb(10 + 40 * i, 20, 30); }
+
+class MultiPageStubStream : public core::IImageStream {
+public:
+    MultiPageStubStream(int pages, int delayMs, int failPage, QSize size)
+        : m_pages(pages), m_delayMs(delayMs), m_failPage(failPage), m_size(size) {}
+    QSize  size() const noexcept override { return m_size; }
+    int    frameCount() const noexcept override { return m_pages; }
+    QImage readFrame(int index) override {
+        if (m_delayMs > 0) QThread::msleep(ulong(m_delayMs));
+        if (index == m_failPage) return {};
+        QImage img(m_size, QImage::Format_RGB32);
+        img.fill(pageColor(index));
+        return img;
+    }
+private:
+    int   m_pages;
+    int   m_delayMs;
+    int   m_failPage;
+    QSize m_size;
+};
+
+class MultiPageStubRegistry : public core::IImageSourceRegistry {
+public:
+    explicit MultiPageStubRegistry(int pages, int delayMs = 0, int failPage = -1,
+                                   QSize size = QSize(16, 16))
+        : m_pages(pages), m_delayMs(delayMs), m_failPage(failPage), m_size(size) {}
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        return std::make_unique<MultiPageStubStream>(m_pages, m_delayMs, m_failPage, m_size);
+    }
+    QStringList supportedExtensions() const override { return {}; }
+    QStringList sourceNames() const override { return {QStringLiteral("multipage-stub")}; }
+private:
+    int   m_pages;
+    int   m_delayMs;
+    int   m_failPage;
+    QSize m_size;
+};
+}  // namespace
+
+// ①② open 报页数;翻页换帧;opened payload 带 page/pageCount。
+void DocumentSessionTest::multiPageOpenAndFlipSwitchesFrames() {
+    MultiPageStubRegistry reg(3);
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QList<QVariantMap> opened;
+    bus.subscribe(QStringLiteral("document.opened"),
+                  [&](const QVariantMap& p) { opened << p; });
+
+    QVERIFY(s.open(QStringLiteral("stub://mp.tif")));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    QCOMPARE(s.pageCount(), 3);
+    QCOMPARE(s.currentPage(), 0);
+    QCOMPARE(s.currentImage().pixel(2, 2), pageColor(0));
+    QCOMPARE(opened.size(), 1);
+    QCOMPARE(opened.last().value(QStringLiteral("page")).toInt(), 0);
+    QCOMPARE(opened.last().value(QStringLiteral("pageCount")).toInt(), 3);
+
+    s.setCurrentPage(1);
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+    QCOMPARE(s.currentImage().pixel(2, 2), pageColor(1));
+    QCOMPARE(opened.size(), 2);
+    QCOMPARE(opened.last().value(QStringLiteral("page")).toInt(), 1);
+    QCOMPARE(opened.last().value(QStringLiteral("path")).toString(),
+             QStringLiteral("stub://mp.tif"));
+}
+
+// ③ 翻回已看过的页零解码(缓存命中)。
+void DocumentSessionTest::pageFlipBackHitsCache() {
+    MultiPageStubRegistry reg(2);
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QVERIFY(s.open(QStringLiteral("stub://back.tif")));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    s.setCurrentPage(1);
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+
+    const auto before = s.statsForTest();
+    s.setCurrentPage(0);
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 0, 5000);
+    QCOMPARE(s.currentImage().pixel(2, 2), pageColor(0));
+    const auto after = s.statsForTest();
+    QCOMPARE(after.decodeStarted, before.decodeStarted);   // 零新解码
+    QVERIFY(after.cacheHit > before.cacheHit);
+}
+
+// ④⑥ 越界钳制;单页文档 setCurrentPage 拒绝(无事件无解码)。
+void DocumentSessionTest::pageClampAndSinglePageNoop() {
+    {   // 单页:翻页请求静默拒绝
+        MultiPageStubRegistry reg(1);
+        plugin::EventBus bus;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        int openedCount = 0;
+        bus.subscribe(QStringLiteral("document.opened"),
+                      [&](const QVariantMap&) { ++openedCount; });
+        QVERIFY(s.open(QStringLiteral("stub://single.png")));
+        QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+        QCOMPARE(s.pageCount(), 1);
+        const auto before = s.statsForTest();
+        s.setCurrentPage(1);
+        QTest::qWait(80);
+        QCOMPARE(s.currentPage(), 0);
+        QCOMPARE(openedCount, 1);   // 仅 open 的一次
+        QCOMPARE(s.statsForTest().decodeStarted, before.decodeStarted);
+    }
+    {   // 双页:越界钳到边界页
+        MultiPageStubRegistry reg(2);
+        plugin::EventBus bus;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        QVERIFY(s.open(QStringLiteral("stub://clamp.tif")));
+        QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+        s.setCurrentPage(99);
+        QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);   // 钳到末页
+        s.setCurrentPage(-5);
+        QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 0, 5000);   // 钳到首页
+    }
+}
+
+// ⑤ invalidate 清全页(removeByPrefix):两页均须重解码。
+void DocumentSessionTest::invalidateDropsAllPages() {
+    MultiPageStubRegistry reg(2);
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    const QString path = QStringLiteral("stub://inv.tif");
+    QVERIFY(s.open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    s.setCurrentPage(1);
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+
+    s.invalidate(path);
+    s.close();
+    const auto before = s.statsForTest();
+    QVERIFY(s.open(path));   // 页 0 重解码
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    s.setCurrentPage(1);     // 页 1 重解码
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+    const auto after = s.statsForTest();
+    QCOMPARE(after.decodeStarted, before.decodeStarted + 2);
+}
+
+// ⑦ hint 下翻页帧降采样真值;decodeCurrentFullSync 取当前页全尺寸。
+void DocumentSessionTest::downscaledPagingAndFullSyncCurrentPage() {
+    MultiPageStubRegistry reg(2, 0, -1, QSize(1600, 1200));
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    s.setViewportHint(QSize(200, 150));
+    QVERIFY(s.open(QStringLiteral("stub://big.tif")));
+    QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+    QVERIFY(s.currentIsDownscaled());
+
+    s.setCurrentPage(1);
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+    QVERIFY(s.currentIsDownscaled());
+    QVERIFY(s.currentImage().width() < 1600);
+    QCOMPARE(s.currentImage().pixel(2, 2), pageColor(1));
+
+    const QImage full = s.decodeCurrentFullSync();
+    QCOMPARE(full.size(), QSize(1600, 1200));
+    QCOMPARE(full.pixel(2, 2), pageColor(1));   // 全尺寸取的是当前页
+    QVERIFY(!s.currentIsDownscaled());
+}
+
+// ⑧ 连发 setCurrentPage(1)/(0):终态=最后请求页,晚到页 1 只入缓存不发布(×10)。
+void DocumentSessionTest::rapidPageFlipsConvergeToLast() {
+    for (int round = 0; round < 10; ++round) {
+        MultiPageStubRegistry reg(2, 60);   // 慢解码:页 1 必然晚到
+        plugin::EventBus bus;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        QList<int> openedPages;
+        bus.subscribe(QStringLiteral("document.opened"), [&](const QVariantMap& p) {
+            openedPages << p.value(QStringLiteral("page"), -1).toInt();
+        });
+        const QString path = QStringLiteral("stub://race%1.tif").arg(round);
+        QVERIFY(s.open(path));
+        QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+
+        s.setCurrentPage(1);                 // miss,慢解码在飞
+        s.setCurrentPage(0);                 // 页 0 已缓存:同步命中发布
+        QCOMPARE(s.currentPage(), 0);
+        QTest::qWait(250);                   // 让页 1 结果落定(被吞)
+        QCOMPARE(s.currentPage(), 0);
+        QCOMPARE(s.currentImage().pixel(2, 2), pageColor(0));
+        QVERIFY2(openedPages.isEmpty() || openedPages.last() == 0,
+                 "晚到的页 1 结果不得覆盖终态发布");
+        QVERIFY(!openedPages.contains(1));
+    }
+}
+
+// ⑨ prefetch→open 命中缓存仍恢复 pageCount(FrameEntry 携带);close→reopen 同。
+void DocumentSessionTest::prefetchThenOpenRestoresPageCount() {
+    MultiPageStubRegistry reg(2);
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    const QString path = QStringLiteral("stub://pf.tif");
+    s.prefetch({path});
+    QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeFinished >= 1, 5000);
+    QTest::qWait(30);   // 回投落缓存
+
+    int loadingCount = 0;
+    bus.subscribe(QStringLiteral("document.loading"),
+                  [&](const QVariantMap&) { ++loadingCount; });
+    const auto before = s.statsForTest();
+    QVERIFY(s.open(path));
+    QCOMPARE(loadingCount, 0);                            // 命中无 loading
+    QCOMPARE(s.statsForTest().decodeStarted, before.decodeStarted);
+    QVERIFY(!s.currentImage().isNull());
+    QCOMPARE(s.pageCount(), 2);                           // 关键:命中仍知多页
+
+    s.setCurrentPage(1);                                  // 翻页能力可达
+    QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000);
+
+    s.close();
+    QVERIFY(s.open(path));                                // 重开同 truth
+    QCOMPARE(s.pageCount(), 2);
+    QCOMPARE(s.currentPage(), 0);
+}
+
+// ⑩ pending 契约:loading(带 page)期 currentPage/currentImage 报旧页;
+//    页失败:error 带 page,停留旧页,现态不动。
+void DocumentSessionTest::pendingContractAndPageErrorKeepsOld() {
+    {   // pending 窗口:慢解码期间旧页一致可见
+        MultiPageStubRegistry reg(2, 120);
+        plugin::EventBus bus;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        QList<QVariantMap> loadings;
+        bus.subscribe(QStringLiteral("document.loading"),
+                      [&](const QVariantMap& p) { loadings << p; });
+        QVERIFY(s.open(QStringLiteral("stub://pend.tif")));
+        QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+        QCOMPARE(loadings.size(), 1);   // 开图 loading(无 page 字段)
+        QVERIFY(!loadings.last().contains(QStringLiteral("page")));
+
+        s.setCurrentPage(1);
+        QCOMPARE(loadings.size(), 2);   // 翻页 loading 带 page
+        QCOMPARE(loadings.last().value(QStringLiteral("page")).toInt(), 1);
+        QCOMPARE(s.currentPage(), 0);                       // 成功才提交
+        QCOMPARE(s.currentImage().pixel(2, 2), pageColor(0));
+        QTRY_COMPARE_WITH_TIMEOUT(s.currentPage(), 1, 5000); // 落定原子切换
+        QCOMPARE(s.currentImage().pixel(2, 2), pageColor(1));
+    }
+    {   // 页级失败:error 带 page,停留旧页
+        MultiPageStubRegistry reg(2, 0, /*failPage=*/1);
+        plugin::EventBus bus;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        QList<QVariantMap> errors;
+        bus.subscribe(QStringLiteral("document.error"),
+                      [&](const QVariantMap& p) { errors << p; });
+        QVERIFY(s.open(QStringLiteral("stub://pfail.tif")));
+        QTRY_VERIFY_WITH_TIMEOUT(!s.currentImage().isNull(), 5000);
+
+        s.setCurrentPage(1);
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, 5000);
+        QCOMPARE(errors.last().value(QStringLiteral("page")).toInt(), 1);
+        QCOMPARE(s.currentPage(), 0);                       // 停留旧页
+        QCOMPARE(s.currentImage().pixel(2, 2), pageColor(0));
+        QVERIFY(!s.currentImage().isNull());
+
+        s.setCurrentPage(1);                                // 页失败不进负缓存:可重试
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 2, 5000);  // 再次真实解码再次报错
+    }
+}
 
 // R1/T2.3 Codex 复核(高):放大回清晰失败(文件此刻不可解)不得把「能看
 // 降采样」退化为错误态——缓存条目保留、不入负缓存、不发 error、当前帧不动。
