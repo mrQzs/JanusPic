@@ -22,10 +22,31 @@ message(STATUS "JanusPic: 3rdparty root = ${JANUS_3RDPARTY_DIR}")
 # docs/design/T11-opencv-replacement.md;分发 -77MB)。3rdparty/opencv
 # 预构建树不在 git 管辖,留磁盘不再被引用。
 
+# ----- jpeg62.dll 唯一来源(libjpeg-turbo)--------------------------------
+# 定案(2026-07-11):bin 曾有两处不同内容来源竞写同名文件——TIFF 运行时
+# 清单经 find_file hints 落到 libraw/bin 的 3.1.3 残留副本,geometry 插件
+# 随 jpegtran 部署 libjpeg-turbo/bin 的 3.1.4 副本:copy_if_different 每次
+# 判「不同」反复复制,谁后重链谁赢;/m 并行偶发共享冲突 MSB3073。dumpbin
+# 实证:raw_r.dll 不 import jpeg62(libraw/bin 那份纯属预构建残留);
+# tiff.dll 按序号(Ordinal)导入 jpeg62,两份同为官方构建(ABI 62.4.0.0),
+# 132 个导出与序号映射逐一相同——统一取 libjpeg-turbo/bin(3.1.4 较新,
+# 且与 jpegtran.exe 同树配对)。TIFF 段与 jpegtran 段共用本路径;用直接
+# 路径而非 find_file:既有 build 目录的 JANUS_TIFF_DEP_JPEG62_DLL 缓存
+# 变量已存 libraw 路径,重配置不重搜,find_file 换 HINTS 也纠不回来。
+set(JANUS_JPEG62_DLL "${JANUS_3RDPARTY_DIR}/libjpeg-turbo/bin/jpeg62.dll")
+
 # ----- libtiff (ships its own CMake config) ------------------------------
 set(Tiff_DIR "${JANUS_3RDPARTY_DIR}/libtiff/lib/cmake/tiff" CACHE PATH "" FORCE)
 find_package(Tiff CONFIG QUIET)
-if(Tiff_FOUND)
+if(Tiff_FOUND AND NOT EXISTS "${JANUS_JPEG62_DLL}")
+    # Codex 复核(中):tiff.dll 普通导入 jpeg62.dll,janus-core 又普通导入
+    # tiff.dll——缺 jpeg62 不止「TIFF 解码不可用」,而是 janus-core 乃至
+    # 应用加载失败。遵循 libheif 段先例:运行时依赖缺任一即整体禁用,
+    # 禁止「构建期启用、运行期加载失败」的半配置状态。
+    message(STATUS "JanusPic: libtiff found but jpeg62.dll missing at "
+                   "${JANUS_JPEG62_DLL} — TIFF source disabled.")
+    set(JANUS_HAS_TIFF OFF)
+elseif(Tiff_FOUND)
     message(STATUS "JanusPic: libtiff -> ${Tiff_DIR}")
     set_property(TARGET TIFF::tiff PROPERTY MAP_IMPORTED_CONFIG_DEBUG Release)
     set_property(TARGET TIFF::tiff PROPERTY MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release)
@@ -47,23 +68,9 @@ if(Tiff_FOUND)
             list(APPEND JANUS_TIFF_RUNTIME_DLLS "${JANUS_TIFF_DEP_${_dll_var}}")
         endif()
     endforeach()
-    # jpeg62.dll 唯一来源定案(2026-07-11):此前经 hints 落到 libraw/bin 的
-    # 3.1.3 副本,与 geometry 插件随 jpegtran 部署的 libjpeg-turbo/bin 3.1.4
-    # 副本内容不同、竞写 bin 同名文件——copy_if_different 每次判「不同」而
-    # 反复复制,谁后重链谁赢;/m 并行偶发共享冲突 MSB3073(2026-07-11 复现)。
-    # dumpbin 实证:raw_r.dll 不 import jpeg62(libraw/bin 那份纯属预构建
-    # 残留);tiff.dll 按序号(Ordinal)导入 jpeg62,两份同为官方构建
-    # (ABI 62.4.0.0),132 个导出符号与序号映射逐一相同——统一取
-    # libjpeg-turbo/bin(3.1.4 较新,且与 jpegtran.exe 同树配对)。用直接
-    # 路径而非 find_file:既有 build 目录的 JANUS_TIFF_DEP_JPEG62_DLL 缓存
-    # 变量已存 libraw 路径,重配置不重搜,find_file 换 HINTS 也纠不回来。
-    set(_tiff_jpeg62_dll "${JANUS_3RDPARTY_DIR}/libjpeg-turbo/bin/jpeg62.dll")
-    if(EXISTS "${_tiff_jpeg62_dll}")
-        list(APPEND JANUS_TIFF_RUNTIME_DLLS "${_tiff_jpeg62_dll}")
-    else()
-        message(STATUS "JanusPic: jpeg62.dll not found at ${_tiff_jpeg62_dll} — "
-                       "tiff.dll 运行期将缺 JPEG 依赖,TIFF 解码不可用。")
-    endif()
+    # jpeg62.dll 取唯一来源(定案注释见文件头 JANUS_JPEG62_DLL 段);存在
+    # 性已并入本分支启用条件,此处直接追加。
+    list(APPEND JANUS_TIFF_RUNTIME_DLLS "${JANUS_JPEG62_DLL}")
     list(REMOVE_DUPLICATES JANUS_TIFF_RUNTIME_DLLS)
     set(JANUS_HAS_TIFF ON)
 else()
@@ -237,14 +244,16 @@ endif()
 # jpegtran（libjpeg-turbo 命令行工具）：P11 切片 4 无损 JPEG 旋转。
 # 工具级依赖（QProcess 调用），不参与链接；随 geometry 插件部署到 exe 目录。
 set(_jpegtran_root "${JANUS_3RDPARTY_DIR}/libjpeg-turbo")
-if(EXISTS "${_jpegtran_root}/bin/jpegtran.exe")
+# Codex 复核(中):DLL 也须并入启用条件——只查 exe 时,若 jpeg62.dll 缺失,
+# geometry 的 POST_BUILD copy 会因源文件不存在直接构建失败。
+if(EXISTS "${_jpegtran_root}/bin/jpegtran.exe" AND EXISTS "${JANUS_JPEG62_DLL}")
     set(JANUS_JPEGTRAN_FILES
         "${_jpegtran_root}/bin/jpegtran.exe"
-        "${_jpegtran_root}/bin/jpeg62.dll")
+        "${JANUS_JPEG62_DLL}")
     message(STATUS "JanusPic: jpegtran -> ${_jpegtran_root}/bin（无损 JPEG 旋转启用）")
     set(JANUS_HAS_JPEGTRAN ON)
 else()
-    message(STATUS "JanusPic: jpegtran not found under ${_jpegtran_root} — 无损 JPEG 旋转禁用。")
+    message(STATUS "JanusPic: jpegtran.exe/jpeg62.dll not found under ${_jpegtran_root}/bin — 无损 JPEG 旋转禁用。")
     set(JANUS_HAS_JPEGTRAN OFF)
 endif()
 
