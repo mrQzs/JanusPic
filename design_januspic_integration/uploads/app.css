@@ -31,7 +31,10 @@ button { font-family: inherit; color: inherit; }
   height: 46px; flex: none;
   display: flex; align-items: center; gap: var(--space-2);
   padding: 0 var(--space-2) 0 var(--space-3);
-  background: linear-gradient(90deg, #00b1d0 0%, #db3e97 100%);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,0) 40%),
+    linear-gradient(105deg, #060709 0%, #1b1d22 32%, #82868e 42%, #c6c9ce 50%, #ffffff 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(0,0,0,.35);
   border-bottom: 1px solid var(--hairline);
   position: relative; z-index: var(--z-chrome);
   -webkit-user-select: none; user-select: none;
@@ -60,18 +63,19 @@ button { font-family: inherit; color: inherit; }
 .wordmark b { font-weight: var(--weight-semibold); }
 .wordmark .j-a { color: #fff; }
 
-/* menubar on gradient → white content */
+/* menubar on gradient → white content (left/dark zone) */
 .menubar .menu-item { color: #fff; }
 .menubar .menu-item:hover,
 .menubar .menu-item.open { background: rgba(255,255,255,.20); color: #fff; }
-.menubar .iconbtn { color: #fff; }
-.menubar .iconbtn:hover { background: rgba(255,255,255,.20); color: #fff; }
-.menubar .iconbtn:active { background: rgba(255,255,255,.30); }
-.menubar .iconbtn.accent { color: #fff; }
-.menubar .iconbtn.on { background: rgba(255,255,255,.22); color: #fff; }
-.menubar .qsep { background: rgba(255,255,255,.35); }
-.menubar .winbtn { color: rgba(255,255,255,.85); }
-.menubar .winbtn:hover { background: rgba(255,255,255,.20); color: #fff; }
+/* right/light zone → dark content */
+.menubar .iconbtn { color: #2a2c31; }
+.menubar .iconbtn:hover { background: rgba(0,0,0,.10); color: #0a0b0d; }
+.menubar .iconbtn:active { background: rgba(0,0,0,.16); }
+.menubar .iconbtn.accent { color: #2a2c31; }
+.menubar .iconbtn.on { background: rgba(0,0,0,.12); color: #0a0b0d; }
+.menubar .qsep { background: rgba(0,0,0,.25); }
+.menubar .winbtn { color: rgba(0,0,0,.60); }
+.menubar .winbtn:hover { background: rgba(0,0,0,.10); color: #0a0b0d; }
 
 .menus { display: flex; align-items: center; gap: 1px; }
 .menu-item {
