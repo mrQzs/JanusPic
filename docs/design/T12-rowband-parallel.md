@@ -151,8 +151,8 @@ namespace internal {
 enum class CostClass { Nearest, Smooth };                // 阈值两档(§2.4)
 int plannedChunks(int rows, qint64 cols, int workers,
                   unsigned hw, CostClass c);             // 纯决策,hw 注入可测
-void parallelForRows(int rows, int chunks, Fn&& fn);     // fn(y0,y1) noexcept;
-}                                                        // hw 读取在此层
+void parallelForRows(int rows, int chunks, Fn&& fn);     // fn(chunk,y0,y1)
+}   // noexcept;chunk 供条带私有缓冲索引(片2 演进);hw 读取在此层
 ```
 
 `plannedChunks` 经公共头 `namespace internal` 再导出声明(或测试目标

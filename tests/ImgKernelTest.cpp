@@ -682,11 +682,13 @@ void ImgKernelTest::ssrFlatInputSafeAndRejectsInvalid() {
 namespace {
 
 // 固定种子 LCG 噪声:并行/串行逐位对比的内容随机性来源,种子锁死可复现。
+// 位深按 depth() 判(片2 复核中1:枚举白名单漏 RGBA64_Premultiplied,
+// 64 位行落 32 位分支只写半行,fixture 带未初始化字节)。
 QImage makeNoiseImage(int w, int h, QImage::Format fmt, quint32 seed) {
     QImage img(w, h, fmt);
     quint32 s = seed;
     const auto next = [&s] { s = s * 1664525u + 1013904223u; return s; };
-    if (fmt == QImage::Format_RGBA64) {
+    if (img.depth() == 64) {
         for (int y = 0; y < h; ++y) {
             auto* line = reinterpret_cast<quint16*>(img.scanLine(y));
             for (int i = 0; i < w * 4; ++i) line[i] = quint16(next() >> 16);
