@@ -11,6 +11,7 @@
 #include "DockToggleHandle.h"
 #include "NavEdgeArrow.h"
 #include "janus/ui/IconRepository.h"
+#include "janus/ui/MenuBarGradientPolicy.h"
 #include "WindowControls.h"
 
 #include <QAbstractButton>
@@ -1335,6 +1336,8 @@ void MainWindow::buildMenus() {
 
     auto* aboutAct = m_helpMenu->addAction(QStringLiteral("关于"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::onActionAbout);
+
+    scheduleMenuBarGradientUpdate();   // 初次:菜单/角部件就位后锚定渐变
 }
 
 // ---- P04 文件名搜索栏 ----
@@ -1605,6 +1608,45 @@ void MainWindow::changeEvent(QEvent* e) {
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
     refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
+    scheduleMenuBarGradientUpdate();   // 渐变停靠点随 chrome 布局重锚
+}
+
+// 金属渐变按比例铺满菜单栏,纯比例在窄窗下会把右簇深色图标推进暗区
+// (Codex 复核中级项)。此处把停靠点锚到实际布局:浅区起点跟随右角部件
+// 左缘,深区终点为菜单让位;决策在 menuBarGradientStops 纯函数(独立测试)。
+// resize 期间菜单栏子部件几何要到本轮事件后才落定,经 0 定时器合并后取。
+void MainWindow::scheduleMenuBarGradientUpdate() {
+    if (m_menuGradientPending) return;
+    m_menuGradientPending = true;
+    QTimer::singleShot(0, this, [this] {
+        m_menuGradientPending = false;
+        updateMenuBarGradient();
+    });
+}
+
+void MainWindow::updateMenuBarGradient() {
+    QMenuBar* bar = menuBar();
+    if (!bar || bar->width() <= 0) return;
+    const qreal w = bar->width();
+    qreal menusEnd = 0.0;   // 菜单区右缘(actionGeometry 已含左角品牌宽度)
+    if (!bar->actions().isEmpty())
+        menusEnd = qreal(bar->actionGeometry(bar->actions().constLast()).right()) / w;
+    qreal clusterStart = 1.0;   // 右角部件左缘(Windows: qbar+窗控;其它: qbar)
+    if (QWidget* corner = bar->cornerWidget(Qt::TopRightCorner))
+        clusterStart = qreal(corner->geometry().left()) / w;
+    const MenuBarGradientStops s = menuBarGradientStops(menusEnd, clusterStart);
+    // 量化到 1%:拖拽缩放连发 resize 时避免逐像素重设样式表(整条重抛光)。
+    const auto q = [](qreal v) {
+        return QString::number(qRound(v * 100) / 100.0, 'f', 2);
+    };
+    // per-widget 覆写仅背景一项,padding/前景等仍由全局 QSS 供给。
+    const QString qss = QStringLiteral(
+        "QMenuBar { background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
+        "stop:0 #060709, stop:%1 #1b1d22, stop:%2 #82868e, stop:%3 #c6c9ce, "
+        "stop:1 #ffffff); }").arg(q(s.darkEnd), q(s.mid), q(s.lightStart));
+    if (qss == m_menuGradientQss) return;
+    m_menuGradientQss = qss;
+    bar->setStyleSheet(qss);
 }
 
 // R1/T2.4:全尺寸保证——现帧非降采样直接返回(动画帧经 view 分支,
@@ -1665,6 +1707,7 @@ bool MainWindow::event(QEvent* e) {
     if (e->type() == QEvent::DevicePixelRatioChange) {
         retintQuickBar();
         updateViewportHint();   // R1/T2.3:DPR 变化 → 物理像素预算随之更新
+        scheduleMenuBarGradientUpdate();   // 字体度量变 → 簇宽变 → 重锚渐变
     }
     return handled;
 }

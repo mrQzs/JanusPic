@@ -160,6 +160,8 @@ private:
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
+    void scheduleMenuBarGradientUpdate();   // 0 定时器合并,布局落定后再取几何
+    void updateMenuBarGradient();     // 渐变停靠点锚定实际 chrome 布局(Codex 复核)
     void retintFloatToolbar();        // 按当前主题令牌给悬浮工具栏喂色
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏
     void retintDockToggle();          // 片2:坞折叠手柄随主题令牌换肤
@@ -233,6 +235,8 @@ private:
     BrandBadge*                               m_brand      = nullptr;   // 菜单栏左角品牌徽标
     WindowControls*                           m_winControls = nullptr;  // 自绘窗口控制(无边框)
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
+    QString                                   m_menuGradientQss;        // 上次应用的渐变覆写(跳过无变化)
+    bool                                      m_menuGradientPending = false;   // 0 定时器合并标记
     QDockWidget*                              m_thumbDock  = nullptr;
     DockToggleHandle*                         m_dockHandle = nullptr;   // 片2:坞折叠手柄
     NavEdgeArrow*                             m_navPrev    = nullptr;   // 显示区左缘 ← 上一张

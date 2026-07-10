@@ -220,11 +220,15 @@ QPixmap pixmap(const QString& id, const QColor& color, int logicalPx, qreal targ
     if (logicalPx <= 0 || !glyphs().contains(id)) return QPixmap();
     // color 属性是 currentColor 的取值来源:favorite-on 等实心图标用
     // fill="currentColor",缺它则着色不可靠(Codex 审核中级项)。
+    // SVG Tiny 不认 rgba,注色只取不透明 rgb;alpha 渲染后整体乘回(见下),
+    // 否则 rgba(0,0,0,.60) 会被画成实心纯黑(Codex 复核中级项)。
+    QColor solid = color;
+    solid.setAlpha(255);
     const QString svg =
         QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' "
                        "fill='none' stroke='%1' color='%1' stroke-width='2' "
                        "stroke-linecap='round' stroke-linejoin='round'>%2</svg>")
-            .arg(color.name(QColor::HexRgb), glyphs().value(id));
+            .arg(solid.name(QColor::HexRgb), glyphs().value(id));
     QSvgRenderer renderer(svg.toUtf8());
     if (!renderer.isValid()) return QPixmap();
 
@@ -236,6 +240,10 @@ QPixmap pixmap(const QString& id, const QColor& color, int logicalPx, qreal targ
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
     renderer.render(&p);
+    if (color.alpha() < 255) {   // 半透明传色:整幅乘 alpha,保住 AA 边缘
+        p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        p.fillRect(pm.rect(), QColor(0, 0, 0, color.alpha()));
+    }
     p.end();
     pm.setDevicePixelRatio(scale);
     return pm;

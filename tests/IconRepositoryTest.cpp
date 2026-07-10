@@ -20,7 +20,30 @@ private slots:
     void zeroSizeIsEmpty();
     void allDesignIconsPresentAndRender();   // C4:82 枚设计名全量
     void dprAwareSuperSampling();            // F16/P58:超采样随目标 DPR 自适应
+    void alphaTintPreserved();               // 金属渐变片复核:rgba 传色 alpha 不得丢
 };
+
+// 半透明传色(如窗控 rgba(0,0,0,.60))必须以对应不透明度渲出:SVG 注色曾走
+// name(HexRgb) 丢 alpha,60% 黑被画成实心纯黑(Codex 复核中级项)。
+void IconRepositoryTest::alphaTintPreserved() {
+    const auto maxAlpha = [](const QImage& img) {
+        int m = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                m = qMax(m, int(qAlpha(img.pixel(x, y))));
+        return m;
+    };
+    const QImage translucent = IconRepository::pixmap(
+        QStringLiteral("win-min"), QColor(0, 0, 0, 153), 18).toImage()
+        .convertToFormat(QImage::Format_ARGB32);   // 非预乘,alpha 判读直接
+    const int mT = maxAlpha(translucent);
+    QVERIFY2(mT >= 140 && mT <= 166,
+             qPrintable(QStringLiteral("60%% 黑描边峰值 alpha 应≈153,实测 %1").arg(mT)));
+    const QImage opaque = IconRepository::pixmap(
+        QStringLiteral("win-min"), QColor(0, 0, 0), 18).toImage()
+        .convertToFormat(QImage::Format_ARGB32);
+    QVERIFY2(maxAlpha(opaque) >= 250, "不透明传色仍应满 alpha");
+}
 
 void IconRepositoryTest::knownIdRendersNonEmpty() {
     const QPixmap pm = IconRepository::pixmap(QStringLiteral("open"), QColor(20, 20, 20), 18);

@@ -2,6 +2,7 @@
 // 插件菜单按功能分类子菜单收纳(降低顶层密度)。
 
 #include "janus/ui/MainWindow.h"
+#include "janus/ui/MenuBarGradientPolicy.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -17,6 +18,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QWidget>
@@ -60,6 +62,8 @@ private slots:
     void commandPaletteDualShortcut();
     void quickBarRerendersOnDprChange();
     void menuBarChromeDarkOnLightZone();
+    void menuBarGradientStopsPolicy();
+    void menuBarGradientAnchorsToChromeOnResize();
 };
 
 namespace {
@@ -113,6 +117,72 @@ void MainWindowChromeTest::menuBarChromeDarkOnLightZone() {
     QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Active, isWhitePx),
              "关闭键悬停(Active)应为白色描边(Danger 红底白叉)");
 #endif
+}
+
+// 金属渐变停靠点决策纯函数(Codex 复核中级项):宽窗回落设计字面量
+// 0.32/0.42/0.50;窗口收窄时浅区起点锚到右簇左缘、深区终点为菜单让位,
+// 保证右簇深色图标恒落浅底、菜单白字尽量留深底。
+void MainWindowChromeTest::menuBarGradientStopsPolicy() {
+    using ui::menuBarGradientStops;
+    // 宽窗:菜单区 15%、右簇 69% 起 → 三停靠点即设计字面量。
+    auto s = menuBarGradientStops(0.15, 0.69);
+    QCOMPARE(s.darkEnd, 0.32);
+    QCOMPARE(s.lightStart, 0.50);
+    QVERIFY(qAbs(s.mid - 0.42) < 1e-9);
+    // 中等宽:右簇 51.7% 起 → 浅区起点前移到簇缘留 2% 余量,深区随菜单延伸。
+    s = menuBarGradientStops(0.41, 0.517);
+    QVERIFY(qAbs(s.lightStart - 0.497) < 1e-9);
+    QVERIFY(qAbs(s.darkEnd - 0.42) < 1e-9);
+    QVERIFY(s.darkEnd < s.mid && s.mid < s.lightStart);
+    // 窄窗(菜单区与右簇重叠):浅区仍锚簇缘,深区被压到过渡带之前。
+    s = menuBarGradientStops(0.50, 0.41);
+    QVERIFY(qAbs(s.lightStart - 0.39) < 1e-9);
+    QVERIFY(s.darkEnd <= s.lightStart - 0.06 + 1e-9);
+    QVERIFY(s.darkEnd < s.mid && s.mid < s.lightStart);
+    // 越界输入夹取,不产生非法序。
+    s = menuBarGradientStops(-1.0, 2.0);
+    QCOMPARE(s.darkEnd, 0.32);
+    QCOMPARE(s.lightStart, 0.50);
+}
+
+// 行为:窗口 resize 后 MainWindow 以 per-widget QSS 覆写菜单栏渐变,浅区
+// 起点跟随右簇实际左缘(±2% 量化误差);窄窗下右簇图标不再落进暗区。
+void MainWindowChromeTest::menuBarGradientAnchorsToChromeOnResize() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeGrad"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(50);   // 0 定时器合并的渐变更新排水
+
+    const auto appliedLightStart = [&]() -> double {
+        const QString qss = window.menuBar()->styleSheet();
+        const QRegularExpression re(QStringLiteral("stop:([0-9.]+) #c6c9ce"));
+        const auto m = re.match(qss);
+        return m.hasMatch() ? m.captured(1).toDouble() : -1.0;
+    };
+    const auto expectedLightStart = [&]() -> double {
+        QWidget* corner = window.menuBar()->cornerWidget(Qt::TopRightCorner);
+        if (!corner || window.menuBar()->width() <= 0) return -1.0;
+        const double frac = double(corner->geometry().left())
+                            / window.menuBar()->width();
+        return qMin(0.50, qMax(0.18, frac - 0.02));
+    };
+    double got = appliedLightStart();
+    QVERIFY2(got >= 0, "宽窗下也应有 per-widget 渐变覆写");
+    QVERIFY2(qAbs(got - expectedLightStart()) <= 0.02 + 1e-9,
+             qPrintable(QStringLiteral("宽窗浅区起点 %1 vs 期望 %2")
+                        .arg(got).arg(expectedLightStart())));
+
+    window.resize(900, 640);
+    QTest::qWait(50);
+    got = appliedLightStart();
+    QVERIFY2(got >= 0, "窄窗下应有 per-widget 渐变覆写");
+    QVERIFY2(qAbs(got - expectedLightStart()) <= 0.02 + 1e-9,
+             qPrintable(QStringLiteral("窄窗浅区起点 %1 vs 期望 %2")
+                        .arg(got).arg(expectedLightStart())));
 }
 
 // F16/P58 回归:运行期 DPR 升高(热插更高 DPI 屏/系统缩放调高)须重渲顶栏快捷条

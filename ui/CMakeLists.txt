@@ -3,6 +3,7 @@ set(_public_headers
     include/janus/ui/IconRepository.h
     include/janus/ui/IThumbnailStripUiService.h
     include/janus/ui/MainWindow.h
+    include/janus/ui/MenuBarGradientPolicy.h
     include/janus/ui/ThemeService.h
 )
 
@@ -22,6 +23,7 @@ set(_sources
     src/BrandBadge.cpp
     src/BrandBadge.h
     src/IconRepository.cpp
+    src/MenuBarGradientPolicy.cpp
     src/WindowControls.cpp
     src/WindowControls.h
     src/DockToggleHandle.cpp
