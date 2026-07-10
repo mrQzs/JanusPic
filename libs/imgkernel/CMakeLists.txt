@@ -1,0 +1,21 @@
+# janus-imgkernel — T11 自研图像算法核(静态库,设计 T11 §2.1/§3)。
+# 只被 4 个算法插件与测试私链,不入 core ABI 面;仅依赖 Qt6::Gui(QImage)。
+# 不挂 janus_apply_lto:MSVC 静态库 /GL 会把 LTCG 传染给所有消费方,而
+# 测试目标按 T10.3 定案不开 LTO;插件消费面的跨 TU 优化由插件自身 IPO 承担。
+
+add_library(janus-imgkernel STATIC
+    include/janus/imgkernel/Resample.h
+    src/Resample.cpp
+)
+add_library(janus::imgkernel ALIAS janus-imgkernel)
+
+target_include_directories(janus-imgkernel
+    PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(janus-imgkernel PUBLIC Qt6::Gui)
+
+set_target_properties(janus-imgkernel PROPERTIES
+    POSITION_INDEPENDENT_CODE ON    # 消费方是 MODULE 插件
+    DEBUG_POSTFIX             "d"
+)

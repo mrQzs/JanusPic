@@ -565,6 +565,13 @@ target_link_libraries(tSortingPluginUi PRIVATE
 add_dependencies(tSortingPluginUi sorting)
 add_test(NAME SortingPluginUi COMMAND tSortingPluginUi)
 
+# T11 片0:imgkernel 自研算法核(静态库)——枚举/支撑半径/Nearest floor 口径契约。
+add_executable(tImgKernel ImgKernelTest.cpp)
+target_link_libraries(tImgKernel PRIVATE janus::imgkernel Qt6::Test)
+add_test(NAME ImgKernel COMMAND tImgKernel)
+set_tests_properties(ImgKernel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # P11 GeometryEngine：插件私有纯函数，直接编译源文件；OpenCV 可用时启用任意角旋转。
 add_executable(tGeometryEngine
     GeometryEngineTest.cpp
