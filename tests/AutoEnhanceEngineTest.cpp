@@ -139,6 +139,7 @@ void AutoEnhanceEngineTest::claheRetinexPreserveAlphaPlane() {
 void AutoEnhanceEngineTest::nullInputFailsSafely() {
     QVERIFY(enhance(QImage(), Strategy::GrayWorld).isNull());
     QVERIFY(enhance(QImage(), Strategy::Clahe).isNull());
+    QVERIFY(enhance(QImage(), Strategy::Retinex).isNull());   // 片6+7 复核低4
 }
 
 QTEST_MAIN(AutoEnhanceEngineTest)

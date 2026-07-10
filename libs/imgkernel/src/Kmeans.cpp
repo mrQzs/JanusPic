@@ -28,32 +28,49 @@ double dist2(const QVector3D& a, const QVector3D& b) {
     return dx * dx + dy * dy + dz * dz;
 }
 
-// kmeans++ 种子:首中心均匀随机,后续按到最近已选中心的 D² 加权采样。
+// kmeans++ 种子:首中心均匀随机;后续每个新中心做 3 次 D² 加权试验,
+// 取「加入后剩余 D² 总和最小」的候选——cv generateCentersPP 的
+// SPP_TRIALS=3 贪心同款(片5 复核中1:标准单采样在边界/不均匀数据上
+// 会选到不同初始中心,不算对齐旧 cv 调用点)。
 std::vector<QVector3D> seedPlusPlus(std::span<const QVector3D> pts, int k,
                                     XorShift32& rng) {
+    constexpr int kTrials = 3;   // cv SPP_TRIALS
     std::vector<QVector3D> centers;
     centers.reserve(size_t(k));
     centers.push_back(pts[size_t(rng.below(int(pts.size())))]);
     std::vector<double> minD2(pts.size());
     for (size_t i = 0; i < pts.size(); ++i)
         minD2[i] = dist2(pts[i], centers[0]);
+    std::vector<double> candD2(pts.size()), bestD2(pts.size());
     while (int(centers.size()) < k) {
         double sum = 0.0;
         for (const double d : minD2) sum += d;
-        if (sum <= 0.0) {   // 剩余点全与已选中心重合:任取补齐
+        if (sum <= 0.0) {   // 剩余点全与已选中心重合:任取补齐,D² 不变
             centers.push_back(pts[size_t(rng.below(int(pts.size())))]);
-        } else {
+            continue;
+        }
+        double bestSum = -1.0;
+        size_t bestIdx = 0;
+        for (int trial = 0; trial < kTrials; ++trial) {
             double r = rng.uniform() * sum;
-            size_t pick = pts.size() - 1;
+            size_t cand = pts.size() - 1;
             for (size_t i = 0; i < pts.size(); ++i) {
                 r -= minD2[i];
-                if (r <= 0.0) { pick = i; break; }
+                if (r <= 0.0) { cand = i; break; }
             }
-            centers.push_back(pts[pick]);
+            double newSum = 0.0;
+            for (size_t i = 0; i < pts.size(); ++i) {
+                candD2[i] = std::min(minD2[i], dist2(pts[i], pts[cand]));
+                newSum += candD2[i];
+            }
+            if (bestSum < 0.0 || newSum < bestSum) {
+                bestSum = newSum;
+                bestIdx = cand;
+                bestD2.swap(candD2);
+            }
         }
-        const QVector3D& c = centers.back();
-        for (size_t i = 0; i < pts.size(); ++i)
-            minD2[i] = std::min(minD2[i], dist2(pts[i], c));
+        centers.push_back(pts[bestIdx]);
+        minD2.swap(bestD2);
     }
     return centers;
 }
@@ -87,7 +104,36 @@ Run lloydOnce(std::span<const QVector3D> pts, int k, int iters, double eps,
             sz[size_t(best)] += pts[i].z();
             counts[size_t(best)]++;
         }
-        // update(空簇重置为距其所属中心最远的点,cv 风格)
+        // 空簇平衡先于均值更新(cv 风格,片5 复核中2 对齐):从最大簇
+        // 迁「离该簇均值最远」的点入空簇,即时更新双方 counts/sums/label
+        // (同轮后续空簇据此判断;下轮 assign 仍全量重算)。
+        for (int c = 0; c < k; ++c) {
+            if (counts[size_t(c)] > 0) continue;
+            int biggest = 0;
+            for (int b = 1; b < k; ++b)
+                if (counts[size_t(b)] > counts[size_t(biggest)]) biggest = b;
+            if (counts[size_t(biggest)] <= 1) continue;   // 无点可迁(全同点等)
+            const QVector3D mean(
+                float(sx[size_t(biggest)] / counts[size_t(biggest)]),
+                float(sy[size_t(biggest)] / counts[size_t(biggest)]),
+                float(sz[size_t(biggest)] / counts[size_t(biggest)]));
+            double far = -1.0;
+            size_t farIdx = 0;
+            for (size_t i = 0; i < pts.size(); ++i) {
+                if (label[i] != biggest) continue;
+                const double d = dist2(pts[i], mean);
+                if (d > far) { far = d; farIdx = i; }
+            }
+            label[farIdx] = c;
+            counts[size_t(c)]++;
+            counts[size_t(biggest)]--;
+            const QVector3D& p = pts[farIdx];
+            sx[size_t(c)] += p.x(); sy[size_t(c)] += p.y(); sz[size_t(c)] += p.z();
+            sx[size_t(biggest)] -= p.x();
+            sy[size_t(biggest)] -= p.y();
+            sz[size_t(biggest)] -= p.z();
+        }
+        // update:均值更新(空簇平衡后 counts 仍可能为 0——全同点分支)。
         double maxShift2 = 0.0;
         for (int c = 0; c < k; ++c) {
             QVector3D next;
@@ -96,15 +142,7 @@ Run lloydOnce(std::span<const QVector3D> pts, int k, int iters, double eps,
                                  float(sy[size_t(c)] / counts[size_t(c)]),
                                  float(sz[size_t(c)] / counts[size_t(c)]));
             } else {
-                double far = -1.0;
-                size_t farIdx = 0;
-                for (size_t i = 0; i < pts.size(); ++i) {
-                    const double d =
-                        dist2(pts[i], run.centers[size_t(label[i])]);
-                    if (d > far) { far = d; farIdx = i; }
-                }
-                if (far <= 0.0) { next = run.centers[size_t(c)]; }   // 全同点
-                else { next = pts[farIdx]; }
+                next = run.centers[size_t(c)];   // 不可平衡:中心原地
             }
             maxShift2 = std::max(maxShift2, dist2(next, run.centers[size_t(c)]));
             run.centers[size_t(c)] = next;

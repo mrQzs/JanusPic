@@ -519,6 +519,21 @@ void ImgKernelTest::kmeansDeterministicAndClamped() {
     QCOMPARE(kmeansPP({three.data(), three.size()}, 9, 10, 1.0, 1, 1u).centers.size(), 3);
     QVERIFY(kmeansPP({}, 3, 10, 1.0, 1, 1u).centers.isEmpty());
     QVERIFY(kmeansPP({pts.data(), pts.size()}, 0, 10, 1.0, 1, 1u).centers.isEmpty());
+    // 空簇平衡分支强制触发(片5 复核中2):100 重合点 + 1 离群点,k=3
+    // → 必有两中心重合 → assign 后其一空簇 → 从最大簇迁离均值最远点。
+    // 断言守恒(counts 和=101)且中心无 NaN(平衡后均值仍有限)。
+    std::vector<QVector3D> degenerate(100, QVector3D(10, 10, 10));
+    degenerate.emplace_back(255.0f, 255.0f, 255.0f);
+    const auto d = kmeansPP({degenerate.data(), degenerate.size()}, 3, 10, 1.0,
+                            1, 7u);
+    QCOMPARE(d.centers.size(), 3);
+    qint64 totalCount = 0;
+    for (int i = 0; i < d.counts.size(); ++i) {
+        totalCount += d.counts[i];
+        QVERIFY(qIsFinite(d.centers[i].x()) && qIsFinite(d.centers[i].y()) &&
+                qIsFinite(d.centers[i].z()));
+    }
+    QCOMPARE(totalCount, qint64(101));
 }
 
 // ---- 片4 复核低1 ----

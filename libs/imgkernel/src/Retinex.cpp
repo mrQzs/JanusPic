@@ -64,6 +64,9 @@ QImage ssr(const QImage& argb32, double sigma) {
         !std::isfinite(sigma) || sigma <= 0.0)
         return {};
     const int w = argb32.width(), h = argb32.height();
+    // 片6+7 复核低2:超大 finite σ 会让 box 半径的 int 转换溢出/反射循环
+    // 步数爆炸;σ 超过最长边后模糊已饱和为近全图均值,clamp 无语义损失。
+    sigma = std::min(sigma, double(std::max(w, h)));
 
     int sizes[3];
     boxSizesForGauss(sigma, sizes);

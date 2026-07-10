@@ -139,18 +139,21 @@ QImage claheLab(const QImage& argb32, double clipLimit, const QSize& tiles) {
         }
     }
 
-    // 4) 像素级:tile 中心网格双线性混合 4 邻 LUT;边缘 clamp tile 索引。
+    // 4) 像素级:tile 网格双线性混合 4 邻 LUT;坐标 x/tileW−0.5(cv
+    //    CLAHE_Interpolation_Body 同款 txf = x·inv_tw − 0.5,片6+7 复核
+    //    中1:首版 (x+0.5) 像素中心口径偏半 tile 单位);边缘 clamp tile
+    //    索引(cv 权重在 clamp 前取 frac,边界两口径同退化单 tile)。
     QImage out(w, h, QImage::Format_ARGB32);
     if (out.isNull()) return {};
     for (int y = 0; y < h; ++y) {
         const QRgb* sline = reinterpret_cast<const QRgb*>(argb32.constScanLine(y));
         QRgb* oline = reinterpret_cast<QRgb*>(out.scanLine(y));
-        const double fy = (y + 0.5) / tileH - 0.5;
+        const double fy = double(y) / tileH - 0.5;
         const int ty0 = std::clamp(int(std::floor(fy)), 0, ty - 1);
         const int ty1 = std::clamp(ty0 + 1, 0, ty - 1);
         const double wy1 = std::clamp(fy - ty0, 0.0, 1.0);
         for (int x = 0; x < w; ++x) {
-            const double fx = (x + 0.5) / tileW - 0.5;
+            const double fx = double(x) / tileW - 0.5;
             const int tx0 = std::clamp(int(std::floor(fx)), 0, tx - 1);
             const int tx1 = std::clamp(tx0 + 1, 0, tx - 1);
             const double wx1 = std::clamp(fx - tx0, 0.0, 1.0);
