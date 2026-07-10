@@ -38,17 +38,20 @@ inline int plannedChunks(int rows, qint64 cols, int workers, unsigned hw,
     constexpr int kMaxExplicitChunks = 64;
     if (workers >= 2) return std::min({workers, rows, kMaxExplicitChunks});
     if (hw <= 1) return 1;   // auto:单核/探测失败
-    const qint64 pixels = qint64(rows) * cols;
     const qint64 minPixels =
         (c == CostClass::Nearest) ? (qint64(1) << 21) : (qint64(1) << 18);
-    if (pixels < minPixels) return 1;
+    // 阈值比较用除法:rows*cols < minPixels ⟺ cols ≤ (minPixels−1)/rows,
+    // 免 qint64 乘法对巨值 cols 的有符号溢出 UB(片1 复核低1)。
+    if (cols <= (minPixels - 1) / rows) return 1;
     constexpr int kMinRowsPerChunk = 16;   // 条带过薄→边界重复行占比高
     const int hwCapped = int(std::min(hw, 1024u));   // 防注入巨值转换溢出
     return std::clamp(std::min(hwCapped, rows / kMinRowsPerChunk), 1, rows);
 }
 
 // [0,rows) 均匀切 chunks 条带(前 rem 份多 1 行),K−1 个 std::thread +
-// 调用线程执行末份。fn 按值拷进各线程(捕获引用的 lambda 拷贝廉价)。
+// 调用线程执行末份。fn(chunk, y0, y1):chunk∈[0,K) 为条带号,供需要条带
+// 私有状态的核索引预分配缓冲(resample 私有 ring,设计 §2.3);fn 按值
+// 拷进各线程(捕获引用的 lambda 拷贝廉价)。
 // RAII joiner:即使某次 thread 构造抛出(资源不足),已起线程也先 join
 // 再传播——异常只可能发生在主线程,与串行路径的 bad_alloc 语义同级。
 template <typename Fn>
@@ -56,7 +59,7 @@ void parallelForRows(int rows, int chunks, Fn&& fn) {
     if (rows < 1) return;
     const int k = std::clamp(chunks, 1, rows);
     if (k == 1) {
-        fn(0, rows);
+        fn(0, 0, rows);
         return;
     }
     std::vector<std::thread> pool;
@@ -72,10 +75,10 @@ void parallelForRows(int rows, int chunks, Fn&& fn) {
     int y = 0;
     for (int i = 0; i < k - 1; ++i) {
         const int len = base + (i < rem ? 1 : 0);
-        pool.emplace_back(fn, y, y + len);
+        pool.emplace_back(fn, i, y, y + len);
         y += len;
     }
-    fn(y, rows);   // 末份在调用线程,前台等待型语义占满全部核(设计 §2.4)
+    fn(k - 1, y, rows);   // 末份在调用线程,前台等待型语义占满全部核(§2.4)
 }
 
 }  // namespace janus::imgkernel::internal

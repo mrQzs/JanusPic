@@ -59,7 +59,7 @@ QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
         h2, w2, workers, internal::hardwareWorkers(),
         internal::CostClass::Smooth);
     internal::parallelForRows(h2, chunks, [&, sbase, sbpl, obase, obpl](
-                                              int yBegin, int yEnd) noexcept {
+                                              int, int yBegin, int yEnd) noexcept {
     for (int dy = yBegin; dy < yEnd; ++dy) {
         auto* oline = reinterpret_cast<Pixel*>(obase + dy * obpl);
         for (int dx = 0; dx < w2; ++dx) {

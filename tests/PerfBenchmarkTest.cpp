@@ -11,6 +11,9 @@
 #include "Lut3D.h"
 #include "MosaicEngine.h"
 
+#include "janus/imgkernel/Resample.h"
+#include "janus/imgkernel/Warp.h"
+
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
@@ -20,6 +23,7 @@
 #include "janus/base/Logger.h"
 #include "janus/plugin/EventBus.h"
 
+#include <QtMath>
 #include <QtTest>
 #include <QCoreApplication>
 #include <QDir>
@@ -488,6 +492,41 @@ private slots:
             QTransform t; t.rotate(90);
             return deep.transformed(t, Qt::FastTransformation);
         });
+    }
+
+    // T12:resize/rotate 标量核行块并行探针——auto(0)与串行(1)成对,
+    // 并行收益一目了然;6MP 3000×2000 与 A/B 留档同口径(77ms/867ms 串行
+    // 基线,docs/perf/2026-07-10-opencv-replacement-ab.md)。nearest 与
+    // Lanczos4 分开报数(成本差一个量级,设计门一审低③)。
+    void editKernelScenarios() {
+        using janus::imgkernel::Kernel;
+        using janus::imgkernel::resample;
+        using janus::imgkernel::rotateLanczos;
+        const QImage noise = makeNoise(QImage::Format_ARGB32_Premultiplied);
+        const QImage src6mp = noise.copy(0, 0, 3000, 2000);
+        const QSize half(1500, 1000);
+        benchImage(QStringLiteral("edit/resample-6mp-lanczos4-serial"), 3,
+                   [&] { return resample(src6mp, half, Kernel::Lanczos4, 1); });
+        benchImage(QStringLiteral("edit/resample-6mp-lanczos4-auto"), 3,
+                   [&] { return resample(src6mp, half, Kernel::Lanczos4, 0); });
+        benchImage(QStringLiteral("edit/resample-6mp-nearest-serial"), 3,
+                   [&] { return resample(src6mp, half, Kernel::Nearest, 1); });
+        benchImage(QStringLiteral("edit/resample-6mp-nearest-auto"), 3,
+                   [&] { return resample(src6mp, half, Kernel::Nearest, 0); });
+        const QImage plain = src6mp.convertToFormat(QImage::Format_ARGB32);
+        const QPointF c(plain.width() / 2.0, plain.height() / 2.0);
+        // 45° expand 尺寸与 GeometryEngine 同款 ceil 公式(6MP → 3536×3536)。
+        const double rad = qDegreesToRadians(45.0);
+        const double ac = std::abs(std::cos(rad)), as = std::abs(std::sin(rad));
+        const QSize dsize(
+            int(std::ceil(plain.width() * ac + plain.height() * as - 1e-9)),
+            int(std::ceil(plain.width() * as + plain.height() * ac - 1e-9)));
+        const QPointF shift(dsize.width() / 2.0 - c.x(),
+                            dsize.height() / 2.0 - c.y());
+        benchImage(QStringLiteral("edit/rotate-6mp-45-serial"), 3,
+                   [&] { return rotateLanczos(plain, 45.0, dsize, c, shift, 1); });
+        benchImage(QStringLiteral("edit/rotate-6mp-45-auto"), 3,
+                   [&] { return rotateLanczos(plain, 45.0, dsize, c, shift, 0); });
     }
 
     void colorAdjustScenarios() {

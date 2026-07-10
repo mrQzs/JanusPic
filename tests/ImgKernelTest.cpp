@@ -90,6 +90,9 @@ private slots:
     void parallelForRowsCoversAllRowsExactlyOnce();
     void rotateParallelBitExactAcrossWorkers();
     void rotateParallelAutoLargeAndDegenerate();
+    // ---- T12 片2:resample 三核行块并行 ----
+    void resampleParallelBitExactAcrossWorkers();
+    void resampleParallelAutoLargeAndDegenerate();
 };
 
 void ImgKernelTest::supportRadiusPerKernel() {
@@ -725,6 +728,9 @@ void ImgKernelTest::parallelPlannedChunksAllBranches() {
     // auto:条带下限 16 行(hw 富余时受 rows/16 约束)。
     QCOMPARE(plannedChunks(64, 8192, 0, 16, S), 4);      // 64/16=4 < hw
     QCOMPARE(plannedChunks(2, 1 << 20, 0, 8, S), 1);     // 2/16=0 → clamp 1
+    // 巨值 cols:阈值比较除法化后无乘法溢出 UB(片1 复核低1),正常决策。
+    QCOMPARE(plannedChunks(2, std::numeric_limits<qint64>::max(), 0, 8, S), 1);
+    QCOMPARE(plannedChunks(64, std::numeric_limits<qint64>::max(), 0, 4, S), 4);
 }
 
 void ImgKernelTest::parallelForRowsCoversAllRowsExactlyOnce() {
@@ -735,7 +741,7 @@ void ImgKernelTest::parallelForRowsCoversAllRowsExactlyOnce() {
              {101, 7}, {8, 8}, {3, 8}, {1, 4}, {16, 1}}) {
         std::vector<std::atomic<int>> hits(static_cast<size_t>(rows));
         for (auto& h : hits) h.store(0);
-        parallelForRows(rows, chunks, [&](int y0, int y1) noexcept {
+        parallelForRows(rows, chunks, [&](int, int y0, int y1) noexcept {
             for (int y = y0; y < y1; ++y) hits[size_t(y)].fetch_add(1);
         });
         for (int y = 0; y < rows; ++y)
@@ -806,6 +812,66 @@ void ImgKernelTest::rotateParallelAutoLargeAndDegenerate() {
         QVERIFY(!base.isNull());
         for (const int w : {0, 8})
             QCOMPARE(rotateLanczos(src, 15.0, sz, c, {0, 0}, w), base);
+    }
+}
+
+// ---- T12 片2:resample 三核行块并行 ----
+
+void ImgKernelTest::resampleParallelBitExactAcrossWorkers() {
+    // 小图显式档(设计 §5.1):197×83 质数源 × 缩(59×31)/放(311×157)
+    // × 4 核 × 双位深 × workers{2,3,8} 与串行逐位一致。显式 workers 绕过
+    // 输出像素阈值,小图即真跑多条带——smooth 条带私有 ring 的边界重复
+    // 行、nearest 共享 xmap 全部逼出。
+    const std::initializer_list<Kernel> kernels{
+        Kernel::Nearest, Kernel::Bilinear, Kernel::Bicubic, Kernel::Lanczos4};
+    for (const auto fmt : {QImage::Format_ARGB32_Premultiplied,
+                           QImage::Format_RGBA64_Premultiplied}) {
+        const QImage src = makeNoiseImage(197, 83, fmt, 0xFEEDBEEFu);
+        for (const Kernel k : kernels) {
+            for (const QSize target : {QSize(59, 31), QSize(311, 157)}) {
+                const QImage base = resample(src, target, k, 1);
+                QVERIFY(!base.isNull());
+                for (const int w : {2, 3, 8}) {
+                    const QImage par = resample(src, target, k, w);
+                    QVERIFY2(par == base,
+                             qPrintable(QStringLiteral(
+                                 "fmt=%1 k=%2 %3x%4 workers=%5 位级不一致")
+                                 .arg(int(fmt)).arg(int(k))
+                                 .arg(target.width()).arg(target.height())
+                                 .arg(w)));
+                }
+            }
+        }
+    }
+}
+
+void ImgKernelTest::resampleParallelAutoLargeAndDegenerate() {
+    using janus::imgkernel::internal::CostClass;
+    using janus::imgkernel::internal::plannedChunks;
+    // 大图 auto 档:输出 769×401(308K > smooth 阈值 2^18)缩/放两向,
+    // workers=0 与串行逐位一致——多核机真并行对照,单核机串行自比,均
+    // 有效;「hw≥2 时该输出尺寸决策必 >1」由决策断言独立锁定(注入 hw,
+    // 不依赖本机核数)。nearest 的 auto 阈值分支同样由决策单测锁
+    // (2^21 输出的执行档太重,并行正确性已由显式档覆盖)。
+    QVERIFY(plannedChunks(401, 769, 0, 2, CostClass::Smooth) > 1);
+    const QSize big(769, 401);
+    for (const QSize srcSize : {QSize(1031, 521), QSize(331, 157)}) {
+        const QImage src = makeNoiseImage(srcSize.width(), srcSize.height(),
+                                          QImage::Format_ARGB32_Premultiplied,
+                                          0xDEADBEA7u);
+        const QImage base = resample(src, big, Kernel::Lanczos4, 1);
+        QVERIFY(!base.isNull());
+        QCOMPARE(resample(src, big, Kernel::Lanczos4, 0), base);
+    }
+    // 退化输出:1 行宽条/1×1/3 行×workers8(条带 clamp 到行数),双位深
+    // 交替——不崩、与串行一致。
+    const QImage src = makeNoiseImage(97, 61, QImage::Format_RGBA64_Premultiplied,
+                                      0xACE0FBAu);
+    for (const QSize target : {QSize(300, 1), QSize(1, 1), QSize(64, 3)}) {
+        const QImage base = resample(src, target, Kernel::Bicubic, 1);
+        QVERIFY(!base.isNull());
+        for (const int w : {0, 8})
+            QCOMPARE(resample(src, target, Kernel::Bicubic, w), base);
     }
 }
 

@@ -314,6 +314,16 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   (审核报告附表逐项和实为 ~139),44.7MB 与逐项对账自洽,无 OpenCV 系
   残留。遗留:resize(11×)/旋转(17.7×)标量核的行块并行优化片,另行
   小项立项。
+- ✅ **T12 resize/rotate 行块并行**(已完成,2026-07-10,2 片,双门):
+  设计片 `docs/design/T12-rowband-parallel.md`(三审过门,一审 1高4中1低
+  /二审 1中1低/三审 3低全采纳)。imgkernel 私有 ParallelFor 基建
+  (plannedChunks 纯决策 hw 注入 + parallelForRows std::thread 现起,
+  与 Qt 池正交),rotate 条带化(纯 gather)+ resample 三核(smooth
+  条带私有 ring 主线程预分配/nearest 共享 xmap);公共 API 加 workers=0
+  尾参,调用面零改动。**并行与串行逐位一致**(测试硬断言,T11 A/B 结论
+  自动继承)。6MP 实测:resize Lanczos4 80.8→12.1ms(6.7×)、旋转 45°
+  879.7→122.9ms(7.2×),24MP 旋转外推 ≈0.5s(T11 预算 ≤3s 兑现),
+  留档 `docs/perf/2026-07-10-t12-rowband-parallel.md`。
 
 ## 10. 验收标准(本轮 T1~T4+T2 全部完成时)
 

@@ -1443,7 +1443,7 @@ target_include_directories(tPerfBenchmark PRIVATE
     ${CMAKE_SOURCE_DIR}/plugins/filters/src
     ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
 target_link_libraries(tPerfBenchmark PRIVATE
-    janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+    janus::janus-core janus::janus-base janus::imgkernel Qt6::Gui Qt6::Test)
 if(WIN32)
     target_link_libraries(tPerfBenchmark PRIVATE Psapi)   # GetProcessMemoryInfo
 endif()

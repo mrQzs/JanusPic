@@ -39,6 +39,10 @@ int nearestSourceIndex(int dst, double invScale, int srcSize) noexcept;
 // 同款;三角/立方相位和本为 1)再 8U 定点量化(11-bit,cv 同款),末
 // tap 补差保单轴和精确 2^11——纯色逐位不变的 DC 契约;16U 走 float
 // 累加,末端饱和。同尺寸重采样对四核均逐位恒等(整数相位解析零点)。
-QImage resample(const QImage& premultiplied, const QSize& target, Kernel k);
+// T12:输出行块并行(smooth 每条带私有环缓冲,nearest 行独立),并行与
+// 串行逐位一致;workers:0=auto(硬件并发+护栏,阈值按输出像素)、
+// 1=串行、≥2=显式条带数(测试/限流)。
+QImage resample(const QImage& premultiplied, const QSize& target, Kernel k,
+                int workers = 0);
 
 }  // namespace janus::imgkernel
