@@ -62,8 +62,17 @@ QColor ThemeService::color(janus::plugin::ThemeToken token) const {
 void ThemeService::apply() {
     if (auto* app = qApp) {
         app->setPalette(janus::core::buildPalette(m_mode, m_accent));
-        app->setStyleSheet(janus::core::generateStyleSheet(m_mode, m_accent));
+        // 字号缩放随每次重应用从 config 取现值:明暗切换/品红编辑态重生成
+        // QSS 时缩放不丢失,启动首次 apply 即生效持久化缩放。
+        app->setStyleSheet(janus::core::generateStyleSheet(
+            m_mode, m_accent, fontScalePercent()));
     }
+}
+
+int ThemeService::fontScalePercent() const {
+    if (!m_config) return 100;
+    return qBound(85,
+        m_config->get(QStringLiteral("ui/appearance/fontScale"), 100).toInt(), 130);
 }
 
 QStringList ThemeService::loadBundledFonts() {

@@ -34,6 +34,9 @@ public:
 private:
     void persist();
     void broadcast();
+    // P25 字号缩放:config 的 ui/appearance/fontScale 为单一真值源(设置页
+    // 先落键再触发重应用),夹取策略域 85–130;无 config/无键 = 100。
+    int  fontScalePercent() const;
 
     janus::base::IConfigStore* m_config = nullptr;
     janus::plugin::IEventBus*  m_bus    = nullptr;

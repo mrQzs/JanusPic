@@ -120,6 +120,32 @@ private slots:
                                "#quickBar", "#windowControls"})
             QVERIFY2(qss.contains(QLatin1String(id)), id);
     }
+    void fontScaleScalesBaseFontSize() {
+        // P25 字号缩放:应用级 QSS 的 QWidget{font-size} 会钉死全部部件字号
+        // (样式表字体压过 QApplication::setFont),故缩放必须进 QSS——
+        // generateStyleSheet 第三参按百分比等比缩放 13px 基准(qRound)。
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer)
+                    .contains(QStringLiteral("font-size: 13px")));   // 双参重载 = 100%
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 100)
+                    .contains(QStringLiteral("font-size: 13px")));
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 85)
+                    .contains(QStringLiteral("font-size: 11px")));   // 11.05 → 11
+        const QString qss130 =
+            generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 130);
+        QVERIFY(qss130.contains(QStringLiteral("font-size: 17px"))); // 16.9 → 17
+        QVERIFY2(!qss130.contains(QStringLiteral("font-size: 13px")),
+                 "基准字号声明必须被参数化,不得残留 13px");
+    }
+    void fontScaleGuardsInvalidInput() {
+        // 非法/越界入参防呆:≤0 回落基准;远超策略域的值宽夹取(50–300),
+        // 策略窄域(85–130)由设置层负责。
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 0)
+                    .contains(QStringLiteral("font-size: 13px")));
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, -7)
+                    .contains(QStringLiteral("font-size: 13px")));
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 10000)
+                    .contains(QStringLiteral("font-size: 39px")));   // 300% 上限
+    }
     void darkSoftAccentRendersAsRgba() {
         // 半透明令牌必须走 css() 的 rgba 分支(而非 #rrggbb 丢 alpha)。
         // 原以 %accent-soft% 覆盖;渐变顶栏后 QSS 不再消费该令牌,改用同样

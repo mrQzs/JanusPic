@@ -87,6 +87,32 @@ private slots:
         QCOMPARE(svc.color(ThemeToken::Surface),
                  janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Dark));
     }
+    void applyScalesFontSizeFromConfig() {
+        // P25 字号缩放:apply() 以 config 的 ui/appearance/fontScale 为单一
+        // 真值源生成缩放后的 QSS(13px 基准 ×130% → 17px)。
+        FakeConfig cfg; janus::plugin::EventBus bus;
+        cfg.set("ui/appearance/fontScale", 130);
+        janus::ui::ThemeService svc(&cfg, &bus);
+        svc.apply();
+        QVERIFY(qApp->styleSheet().contains(QStringLiteral("font-size: 17px")));
+        QVERIFY(!qApp->styleSheet().contains(QStringLiteral("font-size: 13px")));
+        // 主题明暗切换重生成 QSS 时缩放不得丢失。
+        svc.setMode(ThemeMode::Dark);
+        QVERIFY(qApp->styleSheet().contains(QStringLiteral("font-size: 17px")));
+    }
+    void applyClampsFontScaleToPolicyRange() {
+        // 越界配置按设置页策略域 85–130 夹取;无键 = 100% 基准。
+        FakeConfig cfg; janus::plugin::EventBus bus;
+        janus::ui::ThemeService svc(&cfg, &bus);
+        svc.apply();
+        QVERIFY(qApp->styleSheet().contains(QStringLiteral("font-size: 13px")));
+        cfg.set("ui/appearance/fontScale", 9999);
+        svc.apply();
+        QVERIFY(qApp->styleSheet().contains(QStringLiteral("font-size: 17px")));
+        cfg.set("ui/appearance/fontScale", 1);
+        svc.apply();
+        QVERIFY(qApp->styleSheet().contains(QStringLiteral("font-size: 11px")));
+    }
     void redundantSetDoesNotPublish() {
         // No-op guard: setting the already-current mode/accent must not restyle
         // or fire a spurious theme.changed event.

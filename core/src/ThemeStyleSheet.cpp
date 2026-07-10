@@ -35,6 +35,12 @@ AccentSet accentTokens(ThemeAccent a) {
 }  // namespace
 
 QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
+    // 兼容转发:保住旧双参导出符号(外部插件 ABI),字号取 100% 基准。
+    return generateStyleSheet(mode, accent, 100);
+}
+
+QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
+                           int fontScalePercent) {
     const AccentSet acc = accentTokens(accent);
     const QColor accentBase = tokenColor(acc.base, mode);
 
@@ -55,13 +61,18 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
     v["accent-press"]   = css(tokenColor(acc.press, mode));
     v["accent-line"]    = css(tokenColor(acc.line, mode));
     v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
+    // P25 字号缩放:13px 基准 × 百分比(qRound)。应用级 QSS 的 QWidget{font-size}
+    // 压过 QApplication::setFont(样式表下字体不传播),缩放必须写进样式表。
+    // ≤0 回落 100;宽夹取 50–300 防呆,策略窄域(85–130)由设置层夹取。
+    const int pct = fontScalePercent > 0 ? qBound(50, fontScalePercent, 300) : 100;
+    v["font-size"]      = QStringLiteral("%1px").arg(qRound(13.0 * pct / 100.0));
     // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
     QString qss = QStringLiteral(R"(
 QWidget {
     background-color: %surface%;
     color: %text%;
     font-family: "Space Grotesk", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-    font-size: 13px;
+    font-size: %font-size%;
 }
 QMainWindow, QDialog { background-color: %surface%; }
 QToolTip {

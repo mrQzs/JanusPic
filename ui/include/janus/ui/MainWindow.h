@@ -212,8 +212,9 @@ private:
     void applyOverlayFromConfig();
     void restoreWindowSession();
     bool restoreLastDocument();
-    // P25 界面字号缩放:进程级 QApplication 字体,基准字号首次记录防累乘。
-    void applyFontScale(int percent);   // 返回是否已发起打开（无文档时显欢迎屏）
+    // P25 界面字号缩放:进程级 QApplication 字体(基准首次记录防累乘)+
+    // 驱动主题服务按 config 重生成全局 QSS(其 font-size 否则钉死字号)。
+    void applyFontScale(int percent);
     void saveWindowSession();
     void saveCurrentViewState();   // 持久化当前 ImageView 的缩放/旋转/翻转
     void clearThumbnails();

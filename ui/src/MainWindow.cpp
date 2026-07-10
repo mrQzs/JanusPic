@@ -63,6 +63,7 @@
 #include "janus/plugin/IFavoritesService.h"   // D9:放映窗收藏服务注入
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/ThemeService.h"   // 字号缩放:驱动全局 QSS 重生成
 
 #include <QAction>
 #include <QActionGroup>
@@ -2105,6 +2106,15 @@ void MainWindow::applyFontScale(int percent) {
     QFont f = QApplication::font();
     f.setPointSizeF(kBasePt * percent / 100.0);
     QApplication::setFont(f);
+    // 应用级 QSS 的 QWidget{font-size} 会钉死全部部件字号(样式表字体压过
+    // setFont,真机实证滑块曾 no-op)——须让主题服务按 config 重生成缩放
+    // QSS(设置页/重置路径均先落键再到这里;启动路径键本就已持久化)。
+    // 具体类内聚在 ui 模块,测试注册的 Fake 主题 cast 落空则只走 setFont。
+    if (m_ctx && m_ctx->services()) {
+        if (auto* theme = dynamic_cast<ThemeService*>(
+                m_ctx->services()->get<janus::plugin::IThemeService>()))
+            theme->apply();
+    }
 }
 
 void MainWindow::onNavNext()  {
