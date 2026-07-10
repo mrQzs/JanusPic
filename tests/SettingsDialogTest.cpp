@@ -400,6 +400,44 @@ private slots:
         QCOMPARE(spy.count(), 2);
     }
 
+    // Codex 复核 P2:键盘调值后 200ms 内关闭对话框(done:关闭钮/Esc/X),
+    // 须立即冲洗未到期提交——对话框是 MainWindow 栈局部,exec 返回即析构,
+    // 不冲洗会静默丢用户最后一次调值。
+    void fontScalePendingCommitFlushedOnClose() {
+        m_cfg->set(QStringLiteral("ui/appearance/fontScale"), 100);
+        SettingsDialog dlg(m_ctx);
+        auto* slider = dlg.findChild<QSlider*>(QStringLiteral("fontScale"));
+        QVERIFY(slider);
+        QSignalSpy spy(&dlg, &SettingsDialog::fontScalePercentChanged);
+        QTest::keyClick(slider, Qt::Key_Right);   // 100→101,防抖未到期
+        dlg.reject();                             // Esc 路径:同步冲洗
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toInt(), 101);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/fontScale"), 0).toInt(), 101);
+        QTest::qWait(300);   // 防抖表已停,不得补发
+        QCOMPARE(spy.count(), 1);
+    }
+
+    // Codex 复核 P2:键盘调值后随即按住手柄拖动,已挂防抖须取消——否则
+    // 到期会在拖动中途提交中间值并触发全局 QSS 重排,违背「释放才应用」。
+    void fontScaleDragCancelsPendingDebounce() {
+        m_cfg->set(QStringLiteral("ui/appearance/fontScale"), 100);
+        SettingsDialog dlg(m_ctx);
+        auto* slider = dlg.findChild<QSlider*>(QStringLiteral("fontScale"));
+        QVERIFY(slider);
+        QSignalSpy spy(&dlg, &SettingsDialog::fontScalePercentChanged);
+        QTest::keyClick(slider, Qt::Key_Right);   // 100→101,防抖表已启动
+        slider->setSliderDown(true);              // 随即开始拖动(sliderPressed)
+        slider->setValue(110);                    // 拖动中间值
+        QTest::qWait(300);                        // 若未取消,防抖在此提交 110
+        QCOMPARE(spy.count(), 0);                 // 拖动期间不得提交
+        slider->setValue(120);
+        slider->setSliderDown(false);             // 释放(sliderReleased)→ 立即提交
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toInt(), 120);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/fontScale"), 0).toInt(), 120);
+    }
+
     void prefetchSpinWritesConfig() {
         m_cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
         SettingsDialog dlg(m_ctx);

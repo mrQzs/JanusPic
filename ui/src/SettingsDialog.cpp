@@ -214,7 +214,20 @@ QWidget* SettingsDialog::buildAppearancePage() {
         // 拖动中只预览标签(释放时统一提交);其余路径重启防抖表。
         if (!m_fontScale->isSliderDown()) m_fontScaleCommitTimer->start();
     });
+    connect(m_fontScale, &QSlider::sliderPressed, page, [this]() {
+        // 键盘调值后随即按住拖动:取消已挂防抖,拖动期间不得提交中间值,
+        // 保「释放才应用」(Codex 复核 P2)。
+        m_fontScaleCommitTimer->stop();
+    });
     connect(m_fontScale, &QSlider::sliderReleased, page, [this]() {
+        m_fontScaleCommitTimer->stop();
+        commitFontScale();
+    });
+    // 对话框以 done() 收场(关闭钮 accept/Esc reject/标题栏X)即冲洗未到期
+    // 提交:对话框是 MainWindow 栈局部,exec 返回随即析构,不冲洗会静默丢
+    // 用户最后一次键盘/滚轮调值(Codex 复核 P2)。commitFontScale 幂等,
+    // 无未到期提交时空转。
+    connect(this, &QDialog::finished, this, [this](int) {
         m_fontScaleCommitTimer->stop();
         commitFontScale();
     });
