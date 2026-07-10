@@ -877,7 +877,10 @@ void MainWindow::buildMenus() {
     rcl->setSpacing(2);
     rcl->addWidget(buildQuickBar());
     m_winControls = new WindowControls(rightCluster);
-    m_winControls->setFixedTint(Qt::white);   // 渐变顶栏窗控恒白(关闭键悬停红底白叉)
+    // 金属渐变右浅区窗控(.menubar .winbtn):常态黑 60%,悬停近黑 #0a0b0d;
+    // 关闭键悬停 Danger 红底 → Active 白叉。
+    m_winControls->setFixedTint(QColor(0, 0, 0, 153), QColor(0x0a, 0x0b, 0x0d),
+                                Qt::white);
     rcl->addWidget(m_winControls);
     connect(m_winControls, &WindowControls::minimizeRequested, this, &QWidget::showMinimized);
     connect(m_winControls, &WindowControls::maximizeToggleRequested, this,
@@ -1398,11 +1401,18 @@ QWidget* MainWindow::buildQuickBar() {
 }
 
 void MainWindow::retintQuickBar() {
-    // 渐变顶栏(app.html .menubar .iconbtn{color:#fff}):qbar 图标恒白,
-    // 不随明暗主题;仍保留调用点(DPR 变化按新倍率重渲保持锐利)。
-    const QColor c = Qt::white;
-    for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it)
-        it.key()->setIcon(IconRepository::icon(it.value(), c, 18));
+    // 金属渐变右浅区(app.html .menubar .iconbtn{color:#2a2c31}):qbar 图标
+    // 恒深色,不随明暗主题;悬停近黑(.iconbtn:hover{color:#0a0b0d})经
+    // QIcon::Active 生效(autoRaise 悬停取该模式)。仍保留调用点(DPR 变化
+    // 按新倍率重渲保持锐利)。
+    const QColor c(0x2a, 0x2c, 0x31);
+    const QColor hover(0x0a, 0x0b, 0x0d);
+    for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it) {
+        QIcon icon = IconRepository::icon(it.value(), c, 18);
+        if (!icon.isNull())
+            icon.addPixmap(IconRepository::pixmap(it.value(), hover, 18), QIcon::Active);
+        it.key()->setIcon(icon);
+    }
 }
 
 void MainWindow::retintFloatToolbar() {

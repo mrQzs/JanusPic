@@ -53,11 +53,23 @@ void WindowControls::relayout() {
 
 void WindowControls::renderIcons() {
     const QColor c = m_fixedTint.isValid() ? m_fixedTint : m_color;
-    if (m_min)   m_min->setIcon(IconRepository::icon(QStringLiteral("win-min"), c, m_min->iconSize().width()));
-    if (m_max)   m_max->setIcon(IconRepository::icon(
+    // 悬停色经 QIcon::Active 生效:autoRaise 按钮悬停时样式取 Active 模式位图。
+    // 关闭键悬停底为 Danger 红(全局 QSS),深色叉不可读 → closeHover 单独取色。
+    const auto mk = [&](const QString& id, int px, const QColor& hover) {
+        QIcon icon = IconRepository::icon(id, c, px);
+        if (hover.isValid() && !icon.isNull())
+            icon.addPixmap(IconRepository::pixmap(id, hover, px), QIcon::Active);
+        return icon;
+    };
+    if (m_min)   m_min->setIcon(mk(QStringLiteral("win-min"),
+                                   m_min->iconSize().width(), m_hoverTint));
+    if (m_max)   m_max->setIcon(mk(
                      m_maximized ? QStringLiteral("win-restore") : QStringLiteral("win-max"),
-                     c, m_max->iconSize().width()));
-    if (m_close) m_close->setIcon(IconRepository::icon(QStringLiteral("win-close"), c, m_close->iconSize().width()));
+                     m_max->iconSize().width(), m_hoverTint));
+    if (m_close) m_close->setIcon(mk(QStringLiteral("win-close"),
+                                     m_close->iconSize().width(),
+                                     m_closeHoverTint.isValid() ? m_closeHoverTint
+                                                                : m_hoverTint));
 }
 
 void WindowControls::setMaximized(bool maximized) {
@@ -71,8 +83,11 @@ void WindowControls::retint(const QColor& color) {
     renderIcons();
 }
 
-void WindowControls::setFixedTint(const QColor& color) {
-    m_fixedTint = color;
+void WindowControls::setFixedTint(const QColor& color, const QColor& hover,
+                                  const QColor& closeHover) {
+    m_fixedTint      = color;
+    m_hoverTint      = hover;
+    m_closeHoverTint = closeHover;
     renderIcons();
 }
 

@@ -59,31 +59,41 @@ private slots:
     void rotateShortcutsBound();
     void commandPaletteDualShortcut();
     void quickBarRerendersOnDprChange();
-    void menuBarChromeWhiteOnGradient();
+    void menuBarChromeDarkOnLightZone();
 };
 
 namespace {
 
-// 图标位图中是否存在白色描边像素。转非预乘格式判色(offscreen 下描边细,
-// 预乘 ARGB 会把半透明白像素的 rgb 一并压低),白描边非预乘 rgb 恒 255。
-bool iconHasWhiteStroke(const QIcon& icon, const QSize& size) {
-    const QImage img = icon.pixmap(size).toImage()
+// 图标指定模式位图中是否存在满足判色谓词的描边像素。转非预乘格式判色
+// (offscreen 下描边细,预乘 ARGB 会把半透明像素的 rgb 一并压低)。
+template <typename Pred>
+bool iconHasStroke(const QIcon& icon, const QSize& size, QIcon::Mode mode,
+                   Pred pred) {
+    const QImage img = icon.pixmap(size, mode).toImage()
                            .convertToFormat(QImage::Format_ARGB32);
     for (int y = 0; y < img.height(); ++y)
         for (int x = 0; x < img.width(); ++x) {
             const QRgb px = img.pixel(x, y);
-            if (qAlpha(px) > 120 && qRed(px) >= 250 && qGreen(px) >= 250
-                && qBlue(px) >= 250)
-                return true;
+            if (qAlpha(px) > 120 && pred(px)) return true;
         }
     return false;
 }
 
+// 白描边:非预乘 rgb 恒 255。
+bool isWhitePx(QRgb px) {
+    return qRed(px) >= 250 && qGreen(px) >= 250 && qBlue(px) >= 250;
+}
+// 深描边:金属渐变右浅区前景(#2a2c31 一族,近黑)。
+bool isDarkPx(QRgb px) {
+    return qRed(px) <= 80 && qGreen(px) <= 80 && qBlue(px) <= 80;
+}
+
 }  // namespace
 
-// app.html 渐变顶栏:qbar 图标与窗控图标恒白(.menubar .iconbtn/.winbtn 白前景),
-// 不随明暗主题;否则浅色主题下深色图标在渐变底上不可见。
-void MainWindowChromeTest::menuBarChromeWhiteOnGradient() {
+// app.html 金属渐变顶栏改版:右浅区前景深色——qbar 图标 #2a2c31、窗控图标
+// 黑 60%,不随明暗主题(否则白图标在右浅区不可见);关闭键悬停 Danger 红底,
+// 图标须经 QIcon::Active 转白(Normal 深叉在红底不可读)。
+void MainWindowChromeTest::menuBarChromeDarkOnLightZone() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeWhite"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
@@ -91,13 +101,17 @@ void MainWindowChromeTest::menuBarChromeWhiteOnGradient() {
 
     auto* open = window.findChild<QToolButton*>(QStringLiteral("qbOpen"));
     QVERIFY(open);
-    QVERIFY2(iconHasWhiteStroke(open->icon(), open->iconSize()),
-             "qbar 图标应为白色描边(渐变顶栏)");
+    QVERIFY2(iconHasStroke(open->icon(), open->iconSize(), QIcon::Normal, isDarkPx),
+             "qbar 图标应为深色描边(金属渐变右浅区)");
+    QVERIFY2(!iconHasStroke(open->icon(), open->iconSize(), QIcon::Normal, isWhitePx),
+             "qbar 图标不应再是旧版白描边");
 #ifdef Q_OS_WIN
     auto* close = window.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
     QVERIFY(close);
-    QVERIFY2(iconHasWhiteStroke(close->icon(), close->iconSize()),
-             "窗控图标应为白色描边(渐变顶栏固定 tint)");
+    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Normal, isDarkPx),
+             "窗控图标常态应为深色描边(右浅区固定 tint)");
+    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Active, isWhitePx),
+             "关闭键悬停(Active)应为白色描边(Danger 红底白叉)");
 #endif
 }
 

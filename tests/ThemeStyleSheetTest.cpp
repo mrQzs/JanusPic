@@ -78,30 +78,39 @@ private slots:
         const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
         QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 5px 0px;")));
     }
-    void menuBarUsesBrandGradientBothModes() {
-        // app.html 设计:菜单栏底色为品牌青→品红横向渐变(#00b1d0→#db3e97),
-        // 定义在主题块之外 → 跨明暗主题恒定(设计稿即字面量,非令牌)。
+    void menuBarUsesMetalGradientBothModes() {
+        // app.html 改版:菜单栏底色为 105° 黑→白金属渐变(左深右浅,
+        // #060709→#1b1d22→#82868e→#c6c9ce→#ffffff),定义在主题块之外
+        // → 跨明暗主题恒定(设计稿即字面量,非令牌)。
         for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
             const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
             QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 5px 0px; "
                 "background-color: qlineargradient(")));
-            QVERIFY(qss.contains(QStringLiteral("#00b1d0")));
-            QVERIFY(qss.contains(QStringLiteral("#db3e97")));
+            QVERIFY(qss.contains(QStringLiteral("#060709")));
+            QVERIFY(qss.contains(QStringLiteral("#82868e")));
+            QVERIFY(qss.contains(QStringLiteral("stop:1 #ffffff")));
+            QVERIFY2(!qss.contains(QStringLiteral("#00b1d0")),
+                     "旧版青品红渐变应移除");
         }
     }
-    void menuBarForegroundIsWhiteOnGradient() {
-        // 渐变底上前景一律白色:菜单项白字、悬停/按压半透明白;qbar 按钮
-        // 限定 #quickBar 作用域(坞里步进器同属性但仍走 surface 悬停);
-        // qsep 白 35%;窗控悬停半透明白(关闭键仍 Danger 红,另有专属规则)。
+    void menuBarSplitZoneForeground() {
+        // 金属渐变前景分区:左深区菜单项白字、悬停半透明白(不变);
+        // 右浅区 qbar 悬停/按压半透明黑(限定 #quickBar 作用域,坞里步进器
+        // 同属性仍走 surface 悬停);qsep 黑 25%;窗控悬停半透明黑
+        // (关闭键仍 Danger 红,另有专属规则)。
         const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
         QVERIFY(qss.contains(QStringLiteral(
             "QMenuBar::item:selected { background-color: rgba(255, 255, 255, 0.20)")));
         QVERIFY(qss.contains(QStringLiteral(
-            "#quickBar QToolButton[janusQuickBtn=\"true\"]:hover")));
+            "#quickBar QToolButton[janusQuickBtn=\"true\"]:hover { "
+            "background: rgba(0, 0, 0, 0.10)")));
         QVERIFY(qss.contains(QStringLiteral(
-            "QFrame#qbSep { background-color: rgba(255, 255, 255, 0.35)")));
+            "#quickBar QToolButton[janusQuickBtn=\"true\"]:pressed { "
+            "background: rgba(0, 0, 0, 0.16)")));
         QVERIFY(qss.contains(QStringLiteral(
-            "QToolButton[janusWinBtn=\"true\"]:hover { background: rgba(255, 255, 255, 0.20)")));
+            "QFrame#qbSep { background-color: rgba(0, 0, 0, 0.25)")));
+        QVERIFY(qss.contains(QStringLiteral(
+            "QToolButton[janusWinBtn=\"true\"]:hover { background: rgba(0, 0, 0, 0.10)")));
     }
     void menuBarCornerWidgetsTransparent() {
         // 渐变底下角部件(品牌标/右簇/qbar/窗控)须透底,防止 QWidget 基底

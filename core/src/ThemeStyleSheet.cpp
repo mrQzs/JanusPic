@@ -70,9 +70,11 @@ QToolTip {
     border: 1px solid %hairline-strong%;
     padding: 4px 8px;
 }
-/* 渐变顶栏(app.html):青→品红横向渐变,设计稿即字面量(非令牌)且定义在
-   主题块外 → 跨明暗模式恒定;其上前景一律白,悬停/按压用半透明白叠加。 */
-QMenuBar { padding: 5px 0px; background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #00b1d0, stop:1 #db3e97); border-bottom: 1px solid %hairline%; color: #ffffff; }
+/* 金属渐变顶栏(app.html 改版):105° 黑→白渐变,左深右浅。设计稿即字面量
+   (非令牌)且定义在主题块外 → 跨明暗模式恒定。46px 高的横条上 105° 的纵向
+   分量可忽略,取横向近似;顶部白高光叠层与 inset 上白/下黑描边 QSS 无法表达,
+   略去。前景分区:左深区(品牌/菜单项)白;右浅区(qbar/窗控)深,见下。 */
+QMenuBar { padding: 5px 0px; background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #060709, stop:0.32 #1b1d22, stop:0.42 #82868e, stop:0.5 #c6c9ce, stop:1 #ffffff); border-bottom: 1px solid %hairline%; color: #ffffff; }
 QMenuBar::item { background: transparent; padding: 4px 10px; color: #ffffff; }
 QMenuBar::item:selected { background-color: rgba(255, 255, 255, 0.20); color: #ffffff; }
 QMenuBar::item:pressed { background-color: rgba(255, 255, 255, 0.30); color: #ffffff; }
@@ -177,16 +179,16 @@ QToolButton[janusQuickBtn="true"], QPushButton[janusQuickBtn="true"] {
 QToolButton[janusQuickBtn="true"]:hover,   QPushButton[janusQuickBtn="true"]:hover   { background: %surface-hover%;  color: %text%; }
 QToolButton[janusQuickBtn="true"]:pressed, QPushButton[janusQuickBtn="true"]:pressed { background: %surface-active%; color: %text%; }
 QToolButton[janusQuickBtn="true"]:disabled, QPushButton[janusQuickBtn="true"]:disabled { color: %text-faint%; }
-/* 渐变顶栏内的 qbar 按钮悬停/按压改半透明白(.menubar .iconbtn);限定
+/* 金属渐变右浅区的 qbar 按钮悬停/按压半透明黑(.menubar .iconbtn);限定
    #quickBar 作用域,坞控制条步进器等同属性按钮仍走上面的 surface 悬停。 */
-#quickBar QToolButton[janusQuickBtn="true"]:hover { background: rgba(255, 255, 255, 0.20); }
-#quickBar QToolButton[janusQuickBtn="true"]:pressed { background: rgba(255, 255, 255, 0.30); }
-/* 细分隔线:qbar 在渐变底上用白 35%(.menubar .qsep);状态栏仍 hairline。 */
-QFrame#qbSep { background-color: rgba(255, 255, 255, 0.35); border: none; margin: 7px 0; }
+#quickBar QToolButton[janusQuickBtn="true"]:hover { background: rgba(0, 0, 0, 0.10); }
+#quickBar QToolButton[janusQuickBtn="true"]:pressed { background: rgba(0, 0, 0, 0.16); }
+/* 细分隔线:qbar 在右浅区用黑 25%(.menubar .qsep);状态栏仍 hairline。 */
+QFrame#qbSep { background-color: rgba(0, 0, 0, 0.25); border: none; margin: 7px 0; }
 QFrame#sbSep { background-color: %hairline%; border: none; margin: 5px 0; }
-/* 自绘窗口控制(.menubar .winbtn):渐变底上悬停半透明白;关闭键悬停 Danger 红。 */
+/* 自绘窗口控制(.menubar .winbtn):右浅区悬停半透明黑;关闭键悬停 Danger 红。 */
 QToolButton[janusWinBtn="true"] { background: transparent; border: none; border-radius: 0; }
-QToolButton[janusWinBtn="true"]:hover { background: rgba(255, 255, 255, 0.20); }
+QToolButton[janusWinBtn="true"]:hover { background: rgba(0, 0, 0, 0.10); }
 QToolButton[janusWinClose="true"]:hover { background: %danger%; }
 )");
 

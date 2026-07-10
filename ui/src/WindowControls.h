@@ -18,8 +18,11 @@ public:
     void setMaximized(bool maximized);            // 切最大化/还原图标
     bool isMaximizedState() const { return m_maximized; }
     void retint(const QColor& color);             // 按主题色重渲图标
-    // 渐变顶栏:固定图标色(恒白),此后 PaletteChange 不再覆写;传无效色恢复跟随调色板。
-    void setFixedTint(const QColor& color);
+    // 金属渐变顶栏:固定图标色(不随主题),此后 PaletteChange 不再覆写;传无效色
+    // 恢复跟随调色板。hover 有效时为悬停(QIcon::Active,autoRaise 悬停取该模式)
+    // 提供强调色;closeHover 有效时关闭键悬停单独取色(Danger 红底须白叉)。
+    void setFixedTint(const QColor& color, const QColor& hover = QColor(),
+                      const QColor& closeHover = QColor());
 
 signals:
     void minimizeRequested();
@@ -38,7 +41,9 @@ private:
     QToolButton* m_max   = nullptr;
     QToolButton* m_close = nullptr;
     QColor       m_color;
-    QColor       m_fixedTint;        // 有效时优先于 m_color(渐变顶栏恒白)
+    QColor       m_fixedTint;        // 有效时优先于 m_color(金属渐变右浅区深色)
+    QColor       m_hoverTint;        // 有效时悬停(Active)强调色
+    QColor       m_closeHoverTint;   // 有效时关闭键悬停专属色(红底白叉)
     bool         m_maximized = false;
 };
 
