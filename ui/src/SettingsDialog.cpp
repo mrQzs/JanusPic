@@ -35,6 +35,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -186,7 +187,9 @@ QWidget* SettingsDialog::buildAppearancePage() {
     connect(m_themeLight, &QRadioButton::toggled, page, leaveAuto);
     connect(m_themeDark, &QRadioButton::toggled, page, leaveAuto);
 
-    // 界面字号缩放 85–130%(设计):释放时应用并持久化。
+    // 界面字号缩放 85–130%(设计):鼠标拖动释放时立即应用;键盘方向键/
+    // PageUp/PageDown、滚轮、槽点击等非拖动调值走防抖提交(无障碍路径同样
+    // 持久化+应用)。两路都经 commitFontScale 保「先写键再发信号」次序。
     m_fontScale = new QSlider(Qt::Horizontal, page);
     m_fontScale->setObjectName(QStringLiteral("fontScale"));
     m_fontScale->setRange(85, 130);
@@ -198,16 +201,22 @@ QWidget* SettingsDialog::buildAppearancePage() {
             : 100;
         QSignalBlocker b(m_fontScale);
         m_fontScale->setValue(cur);
+        m_fontScaleCommitted = cur;
         fontScaleLabel->setText(QStringLiteral("%1%").arg(cur));
     }
-    connect(m_fontScale, &QSlider::valueChanged, page, [fontScaleLabel](int v) {
+    m_fontScaleCommitTimer = new QTimer(this);
+    m_fontScaleCommitTimer->setSingleShot(true);
+    m_fontScaleCommitTimer->setInterval(200);   // 键盘连击/滚轮连滚合并为一次提交
+    connect(m_fontScaleCommitTimer, &QTimer::timeout,
+            this, &SettingsDialog::commitFontScale);
+    connect(m_fontScale, &QSlider::valueChanged, page, [this, fontScaleLabel](int v) {
         fontScaleLabel->setText(QStringLiteral("%1%").arg(v));
+        // 拖动中只预览标签(释放时统一提交);其余路径重启防抖表。
+        if (!m_fontScale->isSliderDown()) m_fontScaleCommitTimer->start();
     });
     connect(m_fontScale, &QSlider::sliderReleased, page, [this]() {
-        const int v = m_fontScale->value();
-        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
-            cfg->set(QStringLiteral("ui/appearance/fontScale"), v);
-        emit fontScalePercentChanged(v);
+        m_fontScaleCommitTimer->stop();
+        commitFontScale();
     });
     auto* fontRow = new QHBoxLayout;
     fontRow->addWidget(new QLabel(QStringLiteral("界面字号缩放"), page));
@@ -243,6 +252,19 @@ QWidget* SettingsDialog::buildAppearancePage() {
     lay->addStretch(1);
     return page;
 }
+
+// 字号缩放提交:值较上次提交未变时不动作(原地点击释放/防抖与释放重叠防重)。
+// 次序固定:先写 config 再发信号——MainWindow 收信号后驱动 ThemeService::apply
+// 按 config 重生成缩放 QSS(a8f3a1f 单一真值源),写后发才能读到新值。
+void SettingsDialog::commitFontScale() {
+    const int v = m_fontScale->value();
+    if (v == m_fontScaleCommitted) return;
+    m_fontScaleCommitted = v;
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        cfg->set(QStringLiteral("ui/appearance/fontScale"), v);
+    emit fontScalePercentChanged(v);
+}
+
 QWidget* SettingsDialog::buildPerformancePage() {
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("perfPage"));
@@ -1093,7 +1115,13 @@ void SettingsDialog::restoreDefaults() {
         savePrintOptions(*cfg, PrintPreviewDialog::Options{},
                          QStringLiteral("print/default/"));
     }
-    if (m_fontScale) m_fontScale->setValue(100);   // 不阻塞:valueChanged 只刷新标签,写键在上面
+    if (m_fontScale) {
+        m_fontScale->setValue(100);   // 不阻塞:valueChanged 刷新标签并启动防抖表
+        // 写键在上面、发信号在下面由本函数显式完成;同步已提交值并停表,
+        // 防止防抖到期后按旧值二次提交/二次发射。
+        if (m_fontScaleCommitTimer) m_fontScaleCommitTimer->stop();
+        m_fontScaleCommitted = 100;
+    }
     if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
     if (m_decodeThreads)  { QSignalBlocker b(m_decodeThreads);  m_decodeThreads->setValue(2); }
     if (m_rawPreview)     { QSignalBlocker b(m_rawPreview);     m_rawPreview->setChecked(true); }

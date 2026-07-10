@@ -364,6 +364,42 @@ private slots:
         QCOMPARE(fontScale->maximum(), 130);
     }
 
+    // 无障碍:键盘方向键/PageUp 调「字号缩放」不经 sliderReleased,也须
+    // 持久化并应用(防抖合并提交),且保持「先写 config 再发信号」次序
+    // (ThemeService::apply 按 config 重生成 QSS 依赖该次序,a8f3a1f)。
+    void fontScaleKeyboardCommitsConfigAndEmits() {
+        m_cfg->set(QStringLiteral("ui/appearance/fontScale"), 100);
+        SettingsDialog dlg(m_ctx);
+        auto* slider = dlg.findChild<QSlider*>(QStringLiteral("fontScale"));
+        QVERIFY(slider);
+        QCOMPARE(slider->value(), 100);
+        QSignalSpy spy(&dlg, &SettingsDialog::fontScalePercentChanged);
+        // 发信号那一刻 config 必须已写入(次序断言:收信端按 config 应用)。
+        int cfgAtEmit = -1;
+        connect(&dlg, &SettingsDialog::fontScalePercentChanged, this, [&](int) {
+            cfgAtEmit = m_cfg->get(QStringLiteral("ui/appearance/fontScale"), -1).toInt();
+        });
+
+        QTest::keyClick(slider, Qt::Key_Right);   // 100→101,纯键盘路径
+        QCOMPARE(slider->value(), 101);
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 5000);
+        QCOMPARE(spy.at(0).at(0).toInt(), 101);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/fontScale"), 0).toInt(), 101);
+        QCOMPARE(cfgAtEmit, 101);
+
+        // PageUp 连击:事件间不跑事件循环,防抖应合并为一次提交(终值一致)。
+        QTest::keyClick(slider, Qt::Key_PageUp);
+        QTest::keyClick(slider, Qt::Key_PageUp);
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 5000);
+        const int v = slider->value();
+        QVERIFY(v > 101);
+        QCOMPARE(spy.at(1).at(0).toInt(), v);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/fontScale"), 0).toInt(), v);
+        QCOMPARE(cfgAtEmit, v);
+        QTest::qWait(300);   // 防抖静默期后不得补发第三次
+        QCOMPARE(spy.count(), 2);
+    }
+
     void prefetchSpinWritesConfig() {
         m_cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
         SettingsDialog dlg(m_ctx);
@@ -500,6 +536,8 @@ private slots:
         QCOMPARE(wheelSpy.at(0).at(0).toBool(), false);   // 出厂默认:滚轮=缩放
         QCOMPARE(fontSpy.count(), 1);
         QCOMPARE(fontSpy.at(0).at(0).toInt(), 100);
+        QTest::qWait(300);   // 防抖静默期后不得补发(恢复默认已显式发过一次)
+        QCOMPARE(fontSpy.count(), 1);
 
         // UI 同步抽查(config 与控件一致,防"看着没恢复"错觉)
         QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockZoom"))->isChecked());

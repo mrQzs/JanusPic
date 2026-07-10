@@ -13,6 +13,7 @@ class QRadioButton;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
+class QTimer;
 class QToolButton;
 
 namespace janus::core { class ICoreContext; }
@@ -59,6 +60,7 @@ private:
     QWidget* buildKeysPage();        // 命令未注册返回 nullptr
     void     refreshAssocCount();
     void     restoreDefaults();
+    void     commitFontScale();   // 字号缩放提交:先写 config 再发信号,值未变不动作
 
     janus::core::ICoreContext* m_ctx = nullptr;
     QListWidget*    m_nav   = nullptr;
@@ -92,6 +94,8 @@ private:
     // P25 扩容成员
     QRadioButton* m_themeAuto = nullptr;
     QSlider*      m_fontScale = nullptr;
+    QTimer*       m_fontScaleCommitTimer = nullptr;   // 键盘/滚轮调值防抖提交
+    int           m_fontScaleCommitted = 100;         // 上次已提交(写键+发信号)的值
     QCheckBox*    m_statusBarVisible = nullptr;
     QSpinBox*     m_decodeThreads = nullptr;   // A6:解码线程数(重启生效)
     QRadioButton* m_rawPreview = nullptr;      // A6:RAW 嵌入预览(默认)
