@@ -298,6 +298,14 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   4 模块+20 插件+exe,测试目标不开;体积 core −3%/插件 −26KB)。
   分发体积 130→~111MB;「OpenCV 换实现 −77MB」明示非目标,独立立项
   待质量对齐论证(设计 §2.4)。
+- 🚧 **T11 OpenCV 换实现 −77MB 全退场**(已立项,2026-07-10,设计门通过,
+  实施中):设计片 `docs/design/T11-opencv-replacement.md`(三审过门,
+  一审 9 条+二审 4 条全采纳,三审零缺陷)。T10 遗留「质量对齐论证」落成
+  双层机制:契约层(现有 5 测试文件确认零 OpenCV golden,新增性质断言+
+  5 处 QSKIP 摘除)+ 对照层(过渡期 tAlgoParity 与 cv 跑 PSNR/相关系数,
+  数据留档后随退场删)。9 片:libs/imgkernel 静态库自研核(分离重采样
+  4 档/仿射 Lanczos4 旋转/kmeans++/CLAHE/SSR box-gauss)→ 4 引擎切换 →
+  退场收尾;分发 ~111→~34MB,Debug 配置附带转全功能。
 
 ## 10. 验收标准(本轮 T1~T4+T2 全部完成时)
 
