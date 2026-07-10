@@ -16,15 +16,11 @@ janus_add_plugin(geometry
         janus::janus-core
         janus::janus-ui
         janus::janus-base
+        janus::imgkernel
 )
 
-# 任意角度旋转走 OpenCV(T6.5:core 已退 OpenCV,运行时 DLL 由消费方自取)。
-# 经 janus::opencv 门控:Debug 配置自动禁用(仅 Release 库,混链是 UB),该功能降级不可用。
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(geometry PRIVATE janus::opencv)
-    janus_copy_opencv_runtime(geometry)
-    janus_delayload_opencv(geometry MODULES core imgproc)   # T10.2:load 不拖 OpenCV
-endif()
+# T11:任意角旋转核由 janus::imgkernel(自研静态库)提供,OpenCV 链接/
+# DLL 拷贝/delay-load 已随换实现退场,Debug 配置任意角不再禁用。
 
 # P11 切片 4：jpegtran 随插件部署到 exe 目录（QProcess 运行时调用）。
 if(WIN32 AND JANUS_HAS_JPEGTRAN)

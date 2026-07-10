@@ -7,7 +7,9 @@
 // 数据留档 docs/perf;片8 本文件随 OpenCV 退场删除。
 
 #include "janus/imgkernel/Resample.h"
+#include "janus/imgkernel/Warp.h"
 
+#include <QtMath>   // M_PI(MSVC 无 _USE_MATH_DEFINES 时的可靠来源)
 #include <QtTest>
 
 #if JANUS_HAS_OPENCV
@@ -17,6 +19,7 @@
 
 using janus::imgkernel::Kernel;
 using janus::imgkernel::resample;
+using janus::imgkernel::rotateLanczos;
 
 namespace {
 
@@ -160,6 +163,103 @@ const char* kernelName(Kernel k) {
     return "?";
 }
 
+// ---- 片4:旋转对照 ----
+
+struct RotGeom { QSize dsize; QPointF center; QPointF shift; };
+
+// 引擎同款 expand 公式(epsilon ceil),两侧共用保证几何参数一致。
+RotGeom rotationGeometry(const QSize& src, double degrees, bool expand) {
+    RotGeom g;
+    g.center = QPointF(src.width() / 2.0, src.height() / 2.0);
+    g.dsize = src;
+    g.shift = QPointF(0, 0);
+    if (expand) {
+        const double rad = degrees * M_PI / 180.0;
+        const double ac = std::abs(std::cos(rad)), as = std::abs(std::sin(rad));
+        constexpr double kEps = 1e-9;
+        g.dsize.setWidth(int(std::ceil(src.width() * ac + src.height() * as - kEps)));
+        g.dsize.setHeight(int(std::ceil(src.width() * as + src.height() * ac - kEps)));
+        g.shift = QPointF(g.dsize.width() / 2.0 - g.center.x(),
+                          g.dsize.height() / 2.0 - g.center.y());
+    }
+    return g;
+}
+
+// 复刻旧引擎 cv 路径(T11 前生产实现,即 parity 参照的定义)。
+QImage cvRotate(const QImage& src, double degrees, const RotGeom& g) {
+    const bool deep = src.format() == QImage::Format_RGBA64;
+    cv::Mat in(src.height(), src.width(), deep ? CV_16UC4 : CV_8UC4,
+               const_cast<uchar*>(src.constBits()), size_t(src.bytesPerLine()));
+    const cv::Point2f c(float(g.center.x()), float(g.center.y()));
+    cv::Mat m = cv::getRotationMatrix2D(c, -degrees, 1.0);
+    m.at<double>(0, 2) += g.shift.x();
+    m.at<double>(1, 2) += g.shift.y();
+    cv::Mat out;
+    cv::warpAffine(in, out, m, cv::Size(g.dsize.width(), g.dsize.height()),
+                   cv::INTER_LANCZOS4, cv::BORDER_CONSTANT, cv::Scalar(0, 0, 0, 0));
+    const QImage view(out.data, out.cols, out.rows, qsizetype(out.step),
+                      src.format());
+    return view.copy();
+}
+
+// 双侧有效区对照(设计 §2.3:旋转阈值只对两边 alpha 均>0 的像素计,
+// 边缘 1px 相位量化带另计 mask 失配率,只记录不断言)。
+struct MaskedStats {
+    double psnr = 0.0;
+    qint64 maskMismatch = 0;
+    qint64 compared = 0;
+};
+
+MaskedStats compareMasked(const QImage& a, const QImage& b, bool deep) {
+    MaskedStats st;
+    double se = 0.0;
+    qint64 n = 0;
+    const double peak = deep ? 65535.0 : 255.0;
+    for (int y = 0; y < a.height(); ++y) {
+        for (int x = 0; x < a.width(); ++x) {
+            int aa, ba;
+            double diffSq = 0.0;
+            if (deep) {
+                const auto pa = reinterpret_cast<const QRgba64*>(a.constScanLine(y))[x];
+                const auto pb = reinterpret_cast<const QRgba64*>(b.constScanLine(y))[x];
+                aa = pa.alpha(); ba = pb.alpha();
+                const double dr = double(pa.red()) - pb.red();
+                const double dg = double(pa.green()) - pb.green();
+                const double db = double(pa.blue()) - pb.blue();
+                const double da = double(pa.alpha()) - pb.alpha();
+                diffSq = dr * dr + dg * dg + db * db + da * da;
+            } else {
+                const QRgb pa = reinterpret_cast<const QRgb*>(a.constScanLine(y))[x];
+                const QRgb pb = reinterpret_cast<const QRgb*>(b.constScanLine(y))[x];
+                aa = qAlpha(pa); ba = qAlpha(pb);
+                const double dr = double(qRed(pa)) - qRed(pb);
+                const double dg = double(qGreen(pa)) - qGreen(pb);
+                const double db = double(qBlue(pa)) - qBlue(pb);
+                const double da = double(aa) - ba;
+                diffSq = dr * dr + dg * dg + db * db + da * da;
+            }
+            if ((aa > 0) != (ba > 0)) { st.maskMismatch++; continue; }
+            if (aa == 0) continue;   // 双透明区跳过
+            se += diffSq;
+            n += 4;
+        }
+    }
+    st.compared = n / 4;
+    const double mse = n ? se / double(n) : 0.0;
+    st.psnr = mse <= 0.0 ? 999.0 : 10.0 * std::log10(peak * peak / mse);
+    return st;
+}
+
+QImage makeGradientStraight8() {   // warp 语义:非预乘直插值(引擎现状)
+    QImage img = makeGradient8();
+    return img.convertToFormat(QImage::Format_ARGB32);
+}
+
+QImage makeGradientStraight16() {
+    QImage img = makeGradient16();
+    return img.convertToFormat(QImage::Format_RGBA64);
+}
+
 #endif  // JANUS_HAS_OPENCV
 
 }  // namespace
@@ -172,6 +272,10 @@ private slots:
     void parityResizeSmooth8U();
     void parityResize16U();
     void perfProbeLanczosDownscale();
+    // ---- 片4:旋转 ----
+    void parityRotate8U();
+    void parityRotate16U();
+    void perfProbeRotate45();
 };
 
 void AlgoParityTest::parityResizeNearest8UBitExact() {
@@ -180,6 +284,7 @@ void AlgoParityTest::parityResizeNearest8UBitExact() {
         for (const QSize& t : {QSize(41, 29), QSize(160, 120), QSize(97, 61)}) {
             const QImage mine = resample(src, t, Kernel::Nearest);
             const QImage ref = cvResize(src, t, Kernel::Nearest);
+            QCOMPARE(mine.size(), ref.size());   // 片3 复核低1:防空图零循环假绿
             const Stats st = compare8(mine, ref);
             QCOMPARE(st.mismatch, qint64(0));   // floor 口径逐位一致
         }
@@ -209,6 +314,7 @@ void AlgoParityTest::parityResizeSmooth8U() {
         for (const QSize& t : {QSize(41, 29), QSize(160, 120)}) {
             const QImage mine = resample(src, t, k);
             const QImage ref = cvResize(src, t, k);
+            QCOMPARE(mine.size(), ref.size());   // 片3 复核低1
             const Stats st = compare8(mine, ref);
             qInfo("parity resize 8U %-8s %-8s %dx%d->%dx%d  PSNR=%.2fdB mean=%.4f",
                   kernelName(k), names[fi], src.width(), src.height(),
@@ -237,6 +343,7 @@ void AlgoParityTest::parityResize16U() {
         for (const QSize& t : {QSize(41, 29), QSize(160, 120)}) {
             const QImage mine = resample(src, t, k);
             const QImage ref = cvResize(src, t, k);
+            QCOMPARE(mine.size(), ref.size());   // 片3 复核低1
             const Stats st = compare16(mine, ref);
             qInfo("parity resize 16U %-8s %dx%d->%dx%d  PSNR=%.2fdB mean=%.4f",
                   kernelName(k), src.width(), src.height(), t.width(),
@@ -277,6 +384,76 @@ void AlgoParityTest::perfProbeLanczosDownscale() {
     qInfo("perf 6MP Lanczos4 50%%: imgkernel=%lldms cv=%lldms (x%.1f)  PSNR=%.2fdB",
           mineMs, cvMs, cvMs > 0 ? double(mineMs) / double(cvMs) : 0.0, st.psnr);
     QVERIFY(st.psnr >= 40.0);
+#else
+    QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
+#endif
+}
+
+void AlgoParityTest::parityRotate8U() {
+#if JANUS_HAS_OPENCV
+    const QImage src = makeGradientStraight8();
+    for (const double deg : {15.0, 45.0, 90.0, 237.0}) {
+        for (const bool expand : {true, false}) {
+            const RotGeom g = rotationGeometry(src.size(), deg, expand);
+            const QImage mine =
+                rotateLanczos(src, deg, g.dsize, g.center, g.shift);
+            const QImage ref = cvRotate(src, deg, g);
+            QCOMPARE(mine.size(), ref.size());
+            const MaskedStats st = compareMasked(mine, ref, false);
+            qInfo("parity rotate 8U %6.1fdeg expand=%d  PSNR=%.2fdB maskDiff=%lld/%lld",
+                  deg, int(expand), st.psnr, st.maskMismatch,
+                  qint64(mine.width()) * mine.height());
+            QVERIFY2(st.psnr >= 38.0,
+                     qPrintable(QStringLiteral("rotate %1 expand=%2 PSNR %3")
+                                    .arg(deg).arg(expand).arg(st.psnr)));
+        }
+    }
+#else
+    QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
+#endif
+}
+
+void AlgoParityTest::parityRotate16U() {
+#if JANUS_HAS_OPENCV
+    const QImage src = makeGradientStraight16();
+    for (const double deg : {15.0, 45.0, 90.0}) {
+        const RotGeom g = rotationGeometry(src.size(), deg, true);
+        const QImage mine = rotateLanczos(src, deg, g.dsize, g.center, g.shift);
+        const QImage ref = cvRotate(src, deg, g);
+        QCOMPARE(mine.size(), ref.size());
+        const MaskedStats st = compareMasked(mine, ref, true);
+        qInfo("parity rotate 16U %6.1fdeg  PSNR=%.2fdB maskDiff=%lld",
+              deg, st.psnr, st.maskMismatch);
+        QVERIFY2(st.psnr >= 38.0,
+                 qPrintable(QStringLiteral("rotate16 %1 PSNR %2")
+                                .arg(deg).arg(st.psnr)));
+    }
+#else
+    QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
+#endif
+}
+
+void AlgoParityTest::perfProbeRotate45() {
+#if JANUS_HAS_OPENCV
+    QImage big(3000, 2000, QImage::Format_ARGB32);
+    for (int y = 0; y < big.height(); ++y) {
+        auto* line = reinterpret_cast<QRgb*>(big.scanLine(y));
+        for (int x = 0; x < big.width(); ++x)
+            line[x] = qRgba((x * 3 + y) & 0xFF, (x + y * 7) & 0xFF,
+                            (x ^ y) & 0xFF, 255);
+    }
+    const RotGeom g = rotationGeometry(big.size(), 45.0, true);
+    QElapsedTimer timer;
+    timer.start();
+    const QImage mine = rotateLanczos(big, 45.0, g.dsize, g.center, g.shift);
+    const qint64 mineMs = timer.restart();
+    const QImage ref = cvRotate(big, 45.0, g);
+    const qint64 cvMs = timer.elapsed();
+    QVERIFY(!mine.isNull());
+    const MaskedStats st = compareMasked(mine, ref, false);
+    qInfo("perf 6MP rotate45 expand: imgkernel=%lldms cv=%lldms (x%.1f)  PSNR=%.2fdB",
+          mineMs, cvMs, cvMs > 0 ? double(mineMs) / double(cvMs) : 0.0, st.psnr);
+    QVERIFY(st.psnr >= 38.0);
 #else
     QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
 #endif

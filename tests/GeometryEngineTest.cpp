@@ -1,5 +1,6 @@
 // P11 GeometryEngine：90°系旋转像素级断言、翻转、裁剪钳制、任意角旋转
-// （OpenCV Lanczos，扩展画布尺寸公式与保持尺寸两种模式）。
+// （T11:imgkernel Lanczos4,扩展画布尺寸公式与保持尺寸两种模式,
+// 全配置可用——3 处 OpenCV QSKIP 已随换实现摘除转硬断言）。
 
 #include "GeometryEngine.h"
 
@@ -58,8 +59,7 @@ void quarterTurnsAndFlipsKeepDeepBits() {
 }
 
 void arbitraryRotationDeepStaysSixteenBit() {
-    if (!geometry::arbitraryRotationSupported())
-        QSKIP("OpenCV 未启用(Debug 门控)");
+    // T11:imgkernel 自研核全配置可用,QSKIP 摘除转硬断言(设计 G3)。
     QImage img(40, 30, QImage::Format_RGBA64);
     for (int y = 0; y < 30; ++y) {
         auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
@@ -150,9 +150,6 @@ void GeometryEngineTest::cropClampsToImageBounds() {
 }
 
 void GeometryEngineTest::arbitraryRotationExpandsCanvas() {
-    if (!geometry::arbitraryRotationSupported())
-        QSKIP("本构建无 OpenCV，任意角旋转不可用");
-
     QImage src(40, 20, QImage::Format_RGB32);
     src.fill(QColor(200, 60, 20));
 
@@ -169,12 +166,13 @@ void GeometryEngineTest::arbitraryRotationExpandsCanvas() {
     QVERIFY(qAbs(r45.height() - expectH) <= 1);
     // 中心像素仍是原色（旋转中心不动）。
     QCOMPARE(r45.pixelColor(r45.width() / 2, r45.height() / 2), QColor(200, 60, 20));
+    // 扩展画布新区全透明(BORDER_CONSTANT 语义,T11 换核后契约不变):
+    // 45° 时四角必在原图外。
+    QCOMPARE(r45.pixelColor(0, 0).alpha(), 0);
+    QCOMPARE(r45.pixelColor(r45.width() - 1, r45.height() - 1).alpha(), 0);
 }
 
 void GeometryEngineTest::arbitraryRotationKeepsSizeWhenNotExpanding() {
-    if (!geometry::arbitraryRotationSupported())
-        QSKIP("本构建无 OpenCV，任意角旋转不可用");
-
     QImage src(40, 20, QImage::Format_RGB32);
     src.fill(QColor(20, 120, 220));
 

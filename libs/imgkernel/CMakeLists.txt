@@ -5,7 +5,10 @@
 
 add_library(janus-imgkernel STATIC
     include/janus/imgkernel/Resample.h
+    include/janus/imgkernel/Warp.h
+    src/KernelMath.h
     src/Resample.cpp
+    src/Warp.cpp
 )
 add_library(janus::imgkernel ALIAS janus-imgkernel)
 

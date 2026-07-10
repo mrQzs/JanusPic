@@ -297,6 +297,8 @@ void ImgKernelTest::resampleCubicLanczosPureColorDC() {
                 for (int x = 0; x < o8.width(); ++x)
                     QCOMPARE(o8.pixel(x, y), ref8);
             const QImage o16 = resample(src16, t, k);
+            QCOMPARE(o16.size(), t);                                    // 片2 审核盲区:
+            QCOMPARE(o16.format(), QImage::Format_RGBA64_Premultiplied); // 显式 size/format
             for (int y = 0; y < o16.height(); ++y) {
                 const auto* row = reinterpret_cast<const QRgba64*>(o16.constScanLine(y));
                 for (int x = 0; x < o16.width(); ++x)
@@ -387,6 +389,9 @@ void ImgKernelTest::resampleOnePixelSourceReplicates() {
     QImage src(1, 1, QImage::Format_ARGB32_Premultiplied);
     src.fill(QColor(44, 88, 132, 176));
     const QRgb ref = src.pixel(0, 0);
+    QImage src16(1, 1, QImage::Format_RGBA64_Premultiplied);   // 片2 审核盲区:16U 同覆盖
+    src16.fill(QColor::fromRgba64(12345, 54321, 999, 65535));
+    const auto ref16 = reinterpret_cast<const QRgba64*>(src16.constScanLine(0))[0];
     for (Kernel k : {Kernel::Nearest, Kernel::Bilinear, Kernel::Bicubic,
                      Kernel::Lanczos4}) {
         const QImage out = resample(src, QSize(5, 3), k);
@@ -394,7 +399,17 @@ void ImgKernelTest::resampleOnePixelSourceReplicates() {
         for (int y = 0; y < 3; ++y)
             for (int x = 0; x < 5; ++x)
                 QCOMPARE(out.pixel(x, y), ref);
+        const QImage out16 = resample(src16, QSize(3, 4), k);
+        QCOMPARE(out16.size(), QSize(3, 4));
+        QCOMPARE(out16.format(), QImage::Format_RGBA64_Premultiplied);
+        for (int y = 0; y < 4; ++y) {
+            const auto* row = reinterpret_cast<const QRgba64*>(out16.constScanLine(y));
+            for (int x = 0; x < 3; ++x)
+                QCOMPARE(quint64(row[x]), quint64(ref16));
+        }
     }
+    // 非法枚举防御:default 不得进平滑路径(归一除零),返回空(片2 审核盲区)。
+    QVERIFY(resample(src, QSize(2, 2), static_cast<Kernel>(255)).isNull());
 }
 
 void ImgKernelTest::resampleTallUpscalePlateauRingReuse() {

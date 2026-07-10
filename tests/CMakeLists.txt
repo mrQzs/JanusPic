@@ -572,29 +572,22 @@ add_test(NAME ImgKernel COMMAND tImgKernel)
 set_tests_properties(ImgKernel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
-# P11 GeometryEngine：插件私有纯函数，直接编译源文件；OpenCV 可用时启用任意角旋转。
+# P11 GeometryEngine：插件私有纯函数，直接编译源文件;T11:任意角旋转走
+# janus::imgkernel(OpenCV 已退场,全配置可用)。
 add_executable(tGeometryEngine
     GeometryEngineTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
 )
 target_include_directories(tGeometryEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
-target_link_libraries(tGeometryEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(tGeometryEngine PRIVATE janus::opencv)   # Debug 自动禁用
-    janus_copy_opencv_runtime(tGeometryEngine)   # T6.5:DLL 消费方自取
-    janus_delayload_opencv(tGeometryEngine MODULES core imgproc)   # T10.2:延迟触发全链回归
-endif()
+target_link_libraries(tGeometryEngine PRIVATE janus::imgkernel
+    janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
 add_test(NAME GeometryEngine COMMAND tGeometryEngine)
-if(JANUS_HAS_OPENCV)
-    set_tests_properties(GeometryEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-else()
-    set_tests_properties(GeometryEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-endif()
+set_tests_properties(GeometryEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
-# 裁剪/旋转工作台纯逻辑模型：编译模型 + 引擎源文件，OpenCV 可用时启用任意角合成。
+# 裁剪/旋转工作台纯逻辑模型：编译模型 + 引擎源文件;T11:任意角合成走
+# janus::imgkernel,supported() 恒真分支由既有用例自然覆盖全功能路径。
 add_executable(tCropRotateModel
     CropRotateModelTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.cpp
@@ -603,20 +596,11 @@ add_executable(tCropRotateModel
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
 )
 target_include_directories(tCropRotateModel PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
-target_link_libraries(tCropRotateModel PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:引擎依赖 core 精度工具
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(tCropRotateModel PRIVATE janus::opencv)   # Debug 自动禁用
-    janus_copy_opencv_runtime(tCropRotateModel)
-    janus_delayload_opencv(tCropRotateModel MODULES core imgproc)   # T10.2
-endif()
+target_link_libraries(tCropRotateModel PRIVATE janus::imgkernel
+    janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:引擎依赖 core 精度工具
 add_test(NAME CropRotateModel COMMAND tCropRotateModel)
-if(JANUS_HAS_OPENCV)
-    set_tests_properties(CropRotateModel PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-else()
-    set_tests_properties(CropRotateModel PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-endif()
+set_tests_properties(CropRotateModel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # 裁剪/旋转工作台视图：对话框 + 画布 + 模型 + 引擎源直接编译；驱动控件断言模型/结果。
 add_executable(tCropRotateDialog
@@ -629,20 +613,11 @@ add_executable(tCropRotateDialog
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
 )
 target_include_directories(tCropRotateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
-target_link_libraries(tCropRotateDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16i
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(tCropRotateDialog PRIVATE janus::opencv)   # Debug 自动禁用
-    janus_copy_opencv_runtime(tCropRotateDialog)
-    janus_delayload_opencv(tCropRotateDialog MODULES core imgproc)   # T10.2
-endif()
+target_link_libraries(tCropRotateDialog PRIVATE janus::imgkernel
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16i;T11 imgkernel
 add_test(NAME CropRotateDialog COMMAND tCropRotateDialog)
-if(JANUS_HAS_OPENCV)
-    set_tests_properties(CropRotateDialog PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-else()
-    set_tests_properties(CropRotateDialog PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-endif()
+set_tests_properties(CropRotateDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # P11 几何变换插件端到端：装载真实插件 DLL，旋转/翻转/撤销/重做经
 # IImageEditUiService 像素级断言。

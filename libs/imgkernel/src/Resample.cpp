@@ -1,5 +1,7 @@
 #include "janus/imgkernel/Resample.h"
 
+#include "KernelMath.h"
+
 #include <QRgba64>
 
 #include <algorithm>
@@ -16,11 +18,9 @@ constexpr int kCoefOne = 1 << kCoefBits;           // 2048
 constexpr int kRoundBits = 2 * kCoefBits;          // 水平+垂直两级定点
 constexpr qint64 kRoundBias = qint64(1) << (kRoundBits - 1);
 
-constexpr double kPi = 3.14159265358979323846;
-
 // 连续核权重。Bicubic 系数 A=-0.75 与 cv interpolateCubic 一致(非
-// Catmull-Rom 的 -0.5);Lanczos4 = sinc(x)·sinc(x/4) = 4·sin(πx)·
-// sin(πx/4)/(π²x²),|x|≥4 截断。整数相位解析归零(同尺寸恒等契约)。
+// Catmull-Rom 的 -0.5);Lanczos4 见 KernelMath.h(与 Warp 共用真值),
+// 整数相位解析归零(同尺寸恒等契约)。
 double kernelWeight(Kernel k, double x) {
     const double ax = std::abs(x);
     switch (k) {
@@ -32,12 +32,8 @@ double kernelWeight(Kernel k, double x) {
         if (ax < 2.0) return (((ax - 5.0) * ax + 8.0) * ax - 4.0) * A;
         return 0.0;
     }
-    case Kernel::Lanczos4: {
-        if (ax >= 4.0) return 0.0;
-        if (ax < 1e-9) return 1.0;
-        const double px = kPi * x;
-        return 4.0 * std::sin(px) * std::sin(px / 4.0) / (px * px);
-    }
+    case Kernel::Lanczos4:
+        return internal::lanczos4Weight(x);
     default:
         return 0.0;
     }
@@ -242,6 +238,15 @@ int nearestSourceIndex(int dst, double invScale, int srcSize) noexcept {
 QImage resample(const QImage& premultiplied, const QSize& target, Kernel k) {
     if (premultiplied.isNull() || target.width() < 1 || target.height() < 1)
         return {};
+    switch (k) {   // 非法枚举防御:default 权重全 0 会在归一处除零(片2 审核盲区)
+    case Kernel::Nearest:
+    case Kernel::Bilinear:
+    case Kernel::Bicubic:
+    case Kernel::Lanczos4:
+        break;
+    default:
+        return {};
+    }
     const auto fmt = premultiplied.format();
     const bool is8 = fmt == QImage::Format_ARGB32_Premultiplied;
     const bool is16 = fmt == QImage::Format_RGBA64_Premultiplied;
