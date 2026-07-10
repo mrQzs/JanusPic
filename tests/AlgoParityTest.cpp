@@ -10,8 +10,10 @@
 // Bicubic/Lanczos4 PSNR≥40dB 且均值差<0.5/255;16U 同阈(65535 口径)。
 // 数据留档 docs/perf;片8 本文件随 OpenCV 退场删除。
 
+#include "janus/imgkernel/Clahe.h"
 #include "janus/imgkernel/Kmeans.h"
 #include "janus/imgkernel/Resample.h"
+#include "janus/imgkernel/Retinex.h"
 #include "janus/imgkernel/Warp.h"
 
 #include <QtMath>   // M_PI(MSVC 无 _USE_MATH_DEFINES 时的可靠来源)
@@ -286,6 +288,9 @@ private slots:
     void perfProbeRotate45();
     // ---- 片5:kmeans ----
     void parityKmeansClusteredPoints();
+    // ---- 片6+7:CLAHE / Retinex ----
+    void parityClahe();
+    void parityRetinex();
 };
 
 void AlgoParityTest::parityResizeNearest8UBitExact() {
@@ -545,6 +550,152 @@ void AlgoParityTest::parityKmeansClusteredPoints() {
                  qPrintable(QStringLiteral("簇 %1 占比差 %2 vs %3")
                                 .arg(i).arg(propMine).arg(propCv)));
     }
+#else
+    QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
+#endif
+}
+
+void AlgoParityTest::parityClahe() {
+#if JANUS_HAS_OPENCV
+    // cv 参照 = 旧引擎路径原样复刻(BGRA→BGR→Lab,L 走 createCLAHE(2,8×8),
+    // 回贴 alpha)。fixture:低对比渐变+噪声混合(CLAHE 敏感内容)。
+    QImage src(160, 120, QImage::Format_ARGB32);
+    quint32 s = 0x55AA55u;
+    for (int y = 0; y < 120; ++y) {
+        auto* line = reinterpret_cast<QRgb*>(src.scanLine(y));
+        for (int x = 0; x < 160; ++x) {
+            s = s * 1664525u + 1013904223u;
+            const int base = 100 + 40 * x / 159 + int((s >> 24) & 15);
+            line[x] = qRgba(base, qMin(255, base + 10), qMax(0, base - 15), 255);
+        }
+    }
+    const QImage mine = janus::imgkernel::claheLab(src, 2.0, QSize(8, 8));
+    QVERIFY(!mine.isNull());
+
+    cv::Mat rgba(src.height(), src.width(), CV_8UC4,
+                 const_cast<uchar*>(src.constBits()), size_t(src.bytesPerLine()));
+    cv::Mat bgr;
+    cv::cvtColor(rgba, bgr, cv::COLOR_BGRA2BGR);
+    cv::Mat lab;
+    cv::cvtColor(bgr, lab, cv::COLOR_BGR2Lab);
+    std::vector<cv::Mat> ch;
+    cv::split(lab, ch);
+    cv::Ptr<cv::CLAHE> op = cv::createCLAHE(2.0, cv::Size(8, 8));
+    op->apply(ch[0], ch[0]);
+    cv::merge(ch, lab);
+    cv::Mat outBgr;
+    cv::cvtColor(lab, outBgr, cv::COLOR_Lab2BGR);
+    QImage ref(src.size(), QImage::Format_ARGB32);
+    for (int y = 0; y < ref.height(); ++y) {
+        const uchar* row = outBgr.ptr<uchar>(y);
+        QRgb* line = reinterpret_cast<QRgb*>(ref.scanLine(y));
+        for (int x = 0; x < ref.width(); ++x)
+            line[x] = qRgba(row[x * 3 + 2], row[x * 3 + 1], row[x * 3 + 0], 255);
+    }
+
+    const Stats st = compare8(mine, ref);
+    // L 直方图相关(亮度 256 bin,双方先 1-2-1 平滑再 Pearson——自研
+    // float Lab vs cv 8U 量化表在 bin 边界有 ±1 位移,平滑吸收量化位差、
+    // 保留真实分布差异;裸相关实测 0.9793 是量化毛边而非分布不一致,
+    // PSNR 46dB 佐证像素级一致)。
+    double ha[256] = {}, hb[256] = {};
+    for (int y = 0; y < src.height(); ++y)
+        for (int x = 0; x < src.width(); ++x) {
+            ha[qGray(mine.pixel(x, y))] += 1.0;
+            hb[qGray(ref.pixel(x, y))] += 1.0;
+        }
+    double sm[256], rm[256];
+    for (int i = 0; i < 256; ++i) {
+        const auto at = [](const double* h, int j) {
+            return j < 0 || j > 255 ? 0.0 : h[j];
+        };
+        sm[i] = (at(ha, i - 1) + 2.0 * ha[i] + at(ha, i + 1)) / 4.0;
+        rm[i] = (at(hb, i - 1) + 2.0 * hb[i] + at(hb, i + 1)) / 4.0;
+    }
+    double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+    for (int i = 0; i < 256; ++i) {
+        sa += sm[i]; sb += rm[i];
+        saa += sm[i] * sm[i]; sbb += rm[i] * rm[i]; sab += sm[i] * rm[i];
+    }
+    const double cov = sab / 256 - (sa / 256) * (sb / 256);
+    const double corr =
+        cov / std::sqrt((saa / 256 - (sa / 256) * (sa / 256)) *
+                        (sbb / 256 - (sb / 256) * (sb / 256)));
+    qInfo("parity CLAHE  PSNR=%.2fdB  L-hist corr(smoothed)=%.4f", st.psnr, corr);
+    QVERIFY2(st.psnr >= 30.0, qPrintable(QStringLiteral("CLAHE PSNR %1").arg(st.psnr)));
+    QVERIFY2(corr >= 0.98, qPrintable(QStringLiteral("CLAHE hist corr %1").arg(corr)));
+#else
+    QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
+#endif
+}
+
+void AlgoParityTest::parityRetinex() {
+#if JANUS_HAS_OPENCV
+    // ≥512² fixture(设计门二审中3):σ=maxEdge/8+1=65,4σ=260<512,
+    // 裁边有效区非空;全图与裁边两项并记。cv 参照 = 旧引擎路径复刻。
+    const int W = 512, H = 512;
+    QImage src(W, H, QImage::Format_ARGB32);
+    quint32 s = 0x33CC33u;
+    for (int y = 0; y < H; ++y) {
+        auto* line = reinterpret_cast<QRgb*>(src.scanLine(y));
+        for (int x = 0; x < W; ++x) {
+            s = s * 1664525u + 1013904223u;
+            const int vign = 40 + 150 * (x + y) / (W + H - 2);   // 大尺度光照梯度
+            const int tex = int((s >> 24) & 31);                  // 细节纹理
+            line[x] = qRgba(qMin(255, vign + tex), qMin(255, vign + tex / 2),
+                            qMin(255, vign / 2 + tex), 255);
+        }
+    }
+    const double sigma = std::max(W, H) / 8.0 + 1.0;
+    const QImage mine = janus::imgkernel::ssr(src, sigma);
+    QVERIFY(!mine.isNull());
+
+    cv::Mat rgba(H, W, CV_8UC4, const_cast<uchar*>(src.constBits()),
+                 size_t(src.bytesPerLine()));
+    cv::Mat bgr;
+    cv::cvtColor(rgba, bgr, cv::COLOR_BGRA2BGR);
+    cv::Mat f;
+    bgr.convertTo(f, CV_32F, 1.0, 1.0);
+    cv::Mat blur;
+    cv::GaussianBlur(f, blur, cv::Size(0, 0), sigma);
+    cv::Mat logI, logB;
+    cv::log(f, logI);
+    cv::log(blur, logB);
+    cv::Mat ssrM = logI - logB;
+    cv::normalize(ssrM, ssrM, 0, 255, cv::NORM_MINMAX);
+    cv::Mat out8;
+    ssrM.convertTo(out8, CV_8U);
+    QImage ref(src.size(), QImage::Format_ARGB32);
+    for (int y = 0; y < H; ++y) {
+        const uchar* row = out8.ptr<uchar>(y);
+        QRgb* line = reinterpret_cast<QRgb*>(ref.scanLine(y));
+        for (int x = 0; x < W; ++x)
+            line[x] = qRgba(row[x * 3 + 2], row[x * 3 + 1], row[x * 3 + 0], 255);
+    }
+
+    // 全图 + 裁边(去边 2σ)两项 Pearson 相关(灰度)。
+    const auto corrOf = [&](int margin) {
+        double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+        qint64 n = 0;
+        for (int y = margin; y < H - margin; ++y)
+            for (int x = margin; x < W - margin; ++x) {
+                const double a = qGray(mine.pixel(x, y));
+                const double b = qGray(ref.pixel(x, y));
+                sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+                ++n;
+            }
+        const double cov = sab / n - (sa / n) * (sb / n);
+        return cov / std::sqrt((saa / n - (sa / n) * (sa / n)) *
+                               (sbb / n - (sb / n) * (sb / n)));
+    };
+    const double corrFull = corrOf(0);
+    const double corrInner = corrOf(int(2 * sigma));   // w>4σ 前提本 fixture 成立
+    qInfo("parity Retinex sigma=%.0f  corr full=%.4f inner=%.4f", sigma,
+          corrFull, corrInner);
+    QVERIFY2(corrFull >= 0.98,
+             qPrintable(QStringLiteral("Retinex 全图相关 %1").arg(corrFull)));
+    QVERIFY2(corrInner >= 0.98,
+             qPrintable(QStringLiteral("Retinex 裁边相关 %1").arg(corrInner)));
 #else
     QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
 #endif

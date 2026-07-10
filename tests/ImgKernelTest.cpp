@@ -9,8 +9,10 @@
 // interpolateLanczos4 同款)——同尺寸恒等、DC=1、阶跃振铃(负瓣证据,
 // 区分双线性冒充)、棋盘放大中间调、16U 域两核插值证据。
 
+#include "janus/imgkernel/Clahe.h"
 #include "janus/imgkernel/Kmeans.h"
 #include "janus/imgkernel/Resample.h"
+#include "janus/imgkernel/Retinex.h"
 #include "janus/imgkernel/Warp.h"
 
 #include <QtTest>
@@ -69,6 +71,11 @@ private slots:
     void kmeansDeterministicAndClamped();
     // ---- 片4 复核低1:warp 非有限入参防御 ----
     void warpRejectsNonFiniteInputs();
+    // ---- 片6+7:CLAHE / Retinex ----
+    void claheFlatStaysNearFlatAndExpandsLowContrast();
+    void claheRejectsInvalidInputs();
+    void ssrMultiplicativeIlluminationInvariance();
+    void ssrFlatInputSafeAndRejectsInvalid();
 };
 
 void ImgKernelTest::supportRadiusPerKernel() {
@@ -526,6 +533,116 @@ void ImgKernelTest::warpRejectsNonFiniteInputs() {
     QVERIFY(rotateLanczos(src, 30.0, {8, 6}, {inf, 3}, {0, 0}).isNull());
     QVERIFY(rotateLanczos(src, 30.0, {8, 6}, {4, 3}, {0, -inf}).isNull());
     QVERIFY(!rotateLanczos(src, 30.0, {8, 6}, {4, 3}, {0, 0}).isNull());
+}
+
+// ---- 片6+7:CLAHE / Retinex 性质断言(设计 §2.3 契约层)----
+
+void ImgKernelTest::claheFlatStaysNearFlatAndExpandsLowContrast() {
+    using janus::imgkernel::claheLab;
+    // 纯色近似不变的前提是 tileArea≥256(clip=max(1,2·A/256)≥2,回填后
+    // LUT 近恒等)——小 tile 下 clip=1 时直方图均衡把单值图拉满量程是
+    // cv 同款算法本性(首版 64×48 fixture 即踩此坑,tile 仅 48px)。
+    // 128×128 @ 8×8 tiles → tileArea=256:断言 ±5 且全图同值(CDF 在
+    // 值位含 clip 高度贡献,LUT 固有 +2~3 系统偏移 → RGB ≈+4,cv 同算法
+    // 同偏;±5 锁「近似不变、远离满量程灾难」)。
+    QImage flat(128, 128, QImage::Format_ARGB32);
+    flat.fill(QColor(120, 90, 60, 255));
+    const QImage outFlat = claheLab(flat, 2.0, QSize(8, 8));
+    QVERIFY(!outFlat.isNull());
+    const QColor c0 = outFlat.pixelColor(0, 0);
+    QVERIFY2(qAbs(c0.red() - 120) <= 5 && qAbs(c0.green() - 90) <= 5 &&
+                 qAbs(c0.blue() - 60) <= 5,
+             qPrintable(c0.name()));
+    for (int y = 0; y < outFlat.height(); ++y)
+        for (int x = 0; x < outFlat.width(); ++x)
+            QCOMPARE(outFlat.pixel(x, y), outFlat.pixel(0, 0));   // 均匀性
+    // 低对比灰渐变:均衡方向性——输出亮度极差 ≥ 输入(对比被拉开)。
+    QImage low(128, 128, QImage::Format_ARGB32);
+    for (int x = 0; x < 128; ++x) {
+        const int v = 110 + 30 * x / 127;
+        for (int y = 0; y < 128; ++y) low.setPixelColor(x, y, QColor(v, v, v));
+    }
+    const QImage outLow = claheLab(low, 2.0, QSize(8, 8));
+    int inMin = 255, inMax = 0, outMin = 255, outMax = 0;
+    for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 128; ++x) {
+            inMin = qMin(inMin, qGray(low.pixel(x, y)));
+            inMax = qMax(inMax, qGray(low.pixel(x, y)));
+            outMin = qMin(outMin, qGray(outLow.pixel(x, y)));
+            outMax = qMax(outMax, qGray(outLow.pixel(x, y)));
+        }
+    QVERIFY2(outMax - outMin > inMax - inMin,
+             qPrintable(QStringLiteral("对比未拉开: in[%1,%2] out[%3,%4]")
+                            .arg(inMin).arg(inMax).arg(outMin).arg(outMax)));
+}
+
+void ImgKernelTest::claheRejectsInvalidInputs() {
+    using janus::imgkernel::claheLab;
+    QImage ok(16, 16, QImage::Format_ARGB32);
+    ok.fill(Qt::gray);
+    QVERIFY(claheLab(QImage(), 2.0, QSize(8, 8)).isNull());
+    QVERIFY(claheLab(ok.convertToFormat(QImage::Format_RGB32), 2.0, QSize(8, 8))
+                .isNull());
+    QVERIFY(claheLab(ok, 0.0, QSize(8, 8)).isNull());
+    QVERIFY(claheLab(ok, 2.0, QSize(0, 8)).isNull());
+    QVERIFY(!claheLab(ok, 2.0, QSize(8, 8)).isNull());
+}
+
+void ImgKernelTest::ssrMultiplicativeIlluminationInvariance() {
+    using janus::imgkernel::ssr;
+    // 无饱和合成梯度(值域 ≤127,×2 不溢),×k 后 SSR 输出与原输出的
+    // Pearson 相关 ≥0.99(设计门一审中⑧:log(I+1) 偏置破坏严格等价,
+    // 不做逐像素强断言)。
+    QImage base(96, 64, QImage::Format_ARGB32);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 96; ++x) {
+            const int v = 20 + (x + y) * 100 / 158;   // 20..120
+            base.setPixelColor(x, y, QColor(v, qMin(127, v + 10), v / 2));
+        }
+    const QImage refOut = ssr(base, 13.0);
+    QVERIFY(!refOut.isNull());
+    for (const double k : {1.5, 2.0}) {
+        QImage scaled(96, 64, QImage::Format_ARGB32);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 96; ++x) {
+                const QColor c = base.pixelColor(x, y);
+                scaled.setPixelColor(
+                    x, y,
+                    QColor(int(c.red() * k), int(c.green() * k),
+                           int(c.blue() * k)));
+            }
+        const QImage out = ssr(scaled, 13.0);
+        // Pearson 相关(灰度平面)。
+        double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+        const qint64 n = qint64(96) * 64;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 96; ++x) {
+                const double a = qGray(refOut.pixel(x, y));
+                const double b = qGray(out.pixel(x, y));
+                sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+            }
+        const double cov = sab / n - (sa / n) * (sb / n);
+        const double va = saa / n - (sa / n) * (sa / n);
+        const double vb = sbb / n - (sb / n) * (sb / n);
+        const double corr = cov / std::sqrt(va * vb);
+        QVERIFY2(corr >= 0.99,
+                 qPrintable(QStringLiteral("k=%1 相关系数 %2").arg(k).arg(corr)));
+    }
+}
+
+void ImgKernelTest::ssrFlatInputSafeAndRejectsInvalid() {
+    using janus::imgkernel::ssr;
+    // 纯色:log 域全 0,minmax 退化 scale=0 → 全 0 输出,无 NaN 崩溃,
+    // alpha 保留。
+    QImage flat(32, 24, QImage::Format_ARGB32);
+    flat.fill(QColor(77, 88, 99, 200));
+    const QImage out = ssr(flat, 5.0);
+    QVERIFY(!out.isNull());
+    QCOMPARE(out.pixelColor(5, 5).alpha(), 200);
+    QCOMPARE(out.pixel(3, 3), out.pixel(20, 20));   // 恒值(无 NaN 花屏)
+    QVERIFY(ssr(QImage(), 5.0).isNull());
+    QVERIFY(ssr(flat, 0.0).isNull());
+    QVERIFY(ssr(flat, std::numeric_limits<double>::quiet_NaN()).isNull());
 }
 
 QTEST_MAIN(ImgKernelTest)

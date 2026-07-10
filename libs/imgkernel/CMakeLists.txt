@@ -4,12 +4,16 @@
 # 测试目标按 T10.3 定案不开 LTO;插件消费面的跨 TU 优化由插件自身 IPO 承担。
 
 add_library(janus-imgkernel STATIC
+    include/janus/imgkernel/Clahe.h
     include/janus/imgkernel/Kmeans.h
     include/janus/imgkernel/Resample.h
+    include/janus/imgkernel/Retinex.h
     include/janus/imgkernel/Warp.h
+    src/Clahe.cpp
     src/KernelMath.h
     src/Kmeans.cpp
     src/Resample.cpp
+    src/Retinex.cpp
     src/Warp.cpp
 )
 add_library(janus::imgkernel ALIAS janus-imgkernel)

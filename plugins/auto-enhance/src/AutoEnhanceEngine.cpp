@@ -1,18 +1,16 @@
 #include "AutoEnhanceEngine.h"
 
-#if JANUS_HAS_OPENCV
-#include <opencv2/core.hpp>
-#include <opencv2/imgproc.hpp>
-#endif
+#include "janus/imgkernel/Clahe.h"     // T11:自研 CLAHE(OpenCV 退场)
+#include "janus/imgkernel/Retinex.h"   // T11:自研 SSR
 
 #include <algorithm>
-#include <cmath>   // std::lround：grayWorld() 在无 OpenCV 构建也编译
+#include <cmath>   // std::lround、std::max
 
 namespace auto_enhance {
 
 namespace {
 
-// 灰世界白平衡（纯 Qt，始终可用）：按各通道均值缩放至共同灰，中和色偏。
+// 灰世界白平衡（纯 Qt）：按各通道均值缩放至共同灰，中和色偏。
 QImage grayWorld(const QImage& src) {
     const QImage in = src.convertToFormat(QImage::Format_ARGB32);
     double sumR = 0, sumG = 0, sumB = 0;
@@ -47,104 +45,29 @@ QImage grayWorld(const QImage& src) {
     return out;
 }
 
-#if JANUS_HAS_OPENCV
-
-// QImage(ARGB32) ↔ cv::Mat(BGR)，alpha 单独留存后回贴。
-cv::Mat toBgr(const QImage& argb) {
-    cv::Mat rgba(argb.height(), argb.width(), CV_8UC4,
-                 const_cast<uchar*>(argb.constBits()),
-                 static_cast<size_t>(argb.bytesPerLine()));
-    cv::Mat bgr;
-    cv::cvtColor(rgba, bgr, cv::COLOR_BGRA2BGR);   // QImage ARGB32 内存序为 BGRA(小端)
-    return bgr;
-}
-
-QImage fromBgrWithAlpha(const cv::Mat& bgr, const QImage& alphaSrc) {
-    cv::Mat bgra;
-    cv::cvtColor(bgr, bgra, cv::COLOR_BGR2BGRA);
-    QImage out(bgra.cols, bgra.rows, QImage::Format_ARGB32);
-    for (int y = 0; y < bgra.rows; ++y) {
-        const uchar* row = bgra.ptr<uchar>(y);
-        QRgb* line = reinterpret_cast<QRgb*>(out.scanLine(y));
-        const QRgb* aline = reinterpret_cast<const QRgb*>(alphaSrc.constScanLine(y));
-        for (int x = 0; x < bgra.cols; ++x) {
-            line[x] = qRgba(row[x * 4 + 2], row[x * 4 + 1], row[x * 4 + 0],
-                            qAlpha(aline[x]));
-        }
-    }
-    return out;
-}
-
-// CLAHE：LAB L 通道限制对比度自适应直方图均衡（老照片/局部对比）。
-QImage clahe(const QImage& src) {
-    const QImage in = src.convertToFormat(QImage::Format_ARGB32);
-    cv::Mat bgr = toBgr(in);
-    cv::Mat lab;
-    cv::cvtColor(bgr, lab, cv::COLOR_BGR2Lab);
-    std::vector<cv::Mat> ch;
-    cv::split(lab, ch);
-    cv::Ptr<cv::CLAHE> op = cv::createCLAHE(2.0, cv::Size(8, 8));
-    op->apply(ch[0], ch[0]);
-    cv::merge(ch, lab);
-    cv::Mat outBgr;
-    cv::cvtColor(lab, outBgr, cv::COLOR_Lab2BGR);
-    return fromBgrWithAlpha(outBgr, in);
-}
-
-// 单尺度 Retinex（SSR）：每通道 log(I+1) - log(blur(I)+1)，归一化回 0..255。
-QImage retinex(const QImage& src) {
-    const QImage in = src.convertToFormat(QImage::Format_ARGB32);
-    cv::Mat bgr = toBgr(in);
-    cv::Mat f;
-    bgr.convertTo(f, CV_32F, 1.0, 1.0);   // +1 避免 log(0)
-
-    const double sigma = std::max(in.width(), in.height()) / 8.0 + 1.0;
-    cv::Mat blur;
-    cv::GaussianBlur(f, blur, cv::Size(0, 0), sigma);
-
-    cv::Mat logI, logB;
-    cv::log(f, logI);
-    cv::log(blur, logB);
-    cv::Mat ssr = logI - logB;
-
-    cv::normalize(ssr, ssr, 0, 255, cv::NORM_MINMAX);
-    cv::Mat outBgr;
-    ssr.convertTo(outBgr, CV_8U);
-    return fromBgrWithAlpha(outBgr, in);
-}
-
-#endif  // JANUS_HAS_OPENCV
-
 }  // namespace
 
+// T11:CLAHE(Lab L 通道,clip 2.0/8×8)与 SSR(σ=maxEdge/8+1)由
+// janus::imgkernel 提供,参数与 alpha 保留语义对齐旧 cv 路径;σ 公式
+// 留引擎(策略参数),库收算好的值。全配置三策略可用,Debug 不再禁用。
 QImage enhance(const QImage& src, Strategy strategy) {
     if (src.isNull()) return {};
     switch (strategy) {
     case Strategy::GrayWorld:
         return grayWorld(src);
-    case Strategy::Retinex:
-#if JANUS_HAS_OPENCV
-        return retinex(src);
-#else
-        return {};
-#endif
-    case Strategy::Clahe:
-#if JANUS_HAS_OPENCV
-        return clahe(src);
-#else
-        return {};
-#endif
+    case Strategy::Retinex: {
+        const QImage in = src.convertToFormat(QImage::Format_ARGB32);
+        const double sigma = std::max(in.width(), in.height()) / 8.0 + 1.0;
+        return janus::imgkernel::ssr(in, sigma);
+    }
+    case Strategy::Clahe: {
+        const QImage in = src.convertToFormat(QImage::Format_ARGB32);
+        return janus::imgkernel::claheLab(in, 2.0, QSize(8, 8));
+    }
     }
     return {};
 }
 
-bool strategyAvailable(Strategy strategy) noexcept {
-    if (strategy == Strategy::GrayWorld) return true;
-#if JANUS_HAS_OPENCV
-    return true;
-#else
-    return false;
-#endif
-}
+bool strategyAvailable(Strategy) noexcept { return true; }   // T11:恒真
 
 }  // namespace auto_enhance

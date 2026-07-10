@@ -1,5 +1,7 @@
-// P14 AutoEnhanceEngine：灰世界白平衡中和色偏、灰图不变、策略可用性门禁、
-// Retinex/CLAHE（OpenCV）输出有效且改变非均匀图、alpha 保持、失败安全。
+// P14 AutoEnhanceEngine：灰世界白平衡中和色偏、灰图不变、策略恒可用、
+// Retinex/CLAHE(T11:imgkernel 自研,2 处 OpenCV QSKIP 已摘除转硬断言)
+// 输出有效且改变非均匀图、alpha 保持(含 CLAHE/Retinex——设计门二审中2
+// 补的保留契约)、失败安全。
 
 #include "AutoEnhanceEngine.h"
 
@@ -26,6 +28,24 @@ QImage grayGradient(int w = 64, int h = 16, int lo = 110, int hi = 140) {
     return img;
 }
 
+// 左带全透明(隐藏红)+ 中带半透明 + 右带不透明的渐变:alpha 保留契约
+// fixture(设计门二审中2:CLAHE/Retinex 的回贴此前无契约,最易破)。
+QImage alphaBands(int w = 48, int h = 16) {
+    QImage img(w, h, QImage::Format_ARGB32);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const int v = 60 + x * 3;
+            if (x < w / 3)
+                img.setPixelColor(x, y, QColor(255, 0, 0, 0));       // 隐藏红
+            else if (x < 2 * w / 3)
+                img.setPixelColor(x, y, QColor(v, v, v, 128));
+            else
+                img.setPixelColor(x, y, QColor(v, v, v, 255));
+        }
+    }
+    return img;
+}
+
 }  // namespace
 
 class AutoEnhanceEngineTest : public QObject {
@@ -35,9 +55,10 @@ private slots:
     void grayWorldNeutralizesWarmCast();
     void grayWorldLeavesNeutralImageStable();
     void grayWorldPreservesAlpha();
-    void retinexClaheGatedOnOpenCv();
+    void allStrategiesAvailableAndProduceOutput();
     void claheTransformsLowContrast();
     void retinexProducesValidOutput();
+    void claheRetinexPreserveAlphaPlane();
     void nullInputFailsSafely();
 };
 
@@ -75,17 +96,16 @@ void AutoEnhanceEngineTest::grayWorldPreservesAlpha() {
     QCOMPARE(enhance(img, Strategy::GrayWorld).pixelColor(0, 0).alpha(), 123);
 }
 
-void AutoEnhanceEngineTest::retinexClaheGatedOnOpenCv() {
-    // 可用性必须与实际输出能力一致：可用则输出非空，不可用则空图。
-    for (Strategy s : {Strategy::Retinex, Strategy::Clahe}) {
-        const QImage out = enhance(grayGradient(), s);
-        QCOMPARE(strategyAvailable(s), !out.isNull());
+void AutoEnhanceEngineTest::allStrategiesAvailableAndProduceOutput() {
+    // T11:三策略全配置恒可用(原「可用性与输出一致」门禁收紧为硬断言)。
+    for (Strategy s : {Strategy::GrayWorld, Strategy::Retinex, Strategy::Clahe}) {
+        QVERIFY(strategyAvailable(s));
+        QVERIFY(!enhance(grayGradient(), s).isNull());
     }
 }
 
 void AutoEnhanceEngineTest::claheTransformsLowContrast() {
-    if (!strategyAvailable(Strategy::Clahe))
-        QSKIP("本构建无 OpenCV，跳过 CLAHE");
+    // T11:imgkernel 自研核全配置可用,QSKIP 摘除转硬断言(设计 G3)。
     const QImage src = grayGradient(64, 16, 110, 140);   // 低对比窄带
     const QImage out = enhance(src, Strategy::Clahe);
     QVERIFY(!out.isNull());
@@ -94,13 +114,26 @@ void AutoEnhanceEngineTest::claheTransformsLowContrast() {
 }
 
 void AutoEnhanceEngineTest::retinexProducesValidOutput() {
-    if (!strategyAvailable(Strategy::Retinex))
-        QSKIP("本构建无 OpenCV，跳过 Retinex");
     const QImage src = grayGradient();
     const QImage out = enhance(src, Strategy::Retinex);
     QVERIFY(!out.isNull());
     QCOMPARE(out.size(), src.size());
     QVERIFY2(out != src, "Retinex 应改变输入");
+}
+
+void AutoEnhanceEngineTest::claheRetinexPreserveAlphaPlane() {
+    // alpha 平面逐位保留:半透明带 128 不变、全透明带仍 0(隐藏红不可见)、
+    // 不透明带 255 不变。隐藏 RGB 参与统计是新旧一致的既有语义,不断言。
+    const QImage src = alphaBands();
+    for (Strategy s : {Strategy::Clahe, Strategy::Retinex}) {
+        const QImage out = enhance(src, s);
+        QVERIFY(!out.isNull());
+        QCOMPARE(out.size(), src.size());
+        for (int y = 0; y < out.height(); ++y)
+            for (int x = 0; x < out.width(); ++x)
+                QCOMPARE(out.pixelColor(x, y).alpha(),
+                         src.pixelColor(x, y).alpha());
+    }
 }
 
 void AutoEnhanceEngineTest::nullInputFailsSafely() {

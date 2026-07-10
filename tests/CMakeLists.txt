@@ -1046,27 +1046,18 @@ add_test(NAME FilterDialog COMMAND tFilterDialog)
 set_tests_properties(FilterDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
-# P14 AutoEnhanceEngine：插件私有纯函数，直接编译源文件（灰世界/Retinex/CLAHE）。
+# P14 AutoEnhanceEngine：插件私有纯函数，直接编译源文件;T11:CLAHE/SSR
+# 走 janus::imgkernel(OpenCV 已退场,三策略全配置可用)。
 add_executable(tAutoEnhanceEngine
     AutoEnhanceEngineTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/auto-enhance/src/AutoEnhanceEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/auto-enhance/src/AutoEnhanceEngine.h
 )
 target_include_directories(tAutoEnhanceEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/auto-enhance/src)
-target_link_libraries(tAutoEnhanceEngine PRIVATE Qt6::Gui Qt6::Test)
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(tAutoEnhanceEngine PRIVATE janus::opencv)   # Debug 自动禁用
-    janus_copy_opencv_runtime(tAutoEnhanceEngine)
-    janus_delayload_opencv(tAutoEnhanceEngine MODULES core imgproc)   # T10.2
-endif()
+target_link_libraries(tAutoEnhanceEngine PRIVATE janus::imgkernel Qt6::Gui Qt6::Test)
 add_test(NAME AutoEnhanceEngine COMMAND tAutoEnhanceEngine)
-if(JANUS_HAS_OPENCV)
-    set_tests_properties(AutoEnhanceEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-else()
-    set_tests_properties(AutoEnhanceEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-endif()
+set_tests_properties(AutoEnhanceEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # 片H1(F09/P26) SliceEngine:长图分割切点(等分/高度上限)+ 全宽裁切,插件私有,直接编译源。
 add_executable(tSliceEngine
