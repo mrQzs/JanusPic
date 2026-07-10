@@ -6,11 +6,15 @@
 // Bicubic/Lanczos4 PSNR≥40dB 且均值差<0.5/255;16U 同阈(65535 口径)。
 // 数据留档 docs/perf;片8 本文件随 OpenCV 退场删除。
 
+#include "janus/imgkernel/Kmeans.h"
 #include "janus/imgkernel/Resample.h"
 #include "janus/imgkernel/Warp.h"
 
 #include <QtMath>   // M_PI(MSVC 无 _USE_MATH_DEFINES 时的可靠来源)
 #include <QtTest>
+
+#include <algorithm>   // next_permutation(kmeans 最优匹配)
+#include <vector>
 
 #if JANUS_HAS_OPENCV
 #include <opencv2/core.hpp>
@@ -276,6 +280,8 @@ private slots:
     void parityRotate8U();
     void parityRotate16U();
     void perfProbeRotate45();
+    // ---- 片5:kmeans ----
+    void parityKmeansClusteredPoints();
 };
 
 void AlgoParityTest::parityResizeNearest8UBitExact() {
@@ -454,6 +460,82 @@ void AlgoParityTest::perfProbeRotate45() {
     qInfo("perf 6MP rotate45 expand: imgkernel=%lldms cv=%lldms (x%.1f)  PSNR=%.2fdB",
           mineMs, cvMs, cvMs > 0 ? double(mineMs) / double(cvMs) : 0.0, st.psnr);
     QVERIFY(st.psnr >= 38.0);
+#else
+    QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
+#endif
+}
+
+void AlgoParityTest::parityKmeansClusteredPoints() {
+#if JANUS_HAS_OPENCV
+    // 4 团簇结构明确的点集(设计 §2.3:渐变类无自然簇的数据两实现可收敛
+    // 到不同局部最优,不作对照对象);cv 侧固定 theRNG().state 消进程态
+    // flaky(设计门一审中③),中心用 k≤8 暴力最优匹配 ΔE,占比差 <2pp。
+    struct Blob { QVector3D c; int n; };
+    const Blob blobs[] = {{{40, 40, 40}, 500},
+                          {{220, 30, 30}, 300},
+                          {{30, 220, 30}, 150},
+                          {{30, 30, 220}, 50}};
+    std::vector<QVector3D> pts;
+    std::vector<cv::Vec3f> cvPts;
+    quint32 s = 0xABCDEFu;
+    const auto jitter = [&s]() {
+        s = s * 1664525u + 1013904223u;
+        return float(int((s >> 16) & 15)) - 7.5f;
+    };
+    for (const Blob& b : blobs) {
+        for (int i = 0; i < b.n; ++i) {
+            const QVector3D p(b.c.x() + jitter(), b.c.y() + jitter(),
+                              b.c.z() + jitter());
+            pts.push_back(p);
+            cvPts.emplace_back(p.x(), p.y(), p.z());
+        }
+    }
+    const int k = 4;
+    const auto mine = janus::imgkernel::kmeansPP({pts.data(), pts.size()}, k,
+                                                 10, 1.0, 3, 0x9E3779B9u);
+    QCOMPARE(mine.centers.size(), k);
+
+    cv::theRNG().state = 0x12345678ull;   // RNG 闭环(一审中③)
+    cv::Mat data(int(cvPts.size()), 3, CV_32F, cvPts.data());
+    cv::Mat labels, centers;
+    cv::kmeans(data, k, labels,
+               cv::TermCriteria(cv::TermCriteria::EPS + cv::TermCriteria::MAX_ITER,
+                                10, 1.0),
+               3, cv::KMEANS_PP_CENTERS, centers);
+    std::vector<int> cvCounts(size_t(k), 0);
+    for (int i = 0; i < labels.rows; ++i) cvCounts[size_t(labels.at<int>(i))]++;
+
+    // k=4 暴力全排列最优匹配(ΔE=RGB 欧氏)。
+    std::vector<int> perm{0, 1, 2, 3};
+    double bestCost = 1e18;
+    std::vector<int> bestPerm = perm;
+    do {
+        double cost = 0;
+        for (int i = 0; i < k; ++i) {
+            const QVector3D c(centers.at<float>(perm[size_t(i)], 0),
+                              centers.at<float>(perm[size_t(i)], 1),
+                              centers.at<float>(perm[size_t(i)], 2));
+            cost += double((mine.centers[i] - c).length());
+        }
+        if (cost < bestCost) { bestCost = cost; bestPerm = perm; }
+    } while (std::next_permutation(perm.begin(), perm.end()));
+
+    const qint64 total = qint64(pts.size());
+    for (int i = 0; i < k; ++i) {
+        const QVector3D c(centers.at<float>(bestPerm[size_t(i)], 0),
+                          centers.at<float>(bestPerm[size_t(i)], 1),
+                          centers.at<float>(bestPerm[size_t(i)], 2));
+        const double dE = double((mine.centers[i] - c).length());
+        const double propMine = double(mine.counts[i]) / double(total);
+        const double propCv =
+            double(cvCounts[size_t(bestPerm[size_t(i)])]) / double(total);
+        qInfo("parity kmeans c%d  dE=%.2f  prop mine=%.3f cv=%.3f", i, dE,
+              propMine, propCv);
+        QVERIFY2(dE <= 10.0, qPrintable(QStringLiteral("簇 %1 ΔE=%2").arg(i).arg(dE)));
+        QVERIFY2(std::abs(propMine - propCv) < 0.02,
+                 qPrintable(QStringLiteral("簇 %1 占比差 %2 vs %3")
+                                .arg(i).arg(propMine).arg(propCv)));
+    }
 #else
     QSKIP("Debug 无 OpenCV(过渡期 parity 仅 Release 有对照)");
 #endif

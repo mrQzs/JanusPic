@@ -1140,27 +1140,18 @@ add_test(NAME LongImageSplitPluginUi COMMAND tLongImageSplitPluginUi)
 set_tests_properties(LongImageSplitPluginUi PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
-# 片G2(F05/P29) PaletteEngine:主色提取(kmeans/直方图降级)+ 色卡渲染,插件私有,直接编译源。
+# 片G2(F05/P29) PaletteEngine:主色提取 + 色卡渲染,插件私有,直接编译源;
+# T11:K-Means++ 走 janus::imgkernel(OpenCV 已退场,全配置同一实现)。
 add_executable(tPaletteEngine
     PaletteEngineTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/palette/src/PaletteEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/palette/src/PaletteEngine.h
 )
 target_include_directories(tPaletteEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/palette/src)
-target_link_libraries(tPaletteEngine PRIVATE Qt6::Gui Qt6::Test)
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(tPaletteEngine PRIVATE janus::opencv)   # Debug 自动禁用→直方图降级
-    janus_copy_opencv_runtime(tPaletteEngine)
-    janus_delayload_opencv(tPaletteEngine MODULES core)   # T10.2:仅 import core
-endif()
+target_link_libraries(tPaletteEngine PRIVATE janus::imgkernel Qt6::Gui Qt6::Test)
 add_test(NAME PaletteEngine COMMAND tPaletteEngine)
-if(JANUS_HAS_OPENCV)
-    set_tests_properties(PaletteEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-else()
-    set_tests_properties(PaletteEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-endif()
+set_tests_properties(PaletteEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # T10.2:OpenCV /DELAYLOAD 契约——复刻 PluginManager 生产加载面验证
 # 「加载+创建插件不拖 OpenCV 模块」+「core/imgproc 延迟解析可达」。
@@ -1569,7 +1560,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

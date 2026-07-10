@@ -15,12 +15,8 @@ janus_add_plugin(palette
         janus::janus-core
         janus::janus-ui
         janus::janus-base
+        janus::imgkernel
 )
 
-# K-Means 主色聚类走 OpenCV(T6.5:core 已退 OpenCV,运行时 DLL 由消费方自取)。
-# 经 janus::opencv 门控:Debug 配置自动禁用,降级到直方图取主色。
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(palette PRIVATE janus::opencv)
-    janus_copy_opencv_runtime(palette)
-    janus_delayload_opencv(palette MODULES core)   # T10.2:仅 import core(kmeans)
-endif()
+# T11:K-Means++ 由 janus::imgkernel(自研静态库)提供,OpenCV 链接/
+# DLL 拷贝/delay-load 已随换实现退场,Debug 不再降级直方图。

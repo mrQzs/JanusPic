@@ -9,9 +9,12 @@
 // interpolateLanczos4 同款)——同尺寸恒等、DC=1、阶跃振铃(负瓣证据,
 // 区分双线性冒充)、棋盘放大中间调、16U 域两核插值证据。
 
+#include "janus/imgkernel/Kmeans.h"
 #include "janus/imgkernel/Resample.h"
 
 #include <QtTest>
+
+#include <vector>
 
 using janus::imgkernel::Kernel;
 using janus::imgkernel::nearestSourceIndex;
@@ -59,6 +62,9 @@ private slots:
     void resampleOnePixelSourceReplicates();
     void resampleTallUpscalePlateauRingReuse();
     void resampleBilinear16UNoOvershoot();
+    // ---- 片5:kmeans++ ----
+    void kmeansSeparableClustersExactAndNoisy();
+    void kmeansDeterministicAndClamped();
 };
 
 void ImgKernelTest::supportRadiusPerKernel() {
@@ -448,6 +454,60 @@ void ImgKernelTest::resampleBilinear16UNoOvershoot() {
     const auto* bot = reinterpret_cast<const QRgba64*>(out.constScanLine(7));
     QCOMPARE(top[0].red(), quint16(1000));
     QCOMPARE(bot[7].red(), quint16(4000));
+}
+
+// ---- 片5:kmeans++ ----
+
+void ImgKernelTest::kmeansSeparableClustersExactAndNoisy() {
+    using janus::imgkernel::kmeansPP;
+    // 可分双簇无噪声:中心精确恢复,counts 与投放数一致(设计 §2.3)。
+    std::vector<QVector3D> pts;
+    for (int i = 0; i < 100; ++i) pts.emplace_back(10.0f, 10.0f, 10.0f);
+    for (int i = 0; i < 50; ++i) pts.emplace_back(200.0f, 200.0f, 200.0f);
+    const auto res = kmeansPP({pts.data(), pts.size()}, 2, 10, 1.0, 3, 42u);
+    QCOMPARE(res.centers.size(), 2);
+    const int big = res.counts[0] > res.counts[1] ? 0 : 1;
+    QCOMPARE(res.counts[big], 100);
+    QCOMPARE(res.counts[1 - big], 50);
+    QCOMPARE(res.centers[big], QVector3D(10, 10, 10));
+    QCOMPARE(res.centers[1 - big], QVector3D(200, 200, 200));
+    // 带噪双簇:中心落在团心 ±3 内(确定性 LCG 噪声 ±4)。
+    std::vector<QVector3D> noisy;
+    quint32 s = 7u;
+    const auto jitter = [&s]() {
+        s = s * 1664525u + 1013904223u;
+        return float(int((s >> 16) & 7)) - 3.5f;
+    };
+    for (int i = 0; i < 200; ++i)
+        noisy.emplace_back(60.0f + jitter(), 80.0f + jitter(), 40.0f + jitter());
+    for (int i = 0; i < 100; ++i)
+        noisy.emplace_back(190.0f + jitter(), 30.0f + jitter(), 220.0f + jitter());
+    const auto nres = kmeansPP({noisy.data(), noisy.size()}, 2, 10, 1.0, 3, 42u);
+    QCOMPARE(nres.centers.size(), 2);
+    const int nbig = nres.counts[0] > nres.counts[1] ? 0 : 1;
+    QVERIFY((nres.centers[nbig] - QVector3D(60, 80, 40)).length() < 3.0f);
+    QVERIFY((nres.centers[1 - nbig] - QVector3D(190, 30, 220)).length() < 3.0f);
+}
+
+void ImgKernelTest::kmeansDeterministicAndClamped() {
+    using janus::imgkernel::kmeansPP;
+    std::vector<QVector3D> pts;
+    quint32 s = 99u;
+    for (int i = 0; i < 300; ++i) {
+        s = s * 1664525u + 1013904223u;
+        pts.emplace_back(float(s & 0xFF), float((s >> 8) & 0xFF),
+                         float((s >> 16) & 0xFF));
+    }
+    // 固定种子:同参两次逐位一致(设计 §2.3——cv theRNG 做不到的强化)。
+    const auto a = kmeansPP({pts.data(), pts.size()}, 5, 10, 1.0, 3, 1234u);
+    const auto b = kmeansPP({pts.data(), pts.size()}, 5, 10, 1.0, 3, 1234u);
+    QCOMPARE(a.centers, b.centers);
+    QCOMPARE(a.counts, b.counts);
+    // k 超点数收缩;空入参/非法 k 返回空。
+    std::vector<QVector3D> three{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
+    QCOMPARE(kmeansPP({three.data(), three.size()}, 9, 10, 1.0, 1, 1u).centers.size(), 3);
+    QVERIFY(kmeansPP({}, 3, 10, 1.0, 1, 1u).centers.isEmpty());
+    QVERIFY(kmeansPP({pts.data(), pts.size()}, 0, 10, 1.0, 1, 1u).centers.isEmpty());
 }
 
 QTEST_MAIN(ImgKernelTest)
