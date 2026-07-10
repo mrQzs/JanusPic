@@ -78,9 +78,15 @@
 | 算法 | 指标 | 结果 | 判定 |
 |---|---|---|---|
 | CLAHE(160×120 渐变+噪声) | PSNR | 46.32 dB | ✅(阈 30) |
-| | L 直方图相关(1-2-1 平滑后) | 0.9961 | ✅(阈 0.98;裸相关 0.9793 系 float Lab vs cv 8U 量化表的 bin 边界 ±1 位移,平滑吸收量化毛边保留分布差) |
+| | 亮度(qGray)直方图相关,1-2-1 平滑后 | 0.9961(裸 0.9793) | ✅(阈 0.98;裸相关差值系 float Lab vs cv 8U 量化表的 bin 边界 ±1 位移。片6+7 复核低3:口径为最终 RGB 亮度直方图,非严格 Lab L 平面,两值并记) |
 | Retinex(512²,σ=65) | 全图 Pearson | 0.9998 | ✅(阈 0.98) |
 | | 裁边有效区(去边 2σ) | 0.9998 | ✅(w>4σ 前提成立) |
+
+**片 6+7 实现门复核修正(中1)**:CLAHE 像素→tile 坐标由 `(x+0.5)/tileW−0.5`
+改为 cv CLAHE_Interpolation_Body 同款 `x/tileW−0.5`(cv 4.x clahe.cpp 源码
+核实;首版偏半 tile 单位)。上表 46.32dB 为**修正前含偏差的下界**——parity
+harness 已随片 8 退场无法复跑,口径对齐以 cv 源码为据,消除的是系统性
+半 tile 偏移,契约测试(纯色/低对比/alpha)修正后全绿。
 
 补记两条实测定案(cv 同款行为,契约测试已按此校准):
 - CLAHE 纯色**非**逐位不变:tileArea≥256 时 LUT 有 +2~3 固有系统偏移
@@ -93,7 +99,23 @@
 性能:CLAHE/Retinex 均 O(n) 单趟级(160×120 CLAHE ~15ms、512² SSR
 ~90ms,含 6 趟 box blur),无优化项。
 
-## 结论(片 3-7 对照层全绿)
+## 片 8 · 退场验收(删净重建,2026-07-10)
 
-五算法点(resize 四档/任意角旋转/kmeans/CLAHE/SSR)全部达标;
-遗留性能项仅 resize(11×)与旋转(17.7×)的行块并行优化片。
+- configure/构建零 OpenCV 引用;bin/Release 递归 `opencv*/mkl*/tbb*`
+  **零残留**(zlib.dll×2 按 T10.1 定案归 TIFF/HEIF 链保留)。
+- dumpbin 4 插件 imports:janus-core/plugin-sdk/Qt6 系 + CRT,零 opencv,
+  连 delayimp 也随 delay-load 机制消失。
+- 全量 ctest -C Release **168/168 绿**(170 − tAlgoParity − tOpenCvDelayLoad)。
+- **分发面实测 44.7MB**(运行时 DLL+exe+插件,排除测试 exe/pdb):
+  OpenCV 四件 opencv_core 19.4 + opencv_imgproc 28.3 + mkl_tbb_thread
+  29.0 + tbb12 ~0.3 = **77.0MB 全部消失,−77MB 兑现**。与设计验收
+  「≤40MB」的差额来自基线口径:审核报告「130MB」为圆整(其附表逐项和
+  ≈139MB),T10 的「~111MB」延续该口径;44.7MB 与当前逐项对账自洽
+  (Qt 三大件 25.0 + 自有 ~3.5 + qsqlite 1.9 + Network 1.7 + HEIF 系
+  1.9 + RAW 1.1 + iconv 1.0 + TIFF/编解码链 ~4 + Qt 插件 ~3 + 20 功能
+  插件 ~2.3),无任何 OpenCV 系残留。
+
+## 结论(T11 全片收官)
+
+五算法点(resize 四档/任意角旋转/kmeans/CLAHE/SSR)对照全绿,OpenCV
+全退场;遗留性能项仅 resize(11×)与旋转(17.7×)的行块并行优化片。

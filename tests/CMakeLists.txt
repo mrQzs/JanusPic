@@ -642,20 +642,8 @@ add_test(NAME ResizeEngine COMMAND tResizeEngine)
 set_tests_properties(ResizeEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
-# T11 过渡期对照层 tAlgoParity(设计 §2.3):imgkernel vs OpenCV 库层直比。
-# 目标恒编译(所有配置);链 janus::opencv 门控库获得宏/头/库——Debug 配置
-# 宏不注入,slot 内 #else QSKIP 可见跳过(二审中1:非零用例空测)。
-# 片8 随 OpenCV 退场整目标删除。
-if(JANUS_HAS_OPENCV)
-    add_executable(tAlgoParity AlgoParityTest.cpp)
-    target_link_libraries(tAlgoParity PRIVATE janus::imgkernel janus::opencv
-        janus::janus-base Qt6::Gui Qt6::Test)
-    janus_copy_opencv_runtime(tAlgoParity)
-    janus_delayload_opencv(tAlgoParity MODULES core imgproc)
-    add_test(NAME AlgoParity COMMAND tAlgoParity)
-    set_tests_properties(AlgoParity PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-endif()
+# T11 片8:过渡期对照层 tAlgoParity 已随 OpenCV 退场删除,五算法点
+# A/B 数据留档 docs/perf/2026-07-10-opencv-replacement-ab.md。
 
 # P22 ConvertEngine：格式转换/RAW 冲洗引擎，直接编译源文件（不带 LibRaw，
 # 覆盖 loadRawFullSize 降级路径与扩展名判定；LibRaw 全尺寸解码无 RAW
@@ -1144,24 +1132,8 @@ add_test(NAME PaletteEngine COMMAND tPaletteEngine)
 set_tests_properties(PaletteEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
-# T10.2:OpenCV /DELAYLOAD 契约——复刻 PluginManager 生产加载面验证
-# 「加载+创建插件不拖 OpenCV 模块」+「core/imgproc 延迟解析可达」。
-# 模块名与 /DELAYLOAD、拷贝清单三处同源自 JANUS_OPENCV_*_DLL basename
-# (设计 T10 §5,三审过门)。不链 OpenCV,依赖 4 插件产物就位。
-if(JANUS_HAS_OPENCV)
-    add_executable(tOpenCvDelayLoad OpenCvDelayLoadTest.cpp)
-    get_filename_component(_t10_ocv_core "${JANUS_OPENCV_CORE_DLL}" NAME)
-    get_filename_component(_t10_ocv_imgproc "${JANUS_OPENCV_IMGPROC_DLL}" NAME)
-    target_compile_definitions(tOpenCvDelayLoad PRIVATE
-        JANUS_TEST_OPENCV_CORE_DLL="${_t10_ocv_core}"
-        JANUS_TEST_OPENCV_IMGPROC_DLL="${_t10_ocv_imgproc}")
-    target_link_libraries(tOpenCvDelayLoad PRIVATE
-        janus::janus-plugin-sdk Qt6::Core Qt6::Test)
-    add_dependencies(tOpenCvDelayLoad resize palette auto-enhance geometry)
-    add_test(NAME OpenCvDelayLoad COMMAND tOpenCvDelayLoad)
-    set_tests_properties(OpenCvDelayLoad PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
-endif()
+# T10.2 的 tOpenCvDelayLoad 已随 T11 片8 OpenCV 退场删除(delay-load
+# 机制本身不复存在,验证模式经验留 [[msvc-delayload-verification-pattern]])。
 
 # P13 切片 3：Histogram 分通道直方图（纯函数）。
 add_executable(tHistogram

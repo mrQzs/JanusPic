@@ -97,9 +97,8 @@ if(JANUS_HAS_ZLIB)
 endif()
 
 # R1/T6.5:core 不再依赖 OpenCV(OpenCvImageSource 已删,兜底由
-# WicImageSource 承担)。OpenCV 运行时 DLL 拷贝随迁给各消费方——链
-# janus::opencv 的插件/测试各自调 janus_copy_opencv_runtime(),谁被
-# 构建谁保证 DLL 在位(copy_if_different 幂等)。
+# WicImageSource 承担);T11(2026-07-10)OpenCV 已全仓退场——4 插件
+# 算法点换 janus::imgkernel 自研,消费方拷贝/delay-load 机制一并删除。
 
 if(JANUS_HAS_TIFF)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_TIFF=1)

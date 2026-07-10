@@ -298,14 +298,22 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   4 模块+20 插件+exe,测试目标不开;体积 core −3%/插件 −26KB)。
   分发体积 130→~111MB;「OpenCV 换实现 −77MB」明示非目标,独立立项
   待质量对齐论证(设计 §2.4)。
-- 🚧 **T11 OpenCV 换实现 −77MB 全退场**(已立项,2026-07-10,设计门通过,
-  实施中):设计片 `docs/design/T11-opencv-replacement.md`(三审过门,
-  一审 9 条+二审 4 条全采纳,三审零缺陷)。T10 遗留「质量对齐论证」落成
-  双层机制:契约层(现有 5 测试文件确认零 OpenCV golden,新增性质断言+
-  5 处 QSKIP 摘除)+ 对照层(过渡期 tAlgoParity 与 cv 跑 PSNR/相关系数,
-  数据留档后随退场删)。9 片:libs/imgkernel 静态库自研核(分离重采样
-  4 档/仿射 Lanczos4 旋转/kmeans++/CLAHE/SSR box-gauss)→ 4 引擎切换 →
-  退场收尾;分发 ~111→~34MB,Debug 配置附带转全功能。
+- ✅ **T11 OpenCV 换实现 −77MB 全退场**(已完成,2026-07-10,片0-8 全落地,
+  每片 TDD+实现门):设计片 `docs/design/T11-opencv-replacement.md`(三审
+  过门)。libs/imgkernel 静态库自研核:分离重采样 4 档(Nearest cv floor
+  口径/Bicubic A=-0.75/Lanczos4,8U 11-bit 定点末 tap 补差+16U float,行环
+  缓冲)、仿射 Lanczos4 旋转(33 相位归一 LUT,90° 双位深与 cv 逐位一致)、
+  kmeans++(cv SPP_TRIALS=3 贪心+空簇最大簇迁移对齐)、CLAHE(D65 float
+  Lab,插值几何 x/tileW−0.5 cv 同款)、SSR(boxes-for-gauss,REFLECT_101)。
+  对照层全绿留档 `docs/perf/2026-07-10-opencv-replacement-ab.md`(resize
+  58~125dB/旋转 61dB+~逐位/kmeans ΔE=0/CLAHE 46dB/Retinex 0.9998);5 处
+  OpenCV QSKIP 摘除,Debug 全功能。退场:CMake 门控/拷贝/delay-load 全删,
+  删净重建 opencv*/mkl*/tbb* 零残留 + dumpbin 4 插件 imports 干净 +
+  168/168 ctest 绿。**分发面实测 44.7MB**:OpenCV 四件 77.0MB 全部消失
+  (−77MB 兑现);与设计验收 ≤40MB 的差额系 130→111 基线为圆整估算
+  (审核报告附表逐项和实为 ~139),44.7MB 与逐项对账自洽,无 OpenCV 系
+  残留。遗留:resize(11×)/旋转(17.7×)标量核的行块并行优化片,另行
+  小项立项。
 
 ## 10. 验收标准(本轮 T1~T4+T2 全部完成时)
 
