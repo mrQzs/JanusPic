@@ -2,7 +2,10 @@
 
 // janus::imgkernel — T11 自研图像算法核(OpenCV 全退场,设计 T11 §2/§3)。
 // 静态库,只进链接它的插件/测试,不入 core ABI。本头承载分离重采样的
-// 公共契约;resample() 管线本体片1/2 落地。
+// 公共契约与 resample() 入口。
+
+#include <QImage>
+#include <QSize>
 
 namespace janus::imgkernel {
 
@@ -27,5 +30,14 @@ constexpr int supportRadius(Kernel k) noexcept {
 // 不是 half-pixel round——那是连续核的采样中心口径,两套并存是 cv 事实
 // 行为,混用会在非整数比例下系统性偏一格。
 int nearestSourceIndex(int dst, double invScale, int srcSize) noexcept;
+
+// 分离重采样(片1:Nearest/Bilinear;片2 增 Bicubic/Lanczos4——现阶段
+// 传入未实现档返回空)。约定:入参已预乘(ARGB32_Premultiplied /
+// RGBA64_Premultiplied,格式策略由引擎负责),出参同入参格式;其他格式、
+// 空图或目标任一边 <1 返回空。连续核采样中心 (dst+0.5)·scale−0.5,边界
+// 索引 clamp(等效边缘复制,cv::resize 同语义,权重不重归一)。8U 走
+// 11-bit 定点(cv INTER_RESIZE_COEF_BITS 同款),末 tap 补差保单轴权重
+// 和精确 2^11——纯色逐位不变的 DC 契约;16U 走 float 累加,末端饱和。
+QImage resample(const QImage& premultiplied, const QSize& target, Kernel k);
 
 }  // namespace janus::imgkernel

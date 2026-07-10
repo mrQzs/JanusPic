@@ -1,13 +1,230 @@
 #include "janus/imgkernel/Resample.h"
 
+#include <QRgba64>
+
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <vector>
 
 namespace janus::imgkernel {
+
+namespace {
+
+constexpr int kCoefBits = 11;                      // cv INTER_RESIZE_COEF_BITS
+constexpr int kCoefOne = 1 << kCoefBits;           // 2048
+constexpr int kRoundBits = 2 * kCoefBits;          // 水平+垂直两级定点
+constexpr qint64 kRoundBias = qint64(1) << (kRoundBits - 1);
+
+// 连续核权重(片1:Bilinear 三角;片2 增 Bicubic a=-0.75/Lanczos4)。
+double kernelWeight(Kernel k, double x) {
+    const double ax = std::abs(x);
+    switch (k) {
+    case Kernel::Bilinear:
+        return ax < 1.0 ? 1.0 - ax : 0.0;
+    default:
+        return 0.0;
+    }
+}
+
+// 单轴采样计划:每个目标坐标的窗口起始逻辑索引(可越界,采样时 clamp
+// 等效边缘复制)与 taps 个权重。定点权重末 tap 补差保和恒 kCoefOne——
+// 纯色逐位不变(DC=1)靠这里,不靠舍入运气。
+struct AxisPlan {
+    int taps = 0;
+    std::vector<int> start;
+    std::vector<int> wFixed;
+    std::vector<float> wFloat;
+};
+
+AxisPlan buildAxisPlan(int srcSize, int dstSize, Kernel k) {
+    const int radius = supportRadius(k);
+    AxisPlan plan;
+    plan.taps = 2 * radius;
+    plan.start.resize(size_t(dstSize));
+    plan.wFixed.resize(size_t(dstSize) * plan.taps);
+    plan.wFloat.resize(size_t(dstSize) * plan.taps);
+    const double scale = double(srcSize) / dstSize;
+    for (int d = 0; d < dstSize; ++d) {
+        const double center = (d + 0.5) * scale - 0.5;
+        const int s0 = int(std::floor(center)) - radius + 1;
+        plan.start[size_t(d)] = s0;
+        int fixedSum = 0;
+        for (int i = 0; i < plan.taps; ++i) {
+            const double w = kernelWeight(k, center - (s0 + i));
+            plan.wFloat[size_t(d) * plan.taps + i] = float(w);
+            int wf = int(std::lround(w * kCoefOne));
+            if (i == plan.taps - 1) wf = kCoefOne - fixedSum;
+            fixedSum += wf;
+            plan.wFixed[size_t(d) * plan.taps + i] = wf;
+        }
+    }
+    return plan;
+}
+
+template <typename Pixel>
+QImage resampleNearestT(const QImage& src, const QSize& target) {
+    QImage out(target, src.format());
+    if (out.isNull()) return {};
+    const double ix = double(src.width()) / target.width();
+    const double iy = double(src.height()) / target.height();
+    std::vector<int> xmap(size_t(target.width()));
+    for (int x = 0; x < target.width(); ++x)
+        xmap[size_t(x)] = nearestSourceIndex(x, ix, src.width());
+    for (int y = 0; y < target.height(); ++y) {
+        const int sy = nearestSourceIndex(y, iy, src.height());
+        const auto* s = reinterpret_cast<const Pixel*>(src.constScanLine(sy));
+        auto* d = reinterpret_cast<Pixel*>(out.scanLine(y));
+        for (int x = 0; x < target.width(); ++x) d[x] = s[xmap[size_t(x)]];
+    }
+    return out;
+}
+
+// 8U 定点分离两趟。行环缓冲:槽=逻辑源行号的欧几里得模(窗口内 taps 行
+// 连续故槽互斥;dy 递增时窗口起点单调不减,滑出即覆盖),行内容为该源行
+// 水平重采样后的定点行(int32,值域 ≤ 255·2048·taps,int32 安全);垂直
+// 趟 int64 累加(255·2048·2048·taps 超 int32),+bias >>22 饱和收口。
+// 不落全尺寸中间图(设计 §2.2①:24MP float4 全图中间缓冲 384MB 禁止)。
+QImage resampleSmooth8(const QImage& src, const QSize& target, Kernel k) {
+    const AxisPlan px = buildAxisPlan(src.width(), target.width(), k);
+    const AxisPlan py = buildAxisPlan(src.height(), target.height(), k);
+    QImage out(target, src.format());
+    if (out.isNull()) return {};
+    const int w1 = src.width(), h1 = src.height();
+    const int w2 = target.width(), h2 = target.height();
+    const int tapsX = px.taps, tapsY = py.taps;
+
+    std::vector<qint32> ring(size_t(tapsY) * w2 * 4);
+    std::vector<int> ringRow(size_t(tapsY), INT_MIN);
+    const auto slotOf = [tapsY](int row) { return ((row % tapsY) + tapsY) % tapsY; };
+
+    for (int dy = 0; dy < h2; ++dy) {
+        const int syStart = py.start[size_t(dy)];
+        for (int i = 0; i < tapsY; ++i) {
+            const int row = syStart + i;
+            const int slot = slotOf(row);
+            if (ringRow[size_t(slot)] == row) continue;
+            const int phys = std::clamp(row, 0, h1 - 1);
+            const auto* sline = reinterpret_cast<const quint32*>(src.constScanLine(phys));
+            qint32* dstRow = ring.data() + size_t(slot) * w2 * 4;
+            for (int dx = 0; dx < w2; ++dx) {
+                qint32 acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+                const int s0 = px.start[size_t(dx)];
+                const int* wRow = px.wFixed.data() + size_t(dx) * tapsX;
+                for (int t = 0; t < tapsX; ++t) {
+                    const quint32 p = sline[std::clamp(s0 + t, 0, w1 - 1)];
+                    const int w = wRow[t];
+                    acc0 += w * int(p >> 24);
+                    acc1 += w * int((p >> 16) & 0xFF);
+                    acc2 += w * int((p >> 8) & 0xFF);
+                    acc3 += w * int(p & 0xFF);
+                }
+                qint32* o = dstRow + size_t(dx) * 4;
+                o[0] = acc0; o[1] = acc1; o[2] = acc2; o[3] = acc3;
+            }
+            ringRow[size_t(slot)] = row;
+        }
+        auto* oline = reinterpret_cast<quint32*>(out.scanLine(dy));
+        const int* wCol = py.wFixed.data() + size_t(dy) * tapsY;
+        for (int dx = 0; dx < w2; ++dx) {
+            qint64 acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+            for (int t = 0; t < tapsY; ++t) {
+                const qint32* r = ring.data()
+                    + size_t(slotOf(syStart + t)) * w2 * 4 + size_t(dx) * 4;
+                const qint64 w = wCol[t];
+                acc0 += w * r[0]; acc1 += w * r[1];
+                acc2 += w * r[2]; acc3 += w * r[3];
+            }
+            const auto fin = [](qint64 v) -> quint32 {
+                return quint32(std::clamp<qint64>((v + kRoundBias) >> kRoundBits, 0, 255));
+            };
+            oline[dx] = (fin(acc0) << 24) | (fin(acc1) << 16) | (fin(acc2) << 8) | fin(acc3);
+        }
+    }
+    return out;
+}
+
+// 16U float 分离两趟,结构与 8U 同构(通道经 QRgba64 访问不猜位序),
+// 末端 lround 后饱和到 [0,65535]。
+QImage resampleSmooth16(const QImage& src, const QSize& target, Kernel k) {
+    const AxisPlan px = buildAxisPlan(src.width(), target.width(), k);
+    const AxisPlan py = buildAxisPlan(src.height(), target.height(), k);
+    QImage out(target, src.format());
+    if (out.isNull()) return {};
+    const int w1 = src.width(), h1 = src.height();
+    const int w2 = target.width(), h2 = target.height();
+    const int tapsX = px.taps, tapsY = py.taps;
+
+    std::vector<float> ring(size_t(tapsY) * w2 * 4);
+    std::vector<int> ringRow(size_t(tapsY), INT_MIN);
+    const auto slotOf = [tapsY](int row) { return ((row % tapsY) + tapsY) % tapsY; };
+
+    for (int dy = 0; dy < h2; ++dy) {
+        const int syStart = py.start[size_t(dy)];
+        for (int i = 0; i < tapsY; ++i) {
+            const int row = syStart + i;
+            const int slot = slotOf(row);
+            if (ringRow[size_t(slot)] == row) continue;
+            const int phys = std::clamp(row, 0, h1 - 1);
+            const auto* sline = reinterpret_cast<const QRgba64*>(src.constScanLine(phys));
+            float* dstRow = ring.data() + size_t(slot) * w2 * 4;
+            for (int dx = 0; dx < w2; ++dx) {
+                float acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+                const int s0 = px.start[size_t(dx)];
+                const float* wRow = px.wFloat.data() + size_t(dx) * tapsX;
+                for (int t = 0; t < tapsX; ++t) {
+                    const QRgba64 p = sline[std::clamp(s0 + t, 0, w1 - 1)];
+                    const float w = wRow[t];
+                    acc0 += w * p.red();
+                    acc1 += w * p.green();
+                    acc2 += w * p.blue();
+                    acc3 += w * p.alpha();
+                }
+                float* o = dstRow + size_t(dx) * 4;
+                o[0] = acc0; o[1] = acc1; o[2] = acc2; o[3] = acc3;
+            }
+            ringRow[size_t(slot)] = row;
+        }
+        auto* oline = reinterpret_cast<QRgba64*>(out.scanLine(dy));
+        const float* wCol = py.wFloat.data() + size_t(dy) * tapsY;
+        for (int dx = 0; dx < w2; ++dx) {
+            float acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+            for (int t = 0; t < tapsY; ++t) {
+                const float* r = ring.data()
+                    + size_t(slotOf(syStart + t)) * w2 * 4 + size_t(dx) * 4;
+                const float w = wCol[t];
+                acc0 += w * r[0]; acc1 += w * r[1];
+                acc2 += w * r[2]; acc3 += w * r[3];
+            }
+            const auto fin = [](float v) -> quint16 {
+                return quint16(std::clamp<long>(std::lround(v), 0, 65535));
+            };
+            oline[dx] = qRgba64(fin(acc0), fin(acc1), fin(acc2), fin(acc3));
+        }
+    }
+    return out;
+}
+
+}  // namespace
 
 int nearestSourceIndex(int dst, double invScale, int srcSize) noexcept {
     const int sx = static_cast<int>(std::floor(dst * invScale));
     return std::clamp(sx, 0, srcSize - 1);
+}
+
+QImage resample(const QImage& premultiplied, const QSize& target, Kernel k) {
+    if (premultiplied.isNull() || target.width() < 1 || target.height() < 1)
+        return {};
+    const auto fmt = premultiplied.format();
+    const bool is8 = fmt == QImage::Format_ARGB32_Premultiplied;
+    const bool is16 = fmt == QImage::Format_RGBA64_Premultiplied;
+    if (!is8 && !is16) return {};
+    if (k == Kernel::Nearest)
+        return is8 ? resampleNearestT<quint32>(premultiplied, target)
+                   : resampleNearestT<quint64>(premultiplied, target);
+    if (k != Kernel::Bilinear) return {};   // 片2:Bicubic/Lanczos4
+    return is8 ? resampleSmooth8(premultiplied, target, k)
+               : resampleSmooth16(premultiplied, target, k);
 }
 
 }  // namespace janus::imgkernel
