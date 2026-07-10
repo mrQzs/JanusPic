@@ -17,10 +17,11 @@ public:
 
     enum class Strategy { GrayWorld, Retinex, Clahe };
 
-    // 应用增强；src 为空或策略不可用返回空图。
+    // 应用增强；src 为空返回空图。
     virtual QImage enhance(const QImage& src, Strategy strategy) const = 0;
 
-    // 本构建是否支持该策略（GrayWorld 恒真；Retinex/Clahe 依赖 OpenCV）。
+    // 本构建是否支持该策略。T11 起三策略全配置恒真(算法由自研
+    // janus::imgkernel 提供,OpenCV 已退场);探针保留防接口面变动。
     virtual bool strategyAvailable(Strategy strategy) const = 0;
 };
 
