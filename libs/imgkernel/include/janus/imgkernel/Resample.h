@@ -31,13 +31,14 @@ constexpr int supportRadius(Kernel k) noexcept {
 // 行为,混用会在非整数比例下系统性偏一格。
 int nearestSourceIndex(int dst, double invScale, int srcSize) noexcept;
 
-// 分离重采样(片1:Nearest/Bilinear;片2 增 Bicubic/Lanczos4——现阶段
-// 传入未实现档返回空)。约定:入参已预乘(ARGB32_Premultiplied /
+// 分离重采样,四档全支持。约定:入参已预乘(ARGB32_Premultiplied /
 // RGBA64_Premultiplied,格式策略由引擎负责),出参同入参格式;其他格式、
 // 空图或目标任一边 <1 返回空。连续核采样中心 (dst+0.5)·scale−0.5,边界
-// 索引 clamp(等效边缘复制,cv::resize 同语义,权重不重归一)。8U 走
-// 11-bit 定点(cv INTER_RESIZE_COEF_BITS 同款),末 tap 补差保单轴权重
-// 和精确 2^11——纯色逐位不变的 DC 契约;16U 走 float 累加,末端饱和。
+// 索引 clamp(等效边缘复制,cv::resize 同语义);缩小时核支撑不随缩放比
+// 放大(cv 非 AREA 模式既有行为)。权重每相位先浮点归一(cv Lanczos4
+// 同款;三角/立方相位和本为 1)再 8U 定点量化(11-bit,cv 同款),末
+// tap 补差保单轴和精确 2^11——纯色逐位不变的 DC 契约;16U 走 float
+// 累加,末端饱和。同尺寸重采样对四核均逐位恒等(整数相位解析零点)。
 QImage resample(const QImage& premultiplied, const QSize& target, Kernel k);
 
 }  // namespace janus::imgkernel

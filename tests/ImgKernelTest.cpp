@@ -5,6 +5,9 @@
 // T11 片1:resample() 机制片——Nearest 图像级 floor 映射(8U/16U 位级)、
 // Bilinear 分离两趟(8U 11-bit 定点末 tap 补差保 DC=1、16U float)、手算行
 // 精确断言、边缘复制无过冲、16U 域插值证据、大比缩小(环缓冲滑动)。
+// T11 片2:增核 Bicubic(cv A=-0.75)+Lanczos4(浮点归一后量化,cv
+// interpolateLanczos4 同款)——同尺寸恒等、DC=1、阶跃振铃(负瓣证据,
+// 区分双线性冒充)、棋盘放大中间调、16U 域两核插值证据。
 
 #include "janus/imgkernel/Resample.h"
 
@@ -46,6 +49,16 @@ private slots:
     void resampleBilinearNoOvershootAndEdgeClamp();
     void resampleBilinear16UDeepInterpolation();
     void resampleBilinearLargeDownscaleRingBuffer();
+    // ---- 片2:增核 ----
+    void resampleSameSizeIdentityAllSmoothKernels();
+    void resampleCubicLanczosPureColorDC();
+    void resampleStepOvershootProvesNegativeLobes();
+    void resampleUpscaleCheckerHasMidtones();
+    void resampleCubicLanczos16UDeepInterpolation();
+    // ---- 片2 顺手:片1 实现门盲区补齐(1px 源/plateau 复用/16U 凸包)----
+    void resampleOnePixelSourceReplicates();
+    void resampleTallUpscalePlateauRingReuse();
+    void resampleBilinear16UNoOvershoot();
 };
 
 void ImgKernelTest::supportRadiusPerKernel() {
@@ -248,6 +261,178 @@ void ImgKernelTest::resampleBilinearLargeDownscaleRingBuffer() {
         QVERIFY(outGrad.pixelColor(x, 0).red() < outGrad.pixelColor(x, 1).red());
         QVERIFY(outGrad.pixelColor(x, 1).red() < outGrad.pixelColor(x, 2).red());
     }
+}
+
+// ---- 片2:增核 ----
+
+void ImgKernelTest::resampleSameSizeIdentityAllSmoothKernels() {
+    // 同尺寸 → 整数相位:Bilinear [1,0]、Bicubic [0,1,0,0]、Lanczos4
+    // sinc 零点 → 单位窗口;定点 round 后精确 [.. 2048 ..] → 逐位恒等。
+    // 锁「浮点归一+定点量化不破恒等」。
+    const QImage src8 = makeUniquePremul5x5();
+    QImage src16(4, 3, QImage::Format_RGBA64_Premultiplied);
+    for (int y = 0; y < 3; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(src16.scanLine(y));
+        for (int x = 0; x < 4; ++x)
+            row[x] = qRgba64(quint16(11111 + x * 997 + y * 31), 40000, 5, 65535);
+    }
+    for (Kernel k : {Kernel::Bilinear, Kernel::Bicubic, Kernel::Lanczos4}) {
+        QCOMPARE(resample(src8, src8.size(), k), src8);
+        QCOMPARE(resample(src16, src16.size(), k), src16);
+    }
+}
+
+void ImgKernelTest::resampleCubicLanczosPureColorDC() {
+    QImage src8(9, 7, QImage::Format_ARGB32_Premultiplied);
+    src8.fill(QColor(37, 130, 200, 200));
+    const QRgb ref8 = src8.pixel(0, 0);
+    QImage src16(9, 7, QImage::Format_RGBA64_Premultiplied);
+    src16.fill(QColor::fromRgba64(30001, 44444, 7, 65535));
+    const auto ref16 = reinterpret_cast<const QRgba64*>(src16.constScanLine(0))[0];
+    for (Kernel k : {Kernel::Bicubic, Kernel::Lanczos4}) {
+        for (const QSize& t : {QSize(4, 11), QSize(15, 3), QSize(2, 2)}) {
+            const QImage o8 = resample(src8, t, k);
+            QCOMPARE(o8.size(), t);
+            for (int y = 0; y < o8.height(); ++y)
+                for (int x = 0; x < o8.width(); ++x)
+                    QCOMPARE(o8.pixel(x, y), ref8);
+            const QImage o16 = resample(src16, t, k);
+            for (int y = 0; y < o16.height(); ++y) {
+                const auto* row = reinterpret_cast<const QRgba64*>(o16.constScanLine(y));
+                for (int x = 0; x < o16.width(); ++x)
+                    QCOMPARE(quint64(row[x]), quint64(ref16));
+            }
+        }
+    }
+}
+
+void ImgKernelTest::resampleStepOvershootProvesNegativeLobes() {
+    // 中间值阶跃 [64|192] 放大 2×:负瓣核在边沿两侧产生上下过冲
+    // (min<64 且 max>192)——设计 §2.3「振铃=负瓣证据」;Bilinear
+    // 凸组合作对照恒不过冲。8U 用中间值防 clamp 吃掉过冲证据。
+    QImage step(16, 4, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < 4; ++y) {
+        auto* line = reinterpret_cast<QRgb*>(step.scanLine(y));
+        for (int x = 0; x < 16; ++x) {
+            const int v = x < 8 ? 64 : 192;
+            line[x] = qRgba(v, v, v, 255);
+        }
+    }
+    for (Kernel k : {Kernel::Bicubic, Kernel::Lanczos4}) {
+        const QImage out = resample(step, QSize(32, 4), k);
+        int mn = 255, mx = 0;
+        for (int x = 0; x < 32; ++x) {
+            const int v = out.pixelColor(x, 1).red();
+            mn = qMin(mn, v);
+            mx = qMax(mx, v);
+        }
+        QVERIFY2(mn < 64, qPrintable(QStringLiteral("核 %1 无下过冲 min=%2")
+                                         .arg(int(k)).arg(mn)));
+        QVERIFY2(mx > 192, qPrintable(QStringLiteral("核 %1 无上过冲 max=%2")
+                                          .arg(int(k)).arg(mx)));
+    }
+    const QImage lin = resample(step, QSize(32, 4), Kernel::Bilinear);
+    for (int x = 0; x < 32; ++x) {
+        const int v = lin.pixelColor(x, 1).red();
+        QVERIFY(v >= 64 && v <= 192);
+    }
+}
+
+void ImgKernelTest::resampleUpscaleCheckerHasMidtones() {
+    QImage checker(2, 2, QImage::Format_ARGB32_Premultiplied);
+    checker.setPixelColor(0, 0, QColor(255, 255, 255));
+    checker.setPixelColor(1, 0, QColor(0, 0, 0));
+    checker.setPixelColor(0, 1, QColor(0, 0, 0));
+    checker.setPixelColor(1, 1, QColor(255, 255, 255));
+    for (Kernel k : {Kernel::Bicubic, Kernel::Lanczos4}) {
+        const QImage out = resample(checker, QSize(8, 8), k);
+        bool hasMid = false;
+        for (int y = 0; y < 8 && !hasMid; ++y)
+            for (int x = 0; x < 8; ++x) {
+                const int v = qGray(out.pixel(x, y));
+                if (v > 32 && v < 224) { hasMid = true; break; }
+            }
+        QVERIFY2(hasMid, "平滑核放大棋盘应出现中间调");
+    }
+}
+
+void ImgKernelTest::resampleCubicLanczos16UDeepInterpolation() {
+    QImage img(32, 4, QImage::Format_RGBA64_Premultiplied);
+    for (int y = 0; y < 4; ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(img.scanLine(y));
+        for (int x = 0; x < 32; ++x) {
+            const quint16 v = quint16(20000 + x * 300);
+            row[x] = qRgba64(v, v, v, 65535);
+        }
+    }
+    for (Kernel k : {Kernel::Bicubic, Kernel::Lanczos4}) {
+        const QImage out = resample(img, QSize(20, 4), k);
+        QCOMPARE(out.format(), QImage::Format_RGBA64_Premultiplied);
+        bool sawDeep = false, sawInterpolated = false;
+        const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(2));
+        for (int x = 0; x < 20; ++x) {
+            if (row[x].red() % 257 != 0) sawDeep = true;
+            if (row[x].red() > 20000 && (row[x].red() - 20000) % 300 != 0)
+                sawInterpolated = true;
+        }
+        QVERIFY(sawDeep);
+        QVERIFY(sawInterpolated);   // 振铃可破单调,故只验混合证据不验单调
+    }
+}
+
+// ---- 片2 顺手:片1 实现门盲区补齐 ----
+
+void ImgKernelTest::resampleOnePixelSourceReplicates() {
+    // 1×1 源:任何核窗口全 clamp 到唯一像素 → 输出全图=源(权重和=1)。
+    QImage src(1, 1, QImage::Format_ARGB32_Premultiplied);
+    src.fill(QColor(44, 88, 132, 176));
+    const QRgb ref = src.pixel(0, 0);
+    for (Kernel k : {Kernel::Nearest, Kernel::Bilinear, Kernel::Bicubic,
+                     Kernel::Lanczos4}) {
+        const QImage out = resample(src, QSize(5, 3), k);
+        QCOMPARE(out.size(), QSize(5, 3));
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 5; ++x)
+                QCOMPARE(out.pixel(x, y), ref);
+    }
+}
+
+void ImgKernelTest::resampleTallUpscalePlateauRingReuse() {
+    // 4×2 → 4×31 高倍放大:连续多个 dy 的垂直窗口落在同一对源行上,
+    // 环缓冲槽长期命中复用(ringRow==row 早退路径);首末行等于源行、
+    // 中间列向单调,锁「复用行内容未被误覆盖」。
+    QImage src(4, 2, QImage::Format_ARGB32_Premultiplied);
+    for (int x = 0; x < 4; ++x) {
+        reinterpret_cast<QRgb*>(src.scanLine(0))[x] = qRgba(40, 10 + x, 0, 255);
+        reinterpret_cast<QRgb*>(src.scanLine(1))[x] = qRgba(200, 10 + x, 0, 255);
+    }
+    const QImage out = resample(src, QSize(4, 31), Kernel::Bilinear);
+    for (int x = 0; x < 4; ++x) {
+        QCOMPARE(out.pixel(x, 0), src.pixel(x, 0));    // 窗口 clamp 到首行
+        QCOMPARE(out.pixel(x, 30), src.pixel(x, 1));   // 窗口 clamp 到末行
+        for (int y = 1; y < 31; ++y)
+            QVERIFY(out.pixelColor(x, y).red() >= out.pixelColor(x, y - 1).red());
+    }
+}
+
+void ImgKernelTest::resampleBilinear16UNoOvershoot() {
+    QImage src(2, 2, QImage::Format_RGBA64_Premultiplied);
+    reinterpret_cast<QRgba64*>(src.scanLine(0))[0] = qRgba64(1000, 1000, 1000, 65535);
+    reinterpret_cast<QRgba64*>(src.scanLine(0))[1] = qRgba64(2000, 2000, 2000, 65535);
+    reinterpret_cast<QRgba64*>(src.scanLine(1))[0] = qRgba64(3000, 3000, 3000, 65535);
+    reinterpret_cast<QRgba64*>(src.scanLine(1))[1] = qRgba64(4000, 4000, 4000, 65535);
+    const QImage out = resample(src, QSize(8, 8), Kernel::Bilinear);
+    for (int y = 0; y < 8; ++y) {
+        const auto* row = reinterpret_cast<const QRgba64*>(out.constScanLine(y));
+        for (int x = 0; x < 8; ++x) {
+            QVERIFY(row[x].red() >= 1000 && row[x].red() <= 4000);
+            QCOMPARE(row[x].alpha(), quint16(65535));
+        }
+    }
+    const auto* top = reinterpret_cast<const QRgba64*>(out.constScanLine(0));
+    const auto* bot = reinterpret_cast<const QRgba64*>(out.constScanLine(7));
+    QCOMPARE(top[0].red(), quint16(1000));
+    QCOMPARE(bot[7].red(), quint16(4000));
 }
 
 QTEST_MAIN(ImgKernelTest)

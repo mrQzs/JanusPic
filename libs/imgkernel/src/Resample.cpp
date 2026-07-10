@@ -16,12 +16,28 @@ constexpr int kCoefOne = 1 << kCoefBits;           // 2048
 constexpr int kRoundBits = 2 * kCoefBits;          // 水平+垂直两级定点
 constexpr qint64 kRoundBias = qint64(1) << (kRoundBits - 1);
 
-// 连续核权重(片1:Bilinear 三角;片2 增 Bicubic a=-0.75/Lanczos4)。
+constexpr double kPi = 3.14159265358979323846;
+
+// 连续核权重。Bicubic 系数 A=-0.75 与 cv interpolateCubic 一致(非
+// Catmull-Rom 的 -0.5);Lanczos4 = sinc(x)·sinc(x/4) = 4·sin(πx)·
+// sin(πx/4)/(π²x²),|x|≥4 截断。整数相位解析归零(同尺寸恒等契约)。
 double kernelWeight(Kernel k, double x) {
     const double ax = std::abs(x);
     switch (k) {
     case Kernel::Bilinear:
         return ax < 1.0 ? 1.0 - ax : 0.0;
+    case Kernel::Bicubic: {
+        constexpr double A = -0.75;
+        if (ax <= 1.0) return ((A + 2.0) * ax - (A + 3.0)) * ax * ax + 1.0;
+        if (ax < 2.0) return (((ax - 5.0) * ax + 8.0) * ax - 4.0) * A;
+        return 0.0;
+    }
+    case Kernel::Lanczos4: {
+        if (ax >= 4.0) return 0.0;
+        if (ax < 1e-9) return 1.0;
+        const double px = kPi * x;
+        return 4.0 * std::sin(px) * std::sin(px / 4.0) / (px * px);
+    }
     default:
         return 0.0;
     }
@@ -45,13 +61,24 @@ AxisPlan buildAxisPlan(int srcSize, int dstSize, Kernel k) {
     plan.wFixed.resize(size_t(dstSize) * plan.taps);
     plan.wFloat.resize(size_t(dstSize) * plan.taps);
     const double scale = double(srcSize) / dstSize;
+    std::vector<double> raw(size_t(plan.taps));
     for (int d = 0; d < dstSize; ++d) {
         const double center = (d + 0.5) * scale - 0.5;
         const int s0 = int(std::floor(center)) - radius + 1;
         plan.start[size_t(d)] = s0;
+        // 浮点权重先归一(Lanczos 截断窗相位和≠1,cv interpolateLanczos4
+        // 同款归一;三角/立方核相位和解析为 1,归一是 no-op),再定点量化
+        // ——否则 Lanczos 未归一直接 round,补差 tap 要吞 ±3% 级误差,
+        // 造成不对称伪影且 DC≠1。
+        double sum = 0.0;
+        for (int i = 0; i < plan.taps; ++i) {
+            raw[size_t(i)] = kernelWeight(k, center - (s0 + i));
+            sum += raw[size_t(i)];
+        }
+        const double inv = 1.0 / sum;   // 主瓣覆盖中心,sum 恒正
         int fixedSum = 0;
         for (int i = 0; i < plan.taps; ++i) {
-            const double w = kernelWeight(k, center - (s0 + i));
+            const double w = raw[size_t(i)] * inv;
             plan.wFloat[size_t(d) * plan.taps + i] = float(w);
             int wf = int(std::lround(w * kCoefOne));
             if (i == plan.taps - 1) wf = kCoefOne - fixedSum;
@@ -222,7 +249,6 @@ QImage resample(const QImage& premultiplied, const QSize& target, Kernel k) {
     if (k == Kernel::Nearest)
         return is8 ? resampleNearestT<quint32>(premultiplied, target)
                    : resampleNearestT<quint64>(premultiplied, target);
-    if (k != Kernel::Bilinear) return {};   // 片2:Bicubic/Lanczos4
     return is8 ? resampleSmooth8(premultiplied, target, k)
                : resampleSmooth16(premultiplied, target, k);
 }
