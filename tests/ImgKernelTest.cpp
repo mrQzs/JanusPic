@@ -11,9 +11,11 @@
 
 #include "janus/imgkernel/Kmeans.h"
 #include "janus/imgkernel/Resample.h"
+#include "janus/imgkernel/Warp.h"
 
 #include <QtTest>
 
+#include <limits>
 #include <vector>
 
 using janus::imgkernel::Kernel;
@@ -65,6 +67,8 @@ private slots:
     // ---- 片5:kmeans++ ----
     void kmeansSeparableClustersExactAndNoisy();
     void kmeansDeterministicAndClamped();
+    // ---- 片4 复核低1:warp 非有限入参防御 ----
+    void warpRejectsNonFiniteInputs();
 };
 
 void ImgKernelTest::supportRadiusPerKernel() {
@@ -508,6 +512,20 @@ void ImgKernelTest::kmeansDeterministicAndClamped() {
     QCOMPARE(kmeansPP({three.data(), three.size()}, 9, 10, 1.0, 1, 1u).centers.size(), 3);
     QVERIFY(kmeansPP({}, 3, 10, 1.0, 1, 1u).centers.isEmpty());
     QVERIFY(kmeansPP({pts.data(), pts.size()}, 0, 10, 1.0, 1, 1u).centers.isEmpty());
+}
+
+// ---- 片4 复核低1 ----
+
+void ImgKernelTest::warpRejectsNonFiniteInputs() {
+    using janus::imgkernel::rotateLanczos;
+    QImage src(8, 6, QImage::Format_ARGB32);
+    src.fill(QColor(10, 20, 30, 255));
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    QVERIFY(rotateLanczos(src, nan, {8, 6}, {4, 3}, {0, 0}).isNull());
+    QVERIFY(rotateLanczos(src, 30.0, {8, 6}, {inf, 3}, {0, 0}).isNull());
+    QVERIFY(rotateLanczos(src, 30.0, {8, 6}, {4, 3}, {0, -inf}).isNull());
+    QVERIFY(!rotateLanczos(src, 30.0, {8, 6}, {4, 3}, {0, 0}).isNull());
 }
 
 QTEST_MAIN(ImgKernelTest)

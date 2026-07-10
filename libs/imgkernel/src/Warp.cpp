@@ -113,6 +113,11 @@ QImage rotateLanczos(const QImage& straight, double degrees,
                      const QPointF& shift) {
     if (straight.isNull() || dsize.width() < 1 || dsize.height() < 1)
         return {};
+    // 片4 复核低1:NaN/Inf 经 floor/lround 是 UB 且可 LUT 越界,公共核入口防御。
+    if (!std::isfinite(degrees) || !std::isfinite(center.x()) ||
+        !std::isfinite(center.y()) || !std::isfinite(shift.x()) ||
+        !std::isfinite(shift.y()))
+        return {};
     const auto fmt = straight.format();
     const bool is8 = fmt == QImage::Format_ARGB32;
     const bool is16 = fmt == QImage::Format_RGBA64;

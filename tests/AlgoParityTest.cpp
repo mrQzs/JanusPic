@@ -1,7 +1,11 @@
 // T11 过渡期对照层(设计 §2.3):自研 imgkernel vs OpenCV,库层直比
-// (不经引擎格式策略)。目标恒编译,slot 内 #if JANUS_HAS_OPENCV 跑
-// parity、#else QSKIP——设计门二审中1:禁「整体 #if 包裹」,Debug 会
-// 编出零用例空测假绿(先例 OpenCvDelayLoadTest slot 内跳过)。
+// (不经引擎格式策略)。「恒编译」的前提是 3rdparty 有 OpenCV(CMake 变量
+// JANUS_HAS_OPENCV=ON,过渡期默认):此时目标在含 Debug 的所有配置编译,
+// 宏按配置注入,Debug slot 内 QSKIP 可见;JANUS_USE_OPENCV=OFF 的配置
+// janus::opencv target 不存在,本目标整体不注册(片4 复核低2 措辞对齐)。
+// slot 内 #if JANUS_HAS_OPENCV 跑 parity、#else QSKIP——设计门二审中1:
+// 禁「整体 #if 包裹」,Debug 会编出零用例空测假绿(先例
+// OpenCvDelayLoadTest slot 内跳过)。
 // 阈值(设计 §2.3 表,实测定案):Nearest 逐位;Bilinear PSNR≥45dB;
 // Bicubic/Lanczos4 PSNR≥40dB 且均值差<0.5/255;16U 同阈(65535 口径)。
 // 数据留档 docs/perf;片8 本文件随 OpenCV 退场删除。
@@ -409,6 +413,9 @@ void AlgoParityTest::parityRotate8U() {
             qInfo("parity rotate 8U %6.1fdeg expand=%d  PSNR=%.2fdB maskDiff=%lld/%lld",
                   deg, int(expand), st.psnr, st.maskMismatch,
                   qint64(mine.width()) * mine.height());
+            QVERIFY(st.compared > 0);        // 片4 复核中1:全透明输出 n=0 假绿
+            QVERIFY2(st.maskMismatch <= 4,   // 边缘相位量化带上界(实测 ≤2)
+                     qPrintable(QStringLiteral("mask 失配 %1").arg(st.maskMismatch)));
             QVERIFY2(st.psnr >= 38.0,
                      qPrintable(QStringLiteral("rotate %1 expand=%2 PSNR %3")
                                     .arg(deg).arg(expand).arg(st.psnr)));
@@ -430,6 +437,8 @@ void AlgoParityTest::parityRotate16U() {
         const MaskedStats st = compareMasked(mine, ref, true);
         qInfo("parity rotate 16U %6.1fdeg  PSNR=%.2fdB maskDiff=%lld",
               deg, st.psnr, st.maskMismatch);
+        QVERIFY(st.compared > 0);        // 片4 复核中1
+        QVERIFY(st.maskMismatch <= 4);
         QVERIFY2(st.psnr >= 38.0,
                  qPrintable(QStringLiteral("rotate16 %1 PSNR %2")
                                 .arg(deg).arg(st.psnr)));
