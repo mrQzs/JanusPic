@@ -65,8 +65,9 @@ void BrandBadgeTest::logoShowsBrandImage() {
     badge.resize(badge.sizeHint());
     const QImage img = badge.grab().toImage();
     // 品牌双色为跨主题恒定标识:图中应同时出现青(左半)与品红(右半)。
-    const QRgb cyan = qRgb(0x22, 0xd3, 0xee);
-    const QRgb magenta = qRgb(0xe8, 0x79, 0xf9);
+    // 色值取自 Logo/Logo.png 实测众数(2026-07 换标:#14a3d2 / #d0307c)。
+    const QRgb cyan = qRgb(0x14, 0xa3, 0xd2);
+    const QRgb magenta = qRgb(0xd0, 0x30, 0x7c);
     qint64 cyanSumX = 0, magentaSumX = 0;
     int cyanN = 0, magentaN = 0;
     for (int y = 0; y < img.height(); ++y) {
