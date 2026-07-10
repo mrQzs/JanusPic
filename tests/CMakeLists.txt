@@ -566,8 +566,10 @@ add_dependencies(tSortingPluginUi sorting)
 add_test(NAME SortingPluginUi COMMAND tSortingPluginUi)
 
 # T11 片0:imgkernel 自研算法核(静态库)——枚举/支撑半径/Nearest floor 口径契约。
+# T12:加 src 私有 include——internal 并行决策缝(plannedChunks)直测,不进公共面。
 add_executable(tImgKernel ImgKernelTest.cpp)
 target_link_libraries(tImgKernel PRIVATE janus::imgkernel Qt6::Test)
+target_include_directories(tImgKernel PRIVATE ${CMAKE_SOURCE_DIR}/libs/imgkernel/src)
 add_test(NAME ImgKernel COMMAND tImgKernel)
 set_tests_properties(ImgKernel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

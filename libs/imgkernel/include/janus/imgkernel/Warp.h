@@ -11,6 +11,8 @@
 // 渐隐与旧 warpAffine 一致)。非预乘直插值(既有取舍:透明边缘晕染
 // 语义不变);入参 ARGB32 或 RGBA64(引擎负责格式分派),出参同格式。
 // dsize/center/shift 由引擎算好传入(expandCanvas 尺寸公式留在引擎)。
+// T12:输出行块并行(像素纯 gather 行间零依赖),并行与串行逐位一致;
+// workers:0=auto(硬件并发+护栏)、1=串行、≥2=显式条带数(测试/限流)。
 
 #include <QImage>
 #include <QPointF>
@@ -20,6 +22,6 @@ namespace janus::imgkernel {
 
 QImage rotateLanczos(const QImage& straight, double degrees,
                      const QSize& dsize, const QPointF& center,
-                     const QPointF& shift);
+                     const QPointF& shift, int workers = 0);
 
 }  // namespace janus::imgkernel

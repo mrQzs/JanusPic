@@ -8,6 +8,11 @@
 // T11 片2:增核 Bicubic(cv A=-0.75)+Lanczos4(浮点归一后量化,cv
 // interpolateLanczos4 同款)——同尺寸恒等、DC=1、阶跃振铃(负瓣证据,
 // 区分双线性冒充)、棋盘放大中间调、16U 域两核插值证据。
+// T12 片1:行块并行——plannedChunks 决策全分支(hw 注入,设计 §2.4)、
+// parallelForRows 行域互斥完整覆盖、rotate 多档 workers 逐位一致(小图
+// 显式档确定性逼多条带 + 大图 auto 档默认路径烟雾,设计 §5.1)。
+
+#include "ParallelFor.h"   // T12:internal 决策缝直测(src 私有头,不进公共面)
 
 #include "janus/imgkernel/Clahe.h"
 #include "janus/imgkernel/Kmeans.h"
@@ -15,9 +20,13 @@
 #include "janus/imgkernel/Retinex.h"
 #include "janus/imgkernel/Warp.h"
 
+#include <QtMath>
 #include <QtTest>
 
+#include <atomic>
+#include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 using janus::imgkernel::Kernel;
@@ -76,6 +85,11 @@ private slots:
     void claheRejectsInvalidInputs();
     void ssrMultiplicativeIlluminationInvariance();
     void ssrFlatInputSafeAndRejectsInvalid();
+    // ---- T12 片1:行块并行(决策 + helper + rotate)----
+    void parallelPlannedChunksAllBranches();
+    void parallelForRowsCoversAllRowsExactlyOnce();
+    void rotateParallelBitExactAcrossWorkers();
+    void rotateParallelAutoLargeAndDegenerate();
 };
 
 void ImgKernelTest::supportRadiusPerKernel() {
@@ -658,6 +672,141 @@ void ImgKernelTest::ssrFlatInputSafeAndRejectsInvalid() {
     QVERIFY(ssr(QImage(), 5.0).isNull());
     QVERIFY(ssr(flat, 0.0).isNull());
     QVERIFY(ssr(flat, std::numeric_limits<double>::quiet_NaN()).isNull());
+}
+
+// ---- T12 片1:行块并行 ----
+
+namespace {
+
+// 固定种子 LCG 噪声:并行/串行逐位对比的内容随机性来源,种子锁死可复现。
+QImage makeNoiseImage(int w, int h, QImage::Format fmt, quint32 seed) {
+    QImage img(w, h, fmt);
+    quint32 s = seed;
+    const auto next = [&s] { s = s * 1664525u + 1013904223u; return s; };
+    if (fmt == QImage::Format_RGBA64) {
+        for (int y = 0; y < h; ++y) {
+            auto* line = reinterpret_cast<quint16*>(img.scanLine(y));
+            for (int i = 0; i < w * 4; ++i) line[i] = quint16(next() >> 16);
+        }
+    } else {
+        for (int y = 0; y < h; ++y) {
+            auto* line = reinterpret_cast<quint32*>(img.scanLine(y));
+            for (int x = 0; x < w; ++x) line[x] = next();
+        }
+    }
+    return img;
+}
+
+}  // namespace
+
+void ImgKernelTest::parallelPlannedChunksAllBranches() {
+    using janus::imgkernel::internal::CostClass;
+    using janus::imgkernel::internal::plannedChunks;
+    constexpr auto S = CostClass::Smooth;
+    constexpr auto N = CostClass::Nearest;
+    // 退化尺寸/显式串行/负值防御恒 1。
+    QCOMPARE(plannedChunks(0, 100, 0, 8, S), 1);
+    QCOMPARE(plannedChunks(100, 0, 4, 8, S), 1);
+    QCOMPARE(plannedChunks(1000, 1000, 1, 8, S), 1);
+    QCOMPARE(plannedChunks(1000, 1000, -3, 8, S), 1);
+    // 显式 workers≥2:绕过像素阈值与条带下限(小图也真切),但受
+    // rows 与 kMaxExplicitChunks=64 硬顶(设计门一审高①/二审中①)。
+    QCOMPARE(plannedChunks(100, 10, 2, 1, S), 2);      // 阈值下仍切;hw 无关
+    QCOMPARE(plannedChunks(3, 10, 8, 8, S), 3);        // rows<workers → rows
+    QCOMPARE(plannedChunks(100000, 100, 100000, 8, S), 64);   // 硬顶
+    // auto:hw 保护。
+    QCOMPARE(plannedChunks(4000, 4000, 0, 0, S), 1);   // hw 探测失败
+    QCOMPARE(plannedChunks(4000, 4000, 0, 1, S), 1);   // 单核
+    // auto:两档像素阈值(smooth 1<<18,nearest 1<<21,设计门一审低③)。
+    QCOMPARE(plannedChunks(511, 512, 0, 8, S), 1);       // 261632 < 2^18
+    QCOMPARE(plannedChunks(513, 512, 0, 8, S), 8);       // 262656 ≥ 2^18
+    QCOMPARE(plannedChunks(1024, 2047, 0, 8, N), 1);     // nearest 阈值下
+    QCOMPARE(plannedChunks(1024, 2048, 0, 8, N), 8);     // 2^21 边界
+    // auto:条带下限 16 行(hw 富余时受 rows/16 约束)。
+    QCOMPARE(plannedChunks(64, 8192, 0, 16, S), 4);      // 64/16=4 < hw
+    QCOMPARE(plannedChunks(2, 1 << 20, 0, 8, S), 1);     // 2/16=0 → clamp 1
+}
+
+void ImgKernelTest::parallelForRowsCoversAllRowsExactlyOnce() {
+    using janus::imgkernel::internal::parallelForRows;
+    // 不整除条带(101/7):行域并集=全域且两两不交 → 每行恰好递增一次。
+    // 计数用原子数组:条带间无重叠时也顺带证明无越界写。
+    for (const auto& [rows, chunks] : std::initializer_list<std::pair<int, int>>{
+             {101, 7}, {8, 8}, {3, 8}, {1, 4}, {16, 1}}) {
+        std::vector<std::atomic<int>> hits(static_cast<size_t>(rows));
+        for (auto& h : hits) h.store(0);
+        parallelForRows(rows, chunks, [&](int y0, int y1) noexcept {
+            for (int y = y0; y < y1; ++y) hits[size_t(y)].fetch_add(1);
+        });
+        for (int y = 0; y < rows; ++y)
+            QVERIFY2(hits[size_t(y)].load() == 1,
+                     qPrintable(QStringLiteral("rows=%1 chunks=%2 行 %3 计数 %4")
+                                    .arg(rows).arg(chunks).arg(y)
+                                    .arg(hits[size_t(y)].load())));
+    }
+}
+
+void ImgKernelTest::rotateParallelBitExactAcrossWorkers() {
+    using janus::imgkernel::rotateLanczos;
+    // 小图显式档(设计 §5.1):257×131 质数尺寸 × workers{2,3,8} 与串行
+    // (workers=1)逐位一致。显式 workers 绕过像素阈值,小图即真跑多条带
+    // ——条带不整除、边界行全部逼出;角度集含 90°(逐位契约)与 237°
+    //(全象限)。expand 尺寸按引擎同款 ceil 公式内联算。
+    for (const auto fmt : {QImage::Format_ARGB32, QImage::Format_RGBA64}) {
+        const QImage src = makeNoiseImage(257, 131, fmt, 0xC0FFEEu);
+        const QPointF center(src.width() / 2.0, src.height() / 2.0);
+        for (const double deg : {15.0, 45.0, 90.0, 237.0}) {
+            const double rad = deg * M_PI / 180.0;
+            const double ac = std::abs(std::cos(rad)), as = std::abs(std::sin(rad));
+            const QSize expanded(
+                int(std::ceil(src.width() * ac + src.height() * as - 1e-9)),
+                int(std::ceil(src.width() * as + src.height() * ac - 1e-9)));
+            for (const bool expand : {false, true}) {
+                const QSize dsize = expand ? expanded : src.size();
+                const QPointF shift = expand
+                    ? QPointF(dsize.width() / 2.0 - center.x(),
+                              dsize.height() / 2.0 - center.y())
+                    : QPointF(0, 0);
+                const QImage base =
+                    rotateLanczos(src, deg, dsize, center, shift, 1);
+                QVERIFY(!base.isNull());
+                for (const int w : {2, 3, 8}) {
+                    const QImage par =
+                        rotateLanczos(src, deg, dsize, center, shift, w);
+                    QVERIFY2(par == base,
+                             qPrintable(QStringLiteral(
+                                 "fmt=%1 deg=%2 expand=%3 workers=%4 位级不一致")
+                                 .arg(int(fmt)).arg(deg).arg(int(expand)).arg(w)));
+                }
+            }
+        }
+    }
+}
+
+void ImgKernelTest::rotateParallelAutoLargeAndDegenerate() {
+    using janus::imgkernel::rotateLanczos;
+    // 大图 auto 档(设计 §5.1/二审低②):769×401 > smooth 阈值,workers=0
+    // 与串行逐位一致——多核机上是真并行对照,单核机退化为串行自比,均为
+    // 有效行为断言;「hw≥2 时该尺寸决策必 >1」由决策单测独立锁定。
+    {
+        const QImage src =
+            makeNoiseImage(769, 401, QImage::Format_ARGB32, 0xBADC0DEu);
+        const QPointF c(src.width() / 2.0, src.height() / 2.0);
+        const QImage base = rotateLanczos(src, 33.0, src.size(), c, {0, 0}, 1);
+        QVERIFY(!base.isNull());
+        QCOMPARE(rotateLanczos(src, 33.0, src.size(), c, {0, 0}, 0), base);
+    }
+    // 退化尺寸:h=1 宽条、1×1、h=3 × workers=8(条带数 clamp 到行数,
+    // 每条带 1 行)——不崩、与串行一致。
+    for (const QSize sz : {QSize(300, 1), QSize(1, 1), QSize(64, 3)}) {
+        const QImage src = makeNoiseImage(sz.width(), sz.height(),
+                                          QImage::Format_RGBA64, 0x5EEDu);
+        const QPointF c(sz.width() / 2.0, sz.height() / 2.0);
+        const QImage base = rotateLanczos(src, 15.0, sz, c, {0, 0}, 1);
+        QVERIFY(!base.isNull());
+        for (const int w : {0, 8})
+            QCOMPARE(rotateLanczos(src, 15.0, sz, c, {0, 0}, w), base);
+    }
 }
 
 QTEST_MAIN(ImgKernelTest)

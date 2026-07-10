@@ -1,6 +1,7 @@
 #include "janus/imgkernel/Warp.h"
 
 #include "KernelMath.h"
+#include "ParallelFor.h"
 
 #include <QRgba64>
 
@@ -39,15 +40,29 @@ struct InverseMap {
     double cx, cy;   // center(src 侧回加)
 };
 
+// T12:输出行块并行。像素为纯逆映射 gather(行间零依赖),条带切分不改
+// 任何像素的累加序 → 与串行逐位一致。QImage 跨线程纪律(设计 §2.5):
+// 基址/bytesPerLine 在主线程预取(out 刚构造 ref==1,bits() 不复制),
+// worker 内零 QImage 成员调用,只做指针算术。
 template <typename Pixel>
 QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
-                   const std::vector<float>& tab) {
+                   const std::vector<float>& tab, int workers) {
     QImage out(dsize, src.format());
     if (out.isNull()) return {};
     const int w1 = src.width(), h1 = src.height();
-    for (int dy = 0; dy < dsize.height(); ++dy) {
-        auto* oline = reinterpret_cast<Pixel*>(out.scanLine(dy));
-        for (int dx = 0; dx < dsize.width(); ++dx) {
+    const int w2 = dsize.width(), h2 = dsize.height();
+    const uchar* sbase = src.constBits();
+    const qsizetype sbpl = src.bytesPerLine();
+    uchar* obase = out.bits();
+    const qsizetype obpl = out.bytesPerLine();
+    const int chunks = internal::plannedChunks(
+        h2, w2, workers, internal::hardwareWorkers(),
+        internal::CostClass::Smooth);
+    internal::parallelForRows(h2, chunks, [&, sbase, sbpl, obase, obpl](
+                                              int yBegin, int yEnd) noexcept {
+    for (int dy = yBegin; dy < yEnd; ++dy) {
+        auto* oline = reinterpret_cast<Pixel*>(obase + dy * obpl);
+        for (int dx = 0; dx < w2; ++dx) {
             const double ux = dx - m.ox, uy = dy - m.oy;
             const double rx = m.c * ux + m.s * uy + m.cx;
             const double ry = -m.s * ux + m.c * uy + m.cy;
@@ -67,7 +82,7 @@ QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
                 const int sy = sy0 - 3 + i;
                 if (sy < 0 || sy >= h1) continue;   // 界外行贡献常量 0
                 const auto* sline =
-                    reinterpret_cast<const Pixel*>(src.constScanLine(sy));
+                    reinterpret_cast<const Pixel*>(sbase + sy * sbpl);
                 const float vy = wy[i];
                 for (int j = 0; j < kTaps; ++j) {
                     const int sx = sx0 - 3 + j;
@@ -103,6 +118,7 @@ QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
             }
         }
     }
+    });
     return out;
 }
 
@@ -110,7 +126,7 @@ QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
 
 QImage rotateLanczos(const QImage& straight, double degrees,
                      const QSize& dsize, const QPointF& center,
-                     const QPointF& shift) {
+                     const QPointF& shift, int workers) {
     if (straight.isNull() || dsize.width() < 1 || dsize.height() < 1)
         return {};
     // 片4 复核低1:NaN/Inf 经 floor/lround 是 UB 且可 LUT 越界,公共核入口防御。
@@ -127,8 +143,8 @@ QImage rotateLanczos(const QImage& straight, double degrees,
     const InverseMap m{std::cos(rad), std::sin(rad),
                        center.x() + shift.x(), center.y() + shift.y(),
                        center.x(), center.y()};
-    return is8 ? warpRotateT<quint32>(straight, dsize, m, tab)
-               : warpRotateT<quint64>(straight, dsize, m, tab);
+    return is8 ? warpRotateT<quint32>(straight, dsize, m, tab, workers)
+               : warpRotateT<quint64>(straight, dsize, m, tab, workers);
 }
 
 }  // namespace janus::imgkernel
