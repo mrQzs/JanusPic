@@ -653,25 +653,32 @@ target_link_libraries(tGeometryPluginUi PRIVATE
 add_dependencies(tGeometryPluginUi geometry)
 add_test(NAME GeometryPluginUi COMMAND tGeometryPluginUi)
 
-# P12 ResizeEngine：插件私有纯函数，直接编译源文件；OpenCV 提供插值核。
+# P12 ResizeEngine：插件私有纯函数，直接编译源文件;T11:插值核走
+# janus::imgkernel(OpenCV 已退场,全配置同一实现)。
 add_executable(tResizeEngine
     ResizeEngineTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeEngine.h
 )
 target_include_directories(tResizeEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/resize/src)
-target_link_libraries(tResizeEngine PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(tResizeEngine PRIVATE janus::opencv)   # Debug 自动禁用
-    janus_copy_opencv_runtime(tResizeEngine)
-    janus_delayload_opencv(tResizeEngine MODULES core imgproc)   # T10.2
-endif()
+target_link_libraries(tResizeEngine PRIVATE janus::imgkernel
+    janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
 add_test(NAME ResizeEngine COMMAND tResizeEngine)
+set_tests_properties(ResizeEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# T11 过渡期对照层 tAlgoParity(设计 §2.3):imgkernel vs OpenCV 库层直比。
+# 目标恒编译(所有配置);链 janus::opencv 门控库获得宏/头/库——Debug 配置
+# 宏不注入,slot 内 #else QSKIP 可见跳过(二审中1:非零用例空测)。
+# 片8 随 OpenCV 退场整目标删除。
 if(JANUS_HAS_OPENCV)
-    set_tests_properties(ResizeEngine PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
-else()
-    set_tests_properties(ResizeEngine PROPERTIES
+    add_executable(tAlgoParity AlgoParityTest.cpp)
+    target_link_libraries(tAlgoParity PRIVATE janus::imgkernel janus::opencv
+        janus::janus-base Qt6::Gui Qt6::Test)
+    janus_copy_opencv_runtime(tAlgoParity)
+    janus_delayload_opencv(tAlgoParity MODULES core imgproc)
+    add_test(NAME AlgoParity COMMAND tAlgoParity)
+    set_tests_properties(AlgoParity PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 

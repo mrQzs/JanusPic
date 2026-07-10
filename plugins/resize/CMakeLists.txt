@@ -14,12 +14,8 @@ janus_add_plugin(resize
         janus::janus-core
         janus::janus-ui
         janus::janus-base
+        janus::imgkernel
 )
 
-# 插值核走 OpenCV(T6.5:core 已退 OpenCV,运行时 DLL 由消费方自取)。
-# 经 janus::opencv 门控:Debug 配置自动禁用(仅 Release 库,混链是 UB),降级到 Qt 插值。
-if(JANUS_HAS_OPENCV)
-    target_link_libraries(resize PRIVATE janus::opencv)
-    janus_copy_opencv_runtime(resize)
-    janus_delayload_opencv(resize MODULES core imgproc)   # T10.2:load 不拖 OpenCV
-endif()
+# T11:插值核由 janus::imgkernel(自研静态库)提供,OpenCV 链接/DLL 拷贝/
+# delay-load 已随换实现退场,Debug 配置不再降级。
