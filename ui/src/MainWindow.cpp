@@ -1599,6 +1599,10 @@ void MainWindow::changeEvent(QEvent* e) {
         // 还是旧值,队列化到事件级联收尾后再刷新(this 亡则自动取消)。
         QMetaObject::invokeMethod(this, &MainWindow::refreshDockToggle,
                                   Qt::QueuedConnection);
+        // 渐变锚点防御性跟随(修正片二轮 Codex 中级项,实证不复现:全局 QSS
+        // font-size 钉死字号且应用级样式表禁用字体传播,FontChange 改不动
+        // chrome 几何;此处一行防未来放开钉死后锚点滞留,0 定时器自去重)。
+        scheduleMenuBarGradientUpdate();
         // 箭头尺寸同样由字高派生,同款队列化跟随。
         QMetaObject::invokeMethod(this, &MainWindow::refreshNavArrows,
                                   Qt::QueuedConnection);

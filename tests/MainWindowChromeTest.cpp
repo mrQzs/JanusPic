@@ -64,7 +64,33 @@ private slots:
     void menuBarChromeDarkOnLightZone();
     void menuBarGradientStopsPolicy();
     void menuBarGradientAnchorsToChromeOnResize();
+    void menuBarGradientReanchorsOnFontChange();
 };
+
+namespace {
+
+// 菜单栏 per-widget 覆写里 #c6c9ce(浅区起点)的实际停靠比例;无覆写返回 -1。
+double appliedLightStart(ui::MainWindow& window) {
+    const QString qss = window.menuBar()->styleSheet();
+    const QRegularExpression re(QStringLiteral("stop:([0-9.]+) #c6c9ce"));
+    const auto m = re.match(qss);
+    return m.hasMatch() ? m.captured(1).toDouble() : -1.0;
+}
+
+// 按当前几何期望的浅区起点(与 menuBarGradientStops 的 lightStart 规则一致)。
+// QMenuBar 角部件几何惰性更新:先 actionGeometry 强制 updateGeometries
+// (产品代码同路径),否则字体变化后读到陈旧位置,期望值与陈旧覆写恒等(假绿)。
+double expectedLightStart(ui::MainWindow& window) {
+    QMenuBar* bar = window.menuBar();
+    QWidget* corner = bar->cornerWidget(Qt::TopRightCorner);
+    if (!corner || bar->width() <= 0) return -1.0;
+    if (!bar->actions().isEmpty())
+        bar->actionGeometry(bar->actions().constLast());
+    const double frac = double(corner->geometry().left()) / bar->width();
+    return qMin(0.50, qMax(0.18, frac - 0.02));
+}
+
+}  // namespace
 
 namespace {
 
@@ -157,32 +183,49 @@ void MainWindowChromeTest::menuBarGradientAnchorsToChromeOnResize() {
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QTest::qWait(50);   // 0 定时器合并的渐变更新排水
 
-    const auto appliedLightStart = [&]() -> double {
-        const QString qss = window.menuBar()->styleSheet();
-        const QRegularExpression re(QStringLiteral("stop:([0-9.]+) #c6c9ce"));
-        const auto m = re.match(qss);
-        return m.hasMatch() ? m.captured(1).toDouble() : -1.0;
-    };
-    const auto expectedLightStart = [&]() -> double {
-        QWidget* corner = window.menuBar()->cornerWidget(Qt::TopRightCorner);
-        if (!corner || window.menuBar()->width() <= 0) return -1.0;
-        const double frac = double(corner->geometry().left())
-                            / window.menuBar()->width();
-        return qMin(0.50, qMax(0.18, frac - 0.02));
-    };
-    double got = appliedLightStart();
+    double got = appliedLightStart(window);
     QVERIFY2(got >= 0, "宽窗下也应有 per-widget 渐变覆写");
-    QVERIFY2(qAbs(got - expectedLightStart()) <= 0.02 + 1e-9,
+    QVERIFY2(qAbs(got - expectedLightStart(window)) <= 0.02 + 1e-9,
              qPrintable(QStringLiteral("宽窗浅区起点 %1 vs 期望 %2")
-                        .arg(got).arg(expectedLightStart())));
+                        .arg(got).arg(expectedLightStart(window))));
 
     window.resize(900, 640);
     QTest::qWait(50);
-    got = appliedLightStart();
+    got = appliedLightStart(window);
     QVERIFY2(got >= 0, "窄窗下应有 per-widget 渐变覆写");
-    QVERIFY2(qAbs(got - expectedLightStart()) <= 0.02 + 1e-9,
+    QVERIFY2(qAbs(got - expectedLightStart(window)) <= 0.02 + 1e-9,
              qPrintable(QStringLiteral("窄窗浅区起点 %1 vs 期望 %2")
-                        .arg(got).arg(expectedLightStart())));
+                        .arg(got).arg(expectedLightStart(window))));
+}
+
+// Codex 复核(修正片二轮,中级,实证不复现但留防御):字体缩放理论上只发
+// FontChange 不发窗口 resize,锚点可能滞留;实测全局 QSS font-size 钉死
+// 字号且应用级样式表禁用字体传播,chrome 几何根本不动。本用例作不变量
+// 守护:字体事件后覆写仍须与实际几何一致——未来若放开钉死(字体真开始
+// 传播)而 FontChange 分支缺重锚,此断言即红。窗口级 setFont 不污染全局。
+void MainWindowChromeTest::menuBarGradientReanchorsOnFontChange() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeGradFont"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(900, 640);   // 窄窗:lightStart 直接跟随簇缘,位移可观测
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(50);
+    QVERIFY(appliedLightStart(window) >= 0);
+
+    QFont f = window.font();
+    if (f.pointSizeF() > 0)   // 字体翻倍 → 窗控/菜单显著加宽;offscreen 默认
+        f.setPointSizeF(f.pointSizeF() * 2.0);   // 字体可能是 pixelSize 型,分道处理
+    else
+        f.setPixelSize(qMax(1, f.pixelSize()) * 2);
+    window.setFont(f);
+    QTest::qWait(120);   // FontChange 级联 + 0 定时器排水
+
+    const double got = appliedLightStart(window);
+    QVERIFY2(qAbs(got - expectedLightStart(window)) <= 0.02 + 1e-9,
+             qPrintable(QStringLiteral("字体变化后浅区起点 %1 应跟随新几何 %2")
+                        .arg(got).arg(expectedLightStart(window))));
 }
 
 // F16/P58 回归:运行期 DPR 升高(热插更高 DPI 屏/系统缩放调高)须重渲顶栏快捷条
