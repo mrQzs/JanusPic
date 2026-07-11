@@ -61,6 +61,9 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["accent-press"]   = css(tokenColor(acc.press, mode));
     v["accent-soft"]    = css(tokenColor(acc.soft, mode));
     v["accent-line"]    = css(tokenColor(acc.line, mode));
+    // 片3c 品牌锚点:双色恒定语义(不随当前强调族),随明暗取对应亮度。
+    v["brand-cyan"]     = css(tokenColor(ThemeToken::AccentCyan, mode));
+    v["brand-magenta"]  = css(tokenColor(ThemeToken::AccentMagenta, mode));
     v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
     // 片5 警示条(设计 .assoc-note):Warning 令牌弱化底/描边(保 alpha)。
     {
@@ -300,6 +303,15 @@ QFrame[janusNoteWarn="true"] {
     border-radius: 6px;
 }
 QFrame[janusNoteWarn="true"] QLabel { background: transparent; color: %text-muted%; }
+/* 品牌强调色锚点芯片(设计 .accent-anchor .aa):raised 圆角卡 + 双色块。 */
+QFrame[janusChip="true"] {
+    background-color: %surface-raised%;
+    border: 1px solid %hairline%;
+    border-radius: 6px;
+}
+QFrame[janusChip="true"] QLabel { background: transparent; }
+QLabel[janusSwatch="cyan"] { background-color: %brand-cyan%; border-radius: 4px; }
+QLabel[janusSwatch="magenta"] { background-color: %brand-magenta%; border-radius: 4px; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

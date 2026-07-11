@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QCheckBox>
+#include <QRadioButton>
 #include <QString>
 #include <QVector>
 #include <QWidget>
@@ -25,6 +26,26 @@ protected:
     // 自绘轨道大半不可点——全件命中。
     bool hitButton(const QPoint& pos) const override;
     void paintEvent(QPaintEvent* e) override;
+};
+
+// 主题选择卡(设计 .tcard):上部迷你预览按「目标模式」的令牌色还原菜单条
+// (含双品牌点)/画布/照片渐变(跟随系统卡对角分割),下部名称+单选圈。
+// 继承 QRadioButton 保互斥/信号/findChild 契约,整体自绘;全件可点
+// (hitButton,JanusSwitch 同教训);选中环画预留边距内不被裁。
+class ThemeCard final : public QRadioButton {
+    Q_OBJECT
+public:
+    enum class Preview { Light, Dark, Auto };
+    ThemeCard(Preview preview, const QString& name, QWidget* parent = nullptr);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    bool hitButton(const QPoint& pos) const override;
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    Preview m_preview;
 };
 
 // 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):

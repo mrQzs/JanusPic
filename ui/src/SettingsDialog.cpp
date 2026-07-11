@@ -314,10 +314,13 @@ QWidget* SettingsDialog::buildAppearancePage() {
     auto* ts = (m_ctx && m_ctx->services())
         ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
 
-    // 主题:浅色/深色,经主题服务即时切换。
-    m_themeLight = new QRadioButton(QStringLiteral("浅色"), page);
+    // 主题:浅色/深色,经主题服务即时切换。片3c:设计 .tcard 选择卡
+    // (ThemeCard 是 QRadioButton 子类,互斥/信号/objectName 契约不变)。
+    m_themeLight = new ThemeCard(ThemeCard::Preview::Light,
+                                 QStringLiteral("浅色"), page);
     m_themeLight->setObjectName(QStringLiteral("themeLight"));
-    m_themeDark = new QRadioButton(QStringLiteral("深色"), page);
+    m_themeDark = new ThemeCard(ThemeCard::Preview::Dark,
+                                QStringLiteral("深色"), page);
     m_themeDark->setObjectName(QStringLiteral("themeDark"));
     auto* themeGroup = new QButtonGroup(page);
     themeGroup->addButton(m_themeLight);
@@ -367,7 +370,8 @@ QWidget* SettingsDialog::buildAppearancePage() {
             [this](bool on) { emit thumbStripVisibleChanged(on); });
 
     // 跟随系统(Qt styleHints 色案;运行时变化由 MainWindow 监听)。
-    m_themeAuto = new QRadioButton(QStringLiteral("跟随系统"), page);
+    m_themeAuto = new ThemeCard(ThemeCard::Preview::Auto,
+                                QStringLiteral("跟随系统"), page);
     m_themeAuto->setObjectName(QStringLiteral("themeAuto"));
     themeGroup->addButton(m_themeAuto);
     {
@@ -461,13 +465,55 @@ QWidget* SettingsDialog::buildAppearancePage() {
         emit statusBarVisibleChanged(on);
     });
 
-    // ---- 片2:行式分组(设计 外观与主题 页) ----
+    // ---- 片2/片3c:行式分组(设计 外观与主题 页) ----
     auto* themeGroup2 = new SettingsGroup(
         QStringLiteral("主题"), QStringLiteral("sun"), page);
     themeGroup2->setDescription(QStringLiteral(
         "「一体两面」配色在任意主题下恒定:青为看图态,品红为编辑态。"));
-    themeGroup2->addRow(QStringLiteral("主题"), {},
-        controlBox(page, {m_themeLight, m_themeDark, m_themeAuto}));
+    // 主题三选择卡撑满行(设计 .theme-cards 三等分栅格)。
+    auto* cardsHost = new QWidget(page);
+    {
+        auto* cl = new QHBoxLayout(cardsHost);
+        cl->setContentsMargins(0, 0, 0, 0);
+        cl->setSpacing(qRound(page->fontMetrics().height() * 0.78));  // 14px
+        cl->addWidget(m_themeLight, 1);
+        cl->addWidget(m_themeDark, 1);
+        cl->addWidget(m_themeAuto, 1);
+    }
+    themeGroup2->addWideRow(cardsHost);
+    // 品牌强调色锚点(设计 .accent-anchor:固定语义双色展示)。
+    const auto brandChip = [page](const char* swatch, const QString& name,
+                                  const QString& code) {
+        const int fhC = page->fontMetrics().height();
+        auto* chip = new QFrame(page);
+        chip->setProperty("janusChip", true);
+        chip->setFrameShape(QFrame::NoFrame);
+        auto* l = new QHBoxLayout(chip);
+        l->setContentsMargins(qRound(fhC * 0.55), qRound(fhC * 0.5),
+                              qRound(fhC * 0.72), qRound(fhC * 0.5));
+        l->setSpacing(qRound(fhC * 0.5));
+        auto* sw = new QLabel(chip);
+        sw->setProperty("janusSwatch", QLatin1String(swatch));
+        sw->setFixedSize(qRound(fhC * 1.44), qRound(fhC * 1.44));
+        auto* col = new QVBoxLayout;
+        col->setContentsMargins(0, 0, 0, 0);
+        col->setSpacing(qRound(fhC * 0.1));
+        auto* n = new QLabel(name, chip);
+        auto* c = new QLabel(code, chip);
+        c->setProperty("janusRole", QStringLiteral("rowDesc"));
+        col->addWidget(n);
+        col->addWidget(c);
+        l->addWidget(sw);
+        l->addLayout(col);
+        return chip;
+    };
+    themeGroup2->addRow(QStringLiteral("品牌强调色锚点"),
+        QStringLiteral("固定的语义双色,不可更改以保持识别一致。"),
+        controlBox(page, {
+            brandChip("cyan", QStringLiteral("看图 · 青"),
+                      QStringLiteral("oklch .62 .115 222")),
+            brandChip("magenta", QStringLiteral("编辑 · 品红"),
+                      QStringLiteral("oklch .56 .175 352"))}));
     themeGroup2->addRow(QStringLiteral("界面字号缩放"), {},
         controlBox(page, {m_fontScale, fontScaleLabel}));
 

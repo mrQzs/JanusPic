@@ -1076,6 +1076,50 @@ private slots:
         QVERIFY(banner->property("janusNoteWarn").toBool());
     }
 
+    // ---- 设计对齐片3c:主题三选择卡(.tcard)+ 品牌强调色锚点 ----
+
+    void themeChoicesUseDesignCards() {
+        SettingsDialog dlg(m_ctx);
+        auto* light = dlg.findChild<QRadioButton*>(QStringLiteral("themeLight"));
+        auto* dark  = dlg.findChild<QRadioButton*>(QStringLiteral("themeDark"));
+        auto* autoC = dlg.findChild<QRadioButton*>(QStringLiteral("themeAuto"));
+        QVERIFY(light); QVERIFY(dark); QVERIFY(autoC);
+        // 三卡都是 ThemeCard(QRadioButton 子类,互斥/信号契约不变)。
+        QVERIFY(qobject_cast<janus::ui::ThemeCard*>(light));
+        QVERIFY(qobject_cast<janus::ui::ThemeCard*>(dark));
+        QVERIFY(qobject_cast<janus::ui::ThemeCard*>(autoC));
+        // 全卡可点(hitButton 教训):点预览区左上角即选中并联动主题服务。
+        QVERIFY(light->isChecked());
+        QVERIFY(!dark->isChecked());
+        dark->resize(dark->sizeHint());
+        QTest::mouseClick(dark, Qt::LeftButton, {}, QPoint(8, 8));
+        QVERIFY(dark->isChecked());
+        QCOMPARE(m_theme->mode(), ThemeMode::Dark);
+        // 三卡预览可区分(浅/深卡渲染不同——预览用目标模式令牌色)。
+        light->resize(light->sizeHint());
+        QVERIFY(light->grab().toImage() != dark->grab().toImage());
+        // 尺寸按字高派生。
+        const int fh = dark->fontMetrics().height();
+        QVERIFY(dark->sizeHint().height() >= qRound(fh * 6.0));
+    }
+
+    void brandAccentAnchorRowPresent() {
+        // 设计 主题 组第二行:固定语义双色展示(看图·青 / 编辑·品红)。
+        SettingsDialog dlg(m_ctx);
+        int chips = 0;
+        bool cyanSwatch = false, magentaSwatch = false;
+        for (auto* f : dlg.findChildren<QFrame*>())
+            if (f->property("janusChip").toBool()) ++chips;
+        for (auto* lab : dlg.findChildren<QLabel*>()) {
+            const QString s = lab->property("janusSwatch").toString();
+            if (s == QLatin1String("cyan"))    cyanSwatch = true;
+            if (s == QLatin1String("magenta")) magentaSwatch = true;
+        }
+        QVERIFY(chips >= 2);
+        QVERIFY(cyanSwatch);
+        QVERIFY(magentaSwatch);
+    }
+
     // ---- 视觉快照导出(人工目检用,非断言) ----
     // 设 JANUS_SNAPSHOT_DIR 后逐页导出明暗两套 PNG:与真机同一
     // generateStyleSheet/buildPalette,offscreen grab 即所见样式。

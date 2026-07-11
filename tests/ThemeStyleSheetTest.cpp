@@ -167,6 +167,18 @@ private slots:
         QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 130)
                     .contains(QStringLiteral("font-size: 21px")));
     }
+    void styleSheetCarriesBrandAnchorRules() {
+        // 片3c 品牌锚点:芯片与双色块规则;品红编辑态下 brand-cyan 仍是青
+        // (锚点恒定语义,不随强调族)。
+        const QString viewer = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(viewer.contains(QStringLiteral("janusChip=\"true\"")));
+        QVERIFY(viewer.contains(QStringLiteral("janusSwatch=\"cyan\"")));
+        QVERIFY(viewer.contains(QStringLiteral("janusSwatch=\"magenta\"")));
+        const QString editor = generateStyleSheet(ThemeMode::Light, ThemeAccent::Editor);
+        const QString cyan =
+            tokenColor(ThemeToken::AccentCyan, ThemeMode::Light).name();
+        QVERIFY(editor.contains(cyan));   // 编辑态样式表仍带青锚点
+    }
     void styleSheetCarriesAssocAndLockRules() {
         // 片5:关联磁贴(janusAssocTile 选中 accent-soft)、联动锁钮
         // (janusLockBtn)、警示条(janusNoteWarn,Warning 弱化底保 alpha)。

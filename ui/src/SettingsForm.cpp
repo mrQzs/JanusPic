@@ -1,5 +1,6 @@
 #include "SettingsForm.h"
 
+#include "janus/core/ThemeTokens.h"   // 主题卡预览:目标模式令牌色
 #include "janus/ui/IconRepository.h"
 
 #include <QAbstractButton>
@@ -9,6 +10,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPolygonF>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -25,6 +28,150 @@ QColor mixColor(const QColor& base, const QColor& over, qreal t) {
 
 namespace {
 constexpr int kSwitchRingPad = 2;   // 焦点环预留边距(环画界内不被裁)
+constexpr int kCardRingPad   = 4;   // 主题卡选中环预留(设计 3px focus-ring)
+}
+
+// ---- 主题选择卡(设计 .tcard) ----
+
+ThemeCard::ThemeCard(Preview preview, const QString& name, QWidget* parent)
+    : QRadioButton(name, parent), m_preview(preview) {
+    setCursor(Qt::PointingHandCursor);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+QSize ThemeCard::sizeHint() const {
+    // 设计 @fm≈18:卡宽约 205(三等分撑满,此为最小)、预览 92、名称行 37。
+    const int fh = fontMetrics().height();
+    return QSize(qRound(fh * 8.6) + kCardRingPad * 2,
+                 qRound(fh * 5.1) + qRound(fh * 2.05) + kCardRingPad * 2);
+}
+
+QSize ThemeCard::minimumSizeHint() const { return sizeHint(); }
+
+bool ThemeCard::hitButton(const QPoint& pos) const {
+    return rect().contains(pos);   // 全卡命中(QRadioButton 默认只有指示器区)
+}
+
+void ThemeCard::paintEvent(QPaintEvent*) {
+    using janus::core::tokenColor;
+    using janus::plugin::ThemeMode;
+    using janus::plugin::ThemeToken;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (!isEnabled()) p.setOpacity(0.45);
+
+    const QPalette& pal = palette();
+    const int fh = fontMetrics().height();
+    const QRectF card = QRectF(rect()).adjusted(
+        kCardRingPad, kCardRingPad, -kCardRingPad, -kCardRingPad);
+    const qreal radius = fh * 0.5;   // 设计 radius-md 9px @ fm≈18
+
+    // 选中/焦点环(设计 .tcard.on 3px focus-ring):画预留边距内。
+    if (isChecked() || hasFocus()) {
+        QColor ring = pal.color(QPalette::Highlight);
+        ring.setAlphaF(0.30);
+        p.setPen(QPen(ring, 3));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(card.adjusted(-1, -1, 1, 1), radius + 1, radius + 1);
+    }
+
+    QPainterPath clip;
+    clip.addRoundedRect(card, radius, radius);
+    p.save();
+    p.setClipPath(clip);
+
+    // ---- 预览区:按「目标模式」令牌色渲染(非当前主题) ----
+    const qreal metaH = fh * 2.05;
+    const QRectF prev(card.left(), card.top(), card.width(),
+                      card.height() - metaH);
+    const qreal barH = qMax<qreal>(6.0, fh * 0.9);   // 迷你菜单条(设计 16px)
+    const auto paintHalf = [&](const QPolygonF& region, ThemeMode m) {
+        p.save();
+        QPainterPath rp; rp.addPolygon(region);
+        p.setClipPath(rp, Qt::IntersectClip);
+        p.fillRect(prev, tokenColor(ThemeToken::SurfaceSunken, m));
+        p.fillRect(QRectF(prev.left(), prev.top(), prev.width(), barH),
+                   tokenColor(ThemeToken::Surface, m));
+        p.fillRect(QRectF(prev.left(), prev.top() + barH, prev.width(), 1),
+                   tokenColor(ThemeToken::Hairline, m));
+        p.restore();
+    };
+    if (m_preview == Preview::Auto) {
+        // 对角分割(设计 115°,上缘 55%/下缘 45% 近似):左浅右深。
+        const qreal xTop = prev.left() + prev.width() * 0.55;
+        const qreal xBot = prev.left() + prev.width() * 0.45;
+        paintHalf(QPolygonF({prev.topLeft(), QPointF(xTop, prev.top()),
+                             QPointF(xBot, prev.bottom()), prev.bottomLeft()}),
+                  ThemeMode::Light);
+        paintHalf(QPolygonF({QPointF(xTop, prev.top()), prev.topRight(),
+                             prev.bottomRight(), QPointF(xBot, prev.bottom())}),
+                  ThemeMode::Dark);
+    } else {
+        const ThemeMode m = m_preview == Preview::Dark ? ThemeMode::Dark
+                                                       : ThemeMode::Light;
+        paintHalf(QPolygonF(QRectF(prev)), m);
+    }
+
+    // 双品牌点(设计 .pv-dot:青/品红恒定,取浅色模式锚点)。
+    const qreal dotD = qMax<qreal>(3.0, fh * 0.33);
+    const qreal dotY = prev.top() + (barH - dotD) / 2.0;
+    p.setPen(Qt::NoPen);
+    p.setBrush(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light));
+    p.drawEllipse(QRectF(prev.left() + dotD, dotY, dotD, dotD));
+    p.setBrush(tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light));
+    p.drawEllipse(QRectF(prev.left() + dotD * 2.6, dotY, dotD, dotD));
+
+    // 照片占位(设计 .pv-photo 64%×54%,青→品红对角渐变)。
+    const QRectF canvas(prev.left(), prev.top() + barH,
+                        prev.width(), prev.height() - barH);
+    QRectF photo(0, 0, canvas.width() * 0.64, canvas.height() * 0.54);
+    photo.moveCenter(canvas.center());
+    const ThemeMode photoMode =
+        m_preview == Preview::Dark ? ThemeMode::Dark : ThemeMode::Light;
+    QLinearGradient g(photo.topLeft(), photo.bottomRight());
+    QColor gc = tokenColor(ThemeToken::AccentCyan, photoMode);   gc.setAlphaF(0.70);
+    QColor gm = tokenColor(ThemeToken::AccentMagenta, photoMode); gm.setAlphaF(0.60);
+    g.setColorAt(0.0, gc);
+    g.setColorAt(1.0, gm);
+    p.setBrush(g);
+    p.drawRoundedRect(photo, 2, 2);
+
+    // ---- 名称行(卡 chrome 随当前主题):底色/分隔线/文字/单选圈 ----
+    const QRectF meta(card.left(), prev.bottom(), card.width(), metaH);
+    p.fillRect(meta, pal.color(QPalette::Base));
+    p.fillRect(QRectF(meta.left(), meta.top(), meta.width(), 1),
+               mixColor(pal.color(QPalette::Window),
+                        pal.color(QPalette::WindowText), 0.14));
+    p.setPen(pal.color(QPalette::WindowText));
+    const qreal padX = fh * 0.66;
+    p.drawText(meta.adjusted(padX, 0, -padX, 0),
+               Qt::AlignLeft | Qt::AlignVCenter, text());
+    const qreal rd = fh * 0.94;   // 单选圈(设计 17px)
+    QRectF ring(meta.right() - padX - rd,
+                meta.top() + (metaH - rd) / 2.0, rd, rd);
+    if (isChecked()) {
+        p.setPen(QPen(pal.color(QPalette::Highlight), 1.5));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(ring);
+        p.setPen(Qt::NoPen);
+        p.setBrush(pal.color(QPalette::Highlight));
+        p.drawEllipse(ring.adjusted(rd * 0.24, rd * 0.24, -rd * 0.24, -rd * 0.24));
+    } else {
+        p.setPen(QPen(mixColor(pal.color(QPalette::Window),
+                               pal.color(QPalette::WindowText), 0.30), 1.5));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(ring);
+    }
+    p.restore();
+
+    // 卡边框(设计 1.5px:hairline / 悬停 strong / 选中 accent)。
+    QColor border = isChecked()
+        ? pal.color(QPalette::Highlight)
+        : mixColor(pal.color(QPalette::Window), pal.color(QPalette::WindowText),
+                   underMouse() ? 0.30 : 0.16);
+    p.setPen(QPen(border, 1.5));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(card, radius, radius);
 }
 
 JanusSwitch::JanusSwitch(QWidget* parent) : QCheckBox(parent) {
