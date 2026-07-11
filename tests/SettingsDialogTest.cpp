@@ -683,6 +683,53 @@ private slots:
         QVERIFY(dlg.width() >= fh * 30);
     }
 
+    // ---- 片1 Codex 复核修正:导航图标随强调族/字号缩放 ----
+
+    void navIconSizeFollowsFontChange() {
+        // 复核修正(中2):字号变化重渲图标时,QListWidget 的 iconSize 必须
+        // 同步,否则视图按旧装饰尺寸把新位图缩回去。
+        SettingsDialog dlg(m_ctx);
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        QVERIFY(nav);
+        const int px0 = nav->iconSize().width();
+        QCOMPARE(px0, qMax(14, dlg.fontMetrics().height()));
+        QFont f = dlg.font();
+        f.setPointSizeF(f.pointSizeF() * 1.8);
+        dlg.setFont(f);   // FontChange → retint + iconSize 同步
+        QVERIFY(nav->iconSize().width() > px0);
+        QCOMPARE(nav->iconSize().width(), qMax(14, dlg.fontMetrics().height()));
+    }
+
+    void selectedNavIconUsesPaletteHighlight() {
+        // 复核修正(中1):选中行图标强调色取调色板 Highlight(buildPalette
+        // 恒等于当前强调族;编辑态品红时 QSS 选中底也是品红),不得写死青系。
+        const QPalette saved = qApp->palette();
+        QPalette p = saved;
+        const QColor magenta(199, 21, 133);
+        p.setColor(QPalette::Highlight, magenta);
+        qApp->setPalette(p);
+        {
+            SettingsDialog dlg(m_ctx);
+            auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+            QVERIFY(nav);
+            QCOMPARE(nav->currentRow(), 0);
+            const QImage img = nav->item(0)->icon()
+                                   .pixmap(QSize(32, 32)).toImage()
+                                   .convertToFormat(QImage::Format_ARGB32);
+            bool hit = false;
+            for (int y = 0; y < img.height() && !hit; ++y)
+                for (int x = 0; x < img.width() && !hit; ++x) {
+                    const QColor c = img.pixelColor(x, y);
+                    if (c.alpha() < 200) continue;
+                    if (qAbs(c.red() - magenta.red())
+                        + qAbs(c.green() - magenta.green())
+                        + qAbs(c.blue() - magenta.blue()) < 60) hit = true;
+                }
+            QVERIFY2(hit, "选中行图标应以调色板 Highlight 着色");
+        }
+        qApp->setPalette(saved);
+    }
+
     // ---- 设计对齐片2:行式分组(.sgroup/.srow)+页滚动 ----
 
     void pagesUseRowGroupsAndScroll() {

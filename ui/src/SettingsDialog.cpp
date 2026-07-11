@@ -185,16 +185,20 @@ void SettingsDialog::addPage(const QString& title, const QString& iconId,
 
 // 导航图标按当前主题重着色:选中行强调色,其余 muted(icons.js currentColor
 // 语义)。图标是烙色位图非 QSS,对话框开着切明暗/字号时必须重打;无主题服务
-// (测试桩)回退调色板前景。
+// (测试桩)muted 回退调色板前景。
 void SettingsDialog::retintNavIcons() {
     if (!m_nav) return;
     auto* ts = (m_ctx && m_ctx->services())
         ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
-    QColor muted  = ts ? ts->color(janus::plugin::ThemeToken::TextMuted)  : QColor();
-    QColor accent = ts ? ts->color(janus::plugin::ThemeToken::AccentCyan) : QColor();
-    if (!muted.isValid())  muted  = palette().color(QPalette::WindowText);
-    if (!accent.isValid()) accent = palette().color(QPalette::Highlight);
+    QColor muted = ts ? ts->color(janus::plugin::ThemeToken::TextMuted) : QColor();
+    if (!muted.isValid()) muted = palette().color(QPalette::WindowText);
+    // Codex 复核修正(中1):强调色取调色板 Highlight——buildPalette 恒把它
+    // 设为当前强调族(编辑态品红时选中底 QSS 同为品红),不得写死青系令牌。
+    const QColor accent = palette().color(QPalette::Highlight);
+    // Codex 复核修正(中2):字号变化重渲图标时同步视图装饰尺寸,否则
+    // QListWidget 按构造期 iconSize 把新位图缩回旧尺寸。
     const int px = qMax(14, fontMetrics().height());
+    m_nav->setIconSize(QSize(px, px));
     for (int i = 0; i < m_nav->count() && i < m_navIconIds.size(); ++i)
         m_nav->item(i)->setIcon(IconRepository::icon(
             m_navIconIds.at(i), i == m_nav->currentRow() ? accent : muted, px));
