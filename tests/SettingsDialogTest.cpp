@@ -748,19 +748,18 @@ private slots:
     }
 
     void defaultAppsUriPicksByBuild() {
-        // 官方边界带 UBR(22000.1817/22621.1555),运行时取不到;未达标
-        // 系统忽略参数落总页与不带参等价,故按 Win11 起始版 22000 放行
-        // (Codex 复核二轮低1)。Win10 保持总页。
-        QCOMPARE(SettingsDialog::defaultAppsUri(19045),   // Win10 22H2
-                 QStringLiteral("ms-settings:defaultapps"));
-        QCOMPARE(SettingsDialog::defaultAppsUri(21999),   // 阈值下沿
-                 QStringLiteral("ms-settings:defaultapps"));
-        QCOMPARE(SettingsDialog::defaultAppsUri(22000),   // Win11 21H2
-                 QStringLiteral(
-                     "ms-settings:defaultapps?registeredAppUser=JanusPic"));
-        QCOMPARE(SettingsDialog::defaultAppsUri(26100),   // Win11 24H2
-                 QStringLiteral(
-                     "ms-settings:defaultapps?registeredAppUser=JanusPic"));
+        // 官方支持矩阵:21H2 22000.1817+/22H2 22621.1555+/23H2 及以后
+        // (Codex 复核三轮低1:UBR 从 HKLM 读,按矩阵精确判定)。
+        const QString plain = QStringLiteral("ms-settings:defaultapps");
+        const QString deep = QStringLiteral(
+            "ms-settings:defaultapps?registeredAppUser=JanusPic");
+        QCOMPARE(SettingsDialog::defaultAppsUri(19045, 99999), plain);  // Win10
+        QCOMPARE(SettingsDialog::defaultAppsUri(22000, 1816), plain);   // 21H2 未更
+        QCOMPARE(SettingsDialog::defaultAppsUri(22000, 1817), deep);    // 21H2 已更
+        QCOMPARE(SettingsDialog::defaultAppsUri(22621, 1554), plain);   // 22H2 未更
+        QCOMPARE(SettingsDialog::defaultAppsUri(22621, 1555), deep);    // 22H2 已更
+        QCOMPARE(SettingsDialog::defaultAppsUri(22631, 0), deep);       // 23H2
+        QCOMPARE(SettingsDialog::defaultAppsUri(26100, 0), deep);       // 24H2
     }
 
     void fileAssocButtonsDriveRegistryAndDeepLink() {
@@ -806,9 +805,14 @@ private slots:
         dlg.findChild<QPushButton*>(
                QStringLiteral("assocOpenSystemDefaults"))->click();
         QCOMPARE(m_msSettingsUrls.size(), 1);
+        const int ubr =
+            QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft"
+                                     "\\Windows NT\\CurrentVersion"),
+                      QSettings::NativeFormat)
+                .value(QStringLiteral("UBR"), 0).toInt();
         QCOMPARE(m_msSettingsUrls.first().toString(),
                  SettingsDialog::defaultAppsUri(
-                     QOperatingSystemVersion::current().microVersion()));
+                     QOperatingSystemVersion::current().microVersion(), ubr));
         sw.sync();
         QVERIFY(sw.contains(
             QStringLiteral("JanusPic/Capabilities/FileAssociations/.png")));
@@ -842,6 +846,15 @@ private slots:
             QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\JanusPicTestDeny%1")
                 .arg(QCoreApplication::applicationPid());
         AssocTestGuard guard{root};
+        // 独立探针(Codex 复核三轮中2):先判根是否可写——提权环境跳过;
+        // 确认拒写后,后续任何非失败结果都是真回归,不得再跳过。
+        {
+            QSettings probe(root, QSettings::NativeFormat);
+            probe.setValue(QStringLiteral("probe"), 1);
+            probe.sync();
+            if (probe.status() == QSettings::NoError)
+                QSKIP("提权运行:HKLM 可写,失败分支在此环境不可测");
+        }
         m_cfg->set(QStringLiteral("ui/assoc/extensions"),
                    QStringList{QStringLiteral("jpg")});
         SettingsDialog dlg(m_ctx);
@@ -856,8 +869,9 @@ private slots:
         dlg.findChild<QPushButton*>(QStringLiteral("assocRegister"))->click();
         auto* note = dlg.findChild<QLabel*>(QStringLiteral("assocNote"));
         QVERIFY(note);
-        if (!note->text().contains(QStringLiteral("注册失败")))
-            QSKIP("提权运行:HKLM 可写,失败分支在此环境不可测");
+        // 探针已证根不可写:此处非失败文案即真回归,硬断言不跳过
+        QVERIFY2(note->text().contains(QStringLiteral("注册失败")),
+                 qPrintable(note->text()));
         // 失败不得覆盖既有 config
         QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
                      .toStringList(),

@@ -1223,6 +1223,39 @@ QWidget* SettingsDialog::buildGeneralPage() {
     return wrapSettingsPage(page);
 }
 
+namespace {
+#ifdef Q_OS_WIN
+// 三态删除校验(Codex 复核三轮中1):ACL 拒读时 QSettings::contains()
+// 也返回 false,会把「不可读」伪装成「已删除」。原生查询区分
+// ERROR_FILE_NOT_FOUND(确实不存在)与拒绝访问等(未确认,按失败计)。
+bool winValueDefinitelyAbsent(const QString& softwareRoot,
+                              const QString& subKey,
+                              const QString& valueName) {
+    HKEY hive = nullptr;
+    if (softwareRoot.startsWith(QLatin1String("HKEY_CURRENT_USER")))
+        hive = HKEY_CURRENT_USER;
+    else if (softwareRoot.startsWith(QLatin1String("HKEY_LOCAL_MACHINE")))
+        hive = HKEY_LOCAL_MACHINE;
+    else
+        return false;   // 未知根:按未确认处理
+    QString path = softwareRoot.section(QLatin1Char('\\'), 1);
+    if (!path.isEmpty()) path += QLatin1Char('\\');
+    path += subKey;
+    HKEY h = nullptr;
+    const LSTATUS open = RegOpenKeyExW(
+        hive, reinterpret_cast<const wchar_t*>(path.utf16()), 0,
+        KEY_QUERY_VALUE, &h);
+    if (open == ERROR_FILE_NOT_FOUND) return true;   // 整键不存在
+    if (open != ERROR_SUCCESS) return false;         // 拒读等:未确认
+    const LSTATUS q = RegQueryValueExW(
+        h, reinterpret_cast<const wchar_t*>(valueName.utf16()),
+        nullptr, nullptr, nullptr, nullptr);
+    RegCloseKey(h);
+    return q == ERROR_FILE_NOT_FOUND;
+}
+#endif
+}   // namespace
+
 bool SettingsDialog::registerFileAssociations(
     const QStringList& selected, const QStringList& all,
     const QString& exePath, const QString& softwareRoot) {
@@ -1235,20 +1268,23 @@ bool SettingsDialog::registerFileAssociations(
                 QStringLiteral("JanusPic 图片"));
     const QString sysRoot = qEnvironmentVariable("SystemRoot",
                                                  QStringLiteral("C:\\Windows"));
+    const QString typeIcon =
+        sysRoot + QStringLiteral("\\System32\\imageres.dll,-72");
     sw.setValue(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."),
-                sysRoot + QStringLiteral("\\System32\\imageres.dll,-72"));
+                typeIcon);
     const QString cmd =
         QStringLiteral("\"%1\" \"%2\"").arg(exePath, QStringLiteral("%1"));
     sw.setValue(QStringLiteral("Classes/JanusPic.Image/shell/open/command/."),
                 cmd);
     // 能力清单:系统「默认应用」列表只枚举 RegisteredApplications 指到的
     // Capabilities(缺这段时设置页搜不到本程序——用户实报的空列表)。
+    const QString appIcon = QStringLiteral("\"%1\",0").arg(exePath);
     sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationName"),
                 QStringLiteral("JanusPic"));
     sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationDescription"),
                 QStringLiteral("JanusPic 图片查看器"));
     sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"),
-                QStringLiteral("\"%1\",0").arg(exePath));
+                appIcon);
     const auto openWithKey = [](const QString& ext) {
         return QStringLiteral("Classes/.%1/OpenWithProgids/JanusPic.Image")
             .arg(ext);
@@ -1273,40 +1309,69 @@ bool SettingsDialog::registerFileAssociations(
     sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"), regVal);
     sw.sync();
     // status 只能报告写入错误;QSettings::remove() 失败仅告警不进 status
-    // (qsettings_win.cpp),故 sync 后逐项回读,bool 才能承诺"全部变更
-    // 已落盘"(Codex 复核二轮中1)。
+    // (qsettings_win.cpp),故 sync 后全键回读校验。bool 语义=「注册表
+    // 视图回读一致」(Qt 忽略 RegFlushKey 返回值,不承诺即时持久化,
+    // 回读证明的是外壳可见状态)(Codex 复核二/三轮)。
     bool ok = sw.status() == QSettings::NoError;
     if (ok)
-        ok = sw.value(QStringLiteral(
+        ok = sw.value(QStringLiteral("Classes/JanusPic.Image/."))
+                     .toString() == QStringLiteral("JanusPic 图片")
+          && sw.value(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."))
+                     .toString() == typeIcon
+          && sw.value(QStringLiteral(
                           "Classes/JanusPic.Image/shell/open/command/."))
                      .toString() == cmd
+          && sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationName"))
+                     .toString() == QLatin1String("JanusPic")
+          && !sw.value(QStringLiteral(
+                           "JanusPic/Capabilities/ApplicationDescription"))
+                  .toString().isEmpty()
+          && sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"))
+                     .toString() == appIcon
           && sw.value(QStringLiteral("RegisteredApplications/JanusPic"))
                      .toString() == regVal;
     for (const QString& ext : all) {
         if (!ok) break;
-        if (selected.contains(ext))
+        if (selected.contains(ext)) {
             ok = sw.contains(openWithKey(ext))
               && sw.value(capKey(ext)).toString()
                      == QLatin1String("JanusPic.Image");
-        else
+        } else {
+#ifdef Q_OS_WIN
+            // contains()==false 分不清「不存在」与「不可读」(ACL 拒读
+            // 会伪装成删除成功),用原生三态校验(三轮中1)。
+            ok = winValueDefinitelyAbsent(softwareRoot,
+                     QStringLiteral("Classes\\.%1\\OpenWithProgids").arg(ext),
+                     QStringLiteral("JanusPic.Image"))
+              && winValueDefinitelyAbsent(softwareRoot,
+                     QStringLiteral("JanusPic\\Capabilities\\FileAssociations"),
+                     QStringLiteral(".%1").arg(ext));
+#else
             ok = !sw.contains(openWithKey(ext)) && !sw.contains(capKey(ext));
+#endif
+        }
     }
 #ifdef Q_OS_WIN
     // 通知外壳关联已变,否则「默认应用」/资源管理器要等重启才刷新。
-    // 真实根一律广播——失败也可能已部分写入,外壳同样需要刷新
-    // (Codex 复核二轮中2);注入根(测试)不广播全局通知。
+    // 真实根一律广播——失败也可能已部分写入,外壳同样需要刷新(二轮
+    // 中2)。QSettings 分不清「零变化」与「部分变化」,完全拒写时会白
+    // 广播一次(一次缓存失效),代价低于漏刷新部分写入,属已知取舍
+    // (三轮低2)。注入根(测试)不广播全局通知。
     if (softwareRoot == QLatin1String("HKEY_CURRENT_USER\\Software"))
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 #endif
     return ok;
 }
 
-QString SettingsDialog::defaultAppsUri(int winBuild) {
-    // registeredAppUser 深链官方边界带 UBR(22000.1817/22621.1555),而
-    // 运行时只可靠取到 build 号;未达标系统会忽略未知参数落在总页,与
-    // 不带参数等价(优雅降级)。故按 Win11 起始版(22000)放行:已更新
-    // 21H2/22H2 直达本程序页,未更新的落总页,无一劣化;Win10 保持总页。
-    return winBuild >= 22000
+QString SettingsDialog::defaultAppsUri(int winBuild, int ubr) {
+    // registeredAppUser 深链官方支持矩阵(learn.microsoft.com
+    // launch-default-apps-settings):21H2 22000.1817+、22H2 22621.1555+、
+    // 23H2(22631)及以后原生支持。API 拿不到点号后修订,UBR 由调用方从
+    // HKLM CurrentVersion\UBR 读取(三轮低1)。未达标回退总页。
+    const bool deep = winBuild > 22621
+                   || (winBuild == 22621 && ubr >= 1555)
+                   || (winBuild == 22000 && ubr >= 1817);
+    return deep
         ? QStringLiteral("ms-settings:defaultapps?registeredAppUser=JanusPic")
         : QStringLiteral("ms-settings:defaultapps");
 }
@@ -1443,8 +1508,16 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         // 与注册按钮同口径持久化勾选集,防"注册表已写、下次打开勾选回旧值"。
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
+        // UBR(点号后修订)API 取不到,从注册表读(只读,非提权可用)。
+        const int ubr =
+            QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft"
+                                     "\\Windows NT\\CurrentVersion"),
+                      QSettings::NativeFormat)
+                .value(QStringLiteral("UBR"), 0).toInt();
+        // 注:openUrl 返回 true 只表示请求已交给系统,失败分支(下方
+        // 文案)无法在测试内构造,属不可测的兜底提示(三轮低4)。
         if (!QDesktopServices::openUrl(QUrl(defaultAppsUri(
-                QOperatingSystemVersion::current().microVersion())))) {
+                QOperatingSystemVersion::current().microVersion(), ubr)))) {
             note->setText(QStringLiteral(
                 "已注册 %1 个类型,但无法打开系统设置;请前往 设置→应用→"
                 "默认应用,选择 JanusPic。").arg(picked.size()));
