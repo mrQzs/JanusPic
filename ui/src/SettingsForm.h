@@ -2,6 +2,7 @@
 
 #include <QCheckBox>
 #include <QString>
+#include <QVector>
 #include <QWidget>
 
 class QLabel;
@@ -39,6 +40,9 @@ public:
     QWidget* addRow(const QString& title, const QString& desc, QWidget* control);
     // 撑满行:内容占整行宽(磁贴栅格/批量工具条/动态提示等)。
     QWidget* addWideRow(QWidget* content);
+    // 片4 设置搜索:按行内文本(标签/按钮/下拉项)过滤行,行间分隔线随
+    // 可见性收敛;空串恢复全显。返回可见行数(0 → 调用方隐藏整组)。
+    int applyFilter(const QString& query);
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题/字号变化重打组头图标(位图非 QSS)
@@ -51,6 +55,8 @@ private:
     QLabel*      m_iconLabel = nullptr;
     QVBoxLayout* m_lay       = nullptr;
     int          m_rowCount  = 0;
+    QVector<QWidget*> m_rows;   // 行容器(applyFilter 遍历)
+    QVector<QWidget*> m_seps;   // 行间分隔线,m_seps[i] 在 m_rows[i]/[i+1] 之间
 };
 
 // 把设置页包进免边框滚动区(设计 .pf-main overflow-y);page 保持 objectName

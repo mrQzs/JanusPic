@@ -70,10 +70,11 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
         return QStringLiteral("%1px").arg(qRound(base * pct / 100.0));
     };
     v["font-size"]      = scaledPx(13.0);
-    // 片2 行式分组多档字号(tokens.css text-2xs/sm/md),随缩放等比。
+    // 片2/片4 多档字号(tokens.css text-2xs/sm/md/lg),随缩放等比。
     v["font-size-2xs"]  = scaledPx(10.0);
     v["font-size-sm"]   = scaledPx(12.0);
     v["font-size-md"]   = scaledPx(14.0);
+    v["font-size-lg"]   = scaledPx(16.0);
     // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
     QString qss = QStringLiteral(R"(
 QWidget {
@@ -243,6 +244,20 @@ QLabel[janusRole="rowTitle"] { font-size: %font-size-md%; font-weight: 500; back
 QLabel[janusRole="rowDesc"] { color: %text-faint%; font-size: %font-size-sm%; background: transparent; }
 QFrame[janusHairline="true"] { background-color: %hairline%; border: none; }
 QScrollArea[janusSettingsPage="true"] { background: %surface%; border: none; }
+/* 设置窗头部(设计 .pf-head):下缘 hairline;图标牌 accent-soft 圆角;
+   标题/副标分级;设置搜索框 sunken 底、聚焦强调描边。 */
+#settingsHead { border-bottom: 1px solid %hairline%; }
+#settingsHeadIcon { background-color: %accent-soft%; border-radius: 6px; }
+QLabel[janusRole="dialogTitle"] { font-size: %font-size-lg%; font-weight: 600; background: transparent; }
+QLabel[janusRole="dialogTitleSub"] { color: %text-faint%; font-size: %font-size-sm%; background: transparent; }
+QLineEdit#settingsSearch {
+    background-color: %surface-sunken%;
+    border: 1px solid %hairline%;
+    border-radius: 6px;
+    padding: 4px 10px;
+    color: %text%;
+}
+QLineEdit#settingsSearch:focus { border: 1px solid %accent%; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

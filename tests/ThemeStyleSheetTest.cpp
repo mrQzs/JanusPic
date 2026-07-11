@@ -154,6 +154,19 @@ private slots:
         QVERIFY(qss130.contains(QStringLiteral("font-size: 16px"))); // sm 15.6→16
         QVERIFY(qss130.contains(QStringLiteral("font-size: 18px"))); // md 18.2→18
     }
+    void styleSheetCarriesSettingsHeadRules() {
+        // 片4 头部行:标题/副标角色、图标牌 accent-soft、搜索框 sunken+聚焦强调。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("#settingsHead")));
+        QVERIFY(qss.contains(QStringLiteral("#settingsHeadIcon")));
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"dialogTitle\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"dialogTitleSub\"")));
+        QVERIFY(qss.contains(QStringLiteral("QLineEdit#settingsSearch")));
+        // lg 令牌随缩放(16px @100%,20.8→21 @130%)。
+        QVERIFY(qss.contains(QStringLiteral("font-size: 16px")));
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 130)
+                    .contains(QStringLiteral("font-size: 21px")));
+    }
     void styleSheetCarriesSettingsFormRules() {
         // 片2 行式分组:组头/行主文/行描述按 janusRole 取样式;hairline 分隔;
         // 设置页滚动区免边框透底。

@@ -2,6 +2,8 @@
 
 #include "janus/ui/IconRepository.h"
 
+#include <QAbstractButton>
+#include <QComboBox>
 #include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -158,10 +160,44 @@ QWidget* SettingsGroup::appendRow(QWidget* row) {
         sep->setFrameShape(QFrame::NoFrame);
         sep->setFixedHeight(1);
         m_lay->addWidget(sep);
+        m_seps.push_back(sep);
     }
     m_lay->addWidget(row);
+    m_rows.push_back(row);
     ++m_rowCount;
     return row;
+}
+
+// 行文本命中(设计 textContent 语义):标签、按钮(含分段段名)、下拉项。
+namespace {
+bool rowMatches(QWidget* row, const QString& q) {
+    for (auto* lab : row->findChildren<QLabel*>())
+        if (lab->text().contains(q, Qt::CaseInsensitive)) return true;
+    for (auto* btn : row->findChildren<QAbstractButton*>())
+        if (btn->text().contains(q, Qt::CaseInsensitive)) return true;
+    for (auto* combo : row->findChildren<QComboBox*>())
+        for (int i = 0; i < combo->count(); ++i)
+            if (combo->itemText(i).contains(q, Qt::CaseInsensitive)) return true;
+    return false;
+}
+}  // namespace
+
+int SettingsGroup::applyFilter(const QString& query) {
+    const QString q = query.trimmed();
+    QVector<bool> vis(m_rows.size());
+    int visible = 0;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        vis[i] = q.isEmpty() || rowMatches(m_rows.at(i), q);
+        m_rows.at(i)->setVisible(vis.at(i));
+        if (vis.at(i)) ++visible;
+    }
+    // 分隔线只留在两个可见行之间(首个可见行前不留)。
+    bool anyBefore = !vis.isEmpty() && vis.at(0);
+    for (int i = 0; i < m_seps.size(); ++i) {
+        m_seps.at(i)->setVisible(anyBefore && vis.at(i + 1));
+        anyBefore = anyBefore || vis.at(i + 1);
+    }
+    return visible;
 }
 
 // 组头图标随主题重着色:强调色(设计 .sgroup-t 即 accent 色)。调色板

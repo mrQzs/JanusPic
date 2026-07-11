@@ -17,6 +17,7 @@
 #include <QFile>
 #include <QFrame>
 #include <QGuiApplication>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
@@ -839,6 +840,70 @@ private slots:
         QVERIFY(rowTitles.contains(QStringLiteral("默认纸张")));
         QVERIFY(rowTitles.contains(QStringLiteral("默认边距")));
         QVERIFY(rowTitles.contains(QStringLiteral("默认份数")));
+    }
+
+    // ---- 设计对齐片4:头部行(标题+搜索)+ Ctrl+K + 设置项过滤 ----
+
+    void headerCarriesTitleAndSearch() {
+        SettingsDialog dlg(m_ctx);
+        QVERIFY(dlg.findChild<QFrame*>(QStringLiteral("settingsHead")));
+        QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("settingsHeadIcon")));
+        bool titleFound = false, subFound = false;
+        for (auto* lab : dlg.findChildren<QLabel*>()) {
+            const QString role = lab->property("janusRole").toString();
+            if (role == QLatin1String("dialogTitle")
+                && lab->text() == QStringLiteral("设置")) titleFound = true;
+            if (role == QLatin1String("dialogTitleSub")
+                && lab->text() == QStringLiteral("偏好")) subFound = true;
+        }
+        QVERIFY(titleFound);
+        QVERIFY(subFound);
+        QVERIFY(dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch")));
+    }
+
+    void ctrlKFocusesSearchField() {
+        SettingsDialog dlg(m_ctx);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.activateWindow();
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        QVERIFY(search);
+        QVERIFY(!search->hasFocus());
+        QTest::keyClick(&dlg, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(search->hasFocus(), 3000);
+    }
+
+    void searchFiltersRowsOfCurrentPage() {
+        SettingsDialog dlg(m_ctx);
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        QVERIFY(search);
+        auto* slide  = dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"));
+        auto* single = dlg.findChild<QCheckBox*>(QStringLiteral("singleInstance"));
+        QVERIFY(slide); QVERIFY(single);
+        QVERIFY(single->isVisibleTo(&dlg));
+        search->setText(QStringLiteral("幻灯片"));
+        // 命中行(幻灯片间隔)保留,未命中行(单实例)与空组(文件操作)隐藏。
+        QVERIFY(slide->isVisibleTo(&dlg));
+        QVERIFY(!single->isVisibleTo(&dlg));
+        bool fileGroupTitleVisible = true;
+        for (auto* lab : dlg.findChildren<QLabel*>())
+            if (lab->property("janusRole").toString() == QLatin1String("groupTitle")
+                && lab->text() == QStringLiteral("文件操作"))
+                fileGroupTitleVisible = lab->isVisibleTo(&dlg);
+        QVERIFY(!fileGroupTitleVisible);
+        // 清空恢复全显。
+        search->clear();
+        QVERIFY(single->isVisibleTo(&dlg));
+        // 切页后过滤跟到新页:在打印页只留「份数」行。
+        search->setText(QStringLiteral("份数"));
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        QVERIFY(nav);
+        nav->setCurrentRow(nav->count() - 1);   // 打印页
+        auto* paper  = dlg.findChild<QComboBox*>(QStringLiteral("printDefaultPaper"));
+        auto* copies = dlg.findChild<QSpinBox*>(QStringLiteral("printDefaultCopies"));
+        QVERIFY(paper); QVERIFY(copies);
+        QVERIFY(!paper->isVisibleTo(&dlg));
+        QVERIFY(copies->isVisibleTo(&dlg));
     }
 
     // ---- 视觉快照导出(人工目检用,非断言) ----

@@ -25,8 +25,11 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QGuiApplication>
+#include <QLineEdit>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSettings>
+#include <QShortcut>
 #include <QStyleHints>
 #include <QToolButton>
 #include <QUrl>
@@ -142,6 +145,46 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     if (m_nav->count() > 0) m_nav->setCurrentRow(0);
     retintNavIcons();
 
+    // 头部行(设计 .pf-head):图标牌+标题「设置·偏好」+设置搜索框。
+    // 关闭钮不重复上系统标题栏已有的 X。
+    auto* head = new QFrame(this);
+    head->setObjectName(QStringLiteral("settingsHead"));
+    head->setFrameShape(QFrame::NoFrame);
+    auto* headLay = new QHBoxLayout(head);
+    headLay->setContentsMargins(qRound(fh * 1.0), qRound(fh * 0.55),
+                                qRound(fh * 1.0), qRound(fh * 0.55));
+    headLay->setSpacing(qRound(fh * 0.6));
+    m_headIcon = new QLabel(head);
+    m_headIcon->setObjectName(QStringLiteral("settingsHeadIcon"));
+    const int tile = qRound(fh * 1.78);   // 设计 32px @ fm≈18
+    m_headIcon->setFixedSize(tile, tile);
+    m_headIcon->setAlignment(Qt::AlignCenter);
+    auto* headTitle = new QLabel(QStringLiteral("设置"), head);
+    headTitle->setProperty("janusRole", QStringLiteral("dialogTitle"));
+    auto* headSub = new QLabel(QStringLiteral("偏好"), head);
+    headSub->setProperty("janusRole", QStringLiteral("dialogTitleSub"));
+    m_search = new QLineEdit(head);
+    m_search->setObjectName(QStringLiteral("settingsSearch"));
+    m_search->setPlaceholderText(QStringLiteral("搜索设置项…  Ctrl+K"));
+    m_search->setClearButtonEnabled(true);
+    m_search->setFixedWidth(qMax(180, qRound(fh * 13.3)));   // 设计 240px
+    headLay->addWidget(m_headIcon);
+    headLay->addWidget(headTitle);
+    headLay->addWidget(headSub);
+    headLay->addStretch(1);
+    headLay->addWidget(m_search);
+    // Ctrl+K 聚焦搜索(设计 .pf-find kbd;窗级快捷键,子控件持焦亦可达)。
+    auto* focusSearch = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), this);
+    connect(focusSearch, &QShortcut::activated, this, [this] {
+        m_search->setFocus(Qt::ShortcutFocusReason);
+        m_search->selectAll();
+    });
+    connect(m_search, &QLineEdit::textChanged, this,
+            [this](const QString&) { applySearchFilter(); });
+    // 切页后过滤跟到新页(设计只滤当前面板;跟页避免旧页残留过滤态错觉)。
+    connect(m_nav, &QListWidget::currentRowChanged, this,
+            [this](int) { applySearchFilter(); });
+
     auto* body = new QHBoxLayout;
     body->setContentsMargins(0, 0, 0, 0);
     body->setSpacing(0);
@@ -173,6 +216,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
+    root->addWidget(head);
     root->addLayout(body, 1);
     root->addWidget(foot);
 }
@@ -203,6 +247,39 @@ void SettingsDialog::retintNavIcons() {
     for (int i = 0; i < m_nav->count() && i < m_navIconIds.size(); ++i)
         m_nav->item(i)->setIcon(IconRepository::icon(
             m_navIconIds.at(i), i == m_nav->currentRow() ? accent : muted, px));
+    // 片4 头部图标牌:强调色齿轮(accent-soft 底由 QSS),同回路重打。
+    if (m_headIcon)
+        m_headIcon->setPixmap(IconRepository::pixmap(
+            QStringLiteral("settings"), accent, px));
+}
+
+// 片4 设置搜索:只滤当前页——SettingsGroup 自管行/行间线,页级收组与组间线。
+void SettingsDialog::applySearchFilter() {
+    if (!m_search || !m_stack) return;
+    const QString q = m_search->text().trimmed();
+    auto* scroll = qobject_cast<QScrollArea*>(m_stack->currentWidget());
+    QWidget* pageW = scroll ? scroll->widget() : m_stack->currentWidget();
+    if (!pageW || !pageW->layout()) return;
+    // 按布局序收集组与组间分隔线(addGroup 结构:sep 恒在组前,首组无 sep)。
+    QVector<SettingsGroup*> groups;
+    QVector<QWidget*> seps;
+    for (int i = 0; i < pageW->layout()->count(); ++i) {
+        QWidget* w = pageW->layout()->itemAt(i)->widget();
+        if (!w) continue;
+        if (auto* g = qobject_cast<SettingsGroup*>(w)) groups.push_back(g);
+        else if (w->property("janusHairline").toBool()) seps.push_back(w);
+    }
+    QVector<bool> vis(groups.size());
+    for (int i = 0; i < groups.size(); ++i) {
+        vis[i] = groups.at(i)->applyFilter(q) > 0;
+        groups.at(i)->setVisible(vis.at(i));
+    }
+    // 组间线:仅两可见组之间(seps[i] 在 groups[i]/[i+1] 之间)。
+    bool anyBefore = !vis.isEmpty() && vis.at(0);
+    for (int i = 0; i < seps.size() && i + 1 < vis.size(); ++i) {
+        seps.at(i)->setVisible(anyBefore && vis.at(i + 1));
+        anyBefore = anyBefore || vis.at(i + 1);
+    }
 }
 
 void SettingsDialog::changeEvent(QEvent* e) {

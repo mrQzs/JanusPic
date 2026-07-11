@@ -9,6 +9,7 @@ class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QListWidget;
 class QRadioButton;
 class QSlider;
@@ -59,6 +60,7 @@ private:
     // 注册一页到 nav+stack;iconId 取 IconRepository(icons.js 同源)。
     void addPage(const QString& title, const QString& iconId, QWidget* page);
     void retintNavIcons();   // 按当前主题重着色导航图标(选中行强调色)
+    void applySearchFilter();   // 片4:按搜索词过滤当前页的组/行/分隔线
     QWidget* buildAppearancePage();
     QWidget* buildPerformancePage();
     QWidget* buildGeneralPage();
@@ -73,6 +75,8 @@ private:
     QListWidget*    m_nav   = nullptr;
     QStackedWidget* m_stack = nullptr;
     QStringList m_navIconIds;   // 与导航行同序,主题变化时重渲
+    QLabel*     m_headIcon = nullptr;   // 片4 头部图标牌(accent-soft 底)
+    QLineEdit*  m_search   = nullptr;   // 片4 设置搜索框(Ctrl+K 聚焦)
     bool m_hasKeysPage = false;
 
     // 外观与主题页(供 Task 5 restoreDefaults / setViewerState 注入复用)
