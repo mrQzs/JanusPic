@@ -1,12 +1,14 @@
 #pragma once
 
 #include <QCheckBox>
+#include <QFrame>
 #include <QRadioButton>
 #include <QString>
 #include <QVector>
 #include <QWidget>
 
 class QLabel;
+class QSpinBox;
 class QVBoxLayout;
 
 namespace janus::ui {
@@ -46,6 +48,19 @@ protected:
 
 private:
     Preview m_preview;
+};
+
+// 步进器(设计 .pstep):−/+ 钮夹等宽字体数值,内核是 QSpinBox(范围/键盘/
+// 落库接线全在 spin 上,findChild<QSpinBox*> 契约不变);外框与分隔线走
+// QSS janusStepper 段;±钮文字字形随主题色,免图标重打。
+class JanusStepper final : public QFrame {
+    Q_OBJECT
+public:
+    explicit JanusStepper(QWidget* parent = nullptr);
+    QSpinBox* spinBox() const { return m_spin; }
+
+private:
+    QSpinBox* m_spin = nullptr;
 };
 
 // 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):

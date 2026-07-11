@@ -1120,6 +1120,59 @@ private slots:
         QVERIFY(magentaSwatch);
     }
 
+    // ---- 设计对齐片6:份数步进器(.pstep)+「已自动保存」闪现(.saved) ----
+
+    void copiesStepperMatchesDesign() {
+        for (const char* k : {"print/default/copies"})
+            m_cfg->remove(QLatin1String(k));
+        SettingsDialog dlg(m_ctx);
+        auto* stepper = dlg.findChild<QFrame*>(QStringLiteral("printCopiesStepper"));
+        QVERIFY(stepper);
+        QVERIFY(stepper->property("janusStepper").toBool());
+        auto* copies =
+            stepper->findChild<QSpinBox*>(QStringLiteral("printDefaultCopies"));
+        QVERIFY(copies);
+        QCOMPARE(copies->value(), 1);   // 出厂
+        QToolButton* plus = nullptr;
+        QToolButton* minus = nullptr;
+        for (auto* b : stepper->findChildren<QToolButton*>()) {
+            if (b->text() == QStringLiteral("+")) plus = b;
+            else minus = b;
+        }
+        QVERIFY(plus); QVERIFY(minus);
+        plus->click();
+        plus->click();
+        QCOMPARE(copies->value(), 3);
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("print/default/copies")).toInt(), 3);
+        minus->click();
+        QCOMPARE(copies->value(), 2);
+        copies->setValue(1);
+        minus->click();                 // 下界 1 不越界
+        QCOMPARE(copies->value(), 1);
+        m_cfg->remove(QStringLiteral("print/default/copies"));
+    }
+
+    void savedTagFlashesOnChanges() {
+        SettingsDialog dlg(m_ctx);
+        auto* tag = dlg.findChild<QWidget*>(QStringLiteral("savedTag"));
+        QVERIFY(tag);
+        QVERIFY(!tag->isVisibleTo(&dlg));   // 初始隐藏
+        auto* wrap = dlg.findChild<QCheckBox*>(QStringLiteral("wrapAround"));
+        QVERIFY(wrap);
+        wrap->toggle();
+        QVERIFY(tag->isVisibleTo(&dlg));    // 开关变更即闪现
+        wrap->toggle();                      // 回写原值,防跨用例污染
+        QTRY_VERIFY_WITH_TIMEOUT(!tag->isVisibleTo(&dlg), 5000);   // 到时自隐
+        // 分段与下拉同样触发。
+        auto* seg = dlg.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("wheelBehaviorSeg"));
+        QVERIFY(seg);
+        const int segWas = seg->currentIndex();
+        seg->setCurrentIndex(segWas == 0 ? 1 : 0);
+        QVERIFY(tag->isVisibleTo(&dlg));
+        seg->setCurrentIndex(segWas);   // 回写原值,防跨用例污染
+    }
+
     // ---- 视觉快照导出(人工目检用,非断言) ----
     // 设 JANUS_SNAPSHOT_DIR 后逐页导出明暗两套 PNG:与真机同一
     // generateStyleSheet/buildPalette,offscreen grab 即所见样式。

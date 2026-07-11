@@ -312,6 +312,25 @@ QFrame[janusChip="true"] {
 QFrame[janusChip="true"] QLabel { background: transparent; }
 QLabel[janusSwatch="cyan"] { background-color: %brand-cyan%; border-radius: 4px; }
 QLabel[janusSwatch="magenta"] { background-color: %brand-magenta%; border-radius: 4px; }
+/* 步进器(设计 .pstep):raised 圆角壳,值域等宽字体、两侧 hairline 分界。 */
+QFrame[janusStepper="true"] {
+    background-color: %surface-raised%;
+    border: 1px solid %hairline-strong%;
+    border-radius: 6px;
+}
+QFrame[janusStepper="true"] QSpinBox {
+    border: none;
+    border-left: 1px solid %hairline%;
+    border-right: 1px solid %hairline%;
+    border-radius: 0;
+    background: transparent;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+}
+/* 滑杆/步进数值标签(设计 .sslider .val):等宽字体防跳动。 */
+QLabel[janusRole="monoValue"] {
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    background: transparent;
+}
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

@@ -167,6 +167,13 @@ private slots:
         QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 130)
                     .contains(QStringLiteral("font-size: 21px")));
     }
+    void styleSheetCarriesStepperAndMonoRules() {
+        // 片6:步进器(.pstep)壳与等宽值字体规则。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("janusStepper=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"monoValue\"")));
+        QVERIFY(qss.contains(QStringLiteral("JetBrains Mono")));
+    }
     void styleSheetCarriesBrandAnchorRules() {
         // 片3c 品牌锚点:芯片与双色块规则;品红编辑态下 brand-cyan 仍是青
         // (锚点恒定语义,不随强调族)。

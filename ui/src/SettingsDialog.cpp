@@ -95,8 +95,9 @@ QWidget* controlBox(QWidget* parent, std::initializer_list<QWidget*> widgets) {
     return box;
 }
 
-// 滑杆值标签(设计 .sslider .val):右对齐、定最小宽防跳动。
+// 滑杆值标签(设计 .sslider .val):等宽字体、右对齐、定最小宽防跳动。
 void styleSliderValueLabel(QLabel* label) {
+    label->setProperty("janusRole", QStringLiteral("monoValue"));
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     label->setMinimumWidth(qRound(label->fontMetrics().height() * 2.6));
 }
@@ -207,11 +208,31 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     restore->setProperty("janusGhostBtn", true);
     restore->setAutoDefault(false);   // Enter 恒落在主按钮,不误触重置
     connect(restore, &QPushButton::clicked, this, &SettingsDialog::restoreDefaults);
+    // 片6 「已自动保存」(设计 .pf-foot .saved):初始隐藏,变更后闪现。
+    m_savedTag = new QWidget(foot);
+    m_savedTag->setObjectName(QStringLiteral("savedTag"));
+    {
+        auto* tl = new QHBoxLayout(m_savedTag);
+        tl->setContentsMargins(0, 0, 0, 0);
+        tl->setSpacing(qRound(fh * 0.4));
+        m_savedIcon = new QLabel(m_savedTag);
+        auto* savedText = new QLabel(QStringLiteral("已自动保存"), m_savedTag);
+        savedText->setProperty("janusRole", QStringLiteral("rowDesc"));
+        tl->addWidget(m_savedIcon);
+        tl->addWidget(savedText);
+    }
+    m_savedTag->hide();
+    m_savedTimer = new QTimer(this);
+    m_savedTimer->setSingleShot(true);
+    m_savedTimer->setInterval(1600);   // 设计 settings.js flashSaved 同值
+    connect(m_savedTimer, &QTimer::timeout, this,
+            [this] { m_savedTag->hide(); });
     auto* closeBtn = new QPushButton(QStringLiteral("关闭"), foot);
     closeBtn->setObjectName(QStringLiteral("settingsCloseBtn"));
     closeBtn->setDefault(true);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
     footLay->addWidget(restore);
+    footLay->addWidget(m_savedTag);
     footLay->addStretch(1);
     footLay->addWidget(closeBtn);
 
@@ -221,6 +242,45 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     root->addWidget(head);
     root->addLayout(body, 1);
     root->addWidget(foot);
+
+    wireAutoSaveFlash();   // 建页完成后一次挂全(初始化写键均在此之前)
+}
+
+// 片6 「已自动保存」:显示并重启自隐计时(设计 flashSaved 1.6s)。
+void SettingsDialog::flashSaved() {
+    if (!m_savedTag || !m_savedTimer) return;
+    m_savedTag->show();
+    m_savedTimer->start();
+}
+
+// 片6:控件级通配接线——IConfigStore 无变更信号,不为一条视觉反馈动持久层
+// ABI;对话框内所有会落库的控件类型统一挂 flashSaved(与设计 settings.js
+// 的全局委托一致,联动锁等会话态交互同样给反馈)。字号缩放拖动中只预览,
+// 提交点在 commitFontScale。
+void SettingsDialog::wireAutoSaveFlash() {
+    for (auto* cb : findChildren<QCheckBox*>())
+        connect(cb, &QCheckBox::toggled, this, [this](bool) { flashSaved(); });
+    for (auto* rb : findChildren<QRadioButton*>())
+        connect(rb, &QRadioButton::toggled, this,
+                [this](bool on) { if (on) flashSaved(); });
+    for (auto* seg : findChildren<SegmentedControl*>())
+        connect(seg, &SegmentedControl::currentIndexChanged, this,
+                [this](int) { flashSaved(); });
+    for (auto* combo : findChildren<QComboBox*>())
+        connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+                [this](int) { flashSaved(); });
+    for (auto* spin : findChildren<QSpinBox*>())
+        connect(spin, qOverload<int>(&QSpinBox::valueChanged), this,
+                [this](int) { flashSaved(); });
+    for (auto* tool : findChildren<QToolButton*>())
+        if (tool->isCheckable())
+            connect(tool, &QToolButton::toggled, this,
+                    [this](bool) { flashSaved(); });
+    if (m_thumbSize)
+        connect(m_thumbSize, &QSlider::valueChanged, this,
+                [this](int) { flashSaved(); });
+    if (auto* restore = findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults")))
+        connect(restore, &QPushButton::clicked, this, [this] { flashSaved(); });
 }
 
 void SettingsDialog::addPage(const QString& title, const QString& iconId,
@@ -267,6 +327,14 @@ void SettingsDialog::retintNavIcons() {
         if (!warn.isValid()) warn = QColor(191, 144, 33);
         m_assocNoteIcon->setPixmap(IconRepository::pixmap(
             QStringLiteral("alert"), warn, px));
+    }
+    // 片6 「已自动保存」✓:Success 令牌色;无主题服务回退近似绿。
+    if (m_savedIcon) {
+        QColor ok = ts ? ts->color(janus::plugin::ThemeToken::Success) : QColor();
+        if (!ok.isValid()) ok = QColor(46, 160, 90);
+        m_savedIcon->setPixmap(IconRepository::pixmap(
+            QStringLiteral("check"), ok,
+            qMax(11, qRound(fontMetrics().height() * 0.83))));
     }
 }
 
@@ -548,6 +616,7 @@ void SettingsDialog::commitFontScale() {
     if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
         cfg->set(QStringLiteral("ui/appearance/fontScale"), v);
     emit fontScalePercentChanged(v);
+    flashSaved();   // 片6:提交点反馈(拖动预览不闪)
 }
 
 QWidget* SettingsDialog::buildPerformancePage() {
@@ -1357,8 +1426,10 @@ QWidget* SettingsDialog::buildPrintPage() {
     hookMarginSync(m_printMarginLeft);
     hookMarginSync(m_printMarginRight);
 
-    // 默认份数（1–99）。
-    m_printCopies = new QSpinBox(page);
+    // 默认份数(1–99)。片6:设计 .pstep 步进器(内核仍 QSpinBox,契约不变)。
+    auto* copiesStepper = new JanusStepper(page);
+    copiesStepper->setObjectName(QStringLiteral("printCopiesStepper"));
+    m_printCopies = copiesStepper->spinBox();
     m_printCopies->setObjectName(QStringLiteral("printDefaultCopies"));
     m_printCopies->setRange(1, 99);
     { QSignalBlocker b(m_printCopies); m_printCopies->setValue(qBound(1, def.copies, 99)); }
@@ -1402,7 +1473,7 @@ QWidget* SettingsDialog::buildPrintPage() {
     printGroup->addRow(QStringLiteral("默认纸张"), {}, m_printPaper);
     printGroup->addRow(QStringLiteral("默认边距"),
         QStringLiteral("毫米;开联动锁改一向即同步四向。"), marginsHost);
-    printGroup->addRow(QStringLiteral("默认份数"), {}, m_printCopies);
+    printGroup->addRow(QStringLiteral("默认份数"), {}, copiesStepper);
 
     auto* lay = makePageLayout(page);
     addGroup(lay, printGroup);

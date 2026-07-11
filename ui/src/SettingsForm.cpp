@@ -13,6 +13,8 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QScrollArea>
+#include <QSpinBox>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace janus::ui {
@@ -29,6 +31,39 @@ QColor mixColor(const QColor& base, const QColor& over, qreal t) {
 namespace {
 constexpr int kSwitchRingPad = 2;   // 焦点环预留边距(环画界内不被裁)
 constexpr int kCardRingPad   = 4;   // 主题卡选中环预留(设计 3px focus-ring)
+}
+
+// ---- 步进器(设计 .pstep) ----
+
+JanusStepper::JanusStepper(QWidget* parent) : QFrame(parent) {
+    setProperty("janusStepper", true);
+    setFrameShape(QFrame::NoFrame);
+    const int fh = fontMetrics().height();
+    auto* lay = new QHBoxLayout(this);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+    auto* minus = new QToolButton(this);
+    minus->setProperty("janusQuickBtn", true);
+    minus->setText(QStringLiteral("−"));
+    minus->setAccessibleName(QStringLiteral("减少"));
+    minus->setAutoRepeat(true);
+    minus->setFixedWidth(qRound(fh * 1.78));   // 设计 32px @ fm≈18
+    m_spin = new QSpinBox(this);
+    m_spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_spin->setAlignment(Qt::AlignCenter);
+    m_spin->setMinimumWidth(qRound(fh * 2.9)); // 设计 .v 52px
+    auto* plus = new QToolButton(this);
+    plus->setProperty("janusQuickBtn", true);
+    plus->setText(QStringLiteral("+"));
+    plus->setAccessibleName(QStringLiteral("增加"));
+    plus->setAutoRepeat(true);
+    plus->setFixedWidth(qRound(fh * 1.78));
+    connect(minus, &QToolButton::clicked, m_spin, &QSpinBox::stepDown);
+    connect(plus, &QToolButton::clicked, m_spin, &QSpinBox::stepUp);
+    lay->addWidget(minus);
+    lay->addWidget(m_spin, 1);
+    lay->addWidget(plus);
+    setFixedHeight(qRound(fh * 1.9));          // 设计 34px @ fm≈18
 }
 
 // ---- 主题选择卡(设计 .tcard) ----
