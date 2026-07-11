@@ -43,6 +43,16 @@ public:
     int  pageCountForTest() const;            // 导航/分页项数(测试可见)
     bool hasKeysPageForTest() const;          // 快捷键区是否出现
 
+    // 文件关联注册(HKCU,无需管理员):ProgId+OpenWithProgids 进「打开
+    // 方式」候选;RegisteredApplications+Capabilities 进系统「默认应用」
+    // 列表(缺后者时设置页搜不到本程序)。all 中未选的扩展名同步移除。
+    // softwareRoot 缺省为真实 HKCU\Software,测试注入隔离根。
+    static void registerFileAssociations(
+        const QStringList& selected, const QStringList& all,
+        const QString& exePath,
+        const QString& softwareRoot =
+            QStringLiteral("HKEY_CURRENT_USER\\Software"));
+
 signals:
     void thumbnailSizeChanged(int px);
     void hudDefaultChanged(bool on);

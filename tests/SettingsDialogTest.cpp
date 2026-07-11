@@ -25,6 +25,7 @@
 #include <QRadioButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QSettings>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -652,6 +653,66 @@ private slots:
         QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("assocRegister")));
         QVERIFY(dlg.findChild<QPushButton*>(
             QStringLiteral("assocOpenSystemDefaults")));
+    }
+
+    void fileAssocRegisterWritesSystemCapabilities() {
+        // Windows「默认应用」列表只枚举 RegisteredApplications+Capabilities;
+        // 只写 OpenWithProgids 时系统设置里看不到本程序(用户实报)。
+        // 注入隔离注册表根,断言注册全貌与取消勾选后的移除。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestAssoc");
+        QSettings(root, QSettings::NativeFormat).clear();   // 清上次残留
+        const QString exe = QStringLiteral("C:\\App\\JanusPic.exe");
+        const QStringList all{QStringLiteral("jpg"), QStringLiteral("png"),
+                              QStringLiteral("gif")};
+        SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpg"), QStringLiteral("png")}, all, exe, root);
+
+        QSettings sw(root, QSettings::NativeFormat);
+        // ProgId + 「打开方式」候选(原有语义保持)
+        QCOMPARE(
+            sw.value(QStringLiteral("Classes/JanusPic.Image/shell/open/command/."))
+                .toString(),
+            QStringLiteral("\"C:\\App\\JanusPic.exe\" \"%1\""));
+        QVERIFY(sw.contains(
+            QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image")));
+        QVERIFY(!sw.contains(
+            QStringLiteral("Classes/.gif/OpenWithProgids/JanusPic.Image")));
+        // 系统「默认应用」入口:能力清单 + 注册指针
+        QCOMPARE(sw.value(QStringLiteral("RegisteredApplications/JanusPic"))
+                     .toString(),
+                 QStringLiteral(
+                     "Software\\JanusPicTestAssoc\\JanusPic\\Capabilities"));
+        QCOMPARE(
+            sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationName"))
+                .toString(),
+            QStringLiteral("JanusPic"));
+        QVERIFY(!sw.value(QStringLiteral(
+                              "JanusPic/Capabilities/ApplicationDescription"))
+                     .toString().isEmpty());
+        QCOMPARE(
+            sw.value(QStringLiteral("JanusPic/Capabilities/FileAssociations/.jpg"))
+                .toString(),
+            QStringLiteral("JanusPic.Image"));
+        QVERIFY(!sw.contains(QStringLiteral(
+            "JanusPic/Capabilities/FileAssociations/.gif")));
+
+        // 取消勾选 png 后再注册 → 两处条目同步移除
+        SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpg")}, all, exe, root);
+        sw.sync();
+        QVERIFY(!sw.contains(QStringLiteral(
+            "JanusPic/Capabilities/FileAssociations/.png")));
+        QVERIFY(!sw.contains(
+            QStringLiteral("Classes/.png/OpenWithProgids/JanusPic.Image")));
+        QVERIFY(sw.contains(QStringLiteral(
+            "JanusPic/Capabilities/FileAssociations/.jpg")));
+
+        QSettings(root, QSettings::NativeFormat).clear();   // 用后清理
+#endif
     }
 
     // ---- 设计对齐片1:壳(页序/导航/底栏/自适应尺寸,JanusPic 设置.html) ----

@@ -1741,6 +1741,9 @@ target_include_directories(tSettingsDialog PRIVATE
     ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tSettingsDialog PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Test)
+if(WIN32)   # 文件关联注册 SHChangeNotify(编入源,不经 janus-ui 链接)
+    target_link_libraries(tSettingsDialog PRIVATE shell32)
+endif()
 add_test(NAME SettingsDialog COMMAND tSettingsDialog)
 set_tests_properties(SettingsDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

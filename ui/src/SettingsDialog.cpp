@@ -27,6 +27,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QLineEdit>
+#include <QOperatingSystemVersion>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
@@ -49,6 +50,10 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+
+#ifdef Q_OS_WIN
+#include <shlobj.h>   // SHChangeNotify:关联变更后通知外壳刷新
+#endif
 
 namespace janus::ui {
 
@@ -1218,6 +1223,51 @@ QWidget* SettingsDialog::buildGeneralPage() {
     return wrapSettingsPage(page);
 }
 
+void SettingsDialog::registerFileAssociations(
+    const QStringList& selected, const QStringList& all,
+    const QString& exePath, const QString& softwareRoot) {
+    QSettings sw(softwareRoot, QSettings::NativeFormat);
+    // ProgId(「打开方式」候选的落点;DefaultIcon 供文件类型选择器显示)
+    sw.setValue(QStringLiteral("Classes/JanusPic.Image/."),
+                QStringLiteral("JanusPic 图片"));
+    sw.setValue(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."),
+                QStringLiteral("\"%1\",0").arg(exePath));
+    sw.setValue(QStringLiteral("Classes/JanusPic.Image/shell/open/command/."),
+                QStringLiteral("\"%1\" \"%2\"")
+                    .arg(exePath, QStringLiteral("%1")));
+    // 能力清单:系统「默认应用」列表只枚举 RegisteredApplications 指到的
+    // Capabilities(缺这段时设置页搜不到本程序——用户实报的空列表)。
+    sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationName"),
+                QStringLiteral("JanusPic"));
+    sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationDescription"),
+                QStringLiteral("JanusPic 图片查看器"));
+    sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"),
+                QStringLiteral("\"%1\",0").arg(exePath));
+    for (const QString& ext : all) {
+        const QString openWith =
+            QStringLiteral("Classes/.%1/OpenWithProgids/JanusPic.Image").arg(ext);
+        const QString cap =
+            QStringLiteral("JanusPic/Capabilities/FileAssociations/.%1").arg(ext);
+        if (selected.contains(ext)) {
+            sw.setValue(openWith, QString());
+            sw.setValue(cap, QStringLiteral("JanusPic.Image"));
+        } else {
+            sw.remove(openWith);
+            sw.remove(cap);
+        }
+    }
+    // RegisteredApplications 的值是 HKCU 下的相对路径(去掉根键名)。
+    QString rel = softwareRoot;
+    rel.remove(0, rel.indexOf(QLatin1Char('\\')) + 1);
+    sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"),
+                rel + QStringLiteral("\\JanusPic\\Capabilities"));
+    sw.sync();
+#ifdef Q_OS_WIN
+    // 通知外壳关联已变,否则「默认应用」/资源管理器要等重启才刷新。
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+#endif
+}
+
 QWidget* SettingsDialog::buildFileAssocPage() {
     // P25 文件关联:14 格式磁贴 + 全选/全不选/仅常用 + HKCU 注册 +
     // 系统默认应用设置引导(Windows 10+ 默认应用受 UserChoice 保护,
@@ -1295,41 +1345,45 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     auto* note = new QLabel(page);
     note->setObjectName(QStringLiteral("assocNote"));
     note->setWordWrap(true);
-    connect(registerBtn, &QPushButton::clicked, page, [this, note]() {
-        // HKCU 注册 ProgId + OpenWithProgids(不触碰系统 UserChoice)。
-        QStringList picked;
-        for (QToolButton* t : m_assocTiles)
-            if (t->isChecked())
-                picked << t->objectName().mid(QStringLiteral("assoc_").size());
-        const QString exe = QDir::toNativeSeparators(
-            QCoreApplication::applicationFilePath());
-        QSettings classes(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes"),
-                          QSettings::NativeFormat);
-        classes.setValue(QStringLiteral("JanusPic.Image/."),
-                         QStringLiteral("JanusPic 图片"));
-        classes.setValue(QStringLiteral("JanusPic.Image/shell/open/command/."),
-                         QStringLiteral("\"%1\" \"%2\"").arg(exe, QStringLiteral("%1")));
+    // 勾选态→(已选, 全量)扩展名对;注册与"设为默认"共用。
+    const auto pickedAndAll = [this]() {
+        QPair<QStringList, QStringList> r;
         for (QToolButton* t : m_assocTiles) {
-            const QString ext = t->objectName().mid(QStringLiteral("assoc_").size());
-            const QString key =
-                QStringLiteral(".%1/OpenWithProgids/JanusPic.Image").arg(ext);
-            if (t->isChecked()) classes.setValue(key, QString());
-            else                classes.remove(key);
+            const QString ext =
+                t->objectName().mid(QStringLiteral("assoc_").size());
+            r.second << ext;
+            if (t->isChecked()) r.first << ext;
         }
-        classes.sync();
+        return r;
+    };
+    connect(registerBtn, &QPushButton::clicked, page, [this, note, pickedAndAll]() {
+        // HKCU 注册(不触碰系统 UserChoice):打开方式候选 + 默认应用能力清单。
+        const auto [picked, all] = pickedAndAll();
+        registerFileAssociations(picked, all,
+            QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
         note->setText(QStringLiteral(
-            "已注册 %1 个类型到「打开方式」候选。设为默认需在系统设置中确认。")
-                          .arg(picked.size()));
+            "已注册 %1 个类型到「打开方式」候选,并登记到系统「默认应用」"
+            "列表。设为默认需在系统设置中确认。").arg(picked.size()));
     });
 
     auto* defaultsBtn = new QPushButton(
         QStringLiteral("设为系统默认看图器…"), page);
     defaultsBtn->setObjectName(QStringLiteral("assocOpenSystemDefaults"));
-    connect(defaultsBtn, &QPushButton::clicked, page, []() {
-        // Windows 默认应用页(UserChoice 受保护,由用户在系统 UI 完成)。
-        QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
+    connect(defaultsBtn, &QPushButton::clicked, page, [pickedAndAll]() {
+        // 先确保能力注册(未注册时系统列表里根本没有本程序),再开
+        // 默认应用页;UserChoice 受系统保护,由用户在系统 UI 确认。
+        const auto [picked, all] = pickedAndAll();
+        registerFileAssociations(picked, all,
+            QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+        // Win11 支持深链直达本程序页(registeredAppUser=HKCU 注册名);
+        // 更早系统回退到默认应用总页。
+        const bool win11 = QOperatingSystemVersion::current()
+                           >= QOperatingSystemVersion::Windows11;
+        QDesktopServices::openUrl(QUrl(win11
+            ? QStringLiteral("ms-settings:defaultapps?registeredAppUser=JanusPic")
+            : QStringLiteral("ms-settings:defaultapps")));
     });
 
     // 片5 警示条(设计 .assoc-note):注册语义与 RAW 只读说明。
@@ -1367,7 +1421,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     registerGroup->addRow(QStringLiteral("注册所选格式"),
         QStringLiteral("写入当前用户注册表(HKCU),不改系统默认。"), registerBtn);
     registerGroup->addRow(QStringLiteral("设为系统默认看图器"),
-        QStringLiteral("Windows 默认应用受系统保护,将打开系统设置由你确认。"),
+        QStringLiteral("先登记程序信息(HKCU),再打开系统「默认应用」由你确认。"),
         defaultsBtn);
     registerGroup->addWideRow(note);
 
