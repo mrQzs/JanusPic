@@ -62,6 +62,15 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["accent-soft"]    = css(tokenColor(acc.soft, mode));
     v["accent-line"]    = css(tokenColor(acc.line, mode));
     v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
+    // 片5 警示条(设计 .assoc-note):Warning 令牌弱化底/描边(保 alpha)。
+    {
+        QColor warnSoft = tokenColor(ThemeToken::Warning, mode);
+        warnSoft.setAlphaF(0.10);
+        QColor warnLine = tokenColor(ThemeToken::Warning, mode);
+        warnLine.setAlphaF(0.28);
+        v["warning-soft"] = css(warnSoft);
+        v["warning-line"] = css(warnLine);
+    }
     // P25 字号缩放:13px 基准 × 百分比(qRound)。应用级 QSS 的 QWidget{font-size}
     // 压过 QApplication::setFont(样式表下字体不传播),缩放必须写进样式表。
     // ≤0 回落 100;宽夹取 50–300 防呆,策略窄域(85–130)由设置层夹取。
@@ -258,6 +267,39 @@ QLineEdit#settingsSearch {
     color: %text%;
 }
 QLineEdit#settingsSearch:focus { border: 1px solid %accent%; }
+/* 文件关联磁贴(设计 .fmt):raised 圆角卡,选中 accent-soft 底+强调描边。 */
+QToolButton[janusAssocTile="true"] {
+    background-color: %surface-raised%;
+    border: 1px solid %hairline%;
+    border-radius: 9px;
+    padding: 7px 10px;
+    color: %text%;
+}
+QToolButton[janusAssocTile="true"]:hover { border-color: %hairline-strong%; }
+QToolButton[janusAssocTile="true"]:checked {
+    background-color: %accent-soft%;
+    border-color: %accent-line%;
+    color: %accent%;
+}
+/* 联动锁钮(设计 .mlock):sunken 小方钮,锁定态 accent-soft。 */
+QToolButton[janusLockBtn="true"] {
+    background-color: %surface-sunken%;
+    border: 1px solid %hairline%;
+    border-radius: 6px;
+    padding: 4px;
+}
+QToolButton[janusLockBtn="true"]:hover { background-color: %surface-hover%; }
+QToolButton[janusLockBtn="true"]:checked {
+    background-color: %accent-soft%;
+    border-color: %accent-line%;
+}
+/* 警示条(设计 .assoc-note):Warning 弱化底、圆角,内部标签透明。 */
+QFrame[janusNoteWarn="true"] {
+    background-color: %warning-soft%;
+    border: 1px solid %warning-line%;
+    border-radius: 6px;
+}
+QFrame[janusNoteWarn="true"] QLabel { background: transparent; color: %text-muted%; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

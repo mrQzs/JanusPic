@@ -251,6 +251,21 @@ void SettingsDialog::retintNavIcons() {
     if (m_headIcon)
         m_headIcon->setPixmap(IconRepository::pixmap(
             QStringLiteral("settings"), accent, px));
+    // 片5 联动锁:锁定=强调色 lock,解锁=muted unlock(toggled 也走本回路)。
+    if (m_printLock) {
+        const bool on = m_printLock->isChecked();
+        m_printLock->setIconSize(QSize(px, px));
+        m_printLock->setIcon(IconRepository::icon(
+            on ? QStringLiteral("lock") : QStringLiteral("unlock"),
+            on ? accent : muted, px));
+    }
+    // 片5 警示条图标:Warning 令牌色;无主题服务回退近似琥珀。
+    if (m_assocNoteIcon) {
+        QColor warn = ts ? ts->color(janus::plugin::ThemeToken::Warning) : QColor();
+        if (!warn.isValid()) warn = QColor(191, 144, 33);
+        m_assocNoteIcon->setPixmap(IconRepository::pixmap(
+            QStringLiteral("alert"), warn, px));
+    }
 }
 
 // 片4 设置搜索:只滤当前页——SettingsGroup 自管行/行间线,页级收组与组间线。
@@ -1029,13 +1044,16 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(qMax(6, qRound(page->fontMetrics().height() * 0.44)));
     int i = 0;
+    const int fhA = page->fontMetrics().height();
     for (const QString& ext : kFormats) {
         auto* tile = new QToolButton(page);
         tile->setObjectName(QStringLiteral("assoc_") + ext);
+        tile->setProperty("janusAssocTile", true);   // 片5:设计 .fmt 卡样式
         tile->setText(ext.toUpper());
         tile->setCheckable(true);
         tile->setChecked(saved.contains(ext));
-        tile->setMinimumSize(72, 40);
+        // 片5:磁贴尺寸按字高派生(原 72×40 写死)。
+        tile->setMinimumSize(qRound(fhA * 4.0), qRound(fhA * 2.2));
         connect(tile, &QToolButton::toggled, page,
                 [this]() { refreshAssocCount(); });
         m_assocTiles.push_back(tile);
@@ -1113,6 +1131,27 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
     });
 
+    // 片5 警示条(设计 .assoc-note):注册语义与 RAW 只读说明。
+    auto* noteBanner = new QFrame(page);
+    noteBanner->setObjectName(QStringLiteral("assocNoteBanner"));
+    noteBanner->setProperty("janusNoteWarn", true);
+    noteBanner->setFrameShape(QFrame::NoFrame);
+    {
+        auto* bl = new QHBoxLayout(noteBanner);
+        bl->setContentsMargins(qRound(fhA * 0.7), qRound(fhA * 0.55),
+                               qRound(fhA * 0.7), qRound(fhA * 0.55));
+        bl->setSpacing(qRound(fhA * 0.5));
+        m_assocNoteIcon = new QLabel(noteBanner);
+        m_assocNoteIcon->setAlignment(Qt::AlignTop);
+        auto* txt = new QLabel(QStringLiteral(
+            "注册写入当前用户注册表(HKCU),无需管理员权限;设为系统默认"
+            "看图器需在 Windows「默认应用」中确认一次。RAW 仅做查看,"
+            "不修改原文件。"), noteBanner);
+        txt->setWordWrap(true);
+        bl->addWidget(m_assocNoteIcon);
+        bl->addWidget(txt, 1);
+    }
+
     // ---- 片2:行式分组(设计 文件关联 页) ----
     auto* assocGroup = new SettingsGroup(
         QStringLiteral("用 JanusPic 打开这些格式"), QStringLiteral("image"), page);
@@ -1120,6 +1159,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         "勾选的格式会注册到「打开方式」候选;设为系统默认需在系统设置中确认。"));
     assocGroup->addWideRow(opsHost);
     assocGroup->addWideRow(gridHost);
+    assocGroup->addWideRow(noteBanner);
 
     auto* registerGroup = new SettingsGroup(
         QStringLiteral("注册到系统"), QStringLiteral("check"), page);
@@ -1216,7 +1256,7 @@ QWidget* SettingsDialog::buildPrintPage() {
         auto* spin = new QSpinBox(page);
         spin->setObjectName(objName);
         spin->setRange(0, 60);
-        spin->setSuffix(QStringLiteral(" mm"));
+        // 片5:单位入行描述(设计 .mrg 裸数字+下标),不再挂 " mm" 后缀。
         { QSignalBlocker b(spin); spin->setValue(qBound(0, initial, 60)); }
         connect(spin, qOverload<int>(&QSpinBox::valueChanged), page,
                 [this, key](int v) {
@@ -1234,6 +1274,33 @@ QWidget* SettingsDialog::buildPrintPage() {
     m_printMarginRight = makeMarginSpin(QStringLiteral("printDefaultMarginRight"),
         qRound(def.marginRight), QStringLiteral("print/default/marginRight"));
 
+    // 片5 四向联动锁(设计 .mlock,默认开):锁开时改一向即同步四向;被同步
+    // 的 spin 经各自在场连接写各自的键。防重入护栏挡联动级联。
+    m_printLock = new QToolButton(page);
+    m_printLock->setObjectName(QStringLiteral("printMarginLock"));
+    m_printLock->setProperty("janusLockBtn", true);
+    m_printLock->setCheckable(true);
+    m_printLock->setChecked(true);
+    m_printLock->setToolTip(QStringLiteral("四向联动"));
+    m_printLock->setAccessibleName(QStringLiteral("边距四向联动"));
+    connect(m_printLock, &QToolButton::toggled, this,
+            [this](bool) { retintNavIcons(); });   // 换 lock/unlock 图标
+    const auto hookMarginSync = [this, page](QSpinBox* src) {
+        connect(src, qOverload<int>(&QSpinBox::valueChanged), page, [this, src](int v) {
+            if (!m_printLock || !m_printLock->isChecked()) return;
+            if (m_marginSyncGuard) return;
+            m_marginSyncGuard = true;
+            for (QSpinBox* s : {m_printMarginTop, m_printMarginBottom,
+                                m_printMarginLeft, m_printMarginRight})
+                if (s && s != src) s->setValue(v);
+            m_marginSyncGuard = false;
+        });
+    };
+    hookMarginSync(m_printMarginTop);
+    hookMarginSync(m_printMarginBottom);
+    hookMarginSync(m_printMarginLeft);
+    hookMarginSync(m_printMarginRight);
+
     // 默认份数（1–99）。
     m_printCopies = new QSpinBox(page);
     m_printCopies->setObjectName(QStringLiteral("printDefaultCopies"));
@@ -1244,18 +1311,31 @@ QWidget* SettingsDialog::buildPrintPage() {
             c->set(QStringLiteral("print/default/copies"), v);
     });
 
-    // ---- 片2:行式分组(设计 打印 页 §10) ----
+    // ---- 片2/片5:行式分组(设计 打印 页 §10,.mrg-grid 一行四向+联动锁) ----
+    const int fh2 = page->fontMetrics().height();
     auto* marginsHost = new QWidget(page);
-    auto* marginGrid = new QGridLayout(marginsHost);
-    marginGrid->setContentsMargins(0, 0, 0, 0);
-    marginGrid->addWidget(new QLabel(QStringLiteral("上"), page), 0, 0);
-    marginGrid->addWidget(m_printMarginTop, 0, 1);
-    marginGrid->addWidget(new QLabel(QStringLiteral("下"), page), 0, 2);
-    marginGrid->addWidget(m_printMarginBottom, 0, 3);
-    marginGrid->addWidget(new QLabel(QStringLiteral("左"), page), 1, 0);
-    marginGrid->addWidget(m_printMarginLeft, 1, 1);
-    marginGrid->addWidget(new QLabel(QStringLiteral("右"), page), 1, 2);
-    marginGrid->addWidget(m_printMarginRight, 1, 3);
+    auto* marginsRow = new QHBoxLayout(marginsHost);
+    marginsRow->setContentsMargins(0, 0, 0, 0);
+    marginsRow->setSpacing(qMax(6, qRound(fh2 * 0.44)));
+    const auto marginCell = [page, marginsRow, fh2](QSpinBox* spin,
+                                                    const QString& name) {
+        auto* cell = new QWidget(page);
+        auto* col = new QVBoxLayout(cell);
+        col->setContentsMargins(0, 0, 0, 0);
+        col->setSpacing(qRound(fh2 * 0.2));
+        auto* tag = new QLabel(name, cell);
+        tag->setProperty("janusRole", QStringLiteral("rowDesc"));
+        tag->setAlignment(Qt::AlignHCenter);
+        spin->setAccessibleName(QStringLiteral("边距·") + name);
+        col->addWidget(spin);
+        col->addWidget(tag);
+        marginsRow->addWidget(cell);
+    };
+    marginCell(m_printMarginTop,    QStringLiteral("上"));
+    marginCell(m_printMarginBottom, QStringLiteral("下"));
+    marginCell(m_printMarginLeft,   QStringLiteral("左"));
+    marginCell(m_printMarginRight,  QStringLiteral("右"));
+    marginsRow->addWidget(m_printLock, 0, Qt::AlignTop);
 
     auto* printGroup = new SettingsGroup(
         QStringLiteral("打印默认值"), QStringLiteral("print"), page);
@@ -1264,7 +1344,7 @@ QWidget* SettingsDialog::buildPrintPage() {
         "打印时的临时修改不回写这里。"));
     printGroup->addRow(QStringLiteral("默认纸张"), {}, m_printPaper);
     printGroup->addRow(QStringLiteral("默认边距"),
-        QStringLiteral("四向各自设置(毫米)。"), marginsHost);
+        QStringLiteral("毫米;开联动锁改一向即同步四向。"), marginsHost);
     printGroup->addRow(QStringLiteral("默认份数"), {}, m_printCopies);
 
     auto* lay = makePageLayout(page);

@@ -130,6 +130,10 @@ private:
     QSpinBox*  m_printMarginLeft   = nullptr;
     QSpinBox*  m_printMarginRight  = nullptr;
     QSpinBox*  m_printCopies       = nullptr;
+    // 片5:四向联动锁(默认开,改一向同步四向;不持久化,会话态)。
+    QToolButton* m_printLock = nullptr;
+    bool m_marginSyncGuard = false;      // 联动回写防重入
+    QLabel* m_assocNoteIcon = nullptr;   // 关联页警示条图标(主题重打)
 };
 
 }  // namespace janus::ui

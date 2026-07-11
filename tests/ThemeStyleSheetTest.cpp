@@ -167,6 +167,20 @@ private slots:
         QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 130)
                     .contains(QStringLiteral("font-size: 21px")));
     }
+    void styleSheetCarriesAssocAndLockRules() {
+        // 片5:关联磁贴(janusAssocTile 选中 accent-soft)、联动锁钮
+        // (janusLockBtn)、警示条(janusNoteWarn,Warning 弱化底保 alpha)。
+        const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("janusAssocTile=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusLockBtn=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusNoteWarn=\"true\"")));
+        QColor warnSoft = tokenColor(ThemeToken::Warning, ThemeMode::Dark);
+        warnSoft.setAlphaF(0.10);
+        const QString expected = QStringLiteral("rgba(%1, %2, %3, %4)")
+            .arg(warnSoft.red()).arg(warnSoft.green()).arg(warnSoft.blue())
+            .arg(QString::number(warnSoft.alphaF(), 'f', 3));
+        QVERIFY2(qss.contains(expected), qPrintable(expected));
+    }
     void styleSheetCarriesSettingsFormRules() {
         // 片2 行式分组:组头/行主文/行描述按 janusRole 取样式;hairline 分隔;
         // 设置页滚动区免边框透底。

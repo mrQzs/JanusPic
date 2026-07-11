@@ -84,6 +84,11 @@ private slots:
     }
 
     void printPageWritesAndRestoresDefaults() {
+        // 用例开头显式复位所写键,防跨次自污染(项目教训;联动锁用例同键)。
+        for (const char* k : {"print/default/paperIndex", "print/default/copies",
+                              "print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
         SettingsDialog dlg(m_ctx);
         auto* pp = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
         QVERIFY(pp);
@@ -949,6 +954,49 @@ private slots:
         QVERIFY(paper); QVERIFY(copies);
         QVERIFY(!paper->isVisibleTo(&dlg));
         QVERIFY(copies->isVisibleTo(&dlg));
+    }
+
+    // ---- 设计对齐片5:打印页四向联动锁 + 关联页磁贴/警示条 ----
+
+    void printMarginLockSyncsAllSides() {
+        // 用例开头显式复位所写键,防跨次自污染(本用例写四向边距不恢复)。
+        for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
+        SettingsDialog dlg(m_ctx);
+        auto* pp = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
+        QVERIFY(pp);
+        auto* lock = pp->findChild<QToolButton*>(QStringLiteral("printMarginLock"));
+        QVERIFY(lock);
+        QVERIFY(lock->isChecked());   // 设计默认联动开
+        auto* mT = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginTop"));
+        auto* mB = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginBottom"));
+        auto* mL = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginLeft"));
+        auto* mR = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginRight"));
+        QVERIFY(mT); QVERIFY(mB); QVERIFY(mL); QVERIFY(mR);
+        mT->setValue(20);   // 锁开:一向即四向,且各写各键
+        QCOMPARE(mB->value(), 20);
+        QCOMPARE(mL->value(), 20);
+        QCOMPARE(mR->value(), 20);
+        auto* cfg = m_ctx->config();
+        QCOMPARE(cfg->get(QStringLiteral("print/default/marginBottom")).toDouble(), 20.0);
+        QCOMPARE(cfg->get(QStringLiteral("print/default/marginRight")).toDouble(), 20.0);
+        lock->setChecked(false);   // 锁关:各向独立
+        mL->setValue(5);
+        QCOMPARE(mT->value(), 20);
+        QCOMPARE(mR->value(), 20);
+        QCOMPARE(cfg->get(QStringLiteral("print/default/marginLeft")).toDouble(), 5.0);
+    }
+
+    void assocTilesAndNoteBannerCarryDesignProps() {
+        SettingsDialog dlg(m_ctx);
+        const auto tiles = dlg.findChildren<QToolButton*>(
+            QRegularExpression(QStringLiteral("^assoc_")));
+        QCOMPARE(tiles.size(), 14);
+        for (auto* t : tiles) QVERIFY(t->property("janusAssocTile").toBool());
+        auto* banner = dlg.findChild<QFrame*>(QStringLiteral("assocNoteBanner"));
+        QVERIFY(banner);
+        QVERIFY(banner->property("janusNoteWarn").toBool());
     }
 
     // ---- 视觉快照导出(人工目检用,非断言) ----
