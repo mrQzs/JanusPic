@@ -773,14 +773,19 @@ QWidget* SettingsDialog::buildPerformancePage() {
     });
     {
         const bool gpuSupported = GpuProbe::supported();
+        const QString renderer = GpuProbe::rendererName();
         m_gpuCanvas->setEnabled(gpuSupported);
-        decodeGroup->addRow(QStringLiteral("GPU 加速渲染"),
-            gpuSupported
-                ? QStringLiteral("使用显卡合成画布;开启后重启软件生效。"
-                                 "检测到:%1。").arg(GpuProbe::rendererName())
-                : QStringLiteral("当前环境未能创建硬件 OpenGL 上下文,"
-                                 "不支持 GPU 加速,将使用软件渲染。"),
-            m_gpuCanvas);
+        QString gpuDesc;
+        if (gpuSupported)
+            gpuDesc = QStringLiteral("使用显卡合成画布;开启后重启软件生效。"
+                                     "检测到:%1。").arg(renderer);
+        else if (!renderer.isEmpty())   // 复核修正:软件光栅器单独说明
+            gpuDesc = QStringLiteral("仅检测到软件渲染器(%1),"
+                                     "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
+        else
+            gpuDesc = QStringLiteral("当前环境未能创建硬件 OpenGL 上下文,"
+                                     "不支持 GPU 加速,将使用软件渲染。");
+        decodeGroup->addRow(QStringLiteral("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
     }
     decodeGroup->addRow(QStringLiteral("RAW 解码方式"),
         QStringLiteral("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
