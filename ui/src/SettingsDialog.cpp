@@ -165,6 +165,8 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     headSub->setProperty("janusRole", QStringLiteral("dialogTitleSub"));
     m_search = new QLineEdit(head);
     m_search->setObjectName(QStringLiteral("settingsSearch"));
+    // 复核修正(中3):placeholder 只进无障碍描述,Name 须显式给。
+    m_search->setAccessibleName(QStringLiteral("搜索设置项"));
     m_search->setPlaceholderText(QStringLiteral("搜索设置项…  Ctrl+K"));
     m_search->setClearButtonEnabled(true);
     m_search->setFixedWidth(qMax(180, qRound(fh * 13.3)));   // 设计 240px
@@ -532,6 +534,9 @@ QWidget* SettingsDialog::buildPerformancePage() {
     m_memMaxMp->setSuffix(QStringLiteral(" MP"));
 
     // 片2:自定义配额簇(预设说明并入行描述,弃 #888 写死色)。
+    // 复核修正(二轮中2):同行两个 spin 各给可区分的无障碍名。
+    m_memBudget->setAccessibleName(QStringLiteral("缓存预算(MB)"));
+    m_memMaxMp->setAccessibleName(QStringLiteral("单图上限(MP)"));
     auto* customCtrl = controlBox(page,
         {new QLabel(QStringLiteral("缓存"), page), m_memBudget,
          new QLabel(QStringLiteral("单图上限"), page), m_memMaxMp});

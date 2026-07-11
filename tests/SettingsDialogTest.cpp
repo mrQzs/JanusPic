@@ -826,9 +826,55 @@ private slots:
         QVERIFY2(hit, "开态轨道应含强调色像素");
         sw.setChecked(false);
         QVERIFY(sw.grab().toImage() != on);
-        // 尺寸按字高派生(设计 40×23 @ fm≈18)。
+        // 尺寸按字高派生(设计 40×23 @ fm≈18)+ 预留焦点环 2px 边距
+        // (复核修正:环曾画在部件界外被裁)。
         const int fh = sw.fontMetrics().height();
-        QCOMPARE(sw.sizeHint().height(), qMax(18, qRound(fh * 1.28)));
+        QCOMPARE(sw.sizeHint().height(), qMax(18, qRound(fh * 1.28)) + 4);
+    }
+
+    // ---- 片3/4 Codex 复核修正 ----
+
+    void switchTogglesOnTrackClick() {
+        // 复核修正(高1):QCheckBox 命中区默认只有原生指示器矩形,自绘
+        // 轨道大半不可点(ON 态滑钮在右端曾点不动)——hitButton 须覆全件。
+        janus::ui::JanusSwitch sw;
+        sw.resize(sw.sizeHint());
+        sw.setChecked(true);
+        QTest::mouseClick(&sw, Qt::LeftButton, {},
+                          QPoint(sw.width() - 4, sw.height() / 2));   // 右端滑钮处
+        QVERIFY(!sw.isChecked());
+        QTest::mouseClick(&sw, Qt::LeftButton, {},
+                          QPoint(sw.width() - 4, sw.height() / 2));
+        QVERIFY(sw.isChecked());
+    }
+
+    void segmentsExposeRadioSemantics() {
+        // 复核修正(中1):分段按钮须 autoExclusive——否则读屏把每段当
+        // 独立复选框而非互斥单选组。
+        SettingsDialog dlg(m_ctx);
+        auto* seg = dlg.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("wheelBehaviorSeg"));
+        QVERIFY(seg);
+        const auto buttons = seg->findChildren<QPushButton*>();
+        QCOMPARE(buttons.size(), 2);
+        for (auto* b : buttons) QVERIFY(b->autoExclusive());
+    }
+
+    void focusableDescendantsCarryAccessibleNames() {
+        // 复核修正(中2):包装容器上的无障碍名到不了真正持焦的子控件。
+        SettingsDialog dlg(m_ctx);
+        auto* fontScale = dlg.findChild<QSlider*>(QStringLiteral("fontScale"));
+        QVERIFY(fontScale);
+        QCOMPARE(fontScale->accessibleName(), QStringLiteral("界面字号缩放"));
+        auto* budget = dlg.findChild<QSpinBox*>(QStringLiteral("memBudget"));
+        auto* maxMp  = dlg.findChild<QSpinBox*>(QStringLiteral("memMaxMp"));
+        QVERIFY(budget); QVERIFY(maxMp);
+        QVERIFY(!budget->accessibleName().isEmpty());
+        QVERIFY(!maxMp->accessibleName().isEmpty());
+        QVERIFY(budget->accessibleName() != maxMp->accessibleName());   // 可区分
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        QVERIFY(search);
+        QVERIFY(!search->accessibleName().isEmpty());   // 中3:搜索框具名
     }
 
     void printPageGroupedByDesign() {

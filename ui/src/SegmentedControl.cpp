@@ -35,6 +35,9 @@ void SegmentedControl::setSegments(const QStringList& labels) {
     for (int i = 0; i < n; ++i) {
         auto* b = new QPushButton(labels.at(i), this);
         b->setCheckable(true);
+        // Codex 复核修正(中1):autoExclusive 让读屏拿到互斥单选组语义
+        // (QButtonGroup 已保运行时互斥,此处只为无障碍角色)。
+        b->setAutoExclusive(true);
         b->setCursor(Qt::PointingHandCursor);
         b->setProperty("janusSegment", true);       // 供全局主题 QSS 取强调色
         b->setProperty("janusSegmentPos",            // 首/中/尾/独段,供圆角样式

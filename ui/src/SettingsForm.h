@@ -21,6 +21,9 @@ public:
     QSize minimumSizeHint() const override;
 
 protected:
+    // Codex 复核修正(高1):QCheckBox 默认命中区只有原生指示器矩形,
+    // 自绘轨道大半不可点——全件命中。
+    bool hitButton(const QPoint& pos) const override;
     void paintEvent(QPaintEvent* e) override;
 };
 

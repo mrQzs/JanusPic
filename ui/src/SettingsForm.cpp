@@ -23,6 +23,10 @@ QColor mixColor(const QColor& base, const QColor& over, qreal t) {
 }
 }  // namespace
 
+namespace {
+constexpr int kSwitchRingPad = 2;   // 焦点环预留边距(环画界内不被裁)
+}
+
 JanusSwitch::JanusSwitch(QWidget* parent) : QCheckBox(parent) {
     setCursor(Qt::PointingHandCursor);
 }
@@ -30,10 +34,16 @@ JanusSwitch::JanusSwitch(QWidget* parent) : QCheckBox(parent) {
 QSize JanusSwitch::sizeHint() const {
     const int fh = fontMetrics().height();
     const int h = qMax(18, qRound(fh * 1.28));          // 设计 23px @ fm≈18
-    return QSize(qRound(h * 40.0 / 23.0), h);           // 设计 40×23 比例
+    // 设计 40×23 比例 + 四周焦点环边距(复核修正:环曾画界外被裁)。
+    return QSize(qRound(h * 40.0 / 23.0) + kSwitchRingPad * 2,
+                 h + kSwitchRingPad * 2);
 }
 
 QSize JanusSwitch::minimumSizeHint() const { return sizeHint(); }
+
+bool JanusSwitch::hitButton(const QPoint& pos) const {
+    return rect().contains(pos);
+}
 
 void JanusSwitch::paintEvent(QPaintEvent*) {
     QPainter p(this);
@@ -41,8 +51,10 @@ void JanusSwitch::paintEvent(QPaintEvent*) {
     if (!isEnabled()) p.setOpacity(0.45);
 
     const QSize s = sizeHint();
-    const QRectF track(0, (height() - s.height()) / 2.0,
-                       s.width(), s.height());
+    const qreal trackW = s.width() - kSwitchRingPad * 2;
+    const qreal trackH = s.height() - kSwitchRingPad * 2;
+    const QRectF track((width() - trackW) / 2.0, (height() - trackH) / 2.0,
+                       trackW, trackH);
     const qreal radius = track.height() / 2.0;
     const QPalette& pal = palette();
     const bool on = isChecked();
@@ -62,14 +74,15 @@ void JanusSwitch::paintEvent(QPaintEvent*) {
     p.setBrush(trackColor);
     p.drawRoundedRect(track, radius, radius);
 
-    // 键盘焦点环(强调色细描,无障碍可视)。
+    // 键盘焦点环(强调色细描,无障碍可视):画在预留边距内不被裁
+    // (外扩 0.5 + 半笔宽 1 = 1.5 ≤ kSwitchRingPad)。
     if (hasFocus()) {
         QColor ring = pal.color(QPalette::Highlight);
         ring.setAlphaF(0.55);
         p.setPen(QPen(ring, 2));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(track.adjusted(-1.5, -1.5, 1.5, 1.5),
-                          radius + 1.5, radius + 1.5);
+        p.drawRoundedRect(track.adjusted(-0.5, -0.5, 0.5, 0.5),
+                          radius + 0.5, radius + 0.5);
     }
 
     // 滑钮:开=纯白贴右;关=raised 面贴左(设计 knob 17px,内缩 2px)。
@@ -139,10 +152,21 @@ QWidget* SettingsGroup::addRow(const QString& title, const QString& desc,
     lay->addLayout(labels, 1);
     if (control) {
         lay->addWidget(control, 0, Qt::AlignVCenter);
-        // Codex 复核修正(中1):无文本控件(裸开关等)以行主文作无障碍名,
-        // 并建 buddy 关系——读屏否则拿不到任何名字。已有名(复合控件内
-        // 自带文本)不覆盖。
-        lt->setBuddy(control);
+        // Codex 复核修正(中1/二轮中2):无障碍名要落在真正持焦的控件上——
+        // 控件本体持焦则命其名;为包装容器时命其内持焦且未具名、自身无文本
+        // 的子控件(读屏到达的是子件不是容器);buddy 指向首个持焦件。
+        QVector<QWidget*> targets;
+        if (control->focusPolicy() & Qt::TabFocus) targets.push_back(control);
+        else
+            for (auto* w : control->findChildren<QWidget*>())
+                if (w->focusPolicy() & Qt::TabFocus) targets.push_back(w);
+        QWidget* firstFocusable = targets.isEmpty() ? nullptr : targets.first();
+        for (QWidget* t : targets) {
+            const auto* btn = qobject_cast<QAbstractButton*>(t);
+            if (t->accessibleName().isEmpty() && !(btn && !btn->text().isEmpty()))
+                t->setAccessibleName(title);
+        }
+        lt->setBuddy(firstFocusable ? firstFocusable : control);
         if (control->accessibleName().isEmpty())
             control->setAccessibleName(title);
     }
