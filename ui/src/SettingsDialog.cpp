@@ -3,6 +3,8 @@
 #include "PrintOptionsStore.h"   // F06 片2：打印默认值读写（print/default/*）
 #include "UpdateChecker.h"
 
+#include "janus/ui/IconRepository.h"
+
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -17,8 +19,11 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
+#include <QFrame>
 #include <QGridLayout>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QSettings>
 #include <QStyleHints>
 #include <QToolButton>
@@ -55,43 +60,111 @@ PresetVals valuesFor(const QString& preset) {
 SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
     setWindowTitle(QStringLiteral("设置"));
-    resize(720, 520);
+    // 设计对齐片1(JanusPic 设置.html):初始尺寸按字高派生(设计 940×680
+    // @13px 基准字,fm≈18)并夹取屏幕可用区(设计 min(940px,100vw-150px) ×
+    // min(680px,100vh-48px) 语义),不写死像素(1080p/4K 自适应)。
+    const int fh = fontMetrics().height();
+    const QScreen* scr = parent ? parent->screen() : nullptr;
+    if (!scr) scr = QGuiApplication::primaryScreen();
+    const QSize avail = scr ? scr->availableGeometry().size()
+                            : QSize(fh * 71, fh * 44);
+    resize(qMax(fh * 30, qMin(qRound(fh * 52.2), avail.width()  - qRound(fh * 8.3))),
+           qMax(fh * 22, qMin(qRound(fh * 37.8), avail.height() - qRound(fh * 2.7))));
 
-    m_nav   = new QListWidget(this);
-    m_nav->setFixedWidth(160);
+    // 左导航纵栏(设计 .pf-nav 212px @ fm≈18):宽按字高派生,选中/悬停
+    // 视觉走全局 QSS 的 janusNavRail 属性段;边框交 QSS(右缘 hairline)。
+    m_nav = new QListWidget(this);
+    m_nav->setObjectName(QStringLiteral("settingsNav"));
+    m_nav->setProperty("janusNavRail", true);
+    m_nav->setFixedWidth(qMax(160, qRound(fh * 11.8)));
+    const int iconPx = qMax(14, fh);
+    m_nav->setIconSize(QSize(iconPx, iconPx));
+    m_nav->setFrameShape(QFrame::NoFrame);
+    m_nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_stack = new QStackedWidget(this);
     connect(m_nav, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
+    // 选中行图标换强调色(icons.js currentColor 语义)。
+    connect(m_nav, &QListWidget::currentRowChanged, this,
+            [this](int) { retintNavIcons(); });
 
-    addPage(QStringLiteral("外观与主题"), buildAppearancePage());
-    addPage(QStringLiteral("性能与缓存"), buildPerformancePage());
-    addPage(QStringLiteral("常规"), buildGeneralPage());
-    addPage(QStringLiteral("文件关联"), buildFileAssocPage());
-    addPage(QStringLiteral("打印"), buildPrintPage());
-    if (QWidget* keys = buildKeysPage()) { m_hasKeysPage = true; addPage(QStringLiteral("快捷键"), keys); }
+    // 页序对齐设计导航:常规/外观与主题/文件关联/性能与缓存/[快捷键]/打印。
+    addPage(QStringLiteral("常规"), QStringLiteral("settings"), buildGeneralPage());
+    addPage(QStringLiteral("外观与主题"), QStringLiteral("sun"), buildAppearancePage());
+    addPage(QStringLiteral("文件关联"), QStringLiteral("image"), buildFileAssocPage());
+    addPage(QStringLiteral("性能与缓存"), QStringLiteral("histogram"), buildPerformancePage());
+    if (QWidget* keys = buildKeysPage()) {
+        m_hasKeysPage = true;
+        addPage(QStringLiteral("快捷键"), QStringLiteral("type"), keys);
+    }
+    addPage(QStringLiteral("打印"), QStringLiteral("print"), buildPrintPage());
     if (m_nav->count() > 0) m_nav->setCurrentRow(0);
+    retintNavIcons();
 
     auto* body = new QHBoxLayout;
+    body->setContentsMargins(0, 0, 0, 0);
+    body->setSpacing(0);
     body->addWidget(m_nav);
     body->addWidget(m_stack, 1);
 
-    auto* restore = new QPushButton(QStringLiteral("恢复默认"), this);
+    // 底栏(设计 .pf-foot):恢复默认幽灵钮居左,「关闭」主按钮居右。设置
+    // 即时生效,无可回滚事务——设计稿的「取消/确定」在此语义下合并为关闭。
+    auto* foot = new QFrame(this);
+    foot->setObjectName(QStringLiteral("settingsFoot"));
+    foot->setFrameShape(QFrame::NoFrame);
+    auto* footLay = new QHBoxLayout(foot);
+    footLay->setContentsMargins(qRound(fh * 1.0), qRound(fh * 0.65),
+                                qRound(fh * 1.0), qRound(fh * 0.65));
+    footLay->setSpacing(qRound(fh * 0.55));
+    auto* restore = new QPushButton(QStringLiteral("恢复默认"), foot);
     restore->setObjectName(QStringLiteral("btnRestoreDefaults"));
+    restore->setProperty("janusGhostBtn", true);
+    restore->setAutoDefault(false);   // Enter 恒落在主按钮,不误触重置
     connect(restore, &QPushButton::clicked, this, &SettingsDialog::restoreDefaults);
-    auto* closeBtn = new QPushButton(QStringLiteral("关闭"), this);
+    auto* closeBtn = new QPushButton(QStringLiteral("关闭"), foot);
+    closeBtn->setObjectName(QStringLiteral("settingsCloseBtn"));
+    closeBtn->setDefault(true);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
-    auto* foot = new QHBoxLayout;
-    foot->addWidget(restore);
-    foot->addStretch(1);
-    foot->addWidget(closeBtn);
+    footLay->addWidget(restore);
+    footLay->addStretch(1);
+    footLay->addWidget(closeBtn);
 
     auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
     root->addLayout(body, 1);
-    root->addLayout(foot);
+    root->addWidget(foot);
 }
 
-void SettingsDialog::addPage(const QString& title, QWidget* page) {
+void SettingsDialog::addPage(const QString& title, const QString& iconId,
+                             QWidget* page) {
+    m_navIconIds.push_back(iconId);
     m_nav->addItem(title);
     m_stack->addWidget(page);
+}
+
+// 导航图标按当前主题重着色:选中行强调色,其余 muted(icons.js currentColor
+// 语义)。图标是烙色位图非 QSS,对话框开着切明暗/字号时必须重打;无主题服务
+// (测试桩)回退调色板前景。
+void SettingsDialog::retintNavIcons() {
+    if (!m_nav) return;
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    QColor muted  = ts ? ts->color(janus::plugin::ThemeToken::TextMuted)  : QColor();
+    QColor accent = ts ? ts->color(janus::plugin::ThemeToken::AccentCyan) : QColor();
+    if (!muted.isValid())  muted  = palette().color(QPalette::WindowText);
+    if (!accent.isValid()) accent = palette().color(QPalette::Highlight);
+    const int px = qMax(14, fontMetrics().height());
+    for (int i = 0; i < m_nav->count() && i < m_navIconIds.size(); ++i)
+        m_nav->item(i)->setIcon(IconRepository::icon(
+            m_navIconIds.at(i), i == m_nav->currentRow() ? accent : muted, px));
+}
+
+void SettingsDialog::changeEvent(QEvent* e) {
+    QDialog::changeEvent(e);
+    if (e->type() == QEvent::PaletteChange
+        || e->type() == QEvent::ApplicationPaletteChange
+        || e->type() == QEvent::FontChange)
+        retintNavIcons();
 }
 
 QWidget* SettingsDialog::buildAppearancePage() {

@@ -59,6 +59,7 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["accent"]         = css(accentBase);
     v["accent-hover"]   = css(tokenColor(acc.hover, mode));
     v["accent-press"]   = css(tokenColor(acc.press, mode));
+    v["accent-soft"]    = css(tokenColor(acc.soft, mode));
     v["accent-line"]    = css(tokenColor(acc.line, mode));
     v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
     // P25 字号缩放:13px 基准 × 百分比(qRound)。应用级 QSS 的 QWidget{font-size}
@@ -201,6 +202,31 @@ QFrame#sbSep { background-color: %hairline%; border: none; margin: 5px 0; }
 QToolButton[janusWinBtn="true"] { background: transparent; border: none; border-radius: 0; }
 QToolButton[janusWinBtn="true"]:hover { background: rgba(0, 0, 0, 0.10); }
 QToolButton[janusWinClose="true"]:hover { background: %danger%; }
+/* 导航纵栏(设置窗等浮层对话框,设计 .pf-nav):sunken 底、右缘 hairline;
+   条目圆角胶囊;:hover 在前 :selected 在后——同特异度下后者胜出,选中行
+   悬停仍保 accent-soft。 */
+QListWidget[janusNavRail="true"] {
+    background-color: %surface-sunken%;
+    border: none;
+    border-right: 1px solid %hairline%;
+    padding: 8px 6px;
+    outline: none;
+}
+QListWidget[janusNavRail="true"]::item {
+    color: %text-muted%;
+    background: transparent;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 1px 2px;
+}
+QListWidget[janusNavRail="true"]::item:hover { background-color: %surface-hover%; color: %text%; }
+QListWidget[janusNavRail="true"]::item:selected { background-color: %accent-soft%; color: %accent%; }
+/* 幽灵按钮(设计 .btn.ghost):透明无边,悬停浮起。 */
+QPushButton[janusGhostBtn="true"] { background: transparent; border: none; color: %text-muted%; }
+QPushButton[janusGhostBtn="true"]:hover { background-color: %surface-hover%; color: %text%; }
+QPushButton[janusGhostBtn="true"]:pressed { background-color: %surface-active%; }
+/* 设置窗底栏(设计 .pf-foot):上缘 hairline 分界(QFrame 才吃 QSS 盒模型)。 */
+#settingsFoot { border-top: 1px solid %hairline%; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

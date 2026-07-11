@@ -2,6 +2,7 @@
 
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 class QButtonGroup;
@@ -50,8 +51,13 @@ signals:
     void upscaleSmallChanged(bool on);   // P13c:小图放大适应窗口
     void perImageViewChanged(bool on);   // P13d:记住每张图视图状态
 
+protected:
+    void changeEvent(QEvent* e) override;   // 主题切换重打导航图标(位图非 QSS)
+
 private:
-    void addPage(const QString& title, QWidget* page);  // 注册一页到 nav+stack
+    // 注册一页到 nav+stack;iconId 取 IconRepository(icons.js 同源)。
+    void addPage(const QString& title, const QString& iconId, QWidget* page);
+    void retintNavIcons();   // 按当前主题重着色导航图标(选中行强调色)
     QWidget* buildAppearancePage();
     QWidget* buildPerformancePage();
     QWidget* buildGeneralPage();
@@ -65,6 +71,7 @@ private:
     janus::core::ICoreContext* m_ctx = nullptr;
     QListWidget*    m_nav   = nullptr;
     QStackedWidget* m_stack = nullptr;
+    QStringList m_navIconIds;   // 与导航行同序,主题变化时重渲
     bool m_hasKeysPage = false;
 
     // 外观与主题页(供 Task 5 restoreDefaults / setViewerState 注入复用)

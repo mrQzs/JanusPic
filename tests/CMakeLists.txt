@@ -1727,11 +1727,15 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.h
     ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.cpp   # F06 片2：loadPrintOptions
     ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp      # 设计对齐片1：导航图标
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tSettingsDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tSettingsDialog PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tSettingsDialog PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Network Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Test)
 add_test(NAME SettingsDialog COMMAND tSettingsDialog)
 set_tests_properties(SettingsDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

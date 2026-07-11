@@ -146,6 +146,24 @@ private slots:
         QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 10000)
                     .contains(QStringLiteral("font-size: 39px")));   // 300% 上限
     }
+    void styleSheetCarriesNavRailAndGhostRules() {
+        // 设计对齐片1(设置窗):导航纵栏(janusNavRail)选中态 accent-soft
+        // 底+强调色字;幽灵按钮(janusGhostBtn)透明底;底栏上缘 hairline。
+        const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("janusNavRail=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusGhostBtn=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("#settingsFoot")));
+        // accent-soft 令牌重新被消费且保 alpha(css() 的 rgba 分支)。
+        const QColor soft = tokenColor(ThemeToken::AccentCyanSoft, ThemeMode::Dark);
+        if (soft.alpha() < 255) {
+            const QString expected = QStringLiteral("rgba(%1, %2, %3, %4)")
+                .arg(soft.red()).arg(soft.green()).arg(soft.blue())
+                .arg(QString::number(soft.alphaF(), 'f', 3));
+            QVERIFY2(qss.contains(expected), qPrintable(expected));
+        } else {
+            QVERIFY(qss.contains(soft.name()));
+        }
+    }
     void darkSoftAccentRendersAsRgba() {
         // 半透明令牌必须走 css() 的 rgba 分支(而非 #rrggbb 丢 alpha)。
         // 原以 %accent-soft% 覆盖;渐变顶栏后 QSS 不再消费该令牌,改用同样

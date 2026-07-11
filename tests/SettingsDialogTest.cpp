@@ -12,8 +12,13 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
+#include <QFrame>
+#include <QGuiApplication>
+#include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
+#include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QSlider>
@@ -602,6 +607,75 @@ private slots:
         QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("assocRegister")));
         QVERIFY(dlg.findChild<QPushButton*>(
             QStringLiteral("assocOpenSystemDefaults")));
+    }
+
+    // ---- 设计对齐片1:壳(页序/导航/底栏/自适应尺寸,JanusPic 设置.html) ----
+
+    void pageOrderMatchesDesignWithoutKeys() {
+        SettingsDialog dlg(m_ctx);
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        QVERIFY(nav);
+        QVERIFY(nav->property("janusNavRail").toBool());   // 走导航纵栏 QSS
+        QStringList titles;
+        for (int i = 0; i < nav->count(); ++i) titles << nav->item(i)->text();
+        const QStringList expect{
+            QStringLiteral("常规"), QStringLiteral("外观与主题"),
+            QStringLiteral("文件关联"), QStringLiteral("性能与缓存"),
+            QStringLiteral("打印")};
+        QCOMPARE(titles, expect);
+        QVERIFY(!nav->item(0)->icon().isNull());   // 条目带 icons.js 同源图标
+        // 栈页与导航同序:常规页在 0、打印页在末。
+        auto* stack = dlg.findChild<QStackedWidget*>();
+        QVERIFY(stack);
+        QCOMPARE(stack->widget(0)->objectName(), QStringLiteral("generalPage"));
+        QCOMPARE(stack->widget(stack->count() - 1)->objectName(),
+                 QStringLiteral("printPage"));
+    }
+
+    void pageOrderPutsKeysBeforePrint() {
+        janus::plugin::Command c;
+        c.id = QStringLiteral("com.janus.keybindings.manager");
+        c.title = QStringLiteral("快捷键管理器");
+        c.trigger = [] {};
+        m_ctx->commands()->registerCommand(c);
+        SettingsDialog dlg(m_ctx);
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        QVERIFY(nav);
+        QCOMPARE(nav->count(), 6);
+        QCOMPARE(nav->item(4)->text(), QStringLiteral("快捷键"));
+        QCOMPARE(nav->item(5)->text(), QStringLiteral("打印"));
+    }
+
+    void footerChromeMatchesDesign() {
+        SettingsDialog dlg(m_ctx);
+        QVERIFY(dlg.findChild<QFrame*>(QStringLiteral("settingsFoot")));
+        auto* restore =
+            dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"));
+        QVERIFY(restore);
+        QVERIFY(restore->property("janusGhostBtn").toBool());   // 幽灵形态
+        auto* close =
+            dlg.findChild<QPushButton*>(QStringLiteral("settingsCloseBtn"));
+        QVERIFY(close);
+        QVERIFY(close->isDefault());   // 即时生效模型:单一主按钮「关闭」
+        QSignalSpy accepted(&dlg, &QDialog::accepted);
+        close->click();
+        QCOMPARE(accepted.count(), 1);
+    }
+
+    void windowAndNavSizesDeriveFromFont() {
+        SettingsDialog dlg(m_ctx);
+        const int fh = dlg.fontMetrics().height();
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        QVERIFY(nav);
+        // 导航宽由字高派生(设计 212px @ fm≈18),极小字号有下限。
+        QCOMPARE(nav->minimumWidth(), qMax(160, qRound(fh * 11.8)));
+        // 窗口初始尺寸不超屏幕可用区(设计 min(940,100vw-150) 语义)且明显
+        // 宽于旧 720 写死值的字高比例下限。
+        if (auto* scr = QGuiApplication::primaryScreen()) {
+            QVERIFY(dlg.width() <= scr->availableGeometry().width());
+            QVERIFY(dlg.height() <= scr->availableGeometry().height());
+        }
+        QVERIFY(dlg.width() >= fh * 30);
     }
 };
 
