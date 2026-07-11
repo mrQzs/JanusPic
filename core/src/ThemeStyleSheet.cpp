@@ -186,6 +186,7 @@ QPushButton[janusSegment="true"]:hover { background: %surface-hover%; color: %te
 QPushButton[janusSegment="true"]:checked {
     background: %accent%; color: %text-on-accent%; border-color: %accent%;
 }
+QPushButton[janusSegment="true"]:disabled { color: %text-faint%; background: transparent; }
 QPushButton[janusSegmentPos="first"] { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
 QPushButton[janusSegmentPos="last"]  { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 QPushButton[janusSegmentPos="mid"]   { border-left: none; border-right: none; }

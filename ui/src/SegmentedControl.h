@@ -20,6 +20,9 @@ public:
     int  count()        const;
     int  currentIndex() const;
     void setCurrentIndex(int index);               // 越界忽略;变化时发 currentIndexChanged
+    // 段级禁用(设置窗片3b:如无 libexif 时「保留拍摄参数」段不可点)。
+    void setSegmentEnabled(int index, bool enabled);
+    bool isSegmentEnabled(int index) const;        // 越界返回 false
 
 signals:
     void currentIndexChanged(int index);

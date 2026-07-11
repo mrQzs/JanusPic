@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 #include "SettingsForm.h"        // 设计对齐片3a:JanusSwitch 开关形态
+#include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件
 #include "PrintOptionsStore.h"   // F06 片2：设置页默认值往返校验
 
 #include "janus/core/CoreContext.h"
@@ -138,16 +139,15 @@ private slots:
         SettingsDialog dlg(m_ctx);
         auto* gp = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
         QVERIFY(gp);
-        auto* keep = gp->findChild<QRadioButton*>(QStringLiteral("safeKeep"));
-        QVERIFY(keep);
-        if (keep->isEnabled()) {   // 无 libexif 构建会禁用,跳过
-            keep->click();
+        auto* seg = gp->findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("safeSaveSeg"));
+        QVERIFY(seg);
+        if (seg->isSegmentEnabled(1)) {   // 无 libexif 构建禁段,跳过
+            seg->setCurrentIndex(1);
             QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(),
                      QStringLiteral("keepShooting"));
         }
-        auto* all = gp->findChild<QRadioButton*>(QStringLiteral("safeAll"));
-        QVERIFY(all);
-        all->click();
+        seg->setCurrentIndex(0);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(),
                  QStringLiteral("all"));
     }
@@ -212,14 +212,14 @@ private slots:
         threads->setValue(6);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/decodeThreads")).toInt(), 6);
 
-        auto* rawFull = perf->findChild<QRadioButton*>(QStringLiteral("rawFullDecode"));
-        auto* rawPrev = perf->findChild<QRadioButton*>(QStringLiteral("rawPreview"));
-        QVERIFY(rawFull); QVERIFY(rawPrev);
-        QVERIFY(rawPrev->isChecked());   // 默认嵌入预览
-        rawFull->click();
+        auto* rawSeg = perf->findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("rawDecodeSeg"));
+        QVERIFY(rawSeg);
+        QCOMPARE(rawSeg->currentIndex(), 0);   // 默认嵌入预览
+        rawSeg->setCurrentIndex(1);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/rawFullDecode"),
                                       false).toBool(), true);
-        rawPrev->click();
+        rawSeg->setCurrentIndex(0);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/rawFullDecode"),
                                       false).toBool(), false);
     }
@@ -230,14 +230,14 @@ private slots:
         SettingsDialog dlg(m_ctx);
         auto* gp = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
         QVERIFY(gp);
-        auto* permanent = gp->findChild<QRadioButton*>(QStringLiteral("deletePermanent"));
-        auto* trash = gp->findChild<QRadioButton*>(QStringLiteral("deleteTrash"));
-        QVERIFY(permanent); QVERIFY(trash);
-        QVERIFY(trash->isChecked());   // 默认回收站
-        permanent->click();
+        auto* delSeg = gp->findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("deleteModeSeg"));
+        QVERIFY(delSeg);
+        QCOMPARE(delSeg->currentIndex(), 0);   // 默认回收站
+        delSeg->setCurrentIndex(1);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/deleteMode")).toString(),
                  QStringLiteral("permanent"));
-        trash->click();
+        delSeg->setCurrentIndex(0);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/deleteMode")).toString(),
                  QStringLiteral("trash"));
 
@@ -323,9 +323,11 @@ private slots:
         SettingsDialog dlg(m_ctx);
         QSignalSpy wheelSpy(&dlg, &SettingsDialog::wheelNavigatesChanged);
         QSignalSpy wrapSpy(&dlg, &SettingsDialog::wrapAroundChanged);
-        auto* zoom = dlg.findChild<QRadioButton*>(QStringLiteral("wheelZoom"));
-        QVERIFY(zoom);
-        zoom->setChecked(true);
+        auto* wheelSeg = dlg.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("wheelBehaviorSeg"));
+        QVERIFY(wheelSeg);
+        QCOMPARE(wheelSeg->currentIndex(), 0);   // 预置 wheelNavigates=true
+        wheelSeg->setCurrentIndex(1);            // 切到「缩放」
         QCOMPARE(m_cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool(),
                  false);
         QCOMPARE(wheelSpy.count(), 1);
@@ -588,8 +590,20 @@ private slots:
         // UI 同步抽查(config 与控件一致,防"看着没恢复"错觉)
         QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockZoom"))->isChecked());
         QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockPan"))->isEnabled());
-        QVERIFY(dlg.findChild<QRadioButton*>(QStringLiteral("wheelZoom"))->isChecked());
+        QCOMPARE(dlg.findChild<janus::ui::SegmentedControl*>(
+                     QStringLiteral("wheelBehaviorSeg"))->currentIndex(), 1);   // 缩放
         QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"))->value(), 5);
+    }
+
+    void binaryChoicesUseSegmentedControls() {
+        // 片3b:四处二元选项走分段控件(设计 .sseg)。
+        SettingsDialog dlg(m_ctx);
+        for (const char* n : {"wheelBehaviorSeg", "deleteModeSeg",
+                              "rawDecodeSeg", "safeSaveSeg"}) {
+            auto* seg = dlg.findChild<janus::ui::SegmentedControl*>(QLatin1String(n));
+            QVERIFY2(seg, n);
+            QCOMPARE(seg->count(), 2);
+        }
     }
 
     void fileAssocTilesAndBulkOps() {

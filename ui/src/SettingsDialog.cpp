@@ -1,6 +1,7 @@
 #include "SettingsDialog.h"
 
 #include "PrintOptionsStore.h"   // F06 片2：打印默认值读写（print/default/*）
+#include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件(.sseg)
 #include "SettingsForm.h"        // 设计对齐片2:行式分组(.sgroup/.srow)
 #include "UpdateChecker.h"
 
@@ -494,25 +495,20 @@ QWidget* SettingsDialog::buildPerformancePage() {
     });
 
     // ---- A6 RAW 打开方式(重启生效;看图路径默认嵌入预览秒开) ----
-    m_rawPreview = new QRadioButton(QStringLiteral("嵌入预览（推荐）"), page);
-    m_rawPreview->setObjectName(QStringLiteral("rawPreview"));
-    m_rawFull = new QRadioButton(QStringLiteral("完整解码"), page);
-    m_rawFull->setObjectName(QStringLiteral("rawFullDecode"));
-    auto* rawGroup = new QButtonGroup(page);
-    rawGroup->addButton(m_rawPreview);
-    rawGroup->addButton(m_rawFull);
+    // 片3b:分段控件(0=嵌入预览 1=完整解码)。
+    m_rawSeg = new SegmentedControl(page);
+    m_rawSeg->setObjectName(QStringLiteral("rawDecodeSeg"));
+    m_rawSeg->setSegments({QStringLiteral("嵌入预览"), QStringLiteral("完整解码")});
     {
-        QSignalBlocker bp(m_rawPreview);
-        QSignalBlocker bf(m_rawFull);
+        QSignalBlocker b(m_rawSeg);
         auto* c = m_ctx ? m_ctx->config() : nullptr;
         const bool full = c
             && c->get(QStringLiteral("perf/rawFullDecode"), false).toBool();
-        m_rawFull->setChecked(full);
-        m_rawPreview->setChecked(!full);
+        m_rawSeg->setCurrentIndex(full ? 1 : 0);
     }
-    connect(m_rawFull, &QRadioButton::toggled, page, [this](bool on) {
+    connect(m_rawSeg, &SegmentedControl::currentIndexChanged, page, [this](int i) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("perf/rawFullDecode"), on);
+            c->set(QStringLiteral("perf/rawFullDecode"), i == 1);
     });
 
     // ---- 片2:行式分组(设计 性能与缓存 页) ----
@@ -524,7 +520,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
         QStringLiteral("提前在后台解码前后各 N 张,翻页更顺滑。"), m_prefetch);
     decodeGroup->addRow(QStringLiteral("RAW 解码方式"),
         QStringLiteral("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
-        controlBox(page, {m_rawPreview, m_rawFull}));
+        m_rawSeg);
 
     auto* memGroupBox = new SettingsGroup(
         QStringLiteral("内存与缓存"), QStringLiteral("thumbnails"), page);
@@ -635,66 +631,48 @@ QWidget* SettingsDialog::buildGeneralPage() {
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
 
     // 安全另存策略:擦除全部 / 保留拍摄参数(仅 JPG)。即时落库 ui/safeSaveStrategy。
-    m_safeAll = new QRadioButton(QStringLiteral("擦除全部元数据"), page);
-    m_safeAll->setObjectName(QStringLiteral("safeAll"));
-    m_safeKeep = new QRadioButton(QStringLiteral("保留拍摄参数（仅 JPG）"), page);
-    m_safeKeep->setObjectName(QStringLiteral("safeKeep"));
-    auto* safeGroup = new QButtonGroup(page);
-    safeGroup->addButton(m_safeAll);
-    safeGroup->addButton(m_safeKeep);
-    connect(m_safeAll, &QRadioButton::toggled, page, [this](bool on) {
-        if (!on) return;
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"));
-    });
-    connect(m_safeKeep, &QRadioButton::toggled, page, [this](bool on) {
-        if (!on) return;
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("keepShooting"));
-    });
+    // 片3b:radio 对换分段控件(0=擦除全部 1=保留拍摄参数)。
+    m_safeSeg = new SegmentedControl(page);
+    m_safeSeg->setObjectName(QStringLiteral("safeSaveSeg"));
+    m_safeSeg->setSegments({QStringLiteral("擦除全部"),
+                            QStringLiteral("保留拍摄参数")});
     {   // 初值:屏蔽信号,避免打开对话框就回写 config。
-        QSignalBlocker ba(m_safeAll);
-        QSignalBlocker bk(m_safeKeep);
+        QSignalBlocker b(m_safeSeg);
         const QString s = cfg
             ? cfg->get(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all")).toString()
             : QStringLiteral("all");
-        if (s == QLatin1String("keepShooting")) m_safeKeep->setChecked(true);
-        else                                    m_safeAll->setChecked(true);
+        m_safeSeg->setCurrentIndex(s == QLatin1String("keepShooting") ? 1 : 0);
     }
-    // libexif 门禁:无 libexif 构建无法回填拍摄参数,禁用并强制全擦(对齐 MainWindow)。
+    connect(m_safeSeg, &SegmentedControl::currentIndexChanged, page, [this](int i) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/safeSaveStrategy"),
+                   i == 1 ? QStringLiteral("keepShooting") : QStringLiteral("all"));
+    });
+    // libexif 门禁:无 libexif 构建无法回填拍摄参数,禁段并回落全擦(对齐 MainWindow;
+    // 回落经在场连接落库,与旧 radio 语义一致)。
     if (!janus::core::SafeSaver::keepShootingSupported()) {
-        m_safeKeep->setEnabled(false);
-        m_safeKeep->setChecked(false);
-        m_safeAll->setChecked(true);
+        m_safeSeg->setSegmentEnabled(1, false);
+        m_safeSeg->setCurrentIndex(0);
     }
 
     // ---- A5 文件操作:删除策略 + 覆盖前确认 ----
-    m_deleteTrash = new QRadioButton(QStringLiteral("移到回收站"), page);
-    m_deleteTrash->setObjectName(QStringLiteral("deleteTrash"));
-    m_deletePermanent = new QRadioButton(QStringLiteral("永久删除"), page);
-    m_deletePermanent->setObjectName(QStringLiteral("deletePermanent"));
-    auto* delGroup = new QButtonGroup(page);
-    delGroup->addButton(m_deleteTrash);
-    delGroup->addButton(m_deletePermanent);
+    // 片3b:分段控件(0=移到回收站 1=永久删除)。
+    m_deleteSeg = new SegmentedControl(page);
+    m_deleteSeg->setObjectName(QStringLiteral("deleteModeSeg"));
+    m_deleteSeg->setSegments({QStringLiteral("移到回收站"),
+                              QStringLiteral("永久删除")});
     {
-        QSignalBlocker bt(m_deleteTrash);
-        QSignalBlocker bp(m_deletePermanent);
+        QSignalBlocker b(m_deleteSeg);
         const bool permanent = cfg
             && cfg->get(QStringLiteral("ui/general/deleteMode"),
                         QStringLiteral("trash")).toString()
                    == QLatin1String("permanent");
-        m_deletePermanent->setChecked(permanent);
-        m_deleteTrash->setChecked(!permanent);
+        m_deleteSeg->setCurrentIndex(permanent ? 1 : 0);
     }
-    connect(m_deleteTrash, &QRadioButton::toggled, page, [this](bool on) {
-        if (!on) return;
+    connect(m_deleteSeg, &SegmentedControl::currentIndexChanged, page, [this](int i) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
-    });
-    connect(m_deletePermanent, &QRadioButton::toggled, page, [this](bool on) {
-        if (!on) return;
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
+            c->set(QStringLiteral("ui/general/deleteMode"),
+                   i == 1 ? QStringLiteral("permanent") : QStringLiteral("trash"));
     });
 
     m_confirmOverwrite = new JanusSwitch(page);
@@ -793,26 +771,22 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
 
     // ---- P25 浏览:滚轮行为 / 循环浏览 / 幻灯片间隔 ----
-    m_wheelNav = new QRadioButton(QStringLiteral("切换图片"), page);
-    m_wheelNav->setObjectName(QStringLiteral("wheelNavigate"));
-    m_wheelZoom = new QRadioButton(QStringLiteral("缩放"), page);
-    m_wheelZoom->setObjectName(QStringLiteral("wheelZoom"));
-    auto* wheelGroup = new QButtonGroup(page);
-    wheelGroup->addButton(m_wheelNav);
-    wheelGroup->addButton(m_wheelZoom);
+    // 片3b:分段控件(0=切换图片 1=缩放;出厂默认滚轮=缩放)。
+    m_wheelSeg = new SegmentedControl(page);
+    m_wheelSeg->setObjectName(QStringLiteral("wheelBehaviorSeg"));
+    m_wheelSeg->setSegments({QStringLiteral("切换图片"), QStringLiteral("缩放")});
     {
-        QSignalBlocker bn(m_wheelNav);
-        QSignalBlocker bz(m_wheelZoom);
+        QSignalBlocker b(m_wheelSeg);
         // 出厂默认滚轮=缩放(false);无 config(测试等)同取默认。
         const bool nav = cfg
             && cfg->get(QStringLiteral("ui/general/wheelNavigates"), false).toBool();
-        m_wheelNav->setChecked(nav);
-        m_wheelZoom->setChecked(!nav);
+        m_wheelSeg->setCurrentIndex(nav ? 0 : 1);
     }
-    connect(m_wheelNav, &QRadioButton::toggled, page, [this](bool on) {
+    connect(m_wheelSeg, &SegmentedControl::currentIndexChanged, page, [this](int i) {
+        const bool nav = (i == 0);
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/general/wheelNavigates"), on);
-        emit wheelNavigatesChanged(on);
+            c->set(QStringLiteral("ui/general/wheelNavigates"), nav);
+        emit wheelNavigatesChanged(nav);
     });
 
     m_wrapAround = new JanusSwitch(page);
@@ -919,7 +893,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
         QStringLiteral("浏览"), QStringLiteral("next"), page);
     browseGroup->addRow(QStringLiteral("滚轮行为"),
         QStringLiteral("在画布上滚动鼠标滚轮时执行的动作;另一动作配 Ctrl+滚轮。"),
-        controlBox(page, {m_wheelNav, m_wheelZoom}));
+        m_wheelSeg);
     browseGroup->addRow(QStringLiteral("循环浏览"),
         QStringLiteral("到达最后一张后按「下一张」回到第一张。"), m_wrapAround);
     browseGroup->addRow(QStringLiteral("切换图片时保持缩放倍率"), {}, m_lockZoom);
@@ -936,12 +910,12 @@ QWidget* SettingsDialog::buildGeneralPage() {
         QStringLiteral("文件操作"), QStringLiteral("folder"), page);
     fileGroup->addRow(QStringLiteral("删除文件时"),
         QStringLiteral("回收站可还原;永久删除不可恢复。"),
-        controlBox(page, {m_deleteTrash, m_deletePermanent}));
+        m_deleteSeg);
     fileGroup->addRow(QStringLiteral("覆盖原文件前确认"),
         QStringLiteral("快速另存为命中同名文件时询问。"), m_confirmOverwrite);
     fileGroup->addRow(QStringLiteral("另存时元数据"),
         QStringLiteral("保留拍摄参数仅支持 JPG;无 libexif 构建时强制全擦。"),
-        controlBox(page, {m_safeAll, m_safeKeep}));
+        m_safeSeg);
 
     auto* lay = makePageLayout(page);
     addGroup(lay, startGroup);
@@ -1248,7 +1222,7 @@ void SettingsDialog::restoreDefaults() {
 
     // 安全另存 → all(显式写 + 同步 UI)
     if (cfg) cfg->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"));
-    if (m_safeAll) { QSignalBlocker b(m_safeAll); m_safeAll->setChecked(true); }
+    if (m_safeSeg) { QSignalBlocker b(m_safeSeg); m_safeSeg->setCurrentIndex(0); }
 
     // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
     setViewerState(96, false, true);
@@ -1291,16 +1265,12 @@ void SettingsDialog::restoreDefaults() {
     }
     if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
     if (m_decodeThreads)  { QSignalBlocker b(m_decodeThreads);  m_decodeThreads->setValue(2); }
-    if (m_rawPreview)     { QSignalBlocker b(m_rawPreview);     m_rawPreview->setChecked(true); }
+    if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
     if (m_prefetch)       { QSignalBlocker b(m_prefetch);       m_prefetch->setValue(1); }
     if (m_restoreSession) { QSignalBlocker b(m_restoreSession); m_restoreSession->setChecked(true); }
     if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
-    // 滚轮默认=缩放:双向 block(勾 zoom 会经按钮组反勾 nav,若 nav 未 block
-    // 会补写 config 并重复发 wheelNavigatesChanged)。
-    if (m_wheelNav && m_wheelZoom) {
-        QSignalBlocker bn(m_wheelNav); QSignalBlocker bz(m_wheelZoom);
-        m_wheelZoom->setChecked(true);
-    }
+    // 滚轮默认=缩放(索引 1);block 防重复发 wheelNavigatesChanged(下面显式发一次)。
+    if (m_wheelSeg)       { QSignalBlocker b(m_wheelSeg);       m_wheelSeg->setCurrentIndex(1); }
     if (m_wrapAround)     { QSignalBlocker b(m_wrapAround);     m_wrapAround->setChecked(true); }
     if (m_lockZoom)       { QSignalBlocker b(m_lockZoom);       m_lockZoom->setChecked(true); }
     if (m_lockPan)        { QSignalBlocker b(m_lockPan);        m_lockPan->setChecked(true);
@@ -1308,7 +1278,7 @@ void SettingsDialog::restoreDefaults() {
     if (m_upscaleSmall)   { QSignalBlocker b(m_upscaleSmall);   m_upscaleSmall->setChecked(false); }
     if (m_perImageView)   { QSignalBlocker b(m_perImageView);   m_perImageView->setChecked(true); }
     if (m_slideInterval)  { QSignalBlocker b(m_slideInterval);  m_slideInterval->setValue(5); }
-    if (m_deleteTrash)    { QSignalBlocker b(m_deleteTrash);    m_deleteTrash->setChecked(true); }
+    if (m_deleteSeg)      { QSignalBlocker b(m_deleteSeg);      m_deleteSeg->setCurrentIndex(0); }
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
     if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
     if (m_printPaper)        { QSignalBlocker b(m_printPaper);        m_printPaper->setCurrentIndex(2); }

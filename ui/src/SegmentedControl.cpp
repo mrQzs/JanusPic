@@ -52,6 +52,15 @@ void SegmentedControl::setSegments(const QStringList& labels) {
 
 int SegmentedControl::count() const { return int(m_group->buttons().size()); }
 
+void SegmentedControl::setSegmentEnabled(int index, bool enabled) {
+    if (QAbstractButton* b = m_group->button(index)) b->setEnabled(enabled);
+}
+
+bool SegmentedControl::isSegmentEnabled(int index) const {
+    QAbstractButton* b = m_group->button(index);
+    return b && b->isEnabled();
+}
+
 int SegmentedControl::currentIndex() const { return m_current; }
 
 void SegmentedControl::setCurrentIndex(int index) {

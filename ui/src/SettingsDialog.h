@@ -21,6 +21,7 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
+class SegmentedControl;
 class UpdateChecker;
 
 // 偏好对话框:左导航 + 分页,即时生效。仅 MainWindow 使用(内部类,非导出)。
@@ -88,11 +89,10 @@ private:
     QSpinBox*     m_memBudget   = nullptr;
     QSpinBox*     m_memMaxMp    = nullptr;
 
-    // 常规/文件操作页(供 Task 5 restoreDefaults 复用)
-    QRadioButton* m_safeAll   = nullptr;
-    QRadioButton* m_safeKeep  = nullptr;
-    QRadioButton* m_deleteTrash     = nullptr;   // A5:删除到回收站(默认)
-    QRadioButton* m_deletePermanent = nullptr;   // A5:永久删除
+    // 常规/文件操作页(供 Task 5 restoreDefaults 复用)。片3b:二元选项
+    // radio 对换分段控件(设计 .sseg,索引语义见各建点注释)。
+    SegmentedControl* m_safeSeg   = nullptr;     // 0=擦除全部 1=保留拍摄参数
+    SegmentedControl* m_deleteSeg = nullptr;     // 0=移到回收站 1=永久删除
     QCheckBox*    m_confirmOverwrite = nullptr;  // A5:覆盖前确认
     UpdateChecker* m_updateChecker  = nullptr;   // A4:检查更新
     QLabel*        m_updateNote     = nullptr;   // A4:检查结果即席提示
@@ -104,11 +104,9 @@ private:
     QTimer*       m_fontScaleCommitTimer = nullptr;   // 键盘/滚轮调值防抖提交
     int           m_fontScaleCommitted = 100;         // 上次已提交(写键+发信号)的值
     QCheckBox*    m_statusBarVisible = nullptr;
-    QSpinBox*     m_decodeThreads = nullptr;   // A6:解码线程数(重启生效)
-    QRadioButton* m_rawPreview = nullptr;      // A6:RAW 嵌入预览(默认)
-    QRadioButton* m_rawFull    = nullptr;      // A6:RAW 完整解码
-    QRadioButton* m_wheelNav  = nullptr;   // 滚轮=切换图片
-    QRadioButton* m_wheelZoom = nullptr;   // 滚轮=缩放画布
+    QSpinBox*     m_decodeThreads = nullptr;       // A6:解码线程数(重启生效)
+    SegmentedControl* m_rawSeg   = nullptr;        // 0=嵌入预览 1=完整解码
+    SegmentedControl* m_wheelSeg = nullptr;        // 0=切换图片 1=缩放
     QCheckBox*    m_restoreSession = nullptr;
     QCheckBox*    m_singleInstance = nullptr;   // A3:单实例运行(重启生效)
     QCheckBox*    m_wrapAround = nullptr;
