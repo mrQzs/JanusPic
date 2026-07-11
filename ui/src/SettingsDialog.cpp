@@ -276,9 +276,11 @@ void SettingsDialog::wireAutoSaveFlash() {
         if (tool->isCheckable())
             connect(tool, &QToolButton::toggled, this,
                     [this](bool) { flashSaved(); });
-    if (m_thumbSize)
-        connect(m_thumbSize, &QSlider::valueChanged, this,
-                [this](int) { flashSaved(); });
+    // 滑杆统一挂闪现;字号缩放除外(拖动只预览,提交点在 commitFontScale)。
+    for (auto* slider : findChildren<QSlider*>())
+        if (slider != m_fontScale)
+            connect(slider, &QSlider::valueChanged, this,
+                    [this](int) { flashSaved(); });
     if (auto* restore = findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults")))
         connect(restore, &QPushButton::clicked, this, [this] { flashSaved(); });
 }
@@ -622,21 +624,13 @@ void SettingsDialog::commitFontScale() {
 QWidget* SettingsDialog::buildPerformancePage() {
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("perfPage"));
+    const int fhP = page->fontMetrics().height();
 
-    auto* low  = new QRadioButton(QStringLiteral("省内存（缓存 128 MB，单图上限 16 MP）"), page);
-    low->setObjectName(QStringLiteral("memLow"));
-    m_memBalanced = new QRadioButton(QStringLiteral("平衡（缓存 256 MB，单图上限 32 MP）"), page);
-    m_memBalanced->setObjectName(QStringLiteral("memBalanced"));
-    auto* perf = new QRadioButton(QStringLiteral("流畅（缓存 512 MB，单图上限 64 MP）"), page);
-    perf->setObjectName(QStringLiteral("memPerf"));
-    auto* custom = new QRadioButton(QStringLiteral("自定义"), page);
-    custom->setObjectName(QStringLiteral("memCustom"));
-
-    m_memGroup = new QButtonGroup(page);
-    m_memGroup->addButton(low);
-    m_memGroup->addButton(m_memBalanced);
-    m_memGroup->addButton(perf);
-    m_memGroup->addButton(custom);
+    // 片7:内存策略 radio 竖排改设计 .sseg 四段,预设配额入行描述。
+    m_memPresetSeg = new SegmentedControl(page);
+    m_memPresetSeg->setObjectName(QStringLiteral("memPresetSeg"));
+    m_memPresetSeg->setSegments({QStringLiteral("省内存"), QStringLiteral("平衡"),
+                                 QStringLiteral("流畅"), QStringLiteral("自定义")});
 
     m_memBudget = new QSpinBox(page);
     m_memBudget->setObjectName(QStringLiteral("memBudget"));
@@ -657,22 +651,29 @@ QWidget* SettingsDialog::buildPerformancePage() {
          new QLabel(QStringLiteral("单图上限"), page), m_memMaxMp});
 
     // P25 预加载相邻(0=不预读;接内核 DocumentSession::prefetch 管线)。
-    m_prefetch = new QSpinBox(page);
+    // 片7:设计 .sslider 滑杆+值标签。
+    m_prefetch = new QSlider(Qt::Horizontal, page);
     m_prefetch->setObjectName(QStringLiteral("prefetchNeighbors"));
     m_prefetch->setRange(0, 8);
+    m_prefetch->setMinimumWidth(qRound(fhP * 12.2));
+    auto* prefetchVal = new QLabel(page);
+    styleSliderValueLabel(prefetchVal);
     {
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
         QSignalBlocker b(m_prefetch);
-        m_prefetch->setValue(cfg
+        const int n = cfg
             ? qBound(0, cfg->get(QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 8)
-            : 1);
+            : 1;
+        m_prefetch->setValue(n);
+        prefetchVal->setText(QStringLiteral("%1 张").arg(n));
     }
-    connect(m_prefetch, qOverload<int>(&QSpinBox::valueChanged), page, [this](int n) {
+    connect(m_prefetch, &QSlider::valueChanged, page,
+            [this, prefetchVal](int n) {
+        prefetchVal->setText(QStringLiteral("%1 张").arg(n));
         if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
             cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), n);
         emit prefetchNeighborsChanged(n);
     });
-    m_prefetch->setSuffix(QStringLiteral(" 张"));   // 片2:单位并入 spin
 
     // 清除缓存:预算归零再恢复=清空帧缓存。
     auto* clearCache = new QPushButton(QStringLiteral("清除缓存"), page);
@@ -691,17 +692,23 @@ QWidget* SettingsDialog::buildPerformancePage() {
         clearNote->setText(QStringLiteral("已清除帧缓存"));
     });
 
-    // ---- A6 解码线程数(重启生效) ----
-    m_decodeThreads = new QSpinBox(page);
+    // ---- A6 解码线程数(重启生效)。片7:设计 .sslider 滑杆+值标签 ----
+    m_decodeThreads = new QSlider(Qt::Horizontal, page);
     m_decodeThreads->setObjectName(QStringLiteral("decodeThreads"));
     m_decodeThreads->setRange(1, 8);
+    m_decodeThreads->setMinimumWidth(qRound(fhP * 12.2));
+    auto* threadsVal = new QLabel(page);
+    styleSliderValueLabel(threadsVal);
     {
         QSignalBlocker b(m_decodeThreads);
         auto* c = m_ctx ? m_ctx->config() : nullptr;
-        m_decodeThreads->setValue(
-            c ? qBound(1, c->get(QStringLiteral("perf/decodeThreads"), 2).toInt(), 8) : 2);
+        const int v =
+            c ? qBound(1, c->get(QStringLiteral("perf/decodeThreads"), 2).toInt(), 8) : 2;
+        m_decodeThreads->setValue(v);
+        threadsVal->setText(QString::number(v));
     }
-    connect(m_decodeThreads, qOverload<int>(&QSpinBox::valueChanged), page, [this](int v) {
+    connect(m_decodeThreads, &QSlider::valueChanged, page, [this, threadsVal](int v) {
+        threadsVal->setText(QString::number(v));
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("perf/decodeThreads"), v);
     });
@@ -727,27 +734,20 @@ QWidget* SettingsDialog::buildPerformancePage() {
     auto* decodeGroup = new SettingsGroup(
         QStringLiteral("解码与加载"), QStringLiteral("histogram"), page);
     decodeGroup->addRow(QStringLiteral("解码线程数"),
-        QStringLiteral("并行解码线程数;重启生效。"), m_decodeThreads);
+        QStringLiteral("并行解码线程数;重启生效。"),
+        controlBox(page, {m_decodeThreads, threadsVal}));
     decodeGroup->addRow(QStringLiteral("预加载相邻图片"),
-        QStringLiteral("提前在后台解码前后各 N 张,翻页更顺滑。"), m_prefetch);
+        QStringLiteral("提前在后台解码前后各 N 张,翻页更顺滑。"),
+        controlBox(page, {m_prefetch, prefetchVal}));
     decodeGroup->addRow(QStringLiteral("RAW 解码方式"),
         QStringLiteral("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
         m_rawSeg);
 
     auto* memGroupBox = new SettingsGroup(
         QStringLiteral("内存与缓存"), QStringLiteral("thumbnails"), page);
-    auto* presetCol = new QWidget(page);
-    {
-        auto* col = new QVBoxLayout(presetCol);
-        col->setContentsMargins(0, 0, 0, 0);
-        col->setSpacing(qRound(page->fontMetrics().height() * 0.3));
-        col->addWidget(low);
-        col->addWidget(m_memBalanced);
-        col->addWidget(perf);
-        col->addWidget(custom);
-    }
     memGroupBox->addRow(QStringLiteral("内存策略"),
-        QStringLiteral("帧缓存预算与单图上限的预设组合。"), presetCol);
+        QStringLiteral("省内存 128MB/16MP;平衡 256MB/32MP;流畅 512MB/64MP;"
+                       "自定义启用下方配额。"), m_memPresetSeg);
     memGroupBox->addRow(QStringLiteral("自定义配额"),
         QStringLiteral("超过「单图上限」的图不进缓存,改走异步加载"
                        "(不卡,但翻页有短暂加载)。"), customCtrl);
@@ -772,35 +772,36 @@ QWidget* SettingsDialog::buildPerformancePage() {
                 qint64(mb) * 1048576, qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
     };
 
-    auto presetOf = [low, perf, custom]() -> QString {
-        if (low->isChecked())    return QStringLiteral("low");
-        if (perf->isChecked())   return QStringLiteral("performance");
-        if (custom->isChecked()) return QStringLiteral("custom");
-        return QStringLiteral("balanced");
+    // 片7:分段索引 ↔ 预设名(0=省内存 1=平衡 2=流畅 3=自定义)。
+    const auto presetForIndex = [](int i) -> QString {
+        switch (i) {
+            case 0:  return QStringLiteral("low");
+            case 2:  return QStringLiteral("performance");
+            case 3:  return QStringLiteral("custom");
+            default: return QStringLiteral("balanced");
+        }
     };
 
-    // 预设单选切换:非自定义时回填并禁用 spins 并 applyMemory(预设值);自定义时启用 spins。
-    auto onPresetToggled = [this, applyMemory, presetOf, custom](bool on) {
-        if (!on) return;
-        const bool isCustom = custom->isChecked();
+    // 预设切换:非自定义时回填并禁用 spins 并 applyMemory(预设值);自定义时启用 spins。
+    connect(m_memPresetSeg, &SegmentedControl::currentIndexChanged, page,
+            [this, applyMemory, presetForIndex](int i) {
+        const bool isCustom = (i == 3);
         m_memBudget->setEnabled(isCustom);
         m_memMaxMp->setEnabled(isCustom);
         if (isCustom) {
             applyMemory(QStringLiteral("custom"), m_memBudget->value(), m_memMaxMp->value());
         } else {
-            const QString p = presetOf();
+            const QString p = presetForIndex(i);
             const PresetVals v = valuesFor(p);
             { QSignalBlocker b1(m_memBudget); QSignalBlocker b2(m_memMaxMp);
               m_memBudget->setValue(v.mb); m_memMaxMp->setValue(v.mp); }
             applyMemory(p, v.mb, v.mp);
         }
-    };
-    for (QRadioButton* r : {low, m_memBalanced, perf, custom})
-        connect(r, &QRadioButton::toggled, page, onPresetToggled);
+    });
 
     // 自定义模式下 spins 变化即落库(由预设回填触发的变化已被 QSignalBlocker 屏蔽)。
-    auto onSpinChanged = [this, applyMemory, custom](int) {
-        if (custom->isChecked())
+    auto onSpinChanged = [this, applyMemory](int) {
+        if (m_memPresetSeg->currentIndex() == 3)
             applyMemory(QStringLiteral("custom"), m_memBudget->value(), m_memMaxMp->value());
     };
     connect(m_memBudget, qOverload<int>(&QSpinBox::valueChanged), page, onSpinChanged);
@@ -812,18 +813,16 @@ QWidget* SettingsDialog::buildPerformancePage() {
         ? cfg->get(QStringLiteral("memory/preset"), QStringLiteral("balanced")).toString()
         : QStringLiteral("balanced");
     {
-        QSignalBlocker bl(low);
-        QSignalBlocker bba(m_memBalanced);
-        QSignalBlocker bp(perf);
-        QSignalBlocker bc(custom);
+        QSignalBlocker bs(m_memPresetSeg);
         QSignalBlocker bb(m_memBudget);
         QSignalBlocker bm(m_memMaxMp);
-        if (initPreset == QLatin1String("low"))              low->setChecked(true);
-        else if (initPreset == QLatin1String("performance")) perf->setChecked(true);
-        else if (initPreset == QLatin1String("custom"))      custom->setChecked(true);
-        else                                                 m_memBalanced->setChecked(true);
+        int idx = 1;
+        if (initPreset == QLatin1String("low"))              idx = 0;
+        else if (initPreset == QLatin1String("performance")) idx = 2;
+        else if (initPreset == QLatin1String("custom"))      idx = 3;
+        m_memPresetSeg->setCurrentIndex(idx);
 
-        const bool isCustom = (initPreset == QLatin1String("custom"));
+        const bool isCustom = (idx == 3);
         m_memBudget->setEnabled(isCustom);
         m_memMaxMp->setEnabled(isCustom);
         if (isCustom) {
@@ -1071,17 +1070,23 @@ QWidget* SettingsDialog::buildGeneralPage() {
         emit perImageViewChanged(on);
     });
 
-    m_slideInterval = new QSpinBox(page);
+    // 片7:设计 .sslider 滑杆(1–30 秒)+值标签。
+    m_slideInterval = new QSlider(Qt::Horizontal, page);
     m_slideInterval->setObjectName(QStringLiteral("slideIntervalSec"));
     m_slideInterval->setRange(1, 30);
-    m_slideInterval->setSuffix(QStringLiteral(" 秒"));
+    m_slideInterval->setMinimumWidth(qRound(page->fontMetrics().height() * 12.2));
+    auto* slideVal = new QLabel(page);
+    styleSliderValueLabel(slideVal);
     {
         QSignalBlocker b(m_slideInterval);
-        m_slideInterval->setValue(cfg
+        const int v = cfg
             ? qBound(1, cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 30)
-            : 5);
+            : 5;
+        m_slideInterval->setValue(v);
+        slideVal->setText(QStringLiteral("%1 秒").arg(v));
     }
-    connect(m_slideInterval, qOverload<int>(&QSpinBox::valueChanged), page, [this](int v) {
+    connect(m_slideInterval, &QSlider::valueChanged, page, [this, slideVal](int v) {
+        slideVal->setText(QStringLiteral("%1 秒").arg(v));
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/slideshow/intervalSec"), v);
     });
@@ -1116,7 +1121,8 @@ QWidget* SettingsDialog::buildGeneralPage() {
     browseGroup->addRow(QStringLiteral("记住每张图的视图状态"),
         QStringLiteral("本次运行内为每个文件单独保留查看状态,回看时还原。"),
         m_perImageView);
-    browseGroup->addRow(QStringLiteral("幻灯片间隔"), {}, m_slideInterval);
+    browseGroup->addRow(QStringLiteral("幻灯片间隔"), {},
+        controlBox(page, {m_slideInterval, slideVal}));
 
     auto* fileGroup = new SettingsGroup(
         QStringLiteral("文件操作"), QStringLiteral("folder"), page);
@@ -1501,7 +1507,7 @@ void SettingsDialog::restoreDefaults() {
     if (m_ctx && m_ctx->document())
         m_ctx->document()->setCacheBudget(
             qint64(256) * 1048576, qint64(32) * janus::core::kFrameBudgetBytesPerMegapixel);
-    if (m_memBalanced) { QSignalBlocker b(m_memBalanced); m_memBalanced->setChecked(true); }
+    if (m_memPresetSeg) { QSignalBlocker b(m_memPresetSeg); m_memPresetSeg->setCurrentIndex(1); }
     if (m_memBudget)  { QSignalBlocker b(m_memBudget);  m_memBudget->setValue(256); m_memBudget->setEnabled(false); }
     if (m_memMaxMp)   { QSignalBlocker b(m_memMaxMp);   m_memMaxMp->setValue(32);   m_memMaxMp->setEnabled(false); }
 
@@ -1549,9 +1555,11 @@ void SettingsDialog::restoreDefaults() {
         m_fontScaleCommitted = 100;
     }
     if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
-    if (m_decodeThreads)  { QSignalBlocker b(m_decodeThreads);  m_decodeThreads->setValue(2); }
+    // 片7:滑杆不 block——值标签在同一连接里刷新;键已在上面写入,处理器
+    // 重写同值幂等(prefetch 有变化时经处理器发信号,替代原显式发射)。
+    if (m_decodeThreads)  m_decodeThreads->setValue(2);
     if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
-    if (m_prefetch)       { QSignalBlocker b(m_prefetch);       m_prefetch->setValue(1); }
+    if (m_prefetch)       m_prefetch->setValue(1);
     if (m_restoreSession) { QSignalBlocker b(m_restoreSession); m_restoreSession->setChecked(true); }
     if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
     // 滚轮默认=缩放(索引 1);block 防重复发 wheelNavigatesChanged(下面显式发一次)。
@@ -1562,7 +1570,7 @@ void SettingsDialog::restoreDefaults() {
                             m_lockPan->setEnabled(true); }
     if (m_upscaleSmall)   { QSignalBlocker b(m_upscaleSmall);   m_upscaleSmall->setChecked(false); }
     if (m_perImageView)   { QSignalBlocker b(m_perImageView);   m_perImageView->setChecked(true); }
-    if (m_slideInterval)  { QSignalBlocker b(m_slideInterval);  m_slideInterval->setValue(5); }
+    if (m_slideInterval)  m_slideInterval->setValue(5);   // 片7:不 block 同步值标签
     if (m_deleteSeg)      { QSignalBlocker b(m_deleteSeg);      m_deleteSeg->setCurrentIndex(0); }
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
     if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
@@ -1576,7 +1584,7 @@ void SettingsDialog::restoreDefaults() {
     if (m_printCopies)       { QSignalBlocker b(m_printCopies);       m_printCopies->setValue(1); }
     emit fontScalePercentChanged(100);
     emit statusBarVisibleChanged(true);
-    emit prefetchNeighborsChanged(1);
+    // prefetchNeighborsChanged 由上面未 block 的 setValue(1) 在有变化时发出。
     emit wheelNavigatesChanged(false);   // 默认滚轮=缩放
     emit wrapAroundChanged(true);
     emit lockZoomChanged(true);

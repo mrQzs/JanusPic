@@ -131,15 +131,30 @@ private slots:
     }
 
     void performanceWritesMemoryConfig() {
+        // 片7:内存策略 radio 竖排改设计 .sseg 四段(省内存/平衡/流畅/自定义)。
+        m_cfg->set(QStringLiteral("memory/preset"), QStringLiteral("balanced"));
         SettingsDialog dlg(m_ctx);
         auto* perf = dlg.findChild<QWidget*>(QStringLiteral("perfPage"));
         QVERIFY(perf);
-        auto* low = perf->findChild<QRadioButton*>(QStringLiteral("memLow"));
-        QVERIFY(low);
-        low->click();
+        auto* seg = perf->findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("memPresetSeg"));
+        QVERIFY(seg);
+        QCOMPARE(seg->count(), 4);
+        QCOMPARE(seg->currentIndex(), 1);   // balanced
+        seg->setCurrentIndex(0);            // 省内存
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/preset")).toString(), QStringLiteral("low"));
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB")).toInt(), 128);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/maxFrameMP")).toInt(), 16);
+        // 自定义段启用配额并落库 custom;回平衡后配额复禁用。
+        auto* budget = perf->findChild<QSpinBox*>(QStringLiteral("memBudget"));
+        QVERIFY(budget);
+        QVERIFY(!budget->isEnabled());
+        seg->setCurrentIndex(3);
+        QVERIFY(budget->isEnabled());
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/preset")).toString(),
+                 QStringLiteral("custom"));
+        seg->setCurrentIndex(1);            // 复位防跨用例污染
+        QVERIFY(!budget->isEnabled());
     }
 
     void safeSaveStrategyWritesConfig() {
@@ -213,7 +228,8 @@ private slots:
         SettingsDialog dlg(m_ctx);
         auto* perf = dlg.findChild<QWidget*>(QStringLiteral("perfPage"));
         QVERIFY(perf);
-        auto* threads = perf->findChild<QSpinBox*>(QStringLiteral("decodeThreads"));
+        // 片7:解码线程改设计 .sslider 滑杆。
+        auto* threads = perf->findChild<QSlider*>(QStringLiteral("decodeThreads"));
         QVERIFY(threads);
         QCOMPARE(threads->value(), 2);   // 默认
         threads->setValue(6);
@@ -349,7 +365,8 @@ private slots:
         restore->setChecked(false);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool(),
                  false);
-        auto* interval = dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"));
+        // 片7:幻灯片间隔改设计 .sslider 滑杆(1–30 秒)。
+        auto* interval = dlg.findChild<QSlider*>(QStringLiteral("slideIntervalSec"));
         QVERIFY(interval);
         interval->setValue(12);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 12);
@@ -455,14 +472,15 @@ private slots:
         QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/fontScale"), 0).toInt(), 120);
     }
 
-    void prefetchSpinWritesConfig() {
+    void prefetchSliderWritesConfig() {
+        // 片7:预加载改设计 .sslider 滑杆(0–8),即时落库+发信号不变。
         m_cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
         SettingsDialog dlg(m_ctx);
         QSignalSpy spy(&dlg, &SettingsDialog::prefetchNeighborsChanged);
-        auto* spin = dlg.findChild<QSpinBox*>(QStringLiteral("prefetchNeighbors"));
-        QVERIFY(spin);
-        QCOMPARE(spin->maximum(), 8);
-        spin->setValue(4);
+        auto* slider = dlg.findChild<QSlider*>(QStringLiteral("prefetchNeighbors"));
+        QVERIFY(slider);
+        QCOMPARE(slider->maximum(), 8);
+        slider->setValue(4);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 4);
         QCOMPARE(spy.count(), 1);
     }
@@ -599,7 +617,9 @@ private slots:
         QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("lockPan"))->isEnabled());
         QCOMPARE(dlg.findChild<janus::ui::SegmentedControl*>(
                      QStringLiteral("wheelBehaviorSeg"))->currentIndex(), 1);   // 缩放
-        QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"))->value(), 5);
+        QCOMPARE(dlg.findChild<QSlider*>(QStringLiteral("slideIntervalSec"))->value(), 5);
+        QCOMPARE(dlg.findChild<janus::ui::SegmentedControl*>(
+                     QStringLiteral("memPresetSeg"))->currentIndex(), 1);       // 平衡
     }
 
     void binaryChoicesUseSegmentedControls() {
@@ -911,9 +931,12 @@ private slots:
         // 复核修正(中2):性能页构造序(内存组先建)≠视觉序(解码组在前),
         // 焦点链须按视觉序——threads→memLow 的前向距离应短于反向。
         SettingsDialog dlg(m_ctx);
-        auto* threads = dlg.findChild<QSpinBox*>(QStringLiteral("decodeThreads"));
-        auto* memLow  = dlg.findChild<QRadioButton*>(QStringLiteral("memLow"));
-        QVERIFY(threads); QVERIFY(memLow);
+        auto* threads = dlg.findChild<QSlider*>(QStringLiteral("decodeThreads"));
+        auto* memSeg  = dlg.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("memPresetSeg"));
+        QVERIFY(threads); QVERIFY(memSeg);
+        QWidget* memLow = memSeg->findChildren<QPushButton*>().value(0);
+        QVERIFY(memLow);
         const auto distance = [](QWidget* from, QWidget* to) {
             QWidget* w = from;
             for (int i = 1; i < 1000; ++i) {
@@ -974,7 +997,7 @@ private slots:
         SettingsDialog dlg(m_ctx);
         auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
         QVERIFY(search);
-        auto* slide  = dlg.findChild<QSpinBox*>(QStringLiteral("slideIntervalSec"));
+        auto* slide  = dlg.findChild<QSlider*>(QStringLiteral("slideIntervalSec"));
         auto* single = dlg.findChild<QCheckBox*>(QStringLiteral("singleInstance"));
         QVERIFY(slide); QVERIFY(single);
         QVERIFY(single->isVisibleTo(&dlg));

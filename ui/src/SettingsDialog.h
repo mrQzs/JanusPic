@@ -93,9 +93,9 @@ private:
     QCheckBox*    m_hudDefault = nullptr;
     QCheckBox*    m_thumbStrip = nullptr;
 
-    // 性能与缓存页(供 Task 5 restoreDefaults 复用)
-    QButtonGroup* m_memGroup    = nullptr;
-    QRadioButton* m_memBalanced = nullptr;
+    // 性能与缓存页(供 Task 5 restoreDefaults 复用)。片7:预设改分段
+    // (0=省内存 1=平衡 2=流畅 3=自定义,设计 .sseg)。
+    SegmentedControl* m_memPresetSeg = nullptr;
     QSpinBox*     m_memBudget   = nullptr;
     QSpinBox*     m_memMaxMp    = nullptr;
 
@@ -114,7 +114,7 @@ private:
     QTimer*       m_fontScaleCommitTimer = nullptr;   // 键盘/滚轮调值防抖提交
     int           m_fontScaleCommitted = 100;         // 上次已提交(写键+发信号)的值
     QCheckBox*    m_statusBarVisible = nullptr;
-    QSpinBox*     m_decodeThreads = nullptr;       // A6:解码线程数(重启生效)
+    QSlider*      m_decodeThreads = nullptr;       // A6:解码线程数(重启生效;片7 滑杆)
     SegmentedControl* m_rawSeg   = nullptr;        // 0=嵌入预览 1=完整解码
     SegmentedControl* m_wheelSeg = nullptr;        // 0=切换图片 1=缩放
     QCheckBox*    m_restoreSession = nullptr;
@@ -124,8 +124,8 @@ private:
     QCheckBox*    m_lockPan  = nullptr;   // P13:切图保持平移位置(默认勾选)
     QCheckBox*    m_upscaleSmall = nullptr;   // P13c:小图放大适应窗口(默认关)
     QCheckBox*    m_perImageView = nullptr;   // P13d:记住每张图视图状态(默认开)
-    QSpinBox*     m_slideInterval = nullptr;
-    QSpinBox*     m_prefetch = nullptr;
+    QSlider*      m_slideInterval = nullptr;   // 片7:设计 .sslider(1–30 秒)
+    QSlider*      m_prefetch = nullptr;        // 片7:设计 .sslider(0–8 张)
     QVector<QToolButton*> m_assocTiles;
     QLabel*       m_assocCount = nullptr;
 
