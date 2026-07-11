@@ -15,7 +15,9 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDir>
+#include <QOperatingSystemVersion>
 #include <QFile>
 #include <QFrame>
 #include <QGuiApplication>
@@ -57,6 +59,10 @@ class SettingsDialogTest : public QObject {
     janus::base::ConfigStore* m_cfg = nullptr;
     janus::core::CoreContext* m_ctx = nullptr;
     FakeThemeService* m_theme = nullptr;
+    QList<QUrl> m_msSettingsUrls;   // 文件关联深链捕获(setUrlHandler)
+public slots:
+    // QDesktopServices::setUrlHandler 收口:拦 ms-settings 深链免开系统页。
+    void captureMsSettings(const QUrl& url) { m_msSettingsUrls << url; }
 private slots:
     void init() {   // 每用例独立 ctx + config
         m_cfg = new janus::base::ConfigStore(QStringLiteral("JanusPicTest"), QStringLiteral("Settings"));
@@ -668,8 +674,8 @@ private slots:
         const QString exe = QStringLiteral("C:\\App\\JanusPic.exe");
         const QStringList all{QStringLiteral("jpg"), QStringLiteral("png"),
                               QStringLiteral("gif")};
-        SettingsDialog::registerFileAssociations(
-            {QStringLiteral("jpg"), QStringLiteral("png")}, all, exe, root);
+        QVERIFY(SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpg"), QStringLiteral("png")}, all, exe, root));
 
         QSettings sw(root, QSettings::NativeFormat);
         // ProgId + 「打开方式」候选(原有语义保持)
@@ -677,6 +683,13 @@ private slots:
             sw.value(QStringLiteral("Classes/JanusPic.Image/shell/open/command/."))
                 .toString(),
             QStringLiteral("\"C:\\App\\JanusPic.exe\" \"%1\""));
+        // 图标格式("exe",0):文件类型选择器与默认应用列表显示所需
+        QCOMPARE(sw.value(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."))
+                     .toString(),
+                 QStringLiteral("\"C:\\App\\JanusPic.exe\",0"));
+        QCOMPARE(sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"))
+                     .toString(),
+                 QStringLiteral("\"C:\\App\\JanusPic.exe\",0"));
         QVERIFY(sw.contains(
             QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image")));
         QVERIFY(!sw.contains(
@@ -701,8 +714,8 @@ private slots:
             "JanusPic/Capabilities/FileAssociations/.gif")));
 
         // 取消勾选 png 后再注册 → 两处条目同步移除
-        SettingsDialog::registerFileAssociations(
-            {QStringLiteral("jpg")}, all, exe, root);
+        QVERIFY(SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpg")}, all, exe, root));
         sw.sync();
         QVERIFY(!sw.contains(QStringLiteral(
             "JanusPic/Capabilities/FileAssociations/.png")));
@@ -712,6 +725,85 @@ private slots:
             "JanusPic/Capabilities/FileAssociations/.jpg")));
 
         QSettings(root, QSettings::NativeFormat).clear();   // 用后清理
+#endif
+    }
+
+    void defaultAppsUriPicksByBuild() {
+        // registeredAppUser 深链最低支持 Win11 22H2(22621);更早回退总页。
+        QCOMPARE(SettingsDialog::defaultAppsUri(19045),   // Win10 22H2
+                 QStringLiteral("ms-settings:defaultapps"));
+        QCOMPARE(SettingsDialog::defaultAppsUri(22000),   // Win11 21H2
+                 QStringLiteral("ms-settings:defaultapps"));
+        QCOMPARE(SettingsDialog::defaultAppsUri(22621),   // Win11 22H2
+                 QStringLiteral(
+                     "ms-settings:defaultapps?registeredAppUser=JanusPic"));
+        QCOMPARE(SettingsDialog::defaultAppsUri(26100),   // Win11 24H2
+                 QStringLiteral(
+                     "ms-settings:defaultapps?registeredAppUser=JanusPic"));
+    }
+
+    void fileAssocButtonsDriveRegistryAndDeepLink() {
+        // Codex 复核中2:走真实按钮流程(非直调辅助函数),防"按钮忘了
+        // 注册/漏持久化/深链错拼"这类回归。注册表根注入隔离键,
+        // ms-settings 深链用 setUrlHandler 拦截,不真开系统设置。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestAssocUi");
+        QSettings(root, QSettings::NativeFormat).clear();
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
+        SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);
+        m_msSettingsUrls.clear();
+        QDesktopServices::setUrlHandler(
+            QStringLiteral("ms-settings"), this, "captureMsSettings");
+
+        // 只勾 jpg → 注册按钮:注册表+config 持久化+成功文案
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        dlg.findChild<QToolButton*>(QStringLiteral("assoc_jpg"))->setChecked(true);
+        dlg.findChild<QPushButton*>(QStringLiteral("assocRegister"))->click();
+        QSettings sw(root, QSettings::NativeFormat);
+        QVERIFY(sw.contains(
+            QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image")));
+        QCOMPARE(
+            sw.value(QStringLiteral("JanusPic/Capabilities/FileAssociations/.jpg"))
+                .toString(),
+            QStringLiteral("JanusPic.Image"));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
+                     .toStringList(),
+                 QStringList{QStringLiteral("jpg")});
+        auto* note = dlg.findChild<QLabel*>(QStringLiteral("assocNote"));
+        QVERIFY(note);
+        QVERIFY(note->text().contains(QStringLiteral("已注册 1 个类型")));
+
+        // 补勾 png → 设为默认:先注册再深链,config 同步,URI 按当前 build
+        dlg.findChild<QToolButton*>(QStringLiteral("assoc_png"))->setChecked(true);
+        dlg.findChild<QPushButton*>(
+               QStringLiteral("assocOpenSystemDefaults"))->click();
+        QCOMPARE(m_msSettingsUrls.size(), 1);
+        QCOMPARE(m_msSettingsUrls.first().toString(),
+                 SettingsDialog::defaultAppsUri(
+                     QOperatingSystemVersion::current().microVersion()));
+        sw.sync();
+        QVERIFY(sw.contains(
+            QStringLiteral("JanusPic/Capabilities/FileAssociations/.png")));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
+                     .toStringList(),
+                 (QStringList{QStringLiteral("jpg"), QStringLiteral("png")}));
+
+        // 全不选 → 设为默认被拦:不深链、不注册,提示先勾选
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        dlg.findChild<QPushButton*>(
+               QStringLiteral("assocOpenSystemDefaults"))->click();
+        QCOMPARE(m_msSettingsUrls.size(), 1);   // 未新增
+        QVERIFY(note->text().contains(QStringLiteral("请先勾选")));
+        sw.sync();
+        QVERIFY(sw.contains(QStringLiteral(   // 未执行空集注册(jpg 还在)
+            "JanusPic/Capabilities/FileAssociations/.jpg")));
+
+        QDesktopServices::unsetUrlHandler(QStringLiteral("ms-settings"));
+        QSettings(root, QSettings::NativeFormat).clear();
 #endif
     }
 

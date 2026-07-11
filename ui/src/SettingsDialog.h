@@ -46,12 +46,19 @@ public:
     // 文件关联注册(HKCU,无需管理员):ProgId+OpenWithProgids 进「打开
     // 方式」候选;RegisteredApplications+Capabilities 进系统「默认应用」
     // 列表(缺后者时设置页搜不到本程序)。all 中未选的扩展名同步移除。
-    // softwareRoot 缺省为真实 HKCU\Software,测试注入隔离根。
-    static void registerFileAssociations(
+    // softwareRoot 缺省为真实 HKCU\Software,测试注入隔离根。返回写入是
+    // 否成功(sync 后查 QSettings::status);仅真实根成功时才广播
+    // SHChangeNotify,注入根不触全局外壳通知。
+    static bool registerFileAssociations(
         const QStringList& selected, const QStringList& all,
         const QString& exePath,
         const QString& softwareRoot =
             QStringLiteral("HKEY_CURRENT_USER\\Software"));
+    // 「默认应用」页 URI:build>=22621(Win11 22H2,registeredAppUser
+    // 深链的最低支持线)直达本程序页,否则回退总页。
+    static QString defaultAppsUri(int winBuild);
+    // 测试注入:文件关联两按钮写入的注册表根(缺省真实 HKCU\Software)。
+    void setAssocRegistryRootForTest(const QString& root);
 
 signals:
     void thumbnailSizeChanged(int px);
@@ -146,6 +153,8 @@ private:
     QSlider*      m_prefetch = nullptr;        // 片7:设计 .sslider(0–8 张)
     QVector<QToolButton*> m_assocTiles;
     QLabel*       m_assocCount = nullptr;
+    // 文件关联按钮写入根(测试注入隔离根,见 setAssocRegistryRootForTest)
+    QString m_assocRoot = QStringLiteral("HKEY_CURRENT_USER\\Software");
 
     // 打印默认值页(F06 片2:print/default/*，工作台首次/恢复默认的基线)
     QComboBox* m_printPaper       = nullptr;

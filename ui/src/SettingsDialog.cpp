@@ -1223,7 +1223,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     return wrapSettingsPage(page);
 }
 
-void SettingsDialog::registerFileAssociations(
+bool SettingsDialog::registerFileAssociations(
     const QStringList& selected, const QStringList& all,
     const QString& exePath, const QString& softwareRoot) {
     QSettings sw(softwareRoot, QSettings::NativeFormat);
@@ -1262,10 +1262,29 @@ void SettingsDialog::registerFileAssociations(
     sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"),
                 rel + QStringLiteral("\\JanusPic\\Capabilities"));
     sw.sync();
+    // QSettings 延迟写入,失败只有 sync 后 status 可见(策略/权限拒写时
+    // 界面不得谎报成功)。
+    const bool ok = sw.status() == QSettings::NoError;
 #ifdef Q_OS_WIN
     // 通知外壳关联已变,否则「默认应用」/资源管理器要等重启才刷新。
-    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    // 仅真实根:测试注入隔离根时不广播全局关联变更。
+    if (ok && softwareRoot == QLatin1String("HKEY_CURRENT_USER\\Software"))
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 #endif
+    return ok;
+}
+
+QString SettingsDialog::defaultAppsUri(int winBuild) {
+    // registeredAppUser 深链最低支持 Win11 22H2(build 22621,需 2023-04
+    // 更新;22H2 累积更新为强制推送,按 22621 判定);更早系统回退总页。
+    // 不支持的系统收到未知参数也只是忽略并落在总页,属优雅降级。
+    return winBuild >= 22621
+        ? QStringLiteral("ms-settings:defaultapps?registeredAppUser=JanusPic")
+        : QStringLiteral("ms-settings:defaultapps");
+}
+
+void SettingsDialog::setAssocRegistryRootForTest(const QString& root) {
+    m_assocRoot = root;
 }
 
 QWidget* SettingsDialog::buildFileAssocPage() {
@@ -1359,8 +1378,13 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     connect(registerBtn, &QPushButton::clicked, page, [this, note, pickedAndAll]() {
         // HKCU 注册(不触碰系统 UserChoice):打开方式候选 + 默认应用能力清单。
         const auto [picked, all] = pickedAndAll();
-        registerFileAssociations(picked, all,
-            QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+        if (!registerFileAssociations(picked, all,
+                QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
+                m_assocRoot)) {
+            note->setText(QStringLiteral(
+                "注册失败:无法写入注册表(HKCU),请检查系统策略。"));
+            return;
+        }
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
         note->setText(QStringLiteral(
@@ -1371,19 +1395,28 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     auto* defaultsBtn = new QPushButton(
         QStringLiteral("设为系统默认看图器…"), page);
     defaultsBtn->setObjectName(QStringLiteral("assocOpenSystemDefaults"));
-    connect(defaultsBtn, &QPushButton::clicked, page, [pickedAndAll]() {
+    connect(defaultsBtn, &QPushButton::clicked, page, [this, note, pickedAndAll]() {
         // 先确保能力注册(未注册时系统列表里根本没有本程序),再开
         // 默认应用页;UserChoice 受系统保护,由用户在系统 UI 确认。
         const auto [picked, all] = pickedAndAll();
-        registerFileAssociations(picked, all,
-            QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
-        // Win11 支持深链直达本程序页(registeredAppUser=HKCU 注册名);
-        // 更早系统回退到默认应用总页。
-        const bool win11 = QOperatingSystemVersion::current()
-                           >= QOperatingSystemVersion::Windows11;
-        QDesktopServices::openUrl(QUrl(win11
-            ? QStringLiteral("ms-settings:defaultapps?registeredAppUser=JanusPic")
-            : QStringLiteral("ms-settings:defaultapps")));
+        if (picked.isEmpty()) {
+            // 空集只会打开一个无类型可设的应用页,拦下并引导。
+            note->setText(QStringLiteral(
+                "请先勾选至少一种格式,再设为系统默认。"));
+            return;
+        }
+        if (!registerFileAssociations(picked, all,
+                QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
+                m_assocRoot)) {
+            note->setText(QStringLiteral(
+                "注册失败:无法写入注册表(HKCU),请检查系统策略。"));
+            return;
+        }
+        // 与注册按钮同口径持久化勾选集,防"注册表已写、下次打开勾选回旧值"。
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/assoc/extensions"), picked);
+        QDesktopServices::openUrl(QUrl(defaultAppsUri(
+            QOperatingSystemVersion::current().microVersion())));
     });
 
     // 片5 警示条(设计 .assoc-note):注册语义与 RAW 只读说明。
