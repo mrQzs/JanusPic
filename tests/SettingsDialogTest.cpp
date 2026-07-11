@@ -54,6 +54,18 @@ public:
     ThemeMode m_mode = ThemeMode::Light;
 };
 
+// 文件关联用例的失败安全清理(Codex 复核二轮中3):断言中途退出也要
+// 解除进程级 URL handler 并清掉注册表测试键;根带 pid 防跨进程碰撞。
+struct AssocTestGuard {
+    QString root;
+    bool handler = false;
+    ~AssocTestGuard() {
+        if (handler)
+            QDesktopServices::unsetUrlHandler(QStringLiteral("ms-settings"));
+        QSettings(root, QSettings::NativeFormat).clear();
+    }
+};
+
 class SettingsDialogTest : public QObject {
     Q_OBJECT
     janus::base::ConfigStore* m_cfg = nullptr;
@@ -669,7 +681,9 @@ private slots:
         QSKIP("Windows 注册表专属");
 #else
         const QString root =
-            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestAssoc");
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestAssoc%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};   // 失败中途退出也清理
         QSettings(root, QSettings::NativeFormat).clear();   // 清上次残留
         const QString exe = QStringLiteral("C:\\App\\JanusPic.exe");
         const QStringList all{QStringLiteral("jpg"), QStringLiteral("png"),
@@ -700,11 +714,11 @@ private slots:
             QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image")));
         QVERIFY(!sw.contains(
             QStringLiteral("Classes/.gif/OpenWithProgids/JanusPic.Image")));
-        // 系统「默认应用」入口:能力清单 + 注册指针
+        // 系统「默认应用」入口:能力清单 + 注册指针(相对路径随注入根派生)
         QCOMPARE(sw.value(QStringLiteral("RegisteredApplications/JanusPic"))
                      .toString(),
-                 QStringLiteral(
-                     "Software\\JanusPicTestAssoc\\JanusPic\\Capabilities"));
+                 root.mid(root.indexOf(QLatin1Char('\\')) + 1)
+                     + QStringLiteral("\\JanusPic\\Capabilities"));
         QCOMPARE(
             sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationName"))
                 .toString(),
@@ -729,18 +743,19 @@ private slots:
             QStringLiteral("Classes/.png/OpenWithProgids/JanusPic.Image")));
         QVERIFY(sw.contains(QStringLiteral(
             "JanusPic/Capabilities/FileAssociations/.jpg")));
-
-        QSettings(root, QSettings::NativeFormat).clear();   // 用后清理
+        // 清理由 guard 析构承担(断言失败路径同样生效)
 #endif
     }
 
     void defaultAppsUriPicksByBuild() {
-        // registeredAppUser 深链最低支持 Win11 22H2(22621);更早回退总页。
+        // 官方边界带 UBR(22000.1817/22621.1555),运行时取不到;未达标
+        // 系统忽略参数落总页与不带参等价,故按 Win11 起始版 22000 放行
+        // (Codex 复核二轮低1)。Win10 保持总页。
         QCOMPARE(SettingsDialog::defaultAppsUri(19045),   // Win10 22H2
                  QStringLiteral("ms-settings:defaultapps"));
-        QCOMPARE(SettingsDialog::defaultAppsUri(22000),   // Win11 21H2
+        QCOMPARE(SettingsDialog::defaultAppsUri(21999),   // 阈值下沿
                  QStringLiteral("ms-settings:defaultapps"));
-        QCOMPARE(SettingsDialog::defaultAppsUri(22621),   // Win11 22H2
+        QCOMPARE(SettingsDialog::defaultAppsUri(22000),   // Win11 21H2
                  QStringLiteral(
                      "ms-settings:defaultapps?registeredAppUser=JanusPic"));
         QCOMPARE(SettingsDialog::defaultAppsUri(26100),   // Win11 24H2
@@ -756,7 +771,9 @@ private slots:
         QSKIP("Windows 注册表专属");
 #else
         const QString root =
-            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestAssocUi");
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestAssocUi%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};   // 失败中途退出也解除 handler+清键
         QSettings(root, QSettings::NativeFormat).clear();
         m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
         SettingsDialog dlg(m_ctx);
@@ -764,6 +781,7 @@ private slots:
         m_msSettingsUrls.clear();
         QDesktopServices::setUrlHandler(
             QStringLiteral("ms-settings"), this, "captureMsSettings");
+        guard.handler = true;
 
         // 只勾 jpg → 注册按钮:注册表+config 持久化+成功文案
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
@@ -797,6 +815,8 @@ private slots:
         QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
                      .toStringList(),
                  (QStringList{QStringLiteral("jpg"), QStringLiteral("png")}));
+        // 成功文案按本次数量刷新(不残留"已注册 1 个类型"旧文案)
+        QVERIFY(note->text().contains(QStringLiteral("已注册 2 个类型")));
 
         // 全不选 → 设为默认被拦:不深链、不注册,提示先勾选
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
@@ -807,9 +827,50 @@ private slots:
         sw.sync();
         QVERIFY(sw.contains(QStringLiteral(   // 未执行空集注册(jpg 还在)
             "JanusPic/Capabilities/FileAssociations/.jpg")));
+        // handler 解除与键清理由 guard 析构承担
+#endif
+    }
 
-        QDesktopServices::unsetUrlHandler(QStringLiteral("ms-settings"));
-        QSettings(root, QSettings::NativeFormat).clear();
+    void fileAssocButtonsSurfaceRegistryFailure() {
+        // Codex 复核二轮低3:失败分支——注册写不进时按钮须显示失败文案、
+        // 不写 config、不深链。非提权进程写 HKLM 必败,以此构造真实失败;
+        // 若测试被提权运行则该分支不可测,跳过(guard 兜底清理)。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\JanusPicTestDeny%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"),
+                   QStringList{QStringLiteral("jpg")});
+        SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);
+        m_msSettingsUrls.clear();
+        QDesktopServices::setUrlHandler(
+            QStringLiteral("ms-settings"), this, "captureMsSettings");
+        guard.handler = true;
+
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        dlg.findChild<QToolButton*>(QStringLiteral("assoc_png"))->setChecked(true);
+        dlg.findChild<QPushButton*>(QStringLiteral("assocRegister"))->click();
+        auto* note = dlg.findChild<QLabel*>(QStringLiteral("assocNote"));
+        QVERIFY(note);
+        if (!note->text().contains(QStringLiteral("注册失败")))
+            QSKIP("提权运行:HKLM 可写,失败分支在此环境不可测");
+        // 失败不得覆盖既有 config
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
+                     .toStringList(),
+                 QStringList{QStringLiteral("jpg")});
+
+        // 设为默认同样拦截:失败文案、不深链、不写 config
+        dlg.findChild<QPushButton*>(
+               QStringLiteral("assocOpenSystemDefaults"))->click();
+        QVERIFY(m_msSettingsUrls.isEmpty());
+        QVERIFY(note->text().contains(QStringLiteral("注册失败")));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
+                     .toStringList(),
+                 QStringList{QStringLiteral("jpg")});
 #endif
     }
 

@@ -46,16 +46,18 @@ public:
     // 文件关联注册(HKCU,无需管理员):ProgId+OpenWithProgids 进「打开
     // 方式」候选;RegisteredApplications+Capabilities 进系统「默认应用」
     // 列表(缺后者时设置页搜不到本程序)。all 中未选的扩展名同步移除。
-    // softwareRoot 缺省为真实 HKCU\Software,测试注入隔离根。返回写入是
-    // 否成功(sync 后查 QSettings::status);仅真实根成功时才广播
-    // SHChangeNotify,注入根不触全局外壳通知。
+    // softwareRoot 缺省为真实 HKCU\Software,测试注入隔离根。返回"全部
+    // 变更已落盘"(sync 后 status + 逐项回读;remove 失败不进 status,
+    // 单靠 status 会谎报)。真实根无论成败一律广播 SHChangeNotify(部分
+    // 写入也需外壳刷新),注入根不触全局通知。
     static bool registerFileAssociations(
         const QStringList& selected, const QStringList& all,
         const QString& exePath,
         const QString& softwareRoot =
             QStringLiteral("HKEY_CURRENT_USER\\Software"));
-    // 「默认应用」页 URI:build>=22621(Win11 22H2,registeredAppUser
-    // 深链的最低支持线)直达本程序页,否则回退总页。
+    // 「默认应用」页 URI:build>=22000(Win11)带 registeredAppUser 深链
+    // 直达本程序页(未装支持性 CU 的系统会忽略参数落总页,等价降级),
+    // Win10 回退总页。
     static QString defaultAppsUri(int winBuild);
     // 测试注入:文件关联两按钮写入的注册表根(缺省真实 HKCU\Software)。
     void setAssocRegistryRootForTest(const QString& root);
