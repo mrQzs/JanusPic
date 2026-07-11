@@ -842,6 +842,51 @@ private slots:
         QVERIFY(rowTitles.contains(QStringLiteral("默认份数")));
     }
 
+    // ---- 片2 Codex 复核修正:无障碍名/视觉焦点链/窄窗横向可达 ----
+
+    void rowControlsCarryAccessibleNames() {
+        // 复核修正(中1):无文本控件以行主文作无障碍名(读屏可辨)。
+        SettingsDialog dlg(m_ctx);
+        auto* cb = dlg.findChild<QCheckBox*>(QStringLiteral("restoreSession"));
+        QVERIFY(cb);
+        QCOMPARE(cb->accessibleName(), QStringLiteral("启动时恢复上次会话"));
+        auto* hud = dlg.findChild<QCheckBox*>(QStringLiteral("hudDefault"));
+        QVERIFY(hud);
+        QCOMPARE(hud->accessibleName(), QStringLiteral("默认显示 HUD 信息浮层"));
+    }
+
+    void tabOrderFollowsVisualOrder() {
+        // 复核修正(中2):性能页构造序(内存组先建)≠视觉序(解码组在前),
+        // 焦点链须按视觉序——threads→memLow 的前向距离应短于反向。
+        SettingsDialog dlg(m_ctx);
+        auto* threads = dlg.findChild<QSpinBox*>(QStringLiteral("decodeThreads"));
+        auto* memLow  = dlg.findChild<QRadioButton*>(QStringLiteral("memLow"));
+        QVERIFY(threads); QVERIFY(memLow);
+        const auto distance = [](QWidget* from, QWidget* to) {
+            QWidget* w = from;
+            for (int i = 1; i < 1000; ++i) {
+                w = w->nextInFocusChain();
+                if (!w) break;
+                if (w == to) return i;
+            }
+            return 1000;
+        };
+        QVERIFY(distance(threads, memLow) < distance(memLow, threads));
+    }
+
+    void settingsPagesAllowHorizontalReach() {
+        // 复核修正(中3):窄窗下超宽内容(关联磁贴栅格等)须可横向滚动到达,
+        // 不得被 AlwaysOff 裁掉。
+        SettingsDialog dlg(m_ctx);
+        auto* stack = dlg.findChild<QStackedWidget*>();
+        QVERIFY(stack);
+        for (int i = 0; i < stack->count(); ++i) {
+            auto* scroll = qobject_cast<QScrollArea*>(stack->widget(i));
+            QVERIFY(scroll);
+            QCOMPARE(scroll->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
+        }
+    }
+
     // ---- 设计对齐片4:头部行(标题+搜索)+ Ctrl+K + 设置项过滤 ----
 
     void headerCarriesTitleAndSearch() {

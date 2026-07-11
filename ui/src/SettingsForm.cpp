@@ -137,7 +137,15 @@ QWidget* SettingsGroup::addRow(const QString& title, const QString& desc,
         labels->addWidget(ld);
     }
     lay->addLayout(labels, 1);
-    if (control) lay->addWidget(control, 0, Qt::AlignVCenter);
+    if (control) {
+        lay->addWidget(control, 0, Qt::AlignVCenter);
+        // Codex 复核修正(中1):无文本控件(裸开关等)以行主文作无障碍名,
+        // 并建 buddy 关系——读屏否则拿不到任何名字。已有名(复合控件内
+        // 自带文本)不覆盖。
+        lt->setBuddy(control);
+        if (control->accessibleName().isEmpty())
+            control->setAccessibleName(title);
+    }
     return appendRow(row);
 }
 
@@ -217,13 +225,44 @@ void SettingsGroup::changeEvent(QEvent* e) {
         retintIcon();
 }
 
+namespace {
+void collectFocusablesFromWidget(QWidget* w, QVector<QWidget*>& out);
+
+// 按布局树先序收集可 Tab 部件(视觉序)。
+void collectFocusablesFromLayout(QLayout* lay, QVector<QWidget*>& out) {
+    for (int i = 0; i < lay->count(); ++i) {
+        QLayoutItem* item = lay->itemAt(i);
+        if (QWidget* w = item->widget()) collectFocusablesFromWidget(w, out);
+        else if (QLayout* sub = item->layout()) collectFocusablesFromLayout(sub, out);
+    }
+}
+
+void collectFocusablesFromWidget(QWidget* w, QVector<QWidget*>& out) {
+    if (w->focusPolicy() & Qt::TabFocus) out.push_back(w);
+    if (w->layout()) collectFocusablesFromLayout(w->layout(), out);
+}
+
+// Codex 复核修正(中2):行式重排后构造序≠视觉序(如性能页内存组先建、
+// 视觉却在解码组后),Qt 焦点链跟构造序会跨组乱跳——按布局视觉序重链。
+void fixTabOrderToVisual(QWidget* page) {
+    if (!page->layout()) return;
+    QVector<QWidget*> order;
+    collectFocusablesFromLayout(page->layout(), order);
+    for (int i = 0; i + 1 < order.size(); ++i)
+        QWidget::setTabOrder(order.at(i), order.at(i + 1));
+}
+}  // namespace
+
 QWidget* wrapSettingsPage(QWidget* page) {
+    fixTabOrderToVisual(page);
     auto* scroll = new QScrollArea;
     scroll->setObjectName(page->objectName() + QStringLiteral("Scroll"));
     scroll->setProperty("janusSettingsPage", true);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // Codex 复核修正(中3):窄窗下超宽内容须可横向滚达,AlwaysOff 会裁掉
+    // 最右控件(设计 hidden 语义让位于可达性)。
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     scroll->setWidget(page);
     return scroll;
 }
