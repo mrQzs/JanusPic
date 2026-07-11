@@ -295,3 +295,24 @@ input { font-family: inherit; }
 .demo .pbtn:hover { background: var(--surface-hover); color: var(--text); }
 .demo .pbtn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
 .demo #segTheme { display: flex; flex-direction: column; gap: 4px; }
+
+
+/* ============ 打印默认值页(§10 增补) ============ */
+.mrg-grid { display: flex; align-items: flex-start; gap: 8px; }
+.mrg { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mrg input { width: 54px; height: 32px; text-align: center; font-family: var(--font-mono); font-size: var(--text-sm);
+  color: var(--text); background: var(--surface-raised); border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm); outline: 0; }
+.mrg input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+.mrg .ml { font-size: var(--text-2xs); color: var(--text-faint); }
+.mlock { width: 32px; height: 32px; border: 1px solid var(--hairline); border-radius: var(--radius-sm);
+  background: var(--surface-sunken); color: var(--text-muted); display: grid; place-items: center; }
+.mlock:hover { background: var(--surface-hover); color: var(--text); }
+.mlock.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.pstep { display: inline-flex; align-items: stretch; height: 34px; border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm); background: var(--surface-raised); overflow: hidden; }
+.pstep button { width: 32px; border: 0; background: transparent; color: var(--text-muted);
+  display: grid; place-items: center; }
+.pstep button:hover { background: var(--surface-hover); color: var(--text); }
+.pstep .v { min-width: 52px; display: grid; place-items: center; font-family: var(--font-mono);
+  font-size: var(--text-base); color: var(--text); border-left: 1px solid var(--hairline); border-right: 1px solid var(--hairline); }

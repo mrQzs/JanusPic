@@ -44,6 +44,7 @@
       <button class="navitem" data-p="assoc"><svg class="i"><use href="#i-image"></use></svg>文件关联<span class="badge" id="assocBadge">9</span></button>
       <button class="navitem" data-p="perf"><svg class="i"><use href="#i-histogram"></use></svg>性能与缓存</button>
       <button class="navitem" data-p="keys"><svg class="i"><use href="#i-type"></use></svg>快捷键<span class="badge">P08</span></button>
+      <button class="navitem" data-p="print"><svg class="i"><use href="#i-print"></use></svg>打印</button>
     </nav>
 
     <!-- 右侧内容 -->
@@ -271,6 +272,38 @@
         </div>
       </section>
 
+      <!-- ============ 打印 ============ -->
+      <section class="panel" data-p="print">
+        <div class="sgroup">
+          <div class="sgroup-t"><svg class="i"><use href="#i-print"></use></svg>打印默认值</div>
+          <div class="sgroup-d">打印预览首次打开与「恢复默认」时使用的基线;打印时可临时改,不回写这里。</div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">默认纸张</div><div class="ld">写入 print/default/paper。</div></div>
+            <div class="sctrl"><div class="sselect"><select id="prtPaper">
+              <option>A4</option><option>A3</option><option>A5</option><option>Letter</option><option>Legal</option>
+            </select></div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">默认边距(mm)</div><div class="ld">四向各自设置;打开联动锁后改一项即同步四向。</div></div>
+            <div class="sctrl"><div class="mrg-grid" id="prtMargins">
+              <label class="mrg"><input value="10" inputmode="numeric" data-m="t"><span class="ml">上</span></label>
+              <label class="mrg"><input value="10" inputmode="numeric" data-m="b"><span class="ml">下</span></label>
+              <label class="mrg"><input value="10" inputmode="numeric" data-m="l"><span class="ml">左</span></label>
+              <label class="mrg"><input value="10" inputmode="numeric" data-m="r"><span class="ml">右</span></label>
+              <button class="mlock on" id="prtLock" title="四向联动"><svg class="i i-sm"><use href="#i-lock"></use></svg></button>
+            </div></div>
+          </div>
+          <div class="srow">
+            <div class="slabel"><div class="lt">默认份数</div></div>
+            <div class="sctrl"><div class="pstep" id="prtCopies">
+              <button data-d="-1"><svg class="i i-sm"><use href="#i-minus"></use></svg></button>
+              <span class="v">1</span>
+              <button data-d="1"><svg class="i i-sm"><use href="#i-plus"></use></svg></button>
+            </div></div>
+          </div>
+        </div>
+      </section>
+
     </div>
   </div>
 
@@ -292,6 +325,7 @@
   <button class="pbtn" data-p="assoc" title="文件关联"><svg class="i"><use href="#i-image"></use></svg></button>
   <button class="pbtn" data-p="perf" title="性能与缓存"><svg class="i"><use href="#i-histogram"></use></svg></button>
   <button class="pbtn" data-p="keys" title="快捷键"><svg class="i"><use href="#i-type"></use></svg></button>
+  <button class="pbtn" data-p="print" title="打印"><svg class="i"><use href="#i-print"></use></svg></button>
   <div class="sep"></div>
   <div id="segTheme">
     <button class="pbtn on" data-t="light" title="浅色主题"><svg class="i"><use href="#i-sun"></use></svg></button>

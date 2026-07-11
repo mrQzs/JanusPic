@@ -270,4 +270,37 @@
     });
   });
 
+
+  /* ============ 打印默认值页(§10 增补) ============ */
+  (function () {
+    const lock = $('#prtLock');
+    if (!lock) return;
+    // 四向边距联动锁
+    lock.addEventListener('click', () => {
+      lock.classList.toggle('on');
+      lock.querySelector('use').setAttribute('href', lock.classList.contains('on') ? '#i-lock' : '#i-unlock');
+      flashSaved();
+    });
+    $$('#prtMargins .mrg input').forEach(inp => {
+      inp.addEventListener('input', () => {
+        if (lock.classList.contains('on')) {
+          $$('#prtMargins .mrg input').forEach(o => { if (o !== inp) o.value = inp.value; });
+        }
+        flashSaved();
+      });
+      inp.addEventListener('blur', () => {
+        let v = parseInt(inp.value, 10); if (isNaN(v)) v = 10;
+        inp.value = Math.max(0, Math.min(50, v));
+      });
+    });
+    // 份数 stepper 1-99
+    const step = $('#prtCopies'), out = step.querySelector('.v');
+    step.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      out.textContent = Math.max(1, Math.min(99, (+out.textContent) + (+b.dataset.d)));
+      flashSaved();
+    });
+    $('#prtPaper').addEventListener('change', flashSaved);
+  })();
+
 })();
