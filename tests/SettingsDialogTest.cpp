@@ -18,6 +18,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScreen>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -624,12 +625,16 @@ private slots:
             QStringLiteral("打印")};
         QCOMPARE(titles, expect);
         QVERIFY(!nav->item(0)->icon().isNull());   // 条目带 icons.js 同源图标
-        // 栈页与导航同序:常规页在 0、打印页在末。
+        // 栈页与导航同序:常规页在 0、打印页在末(页可被滚动区包裹)。
         auto* stack = dlg.findChild<QStackedWidget*>();
         QVERIFY(stack);
-        QCOMPARE(stack->widget(0)->objectName(), QStringLiteral("generalPage"));
-        QCOMPARE(stack->widget(stack->count() - 1)->objectName(),
-                 QStringLiteral("printPage"));
+        auto* general = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
+        auto* print   = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
+        QVERIFY(general); QVERIFY(print);
+        QVERIFY(stack->widget(0) == general
+                || stack->widget(0)->isAncestorOf(general));
+        QWidget* last = stack->widget(stack->count() - 1);
+        QVERIFY(last == print || last->isAncestorOf(print));
     }
 
     void pageOrderPutsKeysBeforePrint() {
@@ -676,6 +681,55 @@ private slots:
             QVERIFY(dlg.height() <= scr->availableGeometry().height());
         }
         QVERIFY(dlg.width() >= fh * 30);
+    }
+
+    // ---- 设计对齐片2:行式分组(.sgroup/.srow)+页滚动 ----
+
+    void pagesUseRowGroupsAndScroll() {
+        SettingsDialog dlg(m_ctx);
+        auto* stack = dlg.findChild<QStackedWidget*>();
+        QVERIFY(stack);
+        // 页包进免边框滚动区(设计 .pf-main overflow-y)。
+        QVERIFY(qobject_cast<QScrollArea*>(stack->widget(0)));
+        auto* general = dlg.findChild<QWidget*>(QStringLiteral("generalPage"));
+        QVERIFY(general);
+        // 组头:启动/浏览/文件操作(强调色小字,janusRole=groupTitle)。
+        QStringList groups;
+        for (auto* lab : general->findChildren<QLabel*>())
+            if (lab->property("janusRole").toString()
+                    == QLatin1String("groupTitle"))
+                groups << lab->text();
+        QVERIFY(groups.contains(QStringLiteral("启动")));
+        QVERIFY(groups.contains(QStringLiteral("浏览")));
+        QVERIFY(groups.contains(QStringLiteral("文件操作")));
+        // 布尔项文本移入行主文(rowTitle),控件本体不再带文本
+        // (片3 换开关形态的前置)。
+        auto* restoreCb =
+            dlg.findChild<QCheckBox*>(QStringLiteral("restoreSession"));
+        QVERIFY(restoreCb);
+        QVERIFY(restoreCb->text().isEmpty());
+        bool foundRowTitle = false;
+        for (auto* lab : general->findChildren<QLabel*>())
+            if (lab->property("janusRole").toString() == QLatin1String("rowTitle")
+                && lab->text() == QStringLiteral("启动时恢复上次会话"))
+                foundRowTitle = true;
+        QVERIFY(foundRowTitle);
+    }
+
+    void printPageGroupedByDesign() {
+        SettingsDialog dlg(m_ctx);
+        auto* pp = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
+        QVERIFY(pp);
+        QStringList groupTitles, rowTitles;
+        for (auto* lab : pp->findChildren<QLabel*>()) {
+            const QString role = lab->property("janusRole").toString();
+            if (role == QLatin1String("groupTitle")) groupTitles << lab->text();
+            if (role == QLatin1String("rowTitle"))   rowTitles << lab->text();
+        }
+        QVERIFY(groupTitles.contains(QStringLiteral("打印默认值")));
+        QVERIFY(rowTitles.contains(QStringLiteral("默认纸张")));
+        QVERIFY(rowTitles.contains(QStringLiteral("默认边距")));
+        QVERIFY(rowTitles.contains(QStringLiteral("默认份数")));
     }
 };
 

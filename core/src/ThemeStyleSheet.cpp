@@ -66,7 +66,14 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     // 压过 QApplication::setFont(样式表下字体不传播),缩放必须写进样式表。
     // ≤0 回落 100;宽夹取 50–300 防呆,策略窄域(85–130)由设置层夹取。
     const int pct = fontScalePercent > 0 ? qBound(50, fontScalePercent, 300) : 100;
-    v["font-size"]      = QStringLiteral("%1px").arg(qRound(13.0 * pct / 100.0));
+    const auto scaledPx = [pct](qreal base) {
+        return QStringLiteral("%1px").arg(qRound(base * pct / 100.0));
+    };
+    v["font-size"]      = scaledPx(13.0);
+    // 片2 行式分组多档字号(tokens.css text-2xs/sm/md),随缩放等比。
+    v["font-size-2xs"]  = scaledPx(10.0);
+    v["font-size-sm"]   = scaledPx(12.0);
+    v["font-size-md"]   = scaledPx(14.0);
     // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
     QString qss = QStringLiteral(R"(
 QWidget {
@@ -227,6 +234,14 @@ QPushButton[janusGhostBtn="true"]:hover { background-color: %surface-hover%; col
 QPushButton[janusGhostBtn="true"]:pressed { background-color: %surface-active%; }
 /* 设置窗底栏(设计 .pf-foot):上缘 hairline 分界(QFrame 才吃 QSS 盒模型)。 */
 #settingsFoot { border-top: 1px solid %hairline%; }
+/* 行式设置分组(设计 .sgroup/.srow):组头强调色小字、行主文/描述分级字号,
+   hairline 通用分隔条,设置页滚动区免边框。 */
+QLabel[janusRole="groupTitle"] { color: %accent%; font-size: %font-size-2xs%; font-weight: 600; background: transparent; }
+QLabel[janusRole="groupDesc"] { color: %text-faint%; font-size: %font-size-sm%; background: transparent; }
+QLabel[janusRole="rowTitle"] { font-size: %font-size-md%; font-weight: 500; background: transparent; }
+QLabel[janusRole="rowDesc"] { color: %text-faint%; font-size: %font-size-sm%; background: transparent; }
+QFrame[janusHairline="true"] { background-color: %hairline%; border: none; }
+QScrollArea[janusSettingsPage="true"] { background: %surface%; border: none; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

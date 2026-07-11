@@ -133,8 +133,37 @@ private slots:
         const QString qss130 =
             generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 130);
         QVERIFY(qss130.contains(QStringLiteral("font-size: 17px"))); // 16.9 → 17
-        QVERIFY2(!qss130.contains(QStringLiteral("font-size: 13px")),
+        // 基准声明(QWidget 块)必须被参数化:片2 起多档字号令牌并存
+        // (2xs@130%=13px 合法),不再全局断言无 13px,改钉 QWidget 块本体。
+        const int blockAt = qss130.indexOf(QStringLiteral("QWidget {"));
+        QVERIFY(blockAt >= 0);
+        const QString baseBlock =
+            qss130.mid(blockAt, qss130.indexOf(QLatin1Char('}'), blockAt) - blockAt);
+        QVERIFY(baseBlock.contains(QStringLiteral("font-size: 17px")));
+        QVERIFY2(!baseBlock.contains(QStringLiteral("font-size: 13px")),
                  "基准字号声明必须被参数化,不得残留 13px");
+    }
+    void multiScaleFontTokensFollowScale() {
+        // 片2 行式分组的多档字号令牌(2xs/sm/md)随缩放等比生成。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 100);
+        QVERIFY(qss.contains(QStringLiteral("font-size: 10px")));   // 2xs 组头
+        QVERIFY(qss.contains(QStringLiteral("font-size: 12px")));   // sm 行描述
+        QVERIFY(qss.contains(QStringLiteral("font-size: 14px")));   // md 行主文
+        const QString qss130 = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer, 130);
+        QVERIFY(qss130.contains(QStringLiteral("font-size: 13px"))); // 2xs 13.0
+        QVERIFY(qss130.contains(QStringLiteral("font-size: 16px"))); // sm 15.6→16
+        QVERIFY(qss130.contains(QStringLiteral("font-size: 18px"))); // md 18.2→18
+    }
+    void styleSheetCarriesSettingsFormRules() {
+        // 片2 行式分组:组头/行主文/行描述按 janusRole 取样式;hairline 分隔;
+        // 设置页滚动区免边框透底。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"groupTitle\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"rowTitle\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"rowDesc\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusRole=\"groupDesc\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusHairline=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusSettingsPage=\"true\"")));
     }
     void fontScaleGuardsInvalidInput() {
         // 非法/越界入参防呆:≤0 回落基准;远超策略域的值宽夹取(50–300),

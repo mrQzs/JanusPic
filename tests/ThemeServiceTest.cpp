@@ -95,7 +95,15 @@ private slots:
         janus::ui::ThemeService svc(&cfg, &bus);
         svc.apply();
         QVERIFY(qApp->styleSheet().contains(QStringLiteral("font-size: 17px")));
-        QVERIFY(!qApp->styleSheet().contains(QStringLiteral("font-size: 13px")));
+        // 基准声明(QWidget 块)须被参数化:设计对齐片2起多档字号令牌并存
+        // (text-2xs 10px @130% = 13px 合法),全局无 13px 的断言改钉基准块。
+        const QString qss = qApp->styleSheet();
+        const int blockAt = qss.indexOf(QStringLiteral("QWidget {"));
+        QVERIFY(blockAt >= 0);
+        const QString baseBlock =
+            qss.mid(blockAt, qss.indexOf(QLatin1Char('}'), blockAt) - blockAt);
+        QVERIFY(baseBlock.contains(QStringLiteral("font-size: 17px")));
+        QVERIFY(!baseBlock.contains(QStringLiteral("font-size: 13px")));
         // 主题明暗切换重生成 QSS 时缩放不得丢失。
         svc.setMode(ThemeMode::Dark);
         QVERIFY(qApp->styleSheet().contains(QStringLiteral("font-size: 17px")));

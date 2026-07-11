@@ -1,0 +1,45 @@
+#pragma once
+
+#include <QString>
+#include <QWidget>
+
+class QLabel;
+class QVBoxLayout;
+
+namespace janus::ui {
+
+// 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):
+//   组头 = 强调色小字标题(可带 icons.js 同源图标)+ 可选组描述;
+//   行   = 左标签块(主文 rowTitle + 可选描述 rowDesc)/ 右控件,行间 hairline。
+// 视觉走全局 QSS 的 janusRole/janusHairline 属性段;尺寸按字高派生不写死。
+// 仅设置窗使用(内部类,非导出)。
+class SettingsGroup final : public QWidget {
+    Q_OBJECT
+public:
+    explicit SettingsGroup(const QString& title, const QString& iconId,
+                           QWidget* parent = nullptr);
+
+    void setDescription(const QString& text);   // 组描述(标题下,faint 小字)
+    // 标准行:控件靠右垂直居中;desc 空则单行主文。返回行容器(搜索过滤用)。
+    QWidget* addRow(const QString& title, const QString& desc, QWidget* control);
+    // 撑满行:内容占整行宽(磁贴栅格/批量工具条/动态提示等)。
+    QWidget* addWideRow(QWidget* content);
+
+protected:
+    void changeEvent(QEvent* e) override;   // 主题/字号变化重打组头图标(位图非 QSS)
+
+private:
+    QWidget* appendRow(QWidget* row);   // 行间插 hairline 后入列
+    void retintIcon();
+
+    QString      m_iconId;
+    QLabel*      m_iconLabel = nullptr;
+    QVBoxLayout* m_lay       = nullptr;
+    int          m_rowCount  = 0;
+};
+
+// 把设置页包进免边框滚动区(设计 .pf-main overflow-y);page 保持 objectName
+// 可被 findChild 定位。返回滚动区(交 QStackedWidget 持有)。
+QWidget* wrapSettingsPage(QWidget* page);
+
+}  // namespace janus::ui
