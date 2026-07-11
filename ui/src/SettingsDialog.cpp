@@ -262,11 +262,11 @@ QWidget* SettingsDialog::buildAppearancePage() {
     styleSliderValueLabel(m_thumbSizeLabel);
 
     // HUD 默认显示 / 缩略图条默认可见(片2:文本移入行主文,控件裸指示器)。
-    m_hudDefault = new QCheckBox(page);
+    m_hudDefault = new JanusSwitch(page);
     m_hudDefault->setObjectName(QStringLiteral("hudDefault"));
     connect(m_hudDefault, &QCheckBox::toggled, page,
             [this](bool on) { emit hudDefaultChanged(on); });
-    m_thumbStrip = new QCheckBox(page);
+    m_thumbStrip = new JanusSwitch(page);
     m_thumbStrip->setObjectName(QStringLiteral("thumbStripVisible"));
     connect(m_thumbStrip, &QCheckBox::toggled, page,
             [this](bool on) { emit thumbStripVisibleChanged(on); });
@@ -352,7 +352,7 @@ QWidget* SettingsDialog::buildAppearancePage() {
     styleSliderValueLabel(fontScaleLabel);
 
     // 显示底部状态栏(设计画布组)。
-    m_statusBarVisible = new QCheckBox(page);
+    m_statusBarVisible = new JanusSwitch(page);
     m_statusBarVisible->setObjectName(QStringLiteral("statusBarVisible"));
     {
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
@@ -697,7 +697,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
             c->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
     });
 
-    m_confirmOverwrite = new QCheckBox(page);
+    m_confirmOverwrite = new JanusSwitch(page);
     m_confirmOverwrite->setObjectName(QStringLiteral("confirmOverwrite"));
     {
         QSignalBlocker b(m_confirmOverwrite);
@@ -754,7 +754,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
 
     // 片3:启动时自动检查(默认关——不做未经同意的网络请求)。
-    m_checkOnLaunch = new QCheckBox(page);
+    m_checkOnLaunch = new JanusSwitch(page);
     m_checkOnLaunch->setObjectName(QStringLiteral("checkUpdateOnLaunch"));
     {
         QSignalBlocker b(m_checkOnLaunch);
@@ -767,7 +767,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
 
     // ---- P25 启动 ----
-    m_restoreSession = new QCheckBox(page);
+    m_restoreSession = new JanusSwitch(page);
     m_restoreSession->setObjectName(QStringLiteral("restoreSession"));
     {
         QSignalBlocker b(m_restoreSession);
@@ -780,7 +780,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
 
     // A3 单实例:重复启动把文件转投已开实例。main() 启动时读键,重启生效。
-    m_singleInstance = new QCheckBox(page);
+    m_singleInstance = new JanusSwitch(page);
     m_singleInstance->setObjectName(QStringLiteral("singleInstance"));
     {
         QSignalBlocker b(m_singleInstance);
@@ -815,7 +815,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
         emit wheelNavigatesChanged(on);
     });
 
-    m_wrapAround = new QCheckBox(page);
+    m_wrapAround = new JanusSwitch(page);
     m_wrapAround->setObjectName(QStringLiteral("wrapAround"));
     {
         QSignalBlocker b(m_wrapAround);
@@ -829,7 +829,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
 
     // ---- P13 视图锁定:切图保持缩放/平移(看图器惯例,默认开启) ----
-    m_lockZoom = new QCheckBox(page);
+    m_lockZoom = new JanusSwitch(page);
     m_lockZoom->setObjectName(QStringLiteral("lockZoom"));
     {
         QSignalBlocker b(m_lockZoom);
@@ -843,7 +843,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
         emit lockZoomChanged(on);
     });
 
-    m_lockPan = new QCheckBox(page);
+    m_lockPan = new JanusSwitch(page);
     m_lockPan->setObjectName(QStringLiteral("lockPan"));
     {
         QSignalBlocker b(m_lockPan);
@@ -858,7 +858,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
 
     // P13c:小图放大适应窗口(IrfanView 式"所有图适配";默认关=小图 1:1)。
-    m_upscaleSmall = new QCheckBox(page);
+    m_upscaleSmall = new JanusSwitch(page);
     m_upscaleSmall->setObjectName(QStringLiteral("upscaleSmall"));
     {
         QSignalBlocker b(m_upscaleSmall);
@@ -872,7 +872,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
 
     // P13d:每图视图状态记忆(会话内回看还原,优先于锁定;默认开)。
-    m_perImageView = new QCheckBox(page);
+    m_perImageView = new JanusSwitch(page);
     m_perImageView->setObjectName(QStringLiteral("perImageView"));
     {
         QSignalBlocker b(m_perImageView);

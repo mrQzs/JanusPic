@@ -1,7 +1,9 @@
 #include "SettingsDialog.h"
+#include "SettingsForm.h"        // 设计对齐片3a:JanusSwitch 开关形态
 #include "PrintOptionsStore.h"   // F06 片2：设置页默认值往返校验
 
 #include "janus/core/CoreContext.h"
+#include "janus/core/ThemeStyleSheet.h"   // 视觉快照:真全局 QSS+调色板
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/plugin/IThemeService.h"
@@ -763,6 +765,52 @@ private slots:
         QVERIFY(foundRowTitle);
     }
 
+    // ---- 设计对齐片3a:布尔行开关形态(.switch) ----
+
+    void booleanRowsUseSwitchControls() {
+        SettingsDialog dlg(m_ctx);
+        // 全部布尔设置行换 JanusSwitch(QCheckBox 子类,API/信号契约不变)。
+        const QStringList names{
+            QStringLiteral("restoreSession"), QStringLiteral("singleInstance"),
+            QStringLiteral("checkUpdateOnLaunch"), QStringLiteral("wrapAround"),
+            QStringLiteral("lockZoom"), QStringLiteral("lockPan"),
+            QStringLiteral("upscaleSmall"), QStringLiteral("perImageView"),
+            QStringLiteral("confirmOverwrite"), QStringLiteral("hudDefault"),
+            QStringLiteral("thumbStripVisible"), QStringLiteral("statusBarVisible")};
+        for (const QString& n : names) {
+            auto* cb = dlg.findChild<QCheckBox*>(n);
+            QVERIFY2(cb, qPrintable(n));
+            QVERIFY2(qobject_cast<janus::ui::JanusSwitch*>(cb), qPrintable(n));
+        }
+    }
+
+    void switchPaintsAccentTrackWhenOn() {
+        // 自绘开关:选中轨道取调色板 Highlight;开/关渲染可区分。
+        janus::ui::JanusSwitch sw;
+        QPalette p = sw.palette();
+        const QColor accent(0, 150, 200);
+        p.setColor(QPalette::Highlight, accent);
+        sw.setPalette(p);
+        sw.resize(sw.sizeHint());
+        sw.setChecked(true);
+        const QImage on = sw.grab().toImage()
+                              .convertToFormat(QImage::Format_ARGB32);
+        bool hit = false;
+        for (int y = 0; y < on.height() && !hit; ++y)
+            for (int x = 0; x < on.width() && !hit; ++x) {
+                const QColor c = on.pixelColor(x, y);
+                if (c.alpha() < 200) continue;
+                if (qAbs(c.red() - accent.red()) + qAbs(c.green() - accent.green())
+                    + qAbs(c.blue() - accent.blue()) < 60) hit = true;
+            }
+        QVERIFY2(hit, "开态轨道应含强调色像素");
+        sw.setChecked(false);
+        QVERIFY(sw.grab().toImage() != on);
+        // 尺寸按字高派生(设计 40×23 @ fm≈18)。
+        const int fh = sw.fontMetrics().height();
+        QCOMPARE(sw.sizeHint().height(), qMax(18, qRound(fh * 1.28)));
+    }
+
     void printPageGroupedByDesign() {
         SettingsDialog dlg(m_ctx);
         auto* pp = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
@@ -777,6 +825,38 @@ private slots:
         QVERIFY(rowTitles.contains(QStringLiteral("默认纸张")));
         QVERIFY(rowTitles.contains(QStringLiteral("默认边距")));
         QVERIFY(rowTitles.contains(QStringLiteral("默认份数")));
+    }
+
+    // ---- 视觉快照导出(人工目检用,非断言) ----
+    // 设 JANUS_SNAPSHOT_DIR 后逐页导出明暗两套 PNG:与真机同一
+    // generateStyleSheet/buildPalette,offscreen grab 即所见样式。
+    // 未设环境变量时静默通过(不进常规回归的噪声)。
+    void exportVisualSnapshotsWhenRequested() {
+        const QString dir =
+            qEnvironmentVariable("JANUS_SNAPSHOT_DIR");
+        if (dir.isEmpty()) return;
+        const QPalette savedPal = qApp->palette();
+        for (ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark}) {
+            qApp->setPalette(janus::core::buildPalette(
+                mode, ThemeAccent::Viewer));
+            qApp->setStyleSheet(janus::core::generateStyleSheet(
+                mode, ThemeAccent::Viewer, 100));
+            m_theme->m_mode = mode;
+            SettingsDialog dlg(m_ctx);
+            dlg.show();
+            auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+            QVERIFY(nav);
+            const QString tag = (mode == ThemeMode::Dark)
+                ? QStringLiteral("dark") : QStringLiteral("light");
+            for (int i = 0; i < nav->count(); ++i) {
+                nav->setCurrentRow(i);
+                QCoreApplication::processEvents();
+                dlg.grab().save(QStringLiteral("%1/settings-%2-p%3.png")
+                                    .arg(dir, tag).arg(i));
+            }
+        }
+        qApp->setStyleSheet(QString());
+        qApp->setPalette(savedPal);
     }
 };
 

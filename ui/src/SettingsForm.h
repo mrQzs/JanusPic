@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QCheckBox>
 #include <QString>
 #include <QWidget>
 
@@ -7,6 +8,20 @@ class QLabel;
 class QVBoxLayout;
 
 namespace janus::ui {
+
+// 开关(设计 .switch):胶囊轨道+滑钮,选中态轨道取调色板 Highlight(随
+// 当前强调族)。继承 QCheckBox 保留状态/信号 API(findChild<QCheckBox*>
+// 与既有测试兼容),整体自绘替换指示器;尺寸按字高派生(设计 40×23 @ fm≈18)。
+class JanusSwitch final : public QCheckBox {
+    Q_OBJECT
+public:
+    explicit JanusSwitch(QWidget* parent = nullptr);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+};
 
 // 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):
 //   组头 = 强调色小字标题(可带 icons.js 同源图标)+ 可选组描述;

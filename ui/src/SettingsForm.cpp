@@ -6,10 +6,78 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
 namespace janus::ui {
+
+namespace {
+// 双色线性混合(off 轨道色 = 前景弱化叠底,palette 无 surface-active 角色)。
+QColor mixColor(const QColor& base, const QColor& over, qreal t) {
+    return QColor(qRound(base.red()   + (over.red()   - base.red())   * t),
+                  qRound(base.green() + (over.green() - base.green()) * t),
+                  qRound(base.blue()  + (over.blue()  - base.blue())  * t));
+}
+}  // namespace
+
+JanusSwitch::JanusSwitch(QWidget* parent) : QCheckBox(parent) {
+    setCursor(Qt::PointingHandCursor);
+}
+
+QSize JanusSwitch::sizeHint() const {
+    const int fh = fontMetrics().height();
+    const int h = qMax(18, qRound(fh * 1.28));          // 设计 23px @ fm≈18
+    return QSize(qRound(h * 40.0 / 23.0), h);           // 设计 40×23 比例
+}
+
+QSize JanusSwitch::minimumSizeHint() const { return sizeHint(); }
+
+void JanusSwitch::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (!isEnabled()) p.setOpacity(0.45);
+
+    const QSize s = sizeHint();
+    const QRectF track(0, (height() - s.height()) / 2.0,
+                       s.width(), s.height());
+    const qreal radius = track.height() / 2.0;
+    const QPalette& pal = palette();
+    const bool on = isChecked();
+
+    // 轨道:开=强调色(Highlight 随强调族);关=前景 14% 叠底(近似
+    // surface-active),悬停略深;关态描 hairline 近似(前景 18%)。
+    QColor trackColor = on ? pal.color(QPalette::Highlight)
+                           : mixColor(pal.color(QPalette::Window),
+                                      pal.color(QPalette::WindowText),
+                                      underMouse() ? 0.20 : 0.14);
+    p.setPen(Qt::NoPen);
+    if (!on) {
+        QColor border = pal.color(QPalette::WindowText);
+        border.setAlphaF(0.18);
+        p.setPen(QPen(border, 1));
+    }
+    p.setBrush(trackColor);
+    p.drawRoundedRect(track, radius, radius);
+
+    // 键盘焦点环(强调色细描,无障碍可视)。
+    if (hasFocus()) {
+        QColor ring = pal.color(QPalette::Highlight);
+        ring.setAlphaF(0.55);
+        p.setPen(QPen(ring, 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(track.adjusted(-1.5, -1.5, 1.5, 1.5),
+                          radius + 1.5, radius + 1.5);
+    }
+
+    // 滑钮:开=纯白贴右;关=raised 面贴左(设计 knob 17px,内缩 2px)。
+    const qreal inset = qMax<qreal>(2.0, track.height() * 0.10);
+    const qreal knobD = track.height() - inset * 2;
+    const qreal knobX = on ? track.right() - inset - knobD : track.left() + inset;
+    p.setPen(Qt::NoPen);
+    p.setBrush(on ? QColor(255, 255, 255) : pal.color(QPalette::Base));
+    p.drawEllipse(QRectF(knobX, track.top() + inset, knobD, knobD));
+}
 
 SettingsGroup::SettingsGroup(const QString& title, const QString& iconId,
                              QWidget* parent)
