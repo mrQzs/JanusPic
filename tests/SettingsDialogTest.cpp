@@ -5,6 +5,7 @@
 
 #include "janus/core/CoreContext.h"
 #include "janus/core/ThemeStyleSheet.h"   // 视觉快照:真全局 QSS+调色板
+#include "janus/core/ThemeTokens.h"       // 品牌色块像素取样:tokenColor
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/plugin/IThemeService.h"
@@ -1079,6 +1080,9 @@ private slots:
     // ---- 设计对齐片3c:主题三选择卡(.tcard)+ 品牌强调色锚点 ----
 
     void themeChoicesUseDesignCards() {
+        // 复核修正(中2):followSystem 是持久键,前次运行残留 true 会让
+        // 「跟随系统」卡选中、浅色卡断言失败——用例开头显式复位。
+        m_cfg->set(QStringLiteral("ui/theme/followSystem"), false);
         SettingsDialog dlg(m_ctx);
         auto* light = dlg.findChild<QRadioButton*>(QStringLiteral("themeLight"));
         auto* dark  = dlg.findChild<QRadioButton*>(QStringLiteral("themeDark"));
@@ -1105,19 +1109,37 @@ private slots:
 
     void brandAccentAnchorRowPresent() {
         // 设计 主题 组第二行:固定语义双色展示(看图·青 / 编辑·品红)。
-        SettingsDialog dlg(m_ctx);
-        int chips = 0;
-        bool cyanSwatch = false, magentaSwatch = false;
-        for (auto* f : dlg.findChildren<QFrame*>())
-            if (f->property("janusChip").toBool()) ++chips;
-        for (auto* lab : dlg.findChildren<QLabel*>()) {
-            const QString s = lab->property("janusSwatch").toString();
-            if (s == QLatin1String("cyan"))    cyanSwatch = true;
-            if (s == QLatin1String("magenta")) magentaSwatch = true;
+        // 复核修正(中1)回归钉:真 QSS 下像素取样——芯片内「QLabel 透明底」
+        // 规则特异度曾压过色块规则,色块被渲染成透明。
+        qApp->setStyleSheet(janus::core::generateStyleSheet(
+            ThemeMode::Light, ThemeAccent::Viewer, 100));
+        {
+            SettingsDialog dlg(m_ctx);
+            int chips = 0;
+            QLabel* cyanSwatch = nullptr;
+            QLabel* magentaSwatch = nullptr;
+            for (auto* f : dlg.findChildren<QFrame*>())
+                if (f->property("janusChip").toBool()) ++chips;
+            for (auto* lab : dlg.findChildren<QLabel*>()) {
+                const QString s = lab->property("janusSwatch").toString();
+                if (s == QLatin1String("cyan"))    cyanSwatch = lab;
+                if (s == QLatin1String("magenta")) magentaSwatch = lab;
+            }
+            QVERIFY(chips >= 2);
+            QVERIFY(cyanSwatch);
+            QVERIFY(magentaSwatch);
+            const QColor want = janus::core::tokenColor(
+                janus::plugin::ThemeToken::AccentCyan,
+                janus::plugin::ThemeMode::Light);
+            const QImage img = cyanSwatch->grab().toImage()
+                                   .convertToFormat(QImage::Format_ARGB32);
+            const QColor got = img.pixelColor(img.width() / 2, img.height() / 2);
+            QVERIFY2(qAbs(got.red() - want.red()) + qAbs(got.green() - want.green())
+                         + qAbs(got.blue() - want.blue()) < 60,
+                     qPrintable(QStringLiteral("swatch=%1 want=%2")
+                                    .arg(got.name(), want.name())));
         }
-        QVERIFY(chips >= 2);
-        QVERIFY(cyanSwatch);
-        QVERIFY(magentaSwatch);
+        qApp->setStyleSheet(QString());
     }
 
     // ---- 设计对齐片6:份数步进器(.pstep)+「已自动保存」闪现(.saved) ----

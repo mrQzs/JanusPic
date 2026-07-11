@@ -310,8 +310,10 @@ QFrame[janusChip="true"] {
     border-radius: 6px;
 }
 QFrame[janusChip="true"] QLabel { background: transparent; }
-QLabel[janusSwatch="cyan"] { background-color: %brand-cyan%; border-radius: 4px; }
-QLabel[janusSwatch="magenta"] { background-color: %brand-magenta%; border-radius: 4px; }
+/* 色块选择器带芯片祖先提特异度(Codex 复核):上面的透明标签规则是
+   (0,1,2),裸 QLabel[janusSwatch] 只有 (0,1,1) 会被压成透明。 */
+QFrame[janusChip="true"] QLabel[janusSwatch="cyan"] { background-color: %brand-cyan%; border-radius: 4px; }
+QFrame[janusChip="true"] QLabel[janusSwatch="magenta"] { background-color: %brand-magenta%; border-radius: 4px; }
 /* 步进器(设计 .pstep):raised 圆角壳,值域等宽字体、两侧 hairline 分界。 */
 QFrame[janusStepper="true"] {
     background-color: %surface-raised%;
