@@ -21,7 +21,7 @@ namespace janus::plugin {
 
 namespace {
 constexpr auto kLogCat = "janus.pluginmgr";
-constexpr auto kSupportedPluginAbi = "janus-plugin-2.1";
+constexpr auto kSupportedPluginAbi = "janus-plugin-2.2";
 
 bool isCompatibleAbi(const QString& abi) {
     return abi == QString::fromLatin1(kSupportedPluginAbi);

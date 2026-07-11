@@ -265,7 +265,7 @@ ImageView `zoomChanged` → MainWindow 检查 `zoom > 已解码倍率`(由 Frame
   页闸 m_shownPage/m_pagePending+五编辑对话框 (path,page) 守卫)。复核
   修正:stamp 复核「发起即必完成」(翻页代际曾杀死文件级新鲜度兜底且
   补发被去重挡)、invalidate 补提 pending 翻页(防死等)、页 error undo
-  基态用画布真值、**ABI bump janus-plugin-2.1**(新插件+旧 host 方向由
+  基态用画布真值、**ABI bump janus-plugin-2.2**(新插件+旧 host 方向由
   版本门控把关,57 文件)。168/168 ctest 绿;E2E 真双页 TIFF 全链。
 - ✅ **T9 目录扫描后台化 + 排序键预取**(已完成,2026-07-10,2 片+2 轮
   复核修正):设计片 `docs/design/T9-async-directory-scan.md`(四审过门:

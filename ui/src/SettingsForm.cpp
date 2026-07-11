@@ -95,11 +95,18 @@ QString formatBytes(qint64 bytes) {
     return QStringLiteral("%1 MB").arg(qRound(bytes / (1024.0 * 1024)));
 }
 
+// 复核修正(二轮中):上限(memory/cacheBudgetMB)只约束帧缓存;缩略图
+// 是独立的计数 LRU,不受该预算修剪——不得画进同一预算轨道谎报容量。
+// 轨道只呈现帧缓存对预算的占用,缩略图作图例独立项并标注。
+qint64 usageFreeBytes(qint64 frame, qint64 budget) {
+    return std::max<qint64>(0, budget - frame);
+}
+
 QString usageLegendText(qint64 frame, qint64 thumb, qint64 budget) {
-    const qint64 freeBytes = std::max<qint64>(0, budget - frame);
-    return QStringLiteral("帧缓存 %1 · 缩略图 %2 · 剩余 %3 / 上限 %4")
-        .arg(formatBytes(frame), formatBytes(thumb),
-             formatBytes(freeBytes), formatBytes(budget));
+    return QStringLiteral("帧缓存 %1 · 剩余 %2 / 上限 %3 · 缩略图 %4(独立缓存)")
+        .arg(formatBytes(frame),
+             formatBytes(usageFreeBytes(frame, budget)),
+             formatBytes(budget), formatBytes(thumb));
 }
 }  // namespace
 
@@ -145,27 +152,30 @@ void CacheUsageBar::paintEvent(QPaintEvent*) {
     p.setBrush(trackColor);
     p.drawRoundedRect(track, barH / 2, barH / 2);
 
-    // 分段:A 帧缓存(强调色)/ B 缩略图(品牌品红 55%,随明暗取对应亮度
-    // 不可行——本件不知模式,取浅色锚点定值,与设计 accent-2 语义一致)。
+    // 轨道段:只画帧缓存对预算的占用(复核修正:缩略图不受该预算约束,
+    // 不上轨道)。B 色仅用于图例的缩略图独立项(品牌品红 55%,取浅色锚点
+    // 定值——本件不知明暗模式,与设计 accent-2 语义一致)。
     const QColor colA = pal.color(QPalette::Highlight);
     QColor colB = tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light);
     colB.setAlphaF(0.55);
     if (m_budget > 0) {
-        const qreal wA = track.width() * std::min<qreal>(1.0, double(m_frame) / double(m_budget));
-        const qreal wB = std::min<qreal>(track.width() - wA,
-            track.width() * (double(m_thumb) / double(m_budget)));
+        const qreal wA = track.width()
+            * std::min<qreal>(1.0, double(m_frame) / double(m_budget));
         QPainterPath clip;
         clip.addRoundedRect(track, barH / 2, barH / 2);
         p.save();
         p.setClipPath(clip);
         if (wA > 0.5) p.fillRect(QRectF(track.left(), track.top(), wA, barH), colA);
-        if (wB > 0.5) p.fillRect(QRectF(track.left() + wA, track.top(), wB, barH), colB);
         p.restore();
     }
 
-    // 图例:色点 + 文本(设计 .usage-legend,小一号 muted)。
+    // 图例:色点 + 文本(设计 .usage-legend,小一号 muted)。复核修正:
+    // 生产 QSS 用像素字号(pointSizeF()==-1),须按 pixelSize 分支缩放。
     QFont f = font();
-    f.setPointSizeF(std::max(6.0, f.pointSizeF() * 0.92));
+    if (f.pixelSize() > 0)
+        f.setPixelSize(std::max(8, qRound(f.pixelSize() * 0.92)));
+    else
+        f.setPointSizeF(std::max(6.0, f.pointSizeF() * 0.92));
     p.setFont(f);
     const QFontMetricsF lfm(f);
     const qreal dotD = qMax<qreal>(5.0, fh * 0.4);
@@ -187,11 +197,12 @@ void CacheUsageBar::paintEvent(QPaintEvent*) {
                    Qt::AlignLeft | Qt::AlignVCenter, text);
         x += lfm.horizontalAdvance(text) + fh * 0.9;
     };
-    const qint64 freeBytes = std::max<qint64>(0, m_budget - m_frame);
+    const qint64 freeBytes = usageFreeBytes(m_frame, m_budget);
     legendItem(colA, false, QStringLiteral("帧缓存 %1").arg(formatBytes(m_frame)));
-    legendItem(colB, false, QStringLiteral("缩略图 %1").arg(formatBytes(m_thumb)));
     legendItem(trackColor, true, QStringLiteral("剩余 %1 / 上限 %2")
                                      .arg(formatBytes(freeBytes), formatBytes(m_budget)));
+    legendItem(colB, false, QStringLiteral("缩略图 %1(独立缓存)")
+                                .arg(formatBytes(m_thumb)));
 }
 
 // ---- 主题选择卡(设计 .tcard) ----

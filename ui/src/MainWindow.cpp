@@ -34,7 +34,8 @@
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
-#include <QOpenGLWidget>   // 片8:GPU 画布视口
+#include "janus/ui/GpuProbe.h"   // 片8:GPU 能力探测门禁
+#include <QOpenGLWidget>         // 片8:GPU 画布视口
 #include "CommandPalette.h"
 #include "FloatToolbar.h"
 #include "FullScreenBar.h"
@@ -365,10 +366,16 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_undoStack = std::make_unique<EditUndoStack>();   // 片U1:默认 512MB 预算
 
     // 片8 GPU 加速渲染:perf/gpuCanvas=true 时画布视口换 QOpenGLWidget
-    // (QGraphicsView 合成走显卡);重启生效(视口子部件构造期挂接)。
+    // (QGraphicsView 合成走显卡);重启生效(视口子部件构造期挂接,不热插)。
+    // 复核修正(P1):探测门禁——GL 上下文建不起来(无驱动/远程会话/精简
+    // 包无软 GL)时回退光栅视口防黑画布;键保留,设置页显示不支持。
     const bool gpuCanvas = m_ctx && m_ctx->config()
-        && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool();
+        && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool()
+        && GpuProbe::supported();
     m_view = new ImageView(this, gpuCanvas ? new QOpenGLWidget : nullptr);
+    // 复核修正(P1):QOpenGLWidget 不保留局部更新,脏区重绘会留陈旧画面,
+    // GPU 视口必须全量重绘。
+    if (gpuCanvas) m_view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
     if (m_ctx && m_ctx->services()) {                // 画布舞台底色随主题
         if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>())
             m_view->setThemeService(ts);

@@ -3,6 +3,7 @@
 // 只构造不 show:视口子部件在 ImageView 构造期挂接,类型断言无须 GL 初始化
 // (offscreen 平台可跑)。
 
+#include "janus/ui/GpuProbe.h"
 #include "janus/ui/MainWindow.h"
 
 #include "janus/base/ConfigStore.h"
@@ -48,7 +49,9 @@ private slots:
         QVERIFY(!qobject_cast<QOpenGLWidget*>(vp));
     }
 
-    void glViewportWhenConfigEnabled() {
+    void glViewportWhenConfigEnabledAndSupported() {
+        // 复核修正(P1):探测门禁——GL 建不起来时回退光栅防黑画布;
+        // 探测结果环境相关,按 GpuProbe 分支断言(两枝均为正确行为)。
         FakeConfig cfg;
         cfg.set(QStringLiteral("perf/gpuCanvas"), true);
         core::CoreContext ctx(&base::Logger::instance(), &cfg);
@@ -56,7 +59,14 @@ private slots:
         ui::MainWindow w(&ctx);
         QWidget* vp = canvasViewport(w);
         QVERIFY(vp);
-        QVERIFY(qobject_cast<QOpenGLWidget*>(vp));
+        const bool supported = ui::GpuProbe::supported();
+        QCOMPARE(qobject_cast<QOpenGLWidget*>(vp) != nullptr, supported);
+        if (supported) {
+            // 复核修正(P1):QOpenGLWidget 不保留局部更新,须全量重绘。
+            auto* view = qobject_cast<QGraphicsView*>(w.centralWidget());
+            QCOMPARE(view->viewportUpdateMode(),
+                     QGraphicsView::FullViewportUpdate);
+        }
     }
 };
 

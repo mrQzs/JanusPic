@@ -1727,6 +1727,7 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.h
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp # 设计对齐片3b：分段控件
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.h
+    ${CMAKE_SOURCE_DIR}/ui/src/GpuProbe.cpp         # 片8：GPU 能力探测
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.h
     ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.cpp   # F06 片2：loadPrintOptions

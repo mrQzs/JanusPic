@@ -14,7 +14,7 @@ public:
         m.id = QStringLiteral("com.janus.test-provider");
         m.name = QStringLiteral("Dependency Provider Test Plugin");
         m.version = QStringLiteral("1.0.0");
-        m.abi = QStringLiteral("janus-plugin-2.1");
+        m.abi = QStringLiteral("janus-plugin-2.2");
         m.load_mode = QStringLiteral("in-process");
         return m;
     }

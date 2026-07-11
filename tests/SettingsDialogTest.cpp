@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 #include "SettingsForm.h"        // 设计对齐片3a:JanusSwitch 开关形态
+#include "janus/ui/GpuProbe.h"   // 片8:GPU 开关可用性按探测分支断言
 #include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件
 #include "PrintOptionsStore.h"   // F06 片2：设置页默认值往返校验
 
@@ -1174,9 +1175,13 @@ private slots:
         // 无注入:帧缓存预算来自会话(CoreContext 默认 256MB),图例入无障碍描述。
         QVERIFY(bar->accessibleDescription().contains(QStringLiteral("上限")));
         QVERIFY(bar->accessibleDescription().contains(QStringLiteral("256 MB")));
-        // 注入缩略图内存查询 → 立即刷新图例。
+        // 注入缩略图内存查询 → 立即刷新图例。复核修正(二轮中):上限只
+        // 约束帧缓存,缩略图是独立计数 LRU——图例作独立项标注,剩余只对
+        // 帧缓存计(0 占用 → 剩余=上限)。
         dlg.setThumbnailUsageProvider([] { return qint64(5) * 1024 * 1024; });
-        QVERIFY(bar->accessibleDescription().contains(QStringLiteral("缩略图 5 MB")));
+        QVERIFY(bar->accessibleDescription().contains(
+            QStringLiteral("缩略图 5 MB(独立缓存)")));
+        QVERIFY(bar->accessibleDescription().contains(QStringLiteral("剩余 256 MB")));
     }
 
     // ---- 片8:GPU 加速渲染(perf/gpuCanvas,重启生效) ----
@@ -1188,20 +1193,25 @@ private slots:
         QVERIFY(sw);
         QVERIFY(qobject_cast<janus::ui::JanusSwitch*>(sw));   // 设计 .switch 形态
         QVERIFY(!sw->isChecked());   // 默认关(保守:GL 视口重启生效)
-        sw->toggle();
-        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"),
-                                      false).toBool(), true);
-        // 行描述必须给出探测结论之一:检测到显卡 或 软件渲染提示。
+        // 复核修正+用户要求:开关体现「是否支持」——探测不到硬件 GL 即禁用;
+        // 描述与探测结论同枝(支持=检测到显卡名+重启提示,否则=不支持说明)。
+        const bool supported = janus::ui::GpuProbe::supported();
+        QCOMPARE(sw->isEnabled(), supported);
         bool descFound = false;
         for (auto* lab : dlg.findChildren<QLabel*>()) {
             if (lab->property("janusRole").toString() != QLatin1String("rowDesc"))
                 continue;
             const QString t = lab->text();
-            if (t.contains(QStringLiteral("检测到:"))
-                || t.contains(QStringLiteral("软件渲染")))
+            if (supported
+                    ? (t.contains(QStringLiteral("检测到:"))
+                       && t.contains(QStringLiteral("重启")))
+                    : t.contains(QStringLiteral("不支持 GPU 加速")))
                 descFound = true;
         }
         QVERIFY(descFound);
+        sw->toggle();   // 程序路径落库(禁用态不挡编程写,用户点击由 enabled 挡)
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"),
+                                      false).toBool(), true);
         // 恢复默认 → 关。
         dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
         QVERIFY(!sw->isChecked());

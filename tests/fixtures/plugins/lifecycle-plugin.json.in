@@ -3,6 +3,6 @@
   "id": "com.janus.test-lifecycle",
   "name": "Lifecycle Test Plugin",
   "version": "1.0.0",
-  "abi": "janus-plugin-2.1",
+  "abi": "janus-plugin-2.2",
   "load_mode": "in-process"
 }

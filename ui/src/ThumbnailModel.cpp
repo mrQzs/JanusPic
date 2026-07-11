@@ -36,15 +36,11 @@ QString ThumbnailModel::pathAt(int row) const {
     return (row >= 0 && row < m_paths.size()) ? m_paths.at(row) : QString();
 }
 
-// 片9 缓存用量条:缓存像素图近似内存(宽×高×位深/8)。QCache 计数上限
-// 有限,keys 拷贝遍历开销可忽略;主线程只读。
+// 片9 缓存用量条:近似内存 = 条目数 × 解码边长² × 4B(ARGB32 上界口径)。
+// 复核修正(中):不得逐条 object() 取值——QCache 命中即回链 MRU,设置窗
+// 1s 轮询会按哈希序改写真实近期序,导致后续淘汰误逐可见缩略图。
 qint64 ThumbnailModel::approxMemoryBytes() const {
-    qint64 total = 0;
-    const QList<QString> keys = m_cache.keys();
-    for (const QString& k : keys)
-        if (const QPixmap* p = m_cache.object(k))
-            total += qint64(p->width()) * p->height() * qMax(1, p->depth()) / 8;
-    return total;
+    return qint64(m_cache.count()) * m_edge * m_edge * 4;
 }
 
 int ThumbnailModel::rowCount(const QModelIndex& parent) const {
