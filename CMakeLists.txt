@@ -64,7 +64,7 @@ if(NOT DEFINED JANUS_QT_ROOT)
 endif()
 list(APPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets)
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------

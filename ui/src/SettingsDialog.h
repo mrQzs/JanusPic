@@ -115,6 +115,7 @@ private:
     int           m_fontScaleCommitted = 100;         // 上次已提交(写键+发信号)的值
     QCheckBox*    m_statusBarVisible = nullptr;
     QSlider*      m_decodeThreads = nullptr;       // A6:解码线程数(重启生效;片7 滑杆)
+    QCheckBox*    m_gpuCanvas = nullptr;           // 片8:GPU 画布(重启生效)
     SegmentedControl* m_rawSeg   = nullptr;        // 0=嵌入预览 1=完整解码
     SegmentedControl* m_wheelSeg = nullptr;        // 0=切换图片 1=缩放
     QCheckBox*    m_restoreSession = nullptr;

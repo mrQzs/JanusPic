@@ -26,6 +26,8 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QLineEdit>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
@@ -93,6 +95,29 @@ QWidget* controlBox(QWidget* parent, std::initializer_list<QWidget*> widgets) {
     l->setSpacing(qMax(6, qRound(box->fontMetrics().height() * 0.55)));
     for (QWidget* w : widgets) l->addWidget(w);
     return box;
+}
+
+// 片8:GPU 探测(进程内一次缓存):离屏 GL 上下文取 GL_RENDERER。失败
+// (无驱动/offscreen 平台)返回空 → 行描述提示软件渲染。经 QtGui 的
+// getProcAddress 直取,不引 QtOpenGL 依赖。
+QString detectedGpuName() {
+    static const QString cached = []() -> QString {
+        QOffscreenSurface surface;
+        surface.create();
+        if (!surface.isValid()) return {};
+        QOpenGLContext glctx;
+        if (!glctx.create() || !glctx.makeCurrent(&surface)) return {};
+        typedef const unsigned char* (QOPENGLF_APIENTRYP GlGetStringFn)(unsigned int);
+        auto fn = reinterpret_cast<GlGetStringFn>(glctx.getProcAddress("glGetString"));
+        QString name;
+        constexpr unsigned int kGlRenderer = 0x1F01;   // GL_RENDERER
+        if (fn)
+            if (const unsigned char* s = fn(kGlRenderer))
+                name = QString::fromLatin1(reinterpret_cast<const char*>(s)).trimmed();
+        glctx.doneCurrent();
+        return name;
+    }();
+    return cached;
 }
 
 // 滑杆值标签(设计 .sslider .val):等宽字体、右对齐、定最小宽防跳动。
@@ -739,6 +764,29 @@ QWidget* SettingsDialog::buildPerformancePage() {
     decodeGroup->addRow(QStringLiteral("预加载相邻图片"),
         QStringLiteral("提前在后台解码前后各 N 张,翻页更顺滑。"),
         controlBox(page, {m_prefetch, prefetchVal}));
+    // 片8 GPU 加速渲染(设计行,真功能):画布合成走 OpenGL 视口。
+    m_gpuCanvas = new JanusSwitch(page);
+    m_gpuCanvas->setObjectName(QStringLiteral("gpuCanvas"));
+    {
+        auto* c = m_ctx ? m_ctx->config() : nullptr;
+        QSignalBlocker b(m_gpuCanvas);
+        m_gpuCanvas->setChecked(
+            c && c->get(QStringLiteral("perf/gpuCanvas"), false).toBool());
+    }
+    connect(m_gpuCanvas, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("perf/gpuCanvas"), on);
+    });
+    {
+        const QString gpu = detectedGpuName();
+        decodeGroup->addRow(QStringLiteral("GPU 加速渲染"),
+            gpu.isEmpty()
+                ? QStringLiteral("使用显卡合成画布;重启生效。未检测到可用"
+                                 "显卡,将使用软件渲染。")
+                : QStringLiteral("使用显卡合成画布;重启生效。检测到:%1。")
+                      .arg(gpu),
+            m_gpuCanvas);
+    }
     decodeGroup->addRow(QStringLiteral("RAW 解码方式"),
         QStringLiteral("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
         m_rawSeg);
@@ -1529,6 +1577,7 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
         cfg->set(QStringLiteral("perf/decodeThreads"), 2);
         cfg->set(QStringLiteral("perf/rawFullDecode"), false);
+        cfg->set(QStringLiteral("perf/gpuCanvas"), false);   // 片8:默认软件视口
         cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
         cfg->set(QStringLiteral("ui/general/restoreSession"), true);
         cfg->set(QStringLiteral("ui/general/singleInstance"), true);
@@ -1558,6 +1607,7 @@ void SettingsDialog::restoreDefaults() {
     // 片7:滑杆不 block——值标签在同一连接里刷新;键已在上面写入,处理器
     // 重写同值幂等(prefetch 有变化时经处理器发信号,替代原显式发射)。
     if (m_decodeThreads)  m_decodeThreads->setValue(2);
+    if (m_gpuCanvas)      { QSignalBlocker b(m_gpuCanvas);      m_gpuCanvas->setChecked(false); }
     if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
     if (m_prefetch)       m_prefetch->setValue(1);
     if (m_restoreSession) { QSignalBlocker b(m_restoreSession); m_restoreSession->setChecked(true); }

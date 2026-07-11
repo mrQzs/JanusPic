@@ -1165,6 +1165,36 @@ private slots:
         qApp->setStyleSheet(QString());
     }
 
+    // ---- 片8:GPU 加速渲染(perf/gpuCanvas,重启生效) ----
+
+    void gpuCanvasSwitchWritesConfig() {
+        m_cfg->remove(QStringLiteral("perf/gpuCanvas"));
+        SettingsDialog dlg(m_ctx);
+        auto* sw = dlg.findChild<QCheckBox*>(QStringLiteral("gpuCanvas"));
+        QVERIFY(sw);
+        QVERIFY(qobject_cast<janus::ui::JanusSwitch*>(sw));   // 设计 .switch 形态
+        QVERIFY(!sw->isChecked());   // 默认关(保守:GL 视口重启生效)
+        sw->toggle();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"),
+                                      false).toBool(), true);
+        // 行描述必须给出探测结论之一:检测到显卡 或 软件渲染提示。
+        bool descFound = false;
+        for (auto* lab : dlg.findChildren<QLabel*>()) {
+            if (lab->property("janusRole").toString() != QLatin1String("rowDesc"))
+                continue;
+            const QString t = lab->text();
+            if (t.contains(QStringLiteral("检测到:"))
+                || t.contains(QStringLiteral("软件渲染")))
+                descFound = true;
+        }
+        QVERIFY(descFound);
+        // 恢复默认 → 关。
+        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+        QVERIFY(!sw->isChecked());
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"),
+                                      true).toBool(), false);
+    }
+
     // ---- 设计对齐片6:份数步进器(.pstep)+「已自动保存」闪现(.saved) ----
 
     void copiesStepperMatchesDesign() {

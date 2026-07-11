@@ -34,6 +34,7 @@
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
+#include <QOpenGLWidget>   // 片8:GPU 画布视口
 #include "CommandPalette.h"
 #include "FloatToolbar.h"
 #include "FullScreenBar.h"
@@ -363,7 +364,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     setAcceptDrops(true);
     m_undoStack = std::make_unique<EditUndoStack>();   // 片U1:默认 512MB 预算
 
-    m_view = new ImageView(this);
+    // 片8 GPU 加速渲染:perf/gpuCanvas=true 时画布视口换 QOpenGLWidget
+    // (QGraphicsView 合成走显卡);重启生效(视口子部件构造期挂接)。
+    const bool gpuCanvas = m_ctx && m_ctx->config()
+        && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool();
+    m_view = new ImageView(this, gpuCanvas ? new QOpenGLWidget : nullptr);
     if (m_ctx && m_ctx->services()) {                // 画布舞台底色随主题
         if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>())
             m_view->setThemeService(ts);

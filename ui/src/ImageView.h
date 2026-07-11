@@ -30,7 +30,10 @@ class MagnifierPanel;
 class ImageView final : public QGraphicsView, public janus::core::IPyramidViewer {
     Q_OBJECT
 public:
-    explicit ImageView(QWidget* parent = nullptr);
+    // 片8:viewportWidget 非空时作为视口注入(GPU 画布 = QOpenGLWidget,
+    // 由调用方构建,本类不背 GL 依赖)。必须经构造注入——视口子部件
+    // (占位/鸟瞰/放大镜)在构造期挂在 viewport() 上,运行时换视口会悬空。
+    explicit ImageView(QWidget* parent = nullptr, QWidget* viewportWidget = nullptr);
     ~ImageView() override;
 
     // 注入主题服务：画布舞台底色随主题（Stage）、占位文字随 TextFaint。

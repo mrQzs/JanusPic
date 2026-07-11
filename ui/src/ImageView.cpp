@@ -38,7 +38,10 @@ qint64 ImageView::lastFromImageMsForTest() {
     return s_lastFromImageMs.load(std::memory_order_relaxed);
 }
 
-ImageView::ImageView(QWidget* parent) : QGraphicsView(parent) {
+ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
+    : QGraphicsView(parent) {
+    // 片8 GPU 画布:注入视口须先于一切 viewport() 消费(子部件/属性)。
+    if (viewportWidget) setViewport(viewportWidget);
     m_scene = new QGraphicsScene(this);
     m_item  = m_scene->addPixmap(QPixmap());
     setScene(m_scene);

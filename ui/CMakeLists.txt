@@ -117,7 +117,7 @@ janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
     PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
-    PRIVATE_LINKS  Qt6::Network   # A4 检查更新(UpdateChecker)
+    PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets   # A4 检查更新(UpdateChecker);片8 GPU 画布视口
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
 )
