@@ -59,8 +59,14 @@ public:
     explicit JanusStepper(QWidget* parent = nullptr);
     QSpinBox* spinBox() const { return m_spin; }
 
+protected:
+    void changeEvent(QEvent* e) override;   // FontChange 重算字高派生几何
+
 private:
-    QSpinBox* m_spin = nullptr;
+    void applyMetrics();   // 钮宽/值域宽/整体高按当前字高重算
+    QSpinBox*    m_spin  = nullptr;
+    QToolButton* m_minus = nullptr;
+    QToolButton* m_plus  = nullptr;
 };
 
 // 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):

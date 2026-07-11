@@ -1197,6 +1197,19 @@ private slots:
         m_cfg->remove(QStringLiteral("print/default/copies"));
     }
 
+    void stepperAdaptsToFontAndSkipsButtonTabStops() {
+        // 复核修正(中2):构造期写死的几何须随 FontChange 重算;±钮退出
+        // Tab 链(无焦点态可辨,键盘路径走 spin 上下键)。
+        janus::ui::JanusStepper stepper;
+        const int h0 = stepper.height();
+        for (auto* b : stepper.findChildren<QToolButton*>())
+            QCOMPARE(b->focusPolicy(), Qt::NoFocus);
+        QFont f = stepper.font();
+        f.setPointSizeF(f.pointSizeF() * 1.8);
+        stepper.setFont(f);
+        QVERIFY(stepper.height() > h0);   // FontChange 重算高度
+    }
+
     void savedTagFlashesOnChanges() {
         SettingsDialog dlg(m_ctx);
         auto* tag = dlg.findChild<QWidget*>(QStringLiteral("savedTag"));

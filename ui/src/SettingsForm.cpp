@@ -38,32 +38,48 @@ constexpr int kCardRingPad   = 4;   // 主题卡选中环预留(设计 3px focus
 JanusStepper::JanusStepper(QWidget* parent) : QFrame(parent) {
     setProperty("janusStepper", true);
     setFrameShape(QFrame::NoFrame);
-    const int fh = fontMetrics().height();
     auto* lay = new QHBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
-    auto* minus = new QToolButton(this);
-    minus->setProperty("janusQuickBtn", true);
-    minus->setText(QStringLiteral("−"));
-    minus->setAccessibleName(QStringLiteral("减少"));
-    minus->setAutoRepeat(true);
-    minus->setFixedWidth(qRound(fh * 1.78));   // 设计 32px @ fm≈18
+    m_minus = new QToolButton(this);
+    m_minus->setProperty("janusQuickBtn", true);
+    m_minus->setText(QStringLiteral("−"));
+    m_minus->setAccessibleName(QStringLiteral("减少"));
+    m_minus->setAutoRepeat(true);
+    // Codex 复核修正(中2):±钮退出 Tab 链——janusQuickBtn 无焦点态可辨,
+    // 键盘路径走 spin 的上下键;鼠标可点性不受影响。
+    m_minus->setFocusPolicy(Qt::NoFocus);
     m_spin = new QSpinBox(this);
     m_spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     m_spin->setAlignment(Qt::AlignCenter);
-    m_spin->setMinimumWidth(qRound(fh * 2.9)); // 设计 .v 52px
-    auto* plus = new QToolButton(this);
-    plus->setProperty("janusQuickBtn", true);
-    plus->setText(QStringLiteral("+"));
-    plus->setAccessibleName(QStringLiteral("增加"));
-    plus->setAutoRepeat(true);
-    plus->setFixedWidth(qRound(fh * 1.78));
-    connect(minus, &QToolButton::clicked, m_spin, &QSpinBox::stepDown);
-    connect(plus, &QToolButton::clicked, m_spin, &QSpinBox::stepUp);
-    lay->addWidget(minus);
+    m_plus = new QToolButton(this);
+    m_plus->setProperty("janusQuickBtn", true);
+    m_plus->setText(QStringLiteral("+"));
+    m_plus->setAccessibleName(QStringLiteral("增加"));
+    m_plus->setAutoRepeat(true);
+    m_plus->setFocusPolicy(Qt::NoFocus);
+    connect(m_minus, &QToolButton::clicked, m_spin, &QSpinBox::stepDown);
+    connect(m_plus, &QToolButton::clicked, m_spin, &QSpinBox::stepUp);
+    lay->addWidget(m_minus);
     lay->addWidget(m_spin, 1);
-    lay->addWidget(plus);
-    setFixedHeight(qRound(fh * 1.9));          // 设计 34px @ fm≈18
+    lay->addWidget(m_plus);
+    applyMetrics();
+}
+
+// Codex 复核修正(中1):字高派生几何抽出,FontChange(对话框内改字号
+// 缩放)时重算,否则值域/±字形按旧字高裁剪。
+void JanusStepper::applyMetrics() {
+    const int fh = fontMetrics().height();
+    m_minus->setFixedWidth(qRound(fh * 1.78));   // 设计 32px @ fm≈18
+    m_plus->setFixedWidth(qRound(fh * 1.78));
+    m_spin->setMinimumWidth(qRound(fh * 2.9));   // 设计 .v 52px
+    setFixedHeight(qRound(fh * 1.9));            // 设计 34px @ fm≈18
+}
+
+void JanusStepper::changeEvent(QEvent* e) {
+    QFrame::changeEvent(e);
+    if (e->type() == QEvent::FontChange || e->type() == QEvent::ApplicationFontChange)
+        applyMetrics();
 }
 
 // ---- 主题选择卡(设计 .tcard) ----
