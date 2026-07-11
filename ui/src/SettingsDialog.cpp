@@ -271,6 +271,21 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     wireAutoSaveFlash();   // 建页完成后一次挂全(初始化写键均在此之前)
 }
 
+// 片9:用量条取数——帧缓存占用/预算经会话只读快照,缩略图内存走注入的
+// provider(缺席=0,测试/无缩略图窗照常)。
+void SettingsDialog::refreshCacheUsage() {
+    if (!m_usageBar) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    m_usageBar->setUsage(doc ? doc->cacheUsedBytes() : 0,
+                         m_thumbUsage ? m_thumbUsage() : 0,
+                         doc ? doc->cacheBudgetBytes() : 0);
+}
+
+void SettingsDialog::setThumbnailUsageProvider(std::function<qint64()> provider) {
+    m_thumbUsage = std::move(provider);
+    refreshCacheUsage();
+}
+
 // 片6 「已自动保存」:显示并重启自隐计时(设计 flashSaved 1.6s)。
 void SettingsDialog::flashSaved() {
     if (!m_savedTag || !m_savedTimer) return;
@@ -715,6 +730,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
         doc->setCacheBudget(qint64(mb) * 1048576,
                             qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
         clearNote->setText(QStringLiteral("已清除帧缓存"));
+        refreshCacheUsage();   // 片9:用量条即时归零
     });
 
     // ---- A6 解码线程数(重启生效)。片7:设计 .sslider 滑杆+值标签 ----
@@ -793,6 +809,29 @@ QWidget* SettingsDialog::buildPerformancePage() {
 
     auto* memGroupBox = new SettingsGroup(
         QStringLiteral("内存与缓存"), QStringLiteral("thumbnails"), page);
+    // 片9 缓存用量条(设计 .usage,真数据):帧缓存经会话查询,缩略图内存
+    // 由 MainWindow 注入 provider;对话框存续期 1s 轮询(两次取锁读数,
+    // 开销可忽略),清缓存/改预算即时刷新。
+    m_usageBar = new CacheUsageBar(page);
+    m_usageBar->setObjectName(QStringLiteral("cacheUsageBar"));
+    m_usageBar->setAccessibleName(QStringLiteral("缓存用量"));
+    auto* usageHost = new QWidget(page);
+    {
+        auto* ul = new QVBoxLayout(usageHost);
+        ul->setContentsMargins(0, 0, 0, 0);
+        ul->setSpacing(qRound(fhP * 0.4));
+        auto* ut = new QLabel(QStringLiteral("缓存用量"), usageHost);
+        ut->setProperty("janusRole", QStringLiteral("rowTitle"));
+        ul->addWidget(ut);
+        ul->addWidget(m_usageBar);
+    }
+    memGroupBox->addWideRow(usageHost);
+    auto* usageTimer = new QTimer(page);
+    usageTimer->setInterval(1000);
+    connect(usageTimer, &QTimer::timeout, this,
+            [this] { refreshCacheUsage(); });
+    usageTimer->start();
+    refreshCacheUsage();
     memGroupBox->addRow(QStringLiteral("内存策略"),
         QStringLiteral("省内存 128MB/16MP;平衡 256MB/32MP;流畅 512MB/64MP;"
                        "自定义启用下方配额。"), m_memPresetSeg);
@@ -818,6 +857,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
         if (m_ctx->document())
             m_ctx->document()->setCacheBudget(
                 qint64(mb) * 1048576, qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
+        refreshCacheUsage();   // 片9:预算变更即时反映到用量条
     };
 
     // 片7:分段索引 ↔ 预设名(0=省内存 1=平衡 2=流畅 3=自定义)。

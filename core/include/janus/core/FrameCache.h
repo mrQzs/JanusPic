@@ -94,6 +94,17 @@ public:
         m_cache.clear();   // 立即生效：清掉旧条目（含超过新单帧上限者），按新策略重建
     }
 
+    // 片9 缓存用量条:当前占用/预算只读快照(字节)。QCache 以 KB 记账,
+    // 换算回字节;单条目成本 KB 下取整 → 显示口径 ≤ 真实占用,量级正确。
+    qint64 usedBytes() const {
+        QMutexLocker lock(&m_mutex);
+        return qint64(m_cache.totalCost()) * 1024;
+    }
+    qint64 budgetBytes() const {
+        QMutexLocker lock(&m_mutex);
+        return qint64(m_cache.maxCost()) * 1024;
+    }
+
 private:
     mutable QMutex              m_mutex;
     QCache<QString, FrameEntry> m_cache;

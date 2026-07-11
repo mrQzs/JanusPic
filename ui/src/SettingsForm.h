@@ -69,6 +69,26 @@ private:
     QToolButton* m_plus  = nullptr;
 };
 
+// 缓存用量条(设计 .usage):胶囊轨道上两分段(帧缓存=强调色、缩略图=
+// 品牌品红 55%)+ 下行图例(色点+数值+剩余/上限)。纯呈现件,数据经
+// setUsage 注入;图例同步进无障碍描述。尺寸按字高派生。
+class CacheUsageBar final : public QWidget {
+    Q_OBJECT
+public:
+    explicit CacheUsageBar(QWidget* parent = nullptr);
+    void setUsage(qint64 frameBytes, qint64 thumbBytes, qint64 budgetBytes);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    qint64 m_frame  = 0;
+    qint64 m_thumb  = 0;
+    qint64 m_budget = 0;
+};
+
 // 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):
 //   组头 = 强调色小字标题(可带 icons.js 同源图标)+ 可选组描述;
 //   行   = 左标签块(主文 rowTitle + 可选描述 rowDesc)/ 右控件,行间 hairline。

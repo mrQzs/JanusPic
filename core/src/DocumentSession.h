@@ -58,6 +58,9 @@ public:
     int     pageCount() const override { return m_pageCount; }
     int     currentPage() const override { return m_currentPage; }
     void    setCurrentPage(int page) override;
+    // 片9:缓存用量条数据源(FrameCache 只读快照,线程安全)。
+    qint64  cacheUsedBytes() const override { return m_cache.usedBytes(); }
+    qint64  cacheBudgetBytes() const override { return m_cache.budgetBytes(); }
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测

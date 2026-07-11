@@ -66,6 +66,13 @@ public:
     // 时任何调用(含目标==已提交页)都是新导航(自增代际软取消旧任务);
     // 仅「无 pending 且目标==当前页」静默 no-op。
     virtual void    setCurrentPage(int page) = 0;
+
+    // --- 片9:缓存用量(尾插×2,设置页用量条,仅 ui 消费)---
+    // 解码帧缓存当前占用/预算(字节,只读快照)。尾插不 bump 插件 ABI:
+    // 插件既不实现本接口也不调用这两个方法,内核↔插件契约未扩展(对照
+    // T8:彼时新方法被插件侧消费才 bump manifest ABI)。
+    virtual qint64  cacheUsedBytes() const = 0;
+    virtual qint64  cacheBudgetBytes() const = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.

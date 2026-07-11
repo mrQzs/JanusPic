@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <functional>
+
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
@@ -22,6 +24,7 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
+class CacheUsageBar;
 class SegmentedControl;
 class UpdateChecker;
 
@@ -33,6 +36,9 @@ public:
 
     // 看图窗视图态初值由 MainWindow 在 exec() 前注入(对话框不直接持有这些键)。
     void setViewerState(int thumbnailSize, bool hudDefault, bool thumbStripVisible);
+    // 片9:缩略图内存查询注入(用量条第二段;MainWindow 提供,测试可注入
+    // 常量)。注入即刷新一次。
+    void setThumbnailUsageProvider(std::function<qint64()> provider);
 
     int  pageCountForTest() const;            // 导航/分页项数(测试可见)
     bool hasKeysPageForTest() const;          // 快捷键区是否出现
@@ -63,6 +69,7 @@ private:
     void applySearchFilter();   // 片4:按搜索词过滤当前页的组/行/分隔线
     void flashSaved();          // 片6:「已自动保存」闪现(设计 .saved)
     void wireAutoSaveFlash();   // 片6:控件级通配接线(建页后一次挂全)
+    void refreshCacheUsage();   // 片9:用量条取数(会话帧缓存+注入缩略图)
     QWidget* buildAppearancePage();
     QWidget* buildPerformancePage();
     QWidget* buildGeneralPage();
@@ -141,6 +148,9 @@ private:
     QToolButton* m_printLock = nullptr;
     bool m_marginSyncGuard = false;      // 联动回写防重入
     QLabel* m_assocNoteIcon = nullptr;   // 关联页警示条图标(主题重打)
+    // 片9:缓存用量条(帧缓存经会话查询;缩略图内存由 MainWindow 注入)。
+    CacheUsageBar* m_usageBar = nullptr;
+    std::function<qint64()> m_thumbUsage;
 };
 
 }  // namespace janus::ui

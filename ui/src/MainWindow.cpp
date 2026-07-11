@@ -2469,6 +2469,10 @@ void MainWindow::onSettings() {
     const bool hud = m_hudAct ? m_hudAct->isChecked() : false;
     const bool strip = m_thumbDock ? m_thumbDock->isVisible() : true;
     dlg.setViewerState(size, hud, strip);
+    // 片9:缩略图内存查询注入(用量条第二段;模型缺席=0)。
+    dlg.setThumbnailUsageProvider([this]() -> qint64 {
+        return m_thumbModel ? m_thumbModel->approxMemoryBytes() : 0;
+    });
     // 视图态变更即时应用(各自既有路径已负责持久化)
     connect(&dlg, &SettingsDialog::thumbnailSizeChanged, this, [this](int px){ setThumbnailSize(px); });
     connect(&dlg, &SettingsDialog::hudDefaultChanged, this, [this](bool on){

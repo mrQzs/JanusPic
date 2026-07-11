@@ -3,6 +3,8 @@
 #include "janus/core/ThemeTokens.h"   // 主题卡预览:目标模式令牌色
 #include "janus/ui/IconRepository.h"
 
+#include <algorithm>
+
 #include <QAbstractButton>
 #include <QComboBox>
 #include <QEvent>
@@ -80,6 +82,116 @@ void JanusStepper::changeEvent(QEvent* e) {
     QFrame::changeEvent(e);
     if (e->type() == QEvent::FontChange || e->type() == QEvent::ApplicationFontChange)
         applyMetrics();
+}
+
+// ---- 缓存用量条(设计 .usage) ----
+
+namespace {
+// 字节 → 人读(≥1GB 一位小数,其余取整 MB;图例与无障碍描述共用)。
+QString formatBytes(qint64 bytes) {
+    constexpr double kGb = 1024.0 * 1024 * 1024;
+    if (bytes >= qint64(kGb))
+        return QStringLiteral("%1 GB").arg(bytes / kGb, 0, 'f', 1);
+    return QStringLiteral("%1 MB").arg(qRound(bytes / (1024.0 * 1024)));
+}
+
+QString usageLegendText(qint64 frame, qint64 thumb, qint64 budget) {
+    const qint64 freeBytes = std::max<qint64>(0, budget - frame);
+    return QStringLiteral("帧缓存 %1 · 缩略图 %2 · 剩余 %3 / 上限 %4")
+        .arg(formatBytes(frame), formatBytes(thumb),
+             formatBytes(freeBytes), formatBytes(budget));
+}
+}  // namespace
+
+CacheUsageBar::CacheUsageBar(QWidget* parent) : QWidget(parent) {
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+void CacheUsageBar::setUsage(qint64 frameBytes, qint64 thumbBytes,
+                             qint64 budgetBytes) {
+    m_frame  = std::max<qint64>(0, frameBytes);
+    m_thumb  = std::max<qint64>(0, thumbBytes);
+    m_budget = std::max<qint64>(0, budgetBytes);
+    // 图例即无障碍描述:读屏与像素呈现同源(数值变化才刷,幂等)。
+    setAccessibleDescription(usageLegendText(m_frame, m_thumb, m_budget));
+    update();
+}
+
+QSize CacheUsageBar::sizeHint() const {
+    const int fh = fontMetrics().height();
+    return QSize(qRound(fh * 20.0), qRound(fh * 2.2));
+}
+
+QSize CacheUsageBar::minimumSizeHint() const {
+    const int fh = fontMetrics().height();
+    return QSize(qRound(fh * 12.0), qRound(fh * 2.2));
+}
+
+void CacheUsageBar::paintEvent(QPaintEvent*) {
+    using janus::core::tokenColor;
+    using janus::plugin::ThemeMode;
+    using janus::plugin::ThemeToken;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QPalette& pal = palette();
+    const int fh = fontMetrics().height();
+
+    // 轨道(设计 10px 胶囊,surface-active 近似=前景 12% 叠底)。
+    const qreal barH = qMax<qreal>(6.0, fh * 0.55);
+    QRectF track(0, 0, width(), barH);
+    const QColor trackColor = mixColor(pal.color(QPalette::Window),
+                                       pal.color(QPalette::WindowText), 0.12);
+    p.setPen(Qt::NoPen);
+    p.setBrush(trackColor);
+    p.drawRoundedRect(track, barH / 2, barH / 2);
+
+    // 分段:A 帧缓存(强调色)/ B 缩略图(品牌品红 55%,随明暗取对应亮度
+    // 不可行——本件不知模式,取浅色锚点定值,与设计 accent-2 语义一致)。
+    const QColor colA = pal.color(QPalette::Highlight);
+    QColor colB = tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light);
+    colB.setAlphaF(0.55);
+    if (m_budget > 0) {
+        const qreal wA = track.width() * std::min<qreal>(1.0, double(m_frame) / double(m_budget));
+        const qreal wB = std::min<qreal>(track.width() - wA,
+            track.width() * (double(m_thumb) / double(m_budget)));
+        QPainterPath clip;
+        clip.addRoundedRect(track, barH / 2, barH / 2);
+        p.save();
+        p.setClipPath(clip);
+        if (wA > 0.5) p.fillRect(QRectF(track.left(), track.top(), wA, barH), colA);
+        if (wB > 0.5) p.fillRect(QRectF(track.left() + wA, track.top(), wB, barH), colB);
+        p.restore();
+    }
+
+    // 图例:色点 + 文本(设计 .usage-legend,小一号 muted)。
+    QFont f = font();
+    f.setPointSizeF(std::max(6.0, f.pointSizeF() * 0.92));
+    p.setFont(f);
+    const QFontMetricsF lfm(f);
+    const qreal dotD = qMax<qreal>(5.0, fh * 0.4);
+    const qreal lineY = barH + fh * 0.45;
+    const qreal lineH = lfm.height();
+    qreal x = 0;
+    const auto legendItem = [&](const QColor& dot, bool outline, const QString& text) {
+        p.setPen(Qt::NoPen);
+        if (outline) {
+            QColor border = pal.color(QPalette::WindowText);
+            border.setAlphaF(0.30);
+            p.setPen(QPen(border, 1));
+        }
+        p.setBrush(dot);
+        p.drawRoundedRect(QRectF(x, lineY + (lineH - dotD) / 2, dotD, dotD), 2, 2);
+        x += dotD + fh * 0.35;
+        p.setPen(pal.color(QPalette::WindowText));
+        p.drawText(QRectF(x, lineY, width() - x, lineH),
+                   Qt::AlignLeft | Qt::AlignVCenter, text);
+        x += lfm.horizontalAdvance(text) + fh * 0.9;
+    };
+    const qint64 freeBytes = std::max<qint64>(0, m_budget - m_frame);
+    legendItem(colA, false, QStringLiteral("帧缓存 %1").arg(formatBytes(m_frame)));
+    legendItem(colB, false, QStringLiteral("缩略图 %1").arg(formatBytes(m_thumb)));
+    legendItem(trackColor, true, QStringLiteral("剩余 %1 / 上限 %2")
+                                     .arg(formatBytes(freeBytes), formatBytes(m_budget)));
 }
 
 // ---- 主题选择卡(设计 .tcard) ----

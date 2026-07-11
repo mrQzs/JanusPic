@@ -23,6 +23,7 @@ public:
     void    setPaths(const QStringList& paths);   // 仅当与现列表不同才 reset
     void    setEdge(int edge);   // 更新解码边长并清旧缓存；范围 [8, 512]
     QString pathAt(int row) const;
+    qint64  approxMemoryBytes() const;   // 片9:缓存像素图近似内存(用量条)
 
     int      rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;

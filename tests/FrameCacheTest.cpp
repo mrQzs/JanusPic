@@ -16,7 +16,28 @@ private slots:
     void setBudgetAdjustsLive();
     void entryCarriesPageCount();       // T8.1:pageCount 随条目(cache-hit 恢复页数)
     void removeByPrefixClearsPagesOnly();   // T8.1:清全页不误伤相似路径
+    void usageAndBudgetBytesReadable();     // 片9:用量条数据源
 };
+
+// 片9 缓存用量条:usedBytes/budgetBytes 只读快照——QCache 以 KB 记账,
+// 换算回字节;单条目成本 KB 下取整,显示口径 ≤ 真实占用(量级正确)。
+void FrameCacheTest::usageAndBudgetBytesReadable() {
+    FrameCache c(1024 * 1024, 512 * 1024);      // 1MB 预算
+    QCOMPARE(c.budgetBytes(), qint64(1024) * 1024);
+    QCOMPARE(c.usedBytes(), qint64(0));
+
+    QImage img(100, 100, QImage::Format_ARGB32);   // 40000B → 39KB 记账
+    img.fill(Qt::red);
+    c.put(QStringLiteral("a"), img);
+    QVERIFY(c.usedBytes() > 0);
+    QVERIFY(c.usedBytes() <= img.sizeInBytes());
+    QVERIFY(c.usedBytes() >= img.sizeInBytes() - 1024);   // KB 粒度误差内
+
+    c.clear();
+    QCOMPARE(c.usedBytes(), qint64(0));
+    c.setBudget(2LL * 1024 * 1024, 512 * 1024);
+    QCOMPARE(c.budgetBytes(), qint64(2) * 1024 * 1024);
+}
 
 // T8.1:FrameEntry.pageCount 随条目存取——cache-hit 路径(prefetch→open/
 // 重开)从条目恢复 m_pageCount(设计门二审高2)。默认 1 向后兼容。

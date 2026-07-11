@@ -1165,6 +1165,20 @@ private slots:
         qApp->setStyleSheet(QString());
     }
 
+    // ---- 片9:缓存用量条(真数据:会话帧缓存 + 注入的缩略图内存) ----
+
+    void cacheUsageBarShowsLiveNumbers() {
+        SettingsDialog dlg(m_ctx);
+        auto* bar = dlg.findChild<QWidget*>(QStringLiteral("cacheUsageBar"));
+        QVERIFY(bar);
+        // 无注入:帧缓存预算来自会话(CoreContext 默认 256MB),图例入无障碍描述。
+        QVERIFY(bar->accessibleDescription().contains(QStringLiteral("上限")));
+        QVERIFY(bar->accessibleDescription().contains(QStringLiteral("256 MB")));
+        // 注入缩略图内存查询 → 立即刷新图例。
+        dlg.setThumbnailUsageProvider([] { return qint64(5) * 1024 * 1024; });
+        QVERIFY(bar->accessibleDescription().contains(QStringLiteral("缩略图 5 MB")));
+    }
+
     // ---- 片8:GPU 加速渲染(perf/gpuCanvas,重启生效) ----
 
     void gpuCanvasSwitchWritesConfig() {
