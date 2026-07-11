@@ -779,8 +779,11 @@ QWidget* SettingsDialog::buildPerformancePage() {
         if (gpuSupported)
             gpuDesc = QStringLiteral("使用显卡合成画布;开启后重启软件生效。"
                                      "检测到:%1。").arg(renderer);
-        else if (!renderer.isEmpty())   // 复核修正:软件光栅器单独说明
+        else if (GpuProbe::softwareRenderer())   // 复核修正三轮:按探测分类表述
             gpuDesc = QStringLiteral("仅检测到软件渲染器(%1),"
+                                     "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
+        else if (!renderer.isEmpty())            // 硬件在场但 GL 能力不足
+            gpuDesc = QStringLiteral("检测到 %1,但 OpenGL 能力不足(需 ≥ 2),"
                                      "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
         else
             gpuDesc = QStringLiteral("当前环境未能创建硬件 OpenGL 上下文,"

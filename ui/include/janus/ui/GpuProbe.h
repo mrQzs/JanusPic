@@ -13,5 +13,8 @@ namespace janus::ui::GpuProbe {
 // 设置页开关可用性与描述、tGpuCanvas 分支断言。
 JANUS_UI_API const QString& rendererName();
 JANUS_UI_API bool supported();
+// 渲染器被识别为软件光栅器(llvmpipe/GDI Generic 等):供 UI 把「软件
+// 渲染器」与「硬件在场但 GL 能力不足」区分表述。
+JANUS_UI_API bool softwareRenderer();
 
 }  // namespace janus::ui::GpuProbe

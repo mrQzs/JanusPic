@@ -19,6 +19,9 @@ void ThumbnailModel::setEdge(int edge) {
     m_edge = edge;
     m_cache.clear();
     m_requested.clear();   // 允许以新尺寸重新解码
+    // 复核修正二轮:作废在飞旧边长任务(loader 代际守卫 T4.4 丢其回投,
+    // in-flight 登记同步清空 → 重绘的新边长请求不再被去重挡下)。
+    if (m_loader) m_loader->clearPending();
     if (rowCount() > 0)
         emit dataChanged(index(0), index(rowCount() - 1), {Qt::DecorationRole});
 }
@@ -70,12 +73,11 @@ QVariant ThumbnailModel::data(const QModelIndex& index, int role) const {
 }
 
 void ThumbnailModel::onReady(const QString& path, const QImage& thumb) {
+    // 陈旧边长的回投已由 setEdge → clearPending 的代际守卫在 loader 侧
+    // 丢弃(复核修正三轮:此前按交付尺寸推断代际,会误杀极端宽高比图——
+    // 10000×50 在 edge=96 下合法产物就不是 96 见方)。
     m_requested.remove(path);                  // 交付后移除；将来若被 LRU 淘汰可重新请求
     if (thumb.isNull()) return;
-    // 复核修正(中):setEdge 清缓存后在飞任务仍会按旧边长交付——陈旧尺寸
-    // 入缓存既错显示口径也毁 approxMemoryBytes 的边长²估算;丢弃之
-    // (m_requested 已清,下次 data() 按新边长重请求)。
-    if (qMax(thumb.width(), thumb.height()) != m_edge) return;
     m_cache.insert(path, new QPixmap(QPixmap::fromImage(thumb)));
     const int row = int(m_paths.indexOf(path));
     if (row >= 0) {
