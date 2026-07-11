@@ -1285,7 +1285,12 @@ QWidget* SettingsDialog::buildPrintPage() {
     m_printLock->setObjectName(QStringLiteral("printMarginLock"));
     m_printLock->setProperty("janusLockBtn", true);
     m_printLock->setCheckable(true);
-    m_printLock->setChecked(true);
+    // Codex 复核修正(高1):与打印预览同口径——加载值四向相等才默认联动,
+    // 否则关闭,防首次编辑把非对称持久默认值误拉平(按 spin 取整口径比较)。
+    m_printLock->setChecked(
+        qRound(def.marginTop) == qRound(def.marginBottom)
+        && qRound(def.marginTop) == qRound(def.marginLeft)
+        && qRound(def.marginTop) == qRound(def.marginRight));
     m_printLock->setToolTip(QStringLiteral("四向联动"));
     m_printLock->setAccessibleName(QStringLiteral("边距四向联动"));
     connect(m_printLock, &QToolButton::toggled, this,
@@ -1331,7 +1336,8 @@ QWidget* SettingsDialog::buildPrintPage() {
         auto* tag = new QLabel(name, cell);
         tag->setProperty("janusRole", QStringLiteral("rowDesc"));
         tag->setAlignment(Qt::AlignHCenter);
-        spin->setAccessibleName(QStringLiteral("边距·") + name);
+        // 复核修正(中1):单位入无障碍名——后缀已摘,持焦读屏否则只报裸数。
+        spin->setAccessibleName(name + QStringLiteral("边距(毫米)"));
         col->addWidget(spin);
         col->addWidget(tag);
         marginsRow->addWidget(cell);
@@ -1448,6 +1454,8 @@ void SettingsDialog::restoreDefaults() {
     if (m_printMarginBottom) { QSignalBlocker b(m_printMarginBottom); m_printMarginBottom->setValue(12); }
     if (m_printMarginLeft)   { QSignalBlocker b(m_printMarginLeft);   m_printMarginLeft->setValue(12); }
     if (m_printMarginRight)  { QSignalBlocker b(m_printMarginRight);  m_printMarginRight->setValue(12); }
+    // 出厂四向对称 → 联动锁重回开启(不 block:toggled 只挂图标重打)。
+    if (m_printLock)         m_printLock->setChecked(true);
     if (m_printCopies)       { QSignalBlocker b(m_printCopies);       m_printCopies->setValue(1); }
     emit fontScalePercentChanged(100);
     emit statusBarVisibleChanged(true);

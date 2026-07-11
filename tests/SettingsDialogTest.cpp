@@ -1034,6 +1034,37 @@ private slots:
         QCOMPARE(cfg->get(QStringLiteral("print/default/marginLeft")).toDouble(), 5.0);
     }
 
+    void printMarginLockOffForAsymmetricDefaults() {
+        // 复核修正(高1,与打印预览同口径):非对称持久默认值下联动锁默认
+        // 关闭,防首次编辑把其余三向误拉平。
+        for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
+        m_cfg->set(QStringLiteral("print/default/marginTop"), 5.0);
+        {
+            SettingsDialog dlg(m_ctx);
+            auto* lock = dlg.findChild<QToolButton*>(QStringLiteral("printMarginLock"));
+            QVERIFY(lock);
+            QVERIFY(!lock->isChecked());
+            auto* mT = dlg.findChild<QSpinBox*>(QStringLiteral("printDefaultMarginTop"));
+            auto* mB = dlg.findChild<QSpinBox*>(QStringLiteral("printDefaultMarginBottom"));
+            QVERIFY(mT); QVERIFY(mB);
+            QCOMPARE(mB->value(), 12);   // 缺键回退出厂
+            mT->setValue(8);
+            QCOMPARE(mB->value(), 12);   // 未被拉平
+            QCOMPARE(m_ctx->config()->get(QStringLiteral("print/default/marginBottom"),
+                                          -1.0).toDouble(), -1.0);   // 键未被覆写
+            // 单位入无障碍名(复核修正 中1:后缀已摘,焦点读屏须报单位)。
+            QVERIFY(mT->accessibleName().contains(QStringLiteral("毫米")));
+            // 恢复默认:出厂对称 → 锁重回开启。
+            dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+            QVERIFY(lock->isChecked());
+        }
+        for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
+    }
+
     void assocTilesAndNoteBannerCarryDesignProps() {
         SettingsDialog dlg(m_ctx);
         const auto tiles = dlg.findChildren<QToolButton*>(
