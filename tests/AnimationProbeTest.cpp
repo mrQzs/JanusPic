@@ -180,6 +180,25 @@ private slots:
         QCOMPARE(probeAnimation(path), AnimProbe::None);
     }
 
+    void outOfRangeLzwCodeSizeIsStatic() {
+        // 四审中3:GIF89a 最小码长规范范围 [2,8]——lzwMin=1 的结构完整
+        // 第二描述符(带非空数据)不得计为动画帧。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QByteArray gif(reinterpret_cast<const char*>(animfx::kSingleGif),
+                       int(sizeof(animfx::kSingleGif)));
+        gif.chop(1);                                    // 去 trailer
+        const char bogus[] = {'\x2C', 0, 0, 0, 0, 1, 0, 1, 0, 0,
+                              '\x01',                    // lzwMin=1 越界
+                              '\x02', '\x44', '\x01',    // 非空数据子块
+                              '\x00', '\x3B'};
+        gif += QByteArray(bogus, int(sizeof(bogus)));
+        const QString path = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("lzw1.gif"),
+            gif.constData(), size_t(gif.size()));
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
     void tinySubBlockFloodHitsIterationBudget() {
         // 三审高3:32MB 字节预算挡不住千万级 1 字节子块的小 IO 风暴——
         // 600KB 的 30 万个 1B 子块(≈60 万次迭代)必须触发迭代数预算,

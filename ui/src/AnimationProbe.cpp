@@ -22,11 +22,13 @@ constexpr qint64 kDefaultGifProbeBudget = 32LL * 1024 * 1024;
 constexpr qint64 kGifProbeMaxIters      = 256LL * 1024;
 std::atomic<qint64> s_gifProbeBudget{kDefaultGifProbeBudget};
 
-// GIF 结构行走:数「完整且有效」的图像描述符(0x2C),数到 stopAt 即停;
-// 零 LZW 解码、零像素分配(设计 §3.2)。二审中1/三审中5:描述符须整体
-// 验证——9B 头可读、宽高非零、LZW 码长在界、至少一个非空数据子块、子块
-// 链完整——才计数;裸 0x2C/幻影空帧不得判为动画(否则损坏单帧 GIF 进
-// QMovie 通道且清撤销基态)。畸形/截断/超预算即停,按已数计(回退静态)。
+// GIF 结构行走:数「结构完整」的图像描述符(0x2C),数到 stopAt 即停;
+// 零 LZW 解码、零像素分配(设计 §3.2)。二审中1/三审中5/四审中3:描述符
+// 须整体验证——9B 头可读、宽高非零、LZW 码长 ∈[2,8]、至少一个非空数据
+// 子块、子块链完整——才计数;裸 0x2C/幻影空帧不得判为动画(否则损坏
+// 单帧 GIF 进 QMovie 通道且清撤销基态)。注:不解 LZW,「结构完整」不
+// 保证像素流有效,流坏由 QMovie 自身容错。畸形/截断/超预算即停,按已数
+// 计(回退静态)。
 int countGifImageDescriptors(QIODevice& io, int stopAt, qint64 budget) {
     qint64 walked = 0, iters = 0;
     const auto within = [&](qint64 n) -> bool {
@@ -87,7 +89,9 @@ int countGifImageDescriptors(QIODevice& io, int stopAt, qint64 budget) {
             }
             char lzwMin = 0;
             if (!readChecked(&lzwMin, 1)) return count;
-            if (quint8(lzwMin) < 1 || quint8(lzwMin) > 11) return count;
+            // GIF89a:最小码长由索引位数定,1-bit 图也须写 2,索引上限
+            // 8-bit → 规范范围 [2,8](四审中3)。
+            if (quint8(lzwMin) < 2 || quint8(lzwMin) > 8) return count;
             if (!skipSubBlocks(true)) return count;   // 须有非空数据子块
             if (++count >= stopAt) return count;   // 完整有效帧才计
             break;

@@ -433,6 +433,58 @@ private slots:
         QVERIFY(!decodeApng(apng).valid());
     }
 
+    void interleavedIdatAfterFctlRejected() {
+        // 四审中2:IDAT run 三相——结构B 默认图 IDAT 结束后,fcTL 之后
+        // 再出现 IDAT 属非连续/非法归属,必须拒绝。
+        const auto parts = apngfx::extractPng(solid(1, 1, Qt::white));
+        QVERIFY(parts.ok);
+        QByteArray ihdr;
+        apngfx::putBE32(ihdr, 1); apngfx::putBE32(ihdr, 1);
+        ihdr += parts.ihdr.mid(8);
+        QByteArray acTL;
+        apngfx::putBE32(acTL, 2); apngfx::putBE32(acTL, 0);
+        quint32 seq = 0;
+        const auto fcTL = [&seq]() {
+            QByteArray p;
+            apngfx::putBE32(p, seq++);
+            apngfx::putBE32(p, 1); apngfx::putBE32(p, 1);
+            apngfx::putBE32(p, 0); apngfx::putBE32(p, 0);
+            apngfx::putBE16(p, 1); apngfx::putBE16(p, 10);
+            p += char(0); p += char(0);
+            return apngfx::chunk("fcTL", p);
+        };
+        QByteArray fdat;
+        apngfx::putBE32(fdat, seq + 1);   // 占位,后拼
+        QByteArray apng = apngfx::pngSignature();
+        apng += apngfx::chunk("IHDR", ihdr);
+        apng += apngfx::chunk("acTL", acTL);
+        apng += apngfx::chunk("IDAT", parts.idat);   // 结构B 默认图
+        apng += fcTL();                              // seq0
+        apng += apngfx::chunk("IDAT", parts.idat);   // 非法:run 已结束
+        apng += fcTL();                              // seq1
+        QByteArray fd;
+        apngfx::putBE32(fd, 2);
+        fd += parts.idat;
+        apng += apngfx::chunk("fdAT", fd);
+        apng += apngfx::chunk("IEND", QByteArray());
+        QVERIFY(!decodeApng(apng).valid());
+    }
+
+    void zeroLengthPlteAndForbiddenTrnsRejected() {
+        // 四审中4:零长 PLTE(哨兵穿透)与带 alpha 色型(6)的 tRNS 均拒。
+        QByteArray withPlte = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            true);
+        const int afterIhdr = 8 + 12 + 13;
+        QByteArray zeroPlte = withPlte;
+        zeroPlte.insert(afterIhdr, apngfx::chunk("PLTE", QByteArray()));
+        QVERIFY(!decodeApng(zeroPlte).valid());
+        QByteArray withTrns = withPlte;
+        withTrns.insert(afterIhdr, apngfx::chunk("tRNS", QByteArray(6, '\0')));
+        QVERIFY(!decodeApng(withTrns).valid());   // 色型 6 禁 tRNS
+    }
+
     void sniffRejectsBogusActl() {
         // 三审中3:裸 acTL 块头不作数——超长声明/坏 CRC/非 IHDR 首块均 false。
         QByteArray bogusLen = apngfx::pngSignature();
