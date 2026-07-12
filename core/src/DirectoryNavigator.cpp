@@ -4,6 +4,10 @@
 #include "janus/core/IImageSource.h"
 #include "janus/plugin/EventBus.h"
 
+#if JANUS_HAS_LIBARCHIVE
+#include "ArchiveExtractor.h"
+#endif
+
 #include <QCollator>
 #include <QDateTime>
 #include <QDir>
@@ -72,6 +76,12 @@ QVector<DirectoryNavigator::Entry> DirectoryNavigator::scanDirectory(
 }
 
 bool DirectoryNavigator::setCurrent(const QString& seedPath) {
+#if JANUS_HAS_LIBARCHIVE
+    // F21:seed 为压缩包文件 → archive 模式(目录路径零改动,下同)。
+    if (QFileInfo(seedPath).isFile() && ArchiveExtractor::looksLikeArchive(seedPath))
+        return setCurrentArchive(seedPath);
+    m_archiveSession.reset();   // 切到目录/普通文件:退出 archive 模式(释放旧会话引用)
+#endif
     const QFileInfo info(seedPath);
     QString dirPath;
     QString targetFile;
@@ -152,12 +162,23 @@ void DirectoryNavigator::onScanReady(quint64 gen, QVector<Entry> found,
 void DirectoryNavigator::publishScanCompleted(bool currentStillExists,
                                               bool seedWasDirectory) {
     if (!m_bus) return;
-    m_bus->publish(topics::kDirectoryScanCompleted,
-                   {{QStringLiteral("dirPath"), m_dirPath},
-                    {QStringLiteral("generation"),
-                     quint64(m_scanGeneration.load(std::memory_order_relaxed))},
-                    {QStringLiteral("currentStillExists"), currentStillExists},
-                    {QStringLiteral("seedWasDirectory"), seedWasDirectory}});
+    QVariantMap payload{
+        {QStringLiteral("dirPath"), m_dirPath},
+        {QStringLiteral("generation"),
+         quint64(m_scanGeneration.load(std::memory_order_relaxed))},
+        {QStringLiteral("currentStillExists"), currentStillExists},
+        {QStringLiteral("seedWasDirectory"), seedWasDirectory}};
+#if JANUS_HAS_LIBARCHIVE
+    // archive 模式:附带状态供 MainWindow(片3)判是否报错(Encrypted/Corrupt 等)。
+    if (m_archiveSession) {
+        payload.insert(QStringLiteral("archive"), true);
+        payload.insert(QStringLiteral("archiveStatus"),
+                       int(m_archiveSession->status()));
+        payload.insert(QStringLiteral("archiveDisplayName"),
+                       m_archiveSession->displayName());
+    }
+#endif
+    m_bus->publish(topics::kDirectoryScanCompleted, payload);
 }
 
 // 同步重扫(refresh 专用,v2 收窄:同步语义保留)。
@@ -268,6 +289,22 @@ bool DirectoryNavigator::refresh() {
     const QString oldPath = currentPath();
     const int oldIdx = m_index;
 
+#if JANUS_HAS_LIBARCHIVE
+    // archive 内容会话内不变(设计 §3.2):仅重建视图 + 按路径保位,不重抽、不释放
+    // 临时目录。作废在飞抽取并同步排水(同目录 refresh 语义)。
+    if (m_archiveSession) {
+        rebuildEntriesFromArchive();
+        applyView(oldPath, oldIdx);
+        if (m_scanning) {
+            m_scanGeneration.fetch_add(1, std::memory_order_relaxed);
+            m_scanning = false;
+            publishScanCompleted(!m_entries.isEmpty(), false);
+        }
+        if (m_entries.isEmpty()) { m_index = -1; return false; }
+        return !oldPath.isEmpty() && samePath(currentPath(), oldPath);
+    }
+#endif
+
     if (m_dirPath.isEmpty()) return false;
     rescan(m_dirPath);
     applyView(oldPath, oldIdx);
@@ -312,5 +349,87 @@ void DirectoryNavigator::setNameFilter(const QString& text, NameFilterMode mode)
     m_nameFilterMode = mode;
     applyView(oldPath, 0);
 }
+
+#if JANUS_HAS_LIBARCHIVE
+// -------- F21 archive 分支(全 #if 门控;复用 m_scanPool/代际/executor/事件)--------
+bool DirectoryNavigator::setCurrentArchive(const QString& archivePath) {
+    auto session = std::make_shared<ArchiveSession>(archivePath);
+    m_allEntries.clear();
+    m_entries.clear();
+    m_index = -1;
+    if (!session->isValid()) {           // 临时目录建不出 → 不进 archive 模式
+        m_archiveSession.reset();
+        m_dirPath.clear();
+        return false;
+    }
+    m_archiveSession = std::move(session);
+    m_dirPath = m_archiveSession->tempDirPath();
+    startArchiveScan();
+    return true;                         // 受理(异步抽取,完成经 scanCompleted 生效)
+}
+
+void DirectoryNavigator::startArchiveScan() {
+    const quint64 gen = m_scanGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
+    m_scanning = true;
+    m_pendingSeedWasDirectory = false;
+    auto session = m_archiveSession;     // 捕获 shared_ptr 令会话在 worker 存活
+    const QStringList imageExts =
+        m_registry ? m_registry->supportedExtensions() : QStringList{};
+    auto task = [this, gen, session, imageExts]() {
+        // 开跑软取消:代际已进(新 setCurrent/refresh/析构)则不白抽。
+        if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+        ArchiveExtractor ex(imageExts, {});
+        ExtractHooks hooks;
+        hooks.shouldCancel = [this, gen]() {
+            return gen != m_scanGeneration.load(std::memory_order_relaxed);
+        };
+        QVector<ArchiveEntry> entries;
+        const ArchiveOpenStatus st =
+            ex.extractAll(session->archivePath(), session->tempDirPath(), hooks, entries);
+        if (st == ArchiveOpenStatus::Ok) ArchiveExtractor::finalizeNaturalOrder(entries);
+        QMetaObject::invokeMethod(
+            this,
+            [this, gen, session, entries = std::move(entries), st]() mutable {
+                onArchiveScanReady(gen, session, std::move(entries), st);
+            },
+            Qt::QueuedConnection);
+    };
+    if (m_scanExecutor) m_scanExecutor(std::move(task));
+    else                m_scanPool.start(std::move(task));
+}
+
+void DirectoryNavigator::onArchiveScanReady(quint64 gen,
+                                            std::shared_ptr<ArchiveSession> session,
+                                            QVector<ArchiveEntry> entries,
+                                            ArchiveOpenStatus status) {
+    // 陈旧(其间新 setCurrent/refresh 排水/析构)或会话已切换 → 丢弃。
+    if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+    if (session != m_archiveSession) return;
+    m_scanning = false;
+    session->setEntries(std::move(entries));
+    session->setStatus(status);
+    rebuildEntriesFromArchive();
+    // archive 无 seed 文件:保持已看路径(用户在扫描窗口不会动),否则回退首图。
+    const QString keep = currentPath();
+    applyView(keep, 0);
+    publishScanCompleted(!m_entries.isEmpty(), /*seedWasDirectory=*/false);
+}
+
+void DirectoryNavigator::rebuildEntriesFromArchive() {
+    m_allEntries.clear();
+    if (!m_archiveSession) return;
+    const QVector<ArchiveEntry>& es = m_archiveSession->entries();
+    m_allEntries.reserve(es.size());
+    for (const ArchiveEntry& e : es) {
+        // 排序键取逻辑元数据(设计 §3.2):fileName = 临时基名(<id>_<安全基名>,
+        // 名序=自然序);size = 声明大小;mtime = 0(mtime 排序回退自然名序,
+        // 不用临时写入时间)。path = 真实临时文件,下游解码零改动。
+        m_allEntries.append(Entry{e.tempFilePath,
+                                  QFileInfo(e.tempFilePath).fileName(),
+                                  0,
+                                  qint64(e.declaredSize)});
+    }
+}
+#endif  // JANUS_HAS_LIBARCHIVE
 
 }  // namespace janus::core

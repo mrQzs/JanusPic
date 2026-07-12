@@ -287,6 +287,20 @@ if(JANUS_HAS_LIBARCHIVE)
     target_link_libraries(tArchiveExtractor PRIVATE
         janus::libarchive Qt6::Core Qt6::Test)
     add_test(NAME ArchiveExtractor COMMAND tArchiveExtractor)
+
+    # F21 片2:DirectoryNavigator archive 模式(直编 nav+extractor+session,带
+    # JANUS_HAS_LIBARCHIVE 定义;链 janus-core 取 EventBus/topics,先例
+    # tDirectoryNavigator)。
+    add_executable(tArchiveNavigator ArchiveNavigatorTest.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/DirectoryNavigator.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/ArchiveExtractor.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/ArchiveSession.cpp)
+    target_include_directories(tArchiveNavigator PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+    target_compile_definitions(tArchiveNavigator PRIVATE JANUS_HAS_LIBARCHIVE=1)
+    target_link_libraries(tArchiveNavigator PRIVATE
+        janus::janus-core janus::janus-base janus::janus-plugin-sdk
+        janus::libarchive Qt6::Core Qt6::Test)
+    add_test(NAME ArchiveNavigator COMMAND tArchiveNavigator)
 endif()
 
 if(JANUS_HAS_LIBEXIF)
@@ -1656,6 +1670,13 @@ endif()
 if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveExtractor)
     set_tests_properties(ArchiveExtractor PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
+endif()
+
+if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveNavigator)
+    # 链 janus-core → 需 janus-core.dll 目录;libarchive DLL 亦经其 POST_BUILD 落此,
+    # 另注入 LibArchive/bin 稳妥。
+    set_tests_properties(ArchiveNavigator PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
 endif()
 
 if(JANUS_HAS_LIBEXIF)

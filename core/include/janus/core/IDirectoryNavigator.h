@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
+
 namespace janus::core {
 
 // 目录浏览游标：对某图片所在文件夹建立排序后的可显示图片列表，提供前后翻页（环绕）。
@@ -57,6 +59,16 @@ public:
     // 多图快照型入口(放映/对比/批处理)在此窗口应延后或降级——窗口内
     // entries() 只含 seed 单条(设计 T9 §2.2)。refresh() 恒同步,不置位。
     virtual bool isScanning() const = 0;
+
+    // --- appended (F21 压缩包直读,ABI append-only) ---
+    // 当前 entries 来自压缩包(seed 为 .zip/.cbz/.rar/.cbr/.7z/.cb7)。archive 模式下
+    // entries()/currentPath() 为已抽取的真实临时文件路径,下游解码零改动。
+    virtual bool    isArchiveContext() const = 0;
+    // 压缩包文件名(archive 模式标题用);非 archive 返回 {}。
+    virtual QString archiveDisplayName() const = 0;
+    // 不透明会话句柄(shared_ptr<ArchiveSession>):片3 多图窗口持之作 lease,
+    // 令临时目录存活至窗口关闭——快照临时路径不悬空(设计 §3.2/§6.5)。非 archive 为空。
+    virtual std::shared_ptr<void> archiveSessionHandle() const = 0;
 };
 
 }  // namespace janus::core

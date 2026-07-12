@@ -9,6 +9,11 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
+
+#if JANUS_HAS_LIBARCHIVE
+#include "ArchiveSession.h"
+#endif
 
 namespace janus::plugin { class IEventBus; }
 
@@ -45,6 +50,19 @@ public:
     int     unfilteredCount() const override { return int(m_allEntries.size()); }
     bool    isScanning() const override { return m_scanning; }
 
+    // F21 压缩包直读探针(ABI append)。libarchive 缺席时恒非 archive。
+#if JANUS_HAS_LIBARCHIVE
+    bool    isArchiveContext() const override { return m_archiveSession != nullptr; }
+    QString archiveDisplayName() const override {
+        return m_archiveSession ? m_archiveSession->displayName() : QString();
+    }
+    std::shared_ptr<void> archiveSessionHandle() const override { return m_archiveSession; }
+#else
+    bool    isArchiveContext() const override { return false; }
+    QString archiveDisplayName() const override { return {}; }
+    std::shared_ptr<void> archiveSessionHandle() const override { return {}; }
+#endif
+
     // T9.2 测试注入(设计门一审中5):替换扫描任务执行体——测试可持有
     // 任务、按序放行,代际/排水矩阵不赌 sleep 时序。不进公共接口。
     // **契约(实现门低1)**:任务捕获 this,析构的 waitForDone 只覆盖默认
@@ -70,6 +88,17 @@ private:
                                         const QStringList& filters);   // worker 安全
     void rescan(const QString& dirPath);           // 同步(refresh 用)
     void startScan(const QString& preferredPath, bool seedWasDirectory);
+
+#if JANUS_HAS_LIBARCHIVE
+    // F21 archive 分支(目录路径零改动;全 #if 门控)。setCurrent 检测到压缩包
+    // 时走此:建会话、后台单趟抽取(复用 m_scanPool/代际/executor)、完成后
+    // 从会话条目建 m_allEntries(设计 §3.2)。
+    bool setCurrentArchive(const QString& archivePath);
+    void startArchiveScan();
+    void onArchiveScanReady(quint64 gen, std::shared_ptr<ArchiveSession> session,
+                            QVector<ArchiveEntry> entries, ArchiveOpenStatus status);
+    void rebuildEntriesFromArchive();   // 会话条目 → m_allEntries(临时路径投影)
+#endif
     void onScanReady(quint64 gen, QVector<Entry> found,
                      const QString& preferredPath, bool seedWasDirectory);
     void publishScanCompleted(bool currentStillExists, bool seedWasDirectory);
@@ -94,6 +123,12 @@ private:
     bool                  m_scanning = false;
     bool                  m_pendingSeedWasDirectory = false;
     ScanExecutor          m_scanExecutor;
+
+#if JANUS_HAS_LIBARCHIVE
+    // 活跃压缩包会话(shared_ptr:片3 窗口可持 lease 令临时目录存活)。
+    // 新 setCurrent 到目录/别的压缩包即 reset(无 lease 则临时清理)。
+    std::shared_ptr<ArchiveSession> m_archiveSession;
+#endif
 };
 
 }  // namespace janus::core

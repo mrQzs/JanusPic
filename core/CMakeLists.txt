@@ -74,11 +74,13 @@ if(JANUS_HAS_LIBJXL)
     )
 endif()
 
-# F21(规划P44)片1:压缩包直读纯核心抽取器(libarchive 封装)。
+# F21(规划P44)片1/片2:压缩包直读纯核心抽取器 + 会话(libarchive 封装)。
 if(JANUS_HAS_LIBARCHIVE)
     list(APPEND _sources
         src/ArchiveExtractor.cpp
         src/ArchiveExtractor.h
+        src/ArchiveSession.cpp
+        src/ArchiveSession.h
     )
 endif()
 

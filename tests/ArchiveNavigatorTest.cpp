@@ -1,0 +1,247 @@
+// F21 片2:DirectoryNavigator archive 模式(设计 §3.2/§4 片2)。直编 nav+extractor+
+// session(JANUS_HAS_LIBARCHIVE=1),注入 ScanExecutor 定序 + 测试内生成 zip fixture。
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"   // topics::kDirectoryScanCompleted
+#include "janus/core/IImageSource.h"
+#include "DirectoryNavigator.h"
+#include "ArchiveSession.h"
+#include "janus/plugin/EventBus.h"
+
+#include <QtTest>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
+
+#include <archive.h>
+#include <archive_entry.h>
+
+#include <functional>
+#include <memory>
+#include <utility>
+
+using namespace janus;
+using namespace Qt::StringLiterals;
+
+namespace {
+
+struct ZipItem { QByteArray name; QByteArray data; };
+
+bool writeZip(const QString& zipPath, const QVector<ZipItem>& items) {
+    struct archive* a = archive_write_new();
+    if (!a) return false;
+    bool ok = archive_write_set_format_zip(a) == ARCHIVE_OK;
+    ok = ok && archive_write_open_filename(a, zipPath.toLocal8Bit().constData()) == ARCHIVE_OK;
+    for (const ZipItem& it : items) {
+        if (!ok) break;
+        struct archive_entry* e = archive_entry_new();
+        archive_entry_set_pathname(e, it.name.constData());
+        archive_entry_set_filetype(e, AE_IFREG);
+        archive_entry_set_perm(e, 0644);
+        archive_entry_set_size(e, it.data.size());
+        ok = ok && archive_write_header(a, e) == ARCHIVE_OK;
+        if (ok && !it.data.isEmpty())
+            ok = ok && archive_write_data(a, it.data.constData(), it.data.size())
+                          == static_cast<la_ssize_t>(it.data.size());
+        archive_entry_free(e);
+    }
+    archive_write_close(a);
+    archive_write_free(a);
+    return ok;
+}
+
+// 桩 registry:供图片扩展名(archive 抽取据此过滤图片条目)。
+class ImgRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override { return nullptr; }
+    QStringList supportedExtensions() const override {
+        return {u"jpg"_s, u"jpeg"_s, u"png"_s, u"webp"_s};
+    }
+    QStringList sourceNames() const override { return {}; }
+};
+
+// 持任务执行器:按序放行,不赌 sleep(先例 DirectoryNavigatorTest HeldExecutor)。
+struct HeldExecutor {
+    QList<std::function<void()>> held;
+    core::DirectoryNavigator::ScanExecutor executor() {
+        return [this](std::function<void()> t) { held << std::move(t); };
+    }
+    void releaseAll() {
+        const auto tasks = std::exchange(held, {});
+        for (const auto& t : tasks) t();
+    }
+};
+
+struct Harness {
+    ImgRegistry      registry;
+    plugin::EventBus bus;
+    core::DirectoryNavigator nav{&registry, &bus};
+    HeldExecutor     exec;
+    int              completed = 0;
+    QVariantMap      lastPayload;
+    Harness() {
+        nav.setScanExecutorForTest(exec.executor());
+        bus.subscribe(QString::fromUtf8(core::topics::kDirectoryScanCompleted),
+                      [this](const QVariantMap& p) { lastPayload = p; ++completed; });
+    }
+};
+
+QString makeCbz(QTemporaryDir& tmp, const QString& name, const QVector<ZipItem>& items) {
+    const QString p = QDir(tmp.path()).absoluteFilePath(name);
+    return writeZip(p, items) ? p : QString();
+}
+
+}  // namespace
+
+class ArchiveNavigatorTest : public QObject {
+    Q_OBJECT
+private slots:
+    void entersArchiveModeAsyncThenFullList();
+    void naturalOrderAndWrap();
+    void switchingToDirectoryExitsArchiveMode();
+    void refreshKeepsPositionNoRescan();
+    void leaseKeepsTempAliveAfterNavigatorGone();
+    void noImageArchivePublishesStatus();
+};
+
+// ① setCurrent(cbz):同步 archive 模式受理、扫描中 entries 空;放行后全量+定位。
+void ArchiveNavigatorTest::entersArchiveModeAsyncThenFullList() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"Comic.cbz"_s, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+        {QByteArray("002.jpg"), QByteArray("bb")},
+        {QByteArray("notes.txt"), QByteArray("skip")},
+    });
+    QVERIFY(!cbz.isEmpty());
+
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    QVERIFY(h.nav.isArchiveContext());
+    QVERIFY(h.nav.isScanning());
+    QCOMPARE(h.nav.archiveDisplayName(), u"Comic.cbz"_s);
+    QCOMPARE(h.nav.count(), 0);                 // 扫描窗口 entries 空
+
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.completed, 1);
+    QCOMPARE(h.nav.count(), 2);                 // 仅 2 图(txt 过滤)
+    QVERIFY(h.lastPayload.value(u"archive"_s).toBool());
+    QCOMPARE(h.lastPayload.value(u"archiveStatus"_s).toInt(),
+             int(core::ArchiveOpenStatus::Ok));
+    // currentPath 为真实存在的临时文件。
+    QVERIFY(QFileInfo::exists(h.nav.currentPath()));
+    QCOMPARE(QFileInfo(h.nav.currentPath()).fileName().mid(6), u"001.jpg"_s); // <5位id>_001.jpg
+}
+
+// ② 自然名序(物理乱序 010/002/001 → 视图 001,002,010)+ 环绕。
+void ArchiveNavigatorTest::naturalOrderAndWrap() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"m.cbz"_s, {
+        {QByteArray("010.jpg"), QByteArray("ten")},
+        {QByteArray("002.jpg"), QByteArray("two")},
+        {QByteArray("001.jpg"), QByteArray("one")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+
+    QCOMPARE(h.nav.count(), 3);
+    const QStringList es = h.nav.entries();
+    QCOMPARE(QFileInfo(es[0]).fileName().mid(6), u"001.jpg"_s);
+    QCOMPARE(QFileInfo(es[1]).fileName().mid(6), u"002.jpg"_s);
+    QCOMPARE(QFileInfo(es[2]).fileName().mid(6), u"010.jpg"_s);
+    // 首图=001;previous 环绕到 010。
+    QCOMPARE(QFileInfo(h.nav.currentPath()).fileName().mid(6), u"001.jpg"_s);
+    QCOMPARE(QFileInfo(h.nav.previous()).fileName().mid(6), u"010.jpg"_s);
+    QCOMPARE(QFileInfo(h.nav.next()).fileName().mid(6), u"001.jpg"_s);
+}
+
+// ③ 从 archive 切到目录 → 退出 archive 模式。
+void ArchiveNavigatorTest::switchingToDirectoryExitsArchiveMode() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"c.cbz"_s, {{QByteArray("001.jpg"), QByteArray("a")}});
+    QVERIFY(!cbz.isEmpty());
+    // 一个含图片的普通目录。
+    QDir d(tmp.path()); d.mkpath(u"folder"_s);
+    { QFile f(d.absoluteFilePath(u"folder/z.png"_s)); QVERIFY(f.open(QIODevice::WriteOnly));
+      QVERIFY(f.write("x") == 1); }
+
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    QVERIFY(h.nav.isArchiveContext());
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+
+    QVERIFY(h.nav.setCurrent(d.absoluteFilePath(u"folder"_s)));
+    QVERIFY(!h.nav.isArchiveContext());          // 已退出 archive 模式
+    QCOMPARE(h.nav.archiveDisplayName(), QString());
+    QVERIFY(h.nav.archiveSessionHandle() == nullptr);
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.nav.count(), 1);                   // 目录里的 z.png
+}
+
+// ④ archive refresh:重建视图 + 按路径保位,不重抽(内容不变)。
+void ArchiveNavigatorTest::refreshKeepsPositionNoRescan() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"r.cbz"_s, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+        {QByteArray("002.jpg"), QByteArray("b")},
+        {QByteArray("003.jpg"), QByteArray("c")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+
+    h.nav.next();                                 // 到 002
+    const QString at = h.nav.currentPath();
+    QCOMPARE(h.nav.refresh(), true);              // 保位成功
+    QCOMPARE(h.nav.currentPath(), at);
+    QVERIFY(h.exec.held.isEmpty());               // 未发起新抽取任务
+    QCOMPARE(h.nav.count(), 3);
+}
+
+// ⑤ lease:窗口持 archiveSessionHandle 时,navigator 析构后临时目录仍存活。
+void ArchiveNavigatorTest::leaseKeepsTempAliveAfterNavigatorGone() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"l.cbz"_s, {{QByteArray("001.jpg"), QByteArray("a")}});
+    QVERIFY(!cbz.isEmpty());
+
+    auto h = std::make_unique<Harness>();
+    QVERIFY(h->nav.setCurrent(cbz));
+    h->exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h->nav.isScanning(), 5000);
+    const QString tempDir = QFileInfo(h->nav.currentPath()).absolutePath();
+    QVERIFY(QDir(tempDir).exists());
+
+    std::shared_ptr<void> lease = h->nav.archiveSessionHandle();  // 窗口持 lease
+    QVERIFY(lease != nullptr);
+    h.reset();                                    // navigator 析构(先于 lease 释放)
+    QVERIFY(QDir(tempDir).exists());              // lease 令临时目录存活(不悬空)
+    lease.reset();                                // 释放 lease → 会话析构 → 清理
+    QVERIFY(!QDir(tempDir).exists());
+}
+
+// ⑥ 无图压缩包:完成事件带 NoImages 状态,entries 空。
+void ArchiveNavigatorTest::noImageArchivePublishesStatus() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"ni.cbz"_s, {{QByteArray("readme.txt"), QByteArray("x")}});
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.nav.count(), 0);
+    QCOMPARE(h.completed, 1);
+    QCOMPARE(h.lastPayload.value(u"archiveStatus"_s).toInt(),
+             int(core::ArchiveOpenStatus::NoImages));
+}
+
+QTEST_GUILESS_MAIN(ArchiveNavigatorTest)
+#include "ArchiveNavigatorTest.moc"
