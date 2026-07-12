@@ -12,43 +12,53 @@ namespace janus::ui {
 
 namespace {
 
-// GIF 结构行走预算(二审高5):超大子块链(单帧巨图/帧间巨型扩展)最坏
-// 会顺序行走整个文件,GUI 线程不可接受。超预算按静态取舍——绝大多数动画
-// GIF 第二描述符在头部数十 KB 内;首帧图像数据 >32MB 的动画 GIF 会漏判为
-// 静态(已声明取舍:该量级文件 qgif 播放本身也不可用)。
+// GIF 结构行走预算(二审高5 + 三审高3):超大子块链最坏会顺序行走整个
+// 文件;字节预算之外还须**迭代次数预算**——病态文件可用千万级 1 字节子块
+// 在 32MB 内制造千万次 read/skip 小 IO,同样卡死 GUI 线程。超任一预算按
+// 静态取舍——绝大多数动画 GIF 第二描述符在头部数十 KB 内(真实图像数据
+// 子块恒 255B,26 万次迭代 ≈ 64MB 满块,余量充足);预算测试注入先例
+// WicImageSource::setMaxPixelsForTest。
 constexpr qint64 kDefaultGifProbeBudget = 32LL * 1024 * 1024;
+constexpr qint64 kGifProbeMaxIters      = 256LL * 1024;
 std::atomic<qint64> s_gifProbeBudget{kDefaultGifProbeBudget};
 
-// GIF 结构行走:数「完整可读」的图像描述符(0x2C),数到 stopAt 即停;零
-// LZW 解码、零像素分配(设计 §3.2)。二审中1:描述符必须整体验证(9B 头
-// +局部色表+LZW 码长+数据子块链全部可读)才计数——裸 0x2C 追加在合法首帧
-// 后不得判为动画。畸形/截断/超预算即停,按已数计(回退静态)。
+// GIF 结构行走:数「完整且有效」的图像描述符(0x2C),数到 stopAt 即停;
+// 零 LZW 解码、零像素分配(设计 §3.2)。二审中1/三审中5:描述符须整体
+// 验证——9B 头可读、宽高非零、LZW 码长在界、至少一个非空数据子块、子块
+// 链完整——才计数;裸 0x2C/幻影空帧不得判为动画(否则损坏单帧 GIF 进
+// QMovie 通道且清撤销基态)。畸形/截断/超预算即停,按已数计(回退静态)。
 int countGifImageDescriptors(QIODevice& io, int stopAt, qint64 budget) {
-    char hdr[13];
-    if (io.read(hdr, 13) != 13) return 0;
-    if (std::memcmp(hdr, "GIF8", 4) != 0) return 0;
-    qint64 walked = 13;
-    const auto skipChecked = [&io, &walked, budget](qint64 n) -> bool {
-        if (n < 0 || walked + n > budget) return false;
-        if (io.skip(n) != n) return false;
-        walked += n;
-        return true;
+    qint64 walked = 0, iters = 0;
+    const auto within = [&](qint64 n) -> bool {
+        return ++iters <= kGifProbeMaxIters && walked + n <= budget;
     };
-    if (quint8(hdr[10]) & 0x80) {   // 全局色表:3 × 2^(N+1)
-        if (!skipChecked(3LL * (1LL << ((quint8(hdr[10]) & 0x07) + 1)))) return 0;
-    }
-    const auto readChecked = [&io, &walked, budget](char* buf, qint64 n) -> bool {
-        if (walked + n > budget) return false;
+    const auto readChecked = [&](char* buf, qint64 n) -> bool {
+        if (!within(n)) return false;
         if (io.read(buf, n) != n) return false;
         walked += n;
         return true;
     };
-    const auto skipSubBlocks = [&]() -> bool {
+    const auto skipChecked = [&](qint64 n) -> bool {
+        if (n < 0 || !within(n)) return false;
+        if (io.skip(n) != n) return false;
+        walked += n;
+        return true;
+    };
+    char hdr[13];
+    if (!readChecked(hdr, 13)) return 0;           // 预算先于任何读(三审低1)
+    if (std::memcmp(hdr, "GIF8", 4) != 0) return 0;
+    if (quint8(hdr[10]) & 0x80) {   // 全局色表:3 × 2^(N+1)
+        if (!skipChecked(3LL * (1LL << ((quint8(hdr[10]) & 0x07) + 1)))) return 0;
+    }
+    // 跳过子块链;requireData=true 时要求首个子块非空(有效图像帧判据)。
+    const auto skipSubBlocks = [&](bool requireData) -> bool {
+        bool first = true;
         for (;;) {
             char lenByte = 0;
             if (!readChecked(&lenByte, 1)) return false;
             const quint8 n = quint8(lenByte);
-            if (n == 0) return true;
+            if (n == 0) return !(requireData && first);
+            first = false;
             if (!skipChecked(n)) return false;
         }
     };
@@ -60,20 +70,26 @@ int countGifImageDescriptors(QIODevice& io, int stopAt, qint64 budget) {
         case 0x21: {                               // 扩展块
             char label = 0;
             if (!readChecked(&label, 1)) return count;
-            if (!skipSubBlocks()) return count;
+            if (!skipSubBlocks(false)) return count;
             break;
         }
-        case 0x2C: {                               // 图像描述符:全须可读才计数
+        case 0x2C: {                               // 图像描述符
             char desc[9];
             if (!readChecked(desc, 9)) return count;
+            const quint16 w =
+                quint16(quint8(desc[4])) | quint16(quint8(desc[5])) << 8;
+            const quint16 h =
+                quint16(quint8(desc[6])) | quint16(quint8(desc[7])) << 8;
+            if (w == 0 || h == 0) return count;    // 幻影帧(三审中5)
             if (quint8(desc[8]) & 0x80) {          // 局部色表
                 if (!skipChecked(3LL * (1LL << ((quint8(desc[8]) & 0x07) + 1))))
                     return count;
             }
             char lzwMin = 0;
             if (!readChecked(&lzwMin, 1)) return count;
-            if (!skipSubBlocks()) return count;
-            if (++count >= stopAt) return count;   // 完整帧才计;第二帧即定论
+            if (quint8(lzwMin) < 1 || quint8(lzwMin) > 11) return count;
+            if (!skipSubBlocks(true)) return count;   // 须有非空数据子块
+            if (++count >= stopAt) return count;   // 完整有效帧才计
             break;
         }
         case 0x3B:                                  // 结束标记

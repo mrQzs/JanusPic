@@ -324,6 +324,157 @@ private slots:
         QVERIFY(!decodeApng(QByteArray("not a png at all")).valid());
     }
 
+    // ---- 三审中1/中2:结构状态机与源块 CRC ----
+
+    void missingIendAndTrailingDataRejected() {
+        const QByteArray good = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            true);
+        QVERIFY(decodeApng(good).valid());
+        QVERIFY(!decodeApng(good.left(good.size() - 12)).valid());   // 无 IEND
+        QVERIFY(!decodeApng(good + QByteArray("junk")).valid());     // 尾随数据
+    }
+
+    void noIdatRejected() {
+        // 只有 fcTL+fdAT 而无 IDAT:PNG 规范要求默认图必在,拒绝。
+        const auto parts = apngfx::extractPng(solid(1, 1, Qt::white));
+        QVERIFY(parts.ok);
+        QByteArray ihdr;
+        apngfx::putBE32(ihdr, 1); apngfx::putBE32(ihdr, 1);
+        ihdr += parts.ihdr.mid(8);
+        QByteArray acTL;
+        apngfx::putBE32(acTL, 1); apngfx::putBE32(acTL, 0);
+        QByteArray fc;
+        apngfx::putBE32(fc, 0);
+        apngfx::putBE32(fc, 1); apngfx::putBE32(fc, 1);
+        apngfx::putBE32(fc, 0); apngfx::putBE32(fc, 0);
+        apngfx::putBE16(fc, 1); apngfx::putBE16(fc, 10);
+        fc += char(0); fc += char(0);
+        QByteArray fdat;
+        apngfx::putBE32(fdat, 1);
+        fdat += parts.idat;
+        QByteArray apng = apngfx::pngSignature();
+        apng += apngfx::chunk("IHDR", ihdr);
+        apng += apngfx::chunk("acTL", acTL);
+        apng += apngfx::chunk("fcTL", fc);
+        apng += apngfx::chunk("fdAT", fdat);
+        apng += apngfx::chunk("IEND", QByteArray());
+        QVERIFY(!decodeApng(apng).valid());
+    }
+
+    void fcTLBeforeAcTLRejected() {
+        // 控制块次序:fcTL 先于 acTL → 拒绝。
+        const auto parts = apngfx::extractPng(solid(1, 1, Qt::white));
+        QVERIFY(parts.ok);
+        QByteArray ihdr;
+        apngfx::putBE32(ihdr, 1); apngfx::putBE32(ihdr, 1);
+        ihdr += parts.ihdr.mid(8);
+        QByteArray fc;
+        apngfx::putBE32(fc, 0);
+        apngfx::putBE32(fc, 1); apngfx::putBE32(fc, 1);
+        apngfx::putBE32(fc, 0); apngfx::putBE32(fc, 0);
+        apngfx::putBE16(fc, 1); apngfx::putBE16(fc, 10);
+        fc += char(0); fc += char(0);
+        QByteArray acTL;
+        apngfx::putBE32(acTL, 1); apngfx::putBE32(acTL, 0);
+        QByteArray apng = apngfx::pngSignature();
+        apng += apngfx::chunk("IHDR", ihdr);
+        apng += apngfx::chunk("fcTL", fc);
+        apng += apngfx::chunk("acTL", acTL);
+        apng += apngfx::chunk("IDAT", parts.idat);
+        apng += apngfx::chunk("IEND", QByteArray());
+        QVERIFY(!decodeApng(apng).valid());
+    }
+
+    void idatCrcWhitewashRejected() {
+        // 三审中2:IDAT 重封装会生成新 CRC(「洗白」),源块坏 CRC 必须
+        // 在重组前显式拒绝——Qt 永远看不到原始 CRC。
+        QByteArray apng = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            true);
+        const int p = apng.indexOf(QByteArrayLiteral("IDAT"));
+        QVERIFY(p > 0);
+        const quint32 len = quint32(quint8(apng[p - 4])) << 24 |
+                            quint32(quint8(apng[p - 3])) << 16 |
+                            quint32(quint8(apng[p - 2])) << 8 |
+                            quint32(quint8(apng[p - 1]));
+        const int crcPos = p + 4 + int(len);
+        apng[crcPos] = char(quint8(apng[crcPos]) ^ 0xFF);
+        QVERIFY(!decodeApng(apng).valid());
+    }
+
+    void unknownCriticalChunkRejected() {
+        // PNG 规范:未知关键块(首字母大写)不得忽略。
+        QByteArray apng = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            true);
+        const int afterIhdr = 8 + 12 + 13;               // 签名+IHDR 块
+        apng.insert(afterIhdr, apngfx::chunk("JUNK", QByteArrayLiteral("x")));
+        QVERIFY(!decodeApng(apng).valid());
+    }
+
+    void plteAfterFrameDataRejected() {
+        // 「未来调色板影响过去帧」:帧数据之后出现 PLTE → 拒绝。
+        QByteArray apng = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            true);
+        const int p = apng.indexOf(QByteArrayLiteral("fdAT"));
+        QVERIFY(p > 0);
+        const quint32 len = quint32(quint8(apng[p - 4])) << 24 |
+                            quint32(quint8(apng[p - 3])) << 16 |
+                            quint32(quint8(apng[p - 2])) << 8 |
+                            quint32(quint8(apng[p - 1]));
+        const int afterFdat = p + 4 + int(len) + 4;
+        apng.insert(afterFdat, apngfx::chunk("PLTE", QByteArray(3, '\0')));
+        QVERIFY(!decodeApng(apng).valid());
+    }
+
+    void sniffRejectsBogusActl() {
+        // 三审中3:裸 acTL 块头不作数——超长声明/坏 CRC/非 IHDR 首块均 false。
+        QByteArray bogusLen = apngfx::pngSignature();
+        {
+            QByteArray ihdr;
+            apngfx::putBE32(ihdr, 1); apngfx::putBE32(ihdr, 1);
+            ihdr += char(8); ihdr += char(6);
+            ihdr += char(0); ihdr += char(0); ihdr += char(0);
+            bogusLen += apngfx::chunk("IHDR", ihdr);
+        }
+        bogusLen += QByteArray("\xFF\xFF\xFF\xFF", 4);   // 声明超长
+        bogusLen += QByteArray("acTL", 4);               // 无 payload/CRC
+        {
+            QBuffer buf(&bogusLen);
+            QVERIFY(buf.open(QIODevice::ReadOnly));
+            QVERIFY(!isApng(buf));
+        }
+        // 坏 CRC 的 acTL → false。
+        QByteArray badCrc = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            true);
+        const int p = badCrc.indexOf(QByteArrayLiteral("acTL"));
+        QVERIFY(p > 0);
+        badCrc[p + 4 + 8] = char(quint8(badCrc[p + 4 + 8]) ^ 0xFF);
+        {
+            QBuffer buf(&badCrc);
+            QVERIFY(buf.open(QIODevice::ReadOnly));
+            QVERIFY(!isApng(buf));
+        }
+        // 首块非 IHDR → false。
+        QByteArray noIhdr = apngfx::pngSignature();
+        QByteArray acTL;
+        apngfx::putBE32(acTL, 2); apngfx::putBE32(acTL, 0);
+        noIhdr += apngfx::chunk("acTL", acTL);
+        {
+            QBuffer buf(&noIhdr);
+            QVERIFY(buf.open(QIODevice::ReadOnly));
+            QVERIFY(!isApng(buf));
+        }
+    }
+
     // ---- acTL 嗅探(isApng) ----
 
     void sniffDetectsApng() {

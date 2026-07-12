@@ -149,6 +149,10 @@ private slots:
     void probeBudgetExceededFallsToStatic() {
         // 二审高5:行走字节预算——注入极小预算,多帧 GIF 在数满 2 个描述符
         // 前超限 → 按静态取舍(不卡 GUI 线程);恢复默认后仍判动画。
+        // 三审低2:守卫恢复,中途断言失败不得污染后续用例。
+        struct BudgetGuard {
+            ~BudgetGuard() { janus::ui::setGifProbeBudgetForTest(0); }
+        } guard;
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const QString path = animfx::writeAnimGif(QDir(tmp.path()));
         QVERIFY(!path.isEmpty());
@@ -156,6 +160,49 @@ private slots:
         QCOMPARE(probeAnimation(path), AnimProbe::None);
         janus::ui::setGifProbeBudgetForTest(0);         // 恢复默认 32MB
         QCOMPARE(probeAnimation(path), AnimProbe::QMovieBacked);
+    }
+
+    void dataLessSecondFrameIsStatic() {
+        // 三审中5:第二描述符结构完整但零图像数据(幻影帧)——不得计数,
+        // 保持静态(QMovie 播不出第二帧,却会清撤销基态)。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QByteArray gif(reinterpret_cast<const char*>(animfx::kSingleGif),
+                       int(sizeof(animfx::kSingleGif)));
+        gif.chop(1);                                    // 去 trailer
+        // 完整 9B 描述符(1×1,无局部色表)+ LZW 码长 2 + 直接 0x00 终止。
+        const char phantom[] = {'\x2C', 0, 0, 0, 0, 1, 0, 1, 0, 0,
+                                '\x02', '\x00', '\x3B'};
+        gif += QByteArray(phantom, int(sizeof(phantom)));
+        const QString path = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("phantom.gif"),
+            gif.constData(), size_t(gif.size()));
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void tinySubBlockFloodHitsIterationBudget() {
+        // 三审高3:32MB 字节预算挡不住千万级 1 字节子块的小 IO 风暴——
+        // 600KB 的 30 万个 1B 子块(≈60 万次迭代)必须触发迭代数预算,
+        // 按静态取舍返回而非行走完毕。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QByteArray gif(reinterpret_cast<const char*>(animfx::kAnimGif),
+                       int(sizeof(animfx::kAnimGif)));
+        const QByteArray gce("\x21\xF9", 2);
+        const int firstGce  = gif.indexOf(gce);
+        const int secondGce = gif.indexOf(gce, firstGce + 2);
+        QVERIFY(secondGce > firstGce);
+        QByteArray flood;
+        flood += '\x21'; flood += '\xFE';               // Comment Extension
+        flood += QByteArray(300000 * 2, '\x01');        // len=1,数据 0x01,循环
+        flood += '\x00';
+        // [01 01] 重复:每对=1B 长度 + 1B 数据。上行直接铺 0x01 恰好构成
+        // 30 万个「长度1+数据0x01」子块对。
+        gif.insert(secondGce, flood);
+        const QString path = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("flood.gif"),
+            gif.constData(), size_t(gif.size()));
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
     }
 };
 

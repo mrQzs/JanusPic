@@ -19,10 +19,13 @@ namespace janus::core {
 //
 // 安全契约:输入不可信,任一越限返回 invalid(调用方回退首帧静显)——
 // 整文件 ≤64MB;块数 ≤8192;实际 fcTL 数与 acTL 声明相等且 ≤1024;
-// 画布 ≤32MP;峰值总闸 (帧数+3)×画布×4B ≤512MB(输出帧表+画布+子帧
-// +PREVIOUS 快照,二审高3);单帧重组 PNG ≤64MB;控制块(IHDR/acTL/
-// fcTL/fdAT)CRC 校验;fcTL 几何越出画布拒绝;序列号须 0 起连续;
-// dispose/blend 枚举越界拒绝;孤立 fdAT/无数据 fcTL 拒绝。
+// 画布 ≤32MP;峰值总闸 (帧数+5)×画布×4B ≤512MB(输出帧表+画布+
+// PREVIOUS+16bpc 原始帧 2 单位+转换帧,三审高1 记账;叠加字节侧
+// ≤192MB,单任务峰值硬上界 ≈704MB);单帧重组 PNG ≤64MB;结构状态机
+// 规范级(IEND 收尾无尾随/必须有 IDAT/fcTL 不得先于 acTL/未知关键块与
+// 重复 IHDR 拒/PLTE/tRNS 不得晚于帧数据);所有被消费块校源 CRC
+// (IHDR/acTL/fcTL/fdAT/IDAT/PLTE/tRNS/IEND,三审中2);fcTL 几何越出
+// 画布拒绝;序列号须 0 起连续;dispose/blend 枚举越界拒绝。
 // 数值契约(二审中3):delay_den==0 按 100;delayMs=⌊1000·num/den⌋
 // (0 合法,播放端钳最小间隔);num_plays>INT_MAX 钳为 INT_MAX。
 struct ApngFrame {
@@ -38,7 +41,10 @@ struct ApngResult {
 
 // data 为整文件字节(调用方须在读取前做大小门禁,见设计 §6:worker 内
 // 先查 size 再限量读,GUI 线程不得构造整文件快照)。失败/越限返回 invalid。
-// cancel 非空时逐帧检查(二审高4 协作式取消),置位即尽早返回 invalid。
+// cancel 非空时在预解析块循环、每帧重组前、fromData 前检查(二审高4 +
+// 三审高2),置位即尽早返回 invalid。生命周期契约:指针须在整个调用期
+// 有效——调用方以 shared_ptr 令牌由 worker 闭包共同持有,每任务独立、
+// 永不复位复用(设计 §3.1 单槽状态机)。
 JANUS_CORE_API ApngResult decodeApng(const QByteArray& data,
                                      const std::atomic<bool>* cancel = nullptr);
 
