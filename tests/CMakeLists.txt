@@ -271,6 +271,15 @@ if(JANUS_HAS_LIBJXL)
     add_test(NAME JxlImageSource COMMAND tJxlImageSource)
 endif()
 
+if(JANUS_HAS_LIBARCHIVE)
+    # F21 片0:压缩包直读构建接入冒烟——证明 libarchive 读+写 API 链接可用,
+    # 并验证测试内现生成 zip fixture 可行(设计 §4 片0)。仅链 libarchive,不涉
+    # 产品源。运行时 DLL PATH 注入见文末 set_tests_properties。
+    add_executable(tArchiveSmoke ArchiveSmokeTest.cpp)
+    target_link_libraries(tArchiveSmoke PRIVATE janus::libarchive Qt6::Test)
+    add_test(NAME ArchiveSmoke COMMAND tArchiveSmoke)
+endif()
+
 if(JANUS_HAS_LIBEXIF)
     add_executable(tImageMetadata ImageMetadataTest.cpp)
     target_link_libraries(tImageMetadata PRIVATE
@@ -1626,6 +1635,13 @@ if(JANUS_HAS_LIBJXL AND TEST JxlImageSource)
     # 静态编入,无 libjxl bin 段(区别于 libheif 的运行时 DLL PATH)。
     set_tests_properties(JxlImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+endif()
+
+if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveSmoke)
+    # F21 片0:tArchiveSmoke 直链 libarchive、不经 janus-core,故 PATH 注入
+    # Qt bin + LibArchive/bin(archive.dll 及其依赖闭包)。
+    set_tests_properties(ArchiveSmoke PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
 endif()
 
 if(JANUS_HAS_LIBEXIF)

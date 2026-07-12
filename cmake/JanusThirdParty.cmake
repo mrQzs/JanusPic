@@ -178,6 +178,69 @@ else()
     set(JANUS_HAS_LIBHEIF OFF)
 endif()
 
+# ----- libarchive (F21/P44: 压缩包直读 ZIP/RAR/7z) ------------------------
+# libarchive 3.8.5,布局 3rdparty/LibArchive/{include,lib,bin}(同 libheif/libraw)。
+# archive.dll 动态依赖闭包(dumpbin /dependents 实证):zlib1.dll+bz2.dll+
+# liblzma.dll+lz4.dll+zstd.dll(XmlLite/ole32 为 Windows 系统库;libcrypto/libssl
+# 仅 AES 加密档需,v1 不承诺 → 不入闭包)。遵循 libheif 段先例:缺任一运行时
+# DLL 即整体禁用,禁止「构建期启用、运行期加载失败」半配置。
+# zlib1.dll 与 libraw/bin 那份**字节相同**(sha256 72184d15…,已核),且区别于
+# libzlib 的 zlib.dll(e65c2b2f…,tiff/heif 用):copy_if_different 内容一致幂等、
+# 同 janus-core target 上 POST_BUILD 顺序执行不竞写(区别于 jpeg62/T10.1 的不同
+# 内容竞写);archive 段自足含 zlib1.dll、不耦合 libraw 是否启用。
+set(_libarchive_root "${JANUS_3RDPARTY_DIR}/LibArchive")
+find_path(JANUS_LIBARCHIVE_INCLUDE_DIR archive.h
+    HINTS "${_libarchive_root}/include"
+    NO_DEFAULT_PATH)
+find_library(JANUS_LIBARCHIVE_LIBRARY
+    NAMES archive libarchive
+    HINTS "${_libarchive_root}/lib"
+    NO_DEFAULT_PATH)
+find_file(JANUS_LIBARCHIVE_DLL
+    NAMES archive.dll libarchive.dll
+    HINTS "${_libarchive_root}/bin"
+    NO_DEFAULT_PATH)
+set(_libarchive_deps_ok ON)
+set(JANUS_LIBARCHIVE_RUNTIME_DLLS "")
+if(JANUS_LIBARCHIVE_DLL)
+    list(APPEND JANUS_LIBARCHIVE_RUNTIME_DLLS "${JANUS_LIBARCHIVE_DLL}")
+endif()
+foreach(_dll_name IN ITEMS zlib1.dll bz2.dll liblzma.dll lz4.dll zstd.dll)
+    string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)
+    string(TOUPPER "${_dll_var}" _dll_var)
+    find_file(JANUS_LIBARCHIVE_DEP_${_dll_var}
+        NAMES "${_dll_name}"
+        HINTS "${_libarchive_root}/bin"
+        NO_DEFAULT_PATH)
+    if(JANUS_LIBARCHIVE_DEP_${_dll_var})
+        list(APPEND JANUS_LIBARCHIVE_RUNTIME_DLLS "${JANUS_LIBARCHIVE_DEP_${_dll_var}}")
+    else()
+        set(_libarchive_deps_ok OFF)
+    endif()
+endforeach()
+if(JANUS_LIBARCHIVE_INCLUDE_DIR AND JANUS_LIBARCHIVE_LIBRARY AND JANUS_LIBARCHIVE_DLL
+        AND _libarchive_deps_ok)
+    add_library(janus::libarchive SHARED IMPORTED)
+    set_target_properties(janus::libarchive PROPERTIES
+        IMPORTED_IMPLIB               "${JANUS_LIBARCHIVE_LIBRARY}"
+        IMPORTED_LOCATION             "${JANUS_LIBARCHIVE_DLL}"
+        INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBARCHIVE_INCLUDE_DIR}")
+    list(REMOVE_DUPLICATES JANUS_LIBARCHIVE_RUNTIME_DLLS)
+    message(STATUS "JanusPic: libarchive -> ${JANUS_LIBARCHIVE_LIBRARY}(压缩包直读启用)")
+    set(JANUS_HAS_LIBARCHIVE ON)
+else()
+    message(STATUS "JanusPic: libarchive(或 zlib1/bz2/lzma/lz4/zstd 运行时依赖)未找到于 "
+                   "${_libarchive_root} — 压缩包直读禁用。")
+    set(JANUS_HAS_LIBARCHIVE OFF)
+endif()
+# 硬门(可选,CI 防静默禁用,仿设计 §5.1 JANUS_REQUIRE_ARCHIVE):默认 OFF,置 ON
+# 时若能力未启用即配置期失败,防「本应有 libarchive 却因布局问题被静默降级」。
+option(JANUS_REQUIRE_ARCHIVE "缺 libarchive 即配置期 FATAL(CI 防静默禁用)" OFF)
+if(JANUS_REQUIRE_ARCHIVE AND NOT JANUS_HAS_LIBARCHIVE)
+    message(FATAL_ERROR "JANUS_REQUIRE_ARCHIVE=ON 但 libarchive 能力未启用 —— "
+                        "检查 ${_libarchive_root}/{include,lib,bin} 及 DLL 闭包完整性。")
+endif()
+
 # ----- libjxl (JPEG XL 解码;五库静态编入 janus-core,零运行时 DLL) -----
 # F20(规划P36):libjxl v0.12.0 BUILD_SHARED_LIBS=OFF 静态产物,布局
 # 3rdparty/libjxl/{include,lib}(审计 docs/2026-07-12-libjxl-构建说明.md)。

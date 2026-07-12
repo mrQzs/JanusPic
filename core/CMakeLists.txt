@@ -152,6 +152,22 @@ if(JANUS_HAS_LIBJXL)
     target_link_libraries(janus-core PRIVATE janus::libjxl)
 endif()
 
+# F21(规划P44):压缩包直读 ZIP/RAR/7z。libarchive SHARED IMPORTED,运行时
+# DLL 闭包(archive+zlib1+bz2+liblzma+lz4+zstd)POST_BUILD 拷贝至 janus-core 旁
+# (同 libheif/libraw 段;闭包与 zlib1 单源定案见 cmake/JanusThirdParty.cmake)。
+# 片0 先接入构建;ArchiveExtractor 等核心源随片1 加入 _sources。
+if(JANUS_HAS_LIBARCHIVE)
+    target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBARCHIVE=1)
+    target_link_libraries(janus-core PRIVATE janus::libarchive)
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${JANUS_LIBARCHIVE_RUNTIME_DLLS}
+                "$<TARGET_FILE_DIR:janus-core>"
+        COMMENT "Copying libarchive runtime DLLs next to janus-core (F21 压缩包直读)"
+        VERBATIM
+    )
+endif()
+
 if(JANUS_HAS_LIBEXIF)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBEXIF=1)
     target_link_libraries(janus-core PRIVATE janus::libexif)
