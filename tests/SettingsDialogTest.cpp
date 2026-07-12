@@ -660,15 +660,15 @@ private slots:
         SettingsDialog dlg(m_ctx);
         const auto tiles = dlg.findChildren<QToolButton*>(
             QRegularExpression(QStringLiteral("^assoc_")));
-        QCOMPARE(tiles.size(), 14);   // 设计 14 格式磁贴
+        QCOMPARE(tiles.size(), 15);   // 设计 15 格式磁贴(F20 增 jxl)
         auto* count = dlg.findChild<QLabel*>(QStringLiteral("assocCount"));
         QVERIFY(count);
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
-        QCOMPARE(count->text(), QStringLiteral("已选 14 / 14"));
+        QCOMPARE(count->text(), QStringLiteral("已选 15 / 15"));
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
-        QCOMPARE(count->text(), QStringLiteral("已选 0 / 14"));
+        QCOMPARE(count->text(), QStringLiteral("已选 0 / 15"));
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectCommon"))->click();
-        QCOMPARE(count->text(), QStringLiteral("已选 5 / 14"));
+        QCOMPARE(count->text(), QStringLiteral("已选 5 / 15"));
         // 注册/系统设置按钮存在(注册写 HKCU,单测不触发)。
         QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("assocRegister")));
         QVERIFY(dlg.findChild<QPushButton*>(
@@ -1402,7 +1402,7 @@ private slots:
         SettingsDialog dlg(m_ctx);
         const auto tiles = dlg.findChildren<QToolButton*>(
             QRegularExpression(QStringLiteral("^assoc_")));
-        QCOMPARE(tiles.size(), 14);
+        QCOMPARE(tiles.size(), 15);   // F20 增 jxl
         for (auto* t : tiles) QVERIFY(t->property("janusAssocTile").toBool());
         auto* banner = dlg.findChild<QFrame*>(QStringLiteral("assocNoteBanner"));
         QVERIFY(banner);
