@@ -235,11 +235,14 @@ class ArchiveSessionManager {
     static bool isArchiveDerivedPath(const QString& path);  // 路径级护栏(修 Codex 中 2d)
 };
 ```
-- navigator 持活跃会话的 `shared_ptr`;多图消费方(放映/对比/双页/批处理)从 archive
-  上下文启动时,MainWindow 把 `shared_ptr<ArchiveSession>` 交给新建窗口持有 → 会话
-  存活至该窗口关闭,**快照临时路径不悬空**。
-- 破坏性文件操作护栏改**路径级**:`isArchiveDerivedPath(path)`(path 在任一活跃会话临时
-  根下)——不依赖 navigator 当前态,快照后 navigator 切走仍有效(修 Codex 中 2d)。
+- navigator 持活跃会话的 `shared_ptr`;多图消费方(放映/对比/双页)从 archive 上下文
+  启动时,MainWindow 把不透明 lease(`archiveSessionHandle()` 的 `shared_ptr<void>`)
+  存入 `m_derivedArchiveLeases`(键=窗口,destroyed 移除)→ 会话存活至该窗口关闭,
+  **快照临时路径不悬空**(片3复审高3落地)。
+- **v1 实现取舍**:未落地独立 `ArchiveSessionManager`/`isArchiveDerivedPath`;破坏性
+  护栏用 `nav->isArchiveContext()`(与正在看的文档同步)判定,覆盖 kDocumentOpened
+  与页级 kDocumentError 两处启用点(片3复审高4);切回普通图自然恢复。进程级
+  会话管理器/路径级护栏列后续(§6.5)。
 
 ### 3.2 导航器接口边界(规划所指「导航器接口要动」)
 - **`IDirectoryNavigator` 公共 ABI 仅 append-only 加探针**;`setCurrent/next/.../entries`

@@ -322,6 +322,10 @@ private:
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
     PluginHubWindow*                          m_pluginHub     = nullptr;   // 插件中心（惰性，WA_DeleteOnClose）
     DualPageWindow*                           m_dualPage      = nullptr;   // 双页阅读（惰性，WA_DeleteOnClose）
+    // F21(片3复审高3):从 archive 上下文启动的多图窗口(放映/对比/双页)持一份
+    // archive 会话 lease(shared_ptr<void>),令临时目录存活至窗口关闭——主 navigator
+    // 切走后派生窗口的临时路径不悬空(设计 §3.2/§6.5)。键=窗口对象,destroyed 时移除。
+    QHash<QObject*, std::shared_ptr<void>>    m_derivedArchiveLeases;
     bool                                      m_wrapAround   = true;   // P25 循环浏览
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查

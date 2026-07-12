@@ -2043,6 +2043,11 @@ void MainWindow::openPath(const QString& path) {
     // 抽取)。**勿 eager doc->open**(压缩包非可解码图片,否则误弹「打不开」);首图/
     // 错误由 onDirectoryScanCompleted 接管(与目录 seed 同机制)。
     if (nav && nav->isArchiveContext()) {
+        // 进 archive 模式:关旧文档 + 清缩略图。否则抽取窗口内旧图仍开着,其删除/
+        // 改名/移动等作用于上一张**真实文件**(片3复审高1);首图/错误由
+        // onDirectoryScanCompleted 接管。
+        if (auto* d = m_ctx->document(); d && d->isOpen()) d->close();
+        clearThumbnails();
         statusBar()->showMessage(
             QStringLiteral("正在打开压缩包: %1").arg(QFileInfo(path).fileName()), 2000);
         return;
@@ -2478,7 +2483,12 @@ void MainWindow::saveCurrentViewState() {
     if (doc->currentImage().isNull() || m_view->imageSize().isEmpty()) return;
     // 路径与视图状态作为一个快照原子写入：任何持久化的 lastDocument 一定配套
     // 同一文档的 zoom/rotation/flip，杜绝"A 的缩放配 B 的路径"错位。
-    cfg->set(QString::fromLatin1(kLastDocumentKey), doc->currentPath());
+    // F21:archive 模式 currentPath 是临时页——记**压缩包路径**,重启恢复重开压缩包
+    // 首页(否则记临时路径,下次启动即失效,片3复审高2)。
+    const bool inArchive =
+        m_ctx && m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
+    cfg->set(QString::fromLatin1(kLastDocumentKey),
+             inArchive ? m_lastOpenPath : doc->currentPath());
     cfg->set(QString::fromLatin1(kLastZoomKey), m_view->zoom());
     cfg->set(QString::fromLatin1(kLastRotationKey), m_view->rotation());
     cfg->set(QString::fromLatin1(kLastFlipHKey), m_view->flippedH());
@@ -2650,7 +2660,11 @@ void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
     });
     connect(m_slideshow, &QObject::destroyed, this, [this, created] {
         if (m_slideshow == created) m_slideshow = nullptr;
+        m_derivedArchiveLeases.remove(created);   // F21:释放 archive lease
     });
+    // F21(片3复审高3):archive 上下文启动 → 持会话 lease,临时目录存活至本窗关闭。
+    if (auto* n = m_ctx ? m_ctx->navigator() : nullptr; n && n->isArchiveContext())
+        m_derivedArchiveLeases.insert(created, n->archiveSessionHandle());
     m_slideshow->showFullScreen();
 }
 
@@ -2667,7 +2681,13 @@ void MainWindow::onCompare() {
     m_compare = new CompareWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0,
                                   m_ctx ? m_ctx->config() : nullptr, this);
     m_compare->setAttribute(Qt::WA_DeleteOnClose);
-    connect(m_compare, &QObject::destroyed, this, [this] { m_compare = nullptr; });
+    CompareWindow* createdCmp = m_compare;
+    connect(m_compare, &QObject::destroyed, this, [this, createdCmp] {
+        if (m_compare == createdCmp) m_compare = nullptr;
+        m_derivedArchiveLeases.remove(createdCmp);   // F21:释放 archive lease
+    });
+    if (nav && nav->isArchiveContext())              // F21:持会话 lease(片3复审高3)
+        m_derivedArchiveLeases.insert(createdCmp, nav->archiveSessionHandle());
     m_compare->show();
 }
 
@@ -2683,7 +2703,13 @@ void MainWindow::onDualPage() {
     m_dualPage = new DualPageWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0,
                                     m_ctx ? m_ctx->config() : nullptr, this);
     m_dualPage->setAttribute(Qt::WA_DeleteOnClose);
-    connect(m_dualPage, &QObject::destroyed, this, [this] { m_dualPage = nullptr; });
+    DualPageWindow* createdDp = m_dualPage;
+    connect(m_dualPage, &QObject::destroyed, this, [this, createdDp] {
+        if (m_dualPage == createdDp) m_dualPage = nullptr;
+        m_derivedArchiveLeases.remove(createdDp);   // F21:释放 archive lease
+    });
+    if (nav && nav->isArchiveContext())             // F21:持会话 lease(片3复审高3)
+        m_derivedArchiveLeases.insert(createdDp, nav->archiveSessionHandle());
     m_dualPage->showFullScreen();          // 漫画/绘本阅读：全屏沉浸
 }
 
@@ -3601,15 +3627,21 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             saveCurrentViewState();
             m_ctx->config()->sync();
         }
-        if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }
+        // F21:archive 模式当前 path 是临时抽取文件。以 navigator 是否 archive 上下文
+        // 判定(下用于最近文件/破坏性动作护栏/标题)。
+        const bool inArchive =
+            m_ctx && m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
+        if (m_recent) {
+            // 最近文件记**压缩包路径**(m_lastOpenPath)而非临时页——否则记的临时
+            // 路径下次会话即失效(片3复审高)。
+            m_recent->add(inArchive ? m_lastOpenPath : path);
+            rebuildRecentMenu();
+        }
         m_zoom = m_view->zoom();
         m_currentMeta = readImageMetadata(path);   // 打开时解析一次，状态栏/属性对话框复用
         // F21:archive 模式下当前图是**临时抽取副本**——删除/改名/移动/覆盖式保存
         // 作用于副本语义错误(设计 §6.4),禁用;复制到文件夹(导出包外)/另存为
-        // (新文件)/复制文件/设壁纸仍允许。以 currentPath 是否 archive 派生判定
-        // (isArchiveContext 反映当前 nav 态,与正在看的文档同步)。
-        const bool inArchive =
-            m_ctx && m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
+        // (新文件)/复制文件/设壁纸仍允许。inArchive 已于上文最近文件处求得。
         if (m_propertiesAct)  m_propertiesAct->setEnabled(true);
         if (m_safeSaveAct)    m_safeSaveAct->setEnabled(true);
         if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(!inArchive);
@@ -3624,13 +3656,19 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         updateStatus();
         updateHud();
         syncThumbnails();
-        watchCurrentDir();   // 任何方式打开文档（菜单/DnD/插件/最近文件）都重新对齐目录监控
-        if (inArchive)
+        // F21:archive 临时目录不可变,监控无意义,且其被清理时误触 refresh——跳过。
+        if (!inArchive) watchCurrentDir();   // 任何方式打开文档都重新对齐目录监控
+        if (inArchive) {
+            // 标题「包名 — 原条目名」;去逻辑索引前缀 NNNNN_(§3.3:不暴露安全落盘
+            // 前缀,片3复审中2)。
+            QString entryName = QFileInfo(path).fileName();
+            static const QRegularExpression kIdxPrefix(QStringLiteral("^\\d{5}_"));
+            entryName.remove(kIdxPrefix);
             setWindowTitle(QStringLiteral("%1 — %2 — JanusPic")
-                               .arg(m_ctx->navigator()->archiveDisplayName(),
-                                    QFileInfo(path).fileName()));
-        else
+                               .arg(m_ctx->navigator()->archiveDisplayName(), entryName));
+        } else {
             setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
+        }
         // 预读相邻帧，使后续 ←/→ 翻页瞬间显示。T9.2:扫描窗口 entries()
         // 只含 seed,预读无意义——跳过,scanCompleted 事件补做(一审高2
         // 「首轮错过」)。
@@ -3752,14 +3790,18 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                     .arg(payload.value(QStringLiteral("page")).toInt() + 1)
                     .arg(message),
                 5000);
+            // F21:页级失败恢复动作时仍须尊重 archive 护栏(片3复审高4:否则坏页
+            // 解除删除/改名/移动/覆盖保存,作用于临时副本)。
+            const bool pageInArchive =
+                m_ctx && m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
             if (m_propertiesAct) m_propertiesAct->setEnabled(true);
             if (m_safeSaveAct)   m_safeSaveAct->setEnabled(true);
-            if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(true);
+            if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(!pageInArchive);
             if (m_printAct)      m_printAct->setEnabled(true);
-            if (m_deleteAct)     m_deleteAct->setEnabled(true);
-            if (m_renameAct)     m_renameAct->setEnabled(true);
+            if (m_deleteAct)     m_deleteAct->setEnabled(!pageInArchive);
+            if (m_renameAct)     m_renameAct->setEnabled(!pageInArchive);
             if (m_copyToAct)     m_copyToAct->setEnabled(true);
-            if (m_moveToAct)     m_moveToAct->setEnabled(true);
+            if (m_moveToAct)     m_moveToAct->setEnabled(!pageInArchive);
             if (m_copyImageAct)  m_copyImageAct->setEnabled(true);
             if (m_copyFileAct)   m_copyFileAct->setEnabled(true);
             if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(true);

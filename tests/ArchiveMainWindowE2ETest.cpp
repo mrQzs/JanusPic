@@ -17,6 +17,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
+#include <QStatusBar>
 #include <QTemporaryDir>
 
 #include <archive.h>
@@ -83,6 +84,7 @@ class ArchiveMainWindowE2ETest : public QObject {
 private slots:
     void opensArchiveShowsFirstImageAndGuardsDestructive();
     void noImageArchiveReportsErrorNotOpened();
+    void guardRestoresAfterSwitchingToNormalImage();
 };
 
 void ArchiveMainWindowE2ETest::opensArchiveShowsFirstImageAndGuardsDestructive() {
@@ -114,19 +116,28 @@ void ArchiveMainWindowE2ETest::opensArchiveShowsFirstImageAndGuardsDestructive()
     QVERIFY(QFileInfo(doc->currentPath()).fileName() != u"Comic.cbz"_s);   // 是临时图非压缩包
     QCOMPARE(ctx.navigator()->count(), 2);                                  // txt 过滤
 
-    // 标题带压缩包名。
-    QVERIFY2(window.windowTitle().contains(u"Comic.cbz"_s),
-             qPrintable(window.windowTitle()));
+    // 标题「包名 — 原条目名」,去逻辑索引前缀(片3复审中2:不暴露 00000_ 前缀)。
+    QVERIFY2(window.windowTitle().contains(u"Comic.cbz"_s), qPrintable(window.windowTitle()));
+    QVERIFY2(window.windowTitle().contains(u"— 001.png"_s), qPrintable(window.windowTitle()));
+    QVERIFY2(!window.windowTitle().contains(u"00000_"_s), qPrintable(window.windowTitle()));
 
     // 破坏性动作禁用(作用于临时副本语义错误,设计 §6.4);导出类仍可用。
     QVERIFY(act(window, u"actFileRename"_s));
     QVERIFY(!act(window, u"actFileRename"_s)->isEnabled());
     QVERIFY(!act(window, u"actFileMoveTo"_s)->isEnabled());
     QVERIFY(act(window, u"actFileCopyTo"_s)->isEnabled());   // 复制到文件夹=导出包外,允许
+
+    // 会话恢复持久化**压缩包路径**而非临时页(片3复审高2)。
+    QCOMPARE(cfg.values.value(u"session/lastDocument"_s).toString(), cbz);
 }
 
+// 先开普通图,再开无图压缩包:旧图关闭(不残留可被破坏性操作)+ 状态栏报错。
 void ArchiveMainWindowE2ETest::noImageArchiveReportsErrorNotOpened() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    // 普通图片。
+    const QString png = QDir(tmp.path()).absoluteFilePath(u"plain.png"_s);
+    { QImage im(20, 20, QImage::Format_RGB32); im.fill(QColor(10, 200, 10));
+      QVERIFY(im.save(png, "PNG")); }
     const QString cbz = QDir(tmp.path()).absoluteFilePath(u"Empty.cbz"_s);
     QVERIFY(writeCbz(cbz, {{QByteArray("notes.txt"), QByteArray("only text")}}));
 
@@ -137,14 +148,48 @@ void ArchiveMainWindowE2ETest::noImageArchiveReportsErrorNotOpened() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    window.openImage(cbz);
+    window.openImage(png);
+    auto* doc = ctx.document();
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 5000);
+
+    window.openImage(cbz);                       // 切到无图压缩包
     QVERIFY(ctx.navigator()->isArchiveContext());
-    // 抽取完成(无图)→ 报错、不开文档。
+    QVERIFY(!doc->isOpen());                      // 旧普通图已关(片3复审高1:不残留)
     QTRY_VERIFY_WITH_TIMEOUT(!ctx.navigator()->isScanning(), 8000);
     QCOMPARE(ctx.navigator()->count(), 0);
-    // 给事件处理器一轮机会后,文档仍未打开(或无图像)。
     QTest::qWait(50);
-    QVERIFY(!(ctx.document()->isOpen() && !ctx.document()->currentImage().isNull()));
+    QVERIFY(!(doc->isOpen() && !doc->currentImage().isNull()));   // 无图不开文档
+    // 状态栏呈现错误(片3复审中1/中3):含压缩包名。
+    QVERIFY2(window.statusBar()->currentMessage().contains(u"Empty.cbz"_s),
+             qPrintable(window.statusBar()->currentMessage()));
+}
+
+// archive 护栏在切回普通图片后恢复(片3复审低1)。
+void ArchiveMainWindowE2ETest::guardRestoresAfterSwitchingToNormalImage() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = QDir(tmp.path()).absoluteFilePath(u"C.cbz"_s);
+    QVERIFY(writeCbz(cbz, {{QByteArray("001.png"), pngBytes(QColor(100, 100, 240))}}));
+    const QString png = QDir(tmp.path()).absoluteFilePath(u"normal.png"_s);
+    { QImage im(20, 20, QImage::Format_RGB32); im.fill(QColor(240, 100, 100));
+      QVERIFY(im.save(png, "PNG")); }
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    window.openImage(cbz);
+    auto* doc = ctx.document();
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 8000);
+    QVERIFY(!act(window, u"actFileRename"_s)->isEnabled());   // archive:禁用
+
+    window.openImage(png);                                    // 切回普通图片
+    QVERIFY(!ctx.navigator()->isArchiveContext());
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 5000);
+    QVERIFY(act(window, u"actFileRename"_s)->isEnabled());    // 恢复启用
+    QVERIFY(act(window, u"actFileMoveTo"_s)->isEnabled());
 }
 
 QTEST_MAIN(ArchiveMainWindowE2ETest)
