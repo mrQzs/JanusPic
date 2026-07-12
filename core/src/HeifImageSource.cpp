@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QSet>
+#include <QtEndian>
 
 #include <cstring>
 #include <memory>
@@ -80,12 +81,25 @@ bool heifAcceptsExtension(const QString& ext, bool hasAv1) {
 bool heifAcceptsMagic(const QByteArray& magic, bool hasAv1) {
     if (magic.size() < 12) return false;
     if (std::memcmp(magic.constData() + 4, "ftyp", 4) != 0) return false;
-    const QByteArray brand(magic.constData() + 8, 4);
     static const QSet<QByteArray> kHevcBrands{
         "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"};
-    if (kHevcBrands.contains(brand)) return true;
     static const QSet<QByteArray> kAv1Brands{"avif", "avis"};
-    return hasAv1 && kAv1Brands.contains(brand);
+    const auto accepts = [&](const QByteArray& brand) {
+        return kHevcBrands.contains(brand) ||
+               (hasAv1 && kAv1Brands.contains(brand));
+    };
+    if (accepts(QByteArray(magic.constData() + 8, 4))) return true;   // major
+    // F19 复核(低):AVIF 规范允许 avif/avis 只出现在 compatible_brands
+    // (major 为其他合法品牌)。ftyp 布局:[size][ftyp][major][minor_ver]
+    // [compat...],compat 自偏移 16 起;扫描范围受 box size 与读头长度
+    // (registry 喂 64 字节)双限——尽力而为,漏认代价仅是错后缀文件
+    // 不分流,正常 .avif 后缀不受影响。
+    const qint64 boxSize = qFromBigEndian<quint32>(
+        reinterpret_cast<const uchar*>(magic.constData()));
+    const qint64 end = qMin<qint64>(boxSize, magic.size());
+    for (qint64 off = 16; off + 4 <= end; off += 4)
+        if (accepts(QByteArray(magic.constData() + off, 4))) return true;
+    return false;
 }
 
 QStringList heifSupportedExtensions(bool hasAv1) {
@@ -109,19 +123,36 @@ bool nclxInPassthroughWhitelist(const heif_color_profile_nclx* nclx) {
                heif_transfer_characteristic_IEC_61966_2_1;
 }
 
-// F19 §3.2 规则2:passthrough 开启决策(版本闸已过为前提)——
-// ICC 存在(prof/rICC;共存时该 getter 优先返回 ICC)即开:nclx 驱动的
-// primaries/transfer 转换从根上不发生,贴 ICC 恒自洽(三轮审高级项:
-// 「handle 无 nclx ⇒ 未转换」在 ICC+VUI-only 下不成立,本判据不依赖它);
-// 否则 nclx tuple 精确命中白名单才开。其余组合(缺失/unspecified/sRGB/
-// HDR/其他 SDR)走 libheif 默认「转 sRGB」(heif_decoding.h v10 注释)。
-bool shouldEnablePassthrough(heif_image_handle* handle) {
+// F19 复核修正(中):ICC 先解析后决策——此前「prof/rICC 类型即开
+// passthrough」在 raw ICC 为空/超限/读取失败/fromIccProfile 解析失败时,
+// 产出「源色域像素 + 无标签」的错配(passthrough 范围 > 可贴标范围,
+// 破坏 v4 闭环)。现改为解析成功(QColorSpace 有效)才算 ICC 可用,
+// 决策与贴标共用同一解析结果;长度钳 16MB 不变。
+QColorSpace readIccColorSpace(heif_image_handle* handle) {
     const heif_color_profile_type type =
         heif_image_handle_get_color_profile_type(handle);
-    if (type == heif_color_profile_type_prof ||
-        type == heif_color_profile_type_rICC)
-        return true;
-    if (type != heif_color_profile_type_nclx) return false;
+    if (type != heif_color_profile_type_prof &&
+        type != heif_color_profile_type_rICC)
+        return {};
+    const size_t len = heif_image_handle_get_raw_color_profile_size(handle);
+    constexpr size_t kMaxIccBytes = 16u * 1024 * 1024;
+    if (len == 0 || len > kMaxIccBytes) return {};
+    QByteArray buf(int(len), Qt::Uninitialized);
+    if (heif_image_handle_get_raw_color_profile(handle, buf.data()).code !=
+        heif_error_Ok)
+        return {};
+    return QColorSpace::fromIccProfile(buf);   // 坏 ICC → invalid
+}
+
+// F19 §3.2 规则2(复核修正版):passthrough 开启决策(版本闸已过为
+// 前提)——① ICC **可用**(解析成功)即开:nclx 驱动的 primaries/
+// transfer 转换从根上不发生,贴该 ICC 恒自洽(三轮审高级项:判据不
+// 依赖「handle 无 nclx ⇒ 未转换」推断);② ICC 缺失或坏档时回退查
+// nclx(该 getter 独立于 profile type,ICC+nclx 共存也可取):tuple
+// 精确命中白名单才开——坏 ICC + P3 nclx 的文件仍正确 passthrough +
+// 贴 P3。其余组合(缺失/unspecified/sRGB/HDR/其他 SDR)走 libheif
+// 默认「转 sRGB」(heif_decoding.h v10 注释)。
+bool nclxWhitelistHit(heif_image_handle* handle) {
     heif_color_profile_nclx* nclx = nullptr;
     if (heif_image_handle_get_nclx_color_profile(handle, &nclx).code !=
             heif_error_Ok ||
@@ -132,32 +163,20 @@ bool shouldEnablePassthrough(heif_image_handle* handle) {
     return hit;
 }
 
-// T7.2/F19 §3.2 规则3:色彩 profile 如实提取到帧元数据(转换单点在
-// DocumentSession worker,设计 T7 §2.2)。
-// - ICC(prof/rICC,handle 侧读 raw):经 fromIccProfile 解析,长度钳
-//   16MB。passthroughActive 时像素未被 nclx 转换,贴标自洽;闸未过
-//   (旧 heif.dll)维持现状贴标——ICC+nclx/VUI 共存的错配是受版本闸
-//   限制的兼容降级面(fixtures README「已知限制」,四轮审可接受项);
+// T7.2/F19 §3.2 规则3(复核修正:贴标与决策同源):
+// - ICC:iccSpace 由 readIccColorSpace 预解析并与 passthrough 决策共用
+//   ——「开了 passthrough 却贴不了标」在构造上不可能;版本闸未过(旧
+//   heif.dll)时 ICC 仍贴(维持现状;ICC+nclx/VUI 共存错配是受闸限制
+//   的兼容降级面,fixtures README「已知限制」,四轮审可接受项);
 // - nclx:仅 passthrough 生效时才可能贴(否则像素已被 libheif 转 sRGB,
-//   贴源标签即二次解释——首轮审高级项的根修);从**解码后 image** 读
-//   (handle getter 只返回 colr box,不含码流 VUI;image 反映实际输出
-//   语义)→ 白名单映射 DisplayP3;sRGB/其余不贴=默认消费语义。
+//   贴源标签即二次解释——首轮审高级项的根修)→ 白名单映射 DisplayP3;
+//   sRGB/其余不贴=默认消费语义。
 // 失败一律静默(维持现状)。
 void applyHeifColorProfile(heif_image_handle* handle, const heif_image* img,
-                           bool passthroughActive, QImage& out) {
-    const heif_color_profile_type handleType =
-        heif_image_handle_get_color_profile_type(handle);
-    if (handleType == heif_color_profile_type_prof ||
-        handleType == heif_color_profile_type_rICC) {
-        const size_t len = heif_image_handle_get_raw_color_profile_size(handle);
-        constexpr size_t kMaxIccBytes = 16u * 1024 * 1024;
-        if (len == 0 || len > kMaxIccBytes) return;
-        QByteArray buf(int(len), Qt::Uninitialized);
-        if (heif_image_handle_get_raw_color_profile(handle, buf.data()).code !=
-            heif_error_Ok)
-            return;
-        const QColorSpace cs = QColorSpace::fromIccProfile(buf);
-        if (cs.isValid()) out.setColorSpace(cs);
+                           const QColorSpace& iccSpace, bool passthroughActive,
+                           QImage& out) {
+    if (iccSpace.isValid()) {
+        out.setColorSpace(iccSpace);
         return;
     }
     if (!passthroughActive) return;
@@ -165,9 +184,8 @@ void applyHeifColorProfile(heif_image_handle* handle, const heif_image* img,
     // image 不携带 nclx(err=10 profile 不存在)→ 回退 handle colr——
     // passthrough 由白名单**主动开启**,已保证 primaries/transfer 转换
     // 未发生,此时 handle colr 即输出语义(VUI-only 无 colr 的文件在
-    // shouldEnablePassthrough 即拒,进不了本分支,不依赖「无 colr ⇒
-    // 未转换」推断;若将来 libheif 开始填充输出 profile,image 侧优先
-    // 自动生效)。
+    // nclxWhitelistHit 即拒,进不了本分支,不依赖「无 colr ⇒ 未转换」
+    // 推断;若将来 libheif 开始填充输出 profile,image 侧优先自动生效)。
     heif_color_profile_nclx* nclx = nullptr;
     if (heif_image_get_nclx_color_profile(img, &nclx).code != heif_error_Ok ||
         !nclx) {
@@ -206,8 +224,11 @@ QImage decodePrimary(heif_image_handle* handle) {
     OptionsPtr opts(heif_decoding_options_alloc());
     const bool gateOk =
         heifOptionsAllowPassthrough(opts != nullptr, opts ? opts->version : 0);
+    // F19 复核修正(中):ICC 先解析——决策与贴标同一真值源;坏 ICC 回退
+    // nclx 白名单判定,「passthrough 范围 == 可贴标范围」构造性闭环。
+    const QColorSpace iccSpace = readIccColorSpace(handle);
     bool passthrough = false;
-    if (gateOk && shouldEnablePassthrough(handle)) {
+    if (gateOk && (iccSpace.isValid() || nclxWhitelistHit(handle))) {
         opts->output_image_nclx_profile_passthrough = 1;
         passthrough = true;
     }
@@ -250,7 +271,7 @@ QImage decodePrimary(heif_image_handle* handle) {
                 for (int x = 0; x < w; ++x) dst[size_t(x) * 4 + 3] = 65535;
             }
         }
-        applyHeifColorProfile(handle, img.get(), passthrough, out);   // T7.2/F19
+        applyHeifColorProfile(handle, img.get(), iccSpace, passthrough, out);   // T7.2/F19
         return out;
     }
 
@@ -260,7 +281,7 @@ QImage decodePrimary(heif_image_handle* handle) {
         std::memcpy(out.scanLine(y), src + size_t(y) * stride, size_t(w) * 4);
     QImage converted = out.convertToFormat(hasAlpha ? QImage::Format_ARGB32
                                                     : QImage::Format_RGB32);
-    applyHeifColorProfile(handle, img.get(), passthrough, converted);   // T7.2/F19
+    applyHeifColorProfile(handle, img.get(), iccSpace, passthrough, converted);   // T7.2/F19
     return converted;
 }
 

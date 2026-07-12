@@ -23,10 +23,12 @@
 
 #include <QtTest>
 #include <QColorSpace>
+#include <QColorTransform>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QtEndian>
 
 #include <cstring>
 
@@ -49,6 +51,36 @@ QByteArray ftypMagic(const char* brand) {
     return m;
 }
 
+// 完整 ftyp:[size]['ftyp'][major][minor=0][compat...](F19 复核低1:
+// avif 可只出现在 compatible_brands)。
+QByteArray ftypMagicWithCompat(const char* major,
+                               std::initializer_list<const char*> compats) {
+    QByteArray m(16 + int(compats.size()) * 4, '\0');
+    const quint32 size = quint32(m.size());
+    qToBigEndian(size, reinterpret_cast<uchar*>(m.data()));
+    std::memcpy(m.data() + 4, "ftyp", 4);
+    std::memcpy(m.data() + 8, major, 4);
+    int off = 16;
+    for (const char* c : compats) { std::memcpy(m.data() + off, c, 4); off += 4; }
+    return m;
+}
+
+// 样张自证:从 AVIF 字节流抽 colr(prof)box 内的 raw ICC——测试与
+// 实现各自独立解析同一 ICC,断言贴标身份而不硬编码 profile 参数
+// (F19 复核中4:证明 ICC 贴标真的来自样张 ICC)。
+QByteArray extractIccFromColr(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QByteArray all = f.readAll();
+    const int idx = all.indexOf(QByteArrayLiteral("colrprof"));
+    if (idx < 4) return {};
+    const quint32 boxSize = qFromBigEndian<quint32>(
+        reinterpret_cast<const uchar*>(all.constData() + idx - 4));
+    const int iccLen = int(boxSize) - 12;   // [size][colr][prof] 头共 12 字节
+    if (iccLen <= 0 || idx + 8 + iccLen > all.size()) return {};
+    return all.mid(idx + 8, iccLen);
+}
+
 }  // namespace
 
 class HeifImageSourceTest : public QObject {
@@ -61,6 +93,8 @@ private slots:
                               "simple_osm_tile_meta.avif",
                               "simple_osm_tile_alpha.avif",
                               "sdr_p3_lossless.avif", "sdr_p3_m6.avif",
+                              "sdr_p3_midtone_lossless.avif",
+                              "deep10_lossless.avif",
                               "alpha_tri_lossless.avif",
                               "colors_sdr_srgb.avif",
                               "cosmos1650_yuv444_10bpc_p3pq.avif",
@@ -108,6 +142,18 @@ private slots:
             QVERIFY(!core::heifAcceptsMagic(ftypMagic("mp42"), hasAv1));
             QVERIFY(!core::heifAcceptsMagic(QByteArray(8, 'x'), hasAv1));
         }
+        // F19 复核(低1):avif 仅出现在 compatible_brands(major 为其他
+        // 合法品牌)也须认领;compat 中的 HEVC 系 brand 恒认。
+        const QByteArray compatAvif =
+            ftypMagicWithCompat("isom", {"avif"});
+        QVERIFY(core::heifAcceptsMagic(compatAvif, true));
+        QVERIFY(!core::heifAcceptsMagic(compatAvif, false));
+        const QByteArray compatMif1 =
+            ftypMagicWithCompat("isom", {"avif", "mif1"});
+        for (bool hasAv1 : {true, false})
+            QVERIFY(core::heifAcceptsMagic(compatMif1, hasAv1));
+        QVERIFY(!core::heifAcceptsMagic(ftypMagicWithCompat("isom", {"mp41"}),
+                                        true));
         // supportedExtensions 上报口径(文件对话框/目录扫描面,防假可用)。
         QVERIFY(core::heifSupportedExtensions(true)
                     .contains(QStringLiteral("avif")));
@@ -232,11 +278,39 @@ private slots:
         QVERIFY(!img.isNull());
         QCOMPARE(img.size(), QSize(64, 64));
         QVERIFY(!core::isDeepColor(img));
+        QCOMPARE(img.format(), QImage::Format_RGB32);   // 复核低2:锁格式契约
         QCOMPARE(img.colorSpace(), QColorSpace(QColorSpace::DisplayP3));
         QCOMPARE(img.pixelColor(16, 16), QColor(255, 0, 0));
         QCOMPARE(img.pixelColor(48, 16), QColor(0, 255, 0));
         QCOMPARE(img.pixelColor(16, 48), QColor(0, 0, 255));
         QCOMPARE(img.pixelColor(48, 48), QColor(255, 255, 255));
+    }
+
+    // F19 复核修正(中2):饱和原色 P3→sRGB 转换后钳制可能回到同值,
+    // 上一用例对「先转 sRGB 再贴 P3」的旧缺陷无区分力——中间色版本:
+    // 断言像素为 P3 原值,并以 QColorTransform 护卫「若转换发生数值必变」
+    // (用例自证区分力,不依赖硬编码转换值)。
+    void nclxP3MidtonePixelsProvePassthrough() {
+        if (!core::heifHasAv1Decoder()) QSKIP("无 AV1 解码器(旧 3rdparty)");
+        core::HeifImageSource src;
+        auto stream = src.open(fixturePath("sdr_p3_midtone_lossless.avif"));
+        QVERIFY2(stream != nullptr, "P3 中间色无损 AVIF open 失败");
+        const QImage img = stream->readFrame(0);
+        QVERIFY(!img.isNull());
+        QCOMPARE(img.colorSpace(), QColorSpace(QColorSpace::DisplayP3));
+        const QColorTransform p3ToSrgb =
+            QColorSpace(QColorSpace::DisplayP3)
+                .transformationToColorSpace(QColorSpace(QColorSpace::SRgb));
+        const struct { int x, y, r, g, b; } kBlocks[] = {
+            {16, 16, 200, 80, 40}, {48, 16, 80, 160, 60}, {16, 48, 60, 90, 180}};
+        for (const auto& blk : kBlocks) {
+            const QColor original(blk.r, blk.g, blk.b);
+            QCOMPARE(img.pixelColor(blk.x, blk.y), original);   // 原值=未被转换
+            const QColor converted = p3ToSrgb.map(original);
+            QVERIFY2(converted != original,
+                     "护卫断言失效:该中间色对 P3→sRGB 转换不敏感,"
+                     "样张失去区分力,须换色值");
+        }
     }
 
     // F19 §5.3-7(三轮审中级项):白名单判据仅 primaries+transfer 两维,
@@ -301,30 +375,107 @@ private slots:
         const auto* row = reinterpret_cast<const QRgba64*>(img.constScanLine(0));
         for (int x = 0; x < img.width(); x += 64)
             QCOMPARE(row[x].alpha(), quint16(65535));
-        // 真实内容:两行网格采样非常数。
+        // 真实内容 + 扩位发生(复核中3):采样非常数,且亮部分量须过半
+        // 量程——10bit 值未扩位恒 ≤1023,此断言必抓(天空亮云保证亮部)。
         QSet<quint64> distinct;
+        quint16 maxComp = 0;
         for (int gy = 0; gy < 3; ++gy)
             for (int gx = 0; gx < 5; ++gx) {
                 const auto* r = reinterpret_cast<const QRgba64*>(
                     img.constScanLine(img.height() * (2 * gy + 1) / 6));
-                distinct.insert(quint64(r[img.width() * (2 * gx + 1) / 10]));
+                const QRgba64 px = r[img.width() * (2 * gx + 1) / 10];
+                distinct.insert(quint64(px));
+                maxComp = qMax(maxComp, qMax(px.red(),
+                                             qMax(px.green(), px.blue())));
             }
         QVERIFY(distinct.size() >= 3);
+        QVERIFY2(maxComp >= 32768,
+                 qPrintable(QStringLiteral("亮部分量 %1 未过半量程:疑似"
+                                           "10bit 值未扩位").arg(maxComp)));
     }
 
-    // F19 §5.3-7(v4 规则2):ICC(prof)型 AVIF → ICC 权威即开
-    // passthrough(nclx 驱动转换不发生,贴 ICC 恒自洽),fromIccProfile
-    // 解析成功且不被白名单误标为 DisplayP3。
+    // F19 复核修正(中3):10bit **无损**真值——四块已知色经 8→10bit
+    // 编码器映射(bit-replication 或 round(v*1023/255),两者差 ≤1)再由
+    // 本源扩位到 16bit,期望 ≈ v*257(±200 容差覆盖两种编码器口径与
+    // YCbCr 无损往返);未扩位(≤1023)/重复扩位必挂。白块满量程精确。
+    void avifDeep10LosslessTruth() {
+        if (!core::heifHasAv1Decoder()) QSKIP("无 AV1 解码器(旧 3rdparty)");
+        core::HeifImageSource src;
+        auto stream = src.open(fixturePath("deep10_lossless.avif"));
+        QVERIFY2(stream != nullptr, "10bit 无损 AVIF open 失败");
+        const QImage img = stream->readFrame(0);
+        QVERIFY(!img.isNull());
+        QCOMPARE(img.format(), QImage::Format_RGBX64);
+        const auto pixel = [&img](int x, int y) {
+            return reinterpret_cast<const QRgba64*>(img.constScanLine(y))[x];
+        };
+        const auto near16 = [](quint16 got, int v8) {
+            return qAbs(int(got) - v8 * 257) <= 200;
+        };
+        const struct { int x, y, r, g, b; } kBlocks[] = {
+            {16, 16, 200, 80, 40}, {48, 16, 80, 160, 60}, {16, 48, 60, 90, 180}};
+        for (const auto& blk : kBlocks) {
+            const QRgba64 px = pixel(blk.x, blk.y);
+            QVERIFY2(near16(px.red(), blk.r) && near16(px.green(), blk.g) &&
+                         near16(px.blue(), blk.b),
+                     qPrintable(QStringLiteral("(%1,%2) 实得 %3/%4/%5,期望"
+                                               "≈%6/%7/%8×257")
+                                    .arg(blk.x).arg(blk.y)
+                                    .arg(px.red()).arg(px.green()).arg(px.blue())
+                                    .arg(blk.r).arg(blk.g).arg(blk.b)));
+        }
+        const QRgba64 white = pixel(48, 48);
+        QCOMPARE(white.red(), quint16(65535));
+        QCOMPARE(white.green(), quint16(65535));
+        QCOMPARE(white.blue(), quint16(65535));
+    }
+
+    // F19 §5.3-7(v4 规则2)+ 复核中4:ICC(prof)型 AVIF → ICC 可用
+    // 即开 passthrough,贴标**身份自证**——测试独立从样张字节抽 colr
+    // prof 的 raw ICC 解析,断言与实现贴出的 colorSpace 全等(证明标签
+    // 真的来自该 ICC,而非白名单误标或旧 handle 贴标路径)。
     void iccProfilePassthroughTagged() {
         if (!core::heifHasAv1Decoder()) QSKIP("无 AV1 解码器(旧 3rdparty)");
+        const QByteArray icc = extractIccFromColr(fixturePath("paris_icc_exif_xmp.avif"));
+        QVERIFY2(!icc.isEmpty(), "样张 colr(prof) 抽取失败:样张结构变了?");
+        const QColorSpace expected = QColorSpace::fromIccProfile(icc);
+        QVERIFY2(expected.isValid(), "样张 ICC 应可被 Qt 解析(前置)");
         core::HeifImageSource src;
         auto stream = src.open(fixturePath("paris_icc_exif_xmp.avif"));
         QVERIFY2(stream != nullptr, "ICC AVIF open 失败");
         const QImage img = stream->readFrame(0);
         QVERIFY(!img.isNull());
-        QVERIFY2(img.colorSpace().isValid(), "ICC profile 应透传贴标");
+        QCOMPARE(img.colorSpace(), expected);   // 身份全等,非仅 isValid
         QVERIFY2(img.colorSpace() != QColorSpace(QColorSpace::DisplayP3),
                  "ICC 张不应被 nclx 白名单误标");
+    }
+
+    // F19 复核修正(中1):colr 声明 prof 但 ICC 坏档(签名区破坏,
+    // fromIccProfile 必败)→ 不得开 passthrough(否则「源色域像素+无
+    // 标签」错配);paris 无 nclx → 走默认路径:解码成功、不贴标、不崩。
+    void brokenIccFallsBackToDefault() {
+        if (!core::heifHasAv1Decoder()) QSKIP("无 AV1 解码器(旧 3rdparty)");
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString broken = QDir(tmp.path()).filePath(QStringLiteral("broken-icc.avif"));
+        QVERIFY(QFile::copy(fixturePath("paris_icc_exif_xmp.avif"), broken));
+        {
+            QFile f(broken);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QByteArray all = f.readAll();
+            const int idx = all.indexOf(QByteArrayLiteral("colrprof"));
+            QVERIFY2(idx >= 4, "样张无 colr(prof):前置失效");
+            // 破坏 ICC 头 64 字节('acsp' 签名在 profile 偏移 36,必毁)。
+            for (int i = 0; i < 64 && idx + 8 + i < all.size(); ++i)
+                all[idx + 8 + i] = char(0xFF);
+            f.seek(0); f.write(all); f.close();
+        }
+        core::HeifImageSource src;
+        auto stream = src.open(broken);
+        QVERIFY2(stream != nullptr, "坏 ICC 不应影响容器打开");
+        const QImage img = stream->readFrame(0);
+        QVERIFY2(!img.isNull(), "坏 ICC 不应影响像素解码");
+        QVERIFY2(!img.colorSpace().isValid(),
+                 "坏 ICC 应回退默认路径不贴标(错贴=二次解释)");
     }
 
     // F19 §5.3-5(二轮审中级项):alpha 三档真值——仅 hasAlphaChannel()

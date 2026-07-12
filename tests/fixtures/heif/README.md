@@ -29,7 +29,15 @@
 - `alpha_tri_lossless.avif`(64×64 RGBA 四块 alpha=0/128/255/255 无损,
   透明/半透明/不透明三档真值断言)。生成:
   `avifenc --lossless alphasrc.png alpha_tri_lossless.avif`,源 PNG 为
-  PIL 生成(左上红 α0/右上绿 α128/左下蓝 α255/右下白 α255)。
+  PIL 生成(左上红 α0/右上绿 α128/左下蓝 α255/右下白 α255);
+- `sdr_p3_midtone_lossless.avif`(**中间色**四块 (200,80,40)/(80,160,60)/
+  (60,90,180)/白,nclx P3+sRGB identity 无损——Codex 实现审中2:饱和
+  原色经 P3→sRGB 钳制可能回到同值,对「先转 sRGB 再贴 P3」旧缺陷无
+  区分力;中间色配 QColorTransform 护卫断言补齐)。生成:
+  `avifenc --lossless --cicp 12/13/0 -s 6 p3mid.png …`;
+- `deep10_lossless.avif`(同中间色四块,**10-bit** 无损 CICP 2/2/0——
+  扩位数值真值断言,≈v×257,白块满量程精确)。生成:
+  `avifenc -d 10 --lossless --cicp 2/2/0 -s 6 p3mid.png …`。
 
 以上仅用于本仓库自动化测试(tHeifImageSource),不进入分发产物;与产品
 动态链接 heif.dll 的 LGPL 合规口径一致。
