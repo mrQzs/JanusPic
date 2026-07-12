@@ -77,7 +77,16 @@ QVector<DirectoryNavigator::Entry> DirectoryNavigator::scanDirectory(
 
 bool DirectoryNavigator::setCurrent(const QString& seedPath) {
 #if JANUS_HAS_LIBARCHIVE
-    // F21:seed 为压缩包文件 → archive 模式(目录路径零改动,下同)。
+    // F21:已在 archive 模式且 seed 是本会话已抽取的条目(缩略图点击回传的是临时页
+    // 路径)→ 定位到该页、**保持 archive 模式**,不退出/不重扫/不销毁会话。否则会
+    // 把临时页当普通文件、退出 archive→销毁会话→删临时目录→缩略图全消失+切图报错
+    // (手测发现的主 bug)。
+    if (m_archiveSession) {
+        for (int i = 0; i < m_entries.size(); ++i) {
+            if (samePath(m_entries.at(i), seedPath)) { m_index = i; return true; }
+        }
+    }
+    // seed 为压缩包文件 → archive 模式(目录路径零改动,下同)。
     if (QFileInfo(seedPath).isFile() && ArchiveExtractor::looksLikeArchive(seedPath))
         return setCurrentArchive(seedPath);
     m_archiveSession.reset();   // 切到目录/普通文件:退出 archive 模式(释放旧会话引用)

@@ -85,6 +85,7 @@ private slots:
     void opensArchiveShowsFirstImageAndGuardsDestructive();
     void noImageArchiveReportsErrorNotOpened();
     void guardRestoresAfterSwitchingToNormalImage();
+    void thumbnailClickWithinArchiveStaysInArchive();
 };
 
 void ArchiveMainWindowE2ETest::opensArchiveShowsFirstImageAndGuardsDestructive() {
@@ -190,6 +191,43 @@ void ArchiveMainWindowE2ETest::guardRestoresAfterSwitchingToNormalImage() {
     QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 5000);
     QVERIFY(act(window, u"actFileRename"_s)->isEnabled());    // 恢复启用
     QVERIFY(act(window, u"actFileMoveTo"_s)->isEnabled());
+}
+
+// 缩略图点击回传的是**临时页路径**,走 openPath;archive 模式下必须定位到该页、
+// 保持 archive 模式(不退出/不销毁会话/不删临时目录),否则缩略图全消失+切图报错
+// (手测发现的主 bug)。
+void ArchiveMainWindowE2ETest::thumbnailClickWithinArchiveStaysInArchive() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = QDir(tmp.path()).absoluteFilePath(u"Nav.cbz"_s);
+    QVector<QPair<QByteArray, QByteArray>> items;
+    for (int i = 1; i <= 6; ++i)
+        items.append({QString(u"%1.png"_s).arg(i, 3, 10, QChar('0')).toUtf8(),
+                      pngBytes(QColor(30 * i, 90, 240 - 20 * i))});
+    QVERIFY(writeCbz(cbz, items));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    window.openImage(cbz);
+    auto* nav = ctx.navigator();
+    auto* doc = ctx.document();
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 8000);
+    const QStringList entries = nav->entries();
+    QCOMPARE(entries.size(), 6);
+    const QString tempDir = QFileInfo(entries.at(0)).absolutePath();
+    QVERIFY(QDir(tempDir).exists());
+
+    // 模拟点第 5 张缩略图:openPath(临时页路径)。
+    window.openImage(entries.at(4));
+    QVERIFY2(nav->isArchiveContext(), "缩略图点击后退出了 archive 模式(bug)");
+    QVERIFY2(QDir(tempDir).exists(), "临时目录被删(bug:缩略图消失根因)");
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 5000);
+    QCOMPARE(QFileInfo(doc->currentPath()).fileName().mid(6), u"005.png"_s);   // 定位到第 5 页
+    QCOMPARE(nav->count(), 6);                        // 条目未变(未把临时目录当普通目录重扫)
 }
 
 QTEST_MAIN(ArchiveMainWindowE2ETest)

@@ -108,6 +108,7 @@ private slots:
     void refreshDuringScanDoesNotCancel();
     void archiveWildcardFilterUsesLogicalName();
     void staleArchiveSwitchDiscarded();
+    void setCurrentToArchiveEntryStaysInArchive();
 };
 
 // ① setCurrent(cbz):同步 archive 模式受理、扫描中 entries 空;放行后全量+定位。
@@ -304,6 +305,33 @@ void ArchiveNavigatorTest::staleArchiveSwitchDiscarded() {
     QCOMPARE(h.nav.archiveDisplayName(), u"b.cbz"_s);
     QCOMPARE(h.nav.count(), 2);            // B 的两条目
     QCOMPARE(QFileInfo(h.nav.currentPath()).fileName().mid(6), u"b1.jpg"_s);
+}
+
+// 手测主 bug:setCurrent(本会话已抽取的临时条目)(缩略图点击回传临时路径)须定位
+// 到该条目、保持 archive 模式,不退出/不重扫/不销毁会话。
+void ArchiveNavigatorTest::setCurrentToArchiveEntryStaysInArchive() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"nav.cbz"_s, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+        {QByteArray("002.jpg"), QByteArray("b")},
+        {QByteArray("003.jpg"), QByteArray("c")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.nav.count(), 3);
+
+    const QStringList es = h.nav.entries();
+    const auto handleBefore = h.nav.archiveSessionHandle();
+    // 模拟缩略图点击:setCurrent(第 3 个临时条目)。
+    QVERIFY(h.nav.setCurrent(es.at(2)));
+    QVERIFY(h.nav.isArchiveContext());               // 仍在 archive 模式
+    QCOMPARE(h.nav.archiveSessionHandle(), handleBefore);  // 同一会话(未销毁重建)
+    QCOMPARE(h.nav.count(), 3);                       // 未把临时目录当普通目录重扫
+    QCOMPARE(h.nav.currentPath(), es.at(2));          // 游标定位到该条目
+    QVERIFY(h.exec.held.isEmpty());                   // 未发起新扫描
 }
 
 QTEST_GUILESS_MAIN(ArchiveNavigatorTest)

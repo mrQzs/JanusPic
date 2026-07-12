@@ -2043,13 +2043,18 @@ void MainWindow::openPath(const QString& path) {
     // 抽取)。**勿 eager doc->open**(压缩包非可解码图片,否则误弹「打不开」);首图/
     // 错误由 onDirectoryScanCompleted 接管(与目录 seed 同机制)。
     if (nav && nav->isArchiveContext()) {
-        // 进 archive 模式:关旧文档 + 清缩略图。否则抽取窗口内旧图仍开着,其删除/
-        // 改名/移动等作用于上一张**真实文件**(片3复审高1);首图/错误由
-        // onDirectoryScanCompleted 接管。
-        if (auto* d = m_ctx->document(); d && d->isOpen()) d->close();
-        clearThumbnails();
-        statusBar()->showMessage(
-            QStringLiteral("正在打开压缩包: %1").arg(QFileInfo(path).fileName()), 2000);
+        if (nav->isScanning()) {
+            // 新开压缩包:关旧文档 + 清缩略图(否则抽取窗口内旧图仍开着,其删除/
+            // 改名/移动作用于上一张**真实文件**,片3复审高1);首图/错误由
+            // onDirectoryScanCompleted 接管。
+            if (auto* d = m_ctx->document(); d && d->isOpen()) d->close();
+            clearThumbnails();
+            statusBar()->showMessage(
+                QStringLiteral("正在打开压缩包: %1").arg(QFileInfo(path).fileName()), 2000);
+        } else {
+            // 已加载压缩包内跳页(缩略图点击等,setCurrent 已把游标定到该页)→ 开之。
+            openCurrent();
+        }
         return;
     }
     if (nav && !accepted) clearThumbnails();
