@@ -3,6 +3,7 @@
 #include "EditUndoStack.h"
 #include "WallpaperSetter.h"
 #include "UrlImageFetcher.h"
+#include "AnimationProbe.h"
 #include "ImageView.h"
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
@@ -3431,17 +3432,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // P13d:换图前记录旧图视图状态。缓存命中路径没有 kDocumentLoading,须在
         // 此兜底;未缓存路径由 loading 记录,此处视图已清、捕获无效自动跳过。
         if (m_view) m_view->rememberViewState(m_shownPath);
-        // 仅对已知可能含多帧的格式做第二次 QImageReader 探测，避免对 PNG/JPG/RAW
-        // 等静态格式重复打开文件（fix #10）。
-        bool animated = false;
-        {
-            static const QSet<QString> kAnimExts{
-                QStringLiteral("gif"), QStringLiteral("webp"), QStringLiteral("apng")};
-            if (kAnimExts.contains(QFileInfo(path).suffix().toLower())) {
-                QImageReader reader(path);
-                animated = reader.supportsAnimation() && reader.imageCount() != 1;
-            }
-        }
+        // F18 片1:动画探测抽出为可测函数(后缀过滤+格式分派细节见
+        // AnimationProbe.cpp;qgif 去 imageCount 全文件扫描)。
+        const bool animated =
+            probeAnimation(path) == AnimProbe::QMovieBacked;
         if (animated) {
             auto* movie = new QMovie(path);
             if (movie->isValid())

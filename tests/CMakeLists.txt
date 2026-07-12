@@ -415,6 +415,13 @@ target_link_libraries(tMainWindowUndo PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowUndo COMMAND tMainWindowUndo)
 
+# F18 片1:MainWindow 动画集成 E2E(动画 GIF/WebP 开→播、切图停播、
+# 动画开图清编辑历史、动画态编辑冻结、单帧 GIF 保持静态可编辑)。
+add_executable(tMainWindowAnimation MainWindowAnimationTest.cpp)
+target_link_libraries(tMainWindowAnimation PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowAnimation COMMAND tMainWindowAnimation)
+
 # 片F2a/F2b 文件整理三件套:重命名/复制到/移动到(真实 MainWindow + 临时目录,
 # 模态框 QTimer 驱动,先例 QuickSaveE2E)。
 add_executable(tMainWindowFileOps MainWindowFileOpsTest.cpp)
@@ -1316,6 +1323,17 @@ target_include_directories(tImageViewAnimation PRIVATE
 target_link_libraries(tImageViewAnimation PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewAnimation COMMAND tImageViewAnimation)
 
+# F18 片1:动画探测(probeAnimation)——qgif 去 imageCount 全文件扫描后的
+# 判定矩阵(多帧/单帧 GIF、动/静 WebP、apng 现阶段静态、错后缀、缺文件)。
+add_executable(tAnimationProbe
+    AnimationProbeTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimationProbe.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimationProbe.h
+)
+target_include_directories(tAnimationProbe PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tAnimationProbe PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME AnimationProbe COMMAND tAnimationProbe)
+
 # P11 切片 3：ImageView 交互式裁剪圈选（拖拽矩形/比例锁定/Esc 取消/旋转逆映射）。
 add_executable(tImageViewCrop
     ImageViewCropTest.cpp
@@ -1533,7 +1551,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation AnimationProbe MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

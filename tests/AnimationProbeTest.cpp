@@ -1,0 +1,134 @@
+// F18 片1:动画探测单元测试——probeAnimation 决定打开文件走 QMovie 动画
+// 通道还是静态通道。核心回归点:qgif 的 imageCount() 全文件扫描已替换为
+// 「读首帧 + canRead 探第二帧」(大 GIF 打开不再全扫,技术审核 2026-07-09
+// 「大 GIF 卡 UI」项);单帧 GIF 必须保持静态判定(可编辑行为不变)。
+
+#include "AnimationProbe.h"
+
+#include "AnimFixtures.h"
+
+#include <QDir>
+#include <QImage>
+#include <QImageReader>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using janus::ui::AnimProbe;
+using janus::ui::probeAnimation;
+
+class AnimationProbeTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void multiFrameGifIsMovieBacked() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = animfx::writeAnimGif(QDir(tmp.path()));
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::QMovieBacked);
+    }
+
+    void singleFrameGifIsStatic() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = animfx::writeSingleGif(QDir(tmp.path()));
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void staticWebpIsStatic() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QImage img(2, 2, QImage::Format_ARGB32);
+        img.fill(Qt::red);
+        const QString path = QDir(tmp.path()).absoluteFilePath(
+            QStringLiteral("static.webp"));
+        QVERIFY(img.save(path, "WEBP"));
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void animatedWebpIsMovieBacked() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = animfx::writeAnimatedWebp(QDir(tmp.path()));
+        QVERIFY2(!path.isEmpty(), "动画 WebP 夹具组装失败(qwebp 编码不可用?)");
+        // 夹具自检:容器须被 qwebp 认作 2 帧动画,坏夹具在此报明确失败。
+        QImageReader probe(path);
+        QVERIFY2(probe.supportsAnimation(), "夹具未被识别为动画 WebP");
+        QCOMPARE(probe.imageCount(), 2);
+        QCOMPARE(probeAnimation(path), AnimProbe::QMovieBacked);
+    }
+
+    void pngIsSkippedByExtension() {
+        // 静态格式后缀不做二次探测(fix #10:不重复打开 PNG/JPG/RAW)。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QImage img(2, 2, QImage::Format_ARGB32);
+        img.fill(Qt::blue);
+        const QString path = QDir(tmp.path()).absoluteFilePath(
+            QStringLiteral("a.png"));
+        QVERIFY(img.save(path, "PNG"));
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void apngExtensionWithStaticPngIsStatic() {
+        // Qt 无 APNG 解码(qpng 只解首帧,supportsAnimation 恒 false):
+        // .apng 现阶段判静态。片3 接入自研组帧器后此语义再扩展。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QImage img(2, 2, QImage::Format_ARGB32);
+        img.fill(Qt::green);
+        const QString path = QDir(tmp.path()).absoluteFilePath(
+            QStringLiteral("a.apng"));
+        QVERIFY(img.save(path, "PNG"));
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void pngContentNamedGifIsStatic() {
+        // 错后缀:QImageReader 内容嗅探为 png → supportsAnimation false → 静态。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QImage img(2, 2, QImage::Format_ARGB32);
+        img.fill(Qt::yellow);
+        const QString path = QDir(tmp.path()).absoluteFilePath(
+            QStringLiteral("fake.gif"));
+        QVERIFY(img.save(path, "PNG"));
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void missingFileIsStatic() {
+        QCOMPARE(probeAnimation(QStringLiteral("Z:/no/such/file.gif")),
+                 AnimProbe::None);
+    }
+
+    void gifWithHugeCommentBetweenFramesIsMovieBacked() {
+        // 帧间 ~255KB comment 扩展(一审中7 场景):结构行走须按子块长度
+        // 跳过并正确数到第二描述符,不受扩展块体积影响。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QByteArray gif(reinterpret_cast<const char*>(animfx::kAnimGif),
+                       int(sizeof(animfx::kAnimGif)));
+        const QByteArray gce("\x21\xF9", 2);
+        const int firstGce  = gif.indexOf(gce);
+        const int secondGce = gif.indexOf(gce, firstGce + 2);
+        QVERIFY(firstGce >= 0 && secondGce > firstGce);
+        QByteArray comment;
+        comment += '\x21'; comment += '\xFE';               // Comment Extension
+        for (int i = 0; i < 1000; ++i) {
+            comment += '\xFF';
+            comment += QByteArray(255, 'x');
+        }
+        comment += char(0x00);                              // 子块链终止
+        gif.insert(secondGce, comment);
+        const QString path = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("bigext.gif"),
+            gif.constData(), size_t(gif.size()));
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::QMovieBacked);
+    }
+
+    void truncatedGifFallsToStatic() {
+        // 截断在第二帧描述符之前:数不满 2 → 静态回退(损坏文件不进动画通道)。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("trunc.gif"),
+            animfx::kAnimGif, 30);
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+};
+
+QTEST_GUILESS_MAIN(AnimationProbeTest)
+#include "AnimationProbeTest.moc"
