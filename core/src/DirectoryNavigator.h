@@ -81,6 +81,10 @@ private:
         QString fileName;
         qint64  mtimeMs = -1;
         qint64  size    = -1;
+        // F21(片2复审中5):过滤用名。目录为空(回退 fileName);archive 置为**逻辑
+        // 显示基名**(如 001.jpg)——否则通配/正则整名匹配对上带索引前缀的临时名
+        //(00000_001.jpg)会失配。排序仍用 fileName(临时名索引=自然序)。
+        QString filterName;
     };
 
     QStringList extensionFilters() const;

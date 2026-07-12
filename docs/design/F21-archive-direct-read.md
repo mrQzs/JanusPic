@@ -138,10 +138,13 @@ openCurrent` 路径(`MainWindow.cpp:3807→3825`),接入面最小。
 
 | 阶段 | 事件 | isScanning() | entries() | 语义 |
 |---|---|---|---|---|
-| setCurrent(archive) 受理 | — | true | 空 | 后台单趟抽取起;`openPath` 不 eager `doc->open` |
-| 抽取完成 | `kDirectoryScanCompleted`(复用;payload 加 `archive`/`status` 标识) | false | 全量自然序 | `openCurrent` 开首页;**多图动作(放映/对比/双页/批处理)此刻起放行**;next/prev walk 全量 |
-| 错误终止 | `kDocumentError`(复用) + `kDirectoryScanCompleted`(空) | false | 空/已抽部分 | Encrypted/Corrupt/BudgetExceeded/DiskFull 文案 |
+| setCurrent(archive) 受理 | — | true | 空 | 后台单趟抽取起;`openPath` 经 `isArchiveContext()` 分流,**不** eager `doc->open` |
+| 抽取完成 | `kDirectoryScanCompleted`(复用;payload 加 `archive`(bool)/`archiveStatus`(int,镜像 `ArchiveOpenStatus`)/`archiveDisplayName`) | false | 全量自然序 | `archiveStatus==Ok` → `openCurrent` 开首页;**多图动作此刻起放行**;next/prev walk 全量 |
+| 错误终止 | `kDirectoryScanCompleted`(`archiveStatus`≠Ok) | false | 空/已抽部分 | MainWindow 据 `archiveStatus` 报 Encrypted/Corrupt/NoImages/DiskFull 文案(实现取舍:错误随完成事件的状态字段呈现,不发独立 `kDocumentError`——避免额外事件源;E2E 已验) |
 
+- **字段命名(片2复审中4)**:载荷键定为 `archiveStatus`(整数,镜像
+  `core/src/ArchiveExtractor.h` 的 `ArchiveOpenStatus`),navigator 发布侧与 MainWindow
+  消费侧一致(非设计初稿的 `status`)。
 - **多图快照型入口在完成前一律延后/降级**(沿用现有「扫描窗口 entries 空/单条」契约,
   记忆 async-scan-ui-contract),避免快照到残缺序列。
 - 抽取未完 `entries()` 为空、UI 显示进度、不可翻;完成后一次性全量可翻——序列一致、
@@ -356,8 +359,12 @@ class ArchiveSessionManager {
 ### 6.5 生命周期 / 竞态 / 磁盘 —— 高
 - **快照不悬空**:`ArchiveSession` 引用计数(§3.1),多图窗口持 `shared_ptr` lease →
   会话存活至窗口关闭(修 Codex 高 2a)。
-- **进程级磁盘安全**(修 Codex 高 5d):`ArchiveSessionManager` 进程级总预算 + 并发会话
-  上限 + LRU 逐**无 lease** 的最旧空闲会话;每会话抽取前查可用空间 ≥ `minFreeDiskBytes`。
+- **进程级磁盘安全**(修 Codex 高 5d):每会话抽取前查可用空间 ≥ `minFreeDiskBytes`,
+  且受单会话 `maxSessionBytes` 上限。**v1 实现取舍(片2复审中6)**:navigator 直持单个
+  活跃会话(切走即 reset,无 lease 则临时清理),未落地设计初稿的独立
+  `ArchiveSessionManager`(进程级总预算 + 并发会话上限 + LRU)。常见路径(单档浏览 +
+  少量派生窗口)由单会话上限兜底;「多个 lease 会话并存累积磁盘」的极端场景为已知
+  限制,**进程级管理器列后续增强**。
 - **代际软取消**:新 setCurrent/析构推进代际 → 在飞物化逐块查停、回投丢弃、`QTemporaryDir`
   仅在无 lease 时释放(worker 不得在会话析构后触碰,注入执行器测试中 executor 先析构即满足;
   沿用 async-scan-ui-contract / multipage-session-paging-semantics)。

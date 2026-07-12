@@ -199,12 +199,17 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
     QVector<const Entry*> view;
     view.reserve(m_allEntries.size());
 
+    // F21(片2复审中5):过滤用 filterName(archive 为逻辑基名),空则回退 fileName
+    //(目录模式行为不变)。
+    const auto filterKey = [](const Entry& e) -> const QString& {
+        return e.filterName.isEmpty() ? e.fileName : e.filterName;
+    };
     const QString needle = m_nameFilter.trimmed();
     if (needle.isEmpty()) {
         for (const Entry& e : m_allEntries) view.append(&e);
     } else if (m_nameFilterMode == NameFilterMode::Substring) {
         for (const Entry& e : m_allEntries) {
-            if (e.fileName.contains(needle, Qt::CaseInsensitive)) view.append(&e);
+            if (filterKey(e).contains(needle, Qt::CaseInsensitive)) view.append(&e);
         }
     } else {
         // 通配符整名匹配，正则按部分匹配（搜索语义）。编译一次复用于全部条目。
@@ -215,7 +220,7 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
         // 无效模式（用户输错正则）→ 不匹配任何项，m_entries 保持空，由 UI 提示。
         if (re.isValid()) {
             for (const Entry& e : m_allEntries) {
-                if (re.match(e.fileName).hasMatch()) view.append(&e);
+                if (re.match(filterKey(e)).hasMatch()) view.append(&e);
             }
         }
     }
@@ -293,13 +298,12 @@ bool DirectoryNavigator::refresh() {
     // archive 内容会话内不变(设计 §3.2):仅重建视图 + 按路径保位,不重抽、不释放
     // 临时目录。作废在飞抽取并同步排水(同目录 refresh 语义)。
     if (m_archiveSession) {
+        // 抽取在飞:压缩包内容不变,refresh **不打断抽取**(否则永久取消致空,
+        // 片2复审高1)——等 scanCompleted 自然生效。
+        if (m_scanning) return !currentPath().isEmpty();
+        // 抽取已完成:仅重建视图 + 按路径保位,不重抽、不释放临时目录。
         rebuildEntriesFromArchive();
         applyView(oldPath, oldIdx);
-        if (m_scanning) {
-            m_scanGeneration.fetch_add(1, std::memory_order_relaxed);
-            m_scanning = false;
-            publishScanCompleted(!m_entries.isEmpty(), false);
-        }
         if (m_entries.isEmpty()) { m_index = -1; return false; }
         return !oldPath.isEmpty() && samePath(currentPath(), oldPath);
     }
@@ -358,6 +362,10 @@ bool DirectoryNavigator::setCurrentArchive(const QString& archivePath) {
     m_entries.clear();
     m_index = -1;
     if (!session->isValid()) {           // 临时目录建不出 → 不进 archive 模式
+        // 作废任何在飞扫描(否则旧目录/archive 回投可能回灌或永停 scanning,
+        // 片2复审中3),收敛状态。
+        m_scanGeneration.fetch_add(1, std::memory_order_relaxed);
+        m_scanning = false;
         m_archiveSession.reset();
         m_dirPath.clear();
         return false;
@@ -423,11 +431,12 @@ void DirectoryNavigator::rebuildEntriesFromArchive() {
     for (const ArchiveEntry& e : es) {
         // 排序键取逻辑元数据(设计 §3.2):fileName = 临时基名(<id>_<安全基名>,
         // 名序=自然序);size = 声明大小;mtime = 0(mtime 排序回退自然名序,
-        // 不用临时写入时间)。path = 真实临时文件,下游解码零改动。
-        m_allEntries.append(Entry{e.tempFilePath,
-                                  QFileInfo(e.tempFilePath).fileName(),
-                                  0,
-                                  qint64(e.declaredSize)});
+        // 不用临时写入时间)。path = 真实临时文件,下游解码零改动。filterName =
+        // 逻辑显示基名(片2复审中5:通配/正则整名匹配用之,非临时名)。
+        Entry ne{e.tempFilePath, QFileInfo(e.tempFilePath).fileName(), 0,
+                 qint64(e.declaredSize)};
+        ne.filterName = QFileInfo(e.displayPath).fileName();
+        m_allEntries.append(ne);
     }
 }
 #endif  // JANUS_HAS_LIBARCHIVE

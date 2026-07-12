@@ -104,6 +104,10 @@ private slots:
     void refreshKeepsPositionNoRescan();
     void leaseKeepsTempAliveAfterNavigatorGone();
     void noImageArchivePublishesStatus();
+    // 片2 Codex 复审补测
+    void refreshDuringScanDoesNotCancel();
+    void archiveWildcardFilterUsesLogicalName();
+    void staleArchiveSwitchDiscarded();
 };
 
 // ① setCurrent(cbz):同步 archive 模式受理、扫描中 entries 空;放行后全量+定位。
@@ -241,6 +245,65 @@ void ArchiveNavigatorTest::noImageArchivePublishesStatus() {
     QCOMPARE(h.completed, 1);
     QCOMPARE(h.lastPayload.value(u"archiveStatus"_s).toInt(),
              int(core::ArchiveOpenStatus::NoImages));
+}
+
+// 片2复审高1:扫描期 refresh 不取消抽取(否则永久取消致空)。
+void ArchiveNavigatorTest::refreshDuringScanDoesNotCancel() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"rs.cbz"_s, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+        {QByteArray("002.jpg"), QByteArray("b")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    QVERIFY(h.nav.isScanning());
+    h.nav.refresh();                       // 扫描期 refresh
+    QVERIFY(h.nav.isScanning());           // 未被取消
+    QCOMPARE(h.exec.held.size(), 1);       // 抽取任务仍在(未丢弃)
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.nav.count(), 2);            // 正常完成(非空)
+}
+
+// 片2复审中5:通配符整名匹配用逻辑名(001.jpg),非带索引临时名(00000_001.jpg)。
+void ArchiveNavigatorTest::archiveWildcardFilterUsesLogicalName() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"wf.cbz"_s, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+        {QByteArray("002.jpg"), QByteArray("b")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.nav.count(), 2);
+    h.nav.setNameFilter(u"001.jpg"_s,
+                        core::IDirectoryNavigator::NameFilterMode::Wildcard);
+    QCOMPARE(h.nav.count(), 1);            // 命中逻辑 001.jpg(修复前对上临时名会 0)
+    QCOMPARE(QFileInfo(h.nav.currentPath()).fileName().mid(6), u"001.jpg"_s);
+}
+
+// 片2复审中3/低7:快速切换 archive A→B,陈旧 A 回投被丢弃,B 生效。
+void ArchiveNavigatorTest::staleArchiveSwitchDiscarded() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString a = makeCbz(tmp, u"a.cbz"_s, {{QByteArray("a1.jpg"), QByteArray("a")}});
+    const QString b = makeCbz(tmp, u"b.cbz"_s, {
+        {QByteArray("b1.jpg"), QByteArray("b")},
+        {QByteArray("b2.jpg"), QByteArray("c")},
+    });
+    QVERIFY(!a.isEmpty() && !b.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(a));          // 任务 A held(gen 1)
+    QVERIFY(h.nav.setCurrent(b));          // 任务 B held(gen 2,A 作废)
+    QCOMPARE(h.nav.archiveDisplayName(), u"b.cbz"_s);
+    QCOMPARE(h.exec.held.size(), 2);
+    h.exec.releaseAll();                   // 先跑 A(陈旧丢弃)再跑 B(生效)
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.nav.archiveDisplayName(), u"b.cbz"_s);
+    QCOMPARE(h.nav.count(), 2);            // B 的两条目
+    QCOMPARE(QFileInfo(h.nav.currentPath()).fileName().mid(6), u"b1.jpg"_s);
 }
 
 QTEST_GUILESS_MAIN(ArchiveNavigatorTest)
