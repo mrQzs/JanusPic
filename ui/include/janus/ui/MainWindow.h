@@ -4,6 +4,7 @@
 
 #include "janus/core/ImageMetadata.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QMainWindow>
 #include <QString>
@@ -160,8 +161,15 @@ private:
     // (opened/loading/closed/error/编辑冻结)自增计数并调 invalidate
     // (取消 active+清 pending);startApngDecode 在 active 在飞时置
     // latest-wins pending,否则起飞;完成回调按世代+文件快照复核后安装。
+    // 请求快照在 startApngDecode 时一次捕获(六审中1:pending 若延后到
+    // 排水时才捕获 (size,mtime),外部改写文件会使「首帧与动画同版本」失守)。
+    struct ApngRequest {
+        QString   path;
+        qint64    size = -1;
+        QDateTime mtime;
+    };
     void startApngDecode(const QString& path);
-    void launchApngTask(const QString& path);
+    void launchApngTask(const ApngRequest& req);
     void invalidateApngCandidate();
     void updatePageUi();                         // T8.2:翻页动作启停+状态栏页段
     // T9.2:目录扫描窗口的多图入口排队(放映/对比/双页/打印)——扫描中
@@ -295,7 +303,7 @@ private:
     quint64                                   m_animGeneration = 0;
     QFutureWatcher<janus::core::ApngResult>*  m_apngWatcher    = nullptr;
     std::shared_ptr<std::atomic<bool>>        m_apngCancel;
-    QString                                   m_apngPendingPath;   // latest-wins
+    ApngRequest                               m_apngPending;       // latest-wins
     quint64                                   m_apngPendingGen = 0;
     QMenu*                                    m_quickSaveMenu = nullptr;   // P10 快速另存为子菜单
     QMenu*                                    m_quickSaveDirMenu = nullptr;   // 命令面板排除的「输出目录」子菜单

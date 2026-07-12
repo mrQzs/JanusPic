@@ -17,9 +17,9 @@ namespace {
 // GIF 结构行走预算(二审高5 + 三审高3):超大子块链最坏会顺序行走整个
 // 文件;字节预算之外还须**迭代次数预算**——病态文件可用千万级 1 字节子块
 // 在 32MB 内制造千万次 read/skip 小 IO,同样卡死 GUI 线程。超任一预算按
-// 静态取舍——绝大多数动画 GIF 第二描述符在头部数十 KB 内(真实图像数据
-// 子块恒 255B,26 万次迭代 ≈ 64MB 满块,余量充足);预算测试注入先例
-// WicImageSource::setMaxPixelsForTest。
+// 静态取舍——绝大多数动画 GIF 第二描述符在头部数十 KB 内(数据子块长
+// 1..255B、0 为终止,真实编码器接近满块,26 万次迭代 ≈ 64MB 满块,余量
+// 充足);预算测试注入先例 WicImageSource::setMaxPixelsForTest。
 constexpr qint64 kDefaultGifProbeBudget = 32LL * 1024 * 1024;
 constexpr qint64 kGifProbeMaxIters      = 256LL * 1024;
 std::atomic<qint64> s_gifProbeBudget{kDefaultGifProbeBudget};

@@ -861,6 +861,10 @@ void MainWindow::onLaunchUpdateCheck() {
 }
 
 MainWindow::~MainWindow() {
+    // F18 片3c(六审中3):关窗即取消在途 APNG 解码——context 绑定与
+    // shared_ptr 令牌保证无悬挂,但不取消的话 worker 会解完全部帧,
+    // 空耗 CPU/内存并拖延进程退出。
+    invalidateApngCandidate();
     // 片2:先断坞→本窗的信号与事件过滤。子控件在 ~QObject 阶段按任意顺序
     // 删除,坞拆除中仍会发 visibilityChanged/事件,而此时 QMainWindow 布局
     // 已亡,refreshDockToggle 里的 dockWidgetArea() 会踩悬垂布局崩溃。
@@ -3445,29 +3449,33 @@ void MainWindow::setApngDecodeDelayForTest(int ms) {
 
 void MainWindow::invalidateApngCandidate() {
     if (m_apngCancel) m_apngCancel->store(true);   // 取消 active(资源尽早让出)
-    m_apngPendingPath.clear();                     // pending 一并作废
+    m_apngPending = ApngRequest{};                 // pending 一并作废
 }
 
 void MainWindow::startApngDecode(const QString& path) {
+    // 快照一致性(二审中5 + 六审中1):(size,mtime) 在**请求时**一次捕获,
+    // pending 排水沿用——延后捕获会让「首帧与动画同文件版本」在整个旧任务
+    // 时长内失守。
+    const QFileInfo fi(path);
+    const ApngRequest req{path, fi.size(), fi.lastModified()};
     if (m_apngWatcher) {                 // active 在飞:latest-wins pending
         if (m_apngCancel) m_apngCancel->store(true);
-        m_apngPendingPath = path;
-        m_apngPendingGen  = m_animGeneration;
+        m_apngPending    = req;
+        m_apngPendingGen = m_animGeneration;
         return;
     }
-    launchApngTask(path);
+    launchApngTask(req);
 }
 
-void MainWindow::launchApngTask(const QString& path) {
-    const quint64 gen = m_animGeneration;
+void MainWindow::launchApngTask(const ApngRequest& req) {
+    const quint64 gen  = m_animGeneration;
+    const QString path = req.path;
     // 令牌每任务独立、worker 闭包共同持有(关窗后 worker 读令牌不悬挂,
     // 永不复位复用故旧任务不会错过取消)。
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     m_apngCancel = cancel;
-    // 快照一致性(二审中5):发起时捕获,安装前复核。
-    const QFileInfo fi(path);
-    const qint64    size0  = fi.size();
-    const QDateTime mtime0 = fi.lastModified();
+    const qint64    size0  = req.size;
+    const QDateTime mtime0 = req.mtime;
     const int delayMs = s_apngDecodeDelayMs.load(std::memory_order_relaxed);
     auto future = QtConcurrent::run(
         [path, cancel, delayMs]() -> janus::core::ApngResult {
@@ -3485,20 +3493,24 @@ void MainWindow::launchApngTask(const QString& path) {
     m_apngWatcher = watcher;
     connect(watcher, &QFutureWatcher<janus::core::ApngResult>::finished, this,
             [this, watcher, gen, path, size0, mtime0] {
-        janus::core::ApngResult result = watcher->result();
+        // takeResult 取走共享态里的结果(六审中2:result() 只拷贝,future
+        // 驻留要等 deleteLater 才释放——pending 起飞前旧输出会与新任务
+        // 分配重叠,突破单槽内存假设)。
+        janus::core::ApngResult result = watcher->future().takeResult();
         watcher->deleteLater();
         if (m_apngWatcher == watcher) { m_apngWatcher = nullptr; m_apngCancel.reset(); }
         // pending 排水:其请求世代仍为当前才起飞(期间任何失效点都清过
-        // pending);有 pending 即说明本结果已被更新请求取代,直接丢。
-        if (!m_apngPendingPath.isEmpty()) {
-            const QString next = m_apngPendingPath;
-            m_apngPendingPath.clear();
+        // pending);有 pending 即说明本结果已被更新请求取代,先释放再飞。
+        if (!m_apngPending.path.isEmpty()) {
+            const ApngRequest next = m_apngPending;
+            m_apngPending = ApngRequest{};
+            result = janus::core::ApngResult{};        // 旧驻留先归还(六审中2)
             if (m_apngPendingGen == m_animGeneration) launchApngTask(next);
             return;
         }
         if (gen != m_animGeneration) return;           // 世代闸
         if (!result.valid()) return;                   // 失败/超限:维持静显首帧
-        const QFileInfo now(path);                     // 快照复核
+        const QFileInfo now(path);                     // 快照复核(请求时基准)
         if (now.size() != size0 || now.lastModified() != mtime0) return;
         if (!m_view) return;
         m_view->setFrameSequence(std::move(result));
