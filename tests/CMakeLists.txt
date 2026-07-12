@@ -1243,6 +1243,8 @@ add_executable(tImageViewOrientation
     ImageViewOrientationTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1260,6 +1262,8 @@ add_executable(tImageViewDeepColor
     ImageViewDeepColorTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1277,6 +1281,8 @@ add_executable(tImageViewTheme
     ImageViewThemeTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1294,6 +1300,8 @@ add_executable(tImageViewColorPicker
     ImageViewColorPickerTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1311,6 +1319,8 @@ add_executable(tImageViewAnimation
     ImageViewAnimationTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1353,11 +1363,33 @@ target_link_libraries(tFrameSequencePlayer PRIVATE
     janus::janus-core Qt6::Gui Qt6::Test)
 add_test(NAME FrameSequencePlayer COMMAND tFrameSequencePlayer)
 
+# F18 片3b:ImageView::setFrameSequence——APNG 帧序列接管与
+# setImage/setMovie/clearImage 四向互斥、朝向复位、逐帧推进入显示源。
+add_executable(tImageViewApng
+    ImageViewApngTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
+)
+target_include_directories(tImageViewApng PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tImageViewApng PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewApng COMMAND tImageViewApng)
+
 # P11 切片 3：ImageView 交互式裁剪圈选（拖拽矩形/比例锁定/Esc 取消/旋转逆映射）。
 add_executable(tImageViewCrop
     ImageViewCropTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1375,6 +1407,8 @@ add_executable(tImageViewLock
     ImageViewLockTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1393,6 +1427,8 @@ add_executable(tImageViewCompare
     ImageViewCompareTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1423,6 +1459,8 @@ add_executable(tImageViewMagnifier
     ImageViewMagnifierTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1570,7 +1608,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation AnimationProbe ApngDecoder FrameSequencePlayer MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation AnimationProbe ApngDecoder FrameSequencePlayer MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewApng ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

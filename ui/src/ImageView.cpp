@@ -1,6 +1,7 @@
 #include "ImageView.h"
 
 #include "AerialOverlay.h"
+#include "FrameSequencePlayer.h" // F18 片3b:APNG 播放体
 #include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
 #include "CompareController.h"   // 片F5:复用 splitXForCanvas/splitPercentForX 几何自由函数
 
@@ -152,6 +153,7 @@ void ImageView::setImage(const QImage& img) {
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
     stopMovie();
+    stopFrameSequence();
     updateSourceAndDisplayBase(img);
     m_rotation = 0;
     m_flipH    = false;
@@ -210,6 +212,7 @@ void ImageView::setMovie(QMovie* movie) {
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
     stopMovie();
+    stopFrameSequence();
     if (!movie) { clearImage(); return; }
 
     m_movie = movie;
@@ -239,6 +242,38 @@ void ImageView::setMovie(QMovie* movie) {
     }
 
     m_movie->start();
+}
+
+// F18 片3b:APNG 帧序列接管——结构对齐 setMovie(前态捕获/互斥停旧/朝向
+// 复位/首帧装载走同一策略)。start() 同步发首帧发生在 connect 之前,不会
+// 重复装载;后续帧经 frameChanged 与 QMovie 通道同一套换帧路径。
+void ImageView::setFrameSequence(janus::core::ApngResult seq) {
+    cancelCropSelection();   // 圈选中切动画:取消会话
+    PriorView prior = capturePriorView();   // P13:须在替换 pixmap 前捕获
+    if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
+    m_transientPrior = PriorView{};               // 仅消费一次
+    stopMovie();
+    stopFrameSequence();
+    if (!seq.valid()) { clearImage(); return; }
+
+    const QImage first = seq.frames.first().image;
+    m_player = new FrameSequencePlayer(std::move(seq), this);
+
+    m_rotation = 0;
+    m_flipH    = false;
+    m_flipV    = false;
+    if (m_placeholder) m_placeholder->hide();
+
+    updateSourceAndDisplayBase(first);
+    setDisplayImage(m_displayBase);
+    applyViewPolicy(prior, first.size());
+    updateOverlay();
+
+    m_player->start();
+    connect(m_player, &FrameSequencePlayer::frameChanged, this,
+            [this](const QImage& f) {
+                if (!f.isNull()) { updateSourceAndDisplayBase(f); applyOrientation(); }
+            });
 }
 
 void ImageView::setColorPickerMode(bool on) {
@@ -737,6 +772,13 @@ void ImageView::stopMovie() {
     m_movie = nullptr;
 }
 
+void ImageView::stopFrameSequence() {
+    if (!m_player) return;
+    m_player->stop();
+    delete m_player;
+    m_player = nullptr;
+}
+
 void ImageView::clearImageForReload() {
     // P13:加载过渡清屏——先捕获前态,清屏后暂存,随后的 setImage/setMovie 消费。
     // 连续两次加载(快速翻页,前一张尚未解码完)时视图已空:沿用未消费的旧暂存,
@@ -828,6 +870,7 @@ void ImageView::clearImage() {
     m_compareBeforeDisplay = QImage();
     m_transientPrior = PriorView{};   // 关文档语义:前态一并丢弃
     stopMovie();
+    stopFrameSequence();
     if (m_placeholder) m_placeholder->hide();
     m_source      = QImage();
     m_displayBase = QImage();

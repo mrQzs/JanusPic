@@ -1,5 +1,6 @@
 #pragma once
 
+#include "janus/core/ApngDecoder.h"
 #include "janus/core/IPyramidViewer.h"
 
 #include <QGraphicsView>
@@ -24,6 +25,7 @@ namespace janus::plugin { class IThemeService; }
 namespace janus::ui {
 
 class AerialOverlay;
+class FrameSequencePlayer;
 class MagnifierPanel;
 
 // 看图画布：QGraphicsView + 单个 pixmap item。滚轮指针锚定缩放、拖拽平移。
@@ -42,6 +44,9 @@ public:
 
     void setImage(const QImage& img);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
     void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
+    // F18 片3b:接管 APNG 帧序列(FrameSequencePlayer 驱动),invalid 等同
+    // clearImage()。与 setImage/setMovie 互斥(任一入口停并析构旧播放体)。
+    void setFrameSequence(janus::core::ApngResult seq);
     QImage orientedImage() const;   // 当前帧应用显示朝向（旋转/翻转）后的像素
     QImage currentSourceImage() const noexcept { return m_source; }   // 当前帧（含动画当前帧）
     QImage displayedImageForTest() const;   // 16d:显示 pixmap 回读（高位深应已降 8）
@@ -216,6 +221,7 @@ private:
     void refreshMagnifierSource();    // 片G1:刷新面板采样源(显示帧,换帧/朝向时)
     void syncMouseTracking();         // 片G1:取色或放大面板任一激活即开视口悬停追踪
     void stopMovie();                             // 停止并销毁 m_movie（idempotent）
+    void stopFrameSequence();                     // 停止并销毁 m_player（idempotent）
     void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
     void applyOrientation();          // 由 m_displayBase 经旋转/翻转算出显示图并重载
     void updateSourceAndDisplayBase(const QImage& img);   // 16d:源与 8-bit 显示基准同步更新
@@ -237,6 +243,7 @@ private:
     bool                 m_magnifierEnabled = false;
     QPoint               m_lastHoverViewportPos{-1, -1};  // 片G1 末次悬停(缩放/平移刷新用)
     QMovie*              m_movie           = nullptr;  // non-null while playing animation
+    FrameSequencePlayer* m_player          = nullptr;  // F18 片3b:APNG 播放体
     QRubberBand*         m_rubber          = nullptr;  // P11 裁剪圈选框（懒创建）
     bool                 m_cropMode        = false;
     bool                 m_cropDragging    = false;
