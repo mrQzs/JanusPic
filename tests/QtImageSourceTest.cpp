@@ -17,6 +17,24 @@ using namespace janus;
 class QtImageSourceTest : public QObject {
     Q_OBJECT
 private slots:
+    // F19 §3.3(记忆 imagesource-registry-fallback-bypasses-guards):
+    // 带护栏专用源的扩展名必须从本源排除——专用源安全拒绝(超限/坏档)
+    // 后 registry 会回退到本源,经 Qt 插件用原始文件**无护栏**重开。
+    // svg/svgz 为 P37 已修的真实回退面;heic/heif/hif/avif 为防御性排除
+    // (当前 Qt 无对应插件,QImageReader 本就不报——此用例锁「将来装了
+    // 插件也不得上报」的契约,失败即提示护栏被绕)。
+    void excludesGuardedFormats() {
+        core::QtImageSource src;
+        const QStringList exts = src.supportedExtensions();
+        for (const char* guarded : {"svg", "svgz", "heic", "heif", "hif", "avif"})
+            QVERIFY2(!exts.contains(QLatin1String(guarded)),
+                     qPrintable(QStringLiteral("护栏格式 %1 泄漏进 Qt 兜底面")
+                                    .arg(QLatin1String(guarded))));
+        // 常规格式仍在(排除逻辑不能误伤)。
+        QVERIFY(exts.contains(QStringLiteral("png")));
+        QVERIFY(exts.contains(QStringLiteral("jpg")));
+    }
+
     // R1/T2.3 Codex 复核(中):EXIF orientation 90/270 下,读头 size() 是
     // 未变换尺寸而 readFrame(autoTransform)输出已旋——stream->size() 必须
     // 与实际帧一致,否则 chooseTarget/fullSize 用错轴。自洽断言:声明尺寸

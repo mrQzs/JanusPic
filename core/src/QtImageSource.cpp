@@ -135,6 +135,12 @@ QStringList QtImageSource::supportedExtensions() const {
         // 否则 SvgImageSource 因安全拒绝(超限/净化/坏档)返回 null 后,registry
         // 会回退到本源,经 Qt qsvg 插件用原始文件无护栏重开(P37 高危回退绕过)。
         if (ext == QStringLiteral("svg") || ext == QStringLiteral("svgz")) continue;
+        // F19 §3.3 同款防御:HEIF/AVIF 由 HeifImageSource 权威处理(像素
+        // 门禁/文件上限)。当前 Qt 无对应 imageformat 插件、本就不报——
+        // 防将来装了插件后回退绕护栏(先例 P37 svg;tQtImageSource 锁契约)。
+        if (ext == QStringLiteral("heic") || ext == QStringLiteral("heif") ||
+            ext == QStringLiteral("hif") || ext == QStringLiteral("avif"))
+            continue;
         out << ext;
     }
     return out;

@@ -125,10 +125,14 @@ else()
     set(JANUS_HAS_LIBRAW OFF)
 endif()
 
-# ----- libheif (HEIC/HEIF 解码;libde265 HEVC 后端静态编入 heif.dll) ------
+# ----- libheif (HEIC/HEIF/AVIF 解码;heif.dll 动态依赖 libde265/zlib) -----
 # 片H1:源码构建 libheif 1.23.1 + libde265 1.1.1(仅解码 + uncompressed
-# 编解码供测试 roundtrip;x265/AVIF 后端未编入——HEIC 解码是产品诉求,
-# 编码不承诺)。布局同 libraw:3rdparty/libheif/{include,lib,bin}。
+# 编解码供测试 roundtrip;x265 未编入——解码是产品诉求,编码不承诺)。
+# F19(规划P35):dav1d 1.5.3 **静态编入** heif.dll,AV1/AVIF 解码——无
+# 新增运行时 DLL,本段零功能改动(审计见 docs/2026-07-07-libheif-构建
+# 说明.md)。旧 3rdparty(无 dav1d)仍可用:代码侧运行时能力查询优雅
+# 降级,avif 不认领不上报。
+# 布局同 libraw:3rdparty/libheif/{include,lib,bin}。
 set(_libheif_root "${JANUS_3RDPARTY_DIR}/libheif")
 find_path(JANUS_LIBHEIF_INCLUDE_DIR libheif/heif.h
     HINTS "${_libheif_root}/include"

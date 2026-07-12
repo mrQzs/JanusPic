@@ -117,7 +117,13 @@ private slots:
         const QStringList exts = m_ctx->imageSources()->supportedExtensions();
         QVERIFY(exts.contains(QStringLiteral("jxr")));
         QVERIFY(exts.contains(QStringLiteral("dds")));
-        QVERIFY(!exts.contains(QStringLiteral("avif")));   // 假可用防线
+        // F19:avif 由 HeifImageSource 在有 AV1 能力时合法上报——聚合面
+        // 含 avif 时 HEIF 源必须在册;「WIC 恒不报 avif/heic」的假可用
+        // 防线本体由 tWicImageSource::supportedExtensionsScope 源级锁死,
+        // 此处不再对聚合面做恒不含断言(无 libheif/无 AV1 构建自然不含)。
+        if (exts.contains(QStringLiteral("avif")))
+            QVERIFY2(names.contains(QStringLiteral("HeifImageSource")),
+                     "avif 上报却无 HEIF 源:假可用防线(T6 §2.6)被破");
     }
 
     void opensJxrThroughRegistry() {
