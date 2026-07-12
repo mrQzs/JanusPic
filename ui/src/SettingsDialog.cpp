@@ -70,11 +70,18 @@ public:
         const State s = QIntValidator::validate(input, pos);
         if (s == Invalid) return s;
         bool ok = false;
-        const int v = input.toInt(&ok);
+        const int v = locale().toInt(input, &ok);   // 本地数字同口径(中1)
         if (ok && (v < bottom() || v > top())) return Invalid;
         return s;
     }
 };
+
+// 边距文本统一按控件 locale 解析(Codex 复核修正 中1):校验器按 locale
+// 收字,波斯/阿拉伯本地数字过得了校验;QString::toInt 只认 C locale,
+// 直接解析会把这类输入全部漏掉(不落库、离焦被回滚)。
+int marginTextToInt(const QLineEdit* e, const QString& t, bool* ok) {
+    return e->locale().toInt(t, ok);
+}
 
 struct PresetVals { int mb; int mp; };
 PresetVals valuesFor(const QString& preset) {
@@ -427,9 +434,10 @@ bool SettingsDialog::eventFilter(QObject* obj, QEvent* e) {
                               m_printMarginLeft, m_printMarginRight}) {
             if (!ed || obj != ed) continue;
             bool ok = false;
-            ed->text().toInt(&ok);
+            marginTextToInt(ed, ed->text(), &ok);
             if (!ok)
-                ed->setText(ed->property("janusLastGood").toString());
+                ed->setText(ed->locale().toString(
+                    ed->property("janusLastGood").toInt()));
             break;
         }
     }
@@ -1696,16 +1704,19 @@ QWidget* SettingsDialog::buildPrintPage() {
         edit->setObjectName(objName);
         edit->setValidator(new StrictIntValidator(0, 60, edit));
         edit->setAlignment(Qt::AlignHCenter);
+        // 复核修正(中2):补 QSpinBox 原生的数字键盘提示,虚拟键盘环境
+        // 弹数字面板(设计 inputmode=numeric)。
+        edit->setInputMethodHints(Qt::ImhDigitsOnly);
         // 设计 .mrg input 宽 54px(字高≈16.5):按字高比例派生,不写死。
         edit->setFixedWidth(qRound(page->fontMetrics().height() * 3.3));
         const int v0 = qBound(0, initial, 60);
-        edit->setText(QString::number(v0));
+        edit->setText(edit->locale().toString(v0));
         edit->setProperty("janusLastGood", v0);
         edit->installEventFilter(this);   // 失焦空值回填(eventFilter)
         connect(edit, &QLineEdit::textChanged, page,
                 [this, key, edit](const QString& t) {
             bool ok = false;
-            const int v = t.toInt(&ok);
+            const int v = marginTextToInt(edit, t, &ok);
             if (!ok || v < 0 || v > 60) return;   // 空/越界不落库
             edit->setProperty("janusLastGood", v);
             if (auto* c = m_ctx ? m_ctx->config() : nullptr)
@@ -1715,8 +1726,8 @@ QWidget* SettingsDialog::buildPrintPage() {
         // 同文本 setText 不发 textChanged,不会二次落库。
         connect(edit, &QLineEdit::editingFinished, page, [edit] {
             bool ok = false;
-            const int v = edit->text().toInt(&ok);
-            if (ok) edit->setText(QString::number(v));
+            const int v = marginTextToInt(edit, edit->text(), &ok);
+            if (ok) edit->setText(edit->locale().toString(v));
         });
         return edit;
     };
@@ -1749,7 +1760,7 @@ QWidget* SettingsDialog::buildPrintPage() {
         connect(src, &QLineEdit::textChanged, page,
                 [this, src](const QString& t) {
             bool ok = false;
-            const int v = t.toInt(&ok);
+            const int v = marginTextToInt(src, t, &ok);
             if (!ok || v < 0 || v > 60) return;   // 空/越界态不联动
             if (!m_printLock || !m_printLock->isChecked()) return;
             if (m_marginSyncGuard) return;
@@ -1915,7 +1926,7 @@ void SettingsDialog::restoreDefaults() {
     const auto resetMargin = [](QLineEdit* e) {
         if (!e) return;
         QSignalBlocker b(e);
-        e->setText(QStringLiteral("12"));
+        e->setText(e->locale().toString(12));
         e->setProperty("janusLastGood", 12);
     };
     resetMargin(m_printMarginTop);

@@ -36,6 +36,7 @@
 #include <QLabel>
 #include <QSpinBox>
 #include <QToolButton>
+#include <QValidator>
 #include <QRegularExpression>
 #include <QtTest/QtTest>
 
@@ -1339,6 +1340,9 @@ private slots:
         auto* mT = pp->findChild<QLineEdit*>(QStringLiteral("printDefaultMarginTop"));
         QVERIFY(mT);
         QVERIFY(mT->validator());
+        // Codex 复核修正(中2):QSpinBox 的数字键盘提示不能丢——虚拟键盘
+        // 环境须弹数字面板(设计 inputmode=numeric)。
+        QVERIFY(mT->inputMethodHints().testFlag(Qt::ImhDigitsOnly));
         // 键入路径走校验器:清空后敲 "70",第二位越界被拒,只留 "7"。
         mT->clear();
         QTest::keyClicks(mT, QStringLiteral("70"));
@@ -1356,6 +1360,39 @@ private slots:
         mT->setText(QStringLiteral("99"));
         QCOMPARE(m_ctx->config()->get(
             QStringLiteral("print/default/marginTop")).toDouble(), 7.0);
+        for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
+    }
+
+    void printMarginsAcceptLocaleNativeDigits() {
+        // Codex 复核修正(中1):QIntValidator 按 locale 收字——波斯语 ۱۴
+        // 这类本地数字能过校验留在框里,而 QString::toInt 只认 C locale,
+        // 落库/回填基准全被跳过,显示与配置脱节。修正后统一按控件
+        // locale 解析(键入端到端:校验器放行 + 处理器落库)。
+        for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
+        SettingsDialog dlg(m_ctx);
+        auto* mT = dlg.findChild<QLineEdit*>(QStringLiteral("printDefaultMarginTop"));
+        QVERIFY(mT);
+        const QLocale fa(QLocale::Persian);
+        mT->setLocale(fa);
+        const_cast<QValidator*>(mT->validator())->setLocale(fa);
+        // 校验器层:本地数字 ۱۴ 判 Acceptable(QTest::keyClicks 送不了
+        // 非 Latin-1 键,拆两层断言:validate 放行 + setText 落库)。
+        QString native = fa.toString(14);
+        int pos = 0;
+        QCOMPARE(mT->validator()->validate(native, pos), QValidator::Acceptable);
+        mT->clear();
+        mT->setText(fa.toString(14));   // 处理器按控件 locale 解析落库
+        QCOMPARE(m_ctx->config()->get(
+            QStringLiteral("print/default/marginTop")).toDouble(), 14.0);
+        // 清空离焦按控件 locale 回填(基准 14 以本地数字显示)。
+        mT->clear();
+        QFocusEvent out(QEvent::FocusOut, Qt::OtherFocusReason);
+        QCoreApplication::sendEvent(mT, &out);
+        QCOMPARE(mT->text(), fa.toString(14));
         for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
                               "print/default/marginLeft", "print/default/marginRight"})
             m_cfg->remove(QLatin1String(k));
