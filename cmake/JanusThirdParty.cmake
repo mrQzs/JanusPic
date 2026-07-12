@@ -180,10 +180,12 @@ endif()
 
 # ----- libarchive (F21/P44: 压缩包直读 ZIP/RAR/7z) ------------------------
 # libarchive 3.8.5,布局 3rdparty/LibArchive/{include,lib,bin}(同 libheif/libraw)。
-# archive.dll 动态依赖闭包(dumpbin /dependents 实证):zlib1.dll+bz2.dll+
-# liblzma.dll+lz4.dll+zstd.dll(XmlLite/ole32 为 Windows 系统库;libcrypto/libssl
-# 仅 AES 加密档需,v1 不承诺 → 不入闭包)。遵循 libheif 段先例:缺任一运行时
-# DLL 即整体禁用,禁止「构建期启用、运行期加载失败」半配置。
+# archive.dll 动态依赖闭包(dumpbin /dependents archive.dll 权威,Codex 片0/1
+# 复核纠正):zlib1.dll+bz2.dll+liblzma.dll+lz4.dll+zstd.dll+**libcrypto-3-x64.dll**。
+# archive.dll **直接导入** libcrypto-3-x64.dll(OPENSSL_cleanse),是**加载期硬依赖**
+#(非仅 AES 加密),缺则 archive.dll 无法加载、连累 janus-core/app 启动——必入闭包;
+# libssl 非依赖不入;XmlLite/ole32 为 Windows 系统库。遵循 libheif 段先例:缺任一
+# 运行时 DLL 即整体禁用,禁止「构建期启用、运行期加载失败」半配置。
 # zlib1.dll 与 libraw/bin 那份**字节相同**(sha256 72184d15…,已核),且区别于
 # libzlib 的 zlib.dll(e65c2b2f…,tiff/heif 用):copy_if_different 内容一致幂等、
 # 同 janus-core target 上 POST_BUILD 顺序执行不竞写(区别于 jpeg62/T10.1 的不同
@@ -205,7 +207,7 @@ set(JANUS_LIBARCHIVE_RUNTIME_DLLS "")
 if(JANUS_LIBARCHIVE_DLL)
     list(APPEND JANUS_LIBARCHIVE_RUNTIME_DLLS "${JANUS_LIBARCHIVE_DLL}")
 endif()
-foreach(_dll_name IN ITEMS zlib1.dll bz2.dll liblzma.dll lz4.dll zstd.dll)
+foreach(_dll_name IN ITEMS zlib1.dll bz2.dll liblzma.dll lz4.dll zstd.dll libcrypto-3-x64.dll)
     string(MAKE_C_IDENTIFIER "${_dll_name}" _dll_var)
     string(TOUPPER "${_dll_var}" _dll_var)
     find_file(JANUS_LIBARCHIVE_DEP_${_dll_var}

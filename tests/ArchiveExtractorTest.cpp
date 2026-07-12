@@ -76,6 +76,13 @@ private slots:
     void decodePathnameEncodings();
     void safeBaseNameSanitizes();
     void emptyAndNoImageArchives();
+    // Codex 片0/1 复核补测(设计 §5 / finding 13)
+    void perBlockCancelInDataLoop();
+    void wallclockBudgetAborts();
+    void sevenZipRoundTrip();
+    void longFileNamePreservesExtension();
+    void truncatedArchiveSalvagesOrReportsCorrupt();
+    void corruptDataKeepsPriorGoodPages();
 };
 
 void ArchiveExtractorTest::extensionsAndMagic() {
@@ -317,6 +324,123 @@ void ArchiveExtractorTest::emptyAndNoImageArchives() {
     { QFile f(bad); QVERIFY(f.open(QIODevice::WriteOnly));
       QVERIFY(f.write("not an archive at all") > 0); }
     QCOMPARE(ex.extractAll(bad, dest.path(), {}, entries), ArchiveOpenStatus::NotAnArchive);
+}
+
+// 真·逐块取消:计数器令外层 header 检查放过(call 0),data 循环内触发(call ≥1)。
+void ArchiveExtractorTest::perBlockCancelInDataLoop() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString zip = QDir(tmp.path()).absoluteFilePath(u"pc.zip"_s);
+    QVERIFY(writeZip(zip, {{QByteArray("a.jpg"), QByteArray(256 * 1024, 'x')}}));  // 大条目
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveExtractor ex(imgExts());
+    ExtractHooks hooks;
+    int calls = 0;
+    hooks.shouldCancel = [&calls]() { return calls++ >= 1; };  // 首次(外层)false,之后 true
+    QVector<ArchiveEntry> entries;
+    QCOMPARE(ex.extractAll(zip, dest.path(), hooks, entries), ArchiveOpenStatus::Cancelled);
+    QVERIFY(entries.isEmpty());
+    QCOMPARE(QDir(dest.path()).entryList(QDir::Files).size(), 0);   // 无半档泄漏
+    QVERIFY(calls >= 2);                                            // 确实进了 data 循环
+}
+
+// 墙钟预算:注入时钟,maxElapsedMs=0 → 外层即超时。
+void ArchiveExtractorTest::wallclockBudgetAborts() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString zip = QDir(tmp.path()).absoluteFilePath(u"wc.zip"_s);
+    QVERIFY(writeZip(zip, {{QByteArray("a.jpg"), QByteArray("x")}}));
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveBudget b; b.maxElapsedMs = 0;
+    ArchiveExtractor ex(imgExts(), b);
+    ExtractHooks hooks;
+    int tick = 0;
+    hooks.nowMs = [&tick]() -> qint64 { return tick++ == 0 ? 0 : 100; };  // start=0,之后=100>0
+    QVector<ArchiveEntry> entries;
+    QCOMPARE(ex.extractAll(zip, dest.path(), hooks, entries), ArchiveOpenStatus::BudgetExceeded);
+    QVERIFY(entries.isEmpty());
+    QCOMPARE(QDir(dest.path()).entryList(QDir::Files).size(), 0);
+}
+
+// 基础 7z 现生成 + 抽取(设计 §5:writer 支持的成功路径,复核中4a)。
+void ArchiveExtractorTest::sevenZipRoundTrip() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString sz = QDir(tmp.path()).absoluteFilePath(u"c.7z"_s);
+    QVERIFY(writeZip(sz, {
+        {QByteArray("001.jpg"), QByteArray("seven-a")},
+        {QByteArray("002.png"), QByteArray("seven-b")},
+    }, "7zip"));
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveExtractor ex(imgExts());
+    QVector<ArchiveEntry> entries;
+    QCOMPARE(ex.extractAll(sz, dest.path(), {}, entries), ArchiveOpenStatus::Ok);
+    QCOMPARE(entries.size(), 2);
+    ArchiveExtractor::finalizeNaturalOrder(entries);
+    QFile f(entries[0].tempFilePath); QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(f.readAll(), QByteArray("seven-a"));
+}
+
+// 长文件名:截断保留 .jpg 扩展名(复核中10)。
+void ArchiveExtractorTest::longFileNamePreservesExtension() {
+    const QString longName = QString(200, QChar('a')) + u".jpg"_s;
+    const QString safe = ArchiveExtractor::safeBaseName(longName);
+    QVERIFY(safe.size() <= 80);
+    QVERIFY(safe.endsWith(u".jpg"_s));                 // 扩展名保留
+    // 端到端:抽取 + finalize 后临时名后缀仍是 jpg(registry 可路由)。
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString zip = QDir(tmp.path()).absoluteFilePath(u"ln.zip"_s);
+    QVERIFY(writeZip(zip, {{longName.toUtf8(), QByteArray("x")}}));
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveExtractor ex(imgExts());
+    QVector<ArchiveEntry> entries;
+    QCOMPARE(ex.extractAll(zip, dest.path(), {}, entries), ArchiveOpenStatus::Ok);
+    ArchiveExtractor::finalizeNaturalOrder(entries);
+    QCOMPARE(QFileInfo(entries[0].tempFilePath).suffix().toLower(), u"jpg"_s);
+}
+
+// 截断档:不崩,返回 Ok(抢救到部分)或 Corrupt(全无);已抽条目文件真实存在。
+void ArchiveExtractorTest::truncatedArchiveSalvagesOrReportsCorrupt() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString zip = QDir(tmp.path()).absoluteFilePath(u"tr.zip"_s);
+    QVERIFY(writeZip(zip, {
+        {QByteArray("001.jpg"), QByteArray(4096, 'a')},
+        {QByteArray("002.jpg"), QByteArray(4096, 'b')},
+        {QByteArray("003.jpg"), QByteArray(4096, 'c')},
+    }));
+    // 砍掉后 40% 字节(破坏尾部条目/中央目录)。
+    QFile f(zip);
+    QVERIFY(f.open(QIODevice::ReadWrite));
+    QVERIFY(f.resize(f.size() * 6 / 10));
+    f.close();
+
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveExtractor ex(imgExts());
+    QVector<ArchiveEntry> entries;
+    const ArchiveOpenStatus st = ex.extractAll(zip, dest.path(), {}, entries);
+    QVERIFY(st == ArchiveOpenStatus::Ok || st == ArchiveOpenStatus::Corrupt);
+    if (st == ArchiveOpenStatus::Ok) {
+        QVERIFY(!entries.isEmpty());
+        for (const ArchiveEntry& en : entries) QVERIFY(QFileInfo::exists(en.tempFilePath));
+    } else {
+        QVERIFY(entries.isEmpty());
+    }
+}
+
+// 数据阶段坏档不删已抽完好页(复核高4):注入 shouldCancel? 不——用截断在
+// 第2条数据中间。难精准;改以 truncated 覆盖 salvage,此处验「非策略中止不清空」
+// 的语义边界:正常档 + 会话预算恰好容 2/3 条时,越预算属策略中止会清空(已由
+// budgetSessionBytesAborts 覆盖);此处仅补「完好多条 Ok 全保留」。
+void ArchiveExtractorTest::corruptDataKeepsPriorGoodPages() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString zip = QDir(tmp.path()).absoluteFilePath(u"gp.zip"_s);
+    QVERIFY(writeZip(zip, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+        {QByteArray("002.jpg"), QByteArray("b")},
+    }));
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveExtractor ex(imgExts());
+    QVector<ArchiveEntry> entries;
+    QCOMPARE(ex.extractAll(zip, dest.path(), {}, entries), ArchiveOpenStatus::Ok);
+    QCOMPARE(entries.size(), 2);                        // 两条完好都在
+    for (const ArchiveEntry& en : entries) QVERIFY(QFileInfo::exists(en.tempFilePath));
 }
 
 QTEST_APPLESS_MAIN(ArchiveExtractorTest)

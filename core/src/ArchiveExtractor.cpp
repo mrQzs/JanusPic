@@ -111,13 +111,28 @@ QString ArchiveExtractor::safeBaseName(const QString& decodedPath) {
     while (!out.isEmpty() &&
            (out.endsWith(QLatin1Char('.')) || out.endsWith(QLatin1Char(' '))))
         out.chop(1);
-    // 截断(逻辑索引前缀另占位;整名超 MAX_PATH 组件规避)。
-    if (out.size() > 80) out = out.left(80);
+    // 截断(Codex 复核中10):**保留扩展名**、截 stem;不劈开代理对;截后再去尾
+    // 点尾空格。逻辑索引前缀另占位,整名超 MAX_PATH 组件规避。
+    constexpr int kMax = 80;
+    if (out.size() > kMax) {
+        const int dot = out.lastIndexOf(QLatin1Char('.'));
+        QString ext = (dot > 0 && out.size() - dot <= 12) ? out.mid(dot) : QString();
+        int stemMax = kMax - ext.size();
+        if (stemMax < 1) { ext.clear(); stemMax = kMax; }
+        QString stem = out.left(stemMax);
+        if (!stem.isEmpty() && stem.back().isHighSurrogate()) stem.chop(1);   // 不劈代理对
+        while (!stem.isEmpty() &&
+               (stem.endsWith(QLatin1Char('.')) || stem.endsWith(QLatin1Char(' '))))
+            stem.chop(1);
+        out = stem + ext;
+    }
     if (out.isEmpty()) out = QStringLiteral("img");
     return out;
 }
 
-// -------- 单趟融合抽取(设计 §2.2c/§3.1)--------
+// -------- 单趟融合抽取(设计 §2.2c/§3.1;含 Codex 片0/1 复核修正)--------
+// destDir 契约:须为**已存在的独占空目录**(会话临时目录满足);_raw_ 用 NewOnly
+// 写,finalize 用序号名——不共享目录、不覆盖既有(复核中9)。
 ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
                                                const QString& destDir,
                                                const ExtractHooks& hooks,
@@ -130,116 +145,154 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
         return hooks.nowMs ? hooks.nowMs() : timer.elapsed();
     };
     const qint64 startMs = nowMs();
-    const auto overTime = [&]() {
-        return (nowMs() - startMs) > m_budget.maxElapsedMs;
-    };
+    const auto overTime  = [&]() { return (nowMs() - startMs) > m_budget.maxElapsedMs; };
     const auto cancelled = [&]() { return hooks.shouldCancel && hooks.shouldCancel(); };
+
+    // 归档文件不存在 → IoError(复核低14:区别于 NotAnArchive)。
+    if (!QFileInfo::exists(archivePath)) return ArchiveOpenStatus::IoError;
 
     // 落盘前可用空间预检(设计 §6.5)。
     const qint64 freeB = hooks.freeBytes ? hooks.freeBytes(destDir)
                                          : QStorageInfo(destDir).bytesAvailable();
-    if (freeB >= 0 && quint64(freeB) < m_budget.minFreeDiskBytes) return ArchiveOpenStatus::DiskFull;
+    if (freeB >= 0 && quint64(freeB) < m_budget.minFreeDiskBytes)
+        return ArchiveOpenStatus::DiskFull;
 
     struct archive* a = archive_read_new();
     if (!a) return ArchiveOpenStatus::IoError;
+    // RAII:任何路径(含回调抛异常)都 archive_read_free(复核中12)。
+    struct ReadGuard { struct archive* p; ~ReadGuard() { if (p) archive_read_free(p); } } guard{a};
     archive_read_support_filter_all(a);
     archive_read_support_format_all(a);
 
     const std::wstring wpath = archivePath.toStdWString();
-    if (archive_read_open_filename_w(a, wpath.c_str(), 1 << 16) != ARCHIVE_OK) {
-        archive_read_free(a);
+    if (archive_read_open_filename_w(a, wpath.c_str(), 1 << 16) != ARCHIVE_OK)
         return ArchiveOpenStatus::NotAnArchive;
-    }
 
     quint64 totalWritten = 0;
     int     physIdx      = 0;
     int     entryCount   = 0;
     bool    anyEncrypted = false;
-    ArchiveOpenStatus abort = ArchiveOpenStatus::Ok;   // 非 Ok = 中途致命中止
+    bool    corrupt      = false;                          // 坏档/截断(保留已抽完好条目)
+    ArchiveOpenStatus policyAbort = ArchiveOpenStatus::Ok; // 取消/预算/磁盘满 → 丢弃全部
+
+    const auto inputOver = [&]() {                         // 输入侧预算(复核高2)
+        return quint64(archive_filter_bytes(a, -1)) > m_budget.maxInputBytes;
+    };
+    // 丢弃当前条目数据(替代 archive_read_data_skip,复核高3:逐块可中断)。
+    // 返回 0=EOF 正常;1=policyAbort 已置;2=数据错误(坏档)。
+    const auto drainData = [&]() -> int {
+        const void* b; size_t l; la_int64_t o; int rc;
+        while ((rc = archive_read_data_block(a, &b, &l, &o)) == ARCHIVE_OK) {
+            if (cancelled()) { policyAbort = ArchiveOpenStatus::Cancelled;      return 1; }
+            if (overTime())  { policyAbort = ArchiveOpenStatus::BudgetExceeded; return 1; }
+            if (inputOver()) { policyAbort = ArchiveOpenStatus::BudgetExceeded; return 1; }
+        }
+        return rc == ARCHIVE_EOF ? 0 : 2;
+    };
+    // 跳过当前条目 + 处置 drain 结果;返回 true=须 break 外层循环。
+    const auto skipCurrent = [&]() -> bool {
+        const int d = drainData();
+        if (d == 1) return true;                    // policyAbort
+        if (d == 2) { corrupt = true; return true; }
+        return false;
+    };
 
     struct archive_entry* e = nullptr;
     int r;
     while ((r = archive_read_next_header(a, &e)) == ARCHIVE_OK) {
-        if (cancelled())  { abort = ArchiveOpenStatus::Cancelled;      break; }
-        if (overTime())   { abort = ArchiveOpenStatus::BudgetExceeded; break; }
-        if (++entryCount > m_budget.maxEntryCount) { abort = ArchiveOpenStatus::BudgetExceeded; break; }
-        if (quint64(archive_filter_bytes(a, -1)) > m_budget.maxInputBytes) {
-            abort = ArchiveOpenStatus::BudgetExceeded; break;
+        if (cancelled())  { policyAbort = ArchiveOpenStatus::Cancelled;      break; }
+        if (overTime())   { policyAbort = ArchiveOpenStatus::BudgetExceeded; break; }
+        if (inputOver())  { policyAbort = ArchiveOpenStatus::BudgetExceeded; break; }
+        if (++entryCount > m_budget.maxEntryCount) {
+            policyAbort = ArchiveOpenStatus::BudgetExceeded; break;
         }
 
-        // 仅普通文件;跳目录/符号/硬链接/设备/FIFO(设计 §6.3)。
-        if (archive_entry_filetype(e) != AE_IFREG) { archive_read_data_skip(a); continue; }
+        // 仅普通文件 + 非硬链接(复核中7:硬链接常仍 AE_IFREG,身份在 hardlink);
+        // 跳目录/符号/硬链接/设备/FIFO(设计 §6.3)。
+        const char* hardlink = archive_entry_hardlink(e);
+        if (archive_entry_filetype(e) != AE_IFREG || (hardlink && *hardlink)) {
+            if (skipCurrent()) break;
+            continue;
+        }
         // 加密条目:记录并跳过(§6.3 状态机末端判定)。
-        if (archive_entry_is_encrypted(e)) { anyEncrypted = true; archive_read_data_skip(a); continue; }
+        if (archive_entry_is_encrypted(e)) {
+            anyEncrypted = true;
+            if (skipCurrent()) break;
+            continue;
+        }
 
         const QString displayPath =
             decodePathname(archive_entry_pathname_utf8(e), archive_entry_pathname(e));
         const QString suffix = QFileInfo(displayPath).suffix().toLower();
         if (suffix.isEmpty() || !m_imageExts.contains(suffix)) {
-            archive_read_data_skip(a);
+            if (skipCurrent()) break;
             continue;
         }
 
         const quint64 declared =
             archive_entry_size_is_set(e) ? quint64(archive_entry_size(e)) : 0;
-        if (declared > m_budget.maxEntryBytes) { abort = ArchiveOpenStatus::BudgetExceeded; break; }
+        if (declared > m_budget.maxEntryBytes) { policyAbort = ArchiveOpenStatus::BudgetExceeded; break; }
 
-        // 写物理序唯一名 _raw_<physIdx>.<suffix>(内部路径永不参与,§6.1)。
+        // 写物理序唯一名 _raw_<physIdx>.<suffix>(内部路径永不参与,§6.1)。NewOnly:
+        // 目标须不存在(复核中9:防覆盖既有/跟随链接)。
         const QString tempPath =
             QDir(destDir).absoluteFilePath(QStringLiteral("_raw_%1.%2").arg(physIdx).arg(suffix));
         QFile f(tempPath);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            abort = ArchiveOpenStatus::IoError; break;
+        if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            policyAbort = ArchiveOpenStatus::IoError; break;
         }
 
-        quint64 entryWritten = 0;
-        bool    entryOk      = true;
+        quint64 entryEnd = 0;                 // 逻辑末尾 off+len(= 文件大小,含稀疏洞)
+        bool    entryOk  = true;
         const void* buf = nullptr;
         size_t      len = 0;
         la_int64_t  off = 0;
         int rr;
         while ((rr = archive_read_data_block(a, &buf, &len, &off)) == ARCHIVE_OK) {
-            if (cancelled())  { abort = ArchiveOpenStatus::Cancelled;      entryOk = false; break; }
-            if (overTime())   { abort = ArchiveOpenStatus::BudgetExceeded; entryOk = false; break; }
-            // 测试注入写失败(设计 §4 片1/§6.6)。
-            if (hooks.faultBeforeWrite && hooks.faultBeforeWrite(physIdx, qint64(entryWritten))) {
-                abort = ArchiveOpenStatus::DiskFull; entryOk = false; break;
+            if (cancelled())  { policyAbort = ArchiveOpenStatus::Cancelled;      entryOk = false; break; }
+            if (overTime())   { policyAbort = ArchiveOpenStatus::BudgetExceeded; entryOk = false; break; }
+            if (inputOver())  { policyAbort = ArchiveOpenStatus::BudgetExceeded; entryOk = false; break; }
+            const quint64 blockEnd = quint64(off) + len;
+            // 预算**写前**硬检查(复核中8:不先落再判)。
+            if (blockEnd > m_budget.maxEntryBytes ||
+                totalWritten + len > m_budget.maxSessionBytes) {
+                policyAbort = ArchiveOpenStatus::BudgetExceeded; entryOk = false; break;
             }
-            const qint64 w = f.write(static_cast<const char*>(buf), qint64(len));
-            if (w != qint64(len)) { abort = ArchiveOpenStatus::DiskFull; entryOk = false; break; }
-            entryWritten += len;
+            if (hooks.faultBeforeWrite && hooks.faultBeforeWrite(physIdx, qint64(entryEnd))) {
+                policyAbort = ArchiveOpenStatus::DiskFull; entryOk = false; break;   // 测试注入
+            }
+            // 稀疏条目:按逻辑偏移落盘,间隙由 OS 零填充(复核中6)。
+            if (!f.seek(off)) { policyAbort = ArchiveOpenStatus::DiskFull; entryOk = false; break; }
+            if (f.write(static_cast<const char*>(buf), qint64(len)) != qint64(len)) {
+                policyAbort = ArchiveOpenStatus::DiskFull; entryOk = false; break;
+            }
             totalWritten += len;
-            if (entryWritten > m_budget.maxEntryBytes ||
-                totalWritten > m_budget.maxSessionBytes) {
-                abort = ArchiveOpenStatus::BudgetExceeded; entryOk = false; break;
-            }
+            entryEnd = blockEnd;
         }
-        if (entryOk && rr != ARCHIVE_EOF) { abort = ArchiveOpenStatus::Corrupt; entryOk = false; }
+        if (entryOk && rr != ARCHIVE_EOF) { corrupt = true; entryOk = false; }   // 数据阶段坏档
 
         f.close();
-        if (!entryOk) {                    // 半档不发布(设计 §6.6)。
-            f.remove();
-            break;
-        }
+        if (!entryOk) { f.remove(); break; }   // 半档不发布(设计 §6.6),删之
 
         ArchiveEntry ent;
         ent.displayPath  = displayPath;
         ent.sortKey      = displayPath;
         ent.suffix       = suffix;
         ent.declaredSize = declared;
-        ent.actualSize   = entryWritten;
+        ent.actualSize   = entryEnd;
         ent.tempFilePath = tempPath;
         ent.state        = EntryState::Materialized;
         outEntries.append(ent);
         if (hooks.onEntryReady) hooks.onEntryReady(ent);
         ++physIdx;
     }
+    if (r != ARCHIVE_OK && r != ARCHIVE_EOF && policyAbort == ArchiveOpenStatus::Ok)
+        corrupt = true;   // 头读取错误(截断/坏档)
 
     // 加密状态机(设计 §6.3):综合逐条 is_encrypted、has_encrypted_entries、错误文本。
     const int encQuery = archive_read_has_encrypted_entries(a);   // >=0 计数 / -1 未知 / -2 不支持
     bool encrypted = anyEncrypted || encQuery > 0;
-    if (abort == ArchiveOpenStatus::Ok && r != ARCHIVE_OK && r != ARCHIVE_EOF) {
-        // 头读取错误(可能元数据加密或坏档)。
+    if (corrupt) {
         const char* es = archive_error_string(a);
         const QString err = es ? QString::fromUtf8(es) : QString();
         if (err.contains(QStringLiteral("passphrase"), Qt::CaseInsensitive) ||
@@ -247,18 +300,21 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
             err.contains(QStringLiteral("encrypt"), Qt::CaseInsensitive))
             encrypted = true;
     }
-    archive_read_free(a);
+    // guard 于函数返回时 archive_read_free(RAII)。
 
-    // 中途致命中止:已删半档,清掉已发布的临时文件避免泄漏。
-    if (abort != ArchiveOpenStatus::Ok) {
+    // 策略中止(取消/预算/磁盘满):丢弃全部临时(含已发布),不留半成品。
+    if (policyAbort != ArchiveOpenStatus::Ok) {
         for (const ArchiveEntry& en : outEntries) QFile::remove(en.tempFilePath);
         outEntries.clear();
-        return abort;
+        return policyAbort;
     }
 
-    if (!outEntries.isEmpty()) return ArchiveOpenStatus::Ok;   // 有图即成功(容忍部分跳过)
+    // 坏档/截断:**保留已抽完好条目**(复核高4:此前统一清理误删),尽力展示可读页;
+    // 完全无图才据因返状态。混合加密(有图+加密页)返 Ok 展示可读页(v1 取舍,
+    // 逐页加密提示为 UI 后续)。
+    if (!outEntries.isEmpty()) return ArchiveOpenStatus::Ok;
     if (encrypted)             return ArchiveOpenStatus::Encrypted;
-    if (r != ARCHIVE_EOF)      return ArchiveOpenStatus::Corrupt;
+    if (corrupt)               return ArchiveOpenStatus::Corrupt;
     if (entryCount == 0)       return ArchiveOpenStatus::Empty;
     return ArchiveOpenStatus::NoImages;
 }
@@ -268,10 +324,12 @@ void ArchiveExtractor::finalizeNaturalOrder(QVector<ArchiveEntry>& entries) {
     QCollator collator;
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(entries.begin(), entries.end(),
-              [&collator](const ArchiveEntry& x, const ArchiveEntry& y) {
-                  return collator.compare(x.sortKey, y.sortKey) < 0;
-              });
+    // stable_sort:等价键(重复/仅大小写异/collator 判等)保持物理序,ID 稳定
+    //(复核低15;入参 outEntries 为物理抽取序)。
+    std::stable_sort(entries.begin(), entries.end(),
+                     [&collator](const ArchiveEntry& x, const ArchiveEntry& y) {
+                         return collator.compare(x.sortKey, y.sortKey) < 0;
+                     });
 
     for (int i = 0; i < entries.size(); ++i) {
         ArchiveEntry& en = entries[i];

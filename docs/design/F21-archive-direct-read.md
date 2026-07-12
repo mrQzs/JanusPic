@@ -26,9 +26,12 @@
 - **libarchive 已就位未接入**:`3rdparty/LibArchive/{include,lib,bin}`,archive.dll 3.8.5,
   CMake 零引用。已 dumpbin 实证:导出 read 格式 `zip/zip_seekable/rar/rar5/7zip`、
   write API(`archive_write_set_format_zip/_7zip`,测试可现生成 zip/7z)、
-  `archive_read_add_passphrase`/`archive_read_has_encrypted_entries`。运行时依赖闭包:
-  `archive.dll + zlib1.dll + bz2.dll + liblzma.dll + lz4.dll + zstd.dll`(XmlLite/ole32
-  系统库;libcrypto/libssl 仅 AES 加密需,v1 不承诺 → 不入闭包)。
+  `archive_read_add_passphrase`/`archive_read_has_encrypted_entries`。运行时依赖闭包
+  (`dumpbin /dependents archive.dll` 权威,Codex 片0/1 复核纠正):`archive.dll +
+  zlib1.dll + bz2.dll + liblzma.dll + lz4.dll + zstd.dll + **libcrypto-3-x64.dll**`
+  ——archive.dll **直接导入** `libcrypto-3-x64.dll`(`OPENSSL_cleanse`),是**加载期硬
+  依赖**(非仅 AES 加密),缺则 archive.dll 无法加载、连累 janus-core/app 启动失败;
+  必入闭包(libssl 非依赖,不入;XmlLite/ole32 为 Windows 系统库)。
 - **消费主链**(Explore 实证):`MainWindow::openPath(path)`(`ui/src/MainWindow.cpp:2032`)
   同时驱动 `navigator->setCurrent(path)` 与 `document->open(path)`;目录 seed 走异步
   `onDirectoryScanCompleted → openCurrent`(3807→3825);翻页 `onNavNext/Prev/First/Last
@@ -337,7 +340,12 @@ class ArchiveSessionManager {
   `UNSUPPORTED`——不得据此判「未加密」)、逐条 `archive_entry_is_encrypted()`、以及
   读 header/data 时 `ARCHIVE_FAILED` + passphrase 错误文本;元数据加密时 entry 数不可信。
   综合判为 `Encrypted` → 「加密,暂不支持」,不崩、不留半档。
-- 坏档/截断 → `Corrupt`;已抽完好条目可保留可看。
+- 坏档/截断:**保留已抽完好条目、尽力展示可读页**(有图返 `Ok`,完全无图才
+  `Corrupt`;Codex 片0/1 复核高4:此前统一清理误删完好条目)。仅**策略中止**
+  (取消/预算/磁盘满)才丢弃全部临时。混合加密(有可读图 + 加密页)返 `Ok` 展示
+  可读页,逐页加密提示为 UI 后续(v1 取舍)。
+- 逐块取消/预算:非图片/加密/特殊条目的跳过改**可中断 drain**(逐 data block 查
+  取消/时间/输入),不用不可中断的 `archive_read_data_skip`(复核高3)。
 - 目录/符号链接/硬链接/设备/FIFO 条目 → 一律跳过不物化。
 
 ### 6.4 破坏性操作作用于临时副本 —— 中(路径级护栏,修 Codex 中 2d)
@@ -364,10 +372,13 @@ writeSink 可测)→ 标 `Failed`、删半文件、不进 `entries()`、必要�
 ### 6.7 压缩包文件名编码 —— 高(中文漫画,修 Codex 高 5a)
 获取顺序:① `archive_entry_pathname_utf8()`,得到且为合法 UTF-8 → 采用;② 否则取原始
 `archive_entry_pathname()` 字节:先按 UTF-8 校验,合法 → 采用;非法 → 按 **GBK/CP936**
-(`QStringDecoder`)解码(中文档主流);再不行 → latin1 兜底 + 记录原始字节 hex 日志。
-**显示名(decoded)与落盘名(扁平索引安全名)分离**(§2.2b),图片扩展名判定用 decoded
-后缀;解码失败/无扩展名 → 魔数兜底判图,仍不可判 → 跳过并日志。同包混合编码逐条独立
-判定(非全局 `hdrcharset`)。
+(Win32 `MultiByteToWideChar(936)`;Qt6 `QStringConverter` 无 GBK,故用系统 API)解码
+(中文档主流);再不行 → latin1 兜底。**显示名(decoded)与落盘名(扁平索引安全名)
+分离**(§2.2b),图片扩展名判定用 decoded 后缀。同包混合编码逐条独立判定(非全局
+`hdrcharset`)。
+**v1 取舍**:图片判定纯按扩展名过滤(漫画条目均有 `.jpg/.png/...` 扩展名);**无
+扩展名图片的魔数兜底判图列后续增强**(需先读数据嗅探,与「非图片一律 skip」的单趟
+成本权衡,Codex 复核中11)。
 
 ### 6.8 部署膨胀 —— 低
 新增 5 个运行时 DLL(archive+bz2+lzma+lz4+zstd,zlib1 复用既有单源)。与 T11 瘦身张力
