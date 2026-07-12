@@ -35,6 +35,7 @@
 #include <QStyleHints>
 #include <QToolButton>
 #include <QUrl>
+#include <QValidator>
 #include <QMessageBox>
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -59,6 +60,21 @@ namespace janus::ui {
 
 namespace {
 constexpr auto kKeybindingsCommandId = "com.janus.keybindings.manager";
+
+// 边距校验器:QIntValidator 对超上限输入宽容(0–60 下键入 "70" 判
+// Intermediate 可停留在框里),收紧为直接 Invalid——越界键入即拒。
+class StrictIntValidator final : public QIntValidator {
+public:
+    using QIntValidator::QIntValidator;
+    State validate(QString& input, int& pos) const override {
+        const State s = QIntValidator::validate(input, pos);
+        if (s == Invalid) return s;
+        bool ok = false;
+        const int v = input.toInt(&ok);
+        if (ok && (v < bottom() || v > top())) return Invalid;
+        return s;
+    }
+};
 
 struct PresetVals { int mb; int mp; };
 PresetVals valuesFor(const QString& preset) {
@@ -293,6 +309,11 @@ void SettingsDialog::wireAutoSaveFlash() {
     for (auto* spin : findChildren<QSpinBox*>())
         connect(spin, qOverload<int>(&QSpinBox::valueChanged), this,
                 [this](int) { flashSaved(); });
+    // 边距裸输入框(会落库);搜索框是会话态,除外(同滑杆排除字号缩放)。
+    for (auto* edit : findChildren<QLineEdit*>())
+        if (edit != m_search)
+            connect(edit, &QLineEdit::textEdited, this,
+                    [this](const QString&) { flashSaved(); });
     for (auto* tool : findChildren<QToolButton*>())
         if (tool->isCheckable())
             connect(tool, &QToolButton::toggled, this,
@@ -396,6 +417,23 @@ void SettingsDialog::changeEvent(QEvent* e) {
         || e->type() == QEvent::ApplicationPaletteChange
         || e->type() == QEvent::FontChange)
         retintNavIcons();
+}
+
+// 边距裸输入框失焦:空/中间态回填最近有效值。editingFinished 仅在校验器
+// Acceptable 时才发,清空后离焦不会有任何信号,不设防会留空框。
+bool SettingsDialog::eventFilter(QObject* obj, QEvent* e) {
+    if (e->type() == QEvent::FocusOut) {
+        for (QLineEdit* ed : {m_printMarginTop, m_printMarginBottom,
+                              m_printMarginLeft, m_printMarginRight}) {
+            if (!ed || obj != ed) continue;
+            bool ok = false;
+            ed->text().toInt(&ok);
+            if (!ok)
+                ed->setText(ed->property("janusLastGood").toString());
+            break;
+        }
+    }
+    return QDialog::eventFilter(obj, e);
 }
 
 QWidget* SettingsDialog::buildAppearancePage() {
@@ -1648,32 +1686,51 @@ QWidget* SettingsDialog::buildPrintPage() {
             c->set(QStringLiteral("print/default/paperIndex"), i);
     });
 
-    // 页边距四向（mm，0–60，存 double 与序列化一致）。
-    const auto makeMarginSpin = [this, page](const QString& objName, int initial,
+    // 页边距四向（mm，0–60，存 double 与序列化一致）。设计 .mrg 是裸数字
+    // 输入框(inputmode=numeric,无步进按钮):QLineEdit+整数校验器对齐,
+    // 原 QSpinBox 的上下箭头下场。setText 不过校验器(Qt 语义),处理器
+    // 自守 0–60;最近有效值存 janusLastGood,供失焦空值回填。
+    const auto makeMarginEdit = [this, page](const QString& objName, int initial,
                                              const QString& key) {
-        auto* spin = new QSpinBox(page);
-        spin->setObjectName(objName);
-        spin->setRange(0, 60);
-        // 片5:单位入行描述(设计 .mrg 裸数字+下标),不再挂 " mm" 后缀。
-        { QSignalBlocker b(spin); spin->setValue(qBound(0, initial, 60)); }
-        connect(spin, qOverload<int>(&QSpinBox::valueChanged), page,
-                [this, key](int v) {
+        auto* edit = new QLineEdit(page);
+        edit->setObjectName(objName);
+        edit->setValidator(new StrictIntValidator(0, 60, edit));
+        edit->setAlignment(Qt::AlignHCenter);
+        // 设计 .mrg input 宽 54px(字高≈16.5):按字高比例派生,不写死。
+        edit->setFixedWidth(qRound(page->fontMetrics().height() * 3.3));
+        const int v0 = qBound(0, initial, 60);
+        edit->setText(QString::number(v0));
+        edit->setProperty("janusLastGood", v0);
+        edit->installEventFilter(this);   // 失焦空值回填(eventFilter)
+        connect(edit, &QLineEdit::textChanged, page,
+                [this, key, edit](const QString& t) {
+            bool ok = false;
+            const int v = t.toInt(&ok);
+            if (!ok || v < 0 || v > 60) return;   // 空/越界不落库
+            edit->setProperty("janusLastGood", v);
             if (auto* c = m_ctx ? m_ctx->config() : nullptr)
                 c->set(key, double(v));
         });
-        return spin;
+        // 回车/有效值离焦归一显示("007"→"7",对齐原 QSpinBox 行为);
+        // 同文本 setText 不发 textChanged,不会二次落库。
+        connect(edit, &QLineEdit::editingFinished, page, [edit] {
+            bool ok = false;
+            const int v = edit->text().toInt(&ok);
+            if (ok) edit->setText(QString::number(v));
+        });
+        return edit;
     };
-    m_printMarginTop = makeMarginSpin(QStringLiteral("printDefaultMarginTop"),
+    m_printMarginTop = makeMarginEdit(QStringLiteral("printDefaultMarginTop"),
         qRound(def.marginTop), QStringLiteral("print/default/marginTop"));
-    m_printMarginBottom = makeMarginSpin(QStringLiteral("printDefaultMarginBottom"),
+    m_printMarginBottom = makeMarginEdit(QStringLiteral("printDefaultMarginBottom"),
         qRound(def.marginBottom), QStringLiteral("print/default/marginBottom"));
-    m_printMarginLeft = makeMarginSpin(QStringLiteral("printDefaultMarginLeft"),
+    m_printMarginLeft = makeMarginEdit(QStringLiteral("printDefaultMarginLeft"),
         qRound(def.marginLeft), QStringLiteral("print/default/marginLeft"));
-    m_printMarginRight = makeMarginSpin(QStringLiteral("printDefaultMarginRight"),
+    m_printMarginRight = makeMarginEdit(QStringLiteral("printDefaultMarginRight"),
         qRound(def.marginRight), QStringLiteral("print/default/marginRight"));
 
     // 片5 四向联动锁(设计 .mlock,默认开):锁开时改一向即同步四向;被同步
-    // 的 spin 经各自在场连接写各自的键。防重入护栏挡联动级联。
+    // 的输入框经各自 textChanged 连接写各自的键。防重入护栏挡联动级联。
     m_printLock = new QToolButton(page);
     m_printLock->setObjectName(QStringLiteral("printMarginLock"));
     m_printLock->setProperty("janusLockBtn", true);
@@ -1688,14 +1745,18 @@ QWidget* SettingsDialog::buildPrintPage() {
     m_printLock->setAccessibleName(QStringLiteral("边距四向联动"));
     connect(m_printLock, &QToolButton::toggled, this,
             [this](bool) { retintNavIcons(); });   // 换 lock/unlock 图标
-    const auto hookMarginSync = [this, page](QSpinBox* src) {
-        connect(src, qOverload<int>(&QSpinBox::valueChanged), page, [this, src](int v) {
+    const auto hookMarginSync = [this, page](QLineEdit* src) {
+        connect(src, &QLineEdit::textChanged, page,
+                [this, src](const QString& t) {
+            bool ok = false;
+            const int v = t.toInt(&ok);
+            if (!ok || v < 0 || v > 60) return;   // 空/越界态不联动
             if (!m_printLock || !m_printLock->isChecked()) return;
             if (m_marginSyncGuard) return;
             m_marginSyncGuard = true;
-            for (QSpinBox* s : {m_printMarginTop, m_printMarginBottom,
-                                m_printMarginLeft, m_printMarginRight})
-                if (s && s != src) s->setValue(v);
+            for (QLineEdit* e : {m_printMarginTop, m_printMarginBottom,
+                                 m_printMarginLeft, m_printMarginRight})
+                if (e && e != src) e->setText(t);
             m_marginSyncGuard = false;
         });
     };
@@ -1722,7 +1783,7 @@ QWidget* SettingsDialog::buildPrintPage() {
     auto* marginsRow = new QHBoxLayout(marginsHost);
     marginsRow->setContentsMargins(0, 0, 0, 0);
     marginsRow->setSpacing(qMax(6, qRound(fh2 * 0.44)));
-    const auto marginCell = [page, marginsRow, fh2](QSpinBox* spin,
+    const auto marginCell = [page, marginsRow, fh2](QLineEdit* edit,
                                                     const QString& name) {
         auto* cell = new QWidget(page);
         auto* col = new QVBoxLayout(cell);
@@ -1732,8 +1793,8 @@ QWidget* SettingsDialog::buildPrintPage() {
         tag->setProperty("janusRole", QStringLiteral("rowDesc"));
         tag->setAlignment(Qt::AlignHCenter);
         // 复核修正(中1):单位入无障碍名——后缀已摘,持焦读屏否则只报裸数。
-        spin->setAccessibleName(name + QStringLiteral("边距(毫米)"));
-        col->addWidget(spin);
+        edit->setAccessibleName(name + QStringLiteral("边距(毫米)"));
+        col->addWidget(edit);
         col->addWidget(tag);
         marginsRow->addWidget(cell);
     };
@@ -1849,10 +1910,18 @@ void SettingsDialog::restoreDefaults() {
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
     if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
     if (m_printPaper)        { QSignalBlocker b(m_printPaper);        m_printPaper->setCurrentIndex(2); }
-    if (m_printMarginTop)    { QSignalBlocker b(m_printMarginTop);    m_printMarginTop->setValue(12); }
-    if (m_printMarginBottom) { QSignalBlocker b(m_printMarginBottom); m_printMarginBottom->setValue(12); }
-    if (m_printMarginLeft)   { QSignalBlocker b(m_printMarginLeft);   m_printMarginLeft->setValue(12); }
-    if (m_printMarginRight)  { QSignalBlocker b(m_printMarginRight);  m_printMarginRight->setValue(12); }
+    // 边距回 12(键已由上面 savePrintOptions 全量写回):block 下 textChanged
+    // 不跑,失焦回填基准 janusLastGood 须手动同步,否则清空离焦回填旧值。
+    const auto resetMargin = [](QLineEdit* e) {
+        if (!e) return;
+        QSignalBlocker b(e);
+        e->setText(QStringLiteral("12"));
+        e->setProperty("janusLastGood", 12);
+    };
+    resetMargin(m_printMarginTop);
+    resetMargin(m_printMarginBottom);
+    resetMargin(m_printMarginLeft);
+    resetMargin(m_printMarginRight);
     // 出厂四向对称 → 联动锁重回开启(不 block:toggled 只挂图标重打)。
     if (m_printLock)         m_printLock->setChecked(true);
     if (m_printCopies)       { QSignalBlocker b(m_printCopies);       m_printCopies->setValue(1); }

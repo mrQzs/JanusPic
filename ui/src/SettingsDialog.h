@@ -82,6 +82,8 @@ signals:
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题切换重打导航图标(位图非 QSS)
+    // 边距裸输入框失焦空值回填最近有效值(editingFinished 仅 Acceptable 才发)。
+    bool eventFilter(QObject* obj, QEvent* e) override;
 
 private:
     // 注册一页到 nav+stack;iconId 取 IconRepository(icons.js 同源)。
@@ -162,10 +164,11 @@ private:
 
     // 打印默认值页(F06 片2:print/default/*，工作台首次/恢复默认的基线)
     QComboBox* m_printPaper       = nullptr;
-    QSpinBox*  m_printMarginTop    = nullptr;
-    QSpinBox*  m_printMarginBottom = nullptr;
-    QSpinBox*  m_printMarginLeft   = nullptr;
-    QSpinBox*  m_printMarginRight  = nullptr;
+    // 设计 .mrg 裸数字输入框(无步进按钮),0–60 校验器 + textChanged 落库。
+    QLineEdit* m_printMarginTop    = nullptr;
+    QLineEdit* m_printMarginBottom = nullptr;
+    QLineEdit* m_printMarginLeft   = nullptr;
+    QLineEdit* m_printMarginRight  = nullptr;
     QSpinBox*  m_printCopies       = nullptr;
     // 片5:四向联动锁(默认开,改一向同步四向;不持久化,会话态)。
     QToolButton* m_printLock = nullptr;

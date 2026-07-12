@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QOperatingSystemVersion>
 #include <QFile>
+#include <QFocusEvent>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QLineEdit>
@@ -114,18 +115,18 @@ private slots:
         auto* pp = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
         QVERIFY(pp);
         auto* paper  = pp->findChild<QComboBox*>(QStringLiteral("printDefaultPaper"));
-        auto* mT     = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginTop"));
+        auto* mT     = pp->findChild<QLineEdit*>(QStringLiteral("printDefaultMarginTop"));
         auto* copies = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultCopies"));
         QVERIFY(paper); QVERIFY(mT); QVERIFY(copies);
 
         // 初值 = 出厂 Options{}：A4(索引 2) / 12mm / 1 份。
         QCOMPARE(paper->currentIndex(), 2);
-        QCOMPARE(mT->value(), 12);
+        QCOMPARE(mT->text(), QStringLiteral("12"));
         QCOMPARE(copies->value(), 1);
 
-        // 改动即时写入 print/default/*。
+        // 改动即时写入 print/default/*(边距为裸输入框:textChanged 即落库)。
         paper->setCurrentIndex(4);   // Letter
-        mT->setValue(20);
+        mT->setText(QStringLiteral("20"));
         copies->setValue(3);
         auto* cfg = m_ctx->config();
         QCOMPARE(cfg->get(QStringLiteral("print/default/paperIndex")).toInt(), 4);
@@ -1274,22 +1275,22 @@ private slots:
         auto* lock = pp->findChild<QToolButton*>(QStringLiteral("printMarginLock"));
         QVERIFY(lock);
         QVERIFY(lock->isChecked());   // 设计默认联动开
-        auto* mT = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginTop"));
-        auto* mB = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginBottom"));
-        auto* mL = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginLeft"));
-        auto* mR = pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginRight"));
+        auto* mT = pp->findChild<QLineEdit*>(QStringLiteral("printDefaultMarginTop"));
+        auto* mB = pp->findChild<QLineEdit*>(QStringLiteral("printDefaultMarginBottom"));
+        auto* mL = pp->findChild<QLineEdit*>(QStringLiteral("printDefaultMarginLeft"));
+        auto* mR = pp->findChild<QLineEdit*>(QStringLiteral("printDefaultMarginRight"));
         QVERIFY(mT); QVERIFY(mB); QVERIFY(mL); QVERIFY(mR);
-        mT->setValue(20);   // 锁开:一向即四向,且各写各键
-        QCOMPARE(mB->value(), 20);
-        QCOMPARE(mL->value(), 20);
-        QCOMPARE(mR->value(), 20);
+        mT->setText(QStringLiteral("20"));   // 锁开:一向即四向,且各写各键
+        QCOMPARE(mB->text(), QStringLiteral("20"));
+        QCOMPARE(mL->text(), QStringLiteral("20"));
+        QCOMPARE(mR->text(), QStringLiteral("20"));
         auto* cfg = m_ctx->config();
         QCOMPARE(cfg->get(QStringLiteral("print/default/marginBottom")).toDouble(), 20.0);
         QCOMPARE(cfg->get(QStringLiteral("print/default/marginRight")).toDouble(), 20.0);
         lock->setChecked(false);   // 锁关:各向独立
-        mL->setValue(5);
-        QCOMPARE(mT->value(), 20);
-        QCOMPARE(mR->value(), 20);
+        mL->setText(QStringLiteral("5"));
+        QCOMPARE(mT->text(), QStringLiteral("20"));
+        QCOMPARE(mR->text(), QStringLiteral("20"));
         QCOMPARE(cfg->get(QStringLiteral("print/default/marginLeft")).toDouble(), 5.0);
     }
 
@@ -1305,20 +1306,56 @@ private slots:
             auto* lock = dlg.findChild<QToolButton*>(QStringLiteral("printMarginLock"));
             QVERIFY(lock);
             QVERIFY(!lock->isChecked());
-            auto* mT = dlg.findChild<QSpinBox*>(QStringLiteral("printDefaultMarginTop"));
-            auto* mB = dlg.findChild<QSpinBox*>(QStringLiteral("printDefaultMarginBottom"));
+            auto* mT = dlg.findChild<QLineEdit*>(QStringLiteral("printDefaultMarginTop"));
+            auto* mB = dlg.findChild<QLineEdit*>(QStringLiteral("printDefaultMarginBottom"));
             QVERIFY(mT); QVERIFY(mB);
-            QCOMPARE(mB->value(), 12);   // 缺键回退出厂
-            mT->setValue(8);
-            QCOMPARE(mB->value(), 12);   // 未被拉平
+            QCOMPARE(mB->text(), QStringLiteral("12"));   // 缺键回退出厂
+            mT->setText(QStringLiteral("8"));
+            QCOMPARE(mB->text(), QStringLiteral("12"));   // 未被拉平
             QCOMPARE(m_ctx->config()->get(QStringLiteral("print/default/marginBottom"),
                                           -1.0).toDouble(), -1.0);   // 键未被覆写
             // 单位入无障碍名(复核修正 中1:后缀已摘,焦点读屏须报单位)。
             QVERIFY(mT->accessibleName().contains(QStringLiteral("毫米")));
-            // 恢复默认:出厂对称 → 锁重回开启。
+            // 恢复默认:出厂对称 → 锁重回开启,输入框回填 12。
             dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
             QVERIFY(lock->isChecked());
+            QCOMPARE(mT->text(), QStringLiteral("12"));
         }
+        for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
+    }
+
+    void printMarginsAreBareNumericInputs() {
+        // 设计 .mrg 为裸数字输入框(inputmode=numeric,无步进按钮):
+        // QSpinBox 下场换 QLineEdit,0–60 校验器拦截键入越界。
+        for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
+                              "print/default/marginLeft", "print/default/marginRight"})
+            m_cfg->remove(QLatin1String(k));
+        SettingsDialog dlg(m_ctx);
+        auto* pp = dlg.findChild<QWidget*>(QStringLiteral("printPage"));
+        QVERIFY(pp);
+        QVERIFY(!pp->findChild<QSpinBox*>(QStringLiteral("printDefaultMarginTop")));
+        auto* mT = pp->findChild<QLineEdit*>(QStringLiteral("printDefaultMarginTop"));
+        QVERIFY(mT);
+        QVERIFY(mT->validator());
+        // 键入路径走校验器:清空后敲 "70",第二位越界被拒,只留 "7"。
+        mT->clear();
+        QTest::keyClicks(mT, QStringLiteral("70"));
+        QCOMPARE(mT->text(), QStringLiteral("7"));
+        QCOMPARE(m_ctx->config()->get(
+            QStringLiteral("print/default/marginTop")).toDouble(), 7.0);
+        // 清空后离焦回填最近有效值(editingFinished 仅 Acceptable 才发,
+        // 不设防会留空框)。
+        mT->clear();
+        QCOMPARE(mT->text(), QString());
+        QFocusEvent out(QEvent::FocusOut, Qt::OtherFocusReason);
+        QCoreApplication::sendEvent(mT, &out);
+        QCOMPARE(mT->text(), QStringLiteral("7"));
+        // setText 绕过校验器(Qt 语义):处理器守 0–60,越界不落库。
+        mT->setText(QStringLiteral("99"));
+        QCOMPARE(m_ctx->config()->get(
+            QStringLiteral("print/default/marginTop")).toDouble(), 7.0);
         for (const char* k : {"print/default/marginTop", "print/default/marginBottom",
                               "print/default/marginLeft", "print/default/marginRight"})
             m_cfg->remove(QLatin1String(k));
