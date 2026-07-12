@@ -258,6 +258,8 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
 
     const QImage first = seq.frames.first().image;
     m_player = new FrameSequencePlayer(std::move(seq), this);
+    // E2E 观察点:类型不出 DLL,MainWindow 级测试经 objectName 探测。
+    m_player->setObjectName(QStringLiteral("apngPlayer"));
 
     m_rotation = 0;
     m_flipH    = false;

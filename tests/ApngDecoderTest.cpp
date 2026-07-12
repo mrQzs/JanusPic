@@ -485,6 +485,36 @@ private slots:
         QVERIFY(!decodeApng(withTrns).valid());   // 色型 6 禁 tRNS
     }
 
+    void fdatBeforeIdatRejected() {
+        // 五审中1:fdAT 出现在默认图 IDAT 之前(规范排序违例)——若不拒,
+        // fdAT 被错当首动画帧、真默认图被当结构B 丢弃,帧数/序号/CRC 全可
+        // 通过,畸形文件被静默接受。
+        const auto parts = apngfx::extractPng(solid(1, 1, Qt::white));
+        QVERIFY(parts.ok);
+        QByteArray ihdr;
+        apngfx::putBE32(ihdr, 1); apngfx::putBE32(ihdr, 1);
+        ihdr += parts.ihdr.mid(8);
+        QByteArray acTL;
+        apngfx::putBE32(acTL, 1); apngfx::putBE32(acTL, 0);
+        QByteArray fc;
+        apngfx::putBE32(fc, 0);
+        apngfx::putBE32(fc, 1); apngfx::putBE32(fc, 1);
+        apngfx::putBE32(fc, 0); apngfx::putBE32(fc, 0);
+        apngfx::putBE16(fc, 1); apngfx::putBE16(fc, 10);
+        fc += char(0); fc += char(0);
+        QByteArray fdat;
+        apngfx::putBE32(fdat, 1);
+        fdat += parts.idat;
+        QByteArray apng = apngfx::pngSignature();
+        apng += apngfx::chunk("IHDR", ihdr);
+        apng += apngfx::chunk("acTL", acTL);
+        apng += apngfx::chunk("fcTL", fc);
+        apng += apngfx::chunk("fdAT", fdat);          // 非法:早于 IDAT
+        apng += apngfx::chunk("IDAT", parts.idat);
+        apng += apngfx::chunk("IEND", QByteArray());
+        QVERIFY(!decodeApng(apng).valid());
+    }
+
     void sniffRejectsBogusActl() {
         // 三审中3:裸 acTL 块头不作数——超长声明/坏 CRC/非 IHDR 首块均 false。
         QByteArray bogusLen = apngfx::pngSignature();

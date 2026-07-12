@@ -52,6 +52,7 @@
 
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/ui/IThumbnailStripUiService.h"
+#include "janus/core/ApngDecoder.h"   // F18 片3c:APNG 异步组帧
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
@@ -92,7 +93,9 @@
 #include <QDesktopServices>
 #include <QSet>
 #include <QStyle>
+#include <QFutureWatcher>
 #include <QThread>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QLineEdit>
 #include <QTextEdit>        // 片F3a:抢键守卫覆盖多行文本控件
 #include <QPlainTextEdit>
@@ -2170,6 +2173,9 @@ void MainWindow::onEditRedo() {
 
 void MainWindow::recordEditState(const QImage& state) {
     if (!m_undoStack) return;
+    // F18 片3c:世代失效点——编辑冻结后在途 APNG 不得覆盖编辑结果。
+    ++m_animGeneration;
+    invalidateApngCandidate();
     m_undoStack->pushState(state);
     refreshUndoActions();
 }
@@ -3424,18 +3430,99 @@ bool MainWindow::canvasHasImageForTest() const {
     return m_view && !m_view->currentSourceImage().isNull();
 }
 
+// ---- F18 片3c:APNG 异步解码单槽状态机(设计 §3.1,四审契约定案) ----
+// 语义:opened 时静态首帧已显示(qpng 解默认图),全帧组帧投递 worker;
+// 严格一个 active 任务 + 一个 latest-wins pending;所有世代失效点
+// (opened/loading/closed/error/编辑冻结)自增计数并取消 active+清 pending;
+// 完成回主线程按 世代+(size,mtime) 快照复核后才安装,安装即清撤销历史
+// (动画不参与编辑撤销,与 QMovie 通道一致)。
+
+namespace { std::atomic<int> s_apngDecodeDelayMs{0}; }   // E2E 世代用例注入
+
+void MainWindow::setApngDecodeDelayForTest(int ms) {
+    s_apngDecodeDelayMs.store(ms > 0 ? ms : 0, std::memory_order_relaxed);
+}
+
+void MainWindow::invalidateApngCandidate() {
+    if (m_apngCancel) m_apngCancel->store(true);   // 取消 active(资源尽早让出)
+    m_apngPendingPath.clear();                     // pending 一并作废
+}
+
+void MainWindow::startApngDecode(const QString& path) {
+    if (m_apngWatcher) {                 // active 在飞:latest-wins pending
+        if (m_apngCancel) m_apngCancel->store(true);
+        m_apngPendingPath = path;
+        m_apngPendingGen  = m_animGeneration;
+        return;
+    }
+    launchApngTask(path);
+}
+
+void MainWindow::launchApngTask(const QString& path) {
+    const quint64 gen = m_animGeneration;
+    // 令牌每任务独立、worker 闭包共同持有(关窗后 worker 读令牌不悬挂,
+    // 永不复位复用故旧任务不会错过取消)。
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    m_apngCancel = cancel;
+    // 快照一致性(二审中5):发起时捕获,安装前复核。
+    const QFileInfo fi(path);
+    const qint64    size0  = fi.size();
+    const QDateTime mtime0 = fi.lastModified();
+    const int delayMs = s_apngDecodeDelayMs.load(std::memory_order_relaxed);
+    auto future = QtConcurrent::run(
+        [path, cancel, delayMs]() -> janus::core::ApngResult {
+            if (delayMs > 0) QThread::msleep(ulong(delayMs));
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly)) return {};
+            // 读取前门禁(二审高2):限量读 64MB+1 判超限,不单信 size()
+            // (防查后增长);GUI 线程不构造整文件快照。
+            constexpr qint64 kMaxRead = 64LL * 1024 * 1024 + 1;
+            const QByteArray data = f.read(kMaxRead);
+            if (qint64(data.size()) >= kMaxRead) return {};
+            return janus::core::decodeApng(data, cancel.get());
+        });
+    auto* watcher = new QFutureWatcher<janus::core::ApngResult>(this);
+    m_apngWatcher = watcher;
+    connect(watcher, &QFutureWatcher<janus::core::ApngResult>::finished, this,
+            [this, watcher, gen, path, size0, mtime0] {
+        janus::core::ApngResult result = watcher->result();
+        watcher->deleteLater();
+        if (m_apngWatcher == watcher) { m_apngWatcher = nullptr; m_apngCancel.reset(); }
+        // pending 排水:其请求世代仍为当前才起飞(期间任何失效点都清过
+        // pending);有 pending 即说明本结果已被更新请求取代,直接丢。
+        if (!m_apngPendingPath.isEmpty()) {
+            const QString next = m_apngPendingPath;
+            m_apngPendingPath.clear();
+            if (m_apngPendingGen == m_animGeneration) launchApngTask(next);
+            return;
+        }
+        if (gen != m_animGeneration) return;           // 世代闸
+        if (!result.valid()) return;                   // 失败/超限:维持静显首帧
+        const QFileInfo now(path);                     // 快照复核
+        if (now.size() != size0 || now.lastModified() != mtime0) return;
+        if (!m_view) return;
+        m_view->setFrameSequence(std::move(result));
+        // 与 QMovie 通道同语义:动画不参与编辑撤销,清空使动作置灰。
+        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
+    });
+    watcher->setFuture(future);
+}
+
 void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     using namespace janus::core;
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:到帧停表
         const QString path = payload.value(QStringLiteral("path")).toString();
+        // F18 片3c:世代失效点——换图后旧 APNG 解码结果不得安装。
+        ++m_animGeneration;
+        invalidateApngCandidate();
         // P13d:换图前记录旧图视图状态。缓存命中路径没有 kDocumentLoading,须在
         // 此兜底;未缓存路径由 loading 记录,此处视图已清、捕获无效自动跳过。
         if (m_view) m_view->rememberViewState(m_shownPath);
         // F18 片1:动画探测抽出为可测函数(后缀过滤+格式分派细节见
         // AnimationProbe.cpp;qgif 去 imageCount 全文件扫描)。
-        const bool animated =
-            probeAnimation(path) == AnimProbe::QMovieBacked;
+        const AnimProbe probe = probeAnimation(path);
+        const bool animated = probe == AnimProbe::QMovieBacked;
         if (animated) {
             auto* movie = new QMovie(path);
             if (movie->isValid())
@@ -3459,6 +3546,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                                        : QImage());
             refreshUndoActions();
         }
+        // F18 片3c:APNG 候选——静态首帧已显示(qpng 解默认图,无视觉
+        // 空窗),全帧组帧投递 worker;完成按世代+文件快照复核后安装。
+        // 安装前该图与普通静态图同语义(可编辑;编辑冻结会失效本候选)。
+        if (probe == AnimProbe::ApngBacked) startApngDecode(path);
         if (m_stateView) m_stateView->clear();   // 露出画布
         // 会话恢复：仅当这是启动时记录的"最后文档"时施加一次。setOrientation 必须
         // 在 setZoom 之前——非 Fit 模式下 applyOrientation 会用当前缩放重排，先定朝向
@@ -3511,6 +3602,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             prefetchNeighbors();
     } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
+        // F18 片3c:世代失效点——新加载意图使在途 APNG 候选作废并取消。
+        ++m_animGeneration;
+        invalidateApngCandidate();
         // T8.2:翻页 loading(payload 带 page)走轻量分支——同文件换页,
         // 旧页画面保留(不走 150ms 清屏/加载指示/视图状态记录),仅关闭
         // 危险动作与撤销基态(防跨页污染);opened/error 收口(设计 §2.4)。
@@ -3568,6 +3662,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         else
             applyDeferredLoadingVisuals();
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
+        // F18 片3c:世代失效点——关档后旧 APNG 解码不得复活画布。
+        ++m_animGeneration;
+        invalidateApngCandidate();
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:关文档停表
         if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:会话内重开可还原
         m_shownPath.clear();
@@ -3602,6 +3699,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         statusBar()->showMessage(QStringLiteral("就绪"));
         if (m_stateView) m_stateView->showWelcome();
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
+        // F18 片3c:世代失效点(防御:错误态不安装任何在途动画)。
+        ++m_animGeneration;
+        invalidateApngCandidate();
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:失败停表
         const QString message = payload.value(QStringLiteral("message")).toString();
         const QString errPath = payload.value(QStringLiteral("path")).toString();

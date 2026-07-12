@@ -1,5 +1,7 @@
 #include "AnimationProbe.h"
 
+#include "janus/core/ApngDecoder.h"
+
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
@@ -112,13 +114,20 @@ void setGifProbeBudgetForTest(qint64 bytes) {
 }
 
 AnimProbe probeAnimation(const QString& path) {
-    // 仅对已知可能含多帧的格式做二次探测,避免对 PNG/JPG/RAW 等静态格式
-    // 重复打开文件(fix #10 语义)。apng 现阶段恒判静态(Qt 6.10 qpng 无
-    // APNG 解码,supportsAnimation 恒 false),片3 接自研组帧器后扩展。
-    static const QSet<QString> kAnimExts{
-        QStringLiteral("gif"), QStringLiteral("webp"), QStringLiteral("apng")};
-    if (!kAnimExts.contains(QFileInfo(path).suffix().toLower()))
-        return AnimProbe::None;
+    // 仅对已知可能含多帧的格式做二次探测,避免对 JPG/RAW 等静态格式重复
+    // 打开文件(fix #10 语义)。png/apng 走块边界 acTL 嗅探(设计 §3.3,
+    // 片3c:Qt 无 APNG 解码,QImageReader 判定对其无意义);gif/webp 走
+    // QImageReader 内容嗅探 + 各自容器判定。
+    const QString ext = QFileInfo(path).suffix().toLower();
+    if (ext == QStringLiteral("png") || ext == QStringLiteral("apng")) {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly) && janus::core::isApng(f))
+            return AnimProbe::ApngBacked;
+        return AnimProbe::None;   // 静态 PNG/超嗅探预算(已声明取舍)
+    }
+    static const QSet<QString> kMovieExts{
+        QStringLiteral("gif"), QStringLiteral("webp")};
+    if (!kMovieExts.contains(ext)) return AnimProbe::None;
 
     QImageReader reader(path);   // 格式以内容嗅探为准(错后缀安全)
     if (!reader.canRead() || !reader.supportsAnimation()) return AnimProbe::None;

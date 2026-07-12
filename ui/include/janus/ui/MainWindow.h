@@ -8,8 +8,12 @@
 #include <QMainWindow>
 #include <QString>
 
+#include <atomic>
 #include <functional>
 #include <memory>
+
+template <typename T> class QFutureWatcher;
+namespace janus::core { struct ApngResult; }
 
 class QLabel;
 class QMenu;
@@ -77,6 +81,9 @@ public:
     // R1/T3.1 测试探针:白屏修复(150ms 延迟加载指示)的行为断言点。
     bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
     bool canvasHasImageForTest() const;        // 画布持有帧(旧帧保留断言)
+    // F18 片3c:E2E 世代用例注入——worker 解码前人为延迟,制造「解码中
+    // 关档/切图/编辑冻结」的确定性窗口。传 0 关闭。
+    static void setApngDecodeDelayForTest(int ms);
     QString shownPathForTest() const { return m_shownPath; }   // opened 已接线的强就绪信号
     int     shownPageForTest() const { return m_shownPage; }   // T8.2:已展示页(闸真值)
     bool    pagePendingForTest() const { return m_pagePending; }
@@ -149,6 +156,13 @@ private slots:
 private:
     void recordEditState(const QImage& state);   // 片U1:applyImage 唯一挂接点
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
+    // F18 片3c:APNG 异步解码单槽状态机(设计 §3.1)。世代失效点
+    // (opened/loading/closed/error/编辑冻结)自增计数并调 invalidate
+    // (取消 active+清 pending);startApngDecode 在 active 在飞时置
+    // latest-wins pending,否则起飞;完成回调按世代+文件快照复核后安装。
+    void startApngDecode(const QString& path);
+    void launchApngTask(const QString& path);
+    void invalidateApngCandidate();
     void updatePageUi();                         // T8.2:翻页动作启停+状态栏页段
     // T9.2:目录扫描窗口的多图入口排队(放映/对比/双页/打印)——扫描中
     // 记 pending,scanCompleted/opened(文档有效态)统一执行。
@@ -277,6 +291,12 @@ private:
     QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
     QAction*                                  m_beforeAfterAct = nullptr;  // 片F5 视图 ▸ 前后对比(有编辑历史时启用)
     std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)
+    // F18 片3c:APNG 异步解码状态(令牌每任务独立,worker 闭包共同持有)。
+    quint64                                   m_animGeneration = 0;
+    QFutureWatcher<janus::core::ApngResult>*  m_apngWatcher    = nullptr;
+    std::shared_ptr<std::atomic<bool>>        m_apngCancel;
+    QString                                   m_apngPendingPath;   // latest-wins
+    quint64                                   m_apngPendingGen = 0;
     QMenu*                                    m_quickSaveMenu = nullptr;   // P10 快速另存为子菜单
     QMenu*                                    m_quickSaveDirMenu = nullptr;   // 命令面板排除的「输出目录」子菜单
     QAction*                                  m_paletteAct    = nullptr;   // 命令面板自身（排除自列）

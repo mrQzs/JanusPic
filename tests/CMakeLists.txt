@@ -422,6 +422,13 @@ target_link_libraries(tMainWindowAnimation PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowAnimation COMMAND tMainWindowAnimation)
 
+# F18 片3c:MainWindow APNG 异步接通 E2E(.apng/.png 嗅探安装播放器、
+# 静态 PNG 不受影响、三条世代失效用例:解码中关档/开新图/编辑冻结)。
+add_executable(tMainWindowApng MainWindowApngTest.cpp)
+target_link_libraries(tMainWindowApng PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowApng COMMAND tMainWindowApng)
+
 # 片F2a/F2b 文件整理三件套:重命名/复制到/移动到(真实 MainWindow + 临时目录,
 # 模态框 QTimer 驱动,先例 QuickSaveE2E)。
 add_executable(tMainWindowFileOps MainWindowFileOpsTest.cpp)
@@ -1341,7 +1348,8 @@ add_executable(tAnimationProbe
     ${CMAKE_SOURCE_DIR}/ui/src/AnimationProbe.h
 )
 target_include_directories(tAnimationProbe PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tAnimationProbe PRIVATE Qt6::Gui Qt6::Test)
+target_link_libraries(tAnimationProbe PRIVATE
+    janus::janus-core Qt6::Gui Qt6::Test)   # isApng(片3c acTL 嗅探)
 add_test(NAME AnimationProbe COMMAND tAnimationProbe)
 
 # F18 片2:APNG 块级组帧解码(两种默认图结构状态机、dispose/blend 矩阵
@@ -1608,7 +1616,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation AnimationProbe ApngDecoder FrameSequencePlayer MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewApng ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation MainWindowApng AnimationProbe ApngDecoder FrameSequencePlayer MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewApng ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

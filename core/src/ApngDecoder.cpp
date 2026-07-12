@@ -280,6 +280,10 @@ ApngResult decodeApng(const QByteArray& data, const std::atomic<bool>* cancel) {
             // 结构B:IDAT 前无 fcTL,默认图不属动画,数据丢弃。
         } else if (c.type == "fdAT") {
             if (declaredFrames < 0) return invalid;           // fdAT 先于 acTL
+            // 五审中1:fdAT 必须晚于默认图 IDAT run(规范排序)——否则
+            // 「fcTL+fdAT 先行、IDAT 殿后」的畸形文件会把 fdAT 错当首帧、
+            // 把真默认图丢弃,与标准解码器行为不一致。
+            if (!sawIdat || idatPhase != IdatPhase::After) return invalid;
             if (c.len < 4 || !crcOk(data, c)) return invalid;
             if (!open || frames.last().fromIdat) return invalid;
             seqs += be32(p);

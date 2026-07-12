@@ -7,6 +7,7 @@
 #include "AnimationProbe.h"
 
 #include "AnimFixtures.h"
+#include "ApngFixtures.h"
 
 #include <QDir>
 #include <QImage>
@@ -56,8 +57,9 @@ private slots:
         QCOMPARE(probeAnimation(path), AnimProbe::QMovieBacked);
     }
 
-    void pngIsSkippedByExtension() {
-        // 静态格式后缀不做二次探测(fix #10:不重复打开 PNG/JPG/RAW)。
+    void staticPngIsStatic() {
+        // 片3c:png 走块边界 acTL 嗅探——静态 PNG 无 acTL,判静态
+        // (嗅探只 seek 块头,代价可忽略,见设计 §3.3)。
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QImage img(2, 2, QImage::Format_ARGB32);
         img.fill(Qt::blue);
@@ -68,8 +70,6 @@ private slots:
     }
 
     void apngExtensionWithStaticPngIsStatic() {
-        // Qt 无 APNG 解码(qpng 只解首帧,supportsAnimation 恒 false):
-        // .apng 现阶段判静态。片3 接入自研组帧器后此语义再扩展。
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QImage img(2, 2, QImage::Format_ARGB32);
         img.fill(Qt::green);
@@ -77,6 +77,25 @@ private slots:
             QStringLiteral("a.apng"));
         QVERIFY(img.save(path, "PNG"));
         QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void apngDetectedUnderBothExtensions() {
+        // 片3c:真 APNG(含 acTL)在 .apng 与 .png 后缀下都判组帧器通道。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QByteArray apng = apngfx::buildApng(
+            {1, 1},
+            {apngfx::FrameSpec{apngfx::solid(1, 1, Qt::white)},
+             apngfx::FrameSpec{apngfx::solid(1, 1, Qt::black)}},
+            /*defaultImageInAnimation=*/true);
+        QVERIFY(!apng.isEmpty());
+        const QString asApng = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("a.apng"),
+            apng.constData(), size_t(apng.size()));
+        const QString asPng = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("a.png"),
+            apng.constData(), size_t(apng.size()));
+        QCOMPARE(probeAnimation(asApng), AnimProbe::ApngBacked);
+        QCOMPARE(probeAnimation(asPng), AnimProbe::ApngBacked);
     }
 
     void pngContentNamedGifIsStatic() {
