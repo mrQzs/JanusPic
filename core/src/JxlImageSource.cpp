@@ -314,7 +314,10 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
             }
             continue;
         }
-        // SetBuffer:按 route 分配输出缓冲(设计 §3.3)。
+        // SetBuffer:按 route 分配输出缓冲(设计 §3.3)。align=4 与
+        // QImage 扫描线 4 字节对齐同约;libjxl 的 ImageOutBufferSize
+        // **末行不补齐**(need = stride*(h-1)+行净字节),QImage 恒补齐
+        // ——需求量与整 stride 缓冲以区间校验,不做相等断言。
         const JxlPixelFormat fmt{plan.numChannels,
                                  plan.sixteenBit ? JXL_TYPE_UINT16
                                                  : JXL_TYPE_UINT8,
@@ -323,19 +326,27 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
         if (JxlDecoderImageOutBufferSize(dec.get(), &fmt, &need) !=
             JXL_DEC_SUCCESS)
             return {};
+        const size_t rowBytes = size_t(info.xsize) * plan.numChannels *
+                                (plan.sixteenBit ? 2 : 1);
+        const size_t stride = (rowBytes + 3) & ~size_t(3);
+        const size_t full = stride * info.ysize;
+        if (need > full || need < full - stride + rowBytes) return {};
         if (plan.route == JxlOutputRoute::DirectQImage) {
             // 直接按最终格式建图直写:预乘格式与直α 字节布局相同,
             // libjxl 写入的即预乘语义,convertToFormat 反而会做换算。
             img = QImage(int(info.xsize), int(info.ysize), plan.format);
-            if (img.isNull() || size_t(img.sizeInBytes()) != need) return {};
+            if (img.isNull() || size_t(img.bytesPerLine()) != stride ||
+                size_t(img.sizeInBytes()) < need)
+                return {};
             if (JxlDecoderSetImageOutBuffer(dec.get(), &fmt, img.bits(),
-                                            need) != JXL_DEC_SUCCESS)
+                                            size_t(img.sizeInBytes())) !=
+                JXL_DEC_SUCCESS)
                 return {};
         } else {
-            inter.resize(need);
-            interStride = need / info.ysize;
+            inter.resize(full);
+            interStride = stride;
             if (JxlDecoderSetImageOutBuffer(dec.get(), &fmt, inter.data(),
-                                            need) != JXL_DEC_SUCCESS)
+                                            full) != JXL_DEC_SUCCESS)
                 return {};
         }
     }
