@@ -301,6 +301,14 @@ if(JANUS_HAS_LIBARCHIVE)
         janus::janus-core janus::janus-base janus::janus-plugin-sdk
         janus::libarchive Qt6::Core Qt6::Test)
     add_test(NAME ArchiveNavigator COMMAND tArchiveNavigator)
+
+    # F21 片3:MainWindow 压缩包直读端到端(真实窗口 + 后台抽取池;.cbz 内嵌真
+    # PNG 现生成)。链 janus-ui;libarchive 供 write API 造 fixture。
+    add_executable(tArchiveMainWindowE2E ArchiveMainWindowE2ETest.cpp)
+    target_link_libraries(tArchiveMainWindowE2E PRIVATE
+        janus::janus-ui janus::janus-core janus::janus-base
+        janus::libarchive Qt6::Widgets Qt6::Test)
+    add_test(NAME ArchiveMainWindowE2E COMMAND tArchiveMainWindowE2E)
 endif()
 
 if(JANUS_HAS_LIBEXIF)
@@ -1677,6 +1685,12 @@ if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveNavigator)
     # 另注入 LibArchive/bin 稳妥。
     set_tests_properties(ArchiveNavigator PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
+endif()
+
+if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveMainWindowE2E)
+    # offscreen(先例 MainWindow 系列)+ Qt bin + libarchive bin。
+    set_tests_properties(ArchiveMainWindowE2E PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 endif()
 
 if(JANUS_HAS_LIBEXIF)

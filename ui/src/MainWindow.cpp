@@ -2037,8 +2037,17 @@ void MainWindow::openPath(const QString& path) {
     // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
     // T9.2 复核修正(中1):换目标即作废旧目录的 pending 多图意图。
     m_pendingScanActions.clear();
-    if (auto* nav = m_ctx->navigator(); nav && !nav->setCurrent(path))
-        clearThumbnails();
+    auto* nav = m_ctx->navigator();
+    const bool accepted = nav && nav->setCurrent(path);
+    // F21 压缩包直读:seed 为 .zip/.cbz/.rar/... 时 setCurrent 进 archive 模式(异步
+    // 抽取)。**勿 eager doc->open**(压缩包非可解码图片,否则误弹「打不开」);首图/
+    // 错误由 onDirectoryScanCompleted 接管(与目录 seed 同机制)。
+    if (nav && nav->isArchiveContext()) {
+        statusBar()->showMessage(
+            QStringLiteral("正在打开压缩包: %1").arg(QFileInfo(path).fileName()), 2000);
+        return;
+    }
+    if (nav && !accepted) clearThumbnails();
     auto* doc = m_ctx->document();
     if (doc && !doc->open(path)) {
         clearThumbnails();
@@ -2099,8 +2108,13 @@ void MainWindow::onActionOpen() {
         for (const QString& e : reg->supportedExtensions())
             pats << (QStringLiteral("*.") + e);
     pats.removeDuplicates();
-    const QString filter = QStringLiteral("图片 (%1);;所有文件 (*)").arg(pats.join(' '));
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("打开图片"), {}, filter);
+    // F21:压缩包扩展名独立成过滤组(不混入 supportedExtensions——否则文件夹扫描
+    // 会把压缩包当图片、registry.open 必失败)。清单与 ArchiveExtractor::archiveExtensions
+    // 一致(core 私有,此处 UI 就近硬列;v1 取舍)。
+    const QString filter =
+        QStringLiteral("图片 (%1);;压缩包 (*.zip *.cbz *.rar *.cbr *.7z *.cb7);;所有文件 (*)")
+            .arg(pats.join(' '));
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("打开图片或压缩包"), {}, filter);
     if (!path.isEmpty()) openPath(path);
 }
 
@@ -3590,14 +3604,20 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_recent) { m_recent->add(path); rebuildRecentMenu(); }
         m_zoom = m_view->zoom();
         m_currentMeta = readImageMetadata(path);   // 打开时解析一次，状态栏/属性对话框复用
+        // F21:archive 模式下当前图是**临时抽取副本**——删除/改名/移动/覆盖式保存
+        // 作用于副本语义错误(设计 §6.4),禁用;复制到文件夹(导出包外)/另存为
+        // (新文件)/复制文件/设壁纸仍允许。以 currentPath 是否 archive 派生判定
+        // (isArchiveContext 反映当前 nav 态,与正在看的文档同步)。
+        const bool inArchive =
+            m_ctx && m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
         if (m_propertiesAct)  m_propertiesAct->setEnabled(true);
         if (m_safeSaveAct)    m_safeSaveAct->setEnabled(true);
-        if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(true);
+        if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(!inArchive);
         if (m_printAct)       m_printAct->setEnabled(true);
-        if (m_deleteAct)      m_deleteAct->setEnabled(true);
-        if (m_renameAct)      m_renameAct->setEnabled(true);
+        if (m_deleteAct)      m_deleteAct->setEnabled(!inArchive);
+        if (m_renameAct)      m_renameAct->setEnabled(!inArchive);
         if (m_copyToAct)      m_copyToAct->setEnabled(true);
-        if (m_moveToAct)      m_moveToAct->setEnabled(true);
+        if (m_moveToAct)      m_moveToAct->setEnabled(!inArchive);
         if (m_copyImageAct)   m_copyImageAct->setEnabled(true);   // 片F3
         if (m_copyFileAct)    m_copyFileAct->setEnabled(true);
         if (m_wallpaperMenu)  m_wallpaperMenu->setEnabled(true);  // 片F4
@@ -3605,7 +3625,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         updateHud();
         syncThumbnails();
         watchCurrentDir();   // 任何方式打开文档（菜单/DnD/插件/最近文件）都重新对齐目录监控
-        setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
+        if (inArchive)
+            setWindowTitle(QStringLiteral("%1 — %2 — JanusPic")
+                               .arg(m_ctx->navigator()->archiveDisplayName(),
+                                    QFileInfo(path).fileName()));
+        else
+            setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
         // 预读相邻帧，使后续 ←/→ 翻页瞬间显示。T9.2:扫描窗口 entries()
         // 只含 seed,预读无意义——跳过,scanCompleted 事件补做(一审高2
         // 「首轮错过」)。
@@ -3820,7 +3845,31 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
 
     const bool seedWasDirectory =
         payload.value(QStringLiteral("seedWasDirectory")).toBool();
-    if (seedWasDirectory) {
+    // F21:压缩包抽取完成——开首图或报错(加密/损坏/无图/磁盘满)。archiveStatus
+    // 整数值镜像 janus::core::ArchiveOpenStatus(core/src/ArchiveExtractor.h;v1 就近
+    // 硬映射,枚举顺序稳定)。
+    if (nav->isArchiveContext()) {
+        const int st = payload.value(QStringLiteral("archiveStatus")).toInt();
+        const QString name = payload.value(QStringLiteral("archiveDisplayName")).toString();
+        if (nav->count() > 0 && st == 0 /*Ok*/) {
+            openCurrent();   // 开首图(异步,opened 事件收口)
+        } else {
+            if (doc && doc->isOpen()) doc->close();
+            clearThumbnails();
+            QString why;
+            switch (st) {
+                case 3:  why = QStringLiteral("已加密,暂不支持"); break;   // Encrypted
+                case 4:  why = QStringLiteral("已损坏"); break;            // Corrupt
+                case 6:  why = QStringLiteral("内无可显示的图片"); break;  // NoImages
+                case 8:  why = QStringLiteral("磁盘空间不足"); break;      // DiskFull
+                default: why = QStringLiteral("无法打开"); break;
+            }
+            statusBar()->showMessage(
+                QStringLiteral("压缩包%1: %2").arg(why, name), 5000);
+            if (m_stateView) m_stateView->showEmptyFolder(name);
+            return;
+        }
+    } else if (seedWasDirectory) {
         if (!nav->currentPath().isEmpty()) {
             openCurrent();   // 目录 seed:扫描完成后打开首图(替换旧文档)
         } else {
