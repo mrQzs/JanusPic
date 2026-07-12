@@ -74,6 +74,14 @@ if(JANUS_HAS_LIBJXL)
     )
 endif()
 
+# F21(规划P44)片1:压缩包直读纯核心抽取器(libarchive 封装)。
+if(JANUS_HAS_LIBARCHIVE)
+    list(APPEND _sources
+        src/ArchiveExtractor.cpp
+        src/ArchiveExtractor.h
+    )
+endif()
+
 janus_add_module(janus-core
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}

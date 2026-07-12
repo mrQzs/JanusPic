@@ -278,6 +278,15 @@ if(JANUS_HAS_LIBARCHIVE)
     add_executable(tArchiveSmoke ArchiveSmokeTest.cpp)
     target_link_libraries(tArchiveSmoke PRIVATE janus::libarchive Qt6::Test)
     add_test(NAME ArchiveSmoke COMMAND tArchiveSmoke)
+
+    # F21 片1:ArchiveExtractor 纯核心(私有类直接编入,先例 tHeifImageSource)。
+    add_executable(tArchiveExtractor ArchiveExtractorTest.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/ArchiveExtractor.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/ArchiveExtractor.h)
+    target_include_directories(tArchiveExtractor PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+    target_link_libraries(tArchiveExtractor PRIVATE
+        janus::libarchive Qt6::Core Qt6::Test)
+    add_test(NAME ArchiveExtractor COMMAND tArchiveExtractor)
 endif()
 
 if(JANUS_HAS_LIBEXIF)
@@ -1641,6 +1650,11 @@ if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveSmoke)
     # F21 片0:tArchiveSmoke 直链 libarchive、不经 janus-core,故 PATH 注入
     # Qt bin + LibArchive/bin(archive.dll 及其依赖闭包)。
     set_tests_properties(ArchiveSmoke PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
+endif()
+
+if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveExtractor)
+    set_tests_properties(ArchiveExtractor PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
 endif()
 
