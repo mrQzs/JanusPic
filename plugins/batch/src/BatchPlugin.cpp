@@ -84,6 +84,12 @@ private:
             const QStringList entries = m_ctx->navigator()->entries();
             if (!entries.isEmpty()) m_dialog->addFiles(entries);
         }
+        // F21:archive 上下文 → 持会话 lease(临时路径清单不悬空),对话框关闭即释放。
+        m_archiveLease.reset();
+        if (auto* nav = m_ctx->navigator(); nav && nav->isArchiveContext())
+            m_archiveLease = nav->archiveSessionHandle();
+        QObject::connect(m_dialog.data(), &QObject::destroyed,
+                         [this]() { m_archiveLease.reset(); });
         // 片2:可见期品红编辑态(batch 不持 m_edit,现查服务)。
         if (auto* edit = m_ctx->services()
                              ? m_ctx->services()->get<janus::ui::IImageEditUiService>()
@@ -94,6 +100,9 @@ private:
 
     janus::core::ICoreContext* m_ctx = nullptr;
     QPointer<BatchDialog>      m_dialog;
+    // F21(工作流复审中):从压缩包上下文启动时持会话 lease,令临时目录存活至对话框
+    // 关闭——否则主 navigator 切走后 batch 懒消费读已删临时文件。
+    std::shared_ptr<void>      m_archiveLease;
 };
 
 }  // namespace

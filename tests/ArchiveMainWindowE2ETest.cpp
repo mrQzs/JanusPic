@@ -228,6 +228,9 @@ void ArchiveMainWindowE2ETest::thumbnailClickWithinArchiveStaysInArchive() {
     QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 5000);
     QCOMPARE(QFileInfo(doc->currentPath()).fileName().mid(6), u"005.png"_s);   // 定位到第 5 页
     QCOMPARE(nav->count(), 6);                        // 条目未变(未把临时目录当普通目录重扫)
+    // 工作流复审中:缩略图跳页后,会话恢复/最近文件仍记**压缩包路径**而非临时页
+    //(m_lastOpenPath 不被包内跳页污染)。
+    QCOMPARE(cfg.values.value(u"session/lastDocument"_s).toString(), cbz);
 }
 
 QTEST_MAIN(ArchiveMainWindowE2ETest)

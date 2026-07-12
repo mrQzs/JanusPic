@@ -3,6 +3,7 @@
 
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
@@ -153,6 +154,9 @@ private:
     void onToggle() {
         auto* doc = m_ctx ? m_ctx->document() : nullptr;
         if (!doc || !doc->isOpen() || !m_service) return;
+        // F21(工作流复审中):archive 模式当前是临时抽取页,收藏其临时路径会写进
+        // 持久 favorites.db 成跨会话死收藏;压缩包内页暂不支持收藏。
+        if (auto* nav = m_ctx->navigator(); nav && nav->isArchiveContext()) return;
         const QString path = doc->currentPath();
         if (path.isEmpty()) return;
 

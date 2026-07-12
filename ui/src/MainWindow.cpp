@@ -2031,7 +2031,6 @@ void MainWindow::openImage(const QString& path) { openPath(path); }
 
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty() || !m_ctx) return;
-    m_lastOpenPath = path;   // 供错误态「重试」复用
 
     // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
     // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
@@ -2044,19 +2043,23 @@ void MainWindow::openPath(const QString& path) {
     // 错误由 onDirectoryScanCompleted 接管(与目录 seed 同机制)。
     if (nav && nav->isArchiveContext()) {
         if (nav->isScanning()) {
-            // 新开压缩包:关旧文档 + 清缩略图(否则抽取窗口内旧图仍开着,其删除/
-            // 改名/移动作用于上一张**真实文件**,片3复审高1);首图/错误由
-            // onDirectoryScanCompleted 接管。
+            // 新开压缩包:m_lastOpenPath 记**压缩包路径**(最近文件/会话恢复/重试用);
+            // 关旧文档 + 清缩略图(否则抽取窗口内旧图仍开着,其删除/改名/移动作用于
+            // 上一张**真实文件**,片3复审高1);首图/错误由 onDirectoryScanCompleted 接管。
+            m_lastOpenPath = path;
             if (auto* d = m_ctx->document(); d && d->isOpen()) d->close();
             clearThumbnails();
             statusBar()->showMessage(
                 QStringLiteral("正在打开压缩包: %1").arg(QFileInfo(path).fileName()), 2000);
         } else {
             // 已加载压缩包内跳页(缩略图点击等,setCurrent 已把游标定到该页)→ 开之。
+            // **不改 m_lastOpenPath**:path 是临时页路径,改了会污染最近文件/会话恢复
+            //(工作流复审:缩略图跳页后重启压缩包恢复失效、最近文件留死条目)。
             openCurrent();
         }
         return;
     }
+    m_lastOpenPath = path;   // 普通打开:记路径(错误态「重试」复用)
     if (nav && !accepted) clearThumbnails();
     auto* doc = m_ctx->document();
     if (doc && !doc->open(path)) {
@@ -2092,6 +2095,10 @@ void MainWindow::watchCurrentDir() {
 void MainWindow::onDirectoryChanged() {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     if (!nav) return;
+    // F21(工作流复审低):archive 模式内容不变、不靠文件监控;抽取期旧普通目录的
+    // 残留监控若被外部改动触发,refresh 早退→count()==0→误报「文件已删除,目录已空」。
+    // archive 上下文一律忽略目录变更。
+    if (nav->isArchiveContext()) return;
     const bool stillThere = nav->refresh();
     syncThumbnails();
     if (m_ctx && m_ctx->eventBus())
@@ -3905,15 +3912,16 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
             clearThumbnails();
             QString why;
             switch (st) {
-                case 3:  why = QStringLiteral("已加密,暂不支持"); break;   // Encrypted
-                case 4:  why = QStringLiteral("已损坏"); break;            // Corrupt
-                case 6:  why = QStringLiteral("内无可显示的图片"); break;  // NoImages
-                case 8:  why = QStringLiteral("磁盘空间不足"); break;      // DiskFull
-                default: why = QStringLiteral("无法打开"); break;
+                case 3:  why = QStringLiteral("压缩包已加密,暂不支持"); break;   // Encrypted
+                case 4:  why = QStringLiteral("压缩包已损坏或不完整"); break;     // Corrupt
+                case 6:  why = QStringLiteral("压缩包内没有可显示的图片"); break; // NoImages
+                case 8:  why = QStringLiteral("磁盘空间不足,无法解压"); break;    // DiskFull
+                default: why = QStringLiteral("无法打开压缩包"); break;
             }
-            statusBar()->showMessage(
-                QStringLiteral("压缩包%1: %2").arg(why, name), 5000);
-            if (m_stateView) m_stateView->showEmptyFolder(name);
+            // 片3复审/工作流高:用**常驻错误页**(showError)而非误导的「空文件夹」页
+            //(带格式chips+打开文件夹按钮),否则 5s 状态栏消失后用户看不到真因。
+            statusBar()->showMessage(QStringLiteral("%1: %2").arg(why, name), 8000);
+            if (m_stateView) m_stateView->showError(name, why);
             return;
         }
     } else if (seedWasDirectory) {

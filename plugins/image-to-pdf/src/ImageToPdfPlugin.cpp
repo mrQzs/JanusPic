@@ -83,10 +83,18 @@ private:
             entries, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->show();
+        // F21(工作流复审中):archive 上下文 → 持会话 lease(临时路径清单不悬空,
+        // 主 navigator 切走后仍可读),对话框关闭即释放。
+        m_archiveLease.reset();
+        if (auto* nav = m_ctx->navigator(); nav && nav->isArchiveContext())
+            m_archiveLease = nav->archiveSessionHandle();
+        QObject::connect(m_dialog.data(), &QObject::destroyed,
+                         [this]() { m_archiveLease.reset(); });
     }
 
     janus::core::ICoreContext* m_ctx = nullptr;
     QPointer<janus::imagetopdf::ImageToPdfDialog> m_dialog;
+    std::shared_ptr<void> m_archiveLease;   // F21 会话 lease(见 onExport)
 };
 
 }  // namespace
