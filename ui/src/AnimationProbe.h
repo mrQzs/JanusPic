@@ -11,4 +11,8 @@ enum class AnimProbe { None, QMovieBacked };
 
 AnimProbe probeAnimation(const QString& path);
 
+// 测试注入:GIF 结构行走的字节预算(超预算按静态取舍,设计 §3.2)。
+// 传 <=0 恢复默认 32MB。先例 WicImageSource::setMaxPixelsForTest。
+void setGifProbeBudgetForTest(qint64 bytes);
+
 }  // namespace janus::ui

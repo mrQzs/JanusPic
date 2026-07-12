@@ -1,7 +1,8 @@
 // F18 片1:动画探测单元测试——probeAnimation 决定打开文件走 QMovie 动画
 // 通道还是静态通道。核心回归点:qgif 的 imageCount() 全文件扫描已替换为
-// 「读首帧 + canRead 探第二帧」(大 GIF 打开不再全扫,技术审核 2026-07-09
-// 「大 GIF 卡 UI」项);单帧 GIF 必须保持静态判定(可编辑行为不变)。
+// 「结构化图像描述符计数」——零像素解码,第二个**完整可读**描述符即早退,
+// 行走受 32MB 字节预算约束(技术审核 2026-07-09「大 GIF 卡 UI」项;设计
+// §3.2 与二审高5/中1);单帧 GIF 必须保持静态判定(可编辑行为不变)。
 
 #include "AnimationProbe.h"
 
@@ -127,6 +128,34 @@ private slots:
             animfx::kAnimGif, 30);
         QVERIFY(!path.isEmpty());
         QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void bareSecondDescriptorIsStatic() {
+        // 二审中1:合法单帧去 trailer 后追加裸 0x2C——第二描述符残缺,
+        // 必须完整验证后才计数,不得判为动画(否则损坏单帧 GIF 进 QMovie
+        // 通道并清撤销基态)。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QByteArray gif(reinterpret_cast<const char*>(animfx::kSingleGif),
+                       int(sizeof(animfx::kSingleGif)));
+        gif.chop(1);                                    // 去 0x3B trailer
+        gif += '\x2C';                                  // 裸描述符标记
+        const QString path = animfx::writeBytes(
+            QDir(tmp.path()), QStringLiteral("bare2c.gif"),
+            gif.constData(), size_t(gif.size()));
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+    }
+
+    void probeBudgetExceededFallsToStatic() {
+        // 二审高5:行走字节预算——注入极小预算,多帧 GIF 在数满 2 个描述符
+        // 前超限 → 按静态取舍(不卡 GUI 线程);恢复默认后仍判动画。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString path = animfx::writeAnimGif(QDir(tmp.path()));
+        QVERIFY(!path.isEmpty());
+        janus::ui::setGifProbeBudgetForTest(24);        // 不足首帧行走
+        QCOMPARE(probeAnimation(path), AnimProbe::None);
+        janus::ui::setGifProbeBudgetForTest(0);         // 恢复默认 32MB
+        QCOMPARE(probeAnimation(path), AnimProbe::QMovieBacked);
     }
 };
 
