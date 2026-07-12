@@ -257,6 +257,20 @@ if(JANUS_HAS_LIBHEIF)
     add_test(NAME HeifImageSource COMMAND tHeifImageSource)
 endif()
 
+if(JANUS_HAS_LIBJXL)
+    # F20 JPEG XL 解码:私有源直接实例化(先例 tHeifImageSource)+
+    # registry 端到端;五库静态链接,无第三方 DLL PATH 注入。
+    add_executable(tJxlImageSource JxlImageSourceTest.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/JxlImageSource.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/JxlImageSource.h)
+    target_include_directories(tJxlImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+    target_compile_definitions(tJxlImageSource PRIVATE
+        JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/jxl")
+    target_link_libraries(tJxlImageSource PRIVATE
+        janus::janus-core janus::janus-base janus::libjxl Qt6::Test)
+    add_test(NAME JxlImageSource COMMAND tJxlImageSource)
+endif()
+
 if(JANUS_HAS_LIBEXIF)
     add_executable(tImageMetadata ImageMetadataTest.cpp)
     target_link_libraries(tImageMetadata PRIVATE
@@ -1606,6 +1620,12 @@ endif()
 if(JANUS_HAS_LIBHEIF AND TEST HeifImageSource)
     set_tests_properties(HeifImageSource PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/libheif/bin")
+endif()
+
+if(JANUS_HAS_LIBJXL AND TEST JxlImageSource)
+    # 静态编入,无 libjxl bin 段(区别于 libheif 的运行时 DLL PATH)。
+    set_tests_properties(JxlImageSource PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 
 if(JANUS_HAS_LIBEXIF)

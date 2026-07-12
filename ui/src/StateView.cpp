@@ -234,7 +234,7 @@ QWidget* StateView::buildEmptyFolderPage() {
                      QStringLiteral("WebP"), QStringLiteral("GIF"),
                      QStringLiteral("BMP"), QStringLiteral("TIFF"),
                      QStringLiteral("HEIC"), QStringLiteral("AVIF"),
-                     QStringLiteral("RAW")};
+                     QStringLiteral("JXL"), QStringLiteral("RAW")};
     for (const QString& ext : exts) {
         auto* chip = new QLabel(ext, chipsHost);
         chip->setObjectName(QStringLiteral("stateFormatChip"));

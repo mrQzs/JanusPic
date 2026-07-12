@@ -126,6 +126,23 @@ private slots:
                      "avif 上报却无 HEIF 源:假可用防线(T6 §2.6)被破");
     }
 
+    // F20 §5.1:JXL 能力硬门——JXL 的静默失效面在配置期(3rdparty 缺失
+    // → 源不编入 → tJxlImageSource 不存在 → ctest -R 零匹配仍返回 0)。
+    // 本用例挂在无条件构建的测试里,JANUS_REQUIRE_JXL=1 时硬断言聚合面
+    // 含 jxl,静默禁用的构建在此必红;日常跑 QSKIP 优雅降级。验收命令:
+    // cmake -E env JANUS_REQUIRE_JXL=1 ctest -C Release
+    //   -R "WicRegistryE2E|JxlImageSource" --no-tests=error
+    void jxlCapabilityHardGate() {
+        if (qEnvironmentVariable("JANUS_REQUIRE_JXL") != QStringLiteral("1"))
+            QSKIP("设 JANUS_REQUIRE_JXL=1 启用 JXL 能力硬门(交付验收用)");
+        const QStringList exts = m_ctx->imageSources()->supportedExtensions();
+        QVERIFY2(exts.contains(QStringLiteral("jxl")),
+                 "JANUS_REQUIRE_JXL=1 但聚合扩展名无 jxl——libjxl 在配置期"
+                 "被静默禁用(3rdparty 缺失/找错路径),核对构建说明文档");
+        QVERIFY(m_ctx->imageSources()->sourceNames().contains(
+            QStringLiteral("JxlImageSource")));
+    }
+
     void opensJxrThroughRegistry() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

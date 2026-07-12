@@ -12,6 +12,9 @@
 #if JANUS_HAS_LIBHEIF
 #include "HeifImageSource.h"
 #endif
+#if JANUS_HAS_LIBJXL
+#include "JxlImageSource.h"
+#endif
 #include "QtImageSource.h"
 #include "SvgImageSource.h"
 #include "WicImageSource.h"
@@ -87,6 +90,11 @@ void CoreContext::registerBuiltinImageSources() {
     // 片H1:HEIC/HEIF(iPhone 默认格式)。扩展名与 ftyp 魔数分流,与其他
     // 源无交集;>8bit 直通 RGBA64(A1 管线)。
     m_impl->imageSources.registerSource(std::make_shared<HeifImageSource>());
+#endif
+#if JANUS_HAS_LIBJXL
+    // F20(规划P36):JPEG XL——libjxl 静态编入,编译期能力认领(编入
+    // ⇔ 全 JXL 可解);jxl 扩展名/魔数与一切现有源零交集。
+    m_impl->imageSources.registerSource(std::make_shared<JxlImageSource>());
 #endif
     // R1/T6.3:WIC 兜底(priority −10 恒垫底)——T4.2 门禁禁用 OpenCV
     // 兜底后的根治:系统组件零第三方 DLL、双配置可用、GetSize 读头后

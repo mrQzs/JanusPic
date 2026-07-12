@@ -67,6 +67,13 @@ if(JANUS_HAS_LIBHEIF)
     )
 endif()
 
+if(JANUS_HAS_LIBJXL)
+    list(APPEND _sources
+        src/JxlImageSource.cpp
+        src/JxlImageSource.h
+    )
+endif()
+
 janus_add_module(janus-core
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
@@ -136,6 +143,13 @@ if(JANUS_HAS_LIBHEIF)
         COMMENT "Copying libheif runtime DLLs next to janus-core"
         VERBATIM
     )
+endif()
+
+# F20(规划P36):libjxl 五库静态编入——无运行时 DLL,无拷贝段;能力
+# 与 janus-core.dll 同生死,不存在半配置状态(设计 §2.3/§6)。
+if(JANUS_HAS_LIBJXL)
+    target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBJXL=1)
+    target_link_libraries(janus-core PRIVATE janus::libjxl)
 endif()
 
 if(JANUS_HAS_LIBEXIF)

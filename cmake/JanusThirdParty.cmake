@@ -178,6 +178,46 @@ else()
     set(JANUS_HAS_LIBHEIF OFF)
 endif()
 
+# ----- libjxl (JPEG XL 解码;五库静态编入 janus-core,零运行时 DLL) -----
+# F20(规划P36):libjxl v0.12.0 BUILD_SHARED_LIBS=OFF 静态产物,布局
+# 3rdparty/libjxl/{include,lib}(审计 docs/2026-07-12-libjxl-构建说明.md)。
+# required 集 = 最小完整解码冒烟的真实链接闭包(设计 §2.3,实测五库);
+# jxl_cms/brotlienc 实证 optional,不进判据——防「解码完好却因无用库
+# 缺席被静默禁用」。缺任一 required 即整体优雅降级(libheif 段先例);
+# 静默禁用由无条件测试硬门 JANUS_REQUIRE_JXL=1 兜底(设计 §5.1)。
+# 静态库无 IMPORTED_LOCATION dll、无 POST_BUILD 拷贝;消费侧须
+# JXL_STATIC_DEFINE/JXL_THREADS_STATIC_DEFINE(经 INTERFACE 传播)。
+set(_libjxl_root "${JANUS_3RDPARTY_DIR}/libjxl")
+find_path(JANUS_LIBJXL_INCLUDE_DIR jxl/decode.h
+    HINTS "${_libjxl_root}/include"
+    NO_DEFAULT_PATH)
+set(_jxl_libs_ok ON)
+foreach(_jxl_name IN ITEMS jxl_dec jxl_threads hwy brotlicommon brotlidec)
+    string(TOUPPER "${_jxl_name}" _jxl_var)
+    find_library(JANUS_LIBJXL_${_jxl_var}_LIBRARY
+        NAMES ${_jxl_name}
+        HINTS "${_libjxl_root}/lib"
+        NO_DEFAULT_PATH)
+    if(NOT JANUS_LIBJXL_${_jxl_var}_LIBRARY)
+        set(_jxl_libs_ok OFF)
+    endif()
+endforeach()
+if(JANUS_LIBJXL_INCLUDE_DIR AND _jxl_libs_ok)
+    add_library(janus::libjxl INTERFACE IMPORTED)
+    set_target_properties(janus::libjxl PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBJXL_INCLUDE_DIR}"
+        INTERFACE_COMPILE_DEFINITIONS "JXL_STATIC_DEFINE;JXL_THREADS_STATIC_DEFINE"
+        INTERFACE_LINK_LIBRARIES
+            "${JANUS_LIBJXL_JXL_DEC_LIBRARY};${JANUS_LIBJXL_JXL_THREADS_LIBRARY};${JANUS_LIBJXL_HWY_LIBRARY};${JANUS_LIBJXL_BROTLICOMMON_LIBRARY};${JANUS_LIBJXL_BROTLIDEC_LIBRARY}")
+    message(STATUS "JanusPic: libjxl -> ${JANUS_LIBJXL_JXL_DEC_LIBRARY} (static)")
+    set(JANUS_HAS_LIBJXL ON)
+else()
+    message(STATUS "JanusPic: libjxl static libs (jxl_dec/jxl_threads/hwy/"
+                   "brotlicommon/brotlidec) not found under ${_libjxl_root} "
+                   "— JXL source disabled.")
+    set(JANUS_HAS_LIBJXL OFF)
+endif()
+
 # ----- libexif (headers + exif.lib/exif-12.dll) --------------------------
 set(_libexif_root "${JANUS_3RDPARTY_DIR}/libexif")
 find_path(JANUS_LIBEXIF_INCLUDE_DIR libexif/exif-data.h

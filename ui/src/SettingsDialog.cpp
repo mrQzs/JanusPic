@@ -1427,9 +1427,9 @@ void SettingsDialog::setAssocRegistryRootForTest(const QString& root) {
 }
 
 QWidget* SettingsDialog::buildFileAssocPage() {
-    // P25 文件关联:14 格式磁贴 + 全选/全不选/仅常用 + HKCU 注册 +
-    // 系统默认应用设置引导(Windows 10+ 默认应用受 UserChoice 保护,
-    // 程序侧只能注册能力并引导用户确认)。
+    // P25 文件关联:15 格式磁贴(F20 增 jxl)+ 全选/全不选/仅常用 +
+    // HKCU 注册 + 系统默认应用设置引导(Windows 10+ 默认应用受
+    // UserChoice 保护,程序侧只能注册能力并引导用户确认)。
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("fileAssocPage"));
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
@@ -1438,8 +1438,8 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
         QStringLiteral("gif"),  QStringLiteral("bmp"),  QStringLiteral("webp"),
         QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("heic"),
-        QStringLiteral("avif"), QStringLiteral("svg"),  QStringLiteral("ico"),
-        QStringLiteral("arw"),  QStringLiteral("cr2")};
+        QStringLiteral("avif"), QStringLiteral("jxl"),  QStringLiteral("svg"),
+        QStringLiteral("ico"),  QStringLiteral("arw"),  QStringLiteral("cr2")};
     static const QStringList kCommon{
         QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
         QStringLiteral("gif"), QStringLiteral("webp")};
