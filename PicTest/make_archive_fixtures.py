@@ -30,7 +30,8 @@ PALETTE = [
 
 
 def _font(size):
-    for name in ("arial.ttf", "seguisb.ttf", "msyh.ttc"):
+    # 优先中文字体(微软雅黑 msyh.ttc 中英字形俱全),否则画中文成豆腐块。
+    for name in ("msyh.ttc", "msyhbd.ttc", "simhei.ttf", "arial.ttf", "seguisb.ttf"):
         try:
             return ImageFont.truetype(name, size)
         except Exception:

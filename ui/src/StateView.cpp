@@ -323,7 +323,8 @@ void StateView::applyTheme() {
                    ? m_ctx->services()->get<IThemeService>() : nullptr;
     QColor faint(0x8a, 0x8f, 0x98), hair(0xd8, 0xdb, 0xe0), danger(0xc0, 0x39, 0x2b),
            sunken(0xf1, 0xf2, 0xf4), surface(Qt::white),
-           cyan(0x1c, 0xa2, 0xc3), magenta(0xc0, 0x3a, 0x86);
+           cyan(0x1c, 0xa2, 0xc3), magenta(0xc0, 0x3a, 0x86),
+           text(0x2b, 0x2f, 0x36);
     if (ts) {
         faint   = ts->color(ThemeToken::TextFaint);
         hair    = ts->color(ThemeToken::HairlineStrong);
@@ -332,6 +333,7 @@ void StateView::applyTheme() {
         surface = ts->color(ThemeToken::Surface);
         cyan    = ts->color(ThemeToken::AccentCyan);
         magenta = ts->color(ThemeToken::AccentMagenta);
+        text    = ts->color(ThemeToken::Text);
     }
     if (m_logo) m_logo->setColors(cyan, magenta, surface);
     m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
@@ -344,9 +346,13 @@ void StateView::applyTheme() {
         "#stateErrorTitle{font-size:20px;font-weight:600;color:%4;}"
         "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
         "#stateFormatChip{color:%1;border:1px solid %2;border-radius:9px;padding:2px 10px;font-size:12px;}"
-        "#stateErrBox{font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;color:%1;"
-        "background:%3;border:1px solid %2;border-radius:9px;padding:10px 14px;}")
-        .arg(faint.name(), hair.name(), sunken.name(), danger.name()));
+        // 错误详情(加密/损坏原因)须清晰可读:用主文本色 %5(非极淡 faint),
+        // 字号 15px、宽松内边距,防中文回退字体行高裁切(F21 手测:原 faint 色几乎
+        // 不可见)。
+        "#stateErrBox{font-family:'Microsoft YaHei','Segoe UI',sans-serif;color:%5;"
+        "font-size:15px;font-weight:500;"
+        "background:%3;border:1px solid %2;border-radius:9px;padding:12px 18px;}")
+        .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name()));
 }
 
 void StateView::paintEvent(QPaintEvent*) {

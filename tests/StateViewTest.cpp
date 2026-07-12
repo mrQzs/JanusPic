@@ -20,7 +20,11 @@ public:
     janus::plugin::ThemeAccent accent() const override { return janus::plugin::ThemeAccent::Viewer; }
     void setMode(janus::plugin::ThemeMode) override {}
     void setAccent(janus::plugin::ThemeAccent) override {}
-    QColor color(janus::plugin::ThemeToken) const override { return QColor(0x40, 0x40, 0x40); }
+    // 每 token 返回可区分颜色,供样式测试断言"用对了 token"(如错误框须用可读
+    // 主文本色 Text 而非极淡 TextFaint,F21 手测暴露的可读性回归)。
+    QColor color(janus::plugin::ThemeToken t) const override {
+        return QColor(int(t) * 9 % 200 + 20, 0x50, 0x60);
+    }
 };
 }  // namespace
 
@@ -86,18 +90,28 @@ private slots:
     void hasOpaqueThemedBackground() {
         StateView v(m_ctx);
         QCOMPARE(v.backgroundForTest().alpha(), 255);                 // 不透明
-        QCOMPARE(v.backgroundForTest(), QColor(0x40, 0x40, 0x40));    // 取自主题 token（FakeTheme）
+        // 底色取自主题 Surface token(FakeTheme 现每 token 异色,按实际 token 比对)。
+        QCOMPARE(v.backgroundForTest(),
+                 m_theme->color(janus::plugin::ThemeToken::Surface));
     }
 
-    // 回归：错误框为 mono 字体，其字体栈必须含 CJK 回退，
-    // 否则中文错误信息/中文文件名会渲染成豆腐块（□）。
-    void errorBoxMonoHasCjkFallback() {
+    // 回归:错误框字体栈须含 CJK 回退(否则中文错误信息/文件名渲染成豆腐块),
+    // 且须用**可读主文本色**而非极淡 TextFaint(F21 手测:加密档原因 encrypted.rar
+    // — 压缩包已加密 用 faint 色几乎不可见)。
+    void errorBoxReadableWithCjkFallback() {
+        using janus::plugin::ThemeToken;
         StateView v(m_ctx);
         v.showError(QStringLiteral("照片.psd"), QStringLiteral("解码失败：无法读取"));
         auto* box = v.findChild<QLabel*>(QStringLiteral("stateErrBox"));
-        QVERIFY(box);                                                  // 错误态下错误框存在
-        // mono 栈须含 CJK 回退(片F1 起为系统雅黑,NotoSansSC 不再打包)
-        QVERIFY(v.styleSheet().contains(QStringLiteral("'Microsoft YaHei'")));
+        QVERIFY(box);
+        // 隔离 #stateErrBox 规则块(faint 色被 subtitle 等复用,须只看本块)。
+        const QString ss = v.styleSheet();
+        const int i = ss.indexOf(QStringLiteral("#stateErrBox{"));
+        QVERIFY(i >= 0);
+        const QString block = ss.mid(i, ss.indexOf(QLatin1Char('}'), i) - i);
+        QVERIFY(block.contains(QStringLiteral("'Microsoft YaHei'")));               // CJK 回退
+        QVERIFY(block.contains(m_theme->color(ThemeToken::Text).name()));           // 可读主文本色
+        QVERIFY(!block.contains(m_theme->color(ThemeToken::TextFaint).name()));     // 非极淡色(防回归)
     }
 
     // P24 空文件夹整页态:路径展示 + 格式 chips + 双动作信号。
