@@ -13,6 +13,8 @@ set(_sources
     src/AerialOverlay.h
     src/AnimationProbe.cpp
     src/AnimationProbe.h
+    src/FrameSequencePlayer.cpp
+    src/FrameSequencePlayer.h
     src/EditUndoStack.cpp
     src/EditUndoStack.h
     src/WallpaperSetter.cpp

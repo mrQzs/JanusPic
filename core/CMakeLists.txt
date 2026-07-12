@@ -1,4 +1,5 @@
 set(_public_headers
+    include/janus/core/ApngDecoder.h
     include/janus/core/ICoreContext.h
     include/janus/core/IImageSource.h
     include/janus/core/IDocumentSession.h
@@ -17,6 +18,7 @@ set(_public_headers
 )
 
 set(_sources
+    src/ApngDecoder.cpp
     src/CoreContext.cpp
     src/OklchColor.cpp
     src/ThemeTokens.cpp
