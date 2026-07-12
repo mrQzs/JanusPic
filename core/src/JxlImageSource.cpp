@@ -10,6 +10,7 @@
 
 #include <cstring>
 #include <memory>
+#include <new>
 #include <vector>
 
 namespace janus::core {
@@ -163,8 +164,11 @@ JxlGrayEncoded classifyEncodedGray(JxlDecoder* dec) {
     if (JxlDecoderGetColorAsEncodedProfile(dec, JXL_COLOR_PROFILE_TARGET_DATA,
                                            &enc) != JXL_DEC_SUCCESS)
         return JxlGrayEncoded::Unavailable;
+    // 实现审(中2):白点是独立维度,Gray+sRGB transfer 不必然 D65——
+    // 等价判定三条件齐全才算(非 D65 走 NonSrgb → UseIcc 转换或支3)。
     if (enc.color_space == JXL_COLOR_SPACE_GRAY &&
-        enc.transfer_function == JXL_TRANSFER_FUNCTION_SRGB)
+        enc.transfer_function == JXL_TRANSFER_FUNCTION_SRGB &&
+        enc.white_point == JXL_WHITE_POINT_D65)
         return JxlGrayEncoded::SrgbGray;
     return JxlGrayEncoded::NonSrgb;
 }
@@ -186,8 +190,13 @@ QByteArray readTargetDataIcc(JxlDecoder* dec) {
 }
 
 // 灰 QColorSpace 是否 sRGB 等价(等价则免转换免贴,=默认消费语义)。
+// 实现审(中2):transfer 之外补白点 D65 判据(0.3127,0.3290 容差);
+// 非 D65 走转换路(中性灰在相对比色意图下≈恒等,契约洁净优先)。
 bool isSrgbEquivalentGray(const QColorSpace& cs) {
-    return cs.transferFunction() == QColorSpace::TransferFunction::SRgb;
+    if (cs.transferFunction() != QColorSpace::TransferFunction::SRgb)
+        return false;
+    const QPointF wp = cs.whitePoint();
+    return qAbs(wp.x() - 0.3127) < 0.005 && qAbs(wp.y() - 0.3290) < 0.005;
 }
 
 // 灰+α 中转 → RGBA 交付(设计 §3.3 ⑬⑲):
@@ -203,8 +212,8 @@ QImage expandGrayAlpha(const std::vector<uint8_t>& inter, int w, int h,
     const bool deep = plan.sixteenBit;
     QImage gray(w, h, deep ? QImage::Format_Grayscale16
                            : QImage::Format_Grayscale8);
+    if (gray.isNull()) return {};   // 分配失败先退,再碰会抛的容器
     std::vector<quint16> alpha(size_t(w) * size_t(h));
-    if (gray.isNull()) return {};
     for (int y = 0; y < h; ++y) {
         const uint8_t* row = inter.data() + size_t(y) * stride;
         if (deep) {
@@ -288,8 +297,10 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
     QImage img;
     std::vector<uint8_t> inter;   // GrayAlphaIntermediate 中转
     size_t interStride = 0;
-    QByteArray icc;
-    JxlGrayEncoded encodedGray = JxlGrayEncoded::Unavailable;
+    QColorSpace cs;
+    // 灰度未收到 COLOR_ENCODING 即无语义可判——契约默认支3(Fail);
+    // 彩色不受此值影响(实现审中3:决策在 COLOR_ENCODING 时点完成)。
+    JxlGrayColorOutcome grayOutcome = JxlGrayColorOutcome::Fail;
     JxlLoopState state;
     for (;;) {
         const JxlDecoderStatus st = JxlDecoderProcessInput(dec.get());
@@ -308,9 +319,19 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
                     info.num_color_channels, info.alpha_bits,
                     info.alpha_exponent_bits, info.alpha_premultiplied != 0);
             } else if (st == JXL_DEC_COLOR_ENCODING) {
-                icc = readTargetDataIcc(dec.get());   // 非致命面
-                if (info.num_color_channels == 1)
-                    encodedGray = classifyEncodedGray(dec.get());
+                const QByteArray icc = readTargetDataIcc(dec.get());  // 非致命面
+                cs = icc.isEmpty() ? QColorSpace()
+                                   : QColorSpace::fromIccProfile(icc);
+                if (info.num_color_channels == 1) {
+                    // 实现审(中3):三支决策在此时点完成——「ICC 失败
+                    // 后才查 encoded」的次序落实,且支3 必然失败**早退**,
+                    // 不再分配输出缓冲、不整帧解码。
+                    const JxlGrayEncoded encodedGray =
+                        cs.isValid() ? JxlGrayEncoded::Unavailable
+                                     : classifyEncodedGray(dec.get());
+                    grayOutcome = jxlGrayColorDecision(cs.isValid(), encodedGray);
+                    if (grayOutcome == JxlGrayColorOutcome::Fail) return {};
+                }
             }
             continue;
         }
@@ -351,8 +372,6 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
         }
     }
 
-    const QColorSpace cs =
-        icc.isEmpty() ? QColorSpace() : QColorSpace::fromIccProfile(icc);
     const int w = int(info.xsize), h = int(info.ysize);
 
     if (info.num_color_channels != 1) {
@@ -362,19 +381,17 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
         return img;
     }
 
-    // 灰度三支契约(设计 §3.3;决策纯函数,支2/支3 有 TDD 锁)。
-    const JxlGrayColorOutcome outcome =
-        jxlGrayColorDecision(cs.isValid(), encodedGray);
-    if (outcome == JxlGrayColorOutcome::Fail) return {};
-
+    // 灰度三支契约:决策已在 COLOR_ENCODING 时点完成(支3 早退),此处
+    // 只消费结果(设计 §3.3;支2/支3 由决策纯函数矩阵 TDD 锁)。
+    if (grayOutcome == JxlGrayColorOutcome::Fail) return {};
     if (plan.route == JxlOutputRoute::DirectQImage) {
         // 纯灰:UseIcc → 贴 Gray 标签(Gray 模型贴灰度格式,合法);
         // ContinueUntagged → 无标签(=sRGB 消费)。
-        if (outcome == JxlGrayColorOutcome::UseIcc) img.setColorSpace(cs);
+        if (grayOutcome == JxlGrayColorOutcome::UseIcc) img.setColorSpace(cs);
         return img;
     }
     // 灰+α:扩 RGBA 后禁止携带 Gray 标签;非 sRGB 灰先在灰度域转 sRGB。
-    const bool needConvert = outcome == JxlGrayColorOutcome::UseIcc &&
+    const bool needConvert = grayOutcome == JxlGrayColorOutcome::UseIcc &&
                              !isSrgbEquivalentGray(cs);
     return expandGrayAlpha(inter, w, h, interStride, plan,
                            info.alpha_premultiplied != 0, cs, needConvert);
@@ -390,7 +407,14 @@ public:
     int    frameCount() const noexcept override { return 1; }  // 动画仅首帧
     QImage readFrame(int index) override {
         if (index != 0) return {};
-        return decodeFirstFrame(m_bytes);
+        // 实现审(高1):门禁内的大图(近 128MP 灰+α 深位)中转缓冲/
+        // alpha 数组等标准容器分配可抛 bad_alloc——护栏承诺「失败可控」,
+        // 在解码入口统一吸收为错误态,不让解码线程带异常出逃。
+        try {
+            return decodeFirstFrame(m_bytes);
+        } catch (const std::bad_alloc&) {
+            return {};
+        }
     }
 
 private:
@@ -411,10 +435,14 @@ std::unique_ptr<IImageStream> JxlImageSource::open(const QString& filePath) {
     // readAll 前文件级上限 512MB,像素门禁在 BASIC_INFO 后(设计 §3.2)。
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly)) return nullptr;
-    if (f.size() > 512LL * 1024 * 1024) return nullptr;
-    QByteArray bytes = f.readAll();
+    constexpr qint64 kMaxJxlFileBytes = 512LL * 1024 * 1024;
+    if (f.size() > kMaxJxlFileBytes) return nullptr;
+    // 实现审(低4):size() 检查与读取之间文件可被外部增长(TOCTOU)
+    // ——限量读取封顶,超限即拒,不依赖两次观测一致。
+    QByteArray bytes = f.read(kMaxJxlFileBytes + 1);
     f.close();
-    if (bytes.size() < 2) return nullptr;
+    if (bytes.size() < 2 || qint64(bytes.size()) > kMaxJxlFileBytes)
+        return nullptr;
 
     JxlBasicInfo info{};
     if (!probeBasicInfo(bytes, &info)) return nullptr;   // 坏档/截断让位回退

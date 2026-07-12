@@ -426,7 +426,9 @@ private slots:
         QVERIFY2(img.colorSpace().isValid(), "P3 enum 张应携带合成 ICC 标签");
         QVERIFY(img.colorSpace() != QColorSpace(QColorSpace::SRgb));
         const QColor c = img.pixelColor(4, 4);
-        QVERIFY(qAbs(c.red() - 4 * 36) <= 32 && qAbs(c.green() - 4 * 36) <= 32);
+        // 实现审(低5):三通道齐断,防蓝通道回归假绿(真值 144,144,111)。
+        QVERIFY(qAbs(c.red() - 4 * 36) <= 32 && qAbs(c.green() - 4 * 36) <= 32 &&
+                qAbs(c.blue() - (255 - 4 * 36)) <= 32);
     }
 
     // ---- 动画静态语义 / 截断 / registry ---------------------------------
