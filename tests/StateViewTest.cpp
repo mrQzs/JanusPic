@@ -8,6 +8,7 @@
 
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -159,6 +160,32 @@ private slots:
         v.findChild<QPushButton*>(QStringLiteral("stateSkipBtn"))->click();
         QCOMPARE(withSpy.count(), 1);
         QCOMPARE(skipSpy.count(), 1);
+    }
+
+    // F21 手测回归:encrypted.rar 错误页在矮窗下须**滚动而非裁切**。每状态页包在
+    // QScrollArea(见 StateView::wrapScroll)。把视图压到远低于错误内容自然高:错误
+    // 页对应的滚动壳内容高应超过视口高 → 走滚动;动作按钮不因裁切被删(经滚动可达)。
+    void errorPageScrollsWhenViewportShort() {
+        StateView v(m_ctx);
+        v.showError(QStringLiteral("encrypted.rar"),
+                    QStringLiteral("压缩包已加密，暂不支持"));
+        v.resize(420, 120);                 // 远低于「标题+说明+错误盒+三动作」自然高
+        v.show();
+        QCoreApplication::processEvents();  // 触发布局
+
+        // 定位错误盒所在的那个滚动壳(四页同名,须顺父链取当前错误页的)。
+        auto* box = v.findChild<QLabel*>(QStringLiteral("stateErrBox"));
+        QVERIFY(box);
+        QScrollArea* sa = nullptr;
+        for (QWidget* w = box->parentWidget(); w; w = w->parentWidget())
+            if (auto* s = qobject_cast<QScrollArea*>(w)) { sa = s; break; }
+        QVERIFY(sa);                                       // 错误页确实包了滚动壳
+        QVERIFY(sa->widget());
+        QVERIFY(sa->widget()->sizeHint().height()          // 内容自然高 > 视口 → 需滚动
+                > sa->viewport()->height());
+        // 三动作按钮仍在(未被裁切删除,经滚动可达)。
+        QVERIFY(v.findChild<QPushButton*>(QStringLiteral("stateRetryBtn")));
+        QVERIFY(v.findChild<QPushButton*>(QStringLiteral("stateSkipBtn")));
     }
 
     // 设计文案对齐:欢迎标题/按钮/最近打开。

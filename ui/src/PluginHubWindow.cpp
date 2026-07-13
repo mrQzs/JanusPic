@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QTreeWidget>
@@ -67,7 +68,15 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     auto* mid = new QHBoxLayout;
     m_nav = new QListWidget(this);
     m_nav->setObjectName(QStringLiteral("hubNav"));
-    m_nav->setFixedWidth(180);
+    // 侧栏宽按字体度量+最长标签实测派生(非写死 180):QSS 字号缩放放大 CJK 后,
+    // 列表默认省略号会截掉「已禁用 / 异常」的尾字。fontMetrics 取构造期字体,
+    // 已够覆盖常用缩放档;极端档由横向滚动兜底。
+    {
+        const int navFh = fontMetrics().height();
+        m_nav->setFixedWidth(qMax(qRound(navFh * 9.0),
+            m_nav->fontMetrics().horizontalAdvance(QStringLiteral("已禁用 / 异常"))
+                + qRound(navFh * 2.5)));
+    }
     m_nav->addItem(QStringLiteral("全部已安装"));
     m_nav->addItem(QStringLiteral("已启用"));
     m_nav->addItem(QStringLiteral("已禁用 / 异常"));
@@ -102,7 +111,16 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     m_drawerBody->setWordWrap(true);
     m_drawerBody->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     m_drawerBody->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    dLay->addWidget(m_drawerBody, 1);
+    // 详情文本(错误/权限/依赖/库全路径,含长 CJK)长度不定:矮窗或大字号缩放下
+    // 用滚动壳竖向滚动,避免底部权限/库路径被抽屉裁切。setWidget 会接管 m_drawerBody。
+    auto* drawerScroll = new QScrollArea(drawer);
+    drawerScroll->setObjectName(QStringLiteral("hubDrawerScroll"));
+    drawerScroll->setWidgetResizable(true);
+    drawerScroll->setFrameShape(QFrame::NoFrame);
+    drawerScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    drawerScroll->viewport()->setAutoFillBackground(false);
+    drawerScroll->setWidget(m_drawerBody);
+    dLay->addWidget(drawerScroll, 1);
     mid->addWidget(drawer);
 
     root->addLayout(mid, 1);

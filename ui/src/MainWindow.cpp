@@ -176,7 +176,10 @@ public:
             p->drawRect(cell.adjusted(1, 1, -2, -2));
         }
 
-        const int textH = (m_size >= 56) ? 18 : 0;
+        // 文件名条高按视图字体度量派生(非写死 18):大字号缩放下 CJK 行高约
+        // 22px,写死 18 会竖向裁切文件名。qMin 上限半格,小格仍留图像空间。
+        const int fh = opt.fontMetrics.height();
+        const int textH = (m_size >= 56) ? qMin(fh + 2, m_size / 2) : 0;
         const int vpad  = (textH > 0) ? 5 : 3;
         const QRect imageR = cell.adjusted(4, vpad, -4, -(textH + vpad));
         const QPixmap pm = index.data(Qt::DecorationRole).value<QPixmap>();
@@ -365,7 +368,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                        QWidget* parent)
     : QMainWindow(parent), m_ctx(ctx), m_pluginManager(pluginManager) {
     setWindowTitle(QStringLiteral("JanusPic"));
-    resize(1200, 800);
+    // 初始尺寸夹到当前屏可用区:4K 下作参考尺寸,小屏(如 1366×768 笔记本,
+    // 工作区约 1366×728)下不超出而使标题栏/窗控出屏。
+    {
+        const QScreen* scr = screen();
+        const QSize avail = scr ? scr->availableGeometry().size() : QSize(1200, 800);
+        resize(qMin(1200, avail.width()), qMin(800, avail.height()));
+    }
     setAcceptDrops(true);
     m_undoStack = std::make_unique<EditUndoStack>();   // 片U1:默认 512MB 预算
 
@@ -4052,8 +4061,10 @@ void MainWindow::setThumbnailSize(int px) {
     if (m_thumbSizeSel) m_thumbSizeSel->setSize(px);   // 回灌步进器显示(静默,不回环)
     static_cast<ThumbnailDelegate*>(m_thumbDelegate)->setCellSize(px);
 
-    // iconEdge 与 delegate 的 imageR 高度保持一致（fix #5）
-    const int textH    = (px >= 56) ? 18 : 0;
+    // iconEdge 与 delegate 的 imageR 高度保持一致（fix #5）。textH 与 delegate
+    // paint() 同式按视图字体度量派生,随字号缩放锁步(否则 iconEdge 与文件名条错位)。
+    const int textH    = (px >= 56)
+        ? qMin(m_thumbView->fontMetrics().height() + 2, px / 2) : 0;
     const int vpad     = (textH > 0) ? 5 : 3;
     const int iconEdge = qMax(8, px - textH - 2 * vpad);
 

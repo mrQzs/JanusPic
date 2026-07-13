@@ -15,6 +15,7 @@
 #include <QPrinter>
 #include <QPrinterInfo>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSlider>
 #include <QSpinBox>
@@ -143,8 +144,15 @@ PrintPreviewDialog::PrintPreviewDialog(const QStringList& paths,
     setWindowTitle(QStringLiteral("打印预览"));
     m_imageCache.setMaxCost(64 * 1024);   // ~64MB（cost 单位 KB）
 
+    // 参考尺寸按字体度量派生,再夹到当前屏可用区:大字号缩放或小屏下 fh*72×fh*42
+    // 会超出工作区(标题栏/底栏出屏),留一格边距。参数栏本身已在滚动壳内。
     const int fh = fontMetrics().height();
-    resize(fh * 72, fh * 42);
+    {
+        const QScreen* scr = parent ? parent->screen() : screen();
+        const QSize avail = scr ? scr->availableGeometry().size() : QSize(fh * 72, fh * 42);
+        resize(qMin(fh * 72, avail.width()  - fh * 2),
+               qMin(fh * 42, avail.height() - fh * 2));
+    }
 
     auto* root = new QVBoxLayout(this);
     auto* body = new QHBoxLayout;

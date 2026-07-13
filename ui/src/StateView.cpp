@@ -12,10 +12,31 @@
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
 namespace janus::ui {
+
+namespace {
+// 把居中内容页包进透明滚动壳:窗口够高时内容照旧居中,窗口过矮时改为滚动而非
+// 裁切(F21 手测:encrypted.rar 错误页在矮窗下按钮/错误盒被切)。widgetResizable
+// 让内容随视口拉伸,内容最小高超过视口才出竖向滚动条;背景透明以露出 StateView
+// paintEvent 的不透明主题底。
+QWidget* wrapScroll(QWidget* content) {
+    auto* sa = new QScrollArea;
+    sa->setObjectName(QStringLiteral("stateScroll"));
+    sa->setFrameShape(QFrame::NoFrame);
+    sa->setWidgetResizable(true);
+    sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    sa->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    sa->viewport()->setAutoFillBackground(false);
+    sa->setStyleSheet(QStringLiteral(
+        "#stateScroll,#stateScroll>QWidget{background:transparent;}"));
+    sa->setWidget(content);
+    return sa;
+}
+}  // namespace
 
 // 自绘 Janus 双色徽标（左青右品红 + 内圈 surface + 中心双色点）。无 Q_OBJECT → 免 moc。
 class LogoBadge : public QWidget {
@@ -47,10 +68,13 @@ StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
     : QWidget(parent), m_ctx(ctx) {
     setObjectName(QStringLiteral("stateView"));
     m_stack = new QStackedWidget(this);
-    m_welcome = buildWelcomePage();
-    m_loading = buildLoadingPage();
-    m_error   = buildErrorPage();
-    m_emptyFolder = buildEmptyFolderPage();
+    // 每页包进滚动壳,矮窗下滚动而非裁切(见 wrapScroll)。m_* 指向滚动壳:
+    // setCurrentWidget 照常;内部子部件指针(m_errBox 等)在 build*Page 内已捕获,
+    // findChild 递归仍可命中滚动壳内的内容。
+    m_welcome = wrapScroll(buildWelcomePage());
+    m_loading = wrapScroll(buildLoadingPage());
+    m_error   = wrapScroll(buildErrorPage());
+    m_emptyFolder = wrapScroll(buildEmptyFolderPage());
     m_stack->addWidget(m_welcome);
     m_stack->addWidget(m_loading);
     m_stack->addWidget(m_error);

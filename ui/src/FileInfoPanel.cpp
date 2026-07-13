@@ -5,12 +5,14 @@
 #include "janus/ui/IconRepository.h"
 
 #include <QFileInfo>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QLabel>
 #include <QLocale>
 #include <QPixmap>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 namespace janus::ui {
@@ -27,9 +29,25 @@ QLabel* sectionTitle(const QString& t, QWidget* p) {
 }  // namespace
 
 FileInfoPanel::FileInfoPanel(QWidget* parent) : QWidget(parent) {
-    m_body = new QVBoxLayout(this);
+    // 内容按需增长(预览 + 名称 + 多行属性 + 评分 + 相机 + 动作按钮),侧栏变矮或
+    // 大字号缩放时用滚动壳竖向滚动,避免底部「打开/编辑」按钮被裁切。this 只放一个
+    // 填满的透明 QScrollArea,面板底色/边框(QSS janus--ui--FileInfoPanel)照旧透出。
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto* scroll = new QScrollArea(this);
+    scroll->setObjectName(QStringLiteral("infoPanelScroll"));
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+    scroll->setStyleSheet(QStringLiteral(
+        "#infoPanelScroll,#infoPanelScroll>QWidget{background:transparent;}"));
+    auto* content = new QWidget(scroll);
+    m_body = new QVBoxLayout(content);
     m_body->setContentsMargins(12, 12, 12, 12);
     m_body->setSpacing(6);
+    scroll->setWidget(content);
+    outer->addWidget(scroll);
     clear();
 }
 
