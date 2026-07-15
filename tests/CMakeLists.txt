@@ -129,6 +129,19 @@ target_include_directories(tThumbnailLoader PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tThumbnailLoader PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME ThumbnailLoader COMMAND tThumbnailLoader)
 
+# O1:ThumbnailModel 缩略图失败有限重试(loader failed 信号 + 模型 m_failCount
+# 止损)。直编 ui 私有源;QPixmap 需 QGuiApplication + offscreen。
+add_executable(tThumbnailModel ThumbnailModelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h)
+target_include_directories(tThumbnailModel PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tThumbnailModel PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+add_test(NAME ThumbnailModel COMMAND tThumbnailModel)
+set_tests_properties(ThumbnailModel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # R1/T3.3:全局线程池上限(纯逻辑,QCoreApplication 即可)。
 add_executable(tThreadPoolTuning ThreadPoolTuningTest.cpp)
 target_link_libraries(tThreadPoolTuning PRIVATE janus::janus-base Qt6::Test)

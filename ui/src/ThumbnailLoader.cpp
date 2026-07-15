@@ -56,6 +56,7 @@ void ThumbnailLoader::request(const QString& path, int edgePx) {
             if (gen != m_generation.load(std::memory_order_relaxed)) return;
             m_inFlight.remove(p);
             if (!thumb.isNull()) emit ready(p, thumb);
+            else emit failed(p);   // 失败也必发信号:模型据此清登记并有限重试
         }, Qt::QueuedConnection);
     });
 }

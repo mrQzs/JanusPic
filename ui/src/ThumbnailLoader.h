@@ -27,6 +27,9 @@ public:
 
 signals:
     void ready(const QString& path, const QImage& thumb);
+    // 解码失败(open 失败 / readFrame 空):让模型清在飞登记并有限重试,否则
+    // 瞬时失败(文件被锁/网络抖动/OOM)的格子会永久空白不再请求。
+    void failed(const QString& path);
 
 private:
     janus::core::IImageSourceRegistry* m_registry = nullptr;

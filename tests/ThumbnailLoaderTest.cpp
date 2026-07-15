@@ -43,6 +43,17 @@ public:
     QStringList sourceNames() const override { return {QStringLiteral("slow-thumb")}; }
 };
 
+// open() 恒失败:验证失败路径必发 failed(不发 ready)。
+class FailingThumbRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        return nullptr;   // 打不开(文件锁/损坏/瞬时故障)
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("failing-thumb")}; }
+};
+
 }  // namespace
 
 class ThumbnailLoaderTest : public QObject {
@@ -102,6 +113,32 @@ private slots:
         const QImage thumb = spy.at(0).at(1).value<QImage>();
         QVERIFY(!thumb.isNull());
         QVERIFY(thumb.width() <= 16 && thumb.height() <= 16);
+    }
+
+    // O1:解码失败(open 返回空)必发 failed、不发 ready——否则模型无从得知
+    // 失败、在飞登记永不清除,该格永久空白(本会话再不重试)。
+    void failedDecodeEmitsFailedNotReady() {
+        FailingThumbRegistry reg;
+        ui::ThumbnailLoader loader(&reg);
+        QSignalSpy readySpy(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy failedSpy(&loader, &ui::ThumbnailLoader::failed);
+        QVERIFY(readySpy.isValid() && failedSpy.isValid());
+
+        loader.request(QStringLiteral("locked.png"), 32);
+        QTRY_COMPARE_WITH_TIMEOUT(failedSpy.count(), 1, 5000);
+        QCOMPARE(failedSpy.at(0).at(0).toString(), QStringLiteral("locked.png"));
+        QCOMPARE(readySpy.count(), 0);   // 失败不误发 ready
+    }
+
+    // 换目录后旧代失败回投同样丢弃(不误发 failed 到新代)。
+    void staleGenerationDoesNotEmitFailed() {
+        FailingThumbRegistry reg;
+        ui::ThumbnailLoader loader(&reg);
+        QSignalSpy failedSpy(&loader, &ui::ThumbnailLoader::failed);
+        loader.request(QStringLiteral("old/x.png"), 32);
+        loader.clearPending();          // 立即换目录:旧任务回投须按代际丢弃
+        QTest::qWait(200);
+        QCOMPARE(failedSpy.count(), 0);
     }
 };
 
