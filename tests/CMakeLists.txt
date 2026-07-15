@@ -596,6 +596,20 @@ add_test(NAME UrlImageFetcher COMMAND tUrlImageFetcher)
 set_tests_properties(UrlImageFetcher PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# F34 片1(P55/P56)默认查看器引导:文件关联纯核心——格式目录/关联状态纯逻辑
+# (跨平台严格)+ 注销全部关联(注入注册表根)+ DefaultAppProbe COM 冒烟(Win)。
+# 直编 ui 私有源(先例 tWallpaperSetter);GUILESS(仅 Qt6::Core),Win 链 COM/shell。
+add_executable(tFileAssociation
+    FileAssociationTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.h)
+target_include_directories(tFileAssociation PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tFileAssociation PRIVATE Qt6::Core Qt6::Test)
+if(WIN32)
+    target_link_libraries(tFileAssociation PRIVATE ole32 shell32)
+endif()
+add_test(NAME FileAssociation COMMAND tFileAssociation)
+
 # A5 删除管线:永久删除路径的导航跳邻/清空回欢迎屏/无文档禁用。
 add_executable(tDeletePipelineE2E DeletePipelineE2ETest.cpp)
 target_link_libraries(tDeletePipelineE2E PRIVATE

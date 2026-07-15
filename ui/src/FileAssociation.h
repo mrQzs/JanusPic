@@ -1,0 +1,75 @@
+#pragma once
+
+// F34 片1 纯核心:文件关联格式目录 + 关联状态纯逻辑 + 当前默认应用探测 +
+// 注销全部关联。与 SettingsDialog::registerFileAssociations 对称。
+// 落地设计见 docs/UI缺口落地与一致性返工路线图.md(Part A · F34)。
+//
+// 分层意图(与 COM 解耦以求可测):
+//  - formatCatalog/computeAssocSummary 为纯逻辑,可完全单测(注入谓词);
+//  - DefaultAppProbe 走 Win32 COM(QueryCurrentDefault),仅 Win 门控冒烟;
+//  - unregisterAllAssociations 走 QSettings 注册表,注入根可测。
+
+#include <QString>
+#include <QStringList>
+#include <QList>
+#include <functional>
+#include <vector>
+
+namespace janus::ui::fileassoc {
+
+// ProgId 单一真源(须与 SettingsDialog::registerFileAssociations 写入的一致)。
+QString progId();
+
+// 一个格式分组(设计三分组:常用 / 现代 / RAW 与专业)。
+struct FormatGroup {
+    QString     id;     // "common" / "modern" / "raw"
+    QString     title;  // 面向用户组名
+    QString     hint;   // 组副描述
+    bool        main;   // 主格式组?(横幅计数与「全选主格式」范围)
+    QStringList exts;   // 小写扩展名(不带点)
+};
+
+// 文件关联格式目录(单一真源)。展平集须与既有注册格式清单一致,
+// 以保证 unregisterAllAssociations 能清掉 register 写下的全部条目。
+const std::vector<FormatGroup>& formatCatalog();
+QStringList allFormats();     // 全部扩展(展平,保目录顺序)
+QStringList commonFormats();  // 主格式组扩展(横幅 / 全选主格式范围)
+
+// 关联状态摘要(纯逻辑,可完全单测)。
+struct AssocSummary {
+    int         registered = 0;   // 已关联(注册进 OpenWithProgids)的扩展数
+    int         total = 0;        // 目录总扩展数
+    QList<int>  perGroupRegistered;  // 与 formatCatalog() 同序,每组已关联数
+    QStringList commonNotDefault;    // 主格式中「有效默认」仍非本程序者(横幅待接管集)
+    bool bannerVisible() const { return !commonNotDefault.isEmpty(); }
+};
+
+// selected = 用户已注册集(config ui/assoc/extensions);isDefault = 有效默认
+// 探测(生产 = DefaultAppProbe;测试 = 注入假谓词)。二者数据源不同(注册态
+// vs 有效默认态),故都要传:汇总环/分组计数用注册态,横幅待接管用默认态。
+// 计数前对 selected 归一(去空白、转小写);isDefault 谓词入参为不带点的小写
+// 扩展名。谓词为空时按「未探测=非默认」处理(横幅可见,安全默认)。
+AssocSummary computeAssocSummary(
+    const QStringList& selected,
+    const std::function<bool(const QString& ext)>& isDefault);
+
+// 当前默认应用探测(Win32 COM QueryCurrentDefault + HKCU UserChoice 回退)。
+class DefaultAppProbe {
+public:
+    virtual ~DefaultAppProbe() = default;
+    // 该扩展(不带点,大小写不敏感)的「有效默认」ProgId 是否为本程序。
+    // 非 Windows 恒 false。
+    virtual bool isDefaultFor(const QString& ext) const;
+    // 便捷:exts 中当前默认为本程序的子集。
+    QStringList defaultExtensions(const QStringList& exts) const;
+};
+
+// 注销本程序全部文件关联(与 registerFileAssociations 对称):移除 ProgId 子树、
+// Capabilities 子树、RegisteredApplications 指针,并逐扩展删除 OpenWithProgids
+// 下本 ProgId(只删自有值,不动系统扩展键与他程序关联)。softwareRoot 默认真实
+// HKCU\Software;测试注入独立根(注入根不广播外壳通知)。返回「注册表视图回读
+// 确认全部移除」。
+bool unregisterAllAssociations(
+    const QString& softwareRoot = QStringLiteral("HKEY_CURRENT_USER\\Software"));
+
+}  // namespace janus::ui::fileassoc

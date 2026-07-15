@@ -84,6 +84,8 @@ set(_sources
     src/SettingsDialog.h
     src/SettingsForm.cpp
     src/SettingsForm.h
+    src/FileAssociation.cpp
+    src/FileAssociation.h
     src/CommandPalette.cpp
     src/CommandPalette.h
     src/CommandPaletteModel.cpp
@@ -133,6 +135,8 @@ target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
 # 无边框窗口:DWM 阴影/帧扩展(MainWindow::setupFramelessWindow / nativeEvent)。
 # user32:片F4 设为壁纸(WallpaperSetter::applySystem 的 SystemParametersInfoW)。
 # shell32:文件关联注册后 SHChangeNotify 刷新外壳(SettingsDialog)。
+# ole32:F34 DefaultAppProbe 经 COM(IApplicationAssociationRegistration)探测
+#        当前默认应用(CoCreateInstance/CoTaskMemFree)。
 if(WIN32)
-    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32)
+    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32)
 endif()
