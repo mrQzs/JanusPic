@@ -1,11 +1,14 @@
 #include "UpdateChecker.h"
 
+#include <QByteArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QVersionNumber>
+
+#include <memory>
 
 namespace janus::ui {
 
@@ -32,18 +35,40 @@ void UpdateChecker::check(const QUrl& endpoint, const QString& currentVersion) {
     req.setTransferTimeout(8000);   // 慢网兜底:8s 超时走 failed
     m_inFlight = true;
     QNetworkReply* reply = m_nam->get(req);
+    // 大小上限须在 Qt 把整个响应缓入无界内部缓冲之前生效(审查发现 O2):
+    // ①setReadBufferSize 给内部缓冲封顶(超出即背压,不无界堆积);②readyRead
+    // 逐块排空并累计,越过上限立即 abort。恶意/被攻陷端点无法靠巨量响应耗内存。
+    reply->setReadBufferSize(kMaxManifestBytes + 1);
+    auto buf = std::make_shared<QByteArray>();
+    connect(reply, &QNetworkReply::readyRead, reply, [reply, buf]() {
+        buf->append(reply->readAll());
+        if (buf->size() > kMaxManifestBytes) reply->abort();
+    });
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, currentVersion] {
+            [this, reply, buf, currentVersion] {
         m_inFlight = false;
         reply->deleteLater();
+        if (buf->size() > kMaxManifestBytes) {   // 超限(含因超限而 abort)
+            emit failed(QStringLiteral("更新清单过大"));
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
             emit failed(reply->errorString());
             return;
         }
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+        const QJsonDocument doc = QJsonDocument::fromJson(*buf);
         const QString latest = doc.object().value(QStringLiteral("version"))
                                    .toString();
-        const QString url = doc.object().value(QStringLiteral("url")).toString();
+        // 下载 URL 仅接受 https(审查发现 O2):清单内容不可信,file:///evil.exe
+        // 会经上层 QDesktopServices::openUrl→ShellExecute 执行本地文件;非 https
+        // 一律置空(仍报新版,只是不带危险链接)。
+        const QString rawUrl = doc.object().value(QStringLiteral("url")).toString();
+        const QUrl parsed(rawUrl);
+        const QString url =
+            (parsed.isValid()
+             && parsed.scheme().compare(QLatin1String("https"),
+                                        Qt::CaseInsensitive) == 0)
+                ? rawUrl : QString();
         // 清单版本必须被完整消费("2.0.0-beta"/"abc" 均判格式错,显式
         // failed 而非静默误判——Codex 审核中级项)。
         qsizetype consumed = 0;

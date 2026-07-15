@@ -16,6 +16,10 @@ class UpdateChecker : public QObject {
 public:
     explicit UpdateChecker(QObject* parent = nullptr);
 
+    // 版本清单响应大小上限:清单是极小 JSON,1MiB 已极宽松。超限即中止/失败,
+    // 防被攻陷/恶意端点返回巨量响应耗尽内存(审查发现 O2)。
+    static constexpr qint64 kMaxManifestBytes = 1 << 20;   // 1 MiB
+
     // 发起一次检查;在飞期间的再次调用被忽略(单请求语义,防重复弹窗
     // 与旧结果覆盖)。currentVersion 形如 "2.0.0"。
     void check(const QUrl& endpoint, const QString& currentVersion);

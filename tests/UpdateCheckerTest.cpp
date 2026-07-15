@@ -103,6 +103,47 @@ private slots:
         QCOMPARE(same.count(), 0);
     }
 
+    void rejectsNonHttpsDownloadUrl() {
+        // 清单内容不可信:非 https 下载 URL(file://、http)一律置空,避免
+        // 上层 openUrl 执行本地文件(审查发现 O2)。仍报 newerAvailable。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString evil = writeManifest(
+            QDir(tmp.path()), QStringLiteral("evil.json"),
+            "{\"version\":\"9.9.9\",\"url\":\"file:///C:/Windows/Temp/evil.exe\"}");
+        const QString http = writeManifest(
+            QDir(tmp.path()), QStringLiteral("http.json"),
+            "{\"version\":\"9.9.9\",\"url\":\"http://example.test/dl\"}");
+
+        UpdateChecker checker;
+        QSignalSpy newer(&checker, &UpdateChecker::newerAvailable);
+        checker.check(QUrl::fromLocalFile(evil), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(newer.count(), 1);
+        QCOMPARE(newer.at(0).at(0).toString(), QStringLiteral("9.9.9"));
+        QVERIFY(newer.at(0).at(1).toString().isEmpty());   // file:// 被剔除
+
+        checker.check(QUrl::fromLocalFile(http), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(newer.count(), 2);
+        QVERIFY(newer.at(1).at(1).toString().isEmpty());   // http 也剔除(仅 https)
+    }
+
+    void rejectsOversizedManifest() {
+        // 超过 kMaxManifestBytes 的响应拒读,防大/恶意响应 OOM(审查发现 O2)。
+        // 用【语法有效】的超大清单:去掉大小闸会解析成功发 newerAvailable(9.9.9),
+        // 有闸则 failed——从而真正检出大小闸回归(而非撞上 JSON 校验路径)。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QByteArray body = "{\"version\":\"9.9.9\",\"pad\":\"";
+        body.append(QByteArray(UpdateChecker::kMaxManifestBytes, 'x'));
+        body.append("\"}");
+        const QString huge =
+            writeManifest(QDir(tmp.path()), QStringLiteral("huge.json"), body);
+        UpdateChecker checker;
+        QSignalSpy fail(&checker, &UpdateChecker::failed);
+        QSignalSpy newer(&checker, &UpdateChecker::newerAvailable);
+        checker.check(QUrl::fromLocalFile(huge), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(fail.count(), 1);
+        QCOMPARE(newer.count(), 0);   // 无闸时会误发 newerAvailable
+    }
+
     void inFlightSecondCheckIgnored() {
         // 在飞守卫:同一 checker 连续两次 check,只有一次结果落地。
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
