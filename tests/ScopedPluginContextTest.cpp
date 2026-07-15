@@ -9,6 +9,8 @@
 #include <QtTest>
 #include <QHash>
 
+#include <stdexcept>
+
 using janus::core::ScopedPluginContext;
 namespace jp = janus::plugin;
 
@@ -22,13 +24,18 @@ public:
         m_cmds.insert(cmd.id, cmd);
         return true;
     }
-    bool unregisterCommand(const QString& id) override { return m_cmds.remove(id); }
+    bool unregisterCommand(const QString& id) override {
+        // 复审 Re-3:模拟「移除前就抛」的注册表——资源残留、rollback 须报不完整。
+        if (throwBeforeRemove) throw std::runtime_error("unregister boom");
+        return m_cmds.remove(id);
+    }
     bool trigger(const QString& id) override { return m_cmds.contains(id); }
     QList<jp::Command> all() const override { return m_cmds.values(); }
     void onCommandRegistered(ChangeHandler) override { ++m_listeners; }
     void onCommandUnregistered(RemovalHandler) override { ++m_listeners; }
     QHash<QString, jp::Command> m_cmds;
     int m_listeners = 0;
+    bool throwBeforeRemove = false;
 };
 
 class FakeServices : public jp::IServiceLocator {
@@ -126,6 +133,33 @@ private slots:
         QVERIFY(cmds.registerCommand(cmd("cmd.a")));   // 他插件占用同 id
         ctx.rollback();
         QVERIFY(cmds.m_cmds.contains(QStringLiteral("cmd.a")));  // 未被本 ctx 误注销
+    }
+
+    // 复审 Re-3:注销「移除前抛」→资源残留→rollback 报不完整(false),供
+    // PluginManager 据此改走泄漏隔离(不 destroy)而非制造悬空回调 UAF。
+    void rollbackReportsIncompleteWhenUnregisterThrows() {
+        FakeCommands cmds; FakeServices svcs; FakeEvents events;
+        FakeContext parent(&cmds, &svcs, &events);
+        ScopedPluginContext ctx(&parent, QStringLiteral("com.test"));
+        QVERIFY(ctx.commands()->registerCommand(cmd("cmd.a")));
+
+        cmds.throwBeforeRemove = true;
+        QVERIFY(!ctx.rollback());                                // 有一项注销抛出→不完整
+        QVERIFY(cmds.m_cmds.contains(QStringLiteral("cmd.a")));  // 资源残留(未移除)
+    }
+
+    // 对照:全部干净撤销时返回完整(true)。
+    void rollbackReportsCompleteOnCleanUnregister() {
+        FakeCommands cmds; FakeServices svcs; FakeEvents events;
+        FakeContext parent(&cmds, &svcs, &events);
+        ScopedPluginContext ctx(&parent, QStringLiteral("com.test"));
+        QVERIFY(ctx.commands()->registerCommand(cmd("cmd.a")));
+        int marker = 0;
+        ctx.services()->registerServiceVoid(QStringLiteral("IFoo"), &marker);
+
+        QVERIFY(ctx.rollback());          // 全部干净撤销→完整
+        QVERIFY(cmds.m_cmds.isEmpty());
+        QVERIFY(svcs.m_svcs.isEmpty());
     }
 
     // 审查片1 P1:命令变更监听器不转发给父注册表——否则捕获插件 this 的监听器

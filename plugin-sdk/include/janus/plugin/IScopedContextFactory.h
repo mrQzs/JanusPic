@@ -29,7 +29,10 @@ public:
     virtual janus::core::ICoreContext* context() noexcept = 0;
 
     // 撤销经本作用域上下文成功注册的命令/服务/事件订阅(逆序)。幂等,可多次调用。
-    virtual void rollback() = 0;
+    // 返回**完整性**:true = 所有已记账项确认撤销;false = 至少一项注销抛异常、无法
+    // 确认已移除(残留可能仍指向插件)。调用方据此决定 destroy(true)或泄漏隔离
+    // (false,以内存泄漏换杜绝 UAF)。复审 Re-3。
+    virtual bool rollback() = 0;
 };
 
 // 作用域上下文工厂。core 实现;app 在装配 PluginManager 时注入。

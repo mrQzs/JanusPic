@@ -3,6 +3,7 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/ScopedContextFactory.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/IScopedContextFactory.h"
 #include "janus/plugin/PluginManager.h"
 
 #include <QtTest>
@@ -12,7 +13,9 @@
 #include <QSettings>
 #include <QStandardPaths>
 
+#include <memory>
 #include <stdexcept>
+#include <utility>
 
 using namespace janus;
 
@@ -42,6 +45,28 @@ QSet<QString> commandIds(const core::CoreContext& ctx) {
     return ids;
 }
 
+// 复审 Re-3:强制「回滚不完整」的伪工厂——包装真 ScopedContextFactory,但让句柄的
+// rollback() 真回滚后返回 false,驱动 PluginManager 的「泄漏隔离不 destroy」路径。
+class IncompleteRollbackHandle final : public plugin::IScopedPluginContext {
+public:
+    explicit IncompleteRollbackHandle(std::unique_ptr<plugin::IScopedPluginContext> inner)
+        : m_inner(std::move(inner)) {}
+    janus::core::ICoreContext* context() noexcept override { return m_inner->context(); }
+    bool rollback() override { m_inner->rollback(); return false; }  // 真撤销但报不完整
+private:
+    std::unique_ptr<plugin::IScopedPluginContext> m_inner;
+};
+
+class IncompleteRollbackFactory final : public plugin::IScopedContextFactory {
+public:
+    std::unique_ptr<plugin::IScopedPluginContext>
+        create(janus::core::ICoreContext* parent, const QString& id) override {
+        return std::make_unique<IncompleteRollbackHandle>(m_real.create(parent, id));
+    }
+private:
+    core::ScopedContextFactory m_real;
+};
+
 }  // namespace
 
 class PluginManagerTest : public QObject {
@@ -60,6 +85,7 @@ private slots:
     void rollsBackRegistrationsOnInitThrow();
     void rollbackSurvivesThrowingRegistrationListener();
     void cleansUpWhenActivateAndShutdownThrow();
+    void leaksPluginWhenRollbackIncomplete();
 };
 
 void PluginManagerTest::initTestCase() {
@@ -336,6 +362,35 @@ void PluginManagerTest::cleansUpWhenActivateAndShutdownThrow() {
     // 复审 Re-4:证 destroy 必达——失败插件析构写下的标记应可见(删 safeDestroy 即红)。
     QVERIFY2(cfg.get(QStringLiteral("test/act-destroyed"), false).toBool(),
              "activate 失败后插件对象须被 destroy(rollback 与 destroy 均必达)");
+}
+
+// 复审 Re-3:回滚报**不完整**时,PluginManager 必须泄漏失败插件(不 destroy),以杜绝
+// 残留注册指向已销毁对象的 UAF;同时不崩、后续插件仍加载。用强制 rollback→false 的
+// 伪工厂驱动该路径,断言失败插件未被 destroy(析构标记未写)。
+void PluginManagerTest::leaksPluginWhenRollbackIncomplete() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerIncompleteRollback"));
+    cfg.remove(QStringLiteral("test/act-destroyed"));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    IncompleteRollbackFactory factory;
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("activate-throw-root")));
+
+    QCOMPARE(manager.entries().size(), 3);
+    QCOMPARE(manager.loadAll(), 2);   // 不崩;peer/zafter 仍加载(失败插件被泄漏隔离)
+
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-activate-throw")).state,
+             plugin::PluginState::Error);
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-peer")).state,
+             plugin::PluginState::Active);
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-zafter")).state,
+             plugin::PluginState::Active);
+
+    // 关键:rollback 报不完整→插件被泄漏而非 destroy→析构标记**未**写。
+    QVERIFY2(!cfg.get(QStringLiteral("test/act-destroyed"), false).toBool(),
+             "回滚不完整时失败插件应被泄漏隔离,不得 destroy(否则残留注册→UAF)");
 }
 
 QTEST_MAIN(PluginManagerTest)

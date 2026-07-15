@@ -1,20 +1,25 @@
 #include "janus/plugin/CommandRegistry.h"
 
-#include <QDebug>
+#include <QByteArray>
 
+#include <cstdio>
 #include <exception>
 #include <utility>
 
 namespace janus::plugin {
 
 namespace {
-// 复审(高 Re-2):诊断日志本身的异常隔离——qWarning 经用户安装的 message
-// handler 可能抛;命令已提交后的通知路径(及回滚经此的注销路径)中日志绝不能
-// 逃出,否则 registerCommand/unregisterCommand 非正常返回,H1 的账本漏记 UAF
-// 又成立。best-effort 记录,吞并一切。
+// 复审(高 Re-2):诊断日志本身的异常隔离。命令已提交后的通知路径(及回滚经此的
+// 注销路径)中日志绝不能逃出或 terminate,否则 registerCommand/unregisterCommand
+// 非正常返回,H1 的账本漏记 UAF 又成立。故绕过 Qt message handler——QDebug 析构是
+// noexcept,若第三方装了会抛的 handler 即 std::terminate,外层 try 抓不到;直写
+// stderr(C 函数不抛、不经 handler),整段包 try 吞普通异常(如 toUtf8 的 bad_alloc)。
 void warnSafely(const QString& msg) noexcept {
     try {
-        qWarning().noquote() << msg;
+        const QByteArray u = msg.toUtf8();
+        std::fputs("janus.pluginmgr(listener): ", stderr);
+        std::fputs(u.constData(), stderr);
+        std::fputc('\n', stderr);
     } catch (...) {
     }
 }

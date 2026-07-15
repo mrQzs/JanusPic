@@ -26,7 +26,8 @@ public:
     ScopedPluginContext& operator=(const ScopedPluginContext&) = delete;
 
     // 回滚本插件已成功注册的命令/服务/事件订阅(逆序)。幂等,可多次调用。
-    void rollback();
+    // 返回完整性:true=全部确认撤销;false=至少一项注销抛异常无法确认(复审 Re-3)。
+    bool rollback();
 
     IDocumentSession*                document()     const noexcept override;
     IImageSourceRegistry*            imageSources() const noexcept override;
