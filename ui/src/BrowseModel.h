@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QObject>
+#include <QSet>
 #include <QSize>
 #include <QString>
 #include <QVector>
@@ -81,7 +82,11 @@ private:
     void onScanFinished();
     void rebuildGroups();
     void setState(State s, const QString& detail);
-    static ScanResult scan(janus::core::IImageSourceRegistry* registry,
+    // worker 入参全部按值:registry 是 CoreContext 拥有的裸指针,退出时
+    // 先于全局线程池排空被销毁(app/main.cpp 先毁浏览器窗口,排队中的扫描
+    // 任务随后才跑)——扩展名快照必须在 GUI 线程取好再下发,worker 侧不得
+    // 持有任何宿主对象指针。
+    static ScanResult scan(const QSet<QString>& imageExtUpper,
                            const QString& dir, quint64 generation);
 
     janus::core::IImageSourceRegistry* m_registry = nullptr;

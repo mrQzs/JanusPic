@@ -58,20 +58,22 @@ void BrowseModel::setDirectory(const QString& dir) {
     setState(State::Loading, {});
     m_folders.clear(); m_images.clear(); m_groups.clear();
     emit reset();
-    auto* reg = m_registry;
-    m_watcher->setFuture(QtConcurrent::run([reg, dir, gen] { return scan(reg, dir, gen); }));
+    // 扩展名快照在 GUI 线程取:worker 若持 registry 裸指针,退出期(浏览器
+    // 先毁 → CoreContext 毁 → 全局线程池才排空排队任务)会解引用悬空指针。
+    // 快照后 lambda 全按值捕获,任务与宿主对象生命周期彻底解耦。
+    QSet<QString> imgExt;
+    if (m_registry)
+        for (const QString& e : m_registry->supportedExtensions())
+            imgExt.insert(e.toUpper());
+    m_watcher->setFuture(QtConcurrent::run(
+        [imgExt, dir, gen] { return scan(imgExt, dir, gen); }));
 }
 
-BrowseModel::ScanResult BrowseModel::scan(janus::core::IImageSourceRegistry* registry,
+BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
                                           const QString& dir, quint64 generation) {
     ScanResult r; r.dir = dir; r.generation = generation;
     QDir d(dir);
     if (!d.exists()) { r.ok = false; r.error = QStringLiteral("目录不存在或无法访问"); return r; }
-
-    QSet<QString> imgExt;
-    if (registry)
-        for (const QString& e : registry->supportedExtensions())
-            imgExt.insert(e.toUpper());
 
     const auto items = d.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot,
                                        QDir::Name | QDir::IgnoreCase);
