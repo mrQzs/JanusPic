@@ -763,7 +763,11 @@ void BatchDialog::processNext() {
                 ++m_okCount;
             } else if (skipped) {
                 item.state = ItemState::Skip;
-                item.detail = QStringLiteral("同名冲突 · 跳过");
+                // note 非空=非「同名冲突」的跳过原因(如命名模板越出输出目录,
+                // 审查发现 H3):须如实回传,不再一律标成同名冲突。
+                item.detail = note.isEmpty()
+                    ? QStringLiteral("同名冲突 · 跳过")
+                    : note;
                 ++m_skipCount;
             } else {
                 item.state = ItemState::Err;

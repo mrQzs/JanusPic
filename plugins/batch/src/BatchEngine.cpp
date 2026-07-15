@@ -247,6 +247,33 @@ bool outputFormatWritable(const QString& format) {
     return QImageWriter::supportedImageFormats().contains(wf);
 }
 
+// H3(审查发现):判 target 是否落在 root 目录内。命名模板是用户自由输入,
+// ..\ 或绝对路径经 absoluteFilePath 会逃出输出目录、Overwrite 更会覆盖外部
+// 文件。engine 受控的 keepSubdirs 子路径天然在根内。
+// Codex 复核:①对已存在的 root 与目标父目录取 canonicalPath 解析符号链接/
+// junction(root/link->outside 的纯文本前缀判会被绕过,QSaveFile 顺链接写到
+// 外部);不存在则退回 cleanPath(尚不存在=无链接可绕)。②root 恰为盘符/
+// 文件系统根(D:/、/)时 canonical 已带尾分隔符,边界不再额外补 '/',否则拼出
+// D:// 会误拒一切合法目标。
+static bool pathWithinDir(const QString& target, const QString& root) {
+#ifdef Q_OS_WIN
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    const QDir rootDir(root);
+    QString r = rootDir.canonicalPath();
+    if (r.isEmpty()) r = QDir::cleanPath(rootDir.absolutePath());
+    const QFileInfo ti(target);
+    QString parent = ti.absoluteDir().canonicalPath();
+    if (parent.isEmpty()) parent = QDir::cleanPath(ti.absoluteDir().absolutePath());
+    const QString t =
+        QDir::cleanPath(parent + QLatin1Char('/') + ti.fileName());
+    const QString boundary =
+        r.endsWith(QLatin1Char('/')) ? r : r + QLatin1Char('/');
+    return t.startsWith(boundary, cs);
+}
+
 QString writeOutput(const QImage& img, const QString& sourcePath,
                     const OutputSpec& spec, int seq, const QString& presetName,
                     bool* skipped, QString* note) {
@@ -268,6 +295,12 @@ QString writeOutput(const QImage& img, const QString& sourcePath,
                                     presetName);
     const QString wanted = QDir(spec.dir).absoluteFilePath(
         base + QLatin1Char('.') + spec.format);
+    // H3:落地路径规范化后须仍在输出根内,否则拒写(命名模板 ..\/绝对路径逃逸)。
+    if (!pathWithinDir(wanted, spec.dir)) {
+        if (skipped) *skipped = true;
+        if (note) *note = QStringLiteral("命名模板越出输出目录,已跳过");
+        return {};
+    }
     const QString target = resolveConflict(wanted, spec.conflict);
     if (target.isEmpty()) {
         if (skipped) *skipped = true;   // 冲突策略=跳过

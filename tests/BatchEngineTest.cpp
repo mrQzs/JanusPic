@@ -4,6 +4,9 @@
 #include "BatchEngine.h"
 
 #include <QtTest>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QTemporaryDir>
 
@@ -36,6 +39,50 @@ private slots:
                             QDate(2026, 1, 1), QSize(1, 1), QString()),
                  QStringLiteral("a"));
     }
+    void rejectsPathTraversalTemplate() {
+        // H3(审查发现):命名模板含 ..\ 或绝对路径不得写出输出目录之外
+        // (Overwrite 更会覆盖外部文件)。越界即跳过、不落盘;正常模板照常写。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir root(tmp.path());
+        QVERIFY(root.mkpath(QStringLiteral("out")));
+        const QString outDir = root.absoluteFilePath(QStringLiteral("out"));
+
+        OutputSpec spec;
+        spec.dir = outDir;
+        spec.format = QStringLiteral("png");
+        spec.conflict = Conflict::Overwrite;   // 最危险策略:会覆盖外部同名文件
+
+        bool skipped = false; QString note;
+
+        // ① ..\ 逃逸到 out 的父目录(tmp 根)。
+        spec.nameTemplate = QStringLiteral("../{name}");
+        const QString r1 = writeOutput(sample(4, 4), QStringLiteral("a.png"),
+                                       spec, 1, QString(), &skipped, &note);
+        QVERIFY(r1.isEmpty());
+        QVERIFY(skipped);
+        QVERIFY(!QFile::exists(root.absoluteFilePath(QStringLiteral("a.png"))));
+
+        // ② 绝对路径模板(指向输出根之外)。
+        spec.nameTemplate = root.absoluteFilePath(QStringLiteral("evil"));
+        skipped = false;
+        const QString r2 = writeOutput(sample(4, 4), QStringLiteral("b.png"),
+                                       spec, 1, QString(), &skipped, &note);
+        QVERIFY(r2.isEmpty());
+        QVERIFY(skipped);
+        QVERIFY(!QFile::exists(root.absoluteFilePath(QStringLiteral("evil.png"))));
+
+        // ③ 正常模板仍写在输出根内。
+        spec.nameTemplate = QStringLiteral("{name}");
+        skipped = false;
+        const QString r3 = writeOutput(sample(4, 4), QStringLiteral("ok.png"),
+                                       spec, 1, QString(), &skipped, &note);
+        QVERIFY(!r3.isEmpty());
+        QVERIFY(!skipped);
+        QVERIFY(QFile::exists(r3));
+        QCOMPARE(QFileInfo(r3).absoluteDir().absolutePath(),
+                 QDir(outDir).absolutePath());
+    }
+
     void conflictPolicies() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const QString existing = tmp.filePath(QStringLiteral("x.jpg"));
