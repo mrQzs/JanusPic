@@ -48,6 +48,11 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
                                                       int page, bool forceFull) const {
     DecodeResult r;
     if (!m_registry) return r;
+    // 审查 H4 片3:解码在 worker 线程(QThreadPool)执行,任一 stream 方法(第三方
+    // 编解码:frameCount/size/readFrame/color 转换)抛异常穿透即 std::terminate。包
+    // 异常边界→置 error 空帧,走既有「发起即必完成」通道(worker 恒经 onFrameReady
+    // 投递 r;sync decodeCurrentFullSync 判 r.image.isNull() 空返)。
+    try {
     auto stream = m_registry->open(path);
     if (!stream) return r;
     // T8.1:页数顺手取(零额外 I/O);钳 ≥1 防实现报 0。
@@ -107,6 +112,13 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
         }
     }
     r.image = img;
+    } catch (const std::exception& ex) {
+        r.image = QImage();
+        r.error = QStringLiteral("decode threw: %1").arg(QString::fromUtf8(ex.what()));
+    } catch (...) {
+        r.image = QImage();
+        r.error = QStringLiteral("decode threw unknown exception");
+    }
     return r;
 }
 

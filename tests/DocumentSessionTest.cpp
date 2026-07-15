@@ -15,6 +15,8 @@
 #include <QThread>
 #include <QVariantMap>
 
+#include <stdexcept>
+
 using namespace janus;
 
 namespace {
@@ -120,6 +122,7 @@ private slots:
     void grayscaleProfileSkipped();                // ④灰度跳过(非目标锁定)
     void fullSyncNormalizesSameAsAsync();          // ⑤同步全解同真值
     void adobeRgbPngEndToEnd();                    // E2E:真文件真 registry 全链
+    void decodeIsolatesThrowingStream();           // 审查 H4 片3:解码异常边界
 };
 
 namespace {
@@ -1187,6 +1190,38 @@ void DocumentSessionTest::invalidateDropsInFlightDecode() {
     // 静置片刻：若旧飞行结果迟到且未被代际丢弃，会把当前帧改回红色。
     QTest::qWait(300);
     QCOMPARE(doc->currentImage().pixelColor(32, 32), QColor(0, 0, 200));
+}
+
+namespace {
+// 审查 H4 片3:readFrame/size 抛异常的桩——验证 decode 的异常边界不 terminate。
+class ThrowingStubStream : public core::IImageStream {
+public:
+    QSize  size() const noexcept override { return {8, 8}; }
+    QImage readFrame(int) override { throw std::runtime_error("decode boom"); }
+};
+class ThrowingStubRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        return std::make_unique<ThrowingStubStream>();
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("throwing-stub")}; }
+};
+}  // namespace
+
+// 审查 H4 片3:解码在 worker/sync 触碰第三方 stream 方法抛异常——被 decode 的异常
+// 边界捕获→空帧,不穿透 worker(否则 std::terminate)。进程存活+空帧即证隔离。
+void DocumentSessionTest::decodeIsolatesThrowingStream() {
+    ThrowingStubRegistry reg;
+    plugin::EventBus bus;
+    core::DocumentSession s(&reg, &bus, nullptr);
+    QVERIFY(s.open(QStringLiteral("stub://throw.png")));
+    // 同步 decode:抛异常流被隔离→空帧(确定性,若未捕获则 propagate→测试崩)。
+    QVERIFY(s.decodeCurrentFullSync().isNull());
+    // 异步 worker 上的同一解码同样不崩;给足时间,进程存活+当前帧空即证隔离。
+    QTest::qWait(150);
+    QVERIFY(s.currentImage().isNull());
 }
 
 #include "DocumentSessionTest.moc"

@@ -1,13 +1,32 @@
 #include "janus/plugin/EventBus.h"
 
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QThread>
 
 #include <algorithm>
+#include <cstdio>
+#include <exception>
 #include <utility>
 
 namespace janus::plugin {
+
+namespace {
+// 审查 H4 片3:订阅者回调抛异常的诊断——绕可能抛的 Qt message handler(QDebug 析构
+// noexcept),直写 stderr,整段 try 吞并。使派发循环不因一次日志失败中断后续订阅者。
+void warnHandlerThrew(const QString& topic, const char* detail) noexcept {
+    try {
+        QString line = QStringLiteral("EventBus handler threw (topic=") + topic + QLatin1Char(')');
+        if (detail) line += QStringLiteral(": ") + QString::fromUtf8(detail);
+        const QByteArray u = line.toUtf8();
+        std::fputs("janus.pluginmgr(event): ", stderr);
+        std::fputs(u.constData(), stderr);
+        std::fputc('\n', stderr);
+    } catch (...) {
+    }
+}
+}  // namespace
 
 EventBus::EventBus() = default;
 EventBus::~EventBus() = default;
@@ -47,8 +66,19 @@ void EventBus::publish(const QString& topic, const QVariantMap& payload) {
         std::scoped_lock lock(m_mutex);
         snapshot = m_subs.value(topic);
     }
-    for (const auto& s : snapshot) {
-        if (s.handler) s.handler(payload);
+    // 审查 H4 片3:as_const 迭代快照——非 const QList::begin() 会 detach 复制
+    // Subscription(内含 std::function handler,复制可抛),发生在 try 之外(同片2
+    // Re-1)。每个订阅者回调是第三方代码,抛异常须隔离:一个坏订阅者不得中断其余
+    // 订阅者的派发、也不得穿透 publish 逃入调用方(宿主线程→terminate)。
+    for (const auto& s : std::as_const(snapshot)) {
+        if (!s.handler) continue;
+        try {
+            s.handler(payload);
+        } catch (const std::exception& ex) {
+            warnHandlerThrew(topic, ex.what());
+        } catch (...) {
+            warnHandlerThrew(topic, nullptr);
+        }
     }
 }
 

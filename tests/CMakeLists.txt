@@ -14,6 +14,15 @@ target_link_libraries(tRecentFiles PRIVATE
     janus::janus-core janus::janus-base Qt6::Test)
 add_test(NAME RecentFiles COMMAND tRecentFiles)
 
+# 审查 H4 片3:ImageSourceRegistry::open 每源异常隔离。私有类(未导出),直编源
+# (DirectoryNavigator 先例);链 janus-core 提供 IImageSource 接口符号,Gui 供 QImage。
+add_executable(tImageSourceRegistry ImageSourceRegistryTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/ImageSourceRegistry.cpp)
+target_include_directories(tImageSourceRegistry PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tImageSourceRegistry PRIVATE
+    janus::janus-core janus::janus-base Qt6::Test Qt6::Gui)
+add_test(NAME ImageSourceRegistry COMMAND tImageSourceRegistry)
+
 add_executable(tSingleInstanceGuard SingleInstanceGuardTest.cpp)
 target_link_libraries(tSingleInstanceGuard PRIVATE
     janus::janus-base Qt6::Test Qt6::Network)   # Network:测试用原始 QLocalSocket 直连

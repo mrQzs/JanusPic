@@ -99,7 +99,16 @@ bool CommandRegistry::trigger(const QString& id) {
         if (it == m_commands.end() || !it->trigger) return false;
         fn = it->trigger;
     }
-    fn();
+    // 审查 H4 片3:命令回调是第三方插件代码,在宿主(UI)线程同步执行。抛异常若
+    // 穿透 trigger 会逃入 Qt 事件循环触发 terminate;隔离并 best-effort 记录(经
+    // warnSafely 绕可能抛的 message handler)。命令确已找到并派发,故仍返 true。
+    try {
+        fn();
+    } catch (const std::exception& ex) {
+        warnSafely("command trigger threw", id, ex.what());
+    } catch (...) {
+        warnSafely("command trigger threw", id);
+    }
     return true;
 }
 

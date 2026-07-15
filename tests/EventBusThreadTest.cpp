@@ -9,6 +9,8 @@
 #include <QCoreApplication>
 #include <QRegularExpression>
 
+#include <atomic>
+#include <stdexcept>
 #include <thread>
 
 class EventBusThreadTest : public QObject {
@@ -36,6 +38,20 @@ private slots:
         std::thread th([&bus] { bus.publish(QStringLiteral("t.worker"), {}); });
         th.join();
         QCOMPARE(hits.load(), 1);
+    }
+
+    // 审查 H4 片3:一个订阅者回调抛异常被隔离——不中断对其余订阅者的派发、不穿透
+    // publish 逃入调用方(宿主线程→terminate)。抛异常者前后的订阅者均执行。
+    void publishIsolatesHandlerException() {
+        janus::plugin::EventBus bus;
+        int before = 0, after = 0;
+        bus.subscribe(QStringLiteral("t.iso"), [&](const QVariantMap&) { ++before; });
+        bus.subscribe(QStringLiteral("t.iso"),
+                      [](const QVariantMap&) { throw std::runtime_error("handler boom"); });
+        bus.subscribe(QStringLiteral("t.iso"), [&](const QVariantMap&) { ++after; });
+        bus.publish(QStringLiteral("t.iso"), {});   // 不崩、不穿透
+        QCOMPARE(before, 1);
+        QCOMPARE(after, 1);   // 抛异常订阅者后的仍执行(派发未被中断)
     }
 };
 
