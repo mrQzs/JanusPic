@@ -46,12 +46,14 @@ private:
     class RecordingCommands;
     class RecordingServices;
     class RecordingEvents;
+    class GuardedImageSources;
 
     ICoreContext* m_parent;
     QString       m_ownerId;
-    std::unique_ptr<RecordingCommands> m_commands;
-    std::unique_ptr<RecordingServices> m_services;
-    std::unique_ptr<RecordingEvents>   m_events;
+    std::unique_ptr<RecordingCommands>    m_commands;
+    std::unique_ptr<RecordingServices>    m_services;
+    std::unique_ptr<RecordingEvents>      m_events;
+    std::unique_ptr<GuardedImageSources>  m_imageSources;
 };
 
 }  // namespace janus::core

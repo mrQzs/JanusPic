@@ -2,6 +2,7 @@
 // rollback 只撤本插件项——命令 id 冲突的失败注册不记、回滚不误删他插件命令。
 #include "ScopedPluginContext.h"
 
+#include "janus/core/IImageSource.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -59,12 +60,23 @@ public:
     QHash<SubscriptionId, QString> m_subs;
 };
 
+// 复审六轮:假图像源注册表——计 registerSource 到达次数,验证经作用域上下文封禁。
+class FakeImageSources : public janus::core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<janus::core::IImageSource>) override { ++m_registered; }
+    std::unique_ptr<janus::core::IImageStream> open(const QString&) override { return nullptr; }
+    QStringList supportedExtensions() const override { return {QStringLiteral("fake")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("FakeSource")}; }
+    int m_registered = 0;
+};
+
 class FakeContext : public janus::core::ICoreContext {
 public:
-    FakeContext(jp::ICommandRegistry* c, jp::IServiceLocator* s, jp::IEventBus* e)
-        : m_c(c), m_s(s), m_e(e) {}
+    FakeContext(jp::ICommandRegistry* c, jp::IServiceLocator* s, jp::IEventBus* e,
+                janus::core::IImageSourceRegistry* img = nullptr)
+        : m_c(c), m_s(s), m_e(e), m_img(img) {}
     janus::core::IDocumentSession*     document()     const noexcept override { return nullptr; }
-    janus::core::IImageSourceRegistry* imageSources() const noexcept override { return nullptr; }
+    janus::core::IImageSourceRegistry* imageSources() const noexcept override { return m_img; }
     jp::IServiceLocator*  services()  const noexcept override { return m_s; }
     jp::IEventBus*        eventBus()  const noexcept override { return m_e; }
     jp::ICommandRegistry* commands()  const noexcept override { return m_c; }
@@ -72,6 +84,7 @@ public:
     janus::base::IConfigStore* config() const noexcept override { return nullptr; }
     janus::core::IDirectoryNavigator* navigator() const noexcept override { return nullptr; }
     jp::ICommandRegistry* m_c; jp::IServiceLocator* m_s; jp::IEventBus* m_e;
+    janus::core::IImageSourceRegistry* m_img;
 };
 
 jp::Command cmd(const char* id) { jp::Command c; c.id = QString::fromLatin1(id); return c; }
@@ -190,6 +203,21 @@ private slots:
         QVERIFY(!svcs.m_svcs.contains(QStringLiteral("IFoo")));
     }
 
+    // 复审六轮(高):imageSources() 经守卫代理——registerSource 一律封禁(无 unregister
+    // API 无法回滚,且会绕过 seal),读方法透传只读安全。
+    void imageSourcesBlocksRegisterButPassesReads() {
+        FakeCommands cmds; FakeServices svcs; FakeEvents events; FakeImageSources img;
+        FakeContext parent(&cmds, &svcs, &events, &img);
+        ScopedPluginContext ctx(&parent, QStringLiteral("com.test"));
+
+        ctx.imageSources()->registerSource(nullptr);   // 封禁:不得到达真实注册表
+        QCOMPARE(img.m_registered, 0);
+
+        // 读方法透传。
+        QCOMPARE(ctx.imageSources()->sourceNames(), (QStringList{QStringLiteral("FakeSource")}));
+        QCOMPARE(ctx.imageSources()->supportedExtensions(), (QStringList{QStringLiteral("fake")}));
+    }
+
     // 审查片1 P1:命令变更监听器不转发给父注册表——否则捕获插件 this 的监听器
     // 无法随 rollback 撤销,插件析构后触发即 UAF。
     void doesNotForwardCommandChangeListeners() {
@@ -207,12 +235,13 @@ private slots:
         FakeContext parent(&cmds, &svcs, &events);
         ScopedPluginContext ctx(&parent, QStringLiteral("com.test"));
         QCOMPARE(ctx.document(), nullptr);
-        QCOMPARE(ctx.imageSources(), nullptr);
         QCOMPARE(ctx.navigator(), nullptr);
-        // 包装访问器返回代理(非父的原始注册表)。
+        // 包装访问器返回代理(非父的原始注册表)。imageSources 亦经守卫代理(封禁
+        // registerSource,复审六轮),故非空即便父为 null。
         QVERIFY(ctx.commands() != &cmds);
         QVERIFY(ctx.services() != &svcs);
         QVERIFY(ctx.eventBus() != &events);
+        QVERIFY(ctx.imageSources() != nullptr);
     }
 };
 
