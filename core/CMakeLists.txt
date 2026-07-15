@@ -20,6 +20,8 @@ set(_public_headers
 set(_sources
     src/ApngDecoder.cpp
     src/CoreContext.cpp
+    src/ScopedPluginContext.cpp
+    src/ScopedPluginContext.h
     src/OklchColor.cpp
     src/ThemeTokens.cpp
     src/ThemeStyleSheet.cpp

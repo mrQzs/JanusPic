@@ -116,6 +116,16 @@ add_dependencies(tPluginManagerFixtures
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 
+# 审查 H2 片1:ScopedPluginContext 每插件作用域上下文——记成功注册项 + 回滚
+# 只撤本插件(id 冲突不误删他插件)。直编 core 私有源;假注册表,GUILESS。
+add_executable(tScopedPluginContext ScopedPluginContextTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/ScopedPluginContext.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/ScopedPluginContext.h)
+target_include_directories(tScopedPluginContext PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tScopedPluginContext PRIVATE
+    janus::janus-core janus::janus-plugin-sdk janus::janus-base Qt6::Test)
+add_test(NAME ScopedPluginContext COMMAND tScopedPluginContext)
+
 # R1/T2.1:解码决策纯函数(header-only,全边界)。
 add_executable(tDecodePolicy DecodePolicyTest.cpp)
 target_link_libraries(tDecodePolicy PRIVATE janus::janus-core janus::janus-base Qt6::Test)
