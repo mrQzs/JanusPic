@@ -45,14 +45,15 @@ QSet<QString> commandIds(const core::CoreContext& ctx) {
     return ids;
 }
 
-// 复审 Re-3:强制「回滚不完整」的伪工厂——包装真 ScopedContextFactory,但让句柄的
-// rollback() 真回滚后返回 false,驱动 PluginManager 的「泄漏隔离不 destroy」路径。
+// 复审 Re-3 / 4-5:强制「回滚不完整且留真残留」的伪工厂——包装真 ScopedContextFactory,
+// 但句柄的 rollback() **不撤销任何项**(模拟移除前抛的注册表)并报 false,驱动
+// PluginManager 的「泄漏隔离不 destroy/不 shutdown」路径,且留下真实残留回调供验证。
 class IncompleteRollbackHandle final : public plugin::IScopedPluginContext {
 public:
     explicit IncompleteRollbackHandle(std::unique_ptr<plugin::IScopedPluginContext> inner)
         : m_inner(std::move(inner)) {}
     janus::core::ICoreContext* context() noexcept override { return m_inner->context(); }
-    bool rollback() override { m_inner->rollback(); return false; }  // 真撤销但报不完整
+    bool rollback() override { return false; }   // 不撤销任何项(留真残留)+ 报不完整
 private:
     std::unique_ptr<plugin::IScopedPluginContext> m_inner;
 };
@@ -370,6 +371,7 @@ void PluginManagerTest::cleansUpWhenActivateAndShutdownThrow() {
 void PluginManagerTest::leaksPluginWhenRollbackIncomplete() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerIncompleteRollback"));
     cfg.remove(QStringLiteral("test/act-destroyed"));
+    cfg.remove(QStringLiteral("test/act-triggered"));
     cfg.sync();
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     IncompleteRollbackFactory factory;
@@ -388,9 +390,19 @@ void PluginManagerTest::leaksPluginWhenRollbackIncomplete() {
     QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-zafter")).state,
              plugin::PluginState::Active);
 
-    // 关键:rollback 报不完整→插件被泄漏而非 destroy→析构标记**未**写。
+    // rollback 报不完整→插件被泄漏而非 destroy(也未 shutdown)→析构标记**未**写。
     QVERIFY2(!cfg.get(QStringLiteral("test/act-destroyed"), false).toBool(),
              "回滚不完整时失败插件应被泄漏隔离,不得 destroy(否则残留注册→UAF)");
+
+    // 回滚不完整=残留未撤销:act.cmd 仍在真实注册表(证 rollback 确未移除)。
+    QVERIFY2(commandIds(ctx).contains(QStringLiteral("act.cmd")),
+             "回滚不完整应留下真实残留命令");
+
+    // 调用残留回调:它捕获插件 this、用插件存的作用域上下文、代码在泄漏模块内。能
+    // 成功写标记即证 plugin+scoped+module 三者均被保活(删 scoped/lib.release 之一即崩)。
+    QVERIFY(ctx.commands()->trigger(QStringLiteral("act.cmd")));
+    QVERIFY2(cfg.get(QStringLiteral("test/act-triggered"), false).toBool(),
+             "残留回调应可安全调用(插件/作用域上下文/模块均须保活)");
 }
 
 QTEST_MAIN(PluginManagerTest)

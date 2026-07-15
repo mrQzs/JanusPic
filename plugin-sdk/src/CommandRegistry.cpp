@@ -14,9 +14,14 @@ namespace {
 // 非正常返回,H1 的账本漏记 UAF 又成立。故绕过 Qt message handler——QDebug 析构是
 // noexcept,若第三方装了会抛的 handler 即 std::terminate,外层 try 抓不到;直写
 // stderr(C 函数不抛、不经 handler),整段包 try 吞普通异常(如 toUtf8 的 bad_alloc)。
-void warnSafely(const QString& msg) noexcept {
+// 复审四轮(中 4-3):消息串**在 try 内**构造——.arg()/fromUtf8() 若在进入本函数前
+// 执行,其 bad_alloc 会逃出到 catch 处(重破 H1)。故只收原始片段,内部拼装+吞并。
+void warnSafely(const char* what, const QString& id, const char* detail = nullptr) noexcept {
     try {
-        const QByteArray u = msg.toUtf8();
+        QString line = QStringLiteral("CommandRegistry ") + QString::fromUtf8(what)
+                     + QStringLiteral(" (id=") + id + QLatin1Char(')');
+        if (detail) line += QStringLiteral(": ") + QString::fromUtf8(detail);
+        const QByteArray u = line.toUtf8();
         std::fputs("janus.pluginmgr(listener): ", stderr);
         std::fputs(u.constData(), stderr);
         std::fputc('\n', stderr);
@@ -52,11 +57,9 @@ bool CommandRegistry::registerCommand(Command cmd) {
         try {
             l(snapshot);
         } catch (const std::exception& ex) {
-            warnSafely(QStringLiteral("CommandRegistry onCommandRegistered listener threw "
-                                      "(id=%1): %2").arg(snapshot.id, QString::fromUtf8(ex.what())));
+            warnSafely("onCommandRegistered listener threw", snapshot.id, ex.what());
         } catch (...) {
-            warnSafely(QStringLiteral("CommandRegistry onCommandRegistered listener threw "
-                                      "(id=%1)").arg(snapshot.id));
+            warnSafely("onCommandRegistered listener threw", snapshot.id);
         }
     }
     return true;
@@ -80,11 +83,9 @@ bool CommandRegistry::unregisterCommand(const QString& id) {
         try {
             l(id);
         } catch (const std::exception& ex) {
-            warnSafely(QStringLiteral("CommandRegistry onCommandUnregistered listener threw "
-                                      "(id=%1): %2").arg(id, QString::fromUtf8(ex.what())));
+            warnSafely("onCommandUnregistered listener threw", id, ex.what());
         } catch (...) {
-            warnSafely(QStringLiteral("CommandRegistry onCommandUnregistered listener threw "
-                                      "(id=%1)").arg(id));
+            warnSafely("onCommandUnregistered listener threw", id);
         }
     }
     return true;

@@ -47,13 +47,19 @@ public:
         // 返回完整性:某项 unregister 抛出即无法确认该资源已移除(残留可能仍指向
         // 插件),标记 complete=false,由 PluginManager 改走「泄漏隔离」不 destroy。
         // 正常情形(真实注册表锁内先移除再隔离通知)恒 complete=true。
+        // 复审四轮(中 4-4):只从账本剔除**已确认移除**的项;未确认(抛出)的保留,
+        // 使二次调用仍如实报不完整、且可重试(接口契约:幂等、true=全部确认撤销)。
         bool complete = true;
+        QList<QString> remaining;
         for (auto it = m_ids.rbegin(); it != m_ids.rend(); ++it) {
-            if (!m_real) continue;
-            try { m_real->unregisterCommand(*it); }
-            catch (...) { complete = false; }
+            bool removed = false;
+            if (m_real) {
+                try { m_real->unregisterCommand(*it); removed = true; }
+                catch (...) { complete = false; }
+            }
+            if (!removed) remaining.push_front(*it);
         }
-        m_ids.clear();
+        m_ids = std::move(remaining);
         return complete;
     }
 
@@ -81,14 +87,18 @@ public:
     }
 
     bool rollback() {
-        // 复审 Re-3:逐项隔离,完整撤销不抛;返回完整性(理由同 RecordingCommands)。
+        // 复审 Re-3 / 4-4:逐项隔离、返回完整性、只剔除已确认移除项(理由同上)。
         bool complete = true;
+        QList<QString> remaining;
         for (auto it = m_ifaces.rbegin(); it != m_ifaces.rend(); ++it) {
-            if (!m_real) continue;
-            try { m_real->unregisterService(*it); }
-            catch (...) { complete = false; }
+            bool removed = false;
+            if (m_real) {
+                try { m_real->unregisterService(*it); removed = true; }
+                catch (...) { complete = false; }
+            }
+            if (!removed) remaining.push_front(*it);
         }
-        m_ifaces.clear();
+        m_ifaces = std::move(remaining);
         return complete;
     }
 
@@ -117,14 +127,18 @@ public:
     }
 
     bool rollback() {
-        // 复审 Re-3:逐项隔离,完整撤销不抛;返回完整性(理由同 RecordingCommands)。
+        // 复审 Re-3 / 4-4:逐项隔离、返回完整性、只剔除已确认移除项(理由同上)。
         bool complete = true;
+        QList<jp::IEventBus::SubscriptionId> remaining;
         for (auto it = m_subs.rbegin(); it != m_subs.rend(); ++it) {
-            if (!m_real) continue;
-            try { m_real->unsubscribe(*it); }
-            catch (...) { complete = false; }
+            bool removed = false;
+            if (m_real) {
+                try { m_real->unsubscribe(*it); removed = true; }
+                catch (...) { complete = false; }
+            }
+            if (!removed) remaining.push_front(*it);
         }
-        m_subs.clear();
+        m_subs = std::move(remaining);
         return complete;
     }
 

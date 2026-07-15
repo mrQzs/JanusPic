@@ -37,6 +37,13 @@ public:
         janus::plugin::Command c;
         c.id    = QStringLiteral("act.cmd");
         c.title = QStringLiteral("Act Command");
+        // 复审 Re-3/4-5:trigger 捕获插件 this、用插件存的 ctx(=作用域上下文)、代码
+        // 在本模块内。回滚不完整泄漏隔离时,若三者任一被释放,调用此残留回调即 UAF/
+        // 崩溃;能正常写下标记即证三者(插件/作用域上下文/模块)均被保活。
+        c.trigger = [this] {
+            if (m_ctx && m_ctx->config())
+                m_ctx->config()->set(QStringLiteral("test/act-triggered"), true);
+        };
         ctx->commands()->registerCommand(std::move(c));
         return true;
     }
