@@ -225,40 +225,46 @@ int PluginManager::loadAll() {
     const QVector<int> loadOrder = resolveDependencyOrder(m_entries);
     // ABI gate currently accepts the single manifest version we emit (1).
 
-    // 审查 H2/片2 复核(高):失败清理必须异常隔离——插件 shutdown()/destroy() 是
-    // 第三方代码、作用域 rollback() 亦可能抛;任一穿透会跳过其余清理并中断后续
-    // 插件加载(异常逃出 loadAll)。各步独立 try/catch 吞并记录(与 unloadAll
-    // 同构);destroy 用 std::exchange 移交所有权,禁止对同一指针二次销毁。
-    auto safeShutdown = [&log](IPlugin* p, const QString& id) noexcept {
+    // 审查 H2/复核(高):失败清理必须异常隔离——插件 shutdown()/destroy() 是第三方
+    // 代码、作用域 rollback() 亦可能抛;任一穿透会跳过其余清理并中断后续插件加载
+    // (异常逃出 loadAll)。各步独立 try/catch 吞并记录(与 unloadAll 同构);destroy
+    // 用 std::exchange 移交所有权,禁止对同一指针二次销毁。
+    // 复审(高 Re-2):日志本身也可能抛(Logger 未声明 noexcept;若经用户回调),
+    // noexcept 助手内直接 log.warn 抛出即 terminate,失败分支外层 log.warn 抛出则逃出
+    // loadAll 阻断后续插件。故所有清理/失败路径的日志一律走 safeLog(吞并一切)。
+    auto safeLog = [&log](const QString& msg) noexcept {
+        try { log.warn(kLogCat, msg); } catch (...) {}
+    };
+    auto safeShutdown = [&safeLog](IPlugin* p, const QString& id) noexcept {
         if (!p) return;
         try { p->shutdown(); }
         catch (const std::exception& ex) {
-            log.warn(kLogCat, QStringLiteral("cleanup shutdown() threw %1: %2")
-                                  .arg(id, QString::fromUtf8(ex.what())));
+            safeLog(QStringLiteral("cleanup shutdown() threw %1: %2")
+                        .arg(id, QString::fromUtf8(ex.what())));
         } catch (...) {
-            log.warn(kLogCat, QStringLiteral("cleanup shutdown() threw %1").arg(id));
+            safeLog(QStringLiteral("cleanup shutdown() threw %1").arg(id));
         }
     };
-    auto safeRollback = [&log](IScopedPluginContext* s, const QString& id) noexcept {
+    auto safeRollback = [&safeLog](IScopedPluginContext* s, const QString& id) noexcept {
         if (!s) return;
         try { s->rollback(); }
         catch (const std::exception& ex) {
-            log.warn(kLogCat, QStringLiteral("cleanup rollback threw %1: %2")
-                                  .arg(id, QString::fromUtf8(ex.what())));
+            safeLog(QStringLiteral("cleanup rollback threw %1: %2")
+                        .arg(id, QString::fromUtf8(ex.what())));
         } catch (...) {
-            log.warn(kLogCat, QStringLiteral("cleanup rollback threw %1").arg(id));
+            safeLog(QStringLiteral("cleanup rollback threw %1").arg(id));
         }
     };
-    auto safeDestroy = [&log](void (*destroy)(IPlugin*), IPlugin*& p,
-                              const QString& id) noexcept {
+    auto safeDestroy = [&safeLog](void (*destroy)(IPlugin*), IPlugin*& p,
+                                  const QString& id) noexcept {
         IPlugin* q = std::exchange(p, nullptr);   // 移交所有权:后续分支不再重试
         if (!q || !destroy) return;
         try { destroy(q); }
         catch (const std::exception& ex) {
-            log.warn(kLogCat, QStringLiteral("cleanup destroy() threw %1: %2")
-                                  .arg(id, QString::fromUtf8(ex.what())));
+            safeLog(QStringLiteral("cleanup destroy() threw %1: %2")
+                        .arg(id, QString::fromUtf8(ex.what())));
         } catch (...) {
-            log.warn(kLogCat, QStringLiteral("cleanup destroy() threw %1").arg(id));
+            safeLog(QStringLiteral("cleanup destroy() threw %1").arg(id));
         }
     };
 
@@ -359,14 +365,14 @@ int PluginManager::loadAll() {
             entry.error = QStringLiteral("plugin create() threw: %1")
                               .arg(QString::fromUtf8(ex.what()));
             lib->unload();
-            log.warn(kLogCat, QStringLiteral("create failed %1: %2")
-                                  .arg(entry.metadata.id, entry.error));
+            safeLog(QStringLiteral("create failed %1: %2")
+                        .arg(entry.metadata.id, entry.error));
             continue;
         } catch (...) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin create() threw unknown exception");
             lib->unload();
-            log.warn(kLogCat, QStringLiteral("create failed %1").arg(entry.metadata.id));
+            safeLog(QStringLiteral("create failed %1").arg(entry.metadata.id));
             continue;
         }
         if (!p) {
@@ -389,8 +395,8 @@ int PluginManager::loadAll() {
             safeRollback(scoped.get(), entry.metadata.id);
             safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
-            log.warn(kLogCat, QStringLiteral("init failed %1: %2")
-                                  .arg(entry.metadata.id, entry.error));
+            safeLog(QStringLiteral("init failed %1: %2")
+                        .arg(entry.metadata.id, entry.error));
             continue;
         } catch (...) {
             entry.state = PluginState::Error;
@@ -398,7 +404,7 @@ int PluginManager::loadAll() {
             safeRollback(scoped.get(), entry.metadata.id);
             safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
-            log.warn(kLogCat, QStringLiteral("init failed %1").arg(entry.metadata.id));
+            safeLog(QStringLiteral("init failed %1").arg(entry.metadata.id));
             continue;
         }
         if (!initOk) {
@@ -407,7 +413,7 @@ int PluginManager::loadAll() {
             safeRollback(scoped.get(), entry.metadata.id);
             safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
-            log.warn(kLogCat, QStringLiteral("init failed %1").arg(entry.metadata.id));
+            safeLog(QStringLiteral("init failed %1").arg(entry.metadata.id));
             continue;
         }
 
@@ -427,8 +433,8 @@ int PluginManager::loadAll() {
             safeRollback(scoped.get(), entry.metadata.id);
             safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
-            log.warn(kLogCat, QStringLiteral("activate failed %1: %2")
-                                  .arg(entry.metadata.id, entry.error));
+            safeLog(QStringLiteral("activate failed %1: %2")
+                        .arg(entry.metadata.id, entry.error));
             continue;
         } catch (...) {
             entry.state = PluginState::Error;
@@ -437,7 +443,7 @@ int PluginManager::loadAll() {
             safeRollback(scoped.get(), entry.metadata.id);
             safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
-            log.warn(kLogCat, QStringLiteral("activate failed %1").arg(entry.metadata.id));
+            safeLog(QStringLiteral("activate failed %1").arg(entry.metadata.id));
             continue;
         }
 

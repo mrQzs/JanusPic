@@ -43,8 +43,13 @@ public:
     void onCommandUnregistered(RemovalHandler) override {}
 
     void rollback() {
-        for (auto it = m_ids.rbegin(); it != m_ids.rend(); ++it)
-            if (m_real) m_real->unregisterCommand(*it);
+        // 复审(高 Re-3):逐项异常隔离——某项注销抛出不得跳过其余项。PluginManager
+        // 在 rollback 之后无条件 destroy 插件,故 rollback 必须**完整**撤销所有已记账
+        // 项且不抛;否则残留注册指向已销毁插件→UAF。清空账本以幂等。
+        for (auto it = m_ids.rbegin(); it != m_ids.rend(); ++it) {
+            if (!m_real) continue;
+            try { m_real->unregisterCommand(*it); } catch (...) {}
+        }
         m_ids.clear();
     }
 
@@ -72,8 +77,11 @@ public:
     }
 
     void rollback() {
-        for (auto it = m_ifaces.rbegin(); it != m_ifaces.rend(); ++it)
-            if (m_real) m_real->unregisterService(*it);
+        // 复审 Re-3:逐项隔离,完整撤销不抛(理由同 RecordingCommands)。
+        for (auto it = m_ifaces.rbegin(); it != m_ifaces.rend(); ++it) {
+            if (!m_real) continue;
+            try { m_real->unregisterService(*it); } catch (...) {}
+        }
         m_ifaces.clear();
     }
 
@@ -102,8 +110,11 @@ public:
     }
 
     void rollback() {
-        for (auto it = m_subs.rbegin(); it != m_subs.rend(); ++it)
-            if (m_real) m_real->unsubscribe(*it);
+        // 复审 Re-3:逐项隔离,完整撤销不抛(理由同 RecordingCommands)。
+        for (auto it = m_subs.rbegin(); it != m_subs.rend(); ++it) {
+            if (!m_real) continue;
+            try { m_real->unsubscribe(*it); } catch (...) {}
+        }
         m_subs.clear();
     }
 

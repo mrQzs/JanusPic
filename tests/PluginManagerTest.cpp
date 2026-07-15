@@ -308,6 +308,8 @@ void PluginManagerTest::rollbackSurvivesThrowingRegistrationListener() {
 // 被回滚、peer/zafter 均加载(loadAll 未因 shutdown 抛异常而崩溃或提前终止)。
 void PluginManagerTest::cleansUpWhenActivateAndShutdownThrow() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerActivateThrow"));
+    cfg.remove(QStringLiteral("test/act-destroyed"));   // 复审 Re-4:重置 destroy 标记
+    cfg.sync();
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     core::ScopedContextFactory factory;
 
@@ -331,6 +333,9 @@ void PluginManagerTest::cleansUpWhenActivateAndShutdownThrow() {
              "activate 失败后 rollback 须仍执行(shutdown 抛异常不得跳过)");
     QVERIFY2(ids.contains(QStringLiteral("peer.cmd")) && ids.contains(QStringLiteral("after.cmd")),
              "前后插件均应加载(loadAll 未被 shutdown 异常中断)");
+    // 复审 Re-4:证 destroy 必达——失败插件析构写下的标记应可见(删 safeDestroy 即红)。
+    QVERIFY2(cfg.get(QStringLiteral("test/act-destroyed"), false).toBool(),
+             "activate 失败后插件对象须被 destroy(rollback 与 destroy 均必达)");
 }
 
 QTEST_MAIN(PluginManagerTest)
