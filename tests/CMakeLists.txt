@@ -1744,7 +1744,7 @@ set_tests_properties(ThemeTokens PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
 # Qt6Test(d).dll 不随 app 的 windeployqt 部署；把 Qt bin 加进各测试 PATH，使 ctest 自包含。
-set_tests_properties(DirectoryNavigator RecentFiles PluginManager CrashHandler FrameCache DocumentSession PROPERTIES
+set_tests_properties(DirectoryNavigator RecentFiles PluginManager CrashHandler FrameCache DocumentSession ImageSourceRegistry PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
 # QSQLITE 驱动从 QT_PLUGIN_PATH/sqldrivers 加载。

@@ -48,10 +48,12 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
                                                       int page, bool forceFull) const {
     DecodeResult r;
     if (!m_registry) return r;
-    // 审查 H4 片3:解码在 worker 线程(QThreadPool)执行,任一 stream 方法(第三方
-    // 编解码:frameCount/size/readFrame/color 转换)抛异常穿透即 std::terminate。包
-    // 异常边界→置 error 空帧,走既有「发起即必完成」通道(worker 恒经 onFrameReady
-    // 投递 r;sync decodeCurrentFullSync 判 r.image.isNull() 空返)。
+    // 审查 H4 片3:解码在 worker 线程(QThreadPool)执行,**可抛**的 stream 操作
+    // (registry->open、readFrame/readFrameScaled、QImage 颜色转换)抛异常穿透即
+    // std::terminate。包异常边界→置 error 空帧,走既有「发起即必完成」通道(worker
+    // 恒经 onFrameReady 投递 r;sync decodeCurrentFullSync 判 r.image.isNull() 空返)。
+    // 注:size()/frameCount() 声明 noexcept——插件从中抛异常在其函数内即 terminate
+    // (C++ noexcept 语义),本边界无法也不应捕获;属元数据访问器契约(复审 P3-1)。
     try {
     auto stream = m_registry->open(path);
     if (!stream) return r;
@@ -113,8 +115,15 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     }
     r.image = img;
     } catch (const std::exception& ex) {
+        // 复审片3(中 P3-3):错误串构造(.arg/fromUtf8)会分配、可再抛(尤其 OOM/巨图
+        // ——恰是最需隔离处);再抛不落兄弟 catch 而穿透 worker→terminate。故内层 try
+        // + 静态回退(QStringLiteral 赋值 O(1) 共享静态数据,不分配、不抛)。
         r.image = QImage();
-        r.error = QStringLiteral("decode threw: %1").arg(QString::fromUtf8(ex.what()));
+        try {
+            r.error = QStringLiteral("decode threw: %1").arg(QString::fromUtf8(ex.what()));
+        } catch (...) {
+            r.error = QStringLiteral("decode threw");
+        }
     } catch (...) {
         r.image = QImage();
         r.error = QStringLiteral("decode threw unknown exception");

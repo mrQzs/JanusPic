@@ -97,7 +97,18 @@ bool CommandRegistry::trigger(const QString& id) {
         std::scoped_lock lock(m_mutex);
         auto it = m_commands.find(id);
         if (it == m_commands.end() || !it->trigger) return false;
-        fn = it->trigger;
+        // 复审片3(高 P3-2):复制 std::function 会复制其插件 target,复制构造/分配
+        // 可抛——须在异常边界内,否则从此处穿透(在 fn() 的 try 之外)。复制失败即
+        // 无法取出回调副本,记录后返 true(命令确已找到)。
+        try {
+            fn = it->trigger;
+        } catch (const std::exception& ex) {
+            warnSafely("command trigger copy threw", id, ex.what());
+            return true;
+        } catch (...) {
+            warnSafely("command trigger copy threw", id);
+            return true;
+        }
     }
     // 审查 H4 片3:命令回调是第三方插件代码,在宿主(UI)线程同步执行。抛异常若
     // 穿透 trigger 会逃入 Qt 事件循环触发 terminate;隔离并 best-effort 记录(经

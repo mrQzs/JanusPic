@@ -45,6 +45,28 @@ public:
     QString     name() const override { return QStringLiteral("good"); }
 };
 
+// 复审片3:canHandle 通过但 open() 抛(std)——open 路径的异常须隔离,试下一源。
+class OpenThrowsSource final : public IImageSource {
+public:
+    bool canHandle(const QByteArray&, const QString&) const override { return true; }
+    std::unique_ptr<IImageStream> open(const QString&) override {
+        throw std::runtime_error("open boom");
+    }
+    QStringList supportedExtensions() const override { return {}; }
+    int         priority() const override { return 90; }
+    QString     name() const override { return QStringLiteral("open-throws"); }
+};
+
+// 复审片3 P3-5:canHandle 抛**非 std::exception**——验证 registry 的 catch(...) 兜底。
+class IntThrowSource final : public IImageSource {
+public:
+    bool canHandle(const QByteArray&, const QString&) const override { throw 42; }
+    std::unique_ptr<IImageStream> open(const QString&) override { return nullptr; }
+    QStringList supportedExtensions() const override { return {}; }
+    int         priority() const override { return 95; }
+    QString     name() const override { return QStringLiteral("int-throws"); }
+};
+
 }  // namespace
 
 class ImageSourceRegistryTest : public QObject {
@@ -66,7 +88,19 @@ private slots:
         reg.registerSource(std::make_shared<ThrowingSource>());
         QVERIFY(reg.open(QStringLiteral("whatever.png")) == nullptr);
     }
+
+    // 复审片3:canHandle 抛非 std(catch...)、open() 抛 std 两坏源均被隔离,好源接管。
+    void openIsolatesOpenThrowAndNonStd() {
+        ImageSourceRegistry reg;
+        reg.registerSource(std::make_shared<IntThrowSource>());     // 95:canHandle 抛 int
+        reg.registerSource(std::make_shared<OpenThrowsSource>());   // 90:open 抛 std
+        reg.registerSource(std::make_shared<GoodSource>());         // 0:接管
+        auto stream = reg.open(QStringLiteral("whatever.png"));
+        QVERIFY(stream != nullptr);
+        QCOMPARE(stream->size(), QSize(4, 4));
+    }
 };
 
-QTEST_MAIN(ImageSourceRegistryTest)
+// GUILESS(QCoreApplication):仅用 QImage 像素操作,不需平台插件/QGuiApplication。
+QTEST_GUILESS_MAIN(ImageSourceRegistryTest)
 #include "ImageSourceRegistryTest.moc"

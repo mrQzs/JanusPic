@@ -123,6 +123,7 @@ private slots:
     void fullSyncNormalizesSameAsAsync();          // ⑤同步全解同真值
     void adobeRgbPngEndToEnd();                    // E2E:真文件真 registry 全链
     void decodeIsolatesThrowingStream();           // 审查 H4 片3:解码异常边界
+    void decodeIsolatesOpenThrowAndNonStd();       // 复审片3:open 抛/非 std 抛
 };
 
 namespace {
@@ -1193,7 +1194,7 @@ void DocumentSessionTest::invalidateDropsInFlightDecode() {
 }
 
 namespace {
-// 审查 H4 片3:readFrame/size 抛异常的桩——验证 decode 的异常边界不 terminate。
+// 审查 H4 片3:readFrame 抛异常的桩——验证 decode 的异常边界不 terminate。
 class ThrowingStubStream : public core::IImageStream {
 public:
     QSize  size() const noexcept override { return {8, 8}; }
@@ -1208,6 +1209,31 @@ public:
     QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
     QStringList sourceNames() const override { return {QStringLiteral("throwing-stub")}; }
 };
+// 复审片3:registry->open 直接抛异常(decode 首步即抛)。
+class OpenThrowsRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        throw std::runtime_error("open boom");
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("open-throw")}; }
+};
+// 复审片3 P3-5:readFrame 抛**非 std::exception**——验证 decode 的 catch(...) 兜底。
+class NonStdThrowStream : public core::IImageStream {
+public:
+    QSize  size() const noexcept override { return {8, 8}; }
+    QImage readFrame(int) override { throw 42; }
+};
+class NonStdThrowRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        return std::make_unique<NonStdThrowStream>();
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("nonstd-throw")}; }
+};
 }  // namespace
 
 // 审查 H4 片3:解码在 worker/sync 触碰第三方 stream 方法抛异常——被 decode 的异常
@@ -1219,9 +1245,32 @@ void DocumentSessionTest::decodeIsolatesThrowingStream() {
     QVERIFY(s.open(QStringLiteral("stub://throw.png")));
     // 同步 decode:抛异常流被隔离→空帧(确定性,若未捕获则 propagate→测试崩)。
     QVERIFY(s.decodeCurrentFullSync().isNull());
-    // 异步 worker 上的同一解码同样不崩;给足时间,进程存活+当前帧空即证隔离。
-    QTest::qWait(150);
+    // 异步 worker:等 decodeFinished 递增证 worker 确已跑完 decode(复审 P3-5:不再
+    // 用固定等待,避免 worker 未跑也「成立」);跑完后当前帧仍空即证异常被隔离。
+    QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeFinished >= 1, 5000);
     QVERIFY(s.currentImage().isNull());
+}
+
+// 复审片3:registry->open 抛异常(decode 首步)、以及 readFrame 抛非 std::exception
+// (catch(...) 兜底)——均被 decode 异常边界隔离→空帧,不穿透。
+void DocumentSessionTest::decodeIsolatesOpenThrowAndNonStd() {
+    plugin::EventBus bus;
+    {
+        OpenThrowsRegistry reg;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        QVERIFY(s.open(QStringLiteral("stub://openthrow.png")));
+        QVERIFY(s.decodeCurrentFullSync().isNull());
+        QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeFinished >= 1, 5000);
+        QVERIFY(s.currentImage().isNull());
+    }
+    {
+        NonStdThrowRegistry reg;
+        core::DocumentSession s(&reg, &bus, nullptr);
+        QVERIFY(s.open(QStringLiteral("stub://nonstd.png")));
+        QVERIFY(s.decodeCurrentFullSync().isNull());   // catch(...) 兜底非 std 抛出
+        QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeFinished >= 1, 5000);
+        QVERIFY(s.currentImage().isNull());
+    }
 }
 
 #include "DocumentSessionTest.moc"
