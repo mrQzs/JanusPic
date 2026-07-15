@@ -46,6 +46,11 @@ public:
         // 复审(高 Re-3):逐项异常隔离——某项注销抛出不得跳过其余项。PluginManager
         // 在 rollback 之后无条件 destroy 插件,故 rollback 必须**完整**撤销所有已记账
         // 项且不抛;否则残留注册指向已销毁插件→UAF。清空账本以幂等。
+        // 完整性不变量:三个真实注册表(CommandRegistry/ServiceLocator/EventBus)的
+        // unregister 均在锁内**先移除资源、再(隔离地)通知**——移除必先于任何抛出,
+        // 故本 catch 吞掉的只可能是移除之后的通知异常,资源已确实撤销、无残留。
+        // 「移除前就抛」的注册表在一方可信 in-process 下不可达(插件无法注入注册表);
+        // 若长线开放不可信生态需支持,再让 rollback 返失败并在残留时隔离/禁止 destroy。
         for (auto it = m_ids.rbegin(); it != m_ids.rend(); ++it) {
             if (!m_real) continue;
             try { m_real->unregisterCommand(*it); } catch (...) {}

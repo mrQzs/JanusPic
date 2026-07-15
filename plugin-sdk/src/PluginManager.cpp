@@ -227,45 +227,32 @@ int PluginManager::loadAll() {
 
     // 审查 H2/复核(高):失败清理必须异常隔离——插件 shutdown()/destroy() 是第三方
     // 代码、作用域 rollback() 亦可能抛;任一穿透会跳过其余清理并中断后续插件加载
-    // (异常逃出 loadAll)。各步独立 try/catch 吞并记录(与 unloadAll 同构);destroy
-    // 用 std::exchange 移交所有权,禁止对同一指针二次销毁。
-    // 复审(高 Re-2):日志本身也可能抛(Logger 未声明 noexcept;若经用户回调),
-    // noexcept 助手内直接 log.warn 抛出即 terminate,失败分支外层 log.warn 抛出则逃出
-    // loadAll 阻断后续插件。故所有清理/失败路径的日志一律走 safeLog(吞并一切)。
-    auto safeLog = [&log](const QString& msg) noexcept {
-        try { log.warn(kLogCat, msg); } catch (...) {}
-    };
-    auto safeShutdown = [&safeLog](IPlugin* p, const QString& id) noexcept {
+    // (异常逃出 loadAll)。各步独立 try/catch 吞并(与 unloadAll 同构);destroy 用
+    // std::exchange 移交所有权,禁止对同一指针二次销毁。
+    // 复审 三轮(高 Re-2):noexcept 清理原语内**不做任何日志**——Qt 流式日志在
+    // QDebug 析构(noexcept)里回调 message handler,若 handler 抛异常会直接
+    // std::terminate,外层 try 抓不到。故清理助手一律静默吞并;失败的顶层原因已记入
+    // entry.error(纯 QString,经 entries() 暴露,不走 QDebug),诊断不丢。
+    auto safeShutdown = [](IPlugin* p) noexcept {
         if (!p) return;
-        try { p->shutdown(); }
-        catch (const std::exception& ex) {
-            safeLog(QStringLiteral("cleanup shutdown() threw %1: %2")
-                        .arg(id, QString::fromUtf8(ex.what())));
-        } catch (...) {
-            safeLog(QStringLiteral("cleanup shutdown() threw %1").arg(id));
-        }
+        try { p->shutdown(); } catch (...) {}
     };
-    auto safeRollback = [&safeLog](IScopedPluginContext* s, const QString& id) noexcept {
+    auto safeRollback = [](IScopedPluginContext* s) noexcept {
         if (!s) return;
-        try { s->rollback(); }
-        catch (const std::exception& ex) {
-            safeLog(QStringLiteral("cleanup rollback threw %1: %2")
-                        .arg(id, QString::fromUtf8(ex.what())));
-        } catch (...) {
-            safeLog(QStringLiteral("cleanup rollback threw %1").arg(id));
-        }
+        try { s->rollback(); } catch (...) {}
     };
-    auto safeDestroy = [&safeLog](void (*destroy)(IPlugin*), IPlugin*& p,
-                                  const QString& id) noexcept {
+    auto safeDestroy = [](void (*destroy)(IPlugin*), IPlugin*& p) noexcept {
         IPlugin* q = std::exchange(p, nullptr);   // 移交所有权:后续分支不再重试
         if (!q || !destroy) return;
-        try { destroy(q); }
-        catch (const std::exception& ex) {
-            safeLog(QStringLiteral("cleanup destroy() threw %1: %2")
-                        .arg(id, QString::fromUtf8(ex.what())));
-        } catch (...) {
-            safeLog(QStringLiteral("cleanup destroy() threw %1").arg(id));
-        }
+        try { destroy(q); } catch (...) {}
+    };
+    // 失败分支的顶层日志(下方)走 safeLog:吞并 log.warn 抛出的**普通**异常(如构造
+    // 消息串的 bad_alloc),使 loadAll 不因一次日志失败而中断后续插件。它同样无法拦截
+    // 上述「抛异常的 qInstallMessageHandler → QDebug noexcept 析构 terminate」——那是
+    // Qt 全局属性(app 内每处 qWarning 皆然),且本 app 不安装会抛的 handler、第三方
+    // 安装等于自毁进程,属**当前 in-process 一方可信威胁模型之外**(长线开放生态再治)。
+    auto safeLog = [&log](const QString& msg) noexcept {
+        try { log.warn(kLogCat, msg); } catch (...) {}
     };
 
     for (const int entryIndex : loadOrder) {
@@ -392,8 +379,8 @@ int PluginManager::loadAll() {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin initialize() threw: %1")
                               .arg(QString::fromUtf8(ex.what()));
-            safeRollback(scoped.get(), entry.metadata.id);
-            safeDestroy(destroy, p, entry.metadata.id);
+            safeRollback(scoped.get());
+            safeDestroy(destroy, p);
             lib->unload();
             safeLog(QStringLiteral("init failed %1: %2")
                         .arg(entry.metadata.id, entry.error));
@@ -401,8 +388,8 @@ int PluginManager::loadAll() {
         } catch (...) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin initialize() threw unknown exception");
-            safeRollback(scoped.get(), entry.metadata.id);
-            safeDestroy(destroy, p, entry.metadata.id);
+            safeRollback(scoped.get());
+            safeDestroy(destroy, p);
             lib->unload();
             safeLog(QStringLiteral("init failed %1").arg(entry.metadata.id));
             continue;
@@ -410,8 +397,8 @@ int PluginManager::loadAll() {
         if (!initOk) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin initialize() failed");
-            safeRollback(scoped.get(), entry.metadata.id);
-            safeDestroy(destroy, p, entry.metadata.id);
+            safeRollback(scoped.get());
+            safeDestroy(destroy, p);
             lib->unload();
             safeLog(QStringLiteral("init failed %1").arg(entry.metadata.id));
             continue;
@@ -429,9 +416,9 @@ int PluginManager::loadAll() {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin activate() threw: %1")
                               .arg(QString::fromUtf8(ex.what()));
-            safeShutdown(p, entry.metadata.id);
-            safeRollback(scoped.get(), entry.metadata.id);
-            safeDestroy(destroy, p, entry.metadata.id);
+            safeShutdown(p);
+            safeRollback(scoped.get());
+            safeDestroy(destroy, p);
             lib->unload();
             safeLog(QStringLiteral("activate failed %1: %2")
                         .arg(entry.metadata.id, entry.error));
@@ -439,9 +426,9 @@ int PluginManager::loadAll() {
         } catch (...) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin activate() threw unknown exception");
-            safeShutdown(p, entry.metadata.id);
-            safeRollback(scoped.get(), entry.metadata.id);
-            safeDestroy(destroy, p, entry.metadata.id);
+            safeShutdown(p);
+            safeRollback(scoped.get());
+            safeDestroy(destroy, p);
             lib->unload();
             safeLog(QStringLiteral("activate failed %1").arg(entry.metadata.id));
             continue;
