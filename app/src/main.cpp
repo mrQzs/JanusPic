@@ -15,6 +15,7 @@
 #include "janus/base/SingleInstanceGuard.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/ScopedContextFactory.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -84,7 +85,13 @@ int main(int argc, char** argv) {
     theme.loadBundledFonts();
     theme.apply();
 
+    // 审查 H2 片2:注入作用域上下文工厂,使插件加载走 owner 回滚保护路径——某
+    // 插件 initialize 失败/抛异常时只撤它自己的注册,不残留、不误伤他插件。声明
+    // 在 pluginMgr 之前,故析构晚于 pluginMgr(pluginMgr 析构时销毁 m_loaded 内的
+    // 作用域上下文句柄,期间工厂须仍存活)。
+    janus::core::ScopedContextFactory scopedFactory;
     janus::plugin::PluginManager pluginMgr(&ctx, &config);
+    pluginMgr.setScopedContextFactory(&scopedFactory);
     janus::ui::MainWindow window(&ctx, &pluginMgr);
 
     const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())

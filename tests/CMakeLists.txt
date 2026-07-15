@@ -34,6 +34,10 @@ janus_add_test_plugin(tPluginMissingAbi fixtures/plugins/MissingAbiPlugin.cpp)
 janus_add_test_plugin(tPluginDependencyProvider fixtures/plugins/DependencyProviderPlugin.cpp)
 janus_add_test_plugin(tPluginDependencyConsumer fixtures/plugins/DependencyConsumerPlugin.cpp)
 janus_add_test_plugin(tPluginLifecycle fixtures/plugins/LifecyclePlugin.cpp)
+# 审查 H2 片2:owner 回滚集成夹具——对照存活的 peer + init 返回 false + init 抛异常。
+janus_add_test_plugin(tPluginPeerRegister fixtures/plugins/PeerRegisterPlugin.cpp)
+janus_add_test_plugin(tPluginRollbackInitFalse fixtures/plugins/RollbackInitFalsePlugin.cpp)
+janus_add_test_plugin(tPluginRollbackInitThrow fixtures/plugins/RollbackInitThrowPlugin.cpp)
 
 add_executable(tPluginManager PluginManagerTest.cpp)
 target_link_libraries(tPluginManager PRIVATE
@@ -51,6 +55,10 @@ add_custom_target(tPluginManagerFixtures ALL
         "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-a"
         "${_plugin_fixture_root}/cycle-root/com.janus.test-cycle-b"
         "${_plugin_fixture_root}/lifecycle-root/com.janus.test-lifecycle"
+        "${_plugin_fixture_root}/rollback-false-root/com.janus.test-peer"
+        "${_plugin_fixture_root}/rollback-false-root/com.janus.test-rollback-false"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-peer"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-rollback-throw"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:tPluginCompatible>"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/$<TARGET_FILE_NAME:tPluginCompatible>"
@@ -78,6 +86,19 @@ add_custom_target(tPluginManagerFixtures ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:tPluginLifecycle>"
         "${_plugin_fixture_root}/lifecycle-root/com.janus.test-lifecycle/$<TARGET_FILE_NAME:tPluginLifecycle>"
+    # 审查 H2 片2:peer DLL 拷入两个根;各根再放一个失败插件。
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginPeerRegister>"
+        "${_plugin_fixture_root}/rollback-false-root/com.janus.test-peer/$<TARGET_FILE_NAME:tPluginPeerRegister>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginPeerRegister>"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-peer/$<TARGET_FILE_NAME:tPluginPeerRegister>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginRollbackInitFalse>"
+        "${_plugin_fixture_root}/rollback-false-root/com.janus.test-rollback-false/$<TARGET_FILE_NAME:tPluginRollbackInitFalse>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginRollbackInitThrow>"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-rollback-throw/$<TARGET_FILE_NAME:tPluginRollbackInitThrow>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/compatible-plugin.json.in"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/plugin.json"
@@ -105,6 +126,18 @@ add_custom_target(tPluginManagerFixtures ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/lifecycle-plugin.json.in"
         "${_plugin_fixture_root}/lifecycle-root/com.janus.test-lifecycle/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/peer-register-plugin.json.in"
+        "${_plugin_fixture_root}/rollback-false-root/com.janus.test-peer/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/peer-register-plugin.json.in"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-peer/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/rollback-init-false-plugin.json.in"
+        "${_plugin_fixture_root}/rollback-false-root/com.janus.test-rollback-false/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/rollback-init-throw-plugin.json.in"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-rollback-throw/plugin.json"
     VERBATIM)
 add_dependencies(tPluginManagerFixtures
     tPluginCompatible
@@ -112,7 +145,10 @@ add_dependencies(tPluginManagerFixtures
     tPluginMissingAbi
     tPluginDependencyProvider
     tPluginDependencyConsumer
-    tPluginLifecycle)
+    tPluginLifecycle
+    tPluginPeerRegister
+    tPluginRollbackInitFalse
+    tPluginRollbackInitThrow)
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 

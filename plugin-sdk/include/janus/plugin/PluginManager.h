@@ -15,6 +15,8 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::plugin {
 
+class IScopedContextFactory;
+
 struct JANUS_PLUGIN_API PluginEntry {
     PluginMetadata metadata;
     QString        manifestPath;
@@ -56,11 +58,19 @@ public:
     void setPluginEnabled(const QString& id, bool enabled) override;
     bool isPluginEnabled(const QString& id) const override;
 
+    // 审查 H2 片2:注入作用域上下文工厂(由 core 实现、app 装配时提供)。注入后
+    // loadAll 为每插件经工厂造作用域上下文替代共享 m_ctx,并在 create/initialize
+    // 失败或抛异常时回滚该插件已注册项。未注入(nullptr)则优雅降级为直接用
+    // m_ctx——异常边界仍生效,但不做 owner 回滚(见设计)。非 IPluginManager
+    // 接口方法,仅具体类;setter 注入使既有构造符号 ABI 不变。
+    void setScopedContextFactory(IScopedContextFactory* factory);
+
 private:
     struct Loaded;
     PluginEntry* entryById(const QString& id);
     janus::core::ICoreContext*                  m_ctx;
     janus::base::IConfigStore*                  m_config;
+    IScopedContextFactory*                      m_scopedFactory = nullptr;
     QList<PluginEntry>                          m_entries;
     std::vector<std::unique_ptr<Loaded>>        m_loaded;
 };

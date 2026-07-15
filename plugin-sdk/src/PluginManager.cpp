@@ -1,5 +1,7 @@
 #include "janus/plugin/PluginManager.h"
 
+#include "janus/plugin/IScopedContextFactory.h"
+
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
@@ -123,6 +125,12 @@ struct PluginManager::Loaded {
     std::unique_ptr<QLibrary>     library;
     IPlugin*                      plugin = nullptr;
     void                        (*destroy)(IPlugin*) = nullptr;
+    // 审查 H2 片2:每插件作用域上下文句柄(注入工厂时非空)。须活过插件全生命
+    // 周期——插件在 initialize/activate 拿到其 context() 指针并在 Active 期长期
+    // 持有。unloadAll 先 destroy(plugin) 再于 m_loaded.clear() 析构本句柄,故插件
+    // 析构期仍可安全触碰 ctx(时序:句柄晚于其插件析构)。成功加载后不 rollback
+    // (正常注销由插件自身 shutdown 负责;rollback 仅失败恢复用)。
+    std::unique_ptr<IScopedPluginContext> scoped;
 };
 
 PluginEntry* PluginManager::entryById(const QString& id) {
@@ -136,6 +144,10 @@ PluginManager::PluginManager(janus::core::ICoreContext* ctx,
     : m_ctx(ctx), m_config(config) {}
 
 PluginManager::~PluginManager() { unloadAll(); }
+
+void PluginManager::setScopedContextFactory(IScopedContextFactory* factory) {
+    m_scopedFactory = factory;
+}
 
 void PluginManager::scan(const QString& pluginsDir) {
     auto& log = janus::base::Logger::instance();
@@ -290,17 +302,50 @@ int PluginManager::loadAll() {
             lib->unload();
             continue;
         }
-        IPlugin* p = create();
-        if (!p) {
+        // 审查 H2 片2:每插件作用域上下文。注入工厂时用它替代共享 m_ctx——记录
+        // 本插件经 commands/services/eventBus 的成功注册项,失败可只撤本插件项
+        // (id 冲突不误删他插件命令)。未注入(nullptr)则降级直用 m_ctx:下方
+        // 异常边界仍生效,但失败时无 owner 回滚。
+        std::unique_ptr<IScopedPluginContext> scoped =
+            m_scopedFactory ? m_scopedFactory->create(m_ctx, entry.metadata.id) : nullptr;
+        janus::core::ICoreContext* const pluginCtx = scoped ? scoped->context() : m_ctx;
+
+        // create()/initialize() 包异常边界:第三方插件在此抛异常若穿透 loadAll,
+        // 后续插件不再加载、且已 new 的 p 泄漏(原实现缺陷)。捕获后回滚本插件已
+        // 注册项、销毁 p、置 Error 并继续下一个。
+        IPlugin* p = nullptr;
+        try {
+            p = create();
+            if (!p) {
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("janus_plugin_create returned null");
+                lib->unload();
+                continue;
+            }
+            if (!p->initialize(pluginCtx)) {
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("plugin initialize() failed");
+                if (scoped) scoped->rollback();
+                destroy(p);
+                lib->unload();
+                log.warn(kLogCat, QStringLiteral("init failed %1").arg(entry.metadata.id));
+                continue;
+            }
+        } catch (const std::exception& ex) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("janus_plugin_create returned null");
+            entry.error = QStringLiteral("plugin initialize() threw: %1")
+                              .arg(QString::fromUtf8(ex.what()));
+            if (scoped) scoped->rollback();
+            if (p) destroy(p);
             lib->unload();
+            log.warn(kLogCat, QStringLiteral("init failed %1: %2")
+                                  .arg(entry.metadata.id, entry.error));
             continue;
-        }
-        if (!p->initialize(m_ctx)) {
+        } catch (...) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin initialize() failed");
-            destroy(p);
+            entry.error = QStringLiteral("plugin initialize() threw unknown exception");
+            if (scoped) scoped->rollback();
+            if (p) destroy(p);
             lib->unload();
             log.warn(kLogCat, QStringLiteral("init failed %1").arg(entry.metadata.id));
             continue;
@@ -309,7 +354,8 @@ int PluginManager::loadAll() {
         // Drive the lifecycle past Initialized into Active before tracking the
         // plugin, so an activate() failure can be cleaned up symmetrically
         // (shutdown the just-initialized plugin) without leaving a
-        // half-activated record in m_loaded.
+        // half-activated record in m_loaded. 先 p->shutdown() 让插件自清,再
+        // scoped->rollback() 兜底 init/activate 期经作用域上下文的注册残留。
         try {
             p->activate();
         } catch (const std::exception& ex) {
@@ -317,6 +363,7 @@ int PluginManager::loadAll() {
             entry.error = QStringLiteral("plugin activate() threw: %1")
                               .arg(QString::fromUtf8(ex.what()));
             p->shutdown();
+            if (scoped) scoped->rollback();
             destroy(p);
             lib->unload();
             log.warn(kLogCat, QStringLiteral("activate failed %1: %2")
@@ -326,6 +373,7 @@ int PluginManager::loadAll() {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin activate() threw unknown exception");
             p->shutdown();
+            if (scoped) scoped->rollback();
             destroy(p);
             lib->unload();
             log.warn(kLogCat, QStringLiteral("activate failed %1").arg(entry.metadata.id));
@@ -337,6 +385,7 @@ int PluginManager::loadAll() {
         rec->library = std::move(lib);
         rec->plugin  = p;
         rec->destroy = destroy;
+        rec->scoped  = std::move(scoped);   // 成功:作用域上下文随插件存活至 unloadAll
         m_loaded.push_back(std::move(rec));
 
         entry.state = PluginState::Active;

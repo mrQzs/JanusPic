@@ -1,11 +1,14 @@
 ﻿#include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/ScopedContextFactory.h"
+#include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/PluginManager.h"
 
 #include <QtTest>
 #include <QCoreApplication>
 #include <QDir>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -24,6 +27,19 @@ plugin::PluginEntry onlyEntry(const plugin::PluginManager& manager) {
     return entries.first();
 }
 
+// 审查 H2 片2:多插件根按 id 取条目 + 收集真 CommandRegistry 现存命令 id。
+plugin::PluginEntry entryOf(const plugin::PluginManager& manager, const QString& id) {
+    for (const plugin::PluginEntry& e : manager.entries())
+        if (e.metadata.id == id) return e;
+    return {};
+}
+
+QSet<QString> commandIds(const core::CoreContext& ctx) {
+    QSet<QString> ids;
+    for (const plugin::Command& c : ctx.commands()->all()) ids.insert(c.id);
+    return ids;
+}
+
 }  // namespace
 
 class PluginManagerTest : public QObject {
@@ -38,6 +54,8 @@ private slots:
     void rejectsMissingDependency();
     void rejectsDependencyCycle();
     void drivesActivateThenDeactivate();
+    void rollsBackRegistrationsOnInitFalse();
+    void rollsBackRegistrationsOnInitThrow();
 };
 
 void PluginManagerTest::initTestCase() {
@@ -190,6 +208,57 @@ void PluginManagerTest::drivesActivateThenDeactivate() {
     QCOMPARE(cfg.get(QStringLiteral("lifecycle/trace"), QStringList{}).toStringList(),
              (QStringList{QStringLiteral("init"), QStringLiteral("activate"),
                           QStringLiteral("deactivate"), QStringLiteral("shutdown")}));
+}
+
+// 审查 H2 片2:插件 initialize() 经作用域上下文注册命令后返回 false。注入真
+// ScopedContextFactory 后,PluginManager 须回滚该插件注册(bad.cmd 消失),而同根
+// 对照插件 peer 的 peer.cmd 存活——证明每插件独立作用域,回滚不误伤他插件。
+void PluginManagerTest::rollsBackRegistrationsOnInitFalse() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerRollbackFalse"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    core::ScopedContextFactory factory;
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("rollback-false-root")));
+
+    QCOMPARE(manager.entries().size(), 2);
+    QCOMPARE(manager.loadAll(), 1);   // peer 载入;失败插件不计入
+
+    const plugin::PluginEntry peer = entryOf(manager, QStringLiteral("com.janus.test-peer"));
+    QCOMPARE(peer.state, plugin::PluginState::Active);
+    const plugin::PluginEntry bad = entryOf(manager, QStringLiteral("com.janus.test-rollback-false"));
+    QCOMPARE(bad.state, plugin::PluginState::Error);
+    QVERIFY2(bad.error.contains(QStringLiteral("initialize() failed")), qPrintable(bad.error));
+
+    const QSet<QString> ids = commandIds(ctx);
+    QVERIFY2(ids.contains(QStringLiteral("peer.cmd")), "对照插件命令应存活");
+    QVERIFY2(!ids.contains(QStringLiteral("bad.cmd")), "失败插件命令应被 owner 回滚撤销");
+}
+
+// 审查 H2 片2:插件 initialize() 注册命令后抛异常。loadAll 须捕获(不穿透中断、
+// 进程存活、后续 peer 仍加载)、回滚本插件注册、并销毁已 new 的插件对象。
+void PluginManagerTest::rollsBackRegistrationsOnInitThrow() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerRollbackThrow"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    core::ScopedContextFactory factory;
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("rollback-throw-root")));
+
+    QCOMPARE(manager.entries().size(), 2);
+    QCOMPARE(manager.loadAll(), 1);   // 不崩即证异常边界;peer 仍加载
+
+    const plugin::PluginEntry peer = entryOf(manager, QStringLiteral("com.janus.test-peer"));
+    QCOMPARE(peer.state, plugin::PluginState::Active);
+    const plugin::PluginEntry bad = entryOf(manager, QStringLiteral("com.janus.test-rollback-throw"));
+    QCOMPARE(bad.state, plugin::PluginState::Error);
+    QVERIFY2(bad.error.contains(QStringLiteral("threw")), qPrintable(bad.error));
+
+    const QSet<QString> ids = commandIds(ctx);
+    QVERIFY2(ids.contains(QStringLiteral("peer.cmd")), "对照插件命令应存活");
+    QVERIFY2(!ids.contains(QStringLiteral("bad.cmd")), "抛异常插件命令应被 owner 回滚撤销");
 }
 
 QTEST_MAIN(PluginManagerTest)

@@ -2,6 +2,7 @@ set(_public_headers
     include/janus/plugin/IPlugin.h
     include/janus/plugin/PluginMetadata.h
     include/janus/plugin/PluginManager.h
+    include/janus/plugin/IScopedContextFactory.h
     include/janus/plugin/EventBus.h
     include/janus/plugin/CommandRegistry.h
     include/janus/plugin/IAutoEnhanceService.h
