@@ -30,6 +30,19 @@ private slots:
                  DecodeDecision::Reject);
     }
 
+    // H5a:RAW 全尺寸冲洗前的像素闸即本策略「空 viewport」口径,入参为【传感器
+    // 缓冲】raw_width×raw_height(unpack 分配驱动)——合法相机 RAW(含中画幅约
+    // 1 亿像素)放行,畸形/巨幅传感器缓冲在 demosaic 分配前拒绝。零/非法尺寸的
+    // 拒绝在调用点行内处理(chooseTarget 把 0 当 FullSize),此处仅钉上限口径。
+    void rawPreDecodeGate() {
+        QCOMPARE(chooseTarget({8280, 5520}, {}).action,   // ~45MP 全画幅缓冲
+                 DecodeDecision::FullSize);
+        QCOMPARE(chooseTarget({11656, 8742}, {}).action,  // ~102MP 中画幅缓冲
+                 DecodeDecision::FullSize);
+        QCOMPARE(chooseTarget({40000, 40000}, {}).action, // 1.6G px 畸形缓冲
+                 DecodeDecision::Reject);
+    }
+
     void withinTwoTimesViewportStaysFull() {
         // 200×200 对 100×100 视口 = 恰好 2×:不降(余量边界含等号)
         QCOMPARE(chooseTarget({200, 200}, {100, 100}).action, DecodeDecision::FullSize);

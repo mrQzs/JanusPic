@@ -1,5 +1,7 @@
 #include "RawImageSource.h"
 
+#include "janus/core/DecodePolicy.h"   // H5a:全尺寸冲洗前像素闸(同 512MP 口径)
+
 #include <libraw/libraw.h>
 
 #include <QFileInfo>
@@ -157,10 +159,23 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     // A6 完整解码:unpack + dcraw_process 全尺寸冲洗(耗时,跑在解码
     // 线程不卡 UI);任何一步失败回退嵌入预览,不让用户黑屏。
     if (m_fullDecode) {
+        // H5a:解码前像素闸(审查发现 H5)——unpack 按【传感器缓冲】
+        // raw_width×raw_height 分配、dcraw_process 再出全尺寸 RGBA64,畸形/巨幅
+        // RAW(头声称超大传感器)可瞬时数 GB OOM。必须按 raw_width/raw_height
+        // (unpack 分配的真实驱动)判,而非 iwidth/iheight(裁切后输出——畸形
+        // 头可声称极小 active 区却保留巨大缓冲绕过);零/非法尺寸一并拒绝
+        // (chooseTarget 把 0 当 FullSize)。超限则跳过全尺寸冲洗、回退嵌入预览
+        // (Codex 复核 P1)。
+        const int rawW = int(raw.imgdata.sizes.raw_width);
+        const int rawH = int(raw.imgdata.sizes.raw_height);
+        const bool withinBudget =
+            rawW > 0 && rawH > 0
+            && chooseTarget(QSize(rawW, rawH), {}).action != DecodeDecision::Reject;
         // 16c:16-bit 冲洗保 RAW 源精度(设计 D7),经 bitmapThumbToImage
         // 16-bit 分支出 RGBA64;合法样张全像素验证留人工(无 RAW fixture)。
         raw.imgdata.params.output_bps = 16;
-        if (raw.unpack() == LIBRAW_SUCCESS
+        if (withinBudget
+            && raw.unpack() == LIBRAW_SUCCESS
             && raw.dcraw_process() == LIBRAW_SUCCESS) {
             int fullStatus = LIBRAW_SUCCESS;
             RawThumb full(raw.dcraw_make_mem_image(&fullStatus));

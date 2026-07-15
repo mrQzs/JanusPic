@@ -4,6 +4,7 @@
 
 #if JANUS_CONVERT_HAS_LIBRAW
 #include <libraw/libraw.h>
+#include "janus/core/DecodePolicy.h"   // H5a:全尺寸冲洗前像素闸(同 512MP 口径)
 #endif
 
 #include <QBuffer>
@@ -420,6 +421,17 @@ QImage loadRawFullSize(const QString& path) {
     const QByteArray bytes = path.toUtf8();
     if (raw.open_file(bytes.constData()) != LIBRAW_SUCCESS) return {};
 #endif
+    // H5a:解码前像素闸(审查发现 H5,Codex 复核 P1)——按【传感器缓冲】
+    // raw_width×raw_height(unpack 分配的真实驱动)判超限,而非裁切后的
+    // iwidth/iheight(畸形头可声称极小 active 区却保留巨大缓冲绕过);零/非法
+    // 尺寸一并拒绝。超 512MP 直接返回空,防 demosaic 巨额分配 OOM。合法相机
+    // RAW(含中画幅约 1 亿像素)远低于上限。
+    const int rawW = int(raw.imgdata.sizes.raw_width);
+    const int rawH = int(raw.imgdata.sizes.raw_height);
+    if (rawW <= 0 || rawH <= 0
+        || janus::core::chooseTarget(QSize(rawW, rawH), {}).action
+               == janus::core::DecodeDecision::Reject)
+        return {};
     if (raw.unpack() != LIBRAW_SUCCESS) return {};
     raw.imgdata.params.use_camera_wb = 1;   // 冲洗基底用相机白平衡
     // 16f:16-bit 冲洗基底(设计 D7 同源)。布局假设(native 序紧凑行)与
