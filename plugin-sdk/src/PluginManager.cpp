@@ -289,6 +289,10 @@ int PluginManager::loadAll() {
         std::unique_ptr<IScopedPluginContext>& scoped, void (*destroy)(IPlugin*),
         IPlugin*& p, std::unique_ptr<QLibrary>& lib, const QString& id,
         bool runShutdown) noexcept {
+        // 复审五轮(高 4-1):先封闭新增注册,再回滚——防 shutdown() 经插件存下的
+        // ctx 注册新资源绕过回滚而残留→UAF。seal 不影响 rollback(其直接经真实
+        // 注册表注销),也不影响 shutdown 注销自身(unregister 家族不封闭)。
+        if (scoped) scoped->seal();
         if (safeRollback(scoped.get())) {
             if (runShutdown) safeShutdown(p, id);   // 仅回滚完整、无残留引用时
             safeDestroy(destroy, p, id);
@@ -497,6 +501,10 @@ void PluginManager::unloadAll() {
         auto& rec = *it;
         const QString id = rec->entryId;
         if (rec->plugin) {
+            // 复审五轮 4-1:teardown 前封闭新增注册——deactivate()/shutdown() 经存下的
+            // 作用域上下文注册新资源会在插件 destroy 后残留悬空(unregister 家族不封闭,
+            // 故 shutdown 仍可正常注销自身已注册项)。
+            if (rec->scoped) rec->scoped->seal();
             try {
                 rec->plugin->deactivate();
             } catch (const std::exception& ex) {

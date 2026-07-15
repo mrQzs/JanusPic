@@ -162,6 +162,34 @@ private slots:
         QVERIFY(svcs.m_svcs.isEmpty());
     }
 
+    // 复审五轮 4-1:seal 后拒绝新增注册(register/service/subscribe 一律 no-op),但
+    // unregister 家族仍可用——teardown 时防 shutdown 注册新资源绕过回滚,同时不妨碍
+    // 插件 shutdown 正常注销自身已注册项。
+    void sealBlocksNewRegistrationButAllowsUnregister() {
+        FakeCommands cmds; FakeServices svcs; FakeEvents events;
+        FakeContext parent(&cmds, &svcs, &events);
+        ScopedPluginContext ctx(&parent, QStringLiteral("com.test"));
+        QVERIFY(ctx.commands()->registerCommand(cmd("early.cmd")));   // seal 前:成功
+        int marker = 0;
+        ctx.services()->registerServiceVoid(QStringLiteral("IFoo"), &marker);
+
+        ctx.seal();
+
+        // seal 后:register 家族一律拒绝、未写真实注册表。
+        QVERIFY(!ctx.commands()->registerCommand(cmd("late.cmd")));
+        QVERIFY(!cmds.m_cmds.contains(QStringLiteral("late.cmd")));
+        ctx.services()->registerServiceVoid(QStringLiteral("IBar"), &marker);
+        QVERIFY(!svcs.m_svcs.contains(QStringLiteral("IBar")));
+        QCOMPARE(ctx.eventBus()->subscribe(QStringLiteral("t"), [](const QVariantMap&) {}),
+                 jp::IEventBus::SubscriptionId{0});
+
+        // unregister 仍可用:插件 shutdown 能注销自身早注册项。
+        QVERIFY(ctx.commands()->unregisterCommand(QStringLiteral("early.cmd")));
+        QVERIFY(!cmds.m_cmds.contains(QStringLiteral("early.cmd")));
+        ctx.services()->unregisterService(QStringLiteral("IFoo"));
+        QVERIFY(!svcs.m_svcs.contains(QStringLiteral("IFoo")));
+    }
+
     // 审查片1 P1:命令变更监听器不转发给父注册表——否则捕获插件 this 的监听器
     // 无法随 rollback 撤销,插件析构后触发即 UAF。
     void doesNotForwardCommandChangeListeners() {

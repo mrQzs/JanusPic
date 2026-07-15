@@ -16,6 +16,7 @@ public:
         : m_ctx(std::make_unique<ScopedPluginContext>(parent, ownerId)) {}
 
     janus::core::ICoreContext* context() noexcept override { return m_ctx.get(); }
+    void seal() noexcept override { m_ctx->seal(); }
     bool rollback() override { return m_ctx->rollback(); }
 
 private:

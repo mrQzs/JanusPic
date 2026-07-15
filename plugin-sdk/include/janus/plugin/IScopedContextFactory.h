@@ -28,6 +28,12 @@ public:
     // 句柄持有,须活过插件的 initialize+activate 且贯穿 Active 全生命周期。
     virtual janus::core::ICoreContext* context() noexcept = 0;
 
+    // 封闭**新增注册**能力(registerCommand/registerService/subscribe 此后一律
+    // no-op;unregister 家族仍可用)。teardown 时在 rollback/shutdown 之前调用,
+    // 防止插件 shutdown() 经存下的 ctx 注册新资源、绕过 rollback 而残留→UAF
+    // (复审五轮 4-1)。幂等。
+    virtual void seal() noexcept = 0;
+
     // 撤销经本作用域上下文成功注册的命令/服务/事件订阅(逆序)。幂等,可多次调用。
     // 返回**完整性**:true = 所有已记账项确认撤销;false = 至少一项注销抛异常、无法
     // 确认已移除(残留可能仍指向插件)。调用方据此决定 destroy(true)或泄漏隔离

@@ -49,7 +49,19 @@ public:
     }
 
     void activate() override { throw std::runtime_error("boom from activate"); }
-    void shutdown() override { throw std::runtime_error("boom from shutdown"); }
+
+    void shutdown() override {
+        // 复审五轮 4-1:shutdown 尝试经存下的 ctx 注册新命令——teardown 前已 seal,
+        // 应被拒(no-op),late.cmd 不得残留于真实注册表(否则 destroy 后悬空 UAF)。
+        // 随后仍抛异常,验证清理隔离不受影响。
+        if (m_ctx && m_ctx->commands()) {
+            janus::plugin::Command c;
+            c.id    = QStringLiteral("late.cmd");
+            c.title = QStringLiteral("Late Command");
+            m_ctx->commands()->registerCommand(std::move(c));
+        }
+        throw std::runtime_error("boom from shutdown");
+    }
 
 private:
     janus::core::ICoreContext* m_ctx = nullptr;

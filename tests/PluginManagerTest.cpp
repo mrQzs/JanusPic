@@ -53,6 +53,7 @@ public:
     explicit IncompleteRollbackHandle(std::unique_ptr<plugin::IScopedPluginContext> inner)
         : m_inner(std::move(inner)) {}
     janus::core::ICoreContext* context() noexcept override { return m_inner->context(); }
+    void seal() noexcept override { m_inner->seal(); }
     bool rollback() override { return false; }   // 不撤销任何项(留真残留)+ 报不完整
 private:
     std::unique_ptr<plugin::IScopedPluginContext> m_inner;
@@ -358,6 +359,8 @@ void PluginManagerTest::cleansUpWhenActivateAndShutdownThrow() {
     const QSet<QString> ids = commandIds(ctx);
     QVERIFY2(!ids.contains(QStringLiteral("act.cmd")),
              "activate 失败后 rollback 须仍执行(shutdown 抛异常不得跳过)");
+    QVERIFY2(!ids.contains(QStringLiteral("late.cmd")),
+             "shutdown 期的新注册应被 seal 拦截(否则绕过回滚、destroy 后悬空 UAF)");
     QVERIFY2(ids.contains(QStringLiteral("peer.cmd")) && ids.contains(QStringLiteral("after.cmd")),
              "前后插件均应加载(loadAll 未被 shutdown 异常中断)");
     // 复审 Re-4:证 destroy 必达——失败插件析构写下的标记应可见(删 safeDestroy 即红)。

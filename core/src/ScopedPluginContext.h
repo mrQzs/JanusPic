@@ -25,6 +25,10 @@ public:
     ScopedPluginContext(const ScopedPluginContext&)            = delete;
     ScopedPluginContext& operator=(const ScopedPluginContext&) = delete;
 
+    // 封闭新增注册能力(register 家族此后 no-op;unregister 仍可用)。teardown 时
+    // 于 rollback/shutdown 前调用,防 shutdown 注册新资源绕过回滚残留(复审五轮 4-1)。
+    void seal() noexcept;
+
     // 回滚本插件已成功注册的命令/服务/事件订阅(逆序)。幂等,可多次调用。
     // 返回完整性:true=全部确认撤销;false=至少一项注销抛异常无法确认(复审 Re-3)。
     bool rollback();

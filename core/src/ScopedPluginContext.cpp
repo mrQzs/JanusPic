@@ -18,6 +18,7 @@ public:
     explicit RecordingCommands(jp::ICommandRegistry* real) : m_real(real) {}
 
     bool registerCommand(jp::Command cmd) override {
+        if (m_sealed) return false;   // 复审五轮 4-1:封闭后拒绝新增注册
         const QString id = cmd.id;
         const bool ok = m_real && m_real->registerCommand(std::move(cmd));
         // 只记成功项:id 冲突时 registerCommand 返回 false、未写注册表,故不记、
@@ -25,6 +26,7 @@ public:
         if (ok) m_ids.push_back(id);
         return ok;
     }
+    void seal() noexcept { m_sealed = true; }
     bool unregisterCommand(const QString& id) override {
         const bool ok = m_real && m_real->unregisterCommand(id);
         if (ok) m_ids.removeOne(id);   // 显式注销同步账本,回滚不重复注销
@@ -66,6 +68,7 @@ public:
 private:
     jp::ICommandRegistry* m_real;
     QList<QString>        m_ids;
+    bool                  m_sealed = false;
 };
 
 // ── 服务:记 iface;回滚逆序注销(iface 跨插件冲突的精确恢复留长线)──────
@@ -74,10 +77,11 @@ public:
     explicit RecordingServices(jp::IServiceLocator* real) : m_real(real) {}
 
     void registerServiceVoid(const QString& iface, void* svc) override {
-        if (!m_real) return;
+        if (m_sealed || !m_real) return;   // 复审五轮 4-1:封闭后拒绝新增注册
         m_real->registerServiceVoid(iface, svc);
         if (!m_ifaces.contains(iface)) m_ifaces.push_back(iface);
     }
+    void seal() noexcept { m_sealed = true; }
     void* getServiceVoid(const QString& iface) const override {
         return m_real ? m_real->getServiceVoid(iface) : nullptr;
     }
@@ -105,6 +109,7 @@ public:
 private:
     jp::IServiceLocator* m_real;
     QList<QString>       m_ifaces;
+    bool                 m_sealed = false;
 };
 
 // ── 事件:记订阅 id;回滚逆序退订 ──────────────────────────────────────
@@ -113,11 +118,12 @@ public:
     explicit RecordingEvents(jp::IEventBus* real) : m_real(real) {}
 
     SubscriptionId subscribe(const QString& topic, Handler handler) override {
-        if (!m_real) return 0;
+        if (m_sealed || !m_real) return 0;   // 复审五轮 4-1:封闭后拒绝新增订阅
         const SubscriptionId id = m_real->subscribe(topic, std::move(handler));
         if (id != 0) m_subs.push_back(id);
         return id;
     }
+    void seal() noexcept { m_sealed = true; }
     void unsubscribe(SubscriptionId id) override {
         if (m_real) m_real->unsubscribe(id);
         m_subs.removeOne(id);
@@ -145,6 +151,7 @@ public:
 private:
     jp::IEventBus*                        m_real;
     QList<jp::IEventBus::SubscriptionId>  m_subs;
+    bool                                  m_sealed = false;
 };
 
 // ── ScopedPluginContext ───────────────────────────────────────────────
@@ -156,6 +163,12 @@ ScopedPluginContext::ScopedPluginContext(ICoreContext* parent, QString ownerId)
       m_events(std::make_unique<RecordingEvents>(parent ? parent->eventBus() : nullptr)) {}
 
 ScopedPluginContext::~ScopedPluginContext() = default;
+
+void ScopedPluginContext::seal() noexcept {
+    m_commands->seal();
+    m_services->seal();
+    m_events->seal();
+}
 
 bool ScopedPluginContext::rollback() {
     // 三者全部执行(独立变量,不短路),AND 汇总完整性(复审 Re-3)。
