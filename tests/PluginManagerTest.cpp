@@ -12,6 +12,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 
+#include <stdexcept>
+
 using namespace janus;
 
 namespace {
@@ -56,6 +58,8 @@ private slots:
     void drivesActivateThenDeactivate();
     void rollsBackRegistrationsOnInitFalse();
     void rollsBackRegistrationsOnInitThrow();
+    void rollbackSurvivesThrowingRegistrationListener();
+    void cleansUpWhenActivateAndShutdownThrow();
 };
 
 void PluginManagerTest::initTestCase() {
@@ -237,7 +241,9 @@ void PluginManagerTest::rollsBackRegistrationsOnInitFalse() {
 }
 
 // 审查 H2 片2:插件 initialize() 注册命令后抛异常。loadAll 须捕获(不穿透中断、
-// 进程存活、后续 peer 仍加载)、回滚本插件注册、并销毁已 new 的插件对象。
+// 进程存活)、回滚本插件注册、销毁已 new 的对象,且**继续加载其后的插件**。根内
+// 三插件按 id 序:peer(前)→rollback-throw(中,抛)→zafter(后);断言 zafter 仍
+// 加载证 loadAll 未在中途异常后终止(复核 L5)。
 void PluginManagerTest::rollsBackRegistrationsOnInitThrow() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerRollbackThrow"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
@@ -247,18 +253,84 @@ void PluginManagerTest::rollsBackRegistrationsOnInitThrow() {
     manager.setScopedContextFactory(&factory);
     manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("rollback-throw-root")));
 
-    QCOMPARE(manager.entries().size(), 2);
-    QCOMPARE(manager.loadAll(), 1);   // 不崩即证异常边界;peer 仍加载
+    QCOMPARE(manager.entries().size(), 3);
+    QCOMPARE(manager.loadAll(), 2);   // 不崩即证异常边界;peer 与 zafter 均加载
 
-    const plugin::PluginEntry peer = entryOf(manager, QStringLiteral("com.janus.test-peer"));
-    QCOMPARE(peer.state, plugin::PluginState::Active);
     const plugin::PluginEntry bad = entryOf(manager, QStringLiteral("com.janus.test-rollback-throw"));
     QCOMPARE(bad.state, plugin::PluginState::Error);
     QVERIFY2(bad.error.contains(QStringLiteral("threw")), qPrintable(bad.error));
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-peer")).state,
+             plugin::PluginState::Active);
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-zafter")).state,
+             plugin::PluginState::Active);
 
     const QSet<QString> ids = commandIds(ctx);
-    QVERIFY2(ids.contains(QStringLiteral("peer.cmd")), "对照插件命令应存活");
+    QVERIFY2(ids.contains(QStringLiteral("peer.cmd")), "前置对照插件命令应存活");
+    QVERIFY2(ids.contains(QStringLiteral("after.cmd")), "失败后加载的插件命令应存活(证延续)");
     QVERIFY2(!ids.contains(QStringLiteral("bad.cmd")), "抛异常插件命令应被 owner 回滚撤销");
+}
+
+// 审查 H2 片2 复核(高 H1):真 CommandRegistry 上注册一个会抛异常的
+// onCommandRegistered 监听器。命令入表在先、通知在后——若监听器异常穿透,
+// registerCommand 不返回,作用域账本漏记该命令,失败插件回滚撤不掉→留悬空回调。
+// 修复后 CommandRegistry 隔离监听器异常,故失败插件的 bad.cmd 仍被正确回滚。
+void PluginManagerTest::rollbackSurvivesThrowingRegistrationListener() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerThrowingListener"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    core::ScopedContextFactory factory;
+
+    // 每次命令注册都抛——覆盖 peer.cmd 与 bad.cmd 两次注册。
+    ctx.commands()->onCommandRegistered([](const plugin::Command&) {
+        throw std::runtime_error("listener boom");
+    });
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("rollback-false-root")));
+
+    QCOMPARE(manager.entries().size(), 2);
+    QCOMPARE(manager.loadAll(), 1);   // 监听器异常被隔离,peer 正常加载
+
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-peer")).state,
+             plugin::PluginState::Active);
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-rollback-false")).state,
+             plugin::PluginState::Error);
+
+    const QSet<QString> ids = commandIds(ctx);
+    QVERIFY2(ids.contains(QStringLiteral("peer.cmd")), "监听器抛异常不应阻断成功注册");
+    QVERIFY2(!ids.contains(QStringLiteral("bad.cmd")),
+             "监听器抛异常后失败插件命令仍须被回滚(H1)");
+}
+
+// 审查 H2 片2 复核(高 H2 路径 B):插件 activate() 抛异常、且随后 shutdown() 也抛。
+// 失败清理各步须异常隔离——shutdown 抛出不得跳过 rollback/destroy,也不得穿透
+// loadAll。根内三插件:peer(前)→activate-throw(中)→zafter(后);断言 act.cmd
+// 被回滚、peer/zafter 均加载(loadAll 未因 shutdown 抛异常而崩溃或提前终止)。
+void PluginManagerTest::cleansUpWhenActivateAndShutdownThrow() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerActivateThrow"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    core::ScopedContextFactory factory;
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("activate-throw-root")));
+
+    QCOMPARE(manager.entries().size(), 3);
+    QCOMPARE(manager.loadAll(), 2);   // 不崩即证 shutdown 抛异常被隔离;peer/zafter 加载
+
+    const plugin::PluginEntry bad = entryOf(manager, QStringLiteral("com.janus.test-activate-throw"));
+    QCOMPARE(bad.state, plugin::PluginState::Error);
+    QVERIFY2(bad.error.contains(QStringLiteral("activate")), qPrintable(bad.error));
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-peer")).state,
+             plugin::PluginState::Active);
+    QCOMPARE(entryOf(manager, QStringLiteral("com.janus.test-zafter")).state,
+             plugin::PluginState::Active);
+
+    const QSet<QString> ids = commandIds(ctx);
+    QVERIFY2(!ids.contains(QStringLiteral("act.cmd")),
+             "activate 失败后 rollback 须仍执行(shutdown 抛异常不得跳过)");
+    QVERIFY2(ids.contains(QStringLiteral("peer.cmd")) && ids.contains(QStringLiteral("after.cmd")),
+             "前后插件均应加载(loadAll 未被 shutdown 异常中断)");
 }
 
 QTEST_MAIN(PluginManagerTest)

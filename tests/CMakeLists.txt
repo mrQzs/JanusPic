@@ -38,6 +38,9 @@ janus_add_test_plugin(tPluginLifecycle fixtures/plugins/LifecyclePlugin.cpp)
 janus_add_test_plugin(tPluginPeerRegister fixtures/plugins/PeerRegisterPlugin.cpp)
 janus_add_test_plugin(tPluginRollbackInitFalse fixtures/plugins/RollbackInitFalsePlugin.cpp)
 janus_add_test_plugin(tPluginRollbackInitThrow fixtures/plugins/RollbackInitThrowPlugin.cpp)
+# 复核(L5/H2 路径 B):排在失败插件之后的插件(证延续加载)+ activate/shutdown 双抛。
+janus_add_test_plugin(tPluginAfterRegister fixtures/plugins/AfterRegisterPlugin.cpp)
+janus_add_test_plugin(tPluginActivateShutdownThrow fixtures/plugins/ActivateShutdownThrowPlugin.cpp)
 
 add_executable(tPluginManager PluginManagerTest.cpp)
 target_link_libraries(tPluginManager PRIVATE
@@ -59,6 +62,10 @@ add_custom_target(tPluginManagerFixtures ALL
         "${_plugin_fixture_root}/rollback-false-root/com.janus.test-rollback-false"
         "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-peer"
         "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-rollback-throw"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-zafter"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-peer"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-activate-throw"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-zafter"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:tPluginCompatible>"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/$<TARGET_FILE_NAME:tPluginCompatible>"
@@ -99,6 +106,19 @@ add_custom_target(tPluginManagerFixtures ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:tPluginRollbackInitThrow>"
         "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-rollback-throw/$<TARGET_FILE_NAME:tPluginRollbackInitThrow>"
+    # 复核 L5/H2:延续插件(zafter)入两根;activate/shutdown 双抛插件入 activate-throw-root。
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginAfterRegister>"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-zafter/$<TARGET_FILE_NAME:tPluginAfterRegister>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginPeerRegister>"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-peer/$<TARGET_FILE_NAME:tPluginPeerRegister>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginActivateShutdownThrow>"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-activate-throw/$<TARGET_FILE_NAME:tPluginActivateShutdownThrow>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginAfterRegister>"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-zafter/$<TARGET_FILE_NAME:tPluginAfterRegister>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/compatible-plugin.json.in"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/plugin.json"
@@ -138,6 +158,18 @@ add_custom_target(tPluginManagerFixtures ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/rollback-init-throw-plugin.json.in"
         "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-rollback-throw/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/after-register-plugin.json.in"
+        "${_plugin_fixture_root}/rollback-throw-root/com.janus.test-zafter/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/peer-register-plugin.json.in"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-peer/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/activate-throw-plugin.json.in"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-activate-throw/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/after-register-plugin.json.in"
+        "${_plugin_fixture_root}/activate-throw-root/com.janus.test-zafter/plugin.json"
     VERBATIM)
 add_dependencies(tPluginManagerFixtures
     tPluginCompatible
@@ -148,7 +180,9 @@ add_dependencies(tPluginManagerFixtures
     tPluginLifecycle
     tPluginPeerRegister
     tPluginRollbackInitFalse
-    tPluginRollbackInitThrow)
+    tPluginRollbackInitThrow
+    tPluginAfterRegister
+    tPluginActivateShutdownThrow)
 add_dependencies(tPluginManager tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginManager)
 

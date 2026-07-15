@@ -224,6 +224,44 @@ int PluginManager::loadAll() {
     QSet<QString> loadedIds;
     const QVector<int> loadOrder = resolveDependencyOrder(m_entries);
     // ABI gate currently accepts the single manifest version we emit (1).
+
+    // 审查 H2/片2 复核(高):失败清理必须异常隔离——插件 shutdown()/destroy() 是
+    // 第三方代码、作用域 rollback() 亦可能抛;任一穿透会跳过其余清理并中断后续
+    // 插件加载(异常逃出 loadAll)。各步独立 try/catch 吞并记录(与 unloadAll
+    // 同构);destroy 用 std::exchange 移交所有权,禁止对同一指针二次销毁。
+    auto safeShutdown = [&log](IPlugin* p, const QString& id) noexcept {
+        if (!p) return;
+        try { p->shutdown(); }
+        catch (const std::exception& ex) {
+            log.warn(kLogCat, QStringLiteral("cleanup shutdown() threw %1: %2")
+                                  .arg(id, QString::fromUtf8(ex.what())));
+        } catch (...) {
+            log.warn(kLogCat, QStringLiteral("cleanup shutdown() threw %1").arg(id));
+        }
+    };
+    auto safeRollback = [&log](IScopedPluginContext* s, const QString& id) noexcept {
+        if (!s) return;
+        try { s->rollback(); }
+        catch (const std::exception& ex) {
+            log.warn(kLogCat, QStringLiteral("cleanup rollback threw %1: %2")
+                                  .arg(id, QString::fromUtf8(ex.what())));
+        } catch (...) {
+            log.warn(kLogCat, QStringLiteral("cleanup rollback threw %1").arg(id));
+        }
+    };
+    auto safeDestroy = [&log](void (*destroy)(IPlugin*), IPlugin*& p,
+                              const QString& id) noexcept {
+        IPlugin* q = std::exchange(p, nullptr);   // 移交所有权:后续分支不再重试
+        if (!q || !destroy) return;
+        try { destroy(q); }
+        catch (const std::exception& ex) {
+            log.warn(kLogCat, QStringLiteral("cleanup destroy() threw %1: %2")
+                                  .arg(id, QString::fromUtf8(ex.what())));
+        } catch (...) {
+            log.warn(kLogCat, QStringLiteral("cleanup destroy() threw %1").arg(id));
+        }
+    };
+
     for (const int entryIndex : loadOrder) {
         auto& entry = m_entries[entryIndex];
         if (!entry.enabled) {
@@ -310,33 +348,46 @@ int PluginManager::loadAll() {
             m_scopedFactory ? m_scopedFactory->create(m_ctx, entry.metadata.id) : nullptr;
         janus::core::ICoreContext* const pluginCtx = scoped ? scoped->context() : m_ctx;
 
-        // create()/initialize() 包异常边界:第三方插件在此抛异常若穿透 loadAll,
-        // 后续插件不再加载、且已 new 的 p 泄漏(原实现缺陷)。捕获后回滚本插件已
-        // 注册项、销毁 p、置 Error 并继续下一个。
+        // create():插件构造,异常隔离(第三方 ctor 抛出不得穿透 loadAll)。此阶段
+        // 插件尚无 ctx、未注册任何项,失败无需 rollback、无 p 可销毁(复核 L4:
+        // create 抛异常单独文案,不再误标为 initialize)。
         IPlugin* p = nullptr;
         try {
             p = create();
-            if (!p) {
-                entry.state = PluginState::Error;
-                entry.error = QStringLiteral("janus_plugin_create returned null");
-                lib->unload();
-                continue;
-            }
-            if (!p->initialize(pluginCtx)) {
-                entry.state = PluginState::Error;
-                entry.error = QStringLiteral("plugin initialize() failed");
-                if (scoped) scoped->rollback();
-                destroy(p);
-                lib->unload();
-                log.warn(kLogCat, QStringLiteral("init failed %1").arg(entry.metadata.id));
-                continue;
-            }
+        } catch (const std::exception& ex) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("plugin create() threw: %1")
+                              .arg(QString::fromUtf8(ex.what()));
+            lib->unload();
+            log.warn(kLogCat, QStringLiteral("create failed %1: %2")
+                                  .arg(entry.metadata.id, entry.error));
+            continue;
+        } catch (...) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("plugin create() threw unknown exception");
+            lib->unload();
+            log.warn(kLogCat, QStringLiteral("create failed %1").arg(entry.metadata.id));
+            continue;
+        }
+        if (!p) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("janus_plugin_create returned null");
+            lib->unload();
+            continue;
+        }
+
+        // initialize():插件经作用域上下文注册命令/服务/订阅。返回 false 或抛异常
+        // 均为失败——回滚本插件已注册项、销毁 p、置 Error、继续下一个。清理各步经
+        // safe*(异常隔离),顺序 rollback→destroy→unload。
+        bool initOk = false;
+        try {
+            initOk = p->initialize(pluginCtx);
         } catch (const std::exception& ex) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin initialize() threw: %1")
                               .arg(QString::fromUtf8(ex.what()));
-            if (scoped) scoped->rollback();
-            if (p) destroy(p);
+            safeRollback(scoped.get(), entry.metadata.id);
+            safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
             log.warn(kLogCat, QStringLiteral("init failed %1: %2")
                                   .arg(entry.metadata.id, entry.error));
@@ -344,8 +395,17 @@ int PluginManager::loadAll() {
         } catch (...) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin initialize() threw unknown exception");
-            if (scoped) scoped->rollback();
-            if (p) destroy(p);
+            safeRollback(scoped.get(), entry.metadata.id);
+            safeDestroy(destroy, p, entry.metadata.id);
+            lib->unload();
+            log.warn(kLogCat, QStringLiteral("init failed %1").arg(entry.metadata.id));
+            continue;
+        }
+        if (!initOk) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("plugin initialize() failed");
+            safeRollback(scoped.get(), entry.metadata.id);
+            safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
             log.warn(kLogCat, QStringLiteral("init failed %1").arg(entry.metadata.id));
             continue;
@@ -353,18 +413,19 @@ int PluginManager::loadAll() {
 
         // Drive the lifecycle past Initialized into Active before tracking the
         // plugin, so an activate() failure can be cleaned up symmetrically
-        // (shutdown the just-initialized plugin) without leaving a
-        // half-activated record in m_loaded. 先 p->shutdown() 让插件自清,再
-        // scoped->rollback() 兜底 init/activate 期经作用域上下文的注册残留。
+        // without leaving a half-activated record in m_loaded. 清理顺序 shutdown
+        // (让插件自清)→ rollback(兜底 init/activate 期经作用域上下文的注册残留)
+        // → destroy;各步经 safe* 独立隔离,任一抛出不影响其余(复核 H2 路径 B:
+        // shutdown 抛异常不再跳过 rollback/destroy)。
         try {
             p->activate();
         } catch (const std::exception& ex) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin activate() threw: %1")
                               .arg(QString::fromUtf8(ex.what()));
-            p->shutdown();
-            if (scoped) scoped->rollback();
-            destroy(p);
+            safeShutdown(p, entry.metadata.id);
+            safeRollback(scoped.get(), entry.metadata.id);
+            safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
             log.warn(kLogCat, QStringLiteral("activate failed %1: %2")
                                   .arg(entry.metadata.id, entry.error));
@@ -372,9 +433,9 @@ int PluginManager::loadAll() {
         } catch (...) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("plugin activate() threw unknown exception");
-            p->shutdown();
-            if (scoped) scoped->rollback();
-            destroy(p);
+            safeShutdown(p, entry.metadata.id);
+            safeRollback(scoped.get(), entry.metadata.id);
+            safeDestroy(destroy, p, entry.metadata.id);
             lib->unload();
             log.warn(kLogCat, QStringLiteral("activate failed %1").arg(entry.metadata.id));
             continue;
