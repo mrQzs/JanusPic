@@ -193,6 +193,8 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("janusAssocTile=\"true\"")));
         QVERIFY(qss.contains(QStringLiteral("janusLockBtn=\"true\"")));
         QVERIFY(qss.contains(QStringLiteral("janusNoteWarn=\"true\"")));
+        // F34 片3:引导横幅(强调弱化底 accent-soft)。
+        QVERIFY(qss.contains(QStringLiteral("janusNoteAccent=\"true\"")));
         QColor warnSoft = tokenColor(ThemeToken::Warning, ThemeMode::Dark);
         warnSoft.setAlphaF(0.10);
         const QString expected = QStringLiteral("rgba(%1, %2, %3, %4)")

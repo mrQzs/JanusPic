@@ -1,12 +1,15 @@
 #pragma once
 
 #include <QCheckBox>
+#include <QDialog>
 #include <QFrame>
 #include <QRadioButton>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QWidget>
 
+class QGridLayout;
 class QHBoxLayout;
 class QLabel;
 class QSpinBox;
@@ -109,6 +112,42 @@ protected:
 private:
     int m_registered = 0;
     int m_total      = 0;
+};
+
+// 引导横幅(F34 片3,设计 P55 引导条):标题 + 动态计数文案 + 三动作
+// (设为默认/稍后/不再提示)。纯呈现件:待接管数经 setPendingCount 注入
+// (n≤0 自动隐藏),动作以信号外发;隐藏策略(会话内稍后/持久不再提示)
+// 由 SettingsDialog 决策。视觉走 QSS janusNoteAccent 段。
+class AssocOnboardingBanner final : public QFrame {
+    Q_OBJECT
+public:
+    explicit AssocOnboardingBanner(QWidget* parent = nullptr);
+    void setPendingCount(int n);
+
+signals:
+    void setDefaultRequested();
+    void laterRequested();
+    void dismissForeverRequested();
+
+private:
+    QLabel* m_text = nullptr;
+};
+
+// 交接对话框(F34 片3,设计 winScrim 模态):列出将请求关联的格式芯片 +
+// UserChoice 说明 + 前往确认/取消。对话框自身零注册表副作用——注册与深链
+// 由调用方在 accepted 信号后执行(取消无痕)。实例可复用:setFormats 重建
+// 芯片行。
+class DefaultAppsHandoffDialog final : public QDialog {
+    Q_OBJECT
+public:
+    explicit DefaultAppsHandoffDialog(QWidget* parent = nullptr);
+    void setFormats(const QStringList& formats);
+    QStringList formats() const { return m_formats; }
+
+private:
+    QStringList  m_formats;
+    QWidget*     m_chipHost = nullptr;
+    QGridLayout* m_chipGrid = nullptr;
 };
 
 // 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):

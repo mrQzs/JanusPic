@@ -758,6 +758,113 @@ private slots:
                  QStringLiteral("已选 %1 / 15").arg(common.size()));
     }
 
+    void assocOnboardingBannerCountsPendingByProbe() {
+        // F34 片3:横幅计数用「有效默认探测态」(非注册/勾选态)——已设默认
+        // 后不得反复提示;全默认 → 横幅自动隐藏。
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
+        SettingsDialog dlg(m_ctx);
+        dlg.setDefaultProbeForTest(
+            [](const QString& e) { return e == QLatin1String("jpg"); });
+        auto* banner = dlg.findChild<QFrame*>(
+            QStringLiteral("assocOnboardBanner"));
+        QVERIFY(banner);
+        QVERIFY(!banner->isHidden());
+        auto* text = banner->findChild<QLabel*>(
+            QStringLiteral("assocOnboardText"));
+        QVERIFY(text);
+        const int pending = janus::ui::fileassoc::commonFormats().size() - 1;
+        QVERIFY2(text->text().contains(QString::number(pending)),
+                 qPrintable(text->text()));
+        // 全部主格式已是本程序默认 → 横幅隐藏。
+        dlg.setDefaultProbeForTest([](const QString&) { return true; });
+        QVERIFY(banner->isHidden());
+    }
+
+    void assocOnboardingLaterHidesForSession() {
+        // 「稍后」= 进程级会话态:本对话框隐藏,且同会话新开的设置窗也隐藏;
+        // 不写持久键。
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        SettingsDialog dlg(m_ctx);
+        dlg.setDefaultProbeForTest([](const QString&) { return false; });
+        auto* banner = dlg.findChild<QFrame*>(
+            QStringLiteral("assocOnboardBanner"));
+        QVERIFY(banner);
+        QVERIFY(!banner->isHidden());
+        banner->findChild<QPushButton*>(
+            QStringLiteral("assocOnboardLater"))->click();
+        QVERIFY(banner->isHidden());
+        QVERIFY(!m_cfg->get(QStringLiteral("ui/assoc/onboardDismissed"), false)
+                     .toBool());
+        SettingsDialog dlg2(m_ctx);
+        dlg2.setDefaultProbeForTest([](const QString&) { return false; });
+        auto* banner2 = dlg2.findChild<QFrame*>(
+            QStringLiteral("assocOnboardBanner"));
+        QVERIFY(banner2);
+        QVERIFY(banner2->isHidden());
+        SettingsDialog::resetAssocOnboardSessionForTest();   // 不污染后续用例
+    }
+
+    void assocOnboardingDismissForeverWritesConfig() {
+        // 「不再提示」= 持久键 ui/assoc/onboardDismissed;跨会话(复位会话态
+        // 后)仍隐藏。
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        SettingsDialog dlg(m_ctx);
+        dlg.setDefaultProbeForTest([](const QString&) { return false; });
+        auto* banner = dlg.findChild<QFrame*>(
+            QStringLiteral("assocOnboardBanner"));
+        QVERIFY(banner);
+        QVERIFY(!banner->isHidden());
+        banner->findChild<QPushButton*>(
+            QStringLiteral("assocOnboardDismiss"))->click();
+        QVERIFY(banner->isHidden());
+        QVERIFY(m_cfg->get(QStringLiteral("ui/assoc/onboardDismissed"), false)
+                    .toBool());
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        SettingsDialog dlg2(m_ctx);
+        dlg2.setDefaultProbeForTest([](const QString&) { return false; });
+        QVERIFY(dlg2.findChild<QFrame*>(QStringLiteral("assocOnboardBanner"))
+                    ->isHidden());
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));   // 清理
+    }
+
+    void assocBannerAcceptOpensHandoffWithPendingChips() {
+        // 横幅「设为默认」→ 交接对话框:芯片集 = 勾选草稿 ∪ 待接管主格式;
+        // 对话框零注册表副作用(确认才注册,取消无痕)。
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
+        SettingsDialog dlg(m_ctx);
+        dlg.setDefaultProbeForTest([](const QString&) { return false; });
+        // 勾选草稿:仅 heic(非主格式)→ 目标集 = heic + 6 主格式。
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        dlg.findChild<QToolButton*>(QStringLiteral("assoc_heic"))
+            ->setChecked(true);
+        dlg.findChild<QFrame*>(QStringLiteral("assocOnboardBanner"))
+            ->findChild<QPushButton*>(QStringLiteral("assocOnboardAccept"))
+            ->click();
+        auto* handoff = dlg.findChild<QDialog*>(
+            QStringLiteral("assocHandoffDialog"));
+        QVERIFY(handoff);
+        QVERIFY(handoff->isVisible());
+        const auto chips = handoff->findChildren<QFrame*>(
+            QRegularExpression(QStringLiteral("^assocChip_")));
+        QCOMPARE(chips.size(),
+                 janus::ui::fileassoc::commonFormats().size() + 1);
+        QVERIFY(handoff->findChild<QFrame*>(QStringLiteral("assocChip_heic")));
+        QVERIFY(handoff->findChild<QFrame*>(QStringLiteral("assocChip_jpg")));
+        // 取消:对话框关闭,config 未动。
+        handoff->findChild<QPushButton*>(
+            QStringLiteral("assocHandoffCancel"))->click();
+        QVERIFY(!handoff->isVisible());
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"),
+                            QStringList{}).toStringList(),
+                 QStringList{});
+    }
+
     void assocSummaryRingClampsAndPaints() {
         // 环控件契约:非法入参夹取不崩;尺寸按字高派生非零;离屏渲染冒烟。
         janus::ui::AssocSummaryRing ring;
@@ -909,10 +1016,24 @@ private slots:
         QVERIFY(ring);
         QCOMPARE(ring->registeredCount(), 1);
 
-        // 补勾 png → 设为默认:先注册再深链,config 同步,URI 按当前 build
+        // 补勾 png → 设为默认:F34 片3 改走交接对话框(列芯片,确认才
+        // 注册+深链;点击本身零副作用)。
         dlg.findChild<QToolButton*>(QStringLiteral("assoc_png"))->setChecked(true);
+        QSignalSpy toastSpy(&dlg, &SettingsDialog::statusToastRequested);
         dlg.findChild<QPushButton*>(
                QStringLiteral("assocOpenSystemDefaults"))->click();
+        auto* handoff = dlg.findChild<QDialog*>(
+            QStringLiteral("assocHandoffDialog"));
+        QVERIFY(handoff);
+        QVERIFY(handoff->isVisible());
+        QCOMPARE(m_msSettingsUrls.size(), 0);   // 确认前不深链
+        const auto chips = handoff->findChildren<QFrame*>(
+            QRegularExpression(QStringLiteral("^assocChip_")));
+        QCOMPARE(chips.size(), 2);   // jpg + png
+        handoff->findChild<QPushButton*>(
+            QStringLiteral("assocHandoffConfirm"))->click();
+        QVERIFY(!handoff->isVisible());
+        QCOMPARE(toastSpy.count(), 1);   // 成功交接 → 状态栏 toast 信号
         QCOMPARE(m_msSettingsUrls.size(), 1);
         const int ubr =
             QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft"
@@ -932,16 +1053,77 @@ private slots:
         QVERIFY(note->text().contains(QStringLiteral("已注册 2 个类型")));
         QCOMPARE(ring->registeredCount(), 2);   // 环随第二次注册再同步
 
-        // 全不选 → 设为默认被拦:不深链、不注册,提示先勾选
+        // 全不选 → 设为默认被拦:不弹交接对话框、不深链、不注册,提示先勾选
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
         dlg.findChild<QPushButton*>(
                QStringLiteral("assocOpenSystemDefaults"))->click();
+        QVERIFY(!handoff->isVisible());         // 空集不弹交接
         QCOMPARE(m_msSettingsUrls.size(), 1);   // 未新增
         QVERIFY(note->text().contains(QStringLiteral("请先勾选")));
         sw.sync();
         QVERIFY(sw.contains(QStringLiteral(   // 未执行空集注册(jpg 还在)
             "JanusPic/Capabilities/FileAssociations/.jpg")));
         // handler 解除与键清理由 guard 析构承担
+#endif
+    }
+
+    void assocBannerHandoffRegistersUnionSet() {
+        // F34 片3 全流程(Win):横幅「设为默认」→ 确认 → 注册集 = 勾选草稿
+        // ∪ 待接管主格式;磁贴与 config 同步为该集,深链发出。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestAssocBn%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
+        SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);
+        dlg.setDefaultProbeForTest([](const QString&) { return false; });
+        m_msSettingsUrls.clear();
+        QDesktopServices::setUrlHandler(
+            QStringLiteral("ms-settings"), this, "captureMsSettings");
+        guard.handler = true;
+
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        dlg.findChild<QToolButton*>(QStringLiteral("assoc_heic"))
+            ->setChecked(true);
+        dlg.findChild<QFrame*>(QStringLiteral("assocOnboardBanner"))
+            ->findChild<QPushButton*>(QStringLiteral("assocOnboardAccept"))
+            ->click();
+        auto* handoff = dlg.findChild<QDialog*>(
+            QStringLiteral("assocHandoffDialog"));
+        QVERIFY(handoff);
+        handoff->findChild<QPushButton*>(
+            QStringLiteral("assocHandoffConfirm"))->click();
+
+        // 注册表:heic + 全部主格式(含 bmp)在案。
+        QSettings sw(root, QSettings::NativeFormat);
+        QVERIFY(sw.contains(QStringLiteral(
+            "JanusPic/Capabilities/FileAssociations/.heic")));
+        for (const QString& e : janus::ui::fileassoc::commonFormats())
+            QVERIFY2(sw.contains(
+                         QStringLiteral(
+                             "JanusPic/Capabilities/FileAssociations/.%1")
+                             .arg(e)),
+                     qPrintable(e));
+        // config 与磁贴同步为并集(7 项);未涉及格式保持未勾。
+        const QStringList saved =
+            m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
+                .toStringList();
+        QCOMPARE(saved.size(),
+                 janus::ui::fileassoc::commonFormats().size() + 1);
+        QVERIFY(dlg.findChild<QToolButton*>(QStringLiteral("assoc_bmp"))
+                    ->isChecked());
+        QVERIFY(dlg.findChild<QToolButton*>(QStringLiteral("assoc_heic"))
+                    ->isChecked());
+        QVERIFY(!dlg.findChild<QToolButton*>(QStringLiteral("assoc_arw"))
+                     ->isChecked());
+        QCOMPARE(m_msSettingsUrls.size(), 1);
 #endif
     }
 
@@ -987,9 +1169,16 @@ private slots:
                      .toStringList(),
                  QStringList{QStringLiteral("jpg")});
 
-        // 设为默认同样拦截:失败文案、不深链、不写 config
+        // 设为默认同样拦截:交接对话框确认后注册失败 → 失败文案、不深链、
+        // 不写 config(F34 片3:确认动作在对话框 accepted 后执行)。
         dlg.findChild<QPushButton*>(
                QStringLiteral("assocOpenSystemDefaults"))->click();
+        auto* handoff = dlg.findChild<QDialog*>(
+            QStringLiteral("assocHandoffDialog"));
+        QVERIFY(handoff);
+        QVERIFY(handoff->isVisible());
+        handoff->findChild<QPushButton*>(
+            QStringLiteral("assocHandoffConfirm"))->click();
         QVERIFY(m_msSettingsUrls.isEmpty());
         QVERIFY(note->text().contains(QStringLiteral("注册失败")));
         QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})

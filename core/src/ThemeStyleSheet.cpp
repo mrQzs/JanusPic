@@ -303,6 +303,14 @@ QFrame[janusNoteWarn="true"] {
     border-radius: 6px;
 }
 QFrame[janusNoteWarn="true"] QLabel { background: transparent; color: %text-muted%; }
+/* 引导横幅(F34 片3,设计 assoc 引导条):强调弱化底 + 强调描边,圆角,
+   内部标签透明(标题/描述色走 janusRole 段)。 */
+QFrame[janusNoteAccent="true"] {
+    background-color: %accent-soft%;
+    border: 1px solid %accent-line%;
+    border-radius: 8px;
+}
+QFrame[janusNoteAccent="true"] QLabel { background: transparent; }
 /* 品牌强调色锚点芯片(设计 .accent-anchor .aa):raised 圆角卡 + 双色块。 */
 QFrame[janusChip="true"] {
     background-color: %surface-raised%;

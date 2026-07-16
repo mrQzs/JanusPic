@@ -2549,6 +2549,9 @@ void MainWindow::onSettings() {
             [this](int percent) { applyFontScale(percent); });
     connect(&dlg, &SettingsDialog::statusBarVisibleChanged, this,
             [this](bool on) { statusBar()->setVisible(on); });
+    // F34 片3:文件关联交接成功 → 状态栏 toast(设置窗自身无状态栏)。
+    connect(&dlg, &SettingsDialog::statusToastRequested, this,
+            [this](const QString& msg) { statusBar()->showMessage(msg, 5000); });
     connect(&dlg, &SettingsDialog::wheelNavigatesChanged, this, [this](bool nav) {
         if (m_view) m_view->setWheelNavigatesImages(nav);
     });

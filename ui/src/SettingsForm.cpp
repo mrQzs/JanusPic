@@ -9,11 +9,13 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QToolButton>
@@ -413,6 +415,122 @@ void JanusSwitch::paintEvent(QPaintEvent*) {
     p.setPen(Qt::NoPen);
     p.setBrush(on ? QColor(255, 255, 255) : pal.color(QPalette::Base));
     p.drawEllipse(QRectF(knobX, track.top() + inset, knobD, knobD));
+}
+
+// ---- 引导横幅(F34 片3) ----
+
+AssocOnboardingBanner::AssocOnboardingBanner(QWidget* parent) : QFrame(parent) {
+    setObjectName(QStringLiteral("assocOnboardBanner"));
+    setProperty("janusNoteAccent", true);
+    setFrameShape(QFrame::NoFrame);
+    const int fh = fontMetrics().height();
+    auto* lay = new QHBoxLayout(this);
+    lay->setContentsMargins(qRound(fh * 0.7), qRound(fh * 0.55),
+                            qRound(fh * 0.7), qRound(fh * 0.55));
+    lay->setSpacing(qRound(fh * 0.5));
+    auto* texts = new QVBoxLayout;
+    texts->setContentsMargins(0, 0, 0, 0);
+    texts->setSpacing(qRound(fh * 0.17));
+    auto* title = new QLabel(QStringLiteral("将 JanusPic 设为默认看图器"), this);
+    title->setProperty("janusRole", QStringLiteral("rowTitle"));
+    m_text = new QLabel(this);
+    m_text->setObjectName(QStringLiteral("assocOnboardText"));
+    m_text->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_text->setWordWrap(true);
+    texts->addWidget(title);
+    texts->addWidget(m_text);
+    lay->addLayout(texts, 1);
+    auto* accept = new QPushButton(QStringLiteral("设为默认"), this);
+    accept->setObjectName(QStringLiteral("assocOnboardAccept"));
+    auto* later = new QPushButton(QStringLiteral("稍后"), this);
+    later->setObjectName(QStringLiteral("assocOnboardLater"));
+    auto* dismiss = new QPushButton(QStringLiteral("不再提示"), this);
+    dismiss->setObjectName(QStringLiteral("assocOnboardDismiss"));
+    connect(accept, &QPushButton::clicked,
+            this, &AssocOnboardingBanner::setDefaultRequested);
+    connect(later, &QPushButton::clicked,
+            this, &AssocOnboardingBanner::laterRequested);
+    connect(dismiss, &QPushButton::clicked,
+            this, &AssocOnboardingBanner::dismissForeverRequested);
+    lay->addWidget(accept);
+    lay->addWidget(later);
+    lay->addWidget(dismiss);
+}
+
+void AssocOnboardingBanner::setPendingCount(int n) {
+    if (n <= 0) {
+        hide();
+        return;
+    }
+    m_text->setText(QStringLiteral(
+        "%1 种常用图片格式仍由其他应用打开,交给 JanusPic 更顺手。").arg(n));
+    setAccessibleDescription(m_text->text());
+    show();
+}
+
+// ---- 交接对话框(F34 片3) ----
+
+DefaultAppsHandoffDialog::DefaultAppsHandoffDialog(QWidget* parent)
+    : QDialog(parent) {
+    setObjectName(QStringLiteral("assocHandoffDialog"));
+    setWindowTitle(QStringLiteral("设为系统默认看图器"));
+    setModal(true);
+    const int fh = fontMetrics().height();
+    auto* lay = new QVBoxLayout(this);
+    lay->setContentsMargins(fh, fh, fh, fh);
+    lay->setSpacing(qRound(fh * 0.6));
+    auto* head = new QLabel(QStringLiteral("即将打开系统「默认应用」设置"), this);
+    head->setProperty("janusRole", QStringLiteral("rowTitle"));
+    auto* desc = new QLabel(QStringLiteral(
+        "Windows 保护默认应用选择,JanusPic 不能静默接管。点击「前往确认」"
+        "会先把以下格式注册到当前用户(HKCU),再打开系统设置,由你选择 "
+        "JanusPic 完成最后一步。"), this);
+    desc->setProperty("janusRole", QStringLiteral("rowDesc"));
+    desc->setWordWrap(true);
+    m_chipHost = new QWidget(this);
+    m_chipHost->setObjectName(QStringLiteral("assocHandoffChips"));
+    m_chipGrid = new QGridLayout(m_chipHost);
+    m_chipGrid->setContentsMargins(0, 0, 0, 0);
+    m_chipGrid->setSpacing(qRound(fh * 0.33));
+    lay->addWidget(head);
+    lay->addWidget(desc);
+    lay->addWidget(m_chipHost);
+    auto* btnRow = new QHBoxLayout;
+    auto* cancel = new QPushButton(QStringLiteral("取消"), this);
+    cancel->setObjectName(QStringLiteral("assocHandoffCancel"));
+    auto* confirm = new QPushButton(QStringLiteral("前往系统设置确认"), this);
+    confirm->setObjectName(QStringLiteral("assocHandoffConfirm"));
+    confirm->setDefault(true);
+    btnRow->addStretch(1);
+    btnRow->addWidget(cancel);
+    btnRow->addWidget(confirm);
+    lay->addLayout(btnRow);
+    connect(confirm, &QPushButton::clicked, this, &QDialog::accept);
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+}
+
+void DefaultAppsHandoffDialog::setFormats(const QStringList& formats) {
+    m_formats = formats;
+    // 芯片行重建(格式数 ≤15,直接清重建)。
+    while (QLayoutItem* it = m_chipGrid->takeAt(0)) {
+        delete it->widget();
+        delete it;
+    }
+    const int fh = fontMetrics().height();
+    int i = 0;
+    for (const QString& e : formats) {
+        auto* chip = new QFrame(m_chipHost);
+        chip->setObjectName(QStringLiteral("assocChip_") + e);
+        chip->setProperty("janusChip", true);
+        chip->setFrameShape(QFrame::NoFrame);
+        auto* cl = new QHBoxLayout(chip);
+        cl->setContentsMargins(qRound(fh * 0.5), qRound(fh * 0.2),
+                               qRound(fh * 0.5), qRound(fh * 0.2));
+        cl->addWidget(new QLabel(e.toUpper(), chip));
+        m_chipGrid->addWidget(chip, i / 6, i % 6, Qt::AlignLeft);
+        ++i;
+    }
+    m_chipGrid->setColumnStretch(qMin(6, qMax(1, i)), 1);   // 靠左不撑满
 }
 
 // ---- 关联汇总环(F34 片2) ----

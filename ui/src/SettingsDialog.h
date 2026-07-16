@@ -24,8 +24,10 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
+class AssocOnboardingBanner;
 class AssocSummaryRing;
 class CacheUsageBar;
+class DefaultAppsHandoffDialog;
 class SegmentedControl;
 class UpdateChecker;
 
@@ -64,6 +66,11 @@ public:
     static QString defaultAppsUri(int winBuild, int ubr);
     // 测试注入:文件关联两按钮写入的注册表根(缺省真实 HKCU\Software)。
     void setAssocRegistryRootForTest(const QString& root);
+    // F34 片3:有效默认探测注入(生产 = DefaultAppProbe COM;测试注入假
+    // 谓词)。注入即重算引导横幅可见性与计数。
+    void setDefaultProbeForTest(std::function<bool(const QString&)> probe);
+    // 「稍后」是进程级会话态(跨设置窗实例),测试用例间须显式复位。
+    static void resetAssocOnboardSessionForTest();
 
 signals:
     void thumbnailSizeChanged(int px);
@@ -80,6 +87,8 @@ signals:
     void lockPanChanged(bool on);
     void upscaleSmallChanged(bool on);   // P13c:小图放大适应窗口
     void perImageViewChanged(bool on);   // P13d:记住每张图视图状态
+    // F34 片3:交接成功后请求主窗状态栏 toast(对话框自身无状态栏)。
+    void statusToastRequested(const QString& message);
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题切换重打导航图标(位图非 QSS)
@@ -101,6 +110,10 @@ private:
     QWidget* buildPrintPage();       // F06 片2 打印默认值(print/default/*)
     QWidget* buildKeysPage();        // 命令未注册返回 nullptr
     void     refreshAssocCount();
+    // F34 片3:横幅可见性与计数(有效默认探测态 + 稍后/不再提示闸)。
+    void     refreshAssocBanner();
+    void     openAssocHandoff(const QStringList& formats);     // 弹交接对话框
+    void     confirmAssocHandoff(const QStringList& formats);  // 注册+深链+toast
     void     restoreDefaults();
     void     commitFontScale();   // 字号缩放提交:先写 config 再发信号,值未变不动作
 
@@ -164,6 +177,12 @@ private:
     // 「注册态」(config 持久集),与磁贴勾选草稿分离。
     AssocSummaryRing* m_assocRing = nullptr;
     QVector<QLabel*>  m_assocGroupCount;
+    // F34 片3:引导横幅 + 复用型交接对话框 + 注册结果文案(原页内局部)。
+    AssocOnboardingBanner*    m_assocBanner  = nullptr;
+    DefaultAppsHandoffDialog* m_assocHandoff = nullptr;
+    QLabel* m_assocNote = nullptr;
+    // 有效默认探测谓词(生产 = DefaultAppProbe;测试注入)。
+    std::function<bool(const QString&)> m_assocProbe;
     // 文件关联按钮写入根(测试注入隔离根,见 setAssocRegistryRootForTest)
     QString m_assocRoot = QStringLiteral("HKEY_CURRENT_USER\\Software");
 

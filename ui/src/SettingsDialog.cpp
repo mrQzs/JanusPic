@@ -133,9 +133,18 @@ void styleSliderValueLabel(QLabel* label) {
 }
 }  // namespace
 
+// F34 片3:「稍后」的进程级会话态(跨设置窗实例,不落盘;测试经
+// resetAssocOnboardSessionForTest 复位)。
+static bool s_assocOnboardLater = false;
+
 SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
     setWindowTitle(QStringLiteral("设置"));
+    // F34 片3:有效默认探测缺省走 Win32 COM(DefaultAppProbe 无状态,按调
+    // 用构造;非 Windows 恒 false)。建页(下方 addPage)即用,须先就位。
+    m_assocProbe = [](const QString& ext) {
+        return fileassoc::DefaultAppProbe().isDefaultFor(ext);
+    };
     // 设计对齐片1(JanusPic 设置.html):初始尺寸按字高派生(设计 940×680
     // @13px 基准字,fm≈18)并夹取屏幕可用区(设计 min(940px,100vw-150px) ×
     // min(680px,100vh-48px) 语义),不写死像素(1080p/4K 自适应)。
@@ -1528,9 +1537,9 @@ QWidget* SettingsDialog::buildFileAssocPage() {
 
     auto* registerBtn = new QPushButton(QStringLiteral("注册所选文件类型"), page);
     registerBtn->setObjectName(QStringLiteral("assocRegister"));
-    auto* note = new QLabel(page);
-    note->setObjectName(QStringLiteral("assocNote"));
-    note->setWordWrap(true);
+    m_assocNote = new QLabel(page);
+    m_assocNote->setObjectName(QStringLiteral("assocNote"));
+    m_assocNote->setWordWrap(true);
     // 勾选态→(已选, 全量)扩展名对;注册与"设为默认"共用。
     const auto pickedAndAll = [this]() {
         QPair<QStringList, QStringList> r;
@@ -1542,20 +1551,20 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         }
         return r;
     };
-    connect(registerBtn, &QPushButton::clicked, page, [this, note, pickedAndAll]() {
+    connect(registerBtn, &QPushButton::clicked, page, [this, pickedAndAll]() {
         // HKCU 注册(不触碰系统 UserChoice):打开方式候选 + 默认应用能力清单。
         const auto [picked, all] = pickedAndAll();
         if (!registerFileAssociations(picked, all,
                 QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
                 m_assocRoot)) {
-            note->setText(QStringLiteral(
+            m_assocNote->setText(QStringLiteral(
                 "注册失败:无法写入注册表(HKCU),请检查系统策略。"));
             return;
         }
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
         refreshAssocCount();   // F34 片2:注册态已变,同步汇总环/组计数
-        note->setText(QStringLiteral(
+        m_assocNote->setText(QStringLiteral(
             "已注册 %1 个类型到「打开方式」候选,并登记到系统「默认应用」"
             "列表。设为默认需在系统设置中确认。").arg(picked.size()));
     });
@@ -1563,46 +1572,40 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     auto* defaultsBtn = new QPushButton(
         QStringLiteral("设为系统默认看图器…"), page);
     defaultsBtn->setObjectName(QStringLiteral("assocOpenSystemDefaults"));
-    connect(defaultsBtn, &QPushButton::clicked, page, [this, note, pickedAndAll]() {
-        // 先确保能力注册(未注册时系统列表里根本没有本程序),再开
-        // 默认应用页;UserChoice 受系统保护,由用户在系统 UI 确认。
+    connect(defaultsBtn, &QPushButton::clicked, page, [this, pickedAndAll]() {
+        // F34 片3:改走交接对话框——点击本身零副作用,确认才注册+深链。
         const auto [picked, all] = pickedAndAll();
         if (picked.isEmpty()) {
             // 空集只会打开一个无类型可设的应用页,拦下并引导。
-            note->setText(QStringLiteral(
+            m_assocNote->setText(QStringLiteral(
                 "请先勾选至少一种格式,再设为系统默认。"));
             return;
         }
-        if (!registerFileAssociations(picked, all,
-                QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
-                m_assocRoot)) {
-            note->setText(QStringLiteral(
-                "注册失败:无法写入注册表(HKCU),请检查系统策略。"));
-            return;
-        }
-        // 与注册按钮同口径持久化勾选集,防"注册表已写、下次打开勾选回旧值"。
+        openAssocHandoff(picked);
+    });
+
+    // ---- 引导横幅(F34 片3):计数用有效默认探测态,三动作 ----
+    m_assocBanner = new AssocOnboardingBanner(page);
+    connect(m_assocBanner, &AssocOnboardingBanner::setDefaultRequested, page,
+            [this, pickedAndAll]() {
+        // 目标集 = 勾选草稿 ∪ 待接管主格式(有效默认非本程序者),保目录序。
+        QStringList target = pickedAndAll().first;
+        const fileassoc::AssocSummary s =
+            fileassoc::computeAssocSummary(target, m_assocProbe);
+        for (const QString& e : s.commonNotDefault)
+            if (!target.contains(e)) target << e;
+        openAssocHandoff(target);
+    });
+    connect(m_assocBanner, &AssocOnboardingBanner::laterRequested, page,
+            [this]() {
+        s_assocOnboardLater = true;   // 进程级会话态,不落盘
+        refreshAssocBanner();
+    });
+    connect(m_assocBanner, &AssocOnboardingBanner::dismissForeverRequested,
+            page, [this]() {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/assoc/extensions"), picked);
-        refreshAssocCount();   // F34 片2:注册态已变,同步汇总环/组计数
-        // UBR(点号后修订)API 取不到,从注册表读(只读,非提权可用)。
-        const int ubr =
-            QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft"
-                                     "\\Windows NT\\CurrentVersion"),
-                      QSettings::NativeFormat)
-                .value(QStringLiteral("UBR"), 0).toInt();
-        // 注:openUrl 返回 true 只表示请求已交给系统,失败分支(下方
-        // 文案)无法在测试内构造,属不可测的兜底提示(三轮低4)。
-        if (!QDesktopServices::openUrl(QUrl(defaultAppsUri(
-                QOperatingSystemVersion::current().microVersion(), ubr)))) {
-            note->setText(QStringLiteral(
-                "已注册 %1 个类型,但无法打开系统设置;请前往 设置→应用→"
-                "默认应用,选择 JanusPic。").arg(picked.size()));
-            return;
-        }
-        // 覆盖可能残留的旧注册文案(本次注册数与上次可能不同)。
-        note->setText(QStringLiteral(
-            "已注册 %1 个类型,请在系统「默认应用」中选择 JanusPic。")
-                          .arg(picked.size()));
+            c->set(QStringLiteral("ui/assoc/onboardDismissed"), true);
+        refreshAssocBanner();
     });
 
     // 片5 警示条(设计 .assoc-note):注册语义与 RAW 只读说明。
@@ -1640,16 +1643,98 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     registerGroup->addRow(QStringLiteral("设为系统默认看图器"),
         QStringLiteral("先登记程序信息(HKCU),再打开系统「默认应用」由你确认。"),
         defaultsBtn);
-    registerGroup->addWideRow(note);
+    registerGroup->addWideRow(m_assocNote);
     registerGroup->addWideRow(noteBanner);
 
     auto* lay = makePageLayout(page);
+    lay->addWidget(m_assocBanner);   // F34 片3:引导横幅置顶
     addGroup(lay, summaryGroup);
     for (auto* g : fmtGroups) addGroup(lay, g);
     addGroup(lay, registerGroup);
     lay->addStretch(1);
     refreshAssocCount();
+    refreshAssocBanner();
     return wrapSettingsPage(page);
+}
+
+// F34 片3:横幅可见性三闸——持久「不再提示」> 会话「稍后」> 有效默认
+// 探测(全部主格式已是本程序默认时自动消失)。计数用探测态而非注册/
+// 勾选态:已设默认后不得反复提示(路线图风险②)。
+void SettingsDialog::refreshAssocBanner() {
+    if (!m_assocBanner) return;
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const bool dismissed = cfg
+        && cfg->get(QStringLiteral("ui/assoc/onboardDismissed"), false).toBool();
+    if (dismissed || s_assocOnboardLater) {
+        m_assocBanner->hide();
+        return;
+    }
+    // selected 入参只影响注册计数,横幅只用 commonNotDefault(探测态)。
+    const fileassoc::AssocSummary s =
+        fileassoc::computeAssocSummary(QStringList{}, m_assocProbe);
+    m_assocBanner->setPendingCount(int(s.commonNotDefault.size()));
+}
+
+void SettingsDialog::openAssocHandoff(const QStringList& formats) {
+    if (!m_assocHandoff) {
+        m_assocHandoff = new DefaultAppsHandoffDialog(this);
+        connect(m_assocHandoff, &QDialog::accepted, this, [this]() {
+            confirmAssocHandoff(m_assocHandoff->formats());
+        });
+    }
+    m_assocHandoff->setFormats(formats);
+    m_assocHandoff->open();   // 窗口模态、非阻塞(测试可驱动子控件)
+}
+
+void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
+    // 先确保能力注册(未注册时系统列表里根本没有本程序),再开默认应用页;
+    // UserChoice 受系统保护,由用户在系统 UI 确认(交接对话框已说明)。
+    if (!registerFileAssociations(formats, fileassoc::allFormats(),
+            QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
+            m_assocRoot)) {
+        m_assocNote->setText(QStringLiteral(
+            "注册失败:无法写入注册表(HKCU),请检查系统策略。"));
+        return;
+    }
+    // 磁贴勾选与 config 同步为本次注册集(横幅路径可能超出勾选草稿);
+    // 持久化防"注册表已写、下次打开勾选回旧值"。
+    for (QToolButton* t : m_assocTiles)
+        t->setChecked(formats.contains(
+            t->objectName().mid(QStringLiteral("assoc_").size())));
+    if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+        c->set(QStringLiteral("ui/assoc/extensions"), formats);
+    refreshAssocCount();   // 注册态已变,同步汇总环/组计数
+    // UBR(点号后修订)API 取不到,从注册表读(只读,非提权可用)。
+    const int ubr =
+        QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft"
+                                 "\\Windows NT\\CurrentVersion"),
+                  QSettings::NativeFormat)
+            .value(QStringLiteral("UBR"), 0).toInt();
+    // 注:openUrl 返回 true 只表示请求已交给系统,失败分支(下方文案)
+    // 无法在测试内构造,属不可测的兜底提示(三轮低4)。
+    if (!QDesktopServices::openUrl(QUrl(defaultAppsUri(
+            QOperatingSystemVersion::current().microVersion(), ubr)))) {
+        m_assocNote->setText(QStringLiteral(
+            "已注册 %1 个类型,但无法打开系统设置;请前往 设置→应用→"
+            "默认应用,选择 JanusPic。").arg(formats.size()));
+        return;
+    }
+    // 覆盖可能残留的旧注册文案(本次注册数与上次可能不同)。
+    m_assocNote->setText(QStringLiteral(
+        "已注册 %1 个类型,请在系统「默认应用」中选择 JanusPic。")
+                             .arg(formats.size()));
+    emit statusToastRequested(QStringLiteral(
+        "已打开系统「默认应用」,选择 JanusPic 即完成默认设置"));
+}
+
+void SettingsDialog::setDefaultProbeForTest(
+    std::function<bool(const QString&)> probe) {
+    m_assocProbe = std::move(probe);
+    refreshAssocBanner();
+}
+
+void SettingsDialog::resetAssocOnboardSessionForTest() {
+    s_assocOnboardLater = false;
 }
 
 void SettingsDialog::refreshAssocCount() {
