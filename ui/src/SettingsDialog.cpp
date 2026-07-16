@@ -443,6 +443,13 @@ void SettingsDialog::changeEvent(QEvent* e) {
         || e->type() == QEvent::ApplicationPaletteChange
         || e->type() == QEvent::FontChange)
         retintNavIcons();
+    // 片3 复核修正 H1(补):从系统「默认应用」返回(激活变化)即重探测
+    // ——过期横幅自愈,环同步回读注册事实。失活/激活都对账(便宜且幂等),
+    // 免依赖 isActiveWindow 在 offscreen 下的不确定语义。
+    if (e->type() == QEvent::ActivationChange) {
+        refreshAssocBanner();
+        refreshAssocCount();
+    }
 }
 
 // 边距裸输入框失焦:空/中间态回填最近有效值。editingFinished 仅在校验器
@@ -1565,12 +1572,16 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     };
     connect(registerBtn, &QPushButton::clicked, page, [this, pickedAndAll]() {
         // HKCU 注册(不触碰系统 UserChoice):打开方式候选 + 默认应用能力清单。
+        // 空集是显式语义:未选项同步移除(与「注销所有关联」互补)。
         const auto [picked, all] = pickedAndAll();
         if (!registerFileAssociations(picked, all,
                 QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
                 m_assocRoot)) {
+            // 复核修正 H2:失败可能已部分写入,环立即回读对账。
+            refreshAssocCount();
             m_assocNote->setText(QStringLiteral(
-                "注册失败:无法写入注册表(HKCU),请检查系统策略。"));
+                "注册失败:无法写入注册表(HKCU),请检查系统策略;部分更改"
+                "可能已写入,上方计数已按注册表现状显示。"));
             return;
         }
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
@@ -1606,6 +1617,13 @@ QWidget* SettingsDialog::buildFileAssocPage() {
             fileassoc::computeAssocSummary(target, m_assocProbe);
         for (const QString& e : s.commonNotDefault)
             if (!target.contains(e)) target << e;
+        // 片3 复核修正 H1:横幅可能过期(点击瞬间探测态已翻转 + 磁贴全不
+        // 选)——空目标绝不进交接(空集注册 = 反向注销全部关联),就地
+        // 重探测让横幅自愈。
+        if (target.isEmpty()) {
+            refreshAssocBanner();
+            return;
+        }
         openAssocHandoff(target);
     });
     connect(m_assocBanner, &AssocOnboardingBanner::laterRequested, page,
@@ -1709,6 +1727,10 @@ void SettingsDialog::refreshAssocBanner() {
 }
 
 void SettingsDialog::openAssocHandoff(const QStringList& formats) {
+    if (formats.isEmpty()) {   // 纵深防御(H1):任何调用方都不得空集交接
+        refreshAssocBanner();
+        return;
+    }
     if (!m_assocHandoff) {
         m_assocHandoff = new DefaultAppsHandoffDialog(this);
         connect(m_assocHandoff, &QDialog::accepted, this, [this]() {
@@ -1720,13 +1742,25 @@ void SettingsDialog::openAssocHandoff(const QStringList& formats) {
 }
 
 void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
+    // 终闸(H1):空集注册会把 allFormats 全部移除 = 静默注销,交接确认
+    // 路径永不放行(显式注销走专用按钮)。
+    if (formats.isEmpty()) {
+        m_assocNote->setText(QStringLiteral(
+            "没有可注册的格式,已取消交接。"));
+        refreshAssocBanner();
+        return;
+    }
     // 先确保能力注册(未注册时系统列表里根本没有本程序),再开默认应用页;
     // UserChoice 受系统保护,由用户在系统 UI 确认(交接对话框已说明)。
     if (!registerFileAssociations(formats, fileassoc::allFormats(),
             QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
             m_assocRoot)) {
+        // 复核修正 H2:register 允许部分写入后失败——环/组计数立即回读
+        // 对账,不留幽灵状态;文案讲明现状口径。
+        refreshAssocCount();
         m_assocNote->setText(QStringLiteral(
-            "注册失败:无法写入注册表(HKCU),请检查系统策略。"));
+            "注册失败:无法写入注册表(HKCU),请检查系统策略;部分更改"
+            "可能已写入,上方计数已按注册表现状显示。"));
         return;
     }
     // 磁贴勾选与 config 同步为本次注册集(横幅路径可能超出勾选草稿);

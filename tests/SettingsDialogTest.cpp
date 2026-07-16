@@ -41,6 +41,8 @@
 #include <QRegularExpression>
 #include <QtTest/QtTest>
 
+#include <memory>   // 片3 复核修正:可变探测谓词(shared_ptr 捕获)
+
 using janus::ui::SettingsDialog;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeAccent;
@@ -891,6 +893,74 @@ private slots:
         QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"),
                             QStringList{}).toStringList(),
                  QStringList{});
+    }
+
+    void assocStaleBannerEmptyTargetMustNotUnregister() {
+        // 片3 复核修正 H1:横幅过期(系统侧已全部设默认)+ 磁贴全不选时,
+        // 「设为默认」的目标集为空——旧实现会打开零芯片交接框,确认后以
+        // 空集注册 = 反向注销全部关联。修正:空目标终止交接并立即刷新横幅;
+        // 确认层同样拒空。已注册项必须原封不动。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestStale%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
+        QVERIFY(SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpg")}, janus::ui::fileassoc::allFormats(),
+            QStringLiteral("C:\\App\\JanusPic.exe"), root));
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);
+        // 可变探测:构造「横幅可见时探测态已翻转」的过期窗口。
+        auto allDefault = std::make_shared<bool>(false);
+        dlg.setDefaultProbeForTest(
+            [allDefault](const QString&) { return *allDefault; });
+        auto* banner = dlg.findChild<QFrame*>(
+            QStringLiteral("assocOnboardBanner"));
+        QVERIFY(banner);
+        QVERIFY(!banner->isHidden());
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        *allDefault = true;   // 用户已在系统设置全部接管,横幅未刷新
+        banner->findChild<QPushButton*>(
+            QStringLiteral("assocOnboardAccept"))->click();
+        // 不弹交接框;横幅借势刷新隐藏。
+        auto* handoff = dlg.findChild<QDialog*>(
+            QStringLiteral("assocHandoffDialog"));
+        QVERIFY(!handoff || !handoff->isVisible());
+        QVERIFY(banner->isHidden());
+        // 已注册项原封不动(未发生空集注册)。
+        QSettings sw(root, QSettings::NativeFormat);
+        QVERIFY(sw.contains(
+            QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image")));
+        QVERIFY(sw.contains(
+            QStringLiteral("JanusPic/Capabilities/FileAssociations/.jpg")));
+        auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
+            QStringLiteral("assocSummaryRing"));
+        QCOMPARE(ring->registeredCount(), 1);
+#endif
+    }
+
+    void assocBannerRefreshesOnActivationChange() {
+        // 片3 复核修正 H1(补):从系统设置返回(窗口激活变化)即重探测,
+        // 过期横幅自愈,环同步回读。
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        SettingsDialog dlg(m_ctx);
+        auto allDefault = std::make_shared<bool>(false);
+        dlg.setDefaultProbeForTest(
+            [allDefault](const QString&) { return *allDefault; });
+        auto* banner = dlg.findChild<QFrame*>(
+            QStringLiteral("assocOnboardBanner"));
+        QVERIFY(banner);
+        QVERIFY(!banner->isHidden());
+        *allDefault = true;   // 系统侧已全部接管
+        QEvent ev(QEvent::ActivationChange);
+        QApplication::sendEvent(&dlg, &ev);
+        QVERIFY(banner->isHidden());
     }
 
     void assocSummaryRingClampsAndPaints() {

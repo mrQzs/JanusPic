@@ -2560,9 +2560,11 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     if (!pageTitle.isEmpty()) dlg.showPage(pageTitle);   // F34 片4:定页直达
     connect(&dlg, &SettingsDialog::statusBarVisibleChanged, this,
             [this](bool on) { statusBar()->setVisible(on); });
-    // F34 片3:文件关联交接成功 → 状态栏 toast(设置窗自身无状态栏)。
+    // F34 片3(复核修正 M1):toast 暂存,设置窗(模态)关闭后再显示——
+    // 交接期间主窗被模态框/前台系统设置遮挡,立即计时的消息用户看不到。
+    QString pendingToast;
     connect(&dlg, &SettingsDialog::statusToastRequested, this,
-            [this](const QString& msg) { statusBar()->showMessage(msg, 5000); });
+            [&pendingToast](const QString& msg) { pendingToast = msg; });
     connect(&dlg, &SettingsDialog::wheelNavigatesChanged, this, [this](bool nav) {
         if (m_view) m_view->setWheelNavigatesImages(nav);
     });
@@ -2581,6 +2583,9 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
         if (m_view) m_view->setViewMemoryEnabled(on);
     });
     dlg.exec();
+    // 复核修正 M1:用户合上设置窗才开始计时,消息可见(状态栏隐藏时
+    // showMessage 无害静默)。
+    if (!pendingToast.isEmpty()) statusBar()->showMessage(pendingToast, 8000);
 }
 
 // F34 片4:首运行默认查看器引导。仅 app 入口在 show 后调用一次:
