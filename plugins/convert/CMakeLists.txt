@@ -9,6 +9,7 @@ janus_add_plugin(convert
         src/ConvertDialog.h
     LINKS
         Qt6::Core
+        Qt6::Concurrent
         Qt6::Widgets
         janus::janus-plugin-sdk
         janus::janus-core

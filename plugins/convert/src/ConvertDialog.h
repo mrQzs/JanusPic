@@ -3,8 +3,14 @@
 #include "ConvertEngine.h"
 
 #include <QDialog>
+#include <QFuture>
 #include <QImage>
+#include <QThreadPool>
 #include <QVector>
+
+#include <atomic>
+#include <functional>
+#include <memory>
 
 class QComboBox;
 class QLabel;
@@ -24,6 +30,9 @@ public:
     // folderEntries：所在目录有序文件清单（批量冲洗用，可为空）。
     ConvertDialog(const QImage& source, const QString& sourcePath,
                   const QStringList& folderEntries, QWidget* parent = nullptr);
+    // H5b:取消并 join 在飞批量 worker——闭包执行的是本插件 DLL 代码段,
+    // shutdown/unloadAll 解映射前必须归零(ImageToPdfDialog 同纪律)。
+    ~ConvertDialog() override;
 
     convert_engine::DevelopParams params() const;
     void setParams(const convert_engine::DevelopParams& p);
@@ -36,7 +45,19 @@ public:
     // 冲洗导出到指定路径（测试直连；按钮路径先弹文件对话框再调用）。
     Q_INVOKABLE bool exportTo(const QString& targetPath);
     // 批量冲洗目录内全部 RAW（设计稿"批量冲洗整个文件夹…"），返回 {成功,失败}。
+    // 同步执行体(测试直连);按钮路径走 startBatchExport 异步同一执行体。
     QPair<int, int> batchExportToDir(const QString& outDir);
+    // H5b(审查遗留):异步批量——RAW 全尺寸冲洗逐张秒级,同步循环会冻
+    // GUI 线程。worker 串行逐文件,进度/完成经 queued 回 GUI;运行期批量
+    // 键变「取消批量」、导出键禁用;单飞,运行中再调为 no-op。
+    // Q_INVOKABLE:类型在插件 DLL 内,E2E 经元对象驱动(exportTo 同款)。
+    Q_INVOKABLE void startBatchExport(const QString& outDir);
+    bool batchRunningForTest() const { return m_batchRunning; }
+
+signals:
+    // H5b 观察点:done 从 1 起(第 done/total 张开始冲洗时发)。
+    void batchProgress(int done, int total, const QString& name);
+    void batchFinished(int okCount, int failCount, bool cancelled);
 
 private:
     struct SliderRow {
@@ -62,6 +83,16 @@ private:
     void resetAll();
     void onExportClicked();
     void onBatchClicked();
+    // H5b 批量执行体:纯数据入参(GUI 线程快照后按值下发,不触 widget),
+    // worker 与同步路径共用;cancel 在 item 间与 load/develop/encode 阶段
+    // 间轮询;progress 可空(同步路径)。
+    static QPair<int, int> runBatch(
+        const QStringList& entries, const QString& outDir,
+        const QString& sourcePath, const QImage& sourceFallback,
+        const convert_engine::DevelopParams& params, const QString& fmt,
+        int bit, int quality, const QString& colorSpace,
+        const std::shared_ptr<std::atomic<bool>>& cancel,
+        const std::function<void(int, int, const QString&)>& progress);
 
     QImage      m_source;                 // 冲洗基底（全尺寸）
     QImage      m_previewBase;            // 预览小图
@@ -89,6 +120,15 @@ private:
     QWidget*     m_qualityRow = nullptr;
     QLabel*      m_outSize = nullptr;
     QLabel*      m_outDesc = nullptr;
+    QPushButton* m_exportBtn = nullptr;   // H5b:批量运行期禁用
+    QPushButton* m_batchBtn = nullptr;    // H5b:运行期变「取消批量」
+
+    // H5b 批量 worker 态:自有池(析构 join,DLL 卸载安全)+ 取消令牌
+    // (每次运行独立,worker 闭包共持)。
+    QThreadPool m_batchPool;
+    QFuture<QPair<int, int>> m_batchFuture;
+    std::shared_ptr<std::atomic<bool>> m_batchCancel;
+    bool m_batchRunning = false;
 
     // 预览与直方图
     QLabel*  m_preview = nullptr;

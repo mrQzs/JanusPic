@@ -8,17 +8,20 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSlider>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <array>
 
@@ -105,6 +108,16 @@ QString humanSize(qint64 bytes) {
 }
 
 }  // namespace
+
+ConvertDialog::~ConvertDialog() {
+    // H5b:DLL 卸载安全(ImageToPdfDialog 纪律)——取消并 join 在飞批量
+    // worker。WA_DeleteOnClose 下用户中途关框、以及 ConvertPlugin::shutdown
+    // 同步 delete,都走本路径;不 join 则 unloadAll 解映射后在飞闭包即 UAF。
+    if (m_batchCancel) m_batchCancel->store(true);
+    if (m_batchFuture.isValid()) m_batchFuture.waitForFinished();
+    m_batchPool.clear();
+    m_batchPool.waitForDone();
+}
 
 ConvertDialog::ConvertDialog(const QImage& source, const QString& sourcePath,
                              const QStringList& folderEntries, QWidget* parent)
@@ -468,12 +481,14 @@ QWidget* ConvertDialog::buildFooter() {
     exportBtn->setDefault(true);
     connect(exportBtn, &QPushButton::clicked, this,
             [this]() { onExportClicked(); });
+    m_exportBtn = exportBtn;   // H5b:批量运行期禁用
 
     auto* batchBtn = new QPushButton(QStringLiteral("批量冲洗整个文件夹…"), bar);
     batchBtn->setObjectName(QStringLiteral("convertBatch"));
     batchBtn->setAutoDefault(false);
     connect(batchBtn, &QPushButton::clicked, this,
             [this]() { onBatchClicked(); });
+    m_batchBtn = batchBtn;     // H5b:运行期变「取消批量」
 
     for (QPushButton* b : {undoBtn, redoBtn, resetBtn, cancelBtn})
         b->setAutoDefault(false);
@@ -751,28 +766,114 @@ bool ConvertDialog::exportTo(const QString& targetPath) {
     return ok;
 }
 
-QPair<int, int> ConvertDialog::batchExportToDir(const QString& outDir) {
+// H5b 批量执行体:纯数据入参,GUI/worker 两路共用。逐文件
+// load→develop→encode,cancel 在 item 间与阶段间轮询(取消返回已完成
+// 计数,不算失败);load 失败回退语义(path==sourcePath 用打开时的基底)
+// 与 H5a 像素闸拒绝(loadRawFullSize 返空)原样保留。
+QPair<int, int> ConvertDialog::runBatch(
+    const QStringList& entries, const QString& outDir,
+    const QString& sourcePath, const QImage& sourceFallback,
+    const convert_engine::DevelopParams& params, const QString& fmt, int bit,
+    int quality, const QString& colorSpace,
+    const std::shared_ptr<std::atomic<bool>>& cancel,
+    const std::function<void(int, int, const QString&)>& progress) {
     int okCount = 0, failCount = 0;
     const QDir dir(outDir);
-    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-    for (const QString& path : m_folderEntries) {
-        if (!convert_engine::isRawFile(path)) continue;   // 设计：批量冲洗 RAW
+    QStringList raws;
+    for (const QString& path : entries)
+        if (convert_engine::isRawFile(path)) raws << path;   // 设计:批量冲洗 RAW
+    const int total = int(raws.size());
+    int done = 0;
+    for (const QString& path : raws) {
+        if (cancel && cancel->load()) break;
+        ++done;
+        if (progress) progress(done, total, QFileInfo(path).fileName());
         QImage src = convert_engine::loadRawFullSize(path);
-        if (src.isNull() && path == m_sourcePath) src = m_source;
+        if (src.isNull() && path == sourcePath) src = sourceFallback;
         if (src.isNull()) { ++failCount; continue; }
-        const QImage developed = convert_engine::develop(src, params());
+        if (cancel && cancel->load()) break;
+        const QImage developed = convert_engine::develop(src, params);
+        if (cancel && cancel->load()) break;
         const QString target = dir.absoluteFilePath(
-            QFileInfo(path).completeBaseName() + QLatin1Char('.') + m_fmt);
-        if (convert_engine::encodeTo(target, developed, m_fmt, m_bit,
-                                     quality(), selectedColorSpace())) {
-            convert_engine::saveSidecar(path, params());
+            QFileInfo(path).completeBaseName() + QLatin1Char('.') + fmt);
+        if (convert_engine::encodeTo(target, developed, fmt, bit, quality,
+                                     colorSpace)) {
+            convert_engine::saveSidecar(path, params);
             ++okCount;
         } else {
             ++failCount;
         }
     }
-    QGuiApplication::restoreOverrideCursor();
     return {okCount, failCount};
+}
+
+QPair<int, int> ConvertDialog::batchExportToDir(const QString& outDir) {
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto r = runBatch(m_folderEntries, outDir, m_sourcePath, m_source,
+                            params(), m_fmt, m_bit, quality(),
+                            selectedColorSpace(),
+                            /*cancel=*/nullptr, /*progress=*/nullptr);
+    QGuiApplication::restoreOverrideCursor();
+    return r;
+}
+
+void ConvertDialog::startBatchExport(const QString& outDir) {
+    if (m_batchRunning) return;   // 单飞
+    m_batchRunning = true;
+    m_batchCancel = std::make_shared<std::atomic<bool>>(false);
+    if (m_exportBtn) m_exportBtn->setEnabled(false);
+    if (m_batchBtn) m_batchBtn->setText(QStringLiteral("取消批量"));
+    m_outDesc->setText(QStringLiteral("批量冲洗准备中…"));
+    // 参数读控件,只能在 GUI 线程取:快照后按值下发(DevelopParams 纯数据,
+    // QImage 隐式共享按值捕获安全)。
+    const QStringList entries = m_folderEntries;
+    const convert_engine::DevelopParams p = params();
+    const QString fmt = m_fmt;
+    const int bit = m_bit;
+    const int q = quality();
+    const QString cs = selectedColorSpace();
+    const QString srcPath = m_sourcePath;
+    const QImage fallback = m_source;
+    auto cancel = m_batchCancel;
+    // 进度回 GUI:queued 到主线程;QPointer 判空在 GUI 线程执行,与析构
+    // 同线程无竞态,对话框亡则静默丢弃。
+    QPointer<ConvertDialog> self(this);
+    const auto progress = [self](int done, int total, const QString& name) {
+        QMetaObject::invokeMethod(
+            qApp,
+            [self, done, total, name]() {
+                if (!self) return;
+                self->m_outDesc->setText(
+                    QStringLiteral("批量冲洗 %1 / %2 · %3")
+                        .arg(done).arg(total).arg(name));
+                emit self->batchProgress(done, total, name);
+            },
+            Qt::QueuedConnection);
+    };
+    m_batchFuture = QtConcurrent::run(&m_batchPool, [=]() {
+        return runBatch(entries, outDir, srcPath, fallback, p, fmt, bit, q, cs,
+                        cancel, progress);
+    });
+    auto* watcher = new QFutureWatcher<QPair<int, int>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher]() {
+        const QPair<int, int> r = watcher->result();
+        const bool cancelled = m_batchCancel && m_batchCancel->load();
+        m_batchRunning = false;
+        if (m_exportBtn) m_exportBtn->setEnabled(true);
+        if (m_batchBtn) {
+            m_batchBtn->setText(QStringLiteral("批量冲洗整个文件夹…"));
+            m_batchBtn->setEnabled(true);
+        }
+        m_outDesc->setText(
+            cancelled
+                ? QStringLiteral("批量冲洗已取消 · 已完成 %1 · 失败 %2")
+                      .arg(r.first).arg(r.second)
+                : QStringLiteral("批量冲洗完成 · %1 成功 · %2 失败")
+                      .arg(r.first).arg(r.second));
+        emit batchFinished(r.first, r.second, cancelled);
+        watcher->deleteLater();
+    });
+    watcher->setFuture(m_batchFuture);
 }
 
 void ConvertDialog::onExportClicked() {
@@ -788,11 +889,18 @@ void ConvertDialog::onExportClicked() {
 }
 
 void ConvertDialog::onBatchClicked() {
+    // H5b:运行期按钮语义=取消(worker 在阶段边界收敛,钮先禁防重复点)。
+    if (m_batchRunning) {
+        if (m_batchCancel) m_batchCancel->store(true);
+        if (m_batchBtn) {
+            m_batchBtn->setText(QStringLiteral("正在取消…"));
+            m_batchBtn->setEnabled(false);
+        }
+        return;
+    }
     const QString dir = QFileDialog::getExistingDirectory(
         this, QStringLiteral("批量冲洗整个文件夹 · 选择输出目录"),
         QFileInfo(m_sourcePath).absolutePath());
     if (dir.isEmpty()) return;
-    const auto [ok, fail] = batchExportToDir(dir);
-    m_outDesc->setText(
-        QStringLiteral("批量冲洗完成 · %1 成功 · %2 失败").arg(ok).arg(fail));
+    startBatchExport(dir);
 }

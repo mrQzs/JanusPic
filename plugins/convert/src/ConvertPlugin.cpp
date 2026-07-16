@@ -10,9 +10,12 @@
 #include "janus/ui/IImageEditUiService.h"
 
 #include <QApplication>
+#include <QFutureWatcher>
 #include <QImage>
 #include <QMainWindow>
 #include <QPointer>
+#include <QThreadPool>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace {
 
@@ -64,8 +67,23 @@ public:
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kConvertCommandId));
+        // H5b 片2:先归零在飞 RAW 解码 worker——闭包代码在本 DLL,unloadAll
+        // 解映射前必须 join(loadRawFullSize 不可中断,等待有界:单文件解码)。
+        if (m_rawWatcher) {
+            m_rawWatcher->disconnect();
+            delete m_rawWatcher;   // 先删 watcher,防 finished 排队回调
+            m_rawWatcher = nullptr;
+        }
+        if (m_rawFuture.isValid()) m_rawFuture.waitForFinished();
+        m_rawPool.clear();
+        m_rawPool.waitForDone();
+        if (m_rawLoading) {
+            QGuiApplication::restoreOverrideCursor();
+            m_rawLoading = false;
+        }
         // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
+        // ConvertDialog 析构自 join 批量 worker(H5b 片1)。
         if (m_dialog) { m_dialog->hide(); delete m_dialog; }
         m_dialog = nullptr;
         m_edit = nullptr;
@@ -79,16 +97,6 @@ private:
         if (!doc->isOpen()) return;
         const QString path = doc->currentPath();
 
-        // 冲洗基底：RAW 全尺寸解码（导出精度）；失败或非 RAW 用当前显示图。
-        QImage source;
-        if (convert_engine::isRawFile(path)) {
-            QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-            source = convert_engine::loadRawFullSize(path);
-            QGuiApplication::restoreOverrideCursor();
-        }
-        if (source.isNull()) source = m_edit->currentImage();
-        if (source.isNull()) return;
-
         // 已隐藏的对话框是等待 deleteLater 的尸体：丢弃重建（resize 同款）。
         if (m_dialog && !m_dialog->isVisible()) {
             m_dialog->deleteLater();
@@ -99,6 +107,47 @@ private:
             m_dialog->activateWindow();
             return;
         }
+
+        // 冲洗基底:RAW 全尺寸解码(导出精度)。H5b 片2(审查遗留):解码
+        // 离 GUI 线程——45MP RAW 同步 unpack+demosaic 曾冻 UI 数秒;单飞
+        // (解码期间重复触发忽略),忙碌光标不挡事件循环。
+        if (convert_engine::isRawFile(path)) {
+            if (m_rawLoading) return;
+            m_rawLoading = true;
+            QGuiApplication::setOverrideCursor(Qt::BusyCursor);
+            auto* watcher = new QFutureWatcher<QImage>;
+            m_rawWatcher = watcher;
+            QObject::connect(
+                watcher, &QFutureWatcherBase::finished, watcher,
+                [this, watcher, path]() {
+                    QGuiApplication::restoreOverrideCursor();
+                    m_rawLoading = false;
+                    QImage img = watcher->result();
+                    watcher->deleteLater();
+                    m_rawWatcher = nullptr;
+                    // 世代闸:解码期间文档可能已切换/关闭,过期结果丢弃
+                    // (launchApngTask 同款语义)。
+                    if (!m_edit || !m_ctx || !m_ctx->document()
+                        || !m_ctx->document()->isOpen()
+                        || m_ctx->document()->currentPath() != path)
+                        return;
+                    // H5a 像素闸拒绝/解码失败 → 回退当前显示图(原语义)。
+                    if (img.isNull()) img = m_edit->currentImage();
+                    if (img.isNull()) return;
+                    openDialogWith(img, path);
+                });
+            m_rawFuture = QtConcurrent::run(&m_rawPool, [path]() {
+                return convert_engine::loadRawFullSize(path);
+            });
+            watcher->setFuture(m_rawFuture);
+            return;
+        }
+        const QImage source = m_edit->currentImage();
+        if (source.isNull()) return;
+        openDialogWith(source, path);
+    }
+
+    void openDialogWith(const QImage& source, const QString& path) {
         const QStringList entries = m_ctx->navigator()
             ? m_ctx->navigator()->entries() : QStringList{};
         m_dialog = new ConvertDialog(source, path, entries, mainWindowParent());
@@ -111,6 +160,11 @@ private:
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
     QPointer<ConvertDialog>         m_dialog;
+    // H5b 片2:开框 RAW 解码 worker 态(自有池,shutdown join 卸载安全)。
+    QThreadPool m_rawPool;
+    QFuture<QImage> m_rawFuture;
+    QFutureWatcher<QImage>* m_rawWatcher = nullptr;
+    bool m_rawLoading = false;
 };
 
 }  // namespace

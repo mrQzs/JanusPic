@@ -48,7 +48,93 @@ class ConvertPluginUiTest : public QObject {
     Q_OBJECT
 private slots:
     void dialogPresetExportAndBitDepth();
+    // H5b:批量冲洗线程化——异步完成/进度信号/失败计数/按钮态复原,
+    // 以及在飞 worker 随对话框关闭 join 不崩(DLL 卸载安全前置)。
+    void batchExportRunsAsyncAndJoinsOnClose();
 };
+
+void ConvertPluginUiTest::batchExportRunsAsyncAndJoinsOnClose() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString img = writeImage(dir, QStringLiteral("img.png"));
+    // 伪 RAW(按扩展名计入批量;无 LibRaw 构建 loadRawFullSize 恒返空,
+    // 有 LibRaw 时无效内容同样解码失败)→ 全部走失败分支,秒级完成。
+    for (int i = 0; i < 3; ++i) {
+        QFile f(dir.absoluteFilePath(QStringLiteral("fake%1.arw").arg(i)));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("not a raw");
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("ConvertBatchUi"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (act = findPluginActionByText(&window, QStringLiteral("格式转换")))
+            != nullptr, 5000);
+    act->trigger();
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("convertDialog")))
+                != nullptr && dlg->isVisible(), 5000);
+
+    const QString outDir = dir.absoluteFilePath(QStringLiteral("out"));
+    QVERIFY(QDir().mkpath(outDir));
+    QSignalSpy progress(dlg, SIGNAL(batchProgress(int,int,QString)));
+    QSignalSpy finished(dlg, SIGNAL(batchFinished(int,int,bool)));
+    QVERIFY(progress.isValid());
+    QVERIFY(finished.isValid());
+    auto* batchBtn = dlg->findChild<QPushButton*>(QStringLiteral("convertBatch"));
+    auto* exportBtn = dlg->findChild<QPushButton*>(QStringLiteral("convertExport"));
+    QVERIFY(batchBtn && exportBtn);
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startBatchExport",
+                                      Q_ARG(QString, outDir)));
+    // 异步证据:调用即返,运行期导出键禁用、批量键变取消语义。
+    QVERIFY(!exportBtn->isEnabled());
+    QCOMPARE(batchBtn->text(), QStringLiteral("取消批量"));
+    QVERIFY(finished.wait(15000));
+    const QList<QVariant> fin = finished.takeFirst();
+    QCOMPARE(fin.at(0).toInt(), 0);   // 伪 RAW 全部失败
+    QCOMPARE(fin.at(1).toInt(), 3);
+    QCOMPARE(fin.at(2).toBool(), false);
+    QCOMPARE(progress.count(), 3);    // 每张开工发一次(1..3/3)
+    // 按钮态复原。
+    QVERIFY(exportBtn->isEnabled());
+    QCOMPARE(batchBtn->text(), QStringLiteral("批量冲洗整个文件夹…"));
+    auto* outDesc = dlg->findChild<QLabel*>(QStringLiteral("convertOutDesc"));
+    QVERIFY(outDesc);
+    QVERIFY2(outDesc->text().contains(QStringLiteral("批量冲洗完成")),
+             qPrintable(outDesc->text()));
+
+    // 在飞 worker 随关闭 join:再次起批量后立刻关框(WA_DeleteOnClose →
+    // 析构 cancel+waitForFinished),不崩即过;随后插件仍可再开框。
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startBatchExport",
+                                      Q_ARG(QString, outDir)));
+    dlg->close();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.findChild<QDialog*>(QStringLiteral("convertDialog")) == nullptr,
+        5000);
+    act->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("convertDialog")))
+                != nullptr && dlg->isVisible(), 5000);
+    dlg->close();
+    plugins.unloadAll();   // DLL 卸载安全终验
+}
 
 void ConvertPluginUiTest::dialogPresetExportAndBitDepth() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
