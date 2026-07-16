@@ -267,6 +267,71 @@ private slots:
         QVERIFY(top->isVisible());
         infoSw->setChecked(false);
         QVERIFY(!top->isVisible());
+        // 复核修正 H1:HUD 调色板必须直达自绘件(样式表在场时不向子树可靠
+        // 传播)——滑杆/开关的 Highlight 是青锚点、Window 是浮层深底。
+        QVERIFY(slider->palette().color(QPalette::Highlight)
+                != QApplication::palette().color(QPalette::Highlight)
+                || slider->palette().color(QPalette::Window)
+                       == QColor(18, 20, 26));
+        QCOMPARE(slider->palette().color(QPalette::Window), QColor(18, 20, 26));
+        QCOMPARE(kb->palette().color(QPalette::Window), QColor(18, 20, 26));
+        // 复核修正 M2:分段选中钮须有可见底(局部 QSS 曾把 janusSegment
+        // 盖成纯透明)——渲染选中段,中心像素亮于未选段。
+        auto* orderSeg2 = w.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("ssOrderSeg"));
+        QVERIFY(orderSeg2);
+        const auto segBtns = orderSeg2->findChildren<QPushButton*>();
+        QVERIFY(segBtns.size() >= 2);
+        QPushButton* on = nullptr;
+        QPushButton* off = nullptr;
+        for (auto* b : segBtns) (b->isChecked() ? on : off) = b;
+        QVERIFY(on && off);
+        const auto centerLuma = [](QPushButton* b) {
+            QImage img(b->size(), QImage::Format_ARGB32_Premultiplied);
+            img.fill(QColor(18, 20, 26));   // 浮层深底作底色
+            b->render(&img);
+            const QColor c = img.pixelColor(b->width() / 2, b->height() / 2);
+            return c.red() + c.green() + c.blue();
+        };
+        QVERIFY2(centerLuma(on) > centerLuma(off) + 24,
+                 qPrintable(QStringLiteral("on=%1 off=%2")
+                                .arg(centerLuma(on)).arg(centerLuma(off))));
+    }
+
+    // 复核修正 H2/M1:图标键读屏名齐备;字号变化经 refreshHudMetrics 重施
+    // 尺寸(FontChange 钩子)。
+    void hudAccessibleNamesAndFontRefresh() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        QStringList paths{writePng(dir, QStringLiteral("a.png"))};
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("SlideA11y"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        SlideshowWindow w(ctx.imageSources(), paths, 0, defaults());
+        w.showFullScreen();
+        for (const char* n : {"ssPrev", "ssPlay", "ssNext", "ssLoop",
+                              "ssShuffle", "ssInfo", "ssSettings", "ssClose"}) {
+            auto* b = w.findChild<QPushButton*>(QLatin1String(n));
+            QVERIFY2(b, n);
+            QVERIFY2(!b->accessibleName().isEmpty(), n);
+        }
+        for (const char* n : {"ssKenBurns", "ssLoopSwitch", "ssInfoSwitch"}) {
+            auto* sw = w.findChild<QCheckBox*>(QLatin1String(n));
+            QVERIFY2(sw, n);
+            QVERIFY2(!sw->accessibleName().isEmpty(), n);
+        }
+        // 字号放大 → 播放键按新字高重算(旧值 2.78×fh 同步变大)。
+        auto* play = w.findChild<QPushButton*>(QStringLiteral("ssPlay"));
+        const int before = play->width();
+        QFont f = w.font();
+        if (f.pixelSize() > 0) f.setPixelSize(f.pixelSize() * 2);
+        else f.setPointSizeF(f.pointSizeF() * 2);
+        w.setFont(f);
+        QCoreApplication::processEvents();
+        QVERIFY2(play->width() > before,
+                 qPrintable(QStringLiteral("%1 -> %2")
+                                .arg(before).arg(play->width())));
     }
 
     // 信息浮层:EXIF 行控件存在;信息开关隐藏顶栏。

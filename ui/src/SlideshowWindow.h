@@ -65,6 +65,10 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void closeEvent(QCloseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
+    // 复核修正 M1:字号变化重施 HUD 度量/图标;DPR 变化走 event()
+    // (Qt6 DevicePixelRatioChange 不进 changeEvent)。
+    void changeEvent(QEvent*) override;
+    bool event(QEvent*) override;
 
 private:
     class TickBar;
@@ -103,6 +107,8 @@ private:
     void refreshFavoriteButton();                 // 随换片/切换刷新 ★ 态
     // S-SLIDE 片1:HUD 图标烙色(普通浅灰 / 勾选青锚点;深底位图须重渲)。
     void setHudIcon(QPushButton* b, const QString& id, bool accent);
+    void applyHudStyleSheet();   // 深底 HUD 样式表(尺寸按当前字高派生)
+    void refreshHudMetrics();    // 字号/DPR 变化重施尺寸与图标(含勾选态)
 
     // 底部控制条
     QWidget* m_controls = nullptr;

@@ -107,33 +107,7 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     setObjectName(QStringLiteral("slideshowWindow"));
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
-    // S-SLIDE 片1(设计 slideshow.css):控制条键全图标化;播放键=实心白
-    // 圆(.cbtn.play 50×50 白底深字);尺寸按字高派生注入 QSS。
-    const int fhQss = fontMetrics().height();
-    const int playD = qRound(fhQss * 2.78);   // 设计 50px @ fm≈18
-    setStyleSheet(QStringLiteral(
-        "#slideshowWindow{background:%1;}"
-        "#ssTopBar,#ssControls,#ssSetPop{background:rgba(18,20,26,176);border-radius:12px;}"
-        "#ssName{color:#f3f5f7;font-size:20px;font-weight:600;}"
-        "#ssExif{color:#aeb6c2;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:13px;}"
-        "#ssCounter{color:#dbe0e6;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:15px;}"
-        "#ssTime{color:#dbe0e6;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
-        "#ssSetPop QLabel{color:#e8eaee;}"
-        "#ssControls QPushButton,#ssSetPop QPushButton{color:#e8eaee;background:transparent;"
-        "border:0;border-radius:8px;padding:8px 12px;font-size:16px;}"
-        "#ssControls QPushButton{padding:0;}"
-        "#ssControls QPushButton:hover,#ssSetPop QPushButton:hover{background:rgba(255,255,255,28);}"
-        "#ssControls QPushButton:checked,#ssSetPop QPushButton:checked{color:#1ca2c3;}"
-        // 播放键白圆底:须带祖先提特异度——「#ssControls QPushButton」是
-        // (id+类型)权重,裸「#ssPlay」会被其 transparent 覆盖(实测)。
-        "#ssControls #ssPlay{border-radius:%2px;background:rgba(255,255,255,242);}"
-        "#ssControls #ssPlay:hover{background:#ffffff;}"
-        "#ssSep{background:rgba(255,255,255,30);}"
-        "#ssSetPopSection{color:#9aa0aa;font-size:11px;font-weight:600;"
-        "letter-spacing:1px;}"
-        "#ssSetPopDesc{color:#8b919c;font-size:11px;}")
-        .arg(QString::fromUtf8(kDarkBg))
-        .arg(playD / 2));
+    applyHudStyleSheet();
 
     m_ctrl = new SlideshowController(this);
     m_ctrl->setIntervalSec(settings.intervalSec);
@@ -187,6 +161,111 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     m_ctrl->start(paths, startIndex);   // 触发首帧 indexChanged
     onPlayingChanged(m_ctrl->playing());
     showChrome();
+}
+
+// S-SLIDE 片1(设计 slideshow.css):HUD 深底固定暗色域样式表;尺寸按
+// 当前字高派生注入(复核修正 M1:字号/DPR 变化经 refreshHudMetrics 重施)。
+void SlideshowWindow::applyHudStyleSheet() {
+    const int fhQss = fontMetrics().height();
+    const int playD = qRound(fhQss * 2.78);   // 设计 .cbtn.play 50 @ fm≈18
+    setStyleSheet(QStringLiteral(
+        "#slideshowWindow{background:%1;}"
+        "#ssTopBar,#ssControls,#ssSetPop{background:rgba(18,20,26,176);border-radius:12px;}"
+        "#ssName{color:#f3f5f7;font-size:20px;font-weight:600;}"
+        "#ssExif{color:#aeb6c2;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:13px;}"
+        "#ssCounter{color:#dbe0e6;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:15px;}"
+        "#ssTime{color:#dbe0e6;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
+        "#ssSetPop QLabel{color:#e8eaee;}"
+        "#ssControls QPushButton,#ssSetPop QPushButton{color:#e8eaee;background:transparent;"
+        "border:0;border-radius:8px;padding:8px 12px;font-size:16px;}"
+        "#ssControls QPushButton{padding:0;}"
+        "#ssControls QPushButton:hover,#ssSetPop QPushButton:hover{background:rgba(255,255,255,28);}"
+        "#ssControls QPushButton:checked,#ssSetPop QPushButton:checked{color:#1ca2c3;}"
+        // 复核修正 M2:窗级 #ssSetPop QPushButton 规则会盖掉全局 UI-Kit 的
+        // janusSegment 段(窗自有样式表在级联中胜出)——HUD 内补分段专属
+        // 规则(设计 .popseg:透明段钮/选中白 14% 底白字)。
+        "#ssSetPop QPushButton[janusSegment]{background:transparent;border:0;"
+        "border-radius:4px;padding:4px 10px;color:#c7ccd4;font-size:12px;}"
+        "#ssSetPop QPushButton[janusSegment]:hover{background:rgba(255,255,255,20);}"
+        "#ssSetPop QPushButton[janusSegment]:checked{background:rgba(255,255,255,36);"
+        "color:#ffffff;}"
+        // 播放键白圆底:须带祖先提特异度——「#ssControls QPushButton」是
+        // (id+类型)权重,裸「#ssPlay」会被其 transparent 覆盖(实测)。
+        "#ssControls #ssPlay{border-radius:%2px;background:rgba(255,255,255,242);}"
+        "#ssControls #ssPlay:hover{background:#ffffff;}"
+        "#ssSep{background:rgba(255,255,255,30);}"
+        // 复核修正 M2(补):QLabel#id 与 #ssSetPop QLabel 同特异度,靠
+        // 书写顺序在后胜出——保持本组规则位于通配标签规则之后。
+        "QLabel#ssSetPopSection{color:#9aa0aa;font-size:11px;font-weight:600;"
+        "letter-spacing:1px;}"
+        "QLabel#ssSetPopDesc{color:#8b919c;font-size:11px;}")
+        .arg(QString::fromUtf8(kDarkBg))
+        .arg(playD / 2));
+}
+
+// 复核修正 M1:HUD 度量/位图集中重施——字号(changeEvent FontChange)与
+// DPR(event 内 DevicePixelRatioChange,Qt6 不转发进 changeEvent,记忆
+// 条目)变化时按当前 fontMetrics 重算尺寸并重渲图标(含当前勾选态)。
+void SlideshowWindow::refreshHudMetrics() {
+    if (!m_controls) return;
+    applyHudStyleSheet();
+    const int fh = fontMetrics().height();
+    const int btnD = qRound(fh * 2.11);
+    const int optD = qRound(fh * 2.0);
+    const int playD = qRound(fh * 2.78);
+    const auto btn = [this](const char* n) {
+        return m_controls->findChild<QPushButton*>(QLatin1String(n));
+    };
+    if (auto* b = btn("ssPrev")) {
+        b->setFixedSize(btnD, btnD);
+        setHudIcon(b, QStringLiteral("prev"), false);
+    }
+    if (auto* b = btn("ssNext")) {
+        b->setFixedSize(btnD, btnD);
+        setHudIcon(b, QStringLiteral("next"), false);
+    }
+    if (auto* b = btn("ssSettings")) {
+        b->setFixedSize(optD, optD);
+        setHudIcon(b, QStringLiteral("settings"), false);
+    }
+    if (auto* b = btn("ssClose")) {
+        b->setFixedSize(optD, optD);
+        setHudIcon(b, QStringLiteral("fullscreen-exit"), false);
+    }
+    if (m_loopBtn) {
+        m_loopBtn->setFixedSize(optD, optD);
+        setHudIcon(m_loopBtn, QStringLiteral("rotate-cw"), m_loopBtn->isChecked());
+    }
+    if (m_shuffleBtn) {
+        m_shuffleBtn->setFixedSize(optD, optD);
+        setHudIcon(m_shuffleBtn, QStringLiteral("shuffle"),
+                   m_shuffleBtn->isChecked());
+    }
+    if (m_infoBtn) {
+        m_infoBtn->setFixedSize(optD, optD);
+        setHudIcon(m_infoBtn, QStringLiteral("info"), m_infoBtn->isChecked());
+    }
+    if (m_playBtn) {
+        m_playBtn->setFixedSize(playD, playD);
+        if (m_ctrl) onPlayingChanged(m_ctrl->playing());   // 播放键图标重渲
+    }
+    if (auto* sep = m_controls->findChild<QFrame*>(QStringLiteral("ssSep")))
+        sep->setFixedSize(1, qRound(fh * 1.22));
+}
+
+void SlideshowWindow::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::FontChange
+        || e->type() == QEvent::ApplicationFontChange)
+        refreshHudMetrics();
+}
+
+bool SlideshowWindow::event(QEvent* e) {
+    const bool r = QWidget::event(e);
+    // DevicePixelRatioChange 在 event() 内部消化不进 changeEvent(Qt6),
+    // 基类处理完再重渲位图图标(烙色像素随 DPR)。
+    if (e->type() == QEvent::DevicePixelRatioChange) refreshHudMetrics();
+    return r;
 }
 
 void SlideshowWindow::buildChrome() {
@@ -260,15 +339,18 @@ void SlideshowWindow::buildChrome() {
     auto* prev = new QPushButton(m_controls);
     prev->setObjectName(QStringLiteral("ssPrev"));
     prev->setToolTip(QStringLiteral("上一张 (←)"));
+    prev->setAccessibleName(QStringLiteral("上一张"));
     prev->setFixedSize(btnD, btnD);
     setHudIcon(prev, QStringLiteral("prev"), false);
     m_playBtn = new QPushButton(m_controls);
     m_playBtn->setObjectName(QStringLiteral("ssPlay"));
     m_playBtn->setToolTip(QStringLiteral("播放 / 暂停 (空格)"));
+    m_playBtn->setAccessibleName(QStringLiteral("播放 / 暂停"));
     m_playBtn->setFixedSize(playD, playD);
     auto* next = new QPushButton(m_controls);
     next->setObjectName(QStringLiteral("ssNext"));
     next->setToolTip(QStringLiteral("下一张 (→)"));
+    next->setAccessibleName(QStringLiteral("下一张"));
     next->setFixedSize(btnD, btnD);
     setHudIcon(next, QStringLiteral("next"), false);
     m_loopBtn = new QPushButton(m_controls);
@@ -276,6 +358,7 @@ void SlideshowWindow::buildChrome() {
     m_loopBtn->setCheckable(true);
     m_loopBtn->setChecked(m_ctrl->loop());
     m_loopBtn->setToolTip(QStringLiteral("循环播放"));
+    m_loopBtn->setAccessibleName(QStringLiteral("循环播放"));
     m_loopBtn->setFixedSize(optD, optD);
     setHudIcon(m_loopBtn, QStringLiteral("rotate-cw"), m_loopBtn->isChecked());
     m_shuffleBtn = new QPushButton(m_controls);
@@ -284,6 +367,7 @@ void SlideshowWindow::buildChrome() {
     // 持久化 shuffle 读入后 UI 同步(connect 前设置,避免重复 applyShuffle)。
     m_shuffleBtn->setChecked(m_ctrl->order() == SlideshowController::Order::Shuffle);
     m_shuffleBtn->setToolTip(QStringLiteral("随机顺序"));
+    m_shuffleBtn->setAccessibleName(QStringLiteral("随机顺序"));
     m_shuffleBtn->setFixedSize(optD, optD);
     setHudIcon(m_shuffleBtn, QStringLiteral("shuffle"), m_shuffleBtn->isChecked());
     m_infoBtn = new QPushButton(m_controls);
@@ -291,16 +375,19 @@ void SlideshowWindow::buildChrome() {
     m_infoBtn->setCheckable(true);
     m_infoBtn->setChecked(m_showInfo);
     m_infoBtn->setToolTip(QStringLiteral("显示信息浮层"));
+    m_infoBtn->setAccessibleName(QStringLiteral("显示信息浮层"));
     m_infoBtn->setFixedSize(optD, optD);
     setHudIcon(m_infoBtn, QStringLiteral("info"), m_infoBtn->isChecked());
     auto* setBtn = new QPushButton(m_controls);
     setBtn->setObjectName(QStringLiteral("ssSettings"));
     setBtn->setToolTip(QStringLiteral("放映设置"));
+    setBtn->setAccessibleName(QStringLiteral("放映设置"));
     setBtn->setFixedSize(optD, optD);
     setHudIcon(setBtn, QStringLiteral("settings"), false);
     auto* closeBtn = new QPushButton(m_controls);
     closeBtn->setObjectName(QStringLiteral("ssClose"));
     closeBtn->setToolTip(QStringLiteral("退出放映 (Esc)"));
+    closeBtn->setAccessibleName(QStringLiteral("退出放映"));
     closeBtn->setFixedSize(optD, optD);
     setHudIcon(closeBtn, QStringLiteral("fullscreen-exit"), false);
     // 勾选态图标重打(QSS :checked 只改字色,位图图标须重渲)。
@@ -397,6 +484,10 @@ void SlideshowWindow::buildSettingsPopover() {
     intervalRow->addWidget(new QLabel(QStringLiteral("切换间隔"), m_setPop));
     m_intervalSlider = new JanusSlider(m_setPop);
     m_intervalSlider->setObjectName(QStringLiteral("ssIntervalSlider"));
+    // 复核修正 H1:窗级样式表在场时调色板不向子树可靠传播——自绘件逐个
+    // 直接上 HUD 调色板(paintEvent 读自身 palette)。
+    m_intervalSlider->setPalette(pop);
+    m_intervalSlider->setAccessibleName(QStringLiteral("切换间隔"));
     // 间隔范围统一 1-30s(设置页 P25 全局定义;浮层稿 2-15 从属)。
     m_intervalSlider->setRange(1, 30);
     m_intervalSlider->setValue(m_ctrl->intervalSec());
@@ -445,6 +536,8 @@ void SlideshowWindow::buildSettingsPopover() {
         auto* sw = new JanusSwitch(m_setPop);
         sw->setObjectName(name);
         sw->setChecked(checked);
+        sw->setPalette(m_setPop->palette());   // 复核修正 H1:直接上 HUD 调色板
+        sw->setAccessibleName(title);          // 复核修正 H2:无文本开关须有名
         row->addWidget(sw);
         lay->addLayout(row);
         return sw;
@@ -581,6 +674,9 @@ void SlideshowWindow::onPlayingChanged(bool on) {
         on ? QStringLiteral("pause") : QStringLiteral("play"),
         QColor(0x14, 0x18, 0x1d), px));
     m_playBtn->setIconSize(QSize(px, px));
+    // 复核修正 H2:读屏名随播放态(图标键无文本,名即语义)。
+    m_playBtn->setAccessibleName(on ? QStringLiteral("暂停")
+                                    : QStringLiteral("播放"));
     if (on) {
         m_frameTimer->start();
         if (m_idleTimer) m_idleTimer->start();
