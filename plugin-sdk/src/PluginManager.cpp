@@ -296,6 +296,9 @@ int PluginManager::loadAll() {
         if (safeRollback(scoped.get())) {
             if (runShutdown) safeShutdown(p, id);   // 仅回滚完整、无残留引用时
             safeDestroy(destroy, p, id);
+            // lib->unload() 在 PreventUnloadHint 下**不解映射**(仅减引用计数),故本
+            // 清理在 catch 内运行时,被捕获的插件自定义异常对象的析构代码(位于模块内)
+            // 在 catch 退出、异常对象销毁时仍有效(复审片3-2 #2)。
             if (lib) lib->unload();
         } else {
             emergencyWarn("incomplete rollback: leaking plugin+scoped+module to avoid UAF", id);
@@ -303,6 +306,22 @@ int PluginManager::loadAll() {
             (void)scoped.release();  // 泄漏作用域上下文:插件持有的 ctx 指针须保持有效
             (void)lib.release();     // 泄漏模块句柄:代码段不被卸载
         }
+    };
+    // 复审片3-2(高):失败分支的错误串构造不得抛出而跳过清理。原 `entry.error =
+    // QStringLiteral(...).arg(ex.what())` 在 catch 内、cleanupFailed 之前——若为
+    // bad_alloc(如回调复制 OOM),.arg 再次分配抛出会逃过兄弟 catch(...)、跳过 rollback
+    // 并外逃 loadAll。故:catch 内**先** cleanupFailed(关键安全动作),**再**经此
+    // noexcept 助手设错误串(内层 try + 静态回退不分配)+ 片段式 emergencyWarn(串在
+    // 其内 try 构造)。detail 传 const char*(ex.what()),不在调用前构造 QString。
+    auto setErrorSafe = [](PluginEntry& e, const char* what, const char* detail) noexcept {
+        try {
+            QString msg = QString::fromUtf8(what);
+            if (detail) msg += QStringLiteral(": ") + QString::fromUtf8(detail);
+            e.error = msg;
+        } catch (...) {
+            e.error = QStringLiteral("plugin lifecycle error");   // 静态,O(1) 不分配
+        }
+        emergencyWarn(what, e.metadata.id, detail);
     };
 
     for (const int entryIndex : loadOrder) {
@@ -399,17 +418,13 @@ int PluginManager::loadAll() {
             p = create();
         } catch (const std::exception& ex) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin create() threw: %1")
-                              .arg(QString::fromUtf8(ex.what()));
             lib->unload();
-            emergencyWarn(QStringLiteral("create failed %1: %2")
-                        .arg(entry.metadata.id, entry.error));
+            setErrorSafe(entry, "plugin create() threw", ex.what());
             continue;
         } catch (...) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin create() threw unknown exception");
             lib->unload();
-            emergencyWarn(QStringLiteral("create failed %1").arg(entry.metadata.id));
+            setErrorSafe(entry, "plugin create() threw unknown exception", nullptr);
             continue;
         }
         if (!p) {
@@ -427,24 +442,19 @@ int PluginManager::loadAll() {
             initOk = p->initialize(pluginCtx);
         } catch (const std::exception& ex) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin initialize() threw: %1")
-                              .arg(QString::fromUtf8(ex.what()));
             cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
-            emergencyWarn(QStringLiteral("init failed %1: %2")
-                        .arg(entry.metadata.id, entry.error));
+            setErrorSafe(entry, "plugin initialize() threw", ex.what());
             continue;
         } catch (...) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin initialize() threw unknown exception");
             cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
-            emergencyWarn(QStringLiteral("init failed %1").arg(entry.metadata.id));
+            setErrorSafe(entry, "plugin initialize() threw unknown exception", nullptr);
             continue;
         }
         if (!initOk) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin initialize() failed");
             cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
-            emergencyWarn(QStringLiteral("init failed %1").arg(entry.metadata.id));
+            setErrorSafe(entry, "plugin initialize() failed", nullptr);
             continue;
         }
 
@@ -458,17 +468,13 @@ int PluginManager::loadAll() {
             p->activate();
         } catch (const std::exception& ex) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin activate() threw: %1")
-                              .arg(QString::fromUtf8(ex.what()));
             cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/true);
-            emergencyWarn(QStringLiteral("activate failed %1: %2")
-                        .arg(entry.metadata.id, entry.error));
+            setErrorSafe(entry, "plugin activate() threw", ex.what());
             continue;
         } catch (...) {
             entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin activate() threw unknown exception");
             cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/true);
-            emergencyWarn(QStringLiteral("activate failed %1").arg(entry.metadata.id));
+            setErrorSafe(entry, "plugin activate() threw unknown exception", nullptr);
             continue;
         }
 
