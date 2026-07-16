@@ -56,10 +56,8 @@ public:
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
-        // H5b 复核修正:解码请求串行(latest-wins 下并行只费内存);guard
-        // 统一持有 watcher(含 pending deleteLater),shutdown 同步销毁。
+        // H5b 复核修正:解码请求串行(latest-wins 下并行只费内存)。
         m_rawPool.setMaxThreadCount(1);
-        m_rawGuard = new QObject;
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kConvertCommandId);
@@ -67,7 +65,12 @@ public:
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+V");
         cmd.trigger  = [this]() { onConvert(); };
-        return m_ctx->commands()->registerCommand(cmd);
+        if (!m_ctx->commands()->registerCommand(cmd)) return false;
+        // guard 统一持有 watcher(含 pending deleteLater),shutdown 同步
+        // 销毁。确认轮低1:注册失败时 shutdown 不会被调,guard 必须在注册
+        // 成功后才分配,防初始化失败路径泄漏。
+        m_rawGuard = new QObject;
+        return true;
     }
 
     void shutdown() override {
@@ -82,9 +85,11 @@ public:
         m_rawGuard = nullptr;
         m_rawPool.clear();
         m_rawPool.waitForDone();
-        while (m_rawInFlight > 0) {   // 未走完的回调不会再来,光标记账平衡
+        // 确认轮中1:光标只在 0→1 压过一次,恢复也只弹一次——按 in-flight
+        // 次数循环弹会把宿主其他 override 光标一并弹掉。
+        if (m_rawInFlight > 0) {
             QGuiApplication::restoreOverrideCursor();
-            --m_rawInFlight;
+            m_rawInFlight = 0;
         }
         // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
