@@ -770,14 +770,21 @@ bool ConvertDialog::exportTo(const QString& targetPath) {
 // load→develop→encode,cancel 在 item 间与阶段间轮询(取消返回已完成
 // 计数,不算失败);load 失败回退语义(path==sourcePath 用打开时的基底)
 // 与 H5a 像素闸拒绝(loadRawFullSize 返空)原样保留。
-QPair<int, int> ConvertDialog::runBatch(
+ConvertDialog::BatchOutcome ConvertDialog::runBatch(
     const QStringList& entries, const QString& outDir,
     const QString& sourcePath, const QImage& sourceFallback,
     const convert_engine::DevelopParams& params, const QString& fmt, int bit,
     int quality, const QString& colorSpace,
     const std::shared_ptr<std::atomic<bool>>& cancel,
     const std::function<void(int, int, const QString&)>& progress) {
-    int okCount = 0, failCount = 0;
+    BatchOutcome out;
+    const auto cancelled = [&]() {
+        if (cancel && cancel->load()) {
+            out.cancelled = true;   // worker 自证取消(复核修正)
+            return true;
+        }
+        return false;
+    };
     const QDir dir(outDir);
     QStringList raws;
     for (const QString& path : entries)
@@ -785,36 +792,37 @@ QPair<int, int> ConvertDialog::runBatch(
     const int total = int(raws.size());
     int done = 0;
     for (const QString& path : raws) {
-        if (cancel && cancel->load()) break;
+        if (cancelled()) break;
         ++done;
         if (progress) progress(done, total, QFileInfo(path).fileName());
         QImage src = convert_engine::loadRawFullSize(path);
+        // 取消优先于计数:取消期间的加载失败不算 fail(复核修正)。
+        if (cancelled()) break;
         if (src.isNull() && path == sourcePath) src = sourceFallback;
-        if (src.isNull()) { ++failCount; continue; }
-        if (cancel && cancel->load()) break;
+        if (src.isNull()) { ++out.fail; continue; }
         const QImage developed = convert_engine::develop(src, params);
-        if (cancel && cancel->load()) break;
+        if (cancelled()) break;
         const QString target = dir.absoluteFilePath(
             QFileInfo(path).completeBaseName() + QLatin1Char('.') + fmt);
         if (convert_engine::encodeTo(target, developed, fmt, bit, quality,
                                      colorSpace)) {
             convert_engine::saveSidecar(path, params);
-            ++okCount;
+            ++out.ok;
         } else {
-            ++failCount;
+            ++out.fail;
         }
     }
-    return {okCount, failCount};
+    return out;
 }
 
 QPair<int, int> ConvertDialog::batchExportToDir(const QString& outDir) {
     QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-    const auto r = runBatch(m_folderEntries, outDir, m_sourcePath, m_source,
-                            params(), m_fmt, m_bit, quality(),
-                            selectedColorSpace(),
-                            /*cancel=*/nullptr, /*progress=*/nullptr);
+    const BatchOutcome r = runBatch(m_folderEntries, outDir, m_sourcePath,
+                                    m_source, params(), m_fmt, m_bit,
+                                    quality(), selectedColorSpace(),
+                                    /*cancel=*/nullptr, /*progress=*/nullptr);
     QGuiApplication::restoreOverrideCursor();
-    return r;
+    return {r.ok, r.fail};
 }
 
 void ConvertDialog::startBatchExport(const QString& outDir) {
@@ -835,18 +843,18 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
     const QString srcPath = m_sourcePath;
     const QImage fallback = m_source;
     auto cancel = m_batchCancel;
-    // 进度回 GUI:queued 到主线程;QPointer 判空在 GUI 线程执行,与析构
-    // 同线程无竞态,对话框亡则静默丢弃。
-    QPointer<ConvertDialog> self(this);
-    const auto progress = [self](int done, int total, const QString& name) {
+    // 进度回 GUI:queued 到主线程,**宿主=对话框自身**(复核修正:挂 qApp
+    // 会让事件脱离对话框清理范围)。析构先 join worker 才进 ~QObject——
+    // worker 发帖期间 this 恒存活,残留队列事件随 ~QObject 一并移除。
+    ConvertDialog* ctxObj = this;
+    const auto progress = [ctxObj](int done, int total, const QString& name) {
         QMetaObject::invokeMethod(
-            qApp,
-            [self, done, total, name]() {
-                if (!self) return;
-                self->m_outDesc->setText(
+            ctxObj,
+            [ctxObj, done, total, name]() {
+                ctxObj->m_outDesc->setText(
                     QStringLiteral("批量冲洗 %1 / %2 · %3")
                         .arg(done).arg(total).arg(name));
-                emit self->batchProgress(done, total, name);
+                emit ctxObj->batchProgress(done, total, name);
             },
             Qt::QueuedConnection);
     };
@@ -854,10 +862,9 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
         return runBatch(entries, outDir, srcPath, fallback, p, fmt, bit, q, cs,
                         cancel, progress);
     });
-    auto* watcher = new QFutureWatcher<QPair<int, int>>(this);
+    auto* watcher = new QFutureWatcher<BatchOutcome>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher]() {
-        const QPair<int, int> r = watcher->result();
-        const bool cancelled = m_batchCancel && m_batchCancel->load();
+        const BatchOutcome r = watcher->result();
         m_batchRunning = false;
         if (m_exportBtn) m_exportBtn->setEnabled(true);
         if (m_batchBtn) {
@@ -865,13 +872,16 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
             m_batchBtn->setEnabled(true);
         }
         m_outDesc->setText(
-            cancelled
+            r.cancelled
                 ? QStringLiteral("批量冲洗已取消 · 已完成 %1 · 失败 %2")
-                      .arg(r.first).arg(r.second)
+                      .arg(r.ok).arg(r.fail)
                 : QStringLiteral("批量冲洗完成 · %1 成功 · %2 失败")
-                      .arg(r.first).arg(r.second));
-        emit batchFinished(r.first, r.second, cancelled);
+                      .arg(r.ok).arg(r.fail));
+        // 复核修正:先 deleteLater 再发信号,且 emit 为最后一步——直连
+        // 订阅者可在信号内同步删对话框(连带子 watcher),此后不得再触碰
+        // this/watcher。
         watcher->deleteLater();
+        emit batchFinished(r.ok, r.fail, r.cancelled);
     });
     watcher->setFuture(m_batchFuture);
 }

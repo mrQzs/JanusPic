@@ -10,6 +10,8 @@
 #include "janus/ui/IImageEditUiService.h"
 
 #include <QApplication>
+#include <QDateTime>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImage>
 #include <QMainWindow>
@@ -54,6 +56,10 @@ public:
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
+        // H5b 复核修正:解码请求串行(latest-wins 下并行只费内存);guard
+        // 统一持有 watcher(含 pending deleteLater),shutdown 同步销毁。
+        m_rawPool.setMaxThreadCount(1);
+        m_rawGuard = new QObject;
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kConvertCommandId);
@@ -69,17 +75,16 @@ public:
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kConvertCommandId));
         // H5b 片2:先归零在飞 RAW 解码 worker——闭包代码在本 DLL,unloadAll
         // 解映射前必须 join(loadRawFullSize 不可中断,等待有界:单文件解码)。
-        if (m_rawWatcher) {
-            m_rawWatcher->disconnect();
-            delete m_rawWatcher;   // 先删 watcher,防 finished 排队回调
-            m_rawWatcher = nullptr;
-        }
-        if (m_rawFuture.isValid()) m_rawFuture.waitForFinished();
+        // 复核修正:世代作废 + guard 同步销毁(watcher 连同 pending
+        // deleteLater/未决回调一起收,不留越过插件销毁的连接 functor)。
+        ++m_rawGen;
+        delete m_rawGuard;
+        m_rawGuard = nullptr;
         m_rawPool.clear();
         m_rawPool.waitForDone();
-        if (m_rawLoading) {
+        while (m_rawInFlight > 0) {   // 未走完的回调不会再来,光标记账平衡
             QGuiApplication::restoreOverrideCursor();
-            m_rawLoading = false;
+            --m_rawInFlight;
         }
         // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
@@ -109,37 +114,48 @@ private:
         }
 
         // 冲洗基底:RAW 全尺寸解码(导出精度)。H5b 片2(审查遗留):解码
-        // 离 GUI 线程——45MP RAW 同步 unpack+demosaic 曾冻 UI 数秒;单飞
-        // (解码期间重复触发忽略),忙碌光标不挡事件循环。
+        // 离 GUI 线程——45MP RAW 同步 unpack+demosaic 曾冻 UI 数秒。复核
+        // 修正:latest-wins 世代闸——每次触发都提交(串行池),回调只认
+        // 最新世代;A解码中切B再触发,B 不再被单飞挡掉、A 的过期结果丢弃。
         if (convert_engine::isRawFile(path)) {
-            if (m_rawLoading) return;
-            m_rawLoading = true;
-            QGuiApplication::setOverrideCursor(Qt::BusyCursor);
-            auto* watcher = new QFutureWatcher<QImage>;
-            m_rawWatcher = watcher;
+            const quint64 gen = ++m_rawGen;
+            const QFileInfo fi(path);
+            const QDateTime mtime = fi.lastModified();   // 文件快照:同路径
+            const qint64 fsize = fi.size();              // 被替换也判过期
+            if (m_rawInFlight++ == 0)
+                QGuiApplication::setOverrideCursor(Qt::BusyCursor);
+            auto* watcher = new QFutureWatcher<QImage>(m_rawGuard);
             QObject::connect(
                 watcher, &QFutureWatcherBase::finished, watcher,
-                [this, watcher, path]() {
-                    QGuiApplication::restoreOverrideCursor();
-                    m_rawLoading = false;
-                    QImage img = watcher->result();
-                    watcher->deleteLater();
-                    m_rawWatcher = nullptr;
-                    // 世代闸:解码期间文档可能已切换/关闭,过期结果丢弃
-                    // (launchApngTask 同款语义)。
+                [this, watcher, path, gen, mtime, fsize]() {
+                    // 复核修正 H1':takeResult 移出结果存储——RGBA64 全尺寸
+                    // (45MP≈360MB)不得钉在成员 future 里等下一次请求。
+                    QImage img = watcher->future().takeResult();
+                    watcher->deleteLater();   // guard 子对象,shutdown 兜底
+                    if (--m_rawInFlight == 0)
+                        QGuiApplication::restoreOverrideCursor();
+                    if (gen != m_rawGen) return;   // 已被更新请求取代
                     if (!m_edit || !m_ctx || !m_ctx->document()
                         || !m_ctx->document()->isOpen()
                         || m_ctx->document()->currentPath() != path)
                         return;
+                    const QFileInfo now(path);
+                    if (now.lastModified() != mtime || now.size() != fsize)
+                        return;   // 解码期间文件被替换:按过期丢弃
+                    // 解码期间可能已开了非 RAW 对话框:不覆盖跟踪指针。
+                    if (m_dialog) {
+                        m_dialog->raise();
+                        m_dialog->activateWindow();
+                        return;
+                    }
                     // H5a 像素闸拒绝/解码失败 → 回退当前显示图(原语义)。
                     if (img.isNull()) img = m_edit->currentImage();
                     if (img.isNull()) return;
                     openDialogWith(img, path);
                 });
-            m_rawFuture = QtConcurrent::run(&m_rawPool, [path]() {
+            watcher->setFuture(QtConcurrent::run(&m_rawPool, [path]() {
                 return convert_engine::loadRawFullSize(path);
-            });
-            watcher->setFuture(m_rawFuture);
+            }));
             return;
         }
         const QImage source = m_edit->currentImage();
@@ -160,11 +176,12 @@ private:
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
     QPointer<ConvertDialog>         m_dialog;
-    // H5b 片2:开框 RAW 解码 worker 态(自有池,shutdown join 卸载安全)。
+    // H5b 片2:开框 RAW 解码 worker 态(自有串行池,shutdown join 卸载
+    // 安全;guard 统一持有 watcher;世代计数 latest-wins)。
     QThreadPool m_rawPool;
-    QFuture<QImage> m_rawFuture;
-    QFutureWatcher<QImage>* m_rawWatcher = nullptr;
-    bool m_rawLoading = false;
+    QObject*    m_rawGuard    = nullptr;
+    quint64     m_rawGen      = 0;
+    int         m_rawInFlight = 0;
 };
 
 }  // namespace

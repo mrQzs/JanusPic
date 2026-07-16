@@ -85,8 +85,15 @@ private:
     void onBatchClicked();
     // H5b 批量执行体:纯数据入参(GUI 线程快照后按值下发,不触 widget),
     // worker 与同步路径共用;cancel 在 item 间与 load/develop/encode 阶段
-    // 间轮询;progress 可空(同步路径)。
-    static QPair<int, int> runBatch(
+    // 间轮询——**取消优先于计数**(阶段后先查令牌再记 ok/fail,取消项不
+    // 算失败);cancelled 由 worker 自证(复核:完成槽读令牌会把「最后一
+    // 张已完成才点取消」误报成已取消)。progress 可空(同步路径)。
+    struct BatchOutcome {
+        int  ok = 0;
+        int  fail = 0;
+        bool cancelled = false;
+    };
+    static BatchOutcome runBatch(
         const QStringList& entries, const QString& outDir,
         const QString& sourcePath, const QImage& sourceFallback,
         const convert_engine::DevelopParams& params, const QString& fmt,
@@ -126,7 +133,7 @@ private:
     // H5b 批量 worker 态:自有池(析构 join,DLL 卸载安全)+ 取消令牌
     // (每次运行独立,worker 闭包共持)。
     QThreadPool m_batchPool;
-    QFuture<QPair<int, int>> m_batchFuture;
+    QFuture<BatchOutcome> m_batchFuture;
     std::shared_ptr<std::atomic<bool>> m_batchCancel;
     bool m_batchRunning = false;
 
