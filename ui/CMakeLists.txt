@@ -2,6 +2,7 @@ set(_public_headers
     include/janus/ui/FileBrowserWindow.h
     include/janus/ui/GpuProbe.h
     include/janus/ui/IconRepository.h
+    include/janus/ui/JanusSlider.h
     include/janus/ui/IThumbnailStripUiService.h
     include/janus/ui/MainWindow.h
     include/janus/ui/MenuBarGradientPolicy.h
@@ -23,6 +24,7 @@ set(_sources
     src/JanusStatusBar.h
     src/SegmentedControl.cpp
     src/SegmentedControl.h
+    src/JanusSlider.cpp
     src/ThumbSizeSelector.cpp
     src/ThumbSizeSelector.h
     src/BrandBadge.cpp

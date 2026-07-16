@@ -2178,6 +2178,21 @@ add_test(NAME ThumbSizeSelector COMMAND tThumbSizeSelector)
 set_tests_properties(ThumbSizeSelector PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# 批0 UI-Kit:JanusSlider 药丸滑块——QSlider 契约继承/点击跳值/拖拽/双极
+# 填充方向(离屏取样)/两族滑钮/禁用态(offscreen;直编源,静态导出宏)。
+add_executable(tJanusSlider
+    JanusSliderTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/JanusSlider.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/JanusSlider.h
+)
+target_compile_definitions(tJanusSlider PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tJanusSlider PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tJanusSlider PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME JanusSlider COMMAND tJanusSlider)
+set_tests_properties(JanusSlider PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 分段控件:直接编译源文件,驱动 API 断言选中/信号/互斥/自适应(offscreen)。
 add_executable(tSegmentedControl
     SegmentedControlTest.cpp
