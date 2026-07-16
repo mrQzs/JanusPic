@@ -112,6 +112,56 @@ private slots:
         QCOMPARE(int(s.commonNotDefault.size()), commonFormats().size());
     }
 
+    // ── registeredExtensions:注册事实回读(片2 复核修正) ──
+    void registeredExtensionsRequiresDualKeys() {
+#ifndef Q_OS_WIN
+        // 非 Windows 恒空(呈现降级,不假报)。
+        QVERIFY(registeredExtensions(QStringLiteral("whatever")).isEmpty());
+#else
+        const QString root = testRoot("readback");
+        RootGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
+        // 干净根 → 空。
+        QVERIFY(registeredExtensions(root).isEmpty());
+        {
+            QSettings sw(root, QSettings::NativeFormat);
+            // jpg:双键齐 → 计入。
+            sw.setValue(
+                QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image"),
+                QString());
+            sw.setValue(
+                QStringLiteral("JanusPic/Capabilities/FileAssociations/.jpg"),
+                QStringLiteral("JanusPic.Image"));
+            // png:只有 OpenWithProgids(能力清单缺失)→ 不计。
+            sw.setValue(
+                QStringLiteral("Classes/.png/OpenWithProgids/JanusPic.Image"),
+                QString());
+            // gif:只有能力映射(候选缺失)→ 不计。
+            sw.setValue(
+                QStringLiteral("JanusPic/Capabilities/FileAssociations/.gif"),
+                QStringLiteral("JanusPic.Image"));
+            // heic:能力映射指向他程序 ProgId → 不计。
+            sw.setValue(
+                QStringLiteral("Classes/.heic/OpenWithProgids/JanusPic.Image"),
+                QString());
+            sw.setValue(
+                QStringLiteral("JanusPic/Capabilities/FileAssociations/.heic"),
+                QStringLiteral("SomeOther.App"));
+            sw.sync();
+        }
+        QCOMPARE(registeredExtensions(root),
+                 QStringList{QStringLiteral("jpg")});
+#endif
+    }
+
+    // ── shouldOfferOnboarding:首运行引导判定(片4) ──
+    void shouldOfferOnboardingGates() {
+        QVERIFY(shouldOfferOnboarding(false, false));
+        QVERIFY(!shouldOfferOnboarding(true, false));    // 不再提示
+        QVERIFY(!shouldOfferOnboarding(false, true));    // 已探测过
+        QVERIFY(!shouldOfferOnboarding(true, true));
+    }
+
     // ── unregisterAllAssociations:清自有键、留他程序关联 ──
     void unregisterRemovesOwnKeysKeepsOthers() {
 #ifndef Q_OS_WIN

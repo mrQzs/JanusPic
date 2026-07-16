@@ -143,6 +143,33 @@ QStringList DefaultAppProbe::defaultExtensions(const QStringList& exts) const {
     return out;
 }
 
+// ───────────────────── registeredExtensions(注册事实回读) ─────────────────────
+
+QStringList registeredExtensions(const QString& softwareRoot) {
+#ifndef Q_OS_WIN
+    Q_UNUSED(softwareRoot);
+    return {};
+#else
+    QSettings sw(softwareRoot, QSettings::NativeFormat);
+    const QString pid = progId();
+    QStringList out;
+    for (const QString& ext : allFormats()) {
+        // 双键对称校验(与 register 写入集一致):任一缺失即视为未注册。
+        if (sw.contains(QStringLiteral("Classes/.%1/OpenWithProgids/%2")
+                            .arg(ext, pid))
+            && sw.value(QStringLiteral(
+                            "JanusPic/Capabilities/FileAssociations/.%1")
+                            .arg(ext)).toString() == pid)
+            out << ext;
+    }
+    return out;
+#endif
+}
+
+bool shouldOfferOnboarding(bool dismissed, bool alreadyProbed) {
+    return !dismissed && !alreadyProbed;
+}
+
 // ─────────────────────── unregisterAllAssociations ───────────────────────
 
 namespace {

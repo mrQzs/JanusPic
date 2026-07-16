@@ -64,6 +64,18 @@ public:
     QStringList defaultExtensions(const QStringList& exts) const;
 };
 
+// 注册事实回读(片2 复核修正):逐扩展查注册表,「打开方式」候选
+// (OpenWithProgids 本 ProgId 值)与能力清单映射(Capabilities/
+// FileAssociations)双键都在才算已注册——与 registerFileAssociations 的
+// 写入集对称。汇总环/组计数以此为真源;config ui/assoc/extensions 只是
+// 勾选草稿,部分写入失败或外部改动后二者可能背离。呈现用途:不可读与
+// 不存在同按「未注册」显示(降级可见,不假报已注册)。非 Windows 恒空。
+QStringList registeredExtensions(
+    const QString& softwareRoot = QStringLiteral("HKEY_CURRENT_USER\\Software"));
+
+// 首运行引导判定(纯,片4):「不再提示」未置且从未探测过才提示。
+bool shouldOfferOnboarding(bool dismissed, bool alreadyProbed);
+
 // 注销本程序全部文件关联(与 registerFileAssociations 对称):移除 ProgId 子树、
 // Capabilities 子树、RegisteredApplications 指针,并逐扩展删除 OpenWithProgids
 // 下本 ProgId(只删自有值,不动系统扩展键与他程序关联)。softwareRoot 默认真实

@@ -713,18 +713,32 @@ private slots:
     }
 
     void fileAssocSummaryRingTracksRegisteredState() {
-        // F34 片2:汇总环/组计数用「注册态」(config 持久集,注册成功才写),
-        // 勾选磁贴只是「将要注册」的草稿——两者数据源分离,勾选不得动环。
-        m_cfg->set(QStringLiteral("ui/assoc/extensions"),
-                   QStringList{QStringLiteral("jpg"), QStringLiteral("png"),
-                               QStringLiteral("heic")});
+        // F34 片2(复核修正 High):汇总环/组计数由注册表回读驱动(注册
+        // 事实)——config 谎报、外部删除关联都不得进环;勾选只是草稿。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestRing%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
+        // 注册事实:jpg/png/heic(与生产同函数写入)。
+        QVERIFY(SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpg"), QStringLiteral("png"),
+             QStringLiteral("heic")},
+            janus::ui::fileassoc::allFormats(),
+            QStringLiteral("C:\\App\\JanusPic.exe"), root));
+        // config 故意背离(空)——环仍按注册表报 3。
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
         SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);   // 换根即回读重算
         auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
             QStringLiteral("assocSummaryRing"));
         QVERIFY(ring);
         QCOMPARE(ring->registeredCount(), 3);
         QCOMPARE(ring->totalCount(), 15);
-        // 组计数 = 注册态按目录分组:common 2(jpg/png)/ modern 1(heic)/ raw 0。
+        // 组计数 = 注册事实按目录分组:common 2(jpg/png)/ modern 1(heic)/ raw 0。
         const auto& cat = janus::ui::fileassoc::formatCatalog();
         const QList<int> expect{2, 1, 0};
         for (int i = 0; i < 3; ++i) {
@@ -735,27 +749,41 @@ private slots:
                      QStringLiteral("已关联 %1 / %2")
                          .arg(expect[i]).arg(cat[size_t(i)].exts.size()));
         }
-        // 勾选全部磁贴 → 「已选」变 15,环保持注册态 3。
+        // 勾选全部磁贴 → 「已选」变 15,环保持注册事实 3。
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
         QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("assocCount"))->text(),
                  QStringLiteral("已选 15 / 15"));
         QCOMPARE(ring->registeredCount(), 3);
+        // 外部删除关联(资源管理器/清理工具)→ 下次刷新(任一勾选变化)
+        // 环回真,不再显示幽灵计数。
+        QSettings(root, QSettings::NativeFormat).remove(QStringLiteral(
+            "Classes/.heic/OpenWithProgids/JanusPic.Image"));
+        dlg.findChild<QToolButton*>(QStringLiteral("assoc_jpg"))
+            ->setChecked(false);   // 触发 refresh
+        QCOMPARE(ring->registeredCount(), 2);
+#endif
     }
 
     void fileAssocRingZeroWhenNeverRegistered() {
-        // 首次运行:磁贴默认勾选推荐集(主格式),但环必须读「确已注册」
-        // 的持久集(缺省空)——不得把推荐勾选谎报成已关联。
-        m_cfg->remove(QStringLiteral("ui/assoc/extensions"));
+        // 复核修正:环由注册表回读驱动——config 残留 {jpg,png} 而注册表
+        // 干净时,环必须报 0(config 谎报/推荐勾选不得显示成已关联)。
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"),
+                   QStringList{QStringLiteral("jpg"), QStringLiteral("png")});
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestRing0%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
         SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);
         auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
             QStringLiteral("assocSummaryRing"));
         QVERIFY(ring);
         QCOMPARE(ring->registeredCount(), 0);
         QCOMPARE(ring->totalCount(), 15);
-        // 推荐勾选 = 目录主格式组。
-        const QStringList common = janus::ui::fileassoc::commonFormats();
+        // 勾选草稿仍由 config 驱动(二者职责分离)。
         QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("assocCount"))->text(),
-                 QStringLiteral("已选 %1 / 15").arg(common.size()));
+                 QStringLiteral("已选 2 / 15"));
     }
 
     void assocOnboardingBannerCountsPendingByProbe() {
@@ -1168,6 +1196,12 @@ private slots:
         QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
                      .toStringList(),
                  QStringList{QStringLiteral("jpg")});
+        // 复核修正:环按注册表回读——config 虽有 {jpg},拒写根下无注册
+        // 事实,环报 0(config 快照不得伪装成已关联)。
+        auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
+            QStringLiteral("assocSummaryRing"));
+        QVERIFY(ring);
+        QCOMPARE(ring->registeredCount(), 0);
 
         // 设为默认同样拦截:交接对话框确认后注册失败 → 失败文案、不深链、
         // 不写 config(F34 片3:确认动作在对话框 accepted 后执行)。

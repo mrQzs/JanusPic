@@ -1434,6 +1434,9 @@ QString SettingsDialog::defaultAppsUri(int winBuild, int ubr) {
 
 void SettingsDialog::setAssocRegistryRootForTest(const QString& root) {
     m_assocRoot = root;
+    // 环/组计数以注册表回读为真源(复核修正):换根即重算,防建窗时按
+    // 真实 HKCU 算出的计数残留。
+    refreshAssocCount();
 }
 
 QWidget* SettingsDialog::buildFileAssocPage() {
@@ -1744,15 +1747,11 @@ void SettingsDialog::refreshAssocCount() {
         if (t->isChecked()) ++n;
     m_assocCount->setText(QStringLiteral("已选 %1 / %2")
                               .arg(n).arg(m_assocTiles.size()));
-    // F34 片2:汇总环/组计数呈现「注册态」(config 持久集,注册成功才写),
-    // 与勾选草稿分离;缺省空集——首运行的推荐勾选不得谎报成已关联。
-    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
-    const QStringList reg = cfg
-        ? cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
-              .toStringList()
-        : QStringList{};
-    const fileassoc::AssocSummary s =
-        fileassoc::computeAssocSummary(reg, nullptr);
+    // F34 片2(复核修正 High):汇总环/组计数由注册表回读驱动(注册事实),
+    // 不读 config——部分写入失败、config 缺失/残留、外部改动关联时,config
+    // 快照会与注册表背离而让环说谎;config 仅作勾选草稿来源。
+    const fileassoc::AssocSummary s = fileassoc::computeAssocSummary(
+        fileassoc::registeredExtensions(m_assocRoot), nullptr);
     if (m_assocRing) m_assocRing->setSummary(s.registered, s.total);
     const auto& cat = fileassoc::formatCatalog();
     for (int i = 0; i < m_assocGroupCount.size()
