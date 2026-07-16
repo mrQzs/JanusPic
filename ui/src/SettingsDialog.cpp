@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 
+#include "FileAssociation.h"     // F34 片2:格式目录三分组 + 汇总环数据
 #include "PrintOptionsStore.h"   // F06 片2：打印默认值读写（print/default/*）
 #include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件(.sseg)
 #include "SettingsForm.h"        // 设计对齐片2:行式分组(.sgroup/.srow)
@@ -1427,47 +1428,62 @@ void SettingsDialog::setAssocRegistryRootForTest(const QString& root) {
 }
 
 QWidget* SettingsDialog::buildFileAssocPage() {
-    // P25 文件关联:15 格式磁贴(F20 增 jxl)+ 全选/全不选/仅常用 +
-    // HKCU 注册 + 系统默认应用设置引导(Windows 10+ 默认应用受
-    // UserChoice 保护,程序侧只能注册能力并引导用户确认)。
+    // P25 文件关联 + F34 片2:formatCatalog 三分组(常用/现代/RAW,单一
+    // 真源)+ 汇总环 + 全选主格式。注册语义不变:HKCU 能力注册进「打开
+    // 方式」候选与「默认应用」列表;Windows 10+ 默认受 UserChoice 保护,
+    // 程序侧只能注册能力并引导用户在系统 UI 确认。
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("fileAssocPage"));
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
 
-    static const QStringList kFormats{
-        QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
-        QStringLiteral("gif"),  QStringLiteral("bmp"),  QStringLiteral("webp"),
-        QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("heic"),
-        QStringLiteral("avif"), QStringLiteral("jxl"),  QStringLiteral("svg"),
-        QStringLiteral("ico"),  QStringLiteral("arw"),  QStringLiteral("cr2")};
-    static const QStringList kCommon{
-        QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
-        QStringLiteral("gif"), QStringLiteral("webp")};
-
+    // 磁贴默认勾选 = 推荐集(目录主格式组);注册态另读(refreshAssocCount,
+    // 缺省空)——推荐勾选不得谎报成已关联。
+    const QStringList common = fileassoc::commonFormats();
     const QStringList saved = cfg
-        ? cfg->get(QStringLiteral("ui/assoc/extensions"), kCommon).toStringList()
-        : kCommon;
+        ? cfg->get(QStringLiteral("ui/assoc/extensions"), common).toStringList()
+        : common;
 
-    auto* gridHost = new QWidget(page);
-    auto* grid = new QGridLayout(gridHost);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setSpacing(qMax(6, qRound(page->fontMetrics().height() * 0.44)));
-    int i = 0;
     const int fhA = page->fontMetrics().height();
-    for (const QString& ext : kFormats) {
-        auto* tile = new QToolButton(page);
-        tile->setObjectName(QStringLiteral("assoc_") + ext);
-        tile->setProperty("janusAssocTile", true);   // 片5:设计 .fmt 卡样式
-        tile->setText(ext.toUpper());
-        tile->setCheckable(true);
-        tile->setChecked(saved.contains(ext));
-        // 片5:磁贴尺寸按字高派生(原 72×40 写死)。
-        tile->setMinimumSize(qRound(fhA * 4.0), qRound(fhA * 2.2));
-        connect(tile, &QToolButton::toggled, page,
-                [this]() { refreshAssocCount(); });
-        m_assocTiles.push_back(tile);
-        grid->addWidget(tile, i / 5, i % 5);
-        ++i;
+
+    // ---- 三格式分组(目录序;组头右端挂组计数标签) ----
+    const auto groupIcon = [](const QString& id) {
+        if (id == QLatin1String("modern")) return QStringLiteral("enhance");
+        if (id == QLatin1String("raw")) return QStringLiteral("adjust");
+        return QStringLiteral("image");   // common
+    };
+    QVector<SettingsGroup*> fmtGroups;
+    for (const fileassoc::FormatGroup& g : fileassoc::formatCatalog()) {
+        auto* grp = new SettingsGroup(g.title, groupIcon(g.id), page);
+        grp->setObjectName(QStringLiteral("assocGroup_") + g.id);
+        grp->setDescription(g.hint);
+        auto* cnt = new QLabel(grp);
+        cnt->setObjectName(QStringLiteral("assocGroupCount_") + g.id);
+        cnt->setProperty("janusRole", QStringLiteral("groupDesc"));
+        grp->setHeaderTrailing(cnt);
+        m_assocGroupCount.push_back(cnt);
+
+        auto* gridHost = new QWidget(grp);
+        auto* grid = new QGridLayout(gridHost);
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setSpacing(qMax(6, qRound(fhA * 0.44)));
+        int i = 0;
+        for (const QString& ext : g.exts) {
+            auto* tile = new QToolButton(gridHost);
+            tile->setObjectName(QStringLiteral("assoc_") + ext);
+            tile->setProperty("janusAssocTile", true);   // 片5:设计 .fmt 卡样式
+            tile->setText(ext.toUpper());
+            tile->setCheckable(true);
+            tile->setChecked(saved.contains(ext));
+            // 片5:磁贴尺寸按字高派生(原 72×40 写死)。
+            tile->setMinimumSize(qRound(fhA * 4.0), qRound(fhA * 2.2));
+            connect(tile, &QToolButton::toggled, page,
+                    [this]() { refreshAssocCount(); });
+            m_assocTiles.push_back(tile);
+            grid->addWidget(tile, i / 5, i % 5);
+            ++i;
+        }
+        grp->addWideRow(gridHost);
+        fmtGroups.push_back(grp);
     }
 
     auto* opsHost = new QWidget(page);
@@ -1477,7 +1493,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     selAll->setObjectName(QStringLiteral("assocSelectAll"));
     auto* selNone = new QPushButton(QStringLiteral("全不选"), page);
     selNone->setObjectName(QStringLiteral("assocSelectNone"));
-    auto* selCommon = new QPushButton(QStringLiteral("仅常用"), page);
+    auto* selCommon = new QPushButton(QStringLiteral("全选主格式"), page);
     selCommon->setObjectName(QStringLiteral("assocSelectCommon"));
     m_assocCount = new QLabel(page);
     m_assocCount->setObjectName(QStringLiteral("assocCount"));
@@ -1488,8 +1504,10 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         for (QToolButton* t : m_assocTiles) t->setChecked(false);
     });
     connect(selCommon, &QPushButton::clicked, page, [this]() {
+        // 精确集:主格式全勾,非主格式清掉(范围 = 目录主格式组)。
+        const QStringList c = fileassoc::commonFormats();
         for (QToolButton* t : m_assocTiles)
-            t->setChecked(kCommon.contains(
+            t->setChecked(c.contains(
                 t->objectName().mid(QStringLiteral("assoc_").size())));
     });
     opsRow->addWidget(selAll);
@@ -1497,6 +1515,16 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     opsRow->addWidget(selCommon);
     opsRow->addStretch(1);
     opsRow->addWidget(m_assocCount);
+
+    // ---- 汇总条(F34 片2):环 + 批量操作行 ----
+    m_assocRing = new AssocSummaryRing(page);
+    m_assocRing->setObjectName(QStringLiteral("assocSummaryRing"));
+    auto* summaryHost = new QWidget(page);
+    auto* sumRow = new QHBoxLayout(summaryHost);
+    sumRow->setContentsMargins(0, 0, 0, 0);
+    sumRow->setSpacing(qRound(fhA * 0.8));
+    sumRow->addWidget(m_assocRing);
+    sumRow->addWidget(opsHost, 1);
 
     auto* registerBtn = new QPushButton(QStringLiteral("注册所选文件类型"), page);
     registerBtn->setObjectName(QStringLiteral("assocRegister"));
@@ -1526,6 +1554,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         }
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
+        refreshAssocCount();   // F34 片2:注册态已变,同步汇总环/组计数
         note->setText(QStringLiteral(
             "已注册 %1 个类型到「打开方式」候选,并登记到系统「默认应用」"
             "列表。设为默认需在系统设置中确认。").arg(picked.size()));
@@ -1554,6 +1583,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         // 与注册按钮同口径持久化勾选集,防"注册表已写、下次打开勾选回旧值"。
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
+        refreshAssocCount();   // F34 片2:注册态已变,同步汇总环/组计数
         // UBR(点号后修订)API 取不到,从注册表读(只读,非提权可用)。
         const int ubr =
             QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft"
@@ -1596,14 +1626,12 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         bl->addWidget(txt, 1);
     }
 
-    // ---- 片2:行式分组(设计 文件关联 页) ----
-    auto* assocGroup = new SettingsGroup(
-        QStringLiteral("用 JanusPic 打开这些格式"), QStringLiteral("image"), page);
-    assocGroup->setDescription(QStringLiteral(
-        "勾选的格式会注册到「打开方式」候选;设为系统默认需在系统设置中确认。"));
-    assocGroup->addWideRow(opsHost);
-    assocGroup->addWideRow(gridHost);
-    assocGroup->addWideRow(noteBanner);
+    // ---- 组装(F34 片2):汇总条 → 三格式分组 → 注册到系统 ----
+    auto* summaryGroup = new SettingsGroup(
+        QStringLiteral("关联状态"), QStringLiteral("check"), page);
+    summaryGroup->setDescription(QStringLiteral(
+        "环形进度为已注册到系统的格式数;勾选磁贴选择要注册的格式。"));
+    summaryGroup->addWideRow(summaryHost);
 
     auto* registerGroup = new SettingsGroup(
         QStringLiteral("注册到系统"), QStringLiteral("check"), page);
@@ -1613,9 +1641,11 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         QStringLiteral("先登记程序信息(HKCU),再打开系统「默认应用」由你确认。"),
         defaultsBtn);
     registerGroup->addWideRow(note);
+    registerGroup->addWideRow(noteBanner);
 
     auto* lay = makePageLayout(page);
-    addGroup(lay, assocGroup);
+    addGroup(lay, summaryGroup);
+    for (auto* g : fmtGroups) addGroup(lay, g);
     addGroup(lay, registerGroup);
     lay->addStretch(1);
     refreshAssocCount();
@@ -1629,6 +1659,23 @@ void SettingsDialog::refreshAssocCount() {
         if (t->isChecked()) ++n;
     m_assocCount->setText(QStringLiteral("已选 %1 / %2")
                               .arg(n).arg(m_assocTiles.size()));
+    // F34 片2:汇总环/组计数呈现「注册态」(config 持久集,注册成功才写),
+    // 与勾选草稿分离;缺省空集——首运行的推荐勾选不得谎报成已关联。
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const QStringList reg = cfg
+        ? cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
+              .toStringList()
+        : QStringList{};
+    const fileassoc::AssocSummary s =
+        fileassoc::computeAssocSummary(reg, nullptr);
+    if (m_assocRing) m_assocRing->setSummary(s.registered, s.total);
+    const auto& cat = fileassoc::formatCatalog();
+    for (int i = 0; i < m_assocGroupCount.size()
+                 && i < int(s.perGroupRegistered.size()); ++i)
+        m_assocGroupCount[i]->setText(
+            QStringLiteral("已关联 %1 / %2")
+                .arg(s.perGroupRegistered[i])
+                .arg(cat[size_t(i)].exts.size()));
 }
 
 QWidget* SettingsDialog::buildKeysPage() {

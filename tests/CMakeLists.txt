@@ -2009,6 +2009,8 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.cpp    # 设计对齐片2：行式分组
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.cpp # F34 片2：格式目录/汇总
+    ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.h
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp # 设计对齐片3b：分段控件
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.h
     ${CMAKE_SOURCE_DIR}/ui/src/GpuProbe.cpp         # 片8：GPU 能力探测
@@ -2025,8 +2027,8 @@ target_include_directories(tSettingsDialog PRIVATE
     ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tSettingsDialog PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Test)
-if(WIN32)   # 文件关联注册 SHChangeNotify(编入源,不经 janus-ui 链接)
-    target_link_libraries(tSettingsDialog PRIVATE shell32)
+if(WIN32)   # 文件关联注册 SHChangeNotify + DefaultAppProbe COM(编入源)
+    target_link_libraries(tSettingsDialog PRIVATE shell32 ole32)
 endif()
 add_test(NAME SettingsDialog COMMAND tSettingsDialog)
 set_tests_properties(SettingsDialog PROPERTIES

@@ -7,6 +7,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QHBoxLayout;
 class QLabel;
 class QSpinBox;
 class QVBoxLayout;
@@ -89,6 +90,27 @@ private:
     qint64 m_budget = 0;
 };
 
+// 关联汇总环(F34 片2,设计 文件关联页汇总条):环形进度 已注册/总数 +
+// 中心计数。纯呈现件,数据经 setSummary 注入(注册态,非勾选草稿);弧色
+// 取调色板 Highlight(随强调族),轨道为前景弱化叠底。尺寸按字高派生。
+class AssocSummaryRing final : public QWidget {
+    Q_OBJECT
+public:
+    explicit AssocSummaryRing(QWidget* parent = nullptr);
+    void setSummary(int registered, int total);   // 夹取:0 ≤ registered ≤ total
+    int registeredCount() const { return m_registered; }
+    int totalCount() const { return m_total; }
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    int m_registered = 0;
+    int m_total      = 0;
+};
+
 // 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):
 //   组头 = 强调色小字标题(可带 icons.js 同源图标)+ 可选组描述;
 //   行   = 左标签块(主文 rowTitle + 可选描述 rowDesc)/ 右控件,行间 hairline。
@@ -101,6 +123,8 @@ public:
                            QWidget* parent = nullptr);
 
     void setDescription(const QString& text);   // 组描述(标题下,faint 小字)
+    // 组头尾部挂件(如组计数标签):置于标题行右端(stretch 之后)。
+    void setHeaderTrailing(QWidget* w);
     // 标准行:控件靠右垂直居中;desc 空则单行主文。返回行容器(搜索过滤用)。
     QWidget* addRow(const QString& title, const QString& desc, QWidget* control);
     // 撑满行:内容占整行宽(磁贴栅格/批量工具条/动态提示等)。
@@ -119,6 +143,7 @@ private:
     QString      m_iconId;
     QLabel*      m_iconLabel = nullptr;
     QVBoxLayout* m_lay       = nullptr;
+    QHBoxLayout* m_headLay   = nullptr;   // 组头行(setHeaderTrailing 挂点)
     int          m_rowCount  = 0;
     QVector<QWidget*> m_rows;   // 行容器(applyFilter 遍历)
     QVector<QWidget*> m_seps;   // 行间分隔线,m_seps[i] 在 m_rows[i]/[i+1] 之间

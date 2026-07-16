@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 #include "SettingsForm.h"        // 设计对齐片3a:JanusSwitch 开关形态
+#include "FileAssociation.h"     // F34 片2:格式目录三分组 + 汇总环
 #include "janus/ui/GpuProbe.h"   // 片8:GPU 开关可用性按探测分支断言
 #include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件
 #include "PrintOptionsStore.h"   // F06 片2：设置页默认值往返校验
@@ -667,12 +668,113 @@ private slots:
         QCOMPARE(count->text(), QStringLiteral("已选 15 / 15"));
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
         QCOMPARE(count->text(), QStringLiteral("已选 0 / 15"));
+        // F34 片2:「全选主格式」范围 = 目录主格式组(6,含 bmp),
+        // 且为精确集——先全选再点,非主格式必须被清掉。
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectCommon"))->click();
-        QCOMPARE(count->text(), QStringLiteral("已选 5 / 15"));
+        const QStringList common = janus::ui::fileassoc::commonFormats();
+        QCOMPARE(count->text(), QStringLiteral("已选 %1 / 15").arg(common.size()));
+        for (auto* t : tiles) {
+            const QString ext =
+                t->objectName().mid(QStringLiteral("assoc_").size());
+            QCOMPARE(t->isChecked(), common.contains(ext));
+        }
         // 注册/系统设置按钮存在(注册写 HKCU,单测不触发)。
         QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("assocRegister")));
         QVERIFY(dlg.findChild<QPushButton*>(
             QStringLiteral("assocOpenSystemDefaults")));
+    }
+
+    void fileAssocPageGroupsMatchCatalog() {
+        // F34 片2:扁平网格改三分组(常用/现代/RAW),磁贴按 formatCatalog
+        // 归组,组头带组计数标签;展平仍是 15 磁贴(objectName 契约不变)。
+        SettingsDialog dlg(m_ctx);
+        const auto& cat = janus::ui::fileassoc::formatCatalog();
+        QCOMPARE(int(cat.size()), 3);
+        int tileTotal = 0;
+        for (const auto& g : cat) {
+            auto* grp = dlg.findChild<QWidget*>(
+                QStringLiteral("assocGroup_") + g.id);
+            QVERIFY2(grp, qPrintable(g.id));
+            const auto tiles = grp->findChildren<QToolButton*>(
+                QRegularExpression(QStringLiteral("^assoc_")));
+            QCOMPARE(tiles.size(), g.exts.size());
+            QSet<QString> got;
+            for (auto* t : tiles)
+                got.insert(t->objectName().mid(QStringLiteral("assoc_").size()));
+            QSet<QString> want(g.exts.begin(), g.exts.end());
+            QCOMPARE(got, want);
+            tileTotal += tiles.size();
+            QVERIFY2(grp->findChild<QLabel*>(
+                         QStringLiteral("assocGroupCount_") + g.id),
+                     qPrintable(g.id));
+        }
+        QCOMPARE(tileTotal, 15);
+    }
+
+    void fileAssocSummaryRingTracksRegisteredState() {
+        // F34 片2:汇总环/组计数用「注册态」(config 持久集,注册成功才写),
+        // 勾选磁贴只是「将要注册」的草稿——两者数据源分离,勾选不得动环。
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"),
+                   QStringList{QStringLiteral("jpg"), QStringLiteral("png"),
+                               QStringLiteral("heic")});
+        SettingsDialog dlg(m_ctx);
+        auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
+            QStringLiteral("assocSummaryRing"));
+        QVERIFY(ring);
+        QCOMPARE(ring->registeredCount(), 3);
+        QCOMPARE(ring->totalCount(), 15);
+        // 组计数 = 注册态按目录分组:common 2(jpg/png)/ modern 1(heic)/ raw 0。
+        const auto& cat = janus::ui::fileassoc::formatCatalog();
+        const QList<int> expect{2, 1, 0};
+        for (int i = 0; i < 3; ++i) {
+            auto* lbl = dlg.findChild<QLabel*>(
+                QStringLiteral("assocGroupCount_") + cat[size_t(i)].id);
+            QVERIFY(lbl);
+            QCOMPARE(lbl->text(),
+                     QStringLiteral("已关联 %1 / %2")
+                         .arg(expect[i]).arg(cat[size_t(i)].exts.size()));
+        }
+        // 勾选全部磁贴 → 「已选」变 15,环保持注册态 3。
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
+        QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("assocCount"))->text(),
+                 QStringLiteral("已选 15 / 15"));
+        QCOMPARE(ring->registeredCount(), 3);
+    }
+
+    void fileAssocRingZeroWhenNeverRegistered() {
+        // 首次运行:磁贴默认勾选推荐集(主格式),但环必须读「确已注册」
+        // 的持久集(缺省空)——不得把推荐勾选谎报成已关联。
+        m_cfg->remove(QStringLiteral("ui/assoc/extensions"));
+        SettingsDialog dlg(m_ctx);
+        auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
+            QStringLiteral("assocSummaryRing"));
+        QVERIFY(ring);
+        QCOMPARE(ring->registeredCount(), 0);
+        QCOMPARE(ring->totalCount(), 15);
+        // 推荐勾选 = 目录主格式组。
+        const QStringList common = janus::ui::fileassoc::commonFormats();
+        QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("assocCount"))->text(),
+                 QStringLiteral("已选 %1 / 15").arg(common.size()));
+    }
+
+    void assocSummaryRingClampsAndPaints() {
+        // 环控件契约:非法入参夹取不崩;尺寸按字高派生非零;离屏渲染冒烟。
+        janus::ui::AssocSummaryRing ring;
+        ring.setSummary(-3, -1);
+        QCOMPARE(ring.registeredCount(), 0);
+        QCOMPARE(ring.totalCount(), 0);
+        ring.setSummary(99, 15);   // 超上限夹到 total
+        QCOMPARE(ring.registeredCount(), 15);
+        QCOMPARE(ring.totalCount(), 15);
+        ring.setSummary(3, 15);
+        QVERIFY(ring.sizeHint().width() > 0);
+        QVERIFY(ring.sizeHint().height() > 0);
+        ring.resize(ring.sizeHint());
+        QImage img(ring.size(), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        ring.render(&img);
+        QVERIFY(!img.isNull());
     }
 
     void fileAssocRegisterWritesSystemCapabilities() {
@@ -801,6 +903,11 @@ private slots:
         auto* note = dlg.findChild<QLabel*>(QStringLiteral("assocNote"));
         QVERIFY(note);
         QVERIFY(note->text().contains(QStringLiteral("已注册 1 个类型")));
+        // F34 片2:注册成功 → 汇总环同步注册态(config 已写 {jpg})。
+        auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
+            QStringLiteral("assocSummaryRing"));
+        QVERIFY(ring);
+        QCOMPARE(ring->registeredCount(), 1);
 
         // 补勾 png → 设为默认:先注册再深链,config 同步,URI 按当前 build
         dlg.findChild<QToolButton*>(QStringLiteral("assoc_png"))->setChecked(true);
@@ -823,6 +930,7 @@ private slots:
                  (QStringList{QStringLiteral("jpg"), QStringLiteral("png")}));
         // 成功文案按本次数量刷新(不残留"已注册 1 个类型"旧文案)
         QVERIFY(note->text().contains(QStringLiteral("已注册 2 个类型")));
+        QCOMPARE(ring->registeredCount(), 2);   // 环随第二次注册再同步
 
         // 全不选 → 设为默认被拦:不深链、不注册,提示先勾选
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();

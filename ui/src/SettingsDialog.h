@@ -24,6 +24,7 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
+class AssocSummaryRing;
 class CacheUsageBar;
 class SegmentedControl;
 class UpdateChecker;
@@ -159,6 +160,10 @@ private:
     QSlider*      m_prefetch = nullptr;        // 片7:设计 .sslider(0–8 张)
     QVector<QToolButton*> m_assocTiles;
     QLabel*       m_assocCount = nullptr;
+    // F34 片2:汇总环 + 组计数标签(与 formatCatalog 同序);二者呈现
+    // 「注册态」(config 持久集),与磁贴勾选草稿分离。
+    AssocSummaryRing* m_assocRing = nullptr;
+    QVector<QLabel*>  m_assocGroupCount;
     // 文件关联按钮写入根(测试注入隔离根,见 setAssocRegistryRootForTest)
     QString m_assocRoot = QStringLiteral("HKEY_CURRENT_USER\\Software");
 

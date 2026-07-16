@@ -415,6 +415,68 @@ void JanusSwitch::paintEvent(QPaintEvent*) {
     p.drawEllipse(QRectF(knobX, track.top() + inset, knobD, knobD));
 }
 
+// ---- 关联汇总环(F34 片2) ----
+
+AssocSummaryRing::AssocSummaryRing(QWidget* parent) : QWidget(parent) {
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+}
+
+void AssocSummaryRing::setSummary(int registered, int total) {
+    m_total      = std::max(0, total);
+    m_registered = std::clamp(registered, 0, m_total);
+    // 无障碍描述与像素呈现同源(CacheUsageBar 同教训)。
+    setAccessibleDescription(QStringLiteral("已关联 %1 / %2 种格式")
+                                 .arg(m_registered).arg(m_total));
+    update();
+}
+
+QSize AssocSummaryRing::sizeHint() const {
+    const int d = qRound(fontMetrics().height() * 3.2);
+    return QSize(d, d);
+}
+
+QSize AssocSummaryRing::minimumSizeHint() const { return sizeHint(); }
+
+void AssocSummaryRing::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QPalette& pal = palette();
+    const int fh = fontMetrics().height();
+    const qreal stroke = qMax<qreal>(3.0, fh * 0.28);
+    const qreal d = qMin(width(), height()) - stroke;
+    if (d <= 0) return;
+    const QRectF r((width() - d) / 2.0, (height() - d) / 2.0, d, d);
+
+    // 轨道整圈(前景 12% 叠底,与用量条轨道同法)。
+    QPen track(mixColor(pal.color(QPalette::Window),
+                        pal.color(QPalette::WindowText), 0.12), stroke);
+    track.setCapStyle(Qt::FlatCap);
+    p.setPen(track);
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(r);
+
+    // 进度弧:12 点起顺时针(Qt 正角逆时针,负 span 即顺时针)。
+    if (m_total > 0 && m_registered > 0) {
+        QPen arc(pal.color(QPalette::Highlight), stroke);
+        arc.setCapStyle(m_registered < m_total ? Qt::RoundCap : Qt::FlatCap);
+        p.setPen(arc);
+        p.drawArc(r, 90 * 16,
+                  qRound(-360.0 * 16.0 * double(m_registered) / m_total));
+    }
+
+    // 中心计数(小一号加粗;生产 QSS 用像素字号,须双分支缩放)。
+    QFont f = font();
+    if (f.pixelSize() > 0)
+        f.setPixelSize(std::max(8, qRound(f.pixelSize() * 0.92)));
+    else
+        f.setPointSizeF(std::max(6.0, f.pointSizeF() * 0.92));
+    f.setBold(true);
+    p.setFont(f);
+    p.setPen(pal.color(QPalette::WindowText));
+    p.drawText(rect(), Qt::AlignCenter,
+               QStringLiteral("%1/%2").arg(m_registered).arg(m_total));
+}
+
 SettingsGroup::SettingsGroup(const QString& title, const QString& iconId,
                              QWidget* parent)
     : QWidget(parent), m_iconId(iconId) {
@@ -436,9 +498,15 @@ SettingsGroup::SettingsGroup(const QString& title, const QString& iconId,
     titleLabel->setProperty("janusRole", QStringLiteral("groupTitle"));
     headLay->addWidget(titleLabel);
     headLay->addStretch(1);
+    m_headLay = headLay;
     m_lay->addWidget(head);
     m_lay->addSpacing(qRound(fh * 0.22));
     retintIcon();
+}
+
+void SettingsGroup::setHeaderTrailing(QWidget* w) {
+    // stretch 之后 → 靠右;挂件随组头行,不参与 applyFilter 行过滤。
+    m_headLay->addWidget(w);
 }
 
 void SettingsGroup::setDescription(const QString& text) {
