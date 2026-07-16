@@ -123,17 +123,23 @@ private slots:
         QSettings(root, QSettings::NativeFormat).clear();
         // 干净根 → 空。
         QVERIFY(registeredExtensions(root).isEmpty());
+        // 注册指针须指向由 root 派生的本能力树(确认轮:指错处即孤儿)。
+        const QString capPath =
+            root.mid(root.indexOf(QLatin1Char('\\')) + 1)
+            + QStringLiteral("\\JanusPic\\Capabilities");
         {
             QSettings sw(root, QSettings::NativeFormat);
-            // 全局锚点(片4 复核 M2):ProgId open command + 能力清单 +
-            // 注册指针,缺任一则全部不算(下方再验孤儿形态)。
+            // 全局锚点(片4 复核 M2+确认轮):ProgId open command +
+            // ApplicationDescription(必需项)+ 指向正确的注册指针,
+            // 缺任一则全部不算(下方再验负向与孤儿形态)。
             sw.setValue(QStringLiteral(
                             "Classes/JanusPic.Image/shell/open/command/."),
                         QStringLiteral("\"C:\\App\\JanusPic.exe\" \"%1\""));
-            sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationName"),
-                        QStringLiteral("JanusPic"));
+            sw.setValue(QStringLiteral(
+                            "JanusPic/Capabilities/ApplicationDescription"),
+                        QStringLiteral("JanusPic 图片查看器"));
             sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"),
-                        QStringLiteral("Software\\X\\JanusPic\\Capabilities"));
+                        capPath);
             // jpg:双键齐 → 计入。
             sw.setValue(
                 QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image"),
@@ -156,6 +162,33 @@ private slots:
             sw.setValue(
                 QStringLiteral("JanusPic/Capabilities/FileAssociations/.heic"),
                 QStringLiteral("SomeOther.App"));
+            sw.sync();
+        }
+        QCOMPARE(registeredExtensions(root),
+                 QStringList{QStringLiteral("jpg")});
+        // 负向(确认轮):注册指针指错处 → 能力树成孤儿,全部不算。
+        {
+            QSettings sw(root, QSettings::NativeFormat);
+            sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"),
+                        QStringLiteral("Software\\X\\JanusPic\\Capabilities"));
+            sw.sync();
+        }
+        QVERIFY(registeredExtensions(root).isEmpty());
+        // 负向(确认轮):缺必需的 ApplicationDescription → 全部不算。
+        {
+            QSettings sw(root, QSettings::NativeFormat);
+            sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"),
+                        capPath);   // 指针复原
+            sw.remove(QStringLiteral(
+                "JanusPic/Capabilities/ApplicationDescription"));
+            sw.sync();
+        }
+        QVERIFY(registeredExtensions(root).isEmpty());
+        {
+            QSettings sw(root, QSettings::NativeFormat);
+            sw.setValue(QStringLiteral(
+                            "JanusPic/Capabilities/ApplicationDescription"),
+                        QStringLiteral("JanusPic 图片查看器"));   // 复原
             sw.sync();
         }
         QCOMPARE(registeredExtensions(root),

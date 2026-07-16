@@ -65,9 +65,10 @@ public:
 };
 
 // 注册事实回读(片2 复核修正):先验全局锚点(ProgId open command +
-// 能力清单 ApplicationName + RegisteredApplications 指针,任一缺失即全部
-// 未注册——外壳忽略指向死 ProgId 的候选,孤儿残留不算已关联;片4 复核
-// M2),再逐扩展查「打开方式」候选(OpenWithProgids 本 ProgId 值)与能力
+// 能力清单 ApplicationDescription(微软契约必需项)+ RegisteredApplications
+// 指针须指向由 softwareRoot 派生的本能力树,任一不符即全部未注册——外壳
+// 忽略指向死 ProgId 的候选,指错处/孤儿残留不算已关联;片4 复核 M2+确认
+// 轮),再逐扩展查「打开方式」候选(OpenWithProgids 本 ProgId 值)与能力
 // 清单映射双键——与 registerFileAssociations 写入集对称。汇总环/组计数以
 // 此为真源;config ui/assoc/extensions 只是勾选草稿,部分写入失败或外部
 // 改动后二者可能背离。呈现用途:不可读与不存在同按「未注册」显示(降级

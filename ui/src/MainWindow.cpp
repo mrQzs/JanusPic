@@ -2612,6 +2612,12 @@ void MainWindow::scheduleAssocOnboardingHint() {
         if (c->get(QStringLiteral("ui/assoc/onboardDismissed"), false)
                 .toBool())
             return;
+        // 复查一次性标记(确认轮):并存窗口/多进程重叠排定时,先到的
+        // 回调已消耗机会,后到者静默退出,防重复探测与重复提示。最坏
+        // 竞态残余是一条重复的瞬态状态栏消息,不值得跨进程互斥。
+        if (c->get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
+                .toBool())
+            return;
         // 提示渠道不可见(状态栏被关/窗未显示)→ 机会保留,下次再试。
         if (!statusBar()->isVisible()) return;
         const fileassoc::AssocSummary s = fileassoc::computeAssocSummary(

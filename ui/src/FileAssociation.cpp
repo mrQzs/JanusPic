@@ -152,15 +152,23 @@ QStringList registeredExtensions(const QString& softwareRoot) {
 #else
     QSettings sw(softwareRoot, QSettings::NativeFormat);
     const QString pid = progId();
-    // 片4 复核修正 M2:先验全局锚点——外壳会忽略指向未注册 ProgId 的
-    // OpenWithProgids(注销先删 ProgId,部分失败会留孤儿逐扩展值),
-    // 「默认应用」登记还需能力清单+注册指针。任一锚点缺失即全部视为
-    // 未注册:孤儿残留不算已关联。
+    // 片4 复核修正 M2(+确认轮):先验全局锚点——外壳会忽略指向未注册
+    // ProgId 的 OpenWithProgids(注销先删 ProgId,部分失败会留孤儿逐扩展
+    // 值);「默认应用」登记要求 RegisteredApplications 指针**指向本能力
+    // 树**(与 registerFileAssociations 同式派生,大小写不敏感;指错处即
+    // 孤儿)且 ApplicationDescription 非空(微软 Default Programs 契约的
+    // 必需项;ApplicationName 是可选项,不作锚点)。任一锚点不符即全部
+    // 视为未注册。
+    QString rel = softwareRoot;
+    rel.remove(0, rel.indexOf(QLatin1Char('\\')) + 1);
+    const QString capPath = rel + QStringLiteral("\\JanusPic\\Capabilities");
     if (sw.value(QStringLiteral("Classes/%1/shell/open/command/.").arg(pid))
             .toString().isEmpty()
-        || sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationName"))
+        || sw.value(QStringLiteral(
+                        "JanusPic/Capabilities/ApplicationDescription"))
                .toString().isEmpty()
-        || !sw.contains(QStringLiteral("RegisteredApplications/JanusPic")))
+        || sw.value(QStringLiteral("RegisteredApplications/JanusPic"))
+                   .toString().compare(capPath, Qt::CaseInsensitive) != 0)
         return {};
     QStringList out;
     for (const QString& ext : allFormats()) {

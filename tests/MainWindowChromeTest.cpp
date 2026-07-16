@@ -19,6 +19,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QRegularExpression>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QWidget>
@@ -653,13 +654,24 @@ void MainWindowChromeTest::assocOnboardingHintGatesByConfig() {
         QVERIFY(!probed());
     }
     cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
-    // ⑤ 显示且状态栏可见:探测执行 → 此刻才消耗一次性标记。
+    // ⑤ 并存窗口重叠排定(确认轮):两窗都在 2s 内排定,先到回调消耗
+    //    一次性标记,后到回调复查标记后静默——不重复探测/重复提示。
     {
-        ui::MainWindow w(&ctx);
-        w.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&w));
-        w.scheduleAssocOnboardingHint();
+        ui::MainWindow w1(&ctx);
+        ui::MainWindow w2(&ctx);
+        w1.show();
+        w2.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w1));
+        QVERIFY(QTest::qWaitForWindowExposed(&w2));
+        w1.scheduleAssocOnboardingHint();
+        w2.scheduleAssocOnboardingHint();
         QTRY_VERIFY_WITH_TIMEOUT(probed(), 8000);
+        QTest::qWait(400);   // 让 w2 的回调也走完(同 2s 排定,顺序在后)
+        // w2 的回调复查到标记已消耗 → 不得再展示引导提示(状态栏可能有
+        // 「就绪」常驻消息,只断言不含引导文案)。
+        QVERIFY2(!w2.statusBar()->currentMessage().contains(
+                     QStringLiteral("设为默认看图器")),
+                 qPrintable(w2.statusBar()->currentMessage()));
     }
     cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
     cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
