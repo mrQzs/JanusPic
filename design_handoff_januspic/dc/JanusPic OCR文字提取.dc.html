@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { color: var(--accent-hover); }
+  ::selection { background: oklch(0.70 0.13 215 / 0.34); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface); }
+  @keyframes janusScan { 0% { transform: translateY(-24px); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { transform: translateY(var(--scan-h)); opacity: 0; } }
+  @keyframes janusBoxIn { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
+  @keyframes janusItemIn { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes janusToastIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes janusSpin { to { transform: rotate(360deg); } }
+  @keyframes janusPulse { 0% { box-shadow: 0 0 0 0 var(--accent-2-line); } 70% { box-shadow: 0 0 0 8px oklch(0.66 0.205 352 / 0); } 100% { box-shadow: 0 0 0 0 oklch(0.66 0.205 352 / 0); } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-ocr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.6A1.6 1.6 0 0 1 5.6 4H8M16 4h2.4A1.6 1.6 0 0 1 20 5.6V8M20 16v2.4a1.6 1.6 0 0 1-1.6 1.6H16M8 20H5.6A1.6 1.6 0 0 1 4 18.4V16"></path><path d="M7.5 9.5h9M7.5 12.5h9M7.5 15.5h5"></path></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.6A1.6 1.6 0 0 1 5.6 4H8M16 4h2.4A1.6 1.6 0 0 1 20 5.6V8M20 16v2.4a1.6 1.6 0 0 1-1.6 1.6H16M8 20H5.6A1.6 1.6 0 0 1 4 18.4V16"></path><path d="M3.5 12h17"></path></symbol>
+  <symbol id="i-lang" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M3.8 12h16.4M12 3.8c2.4 2.3 3.6 5.2 3.6 8.2s-1.2 5.9-3.6 8.2c-2.4-2.3-3.6-5.2-3.6-8.2S9.6 6.1 12 3.8z"></path></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2"></rect><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"></path></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 7.5 12 3.5l4 4"></path><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"></path></symbol>
+  <symbol id="i-selectall" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="4.5" width="15" height="15" rx="2.5"></rect><path d="M8.5 12l2.5 2.5 4.5-5"></path></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8 8 0 0 0 5.5 6.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" data-screen-label="OCR-查看器" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:20;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">编辑</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">工具</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:2px;padding:0 2px;flex:none">
+      <button id="ocrTrigger" title="提取文字 (Ctrl+Shift+O)" style="display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px 0 10px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--text-sm);font-weight:600;white-space:nowrap" style-hover="background:var(--accent);color:var(--text-on-accent)"><svg style="width:17px;height:17px;display:block"><use href="#i-ocr"></use></svg>提取文字</button>
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer;margin-left:4px" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex">
+    <!-- 画布 -->
+    <div id="stage" style="position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(130% 120% at 50% 38%, var(--stage) 0%, var(--stage-edge) 100%)">
+      <!-- 被识别的照片:一张展览指示牌 -->
+      <div id="photo" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(70%,640px);aspect-ratio:4/3;container-type:inline-size;border-radius:4px;overflow:hidden;box-shadow:var(--shadow-overlay),0 0 0 1px oklch(0 0 0 /.25);background:linear-gradient(152deg, oklch(0.34 0.10 262) 0%, oklch(0.30 0.12 300) 46%, oklch(0.36 0.16 342) 100%)">
+        <div style="position:absolute;inset:0;background:radial-gradient(80% 60% at 26% 12%, oklch(0.72 0.15 210 / .55), transparent 60%),radial-gradient(70% 60% at 96% 100%, oklch(0.66 0.2 350 / .5), transparent 62%)"></div>
+        <div style="position:absolute;inset:0;background:radial-gradient(120% 120% at 50% 44%, transparent 58%, oklch(0.06 0.02 270 / .5) 100%)"></div>
+        <!-- 招牌文字(即被 OCR 识别的内容) -->
+        <div id="poster" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.4cqh;padding:6% 7%;color:oklch(0.98 0.01 250);text-align:center;white-space:nowrap">
+          <div class="ocrLine" data-idx="0" style="font-family:'Noto Serif SC',serif;font-weight:700;font-size:7cqw;letter-spacing:.03em;line-height:1;text-shadow:0 2px 14px oklch(0 0 0 /.35)">光影展 · LUMEN</div>
+          <div class="ocrLine" data-idx="1" style="font-weight:500;font-size:2.9cqw;letter-spacing:.26em;color:oklch(0.92 0.03 220);text-shadow:0 1px 8px oklch(0 0 0 /.35)">当代数字艺术特展</div>
+          <div style="width:34%;height:1px;background:oklch(1 0 0 /.35);margin:0.6cqh 0"></div>
+          <div class="ocrLine" data-idx="2" style="font-family:var(--font-mono);font-weight:500;font-size:3.2cqw;letter-spacing:.05em">2026.03.15 — 06.30</div>
+          <div class="ocrLine" data-idx="3" style="font-weight:500;font-size:2.7cqw">上海西岸艺术中心 B2 展厅</div>
+          <div class="ocrLine" data-idx="4" style="font-weight:400;font-size:2.55cqw;color:oklch(0.9 0.02 230)">开放时间 10:00 – 21:00</div>
+          <div class="ocrLine" data-idx="5" style="font-weight:600;font-size:2.55cqw">全价票 ¥128 / 学生 ¥68</div>
+          <div class="ocrLine" data-idx="6" style="font-weight:500;font-size:2.15cqw;letter-spacing:.1em;color:oklch(0.86 0.02 220);margin-top:0.6cqh">WEST BUND ART CENTER · HALL B2</div>
+          <div class="ocrLine" data-idx="7" style="font-weight:400;font-size:2cqw;color:oklch(0.8 0.015 230)">凭二维码入场 · 详询 400-820-1234</div>
+        </div>
+      </div>
+
+      <!-- OCR 框选覆盖层 -->
+      <div id="boxes" style="position:absolute;inset:0;pointer-events:none;z-index:5"></div>
+      <!-- 扫描线 -->
+      <div id="scanline" style="display:none;position:absolute;left:0;right:0;top:0;height:3px;z-index:6;pointer-events:none;background:linear-gradient(90deg,transparent,var(--janus-cyan) 20%,#fff 50%,var(--janus-cyan) 80%,transparent);box-shadow:0 0 18px 3px oklch(0.70 0.13 215 / .7)"></div>
+
+      <!-- 文件信息条 -->
+      <div style="position:absolute;left:16px;top:14px;display:flex;align-items:center;gap:9px;padding:7px 13px;border-radius:var(--radius-pill);background:var(--hud-bg);border:1px solid var(--hud-hairline);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--hud-text);font-size:var(--text-sm);box-shadow:var(--shadow-overlay);pointer-events:none;z-index:7">
+        <span style="font-weight:600">光影展_指示牌.jpg</span>
+        <span style="width:1px;height:12px;background:var(--hud-hairline)"></span>
+        <span style="font-family:var(--font-mono);color:var(--hud-muted)">2400 × 1800</span>
+      </div>
+
+      <!-- 收起时的浮动入口 -->
+      <button id="reopenPill" style="display:none;position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:8;align-items:center;gap:9px;height:42px;padding:0 20px 0 16px;border:1px solid var(--hud-hairline);background:var(--hud-bg);color:var(--hud-text);border-radius:var(--radius-pill);cursor:pointer;font-size:var(--text-md);font-weight:600;backdrop-filter:blur(12px);box-shadow:var(--shadow-overlay);white-space:nowrap" style-hover="border-color:var(--janus-cyan)"><svg style="width:19px;height:19px;color:var(--janus-cyan)"><use href="#i-ocr"></use></svg>提取图中文字</button>
+    </div>
+
+    <!-- OCR 结果面板 -->
+    <aside id="panel" style="width:392px;flex:none;border-left:1px solid var(--hairline);background:var(--surface);display:flex;flex-direction:column;overflow:hidden">
+      <div style="flex:none;display:flex;align-items:center;gap:10px;padding:15px 16px 13px;border-bottom:1px solid var(--hairline)">
+        <span style="width:30px;height:30px;flex:none;border-radius:var(--radius-sm);display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)"><svg style="width:18px;height:18px"><use href="#i-ocr"></use></svg></span>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:var(--text-md);font-weight:600;line-height:1.1">文字识别</div>
+          <div id="panelSub" style="font-size:var(--text-2xs);color:var(--text-faint);margin-top:2px">OCR · 识别图像中的文本</div>
+        </div>
+        <button id="ocrClose" title="收起" style="width:28px;height:28px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:16px;height:16px"><use href="#i-x"></use></svg></button>
+      </div>
+
+      <!-- 语言选择 -->
+      <div style="flex:none;padding:12px 16px 10px;display:flex;align-items:center;gap:9px">
+        <svg style="width:15px;height:15px;color:var(--text-faint);flex:none"><use href="#i-lang"></use></svg>
+        <div id="langSeg" style="flex:1;display:flex;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px;gap:2px">
+          <button data-l="auto" style="flex:1;border:0;background:var(--surface-raised);color:var(--accent);box-shadow:var(--shadow-1);font-size:var(--text-xs);padding:5px 0;border-radius:var(--radius-xs);cursor:pointer;font-weight:600;white-space:nowrap">自动检测</button>
+          <button data-l="zh" style="flex:1;border:0;background:transparent;color:var(--text-muted);font-size:var(--text-xs);padding:5px 0;border-radius:var(--radius-xs);cursor:pointer;font-weight:500;white-space:nowrap">中文</button>
+          <button data-l="en" style="flex:1;border:0;background:transparent;color:var(--text-muted);font-size:var(--text-xs);padding:5px 0;border-radius:var(--radius-xs);cursor:pointer;font-weight:500;white-space:nowrap">English</button>
+        </div>
+        <button id="rescanBtn" title="重新识别" style="width:32px;height:32px;flex:none;display:grid;place-items:center;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--accent)"><svg style="width:16px;height:16px"><use href="#i-refresh"></use></svg></button>
+      </div>
+
+      <!-- 统计条 -->
+      <div style="flex:none;display:flex;align-items:center;gap:8px;padding:5px 16px 11px">
+        <span id="ocrStat" style="font-size:var(--text-xs);color:var(--text-muted);white-space:nowrap">准备识别…</span>
+        <span id="ocrConf" style="margin-left:auto;display:none;align-items:center;gap:6px;font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint)"><span style="width:6px;height:6px;border-radius:50%;background:var(--success)"></span>平均置信度 96%</span>
+      </div>
+
+      <!-- 结果列表 -->
+      <div id="ocrList" style="flex:1;min-height:0;overflow-y:auto;padding:0 12px 12px;-webkit-user-select:text;user-select:text"></div>
+
+      <!-- 底部操作 -->
+      <div style="flex:none;padding:11px 14px;border-top:1px solid var(--hairline);display:flex;align-items:center;gap:8px">
+        <button id="selAllBtn" title="全选文本" style="width:38px;height:38px;flex:none;display:grid;place-items:center;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:17px;height:17px"><use href="#i-selectall"></use></svg></button>
+        <button id="exportBtn" style="flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 14px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:500;cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)"><svg style="width:16px;height:16px;color:var(--text-muted)"><use href="#i-export"></use></svg>导出</button>
+        <button id="copyAllBtn" style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border:0;background:var(--accent);color:var(--text-on-accent);border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:600;cursor:pointer;white-space:nowrap" style-hover="background:var(--accent-hover)"><svg style="width:16px;height:16px"><use href="#i-copy"></use></svg>复制全部</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:20">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;color:var(--accent)"><use href="#i-ocr"></use></svg><span id="sbState">OCR 就绪</span></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div id="sbHint">点击文本框可在右侧定位</div>
+    <div style="margin-left:auto;color:var(--text-faint)">OCR 文字提取 · F31</div>
+  </div>
+
+  <!-- 吐司 -->
+  <div id="toast" style="display:none;position:fixed;left:50%;bottom:52px;transform:translateX(-50%);z-index:120;align-items:center;gap:10px;padding:11px 18px;border-radius:var(--radius-pill);background:var(--hud-bg);border:1px solid var(--hud-hairline);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--hud-text);font-size:var(--text-sm);font-weight:500;white-space:nowrap;box-shadow:var(--shadow-overlay)">
+    <span style="width:24px;height:24px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--success);color:#04240f"><svg style="width:15px;height:15px"><use href="#i-check"></use></svg></span>
+    <span id="toastMsg">已复制</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:&quot;100%&quot;,&quot;height&quot;:&quot;100%&quot;}}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.lang = 'auto';
+    this.active = null;
+    this.scanning = false;
+    this.lines = [
+      { text: '光影展 · LUMEN', lang: 'zh', conf: 99 },
+      { text: '当代数字艺术特展', lang: 'zh', conf: 98 },
+      { text: '2026.03.15 — 06.30', lang: 'num', conf: 97 },
+      { text: '上海西岸艺术中心 B2 展厅', lang: 'zh', conf: 95 },
+      { text: '开放时间 10:00 – 21:00', lang: 'zh', conf: 96 },
+      { text: '全价票 ¥128 / 学生 ¥68', lang: 'zh', conf: 93 },
+      { text: 'WEST BUND ART CENTER · HALL B2', lang: 'en', conf: 92 },
+      { text: '凭二维码入场 · 详询 400-820-1234', lang: 'zh', conf: 90 }
+    ];
+    this.langMeta = { zh: { t: '中', c: 'var(--accent)' }, en: { t: 'EN', c: 'var(--accent-2)' }, num: { t: '123', c: 'var(--warning)' } };
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this._timers = [];
+    setTimeout(() => this.scan(), 420);
+  }
+  componentWillUnmount() { this.clearTimers(); if (this._toastT) clearTimeout(this._toastT); }
+  clearTimers() { (this._timers || []).forEach(t => clearTimeout(t)); this._timers = []; }
+
+  $(s) { return document.querySelector(s); }
+  $$(s) { return Array.from(document.querySelectorAll(s)); }
+  _set(id, t) { const e = this.$('#' + id); if (e) e.textContent = t; }
+
+  activeLines() {
+    if (this.lang === 'zh') return this.lines.map((l, i) => ({ l, i })).filter(o => o.l.lang !== 'en');
+    if (this.lang === 'en') return this.lines.map((l, i) => ({ l, i })).filter(o => o.l.lang === 'en');
+    return this.lines.map((l, i) => ({ l, i }));
+  }
+
+  measure() {
+    const stage = this.$('#stage').getBoundingClientRect();
+    return this.$$('.ocrLine').map(el => {
+      const r = el.getBoundingClientRect();
+      const idx = parseInt(el.getAttribute('data-idx'), 10);
+      const padX = Math.max(6, r.height * 0.16), padY = Math.max(3, r.height * 0.12);
+      return { idx, x: r.left - stage.left - padX, y: r.top - stage.top - padY, w: r.width + padX * 2, h: r.height + padY * 2 };
+    });
+  }
+
+  /* ---------- 扫描 ---------- */
+  scan() {
+    this.clearTimers();
+    this.scanning = true;
+    this.active = null;
+    const set = this.activeLines();
+    const rects = this.measure().filter(m => set.some(o => o.i === m.idx)).sort((a, b) => a.y - b.y);
+    this.$('#boxes').innerHTML = '';
+    this.$('#ocrList').innerHTML = '<div id="scanState" style="display:flex;flex-direction:column;align-items:center;gap:11px;padding:38px 0 30px;color:var(--text-faint)"><span style="width:26px;height:26px;border:2.5px solid var(--hairline-strong);border-top-color:var(--accent);border-radius:50%;animation:janusSpin .8s linear infinite"></span><span style="font-size:var(--text-sm)">正在识别文本…</span></div>';
+    this.$('#ocrConf').style.display = 'none';
+    this._set('ocrStat', '识别中');
+    this._set('panelSub', '扫描图像…');
+    this._set('sbState', 'OCR 识别中…');
+
+    // 扫描线动画
+    const stageH = this.$('#stage').clientHeight;
+    const line = this.$('#scanline');
+    line.style.setProperty('--scan-h', stageH + 'px');
+    line.style.display = 'block';
+    line.style.animation = 'none'; void line.offsetWidth;
+    line.style.animation = 'janusScan 1150ms cubic-bezier(.4,0,.2,1) forwards';
+
+    const D = 1150;
+    rects.forEach(m => {
+      const reveal = Math.max(120, Math.min(D - 60, ((m.y + m.h / 2) / stageH) * D));
+      this._timers.push(setTimeout(() => this.addBox(m), reveal));
+      this._timers.push(setTimeout(() => this.addItem(m.idx), reveal + 40));
+    });
+    this._timers.push(setTimeout(() => { line.style.display = 'none'; this.finishScan(rects.length); }, D + 120));
+  }
+
+  finishScan(n) {
+    this.scanning = false;
+    const set = this.activeLines();
+    const avg = Math.round(set.reduce((s, o) => s + o.l.conf, 0) / (set.length || 1));
+    this._set('ocrStat', n + ' 段文本');
+    const cf = this.$('#ocrConf'); cf.style.display = 'flex'; cf.innerHTML = '<span style="width:6px;height:6px;border-radius:50%;background:' + (avg >= 95 ? 'var(--success)' : 'var(--warning)') + '"></span>平均置信度 ' + avg + '%';
+    this._set('panelSub', ({ auto: '自动检测 · 中英混排', zh: '简体中文', en: 'English' })[this.lang]);
+    this._set('sbState', '识别完成 · ' + n + ' 段文本');
+  }
+
+  addBox(m) {
+    const b = document.createElement('div');
+    b.className = 'ocrBox'; b.setAttribute('data-idx', m.idx);
+    b.style.cssText = 'position:absolute;left:' + m.x + 'px;top:' + m.y + 'px;width:' + m.w + 'px;height:' + m.h + 'px;border:1.5px solid var(--accent-line);background:oklch(0.70 0.13 215 / .12);border-radius:3px;pointer-events:auto;cursor:pointer;animation:janusBoxIn .22s ease both;transition:background .12s,border-color .12s';
+    const tag = document.createElement('span');
+    tag.textContent = (m.idx + 1);
+    tag.style.cssText = 'position:absolute;left:-1px;top:-16px;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border-radius:3px;background:var(--accent);color:var(--text-on-accent);font-family:var(--font-mono);font-size:9.5px;font-weight:600;line-height:1';
+    b.appendChild(tag);
+    b.addEventListener('mouseenter', () => { if (!this.scanning) this.setActive(m.idx, false); });
+    b.addEventListener('mouseleave', () => { if (!this._pinned) this.setActive(null, false); });
+    b.addEventListener('click', () => this.setActive(m.idx, true));
+    this.$('#boxes').appendChild(b);
+  }
+
+  addItem(idx) {
+    const ss = this.$('#scanState'); if (ss) ss.remove();
+    const l = this.lines[idx], lm = this.langMeta[l.lang];
+    const it = document.createElement('div');
+    it.className = 'ocrItem'; it.setAttribute('data-idx', idx);
+    it.style.cssText = 'position:relative;padding:10px 11px 11px;border:1px solid var(--hairline);background:var(--surface-raised);border-radius:var(--radius-md);margin-bottom:6px;animation:janusItemIn .2s ease both;transition:border-color .12s,background .12s;cursor:default';
+    it.innerHTML =
+      '<div style="display:flex;align-items:center;gap:7px;margin-bottom:6px">'
+      + '<span style="width:16px;height:16px;flex:none;border-radius:4px;display:grid;place-items:center;background:var(--surface-sunken);border:1px solid var(--hairline);font-family:var(--font-mono);font-size:9.5px;font-weight:600;color:var(--text-faint)">' + (idx + 1) + '</span>'
+      + '<span style="flex:none;font-size:9.5px;font-weight:600;padding:1px 6px;border-radius:var(--radius-pill);color:' + lm.c + ';background:color-mix(in oklab,' + lm.c + ' 15%,transparent)">' + lm.t + '</span>'
+      + '<span style="flex:1"></span>'
+      + '<span style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-faint)">' + l.conf + '%</span>'
+      + '<button class="itemCopy" title="复制此行" style="width:22px;height:22px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:4px;cursor:pointer;opacity:0;transition:opacity .12s" style-hover="background:var(--surface-hover);color:var(--accent)"><svg style="width:14px;height:14px"><use href="#i-copy"></use></svg></button>'
+      + '</div>'
+      + '<div class="itemText" style="font-size:var(--text-base);line-height:1.5;color:var(--text);word-break:break-word">' + this.esc(l.text) + '</div>';
+    const copyBtn = it.querySelector('.itemCopy');
+    it.addEventListener('mouseenter', () => { copyBtn.style.opacity = '1'; if (!this.scanning) this.setActive(idx, false); });
+    it.addEventListener('mouseleave', () => { copyBtn.style.opacity = '0'; if (!this._pinned) this.setActive(null, false); });
+    copyBtn.addEventListener('click', (e) => { e.stopPropagation(); this.copy(l.text, '已复制第 ' + (idx + 1) + ' 行'); });
+    this.$('#ocrList').appendChild(it);
+  }
+  esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+  setActive(idx, pin) {
+    this.active = idx; this._pinned = pin && idx != null;
+    this.$$('.ocrBox').forEach(b => {
+      const on = parseInt(b.getAttribute('data-idx'), 10) === idx;
+      b.style.borderColor = on ? 'var(--accent-2)' : 'var(--accent-line)';
+      b.style.background = on ? 'oklch(0.66 0.205 352 / .20)' : 'oklch(0.70 0.13 215 / .12)';
+      b.style.zIndex = on ? '3' : '1';
+      const tag = b.firstChild; if (tag) tag.style.background = on ? 'var(--accent-2)' : 'var(--accent)';
+      if (on && pin) { b.style.animation = 'janusPulse .6s ease'; setTimeout(() => { b.style.animation = ''; }, 620); }
+    });
+    let target = null;
+    this.$$('.ocrItem').forEach(it => {
+      const on = parseInt(it.getAttribute('data-idx'), 10) === idx;
+      it.style.borderColor = on ? 'var(--accent-2-line)' : 'var(--hairline)';
+      it.style.background = on ? 'var(--accent-2-soft)' : 'var(--surface-raised)';
+      if (on) target = it;
+    });
+    if (pin && target) { const list = this.$('#ocrList'); const t = target.offsetTop - list.clientHeight / 2 + target.offsetHeight / 2; list.scrollTo({ top: Math.max(0, t), behavior: 'smooth' }); }
+  }
+
+  /* ---------- 交付 ---------- */
+  copy(text, msg) { this.toast(msg || '已复制'); }
+  allText() { return this.activeLines().map(o => o.l.text).join('\n'); }
+  copyAll() { const n = this.activeLines().length; this.toast('已复制全部 ' + n + ' 段文本'); }
+  selectAll() {
+    const list = this.$('#ocrList');
+    try { const sel = window.getSelection(); const r = document.createRange(); r.selectNodeContents(list); sel.removeAllRanges(); sel.addRange(r); } catch (e) {}
+    this.toast('已选中全部文本');
+  }
+  exportTxt() { this.toast('已导出 光影展_识别文本.txt'); }
+  toast(msg) {
+    this._set('toastMsg', msg);
+    const t = this.$('#toast'); t.style.display = 'flex';
+    t.style.animation = 'none'; void t.offsetWidth; t.style.animation = 'janusToastIn .22s ease both';
+    if (this._toastT) clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => { t.style.display = 'none'; }, 1700);
+  }
+
+  openPanel() { this.$('#panel').style.display = 'flex'; this.$('#reopenPill').style.display = 'none'; this.scan(); }
+  closePanel() { this.clearTimers(); this.$('#panel').style.display = 'none'; this.$('#boxes').innerHTML = ''; this.$('#scanline').style.display = 'none'; this.$('#reopenPill').style.display = 'inline-flex'; this._set('sbState', 'OCR 就绪'); }
+
+  _wire() {
+    const on = (s, ev, fn) => { const e = this.$(s); if (e) e.addEventListener(ev, fn); };
+    on('#ocrTrigger', 'click', () => { if (this.$('#panel').style.display === 'none') this.openPanel(); else this.scan(); });
+    on('#reopenPill', 'click', () => this.openPanel());
+    on('#ocrClose', 'click', () => this.closePanel());
+    on('#rescanBtn', 'click', () => this.scan());
+    on('#copyAllBtn', 'click', () => this.copyAll());
+    on('#exportBtn', 'click', () => this.exportTxt());
+    on('#selAllBtn', 'click', () => this.selectAll());
+    this.$$('#langSeg button').forEach(b => b.addEventListener('click', () => {
+      this.lang = b.getAttribute('data-l');
+      this.$$('#langSeg button').forEach(x => { const active = x === b; x.style.background = active ? 'var(--surface-raised)' : 'transparent'; x.style.color = active ? 'var(--accent)' : 'var(--text-muted)'; x.style.boxShadow = active ? 'var(--shadow-1)' : 'none'; x.style.fontWeight = active ? '600' : '500'; });
+      this.scan();
+    }));
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'O' || e.key === 'o')) { e.preventDefault(); if (this.$('#panel').style.display === 'none') this.openPanel(); else this.scan(); }
+    });
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'dark';
+      try { saved = localStorage.getItem('janus-theme') || 'dark'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

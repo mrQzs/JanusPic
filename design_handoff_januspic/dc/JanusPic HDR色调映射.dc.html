@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--hud-hairline); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--janus-cyan); margin-top: -5.5px; box-shadow: 0 1px 3px oklch(0 0 0 / 0.4); cursor: pointer; }
+  @keyframes janusHudIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  @keyframes janusBarIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-hdr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 3.8v16.4M5 8.5h14M5 15.5h14"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 3.8v16.4z" fill="currentColor"></path><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"></path></symbol>
+  <symbol id="i-curve" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4M4 20h16M4 20C10 20 8 6 20 6"></path></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5A8 8 0 1 1 4 13"></path><path d="M4.5 4v4.6h4.6"></path></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l9.2 16H2.8z"></path><path d="M12 10v4.4"></path><circle cx="12" cy="17.2" r="0.4" fill="currentColor"></circle></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5l4 4 4-4"></path><path d="M5 19h14"></path></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 11v5.2"></path><circle cx="12" cy="7.9" r="0.4" fill="currentColor"></circle></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-fullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.5a1.5 1.5 0 0 1 1.5-1.5H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div id="menubar" style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);position:relative;z-index:50;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">插件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <span style="width:1px;height:20px;background:var(--hairline);margin:0 6px"></span>
+      <button id="hdrBtn" title="HDR 色调映射面板" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:var(--accent-soft);border-radius:var(--radius-sm);color:var(--accent);cursor:pointer"><svg style="width:18px;height:18px;display:block"><use href="#i-hdr"></use></svg></button>
+      <button title="全屏 (F11)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-fullscreen"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 舞台 -->
+  <div id="stage" style="position:relative;flex:1 1 auto;min-height:0;display:grid;place-items:center;overflow:hidden;background:radial-gradient(120% 120% at 50% 38%, var(--stage) 0%, var(--stage-edge) 100%);transition:background .25s ease">
+
+    <!-- HDR 图像占位 -->
+    <div style="position:relative;width:min(68vh,660px);aspect-ratio:3/2;border-radius:3px;box-shadow:var(--shadow-overlay);overflow:hidden;outline:1px solid oklch(0.4 0.02 250 / 0.18);outline-offset:-1px">
+      <div id="hdrArt" style="position:absolute;inset:0;background-image:radial-gradient(circle at 68% 30%, oklch(0.99 0.04 95) 0%, oklch(0.9 0.11 75) 9%, transparent 26%), linear-gradient(160deg, oklch(0.7 0.13 250) 0%, oklch(0.5 0.12 285) 42%, oklch(0.34 0.08 300) 100%);transition:filter .05s linear"></div>
+      <div id="hdrClipHi" style="position:absolute;left:60%;top:20%;width:22%;height:22%;border-radius:50%;background:var(--janus-magenta);mix-blend-mode:normal;opacity:0;filter:blur(2px);pointer-events:none"></div>
+      <div style="position:absolute;inset:0;background-image:repeating-linear-gradient(125deg, oklch(0.2 0.03 250 / 0.10) 0 2px, transparent 2px 14px)"></div>
+      <div style="position:absolute;left:11px;top:10px;display:flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:10.5px;color:oklch(1 0 0 / 0.82);background:oklch(0.1 0.01 250 / 0.42);padding:4px 9px;border-radius:var(--radius-pill);backdrop-filter:blur(3px)">
+        <span style="width:6px;height:6px;border-radius:1px;background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%)"></span>
+        <span>［ HDR 场景 · OpenEXR ］</span>
+      </div>
+    </div>
+
+    <!-- 左上信息 HUD -->
+    <div style="position:absolute;top:18px;left:18px;z-index:40;background:var(--hud-bg);color:var(--hud-text);border:1px solid var(--hud-hairline);border-radius:var(--radius-md);padding:12px 15px;box-shadow:var(--shadow-overlay);min-width:214px;font-variant-numeric:tabular-nums;backdrop-filter:blur(12px) saturate(1.1);-webkit-backdrop-filter:blur(12px) saturate(1.1);animation:janusHudIn .3s ease both">
+      <div style="display:flex;align-items:center;gap:8px;font-size:var(--text-base);font-weight:500;margin-bottom:8px"><span style="width:6px;height:6px;border-radius:50%;background:var(--janus-cyan);flex:none"></span><span>rooftop_hdr_16bit.exr</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>格式</span><span style="color:var(--hud-text)">OpenEXR · 半精度</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>色深</span><span style="color:var(--hud-text)">16-bit / 通道 · 线性</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>动态范围</span><span id="hDR" style="color:var(--janus-cyan)">12.4 EV</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>色域</span><span style="color:var(--hud-text)">Linear Rec.709</span></div>
+    </div>
+
+    <!-- ===== HDR 色调映射控制条 ===== -->
+    <div style="position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:60;width:min(880px, calc(100vw - 64px));background:var(--hud-bg);color:var(--hud-text);border:1px solid var(--hud-hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);padding:15px 18px 16px;animation:janusBarIn .32s ease both">
+      <!-- 顶行:算子 + 直方图 -->
+      <div style="display:flex;gap:20px;align-items:stretch">
+        <!-- 算子选择 -->
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:9px"><svg style="width:15px;height:15px;color:var(--janus-cyan);flex:none"><use href="#i-hdr"></use></svg><span style="font-size:var(--text-sm);font-weight:500;white-space:nowrap">色调映射算子</span></div>
+          <div id="opGrid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px"></div>
+        </div>
+        <!-- 直方图 -->
+        <div style="width:264px;flex:none">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:9px"><svg style="width:15px;height:15px;color:var(--hud-muted);flex:none"><use href="#i-curve"></use></svg><span style="font-size:var(--text-sm);font-weight:500;white-space:nowrap">直方图</span><div style="flex:1"></div><span id="clipTag" style="display:none;align-items:center;gap:4px;font-size:var(--text-2xs);color:var(--janus-magenta);white-space:nowrap"><svg style="width:11px;height:11px"><use href="#i-alert"></use></svg>高光裁剪</span></div>
+          <div style="position:relative;height:60px;background:oklch(1 0 0 / 0.05);border:1px solid var(--hud-hairline);border-radius:var(--radius-sm);overflow:hidden">
+            <div id="clipLo" style="position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg, oklch(0.5 0.15 260 / 0.4), transparent);pointer-events:none"></div>
+            <div id="clipHi" style="position:absolute;right:0;top:0;bottom:0;width:0;background:linear-gradient(270deg, oklch(0.65 0.2 350 / 0.42), transparent);pointer-events:none"></div>
+            <svg id="histo" viewBox="0 0 264 60" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"></svg>
+            <div style="position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--hud-hairline)"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--hud-muted);margin-top:5px"><span>阴影</span><span id="midReadout">中间调</span><span>高光</span></div>
+        </div>
+      </div>
+
+      <div style="height:1px;background:var(--hud-hairline);margin:14px 0 13px"></div>
+
+      <!-- 滑块行 -->
+      <div style="display:flex;gap:22px;align-items:center">
+        <div style="flex:1;display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px"></div>
+      </div>
+      <div style="display:flex;gap:20px;align-items:flex-end">
+        <div id="sliders" style="flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:20px"></div>
+        <span style="width:1px;height:44px;background:var(--hud-hairline);flex:none"></span>
+        <div style="display:flex;align-items:center;gap:8px;flex:none">
+          <button id="resetBtn" title="重置为默认" style="display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border:1px solid var(--hud-hairline);background:oklch(1 0 0 / 0.06);color:var(--hud-text);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;white-space:nowrap" style-hover="background:oklch(1 0 0 / 0.12)"><svg style="width:15px;height:15px"><use href="#i-reset"></use></svg>重置</button>
+          <button id="applyBtn" style="display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 15px;border:0;background:var(--janus-cyan);color:#08222b;border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:600;cursor:pointer;white-space:nowrap"><svg style="width:15px;height:15px"><use href="#i-download"></use></svg>导出 LDR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:50">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;color:var(--accent)"><use href="#i-hdr"></use></svg><span id="sbOp">Reinhard · 曝光 0.0 EV</span></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div id="sbRange">显示映射 12.4 EV → 8-bit</div>
+    <div id="sbToast" style="margin-left:auto;display:none;align-items:center;gap:7px;color:var(--success);font-weight:500"><svg style="width:14px;height:14px"><use href="#i-check"></use></svg><span id="sbToastMsg">已导出</span></div>
+    <div style="margin-left:auto;color:var(--text-faint)">EXR / HDR 色调映射 · F24</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.ops = [
+      { id: 'reinhard', name: 'Reinhard', sub: '自然 · 通用' },
+      { id: 'aces', name: 'ACES Filmic', sub: '电影级 · 高光柔和' },
+      { id: 'hable', name: 'Hable', sub: '游戏 · 对比强' },
+      { id: 'linear', name: 'Linear Clip', sub: '直接截断' }
+    ];
+    this.op = 'reinhard';
+    this.defaults = { exposure: 0, gamma: 22, white: 100 };
+    this.v = Object.assign({}, this.defaults);
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.renderOps(); this.renderSliders();
+    this.apply();
+  }
+  componentWillUnmount() { if (this._toastT) clearTimeout(this._toastT); }
+
+  $(s) { return document.querySelector(s); }
+  _set(id, t) { const e = this.$('#' + id); if (e) e.textContent = t; }
+
+  renderOps() {
+    this.$('#opGrid').innerHTML = this.ops.map(o => {
+      const on = this.op === o.id;
+      return '<button data-op="' + o.id + '" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 11px;border-radius:var(--radius-sm);cursor:pointer;text-align:left;' + (on ? 'border:1.5px solid var(--janus-cyan);background:oklch(0.7 0.13 215 / 0.14)' : 'border:1px solid var(--hud-hairline);background:oklch(1 0 0 / 0.04)') + '"><span style="font-size:var(--text-sm);font-weight:600;color:' + (on ? 'var(--janus-cyan)' : 'var(--hud-text)') + ';white-space:nowrap">' + o.name + '</span><span style="font-size:var(--text-2xs);color:var(--hud-muted);white-space:nowrap">' + o.sub + '</span></button>';
+    }).join('');
+    this.$('#opGrid').querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', () => { this.op = b.getAttribute('data-op'); this.renderOps(); this.apply(); }));
+  }
+
+  renderSliders() {
+    const defs = [
+      { k: 'exposure', label: '曝光', min: -50, max: 50, unit: ' EV', scale: 0.1, icon: '#i-sun' },
+      { k: 'gamma', label: 'Gamma', min: 10, max: 40, unit: '', scale: 0.1, icon: '#i-contrast' },
+      { k: 'white', label: '白点', min: 40, max: 200, unit: '%', scale: 1, icon: '#i-hdr' }
+    ];
+    this.$('#sliders').innerHTML = defs.map(d =>
+      '<div><div style="display:flex;align-items:center;gap:7px;margin-bottom:7px"><svg style="width:14px;height:14px;color:var(--hud-muted)"><use href="' + d.icon + '"></use></svg><span style="flex:1;font-size:var(--text-xs);color:var(--hud-muted)">' + d.label + '</span><b id="val_' + d.k + '" style="font-family:var(--font-mono);font-size:var(--text-sm);font-weight:500;color:var(--hud-text)"></b></div>' +
+      '<input data-slider="' + d.k + '" type="range" min="' + d.min + '" max="' + d.max + '" step="1" value="' + this.v[d.k] + '" style="width:100%"></div>'
+    ).join('');
+    this.$('#sliders').querySelectorAll('[data-slider]').forEach(inp => inp.addEventListener('input', () => { this.v[inp.getAttribute('data-slider')] = parseInt(inp.value, 10); this.apply(); }));
+    this._defs = defs;
+  }
+
+  _label(k) {
+    if (k === 'exposure') { const ev = (this.v.exposure * 0.1).toFixed(1); return (ev > 0 ? '+' : '') + ev + ' EV'; }
+    if (k === 'gamma') return (this.v.gamma * 0.1).toFixed(1);
+    return this.v.white + '%';
+  }
+
+  apply() {
+    // update slider readouts
+    (this._defs || []).forEach(d => this._set('val_' + d.k, this._label(d.k)));
+    const ev = this.v.exposure * 0.1;
+    const gamma = this.v.gamma * 0.1;
+    const white = this.v.white / 100;
+
+    // curve per operator (rough visual differentiation)
+    const opParams = {
+      reinhard: { bright: 1.0, contrast: 1.0, sat: 1.02 },
+      aces: { bright: 1.05, contrast: 1.12, sat: 1.12 },
+      hable: { bright: 0.98, contrast: 1.24, sat: 1.06 },
+      linear: { bright: 1.0, contrast: 1.0, sat: 0.98 }
+    }[this.op];
+
+    const brightness = Math.pow(2, ev) * opParams.bright / white;
+    const contrast = opParams.contrast * (2.2 / gamma);
+    const art = this.$('#hdrArt');
+    if (art) art.style.filter = 'brightness(' + brightness.toFixed(3) + ') contrast(' + (contrast).toFixed(3) + ') saturate(' + opParams.sat + ')';
+
+    // highlight clipping when very bright or linear-clip
+    const clipAmt = Math.max(0, (brightness - 1.15)) + (this.op === 'linear' ? 0.25 : 0);
+    const clipHi = this.$('#clipHi'), clipLo = this.$('#clipLo'), artClip = this.$('#hdrClipHi'), tag = this.$('#clipTag');
+    const hiW = Math.min(64, clipAmt * 120);
+    if (clipHi) clipHi.style.width = hiW + 'px';
+    if (artClip) artClip.style.opacity = Math.min(0.5, clipAmt * 0.9);
+    const loW = Math.max(0, (0.7 - brightness)) * 90;
+    if (clipLo) clipLo.style.width = Math.min(52, loW) + 'px';
+    if (tag) tag.style.display = hiW > 14 ? 'flex' : 'none';
+
+    this.drawHisto(ev, gamma, white);
+
+    // status
+    const opName = this.ops.find(o => o.id === this.op).name;
+    this._set('sbOp', opName + ' · 曝光 ' + (ev > 0 ? '+' : '') + ev.toFixed(1) + ' EV');
+    this._set('sbRange', '显示映射 12.4 EV → 8-bit · γ ' + gamma.toFixed(1));
+    const hdr = this.$('#hDR'); if (hdr) hdr.textContent = (12.4).toFixed(1) + ' EV';
+    this._set('midReadout', 'γ ' + gamma.toFixed(1));
+  }
+
+  drawHisto(ev, gamma, white) {
+    const svg = this.$('#histo'); if (!svg) return;
+    const N = 64, W = 264, H = 60;
+    // base bimodal distribution shifted by exposure, shaped by gamma
+    const shift = ev * 3.4;
+    const gShape = 2.2 / gamma;
+    let pts = [];
+    let peak = 0;
+    const vals = [];
+    for (let i = 0; i < N; i++) {
+      let x = i / (N - 1);
+      // apply gamma-ish remap
+      let xr = Math.pow(x, gShape) / white;
+      let base = Math.exp(-Math.pow((xr - 0.34) * 4.6, 2)) * 1.0 + Math.exp(-Math.pow((xr - 0.72) * 6.2, 2)) * 0.72 + Math.exp(-Math.pow((xr - 0.12) * 7, 2)) * 0.4;
+      // pile-up at right when clipping
+      if (xr > 0.98) base += (this.op === 'linear' ? 1.4 : 0.5);
+      vals.push(base); if (base > peak) peak = base;
+    }
+    let d = 'M0,' + H;
+    for (let i = 0; i < N; i++) {
+      const x = (i / (N - 1)) * W;
+      const y = H - Math.min(H - 2, (vals[i] / peak) * (H - 4));
+      d += ' L' + x.toFixed(1) + ',' + y.toFixed(1);
+    }
+    d += ' L' + W + ',' + H + ' Z';
+    svg.innerHTML = '<defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="oklch(0.6 0.14 260)"/><stop offset="50%" stop-color="oklch(0.78 0.13 200)"/><stop offset="100%" stop-color="oklch(0.72 0.2 350)"/></linearGradient></defs><path d="' + d + '" fill="url(#hg)" fill-opacity="0.55" stroke="url(#hg)" stroke-width="1.2"/>';
+  }
+
+  reset() {
+    this.v = Object.assign({}, this.defaults);
+    this.$('#sliders').querySelectorAll('[data-slider]').forEach(inp => inp.value = this.v[inp.getAttribute('data-slider')]);
+    this.op = 'reinhard'; this.renderOps();
+    this.apply();
+  }
+
+  _wire() {
+    const on = (s, ev, fn) => { const e = this.$(s); if (e) e.addEventListener(ev, fn); };
+    on('#resetBtn', 'click', () => this.reset());
+    on('#applyBtn', 'click', () => {
+      const t = this.$('#sbToast'); this._set('sbToastMsg', '已导出 rooftop_hdr_16bit_' + this.op + '.jpg');
+      if (t) t.style.display = 'flex';
+      if (this._toastT) clearTimeout(this._toastT);
+      this._toastT = setTimeout(() => { if (t) t.style.display = 'none'; }, 3000);
+    });
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'dark';
+      try { saved = localStorage.getItem('janus-theme') || 'dark'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

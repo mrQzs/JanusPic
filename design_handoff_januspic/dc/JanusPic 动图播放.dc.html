@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { color: var(--accent-hover); }
+  ::selection { background: var(--accent-soft); }
+  @keyframes janusBarIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes janusHudIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  @keyframes janusLive { 0%,100% { opacity: .45; transform: scale(1); } 50% { opacity: 1; transform: scale(1.35); } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M7.6 5.3 18.4 12 7.6 18.7z"></path></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5.5v13M15 5.5v13"></path></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"></path></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5 16 12l-6.5 6.5"></path></symbol>
+  <symbol id="i-first" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5.5 9.5 12 16 18.5M7 5.5v13"></path></symbol>
+  <symbol id="i-last" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5 14.5 12 8 18.5M17 5.5v13"></path></symbol>
+  <symbol id="i-step-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 6 8 12l5.5 6M18 6v12"></path></symbol>
+  <symbol id="i-step-fwd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 6 16 12l-5.5 6M6 6v12"></path></symbol>
+  <symbol id="i-rotate-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8.5A8 8 0 1 0 20 13"></path><path d="M19.5 4v4.6h-4.6"></path></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5l4 4 4-4"></path><path d="M5 19h14"></path></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 11v5.2"></path><circle cx="12" cy="7.9" r="0.4" fill="currentColor"></circle></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><circle cx="8.6" cy="9.4" r="1.6"></circle><path d="M4 16.5l4.5-4 3 2.4 3-2.6 5 4.4"></path></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><path d="M8 8.5 5.5 8.5 5.5 11M16 8.5 18.5 8.5 18.5 11M8 15.5 5.5 15.5 5.5 13M16 15.5 18.5 15.5 18.5 13"></path></symbol>
+  <symbol id="i-actual" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><path d="M9.2 9.2v5.6M8 9.2h1.2M13 9.2v5.6M16.4 9.2 13.6 14.8M16.4 14.8 13.6 9.2"></path></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M20 20l-5.2-5.2M10.5 8v5M8 10.5h5"></path></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M20 20l-5.2-5.2M8 10.5h5"></path></symbol>
+  <symbol id="i-fullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.5a1.5 1.5 0 0 1 1.5-1.5H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"></path></symbol>
+  <symbol id="i-fullscreen-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4v3A1.5 1.5 0 0 1 7 8.5H4M16 8.5h-3A1.5 1.5 0 0 1 11.5 7V4M11.5 20v-3a1.5 1.5 0 0 1 1.5-1.5h3M4 15.5h3A1.5 1.5 0 0 1 8.5 17v3"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- ===== 菜单栏 ===== -->
+  <div id="menubar" style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);position:relative;z-index:50;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">插件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <span style="width:1px;height:20px;background:var(--hairline);margin:0 6px"></span>
+      <button title="适应窗口" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-fit"></use></svg></button>
+      <button title="实际大小" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-actual"></use></svg></button>
+      <button title="缩小" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-zoom-out"></use></svg></button>
+      <button title="放大" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-zoom-in"></use></svg></button>
+      <span style="width:1px;height:20px;background:var(--hairline);margin:0 6px"></span>
+      <button id="infoBtn" title="信息浮层" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:var(--accent-soft);border-radius:var(--radius-sm);color:var(--accent);cursor:pointer"><svg style="width:18px;height:18px;display:block"><use href="#i-info"></use></svg></button>
+      <button id="fsBtn" title="全屏 (F11)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-fullscreen"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button title="最小化" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button title="最大化" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button title="关闭" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- ===== 舞台 ===== -->
+  <div id="stage" style="position:relative;flex:1 1 auto;min-height:0;display:grid;place-items:center;overflow:hidden;background:radial-gradient(120% 120% at 50% 38%, var(--stage) 0%, var(--stage-edge) 100%);transition:background .25s ease">
+
+    <!-- 动图占位（逐帧演示） -->
+    <div style="position:relative;width:min(52vh,516px);aspect-ratio:1/1;border-radius:4px;box-shadow:var(--shadow-overlay);overflow:hidden;outline:1px solid oklch(0.4 0.02 250 / 0.18);outline-offset:-1px">
+      <div id="gifArt" style="position:absolute;inset:0;background-image:linear-gradient(118deg, oklch(0.74 0.12 205) 0%, oklch(0.62 0.07 275) 50%, oklch(0.66 0.2 350) 100%);transition:filter .05s linear"></div>
+      <div style="position:absolute;inset:0;background-image:repeating-linear-gradient(135deg, oklch(0.25 0.03 250 / 0.16) 0 2px, transparent 2px 13px)"></div>
+      <div id="gifDotA" style="position:absolute;left:50%;top:50%;width:44%;height:44%;border-radius:50%;filter:blur(26px);opacity:.85;background:radial-gradient(circle at 50% 50%, oklch(0.86 0.15 205) 0%, transparent 68%);transform:translate(-50%,-50%);pointer-events:none"></div>
+      <div id="gifDotB" style="position:absolute;left:50%;top:50%;width:38%;height:38%;border-radius:50%;filter:blur(24px);opacity:.8;background:radial-gradient(circle at 50% 50%, oklch(0.82 0.2 350) 0%, transparent 66%);transform:translate(-50%,-50%);pointer-events:none"></div>
+      <div id="gifFrame" style="position:absolute;inset:0;display:grid;place-items:center;font-family:var(--font-mono);font-size:82px;font-weight:600;color:oklch(1 0 0 / 0.17);letter-spacing:.06em;text-shadow:0 2px 24px oklch(0.02 0 0 / 0.3)">01</div>
+      <div style="position:absolute;left:11px;top:10px;display:flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:10.5px;color:oklch(1 0 0 / 0.72);background:oklch(0.1 0.01 250 / 0.42);padding:4px 9px;border-radius:var(--radius-pill);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">
+        <span style="width:6px;height:6px;border-radius:1px;background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%)"></span>
+        <span id="gifCap">［ 动图占位 · GIF ］</span>
+      </div>
+    </div>
+
+    <!-- 左上信息 HUD -->
+    <div id="hud" style="position:absolute;top:18px;left:18px;z-index:40;background:var(--hud-bg);color:var(--hud-text);border:1px solid var(--hud-hairline);border-radius:var(--radius-md);padding:12px 15px;box-shadow:var(--shadow-overlay);min-width:210px;font-variant-numeric:tabular-nums;backdrop-filter:blur(12px) saturate(1.1);-webkit-backdrop-filter:blur(12px) saturate(1.1);animation:janusHudIn .3s ease both">
+      <div style="display:flex;align-items:center;gap:8px;font-size:var(--text-base);font-weight:500;margin-bottom:8px">
+        <span style="width:6px;height:6px;border-radius:50%;background:var(--janus-cyan);flex:none"></span>
+        <span style="flex:1">loop_gradient_480.gif</span>
+        <span id="liveDot" style="width:7px;height:7px;border-radius:50%;background:var(--success);flex:none;display:none;animation:janusLive 1s ease-in-out infinite"></span>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>格式</span><span id="hFmt" style="color:var(--hud-text)">GIF · 动图</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>尺寸</span><span id="hDims" style="color:var(--hud-text)">480 × 480</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>帧率</span><span id="hFps" style="color:var(--hud-text)">12 fps</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>帧数</span><span id="hFrames" style="color:var(--hud-text)">48 帧</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>时长</span><span id="hDur" style="color:var(--hud-text)">3.9 s</span></div>
+      <div style="display:flex;justify-content:space-between;gap:20px;font-size:var(--text-xs);line-height:1.85;color:var(--hud-muted);white-space:nowrap"><span>循环</span><span id="hLoop" style="color:var(--janus-cyan)">无限</span></div>
+    </div>
+
+    <!-- 键位提示 -->
+    <div id="kbdHint" style="position:absolute;left:50%;bottom:142px;transform:translateX(-50%);z-index:41;display:flex;align-items:center;gap:2px;font-size:var(--text-xs);color:var(--hud-muted);letter-spacing:.02em;white-space:nowrap;pointer-events:none;background:var(--hud-bg);border:1px solid var(--hud-hairline);border-radius:var(--radius-pill);padding:5px 14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow-overlay)">
+      <b style="font-family:var(--font-mono);color:var(--hud-text);font-weight:500">空格</b> 播放/暂停 &nbsp;·&nbsp; <b style="font-family:var(--font-mono);color:var(--hud-text);font-weight:500">, / .</b> 逐帧 &nbsp;·&nbsp; <b style="font-family:var(--font-mono);color:var(--hud-text);font-weight:500">Home / End</b> 首末帧
+    </div>
+
+    <!-- ===== 动图播放控制条 ===== -->
+    <div id="playbar" style="position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:60;width:min(940px, calc(100vw - 64px));background:var(--hud-bg);color:var(--hud-text);border:1px solid var(--hud-hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);padding:13px 18px 15px;animation:janusBarIn .32s ease both">
+
+      <!-- 帧进度 scrub -->
+      <div id="scrub" style="position:relative;height:8px;border-radius:var(--radius-pill);background:oklch(1 0 0 / 0.15);cursor:pointer;touch-action:none">
+        <div id="ticks" style="position:absolute;inset:0;border-radius:var(--radius-pill);overflow:hidden;pointer-events:none"></div>
+        <div id="fill" style="position:absolute;left:0;top:0;bottom:0;width:0%;background:var(--janus-cyan);border-radius:var(--radius-pill);pointer-events:none"></div>
+        <div id="head" style="position:absolute;top:50%;left:0%;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 5px oklch(0 0 0 / 0.5), 0 0 0 1px oklch(0 0 0 / 0.1);transform:translate(-50%,-50%);pointer-events:none"></div>
+        <div id="bubble" style="position:absolute;bottom:20px;left:0%;transform:translateX(-50%);display:none;font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--hud-text);background:oklch(0.08 0.01 250 / 0.92);border:1px solid var(--hud-hairline);padding:2px 7px;border-radius:var(--radius-xs);white-space:nowrap;pointer-events:none">帧 1</div>
+      </div>
+
+      <!-- 控制行 -->
+      <div style="display:flex;align-items:center;gap:14px;margin-top:13px">
+        <!-- transport -->
+        <div style="display:flex;align-items:center;gap:5px">
+          <button id="btnFirst" title="首帧 (Home)" style="width:34px;height:34px;display:grid;place-items:center;border:0;background:transparent;color:var(--hud-muted);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:oklch(1 0 0 / 0.12);color:#fff"><svg style="width:18px;height:18px;display:block"><use href="#i-first"></use></svg></button>
+          <button id="btnStepBack" title="上一帧 (,)" style="width:38px;height:38px;display:grid;place-items:center;border:0;background:transparent;color:var(--hud-text);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:oklch(1 0 0 / 0.12);color:#fff"><svg style="width:20px;height:20px;display:block"><use href="#i-step-back"></use></svg></button>
+          <button id="btnPlay" title="播放 / 暂停 (空格)" style="width:52px;height:52px;display:grid;place-items:center;border:0;border-radius:50%;background:oklch(1 0 0 / 0.96);color:#14181d;cursor:pointer;box-shadow:0 2px 10px oklch(0 0 0 / 0.35)" style-hover="background:#fff"><svg id="playIcon" style="width:24px;height:24px;display:block"><use id="playUse" href="#i-play"></use></svg></button>
+          <button id="btnStepFwd" title="下一帧 (.)" style="width:38px;height:38px;display:grid;place-items:center;border:0;background:transparent;color:var(--hud-text);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:oklch(1 0 0 / 0.12);color:#fff"><svg style="width:20px;height:20px;display:block"><use href="#i-step-fwd"></use></svg></button>
+          <button id="btnLast" title="末帧 (End)" style="width:34px;height:34px;display:grid;place-items:center;border:0;background:transparent;color:var(--hud-muted);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:oklch(1 0 0 / 0.12);color:#fff"><svg style="width:18px;height:18px;display:block"><use href="#i-last"></use></svg></button>
+        </div>
+
+        <!-- 读数 -->
+        <div style="display:flex;align-items:baseline;gap:14px;font-family:var(--font-mono);font-variant-numeric:tabular-nums;padding-left:6px">
+          <span style="font-size:var(--text-md)">帧&nbsp;<b id="curFrame" style="font-weight:600">1</b><span style="color:var(--hud-muted);font-weight:400">&nbsp;/&nbsp;<span id="totFrame">48</span></span></span>
+          <span style="font-size:var(--text-sm);color:var(--hud-muted)"><span id="curTime">0.0s</span>&nbsp;/&nbsp;<span id="durTime">3.9s</span></span>
+        </div>
+
+        <div style="flex:1 1 auto"></div>
+
+        <!-- 速度 -->
+        <div style="display:flex;align-items:center;gap:8px">
+          <span style="font-size:var(--text-2xs);color:var(--hud-muted);letter-spacing:.08em;text-transform:uppercase">速度</span>
+          <div id="speedSeg" style="display:flex;background:oklch(1 0 0 / 0.08);border:1px solid var(--hud-hairline);border-radius:var(--radius-sm);padding:3px;gap:2px">
+            <button data-spd="0.5" style="border:0;background:transparent;color:var(--hud-muted);padding:5px 9px;border-radius:var(--radius-xs);font-size:var(--text-sm);font-family:var(--font-mono);cursor:pointer">0.5×</button>
+            <button data-spd="1" style="border:0;background:transparent;color:var(--hud-muted);padding:5px 9px;border-radius:var(--radius-xs);font-size:var(--text-sm);font-family:var(--font-mono);cursor:pointer">1×</button>
+            <button data-spd="2" style="border:0;background:transparent;color:var(--hud-muted);padding:5px 9px;border-radius:var(--radius-xs);font-size:var(--text-sm);font-family:var(--font-mono);cursor:pointer">2×</button>
+          </div>
+        </div>
+
+        <span style="width:1px;height:24px;background:var(--hud-hairline)"></span>
+
+        <!-- 循环 / 导出帧 -->
+        <button id="loopBtn" title="循环播放" style="width:36px;height:36px;display:grid;place-items:center;border:0;background:transparent;color:var(--janus-cyan);border-radius:var(--radius-sm);cursor:pointer"><svg style="width:19px;height:19px;display:block"><use href="#i-rotate-cw"></use></svg></button>
+        <button id="exportBtn" title="导出当前帧为 PNG" style="width:36px;height:36px;display:grid;place-items:center;border:0;background:transparent;color:var(--hud-muted);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:oklch(1 0 0 / 0.12);color:#fff"><svg style="width:19px;height:19px;display:block"><use href="#i-download"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 状态栏 ===== -->
+  <div id="statusbar" style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:50">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;display:block;color:var(--text-faint)"><use href="#i-actual"></use></svg><b style="color:var(--text);font-weight:500">100%</b></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;display:block;color:var(--text-faint)"><use href="#i-image"></use></svg><span id="sbMeta">GIF · 48 帧 · 12 fps</span></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div style="font-family:var(--font-mono)">帧 <b id="sbFrame" style="color:var(--text);font-weight:500">1</b> / <span id="sbTotal">48</span></div>
+    <div id="toast" style="margin-left:auto;display:none;align-items:center;gap:7px;color:var(--success);font-weight:500"><svg style="width:14px;height:14px;display:block"><use href="#i-check"></use></svg><span id="toastMsg">已导出</span></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{
+  &quot;imageFormat&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;default&quot;: &quot;GIF&quot;, &quot;options&quot;: [&quot;GIF&quot;, &quot;WebP&quot;, &quot;APNG&quot;], &quot;tsType&quot;: &quot;string&quot;, &quot;section&quot;: &quot;动图&quot;},
+  &quot;frameCount&quot;: {&quot;editor&quot;: &quot;int&quot;, &quot;default&quot;: 48, &quot;min&quot;: 2, &quot;max&quot;: 120, &quot;tsType&quot;: &quot;number&quot;, &quot;section&quot;: &quot;动图&quot;},
+  &quot;fps&quot;: {&quot;editor&quot;: &quot;int&quot;, &quot;default&quot;: 12, &quot;min&quot;: 1, &quot;max&quot;: 30, &quot;tsType&quot;: &quot;number&quot;, &quot;section&quot;: &quot;动图&quot;},
+  &quot;showFrameTicks&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: true, &quot;tsType&quot;: &quot;boolean&quot;, &quot;section&quot;: &quot;动图&quot;}
+}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.frame = 0;
+    this.playing = false;
+    this.speed = 1;
+    this.loop = true;
+    this.fs = false;
+    this.hudOn = true;
+    this.acc = 0;
+    this.lastT = null;
+    this._tick = this._tick.bind(this);
+
+    this._initTheme();
+    this.configure();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.syncAll();
+  }
+
+  componentDidUpdate() {
+    // props (tweaks) changed → re-read config, re-apply imperative visuals
+    this.configure();
+    this.syncAll();
+  }
+
+  componentWillUnmount() {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    if (this._toastT) clearTimeout(this._toastT);
+    if (this._keyH) document.removeEventListener('keydown', this._keyH);
+  }
+
+  $(sel) { return document.querySelector(sel); }
+  _set(sel, txt) { const el = this.$(sel); if (el) el.textContent = txt; }
+
+  configure() {
+    const p = this.props || {};
+    this.total = Math.max(2, Math.min(120, parseInt(p.frameCount, 10) || 48));
+    this.fps = Math.max(1, Math.min(30, parseInt(p.fps, 10) || 12));
+    this.fmt = p.imageFormat || 'GIF';
+    this.showTicks = p.showFrameTicks !== false;
+    if (this.frame > this.total - 1) this.frame = this.total - 1;
+
+    const dur = (this.total - 1) / this.fps;
+    const name = this.fmt === 'GIF' ? 'loop_gradient_480.gif'
+      : this.fmt === 'WebP' ? 'loop_gradient_480.webp' : 'loop_gradient_480.png';
+    this._set('#totFrame', this.total);
+    this._set('#sbTotal', this.total);
+    this._set('#durTime', dur.toFixed(1) + 's');
+    this._set('#hFmt', this.fmt + ' · 动图');
+    this._set('#hFps', this.fps + ' fps');
+    this._set('#hFrames', this.total + ' 帧');
+    this._set('#hDur', dur.toFixed(1) + ' s');
+    this._set('#sbMeta', this.fmt + ' · ' + this.total + ' 帧 · ' + this.fps + ' fps');
+    this._set('#gifCap', '［ 动图占位 · ' + this.fmt + ' ］');
+    const nameEl = this.$('#hud div span:nth-child(2)');
+    if (nameEl) nameEl.textContent = name;
+    this._buildTicks();
+  }
+
+  _buildTicks() {
+    const el = this.$('#ticks');
+    if (!el) return;
+    if (!this.showTicks || this.total > 72) { el.innerHTML = ''; return; }
+    let html = '';
+    for (let k = 1; k < this.total - 1; k++) {
+      const pc = (k / (this.total - 1) * 100).toFixed(3);
+      html += '<span style="position:absolute;top:0;bottom:0;left:' + pc + '%;width:1px;background:oklch(1 0 0 / 0.22)"></span>';
+    }
+    el.innerHTML = html;
+  }
+
+  renderFrame() {
+    const pct = this.total > 1 ? this.frame / (this.total - 1) : 0;
+    const fill = this.$('#fill'), head = this.$('#head');
+    if (fill) fill.style.width = (pct * 100) + '%';
+    if (head) head.style.left = (pct * 100) + '%';
+    this._set('#curFrame', this.frame + 1);
+    this._set('#sbFrame', this.frame + 1);
+    this._set('#curTime', (this.frame / this.fps).toFixed(1) + 's');
+
+    const ang = (this.frame / this.total) * Math.PI * 2;
+    const R = 24;
+    const a = this.$('#gifDotA'), b = this.$('#gifDotB'), art = this.$('#gifArt'), fn = this.$('#gifFrame');
+    if (a) { a.style.left = (50 + R * Math.cos(ang)) + '%'; a.style.top = (50 + R * Math.sin(ang)) + '%'; }
+    if (b) { b.style.left = (50 + R * Math.cos(ang + Math.PI)) + '%'; b.style.top = (50 + R * Math.sin(ang + Math.PI)) + '%'; }
+    if (art) art.style.filter = 'hue-rotate(' + (this.frame / this.total * 300) + 'deg)';
+    if (fn) fn.textContent = String(this.frame + 1).padStart(2, '0');
+  }
+
+  syncAll() { this.renderFrame(); this._syncPlay(); this._syncSpeed(); this._syncLoop(); this._syncFs(); this._syncHud(); }
+
+  _syncPlay() {
+    const use = this.$('#playUse'), live = this.$('#liveDot');
+    if (use) use.setAttribute('href', this.playing ? '#i-pause' : '#i-play');
+    if (live) live.style.display = this.playing ? 'block' : 'none';
+  }
+
+  _syncSpeed() {
+    const btns = document.querySelectorAll('#speedSeg button');
+    btns.forEach(bt => {
+      const on = parseFloat(bt.getAttribute('data-spd')) === this.speed;
+      bt.style.background = on ? 'oklch(1 0 0 / 0.16)' : 'transparent';
+      bt.style.color = on ? '#fff' : 'var(--hud-muted)';
+      bt.style.fontWeight = on ? '500' : '400';
+    });
+  }
+
+  _syncLoop() {
+    const bt = this.$('#loopBtn');
+    if (bt) {
+      bt.style.color = this.loop ? 'var(--janus-cyan)' : 'var(--hud-muted)';
+      bt.style.background = this.loop ? 'oklch(0.7 0.13 215 / 0.16)' : 'transparent';
+    }
+    this._set('#hLoop', this.loop ? '无限' : '单次');
+    const hl = this.$('#hLoop');
+    if (hl) hl.style.color = this.loop ? 'var(--janus-cyan)' : 'var(--hud-muted)';
+  }
+
+  _syncFs() {
+    const mb = this.$('#menubar'), sb = this.$('#statusbar'), fu = this.$('#fsBtn use');
+    if (mb) mb.style.display = this.fs ? 'none' : 'flex';
+    if (sb) sb.style.display = this.fs ? 'none' : 'flex';
+    if (fu) fu.setAttribute('href', this.fs ? '#i-fullscreen-exit' : '#i-fullscreen');
+  }
+
+  _syncHud() {
+    const hud = this.$('#hud'), bt = this.$('#infoBtn');
+    if (hud) hud.style.display = this.hudOn ? 'block' : 'none';
+    if (bt) {
+      bt.style.background = this.hudOn ? 'var(--accent-soft)' : 'transparent';
+      bt.style.color = this.hudOn ? 'var(--accent)' : 'var(--text-muted)';
+    }
+  }
+
+  play() {
+    if (!this.loop && this.frame >= this.total - 1) this.frame = 0;
+    this.playing = true; this.lastT = null; this.acc = 0;
+    this._syncPlay();
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = requestAnimationFrame(this._tick);
+  }
+  pause() {
+    this.playing = false;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this._syncPlay();
+  }
+  toggle() { this.playing ? this.pause() : this.play(); }
+
+  _tick(now) {
+    if (!this.playing) return;
+    if (this.lastT == null) this.lastT = now;
+    const dt = now - this.lastT; this.lastT = now;
+    this.acc += dt * this.speed;
+    const fd = 1000 / this.fps;
+    let guard = 0;
+    while (this.acc >= fd && guard < 240) {
+      this.acc -= fd; guard++;
+      this.frame++;
+      if (this.frame > this.total - 1) {
+        if (this.loop) { this.frame = 0; }
+        else { this.frame = this.total - 1; this.pause(); this.renderFrame(); return; }
+      }
+    }
+    this.renderFrame();
+    this.raf = requestAnimationFrame(this._tick);
+  }
+
+  step(d) {
+    this.pause();
+    this.frame = Math.max(0, Math.min(this.total - 1, this.frame + d));
+    this.renderFrame();
+  }
+  goFirst() { this.pause(); this.frame = 0; this.renderFrame(); }
+  goLast() { this.pause(); this.frame = this.total - 1; this.renderFrame(); }
+
+  _scrubTo(clientX) {
+    const sc = this.$('#scrub'); if (!sc) return;
+    const r = sc.getBoundingClientRect();
+    let ratio = (clientX - r.left) / r.width;
+    ratio = Math.max(0, Math.min(1, ratio));
+    this.frame = Math.round(ratio * (this.total - 1));
+    this.renderFrame();
+  }
+
+  _showToast(msg) {
+    const t = this.$('#toast');
+    this._set('#toastMsg', msg);
+    if (t) { t.style.display = 'flex'; }
+    if (this._toastT) clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => { if (t) t.style.display = 'none'; }, 2400);
+  }
+
+  _wire() {
+    const on = (sel, ev, fn) => { const el = this.$(sel); if (el) el.addEventListener(ev, fn); };
+    on('#btnPlay', 'click', () => this.toggle());
+    on('#btnStepBack', 'click', () => this.step(-1));
+    on('#btnStepFwd', 'click', () => this.step(1));
+    on('#btnFirst', 'click', () => this.goFirst());
+    on('#btnLast', 'click', () => this.goLast());
+
+    document.querySelectorAll('#speedSeg button').forEach(bt => {
+      bt.addEventListener('click', () => {
+        this.speed = parseFloat(bt.getAttribute('data-spd'));
+        if (this.playing) { this.lastT = null; this.acc = 0; }
+        this._syncSpeed();
+      });
+      bt.addEventListener('mouseenter', () => {
+        if (parseFloat(bt.getAttribute('data-spd')) !== this.speed) bt.style.background = 'oklch(1 0 0 / 0.10)';
+      });
+      bt.addEventListener('mouseleave', () => this._syncSpeed());
+    });
+
+    on('#loopBtn', 'click', () => { this.loop = !this.loop; this._syncLoop(); });
+    on('#exportBtn', 'click', () => this._showToast('已导出 · frame_' + String(this.frame + 1).padStart(2, '0') + '.png'));
+    on('#loopBtn', 'mouseenter', () => { if (!this.loop) this.$('#loopBtn').style.background = 'oklch(1 0 0 / 0.12)'; });
+    on('#loopBtn', 'mouseleave', () => this._syncLoop());
+
+    on('#infoBtn', 'click', () => { this.hudOn = !this.hudOn; this._syncHud(); });
+    on('#fsBtn', 'click', () => { this.fs = !this.fs; this._syncFs(); });
+
+    // scrub drag / click / hover bubble
+    const sc = this.$('#scrub'), bubble = this.$('#bubble');
+    if (sc) {
+      const grow = () => { sc.style.height = '10px'; };
+      const shrink = () => { sc.style.height = '8px'; };
+      sc.addEventListener('pointerdown', e => {
+        this.pause(); this._dragging = true;
+        try { sc.setPointerCapture(e.pointerId); } catch (x) {}
+        grow(); this._scrubTo(e.clientX); e.preventDefault();
+      });
+      sc.addEventListener('pointermove', e => {
+        if (this._dragging) { this._scrubTo(e.clientX); }
+        if (bubble) {
+          const r = sc.getBoundingClientRect();
+          let ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+          const f = Math.round(ratio * (this.total - 1)) + 1;
+          bubble.style.left = (ratio * 100) + '%';
+          bubble.style.display = 'block';
+          bubble.textContent = '帧 ' + f;
+        }
+      });
+      const up = () => { this._dragging = false; shrink(); };
+      sc.addEventListener('pointerup', up);
+      sc.addEventListener('pointercancel', up);
+      sc.addEventListener('mouseenter', grow);
+      sc.addEventListener('mouseleave', () => { if (!this._dragging) shrink(); if (bubble) bubble.style.display = 'none'; });
+    }
+
+    this._keyH = (e) => {
+      const k = e.key;
+      if (k === ' ' || k === 'Spacebar') { this.toggle(); e.preventDefault(); }
+      else if (k === ',' || k === 'ArrowLeft') { this.step(-1); e.preventDefault(); }
+      else if (k === '.' || k === 'ArrowRight') { this.step(1); e.preventDefault(); }
+      else if (k === 'Home') { this.goFirst(); e.preventDefault(); }
+      else if (k === 'End') { this.goLast(); e.preventDefault(); }
+    };
+    document.addEventListener('keydown', this._keyH);
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

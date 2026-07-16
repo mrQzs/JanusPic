@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface); }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M3.8 12h16.4M12 3.8c2.4 2.2 3.6 5.1 3.6 8.2S14.4 20 12 20.2M12 3.8c-2.4 2.2-3.6 5.1-3.6 8.2S9.6 20 12 20.2"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l9.2 16H2.8z"></path><path d="M12 10v4.4"></path><circle cx="12" cy="17.2" r="0.4" fill="currentColor"></circle></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M20 20l-5.2-5.2"></path></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.8"></circle><path d="M12 3v2.4M12 18.6V21M4.2 7.5l2 1.2M17.8 15.3l2 1.2M19.8 7.5l-2 1.2M6.2 15.3l-2 1.2"></path></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 2-.9 2-2 0-1.2-1-1.7-1-2.6 0-.8.7-1.4 1.5-1.4H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"></path><circle cx="8" cy="11" r="1" fill="currentColor"></circle><circle cx="12" cy="8" r="1" fill="currentColor"></circle><circle cx="16" cy="11" r="1" fill="currentColor"></circle></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2"></rect><path d="M7 10h0M11 10h0M15 10h0M8.5 13.5h7"></path></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5L11 8"></path><path d="M14 10a3.5 3.5 0 0 0-5 0l-2.5 2.5a3.5 3.5 0 0 0 5 5L13 16"></path></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:20;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span id="brand" style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span id="mFile" style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span id="mView" style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span id="mSettings" style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">设置</span>
+      <span id="mHelp" style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 设置主体:左导航 + 右内容 -->
+  <div style="flex:1;min-height:0;display:flex">
+    <!-- 左:设置分区 -->
+    <nav style="width:220px;flex:none;border-right:1px solid var(--hairline);background:var(--surface-sunken);overflow-y:auto;padding:14px 10px">
+      <div id="settingsTitle" style="font-size:var(--text-2xs);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);font-weight:600;padding:4px 8px 10px">设置</div>
+      <div id="navList"></div>
+    </nav>
+
+    <!-- 右:内容 -->
+    <div style="flex:1;min-width:0;overflow-y:auto;background:var(--surface)">
+      <div style="max-width:720px;margin:0 auto;padding:30px 34px 60px">
+        <div style="display:flex;align-items:center;gap:11px;margin-bottom:4px">
+          <svg style="width:22px;height:22px;color:var(--accent)"><use href="#i-globe"></use></svg>
+          <h1 id="pageTitle" style="font-size:22px;font-weight:600;margin:0">语言与区域</h1>
+        </div>
+        <p id="pageSub" style="font-size:var(--text-base);color:var(--text-muted);margin:0 0 26px;line-height:1.5">选择界面语言与区域格式。切换后即时预览下方界面元素的中英文长度差异。</p>
+
+        <!-- 语言选择 -->
+        <div id="langLabel" style="font-size:var(--text-sm);font-weight:600;margin-bottom:11px">界面语言</div>
+        <div id="langCards" style="display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-bottom:28px"></div>
+
+        <!-- 区域格式 -->
+        <div id="fmtLabel" style="font-size:var(--text-sm);font-weight:600;margin-bottom:11px">区域与格式</div>
+        <div id="fmtRows" style="border:1px solid var(--hairline);border-radius:var(--radius-md);overflow:hidden;margin-bottom:28px"></div>
+
+        <!-- 布局弹性预览 -->
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+          <span id="previewLabel" style="font-size:var(--text-sm);font-weight:600">布局弹性预览</span>
+          <div style="flex:1"></div>
+          <span id="cmpHint" style="font-size:var(--text-xs);color:var(--text-faint)">对照另一语言</span>
+          <div id="cmpSeg" style="display:flex;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px;gap:2px">
+            <button data-c="zh" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-xs);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">中文</button>
+            <button data-c="en" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-xs);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">English</button>
+            <button data-c="both" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-xs);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">并排</button>
+          </div>
+        </div>
+        <div id="previewWrap" style="display:grid;gap:14px"></div>
+
+        <!-- 提示 -->
+        <div id="applyNote" style="display:flex;align-items:center;gap:10px;margin-top:24px;padding:12px 14px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:var(--radius-md)">
+          <svg style="width:17px;height:17px;color:var(--accent);flex:none"><use href="#i-check"></use></svg>
+          <span id="applyNoteText" style="font-size:var(--text-sm);color:var(--text)">语言切换即时生效,无需重启。已固定的自定义快捷键与标签名称保持不变。</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:20">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;display:block;color:var(--accent)"><use href="#i-globe"></use></svg><span id="sbLang">简体中文 · zh-CN</span></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div id="sbFmt">日期 2025/03/15 · 12 小时制</div>
+    <div style="margin-left:auto;color:var(--text-faint)">国际化 i18n · F36</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.lang = 'zh';
+    this.cmp = 'en';
+    this.dateFmt = 'ymd';
+    this.clock = '24';
+    this.T = {
+      zh: {
+        brand: ['Janus', 'Pic'], menu: ['文件', '视图', '设置', '帮助'], settings: '设置',
+        nav: ['外观', '快捷键', '文件关联', '语言与区域'],
+        pageTitle: '语言与区域', pageSub: '选择界面语言与区域格式。切换后即时预览下方界面元素的中英文长度差异。',
+        langLabel: '界面语言', fmtLabel: '区域与格式', previewLabel: '布局弹性预览', cmpHint: '对照另一语言',
+        cmp: ['中文', 'English', '并排'],
+        note: '语言切换即时生效,无需重启。已固定的自定义快捷键与标签名称保持不变。',
+        fmt: [['日期格式', '2025/03/15'], ['时间制式', '24 小时制'], ['首日', '星期一'], ['数字分组', '1,234.56']],
+        sample: { save: '另存为…', batch: '批量处理', del: '移入回收站', props: '属性与元数据', open: '打开网络图片…', cancel: '取消', apply: '应用更改', slideshow: '幻灯片放映', dupe: '重复 / 相似清理' }
+      },
+      en: {
+        brand: ['Janus', 'Pic'], menu: ['File', 'View', 'Settings', 'Help'], settings: 'Settings',
+        nav: ['Appearance', 'Shortcuts', 'File Association', 'Language & Region'],
+        pageTitle: 'Language & Region', pageSub: 'Choose the interface language and regional formats. Preview length differences between languages below.',
+        langLabel: 'Interface Language', fmtLabel: 'Region & Formats', previewLabel: 'Layout Elasticity Preview', cmpHint: 'Compare with',
+        cmp: ['中文', 'English', 'Both'],
+        note: 'Language changes apply instantly, no restart required. Pinned custom shortcuts and tag names are preserved.',
+        fmt: [['Date format', '03/15/2025'], ['Time format', '24-hour'], ['First day', 'Monday'], ['Number grouping', '1,234.56']],
+        sample: { save: 'Save As…', batch: 'Batch Processing', del: 'Move to Recycle Bin', props: 'Properties & Metadata', open: 'Open Image from URL…', cancel: 'Cancel', apply: 'Apply Changes', slideshow: 'Slideshow', dupe: 'Duplicate / Similar Cleanup' }
+      }
+    };
+    this.langs = [
+      { id: 'zh', flag: '简', name: '简体中文', sub: 'Chinese · zh-CN' },
+      { id: 'en', flag: 'EN', name: 'English', sub: 'English · en-US' },
+      { id: 'sys', flag: '⚙', name: '跟随系统', sub: 'System default' }
+    ];
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.renderAll();
+  }
+
+  $(s) { return document.querySelector(s); }
+  _set(id, t) { const e = this.$('#' + id); if (e) e.textContent = t; }
+  t(l) { return this.T[l === 'sys' ? 'zh' : l] || this.T.zh; }
+
+  renderAll() { this.renderChrome(); this.renderNav(); this.renderLangCards(); this.renderFmt(); this.renderPreview(); this._syncCmp(); this.renderStatus(); }
+
+  renderChrome() {
+    const t = this.t(this.lang);
+    const b = this.$('#brand'); if (b) b.innerHTML = t.brand[0] + '<b style="font-weight:600">' + t.brand[1] + '</b>';
+    ['mFile', 'mView', 'mSettings', 'mHelp'].forEach((id, i) => this._set(id, t.menu[i]));
+    this._set('settingsTitle', t.settings);
+    this._set('pageTitle', t.pageTitle); this._set('pageSub', t.pageSub);
+    this._set('langLabel', t.langLabel); this._set('fmtLabel', t.fmtLabel);
+    this._set('previewLabel', t.previewLabel); this._set('cmpHint', t.cmpHint);
+    this._set('applyNoteText', t.note);
+    document.querySelectorAll('#cmpSeg button').forEach((btn, i) => btn.textContent = t.cmp[i]);
+  }
+
+  renderNav() {
+    const t = this.t(this.lang);
+    const icons = ['#i-palette', '#i-keyboard', '#i-link', '#i-globe'];
+    this.$('#navList').innerHTML = t.nav.map((n, i) => {
+      const on = i === 3;
+      return '<div style="display:flex;align-items:center;gap:10px;height:38px;padding:0 10px;border-radius:var(--radius-sm);cursor:' + (on ? 'default' : 'pointer') + ';color:' + (on ? 'var(--accent)' : 'var(--text-muted)') + ';' + (on ? 'background:var(--accent-soft);font-weight:500;' : '') + '"><svg style="width:17px;height:17px;flex:none;color:' + (on ? 'var(--accent)' : 'var(--text-faint)') + '"><use href="' + icons[i] + '"></use></svg><span style="flex:1;min-width:0;font-size:var(--text-base);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + n + '</span></div>';
+    }).join('');
+  }
+
+  renderLangCards() {
+    const t = this.t(this.lang);
+    const labels = { zh: ['简体中文', 'Chinese · zh-CN'], en: ['English', 'English · en-US'], sys: [this.lang === 'en' ? 'System default' : '跟随系统', 'System'] };
+    this.$('#langCards').innerHTML = this.langs.map(l => {
+      const on = this.lang === l.id;
+      return '<button data-lang="' + l.id + '" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border-radius:var(--radius-md);cursor:pointer;text-align:left;position:relative;' + (on ? 'border:1.5px solid var(--accent);background:var(--accent-soft)' : 'border:1px solid var(--hairline-strong);background:var(--surface-raised)') + '">' +
+        '<span style="width:34px;height:34px;border-radius:var(--radius-sm);display:grid;place-items:center;font-family:var(--font-mono);font-weight:600;font-size:14px;background:' + (on ? 'var(--accent)' : 'var(--surface-sunken)') + ';color:' + (on ? 'var(--text-on-accent)' : 'var(--text-muted)') + '">' + l.flag + '</span>' +
+        '<span style="font-size:var(--text-base);font-weight:600;white-space:nowrap">' + labels[l.id][0] + '</span>' +
+        '<span style="font-size:var(--text-2xs);color:var(--text-faint);font-family:var(--font-mono)">' + labels[l.id][1] + '</span>' +
+        (on ? '<span style="position:absolute;top:10px;right:10px;width:20px;height:20px;border-radius:50%;background:var(--accent);color:var(--text-on-accent);display:grid;place-items:center"><svg style="width:12px;height:12px;stroke-width:3"><use href="#i-check"></use></svg></span>' : '') +
+        '</button>';
+    }).join('');
+    this.$('#langCards').querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => { this.lang = b.getAttribute('data-lang'); this.cmp = this.lang === 'en' ? 'zh' : 'en'; this.renderAll(); }));
+  }
+
+  renderFmt() {
+    const t = this.t(this.lang);
+    this.$('#fmtRows').innerHTML = t.fmt.map((r, i) =>
+      '<div style="display:flex;align-items:center;gap:12px;padding:12px 15px;background:var(--surface-raised);' + (i < t.fmt.length - 1 ? 'border-bottom:1px solid var(--hairline);' : '') + '"><span style="flex:1;font-size:var(--text-base);white-space:nowrap">' + r[0] + '</span><span style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--text-muted);white-space:nowrap">' + r[1] + '</span><svg style="width:15px;height:15px;color:var(--text-faint);flex:none"><use href="#i-settings"></use></svg></div>'
+    ).join('');
+  }
+
+  _sampleUI(langKey, tall) {
+    const s = this.T[langKey].sample;
+    const flag = langKey === 'zh' ? '简' : 'EN';
+    const title = langKey === 'zh' ? '简体中文' : 'English';
+    // mock toolbar + a dialog footer to expose length differences
+    const btn = (txt, primary) => '<span style="display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:var(--radius-sm);font-size:var(--text-sm);white-space:nowrap;' + (primary ? 'background:var(--accent);color:var(--text-on-accent);font-weight:500' : 'background:var(--surface-raised);border:1px solid var(--hairline-strong);color:var(--text)') + '">' + txt + '</span>';
+    const chip = (txt) => '<span style="display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:var(--radius-sm);font-size:var(--text-sm);background:var(--surface-sunken);border:1px solid var(--hairline);color:var(--text-muted);white-space:nowrap"><svg style="width:13px;height:13px;color:var(--text-faint)"><use href="#i-settings"></use></svg>' + txt + '</span>';
+    return '<div style="border:1px solid var(--hairline);border-radius:var(--radius-md);overflow:hidden;background:var(--surface)">' +
+      '<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--surface-sunken);border-bottom:1px solid var(--hairline)"><span style="width:20px;height:20px;border-radius:var(--radius-xs);display:grid;place-items:center;font-family:var(--font-mono);font-size:10px;font-weight:600;background:var(--accent);color:var(--text-on-accent)">' + flag + '</span><span style="font-size:var(--text-xs);color:var(--text-muted);font-weight:500">' + title + '</span></div>' +
+      '<div style="padding:14px;display:flex;flex-direction:column;gap:12px">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">' + chip(s.batch) + chip(s.slideshow) + chip(s.dupe) + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">' + chip(s.props) + chip(s.open) + '</div>' +
+      '<div style="height:1px;background:var(--hairline)"></div>' +
+      '<div style="display:flex;align-items:center;gap:9px"><span style="flex:1;font-size:var(--text-sm);color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + s.del + '</span>' + btn(s.cancel) + btn(s.save, true) + '</div>' +
+      '</div></div>';
+  }
+
+  renderPreview() {
+    const wrap = this.$('#previewWrap');
+    let show = [];
+    if (this.cmp === 'zh') show = ['zh'];
+    else if (this.cmp === 'en') show = ['en'];
+    else show = ['zh', 'en'];
+    wrap.style.gridTemplateColumns = show.length === 2 ? '1fr 1fr' : '1fr';
+    wrap.innerHTML = show.map(l => this._sampleUI(l)).join('');
+  }
+
+  _syncCmp() { document.querySelectorAll('#cmpSeg button').forEach(b => { const on = b.getAttribute('data-c') === this.cmp; b.style.background = on ? 'var(--surface-raised)' : 'transparent'; b.style.color = on ? 'var(--accent)' : 'var(--text-muted)'; b.style.boxShadow = on ? 'var(--shadow-1)' : 'none'; b.style.fontWeight = on ? '500' : '400'; }); }
+
+  renderStatus() {
+    const zh = this.lang !== 'en';
+    this._set('sbLang', this.lang === 'en' ? 'English · en-US' : this.lang === 'sys' ? (zh ? '跟随系统 · zh-CN' : 'System · zh-CN') : '简体中文 · zh-CN');
+    this._set('sbFmt', zh ? '日期 2025/03/15 · 24 小时制' : 'Date 03/15/2025 · 24-hour');
+  }
+
+  _wire() {
+    document.querySelectorAll('#cmpSeg button').forEach(b => b.addEventListener('click', () => { this.cmp = b.getAttribute('data-c'); this.renderPreview(); this._syncCmp(); }));
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

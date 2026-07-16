@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface); }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5.2 18.5 12 8 18.8z"></path></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="M16 10l5-2.5v9L16 14z"></path></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><circle cx="8.6" cy="9.4" r="1.6"></circle><path d="M4 16.5l4.5-4 3 2.4 3-2.6 5 4.4"></path></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1"></rect><rect x="13" y="4" width="7" height="7" rx="1"></rect><rect x="4" y="13" width="7" height="7" rx="1"></rect><rect x="13" y="13" width="7" height="7" rx="1"></rect></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="14" width="5" height="5" rx="1"></rect><path d="M11.5 16.5h9M4 9.5h16M6 6h12"></path></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M20 20l-5.2-5.2"></path></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3l4.5 4v-13L7 9.5z"></path><path d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11"></path></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3l4.5 4v-13L7 9.5z"></path><path d="M15 9.5l5 5M20 9.5l-5 5"></path></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 7.5V12l3 2"></path></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:20;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">整理</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 工具栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:19">
+    <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;font-size:var(--text-base);color:var(--text-muted);white-space:nowrap;overflow:hidden">
+      <svg style="width:15px;height:15px;color:var(--text-faint);flex:none"><use href="#i-folder"></use></svg><span>图库</span>
+      <svg style="width:14px;height:14px;color:var(--text-faint);flex:none"><use href="#i-chevron-right"></use></svg>
+      <span style="color:var(--text);font-weight:500">2025 假期</span>
+    </div>
+    <label style="display:flex;align-items:center;gap:7px;height:32px;padding:0 10px;width:200px;flex:none;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);color:var(--text-muted)">
+      <svg style="width:15px;height:15px;color:var(--text-faint)"><use href="#i-search"></use></svg>
+      <input placeholder="搜索…" spellcheck="false" style="border:0;outline:0;background:transparent;flex:1;min-width:0;color:var(--text);font-size:var(--text-base)">
+    </label>
+    <div id="filterSeg" style="display:flex;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px;gap:2px;flex:none">
+      <button data-f="all" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-sm);padding:5px 11px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">全部</button>
+      <button data-f="image" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-sm);padding:5px 11px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">图片</button>
+      <button data-f="video" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-sm);padding:5px 11px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">视频</button>
+    </div>
+    <div id="viewSeg" style="display:flex;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px;gap:2px;flex:none">
+      <button data-v="grid" style="width:30px;height:26px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-xs);color:var(--text-muted);cursor:pointer"><svg style="width:16px;height:16px"><use href="#i-grid"></use></svg></button>
+      <button data-v="list" style="width:30px;height:26px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-xs);color:var(--text-muted);cursor:pointer"><svg style="width:16px;height:16px"><use href="#i-list"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 主体 -->
+  <div style="flex:1;min-height:0;display:flex">
+    <div id="gridWrap" style="flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;background:var(--surface)"></div>
+
+    <!-- 右:信息面板 -->
+    <aside id="info" style="width:300px;flex:none;border-left:1px solid var(--hairline);background:var(--surface);display:flex;flex-direction:column;overflow-y:auto"></aside>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:20">
+    <div id="sbCount" style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;color:var(--text-faint)"><use href="#i-image"></use></svg>18 项 · 5 段视频</div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div id="sbSel">已选 sunset_timelapse.mp4</div>
+    <div style="margin-left:auto;color:var(--text-faint)">视频首帧缩略图 · F27</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.view = 'grid';
+    this.filter = 'all';
+    this.sel = 1;
+    // items: mix of image + video; videos have dur (sec) + frames array (seeds) for hover scrub
+    const V = (name, seed, dur, w, h, res) => ({ type: 'video', name, seed, dur, w, h, res, frames: [seed, seed + 5, seed + 11, seed + 17, seed + 23] });
+    const I = (name, seed) => ({ type: 'image', name, seed });
+    this.items = [
+      V('sunset_timelapse.mp4', 3, 74, 3840, 2160, '4K'),
+      I('beach_morning_01.jpg', 6),
+      V('surf_reel.mov', 9, 32, 1920, 1080, '1080p'),
+      I('cliff_pano.jpg', 12),
+      I('market_street.jpg', 15),
+      V('drone_bay.mp4', 18, 128, 3840, 2160, '4K'),
+      I('cafe_window.jpg', 21),
+      V('night_walk.webm', 24, 47, 2560, 1440, '1440p'),
+      I('harbour_dusk.jpg', 2),
+      I('temple_gate.jpg', 5),
+      V('festival_clip.mp4', 8, 15, 1920, 1080, '1080p'),
+      I('rooftop_view.jpg', 11),
+      I('lantern_row.jpg', 14),
+      I('train_window.jpg', 17),
+      I('garden_koi.jpg', 20),
+      I('bridge_night.jpg', 23),
+      I('alley_neon.jpg', 1),
+      I('shrine_steps.jpg', 4)
+    ];
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.render();
+  }
+  componentWillUnmount() { if (this._hoverT) clearInterval(this._hoverT); }
+
+  $(s) { return document.querySelector(s); }
+  _set(id, t) { const e = this.$('#' + id); if (e) e.textContent = t; }
+
+  fmtDur(s) { const m = Math.floor(s / 60), ss = s % 60; return m + ':' + String(ss).padStart(2, '0'); }
+
+  _art(seed, dark) {
+    const hues = [215, 285, 70, 350, 150, 195, 40, 320, 255, 175];
+    const h1 = hues[seed % hues.length], h2 = hues[(seed + 3) % hues.length];
+    const base = dark ? '0.42' : '0.74';
+    return 'background-color:oklch(0.6 0.05 220);background-image:repeating-linear-gradient(135deg, oklch(0.30 0.03 250 / 0.12) 0 2px, transparent 2px 9px), linear-gradient(' + (110 + seed * 19 % 90) + 'deg, oklch(' + base + ' 0.12 ' + h1 + '), oklch(' + (dark ? '0.34' : '0.6') + ' 0.13 ' + h2 + '))';
+  }
+
+  visible() { return this.items.filter(it => this.filter === 'all' || it.type === this.filter); }
+
+  render() {
+    this.renderGrid(); this.renderInfo(); this.renderStatus(); this._syncSegs();
+  }
+
+  renderGrid() {
+    const box = this.$('#gridWrap');
+    const list = this.visible();
+    const grid = this.view === 'grid';
+    let h = '<div style="position:sticky;top:0;z-index:3;background:var(--surface);padding:14px 22px 8px;font-size:var(--text-2xs);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);font-weight:600;display:flex;align-items:center;gap:9px">2025 假期<span style="color:var(--text-faint);font-family:var(--font-mono);letter-spacing:0;text-transform:none;white-space:nowrap">' + list.length + ' 项</span><span style="flex:1;height:1px;background:var(--hairline)"></span></div>';
+    if (grid) {
+      h += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:16px;padding:4px 22px 22px">' + list.map(it => this._cell(it)).join('') + '</div>';
+    } else {
+      h += list.map(it => this._row(it)).join('');
+    }
+    box.innerHTML = h;
+    box.querySelectorAll('[data-cell]').forEach(el => {
+      const idx = parseInt(el.getAttribute('data-cell'), 10);
+      el.addEventListener('click', () => { this.sel = idx; this.render(); });
+      const it = this.items[idx];
+      if (it.type === 'video') this._bindHover(el, it);
+    });
+  }
+
+  _cell(it) {
+    const idx = this.items.indexOf(it);
+    const sel = this.sel === idx;
+    const isV = it.type === 'video';
+    const ring = sel ? '2.5px solid var(--accent);outline-offset:-2px' : '1px solid var(--hairline);outline-offset:-1px';
+    let overlay = '';
+    if (isV) {
+      overlay =
+        '<div data-scrim style="position:absolute;inset:0;background:linear-gradient(0deg, oklch(0.08 0.01 250 / 0.5) 0%, transparent 42%)"></div>' +
+        '<div data-play style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:oklch(0.1 0.01 250 / 0.5);color:#fff;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);border:1.5px solid oklch(1 0 0 / 0.6);transition:transform .12s ease"><svg style="width:17px;height:17px;margin-left:1px"><use href="#i-play"></use></svg></div>' +
+        '<span style="position:absolute;left:8px;top:8px;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;padding:2px 6px;border-radius:var(--radius-xs);background:oklch(0.1 0.01 250 / 0.6);color:#fff;backdrop-filter:blur(2px)"><svg style="width:11px;height:11px"><use href="#i-video"></use></svg>' + it.res + '</span>' +
+        '<span data-dur style="position:absolute;right:8px;bottom:8px;font-family:var(--font-mono);font-size:10px;font-weight:500;padding:1px 6px;border-radius:var(--radius-xs);background:oklch(0.1 0.01 250 / 0.72);color:#fff">' + this.fmtDur(it.dur) + '</span>' +
+        '<div data-scrubtrack style="position:absolute;left:0;right:0;bottom:0;height:3px;background:oklch(1 0 0 / 0.2);opacity:0;transition:opacity .12s"><div data-scrubfill style="height:100%;width:0%;background:var(--janus-cyan)"></div></div>';
+    }
+    return '<div data-cell="' + idx + '" style="cursor:pointer;position:relative">' +
+      '<div data-thumb style="position:relative;width:100%;aspect-ratio:1;border-radius:var(--radius-sm);overflow:hidden;' + this._art(it.seed) + ';outline:' + ring + '">' + overlay + '</div>' +
+      '<div style="display:flex;align-items:center;gap:5px;margin-top:7px"><svg style="width:13px;height:13px;flex:none;color:' + (isV ? 'var(--accent)' : 'var(--text-faint)') + '"><use href="' + (isV ? '#i-video' : '#i-image') + '"></use></svg><span style="flex:1;min-width:0;font-size:var(--text-sm);color:' + (sel ? 'var(--accent)' : 'var(--text)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--font-mono)">' + it.name + '</span></div></div>';
+  }
+
+  _row(it) {
+    const idx = this.items.indexOf(it);
+    const sel = this.sel === idx;
+    const isV = it.type === 'video';
+    return '<div data-cell="' + idx + '" style="display:flex;align-items:center;gap:13px;padding:8px 22px;border-bottom:1px solid var(--hairline);cursor:pointer;background:' + (sel ? 'var(--accent-soft)' : 'transparent') + '">' +
+      '<span style="position:relative;width:48px;height:32px;flex:none;border-radius:var(--radius-xs);overflow:hidden;' + this._art(it.seed) + ';outline:1px solid var(--hairline);outline-offset:-1px">' + (isV ? '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:oklch(0.1 0.01 250 / 0.55);color:#fff"><svg style="width:10px;height:10px;margin-left:1px"><use href="#i-play"></use></svg></span>' : '') + '</span>' +
+      '<span style="flex:1;min-width:0;display:flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:var(--text-base);color:' + (sel ? 'var(--accent)' : 'var(--text)') + '"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + it.name + '</span></span>' +
+      '<span style="width:64px;flex:none;font-size:var(--text-sm);color:var(--text-muted)">' + (isV ? it.res : 'JPG') + '</span>' +
+      '<span style="width:70px;flex:none;text-align:right;font-family:var(--font-mono);font-size:var(--text-xs);color:' + (isV ? 'var(--accent)' : 'var(--text-faint)') + '">' + (isV ? this.fmtDur(it.dur) : '—') + '</span></div>';
+  }
+
+  _bindHover(cell, it) {
+    const thumb = cell.querySelector('[data-thumb]');
+    const play = cell.querySelector('[data-play]');
+    const track = cell.querySelector('[data-scrubtrack]');
+    const fill = cell.querySelector('[data-scrubfill]');
+    const dur = cell.querySelector('[data-dur]');
+    let i = 0;
+    cell.addEventListener('mouseenter', () => {
+      if (track) track.style.opacity = '1';
+      if (play) play.style.transform = 'translate(-50%,-50%) scale(0.82)';
+      if (this._hoverT) clearInterval(this._hoverT);
+      this._hoverT = setInterval(() => {
+        i = (i + 1) % it.frames.length;
+        thumb.style.backgroundImage = this._art(it.frames[i]).split('background-image:')[1];
+        const pct = (i / (it.frames.length - 1)) * 100;
+        if (fill) fill.style.width = pct + '%';
+        if (dur) dur.textContent = this.fmtDur(Math.round(it.dur * i / (it.frames.length - 1)));
+      }, 520);
+    });
+    cell.addEventListener('mouseleave', () => {
+      if (this._hoverT) clearInterval(this._hoverT);
+      this._hoverT = null; i = 0;
+      thumb.style.backgroundImage = this._art(it.seed).split('background-image:')[1];
+      if (track) track.style.opacity = '0';
+      if (fill) fill.style.width = '0%';
+      if (play) play.style.transform = 'translate(-50%,-50%) scale(1)';
+      if (dur) dur.textContent = this.fmtDur(it.dur);
+    });
+  }
+
+  renderInfo() {
+    const it = this.items[this.sel];
+    const isV = it.type === 'video';
+    const irow = (k, v, mono) => '<div style="display:flex;padding:5px 0;gap:12px;border-bottom:1px solid var(--hairline)"><span style="width:72px;flex:none;color:var(--text-muted);font-size:var(--text-sm)">' + k + '</span><span style="flex:1;color:var(--text);font-size:' + (mono ? 'var(--text-xs)' : 'var(--text-sm)') + ';' + (mono ? 'font-family:var(--font-mono);' : '') + 'word-break:break-word">' + v + '</span></div>';
+    let preview = '<div style="position:relative;margin:16px 16px 0;aspect-ratio:16/10;border-radius:var(--radius-sm);' + this._art(it.seed) + ';outline:1px solid var(--hairline);outline-offset:-1px;box-shadow:var(--shadow-1);overflow:hidden">';
+    if (isV) preview += '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:oklch(0.1 0.01 250 / 0.5);color:#fff;border:1.5px solid oklch(1 0 0 / 0.6);backdrop-filter:blur(3px)"><svg style="width:20px;height:20px;margin-left:2px"><use href="#i-play"></use></svg></div><span style="position:absolute;right:8px;bottom:8px;font-family:var(--font-mono);font-size:11px;padding:2px 7px;border-radius:var(--radius-xs);background:oklch(0.1 0.01 250 / 0.72);color:#fff">' + this.fmtDur(it.dur) + '</span>';
+    preview += '</div>';
+    let rows = '';
+    if (isV) {
+      rows = irow('类型', 'MP4 · H.264 视频') + irow('时长', this.fmtDur(it.dur) + '  (' + it.dur + ' 秒)') + irow('分辨率', it.w + ' × ' + it.h + ' · ' + it.res) + irow('帧率', '29.97 fps') + irow('码率', '18.4 Mbps') + irow('音轨', 'AAC · 立体声') + irow('大小', (it.dur * 2.3).toFixed(1) + ' MB') + irow('缩略图', '首帧 @ 00:00', false);
+    } else {
+      rows = irow('类型', 'JPEG 图像') + irow('尺寸', '4000 × 2667') + irow('大小', '3.6 MB') + irow('相机', 'NIKON Z 7II') + irow('拍摄', '2025-07-12 07:41');
+    }
+    this.$('#info').innerHTML = preview +
+      '<div style="padding:13px 16px 0;font-size:var(--text-md);font-weight:500;font-family:var(--font-mono);display:flex;align-items:center;gap:8px;word-break:break-all"><svg style="width:16px;height:16px;flex:none;color:' + (isV ? 'var(--accent)' : 'var(--text-faint)') + '"><use href="' + (isV ? '#i-video' : '#i-image') + '"></use></svg>' + it.name + '</div>' +
+      (isV ? '<div style="margin:10px 16px 0;display:flex;align-items:center;gap:8px;padding:9px 11px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:var(--radius-sm);font-size:var(--text-xs);color:var(--text-muted)"><svg style="width:14px;height:14px;color:var(--accent);flex:none"><use href="#i-clock"></use></svg><span style="flex:1">悬停网格缩略图可预览多帧</span></div>' : '') +
+      '<div style="padding:14px 16px 20px">' + rows + '</div>';
+  }
+
+  renderStatus() {
+    const vids = this.items.filter(i => i.type === 'video').length;
+    const list = this.visible();
+    this._set('sbCount', ''); const sc = this.$('#sbCount');
+    if (sc) sc.innerHTML = '<svg style="width:14px;height:14px;color:var(--text-faint)"><use href="#i-image"></use></svg>' + list.length + ' 项' + (this.filter !== 'video' ? ' · ' + vids + ' 段视频' : '');
+    this._set('sbSel', '已选 ' + this.items[this.sel].name);
+  }
+
+  _syncSegs() {
+    document.querySelectorAll('#filterSeg button').forEach(b => { const on = b.getAttribute('data-f') === this.filter; b.style.background = on ? 'var(--surface-raised)' : 'transparent'; b.style.color = on ? 'var(--accent)' : 'var(--text-muted)'; b.style.boxShadow = on ? 'var(--shadow-1)' : 'none'; b.style.fontWeight = on ? '500' : '400'; });
+    document.querySelectorAll('#viewSeg button').forEach(b => { const on = b.getAttribute('data-v') === this.view; b.style.background = on ? 'var(--surface-raised)' : 'transparent'; b.style.color = on ? 'var(--accent)' : 'var(--text-muted)'; b.style.boxShadow = on ? 'var(--shadow-1)' : 'none'; });
+  }
+
+  _wire() {
+    document.querySelectorAll('#filterSeg button').forEach(b => b.addEventListener('click', () => { this.filter = b.getAttribute('data-f'); const cur = this.items[this.sel]; if (this.filter !== 'all' && cur.type !== this.filter) { const first = this.items.find(i => i.type === this.filter); if (first) this.sel = this.items.indexOf(first); } this.render(); }));
+    document.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('click', () => { this.view = b.getAttribute('data-v'); this.render(); }));
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

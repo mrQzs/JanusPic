@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JanusPic · 双页模式</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: var(--font-ui); background: #05070a; color: oklch(0.96 0.004 250);
+  overflow: hidden; -webkit-font-smoothing: antialiased; }
+.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+.i-sm { width: 16px; height: 16px; }
+button { font-family: inherit; color: inherit; cursor: pointer; }
+
+/* ---------- 阅读器外壳（恒暗沉浸） ---------- */
+.reader { position: fixed; inset: 0; overflow: hidden;
+  background: radial-gradient(132% 130% at 50% 40%, #11161d 0%, #05070a 76%); }
+.reader.idle { cursor: none; }
+
+/* ---------- 双页舞台 ---------- */
+.r-stage { position: absolute; inset: 0; display: grid; place-items: center; padding: 64px 28px 56px; }
+.spread { display: flex; align-items: stretch; height: min(84vh, 760px);
+  filter: drop-shadow(0 24px 60px oklch(0.02 0 0 / 0.6)); transition: transform .42s cubic-bezier(.4,0,.2,1); }
+.spread[data-dir="rtl"] { flex-direction: row-reverse; }
+.spread.turning { transform: scale(0.985); opacity: 0.92; }
+
+/* 书页：标准漫画比例，适应高度 */
+.page { position: relative; height: 100%; aspect-ratio: 0.69; background: oklch(0.95 0.008 92);
+  overflow: hidden; }
+.page.left  { border-radius: 3px 0 0 3px; box-shadow: inset -22px 0 38px -26px oklch(0.2 0.02 60 / 0.9); }
+.page.right { border-radius: 0 3px 3px 0; box-shadow: inset 22px 0 38px -26px oklch(0.2 0.02 60 / 0.9); }
+.page.solo  { border-radius: 3px; }
+.spread.single .page { border-radius: 3px; }
+
+/* 书脊缝 */
+.gutter { width: 2px; align-self: stretch; flex: none;
+  background: linear-gradient(90deg, oklch(0.2 0.02 60 / 0.55), oklch(0.4 0.02 60 / 0.1), oklch(0.2 0.02 60 / 0.55)); }
+.spread.single .gutter { display: none; }
+
+/* 漫画分镜占位 */
+.canvas { position: absolute; inset: 5.2% 5.6%; display: grid; gap: 3.4%; }
+.lay-a { grid-template: 1.15fr 1fr / 1fr 1fr; }
+.lay-a .p1 { grid-column: 1 / 3; }
+.lay-b { grid-template: 1fr 1.3fr 1fr / 1fr 1fr; }
+.lay-b .p3 { grid-column: 1 / 3; }
+.lay-c { grid-template: 1fr 1fr / 1fr 1.2fr; }
+.lay-c .p1 { grid-row: 1 / 3; }
+.panel { position: relative; border: 1.5px solid oklch(0.28 0.02 70); overflow: hidden;
+  background: oklch(0.9 0.012 90); }
+.panel::before { content: ""; position: absolute; inset: 0;
+  background: var(--art, linear-gradient(135deg, oklch(0.82 0.03 220) 0%, oklch(0.7 0.05 250) 100%)); opacity: 0.5; }
+.panel::after { content: ""; position: absolute; inset: 0;
+  background-image: radial-gradient(oklch(0.3 0.02 70 / 0.34) 1px, transparent 1.4px);
+  background-size: 7px 7px; mix-blend-mode: multiply; opacity: 0.5; }
+.folio { position: absolute; bottom: 12px; font-family: var(--font-mono); font-size: 12px;
+  color: oklch(0.45 0.02 70); letter-spacing: .04em; }
+.page.left .folio  { left: 16px; }
+.page.right .folio { right: 16px; }
+.page.solo .folio  { left: 50%; transform: translateX(-50%); }
+
+/* 封面页 */
+.page.cover { background: linear-gradient(150deg, oklch(0.32 0.09 250) 0%, oklch(0.26 0.13 320) 100%); }
+.page.cover .canvas { display: block; }
+.cover-wrap { position: absolute; inset: 0; display: flex; flex-direction: column;
+  justify-content: flex-end; padding: 11% 9%; gap: 10px; }
+.cover-kicker { font-size: var(--text-xs); letter-spacing: .26em; text-transform: uppercase;
+  color: oklch(0.9 0.04 220); font-weight: var(--weight-semibold); }
+.cover-title { font-size: clamp(26px, 4.2vh, 44px); font-weight: var(--weight-bold);
+  line-height: 1.08; color: #fff; letter-spacing: -0.01em; }
+.cover-vol { font-size: var(--text-md); color: oklch(0.86 0.03 250); font-family: var(--font-mono); }
+.cover-band { position: absolute; left: 0; top: 14%; width: 64%; height: 3px;
+  background: linear-gradient(90deg, var(--janus-cyan), var(--janus-magenta)); }
+
+/* ---------- 顶栏（标题 + 页码） ---------- */
+.scrim-top { position: absolute; left: 0; right: 0; top: 0; height: 128px; pointer-events: none;
+  background: linear-gradient(180deg, oklch(0.03 0.01 250 / 0.6), transparent); transition: opacity .4s; }
+.r-top { position: absolute; left: 30px; right: 30px; top: 22px; z-index: 6;
+  display: flex; align-items: baseline; justify-content: space-between; transition: opacity .4s, transform .4s; }
+.r-title { font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: -0.01em;
+  text-shadow: 0 2px 14px oklch(0.02 0 0 / 0.6); }
+.r-title b { color: var(--janus-cyan); font-weight: var(--weight-semibold); }
+.r-counter { font-family: var(--font-mono); font-size: var(--text-md); color: oklch(0.92 0.01 250);
+  letter-spacing: .05em; text-shadow: 0 1px 10px oklch(0.02 0 0 / 0.7); }
+.r-counter span { color: oklch(0.62 0.01 250); }
+
+/* ---------- 翻页热区 ---------- */
+.nav-zone { position: absolute; top: 64px; bottom: 64px; width: 22%; border: 0; background: transparent;
+  display: grid; place-items: center; z-index: 5; color: #fff; opacity: 0; transition: opacity .25s; }
+.nav-zone.prev { left: 0; justify-items: start; padding-left: 18px; }
+.nav-zone.next { right: 0; justify-items: end; padding-right: 18px; }
+.nav-zone:hover { opacity: 1; background: linear-gradient(var(--navdir, 90deg), oklch(0.6 0.11 220 / 0.16), transparent); }
+.nav-zone.prev { --navdir: 270deg; }
+.nav-zone .chev { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%;
+  background: oklch(0.12 0.008 250 / 0.6); backdrop-filter: blur(8px); }
+.reader.idle .nav-zone { opacity: 0 !important; }
+
+/* ---------- 底部进度条 ---------- */
+.scrim-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+  background: linear-gradient(0deg, oklch(0.03 0.01 250 / 0.55), transparent); transition: opacity .4s; }
+.r-bottom { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 7;
+  width: min(760px, calc(100vw - 80px)); display: flex; align-items: center; gap: 14px; transition: opacity .4s, transform .4s; }
+.r-scrub { position: relative; flex: 1; height: 5px; border-radius: var(--radius-pill);
+  background: oklch(1 0 0 / 0.15); overflow: hidden; cursor: pointer; }
+.r-scrub:hover { height: 7px; }
+.r-scrub .fill { position: absolute; top: 0; bottom: 0; width: 0%; background: var(--janus-cyan);
+  border-radius: var(--radius-pill); transition: width .42s cubic-bezier(.4,0,.2,1); }
+.spread[data-dir="ltr"] ~ .r-bottom .fill, .r-bottom[data-dir="ltr"] .fill { left: 0; right: auto; }
+.r-bottom[data-dir="rtl"] .fill { right: 0; left: auto; }
+.r-pageno { font-family: var(--font-mono); font-size: var(--text-sm); color: oklch(0.8 0.01 250);
+  font-variant-numeric: tabular-nums; min-width: 64px; text-align: center; }
+
+/* idle 时隐藏全部 chrome */
+.reader.idle .r-top, .reader.idle .r-counter, .reader.idle .scrim-top,
+.reader.idle .r-bottom, .reader.idle .scrim-bot, .reader.idle .r-hint { opacity: 0; }
+.reader.idle .r-top { transform: translateY(-6px); }
+.reader.idle .r-bottom { transform: translateX(-50%) translateY(14px); }
+
+/* ---------- 键位提示 ---------- */
+.r-hint { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 6;
+  font-size: var(--text-xs); color: oklch(0.6 0.01 250); letter-spacing: .04em; white-space: nowrap;
+  transition: opacity .4s; pointer-events: none; }
+.r-hint b { color: oklch(0.82 0.01 250); font-weight: var(--weight-medium); font-family: var(--font-mono); }
+
+/* ---------- 演示控制面板 ---------- */
+.demo { position: fixed; right: 16px; top: 50%; transform: translateY(-50%); z-index: 60;
+  width: 232px; padding: 14px; border-radius: var(--radius-lg);
+  background: oklch(0.14 0.008 250 / 0.82); border: 1px solid oklch(1 0 0 / 0.12);
+  box-shadow: 0 16px 40px oklch(0.02 0 0 / 0.55); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  transition: opacity .35s; }
+.reader.idle ~ .demo { opacity: 0; pointer-events: none; }
+.demo .d-head { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm);
+  font-weight: var(--weight-semibold); color: oklch(0.92 0.01 250); margin-bottom: 12px; }
+.demo .pip { width: 14px; height: 14px; border-radius: 50%; flex: none;
+  background: linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%); }
+.d-lbl { font-size: var(--text-2xs); letter-spacing: .12em; text-transform: uppercase;
+  color: oklch(0.64 0.01 250); font-weight: var(--weight-semibold); margin: 13px 0 7px; }
+.d-seg { display: flex; background: oklch(1 0 0 / 0.07); border: 1px solid oklch(1 0 0 / 0.1);
+  border-radius: var(--radius-sm); padding: 3px; gap: 2px; }
+.d-seg button { flex: 1; border: 0; background: transparent; padding: 7px 8px; border-radius: var(--radius-xs);
+  font-size: var(--text-sm); color: oklch(0.78 0.01 250); white-space: nowrap; }
+.d-seg button.on { background: oklch(0.66 0.115 220 / 0.26); color: var(--janus-cyan); font-weight: var(--weight-medium); }
+.d-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.d-row .rl { flex: 1; font-size: var(--text-base); color: oklch(0.9 0.01 250); }
+.tsw { width: 40px; height: 23px; border-radius: var(--radius-pill); background: oklch(1 0 0 / 0.14);
+  position: relative; flex: none; border: 0; }
+.tsw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px;
+  border-radius: 50%; background: #fff; transition: transform .15s; }
+.tsw.on { background: var(--janus-cyan); }
+.tsw.on::after { transform: translateX(17px); }
+.d-jump { display: flex; align-items: center; gap: 10px; }
+.d-jump input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 4px;
+  border-radius: var(--radius-pill); background: oklch(1 0 0 / 0.16); }
+.d-jump input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px;
+  border-radius: 50%; background: var(--janus-cyan); border: 2px solid oklch(0.14 0.008 250); }
+.d-jump .jv { font-family: var(--font-mono); font-size: var(--text-sm); color: #fff; min-width: 30px; text-align: right; }
+.d-hint { font-size: var(--text-2xs); color: oklch(0.58 0.01 250); line-height: 1.5; margin-top: 12px; }
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"></path></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"></path></symbol>
+  <symbol id="i-first" viewBox="0 0 24 24"><path d="M17 6l-6 6 6 6M7 6v12"></path></symbol>
+  <symbol id="i-fullscreen-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path></symbol>
+  <symbol id="i-flip-h" viewBox="0 0 24 24"><path d="M12 3v18M8 7L4 12l4 5zM16 7l4 5-4 5z"></path></symbol>
+</svg>
+
+<div class="reader" id="reader">
+  <div class="scrim-top"></div>
+  <div class="scrim-bot"></div>
+
+  <div class="r-top">
+    <div class="r-title">蔚蓝列车 · <b>第 3 卷</b></div>
+    <div class="r-counter" id="counter">封面 <span>/ 120 页</span></div>
+  </div>
+
+  <div class="r-stage">
+    <div class="spread single" id="spread" data-dir="ltr"></div>
+  </div>
+
+  <button class="nav-zone prev" id="navPrev" title="上一跨页"><span class="chev"><svg class="i"><use href="#i-chevron-left"></use></svg></span></button>
+  <button class="nav-zone next" id="navNext" title="下一跨页"><span class="chev"><svg class="i"><use href="#i-chevron-right"></use></svg></span></button>
+
+  <div class="r-hint" id="hint"><b>空格</b> / 方向键 翻页 · <b>C</b> 切封面偏移 · <b>D</b> 切方向 · <b>Esc</b> 退出</div>
+
+  <div class="r-bottom" id="bottom" data-dir="ltr">
+    <span class="r-pageno" id="pageno">0 / 120</span>
+    <div class="r-scrub" id="scrub"><div class="fill" id="scrubFill"></div></div>
+  </div>
+</div>
+
+<div class="demo" id="demo">
+  <div class="d-head"><span class="pip"></span>双页模式 · 演示</div>
+  <div class="d-lbl">阅读方向</div>
+  <div class="d-seg" id="segDir">
+    <button data-dir="ltr" class="on">左起 →</button>
+    <button data-dir="rtl">← 右起</button>
+  </div>
+  <div class="d-lbl">配对</div>
+  <div class="d-row"><span class="rl">封面单独成页</span><button class="tsw on" id="swCover"></button></div>
+  <div class="d-lbl">跳页</div>
+  <div class="d-jump"><input type="range" id="jump" min="0" max="119" value="0"><span class="jv" id="jumpVal">0</span></div>
+  <div class="d-hint">本面板仅用于演示交互;实际产品由快捷键 / 菜单触发。占位页为漫画分镜示意。</div>
+</div>
+
+<script>
+(function () {
+  var TOTAL = 120;
+  var dir = 'ltr';
+  var coverAlone = true;
+  var spreadIdx = 0;
+  var spreads = [];
+  var layouts = ['lay-a', 'lay-b', 'lay-c'];
+
+  function buildSpreads() {
+    spreads = [];
+    if (coverAlone) {
+      spreads.push([0]);
+      for (var i = 1; i < TOTAL; i += 2) {
+        spreads.push(i + 1 < TOTAL ? [i, i + 1] : [i]);
+      }
+    } else {
+      for (var j = 0; j < TOTAL; j += 2) {
+        spreads.push(j + 1 < TOTAL ? [j, j + 1] : [j]);
+      }
+    }
+  }
+
+  function panelArt(seed) {
+    var hues = [220, 250, 320, 190, 28];
+    var h = hues[seed % hues.length];
+    var h2 = hues[(seed + 2) % hues.length];
+    return 'linear-gradient(' + (120 + seed * 24 % 90) + 'deg, oklch(0.8 0.05 ' + h + ') 0%, oklch(0.66 0.07 ' + h2 + ') 100%)';
+  }
+
+  function pageEl(pageNum, side) {
+    var el = document.createElement('div');
+    el.className = 'page ' + side;
+    if (pageNum === 0) {
+      el.className += ' cover';
+      el.innerHTML = '<div class="cover-band"></div><div class="cover-wrap">' +
+        '<div class="cover-kicker">JanusPic Reader</div>' +
+        '<div class="cover-title">蔚蓝列车</div>' +
+        '<div class="cover-vol">第 3 卷 · 全 120 页</div></div>';
+      return el;
+    }
+    var lay = layouts[pageNum % layouts.length];
+    var counts = { 'lay-a': 3, 'lay-b': 3, 'lay-c': 3 };
+    var n = counts[lay];
+    var inner = '<div class="canvas ' + lay + '">';
+    for (var k = 1; k <= n; k++) {
+      inner += '<div class="panel p' + k + '" style="--art:' + panelArt(pageNum + k) + '"></div>';
+    }
+    inner += '</div><div class="folio">' + pageNum + '</div>';
+    el.innerHTML = inner;
+    return el;
+  }
+
+  function render() {
+    var sp = document.getElementById('spread');
+    var pages = spreads[spreadIdx];
+    sp.innerHTML = '';
+    sp.setAttribute('data-dir', dir);
+    if (pages.length === 1) {
+      sp.classList.add('single');
+      sp.appendChild(pageEl(pages[0], 'solo'));
+    } else {
+      sp.classList.remove('single');
+      sp.appendChild(pageEl(pages[0], 'left'));
+      var g = document.createElement('div'); g.className = 'gutter'; sp.appendChild(g);
+      sp.appendChild(pageEl(pages[1], 'right'));
+    }
+    // 页码 / 计数
+    var counter = document.getElementById('counter');
+    var pageno = document.getElementById('pageno');
+    var last = pages[pages.length - 1];
+    if (pages.length === 1 && pages[0] === 0) {
+      counter.innerHTML = '封面 <span>/ ' + TOTAL + ' 页</span>';
+    } else if (pages.length === 1) {
+      counter.innerHTML = pages[0] + ' <span>/ ' + TOTAL + ' 页</span>';
+    } else {
+      counter.innerHTML = pages[0] + '–' + pages[1] + ' <span>/ ' + TOTAL + ' 页</span>';
+    }
+    pageno.textContent = last + ' / ' + TOTAL;
+    // 进度
+    document.getElementById('scrubFill').style.width = (last / (TOTAL - 1) * 100) + '%';
+    document.getElementById('jump').value = last;
+    document.getElementById('jumpVal').textContent = last;
+    document.getElementById('bottom').setAttribute('data-dir', dir);
+    // 翻页热区图标随方向（阅读“下一页”方向）
+    var nextZone = document.getElementById('navNext');
+    nextZone.querySelector('use').setAttribute('href', dir === 'rtl' ? '#i-chevron-left' : '#i-chevron-right');
+    document.getElementById('navPrev').querySelector('use').setAttribute('href', dir === 'rtl' ? '#i-chevron-right' : '#i-chevron-left');
+  }
+
+  function turn(delta) {
+    var t = spreadIdx + delta;
+    if (t < 0 || t >= spreads.length) return;
+    var sp = document.getElementById('spread');
+    sp.classList.add('turning');
+    setTimeout(function () { sp.classList.remove('turning'); }, 180);
+    spreadIdx = t;
+    render();
+  }
+
+  function gotoPage(pageNum) {
+    for (var s = 0; s < spreads.length; s++) {
+      if (spreads[s].indexOf(pageNum) >= 0) { spreadIdx = s; break; }
+    }
+    render();
+  }
+
+  // 翻页热区（next = 阅读下一页）
+  document.getElementById('navNext').addEventListener('click', function () { turn(1); });
+  document.getElementById('navPrev').addEventListener('click', function () { turn(-1); });
+
+  // 键盘：方向感知
+  document.addEventListener('keydown', function (e) {
+    if (e.key === ' ' || e.key === 'PageDown') { turn(1); e.preventDefault(); }
+    else if (e.key === 'PageUp') { turn(-1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { turn(dir === 'rtl' ? -1 : 1); }
+    else if (e.key === 'ArrowLeft') { turn(dir === 'rtl' ? 1 : -1); }
+    else if (e.key === 'Home') { spreadIdx = 0; render(); }
+    else if (e.key === 'End') { spreadIdx = spreads.length - 1; render(); }
+    else if (e.key === 'c' || e.key === 'C') { document.getElementById('swCover').click(); }
+    else if (e.key === 'd' || e.key === 'D') { setDir(dir === 'ltr' ? 'rtl' : 'ltr'); }
+  });
+
+  // 方向
+  function setDir(d) {
+    dir = d;
+    var btns = document.querySelectorAll('#segDir button');
+    btns.forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-dir') === d); });
+    render();
+  }
+  document.querySelectorAll('#segDir button').forEach(function (b) {
+    b.addEventListener('click', function () { setDir(b.getAttribute('data-dir')); });
+  });
+
+  // 封面偏移
+  document.getElementById('swCover').addEventListener('click', function () {
+    this.classList.toggle('on');
+    coverAlone = this.classList.contains('on');
+    var cur = spreads[spreadIdx][0];
+    buildSpreads();
+    gotoPage(cur);
+  });
+
+  // 跳页
+  document.getElementById('jump').addEventListener('input', function () {
+    gotoPage(parseInt(this.value, 10));
+  });
+
+  // 进度条点按跳页
+  document.getElementById('scrub').addEventListener('click', function (e) {
+    var r = this.getBoundingClientRect();
+    var ratio = (e.clientX - r.left) / r.width;
+    if (dir === 'rtl') ratio = 1 - ratio;
+    gotoPage(Math.round(ratio * (TOTAL - 1)));
+  });
+
+  // idle 自动隐藏
+  var idleT;
+  function poke() {
+    document.getElementById('reader').classList.remove('idle');
+    clearTimeout(idleT);
+    idleT = setTimeout(function () { document.getElementById('reader').classList.add('idle'); }, 2200);
+  }
+  document.addEventListener('mousemove', poke);
+  document.addEventListener('keydown', poke);
+
+  buildSpreads();
+  render();
+  poke();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface); }
+  input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--hairline-strong); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); margin-top: -5.5px; box-shadow: 0 1px 3px oklch(0 0 0 / 0.3); cursor: pointer; }
+  @keyframes janusHudIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes janusPop { 0% { opacity: 0; transform: translate(-50%,-50%) scale(0.8); } 60% { transform: translate(-50%,-50%) scale(1.05); } 100% { opacity: 1; transform: translate(-50%,-50%) scale(1); } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-gesture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5c3 6 5 9 8 9 2 0 3-1.5 3-3.2 0-1.5-1-2.6-2.4-2.6C10.8 8.2 9.6 10 9.6 13c0 3.6 2.6 6 6.4 6"></path><path d="M16 15.5 20 19l-3.6 1"></path></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5 16 12l-6.5 6.5"></path></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"></path></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M20 20l-5.2-5.2M10.5 8v5M8 10.5h5"></path></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M20 20l-5.2-5.2M8 10.5h5"></path></symbol>
+  <symbol id="i-rotate-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8.5A8 8 0 1 0 20 13"></path><path d="M19.5 4v4.6h-4.6"></path></symbol>
+  <symbol id="i-rotate-ccw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5A8 8 0 1 1 4 13"></path><path d="M4.5 4v4.6h4.6"></path></symbol>
+  <symbol id="i-close-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"></path></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8 8 0 0 0 5.5 6.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"></path></symbol>
+  <symbol id="i-fullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.5a1.5 1.5 0 0 1 1.5-1.5H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"></path></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 4.5l2.3 4.7 5.2.76-3.75 3.66.9 5.18L12 16.3l-4.65 2.5.9-5.18L4.5 9.96l5.2-.76z"></path></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9 7V5.4A1.4 1.4 0 0 1 10.4 4h3.2A1.4 1.4 0 0 1 15 5.4V7M6.5 7l.9 11.2A1.6 1.6 0 0 0 9 19.7h6a1.6 1.6 0 0 0 1.6-1.5L17.5 7"></path></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></symbol>
+  <symbol id="i-record" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3.4" fill="currentColor"></circle></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+  <symbol id="i-mouse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3.5" width="12" height="17" rx="6"></rect><path d="M12 7v3.5"></path></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:20;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">设置</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex">
+    <!-- 左:手势练习台 -->
+    <div id="stage" style="position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(120% 120% at 50% 40%, var(--stage) 0%, var(--stage-edge) 100%);cursor:crosshair;touch-action:none">
+      <!-- 图像占位 -->
+      <div style="position:absolute;inset:0;display:grid;place-items:center;pointer-events:none">
+        <div style="width:min(56%,520px);aspect-ratio:3/2;border-radius:3px;box-shadow:var(--shadow-overlay);outline:1px solid oklch(0.4 0.02 250 / 0.18);outline-offset:-1px;background-color:oklch(0.78 0.03 220);background-image:repeating-linear-gradient(135deg, oklch(0.30 0.03 250 / 0.12) 0 2px, transparent 2px 13px), linear-gradient(118deg, oklch(0.74 0.12 205), oklch(0.60 0.07 275) 50%, oklch(0.66 0.2 350))"></div>
+      </div>
+
+      <!-- 提示 -->
+      <div id="prompt" style="position:absolute;left:50%;top:24px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:9px;font-size:var(--text-sm);color:var(--hud-muted);background:var(--hud-bg);border:1px solid var(--hud-hairline);border-radius:var(--radius-pill);padding:7px 15px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow-overlay);white-space:nowrap;pointer-events:none">
+        <svg style="width:15px;height:15px;color:var(--janus-cyan)"><use href="#i-gesture"></use></svg>按住鼠标右键拖动即可绘制手势 <span style="color:var(--hud-text);font-family:var(--font-mono)">（此处任意拖动演示）</span>
+      </div>
+
+      <!-- 手势轨迹 SVG -->
+      <svg id="trail" style="position:absolute;inset:0;width:100%;height:100%;z-index:30;pointer-events:none"></svg>
+
+      <!-- 识别 HUD -->
+      <div id="gHud" style="display:none;position:absolute;left:50%;bottom:30px;transform:translateX(-50%);z-index:40;background:var(--hud-bg);color:var(--hud-text);border:1px solid var(--hud-hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);padding:14px 20px;animation:janusHudIn .18s ease both;min-width:220px">
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:9px" id="gHudArrows"></div>
+        <div style="display:flex;align-items:center;justify-content:center;gap:9px">
+          <span id="gHudIconWrap" style="width:30px;height:30px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)"><svg style="width:18px;height:18px" id="gHudIcon"><use href="#i-next"></use></svg></span>
+          <span id="gHudAction" style="font-size:var(--text-md);font-weight:600;white-space:nowrap">下一张</span>
+        </div>
+      </div>
+
+      <!-- 执行确认 -->
+      <div id="gDone" style="display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:45;text-align:center;pointer-events:none;animation:janusPop .3s ease both">
+        <div id="gDoneIcon" style="width:72px;height:72px;margin:0 auto;border-radius:50%;display:grid;place-items:center;background:var(--hud-bg);color:var(--janus-cyan);border:1px solid var(--hud-hairline);box-shadow:var(--shadow-overlay);backdrop-filter:blur(12px)"><svg style="width:34px;height:34px"><use href="#i-next"></use></svg></div>
+        <div id="gDoneLabel" style="margin-top:12px;font-size:var(--text-md);font-weight:600;white-space:nowrap;color:var(--hud-text);text-shadow:0 2px 10px oklch(0.05 0 0 / 0.6)">下一张</div>
+      </div>
+    </div>
+
+    <!-- 右:手势设置 -->
+    <aside style="width:376px;flex:none;border-left:1px solid var(--hairline);background:var(--surface);display:flex;flex-direction:column;overflow:hidden">
+      <div style="flex:none;padding:16px 18px 14px;border-bottom:1px solid var(--hairline)">
+        <div style="display:flex;align-items:center;gap:10px">
+          <svg style="width:19px;height:19px;color:var(--accent);flex:none"><use href="#i-gesture"></use></svg>
+          <span style="flex:1;font-size:var(--text-md);font-weight:600;white-space:nowrap">鼠标手势</span>
+          <button id="masterToggle" style="width:42px;height:24px;flex:none;border:0;border-radius:var(--radius-pill);cursor:pointer;position:relative;background:var(--accent);transition:background .15s"><span style="position:absolute;top:2px;left:20px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:var(--shadow-1)"></span></button>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <div style="flex:1">
+            <div style="font-size:var(--text-2xs);color:var(--text-faint);margin-bottom:6px">触发按键</div>
+            <div id="btnSeg" style="display:flex;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px;gap:2px">
+              <button data-b="right" style="flex:1;border:0;background:var(--surface-raised);color:var(--accent);box-shadow:var(--shadow-1);font-size:var(--text-xs);padding:5px 0;border-radius:var(--radius-xs);cursor:pointer;font-weight:500;white-space:nowrap">右键</button>
+              <button data-b="middle" style="flex:1;border:0;background:transparent;color:var(--text-muted);font-size:var(--text-xs);padding:5px 0;border-radius:var(--radius-xs);cursor:pointer;font-weight:500;white-space:nowrap">中键</button>
+            </div>
+          </div>
+          <div style="flex:1">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span style="font-size:var(--text-2xs);color:var(--text-faint);white-space:nowrap">灵敏度</span><b id="sensVal" style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--accent)">中</b></div>
+            <input id="sensRange" type="range" min="0" max="2" step="1" value="1" style="width:100%;margin-top:5px">
+          </div>
+        </div>
+      </div>
+
+      <div style="flex:none;display:flex;align-items:center;gap:8px;padding:13px 18px 9px">
+        <span style="font-size:var(--text-2xs);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);font-weight:600;flex:1">手势映射</span>
+        <span id="mapCount" style="font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint)">7 条</span>
+      </div>
+      <div id="mapList" style="flex:1;overflow-y:auto;padding:0 12px 12px"></div>
+
+      <div style="flex:none;padding:12px 14px;border-top:1px solid var(--hairline);display:flex;gap:9px">
+        <button id="recordBtn" style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:500;cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)"><svg style="width:15px;height:15px;color:var(--danger)"><use href="#i-record"></use></svg>录制手势</button>
+        <button id="addBtn" style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border:0;background:var(--accent);color:var(--text-on-accent);border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:600;cursor:pointer;white-space:nowrap" style-hover="background:var(--accent-hover)"><svg style="width:15px;height:15px"><use href="#i-plus"></use></svg>添加</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:20">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;color:var(--accent)"><use href="#i-gesture"></use></svg><span id="sbState">手势已启用 · 右键触发</span></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div id="sbLast">上次手势:—</div>
+    <div style="margin-left:auto;color:var(--text-faint)">鼠标手势 · F35</div>
+  </div>
+
+  <!-- 录制浮层 -->
+  <div id="recScrim" style="display:none;position:fixed;inset:0;z-index:100;place-items:center;background:oklch(0.12 0.01 250 / 0.5);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">
+    <div style="width:min(420px,calc(100vw - 40px));background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);overflow:hidden">
+      <div style="padding:16px 18px 12px;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:10px">
+        <svg style="width:18px;height:18px;color:var(--danger)"><use href="#i-record"></use></svg>
+        <span style="flex:1;font-size:var(--text-md);font-weight:600">录制新手势</span>
+        <button id="recClose" style="width:28px;height:28px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:16px;height:16px"><use href="#i-win-close"></use></svg></button>
+      </div>
+      <div style="padding:16px 18px">
+        <div id="recPad" style="position:relative;height:180px;border:1.5px dashed var(--hairline-strong);border-radius:var(--radius-md);background:var(--surface-sunken);display:grid;place-items:center;cursor:crosshair;overflow:hidden;touch-action:none">
+          <svg id="recTrail" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
+          <div id="recHint" style="text-align:center;color:var(--text-faint);pointer-events:none"><svg style="width:26px;height:26px;margin-bottom:6px"><use href="#i-gesture"></use></svg><div style="font-size:var(--text-sm)">在此区域拖动画出手势</div></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:13px">
+          <span style="font-size:var(--text-sm);color:var(--text-muted);white-space:nowrap">识别为</span>
+          <div id="recArrows" style="display:flex;align-items:center;gap:6px;flex:1"></div>
+          <button id="recClear" style="height:28px;padding:0 10px;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text-muted);border-radius:var(--radius-xs);font-size:var(--text-xs);cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)">重画</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;padding:14px 18px 16px;border-top:1px solid var(--hairline)">
+        <div style="flex:1"></div>
+        <button id="recCancel" style="height:36px;padding:0 16px;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:500;cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)">取消</button>
+        <button id="recSave" style="height:36px;padding:0 18px;border:0;background:var(--accent);color:var(--text-on-accent);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;opacity:.45;pointer-events:none" style-hover="background:var(--accent-hover)"><svg style="width:16px;height:16px"><use href="#i-check"></use></svg>保存手势</button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.enabled = true;
+    this.trigger = 'right';
+    this.sens = 1; // 0 low(needs long strokes) 1 mid 2 high
+    this.arrow = { U: '↑', D: '↓', L: '←', R: '→' };
+    this.mappings = [
+      { seq: ['R'], name: '下一张', icon: '#i-next' },
+      { seq: ['L'], name: '上一张', icon: '#i-prev' },
+      { seq: ['U'], name: '放大', icon: '#i-zoom-in' },
+      { seq: ['D'], name: '缩小', icon: '#i-zoom-out' },
+      { seq: ['D', 'R'], name: '关闭图片', icon: '#i-close-img' },
+      { seq: ['U', 'D'], name: '刷新 / 重载', icon: '#i-refresh' },
+      { seq: ['R', 'U'], name: '顺时针旋转', icon: '#i-rotate-cw' }
+    ];
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.renderMap();
+    this.bindPad('#stage', '#trail', true);
+    this.bindPad('#recPad', '#recTrail', false);
+  }
+  componentWillUnmount() { if (this._doneT) clearTimeout(this._doneT); }
+
+  $(s) { return document.querySelector(s); }
+  _set(id, t) { const e = this.$('#' + id); if (e) e.textContent = t; }
+  minSeg() { return [64, 40, 26][this.sens]; }
+
+  arrowGlyph(dir, size, color) {
+    const map = { U: '#i-arrowU', D: '#i-arrowD', L: '#i-prev', R: '#i-next' };
+    // use rotation of chevron; simpler: use text arrow
+    return '<span style="font-family:var(--font-mono);font-size:' + size + 'px;font-weight:700;color:' + (color || 'var(--accent)') + ';line-height:1">' + this.arrow[dir] + '</span>';
+  }
+
+  seqGlyphs(seq, size, color) {
+    return seq.map((d, i) => this.arrowGlyph(d, size, color) + (i < seq.length - 1 ? '<span style="color:var(--text-faint);font-size:' + (size * 0.5) + 'px">·</span>' : '')).join('');
+  }
+
+  renderMap() {
+    this._set('mapCount', this.mappings.length + ' 条');
+    this.$('#mapList').innerHTML = this.mappings.map((m, i) =>
+      '<div class="mapRow" style="display:flex;align-items:center;gap:12px;padding:11px 11px;border-radius:var(--radius-md);margin-bottom:5px;background:var(--surface-raised);border:1px solid var(--hairline)">' +
+      '<span style="width:56px;height:40px;flex:none;border-radius:var(--radius-sm);background:var(--surface-sunken);border:1px solid var(--hairline);display:flex;align-items:center;justify-content:center;gap:3px">' + this.seqGlyphs(m.seq, 19, 'var(--accent)') + '</span>' +
+      '<div style="flex:1;min-width:0"><div style="font-size:var(--text-base);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + m.name + '</div><div style="font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint)">' + m.seq.map(d => this.arrow[d]).join(' ') + '</div></div>' +
+      '<span style="width:30px;height:30px;flex:none;border-radius:var(--radius-sm);display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)"><svg style="width:17px;height:17px"><use href="' + m.icon + '"></use></svg></span>' +
+      '<button data-del="' + i + '" title="删除" style="width:28px;height:28px;flex:none;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-xs);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--danger)"><svg style="width:15px;height:15px"><use href="#i-trash"></use></svg></button>' +
+      '</div>'
+    ).join('');
+    this.$('#mapList').querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => { this.mappings.splice(parseInt(b.getAttribute('data-del'), 10), 1); this.renderMap(); }));
+  }
+
+  // recognition: sample points → 4-dir segments, collapse repeats
+  recognize(pts) {
+    if (pts.length < 2) return [];
+    const seq = [];
+    let ax = pts[0].x, ay = pts[0].y;
+    const min = this.minSeg();
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i].x - ax, dy = pts[i].y - ay;
+      if (Math.hypot(dx, dy) < min) continue;
+      let dir;
+      if (Math.abs(dx) > Math.abs(dy)) dir = dx > 0 ? 'R' : 'L';
+      else dir = dy > 0 ? 'D' : 'U';
+      if (seq[seq.length - 1] !== dir) seq.push(dir);
+      ax = pts[i].x; ay = pts[i].y;
+    }
+    return seq;
+  }
+
+  matchMap(seq) {
+    if (!seq.length) return null;
+    return this.mappings.find(m => m.seq.length === seq.length && m.seq.every((d, i) => d === seq[i])) || null;
+  }
+
+  bindPad(padSel, trailSel, isStage) {
+    const pad = this.$(padSel), trail = this.$(trailSel);
+    if (!pad) return;
+    let drawing = false, pts = [], raf = null;
+    const draw = () => {
+      if (pts.length < 2) { trail.innerHTML = ''; return; }
+      let d = 'M' + pts[0].x + ',' + pts[0].y;
+      for (let i = 1; i < pts.length; i++) d += ' L' + pts[i].x + ',' + pts[i].y;
+      const grad = trailSel === '#trail' ? 'gTrailG' : 'gRecG';
+      const head = pts[pts.length - 1];
+      trail.innerHTML = '<defs><linearGradient id="' + grad + '" gradientUnits="userSpaceOnUse" x1="' + pts[0].x + '" y1="' + pts[0].y + '" x2="' + head.x + '" y2="' + head.y + '"><stop offset="0%" stop-color="var(--janus-cyan)"/><stop offset="100%" stop-color="var(--janus-magenta)"/></linearGradient></defs>' +
+        '<path d="' + d + '" fill="none" stroke="url(#' + grad + ')" stroke-width="' + (isStage ? 4 : 3.5) + '" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>' +
+        '<circle cx="' + head.x + '" cy="' + head.y + '" r="' + (isStage ? 6 : 5) + '" fill="var(--janus-magenta)"/>';
+    };
+    const rel = (e) => { const r = pad.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const down = (e) => {
+      if (isStage && !this.enabled) return;
+      if (isStage && this.trigger === 'right' && e.button !== 2 && e.button !== 0) return;
+      drawing = true; pts = [rel(e)];
+      try { pad.setPointerCapture(e.pointerId); } catch (x) {}
+      if (isStage) { this.$('#gHud').style.display = 'none'; this.$('#gDone').style.display = 'none'; }
+      else { const h = this.$('#recHint'); if (h) h.style.display = 'none'; }
+      e.preventDefault();
+    };
+    const move = (e) => {
+      if (!drawing) return;
+      pts.push(rel(e));
+      if (!raf) raf = requestAnimationFrame(() => { raf = null; draw(); if (isStage) this.liveHud(this.recognize(pts)); else this.recLive(this.recognize(pts)); });
+    };
+    const up = () => {
+      if (!drawing) return; drawing = false;
+      const seq = this.recognize(pts);
+      if (isStage) this.finishStage(seq, trail);
+      else this.recFinish(seq);
+    };
+    pad.addEventListener('pointerdown', down);
+    pad.addEventListener('pointermove', move);
+    pad.addEventListener('pointerup', up);
+    pad.addEventListener('pointercancel', up);
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  liveHud(seq) {
+    const hud = this.$('#gHud');
+    if (!seq.length) { hud.style.display = 'none'; return; }
+    const m = this.matchMap(seq);
+    hud.style.display = 'block';
+    this.$('#gHudArrows').innerHTML = this.seqGlyphs(seq, 26, m ? 'var(--janus-cyan)' : 'var(--hud-muted)');
+    const iw = this.$('#gHudIconWrap'), ic = this.$('#gHudIcon'), act = this.$('#gHudAction');
+    if (m) { iw.style.background = 'var(--accent-soft)'; iw.style.color = 'var(--accent)'; ic.setAttribute('href', m.icon); act.textContent = m.name; act.style.color = 'var(--hud-text)'; }
+    else { iw.style.background = 'oklch(1 0 0 / 0.08)'; iw.style.color = 'var(--hud-muted)'; ic.setAttribute('href', '#i-x'); act.textContent = '未识别手势'; act.style.color = 'var(--hud-muted)'; }
+  }
+
+  finishStage(seq, trail) {
+    this.$('#gHud').style.display = 'none';
+    const m = this.matchMap(seq);
+    const fade = () => { let o = 1; const t = setInterval(() => { o -= 0.12; trail.style.opacity = o; if (o <= 0) { clearInterval(t); trail.innerHTML = ''; trail.style.opacity = 1; } }, 24); };
+    fade();
+    if (m) {
+      const done = this.$('#gDone'), di = this.$('#gDoneIcon');
+      this.$('#gDoneIcon').innerHTML = '<svg style="width:34px;height:34px"><use href="' + m.icon + '"></use></svg>';
+      this.$('#gDoneLabel').textContent = m.name;
+      done.style.display = 'block';
+      done.style.animation = 'none'; void done.offsetWidth; done.style.animation = 'janusPop .3s ease both';
+      this._set('sbLast', '上次手势:' + seq.map(d => this.arrow[d]).join('') + ' → ' + m.name);
+      if (this._doneT) clearTimeout(this._doneT);
+      this._doneT = setTimeout(() => { done.style.display = 'none'; }, 1100);
+    } else if (seq.length) {
+      this._set('sbLast', '上次手势:' + seq.map(d => this.arrow[d]).join('') + ' → 未识别');
+    }
+  }
+
+  recLive(seq) {
+    this._recSeq = seq;
+    this.$('#recArrows').innerHTML = seq.length ? this.seqGlyphs(seq, 20, 'var(--accent)') : '<span style="font-size:var(--text-sm);color:var(--text-faint)">—</span>';
+    const save = this.$('#recSave');
+    if (save) { const ok = seq.length > 0; save.style.opacity = ok ? '1' : '.45'; save.style.pointerEvents = ok ? 'auto' : 'none'; }
+  }
+  recFinish(seq) { this.recLive(seq); }
+
+  _wire() {
+    const on = (s, ev, fn) => { const e = this.$(s); if (e) e.addEventListener(ev, fn); };
+    on('#masterToggle', 'click', () => {
+      this.enabled = !this.enabled;
+      const b = this.$('#masterToggle');
+      b.style.background = this.enabled ? 'var(--accent)' : 'var(--hairline-strong)';
+      b.querySelector('span').style.left = this.enabled ? '20px' : '2px';
+      this._set('sbState', this.enabled ? '手势已启用 · ' + (this.trigger === 'right' ? '右键' : '中键') + '触发' : '手势已禁用');
+      const p = this.$('#prompt'); if (p) p.style.opacity = this.enabled ? '1' : '.5';
+    });
+    document.querySelectorAll('#btnSeg button').forEach(b => b.addEventListener('click', () => {
+      this.trigger = b.getAttribute('data-b');
+      document.querySelectorAll('#btnSeg button').forEach(x => { const on = x === b; x.style.background = on ? 'var(--surface-raised)' : 'transparent'; x.style.color = on ? 'var(--accent)' : 'var(--text-muted)'; x.style.boxShadow = on ? 'var(--shadow-1)' : 'none'; });
+      this._set('sbState', this.enabled ? '手势已启用 · ' + (this.trigger === 'right' ? '右键' : '中键') + '触发' : '手势已禁用');
+    }));
+    on('#sensRange', 'input', (e) => { this.sens = parseInt(e.target.value, 10); this._set('sensVal', ['低', '中', '高'][this.sens]); });
+    on('#addBtn', 'click', () => this.openRec());
+    on('#recordBtn', 'click', () => this.openRec());
+    on('#recClose', 'click', () => this.$('#recScrim').style.display = 'none');
+    on('#recCancel', 'click', () => this.$('#recScrim').style.display = 'none');
+    on('#recClear', 'click', () => { this.$('#recTrail').innerHTML = ''; this.recLive([]); const h = this.$('#recHint'); if (h) h.style.display = 'block'; });
+    on('#recSave', 'click', () => {
+      if (this._recSeq && this._recSeq.length) {
+        this.mappings.push({ seq: this._recSeq.slice(), name: '新手势 · 待指定', icon: '#i-star' });
+        this.renderMap();
+      }
+      this.$('#recScrim').style.display = 'none';
+    });
+  }
+
+  openRec() {
+    this.$('#recScrim').style.display = 'grid';
+    this.$('#recTrail').innerHTML = ''; this.recLive([]);
+    const h = this.$('#recHint'); if (h) h.style.display = 'block';
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'dark';
+      try { saved = localStorage.getItem('janus-theme') || 'dark'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

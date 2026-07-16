@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { color: var(--accent-hover); }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface-raised); }
+  @keyframes janusScrimIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes janusDlgIn { from { opacity: 0; transform: translateY(10px) scale(0.99); } to { opacity: 1; transform: none; } }
+  @keyframes janusSpin { to { transform: rotate(360deg); } }
+  @keyframes janusPulse { 0%,100% { opacity: 1; } 50% { opacity: .5; } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-sparkle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l1.7 4.6L18 10l-4.3 1.4L12 16l-1.7-4.6L6 10l4.3-1.4z"></path><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"></path></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5l4 4 4-4"></path><path d="M5 19h14"></path></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8 8 0 0 0 5.5 6.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"></path></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v8"></path><path d="M7.5 7A7 7 0 1 0 16.5 7"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M8.4 12.2l2.4 2.4 4.8-4.8"></path></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6"></path></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13h6l-1 8 8-10h-6z"></path></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.4v5.1c0 4.2-2.9 7.4-7 8.5-4.1-1.1-7-4.3-7-8.5V5.9z"></path><path d="M9 12l2 2 4-4"></path></symbol>
+  <symbol id="i-bug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="8" height="11" rx="4"></rect><path d="M8 12H4M20 12h-4M8.5 8.5 7 6M15.5 8.5 17 6M8 15H4.5M20 15h-3.5M8.5 18.5 7 21M15.5 18.5 17 21"></path></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏（背景） -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:10;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">插件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 设置背景：关于/更新 -->
+  <div style="flex:1;min-height:0;display:flex">
+    <nav style="width:220px;flex:none;border-right:1px solid var(--hairline);background:var(--surface-sunken);overflow-y:auto;padding:14px 10px">
+      <div style="font-size:var(--text-2xs);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);font-weight:600;padding:4px 8px 10px">设置</div>
+      <div id="navList"></div>
+    </nav>
+    <div style="flex:1;min-width:0;overflow-y:auto;background:var(--surface)">
+      <div style="max-width:660px;margin:0 auto;padding:34px 34px 60px">
+        <div style="display:flex;align-items:center;gap:16px;margin-bottom:26px">
+          <span style="width:64px;height:64px;flex:none;border-radius:18px;position:relative;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 1.4px), var(--surface) calc(50% - 1.4px) calc(50% + 1.4px), var(--janus-magenta) calc(50% + 1.4px) 100%);box-shadow:var(--shadow-3)"><span style="position:absolute;inset:17px;border-radius:50%;background:var(--surface)"></span><span style="position:absolute;left:50%;top:50%;width:13px;height:13px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%)"></span></span>
+          <div>
+            <div style="font-size:24px;font-weight:600;letter-spacing:.2px">JanusPic</div>
+            <div style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--text-muted);margin-top:2px;white-space:nowrap">当前版本 <b id="curVer" style="color:var(--text);font-weight:500">2.0.1</b> · stable</div>
+          </div>
+        </div>
+
+        <!-- 更新状态卡 -->
+        <div id="updCard" style="border:1px solid var(--hairline);border-radius:var(--radius-lg);background:var(--surface-raised);box-shadow:var(--shadow-1);overflow:hidden">
+          <div style="display:flex;align-items:center;gap:13px;padding:16px 18px">
+            <span id="updStateIcon" style="width:38px;height:38px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)"><svg style="width:20px;height:20px"><use href="#i-check-circle"></use></svg></span>
+            <div style="flex:1;min-width:0">
+              <div id="updStateTitle" style="font-size:var(--text-md);font-weight:600">已是最新版本</div>
+              <div id="updStateSub" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">上次检查:今天 09:14</div>
+            </div>
+            <button id="checkBtn" style="flex:none;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 15px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)"><svg style="width:15px;height:15px"><use href="#i-refresh"></use></svg>检查更新</button>
+          </div>
+        </div>
+
+        <!-- 更新偏好 -->
+        <div style="margin-top:26px;font-size:var(--text-sm);font-weight:600;margin-bottom:11px">更新偏好</div>
+        <div style="border:1px solid var(--hairline);border-radius:var(--radius-md);overflow:hidden">
+          <div style="display:flex;align-items:center;gap:12px;padding:13px 15px;background:var(--surface-raised);border-bottom:1px solid var(--hairline)">
+            <div style="flex:1"><div style="font-size:var(--text-base)">自动检查更新</div><div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:2px">每 24 小时在后台静默检查</div></div>
+            <button data-toggle="auto" style="width:42px;height:24px;flex:none;border:0;border-radius:var(--radius-pill);cursor:pointer;position:relative;background:var(--accent);transition:background .15s"><span style="position:absolute;top:2px;left:20px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:var(--shadow-1)"></span></button>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;padding:13px 15px;background:var(--surface-raised);border-bottom:1px solid var(--hairline)">
+            <div style="flex:1"><div style="font-size:var(--text-base)">自动下载更新</div><div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:2px">就绪后提示安装,不打断当前工作</div></div>
+            <button data-toggle="dl" style="width:42px;height:24px;flex:none;border:0;border-radius:var(--radius-pill);cursor:pointer;position:relative;background:var(--accent);transition:background .15s"><span style="position:absolute;top:2px;left:20px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:var(--shadow-1)"></span></button>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;padding:13px 15px;background:var(--surface-raised)">
+            <div style="flex:1"><div style="font-size:var(--text-base)">接收预览版 (Beta)</div><div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:2px">更早体验新功能,可能不稳定</div></div>
+            <button data-toggle="beta" style="width:42px;height:24px;flex:none;border:0;border-radius:var(--radius-pill);cursor:pointer;position:relative;background:var(--hairline-strong);transition:background .15s"><span style="position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:var(--shadow-1)"></span></button>
+          </div>
+        </div>
+
+        <!-- 演示状态 -->
+        <div style="margin-top:26px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:var(--text-2xs);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);font-weight:600;white-space:nowrap">演示对话框</span>
+          <div id="segState" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:10">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;color:var(--accent)"><use href="#i-refresh"></use></svg><span id="sbState">已是最新 · 2.0.1</span></div>
+    <div style="margin-left:auto;color:var(--text-faint)">自动更新 · F33</div>
+  </div>
+
+  <!-- ===== 更新对话框 ===== -->
+  <div id="scrim" style="display:none;position:fixed;inset:0;z-index:100;place-items:center;background:oklch(0.12 0.01 250 / 0.42);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);animation:janusScrimIn .2s ease both">
+    <div style="width:min(500px, calc(100vw - 40px));background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);overflow:hidden;animation:janusDlgIn .24s cubic-bezier(.2,.7,.2,1) both">
+      <!-- 头部 -->
+      <div style="position:relative;padding:20px 20px 16px;background:linear-gradient(120deg, color-mix(in oklab,var(--accent) 12%,var(--surface-raised)), color-mix(in oklab,var(--accent-2) 8%,var(--surface-raised)));border-bottom:1px solid var(--hairline)">
+        <button id="dlgClose" style="position:absolute;top:14px;right:14px;width:30px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:17px;height:17px"><use href="#i-close"></use></svg></button>
+        <div style="display:flex;align-items:center;gap:13px">
+          <span id="hIcon" style="width:44px;height:44px;flex:none;border-radius:var(--radius-md);display:grid;place-items:center;background:var(--surface-raised);color:var(--accent);box-shadow:var(--shadow-1)"><svg style="width:24px;height:24px"><use href="#i-sparkle"></use></svg></span>
+          <div style="flex:1;min-width:0">
+            <div id="hTitle" style="font-size:18px;font-weight:600;line-height:1.2">发现新版本</div>
+            <div id="hSub" style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--text-muted);margin-top:3px">2.0.1 → <b id="hNewVer" style="color:var(--accent)">2.1.0</b> · 41.2 MB</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 主体 -->
+      <div id="dlgBody" style="padding:18px 20px 4px;max-height:340px;overflow-y:auto"></div>
+
+      <!-- 底部 -->
+      <div id="dlgFoot" style="display:flex;align-items:center;gap:10px;padding:14px 20px 16px;border-top:1px solid var(--hairline)"></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.prefs = { auto: true, dl: true, beta: false };
+    this.newVer = '2.1.0';
+    this.notes = [
+      { type: 'feat', text: '全新 HDR / EXR 色调映射面板,支持 ACES 与 Hable 算子' },
+      { type: 'feat', text: '标签与智能文件夹:按条件自动归集图片' },
+      { type: 'perf', text: '大目录首屏加载速度提升约 40%' },
+      { type: 'fix', text: '修复压缩包直读在 7z 分卷下偶发崩溃' },
+      { type: 'fix', text: '修正深色主题下直方图裁剪指示不可见' }
+    ];
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.renderNav();
+    this.buildDemo();
+    this.setCardState('current');
+  }
+  componentWillUnmount() { if (this._raf) cancelAnimationFrame(this._raf); if (this._keyH) document.removeEventListener('keydown', this._keyH); }
+
+  $(s) { return document.querySelector(s); }
+  _set(id, t) { const e = this.$('#' + id); if (e) e.textContent = t; }
+
+  renderNav() {
+    const items = ['外观', '快捷键', '文件关联', '语言与区域', '关于与更新'];
+    this.$('#navList').innerHTML = items.map((n, i) => {
+      const on = i === 4;
+      return '<div style="display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:var(--radius-sm);cursor:' + (on ? 'default' : 'pointer') + ';color:' + (on ? 'var(--accent)' : 'var(--text-muted)') + ';' + (on ? 'background:var(--accent-soft);font-weight:500;' : '') + '"><span style="width:6px;height:6px;border-radius:50%;flex:none;background:' + (on ? 'var(--accent)' : 'var(--hairline-strong)') + '"></span><span style="flex:1;min-width:0;font-size:var(--text-base);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + n + '</span></div>';
+    }).join('');
+  }
+
+  setCardState(s) {
+    const map = {
+      current: { ic: '#i-check-circle', col: 'var(--accent)', bg: 'var(--accent-soft)', title: '已是最新版本', sub: '上次检查:今天 09:14', btn: '检查更新' },
+      available: { ic: '#i-sparkle', col: 'var(--accent-2)', bg: 'var(--accent-2-soft)', title: '有可用更新 · ' + this.newVer, sub: '点击查看更新内容并安装', btn: '查看更新' },
+      ready: { ic: '#i-zap', col: 'var(--success)', bg: 'color-mix(in oklab,var(--success) 14%,transparent)', title: '更新已就绪 · 待重启', sub: this.newVer + ' 已下载,重启后安装', btn: '立即重启' }
+    };
+    const m = map[s] || map.current;
+    const icon = this.$('#updStateIcon');
+    if (icon) { icon.style.background = m.bg; icon.style.color = m.col; icon.innerHTML = '<svg style="width:20px;height:20px"><use href="' + m.ic + '"></use></svg>'; }
+    this._set('updStateTitle', m.title); this._set('updStateSub', m.sub);
+    const btn = this.$('#checkBtn'); if (btn) btn.querySelector('span') ? null : null;
+    if (btn) btn.innerHTML = '<svg style="width:15px;height:15px"><use href="' + (s === 'ready' ? '#i-power' : '#i-refresh') + '"></use></svg>' + m.btn;
+    this._set('sbState', s === 'current' ? '已是最新 · 2.0.1' : s === 'available' ? '有可用更新 · ' + this.newVer : '更新就绪 · 待重启');
+    this.cardState = s;
+  }
+
+  noteChip(type) {
+    const m = { feat: ['新功能', 'var(--accent)', '#i-sparkle'], perf: ['优化', 'var(--janus-cyan)', '#i-zap'], fix: ['修复', 'var(--text-muted)', '#i-bug'] };
+    const c = m[type];
+    return '<span style="display:inline-flex;align-items:center;gap:4px;flex:none;height:20px;padding:0 8px;border-radius:var(--radius-pill);font-size:10px;font-weight:600;white-space:nowrap;background:color-mix(in oklab,' + c[1] + ' 15%,transparent);color:' + c[1] + '"><svg style="width:11px;height:11px"><use href="' + c[2] + '"></use></svg>' + c[0] + '</span>';
+  }
+
+  showDialog(state) {
+    this.state = state;
+    this.$('#scrim').style.display = 'grid';
+    if (this._raf) cancelAnimationFrame(this._raf);
+    const hIcon = this.$('#hIcon'), body = this.$('#dlgBody'), foot = this.$('#dlgFoot');
+    const btn = (id, label, primary, icon) => '<button id="' + id + '" style="height:38px;padding:0 16px;border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:' + (primary ? '600' : '500') + ';cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;' + (primary ? 'border:0;background:var(--accent);color:var(--text-on-accent)' : 'border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text)') + '">' + (icon ? '<svg style="width:16px;height:16px"><use href="' + icon + '"></use></svg>' : '') + label + '</button>';
+
+    if (state === 'available') {
+      hIcon.style.color = 'var(--accent)'; hIcon.innerHTML = '<svg style="width:24px;height:24px"><use href="#i-sparkle"></use></svg>';
+      this._set('hTitle', '发现新版本');
+      this.$('#hSub').innerHTML = '2.0.1 → <b style="color:var(--accent)">' + this.newVer + '</b> · 41.2 MB';
+      body.innerHTML =
+        '<div style="display:flex;align-items:center;gap:8px;font-size:var(--text-xs);color:var(--text-faint);margin-bottom:12px"><span style="font-family:var(--font-mono)">发布于 2026-07-10</span><span style="width:3px;height:3px;border-radius:50%;background:var(--text-faint)"></span><a href="#" style="color:var(--accent)">完整更新日志</a></div>' +
+        '<div style="display:flex;flex-direction:column;gap:10px">' + this.notes.map(n => '<div style="display:flex;align-items:flex-start;gap:9px">' + this.noteChip(n.type) + '<span style="font-size:var(--text-sm);color:var(--text);line-height:1.5;text-wrap:pretty">' + n.text + '</span></div>').join('') + '</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-top:16px;padding:9px 12px;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);font-size:var(--text-xs);color:var(--text-muted)"><svg style="width:14px;height:14px;color:var(--success);flex:none"><use href="#i-shield"></use></svg><span style="flex:1">差分更新 · 仅下载 <b style="color:var(--text)">41.2 MB</b>(完整包 214 MB)· 已签名校验</span></div>';
+      foot.innerHTML = '<label style="display:flex;align-items:center;gap:7px;margin-right:auto;font-size:var(--text-sm);color:var(--text-muted);cursor:pointer;white-space:nowrap"><button id="skipChk" role="checkbox" style="width:16px;height:16px;border-radius:var(--radius-xs);border:1.5px solid var(--hairline-strong);background:transparent;display:grid;place-items:center;cursor:pointer;padding:0;color:#fff"><svg style="width:10px;height:10px;display:none" id="skipChkI"><use href="#i-check"></use></svg></button>跳过此版本</label>' + btn('dlgLater', '稍后', false) + btn('dlgDownload', '下载并安装', true, '#i-download');
+      this._wireFoot();
+    } else if (state === 'downloading') {
+      hIcon.style.color = 'var(--accent)'; hIcon.innerHTML = '<span style="width:22px;height:22px;border-radius:50%;border:2.5px solid var(--accent-soft);border-top-color:var(--accent);animation:janusSpin .8s linear infinite;display:block"></span>';
+      this._set('hTitle', '正在下载更新');
+      this.$('#hSub').innerHTML = '2.0.1 → <b style="color:var(--accent)">' + this.newVer + '</b> · 差分包';
+      body.innerHTML =
+        '<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px"><span style="font-family:var(--font-mono);font-size:28px;font-weight:600;color:var(--accent)" id="dlPct">0%</span><span style="font-size:var(--text-sm);color:var(--text-muted)" id="dlPhase">正在下载差分包…</span></div>' +
+        '<div style="position:relative;height:8px;border-radius:var(--radius-pill);background:var(--surface-active);overflow:hidden"><div id="dlBar" style="position:absolute;left:0;top:0;bottom:0;width:0%;background:var(--accent);border-radius:var(--radius-pill);transition:width .1s linear"></div></div>' +
+        '<div style="display:flex;justify-content:space-between;gap:12px;white-space:nowrap;font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-faint);margin-top:9px"><span id="dlBytes">0.0 / 41.2 MB</span><span id="dlSpeed">— MB/s</span></div>' +
+        '<div style="display:flex;flex-direction:column;gap:7px;margin-top:16px" id="dlSteps"></div>';
+      foot.innerHTML = btn('dlgCancelDl', '取消', false, '#i-close') + '<div style="flex:1"></div><span style="font-size:var(--text-xs);color:var(--text-faint)">下载完成后可选择重启安装</span>';
+      this._wireFoot();
+      this.renderDlSteps(0);
+      this.runDownload();
+    } else if (state === 'ready') {
+      hIcon.style.color = 'var(--success)'; hIcon.innerHTML = '<svg style="width:24px;height:24px"><use href="#i-zap"></use></svg>';
+      this._set('hTitle', '更新已就绪');
+      this.$('#hSub').innerHTML = '<b style="color:var(--success)">' + this.newVer + '</b> 已下载并校验 · 待安装';
+      body.innerHTML =
+        '<div style="display:flex;align-items:center;gap:12px;padding:14px;background:color-mix(in oklab,var(--success) 8%,var(--surface-sunken));border:1px solid color-mix(in oklab,var(--success) 26%,transparent);border-radius:var(--radius-md)"><span style="width:38px;height:38px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--success);color:#fff"><svg style="width:20px;height:20px"><use href="#i-check"></use></svg></span><div style="flex:1"><div style="font-size:var(--text-sm);font-weight:600">下载与校验完成</div><div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:2px">重启 JanusPic 后将于数秒内完成安装</div></div></div>' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:var(--text-xs);color:var(--text-muted)"><svg style="width:14px;height:14px;color:var(--text-faint);flex:none"><use href="#i-shield"></use></svg><span>当前工作与打开的文件将在重启后自动恢复</span></div>';
+      foot.innerHTML = btn('dlgLater2', '下次启动时', false) + '<div style="flex:1"></div>' + btn('dlgRestart', '立即重启并安装', true, '#i-power');
+      this._wireFoot();
+    } else if (state === 'checking') {
+      hIcon.style.color = 'var(--accent)'; hIcon.innerHTML = '<span style="width:22px;height:22px;border-radius:50%;border:2.5px solid var(--accent-soft);border-top-color:var(--accent);animation:janusSpin .8s linear infinite;display:block"></span>';
+      this._set('hTitle', '正在检查更新');
+      this.$('#hSub').innerHTML = '连接更新服务器…';
+      body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:26px 0;color:var(--text-muted);font-size:var(--text-sm)"><span style="animation:janusPulse 1.2s ease-in-out infinite">正在与更新服务器通信…</span></div>';
+      foot.innerHTML = '<div style="flex:1"></div>' + btn('dlgCancelChk', '取消', false);
+      this._wireFoot();
+      setTimeout(() => { if (this.state === 'checking') this.showDialog('available'); }, 1400);
+    } else if (state === 'uptodate') {
+      hIcon.style.color = 'var(--success)'; hIcon.innerHTML = '<svg style="width:24px;height:24px"><use href="#i-check-circle"></use></svg>';
+      this._set('hTitle', '已是最新版本');
+      this.$('#hSub').innerHTML = '当前 <b style="color:var(--text)">2.0.1</b> 为最新稳定版';
+      body.innerHTML = '<div style="text-align:center;padding:14px 0 6px"><div style="font-size:var(--text-sm);color:var(--text-muted);line-height:1.6">你已在使用最新版本。<br>下一次自动检查将在 24 小时后进行。</div></div>';
+      foot.innerHTML = '<div style="flex:1"></div>' + btn('dlgOk', '好', true, '#i-check');
+      this._wireFoot();
+    } else if (state === 'failed') {
+      hIcon.style.color = 'var(--danger)'; hIcon.innerHTML = '<svg style="width:24px;height:24px"><use href="#i-x-circle"></use></svg>';
+      this._set('hTitle', '更新下载失败');
+      this.$('#hSub').innerHTML = '<span style="color:var(--danger)">网络中断</span> · 未做任何更改';
+      body.innerHTML =
+        '<div style="display:flex;align-items:flex-start;gap:11px;padding:13px 14px;background:color-mix(in oklab,var(--danger) 7%,var(--surface-sunken));border:1px solid color-mix(in oklab,var(--danger) 26%,transparent);border-radius:var(--radius-md)"><svg style="width:19px;height:19px;flex:none;color:var(--danger);margin-top:1px"><use href="#i-x-circle"></use></svg><div style="flex:1"><div style="font-size:var(--text-sm);font-weight:600">下载在 68% 处中断</div><div style="font-size:var(--text-xs);color:var(--text-muted);line-height:1.5;margin-top:3px">与更新服务器的连接超时。已保留断点,可继续下载。<span style="font-family:var(--font-mono);color:var(--text-faint)">(ERR_TIMEOUT)</span></div></div></div>';
+      foot.innerHTML = btn('dlgLater3', '稍后', false) + '<div style="flex:1"></div>' + btn('dlgRetry', '继续下载', true, '#i-refresh');
+      this._wireFoot();
+    }
+  }
+
+  renderDlSteps(active) {
+    const steps = ['下载差分包', '校验签名', '应用补丁'];
+    const el = this.$('#dlSteps'); if (!el) return;
+    el.innerHTML = steps.map((s, i) => {
+      const done = i < active, cur = i === active;
+      return '<div style="display:flex;align-items:center;gap:9px;font-size:var(--text-xs);color:' + (done ? 'var(--text)' : cur ? 'var(--accent)' : 'var(--text-faint)') + '"><span style="width:18px;height:18px;flex:none;border-radius:50%;display:grid;place-items:center;' + (done ? 'background:var(--success);color:#fff' : cur ? 'border:2px solid var(--accent);color:var(--accent)' : 'border:1.5px solid var(--hairline-strong);color:transparent') + '">' + (done ? '<svg style="width:11px;height:11px;stroke-width:3"><use href="#i-check"></use></svg>' : cur ? '<span style="width:6px;height:6px;border-radius:50%;background:var(--accent);animation:janusPulse 1s ease-in-out infinite"></span>' : '') + '</span>' + s + '</div>';
+    }).join('');
+  }
+
+  runDownload() {
+    let pct = 0; const total = 41.2;
+    this._dlCancel = false;
+    const step = () => {
+      if (this._dlCancel) return;
+      pct += 1.4 + Math.random() * 3.2;
+      if (pct >= 100) pct = 100;
+      const done = pct / 100 * total;
+      const speed = (5.5 + Math.random() * 3).toFixed(1);
+      this._set('dlPct', Math.round(pct) + '%');
+      const bar = this.$('#dlBar'); if (bar) bar.style.width = pct + '%';
+      this._set('dlBytes', done.toFixed(1) + ' / ' + total.toFixed(1) + ' MB');
+      this._set('dlSpeed', speed + ' MB/s');
+      if (pct < 82) { this.renderDlSteps(0); this._set('dlPhase', '正在下载差分包…'); }
+      else if (pct < 94) { this.renderDlSteps(1); this._set('dlPhase', '正在校验签名…'); }
+      else { this.renderDlSteps(2); this._set('dlPhase', '正在应用补丁…'); }
+      if (pct >= 100) { setTimeout(() => { if (!this._dlCancel) this.showDialog('ready'); }, 500); return; }
+      this._raf = requestAnimationFrame(() => setTimeout(step, 70));
+    };
+    step();
+  }
+
+  _wireFoot() {
+    const on = (id, fn) => { const e = this.$('#' + id); if (e) e.addEventListener('click', fn); };
+    on('dlgLater', () => this.close('available'));
+    on('dlgLater2', () => this.close('ready'));
+    on('dlgLater3', () => this.close('available'));
+    on('dlgDownload', () => this.showDialog('downloading'));
+    on('dlgCancelDl', () => { this._dlCancel = true; if (this._raf) cancelAnimationFrame(this._raf); this.showDialog('available'); });
+    on('dlgCancelChk', () => this.close('current'));
+    on('dlgRestart', () => { this.$('#scrim').style.display = 'none'; this.setCardState('current'); this._set('curVer', this.newVer); this._set('updStateSub', '已更新到 ' + this.newVer + ' · 刚刚'); this._set('updStateTitle', '已是最新版本'); this._set('sbState', '已更新 · ' + this.newVer); });
+    on('dlgRetry', () => this.showDialog('downloading'));
+    on('dlgOk', () => this.close('current'));
+    on('skipChk', () => {
+      this._skip = !this._skip;
+      const b = this.$('#skipChk'), i = this.$('#skipChkI');
+      if (b) { b.style.background = this._skip ? 'var(--accent)' : 'transparent'; b.style.borderColor = this._skip ? 'var(--accent)' : 'var(--hairline-strong)'; }
+      if (i) i.style.display = this._skip ? 'block' : 'none';
+    });
+  }
+
+  close(cardState) {
+    this._dlCancel = true; if (this._raf) cancelAnimationFrame(this._raf);
+    this.$('#scrim').style.display = 'none';
+    if (cardState) this.setCardState(cardState);
+  }
+
+  buildDemo() {
+    const arr = [['checking', '检查中'], ['available', '有更新'], ['downloading', '下载中'], ['ready', '待重启'], ['uptodate', '已最新'], ['failed', '失败']];
+    this.$('#segState').innerHTML = arr.map(a => '<button data-x="' + a[0] + '" style="border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text-muted);padding:6px 12px;border-radius:var(--radius-pill);font-size:var(--text-sm);cursor:pointer;white-space:nowrap" style-hover="border-color:var(--accent);color:var(--accent)">' + a[1] + '</button>').join('');
+    this.$('#segState').querySelectorAll('button').forEach(b => b.addEventListener('click', () => this.showDialog(b.getAttribute('data-x'))));
+  }
+
+  _wire() {
+    const on = (s, ev, fn) => { const e = this.$(s); if (e) e.addEventListener(ev, fn); };
+    on('#checkBtn', 'click', () => { if (this.cardState === 'available') this.showDialog('available'); else if (this.cardState === 'ready') this.showDialog('ready'); else this.showDialog('checking'); });
+    on('#dlgClose', 'click', () => this.close(this.state === 'ready' ? 'ready' : this.state === 'downloading' ? 'available' : this.cardState || 'current'));
+    document.querySelectorAll('[data-toggle]').forEach(btn => btn.addEventListener('click', () => {
+      const k = btn.getAttribute('data-toggle'); this.prefs[k] = !this.prefs[k];
+      const knob = btn.querySelector('span');
+      btn.style.background = this.prefs[k] ? 'var(--accent)' : 'var(--hairline-strong)';
+      if (knob) knob.style.left = this.prefs[k] ? '20px' : '2px';
+    }));
+    this._keyH = (e) => { if (e.key === 'Escape') this.close(); };
+    document.addEventListener('keydown', this._keyH);
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

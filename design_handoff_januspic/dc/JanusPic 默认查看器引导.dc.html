@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface); }
+  @keyframes janusDlgIn { from { opacity: 0; transform: translateY(10px) scale(0.99); } to { opacity: 1; transform: none; } }
+  @keyframes janusBannerIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l2.5 5 5.5.8-4 3.9.95 5.5L12 16.6 7.1 19.2 8 13.7 4 9.8l5.5-.8z"></path></symbol>
+  <symbol id="i-star-fill" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 4l2.5 5 5.5.8-4 3.9.95 5.5L12 16.6 7.1 19.2 8 13.7 4 9.8l5.5-.8z"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M8.4 12.2l2.4 2.4 4.8-4.8"></path></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-8.5 8.5M18 13.5V19a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 19V7.5A1.5 1.5 0 0 1 5.5 6H11"></path></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><circle cx="8.6" cy="9.4" r="1.6"></circle><path d="M4 16.5l4.5-4 3 2.4 3-2.6 5 4.4"></path></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.4v5.1c0 4.2-2.9 7.4-7 8.5-4.1-1.1-7-4.3-7-8.5V5.9z"></path></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 2-.9 2-2 0-1.2-1-1.7-1-2.6 0-.8.7-1.4 1.5-1.4H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"></path><circle cx="8" cy="11" r="1" fill="currentColor"></circle><circle cx="12" cy="8" r="1" fill="currentColor"></circle><circle cx="16" cy="11" r="1" fill="currentColor"></circle></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2"></rect><path d="M7 10h0M11 10h0M15 10h0M8.5 13.5h7"></path></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5L11 8"></path><path d="M14 10a3.5 3.5 0 0 0-5 0l-2.5 2.5a3.5 3.5 0 0 0 5 5L13 16"></path></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M3.8 12h16.4M12 3.8c2.4 2.2 3.6 5.1 3.6 8.2S14.4 20 12 20.2M12 3.8c-2.4 2.2-3.6 5.1-3.6 8.2S9.6 20 12 20.2"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:20;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">设置</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 设置主体 -->
+  <div style="flex:1;min-height:0;display:flex">
+    <nav style="width:220px;flex:none;border-right:1px solid var(--hairline);background:var(--surface-sunken);overflow-y:auto;padding:14px 10px">
+      <div style="font-size:var(--text-2xs);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);font-weight:600;padding:4px 8px 10px">设置</div>
+      <div id="navList"></div>
+    </nav>
+
+    <div style="flex:1;min-width:0;overflow-y:auto;background:var(--surface)">
+      <div style="max-width:740px;margin:0 auto;padding:26px 34px 60px">
+
+        <!-- 引导横幅 -->
+        <div id="banner" style="display:flex;align-items:center;gap:15px;padding:16px 18px;margin-bottom:26px;border-radius:var(--radius-lg);background:linear-gradient(100deg, color-mix(in oklab,var(--accent) 14%,var(--surface-raised)), color-mix(in oklab,var(--accent-2) 10%,var(--surface-raised)));border:1px solid var(--accent-line);box-shadow:var(--shadow-1);animation:janusBannerIn .3s ease both">
+          <span style="width:44px;height:44px;flex:none;border-radius:var(--radius-md);display:grid;place-items:center;background:var(--surface-raised);color:var(--accent);box-shadow:var(--shadow-1)"><svg style="width:24px;height:24px"><use href="#i-star"></use></svg></span>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:var(--text-md);font-weight:600">把 JanusPic 设为默认看图应用?</div>
+            <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:3px;text-wrap:pretty">当前有 <b id="bannerN" style="color:var(--text)">6</b> 种常用图片格式仍由系统「照片」打开。一键接管,双击即用 JanusPic 打开。</div>
+          </div>
+          <button id="bannerSet" style="flex:none;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border:0;background:var(--accent);color:var(--text-on-accent);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:600;cursor:pointer;white-space:nowrap" style-hover="background:var(--accent-hover)"><svg style="width:16px;height:16px"><use href="#i-star"></use></svg>设为默认</button>
+          <button id="bannerLater" style="flex:none;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;border:0;background:transparent;color:var(--text-muted);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover);color:var(--text)">稍后</button>
+          <button id="bannerClose" title="不再提示" style="flex:none;width:30px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:16px;height:16px"><use href="#i-close"></use></svg></button>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:11px;margin-bottom:4px">
+          <svg style="width:22px;height:22px;color:var(--accent)"><use href="#i-link"></use></svg>
+          <h1 style="font-size:22px;font-weight:600;margin:0">文件关联</h1>
+        </div>
+        <p style="font-size:var(--text-base);color:var(--text-muted);margin:0 0 22px;line-height:1.5">选择由 JanusPic 处理的图片格式。设为默认后,双击这些文件将用 JanusPic 打开。</p>
+
+        <!-- 汇总条 -->
+        <div style="display:flex;align-items:center;gap:14px;padding:13px 16px;margin-bottom:20px;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-md)">
+          <div style="position:relative;width:38px;height:38px;flex:none">
+            <svg viewBox="0 0 36 36" style="width:38px;height:38px;transform:rotate(-90deg)"><circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--surface-active)" stroke-width="4"></circle><circle id="ring" cx="18" cy="18" r="15.5" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="97.4" stroke-dashoffset="32"></circle></svg>
+          </div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:var(--text-sm);font-weight:600"><span id="assocCount">8</span> / <span id="assocTotal">14</span> 种格式已关联</div>
+            <div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:2px">主图片格式建议全部启用;RAW 与专业格式按需</div>
+          </div>
+          <button id="selAll" style="height:30px;padding:0 12px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;white-space:nowrap;flex:none" style-hover="background:var(--surface-hover)">全选主格式</button>
+        </div>
+
+        <!-- 格式分组 -->
+        <div id="groups"></div>
+
+        <!-- Windows 交接说明 -->
+        <div style="display:flex;align-items:flex-start;gap:12px;margin-top:24px;padding:14px 16px;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-md)">
+          <svg style="width:18px;height:18px;color:var(--text-muted);flex:none;margin-top:1px"><use href="#i-shield"></use></svg>
+          <div style="flex:1">
+            <div style="font-size:var(--text-sm);font-weight:500">Windows 需要你确认更改</div>
+            <div style="font-size:var(--text-xs);color:var(--text-muted);line-height:1.55;margin-top:3px;text-wrap:pretty">出于安全,系统会打开「默认应用」设置页由你手动确认。我们不会静默改写关联。</div>
+            <button id="openWin" style="display:inline-flex;align-items:center;gap:6px;margin-top:9px;border:0;background:transparent;color:var(--accent);font-size:var(--text-sm);font-weight:500;cursor:pointer;padding:0"><svg style="width:14px;height:14px"><use href="#i-external"></use></svg>打开 Windows 默认应用设置</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:20">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;display:block;color:var(--accent)"><use href="#i-link"></use></svg><span id="sbAssoc">8 / 14 种格式已关联</span></div>
+    <div id="sbToast" style="margin-left:auto;display:none;align-items:center;gap:7px;color:var(--success);font-weight:500"><svg style="width:14px;height:14px"><use href="#i-check"></use></svg><span id="sbToastMsg">已设为默认</span></div>
+    <div style="margin-left:auto;color:var(--text-faint)">默认查看器引导 · F34</div>
+  </div>
+
+  <!-- Windows 默认应用确认对话框(模拟系统交接) -->
+  <div id="winScrim" style="display:none;position:fixed;inset:0;z-index:100;place-items:center;background:oklch(0.12 0.01 250 / 0.42);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)">
+    <div role="dialog" aria-modal="true" style="width:min(468px, calc(100vw - 40px));background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);overflow:hidden;animation:janusDlgIn .24s cubic-bezier(.2,.7,.2,1) both">
+      <div style="display:flex;align-items:center;gap:12px;padding:16px 18px 14px;border-bottom:1px solid var(--hairline)">
+        <span style="width:34px;height:34px;flex:none;border-radius:var(--radius-sm);display:grid;place-items:center;background:var(--surface-sunken);color:var(--text-muted)"><svg style="width:19px;height:19px"><use href="#i-external"></use></svg></span>
+        <div style="flex:1"><div style="font-size:var(--text-md);font-weight:600">即将打开系统「默认应用」</div><div style="font-size:var(--text-xs);color:var(--text-faint);margin-top:2px">Windows · 默认应用设置</div></div>
+        <button id="winClose" style="width:30px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer;flex:none" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:17px;height:17px"><use href="#i-close"></use></svg></button>
+      </div>
+      <div style="padding:16px 18px 4px">
+        <div style="font-size:var(--text-sm);color:var(--text-muted);line-height:1.55;margin-bottom:13px">系统将逐项询问你确认。以下 <b id="winN" style="color:var(--text)">6</b> 种格式会请求关联到 JanusPic:</div>
+        <div id="winList" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:6px"></div>
+      </div>
+      <div style="display:flex;gap:10px;padding:16px 18px 18px">
+        <div style="flex:1"></div>
+        <button id="winCancel" style="height:36px;padding:0 16px;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:500;cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)">取消</button>
+        <button id="winGo" style="height:36px;padding:0 18px;border:0;background:var(--accent);color:var(--text-on-accent);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap" style-hover="background:var(--accent-hover)"><svg style="width:16px;height:16px"><use href="#i-external"></use></svg>前往确认</button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.groups = [
+      { id: 'common', title: '常用图片格式', hint: '建议全部启用', main: true, fmts: [
+        { ext: 'JPG', on: true }, { ext: 'JPEG', on: true }, { ext: 'PNG', on: true }, { ext: 'GIF', on: false }, { ext: 'WebP', on: false }, { ext: 'BMP', on: true }
+      ]},
+      { id: 'modern', title: '现代格式', hint: '新一代高效编码', fmts: [
+        { ext: 'AVIF', on: false }, { ext: 'HEIC', on: false }, { ext: 'JXL', on: false }
+      ]},
+      { id: 'raw', title: 'RAW 与专业', hint: '摄影 / 设计源文件', fmts: [
+        { ext: 'TIFF', on: true }, { ext: 'PSD', on: true }, { ext: 'NEF', on: false }, { ext: 'CR3', on: false }, { ext: 'DNG', on: true }
+      ]}
+    ];
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.render();
+  }
+  componentWillUnmount() { if (this._keyH) document.removeEventListener('keydown', this._keyH); if (this._toastT) clearTimeout(this._toastT); }
+
+  $(s) { return document.querySelector(s); }
+  _set(id, t) { const e = this.$('#' + id); if (e) e.textContent = t; }
+  all() { return this.groups.flatMap(g => g.fmts); }
+
+  renderNav() {
+    const items = [['#i-palette', '外观'], ['#i-keyboard', '快捷键'], ['#i-link', '文件关联'], ['#i-globe', '语言与区域']];
+    this.$('#navList').innerHTML = items.map(([ic, n], i) => {
+      const on = i === 2;
+      return '<div style="display:flex;align-items:center;gap:10px;height:38px;padding:0 10px;border-radius:var(--radius-sm);cursor:' + (on ? 'default' : 'pointer') + ';color:' + (on ? 'var(--accent)' : 'var(--text-muted)') + ';' + (on ? 'background:var(--accent-soft);font-weight:500;' : '') + '"><svg style="width:17px;height:17px;flex:none;color:' + (on ? 'var(--accent)' : 'var(--text-faint)') + '"><use href="' + ic + '"></use></svg><span style="flex:1;min-width:0;font-size:var(--text-base);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + n + '</span></div>';
+    }).join('');
+  }
+
+  render() {
+    this.renderNav();
+    this.$('#groups').innerHTML = this.groups.map((g, gi) => {
+      const onN = g.fmts.filter(f => f.on).length;
+      const head = '<div style="display:flex;align-items:center;gap:9px;margin:18px 0 10px"><span style="font-size:var(--text-sm);font-weight:600;white-space:nowrap">' + g.title + '</span><span style="font-size:var(--text-xs);color:var(--text-faint);white-space:nowrap">' + g.hint + '</span><div style="flex:1;height:1px;background:var(--hairline)"></div><span style="font-family:var(--font-mono);font-size:var(--text-xs);white-space:nowrap;color:' + (onN ? 'var(--accent)' : 'var(--text-faint)') + '">' + onN + ' / ' + g.fmts.length + '</span></div>';
+      const chips = '<div style="display:flex;flex-wrap:wrap;gap:9px">' + g.fmts.map((f, fi) => {
+        return '<button data-fmt="' + gi + '-' + fi + '" style="display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 13px 0 11px;border-radius:var(--radius-sm);cursor:pointer;white-space:nowrap;' + (f.on ? 'border:1.5px solid var(--accent);background:var(--accent-soft)' : 'border:1px solid var(--hairline-strong);background:var(--surface-raised)') + '">' +
+          '<span style="width:20px;height:20px;flex:none;border-radius:5px;display:grid;place-items:center;' + (f.on ? 'background:var(--accent);color:var(--text-on-accent)' : 'background:var(--surface-sunken);color:transparent;border:1px solid var(--hairline-strong)') + '"><svg style="width:13px;height:13px;stroke-width:3"><use href="#i-check"></use></svg></span>' +
+          '<span style="font-family:var(--font-mono);font-size:var(--text-sm);font-weight:500;color:' + (f.on ? 'var(--accent)' : 'var(--text)') + '">.' + f.ext.toLowerCase() + '</span></button>';
+      }).join('') + '</div>';
+      return head + chips;
+    }).join('');
+    this.$('#groups').querySelectorAll('[data-fmt]').forEach(b => b.addEventListener('click', () => {
+      const [gi, fi] = b.getAttribute('data-fmt').split('-').map(Number);
+      const f = this.groups[gi].fmts[fi]; f.on = !f.on; this.render();
+    }));
+    this.renderSummary();
+  }
+
+  renderSummary() {
+    const all = this.all();
+    const on = all.filter(f => f.on).length;
+    const total = all.length;
+    this._set('assocCount', on); this._set('assocTotal', total);
+    this._set('sbAssoc', on + ' / ' + total + ' 种格式已关联');
+    const ring = this.$('#ring');
+    if (ring) { const C = 97.4; ring.setAttribute('stroke-dashoffset', (C * (1 - on / total)).toFixed(1)); }
+    // banner: count common formats not yet on
+    const off = this.groups[0].fmts.filter(f => !f.on).length;
+    this._set('bannerN', off); this._set('winN', off);
+    const banner = this.$('#banner');
+    if (banner && this._bannerDismissed) banner.style.display = 'none';
+  }
+
+  _wire() {
+    const on = (s, ev, fn) => { const e = this.$(s); if (e) e.addEventListener(ev, fn); };
+    on('#selAll', 'click', () => { this.groups[0].fmts.forEach(f => f.on = true); this.render(); });
+    on('#bannerSet', 'click', () => this.openWin());
+    on('#bannerLater', 'click', () => { this._bannerDismissed = true; this.$('#banner').style.display = 'none'; });
+    on('#bannerClose', 'click', () => { this._bannerDismissed = true; this.$('#banner').style.display = 'none'; });
+    on('#openWin', 'click', () => this.openWin());
+    on('#winClose', 'click', () => this.$('#winScrim').style.display = 'none');
+    on('#winCancel', 'click', () => this.$('#winScrim').style.display = 'none');
+    on('#winGo', 'click', () => {
+      this.groups[0].fmts.forEach(f => f.on = true);
+      this.$('#winScrim').style.display = 'none';
+      this._bannerDismissed = true; this.$('#banner').style.display = 'none';
+      this.render();
+      const t = this.$('#sbToast'); this._set('sbToastMsg', 'JanusPic 已设为默认看图应用'); if (t) t.style.display = 'flex';
+      if (this._toastT) clearTimeout(this._toastT);
+      this._toastT = setTimeout(() => { if (t) t.style.display = 'none'; }, 3200);
+    });
+    this._keyH = (e) => { if (e.key === 'Escape') this.$('#winScrim').style.display = 'none'; };
+    document.addEventListener('keydown', this._keyH);
+  }
+
+  openWin() {
+    const off = this.groups[0].fmts.filter(f => !f.on);
+    const list = off.length ? off : this.groups[0].fmts;
+    this.$('#winList').innerHTML = list.map(f => '<span style="display:inline-flex;align-items:center;height:28px;padding:0 11px;border-radius:var(--radius-sm);font-family:var(--font-mono);font-size:var(--text-sm);background:var(--surface-sunken);border:1px solid var(--hairline);color:var(--text);white-space:nowrap">.' + f.ext.toLowerCase() + '</span>').join('');
+    this._set('winN', list.length);
+    this.$('#winScrim').style.display = 'grid';
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

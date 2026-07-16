@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface); }
+  input::placeholder { color: var(--text-faint); }
+  @keyframes janusDlgIn { from { opacity: 0; transform: translateY(10px) scale(0.99); } to { opacity: 1; transform: none; } }
+  @keyframes janusSpin { to { transform: rotate(360deg); } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.4v5.1c0 4.2-2.9 7.4-7 8.5-4.1-1.1-7-4.3-7-8.5V5.9z"></path></symbol>
+  <symbol id="i-shield-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.4v5.1c0 4.2-2.9 7.4-7 8.5-4.1-1.1-7-4.3-7-8.5V5.9z"></path><path d="M10 9.5l4 4M14 9.5l-4 4"></path></symbol>
+  <symbol id="i-map-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.4-6.5-10.2A6.5 6.5 0 0 1 18.5 10.8C18.5 15.6 12 21 12 21z"></path><circle cx="12" cy="10.6" r="2.3"></circle></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5a2 2 0 0 1 2-2h1.6l1.1-1.6a1.4 1.4 0 0 1 1.16-.6h4.28a1.4 1.4 0 0 1 1.16.6L17.4 6.5H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"></path><circle cx="12.5" cy="12" r="3.2"></circle></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 7.5V12l3 2"></path></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.6"></circle><path d="M5.5 20a6.5 6.5 0 0 1 13 0"></path></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h7.2a2 2 0 0 1 1.4.6l6.4 6.4a1.6 1.6 0 0 1 0 2.3l-4.8 4.8a1.6 1.6 0 0 1-2.3 0L5.1 12.2a2 2 0 0 1-.6-1.4z"></path><circle cx="8.4" cy="8.4" r="1.3" fill="currentColor" stroke="none"></circle></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11M19 7h1M4 12h5M13 12h7M4 17h9M17 17h3"></path><circle cx="16.5" cy="7" r="2"></circle><circle cx="10.5" cy="12" r="2"></circle><circle cx="14.5" cy="17" r="2"></circle></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18.5 9.5a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4 16z"></path></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5A8 8 0 1 1 4 13"></path><path d="M4.5 4v4.6h4.6"></path></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M8.4 12.2l2.4 2.4 4.8-4.8"></path></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l9.2 16H2.8z"></path><path d="M12 10v4.4"></path><circle cx="12" cy="17.2" r="0.4" fill="currentColor"></circle></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5l4 4 4-4"></path><path d="M5 19h14"></path></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2"></rect><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"></path></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.6s3.5-6.6 9-6.6 9 6.6 9 6.6-3.5 6.6-9 6.6-9-6.6-9-6.6z"></path><circle cx="12" cy="11.6" r="2.6"></circle></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:20;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">编辑</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">元数据</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button title="最小化" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button title="最大化" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button title="关闭" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 工具栏 -->
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:11px;padding:0 14px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:19">
+    <div style="display:flex;align-items:center;gap:9px;flex:none">
+      <svg style="width:18px;height:18px;display:block;color:var(--accent)"><use href="#i-shield"></use></svg>
+      <span style="font-size:var(--text-md);font-weight:600;white-space:nowrap">EXIF 编辑与隐私擦除</span>
+    </div>
+    <span style="width:1px;height:22px;background:var(--hairline);flex:none"></span>
+    <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0">
+      <span style="width:26px;height:26px;flex:none;border-radius:var(--radius-xs);overflow:hidden;background:linear-gradient(120deg, oklch(0.74 0.11 215), oklch(0.63 0.13 320));outline:1px solid var(--hairline)"></span>
+      <span style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">DSC_2087.jpg</span>
+      <span style="font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint);white-space:nowrap">6000 × 4000 · 8.4 MB</span>
+    </div>
+    <button id="undoBtn" style="display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text-muted);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;flex:none;white-space:nowrap" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-undo"></use></svg>还原全部</button>
+  </div>
+
+  <!-- 主体:预览 + 元数据编辑 -->
+  <div style="flex:1;min-height:0;display:flex">
+    <!-- 左:预览 + 地图 -->
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:radial-gradient(120% 120% at 50% 34%, var(--stage) 0%, var(--stage-edge) 100%);overflow-y:auto">
+      <div style="flex:1;min-height:300px;display:grid;place-items:center;padding:26px">
+        <div style="position:relative;width:min(74%,560px);aspect-ratio:3/2;border-radius:3px;box-shadow:var(--shadow-overlay);overflow:hidden;outline:1px solid oklch(0.4 0.02 250 / 0.18);outline-offset:-1px;background-color:oklch(0.80 0.03 220);background-image:repeating-linear-gradient(135deg, oklch(0.30 0.03 250 / 0.12) 0 2px, transparent 2px 13px), linear-gradient(118deg, oklch(0.74 0.12 205), oklch(0.60 0.07 275) 50%, oklch(0.66 0.2 350))">
+          <div style="position:absolute;left:11px;top:10px;display:flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:10.5px;color:oklch(1 0 0 / 0.72);background:oklch(0.1 0.01 250 / 0.42);padding:4px 9px;border-radius:var(--radius-pill);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">
+            <span style="width:6px;height:6px;border-radius:1px;background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%)"></span>示例图像
+          </div>
+        </div>
+      </div>
+      <!-- GPS 卡 -->
+      <div id="gpsCard" style="margin:0 26px 24px;background:var(--hud-bg);color:var(--hud-text);border:1px solid var(--hud-hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-overlay);overflow:hidden;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)">
+        <div style="display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--hud-hairline)">
+          <svg style="width:16px;height:16px;display:block;color:var(--danger)"><use href="#i-map-pin"></use></svg>
+          <span style="flex:1;font-size:var(--text-sm);font-weight:500">位置信息 (GPS)</span>
+          <span id="gpsTag" style="font-size:var(--text-2xs);font-weight:600;padding:2px 9px;border-radius:var(--radius-pill);background:color-mix(in oklab,var(--danger) 18%,transparent);color:var(--danger);white-space:nowrap">含隐私信息</span>
+        </div>
+        <div id="gpsBody" style="position:relative;height:118px;background-color:oklch(0.32 0.04 220);background-image:linear-gradient(0deg, oklch(1 0 0 / 0.05) 1px, transparent 1px), linear-gradient(90deg, oklch(1 0 0 / 0.05) 1px, transparent 1px);background-size:26px 26px">
+          <div style="position:absolute;inset:0;background-image:repeating-linear-gradient(58deg, oklch(0.62 0.02 220 / 0.5) 0 3px, transparent 3px 40px)"></div>
+          <div id="gpsPin" style="position:absolute;left:44%;top:52%;transform:translate(-50%,-100%);filter:drop-shadow(0 2px 4px oklch(0.1 0 0 / 0.55))"><svg viewBox="0 0 24 24" style="width:30px;height:30px;display:block"><path d="M12 21s-6.5-5.4-6.5-10.2A6.5 6.5 0 0 1 18.5 10.8C18.5 15.6 12 21 12 21z" fill="var(--danger)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"></path><circle cx="12" cy="10.6" r="2.3" fill="#fff"></circle></svg></div>
+          <div id="gpsCoord" style="position:absolute;left:10px;bottom:9px;font-family:var(--font-mono);font-size:var(--text-xs);color:#fff;background:oklch(0.08 0.01 250 / 0.72);padding:3px 9px;border-radius:var(--radius-xs)">35.6586° N, 139.7454° E · 东京</div>
+          <div id="gpsStripped" style="display:none;position:absolute;inset:0;background:var(--surface-sunken);color:var(--text-faint);align-items:center;justify-content:center;gap:9px;font-size:var(--text-sm)"><svg style="width:18px;height:18px;color:var(--success)"><use href="#i-shield-x"></use></svg>位置信息将被移除</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右:元数据面板 -->
+    <aside style="width:400px;flex:none;border-left:1px solid var(--hairline);background:var(--surface);display:flex;flex-direction:column">
+      <!-- 一键预设 -->
+      <div style="padding:16px 18px 14px;border-bottom:1px solid var(--hairline)">
+        <div style="font-size:var(--text-2xs);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);font-weight:600;margin-bottom:10px">隐私预设</div>
+        <div style="display:flex;gap:8px">
+          <button id="presetAll" style="flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:11px 12px;border:1px solid var(--hairline-strong);background:var(--surface-raised);border-radius:var(--radius-sm);cursor:pointer;text-align:left" style-hover="border-color:var(--accent);background:var(--accent-soft)"><svg style="width:18px;height:18px;color:var(--accent)"><use href="#i-shield-x"></use></svg><span style="font-size:var(--text-sm);font-weight:600;white-space:nowrap">清除全部</span><span style="font-size:var(--text-2xs);color:var(--text-faint);line-height:1.3">移除所有元数据</span></button>
+          <button id="presetGeo" style="flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:11px 12px;border:1px solid var(--hairline-strong);background:var(--surface-raised);border-radius:var(--radius-sm);cursor:pointer;text-align:left" style-hover="border-color:var(--accent);background:var(--accent-soft)"><svg style="width:18px;height:18px;color:var(--danger)"><use href="#i-map-pin"></use></svg><span style="font-size:var(--text-sm);font-weight:600;white-space:nowrap">仅位置</span><span style="font-size:var(--text-2xs);color:var(--text-faint);line-height:1.3">保留拍摄参数</span></button>
+          <button id="presetKeep" style="flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:11px 12px;border:1px solid var(--accent);background:var(--accent-soft);border-radius:var(--radius-sm);cursor:pointer;text-align:left"><svg style="width:18px;height:18px;color:var(--accent)"><use href="#i-sliders"></use></svg><span style="font-size:var(--text-sm);font-weight:600;white-space:nowrap">自定义</span><span style="font-size:var(--text-2xs);color:var(--text-faint);line-height:1.3">逐项选择</span></button>
+        </div>
+      </div>
+
+      <!-- 字段列表 -->
+      <div id="fieldScroll" style="flex:1;overflow-y:auto;padding:6px 0 16px"></div>
+
+      <!-- 导出条 -->
+      <div style="flex:none;padding:14px 18px;border-top:1px solid var(--hairline);background:var(--surface)">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:11px;font-size:var(--text-xs);color:var(--text-muted)">
+          <svg style="width:15px;height:15px;color:var(--text-faint);flex:none"><use href="#i-copy"></use></svg>
+          <span id="exportSummary" style="flex:1">将移除 <b id="rmCount" style="color:var(--danger)">3</b> 项 · 修改 <b id="edCount" style="color:var(--accent)">2</b> 项</span>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap"><button id="copyChk" role="checkbox" style="width:15px;height:15px;border-radius:var(--radius-xs);border:1.5px solid var(--accent);background:var(--accent);display:grid;place-items:center;color:#fff;cursor:pointer;padding:0"><svg style="width:10px;height:10px" id="copyChkI"><use href="#i-check"></use></svg></button>另存副本</label>
+        </div>
+        <div style="display:flex;gap:10px">
+          <button id="previewBtn" style="flex:none;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)"><svg style="width:15px;height:15px"><use href="#i-eye"></use></svg>预览净化后</button>
+          <button id="applyBtn" style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border:0;background:var(--accent);color:var(--text-on-accent);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:600;cursor:pointer;white-space:nowrap" style-hover="background:var(--accent-hover)"><svg style="width:16px;height:16px"><use href="#i-shield"></use></svg>应用并导出</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:20">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;display:block;color:var(--accent)"><use href="#i-shield"></use></svg><span>EXIF · IPTC · XMP</span></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div id="sbStatus">3 项将移除 · 2 项已修改</div>
+    <div id="sbToast" style="margin-left:auto;display:none;align-items:center;gap:7px;color:var(--success);font-weight:500"><svg style="width:14px;height:14px"><use href="#i-check"></use></svg><span id="sbToastMsg">已导出净化副本</span></div>
+    <div style="margin-left:auto;color:var(--text-faint)">EXIF 编辑与隐私擦除 · F30</div>
+  </div>
+
+  <!-- 应用确认对话框 -->
+  <div id="applyScrim" style="display:none;position:fixed;inset:0;z-index:100;place-items:center;background:oklch(0.12 0.01 250 / 0.42);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)">
+    <div role="dialog" aria-modal="true" style="width:min(460px, calc(100vw - 40px));background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);overflow:hidden;animation:janusDlgIn .24s cubic-bezier(.2,.7,.2,1) both">
+      <div style="padding:20px 20px 6px;display:flex;gap:14px">
+        <span style="width:40px;height:40px;flex:none;border-radius:var(--radius-md);display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)"><svg style="width:21px;height:21px"><use href="#i-shield"></use></svg></span>
+        <div style="flex:1"><div style="font-size:var(--text-md);font-weight:600">应用元数据修改?</div><div id="applyDesc" style="font-size:var(--text-sm);color:var(--text-muted);line-height:1.55;margin-top:6px;text-wrap:pretty">将移除 3 项隐私字段、修改 2 项,并把结果写入<b id="applyDest" style="color:var(--text)">新副本 DSC_2087_clean.jpg</b>。原图保持不变。</div></div>
+      </div>
+      <div id="applyList" style="margin:12px 20px 0;padding:10px 12px;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);max-height:150px;overflow-y:auto"></div>
+      <div style="display:flex;gap:10px;padding:16px 20px 18px">
+        <div style="flex:1"></div>
+        <button id="applyCancel" style="height:36px;padding:0 16px;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:500;cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)">取消</button>
+        <button id="applyConfirm" style="height:36px;padding:0 18px;border:0;background:var(--accent);color:var(--text-on-accent);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap" style-hover="background:var(--accent-hover)"><svg style="width:16px;height:16px" id="applyConfirmIcon"><use href="#i-download"></use></svg><span id="applyConfirmLabel">应用并导出</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.saveCopy = true;
+    this.preview = false;
+    // groups of metadata fields
+    this.groups = [
+      { id: 'gps', title: '位置信息', icon: '#i-map-pin', danger: true, fields: [
+        { k: 'GPS 坐标', v: '35.6586° N, 139.7454° E', priv: true, action: 'remove', editable: false },
+        { k: 'GPS 高度', v: '42.3 m', priv: true, action: 'remove', editable: false },
+        { k: '地点名称', v: '日本 · 东京都 · 港区', priv: true, action: 'remove', editable: false }
+      ]},
+      { id: 'device', title: '设备与拍摄', icon: '#i-camera', fields: [
+        { k: '相机', v: 'NIKON Z 7II', action: 'keep', editable: true },
+        { k: '镜头', v: 'NIKKOR Z 24-70mm f/2.8', action: 'keep', editable: true },
+        { k: '曝光', v: '1/500s · f/4.0 · ISO 200', action: 'keep', editable: false },
+        { k: '序列号', v: '3005421', priv: true, action: 'remove', editable: false }
+      ]},
+      { id: 'time', title: '时间', icon: '#i-clock', fields: [
+        { k: '拍摄时间', v: '2025-03-15 08:42:17', action: 'edit', editable: true },
+        { k: '时区', v: 'UTC+09:00', action: 'keep', editable: true }
+      ]},
+      { id: 'author', title: '作者与版权', icon: '#i-user', fields: [
+        { k: '作者', v: 'Kenji Watanabe', priv: true, action: 'edit', editable: true },
+        { k: '版权', v: '© 2025 K. Watanabe', action: 'keep', editable: true },
+        { k: '软件', v: 'JanusPic 2.0 · Lightroom', action: 'keep', editable: true }
+      ]},
+      { id: 'keywords', title: '关键词与描述', icon: '#i-tag', fields: [
+        { k: '标题', v: 'Tokyo Bay at dawn', action: 'keep', editable: true },
+        { k: '关键词', v: 'tokyo, sunrise, bay, travel', action: 'keep', editable: true }
+      ]}
+    ];
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.renderFields();
+    this.renderSummary();
+  }
+  componentWillUnmount() { if (this._keyH) document.removeEventListener('keydown', this._keyH); if (this._toastT) clearTimeout(this._toastT); }
+
+  $(s) { return document.querySelector(s); }
+  _set(s, t) { const e = this.$(s); if (e) e.textContent = t; }
+  allFields() { return this.groups.flatMap(g => g.fields); }
+
+  cycleAction(a) { return a === 'keep' ? 'remove' : a === 'remove' ? 'keep' : 'keep'; }
+
+  renderFields() {
+    const box = this.$('#fieldScroll');
+    box.innerHTML = this.groups.map(g => {
+      const rmN = g.fields.filter(f => f.action === 'remove').length;
+      const head = '<div style="display:flex;align-items:center;gap:9px;padding:14px 18px 8px"><svg style="width:16px;height:16px;flex:none;color:' + (g.danger ? 'var(--danger)' : 'var(--text-muted)') + '"><use href="' + g.icon + '"></use></svg><span style="flex:1;font-size:var(--text-2xs);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);font-weight:600">' + g.title + '</span>' + (rmN ? '<span style="font-size:var(--text-2xs);color:var(--danger);white-space:nowrap">移除 ' + rmN + '</span>' : '') + '</div>';
+      const rows = g.fields.map(f => this._fieldRow(g, f)).join('');
+      return head + rows;
+    }).join('');
+    box.querySelectorAll('[data-toggle]').forEach(el => el.addEventListener('click', () => {
+      const [gi, fi] = el.getAttribute('data-toggle').split('-').map(Number);
+      const f = this.groups[gi].fields[fi];
+      f.action = f.action === 'remove' ? (f._prevEdit ? 'edit' : 'keep') : 'remove';
+      this.renderFields(); this.renderSummary();
+    }));
+    box.querySelectorAll('[data-edit]').forEach(el => el.addEventListener('input', () => {
+      const [gi, fi] = el.getAttribute('data-edit').split('-').map(Number);
+      const f = this.groups[gi].fields[fi];
+      if (f.v !== el.value) { f.v = el.value; if (f.action === 'keep') { f.action = 'edit'; f._prevEdit = true; this.renderSummary(); this._markRow(gi, fi); } }
+    }));
+  }
+
+  _markRow(gi, fi) {
+    const badge = this.$('[data-badge="' + gi + '-' + fi + '"]');
+    if (badge) { badge.style.display = 'inline-flex'; badge.style.background = 'var(--accent-soft)'; badge.style.color = 'var(--accent)'; badge.textContent = '已改'; }
+  }
+
+  _fieldRow(g, f) {
+    const gi = this.groups.indexOf(g), fi = g.fields.indexOf(f);
+    const remove = f.action === 'remove';
+    const edited = f.action === 'edit';
+    const badge = remove
+      ? '<span data-badge="' + gi + '-' + fi + '" style="display:inline-flex;align-items:center;font-size:var(--text-2xs);font-weight:500;padding:1px 7px;border-radius:var(--radius-pill);background:color-mix(in oklab,var(--danger) 16%,transparent);color:var(--danger);white-space:nowrap">移除</span>'
+      : edited
+        ? '<span data-badge="' + gi + '-' + fi + '" style="display:inline-flex;align-items:center;font-size:var(--text-2xs);font-weight:500;padding:1px 7px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent);white-space:nowrap">已改</span>'
+        : '<span data-badge="' + gi + '-' + fi + '" style="display:none;align-items:center;font-size:var(--text-2xs);font-weight:500;padding:1px 7px;border-radius:var(--radius-pill);white-space:nowrap"></span>';
+    const priv = f.priv ? '<span title="隐私敏感" style="width:6px;height:6px;border-radius:50%;flex:none;background:var(--danger)"></span>' : '';
+    const valEl = (f.editable && !remove)
+      ? '<input data-edit="' + gi + '-' + fi + '" value="' + f.v.replace(/"/g, '&quot;') + '" spellcheck="false" style="width:100%;border:1px solid var(--hairline);outline:0;background:var(--surface);color:var(--text);font-size:var(--text-sm);font-family:var(--font-mono);border-radius:var(--radius-xs);padding:6px 9px" style-focus="border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)">'
+      : '<div style="font-family:var(--font-mono);font-size:var(--text-sm);color:' + (remove ? 'var(--text-faint)' : 'var(--text)') + ';padding:6px 0;' + (remove ? 'text-decoration:line-through;text-decoration-color:var(--danger)' : '') + ';word-break:break-word">' + f.v + '</div>';
+    return '<div style="padding:6px 18px 10px' + (remove ? ';opacity:.72' : '') + '">' +
+      '<div style="display:flex;align-items:center;gap:7px;margin-bottom:4px">' + priv +
+      '<span style="flex:1;font-size:var(--text-xs);color:var(--text-muted)">' + f.k + '</span>' + badge +
+      '<button data-toggle="' + gi + '-' + fi + '" title="' + (remove ? '保留此项' : '移除此项') + '" style="width:26px;height:22px;display:grid;place-items:center;border:0;border-radius:var(--radius-xs);cursor:pointer;' + (remove ? 'background:color-mix(in oklab,var(--danger) 16%,transparent);color:var(--danger)' : 'background:transparent;color:var(--text-faint)') + '" style-hover="background:var(--surface-hover)"><svg style="width:15px;height:15px">' + (remove ? '<use href="#i-undo"></use>' : '<use href="#i-shield-x"></use>') + '</svg></button>' +
+      '</div>' + valEl + '</div>';
+  }
+
+  renderSummary() {
+    const all = this.allFields();
+    const rm = all.filter(f => f.action === 'remove').length;
+    const ed = all.filter(f => f.action === 'edit').length;
+    this._set('#rmCount', rm); this._set('#edCount', ed);
+    this._set('#sbStatus', rm + ' 项将移除 · ' + ed + ' 项已修改');
+    // gps card state — stripped overlay only in preview; otherwise show map with removal intent
+    const gpsRemoved = this.groups[0].fields.every(f => f.action === 'remove');
+    this.$('#gpsStripped').style.display = (this.preview && gpsRemoved) ? 'flex' : 'none';
+    const tag = this.$('#gpsTag');
+    if (gpsRemoved) { tag.textContent = '将被移除'; tag.style.background = 'color-mix(in oklab,var(--success) 18%,transparent)'; tag.style.color = 'var(--success)'; }
+    else { tag.textContent = '含隐私信息'; tag.style.background = 'color-mix(in oklab,var(--danger) 18%,transparent)'; tag.style.color = 'var(--danger)'; }
+  }
+
+  applyPreset(mode) {
+    this.groups.forEach(g => g.fields.forEach(f => {
+      if (mode === 'all') f.action = 'remove';
+      else if (mode === 'geo') f.action = f.priv ? 'remove' : 'keep';
+    }));
+    this.renderFields(); this.renderSummary();
+    document.querySelectorAll('#presetAll,#presetGeo,#presetKeep').forEach(b => { b.style.borderColor = 'var(--hairline-strong)'; b.style.background = 'var(--surface-raised)'; });
+    const active = mode === 'all' ? '#presetAll' : mode === 'geo' ? '#presetGeo' : '#presetKeep';
+    const b = this.$(active); if (b) { b.style.borderColor = 'var(--accent)'; b.style.background = 'var(--accent-soft)'; }
+  }
+
+  openApply() {
+    const all = this.allFields();
+    const rm = all.filter(f => f.action === 'remove');
+    const ed = all.filter(f => f.action === 'edit');
+    this._set('#applyConfirmLabel', this.saveCopy ? '应用并导出副本' : '应用并覆盖');
+    const dest = this.saveCopy ? '新副本 DSC_2087_clean.jpg' : '原文件 DSC_2087.jpg（覆盖）';
+    this.$('#applyDest').textContent = dest;
+    this._set('#applyDesc', ''); // rebuild
+    this.$('#applyDesc').innerHTML = '将移除 <b style="color:var(--danger)">' + rm.length + '</b> 项隐私字段、修改 <b style="color:var(--accent)">' + ed.length + '</b> 项,并写入 <b style="color:var(--text)">' + dest + '</b>。原图' + (this.saveCopy ? '保持不变' : '将被覆盖') + '。';
+    this.$('#applyList').innerHTML = [...rm.map(f => ['remove', f.k, f.v]), ...ed.map(f => ['edit', f.k, f.v])].map(([t, k, v]) =>
+      '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:var(--text-xs)"><svg style="width:13px;height:13px;flex:none;color:' + (t === 'remove' ? 'var(--danger)' : 'var(--accent)') + '"><use href="' + (t === 'remove' ? '#i-shield-x' : '#i-edit') + '"></use></svg><span style="color:var(--text-muted);white-space:nowrap">' + k + '</span><span style="flex:1;text-align:right;font-family:var(--font-mono);color:' + (t === 'remove' ? 'var(--text-faint)' : 'var(--text)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (t === 'remove' ? '移除' : v) + '</span></div>'
+    ).join('') || '<div style="font-size:var(--text-xs);color:var(--text-faint);text-align:center;padding:8px">无更改</div>';
+    this.$('#applyScrim').style.display = 'grid';
+  }
+
+  doApply() {
+    this.$('#applyScrim').style.display = 'none';
+    const t = this.$('#sbToast');
+    this._set('#sbToastMsg', this.saveCopy ? '已导出净化副本 DSC_2087_clean.jpg' : '已覆盖并净化 DSC_2087.jpg');
+    if (t) t.style.display = 'flex';
+    if (this._toastT) clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => { if (t) t.style.display = 'none'; }, 3200);
+  }
+
+  _wire() {
+    const on = (s, ev, fn) => { const e = this.$(s); if (e) e.addEventListener(ev, fn); };
+    on('#presetAll', 'click', () => this.applyPreset('all'));
+    on('#presetGeo', 'click', () => this.applyPreset('geo'));
+    on('#presetKeep', 'click', () => { document.querySelectorAll('#presetAll,#presetGeo').forEach(b => { b.style.borderColor = 'var(--hairline-strong)'; b.style.background = 'var(--surface-raised)'; }); const b = this.$('#presetKeep'); b.style.borderColor = 'var(--accent)'; b.style.background = 'var(--accent-soft)'; });
+    on('#undoBtn', 'click', () => {
+      this.groups.forEach(g => g.fields.forEach(f => { f.action = f._orig || (f.action); }));
+      // reset to defaults by rebuilding original actions
+      this.componentDidMount();
+    });
+    on('#copyChk', 'click', () => {
+      this.saveCopy = !this.saveCopy;
+      const b = this.$('#copyChk'), i = this.$('#copyChkI');
+      if (b) { b.style.background = this.saveCopy ? 'var(--accent)' : 'transparent'; b.style.borderColor = this.saveCopy ? 'var(--accent)' : 'var(--hairline-strong)'; }
+      if (i) i.style.display = this.saveCopy ? 'block' : 'none';
+    });
+    on('#previewBtn', 'click', () => {
+      this.preview = !this.preview;
+      const b = this.$('#previewBtn');
+      this.$('#gpsStripped').style.display = (this.preview && this.groups[0].fields.every(f => f.action === 'remove')) ? 'flex' : 'none';
+      if (b) { b.style.background = this.preview ? 'var(--accent-soft)' : 'var(--surface-raised)'; b.style.color = this.preview ? 'var(--accent)' : 'var(--text)'; b.style.borderColor = this.preview ? 'var(--accent)' : 'var(--hairline-strong)'; }
+      if (!this.preview) this.renderSummary();
+    });
+    on('#applyBtn', 'click', () => this.openApply());
+    on('#applyCancel', 'click', () => this.$('#applyScrim').style.display = 'none');
+    on('#applyConfirm', 'click', () => this.doApply());
+    this._keyH = (e) => { if (e.key === 'Escape') this.$('#applyScrim').style.display = 'none'; };
+    document.addEventListener('keydown', this._keyH);
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

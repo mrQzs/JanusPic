@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  body { margin: 0; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { color: var(--accent-hover); }
+  ::selection { background: var(--accent-soft); }
+</style>
+</helmet>
+
+<div style="font-family:var(--font-ui);color:var(--text);font-size:var(--text-base);-webkit-font-smoothing:antialiased;min-height:100vh;background:radial-gradient(120% 78% at 12% -6%, oklch(0.70 0.13 215 / 0.07) 0%, transparent 52%), radial-gradient(120% 82% at 102% 106%, oklch(0.62 0.21 350 / 0.07) 0%, transparent 52%), var(--surface-sunken)">
+
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"></path></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2 12h2.5M19.5 12H22M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"></path></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5l9.2 16h-18.4z"></path><path d="M12 10v4.2M12 17h.01"></path></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.6 4.5L19 7"></path></symbol>
+  </svg>
+
+  <!-- ============ TOP BAR ============ -->
+  <header style="display:flex;align-items:center;gap:13px;max-width:1180px;margin:0 auto;padding:24px 32px 0">
+    <span style="width:38px;height:38px;border-radius:50%;position:relative;display:block;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 1.2px), var(--surface) calc(50% - 1.2px) calc(50% + 1.2px), var(--janus-magenta) calc(50% + 1.2px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.16)">
+      <span style="position:absolute;inset:9px;border-radius:50%;background:var(--surface-sunken)"></span>
+      <span style="position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg,var(--janus-cyan) 0 50%,var(--janus-magenta) 50%);z-index:1"></span>
+    </span>
+    <span style="font-size:19px;font-weight:500;letter-spacing:.2px">Janus<b style="font-weight:700">Pic</b></span>
+    <span style="width:1px;height:16px;background:var(--hairline-strong)"></span>
+    <span style="font-size:var(--text-sm);color:var(--text-muted);font-weight:500;white-space:nowrap">设计缺口分析</span>
+    <button id="gapThemeBtn" title="切换主题" style="margin-left:auto;width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--hairline);background:var(--surface-raised);border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer">
+      <svg style="width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block"><use href="#i-moon"></use></svg>
+    </button>
+  </header>
+
+  <main style="max-width:1180px;margin:0 auto;padding:0 32px 76px">
+
+    <!-- ============ HERO ============ -->
+    <section style="padding:34px 0 4px">
+      <div style="font-family:var(--font-mono);font-size:var(--text-xs);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);font-weight:500">UI 设计审计 · 基于 mrQzs / JanusPic</div>
+      <h1 style="font-size:41px;line-height:1.08;font-weight:600;margin:13px 0 0;letter-spacing:-0.01em">功能 UI 设计缺口分析</h1>
+      <p style="font-size:var(--text-md);color:var(--text-muted);line-height:1.6;margin:14px 0 0;max-width:730px;text-wrap:pretty">把「产品差距清单」列出的 36 项功能(F01–F36)逐条比对高保真交付包。本轮已将 <b style="color:var(--text)">12 项 UI 缺口全部补齐</b> —— 36 项功能现已 100% 有交代:<b style="color:var(--text)">25 项已出设计稿</b>,11 项无需专门 UI。</p>
+    </section>
+
+    <!-- ============ STATS ============ -->
+    <section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:13px;margin-top:26px">
+      <div style="padding:17px 18px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+        <div style="font-family:var(--font-mono);font-size:38px;font-weight:600;line-height:1;color:var(--text)">36</div>
+        <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:8px">功能条目 · F01–F36</div>
+      </div>
+      <div style="padding:17px 18px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+        <div style="font-family:var(--font-mono);font-size:38px;font-weight:600;line-height:1;color:var(--success)">25</div>
+        <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:8px">已出高保真稿</div>
+      </div>
+      <div style="padding:17px 18px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 34%,var(--hairline));border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+        <div style="font-family:var(--font-mono);font-size:38px;font-weight:600;line-height:1;color:var(--success)">0</div>
+        <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:8px">剩余 UI 缺口 · 已清零</div>
+      </div>
+      <div style="padding:17px 18px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+        <div style="font-family:var(--font-mono);font-size:38px;font-weight:600;line-height:1;color:var(--text-faint)">11</div>
+        <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:8px">无需专门 UI</div>
+      </div>
+    </section>
+
+    <!-- ============ DEBT CALLOUT ============ -->
+    <section style="display:flex;align-items:flex-start;gap:14px;margin-top:16px;padding:16px 18px;background:color-mix(in oklab,var(--success) 8%,var(--surface-raised));border:1px solid color-mix(in oklab,var(--success) 30%,transparent);border-radius:var(--radius-lg)">
+      <svg style="width:22px;height:22px;flex:none;margin-top:1px;fill:none;stroke:var(--success);stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><use href="#i-check"></use></svg>
+      <div>
+        <div style="font-size:var(--text-md);font-weight:600;line-height:1.35">12 项 UI 缺口<span style="color:var(--success)">已全部补齐</span> —— 其中含 4 项「代码已实现却零设计」的设计欠债(下方高亮),现均有高保真设计稿</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:11px">
+          <a href="JanusPic 压缩包直读.dc.html" style="font-size:var(--text-sm);font-weight:500;padding:5px 11px;border-radius:var(--radius-pill);background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 30%,var(--hairline));white-space:nowrap;color:var(--text);display:inline-flex;align-items:center;gap:6px"><b style="font-family:var(--font-mono);color:var(--success)">F21</b> 压缩包直读 →</a>
+          <a href="JanusPic 动图播放.dc.html" style="font-size:var(--text-sm);font-weight:500;padding:5px 11px;border-radius:var(--radius-pill);background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 30%,var(--hairline));white-space:nowrap;color:var(--text);display:inline-flex;align-items:center;gap:6px"><b style="font-family:var(--font-mono);color:var(--success)">F18</b> 动图播放 →</a>
+          <a href="JanusPic 画中画放大.dc.html" style="font-size:var(--text-sm);font-weight:500;padding:5px 11px;border-radius:var(--radius-pill);background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 30%,var(--hairline));white-space:nowrap;color:var(--text);display:inline-flex;align-items:center;gap:6px"><b style="font-family:var(--font-mono);color:var(--success)">F04</b> 画中画放大 →</a>
+          <a href="JanusPic 打开网络图片.dc.html" style="font-size:var(--text-sm);font-weight:500;padding:5px 11px;border-radius:var(--radius-pill);background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 30%,var(--hairline));white-space:nowrap;color:var(--text);display:inline-flex;align-items:center;gap:6px"><b style="font-family:var(--font-mono);color:var(--success)">F11</b> 网络 URL 打开 →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ LEGEND ============ -->
+    <sc-if value="{{ showLegend }}" hint-placeholder-val="{{ true }}">
+    <section style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-top:20px;font-size:var(--text-sm);color:var(--text-muted)">
+      <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:var(--success)"></span>代码已实现</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+      <span style="width:1px;height:13px;background:var(--hairline)"></span>
+      <span style="color:var(--text-faint)">建议外壳:</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:2px;background:var(--accent)"></span>A 看图态(青)</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:2px;background:var(--accent-2)"></span>B 工作台 / C 对话框(品红)</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:2px;background:var(--text-faint)"></span>系统 / 设置</span>
+    </section>
+    </sc-if>
+
+    <!-- ============ TIER 1 · 整屏 / 面板级 ============ -->
+    <section style="margin-top:36px">
+      <div style="display:flex;align-items:center;gap:11px;margin-bottom:16px">
+        <span style="width:12px;height:12px;border-radius:3px;background:var(--danger);flex:none"></span>
+        <h2 style="font-size:18px;font-weight:600;margin:0">整屏 / 面板级缺口</h2>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-muted);background:var(--surface-sunken);padding:2px 8px;border-radius:var(--radius-pill)">6</span>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--success);background:color-mix(in oklab,var(--success) 13%,transparent);padding:2px 8px;border-radius:var(--radius-pill)">✓ 6 全部出稿</span>
+        <span style="width:1px;height:14px;background:var(--hairline)"></span>
+        <span style="font-size:var(--text-sm);color:var(--text-faint)">需要完整出稿的新界面或新面板</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(346px,1fr));gap:14px">
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--danger);background:color-mix(in oklab,var(--danger) 13%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F21</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--success)"><span style="width:7px;height:7px;border-radius:50%;background:var(--success)"></span>代码已实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent)">A 看图态</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">压缩包直读 ZIP / RAR / 7z</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">压缩包要作为「虚拟目录」进入文件浏览——面包屑深入 .zip/.cbz、归档条目角标、加密包密码框、抽取进度与失败态。现有「文件浏览」屏未覆盖归档浏览。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P44 · P0</span><a href="JanusPic 压缩包直读.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--danger);background:color-mix(in oklab,var(--danger) 13%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F28</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent)">A + 对话框</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">标签 / 关键词 + 智能文件夹</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">全新素材管理子系统:标签编辑面板、图片标签胶囊、左栏按标签筛选、智能文件夹创建对话框、关键词批量赋值。整块零设计。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P64 / P65</span><a href="JanusPic 标签与智能文件夹.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--danger);background:color-mix(in oklab,var(--danger) 13%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F29</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-2-soft);color:var(--accent-2)">B 工作台</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">重复 / 相似图片清理</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">独立清理工具:扫描设置 → 进度 → 相似分组结果网格 → 每组「保留 / 删除」选择 → 回收站安全批删 → 汇总。零设计。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P66 / P67</span><a href="JanusPic 重复图片清理.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--danger);background:color-mix(in oklab,var(--danger) 13%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F31</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent)">A 叠加层</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">OCR 文字提取</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">触发入口 + 识别结果:文字浮层 / 侧面板(可选中复制)、原图上文本框定位、语言选择、复制与导出。零设计。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P81 · P1</span><a href="JanusPic OCR文字提取.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--danger);background:color-mix(in oklab,var(--danger) 13%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F32</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--surface-sunken);color:var(--text-muted);border:1px solid var(--hairline)">系统 + C</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">屏幕截图</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">捕获模式选择(全屏 / 区域 / 窗口)+ 区域选择遮罩 + 尺寸读数,截图后交接已设计的「标注」屏。捕获流程本身未设计。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P63 相关</span><a href="JanusPic 截图工具.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--danger);background:color-mix(in oklab,var(--danger) 13%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F30</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-2-soft);color:var(--accent-2)">C 对话框</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">EXIF 编辑与隐私擦除</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">「信息与管理对话框」EXIF 现为只读——缺编辑态(改拍摄时间 / 方向)与导出选项「去除 GPS / 全部元数据」。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划外 · 本次调研新发现</span><a href="JanusPic EXIF编辑与隐私擦除.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- ============ TIER 2 · 中小型 ============ -->
+    <section style="margin-top:38px">
+      <div style="display:flex;align-items:center;gap:11px;margin-bottom:16px">
+        <span style="width:12px;height:12px;border-radius:3px;background:var(--warning);flex:none"></span>
+        <h2 style="font-size:18px;font-weight:600;margin:0">中小型缺口 · 对话框 / 叠加层</h2>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-muted);background:var(--surface-sunken);padding:2px 8px;border-radius:var(--radius-pill)">8</span>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--success);background:color-mix(in oklab,var(--success) 13%,transparent);padding:2px 8px;border-radius:var(--radius-pill)">✓ 8 全部出稿</span>
+        <span style="width:1px;height:14px;background:var(--hairline)"></span>
+        <span style="font-size:var(--text-sm);color:var(--text-faint)">单个对话框、浮层或画布叠加层</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(286px,1fr));gap:14px">
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F18</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--success)"><span style="width:7px;height:7px;border-radius:50%;background:var(--success)"></span>代码已实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent)">A 叠加层</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">GIF / WebP / APNG 动图播放</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">动图播放控件缺设计:播放 / 暂停、帧进度 scrub、帧计数、循环、逐帧步进。play/pause 图标现仅幻灯片与批处理用到,看图态无动图 HUD。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">已完成</span><a href="JanusPic 动图播放.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F04</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--success)"><span style="width:7px;height:7px;border-radius:50%;background:var(--success)"></span>代码已实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent)">A 叠加层</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">画中画放大面板</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">常驻视口一角的放大面板(逆向采样 + 准星),区别于已设计的「跟随鼠标放大镜」;此常驻面板样式未出稿。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P22</span><a href="JanusPic 画中画放大.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F11</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--success)"><span style="width:7px;height:7px;border-radius:50%;background:var(--success)"></span>代码已实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-2-soft);color:var(--accent-2)">C 对话框</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">网络 URL 直接打开</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">「打开网络图片…」(Ctrl+U)URL 输入对话框 + 下载中 / 失败 / 非图片错误态。未设计。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P42</span><a href="JanusPic 打开网络图片.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F24</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent)">A 显示控件</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">EXR / HDR 高动态范围</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">HDR 显示的色调映射控件(曝光 / gamma 档位),浮点 → 显示映射的看图态微 UI。16-bit 管线已在,缺显示端控件。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P39</span><a href="JanusPic HDR色调映射.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F27</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent)">A 浏览网格</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">视频首帧缩略图</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">浏览网格中视频文件的缩略图播放角标 + 时长标签;现信息面板仅文字标类型,网格无视频处理。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P41</span><a href="JanusPic 视频缩略图.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F14</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--surface-sunken);color:var(--text-muted);border:1px solid var(--hairline)">系统托盘</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">托盘常驻与快速呼出</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">系统托盘图标 + 托盘右键菜单 + 快速呼出面板。未设计。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P61</span><a href="JanusPic 托盘常驻.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F33</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-2-soft);color:var(--accent-2)">C 对话框</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">自动更新</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">「发现新版本」对话框 + 差分下载进度 + 重启替换提示(需克制不骚扰)。现仅「检查更新」入口。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P62</span><a href="JanusPic 自动更新.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:8px;padding:15px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--warning);background:color-mix(in oklab,var(--warning) 16%,transparent);padding:2px 7px;border-radius:var(--radius-pill)">F35</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--surface-sunken);color:var(--text-muted);border:1px solid var(--hairline)">设置 + A</span>
+          </div>
+          <h3 style="font-size:14.5px;font-weight:600;margin:0;line-height:1.25">鼠标手势</h3>
+          <p style="font-size:12px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">设置内手势映射编辑(手势 → 动作)+ 屏上手势轨迹反馈。未设计。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划外</span><a href="JanusPic 鼠标手势.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- ============ TIER 3 · 局部增补 ============ -->
+    <section style="margin-top:38px">
+      <div style="display:flex;align-items:center;gap:11px;margin-bottom:16px">
+        <span style="width:12px;height:12px;border-radius:3px;background:var(--accent);flex:none"></span>
+        <h2 style="font-size:18px;font-weight:600;margin:0">局部增补 · 扩展现有屏</h2>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-muted);background:var(--surface-sunken);padding:2px 8px;border-radius:var(--radius-pill)">2</span>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--success);background:color-mix(in oklab,var(--success) 13%,transparent);padding:2px 8px;border-radius:var(--radius-pill)">✓ 2 全部出稿</span>
+        <span style="width:1px;height:14px;background:var(--hairline)"></span>
+        <span style="font-size:var(--text-sm);color:var(--text-faint)">在已有设计稿上补控件即可,非整屏</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(346px,1fr));gap:14px">
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);padding:2px 7px;border-radius:var(--radius-pill)">F34</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--surface-sunken);color:var(--text-muted);border:1px solid var(--hairline)">设置页</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">默认查看器引导与文件关联</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">「设置」已含文件关联页;缺主动「设为默认」引导 + 跳转 Windows 默认应用设置页的文明版 onboarding 流程。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 P55 / P56</span><a href="JanusPic 默认查看器引导.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+        <article style="display:flex;flex-direction:column;gap:9px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-md);box-shadow:var(--shadow-1)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);padding:2px 7px;border-radius:var(--radius-pill)">F36</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-faint)"><span style="width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-faint)"></span>代码待实现</span>
+            <span style="margin-left:auto;font-size:10.5px;font-weight:500;padding:2px 8px;border-radius:var(--radius-pill);background:var(--surface-sunken);color:var(--text-muted);border:1px solid var(--hairline)">设置项</span>
+          </div>
+          <h3 style="font-size:15px;font-weight:600;margin:0;line-height:1.25">国际化 i18n(中 / 英)</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:0;text-wrap:pretty">「设置」内语言切换项 + 中英文长度差异下的布局弹性验证;主要是全局机制,UI 控件轻量。</p>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint)">规划 A2</span><a href="JanusPic 国际化设置.dc.html" style="margin-left:auto;font-size:11px;font-weight:600;color:var(--success);white-space:nowrap">✓ 已出稿 →</a></div>
+        </article>
+
+      </div>
+    </section>
+
+    <sc-if value="{{ showReference }}" hint-placeholder-val="{{ true }}">
+    <!-- ============ REF · 已设计 ============ -->
+    <section style="margin-top:44px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:15px">
+        <svg style="width:17px;height:17px;fill:none;stroke:var(--success);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round"><use href="#i-check"></use></svg>
+        <h2 style="font-size:16px;font-weight:600;margin:0;color:var(--text-muted)">已有设计稿 · 参考</h2>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-muted);background:var(--surface-sunken);padding:2px 8px;border-radius:var(--radius-pill)">25</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:9px">
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F03</b><span style="font-size:12.5px;font-weight:500">前后对比</span><span style="font-size:11px;color:var(--text-faint)">对比选片 · 编辑对比条</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F05</b><span style="font-size:12.5px;font-weight:500">调色板</span><span style="font-size:11px;color:var(--text-faint)">→ 调色板屏</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F06</b><span style="font-size:12.5px;font-weight:500">打印预览</span><span style="font-size:11px;color:var(--text-faint)">→ 打印预览 + 设置打印默认值</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F07</b><span style="font-size:12.5px;font-weight:500">图片转 PDF</span><span style="font-size:11px;color:var(--text-faint)">→ 图片转PDF屏</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F08</b><span style="font-size:12.5px;font-weight:500">双页模式</span><span style="font-size:11px;color:var(--text-faint)">→ 双页模式屏</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F09</b><span style="font-size:12.5px;font-weight:500">长图分割</span><span style="font-size:11px;color:var(--text-faint)">→ 长图分割屏</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F10</b><span style="font-size:12.5px;font-weight:500">图片拼接</span><span style="font-size:11px;color:var(--text-faint)">→ 拼图屏</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F22</b><span style="font-size:12.5px;font-weight:500">批量处理</span><span style="font-size:11px;color:var(--text-faint)">→ 批处理 · 缩放 · 水印 · 格式转换</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F23</b><span style="font-size:12.5px;font-weight:500">深色主题</span><span style="font-size:11px;color:var(--text-faint)">→ 全 31 屏双主题已就位</span></span>
+        <a href="JanusPic 压缩包直读.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F21</b><span style="font-size:12.5px;font-weight:500">压缩包直读</span><span style="font-size:11px;color:var(--text-faint)">→ 虚拟目录 · 本轮新增</span></a>
+        <a href="JanusPic 动图播放.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F18</b><span style="font-size:12.5px;font-weight:500">动图播放</span><span style="font-size:11px;color:var(--text-faint)">→ 看图态 HUD · 本轮新增</span></a>
+        <a href="JanusPic 画中画放大.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F04</b><span style="font-size:12.5px;font-weight:500">画中画放大</span><span style="font-size:11px;color:var(--text-faint)">→ 常驻放大面板 · 本轮新增</span></a>
+        <a href="JanusPic 打开网络图片.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F11</b><span style="font-size:12.5px;font-weight:500">网络 URL 打开</span><span style="font-size:11px;color:var(--text-faint)">→ C 对话框 · 本轮新增</span></a>
+        <a href="JanusPic 标签与智能文件夹.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F28</b><span style="font-size:12.5px;font-weight:500">标签 / 智能文件夹</span><span style="font-size:11px;color:var(--text-faint)">→ 素材管理 · 本轮新增</span></a>
+        <a href="JanusPic 重复图片清理.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F29</b><span style="font-size:12.5px;font-weight:500">重复图片清理</span><span style="font-size:11px;color:var(--text-faint)">→ 清理工作台 · 本轮新增</span></a>
+        <a href="JanusPic EXIF编辑与隐私擦除.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F30</b><span style="font-size:12.5px;font-weight:500">EXIF 编辑 / 隐私擦除</span><span style="font-size:11px;color:var(--text-faint)">→ C 对话框 · 本轮新增</span></a>
+        <a href="JanusPic HDR色调映射.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F24</b><span style="font-size:12.5px;font-weight:500">HDR 色调映射</span><span style="font-size:11px;color:var(--text-faint)">→ 显示控件 · 本轮新增</span></a>
+        <a href="JanusPic 视频缩略图.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F27</b><span style="font-size:12.5px;font-weight:500">视频缩略图</span><span style="font-size:11px;color:var(--text-faint)">→ 浏览网格 · 本轮新增</span></a>
+        <a href="JanusPic 托盘常驻.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F14</b><span style="font-size:12.5px;font-weight:500">托盘常驻</span><span style="font-size:11px;color:var(--text-faint)">→ 系统托盘 · 本轮新增</span></a>
+        <a href="JanusPic 自动更新.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F33</b><span style="font-size:12.5px;font-weight:500">自动更新</span><span style="font-size:11px;color:var(--text-faint)">→ 更新对话框 · 本轮新增</span></a>
+        <a href="JanusPic 鼠标手势.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F35</b><span style="font-size:12.5px;font-weight:500">鼠标手势</span><span style="font-size:11px;color:var(--text-faint)">→ 手势轨迹 · 本轮新增</span></a>
+        <a href="JanusPic OCR文字提取.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F31</b><span style="font-size:12.5px;font-weight:500">OCR 文字提取</span><span style="font-size:11px;color:var(--text-faint)">→ 识别面板 · 本轮新增</span></a>
+        <a href="JanusPic 截图工具.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F32</b><span style="font-size:12.5px;font-weight:500">屏幕截图</span><span style="font-size:11px;color:var(--text-faint)">→ 捕获遮罩 · 本轮新增</span></a>
+        <a href="JanusPic 默认查看器引导.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F34</b><span style="font-size:12.5px;font-weight:500">默认查看器引导</span><span style="font-size:11px;color:var(--text-faint)">→ onboarding · 本轮新增</span></a>
+        <a href="JanusPic 国际化设置.dc.html" style="display:inline-flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-raised);border:1px solid color-mix(in oklab,var(--success) 28%,var(--hairline));border-radius:var(--radius-sm);white-space:nowrap;color:var(--text)"><b style="font-family:var(--font-mono);font-size:11px;color:var(--success)">F36</b><span style="font-size:12.5px;font-weight:500">国际化 i18n</span><span style="font-size:11px;color:var(--text-faint)">→ 语言切换 · 本轮新增</span></a>
+      </div>
+    </section>
+
+    <!-- ============ REF · 无需专门 UI ============ -->
+    <section style="margin-top:32px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:15px">
+        <span style="width:10px;height:10px;border-radius:3px;background:var(--text-faint);flex:none"></span>
+        <h2 style="font-size:16px;font-weight:600;margin:0;color:var(--text-muted)">无需专门 UI · 菜单级 / 透明解码 / 内部</h2>
+        <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-muted);background:var(--surface-sunken);padding:2px 8px;border-radius:var(--radius-pill)">11</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:9px">
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F01</b><span style="font-size:12px">剪贴板互通</span><span style="font-size:11px;color:var(--text-faint)">编辑菜单命令</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F02</b><span style="font-size:12px">设为壁纸</span><span style="font-size:11px;color:var(--text-faint)">右键三样式子菜单</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F12</b><span style="font-size:12px">SVG 预览</span><span style="font-size:11px;color:var(--text-faint)">透明解码</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F13</b><span style="font-size:12px">WebP</span><span style="font-size:11px;color:var(--text-faint)">勘误 · 随 F18</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F15</b><span style="font-size:12px">CLI 参数</span><span style="font-size:11px;color:var(--text-faint)">命令行</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F16</b><span style="font-size:12px">高 DPI 审查</span><span style="font-size:11px;color:var(--text-faint)">内部审查</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F17</b><span style="font-size:12px">绿色便携版</span><span style="font-size:11px;color:var(--text-faint)">打包形态</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F19</b><span style="font-size:12px">AVIF 解码</span><span style="font-size:11px;color:var(--text-faint)">透明解码</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F20</b><span style="font-size:12px">JPEG XL 解码</span><span style="font-size:11px;color:var(--text-faint)">透明解码</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F25</b><span style="font-size:12px">PSD 扁平预览</span><span style="font-size:11px;color:var(--text-faint)">透明解码 · 至多角标</span></span>
+        <span style="display:inline-flex;align-items:baseline;gap:8px;padding:7px 11px;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-sm);white-space:nowrap"><b style="font-family:var(--font-mono);font-size:11px;color:var(--text-faint)">F26</b><span style="font-size:12px">DDS / TGA</span><span style="font-size:11px;color:var(--text-faint)">透明解码</span></span>
+      </div>
+    </section>
+    </sc-if>
+
+    <!-- ============ FOOTER ============ -->
+    <footer style="margin-top:46px;padding-top:18px;border-top:1px solid var(--hairline);font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-faint);line-height:1.7">
+      来源:mrQzs/JanusPic · docs/产品差距分析 F01–F36 &nbsp;×&nbsp; design_handoff_januspic 交付包(31 屏)+ 本轮补齐 12 项 UI 缺口 · 审计 2026-07<br>
+      口径:「已实现」= 代码落地(差距清单标 ✅);「已设计」= 项目内存在对应高保真 HTML 稿。二者独立 —— 12 项 UI 缺口已全部出稿,36 项功能 100% 覆盖:25 项有设计稿 · 11 项无需专门 UI。
+    </footer>
+
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{
+  &quot;hideReference&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: false, &quot;tsType&quot;: &quot;boolean&quot;, &quot;section&quot;: &quot;显示&quot;},
+  &quot;showLegend&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: true, &quot;tsType&quot;: &quot;boolean&quot;, &quot;section&quot;: &quot;显示&quot;}
+}">
+class Component extends DCLogic {
+  componentDidMount() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = document.getElementById('gapThemeBtn');
+      const setIcon = (t) => {
+        const u = btn && btn.querySelector('use');
+        if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
+      };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+  renderVals() {
+    const hideRef = this.props.hideReference ?? false;
+    return {
+      showReference: !hideRef,
+      showLegend: this.props.showLegend ?? true,
+    };
+  }
+}
+</script>
+</body>
+</html>

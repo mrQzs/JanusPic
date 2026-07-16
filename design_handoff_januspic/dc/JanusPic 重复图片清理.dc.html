@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font-ui); background: var(--stage-edge); overflow: hidden; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-pill); border: 3px solid var(--surface); }
+  input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--hairline-strong); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); margin-top: -5.5px; box-shadow: 0 1px 3px oklch(0 0 0 / 0.3); cursor: pointer; }
+  @keyframes janusSpin { to { transform: rotate(360deg); } }
+  @keyframes janusDlgIn { from { opacity: 0; transform: translateY(10px) scale(0.99); } to { opacity: 1; transform: none; } }
+  @keyframes janusScan { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
+</style>
+</helmet>
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2"></rect><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"></path></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 21 8l-9 4.5L3 8z"></path><path d="M3 12l9 4.5L21 12M3 16l9 4.5L21 16"></path></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M4 12h16"></path></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.4v5.1c0 4.2-2.9 7.4-7 8.5-4.1-1.1-7-4.3-7-8.5V5.9z"></path><path d="M9 12l2 2 4-4"></path></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9 7V5.4A1.4 1.4 0 0 1 10.4 4h3.2A1.4 1.4 0 0 1 15 5.4V7M6.5 7l.9 11.2A1.6 1.6 0 0 0 9 19.7h6a1.6 1.6 0 0 0 1.6-1.5L17.5 7"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M8.4 12.2l2.4 2.4 4.8-4.8"></path></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M20 20l-5.2-5.2"></path></symbol>
+  <symbol id="i-rotate-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8.5A8 8 0 1 0 20 13"></path><path d="M19.5 4v4.6h-4.6"></path></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1"></rect><rect x="13" y="4" width="7" height="7" rx="1"></rect><rect x="4" y="13" width="7" height="7" rx="1"></rect><rect x="13" y="13" width="7" height="7" rx="1"></rect></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 4.5l2.3 4.7 5.2.76-3.75 3.66.9 5.18L12 16.3l-4.65 2.5.9-5.18L4.5 9.96l5.2-.76z"></path></symbol>
+  <symbol id="i-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"></path></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"></path><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.3A7.8 7.8 0 0 1 9.7 4.5a7.8 7.8 0 1 0 9.8 9.8z"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"></path></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1"></rect></symbol>
+  <symbol id="i-win-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+</svg>
+
+<div id="app" style="position:fixed;inset:0;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-family:var(--font-ui);font-size:var(--text-base);transition:background .25s ease">
+
+  <!-- 菜单栏 -->
+  <div style="height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:20;-webkit-user-select:none;user-select:none">
+    <div style="display:flex;align-items:center;gap:9px;padding-right:6px;flex:none">
+      <span style="width:25px;height:25px;border-radius:50%;position:relative;flex:none;background:linear-gradient(96deg, var(--janus-cyan) 0 calc(50% - 0.9px), var(--surface) calc(50% - 0.9px) calc(50% + 0.9px), var(--janus-magenta) calc(50% + 0.9px) 100%);box-shadow:inset 0 0 0 1px oklch(0.5 0.02 250 / 0.12)">
+        <span style="position:absolute;inset:6.5px;border-radius:50%;background:var(--surface)"></span>
+        <span style="position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%);z-index:1"></span>
+      </span>
+      <span style="font-weight:600;font-size:15px;letter-spacing:.2px">Janus<b style="font-weight:600">Pic</b></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:1px;flex:none">
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">文件</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">视图</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--accent);background:var(--accent-soft);white-space:nowrap">整理</span>
+      <span style="padding:6px 10px;border-radius:var(--radius-sm);font-size:var(--text-base);color:var(--text-muted);white-space:nowrap">帮助</span>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <div style="display:flex;align-items:center;gap:1px;padding:0 2px;flex:none">
+      <button title="打开… (Ctrl+O)" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-open"></use></svg></button>
+      <button id="themeBtn" title="切换深/浅主题" style="width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-sm);color:var(--text-muted);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:18px;height:18px;display:block"><use href="#i-moon"></use></svg></button>
+    </div>
+    <div style="display:flex;align-items:center;margin-left:6px;flex:none">
+      <button title="最小化" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-min"></use></svg></button>
+      <button title="最大化" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--surface-hover);color:var(--text)"><svg style="width:15px;height:15px;display:block"><use href="#i-win-max"></use></svg></button>
+      <button title="关闭" style="width:40px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-faint);border-radius:var(--radius-sm);cursor:pointer" style-hover="background:var(--danger);color:#fff"><svg style="width:15px;height:15px;display:block"><use href="#i-win-close"></use></svg></button>
+    </div>
+  </div>
+
+  <!-- 工具栏 -->
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--surface);border-bottom:1px solid var(--hairline);z-index:19">
+    <div style="display:flex;align-items:center;gap:9px;flex:none">
+      <svg style="width:18px;height:18px;display:block;color:var(--accent)"><use href="#i-copy"></use></svg>
+      <span style="font-size:var(--text-md);font-weight:600;white-space:nowrap">重复 / 相似清理</span>
+    </div>
+    <span style="width:1px;height:22px;background:var(--hairline);flex:none"></span>
+    <div style="display:flex;align-items:center;gap:8px;flex:none">
+      <span style="font-size:var(--text-sm);color:var(--text-muted);white-space:nowrap">自动选择</span>
+      <div id="autoSeg" style="display:flex;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:3px;gap:2px">
+        <button data-a="res" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-sm);padding:5px 11px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">最高分辨率</button>
+        <button data-a="size" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-sm);padding:5px 11px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">最大文件</button>
+        <button data-a="new" style="border:0;background:transparent;color:var(--text-muted);font-size:var(--text-sm);padding:5px 11px;border-radius:var(--radius-xs);cursor:pointer;white-space:nowrap">最新</button>
+      </div>
+    </div>
+    <div style="flex:1 1 auto"></div>
+    <button id="rescanBtn" style="display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 13px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;flex:none;white-space:nowrap" style-hover="background:var(--surface-hover)"><svg style="width:15px;height:15px;display:block"><use href="#i-rotate-cw"></use></svg>重新扫描</button>
+  </div>
+
+  <!-- 三栏 -->
+  <div style="flex:1;min-height:0;display:flex">
+    <!-- 左:扫描概览 -->
+    <aside style="width:248px;flex:none;border-right:1px solid var(--hairline);background:var(--surface-sunken);overflow-y:auto;display:flex;flex-direction:column">
+      <div style="padding:16px 16px 6px;font-size:var(--text-2xs);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);font-weight:600">扫描概览</div>
+      <div style="padding:0 14px">
+        <div style="padding:14px;border-radius:var(--radius-md);background:var(--surface-raised);border:1px solid var(--hairline);box-shadow:var(--shadow-1)">
+          <div style="font-family:var(--font-mono);font-size:30px;font-weight:600;line-height:1;color:var(--accent)" id="ovGroups">14</div>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:5px">个重复 / 相似组</div>
+          <div style="height:1px;background:var(--hairline);margin:12px 0"></div>
+          <div style="display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-size:var(--text-xs);line-height:2;color:var(--text-muted)"><span>扫描图片</span><b style="color:var(--text);font-weight:500;font-family:var(--font-mono)" id="ovScanned">4,820</b></div>
+          <div style="display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-size:var(--text-xs);line-height:2;color:var(--text-muted)"><span>精确重复</span><b style="color:var(--text);font-weight:500;font-family:var(--font-mono)" id="ovExact">6 组</b></div>
+          <div style="display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-size:var(--text-xs);line-height:2;color:var(--text-muted)"><span>视觉相似</span><b style="color:var(--text);font-weight:500;font-family:var(--font-mono)" id="ovSim">8 组</b></div>
+        </div>
+      </div>
+
+      <div style="padding:18px 16px 6px;font-size:var(--text-2xs);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);font-weight:600">筛选</div>
+      <div id="filterList" style="padding:0 8px"></div>
+
+      <div style="padding:16px 16px 8px;font-size:var(--text-2xs);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);font-weight:600">相似度阈值</div>
+      <div style="padding:0 16px 8px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><span style="font-size:var(--text-xs);color:var(--text-muted)">仅显示 ≥</span><b id="thVal" style="font-family:var(--font-mono);font-size:var(--text-md);font-weight:600;color:var(--accent)">80%</b></div>
+        <input id="thRange" type="range" min="60" max="100" step="1" value="80" style="width:100%">
+        <div style="display:flex;justify-content:space-between;font-size:var(--text-2xs);color:var(--text-faint);margin-top:5px;font-family:var(--font-mono)"><span>宽松 60%</span><span>严格 100%</span></div>
+      </div>
+
+      <div style="margin-top:auto;padding:12px 14px;border-top:1px solid var(--hairline);font-size:var(--text-2xs);color:var(--text-faint);line-height:1.5">删除项移入回收站 · 可在 30 天内还原</div>
+    </aside>
+
+    <!-- 中:结果 -->
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
+      <div id="results" style="flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;background:var(--surface);padding:18px 22px 90px"></div>
+
+      <!-- 扫描中 -->
+      <div id="scanning" style="display:none;position:absolute;inset:0;background:var(--surface);flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px">
+        <div style="width:56px;height:56px;border-radius:50%;border:3px solid var(--accent-soft);border-top-color:var(--accent);animation:janusSpin .8s linear infinite"></div>
+        <div style="text-align:center"><div style="font-size:var(--text-md);font-weight:600">正在分析图库…</div><div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:5px">计算感知哈希 · 比对相似度</div></div>
+        <div style="width:min(360px,70%)"><div style="position:relative;height:6px;border-radius:var(--radius-pill);background:var(--surface-active);overflow:hidden"><div id="scanFill" style="position:absolute;left:0;top:0;bottom:0;width:0%;background:var(--accent);border-radius:var(--radius-pill)"></div></div><div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-faint);margin-top:8px"><span id="scanN">0 / 4,820</span><span id="scanFound">发现 0 组</span></div></div>
+      </div>
+
+      <!-- 完成空态 -->
+      <div id="doneEmpty" style="display:none;position:absolute;inset:0;background:var(--surface);flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:30px">
+        <div style="width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:color-mix(in oklab,var(--success) 12%,var(--surface-sunken));color:var(--success)"><svg style="width:32px;height:32px"><use href="#i-check-circle"></use></svg></div>
+        <div style="text-align:center"><div style="font-size:var(--text-md);font-weight:600">清理完成</div><div id="doneMsg" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px">已移除 22 张重复图片,回收 148 MB 空间。</div></div>
+        <button id="rescanBtn2" style="margin-top:6px;height:36px;padding:0 16px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;display:inline-flex;align-items:center;gap:7px" style-hover="background:var(--surface-hover)"><svg style="width:15px;height:15px"><use href="#i-rotate-cw"></use></svg>再次扫描</button>
+      </div>
+
+      <!-- 底部操作条 -->
+      <div id="actionbar" style="position:absolute;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:14px;padding:0 22px;background:var(--surface-raised);border-top:1px solid var(--hairline);box-shadow:0 -4px 16px oklch(0.1 0.01 250 / 0.06);z-index:5">
+        <div style="display:flex;flex-direction:column;gap:2px;flex:none;white-space:nowrap">
+          <div style="font-size:var(--text-sm)"><b id="abCount" style="font-weight:600;color:var(--danger)">22</b> 张标记删除 · 保留 <b id="abKeep" style="font-weight:600">14</b> 张</div>
+          <div style="font-size:var(--text-xs);color:var(--text-muted)">可回收空间 <b id="abSize" style="font-family:var(--font-mono);color:var(--success);font-weight:600">148 MB</b></div>
+        </div>
+        <div style="flex:1"></div>
+        <button id="clearMarks" style="height:36px;padding:0 15px;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text-muted);border-radius:var(--radius-sm);font-size:var(--text-sm);cursor:pointer;flex:none;white-space:nowrap" style-hover="background:var(--surface-hover);color:var(--text)">清空标记</button>
+        <button id="deleteBtn" style="height:36px;padding:0 18px;border:0;background:var(--danger);color:#fff;border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px;flex:none;white-space:nowrap" style-hover="background:color-mix(in oklab,var(--danger) 86%,#000)"><svg style="width:16px;height:16px;display:block"><use href="#i-trash"></use></svg>移入回收站</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 状态栏 -->
+  <div style="height:27px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-top:1px solid var(--hairline);font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums;z-index:20">
+    <div style="display:flex;align-items:center;gap:7px"><svg style="width:14px;height:14px;display:block;color:var(--accent)"><use href="#i-copy"></use></svg><span id="sbState">14 组 · 4,820 张已扫描</span></div>
+    <span style="width:1px;height:13px;background:var(--hairline)"></span>
+    <div id="sbReclaim">可回收 148 MB</div>
+    <div style="margin-left:auto;color:var(--text-faint)">重复 / 相似清理 · F29</div>
+  </div>
+
+  <!-- 删除确认对话框 -->
+  <div id="confirmScrim" style="display:none;position:fixed;inset:0;z-index:100;place-items:center;background:oklch(0.12 0.01 250 / 0.42);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)">
+    <div role="dialog" aria-modal="true" style="width:min(452px, calc(100vw - 40px));background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-overlay);overflow:hidden;animation:janusDlgIn .24s cubic-bezier(.2,.7,.2,1) both">
+      <div style="padding:20px 20px 6px;display:flex;gap:14px">
+        <span style="width:40px;height:40px;flex:none;border-radius:var(--radius-md);display:grid;place-items:center;background:color-mix(in oklab,var(--danger) 12%,transparent);color:var(--danger)"><svg style="width:21px;height:21px"><use href="#i-trash"></use></svg></span>
+        <div style="flex:1"><div style="font-size:var(--text-md);font-weight:600">移入回收站?</div><div style="font-size:var(--text-sm);color:var(--text-muted);line-height:1.55;margin-top:6px;text-wrap:pretty">将把 <b id="cfCount" style="color:var(--text)">22 张</b> 标记的重复图片移入回收站,回收约 <b id="cfSize" style="color:var(--success)">148 MB</b>。每组至少保留 1 张,原图不受影响。</div></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:9px;margin:14px 20px 0;padding:10px 12px;background:var(--surface-sunken);border:1px solid var(--hairline);border-radius:var(--radius-sm);cursor:pointer">
+        <button id="cfPermBox" role="checkbox" style="width:17px;height:17px;flex:none;border-radius:var(--radius-xs);border:1.5px solid var(--hairline-strong);background:transparent;display:grid;place-items:center;cursor:pointer;padding:0;color:#fff"><svg style="width:11px;height:11px;display:none" id="cfPermChk"><use href="#i-check"></use></svg></button>
+        <span style="font-size:var(--text-sm);color:var(--text-muted)">跳过回收站,直接永久删除</span>
+      </label>
+      <div style="display:flex;gap:10px;padding:16px 20px 18px">
+        <div style="flex:1"></div>
+        <button id="cfCancel" style="height:36px;padding:0 16px;border:1px solid var(--hairline);background:var(--surface-raised);color:var(--text);border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:500;cursor:pointer;white-space:nowrap" style-hover="background:var(--surface-hover)">取消</button>
+        <button id="cfConfirm" style="height:36px;padding:0 18px;border:0;background:var(--danger);color:#fff;border-radius:var(--radius-sm);font-size:var(--text-base);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap" style-hover="background:color-mix(in oklab,var(--danger) 86%,#000)"><svg style="width:16px;height:16px" id="cfIcon"><use href="#i-trash"></use></svg><span id="cfLabel">移入回收站</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 演示状态 -->
+  <div style="position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:110;display:flex;align-items:center;gap:6px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-pill);box-shadow:var(--shadow-3);padding:6px 10px">
+    <span style="display:flex;align-items:center;gap:6px;font-size:var(--text-2xs);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);font-weight:600;padding-left:2px;white-space:nowrap;flex:none"><span style="width:11px;height:11px;border-radius:50%;background:linear-gradient(96deg, var(--janus-cyan) 0 50%, var(--janus-magenta) 50%)"></span>状态</span>
+    <div id="segState" style="display:flex;gap:2px"></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this.auto = 'res';
+    this.threshold = 80;
+    this.filter = 'all';
+    this.state = 'results';
+    this.confirmPerm = false;
+    this._buildGroups();
+    this._initTheme();
+    if (!this._wired) { this._wire(); this._wired = true; }
+    this.applyAuto();
+    this.showState('results');
+    this._buildDemo();
+  }
+  componentWillUnmount() { if (this._raf) cancelAnimationFrame(this._raf); if (this._keyH) document.removeEventListener('keydown', this._keyH); }
+
+  $(s) { return document.querySelector(s); }
+  _set(s, t) { const e = this.$(s); if (e) e.textContent = t; }
+
+  _buildGroups() {
+    const names = ['IMG_4821', 'sunset_edit', 'portrait_v', 'harbour', 'trail_map', 'skyline', 'macro_leaf', 'wedding', 'street_night', 'lake', 'desert', 'concert', 'flowers', 'bridge'];
+    const rnd = (n) => Math.floor(Math.random() * n);
+    this.groups = [];
+    for (let g = 0; g < 14; g++) {
+      const exact = g < 6;
+      const sim = exact ? 100 : 96 - g * 2 - rnd(3);
+      const cnt = 2 + rnd(exact ? 2 : 3);
+      const base = names[g];
+      const imgs = [];
+      for (let i = 0; i < cnt; i++) {
+        const wBase = [4000, 3000, 2000, 1600][Math.min(i, 3)] + rnd(400);
+        imgs.push({
+          id: g * 10 + i, seed: g * 3 + i + 1,
+          name: base + (exact ? (i === 0 ? '.jpg' : '_copy' + i + '.jpg') : '_' + String(i + 1).padStart(2, '0') + '.jpg'),
+          w: wBase, h: Math.round(wBase * 0.667),
+          size: +(1.2 + (wBase / 1000) + rnd(20) / 10).toFixed(1),
+          date: '2025-0' + (1 + rnd(8)) + '-' + String(2 + rnd(26)).padStart(2, '0'),
+          simTo: i === 0 ? 100 : (exact ? 100 : sim - rnd(4)),
+          action: 'delete'
+        });
+      }
+      this.groups.push({ id: g, exact: exact, sim: exact ? 100 : sim, imgs: imgs });
+    }
+  }
+
+  applyAuto() {
+    this.groups.forEach(gr => {
+      let keeper = gr.imgs[0];
+      gr.imgs.forEach(im => {
+        if (this.auto === 'res' && (im.w * im.h) > (keeper.w * keeper.h)) keeper = im;
+        else if (this.auto === 'size' && im.size > keeper.size) keeper = im;
+        else if (this.auto === 'new' && im.date > keeper.date) keeper = im;
+      });
+      gr.imgs.forEach(im => im.action = im === keeper ? 'keep' : 'delete');
+      gr.keeper = keeper.id;
+    });
+    this.renderAll();
+  }
+
+  visibleGroups() {
+    return this.groups.filter(gr => {
+      if (this.filter === 'exact' && !gr.exact) return false;
+      if (this.filter === 'similar' && gr.exact) return false;
+      if (!gr.exact && gr.sim < this.threshold) return false;
+      return true;
+    });
+  }
+
+  renderAll() { this.renderFilters(); this.renderResults(); this.renderSummary(); this._syncAuto(); }
+
+  renderFilters() {
+    const counts = { all: this.groups.length, exact: this.groups.filter(g => g.exact).length, similar: this.groups.filter(g => !g.exact).length };
+    const items = [['all', '全部', '#i-layers'], ['exact', '精确重复', '#i-copy'], ['similar', '视觉相似', '#i-scan']];
+    this.$('#filterList').innerHTML = items.map(([id, label, ic]) => {
+      const on = this.filter === id;
+      return '<div data-f="' + id + '" style="display:flex;align-items:center;gap:9px;height:36px;padding:0 10px;border-radius:var(--radius-sm);cursor:pointer;color:' + (on ? 'var(--accent)' : 'var(--text-muted)') + ';' + (on ? 'background:var(--accent-soft);font-weight:500;' : '') + '"><svg style="width:16px;height:16px;flex:none;color:' + (on ? 'var(--accent)' : 'var(--text-faint)') + '"><use href="' + ic + '"></use></svg><span style="flex:1;font-size:var(--text-base)">' + label + '</span><span style="font-family:var(--font-mono);font-size:var(--text-2xs);color:' + (on ? 'var(--accent)' : 'var(--text-faint)') + '">' + counts[id] + '</span></div>';
+    }).join('');
+    this.$('#filterList').querySelectorAll('[data-f]').forEach(el => {
+      el.addEventListener('click', () => { this.filter = el.getAttribute('data-f'); this.renderAll(); });
+      el.addEventListener('mouseenter', () => { if (this.filter !== el.getAttribute('data-f')) el.style.background = 'var(--surface-hover)'; });
+      el.addEventListener('mouseleave', () => { if (this.filter !== el.getAttribute('data-f')) el.style.background = 'transparent'; });
+    });
+  }
+
+  _art(seed, gid) {
+    const hues = [215, 285, 70, 350, 150, 195, 40, 320];
+    const h = hues[gid % hues.length];
+    return 'background-color:oklch(0.80 0.03 220);background-image:repeating-linear-gradient(135deg, oklch(0.30 0.03 250 / 0.10) 0 2px, transparent 2px 9px), linear-gradient(' + (110 + seed * 17 % 90) + 'deg, oklch(0.76 0.1 ' + h + '), oklch(0.63 0.13 ' + ((h + 40) % 360) + '))';
+  }
+
+  renderResults() {
+    const box = this.$('#results');
+    const list = this.visibleGroups();
+    if (!list.length) { box.innerHTML = '<div style="display:grid;place-items:center;height:60%;color:var(--text-faint);font-size:var(--text-sm)">当前筛选下无匹配组</div>'; return; }
+    box.innerHTML = list.map(gr => this._groupCard(gr)).join('');
+    box.querySelectorAll('[data-img]').forEach(el => {
+      const [g, i] = el.getAttribute('data-img').split('-').map(Number);
+      el.addEventListener('click', (e) => { if (e.target.closest('[data-keepbtn]')) return; this._toggleImg(g, i); });
+    });
+    box.querySelectorAll('[data-keepbtn]').forEach(el => {
+      const [g, i] = el.getAttribute('data-keepbtn').split('-').map(Number);
+      el.addEventListener('click', (e) => { e.stopPropagation(); this._makeKeeper(g, i); });
+    });
+  }
+
+  _groupCard(gr) {
+    const delCount = gr.imgs.filter(im => im.action === 'delete').length;
+    const recl = gr.imgs.filter(im => im.action === 'delete').reduce((a, im) => a + im.size, 0);
+    const badge = gr.exact
+      ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:var(--text-2xs);font-weight:600;padding:2px 9px;border-radius:var(--radius-pill);background:color-mix(in oklab,var(--accent-2) 15%,transparent);color:var(--accent-2);white-space:nowrap"><svg style="width:12px;height:12px"><use href="#i-copy"></use></svg>精确重复</span>'
+      : '<span style="display:inline-flex;align-items:center;gap:5px;font-size:var(--text-2xs);font-weight:600;padding:2px 9px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent);white-space:nowrap"><svg style="width:12px;height:12px"><use href="#i-scan"></use></svg>相似 ' + gr.sim + '%</span>';
+    const head = '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">' +
+      '<span style="font-size:var(--text-sm);font-weight:600;white-space:nowrap">组 ' + String(gr.id + 1).padStart(2, '0') + '</span>' + badge +
+      '<span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-faint);white-space:nowrap">' + gr.imgs.length + ' 张</span>' +
+      '<div style="flex:1;height:1px;background:var(--hairline)"></div>' +
+      '<span style="font-size:var(--text-xs);color:var(--text-muted);white-space:nowrap">删 ' + delCount + ' · 回收 <b style="color:var(--success);font-family:var(--font-mono)">' + recl.toFixed(1) + ' MB</b></span></div>';
+    const tiles = '<div style="display:flex;flex-wrap:wrap;gap:14px">' + gr.imgs.map((im, i) => this._tile(gr, im, i)).join('') + '</div>';
+    return '<div style="margin-bottom:22px;padding:16px;background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-1)">' + head + tiles + '</div>';
+  }
+
+  _tile(gr, im, i) {
+    const keep = im.action === 'keep';
+    const isKeeper = gr.keeper === im.id;
+    const ring = keep ? '2.5px solid var(--success)' : '2.5px solid color-mix(in oklab,var(--danger) 70%,transparent)';
+    return '<div data-img="' + gr.id + '-' + i + '" style="width:180px;flex:none;cursor:pointer;position:relative">' +
+      '<div style="position:relative;width:100%;aspect-ratio:3/2;border-radius:var(--radius-sm);overflow:hidden;' + this._art(im.seed, gr.id) + ';outline:' + ring + ';outline-offset:-2px;' + (keep ? '' : 'filter:saturate(.6) brightness(.82)') + '">' +
+      (keep
+        ? '<span style="position:absolute;left:8px;top:8px;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:var(--radius-pill);background:var(--success);color:#fff"><svg style="width:11px;height:11px;stroke-width:3"><use href="#i-check"></use></svg>保留</span>'
+        : '<span style="position:absolute;left:8px;top:8px;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:var(--radius-pill);background:var(--danger);color:#fff"><svg style="width:11px;height:11px"><use href="#i-trash"></use></svg>删除</span>') +
+      (isKeeper ? '<span title="推荐保留" style="position:absolute;right:7px;top:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:oklch(0.16 0.01 250 / 0.6);color:var(--accent-2)"><svg style="width:14px;height:14px"><use href="#i-star"></use></svg></span>' : '') +
+      '<span style="position:absolute;right:7px;bottom:7px;font-family:var(--font-mono);font-size:10px;padding:1px 6px;border-radius:var(--radius-xs);background:oklch(0.16 0.01 250 / 0.72);color:#fff">' + im.w + '×' + im.h + '</span>' +
+      (!gr.exact && im.simTo < 100 ? '<span style="position:absolute;left:8px;bottom:7px;font-family:var(--font-mono);font-size:10px;padding:1px 6px;border-radius:var(--radius-xs);background:oklch(0.16 0.01 250 / 0.72);color:var(--janus-cyan)">' + im.simTo + '%</span>' : '') +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:6px;margin-top:7px">' +
+      '<span style="flex:1;min-width:0;font-family:var(--font-mono);font-size:var(--text-xs);color:' + (keep ? 'var(--text)' : 'var(--text-muted)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + im.name + '</span>' +
+      (keep ? '' : '<button data-keepbtn="' + gr.id + '-' + i + '" title="改为保留此张" style="flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--hairline-strong);background:var(--surface-raised);color:var(--text-muted);border-radius:var(--radius-xs);font-size:10px;cursor:pointer;white-space:nowrap"><svg style="width:12px;height:12px"><use href="#i-shield"></use></svg>保留</button>') +
+      '</div>' +
+      '<div style="font-family:var(--font-mono);font-size:10px;color:var(--text-faint);margin-top:2px">' + im.size.toFixed(1) + ' MB · ' + im.date + '</div>' +
+      '</div>';
+  }
+
+  _toggleImg(g, i) {
+    const gr = this.groups[g];
+    const im = gr.imgs[i];
+    if (im.action === 'delete') {
+      im.action = 'keep';
+    } else {
+      // don't allow deleting the last keeper
+      if (gr.imgs.filter(x => x.action === 'keep').length <= 1) return;
+      im.action = 'delete';
+    }
+    this.renderResults(); this.renderSummary();
+  }
+  _makeKeeper(g, i) {
+    const gr = this.groups[g];
+    gr.imgs.forEach((im, k) => im.action = k === i ? 'keep' : 'delete');
+    gr.keeper = gr.imgs[i].id;
+    this.renderResults(); this.renderSummary();
+  }
+
+  renderSummary() {
+    let del = 0, keep = 0, size = 0;
+    this.groups.forEach(gr => gr.imgs.forEach(im => { if (im.action === 'delete') { del++; size += im.size; } else keep++; }));
+    this._set('#abCount', del); this._set('#abKeep', keep);
+    this._set('#abSize', size.toFixed(0) + ' MB');
+    this._set('#sbReclaim', '可回收 ' + size.toFixed(0) + ' MB');
+    this._set('#cfCount', del + ' 张'); this._set('#cfSize', size.toFixed(0) + ' MB');
+    const db = this.$('#deleteBtn'); if (db) { db.style.opacity = del ? '1' : '.45'; db.style.pointerEvents = del ? 'auto' : 'none'; }
+    this._del = del; this._size = size;
+  }
+
+  _syncAuto() { document.querySelectorAll('#autoSeg button').forEach(b => { const on = b.getAttribute('data-a') === this.auto; b.style.background = on ? 'var(--surface-raised)' : 'transparent'; b.style.color = on ? 'var(--accent)' : 'var(--text-muted)'; b.style.boxShadow = on ? 'var(--shadow-1)' : 'none'; b.style.fontWeight = on ? '500' : '400'; }); }
+
+  showState(s) {
+    this.state = s;
+    this.$('#results').style.display = s === 'results' ? 'block' : 'none';
+    this.$('#actionbar').style.display = s === 'results' ? 'flex' : 'none';
+    this.$('#scanning').style.display = s === 'scanning' ? 'flex' : 'none';
+    this.$('#doneEmpty').style.display = s === 'done' ? 'flex' : 'none';
+    if (s === 'scanning') this.runScan();
+    this._set('#sbState', s === 'scanning' ? '扫描中…' : s === 'done' ? '清理完成' : this.groups.length + ' 组 · 4,820 张已扫描');
+    this._syncDemo();
+  }
+
+  runScan() {
+    let n = 0; const total = 4820; let found = 0;
+    const step = () => {
+      n += 60 + Math.floor(Math.random() * 160);
+      if (n >= total) n = total;
+      found = Math.round(n / total * 14);
+      this._set('#scanN', n.toLocaleString() + ' / 4,820');
+      this._set('#scanFound', '发现 ' + found + ' 组');
+      const f = this.$('#scanFill'); if (f) f.style.width = (n / total * 100) + '%';
+      if (n < total) this._raf = requestAnimationFrame(() => setTimeout(step, 55));
+      else setTimeout(() => { if (this.state === 'scanning') { this.applyAuto(); this.showState('results'); } }, 450);
+    };
+    step();
+  }
+
+  doDelete() {
+    this.$('#confirmScrim').style.display = 'none';
+    this._set('#doneMsg', '已' + (this.confirmPerm ? '永久删除' : '移除') + ' ' + this._del + ' 张重复图片,回收 ' + this._size.toFixed(0) + ' MB 空间。');
+    this.showState('done');
+  }
+
+  _buildDemo() {
+    const arr = [['results', '结果'], ['scanning', '扫描中'], ['done', '完成']];
+    this.$('#segState').innerHTML = arr.map(a => '<button data-x="' + a[0] + '" style="border:0;background:transparent;color:var(--text-muted);padding:5px 11px;border-radius:var(--radius-pill);font-size:var(--text-sm);cursor:pointer;white-space:nowrap">' + a[1] + '</button>').join('');
+    this.$('#segState').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { if (this._raf) cancelAnimationFrame(this._raf); this.showState(b.getAttribute('data-x')); }));
+  }
+  _syncDemo() { document.querySelectorAll('#segState button').forEach(b => { const on = b.getAttribute('data-x') === this.state; b.style.background = on ? 'var(--accent-soft)' : 'transparent'; b.style.color = on ? 'var(--accent)' : 'var(--text-muted)'; b.style.fontWeight = on ? '600' : '400'; }); }
+
+  _wire() {
+    const on = (s, ev, fn) => { const e = this.$(s); if (e) e.addEventListener(ev, fn); };
+    document.querySelectorAll('#autoSeg button').forEach(b => b.addEventListener('click', () => { this.auto = b.getAttribute('data-a'); this.applyAuto(); }));
+    on('#thRange', 'input', (e) => { this.threshold = parseInt(e.target.value, 10); this._set('#thVal', this.threshold + '%'); this.renderResults(); });
+    on('#rescanBtn', 'click', () => this.showState('scanning'));
+    on('#rescanBtn2', 'click', () => this.showState('scanning'));
+    on('#clearMarks', 'click', () => { this.groups.forEach(gr => gr.imgs.forEach(im => im.action = 'keep')); this.renderResults(); this.renderSummary(); });
+    on('#deleteBtn', 'click', () => { if (this._del) this.$('#confirmScrim').style.display = 'grid'; });
+    on('#cfCancel', 'click', () => this.$('#confirmScrim').style.display = 'none');
+    on('#cfConfirm', 'click', () => this.doDelete());
+    on('#cfPermBox', 'click', () => {
+      this.confirmPerm = !this.confirmPerm;
+      const box = this.$('#cfPermBox'), chk = this.$('#cfPermChk');
+      if (box) { box.style.background = this.confirmPerm ? 'var(--danger)' : 'transparent'; box.style.borderColor = this.confirmPerm ? 'var(--danger)' : 'var(--hairline-strong)'; }
+      if (chk) chk.style.display = this.confirmPerm ? 'block' : 'none';
+      this._set('#cfLabel', this.confirmPerm ? '永久删除' : '移入回收站');
+    });
+    this._keyH = (e) => { if (e.key === 'Escape') this.$('#confirmScrim').style.display = 'none'; };
+    document.addEventListener('keydown', this._keyH);
+  }
+
+  _initTheme() {
+    try {
+      const root = document.documentElement;
+      let saved = 'light';
+      try { saved = localStorage.getItem('janus-theme') || 'light'; } catch (e) {}
+      root.setAttribute('data-theme', saved);
+      const btn = this.$('#themeBtn');
+      const setIcon = (t) => { const u = btn && btn.querySelector('use'); if (u) u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); };
+      setIcon(saved);
+      if (btn && !btn.__wired) {
+        btn.__wired = true;
+        btn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('janus-theme', next); } catch (e) {}
+          setIcon(next);
+        });
+      }
+    } catch (e) {}
+  }
+
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

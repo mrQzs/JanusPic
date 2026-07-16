@@ -1,0 +1,139 @@
+/* ============================================================
+   JanusPic · 设计令牌 tokens.css
+   中性冷灰底色 · 青(--accent)主色 / 品红(--accent-2)副色
+   ============================================================ */
+:root {
+  /* 字体 */
+  --font-ui: "Space Grotesk", "Noto Sans SC", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", monospace;
+
+  /* 字号 */
+  --text-2xs: 10.5px;
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-base: 13.5px;
+  --text-md: 15px;
+
+  /* 字重 */
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* 间距 */
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 18px;
+
+  /* 圆角 */
+  --radius-xs: 4px;
+  --radius-sm: 7px;
+  --radius-md: 11px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* 品牌双色 */
+  --janus-cyan: oklch(0.70 0.13 215);
+  --janus-magenta: oklch(0.62 0.21 350);
+
+  /* 中性表面（浅色） */
+  --surface: oklch(0.985 0.002 250);
+  --surface-raised: oklch(1 0 0);
+  --surface-sunken: oklch(0.965 0.003 250);
+  --surface-hover: oklch(0.945 0.004 250);
+  --surface-active: oklch(0.915 0.005 250);
+  --stage: oklch(0.93 0.004 250);
+  --stage-edge: oklch(0.875 0.005 250);
+  --checker-a: oklch(0.90 0.003 250);
+
+  /* 文本 */
+  --text: oklch(0.27 0.012 250);
+  --text-muted: oklch(0.46 0.012 250);
+  --text-faint: oklch(0.62 0.010 250);
+  --text-on-accent: oklch(0.99 0 0);
+
+  /* 分隔线 */
+  --hairline: oklch(0.90 0.004 250);
+  --hairline-strong: oklch(0.82 0.006 250);
+
+  /* 主色 青 */
+  --accent: oklch(0.575 0.135 232);
+  --accent-hover: oklch(0.515 0.135 232);
+  --accent-soft: oklch(0.575 0.135 232 / 0.12);
+  --accent-line: oklch(0.575 0.135 232 / 0.42);
+
+  /* 副色 品红 */
+  --accent-2: oklch(0.585 0.205 352);
+  --accent-2-hover: oklch(0.525 0.205 352);
+  --accent-2-soft: oklch(0.585 0.205 352 / 0.12);
+  --accent-2-line: oklch(0.585 0.205 352 / 0.42);
+
+  /* 状态 */
+  --success: oklch(0.60 0.15 150);
+  --warning: oklch(0.72 0.15 75);
+  --danger: oklch(0.58 0.20 25);
+  --focus-ring: oklch(0.575 0.135 232 / 0.25);
+
+  /* HUD 玻璃浮层（始终偏暗，叠在画布上） */
+  --hud-bg: oklch(0.18 0.012 250 / 0.72);
+  --hud-text: oklch(0.98 0 0);
+  --hud-muted: oklch(0.78 0.012 250);
+  --hud-hairline: oklch(1 0 0 / 0.14);
+  --pick-crosshair: oklch(0.98 0 0);
+
+  /* 阴影 */
+  --shadow-1: 0 1px 2px oklch(0.2 0.02 250 / 0.09);
+  --shadow-3: 0 14px 30px -10px oklch(0.2 0.03 250 / 0.26), 0 4px 10px oklch(0.2 0.03 250 / 0.10);
+  --shadow-overlay: 0 10px 34px -8px oklch(0.1 0.02 250 / 0.38), 0 2px 8px oklch(0.1 0.02 250 / 0.20);
+
+  /* 层级 */
+  --z-chrome: 50;
+  --z-overlay-hud: 40;
+  --z-overlay-aerial: 40;
+  --z-overlay-pick: 45;
+  --z-overlay-magnifier: 46;
+  --z-toolbar-float: 60;
+  --z-dialog: 100;
+}
+
+/* ============================================================
+   深色主题
+   ============================================================ */
+[data-theme="dark"] {
+  --surface: oklch(0.175 0.006 250);
+  --surface-raised: oklch(0.215 0.008 250);
+  --surface-sunken: oklch(0.135 0.006 250);
+  --surface-hover: oklch(0.255 0.009 250);
+  --surface-active: oklch(0.305 0.011 250);
+  --stage: oklch(0.185 0.006 250);
+  --stage-edge: oklch(0.115 0.005 250);
+  --checker-a: oklch(0.26 0.006 250);
+
+  --text: oklch(0.945 0.003 250);
+  --text-muted: oklch(0.72 0.009 250);
+  --text-faint: oklch(0.55 0.009 250);
+  --text-on-accent: oklch(0.99 0 0);
+
+  --hairline: oklch(1 0 0 / 0.09);
+  --hairline-strong: oklch(1 0 0 / 0.17);
+
+  --accent: oklch(0.67 0.135 232);
+  --accent-hover: oklch(0.74 0.135 232);
+  --accent-soft: oklch(0.67 0.135 232 / 0.18);
+  --accent-line: oklch(0.67 0.135 232 / 0.48);
+
+  --accent-2: oklch(0.66 0.205 352);
+  --accent-2-hover: oklch(0.73 0.205 352);
+  --accent-2-soft: oklch(0.66 0.205 352 / 0.18);
+  --accent-2-line: oklch(0.66 0.205 352 / 0.48);
+
+  --success: oklch(0.70 0.15 150);
+  --warning: oklch(0.78 0.15 75);
+  --danger: oklch(0.66 0.20 25);
+  --focus-ring: oklch(0.67 0.135 232 / 0.30);
+
+  --hud-bg: oklch(0.12 0.012 250 / 0.78);
+  --hud-hairline: oklch(1 0 0 / 0.12);
+
+  --shadow-1: 0 1px 2px oklch(0 0 0 / 0.30);
+  --shadow-3: 0 14px 30px -10px oklch(0 0 0 / 0.55), 0 4px 10px oklch(0 0 0 / 0.35);
+  --shadow-overlay: 0 10px 34px -8px oklch(0 0 0 / 0.60), 0 2px 8px oklch(0 0 0 / 0.40);
+}
