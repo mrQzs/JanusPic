@@ -18,6 +18,7 @@ namespace janus::plugin { class IFavoritesService; }
 
 namespace janus::ui {
 
+class SegmentedControl;
 class SlideshowController;
 
 // P15 放映设置（打开时读入、关闭时回传持久化）。
@@ -43,6 +44,8 @@ public:
                     QWidget* parent = nullptr);
 
     SlideshowController* controllerForTest() const { return m_ctrl; }
+    // 片2 测试探针:当前会话设置快照(转场/运镜等经 UI-Kit 控件驱动后回读)。
+    SlideshowSettings currentSettingsForTest() const { return currentSettings(); }
 
     // D9 放映中收藏:MainWindow 起窗后注入供应器,每次使用现查
     // ServiceLocator——favorites 插件运行时卸载后自然降级为隐藏,
@@ -98,6 +101,8 @@ private:
     QPushButton* m_favBtn = nullptr;              // D9 ★ 收藏
     FavoritesProvider m_favoritesProvider;        // 注入,用时现查(可空)
     void refreshFavoriteButton();                 // 随换片/切换刷新 ★ 态
+    // S-SLIDE 片1:HUD 图标烙色(普通浅灰 / 勾选青锚点;深底位图须重渲)。
+    void setHudIcon(QPushButton* b, const QString& id, bool accent);
 
     // 底部控制条
     QWidget* m_controls = nullptr;
@@ -110,7 +115,8 @@ private:
 
     // 放映设置浮层
     QFrame*  m_setPop = nullptr;
-    QSlider* m_intervalSlider = nullptr;
+    QSlider* m_intervalSlider = nullptr;   // 片2:实体为 JanusSlider
+    SegmentedControl* m_orderSeg = nullptr;   // 片2:顺序/随机段选
     QLabel*  m_intervalValue = nullptr;
 
     QTimer*  m_idleTimer = nullptr;

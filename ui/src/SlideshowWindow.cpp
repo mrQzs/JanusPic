@@ -1,9 +1,13 @@
 #include "SlideshowWindow.h"
 
 #include "janus/ui/IconRepository.h"
+#include "janus/ui/JanusSlider.h"   // S-SLIDE 片2:UI-Kit 药丸滑杆
+#include "SegmentedControl.h"       // S-SLIDE 片2:转场/顺序段选
+#include "SettingsForm.h"           // S-SLIDE 片2:JanusSwitch 胶囊开关
 #include "SlideshowController.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/ImageMetadata.h"
+#include "janus/core/ThemeTokens.h"   // S-SLIDE 片1:HUD 选中态取青锚点
 #include "janus/plugin/IFavoritesService.h"
 
 #include <QCloseEvent>
@@ -103,6 +107,10 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     setObjectName(QStringLiteral("slideshowWindow"));
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    // S-SLIDE 片1(设计 slideshow.css):控制条键全图标化;播放键=实心白
+    // 圆(.cbtn.play 50×50 白底深字);尺寸按字高派生注入 QSS。
+    const int fhQss = fontMetrics().height();
+    const int playD = qRound(fhQss * 2.78);   // 设计 50px @ fm≈18
     setStyleSheet(QStringLiteral(
         "#slideshowWindow{background:%1;}"
         "#ssTopBar,#ssControls,#ssSetPop{background:rgba(18,20,26,176);border-radius:12px;}"
@@ -113,11 +121,19 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
         "#ssSetPop QLabel{color:#e8eaee;}"
         "#ssControls QPushButton,#ssSetPop QPushButton{color:#e8eaee;background:transparent;"
         "border:0;border-radius:8px;padding:8px 12px;font-size:16px;}"
+        "#ssControls QPushButton{padding:0;}"
         "#ssControls QPushButton:hover,#ssSetPop QPushButton:hover{background:rgba(255,255,255,28);}"
         "#ssControls QPushButton:checked,#ssSetPop QPushButton:checked{color:#1ca2c3;}"
-        "#ssPlay{font-size:22px;min-width:52px;min-height:52px;border-radius:26px;"
-        "background:rgba(255,255,255,26);}")
-        .arg(QString::fromUtf8(kDarkBg)));
+        // 播放键白圆底:须带祖先提特异度——「#ssControls QPushButton」是
+        // (id+类型)权重,裸「#ssPlay」会被其 transparent 覆盖(实测)。
+        "#ssControls #ssPlay{border-radius:%2px;background:rgba(255,255,255,242);}"
+        "#ssControls #ssPlay:hover{background:#ffffff;}"
+        "#ssSep{background:rgba(255,255,255,30);}"
+        "#ssSetPopSection{color:#9aa0aa;font-size:11px;font-weight:600;"
+        "letter-spacing:1px;}"
+        "#ssSetPopDesc{color:#8b919c;font-size:11px;}")
+        .arg(QString::fromUtf8(kDarkBg))
+        .arg(playD / 2));
 
     m_ctrl = new SlideshowController(this);
     m_ctrl->setIntervalSec(settings.intervalSec);
@@ -233,36 +249,73 @@ void SlideshowWindow::buildChrome() {
     progressRow->addWidget(m_timeLabel);
     cv->addLayout(progressRow);
 
+    // S-SLIDE 片1:传输/开关键全图标化(设计 .cbtn 38 / .opt 36 / .cbtn.play
+    // 50 实心白);勾选态图标重打为青(HUD 深底,IconRepository 烙色位图)。
     auto* ch = new QHBoxLayout;
     ch->setSpacing(6);
-    auto* prev = new QPushButton(QStringLiteral("⏮"), m_controls);
+    const int fh = fontMetrics().height();
+    const int btnD = qRound(fh * 2.11);   // .cbtn 38 @ fm≈18
+    const int optD = qRound(fh * 2.0);    // .opt 36
+    const int playD = qRound(fh * 2.78);  // .cbtn.play 50
+    auto* prev = new QPushButton(m_controls);
     prev->setObjectName(QStringLiteral("ssPrev"));
-    m_playBtn = new QPushButton(QStringLiteral("⏸"), m_controls);
+    prev->setToolTip(QStringLiteral("上一张 (←)"));
+    prev->setFixedSize(btnD, btnD);
+    setHudIcon(prev, QStringLiteral("prev"), false);
+    m_playBtn = new QPushButton(m_controls);
     m_playBtn->setObjectName(QStringLiteral("ssPlay"));
-    auto* next = new QPushButton(QStringLiteral("⏭"), m_controls);
+    m_playBtn->setToolTip(QStringLiteral("播放 / 暂停 (空格)"));
+    m_playBtn->setFixedSize(playD, playD);
+    auto* next = new QPushButton(m_controls);
     next->setObjectName(QStringLiteral("ssNext"));
-    m_loopBtn = new QPushButton(QStringLiteral("循环"), m_controls);
+    next->setToolTip(QStringLiteral("下一张 (→)"));
+    next->setFixedSize(btnD, btnD);
+    setHudIcon(next, QStringLiteral("next"), false);
+    m_loopBtn = new QPushButton(m_controls);
     m_loopBtn->setObjectName(QStringLiteral("ssLoop"));
     m_loopBtn->setCheckable(true);
     m_loopBtn->setChecked(m_ctrl->loop());
     m_loopBtn->setToolTip(QStringLiteral("循环播放"));
-    m_shuffleBtn = new QPushButton(QStringLiteral("随机"), m_controls);
+    m_loopBtn->setFixedSize(optD, optD);
+    setHudIcon(m_loopBtn, QStringLiteral("rotate-cw"), m_loopBtn->isChecked());
+    m_shuffleBtn = new QPushButton(m_controls);
     m_shuffleBtn->setObjectName(QStringLiteral("ssShuffle"));
     m_shuffleBtn->setCheckable(true);
     // 持久化 shuffle 读入后 UI 同步(connect 前设置,避免重复 applyShuffle)。
     m_shuffleBtn->setChecked(m_ctrl->order() == SlideshowController::Order::Shuffle);
     m_shuffleBtn->setToolTip(QStringLiteral("随机顺序"));
-    m_infoBtn = new QPushButton(QStringLiteral("信息"), m_controls);
+    m_shuffleBtn->setFixedSize(optD, optD);
+    setHudIcon(m_shuffleBtn, QStringLiteral("shuffle"), m_shuffleBtn->isChecked());
+    m_infoBtn = new QPushButton(m_controls);
     m_infoBtn->setObjectName(QStringLiteral("ssInfo"));
     m_infoBtn->setCheckable(true);
     m_infoBtn->setChecked(m_showInfo);
     m_infoBtn->setToolTip(QStringLiteral("显示信息浮层"));
-    auto* setBtn = new QPushButton(QStringLiteral("设置"), m_controls);
+    m_infoBtn->setFixedSize(optD, optD);
+    setHudIcon(m_infoBtn, QStringLiteral("info"), m_infoBtn->isChecked());
+    auto* setBtn = new QPushButton(m_controls);
     setBtn->setObjectName(QStringLiteral("ssSettings"));
     setBtn->setToolTip(QStringLiteral("放映设置"));
-    auto* closeBtn = new QPushButton(QStringLiteral("✕"), m_controls);
+    setBtn->setFixedSize(optD, optD);
+    setHudIcon(setBtn, QStringLiteral("settings"), false);
+    auto* closeBtn = new QPushButton(m_controls);
     closeBtn->setObjectName(QStringLiteral("ssClose"));
-    closeBtn->setToolTip(QStringLiteral("退出放映"));
+    closeBtn->setToolTip(QStringLiteral("退出放映 (Esc)"));
+    closeBtn->setFixedSize(optD, optD);
+    setHudIcon(closeBtn, QStringLiteral("fullscreen-exit"), false);
+    // 勾选态图标重打(QSS :checked 只改字色,位图图标须重渲)。
+    for (QPushButton* b : {m_loopBtn, m_shuffleBtn, m_infoBtn}) {
+        const QString id = b == m_loopBtn ? QStringLiteral("rotate-cw")
+                         : b == m_shuffleBtn ? QStringLiteral("shuffle")
+                                             : QStringLiteral("info");
+        connect(b, &QPushButton::toggled, this,
+                [this, b, id](bool on) { setHudIcon(b, id, on); });
+    }
+    // 设计 .csep:开关组与设置/退出之间 1×22 竖分隔线。
+    auto* sep = new QFrame(m_controls);
+    sep->setObjectName(QStringLiteral("ssSep"));
+    sep->setFrameShape(QFrame::NoFrame);
+    sep->setFixedSize(1, qRound(fh * 1.22));
     ch->addWidget(prev);
     ch->addWidget(m_playBtn);
     ch->addWidget(next);
@@ -270,7 +323,9 @@ void SlideshowWindow::buildChrome() {
     ch->addWidget(m_loopBtn);
     ch->addWidget(m_shuffleBtn);
     ch->addWidget(m_infoBtn);
-    ch->addSpacing(12);
+    ch->addSpacing(6);
+    ch->addWidget(sep);
+    ch->addSpacing(6);
     ch->addWidget(setBtn);
     ch->addWidget(closeBtn);
     cv->addLayout(ch);
@@ -308,22 +363,39 @@ void SlideshowWindow::buildChrome() {
 }
 
 void SlideshowWindow::buildSettingsPopover() {
-    // 放映设置浮层（设计 .setpop）：切换间隔 / 转场效果 / Ken Burns /
-    // 播放顺序 / 循环 / 信息浮层。背景音乐依赖 Qt Multimedia，记遗留。
+    // S-SLIDE 片2(设计 .setpop):UI-Kit 收编——间隔换 JanusSlider,转场/
+    // 顺序换 SegmentedControl,Ken Burns/循环/信息换 JanusSwitch 胶囊,分节
+    // 小帽头(播放/画面)。背景音乐依赖 Qt Multimedia,记遗留不塞空壳。
     m_setPop = new QFrame(this);
     m_setPop->setObjectName(QStringLiteral("ssSetPop"));
+    // 深底 HUD 调色板:自绘件(滑杆/开关)取调色板着色——Highlight=青锚点
+    // (恒定语义)、Base=浮层深底(滑钮描边)、Window/WindowText=深底/浅字
+    // (轨道混色基)。分段钮走窗级 QSS(#ssSetPop QPushButton:checked 青字)。
+    QPalette pop = palette();
+    const QColor dark(18, 20, 26);
+    pop.setColor(QPalette::Window, dark);
+    pop.setColor(QPalette::WindowText, QColor(0xe8, 0xea, 0xee));
+    pop.setColor(QPalette::Base, dark);
+    pop.setColor(QPalette::Highlight,
+                 janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyan,
+                                         janus::plugin::ThemeMode::Dark));
+    pop.setColor(QPalette::HighlightedText, QColor(0x14, 0x18, 0x1d));
+    m_setPop->setPalette(pop);
+
     auto* lay = new QVBoxLayout(m_setPop);
     lay->setContentsMargins(16, 12, 16, 12);
+    lay->setSpacing(7);
+    const auto section = [this, lay](const QString& t) {
+        auto* l = new QLabel(t, m_setPop);
+        l->setObjectName(QStringLiteral("ssSetPopSection"));
+        lay->addWidget(l);
+    };
 
-    auto* head = new QLabel(QStringLiteral("放映设置"), m_setPop);
-    QFont hf = head->font();
-    hf.setBold(true);
-    head->setFont(hf);
-    lay->addWidget(head);
+    section(QStringLiteral("播放"));
 
     auto* intervalRow = new QHBoxLayout;
     intervalRow->addWidget(new QLabel(QStringLiteral("切换间隔"), m_setPop));
-    m_intervalSlider = new QSlider(Qt::Horizontal, m_setPop);
+    m_intervalSlider = new JanusSlider(m_setPop);
     m_intervalSlider->setObjectName(QStringLiteral("ssIntervalSlider"));
     // 间隔范围统一 1-30s(设置页 P25 全局定义;浮层稿 2-15 从属)。
     m_intervalSlider->setRange(1, 30);
@@ -341,60 +413,83 @@ void SlideshowWindow::buildSettingsPopover() {
     lay->addLayout(intervalRow);
 
     lay->addWidget(new QLabel(QStringLiteral("转场效果"), m_setPop));
-    auto* transRow = new QHBoxLayout;
-    const QStringList kTrans{QStringLiteral("无"), QStringLiteral("淡入"),
-                             QStringLiteral("滑动"), QStringLiteral("缩放")};
-    for (int i = 0; i < kTrans.size(); ++i) {
-        auto* seg = new QPushButton(kTrans[i], m_setPop);
-        seg->setObjectName(QStringLiteral("ssTransition%1").arg(i));
-        seg->setCheckable(true);
-        seg->setChecked(i == m_transitionKind);
-        connect(seg, &QPushButton::clicked, this, [this, i] {
-            m_transitionKind = i;
-            const auto segs = m_setPop->findChildren<QPushButton*>();
-            for (QPushButton* b : segs) {
-                if (b->objectName().startsWith(QStringLiteral("ssTransition")))
-                    b->setChecked(b->objectName()
-                                  == QStringLiteral("ssTransition%1").arg(i));
-            }
-        });
-        transRow->addWidget(seg);
-    }
-    lay->addLayout(transRow);
+    auto* transSeg = new SegmentedControl(m_setPop);
+    transSeg->setObjectName(QStringLiteral("ssTransitionSeg"));
+    // 段序沿用既有 kind 语义(0无/1淡入/2滑动/3缩放),不做持久值迁移;
+    // 与设计稿段序差异属陈列顺序,不改语义。
+    transSeg->setSegments({QStringLiteral("无"), QStringLiteral("淡入"),
+                           QStringLiteral("滑动"), QStringLiteral("缩放")});
+    transSeg->setCurrentIndex(m_transitionKind);
+    connect(transSeg, &SegmentedControl::currentIndexChanged, this,
+            [this](int i) { m_transitionKind = i; });
+    lay->addWidget(transSeg);
 
-    auto* kbBtn = new QPushButton(QStringLiteral("Ken Burns 运镜"), m_setPop);
-    kbBtn->setObjectName(QStringLiteral("ssKenBurns"));
-    kbBtn->setCheckable(true);
-    kbBtn->setChecked(m_kenBurns);
-    connect(kbBtn, &QPushButton::toggled, this, [this](bool on) {
+    // 开关行:左标签(可带描述)+ 右胶囊开关(设计 .set-row + .tsw)。
+    const auto switchRow = [this, lay](const QString& title,
+                                       const QString& desc,
+                                       const QString& name,
+                                       bool checked) {
+        auto* row = new QHBoxLayout;
+        if (desc.isEmpty()) {
+            row->addWidget(new QLabel(title, m_setPop));
+        } else {
+            auto* labels = new QVBoxLayout;
+            labels->setSpacing(1);
+            labels->addWidget(new QLabel(title, m_setPop));
+            auto* d = new QLabel(desc, m_setPop);
+            d->setObjectName(QStringLiteral("ssSetPopDesc"));
+            labels->addWidget(d);
+            row->addLayout(labels);
+        }
+        row->addStretch(1);
+        auto* sw = new JanusSwitch(m_setPop);
+        sw->setObjectName(name);
+        sw->setChecked(checked);
+        row->addWidget(sw);
+        lay->addLayout(row);
+        return sw;
+    };
+
+    auto* kbSwitch = switchRow(QStringLiteral("Ken Burns 运镜"),
+                               QStringLiteral("缓慢平移与缩放"),
+                               QStringLiteral("ssKenBurns"), m_kenBurns);
+    connect(kbSwitch, &QCheckBox::toggled, this, [this](bool on) {
         m_kenBurns = on;
         update();
     });
-    lay->addWidget(kbBtn);
+
+    section(QStringLiteral("画面"));
 
     auto* orderRow = new QHBoxLayout;
     orderRow->addWidget(new QLabel(QStringLiteral("播放顺序"), m_setPop));
-    auto* seqBtn = new QPushButton(QStringLiteral("顺序"), m_setPop);
-    seqBtn->setObjectName(QStringLiteral("ssOrderSeq"));
-    seqBtn->setCheckable(true);
-    seqBtn->setChecked(!m_shuffleBtn->isChecked());
-    auto* shBtn = new QPushButton(QStringLiteral("随机"), m_setPop);
-    shBtn->setObjectName(QStringLiteral("ssOrderShuffle"));
-    shBtn->setCheckable(true);
-    shBtn->setChecked(m_shuffleBtn->isChecked());
-    connect(seqBtn, &QPushButton::clicked, this, [this, seqBtn, shBtn] {
-        seqBtn->setChecked(true);
-        shBtn->setChecked(false);
-        m_shuffleBtn->setChecked(false);   // 联动控制条随机钮 → applyShuffle
+    orderRow->addStretch(1);
+    m_orderSeg = new SegmentedControl(m_setPop);
+    m_orderSeg->setObjectName(QStringLiteral("ssOrderSeg"));
+    m_orderSeg->setSegments({QStringLiteral("顺序"), QStringLiteral("随机")});
+    m_orderSeg->setCurrentIndex(m_shuffleBtn->isChecked() ? 1 : 0);
+    connect(m_orderSeg, &SegmentedControl::currentIndexChanged, this,
+            [this](int i) {
+        m_shuffleBtn->setChecked(i == 1);   // 联动控制条随机钮 → applyShuffle
     });
-    connect(shBtn, &QPushButton::clicked, this, [this, seqBtn, shBtn] {
-        seqBtn->setChecked(false);
-        shBtn->setChecked(true);
-        m_shuffleBtn->setChecked(true);
-    });
-    orderRow->addWidget(seqBtn);
-    orderRow->addWidget(shBtn);
+    orderRow->addWidget(m_orderSeg);
     lay->addLayout(orderRow);
+
+    // 循环/信息浮层镜像行(设计 .setpop 同列),与控制条按钮双向同步
+    // (setChecked/setCurrentIndex 均值变才发信号,天然去环)。
+    auto* loopSw = switchRow(QStringLiteral("循环播放"), QString(),
+                             QStringLiteral("ssLoopSwitch"),
+                             m_loopBtn->isChecked());
+    connect(loopSw, &QCheckBox::toggled, this,
+            [this](bool on) { m_loopBtn->setChecked(on); });
+    connect(m_loopBtn, &QPushButton::toggled, loopSw,
+            [loopSw](bool on) { loopSw->setChecked(on); });
+    auto* infoSw = switchRow(QStringLiteral("显示信息浮层"), QString(),
+                             QStringLiteral("ssInfoSwitch"),
+                             m_infoBtn->isChecked());
+    connect(infoSw, &QCheckBox::toggled, this,
+            [this](bool on) { m_infoBtn->setChecked(on); });
+    connect(m_infoBtn, &QPushButton::toggled, infoSw,
+            [infoSw](bool on) { infoSw->setChecked(on); });
 
     m_setPop->adjustSize();
     m_setPop->hide();
@@ -450,13 +545,8 @@ void SlideshowWindow::applyShuffle(bool on) {
                         : SlideshowController::Order::Sequential);
     if (m_ticks)
         m_ticks->setState(m_ctrl->count(), m_ctrl->playOrderPos(), 0.0);
-    // 设置浮层顺序段联动。
-    if (m_setPop) {
-        if (auto* seq = m_setPop->findChild<QPushButton*>(QStringLiteral("ssOrderSeq")))
-            seq->setChecked(!on);
-        if (auto* sh = m_setPop->findChild<QPushButton*>(QStringLiteral("ssOrderShuffle")))
-            sh->setChecked(on);
-    }
+    // 设置浮层顺序段联动(片2:SegmentedControl,幂等去重不回环)。
+    if (m_orderSeg) m_orderSeg->setCurrentIndex(on ? 1 : 0);
 }
 
 SlideshowSettings SlideshowWindow::currentSettings() const {
@@ -470,8 +560,27 @@ SlideshowSettings SlideshowWindow::currentSettings() const {
     return s;
 }
 
+// HUD 图标烙色:普通=浅灰(设计 .opt oklch(0.82)),勾选=青锚点(.opt.on
+// var(--janus-cyan),恒定语义不随强调族)。深底 HUD 属固定暗色域,不随
+// 主题模式切换。
+void SlideshowWindow::setHudIcon(QPushButton* b, const QString& id,
+                                 bool accent) {
+    const int px = fontMetrics().height();   // 设计 .i 18 @ fm≈18
+    const QColor color = accent
+        ? janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyan,
+                                  janus::plugin::ThemeMode::Dark)
+        : QColor(0xc9, 0xcd, 0xd4);
+    b->setIcon(IconRepository::icon(id, color, px));
+    b->setIconSize(QSize(px, px));
+}
+
 void SlideshowWindow::onPlayingChanged(bool on) {
-    m_playBtn->setText(on ? QStringLiteral("⏸") : QStringLiteral("▶"));
+    // 实心白播放键:深字图标(设计 .cbtn.play color #14181d),播放中显暂停。
+    const int px = qRound(fontMetrics().height() * 1.33);   // .play .i 24
+    m_playBtn->setIcon(IconRepository::icon(
+        on ? QStringLiteral("pause") : QStringLiteral("play"),
+        QColor(0x14, 0x18, 0x1d), px));
+    m_playBtn->setIconSize(QSize(px, px));
     if (on) {
         m_frameTimer->start();
         if (m_idleTimer) m_idleTimer->start();

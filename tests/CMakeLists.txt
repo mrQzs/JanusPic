@@ -2255,6 +2255,12 @@ add_executable(tSlideshowWindow
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/src/JanusSlider.cpp        # 片2:UI-Kit 滑杆
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/JanusSlider.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # 片2:段选
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.cpp       # 片2:JanusSwitch
+    ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.h
 )
 target_compile_definitions(tSlideshowWindow PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tSlideshowWindow PRIVATE

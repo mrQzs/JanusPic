@@ -1,5 +1,7 @@
 #include "SlideshowWindow.h"
 #include "SlideshowController.h"
+#include "SegmentedControl.h"        // 片2:顺序/转场段选
+#include "janus/ui/JanusSlider.h"    // 片2:药丸滑杆实体断言
 
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
@@ -7,6 +9,7 @@
 #include "janus/plugin/IFavoritesService.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QFrame>
 #include <QImage>
@@ -62,6 +65,52 @@ private slots:
         w.controllerForTest()->next();
         QCOMPARE(counter->text(), QStringLiteral("2 / 3"));
         QVERIFY(name->text().contains(QStringLiteral("b.png")));
+    }
+
+    // S-SLIDE 片1:控制条键全图标化(设计 .cbtn/.opt/.cbtn.play)——
+    // 无文字、有图标;播放键图标随播放态切换;开关组与设置间有分隔线。
+    void controlBarIsIconOnly() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        QStringList paths{writePng(dir, QStringLiteral("a.png")),
+                          writePng(dir, QStringLiteral("b.png"))};
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("SlideIcons"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        SlideshowWindow w(ctx.imageSources(), paths, 0, defaults());
+        w.showFullScreen();
+        const QStringList names{
+            QStringLiteral("ssPrev"),    QStringLiteral("ssPlay"),
+            QStringLiteral("ssNext"),    QStringLiteral("ssLoop"),
+            QStringLiteral("ssShuffle"), QStringLiteral("ssInfo"),
+            QStringLiteral("ssSettings"), QStringLiteral("ssClose")};
+        for (const QString& n : names) {
+            auto* b = w.findChild<QPushButton*>(n);
+            QVERIFY2(b, qPrintable(n));
+            QVERIFY2(b->text().isEmpty(), qPrintable(n + b->text()));
+            QVERIFY2(!b->icon().isNull(), qPrintable(n));
+        }
+        // 播放态切换 → 播放键图标重渲(cacheKey 变化)。
+        auto* play = w.findChild<QPushButton*>(QStringLiteral("ssPlay"));
+        const auto key = play->icon().cacheKey();
+        w.controllerForTest()->togglePlay();
+        QVERIFY(play->icon().cacheKey() != key);
+        // 勾选态图标重渲(循环钮 toggle → cacheKey 变化)。
+        auto* loop = w.findChild<QPushButton*>(QStringLiteral("ssLoop"));
+        const auto lk = loop->icon().cacheKey();
+        loop->toggle();
+        QVERIFY(loop->icon().cacheKey() != lk);
+        QVERIFY(w.findChild<QFrame*>(QStringLiteral("ssSep")));
+        // 实心白播放键(设计 .cbtn.play):像素取样验白底——QSS 特异度坑
+        // (#ssControls QPushButton 会盖裸 #ssPlay)的回归钉子。
+        QImage pimg(play->size(), QImage::Format_ARGB32_Premultiplied);
+        pimg.fill(Qt::transparent);
+        play->render(&pimg);
+        const QColor c = pimg.pixelColor(qRound(play->width() * 0.18),
+                                         play->height() / 2);
+        QVERIFY2(c.red() > 200 && c.green() > 200 && c.blue() > 200,
+                 qPrintable(c.name()));
     }
 
     // 回归:mono 标签(计数器/间隔)字体栈含 CJK 回退,避免中文场景豆腐块。
@@ -135,15 +184,23 @@ private slots:
         slider->setValue(9);
         QCOMPARE(w.controllerForTest()->intervalSec(), 9);
 
-        // 顺序段"随机"→ 控制条随机钮 → 控制器乱序。
-        auto* shuffleSeg = w.findChild<QPushButton*>(QStringLiteral("ssOrderShuffle"));
-        QVERIFY(shuffleSeg);
-        shuffleSeg->click();
+        // 顺序段选「随机」(片2:SegmentedControl)→ 控制条随机钮 → 控制器乱序。
+        auto* orderSeg = w.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("ssOrderSeg"));
+        QVERIFY(orderSeg);
+        orderSeg->setCurrentIndex(1);
         QCOMPARE(w.controllerForTest()->order(),
                  SlideshowController::Order::Shuffle);
         auto* shuffleBtn = w.findChild<QPushButton*>(QStringLiteral("ssShuffle"));
         QVERIFY(shuffleBtn);
         QVERIFY(shuffleBtn->isChecked());
+        // 转场段选联动 kind(片2:换 SegmentedControl 后语义不变)。
+        auto* transSeg = w.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("ssTransitionSeg"));
+        QVERIFY(transSeg);
+        QCOMPARE(transSeg->count(), 4);
+        transSeg->setCurrentIndex(3);
+        QCOMPARE(w.currentSettingsForTest().transition, 3);
     }
 
     // 回归(Codex review):持久化 shuffle=true 读入后控制条随机钮应勾选,
@@ -165,9 +222,51 @@ private slots:
         auto* shuffleBtn = w.findChild<QPushButton*>(QStringLiteral("ssShuffle"));
         QVERIFY(shuffleBtn);
         QVERIFY(shuffleBtn->isChecked());
-        auto* shuffleSeg = w.findChild<QPushButton*>(QStringLiteral("ssOrderShuffle"));
-        QVERIFY(shuffleSeg);
-        QVERIFY(shuffleSeg->isChecked());
+        auto* orderSeg = w.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("ssOrderSeg"));
+        QVERIFY(orderSeg);
+        QCOMPARE(orderSeg->currentIndex(), 1);
+    }
+
+    // S-SLIDE 片2:浮层 UI-Kit 收编——间隔滑杆实体为 JanusSlider;
+    // Ken Burns/循环/信息为 JanusSwitch 胶囊;镜像开关与控制条钮双向同步。
+    void popoverUsesUiKitAndMirrorsControlBar() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        QStringList paths{writePng(dir, QStringLiteral("a.png")),
+                          writePng(dir, QStringLiteral("b.png"))};
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("SlideKit"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        SlideshowWindow w(ctx.imageSources(), paths, 0, defaults());
+        w.showFullScreen();
+        // 间隔滑杆:objectName/QSlider 契约保持,实体为 JanusSlider。
+        auto* slider = w.findChild<QSlider*>(QStringLiteral("ssIntervalSlider"));
+        QVERIFY(slider);
+        QVERIFY(qobject_cast<janus::ui::JanusSlider*>(slider));
+        // Ken Burns:JanusSwitch(QCheckBox 契约)。
+        auto* kb = w.findChild<QCheckBox*>(QStringLiteral("ssKenBurns"));
+        QVERIFY(kb);
+        QVERIFY(kb->isChecked());   // 设计默认开
+        kb->setChecked(false);
+        QVERIFY(!w.currentSettingsForTest().kenBurns);
+        // 循环镜像开关 ↔ 控制条循环钮双向同步。
+        auto* loopSw = w.findChild<QCheckBox*>(QStringLiteral("ssLoopSwitch"));
+        auto* loopBtn = w.findChild<QPushButton*>(QStringLiteral("ssLoop"));
+        QVERIFY(loopSw && loopBtn);
+        QCOMPARE(loopSw->isChecked(), loopBtn->isChecked());
+        loopSw->setChecked(!loopSw->isChecked());
+        QCOMPARE(loopBtn->isChecked(), loopSw->isChecked());
+        loopBtn->toggle();
+        QCOMPARE(loopSw->isChecked(), loopBtn->isChecked());
+        // 信息镜像开关 → 顶栏显隐(走控制条钮既有语义)。
+        auto* infoSw = w.findChild<QCheckBox*>(QStringLiteral("ssInfoSwitch"));
+        auto* top = w.findChild<QWidget*>(QStringLiteral("ssTopBar"));
+        QVERIFY(infoSw && top);
+        QVERIFY(top->isVisible());
+        infoSw->setChecked(false);
+        QVERIFY(!top->isVisible());
     }
 
     // 信息浮层:EXIF 行控件存在;信息开关隐藏顶栏。
