@@ -35,6 +35,7 @@
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
+#include "FileAssociation.h"   // F34 片4:首运行默认查看器引导(探测+判定)
 #include "janus/ui/GpuProbe.h"   // 片8:GPU 能力探测门禁
 #include <QOpenGLWidget>         // 片8:GPU 画布视口
 #include "CommandPalette.h"
@@ -1364,6 +1365,13 @@ void MainWindow::buildMenus() {
             [this]() { if (isFullScreen()) onActionFullScreen(); });
     addAction(escAct);
 
+    // F34 片4:默认查看器引导常驻入口(直达设置→文件关联)。
+    auto* setDefaultAct = m_helpMenu->addAction(
+        QStringLiteral("设为默认看图器…"));
+    setDefaultAct->setObjectName(QStringLiteral("actSetDefaultViewer"));
+    connect(setDefaultAct, &QAction::triggered, this,
+            [this]() { openSettingsPage(QStringLiteral("文件关联")); });
+
     auto* aboutAct = m_helpMenu->addAction(QStringLiteral("关于"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::onActionAbout);
 
@@ -2524,7 +2532,9 @@ void MainWindow::onOverlayToggled(bool on) {
     }
 }
 
-void MainWindow::onSettings() {
+void MainWindow::onSettings() { openSettingsPage(QString()); }
+
+void MainWindow::openSettingsPage(const QString& pageTitle) {
     if (!m_ctx) return;
     SettingsDialog dlg(m_ctx, this);
     // 注入看图窗视图态初值
@@ -2547,6 +2557,7 @@ void MainWindow::onSettings() {
     // P25 扩容项即时应用(config 写入由对话框完成)。
     connect(&dlg, &SettingsDialog::fontScalePercentChanged, this,
             [this](int percent) { applyFontScale(percent); });
+    if (!pageTitle.isEmpty()) dlg.showPage(pageTitle);   // F34 片4:定页直达
     connect(&dlg, &SettingsDialog::statusBarVisibleChanged, this,
             [this](bool on) { statusBar()->setVisible(on); });
     // F34 片3:文件关联交接成功 → 状态栏 toast(设置窗自身无状态栏)。
@@ -2570,6 +2581,34 @@ void MainWindow::onSettings() {
         if (m_view) m_view->setViewMemoryEnabled(on);
     });
     dlg.exec();
+}
+
+// F34 片4:首运行默认查看器引导。仅 app 入口在 show 后调用一次:
+// 「不再提示」优先彻底静默(连探测标记都不写,用户清掉后引导可恢复);
+// 否则记 firstRunProbeDone(全生命周期只探测一次)并延迟 COM 探测——
+// 不挡首帧;定时器随窗销毁取消,测试内不触发。
+void MainWindow::scheduleAssocOnboardingHint() {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg) return;
+    if (!fileassoc::shouldOfferOnboarding(
+            cfg->get(QStringLiteral("ui/assoc/onboardDismissed"), false)
+                .toBool(),
+            cfg->get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
+                .toBool()))
+        return;
+    cfg->set(QStringLiteral("ui/assoc/firstRunProbeDone"), true);
+    QTimer::singleShot(2000, this, [this]() {
+        const fileassoc::AssocSummary s = fileassoc::computeAssocSummary(
+            QStringList{}, [](const QString& e) {
+                return fileassoc::DefaultAppProbe().isDefaultFor(e);
+            });
+        if (s.commonNotDefault.isEmpty()) return;   // 已全接管:静默
+        statusBar()->showMessage(
+            QStringLiteral("提示:%1 种常用图片格式尚未默认用 JanusPic 打开,"
+                           "可在 帮助→设为默认看图器… 中设置")
+                .arg(s.commonNotDefault.size()),
+            8000);
+    });
 }
 
 void MainWindow::buildPaletteCommands() {

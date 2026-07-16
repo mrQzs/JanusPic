@@ -1155,6 +1155,68 @@ private slots:
 #endif
     }
 
+    void fileAssocUnregisterButtonClearsRegistryAndRing() {
+        // F34 片4:「注销所有关联」与注册对称——清 ProgId/能力清单/注册
+        // 指针/逐扩展候选,config 草稿清空,环归零,成功文案。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestUnreg%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
+        QVERIFY(SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpg"), QStringLiteral("png")},
+            janus::ui::fileassoc::allFormats(),
+            QStringLiteral("C:\\App\\JanusPic.exe"), root));
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"),
+                   QStringList{QStringLiteral("jpg"), QStringLiteral("png")});
+        SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);
+        auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
+            QStringLiteral("assocSummaryRing"));
+        QVERIFY(ring);
+        QCOMPARE(ring->registeredCount(), 2);
+
+        dlg.findChild<QPushButton*>(
+               QStringLiteral("assocUnregisterAll"))->click();
+        QSettings sw(root, QSettings::NativeFormat);
+        sw.sync();
+        QVERIFY(!sw.contains(QStringLiteral("Classes/JanusPic.Image/.")));
+        QVERIFY(!sw.contains(
+            QStringLiteral("JanusPic/Capabilities/ApplicationName")));
+        QVERIFY(!sw.contains(
+            QStringLiteral("RegisteredApplications/JanusPic")));
+        QVERIFY(!sw.contains(
+            QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image")));
+        QVERIFY(!sw.contains(
+            QStringLiteral("Classes/.png/OpenWithProgids/JanusPic.Image")));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/assoc/extensions"),
+                            QStringList{QStringLiteral("x")}).toStringList(),
+                 QStringList{});
+        QCOMPARE(ring->registeredCount(), 0);
+        auto* note = dlg.findChild<QLabel*>(QStringLiteral("assocNote"));
+        QVERIFY(note);
+        QVERIFY2(note->text().contains(QStringLiteral("已注销")),
+                 qPrintable(note->text()));
+#endif
+    }
+
+    void showPageSelectsNamedPage() {
+        // F34 片4:按导航标题定页(帮助菜单「设为默认看图器…」直达
+        // 文件关联页);未知标题不动作不崩。
+        SettingsDialog dlg(m_ctx);
+        auto* stack = dlg.findChild<QStackedWidget*>();
+        QVERIFY(stack);
+        dlg.showPage(QStringLiteral("文件关联"));
+        QVERIFY(stack->currentWidget()->findChild<QWidget*>(
+            QStringLiteral("fileAssocPage")));
+        QWidget* cur = stack->currentWidget();
+        dlg.showPage(QStringLiteral("不存在的页"));
+        QCOMPARE(stack->currentWidget(), cur);
+    }
+
     void fileAssocButtonsSurfaceRegistryFailure() {
         // Codex 复核二轮低3:失败分支——注册写不进时按钮须显示失败文案、
         // 不写 config、不深链。非提权进程写 HKLM 必败,以此构造真实失败;

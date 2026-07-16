@@ -155,6 +155,10 @@ int main(int argc, char** argv) {
 
     window.show();
 
+    // F34 片4:首运行默认查看器引导(探测延后 2s,不挡首帧;
+    // 「不再提示」/已探测过时为 no-op)。
+    window.scheduleAssocOnboardingHint();
+
     const int rc = app.exec();
 
     browser.reset();   // 先于 ctx/插件销毁释放浏览窗（其析构会退订 ctx.eventBus()）

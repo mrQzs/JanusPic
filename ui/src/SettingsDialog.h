@@ -45,6 +45,8 @@ public:
 
     int  pageCountForTest() const;            // 导航/分页项数(测试可见)
     bool hasKeysPageForTest() const;          // 快捷键区是否出现
+    // F34 片4:按导航标题定页(帮助菜单直达「文件关联」);未知标题不动作。
+    void showPage(const QString& title);
 
     // 文件关联注册(HKCU,无需管理员):ProgId+OpenWithProgids 进「打开
     // 方式」候选;RegisteredApplications+Capabilities 进系统「默认应用」

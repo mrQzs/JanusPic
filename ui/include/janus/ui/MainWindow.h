@@ -79,6 +79,11 @@ public:
     struct EnsureFullResult { QImage image; bool fullAvailable = false; };
     EnsureFullResult ensureFullCurrentImage();
 
+    // F34 片4:首运行默认查看器引导(app 入口在 show 后调用):
+    // 「不再提示」未置且从未探测过 → 记 firstRunProbeDone 并延迟探测,
+    // 有待接管主格式时状态栏提示前往 帮助→设为默认看图器…。
+    void scheduleAssocOnboardingHint();
+
     // R1/T3.1 测试探针:白屏修复(150ms 延迟加载指示)的行为断言点。
     bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
     bool canvasHasImageForTest() const;        // 画布持有帧(旧帧保留断言)
@@ -113,6 +118,7 @@ private slots:
     void onPluginManager();
     void onPluginHub();         // 插件中心窗口
     void onSettings();
+    void openSettingsPage(const QString& pageTitle);   // F34 片4:定页打开设置
     void onOverlayToggled(bool on);
     void onHudToggled(bool on);
     void onPickerToggled(bool on);

@@ -60,6 +60,9 @@ private slots:
     void floatToolbarFollowsDocAndFullscreen();
     void rotateShortcutsBound();
     void commandPaletteDualShortcut();
+    // F34 片4:帮助菜单默认查看器入口 + 首运行引导闸。
+    void helpMenuHasSetDefaultViewerAction();
+    void assocOnboardingHintGatesByConfig();
     void quickBarRerendersOnDprChange();
     void menuBarChromeDarkOnLightZone();
     void menuBarGradientStopsPolicy();
@@ -588,6 +591,54 @@ void MainWindowChromeTest::floatToolbarFollowsDocAndFullscreen() {
     toggle->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 3000);
     QCOMPARE(cfg.get(QStringLiteral("ui/floatToolbar/visible"), true).toBool(), false);
+}
+
+void MainWindowChromeTest::helpMenuHasSetDefaultViewerAction() {
+    // F34 片4:帮助菜单常驻「设为默认看图器…」入口(打开设置→文件关联)。
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("ChromeAssoc"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    QMenu* help = findMenuByTitle(window.menuBar(), QStringLiteral("帮助"));
+    QVERIFY(help);
+    QVERIFY(topLevelContains(help, QStringLiteral("设为默认看图器…")));
+    QVERIFY(window.findChild<QAction*>(QStringLiteral("actSetDefaultViewer")));
+}
+
+void MainWindowChromeTest::assocOnboardingHintGatesByConfig() {
+    // F34 片4:首运行引导只探测一次(firstRunProbeDone 标记),
+    // 「不再提示」优先——置位后连探测标记都不该写(彻底静默)。
+    // COM 探测经 2s 单发定时器延后,随窗销毁取消,用例内不触发。
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("ChromeAssoc2"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
+    cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
+    {
+        ui::MainWindow w(&ctx);
+        w.scheduleAssocOnboardingHint();
+        QVERIFY(cfg.get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
+                    .toBool());
+    }
+    {
+        ui::MainWindow w(&ctx);
+        w.scheduleAssocOnboardingHint();   // 已探测过:幂等 no-op
+        QVERIFY(cfg.get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
+                    .toBool());
+    }
+    cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
+    cfg.set(QStringLiteral("ui/assoc/onboardDismissed"), true);
+    {
+        ui::MainWindow w(&ctx);
+        w.scheduleAssocOnboardingHint();
+        // 不再提示:不得写探测标记(否则用户清掉 dismissed 后引导也没了)。
+        QVERIFY(!cfg.get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
+                     .toBool());
+    }
+    cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
+    cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
 }
 
 QTEST_MAIN(MainWindowChromeTest)

@@ -351,6 +351,15 @@ void SettingsDialog::addPage(const QString& title, const QString& iconId,
     m_stack->addWidget(page);
 }
 
+void SettingsDialog::showPage(const QString& title) {
+    if (!m_nav) return;
+    for (int i = 0; i < m_nav->count(); ++i)
+        if (m_nav->item(i)->text() == title) {
+            m_nav->setCurrentRow(i);   // 既有接线切 stack + 重着导航图标
+            return;
+        }
+}
+
 // 导航图标按当前主题重着色:选中行强调色,其余 muted(icons.js currentColor
 // 语义)。图标是烙色位图非 QSS,对话框开着切明暗/字号时必须重打;无主题服务
 // (测试桩)muted 回退调色板前景。
@@ -1646,6 +1655,27 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     registerGroup->addRow(QStringLiteral("设为系统默认看图器"),
         QStringLiteral("先登记程序信息(HKCU),再打开系统「默认应用」由你确认。"),
         defaultsBtn);
+    // F34 片4:注销(便携分发无安装器,卸载清理落为应用内动作)。
+    auto* unregisterBtn = new QPushButton(QStringLiteral("注销所有关联"), page);
+    unregisterBtn->setObjectName(QStringLiteral("assocUnregisterAll"));
+    connect(unregisterBtn, &QPushButton::clicked, page, [this]() {
+        // 与注册对称:清 ProgId/能力清单/注册指针与逐扩展候选自有值,
+        // 不碰他程序关联;bool = 注册表回读确认全部移除。
+        if (!fileassoc::unregisterAllAssociations(m_assocRoot)) {
+            m_assocNote->setText(QStringLiteral(
+                "注销失败:部分注册表项无法移除,请检查系统策略。"));
+            refreshAssocCount();   // 可能部分移除,环回读现状
+            return;
+        }
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
+        refreshAssocCount();   // 注册事实清零 → 环/组计数归零
+        m_assocNote->setText(QStringLiteral(
+            "已注销全部文件关联;「打开方式」候选与「默认应用」登记已移除。"));
+    });
+    registerGroup->addRow(QStringLiteral("注销所有关联"),
+        QStringLiteral("移除全部注册项(HKCU),不影响其他程序的关联。"),
+        unregisterBtn);
     registerGroup->addWideRow(m_assocNote);
     registerGroup->addWideRow(noteBanner);
 
