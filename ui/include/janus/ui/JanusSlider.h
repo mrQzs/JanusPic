@@ -41,10 +41,15 @@ protected:
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
+    // 复核修正 M1:属性系统/基类槽改竖向一律拉回横向(设计无垂直变体)。
+    void sliderChange(SliderChange change) override;
 
 private:
     int   valueFromX(int x) const;   // 点击/拖拽位置 → 值(钮半径留边)
     qreal knobDiameter() const;
+    // 复核修正 H2:水平滑杆方向真值 = RTL 布局 ⊕ invertedAppearance
+    // (QStyleOptionSlider 同规则),命中/值点/填充锚共用。
+    bool  upsideDown() const;
 
     bool      m_bipolar   = false;
     KnobStyle m_knobStyle = KnobStyle::Solid;

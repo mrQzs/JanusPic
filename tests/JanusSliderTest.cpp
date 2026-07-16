@@ -7,13 +7,28 @@
 #include <QImage>
 #include <QPainter>
 #include <QSignalSpy>
+#include <QVBoxLayout>
 #include <QtTest/QtTest>
+
+#include <algorithm>
+#include <climits>
 
 using janus::ui::JanusSlider;
 
 namespace {
+// 复核修正 M3:确定性调色板——环境调色板下 Highlight 可能贴近轨道混色
+// 而假红/假绿;取样只认与其余角色都远离的高饱和品红。
+void applyTestPalette(QWidget& w) {
+    QPalette pal = w.palette();
+    pal.setColor(QPalette::Window, QColor(0x20, 0x20, 0x20));
+    pal.setColor(QPalette::WindowText, QColor(0xe0, 0xe0, 0xe0));
+    pal.setColor(QPalette::Base, QColor(0xff, 0xff, 0xff));
+    pal.setColor(QPalette::Highlight, QColor(0xff, 0x00, 0x80));
+    w.setPalette(pal);
+}
+
 // 离屏渲染取样:控件画进 ARGB32 图,返回含强调色(调色板 Highlight)
-// 像素的列集合(x 坐标去重),供填充方向断言。
+// 像素的列集合(x 坐标去重),供填充方向/锚定断言。
 QSet<int> accentColumns(JanusSlider& s) {
     QImage img(s.size(), QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
@@ -30,6 +45,9 @@ QSet<int> accentColumns(JanusSlider& s) {
         }
     return cols;
 }
+
+int minOf(const QSet<int>& s) { return *std::min_element(s.begin(), s.end()); }
+int maxOf(const QSet<int>& s) { return *std::max_element(s.begin(), s.end()); }
 }  // namespace
 
 class JanusSliderTest : public QObject {
@@ -104,6 +122,7 @@ private slots:
 
     void unipolarFillGrowsFromLeft() {
         JanusSlider s;
+        applyTestPalette(s);
         s.setRange(0, 100);
         s.resize(200, s.sizeHint().height());
         s.setValue(80);
@@ -112,14 +131,135 @@ private slots:
         const QSet<int> lo = accentColumns(s);
         QVERIFY(!hi.isEmpty());
         QVERIFY(!lo.isEmpty());
-        // 高值时强调色覆盖列数显著多于低值(填充自左生长)。
-        QVERIFY2(hi.size() > lo.size() + 40,
-                 qPrintable(QStringLiteral("hi=%1 lo=%2")
-                                .arg(hi.size()).arg(lo.size())));
+        // 复核修正 M3:锚定断言(非仅列数)——高值时填充从左端一直铺到
+        // 值点(左端有色、右段有色);低值时右侧 2/3 无色(等宽右生长的
+        // 错误实现过不了)。
+        QVERIFY2(minOf(hi) < qRound(s.width() * 0.12),
+                 qPrintable(QString::number(minOf(hi))));
+        QVERIFY2(maxOf(hi) > qRound(s.width() * 0.70),
+                 qPrintable(QString::number(maxOf(hi))));
+        QVERIFY2(maxOf(lo) < qRound(s.width() * 0.35),
+                 qPrintable(QString::number(maxOf(lo))));
+        QVERIFY(hi.size() > lo.size() + 40);
+    }
+
+    void invertedAppearanceAnchorsFillAtRight() {
+        // 复核修正 H2:invertedAppearance=true(LTR)→ 最小值端在右,
+        // 低值填充须靠右,高值铺满到左。
+        JanusSlider s;
+        applyTestPalette(s);
+        s.setInvertedAppearance(true);
+        s.setRange(0, 100);
+        s.resize(200, s.sizeHint().height());
+        s.setValue(10);
+        const QSet<int> lo = accentColumns(s);
+        QVERIFY(!lo.isEmpty());
+        QVERIFY2(minOf(lo) > qRound(s.width() * 0.65),
+                 qPrintable(QString::number(minOf(lo))));
+        s.setValue(80);
+        const QSet<int> hi = accentColumns(s);
+        QVERIFY2(minOf(hi) < qRound(s.width() * 0.30),
+                 qPrintable(QString::number(minOf(hi))));
+        QVERIFY2(maxOf(hi) > qRound(s.width() * 0.85),
+                 qPrintable(QString::number(maxOf(hi))));
+        // 点击左端 → 反转语义下应取到高值(与方向键/基类一致)。
+        QTest::mouseClick(&s, Qt::LeftButton, {}, QPoint(3, s.height() / 2));
+        QVERIFY2(s.value() > 90, qPrintable(QString::number(s.value())));
+    }
+
+    void fullIntRangeIsSafe() {
+        // 复核修正 H3:INT_MIN..INT_MAX 合法范围——span 64 位化前是
+        // 有符号溢出 UB(绘制钉死起点/点击换算错值)。
+        JanusSlider s;
+        applyTestPalette(s);
+        s.setRange(INT_MIN, INT_MAX);
+        s.setValue(0);
+        s.resize(200, s.sizeHint().height());
+        QImage img(s.size(), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        s.render(&img);   // 渲染不崩,值点在中段
+        QTest::mouseClick(&s, Qt::LeftButton, {},
+                          QPoint(s.width() - 3, s.height() / 2));
+        QVERIFY2(s.value() > INT_MAX / 2,
+                 qPrintable(QString::number(s.value())));
+        QTest::mouseClick(&s, Qt::LeftButton, {}, QPoint(3, s.height() / 2));
+        QVERIFY2(s.value() < INT_MIN / 2,
+                 qPrintable(QString::number(s.value())));
+    }
+
+    void verticalOrientationCoercedBack() {
+        // 复核修正 M1:继承的 setOrientation 槽/属性写入也拉回横向。
+        JanusSlider s;
+        s.setOrientation(Qt::Vertical);
+        QCOMPARE(s.orientation(), Qt::Horizontal);
+        s.setProperty("orientation", Qt::Vertical);
+        QCOMPARE(s.orientation(), Qt::Horizontal);
+    }
+
+    void narrowerThanKnobKeepsValue() {
+        // 复核修正 M2:窄于滑钮零行程——点击保持现值,渲染不崩。
+        JanusSlider s;
+        applyTestPalette(s);
+        s.setRange(0, 100);
+        s.setValue(42);
+        s.resize(qRound(s.sizeHint().height() * 0.6), s.sizeHint().height());
+        QTest::mouseClick(&s, Qt::LeftButton, {},
+                          QPoint(s.width() / 2, s.height() / 2));
+        QCOMPARE(s.value(), 42);
+        QImage img(s.size(), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        s.render(&img);
+        QVERIFY(!img.isNull());
+    }
+
+    void clickTakesFocusAndArrowsFollow() {
+        // 复核修正 H1:点击取焦,方向键随后作用于本件(真实父窗)。
+        QWidget host;
+        auto* other = new JanusSlider(&host);
+        auto* s = new JanusSlider(&host);
+        s->setRange(0, 100);
+        auto* lay = new QVBoxLayout(&host);
+        lay->addWidget(other);
+        lay->addWidget(s);
+        host.resize(300, 120);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        host.activateWindow();
+        other->setFocus();
+        QTest::mouseClick(s, Qt::LeftButton, {},
+                          QPoint(s->width() / 2, s->height() / 2));
+        QVERIFY(s->hasFocus());
+        const int atClick = s->value();
+        QTest::keyClick(s, Qt::Key_Right);
+        QCOMPARE(s->value(), atClick + 1);
+    }
+
+    void pressMoveReleaseSignalOrder() {
+        // 信号契约:press→sliderPressed+valueChanged;move→sliderMoved;
+        // release→sliderReleased(tracking 默认 true)。
+        JanusSlider s;
+        s.setRange(0, 100);
+        s.setValue(0);
+        s.resize(220, s.sizeHint().height());
+        QSignalSpy pressed(&s, &QSlider::sliderPressed);
+        QSignalSpy moved(&s, &QSlider::sliderMoved);
+        QSignalSpy released(&s, &QSlider::sliderReleased);
+        QSignalSpy changed(&s, &QSlider::valueChanged);
+        QTest::mousePress(&s, Qt::LeftButton, {}, QPoint(60, s.height() / 2));
+        QCOMPARE(pressed.count(), 1);
+        QVERIFY(changed.count() >= 1);
+        QMouseEvent mv(QEvent::MouseMove, QPointF(160, s.height() / 2.0),
+                       QPointF(), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(&s, &mv);
+        QVERIFY(moved.count() >= 1);
+        QTest::mouseRelease(&s, Qt::LeftButton, {},
+                            QPoint(160, s.height() / 2));
+        QCOMPARE(released.count(), 1);
     }
 
     void bipolarFillGrowsFromCenter() {
         JanusSlider s;
+        applyTestPalette(s);
         s.setBipolar(true);
         QVERIFY(s.isBipolar());
         s.setRange(-100, 100);
