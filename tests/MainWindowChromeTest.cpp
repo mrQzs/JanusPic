@@ -607,35 +607,59 @@ void MainWindowChromeTest::helpMenuHasSetDefaultViewerAction() {
 }
 
 void MainWindowChromeTest::assocOnboardingHintGatesByConfig() {
-    // F34 片4:首运行引导只探测一次(firstRunProbeDone 标记),
-    // 「不再提示」优先——置位后连探测标记都不该写(彻底静默)。
-    // COM 探测经 2s 单发定时器延后,随窗销毁取消,用例内不触发。
+    // F34 片4(复核修正 M1):一次性标记 firstRunProbeDone 只在探测实际
+    // 执行且提示渠道(状态栏)可见后才消耗——2s 内关窗/窗未显示/中途
+    // 「不再提示」都不得吞掉引导机会。
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
                           QStringLiteral("ChromeAssoc2"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
     cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
     cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
+    const auto probed = [&cfg]() {
+        return cfg.get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
+            .toBool();
+    };
+    // ① 调度即返回不消耗;2s 内关窗 → 定时器随窗销毁取消,机会保留。
     {
         ui::MainWindow w(&ctx);
         w.scheduleAssocOnboardingHint();
-        QVERIFY(cfg.get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
-                    .toBool());
+        QVERIFY(!probed());
     }
-    {
-        ui::MainWindow w(&ctx);
-        w.scheduleAssocOnboardingHint();   // 已探测过:幂等 no-op
-        QVERIFY(cfg.get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
-                    .toBool());
-    }
-    cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
-    cfg.set(QStringLiteral("ui/assoc/onboardDismissed"), true);
+    QTest::qWait(2600);   // 窗已销毁:被取消的定时器不得偷跑
+    QVERIFY(!probed());
+    // ② 窗在但未显示(状态栏不可见)→ 回调放弃且不消耗,下次再试。
     {
         ui::MainWindow w(&ctx);
         w.scheduleAssocOnboardingHint();
-        // 不再提示:不得写探测标记(否则用户清掉 dismissed 后引导也没了)。
-        QVERIFY(!cfg.get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
-                     .toBool());
+        QTest::qWait(2600);
+        QVERIFY(!probed());
+    }
+    // ③ 调度后、探测前置「不再提示」(设置窗横幅路径)→ 回调复查,
+    //    静默退出且不消耗标记。
+    {
+        ui::MainWindow w(&ctx);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.scheduleAssocOnboardingHint();
+        cfg.set(QStringLiteral("ui/assoc/onboardDismissed"), true);
+        QTest::qWait(2600);
+        QVERIFY(!probed());
+    }
+    // ④ dismissed 在调度时即拦(不排定时器)。
+    {
+        ui::MainWindow w(&ctx);
+        w.scheduleAssocOnboardingHint();
+        QVERIFY(!probed());
+    }
+    cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
+    // ⑤ 显示且状态栏可见:探测执行 → 此刻才消耗一次性标记。
+    {
+        ui::MainWindow w(&ctx);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.scheduleAssocOnboardingHint();
+        QTRY_VERIFY_WITH_TIMEOUT(probed(), 8000);
     }
     cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
     cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));

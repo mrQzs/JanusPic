@@ -2589,24 +2589,37 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
 }
 
 // F34 片4:首运行默认查看器引导。仅 app 入口在 show 后调用一次:
-// 「不再提示」优先彻底静默(连探测标记都不写,用户清掉后引导可恢复);
-// 否则记 firstRunProbeDone(全生命周期只探测一次)并延迟 COM 探测——
-// 不挡首帧;定时器随窗销毁取消,测试内不触发。
+// 「不再提示」优先彻底静默(连探测标记都不写,用户清掉后引导可恢复)。
+// 复核修正 M1:firstRunProbeDone 不在调度时消耗——2s 内关窗(定时器随
+// 窗销毁取消)或状态栏不可见时机会保留,下次启动再试;标记只在探测
+// 实际执行且提示渠道可见后落盘。调度防重走内存位,回调复查延迟期间
+// 可能更新的 dismissed。
 void MainWindow::scheduleAssocOnboardingHint() {
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     if (!cfg) return;
+    if (m_assocHintScheduled) return;   // 本窗已排过,防重复调度
     if (!fileassoc::shouldOfferOnboarding(
             cfg->get(QStringLiteral("ui/assoc/onboardDismissed"), false)
                 .toBool(),
             cfg->get(QStringLiteral("ui/assoc/firstRunProbeDone"), false)
                 .toBool()))
         return;
-    cfg->set(QStringLiteral("ui/assoc/firstRunProbeDone"), true);
+    m_assocHintScheduled = true;
     QTimer::singleShot(2000, this, [this]() {
+        auto* c = m_ctx ? m_ctx->config() : nullptr;
+        if (!c) return;
+        // 延迟期间可能已在设置窗点了「不再提示」:复查,不消耗机会。
+        if (c->get(QStringLiteral("ui/assoc/onboardDismissed"), false)
+                .toBool())
+            return;
+        // 提示渠道不可见(状态栏被关/窗未显示)→ 机会保留,下次再试。
+        if (!statusBar()->isVisible()) return;
         const fileassoc::AssocSummary s = fileassoc::computeAssocSummary(
             QStringList{}, [](const QString& e) {
                 return fileassoc::DefaultAppProbe().isDefaultFor(e);
             });
+        // 探测确已执行且渠道可见:此刻才消耗一次性标记。
+        c->set(QStringLiteral("ui/assoc/firstRunProbeDone"), true);
         if (s.commonNotDefault.isEmpty()) return;   // 已全接管:静默
         statusBar()->showMessage(
             QStringLiteral("提示:%1 种常用图片格式尚未默认用 JanusPic 打开,"

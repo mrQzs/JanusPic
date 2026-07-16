@@ -152,6 +152,16 @@ QStringList registeredExtensions(const QString& softwareRoot) {
 #else
     QSettings sw(softwareRoot, QSettings::NativeFormat);
     const QString pid = progId();
+    // 片4 复核修正 M2:先验全局锚点——外壳会忽略指向未注册 ProgId 的
+    // OpenWithProgids(注销先删 ProgId,部分失败会留孤儿逐扩展值),
+    // 「默认应用」登记还需能力清单+注册指针。任一锚点缺失即全部视为
+    // 未注册:孤儿残留不算已关联。
+    if (sw.value(QStringLiteral("Classes/%1/shell/open/command/.").arg(pid))
+            .toString().isEmpty()
+        || sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationName"))
+               .toString().isEmpty()
+        || !sw.contains(QStringLiteral("RegisteredApplications/JanusPic")))
+        return {};
     QStringList out;
     for (const QString& ext : allFormats()) {
         // 双键对称校验(与 register 写入集一致):任一缺失即视为未注册。

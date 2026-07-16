@@ -125,6 +125,15 @@ private slots:
         QVERIFY(registeredExtensions(root).isEmpty());
         {
             QSettings sw(root, QSettings::NativeFormat);
+            // 全局锚点(片4 复核 M2):ProgId open command + 能力清单 +
+            // 注册指针,缺任一则全部不算(下方再验孤儿形态)。
+            sw.setValue(QStringLiteral(
+                            "Classes/JanusPic.Image/shell/open/command/."),
+                        QStringLiteral("\"C:\\App\\JanusPic.exe\" \"%1\""));
+            sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationName"),
+                        QStringLiteral("JanusPic"));
+            sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"),
+                        QStringLiteral("Software\\X\\JanusPic\\Capabilities"));
             // jpg:双键齐 → 计入。
             sw.setValue(
                 QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image"),
@@ -151,6 +160,12 @@ private slots:
         }
         QCOMPARE(registeredExtensions(root),
                  QStringList{QStringLiteral("jpg")});
+        // 孤儿残留(片4 复核 M2):ProgId 树被删(注销先删 ProgId、后续
+        // 部分失败的形态)——外壳会忽略指向死 ProgId 的候选,逐扩展双键
+        // 仍在也全部不算已关联。
+        QSettings(root, QSettings::NativeFormat)
+            .remove(QStringLiteral("Classes/JanusPic.Image"));
+        QVERIFY(registeredExtensions(root).isEmpty());
 #endif
     }
 

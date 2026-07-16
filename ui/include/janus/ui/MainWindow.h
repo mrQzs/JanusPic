@@ -361,6 +361,9 @@ private:
     QAction*                                  m_nextPageAct = nullptr;   // 查看 ▸ 下一页
     int                                       m_shownPage   = 0;
     bool                                      m_pagePending = false;
+    // F34 片4(复核修正 M1):首运行引导本窗调度防重位;一次性持久标记
+    // firstRunProbeDone 改在探测实际执行且提示渠道可见后才消耗。
+    bool                                      m_assocHintScheduled = false;
 
     // T9.2:扫描窗口排队的多图动作(完成事件循环执行后清空)。
     QList<std::function<void()>>              m_pendingScanActions;

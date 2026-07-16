@@ -64,12 +64,14 @@ public:
     QStringList defaultExtensions(const QStringList& exts) const;
 };
 
-// 注册事实回读(片2 复核修正):逐扩展查注册表,「打开方式」候选
-// (OpenWithProgids 本 ProgId 值)与能力清单映射(Capabilities/
-// FileAssociations)双键都在才算已注册——与 registerFileAssociations 的
-// 写入集对称。汇总环/组计数以此为真源;config ui/assoc/extensions 只是
-// 勾选草稿,部分写入失败或外部改动后二者可能背离。呈现用途:不可读与
-// 不存在同按「未注册」显示(降级可见,不假报已注册)。非 Windows 恒空。
+// 注册事实回读(片2 复核修正):先验全局锚点(ProgId open command +
+// 能力清单 ApplicationName + RegisteredApplications 指针,任一缺失即全部
+// 未注册——外壳忽略指向死 ProgId 的候选,孤儿残留不算已关联;片4 复核
+// M2),再逐扩展查「打开方式」候选(OpenWithProgids 本 ProgId 值)与能力
+// 清单映射双键——与 registerFileAssociations 写入集对称。汇总环/组计数以
+// 此为真源;config ui/assoc/extensions 只是勾选草稿,部分写入失败或外部
+// 改动后二者可能背离。呈现用途:不可读与不存在同按「未注册」显示(降级
+// 可见,不假报已注册)。非 Windows 恒空。
 QStringList registeredExtensions(
     const QString& softwareRoot = QStringLiteral("HKEY_CURRENT_USER\\Software"));
 
