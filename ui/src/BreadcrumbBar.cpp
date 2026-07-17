@@ -1,6 +1,7 @@
 #include "BreadcrumbBar.h"
 
 #include <QDir>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QToolButton>
@@ -13,12 +14,22 @@ BreadcrumbBar::BreadcrumbBar(QWidget* parent) : QWidget(parent) {
     // S-BROWSE 片2(设计 .crumb):整条=凹陷槽(sunken 底+hairline 边+
     // 圆角,QSS 段经 #fbCrumbs 命中),段为内嵌轻药丸;高 32px 档按字高派生。
     setObjectName(QStringLiteral("fbCrumbs"));
+    m_layout = new QHBoxLayout(this);
+    m_layout->setSpacing(1);
+    applyMetrics();
+}
+
+// 复核修正(中):字号缩放(FontChange)后重算槽高与内距,存活窗口不裁切。
+void BreadcrumbBar::applyMetrics() {
     const int fh = fontMetrics().height();
     setFixedHeight(std::max(28, fh * 2));
-    m_layout = new QHBoxLayout(this);
     m_layout->setContentsMargins(std::max(6, qRound(fh * 0.5)), 0,
                                  std::max(6, qRound(fh * 0.5)), 0);
-    m_layout->setSpacing(1);
+}
+
+void BreadcrumbBar::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::FontChange) applyMetrics();
 }
 
 void BreadcrumbBar::setPath(const QString& dir) {

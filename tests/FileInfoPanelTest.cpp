@@ -4,6 +4,7 @@
 
 #include "janus/core/ThemeStyleSheet.h"
 
+#include <QScopeGuard>
 #include <QtTest/QtTest>
 #include <QDir>
 #include <QImage>
@@ -34,6 +35,11 @@ private slots:
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const auto e = imageEntry(QDir(tmp.path()).filePath("qss.png"), 32, 24);
         const QPalette savedPal = qApp->palette();
+        const QString savedQss = qApp->styleSheet();
+        const auto restore = qScopeGuard([&] {   // 复核修正(低):断言早退也复原
+            qApp->setStyleSheet(savedQss);
+            qApp->setPalette(savedPal);
+        });
         qApp->setStyleSheet(janus::core::generateStyleSheet(
             janus::plugin::ThemeMode::Light,
             janus::plugin::ThemeAccent::Viewer, 100));
@@ -57,8 +63,6 @@ private slots:
         }
         QVERIFY(keyCount > 0);        // 键列已挂段
         QVERIFY(sectionCount > 0);    // 分区标题已挂段(设计 accent 小字)
-        qApp->setStyleSheet(QString());
-        qApp->setPalette(savedPal);   // 防跨用例污染(快照用例纪律)
     }
 
     void showEntryFillsNameAndMeta() {

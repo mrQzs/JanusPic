@@ -114,7 +114,14 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         : QStringLiteral("—");
     auto* sub = new QLabel(QStringLiteral("%1 · %2 · %3")
                                .arg(e.ext, dims, humanSize(e.bytes)), this);
-    sub->setProperty("janusRole", "rowDesc");   // S-BROWSE 片1(设计 .info-sub faint)
+    // 片2复核(低):.info-sub=xs+mono 专段,rowDesc(sm+UI 字体)语义漂移。
+    sub->setProperty("janusRole", "infoSub");
+    {
+        QFont mono = sub->font();
+        mono.setFamilies({QStringLiteral("JetBrains Mono"),
+                          QStringLiteral("Consolas")});
+        sub->setFont(mono);
+    }
     m_body->addWidget(sub);
 
     m_body->addWidget(sectionTitle(QStringLiteral("文件"), this));

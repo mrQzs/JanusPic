@@ -16,10 +16,14 @@ public:
     void    setPath(const QString& dir);
     QString path() const { return m_path; }
 
+protected:
+    void changeEvent(QEvent* e) override;   // 片2复核:字号缩放重算槽高
+
 signals:
     void navigate(const QString& dir);
 
 private:
+    void applyMetrics();
     QHBoxLayout* m_layout = nullptr;
     QString      m_path;
 };

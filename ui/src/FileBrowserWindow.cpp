@@ -148,17 +148,21 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
     // S-BROWSE 片2(设计 .browsebar/.crumb/.bb-search):浏览工具栏 surface
     // 底+下缘发丝线;导航钮 30px 药丸 hover/checked 强调;面包屑凹槽+段
     // 药丸(当前段加粗无底);搜索框 sunken 底、聚焦 accent 描边。
+    // 复核修正(高):accent-soft 是半透明令牌,.name() 丢 alpha 会得到
+    // 不透明青底+青字同色——HexArgb 保 alpha(QSS 认 #AARRGGBB)。
+    // 复核修正(中):限定 #fbToolbar 且只命中**直接子**按钮——不波及
+    // 菜单角落工具栏,也不套进 QLineEdit 内建清除钮。
     qss += QStringLiteral(
-        "janus--ui--FileBrowserWindow QToolBar {"
+        "QToolBar#fbToolbar {"
         " background:%1; border:0; border-bottom:1px solid %2; padding:4px 8px;"
         " spacing:6px; }"
-        "janus--ui--FileBrowserWindow QToolBar QToolButton {"
-        " border:none; border-radius:7px; padding:5px; color:%5; }"
-        "janus--ui--FileBrowserWindow QToolBar QToolButton:hover {"
+        "QToolBar#fbToolbar > QToolButton {"
+        " border:none; border-radius:6px; padding:5px; color:%5; }"
+        "QToolBar#fbToolbar > QToolButton:hover {"
         " background:%3; color:%7; }"
-        "janus--ui--FileBrowserWindow QToolBar QToolButton:pressed {"
+        "QToolBar#fbToolbar > QToolButton:pressed {"
         " background:%4; }"
-        "janus--ui--FileBrowserWindow QToolBar QToolButton:checked {"
+        "QToolBar#fbToolbar > QToolButton:checked {"
         " background:%9; color:%8; }"
         "#fbCrumbs { background:%10; border:1px solid %2; border-radius:7px; }"
         "#fbCrumbs QToolButton[janusCrumbSeg=\"true\"] {"
@@ -175,7 +179,7 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         "QLineEdit#fbSearch:focus { border-color:%8; }")
         .arg(surface.name(), hairline.name(), hover.name(), active.name(),
              muted.name(), faint.name(), text.name(), accent.name(),
-             accSoft.name())
+             accSoft.name(QColor::HexArgb))
         .arg(sunken.name());
     window->setStyleSheet(qss);
 }
@@ -407,6 +411,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     // ── 浏览工具栏 ──
     QToolBar* nav = addToolBar(tr("浏览"));
+    nav->setObjectName(QStringLiteral("fbToolbar"));   // 复核修正(中):选择器限定
     nav->setMovable(false);
     // 片7:后退/前进接历史双栈(资源管理器语义);Alt+←/→(标准 Back/
     // Forward 键)全窗生效。
@@ -476,7 +481,6 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     auto* search = new QLineEdit;
     search->setObjectName(QStringLiteral("fbSearch"));   // S-BROWSE 片2:QSS 段命中
     search->setPlaceholderText(tr("搜索…"));
-    search->setFixedWidth(fontMetrics().height() * 13);   // 设计 210px 档
     search->setClearButtonEnabled(true);
     d->searchBox = search;   // 换目录时更新「在「X」中搜索…」占位
 
@@ -504,7 +508,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         }
     });
     search->setClearButtonEnabled(true);
-    search->setMaximumWidth(200);
+    // 复核修正(中):宽度只此一处定界(设计 210px 档随字高),避免
+    // fixed/min/max 互相打架。
+    search->setMaximumWidth(fontMetrics().height() * 13);
     nav->addWidget(search);
     nav->addWidget(newFolderBtn);
     connect(search, &QLineEdit::textChanged, this,

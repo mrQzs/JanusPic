@@ -13,6 +13,7 @@
 
 #include <QPushButton>
 #include <QLineEdit>
+#include <QRegularExpression>
 #include <QLabel>
 #include <QtTest/QtTest>
 #include <QAction>
@@ -59,8 +60,17 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("janusCrumbSeg")));
         QVERIFY(qss.contains(QStringLiteral("janusCrumbCur")));
         QVERIFY(qss.contains(QStringLiteral("QLineEdit#fbSearch")));
-        QVERIFY(qss.contains(QStringLiteral("QToolBar QToolButton:checked")));
+        QVERIFY(qss.contains(
+            QStringLiteral("QToolBar#fbToolbar > QToolButton:checked")));
         QVERIFY(window.findChild<QLineEdit*>(QStringLiteral("fbSearch")));
+        // 复核修正(高)钉子:checked 背景须带 alpha(#AARRGGBB 9 位),
+        // 且与前景色不同——半透明令牌 .name() 丢 alpha 曾致暗色同色不可见。
+        static const QRegularExpression re(QStringLiteral(
+            "QToolButton:checked \\{\\s*background:(#[0-9a-fA-F]+); color:(#[0-9a-fA-F]+)"));
+        const auto m = re.match(qss);
+        QVERIFY2(m.hasMatch(), qPrintable(qss.right(400)));
+        QCOMPARE(m.captured(1).size(), 9);            // HexArgb
+        QVERIFY(m.captured(1).mid(3) != m.captured(2).mid(1));   // 底≠字
     }
 
     void activatingGridEmitsOpenImageRequested() {

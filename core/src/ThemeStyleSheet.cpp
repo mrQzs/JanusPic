@@ -84,6 +84,7 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["font-size"]      = scaledPx(13.0);
     // 片2/片4 多档字号(tokens.css text-2xs/sm/md/lg),随缩放等比。
     v["font-size-2xs"]  = scaledPx(10.0);
+    v["font-size-xs"]   = scaledPx(11.0);
     v["font-size-sm"]   = scaledPx(12.0);
     v["font-size-md"]   = scaledPx(14.0);
     v["font-size-lg"]   = scaledPx(16.0);
@@ -268,7 +269,8 @@ QLabel[janusRole="dialogTitleSub"] { color: %text-faint%; font-size: %font-size-
    groupTitle(设计 .info-sec-t 同为 accent 小字)。 */
 QLabel[janusRole="treeCap"] { color: %text-faint%; font-size: %font-size-2xs%; font-weight: 600; background: transparent; }
 QLabel[janusRole="infoKey"] { color: %text-muted%; font-size: %font-size-sm%; background: transparent; }
-QLabel[janusRole="infoPreview"] { border: 1px solid %hairline%; border-radius: 7px; background: %surface-sunken%; }
+QLabel[janusRole="infoPreview"] { border: 1px solid %hairline%; border-radius: 6px; background: %surface-sunken%; }
+QLabel[janusRole="infoSub"] { color: %text-faint%; font-size: %font-size-xs%; background: transparent; }
 QLineEdit#settingsSearch {
     background-color: %surface-sunken%;
     border: 1px solid %hairline%;
