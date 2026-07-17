@@ -269,7 +269,12 @@ target_link_libraries(tDocumentSession PRIVATE janus::janus-core janus::janus-ba
 add_test(NAME DocumentSession COMMAND tDocumentSession)
 
 if(JANUS_HAS_TIFF)
-    add_executable(tTiffImageSource TiffImageSourceTest.cpp)
+    # 直编 TiffImageSource.cpp(未导出,tDocumentSession 同款):直测 open 期
+    # 对未配置压缩编解码器的拒绝(registry 回退链前提)。
+    add_executable(tTiffImageSource TiffImageSourceTest.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/TiffImageSource.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/FloatNormalize.cpp)
+    target_include_directories(tTiffImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
     target_link_libraries(tTiffImageSource PRIVATE janus::janus-core janus::janus-base TIFF::tiff Qt6::Test)
     add_test(NAME TiffImageSource COMMAND tTiffImageSource)
 endif()
@@ -906,6 +911,9 @@ target_link_libraries(tConvertPluginUi PRIVATE
     Qt6::Widgets Qt6::Test)
 add_dependencies(tConvertPluginUi convert)
 add_test(NAME ConvertPluginUi COMMAND tConvertPluginUi)
+# 真RAW门控用例(JANUS_REAL_RAW_DIR)依赖进程级硬超时兜底:LibRaw 卡死时
+# 析构的 waitForFinished 无期限,唯有 ctest TIMEOUT 能强杀(确认轮高1)。
+set_tests_properties(ConvertPluginUi PROPERTIES TIMEOUT 900)
 
 # F07 片3 图片转 PDF 插件端到端：装载真实插件 DLL → 命令弹框 → 注入 → 导出。
 add_executable(tImageToPdfPluginUi ImageToPdfPluginUiTest.cpp)

@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDebug>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -798,7 +799,13 @@ ConvertDialog::BatchOutcome ConvertDialog::runBatch(
         QImage src = convert_engine::loadRawFullSize(path);
         // 取消优先于计数:取消期间的加载失败不算 fail(复核修正)。
         if (cancelled()) break;
-        if (src.isNull() && path == sourcePath) src = sourceFallback;
+        if (src.isNull() && path == sourcePath) {
+            // 当前打开文件解码失败改用开框基底(UX 保底)。哨兵警告:
+            // 该回退与真解码在产物上不可区分,诊断/门控测试靠此计数。
+            qWarning().noquote()
+                << QStringLiteral("convert.batch.fallback:") << path;
+            src = sourceFallback;
+        }
         if (src.isNull()) { ++out.fail; continue; }
         const QImage developed = convert_engine::develop(src, params);
         if (cancelled()) break;
