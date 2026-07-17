@@ -2,6 +2,8 @@
 #include "BrowseModel.h"
 #include "CullStore.h"
 
+#include "janus/core/ThemeStyleSheet.h"
+
 #include <QtTest/QtTest>
 #include <QDir>
 #include <QImage>
@@ -26,6 +28,39 @@ static janus::ui::BrowseModel::Entry imageEntry(const QString& path, int w, int 
 class FileInfoPanelTest : public QObject {
     Q_OBJECT
 private slots:
+    // S-BROWSE 片1:role= 死属性修复——janusRole 属性在位且全局 QSS 段
+    // 真实命中(挂 generateStyleSheet 后字号随段生效;旧 role 属性清零)。
+    void janusRoleHitsGlobalQss() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const auto e = imageEntry(QDir(tmp.path()).filePath("qss.png"), 32, 24);
+        const QPalette savedPal = qApp->palette();
+        qApp->setStyleSheet(janus::core::generateStyleSheet(
+            janus::plugin::ThemeMode::Light,
+            janus::plugin::ThemeAccent::Viewer, 100));
+        FileInfoPanel panel;
+        panel.showEntry(e);
+        panel.ensurePolished();
+        int keyCount = 0, sectionCount = 0;
+        for (QLabel* l : panel.findChildren<QLabel*>()) {
+            QVERIFY2(l->property("role").isNull(),   // 旧死属性不得残留
+                     qPrintable(l->text()));
+            const QString r = l->property("janusRole").toString();
+            if (r == QStringLiteral("infoKey")) {
+                ++keyCount;
+                l->ensurePolished();
+                QCOMPARE(l->font().pixelSize(), 12);   // %font-size-sm%
+            } else if (r == QStringLiteral("groupTitle")) {
+                ++sectionCount;
+                l->ensurePolished();
+                QCOMPARE(l->font().pixelSize(), 10);   // %font-size-2xs%
+            }
+        }
+        QVERIFY(keyCount > 0);        // 键列已挂段
+        QVERIFY(sectionCount > 0);    // 分区标题已挂段(设计 accent 小字)
+        qApp->setStyleSheet(QString());
+        qApp->setPalette(savedPal);   // 防跨用例污染(快照用例纪律)
+    }
+
     void showEntryFillsNameAndMeta() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const auto e = imageEntry(QDir(tmp.path()).filePath("harbour.png"), 64, 48);

@@ -45,7 +45,7 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     // ---- 片8:收藏夹分区(收藏图片的去重父目录;空集整区隐藏) ----
     m_favTitle = new QLabel(QStringLiteral("收藏夹"), this);
     m_favTitle->setObjectName(QStringLiteral("favDirsTitle"));
-    m_favTitle->setProperty("role", "section");
+    m_favTitle->setProperty("janusRole", "treeCap");   // S-BROWSE 片1(设计 .tree-cap=faint 小字)
     m_favTitle->setContentsMargins(8, 6, 8, 2);
     m_favTitle->hide();
     lay->addWidget(m_favTitle);

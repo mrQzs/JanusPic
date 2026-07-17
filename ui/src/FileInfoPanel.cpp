@@ -23,7 +23,7 @@ QString humanSize(qint64 bytes) {
 }
 QLabel* sectionTitle(const QString& t, QWidget* p) {
     auto* l = new QLabel(t, p);
-    l->setProperty("role", "section");
+    l->setProperty("janusRole", "groupTitle");   // S-BROWSE 片1:role= 死属性→全局段(设计 .info-sec-t=accent 小字)
     return l;
 }
 }  // namespace
@@ -75,7 +75,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     prev->setObjectName(QStringLiteral("infoPreview"));
     prev->setAlignment(Qt::AlignCenter);
     prev->setMinimumHeight(140);
-    prev->setProperty("role", "preview");
+    prev->setProperty("janusRole", "infoPreview");   // S-BROWSE 片1
     if (!e.isFolder) {
         QImageReader reader(e.path);
         reader.setAutoTransform(true);
@@ -97,7 +97,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     nameLay->setSpacing(4);
     auto* name = new QLabel(e.name, nameRow);
     name->setWordWrap(true);
-    name->setProperty("role", "title");
+    name->setProperty("janusRole", "rowTitle");   // S-BROWSE 片1(设计 .info-name 15px w500)
     nameLay->addWidget(name, 1);
     if (!e.isFolder && m_isStarred && m_isStarred(e.path)) {
         auto* star = new QLabel(nameRow);
@@ -114,7 +114,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         : QStringLiteral("—");
     auto* sub = new QLabel(QStringLiteral("%1 · %2 · %3")
                                .arg(e.ext, dims, humanSize(e.bytes)), this);
-    sub->setProperty("role", "subtle");
+    sub->setProperty("janusRole", "rowDesc");   // S-BROWSE 片1(设计 .info-sub faint)
     m_body->addWidget(sub);
 
     m_body->addWidget(sectionTitle(QStringLiteral("文件"), this));
@@ -122,7 +122,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         auto* row = new QWidget(this);
         auto* h = new QHBoxLayout(row);
         h->setContentsMargins(0, 0, 0, 0);
-        auto* kl = new QLabel(k, row); kl->setProperty("role", "key");
+        auto* kl = new QLabel(k, row); kl->setProperty("janusRole", "infoKey");   // S-BROWSE 片1
         auto* vl = new QLabel(v, row); vl->setWordWrap(true);
         h->addWidget(kl); h->addWidget(vl, 1);
         m_body->addWidget(row);
@@ -157,7 +157,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         if (!meta.focalLength.isEmpty()) addRow(QStringLiteral("焦距"), meta.focalLength);
     } else {
         auto* none = new QLabel(QStringLiteral("无 EXIF 信息"), this);
-        none->setProperty("role", "subtle");
+        none->setProperty("janusRole", "rowDesc");   // S-BROWSE 片1
         m_body->addWidget(none);
     }
 

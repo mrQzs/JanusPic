@@ -262,6 +262,13 @@ QScrollArea[janusSettingsPage="true"] { background: %surface%; border: none; }
 #settingsHeadIcon { background-color: %accent-soft%; border-radius: 6px; }
 QLabel[janusRole="dialogTitle"] { font-size: %font-size-lg%; font-weight: 600; background: transparent; }
 QLabel[janusRole="dialogTitleSub"] { color: %text-faint%; font-size: %font-size-sm%; background: transparent; }
+/* S-BROWSE 片1(修 role= 属性令 QSS 命中):浏览工作台三段——树组标题
+   (设计 .tree-cap:faint 小字)、信息面板键列(.irow .k:muted)、信息
+   预览框(.info-prev:hairline 描边圆角、sunken 兜底)。分区标题复用
+   groupTitle(设计 .info-sec-t 同为 accent 小字)。 */
+QLabel[janusRole="treeCap"] { color: %text-faint%; font-size: %font-size-2xs%; font-weight: 600; background: transparent; }
+QLabel[janusRole="infoKey"] { color: %text-muted%; font-size: %font-size-sm%; background: transparent; }
+QLabel[janusRole="infoPreview"] { border: 1px solid %hairline%; border-radius: 7px; background: %surface-sunken%; }
 QLineEdit#settingsSearch {
     background-color: %surface-sunken%;
     border: 1px solid %hairline%;
