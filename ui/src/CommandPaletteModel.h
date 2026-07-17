@@ -53,6 +53,10 @@ QStringList pushRecent(QStringList mru, const QString& id, int cap);
 // 去 & 助记符、去尾部 "..."/"…" 与首尾空白。
 QString cleanCommandTitle(const QString& raw);
 
+// 片4(设计 kbd):快捷键 NativeText 按 '+' 拆逐键(「Ctrl+Shift+O」→
+// {Ctrl,Shift,O});「++」为字面加号键(「Ctrl++」→{Ctrl,+});裸「+」原样。
+QStringList splitShortcutKeys(const QString& nativeText);
+
 // 遍历菜单栏 QAction 树，投影为命令列表。
 //   idByAction   : 插件命令 QAction*→id 反向表（内置动作不在表内）
 //   excludeMenus : 不递归进入的子菜单（最近文件、快速另存输出目录…）

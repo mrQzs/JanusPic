@@ -17,6 +17,7 @@
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPixmapCache>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
@@ -31,7 +32,8 @@ enum Roles {
     MatchStartRole,
     MatchLenRole,
     CmdIndexRole,
-    IsEmptyRole,   // 片3:空态大块行(34px 图标+居中文案)
+    IsEmptyRole,        // 片3:空态大块行(34px 图标+居中文案)
+    FallbackIconRole,   // 片4:动作无图标时的分类图标 id(delegate 按态染色)
 };
 
 // 片3(设计 palette.js CATS):分组头 13px 分类图标映射;未知分类无图。
@@ -69,9 +71,15 @@ public:
     explicit RowDelegate(const PaletteColors* c, QObject* p = nullptr)
         : QStyledItemDelegate(p), m_c(c) {}
 
-    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& idx) const override {
-        if (idx.data(IsEmptyRole).toBool()) return QSize(0, 150);
-        return idx.data(IsHeaderRole).toBool() ? QSize(0, 28) : QSize(0, 44);
+    QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
+        // 片4:行高 fontMetrics 派生(字号缩放/大字体下不裁切),设计
+        // 值为下限(空态150/头28/行44≈设计48-视觉余量)。
+        const int fh = opt.fontMetrics.height();
+        if (idx.data(IsEmptyRole).toBool())
+            return QSize(0, qMax(150, fh * 2 + 118));
+        if (idx.data(IsHeaderRole).toBool())
+            return QSize(0, qMax(28, fh + 12));
+        return QSize(0, qMax(44, fh + 26));
     }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
@@ -137,9 +145,26 @@ public:
         p->setBrush(sel ? c.accent : c.sunken);
         p->drawRoundedRect(tile, 6, 6);
         const QIcon ic = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
-        if (!ic.isNull())
+        if (!ic.isNull()) {
             ic.paint(p, tile.adjusted(6, 6, -6, -6), Qt::AlignCenter,
                      disabled ? QIcon::Disabled : QIcon::Normal);
+        } else if (const QString fid = idx.data(FallbackIconRole).toString();
+                   !fid.isEmpty()) {
+            // 片4:分类图标兜底(设计行图标恒在);按选中态反白/常态 faint
+            // 染色,QPixmapCache 防逐帧 SVG 渲染。
+            const QColor tint = sel ? c.onAccent
+                                    : (disabled ? c.hairline : c.textFaint);
+            const qreal dpr = opt.widget ? opt.widget->devicePixelRatioF() : 1.0;
+            const QString key = QStringLiteral("cmdpal:%1:%2:%3")
+                                    .arg(fid, tint.name(QColor::HexArgb))
+                                    .arg(dpr);
+            QPixmap pm;
+            if (!QPixmapCache::find(key, &pm)) {
+                pm = IconRepository::pixmap(fid, tint, 17, dpr);
+                QPixmapCache::insert(key, pm);
+            }
+            p->drawPixmap(tile.center().x() - 8, tile.center().y() - 8, pm);
+        }
 
         // 标题（命中高亮）
         const QString title = idx.data(TitleRole).toString();
@@ -150,13 +175,22 @@ public:
         const QString code = idx.data(PluginCodeRole).toString();
 
         const QFontMetrics fm(opt.font);
-        int rightReserve = 14;
-        QRect scRect;
-        if (!sc.isEmpty()) {
-            const int sw = fm.horizontalAdvance(sc) + 16;
-            scRect = QRect(r.right() - 12 - sw, r.center().y() - 11, sw, 22);
-            rightReserve = sw + 22;
+        // 片4(设计 kbd):快捷键拆逐键小方片(mono 感小号字,min 20 宽,
+        // 间隔 4);宽度先量后画,标题让位。
+        QFont keyFont = opt.font;
+        keyFont.setPointSizeF(keyFont.pointSizeF() * 0.85);
+        const QFontMetrics kfm(keyFont);
+        const int chipH = kfm.height() + 6;
+        const QStringList keys = splitShortcutKeys(sc);
+        QList<int> keyW;
+        int keysTotal = 0;
+        for (const QString& k : keys) {
+            const int w = qMax(20, kfm.horizontalAdvance(k) + 12);
+            keyW << w;
+            keysTotal += w;
         }
+        if (!keys.isEmpty()) keysTotal += (keys.size() - 1) * 4;
+        int rightReserve = keys.isEmpty() ? 14 : keysTotal + 22;
         // 插件码徽标(设计 .pl,mono 小字,快捷键左侧)。
         QRect codeRect;
         if (!code.isEmpty()) {
@@ -195,13 +229,20 @@ public:
             p->drawText(codeRect, Qt::AlignCenter, code);
         }
 
-        // 快捷键 kbd
-        if (!sc.isEmpty()) {
-            p->setPen(QPen(c.hairline, 1));
-            p->setBrush(c.sunken);
-            p->drawRoundedRect(scRect, 4, 4);
-            p->setPen(c.textFaint);
-            p->drawText(scRect, Qt::AlignCenter, sc);
+        // 快捷键逐键 kbd chips(片4)。
+        if (!keys.isEmpty()) {
+            p->setFont(keyFont);
+            int x = r.right() - 12 - keysTotal;
+            const int cy = r.center().y();
+            for (int i = 0; i < keys.size(); ++i) {
+                const QRect kr(x, cy - chipH / 2, keyW.at(i), chipH);
+                p->setPen(QPen(c.hairline, 1));
+                p->setBrush(c.sunken);
+                p->drawRoundedRect(kr, 4, 4);
+                p->setPen(c.textFaint);
+                p->drawText(kr, Qt::AlignCenter, keys.at(i));
+                x += keyW.at(i) + 4;
+            }
         }
         p->restore();
     }
@@ -241,7 +282,10 @@ QListWidgetItem* makeRow(const PaletteCommand& c, int cmdIndex, int matchStart, 
     it->setData(MatchStartRole, matchStart);
     it->setData(MatchLenRole, matchLen);
     it->setData(CmdIndexRole, cmdIndex);
-    if (c.action && !c.action->icon().isNull()) it->setData(Qt::DecorationRole, c.action->icon());
+    if (c.action && !c.action->icon().isNull())
+        it->setData(Qt::DecorationRole, c.action->icon());
+    else if (const char* fid = headerIconId(c.category))
+        it->setData(FallbackIconRole, QLatin1String(fid));   // 片4:分类兜底图
     it->setFlags(c.enabled ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
     return it;
 }
@@ -273,10 +317,10 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     srLay->addWidget(m_search, 1);
     m_modePill = new QLabel(QStringLiteral("命令"), m_searchRow);
     m_modePill->setObjectName(QStringLiteral("cmdPaletteModePill"));
-    srLay->addWidget(m_modePill);
+    srLay->addWidget(m_modePill, 0, Qt::AlignVCenter);   // 小 pill,勿纵向拉伸
     m_escChip = new QLabel(QStringLiteral("Esc"), m_searchRow);
     m_escChip->setObjectName(QStringLiteral("cmdPaletteEscChip"));
-    srLay->addWidget(m_escChip);
+    srLay->addWidget(m_escChip, 0, Qt::AlignVCenter);
 
     m_list = new QListWidget(m_panel);
     m_list->setObjectName(QStringLiteral("cmdPaletteList"));
@@ -333,6 +377,16 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
 
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString&) { rebuild(); });
     connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) { executeItem(it); });
+    // 片4(设计:hover 与键盘选中同一态):悬停即换选;换选不滚动
+    // (autoScroll 暂关;键盘导航的滚动语义不变)。
+    m_list->setMouseTracking(true);
+    m_list->viewport()->setMouseTracking(true);
+    connect(m_list, &QListWidget::itemEntered, this, [this](QListWidgetItem* it) {
+        if (!it || !(it->flags() & Qt::ItemIsSelectable)) return;
+        m_list->setAutoScroll(false);
+        m_list->setCurrentItem(it);
+        m_list->setAutoScroll(true);
+    });
 
     m_search->installEventFilter(this);
     if (parent) parent->installEventFilter(this);

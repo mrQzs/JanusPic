@@ -198,6 +198,18 @@ QStringList pushRecent(QStringList mru, const QString& id, int cap) {
     return mru;
 }
 
+QStringList splitShortcutKeys(const QString& nativeText) {
+    if (nativeText.isEmpty()) return {};
+    // 「++」= 修饰键后接字面加号键:先替换成占位再按 '+' 拆,防丢键。
+    QString t = nativeText;
+    t.replace(QStringLiteral("++"), QStringLiteral("+") + QChar(0x0001));
+    QStringList out = t.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+    for (QString& k : out)
+        if (k == QString(QChar(0x0001))) k = QStringLiteral("+");
+    if (out.isEmpty()) out << nativeText;   // 裸「+」等边界原样一枚
+    return out;
+}
+
 QString cleanCommandTitle(const QString& raw) {
     QString s = raw;
     // 去 CJK 风格助记符整组 "(&O)"（中文 Qt 应用惯例：标题(&X)）。

@@ -2,6 +2,8 @@
 #include "CommandPalette.h"
 
 #include "janus/core/CoreContext.h"
+#include "janus/core/ThemeStyleSheet.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/plugin/IThemeService.h"
@@ -11,9 +13,12 @@
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
+#include <QDir>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QScopeGuard>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -257,6 +262,129 @@ private slots:
         QVERIFY2(bigEmptyIcon, "空态未渲 34px search 大图标");
         QVERIFY(hasCopy);
         ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
+    // S-CMD 片4:快捷键 NativeText 逐键拆分(设计 kbd per-key chip)。
+    void splitShortcutKeys_cases() {
+        QCOMPARE(splitShortcutKeys(QStringLiteral("Ctrl+Shift+O")),
+                 (QStringList{QStringLiteral("Ctrl"), QStringLiteral("Shift"),
+                              QStringLiteral("O")}));
+        QCOMPARE(splitShortcutKeys(QStringLiteral("Ctrl++")),
+                 (QStringList{QStringLiteral("Ctrl"), QStringLiteral("+")}));
+        QCOMPARE(splitShortcutKeys(QStringLiteral("+")),
+                 QStringList{QStringLiteral("+")});
+        QCOMPARE(splitShortcutKeys(QStringLiteral("F11")),
+                 QStringList{QStringLiteral("F11")});
+        QVERIFY(splitShortcutKeys(QString()).isEmpty());
+    }
+
+    // S-CMD 片4:行高 fontMetrics 派生(大字体不裁切)+ hover 即选中
+    // (设计单态模型;换选不滚动,键盘导航滚动语义不变)。
+    void view_rowMetricsFollowFontAndHoverSelects() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("PaletteRowFm"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme;
+        ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+        CommandPalette pal(&ctx);
+        auto c1 = mk("builtin/文件/打开", QStringLiteral("打开"),
+                     QStringLiteral("文件"));
+        c1.shortcut = QStringLiteral("Ctrl+Shift+O");
+        auto c2 = mk("builtin/视图/放大", QStringLiteral("放大"),
+                     QStringLiteral("视图"));
+        pal.setCommands({c1, c2});
+        pal.resize(800, 600);
+        pal.popup();
+        auto* list = pal.findChild<QListWidget*>(QStringLiteral("cmdPaletteList"));
+        QVERIFY(list);
+        const auto firstCmdRow = [list]() -> QListWidgetItem* {
+            for (int i = 0; i < list->count(); ++i)
+                if (list->item(i)->flags() & Qt::ItemIsSelectable)
+                    return list->item(i);
+            return nullptr;
+        };
+        QListWidgetItem* row = firstCmdRow();
+        QVERIFY(row);
+        const int h0 = list->visualItemRect(row).height();
+        QVERIFY(h0 >= 44);
+        // 字体放大 1.8× 后重建:行高须随度量长。
+        QFont big = list->font();
+        big.setPointSizeF(big.pointSizeF() * 1.8);
+        list->setFont(big);
+        pal.setQueryForTest(QStringLiteral("打"));
+        row = firstCmdRow();
+        QVERIFY(row);
+        QVERIFY2(list->visualItemRect(row).height() > h0, "行高未随字体度量长");
+
+        // hover 即选中:回空查询,悬停第二可选行 → 选中且不滚动。
+        pal.setQueryForTest(QString());
+        QList<QListWidgetItem*> rows;
+        for (int i = 0; i < list->count(); ++i)
+            if (list->item(i)->flags() & Qt::ItemIsSelectable)
+                rows << list->item(i);
+        QVERIFY(rows.size() >= 2);
+        QCOMPARE(list->currentItem(), rows.at(0));
+        const QPoint pt = list->visualItemRect(rows.at(1)).center();
+        QMouseEvent mv(QEvent::MouseMove, QPointF(pt), QPointF(pt),
+                       list->viewport()->mapToGlobal(pt), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(list->viewport(), &mv);
+        QCOMPARE(list->currentItem(), rows.at(1));
+        QCOMPARE(list->verticalScrollBar()->value(), 0);   // 换选不滚动
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
+    // S-CMD 收口:三态门控快照(JANUS_SNAP_DIR)——真主题色+真全局 QSS。
+    void paletteSnapshot() {
+        const QByteArray snap = qgetenv("JANUS_SNAP_DIR");
+        if (snap.isEmpty()) QSKIP("设 JANUS_SNAP_DIR 输出快照");
+        class RealTheme : public FakeTheme {
+        public:
+            QColor color(janus::plugin::ThemeToken t) const override {
+                return janus::core::tokenColor(t,
+                                               janus::plugin::ThemeMode::Light);
+            }
+        };
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("PaletteSnap"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        RealTheme real;
+        ctx.services()->registerService<janus::plugin::IThemeService>(&real);
+        const QString prevQss = qApp->styleSheet();
+        qApp->setStyleSheet(janus::core::generateStyleSheet(
+            janus::plugin::ThemeMode::Light,
+            janus::plugin::ThemeAccent::Viewer, 100));
+        const auto restore = qScopeGuard([&ctx, prevQss] {
+            qApp->setStyleSheet(prevQss);
+            ctx.services()->unregisterService<janus::plugin::IThemeService>();
+        });
+
+        CommandPalette pal(&ctx);
+        auto c1 = mk("builtin/文件/打开", QStringLiteral("打开"),
+                     QStringLiteral("文件"));
+        c1.shortcut = QStringLiteral("Ctrl+O");
+        auto c2 = mk("builtin/视图/适应窗口", QStringLiteral("适应窗口"),
+                     QStringLiteral("视图"));
+        c2.shortcut = QStringLiteral("Ctrl+0");
+        auto c3 = mk("com.janus.color-adjust.dialog", QStringLiteral("调色"),
+                     QStringLiteral("调整"));
+        c3.pluginCode = QStringLiteral("P11");
+        auto c4 = mk("com.janus.crop.dialog", QStringLiteral("裁剪 / 旋转"),
+                     QStringLiteral("几何变换"));
+        c4.pluginCode = QStringLiteral("P13");
+        c4.shortcut = QStringLiteral("Ctrl+Shift+X");
+        pal.setCommands({c1, c2, c3, c4});
+        pal.setRecentIds({QStringLiteral("com.janus.color-adjust.dialog")});
+        pal.resize(920, 640);
+        pal.popup();
+
+        const QString dir = QString::fromLocal8Bit(snap);
+        QVERIFY2(QDir().mkpath(dir), qPrintable(dir));
+        QVERIFY(pal.grab().save(dir + QStringLiteral("/s_cmd_groups.png")));
+        pal.setQueryForTest(QStringLiteral("调"));
+        QVERIFY(pal.grab().save(dir + QStringLiteral("/s_cmd_query.png")));
+        pal.setQueryForTest(QStringLiteral("zzz无匹配"));
+        QVERIFY(pal.grab().save(dir + QStringLiteral("/s_cmd_empty.png")));
     }
 
     void view_emptyQueryGroupsAndRecent() {
