@@ -6,11 +6,14 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDir>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 using janus::ui::UrlOpenDialog;
@@ -183,6 +186,93 @@ private slots:
         QTest::keyClick(&dlg, Qt::Key_Escape);    // 设计:关框同时取消下载
         QCOMPARE(cancelSpy.count(), 1);
         QCOMPARE(rej.count(), 1);
+    }
+
+    void successCardShowsThumbAndMeta() {
+        // 片3:showSuccess 停留成功卡(缩略/文件名/格式·尺寸·大小),
+        // 主钮变「打开图片」,点击才关框。
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QImage img(80, 60, QImage::Format_RGB32);
+        img.fill(QColor(20, 160, 220));
+        const QString p = QDir(tmp.path()).absoluteFilePath(
+            QStringLiteral("aurora.png"));
+        QVERIFY(img.save(p, "PNG"));
+
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.setUrl(QStringLiteral("https://a.example/aurora.png"));
+        dlg.enterLoading();
+        dlg.showSuccess(p);
+        auto* box = dlg.findChild<QWidget*>(QStringLiteral("urlOpenSuccess"));
+        auto* name = dlg.findChild<QLabel*>(QStringLiteral("urlOpenOkName"));
+        auto* meta = dlg.findChild<QLabel*>(QStringLiteral("urlOpenOkMeta"));
+        auto* thumb = dlg.findChild<QLabel*>(QStringLiteral("urlOpenThumb"));
+        auto* primary =
+            dlg.findChild<QPushButton*>(QStringLiteral("urlOpenPrimary"));
+        QVERIFY(box && !box->isHidden());
+        QCOMPARE(name->text(), QStringLiteral("aurora.png"));
+        QVERIFY(meta->text().contains(QStringLiteral("PNG")));
+        QVERIFY(meta->text().contains(QStringLiteral("80 × 60")));
+        QVERIFY(!thumb->pixmap().isNull());
+        QCOMPARE(primary->text(), QStringLiteral("打开图片"));
+        QSignalSpy acc(&dlg, &QDialog::accepted);
+        QTest::mouseClick(primary, Qt::LeftButton);
+        QCOMPARE(acc.count(), 1);
+    }
+
+    void failureKindsShowDistinctCards() {
+        // 片3:三分型卡——network(重试可见+主钮「重试」)/not-image/
+        // unsupported(带后缀,主钮维持「下载并打开」);取消静默回输入。
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.setUrl(QStringLiteral("https://a.example/x.jpg"));
+        auto* box = dlg.findChild<QWidget*>(QStringLiteral("urlOpenError"));
+        auto* title = dlg.findChild<QLabel*>(QStringLiteral("urlOpenErrTitle"));
+        auto* body = dlg.findChild<QLabel*>(QStringLiteral("urlOpenErrBody"));
+        auto* retry = dlg.findChild<QPushButton*>(QStringLiteral("urlOpenRetry"));
+        auto* primary =
+            dlg.findChild<QPushButton*>(QStringLiteral("urlOpenPrimary"));
+        QVERIFY(box && title && body && retry && primary);
+
+        dlg.enterLoading();
+        dlg.showFailure(0, QStringLiteral("连接超时"), QString());   // Network
+        QVERIFY(!box->isHidden());
+        QVERIFY(title->text().contains(QStringLiteral("下载失败")));
+        QVERIFY(body->text().contains(QStringLiteral("连接超时")));
+        QVERIFY(!retry->isHidden());
+        QCOMPARE(primary->text(), QStringLiteral("重试"));
+        // 卡内重试=再次发 downloadRequested。
+        QSignalSpy req(&dlg, &UrlOpenDialog::downloadRequested);
+        QTest::mouseClick(retry, Qt::LeftButton);
+        QCOMPARE(req.count(), 1);
+
+        dlg.enterLoading();
+        dlg.showFailure(1, QStringLiteral("不是图片"), QString());   // NotImage
+        QVERIFY(title->text().contains(QStringLiteral("这不是图片文件")));
+        QVERIFY(retry->isHidden());
+        QCOMPARE(primary->text(), QStringLiteral("下载并打开"));
+
+        dlg.enterLoading();
+        dlg.showFailure(2, QStringLiteral("未启用解码器"),
+                        QStringLiteral("HEIC"));                     // Unsupported
+        QVERIFY(title->text().contains(QStringLiteral("格式不受支持")));
+        QVERIFY(body->text().contains(QStringLiteral("HEIC")));
+
+        dlg.enterLoading();
+        dlg.showFailure(3, QStringLiteral("已取消"), QString());     // Cancelled
+        QVERIFY(box->isHidden());                    // 静默回输入,无卡
+        QVERIFY(primary->isEnabled());
+
+        // 错误态下改 URL → 自动回输入态(清卡,设计 §12)。
+        dlg.enterLoading();
+        dlg.showFailure(0, QStringLiteral("x"), QString());
+        QVERIFY(!box->isHidden());
+        auto* input = dlg.findChild<QLineEdit*>(QStringLiteral("urlOpenInput"));
+        QTest::keyClicks(input, QStringLiteral("2"));
+        QVERIFY(box->isHidden());
     }
 
     void finishSuccessAccepts() {

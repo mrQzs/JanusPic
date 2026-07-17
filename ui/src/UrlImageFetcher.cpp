@@ -69,7 +69,7 @@ bool UrlImageFetcher::isBlockedRedirect(const QUrl& url) {
 void UrlImageFetcher::fetch(const QUrl& url) {
     if (m_inFlight) return;   // 在飞:忽略重复触发
     if (!looksLikeSupportedUrl(url)) {
-        emit failed(QStringLiteral("不支持的链接：%1").arg(url.toString()));
+        fail(FailKind::Network, QStringLiteral("不支持的链接：%1").arg(url.toString()));
         return;
     }
 
@@ -112,6 +112,14 @@ void UrlImageFetcher::fetch(const QUrl& url) {
             [this, reply] { finish(reply); });
 }
 
+// F11 片3:统一失败出口——failed(既有签名/同步性原样)先发,分型信号
+// 并发;既有消费者零感知,新 UI 只连 failedWithKind。
+void UrlImageFetcher::fail(FailKind kind, const QString& error,
+                           const QString& extHint) {
+    emit failed(error);
+    emit failedWithKind(int(kind), error, extHint);
+}
+
 // F11 片2:取消在飞抓取。中止经 finished→OperationCanceledError 归因路径,
 // failed 照发(信号语义不变),调用方按「已取消」文案自行降噪。
 void UrlImageFetcher::cancel() {
@@ -129,22 +137,26 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
         if (reply->error() == QNetworkReply::OperationCanceledError) {
             // 主动中止(超限/拦截重定向):用记下的原因,更清楚。
             const QString reason = reply->property("janusAbortReason").toString();
-            emit failed(reason.isEmpty()
-                            ? QStringLiteral("下载被中止") : reason);
+            const QString msg = reason.isEmpty()
+                ? QStringLiteral("下载被中止") : reason;
+            // 用户取消与安全/超限中止分型:前者 UI 静默回输入态。
+            fail(reason == QStringLiteral("已取消") ? FailKind::Cancelled
+                                                    : FailKind::Network,
+                 msg);
         } else {
-            emit failed(reply->errorString());
+            fail(FailKind::Network, reply->errorString());
         }
         return;
     }
 
     const QByteArray data = reply->readAll();
     if (data.isEmpty()) {
-        emit failed(QStringLiteral("下载内容为空"));
+        fail(FailKind::Network, QStringLiteral("下载内容为空"));
         return;
     }
     if (data.size() > m_maxBytes) {   // 无 content-length 的兜底二判
-        emit failed(QStringLiteral("图片过大（超过 %1 MB）")
-                        .arg(m_maxBytes / (1024 * 1024)));
+        fail(FailKind::Network, QStringLiteral("图片过大（超过 %1 MB）")
+                                    .arg(m_maxBytes / (1024 * 1024)));
         return;
     }
 
@@ -153,19 +165,34 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
     QBuffer buffer;
     buffer.setData(data);
     if (!buffer.open(QIODevice::ReadOnly)) {
-        emit failed(QStringLiteral("无法读取下载内容"));
+        fail(FailKind::Network, QStringLiteral("无法读取下载内容"));
         return;
     }
     QImageReader reader(&buffer);
     const QByteArray fmt = reader.format();
     if (fmt.isEmpty() || !reader.canRead()) {
-        emit failed(QStringLiteral("链接内容不是可识别的图片"));
+        // 片3 分型:内容像已知图片格式但本机 QImageReader 未启对应解码
+        // (HEIC 等)→ Unsupported 并带后缀提示;否则 NotImage。
+        static const QStringList kUnsupportedHints = {
+            QStringLiteral("heic"), QStringLiteral("heif"),
+            QStringLiteral("avif"), QStringLiteral("jxl"),
+            QStringLiteral("tif"),  QStringLiteral("tiff")};
+        const QString urlExt =
+            QFileInfo(reply->url().path()).suffix().toLower();
+        if (kUnsupportedHints.contains(urlExt))
+            fail(FailKind::Unsupported,
+                 QStringLiteral("检测到 %1,当前未启用该解码器")
+                     .arg(urlExt.toUpper()),
+                 urlExt.toUpper());
+        else
+            fail(FailKind::NotImage,
+                 QStringLiteral("链接内容不是可识别的图片"));
         return;
     }
 
     QDir dir(downloadDir());
     if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
-        emit failed(QStringLiteral("无法创建临时目录：%1").arg(dir.absolutePath()));
+        fail(FailKind::Network, QStringLiteral("无法创建临时目录：%1").arg(dir.absolutePath()));
         return;
     }
 
@@ -195,17 +222,17 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
         if (out.open(QIODevice::WriteOnly | QIODevice::NewOnly))
             break;                       // 独占创建成功
         if (!out.exists()) {             // 非「已存在」的开失败:真错误
-            emit failed(QStringLiteral("无法写入临时文件：%1").arg(path));
+            fail(FailKind::Network, QStringLiteral("无法写入临时文件：%1").arg(path));
             return;
         }
     }
     if (n > kMaxTries) {
-        emit failed(QStringLiteral("无法为下载生成唯一文件名"));
+        fail(FailKind::Network, QStringLiteral("无法为下载生成唯一文件名"));
         return;
     }
     if (out.write(data) != data.size()) {
         out.close();
-        emit failed(QStringLiteral("写入临时文件不完整：%1").arg(path));
+        fail(FailKind::Network, QStringLiteral("写入临时文件不完整：%1").arg(path));
         return;
     }
     out.close();

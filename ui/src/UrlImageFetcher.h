@@ -29,6 +29,13 @@ public:
     // 既有信号语义不变;空闲时调用为 no-op。
     void cancel();
 
+    // F11 片3(additive):失败分型(设计 三错误分型 + 取消降噪)。
+    // Network=连接/超时/中止/超限等;NotImage=内容不是可识别图片;
+    // Unsupported=内容像已知图片格式但本机解码器未启(按 URL 后缀提示);
+    // Cancelled=用户主动取消(UI 静默回输入态)。
+    enum class FailKind { Network = 0, NotImage = 1, Unsupported = 2,
+                          Cancelled = 3 };
+
     // 产物大小上限(字节)。超限判 failed,防超大/无穷响应吃满内存。setter
     // 主要作测试缝(小上限触发超限分支);<=0 忽略。
     void setMaxBytes(qint64 maxBytes);
@@ -51,9 +58,15 @@ signals:
     void failed(const QString& error);
     // F11 片2(additive):下载进度转发(total<=0 表示长度未知)。
     void progress(qint64 receivedBytes, qint64 totalBytes);
+    // F11 片3(additive):带分型的失败(与 failed 同步并发,kind 取
+    // FailKind;extHint 仅 Unsupported 有值=URL 后缀大写)。
+    void failedWithKind(int kind, const QString& error, const QString& extHint);
 
 private:
     void finish(QNetworkReply* reply);
+    // 统一失败出口:failed(既有语义/同步性原样)+ failedWithKind 并发。
+    void fail(FailKind kind, const QString& error,
+              const QString& extHint = QString());
 
     QNetworkAccessManager* m_nam = nullptr;
     QPointer<QNetworkReply> m_reply;            // F11 片2:cancel 用(在飞句柄)

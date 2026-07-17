@@ -54,6 +54,8 @@ private slots:
     // F11 片2(additive):进度转发与取消——既有 fetched/failed 契约不动。
     void progressForwardedOnSuccess();
     void cancelIdleIsNoopAndInFlightAborts();
+    // F11 片3(additive):失败分型信号(failed 照发,分型并发)。
+    void failedKindClassifiesPayloads();
 };
 
 // 核心承诺:file:// 图片被下载落临时区,产物可解码且像素与源一致,
@@ -287,6 +289,42 @@ void UrlImageFetcherTest::cancelIdleIsNoopAndInFlightAborts() {
     if (f.isBusy()) f.cancel();             // .invalid 可能已同步失败
     QTRY_VERIFY(failSpy.count() >= 1);
     QVERIFY(!f.isBusy());                   // 守卫复位,可再抓
+}
+
+// F11 片3:文本内容按 URL 后缀分型——普通后缀=NotImage(1);已知未启
+// 解码格式后缀(heic 等)=Unsupported(2)带大写提示;failed 同步照发。
+void UrlImageFetcherTest::failedKindClassifiesPayloads() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString plain = QDir(tmp.path()).absoluteFilePath(
+        QStringLiteral("page.html"));
+    {
+        QFile f(plain);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("<html>not an image</html>");
+    }
+    const QString fakeHeic = QDir(tmp.path()).absoluteFilePath(
+        QStringLiteral("photo.heic"));
+    {
+        QFile f(fakeHeic);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("ftypheic-ish bytes");
+    }
+
+    UrlImageFetcher f;
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    QSignalSpy kindSpy(&f, &UrlImageFetcher::failedWithKind);
+    QVERIFY(kindSpy.isValid());
+
+    f.fetch(QUrl::fromLocalFile(plain));
+    QTRY_COMPARE(kindSpy.count(), 1);
+    QCOMPARE(kindSpy.at(0).at(0).toInt(), 1);              // NotImage
+    QCOMPARE(failSpy.count(), 1);                          // failed 并发照发
+
+    f.fetch(QUrl::fromLocalFile(fakeHeic));
+    QTRY_COMPARE(kindSpy.count(), 2);
+    QCOMPARE(kindSpy.at(1).at(0).toInt(), 2);              // Unsupported
+    QCOMPARE(kindSpy.at(1).at(2).toString(), QStringLiteral("HEIC"));
 }
 
 QTEST_MAIN(UrlImageFetcherTest)

@@ -195,6 +195,14 @@ const QHash<QString, QString>& glyphs() {
         // —— F11 打开网络图片.dc 内嵌 sprite(共享 sprite.svg 无此枚)——
         {QStringLiteral("globe"),
          QStringLiteral(R"(<circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4M12 3.8c2.4 2.2 3.6 5.1 3.6 8.2S14.4 20 12 20.2M12 3.8c-2.4 2.2-3.6 5.1-3.6 8.2S9.6 20 12 20.2"/>)")},
+        {QStringLiteral("check-circle"),
+         QStringLiteral(R"(<circle cx="12" cy="12" r="8.2"/><path d="M8.4 12.2l2.4 2.4 4.8-4.8"/>)")},
+        {QStringLiteral("x-circle"),
+         QStringLiteral(R"(<circle cx="12" cy="12" r="8.2"/><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6"/>)")},
+        {QStringLiteral("file-off"),
+         QStringLiteral(R"(<path d="M7 3.5h7l4 4v13h-11z"/><path d="M14 3.5V8h4M8.5 14.5l7 0"/>)")},
+        {QStringLiteral("rotate-cw"),
+         QStringLiteral(R"(<path d="M19 8.5A8 8 0 1 0 20 13"/><path d="M19.5 4v4.6h-4.6"/>)")},
     };
     return g;
 }

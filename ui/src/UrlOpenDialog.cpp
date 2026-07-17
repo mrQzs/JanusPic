@@ -2,11 +2,14 @@
 
 #include "UrlImageFetcher.h"
 
+#include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
 
 #include <QApplication>
 #include <QClipboard>
+#include <QFileInfo>
 #include <QHBoxLayout>
+#include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
@@ -87,8 +90,12 @@ UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
                              palette().color(QPalette::PlaceholderText),
                              qRound(fh * 0.95)),
         QLineEdit::LeadingPosition);
-    connect(m_input, &QLineEdit::textChanged, this,
-            [this]() { revalidate(); });
+    connect(m_input, &QLineEdit::textChanged, this, [this]() {
+        // 设计 §12:错误/成功态下改 URL 自动回输入态(清结果卡)。
+        if (m_stage != Stage::Input && m_stage != Stage::Loading)
+            setStage(Stage::Input);
+        revalidate();
+    });
     fieldRow->addWidget(m_input, 1);
     auto* paste = new QPushButton(QStringLiteral("粘贴"), this);
     paste->setObjectName(QStringLiteral("urlOpenPaste"));
@@ -155,6 +162,81 @@ UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
     m_loadingBox->hide();
     root->addWidget(m_loadingBox);
 
+    // ---- 成功卡(设计 §6:缩略+「下载完成」+文件名+格式/尺寸/大小)----
+    m_successBox = new QWidget(this);
+    m_successBox->setObjectName(QStringLiteral("urlOpenSuccess"));
+    auto* sv = new QHBoxLayout(m_successBox);
+    sv->setContentsMargins(qRound(fh * 0.75), qRound(fh * 0.7),
+                           qRound(fh * 0.75), qRound(fh * 0.7));
+    sv->setSpacing(qRound(fh * 0.7));
+    m_thumb = new QLabel(m_successBox);
+    m_thumb->setObjectName(QStringLiteral("urlOpenThumb"));
+    const int th = qRound(fh * 4.6);   // 设计 74px @16
+    m_thumb->setFixedSize(th, th);
+    m_thumb->setAlignment(Qt::AlignCenter);
+    sv->addWidget(m_thumb);
+    auto* scol = new QVBoxLayout();
+    scol->setSpacing(qRound(fh * 0.25));
+    auto* okLine = new QLabel(m_successBox);
+    okLine->setObjectName(QStringLiteral("urlOpenOkLine"));
+    okLine->setTextFormat(Qt::RichText);
+    scol->addWidget(okLine);
+    m_okName = new QLabel(m_successBox);
+    m_okName->setObjectName(QStringLiteral("urlOpenOkName"));
+    m_okName->setProperty("janusRole", QStringLiteral("rowTitle"));
+    scol->addWidget(m_okName);
+    m_okMeta = new QLabel(m_successBox);
+    m_okMeta->setObjectName(QStringLiteral("urlOpenOkMeta"));
+    m_okMeta->setProperty("janusRole", QStringLiteral("rowDesc"));
+    QFont smono = m_okMeta->font();
+    smono.setFamilies({QStringLiteral("JetBrains Mono"),
+                       QStringLiteral("Consolas")});
+    m_okMeta->setFont(smono);
+    scol->addWidget(m_okMeta);
+    scol->addStretch(1);
+    sv->addLayout(scol, 1);
+    m_successBox->hide();
+    root->addWidget(m_successBox);
+
+    // ---- 错误卡(设计 §7:单卡三分型换装——图标/标题/正文/可选重试)----
+    m_errorBox = new QWidget(this);
+    m_errorBox->setObjectName(QStringLiteral("urlOpenError"));
+    auto* ev = new QHBoxLayout(m_errorBox);
+    ev->setContentsMargins(qRound(fh * 0.8), qRound(fh * 0.7),
+                           qRound(fh * 0.8), qRound(fh * 0.7));
+    ev->setSpacing(qRound(fh * 0.65));
+    m_errIcon = new QLabel(m_errorBox);
+    m_errIcon->setFixedSize(qRound(fh * 1.3), qRound(fh * 1.3));
+    m_errIcon->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
+    ev->addWidget(m_errIcon, 0, Qt::AlignTop);
+    auto* ecol = new QVBoxLayout();
+    ecol->setSpacing(qRound(fh * 0.25));
+    m_errTitle = new QLabel(m_errorBox);
+    m_errTitle->setObjectName(QStringLiteral("urlOpenErrTitle"));
+    m_errTitle->setTextFormat(Qt::RichText);
+    ecol->addWidget(m_errTitle);
+    m_errBody = new QLabel(m_errorBox);
+    m_errBody->setObjectName(QStringLiteral("urlOpenErrBody"));
+    m_errBody->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_errBody->setWordWrap(true);
+    ecol->addWidget(m_errBody);
+    m_retry = new QPushButton(QStringLiteral("重试"), m_errorBox);
+    m_retry->setObjectName(QStringLiteral("urlOpenRetry"));
+    m_retry->setFlat(true);
+    m_retry->setIcon(IconRepository::icon(
+        QStringLiteral("rotate-cw"), palette().color(QPalette::Highlight),
+        qRound(fh * 0.85)));
+    connect(m_retry, &QPushButton::clicked, this, [this]() {
+        emit downloadRequested(url());   // err-net 卡内重试(设计 §7)
+    });
+    auto* rrow = new QHBoxLayout();
+    rrow->addWidget(m_retry);
+    rrow->addStretch(1);
+    ecol->addLayout(rrow);
+    ev->addLayout(ecol, 1);
+    m_errorBox->hide();
+    root->addWidget(m_errorBox);
+
     root->addStretch(1);
 
     // ---- 底部按钮行(设计 §10;「保留副本」片4 落位)----
@@ -171,10 +253,15 @@ UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
     m_primary->setIcon(IconRepository::icon(
         QStringLiteral("download"), palette().color(QPalette::BrightText),
         qRound(fh * 0.95)));
-    // 片2:主钮改发 downloadRequested(对话框留在原地进加载态,由宿主
-    // 受理后调 enterLoading;下载完成 finishSuccess 才关框)。
+    // 片2/片3:主钮随阶段——输入/警示态发 downloadRequested(留框进加载
+    // 态);err-net=重试同径;success=「打开图片」确认关框(图已在舞台)。
     connect(m_primary, &QPushButton::clicked, this, [this]() {
         if (m_loading) return;
+        if (m_stage == Stage::Success) {
+            setStage(Stage::Input);
+            accept();
+            return;
+        }
         emit downloadRequested(url());
     });
     foot->addWidget(m_primary);
@@ -194,16 +281,44 @@ void UrlOpenDialog::setUrl(const QString& url) {
 
 QString UrlOpenDialog::url() const { return m_input->text().trimmed(); }
 
+// 阶段切换收敛点:三卡显隐 + 主钮面貌 + 校验联动。
+void UrlOpenDialog::setStage(Stage s) {
+    m_stage = s;
+    m_loading = (s == Stage::Loading);
+    m_loadingBox->setVisible(s == Stage::Loading);
+    m_successBox->setVisible(s == Stage::Success);
+    m_errorBox->setVisible(s == Stage::ErrNet || s == Stage::ErrType
+                           || s == Stage::ErrUnsup);
+    applyPrimaryFace();
+    revalidate();
+}
+
+// 主钮文案/图标随阶段(设计 §10):idle/warning 态=下载并打开;
+// err-net=重试;success=打开图片。
+void UrlOpenDialog::applyPrimaryFace() {
+    const int fh = fontMetrics().height();
+    QString text = QStringLiteral("下载并打开");
+    QString iconId = QStringLiteral("download");
+    if (m_stage == Stage::ErrNet) {
+        text = QStringLiteral("重试");
+        iconId = QStringLiteral("rotate-cw");
+    } else if (m_stage == Stage::Success) {
+        text = QStringLiteral("打开图片");
+        iconId = QStringLiteral("image");
+    }
+    m_primary->setText(text);
+    m_primary->setIcon(IconRepository::icon(
+        iconId, palette().color(QPalette::BrightText), qRound(fh * 0.95)));
+}
+
 void UrlOpenDialog::enterLoading() {
-    m_loading = true;
     m_startedAt.start();
     m_bar->setRange(0, 100);
     m_bar->setValue(0);
     m_loadText->setText(QStringLiteral("正在下载… 0%"));
     m_bytes->setText(QStringLiteral("0 KB / —"));
     m_speed->setText(QStringLiteral("—"));
-    m_loadingBox->show();
-    revalidate();   // 主钮压暗禁用
+    setStage(Stage::Loading);
 }
 
 void UrlOpenDialog::setProgress(qint64 receivedBytes, qint64 totalBytes) {
@@ -228,18 +343,104 @@ void UrlOpenDialog::setProgress(qint64 receivedBytes, qint64 totalBytes) {
         : QStringLiteral("—"));
 }
 
+// F11 片3:下载完成 → 成功卡停留(缩略/文件名/格式/尺寸/大小);图已由
+// 宿主 openPath 打开,主钮「打开图片」=确认关框。
+void UrlOpenDialog::showSuccess(const QString& localPath) {
+    if (!m_loading) return;   // 非本框发起(粘贴路由)的下载不惊动
+    const QFileInfo fi(localPath);
+    QImageReader reader(localPath);
+    const QSize dim = reader.size();
+    const QImage img = reader.read();
+    const int th = m_thumb->width();
+    m_thumb->setPixmap(img.isNull()
+        ? QPixmap()
+        : QPixmap::fromImage(img.scaled(th, th, Qt::KeepAspectRatio,
+                                        Qt::SmoothTransformation)));
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    const QColor ok = core::tokenColor(
+        plugin::ThemeToken::Success,
+        dark ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light);
+    if (auto* line = findChild<QLabel*>(QStringLiteral("urlOpenOkLine")))
+        line->setText(QStringLiteral("<b style='color:%1'>下载完成</b>")
+                          .arg(ok.name()));
+    m_okName->setText(fi.fileName());
+    m_okMeta->setText(QStringLiteral("%1 · %2 × %3 · %4")
+                          .arg(fi.suffix().toUpper())
+                          .arg(dim.width())
+                          .arg(dim.height())
+                          .arg(fmtBytes(fi.size())));
+    setStage(Stage::Success);
+}
+
 void UrlOpenDialog::finishSuccess() {
     if (!m_loading && !isVisible()) return;   // 非本框发起的下载不惊动
-    m_loading = false;
-    m_loadingBox->hide();
+    setStage(Stage::Input);
     accept();
 }
 
+// F11 片3:三错误分型(设计 §7)。Cancelled 静默回输入态;ErrNet 卡内
+// 重试+主钮变「重试」;ErrType/ErrUnsup 琥珀警示、主钮维持「下载并打开」。
+void UrlOpenDialog::showFailure(int kind, const QString& error,
+                                const QString& extHint) {
+    if (!m_loading) return;   // 非本框发起的下载不惊动
+    const auto k = UrlImageFetcher::FailKind(kind);
+    if (k == UrlImageFetcher::FailKind::Cancelled) {
+        returnToInput();
+        return;
+    }
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    const auto mode = dark ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+    const int fh = fontMetrics().height();
+    QString iconId;
+    QColor tone;
+    QString title;
+    QString body;
+    Stage stage = Stage::ErrNet;
+    switch (k) {
+        case UrlImageFetcher::FailKind::NotImage:
+            stage = Stage::ErrType;
+            iconId = QStringLiteral("file-off");
+            tone = core::tokenColor(plugin::ThemeToken::Warning, mode);
+            title = QStringLiteral("这不是图片文件");
+            body = QStringLiteral(
+                "服务器返回的内容无法作为图片打开。请确认链接直接指向图片资源。");
+            break;
+        case UrlImageFetcher::FailKind::Unsupported:
+            stage = Stage::ErrUnsup;
+            iconId = QStringLiteral("alert");
+            tone = core::tokenColor(plugin::ThemeToken::Warning, mode);
+            title = QStringLiteral("格式不受支持");
+            body = QStringLiteral(
+                       "检测到 %1,当前未启用该解码器。可在「设置 → 插件」中"
+                       "启用后重试。")
+                       .arg(extHint.isEmpty() ? QStringLiteral("未知格式")
+                                              : extHint);
+            break;
+        default:
+            stage = Stage::ErrNet;
+            iconId = QStringLiteral("x-circle");
+            tone = core::tokenColor(plugin::ThemeToken::Danger, mode);
+            title = QStringLiteral("下载失败");
+            body = QStringLiteral(
+                       "无法连接到服务器。请检查网络连接或确认链接可访问。"
+                       "<br/><span style='font-family:JetBrains Mono,Consolas'>"
+                       "%1</span>")
+                       .arg(error.toHtmlEscaped());
+            break;
+    }
+    m_errIcon->setPixmap(
+        IconRepository::pixmap(iconId, tone, qRound(fh * 1.25)));
+    m_errTitle->setText(QStringLiteral("<b style='color:%1'>%2</b>")
+                            .arg(tone.name(), title));
+    m_errBody->setTextFormat(Qt::RichText);
+    m_errBody->setText(body);
+    m_retry->setVisible(stage == Stage::ErrNet);   // 仅网络失败卡内重试
+    setStage(stage);
+}
+
 void UrlOpenDialog::returnToInput() {
-    if (!m_loading) return;
-    m_loading = false;
-    m_loadingBox->hide();
-    revalidate();
+    if (m_stage == Stage::Input) return;
+    setStage(Stage::Input);
     m_input->setFocus();
 }
 
@@ -247,8 +448,7 @@ void UrlOpenDialog::reject() {
     // 设计 §12:关框(Esc/底部取消)同时取消进行中的下载。
     if (m_loading) {
         emit cancelRequested();
-        m_loading = false;
-        m_loadingBox->hide();
+        setStage(Stage::Input);
     }
     QDialog::reject();
 }

@@ -4741,11 +4741,12 @@ void MainWindow::onOpenFromUrl() {
                 connect(m_urlFetcher, &UrlImageFetcher::progress,
                         m_urlOpenDialog, &UrlOpenDialog::setProgress,
                         Qt::UniqueConnection);
+                // 片3:完成→成功卡停留;失败→按分型出卡(取消静默回输入)。
                 connect(m_urlFetcher, &UrlImageFetcher::fetched,
-                        m_urlOpenDialog, &UrlOpenDialog::finishSuccess,
+                        m_urlOpenDialog, &UrlOpenDialog::showSuccess,
                         Qt::UniqueConnection);
-                connect(m_urlFetcher, &UrlImageFetcher::failed,
-                        m_urlOpenDialog, &UrlOpenDialog::returnToInput,
+                connect(m_urlFetcher, &UrlImageFetcher::failedWithKind,
+                        m_urlOpenDialog, &UrlOpenDialog::showFailure,
                         Qt::UniqueConnection);
             }
             m_urlOpenDialog->enterLoading();

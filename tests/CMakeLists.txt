@@ -719,7 +719,7 @@ target_include_directories(tOpenUrlDialog PRIVATE
     ${CMAKE_BINARY_DIR}/ui/include)
 target_compile_definitions(tOpenUrlDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tOpenUrlDialog PRIVATE
-    Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Test)
+    janus::janus-core Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Test)
 add_test(NAME OpenUrlDialog COMMAND tOpenUrlDialog)
 set_tests_properties(OpenUrlDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
