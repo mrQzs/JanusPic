@@ -62,6 +62,7 @@ private:
     QLabel*      m_escChip    = nullptr;   // 片1:Esc kbd chip
     QLineEdit*   m_search = nullptr;
     QListWidget* m_list   = nullptr;
+    QFrame*      m_foot   = nullptr;   // 片2:页脚容器(hint chips+计数)
     QLabel*      m_count  = nullptr;
 
     QList<PaletteCommand> m_commands;

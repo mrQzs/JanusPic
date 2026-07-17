@@ -178,6 +178,41 @@ private slots:
         ctx.services()->unregisterService<janus::plugin::IThemeService>();
     }
 
+    // S-CMD 片2(设计 .pal-foot):页脚=hint kbd chips(↑↓ 导航/↵ 执行
+    // /Ctrl K 唤出)+右侧计数分离;计数口径:列表态「N 条命令」,搜索
+    // 无结果「0 条结果」。
+    void view_footerHintChipsAndCount() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("PaletteFoot"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme;
+        ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+        CommandPalette pal(&ctx);
+        pal.setCommands({
+            mk("builtin/文件/打开", QStringLiteral("打开"), QStringLiteral("文件")),
+            mk("builtin/视图/放大", QStringLiteral("放大"), QStringLiteral("视图")),
+            mk("builtin/视图/缩小", QStringLiteral("缩小"), QStringLiteral("视图")),
+        });
+        pal.popup();
+
+        const auto chips =
+            pal.findChildren<QLabel*>(QStringLiteral("cmdPaletteKeyChip"));
+        QStringList t;
+        for (QLabel* c : chips) t << c->text();
+        for (const char* k : {"↑", "↓", "↵", "Ctrl", "K"})
+            QVERIFY2(t.contains(QString::fromUtf8(k)), k);
+        auto* count = pal.findChild<QLabel*>(QStringLiteral("cmdPaletteCount"));
+        QVERIFY(count);
+        QCOMPARE(count->text(), QStringLiteral("3 条命令"));
+        pal.setQueryForTest(QStringLiteral("zzzz不可能匹配"));
+        QCOMPARE(count->text(), QStringLiteral("0 条结果"));
+        auto* panel = pal.findChild<QFrame*>(QStringLiteral("cmdPalettePanel"));
+        const QString ss = panel->styleSheet();
+        QVERIFY(ss.contains(QStringLiteral("#cmdPaletteFoot{")));
+        QVERIFY(ss.contains(QStringLiteral("#cmdPaletteKeyChip{")));
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
     void view_emptyQueryGroupsAndRecent() {
         janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Palette"));
         janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);

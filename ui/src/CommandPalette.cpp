@@ -220,15 +220,45 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setItemDelegate(new RowDelegate(&g_colors, m_list));
 
-    m_count = new QLabel(m_panel);
+    // S-CMD 片2(设计 .pal-foot):页脚=三组 hint(kbd chip+文字)+
+    // 弹性间隔+右侧计数;40px,底色较面板体沉一层(QSS 段)。
+    m_foot = new QFrame(m_panel);
+    m_foot->setObjectName(QStringLiteral("cmdPaletteFoot"));
+    m_foot->setFixedHeight(40);
+    auto* footLay = new QHBoxLayout(m_foot);
+    footLay->setContentsMargins(16, 0, 16, 0);
+    footLay->setSpacing(16);
+    const auto addHint = [this, footLay](const QStringList& keys,
+                                         const QString& text) {
+        auto* host = new QWidget(m_foot);
+        auto* h = new QHBoxLayout(host);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(5);
+        for (const QString& k : keys) {
+            auto* chip = new QLabel(k, host);
+            chip->setObjectName(QStringLiteral("cmdPaletteKeyChip"));
+            chip->setAlignment(Qt::AlignCenter);
+            h->addWidget(chip);
+        }
+        auto* lbl = new QLabel(text, host);
+        lbl->setObjectName(QStringLiteral("cmdPaletteHintText"));
+        h->addWidget(lbl);
+        footLay->addWidget(host);
+    };
+    addHint({QStringLiteral("↑"), QStringLiteral("↓")}, QStringLiteral("导航"));
+    addHint({QStringLiteral("↵")}, QStringLiteral("执行"));
+    addHint({QStringLiteral("Ctrl"), QStringLiteral("K")}, QStringLiteral("唤出"));
+    footLay->addStretch(1);
+    m_count = new QLabel(m_foot);
     m_count->setObjectName(QStringLiteral("cmdPaletteCount"));
+    footLay->addWidget(m_count);
 
     auto* lay = new QVBoxLayout(m_panel);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
     lay->addWidget(m_searchRow);
     lay->addWidget(m_list, 1);
-    lay->addWidget(m_count);
+    lay->addWidget(m_foot);
 
     auto* shadow = new QGraphicsDropShadowEffect(m_panel);
     shadow->setBlurRadius(40); shadow->setOffset(0, 12);
@@ -281,6 +311,8 @@ void CommandPalette::applyTheme() {
         const QColor raised  = C(ThemeToken::SurfaceRaised);
         const QColor stage   = C(ThemeToken::StageEdge);
         const QColor accLine = C(ThemeToken::AccentCyanLine);
+        const QColor surface = C(ThemeToken::Surface);
+        const QColor muted   = C(ThemeToken::TextMuted);
         m_scrim = QColor(stage.red(), stage.green(), stage.blue(), 150);
         // 片1:本地钉字号按应用字号缩放派生(S-STATES 同款口径);设计
         // 搜索框 20px、pill/chip 11px。accent-soft/line 暗色为半透明 →
@@ -309,12 +341,21 @@ void CommandPalette::applyTheme() {
             "border-radius:4px;padding:3px 6px;font-size:%9;"
             "font-family:'JetBrains Mono','Consolas',monospace;}"
             "#cmdPaletteList{background:transparent;border:none;}"
-            "#cmdPaletteCount{color:%3;border-top:1px solid %2;padding:8px 16px;}")
+            // 片2(设计 .pal-foot):页脚 surface 沉一层+顶线;kbd chip
+            // =mono/sunken 底/1px 键帽感;hint 文字与计数 11px faint。
+            "#cmdPaletteFoot{background:%10;border:none;"
+            "border-top:1px solid %2;}"
+            "#cmdPaletteKeyChip{color:%11;background:%5;border:1px solid %2;"
+            "border-radius:4px;padding:2px 6px;font-size:%9;min-width:14px;"
+            "font-family:'JetBrains Mono','Consolas',monospace;}"
+            "#cmdPaletteHintText{color:%3;font-size:%9;background:transparent;}"
+            "#cmdPaletteCount{color:%3;font-size:%9;background:transparent;}")
             .arg(raised.name(), g_colors.hairline.name(),
                  g_colors.textFaint.name(), g_colors.accent.name(),
                  g_colors.sunken.name(), spx(20),
                  g_colors.accentSoft.name(QColor::HexArgb),
-                 accLine.name(QColor::HexArgb), spx(11)));
+                 accLine.name(QColor::HexArgb), spx(11))
+            .arg(surface.name(), muted.name()));
     } else {
         m_scrim = QColor(0, 0, 0, 110);
     }
@@ -405,8 +446,11 @@ void CommandPalette::rebuild() {
     int cmdRows = 0;
     for (int i = 0; i < m_list->count(); ++i)
         if (m_list->item(i)->flags() & Qt::ItemIsSelectable) ++cmdRows;
-    m_count->setText(
-        QStringLiteral("↑↓ 导航 · ↵ 执行 · Ctrl K 唤出 · %1 条命令").arg(cmdRows));
+    // 片2 计数口径(设计 palette.js):搜索无结果「0 条结果」,否则
+    // 「N 条命令」;hint 移入页脚 chips,不再挤在同一串。
+    m_count->setText(!q.isEmpty() && cmdRows == 0
+                         ? QStringLiteral("0 条结果")
+                         : QStringLiteral("%1 条命令").arg(cmdRows));
 }
 
 void CommandPalette::selectFirstCommand() {
