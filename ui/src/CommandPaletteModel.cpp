@@ -200,13 +200,28 @@ QStringList pushRecent(QStringList mru, const QString& id, int cap) {
 
 QStringList splitShortcutKeys(const QString& nativeText) {
     if (nativeText.isEmpty()) return {};
-    // 「++」= 修饰键后接字面加号键:先替换成占位再按 '+' 拆,防丢键。
-    QString t = nativeText;
-    t.replace(QStringLiteral("++"), QStringLiteral("+") + QChar(0x0001));
-    QStringList out = t.split(QLatin1Char('+'), Qt::SkipEmptyParts);
-    for (QString& k : out)
-        if (k == QString(QChar(0x0001))) k = QStringLiteral("+");
-    if (out.isEmpty()) out << nativeText;   // 裸「+」等边界原样一枚
+    QStringList out;
+    // 多段 chord(QKeySequence 以「, 」分隔,如「Ctrl+K, Ctrl+C」)逐段
+    // 拆平。段内 '+' 仅在「前有内容且非末字符」时才是分隔符——由此
+    // 「Ctrl++」的第二个 '+'、「Ctrl+Num +」的尾部 '+' 都归属键名本身
+    // (复核中2:对展示串直拆曾丢键/错拆)。
+    const QStringList chords =
+        nativeText.split(QStringLiteral(", "), Qt::SkipEmptyParts);
+    for (const QString& chord : chords) {
+        QString cur;
+        const int n = chord.size();
+        for (int i = 0; i < n; ++i) {
+            const QChar ch = chord.at(i);
+            if (ch == QLatin1Char('+') && i != n - 1 && !cur.isEmpty()) {
+                out << cur;
+                cur.clear();
+                continue;
+            }
+            cur += ch;
+        }
+        if (!cur.isEmpty()) out << cur;
+    }
+    if (out.isEmpty()) out << nativeText;
     return out;
 }
 

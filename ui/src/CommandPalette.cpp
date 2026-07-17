@@ -66,6 +66,15 @@ struct PaletteColors {
 };
 PaletteColors g_colors;
 
+// 复核中1:全局 QSS 以 px 钉字号时 pointSizeF()==-1,按 point 缩放会被
+// Qt 忽略——像素/点两口径分别缩放。
+void scaleFont(QFont& f, qreal k) {
+    if (f.pixelSize() > 0)
+        f.setPixelSize(qMax(8, qRound(f.pixelSize() * k)));
+    else
+        f.setPointSizeF(f.pointSizeF() * k);
+}
+
 class RowDelegate : public QStyledItemDelegate {
 public:
     explicit RowDelegate(const PaletteColors* c, QObject* p = nullptr)
@@ -117,7 +126,8 @@ public:
                 textLeft += pw + 7;
             }
             p->setPen(c.textFaint);
-            QFont f = opt.font; f.setBold(true); f.setPointSizeF(f.pointSizeF() * 0.82);
+            QFont f = opt.font; f.setBold(true);
+            scaleFont(f, 0.82);
             f.setLetterSpacing(QFont::AbsoluteSpacing, 1.0);   // 设计 .1em 近似
             p->setFont(f);
             p->drawText(QRect(textLeft, r.top(), r.right() - 12 - textLeft,
@@ -178,10 +188,10 @@ public:
         // 片4(设计 kbd):快捷键拆逐键小方片(mono 感小号字,min 20 宽,
         // 间隔 4);宽度先量后画,标题让位。
         QFont keyFont = opt.font;
-        keyFont.setPointSizeF(keyFont.pointSizeF() * 0.85);
+        scaleFont(keyFont, 0.85);
         const QFontMetrics kfm(keyFont);
         const int chipH = kfm.height() + 6;
-        const QStringList keys = splitShortcutKeys(sc);
+        QStringList keys = splitShortcutKeys(sc);
         QList<int> keyW;
         int keysTotal = 0;
         for (const QString& k : keys) {
@@ -190,6 +200,15 @@ public:
             keysTotal += w;
         }
         if (!keys.isEmpty()) keysTotal += (keys.size() - 1) * 4;
+        // 复核中3:快捷键区宽度预算——窄面板/长本地化键名/多段序列下
+        // 超出「标题保底 8 字」即整体隐藏,不覆盖标题与图标区。
+        const int titleMinW = fm.horizontalAdvance(QChar(0x4E2D)) * 8;
+        if (!keys.isEmpty()
+            && keysTotal + 22 > r.width() - 56 - 14 - titleMinW) {
+            keys.clear();
+            keyW.clear();
+            keysTotal = 0;
+        }
         int rightReserve = keys.isEmpty() ? 14 : keysTotal + 22;
         // 插件码徽标(设计 .pl,mono 小字,快捷键左侧)。
         QRect codeRect;
@@ -353,7 +372,9 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
         auto* lbl = new QLabel(text, host);
         lbl->setObjectName(QStringLiteral("cmdPaletteHintText"));
         h->addWidget(lbl);
+        host->setObjectName(QStringLiteral("cmdPaletteHint"));
         footLay->addWidget(host);
+        m_hints << host;   // 复核中4:窄面板按序折叠
     };
     addHint({QStringLiteral("↑"), QStringLiteral("↓")}, QStringLiteral("导航"));
     addHint({QStringLiteral("↵")}, QStringLiteral("执行"));
@@ -383,9 +404,11 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     m_list->viewport()->setMouseTracking(true);
     connect(m_list, &QListWidget::itemEntered, this, [this](QListWidgetItem* it) {
         if (!it || !(it->flags() & Qt::ItemIsSelectable)) return;
+        // 复核低1:保存并恢复原 autoScroll,不改写复用态。
+        const bool prevAuto = m_list->hasAutoScroll();
         m_list->setAutoScroll(false);
         m_list->setCurrentItem(it);
-        m_list->setAutoScroll(true);
+        m_list->setAutoScroll(prevAuto);
     });
 
     m_search->installEventFilter(this);
@@ -490,6 +513,16 @@ void CommandPalette::positionPanel() {
     const int w = qBound(280, qMin(660, width() - 48), qMax(280, width() - 16));
     const int maxH = qMax(200, qMin(560, height() - 140));
     m_panel->setFixedWidth(w);
+    // 复核中4:页脚按测量折叠——三组 hint+计数总宽超出面板宽时,从
+    // 「唤出」起逆序隐藏(计数恒在),窄面板不再横向裁切。
+    int need = (m_count ? m_count->sizeHint().width() : 0) + 32;
+    for (QWidget* h : m_hints) need += h->sizeHint().width() + 16;
+    int over = need - w;
+    for (int i = m_hints.size() - 1; i >= 0; --i) {
+        const bool hide = over > 0;
+        if (hide) over -= m_hints.at(i)->sizeHint().width() + 16;
+        m_hints.at(i)->setVisible(!hide);
+    }
     m_panel->setMaximumHeight(maxH);
     m_panel->adjustSize();
     const int h = qMin(maxH, m_panel->height());

@@ -276,6 +276,12 @@ private slots:
         QCOMPARE(splitShortcutKeys(QStringLiteral("F11")),
                  QStringList{QStringLiteral("F11")});
         QVERIFY(splitShortcutKeys(QString()).isEmpty());
+        // 复核中2:本地化键名含尾部 '+'(小键盘加号)与多段 chord 序列。
+        QCOMPARE(splitShortcutKeys(QStringLiteral("Ctrl+Num +")),
+                 (QStringList{QStringLiteral("Ctrl"), QStringLiteral("Num +")}));
+        QCOMPARE(splitShortcutKeys(QStringLiteral("Ctrl+K, Ctrl+C")),
+                 (QStringList{QStringLiteral("Ctrl"), QStringLiteral("K"),
+                              QStringLiteral("Ctrl"), QStringLiteral("C")}));
     }
 
     // S-CMD 片4:行高 fontMetrics 派生(大字体不裁切)+ hover 即选中
@@ -331,6 +337,29 @@ private slots:
         QCoreApplication::sendEvent(list->viewport(), &mv);
         QCOMPARE(list->currentItem(), rows.at(1));
         QCOMPARE(list->verticalScrollBar()->value(), 0);   // 换选不滚动
+        // 复核低1:hover 换选保存并恢复原 autoScroll(不改写复用态)。
+        list->setAutoScroll(false);
+        const QPoint pt0 = list->visualItemRect(rows.at(0)).center();
+        QMouseEvent mv0(QEvent::MouseMove, QPointF(pt0), QPointF(pt0),
+                        list->viewport()->mapToGlobal(pt0), Qt::NoButton,
+                        Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(list->viewport(), &mv0);
+        QCOMPARE(list->currentItem(), rows.at(0));
+        QVERIFY(!list->hasAutoScroll());
+        list->setAutoScroll(true);
+
+        // 复核中4:窄面板页脚按序折叠 hint(计数恒在,「唤出」先隐)。
+        const auto hints =
+            pal.findChildren<QWidget*>(QStringLiteral("cmdPaletteHint"));
+        QCOMPARE(hints.size(), 3);
+        pal.resize(320, 600);
+        QCoreApplication::processEvents();
+        QVERIFY(!hints.last()->isVisible());   // 唤出被折叠
+        auto* count = pal.findChild<QLabel*>(QStringLiteral("cmdPaletteCount"));
+        QVERIFY(count->isVisible());           // 计数恒在
+        pal.resize(1000, 600);
+        QCoreApplication::processEvents();
+        for (QWidget* h : hints) QVERIFY(h->isVisible());   // 宽面板全回
         ctx.services()->unregisterService<janus::plugin::IThemeService>();
     }
 

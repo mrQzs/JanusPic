@@ -63,6 +63,7 @@ private:
     QLineEdit*   m_search = nullptr;
     QListWidget* m_list   = nullptr;
     QFrame*      m_foot   = nullptr;   // 片2:页脚容器(hint chips+计数)
+    QList<QWidget*> m_hints;           // 片2:三组 hint(窄面板按序折叠)
     QLabel*      m_count  = nullptr;
 
     QList<PaletteCommand> m_commands;
