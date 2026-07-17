@@ -176,6 +176,7 @@ private slots:
         dlg.enterLoading();
         QVERIFY(!box->isHidden());
         QVERIFY(!primary->isEnabled());           // 加载中主钮压暗
+        QCOMPARE(bar->maximum(), 0);              // 复核修正:总长未知先不确定型
         const qint64 total = qint64(2.4 * 1024 * 1024);   // 2.4 MB
         dlg.setProgress(total / 2, total);
         QCOMPARE(bar->value(), 50);
@@ -379,20 +380,81 @@ private slots:
 
         keep->setChecked(true);
         QSignalSpy kept(&dlg, &UrlOpenDialog::copyKept);
+        // 复核修正:目录不存在自动 mkpath(注入不存在子目录验证)。
+        dlg.setKeepCopyDir(QDir(out.path()).absoluteFilePath(
+            QStringLiteral("sub/dir")));
         dlg.enterLoading();
         dlg.showSuccess(p);
-        QCOMPARE(kept.count(), 1);
+        QTRY_COMPARE(kept.count(), 1);            // 复核修正:副本走后台线程
         const QString dest = kept.at(0).at(0).toString();
-        QVERIFY(dest.startsWith(out.path()));
+        QVERIFY(dest.contains(QStringLiteral("sub/dir")));
         QFile a(p), b(dest);
         QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
         QCOMPARE(a.readAll(), b.readAll());               // 字节原样
         // 再来一次:冲突让位命名(keep (1).png)。
         dlg.enterLoading();
         dlg.showSuccess(p);
-        QCOMPARE(kept.count(), 2);
+        QTRY_COMPARE(kept.count(), 2);
         QVERIFY(kept.at(1).at(0).toString() != dest);
         QCOMPARE(dlg.successFileName(), QStringLiteral("keep.png"));
+    }
+
+    void visibleInputIgnoresExternalFinish() {
+        // 复核修正(中):可见**输入态**收到外部(粘贴路由)fetched 旁路
+        // 不得误 accept 丢用户编辑;错误态同理。
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.setUrl(QStringLiteral("https://a.example/editing.png"));
+        QSignalSpy acc(&dlg, &QDialog::accepted);
+        dlg.finishSuccess();                       // 非 Loading:忽略
+        QCOMPARE(acc.count(), 0);
+        QVERIFY(dlg.isVisible());
+        dlg.enterLoading();
+        dlg.showFailure(0, QStringLiteral("x"), QString());   // 错误态
+        dlg.finishSuccess();
+        QCOMPARE(acc.count(), 0);
+    }
+
+    void rejectResetsResultCards() {
+        // 复核修正(中):错误/成功态关框复位——重开同 URL(setText 不触发
+        // textChanged)不得复现旧卡。
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.setUrl(QStringLiteral("https://a.example/x.png"));
+        dlg.enterLoading();
+        dlg.showFailure(0, QStringLiteral("boom"), QString());
+        auto* box = dlg.findChild<QWidget*>(QStringLiteral("urlOpenError"));
+        QVERIFY(!box->isHidden());
+        QTest::keyClick(&dlg, Qt::Key_Escape);   // reject 为 protected,走真实键路
+        dlg.setUrl(QStringLiteral("https://a.example/x.png"));   // 同值预填
+        dlg.show();
+        QVERIFY(box->isHidden());                  // 旧错误卡不复现
+    }
+
+    void recentUrlStripsCredentials() {
+        // 复核修正(中):最近网址剥 user-info/fragment(凭据泄露面);
+        // query 保留(签名 URL 可用性,记录在案)。
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::blue);
+        const QString p =
+            QDir(tmp.path()).absoluteFilePath(QStringLiteral("c.png"));
+        QVERIFY(img.save(p, "PNG"));
+        FakeConfig cfg;
+        UrlOpenDialog dlg(&cfg);
+        dlg.setUrl(QStringLiteral(
+            "https://user:secret@img.example/a.png?sig=tok#frag"));
+        dlg.enterLoading();
+        dlg.showSuccess(p);
+        const QStringList urls =
+            cfg.get(QStringLiteral("ui/openUrl/recentUrls")).toStringList();
+        QCOMPARE(urls.size(), 1);
+        QVERIFY(!urls.first().contains(QStringLiteral("secret")));
+        QVERIFY(!urls.first().contains(QStringLiteral("frag")));
+        QVERIFY(urls.first().contains(QStringLiteral("sig=tok")));
     }
 
     void finishSuccessAccepts() {

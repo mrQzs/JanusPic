@@ -275,6 +275,14 @@ void UrlImageFetcherTest::progressForwardedOnSuccess() {
     QCOMPARE(last.at(0).toLongLong(), size);
     QCOMPARE(last.at(1).toLongLong(), size);
     QFile::remove(okSpy.at(0).at(0).toString());
+
+    // 复核修正(低):超限响应不对外转发进度(先判后发)。
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    const int progBefore = progSpy.count();
+    f.setMaxBytes(16);
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_VERIFY(failSpy.count() >= 1);
+    QCOMPARE(progSpy.count(), progBefore);
 }
 
 // F11 片2:空闲 cancel 无副作用;在飞 cancel 中止(经 failed 归因路径,
@@ -291,29 +299,47 @@ void UrlImageFetcherTest::cancelIdleIsNoopAndInFlightAborts() {
     QVERIFY(!f.isBusy());                   // 守卫复位,可再抓
 }
 
-// F11 片3:文本内容按 URL 后缀分型——普通后缀=NotImage(1);已知未启
-// 解码格式后缀(heic 等)=Unsupported(2)带大写提示;failed 同步照发。
+// F11 片3/复核修正:分型按**内容魔数**——文本(哪怕后缀 .heic)=NotImage;
+// ftyp 已知 brand(avif/heic)/JXL/TIFF 魔数=放行落盘(仓内注册表可解,
+// 修复「本地能开经 URL 被拒」);ftyp 未知 brand=Unsupported 带 brand 提示。
 void UrlImageFetcherTest::failedKindClassifiesPayloads() {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
-    const QString plain = QDir(tmp.path()).absoluteFilePath(
-        QStringLiteral("page.html"));
-    {
-        QFile f(plain);
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write("<html>not an image</html>");
-    }
-    const QString fakeHeic = QDir(tmp.path()).absoluteFilePath(
-        QStringLiteral("photo.heic"));
-    {
-        QFile f(fakeHeic);
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write("ftypheic-ish bytes");
-    }
+    auto writeRaw = [&](const QString& name, const QByteArray& bytes) {
+        const QString path = QDir(tmp.path()).absoluteFilePath(name);
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly)) return QString();
+        f.write(bytes);
+        return path;
+    };
+    const QString plain = writeRaw(QStringLiteral("page.html"),
+                                   QByteArrayLiteral("<html>not image</html>"));
+    // 后缀撒谎:.heic 装文本 → 魔数不认 → NotImage(不再按后缀猜)。
+    const QString fakeHeic = writeRaw(QStringLiteral("photo.heic"),
+                                      QByteArrayLiteral("just some text"));
+    // ftyp 未知 brand → Unsupported,按内容 brand 提示。
+    QByteArray ftypUnknown = QByteArray::fromHex("0000001C");
+    ftypUnknown += "ftypcrxx";
+    ftypUnknown += QByteArray(20, char(0));
+    const QString unknown = writeRaw(QStringLiteral("mystery.bin"), ftypUnknown);
+    // ftyp avif → 嗅探放行落盘(QImageReader 不认也交注册表)。
+    QByteArray avif = QByteArray::fromHex("0000001C");
+    avif += "ftypavif";
+    avif += QByteArray(64, char(0));
+    const QString avifFile = writeRaw(QStringLiteral("pic.avif.bin"), avif);
+    // TIFF 魔数 → 同放行,扩展名按嗅探定 .tif。
+    QByteArray tiff = QByteArray("II", 2);
+    tiff += char(0x2A);
+    tiff += char(0x00);
+    tiff += QByteArray(64, char(0x11));
+    const QString tiffFile = writeRaw(QStringLiteral("scan.dat"), tiff);
+    QVERIFY(!plain.isEmpty() && !fakeHeic.isEmpty() && !unknown.isEmpty()
+            && !avifFile.isEmpty() && !tiffFile.isEmpty());
 
     UrlImageFetcher f;
     QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
     QSignalSpy kindSpy(&f, &UrlImageFetcher::failedWithKind);
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
     QVERIFY(kindSpy.isValid());
 
     f.fetch(QUrl::fromLocalFile(plain));
@@ -323,8 +349,25 @@ void UrlImageFetcherTest::failedKindClassifiesPayloads() {
 
     f.fetch(QUrl::fromLocalFile(fakeHeic));
     QTRY_COMPARE(kindSpy.count(), 2);
-    QCOMPARE(kindSpy.at(1).at(0).toInt(), 2);              // Unsupported
-    QCOMPARE(kindSpy.at(1).at(2).toString(), QStringLiteral("HEIC"));
+    QCOMPARE(kindSpy.at(1).at(0).toInt(), 1);              // 后缀不作数
+
+    f.fetch(QUrl::fromLocalFile(unknown));
+    QTRY_COMPARE(kindSpy.count(), 3);
+    QCOMPARE(kindSpy.at(2).at(0).toInt(), 2);              // Unsupported
+    QCOMPARE(kindSpy.at(2).at(2).toString(), QStringLiteral("CRXX"));
+
+    f.fetch(QUrl::fromLocalFile(avifFile));
+    QTRY_COMPARE(okSpy.count(), 1);                        // 放行落盘
+    QVERIFY(okSpy.at(0).at(0).toString().endsWith(QStringLiteral(".avif")));
+    QFile::remove(okSpy.at(0).at(0).toString());
+
+    f.fetch(QUrl::fromLocalFile(tiffFile));
+    QTRY_COMPARE(okSpy.count(), 2);
+    // qtiff 插件在场时走 QImageReader 径(.tiff),否则嗅探径(.tif)——
+    // 两径都=放行落盘,后缀均以 tif 起头。
+    QVERIFY(QFileInfo(okSpy.at(1).at(0).toString())
+                .suffix().startsWith(QStringLiteral("tif")));
+    QFile::remove(okSpy.at(1).at(0).toString());
 }
 
 QTEST_MAIN(UrlImageFetcherTest)

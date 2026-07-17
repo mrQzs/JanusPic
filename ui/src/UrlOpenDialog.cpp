@@ -10,15 +10,18 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
+#include <QFutureWatcher>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -335,10 +338,10 @@ void UrlOpenDialog::applyPrimaryFace() {
 
 void UrlOpenDialog::enterLoading() {
     m_pendingUrl = url();   // 片4:成功后记入最近网址
+    m_successName.clear();  // 复核修正(中):复用不残留旧文件名
     m_startedAt.start();
-    m_bar->setRange(0, 100);
-    m_bar->setValue(0);
-    m_loadText->setText(QStringLiteral("正在下载… 0%"));
+    m_bar->setRange(0, 0);  // 复核修正(低):首个 total>0 前总长未知=不确定型
+    m_loadText->setText(QStringLiteral("正在下载…"));
     m_bytes->setText(QStringLiteral("0 KB / —"));
     m_speed->setText(QStringLiteral("—"));
     setStage(Stage::Loading);
@@ -373,12 +376,13 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
     const QFileInfo fi(localPath);
     QImageReader reader(localPath);
     const QSize dim = reader.size();
-    const QImage img = reader.read();
     const int th = m_thumb->width();
-    m_thumb->setPixmap(img.isNull()
-        ? QPixmap()
-        : QPixmap::fromImage(img.scaled(th, th, Qt::KeepAspectRatio,
-                                        Qt::SmoothTransformation)));
+    // 复核修正(高):缩略在解码前设目标尺寸,免 GUI 线程全图展开
+    // (64MiB 压缩上限挡不住像素量);自算保比例(setScaledSize 不保)。
+    if (dim.isValid())
+        reader.setScaledSize(dim.scaled(th, th, Qt::KeepAspectRatio));
+    const QImage img = reader.read();
+    m_thumb->setPixmap(img.isNull() ? QPixmap() : QPixmap::fromImage(img));
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
     const QColor ok = core::tokenColor(
         plugin::ThemeToken::Success,
@@ -398,16 +402,35 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
     // 片4:「保留副本」——下载文件字节原样复制到图片目录(扩展名已按
     // 内容校正),命名冲突借 QuickSaver 让位;零重编码。
     if (m_keep && m_keep->isChecked() && !m_keepDir.isEmpty()) {
+        QDir().mkpath(m_keepDir);   // 复核修正(高):目录不存在先建
         const QString dest = core::QuickSaver::resolveOutputPath(
             m_keepDir, fi.completeBaseName(), fi.suffix());
-        if (!dest.isEmpty() && QFile::copy(localPath, dest))
-            emit copyKept(dest);
+        if (dest.isEmpty()) {
+            emit copyFailed(m_keepDir);   // 失败不再静默
+        } else {
+            // 复核修正(中):复制走后台线程(慢盘/云同步目录不冻 GUI);
+            // lambda 只捕字符串,对话框亡后线程自然收尾。
+            auto* watcher = new QFutureWatcher<bool>(this);
+            connect(watcher, &QFutureWatcherBase::finished, this,
+                    [this, watcher, dest]() {
+                const bool ok = watcher->result();
+                watcher->deleteLater();
+                if (ok)
+                    emit copyKept(dest);
+                else
+                    emit copyFailed(dest);
+            });
+            watcher->setFuture(QtConcurrent::run(
+                [src = localPath, dest]() { return QFile::copy(src, dest); }));
+        }
     }
     setStage(Stage::Success);
 }
 
 void UrlOpenDialog::finishSuccess() {
-    if (!m_loading && !isVisible()) return;   // 非本框发起的下载不惊动
+    // 复核修正(中):仅加载态可走完成旁路——可见输入/错误态收到外部
+    // (粘贴路由)fetched 不得误 accept 丢用户编辑。
+    if (m_stage != Stage::Loading) return;
     setStage(Stage::Input);
     accept();
 }
@@ -479,11 +502,11 @@ void UrlOpenDialog::returnToInput() {
 }
 
 void UrlOpenDialog::reject() {
-    // 设计 §12:关框(Esc/底部取消)同时取消进行中的下载。
-    if (m_loading) {
-        emit cancelRequested();
-        setStage(Stage::Input);
-    }
+    // 设计 §12:关框(Esc/底部取消)同时取消进行中的下载。复核修正(中):
+    // 成功/错误态关框也复位——重开预填同 URL 时 setText 不触发
+    // textChanged,旧卡不得原样复现。
+    if (m_loading) emit cancelRequested();
+    if (m_stage != Stage::Input) setStage(Stage::Input);
     QDialog::reject();
 }
 
@@ -493,12 +516,20 @@ void UrlOpenDialog::setKeepCopyDir(const QString& dir) { m_keepDir = dir; }
 // 点击回填输入框并聚焦(不自动提交,设计 §8)。
 void UrlOpenDialog::rebuildRecentList() {
     if (!m_recentBox) return;
-    // 重建:清旧内容(布局与子件一并删,同 SegmentedControl 同步销毁思路)。
-    qDeleteAll(m_recentBox->children());
-    const QStringList urls =
+    // 重建:清旧内容。复核修正(高):children() 返回内部列表**引用**,
+    // 边删边遍历=迭代器失效——先拷贝再删。
+    const QObjectList kids = m_recentBox->children();
+    qDeleteAll(kids);
+    // 复核修正(中):读取侧同样规范化——旧/手改配置可含任意条数/空值/
+    // 重复,显示前 trim+去空+去重+截 5。
+    QStringList urls =
         m_cfg ? m_cfg->get(QStringLiteral("ui/openUrl/recentUrls"))
                     .toStringList()
               : QStringList();
+    for (QString& u : urls) u = u.trimmed();
+    urls.removeAll(QString());
+    urls.removeDuplicates();
+    while (urls.size() > 5) urls.removeLast();
     if (urls.isEmpty()) {
         m_recentBox->hide();
         return;
@@ -516,7 +547,10 @@ void UrlOpenDialog::rebuildRecentList() {
     clearBtn->setObjectName(QStringLiteral("urlOpenRecentClear"));
     clearBtn->setFlat(true);
     connect(clearBtn, &QPushButton::clicked, this, [this]() {
-        if (m_cfg) m_cfg->remove(QStringLiteral("ui/openUrl/recentUrls"));
+        if (m_cfg) {
+            m_cfg->remove(QStringLiteral("ui/openUrl/recentUrls"));
+            m_cfg->sync();   // 复核修正(低):与新增路径同口径,强退不复活
+        }
         rebuildRecentList();
     });
     caprow->addWidget(clearBtn);
@@ -544,10 +578,17 @@ void UrlOpenDialog::rebuildRecentList() {
 
 void UrlOpenDialog::pushRecentUrl(const QString& url) {
     if (!m_cfg || url.isEmpty()) return;
+    // 复核修正(中):落库前剥 user-info 与 fragment(长期凭据泄露面);
+    // query 保留——签名 URL(token 参数)去 query 即失效,可用性优先,
+    // 记录在案。
+    QUrl u(url);
+    u.setUserInfo(QString());
+    u.setFragment(QString());
+    const QString clean = u.toString();
     QStringList urls = m_cfg->get(QStringLiteral("ui/openUrl/recentUrls"))
                            .toStringList();
-    urls.removeAll(url);        // 去重置顶
-    urls.prepend(url);
+    urls.removeAll(clean);      // 去重置顶
+    urls.prepend(clean);
     while (urls.size() > 5) urls.removeLast();   // 上限 5(稿未定,自定)
     m_cfg->set(QStringLiteral("ui/openUrl/recentUrls"), urls);
     m_cfg->sync();

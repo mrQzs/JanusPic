@@ -51,6 +51,8 @@ signals:
     void cancelRequested();
     // 片4:「保留副本」落盘完成(destPath 为实际写入路径,宿主提示)。
     void copyKept(const QString& destPath);
+    // 复核修正(高):副本失败不静默(目录不可写/满盘/复制失败)。
+    void copyFailed(const QString& destPath);
 
 protected:
     void reject() override;              // 加载中关框=取消下载

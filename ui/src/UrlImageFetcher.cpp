@@ -30,6 +30,31 @@ QString extForFormat(const QByteArray& fmt) {
     return f;
 }
 
+// F11 复核修正(高):QImageReader 认不出 ≠ 不是图片——仓内注册表有
+// 自研 HEIF/AVIF/JXL/TIFF 源,openPath 能解。按魔数嗅探这些容器:
+// 认出 → 放行落盘交注册表;ftyp 家族但 brand 不在支持集 → "?BRAND"
+// (Unsupported 提示);其余空串(NotImage)。不依赖 URL 后缀。
+QString sniffRegistryFormat(const QByteArray& d) {
+    if (d.size() >= 12 && d.mid(4, 4) == QByteArrayLiteral("ftyp")) {
+        const QByteArray brand = d.mid(8, 4).trimmed().toLower();
+        if (brand == "avif" || brand == "avis") return QStringLiteral("avif");
+        if (brand == "heic" || brand == "heix" || brand == "heif"
+            || brand == "mif1" || brand == "msf1" || brand == "hevc")
+            return QStringLiteral("heic");
+        return QStringLiteral("?") + QString::fromLatin1(brand).toUpper();
+    }
+    if (d.size() >= 2 && quint8(d[0]) == 0xFF && quint8(d[1]) == 0x0A)
+        return QStringLiteral("jxl");
+    if (d.size() >= 12
+        && d.left(12) == QByteArray::fromHex("0000000C4A584C200D0A870A"))
+        return QStringLiteral("jxl");
+    if (d.size() >= 4
+        && (d.left(4) == QByteArray("II\x2a\x00", 4)
+            || d.left(4) == QByteArray("MM\x00\x2a", 4)))
+        return QStringLiteral("tif");
+    return {};
+}
+
 }  // namespace
 
 UrlImageFetcher::UrlImageFetcher(QObject* parent)
@@ -101,12 +126,13 @@ void UrlImageFetcher::fetch(const QUrl& url) {
     // 边下边卡上限:超过 maxBytes 立即中止,不把超大响应全读进内存。
     connect(reply, &QNetworkReply::downloadProgress, this,
             [this, reply](qint64 received, qint64 total) {
-        emit progress(received, total);   // F11 片2(additive):UI 进度转发
         if ((total > 0 && total > m_maxBytes) || received > m_maxBytes) {
             reply->setProperty("janusAbortReason",
                                QStringLiteral("图片过大或下载被中止"));
             reply->abort();   // finished 里按 OperationCanceled 归为超限
+            return;           // 复核修正(低):超限进度不对外转发
         }
+        emit progress(received, total);   // F11 片2(additive):UI 进度转发
     });
     connect(reply, &QNetworkReply::finished, this,
             [this, reply] { finish(reply); });
@@ -116,7 +142,9 @@ void UrlImageFetcher::fetch(const QUrl& url) {
 // 并发;既有消费者零感知,新 UI 只连 failedWithKind。
 void UrlImageFetcher::fail(FailKind kind, const QString& error,
                            const QString& extHint) {
+    QPointer<UrlImageFetcher> alive(this);   // failed 直连槽可销毁本体
     emit failed(error);
+    if (!alive) return;
     emit failedWithKind(int(kind), error, extHint);
 }
 
@@ -125,6 +153,7 @@ void UrlImageFetcher::fail(FailKind kind, const QString& error,
 void UrlImageFetcher::cancel() {
     if (!m_inFlight || !m_reply) return;
     m_reply->setProperty("janusAbortReason", QStringLiteral("已取消"));
+    m_reply->setProperty("janusCancelled", true);   // 分型判定不依赖文案
     m_reply->abort();
 }
 
@@ -139,9 +168,10 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
             const QString reason = reply->property("janusAbortReason").toString();
             const QString msg = reason.isEmpty()
                 ? QStringLiteral("下载被中止") : reason;
-            // 用户取消与安全/超限中止分型:前者 UI 静默回输入态。
-            fail(reason == QStringLiteral("已取消") ? FailKind::Cancelled
-                                                    : FailKind::Network,
+            // 用户取消与安全/超限中止分型:前者 UI 静默回输入态
+            // (复核修正低:属性判定,不依赖文案)。
+            fail(reply->property("janusCancelled").toBool()
+                     ? FailKind::Cancelled : FailKind::Network,
                  msg);
         } else {
             fail(FailKind::Network, reply->errorString());
@@ -170,24 +200,28 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
     }
     QImageReader reader(&buffer);
     const QByteArray fmt = reader.format();
-    if (fmt.isEmpty() || !reader.canRead()) {
-        // 片3 分型:内容像已知图片格式但本机 QImageReader 未启对应解码
-        // (HEIC 等)→ Unsupported 并带后缀提示;否则 NotImage。
-        static const QStringList kUnsupportedHints = {
-            QStringLiteral("heic"), QStringLiteral("heif"),
-            QStringLiteral("avif"), QStringLiteral("jxl"),
-            QStringLiteral("tif"),  QStringLiteral("tiff")};
-        const QString urlExt =
-            QFileInfo(reply->url().path()).suffix().toLower();
-        if (kUnsupportedHints.contains(urlExt))
+    QString ext;
+    if (!fmt.isEmpty() && reader.canRead()) {
+        ext = extForFormat(fmt);
+    } else {
+        // 复核修正(高):QImageReader 拒收再按魔数嗅探仓内注册表格式
+        // (HEIF/AVIF/JXL/TIFF 自研源)——认出即放行落盘交 openPath;
+        // ftyp 家族未知 brand → Unsupported(按**内容**提示,不猜后缀);
+        // 全不认 → NotImage。
+        const QString sniffed = sniffRegistryFormat(data);
+        if (sniffed.startsWith(QLatin1Char('?'))) {
+            const QString brand = sniffed.mid(1);
             fail(FailKind::Unsupported,
-                 QStringLiteral("检测到 %1,当前未启用该解码器")
-                     .arg(urlExt.toUpper()),
-                 urlExt.toUpper());
-        else
+                 QStringLiteral("检测到 %1,当前未启用该解码器").arg(brand),
+                 brand);
+            return;
+        }
+        if (sniffed.isEmpty()) {
             fail(FailKind::NotImage,
                  QStringLiteral("链接内容不是可识别的图片"));
-        return;
+            return;
+        }
+        ext = sniffed;
     }
 
     QDir dir(downloadDir());
@@ -197,8 +231,7 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
     }
 
     // 文件名:优先沿用 URL 里的原名(便于识别来源),否则时间戳;扩展名
-    // 一律按探测格式校正。文件系统不安全字符剔除,空则回退时间戳。
-    const QString ext = extForFormat(fmt);
+    // 一律按探测/嗅探格式校正。文件系统不安全字符剔除,空则回退时间戳。
     QString base = QFileInfo(reply->url().path()).completeBaseName().trimmed();
     base.remove(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]")));
     if (base.isEmpty())

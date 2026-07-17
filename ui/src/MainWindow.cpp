@@ -4740,16 +4740,26 @@ void MainWindow::onOpenFromUrl() {
             statusBar()->showMessage(
                 QStringLiteral("已保留副本：%1").arg(dest), 5000);
         });
+        connect(m_urlOpenDialog, &UrlOpenDialog::copyFailed, this,
+                [this](const QString& dest) {
+            statusBar()->showMessage(
+                QStringLiteral("保留副本失败：%1").arg(dest), 5000);
+        });
         // 片2:主钮发 downloadRequested → 缝 openImageFromUrl 受理后进
         // 加载态;fetcher 惰性建成后把 progress/fetched/failed 回喂对话框
         // (UniqueConnection,复用对话框不重复接线)。
         connect(m_urlOpenDialog, &UrlOpenDialog::downloadRequested, this,
                 [this](const QString& url) {
+            // 复核修正(高):fetcher 在飞时 openImageFromUrl 返回 true=
+            // 「已受理(排队被拒)」——旧下载不归本框,不进加载态,免把
+            // 旧请求的进度/结果认领成新 URL(状态栏已提示排队)。
+            const bool wasBusy = m_urlFetcher && m_urlFetcher->isBusy();
             if (!openImageFromUrl(url)) {
                 statusBar()->showMessage(
                     QStringLiteral("无效的图片网址：%1").arg(url), 4000);
                 return;   // 对话框留输入态改 URL
             }
+            if (wasBusy) return;
             if (m_urlFetcher) {
                 connect(m_urlFetcher, &UrlImageFetcher::progress,
                         m_urlOpenDialog, &UrlOpenDialog::setProgress,
@@ -4798,8 +4808,13 @@ bool MainWindow::openImageFromUrl(const QString& url) {
                 4000);
             openPath(localPath);   // 临时区文件走常规打开(同片F3 粘贴落盘)
         });
-        connect(m_urlFetcher, &UrlImageFetcher::failed, this,
-                [this](const QString& err) {
+        // 复核修正(中):状态栏提示走分型口——用户取消不再报「失败」。
+        connect(m_urlFetcher, &UrlImageFetcher::failedWithKind, this,
+                [this](int kind, const QString& err, const QString&) {
+            if (kind == int(UrlImageFetcher::FailKind::Cancelled)) {
+                statusBar()->showMessage(QStringLiteral("已取消下载"), 2000);
+                return;
+            }
             statusBar()->showMessage(
                 QStringLiteral("下载图片失败：%1").arg(err), 5000);
         });
