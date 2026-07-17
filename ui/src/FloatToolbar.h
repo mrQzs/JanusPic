@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QIcon>
+#include <QPointer>
 #include <QPointF>
 #include <QString>
 #include <QWidget>
@@ -9,6 +10,8 @@
 class QVBoxLayout;
 class QToolButton;
 class QGraphicsDropShadowEffect;
+
+namespace janus::ui { class FloatToolbarTip; }
 
 namespace janus::ui {
 
@@ -32,6 +35,7 @@ public:
     };
 
     explicit FloatToolbar(QWidget* parent);
+    ~FloatToolbar() override;            // 气泡挂画布(非本条子),须随条清理
 
     void    retint(const Theme& t);      // 主题变化时由宿主调用
     void    relayout();                  // 依父几何 + 位置状态摆放(父 resize 时调)
@@ -39,6 +43,7 @@ public:
     QPointF relativePos() const;         // 无自定义位时返回 (-1,-1)
     bool    hasCustomPos() const { return m_hasCustomPos; }
     QRect   gripRect() const;            // 把手区(测试/双击命中)
+    QWidget* tipBubbleForTest() const;   // HUD 气泡(懒建,未曾 hover 时为空)
 
 signals:
     void fitRequested();
@@ -60,11 +65,14 @@ protected:
     void leaveEvent(QEvent* e) override;              // 清把手 hover 态
     void changeEvent(QEvent* e) override;             // 字体变化重算/重渲
     bool event(QEvent* e) override;                   // DevicePixelRatioChange 重渲图标(F16/P58)
+    bool eventFilter(QObject* o, QEvent* e) override; // 按钮 hover 显隐气泡+拦原生 tooltip
 
 private:
-    QToolButton* addButton(const QString& iconId, const QString& tip,
-                           const QString& name, QVBoxLayout* col);
+    QToolButton* addButton(const QString& iconId, const QString& label,
+                           const QString& shortcut, const QString& name, QVBoxLayout* col);
     void addSeparator(QVBoxLayout* col);
+    void showTipFor(QToolButton* b);     // HUD 气泡:右弹,条在画布右半区时左弹
+    void hideTip();
     void relayoutMetrics();              // 按字高派生按钮/图标/边距
     void applyShadow();                  // 投影随拖拽态:静止 shadow-3 / 拖拽升影
     int  edgeMargin() const;             // 画布内钳制留边
@@ -73,7 +81,10 @@ private:
     Theme m_theme;
     QList<QToolButton*> m_buttons;
     QStringList m_iconIds;
+    QStringList m_labels;                // 气泡操作名(「适应窗口」…)
+    QStringList m_shortcuts;             // 气泡键位段(「Ctrl+0」…,mono 高亮)
     QList<QWidget*> m_seps;
+    QPointer<FloatToolbarTip> m_tip;     // 画布子 widget;QPointer 防画布先析构悬空
     QList<QIcon> m_idleIcons;            // Normal=TextMuted + Active=Text(hover 增亮)
     QList<QIcon> m_pressIcons;           // 按下态 accent 单色(pressed/released 切换)
     QGraphicsDropShadowEffect* m_shadow = nullptr;

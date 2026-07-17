@@ -16,6 +16,79 @@
 
 namespace janus::ui {
 
+namespace {
+// HUD 配色(tokens.css --hud-*,跨主题恒定深底,同 fs-bar 基因;非 surface 浮层)。
+const QColor kHudBg(35, 39, 47, 199);      // oklch(0.22 0.02 250 / 0.78)
+const QColor kHudText(249, 250, 251);      // oklch(0.98) 近白
+const QColor kTipKey(168, 203, 221);       // 键位段 oklch(0.8 0.06 220) 淡青
+}  // namespace
+
+// 快捷键气泡(设计 .ft-btn .tip):hover 按钮时在条旁弹出,HUD 恒定深底,
+// 左操作名(hud-text)+ 右键位(mono 淡青)。父=画布(条外定位),纯展示不拦鼠标。
+class FloatToolbarTip final : public QWidget {
+public:
+    explicit FloatToolbarTip(QWidget* parent) : QWidget(parent) {
+        setObjectName(QStringLiteral("floatToolbarTip"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        // 全局 QSS 会给 QWidget 涂底,盖住自绘圆角:本体背景清零(同浮条)。
+        setStyleSheet(QStringLiteral("#floatToolbarTip{background:transparent;}"));
+        hide();
+    }
+
+    void setContent(const QString& label, const QString& key, const QFont& base) {
+        m_label = label;
+        m_key = key;
+        m_labelFont = base;
+        m_keyFont = base;
+        m_keyFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
+                               QStringLiteral("Microsoft YaHei")});
+        // 测试/外部回读口径:内容以动态属性暴露(气泡自绘无子控件可查)。
+        setProperty("tipLabel", label);
+        setProperty("tipKey", key);
+        resize(preferredSize());
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal radius = height() * 0.24;   // ≈ radius-sm(8 @ 高~33)
+        QPainterPath path;
+        path.addRoundedRect(QRectF(rect()), radius, radius);
+        p.fillPath(path, kHudBg);
+        const QFontMetrics lfm(m_labelFont);
+        const int padW = std::max(6, int(std::lround(lfm.height() * 0.7)));
+        const int gap  = std::max(4, int(std::lround(lfm.height() * 0.5)));
+        p.setFont(m_labelFont);
+        p.setPen(kHudText);
+        const int labelW = lfm.horizontalAdvance(m_label);
+        p.drawText(QRect(padW, 0, labelW, height()), Qt::AlignVCenter | Qt::AlignLeft, m_label);
+        if (!m_key.isEmpty()) {
+            p.setFont(m_keyFont);
+            p.setPen(kTipKey);
+            p.drawText(QRect(padW + labelW + gap, 0, width() - padW - labelW - gap, height()),
+                       Qt::AlignVCenter | Qt::AlignLeft, m_key);
+        }
+    }
+
+private:
+    QSize preferredSize() const {
+        const QFontMetrics lfm(m_labelFont), kfm(m_keyFont);
+        const int padW = std::max(6, int(std::lround(lfm.height() * 0.7)));   // 设计 10px@13
+        const int padH = std::max(3, int(std::lround(lfm.height() * 0.35)));  // 设计 5px@13
+        const int gap  = m_key.isEmpty() ? 0 : std::max(4, int(std::lround(lfm.height() * 0.5)));
+        return QSize(padW * 2 + lfm.horizontalAdvance(m_label) + gap +
+                         (m_key.isEmpty() ? 0 : kfm.horizontalAdvance(m_key)),
+                     std::max(lfm.height(), kfm.height()) + padH * 2);
+    }
+
+    QString m_label;
+    QString m_key;
+    QFont m_labelFont;
+    QFont m_keyFont;
+};
+
 FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("floatToolbar"));
     setMouseTracking(true);   // 片1:把手 hover 反馈需无按键 move
@@ -43,31 +116,31 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     auto* col = new QVBoxLayout(this);
     col->setSpacing(3);   // 设计稿 gap:3px;外边距/把手高在 relayoutMetrics 派生
 
-    addButton(QStringLiteral("fit"), QStringLiteral("适应窗口 (Ctrl+0)"),
-              QStringLiteral("ftFit"), col);
+    addButton(QStringLiteral("fit"), QStringLiteral("适应窗口"),
+              QStringLiteral("Ctrl+0"), QStringLiteral("ftFit"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::fitRequested);
-    addButton(QStringLiteral("actual"), QStringLiteral("实际大小 (Ctrl+1)"),
-              QStringLiteral("ftActual"), col);
+    addButton(QStringLiteral("actual"), QStringLiteral("实际大小"),
+              QStringLiteral("Ctrl+1"), QStringLiteral("ftActual"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::actualRequested);
-    addButton(QStringLiteral("zoom-in"), QStringLiteral("放大 (Ctrl+=)"),
-              QStringLiteral("ftZoomIn"), col);
+    addButton(QStringLiteral("zoom-in"), QStringLiteral("放大"),
+              QStringLiteral("Ctrl+="), QStringLiteral("ftZoomIn"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::zoomInRequested);
-    addButton(QStringLiteral("zoom-out"), QStringLiteral("缩小 (Ctrl+-)"),
-              QStringLiteral("ftZoomOut"), col);
+    addButton(QStringLiteral("zoom-out"), QStringLiteral("缩小"),
+              QStringLiteral("Ctrl+-"), QStringLiteral("ftZoomOut"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::zoomOutRequested);
     addSeparator(col);
-    addButton(QStringLiteral("rotate-ccw"), QStringLiteral("向左旋转 90° (Ctrl+L)"),
-              QStringLiteral("ftRotateL"), col);
+    addButton(QStringLiteral("rotate-ccw"), QStringLiteral("向左旋转 90°"),
+              QStringLiteral("Ctrl+L"), QStringLiteral("ftRotateL"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateLeftRequested);
-    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90° (Ctrl+R)"),
-              QStringLiteral("ftRotateR"), col);
+    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90°"),
+              QStringLiteral("Ctrl+R"), QStringLiteral("ftRotateR"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateRightRequested);
     addSeparator(col);
-    addButton(QStringLiteral("info"), QStringLiteral("图像信息 (Alt+Enter)"),
-              QStringLiteral("ftInfo"), col);
+    addButton(QStringLiteral("info"), QStringLiteral("图像信息"),
+              QStringLiteral("Alt+Enter"), QStringLiteral("ftInfo"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::infoRequested);
-    addButton(QStringLiteral("fullscreen"), QStringLiteral("全屏 (F11)"),
-              QStringLiteral("ftFullscreen"), col);
+    addButton(QStringLiteral("fullscreen"), QStringLiteral("全屏"),
+              QStringLiteral("F11"), QStringLiteral("ftFullscreen"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::fullscreenRequested);
 
     // 片1(S-FLOAT 强调族):按下换 accent 图标(QIcon 无 pressed 专属 mode——
@@ -84,17 +157,28 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     relayoutMetrics();
 }
 
-QToolButton* FloatToolbar::addButton(const QString& iconId, const QString& tip,
-                                     const QString& name, QVBoxLayout* col) {
+FloatToolbar::~FloatToolbar() {
+    delete m_tip;   // 画布若先析构,QPointer 已置空,delete null 无害
+}
+
+QToolButton* FloatToolbar::addButton(const QString& iconId, const QString& label,
+                                     const QString& shortcut, const QString& name,
+                                     QVBoxLayout* col) {
     auto* b = new QToolButton(this);
     b->setObjectName(name);
-    b->setToolTip(tip);
+    // 文本口径保留「label (shortcut)」(可访问性/既有测试);显示走自绘气泡,
+    // 原生 tooltip 由 eventFilter 拦截防双显。
+    b->setToolTip(shortcut.isEmpty() ? label
+                                     : QStringLiteral("%1 (%2)").arg(label, shortcut));
     b->setAutoRaise(true);
     b->setCursor(Qt::PointingHandCursor);
     b->setFocusPolicy(Qt::NoFocus);   // 键盘焦点留在画布
+    b->installEventFilter(this);      // 片2:hover 显隐 HUD 气泡
     col->addWidget(b, 0, Qt::AlignHCenter);
     m_buttons.append(b);
     m_iconIds.append(iconId);
+    m_labels.append(label);
+    m_shortcuts.append(shortcut);
     return b;
 }
 
@@ -215,6 +299,45 @@ QRect FloatToolbar::gripRect() const {
     return QRect(pad, pad, width() - pad * 2, m_gripH);
 }
 
+QWidget* FloatToolbar::tipBubbleForTest() const { return m_tip; }
+
+void FloatToolbar::showTipFor(QToolButton* b) {
+    QWidget* canvas = parentWidget();
+    const int i = m_buttons.indexOf(b);
+    if (!canvas || i < 0 || i >= m_labels.size()) return;
+    if (!m_tip) m_tip = new FloatToolbarTip(canvas);
+    m_tip->setContent(m_labels.at(i), m_shortcuts.at(i), font());
+    // 设计:右弹(left:100%+10px);条拖到画布右半区时左弹避出画布。
+    const int gap = std::max(6, int(std::lround(fontMetrics().height() * 0.6)));
+    const bool flipLeft = (x() + width() / 2) > canvas->width() / 2;
+    int tx = flipLeft ? (x() - gap - m_tip->width()) : (geometry().right() + 1 + gap);
+    const QPoint bc = b->mapTo(canvas, QPoint(b->width() / 2, b->height() / 2));
+    int ty = bc.y() - m_tip->height() / 2;
+    tx = std::clamp(tx, 0, std::max(0, canvas->width() - m_tip->width()));
+    ty = std::clamp(ty, 0, std::max(0, canvas->height() - m_tip->height()));
+    m_tip->move(tx, ty);
+    m_tip->raise();
+    m_tip->show();
+}
+
+void FloatToolbar::hideTip() {
+    if (m_tip) m_tip->hide();
+}
+
+bool FloatToolbar::eventFilter(QObject* o, QEvent* e) {
+    auto* b = qobject_cast<QToolButton*>(o);
+    if (b && m_buttons.contains(b)) {
+        switch (e->type()) {
+            case QEvent::Enter:   showTipFor(b); break;
+            case QEvent::Leave:
+            case QEvent::Hide:    hideTip(); break;
+            case QEvent::ToolTip: return true;   // 原生 tooltip 让位自绘 HUD 气泡
+            default: break;
+        }
+    }
+    return QWidget::eventFilter(o, e);
+}
+
 void FloatToolbar::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -252,6 +375,7 @@ void FloatToolbar::mousePressEvent(QMouseEvent* e) {
         m_dragOffset = e->pos();
         setCursor(Qt::ClosedHandCursor);
         applyShadow();   // 拖拽升影(shadow-overlay)
+        hideTip();       // 拖拽中不留残影气泡
         update();   // 把手点阵加深
         e->accept();
         return;

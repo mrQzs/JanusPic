@@ -7,6 +7,7 @@
 #include <QGraphicsDropShadowEffect>
 #include <QSignalSpy>
 #include <QToolButton>
+#include <QToolTip>
 #include <QtTest>
 
 using janus::ui::FloatToolbar;
@@ -54,6 +55,9 @@ private slots:
     void pressedShowsAccentState();     // 片1:按下 accent 图标 + accent-soft 底
     void gripHoverFeedback();           // 片1:把手 hover 光标反馈
     void dragLiftsShadow();             // 片1:拖拽中升影,释放回落
+    void tipBubbleShowsOnHover();       // 片2:hover 弹 HUD 气泡(操作名+快捷键),leave 隐
+    void tipBubbleFlipsOnRightHalf();   // 片2:条在画布右半区 → 气泡左弹
+    void nativeTooltipSuppressed();     // 片2:按钮原生 QToolTip 被拦(双气泡防重)
 };
 
 void FloatToolbarTest::buttonsAndIconsPresent() {
@@ -231,6 +235,54 @@ void FloatToolbarTest::dragLiftsShadow() {
     QVERIFY2(fx->blurRadius() > rest, "拖拽中应升影(shadow-overlay)");
     QTest::mouseRelease(&bar, Qt::LeftButton, {}, g);
     QCOMPARE(fx->blurRadius(), rest);          // 释放落回 shadow-3
+}
+
+// 片2(S-FLOAT HUD 气泡):设计 .ft-btn .tip——hover 右弹 HUD 深底气泡,
+// 内容=操作名+快捷键(mono 淡青);条拖到画布右半区时左弹避出画布。
+void FloatToolbarTest::tipBubbleShowsOnHover() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* b = bar.findChild<QToolButton*>(QStringLiteral("ftFit"));
+    QVERIFY(b);
+    QEnterEvent enter(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2));
+    QApplication::sendEvent(b, &enter);
+    QWidget* tip = bar.tipBubbleForTest();
+    QVERIFY2(tip && tip->isVisible(), "hover 应弹出快捷键气泡");
+    QCOMPARE(tip->property("tipLabel").toString(), QStringLiteral("适应窗口"));
+    QCOMPARE(tip->property("tipKey").toString(), QStringLiteral("Ctrl+0"));
+    // 默认位贴左缘 → 右弹:气泡整体在条右侧。
+    QVERIFY2(tip->x() >= bar.geometry().right(), "左缘默认位应右弹");
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(b, &leave);
+    QVERIFY2(!tip->isVisible(), "移出按钮应收起气泡");
+}
+
+void FloatToolbarTest::tipBubbleFlipsOnRightHalf() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.setRelativePos(QPointF(1.0, 0.5));   // 拖到画布右缘
+    bar.show();
+    auto* b = bar.findChild<QToolButton*>(QStringLiteral("ftInfo"));
+    QVERIFY(b);
+    QEnterEvent enter(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2));
+    QApplication::sendEvent(b, &enter);
+    QWidget* tip = bar.tipBubbleForTest();
+    QVERIFY(tip && tip->isVisible());
+    QVERIFY2(tip->geometry().right() <= bar.x(), "右半区应左弹(避出画布)");
+    QVERIFY2(tip->x() >= 0, "气泡不越出画布左缘");
+}
+
+void FloatToolbarTest::nativeTooltipSuppressed() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* b = bar.findChild<QToolButton*>(QStringLiteral("ftFit"));
+    QVERIFY(b);
+    QVERIFY(!b->toolTip().isEmpty());        // 文本口径保留(可访问性/测试)
+    QHelpEvent help(QEvent::ToolTip, QPoint(2, 2), b->mapToGlobal(QPoint(2, 2)));
+    QApplication::sendEvent(b, &help);
+    QVERIFY2(!QToolTip::isVisible(), "原生 tooltip 应被拦截(自绘气泡防双显)");
 }
 
 QTEST_MAIN(FloatToolbarTest)
