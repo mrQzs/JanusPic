@@ -33,6 +33,23 @@ public:
         return QColor(int(t) * 9 % 200 + 20, 0x50, 0x60);
     }
 };
+
+// 片2 徽标像素断言专用(复核低4):FakeTheme 相邻 token 色距小于容差
+// (Surface/Danger 仅差 7),断言恒真假阳性——徽标用例换大色距 token。
+class ProbeTheme : public FakeTheme {
+public:
+    QColor color(janus::plugin::ThemeToken t) const override {
+        using janus::plugin::ThemeToken;
+        switch (t) {
+        case ThemeToken::Surface:        return QColor(255, 255, 255);
+        case ThemeToken::Danger:         return QColor(220, 30, 30);
+        case ThemeToken::TextFaint:      return QColor(40, 70, 200);
+        case ThemeToken::Hairline:
+        case ThemeToken::HairlineStrong: return QColor(180, 180, 180);
+        default:                         return FakeTheme::color(t);
+        }
+    }
+};
 }  // namespace
 
 class StateViewTest : public QObject {
@@ -247,11 +264,13 @@ private slots:
         // spinner 动画:可见后角度前进。
         const qreal a0 = v.loadingSpinnerAngleForTest();
         QTRY_VERIFY_WITH_TIMEOUT(v.loadingSpinnerAngleForTest() != a0, 2000);
-        // 统计行:「正在解码」+ 真实文件大小(尺寸解码前不可知,不伪造)。
+        // 统计行:「正在解码」+ 真实文件大小(复核中1:元数据下线程池
+        // 异步回投,QTRY 等待;尺寸解码前不可知,不伪造)。
         auto* stat = v.findChild<QLabel*>(QStringLiteral("stateLoadStat"));
         QVERIFY(stat);
         QVERIFY(stat->text().contains(QStringLiteral("正在解码")));
-        QVERIFY(stat->text().contains(QLocale().formattedDataSize(2048)));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            stat->text().contains(QLocale().formattedDataSize(2048)), 5000);
         // 进度条:280×5 pill,保持不确定态 range(0,0)。
         auto* busy = v.findChild<QProgressBar*>(QStringLiteral("stateBusy"));
         QVERIFY(busy);
@@ -269,8 +288,11 @@ private slots:
         QVERIFY(j >= 0);
         QVERIFY(ss.mid(j, ss.indexOf(QLatin1Char('}'), j) - j)
                     .contains(QStringLiteral("transparent")));
-        // 旧签名(无路径)兼容:统计行退化为纯「正在解码…」。
+        // 旧签名(无路径)兼容:统计行退化为纯「正在解码…」;世代守卫
+        // 保证旧文件的迟到大小回投不再污染(泵事件后仍无旧大小)。
         v.showLoading(QStringLiteral("other.png"));
+        QVERIFY(!stat->text().contains(QLocale().formattedDataSize(2048)));
+        QTest::qWait(200);
         QVERIFY(!stat->text().contains(QLocale().formattedDataSize(2048)));
         // 隐藏后 spinner 停驱动(不后台空转)。
         v.clear();
@@ -285,6 +307,16 @@ private slots:
     // token 异色,像素级验证图标确用对应 token 染色。
     void stateBadgeOnErrorAndEmptyFolder() {
         using janus::plugin::ThemeToken;
+        // 复核低4:换大色距 ProbeTheme(danger 纯红/faint 纯蓝/surface 白),
+        // 容差 30 下相邻 token 不可能互相误命中;结束恢复默认 FakeTheme。
+        ProbeTheme probe;
+        m_ctx->services()->unregisterService<janus::plugin::IThemeService>();
+        m_ctx->services()->registerService<janus::plugin::IThemeService>(&probe);
+        const auto restore = qScopeGuard([this] {
+            m_ctx->services()->unregisterService<janus::plugin::IThemeService>();
+            m_ctx->services()->registerService<janus::plugin::IThemeService>(
+                m_theme);
+        });
         StateView v(m_ctx);
         v.resize(600, 520);
         v.showError(QStringLiteral("bad.psd"), QStringLiteral("解码失败"));
@@ -313,9 +345,9 @@ private slots:
                 }
             return false;
         };
-        // error:中心 40px 图标区出现 danger 色描边像素。
+        // error:中心 40px 图标区出现 danger 纯红描边像素(白底不可误中)。
         QVERIFY2(hasNear(renderOf(err), QRect(26, 26, 40, 40),
-                         m_theme->color(ThemeToken::Danger), 40),
+                         QColor(220, 30, 30), 30),
                  "error 徽标未渲出 danger 色 image-off 图标");
 
         v.showEmptyFolder(QStringLiteral("D:/空"));
@@ -323,15 +355,13 @@ private slots:
         QVERIFY(emp);
         QCOMPARE(emp->size(), QSize(92, 92));
         const QImage es = renderOf(emp);
-        // 中心 folder 图标 faint 染色。
-        QVERIFY2(hasNear(es, QRect(26, 26, 40, 40),
-                         m_theme->color(ThemeToken::TextFaint), 40),
+        // 中心 folder 图标 faint 纯蓝染色。
+        QVERIFY2(hasNear(es, QRect(26, 26, 40, 40), QColor(40, 70, 200), 40),
                  "emptyf 徽标未渲出 faint 色 folder 图标");
-        // 右下角标:主圆之外(88,88 距圆心 59>46)但角标圆之内的像素为
-        // surface 底色(FakeTheme Surface 非白,可与留白区分)。
-        QVERIFY2(hasNear(es, QRect(82, 82, 6, 6),
-                         m_theme->color(ThemeToken::Surface), 20),
-                 "emptyf 右下 search 角标圆底未渲出");
+        // 右下角标:验证 search 图形本身(faint 蓝描边落在角标区),
+        // 而非只找圆底(复核低4:圆底断言验不出 glyph 缺失)。
+        QVERIFY2(hasNear(es, QRect(66, 66, 26, 26), QColor(40, 70, 200), 60),
+                 "emptyf 右下 search 角标图形未渲出");
     }
 
     // P24 加载态取消钮 + 错误态"用其他程序打开/跳到下一张"。

@@ -6,6 +6,8 @@
 #include "janus/ui/IconRepository.h"
 #include "ThumbnailLoader.h"
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QFileInfo>
 #include <QFrame>
@@ -17,9 +19,11 @@
 #include <QPainterPath>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QPointer>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QThreadPool>
 #include <QTimerEvent>
 #include <QVBoxLayout>
 
@@ -138,7 +142,7 @@ public:
 protected:
     void showEvent(QShowEvent* e) override {
         QWidget::showEvent(e);
-        if (!m_timer) m_timer = startTimer(33);
+        if (!m_timer) { m_clock.start(); m_timer = startTimer(33); }
     }
     void hideEvent(QHideEvent* e) override {
         QWidget::hideEvent(e);
@@ -146,7 +150,9 @@ protected:
     }
     void timerEvent(QTimerEvent* e) override {
         if (e->timerId() != m_timer) { QWidget::timerEvent(e); return; }
-        m_angle = std::fmod(m_angle + 13.2, 360.0);   // 360°/0.9s ÷ 33ms tick
+        // 复核低2:按真实流逝时间取角度(360°/0.9s)——GUI 忙碌合并
+        // timer 事件时周期不漂移,始终 0.9s/圈。
+        m_angle = std::fmod(m_clock.elapsed() * (360.0 / 900.0), 360.0);
         update();
     }
     void paintEvent(QPaintEvent*) override {
@@ -160,6 +166,7 @@ private:
     QColor m_color{0x00, 0x95, 0xb7};
     qreal  m_angle = 0;
     int    m_timer = 0;
+    QElapsedTimer m_clock;   // 复核低2:真实时间驱动
 };
 
 // 片2(设计 .state-ic):92px 圆徽标——surface 底 hairline 边 + 40px
@@ -534,15 +541,29 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     m_kind = Kind::Loading;
     m_loadName->setText(fileName);
     // 片1 统计行:只展示底层可得的真实信息——文件大小;尺寸/进度须解码后
-    // 才可知,不伪造(设计的百分比与像素尺寸留待真实进度信号落地)。
-    QString stat = QStringLiteral("正在解码…");
+    // 才可知,不伪造。复核中1:元数据查询下线程池——UNC/断连网络盘的
+    // QFileInfo 可能阻塞数秒,不得卡在 150ms 延迟回调所在的 GUI 线程;
+    // 世代守卫丢弃换文件后的旧回投。0 字节是已知事实照常显示(复核低1)。
+    if (m_loadStat) m_loadStat->setText(QStringLiteral("正在解码…"));
+    const quint64 gen = ++m_statGen;
     if (!fullPath.isEmpty()) {
-        const QFileInfo fi(fullPath);
-        if (fi.exists() && fi.size() > 0)
-            stat = QStringLiteral("正在解码 · %1")
-                       .arg(QLocale().formattedDataSize(fi.size()));
+        QPointer<StateView> guard(this);
+        QThreadPool::globalInstance()->start([guard, fullPath, gen] {
+            const QFileInfo fi(fullPath);
+            const qint64 bytes = fi.exists() ? fi.size() : -1;
+            QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [guard, gen, bytes] {
+                    if (!guard || gen != guard->m_statGen || bytes < 0
+                        || !guard->m_loadStat)
+                        return;
+                    guard->m_loadStat->setText(
+                        QStringLiteral("正在解码 · %1")
+                            .arg(QLocale().formattedDataSize(bytes)));
+                },
+                Qt::QueuedConnection);
+        });
     }
-    if (m_loadStat) m_loadStat->setText(stat);
     m_stack->setCurrentWidget(m_loading);
     show(); raise();
 }

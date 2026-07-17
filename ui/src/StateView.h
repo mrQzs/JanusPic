@@ -87,6 +87,7 @@ private:
     QWidget*     m_loading     = nullptr;
     QLabel*      m_loadName    = nullptr;   // loading 文件名
     QLabel*      m_loadStat    = nullptr;   // 片1:统计行(正在解码 · 大小)
+    quint64      m_statGen     = 0;         // 复核中1:异步大小回投世代守卫
     LoadPreview* m_loadPreview = nullptr;   // 片1:渐变预览块
     LoadSpinner* m_spinner     = nullptr;   // 片1:conic 环
 
