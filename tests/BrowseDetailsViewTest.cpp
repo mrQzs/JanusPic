@@ -124,6 +124,9 @@ private slots:
         view.setThumbnailLoader(new janus::ui::ThumbnailLoader(
             m_ctx->imageSources()));
         view.setModel(&model);
+        // 复核修正:缩略请求只按可视区发(隐藏态不解码),须可见才回填。
+        view.resize(640, 480);
+        view.show();
         model.setDirectory(tmp.path());
         QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
         auto* tree = view.findChild<QTreeView*>();
@@ -160,6 +163,59 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             !m->data(picThumb, Qt::DecorationRole).value<QIcon>().isNull(),
             5000);
+        // 复核修正:条目行高须容下缩略档(uniformRowHeights 曾以分组头
+        // 定高全体致裁切);列宽须容缩进+图宽。
+        QVERIFY(!tree->uniformRowHeights());
+        QVERIFY(tree->visualRect(picThumb).height()
+                >= tree->iconSize().height());
+        QVERIFY(tree->columnWidth(0)
+                >= tree->indentation() + tree->iconSize().width());
+    }
+
+    // 复核修正(片3+4 低级项):迟到结果集成边界——旧目录 ready 迟到于
+    // 重建时不得填入新模型;回填走路径索引而非线性扫。用无 registry 的
+    // loader 杜绝真实解码,经元对象系统手动激活 ready 构造时序。
+    void lateReadyBackfillsByIndexAndDropsUnknown() {
+        QTemporaryDir tmpA; QVERIFY(tmpA.isValid());
+        QTemporaryDir tmpB; QVERIFY(tmpB.isValid());
+        writePng(QDir(tmpA.path()).filePath("old.png"), 10, 10);
+        writePng(QDir(tmpB.path()).filePath("new.png"), 10, 10);
+        const QString oldPath = QDir(tmpA.path()).absoluteFilePath("old.png");
+        const QString newPath = QDir(tmpB.path()).absoluteFilePath("new.png");
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view;
+        auto* loader = new janus::ui::ThumbnailLoader(nullptr);  // 只作信号源
+        view.setThumbnailLoader(loader);
+        view.setModel(&model);
+        model.setDirectory(tmpA.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        model.setDirectory(tmpB.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* m = tree->model();
+        QTRY_COMPARE(m->rowCount(), 1);
+        const QModelIndex group = m->index(0, 0);
+        QTRY_COMPARE(m->data(m->index(0, 1, group), Qt::UserRole).toString(),
+                     newPath);
+        const QModelIndex thumb = m->index(0, 0, group);
+        QVERIFY(m->data(thumb, Qt::DecorationRole).value<QIcon>().isNull());
+
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        // 旧目录路径迟到回投:索引无此路径 → 丢弃,不得误填新模型任何行。
+        QVERIFY(QMetaObject::invokeMethod(loader, "ready",
+                                          Q_ARG(QString, oldPath),
+                                          Q_ARG(QImage, img)));
+        QVERIFY(m->data(thumb, Qt::DecorationRole).value<QIcon>().isNull());
+        // 新目录路径回投:路径索引命中 → 回填该行。
+        QVERIFY(QMetaObject::invokeMethod(loader, "ready",
+                                          Q_ARG(QString, newPath),
+                                          Q_ARG(QImage, img)));
+        QVERIFY(!m->data(thumb, Qt::DecorationRole).value<QIcon>().isNull());
     }
 
     void enterActivatesEntry() {

@@ -9,10 +9,13 @@
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QLocale>
+#include <QScrollBar>
 #include <QStandardItem>
 #include <QStandardItemModel>
+#include <QTimer>
 #include <QTreeView>
 #include <QVBoxLayout>
+#include <QtMath>
 
 namespace janus::ui {
 
@@ -73,13 +76,22 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
                                     : QStringLiteral("—");
 
             // 片4 缩略列:文件夹立即给青色 folder 图(palette Highlight
-    // =主题强调,与网格剪影同径);图片行留空由 loader ready 异步填。
+            // =主题强调,与网格剪影同径);图片行留空由可视区请求异步填。
             auto* thumbItem = new QStandardItem();
+            // 复核中:行高不能靠 uniformRowHeights 猜(首行=分组头无图,
+            // 统一高度会裁切缩略)——每条目行显式给缩略档位 sizeHint。
+            thumbItem->setSizeHint(QSize(tree->iconSize().width(),
+                                         tree->iconSize().height() + 8));
+            // 图标缓存键:路径+mtime(文件改动自然失效),挂缩略项自身。
+            thumbItem->setData(e.path + QLatin1Char('\n')
+                                   + e.mtime.toString(Qt::ISODateWithMs),
+                               Qt::UserRole);
             if (e.isFolder) {
-                const int fpx = tree->fontMetrics().height() + 4;
+                // 复核中:folder 源图与图片缩略同高,行内尺寸不再不一致。
                 thumbItem->setIcon(QIcon(IconRepository::pixmap(
                     QStringLiteral("folder"),
-                    tree->palette().color(QPalette::Highlight), fpx)));
+                    tree->palette().color(QPalette::Highlight),
+                    tree->iconSize().height())));
             }
 
             QList<QStandardItem*> cells(Col::ColCount);
@@ -113,7 +125,9 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
 
     m_tree = new QTreeView(this);
     m_tree->setRootIsDecorated(true);
-    m_tree->setUniformRowHeights(true);
+    // 复核中:uniformRowHeights 以首行(分组头,无图)定高全体 → 缩略行
+    // 被裁切;详情行数有限,非 uniform 代价可接受。行高由缩略项 sizeHint 撑。
+    m_tree->setUniformRowHeights(false);
     m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tree->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -123,11 +137,29 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
     m_tree->setIconSize(QSize(qRound(fh * 2.75), fh * 2));
     layout->addWidget(m_tree);
 
+    // 复核高:可视区按需请求——0ms 单发合并 reset/滚动突发。
+    m_thumbTimer = new QTimer(this);
+    m_thumbTimer->setSingleShot(true);
+    m_thumbTimer->setInterval(0);
+    connect(m_thumbTimer, &QTimer::timeout, this,
+            &BrowseDetailsView::requestVisibleThumbnails);
+    connect(m_tree->verticalScrollBar(), &QScrollBar::valueChanged, this,
+            [this] { scheduleThumbRequests(); });
+
     // 由当前行变化驱动焦点:同时覆盖鼠标选择与键盘方向键(clicked 仅覆盖鼠标)。
     connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
             [this](const QModelIndex& current, const QModelIndex&) {
                 const QString path = pathFromIndex(current);
-                if (path.isEmpty() || path == m_lastFocusPath) return;
+                if (path.isEmpty()) {
+                    // 复核高:焦点落分组行/失效行时清空并广播——否则宿主
+                    // 仍持旧文件,删除/「在看图中打开」会误操作上一文件。
+                    if (!m_lastFocusPath.isEmpty()) {
+                        m_lastFocusPath.clear();
+                        emit focusEntryChanged(QString());
+                    }
+                    return;
+                }
+                if (path == m_lastFocusPath) return;
                 m_lastFocusPath = path;
                 emit focusEntryChanged(path);
             });
@@ -138,7 +170,8 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
 }
 
 // 片4:独立缩略 loader 注入(ThumbnailLoader 需 registry,视图拿不到,
-// 由宿主/测试供给);ready 广播按路径回填缩略列。
+// 由宿主/测试供给);ready 按路径索引 O(1) 回填缩略列(复核高:原线性
+// 扫全模型为 O(N²));旧目录迟到结果因索引无此路径而天然丢弃。
 void BrowseDetailsView::setThumbnailLoader(ThumbnailLoader* loader) {
     if (m_loader == loader) return;
     if (m_loader) m_loader->disconnect(this);
@@ -147,23 +180,30 @@ void BrowseDetailsView::setThumbnailLoader(ThumbnailLoader* loader) {
     m_loader->setParent(this);
     connect(m_loader, &ThumbnailLoader::ready, this,
             [this](const QString& path, const QImage& img) {
-                auto* sm = qobject_cast<QStandardItemModel*>(m_tree->model());
-                if (!sm || img.isNull()) return;
-                for (int g = 0; g < sm->rowCount(); ++g) {
-                    QStandardItem* group = sm->item(g, 0);
-                    if (!group) continue;
-                    for (int r = 0; r < group->rowCount(); ++r) {
-                        QStandardItem* nameItem = group->child(r, Col::Name);
-                        if (!nameItem
-                            || nameItem->data(Qt::UserRole).toString() != path)
-                            continue;
-                        if (QStandardItem* th = group->child(r, Col::Thumb))
-                            th->setIcon(QIcon(QPixmap::fromImage(img)));
-                        return;
-                    }
+                if (img.isNull()) return;
+                QStandardItem* th = m_thumbByPath.value(path, nullptr);
+                if (!th) return;   // 旧目录迟到回投:当前索引无此路径,丢弃
+                const QIcon icon(QPixmap::fromImage(img));
+                th->setIcon(icon);
+                // 复核高:同目录排序/搜索重建可直取,不再重解码。
+                const QString key = th->data(Qt::UserRole).toString();
+                if (!key.isEmpty() && !m_iconCache.contains(key)) {
+                    m_iconCache.insert(key, icon);
+                    m_iconCacheOrder.append(key);
+                    while (m_iconCacheOrder.size() > 512)
+                        m_iconCache.remove(m_iconCacheOrder.takeFirst());
                 }
             });
-    if (m_model) rebuild();   // 注入晚于建模:补发既有行的缩略请求
+    // 复核中:瞬时失败(文件锁/抖动)单次重试;二次失败保持空白。
+    connect(m_loader, &ThumbnailLoader::failed, this,
+            [this](const QString& path) {
+                if (!m_requested.contains(path) || m_retried.contains(path)
+                    || !m_thumbByPath.contains(path))
+                    return;
+                m_retried.insert(path);
+                m_loader->request(path, thumbRequestPx());
+            });
+    if (m_model) rebuild();   // 注入晚于建模:补建索引并按可视区发请求
 }
 
 void BrowseDetailsView::setModel(BrowseModel* model) {
@@ -210,15 +250,33 @@ void BrowseDetailsView::setStarredPaths(const QSet<QString>& paths) {
 
 void BrowseDetailsView::rebuild() {
     if (m_loader) m_loader->clearPending();   // 换目录:旧请求代际作废
+    m_requested.clear();
+    m_retried.clear();
+    m_thumbByPath.clear();
     rebuildInto(m_tree, m_model, m_starred);
-    // 片4:图片行发缩略请求(160px 档,解码级降采样;loader 在飞去重)。
-    if (m_loader && m_model) {
-        for (int g = 0; g < m_model->groupCount(); ++g)
-            for (int r = 0; r < m_model->itemCount(g); ++r) {
-                const BrowseModel::Entry& e = m_model->entryAt(g, r);
-                if (!e.isFolder) m_loader->request(e.path, 160);
+    // 复核高:重建路径→缩略项索引(回填 O(1)),图标缓存命中直填——
+    // 排序/分组/搜索每次 reset 不再全目录重解码。
+    if (auto* sm = qobject_cast<QStandardItemModel*>(m_tree->model())) {
+        for (int g = 0; g < sm->rowCount(); ++g) {
+            QStandardItem* group = sm->item(g, 0);
+            if (!group) continue;
+            for (int r = 0; r < group->rowCount(); ++r) {
+                QStandardItem* nameItem = group->child(r, Col::Name);
+                QStandardItem* th = group->child(r, Col::Thumb);
+                if (!nameItem || !th) continue;
+                const QString path = nameItem->data(Qt::UserRole).toString();
+                if (path.isEmpty()) continue;
+                m_thumbByPath.insert(path, th);
+                if (th->icon().isNull()) {
+                    const auto it = m_iconCache.constFind(
+                        th->data(Qt::UserRole).toString());
+                    if (it != m_iconCache.constEnd()) th->setIcon(it.value());
+                }
             }
+        }
     }
+    // 复核高:缩略请求只按可视区发(隐藏态/不可见行不解码,不再全目录预载)。
+    scheduleThumbRequests();
     // 列宽策略:名称拉伸,缩略窄固定,其余按内容。
     if (auto* hdr = m_tree->header()) {
         hdr->setSectionResizeMode(Col::Name, QHeaderView::Stretch);
@@ -226,8 +284,56 @@ void BrowseDetailsView::rebuild() {
         hdr->setSectionResizeMode(Col::Mtime, QHeaderView::ResizeToContents);
         hdr->setSectionResizeMode(Col::Size, QHeaderView::ResizeToContents);
         hdr->setSectionResizeMode(Col::Dim, QHeaderView::ResizeToContents);
-        m_tree->setColumnWidth(Col::Thumb, qRound(fontMetrics().height() * 3.2));
+        // 复核中:缩略列宽=树缩进+图宽+余量(原 fh*3.2 扣缩进后不够容图)。
+        m_tree->setColumnWidth(Col::Thumb,
+                               m_tree->indentation()
+                                   + m_tree->iconSize().width() + 16);
     }
+}
+
+void BrowseDetailsView::scheduleThumbRequests() {
+    if (m_loader && m_thumbTimer) m_thumbTimer->start();
+}
+
+// 复核高:只为可视区+向下一屏预取的图片行发解码请求。隐藏态(如详情
+// 视图在堆叠页后)完全不解码,showEvent 时补发;滚动/重建由调度器合并。
+void BrowseDetailsView::requestVisibleThumbnails() {
+    if (!m_loader || !isVisible()) return;
+    const int vh = m_tree->viewport()->height();
+    if (vh <= 0) return;
+    const int limitY = vh * 2;   // 预取一屏:滚动到位即有图
+    const int px = thumbRequestPx();
+    QModelIndex idx = m_tree->indexAt(QPoint(0, 0));
+    while (idx.isValid()) {
+        if (m_tree->visualRect(idx).top() > limitY) break;
+        const QString path = pathFromIndex(idx);
+        if (!path.isEmpty() && !m_requested.contains(path)) {
+            QStandardItem* th = m_thumbByPath.value(path, nullptr);
+            if (th && th->icon().isNull()) {   // 文件夹/缓存命中行已持图
+                m_requested.insert(path);
+                m_loader->request(path, px);
+            }
+        }
+        idx = m_tree->indexBelow(idx);
+    }
+}
+
+int BrowseDetailsView::thumbRequestPx() const {
+    // 复核高:原固定 160 与 iconSize/DPR 脱钩(普通 DPI 5× 过采样,超高
+    // DPR 反而不足)——按显示档位×DPR×2 过采样,上限 256 禁全尺寸解码。
+    const QSize is = m_tree->iconSize();
+    const int edge = qCeil(qMax(is.width(), is.height()) * devicePixelRatioF());
+    return qBound(48, edge * 2, 256);
+}
+
+void BrowseDetailsView::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    scheduleThumbRequests();   // 隐藏期建好的行在此补发可视区请求
+}
+
+void BrowseDetailsView::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    scheduleThumbRequests();   // 视口变大露出更多行
 }
 
 }  // namespace janus::ui

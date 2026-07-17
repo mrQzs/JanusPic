@@ -267,6 +267,55 @@ private slots:
         QVERIFY2(!edgeHasTint(), "移出后 hover 描边未清");
     }
 
+    // 复核修正(片3+4 低级项):选中态优先——同格 hover 不得改写选中
+    // 描边。先选中后 hover 同格,渲染须与纯选中逐像素一致。
+    void hoverSkippedOnSelectedCell() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath(QStringLiteral("a.png")), 8, 8);
+        writePng(d.filePath(QStringLiteral("b.png")), 8, 8);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        // 不挂 loader:占位纯灰确定性渲染(异步缩略回填会打破逐像素比较)。
+        ThumbnailGridView view;
+        view.setModel(&model);
+        view.resize(800, 600);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        // 归一 hover(重建可能按真实指针命中过):先移到留白清空。
+        const QPoint inGap(10, 300);
+        QMouseEvent mvGap(QEvent::MouseMove, QPointF(inGap), QPointF(inGap),
+                          view.viewport()->mapToGlobal(inGap), Qt::NoButton,
+                          Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mvGap);
+        QVERIFY(view.hoverPathForTest().isEmpty());
+
+        const QString target = model.entryAt(0, 0).path;
+        view.selectByPath(target);
+        const auto shotNow = [&view] {
+            QImage s(view.viewport()->size(), QImage::Format_ARGB32);
+            s.fill(Qt::white);
+            view.viewport()->render(&s);
+            return s;
+        };
+        const QImage selectedOnly = shotNow();
+
+        // hover 落在同一格(格 0 中心):
+        const QPoint inCell0(22 + 84, 36 + 84);
+        QMouseEvent mv(QEvent::MouseMove, QPointF(inCell0), QPointF(inCell0),
+                       view.viewport()->mapToGlobal(inCell0), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mv);
+        QCOMPARE(view.hoverPathForTest(), target);   // hover 态确已命中
+        // 选中优先:hover 被跳过,渲染与纯选中完全一致。
+        QCOMPARE(shotNow(), selectedOnly);
+    }
+
     // B1 star 收藏角标:注入收藏集后,收藏单元右上渲出琥珀星,未收藏格无;
     // 清空集合星移除。
     void starBadgeRendersForStarredPaths() {
