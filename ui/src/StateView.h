@@ -16,6 +16,7 @@ class LogoBadge;     // 定义在 StateView.cpp（自绘 Janus 双色徽标，�
 class LoadPreview;   // 片1:加载卡渐变预览块(StateView.cpp 内部)
 class LoadSpinner;   // 片1:52px conic 环形加载环(StateView.cpp 内部)
 class StateBadge;    // 片2:92px 圆形 state-ic 徽标(StateView.cpp 内部)
+class ThumbnailLoader;   // 片3:最近 chips 缩略块异步解码
 
 // 看图态「无图像」状态视图：欢迎/加载/错误/空文件夹四页（设计稿 P24）。内部非导出类，仅 MainWindow 使用。
 class StateView : public QWidget {
@@ -71,6 +72,9 @@ private:
     QWidget*     m_welcome   = nullptr;
     QHBoxLayout* m_recentRow = nullptr;
     QStringList  m_recentPaths;
+    ThumbnailLoader* m_recentThumbs = nullptr;   // 片3:chips 缩略解码
+    QLabel*      m_recentClock = nullptr;        // 片3:标题行 clock 图标
+    QColor       m_chipOutline{0xdc, 0xde, 0xe0};   // 片3:缩略块描边(主题随动)
 
     QWidget*     m_loading     = nullptr;
     QLabel*      m_loadName    = nullptr;   // loading 文件名

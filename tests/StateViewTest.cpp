@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QtTest/QtTest>
 
@@ -79,6 +80,42 @@ private slots:
         const auto chips = v.findChildren<QPushButton*>(QStringLiteral("stateRecentChip"));
         QVERIFY(!chips.isEmpty());
         QCOMPARE(chips.first()->text(), QStringLiteral("img0.png"));   // 文本=文件名
+    }
+
+    // S-STATES 片3(设计 .rchip):最近 chips=药丸+26×18 缩略块(独立
+    // ThumbnailLoader 异步回填,缺失文件静默无图)+hover accent 态;
+    // 「最近打开」标题行带 clock 图标。
+    void recentChipsCarryThumbAndPillStyle() {
+        m_ctx->registerBuiltinImageSources();
+        StateView v(m_ctx);
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString p1 = tmp.path() + QStringLiteral("/a.png");
+        QImage img(20, 14, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QVERIFY(img.save(p1));
+        v.setRecentFiles({p1, QStringLiteral("C:/missing/xx.png")});
+        v.showWelcome();
+        v.resize(700, 560);
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+
+        auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+        QVERIFY(chip);
+        QCOMPARE(chip->iconSize(), QSize(26, 18));   // 设计 .th 26×18
+        // 异步缩略回填:存在的文件 chip 持图;缺失文件保持无图不崩。
+        QTRY_VERIFY_WITH_TIMEOUT(!chip->icon().isNull(), 5000);
+        // QSS:chip 药丸段+hover accent 态在位。
+        const QString ss = v.styleSheet();
+        QVERIFY(ss.contains(QStringLiteral("#stateRecentChip{")));
+        QVERIFY(ss.contains(QStringLiteral("#stateRecentChip:hover{")));
+        // 标题行 clock 图标(IconRepository)。
+        QVERIFY(v.findChild<QLabel*>(QStringLiteral("stateRecentClock")));
+        // 重注列表(模拟最近变化):chips 重建后仍能回填不悬空。
+        v.setRecentFiles({p1});
+        auto* chip2 = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+        QVERIFY(chip2);
+        QTRY_VERIFY_WITH_TIMEOUT(!chip2->icon().isNull(), 5000);
     }
 
     // Codex P2 回归：最近清空后欢迎屏 chips 必须同步清掉。

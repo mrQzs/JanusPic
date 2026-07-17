@@ -4,14 +4,17 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
+#include "ThumbnailLoader.h"
 
 #include <QEvent>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLocale>
 #include <QPainter>
+#include <QPainterPath>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
@@ -40,6 +43,33 @@ QWidget* wrapScroll(QWidget* content) {
         "#stateScroll,#stateScroll>QWidget{background:transparent;}"));
     sa->setWidget(content);
     return sa;
+}
+
+// 片3(设计 .rchip .th):26×18 圆角(3px)缩略块——cover 裁中填满 +
+// hairline 内描边;按 DPR 出物理像素图防糊。
+QPixmap chipThumb(const QImage& img, qreal dpr, const QColor& outline) {
+    const QSize phys(qRound(26 * dpr), qRound(18 * dpr));
+    QPixmap pm(phys);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(0, 0, 26, 18), 3, 3);
+    p.setClipPath(clip);
+    const QImage cover = img.scaled(phys, Qt::KeepAspectRatioByExpanding,
+                                    Qt::SmoothTransformation);
+    QImage cropped = cover.copy((cover.width() - phys.width()) / 2,
+                                (cover.height() - phys.height()) / 2,
+                                phys.width(), phys.height());
+    cropped.setDevicePixelRatio(dpr);
+    p.drawImage(QPointF(0, 0), cropped);
+    p.setClipping(false);
+    p.setPen(QPen(outline, 1));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(QRectF(0.5, 0.5, 25, 17), 3, 3);
+    p.end();
+    return pm;
 }
 }  // namespace
 
@@ -180,6 +210,24 @@ private:
 StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
     : QWidget(parent), m_ctx(ctx) {
     setObjectName(QStringLiteral("stateView"));
+    // 片3:最近 chips 独立缩略解码器(≤6 张小图,失败静默保持文字药丸)。
+    if (m_ctx && m_ctx->imageSources()) {
+        m_recentThumbs = new ThumbnailLoader(m_ctx->imageSources(), this);
+        connect(m_recentThumbs, &ThumbnailLoader::ready, this,
+                [this](const QString& path, const QImage& img) {
+                    if (!m_recentRow || img.isNull()) return;
+                    for (int i = 0; i < m_recentRow->count(); ++i) {
+                        auto* chip = qobject_cast<QPushButton*>(
+                            m_recentRow->itemAt(i)->widget());
+                        if (!chip
+                            || chip->property("statePath").toString() != path)
+                            continue;
+                        chip->setIcon(QIcon(chipThumb(
+                            img, devicePixelRatioF(), m_chipOutline)));
+                        return;
+                    }
+                });
+    }
     m_stack = new QStackedWidget(this);
     // 每页包进滚动壳,矮窗下滚动而非裁切(见 wrapScroll)。m_* 指向滚动壳:
     // setCurrentWidget 照常;内部子部件指针(m_errBox 等)在 build*Page 内已捕获,
@@ -252,10 +300,19 @@ QWidget* StateView::buildWelcomePage() {
     auto* rcol = new QVBoxLayout(recentWrap);
     rcol->setContentsMargins(0, 14, 0, 0);
     rcol->setSpacing(8);
-    auto* rl = new QLabel(QStringLiteral("最近打开"), recentWrap);
-    rl->setObjectName(QStringLiteral("stateSubtitle"));
-    rl->setAlignment(Qt::AlignCenter);
-    rcol->addWidget(rl);
+    // 片3(设计 .rl):标题行=15px clock 图标 + 11px faint 文字。
+    auto* rlRow = new QWidget(recentWrap);
+    auto* rlLay = new QHBoxLayout(rlRow);
+    rlLay->setContentsMargins(0, 0, 0, 0);
+    rlLay->setSpacing(6);
+    rlLay->setAlignment(Qt::AlignCenter);
+    m_recentClock = new QLabel(rlRow);
+    m_recentClock->setObjectName(QStringLiteral("stateRecentClock"));
+    auto* rl = new QLabel(QStringLiteral("最近打开"), rlRow);
+    rl->setObjectName(QStringLiteral("stateRecentTitle"));
+    rlLay->addWidget(m_recentClock);
+    rlLay->addWidget(rl);
+    rcol->addWidget(rlRow);
     auto* rowHost = new QWidget(recentWrap);
     m_recentRow = new QHBoxLayout(rowHost);
     m_recentRow->setContentsMargins(0, 0, 0, 0);
@@ -433,6 +490,7 @@ void StateView::rebuildRecentChips() {
         if (QWidget* w = it->widget()) w->deleteLater();
         delete it;
     }
+    if (m_recentThumbs) m_recentThumbs->clearPending();   // 重建=旧请求作废
     const int cap = 6;
     int n = 0;
     for (const QString& path : m_recentPaths) {
@@ -441,8 +499,12 @@ void StateView::rebuildRecentChips() {
         chip->setObjectName(QStringLiteral("stateRecentChip"));
         chip->setToolTip(path);
         chip->setCursor(Qt::PointingHandCursor);
+        // 片3:26×18 缩略块位(loader ready 按 statePath 回填)。
+        chip->setProperty("statePath", path);
+        chip->setIconSize(QSize(26, 18));
         connect(chip, &QPushButton::clicked, this, [this, path] { emit recentActivated(path); });
         m_recentRow->addWidget(chip);
+        if (m_recentThumbs) m_recentThumbs->request(path, 64);
         ++n;
     }
     if (QWidget* wrap = m_welcome->findChild<QWidget*>(QStringLiteral("stateRecentWrap")))
@@ -502,7 +564,9 @@ void StateView::applyTheme() {
            sunken(0xf1, 0xf2, 0xf4), surface(Qt::white),
            cyan(0x1c, 0xa2, 0xc3), magenta(0xc0, 0x3a, 0x86),
            text(0x2b, 0x2f, 0x36), muted(0x5f, 0x64, 0x69),
-           hoverc(0xee, 0xf0, 0xf2), active(0xe4, 0xe8, 0xeb);
+           hoverc(0xee, 0xf0, 0xf2), active(0xe4, 0xe8, 0xeb),
+           hairSoft(0xdc, 0xde, 0xe0), raised(Qt::white),
+           accSoft(0xcf, 0xee, 0xf8), accLine(0x7f, 0xc3, 0xd9);
     if (ts) {
         faint   = ts->color(ThemeToken::TextFaint);
         hair    = ts->color(ThemeToken::HairlineStrong);
@@ -515,6 +579,10 @@ void StateView::applyTheme() {
         muted   = ts->color(ThemeToken::TextMuted);
         hoverc  = ts->color(ThemeToken::SurfaceHover);
         active  = ts->color(ThemeToken::SurfaceActive);
+        hairSoft = ts->color(ThemeToken::Hairline);
+        raised   = ts->color(ThemeToken::SurfaceRaised);
+        accSoft  = ts->color(ThemeToken::AccentCyanSoft);
+        accLine  = ts->color(ThemeToken::AccentCyanLine);
     }
     if (m_logo) m_logo->setColors(cyan, magenta, surface);
     if (m_spinner) m_spinner->setColor(cyan);          // 片1:conic 环 accent
@@ -531,6 +599,11 @@ void StateView::applyTheme() {
         m_emptyBadge->configure(QStringLiteral("folder"), faint, hair, surface);
         m_emptyBadge->setCornerBadge(QStringLiteral("search"), faint, hair);
     }
+    // 片3:标题行 clock 图标随主题重染;缩略块描边色供 ready 回填用。
+    if (m_recentClock)
+        m_recentClock->setPixmap(IconRepository::pixmap(
+            QStringLiteral("clock"), faint, 15, devicePixelRatioF()));
+    m_chipOutline = hairSoft;
     m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
     update();
     setStyleSheet(QStringLiteral(
@@ -554,9 +627,17 @@ void StateView::applyTheme() {
         "#stateBusy::chunk{background:%7;border-radius:2px;}"
         "#stateCancelBtn{background:transparent;border:0;color:%6;"
         "padding:8px 18px;border-radius:6px;font-size:14px;font-weight:500;}"
-        "#stateCancelBtn:hover{background:%9;color:%5;}")
+        "#stateCancelBtn:hover{background:%9;color:%5;}"
+        // 片3 recent chips:药丸(radius 16=半高)+缩略块左置;hover 整
+        // 条染青(accent-soft 暗色为半透明 → HexArgb)。标题行 11px faint。
+        "#stateRecentTitle{color:%1;font-size:11px;}"
+        "#stateRecentChip{border:1px solid %10;background:%11;color:%5;"
+        "border-radius:16px;padding:6px 12px 6px 8px;font-size:12px;}"
+        "#stateRecentChip:hover{border:1px solid %12;background:%13;color:%7;}")
         .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name(),
-             muted.name(), cyan.name(), active.name(), hoverc.name()));
+             muted.name(), cyan.name(), active.name(), hoverc.name())
+        .arg(hairSoft.name(), raised.name(),
+             accLine.name(QColor::HexArgb), accSoft.name(QColor::HexArgb)));
 }
 
 void StateView::paintEvent(QPaintEvent*) {

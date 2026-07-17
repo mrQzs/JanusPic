@@ -2130,6 +2130,8 @@ add_executable(tStateView
     ${CMAKE_SOURCE_DIR}/ui/src/StateView.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
 )
 target_compile_definitions(tStateView PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tStateView PRIVATE
