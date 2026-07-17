@@ -182,6 +182,29 @@ private slots:
         QVERIFY(dz->property("dragOver").toBool());
         v.setDropHover(false);
         QVERIFY(!dz->property("dragOver").toBool());
+        // 终审中2:窄视口下 dropzone 宽随视口钳制(横滚关闭,固定 460
+        // 曾被裁切、按钮不可达)。showWelcome 已 show,resize 派发有效。
+        v.showWelcome();
+        v.resize(420, 560);
+        QCoreApplication::processEvents();
+        QVERIFY(dz->width() <= 420 - 40);
+        v.resize(900, 560);
+        QCoreApplication::processEvents();
+        QCOMPARE(dz->width(), 460);   // 宽窗回到设计宽
+    }
+
+    // 终审中2:长文件名 chip elide+上限宽,不再撑宽页面。
+    void longRecentNameElidedAndBounded() {
+        StateView v(m_ctx);
+        v.setRecentFiles({QStringLiteral("C:/x/%1.png")
+                              .arg(QString(120, QLatin1Char('图')))});
+        v.showWelcome();
+        auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+        QVERIFY(chip);
+        QVERIFY(chip->maximumWidth() <= 260);
+        QVERIFY(chip->minimumWidth() <= 240);
+        QVERIFY(chip->text().contains(QStringLiteral("…")));   // ElideMiddle
+        QVERIFY(chip->toolTip().contains(QStringLiteral(".png")));  // 全路径保留
     }
 
     // Codex P2 回归：最近清空后欢迎屏 chips 必须同步清掉。
@@ -224,6 +247,9 @@ private slots:
 
     // P24 空文件夹整页态:路径展示 + 格式 chips + 双动作信号。
     void emptyFolderPageShowsPathAndEmits() {
+        // chips 按注册表实际支持展示(终审低1:空交集不再回退假清单),
+        // 须先注册内建源。
+        m_ctx->registerBuiltinImageSources();
         StateView v(m_ctx);
         v.showEmptyFolder(QStringLiteral("D:/Photos/空目录"));
         QCOMPARE(v.currentKindForTest(), StateView::Kind::EmptyFolder);
@@ -301,6 +327,12 @@ private slots:
         v.showLoading(QStringLiteral("other.png"));
         QVERIFY(!stat->text().contains(QLocale().formattedDataSize(2048)));
         QTest::qWait(200);
+        QVERIFY(!stat->text().contains(QLocale().formattedDataSize(2048)));
+        // 终审低4:真「在途迟到」时序——发起后不等回投立刻换文件,泵足
+        // 时间让旧任务完成回投,世代守卫须丢弃。
+        v.showLoading(QStringLiteral("huge.tiff"), f.fileName());
+        v.showLoading(QStringLiteral("swap.png"));
+        QTest::qWait(300);
         QVERIFY(!stat->text().contains(QLocale().formattedDataSize(2048)));
         // 隐藏后 spinner 停驱动(不后台空转)。
         v.clear();
@@ -385,7 +417,9 @@ private slots:
         QVERIFY(t.contains(QStringLiteral("JPG")));    // Qt 内建源
         QVERIFY(t.contains(QStringLiteral("TIFF")));   // 专用源
         QVERIFY(t.contains(QStringLiteral("RAW")));    // RAW 族归组一枚
-        QVERIFY(!t.isEmpty() && t.size() <= 10);
+        QVERIFY(t.contains(QStringLiteral("SVG")));    // 终审低1:补组不漏报
+        QVERIFY(t.contains(QStringLiteral("DDS")));    // WIC 源
+        QVERIFY(!t.isEmpty() && t.size() <= 13);
         QCOMPARE(t.count(QStringLiteral("RAW")), 1);
         const QString ss = v.styleSheet();
         const int i = ss.indexOf(QStringLiteral("#stateFormatChip{"));
@@ -411,11 +445,13 @@ private slots:
         m_ctx->registerBuiltinImageSources();
         m_ctx->services()->unregisterService<janus::plugin::IThemeService>();
         m_ctx->services()->registerService<janus::plugin::IThemeService>(&real);
+        // 终审低3:保存并恢复进入用例前的全局 QSS(而非一律清空)。
+        const QString prevQss = qApp->styleSheet();
         qApp->setStyleSheet(janus::core::generateStyleSheet(
             janus::plugin::ThemeMode::Light,
             janus::plugin::ThemeAccent::Viewer, 100));
-        const auto restore = qScopeGuard([this] {
-            qApp->setStyleSheet(QString());
+        const auto restore = qScopeGuard([this, prevQss] {
+            qApp->setStyleSheet(prevQss);
             m_ctx->services()->unregisterService<janus::plugin::IThemeService>();
             m_ctx->services()->registerService<janus::plugin::IThemeService>(
                 m_theme);
@@ -440,9 +476,17 @@ private slots:
         v.showWelcome();
         v.show();
         QVERIFY(QTest::qWaitForWindowExposed(&v));
-        auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
-        QVERIFY(chip);
-        QTRY_VERIFY_WITH_TIMEOUT(!chip->icon().isNull(), 8000);  // 缩略齐备
+        // 终审低4:等**全部** chips 缩略齐备再抓(只等第一枚会抓到
+        // 其余占位)。
+        const auto allChipsHaveThumbs = [&v] {
+            const auto chips = v.findChildren<QPushButton*>(
+                QStringLiteral("stateRecentChip"));
+            if (chips.isEmpty()) return false;
+            for (QPushButton* c : chips)
+                if (c->icon().isNull()) return false;
+            return true;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(allChipsHaveThumbs(), 8000);
         QVERIFY(v.grab().save(dir + QStringLiteral("/s_states_welcome.png")));
 
         v.showLoading(QStringLiteral("fjord_pano_huge.tiff"), recents.first());

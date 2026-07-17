@@ -7,6 +7,7 @@
 class QFrame;
 class QHBoxLayout;
 class QLabel;
+class QResizeEvent;
 class QStackedWidget;
 
 namespace janus::core { class ICoreContext; }
@@ -56,8 +57,10 @@ signals:
     void skipRequested();       // 错误态:跳到下一张
 
 protected:
+    bool event(QEvent* e) override;             // DevicePixelRatioChange 重出栅格
     void changeEvent(QEvent* e) override;
     void paintEvent(QPaintEvent* e) override;   // 不透明主题底，遮住 ImageView 深色画布
+    void resizeEvent(QResizeEvent* e) override; // dropzone 宽随视口钳制
 
 private:
     QWidget* buildWelcomePage();
@@ -66,6 +69,7 @@ private:
     QWidget* buildEmptyFolderPage();
     void     applyTheme();
     void     rebuildRecentChips();
+    void     relayoutErrorBox();   // 错误盒显式量宽定高(字体变化后重算)
 
     janus::core::ICoreContext* m_ctx = nullptr;
     Kind            m_kind  = Kind::None;
@@ -88,6 +92,7 @@ private:
     QLabel*      m_loadName    = nullptr;   // loading 文件名
     QLabel*      m_loadStat    = nullptr;   // 片1:统计行(正在解码 · 大小)
     quint64      m_statGen     = 0;         // 复核中1:异步大小回投世代守卫
+    quint64      m_recentGen   = 0;         // 终审高:预检回投世代守卫
     LoadPreview* m_loadPreview = nullptr;   // 片1:渐变预览块
     LoadSpinner* m_spinner     = nullptr;   // 片1:conic 环
 

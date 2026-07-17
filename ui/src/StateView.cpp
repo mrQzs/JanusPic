@@ -1,5 +1,6 @@
 #include "StateView.h"
 
+#include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
 #include "janus/plugin/IThemeService.h"
@@ -52,6 +53,19 @@ QWidget* wrapScroll(QWidget* content) {
     return sa;
 }
 
+// 终审修正(高/中1):StateView 的阻塞式文件系统探测(recent 可达性
+// 预检、加载统计 stat)独立小池——并发 2 不占全局池;有意泄漏:
+// QThreadPool 析构 waitForDone 会被挂死的网络盘探测卡住,进程退出
+// 不得等待(同 FolderTreePanel::storageProbePool 先例)。
+QThreadPool& stateProbePool() {
+    static QThreadPool* pool = [] {
+        auto* p = new QThreadPool;
+        p->setMaxThreadCount(2);
+        return p;
+    }();
+    return *pool;
+}
+
 // 片5(设计 .formats):格式药丸清单——按注册表实际支持的扩展名归组
 // (RAW 族并一枚,设计顺序),不再硬编码假可用;registry 缺席/为空时
 // 回退设计清单(纯展示兜底)。扩展名口径:小写无点(registry 契约)。
@@ -67,22 +81,30 @@ QStringList formatChipLabels(janus::core::IImageSourceRegistry* reg) {
         {"HEIC", {QStringLiteral("heic"), QStringLiteral("heif")}},
         {"AVIF", {QStringLiteral("avif")}},
         {"JXL",  {QStringLiteral("jxl")}},
+        // 终审低1:补齐内建实际支持的组(SVG/JXR/DDS),保住「实际支持」
+        // 语义不漏报。
+        {"SVG",  {QStringLiteral("svg"), QStringLiteral("svgz")}},
+        {"JXR",  {QStringLiteral("jxr"), QStringLiteral("wdp"),
+                  QStringLiteral("hdp")}},
+        {"DDS",  {QStringLiteral("dds")}},
         {"RAW",  {QStringLiteral("arw"), QStringLiteral("cr2"),
                   QStringLiteral("cr3"), QStringLiteral("nef"),
                   QStringLiteral("raf"), QStringLiteral("dng"),
                   QStringLiteral("orf"), QStringLiteral("rw2")}},
     };
+    // registry 缺席(纯展示场景)才回退设计清单;注册表在而交集空时如实
+    // 显示空——终审低1:空交集回退全清单是假能力。
     QStringList out;
-    if (reg) {
-        QSet<QString> have;
-        const QStringList supported = reg->supportedExtensions();
-        for (const QString& e : supported) have.insert(e.toLower());
-        for (const auto& g : kGroups)
-            for (const QString& e : g.exts)
-                if (have.contains(e)) { out << QLatin1String(g.label); break; }
-    }
-    if (out.isEmpty())
+    if (!reg) {
         for (const auto& g : kGroups) out << QLatin1String(g.label);
+        return out;
+    }
+    QSet<QString> have;
+    const QStringList supported = reg->supportedExtensions();
+    for (const QString& e : supported) have.insert(e.toLower());
+    for (const auto& g : kGroups)
+        for (const QString& e : g.exts)
+            if (have.contains(e)) { out << QLatin1String(g.label); break; }
     return out;
 }
 
@@ -555,27 +577,56 @@ void StateView::rebuildRecentChips() {
     if (m_recentThumbs) m_recentThumbs->clearPending();   // 重建=旧请求作废
     const int cap = 6;
     int n = 0;
+    QStringList shown;
     for (const QString& path : m_recentPaths) {
         if (n >= cap) break;
-        auto* chip = new QPushButton(QFileInfo(path).fileName(), m_welcome);
+        auto* chip = new QPushButton(m_welcome);
         chip->setObjectName(QStringLiteral("stateRecentChip"));
+        // 终审中2:长文件名 elide+上限宽,六个长名不再撑宽页面(tooltip
+        // 已有全路径)。
+        const QFontMetrics cfm = chip->fontMetrics();
+        chip->setText(cfm.elidedText(QFileInfo(path).fileName(),
+                                     Qt::ElideMiddle, 180));
+        chip->setMaximumWidth(260);
         chip->setToolTip(path);
         chip->setCursor(Qt::PointingHandCursor);
         // 片3:26×18 缩略块位(loader ready 按 statePath 回填)。
         chip->setProperty("statePath", path);
         chip->setIconSize(QSize(26, 18));
         // 片5 快照目检修复:QSS 定制 padding 下 sizeHint 偏窄致文件名
-        // 被截——按字宽+图宽+内距显式给最小宽。
+        // 被截——按字宽+图宽+内距显式给最小宽(elide 后有界)。
         chip->setMinimumWidth(
-            chip->fontMetrics().horizontalAdvance(chip->text()) + 26 + 4 + 20
-            + 8);
+            qMin(240, cfm.horizontalAdvance(chip->text()) + 26 + 4 + 20 + 8));
         connect(chip, &QPushButton::clicked, this, [this, path] { emit recentActivated(path); });
         m_recentRow->addWidget(chip);
-        if (m_recentThumbs) m_recentThumbs->request(path, 64);
+        shown << path;
         ++n;
     }
     if (QWidget* wrap = m_welcome->findChild<QWidget*>(QStringLiteral("stateRecentWrap")))
         wrap->setVisible(n > 0);
+    // 终审高:缩略请求前先后台预检存在性——死记录(拔盘/断连 UNC)不得
+    // 进解码 worker,否则 ThumbnailLoader 析构 waitForDone 卡死关窗;
+    // 预检在泄漏小池(进程退出不等挂死 stat),世代守卫丢过期回投。
+    // 预检通过后文件被拔的残余竞态窗口极小,与网格/详情共性,记录在案。
+    if (m_recentThumbs && !shown.isEmpty()) {
+        const quint64 gen = ++m_recentGen;
+        QPointer<StateView> guard(this);
+        stateProbePool().start([guard, shown, gen] {
+            QStringList ok;
+            for (const QString& p : shown)
+                if (QFileInfo::exists(p)) ok << p;
+            QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [guard, ok, gen] {
+                    if (!guard || gen != guard->m_recentGen
+                        || !guard->m_recentThumbs)
+                        return;
+                    for (const QString& p : ok)
+                        guard->m_recentThumbs->request(p, 64);
+                },
+                Qt::QueuedConnection);
+        });
+    }
 }
 
 void StateView::setRecentFiles(const QStringList& paths) {
@@ -599,7 +650,9 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     const quint64 gen = ++m_statGen;
     if (!fullPath.isEmpty()) {
         QPointer<StateView> guard(this);
-        QThreadPool::globalInstance()->start([guard, fullPath, gen] {
+        // 终审中1:独立小池(并发2)——快速切换断连 UNC 时旧查询占线程
+        // 不再波及全局池;过期结果由世代守卫丢弃。
+        stateProbePool().start([guard, fullPath, gen] {
             const QFileInfo fi(fullPath);
             const qint64 bytes = fi.exists() ? fi.size() : -1;
             QMetaObject::invokeMethod(
@@ -620,17 +673,23 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
 }
 void StateView::showError(const QString& fileName, const QString& message) {
     m_kind = Kind::Error;
-    const QString text = QStringLiteral("%1 — %2").arg(fileName, message);
-    m_errBox->setText(text);
-    // 盒子几何显式计算(见 buildErrorPage 注):先 ensurePolished 落 QSS
-    // 字体,再按限宽 524(=560-双侧 margin)折行边界定固定尺寸,含余量。
+    m_errBox->setText(QStringLiteral("%1 — %2").arg(fileName, message));
+    relayoutErrorBox();
+    m_stack->setCurrentWidget(m_error);
+    show(); raise();
+}
+
+// 盒子几何显式计算(见 buildErrorPage 注):先 ensurePolished 落 QSS
+// 字体,再按限宽 524(=560-双侧 margin)折行边界定固定尺寸,含余量。
+// 终审中3:字体/字号缩放变化后由 changeEvent 再次调用重算,不滞留旧几何。
+void StateView::relayoutErrorBox() {
+    if (!m_errBox || m_errBox->text().isEmpty()) return;
     m_errBox->ensurePolished();
     const QFontMetrics fm = m_errBox->fontMetrics();
     const QRect br = fm.boundingRect(QRect(0, 0, 524, 2000),
-                                     Qt::TextWordWrap | Qt::AlignHCenter, text);
+                                     Qt::TextWordWrap | Qt::AlignHCenter,
+                                     m_errBox->text());
     m_errBox->setFixedSize(qMin(560, br.width() + 44), br.height() + 30);
-    m_stack->setCurrentWidget(m_error);
-    show(); raise();
 }
 void StateView::showEmptyFolder(const QString& dirPath) {
     m_kind = Kind::EmptyFolder;
@@ -736,6 +795,19 @@ void StateView::applyTheme() {
     if (m_dropIcon && m_dropzone && !m_dropzone->property("dragOver").toBool())
         m_dropIcon->setPixmap(IconRepository::pixmap(
             QStringLiteral("inbox"), faint, 44, devicePixelRatioF()));
+    // 终审中3:本地钉字号按应用字号缩放联动(ui/appearance/fontScale,
+    // 85..130;缩放变化经全局 QSS 重建→StyleChange→此处重读重设)。
+    int scale = 100;
+    if (m_ctx && m_ctx->config())
+        scale = qBound(
+            85,
+            m_ctx->config()
+                ->get(QStringLiteral("ui/appearance/fontScale"), 100)
+                .toInt(),
+            130);
+    const auto spx = [scale](int base) {
+        return QStringLiteral("%1px").arg(qRound(base * scale / 100.0));
+    };
     m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
     update();
     setStyleSheet(QStringLiteral(
@@ -744,19 +816,19 @@ void StateView::applyTheme() {
         "#stateLoadWrap,#stateSpinner,#stateLoadPreview{background:transparent;}"
         "#stateDropzone QLabel{background:transparent;}"
         "#stateRecentClock,#stateRecentTitle{background:transparent;}"
-        "#stateTitle{font-size:22px;font-weight:600;}"
-        "#stateSubtitle{color:%1;font-size:14px;}"
+        "#stateTitle{font-size:%17;font-weight:600;}"
+        "#stateSubtitle{color:%1;font-size:%20;}"
         // 片4(设计 .dropzone):sunken 底;拖入 dragOver 属性态转 accent
         // 虚线+accent-soft 底(暗色半透明 → HexArgb)。
         "#stateDropzone{border:2px dashed %2;border-radius:14px;background:%3;}"
         "#stateDropzone[dragOver=\"true\"]{border:2px dashed %12;background:%13;}"
         "#stateLoadName{font-weight:500;}"
-        "#stateErrorTitle{font-size:20px;font-weight:600;color:%4;}"
+        "#stateErrorTitle{font-size:%18;font-weight:600;color:%4;}"
         // 片5(设计 .sub/.fmt):路径行 12px mono faint;格式药丸 10px
         // mono、radius 4、sunken 底 hairline 边 faint 字。
-        "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:12px;}"
+        "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:%21;}"
         "#stateFormatChip{color:%1;border:1px solid %10;border-radius:4px;"
-        "padding:3px 8px;font-size:10px;background:%3;"
+        "padding:3px 8px;font-size:%23;background:%3;"
         "font-family:'JetBrains Mono','Consolas',monospace;}"
         // 错误详情(加密/损坏原因)须清晰可读:用主文本色 %5(非极淡 faint),
         // 字号 15px、宽松内边距,防中文回退字体行高裁切(F21 手测:原 faint 色几乎
@@ -764,48 +836,49 @@ void StateView::applyTheme() {
         // 内距由 contentsMargins 承载(QLabel hfw 不计 QSS padding,写
         // padding 会裁切折行文案,片5 快照目检定案)。
         "#stateErrBox{font-family:'Microsoft YaHei','Segoe UI',sans-serif;color:%5;"
-        "font-size:15px;font-weight:500;"
+        "font-size:%19;font-weight:500;"
         "background:%3;border:1px solid %2;border-radius:9px;}"
         // 片1 加载卡:统计行 12px muted;进度条 280×5 pill(槽 active 底,
         // chunk accent);取消钮 ghost 三态(设计 .sbtn.ghost)。
-        "#stateLoadStat{color:%6;font-size:12px;}"
+        "#stateLoadStat{color:%6;font-size:%21;}"
         "#stateBusy{background:%8;border:0;border-radius:2px;}"
         "#stateBusy::chunk{background:%7;border-radius:2px;}"
         "#stateCancelBtn{background:transparent;border:0;color:%6;"
-        "padding:8px 18px;border-radius:6px;font-size:14px;font-weight:500;}"
+        "padding:8px 18px;border-radius:6px;font-size:%20;font-weight:500;}"
         "#stateCancelBtn:hover{background:%9;color:%5;}"
         "#stateCancelBtn:pressed{background:%8;}"
         // 片4(设计 .sbtn 三态):primary=accent 底反白字(hover/press 走
         // accent-hover/press);secondary=strong 边 raised 底;ghost=透明。
         "#stateOpenBtn,#stateRetryBtn,#stateOtherFolderBtn{background:%7;"
         "color:%14;border:0;border-radius:6px;padding:9px 20px;"
-        "font-size:14px;font-weight:500;}"
+        "font-size:%20;font-weight:500;}"
         "#stateOpenBtn:hover,#stateRetryBtn:hover,#stateOtherFolderBtn:hover{"
         "background:%15;}"
         "#stateOpenBtn:pressed,#stateRetryBtn:pressed,"
         "#stateOtherFolderBtn:pressed{background:%16;}"
         "#stateOpenFolderBtn,#stateOpenWithBtn,#stateEmptyOpenBtn{"
         "border:1px solid %2;background:%11;color:%5;border-radius:6px;"
-        "padding:8px 19px;font-size:14px;font-weight:500;}"
+        "padding:8px 19px;font-size:%20;font-weight:500;}"
         "#stateOpenFolderBtn:hover,#stateOpenWithBtn:hover,"
         "#stateEmptyOpenBtn:hover{background:%9;}"
         "#stateOpenFolderBtn:pressed,#stateOpenWithBtn:pressed,"
         "#stateEmptyOpenBtn:pressed{background:%8;}"
         "#stateSkipBtn{background:transparent;border:0;color:%6;"
-        "padding:8px 18px;border-radius:6px;font-size:14px;font-weight:500;}"
+        "padding:8px 18px;border-radius:6px;font-size:%20;font-weight:500;}"
         "#stateSkipBtn:hover{background:%9;color:%5;}"
         "#stateSkipBtn:pressed{background:%8;}"
         // 片3 recent chips:药丸(radius 16=半高)+缩略块左置;hover 整
         // 条染青(accent-soft 暗色为半透明 → HexArgb)。标题行 11px faint。
-        "#stateRecentTitle{color:%1;font-size:11px;}"
+        "#stateRecentTitle{color:%1;font-size:%22;}"
         "#stateRecentChip{border:1px solid %10;background:%11;color:%5;"
-        "border-radius:16px;padding:6px 12px 6px 8px;font-size:12px;}"
+        "border-radius:16px;padding:6px 12px 6px 8px;font-size:%21;}"
         "#stateRecentChip:hover{border:1px solid %12;background:%13;color:%7;}")
         .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name(),
              muted.name(), cyan.name(), active.name(), hoverc.name())
         .arg(hairSoft.name(), raised.name(),
              accLine.name(QColor::HexArgb), accSoft.name(QColor::HexArgb),
-             onAccent.name(), accHover.name(), accPress.name()));
+             onAccent.name(), accHover.name(), accPress.name())
+        .arg(spx(22), spx(20), spx(15), spx(14), spx(12), spx(11), spx(10)));
 }
 
 void StateView::paintEvent(QPaintEvent*) {
@@ -815,12 +888,38 @@ void StateView::paintEvent(QPaintEvent*) {
 
 void StateView::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if ((e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)
+    // 终审中3:字体变化(应用级字号缩放经全局 QSS 重建触发 StyleChange,
+    // 显式 setFont 走 FontChange)也须重应用并重算错误盒几何。
+    if ((e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange
+         || e->type() == QEvent::FontChange
+         || e->type() == QEvent::ApplicationFontChange)
         && !m_applyingTheme) {
         m_applyingTheme = true;   // 防 setStyleSheet 再触发 StyleChange 递归
         applyTheme();
+        relayoutErrorBox();
+        rebuildRecentChips();   // 终审低2:主题变化后缩略描边/图标重出
         m_applyingTheme = false;
     }
+}
+
+bool StateView::event(QEvent* e) {
+    // 终审低2:DevicePixelRatioChange 在 Qt6 于 event() 内部消化、不转发
+    // changeEvent——跨缩放屏后按新 DPR 重出按钮图标与缩略。
+    if (e->type() == QEvent::DevicePixelRatioChange && !m_applyingTheme) {
+        m_applyingTheme = true;
+        applyTheme();
+        rebuildRecentChips();
+        m_applyingTheme = false;
+    }
+    return QWidget::event(e);
+}
+
+void StateView::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    // 终审中2:dropzone 宽=min(设计 460, 视口宽-余量)——横滚关闭的
+    // 滚动壳下固定 460 会在窄窗被裁切、按钮不可达。
+    if (m_dropzone)
+        m_dropzone->setFixedWidth(qMax(200, qMin(460, width() - 48)));
 }
 
 QString StateView::loadingTextForTest() const { return m_loadName ? m_loadName->text() : QString(); }
