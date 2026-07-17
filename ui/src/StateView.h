@@ -12,7 +12,9 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
-class LogoBadge;   // 定义在 StateView.cpp（自绘 Janus 双色徽标，无 Q_OBJECT）
+class LogoBadge;     // 定义在 StateView.cpp（自绘 Janus 双色徽标，无 Q_OBJECT）
+class LoadPreview;   // 片1:加载卡渐变预览块(StateView.cpp 内部)
+class LoadSpinner;   // 片1:52px conic 环形加载环(StateView.cpp 内部)
 
 // 看图态「无图像」状态视图：欢迎/加载/错误/空文件夹四页（设计稿 P24）。内部非导出类，仅 MainWindow 使用。
 class StateView : public QWidget {
@@ -24,7 +26,8 @@ public:
 
     void setRecentFiles(const QStringList& paths);   // 仅影响 Welcome chips
     void showWelcome();
-    void showLoading(const QString& fileName);
+    // 片1:fullPath 供统计行取真实文件大小(缺省保持旧签名语义,只显文件名)。
+    void showLoading(const QString& fileName, const QString& fullPath = QString());
     void showError(const QString& fileName, const QString& message);
     void showEmptyFolder(const QString& dirPath);    // 空文件夹整页态
     void clear();                                    // Kind::None + hide
@@ -32,6 +35,7 @@ public:
     // ---- 测试钩子 ----
     Kind    currentKindForTest() const { return m_kind; }
     QString loadingTextForTest() const;
+    qreal   loadingSpinnerAngleForTest() const;   // 片1:spinner 驱动状态回读
     QString errorTextForTest() const;
     int     recentChipCountForTest() const;
     QColor  backgroundForTest() const { return m_bg; }
@@ -67,8 +71,11 @@ private:
     QHBoxLayout* m_recentRow = nullptr;
     QStringList  m_recentPaths;
 
-    QWidget* m_loading  = nullptr;
-    QLabel*  m_loadName = nullptr;        // loading 文件名
+    QWidget*     m_loading     = nullptr;
+    QLabel*      m_loadName    = nullptr;   // loading 文件名
+    QLabel*      m_loadStat    = nullptr;   // 片1:统计行(正在解码 · 大小)
+    LoadPreview* m_loadPreview = nullptr;   // 片1:渐变预览块
+    LoadSpinner* m_spinner     = nullptr;   // 片1:conic 环
 
     QWidget* m_error    = nullptr;
     QLabel*  m_errBox   = nullptr;        // error 信息盒

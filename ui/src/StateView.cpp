@@ -9,12 +9,16 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QTimerEvent>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace janus::ui {
 
@@ -62,6 +66,68 @@ protected:
     }
 private:
     QColor m_c{0x1c, 0xa2, 0xc3}, m_m{0xc0, 0x3a, 0x86}, m_in{Qt::white};
+};
+
+// 片1(设计 .load-preview):280×187 渐变占位块——装饰性硬编码色(同网格
+// 徽标先例),圆角 9 + 主题 hairline 描边。设计的 blur(6px) 省略:平滑渐变
+// 模糊前后视觉几乎一致,而控件级 blur 需 QGraphicsEffect,与 render()/快照
+// 管线交互不稳(记录在案偏差)。
+class LoadPreview : public QWidget {
+public:
+    explicit LoadPreview(QWidget* p = nullptr) : QWidget(p) {
+        setObjectName(QStringLiteral("stateLoadPreview"));
+    }
+    void setOutline(const QColor& c) { m_outline = c; update(); }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        QLinearGradient g(r.topLeft(), r.bottomRight());   // ≈设计 118°
+        g.setColorAt(0.0, QColor(0x4f, 0xb4, 0xce));
+        g.setColorAt(0.55, QColor(0xa9, 0xc3, 0xcb));
+        g.setColorAt(1.0, QColor(0xd7, 0x7e, 0xa6));
+        p.setPen(QPen(m_outline, 1));
+        p.setBrush(g);
+        p.drawRoundedRect(r, 9, 9);
+    }
+private:
+    QColor m_outline{0xd8, 0xdb, 0xe0};
+};
+
+// 片1(设计 .spinner):52px conic 环——90° accent 弧、环厚 8px、0.9s/圈。
+// 仅可见时驱动(show 启定时器 hide 即停,不后台空转);无 Q_OBJECT,走
+// timerEvent 免 moc。
+class LoadSpinner : public QWidget {
+public:
+    explicit LoadSpinner(QWidget* p = nullptr) : QWidget(p) { setFixedSize(52, 52); }
+    void setColor(const QColor& c) { m_color = c; update(); }
+    qreal angleForTest() const { return m_angle; }
+protected:
+    void showEvent(QShowEvent* e) override {
+        QWidget::showEvent(e);
+        if (!m_timer) m_timer = startTimer(33);
+    }
+    void hideEvent(QHideEvent* e) override {
+        QWidget::hideEvent(e);
+        if (m_timer) { killTimer(m_timer); m_timer = 0; }
+    }
+    void timerEvent(QTimerEvent* e) override {
+        if (e->timerId() != m_timer) { QWidget::timerEvent(e); return; }
+        m_angle = std::fmod(m_angle + 13.2, 360.0);   // 360°/0.9s ÷ 33ms tick
+        update();
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(m_color, 8, Qt::SolidLine, Qt::FlatCap));
+        // Qt 弧角单位 1/16°、逆时针为正;取负角=设计的顺时针旋转。
+        p.drawArc(QRectF(4, 4, 44, 44), int(-m_angle * 16), -90 * 16);
+    }
+private:
+    QColor m_color{0x00, 0x95, 0xb7};
+    qreal  m_angle = 0;
+    int    m_timer = 0;
 };
 
 StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
@@ -155,32 +221,47 @@ QWidget* StateView::buildWelcomePage() {
 }
 
 QWidget* StateView::buildLoadingPage() {
+    // 片1(设计 .load-card):预览块+居中 conic 环 → 文件名 → 统计行 →
+    // 进度条 → ghost 取消,间距按设计 20/6/16/22。
     auto* page = new QWidget(this);
     auto* col = new QVBoxLayout(page);
     col->setAlignment(Qt::AlignCenter);
-    col->setSpacing(10);
+    col->setSpacing(0);
 
-    auto* busy = new QProgressBar(page);
-    busy->setObjectName(QStringLiteral("stateBusy"));
-    busy->setRange(0, 0);        // 不确定忙碌态（无真实进度，避免伪造百分比）
-    busy->setTextVisible(false);
-    busy->setFixedWidth(280);
-    col->addWidget(busy, 0, Qt::AlignHCenter);
+    auto* wrap = new QWidget(page);
+    wrap->setObjectName(QStringLiteral("stateLoadWrap"));
+    wrap->setFixedSize(280, 187);   // 设计 280px 宽 · 3:2
+    m_loadPreview = new LoadPreview(wrap);
+    m_loadPreview->setGeometry(0, 0, 280, 187);
+    m_spinner = new LoadSpinner(wrap);
+    m_spinner->move((280 - 52) / 2, (187 - 52) / 2);
+    col->addWidget(wrap, 0, Qt::AlignHCenter);
 
+    col->addSpacing(20);
     m_loadName = new QLabel(page);
     m_loadName->setObjectName(QStringLiteral("stateLoadName"));
     m_loadName->setAlignment(Qt::AlignCenter);
     col->addWidget(m_loadName);
 
-    auto* hint = new QLabel(QStringLiteral("解码中…"), page);
-    hint->setObjectName(QStringLiteral("stateSubtitle"));
-    hint->setAlignment(Qt::AlignCenter);
-    col->addWidget(hint);
+    col->addSpacing(6);
+    m_loadStat = new QLabel(QStringLiteral("正在解码…"), page);
+    m_loadStat->setObjectName(QStringLiteral("stateLoadStat"));
+    m_loadStat->setAlignment(Qt::AlignCenter);
+    col->addWidget(m_loadStat);
+
+    col->addSpacing(16);
+    auto* busy = new QProgressBar(page);
+    busy->setObjectName(QStringLiteral("stateBusy"));
+    busy->setRange(0, 0);        // 不确定忙碌态（无真实进度，避免伪造百分比）
+    busy->setTextVisible(false);
+    busy->setFixedSize(280, 5);  // 设计 .progress 280×5 pill
+    col->addWidget(busy, 0, Qt::AlignHCenter);
 
     auto* cancel = new QPushButton(QStringLiteral("取消"), page);
     cancel->setObjectName(QStringLiteral("stateCancelBtn"));
+    cancel->setCursor(Qt::PointingHandCursor);
     connect(cancel, &QPushButton::clicked, this, &StateView::cancelRequested);
-    col->addSpacing(6);
+    col->addSpacing(22);
     col->addWidget(cancel, 0, Qt::AlignHCenter);
     return page;
 }
@@ -316,9 +397,19 @@ void StateView::showWelcome() {
     m_stack->setCurrentWidget(m_welcome);
     show(); raise();
 }
-void StateView::showLoading(const QString& fileName) {
+void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     m_kind = Kind::Loading;
     m_loadName->setText(fileName);
+    // 片1 统计行:只展示底层可得的真实信息——文件大小;尺寸/进度须解码后
+    // 才可知,不伪造(设计的百分比与像素尺寸留待真实进度信号落地)。
+    QString stat = QStringLiteral("正在解码…");
+    if (!fullPath.isEmpty()) {
+        const QFileInfo fi(fullPath);
+        if (fi.exists() && fi.size() > 0)
+            stat = QStringLiteral("正在解码 · %1")
+                       .arg(QLocale().formattedDataSize(fi.size()));
+    }
+    if (m_loadStat) m_loadStat->setText(stat);
     m_stack->setCurrentWidget(m_loading);
     show(); raise();
 }
@@ -348,7 +439,8 @@ void StateView::applyTheme() {
     QColor faint(0x8a, 0x8f, 0x98), hair(0xd8, 0xdb, 0xe0), danger(0xc0, 0x39, 0x2b),
            sunken(0xf1, 0xf2, 0xf4), surface(Qt::white),
            cyan(0x1c, 0xa2, 0xc3), magenta(0xc0, 0x3a, 0x86),
-           text(0x2b, 0x2f, 0x36);
+           text(0x2b, 0x2f, 0x36), muted(0x5f, 0x64, 0x69),
+           hoverc(0xee, 0xf0, 0xf2), active(0xe4, 0xe8, 0xeb);
     if (ts) {
         faint   = ts->color(ThemeToken::TextFaint);
         hair    = ts->color(ThemeToken::HairlineStrong);
@@ -358,8 +450,13 @@ void StateView::applyTheme() {
         cyan    = ts->color(ThemeToken::AccentCyan);
         magenta = ts->color(ThemeToken::AccentMagenta);
         text    = ts->color(ThemeToken::Text);
+        muted   = ts->color(ThemeToken::TextMuted);
+        hoverc  = ts->color(ThemeToken::SurfaceHover);
+        active  = ts->color(ThemeToken::SurfaceActive);
     }
     if (m_logo) m_logo->setColors(cyan, magenta, surface);
+    if (m_spinner) m_spinner->setColor(cyan);          // 片1:conic 环 accent
+    if (m_loadPreview) m_loadPreview->setOutline(hair);
     m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
     update();
     setStyleSheet(QStringLiteral(
@@ -375,8 +472,17 @@ void StateView::applyTheme() {
         // 不可见)。
         "#stateErrBox{font-family:'Microsoft YaHei','Segoe UI',sans-serif;color:%5;"
         "font-size:15px;font-weight:500;"
-        "background:%3;border:1px solid %2;border-radius:9px;padding:12px 18px;}")
-        .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name()));
+        "background:%3;border:1px solid %2;border-radius:9px;padding:12px 18px;}"
+        // 片1 加载卡:统计行 12px muted;进度条 280×5 pill(槽 active 底,
+        // chunk accent);取消钮 ghost 三态(设计 .sbtn.ghost)。
+        "#stateLoadStat{color:%6;font-size:12px;}"
+        "#stateBusy{background:%8;border:0;border-radius:2px;}"
+        "#stateBusy::chunk{background:%7;border-radius:2px;}"
+        "#stateCancelBtn{background:transparent;border:0;color:%6;"
+        "padding:8px 18px;border-radius:6px;font-size:14px;font-weight:500;}"
+        "#stateCancelBtn:hover{background:%9;color:%5;}")
+        .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name(),
+             muted.name(), cyan.name(), active.name(), hoverc.name()));
 }
 
 void StateView::paintEvent(QPaintEvent*) {
@@ -395,6 +501,9 @@ void StateView::changeEvent(QEvent* e) {
 }
 
 QString StateView::loadingTextForTest() const { return m_loadName ? m_loadName->text() : QString(); }
+qreal   StateView::loadingSpinnerAngleForTest() const {
+    return m_spinner ? m_spinner->angleForTest() : 0.0;
+}
 QString StateView::errorTextForTest() const   { return m_errBox ? m_errBox->text() : QString(); }
 int     StateView::recentChipCountForTest() const {
     // 用布局项数而非 findChildren：takeAt 同步移除，立即反映清空（findChildren

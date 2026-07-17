@@ -3822,7 +3822,9 @@ void MainWindow::applyDeferredLoadingVisuals() {
     if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }
     if (m_view) m_view->clearImageForReload();
     if (m_stateView)
-        m_stateView->showLoading(QFileInfo(m_pendingLoadingPath).fileName());
+        // S-STATES 片1:传全路径供加载卡统计行取真实文件大小。
+        m_stateView->showLoading(QFileInfo(m_pendingLoadingPath).fileName(),
+                                 m_pendingLoadingPath);
 }
 
 bool MainWindow::loadingStateVisibleForTest() const {

@@ -6,10 +6,14 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 
+#include <QDir>
 #include <QLabel>
+#include <QLocale>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalSpy>
+#include <QTemporaryFile>
 #include <QtTest/QtTest>
 
 using namespace janus::ui;
@@ -136,6 +140,60 @@ private slots:
         v.findChild<QPushButton*>(QStringLiteral("stateEmptyOpenBtn"))->click();
         QCOMPARE(dirSpy.count(), 1);
         QCOMPARE(openSpy.count(), 1);
+    }
+
+    // S-STATES 片1(设计 .load-card):加载卡=渐变预览块(280×187,3:2)
+    // +52px conic 环形 spinner(仅可见时驱动)+统计行(真实文件大小,
+    // 不伪造尺寸/进度)+280×5 不确定进度条+ghost 取消钮。
+    void loadingCardMatchesDesign() {
+        using janus::plugin::ThemeToken;
+        StateView v(m_ctx);
+        QTemporaryFile f(QDir::tempPath() + QStringLiteral("/stateXXXXXX.bin"));
+        QVERIFY(f.open());
+        f.write(QByteArray(2048, 'x'));
+        f.flush();
+        v.showLoading(QStringLiteral("huge.tiff"), f.fileName());
+        v.resize(600, 500);
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+
+        auto* wrap = v.findChild<QWidget*>(QStringLiteral("stateLoadWrap"));
+        QVERIFY(wrap);
+        QCOMPARE(wrap->size(), QSize(280, 187));   // 设计 3:2 预览档
+        // spinner 动画:可见后角度前进。
+        const qreal a0 = v.loadingSpinnerAngleForTest();
+        QTRY_VERIFY_WITH_TIMEOUT(v.loadingSpinnerAngleForTest() != a0, 2000);
+        // 统计行:「正在解码」+ 真实文件大小(尺寸解码前不可知,不伪造)。
+        auto* stat = v.findChild<QLabel*>(QStringLiteral("stateLoadStat"));
+        QVERIFY(stat);
+        QVERIFY(stat->text().contains(QStringLiteral("正在解码")));
+        QVERIFY(stat->text().contains(QLocale().formattedDataSize(2048)));
+        // 进度条:280×5 pill,保持不确定态 range(0,0)。
+        auto* busy = v.findChild<QProgressBar*>(QStringLiteral("stateBusy"));
+        QVERIFY(busy);
+        QCOMPARE(busy->width(), 280);
+        QCOMPARE(busy->height(), 5);
+        QCOMPARE(busy->minimum(), 0);
+        QCOMPARE(busy->maximum(), 0);
+        // QSS:进度 chunk 走 accent;取消钮 ghost(透明底)。
+        const QString ss = v.styleSheet();
+        const int i = ss.indexOf(QStringLiteral("#stateBusy::chunk{"));
+        QVERIFY(i >= 0);
+        QVERIFY(ss.mid(i, ss.indexOf(QLatin1Char('}'), i) - i)
+                    .contains(m_theme->color(ThemeToken::AccentCyan).name()));
+        const int j = ss.indexOf(QStringLiteral("#stateCancelBtn{"));
+        QVERIFY(j >= 0);
+        QVERIFY(ss.mid(j, ss.indexOf(QLatin1Char('}'), j) - j)
+                    .contains(QStringLiteral("transparent")));
+        // 旧签名(无路径)兼容:统计行退化为纯「正在解码…」。
+        v.showLoading(QStringLiteral("other.png"));
+        QVERIFY(!stat->text().contains(QLocale().formattedDataSize(2048)));
+        // 隐藏后 spinner 停驱动(不后台空转)。
+        v.clear();
+        QTest::qWait(80);
+        const qreal a1 = v.loadingSpinnerAngleForTest();
+        QTest::qWait(150);
+        QCOMPARE(v.loadingSpinnerAngleForTest(), a1);
     }
 
     // P24 加载态取消钮 + 错误态"用其他程序打开/跳到下一张"。
