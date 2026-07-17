@@ -398,13 +398,17 @@ void ImageView::positionMagnifier() {
 }
 
 // F04 片3:提示丸底部居中(设计 #hint:bottom 22px 居中玻璃丸)。
+// 收官轮低2:显隐由「4s 窗口是否仍活(定时器)+ 视口装不装得下」共同
+// 决定——初始小视口不show半截丸,窗口内放大视口即恢复。
 void ImageView::positionMagnifierHint() {
     if (!m_magnifierHint) return;
     m_magnifierHint->adjustSize();
     const QRect vp = viewport()->rect();
-    // 确认轮:视口装不下提示丸时干脆不显(退化场景,半截丸无意义)。
-    if (m_magnifierHint->width() > vp.width()
-        || m_magnifierHint->height() > vp.height()) {
+    const bool active =
+        m_magnifierHintTimer && m_magnifierHintTimer->isActive();
+    const bool fits = m_magnifierHint->width() <= vp.width()
+                      && m_magnifierHint->height() <= vp.height();
+    if (!active || !fits) {
         m_magnifierHint->hide();
         return;
     }
@@ -412,6 +416,8 @@ void ImageView::positionMagnifierHint() {
         std::max(0, (vp.width() - m_magnifierHint->width()) / 2),
         std::max(0, vp.bottom() - m_magnifierHint->height()
                         - kOverlayMargin * 2));   // 终轮低3:小视口钳制
+    m_magnifierHint->show();
+    m_magnifierHint->raise();
 }
 
 void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
@@ -479,12 +485,11 @@ void ImageView::setMagnifierEnabled(bool on) {
         refreshMagnifierSource();
         // 初始聚焦视口中心显示像素,启用即有内容(无需先动鼠标)。
         updateMagnifierAt(viewport()->rect().center());
-        // F04 片3:快捷键提示丸短暂显示(自动隐,重启式定时器)。
+        // F04 片3:快捷键提示丸短暂显示(自动隐,重启式定时器;显隐
+        // 判定收敛在 positionMagnifierHint,先起窗口再定位)。
         if (m_magnifierHint) {
-            positionMagnifierHint();
-            m_magnifierHint->show();
-            m_magnifierHint->raise();
             if (m_magnifierHintTimer) m_magnifierHintTimer->start(4000);
+            positionMagnifierHint();
         }
     } else if (m_magnifier) {
         m_magnifier->setPinned(false);   // F04 片1:关面板即解除固定,重开不带陈旧冻结
@@ -1175,8 +1180,9 @@ void ImageView::resizeEvent(QResizeEvent* e) {
         m_placeholder->setGeometry(viewport()->rect());
     positionOverlay();
     if (m_magnifier && m_magnifier->isVisible()) positionMagnifier();   // 片G1
-    if (m_magnifierHint && m_magnifierHint->isVisible())
-        positionMagnifierHint();   // F04 片3
+    if (m_magnifierHint && m_magnifierHintTimer
+        && m_magnifierHintTimer->isActive())
+        positionMagnifierHint();   // F04 片3(4s 窗内随视口大小恢复/隐藏)
     updateOverlay();
     // 片1复核中2:非 Fit 模式 resize 同样改变视口→场景映射(居中平移),
     // Fit 分支已在 refit 内刷过,重复调用幂等。
@@ -1222,14 +1228,6 @@ void ImageView::updateOverlay() {
         return;
     }
 
-    // F04 片3:画中画面板停靠右下(鸟瞰角)时鸟瞰让位,离开即恢复
-    // (同设计「面板停左上让位信息 HUD」的防冲突规则)。
-    if (m_magnifierEnabled && m_magnifier && !m_magnifier->isHidden()
-        && m_magnifierCorner == 1) {
-        m_overlay->hide();
-        return;
-    }
-
     const QRectF imageRect(QPointF(0.0, 0.0), QSizeF(m_item->pixmap().size()));
     const QRectF visibleScene = mapToScene(viewport()->rect()).boundingRect();
 
@@ -1241,6 +1239,14 @@ void ImageView::updateOverlay() {
     const QRectF visibleInImage = visibleScene.intersected(imageRect);
     m_overlay->setVisibleRectInImage(visibleInImage);
     positionOverlay();
+    // F04 片3/收官轮:画中画面板与鸟瞰**几何相交**即让位,离开即恢复
+    // (同设计「面板停左上让位信息 HUD」)。按实际几何而非逻辑角——
+    // 小视口下四角坐标会坍缩重合,逻辑角判定与真实位置脱节(低3)。
+    if (m_magnifierEnabled && m_magnifier && !m_magnifier->isHidden()
+        && m_overlay->geometry().intersects(m_magnifier->geometry())) {
+        m_overlay->hide();
+        return;
+    }
     m_overlay->show();
     m_overlay->raise();
 }

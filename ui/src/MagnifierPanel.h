@@ -106,6 +106,7 @@ private:
     QPoint    m_lastPressPos;                       // 双击配对:同近点
     int       m_wheelAccum = 0;        // 高精度滚轮角度余量(120=一档)
     int       m_wheelPixelAccum = 0;   // 触控板像素余量(48px=一档)
+    int       m_lastWheelDir = 0;      // 方向记忆(跨两累加器,反向双清)
     QAbstractButton* m_pinBtn = nullptr;
     QAbstractButton* m_dockBtn = nullptr;
     QAbstractButton* m_closeBtn = nullptr;

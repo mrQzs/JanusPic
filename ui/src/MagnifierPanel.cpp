@@ -435,20 +435,27 @@ void MagnifierPanel::wheelEvent(QWheelEvent* e) {
     // 钳住,到顶/到底不回卷防误跳。
     // 确认轮:高精度滚轮按 120 角度单位累计余量(±1 不再整跳一档,
     // ±240 跳两档);仅有 pixelDelta 的触控板按 ~48px 一档累计。
-    // 确认轮:方向反转丢弃旧余量(+100 后 -40 应记 -40),免迟滞误跳。
+    // 确认轮:方向反转丢弃旧余量(+100 后 -40 应记 -40),免迟滞误跳;
+    // 收官轮低1:方向记忆跨两个累加器(鼠标/触控板混用反向也一并清)。
     int steps = 0;
-    if (const int dy = e->angleDelta().y(); dy != 0) {
-        if (m_wheelAccum != 0 && (m_wheelAccum > 0) != (dy > 0))
+    const int dy = e->angleDelta().y();
+    const int py = dy != 0 ? 0 : e->pixelDelta().y();
+    if (dy != 0 || py != 0) {
+        const int dir = (dy != 0 ? dy : py) > 0 ? 1 : -1;
+        if (m_lastWheelDir != 0 && dir != m_lastWheelDir) {
             m_wheelAccum = 0;
-        m_wheelAccum += dy;
-        steps = m_wheelAccum / 120;
-        m_wheelAccum -= steps * 120;
-    } else if (const int py = e->pixelDelta().y(); py != 0) {
-        if (m_wheelPixelAccum != 0 && (m_wheelPixelAccum > 0) != (py > 0))
             m_wheelPixelAccum = 0;
-        m_wheelPixelAccum += py;
-        steps = m_wheelPixelAccum / 48;
-        m_wheelPixelAccum -= steps * 48;
+        }
+        m_lastWheelDir = dir;
+        if (dy != 0) {
+            m_wheelAccum += dy;
+            steps = m_wheelAccum / 120;
+            m_wheelAccum -= steps * 120;
+        } else {
+            m_wheelPixelAccum += py;
+            steps = m_wheelPixelAccum / 48;
+            m_wheelPixelAccum -= steps * 48;
+        }
     }
     for (; steps != 0; steps += steps > 0 ? -1 : 1)
         stepZoomLadder(steps > 0 ? +1 : -1);
@@ -462,12 +469,12 @@ void MagnifierPanel::contextMenuEvent(QContextMenuEvent* e) {
     // 菜单事件随后——右键按下时的路由单独存底,菜单单次消费,跨区右键
     // 拖动的菜单与按键序列同去向。
     DragRoute r = m_dragRoute;
-    if (r == DragRoute::None) {
-        // 存底限时消费:右键按下后 2s 内的菜单才认(菜单被系统抑制时
-        // 存底过期作废,后续键盘菜单不误配)。
+    if (r == DragRoute::None && e->reason() == QContextMenuEvent::Mouse) {
+        // 存底限时消费:仅 Mouse 原因、且右键按下后 2s 内的菜单才认
+        // (收官轮:键盘菜单绝不吃鼠标存底;菜单被系统抑制时过期作废)。
         if (m_rightRouteTimer.isValid() && m_rightRouteTimer.elapsed() <= 2000)
             r = m_lastRightPressRoute;
-        m_lastRightPressRoute = DragRoute::None;   // 单次消费(键盘菜单走区域)
+        m_lastRightPressRoute = DragRoute::None;   // 单次消费
         m_rightRouteTimer.invalidate();
     }
     const bool fwd = r != DragRoute::None ? r == DragRoute::Forward

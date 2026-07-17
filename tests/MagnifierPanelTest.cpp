@@ -213,6 +213,19 @@ private slots:
         QCOMPARE(panel.zoom(), 4);    // 反向:余量重记 -40
         wheelAngle(-80);
         QCOMPARE(panel.zoom(), 2);    // -120 → 降一档
+
+        // 收官轮低1:方向记忆跨设备——angle +100 后触控板反向,angle
+        // 余量一并作废,随后 angle +20 不得借旧余量上跳。
+        panel.setZoom(4);
+        wheelAngle(100);
+        QCOMPARE(panel.zoom(), 4);
+        QWheelEvent px2(QPointF(at), panel.mapToGlobal(at), QPoint(0, -48),
+                        QPoint(), Qt::NoButton, Qt::NoModifier,
+                        Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&panel, &px2);
+        QCOMPARE(panel.zoom(), 2);    // 触控板整步降档,angle 余量已清
+        wheelAngle(20);
+        QCOMPARE(panel.zoom(), 2);    // 无陈旧 +100 可借
     }
 
     void contextMenuAfterReleaseFollowsRightPressRoute() {
@@ -241,6 +254,21 @@ private slots:
                               panel->mapToGlobal(inHeader));
         QCoreApplication::sendEvent(panel, &cm2);
         QCOMPARE(parent.menus, 1);
+
+        // 收官轮中1:键盘菜单绝不吃鼠标存底——右键序列后先来键盘菜单
+        // (头部)被吞;随后 Mouse 菜单仍可消费存底转发。
+        sendMouse(panel, QEvent::MouseButtonPress, inLoupe, Qt::RightButton,
+                  Qt::RightButton);
+        sendMouse(panel, QEvent::MouseButtonRelease, inHeader, Qt::RightButton,
+                  Qt::NoButton);
+        QContextMenuEvent kb(QContextMenuEvent::Keyboard, inHeader,
+                             panel->mapToGlobal(inHeader));
+        QCoreApplication::sendEvent(panel, &kb);
+        QCOMPARE(parent.menus, 1);            // 键盘菜单按区域(头部)吞
+        QContextMenuEvent cm3(QContextMenuEvent::Mouse, inHeader,
+                              panel->mapToGlobal(inHeader));
+        QCoreApplication::sendEvent(panel, &cm3);
+        QCOMPARE(parent.menus, 2);            // 存底仍在,Mouse 菜单消费转发
     }
 
     void dockButtonEmitsCycleRequest() {

@@ -293,17 +293,29 @@ private slots:
     }
 
     void hintPillShowsOnEnable() {
-        // F04 片3:开面板显示快捷键提示丸;关面板即隐。
+        // F04 片3:开面板显示快捷键提示丸;关面板即隐。收官轮低2:视口
+        // 装不下(丸宽 ~410px)即不显——正常视口用 640 宽;并验小视口
+        // 确实不显半截丸。
         ImageView view;
-        prepareView(view);
+        prepareView(view, 640, 480);
         view.setImage(solid(200, 150, Qt::blue));
         view.setMagnifierEnabled(true);
         auto* hint = view.findChild<QLabel*>(QStringLiteral("magnifierHint"));
         QVERIFY(hint);
         QVERIFY(!hint->isHidden());
         QVERIFY(hint->text().contains(QStringLiteral("像素网格")));
+        QVERIFY(hint->width() <= view.viewport()->width());
         view.setMagnifierEnabled(false);
         QVERIFY(hint->isHidden());
+
+        // 小视口:装不下即不显(不出半截丸)。
+        ImageView tiny;
+        prepareView(tiny, 320, 240);
+        tiny.setImage(solid(100, 80, Qt::blue));
+        tiny.setMagnifierEnabled(true);
+        auto* thint = tiny.findChild<QLabel*>(QStringLiteral("magnifierHint"));
+        QVERIFY(thint);
+        QVERIFY(thint->isHidden());
     }
 
     void pgKeysHandledByCanvasKeyPress() {
