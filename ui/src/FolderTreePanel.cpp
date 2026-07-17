@@ -22,6 +22,18 @@ namespace janus::ui {
 
 namespace {
 
+// 确认轮中1:查盘独立小池(并发 2)——目录扫描走全局池,多个离线
+// 网络盘的阻塞探测若同入全局池会占满工作线程饿死扫描。有意泄漏:
+// QThreadPool 析构会 waitForDone,进程退出不得等挂死的网络盘探测。
+QThreadPool& storageProbePool() {
+    static QThreadPool* pool = [] {
+        auto* p = new QThreadPool;
+        p->setMaxThreadCount(2);
+        return p;
+    }();
+    return *pool;
+}
+
 // S-BROWSE 片5(设计 .drive):驱动器节点行内嵌用量条+标签——顶级行
 // (「此电脑」直下即各盘)加高一倍,默认绘制后追加 5px 药丸条
 // (accent 填充,>90% 琥珀 warn)与「X% 已用 · 剩余 Y GB」小字。
@@ -63,6 +75,10 @@ public:
         const int extra = opt.fontMetrics.height() + 8;
         QStyleOptionViewItem top(opt);
         top.rect.setHeight(opt.rect.height() - extra);
+        // 确认轮低1:标题区只画内容不重复状态底——暗色 accent-soft 为
+        // 半透明(α0.16),整行底+标题底叠加会在行内形成上下色差。
+        top.state &= ~(QStyle::State_Selected | QStyle::State_MouseOver
+                       | QStyle::State_HasFocus);
         QStyledItemDelegate::paint(p, top, index);
 
         const Usage u = usageFor(m_model->filePath(index));
@@ -128,7 +144,7 @@ private:
     // 队列回投 GUI 线程写缓存并局部刷新。QPointer 只在 GUI 线程解引用。
     void fetchAsync(const QString& rootPath) const {
         QPointer<const DriveUsageDelegate> guard(this);
-        QThreadPool::globalInstance()->start([guard, rootPath] {
+        storageProbePool().start([guard, rootPath] {
             Usage u;
             const QStorageInfo si(rootPath);
             if (si.isValid() && si.isReady() && si.bytesTotal() > 0) {
