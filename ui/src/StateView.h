@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QWidget>
 
+class QFrame;
 class QHBoxLayout;
 class QLabel;
 class QStackedWidget;
@@ -33,6 +34,9 @@ public:
     void showError(const QString& fileName, const QString& message);
     void showEmptyFolder(const QString& dirPath);    // 空文件夹整页态
     void clear();                                    // Kind::None + hide
+    // 片4:拖拽悬停高亮(MainWindow dragEnter/Leave/drop 驱动;drop 处理
+    // 链仍由 MainWindow 兜底,本视图只做视觉反馈)。
+    void setDropHover(bool on);
 
     // ---- 测试钩子 ----
     Kind    currentKindForTest() const { return m_kind; }
@@ -75,6 +79,10 @@ private:
     ThumbnailLoader* m_recentThumbs = nullptr;   // 片3:chips 缩略解码
     QLabel*      m_recentClock = nullptr;        // 片3:标题行 clock 图标
     QColor       m_chipOutline{0xdc, 0xde, 0xe0};   // 片3:缩略块描边(主题随动)
+    QFrame*      m_dropzone = nullptr;           // 片4:dragOver 属性宿主
+    QLabel*      m_dropIcon = nullptr;           // 片4:44px inbox 图标
+    QColor       m_accent{0x00, 0x95, 0xb7};     // 片4:dragOver 图标染色
+    QColor       m_faint{0x89, 0x8d, 0x91};
 
     QWidget*     m_loading     = nullptr;
     QLabel*      m_loadName    = nullptr;   // loading 文件名

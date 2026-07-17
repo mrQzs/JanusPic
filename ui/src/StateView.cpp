@@ -19,6 +19,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTimerEvent>
 #include <QVBoxLayout>
 
@@ -270,12 +271,20 @@ QWidget* StateView::buildWelcomePage() {
 
     auto* drop = new QFrame(page);
     drop->setObjectName(QStringLiteral("stateDropzone"));
+    m_dropzone = drop;
+    drop->setFixedWidth(460);   // 设计 .dropzone 460px(窗口最小宽之上)
     auto* dcol = new QVBoxLayout(drop);
-    dcol->setContentsMargins(20, 16, 20, 16);
-    dcol->setSpacing(10);
+    dcol->setContentsMargins(24, 22, 24, 22);
+    dcol->setSpacing(12);
+    // 片4(设计):44px inbox 图标(dragOver 时转 accent,applyTheme 染)。
+    m_dropIcon = new QLabel(drop);
+    m_dropIcon->setObjectName(QStringLiteral("stateDropIcon"));
+    m_dropIcon->setAlignment(Qt::AlignCenter);
+    dcol->addWidget(m_dropIcon);
     auto* dropHint = new QLabel(
-        QStringLiteral("把图片或文件夹拖到这里，或点击选择"), drop);
+        QStringLiteral("把图片或文件夹拖到这里，或点击<b>选择</b>"), drop);
     dropHint->setObjectName(QStringLiteral("stateSubtitle"));
+    dropHint->setTextFormat(Qt::RichText);
     dropHint->setAlignment(Qt::AlignCenter);
     dcol->addWidget(dropHint);
     auto* drow = new QHBoxLayout;
@@ -555,6 +564,19 @@ void StateView::clear() {
     hide();
 }
 
+void StateView::setDropHover(bool on) {
+    if (!m_dropzone) return;
+    if (m_dropzone->property("dragOver").toBool() == on) return;
+    m_dropzone->setProperty("dragOver", on);
+    // 属性选择器变更须重抛光才生效。
+    m_dropzone->style()->unpolish(m_dropzone);
+    m_dropzone->style()->polish(m_dropzone);
+    if (m_dropIcon)
+        m_dropIcon->setPixmap(IconRepository::pixmap(
+            QStringLiteral("inbox"), on ? m_accent : m_faint, 44,
+            devicePixelRatioF()));
+}
+
 void StateView::applyTheme() {
     using janus::plugin::IThemeService;
     using janus::plugin::ThemeToken;
@@ -604,12 +626,45 @@ void StateView::applyTheme() {
         m_recentClock->setPixmap(IconRepository::pixmap(
             QStringLiteral("clock"), faint, 15, devicePixelRatioF()));
     m_chipOutline = hairSoft;
+    // 片4:按钮三态 17px 图标(primary 随反白字,secondary/ghost muted)
+    // 与 dropzone inbox 图标;dragOver 染色所需色存成员。
+    m_accent = cyan;
+    m_faint  = faint;
+    QColor onAccent(0xf8, 0xfd, 0xfe), accHover(0x00, 0x83, 0xa6),
+           accPress(0x00, 0x71, 0x94);
+    if (ts) {
+        onAccent = ts->color(ThemeToken::TextOnAccent);
+        accHover = ts->color(ThemeToken::AccentCyanHover);
+        accPress = ts->color(ThemeToken::AccentCyanPress);
+    }
+    const auto tintBtn = [this](const char* name, const char* icon,
+                                const QColor& color) {
+        if (auto* b = findChild<QPushButton*>(QLatin1String(name))) {
+            b->setIcon(QIcon(IconRepository::pixmap(
+                QLatin1String(icon), color, 17, devicePixelRatioF())));
+            b->setIconSize(QSize(17, 17));
+        }
+    };
+    tintBtn("stateOpenBtn", "open", onAccent);
+    tintBtn("stateOpenFolderBtn", "folder", muted);
+    tintBtn("stateRetryBtn", "rotate-cw", onAccent);
+    tintBtn("stateOpenWithBtn", "open", muted);
+    tintBtn("stateSkipBtn", "next", muted);
+    tintBtn("stateCancelBtn", "close", muted);
+    tintBtn("stateOtherFolderBtn", "folder", onAccent);
+    tintBtn("stateEmptyOpenBtn", "open", muted);
+    if (m_dropIcon && m_dropzone && !m_dropzone->property("dragOver").toBool())
+        m_dropIcon->setPixmap(IconRepository::pixmap(
+            QStringLiteral("inbox"), faint, 44, devicePixelRatioF()));
     m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
     update();
     setStyleSheet(QStringLiteral(
         "#stateTitle{font-size:22px;font-weight:600;}"
         "#stateSubtitle{color:%1;font-size:14px;}"
-        "#stateDropzone{border:2px dashed %2;border-radius:14px;}"
+        // 片4(设计 .dropzone):sunken 底;拖入 dragOver 属性态转 accent
+        // 虚线+accent-soft 底(暗色半透明 → HexArgb)。
+        "#stateDropzone{border:2px dashed %2;border-radius:14px;background:%3;}"
+        "#stateDropzone[dragOver=\"true\"]{border:2px dashed %12;background:%13;}"
         "#stateLoadName{font-weight:500;}"
         "#stateErrorTitle{font-size:20px;font-weight:600;color:%4;}"
         "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
@@ -628,6 +683,27 @@ void StateView::applyTheme() {
         "#stateCancelBtn{background:transparent;border:0;color:%6;"
         "padding:8px 18px;border-radius:6px;font-size:14px;font-weight:500;}"
         "#stateCancelBtn:hover{background:%9;color:%5;}"
+        "#stateCancelBtn:pressed{background:%8;}"
+        // 片4(设计 .sbtn 三态):primary=accent 底反白字(hover/press 走
+        // accent-hover/press);secondary=strong 边 raised 底;ghost=透明。
+        "#stateOpenBtn,#stateRetryBtn,#stateOtherFolderBtn{background:%7;"
+        "color:%14;border:0;border-radius:6px;padding:9px 20px;"
+        "font-size:14px;font-weight:500;}"
+        "#stateOpenBtn:hover,#stateRetryBtn:hover,#stateOtherFolderBtn:hover{"
+        "background:%15;}"
+        "#stateOpenBtn:pressed,#stateRetryBtn:pressed,"
+        "#stateOtherFolderBtn:pressed{background:%16;}"
+        "#stateOpenFolderBtn,#stateOpenWithBtn,#stateEmptyOpenBtn{"
+        "border:1px solid %2;background:%11;color:%5;border-radius:6px;"
+        "padding:8px 19px;font-size:14px;font-weight:500;}"
+        "#stateOpenFolderBtn:hover,#stateOpenWithBtn:hover,"
+        "#stateEmptyOpenBtn:hover{background:%9;}"
+        "#stateOpenFolderBtn:pressed,#stateOpenWithBtn:pressed,"
+        "#stateEmptyOpenBtn:pressed{background:%8;}"
+        "#stateSkipBtn{background:transparent;border:0;color:%6;"
+        "padding:8px 18px;border-radius:6px;font-size:14px;font-weight:500;}"
+        "#stateSkipBtn:hover{background:%9;color:%5;}"
+        "#stateSkipBtn:pressed{background:%8;}"
         // 片3 recent chips:药丸(radius 16=半高)+缩略块左置;hover 整
         // 条染青(accent-soft 暗色为半透明 → HexArgb)。标题行 11px faint。
         "#stateRecentTitle{color:%1;font-size:11px;}"
@@ -637,7 +713,8 @@ void StateView::applyTheme() {
         .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name(),
              muted.name(), cyan.name(), active.name(), hoverc.name())
         .arg(hairSoft.name(), raised.name(),
-             accLine.name(QColor::HexArgb), accSoft.name(QColor::HexArgb)));
+             accLine.name(QColor::HexArgb), accSoft.name(QColor::HexArgb),
+             onAccent.name(), accHover.name(), accPress.name()));
 }
 
 void StateView::paintEvent(QPaintEvent*) {

@@ -17,6 +17,7 @@
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFrame>
 #include <QImage>
 #include <QMimeData>
 #include <QTemporaryDir>
@@ -55,7 +56,49 @@ private slots:
     void centralViewMustNotSwallowDrops();
     void dropTargetResolutionReachesWindow();
     void dropLocalFileOpensImage();
+    void dragHoverHighlightsWelcomeDropzone();
 };
+
+// S-STATES 片4:拖入窗口时欢迎屏 dropzone 进入 dragOver 高亮态,离开/
+// 落下即恢复(视觉反馈缺口;drop 处理链本身不动)。
+void MainWindowDropTest::dragHoverHighlightsWelcomeDropzone() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString src = writeImage(QDir(tmp.path()), QStringLiteral("d.png"));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* drop = window.findChild<QFrame*>(QStringLiteral("stateDropzone"));
+    QVERIFY(drop);
+    QVERIFY(!drop->property("dragOver").toBool());
+
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(src)});
+    QDragEnterEvent enter(QPoint(200, 200), Qt::CopyAction, &mime,
+                          Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &enter);
+    QVERIFY(enter.isAccepted());
+    QVERIFY(drop->property("dragOver").toBool());   // 拖入:高亮
+
+    QDragLeaveEvent leave;
+    QApplication::sendEvent(&window, &leave);
+    QVERIFY(!drop->property("dragOver").toBool());  // 离开:恢复
+
+    // 再拖入后落下:落下路径也须清高亮(此后照常走打开链)。
+    QDragEnterEvent enter2(QPoint(200, 200), Qt::CopyAction, &mime,
+                           Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &enter2);
+    QVERIFY(drop->property("dragOver").toBool());
+    QDropEvent dropEv(QPointF(200, 200), Qt::CopyAction, &mime,
+                      Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &dropEv);
+    QVERIFY(!drop->property("dragOver").toBool());
+}
 
 // 根因守卫:中央 ImageView 及其 viewport 不得认领拖放(QGraphicsView 默认
 // acceptDrops=true 会截胡),否则 MainWindow 的拖放兜底永远不触发。

@@ -4532,10 +4532,20 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
-    if (e->mimeData()->hasUrls()) e->acceptProposedAction();
+    if (e->mimeData()->hasUrls()) {
+        e->acceptProposedAction();
+        // S-STATES 片4:欢迎屏 dropzone 拖入高亮(纯视觉;落地仍走 dropEvent)。
+        if (m_stateView) m_stateView->setDropHover(true);
+    }
+}
+
+void MainWindow::dragLeaveEvent(QDragLeaveEvent* e) {
+    if (m_stateView) m_stateView->setDropHover(false);
+    QMainWindow::dragLeaveEvent(e);
 }
 
 void MainWindow::dropEvent(QDropEvent* e) {
+    if (m_stateView) m_stateView->setDropHover(false);   // 片4:落下即恢复
     const auto urls = e->mimeData()->urls();
     if (urls.isEmpty()) return;
     const QString local = urls.first().toLocalFile();

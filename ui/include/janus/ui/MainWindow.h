@@ -109,6 +109,7 @@ protected:
     bool event(QEvent* e) override;         // DevicePixelRatioChange 重渲 qbar 图标(F16/P58)
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
+    void dragLeaveEvent(QDragLeaveEvent* e) override;   // 片4:dropzone 高亮恢复
     void dropEvent(QDropEvent* e) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 

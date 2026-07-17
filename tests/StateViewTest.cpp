@@ -7,6 +7,7 @@
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QDir>
+#include <QFrame>
 #include <QLabel>
 #include <QLocale>
 #include <QProgressBar>
@@ -116,6 +117,52 @@ private slots:
         auto* chip2 = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
         QVERIFY(chip2);
         QTRY_VERIFY_WITH_TIMEOUT(!chip2->icon().isNull(), 5000);
+    }
+
+    // S-STATES 片4(设计 .sbtn/.dropzone):按钮三态 17px IconRepository
+    // 图标;dropzone=44px inbox 图标+sunken 底+dragOver 属性高亮态。
+    void buttonsTriStateIconsAndDropzoneHover() {
+        using janus::plugin::ThemeToken;
+        StateView v(m_ctx);
+        v.showWelcome();
+        auto* open = v.findChild<QPushButton*>(QStringLiteral("stateOpenBtn"));
+        auto* folder =
+            v.findChild<QPushButton*>(QStringLiteral("stateOpenFolderBtn"));
+        QVERIFY(open && folder);
+        QVERIFY(!open->icon().isNull());
+        QCOMPARE(open->iconSize(), QSize(17, 17));
+        QVERIFY(!folder->icon().isNull());
+        v.showError(QStringLiteral("a.psd"), QStringLiteral("x"));
+        for (const char* n : {"stateRetryBtn", "stateOpenWithBtn",
+                              "stateSkipBtn", "stateCancelBtn"}) {
+            auto* b = v.findChild<QPushButton*>(QLatin1String(n));
+            QVERIFY2(b && !b->icon().isNull(), n);
+        }
+        // QSS 三态段:primary=accent 底+onAccent 字;secondary=strong 边
+        // +raised 底;ghost 段含 skip。
+        const QString ss = v.styleSheet();
+        const int ip = ss.indexOf(
+            QStringLiteral("#stateOpenBtn,#stateRetryBtn,#stateOtherFolderBtn{"));
+        QVERIFY(ip >= 0);
+        const QString primary = ss.mid(ip, ss.indexOf(QLatin1Char('}'), ip) - ip);
+        QVERIFY(primary.contains(
+            m_theme->color(ThemeToken::AccentCyan).name()));
+        QVERIFY(primary.contains(
+            m_theme->color(ThemeToken::TextOnAccent).name()));
+        QVERIFY(ss.contains(QStringLiteral(
+            "#stateOpenFolderBtn,#stateOpenWithBtn,#stateEmptyOpenBtn{")));
+        QVERIFY(ss.contains(QStringLiteral("#stateSkipBtn{")));
+        // dropzone:inbox 图标 + dragOver 态段 + setDropHover 开关。
+        auto* icon = v.findChild<QLabel*>(QStringLiteral("stateDropIcon"));
+        QVERIFY(icon);
+        QVERIFY(icon->pixmap().deviceIndependentSize().width() >= 43);
+        QVERIFY(ss.contains(QStringLiteral("#stateDropzone[dragOver=\"true\"]")));
+        auto* dz = v.findChild<QFrame*>(QStringLiteral("stateDropzone"));
+        QVERIFY(dz);
+        v.setDropHover(true);
+        QVERIFY(dz->property("dragOver").toBool());
+        v.setDropHover(false);
+        QVERIFY(!dz->property("dragOver").toBool());
     }
 
     // Codex P2 回归：最近清空后欢迎屏 chips 必须同步清掉。
