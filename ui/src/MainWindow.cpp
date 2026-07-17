@@ -4755,6 +4755,13 @@ void MainWindow::onOpenFromUrl() {
             if (m_urlFetcher) m_urlFetcher->cancel();
         });
     }
+    // 片1复核中1:对话框已显示时重触发只前置,不清用户正在编辑的内容
+    // (剪贴板无链接时 preset 为空,盲 setUrl 会清空输入)。
+    if (m_urlOpenDialog->isVisible()) {
+        m_urlOpenDialog->raise();
+        m_urlOpenDialog->activateWindow();
+        return;
+    }
     m_urlOpenDialog->setUrl(preset);
     m_urlOpenDialog->open();
 }

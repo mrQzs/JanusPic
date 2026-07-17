@@ -54,6 +54,36 @@ private slots:
         QVERIFY(!primary->isEnabled());          // 协议准入同 looksLikeSupportedUrl
         input->setText(QStringLiteral("file:///c:/pic.png"));
         QVERIFY(primary->isEnabled());           // file:// 放行(测试缝口径一致)
+        // 片1复核低5/中2:即时校验边界钉子。
+        input->setText(QStringLiteral("   "));
+        QVERIFY(!primary->isEnabled());          // 纯空白
+        input->setText(QStringLiteral("http:/image.png"));
+        QVERIFY(!primary->isEnabled());          // QUrl 认合法但无主机 → 拒
+        input->setText(QStringLiteral("http://a b.example/x.png"));
+        QVERIFY(!primary->isEnabled());          // 内部空格(StrictMode 拒)
+        input->setText(QStringLiteral("http://a.example/%zz.png"));
+        QVERIFY(!primary->isEnabled());          // 非法 % 转义
+        input->setText(QStringLiteral("https://例子.测试/图.png"));
+        QVERIFY(primary->isEnabled());           // IDN → punycode 合法放行
+        input->setText(QStringLiteral("file://"));
+        QVERIFY(!primary->isEnabled());          // file 无本地路径
+    }
+
+    void enterTriggersDownloadRequested() {
+        // 片1复核低3:输入框内 Return 走 default 按钮真实链路。
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* input = dlg.findChild<QLineEdit*>(QStringLiteral("urlOpenInput"));
+        QSignalSpy req(&dlg, &UrlOpenDialog::downloadRequested);
+        QTest::keyClicks(input, QStringLiteral("https://a.example/x.jpg"));
+        QTest::keyClick(input, Qt::Key_Return);
+        QCOMPARE(req.count(), 1);
+        QVERIFY(dlg.isVisible());
+        // 无效输入时 Return 不触发(主钮禁用)。
+        input->setText(QStringLiteral("http:/nohost.png"));
+        QTest::keyClick(input, Qt::Key_Return);
+        QCOMPARE(req.count(), 1);
     }
 
     void presetPrefillsAndUrlTrims() {
@@ -64,6 +94,11 @@ private slots:
         QVERIFY(primary->isEnabled());
         QCOMPARE(dlg.url(), QStringLiteral("https://a.example/p.png"));   // trim 口径
         QVERIFY(input->text().contains(QStringLiteral("a.example")));
+        // 片1复核低4:预填全选(直接改打即覆盖);空预填清上次输入(重开=白纸)。
+        QCOMPARE(input->selectedText(), input->text());
+        dlg.setUrl(QString());
+        QVERIFY(input->text().isEmpty());
+        QVERIFY(!primary->isEnabled());
     }
 
     void pasteButtonFillsFromClipboard() {

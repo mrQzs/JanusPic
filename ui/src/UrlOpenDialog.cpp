@@ -254,10 +254,18 @@ void UrlOpenDialog::reject() {
 }
 
 void UrlOpenDialog::revalidate() {
-    // 与产品准入同径:looksLikeSupportedUrl(http/https/file;StrictMode);
-    // 加载中主钮压暗禁用(设计 §5)。
-    const bool ok = UrlImageFetcher::looksLikeSupportedUrl(
-        QUrl(url(), QUrl::StrictMode));
+    // 产品准入 looksLikeSupportedUrl 之上,对话框层再加严(片1复核中2):
+    // QUrl 视 http:/image.png 为合法但 host 为空,直提交必然异步失败——
+    // http/https 须有主机,file 须能落到本地路径。加载中主钮压暗(设计 §5)。
+    const QUrl u(url(), QUrl::StrictMode);
+    bool ok = UrlImageFetcher::looksLikeSupportedUrl(u);
+    if (ok) {
+        const QString scheme = u.scheme().toLower();
+        if (scheme == QLatin1String("http") || scheme == QLatin1String("https"))
+            ok = !u.host().isEmpty();
+        else if (scheme == QLatin1String("file"))
+            ok = !u.toLocalFile().isEmpty();
+    }
     m_primary->setEnabled(ok && !m_loading);
 }
 
