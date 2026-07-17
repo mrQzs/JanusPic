@@ -81,6 +81,38 @@ private slots:
             QStringLiteral("FolderTreePanel QTreeView::item:selected")));
     }
 
+    // S-BROWSE 片6:整窗视觉快照(JANUS_SNAP_DIR 门控,人工目检)——
+    // 网格态与详情态各一张,覆盖 browsebar/面包屑/树/网格单元/详情行。
+    void browseWindowSnapshot() {
+        const QByteArray snap = qgetenv("JANUS_SNAP_DIR");
+        if (snap.isEmpty()) QSKIP("设 JANUS_SNAP_DIR 输出快照");
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir(QStringLiteral("album")));
+        writePng(QDir(d.filePath(QStringLiteral("album")))
+                     .filePath(QStringLiteral("in.png")), 40, 30);
+        for (int i = 0; i < 4; ++i)
+            writePng(d.filePath(QStringLiteral("s%1.png").arg(i)), 64, 48);
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1280, 800);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(grid);
+        QTRY_VERIFY(grid->contentHeight() > 0);
+        QTest::qWait(400);   // 等缩略回填
+        window.grab().save(QString::fromLocal8Bit(snap)
+                           + QStringLiteral("/s_browse_grid.png"));
+        QAction* det = findActionByText(&window, QStringLiteral("详情视图"));
+        QVERIFY(det);
+        det->trigger();
+        QTest::qWait(400);
+        window.grab().save(QString::fromLocal8Bit(snap)
+                           + QStringLiteral("/s_browse_details.png"));
+    }
+
     void activatingGridEmitsOpenImageRequested() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir d(tmp.path());
