@@ -45,6 +45,7 @@ public:
     qreal   loadingSpinnerAngleForTest() const;   // 片1:spinner 驱动状态回读
     QString errorTextForTest() const;
     int     recentChipCountForTest() const;
+    int     recentProbedOkCountForTest() const { return m_probedOk.size(); }
     QColor  backgroundForTest() const { return m_bg; }
 
 signals:
@@ -92,7 +93,11 @@ private:
     QLabel*      m_loadName    = nullptr;   // loading 文件名
     QLabel*      m_loadStat    = nullptr;   // 片1:统计行(正在解码 · 大小)
     quint64      m_statGen     = 0;         // 复核中1:异步大小回投世代守卫
-    quint64      m_recentGen   = 0;         // 终审高:预检回投世代守卫
+    // 确认轮高:预检守卫改「路径集指纹」——空列表/换列表天然改 key,
+    // 旧回投必被丢弃(世代计数曾漏空列表分支);同列表重建直接复用已
+    // 验证集,主题/DPR 风暴不再重复投递探测任务(确认轮中2)。
+    QString      m_probeKey;
+    QStringList  m_probedOk;
     LoadPreview* m_loadPreview = nullptr;   // 片1:渐变预览块
     LoadSpinner* m_spinner     = nullptr;   // 片1:conic 环
 

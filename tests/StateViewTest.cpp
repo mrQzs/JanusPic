@@ -193,6 +193,27 @@ private slots:
         QCOMPARE(dz->width(), 460);   // 宽窗回到设计宽
     }
 
+    // 确认轮高:预检在途/完成后清空列表——旧回投须被路径集指纹丢弃,
+    // 不得把已清除路径重新送进解码器(绕过 clearPending 复活卡死风险)。
+    // 不论回投先后到达,结果都必须为 0(时序无关的确定性断言)。
+    void recentProbeDroppedWhenListCleared() {
+        StateView v(m_ctx);
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString p1 = tmp.path() + QStringLiteral("/keep.png");
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::green);
+        QVERIFY(img.save(p1));
+        v.setRecentFiles({p1});   // 发起预检(存在,会回投)
+        v.setRecentFiles({});     // 立即清空:key 清空,在途回投作废
+        QTest::qWait(300);
+        QCOMPARE(v.recentChipCountForTest(), 0);
+        QCOMPARE(v.recentProbedOkCountForTest(), 0);   // 旧回投未复活请求
+        // 重新注入同路径:新 key 下预检照常回投。
+        v.setRecentFiles({p1});
+        QTRY_VERIFY_WITH_TIMEOUT(v.recentProbedOkCountForTest() == 1, 5000);
+    }
+
     // 终审中2:长文件名 chip elide+上限宽,不再撑宽页面。
     void longRecentNameElidedAndBounded() {
         StateView v(m_ctx);

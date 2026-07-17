@@ -13,6 +13,7 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -61,6 +62,17 @@ QThreadPool& stateProbePool() {
     static QThreadPool* pool = [] {
         auto* p = new QThreadPool;
         p->setMaxThreadCount(2);
+        return p;
+    }();
+    return *pool;
+}
+
+// 确认轮中2:加载统计 stat 独立于预检池——两条挂死的 UNC 探测不再
+// 连带饿死统计行回填(故障域解耦;同样有意泄漏)。
+QThreadPool& stateStatPool() {
+    static QThreadPool* pool = [] {
+        auto* p = new QThreadPool;
+        p->setMaxThreadCount(1);
         return p;
     }();
     return *pool;
@@ -535,20 +547,23 @@ QWidget* StateView::buildEmptyFolderPage() {
     col->addWidget(m_emptyPath);
 
     // 支持格式 chips——片5:改按注册表实际支持归组(不再硬编码假可用;
-    // registry 缺席回退设计清单)。
+    // registry 缺席回退设计清单)。确认轮中3:补组后最多 13 枚,单行在
+    // 窄窗(横滚关闭)会裁切——按每行 7 枚折行(行宽 ≈330px,矮于窄窗
+    // 护栏;设计 .formats 本就 wrap)。
     auto* chipsHost = new QWidget(page);
-    auto* chips = new QHBoxLayout(chipsHost);
+    auto* chips = new QGridLayout(chipsHost);
     chips->setContentsMargins(0, 4, 0, 0);
-    chips->setSpacing(6);
-    chips->setAlignment(Qt::AlignCenter);
+    chips->setHorizontalSpacing(6);
+    chips->setVerticalSpacing(6);
     const QStringList exts =
         formatChipLabels(m_ctx ? m_ctx->imageSources() : nullptr);
-    for (const QString& ext : exts) {
-        auto* chip = new QLabel(ext, chipsHost);
+    constexpr int kPerRow = 7;
+    for (int i = 0; i < exts.size(); ++i) {
+        auto* chip = new QLabel(exts.at(i), chipsHost);
         chip->setObjectName(QStringLiteral("stateFormatChip"));
-        chips->addWidget(chip);
+        chips->addWidget(chip, i / kPerRow, i % kPerRow, Qt::AlignCenter);
     }
-    col->addWidget(chipsHost);
+    col->addWidget(chipsHost, 0, Qt::AlignHCenter);
 
     auto* btnRow = new QHBoxLayout;
     btnRow->setSpacing(10);
@@ -606,23 +621,35 @@ void StateView::rebuildRecentChips() {
         wrap->setVisible(n > 0);
     // 终审高:缩略请求前先后台预检存在性——死记录(拔盘/断连 UNC)不得
     // 进解码 worker,否则 ThumbnailLoader 析构 waitForDone 卡死关窗;
-    // 预检在泄漏小池(进程退出不等挂死 stat),世代守卫丢过期回投。
+    // 预检在泄漏小池,回投按路径集指纹校验(确认轮高:含空列表在内的
+    // 任何列表变化都改 key,旧回投必被丢弃)。逐路径独立任务(确认轮
+    // 中1:单任务串行会让一条离线 UNC 挡住后面本地文件)。同指纹重建
+    // (主题/DPR 风暴)复用已验证集,零新探测任务(确认轮中2)。
     // 预检通过后文件被拔的残余竞态窗口极小,与网格/详情共性,记录在案。
-    if (m_recentThumbs && !shown.isEmpty()) {
-        const quint64 gen = ++m_recentGen;
-        QPointer<StateView> guard(this);
-        stateProbePool().start([guard, shown, gen] {
-            QStringList ok;
-            for (const QString& p : shown)
-                if (QFileInfo::exists(p)) ok << p;
+    const QString key = shown.join(QLatin1Char('\n'));
+    if (!m_recentThumbs || shown.isEmpty()) {
+        m_probeKey.clear();     // 空列表:作废在途回投
+        m_probedOk.clear();
+        return;
+    }
+    if (key == m_probeKey) {
+        for (const QString& p : m_probedOk) m_recentThumbs->request(p, 64);
+        return;                 // 在途探测回投仍按同 key 有效,会自行补全
+    }
+    m_probeKey = key;
+    m_probedOk.clear();
+    QPointer<StateView> guard(this);
+    for (const QString& p : shown) {
+        stateProbePool().start([guard, p, key] {
+            if (!QFileInfo::exists(p)) return;   // 死记录:静默无缩略
             QMetaObject::invokeMethod(
                 QCoreApplication::instance(),
-                [guard, ok, gen] {
-                    if (!guard || gen != guard->m_recentGen
+                [guard, p, key] {
+                    if (!guard || key != guard->m_probeKey
                         || !guard->m_recentThumbs)
                         return;
-                    for (const QString& p : ok)
-                        guard->m_recentThumbs->request(p, 64);
+                    guard->m_probedOk << p;
+                    guard->m_recentThumbs->request(p, 64);
                 },
                 Qt::QueuedConnection);
         });
@@ -650,9 +677,10 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     const quint64 gen = ++m_statGen;
     if (!fullPath.isEmpty()) {
         QPointer<StateView> guard(this);
-        // 终审中1:独立小池(并发2)——快速切换断连 UNC 时旧查询占线程
-        // 不再波及全局池;过期结果由世代守卫丢弃。
-        stateProbePool().start([guard, fullPath, gen] {
+        // 终审中1:独立小池——快速切换断连 UNC 时旧查询占线程不再波及
+        // 全局池;与 recent 预检分池(确认轮中2:故障域解耦);过期结果
+        // 由世代守卫丢弃。
+        stateStatPool().start([guard, fullPath, gen] {
             const QFileInfo fi(fullPath);
             const qint64 bytes = fi.exists() ? fi.size() : -1;
             QMetaObject::invokeMethod(
@@ -904,22 +932,25 @@ void StateView::changeEvent(QEvent* e) {
 
 bool StateView::event(QEvent* e) {
     // 终审低2:DevicePixelRatioChange 在 Qt6 于 event() 内部消化、不转发
-    // changeEvent——跨缩放屏后按新 DPR 重出按钮图标与缩略。
+    // changeEvent——跨缩放屏后按新 DPR 重出按钮图标与缩略。确认轮低1:
+    // 先走基类让内部 DPI 缓存更新,再重出栅格(仓内 BrandBadge 等同序)。
+    const bool handled = QWidget::event(e);
     if (e->type() == QEvent::DevicePixelRatioChange && !m_applyingTheme) {
         m_applyingTheme = true;
         applyTheme();
         rebuildRecentChips();
         m_applyingTheme = false;
     }
-    return QWidget::event(e);
+    return handled;
 }
 
 void StateView::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
     // 终审中2:dropzone 宽=min(设计 460, 视口宽-余量)——横滚关闭的
-    // 滚动壳下固定 460 会在窄窗被裁切、按钮不可达。
+    // 滚动壳下固定 460 会在窄窗被裁切、按钮不可达。确认轮低2:下限不
+    // 强制 200(超窄窗仍会裁),按可用宽一路收缩,实际下限由内容撑。
     if (m_dropzone)
-        m_dropzone->setFixedWidth(qMax(200, qMin(460, width() - 48)));
+        m_dropzone->setFixedWidth(qBound(0, width() - 48, 460));
 }
 
 QString StateView::loadingTextForTest() const { return m_loadName ? m_loadName->text() : QString(); }
