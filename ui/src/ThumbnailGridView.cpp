@@ -8,6 +8,7 @@
 #include <QMouseEvent>
 #include <QLocale>
 #include <QPainter>
+#include <QPainterPath>
 #include <QResizeEvent>
 #include <QScrollBar>
 
@@ -31,6 +32,8 @@ bool isRawExt(const QString& ext) {
 }
 
 ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(parent) {
+    viewport()->setMouseTracking(true);   // S-BROWSE 片3:hover 态
+
     setFocusPolicy(Qt::StrongFocus);   // 否则滚动区控件拿不到键盘焦点,Return/Enter 处理形同虚设
     verticalScrollBar()->setSingleStep(24);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, viewport(),
@@ -175,8 +178,61 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
                         if (m_loader) m_loader->request(e.path, m_cellSize);   // 仅可视单元请求
                     }
                 } else {
+                    // S-BROWSE 片3(设计 .cell.folder):sunken 底 + 46% 青
+                    // 文件夹剪影(sw1.4,自绘 24 单位 path,免 IconRepository
+                    // 依赖=免直编目标扩链)+ 右下「N 项」计数药丸。
                     p.fillRect(thumbRect, altBase);
-                    p.drawText(thumbRect, Qt::AlignCenter, QStringLiteral("📁"));
+                    const qreal iconEdge = thumbRect.width() * 0.46;
+                    const qreal fscale = iconEdge / 24.0;
+                    QColor fcolor = highlight;
+                    fcolor.setAlpha(230);
+                    p.save();
+                    p.setRenderHint(QPainter::Antialiasing);
+                    p.translate(
+                        thumbRect.x() + (thumbRect.width() - iconEdge) / 2.0,
+                        thumbRect.y() + (thumbRect.height() - iconEdge) / 2.0);
+                    p.scale(fscale, fscale);
+                    QPainterPath fp;   // 设计 #i-folder 折角剪影近似
+                    fp.moveTo(3, 17);
+                    fp.lineTo(3, 7);
+                    fp.quadTo(3, 5, 5, 5);
+                    fp.lineTo(8.6, 5);
+                    fp.lineTo(10.6, 7);
+                    fp.lineTo(19, 7);
+                    fp.quadTo(21, 7, 21, 9);
+                    fp.lineTo(21, 17);
+                    fp.quadTo(21, 19, 19, 19);
+                    fp.lineTo(5, 19);
+                    fp.quadTo(3, 19, 3, 17);
+                    p.setPen(QPen(fcolor, 1.4, Qt::SolidLine, Qt::RoundCap,
+                                  Qt::RoundJoin));
+                    p.setBrush(Qt::NoBrush);
+                    p.drawPath(fp);
+                    p.restore();
+                    // 计数药丸(设计 .fcount:right 8 bottom 7,raised 底
+                    // hairline 边 faint 字)。
+                    const QString cnt = QStringLiteral("%1 项").arg(e.childCount);
+                    const QFontMetrics pfm = p.fontMetrics();
+                    const int ph = pfm.height() + 2;
+                    const int pw = pfm.horizontalAdvance(cnt) + 14;
+                    const QRect pill(thumbRect.right() - 8 - pw,
+                                     thumbRect.bottom() - 7 - ph, pw, ph);
+                    p.setRenderHint(QPainter::Antialiasing);
+                    p.setPen(QPen(palette().color(QPalette::Mid), 1));
+                    p.setBrush(base);
+                    p.drawRoundedRect(pill, ph / 2.0, ph / 2.0);
+                    p.setPen(palette().color(QPalette::PlaceholderText));
+                    p.drawText(pill, Qt::AlignCenter, cnt);
+                    p.setBrush(Qt::NoBrush);
+                    p.setRenderHint(QPainter::Antialiasing, false);
+                }
+                // S-BROWSE 片3 hover 描边(设计 outline accent-line):
+                // 选中优先覆盖。
+                if (e.path == m_hoverPath && e.path != m_focusPath) {
+                    QColor line = highlight;
+                    line.setAlpha(120);
+                    p.setPen(QPen(line, 1));
+                    p.drawRect(thumbRect.adjusted(0, 0, -1, -1));
                 }
                 // 选中描边:adjusted(1,1,-1,-1) 内缩 1px,避免描边在单元边缘被裁剪
                 if (e.path == m_focusPath) {
@@ -255,7 +311,7 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
                 // cmeta 行(设计):图片 W×H · 大小;文件夹 N 项。
                 QString meta;
                 if (e.isFolder) {
-                    meta = QStringLiteral("%1 项").arg(e.childCount);
+                    meta = QStringLiteral("文件夹");   // 片3:计数迁右下药丸(设计)
                 } else {
                     if (e.pixelSize.isValid())
                         meta = QStringLiteral("%1×%2 · %3")
@@ -275,6 +331,25 @@ void ThumbnailGridView::paintEvent(QPaintEvent*) {
         }
         y += rows * cellStride;
     }
+}
+
+// S-BROWSE 片3:hover 追踪——变更即整视口重绘(虚拟化网格局部失效
+// 收益有限,单帧重绘可接受)。
+void ThumbnailGridView::mouseMoveEvent(QMouseEvent* e) {
+    const QString hp = entryPathAt(e->pos());
+    if (hp != m_hoverPath) {
+        m_hoverPath = hp;
+        viewport()->update();
+    }
+    QAbstractScrollArea::mouseMoveEvent(e);
+}
+
+void ThumbnailGridView::leaveEvent(QEvent* e) {
+    if (!m_hoverPath.isEmpty()) {
+        m_hoverPath.clear();
+        viewport()->update();
+    }
+    QAbstractScrollArea::leaveEvent(e);
 }
 
 QString ThumbnailGridView::entryPathAt(const QPoint& vp) const {

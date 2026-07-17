@@ -153,6 +153,120 @@ private slots:
         QCOMPARE(view.cellSizeForTest(), 120);   // 下限夹取
     }
 
+    // S-BROWSE 片3:文件夹单元=青色剪影+右下计数药丸(替 emoji);
+    // palette 钉探针色平台无关(Highlight=剪影、Mid=药丸边)。
+    void folderCellRendersIconAndCountPill() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkpath(QStringLiteral("album")));
+        writePng(QDir(d.filePath(QStringLiteral("album")))
+                     .filePath(QStringLiteral("in1.png")), 8, 8);
+        writePng(QDir(d.filePath(QStringLiteral("album")))
+                     .filePath(QStringLiteral("in2.png")), 8, 8);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(800, 600);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        QPalette pal = view.palette();
+        const QColor kIcon(25, 179, 196);     // 剪影探针(青)
+        const QColor kPillEdge(219, 39, 119); // 药丸边探针(品红)
+        pal.setColor(QPalette::Highlight, kIcon);
+        pal.setColor(QPalette::Mid, kPillEdge);
+        view.setPalette(pal);
+
+        QImage shot(view.viewport()->size(), QImage::Format_ARGB32);
+        shot.fill(Qt::white);
+        view.viewport()->render(&shot);
+        const auto hasNear = [&shot](const QRect& r, QColor want, int tol) {
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    if (!shot.rect().contains(x, y)) continue;
+                    const QColor c = shot.pixelColor(x, y);
+                    if (qAbs(c.red() - want.red()) <= tol
+                        && qAbs(c.green() - want.green()) <= tol
+                        && qAbs(c.blue() - want.blue()) <= tol)
+                        return true;
+                }
+            return false;
+        };
+        // 格 0=album 文件夹:缩略区(22,36)+168 见方。
+        const QRect thumb(22, 36, 168, 168);
+        QVERIFY2(hasNear(thumb, kIcon, 60),      // 剪影描边像素在
+                 "folder 剪影未渲出(emoji 时代无 accent 像素)");
+        const QRect pillZone(22 + 168 - 90, 36 + 168 - 40, 90, 40);
+        QVERIFY2(hasNear(pillZone, kPillEdge, 60),
+                 "计数药丸边未渲出");
+    }
+
+    // S-BROWSE 片3:hover 描边随鼠标进出(accent-line 半透明,选中覆盖)。
+    void hoverOutlineTracksMouse() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath(QStringLiteral("a.png")), 8, 8);
+        writePng(d.filePath(QStringLiteral("b.png")), 8, 8);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(800, 600);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        QPalette pal = view.palette();
+        const QColor kProbe(25, 179, 196);
+        pal.setColor(QPalette::Highlight, kProbe);
+        view.setPalette(pal);
+
+        const QPoint inCell0(22 + 84, 36 + 84);
+        QMouseEvent mv(QEvent::MouseMove, QPointF(inCell0), QPointF(inCell0),
+                       view.viewport()->mapToGlobal(inCell0), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mv);
+        // 状态级断言先行:hover 命中该格(像素断言其上再验描边)。
+        QVERIFY2(!view.hoverPathForTest().isEmpty(),
+                 qPrintable(QStringLiteral("hover 未命中,pos 可能偏移")));
+
+        const auto edgeHasTint = [&view]() {
+            QImage shot(view.viewport()->size(), QImage::Format_ARGB32);
+            shot.fill(Qt::white);
+            view.viewport()->render(&shot);
+            // 格 0 顶缘行带(y 33..40,布局取整余量):alpha120 青在浅底
+            // ≈蓝绿显著高于红。
+            for (int y = 33; y <= 40; ++y)
+                for (int x = 24; x < 22 + 166; ++x) {
+                    const QColor c = shot.pixelColor(x, y);
+                    // alpha120 青混灰占位底(altBase)后 b≈174:判「蓝绿
+                    // 显著高于红」而非绝对亮度。
+                    if (c.blue() > c.red() + 25 && c.blue() > 140
+                        && c.green() > c.red())
+                        return true;
+                }
+            return false;
+        };
+        QVERIFY2(edgeHasTint(), "hover 描边未出现");
+
+        // 移出到留白:描边消失。
+        const QPoint inGap(10, 300);
+        QMouseEvent mv2(QEvent::MouseMove, QPointF(inGap), QPointF(inGap),
+                        view.viewport()->mapToGlobal(inGap), Qt::NoButton,
+                        Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mv2);
+        QVERIFY2(!edgeHasTint(), "移出后 hover 描边未清");
+    }
+
     // B1 star 收藏角标:注入收藏集后,收藏单元右上渲出琥珀星,未收藏格无;
     // 清空集合星移除。
     void starBadgeRendersForStarredPaths() {

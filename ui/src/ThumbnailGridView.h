@@ -30,6 +30,7 @@ public:
     QString focusPath() const { return m_focusPath; }
 
     QString entryPathAt(const QPoint& viewportPos) const;   // 命中测试；无命中返回 {}
+    QString hoverPathForTest() const { return m_hoverPath; }   // 片3:hover 态回读
     void    selectByPath(const QString& path);              // 程序化选中 + 发 focusEntryChanged
     void    activateFocused();                              // 发 activated(focusPath)
 
@@ -55,6 +56,8 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;   // S-BROWSE 片3:hover 追踪
+    void leaveEvent(QEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
 
 private:
@@ -69,6 +72,7 @@ private:
     int   m_cols = 1;
     int   m_contentH = 0;
     QString m_focusPath;
+    QString m_hoverPath;   // S-BROWSE 片3:hover 单元(描边 accent-line)
 
     QHash<QString, QPixmap> m_cache;
     QSet<QString> m_starred;      // B1:收藏路径集(星角标)
