@@ -68,8 +68,6 @@ private:
     void setHoverPath(const QString& hp);
     // 复核中:滚动/重排/重建后指针未动也要重命中,hover 不随旧路径漂移。
     void updateHoverFromCursor();
-    // 路径 → 单元视口矩形(含名称区);不在模型返回空矩形。
-    QRect cellRectFor(const QString& path) const;
     // 垂直行步进(单一来源):缩略图高 + 名称区高 + 间距。定义于 .cpp(依赖匿名命名空间常量)。
     int rowPitch() const;
 
@@ -82,6 +80,9 @@ private:
     QString m_hoverPath;   // S-BROWSE 片3:hover 单元(描边 accent-line)
 
     QHash<QString, QPixmap> m_cache;
+    // 终轮复核中5:paint 每帧重建的可视单元矩形表——hover 局部失效
+    // O(1) 查表,不再对模型做 O(N) 路径扫描。
+    QHash<QString, QRect> m_visibleCellRect;
     QSet<QString> m_starred;      // B1:收藏路径集(星角标)
     QPixmap       m_starBadge;    // 按 cellSize 缓存的 favorite-on 渲染
     QHash<QString, int> m_ratings;   // 片4:路径 → 评分(1..5;缺省无点)

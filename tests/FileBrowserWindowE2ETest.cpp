@@ -1,5 +1,6 @@
 #include "janus/ui/FileBrowserWindow.h"
 #include "BrowseModel.h"
+#include "BrowseDetailsView.h"
 #include "ThumbnailGridView.h"
 #include "BreadcrumbBar.h"
 
@@ -12,9 +13,11 @@
 #include "janus/base/Logger.h"
 
 #include <QPushButton>
+#include <QIcon>
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QLabel>
+#include <QTreeView>
 #include <QtTest/QtTest>
 #include <QAction>
 #include <QApplication>
@@ -102,15 +105,43 @@ private slots:
         auto* grid = window.findChild<ThumbnailGridView*>();
         QVERIFY(grid);
         QTRY_VERIFY(grid->contentHeight() > 0);
-        QTest::qWait(400);   // 等缩略回填
-        window.grab().save(QString::fromLocal8Bit(snap)
-                           + QStringLiteral("/s_browse_grid.png"));
+        // 终轮复核低5:条件等待替代定长 400ms——4 图缩略齐备再抓,
+        // 高负载下不再抓到占位灰块。
+        QTRY_VERIFY_WITH_TIMEOUT(grid->cachedThumbnailCountForTest() >= 4,
+                                 8000);
+        // 终轮复核中3:目录先建、save 必验——目录缺失/不可写时快照
+        // 静默丢失曾照样绿。
+        const QString snapDir = QString::fromLocal8Bit(snap);
+        QVERIFY2(QDir().mkpath(snapDir), qPrintable(snapDir));
+        QVERIFY(window.grab().save(snapDir
+                                   + QStringLiteral("/s_browse_grid.png")));
         QAction* det = findActionByText(&window, QStringLiteral("详情视图"));
         QVERIFY(det);
         det->trigger();
-        QTest::qWait(400);
-        window.grab().save(QString::fromLocal8Bit(snap)
-                           + QStringLiteral("/s_browse_details.png"));
+        // 详情缩略列全部回填(4 图片行 icon 非空)再抓。
+        auto* details = window.findChild<janus::ui::BrowseDetailsView*>();
+        QVERIFY(details);
+        auto* dtree = details->findChild<QTreeView*>();
+        QVERIFY(dtree);
+        const auto detailThumbsFilled = [dtree]() {
+            auto* m = dtree->model();
+            int filled = 0;
+            for (int g = 0; g < m->rowCount(); ++g) {
+                const QModelIndex group = m->index(g, 0);
+                for (int r = 0; r < m->rowCount(group); ++r) {
+                    const QModelIndex nameIdx = m->index(r, 1, group);
+                    if (m->data(nameIdx, Qt::UserRole).toString()
+                            .endsWith(QStringLiteral(".png"))
+                        && !m->data(m->index(r, 0, group), Qt::DecorationRole)
+                                .value<QIcon>().isNull())
+                        ++filled;
+                }
+            }
+            return filled;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(detailThumbsFilled() >= 4, 8000);
+        QVERIFY(window.grab().save(snapDir
+                                   + QStringLiteral("/s_browse_details.png")));
     }
 
     void activatingGridEmitsOpenImageRequested() {

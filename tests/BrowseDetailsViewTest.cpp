@@ -168,8 +168,9 @@ private slots:
         QVERIFY(!tree->uniformRowHeights());
         QVERIFY(tree->visualRect(picThumb).height()
                 >= tree->iconSize().height());
+        // 终轮复核中4:分组子行+根装饰=两级缩进,列宽须整体容下。
         QVERIFY(tree->columnWidth(0)
-                >= tree->indentation() + tree->iconSize().width());
+                >= 2 * tree->indentation() + tree->iconSize().width());
     }
 
     // 复核修正(片3+4 低级项):迟到结果集成边界——旧目录 ready 迟到于
@@ -277,11 +278,15 @@ private slots:
 
         // 触发一次 reset(重新分组，不重扫)——only.png 仍在
         model.setGroupMode(BrowseModel::GroupMode::Date);
+        // 终轮复核高1:reset 时须**广播**空焦点——静默清空会让宿主
+        // 继续持旧目录文件,「删除」可误删上一目录的文件。
+        QTRY_COMPARE(focus.count(), 2);
+        QVERIFY(focus.at(1).at(0).toString().isEmpty());
         // 重建后重新选中同一条目：复位 m_lastFocusPath 后应再次发出焦点
         const QModelIndex g2 = tree->model()->index(0, 0);
         tree->setCurrentIndex(tree->model()->index(0, 0, g2));
-        QTRY_COMPARE(focus.count(), 2);
-        QCOMPARE(focus.at(1).at(0).toString(), QDir(tmp.path()).absoluteFilePath("only.png"));
+        QTRY_COMPARE(focus.count(), 3);
+        QCOMPARE(focus.at(2).at(0).toString(), QDir(tmp.path()).absoluteFilePath("only.png"));
     }
 };
 

@@ -145,6 +145,12 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
             &BrowseDetailsView::requestVisibleThumbnails);
     connect(m_tree->verticalScrollBar(), &QScrollBar::valueChanged, this,
             [this] { scheduleThumbRequests(); });
+    // 终轮复核中2:折叠/展开分组改变可视行集合(滚动值可不变),
+    // 新露出的行同样要补缩略请求。
+    connect(m_tree, &QTreeView::expanded, this,
+            [this] { scheduleThumbRequests(); });
+    connect(m_tree, &QTreeView::collapsed, this,
+            [this] { scheduleThumbRequests(); });
 
     // 由当前行变化驱动焦点:同时覆盖鼠标选择与键盘方向键(clicked 仅覆盖鼠标)。
     connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
@@ -214,7 +220,12 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
         connect(m_model, &BrowseModel::reset, this, [this] {
             // 复位焦点去重态:树重建后即便重选同一路径，也应再次发出焦点
             //（与 ThumbnailGridView::rebuildFromModel 清焦点保持一致）。
-            m_lastFocusPath.clear();
+            // 终轮复核高1:清空须**广播**——静默清空会吞掉空焦点信号,
+            // 宿主继续持旧目录文件,「删除」可误删上一目录的文件。
+            if (!m_lastFocusPath.isEmpty()) {
+                m_lastFocusPath.clear();
+                emit focusEntryChanged(QString());
+            }
             rebuild();
         });
     }
@@ -285,8 +296,10 @@ void BrowseDetailsView::rebuild() {
         hdr->setSectionResizeMode(Col::Size, QHeaderView::ResizeToContents);
         hdr->setSectionResizeMode(Col::Dim, QHeaderView::ResizeToContents);
         // 复核中:缩略列宽=树缩进+图宽+余量(原 fh*3.2 扣缩进后不够容图)。
+        // 终轮复核中4:条目是分组子行且开根装饰=两级缩进(展开标记级+
+        // 自身层级),单倍缩进仍会裁图。
         m_tree->setColumnWidth(Col::Thumb,
-                               m_tree->indentation()
+                               2 * m_tree->indentation()
                                    + m_tree->iconSize().width() + 16);
     }
 }

@@ -1,12 +1,17 @@
 #include "FolderTreePanel.h"
 
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFileSystemModel>
 #include <QListWidget>
+#include <QPointer>
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
 #include <QPainter>
+#include <QThreadPool>
 #include <QTreeView>
 #include <QLabel>
 #include <QProgressBar>
@@ -20,11 +25,14 @@ namespace {
 // S-BROWSE 片5(设计 .drive):驱动器节点行内嵌用量条+标签——顶级行
 // (「此电脑」直下即各盘)加高一倍,默认绘制后追加 5px 药丸条
 // (accent 填充,>90% 琥珀 warn)与「X% 已用 · 剩余 Y GB」小字。
-// QStorageInfo 每盘取一次缓存(paint 频度高,盘查询有 IO 代价)。
+// 终轮复核高2:paint 禁同步查盘(离线映射盘/慢 NAS 首绘会冻结 UI)——
+// QStorageInfo 全部走后台线程,paint 只读缓存,回投后局部刷新;
+// 中1:缓存 30s TTL 后台重查(容量变化/U 盘重插/网络盘恢复可见),
+// 刷新期间沿用旧值显示。缓存仅 GUI 线程读写(回投经队列)。
 class DriveUsageDelegate final : public QStyledItemDelegate {
 public:
-    explicit DriveUsageDelegate(QFileSystemModel* model, QObject* parent)
-        : QStyledItemDelegate(parent), m_model(model) {}
+    explicit DriveUsageDelegate(QFileSystemModel* model, QTreeView* view)
+        : QStyledItemDelegate(view), m_model(model), m_view(view) {}
 
     QSize sizeHint(const QStyleOptionViewItem& opt,
                    const QModelIndex& index) const override {
@@ -40,13 +48,25 @@ public:
             QStyledItemDelegate::paint(p, opt, index);
             return;
         }
+        // 终轮复核低1:先以整行矩形铺状态底(QSS ::item hover/选中
+        // 药丸盖住用量区),再在标题区跑默认绘制——其同色底完全落在
+        // 整行底之内,无缝无断裂。
+        QStyleOptionViewItem bg(opt);
+        initStyleOption(&bg, index);
+        bg.rect = opt.rect;
+        bg.text.clear();
+        bg.icon = QIcon();
+        const QWidget* w = opt.widget;
+        QStyle* st = w ? w->style() : QApplication::style();
+        st->drawPrimitive(QStyle::PE_PanelItemViewItem, &bg, p, w);
+
         const int extra = opt.fontMetrics.height() + 8;
         QStyleOptionViewItem top(opt);
         top.rect.setHeight(opt.rect.height() - extra);
         QStyledItemDelegate::paint(p, top, index);
 
         const Usage u = usageFor(m_model->filePath(index));
-        if (!u.valid) return;
+        if (!u.valid) return;   // 查询在途/不可用:先只画标题行
         const QRect zone(opt.rect.left() + 4,
                          opt.rect.bottom() - extra + 2,
                          opt.rect.width() - 8, extra - 4);
@@ -57,12 +77,15 @@ public:
         p->setPen(Qt::NoPen);
         p->setBrush(opt.palette.color(QPalette::Midlight));
         p->drawRoundedRect(track, barH / 2.0, barH / 2.0);
-        // >90% 琥珀警示(设计 .warn;painter 硬编码同网格徽标先例)。
-        p->setBrush(u.usedPct > 90 ? QColor(0xf0, 0xa5, 0x2f)
-                                   : opt.palette.color(QPalette::Highlight));
-        QRect fill = track;
-        fill.setWidth(qMax(barH, track.width() * u.usedPct / 100));
-        p->drawRoundedRect(fill, barH / 2.0, barH / 2.0);
+        // 终轮复核低4:0% 近空卷不画填充段(原 qMax 强制最小宽误示已用)。
+        if (u.usedPct > 0) {
+            // >90% 琥珀警示(设计 .warn;painter 硬编码同网格徽标先例)。
+            p->setBrush(u.usedPct > 90 ? QColor(0xf0, 0xa5, 0x2f)
+                                       : opt.palette.color(QPalette::Highlight));
+            QRect fill = track;
+            fill.setWidth(qMax(barH, track.width() * u.usedPct / 100));
+            p->drawRoundedRect(fill, barH / 2.0, barH / 2.0);
+        }
         p->setPen(opt.palette.color(QPalette::PlaceholderText));
         QFont small = opt.font;
         small.setPixelSize(qMax(8, qRound(opt.fontMetrics.height() * 0.58)));
@@ -77,7 +100,13 @@ public:
     }
 
 private:
-    struct Usage { bool valid = false; int usedPct = 0; qlonglong freeGb = 0; };
+    struct Usage {
+        bool valid = false;
+        int usedPct = 0;
+        qlonglong freeGb = 0;
+        qint64 at = 0;         // 上次成功回投毫秒时戳(0=从未)
+        bool pending = false;  // 后台查询在途,不重复发
+    };
 
     bool isDrive(const QModelIndex& index) const {
         // QFileSystemModel setRootPath(""):盘符行的 parent 即隐形根。
@@ -86,22 +115,49 @@ private:
     }
 
     Usage usageFor(const QString& rootPath) const {
-        auto it = m_cache.constFind(rootPath);
-        if (it != m_cache.constEnd()) return it.value();
-        Usage u;
-        const QStorageInfo si(rootPath);
-        if (si.isValid() && si.isReady() && si.bytesTotal() > 0) {
-            u.valid = true;
-            u.usedPct = int((si.bytesTotal() - si.bytesAvailable()) * 100
-                            / si.bytesTotal());
-            u.freeGb = si.bytesAvailable() / (1024 * 1024 * 1024);
+        Usage& u = m_cache[rootPath];   // 未命中即默认占位
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (!u.pending && (u.at == 0 || now - u.at > 30000)) {
+            u.pending = true;
+            fetchAsync(rootPath);
         }
-        m_cache.insert(rootPath, u);
         return u;
     }
 
+    // 后台查盘:QStorageInfo 构造可能阻塞(网络盘),放线程池;结果经
+    // 队列回投 GUI 线程写缓存并局部刷新。QPointer 只在 GUI 线程解引用。
+    void fetchAsync(const QString& rootPath) const {
+        QPointer<const DriveUsageDelegate> guard(this);
+        QThreadPool::globalInstance()->start([guard, rootPath] {
+            Usage u;
+            const QStorageInfo si(rootPath);
+            if (si.isValid() && si.isReady() && si.bytesTotal() > 0) {
+                u.valid = true;
+                u.usedPct = int((si.bytesTotal() - si.bytesAvailable()) * 100
+                                / si.bytesTotal());
+                u.freeGb = si.bytesAvailable() / (1024 * 1024 * 1024);
+            }
+            QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [guard, rootPath, u] {
+                    if (!guard) return;
+                    Usage& slot = guard->m_cache[rootPath];
+                    const bool changed = u.valid != slot.valid
+                                         || u.usedPct != slot.usedPct
+                                         || u.freeGb != slot.freeGb;
+                    slot = u;
+                    slot.at = QDateTime::currentMSecsSinceEpoch();
+                    slot.pending = false;
+                    if (changed && guard->m_view)
+                        guard->m_view->viewport()->update();
+                },
+                Qt::QueuedConnection);
+        });
+    }
+
     QFileSystemModel* m_model = nullptr;
-    mutable QHash<QString, Usage> m_cache;   // 每盘一次(paint 高频)
+    QPointer<QTreeView> m_view;
+    mutable QHash<QString, Usage> m_cache;   // 仅 GUI 线程读写
 };
 
 }  // namespace

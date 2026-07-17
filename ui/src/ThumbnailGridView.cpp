@@ -129,6 +129,7 @@ void ThumbnailGridView::rebuildFromModel() {
 void ThumbnailGridView::resizeEvent(QResizeEvent* e) {
     QAbstractScrollArea::resizeEvent(e);
     relayout();
+    updateHoverFromCursor();   // 终轮复核低2:列数变化后静止指针重命中
 }
 
 void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
@@ -141,6 +142,7 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
     // 复核中:尊重脏区——hover 局部失效时只重绘旧/新两格,不再整屏。
     const QRect dirty = ev->rect();
     p.fillRect(dirty, base);
+    m_visibleCellRect.clear();   // 可视矩形表每帧全量重建(中5)
     if (!m_model) return;
 
     const int scroll = verticalScrollBar()->value();
@@ -169,11 +171,12 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 const auto& e = m_model->entryAt(g, idx);
                 const int x = kPad + c * (m_cellSize + kGap);
                 const QRect thumbRect(x, rowTop - scroll, m_cellSize, m_cellSize);
+                const QRect cellFull(x, rowTop - scroll, m_cellSize,
+                                     m_cellSize + kCaptionH);
+                // 矩形表在脏区跳过**之前**登记:局部重绘帧也保全表。
+                m_visibleCellRect.insert(e.path, cellFull);
                 // 单元整体(含名称区)不在脏区:跳过,文本整形也省掉。
-                if (!dirty.intersects(
-                        QRect(x, rowTop - scroll, m_cellSize,
-                              m_cellSize + kCaptionH)))
-                    continue;
+                if (!dirty.intersects(cellFull)) continue;
 
                 // 缩略图(缓存命中即画,否则占位 + 请求)
                 if (!e.isFolder) {
@@ -232,8 +235,10 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     int pw = pfm.horizontalAdvance(cnt) + 14;
                     if (pw > maxPw) {
                         cnt = pfm.elidedText(cnt, Qt::ElideRight, maxPw - 14);
-                        pw = qMax(ph, qMin(maxPw,
-                                           pfm.horizontalAdvance(cnt) + 14));
+                        // 终轮低3:钳制最后做——qMax 在外侧曾令极端大
+                        // 字体(ph>maxPw)再次突破上限。
+                        pw = qMin(maxPw, qMax(ph,
+                                              pfm.horizontalAdvance(cnt) + 14));
                     }
                     const QRect pill(thumbRect.right() - 8 - pw,
                                      thumbRect.bottom() - 7 - ph, pw, ph);
@@ -376,15 +381,19 @@ void ThumbnailGridView::setHoverPath(const QString& hp) {
     const QString old = m_hoverPath;
     m_hoverPath = hp;
     // 复核中:跨格 hover 只失效旧/新两格(描边外沿留 2px 余量),不再
-    // 整视口重绘;单元矩形不可得(条目已不在模型)退整视口。
-    bool partial = true;
+    // 整视口重绘。矩形从上一帧可视矩形表 O(1) 取(终轮中5:原按模型
+    // O(N) 扫,万级目录跨格 hover 卡顿);表未命中(首帧前/重排后表
+    // 陈旧)退整视口保正确。
+    bool full = false;
     for (const QString& path : {old, hp}) {
         if (path.isEmpty()) continue;
-        const QRect r = cellRectFor(path);
-        if (r.isNull()) { partial = false; break; }
-        viewport()->update(r.adjusted(-2, -2, 2, 2));
+        const auto it = m_visibleCellRect.constFind(path);
+        if (it != m_visibleCellRect.constEnd())
+            viewport()->update(it.value().adjusted(-2, -2, 2, 2));
+        else
+            full = true;
     }
-    if (!partial) viewport()->update();
+    if (full) viewport()->update();
 }
 
 void ThumbnailGridView::updateHoverFromCursor() {
@@ -393,27 +402,6 @@ void ThumbnailGridView::updateHoverFromCursor() {
     const QPoint vp = viewport()->mapFromGlobal(QCursor::pos());
     setHoverPath(viewport()->rect().contains(vp) ? entryPathAt(vp)
                                                  : QString());
-}
-
-QRect ThumbnailGridView::cellRectFor(const QString& path) const {
-    if (path.isEmpty() || !m_model) return {};
-    const int scroll = verticalScrollBar()->value();
-    const int cellStride = rowPitch();
-    const int cols = std::max(1, m_cols);
-    int y = 0;
-    for (int g = 0; g < m_model->groupCount(); ++g) {
-        y += kHeaderH;
-        const int n = m_model->itemCount(g);
-        for (int i = 0; i < n; ++i) {
-            if (m_model->entryAt(g, i).path != path) continue;
-            const int r = i / cols, c = i % cols;
-            return QRect(kPad + c * (m_cellSize + kGap),
-                         y + r * cellStride - scroll, m_cellSize,
-                         m_cellSize + kCaptionH);
-        }
-        y += ((n + cols - 1) / cols) * cellStride;
-    }
-    return {};
 }
 
 QString ThumbnailGridView::entryPathAt(const QPoint& vp) const {
