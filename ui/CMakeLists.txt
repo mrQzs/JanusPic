@@ -58,6 +58,8 @@ set(_sources
     src/CompareController.h
     src/CompareWindow.cpp
     src/CompareWindow.h
+    src/PlaybackBar.cpp
+    src/PlaybackBar.h
     src/CompareBar.cpp
     src/CompareBar.h
     src/CullStore.cpp

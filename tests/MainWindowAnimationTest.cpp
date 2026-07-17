@@ -24,6 +24,8 @@
 #include <QImage>
 #include <QLabel>
 #include <QMovie>
+#include <QSlider>
+#include <QToolButton>
 #include <QTemporaryDir>
 
 using namespace janus;
@@ -187,6 +189,42 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             !hud->text().contains(QStringLiteral("动图")), 5000);
         QVERIFY(!hud->text().contains(QStringLiteral("帧率")));
+    }
+
+    // F18 片3:playbar 显隐与控制——动画在场即显;播放键暂停;帧数后台
+    // 就绪后 scrub 可用;逐帧步进推帧;切静态图隐藏。
+    void playbackBarShowsAndControls() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        Env e;
+        QVERIFY(makeEnv(e, animfx::writeAnimGif(QDir(tmp.path()))));
+        QVERIFY(waitMovieRunning(e));
+        auto* bar = e.window->findChild<QWidget*>(
+            QStringLiteral("playbackBar"));
+        QVERIFY(bar);
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isHidden(), 5000);
+        auto* play = bar->findChild<QToolButton*>(
+            QStringLiteral("playbarPlay"));
+        QVERIFY(play);
+        play->click();
+        QMovie* m = movieOf(e);
+        QVERIFY(m);
+        QTRY_VERIFY_WITH_TIMEOUT(m->state() == QMovie::Paused, 5000);
+        // 帧数后台就绪 → scrub 解锁;逐帧步进推帧(末帧回卷)。
+        auto* scrub = bar->findChild<QSlider*>(QStringLiteral("playbarScrub"));
+        QVERIFY(scrub);
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->isEnabled(), 5000);
+        const int at = m->currentFrameNumber();
+        bar->findChild<QToolButton*>(QStringLiteral("playbarStepFwd"))->click();
+        QTRY_COMPARE_WITH_TIMEOUT(m->currentFrameNumber(), (at + 1) % 2, 5000);
+        // 播放键图标随态:此刻应显「播放」名(暂停态)。
+        QCOMPARE(play->accessibleName(), QStringLiteral("播放"));
+        // 切静态图 → playbar 隐藏。
+        const QString png =
+            QDir(tmp.path()).absoluteFilePath(QStringLiteral("s2.png"));
+        QVERIFY(tile(Qt::green).save(png, "PNG"));
+        e.window->openImage(png);
+        QVERIFY(waitPixel(e, Qt::green));
+        QTRY_VERIFY_WITH_TIMEOUT(bar->isHidden(), 5000);
     }
 
     void openAnimatedWebpPlays() {

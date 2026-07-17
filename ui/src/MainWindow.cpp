@@ -37,6 +37,7 @@
 #include "SettingsDialog.h"
 #include "FileAssociation.h"   // F34 片4:首运行默认查看器引导(探测+判定)
 #include "AnimPlaybackController.h"   // F18 HUD 片2:HUD 动画字段行数据源
+#include "PlaybackBar.h"              // F18 片3:动图底部控制条
 #include "janus/ui/GpuProbe.h"   // 片8:GPU 能力探测门禁
 #include <QOpenGLWidget>         // 片8:GPU 画布视口
 #include "CommandPalette.h"
@@ -572,6 +573,47 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     });
     connect(m_view, &ImageView::compareChanged, this, &MainWindow::refreshCompareBar);
     retintCompareBar();
+
+    // F18 片3:动图 playbar(设计 动图播放.dc #playbar)。三角接线仿
+    // CompareBar:bar 发请求 → 此处转调统一控制器 → 控制器信号回来
+    // syncFrom(适配器随播放体销毁,一律现取 animPlayback() 不缓存)。
+    m_playbackBar = new PlaybackBar(m_view->viewport());
+    const auto animCtrl = [this]() -> AnimPlaybackController* {
+        return m_view ? m_view->animPlayback() : nullptr;
+    };
+    connect(m_playbackBar, &PlaybackBar::playToggleRequested, this,
+            [animCtrl]() { if (auto* c = animCtrl()) c->togglePlay(); });
+    connect(m_playbackBar, &PlaybackBar::seekRequested, this,
+            [animCtrl](int f) { if (auto* c = animCtrl()) c->seek(f); });
+    connect(m_playbackBar, &PlaybackBar::scrubPressed, this,
+            [animCtrl]() { if (auto* c = animCtrl()) c->pause(); });
+    connect(m_playbackBar, &PlaybackBar::stepRequested, this,
+            [animCtrl](int dir) {
+                if (auto* c = animCtrl())
+                    dir > 0 ? c->stepForward() : c->stepBackward();
+            });
+    connect(m_playbackBar, &PlaybackBar::firstFrameRequested, this,
+            [animCtrl]() {
+                if (auto* c = animCtrl()) { c->pause(); c->seek(0); }
+            });
+    connect(m_playbackBar, &PlaybackBar::lastFrameRequested, this,
+            [animCtrl]() {
+                if (auto* c = animCtrl()) {
+                    c->pause();
+                    if (c->frameCount() > 0) c->seek(c->frameCount() - 1);
+                }
+            });
+    connect(m_playbackBar, &PlaybackBar::speedPercentRequested, this,
+            [animCtrl](int p) { if (auto* c = animCtrl()) c->setSpeedPercent(p); });
+    connect(m_playbackBar, &PlaybackBar::loopToggleRequested, this,
+            [this, animCtrl](bool on) {
+                if (auto* c = animCtrl()) c->setLoopEnabled(on);
+                updateHud();   // HUD 循环字段同步(setLoop 不发状态信号)
+            });
+    connect(m_playbackBar, &PlaybackBar::exportFrameRequested, this,
+            [this]() { exportCurrentAnimFrame(); });
+    connect(m_view, &ImageView::animationChanged, this,
+            &MainWindow::refreshPlaybackBar);
 
     // 显示区边缘导航箭头(用户需求):骑 viewport 左右缘垂直居中,点击与
     // 菜单「上一张/下一张」同链路切图;无图隐藏(画布让给状态页),全屏
@@ -1600,6 +1642,55 @@ void MainWindow::refreshNavArrows() {
 
 // 片F6b:对比激活时显控制条并把控件同步到 ImageView 当前样式/方向/不透明度(防回环);
 // 退出对比即隐。经 ImageView::compareChanged 驱动(开关/拖动/样式/方向/不透明度变更)。
+// F18 片3:playbar 显隐与全量同步。显示条件 = 存在可播控制器(单帧/
+// 静态已在 ImageView 侧不暴露);控制器信号经收敛点重挂(适配器随播放
+// 体销毁,一律现取 animPlayback(),不缓存跨换图)。
+void MainWindow::refreshPlaybackBar() {
+    if (!m_playbackBar) return;
+    disconnect(m_animBarIdxConn);
+    disconnect(m_animBarStateConn);
+    AnimPlaybackController* ctrl = m_view ? m_view->animPlayback() : nullptr;
+    if (ctrl) {
+        const auto resync = [this]() {
+            if (!m_playbackBar || !m_view) return;
+            m_playbackBar->syncFrom(m_view->animPlayback());
+        };
+        m_animBarIdxConn = connect(
+            ctrl, &AnimPlaybackController::frameIndexChanged, this, resync);
+        m_animBarStateConn = connect(
+            ctrl, &AnimPlaybackController::playStateChanged, this, resync);
+    }
+    m_playbackBar->syncFrom(ctrl);
+}
+
+// F18 片3:导出当前帧——先暂停(所见即所得),SafeSaver 原子写盘(动画
+// 帧无独立元数据,EraseAll 即正解),状态栏回报。
+void MainWindow::exportCurrentAnimFrame() {
+    AnimPlaybackController* ctrl = m_view ? m_view->animPlayback() : nullptr;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!ctrl || !doc || !doc->isOpen()) return;
+    ctrl->pause();
+    const QImage frame = m_view->orientedImage();
+    if (frame.isNull()) return;
+    const QFileInfo fi(doc->currentPath());
+    const QString suggested = fi.dir().absoluteFilePath(
+        QStringLiteral("%1_frame_%2.png")
+            .arg(fi.completeBaseName())
+            .arg(ctrl->frameIndex() + 1, 2, 10, QLatin1Char('0')));
+    const QString target = QFileDialog::getSaveFileName(
+        this, QStringLiteral("导出当前帧"), suggested,
+        QStringLiteral("PNG (*.png)"));
+    if (target.isEmpty()) return;
+    const auto result = core::SafeSaver::save(
+        frame, doc->currentPath(), target,
+        core::SafeSaver::Strategy::EraseAll);
+    statusBar()->showMessage(
+        result == core::SafeSaver::Result::Failed
+            ? QStringLiteral("导出失败:%1").arg(QFileInfo(target).fileName())
+            : QStringLiteral("已导出 · %1").arg(QFileInfo(target).fileName()),
+        5000);
+}
+
 void MainWindow::refreshCompareBar() {
     if (!m_compareBar || !m_view) return;
     // 全屏时让位 fs-bar(二者皆贴下缘居中,互斥);对比仍在画布上渲染,仅控制条隐。
@@ -4299,6 +4390,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_compareBar && m_compareBar->isVisible() && watched == m_view->viewport()
         && event->type() == QEvent::Resize)
         m_compareBar->relayout();   // 片F6b:对比控制条随画布尺寸变化贴底居中
+    if (m_playbackBar && m_playbackBar->isVisible()
+        && watched == m_view->viewport() && event->type() == QEvent::Resize)
+        m_playbackBar->relayout();   // F18 片3:playbar 随画布尺寸贴底居中
     if (watched == m_view->viewport() && event->type() == QEvent::Resize)
         refreshNavArrows();         // 画布尺寸变化(含全屏进出)箭头跟随居中
     return QMainWindow::eventFilter(watched, event);

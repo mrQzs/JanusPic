@@ -46,6 +46,11 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M9.5 5.5 16 12l-6.5 6.5"/>)")},
         {QStringLiteral("first"),
          QStringLiteral(R"(<path d="M16 5.5 9.5 12 16 18.5M7 5.5v13"/>)")},
+        // F18 HUD 片3:playbar 逐帧步进(设计 动图播放.dc sprite 同源)。
+        {QStringLiteral("step-back"),
+         QStringLiteral(R"(<path d="M13.5 6 8 12l5.5 6M18 6v12"/>)")},
+        {QStringLiteral("step-fwd"),
+         QStringLiteral(R"(<path d="M10.5 6 16 12l-5.5 6M6 6v12"/>)")},
         {QStringLiteral("last"),
          QStringLiteral(R"(<path d="M8 5.5 14.5 12 8 18.5M17 5.5v13"/>)")},
         {QStringLiteral("fullscreen"),

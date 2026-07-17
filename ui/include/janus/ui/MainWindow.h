@@ -44,7 +44,9 @@ class CommandPalette;
 class StateView;
 class FullScreenBar;
 class FloatToolbar;
+class AnimPlaybackController;
 class CompareBar;
+class PlaybackBar;
 class SlideshowWindow;
 class CompareWindow;
 class PluginHubWindow;
@@ -198,6 +200,8 @@ private:
     void refreshNavArrows();          // 箭头显隐(有图)+骑 viewport 左右缘居中
     void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
     void refreshCompareBar();         // 片F6b:对比激活时显控制条并同步控件(compareChanged 驱动)
+    void refreshPlaybackBar();        // F18 片3:playbar 显隐+全量同步(animationChanged 驱动)
+    void exportCurrentAnimFrame();    // F18 片3:导出当前帧(暂停取所见,SafeSaver)
     void setupFramelessWindow();      // 无边框 + DWM 阴影(Windows)
     bool isInTitleBar(const QPoint& globalLogical) const;   // NC 命中:是否标题栏可拖区
     void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
@@ -323,6 +327,10 @@ private:
     bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
     FloatToolbar*                             m_floatBar      = nullptr;   // 窗口悬浮工具栏(有图且非全屏)
     CompareBar*                               m_compareBar    = nullptr;   // 片F6b 前后对比悬浮控制条(对比激活时)
+    // F18 片3:动图 playbar + 控制器信号重挂连接(经 animationChanged 收敛)。
+    PlaybackBar*                              m_playbackBar   = nullptr;
+    QMetaObject::Connection                   m_animBarIdxConn;
+    QMetaObject::Connection                   m_animBarStateConn;
     QAction*                                  m_floatBarAct   = nullptr;   // 视图菜单开关(持久化)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
