@@ -68,11 +68,13 @@ QThreadPool& stateProbePool() {
 }
 
 // 确认轮中2:加载统计 stat 独立于预检池——两条挂死的 UNC 探测不再
-// 连带饿死统计行回填(故障域解耦;同样有意泄漏)。
+// 连带饿死统计行回填(故障域解耦;同样有意泄漏)。并发 2 容一条挂死
+// 仍可服务;两条同时挂死则统计行降级为「正在解码…」无大小(探测不可
+// 取消的本质极限,记录在案;不影响功能正确性)。
 QThreadPool& stateStatPool() {
     static QThreadPool* pool = [] {
         auto* p = new QThreadPool;
-        p->setMaxThreadCount(1);
+        p->setMaxThreadCount(2);
         return p;
     }();
     return *pool;
@@ -620,34 +622,28 @@ void StateView::rebuildRecentChips() {
     if (QWidget* wrap = m_welcome->findChild<QWidget*>(QStringLiteral("stateRecentWrap")))
         wrap->setVisible(n > 0);
     // 终审高:缩略请求前先后台预检存在性——死记录(拔盘/断连 UNC)不得
-    // 进解码 worker,否则 ThumbnailLoader 析构 waitForDone 卡死关窗;
-    // 预检在泄漏小池,回投按路径集指纹校验(确认轮高:含空列表在内的
-    // 任何列表变化都改 key,旧回投必被丢弃)。逐路径独立任务(确认轮
-    // 中1:单任务串行会让一条离线 UNC 挡住后面本地文件)。同指纹重建
-    // (主题/DPR 风暴)复用已验证集,零新探测任务(确认轮中2)。
-    // 预检通过后文件被拔的残余竞态窗口极小,与网格/详情共性,记录在案。
-    const QString key = shown.join(QLatin1Char('\n'));
-    if (!m_recentThumbs || shown.isEmpty()) {
-        m_probeKey.clear();     // 空列表:作废在途回投
-        m_probedOk.clear();
-        return;
-    }
-    if (key == m_probeKey) {
-        for (const QString& p : m_probedOk) m_recentThumbs->request(p, 64);
-        return;                 // 在途探测回投仍按同 key 有效,会自行补全
-    }
-    m_probeKey = key;
+    // 进解码 worker,否则 ThumbnailLoader 析构 waitForDone 卡死关窗。
+    // 确认环定案:单调 epoch + 每次重建全量重探,**无复用缓存**——
+    // 「曾经存在」不是以后重新解码的许可(拔盘后主题重建曾借缓存把死
+    // 路径送回解码器);任何重建(含空列表)推进 epoch,旧回投一律丢,
+    // ABA 不可能;失败路径下次重建自然重探(移动盘重插即恢复)。逐路
+    // 径独立任务(单任务串行会让一条离线 UNC 挡住后面本地文件)。
+    // 记录在案极限:探测不可取消,挂死 UNC 最多占满并发 2 的探测池,
+    // 此后 chips 缩略优雅降级为纯文字(不卡 UI/不卡退出;stat 已分池)。
+    const quint64 epoch = ++m_probeEpoch;   // 无条件推进:在途回投即作废
     m_probedOk.clear();
+    if (!m_recentThumbs || shown.isEmpty()) return;
     QPointer<StateView> guard(this);
     for (const QString& p : shown) {
-        stateProbePool().start([guard, p, key] {
+        stateProbePool().start([guard, p, epoch] {
             if (!QFileInfo::exists(p)) return;   // 死记录:静默无缩略
             QMetaObject::invokeMethod(
                 QCoreApplication::instance(),
-                [guard, p, key] {
-                    if (!guard || key != guard->m_probeKey
+                [guard, p, epoch] {
+                    if (!guard || epoch != guard->m_probeEpoch
                         || !guard->m_recentThumbs)
                         return;
+                    if (guard->m_probedOk.contains(p)) return;   // 防御去重
                     guard->m_probedOk << p;
                     guard->m_recentThumbs->request(p, 64);
                 },
