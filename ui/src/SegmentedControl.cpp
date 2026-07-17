@@ -67,8 +67,23 @@ bool SegmentedControl::isSegmentEnabled(int index) const {
 int SegmentedControl::currentIndex() const { return m_current; }
 
 void SegmentedControl::setCurrentIndex(int index) {
+    if (index == m_current) return;
+    if (index == -1) {
+        // F04 确认轮:-1=清除选中(如倍率被程序设为非档位值,分段不得
+        // 停留在陈旧高亮)。互斥组不许直接取消勾选:临时解除互斥逐一清。
+        m_group->setExclusive(false);
+        for (QAbstractButton* b : m_group->buttons()) {
+            b->setAutoExclusive(false);
+            b->setChecked(false);
+            b->setAutoExclusive(true);
+        }
+        m_group->setExclusive(true);
+        m_current = -1;
+        emit currentIndexChanged(-1);
+        return;
+    }
     QAbstractButton* b = m_group->button(index);
-    if (!b || index == m_current) return;
+    if (!b) return;
     b->setChecked(true);
     m_current = index;
     emit currentIndexChanged(index);

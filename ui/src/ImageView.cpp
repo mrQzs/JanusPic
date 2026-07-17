@@ -109,6 +109,12 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
         .arg(std::max(3, qRound(fontMetrics().height() * 0.3)))
         .arg(std::max(8, qRound(fontMetrics().height() * 0.9))));
     m_magnifierHint->hide();
+    // 终轮低2:可重启的成员单发定时器——快速关开面板时,旧 singleShot
+    // 不再把新一轮提示丸提前隐掉(start 即重置)。
+    m_magnifierHintTimer = new QTimer(this);
+    m_magnifierHintTimer->setSingleShot(true);
+    connect(m_magnifierHintTimer, &QTimer::timeout, m_magnifierHint,
+            &QWidget::hide);
 }
 
 ImageView::~ImageView() = default;
@@ -374,8 +380,10 @@ void ImageView::positionMagnifier() {
     const QSize sz = m_magnifier->size();
     // F04 片3:四角停靠(默认右上;记录在案偏差:设计默认右下,本仓
     // 右下属鸟瞰,dock 到右下时鸟瞰让位)。
-    const int xr = vp.right() - sz.width() - kOverlayMargin + 1;
-    const int yb = vp.bottom() - sz.height() - kOverlayMargin + 1;
+    // 终轮低3:小视口钳制——右/下锚点算出负坐标时收回视口内,面板
+    // 至少露出左上角可关。
+    const int xr = std::max(vp.left(), vp.right() - sz.width() - kOverlayMargin + 1);
+    const int yb = std::max(vp.top(), vp.bottom() - sz.height() - kOverlayMargin + 1);
     const int xl = vp.left() + kOverlayMargin;
     const int yt = vp.top() + kOverlayMargin;
     switch (m_magnifierCorner) {
@@ -391,9 +399,10 @@ void ImageView::positionMagnifierHint() {
     if (!m_magnifierHint) return;
     m_magnifierHint->adjustSize();
     const QRect vp = viewport()->rect();
-    m_magnifierHint->move((vp.width() - m_magnifierHint->width()) / 2,
-                          vp.bottom() - m_magnifierHint->height()
-                              - kOverlayMargin * 2);
+    m_magnifierHint->move(
+        std::max(0, (vp.width() - m_magnifierHint->width()) / 2),
+        std::max(0, vp.bottom() - m_magnifierHint->height()
+                        - kOverlayMargin * 2));   // 终轮低3:小视口钳制
 }
 
 void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
@@ -461,16 +470,17 @@ void ImageView::setMagnifierEnabled(bool on) {
         refreshMagnifierSource();
         // 初始聚焦视口中心显示像素,启用即有内容(无需先动鼠标)。
         updateMagnifierAt(viewport()->rect().center());
-        // F04 片3:快捷键提示丸短暂显示(自动隐;宿主标签存活期绑定)。
+        // F04 片3:快捷键提示丸短暂显示(自动隐,重启式定时器)。
         if (m_magnifierHint) {
             positionMagnifierHint();
             m_magnifierHint->show();
             m_magnifierHint->raise();
-            QTimer::singleShot(4000, m_magnifierHint, &QWidget::hide);
+            if (m_magnifierHintTimer) m_magnifierHintTimer->start(4000);
         }
     } else if (m_magnifier) {
         m_magnifier->setPinned(false);   // F04 片1:关面板即解除固定,重开不带陈旧冻结
         m_magnifier->hide();
+        if (m_magnifierHintTimer) m_magnifierHintTimer->stop();
         if (m_magnifierHint) m_magnifierHint->hide();
         refreshMagnifierReadout();       // F04 片2:关面板清状态栏镜像
     }
@@ -1034,6 +1044,7 @@ void ImageView::clearImage() {
     if (m_magnifier) {   // 片G1:无图隐面板(仍保持启用态,开图即回);清源避免驻留旧帧(复核中 3)
         m_magnifier->setSource(QImage());
         m_magnifier->hide();
+        if (m_magnifierHintTimer) m_magnifierHintTimer->stop();
         if (m_magnifierHint) m_magnifierHint->hide();   // F04 片3:无图无采样
         refreshMagnifierReadout();   // F04 片2:关文档清读数与状态栏镜像
     }

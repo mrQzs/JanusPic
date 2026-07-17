@@ -268,12 +268,28 @@ void MagnifierPanel::setZoom(int factor) {
     const int z = std::clamp(factor, 2, 16);
     if (z == m_zoom) return;
     m_zoom = z;
-    // 分段同步(仅档位值;API 仍收 [2,16] 任意值,非档位不动高亮)。
+    // 分段同步:档位值高亮对应段;非档位值(API 收 [2,16] 任意值)清除
+    // 高亮(确认轮:陈旧高亮误导,且点已高亮段不发信号回不到该档)。
     const int idx = z == 2 ? 0 : z == 4 ? 1 : z == 8 ? 2 : -1;
-    if (m_zoomSeg && idx >= 0 && m_zoomSeg->currentIndex() != idx)
+    if (m_zoomSeg && m_zoomSeg->currentIndex() != idx)
         m_zoomSeg->setCurrentIndex(idx);   // 回环经 setZoom 相等判短路
     emit zoomChanged(m_zoom);
     update();
+}
+
+// 确认轮:相邻档单调步进——从任意(含非档位)倍率,升=右侧最近档,
+// 降=左侧最近档;无更高/更低档保持不变(16 升仍 16,不误降)。
+void MagnifierPanel::stepZoomLadder(int dir) {
+    static constexpr int kLadder[] = {2, 4, 8};
+    int next = m_zoom;
+    if (dir > 0) {
+        for (int v : kLadder)
+            if (v > m_zoom) { next = v; break; }
+    } else {
+        for (int i = 2; i >= 0; --i)
+            if (kLadder[i] < m_zoom) { next = kLadder[i]; break; }
+    }
+    setZoom(next);
 }
 
 void MagnifierPanel::setPinned(bool on) {
@@ -359,6 +375,10 @@ void MagnifierPanel::mousePressEvent(QMouseEvent* e) {
                           : DragRoute::Self;
     m_lastPressRoute = m_dragRoute;       // 双击配对(确认轮中3)
     m_lastPressTs = e->timestamp();
+    m_lastPressBtn = e->button();         // 终轮:配对须同键同近点
+    m_lastPressPos = e->position().toPoint();
+    if (e->button() == Qt::RightButton)
+        m_lastRightPressRoute = m_dragRoute;   // 终轮:菜单事件晚于 release
     routeMouse(e);
 }
 
@@ -379,20 +399,27 @@ void MagnifierPanel::mouseMoveEvent(QMouseEvent* e) {
 
 void MagnifierPanel::mouseDoubleClickEvent(QMouseEvent* e) {
     if (m_dragRoute == DragRoute::None) {
-        // 确认轮中3:双击第二击可在双击距离内跨界——若与末次按下在双击
-        // 间隔内配对,沿用其路由,避免向画布发无首击的孤儿双击序列。
+        // 确认轮中3:双击第二击可在双击距离内跨界——与末次按下**同键、
+        // 同间隔、同近点**(终轮:三条件配对,防跨控件/多设备/远点误配)
+        // 才沿用其路由,避免向画布发无首击的孤儿双击序列。
+        const auto* hints = QGuiApplication::styleHints();
+        const QPoint pos = e->position().toPoint();
+        int dd = hints->mouseDoubleClickDistance();
+        if (dd <= 0) dd = 5;   // 平台未提供时取常见缺省
         const bool paired =
             m_lastPressRoute != DragRoute::None
+            && e->button() == m_lastPressBtn
             && e->timestamp() - m_lastPressTs
-                   <= quint64(QGuiApplication::styleHints()
-                                  ->mouseDoubleClickInterval());
+                   <= quint64(hints->mouseDoubleClickInterval())
+            && (pos - m_lastPressPos).manhattanLength() <= dd * 2;
         m_dragRoute = paired ? m_lastPressRoute
-                             : (m_loupe.contains(e->position().toPoint())
-                                    ? DragRoute::Forward
-                                    : DragRoute::Self);
+                             : (m_loupe.contains(pos) ? DragRoute::Forward
+                                                      : DragRoute::Self);
     }
     m_lastPressRoute = m_dragRoute;
     m_lastPressTs = e->timestamp();
+    m_lastPressBtn = e->button();
+    m_lastPressPos = e->position().toPoint();
     routeMouse(e);
 }
 
@@ -400,23 +427,36 @@ void MagnifierPanel::wheelEvent(QWheelEvent* e) {
     // F04 片3:面板上滚轮=倍率档位步进(设计「滚轮调倍率」;舞台滚轮
     // 保持画布缩放/翻页不动)。记录在案偏差:设计「循环步进」改有界
     // 钳住,到顶/到底不回卷防误跳。
-    const int dy = e->angleDelta().y();
-    if (dy != 0) {
-        static constexpr int kLadder[] = {2, 4, 8};
-        int idx = m_zoom >= 8 ? 2 : (m_zoom >= 4 ? 1 : 0);
-        idx = std::clamp(idx + (dy > 0 ? 1 : -1), 0, 2);
-        setZoom(kLadder[idx]);
+    // 确认轮:高精度滚轮按 120 角度单位累计余量(±1 不再整跳一档,
+    // ±240 跳两档);仅有 pixelDelta 的触控板按 ~48px 一档累计。
+    int steps = 0;
+    if (e->angleDelta().y() != 0) {
+        m_wheelAccum += e->angleDelta().y();
+        steps = m_wheelAccum / 120;
+        m_wheelAccum -= steps * 120;
+    } else if (e->pixelDelta().y() != 0) {
+        m_wheelPixelAccum += e->pixelDelta().y();
+        steps = m_wheelPixelAccum / 48;
+        m_wheelPixelAccum -= steps * 48;
     }
+    for (; steps != 0; steps += steps > 0 ? -1 : 1)
+        stepZoomLadder(steps > 0 ? +1 : -1);
     e->accept();
 }
 
 void MagnifierPanel::contextMenuEvent(QContextMenuEvent* e) {
     // 片1复核低1:chrome 区右键吞掉(默认实现会向父级传播出画布菜单);
     // loupe 区如实转发(画布菜单仍可用)。确认轮中2:拖拽会话进行中
-    // (多键交错)沿用会话路由,菜单与按键序列去向一致。
-    const bool fwd = m_dragRoute != DragRoute::None
-                         ? m_dragRoute == DragRoute::Forward
-                         : m_loupe.contains(e->pos());
+    // (多键交错)沿用会话路由。终轮:Windows 真实序是 release 先清会话、
+    // 菜单事件随后——右键按下时的路由单独存底,菜单单次消费,跨区右键
+    // 拖动的菜单与按键序列同去向。
+    DragRoute r = m_dragRoute;
+    if (r == DragRoute::None) {
+        r = m_lastRightPressRoute;
+        m_lastRightPressRoute = DragRoute::None;   // 单次消费(键盘菜单走区域)
+    }
+    const bool fwd = r != DragRoute::None ? r == DragRoute::Forward
+                                          : m_loupe.contains(e->pos());
     if (fwd && parentWidget()) {
         QContextMenuEvent copy(e->reason(), e->pos() + pos(), e->globalPos(),
                                e->modifiers());
@@ -427,7 +467,17 @@ void MagnifierPanel::contextMenuEvent(QContextMenuEvent* e) {
 
 void MagnifierPanel::hideEvent(QHideEvent* e) {
     QWidget::hideEvent(e);
-    m_dragRoute = DragRoute::None;   // 确认轮中1:隐藏中断拖拽,路由复位
+    // 确认轮中1/终轮:隐藏中断拖拽,路由与配对缓存一并复位。
+    m_dragRoute = DragRoute::None;
+    m_lastPressRoute = DragRoute::None;
+    m_lastRightPressRoute = DragRoute::None;
+}
+
+bool MagnifierPanel::event(QEvent* e) {
+    // 终轮低1:弹窗抢走鼠标抓取(UngrabMouse)时配对 release 不再到达,
+    // 就地复位会话,防残留路由跨会话生效。
+    if (e->type() == QEvent::UngrabMouse) m_dragRoute = DragRoute::None;
+    return QWidget::event(e);
 }
 
 void MagnifierPanel::paintEvent(QPaintEvent*) {

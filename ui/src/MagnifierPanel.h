@@ -71,6 +71,7 @@ protected:
     void wheelEvent(QWheelEvent* e) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
     void hideEvent(QHideEvent* e) override;
+    bool event(QEvent* e) override;
 
 private:
     // 拖拽会话路由(片1复核高1):首键按下时按区域一次定界,整段拖拽
@@ -79,6 +80,7 @@ private:
 
     void relayout();                       // 字体度量派生自然尺寸(1080p/4K 自适应)
     void computeGeometry();                // 按当前尺寸重算 loupe/按钮几何
+    void stepZoomLadder(int dir);          // 终轮:相邻档单调步进(±1)
     void forwardCopyToParent(QMouseEvent* e);   // 完整契约复制转发(无条件)
     void routeMouse(QMouseEvent* e);       // 按会话/区域分发(转发或自留)
 
@@ -96,7 +98,12 @@ private:
     int    m_headerH = 0;        // 头部栏高
     DragRoute m_dragRoute = DragRoute::None;   // 进行中拖拽的会话路由
     DragRoute m_lastPressRoute = DragRoute::None;   // 末次按下路由(双击配对)
+    DragRoute m_lastRightPressRoute = DragRoute::None;   // 右键按下路由(菜单晚到)
     quint64   m_lastPressTs = 0;                    // 末次按下时间戳
+    Qt::MouseButton m_lastPressBtn = Qt::NoButton;  // 双击配对:同键
+    QPoint    m_lastPressPos;                       // 双击配对:同近点
+    int       m_wheelAccum = 0;        // 高精度滚轮角度余量(120=一档)
+    int       m_wheelPixelAccum = 0;   // 触控板像素余量(48px=一档)
     QAbstractButton* m_pinBtn = nullptr;
     QAbstractButton* m_dockBtn = nullptr;
     QAbstractButton* m_closeBtn = nullptr;

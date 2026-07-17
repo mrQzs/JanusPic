@@ -137,6 +137,102 @@ private slots:
         QCOMPARE(panel.zoom(), 2);   // 下界钳住
     }
 
+    void nonLadderZoomClearsSegmentAndStepsAdjacent() {
+        // 终轮:非档位倍率(API 设 5/16)→ 分段高亮清除,可再点回原档;
+        // 滚轮从非档位起步进到**相邻**档且单调(5 升 8、5 降 4、16 降 8、
+        // 16 升保持)。
+        MagnifierPanel panel;
+        auto* seg = panel.findChild<SegmentedControl*>(
+            QStringLiteral("magZoomSeg"));
+        QVERIFY(seg);
+        panel.setZoom(5);
+        QCOMPARE(seg->currentIndex(), -1);   // 高亮清除
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        const auto btns = seg->findChildren<QPushButton*>();
+        QTest::mouseClick(btns.at(1), Qt::LeftButton);   // 点 4× 可回档
+        QCOMPARE(panel.zoom(), 4);
+        QCOMPARE(seg->currentIndex(), 1);
+
+        const QPoint at = panel.loupeRectForTest().center();
+        auto wheel = [&](int dy) {
+            QWheelEvent e(QPointF(at), panel.mapToGlobal(at), QPoint(),
+                          QPoint(0, dy), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(&panel, &e);
+        };
+        panel.setZoom(5);
+        wheel(120);
+        QCOMPARE(panel.zoom(), 8);    // 5 升 → 相邻更高档
+        panel.setZoom(5);
+        wheel(-120);
+        QCOMPARE(panel.zoom(), 4);    // 5 降 → 相邻更低档
+        panel.setZoom(16);
+        wheel(-120);
+        QCOMPARE(panel.zoom(), 8);    // 16 降 → 8
+        panel.setZoom(16);
+        wheel(120);
+        QCOMPARE(panel.zoom(), 16);   // 16 升 → 无更高档,保持
+    }
+
+    void wheelAccumulatesFineDeltas() {
+        // 终轮:高精度滚轮按 120 单位累计——3×40 才一档;240 一次两档;
+        // 仅 pixelDelta 的触控板按 ~48px 一档。
+        MagnifierPanel panel;
+        const QPoint at = panel.loupeRectForTest().center();
+        auto wheelAngle = [&](int dy) {
+            QWheelEvent e(QPointF(at), panel.mapToGlobal(at), QPoint(),
+                          QPoint(0, dy), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(&panel, &e);
+        };
+        QCOMPARE(panel.zoom(), 4);
+        wheelAngle(40);
+        QCOMPARE(panel.zoom(), 4);    // 不足一档,累计
+        wheelAngle(40);
+        QCOMPARE(panel.zoom(), 4);
+        wheelAngle(40);
+        QCOMPARE(panel.zoom(), 8);    // 凑满 120 → 一档
+        panel.setZoom(2);
+        wheelAngle(240);
+        QCOMPARE(panel.zoom(), 8);    // 两档:2→4→8
+        // 触控板:仅 pixelDelta。
+        panel.setZoom(4);
+        QWheelEvent px(QPointF(at), panel.mapToGlobal(at), QPoint(0, 50),
+                       QPoint(), Qt::NoButton, Qt::NoModifier,
+                       Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&panel, &px);
+        QCOMPARE(panel.zoom(), 8);    // 50px ≥ 48 → 一档
+    }
+
+    void contextMenuAfterReleaseFollowsRightPressRoute() {
+        // 终轮中1:Windows 真实序=release 先清会话、菜单事件随后——
+        // 跨区右键拖动的菜单沿用**按下时**路由。
+        RecordingParent parent;
+        parent.resize(600, 500);
+        auto* panel = new MagnifierPanel(&parent);
+        panel->move(50, 40);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+        const QPoint inLoupe = panel->loupeRectForTest().center();
+        const QPoint inHeader(panel->width() / 2,
+                              panel->loupeRectForTest().top() / 4);
+        // loupe 右键按下(Forward)→ 拖入头部释放 → 菜单落头部:仍转发。
+        sendMouse(panel, QEvent::MouseButtonPress, inLoupe, Qt::RightButton,
+                  Qt::RightButton);
+        sendMouse(panel, QEvent::MouseButtonRelease, inHeader, Qt::RightButton,
+                  Qt::NoButton);
+        QContextMenuEvent cm(QContextMenuEvent::Mouse, inHeader,
+                             panel->mapToGlobal(inHeader));
+        QCoreApplication::sendEvent(panel, &cm);
+        QCOMPARE(parent.menus, 1);
+        // 存底单次消费:再来一个无按下前导的头部菜单 → 吞掉。
+        QContextMenuEvent cm2(QContextMenuEvent::Mouse, inHeader,
+                              panel->mapToGlobal(inHeader));
+        QCoreApplication::sendEvent(panel, &cm2);
+        QCOMPARE(parent.menus, 1);
+    }
+
     void dockButtonEmitsCycleRequest() {
         MagnifierPanel panel;
         panel.show();
@@ -446,28 +542,40 @@ private slots:
     }
 
     void doubleClickPairsWithFirstPressRoute() {
-        // 确认轮中3:双击第二击跨界(首击 chrome、二击 loupe)按双击间隔
-        // 配对沿用首击路由——viewport 不收无首击的孤儿双击。
+        // 确认轮中3/终轮:双击第二击在双击**距离内**跨界(chrome↔loupe
+        // 边界两侧近点、同键、同间隔)才配对沿用首击路由——viewport 不收
+        // 无首击的孤儿双击;远点/异键不配对,按区域路由。
         RecordingParent parent;
         parent.resize(600, 500);
         auto* panel = new MagnifierPanel(&parent);
         panel->move(50, 40);
         parent.show();
         QVERIFY(QTest::qWaitForWindowExposed(&parent));
-        const QPoint inLoupe = panel->loupeRectForTest().center();
-        const QPoint inHeader(panel->width() / 2,
-                              panel->loupeRectForTest().top() / 4);
-        sendMouse(panel, QEvent::MouseButtonPress, inHeader, Qt::LeftButton,
+        const QRect loupe = panel->loupeRectForTest();
+        const QPoint justAbove(loupe.center().x(), loupe.top() - 2);   // chrome 留白
+        const QPoint justBelow(loupe.center().x(), loupe.top() + 2);   // loupe 内
+        sendMouse(panel, QEvent::MouseButtonPress, justAbove, Qt::LeftButton,
                   Qt::LeftButton);
-        sendMouse(panel, QEvent::MouseButtonRelease, inHeader, Qt::LeftButton,
+        sendMouse(panel, QEvent::MouseButtonRelease, justAbove, Qt::LeftButton,
                   Qt::NoButton);
-        // 合成事件时间戳同为 0 → 落在双击间隔内,视为配对。
-        sendMouse(panel, QEvent::MouseButtonDblClick, inLoupe, Qt::LeftButton,
+        // 近点+同键+同间隔(合成时间戳同为 0)→ 配对沿用 chrome 自留。
+        sendMouse(panel, QEvent::MouseButtonDblClick, justBelow, Qt::LeftButton,
                   Qt::LeftButton);
         QCOMPARE(parent.presses, 0);
-        sendMouse(panel, QEvent::MouseButtonRelease, inLoupe, Qt::LeftButton,
+        sendMouse(panel, QEvent::MouseButtonRelease, justBelow, Qt::LeftButton,
                   Qt::NoButton);
         QCOMPARE(parent.releases, 0);
+
+        // 远点(loupe 中心,距首击远超双击距离)不配对 → 按区域=转发。
+        sendMouse(panel, QEvent::MouseButtonPress, justAbove, Qt::LeftButton,
+                  Qt::LeftButton);
+        sendMouse(panel, QEvent::MouseButtonRelease, justAbove, Qt::LeftButton,
+                  Qt::NoButton);
+        sendMouse(panel, QEvent::MouseButtonDblClick, loupe.center(),
+                  Qt::LeftButton, Qt::LeftButton);
+        QCOMPARE(parent.presses, 1);   // 双击按 loupe 区域转发
+        sendMouse(panel, QEvent::MouseButtonRelease, loupe.center(),
+                  Qt::LeftButton, Qt::NoButton);
     }
 
     void contextMenuChromeSwallowedLoupeForwards() {

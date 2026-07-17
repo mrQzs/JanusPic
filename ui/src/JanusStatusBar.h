@@ -40,6 +40,7 @@ public:
     QString pageText()    const;   // T8.2:页段文本(隐藏时空串)
     QString frameText()   const;   // F18 片4:帧段文本(隐藏时空串)
     QString magnifierText() const; // F04 片2:画中画段文本(隐藏时空串)
+    QColor  magnifierSwatchColor() const { return m_magSwatchColor; }   // 终轮低4
     int     swatchSide()  const;   // 当前色板边长(像素),验证随字体自适应
 
 protected:
@@ -52,6 +53,8 @@ private:
     QLabel* m_page    = nullptr;   // T8.2:「页 x/N」段(多页才可见)
     QLabel* m_frame   = nullptr;   // F18 片4:「帧 x / N」段(动画才可见)
     QLabel* m_magnifier = nullptr; // F04 片2:画中画镜像段(面板开着才可见)
+    QLabel* m_magSwatch = nullptr; // 终轮低4:画中画采样色小块
+    QColor  m_magSwatchColor;
     QLabel* m_zoom    = nullptr;
     QLabel* m_swatch  = nullptr;
     QLabel* m_mono    = nullptr;

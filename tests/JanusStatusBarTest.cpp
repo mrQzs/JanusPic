@@ -28,8 +28,14 @@ private slots:
         QVERIFY(seg->isVisibleTo(&bar));
         QCOMPARE(bar.magnifierText(),
                  QStringLiteral("画中画 4× · 2184,1130 · #4A8AA2"));
+        // 终轮低4:独立采样色小块随段显示。
+        auto* sw = bar.findChild<QLabel*>(QStringLiteral("sbMagSwatch"));
+        QVERIFY(sw && sw->isVisibleTo(&bar));
+        QCOMPARE(bar.magnifierSwatchColor(), QColor(74, 138, 162));
         bar.clearMagnifier();
         QVERIFY(!seg->isVisibleTo(&bar));
+        QVERIFY(!sw->isVisibleTo(&bar));
+        QVERIFY(!bar.magnifierSwatchColor().isValid());
         QVERIFY(bar.magnifierText().isEmpty());        // 隐藏时空串口径
     }
 

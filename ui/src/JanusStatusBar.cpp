@@ -41,7 +41,13 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     m_frame->hide();
     addPermanentWidget(m_frame);
 
-    // F04 片2:画中画镜像段(设计 §10:倍率+源坐标+HEX;关面板即隐)。
+    // F04 片2:画中画镜像段(设计 §10:色板+倍率+源坐标+HEX;关面板即隐)。
+    // 终轮低4:补独立色板小块(照 sbSwatch 口径);其余仍单标签紧凑式
+    // (与 sbFrame 家族同构,图标/分隔属设计完整形态,记录在案)。
+    m_magSwatch = new QLabel(this);
+    m_magSwatch->setObjectName(QStringLiteral("sbMagSwatch"));
+    m_magSwatch->hide();
+    addPermanentWidget(m_magSwatch);
     m_magnifier = new QLabel(this);
     m_magnifier->setObjectName(QStringLiteral("sbMagnifier"));
     m_magnifier->hide();
@@ -157,12 +163,27 @@ void JanusStatusBar::setMagnifierInfo(int zoomFactor, QPoint sourcePixel,
                              .arg(sourcePixel.y())
                              .arg(hex));
     m_magnifier->setVisible(true);
+    if (m_magSwatch) {   // 终轮低4:采样色小块(字高派生,同 sbSwatch)
+        m_magSwatchColor = c;
+        const int s = std::max(8, fontMetrics().height() - 4);
+        m_magSwatch->setFixedSize(s, s);
+        m_magSwatch->setStyleSheet(
+            QStringLiteral("background:%1;border:1px solid "
+                           "rgba(255,255,255,0.25);border-radius:%2px;")
+                .arg(c.name())
+                .arg(std::max(2, s / 4)));
+        m_magSwatch->setVisible(true);
+    }
 }
 
 void JanusStatusBar::clearMagnifier() {
     if (!m_magnifier) return;
     m_magnifier->clear();
     m_magnifier->setVisible(false);
+    if (m_magSwatch) {
+        m_magSwatchColor = QColor();
+        m_magSwatch->setVisible(false);
+    }
 }
 
 QString JanusStatusBar::magnifierText() const {

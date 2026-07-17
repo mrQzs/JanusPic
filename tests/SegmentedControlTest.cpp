@@ -18,6 +18,7 @@ private slots:
     void clickingSelectedSegmentDoesNotEmit();
     void exclusiveSelection();
     void outOfRangeIgnored();
+    void clearSelectionWithMinusOne();
     void rebuildReplacesButtonsSynchronously();
     void clearingSegmentsEmitsMinusOne();
     void singleSegmentMarkedOnly();
@@ -82,6 +83,29 @@ void SegmentedControlTest::outOfRangeIgnored() {
     seg.setSegments({QStringLiteral("A"), QStringLiteral("B")});
     seg.setCurrentIndex(99);          // 越界:忽略,不崩
     QCOMPARE(seg.currentIndex(), 0);
+}
+
+// F04 确认轮:-1=清除选中(消费方倍率为非档位值时不留陈旧高亮),
+// 清除后再点任意段照常选中并发信号。
+void SegmentedControlTest::clearSelectionWithMinusOne() {
+    SegmentedControl seg;
+    seg.setSegments({QStringLiteral("A"), QStringLiteral("B"),
+                     QStringLiteral("C")});
+    seg.setCurrentIndex(1);
+    QSignalSpy spy(&seg, &SegmentedControl::currentIndexChanged);
+    seg.setCurrentIndex(-1);
+    QCOMPARE(seg.currentIndex(), -1);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.takeFirst().at(0).toInt(), -1);
+    const auto btns = seg.findChildren<QPushButton*>();
+    for (auto* b : btns) QVERIFY(!b->isChecked());   // 全部无高亮
+    seg.setCurrentIndex(-1);                          // 幂等不重发
+    QCOMPARE(spy.count(), 0);
+    seg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&seg));
+    QTest::mouseClick(btns.at(2), Qt::LeftButton);    // 清除后可再选
+    QCOMPARE(seg.currentIndex(), 2);
+    QCOMPARE(spy.count(), 1);
 }
 
 // Codex review P2 回归:重建后旧按钮须同步消失,不残留(findChildren 立即只剩新段)。

@@ -267,6 +267,7 @@ private:
     bool                 m_magnifierEnabled = false;
     int                  m_magnifierCorner  = 0;  // F04 片3:0右上 1右下 2左下 3左上
     QLabel*              m_magnifierHint   = nullptr;  // F04 片3:快捷键提示丸
+    QTimer*              m_magnifierHintTimer = nullptr;  // 终轮低2:可重启单发,防旧定时器隐新丸
     // F04 确认轮低1:读数信号载荷去重(动画帧双路刷新只发一次)。
     bool   m_lastReadoutSent = false;
     bool   m_lastReadoutValid = false;
