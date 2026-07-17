@@ -160,11 +160,18 @@ DualPageWindow::SpreadGeometry DualPageWindow::spreadGeometry() const {
     }
     // 双页:两页 0.69 + 细书脊缝(设计 .gutter 2px,随页高微放大),整体居中。
     int h = canvas.height();
-    const int gutter = qMax(2, qRound(h * 0.004));
+    int gutter = qMax(2, qRound(h * 0.004));
     int pageW = qRound(h * kAspect);
     if (pageW * 2 + gutter > canvas.width()) {      // 宽是约束边:反推页高
+        // 复核修正(Codex 中):缝宽随最终页高走——按缩后高重估再分摊一轮,
+        // 否则窄高窗沿用高画布口径,缝粗 3 倍;画布过窄放不下时返回空几何
+        // (负尺寸 QRect 曾外漏),paint 对空几何安全跳过。
         pageW = (canvas.width() - gutter) / 2;
         h = qRound(pageW / kAspect);
+        gutter = qMax(2, qRound(h * 0.004));
+        pageW = (canvas.width() - gutter) / 2;
+        h = qRound(pageW / kAspect);
+        if (pageW < 1 || h < 1) return g;
     }
     const int x0 = canvas.left() + (canvas.width() - (pageW * 2 + gutter)) / 2;
     const int y0 = canvas.top() + (canvas.height() - h) / 2;
@@ -275,7 +282,9 @@ void DualPageWindow::drawCoverPlaceholder(QPainter& p, const QRect& cell) {
                     cell.height() - padY);
     const TitleParts tp = splitVolumeSuffix(m_title);
     const QString name = tp.main.isEmpty() ? m_title : tp.main;
-    const int titlePx = qBound(18, qRound(cell.height() * 0.042), 44);   // 设计 clamp(26,4.2vh,44)
+    // 复核修正(Codex 低):书名字号除设计 clamp 外再钳可用高,防固定下限压过小页。
+    const int titlePx = qMin(qBound(18, qRound(cell.height() * 0.042), 44),
+                             qMax(8, box.height()));     // 设计 clamp(26,4.2vh,44)
     QFont tf = uiFont(titlePx, QFont::Bold);
     QFont kf = uiFont(qMax(9, qRound(titlePx * 0.30)), QFont::DemiBold);
     kf.setLetterSpacing(QFont::PercentageSpacing, 126);   // 设计 .26em 疏排
@@ -283,16 +292,22 @@ void DualPageWindow::drawCoverPlaceholder(QPainter& p, const QRect& cell) {
     QFont vf = monoFont(qMax(10, qRound(titlePx * 0.36)));
     const QFontMetrics tfm(tf), kfm(kf), vfm(vf);
     const int gap = qMax(4, qRound(titlePx * 0.28));
+    // 复核修正(Codex 低):高度预算不足时逐级降档(先丢 kicker,再丢卷号行),
+    // 小封面只留书名,不再三行叠印。
+    const bool showVol  = box.height() >= tfm.height() + vfm.height() + gap;
+    const bool showKick = box.height() >= tfm.height() + vfm.height() + kfm.height() + gap * 2;
 
     int y = box.bottom();                                 // 自底向上:卷号 → 书名 → kicker
-    const QString volLine = tp.vol.isEmpty()
-        ? QStringLiteral("全 %1 页").arg(m_ctrl->pageCount())
-        : QStringLiteral("%1 · 全 %2 页").arg(tp.vol).arg(m_ctrl->pageCount());
-    p.setFont(vf);
-    p.setPen(kCoverVol);
-    p.drawText(QPoint(box.left(), y - vfm.descent()),
-               vfm.elidedText(volLine, Qt::ElideRight, box.width()));
-    y -= vfm.height() + gap;
+    if (showVol) {
+        const QString volLine = tp.vol.isEmpty()
+            ? QStringLiteral("全 %1 页").arg(m_ctrl->pageCount())
+            : QStringLiteral("%1 · 全 %2 页").arg(tp.vol).arg(m_ctrl->pageCount());
+        p.setFont(vf);
+        p.setPen(kCoverVol);
+        p.drawText(QPoint(box.left(), y - vfm.descent()),
+                   vfm.elidedText(volLine, Qt::ElideRight, box.width()));
+        y -= vfm.height() + gap;
+    }
     if (!name.isEmpty()) {
         p.setFont(tf);
         p.setPen(Qt::white);
@@ -300,10 +315,13 @@ void DualPageWindow::drawCoverPlaceholder(QPainter& p, const QRect& cell) {
                    tfm.elidedText(name, Qt::ElideRight, box.width()));
         y -= tfm.height() + gap;
     }
-    p.setFont(kf);
-    p.setPen(kCoverKick);
-    p.drawText(QPoint(box.left(), y - kfm.descent()),
-               kfm.elidedText(QStringLiteral("JanusPic Reader"), Qt::ElideRight, box.width()));
+    if (showKick) {
+        p.setFont(kf);
+        p.setPen(kCoverKick);
+        p.drawText(QPoint(box.left(), y - kfm.descent()),
+                   kfm.elidedText(QStringLiteral("JanusPic Reader"), Qt::ElideRight,
+                                  box.width()));
+    }
 }
 
 void DualPageWindow::paintEvent(QPaintEvent*) {
@@ -333,10 +351,14 @@ void DualPageWindow::paintEvent(QPaintEvent*) {
     p.translate(-canvas.center());
 
     // 片3:页框几何统一走 spreadGeometry(0.69 开本比 + 细书脊缝,整体居中)。
+    // 复核修正:极窄画布几何为空 → 跳过页绘制(背景已铺,chrome 照常)。
     const SpreadGeometry geo = spreadGeometry();
-    if (sp.right < 0) {                                  // 单页居中
+    if (geo.left.isEmpty()) {
+        p.restore();
+    } else if (sp.right < 0) {                           // 单页居中
         p.fillRect(geo.left.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));   // 页投影
         drawPage(p, geo.left, sp.left, m_leftImg, false, false);
+        p.restore();
     } else {                                             // 双页 + 书脊缝
         // 页投影（整跨页一块柔和阴影）
         QRect spread(geo.left.united(geo.right));
@@ -350,8 +372,8 @@ void DualPageWindow::paintEvent(QPaintEvent*) {
         gg.setColorAt(0.5, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 30));
         gg.setColorAt(1.0, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 140));
         p.fillRect(geo.gutter, gg);
+        p.restore();
     }
-    p.restore();
 
     if (m_idle) return;                                  // idle 时隐藏全部 chrome
     drawChrome(p);

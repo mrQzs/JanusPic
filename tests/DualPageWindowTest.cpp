@@ -49,6 +49,8 @@ private slots:
     void singlePageGeometryCentered();      // 片3:单页(封面)0.69 居中,right/gutter 为空
     void coverPlaceholderPainted();         // 片4:封面页无图 → 渐变底+品牌 band 版式
     void interiorPlaceholderStaysPanel();   // 片4:内页无图仍是 panel 素底
+    void spreadGeometryTinyAndTall();       // 复核修正:窄高窗缝随缩后页高;极窄返回空几何
+    void coverPlaceholderTinySmoke();       // 复核修正:小封面文字降档,render 不崩
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -360,6 +362,47 @@ void DualPageWindowTest::interiorPlaceholderStaysPanel() {
     QVERIFY2(qAbs(mid.red() - 20) <= 6 && qAbs(mid.green() - 22) <= 6 &&
                  qAbs(mid.blue() - 28) <= 6,
              "内页无图应保持 panel 素底(封面版式只属封面页)");
+}
+
+// 复核修正(Codex 中):① 窄高窗宽约束分支曾沿用「缩放前画布高」算书脊缝,
+// 缝宽炸 3 倍;须按缩后页高重估。② 画布宽 < 缝宽时曾产出负尺寸 QRect;
+// 须返回空几何且 paint 安全跳过。
+void DualPageWindowTest::spreadGeometryTinyAndTall() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualTiny"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    w.controllerForTest()->nextSpread();               // 双页跨页
+    w.resize(300, 1500);                               // 窄高:宽是约束边
+    auto g = w.spreadGeometry();
+    QVERIFY(!g.left.isEmpty());
+    QVERIFY2(g.gutter.width() <= 3, "缝宽应随缩后页高(≈2px),不得沿用高画布口径");
+    QVERIFY(g.left.width() > 0 && g.left.height() > 0);
+    w.resize(29, 800);                                 // 画布宽 1px:放不下双页
+    g = w.spreadGeometry();
+    QVERIFY2(g.left.isEmpty() && g.right.isEmpty() && g.gutter.isEmpty(),
+             "极窄画布应返回空几何,而非负尺寸矩形");
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);                                   // 空几何下 paint 不崩
+    QVERIFY(!shot.isNull());
+}
+
+// 复核修正(Codex 低):小封面高度预算不足时文字逐级降档(丢 kicker→丢卷号行),
+// 书名字号钳可用高;此处冒烟保障不崩不越界。
+void DualPageWindowTest::coverPlaceholderTinySmoke() {
+    QStringList missing;
+    for (int i = 0; i < 6; ++i)
+        missing << QStringLiteral("/nonexistent/tiny%1.png").arg(i);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualTinyC"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), missing, 0);
+    w.resize(1000, 152);                               // 页高约 40px
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);
+    QVERIFY(!shot.isNull());
 }
 
 QTEST_MAIN(DualPageWindowTest)

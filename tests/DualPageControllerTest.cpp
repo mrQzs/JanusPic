@@ -146,6 +146,18 @@ void DualPageControllerTest::splitVolumeSuffix_patterns() {
     QCOMPARE(t.main, QStringLiteral("相册2024"));
     QVERIFY(t.vol.isEmpty());
 
+    // 复核修正(Codex 中):书名固有数字不得误拆——裸数字须前导零才视为卷号,
+    // -_— 分隔不再触发西式规则。
+    t = splitVolumeSuffix(QStringLiteral("Blade Runner 2049"));
+    QCOMPARE(t.main, QStringLiteral("Blade Runner 2049"));
+    QVERIFY(t.vol.isEmpty());
+    t = splitVolumeSuffix(QStringLiteral("Windows 11"));
+    QCOMPARE(t.main, QStringLiteral("Windows 11"));
+    QVERIFY(t.vol.isEmpty());
+    t = splitVolumeSuffix(QStringLiteral("Catch-22"));
+    QCOMPARE(t.main, QStringLiteral("Catch-22"));
+    QVERIFY(t.vol.isEmpty());
+
     t = splitVolumeSuffix(QStringLiteral("第3卷"));               // 拆后 main 空:不拆
     QCOMPARE(t.main, QStringLiteral("第3卷"));
     QVERIFY(t.vol.isEmpty());
