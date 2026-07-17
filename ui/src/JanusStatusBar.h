@@ -25,12 +25,17 @@ public:
     // T8.2:多页「页 x/N」段——total<=1 隐藏(单页/无文档不占位)。
     void setPageInfo(int page1Based, int total);
     void clearPage();
+    // F18 片4:动图「帧 x / N」段(设计 状态栏帧计数);total≤0=未知只显
+    // 帧号,非动画 clearFrame 隐藏。
+    void setFrameInfo(int frame1Based, int total);
+    void clearFrame();
 
     // 测试访问器。
     QString readoutText() const;
     QColor  swatchColor() const { return m_swatchColor; }
     QString zoomText()    const;
     QString pageText()    const;   // T8.2:页段文本(隐藏时空串)
+    QString frameText()   const;   // F18 片4:帧段文本(隐藏时空串)
     int     swatchSide()  const;   // 当前色板边长(像素),验证随字体自适应
 
 protected:
@@ -41,6 +46,7 @@ private:
 
     QLabel* m_camera  = nullptr;   // 「相机 · 日期」常驻组
     QLabel* m_page    = nullptr;   // T8.2:「页 x/N」段(多页才可见)
+    QLabel* m_frame   = nullptr;   // F18 片4:「帧 x / N」段(动画才可见)
     QLabel* m_zoom    = nullptr;
     QLabel* m_swatch  = nullptr;
     QLabel* m_mono    = nullptr;

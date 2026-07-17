@@ -614,6 +614,30 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             [this]() { exportCurrentAnimFrame(); });
     connect(m_view, &ImageView::animationChanged, this,
             &MainWindow::refreshPlaybackBar);
+    // F18 片4:动图键位(设计 空格=播放暂停,,/.=逐帧)。仅动画在场启用;
+    // Home/End 保留给首末图导航(既有肌肉记忆),首末帧走 playbar 键——
+    // 与设计稿的偏差记录在案。
+    m_animToggleAct = new QAction(QStringLiteral("动图播放/暂停"), this);
+    m_animToggleAct->setObjectName(QStringLiteral("actAnimTogglePlay"));
+    m_animToggleAct->setShortcut(QKeySequence(Qt::Key_Space));
+    m_animToggleAct->setEnabled(false);
+    connect(m_animToggleAct, &QAction::triggered, this,
+            [animCtrl]() { if (auto* c = animCtrl()) c->togglePlay(); });
+    addAction(m_animToggleAct);
+    m_animStepBackAct = new QAction(QStringLiteral("动图上一帧"), this);
+    m_animStepBackAct->setObjectName(QStringLiteral("actAnimStepBack"));
+    m_animStepBackAct->setShortcut(QKeySequence(Qt::Key_Comma));
+    m_animStepBackAct->setEnabled(false);
+    connect(m_animStepBackAct, &QAction::triggered, this,
+            [animCtrl]() { if (auto* c = animCtrl()) c->stepBackward(); });
+    addAction(m_animStepBackAct);
+    m_animStepFwdAct = new QAction(QStringLiteral("动图下一帧"), this);
+    m_animStepFwdAct->setObjectName(QStringLiteral("actAnimStepFwd"));
+    m_animStepFwdAct->setShortcut(QKeySequence(Qt::Key_Period));
+    m_animStepFwdAct->setEnabled(false);
+    connect(m_animStepFwdAct, &QAction::triggered, this,
+            [animCtrl]() { if (auto* c = animCtrl()) c->stepForward(); });
+    addAction(m_animStepFwdAct);
 
     // 显示区边缘导航箭头(用户需求):骑 viewport 左右缘垂直居中,点击与
     // 菜单「上一张/下一张」同链路切图;无图隐藏(画布让给状态页),全屏
@@ -1653,7 +1677,10 @@ void MainWindow::refreshPlaybackBar() {
     if (ctrl) {
         const auto resync = [this]() {
             if (!m_playbackBar || !m_view) return;
-            m_playbackBar->syncFrom(m_view->animPlayback());
+            AnimPlaybackController* c = m_view->animPlayback();
+            m_playbackBar->syncFrom(c);
+            if (c && m_statusBar)   // F18 片4:状态栏帧读数同拍
+                m_statusBar->setFrameInfo(c->frameIndex() + 1, c->frameCount());
         };
         m_animBarIdxConn = connect(
             ctrl, &AnimPlaybackController::frameIndexChanged, this, resync);
@@ -1661,6 +1688,16 @@ void MainWindow::refreshPlaybackBar() {
             ctrl, &AnimPlaybackController::playStateChanged, this, resync);
     }
     m_playbackBar->syncFrom(ctrl);
+    // F18 片4:帧读数段与动图键位随动画在场启停。
+    if (m_statusBar) {
+        if (ctrl)
+            m_statusBar->setFrameInfo(ctrl->frameIndex() + 1,
+                                      ctrl->frameCount());
+        else
+            m_statusBar->clearFrame();
+    }
+    for (QAction* a : {m_animToggleAct, m_animStepBackAct, m_animStepFwdAct})
+        if (a) a->setEnabled(ctrl != nullptr);
 }
 
 // F18 片3:导出当前帧——先暂停(所见即所得),SafeSaver 原子写盘(动画

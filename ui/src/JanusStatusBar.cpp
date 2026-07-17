@@ -35,6 +35,12 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     m_page->hide();
     addPermanentWidget(m_page);
 
+    // F18 片4:动图帧计数段(设计 状态栏「帧 N / T」,mono tabular)。
+    m_frame = new QLabel(this);
+    m_frame->setObjectName(QStringLiteral("sbFrame"));
+    m_frame->hide();
+    addPermanentWidget(m_frame);
+
     m_zoom = new QLabel(this);
     m_zoom->setObjectName(QStringLiteral("sbZoom"));
     addPermanentWidget(m_zoom);
@@ -112,6 +118,24 @@ void JanusStatusBar::clearPage() {
     if (!m_page) return;
     m_page->clear();
     m_page->setVisible(false);
+}
+
+void JanusStatusBar::setFrameInfo(int frame1Based, int total) {
+    if (!m_frame) return;
+    m_frame->setText(total > 0
+        ? QStringLiteral("帧 %1 / %2").arg(frame1Based).arg(total)
+        : QStringLiteral("帧 %1").arg(frame1Based));   // 帧数未知只显帧号
+    m_frame->setVisible(true);
+}
+
+void JanusStatusBar::clearFrame() {
+    if (!m_frame) return;
+    m_frame->clear();
+    m_frame->setVisible(false);
+}
+
+QString JanusStatusBar::frameText() const {
+    return (m_frame && m_frame->isVisible()) ? m_frame->text() : QString();
 }
 
 QString JanusStatusBar::readoutText() const { return m_mono ? m_mono->text() : QString(); }

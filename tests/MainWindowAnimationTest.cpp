@@ -227,6 +227,46 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(bar->isHidden(), 5000);
     }
 
+    // F18 片4:动图键位(空格/,/. 仅动画在场)+ 状态栏帧读数段。
+    void animKeysAndStatusFrameReadout() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        Env e;
+        QVERIFY(makeEnv(e, animfx::writeAnimGif(QDir(tmp.path()))));
+        QVERIFY(waitMovieRunning(e));
+        auto* sbFrame = e.window->findChild<QLabel*>(QStringLiteral("sbFrame"));
+        QVERIFY(sbFrame);
+        QTRY_VERIFY_WITH_TIMEOUT(!sbFrame->isHidden(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(sbFrame->text().startsWith(QStringLiteral("帧")),
+                                 5000);
+        // 帧数后台就绪 → 总数补齐「/ 2」。
+        QTRY_VERIFY_WITH_TIMEOUT(sbFrame->text().contains(QStringLiteral("/ 2")),
+                                 5000);
+        auto* toggle = e.window->findChild<QAction*>(
+            QStringLiteral("actAnimTogglePlay"));
+        auto* fwd = e.window->findChild<QAction*>(
+            QStringLiteral("actAnimStepFwd"));
+        QVERIFY(toggle && fwd);
+        QVERIFY(toggle->isEnabled());
+        toggle->trigger();                       // 空格语义:暂停
+        QMovie* m = movieOf(e);
+        QVERIFY(m);
+        QTRY_VERIFY_WITH_TIMEOUT(m->state() == QMovie::Paused, 5000);
+        const int at = m->currentFrameNumber();
+        fwd->trigger();                          // 「.」逐帧
+        QTRY_COMPARE_WITH_TIMEOUT(m->currentFrameNumber(), (at + 1) % 2, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            sbFrame->text().startsWith(
+                QStringLiteral("帧 %1").arg((at + 1) % 2 + 1)), 5000);
+        // 切静态图 → 键位禁用、帧段隐藏。
+        const QString png =
+            QDir(tmp.path()).absoluteFilePath(QStringLiteral("s3.png"));
+        QVERIFY(tile(Qt::green).save(png, "PNG"));
+        e.window->openImage(png);
+        QVERIFY(waitPixel(e, Qt::green));
+        QTRY_VERIFY_WITH_TIMEOUT(!toggle->isEnabled(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(sbFrame->isHidden(), 5000);
+    }
+
     void openAnimatedWebpPlays() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const QString path = animfx::writeAnimatedWebp(QDir(tmp.path()));

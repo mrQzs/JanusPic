@@ -331,6 +331,10 @@ private:
     PlaybackBar*                              m_playbackBar   = nullptr;
     QMetaObject::Connection                   m_animBarIdxConn;
     QMetaObject::Connection                   m_animBarStateConn;
+    // F18 片4:动图键位(空格/,/. 仅动画在场启用;Home/End 留给图导航)。
+    QAction*                                  m_animToggleAct   = nullptr;
+    QAction*                                  m_animStepBackAct = nullptr;
+    QAction*                                  m_animStepFwdAct  = nullptr;
     QAction*                                  m_floatBarAct   = nullptr;   // 视图菜单开关(持久化)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
