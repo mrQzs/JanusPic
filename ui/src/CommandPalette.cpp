@@ -1,13 +1,16 @@
 #include "CommandPalette.h"
 
+#include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
+#include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -191,6 +194,24 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     m_search->setPlaceholderText(QStringLiteral("搜索命令、插件、设置… 试试「调色 / crop / shuiyin / P16」"));
     m_search->setClearButtonEnabled(true);
 
+    // S-CMD 片1(设计 .pal-search):搜索行=20px 放大镜 + 输入框 +
+    // 「命令」模式 pill + Esc kbd chip,行底 hairline(QSS 段)。
+    m_searchRow = new QFrame(m_panel);
+    m_searchRow->setObjectName(QStringLiteral("cmdPaletteSearchRow"));
+    auto* srLay = new QHBoxLayout(m_searchRow);
+    srLay->setContentsMargins(16, 0, 16, 0);
+    srLay->setSpacing(11);
+    m_searchIcon = new QLabel(m_searchRow);
+    m_searchIcon->setObjectName(QStringLiteral("cmdPaletteSearchIcon"));
+    srLay->addWidget(m_searchIcon);
+    srLay->addWidget(m_search, 1);
+    m_modePill = new QLabel(QStringLiteral("命令"), m_searchRow);
+    m_modePill->setObjectName(QStringLiteral("cmdPaletteModePill"));
+    srLay->addWidget(m_modePill);
+    m_escChip = new QLabel(QStringLiteral("Esc"), m_searchRow);
+    m_escChip->setObjectName(QStringLiteral("cmdPaletteEscChip"));
+    srLay->addWidget(m_escChip);
+
     m_list = new QListWidget(m_panel);
     m_list->setObjectName(QStringLiteral("cmdPaletteList"));
     m_list->setFrameShape(QFrame::NoFrame);
@@ -205,7 +226,7 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     auto* lay = new QVBoxLayout(m_panel);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
-    lay->addWidget(m_search);
+    lay->addWidget(m_searchRow);
     lay->addWidget(m_list, 1);
     lay->addWidget(m_count);
 
@@ -257,19 +278,51 @@ void CommandPalette::applyTheme() {
         g_colors.onAccent   = C(ThemeToken::TextOnAccent);
         g_colors.sunken     = C(ThemeToken::SurfaceSunken);
         g_colors.hairline   = C(ThemeToken::Hairline);
-        const QColor raised = C(ThemeToken::SurfaceRaised);
-        const QColor stage  = C(ThemeToken::StageEdge);
+        const QColor raised  = C(ThemeToken::SurfaceRaised);
+        const QColor stage   = C(ThemeToken::StageEdge);
+        const QColor accLine = C(ThemeToken::AccentCyanLine);
         m_scrim = QColor(stage.red(), stage.green(), stage.blue(), 150);
+        // 片1:本地钉字号按应用字号缩放派生(S-STATES 同款口径);设计
+        // 搜索框 20px、pill/chip 11px。accent-soft/line 暗色为半透明 →
+        // HexArgb。
+        int scale = 100;
+        if (m_ctx && m_ctx->config())
+            scale = qBound(
+                85,
+                m_ctx->config()
+                    ->get(QStringLiteral("ui/appearance/fontScale"), 100)
+                    .toInt(),
+                130);
+        const auto spx = [scale](int base) {
+            return QStringLiteral("%1px").arg(qRound(base * scale / 100.0));
+        };
         m_panel->setStyleSheet(QStringLiteral(
             "#cmdPalettePanel{background:%1;border:1px solid %2;border-radius:14px;}"
-            "#cmdPaletteSearch{border:none;border-bottom:1px solid %2;border-radius:0;"
-            "background:transparent;padding:14px 16px;font-size:18px;}"
+            // 片1(设计 .pal-search):行容器持底线;输入框纯透明无边。
+            "#cmdPaletteSearchRow{border:none;border-bottom:1px solid %2;"
+            "background:transparent;}"
+            "#cmdPaletteSearch{border:none;border-radius:0;"
+            "background:transparent;padding:14px 0;font-size:%6;}"
+            "#cmdPaletteModePill{color:%4;background:%7;border:1px solid %8;"
+            "border-radius:10px;padding:3px 9px;font-size:%9;font-weight:500;}"
+            "#cmdPaletteEscChip{color:%3;background:%5;border:1px solid %2;"
+            "border-radius:4px;padding:3px 6px;font-size:%9;"
+            "font-family:'JetBrains Mono','Consolas',monospace;}"
             "#cmdPaletteList{background:transparent;border:none;}"
             "#cmdPaletteCount{color:%3;border-top:1px solid %2;padding:8px 16px;}")
-            .arg(raised.name(), g_colors.hairline.name(), g_colors.textFaint.name()));
+            .arg(raised.name(), g_colors.hairline.name(),
+                 g_colors.textFaint.name(), g_colors.accent.name(),
+                 g_colors.sunken.name(), spx(20),
+                 g_colors.accentSoft.name(QColor::HexArgb),
+                 accLine.name(QColor::HexArgb), spx(11)));
     } else {
         m_scrim = QColor(0, 0, 0, 110);
     }
+    // 片1:放大镜按主题 faint 重染(无主题服务用默认 faint,DPR 适配)。
+    if (m_searchIcon)
+        m_searchIcon->setPixmap(IconRepository::pixmap(
+            QStringLiteral("search"), g_colors.textFaint, 20,
+            devicePixelRatioF()));
 }
 
 void CommandPalette::positionPanel() {

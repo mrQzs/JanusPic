@@ -56,6 +56,10 @@ private:
 
     janus::core::ICoreContext* m_ctx = nullptr;
     QFrame*      m_panel  = nullptr;
+    QFrame*      m_searchRow  = nullptr;   // 片1:搜索行容器(底 hairline)
+    QLabel*      m_searchIcon = nullptr;   // 片1:20px 放大镜
+    QLabel*      m_modePill   = nullptr;   // 片1:「命令」accent pill
+    QLabel*      m_escChip    = nullptr;   // 片1:Esc kbd chip
     QLineEdit*   m_search = nullptr;
     QListWidget* m_list   = nullptr;
     QLabel*      m_count  = nullptr;

@@ -8,6 +8,9 @@
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QAction>
+#include <QFrame>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QSignalSpy>
@@ -135,6 +138,44 @@ private slots:
             if (c.action == open) { sawOpen = true; QVERIFY(c.enabled); }    // 兄弟项不受影响
         }
         QVERIFY(sawPng && sawOpen);
+    }
+
+    // S-CMD 片1(设计 .pal-search):搜索行=20px 放大镜+「命令」accent
+    // pill+Esc kbd chip;搜索框 20px 字号缩放派生;Esc 关闭语义不变。
+    void view_searchRowMatchesDesign() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("PaletteRow"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme;
+        ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+        CommandPalette pal(&ctx);
+        pal.setCommands({mk("builtin/文件/打开", QStringLiteral("打开"),
+                            QStringLiteral("文件"))});
+        pal.popup();
+
+        auto* icon = pal.findChild<QLabel*>(QStringLiteral("cmdPaletteSearchIcon"));
+        QVERIFY(icon);
+        QVERIFY(!icon->pixmap().isNull());
+        QVERIFY(icon->pixmap().deviceIndependentSize().width() >= 19);
+        auto* pill = pal.findChild<QLabel*>(QStringLiteral("cmdPaletteModePill"));
+        QVERIFY(pill);
+        QCOMPARE(pill->text(), QStringLiteral("命令"));
+        auto* esc = pal.findChild<QLabel*>(QStringLiteral("cmdPaletteEscChip"));
+        QVERIFY(esc);
+        QCOMPARE(esc->text(), QStringLiteral("Esc"));
+        auto* panel = pal.findChild<QFrame*>(QStringLiteral("cmdPalettePanel"));
+        QVERIFY(panel);
+        const QString ss = panel->styleSheet();
+        QVERIFY(ss.contains(QStringLiteral("#cmdPaletteSearchRow{")));
+        QVERIFY(ss.contains(QStringLiteral("font-size:20px")));   // 100% 缩放
+        QVERIFY(ss.contains(QStringLiteral("#cmdPaletteModePill{")));
+        QVERIFY(ss.contains(QStringLiteral("#cmdPaletteEscChip{")));
+        // Esc 关闭语义不变(红线)。
+        QTest::keyClick(pal.findChild<QLineEdit*>(
+                            QStringLiteral("cmdPaletteSearch")),
+                        Qt::Key_Escape);
+        QVERIFY(!pal.isVisible());
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
     }
 
     void view_emptyQueryGroupsAndRecent() {

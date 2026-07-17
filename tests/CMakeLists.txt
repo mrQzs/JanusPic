@@ -2107,17 +2107,22 @@ set_tests_properties(GpuCanvas PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 命令面板（纯逻辑 + 视图，编入源；offscreen）。
+# S-CMD 片1:接 IconRepository → 直编图标库源(中和导出宏)+ Svg。
 add_executable(tCommandPalette
     CommandPaletteTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CommandPaletteModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CommandPaletteModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/CommandPalette.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CommandPalette.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tCommandPalette PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tCommandPalette PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tCommandPalette PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME CommandPalette COMMAND tCommandPalette)
 set_tests_properties(CommandPalette PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
