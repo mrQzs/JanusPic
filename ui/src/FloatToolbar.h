@@ -1,12 +1,14 @@
 #pragma once
 
 #include <QColor>
+#include <QIcon>
 #include <QPointF>
 #include <QString>
 #include <QWidget>
 
 class QVBoxLayout;
 class QToolButton;
+class QGraphicsDropShadowEffect;
 
 namespace janus::ui {
 
@@ -25,6 +27,8 @@ public:
         QColor icon;        // 图标常态(TextMuted)
         QColor iconHover;   // 图标悬停(Text)
         QColor hoverBg;     // 悬停底(SurfaceHover)
+        QColor accent;      // 按下图标(AccentCyan,设计 .ft-btn:active color)
+        QColor accentSoft;  // 按下底(AccentCyanSoft,设计 .ft-btn:active background)
     };
 
     explicit FloatToolbar(QWidget* parent);
@@ -53,6 +57,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;   // 把手双击复位
+    void leaveEvent(QEvent* e) override;              // 清把手 hover 态
     void changeEvent(QEvent* e) override;             // 字体变化重算/重渲
     bool event(QEvent* e) override;                   // DevicePixelRatioChange 重渲图标(F16/P58)
 
@@ -61,6 +66,7 @@ private:
                            const QString& name, QVBoxLayout* col);
     void addSeparator(QVBoxLayout* col);
     void relayoutMetrics();              // 按字高派生按钮/图标/边距
+    void applyShadow();                  // 投影随拖拽态:静止 shadow-3 / 拖拽升影
     int  edgeMargin() const;             // 画布内钳制留边
     QPoint clampedTo(const QRect& area, QPoint p) const;
 
@@ -68,10 +74,14 @@ private:
     QList<QToolButton*> m_buttons;
     QStringList m_iconIds;
     QList<QWidget*> m_seps;
+    QList<QIcon> m_idleIcons;            // Normal=TextMuted + Active=Text(hover 增亮)
+    QList<QIcon> m_pressIcons;           // 按下态 accent 单色(pressed/released 切换)
+    QGraphicsDropShadowEffect* m_shadow = nullptr;
 
     QPointF m_rel{-1, -1};
     bool    m_hasCustomPos = false;
     bool    m_dragging     = false;
+    bool    m_gripHover    = false;      // 把手 hover(点阵亮色+抓手光标)
     QPoint  m_dragOffset;
     int     m_gripH = 14;                // relayoutMetrics 派生
 };

@@ -18,12 +18,13 @@ namespace janus::ui {
 
 FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("floatToolbar"));
-    // 设计 shadow-3:悬浮工具条投影(blur/offset 按字高派生,适配 DPI)。
-    auto* shadow = new QGraphicsDropShadowEffect(this);
-    shadow->setBlurRadius(fontMetrics().height() * 3 / 2);
-    shadow->setOffset(0, fontMetrics().height() / 4);
-    shadow->setColor(QColor(0, 0, 0, 90));
-    setGraphicsEffect(shadow);
+    setMouseTracking(true);   // 片1:把手 hover 反馈需无按键 move
+    // 设计 shadow-3:悬浮工具条投影(blur/offset 按字高派生,适配 DPI);
+    // 拖拽中升为 shadow-overlay,参数统一走 applyShadow()。
+    m_shadow = new QGraphicsDropShadowEffect(this);
+    m_shadow->setColor(QColor(0, 0, 0, 90));
+    setGraphicsEffect(m_shadow);
+    applyShadow();
     // 全局 QSS 会给 QWidget 涂 surface 底,盖住自绘圆角;本子树背景清零
     // (fs-bar 同法;按钮局部样式随 retint 单独设置,优先级更高)。
     setStyleSheet(QStringLiteral(
@@ -31,11 +32,13 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     setToolTip(QStringLiteral("拖拽移动 · 双击把手复位"));
 
     // 默认主题:从调色板近似,宿主 retint 后校正(测试环境无主题服务也可用)。
-    m_theme.surface   = palette().color(QPalette::Base);
-    m_theme.hairline  = palette().color(QPalette::Mid);
-    m_theme.icon      = palette().color(QPalette::WindowText);
-    m_theme.iconHover = palette().color(QPalette::Text);
-    m_theme.hoverBg   = palette().color(QPalette::Midlight);
+    m_theme.surface    = palette().color(QPalette::Base);
+    m_theme.hairline   = palette().color(QPalette::Mid);
+    m_theme.icon       = palette().color(QPalette::WindowText);
+    m_theme.iconHover  = palette().color(QPalette::Text);
+    m_theme.hoverBg    = palette().color(QPalette::Midlight);
+    m_theme.accent     = palette().color(QPalette::Highlight);
+    m_theme.accentSoft = palette().color(QPalette::Highlight).lighter(175);
 
     auto* col = new QVBoxLayout(this);
     col->setSpacing(3);   // 设计稿 gap:3px;外边距/把手高在 relayoutMetrics 派生
@@ -66,6 +69,17 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     addButton(QStringLiteral("fullscreen"), QStringLiteral("全屏 (F11)"),
               QStringLiteral("ftFullscreen"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::fullscreenRequested);
+
+    // 片1(S-FLOAT 强调族):按下换 accent 图标(QIcon 无 pressed 专属 mode——
+    // MouseOver 在按下期间仍成立,Active 只能表达 hover,故走信号切换)。
+    for (int i = 0; i < m_buttons.size(); ++i) {
+        connect(m_buttons.at(i), &QToolButton::pressed, this, [this, i] {
+            if (i < m_pressIcons.size()) m_buttons.at(i)->setIcon(m_pressIcons.at(i));
+        });
+        connect(m_buttons.at(i), &QToolButton::released, this, [this, i] {
+            if (i < m_idleIcons.size()) m_buttons.at(i)->setIcon(m_idleIcons.at(i));
+        });
+    }
 
     relayoutMetrics();
 }
@@ -106,23 +120,46 @@ void FloatToolbar::relayoutMetrics() {
         b->setIconSize(QSize(icon, icon));
     }
     for (QWidget* s : m_seps) s->setFixedWidth(std::max(16, int(std::lround(btn * 0.63))));
+    applyShadow();     // 投影参数字高派生(FontChange 亦经此重算)
     retint(m_theme);   // 重渲图标 + 按钮样式(圆角随钮径)
     adjustSize();
+}
+
+void FloatToolbar::applyShadow() {
+    if (!m_shadow) return;
+    // 静止 shadow-3;拖拽中升为 shadow-overlay(blur/offset 同步放大)。
+    const qreal h = fontMetrics().height();
+    const qreal k = m_dragging ? 1.7 : 1.0;
+    m_shadow->setBlurRadius(h * 1.5 * k);
+    m_shadow->setOffset(0, h * 0.25 * k);
 }
 
 void FloatToolbar::retint(const Theme& t) {
     m_theme = t;
     const int btn = m_buttons.isEmpty() ? 30 : m_buttons.first()->width();
     const int icon = int(std::lround(btn * 0.5));
+    // 设计 .ft-btn 三态:hover=surface-hover 底,active=accent-soft 底(图标转 accent)。
     const QString btnQss = QStringLiteral(
         "QToolButton{border:none;background:transparent;border-radius:%1px;}"
         "QToolButton:hover{background:%2;}"
         "QToolButton:pressed{background:%3;}")
         .arg(std::max(4, btn / 6))
         .arg(m_theme.hoverBg.name(QColor::HexArgb))
-        .arg(m_theme.hoverBg.darker(108).name(QColor::HexArgb));
+        .arg(m_theme.accentSoft.name(QColor::HexArgb));
+    m_idleIcons.clear();
+    m_pressIcons.clear();
     for (int i = 0; i < m_buttons.size(); ++i) {
-        m_buttons.at(i)->setIcon(IconRepository::icon(m_iconIds.at(i), m_theme.icon, icon));
+        // 常态复合图标:Normal=TextMuted、Active=Text(autoRaise+MouseOver 由 style
+        // 自动选 Active → hover 增亮);按下另换 accent 单色(pressed 信号切换)。
+        QIcon idle;
+        idle.addPixmap(IconRepository::pixmap(m_iconIds.at(i), m_theme.icon, icon),
+                       QIcon::Normal);
+        idle.addPixmap(IconRepository::pixmap(m_iconIds.at(i), m_theme.iconHover, icon),
+                       QIcon::Active);
+        m_idleIcons.append(idle);
+        m_pressIcons.append(IconRepository::icon(m_iconIds.at(i), m_theme.accent, icon));
+        m_buttons.at(i)->setIcon(m_buttons.at(i)->isDown() ? m_pressIcons.at(i)
+                                                           : m_idleIcons.at(i));
         m_buttons.at(i)->setStyleSheet(btnQss);
     }
     for (QWidget* s : m_seps)
@@ -187,9 +224,16 @@ void FloatToolbar::paintEvent(QPaintEvent*) {
     painter.fillPath(path, m_theme.surface);
     painter.setPen(QPen(m_theme.hairline, 1));
     painter.drawPath(path);
-    // 把手:2×3 点阵(可供性提示),色取图标弱化。
+    // 把手:2×3 点阵(可供性提示),色取图标弱化;hover 时垫 surface-hover 底
+    // 并增亮点色(设计 .ft-grip:hover{color:text-muted;background:surface-hover})。
     const QRect g = gripRect();
-    QColor dot = m_theme.icon; dot.setAlpha(m_dragging ? 220 : 130);
+    if (m_gripHover && !m_dragging) {
+        QPainterPath gp;
+        gp.addRoundedRect(QRectF(g), g.height() * 0.28, g.height() * 0.28);
+        painter.fillPath(gp, m_theme.hoverBg);
+    }
+    QColor dot = (m_gripHover || m_dragging) ? m_theme.iconHover : m_theme.icon;
+    dot.setAlpha(m_dragging ? 220 : (m_gripHover ? 200 : 130));
     painter.setPen(Qt::NoPen);
     painter.setBrush(dot);
     const qreal r = std::max(1.0, g.height() * 0.09);
@@ -207,6 +251,7 @@ void FloatToolbar::mousePressEvent(QMouseEvent* e) {
         m_dragging = true;
         m_dragOffset = e->pos();
         setCursor(Qt::ClosedHandCursor);
+        applyShadow();   // 拖拽升影(shadow-overlay)
         update();   // 把手点阵加深
         e->accept();
         return;
@@ -221,13 +266,23 @@ void FloatToolbar::mouseMoveEvent(QMouseEvent* e) {
         e->accept();
         return;
     }
+    // 无按键滑过(mouse tracking):把手 hover 反馈(抓手光标 + 点阵增亮)。
+    const bool over = gripRect().contains(e->pos());
+    if (over != m_gripHover) {
+        m_gripHover = over;
+        if (over) setCursor(Qt::OpenHandCursor); else unsetCursor();
+        update();
+    }
     QWidget::mouseMoveEvent(e);
 }
 
 void FloatToolbar::mouseReleaseEvent(QMouseEvent* e) {
     if (m_dragging && e->button() == Qt::LeftButton) {
         m_dragging = false;
-        unsetCursor();
+        applyShadow();   // 释放落回 shadow-3
+        // 落点仍在把手上则保持抓手可供性,否则还原默认光标。
+        m_gripHover = gripRect().contains(e->pos());
+        if (m_gripHover) setCursor(Qt::OpenHandCursor); else unsetCursor();
         update();
         if (QWidget* p = parentWidget()) {
             const int spanX = std::max(1, p->width()  - width());
@@ -249,12 +304,22 @@ void FloatToolbar::mouseDoubleClickEvent(QMouseEvent* e) {
         m_hasCustomPos = false;
         m_rel = QPointF(-1, -1);
         m_dragging = false;
+        applyShadow();
         relayout();
         emit placementChanged();
         e->accept();
         return;
     }
     QWidget::mouseDoubleClickEvent(e);
+}
+
+void FloatToolbar::leaveEvent(QEvent* e) {
+    if (m_gripHover) {
+        m_gripHover = false;
+        unsetCursor();
+        update();
+    }
+    QWidget::leaveEvent(e);
 }
 
 void FloatToolbar::changeEvent(QEvent* e) {

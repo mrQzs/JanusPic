@@ -4,11 +4,42 @@
 
 #include "FloatToolbar.h"
 
+#include <QGraphicsDropShadowEffect>
 #include <QSignalSpy>
 #include <QToolButton>
 #include <QtTest>
 
 using janus::ui::FloatToolbar;
+
+namespace {
+// 图标为单色渲染(边缘抗锯齿):取 alpha 最大像素的色为代表色。
+QColor dominantOpaque(const QImage& img) {
+    QColor best;
+    int bestA = -1;
+    for (int y = 0; y < img.height(); ++y)
+        for (int x = 0; x < img.width(); ++x) {
+            const QColor c = img.pixelColor(x, y);
+            if (c.alpha() > bestA) { bestA = c.alpha(); best = c; }
+        }
+    return best;
+}
+bool closeTo(const QColor& a, const QColor& b, int tol = 24) {
+    return qAbs(a.red() - b.red()) <= tol && qAbs(a.green() - b.green()) <= tol &&
+           qAbs(a.blue() - b.blue()) <= tol;
+}
+// 片1(S-FLOAT):四色可区分的确定主题,便于逐态断言。
+FloatToolbar::Theme testTheme() {
+    FloatToolbar::Theme t;
+    t.surface    = QColor(244, 245, 247);
+    t.hairline   = QColor(205, 208, 212);
+    t.icon       = QColor(96, 102, 110);     // TextMuted
+    t.iconHover  = QColor(18, 22, 27);       // Text
+    t.hoverBg    = QColor(232, 234, 237);    // SurfaceHover
+    t.accent     = QColor(28, 122, 166);     // AccentCyan
+    t.accentSoft = QColor(214, 236, 246);    // AccentCyanSoft
+    return t;
+}
+}  // namespace
 
 class FloatToolbarTest : public QObject {
     Q_OBJECT
@@ -19,6 +50,10 @@ private slots:
     void doubleClickGripResets();
     void relativePosSurvivesParentResize();
     void widthScalesWithFont();
+    void hoverIconBrightens();          // 片1:QIcon::Active 供 hover 增亮(TextMuted→Text)
+    void pressedShowsAccentState();     // 片1:按下 accent 图标 + accent-soft 底
+    void gripHoverFeedback();           // 片1:把手 hover 光标反馈
+    void dragLiftsShadow();             // 片1:拖拽中升影,释放回落
 };
 
 void FloatToolbarTest::buttonsAndIconsPresent() {
@@ -126,6 +161,76 @@ void FloatToolbarTest::widthScalesWithFont() {
     const int w2 = bar.sizeHint().width();
     QVERIFY(w1 > 0);
     QVERIFY2(w2 > w1, "条宽应随字号增大(自适应,非写死)");
+}
+
+// 片1(S-FLOAT 强调族):设计 .ft-btn 色三态 text-muted → hover text → active accent。
+// hover 走 QIcon::Active(autoRaise+MouseOver 由 style 自动取),此处直接断言图标两态色。
+void FloatToolbarTest::hoverIconBrightens() {
+    QWidget host; host.resize(800, 600);
+    FloatToolbar bar(&host);
+    const FloatToolbar::Theme t = testTheme();
+    bar.retint(t);
+    auto* b = bar.findChild<QToolButton*>(QStringLiteral("ftFit"));
+    QVERIFY(b);
+    const QSize sz = b->iconSize();
+    const QColor normal = dominantOpaque(b->icon().pixmap(sz, QIcon::Normal).toImage());
+    const QColor active = dominantOpaque(b->icon().pixmap(sz, QIcon::Active).toImage());
+    QVERIFY2(closeTo(normal, t.icon), "常态图标应为 TextMuted 色");
+    QVERIFY2(closeTo(active, t.iconHover), "hover(Active)图标应增亮为 Text 色");
+}
+
+void FloatToolbarTest::pressedShowsAccentState() {
+    QWidget host; host.resize(800, 600);
+    FloatToolbar bar(&host);
+    const FloatToolbar::Theme t = testTheme();
+    bar.retint(t);
+    auto* b = bar.findChild<QToolButton*>(QStringLiteral("ftZoomIn"));
+    QVERIFY(b);
+    // pressed 背景 = accent-soft(设计 .ft-btn:active{background:accent-soft})
+    QVERIFY2(b->styleSheet().contains(t.accentSoft.name(QColor::HexArgb)),
+             "pressed 背景应为 accent-soft");
+    const QPoint c(b->width() / 2, b->height() / 2);
+    const qint64 idleKey = b->icon().cacheKey();
+    QTest::mousePress(b, Qt::LeftButton, {}, c);
+    QVERIFY(b->isDown());
+    QVERIFY2(b->icon().cacheKey() != idleKey, "按下应切换 accent 图标");
+    const QColor pressed = dominantOpaque(b->icon().pixmap(b->iconSize()).toImage());
+    QVERIFY2(closeTo(pressed, t.accent), "按下图标应为 accent 色");
+    QTest::mouseRelease(b, Qt::LeftButton, {}, c);
+    QCOMPARE(b->icon().cacheKey(), idleKey);   // 松开还原常态复合图标
+}
+
+void FloatToolbarTest::gripHoverFeedback() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    // 直发 MouseMove(不依赖平台 QCursor::setPos):悬把手 → 抓手光标。
+    const QPoint g = bar.gripRect().center();
+    QMouseEvent over(QEvent::MouseMove, QPointF(g), bar.mapToGlobal(g),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&bar, &over);
+    QCOMPARE(bar.cursor().shape(), Qt::OpenHandCursor);
+    // 移出把手(底部空白区)→ 恢复默认光标。
+    const QPoint off(bar.width() / 2, bar.height() - 2);
+    QMouseEvent out(QEvent::MouseMove, QPointF(off), bar.mapToGlobal(off),
+                    Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&bar, &out);
+    QVERIFY(bar.cursor().shape() != Qt::OpenHandCursor);
+}
+
+void FloatToolbarTest::dragLiftsShadow() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* fx = qobject_cast<QGraphicsDropShadowEffect*>(bar.graphicsEffect());
+    QVERIFY2(fx, "浮条应有投影效果(shadow-3)");
+    const qreal rest = fx->blurRadius();
+    QVERIFY(rest > 0);
+    const QPoint g = bar.gripRect().center();
+    QTest::mousePress(&bar, Qt::LeftButton, {}, g);
+    QVERIFY2(fx->blurRadius() > rest, "拖拽中应升影(shadow-overlay)");
+    QTest::mouseRelease(&bar, Qt::LeftButton, {}, g);
+    QCOMPARE(fx->blurRadius(), rest);          // 释放落回 shadow-3
 }
 
 QTEST_MAIN(FloatToolbarTest)

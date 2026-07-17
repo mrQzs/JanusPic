@@ -1621,17 +1621,21 @@ void MainWindow::retintFloatToolbar() {
             ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
     FloatToolbar::Theme t;
     if (ts) {
-        t.surface   = ts->color(ThemeToken::SurfaceRaised);
-        t.hairline  = ts->color(ThemeToken::Hairline);
-        t.icon      = ts->color(ThemeToken::TextMuted);
-        t.iconHover = ts->color(ThemeToken::Text);
-        t.hoverBg   = ts->color(ThemeToken::SurfaceHover);
+        t.surface    = ts->color(ThemeToken::SurfaceRaised);
+        t.hairline   = ts->color(ThemeToken::Hairline);
+        t.icon       = ts->color(ThemeToken::TextMuted);
+        t.iconHover  = ts->color(ThemeToken::Text);
+        t.hoverBg    = ts->color(ThemeToken::SurfaceHover);
+        t.accent     = ts->color(ThemeToken::AccentCyan);       // 片1:按下强调族
+        t.accentSoft = ts->color(ThemeToken::AccentCyanSoft);
     } else {   // 无主题服务(测试等):调色板近似
-        t.surface   = palette().color(QPalette::Base);
-        t.hairline  = palette().color(QPalette::Mid);
-        t.icon      = palette().color(QPalette::WindowText);
-        t.iconHover = palette().color(QPalette::Text);
-        t.hoverBg   = palette().color(QPalette::Midlight);
+        t.surface    = palette().color(QPalette::Base);
+        t.hairline   = palette().color(QPalette::Mid);
+        t.icon       = palette().color(QPalette::WindowText);
+        t.iconHover  = palette().color(QPalette::Text);
+        t.hoverBg    = palette().color(QPalette::Midlight);
+        t.accent     = palette().color(QPalette::Highlight);
+        t.accentSoft = palette().color(QPalette::Highlight).lighter(175);
     }
     m_floatBar->retint(t);
 }
