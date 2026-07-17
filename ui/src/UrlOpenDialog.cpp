@@ -2,11 +2,15 @@
 
 #include "UrlImageFetcher.h"
 
+#include "janus/base/ConfigStore.h"
+#include "janus/core/QuickSaver.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
+#include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QImageReader>
@@ -14,6 +18,7 @@
 #include <QLineEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -33,7 +38,10 @@ QString fmtBytes(qint64 bytes) {
 
 }  // namespace
 
-UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
+UrlOpenDialog::UrlOpenDialog(base::IConfigStore* cfg, QWidget* parent)
+    : QDialog(parent), m_cfg(cfg) {
+    m_keepDir = QStandardPaths::writableLocation(
+        QStandardPaths::PicturesLocation);
     setObjectName(QStringLiteral("urlOpenDialog"));
     setModal(true);
     setWindowTitle(QStringLiteral("打开网络图片"));
@@ -115,6 +123,13 @@ UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
     hint->setProperty("janusRole", QStringLiteral("rowDesc"));
     hint->setWordWrap(true);
     root->addWidget(hint);
+
+    // ---- 最近网址(设计 §8:仅输入态,行=link 图标+完整 URL;稿未定
+    // 条数/清除口,自定上限 5 + 「清除」钮,记录在案)----
+    m_recentBox = new QWidget(this);
+    m_recentBox->setObjectName(QStringLiteral("urlOpenRecent"));
+    root->addWidget(m_recentBox);
+    rebuildRecentList();
 
     // ---- 加载态卡(设计 §5:进度条+百分比/字节/速度读数+取消)----
     m_loadingBox = new QWidget(this);
@@ -242,6 +257,9 @@ UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
     // ---- 底部按钮行(设计 §10;「保留副本」片4 落位)----
     auto* foot = new QHBoxLayout();
     foot->setSpacing(qRound(fh * 0.6));
+    m_keep = new QCheckBox(QStringLiteral("下载后保留本地副本"), this);
+    m_keep->setObjectName(QStringLiteral("urlOpenKeepCopy"));   // 默认不勾(设计 §9)
+    foot->addWidget(m_keep);
     foot->addStretch(1);
     auto* cancel = new QPushButton(QStringLiteral("取消"), this);
     cancel->setObjectName(QStringLiteral("urlOpenCancel"));
@@ -289,6 +307,10 @@ void UrlOpenDialog::setStage(Stage s) {
     m_successBox->setVisible(s == Stage::Success);
     m_errorBox->setVisible(s == Stage::ErrNet || s == Stage::ErrType
                            || s == Stage::ErrUnsup);
+    if (m_recentBox)   // 片4:最近网址仅输入态显示(设计 §8)
+        m_recentBox->setVisible(s == Stage::Input
+                                && !m_recentBox->findChildren<QPushButton*>()
+                                        .isEmpty());
     applyPrimaryFace();
     revalidate();
 }
@@ -312,6 +334,7 @@ void UrlOpenDialog::applyPrimaryFace() {
 }
 
 void UrlOpenDialog::enterLoading() {
+    m_pendingUrl = url();   // 片4:成功后记入最近网址
     m_startedAt.start();
     m_bar->setRange(0, 100);
     m_bar->setValue(0);
@@ -369,6 +392,17 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
                           .arg(dim.width())
                           .arg(dim.height())
                           .arg(fmtBytes(fi.size())));
+    m_successName = fi.fileName();
+    // 片4:成功即记最近网址(去重置顶,上限 5)。
+    if (!m_pendingUrl.isEmpty()) pushRecentUrl(m_pendingUrl);
+    // 片4:「保留副本」——下载文件字节原样复制到图片目录(扩展名已按
+    // 内容校正),命名冲突借 QuickSaver 让位;零重编码。
+    if (m_keep && m_keep->isChecked() && !m_keepDir.isEmpty()) {
+        const QString dest = core::QuickSaver::resolveOutputPath(
+            m_keepDir, fi.completeBaseName(), fi.suffix());
+        if (!dest.isEmpty() && QFile::copy(localPath, dest))
+            emit copyKept(dest);
+    }
     setStage(Stage::Success);
 }
 
@@ -451,6 +485,73 @@ void UrlOpenDialog::reject() {
         setStage(Stage::Input);
     }
     QDialog::reject();
+}
+
+void UrlOpenDialog::setKeepCopyDir(const QString& dir) { m_keepDir = dir; }
+
+// 片4:最近网址行重建——标题+「清除」+每行(link 图标+mono URL 省略),
+// 点击回填输入框并聚焦(不自动提交,设计 §8)。
+void UrlOpenDialog::rebuildRecentList() {
+    if (!m_recentBox) return;
+    // 重建:清旧内容(布局与子件一并删,同 SegmentedControl 同步销毁思路)。
+    qDeleteAll(m_recentBox->children());
+    const QStringList urls =
+        m_cfg ? m_cfg->get(QStringLiteral("ui/openUrl/recentUrls"))
+                    .toStringList()
+              : QStringList();
+    if (urls.isEmpty()) {
+        m_recentBox->hide();
+        return;
+    }
+    const int fh = fontMetrics().height();
+    auto* v = new QVBoxLayout(m_recentBox);
+    v->setContentsMargins(0, qRound(fh * 0.3), 0, 0);
+    v->setSpacing(1);
+    auto* caprow = new QHBoxLayout();
+    auto* cap = new QLabel(QStringLiteral("最近的网址"), m_recentBox);
+    cap->setProperty("janusRole", QStringLiteral("rowDesc"));
+    caprow->addWidget(cap);
+    caprow->addStretch(1);
+    auto* clearBtn = new QPushButton(QStringLiteral("清除"), m_recentBox);
+    clearBtn->setObjectName(QStringLiteral("urlOpenRecentClear"));
+    clearBtn->setFlat(true);
+    connect(clearBtn, &QPushButton::clicked, this, [this]() {
+        if (m_cfg) m_cfg->remove(QStringLiteral("ui/openUrl/recentUrls"));
+        rebuildRecentList();
+    });
+    caprow->addWidget(clearBtn);
+    v->addLayout(caprow);
+    QFont mono = font();
+    mono.setFamilies({QStringLiteral("JetBrains Mono"),
+                      QStringLiteral("Consolas")});
+    for (const QString& u : urls) {
+        auto* row = new QPushButton(m_recentBox);
+        row->setObjectName(QStringLiteral("urlOpenRecentRow"));
+        row->setFlat(true);
+        row->setCursor(Qt::PointingHandCursor);
+        row->setFont(mono);
+        row->setText(QFontMetrics(mono).elidedText(
+            u, Qt::ElideMiddle, qRound(fh * 26.0)));
+        row->setProperty("janusFullUrl", u);   // 省略显示,点击用全值
+        row->setStyleSheet(QString());          // 走全局样式
+        connect(row, &QPushButton::clicked, this, [this, u]() {
+            setUrl(u);                           // 回填+聚焦,不自动提交
+        });
+        v->addWidget(row);
+    }
+    m_recentBox->setVisible(m_stage == Stage::Input);
+}
+
+void UrlOpenDialog::pushRecentUrl(const QString& url) {
+    if (!m_cfg || url.isEmpty()) return;
+    QStringList urls = m_cfg->get(QStringLiteral("ui/openUrl/recentUrls"))
+                           .toStringList();
+    urls.removeAll(url);        // 去重置顶
+    urls.prepend(url);
+    while (urls.size() > 5) urls.removeLast();   // 上限 5(稿未定,自定)
+    m_cfg->set(QStringLiteral("ui/openUrl/recentUrls"), urls);
+    m_cfg->sync();
+    rebuildRecentList();
 }
 
 void UrlOpenDialog::revalidate() {

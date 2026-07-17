@@ -4,9 +4,13 @@
 
 #include "UrlOpenDialog.h"
 
+#include "janus/base/ConfigStore.h"
+
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDir>
+#include <QFile>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -17,6 +21,22 @@
 #include <QtTest/QtTest>
 
 using janus::ui::UrlOpenDialog;
+
+namespace {
+
+// IConfigStore 内存桩(仓内惯例:各测试文件内联)。
+class FakeConfig final : public janus::base::IConfigStore {
+public:
+    QVariant get(const QString& k, const QVariant& d = {}) const override {
+        return v.value(k, d);
+    }
+    void set(const QString& k, const QVariant& val) override { v.insert(k, val); }
+    void remove(const QString& k) override { v.remove(k); }
+    void sync() override {}
+    QHash<QString, QVariant> v;
+};
+
+}  // namespace
 
 class OpenUrlDialogTest : public QObject {
     Q_OBJECT
@@ -273,6 +293,106 @@ private slots:
         auto* input = dlg.findChild<QLineEdit*>(QStringLiteral("urlOpenInput"));
         QTest::keyClicks(input, QStringLiteral("2"));
         QVERIFY(box->isHidden());
+    }
+
+    void recentUrlsListAndPersistence() {
+        // 片4:最近网址——预置显示/点击回填不提交/成功去重置顶上限5/清除。
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        FakeConfig cfg;
+        cfg.set(QStringLiteral("ui/openUrl/recentUrls"),
+                QStringList{QStringLiteral("https://a.example/1.png"),
+                            QStringLiteral("https://a.example/2.png")});
+        UrlOpenDialog dlg(&cfg);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* box = dlg.findChild<QWidget*>(QStringLiteral("urlOpenRecent"));
+        QVERIFY(box && !box->isHidden());
+        auto rows = box->findChildren<QPushButton*>(
+            QStringLiteral("urlOpenRecentRow"));
+        QCOMPARE(rows.size(), 2);
+        QSignalSpy req(&dlg, &UrlOpenDialog::downloadRequested);
+        QTest::mouseClick(rows.at(0), Qt::LeftButton);   // 回填不提交
+        QCOMPARE(dlg.url(), QStringLiteral("https://a.example/1.png"));
+        QCOMPARE(req.count(), 0);
+
+        // 成功下载 → 去重置顶 + 上限 5。先塞满 5 条再成功一条旧的。
+        cfg.set(QStringLiteral("ui/openUrl/recentUrls"),
+                QStringList{QStringLiteral("u1"), QStringLiteral("u2"),
+                            QStringLiteral("u3"), QStringLiteral("u4"),
+                            QStringLiteral("u5")});
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::green);
+        const QString p =
+            QDir(tmp.path()).absoluteFilePath(QStringLiteral("r.png"));
+        QVERIFY(img.save(p, "PNG"));
+        dlg.setUrl(QStringLiteral("u3"));
+        // u3 非法 URL 主钮禁用,但 enterLoading/showSuccess 是宿主驱动流,
+        // 直接走以验记录口径。
+        dlg.enterLoading();
+        dlg.showSuccess(p);
+        const QStringList after =
+            cfg.get(QStringLiteral("ui/openUrl/recentUrls")).toStringList();
+        QCOMPARE(after.size(), 5);                        // 上限
+        QCOMPARE(after.first(), QStringLiteral("u3"));    // 置顶
+        QCOMPARE(after.count(QStringLiteral("u3")), 1);   // 去重
+
+        // 加载态不显示最近列表(设计 §8:仅 idle)。
+        dlg.setUrl(QStringLiteral("https://a.example/x.png"));
+        dlg.enterLoading();
+        QVERIFY(box->isHidden());
+        dlg.returnToInput();
+        QVERIFY(!box->isHidden());
+
+        // 清除入口。
+        auto* clearBtn = dlg.findChild<QPushButton*>(
+            QStringLiteral("urlOpenRecentClear"));
+        QVERIFY(clearBtn);
+        QTest::mouseClick(clearBtn, Qt::LeftButton);
+        QVERIFY(!cfg.v.contains(QStringLiteral("ui/openUrl/recentUrls")));
+        QVERIFY(box->isHidden());                         // 空列表隐藏
+    }
+
+    void keepCopySavesByteIdentical() {
+        // 片4:勾选「保留副本」→ 成功后字节原样落注入目录,冲突让位命名;
+        // 未勾不落盘;copyKept 带实际路径。
+        QTemporaryDir in;
+        QTemporaryDir out;
+        QVERIFY(in.isValid() && out.isValid());
+        QImage img(12, 10, QImage::Format_RGB32);
+        img.fill(QColor(200, 30, 60));
+        const QString p =
+            QDir(in.path()).absoluteFilePath(QStringLiteral("keep.png"));
+        QVERIFY(img.save(p, "PNG"));
+
+        UrlOpenDialog dlg;
+        dlg.setKeepCopyDir(out.path());
+        auto* keep = dlg.findChild<QCheckBox*>(QStringLiteral("urlOpenKeepCopy"));
+        QVERIFY(keep);
+        QVERIFY(!keep->isChecked());                      // 默认不勾(设计 §9)
+        dlg.setUrl(QStringLiteral("https://a.example/keep.png"));
+        dlg.enterLoading();
+        dlg.showSuccess(p);                               // 未勾:不落盘
+        QVERIFY(QDir(out.path())
+                    .entryList(QDir::Files | QDir::NoDotAndDotDot)
+                    .isEmpty());
+
+        keep->setChecked(true);
+        QSignalSpy kept(&dlg, &UrlOpenDialog::copyKept);
+        dlg.enterLoading();
+        dlg.showSuccess(p);
+        QCOMPARE(kept.count(), 1);
+        const QString dest = kept.at(0).at(0).toString();
+        QVERIFY(dest.startsWith(out.path()));
+        QFile a(p), b(dest);
+        QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
+        QCOMPARE(a.readAll(), b.readAll());               // 字节原样
+        // 再来一次:冲突让位命名(keep (1).png)。
+        dlg.enterLoading();
+        dlg.showSuccess(p);
+        QCOMPARE(kept.count(), 2);
+        QVERIFY(kept.at(1).at(0).toString() != dest);
+        QCOMPARE(dlg.successFileName(), QStringLiteral("keep.png"));
     }
 
     void finishSuccessAccepts() {

@@ -4726,7 +4726,20 @@ void MainWindow::onOpenFromUrl() {
             preset = text;   // 剪贴板是链接:预填省得手打
     }
     if (!m_urlOpenDialog) {
-        m_urlOpenDialog = new UrlOpenDialog(this);
+        m_urlOpenDialog = new UrlOpenDialog(m_ctx ? m_ctx->config() : nullptr,
+                                            this);
+        // 片4:成功关框 toast「已打开 · 文件名」+ 副本落盘提示(设计 §11)。
+        connect(m_urlOpenDialog, &QDialog::accepted, this, [this]() {
+            const QString name = m_urlOpenDialog->successFileName();
+            if (!name.isEmpty())
+                statusBar()->showMessage(
+                    QStringLiteral("已打开 · %1").arg(name), 4000);
+        });
+        connect(m_urlOpenDialog, &UrlOpenDialog::copyKept, this,
+                [this](const QString& dest) {
+            statusBar()->showMessage(
+                QStringLiteral("已保留副本：%1").arg(dest), 5000);
+        });
         // 片2:主钮发 downloadRequested → 缝 openImageFromUrl 受理后进
         // 加载态;fetcher 惰性建成后把 progress/fetched/failed 回喂对话框
         // (UniqueConnection,复用对话框不重复接线)。
