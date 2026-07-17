@@ -279,9 +279,11 @@ private slots:
         // 复核中2:本地化键名含尾部 '+'(小键盘加号)与多段 chord 序列。
         QCOMPARE(splitShortcutKeys(QStringLiteral("Ctrl+Num +")),
                  (QStringList{QStringLiteral("Ctrl"), QStringLiteral("Num +")}));
+        // 确认轮低2:chord 之间带「, 」分隔标记(delegate 画纯文本逗号)。
         QCOMPARE(splitShortcutKeys(QStringLiteral("Ctrl+K, Ctrl+C")),
                  (QStringList{QStringLiteral("Ctrl"), QStringLiteral("K"),
-                              QStringLiteral("Ctrl"), QStringLiteral("C")}));
+                              QStringLiteral(", "), QStringLiteral("Ctrl"),
+                              QStringLiteral("C")}));
     }
 
     // S-CMD 片4:行高 fontMetrics 派生(大字体不裁切)+ hover 即选中

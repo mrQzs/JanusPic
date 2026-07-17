@@ -208,6 +208,9 @@ QStringList splitShortcutKeys(const QString& nativeText) {
     const QStringList chords =
         nativeText.split(QStringLiteral(", "), Qt::SkipEmptyParts);
     for (const QString& chord : chords) {
+        // 确认轮低2:chord 之间插入「, 」分隔标记(键名不可能含此串,
+        // delegate 画成纯文本逗号),免序列被误读为同时按键。
+        if (!out.isEmpty()) out << QStringLiteral(", ");
         QString cur;
         const int n = chord.size();
         for (int i = 0; i < n; ++i) {

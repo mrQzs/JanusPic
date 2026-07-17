@@ -200,11 +200,14 @@ public:
             keysTotal += w;
         }
         if (!keys.isEmpty()) keysTotal += (keys.size() - 1) * 4;
-        // 复核中3:快捷键区宽度预算——窄面板/长本地化键名/多段序列下
-        // 超出「标题保底 8 字」即整体隐藏,不覆盖标题与图标区。
+        // 复核中3+确认轮中:快捷键区宽度预算——含插件码徽标一并计入,
+        // 超出「标题保底 8 字」即隐藏快捷键区,不覆盖标题与图标区。
         const int titleMinW = fm.horizontalAdvance(QChar(0x4E2D)) * 8;
+        const int codeReserve =
+            code.isEmpty() ? 0 : fm.horizontalAdvance(code) + 10 + 8;
         if (!keys.isEmpty()
-            && keysTotal + 22 > r.width() - 56 - 14 - titleMinW) {
+            && keysTotal + 22 + codeReserve
+                   > r.width() - 56 - 14 - titleMinW) {
             keys.clear();
             keyW.clear();
             keysTotal = 0;
@@ -255,11 +258,18 @@ public:
             const int cy = r.center().y();
             for (int i = 0; i < keys.size(); ++i) {
                 const QRect kr(x, cy - chipH / 2, keyW.at(i), chipH);
-                p->setPen(QPen(c.hairline, 1));
-                p->setBrush(c.sunken);
-                p->drawRoundedRect(kr, 4, 4);
-                p->setPen(c.textFaint);
-                p->drawText(kr, Qt::AlignCenter, keys.at(i));
+                if (keys.at(i) == QStringLiteral(", ")) {
+                    // 确认轮低2:chord 段间分隔画纯文本逗号,不装键帽,
+                    // 免把序列误读成同时按键。
+                    p->setPen(c.textFaint);
+                    p->drawText(kr, Qt::AlignCenter, QStringLiteral(","));
+                } else {
+                    p->setPen(QPen(c.hairline, 1));
+                    p->setBrush(c.sunken);
+                    p->drawRoundedRect(kr, 4, 4);
+                    p->setPen(c.textFaint);
+                    p->drawText(kr, Qt::AlignCenter, keys.at(i));
+                }
                 x += keyW.at(i) + 4;
             }
         }
@@ -615,6 +625,9 @@ void CommandPalette::rebuild() {
     m_count->setText(!q.isEmpty() && cmdRows == 0
                          ? QStringLiteral("0 条结果")
                          : QStringLiteral("%1 条命令").arg(cmdRows));
+    // 确认轮低1:计数文本变宽可能挤爆临界宽度,可见态重算页脚折叠
+    // (popup 路径 rebuild 时尚未 show,由随后的 positionPanel 统一算)。
+    if (isVisible()) positionPanel();
 }
 
 void CommandPalette::selectFirstCommand() {
