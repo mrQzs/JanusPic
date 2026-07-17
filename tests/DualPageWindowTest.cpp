@@ -47,6 +47,8 @@ private slots:
     void spreadGeometryKeepsAspect();       // 片3:双页页框 0.69 开本比,整体居中,细书脊缝
     void spreadGeometryNarrowWindow();      // 片3:窄窗按宽反推高,不越画布
     void singlePageGeometryCentered();      // 片3:单页(封面)0.69 居中,right/gutter 为空
+    void coverPlaceholderPainted();         // 片4:封面页无图 → 渐变底+品牌 band 版式
+    void interiorPlaceholderStaysPanel();   // 片4:内页无图仍是 panel 素底
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -310,6 +312,54 @@ void DualPageWindowTest::singlePageGeometryCentered() {
     const int slackL = g.left.left();
     const int slackR = w.width() - 1 - g.left.right();
     QVERIFY2(qAbs(slackL - slackR) <= 2, "单页应水平居中");
+}
+
+// 片4(S-DUAL 封面占位):设计 .page.cover——无图封面页画品牌版式
+// (对角渐变底 + top 14% cyan→magenta band + 书名文字块),不再是素灰块。
+void DualPageWindowTest::coverPlaceholderPainted() {
+    QStringList missing;
+    for (int i = 0; i < 6; ++i)
+        missing << QStringLiteral("/nonexistent/cover%1.png").arg(i);   // 全部解码失败
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualCover"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), missing, 0);   // 封面单独 → 跨页0=单页0
+    w.resize(1000, 700);
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);
+    const QRect cell = w.spreadGeometry().left;
+    QVERIFY(!cell.isEmpty());
+    // 渐变底:页身不再是 panel 素底(kPanelBg=20,22,28)
+    const QColor mid = shot.pixelColor(cell.center());
+    const bool isPanel = qAbs(mid.red() - 20) <= 6 && qAbs(mid.green() - 22) <= 6 &&
+                         qAbs(mid.blue() - 28) <= 6;
+    QVERIFY2(!isPanel, "封面页应画渐变版式,而非素灰占位");
+    // 品牌 band(top 14%):行内应存在青系像素(cyan→magenta 渐变左端)
+    const int bandY = cell.top() + qRound(cell.height() * 0.14);
+    bool cyanish = false;
+    for (int x = cell.left(); x < cell.left() + cell.width() / 2 && !cyanish; ++x) {
+        const QColor c = shot.pixelColor(x, bandY);
+        cyanish = (c.blue() > c.red() + 30) && c.green() > 90;
+    }
+    QVERIFY2(cyanish, "封面 band 应含 cyan 渐变段");
+}
+
+void DualPageWindowTest::interiorPlaceholderStaysPanel() {
+    QStringList missing;
+    for (int i = 0; i < 6; ++i)
+        missing << QStringLiteral("/nonexistent/inner%1.png").arg(i);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualInner"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), missing, 0);
+    w.resize(1000, 700);
+    w.controllerForTest()->nextSpread();                // [1,2] 内页跨页
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);
+    const QColor mid = shot.pixelColor(w.spreadGeometry().left.center());
+    QVERIFY2(qAbs(mid.red() - 20) <= 6 && qAbs(mid.green() - 22) <= 6 &&
+                 qAbs(mid.blue() - 28) <= 6,
+             "内页无图应保持 panel 素底(封面版式只属封面页)");
 }
 
 QTEST_MAIN(DualPageWindowTest)

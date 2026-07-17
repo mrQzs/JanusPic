@@ -66,6 +66,7 @@ private:
     // paint 不再解码(免每次重绘/翻页动画期同步 open()，且超缓存预算的大图不会被驱逐后反复重解码)。
     void refreshSpreadImages();
     void drawPage(QPainter& p, const QRect& cell, int page, const QImage& img, bool left, bool right);
+    void drawCoverPlaceholder(QPainter& p, const QRect& cell);   // 片4:封面页无图版式
     void drawChrome(QPainter& p);         // 顶/底栏、scrub、提示（非 idle 时）
     void drawNavHint(QPainter& p);        // hover 热区的圆形 chevron
 

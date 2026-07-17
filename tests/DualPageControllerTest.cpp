@@ -21,6 +21,7 @@ private slots:
     void setCoverAlone_keepsPage();
     void setDirection_noReconfigure();
     void progress_endIsOne();
+    void splitVolumeSuffix_patterns();   // 片4:标题尾部卷号段拆分(顶栏 cyan 强调)
 };
 
 void DualPageControllerTest::buildSpreads_coverAlone() {
@@ -112,6 +113,50 @@ void DualPageControllerTest::progress_endIsOne() {
     c.start(10, 0);
     c.goEnd();
     QCOMPARE(c.progress(), 1.0);
+}
+
+// 片4(S-DUAL 顶栏强调):设计 .r-title b{color:janus-cyan} 卷号段高亮。
+// 标题=目录名,卷号靠尾部启发式:第N卷/话/册/集/期/部(可无分隔)、
+// Vol.N/vN/#N/纯数字(须前分隔,防「相册2024」整名误拆);拆不出 → vol 空。
+void DualPageControllerTest::splitVolumeSuffix_patterns() {
+    auto t = splitVolumeSuffix(QStringLiteral("蔚蓝列车 第3卷"));
+    QCOMPARE(t.main, QStringLiteral("蔚蓝列车"));
+    QCOMPARE(t.vol, QStringLiteral("第3卷"));
+
+    t = splitVolumeSuffix(QStringLiteral("蔚蓝列车第十二卷"));    // 无分隔中文数字
+    QCOMPARE(t.main, QStringLiteral("蔚蓝列车"));
+    QCOMPARE(t.vol, QStringLiteral("第十二卷"));
+
+    t = splitVolumeSuffix(QStringLiteral("出租车司机 第08话"));
+    QCOMPARE(t.vol, QStringLiteral("第08话"));
+
+    t = splitVolumeSuffix(QStringLiteral("Blue Train Vol.12"));
+    QCOMPARE(t.main, QStringLiteral("Blue Train"));
+    QCOMPARE(t.vol, QStringLiteral("Vol.12"));
+
+    t = splitVolumeSuffix(QStringLiteral("Sketchbook v2"));
+    QCOMPARE(t.main, QStringLiteral("Sketchbook"));
+    QCOMPARE(t.vol, QStringLiteral("v2"));
+
+    t = splitVolumeSuffix(QStringLiteral("旅行手账 03"));         // 前分隔+纯数字
+    QCOMPARE(t.main, QStringLiteral("旅行手账"));
+    QCOMPARE(t.vol, QStringLiteral("03"));
+
+    t = splitVolumeSuffix(QStringLiteral("相册2024"));            // 无分隔纯数字:不拆
+    QCOMPARE(t.main, QStringLiteral("相册2024"));
+    QVERIFY(t.vol.isEmpty());
+
+    t = splitVolumeSuffix(QStringLiteral("第3卷"));               // 拆后 main 空:不拆
+    QCOMPARE(t.main, QStringLiteral("第3卷"));
+    QVERIFY(t.vol.isEmpty());
+
+    t = splitVolumeSuffix(QStringLiteral("孤山速写"));            // 无卷号
+    QCOMPARE(t.main, QStringLiteral("孤山速写"));
+    QVERIFY(t.vol.isEmpty());
+
+    t = splitVolumeSuffix(QString());                             // 空入参
+    QVERIFY(t.main.isEmpty());
+    QVERIFY(t.vol.isEmpty());
 }
 
 QTEST_GUILESS_MAIN(DualPageControllerTest)

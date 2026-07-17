@@ -34,6 +34,12 @@ const QColor kCounterMuted(0x97, 0x9d, 0xa6);  // span / 120 页
 const QColor kHint   (0x8b, 0x90, 0x97);
 const QColor kHintHi (0xc9, 0xcd, 0xd2);
 const QColor kChevBg (20, 28, 38, 200);
+// 片4:封面占位版式(设计 .page.cover)
+const QColor kMagenta   (199, 53, 131);        // --janus-magenta oklch(0.60 0.18 352)
+const QColor kCoverBlue (45, 68, 112);         // 渐变起 oklch(0.32 0.09 250)
+const QColor kCoverPlum (77, 31, 87);          // 渐变止 oklch(0.26 0.13 320)
+const QColor kCoverKick (207, 228, 239);       // kicker oklch(0.9 0.04 220)
+const QColor kCoverVol  (200, 212, 232);       // 卷号行 oklch(0.86 0.03 250)
 
 constexpr int kGap = 14;                        // 双页书脊缝宽
 constexpr int kTopBar = 56;
@@ -220,6 +226,9 @@ void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QI
         QRect target(QPoint(0, 0), fit);
         target.moveCenter(cell.center());
         p.drawImage(target, img);
+    } else if (page == 0) {
+        // 片4:封面页解码不出时画品牌版式(设计 .page.cover),内页保持素底。
+        drawCoverPlaceholder(p, cell);
     }
     // 书脊侧内阴影：模拟装订处书页弯入（朝书脊方向渐暗）
     if (left || right) {
@@ -244,6 +253,57 @@ void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QI
         p.drawText(fr, align, folio);
     }
     p.restore();   // 撤销页圆角裁剪
+}
+
+// 封面占位(设计 .page.cover):对角渐变底 + top 14% cyan→magenta 品牌 band +
+// 底部文字块(kicker/书名/卷号页数行,自底向上排,elide 防溢出)。
+void DualPageWindow::drawCoverPlaceholder(QPainter& p, const QRect& cell) {
+    QLinearGradient bg(cell.topLeft(), cell.bottomRight());   // 设计 150° 对角
+    bg.setColorAt(0.0, kCoverBlue);
+    bg.setColorAt(1.0, kCoverPlum);
+    p.fillRect(cell, bg);
+    const QRect band(cell.left(), cell.top() + qRound(cell.height() * 0.14),
+                     qRound(cell.width() * 0.64), qMax(2, qRound(cell.height() * 0.004)));
+    QLinearGradient bandG(band.topLeft(), band.topRight());
+    bandG.setColorAt(0.0, kAccent);
+    bandG.setColorAt(1.0, kMagenta);
+    p.fillRect(band, bandG);
+
+    const int padX = qRound(cell.width() * 0.09);
+    const int padY = qRound(cell.height() * 0.11);
+    const QRect box(cell.left() + padX, cell.top(), cell.width() - padX * 2,
+                    cell.height() - padY);
+    const TitleParts tp = splitVolumeSuffix(m_title);
+    const QString name = tp.main.isEmpty() ? m_title : tp.main;
+    const int titlePx = qBound(18, qRound(cell.height() * 0.042), 44);   // 设计 clamp(26,4.2vh,44)
+    QFont tf = uiFont(titlePx, QFont::Bold);
+    QFont kf = uiFont(qMax(9, qRound(titlePx * 0.30)), QFont::DemiBold);
+    kf.setLetterSpacing(QFont::PercentageSpacing, 126);   // 设计 .26em 疏排
+    kf.setCapitalization(QFont::AllUppercase);
+    QFont vf = monoFont(qMax(10, qRound(titlePx * 0.36)));
+    const QFontMetrics tfm(tf), kfm(kf), vfm(vf);
+    const int gap = qMax(4, qRound(titlePx * 0.28));
+
+    int y = box.bottom();                                 // 自底向上:卷号 → 书名 → kicker
+    const QString volLine = tp.vol.isEmpty()
+        ? QStringLiteral("全 %1 页").arg(m_ctrl->pageCount())
+        : QStringLiteral("%1 · 全 %2 页").arg(tp.vol).arg(m_ctrl->pageCount());
+    p.setFont(vf);
+    p.setPen(kCoverVol);
+    p.drawText(QPoint(box.left(), y - vfm.descent()),
+               vfm.elidedText(volLine, Qt::ElideRight, box.width()));
+    y -= vfm.height() + gap;
+    if (!name.isEmpty()) {
+        p.setFont(tf);
+        p.setPen(Qt::white);
+        p.drawText(QPoint(box.left(), y - tfm.descent()),
+                   tfm.elidedText(name, Qt::ElideRight, box.width()));
+        y -= tfm.height() + gap;
+    }
+    p.setFont(kf);
+    p.setPen(kCoverKick);
+    p.drawText(QPoint(box.left(), y - kfm.descent()),
+               kfm.elidedText(QStringLiteral("JanusPic Reader"), Qt::ElideRight, box.width()));
 }
 
 void DualPageWindow::paintEvent(QPaintEvent*) {
@@ -312,11 +372,27 @@ void DualPageWindow::drawChrome(QPainter& p) {
     botScrim.setColorAt(1.0, QColor(6, 9, 14, 140));
     p.fillRect(QRect(0, height() - 110, width(), 110), botScrim);
 
-    // 顶栏：书名（卷号段 cyan）+ 计数器（页码白、单位 muted）
+    // 顶栏：书名（卷号段 cyan,设计 .r-title b）+ 计数器（页码白、单位 muted）
     p.setFont(uiFont(16, QFont::DemiBold));
     if (!m_title.isEmpty()) {
+        const TitleParts tp = splitVolumeSuffix(m_title);
+        const QRect tr(kGap + 10, 14, width() / 2, 28);
+        const QFontMetrics tfm = p.fontMetrics();
+        const int base = tr.y() + (tr.height() + tfm.ascent() - tfm.descent()) / 2;
+        p.save();
+        p.setClipRect(tr);                        // 超长标题不溢出计数器区
+        int x = tr.left();
         p.setPen(kTitle);
-        p.drawText(QRect(kGap + 10, 14, width() / 2, 28), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+        p.drawText(QPoint(x, base), tp.main);
+        if (!tp.vol.isEmpty()) {
+            x += tfm.horizontalAdvance(tp.main);
+            const QString sep = QStringLiteral(" · ");
+            p.drawText(QPoint(x, base), sep);
+            x += tfm.horizontalAdvance(sep);
+            p.setPen(kAccent);                    // 卷号段 janus-cyan 强调
+            p.drawText(QPoint(x, base), tp.vol);
+        }
+        p.restore();
     }
     // 计数器：右对齐，"封面/1–2  / N 页"
     QString head;

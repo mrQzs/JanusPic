@@ -1,5 +1,6 @@
 #include "DualPageController.h"
 
+#include <QRegularExpression>
 #include <QtGlobal>
 
 namespace janus::ui {
@@ -18,6 +19,23 @@ int spreadIndexOfPage(const QVector<Spread>& spreads, int page) {
     for (int i = 0; i < spreads.size(); ++i)
         if (spreads[i].left == page || spreads[i].right == page) return i;
     return 0;
+}
+
+TitleParts splitVolumeSuffix(const QString& title) {
+    // 「第N卷」族:数字可阿拉伯/中文,前分隔可省(「蔚蓝列车第十二卷」)。
+    static const QRegularExpression reCn(QStringLiteral(
+        "[\\s\\x{00b7}\\-_\\x{2014}]*(第\\s*[0-9一二三四五六七八九十百千零两]+\\s*[卷话册集期部])\\s*$"));
+    // 西式卷号:Vol.N / vN / #N / 纯数字——必须有前分隔,防整名(相册2024)误拆。
+    static const QRegularExpression reEn(QStringLiteral(
+        "[\\s\\x{00b7}\\-_\\x{2014}]+((?:[Vv](?:[Oo][Ll])?\\.?\\s*|#)?[0-9]{1,4})\\s*$"));
+    for (const QRegularExpression& re : {reCn, reEn}) {
+        const QRegularExpressionMatch m = re.match(title);
+        if (!m.hasMatch()) continue;
+        const QString main = title.left(m.capturedStart(0)).trimmed();
+        if (main.isEmpty()) break;         // 整名即卷号:不拆
+        return {main, m.captured(1)};
+    }
+    return {title, QString()};
 }
 
 namespace {

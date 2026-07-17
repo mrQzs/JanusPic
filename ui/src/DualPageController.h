@@ -15,6 +15,12 @@ QVector<Spread> buildSpreads(int pageCount, bool coverAlone);
 // 含该页的跨页序号；不存在 → 0。
 int spreadIndexOfPage(const QVector<Spread>& spreads, int page);
 
+// 片4(S-DUAL 顶栏强调):标题(目录名)尾部卷号段拆分,供 .r-title b 段染 cyan。
+// 识别:第N卷/话/册/集/期/部(阿拉伯或中文数字,可无前分隔)、Vol.N/vN/#N/纯数字
+// (须前分隔——防「相册2024」这类整名被误拆)。拆后 main 为空则不拆;vol 空=无卷号。
+struct TitleParts { QString main; QString vol; };
+TitleParts splitVolumeSuffix(const QString& title);
+
 class DualPageController : public QObject {
     Q_OBJECT
 public:
