@@ -605,6 +605,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         // 联审修正:scrub 拖拽逐像素发请求,同步 jumpToFrame 会在 GUI 线程
         // 连续解码——33ms 节流合并,窗口内只应用最新目标帧。
         m_pendingSeekFrame = f;
+        m_pendingSeekCtrl = animCtrl();   // 终轮中2:尾巴绑发起时的控制器
         if (m_seekThrottle.isValid()
             && m_seekThrottle.elapsed() < 33) {
             if (!m_seekFlushQueued) {
@@ -612,7 +613,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 QTimer::singleShot(33, this, [this, animCtrl]() {
                     m_seekFlushQueued = false;
                     m_seekThrottle.restart();
-                    if (auto* c = animCtrl()) c->seek(m_pendingSeekFrame);
+                    AnimPlaybackController* c = animCtrl();
+                    // 33ms 内换图/换控制器 → 旧尾请求作废,不落错目标。
+                    if (c && c == m_pendingSeekCtrl.data())
+                        c->seek(m_pendingSeekFrame);
                 });
             }
             return;
@@ -623,16 +627,19 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_playbackBar, &PlaybackBar::scrubPressed, this,
             [animCtrl]() { if (auto* c = animCtrl()) c->pause(); });
     connect(m_playbackBar, &PlaybackBar::stepRequested, this,
-            [animCtrl](int dir) {
+            [this, animCtrl](int dir) {
+                m_pendingSeekCtrl = nullptr;   // 显式跳转作废节流尾巴
                 if (auto* c = animCtrl())
                     dir > 0 ? c->stepForward() : c->stepBackward();
             });
     connect(m_playbackBar, &PlaybackBar::firstFrameRequested, this,
-            [animCtrl]() {
+            [this, animCtrl]() {
+                m_pendingSeekCtrl = nullptr;
                 if (auto* c = animCtrl()) { c->pause(); c->seek(0); }
             });
     connect(m_playbackBar, &PlaybackBar::lastFrameRequested, this,
-            [animCtrl]() {
+            [this, animCtrl]() {
+                m_pendingSeekCtrl = nullptr;
                 if (auto* c = animCtrl()) {
                     c->pause();
                     if (c->frameCount() > 0) c->seek(c->frameCount() - 1);
@@ -1709,9 +1716,11 @@ void MainWindow::refreshPlaybackBar() {
     disconnect(m_animBarIdxConn);
     disconnect(m_animBarStateConn);
     AnimPlaybackController* ctrl = m_view ? m_view->animPlayback() : nullptr;
+    m_pendingSeekCtrl = nullptr;   // 终轮中2:换控制器即作废在途节流尾巴
     if (ctrl) {
         const auto resync = [this]() {
             if (!m_playbackBar || !m_view) return;
+            if (isFullScreen()) return;   // 终轮中3:全屏期不复显(让位 fs-bar)
             AnimPlaybackController* c = m_view->animPlayback();
             m_playbackBar->syncFrom(c);
             if (c && m_statusBar)   // F18 片4:状态栏帧读数同拍
@@ -1722,7 +1731,7 @@ void MainWindow::refreshPlaybackBar() {
         m_animBarStateConn = connect(
             ctrl, &AnimPlaybackController::playStateChanged, this, resync);
     }
-    m_playbackBar->syncFrom(ctrl);
+    m_playbackBar->syncFrom(isFullScreen() ? nullptr : ctrl);   // 终轮中3
     // F18 片4:帧读数段与动图键位随动画在场启停。
     if (m_statusBar) {
         if (ctrl)

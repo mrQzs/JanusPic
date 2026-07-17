@@ -894,6 +894,7 @@ void ImageView::restoreReplaceState() {
 }
 
 void ImageView::clearImage() {
+    ++m_animInstallGen;   // 终轮中1:stop* 信号里重入清空时,外层旧装载须让位
     cancelCropSelection();   // 圈选中关图：取消会话
     // 片F5:关文档语义——对比态一并丢弃(换帧/撤销重做走 setImage,不经此,故保持态)。
     // 片F6b Codex 复核中 1:此处静默置 enabled=false,若不发 compareChanged,关文档时

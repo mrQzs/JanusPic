@@ -99,11 +99,13 @@ QMovieAdapter::QMovieAdapter(QMovie* movie)
                 [this, watcher]() {
                     m_cachedCount = qMax(0, watcher->future().takeResult());
                     watcher->deleteLater();
+                    QPointer<QMovieAdapter> alive(this);   // 终轮高1
                     if (!m_loopEnabled && m_cachedCount > 0
                         && m_m->state() == QMovie::Running
                         && m_m->currentFrameNumber() == m_cachedCount - 1) {
                         m_forcedFinished = true;   // 就绪前关循环且已在末帧
-                        m_m->setPaused(true);
+                        m_m->setPaused(true);      // 直连槽可销毁本体
+                        if (!alive) return;
                     }
                     const QImage cur = m_m->currentImage();
                     if (m_m->cacheMode() == QMovie::CacheAll

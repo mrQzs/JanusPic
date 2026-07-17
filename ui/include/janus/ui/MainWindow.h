@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QMainWindow>
+#include <QPointer>
 #include <QString>
 
 #include <atomic>
@@ -342,6 +343,7 @@ private:
     QElapsedTimer                             m_seekThrottle;
     int                                       m_pendingSeekFrame = 0;
     bool                                      m_seekFlushQueued  = false;
+    QPointer<AnimPlaybackController>          m_pendingSeekCtrl;   // 尾巴绑定目标
     QAction*                                  m_floatBarAct   = nullptr;   // 视图菜单开关(持久化)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
