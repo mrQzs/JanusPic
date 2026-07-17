@@ -267,6 +267,12 @@ private:
     bool                 m_magnifierEnabled = false;
     int                  m_magnifierCorner  = 0;  // F04 片3:0右上 1右下 2左下 3左上
     QLabel*              m_magnifierHint   = nullptr;  // F04 片3:快捷键提示丸
+    // F04 确认轮低1:读数信号载荷去重(动画帧双路刷新只发一次)。
+    bool   m_lastReadoutSent = false;
+    bool   m_lastReadoutValid = false;
+    int    m_lastReadoutZoom = 0;
+    QPoint m_lastReadoutSrc;
+    QColor m_lastReadoutColor;
     QPoint               m_lastHoverViewportPos{-1, -1};  // 片G1 末次悬停(缩放/平移刷新用)
     QMovie*              m_movie           = nullptr;  // non-null while playing animation
     FrameSequencePlayer* m_player          = nullptr;  // F18 片3b:APNG 播放体

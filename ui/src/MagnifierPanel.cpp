@@ -7,6 +7,9 @@
 #include <QAbstractButton>
 #include <QCoreApplication>
 #include <QEnterEvent>
+#include <QGuiApplication>
+#include <QHideEvent>
+#include <QStyleHints>
 #include <QFont>
 #include <QFontMetrics>
 #include <QMouseEvent>
@@ -347,10 +350,15 @@ void MagnifierPanel::routeMouse(QMouseEvent* e) {
 }
 
 void MagnifierPanel::mousePressEvent(QMouseEvent* e) {
+    // 确认轮中1(自愈):首键按下(无其他键按住)一律重新定界——弹出
+    // 菜单/失活/面板隐藏可能吞掉配对 release,残留路由不得跨新会话生效。
+    if (e->buttons() == e->button()) m_dragRoute = DragRoute::None;
     if (m_dragRoute == DragRoute::None)   // 首键定界,整段拖拽沿用
         m_dragRoute = m_loupe.contains(e->position().toPoint())
                           ? DragRoute::Forward
                           : DragRoute::Self;
+    m_lastPressRoute = m_dragRoute;       // 双击配对(确认轮中3)
+    m_lastPressTs = e->timestamp();
     routeMouse(e);
 }
 
@@ -370,10 +378,21 @@ void MagnifierPanel::mouseMoveEvent(QMouseEvent* e) {
 }
 
 void MagnifierPanel::mouseDoubleClickEvent(QMouseEvent* e) {
-    if (m_dragRoute == DragRoute::None)
-        m_dragRoute = m_loupe.contains(e->position().toPoint())
-                          ? DragRoute::Forward
-                          : DragRoute::Self;
+    if (m_dragRoute == DragRoute::None) {
+        // 确认轮中3:双击第二击可在双击距离内跨界——若与末次按下在双击
+        // 间隔内配对,沿用其路由,避免向画布发无首击的孤儿双击序列。
+        const bool paired =
+            m_lastPressRoute != DragRoute::None
+            && e->timestamp() - m_lastPressTs
+                   <= quint64(QGuiApplication::styleHints()
+                                  ->mouseDoubleClickInterval());
+        m_dragRoute = paired ? m_lastPressRoute
+                             : (m_loupe.contains(e->position().toPoint())
+                                    ? DragRoute::Forward
+                                    : DragRoute::Self);
+    }
+    m_lastPressRoute = m_dragRoute;
+    m_lastPressTs = e->timestamp();
     routeMouse(e);
 }
 
@@ -393,13 +412,22 @@ void MagnifierPanel::wheelEvent(QWheelEvent* e) {
 
 void MagnifierPanel::contextMenuEvent(QContextMenuEvent* e) {
     // 片1复核低1:chrome 区右键吞掉(默认实现会向父级传播出画布菜单);
-    // loupe 区如实转发(画布菜单仍可用)。
-    if (m_loupe.contains(e->pos()) && parentWidget()) {
+    // loupe 区如实转发(画布菜单仍可用)。确认轮中2:拖拽会话进行中
+    // (多键交错)沿用会话路由,菜单与按键序列去向一致。
+    const bool fwd = m_dragRoute != DragRoute::None
+                         ? m_dragRoute == DragRoute::Forward
+                         : m_loupe.contains(e->pos());
+    if (fwd && parentWidget()) {
         QContextMenuEvent copy(e->reason(), e->pos() + pos(), e->globalPos(),
                                e->modifiers());
         QCoreApplication::sendEvent(parentWidget(), &copy);
     }
     e->accept();
+}
+
+void MagnifierPanel::hideEvent(QHideEvent* e) {
+    QWidget::hideEvent(e);
+    m_dragRoute = DragRoute::None;   // 确认轮中1:隐藏中断拖拽,路由复位
 }
 
 void MagnifierPanel::paintEvent(QPaintEvent*) {

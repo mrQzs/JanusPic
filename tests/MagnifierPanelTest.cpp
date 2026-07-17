@@ -402,6 +402,74 @@ private slots:
         QCOMPARE(parent.releases, 0);
     }
 
+    void staleRouteSelfHealsOnFreshPress() {
+        // 确认轮中1:配对 release 被弹窗/隐藏吞掉后,残留路由不得跨会话
+        // ——首键按下(无其他键按住)一律重新定界。
+        RecordingParent parent;
+        parent.resize(600, 500);
+        auto* panel = new MagnifierPanel(&parent);
+        panel->move(50, 40);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+        const QPoint inLoupe = panel->loupeRectForTest().center();
+        const QPoint inHeader(panel->width() / 2,
+                              panel->loupeRectForTest().top() / 4);
+        sendMouse(panel, QEvent::MouseButtonPress, inLoupe, Qt::LeftButton,
+                  Qt::LeftButton);
+        QCOMPARE(parent.presses, 1);         // Forward 会话已建
+        // release 丢失(不发);新首键落在头部 → 必须重定界为自留。
+        sendMouse(panel, QEvent::MouseButtonPress, inHeader, Qt::LeftButton,
+                  Qt::LeftButton);
+        QCOMPARE(parent.presses, 1);
+    }
+
+    void contextMenuFollowsActiveSession() {
+        // 确认轮中2:多键交错时右键菜单沿用会话路由(chrome 按住期间
+        // 拖入 loupe 点右键,菜单与按键序列同去向=都自留)。
+        RecordingParent parent;
+        parent.resize(600, 500);
+        auto* panel = new MagnifierPanel(&parent);
+        panel->move(50, 40);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+        const QPoint inLoupe = panel->loupeRectForTest().center();
+        const QPoint inHeader(panel->width() / 2,
+                              panel->loupeRectForTest().top() / 4);
+        sendMouse(panel, QEvent::MouseButtonPress, inHeader, Qt::MiddleButton,
+                  Qt::MiddleButton);          // Self 会话
+        QContextMenuEvent cm(QContextMenuEvent::Mouse, inLoupe,
+                             panel->mapToGlobal(inLoupe));
+        QCoreApplication::sendEvent(panel, &cm);
+        QCOMPARE(parent.menus, 0);            // 沿用 Self,不转发
+        sendMouse(panel, QEvent::MouseButtonRelease, inHeader,
+                  Qt::MiddleButton, Qt::NoButton);
+    }
+
+    void doubleClickPairsWithFirstPressRoute() {
+        // 确认轮中3:双击第二击跨界(首击 chrome、二击 loupe)按双击间隔
+        // 配对沿用首击路由——viewport 不收无首击的孤儿双击。
+        RecordingParent parent;
+        parent.resize(600, 500);
+        auto* panel = new MagnifierPanel(&parent);
+        panel->move(50, 40);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+        const QPoint inLoupe = panel->loupeRectForTest().center();
+        const QPoint inHeader(panel->width() / 2,
+                              panel->loupeRectForTest().top() / 4);
+        sendMouse(panel, QEvent::MouseButtonPress, inHeader, Qt::LeftButton,
+                  Qt::LeftButton);
+        sendMouse(panel, QEvent::MouseButtonRelease, inHeader, Qt::LeftButton,
+                  Qt::NoButton);
+        // 合成事件时间戳同为 0 → 落在双击间隔内,视为配对。
+        sendMouse(panel, QEvent::MouseButtonDblClick, inLoupe, Qt::LeftButton,
+                  Qt::LeftButton);
+        QCOMPARE(parent.presses, 0);
+        sendMouse(panel, QEvent::MouseButtonRelease, inLoupe, Qt::LeftButton,
+                  Qt::NoButton);
+        QCOMPARE(parent.releases, 0);
+    }
+
     void contextMenuChromeSwallowedLoupeForwards() {
         // 片1复核低1:chrome 右键吞掉(不穿透画布菜单);loupe 右键转发。
         RecordingParent parent;

@@ -418,6 +418,8 @@ void ImageView::refreshMagnifierFocus() {
 
 // F04 片2:按聚焦点(显示像素)重算源真值读数——悬停/视图变换/换帧共用;
 // pin 期间聚焦不动但换帧色变,亦经此刷新。无效(无图/越界/面板隐)清读数。
+// 确认轮低1:载荷去重——动画帧 setDisplayImage+refit 双路都会到此,60fps
+// 下同值信号只发一次(状态栏格式化/QLabel 更新是纯浪费)。
 void ImageView::refreshMagnifierReadout() {
     if (!m_magnifier) return;
     bool valid = false;
@@ -430,7 +432,17 @@ void ImageView::refreshMagnifierReadout() {
         m_magnifier->setReadout(src, c);
     else
         m_magnifier->clearReadout();
-    emit magnifierReadoutChanged(valid, m_magnifier->zoom(), src, c);
+    const int zoom = m_magnifier->zoom();
+    if (m_lastReadoutSent && valid == m_lastReadoutValid
+        && zoom == m_lastReadoutZoom && src == m_lastReadoutSrc
+        && c == m_lastReadoutColor)
+        return;
+    m_lastReadoutSent = true;
+    m_lastReadoutValid = valid;
+    m_lastReadoutZoom = zoom;
+    m_lastReadoutSrc = src;
+    m_lastReadoutColor = c;
+    emit magnifierReadoutChanged(valid, zoom, src, c);
 }
 
 void ImageView::refreshMagnifierSource() {

@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class QAbstractButton;
+class QHideEvent;
 class QMouseEvent;
 class QPaintEvent;
 class QResizeEvent;
@@ -69,6 +70,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
 
 private:
     // 拖拽会话路由(片1复核高1):首键按下时按区域一次定界,整段拖拽
@@ -93,6 +95,8 @@ private:
     QRect  m_zoomRow;            // 倍率行(读数行之下)
     int    m_headerH = 0;        // 头部栏高
     DragRoute m_dragRoute = DragRoute::None;   // 进行中拖拽的会话路由
+    DragRoute m_lastPressRoute = DragRoute::None;   // 末次按下路由(双击配对)
+    quint64   m_lastPressTs = 0;                    // 末次按下时间戳
     QAbstractButton* m_pinBtn = nullptr;
     QAbstractButton* m_dockBtn = nullptr;
     QAbstractButton* m_closeBtn = nullptr;
