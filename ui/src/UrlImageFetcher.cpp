@@ -44,21 +44,28 @@ QString sniffRegistryFormat(const QByteArray& d) {
             (quint32(quint8(d[0])) << 24) | (quint32(quint8(d[1])) << 16)
             | (quint32(quint8(d[2])) << 8) | quint32(quint8(d[3]));
         if (boxSize >= 16 && qint64(boxSize) <= d.size()) {
-            QList<QByteArray> brands;
-            brands << d.mid(8, 4).trimmed().toLower();        // major
-            for (int off = 16; off + 4 <= int(boxSize); off += 4)
-                brands << d.mid(off, 4).trimmed().toLower();  // compats
+            // 收官轮修正(高):单遍扫描不物化列表——64MiB 恶意 ftyp 可
+            // 造 1600 万个 QByteArray 撑爆内存;brand 数量封顶 64(正常
+            // 文件个位数,MIAF 规范内绰绰有余)。
             static const QList<QByteArray> kAvif = {"avif", "avis"};
-            static const QList<QByteArray> kHeif = {"heic", "heix", "hevc",
-                                                    "hevx", "heim", "heis",
-                                                    "heif", "mif1", "msf1"};
-            for (const QByteArray& b : brands)
-                if (kAvif.contains(b)) return QStringLiteral("avif");
-            for (const QByteArray& b : brands)
-                if (kHeif.contains(b)) return QStringLiteral("heic");
-            // 未知 brand:仅保留字母数字(确认轮低:4CC 远端可控,进富文本
-            // 前须无害化)。
-            QString brand = QString::fromLatin1(brands.first()).toUpper();
+            static const QList<QByteArray> kHeif = {
+                "heic", "heix", "hevc", "hevx", "heim", "heis",
+                "hevm", "hevs",   // 收官轮修正(中):WIC 认领的序列 brand
+                "heif", "mif1", "msf1"};
+            const QByteArray major = d.mid(8, 4).trimmed().toLower();
+            bool avifHit = kAvif.contains(major);
+            bool heifHit = kHeif.contains(major);
+            const int scanEnd =
+                int(qMin<qint64>(boxSize, 16 + 4 * 64));   // ≤64 个 compat
+            for (int off = 16; !avifHit && off + 4 <= scanEnd; off += 4) {
+                const QByteArray b = d.mid(off, 4).trimmed().toLower();
+                if (kAvif.contains(b)) avifHit = true;
+                else if (!heifHit && kHeif.contains(b)) heifHit = true;
+            }
+            if (avifHit) return QStringLiteral("avif");
+            if (heifHit) return QStringLiteral("heic");
+            // 未知 brand:仅保留字母数字(4CC 远端可控,进富文本前无害化)。
+            QString brand = QString::fromLatin1(major).toUpper();
             brand.remove(QRegularExpression(QStringLiteral("[^A-Z0-9]")));
             return QStringLiteral("?") + brand;
         }

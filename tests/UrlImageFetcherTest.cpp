@@ -361,13 +361,38 @@ void UrlImageFetcherTest::failedKindClassifiesPayloads() {
     QVERIFY(okSpy.at(0).at(0).toString().endsWith(QStringLiteral(".avif")));
     QFile::remove(okSpy.at(0).at(0).toString());
 
+    // 收官轮:brand 扫描封顶 64——第 100 位藏 avif 不再被识别(资源
+    // 耗尽防御),按未知 major 走 Unsupported;WIC 序列 brand hevm 认领。
+    QByteArray flood = QByteArray::fromHex("00000200");   // boxSize=512=16+4*124
+    flood += "ftypdumb";
+    flood += QByteArray(4, char(0));
+    for (int i = 0; i < 124; ++i)
+        flood += (i == 99 ? QByteArray("avif") : QByteArray("xxxx"));
+    const QString floodFile = writeRaw(QStringLiteral("flood.bin"), flood);
+    QVERIFY(!floodFile.isEmpty());
+    f.fetch(QUrl::fromLocalFile(floodFile));
+    QTRY_COMPARE(kindSpy.count(), 4);
+    QCOMPARE(kindSpy.at(3).at(0).toInt(), 2);
+    QCOMPARE(kindSpy.at(3).at(2).toString(), QStringLiteral("DUMB"));
+
+    QByteArray hevm = QByteArray::fromHex("0000001C");
+    hevm += "ftyphevm";
+    hevm += QByteArray(64, char(0));
+    const QString hevmFile = writeRaw(QStringLiteral("seq.bin"), hevm);
+    QVERIFY(!hevmFile.isEmpty());
+    QSignalSpy okSpy2(&f, &UrlImageFetcher::fetched);
+    f.fetch(QUrl::fromLocalFile(hevmFile));
+    QTRY_COMPARE(okSpy2.count(), 1);
+    QVERIFY(okSpy2.at(0).at(0).toString().endsWith(QStringLiteral(".heic")));
+    QFile::remove(okSpy2.at(0).at(0).toString());
+
     f.fetch(QUrl::fromLocalFile(tiffFile));
-    QTRY_COMPARE(okSpy.count(), 2);
+    QTRY_COMPARE(okSpy.count(), 3);   // avif + hevm + tiff
     // qtiff 插件在场时走 QImageReader 径(.tiff),否则嗅探径(.tif)——
     // 两径都=放行落盘,后缀均以 tif 起头。
-    QVERIFY(QFileInfo(okSpy.at(1).at(0).toString())
+    QVERIFY(QFileInfo(okSpy.last().at(0).toString())
                 .suffix().startsWith(QStringLiteral("tif")));
-    QFile::remove(okSpy.at(1).at(0).toString());
+    QFile::remove(okSpy.last().at(0).toString());
 }
 
 QTEST_MAIN(UrlImageFetcherTest)

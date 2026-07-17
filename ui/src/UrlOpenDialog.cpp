@@ -384,7 +384,9 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
     const qint64 px =
         dim.isValid() ? qint64(dim.width()) * dim.height() : -1;
     QImage img;
-    if (px > 0 && px <= 16 * 1000 * 1000) {
+    // 收官轮修正(中):预算按 8B/px 最坏口径(RGBA64,同 FrameCache)
+    // ——8MP≈64MB 峰值封顶。
+    if (px > 0 && px <= 8 * 1000 * 1000) {
         if (reader.supportsOption(QImageIOHandler::ScaledSize))
             reader.setScaledSize(dim.scaled(th, th, Qt::KeepAspectRatio));
         img = reader.read();
@@ -454,15 +456,28 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
                         if (QFile::exists(dest)) continue;   // 碰撞:重选
                         return QString();                    // 真错误
                     }
-                    in.seek(0);
-                    while (!in.atEnd()) {
-                        const QByteArray chunk = in.read(1 << 20);
-                        if (out.write(chunk) != chunk.size()) {
-                            out.close();
-                            QFile::remove(dest);
-                            return QString();
+                    // 收官轮修正(中):seek/读错(-1)/flush 全检,失败删残件
+                    // ——QByteArray 版 read 分不清 EOF 与错误,用带长度口径。
+                    if (!in.seek(0)) {
+                        out.close();
+                        QFile::remove(dest);
+                        return QString();
+                    }
+                    QByteArray buf(1 << 20, Qt::Uninitialized);
+                    bool ok = true;
+                    qint64 n = 0;
+                    while ((n = in.read(buf.data(), buf.size())) > 0) {
+                        if (out.write(buf.constData(), n) != n) {
+                            ok = false;
+                            break;
                         }
                     }
+                    if (n < 0 || !ok || !out.flush()) {
+                        out.close();
+                        QFile::remove(dest);
+                        return QString();
+                    }
+                    out.close();
                     return dest;
                 }
                 return QString();   // 碰撞重试耗尽
