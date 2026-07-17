@@ -5,7 +5,12 @@
 #include <QFutureWatcher>
 #include <QImageReader>
 #include <QMovie>
+#include <QPointer>
+#include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
+
+#include <atomic>
+#include <memory>
 
 namespace janus::ui {
 
@@ -40,6 +45,10 @@ int FrameSequenceAdapter::totalDurationMs() const {
     return m_p->totalDurationMs();
 }
 
+int FrameSequenceAdapter::elapsedMs() const {
+    return m_p->elapsedUpToCurrentMs();
+}
+
 int FrameSequenceAdapter::currentDelayMs() const {
     // 复核修正(低1):取**当前帧**名义延时(播放端同口径钳最小值)——
     // 变帧率动画/seek 后 HUD 帧率读数才准。
@@ -66,6 +75,10 @@ void FrameSequenceAdapter::setLoopEnabled(bool on) {
 
 // ─────────────────────────── QMovieAdapter ───────────────────────────
 
+QMovieAdapter::~QMovieAdapter() {
+    if (m_countAlive) m_countAlive->store(false);   // 排队任务早退
+}
+
 QMovieAdapter::QMovieAdapter(QMovie* movie)
     : AnimPlaybackController(movie), m_m(movie) {
     // 复核修正(高1):帧数后台计数——QMovie::frameCount 对 GIF 是 GUI
@@ -73,14 +86,38 @@ QMovieAdapter::QMovieAdapter(QMovie* movie)
     // queued 回本线程记账并请 UI 重取(janus-ui 随进程卸载,无 DLL 面)。
     const QString path = m_m->fileName();
     if (!path.isEmpty()) {
+        // 联审修正:①全局静态串行池(快速换图时扫描不并发堆积);
+        // ②任务不可取消,用存活令牌在开扫前早退——排队陈旧任务
+        // 零成本放弃;③就绪后补:帧数已知才可能的末帧拦停、
+        // 解码像素预算复核(压缩体积小≠解码内存小,联审高1)。
+        static QThreadPool s_countPool;
+        s_countPool.setMaxThreadCount(1);
+        auto aliveToken = std::make_shared<std::atomic<bool>>(true);
+        m_countAlive = aliveToken;
         auto* watcher = new QFutureWatcher<int>(this);
         connect(watcher, &QFutureWatcherBase::finished, this,
                 [this, watcher]() {
                     m_cachedCount = qMax(0, watcher->future().takeResult());
                     watcher->deleteLater();
+                    if (!m_loopEnabled && m_cachedCount > 0
+                        && m_m->state() == QMovie::Running
+                        && m_m->currentFrameNumber() == m_cachedCount - 1) {
+                        m_forcedFinished = true;   // 就绪前关循环且已在末帧
+                        m_m->setPaused(true);
+                    }
+                    const QImage cur = m_m->currentImage();
+                    if (m_m->cacheMode() == QMovie::CacheAll
+                        && m_cachedCount > 0 && !cur.isNull()) {
+                        const qint64 est = qint64(cur.width()) * cur.height()
+                                           * 4 * m_cachedCount;
+                        if (est > 512ll * 1024 * 1024)
+                            m_m->setCacheMode(QMovie::CacheNone);
+                    }
                     emit playStateChanged();   // 帧数就绪:playbar 重同步
                 });
-        watcher->setFuture(QtConcurrent::run([path]() {
+        watcher->setFuture(QtConcurrent::run(&s_countPool,
+                                             [path, aliveToken]() {
+            if (!aliveToken->load()) return 0;   // 陈旧任务:开扫前早退
             return QImageReader(path).imageCount();
         }));
     }
@@ -93,7 +130,9 @@ QMovieAdapter::QMovieAdapter(QMovie* movie)
             && frame == m_cachedCount - 1
             && m_m->state() == QMovie::Running) {
             m_forcedFinished = true;
-            m_m->setPaused(true);   // → stateChanged → playStateChanged
+            QPointer<QMovieAdapter> alive(this);
+            m_m->setPaused(true);   // → stateChanged(直连槽可销毁本体)
+            if (!alive) return;     // 联审高2
             emit frameIndexChanged(frame);
             return;
         }
@@ -171,7 +210,9 @@ void QMovieAdapter::seek(int frame) {
     if (frame < m_m->currentFrameNumber() && !canSeekBackward()) return;
     m_forcedFinished = false;
     m_seekGuard = true;   // 复核修正(中4):seek 落在末帧不算「播满」
-    m_m->jumpToFrame(frame);
+    QPointer<QMovieAdapter> alive(this);
+    m_m->jumpToFrame(frame);   // 同步发帧,直连槽可销毁本体(联审高2)
+    if (!alive) return;
     m_seekGuard = false;
 }
 
@@ -180,10 +221,12 @@ void QMovieAdapter::stepForward() {
     m_forcedFinished = false;
     const int n = m_cachedCount;
     m_seekGuard = true;
+    QPointer<QMovieAdapter> alive(this);
     if (n > 0)
         m_m->jumpToFrame((m_m->currentFrameNumber() + 1) % n);   // 末帧回卷
     else
         m_m->jumpToNextFrame();   // 帧数未知:只前进
+    if (!alive) return;
     m_seekGuard = false;
 }
 
@@ -193,7 +236,9 @@ void QMovieAdapter::stepBackward() {
     if (n <= 0 || !canSeekBackward()) return;   // 未知帧数/不可倒退:no-op
     m_forcedFinished = false;
     m_seekGuard = true;
+    QPointer<QMovieAdapter> alive(this);
     m_m->jumpToFrame((m_m->currentFrameNumber() + n - 1) % n);
+    if (!alive) return;
     m_seekGuard = false;
 }
 

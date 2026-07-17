@@ -55,6 +55,7 @@ public:
     // 信息卡时长/帧率估算与帧导出(只读;越界返回空图)。
     int    totalDurationMs() const;
     int    currentDelayMs() const;   // 当前帧名义延时(钳最小值;越界 -1)
+    int    elapsedUpToCurrentMs() const;   // 已播时长(变帧率精确累加)
     QImage frameImage(int index) const;
 
     Q_INVOKABLE void pause();       // Playing→Paused;其余态 no-op
@@ -84,6 +85,7 @@ private:
     QTimer  m_timer;
     int     m_index = 0;
     quint32 m_remainingLoops = 0;   // 有限循环的剩余圈数;无限时不使用
+    quint32 m_savedLoopsBeforeOnce = 0;   // ForceOnce 前的余量留档(可恢复)
     State    m_state = State::Idle;
     LoopMode m_loopMode = LoopMode::Source;
     int      m_speedPercent = 100;

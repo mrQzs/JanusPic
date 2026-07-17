@@ -5,6 +5,7 @@
 #include "janus/core/ImageMetadata.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QMainWindow>
 #include <QString>
@@ -335,6 +336,12 @@ private:
     QAction*                                  m_animToggleAct   = nullptr;
     QAction*                                  m_animStepBackAct = nullptr;
     QAction*                                  m_animStepFwdAct  = nullptr;
+    // F18 联审:HUD 帧率仅延时变化才重建;scrub 33ms 节流合并最新帧。
+    QMetaObject::Connection                   m_animHudFpsConn;
+    int                                       m_lastHudDelayMs  = -1;
+    QElapsedTimer                             m_seekThrottle;
+    int                                       m_pendingSeekFrame = 0;
+    bool                                      m_seekFlushQueued  = false;
     QAction*                                  m_floatBarAct   = nullptr;   // 视图菜单开关(持久化)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）

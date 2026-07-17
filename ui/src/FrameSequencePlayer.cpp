@@ -1,5 +1,7 @@
 #include "FrameSequencePlayer.h"
 
+#include <QPointer>
+
 #include <algorithm>
 #include <climits>
 
@@ -34,9 +36,12 @@ void FrameSequencePlayer::start() {
     }
     // 片1 复核修正(高3):先置态再发首帧——同步直连槽在首帧里调 pause()
     // 时状态须已是 Playing,否则暂停请求被随后的置态覆盖丢失;发完再按
-    // 「态仍为 Playing」才排程(槽内已暂停/停止则不再排)。
+    // 「态仍为 Playing」才排程(槽内已暂停/停止则不再排)。联审(高2):
+    // 直连槽可换图销毁本体,发完必须验活再触碰成员。
     setState(State::Playing);
+    QPointer<FrameSequencePlayer> alive(this);
     emitFrame();                            // 同步发首帧恰一次(时序契约)
+    if (!alive) return;
     if (m_state == State::Playing) schedule();
 }
 
@@ -76,7 +81,9 @@ void FrameSequencePlayer::togglePlay() {
 void FrameSequencePlayer::seek(int frameIndex) {
     if (!m_seq.valid()) return;
     m_index = std::clamp(frameIndex, 0, int(m_seq.frames.size()) - 1);
+    QPointer<FrameSequencePlayer> alive(this);
     emitFrame();   // 发目标帧恰一次;不消耗圈数(seek 不动 m_remainingLoops)
+    if (!alive) return;   // 联审高2:直连槽可销毁本体
     if (m_seq.frames.size() == 1) return;   // 单帧:保持 Idle
     if (m_state == State::Playing) {
         schedule();   // 按目标帧延时重排(单发结构,无补帧突发)
@@ -89,7 +96,9 @@ void FrameSequencePlayer::stepForward() {
     if (!m_seq.valid() || m_seq.frames.size() <= 1) return;
     pause();   // 手动步进必先停表:严禁与排程并行双推进(单发单帧契约)
     m_index = (m_index + 1) % int(m_seq.frames.size());
+    QPointer<FrameSequencePlayer> alive(this);
     emitFrame();
+    if (!alive) return;
     setState(State::Paused);   // Finished/Idle 步进后也可续播
 }
 
@@ -98,7 +107,9 @@ void FrameSequencePlayer::stepBackward() {
     pause();
     m_index = (m_index + int(m_seq.frames.size()) - 1)
               % int(m_seq.frames.size());
+    QPointer<FrameSequencePlayer> alive(this);
     emitFrame();
+    if (!alive) return;
     setState(State::Paused);
 }
 
@@ -115,9 +126,25 @@ void FrameSequencePlayer::setLoopMode(LoopMode m) {
     // ——ForceInfinite 期间不递减,m_remainingLoops 冻结着切走前已消耗后
     // 的余量,直接续用才是正确记账(片1 复核中2:重置会把已播圈数还魂)。
     // ForceInfinite 不用圈数。播满态(Finished)不复活,由 resume 重播。
-    if ((m_state == State::Playing || m_state == State::Paused)
-        && m == LoopMode::ForceOnce)
-        m_remainingLoops = 1;
+    if (m_state == State::Playing || m_state == State::Paused) {
+        if (m == LoopMode::ForceOnce) {
+            m_savedLoopsBeforeOnce = m_remainingLoops;   // 联审:留档可恢复
+            m_remainingLoops = 1;
+        } else if (m == LoopMode::Source && m_savedLoopsBeforeOnce > 0) {
+            // ForceOnce 破坏性改过余量,切回 Source 恢复留档(联审:有限源
+            // 不得因来回切换提前 Finished)。
+            m_remainingLoops = m_savedLoopsBeforeOnce;
+            m_savedLoopsBeforeOnce = 0;
+        }
+    }
+}
+
+int FrameSequencePlayer::elapsedUpToCurrentMs() const {
+    // 已播时长 = 当前帧之前各帧生效延时之和(联审:等时均摊对变帧率错)。
+    qint64 total = 0;
+    for (int i = 0; i < m_index && i < int(m_seq.frames.size()); ++i)
+        total += qMax(m_seq.frames[i].delayMs, kMinFrameDelayMs);
+    return int(qMin<qint64>(total, INT_MAX));
 }
 
 int FrameSequencePlayer::totalDurationMs() const {
@@ -133,11 +160,14 @@ QImage FrameSequencePlayer::frameImage(int index) const {
 }
 
 void FrameSequencePlayer::emitFrame() {
-    // 片1 复核修正(中1):先锁帧号快照——frameChanged 的直连槽若嵌套
-    // seek/step 改了 m_index,第二个信号仍须报与图像同拍的帧号。
+    // 片1 复核修正(中1)+联审修正:frameChanged 的直连槽若嵌套 seek/step,
+    // 新帧对已自发一对信号——外层若再补发旧帧号会与画面相反,只有帧号
+    // 未被嵌套改动时才补发;槽销毁本体则直接撤退。
     const int idx = m_index;
+    QPointer<FrameSequencePlayer> alive(this);
     emit frameChanged(m_seq.frames[idx].image);
-    emit frameIndexChanged(idx);
+    if (!alive) return;
+    if (m_index == idx) emit frameIndexChanged(idx);
 }
 
 void FrameSequencePlayer::setState(State s) {
@@ -165,7 +195,9 @@ void FrameSequencePlayer::advance() {
     } else {
         ++m_index;
     }
+    QPointer<FrameSequencePlayer> alive(this);
     emitFrame();
+    if (!alive) return;   // 联审高2:直连槽可销毁本体
     // 片1 复核修正(高3):发帧的直连槽可能已 pause()/stop()(停表并改
     // 态),此处无条件再排程会让暂停失效——只有仍在播放态才排下一跳。
     if (m_state == State::Playing) schedule();

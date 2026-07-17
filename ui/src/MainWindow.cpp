@@ -406,10 +406,27 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // 不缓存跨换图。
     connect(m_view, &ImageView::animationChanged, this, [this]() {
         disconnect(m_animHudConn);
-        if (auto* ctrl = m_view->animPlayback())
+        disconnect(m_animHudFpsConn);
+        if (auto* ctrl = m_view->animPlayback()) {
             m_animHudConn = connect(
                 ctrl, &AnimPlaybackController::playStateChanged, this,
                 [this]() { updateHud(); });
+            // 联审修正:变帧率动画的 HUD 帧率要随帧——但逐帧重建富文本太
+            // 贵,仅当前帧名义延时变化才刷。
+            m_animHudFpsConn = connect(
+                ctrl, &AnimPlaybackController::frameIndexChanged, this,
+                [this]() {
+                    AnimPlaybackController* c =
+                        m_view ? m_view->animPlayback() : nullptr;
+                    if (!c) return;
+                    const int d = c->currentDelayMs();
+                    if (d != m_lastHudDelayMs) {
+                        m_lastHudDelayMs = d;
+                        updateHud();
+                    }
+                });
+        }
+        m_lastHudDelayMs = -1;
         updateHud();
     });
 
@@ -584,7 +601,25 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_playbackBar, &PlaybackBar::playToggleRequested, this,
             [animCtrl]() { if (auto* c = animCtrl()) c->togglePlay(); });
     connect(m_playbackBar, &PlaybackBar::seekRequested, this,
-            [animCtrl](int f) { if (auto* c = animCtrl()) c->seek(f); });
+            [this, animCtrl](int f) {
+        // 联审修正:scrub 拖拽逐像素发请求,同步 jumpToFrame 会在 GUI 线程
+        // 连续解码——33ms 节流合并,窗口内只应用最新目标帧。
+        m_pendingSeekFrame = f;
+        if (m_seekThrottle.isValid()
+            && m_seekThrottle.elapsed() < 33) {
+            if (!m_seekFlushQueued) {
+                m_seekFlushQueued = true;
+                QTimer::singleShot(33, this, [this, animCtrl]() {
+                    m_seekFlushQueued = false;
+                    m_seekThrottle.restart();
+                    if (auto* c = animCtrl()) c->seek(m_pendingSeekFrame);
+                });
+            }
+            return;
+        }
+        m_seekThrottle.restart();
+        if (auto* c = animCtrl()) c->seek(f);
+    });
     connect(m_playbackBar, &PlaybackBar::scrubPressed, this,
             [animCtrl]() { if (auto* c = animCtrl()) c->pause(); });
     connect(m_playbackBar, &PlaybackBar::stepRequested, this,
@@ -2432,12 +2467,15 @@ void MainWindow::onActionFullScreen() {
         }
         refreshFloatToolbar();   // 退出全屏:按条件恢复窗口悬浮工具栏
         refreshCompareBar();     // 片F6b:退出全屏,对比激活则恢复控制条
+        refreshPlaybackBar();    // F18 联审:退出全屏恢复 playbar
     } else {
         menuBar()->hide();
         statusBar()->hide();
         // 设计稿 .app.fs:chrome(菜单/状态/缩略图坞)全部让位沉浸。
         m_dockBeforeFs = m_thumbDock && m_thumbDock->isVisible();
         if (m_thumbDock) m_thumbDock->hide();
+        // F18 联审:playbar 与 fs-bar 同占底部,全屏期互斥让位(键位仍可控)。
+        if (m_playbackBar) m_playbackBar->syncFrom(nullptr);
         showFullScreen();
         refreshFloatToolbar();   // 进入全屏:窗口悬浮工具栏让位 fs-bar(互斥)
         refreshCompareBar();     // 片F6b:进入全屏,对比控制条让位 fs-bar(互斥)
@@ -4427,9 +4465,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_compareBar && m_compareBar->isVisible() && watched == m_view->viewport()
         && event->type() == QEvent::Resize)
         m_compareBar->relayout();   // 片F6b:对比控制条随画布尺寸变化贴底居中
-    if (m_playbackBar && m_playbackBar->isVisible()
+    if (m_playbackBar && !m_playbackBar->isHidden()
         && watched == m_view->viewport() && event->type() == QEvent::Resize)
         m_playbackBar->relayout();   // F18 片3:playbar 随画布尺寸贴底居中
+                                     //(显式态口径:隐藏窗内 resize 也重排)
     if (watched == m_view->viewport() && event->type() == QEvent::Resize)
         refreshNavArrows();         // 画布尺寸变化(含全屏进出)箭头跟随居中
     return QMainWindow::eventFilter(watched, event);

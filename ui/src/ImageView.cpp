@@ -215,8 +215,12 @@ void ImageView::setMovie(QMovie* movie) {
     PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
+    // 联审修正:stop* 会发 animationChanged,直连槽若重入装载新播放体,
+    // 外层继续装旧参会造成两套播放体并行——世代不符即让位(旧参就地清理)。
+    const quint64 gen = ++m_animInstallGen;
     stopMovie();
     stopFrameSequence();
+    if (gen != m_animInstallGen) { delete movie; return; }
     if (!movie) { clearImage(); return; }
 
     m_movie = movie;
@@ -268,8 +272,10 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
     PriorView prior = capturePriorView();   // P13:须在替换 pixmap 前捕获
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
+    const quint64 gen = ++m_animInstallGen;   // 联审:重入装载世代闸(同上)
     stopMovie();
     stopFrameSequence();
+    if (gen != m_animInstallGen) return;
     if (!seq.valid()) { clearImage(); return; }
 
     const QImage first = seq.frames.first().image;

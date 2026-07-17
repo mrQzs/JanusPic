@@ -253,6 +253,7 @@ private:
     FrameSequencePlayer* m_player          = nullptr;  // F18 片3b:APNG 播放体
     // F18 HUD 片1:统一控制适配器(parent=播放体,随 stop* 同步销毁)。
     AnimPlaybackController* m_animCtrl     = nullptr;
+    quint64 m_animInstallGen = 0;   // 联审:装载重入世代(stop* 发信号期)
     QRubberBand*         m_rubber          = nullptr;  // P11 裁剪圈选框（懒创建）
     bool                 m_cropMode        = false;
     bool                 m_cropDragging    = false;

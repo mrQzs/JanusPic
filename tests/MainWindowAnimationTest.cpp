@@ -218,6 +218,21 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(m->currentFrameNumber(), (at + 1) % 2, 5000);
         // 播放键图标随态:此刻应显「播放」名(暂停态)。
         QCOMPARE(play->accessibleName(), QStringLiteral("播放"));
+        // 片5:键位提示丸随条显示。
+        auto* hint = e.window->findChild<QLabel*>(
+            QStringLiteral("playbarKbdHint"));
+        QVERIFY(hint);
+        QVERIFY(!hint->isHidden());
+        // 片5:离屏视觉快照(人工目检用,设 JANUS_SNAP_DIR 才导出)。
+        if (const QByteArray snapDir = qgetenv("JANUS_SNAP_DIR");
+            !snapDir.isEmpty()) {
+            e.window->resize(900, 640);
+            e.window->show();   // 显示后 viewport Resize 才会触发 relayout
+            QVERIFY(QTest::qWaitForWindowExposed(e.window.get()));
+            QTest::qWait(200);
+            e.window->grab().save(QString::fromLocal8Bit(snapDir)
+                                  + QStringLiteral("/anim_playbar.png"));
+        }
         // 切静态图 → playbar 隐藏。
         const QString png =
             QDir(tmp.path()).absoluteFilePath(QStringLiteral("s2.png"));

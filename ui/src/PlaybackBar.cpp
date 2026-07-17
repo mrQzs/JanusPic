@@ -84,9 +84,17 @@ protected:
             minimum() + qRound(ratio * (maximum() - minimum()));
         m_bubble->setText(QStringLiteral("帧 %1").arg(frame + 1));
         m_bubble->adjustSize();
-        const QPoint local(int(e->position().x()) - m_bubble->width() / 2,
-                           -m_bubble->height() - 4);
-        m_bubble->move(mapToParent(local));
+        QPoint pos = mapToParent(
+            QPoint(int(e->position().x()) - m_bubble->width() / 2,
+                   -m_bubble->height() - 4));
+        // 联审低2:钳到条内,首末帧/上缘不裁半。
+        QWidget* bar = parentWidget();
+        if (bar) {
+            pos.setX(qBound(4, pos.x(),
+                            qMax(4, bar->width() - m_bubble->width() - 4)));
+            pos.setY(qMax(2, pos.y()));
+        }
+        m_bubble->move(pos);
         m_bubble->show();
         m_bubble->raise();
     }
@@ -103,6 +111,14 @@ private:
 PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("playbackBar"));
     setAttribute(Qt::WA_StyledBackground, false);
+    // 深底固定暗色域:分段钮不吃应用主题(浅色主题下全局 janusSegment
+    // 是浅底,压在 HUD 深底上违和)——本件样式表覆写(级联胜全局)。
+    setStyleSheet(QStringLiteral(
+        "QPushButton[janusSegment]{background:transparent;border:0;"
+        "border-radius:4px;padding:3px 9px;color:#c7ccd4;font-size:11px;}"
+        "QPushButton[janusSegment]:hover{background:rgba(255,255,255,20);}"
+        "QPushButton[janusSegment]:checked{background:rgba(255,255,255,36);"
+        "color:#ffffff;}"));
     const int fh = fontMetrics().height();
 
     auto* root = new QVBoxLayout(this);
@@ -120,11 +136,10 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     sp.setColor(QPalette::Base, QColor(255, 255, 255));      // 白滑钮底
     sp.setColor(QPalette::Highlight, kCyan);                 // 青填充
     m_scrub->setPalette(sp);
+    // 联审修正:只连 sliderMoved——点击跳值(setSliderPosition 于按下态)
+    // 与拖拽都会发它;再连 valueChanged 每步会 seek 两次,放大解码卡顿。
     connect(m_scrub, &JanusSlider::sliderMoved, this,
             [this](int v) { emit seekRequested(v); });
-    connect(m_scrub, &JanusSlider::valueChanged, this, [this](int v) {
-        if (m_scrub->isSliderDown()) emit seekRequested(v);
-    });
     root->addWidget(m_scrub);
 
     // ---- 控制行 ----
@@ -250,12 +265,29 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     row->addWidget(m_export);
     root->addLayout(row);
 
+    // 片5:键位提示丸(设计 #kbdHint,浮于 playbar 上方,pointer 穿透)。
+    // Home/End 留给图导航(片4 记录在案的偏差),文案只列动图键位。
+    m_hint = new QLabel(parentWidget() ? parentWidget() : this);
+    m_hint->setObjectName(QStringLiteral("playbarKbdHint"));
+    m_hint->setTextFormat(Qt::RichText);
+    m_hint->setText(QStringLiteral(
+        "<span style='color:#f2f4f7;font-family:JetBrains Mono,Consolas'>"
+        "空格</span> 播放/暂停 · <span style='color:#f2f4f7;"
+        "font-family:JetBrains Mono,Consolas'>, / .</span> 逐帧"));
+    m_hint->setStyleSheet(QStringLiteral(
+        "color:#c0c5ce;background:rgba(24,27,33,214);"
+        "border:1px solid rgba(255,255,255,36);border-radius:999px;"
+        "padding:3px 12px;font-size:11px;"));
+    m_hint->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_hint->hide();
+
     hide();
 }
 
 void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
     if (!ctrl) {
         hide();
+        if (m_hint) m_hint->hide();
         return;
     }
     const int count = ctrl->frameCount();
@@ -265,7 +297,9 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
         if (count > 1) {
             m_scrub->setRange(0, count - 1);
             m_scrub->setValue(qBound(0, index, count - 1));
-            m_scrub->setEnabled(true);
+            // 联审修正:不可向后 seek(CacheNone)时 scrub 只会弹回,
+            // 干脆禁用退化为进度显示,不给可拖假象。
+            m_scrub->setEnabled(ctrl->canSeekBackward());
         } else {
             m_scrub->setRange(0, 0);
             m_scrub->setEnabled(false);   // 未知帧数:禁 scrub 退化帧号显示
@@ -276,10 +310,11 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
                                    "/ %2</span>").arg(index + 1).arg(count)
                   : QStringLiteral("帧 <b>%1</b>").arg(index + 1));
     const int dur = ctrl->totalDurationMs();
-    if (dur > 0 && count > 0) {
-        const double per = dur / 1000.0 / count;
+    const int elapsed = ctrl->elapsedMs();
+    if (dur > 0 && elapsed >= 0) {
+        // 联审修正:已播时长按各帧延时精确累加(等时均摊对变帧率错)。
         m_timeLabel->setText(QStringLiteral("%1s / %2s")
-                                 .arg(index * per, 0, 'f', 1)
+                                 .arg(elapsed / 1000.0, 0, 'f', 1)
                                  .arg(dur / 1000.0, 0, 'f', 1));
         m_timeLabel->show();
     } else {
@@ -316,7 +351,7 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
         }
     }
     // 向后 seek 不可用时禁回退键(QMovie 无缓存场景;当前恒开)。
-    m_stepBack->setEnabled(ctrl->canSeekBackward() || index > 0);
+    m_stepBack->setEnabled(ctrl->canSeekBackward());   // 联审低1:不可后退即禁
     show();
     relayout();
     raise();
@@ -330,8 +365,16 @@ void PlaybackBar::relayout() {
     if (w <= 0) return;
     adjustSize();
     resize(w, sizeHint().height());
+    // 联审低3:小视口/高 DPI 下 y 可为负——钳非负,宁与上缘贴边不外溢。
     move((host->width() - width()) / 2,
-         host->height() - height() - qRound(fh * 1.44));
+         qMax(0, host->height() - height() - qRound(fh * 1.44)));
+    if (m_hint) {   // 片5:提示丸贴 playbar 上缘居中,随条显隐。
+        m_hint->adjustSize();
+        m_hint->move((host->width() - m_hint->width()) / 2,
+                     y() - m_hint->height() - qRound(fh * 0.44));
+        m_hint->setVisible(!isHidden());   // 显式态口径:未显示祖先下仍随条
+        m_hint->raise();
+    }
 }
 
 void PlaybackBar::applyMetrics() { relayout(); }

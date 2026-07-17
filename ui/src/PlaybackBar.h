@@ -61,6 +61,7 @@ private:
     QToolButton* m_export = nullptr;
     bool m_playingIconShown = false;   // 播放键图标缓存态(减少重渲)
     int  m_lastSpeedIdx = 1;
+    QLabel* m_hint = nullptr;   // 片5:键位提示丸(#kbdHint,浮于条上方)
 };
 
 }  // namespace janus::ui

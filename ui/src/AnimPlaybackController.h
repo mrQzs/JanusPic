@@ -3,6 +3,9 @@
 #include <QImage>
 #include <QObject>
 
+#include <atomic>
+#include <memory>
+
 class QMovie;
 
 namespace janus::ui {
@@ -29,6 +32,7 @@ public:
     virtual bool   loopEnabled() const = 0;
     virtual bool   canSeekBackward() const = 0;
     virtual int    totalDurationMs() const = 0;  // ≤0 = 未知
+    virtual int    elapsedMs() const = 0;        // 已播时长(≤0=未知;变帧率精确)
     virtual int    currentDelayMs() const = 0;   // 当前帧名义延时(HUD 帧率估算)
     virtual QImage currentFrameImage() const = 0;   // 导出当前帧(原始朝向)
 
@@ -60,6 +64,7 @@ public:
     bool   loopEnabled() const override;
     bool   canSeekBackward() const override { return true; }   // 全帧内存,O(1)
     int    totalDurationMs() const override;
+    int    elapsedMs() const override;
     int    currentDelayMs() const override;
     QImage currentFrameImage() const override;
 
@@ -89,6 +94,7 @@ class QMovieAdapter final : public AnimPlaybackController {
     Q_OBJECT
 public:
     explicit QMovieAdapter(QMovie* movie);
+    ~QMovieAdapter() override;   // 息灭计数任务存活令牌(排队陈旧任务早退)
 
     State  state() const override;
     int    frameIndex() const override;
@@ -97,6 +103,7 @@ public:
     bool   loopEnabled() const override { return m_loopEnabled; }
     bool   canSeekBackward() const override;
     int    totalDurationMs() const override { return -1; }   // QMovie 不可知
+    int    elapsedMs() const override { return -1; }          // 同上
     int    currentDelayMs() const override;
     QImage currentFrameImage() const override;
 
@@ -115,6 +122,7 @@ private:
     bool m_forcedFinished = false;   // 关循环后在末帧拦停的「播满」态
     bool m_seekGuard = false;     // seek 引发的 frameChanged 不做末帧拦停
     int  m_cachedCount = 0;       // 后台计数结果(0=未知,QImageReader)
+    std::shared_ptr<std::atomic<bool>> m_countAlive;   // 计数任务存活令牌
 };
 
 }  // namespace janus::ui
