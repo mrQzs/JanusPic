@@ -462,6 +462,15 @@ std::unique_ptr<IImageStream> TiffImageSource::open(const QString& filePath) {
     if (!readDimensions(tiff.get(), width, height)) return nullptr;
     if (!fitsQImageDimensions(width, height)) return nullptr;
 
+    // Codex 复审(高,5DS CR2 镜像面):registry 只回退 open 失败,readFrame
+    // 空帧不回退。本源 open 仅读元数据必成功——若 IFD0 压缩编解码器未编入
+    // libtiff(如旧式 JPEG-in-TIFF 的 OJPEG),首帧注定解不出,却已吞掉
+    // WIC/Qt 的机会。open 期即验 codec 可用性,不可解交回退链。仅验 IFD0
+    // (多页异构压缩属罕见形态,页级失败维持现状语义)。
+    uint16_t compression = COMPRESSION_NONE;
+    TIFFGetFieldDefaulted(tiff.get(), TIFFTAG_COMPRESSION, &compression);
+    if (!TIFFIsCODECConfigured(compression)) return nullptr;
+
     const tdir_t directoryCount = TIFFNumberOfDirectories(tiff.get());
     if (directoryCount == 0 || directoryCount > tdir_t(std::numeric_limits<int>::max())) {
         return nullptr;

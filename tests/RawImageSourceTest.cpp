@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QTemporaryDir>
 
 using namespace janus;
@@ -31,6 +32,7 @@ private slots:
     void advertisesCommonRawExtensions();
     void rejectsCorruptRawWithoutFallback();
     void fullDecodeModeRejectsCorruptToo();   // A6:完整解码模式回退链
+    void realRawPreviewOpensViaRegistry();    // 5DS CR2 回归(JANUS_REAL_RAW_DIR 门控)
 };
 
 void RawImageSourceTest::registersRawSource() {
@@ -42,6 +44,12 @@ void RawImageSourceTest::registersRawSource() {
     QVERIFY(names.contains(QStringLiteral("QtImageSource")));
     QVERIFY(names.contains(QStringLiteral("RawImageSource")));
     QVERIFY(names.indexOf(QStringLiteral("RawImageSource")) < names.indexOf(QStringLiteral("QtImageSource")));
+    // 5DS CR2 回归:TIFF 容器 RAW 自带 TIFF 魔数,TiffImageSource 会按魔数
+    // 认领且 open 仅读尺寸必成功——专用 RAW 源必须排在其前(RawImageSource.h
+    // priority 注释),否则 registry 停止探测,RAW 永远轮不到。
+    const int tiffIdx = names.indexOf(QStringLiteral("TiffImageSource"));
+    if (tiffIdx >= 0)
+        QVERIFY(names.indexOf(QStringLiteral("RawImageSource")) < tiffIdx);
 }
 
 void RawImageSourceTest::advertisesCommonRawExtensions() {
@@ -85,6 +93,38 @@ void RawImageSourceTest::fullDecodeModeRejectsCorruptToo() {
     ctx.registerBuiltinImageSources();
 
     QVERIFY(!ctx.imageSources()->open(path));
+}
+
+// 5DS CR2 真机回归(环境变量门控,与 H5b 同款):修复前 CR2 的 TIFF 魔数被
+// TiffImageSource(优先级曾高于 RAW)抢单,open 仅读 IFD0 尺寸必成功 →
+// registry 停止回退;readFrame 才撞旧式 JPEG-in-TIFF(libtiff 未配 OJPEG)
+// 出空帧 → 看图通道恒黑。RAW 源提级后由 LibRaw 直取内嵌预览。逐张断言
+// registry 能开且首帧非空。设 JANUS_REAL_RAW_DIR=<真RAW目录> 才跑。
+void RawImageSourceTest::realRawPreviewOpensViaRegistry() {
+    const QByteArray rawDir = qgetenv("JANUS_REAL_RAW_DIR");
+    if (rawDir.isEmpty())
+        QSKIP("设 JANUS_REAL_RAW_DIR=<真RAW目录> 后运行(样张见 raw.pixls.us CC0)");
+    QDir dir(QString::fromLocal8Bit(rawDir));
+    const QStringList raws = dir.entryList(
+        {QStringLiteral("*.arw"), QStringLiteral("*.cr2"),
+         QStringLiteral("*.nef"), QStringLiteral("*.dng")},
+        QDir::Files, QDir::Name);
+    QVERIFY2(!raws.isEmpty(), "目录内无 RAW 样张");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("RawRealPreview"));
+    // Codex 复审(中):显式钉死预览模式,不依赖默认值/残留配置。
+    cfg.set(QStringLiteral("perf/rawFullDecode"), false);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    for (const QString& name : raws) {
+        auto stream = ctx.imageSources()->open(dir.absoluteFilePath(name));
+        QVERIFY2(stream != nullptr, qPrintable(name + QStringLiteral(" 打不开")));
+        const QImage frame = stream->readFrame(0);
+        QVERIFY2(!frame.isNull() && frame.width() > 0 && frame.height() > 0,
+                 qPrintable(name + QStringLiteral(" 首帧为空")));
+    }
 }
 
 int main(int argc, char** argv) {

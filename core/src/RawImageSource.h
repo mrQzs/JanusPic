@@ -15,7 +15,13 @@ public:
     bool        canHandle(const QByteArray& magic, const QString& filePath) const override;
     std::unique_ptr<IImageStream> open(const QString& filePath) override;
     QStringList supportedExtensions() const override;
-    int         priority() const override { return 10; }
+    // 5DS CR2 修复:TIFF 容器 RAW(CR2/NEF/ARW/DNG…)自带 TIFF 魔数,
+    // TiffImageSource(20)会按魔数认领,其 open 仅读尺寸必成功,首帧
+    // 解码才失败(如旧式 JPEG-in-TIFF 预览,libtiff 未配 OJPEG)——此时
+    // registry 已停止探测,本源永远轮不到,看图通道恒黑。专用 RAW 源
+    // 必须排在泛化 TIFF 源之前;本源 canHandle 仅认 RAW 扩展名,不影响
+    // .tif/.tiff;LibRaw 打不开的假 RAW 仍经 open 失败回退 TIFF/WIC/Qt。
+    int         priority() const override { return 30; }
     QString     name() const override { return QStringLiteral("RawImageSource"); }
 
     bool fullDecodeForTest() const { return m_fullDecode; }

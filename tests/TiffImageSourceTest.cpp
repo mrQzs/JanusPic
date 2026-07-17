@@ -4,6 +4,8 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
+#include "TiffImageSource.h"   // 直编直测(未导出):open 期 codec 校验
+
 #include <tiffio.h>
 
 #include <QtTest>
@@ -199,6 +201,8 @@ private slots:
     // T7.2:ICC tag 提取(文件锚)+ registry 全链归一(设计 T7 §5)
     void extractsIccProfileToFrame();
     void iccTiffNormalizesEndToEnd();
+    // 5DS CR2 镜像面:未配置压缩编解码器须在 open 期被拒(回退链前提)
+    void rejectsUnconfiguredCodecAtOpen();
 
 private:
     QImage openSingleFrame(const QString& path, int frame = 0) {
@@ -474,6 +478,62 @@ void TiffImageSourceTest::sixteenBitSingleRowStripsDecodeDeep() {
     QCOMPARE(img.format(), QImage::Format_RGBA64);
     VERIFY_DEEP_RGB(img, 0, 0);
     VERIFY_DEEP_RGB(img, 31, 23);
+}
+
+namespace {
+
+// 手拼最小 OJPEG(Compression=6)单页 TIFF——libtiff 写不出自己未配置的
+// 压缩,只能按 TIFF 6.0 布局直排字节:II 头 + 7 条目 IFD(tag 升序)+
+// 假 JPEG strip(不会被读到:open 期已拒)。
+QString makeOjpegTiff(const QDir& dir, const QString& name) {
+    QByteArray b;
+    auto u16 = [&b](quint16 v) {
+        b.append(char(v & 0xFF));
+        b.append(char(v >> 8));
+    };
+    auto u32 = [&b](quint32 v) {
+        for (int i = 0; i < 4; ++i) b.append(char((v >> (8 * i)) & 0xFF));
+    };
+    auto entry = [&](quint16 tag, quint16 type, quint32 count, quint32 value) {
+        u16(tag); u16(type); u32(count); u32(value);
+    };
+    b.append("II", 2); u16(42); u32(8);              // LE 头,IFD0@8
+    u16(7);                                          // 7 条目
+    constexpr quint32 kDataOffset = 8 + 2 + 7 * 12 + 4;   // = 98
+    entry(256, 3, 1, 32);            // ImageWidth
+    entry(257, 3, 1, 24);            // ImageLength
+    entry(259, 3, 1, 6);             // Compression = 旧式 JPEG(OJPEG)
+    entry(262, 3, 1, 6);             // Photometric = YCbCr
+    entry(273, 4, 1, kDataOffset);   // StripOffsets
+    entry(278, 3, 1, 24);            // RowsPerStrip
+    entry(279, 4, 1, 16);            // StripByteCounts
+    u32(0);                          // 无下一 IFD
+    b.append(16, char(0xEE));        // 假 strip 数据
+    const QString path = dir.absoluteFilePath(name);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(b) != b.size())
+        qFatal("cannot write ojpeg fixture: %s", qPrintable(path));
+    return path;
+}
+
+}  // namespace
+
+// Codex 复审(高,5DS CR2 镜像面):registry 只回退 open 失败,readFrame
+// 空帧不回退——IFD0 压缩编解码器未编入 libtiff(如 OJPEG)时 open 必须拒,
+// 否则首帧注定空且 WIC/Qt 永无机会。直测源级契约(registry 级结果取决于
+// 本机 Qt tiff 插件/WIC 对 OJPEG 的支持面,不可移植);若未来 libtiff 启
+// 用 OJPEG,该形态转为可解,守卫不适用即跳过。
+void TiffImageSourceTest::rejectsUnconfiguredCodecAtOpen() {
+    if (TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+        QSKIP("本 libtiff 已配置 OJPEG,守卫形态不适用");
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString path =
+        makeOjpegTiff(QDir(tmp.path()), QStringLiteral("ojpeg.tif"));
+    core::TiffImageSource src;
+    QVERIFY(src.canHandle(QByteArray::fromHex("49492A00"), path));
+    QVERIFY2(!src.open(path),
+             "未配置压缩的 TIFF 必须在 open 期被拒(回退链前提)");
 }
 
 int main(int argc, char** argv) {
