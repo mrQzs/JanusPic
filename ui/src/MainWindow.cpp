@@ -3,6 +3,7 @@
 #include "EditUndoStack.h"
 #include "WallpaperSetter.h"
 #include "UrlImageFetcher.h"
+#include "UrlOpenDialog.h"
 #include "AnimationProbe.h"
 #include "ImageView.h"
 #include "MagnifierPanel.h"
@@ -4713,8 +4714,9 @@ void MainWindow::refreshPasteAction() {
         mime && (mime->hasImage() || mime->hasUrls() || mime->hasText()));
 }
 
-// F11(P42):文件菜单「打开网络图片…」。弹输入框收 URL(剪贴板是链接时预填),
-// 确认后转 openImageFromUrl 下载并打开。
+// F11(P42)片1:文件菜单「打开网络图片…」。自绘 UrlOpenDialog 替换
+// QInputDialog(剪贴板是链接时预填);非阻塞 open()(可测),accepted 后
+// 转 openImageFromUrl 下载并打开。对话框成员懒建复用。
 void MainWindow::onOpenFromUrl() {
     QString preset;
     const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
@@ -4723,17 +4725,18 @@ void MainWindow::onOpenFromUrl() {
         if (UrlImageFetcher::looksLikeSupportedUrl(QUrl(text, QUrl::StrictMode)))
             preset = text;   // 剪贴板是链接:预填省得手打
     }
-    bool ok = false;
-    const QString url = QInputDialog::getText(
-        this, QStringLiteral("打开网络图片"),
-        QStringLiteral("输入图片网址（http / https）："),
-        QLineEdit::Normal, preset, &ok);
-    if (!ok) return;
-    const QString trimmed = url.trimmed();
-    if (trimmed.isEmpty()) return;
-    if (!openImageFromUrl(trimmed))
-        statusBar()->showMessage(
-            QStringLiteral("无效的图片网址：%1").arg(trimmed), 4000);
+    if (!m_urlOpenDialog) {
+        m_urlOpenDialog = new UrlOpenDialog(this);
+        connect(m_urlOpenDialog, &QDialog::accepted, this, [this]() {
+            const QString url = m_urlOpenDialog->url();
+            if (url.isEmpty()) return;
+            if (!openImageFromUrl(url))
+                statusBar()->showMessage(
+                    QStringLiteral("无效的图片网址：%1").arg(url), 4000);
+        });
+    }
+    m_urlOpenDialog->setUrl(preset);
+    m_urlOpenDialog->open();
 }
 
 // F11:网络 URL 直接打开执行体(Q_INVOKABLE 测试缝)。校验协议后惰性起

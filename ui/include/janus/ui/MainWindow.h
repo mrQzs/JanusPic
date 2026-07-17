@@ -62,6 +62,7 @@ class DockToggleHandle;   // 片2:坞折叠手柄(ui/src 私有)
 class NavEdgeArrow;       // 显示区边缘导航箭头(ui/src 私有)
 class UpdateChecker;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
+class UrlOpenDialog;     // F11 片1:打开网络图片对话框(ui/src 私有,懒建复用)
 class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
 enum class WallpaperStyle : int;   // 片F4:壁纸样式(定义在 ui/src/WallpaperSetter.h)
 
@@ -359,6 +360,7 @@ private:
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
+    UrlOpenDialog*                            m_urlOpenDialog = nullptr;   // F11 片1:URL 对话框(懒建复用)
     QLabel*                                   m_hudLabel      = nullptr;
     QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
     QLineEdit*                                m_findEdit      = nullptr;

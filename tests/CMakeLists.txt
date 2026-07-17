@@ -703,6 +703,27 @@ add_test(NAME UrlImageFetcher COMMAND tUrlImageFetcher)
 set_tests_properties(UrlImageFetcher PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# F11 片1(P42) 打开网络图片对话框:输入态契约(objectName/即时校验/粘贴/
+# 预填/Enter)。直接编入私有源;IconRepository 为导出头,静态编译需
+# STATIC_DEFINE;Qt6::Svg 供图标渲染。
+add_executable(tOpenUrlDialog
+    OpenUrlDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UrlOpenDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UrlOpenDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UrlImageFetcher.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+)
+target_include_directories(tOpenUrlDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tOpenUrlDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tOpenUrlDialog PRIVATE
+    Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Test)
+add_test(NAME OpenUrlDialog COMMAND tOpenUrlDialog)
+set_tests_properties(OpenUrlDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # F34 片1(P55/P56)默认查看器引导:文件关联纯核心——格式目录/关联状态纯逻辑
 # (跨平台严格)+ 注销全部关联(注入注册表根)+ DefaultAppProbe COM 冒烟(Win)。
 # 直编 ui 私有源(先例 tWallpaperSetter);GUILESS(仅 Qt6::Core),Win 链 COM/shell。

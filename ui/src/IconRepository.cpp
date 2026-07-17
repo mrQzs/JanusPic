@@ -192,6 +192,9 @@ const QHash<QString, QString>& glyphs() {
         // —— 自造补充(设计稿没有的窗控「还原」态)——
         {QStringLiteral("win-restore"),
          QStringLiteral(R"(<rect x="8" y="8" width="10.5" height="10.5" rx="1"/><path d="M5.5 14.5V6.5a1 1 0 0 1 1-1h8"/>)")},
+        // —— F11 打开网络图片.dc 内嵌 sprite(共享 sprite.svg 无此枚)——
+        {QStringLiteral("globe"),
+         QStringLiteral(R"(<circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4M12 3.8c2.4 2.2 3.6 5.1 3.6 8.2S14.4 20 12 20.2M12 3.8c-2.4 2.2-3.6 5.1-3.6 8.2S9.6 20 12 20.2"/>)")},
     };
     return g;
 }

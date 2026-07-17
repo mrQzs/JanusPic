@@ -123,6 +123,8 @@ set(_sources
     src/UpdateChecker.h
     src/UrlImageFetcher.cpp
     src/UrlImageFetcher.h
+    src/UrlOpenDialog.cpp     # F11 片1:打开网络图片对话框
+    src/UrlOpenDialog.h
     resources/janus_theme.qrc
     resources/janus_brand.qrc
 )
