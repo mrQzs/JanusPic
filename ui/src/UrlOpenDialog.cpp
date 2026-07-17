@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QImageIOHandler>
 #include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
@@ -377,12 +378,27 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
     QImageReader reader(localPath);
     const QSize dim = reader.size();
     const int th = m_thumb->width();
-    // 复核修正(高):缩略在解码前设目标尺寸,免 GUI 线程全图展开
-    // (64MiB 压缩上限挡不住像素量);自算保比例(setScaledSize 不保)。
-    if (dim.isValid())
-        reader.setScaledSize(dim.scaled(th, th, Qt::KeepAspectRatio));
-    const QImage img = reader.read();
-    m_thumb->setPixmap(img.isNull() ? QPixmap() : QPixmap::fromImage(img));
+    // 确认轮修正(高):PNG 等 handler 不支持解码期缩放(setScaledSize
+    // 会全解再缩)——像素量超预算(16MP≈64MB 峰值)直接跳过缩略,只显
+    // 元数据;预算内且 handler 支持才预缩,否则读全图后手缩(小图无害)。
+    const qint64 px =
+        dim.isValid() ? qint64(dim.width()) * dim.height() : -1;
+    QImage img;
+    if (px > 0 && px <= 16 * 1000 * 1000) {
+        if (reader.supportsOption(QImageIOHandler::ScaledSize))
+            reader.setScaledSize(dim.scaled(th, th, Qt::KeepAspectRatio));
+        img = reader.read();
+        if (!img.isNull() && (img.width() > th || img.height() > th))
+            img = img.scaled(th, th, Qt::KeepAspectRatio,
+                             Qt::SmoothTransformation);
+    }
+    // 确认轮修正(中):QImageReader 认不出的注册表格式(HEIF/JXL 等嗅探
+    // 放行件)与超预算大图,缩略退化为占位图标不留空白。
+    m_thumb->setPixmap(!img.isNull()
+        ? QPixmap::fromImage(img)
+        : IconRepository::pixmap(QStringLiteral("image"),
+                                 palette().color(QPalette::PlaceholderText),
+                                 th / 2));
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
     const QColor ok = core::tokenColor(
         plugin::ThemeToken::Success,
@@ -391,38 +407,66 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
         line->setText(QStringLiteral("<b style='color:%1'>下载完成</b>")
                           .arg(ok.name()));
     m_okName->setText(fi.fileName());
-    m_okMeta->setText(QStringLiteral("%1 · %2 × %3 · %4")
-                          .arg(fi.suffix().toUpper())
-                          .arg(dim.width())
-                          .arg(dim.height())
-                          .arg(fmtBytes(fi.size())));
+    m_okMeta->setText(dim.isValid()
+        ? QStringLiteral("%1 · %2 × %3 · %4")
+              .arg(fi.suffix().toUpper())
+              .arg(dim.width())
+              .arg(dim.height())
+              .arg(fmtBytes(fi.size()))
+        : QStringLiteral("%1 · %2")   // 注册表格式:尺寸待打开侧解码
+              .arg(fi.suffix().toUpper())
+              .arg(fmtBytes(fi.size())));
     m_successName = fi.fileName();
     // 片4:成功即记最近网址(去重置顶,上限 5)。
     if (!m_pendingUrl.isEmpty()) pushRecentUrl(m_pendingUrl);
     // 片4:「保留副本」——下载文件字节原样复制到图片目录(扩展名已按
     // 内容校正),命名冲突借 QuickSaver 让位;零重编码。
     if (m_keep && m_keep->isChecked() && !m_keepDir.isEmpty()) {
-        QDir().mkpath(m_keepDir);   // 复核修正(高):目录不存在先建
-        const QString dest = core::QuickSaver::resolveOutputPath(
-            m_keepDir, fi.completeBaseName(), fi.suffix());
-        if (dest.isEmpty()) {
-            emit copyFailed(m_keepDir);   // 失败不再静默
-        } else {
-            // 复核修正(中):复制走后台线程(慢盘/云同步目录不冻 GUI);
-            // lambda 只捕字符串,对话框亡后线程自然收尾。
-            auto* watcher = new QFutureWatcher<bool>(this);
-            connect(watcher, &QFutureWatcherBase::finished, this,
-                    [this, watcher, dest]() {
-                const bool ok = watcher->result();
-                watcher->deleteLater();
-                if (ok)
-                    emit copyKept(dest);
-                else
-                    emit copyFailed(dest);
-            });
-            watcher->setFuture(QtConcurrent::run(
-                [src = localPath, dest]() { return QFile::copy(src, dest); }));
-        }
+        // 确认轮修正(中/低):mkpath+选名+复制**全部**进 worker——GUI 不碰
+        // 慢盘;选名与创建同线程消 TOCTOU(QFile::copy 不覆盖既有文件,
+        // 碰撞即重选下一名,原子让位)。lambda 只捕字符串,对话框亡后
+        // 线程自然收尾。
+        auto* watcher = new QFutureWatcher<QString>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this,
+                [this, watcher]() {
+            const QString dest = watcher->result();
+            watcher->deleteLater();
+            if (!dest.isEmpty())
+                emit copyKept(dest);
+            else
+                emit copyFailed(m_keepDir);
+        });
+        watcher->setFuture(QtConcurrent::run(
+            [src = localPath, dir = m_keepDir, base = fi.completeBaseName(),
+             suffix = fi.suffix()]() -> QString {
+                // 测试抓真缺陷:QFile::copy 自身是 check-then-copy,并发下
+                // 两 worker 可同名双成功——改 NewOnly 独占创建流拷贝
+                // (fetcher TOCTOU 同款,真原子),碰撞重选下一名。
+                QDir().mkpath(dir);
+                QFile in(src);
+                if (!in.open(QIODevice::ReadOnly)) return QString();
+                for (int i = 0; i < 100; ++i) {
+                    const QString dest =
+                        core::QuickSaver::resolveOutputPath(dir, base, suffix);
+                    if (dest.isEmpty()) return QString();
+                    QFile out(dest);
+                    if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+                        if (QFile::exists(dest)) continue;   // 碰撞:重选
+                        return QString();                    // 真错误
+                    }
+                    in.seek(0);
+                    while (!in.atEnd()) {
+                        const QByteArray chunk = in.read(1 << 20);
+                        if (out.write(chunk) != chunk.size()) {
+                            out.close();
+                            QFile::remove(dest);
+                            return QString();
+                        }
+                    }
+                    return dest;
+                }
+                return QString();   // 碰撞重试耗尽
+            }));
     }
     setStage(Stage::Success);
 }
@@ -470,19 +514,26 @@ void UrlOpenDialog::showFailure(int kind, const QString& error,
             body = QStringLiteral(
                        "检测到 %1,当前未启用该解码器。可在「设置 → 插件」中"
                        "启用后重试。")
-                       .arg(extHint.isEmpty() ? QStringLiteral("未知格式")
-                                              : extHint);
+                       .arg(extHint.isEmpty()
+                                ? QStringLiteral("未知格式")
+                                : extHint.toHtmlEscaped());   // 远端可控值
             break;
         default:
             stage = Stage::ErrNet;
             iconId = QStringLiteral("x-circle");
             tone = core::tokenColor(plugin::ThemeToken::Danger, mode);
             title = QStringLiteral("下载失败");
+            // 确认轮低:本地 IO/超限类失败首句改中性,不误导「查网络」。
             body = QStringLiteral(
-                       "无法连接到服务器。请检查网络连接或确认链接可访问。"
-                       "<br/><span style='font-family:JetBrains Mono,Consolas'>"
-                       "%1</span>")
-                       .arg(error.toHtmlEscaped());
+                       "%1<br/><span style='font-family:JetBrains Mono,"
+                       "Consolas'>%2</span>")
+                       .arg(error.contains(QStringLiteral("过大"))
+                                    || error.contains(QStringLiteral("临时"))
+                                    || error.contains(QStringLiteral("写入"))
+                                ? QStringLiteral("下载未能完成。")
+                                : QStringLiteral("无法连接到服务器。请检查网络"
+                                                 "连接或确认链接可访问。"),
+                            error.toHtmlEscaped());
             break;
     }
     m_errIcon->setPixmap(

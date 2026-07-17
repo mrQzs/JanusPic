@@ -383,19 +383,20 @@ private slots:
         // 复核修正:目录不存在自动 mkpath(注入不存在子目录验证)。
         dlg.setKeepCopyDir(QDir(out.path()).absoluteFilePath(
             QStringLiteral("sub/dir")));
+        // 确认轮修正(中):连发两份**不等待**——选名+创建同在 worker,
+        // 碰撞由 QFile::copy 不覆盖语义原子让位,两份必不同名(TOCTOU 钉子)。
         dlg.enterLoading();
         dlg.showSuccess(p);
-        QTRY_COMPARE(kept.count(), 1);            // 复核修正:副本走后台线程
-        const QString dest = kept.at(0).at(0).toString();
-        QVERIFY(dest.contains(QStringLiteral("sub/dir")));
-        QFile a(p), b(dest);
-        QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
-        QCOMPARE(a.readAll(), b.readAll());               // 字节原样
-        // 再来一次:冲突让位命名(keep (1).png)。
         dlg.enterLoading();
         dlg.showSuccess(p);
         QTRY_COMPARE(kept.count(), 2);
-        QVERIFY(kept.at(1).at(0).toString() != dest);
+        const QString d0 = kept.at(0).at(0).toString();
+        const QString d1 = kept.at(1).at(0).toString();
+        QVERIFY(d0.contains(QStringLiteral("sub/dir")));
+        QVERIFY2(d0 != d1, qPrintable(d0));
+        QFile a(p), b(d0);
+        QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
+        QCOMPARE(a.readAll(), b.readAll());               // 字节原样
         QCOMPARE(dlg.successFileName(), QStringLiteral("keep.png"));
     }
 

@@ -35,20 +35,43 @@ QString extForFormat(const QByteArray& fmt) {
 // 认出 → 放行落盘交注册表;ftyp 家族但 brand 不在支持集 → "?BRAND"
 // (Unsupported 提示);其余空串(NotImage)。不依赖 URL 后缀。
 QString sniffRegistryFormat(const QByteArray& d) {
-    if (d.size() >= 12 && d.mid(4, 4) == QByteArrayLiteral("ftyp")) {
-        const QByteArray brand = d.mid(8, 4).trimmed().toLower();
-        if (brand == "avif" || brand == "avis") return QStringLiteral("avif");
-        if (brand == "heic" || brand == "heix" || brand == "heif"
-            || brand == "mif1" || brand == "msf1" || brand == "hevc")
-            return QStringLiteral("heic");
-        return QStringLiteral("?") + QString::fromLatin1(brand).toUpper();
+    // 确认轮修正(中):ftyp 解析加 box size 边界 sanity,并扫
+    // compatible_brands(仓内 HEIF 源同口径);avif 家族优先于 heif 家族
+    // (mif1/msf1 是通用 MIAF,compat 含 avif 则归 avif)。魔数只判「值得
+    // 交给注册表试」,不担保完整可解(下载层无从完整解码,openPath 终判)。
+    if (d.size() >= 16 && d.mid(4, 4) == QByteArrayLiteral("ftyp")) {
+        const quint32 boxSize =
+            (quint32(quint8(d[0])) << 24) | (quint32(quint8(d[1])) << 16)
+            | (quint32(quint8(d[2])) << 8) | quint32(quint8(d[3]));
+        if (boxSize >= 16 && qint64(boxSize) <= d.size()) {
+            QList<QByteArray> brands;
+            brands << d.mid(8, 4).trimmed().toLower();        // major
+            for (int off = 16; off + 4 <= int(boxSize); off += 4)
+                brands << d.mid(off, 4).trimmed().toLower();  // compats
+            static const QList<QByteArray> kAvif = {"avif", "avis"};
+            static const QList<QByteArray> kHeif = {"heic", "heix", "hevc",
+                                                    "hevx", "heim", "heis",
+                                                    "heif", "mif1", "msf1"};
+            for (const QByteArray& b : brands)
+                if (kAvif.contains(b)) return QStringLiteral("avif");
+            for (const QByteArray& b : brands)
+                if (kHeif.contains(b)) return QStringLiteral("heic");
+            // 未知 brand:仅保留字母数字(确认轮低:4CC 远端可控,进富文本
+            // 前须无害化)。
+            QString brand = QString::fromLatin1(brands.first()).toUpper();
+            brand.remove(QRegularExpression(QStringLiteral("[^A-Z0-9]")));
+            return QStringLiteral("?") + brand;
+        }
+        return {};
     }
-    if (d.size() >= 2 && quint8(d[0]) == 0xFF && quint8(d[1]) == 0x0A)
-        return QStringLiteral("jxl");
+    // JXL:容器签名 12 字节;裸流魔数规范即 FF 0A(2 字节)——加最小体积
+    // 下限排除垃圾短流。TIFF 至少 header+IFD 计数。
     if (d.size() >= 12
         && d.left(12) == QByteArray::fromHex("0000000C4A584C200D0A870A"))
         return QStringLiteral("jxl");
-    if (d.size() >= 4
+    if (d.size() >= 32 && quint8(d[0]) == 0xFF && quint8(d[1]) == 0x0A)
+        return QStringLiteral("jxl");
+    if (d.size() >= 26
         && (d.left(4) == QByteArray("II\x2a\x00", 4)
             || d.left(4) == QByteArray("MM\x00\x2a", 4)))
         return QStringLiteral("tif");
