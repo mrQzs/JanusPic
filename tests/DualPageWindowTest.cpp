@@ -44,6 +44,9 @@ private slots:
     void scrubReachesLastPageLargeBook();   // 复核修正 F5:页数≫轨道像素时端点仍到首/末页
     void keyboardWakesFromIdle();           // 复核修正 F1:键盘翻页唤醒 idle chrome
     void failedDecodeNotCached();           // 复核修正 F4:空图不入缓存,可重试
+    void spreadGeometryKeepsAspect();       // 片3:双页页框 0.69 开本比,整体居中,细书脊缝
+    void spreadGeometryNarrowWindow();      // 片3:窄窗按宽反推高,不越画布
+    void singlePageGeometryCentered();      // 片3:单页(封面)0.69 居中,right/gutter 为空
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -237,6 +240,76 @@ void DualPageWindowTest::failedDecodeNotCached() {
     QVERIFY(QFile::remove(paths.at(3)));                  // 删源 → 解码失败
     QVERIFY(w.decodePage(3).isNull());
     QVERIFY(!w.cachedForTest(3));                         // 空图未入缓存
+}
+
+// 片3(S-DUAL 页框几何):设计 .page{aspect-ratio:0.69} 标准漫画开本——每页
+// 固定 0.69 宽高比,双页+细书脊缝整体在舞台居中,不再各占画布一半随窗比走样。
+void DualPageWindowTest::spreadGeometryKeepsAspect() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualGeo"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    w.resize(1000, 700);
+    w.controllerForTest()->nextSpread();               // [1,2] 双页跨页
+    const auto g = w.spreadGeometry();
+    QVERIFY(!g.left.isEmpty());
+    QVERIFY(!g.right.isEmpty());
+    // 两页等大,0.69 开本比(整数舍入公差)
+    QCOMPARE(g.left.size(), g.right.size());
+    const double aspect = double(g.left.width()) / g.left.height();
+    QVERIFY2(qAbs(aspect - 0.69) < 0.02, qPrintable(QStringLiteral("aspect=%1").arg(aspect)));
+    // 细书脊缝,紧贴两页
+    QVERIFY2(g.gutter.width() >= 2 && g.gutter.width() <= 8, "书脊缝应为细缝");
+    QCOMPARE(g.gutter.left(), g.left.right() + 1);
+    QCOMPARE(g.right.left(), g.gutter.right() + 1);
+    // 整体水平居中(画布左右 margin 对称,故窗口两侧留白对称)
+    const int slackL = g.left.left();
+    const int slackR = w.width() - 1 - g.right.right();
+    QVERIFY2(qAbs(slackL - slackR) <= 2, "跨页应水平居中");
+    QVERIFY(g.left.top() >= 0 && g.right.bottom() < w.height());
+}
+
+void DualPageWindowTest::spreadGeometryNarrowWindow() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualGeoN"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    w.resize(500, 900);                                // 窄高窗:宽是约束边
+    w.controllerForTest()->nextSpread();
+    const auto g = w.spreadGeometry();
+    QVERIFY(!g.right.isEmpty());
+    // 总宽不越画布(窗宽扣两侧 margin),高按 0.69 反推(不再撑满)
+    QVERIFY(g.right.right() < w.width());
+    const double aspect = double(g.left.width()) / g.left.height();
+    QVERIFY2(qAbs(aspect - 0.69) < 0.02, qPrintable(QStringLiteral("aspect=%1").arg(aspect)));
+    QVERIFY2(g.left.height() < 900 - 112, "高应由宽反推,而非撑满画布");
+    // 垂直居中
+    const int slackT = g.left.top();
+    const int slackB = w.height() - 1 - g.left.bottom();
+    QVERIFY2(qAbs(slackT - slackB) <= 2, "窄窗跨页应垂直居中");
+}
+
+void DualPageWindowTest::singlePageGeometryCentered() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualGeoS"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);    // 封面单独 → 单页跨页
+    w.resize(1000, 700);
+    const auto g = w.spreadGeometry();
+    QVERIFY(!g.left.isEmpty());
+    QVERIFY(g.right.isEmpty());
+    QVERIFY(g.gutter.isEmpty());
+    const double aspect = double(g.left.width()) / g.left.height();
+    QVERIFY2(qAbs(aspect - 0.69) < 0.02, qPrintable(QStringLiteral("aspect=%1").arg(aspect)));
+    const int slackL = g.left.left();
+    const int slackR = w.width() - 1 - g.left.right();
+    QVERIFY2(qAbs(slackL - slackR) <= 2, "单页应水平居中");
 }
 
 QTEST_MAIN(DualPageWindowTest)

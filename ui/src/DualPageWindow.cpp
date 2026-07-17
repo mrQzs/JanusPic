@@ -137,6 +137,37 @@ QRect DualPageWindow::canvasRect() const {
     return QRect(kGap, kTopBar, width() - 2 * kGap, height() - kTopBar - kBotBar);
 }
 
+DualPageWindow::SpreadGeometry DualPageWindow::spreadGeometry() const {
+    SpreadGeometry g;
+    const QRect canvas = canvasRect();
+    if (canvas.width() <= 0 || canvas.height() <= 0) return g;
+    constexpr double kAspect = 0.69;                // 设计 .page aspect-ratio(宽/高)
+    const Spread sp = m_ctrl->currentSpread();
+    if (sp.right < 0) {                             // 单页:0.69 居中,超宽反推
+        int h = canvas.height();
+        int w = qRound(h * kAspect);
+        if (w > canvas.width()) { w = canvas.width(); h = qRound(w / kAspect); }
+        QRect cell(0, 0, w, h);
+        cell.moveCenter(canvas.center());
+        g.left = cell;
+        return g;
+    }
+    // 双页:两页 0.69 + 细书脊缝(设计 .gutter 2px,随页高微放大),整体居中。
+    int h = canvas.height();
+    const int gutter = qMax(2, qRound(h * 0.004));
+    int pageW = qRound(h * kAspect);
+    if (pageW * 2 + gutter > canvas.width()) {      // 宽是约束边:反推页高
+        pageW = (canvas.width() - gutter) / 2;
+        h = qRound(pageW / kAspect);
+    }
+    const int x0 = canvas.left() + (canvas.width() - (pageW * 2 + gutter)) / 2;
+    const int y0 = canvas.top() + (canvas.height() - h) / 2;
+    g.left   = QRect(x0, y0, pageW, h);
+    g.gutter = QRect(x0 + pageW, y0, gutter, h);
+    g.right  = QRect(x0 + pageW + gutter, y0, pageW, h);
+    return g;
+}
+
 // ── 几何：热区 / 进度条（纯函数，供交互与单测）─────────────────────────
 DualPageWindow::NavZone DualPageWindow::navZoneAt(QPoint pos) const {
     const int band = int(width() * kNavFrac);
@@ -171,6 +202,15 @@ int DualPageWindow::pageFromScrubX(int x) const {
 // ── 绘制 ─────────────────────────────────────────────────────────────
 void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QImage& img,
                               bool left, bool right) {
+    // 片3:页圆角(设计 3px)——外缘圆、书脊侧直角;单页四角圆。裁剪整页绘制。
+    p.save();
+    const qreal r = qMax(2.0, cell.height() * 0.005);
+    QPainterPath clip;
+    clip.setFillRule(Qt::WindingFill);
+    clip.addRoundedRect(QRectF(cell), r, r);
+    if (left)  clip.addRect(QRectF(cell.right() + 1 - r, cell.top(), r, cell.height()));
+    if (right) clip.addRect(QRectF(cell.left(), cell.top(), r, cell.height()));
+    p.setClipPath(clip);
     p.fillRect(cell, kPanelBg);
     if (!img.isNull()) {
         // 纸色衬底（图未铺满处露暖白，贴合书页观感）
@@ -203,6 +243,7 @@ void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QI
                                 : (Qt::AlignLeft | Qt::AlignBottom);
         p.drawText(fr, align, folio);
     }
+    p.restore();   // 撤销页圆角裁剪
 }
 
 void DualPageWindow::paintEvent(QPaintEvent*) {
@@ -231,29 +272,24 @@ void DualPageWindow::paintEvent(QPaintEvent*) {
     p.scale(scale, scale);
     p.translate(-canvas.center());
 
+    // 片3:页框几何统一走 spreadGeometry(0.69 开本比 + 细书脊缝,整体居中)。
+    const SpreadGeometry geo = spreadGeometry();
     if (sp.right < 0) {                                  // 单页居中
-        QRect cell(0, 0, qMin(canvas.width(), int(canvas.height() * 0.69)), canvas.height());
-        cell.moveCenter(canvas.center());
-        p.fillRect(cell.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));   // 页投影
-        drawPage(p, cell, sp.left, m_leftImg, false, false);
+        p.fillRect(geo.left.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));   // 页投影
+        drawPage(p, geo.left, sp.left, m_leftImg, false, false);
     } else {                                             // 双页 + 书脊缝
-        const int half = (canvas.width() - kGap) / 2;
-        QRect leftCell(canvas.left(), canvas.top(), half, canvas.height());
-        QRect rightCell(canvas.right() - half + 1, canvas.top(), half, canvas.height());
         // 页投影（整跨页一块柔和阴影）
-        QRect spread(leftCell.united(rightCell));
+        QRect spread(geo.left.united(geo.right));
         p.fillRect(spread.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));
         // RTL：left 页摆右侧
-        drawPage(p, rtl ? rightCell : leftCell, sp.left, m_leftImg, !rtl, rtl);
-        drawPage(p, rtl ? leftCell : rightCell, sp.right, m_rightImg, rtl, !rtl);
+        drawPage(p, rtl ? geo.right : geo.left, sp.left, m_leftImg, !rtl, rtl);
+        drawPage(p, rtl ? geo.left : geo.right, sp.right, m_rightImg, rtl, !rtl);
         // 书脊缝渐变（深→浅→深）
-        const int mid = canvas.center().x();
-        QRect gut(mid - kGap / 2, canvas.top(), kGap, canvas.height());
-        QLinearGradient gg(gut.topLeft(), gut.topRight());
+        QLinearGradient gg(geo.gutter.topLeft(), geo.gutter.topRight());
         gg.setColorAt(0.0, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 140));
         gg.setColorAt(0.5, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 30));
         gg.setColorAt(1.0, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 140));
-        p.fillRect(gut, gg);
+        p.fillRect(geo.gutter, gg);
     }
     p.restore();
 

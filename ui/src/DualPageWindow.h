@@ -39,6 +39,15 @@ public:
     bool isOnScrub(QPoint pos) const;               // 命中扩大的 scrub 命中域
     int pageFromScrubX(int x) const;                // scrub x → 目标页（方向感知，钳制）
 
+    // 片3(S-DUAL):页框几何。设计 .page{aspect-ratio:0.69} 标准漫画开本——
+    // 每页固定 0.69 宽高比,双页+细书脊缝整体居中;画布放不下时按宽反推高。
+    struct SpreadGeometry {
+        QRect left;     // 单页跨页时即整页 cell
+        QRect right;    // 单页时为空
+        QRect gutter;   // 书脊缝(双页时);单页时为空
+    };
+    SpreadGeometry spreadGeometry() const;          // 当前跨页在当前画布下的页框(供单测)
+
 protected:
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
