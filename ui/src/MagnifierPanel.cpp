@@ -32,7 +32,7 @@ QColor brandCyan()   { return core::oklchToSrgb(0.66, 0.115, 220.0); }   // 跨�
 // 不走 IconRepository——免给 11 个直接编译本源的测试目标扩链 Qt6::Svg。
 class PanelIconButton final : public QAbstractButton {
 public:
-    enum class Glyph { Pin, Dock, Close };
+    enum class Glyph { Pin, Dock, Close, Grid };
     PanelIconButton(Glyph g, QWidget* parent)
         : QAbstractButton(parent), m_g(g) {
         setFocusPolicy(Qt::NoFocus);
@@ -93,6 +93,17 @@ protected:
                 path.moveTo(18, 6);
                 path.lineTo(6, 18);
                 break;
+            case Glyph::Grid:
+                path.addRoundedRect(QRectF(3.5, 3.5, 17, 17), 1.5, 1.5);
+                path.moveTo(9.2, 3.5);
+                path.lineTo(9.2, 20.5);
+                path.moveTo(14.8, 3.5);
+                path.lineTo(14.8, 20.5);
+                path.moveTo(3.5, 9.2);
+                path.lineTo(20.5, 9.2);
+                path.moveTo(3.5, 14.8);
+                path.lineTo(20.5, 14.8);
+                break;
         }
         p.drawPath(path);
         p.restore();
@@ -131,6 +142,15 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     connect(m_closeBtn, &QAbstractButton::clicked, this,
             &MagnifierPanel::closeRequested);
 
+    // F04 片2:像素网格开关(读数行右侧,比头部钮大一号,设计 #gridBtn)。
+    m_gridBtn = new PanelIconButton(PanelIconButton::Glyph::Grid, this);
+    m_gridBtn->setObjectName(QStringLiteral("magGrid"));
+    m_gridBtn->setCheckable(true);
+    m_gridBtn->setChecked(m_gridOn);
+    m_gridBtn->setToolTip(QStringLiteral("像素网格 (G)"));
+    connect(m_gridBtn, &QAbstractButton::toggled, this,
+            [this](bool on) { setPixelGridEnabled(on); });
+
     relayout();
 }
 
@@ -139,8 +159,11 @@ void MagnifierPanel::relayout() {
     const int fh = fontMetrics().height();
     const int margin = std::max(8, qRound(fh * 0.75));
     const int loupeEdge = std::max(160, fh * 11);
+    const int rowH = qRound(fh * 2.2);   // 读数行:色板/双行 mono 取大者
     m_headerH = std::max(26, fh * 2);
-    resize(QSize(loupeEdge + 2 * margin, m_headerH + loupeEdge + 2 * margin));
+    resize(QSize(loupeEdge + 2 * margin,
+                 m_headerH + loupeEdge + rowH + 2 * margin
+                     + std::max(4, qRound(fh * 0.4))));
     // 隐藏状态 resize 不派发 resizeEvent(Qt 推迟到 show)——几何就地重算,
     // 未 show 前 loupeRect/转发分界即有效(宿主/测试都依赖)。
     computeGeometry();
@@ -151,11 +174,17 @@ void MagnifierPanel::resizeEvent(QResizeEvent*) { computeGeometry(); }
 void MagnifierPanel::computeGeometry() {
     const int fh = fontMetrics().height();
     const int margin = std::max(8, qRound(fh * 0.75));
+    const int rowH = qRound(fh * 2.2);
+    const int gap = std::max(4, qRound(fh * 0.4));
     m_headerH = std::max(26, fh * 2);
-    // loupe 视口:头部栏之下的最大内接正方形(外部显式 resize 也保持方形采样)。
-    const int side = std::max(32, std::min(width() - 2 * margin,
-                                           height() - m_headerH - 2 * margin));
+    // loupe 视口:头部栏与读数行之间的最大内接正方形(外部显式 resize 也
+    // 保持方形采样)。
+    const int side = std::max(
+        32, std::min(width() - 2 * margin,
+                     height() - m_headerH - 2 * margin - rowH - gap));
     m_loupe = QRect(margin, m_headerH + margin, side, side);
+    m_readoutRow =
+        QRect(margin, m_loupe.bottom() + 1 + gap, width() - 2 * margin, rowH);
     const int btn = std::max(22, qRound(fh * 1.6));
     const int pad = std::max(6, qRound(fh * 0.5));
     const int by = (m_headerH - btn) / 2;
@@ -165,6 +194,11 @@ void MagnifierPanel::computeGeometry() {
     m_dockBtn->setGeometry(bx, by, btn, btn);
     bx -= btn + 2;
     m_pinBtn->setGeometry(bx, by, btn, btn);
+    // 网格钮:读数行右侧,比头部钮大一号(设计 28px)。
+    const int gbtn = std::max(24, qRound(fh * 1.75));
+    m_gridBtn->setGeometry(m_readoutRow.right() - gbtn + 1,
+                           m_readoutRow.y() + (m_readoutRow.height() - gbtn) / 2,
+                           gbtn, gbtn);
     update();
 }
 
@@ -200,6 +234,36 @@ void MagnifierPanel::setPinned(bool on) {
     if (m_pinBtn && m_pinBtn->isChecked() != on)
         m_pinBtn->setChecked(on);   // 按钮态同步(经 toggled 回环由相等判短路)
     emit pinnedChanged(on);
+}
+
+void MagnifierPanel::setReadout(QPoint sourcePixel, const QColor& c) {
+    if (m_readoutValid && m_readoutSrc == sourcePixel && m_readoutColor == c)
+        return;
+    m_readoutValid = true;
+    m_readoutSrc = sourcePixel;
+    m_readoutColor = c;
+    update();
+}
+
+void MagnifierPanel::clearReadout() {
+    if (!m_readoutValid) return;
+    m_readoutValid = false;
+    update();
+}
+
+QString MagnifierPanel::readoutHexForTest() const {
+    if (!m_readoutValid) return {};
+    // 大写零填充(同状态栏/取色浮层口径)。
+    return QStringLiteral("#%1")
+        .arg(m_readoutColor.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0'))
+        .toUpper();
+}
+
+void MagnifierPanel::setPixelGridEnabled(bool on) {
+    if (m_gridOn == on) return;
+    m_gridOn = on;
+    if (m_gridBtn && m_gridBtn->isChecked() != on) m_gridBtn->setChecked(on);
+    update();
 }
 
 // ---- loupe 区鼠标转发:面板对采样区「视而不见」,事件回父件(viewport),
@@ -350,6 +414,21 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
         }
     }
 
+    // 像素网格:1px 白 16%,间距=倍率(1 格=1 源像素),相位锚定源像素
+    // 边界(x≡视口中心 mod zoom);仅 zoom>=4(设计:2× 无意义)。
+    if (m_gridOn && m_zoom >= 4) {
+        p.setRenderHint(QPainter::Antialiasing, false);
+        p.setPen(QPen(QColor(255, 255, 255, 41), 1));
+        const QPoint c = r.center();
+        for (int x = c.x() - ((c.x() - r.left()) / m_zoom) * m_zoom;
+             x <= r.right(); x += m_zoom)
+            p.drawLine(x, r.top(), x, r.bottom());
+        for (int y = c.y() - ((c.y() - r.top()) / m_zoom) * m_zoom;
+             y <= r.bottom(); y += m_zoom)
+            p.drawLine(r.left(), y, r.right(), y);
+        p.setRenderHint(QPainter::Antialiasing);
+    }
+
     // 内晕影:四缘线性渐变模拟 inset shadow(聚焦感)。
     {
         const int deep = std::max(10, qRound(fh * 1.2));
@@ -393,6 +472,46 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
         p.drawLine(c.x(), c.y() + gap, c.x(), c.y() + gap + len);
         p.drawLine(c.x() - gap - len, c.y(), c.x() - gap, c.y());
         p.drawLine(c.x() + gap, c.y(), c.x() + gap + len, c.y());
+    }
+
+    // ---- 读数行(设计 §6):色板 + XY/HEX 双行 mono(gridBtn 是子钮)----
+    {
+        const QRect row = m_readoutRow;
+        const int sw = std::max(16, qRound(fh * 1.4));   // 色板边长(设计 22px)
+        const QRect swatch(row.x(), row.y() + (row.height() - sw) / 2, sw, sw);
+        QPainterPath sp;
+        sp.addRoundedRect(QRectF(swatch), 4, 4);
+        p.fillPath(sp, m_readoutValid ? m_readoutColor
+                                      : core::oklchToSrgb(0.20, 0.01, 250.0));
+        p.setPen(QPen(QColor(255, 255, 255, 46), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(sp);
+
+        p.setFont(mono);
+        const int lh = mfm.height();
+        const int tx = swatch.right() + 1 + std::max(6, qRound(fh * 0.55));
+        const int ty = row.y() + (row.height() - 2 * lh) / 2;
+        const int labelW = mfm.horizontalAdvance(QStringLiteral("HEX "));
+        const QString xyVal = m_readoutValid
+            ? QStringLiteral("%1, %2").arg(m_readoutSrc.x()).arg(m_readoutSrc.y())
+            : QStringLiteral("—");
+        const QString hexVal =
+            m_readoutValid ? readoutHexForTest() : QStringLiteral("—");
+        p.setPen(hudMuted());
+        p.drawText(QRect(tx, ty, labelW, lh), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("XY"));
+        p.drawText(QRect(tx, ty + lh, labelW, lh),
+                   Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("HEX"));
+        p.setPen(hudText());
+        const int vw = m_gridBtn ? m_gridBtn->x() - 4 - (tx + labelW)
+                                 : row.width() - labelW;
+        p.drawText(QRect(tx + labelW, ty, vw, lh),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   mfm.elidedText(xyVal, Qt::ElideRight, vw));
+        p.drawText(QRect(tx + labelW, ty + lh, vw, lh),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   mfm.elidedText(hexVal, Qt::ElideRight, vw));
+        p.setFont(font());
     }
 }
 

@@ -1440,6 +1440,15 @@ void MainWindow::buildMenus() {
     // F04 片1:面板头部关闭钮 → 取消勾选(经 toggled 走同一关闭路径)。
     connect(m_view, &ImageView::magnifierCloseRequested, m_magnifierAct,
             [act = m_magnifierAct]() { act->setChecked(false); });
+    // F04 片2:读数镜像到状态栏(无读数/关面板即清段)。
+    connect(m_view, &ImageView::magnifierReadoutChanged, this,
+            [this](bool valid, int zoomFactor, QPoint srcPixel, QColor c) {
+                if (!m_statusBar) return;
+                if (valid)
+                    m_statusBar->setMagnifierInfo(zoomFactor, srcPixel, c);
+                else
+                    m_statusBar->clearMagnifier();
+            });
 
     m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
     m_overlayAct->setCheckable(true);

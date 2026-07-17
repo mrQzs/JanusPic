@@ -29,6 +29,9 @@ public:
     // 帧号,非动画 clearFrame 隐藏。
     void setFrameInfo(int frame1Based, int total);
     void clearFrame();
+    // F04 片2:画中画镜像段「画中画 4× · x,y · #HEX」;关面板 clearMagnifier 隐藏。
+    void setMagnifierInfo(int zoomFactor, QPoint sourcePixel, const QColor& c);
+    void clearMagnifier();
 
     // 测试访问器。
     QString readoutText() const;
@@ -36,6 +39,7 @@ public:
     QString zoomText()    const;
     QString pageText()    const;   // T8.2:页段文本(隐藏时空串)
     QString frameText()   const;   // F18 片4:帧段文本(隐藏时空串)
+    QString magnifierText() const; // F04 片2:画中画段文本(隐藏时空串)
     int     swatchSide()  const;   // 当前色板边长(像素),验证随字体自适应
 
 protected:
@@ -47,6 +51,7 @@ private:
     QLabel* m_camera  = nullptr;   // 「相机 · 日期」常驻组
     QLabel* m_page    = nullptr;   // T8.2:「页 x/N」段(多页才可见)
     QLabel* m_frame   = nullptr;   // F18 片4:「帧 x / N」段(动画才可见)
+    QLabel* m_magnifier = nullptr; // F04 片2:画中画镜像段(面板开着才可见)
     QLabel* m_zoom    = nullptr;
     QLabel* m_swatch  = nullptr;
     QLabel* m_mono    = nullptr;

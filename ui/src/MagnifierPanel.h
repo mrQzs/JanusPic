@@ -36,8 +36,20 @@ public:
     // pin(固定取样点):置位期间宿主不再更新聚焦点(读数/画面冻结)。
     void setPinned(bool on);
     bool isPinned() const noexcept { return m_pinned; }
+    // F04 片2 读数行:源真值坐标+色(宿主经 viewportToSource 逆变换喂入,
+    // XY 口径=源图真实像素,非显示坐标;设计 §6)。
+    void setReadout(QPoint sourcePixel, const QColor& c);
+    void clearReadout();
+    // F04 片2 像素网格:1px 白 16%,间距=倍率(1 格=1 源像素);仅 zoom>=4
+    // 显示(设计:only meaningful at >=4);默认开。
+    void setPixelGridEnabled(bool on);
+    bool pixelGridEnabled() const noexcept { return m_gridOn; }
+    QPoint focusPoint() const noexcept { return m_center; }
     QPoint focusPointForTest() const noexcept { return m_center; }   // 片G1 聚焦点回读
     QRect  loupeRectForTest() const noexcept { return m_loupe; }     // 采样契约锚点
+    bool   hasReadoutForTest() const noexcept { return m_readoutValid; }
+    QPoint readoutPointForTest() const noexcept { return m_readoutSrc; }
+    QString readoutHexForTest() const;   // 大写零填充 #RRGGBB(同状态栏口径)
 
 signals:
     void closeRequested();      // 头部关闭钮(宿主据此取消勾选菜单动作)
@@ -62,11 +74,17 @@ private:
     QPoint m_center{0, 0};       // 聚焦显示像素
     int    m_zoom = 3;
     bool   m_pinned = false;
+    bool   m_gridOn = true;      // 像素网格默认开(设计 props)
+    bool   m_readoutValid = false;
+    QPoint m_readoutSrc{0, 0};   // 源真值像素坐标
+    QColor m_readoutColor;
     QRect  m_loupe;              // loupe 视口(面板局部坐标)
+    QRect  m_readoutRow;         // 读数行(loupe 之下)
     int    m_headerH = 0;        // 头部栏高(转发分界)
     QAbstractButton* m_pinBtn = nullptr;
     QAbstractButton* m_dockBtn = nullptr;
     QAbstractButton* m_closeBtn = nullptr;
+    QAbstractButton* m_gridBtn = nullptr;
 };
 
 }  // namespace janus::ui

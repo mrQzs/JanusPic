@@ -41,6 +41,12 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     m_frame->hide();
     addPermanentWidget(m_frame);
 
+    // F04 片2:画中画镜像段(设计 §10:倍率+源坐标+HEX;关面板即隐)。
+    m_magnifier = new QLabel(this);
+    m_magnifier->setObjectName(QStringLiteral("sbMagnifier"));
+    m_magnifier->hide();
+    addPermanentWidget(m_magnifier);
+
     m_zoom = new QLabel(this);
     m_zoom->setObjectName(QStringLiteral("sbZoom"));
     addPermanentWidget(m_zoom);
@@ -136,6 +142,33 @@ void JanusStatusBar::clearFrame() {
 
 QString JanusStatusBar::frameText() const {
     return (m_frame && m_frame->isVisible()) ? m_frame->text() : QString();
+}
+
+void JanusStatusBar::setMagnifierInfo(int zoomFactor, QPoint sourcePixel,
+                                      const QColor& c) {
+    if (!m_magnifier) return;
+    // HEX 口径:大写零填充(同取色读数)。
+    const QString hex = QStringLiteral("#%1")
+                            .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0'))
+                            .toUpper();
+    m_magnifier->setText(QStringLiteral("画中画 %1× · %2,%3 · %4")
+                             .arg(zoomFactor)
+                             .arg(sourcePixel.x())
+                             .arg(sourcePixel.y())
+                             .arg(hex));
+    m_magnifier->setVisible(true);
+}
+
+void JanusStatusBar::clearMagnifier() {
+    if (!m_magnifier) return;
+    m_magnifier->clear();
+    m_magnifier->setVisible(false);
+}
+
+QString JanusStatusBar::magnifierText() const {
+    // isHidden 而非 isVisible:父窗未 show 时后者恒 false(单测直建 bar)。
+    return (m_magnifier && !m_magnifier->isHidden()) ? m_magnifier->text()
+                                                     : QString();
 }
 
 QString JanusStatusBar::readoutText() const { return m_mono ? m_mono->text() : QString(); }

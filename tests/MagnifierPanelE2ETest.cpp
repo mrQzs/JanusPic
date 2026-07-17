@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QGraphicsView>
 #include <QImage>
+#include <QLabel>
 #include <QTemporaryDir>
 #include <QWidget>
 
@@ -101,12 +102,18 @@ private slots:
 
         act->setChecked(true);
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isHidden(), 2000);
+        // F04 片2:状态栏镜像段随面板开启(初始聚焦即有读数)。
+        auto* sbMag = window.findChild<QLabel*>(QStringLiteral("sbMagnifier"));
+        QVERIFY(sbMag);
+        QTRY_VERIFY_WITH_TIMEOUT(sbMag->isVisible()
+                && sbMag->text().contains(QStringLiteral("画中画")), 2000);
         auto* closeBtn =
             panel->findChild<QAbstractButton*>(QStringLiteral("magClose"));
         QVERIFY(closeBtn);
         QTest::mouseClick(closeBtn, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!act->isChecked(), 2000);   // 动作被取消勾选
         QTRY_VERIFY_WITH_TIMEOUT(panel->isHidden(), 2000);   // 面板隐去
+        QTRY_VERIFY_WITH_TIMEOUT(!sbMag->isVisible(), 2000); // 镜像段随隐
     }
 };
 

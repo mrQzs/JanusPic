@@ -161,6 +161,60 @@ private slots:
         QVERIFY(!panel.isPinned());
     }
 
+    void readoutStoresSourceTruth() {
+        // F04 片2:读数行存源真值坐标+色;HEX 口径=大写零填充(同状态栏)。
+        MagnifierPanel panel;
+        QVERIFY(!panel.hasReadoutForTest());
+        panel.setReadout(QPoint(2184, 1130), QColor(74, 138, 162));
+        QVERIFY(panel.hasReadoutForTest());
+        QCOMPARE(panel.readoutPointForTest(), QPoint(2184, 1130));
+        QCOMPARE(panel.readoutHexForTest(), QStringLiteral("#4A8AA2"));
+        panel.setReadout(QPoint(0, 0), QColor(4, 8, 12));
+        QCOMPARE(panel.readoutHexForTest(), QStringLiteral("#04080C"));
+        panel.clearReadout();
+        QVERIFY(!panel.hasReadoutForTest());
+    }
+
+    void gridDefaultsOnButtonToggles() {
+        // 像素网格默认开(设计 props pixelGrid=true),按钮青色激活态双向同步。
+        MagnifierPanel panel;
+        QVERIFY(panel.pixelGridEnabled());
+        auto* btn = panel.findChild<QAbstractButton*>(QStringLiteral("magGrid"));
+        QVERIFY(btn);
+        QVERIFY(btn->isCheckable());
+        QVERIFY(btn->isChecked());
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        QTest::mouseClick(btn, Qt::LeftButton);
+        QVERIFY(!panel.pixelGridEnabled());
+        panel.setPixelGridEnabled(true);
+        QVERIFY(btn->isChecked());
+    }
+
+    void gridPaintsOnlyAtZoom4Plus() {
+        // 网格线:1px 白 16%,间距=倍率(1 格=1 源像素);仅 zoom>=4 显示。
+        // 黑图上网格线亮度≈41,取「线上/线间」两点对比。
+        MagnifierPanel panel;
+        QImage black(400, 400, QImage::Format_RGB32);
+        black.fill(Qt::black);
+        panel.setSource(black);
+        panel.setFocusPoint(QPoint(200, 200));
+        panel.setZoom(8);
+        const QPoint c = panel.loupeRectForTest().center();
+        auto sample = [&](int dx, int dy) {
+            return panel.grab().toImage().pixelColor(c.x() + dx, c.y() + dy);
+        };
+        // 垂直线落在 x≡loupe中心 (mod 8):+16 在线上,+20 在线间。
+        QVERIFY2(sample(16, 4).red() >= 20,
+                 qPrintable(sample(16, 4).name()));
+        QVERIFY2(sample(20, 4).red() <= 8, qPrintable(sample(20, 4).name()));
+        panel.setZoom(2);                       // zoom<4:即使开着也不画
+        QVERIFY(sample(16, 4).red() <= 8);
+        panel.setZoom(8);
+        panel.setPixelGridEnabled(false);       // 关网格
+        QVERIFY(sample(16, 4).red() <= 8);
+    }
+
     void loupeAreaForwardsMouseToParent() {
         // loupe 区不拦鼠标:移动事件转发回父件(悬停追踪不断);头部栏自留。
         RecordingParent parent;

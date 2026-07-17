@@ -138,6 +138,7 @@ void ImageView::setDisplayImage(const QImage& shown) {
         if (!display.isNull()) m_magnifier->setSource(display);   // 复用局部,免再转换
         m_magnifier->setVisible(!display.isNull());
         if (!display.isNull()) { positionMagnifier(); m_magnifier->raise(); }
+        refreshMagnifierReadout();   // F04 片2:换帧后聚焦不动但色值变
     }
 }
 
@@ -344,6 +345,7 @@ void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
     if (m_magnifier->isPinned()) return;   // F04 片1:固定取样点,悬停冻结
     // 视口坐标 → 场景(=显示图像素)坐标;越界由面板采样自然裁剪。
     m_magnifier->setFocusPoint(mapToScene(viewportPos).toPoint());
+    refreshMagnifierReadout();
 }
 
 // 片G1 Codex 复核中 1/2:缩放/换图/恢复视图等改变视图变换后,光标下的显示像素变了,
@@ -351,8 +353,27 @@ void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
 // pin 期间同样冻结:固定的是图像像素,视图变换不动它。
 void ImageView::refreshMagnifierFocus() {
     if (m_magnifierEnabled && m_magnifier && !m_magnifier->isPinned()
-        && m_lastHoverViewportPos.x() >= 0)
+        && m_lastHoverViewportPos.x() >= 0) {
         m_magnifier->setFocusPoint(mapToScene(m_lastHoverViewportPos).toPoint());
+        refreshMagnifierReadout();
+    }
+}
+
+// F04 片2:按聚焦点(显示像素)重算源真值读数——悬停/视图变换/换帧共用;
+// pin 期间聚焦不动但换帧色变,亦经此刷新。无效(无图/越界/面板隐)清读数。
+void ImageView::refreshMagnifierReadout() {
+    if (!m_magnifier) return;
+    bool valid = false;
+    QColor c;
+    QPoint src;
+    if (m_magnifierEnabled && !m_magnifier->isHidden()
+        && m_magnifier->hasSource())
+        valid = sourceProbeAtDisplay(m_magnifier->focusPoint(), c, src);
+    if (valid)
+        m_magnifier->setReadout(src, c);
+    else
+        m_magnifier->clearReadout();
+    emit magnifierReadoutChanged(valid, m_magnifier->zoom(), src, c);
 }
 
 void ImageView::refreshMagnifierSource() {
@@ -374,6 +395,7 @@ void ImageView::setMagnifierEnabled(bool on) {
     } else if (m_magnifier) {
         m_magnifier->setPinned(false);   // F04 片1:关面板即解除固定,重开不带陈旧冻结
         m_magnifier->hide();
+        refreshMagnifierReadout();       // F04 片2:关面板清状态栏镜像
     }
     syncMouseTracking();
 }
@@ -402,18 +424,25 @@ static QPoint viewportToSource(int rotation, bool flipH, bool flipV,
     return {sx, sy};
 }
 
+bool ImageView::sourceProbeAtDisplay(const QPoint& disp, QColor& outColor,
+                                     QPoint& outSrc) const {
+    if (m_source.isNull()) return false;
+    const QSize dispSz = m_item ? m_item->pixmap().size() : QSize();
+    if (dispSz.isEmpty() || !QRect(QPoint(0, 0), dispSz).contains(disp))
+        return false;
+    const QPoint src = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz, disp);
+    if (!m_source.rect().contains(src)) return false;
+    outColor = m_source.pixelColor(src);
+    outSrc = src;
+    return true;
+}
+
 bool ImageView::pickHitTest(const QPointF& viewportPos,
                             QColor& outColor, QPoint& outImgPos) const {
     if (!m_pickerMode || m_source.isNull()) return false;
     const QPointF scene = mapToScene(viewportPos.toPoint());
     const QPoint  disp(qRound(scene.x()), qRound(scene.y()));
-    const QSize   dispSz = m_item ? m_item->pixmap().size() : QSize();
-    if (dispSz.isEmpty() || !QRect(QPoint(0,0), dispSz).contains(disp)) return false;
-    const QPoint src = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz, disp);
-    if (!m_source.rect().contains(src)) return false;
-    outColor  = m_source.pixelColor(src);
-    outImgPos = src;
-    return true;
+    return sourceProbeAtDisplay(disp, outColor, outImgPos);
 }
 
 // ---- P11 切片 3：交互式裁剪圈选 ----
@@ -927,6 +956,7 @@ void ImageView::clearImage() {
     if (m_magnifier) {   // 片G1:无图隐面板(仍保持启用态,开图即回);清源避免驻留旧帧(复核中 3)
         m_magnifier->setSource(QImage());
         m_magnifier->hide();
+        refreshMagnifierReadout();   // F04 片2:关文档清读数与状态栏镜像
     }
     updateOverlay();
     // 状态全清后再通知:宿主 refreshCompareBar 读到 compareActive()==false 收起控制条。

@@ -174,6 +174,9 @@ signals:
     void animationChanged();
     // F04 片1:画中画面板头部关闭钮(宿主据此取消勾选 actMagnifierPanel)。
     void magnifierCloseRequested();
+    // F04 片2:读数变化(宿主镜像到状态栏;valid=false 表示无读数须清段)。
+    void magnifierReadoutChanged(bool valid, int zoomFactor,
+                                 QPoint sourcePixel, QColor color);
     // 片F6b:对比态/参数变化（开关、拖动改 split、样式/方向/不透明度切换）→ 悬浮控制条同步。
     void compareChanged();
     // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）
@@ -228,6 +231,10 @@ private:
     void updateMagnifierAt(const QPoint& viewportPos);   // 片G1:喂光标下显示像素给面板
     void refreshMagnifierFocus();     // 片G1:按末次悬停重算聚焦点(缩放/换图/恢复视图后)
     void refreshMagnifierSource();    // 片G1:刷新面板采样源(显示帧,换帧/朝向时)
+    void refreshMagnifierReadout();   // F04 片2:按聚焦点重算源真值读数并发信号
+    // F04 片2:显示像素 → 源真值取样(与 pickHitTest 共口径,免取色模式门控)。
+    bool sourceProbeAtDisplay(const QPoint& disp, QColor& outColor,
+                              QPoint& outSrc) const;
     void syncMouseTracking();         // 片G1:取色或放大面板任一激活即开视口悬停追踪
     void stopMovie();                             // 停止并销毁 m_movie（idempotent）
     void stopFrameSequence();                     // 停止并销毁 m_player（idempotent）

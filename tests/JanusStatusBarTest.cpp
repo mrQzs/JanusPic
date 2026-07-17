@@ -18,6 +18,21 @@ private slots:
     void clearZoomBlanksLabel();
     void swatchSideAdaptsToFont();
 
+    // F04 片2:画中画镜像段——「画中画 4× · x,y · #HEX」,关面板即隐。
+    void magnifierSegmentFormatsAndClears() {
+        janus::ui::JanusStatusBar bar;
+        auto* seg = bar.findChild<QLabel*>(QStringLiteral("sbMagnifier"));
+        QVERIFY(seg);
+        QVERIFY(!seg->isVisibleTo(&bar));               // 初始隐藏
+        bar.setMagnifierInfo(4, QPoint(2184, 1130), QColor(74, 138, 162));
+        QVERIFY(seg->isVisibleTo(&bar));
+        QCOMPARE(bar.magnifierText(),
+                 QStringLiteral("画中画 4× · 2184,1130 · #4A8AA2"));
+        bar.clearMagnifier();
+        QVERIFY(!seg->isVisibleTo(&bar));
+        QVERIFY(bar.magnifierText().isEmpty());        // 隐藏时空串口径
+    }
+
     // 「相机 · 日期」常驻组:空隐藏,非空显示。
     void cameraInfoGroupVisibility() {
         janus::ui::JanusStatusBar bar;

@@ -160,6 +160,42 @@ private slots:
         QVERIFY(!panel->isPinned());
     }
 
+    void readoutTracksSourceTruthColor() {
+        // F04 片2:读数=聚焦像素的源真值色+源坐标(非降8显示帧)。
+        // 视口中心 1:1 居中 → 初始聚焦≈图中心;中心铺 20px 品红块吸收取整偏差。
+        ImageView view;
+        prepareView(view, 520, 420);
+        QImage img = solid(100, 80, Qt::blue);
+        for (int y = 30; y < 50; ++y)
+            for (int x = 40; x < 60; ++x)
+                img.setPixelColor(x, y, QColor(255, 0, 255));
+        QSignalSpy spy(&view, &ImageView::magnifierReadoutChanged);
+        QVERIFY(spy.isValid());
+        view.setImage(img);
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        QVERIFY(panel->hasReadoutForTest());
+        QCOMPARE(panel->readoutHexForTest(), QStringLiteral("#FF00FF"));
+        const QPoint sp = panel->readoutPointForTest();
+        QVERIFY2(sp.x() >= 40 && sp.x() < 60 && sp.y() >= 30 && sp.y() < 50,
+                 qPrintable(QStringLiteral("%1,%2").arg(sp.x()).arg(sp.y())));
+        // 状态栏镜像信号已发(valid=true)。
+        QVERIFY(!spy.isEmpty());
+        QVERIFY(spy.last().at(0).toBool());
+    }
+
+    void sameSizeImageSwitchRefreshesReadout() {
+        // 动画换帧走 setDisplayImage 同路径:同尺寸换图不动鼠标,读数须刷新色。
+        ImageView view;
+        prepareView(view, 520, 420);
+        view.setImage(solid(100, 80, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        QCOMPARE(panel->readoutHexForTest(), QStringLiteral("#0000FF"));
+        view.setImage(solid(100, 80, Qt::red));
+        QCOMPARE(panel->readoutHexForTest(), QStringLiteral("#FF0000"));
+    }
+
     void closeRequestForwarded() {
         // 面板关闭钮 → ImageView 转发信号(宿主用来取消勾选菜单动作)。
         ImageView view;
