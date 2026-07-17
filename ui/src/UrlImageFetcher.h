@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QUrl>
 
@@ -24,6 +25,10 @@ public:
     void fetch(const QUrl& url);
     bool isBusy() const { return m_inFlight; }
 
+    // F11 片2(additive):取消在飞抓取——中止后仍走 failed(归因「已取消」),
+    // 既有信号语义不变;空闲时调用为 no-op。
+    void cancel();
+
     // 产物大小上限(字节)。超限判 failed,防超大/无穷响应吃满内存。setter
     // 主要作测试缝(小上限触发超限分支);<=0 忽略。
     void setMaxBytes(qint64 maxBytes);
@@ -44,11 +49,14 @@ public:
 signals:
     void fetched(const QString& localPath);
     void failed(const QString& error);
+    // F11 片2(additive):下载进度转发(total<=0 表示长度未知)。
+    void progress(qint64 receivedBytes, qint64 totalBytes);
 
 private:
     void finish(QNetworkReply* reply);
 
     QNetworkAccessManager* m_nam = nullptr;
+    QPointer<QNetworkReply> m_reply;            // F11 片2:cancel 用(在飞句柄)
     bool m_inFlight = false;                    // 单请求守卫
     qint64 m_maxBytes = 64LL * 1024 * 1024;    // 64 MiB 默认上限
 };

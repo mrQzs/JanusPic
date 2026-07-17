@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QLabel>
 #include <QLineEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
@@ -80,20 +81,85 @@ private slots:
         QVERIFY(input->hasFocus());              // 设计:粘贴后聚焦输入框
     }
 
-    void primaryAcceptsCancelRejects() {
+    void primaryEmitsDownloadRequestedNotAccept() {
+        // 片2:主钮不再直接 accept——发 downloadRequested,对话框原地等
+        // 宿主受理进加载态;底部取消仍 reject。
         UrlOpenDialog dlg;
         dlg.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dlg));
         dlg.setUrl(QStringLiteral("https://a.example/x.jpg"));
         QSignalSpy acc(&dlg, &QDialog::accepted);
         QSignalSpy rej(&dlg, &QDialog::rejected);
+        QSignalSpy req(&dlg, &UrlOpenDialog::downloadRequested);
         auto* primary = dlg.findChild<QPushButton*>(QStringLiteral("urlOpenPrimary"));
         QTest::mouseClick(primary, Qt::LeftButton);
-        QCOMPARE(acc.count(), 1);
-        dlg.show();
+        QCOMPARE(req.count(), 1);
+        QCOMPARE(req.takeFirst().at(0).toString(),
+                 QStringLiteral("https://a.example/x.jpg"));
+        QCOMPARE(acc.count(), 0);
+        QVERIFY(dlg.isVisible());
         auto* cancel = dlg.findChild<QPushButton*>(QStringLiteral("urlOpenCancel"));
         QTest::mouseClick(cancel, Qt::LeftButton);
         QCOMPARE(rej.count(), 1);
+    }
+
+    void loadingStateContract() {
+        // 片2:加载卡显隐/主钮压暗/确定与不确定进度/字节读数/卡内取消回输入。
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.setUrl(QStringLiteral("https://a.example/x.jpg"));
+        auto* box = dlg.findChild<QWidget*>(QStringLiteral("urlOpenLoading"));
+        auto* bar = dlg.findChild<QProgressBar*>(QStringLiteral("urlOpenProgress"));
+        auto* bytes = dlg.findChild<QLabel*>(QStringLiteral("urlOpenBytes"));
+        auto* primary = dlg.findChild<QPushButton*>(QStringLiteral("urlOpenPrimary"));
+        QVERIFY(box && bar && bytes && primary);
+        QVERIFY(box->isHidden());                 // 输入态无加载卡
+        dlg.enterLoading();
+        QVERIFY(!box->isHidden());
+        QVERIFY(!primary->isEnabled());           // 加载中主钮压暗
+        const qint64 total = qint64(2.4 * 1024 * 1024);   // 2.4 MB
+        dlg.setProgress(total / 2, total);
+        QCOMPARE(bar->value(), 50);
+        QVERIFY(bytes->text().contains(QStringLiteral("1.2")));
+        QVERIFY(bytes->text().contains(QStringLiteral("2.4")));
+        dlg.setProgress(512, 0);                  // 长度未知 → 不确定型
+        QCOMPARE(bar->maximum(), 0);
+        // 卡内取消:发 cancelRequested + 回输入态(主钮随校验恢复)。
+        QSignalSpy cancelSpy(&dlg, &UrlOpenDialog::cancelRequested);
+        auto* cancelLoad =
+            dlg.findChild<QPushButton*>(QStringLiteral("urlOpenCancelLoad"));
+        QVERIFY(cancelLoad);
+        QTest::mouseClick(cancelLoad, Qt::LeftButton);
+        QCOMPARE(cancelSpy.count(), 1);
+        QVERIFY(box->isHidden());
+        QVERIFY(primary->isEnabled());
+        QVERIFY(dlg.isVisible());                 // 卡内取消不关框
+    }
+
+    void rejectDuringLoadingEmitsCancel() {
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.setUrl(QStringLiteral("https://a.example/x.jpg"));
+        dlg.enterLoading();
+        QSignalSpy cancelSpy(&dlg, &UrlOpenDialog::cancelRequested);
+        QSignalSpy rej(&dlg, &QDialog::rejected);
+        QTest::keyClick(&dlg, Qt::Key_Escape);    // 设计:关框同时取消下载
+        QCOMPARE(cancelSpy.count(), 1);
+        QCOMPARE(rej.count(), 1);
+    }
+
+    void finishSuccessAccepts() {
+        UrlOpenDialog dlg;
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.setUrl(QStringLiteral("https://a.example/x.jpg"));
+        dlg.enterLoading();
+        QSignalSpy acc(&dlg, &QDialog::accepted);
+        dlg.finishSuccess();
+        QCOMPARE(acc.count(), 1);
+        QVERIFY(!dlg.isLoading());
     }
 
     void escapeRejects() {

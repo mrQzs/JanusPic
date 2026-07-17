@@ -4727,12 +4727,32 @@ void MainWindow::onOpenFromUrl() {
     }
     if (!m_urlOpenDialog) {
         m_urlOpenDialog = new UrlOpenDialog(this);
-        connect(m_urlOpenDialog, &QDialog::accepted, this, [this]() {
-            const QString url = m_urlOpenDialog->url();
-            if (url.isEmpty()) return;
-            if (!openImageFromUrl(url))
+        // 片2:主钮发 downloadRequested → 缝 openImageFromUrl 受理后进
+        // 加载态;fetcher 惰性建成后把 progress/fetched/failed 回喂对话框
+        // (UniqueConnection,复用对话框不重复接线)。
+        connect(m_urlOpenDialog, &UrlOpenDialog::downloadRequested, this,
+                [this](const QString& url) {
+            if (!openImageFromUrl(url)) {
                 statusBar()->showMessage(
                     QStringLiteral("无效的图片网址：%1").arg(url), 4000);
+                return;   // 对话框留输入态改 URL
+            }
+            if (m_urlFetcher) {
+                connect(m_urlFetcher, &UrlImageFetcher::progress,
+                        m_urlOpenDialog, &UrlOpenDialog::setProgress,
+                        Qt::UniqueConnection);
+                connect(m_urlFetcher, &UrlImageFetcher::fetched,
+                        m_urlOpenDialog, &UrlOpenDialog::finishSuccess,
+                        Qt::UniqueConnection);
+                connect(m_urlFetcher, &UrlImageFetcher::failed,
+                        m_urlOpenDialog, &UrlOpenDialog::returnToInput,
+                        Qt::UniqueConnection);
+            }
+            m_urlOpenDialog->enterLoading();
+        });
+        connect(m_urlOpenDialog, &UrlOpenDialog::cancelRequested, this,
+                [this]() {
+            if (m_urlFetcher) m_urlFetcher->cancel();
         });
     }
     m_urlOpenDialog->setUrl(preset);

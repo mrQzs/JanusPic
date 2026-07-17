@@ -1,20 +1,23 @@
 #pragma once
 
 #include <QDialog>
+#include <QElapsedTimer>
 
 class QLabel;
 class QLineEdit;
+class QProgressBar;
 class QPushButton;
 
 namespace janus::ui {
 
 // F11(P42)打开网络图片对话框(设计 打开网络图片.dc:#dialog)。
 // 片1=输入态:URL 输入行(link 前缀/内建清空)+ 粘贴钮 + 即时校验驱动
-// 主钮 + 格式提示行。仓内对话框范式:系统标题栏(非自绘头/遮罩,记录
-// 在案偏差)、全局 QSS 属性段、fontMetrics 自适应、自身零副作用(下载
-// 由调用方在 accepted 后经 openImageFromUrl 发起;片2 起加载态迁入)。
-// 校验口径与 UrlImageFetcher::looksLikeSupportedUrl 一致(file:// 放行
-// =测试缝同径)。
+// 主钮 + 格式提示行。片2=加载态:确定/不确定进度条 + 百分比/字节/速度
+// 读数 + 「取消」回输入态;主钮改发 downloadRequested(对话框自身仍零
+// 下载副作用,fetcher 由宿主经 openImageFromUrl 驱动并把信号回喂)。
+// 仓内对话框范式:系统标题栏(非自绘头/遮罩,记录在案偏差)、全局 QSS
+// 属性段、fontMetrics 自适应。校验口径与 looksLikeSupportedUrl 一致
+// (file:// 放行=测试缝同径)。
 class UrlOpenDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -22,12 +25,35 @@ public:
 
     void setUrl(const QString& url);     // 预填(剪贴板/最近网址)并校验
     QString url() const;                 // trim 后的输入
+    bool isLoading() const noexcept { return m_loading; }
+    void enterLoading();                 // 宿主受理下载后进加载态
+
+public slots:
+    void setProgress(qint64 receivedBytes, qint64 totalBytes);
+    void finishSuccess();                // fetched → 关框(片3 改成功卡)
+    void returnToInput();                // failed/取消 → 回输入态
+
+signals:
+    // 主钮(输入态,URL 已过校验):宿主经 openImageFromUrl 发起下载。
+    void downloadRequested(const QString& url);
+    // 加载中取消(卡内「取消」回输入态;Esc/底部取消关框同时发出)。
+    void cancelRequested();
+
+protected:
+    void reject() override;              // 加载中关框=取消下载
 
 private:
     void revalidate();
 
-    QLineEdit*   m_input = nullptr;
-    QPushButton* m_primary = nullptr;
+    QLineEdit*    m_input = nullptr;
+    QPushButton*  m_primary = nullptr;
+    QWidget*      m_loadingBox = nullptr;
+    QProgressBar* m_bar = nullptr;
+    QLabel*       m_loadText = nullptr;
+    QLabel*       m_bytes = nullptr;
+    QLabel*       m_speed = nullptr;
+    QElapsedTimer m_startedAt;           // 速度读数
+    bool          m_loading = false;
 };
 
 }  // namespace janus::ui

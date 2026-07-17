@@ -51,6 +51,9 @@ private slots:
     void twiceYieldsDistinctFiles();
     void looksLikeSupportedUrlClassifies();
     void redirectHostClassifierBlocksInternal();
+    // F11 片2(additive):进度转发与取消——既有 fetched/failed 契约不动。
+    void progressForwardedOnSuccess();
+    void cancelIdleIsNoopAndInFlightAborts();
 };
 
 // 核心承诺:file:// 图片被下载落临时区,产物可解码且像素与源一致,
@@ -245,6 +248,45 @@ void UrlImageFetcherTest::redirectHostClassifierBlocksInternal() {
         QUrl(QStringLiteral("http://93.184.216.34/a.png"))));
     QVERIFY(!UrlImageFetcher::isBlockedRedirect(
         QUrl(QStringLiteral("https://cdn.example.com/a.png"))));
+}
+
+// F11 片2:成功路 progress 至少一发,末次 received==total==文件大小
+// (file:// 通道 total 已知)。
+void UrlImageFetcherTest::progressForwardedOnSuccess() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QImage img(24, 16, QImage::Format_RGB32);
+    img.fill(QColor(10, 200, 90));
+    const QString src = QDir(tmp.path()).absoluteFilePath(
+        QStringLiteral("prog.png"));
+    QVERIFY(img.save(src, "PNG"));
+    const qint64 size = QFileInfo(src).size();
+
+    UrlImageFetcher f;
+    QSignalSpy okSpy(&f, &UrlImageFetcher::fetched);
+    QSignalSpy progSpy(&f, &UrlImageFetcher::progress);
+    QVERIFY(progSpy.isValid());
+    f.fetch(QUrl::fromLocalFile(src));
+    QTRY_COMPARE(okSpy.count(), 1);
+    QVERIFY(progSpy.count() >= 1);
+    const QList<QVariant> last = progSpy.last();
+    QCOMPARE(last.at(0).toLongLong(), size);
+    QCOMPARE(last.at(1).toLongLong(), size);
+    QFile::remove(okSpy.at(0).at(0).toString());
+}
+
+// F11 片2:空闲 cancel 无副作用;在飞 cancel 中止(经 failed 归因路径,
+// 与 DNS 失败竞速故不断言文案,只断收敛:failed 到达且守卫复位)。
+void UrlImageFetcherTest::cancelIdleIsNoopAndInFlightAborts() {
+    UrlImageFetcher f;
+    QSignalSpy failSpy(&f, &UrlImageFetcher::failed);
+    f.cancel();                             // 空闲:no-op 不崩不发信号
+    QCOMPARE(failSpy.count(), 0);
+
+    f.fetch(QUrl(QStringLiteral("https://janus-cancel.invalid/x.png")));
+    if (f.isBusy()) f.cancel();             // .invalid 可能已同步失败
+    QTRY_VERIFY(failSpy.count() >= 1);
+    QVERIFY(!f.isBusy());                   // 守卫复位,可再抓
 }
 
 QTEST_MAIN(UrlImageFetcherTest)

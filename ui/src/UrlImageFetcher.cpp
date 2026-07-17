@@ -85,6 +85,7 @@ void UrlImageFetcher::fetch(const QUrl& url) {
 
     m_inFlight = true;
     QNetworkReply* reply = m_nam->get(req);
+    m_reply = reply;   // F11 片2:cancel 句柄(QPointer,销毁自空)
     // 逐跳校验:安全目标放行(redirectAllowed),否则中止并记因(finish 取用)。
     connect(reply, &QNetworkReply::redirected, this,
             [reply](const QUrl& target) {
@@ -100,6 +101,7 @@ void UrlImageFetcher::fetch(const QUrl& url) {
     // 边下边卡上限:超过 maxBytes 立即中止,不把超大响应全读进内存。
     connect(reply, &QNetworkReply::downloadProgress, this,
             [this, reply](qint64 received, qint64 total) {
+        emit progress(received, total);   // F11 片2(additive):UI 进度转发
         if ((total > 0 && total > m_maxBytes) || received > m_maxBytes) {
             reply->setProperty("janusAbortReason",
                                QStringLiteral("图片过大或下载被中止"));
@@ -110,8 +112,17 @@ void UrlImageFetcher::fetch(const QUrl& url) {
             [this, reply] { finish(reply); });
 }
 
+// F11 片2:取消在飞抓取。中止经 finished→OperationCanceledError 归因路径,
+// failed 照发(信号语义不变),调用方按「已取消」文案自行降噪。
+void UrlImageFetcher::cancel() {
+    if (!m_inFlight || !m_reply) return;
+    m_reply->setProperty("janusAbortReason", QStringLiteral("已取消"));
+    m_reply->abort();
+}
+
 void UrlImageFetcher::finish(QNetworkReply* reply) {
     m_inFlight = false;
+    m_reply.clear();
     reply->deleteLater();
 
     if (reply->error() != QNetworkReply::NoError) {

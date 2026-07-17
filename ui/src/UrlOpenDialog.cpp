@@ -9,11 +9,26 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace janus::ui {
+
+namespace {
+
+// 字节读数:MB 一位小数,<1MB 退 KB(设计 §5「0.0 / 2.4 MB」口径)。
+QString fmtBytes(qint64 bytes) {
+    if (bytes < 0) return QStringLiteral("—");
+    if (bytes >= 1024 * 1024)
+        return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+    return QStringLiteral("%1 KB").arg(bytes / 1024.0, 0, 'f', 0);
+}
+
+}  // namespace
 
 UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
     setObjectName(QStringLiteral("urlOpenDialog"));
@@ -94,6 +109,52 @@ UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
     hint->setWordWrap(true);
     root->addWidget(hint);
 
+    // ---- 加载态卡(设计 §5:进度条+百分比/字节/速度读数+取消)----
+    m_loadingBox = new QWidget(this);
+    m_loadingBox->setObjectName(QStringLiteral("urlOpenLoading"));
+    auto* lv = new QVBoxLayout(m_loadingBox);
+    lv->setContentsMargins(qRound(fh * 0.8), qRound(fh * 0.7),
+                           qRound(fh * 0.8), qRound(fh * 0.7));
+    lv->setSpacing(qRound(fh * 0.5));
+    auto* lrow = new QHBoxLayout();
+    lrow->setSpacing(qRound(fh * 0.55));
+    m_loadText = new QLabel(QStringLiteral("正在下载… 0%"), m_loadingBox);
+    m_loadText->setObjectName(QStringLiteral("urlOpenLoadText"));
+    m_loadText->setProperty("janusRole", QStringLiteral("rowTitle"));
+    lrow->addWidget(m_loadText, 1);
+    auto* cancelLoad = new QPushButton(QStringLiteral("取消"), m_loadingBox);
+    cancelLoad->setObjectName(QStringLiteral("urlOpenCancelLoad"));
+    cancelLoad->setFlat(true);
+    connect(cancelLoad, &QPushButton::clicked, this, [this]() {
+        emit cancelRequested();   // 宿主 abort 在飞下载
+        returnToInput();
+    });
+    lrow->addWidget(cancelLoad);
+    lv->addLayout(lrow);
+    m_bar = new QProgressBar(m_loadingBox);
+    m_bar->setObjectName(QStringLiteral("urlOpenProgress"));
+    m_bar->setTextVisible(false);
+    m_bar->setFixedHeight(std::max(5, qRound(fh * 0.4)));   // 设计 6px 档
+    lv->addWidget(m_bar);
+    auto* brow = new QHBoxLayout();
+    m_bytes = new QLabel(m_loadingBox);
+    m_bytes->setObjectName(QStringLiteral("urlOpenBytes"));
+    m_bytes->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_speed = new QLabel(m_loadingBox);
+    m_speed->setObjectName(QStringLiteral("urlOpenSpeed"));
+    m_speed->setProperty("janusRole", QStringLiteral("rowDesc"));
+    QFont bmono = m_bytes->font();
+    bmono.setFamilies({QStringLiteral("JetBrains Mono"),
+                       QStringLiteral("Consolas")});
+    m_bytes->setFont(bmono);
+    m_speed->setFont(bmono);
+    brow->addWidget(m_bytes);
+    brow->addStretch(1);
+    brow->addWidget(m_speed);
+    lv->addLayout(brow);
+    m_loadingBox->hide();
+    root->addWidget(m_loadingBox);
+
     root->addStretch(1);
 
     // ---- 底部按钮行(设计 §10;「保留副本」片4 落位)----
@@ -110,7 +171,12 @@ UrlOpenDialog::UrlOpenDialog(QWidget* parent) : QDialog(parent) {
     m_primary->setIcon(IconRepository::icon(
         QStringLiteral("download"), palette().color(QPalette::BrightText),
         qRound(fh * 0.95)));
-    connect(m_primary, &QPushButton::clicked, this, &QDialog::accept);
+    // 片2:主钮改发 downloadRequested(对话框留在原地进加载态,由宿主
+    // 受理后调 enterLoading;下载完成 finishSuccess 才关框)。
+    connect(m_primary, &QPushButton::clicked, this, [this]() {
+        if (m_loading) return;
+        emit downloadRequested(url());
+    });
     foot->addWidget(m_primary);
     root->addLayout(foot);
 
@@ -128,11 +194,71 @@ void UrlOpenDialog::setUrl(const QString& url) {
 
 QString UrlOpenDialog::url() const { return m_input->text().trimmed(); }
 
+void UrlOpenDialog::enterLoading() {
+    m_loading = true;
+    m_startedAt.start();
+    m_bar->setRange(0, 100);
+    m_bar->setValue(0);
+    m_loadText->setText(QStringLiteral("正在下载… 0%"));
+    m_bytes->setText(QStringLiteral("0 KB / —"));
+    m_speed->setText(QStringLiteral("—"));
+    m_loadingBox->show();
+    revalidate();   // 主钮压暗禁用
+}
+
+void UrlOpenDialog::setProgress(qint64 receivedBytes, qint64 totalBytes) {
+    if (!m_loading) return;
+    if (totalBytes > 0) {
+        if (m_bar->maximum() == 0) m_bar->setRange(0, 100);
+        const int pct = int(std::clamp<qint64>(
+            receivedBytes * 100 / totalBytes, 0, 100));
+        m_bar->setValue(pct);
+        m_loadText->setText(QStringLiteral("正在下载… %1%").arg(pct));
+        m_bytes->setText(QStringLiteral("%1 / %2")
+                             .arg(fmtBytes(receivedBytes),
+                                  fmtBytes(totalBytes)));
+    } else {
+        m_bar->setRange(0, 0);   // 长度未知:不确定型(设计 §13 退化口径)
+        m_loadText->setText(QStringLiteral("正在下载…"));
+        m_bytes->setText(QStringLiteral("%1 / —").arg(fmtBytes(receivedBytes)));
+    }
+    const qint64 ms = m_startedAt.isValid() ? m_startedAt.elapsed() : 0;
+    m_speed->setText(ms >= 200
+        ? QStringLiteral("%1/s").arg(fmtBytes(receivedBytes * 1000 / ms))
+        : QStringLiteral("—"));
+}
+
+void UrlOpenDialog::finishSuccess() {
+    if (!m_loading && !isVisible()) return;   // 非本框发起的下载不惊动
+    m_loading = false;
+    m_loadingBox->hide();
+    accept();
+}
+
+void UrlOpenDialog::returnToInput() {
+    if (!m_loading) return;
+    m_loading = false;
+    m_loadingBox->hide();
+    revalidate();
+    m_input->setFocus();
+}
+
+void UrlOpenDialog::reject() {
+    // 设计 §12:关框(Esc/底部取消)同时取消进行中的下载。
+    if (m_loading) {
+        emit cancelRequested();
+        m_loading = false;
+        m_loadingBox->hide();
+    }
+    QDialog::reject();
+}
+
 void UrlOpenDialog::revalidate() {
-    // 与产品准入同径:looksLikeSupportedUrl(http/https/file;StrictMode)。
+    // 与产品准入同径:looksLikeSupportedUrl(http/https/file;StrictMode);
+    // 加载中主钮压暗禁用(设计 §5)。
     const bool ok = UrlImageFetcher::looksLikeSupportedUrl(
         QUrl(url(), QUrl::StrictMode));
-    m_primary->setEnabled(ok);
+    m_primary->setEnabled(ok && !m_loading);
 }
 
 }  // namespace janus::ui
