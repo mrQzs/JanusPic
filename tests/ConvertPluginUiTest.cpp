@@ -26,7 +26,9 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSlider>
+#include <QElapsedTimer>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using namespace janus;
 
@@ -51,7 +53,123 @@ private slots:
     // H5b:批量冲洗线程化——异步完成/进度信号/失败计数/按钮态复原,
     // 以及在飞 worker 随对话框关闭 join 不崩(DLL 卸载安全前置)。
     void batchExportRunsAsyncAndJoinsOnClose();
+    // H5b 真机验证(环境变量门控):真实多秒级 RAW 批量冲洗期间 GUI 心跳
+    // 定时器持续跳动——量化证明 UI 不冻结(线程化前该测试必挂:同步循环
+    // 会饿死定时器)。设 JANUS_REAL_RAW_DIR 指向含 RAW 的目录才跑。
+    void batchRealRawKeepsGuiResponsive();
 };
+
+void ConvertPluginUiTest::batchRealRawKeepsGuiResponsive() {
+    const QByteArray rawDir = qgetenv("JANUS_REAL_RAW_DIR");
+    if (rawDir.isEmpty())
+        QSKIP("设 JANUS_REAL_RAW_DIR=<真RAW目录> 后运行(样张见 raw.pixls.us CC0)");
+    QDir dir(QString::fromLocal8Bit(rawDir));
+    const QStringList raws = dir.entryList(
+        {QStringLiteral("*.arw"), QStringLiteral("*.cr2"),
+         QStringLiteral("*.nef"), QStringLiteral("*.dng")},
+        QDir::Files, QDir::Name);
+    QVERIFY2(!raws.isEmpty(), "目录内无 RAW 样张");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("ConvertRealRaw"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    // 开框用第一张**能打开**的样张(个别 RAW 的内嵌预览走不通看图通道,
+    // 如 5DS CR2 旧式 JPEG 预览 libtiff 未配;批量冲洗走 LibRaw 不受影响)。
+    bool opened = false;
+    for (const QString& name : raws) {
+        const QString p = dir.absoluteFilePath(name);
+        if (!ctx.navigator()->setCurrent(p) || !ctx.document()->open(p))
+            continue;
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 30000 && edit->currentImage().isNull())
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        if (!edit->currentImage().isNull()) { opened = true; break; }
+    }
+    QVERIFY2(opened, "没有任何样张能在看图通道打开");
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (act = findPluginActionByText(&window, QStringLiteral("格式转换")))
+            != nullptr, 5000);
+    act->trigger();
+    QDialog* dlg = nullptr;
+    // 开框含全尺寸 RAW 解码(已线程化,忙碌光标不挡事件循环)。
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("convertDialog")))
+                != nullptr && dlg->isVisible(), 120000);
+
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    QSignalSpy progress(dlg, SIGNAL(batchProgress(int,int,QString)));
+    QSignalSpy finished(dlg, SIGNAL(batchFinished(int,int,bool)));
+    // GUI 心跳:50ms 计数器——批量若占 GUI 线程,心跳即饿死。
+    int ticks = 0;
+    QTimer heartbeat;
+    heartbeat.setInterval(50);
+    QObject::connect(&heartbeat, &QTimer::timeout, [&ticks]() { ++ticks; });
+    QElapsedTimer wall;
+    heartbeat.start();
+    wall.start();
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startBatchExport",
+                                      Q_ARG(QString, out.path())));
+    // 运行中快照(可选人工目检):首个进度信号后抓运行态。
+    if (const QByteArray snap = qgetenv("JANUS_SNAP_DIR"); !snap.isEmpty()) {
+        QTRY_VERIFY_WITH_TIMEOUT(progress.count() >= 1, 120000);
+        dlg->grab().save(QString::fromLocal8Bit(snap)
+                         + QStringLiteral("/convert_batch_running.png"));
+    }
+    QVERIFY(finished.wait(600000));   // 6 张 ×(解码+冲洗+编码),放宽 10 分钟
+    heartbeat.stop();
+    const qint64 elapsedMs = wall.elapsed();
+    const QList<QVariant> fin = finished.takeFirst();
+    const int ok = fin.at(0).toInt();
+    const int fail = fin.at(1).toInt();
+    // 全部成功(LibRaw 在位且样张有效);进度每张一发。
+    QCOMPARE(ok, raws.size());
+    QCOMPARE(fail, 0);
+    QCOMPARE(progress.count(), raws.size());
+    // 响应性硬指标:心跳达成率 ≥60%(线程化前同步循环会把它打到近 0;
+    // 60% 阈值给事件循环高负载留裕量)。
+    const int expected = int(elapsedMs / 50);
+    qInfo("真RAW批量:%d 张 %.1fs,心跳 %d/%d(%.0f%%)",
+          int(raws.size()), elapsedMs / 1000.0, ticks, expected,
+          expected > 0 ? 100.0 * ticks / expected : 0.0);
+    QVERIFY2(expected > 0 && ticks * 100 >= expected * 60,
+             qPrintable(QStringLiteral("心跳 %1/%2").arg(ticks).arg(expected)));
+    // 产物落盘。
+    QCOMPARE(int(QDir(out.path())
+                     .entryList({QStringLiteral("*.jpg")}, QDir::Files)
+                     .size()),
+             raws.size());
+
+    // 取消语义:再跑一轮,首个进度后立即取消 → cancelled=true 且不满额。
+    QSignalSpy progress2(dlg, SIGNAL(batchProgress(int,int,QString)));
+    QSignalSpy finished2(dlg, SIGNAL(batchFinished(int,int,bool)));
+    QTemporaryDir out2;
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startBatchExport",
+                                      Q_ARG(QString, out2.path())));
+    QTRY_VERIFY_WITH_TIMEOUT(progress2.count() >= 1, 120000);
+    auto* batchBtn = dlg->findChild<QPushButton*>(QStringLiteral("convertBatch"));
+    QVERIFY(batchBtn);
+    batchBtn->click();   // 运行期语义=取消
+    QVERIFY(finished2.wait(300000));
+    const QList<QVariant> fin2 = finished2.takeFirst();
+    QVERIFY(fin2.at(2).toBool());                    // cancelled
+    QVERIFY(fin2.at(0).toInt() < int(raws.size())); // 未满额
+    dlg->close();
+    plugins.unloadAll();
+}
 
 void ConvertPluginUiTest::batchExportRunsAsyncAndJoinsOnClose() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
