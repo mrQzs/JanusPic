@@ -36,6 +36,7 @@
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
 #include "FileAssociation.h"   // F34 片4:首运行默认查看器引导(探测+判定)
+#include "AnimPlaybackController.h"   // F18 HUD 片2:HUD 动画字段行数据源
 #include "janus/ui/GpuProbe.h"   // 片8:GPU 能力探测门禁
 #include <QOpenGLWidget>         // 片8:GPU 画布视口
 #include "CommandPalette.h"
@@ -399,6 +400,17 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     setupFramelessWindow();     // 无边框 + DWM 阴影(标题栏由 nativeEvent 抹除,自绘窗口控制接管)
     buildFindBar();             // P04 文件名搜索栏：顶部可隐藏工具条，默认隐藏
     connect(m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
+    // F18 HUD 片2:播放体装/卸 → HUD 动画行重算;并重挂 playStateChanged
+    // (live 点随播放/暂停)。适配器随播放体销毁,连接经收敛点重建,
+    // 不缓存跨换图。
+    connect(m_view, &ImageView::animationChanged, this, [this]() {
+        disconnect(m_animHudConn);
+        if (auto* ctrl = m_view->animPlayback())
+            m_animHudConn = connect(
+                ctrl, &AnimPlaybackController::playStateChanged, this,
+                [this]() { updateHud(); });
+        updateHud();
+    });
 
     // P05 取色画布浮层(.pick-readout):色板 + X,Y/RGB/HEX/HSL 四行,
     // 跟随光标(右下偏移,越界翻转),仅取色悬停时可见。
@@ -2428,6 +2440,38 @@ void MainWindow::updateHud() {
     };
     addRow(QStringLiteral("尺寸"),
            QStringLiteral("%1 × %2").arg(img.width()).arg(img.height()));
+    // F18 HUD 片2(设计 动图播放.dc #hud):动画态追加 格式/帧率/帧数/
+    // 时长/循环 字段行;数据全取统一控制器,静态图零开销。
+    AnimPlaybackController* anim = m_view ? m_view->animPlayback() : nullptr;
+    if (anim) {
+        const QString ext =
+            QFileInfo(doc->currentPath()).suffix().toLower();
+        const QString fmt = ext == QLatin1String("gif") ? QStringLiteral("GIF")
+                          : ext == QLatin1String("webp") ? QStringLiteral("WebP")
+                                                         : QStringLiteral("APNG");
+        addRow(QStringLiteral("格式"), fmt + QStringLiteral(" · 动图"));
+        const int delay = anim->currentDelayMs();
+        if (delay > 0)
+            addRow(QStringLiteral("帧率"),
+                   QStringLiteral("%1 fps")
+                       .arg(qBound(1, qRound(1000.0 / delay), 999)));
+        const int frames = anim->frameCount();
+        addRow(QStringLiteral("帧数"),
+               frames > 0 ? QStringLiteral("%1 帧").arg(frames)
+                          : QStringLiteral("未知"));
+        const int dur = anim->totalDurationMs();
+        if (dur > 0)
+            addRow(QStringLiteral("时长"),
+                   QStringLiteral("%1 s").arg(dur / 1000.0, 0, 'f', 1));
+        // 循环:开=无限(青),关=单次(弱色)——值带色,绕过 addRow 的转义。
+        rows += QStringLiteral(
+            "<tr><td style='color:#9aa3b2;padding-right:10px'>循环</td>"
+            "<td style='color:%1'>%2</td></tr>")
+            .arg(anim->loopEnabled() ? QStringLiteral("#19b3c4")
+                                     : QStringLiteral("#9aa3b2"),
+                 anim->loopEnabled() ? QStringLiteral("无限")
+                                     : QStringLiteral("单次"));
+    }
     if (!m_currentMeta.cameraModel.isEmpty())
         addRow(QStringLiteral("相机"), m_currentMeta.cameraModel);
     else if (!m_currentMeta.cameraMake.isEmpty())
@@ -2439,10 +2483,18 @@ void MainWindow::updateHud() {
     if (!m_currentMeta.dateTimeOriginal.isEmpty())
         addRow(QStringLiteral("拍摄"), m_currentMeta.dateTimeOriginal);
     addRow(QStringLiteral("缩放"), QStringLiteral("%1%").arg(qRound(m_zoom * 100)));
+    // F18 HUD 片2:播放中标题行加 live 绿点(设计 #liveDot;QLabel 不做
+    // 脉冲动画,静态点随 playStateChanged 刷新)。
+    const bool live = anim
+        && anim->state() == AnimPlaybackController::State::Playing;
     const QString newText = QStringLiteral(
-        "<div><span style='color:#19b3c4'>&#9679;</span> <b>%1</b></div>"
-        "<table cellspacing='0' cellpadding='1'>%2</table>")
-        .arg(QFileInfo(doc->currentPath()).fileName().toHtmlEscaped(), rows);
+        "<div><span style='color:#19b3c4'>&#9679;</span> <b>%1</b>%2</div>"
+        "<table cellspacing='0' cellpadding='1'>%3</table>")
+        .arg(QFileInfo(doc->currentPath()).fileName().toHtmlEscaped(),
+             live ? QStringLiteral(
+                        " <span style='color:#35c26a'>&#9679;</span>")
+                  : QString(),
+             rows);
     if (m_hudLabel->text() == newText && m_hudLabel->isVisible()) return;   // 避免重复刷新
     m_hudLabel->setText(newText);
     m_hudLabel->adjustSize();

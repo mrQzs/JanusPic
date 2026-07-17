@@ -364,6 +364,9 @@ private:
     // F34 片4(复核修正 M1):首运行引导本窗调度防重位;一次性持久标记
     // firstRunProbeDone 改在探测实际执行且提示渠道可见后才消耗。
     bool                                      m_assocHintScheduled = false;
+    // F18 HUD 片2:动画控制器 playStateChanged→HUD 的可重挂连接
+    //(适配器随播放体销毁,经 animationChanged 收敛点重建)。
+    QMetaObject::Connection                   m_animHudConn;
 
     // T9.2:扫描窗口排队的多图动作(完成事件循环执行后清空)。
     QList<std::function<void()>>              m_pendingScanActions;

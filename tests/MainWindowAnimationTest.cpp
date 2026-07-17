@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QImage>
+#include <QLabel>
 #include <QMovie>
 #include <QTemporaryDir>
 
@@ -149,6 +150,41 @@ private slots:
         // 夹具第 2 帧为黑,当前帧真值必在某时刻翻黑。
         QTRY_VERIFY_WITH_TIMEOUT(
             e.edit->currentImage().pixelColor(0, 0) == QColor(Qt::black), 5000);
+    }
+
+    // F18 HUD 片2:动画态 HUD 追加 格式/帧率/帧数/时长/循环 行 + 播放中
+    // live 绿点;暂停点灭;切静态图动画行消失(回常规字段)。
+    void hudShowsAnimationRowsAndLiveDot() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        Env e;
+        e.cfg.set(QStringLiteral("ui/hudEnabled"), true);   // 建窗前置 HUD 开
+        QVERIFY(makeEnv(e, animfx::writeAnimGif(QDir(tmp.path()))));
+        QVERIFY(waitMovieRunning(e));
+        auto* hud = e.window->findChild<QLabel*>(QStringLiteral("hudLabel"));
+        QVERIFY(hud);
+        QTRY_VERIFY_WITH_TIMEOUT(hud->text().contains(QStringLiteral("动图")),
+                                 5000);
+        QVERIFY(hud->text().contains(QStringLiteral("GIF")));
+        QVERIFY(hud->text().contains(QStringLiteral("2 帧")));
+        QVERIFY(hud->text().contains(QStringLiteral("帧率")));
+        QVERIFY(hud->text().contains(QStringLiteral("循环")));
+        QVERIFY(!hud->isHidden());
+        // 播放中 live 绿点在;暂停(经 QMovie 原生 API,适配器转发状态)后灭。
+        QVERIFY(hud->text().contains(QStringLiteral("#35c26a")));
+        QMovie* m = movieOf(e);
+        QVERIFY(m);
+        m->setPaused(true);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !hud->text().contains(QStringLiteral("#35c26a")), 5000);
+        // 切静态图 → 动画行消失,HUD 回常规字段。
+        const QString png =
+            QDir(tmp.path()).absoluteFilePath(QStringLiteral("still.png"));
+        QVERIFY(tile(Qt::green).save(png, "PNG"));
+        e.window->openImage(png);
+        QVERIFY(waitPixel(e, Qt::green));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !hud->text().contains(QStringLiteral("动图")), 5000);
+        QVERIFY(!hud->text().contains(QStringLiteral("帧率")));
     }
 
     void openAnimatedWebpPlays() {
