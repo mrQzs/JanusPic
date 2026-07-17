@@ -1,10 +1,12 @@
 #include "BrowseDetailsView.h"
 
 #include "BrowseModel.h"
+#include "ThumbnailLoader.h"
 #include "janus/ui/IconRepository.h"
 
 #include <QAbstractItemView>
 #include <QIcon>
+#include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QLocale>
 #include <QStandardItem>
@@ -16,7 +18,8 @@ namespace janus::ui {
 
 namespace {
 // 列索引：保证表头顺序与每条目 cells 构建顺序不会悄悄错位。
-enum Col { Name = 0, Type, Mtime, Size, Dim, ColCount };
+// 片4:新增缩略列(设计 .det-th 44×32),名称列右移。
+enum Col { Thumb = 0, Name, Type, Mtime, Size, Dim, ColCount };
 
 // 名称列上携带条目路径的角色：分组标题行不设置，故据此区分分组/条目。
 QString pathFromIndex(const QModelIndex& index) {
@@ -31,6 +34,7 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
     if (!sm) return;
     sm->clear();
     QStringList headers(Col::ColCount);
+    headers[Col::Thumb] = QString();   // 缩略列无表头文案(设计)
     headers[Col::Name]  = QStringLiteral("名称");
     headers[Col::Type]  = QStringLiteral("类型");
     headers[Col::Mtime] = QStringLiteral("修改日期");
@@ -68,17 +72,38 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
                                           .arg(e.pixelSize.height())
                                     : QStringLiteral("—");
 
+            // 片4 缩略列:文件夹立即给青色 folder 图(palette Highlight
+    // =主题强调,与网格剪影同径);图片行留空由 loader ready 异步填。
+            auto* thumbItem = new QStandardItem();
+            if (e.isFolder) {
+                const int fpx = tree->fontMetrics().height() + 4;
+                thumbItem->setIcon(QIcon(IconRepository::pixmap(
+                    QStringLiteral("folder"),
+                    tree->palette().color(QPalette::Highlight), fpx)));
+            }
+
             QList<QStandardItem*> cells(Col::ColCount);
+            cells[Col::Thumb] = thumbItem;
             cells[Col::Name]  = nameItem;
             cells[Col::Type]  = new QStandardItem(type);
             cells[Col::Mtime] = new QStandardItem(mtime);
             cells[Col::Size]  = new QStandardItem(size);
             cells[Col::Dim]   = new QStandardItem(dim);
+            // 片4:数值列右对齐 + 尺寸列 mono(设计 .col-size/.col-dim)。
+            cells[Col::Size]->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            cells[Col::Dim]->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            QFont mono = tree->font();
+            mono.setFamilies({QStringLiteral("JetBrains Mono"),
+                              QStringLiteral("Consolas")});
+            cells[Col::Dim]->setFont(mono);
             for (auto* cell : cells) cell->setEditable(false);
             groupItem->appendRow(cells);
         }
     }
     tree->expandAll();
+    // 片4:分组标题行跨全列(否则被窄缩略列截断)。
+    for (int g = 0; g < sm->rowCount(); ++g)
+        tree->setFirstColumnSpanned(g, QModelIndex(), true);
 }
 }  // namespace
 
@@ -93,6 +118,9 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
     m_tree->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tree->setModel(new QStandardItemModel(m_tree));
+    // 片4:缩略列 44×32 档(字高派生);表头随 QSS 段(rebuildStyleSheet)。
+    const int fh = fontMetrics().height();
+    m_tree->setIconSize(QSize(qRound(fh * 2.75), fh * 2));
     layout->addWidget(m_tree);
 
     // 由当前行变化驱动焦点:同时覆盖鼠标选择与键盘方向键(clicked 仅覆盖鼠标)。
@@ -107,6 +135,35 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
         const QString path = pathFromIndex(index);
         if (!path.isEmpty()) emit activated(path);
     });
+}
+
+// 片4:独立缩略 loader 注入(ThumbnailLoader 需 registry,视图拿不到,
+// 由宿主/测试供给);ready 广播按路径回填缩略列。
+void BrowseDetailsView::setThumbnailLoader(ThumbnailLoader* loader) {
+    if (m_loader == loader) return;
+    if (m_loader) m_loader->disconnect(this);
+    m_loader = loader;
+    if (!m_loader) return;
+    m_loader->setParent(this);
+    connect(m_loader, &ThumbnailLoader::ready, this,
+            [this](const QString& path, const QImage& img) {
+                auto* sm = qobject_cast<QStandardItemModel*>(m_tree->model());
+                if (!sm || img.isNull()) return;
+                for (int g = 0; g < sm->rowCount(); ++g) {
+                    QStandardItem* group = sm->item(g, 0);
+                    if (!group) continue;
+                    for (int r = 0; r < group->rowCount(); ++r) {
+                        QStandardItem* nameItem = group->child(r, Col::Name);
+                        if (!nameItem
+                            || nameItem->data(Qt::UserRole).toString() != path)
+                            continue;
+                        if (QStandardItem* th = group->child(r, Col::Thumb))
+                            th->setIcon(QIcon(QPixmap::fromImage(img)));
+                        return;
+                    }
+                }
+            });
+    if (m_model) rebuild();   // 注入晚于建模:补发既有行的缩略请求
 }
 
 void BrowseDetailsView::setModel(BrowseModel* model) {
@@ -136,7 +193,7 @@ void BrowseDetailsView::setStarredPaths(const QSet<QString>& paths) {
         QStandardItem* group = sm->item(g, 0);
         if (!group) continue;
         for (int r = 0; r < group->rowCount(); ++r) {
-            QStandardItem* nameItem = group->child(r, 0);
+            QStandardItem* nameItem = group->child(r, Col::Name);
             if (!nameItem) continue;
             const QString path = nameItem->data(Qt::UserRole).toString();
             if (path.isEmpty()) continue;
@@ -151,6 +208,26 @@ void BrowseDetailsView::setStarredPaths(const QSet<QString>& paths) {
     }
 }
 
-void BrowseDetailsView::rebuild() { rebuildInto(m_tree, m_model, m_starred); }
+void BrowseDetailsView::rebuild() {
+    if (m_loader) m_loader->clearPending();   // 换目录:旧请求代际作废
+    rebuildInto(m_tree, m_model, m_starred);
+    // 片4:图片行发缩略请求(160px 档,解码级降采样;loader 在飞去重)。
+    if (m_loader && m_model) {
+        for (int g = 0; g < m_model->groupCount(); ++g)
+            for (int r = 0; r < m_model->itemCount(g); ++r) {
+                const BrowseModel::Entry& e = m_model->entryAt(g, r);
+                if (!e.isFolder) m_loader->request(e.path, 160);
+            }
+    }
+    // 列宽策略:名称拉伸,缩略窄固定,其余按内容。
+    if (auto* hdr = m_tree->header()) {
+        hdr->setSectionResizeMode(Col::Name, QHeaderView::Stretch);
+        hdr->setSectionResizeMode(Col::Type, QHeaderView::ResizeToContents);
+        hdr->setSectionResizeMode(Col::Mtime, QHeaderView::ResizeToContents);
+        hdr->setSectionResizeMode(Col::Size, QHeaderView::ResizeToContents);
+        hdr->setSectionResizeMode(Col::Dim, QHeaderView::ResizeToContents);
+        m_tree->setColumnWidth(Col::Thumb, qRound(fontMetrics().height() * 3.2));
+    }
+}
 
 }  // namespace janus::ui

@@ -71,6 +71,11 @@ private slots:
         QVERIFY2(m.hasMatch(), qPrintable(qss.right(400)));
         QCOMPARE(m.captured(1).size(), 9);            // HexArgb
         QVERIFY(m.captured(1).mid(3) != m.captured(2).mid(1));   // 底≠字
+        // 片4:详情视图行/表头段在位。
+        QVERIFY(qss.contains(
+            QStringLiteral("BrowseDetailsView QTreeView::item:selected")));
+        QVERIFY(qss.contains(
+            QStringLiteral("BrowseDetailsView QHeaderView::section")));
     }
 
     void activatingGridEmitsOpenImageRequested() {

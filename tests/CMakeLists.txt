@@ -1953,6 +1953,8 @@ add_executable(tBrowseDetailsView
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseDetailsView.h
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp   # 片4:缩略列
+    ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )

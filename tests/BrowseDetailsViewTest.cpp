@@ -1,5 +1,6 @@
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
+#include "ThumbnailLoader.h"
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -64,12 +65,12 @@ private slots:
         const QModelIndex group = m->index(0, 0);
         QVERIFY(m->data(group, Qt::UserRole).toString().isEmpty());   // 分组头无路径
         QCOMPARE(m->rowCount(group), 1);
-        const QModelIndex c0 = m->index(0, 0, group);                 // 条目 col0
-        const QString path = m->data(c0, Qt::UserRole).toString();
+        // 片4 列序:缩略|名称|类型|日期|大小|尺寸(名称列携路径)。
+        const QModelIndex cName = m->index(0, 1, group);
+        const QString path = m->data(cName, Qt::UserRole).toString();
         QVERIFY(!path.isEmpty());
         QCOMPARE(path, QDir(tmp.path()).absoluteFilePath("only.png"));
-        // 尺寸列(col4)应为 "10×10"
-        const QModelIndex cDim = m->index(0, 4, group);
+        const QModelIndex cDim = m->index(0, 5, group);
         QCOMPARE(m->data(cDim).toString(), QStringLiteral("10×10"));
     }
 
@@ -94,16 +95,71 @@ private slots:
         QTRY_COMPARE(m->rowCount(), 1);
         const QModelIndex group = m->index(0, 0);
         QCOMPARE(m->rowCount(group), 2);
-        const QModelIndex rowFav   = m->index(0, 0, group);   // fav.png(名称升序)
-        const QModelIndex rowPlain = m->index(1, 0, group);
+        const QModelIndex rowFav   = m->index(0, 1, group);   // fav.png(名称升序)
+        const QModelIndex rowPlain = m->index(1, 1, group);
         QCOMPARE(m->data(rowFav, Qt::UserRole).toString(), fav);
         QVERIFY(!m->data(rowFav, Qt::DecorationRole).value<QIcon>().isNull());
         QVERIFY(m->data(rowPlain, Qt::DecorationRole).value<QIcon>().isNull());
 
         view.setStarredPaths({});                              // 清空:星移除
         QTRY_VERIFY(tree->model()
-                        ->data(tree->model()->index(0, 0, tree->model()->index(0, 0)),
+                        ->data(tree->model()->index(0, 1, tree->model()->index(0, 0)),
                                Qt::DecorationRole).value<QIcon>().isNull());
+    }
+
+    // 片4:缩略列——图片行 loader 异步回填 icon;文件夹行立即持青
+    // folder 图,类型「文件夹」/大小「N 项」/尺寸「—」;分组行跨全列。
+    void thumbColumnFillsAsyncAndFolderContract() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir(QStringLiteral("sub")));
+        writePng(QDir(d.filePath(QStringLiteral("sub")))
+                     .filePath(QStringLiteral("in.png")), 12, 12);
+        writePng(d.filePath(QStringLiteral("pic.png")), 12, 12);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        BrowseDetailsView view;
+        view.setThumbnailLoader(new janus::ui::ThumbnailLoader(
+            m_ctx->imageSources()));
+        view.setModel(&model);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* m = tree->model();
+        QTRY_VERIFY(m->rowCount() >= 1);
+
+        // 找文件夹行与图片行(分组布局按模式,逐组扫)。
+        QModelIndex folderThumb, folderType, folderSize, folderDim, picThumb;
+        for (int g = 0; g < m->rowCount(); ++g) {
+            const QModelIndex group = m->index(g, 0);
+            QVERIFY(tree->isFirstColumnSpanned(g, QModelIndex()));   // 跨列
+            for (int r = 0; r < m->rowCount(group); ++r) {
+                const QString p =
+                    m->data(m->index(r, 1, group), Qt::UserRole).toString();
+                if (p.endsWith(QStringLiteral("sub"))) {
+                    folderThumb = m->index(r, 0, group);
+                    folderType  = m->index(r, 2, group);
+                    folderSize  = m->index(r, 4, group);
+                    folderDim   = m->index(r, 5, group);
+                } else if (p.endsWith(QStringLiteral("pic.png"))) {
+                    picThumb = m->index(r, 0, group);
+                }
+            }
+        }
+        QVERIFY(folderThumb.isValid() && picThumb.isValid());
+        // 文件夹:立即持图 + 三列文案契约。
+        QVERIFY(!m->data(folderThumb, Qt::DecorationRole)
+                     .value<QIcon>().isNull());
+        QCOMPARE(m->data(folderType).toString(), QStringLiteral("文件夹"));
+        QCOMPARE(m->data(folderSize).toString(), QStringLiteral("1 项"));
+        QCOMPARE(m->data(folderDim).toString(), QStringLiteral("—"));
+        // 图片:loader 异步回填。
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !m->data(picThumb, Qt::DecorationRole).value<QIcon>().isNull(),
+            5000);
     }
 
     void enterActivatesEntry() {

@@ -176,7 +176,20 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         "QLineEdit#fbSearch {"
         " background:%10; border:1px solid %2; border-radius:7px;"
         " padding:4px 10px; color:%7; }"
-        "QLineEdit#fbSearch:focus { border-color:%8; }")
+        "QLineEdit#fbSearch:focus { border-color:%8; }"
+        // 片4(设计 .det-row/.det-head):行底线分隔无斑马纹,hover 轻底,
+        // 选中 accent-soft(HexArgb)+accent 字;表头 sunken 小字 faint。
+        "janus--ui--BrowseDetailsView QTreeView {"
+        " border:0; background:%1; }"
+        "janus--ui--BrowseDetailsView QTreeView::item {"
+        " padding:4px 6px; border-bottom:1px solid %2; }"
+        "janus--ui--BrowseDetailsView QTreeView::item:hover {"
+        " background:%3; }"
+        "janus--ui--BrowseDetailsView QTreeView::item:selected {"
+        " background:%9; color:%8; }"
+        "janus--ui--BrowseDetailsView QHeaderView::section {"
+        " background:%10; color:%6; border:0;"
+        " border-bottom:1px solid %2; padding:4px 8px; font-weight:600; }")
         .arg(surface.name(), hairline.name(), hover.name(), active.name(),
              muted.name(), faint.name(), text.name(), accent.name(),
              accSoft.name(QColor::HexArgb))
@@ -221,6 +234,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     d->details = new BrowseDetailsView;
     d->details->setModel(d->model);
+    // 片4:详情视图独立缩略 loader(与网格共享会互清 pending)。
+    d->details->setThumbnailLoader(
+        new ThumbnailLoader(d->ctx ? d->ctx->imageSources() : nullptr));
 
     d->crumbs = new BreadcrumbBar;
     d->tree   = new FolderTreePanel;
