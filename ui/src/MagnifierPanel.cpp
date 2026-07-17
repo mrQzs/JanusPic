@@ -122,23 +122,25 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground, true);
     setFocusPolicy(Qt::NoFocus);
     setMouseTracking(true);                  // 无按键悬停也须收到并转发
-    setCursor(Qt::CrossCursor);              // 采样主导区;按钮自带手型
 
     m_pinBtn = new PanelIconButton(PanelIconButton::Glyph::Pin, this);
     m_pinBtn->setObjectName(QStringLiteral("magPin"));
     m_pinBtn->setCheckable(true);
     m_pinBtn->setToolTip(QStringLiteral("固定取样点 (P)"));
+    m_pinBtn->setAccessibleName(QStringLiteral("固定取样点"));
     connect(m_pinBtn, &QAbstractButton::toggled, this,
             [this](bool on) { setPinned(on); });
 
     m_dockBtn = new PanelIconButton(PanelIconButton::Glyph::Dock, this);
     m_dockBtn->setObjectName(QStringLiteral("magDock"));
     m_dockBtn->setToolTip(QStringLiteral("切换停靠角"));
+    m_dockBtn->setAccessibleName(QStringLiteral("切换停靠角"));
     m_dockBtn->setEnabled(false);            // 片3 接停靠循环后启用
 
     m_closeBtn = new PanelIconButton(PanelIconButton::Glyph::Close, this);
     m_closeBtn->setObjectName(QStringLiteral("magClose"));
     m_closeBtn->setToolTip(QStringLiteral("关闭面板"));
+    m_closeBtn->setAccessibleName(QStringLiteral("关闭面板"));
     connect(m_closeBtn, &QAbstractButton::clicked, this,
             &MagnifierPanel::closeRequested);
 
@@ -148,6 +150,7 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     m_gridBtn->setCheckable(true);
     m_gridBtn->setChecked(m_gridOn);
     m_gridBtn->setToolTip(QStringLiteral("像素网格 (G)"));
+    m_gridBtn->setAccessibleName(QStringLiteral("像素网格"));
     connect(m_gridBtn, &QAbstractButton::toggled, this,
             [this](bool on) { setPixelGridEnabled(on); });
 
@@ -266,49 +269,96 @@ void MagnifierPanel::setPixelGridEnabled(bool on) {
     update();
 }
 
-// ---- loupe 区鼠标转发:面板对采样区「视而不见」,事件回父件(viewport),
-// 悬停追踪/取色/平移都不被面板挡断;头部栏自留(按钮可点,空白不下穿)。----
+// ---- loupe 区鼠标转发:面板对采样视口「视而不见」,事件回父件(viewport),
+// 悬停追踪/取色/平移都不被面板挡断;chrome(头部/留白/读数行)自留不下穿
+// (片1复核中1:转发域=loupe,非「头部以下整个面板」)。----
 
-bool MagnifierPanel::forwardToParent(QMouseEvent* e) {
-    if (e->position().y() < m_headerH) return false;   // 头部栏自留
+void MagnifierPanel::forwardCopyToParent(QMouseEvent* e) {
     QWidget* host = parentWidget();
-    if (!host) return false;
-    const QPointF mapped = e->position() + QPointF(pos());
-    QMouseEvent copy(e->type(), mapped, e->globalPosition(), e->button(),
-                     e->buttons(), e->modifiers());
+    if (!host) {
+        e->accept();
+        return;
+    }
+    // 片1复核中3:保留完整事件契约——scenePosition 为窗口系坐标,重定向
+    // 不改物理点,原值透传;source/device/timestamp 一并保留(触控笔/
+    // 触控板合成鼠标语义不失真)。
+    const QPointF local = e->position() + QPointF(pos());
+    QMouseEvent copy(e->type(), local, e->scenePosition(), e->globalPosition(),
+                     e->button(), e->buttons(), e->modifiers(), e->source(),
+                     e->pointingDevice());
+    copy.setTimestamp(e->timestamp());
     QCoreApplication::sendEvent(host, &copy);
     e->accept();
-    return true;
+}
+
+void MagnifierPanel::routeMouse(QMouseEvent* e) {
+    // 拖拽中沿用会话路由;空闲时按区域即时判定。
+    const DragRoute route =
+        m_dragRoute != DragRoute::None
+            ? m_dragRoute
+            : (m_loupe.contains(e->position().toPoint()) ? DragRoute::Forward
+                                                         : DragRoute::Self);
+    if (route == DragRoute::Forward)
+        forwardCopyToParent(e);
+    else
+        e->accept();   // chrome 自留(空白区按下/移动不下穿画布)
 }
 
 void MagnifierPanel::mousePressEvent(QMouseEvent* e) {
-    if (!forwardToParent(e)) e->accept();
+    if (m_dragRoute == DragRoute::None)   // 首键定界,整段拖拽沿用
+        m_dragRoute = m_loupe.contains(e->position().toPoint())
+                          ? DragRoute::Forward
+                          : DragRoute::Self;
+    routeMouse(e);
 }
 
 void MagnifierPanel::mouseReleaseEvent(QMouseEvent* e) {
-    if (!forwardToParent(e)) e->accept();
+    routeMouse(e);
+    if (e->buttons() == Qt::NoButton)     // 全键松开,会话结束
+        m_dragRoute = DragRoute::None;
 }
 
 void MagnifierPanel::mouseMoveEvent(QMouseEvent* e) {
-    if (!forwardToParent(e)) e->accept();
+    // 光标随区域:loupe=十字(采样),chrome=箭头(片1复核低3 折中;
+    // 转发的画布拖拽期间光标态不镜像,记录在案)。
+    if (m_dragRoute == DragRoute::None)
+        setCursor(m_loupe.contains(e->position().toPoint()) ? Qt::CrossCursor
+                                                            : Qt::ArrowCursor);
+    routeMouse(e);
 }
 
 void MagnifierPanel::mouseDoubleClickEvent(QMouseEvent* e) {
-    if (!forwardToParent(e)) e->accept();
+    if (m_dragRoute == DragRoute::None)
+        m_dragRoute = m_loupe.contains(e->position().toPoint())
+                          ? DragRoute::Forward
+                          : DragRoute::Self;
+    routeMouse(e);
 }
 
 void MagnifierPanel::wheelEvent(QWheelEvent* e) {
-    // 片1:滚轮同样转发(画布缩放语义不变);片3 改为面板上滚轮=倍率档位循环。
-    if (e->position().y() >= m_headerH && parentWidget()) {
+    // 片1:loupe 上滚轮转发(画布缩放语义不变);片3 改为倍率档位循环。
+    if (m_loupe.contains(e->position().toPoint()) && parentWidget()) {
         QWheelEvent copy(e->position() + QPointF(pos()), e->globalPosition(),
                          e->pixelDelta(), e->angleDelta(), e->buttons(),
-                         e->modifiers(), e->phase(), e->inverted(),
-                         e->source());
+                         e->modifiers(), e->phase(), e->inverted(), e->source(),
+                         e->pointingDevice());
+        copy.setTimestamp(e->timestamp());
         QCoreApplication::sendEvent(parentWidget(), &copy);
         e->accept();
         return;
     }
-    e->accept();   // 头部栏滚轮不下穿
+    e->accept();   // chrome 滚轮不下穿
+}
+
+void MagnifierPanel::contextMenuEvent(QContextMenuEvent* e) {
+    // 片1复核低1:chrome 区右键吞掉(默认实现会向父级传播出画布菜单);
+    // loupe 区如实转发(画布菜单仍可用)。
+    if (m_loupe.contains(e->pos()) && parentWidget()) {
+        QContextMenuEvent copy(e->reason(), e->pos() + pos(), e->globalPos(),
+                               e->modifiers());
+        QCoreApplication::sendEvent(parentWidget(), &copy);
+    }
+    e->accept();
 }
 
 void MagnifierPanel::paintEvent(QPaintEvent*) {
@@ -402,12 +452,14 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
                          2 * halfSrc, 2 * halfSrc);
         const QRect src = want.intersected(imgRect);
         if (!src.isEmpty()) {
-            // 目标矩形:把 src 按 zoom 放大,并平移使 m_center 落在视口中心
-            // (near-edge 时 src 被裁,dst 随之偏移,聚焦点始终对准中心)。
+            // 目标矩形:把 src 按 zoom 放大,并平移使 m_center 像素**中心**
+            // 落在视口中心(-zoom/2 半格修正,片1复核高2:否则像素框框住
+            // 的是相邻像素交界;near-edge 时 src 被裁,dst 随之偏移)。
             const QPoint c = r.center();
-            const QRect dst(c.x() + (src.x() - m_center.x()) * m_zoom,
-                            c.y() + (src.y() - m_center.y()) * m_zoom,
-                            src.width() * m_zoom, src.height() * m_zoom);
+            const QRect dst(
+                c.x() + (src.x() - m_center.x()) * m_zoom - m_zoom / 2,
+                c.y() + (src.y() - m_center.y()) * m_zoom - m_zoom / 2,
+                src.width() * m_zoom, src.height() * m_zoom);
             p.setRenderHint(QPainter::SmoothPixmapTransform, false);   // 像素级清晰
             p.drawImage(dst, m_shown, src);
             p.setRenderHint(QPainter::Antialiasing);
@@ -415,16 +467,18 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
     }
 
     // 像素网格:1px 白 16%,间距=倍率(1 格=1 源像素),相位锚定源像素
-    // 边界(x≡视口中心 mod zoom);仅 zoom>=4(设计:2× 无意义)。
+    // 边界(与 dst 的 -zoom/2 半格修正同锚);仅 zoom>=4(设计:2× 无意义)。
     if (m_gridOn && m_zoom >= 4) {
         p.setRenderHint(QPainter::Antialiasing, false);
         p.setPen(QPen(QColor(255, 255, 255, 41), 1));
         const QPoint c = r.center();
-        for (int x = c.x() - ((c.x() - r.left()) / m_zoom) * m_zoom;
-             x <= r.right(); x += m_zoom)
+        const int ax = c.x() - m_zoom / 2;
+        const int ay = c.y() - m_zoom / 2;
+        for (int x = ax - ((ax - r.left()) / m_zoom) * m_zoom; x <= r.right();
+             x += m_zoom)
             p.drawLine(x, r.top(), x, r.bottom());
-        for (int y = c.y() - ((c.y() - r.top()) / m_zoom) * m_zoom;
-             y <= r.bottom(); y += m_zoom)
+        for (int y = ay - ((ay - r.top()) / m_zoom) * m_zoom; y <= r.bottom();
+             y += m_zoom)
             p.drawLine(r.left(), y, r.right(), y);
         p.setRenderHint(QPainter::Antialiasing);
     }

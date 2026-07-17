@@ -196,6 +196,31 @@ private slots:
         QCOMPARE(panel->readoutHexForTest(), QStringLiteral("#FF0000"));
     }
 
+    void wheelZoomWithoutScrollRefreshesFocus() {
+        // 片1复核中2:小图居中无滚动条时 Ctrl+滚轮缩放不触发 scrollContentsBy,
+        // 光标下显示像素已变——聚焦须就地重算(修复前滞留旧坐标)。
+        ImageView view;
+        prepareView(view, 520, 420);
+        view.setImage(solid(100, 80, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        // 悬停到偏心显示像素(20,20)。
+        const QPoint vp = view.mapFromScene(QPointF(20, 20));
+        QMouseEvent mv(QEvent::MouseMove, QPointF(vp), QPointF(vp),
+                       view.viewport()->mapToGlobal(vp), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mv);
+        const QPoint before = panel->focusPointForTest();
+        QVERIFY(qAbs(before.x() - 20) <= 3 && qAbs(before.y() - 20) <= 3);
+        // Ctrl+滚轮放大(绕过滚轮翻页语义)。
+        QWheelEvent we(QPointF(vp), view.viewport()->mapToGlobal(vp), QPoint(),
+                       QPoint(0, 120), Qt::NoButton, Qt::ControlModifier,
+                       Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(view.viewport(), &we);
+        QVERIFY2(panel->focusPointForTest() != before,
+                 "缩放后聚焦仍滞留旧显示坐标");
+    }
+
     void closeRequestForwarded() {
         // 面板关闭钮 → ImageView 转发信号(宿主用来取消勾选菜单动作)。
         ImageView view;

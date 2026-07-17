@@ -5,6 +5,7 @@
 #include "MagnifierPanel.h"
 
 #include <QAbstractButton>
+#include <QContextMenuEvent>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPixmap>
@@ -35,14 +36,14 @@ QColor loupeCenterPixel(MagnifierPanel& panel) {
     return panel.grab().toImage().pixelColor(panel.loupeRectForTest().center());
 }
 
-// 记录收到的鼠标移动事件的父件(loupe 区转发观察靶)。
+// 记录收到的鼠标事件的父件(loupe 区转发观察靶)。
 // 须开 mouseTracking:QApplication::notify 会丢弃「无按键且目标未开
 // tracking」的 MouseMove;真实宿主(viewport)在放大镜激活时恒开 tracking
 // (ImageView::syncMouseTracking),此处如实复刻。
 class RecordingParent : public QWidget {
 public:
     RecordingParent() { setMouseTracking(true); }
-    int moves = 0;
+    int moves = 0, presses = 0, releases = 0, menus = 0;
     QPoint lastPos;
 protected:
     void mouseMoveEvent(QMouseEvent* e) override {
@@ -50,7 +51,18 @@ protected:
         lastPos = e->position().toPoint();
         QWidget::mouseMoveEvent(e);
     }
+    void mousePressEvent(QMouseEvent*) override { ++presses; }
+    void mouseReleaseEvent(QMouseEvent*) override { ++releases; }
+    void contextMenuEvent(QContextMenuEvent*) override { ++menus; }
 };
+
+// 造带按键态的鼠标事件直送面板(拖拽会话观察)。
+void sendMouse(QWidget* w, QEvent::Type type, QPoint pos, Qt::MouseButton btn,
+               Qt::MouseButtons buttons) {
+    QMouseEvent e(type, QPointF(pos), QPointF(pos), w->mapToGlobal(pos), btn,
+                  buttons, Qt::NoModifier);
+    QCoreApplication::sendEvent(w, &e);
+}
 
 }  // namespace
 
@@ -204,15 +216,39 @@ private slots:
         auto sample = [&](int dx, int dy) {
             return panel.grab().toImage().pixelColor(c.x() + dx, c.y() + dy);
         };
-        // 垂直线落在 x≡loupe中心 (mod 8):+16 在线上,+20 在线间。
-        QVERIFY2(sample(16, 4).red() >= 20,
-                 qPrintable(sample(16, 4).name()));
-        QVERIFY2(sample(20, 4).red() <= 8, qPrintable(sample(20, 4).name()));
+        // 垂直线锚定源像素边界(与 -zoom/2 半格修正同相):x≡中心-4 (mod 8)
+        // → +20 在线上,+16 在线间;dy=2 避开横向网格线(y≡中心-4 mod 8,
+        // dy=4 正落线上)与中心刻度线行。
+        QVERIFY2(sample(20, 2).red() >= 20,
+                 qPrintable(sample(20, 2).name()));
+        QVERIFY2(sample(16, 2).red() <= 8, qPrintable(sample(16, 2).name()));
         panel.setZoom(2);                       // zoom<4:即使开着也不画
-        QVERIFY(sample(16, 4).red() <= 8);
+        QVERIFY(sample(20, 2).red() <= 8);
         panel.setZoom(8);
         panel.setPixelGridEnabled(false);       // 关网格
-        QVERIFY(sample(16, 4).red() <= 8);
+        QVERIFY(sample(20, 2).red() <= 8);
+    }
+
+    void singlePixelCenteredUnderPixBox() {
+        // 片1复核高2:聚焦像素的**中心**须落 loupe 中心(半格修正)——
+        // 黑图单白像素,zoom 8 时白块应铺 [c-4,c+4),中心即白、+6 即黑。
+        MagnifierPanel panel;
+        QImage img(400, 400, QImage::Format_RGB32);
+        img.fill(Qt::black);
+        img.setPixelColor(200, 200, Qt::white);
+        panel.setSource(img);
+        panel.setFocusPoint(QPoint(200, 200));
+        panel.setZoom(8);
+        panel.setPixelGridEnabled(false);       // 免网格线干扰取样
+        const QImage shot = panel.grab().toImage();
+        const QPoint c = panel.loupeRectForTest().center();
+        // in:焦点像素内(避开中心刻度线行/列);out:相邻源像素,避开
+        // 刻度线行(y=c)与像素框深描边(x≈c±5)。
+        const QColor in = shot.pixelColor(c.x() - 2, c.y() - 2);
+        const QColor out = shot.pixelColor(c.x() + 7, c.y() + 2);
+        QVERIFY2(in.red() >= 200 && in.green() >= 200 && in.blue() >= 200,
+                 qPrintable(in.name()));
+        QVERIFY2(out.red() <= 60 && out.green() <= 60, qPrintable(out.name()));
     }
 
     void loupeAreaForwardsMouseToParent() {
@@ -241,6 +277,90 @@ private slots:
                         Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(panel, &mv2);
         QCOMPARE(parent.moves, 1);
+
+        // 玻璃留白(loupe 左缘之外)也自留(片1复核中1:转发域=loupe)。
+        const QPoint inMargin(panel->loupeRectForTest().left() / 2,
+                              panel->loupeRectForTest().center().y());
+        QMouseEvent mv3(QEvent::MouseMove, QPointF(inMargin), QPointF(inMargin),
+                        panel->mapToGlobal(inMargin), Qt::NoButton,
+                        Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(panel, &mv3);
+        QCOMPARE(parent.moves, 1);
+    }
+
+    void dragSessionKeepsRouteAcrossRegions() {
+        // 片1复核高1:loupe 按下的整段拖拽(跨入头部的移动+释放)全程转发
+        // ——viewport 不会收到孤儿 press 而卡在平移态。
+        RecordingParent parent;
+        parent.resize(600, 500);
+        auto* panel = new MagnifierPanel(&parent);
+        panel->move(50, 40);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+
+        const QPoint inLoupe = panel->loupeRectForTest().center();
+        const QPoint inHeader(panel->width() / 2,
+                              panel->loupeRectForTest().top() / 4);
+        sendMouse(panel, QEvent::MouseButtonPress, inLoupe, Qt::LeftButton,
+                  Qt::LeftButton);
+        QCOMPARE(parent.presses, 1);
+        sendMouse(panel, QEvent::MouseMove, inHeader, Qt::NoButton,
+                  Qt::LeftButton);                       // 拖入头部:仍转发
+        QCOMPARE(parent.moves, 1);
+        sendMouse(panel, QEvent::MouseButtonRelease, inHeader, Qt::LeftButton,
+                  Qt::NoButton);                         // 头部释放:仍转发
+        QCOMPARE(parent.releases, 1);
+        // 会话已结束:头部无按键移动回到自留。
+        sendMouse(panel, QEvent::MouseMove, inHeader, Qt::NoButton,
+                  Qt::NoButton);
+        QCOMPARE(parent.moves, 1);
+    }
+
+    void chromePressNeverForwardsEvenIntoLoupe() {
+        // 反向:头部按下的整段拖拽(哪怕移入 loupe)全程自留——不产生
+        // 无对应 press 的 move/release 误触画布取色。
+        RecordingParent parent;
+        parent.resize(600, 500);
+        auto* panel = new MagnifierPanel(&parent);
+        panel->move(50, 40);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+
+        const QPoint inLoupe = panel->loupeRectForTest().center();
+        const QPoint inHeader(panel->width() / 2,
+                              panel->loupeRectForTest().top() / 4);
+        sendMouse(panel, QEvent::MouseButtonPress, inHeader, Qt::LeftButton,
+                  Qt::LeftButton);
+        sendMouse(panel, QEvent::MouseMove, inLoupe, Qt::NoButton,
+                  Qt::LeftButton);
+        sendMouse(panel, QEvent::MouseButtonRelease, inLoupe, Qt::LeftButton,
+                  Qt::NoButton);
+        QCOMPARE(parent.presses, 0);
+        QCOMPARE(parent.moves, 0);
+        QCOMPARE(parent.releases, 0);
+    }
+
+    void contextMenuChromeSwallowedLoupeForwards() {
+        // 片1复核低1:chrome 右键吞掉(不穿透画布菜单);loupe 右键转发。
+        RecordingParent parent;
+        parent.resize(600, 500);
+        auto* panel = new MagnifierPanel(&parent);
+        panel->move(50, 40);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+
+        const QPoint inHeader(panel->width() / 2,
+                              panel->loupeRectForTest().top() / 4);
+        QContextMenuEvent ch(QContextMenuEvent::Mouse, inHeader,
+                             panel->mapToGlobal(inHeader));
+        QCoreApplication::sendEvent(panel, &ch);
+        QCOMPARE(parent.menus, 0);
+
+        const QPoint inLoupe = panel->loupeRectForTest().center();
+        QContextMenuEvent cl(QContextMenuEvent::Mouse, inLoupe,
+                             panel->mapToGlobal(inLoupe));
+        QCoreApplication::sendEvent(panel, &cl);
+        QCOMPARE(parent.menus, 1);
     }
 };
 

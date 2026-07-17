@@ -107,6 +107,16 @@ void ImageView::changeEvent(QEvent* e) {
     QGraphicsView::changeEvent(e);
     if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)
         applyTheme();   // qApp 切主题会派发这两个事件 → 重读令牌
+    // 片1复核低2:字体变化 → 面板 relayout 改尺寸,右上锚定须重算;
+    // 子件的 FontChange 在父件之后派发,排队到级联结束后再定位。
+    if (e->type() == QEvent::FontChange)
+        QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                if (m_magnifier && m_magnifier->isVisible())
+                    positionMagnifier();
+            },
+            Qt::QueuedConnection);
 }
 
 void ImageView::setDisplayImage(const QImage& shown) {
@@ -1049,6 +1059,9 @@ void ImageView::wheelEvent(QWheelEvent* e) {
     emit zoomChanged(m_scale);
     e->accept();
     updateOverlay();
+    // 片1复核中2:小图居中无滚动条时锚定不成立,scrollContentsBy 不触发,
+    // 光标下显示像素已变——就地重算聚焦。
+    refreshMagnifierFocus();
 }
 
 void ImageView::resizeEvent(QResizeEvent* e) {
@@ -1059,6 +1072,9 @@ void ImageView::resizeEvent(QResizeEvent* e) {
     positionOverlay();
     if (m_magnifier && m_magnifier->isVisible()) positionMagnifier();   // 片G1
     updateOverlay();
+    // 片1复核中2:非 Fit 模式 resize 同样改变视口→场景映射(居中平移),
+    // Fit 分支已在 refit 内刷过,重复调用幂等。
+    refreshMagnifierFocus();
 }
 
 void ImageView::scrollContentsBy(int dx, int dy) {

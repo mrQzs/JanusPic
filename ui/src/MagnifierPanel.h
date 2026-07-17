@@ -64,11 +64,17 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
+    void contextMenuEvent(QContextMenuEvent* e) override;
 
 private:
+    // 拖拽会话路由(片1复核高1):首键按下时按区域一次定界,整段拖拽
+    // (跨区移动+释放)沿用同一路由——跨界不丢 release,画布不卡平移。
+    enum class DragRoute { None, Forward, Self };
+
     void relayout();                       // 字体度量派生自然尺寸(1080p/4K 自适应)
     void computeGeometry();                // 按当前尺寸重算 loupe/按钮几何
-    bool forwardToParent(QMouseEvent* e);  // loupe 区事件转发(true=已转发)
+    void forwardCopyToParent(QMouseEvent* e);   // 完整契约复制转发(无条件)
+    void routeMouse(QMouseEvent* e);       // 按会话/区域分发(转发或自留)
 
     QImage m_shown;              // 采样源(显示帧)
     QPoint m_center{0, 0};       // 聚焦显示像素
@@ -80,7 +86,8 @@ private:
     QColor m_readoutColor;
     QRect  m_loupe;              // loupe 视口(面板局部坐标)
     QRect  m_readoutRow;         // 读数行(loupe 之下)
-    int    m_headerH = 0;        // 头部栏高(转发分界)
+    int    m_headerH = 0;        // 头部栏高
+    DragRoute m_dragRoute = DragRoute::None;   // 进行中拖拽的会话路由
     QAbstractButton* m_pinBtn = nullptr;
     QAbstractButton* m_dockBtn = nullptr;
     QAbstractButton* m_closeBtn = nullptr;
