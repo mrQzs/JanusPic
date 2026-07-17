@@ -1435,6 +1435,7 @@ add_executable(tImageViewOrientation
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewOrientation PRIVATE
@@ -1456,6 +1457,7 @@ add_executable(tImageViewDeepColor
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewDeepColor PRIVATE
@@ -1477,6 +1479,7 @@ add_executable(tImageViewTheme
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewTheme PRIVATE
@@ -1498,6 +1501,7 @@ add_executable(tImageViewColorPicker
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewColorPicker PRIVATE
@@ -1519,6 +1523,7 @@ add_executable(tImageViewAnimation
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewAnimation PRIVATE
@@ -1572,6 +1577,7 @@ add_executable(tImageViewApng
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewApng PRIVATE
@@ -1593,6 +1599,7 @@ add_executable(tImageViewCrop
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewCrop PRIVATE
@@ -1614,6 +1621,7 @@ add_executable(tImageViewLock
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewLock PRIVATE
@@ -1636,6 +1644,7 @@ add_executable(tImageViewCompare
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewCompare PRIVATE
@@ -1649,6 +1658,7 @@ add_test(NAME ImageViewCompare COMMAND tImageViewCompare)
 add_executable(tMagnifierPanel
     MagnifierPanelTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tMagnifierPanel PRIVATE
@@ -1670,6 +1680,7 @@ add_executable(tImageViewMagnifier
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp   # F04 片3:倍率分段
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.h
 )
 target_include_directories(tImageViewMagnifier PRIVATE

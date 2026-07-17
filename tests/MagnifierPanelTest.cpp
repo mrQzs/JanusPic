@@ -3,16 +3,19 @@
 // MagnifierPanel 为 ui/src 私有控件,直接编译其源(依赖 janus-core 的 OklchColor 准星色)。
 
 #include "MagnifierPanel.h"
+#include "SegmentedControl.h"
 
 #include <QAbstractButton>
 #include <QContextMenuEvent>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPixmap>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
 using janus::ui::MagnifierPanel;
+using janus::ui::SegmentedControl;
 
 namespace {
 
@@ -72,19 +75,78 @@ private slots:
     void defaults() {
         MagnifierPanel panel;
         QVERIFY(!panel.hasSource());
-        QCOMPARE(panel.zoom(), 3);
+        QCOMPARE(panel.zoom(), 4);   // F04 片3:默认档改 4×(设计 defaultZoom)
         // F04 片1:撤销整幅穿透(header 可点);默认未固定。
         QVERIFY(!panel.testAttribute(Qt::WA_TransparentForMouseEvents));
         QVERIFY(!panel.isPinned());
-        // 头部三钮在位(objectName 是对外契约)。
+        // 头部三钮在位(objectName 是对外契约);dock 片3 起可用。
         QVERIFY(panel.findChild<QAbstractButton*>(QStringLiteral("magPin")));
-        QVERIFY(panel.findChild<QAbstractButton*>(QStringLiteral("magDock")));
+        auto* dock = panel.findChild<QAbstractButton*>(QStringLiteral("magDock"));
+        QVERIFY(dock && dock->isEnabled());
         QVERIFY(panel.findChild<QAbstractButton*>(QStringLiteral("magClose")));
+        // 倍率分段:2×/4×/8×,默认选中 4×(索引 1)。
+        auto* seg = panel.findChild<SegmentedControl*>(
+            QStringLiteral("magZoomSeg"));
+        QVERIFY(seg);
+        QCOMPARE(seg->count(), 3);
+        QCOMPARE(seg->currentIndex(), 1);
         // loupe 视口:正方形,在头部栏之下、面板界内。
         const QRect lr = panel.loupeRectForTest();
         QCOMPARE(lr.width(), lr.height());
         QVERIFY(lr.top() > 0);
         QVERIFY(panel.rect().contains(lr));
+    }
+
+    void zoomSegmentSyncsBothWays() {
+        // F04 片3:分段→倍率、setZoom→分段 双向同步。
+        MagnifierPanel panel;
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* seg = panel.findChild<SegmentedControl*>(
+            QStringLiteral("magZoomSeg"));
+        QVERIFY(seg);
+        const auto btns = seg->findChildren<QPushButton*>();
+        QCOMPARE(btns.size(), 3);
+        QTest::mouseClick(btns.at(2), Qt::LeftButton);   // 8×
+        QCOMPARE(panel.zoom(), 8);
+        panel.setZoom(2);
+        QCOMPARE(seg->currentIndex(), 0);
+    }
+
+    void wheelCyclesZoomLadder() {
+        // F04 片3:面板上滚轮在 [2,4,8] 档间步进(有界,不再转发画布;
+        // 记录在案偏差:设计「循环」改有界,到顶/到底钳住防误回卷)。
+        MagnifierPanel panel;
+        const QPoint at = panel.loupeRectForTest().center();
+        auto wheel = [&](int dy) {
+            QWheelEvent e(QPointF(at), panel.mapToGlobal(at), QPoint(),
+                          QPoint(0, dy), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(&panel, &e);
+        };
+        QCOMPARE(panel.zoom(), 4);
+        wheel(120);
+        QCOMPARE(panel.zoom(), 8);
+        wheel(120);
+        QCOMPARE(panel.zoom(), 8);   // 上界钳住
+        wheel(-120);
+        QCOMPARE(panel.zoom(), 4);
+        wheel(-120);
+        QCOMPARE(panel.zoom(), 2);
+        wheel(-120);
+        QCOMPARE(panel.zoom(), 2);   // 下界钳住
+    }
+
+    void dockButtonEmitsCycleRequest() {
+        MagnifierPanel panel;
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        QSignalSpy spy(&panel, &MagnifierPanel::dockCycleRequested);
+        QVERIFY(spy.isValid());
+        auto* btn = panel.findChild<QAbstractButton*>(QStringLiteral("magDock"));
+        QVERIFY(btn);
+        QTest::mouseClick(btn, Qt::LeftButton);
+        QCOMPARE(spy.count(), 1);
     }
 
     void zoomClamps() {

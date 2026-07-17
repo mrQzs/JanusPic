@@ -13,6 +13,8 @@ class QWheelEvent;
 
 namespace janus::ui {
 
+class SegmentedControl;
+
 // 片G1(F04/P22)画中画放大面板:常驻画布一角的深色玻璃小窗,放大显示鼠标所在区域
 // 的细节(修图审片用)。仿 AerialOverlay——viewport 子控件,自身只做外壳/头部栏/采样
 // 绘制,不感知主视图;ImageView 负责显隐、喂显示帧/聚焦点、定位。
@@ -30,7 +32,7 @@ public:
     void setSource(const QImage& shown);
     // 聚焦的显示像素坐标(loupe 中心对应此像素);越界由采样自然裁剪。
     void setFocusPoint(QPoint centerInImage);
-    void setZoom(int factor);                    // 放大倍数，钳 [2,16]，默认 3
+    void setZoom(int factor);                    // 放大倍数，钳 [2,16]，默认 4
     int  zoom() const noexcept { return m_zoom; }
     bool hasSource() const noexcept { return !m_shown.isNull(); }
     // pin(固定取样点):置位期间宿主不再更新聚焦点(读数/画面冻结)。
@@ -54,6 +56,8 @@ public:
 signals:
     void closeRequested();      // 头部关闭钮(宿主据此取消勾选菜单动作)
     void pinnedChanged(bool pinned);
+    void dockCycleRequested();  // F04 片3:停靠角循环(定位归宿主)
+    void zoomChanged(int factor);   // F04 片3:倍率变化(状态栏镜像重发)
 
 protected:
     void paintEvent(QPaintEvent* e) override;
@@ -78,7 +82,7 @@ private:
 
     QImage m_shown;              // 采样源(显示帧)
     QPoint m_center{0, 0};       // 聚焦显示像素
-    int    m_zoom = 3;
+    int    m_zoom = 4;           // 默认档 4×(设计 defaultZoom)
     bool   m_pinned = false;
     bool   m_gridOn = true;      // 像素网格默认开(设计 props)
     bool   m_readoutValid = false;
@@ -86,12 +90,14 @@ private:
     QColor m_readoutColor;
     QRect  m_loupe;              // loupe 视口(面板局部坐标)
     QRect  m_readoutRow;         // 读数行(loupe 之下)
+    QRect  m_zoomRow;            // 倍率行(读数行之下)
     int    m_headerH = 0;        // 头部栏高
     DragRoute m_dragRoute = DragRoute::None;   // 进行中拖拽的会话路由
     QAbstractButton* m_pinBtn = nullptr;
     QAbstractButton* m_dockBtn = nullptr;
     QAbstractButton* m_closeBtn = nullptr;
     QAbstractButton* m_gridBtn = nullptr;
+    SegmentedControl* m_zoomSeg = nullptr;     // 2×/4×/8× 档位
 };
 
 }  // namespace janus::ui

@@ -19,6 +19,7 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QTimer>
 #include <QMouseEvent>
 #include <QMovie>
 #include <QPainter>
@@ -81,6 +82,33 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
     // F04 片1:面板关闭钮 → 宿主取消勾选菜单动作(经本信号收敛)。
     connect(m_magnifier, &MagnifierPanel::closeRequested, this,
             &ImageView::magnifierCloseRequested);
+    // F04 片3:停靠角循环(右上→右下→左下→左上;右下时鸟瞰让位)。
+    connect(m_magnifier, &MagnifierPanel::dockCycleRequested, this, [this]() {
+        m_magnifierCorner = (m_magnifierCorner + 1) % 4;
+        positionMagnifier();
+        updateOverlay();
+        emit magnifierDockChanged(m_magnifierCorner);
+    });
+    // F04 片3:倍率变化 → 状态栏「画中画 N×」重发 + 读数不变但档位变。
+    connect(m_magnifier, &MagnifierPanel::zoomChanged, this,
+            [this](int) { refreshMagnifierReadout(); });
+
+    // F04 片3:快捷键提示丸(设计 #hint,开面板短暂显示)。
+    m_magnifierHint = new QLabel(viewport());
+    m_magnifierHint->setObjectName(QStringLiteral("magnifierHint"));
+    m_magnifierHint->setTextFormat(Qt::RichText);
+    m_magnifierHint->setText(QStringLiteral(
+        "移动鼠标取样 · <b style='color:#f2f4f7'>滚轮</b> 调倍率 · "
+        "<b style='color:#f2f4f7'>P</b> 固定 · "
+        "<b style='color:#f2f4f7'>G</b> 像素网格"));
+    m_magnifierHint->setStyleSheet(QStringLiteral(
+        "QLabel#magnifierHint{background:rgba(24,26,32,200);"
+        "border:1px solid rgba(255,255,255,36);border-radius:%1px;"
+        "color:#c0c5ce;padding:%2px %3px;}")
+        .arg(qRound(fontMetrics().height() * 0.9))
+        .arg(std::max(3, qRound(fontMetrics().height() * 0.3)))
+        .arg(std::max(8, qRound(fontMetrics().height() * 0.9))));
+    m_magnifierHint->hide();
 }
 
 ImageView::~ImageView() = default;
@@ -344,9 +372,28 @@ void ImageView::positionMagnifier() {
     if (!m_magnifier) return;
     const QRect vp = viewport()->rect();
     const QSize sz = m_magnifier->size();
-    // 右上角(与鸟瞰图右下角错开,互不遮挡)。
-    m_magnifier->move(vp.right() - sz.width() - kOverlayMargin + 1,
-                      vp.top() + kOverlayMargin);
+    // F04 片3:四角停靠(默认右上;记录在案偏差:设计默认右下,本仓
+    // 右下属鸟瞰,dock 到右下时鸟瞰让位)。
+    const int xr = vp.right() - sz.width() - kOverlayMargin + 1;
+    const int yb = vp.bottom() - sz.height() - kOverlayMargin + 1;
+    const int xl = vp.left() + kOverlayMargin;
+    const int yt = vp.top() + kOverlayMargin;
+    switch (m_magnifierCorner) {
+        case 1:  m_magnifier->move(xr, yb); break;   // 右下
+        case 2:  m_magnifier->move(xl, yb); break;   // 左下
+        case 3:  m_magnifier->move(xl, yt); break;   // 左上
+        default: m_magnifier->move(xr, yt); break;   // 右上
+    }
+}
+
+// F04 片3:提示丸底部居中(设计 #hint:bottom 22px 居中玻璃丸)。
+void ImageView::positionMagnifierHint() {
+    if (!m_magnifierHint) return;
+    m_magnifierHint->adjustSize();
+    const QRect vp = viewport()->rect();
+    m_magnifierHint->move((vp.width() - m_magnifierHint->width()) / 2,
+                          vp.bottom() - m_magnifierHint->height()
+                              - kOverlayMargin * 2);
 }
 
 void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
@@ -402,11 +449,20 @@ void ImageView::setMagnifierEnabled(bool on) {
         refreshMagnifierSource();
         // 初始聚焦视口中心显示像素,启用即有内容(无需先动鼠标)。
         updateMagnifierAt(viewport()->rect().center());
+        // F04 片3:快捷键提示丸短暂显示(自动隐;宿主标签存活期绑定)。
+        if (m_magnifierHint) {
+            positionMagnifierHint();
+            m_magnifierHint->show();
+            m_magnifierHint->raise();
+            QTimer::singleShot(4000, m_magnifierHint, &QWidget::hide);
+        }
     } else if (m_magnifier) {
         m_magnifier->setPinned(false);   // F04 片1:关面板即解除固定,重开不带陈旧冻结
         m_magnifier->hide();
+        if (m_magnifierHint) m_magnifierHint->hide();
         refreshMagnifierReadout();       // F04 片2:关面板清状态栏镜像
     }
+    updateOverlay();     // F04 片3:右下停靠让位随启停重算
     syncMouseTracking();
 }
 
@@ -966,6 +1022,7 @@ void ImageView::clearImage() {
     if (m_magnifier) {   // 片G1:无图隐面板(仍保持启用态,开图即回);清源避免驻留旧帧(复核中 3)
         m_magnifier->setSource(QImage());
         m_magnifier->hide();
+        if (m_magnifierHint) m_magnifierHint->hide();   // F04 片3:无图无采样
         refreshMagnifierReadout();   // F04 片2:关文档清读数与状态栏镜像
     }
     updateOverlay();
@@ -1071,6 +1128,8 @@ void ImageView::resizeEvent(QResizeEvent* e) {
         m_placeholder->setGeometry(viewport()->rect());
     positionOverlay();
     if (m_magnifier && m_magnifier->isVisible()) positionMagnifier();   // 片G1
+    if (m_magnifierHint && m_magnifierHint->isVisible())
+        positionMagnifierHint();   // F04 片3
     updateOverlay();
     // 片1复核中2:非 Fit 模式 resize 同样改变视口→场景映射(居中平移),
     // Fit 分支已在 refit 内刷过,重复调用幂等。
@@ -1112,6 +1171,14 @@ void ImageView::updateOverlay() {
 
     if (!m_overlayEnabled || !m_item || m_item->pixmap().isNull() ||
         !m_overlay->hasPreview()) {
+        m_overlay->hide();
+        return;
+    }
+
+    // F04 片3:画中画面板停靠右下(鸟瞰角)时鸟瞰让位,离开即恢复
+    // (同设计「面板停左上让位信息 HUD」的防冲突规则)。
+    if (m_magnifierEnabled && m_magnifier && !m_magnifier->isHidden()
+        && m_magnifierCorner == 1) {
         m_overlay->hide();
         return;
     }

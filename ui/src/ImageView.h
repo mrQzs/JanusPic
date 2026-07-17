@@ -69,9 +69,14 @@ public:
     bool overlayEnabled() const noexcept { return m_overlayEnabled; }
 
     // 片G1(F04/P22)画中画放大面板：常驻画布一角,放大显示鼠标所在区域。激活时开启视口
-    // 悬停追踪,mouseMove 把光标下显示像素喂给面板。默认 3x。
+    // 悬停追踪,mouseMove 把光标下显示像素喂给面板。默认 4x。
     void setMagnifierEnabled(bool on);
     bool magnifierEnabled() const noexcept { return m_magnifierEnabled; }
+    // F04 片3:面板停靠左上时信息 HUD 让位(宿主 updateHud 查询)。
+    bool magnifierOccupiesTopLeft() const noexcept {
+        return m_magnifierEnabled && m_magnifierCorner == 3;
+    }
+    int magnifierDockCornerForTest() const noexcept { return m_magnifierCorner; }
 
     // IPyramidViewer
     QSize   imageSize() const noexcept override;
@@ -177,6 +182,8 @@ signals:
     // F04 片2:读数变化(宿主镜像到状态栏;valid=false 表示无读数须清段)。
     void magnifierReadoutChanged(bool valid, int zoomFactor,
                                  QPoint sourcePixel, QColor color);
+    // F04 片3:停靠角变化(0=右上 1=右下 2=左下 3=左上;宿主重算 HUD 让位)。
+    void magnifierDockChanged(int corner);
     // 片F6b:对比态/参数变化（开关、拖动改 split、样式/方向/不透明度切换）→ 悬浮控制条同步。
     void compareChanged();
     // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）
@@ -235,6 +242,7 @@ private:
     // F04 片2:显示像素 → 源真值取样(与 pickHitTest 共口径,免取色模式门控)。
     bool sourceProbeAtDisplay(const QPoint& disp, QColor& outColor,
                               QPoint& outSrc) const;
+    void positionMagnifierHint();     // F04 片3:提示丸底部居中
     void syncMouseTracking();         // 片G1:取色或放大面板任一激活即开视口悬停追踪
     void stopMovie();                             // 停止并销毁 m_movie（idempotent）
     void stopFrameSequence();                     // 停止并销毁 m_player（idempotent）
@@ -257,6 +265,8 @@ private:
     AerialOverlay*       m_overlay         = nullptr;
     MagnifierPanel*      m_magnifier       = nullptr;  // 片G1 画中画放大面板(懒创建)
     bool                 m_magnifierEnabled = false;
+    int                  m_magnifierCorner  = 0;  // F04 片3:0右上 1右下 2左下 3左上
+    QLabel*              m_magnifierHint   = nullptr;  // F04 片3:快捷键提示丸
     QPoint               m_lastHoverViewportPos{-1, -1};  // 片G1 末次悬停(缩放/平移刷新用)
     QMovie*              m_movie           = nullptr;  // non-null while playing animation
     FrameSequencePlayer* m_player          = nullptr;  // F18 片3b:APNG 播放体

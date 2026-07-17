@@ -115,6 +115,79 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(panel->isHidden(), 2000);   // 面板隐去
         QTRY_VERIFY_WITH_TIMEOUT(!sbMag->isVisible(), 2000); // 镜像段随隐
     }
+
+    void shortcutsAndTopLeftHudYield() {
+        // F04 片3:P/G 裸键动作随面板启用;停靠左上时信息 HUD 让位。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString p = writeImage(dir, QStringLiteral("c.png"), QColor(60, 90, 140));
+
+        FakeConfig cfg;
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        ui::MainWindow window(&ctx);
+        window.resize(900, 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* canvas = qobject_cast<QGraphicsView*>(window.centralWidget());
+        ctx.navigator()->setCurrent(p);
+        QVERIFY(ctx.document()->open(p));
+        QTRY_VERIFY_WITH_TIMEOUT(!canvas->sceneRect().isEmpty(), 5000);
+
+        auto* act = window.findChild<QAction*>(QStringLiteral("actMagnifierPanel"));
+        auto* pinAct = window.findChild<QAction*>(QStringLiteral("actMagnifierPin"));
+        auto* gridAct = window.findChild<QAction*>(QStringLiteral("actMagnifierGrid"));
+        QVERIFY(act && pinAct && gridAct);
+        QCOMPARE(pinAct->shortcut(), QKeySequence(Qt::Key_P));
+        QCOMPARE(gridAct->shortcut(), QKeySequence(Qt::Key_G));
+        QVERIFY(!pinAct->isEnabled());               // 面板关着:禁用
+
+        act->setChecked(true);
+        auto* panel = window.findChild<QWidget*>(QStringLiteral("magnifierPanel"));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isHidden(), 2000);
+        QVERIFY(pinAct->isEnabled() && gridAct->isEnabled());
+        auto* pinBtn  = panel->findChild<QAbstractButton*>(QStringLiteral("magPin"));
+        auto* gridBtn = panel->findChild<QAbstractButton*>(QStringLiteral("magGrid"));
+        QVERIFY(pinBtn && gridBtn);
+        pinAct->trigger();
+        QVERIFY(pinBtn->isChecked());                // P → 固定
+        pinAct->trigger();
+        QVERIFY(!pinBtn->isChecked());
+        QVERIFY(gridBtn->isChecked());               // 默认网格开
+        gridAct->trigger();
+        QVERIFY(!gridBtn->isChecked());              // G → 关网格
+
+        // HUD 左上让位:开图像信息 HUD → dock 面板到左上 → HUD 隐;离开恢复。
+        QAction* hudAct = nullptr;
+        for (QAction* a : window.findChildren<QAction*>())
+            if (a->text() == QStringLiteral("图像信息(&H)")) { hudAct = a; break; }
+        QVERIFY(hudAct);
+        hudAct->setChecked(true);
+        auto* hud = window.findChild<QLabel*>(QStringLiteral("hudLabel"));
+        QVERIFY(hud);
+        QTRY_VERIFY_WITH_TIMEOUT(!hud->isHidden(), 2000);
+        auto* dockBtn = panel->findChild<QAbstractButton*>(QStringLiteral("magDock"));
+        QVERIFY(dockBtn);
+        QTest::mouseClick(dockBtn, Qt::LeftButton);   // 右下
+        QTest::mouseClick(dockBtn, Qt::LeftButton);   // 左下
+        QTest::mouseClick(dockBtn, Qt::LeftButton);   // 左上
+        QTRY_VERIFY_WITH_TIMEOUT(hud->isHidden(), 2000);      // HUD 让位
+        QTest::mouseClick(dockBtn, Qt::LeftButton);   // 回右上
+        QTRY_VERIFY_WITH_TIMEOUT(!hud->isHidden(), 2000);     // 恢复
+
+        // 关面板:P/G 禁用。
+        act->setChecked(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!pinAct->isEnabled(), 2000);
+
+        // 视觉快照(JANUS_SNAP_DIR 门控,人工目检)。
+        if (const QByteArray snap = qgetenv("JANUS_SNAP_DIR"); !snap.isEmpty()) {
+            act->setChecked(true);
+            QTRY_VERIFY_WITH_TIMEOUT(!panel->isHidden(), 2000);
+            QTest::qWait(150);
+            window.grab().save(QString::fromLocal8Bit(snap)
+                               + QStringLiteral("/f04_magnifier_panel.png"));
+        }
+    }
 };
 
 int main(int argc, char** argv) {

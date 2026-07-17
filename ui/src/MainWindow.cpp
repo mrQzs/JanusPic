@@ -5,6 +5,7 @@
 #include "UrlImageFetcher.h"
 #include "AnimationProbe.h"
 #include "ImageView.h"
+#include "MagnifierPanel.h"
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
 #include "ThumbSizeSelector.h"
@@ -1449,6 +1450,29 @@ void MainWindow::buildMenus() {
                 else
                     m_statusBar->clearMagnifier();
             });
+    // F04 片3:P/G 裸键(仅面板开启时启用;文本控件聚焦时经
+    // ShortcutOverride 自然让位,同 F18 Space/,/. 模式)。
+    m_magnifierPinAct = new QAction(QStringLiteral("固定取样点"), this);
+    m_magnifierPinAct->setObjectName(QStringLiteral("actMagnifierPin"));
+    m_magnifierPinAct->setShortcut(QKeySequence(Qt::Key_P));
+    m_magnifierPinAct->setEnabled(false);
+    connect(m_magnifierPinAct, &QAction::triggered, this, [this]() {
+        if (auto* p = m_view->findChild<MagnifierPanel*>())
+            p->setPinned(!p->isPinned());
+    });
+    addAction(m_magnifierPinAct);
+    m_magnifierGridAct = new QAction(QStringLiteral("像素网格"), this);
+    m_magnifierGridAct->setObjectName(QStringLiteral("actMagnifierGrid"));
+    m_magnifierGridAct->setShortcut(QKeySequence(Qt::Key_G));
+    m_magnifierGridAct->setEnabled(false);
+    connect(m_magnifierGridAct, &QAction::triggered, this, [this]() {
+        if (auto* p = m_view->findChild<MagnifierPanel*>())
+            p->setPixelGridEnabled(!p->pixelGridEnabled());
+    });
+    addAction(m_magnifierGridAct);
+    // F04 片3:停靠角变化 → 信息 HUD 左上让位重算。
+    connect(m_view, &ImageView::magnifierDockChanged, this,
+            [this](int) { updateHud(); });
 
     m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
     m_overlayAct->setCheckable(true);
@@ -2596,6 +2620,10 @@ void MainWindow::onPickerToggled(bool on) {
 
 void MainWindow::onMagnifierToggled(bool on) {
     if (m_view) m_view->setMagnifierEnabled(on);   // 片G1(F04):画中画放大面板开关
+    // F04 片3:P/G 裸键随面板启停;左上让位随启停重算。
+    if (m_magnifierPinAct) m_magnifierPinAct->setEnabled(on);
+    if (m_magnifierGridAct) m_magnifierGridAct->setEnabled(on);
+    updateHud();
 }
 
 QString MainWindow::exifSummary() const {
@@ -2614,6 +2642,11 @@ void MainWindow::updateHud() {
     if (!m_hudLabel || !m_hudAct || !m_hudAct->isChecked()) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || doc->currentImage().isNull()) {
+        m_hudLabel->hide();
+        return;
+    }
+    // F04 片3:画中画面板停靠左上时让位(设计防冲突规则;离开即恢复)。
+    if (m_view && m_view->magnifierOccupiesTopLeft()) {
         m_hudLabel->hide();
         return;
     }

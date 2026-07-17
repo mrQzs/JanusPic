@@ -296,6 +296,8 @@ private:
     QAction*                                  m_hudAct        = nullptr;
     QAction*                                  m_pickerAct     = nullptr;
     QAction*                                  m_magnifierAct  = nullptr;   // 片G1 视图 ▸ 画中画放大
+    QAction*                                  m_magnifierPinAct  = nullptr;   // F04 片3:P 固定取样点
+    QAction*                                  m_magnifierGridAct = nullptr;   // F04 片3:G 像素网格
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
     QAction*                                  m_printAct      = nullptr;   // File ▸ 打印…（有图时启用）

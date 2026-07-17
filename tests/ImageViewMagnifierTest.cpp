@@ -7,6 +7,7 @@
 
 #include <QAbstractButton>
 #include <QImage>
+#include <QLabel>
 #include <QMouseEvent>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
@@ -233,6 +234,90 @@ private slots:
         QVERIFY(btn);
         QTest::mouseClick(btn, Qt::LeftButton);
         QCOMPARE(spy.count(), 1);
+    }
+
+    void dockCycleMovesThroughCorners() {
+        // F04 片3:dock 钮按 右上→右下→左下→左上→右上 循环(默认右上,
+        // 记录在案偏差:设计默认右下,本仓右下属鸟瞰)。
+        ImageView view;
+        prepareView(view, 640, 480);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        auto* dock = panel->findChild<QAbstractButton*>(QStringLiteral("magDock"));
+        QVERIFY(dock && dock->isEnabled());
+        const QRect vp = view.viewport()->rect();
+        const int tol = 26;
+        auto nearRight = [&]() {
+            return qAbs(panel->geometry().right() - vp.right()) <= tol; };
+        auto nearLeft = [&]() { return panel->geometry().left() <= tol; };
+        auto nearTop = [&]() { return panel->geometry().top() <= tol; };
+        auto nearBottom = [&]() {
+            return qAbs(panel->geometry().bottom() - vp.bottom()) <= tol; };
+        QVERIFY(nearRight() && nearTop());                    // 默认右上
+        QTest::mouseClick(dock, Qt::LeftButton);
+        QVERIFY2(nearRight() && nearBottom(), "第1次应到右下");
+        QTest::mouseClick(dock, Qt::LeftButton);
+        QVERIFY2(nearLeft() && nearBottom(), "第2次应到左下");
+        QTest::mouseClick(dock, Qt::LeftButton);
+        QVERIFY2(nearLeft() && nearTop(), "第3次应到左上");
+        QTest::mouseClick(dock, Qt::LeftButton);
+        QVERIFY2(nearRight() && nearTop(), "第4次应回右上");
+    }
+
+    void dockBottomRightYieldsAerialOverlay() {
+        // F04 片3:面板停靠右下时鸟瞰让位(同设计「左上让位信息 HUD」);
+        // 离开右下即恢复。大图+放大到局部可见令鸟瞰现身。
+        ImageView view;
+        prepareView(view, 400, 300);
+        view.setImage(solid(2000, 1500, Qt::blue));
+        view.setZoom(1.0);   // 局部可见 → 鸟瞰应显示
+        auto* overlay = view.findChild<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
+        // 经类名找 AerialOverlay(objectName 未设,仿 AerialOverlayE2E)。
+        QWidget* aerial = nullptr;
+        for (QWidget* w : view.viewport()->findChildren<QWidget*>()) {
+            if (qstrcmp(w->metaObject()->className(),
+                        "janus::ui::AerialOverlay") == 0) { aerial = w; break; }
+        }
+        Q_UNUSED(overlay);
+        QVERIFY(aerial);
+        QTRY_VERIFY_WITH_TIMEOUT(!aerial->isHidden(), 2000);
+
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        auto* dock = panel->findChild<QAbstractButton*>(QStringLiteral("magDock"));
+        QTest::mouseClick(dock, Qt::LeftButton);   // 右上→右下
+        QVERIFY(aerial->isHidden());               // 鸟瞰让位
+        QTest::mouseClick(dock, Qt::LeftButton);   // 右下→左下
+        QTRY_VERIFY_WITH_TIMEOUT(!aerial->isHidden(), 2000);   // 恢复
+    }
+
+    void hintPillShowsOnEnable() {
+        // F04 片3:开面板显示快捷键提示丸;关面板即隐。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* hint = view.findChild<QLabel*>(QStringLiteral("magnifierHint"));
+        QVERIFY(hint);
+        QVERIFY(!hint->isHidden());
+        QVERIFY(hint->text().contains(QStringLiteral("像素网格")));
+        view.setMagnifierEnabled(false);
+        QVERIFY(hint->isHidden());
+    }
+
+    void zoomChangeReemitsReadoutForStatusBar() {
+        // F04 片3:倍率变化须重发 magnifierReadoutChanged(状态栏「画中画 N×」)。
+        ImageView view;
+        prepareView(view, 520, 420);
+        view.setImage(solid(100, 80, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        QSignalSpy spy(&view, &ImageView::magnifierReadoutChanged);
+        QVERIFY(spy.isValid());
+        panel->setZoom(8);
+        QVERIFY(!spy.isEmpty());
+        QCOMPARE(spy.last().at(1).toInt(), 8);
     }
 };
 

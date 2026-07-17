@@ -1,5 +1,7 @@
 #include "MagnifierPanel.h"
 
+#include "SegmentedControl.h"
+
 #include "janus/core/OklchColor.h"
 
 #include <QAbstractButton>
@@ -135,7 +137,8 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     m_dockBtn->setObjectName(QStringLiteral("magDock"));
     m_dockBtn->setToolTip(QStringLiteral("切换停靠角"));
     m_dockBtn->setAccessibleName(QStringLiteral("切换停靠角"));
-    m_dockBtn->setEnabled(false);            // 片3 接停靠循环后启用
+    connect(m_dockBtn, &QAbstractButton::clicked, this,
+            &MagnifierPanel::dockCycleRequested);   // 片3:定位归宿主
 
     m_closeBtn = new PanelIconButton(PanelIconButton::Glyph::Close, this);
     m_closeBtn->setObjectName(QStringLiteral("magClose"));
@@ -154,6 +157,25 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     connect(m_gridBtn, &QAbstractButton::toggled, this,
             [this](bool on) { setPixelGridEnabled(on); });
 
+    // F04 片3:倍率分段 2×/4×/8×(设计 #zoomSeg,默认 4×)。HUD 深底域
+    // 不吃应用浅色主题——容器级 QSS 覆写(级联胜全局,照 F18 playbar)。
+    m_zoomSeg = new SegmentedControl(this);
+    m_zoomSeg->setObjectName(QStringLiteral("magZoomSeg"));
+    m_zoomSeg->setSegments({QStringLiteral("2×"), QStringLiteral("4×"),
+                            QStringLiteral("8×")});
+    m_zoomSeg->setCurrentIndex(1);
+    m_zoomSeg->setStyleSheet(QStringLiteral(
+        "QPushButton[janusSegment]{background:transparent;border:0;"
+        "border-radius:4px;padding:3px 9px;color:#c7ccd4;"
+        "font-family:'JetBrains Mono','Consolas',monospace;}"
+        "QPushButton[janusSegment]:hover{background:rgba(255,255,255,26);}"
+        "QPushButton[janusSegment]:checked{background:rgba(255,255,255,41);"
+        "color:#ffffff;}"));
+    connect(m_zoomSeg, &SegmentedControl::currentIndexChanged, this,
+            [this](int idx) {
+                if (idx >= 0 && idx <= 2) setZoom(2 << idx);
+            });
+
     relayout();
 }
 
@@ -162,11 +184,12 @@ void MagnifierPanel::relayout() {
     const int fh = fontMetrics().height();
     const int margin = std::max(8, qRound(fh * 0.75));
     const int loupeEdge = std::max(160, fh * 11);
-    const int rowH = qRound(fh * 2.2);   // 读数行:色板/双行 mono 取大者
+    const int rowH = qRound(fh * 2.2);    // 读数行:色板/双行 mono 取大者
+    const int zoomH = qRound(fh * 2.1);   // 倍率行
+    const int gap = std::max(4, qRound(fh * 0.4));
     m_headerH = std::max(26, fh * 2);
     resize(QSize(loupeEdge + 2 * margin,
-                 m_headerH + loupeEdge + rowH + 2 * margin
-                     + std::max(4, qRound(fh * 0.4))));
+                 m_headerH + loupeEdge + rowH + zoomH + 2 * margin + 2 * gap));
     // 隐藏状态 resize 不派发 resizeEvent(Qt 推迟到 show)——几何就地重算,
     // 未 show 前 loupeRect/转发分界即有效(宿主/测试都依赖)。
     computeGeometry();
@@ -178,16 +201,30 @@ void MagnifierPanel::computeGeometry() {
     const int fh = fontMetrics().height();
     const int margin = std::max(8, qRound(fh * 0.75));
     const int rowH = qRound(fh * 2.2);
+    const int zoomH = qRound(fh * 2.1);
     const int gap = std::max(4, qRound(fh * 0.4));
     m_headerH = std::max(26, fh * 2);
-    // loupe 视口:头部栏与读数行之间的最大内接正方形(外部显式 resize 也
-    // 保持方形采样)。
+    // loupe 视口:头部栏与读数/倍率行之间的最大内接正方形(外部显式
+    // resize 也保持方形采样)。
     const int side = std::max(
-        32, std::min(width() - 2 * margin,
-                     height() - m_headerH - 2 * margin - rowH - gap));
+        32, std::min(width() - 2 * margin, height() - m_headerH - 2 * margin
+                                               - rowH - zoomH - 2 * gap));
     m_loupe = QRect(margin, m_headerH + margin, side, side);
     m_readoutRow =
         QRect(margin, m_loupe.bottom() + 1 + gap, width() - 2 * margin, rowH);
+    m_zoomRow = QRect(margin, m_readoutRow.bottom() + 1 + gap,
+                      width() - 2 * margin, zoomH);
+    if (m_zoomSeg) {
+        QFont lf = font();   // 与绘制侧同口径的小字标签宽
+        lf.setPixelSize(std::max(8, qRound(fh * 0.58)));
+        const int labelW =
+            QFontMetrics(lf).horizontalAdvance(QStringLiteral("倍率"))
+            + std::max(6, qRound(fh * 0.55));
+        const QSize sh = m_zoomSeg->sizeHint();
+        const int sy = m_zoomRow.y() + (m_zoomRow.height() - sh.height()) / 2;
+        m_zoomSeg->setGeometry(m_zoomRow.x() + labelW, sy,
+                               m_zoomRow.width() - labelW, sh.height());
+    }
     const int btn = std::max(22, qRound(fh * 1.6));
     const int pad = std::max(6, qRound(fh * 0.5));
     const int by = (m_headerH - btn) / 2;
@@ -228,6 +265,11 @@ void MagnifierPanel::setZoom(int factor) {
     const int z = std::clamp(factor, 2, 16);
     if (z == m_zoom) return;
     m_zoom = z;
+    // 分段同步(仅档位值;API 仍收 [2,16] 任意值,非档位不动高亮)。
+    const int idx = z == 2 ? 0 : z == 4 ? 1 : z == 8 ? 2 : -1;
+    if (m_zoomSeg && idx >= 0 && m_zoomSeg->currentIndex() != idx)
+        m_zoomSeg->setCurrentIndex(idx);   // 回环经 setZoom 相等判短路
+    emit zoomChanged(m_zoom);
     update();
 }
 
@@ -336,18 +378,17 @@ void MagnifierPanel::mouseDoubleClickEvent(QMouseEvent* e) {
 }
 
 void MagnifierPanel::wheelEvent(QWheelEvent* e) {
-    // 片1:loupe 上滚轮转发(画布缩放语义不变);片3 改为倍率档位循环。
-    if (m_loupe.contains(e->position().toPoint()) && parentWidget()) {
-        QWheelEvent copy(e->position() + QPointF(pos()), e->globalPosition(),
-                         e->pixelDelta(), e->angleDelta(), e->buttons(),
-                         e->modifiers(), e->phase(), e->inverted(), e->source(),
-                         e->pointingDevice());
-        copy.setTimestamp(e->timestamp());
-        QCoreApplication::sendEvent(parentWidget(), &copy);
-        e->accept();
-        return;
+    // F04 片3:面板上滚轮=倍率档位步进(设计「滚轮调倍率」;舞台滚轮
+    // 保持画布缩放/翻页不动)。记录在案偏差:设计「循环步进」改有界
+    // 钳住,到顶/到底不回卷防误跳。
+    const int dy = e->angleDelta().y();
+    if (dy != 0) {
+        static constexpr int kLadder[] = {2, 4, 8};
+        int idx = m_zoom >= 8 ? 2 : (m_zoom >= 4 ? 1 : 0);
+        idx = std::clamp(idx + (dy > 0 ? 1 : -1), 0, 2);
+        setZoom(kLadder[idx]);
     }
-    e->accept();   // chrome 滚轮不下穿
+    e->accept();
 }
 
 void MagnifierPanel::contextMenuEvent(QContextMenuEvent* e) {
@@ -565,6 +606,17 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
         p.drawText(QRect(tx + labelW, ty + lh, vw, lh),
                    Qt::AlignLeft | Qt::AlignVCenter,
                    mfm.elidedText(hexVal, Qt::ElideRight, vw));
+        p.setFont(font());
+    }
+
+    // ---- 倍率行标签(分段控件是子件,设计 §7「倍率」弱色小字)----
+    {
+        QFont lf = font();
+        lf.setPixelSize(std::max(8, qRound(fh * 0.58)));
+        p.setFont(lf);
+        p.setPen(hudMuted());
+        p.drawText(m_zoomRow, Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("倍率"));
         p.setFont(font());
     }
 }
