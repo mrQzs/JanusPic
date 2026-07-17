@@ -165,7 +165,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(hud->text().contains(QStringLiteral("动图")),
                                  5000);
         QVERIFY(hud->text().contains(QStringLiteral("GIF")));
-        QVERIFY(hud->text().contains(QStringLiteral("2 帧")));
+        // 帧数后台计数(复核 高1),就绪后经 playStateChanged 刷新 HUD。
+        QTRY_VERIFY_WITH_TIMEOUT(hud->text().contains(QStringLiteral("2 帧")),
+                                 5000);
         QVERIFY(hud->text().contains(QStringLiteral("帧率")));
         QVERIFY(hud->text().contains(QStringLiteral("循环")));
         QVERIFY(!hud->isHidden());

@@ -54,6 +54,7 @@ public:
     int   loopCountSource() const { return m_seq.loopCount; }
     // 信息卡时长/帧率估算与帧导出(只读;越界返回空图)。
     int    totalDurationMs() const;
+    int    currentDelayMs() const;   // 当前帧名义延时(钳最小值;越界 -1)
     QImage frameImage(int index) const;
 
     Q_INVOKABLE void pause();       // Playing→Paused;其余态 no-op

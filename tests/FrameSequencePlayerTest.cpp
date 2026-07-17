@@ -234,6 +234,9 @@ private slots:
         QTest::qWait(200);
         slow.stop();
         QVERIFY2(ss.count() <= 8, qPrintable(QString::number(ss.count())));
+        // 复核修正(低2):补下限——「首帧后定时器不再推进」的坏实现
+        // 不得靠只设上限的断言蒙混过关。
+        QVERIFY2(ss.count() >= 3, qPrintable(QString::number(ss.count())));
         // 夹取边界。
         slow.setSpeedPercent(1);
         QCOMPARE(slow.speedPercent(), FrameSequencePlayer::kMinSpeedPercent);
@@ -273,6 +276,41 @@ private slots:
         QCOMPARE(spy.at(2).at(0).value<QImage>().pixelColor(0, 0),
                  QColor(Qt::white));
         p.stop();
+    }
+
+    void firstFrameSlotCanPauseImmediately() {
+        // 复核修正(高3):首帧直连槽调 pause() 必须生效——置态在发帧
+        // 之前,发完按「态仍 Playing」才排程。
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black}, 20));
+        QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        connect(&p, &FrameSequencePlayer::frameChanged, &p,
+                [&p]() { p.pause(); });
+        p.start();
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Paused);
+        QVERIFY(!p.isActive());
+        QTest::qWait(80);
+        QCOMPARE(spy.count(), 1);   // 暂停生效:首帧后静默
+    }
+
+    void midSwitchLoopModeKeepsConsumedLoops() {
+        // 复核修正(中2):Infinite 期间圈数冻结,切回 Source 续用余量——
+        // 已消耗圈数不得还魂。源 2 圈×2 帧:播完第一圈(2 发射)后切
+        // Infinite 再切回 Source,只应再播剩余 1 圈内的帧即 Finished,
+        // 绝不允许再跑接近两整圈。
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black}, 20, /*loop=*/2));
+        QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        p.start();
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 3, 5000);   // 已进第二圈
+        p.pause();
+        p.setLoopMode(FrameSequencePlayer::LoopMode::ForceInfinite);
+        p.setLoopMode(FrameSequencePlayer::LoopMode::Source);
+        const int atSwitch = spy.count();
+        p.resume();
+        QTRY_COMPARE_WITH_TIMEOUT(p.state(),
+                                  FrameSequencePlayer::State::Finished, 5000);
+        QVERIFY2(spy.count() <= atSwitch + 2,
+                 qPrintable(QStringLiteral("%1 -> %2")
+                                .arg(atSwitch).arg(spy.count())));
     }
 
     void probesReadableViaMetaProperties() {

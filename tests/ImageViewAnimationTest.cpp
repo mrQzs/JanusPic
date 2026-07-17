@@ -79,8 +79,10 @@ void ImageViewAnimationTest::animPlaybackAdaptsMovieChannel() {
     auto* ctrl = view.animPlayback();
     QVERIFY(ctrl);
     QCOMPARE(changed.count(), 1);
-    QCOMPARE(ctrl->frameCount(), 2);
-    // CacheAll 已开(向后 seek/scrub 能力)。
+    // 复核修正 高1:帧数后台计数(不在 GUI 线程全扫)→ 就绪前未知,
+    // QTRY 等 watcher 回填。
+    QTRY_COMPARE_WITH_TIMEOUT(ctrl->frameCount(), 2, 5000);
+    // CacheAll 已开(小文件在预算内,向后 seek/scrub 能力)。
     QVERIFY(ctrl->canSeekBackward());
     QCOMPARE(ctrl->state(),
              janus::ui::AnimPlaybackController::State::Playing);
@@ -100,6 +102,19 @@ void ImageViewAnimationTest::animPlaybackAdaptsMovieChannel() {
     QTRY_COMPARE_WITH_TIMEOUT(ctrl->frameIndex(), 1, 3000);
     ctrl->setSpeedPercent(200);
     QCOMPARE(ctrl->speedPercent(), 200);
+    // 关循环 = 单次:末帧拦停为「播满」态,停在末帧(复核 中3/中6/中7)。
+    ctrl->setLoopEnabled(false);
+    ctrl->seek(0);
+    ctrl->resume();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        ctrl->state(), janus::ui::AnimPlaybackController::State::Finished,
+        8000);
+    QCOMPARE(ctrl->frameIndex(), 1);
+    // 播满后播放 = 重播(回到运行态)。
+    ctrl->togglePlay();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        ctrl->state(), janus::ui::AnimPlaybackController::State::Playing,
+        5000);
     // 卸载:适配器随 movie 亡,控制器清空。
     QPointer<QObject> guard(ctrl);
     view.setMovie(nullptr);

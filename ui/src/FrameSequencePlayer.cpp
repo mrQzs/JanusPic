@@ -27,13 +27,17 @@ void FrameSequencePlayer::start() {
     // loopCount 语义(APNG num_plays):播放整个序列的次数;0=无限。
     // 播放端按剩余圈数递减(二审中3:不做可溢出的累计计数)。
     m_remainingLoops = effectiveLoopCount();
-    emitFrame();                            // 同步发首帧恰一次(时序契约)
     if (m_seq.frames.size() == 1) {         // 单帧即静态:不排程空转
+        emitFrame();
         setState(State::Idle);
         return;
     }
-    schedule();
+    // 片1 复核修正(高3):先置态再发首帧——同步直连槽在首帧里调 pause()
+    // 时状态须已是 Playing,否则暂停请求被随后的置态覆盖丢失;发完再按
+    // 「态仍为 Playing」才排程(槽内已暂停/停止则不再排)。
     setState(State::Playing);
+    emitFrame();                            // 同步发首帧恰一次(时序契约)
+    if (m_state == State::Playing) schedule();
 }
 
 void FrameSequencePlayer::stop() {
@@ -107,13 +111,13 @@ void FrameSequencePlayer::setSpeedPercent(int percent) {
 void FrameSequencePlayer::setLoopMode(LoopMode m) {
     if (m_loopMode == m) return;
     m_loopMode = m;
-    // 中途切换的圈数记账:ForceOnce=本圈播完即停;Source=按源重新记账;
+    // 中途切换的圈数记账:ForceOnce=本圈播完即停;切回 Source **不重置**
+    // ——ForceInfinite 期间不递减,m_remainingLoops 冻结着切走前已消耗后
+    // 的余量,直接续用才是正确记账(片1 复核中2:重置会把已播圈数还魂)。
     // ForceInfinite 不用圈数。播满态(Finished)不复活,由 resume 重播。
-    if (m_state == State::Playing || m_state == State::Paused) {
-        if (m == LoopMode::ForceOnce) m_remainingLoops = 1;
-        else if (m == LoopMode::Source)
-            m_remainingLoops = quint32(m_seq.loopCount);
-    }
+    if ((m_state == State::Playing || m_state == State::Paused)
+        && m == LoopMode::ForceOnce)
+        m_remainingLoops = 1;
 }
 
 int FrameSequencePlayer::totalDurationMs() const {
@@ -129,8 +133,11 @@ QImage FrameSequencePlayer::frameImage(int index) const {
 }
 
 void FrameSequencePlayer::emitFrame() {
-    emit frameChanged(m_seq.frames[m_index].image);
-    emit frameIndexChanged(m_index);
+    // 片1 复核修正(中1):先锁帧号快照——frameChanged 的直连槽若嵌套
+    // seek/step 改了 m_index,第二个信号仍须报与图像同拍的帧号。
+    const int idx = m_index;
+    emit frameChanged(m_seq.frames[idx].image);
+    emit frameIndexChanged(idx);
 }
 
 void FrameSequencePlayer::setState(State s) {
@@ -159,7 +166,16 @@ void FrameSequencePlayer::advance() {
         ++m_index;
     }
     emitFrame();
-    schedule();
+    // 片1 复核修正(高3):发帧的直连槽可能已 pause()/stop()(停表并改
+    // 态),此处无条件再排程会让暂停失效——只有仍在播放态才排下一跳。
+    if (m_state == State::Playing) schedule();
+}
+
+int FrameSequencePlayer::currentDelayMs() const {
+    // 片1 复核修正(低1):HUD 帧率取**当前帧**名义延时(播放端同口径钳
+    // 最小值),变帧率动画/seek 后读数才准;均值口径留给 totalDurationMs。
+    if (m_index < 0 || m_index >= int(m_seq.frames.size())) return -1;
+    return qMax(m_seq.frames[m_index].delayMs, kMinFrameDelayMs);
 }
 
 }  // namespace janus::ui

@@ -11,6 +11,9 @@
 
 #include <QColor>
 #include <QElapsedTimer>
+#include <QFileInfo>
+
+#include <utility>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QImage>
@@ -218,10 +221,13 @@ void ImageView::setMovie(QMovie* movie) {
 
     m_movie = movie;
     m_movie->setParent(this);
-    // F18 HUD 片1:全帧缓存开启向后 seek/scrub(内存代价与 APNG 通道全帧
-    // 驻留同量级);统一控制适配器 parent=movie,随 stopMovie 同死。
-    m_movie->setCacheMode(QMovie::CacheAll);
-    m_animCtrl = new QMovieAdapter(m_movie);
+    // F18 HUD 片1(复核修正 高2):全帧缓存开向后 seek/scrub,但按文件
+    // 体量设预算门——解码帧内存 ≫ 压缩体积,超预算不开(scrub 退化为
+    // 只进不退),防长帧/大画布动画全缓存 OOM。
+    constexpr qint64 kMovieCacheBudgetBytes = 32ll * 1024 * 1024;
+    if (!m_movie->fileName().isEmpty()
+        && QFileInfo(m_movie->fileName()).size() <= kMovieCacheBudgetBytes)
+        m_movie->setCacheMode(QMovie::CacheAll);
 
     // Reset orientation like setImage() does
     m_rotation = 0;
@@ -235,6 +241,10 @@ void ImageView::setMovie(QMovie* movie) {
         const QImage frame = m_movie->currentImage();
         if (!frame.isNull()) { updateSourceAndDisplayBase(frame); applyOrientation(); }
     });
+    // 复核修正(中8):适配器在画布连接**之后**建——同一信号按连接序派
+    // 发,帧号观察者读 currentSourceImage() 时新帧已上画布(与 APNG 通道
+    // 顺序一致)。
+    m_animCtrl = new QMovieAdapter(m_movie);
 
     // Prime the first frame so the view is non-empty before start()
     m_movie->jumpToFrame(0);
@@ -282,8 +292,11 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
             [this](const QImage& f) {
                 if (!f.isNull()) { updateSourceAndDisplayBase(f); applyOrientation(); }
             });
-    // F18 HUD 片1:统一控制适配器(parent=player,随 stopFrameSequence 同死)。
-    m_animCtrl = new FrameSequenceAdapter(m_player);
+    // F18 HUD 片1:统一控制适配器(parent=player,随 stopFrameSequence
+    // 同死)。复核修正(中9):单帧序列按静态呈现,不暴露控制器(接口
+    // 约定 animPlayback()!=null ⇔ 可播动画),播放体保留只为显示帧。
+    if (m_player->frameCount() > 1)
+        m_animCtrl = new FrameSequenceAdapter(m_player);
     emit animationChanged();
 }
 
@@ -777,20 +790,22 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
 }
 
 void ImageView::stopMovie() {
-    if (!m_movie) return;
-    m_movie->stop();
-    delete m_movie;   // 适配器是其子对象,连带销毁
-    m_movie = nullptr;
+    // 复核修正(高4):先取走再清成员——stop() 会发状态信号,直连槽若
+    // 重入换图,本函数再入时走空指针 no-op,不会双删旧体/误删新体。
+    QMovie* m = std::exchange(m_movie, nullptr);
+    if (!m) return;
     m_animCtrl = nullptr;
+    m->stop();
+    delete m;   // 适配器是其子对象,连带销毁
     emit animationChanged();   // F18 HUD 片1:播放体卸载收敛点
 }
 
 void ImageView::stopFrameSequence() {
-    if (!m_player) return;
-    m_player->stop();
-    delete m_player;   // 适配器是其子对象,连带销毁
-    m_player = nullptr;
+    FrameSequencePlayer* p = std::exchange(m_player, nullptr);
+    if (!p) return;
     m_animCtrl = nullptr;
+    p->stop();   // 发 stateChanged;重入路径同上被 exchange 挡住
+    delete p;
     emit animationChanged();
 }
 

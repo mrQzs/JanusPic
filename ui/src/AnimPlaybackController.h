@@ -76,10 +76,15 @@ private:
     FrameSequencePlayer* m_p;   // == parent(),寿命同源
 };
 
-// QMovie 通道适配器。前提:ImageView::setMovie 已开 CacheAll(向后
-// seek/scrub 需要;内存代价与 APNG 全帧缓存同量级,可接受)。
-// 「关循环=单次」经末帧拦截实现(QMovie 无强制单次 API:无限循环源
-// 的 finished 永不发)。
+// QMovie 通道适配器。向后 seek 依赖 CacheAll(ImageView::setMovie 按
+// 文件体量预算开启;超预算不开,scrub/倒帧退化禁用——片1 复核高2:
+// 无预算全缓存是 OOM 面)。帧数**后台线程**经 QImageReader 计数
+//(片1 复核高1:QMovie::frameCount 对 GIF 是 GUI 线程全文件扫描,
+// 会回归 F18 已消除的开图卡顿),就绪前 frameCount()≤0=未知,playbar
+// 退化帧号显示。「关循环=单次」经末帧拦停实现(QMovie 无强制单次
+// API:无限循环源的 finished 永不发);「开循环」对有限源 = finished
+// 后自动重播。已知限制:播满(NotRunning)后 seek 再续播等价重播
+//(QMovie 停止态无「从任意帧继续」能力,与 APNG 通道语义差异,接受)。
 class QMovieAdapter final : public AnimPlaybackController {
     Q_OBJECT
 public:
@@ -108,6 +113,8 @@ private:
     QMovie* m_m;                  // == parent(),寿命同源
     bool m_loopEnabled = true;    // 源格式多为无限循环,缺省视为开
     bool m_forcedFinished = false;   // 关循环后在末帧拦停的「播满」态
+    bool m_seekGuard = false;     // seek 引发的 frameChanged 不做末帧拦停
+    int  m_cachedCount = 0;       // 后台计数结果(0=未知,QImageReader)
 };
 
 }  // namespace janus::ui

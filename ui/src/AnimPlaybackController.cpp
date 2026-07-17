@@ -2,7 +2,10 @@
 
 #include "FrameSequencePlayer.h"
 
+#include <QFutureWatcher>
+#include <QImageReader>
 #include <QMovie>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace janus::ui {
 
@@ -38,10 +41,9 @@ int FrameSequenceAdapter::totalDurationMs() const {
 }
 
 int FrameSequenceAdapter::currentDelayMs() const {
-    // 名义延时与播放端同口径(钳最小值),HUD 帧率估算用。
-    const int total = m_p->totalDurationMs();
-    const int n = m_p->frameCount();
-    return n > 0 ? total / n : -1;
+    // 复核修正(低1):取**当前帧**名义延时(播放端同口径钳最小值)——
+    // 变帧率动画/seek 后 HUD 帧率读数才准。
+    return m_p->currentDelayMs();
 }
 
 QImage FrameSequenceAdapter::currentFrameImage() const {
@@ -66,25 +68,48 @@ void FrameSequenceAdapter::setLoopEnabled(bool on) {
 
 QMovieAdapter::QMovieAdapter(QMovie* movie)
     : AnimPlaybackController(movie), m_m(movie) {
+    // 复核修正(高1):帧数后台计数——QMovie::frameCount 对 GIF 是 GUI
+    // 线程全文件扫描;QImageReader 在 worker 独立读同一文件,就绪后经
+    // queued 回本线程记账并请 UI 重取(janus-ui 随进程卸载,无 DLL 面)。
+    const QString path = m_m->fileName();
+    if (!path.isEmpty()) {
+        auto* watcher = new QFutureWatcher<int>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this,
+                [this, watcher]() {
+                    m_cachedCount = qMax(0, watcher->future().takeResult());
+                    watcher->deleteLater();
+                    emit playStateChanged();   // 帧数就绪:playbar 重同步
+                });
+        watcher->setFuture(QtConcurrent::run([path]() {
+            return QImageReader(path).imageCount();
+        }));
+    }
     connect(m_m, &QMovie::frameChanged, this, [this](int frame) {
         // 关循环=单次:末帧拦停(QMovie 对无限循环源不发 finished,无
-        // 强制单次 API)。拦停即「播满」,停在末帧。
-        if (!m_loopEnabled && m_m->frameCount() > 0
-            && frame == m_m->frameCount() - 1
+        // 强制单次 API)。复核修正(中3/中4):先置 Finished 再暂停,
+        // stateChanged 的直连槽看到的即终态;seek 引发的换帧不拦
+        //(自然推进才算播满)。
+        if (!m_loopEnabled && !m_seekGuard && m_cachedCount > 0
+            && frame == m_cachedCount - 1
             && m_m->state() == QMovie::Running) {
-            m_m->setPaused(true);
             m_forcedFinished = true;
+            m_m->setPaused(true);   // → stateChanged → playStateChanged
             emit frameIndexChanged(frame);
-            emit playStateChanged();
             return;
         }
         emit frameIndexChanged(frame);
     });
     connect(m_m, &QMovie::stateChanged, this,
             [this](QMovie::MovieState) { emit playStateChanged(); });
-    // 有限循环源播满:QMovie 自然停(NotRunning)→ Finished 由 state() 映射。
-    connect(m_m, &QMovie::finished, this,
-            [this]() { emit playStateChanged(); });
+    // 有限循环源播满:开循环 = 自动重播(统一接口「开=无限」对有限源也
+    // 成立,复核修正中6);关循环 = 自然停,Finished 由 state() 映射。
+    connect(m_m, &QMovie::finished, this, [this]() {
+        if (m_loopEnabled) {
+            m_m->start();
+            return;
+        }
+        emit playStateChanged();
+    });
 }
 
 AnimPlaybackController::State QMovieAdapter::state() const {
@@ -95,13 +120,15 @@ AnimPlaybackController::State QMovieAdapter::state() const {
         case QMovie::NotRunning: break;
     }
     // 起播前/播满后都是 NotRunning:停在末帧视为播满,否则闲置。
-    const int n = m_m->frameCount();
+    const int n = m_cachedCount;
     return (n > 0 && m_m->currentFrameNumber() == n - 1) ? State::Finished
                                                          : State::Idle;
 }
 
 int QMovieAdapter::frameIndex() const { return m_m->currentFrameNumber(); }
-int QMovieAdapter::frameCount() const { return m_m->frameCount(); }
+// 复核修正(高1):只报后台缓存值,绝不触发 QMovie::frameCount 的
+// GUI 线程全扫;0=未知(playbar 退化帧号显示、禁 scrub)。
+int QMovieAdapter::frameCount() const { return m_cachedCount; }
 int QMovieAdapter::speedPercent() const { return m_m->speed(); }
 
 bool QMovieAdapter::canSeekBackward() const {
@@ -138,31 +165,36 @@ void QMovieAdapter::resume() {
 }
 
 void QMovieAdapter::seek(int frame) {
-    const int n = m_m->frameCount();
+    const int n = m_cachedCount;
     if (n > 0) frame = qBound(0, frame, n - 1);
     if (frame < 0) return;
     if (frame < m_m->currentFrameNumber() && !canSeekBackward()) return;
     m_forcedFinished = false;
+    m_seekGuard = true;   // 复核修正(中4):seek 落在末帧不算「播满」
     m_m->jumpToFrame(frame);
+    m_seekGuard = false;
 }
 
 void QMovieAdapter::stepForward() {
     pause();
     m_forcedFinished = false;
-    const int n = m_m->frameCount();
-    if (n > 0) {
+    const int n = m_cachedCount;
+    m_seekGuard = true;
+    if (n > 0)
         m_m->jumpToFrame((m_m->currentFrameNumber() + 1) % n);   // 末帧回卷
-        return;
-    }
-    m_m->jumpToNextFrame();   // 帧数未知:只前进
+    else
+        m_m->jumpToNextFrame();   // 帧数未知:只前进
+    m_seekGuard = false;
 }
 
 void QMovieAdapter::stepBackward() {
     pause();
-    const int n = m_m->frameCount();
+    const int n = m_cachedCount;
     if (n <= 0 || !canSeekBackward()) return;   // 未知帧数/不可倒退:no-op
     m_forcedFinished = false;
+    m_seekGuard = true;
     m_m->jumpToFrame((m_m->currentFrameNumber() + n - 1) % n);
+    m_seekGuard = false;
 }
 
 void QMovieAdapter::setSpeedPercent(int percent) {
@@ -173,6 +205,13 @@ void QMovieAdapter::setSpeedPercent(int percent) {
 void QMovieAdapter::setLoopEnabled(bool on) {
     m_loopEnabled = on;
     if (on && m_forcedFinished) m_forcedFinished = false;
+    // 复核修正(中7):正显示末帧时关循环,唯一的 frameChanged 拦截点已
+    // 错过——就地拦停,免得多播整整一圈。
+    if (!on && m_cachedCount > 0 && m_m->state() == QMovie::Running
+        && m_m->currentFrameNumber() == m_cachedCount - 1) {
+        m_forcedFinished = true;
+        m_m->setPaused(true);
+    }
 }
 
 }  // namespace janus::ui
