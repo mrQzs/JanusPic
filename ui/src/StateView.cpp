@@ -1,6 +1,7 @@
 #include "StateView.h"
 
 #include "janus/core/ICoreContext.h"
+#include "janus/core/IImageSource.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
@@ -21,6 +22,7 @@
 #include <QPushButton>
 #include <QPointer>
 #include <QScrollArea>
+#include <QSet>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QThreadPool>
@@ -48,6 +50,40 @@ QWidget* wrapScroll(QWidget* content) {
         "#stateScroll,#stateScroll>QWidget{background:transparent;}"));
     sa->setWidget(content);
     return sa;
+}
+
+// 片5(设计 .formats):格式药丸清单——按注册表实际支持的扩展名归组
+// (RAW 族并一枚,设计顺序),不再硬编码假可用;registry 缺席/为空时
+// 回退设计清单(纯展示兜底)。扩展名口径:小写无点(registry 契约)。
+QStringList formatChipLabels(janus::core::IImageSourceRegistry* reg) {
+    struct Grp { const char* label; QStringList exts; };
+    static const QList<Grp> kGroups{
+        {"JPG",  {QStringLiteral("jpg"), QStringLiteral("jpeg")}},
+        {"PNG",  {QStringLiteral("png"), QStringLiteral("apng")}},
+        {"WebP", {QStringLiteral("webp")}},
+        {"GIF",  {QStringLiteral("gif")}},
+        {"TIFF", {QStringLiteral("tif"), QStringLiteral("tiff")}},
+        {"BMP",  {QStringLiteral("bmp")}},
+        {"HEIC", {QStringLiteral("heic"), QStringLiteral("heif")}},
+        {"AVIF", {QStringLiteral("avif")}},
+        {"JXL",  {QStringLiteral("jxl")}},
+        {"RAW",  {QStringLiteral("arw"), QStringLiteral("cr2"),
+                  QStringLiteral("cr3"), QStringLiteral("nef"),
+                  QStringLiteral("raf"), QStringLiteral("dng"),
+                  QStringLiteral("orf"), QStringLiteral("rw2")}},
+    };
+    QStringList out;
+    if (reg) {
+        QSet<QString> have;
+        const QStringList supported = reg->supportedExtensions();
+        for (const QString& e : supported) have.insert(e.toLower());
+        for (const auto& g : kGroups)
+            for (const QString& e : g.exts)
+                if (have.contains(e)) { out << QLatin1String(g.label); break; }
+    }
+    if (out.isEmpty())
+        for (const auto& g : kGroups) out << QLatin1String(g.label);
+    return out;
 }
 
 // 片3(设计 .rchip .th):26×18 圆角(3px)缩略块——cover 裁中填满 +
@@ -354,6 +390,7 @@ QWidget* StateView::buildLoadingPage() {
     m_loadPreview = new LoadPreview(wrap);
     m_loadPreview->setGeometry(0, 0, 280, 187);
     m_spinner = new LoadSpinner(wrap);
+    m_spinner->setObjectName(QStringLiteral("stateSpinner"));
     m_spinner->move((280 - 52) / 2, (187 - 52) / 2);
     col->addWidget(wrap, 0, Qt::AlignHCenter);
 
@@ -413,6 +450,10 @@ QWidget* StateView::buildErrorPage() {
     m_errBox->setObjectName(QStringLiteral("stateErrBox"));
     m_errBox->setAlignment(Qt::AlignCenter);
     m_errBox->setWordWrap(true);
+    // 片5 快照定案:内距走 contentsMargins(QSS padding 不入 QLabel 高度
+    // 口径);几何在 showError 里按文案显式计算——box 布局对「对齐项」按
+    // sizeHint 分高、不回调 heightForWidth,隐式链折行必裁切(快照实证)。
+    m_errBox->setContentsMargins(18, 12, 18, 12);
     col->addWidget(m_errBox, 0, Qt::AlignHCenter);
 
     auto* btnRow = new QHBoxLayout;
@@ -458,23 +499,28 @@ QWidget* StateView::buildEmptyFolderPage() {
     title->setAlignment(Qt::AlignCenter);
     col->addWidget(title);
 
+    // 片5(设计):副行说明。
+    auto* sub = new QLabel(
+        QStringLiteral("未找到 JanusPic 可显示的图片文件"), page);
+    sub->setObjectName(QStringLiteral("stateSubtitle"));
+    sub->setAlignment(Qt::AlignCenter);
+    col->addWidget(sub);
+
     m_emptyPath = new QLabel(page);
     m_emptyPath->setObjectName(QStringLiteral("stateEmptyPath"));
     m_emptyPath->setTextFormat(Qt::PlainText);   // 路径纯文本,通用防御
     m_emptyPath->setAlignment(Qt::AlignCenter);
     col->addWidget(m_emptyPath);
 
-    // 支持格式 chips（取内核解码源扩展名的常见前列）。
+    // 支持格式 chips——片5:改按注册表实际支持归组(不再硬编码假可用;
+    // registry 缺席回退设计清单)。
     auto* chipsHost = new QWidget(page);
     auto* chips = new QHBoxLayout(chipsHost);
     chips->setContentsMargins(0, 4, 0, 0);
     chips->setSpacing(6);
     chips->setAlignment(Qt::AlignCenter);
-    QStringList exts{QStringLiteral("JPG"), QStringLiteral("PNG"),
-                     QStringLiteral("WebP"), QStringLiteral("GIF"),
-                     QStringLiteral("BMP"), QStringLiteral("TIFF"),
-                     QStringLiteral("HEIC"), QStringLiteral("AVIF"),
-                     QStringLiteral("JXL"), QStringLiteral("RAW")};
+    const QStringList exts =
+        formatChipLabels(m_ctx ? m_ctx->imageSources() : nullptr);
     for (const QString& ext : exts) {
         auto* chip = new QLabel(ext, chipsHost);
         chip->setObjectName(QStringLiteral("stateFormatChip"));
@@ -518,6 +564,11 @@ void StateView::rebuildRecentChips() {
         // 片3:26×18 缩略块位(loader ready 按 statePath 回填)。
         chip->setProperty("statePath", path);
         chip->setIconSize(QSize(26, 18));
+        // 片5 快照目检修复:QSS 定制 padding 下 sizeHint 偏窄致文件名
+        // 被截——按字宽+图宽+内距显式给最小宽。
+        chip->setMinimumWidth(
+            chip->fontMetrics().horizontalAdvance(chip->text()) + 26 + 4 + 20
+            + 8);
         connect(chip, &QPushButton::clicked, this, [this, path] { emit recentActivated(path); });
         m_recentRow->addWidget(chip);
         if (m_recentThumbs) m_recentThumbs->request(path, 64);
@@ -569,7 +620,15 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
 }
 void StateView::showError(const QString& fileName, const QString& message) {
     m_kind = Kind::Error;
-    m_errBox->setText(QStringLiteral("%1 — %2").arg(fileName, message));
+    const QString text = QStringLiteral("%1 — %2").arg(fileName, message);
+    m_errBox->setText(text);
+    // 盒子几何显式计算(见 buildErrorPage 注):先 ensurePolished 落 QSS
+    // 字体,再按限宽 524(=560-双侧 margin)折行边界定固定尺寸,含余量。
+    m_errBox->ensurePolished();
+    const QFontMetrics fm = m_errBox->fontMetrics();
+    const QRect br = fm.boundingRect(QRect(0, 0, 524, 2000),
+                                     Qt::TextWordWrap | Qt::AlignHCenter, text);
+    m_errBox->setFixedSize(qMin(560, br.width() + 44), br.height() + 30);
     m_stack->setCurrentWidget(m_error);
     show(); raise();
 }
@@ -680,6 +739,11 @@ void StateView::applyTheme() {
     m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
     update();
     setStyleSheet(QStringLiteral(
+        // 片5 快照目检修复:全局 QSS 会给命中规则的部件铺底——自绘件
+        // (spinner/预览)与 dropzone 内标签必须透明,否则渲出白方块/白带。
+        "#stateLoadWrap,#stateSpinner,#stateLoadPreview{background:transparent;}"
+        "#stateDropzone QLabel{background:transparent;}"
+        "#stateRecentClock,#stateRecentTitle{background:transparent;}"
         "#stateTitle{font-size:22px;font-weight:600;}"
         "#stateSubtitle{color:%1;font-size:14px;}"
         // 片4(设计 .dropzone):sunken 底;拖入 dragOver 属性态转 accent
@@ -688,14 +752,20 @@ void StateView::applyTheme() {
         "#stateDropzone[dragOver=\"true\"]{border:2px dashed %12;background:%13;}"
         "#stateLoadName{font-weight:500;}"
         "#stateErrorTitle{font-size:20px;font-weight:600;color:%4;}"
-        "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
-        "#stateFormatChip{color:%1;border:1px solid %2;border-radius:9px;padding:2px 10px;font-size:12px;}"
+        // 片5(设计 .sub/.fmt):路径行 12px mono faint;格式药丸 10px
+        // mono、radius 4、sunken 底 hairline 边 faint 字。
+        "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:12px;}"
+        "#stateFormatChip{color:%1;border:1px solid %10;border-radius:4px;"
+        "padding:3px 8px;font-size:10px;background:%3;"
+        "font-family:'JetBrains Mono','Consolas',monospace;}"
         // 错误详情(加密/损坏原因)须清晰可读:用主文本色 %5(非极淡 faint),
         // 字号 15px、宽松内边距,防中文回退字体行高裁切(F21 手测:原 faint 色几乎
         // 不可见)。
+        // 内距由 contentsMargins 承载(QLabel hfw 不计 QSS padding,写
+        // padding 会裁切折行文案,片5 快照目检定案)。
         "#stateErrBox{font-family:'Microsoft YaHei','Segoe UI',sans-serif;color:%5;"
         "font-size:15px;font-weight:500;"
-        "background:%3;border:1px solid %2;border-radius:9px;padding:12px 18px;}"
+        "background:%3;border:1px solid %2;border-radius:9px;}"
         // 片1 加载卡:统计行 12px muted;进度条 280×5 pill(槽 active 底,
         // chunk accent);取消钮 ghost 三态(设计 .sbtn.ghost)。
         "#stateLoadStat{color:%6;font-size:12px;}"

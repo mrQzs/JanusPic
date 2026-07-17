@@ -1,6 +1,8 @@
 #include "StateView.h"
 
 #include "janus/core/CoreContext.h"
+#include "janus/core/ThemeStyleSheet.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/plugin/IThemeService.h"
@@ -228,6 +230,12 @@ private slots:
         auto* path = v.findChild<QLabel*>(QStringLiteral("stateEmptyPath"));
         QVERIFY(path);
         QCOMPARE(path->text(), QStringLiteral("D:/Photos/空目录"));
+        // 片5:副行说明为设计原文。
+        bool hasSub = false;
+        for (QLabel* l : v.findChildren<QLabel*>())
+            if (l->text() == QStringLiteral("未找到 JanusPic 可显示的图片文件"))
+                hasSub = true;
+        QVERIFY(hasSub);
         const auto chips = v.findChildren<QLabel*>(
             QStringLiteral("stateFormatChip"));
         QStringList chipTexts;
@@ -362,6 +370,94 @@ private slots:
         // 而非只找圆底(复核低4:圆底断言验不出 glyph 缺失)。
         QVERIFY2(hasNear(es, QRect(66, 66, 26, 26), QColor(40, 70, 200), 60),
                  "emptyf 右下 search 角标图形未渲出");
+    }
+
+    // S-STATES 片5:格式 chips 改按注册表实际支持归组(RAW 族并一枚),
+    // 不再硬编码假可用;chips 设计样式段(10px mono/radius 4)。
+    void formatChipsFollowRegistry() {
+        m_ctx->registerBuiltinImageSources();
+        StateView v(m_ctx);
+        v.showEmptyFolder(QStringLiteral("D:/x"));
+        const auto chips =
+            v.findChildren<QLabel*>(QStringLiteral("stateFormatChip"));
+        QStringList t;
+        for (QLabel* c : chips) t << c->text();
+        QVERIFY(t.contains(QStringLiteral("JPG")));    // Qt 内建源
+        QVERIFY(t.contains(QStringLiteral("TIFF")));   // 专用源
+        QVERIFY(t.contains(QStringLiteral("RAW")));    // RAW 族归组一枚
+        QVERIFY(!t.isEmpty() && t.size() <= 10);
+        QCOMPARE(t.count(QStringLiteral("RAW")), 1);
+        const QString ss = v.styleSheet();
+        const int i = ss.indexOf(QStringLiteral("#stateFormatChip{"));
+        QVERIFY(i >= 0);
+        const QString block = ss.mid(i, ss.indexOf(QLatin1Char('}'), i) - i);
+        QVERIFY(block.contains(QStringLiteral("font-size:10px")));
+        QVERIFY(block.contains(QStringLiteral("border-radius:4px")));
+    }
+
+    // S-STATES 片5:四态整件视觉快照(JANUS_SNAP_DIR 门控)——挂真主题
+    // 色(core tokenColor)+全局真 QSS,供人工目检。
+    void statesSnapshot() {
+        const QByteArray snap = qgetenv("JANUS_SNAP_DIR");
+        if (snap.isEmpty()) QSKIP("设 JANUS_SNAP_DIR 输出快照");
+        class RealTheme : public FakeTheme {
+        public:
+            QColor color(janus::plugin::ThemeToken t) const override {
+                return janus::core::tokenColor(t,
+                                               janus::plugin::ThemeMode::Light);
+            }
+        };
+        RealTheme real;
+        m_ctx->registerBuiltinImageSources();
+        m_ctx->services()->unregisterService<janus::plugin::IThemeService>();
+        m_ctx->services()->registerService<janus::plugin::IThemeService>(&real);
+        qApp->setStyleSheet(janus::core::generateStyleSheet(
+            janus::plugin::ThemeMode::Light,
+            janus::plugin::ThemeAccent::Viewer, 100));
+        const auto restore = qScopeGuard([this] {
+            qApp->setStyleSheet(QString());
+            m_ctx->services()->unregisterService<janus::plugin::IThemeService>();
+            m_ctx->services()->registerService<janus::plugin::IThemeService>(
+                m_theme);
+        });
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QStringList recents;
+        for (int i = 0; i < 3; ++i) {
+            const QString p = tmp.path() + QStringLiteral("/r%1.png").arg(i);
+            QImage img(48, 32, QImage::Format_RGB32);
+            img.fill(QColor(60 + i * 60, 120, 180));
+            QVERIFY(img.save(p));
+            recents << p;
+        }
+        StateView v(m_ctx);
+        v.resize(960, 680);
+        v.setRecentFiles(recents);
+        const QString dir = QString::fromLocal8Bit(snap);
+        QVERIFY2(QDir().mkpath(dir), qPrintable(dir));
+
+        v.showWelcome();
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+        auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+        QVERIFY(chip);
+        QTRY_VERIFY_WITH_TIMEOUT(!chip->icon().isNull(), 8000);  // 缩略齐备
+        QVERIFY(v.grab().save(dir + QStringLiteral("/s_states_welcome.png")));
+
+        v.showLoading(QStringLiteral("fjord_pano_huge.tiff"), recents.first());
+        auto* stat = v.findChild<QLabel*>(QStringLiteral("stateLoadStat"));
+        QVERIFY(stat);
+        QTRY_VERIFY_WITH_TIMEOUT(stat->text().contains(QStringLiteral("·")),
+                                 5000);   // 异步大小落定
+        QVERIFY(v.grab().save(dir + QStringLiteral("/s_states_loading.png")));
+
+        v.showError(QStringLiteral("corrupt_layered.psd"),
+                    QStringLiteral("解码失败：文件可能已损坏"));
+        QVERIFY(v.grab().save(dir + QStringLiteral("/s_states_error.png")));
+
+        v.showEmptyFolder(QStringLiteral("D:/Documents/胶片扫描/2025"));
+        QVERIFY(v.grab().save(dir + QStringLiteral("/s_states_emptyf.png")));
     }
 
     // P24 加载态取消钮 + 错误态"用其他程序打开/跳到下一张"。
