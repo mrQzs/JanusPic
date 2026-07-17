@@ -31,7 +31,26 @@ enum Roles {
     MatchStartRole,
     MatchLenRole,
     CmdIndexRole,
+    IsEmptyRole,   // 片3:空态大块行(34px 图标+居中文案)
 };
+
+// 片3(设计 palette.js CATS):分组头 13px 分类图标映射;未知分类无图。
+const char* headerIconId(const QString& title) {
+    static const QHash<QString, const char*> kMap{
+        {QStringLiteral("文件"), "folder"},
+        {QStringLiteral("视图"), "fit"},
+        {QStringLiteral("几何变换"), "crop"},
+        {QStringLiteral("调整"), "adjust"},
+        {QStringLiteral("标注 · 修饰"), "annotate"},
+        {QStringLiteral("工具"), "magnifier"},
+        {QStringLiteral("设置"), "settings"},
+        {QStringLiteral("插件"), "plugins"},
+        {QStringLiteral("帮助"), "info"},
+        {QStringLiteral("最近执行"), "clock"},
+        {QStringLiteral("命令结果"), "plugins"},
+    };
+    return kMap.value(title, nullptr);
+}
 
 // delegate 取色（applyTheme 写入；瞬时浮层，仅主线程读写——非计数器型可变 static）。
 struct PaletteColors {
@@ -51,6 +70,7 @@ public:
         : QStyledItemDelegate(p), m_c(c) {}
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& idx) const override {
+        if (idx.data(IsEmptyRole).toBool()) return QSize(0, 150);
         return idx.data(IsHeaderRole).toBool() ? QSize(0, 28) : QSize(0, 44);
     }
 
@@ -60,11 +80,41 @@ public:
         p->save();
         p->setRenderHint(QPainter::Antialiasing, true);
 
+        // 片3(设计 .pal-empty):空态大块——34px search 图标+居中文案。
+        if (idx.data(IsEmptyRole).toBool()) {
+            const QPixmap pm = qvariant_cast<QPixmap>(idx.data(Qt::DecorationRole));
+            const int cx = r.center().x();
+            int y = r.top() + 42;
+            if (!pm.isNull()) {
+                const int pw = int(pm.deviceIndependentSize().width());
+                p->drawPixmap(cx - pw / 2, y, pm);
+                y += int(pm.deviceIndependentSize().height()) + 12;
+            }
+            p->setPen(c.textFaint);
+            p->drawText(QRect(r.left() + 20, y, r.width() - 40,
+                              r.bottom() - y),
+                        Qt::AlignHCenter | Qt::AlignTop,
+                        idx.data(Qt::DisplayRole).toString());
+            p->restore();
+            return;
+        }
+
         if (idx.data(IsHeaderRole).toBool()) {
+            // 片3(设计 .pal-group):13px 分类图标 + 加字距小号标题。
+            int textLeft = r.left() + 14;
+            const QPixmap pm = qvariant_cast<QPixmap>(idx.data(Qt::DecorationRole));
+            if (!pm.isNull()) {
+                const int pw = int(pm.deviceIndependentSize().width());
+                p->drawPixmap(textLeft, r.center().y() - pw / 2, pm);
+                textLeft += pw + 7;
+            }
             p->setPen(c.textFaint);
             QFont f = opt.font; f.setBold(true); f.setPointSizeF(f.pointSizeF() * 0.82);
+            f.setLetterSpacing(QFont::AbsoluteSpacing, 1.0);   // 设计 .1em 近似
             p->setFont(f);
-            p->drawText(r.adjusted(14, 0, -12, 0), Qt::AlignVCenter | Qt::AlignLeft,
+            p->drawText(QRect(textLeft, r.top(), r.right() - 12 - textLeft,
+                              r.height()),
+                        Qt::AlignVCenter | Qt::AlignLeft,
                         idx.data(Qt::DisplayRole).toString());
             p->restore();
             return;
@@ -160,9 +210,25 @@ private:
     const PaletteColors* m_c;
 };
 
-QListWidgetItem* makeHeader(const QString& title) {
+QListWidgetItem* makeHeader(const QString& title, qreal dpr,
+                            const QColor& tint) {
     auto* it = new QListWidgetItem(title);
     it->setData(IsHeaderRole, true);
+    // 片3:分类图标在建行时按当前主题色/DPR 生成一次(rebuild 每次
+    // popup 都重跑,主题切换自然重出;绘制期不做 SVG 渲染)。
+    if (const char* icon = headerIconId(title))
+        it->setData(Qt::DecorationRole,
+                    IconRepository::pixmap(QLatin1String(icon), tint, 13, dpr));
+    it->setFlags(Qt::NoItemFlags);
+    return it;
+}
+
+QListWidgetItem* makeEmpty(const QString& text, qreal dpr, const QColor& tint) {
+    auto* it = new QListWidgetItem(text);
+    it->setData(IsHeaderRole, true);
+    it->setData(IsEmptyRole, true);
+    it->setData(Qt::DecorationRole,
+                IconRepository::pixmap(QStringLiteral("search"), tint, 34, dpr));
     it->setFlags(Qt::NoItemFlags);
     return it;
 }
@@ -401,7 +467,9 @@ void CommandPalette::rebuild() {
             for (const auto& c : m_commands)
                 if (c.id == id) { recent.append(c); break; }
         if (!recent.isEmpty()) {
-            m_list->addItem(makeHeader(QStringLiteral("最近执行")));
+            m_list->addItem(makeHeader(QStringLiteral("最近执行"),
+                                       devicePixelRatioF(),
+                                       g_colors.textFaint));
             for (const auto& c : recent) {
                 const int idx = m_commands.indexOf(c);
                 m_list->addItem(makeRow(c, idx, -1, 0));
@@ -415,7 +483,11 @@ void CommandPalette::rebuild() {
             bool head = false;
             for (int i = 0; i < m_commands.size(); ++i) {
                 if (m_commands[i].category != cat) continue;
-                if (!head) { m_list->addItem(makeHeader(cat)); head = true; }
+                if (!head) {
+                    m_list->addItem(makeHeader(cat, devicePixelRatioF(),
+                                               g_colors.textFaint));
+                    head = true;
+                }
                 m_list->addItem(makeRow(m_commands[i], i, -1, 0));
             }
         }
@@ -430,9 +502,14 @@ void CommandPalette::rebuild() {
     } else {
         const auto ranked = rankCommands(q, m_commands);
         if (ranked.isEmpty()) {
-            m_list->addItem(makeHeader(QStringLiteral("没有匹配「%1」的命令").arg(q)));
+            // 片3(设计 .pal-empty):空态改大块(34px search 图标+文案)。
+            m_list->addItem(makeEmpty(
+                QStringLiteral("没有匹配「%1」的命令").arg(q),
+                devicePixelRatioF(), g_colors.textFaint));
         } else {
-            m_list->addItem(makeHeader(QStringLiteral("命令结果")));
+            m_list->addItem(makeHeader(QStringLiteral("命令结果"),
+                                       devicePixelRatioF(),
+                                       g_colors.textFaint));
             const QString ql = q.toLower();
             for (const auto& c : ranked) {
                 const int idx = m_commands.indexOf(c);

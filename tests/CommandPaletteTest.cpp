@@ -11,6 +11,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QSignalSpy>
@@ -210,6 +211,51 @@ private slots:
         const QString ss = panel->styleSheet();
         QVERIFY(ss.contains(QStringLiteral("#cmdPaletteFoot{")));
         QVERIFY(ss.contains(QStringLiteral("#cmdPaletteKeyChip{")));
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
+    // S-CMD 片3(设计 .pal-group/.pal-empty):分组头带 13px 分类图标;
+    // 搜索无结果=34px search 大图标+居中文案的空态块(非一行小字)。
+    void view_groupHeaderIconsAndEmptyState() {
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                                     QStringLiteral("PaletteGroup"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        FakeTheme theme;
+        ctx.services()->registerService<janus::plugin::IThemeService>(&theme);
+        CommandPalette pal(&ctx);
+        pal.setCommands({
+            mk("builtin/文件/打开", QStringLiteral("打开"), QStringLiteral("文件")),
+            mk("com.janus.color-adjust.dialog", QStringLiteral("调色"),
+               QStringLiteral("调整")),
+        });
+        pal.popup();
+
+        auto* list = pal.findChild<QListWidget*>(QStringLiteral("cmdPaletteList"));
+        QVERIFY(list);
+        int headersWithIcon = 0;
+        for (int i = 0; i < list->count(); ++i) {
+            QListWidgetItem* it = list->item(i);
+            if ((it->flags() & Qt::ItemIsSelectable) || it->text().isEmpty())
+                continue;
+            if (!qvariant_cast<QPixmap>(it->data(Qt::DecorationRole)).isNull())
+                ++headersWithIcon;
+        }
+        QVERIFY2(headersWithIcon >= 2, "分组头未携分类图标");
+
+        pal.setQueryForTest(QStringLiteral("zzz不可能匹配"));
+        QCOMPARE(pal.commandRowCountForTest(), 0);
+        bool bigEmptyIcon = false, hasCopy = false;
+        for (int i = 0; i < list->count(); ++i) {
+            QListWidgetItem* it = list->item(i);
+            if (it->flags() & Qt::ItemIsSelectable) continue;
+            const QPixmap pm =
+                qvariant_cast<QPixmap>(it->data(Qt::DecorationRole));
+            if (!pm.isNull() && pm.deviceIndependentSize().width() >= 30)
+                bigEmptyIcon = true;
+            if (it->text().contains(QStringLiteral("没有匹配"))) hasCopy = true;
+        }
+        QVERIFY2(bigEmptyIcon, "空态未渲 34px search 大图标");
+        QVERIFY(hasCopy);
         ctx.services()->unregisterService<janus::plugin::IThemeService>();
     }
 
