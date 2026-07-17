@@ -58,6 +58,9 @@ private slots:
     void tipBubbleShowsOnHover();       // 片2:hover 弹 HUD 气泡(操作名+快捷键),leave 隐
     void tipBubbleFlipsOnRightHalf();   // 片2:条在画布右半区 → 气泡左弹
     void nativeTooltipSuppressed();     // 片2:按钮原生 QToolTip 被拦(双气泡防重)
+    void lostReleaseEndsDrag();         // 复核修正:失活期窗外松开,无键 move 收尾拖拽
+    void tipHidesOnToolbarMove();       // 复核修正:条重排/移动收气泡(防悬空分离)
+    void tipHidesOnWindowDeactivate();  // 复核修正:窗口失活收气泡
 };
 
 void FloatToolbarTest::buttonsAndIconsPresent() {
@@ -283,6 +286,63 @@ void FloatToolbarTest::nativeTooltipSuppressed() {
     QHelpEvent help(QEvent::ToolTip, QPoint(2, 2), b->mapToGlobal(QPoint(2, 2)));
     QApplication::sendEvent(b, &help);
     QVERIFY2(!QToolTip::isVisible(), "原生 tooltip 应被拦截(自绘气泡防双显)");
+}
+
+// 复核修正(Codex 中):拖拽期 Alt+Tab、在别的窗口松开 → release 不达本条。
+// 首个无按键 mouseMove 应视为拖拽收尾:复位状态/投影,提交落点。
+void FloatToolbarTest::lostReleaseEndsDrag() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* fx = qobject_cast<QGraphicsDropShadowEffect*>(bar.graphicsEffect());
+    QVERIFY(fx);
+    const qreal rest = fx->blurRadius();
+    const QPoint g = bar.gripRect().center();
+    QSignalSpy moved(&bar, SIGNAL(placementChanged()));
+    QTest::mousePress(&bar, Qt::LeftButton, {}, g);
+    QVERIFY(fx->blurRadius() > rest);
+    // release 丢失后返回:第一个无按键 move(buttons=NoButton)
+    const QPoint back = g + QPoint(24, 18);
+    QMouseEvent lost(QEvent::MouseMove, QPointF(back), bar.mapToGlobal(back),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&bar, &lost);
+    QCOMPARE(fx->blurRadius(), rest);                  // 投影复位 = 拖拽已收尾
+    QCOMPARE(moved.count(), 1);                        // 落点已提交
+    const QPoint before = bar.pos();
+    QMouseEvent idle(QEvent::MouseMove, QPointF(back + QPoint(40, 0)),
+                     bar.mapToGlobal(back + QPoint(40, 0)),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&bar, &idle);
+    QCOMPARE(bar.pos(), before);                       // 不再跟随移动
+}
+
+// 复核修正(Codex 低):气泡位置只在 Enter 时算;条重排/移动后须收起,防悬空分离。
+void FloatToolbarTest::tipHidesOnToolbarMove() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* b = bar.findChild<QToolButton*>(QStringLiteral("ftFit"));
+    QEnterEvent enter(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2));
+    QApplication::sendEvent(b, &enter);
+    QWidget* tip = bar.tipBubbleForTest();
+    QVERIFY(tip && tip->isVisible());
+    bar.move(bar.pos() + QPoint(30, 20));              // 条移动(拖拽外路径:重排)
+    QVERIFY2(!tip->isVisible(), "条移动后气泡应收起");
+}
+
+// 复核修正(Codex 低):窗口失活(键盘切走,鼠标未动)应收起气泡。
+void FloatToolbarTest::tipHidesOnWindowDeactivate() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* b = bar.findChild<QToolButton*>(QStringLiteral("ftInfo"));
+    QEnterEvent enter(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2));
+    QApplication::sendEvent(b, &enter);
+    QWidget* tip = bar.tipBubbleForTest();
+    QVERIFY(tip && tip->isVisible());
+    QEvent deact(QEvent::WindowDeactivate);
+    QApplication::sendEvent(&host, &deact);
+    QVERIFY2(!tip->isVisible(), "窗口失活应收起气泡");
 }
 
 QTEST_MAIN(FloatToolbarTest)

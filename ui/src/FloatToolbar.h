@@ -63,6 +63,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;   // 把手双击复位
     void leaveEvent(QEvent* e) override;              // 清把手 hover 态
+    void moveEvent(QMoveEvent* e) override;           // 条位移收气泡(防悬空分离)
+    void resizeEvent(QResizeEvent* e) override;       // 条重排收气泡
     void changeEvent(QEvent* e) override;             // 字体变化重算/重渲
     bool event(QEvent* e) override;                   // DevicePixelRatioChange 重渲图标(F16/P58)
     bool eventFilter(QObject* o, QEvent* e) override; // 按钮 hover 显隐气泡+拦原生 tooltip
@@ -73,6 +75,7 @@ private:
     void addSeparator(QVBoxLayout* col);
     void showTipFor(QToolButton* b);     // HUD 气泡:右弹,条在画布右半区时左弹
     void hideTip();
+    void finishDrag(QPoint pos);         // 拖拽收尾(正常 release 与丢失捕获共用)
     void relayoutMetrics();              // 按字高派生按钮/图标/边距
     void applyShadow();                  // 投影随拖拽态:静止 shadow-3 / 拖拽升影
     int  edgeMargin() const;             // 画布内钳制留边

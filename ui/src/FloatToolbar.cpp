@@ -21,6 +21,9 @@ namespace {
 const QColor kHudBg(35, 39, 47, 199);      // oklch(0.22 0.02 250 / 0.78)
 const QColor kHudText(249, 250, 251);      // oklch(0.98) 近白
 const QColor kTipKey(168, 203, 221);       // 键位段 oklch(0.8 0.06 220) 淡青
+// 拖拽升影系数(设计「轻微升影」):投影与边缘钳制留白同源放大,
+// 保证 shadow-overlay 贴边不被视口裁掉(复核修正 Codex 低)。
+constexpr qreal kDragShadowK = 1.25;
 }  // namespace
 
 // 快捷键气泡(设计 .ft-btn .tip):hover 按钮时在条旁弹出,HUD 恒定深底,
@@ -213,7 +216,7 @@ void FloatToolbar::applyShadow() {
     if (!m_shadow) return;
     // 静止 shadow-3;拖拽中升为 shadow-overlay(blur/offset 同步放大)。
     const qreal h = fontMetrics().height();
-    const qreal k = m_dragging ? 1.7 : 1.0;
+    const qreal k = m_dragging ? kDragShadowK : 1.0;
     m_shadow->setBlurRadius(h * 1.5 * k);
     m_shadow->setOffset(0, h * 0.25 * k);
 }
@@ -254,8 +257,10 @@ void FloatToolbar::retint(const Theme& t) {
 
 int FloatToolbar::edgeMargin() const {
     // 注:留白至少容纳投影外扩(blur+offset),贴边时阴影不被视口裁掉。
-    // 1.75×字高 ≈ blur(1.5h)+offset(0.25h),兼作设计稿 8px 视觉留白。
-    return std::max(6, int(std::lround(fontMetrics().height() * 1.75)));
+    // 1.75×字高 ≈ blur(1.5h)+offset(0.25h),兼作设计稿 8px 视觉留白;
+    // 拖拽中随升影同源放大(复核修正 Codex 低:钳制曾只留静止口径)。
+    const qreal k = m_dragging ? kDragShadowK : 1.0;
+    return std::max(6, int(std::lround(fontMetrics().height() * 1.75 * k)));
 }
 
 QPoint FloatToolbar::clampedTo(const QRect& area, QPoint p) const {
@@ -318,6 +323,9 @@ void FloatToolbar::showTipFor(QToolButton* b) {
     m_tip->move(tx, ty);
     m_tip->raise();
     m_tip->show();
+    // 复核修正(Codex 低):窗口失活(键盘切走,鼠标不动)不会给按钮发 Leave,
+    // 气泡残留——顶层装 filter 拦 WindowDeactivate 收起(重复安装安全)。
+    if (QWidget* top = window()) top->installEventFilter(this);
 }
 
 void FloatToolbar::hideTip() {
@@ -325,6 +333,10 @@ void FloatToolbar::hideTip() {
 }
 
 bool FloatToolbar::eventFilter(QObject* o, QEvent* e) {
+    if (o == window() && e->type() == QEvent::WindowDeactivate) {
+        hideTip();   // 失活收气泡(复核修正 Codex 低)
+        return QWidget::eventFilter(o, e);
+    }
     auto* b = qobject_cast<QToolButton*>(o);
     if (b && m_buttons.contains(b)) {
         switch (e->type()) {
@@ -384,6 +396,13 @@ void FloatToolbar::mousePressEvent(QMouseEvent* e) {
 }
 
 void FloatToolbar::mouseMoveEvent(QMouseEvent* e) {
+    if (m_dragging && !(e->buttons() & Qt::LeftButton)) {
+        // 复核修正(Codex 中):拖拽期失活(Alt+Tab)并在别的窗口松开,release
+        // 不达本条,m_dragging 卡死——首个无按键 move 视为拖拽收尾。
+        finishDrag(e->pos());
+        e->accept();
+        return;
+    }
     if (m_dragging && parentWidget()) {
         const QPoint target = mapToParent(e->pos()) - m_dragOffset;
         move(clampedTo(parentWidget()->rect(), target));
@@ -400,23 +419,27 @@ void FloatToolbar::mouseMoveEvent(QMouseEvent* e) {
     QWidget::mouseMoveEvent(e);
 }
 
+void FloatToolbar::finishDrag(QPoint pos) {
+    m_dragging = false;
+    applyShadow();   // 释放落回 shadow-3
+    // 落点仍在把手上则保持抓手可供性,否则还原默认光标。
+    m_gripHover = gripRect().contains(pos);
+    if (m_gripHover) setCursor(Qt::OpenHandCursor); else unsetCursor();
+    update();
+    if (QWidget* p = parentWidget()) {
+        const int spanX = std::max(1, p->width()  - width());
+        const int spanY = std::max(1, p->height() - height());
+        // 父恰好不大于条时 span 退化为 1,比值可能越出 [0,1]:钳回语义域。
+        m_rel = QPointF(std::clamp(double(x()) / spanX, 0.0, 1.0),
+                        std::clamp(double(y()) / spanY, 0.0, 1.0));
+        m_hasCustomPos = true;
+        emit placementChanged();
+    }
+}
+
 void FloatToolbar::mouseReleaseEvent(QMouseEvent* e) {
     if (m_dragging && e->button() == Qt::LeftButton) {
-        m_dragging = false;
-        applyShadow();   // 释放落回 shadow-3
-        // 落点仍在把手上则保持抓手可供性,否则还原默认光标。
-        m_gripHover = gripRect().contains(e->pos());
-        if (m_gripHover) setCursor(Qt::OpenHandCursor); else unsetCursor();
-        update();
-        if (QWidget* p = parentWidget()) {
-            const int spanX = std::max(1, p->width()  - width());
-            const int spanY = std::max(1, p->height() - height());
-            // 父恰好不大于条时 span 退化为 1,比值可能越出 [0,1]:钳回语义域。
-            m_rel = QPointF(std::clamp(double(x()) / spanX, 0.0, 1.0),
-                            std::clamp(double(y()) / spanY, 0.0, 1.0));
-            m_hasCustomPos = true;
-            emit placementChanged();
-        }
+        finishDrag(e->pos());
         e->accept();
         return;
     }
@@ -444,6 +467,18 @@ void FloatToolbar::leaveEvent(QEvent* e) {
         update();
     }
     QWidget::leaveEvent(e);
+}
+
+void FloatToolbar::moveEvent(QMoveEvent* e) {
+    // 复核修正(Codex 低):气泡位置只在按钮 Enter 时算,条重排/移动后
+    // 会悬空分离——任何位移一律收起(下次 hover 重弹)。
+    hideTip();
+    QWidget::moveEvent(e);
+}
+
+void FloatToolbar::resizeEvent(QResizeEvent* e) {
+    hideTip();
+    QWidget::resizeEvent(e);
 }
 
 void FloatToolbar::changeEvent(QEvent* e) {
