@@ -380,17 +380,20 @@ void ImageView::positionMagnifier() {
     const QSize sz = m_magnifier->size();
     // F04 片3:四角停靠(默认右上;记录在案偏差:设计默认右下,本仓
     // 右下属鸟瞰,dock 到右下时鸟瞰让位)。
-    // 终轮低3:小视口钳制——右/下锚点算出负坐标时收回视口内,面板
-    // 至少露出左上角可关。
-    const int xr = std::max(vp.left(), vp.right() - sz.width() - kOverlayMargin + 1);
+    // 终轮低3/确认轮:小视口钳制——视口窄于面板时右对齐(关闭钮在面板
+    // 右上,保它可达优先于露出标题),矮于面板时贴顶(保头部栏可达)。
+    const bool tooNarrow = vp.width() < sz.width() + 2 * kOverlayMargin;
+    const bool tooShort = vp.height() < sz.height() + 2 * kOverlayMargin;
+    // 右对齐坐标:视口过窄时去掉边距贴右(x 可为负,左侧被裁)。
+    const int xr = vp.right() - sz.width() + 1 - (tooNarrow ? 0 : kOverlayMargin);
     const int yb = std::max(vp.top(), vp.bottom() - sz.height() - kOverlayMargin + 1);
-    const int xl = vp.left() + kOverlayMargin;
-    const int yt = vp.top() + kOverlayMargin;
+    const int xl = tooNarrow ? xr : vp.left() + kOverlayMargin;
+    const int yt = vp.top() + (tooShort ? 0 : kOverlayMargin);
     switch (m_magnifierCorner) {
-        case 1:  m_magnifier->move(xr, yb); break;   // 右下
-        case 2:  m_magnifier->move(xl, yb); break;   // 左下
-        case 3:  m_magnifier->move(xl, yt); break;   // 左上
-        default: m_magnifier->move(xr, yt); break;   // 右上
+        case 1:  m_magnifier->move(xr, tooShort ? yt : yb); break;   // 右下
+        case 2:  m_magnifier->move(xl, tooShort ? yt : yb); break;   // 左下
+        case 3:  m_magnifier->move(xl, yt); break;                   // 左上
+        default: m_magnifier->move(xr, yt); break;                   // 右上
     }
 }
 
@@ -399,6 +402,12 @@ void ImageView::positionMagnifierHint() {
     if (!m_magnifierHint) return;
     m_magnifierHint->adjustSize();
     const QRect vp = viewport()->rect();
+    // 确认轮:视口装不下提示丸时干脆不显(退化场景,半截丸无意义)。
+    if (m_magnifierHint->width() > vp.width()
+        || m_magnifierHint->height() > vp.height()) {
+        m_magnifierHint->hide();
+        return;
+    }
     m_magnifierHint->move(
         std::max(0, (vp.width() - m_magnifierHint->width()) / 2),
         std::max(0, vp.bottom() - m_magnifierHint->height()
@@ -656,6 +665,21 @@ void ImageView::keyPressEvent(QKeyEvent* e) {
         cancelCropSelection();
         e->accept();
         return;
+    }
+    // F04 终轮确认:P/G 走画布 keyPress(非快捷键表)——插件命令即便被
+    // 用户重绑为 P/G 也不会构成 ambiguous shortcut;焦点在输入控件时
+    // 事件根本不到画布,自然让位。
+    if (m_magnifierEnabled && m_magnifier && e->modifiers() == Qt::NoModifier) {
+        if (e->key() == Qt::Key_P) {
+            m_magnifier->setPinned(!m_magnifier->isPinned());
+            e->accept();
+            return;
+        }
+        if (e->key() == Qt::Key_G) {
+            m_magnifier->setPixelGridEnabled(!m_magnifier->pixelGridEnabled());
+            e->accept();
+            return;
+        }
     }
     QGraphicsView::keyPressEvent(e);
 }

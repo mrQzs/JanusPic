@@ -48,6 +48,7 @@ protected:
 
 private:
     void relayoutSwatch();                  // 由字体度量重算色板边长 + 圆角
+    void relayoutMagSwatch();               // F04:画中画色块同上(字体变化共用)
 
     QLabel* m_camera  = nullptr;   // 「相机 · 日期」常驻组
     QLabel* m_page    = nullptr;   // T8.2:「页 x/N」段(多页才可见)

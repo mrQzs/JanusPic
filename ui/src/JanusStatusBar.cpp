@@ -165,13 +165,7 @@ void JanusStatusBar::setMagnifierInfo(int zoomFactor, QPoint sourcePixel,
     m_magnifier->setVisible(true);
     if (m_magSwatch) {   // 终轮低4:采样色小块(字高派生,同 sbSwatch)
         m_magSwatchColor = c;
-        const int s = std::max(8, fontMetrics().height() - 4);
-        m_magSwatch->setFixedSize(s, s);
-        m_magSwatch->setStyleSheet(
-            QStringLiteral("background:%1;border:1px solid "
-                           "rgba(255,255,255,0.25);border-radius:%2px;")
-                .arg(c.name())
-                .arg(std::max(2, s / 4)));
+        relayoutMagSwatch();
         m_magSwatch->setVisible(true);
     }
 }
@@ -204,7 +198,21 @@ void JanusStatusBar::changeEvent(QEvent* e) {
     if (e->type() == QEvent::FontChange || e->type() == QEvent::StyleChange) {
         if (m_mono) m_mono->setFont(monoFont(font()));
         relayoutSwatch();
+        relayoutMagSwatch();   // F04 终轮确认:画中画色块同步随字体缩放
     }
+}
+
+// F04 终轮确认:画中画采样色块尺寸/样式重算(setMagnifierInfo 与字体
+// 变化共用;无色时隐藏态不动)。
+void JanusStatusBar::relayoutMagSwatch() {
+    if (!m_magSwatch || !m_magSwatchColor.isValid()) return;
+    const int s = std::max(8, fontMetrics().height() - 4);
+    m_magSwatch->setFixedSize(s, s);
+    m_magSwatch->setStyleSheet(
+        QStringLiteral("background:%1;border:1px solid "
+                       "rgba(255,255,255,0.25);border-radius:%2px;")
+            .arg(m_magSwatchColor.name())
+            .arg(std::max(2, s / 4)));
 }
 
 void JanusStatusBar::setCameraInfo(const QString& text) {

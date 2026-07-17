@@ -1452,29 +1452,24 @@ void MainWindow::buildMenus() {
             });
     // F04 片3:P/G 裸键(仅面板开启时启用;文本控件聚焦时经
     // ShortcutOverride 自然让位,同 F18 Space/,/. 模式)。
-    m_magnifierPinAct = new QAction(QStringLiteral("固定取样点"), this);
+    // F04 终轮确认:P/G 不进快捷键表(Qt 对同时匹配的多上下文快捷键判
+    // ambiguous 而非择优,插件命令重绑 P/G 即双双失效)——实际按键由
+    // ImageView::keyPressEvent 处理;动作保留供程序触发/可发现性,
+    // 提示文案标注键位。
+    m_magnifierPinAct = new QAction(QStringLiteral("固定取样点 (P)"), this);
     m_magnifierPinAct->setObjectName(QStringLiteral("actMagnifierPin"));
-    m_magnifierPinAct->setShortcut(QKeySequence(Qt::Key_P));
-    // 终轮中5:挂画布窗口件域(WidgetWithChildrenShortcut)——比窗口域
-    // 更特定,插件命令即使被用户重绑为 P/G 也不构成 ambiguous shortcut;
-    // 焦点在画布(采样场景)时生效,焦点在浏览坞/输入框时自然让位。
-    m_magnifierPinAct->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     m_magnifierPinAct->setEnabled(false);
     connect(m_magnifierPinAct, &QAction::triggered, this, [this]() {
         if (auto* p = m_view->findChild<MagnifierPanel*>())
             p->setPinned(!p->isPinned());
     });
-    m_view->addAction(m_magnifierPinAct);
-    m_magnifierGridAct = new QAction(QStringLiteral("像素网格"), this);
+    m_magnifierGridAct = new QAction(QStringLiteral("像素网格 (G)"), this);
     m_magnifierGridAct->setObjectName(QStringLiteral("actMagnifierGrid"));
-    m_magnifierGridAct->setShortcut(QKeySequence(Qt::Key_G));
-    m_magnifierGridAct->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     m_magnifierGridAct->setEnabled(false);
     connect(m_magnifierGridAct, &QAction::triggered, this, [this]() {
         if (auto* p = m_view->findChild<MagnifierPanel*>())
             p->setPixelGridEnabled(!p->pixelGridEnabled());
     });
-    m_view->addAction(m_magnifierGridAct);
     // F04 片3:停靠角变化 → 信息 HUD 左上让位重算。
     connect(m_view, &ImageView::magnifierDockChanged, this,
             [this](int) { updateHud(); });

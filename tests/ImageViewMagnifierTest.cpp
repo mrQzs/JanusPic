@@ -306,6 +306,25 @@ private slots:
         QVERIFY(hint->isHidden());
     }
 
+    void pgKeysHandledByCanvasKeyPress() {
+        // 终轮确认:P/G 走画布 keyPressEvent(不进快捷键表,防插件重绑
+        // ambiguous);面板关着时不消费。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        QTest::keyClick(&view, Qt::Key_P);
+        QVERIFY(panel->isPinned());
+        QTest::keyClick(&view, Qt::Key_P);
+        QVERIFY(!panel->isPinned());
+        QTest::keyClick(&view, Qt::Key_G);
+        QVERIFY(!panel->pixelGridEnabled());
+        view.setMagnifierEnabled(false);
+        QTest::keyClick(&view, Qt::Key_P);   // 关面板:不消费不置位
+        QVERIFY(!panel->isPinned());
+    }
+
     void zoomChangeReemitsReadoutForStatusBar() {
         // F04 片3:倍率变化须重发 magnifierReadoutChanged(状态栏「画中画 N×」)。
         ImageView view;

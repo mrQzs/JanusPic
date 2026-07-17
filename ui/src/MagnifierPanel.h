@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QPoint>
 #include <QRect>
@@ -99,6 +100,7 @@ private:
     DragRoute m_dragRoute = DragRoute::None;   // 进行中拖拽的会话路由
     DragRoute m_lastPressRoute = DragRoute::None;   // 末次按下路由(双击配对)
     DragRoute m_lastRightPressRoute = DragRoute::None;   // 右键按下路由(菜单晚到)
+    QElapsedTimer m_rightRouteTimer;                     // 存底限时(2s 过期作废)
     quint64   m_lastPressTs = 0;                    // 末次按下时间戳
     Qt::MouseButton m_lastPressBtn = Qt::NoButton;  // 双击配对:同键
     QPoint    m_lastPressPos;                       // 双击配对:同近点

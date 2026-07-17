@@ -203,6 +203,16 @@ private slots:
                        Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(&panel, &px);
         QCOMPARE(panel.zoom(), 8);    // 50px ≥ 48 → 一档
+
+        // 确认轮:方向反转丢弃旧余量——+100 后 -40 不得凑成 +60 上跳,
+        // 再 -80 凑满 -120 才降档。
+        panel.setZoom(4);
+        wheelAngle(100);
+        QCOMPARE(panel.zoom(), 4);    // 余量 +100
+        wheelAngle(-40);
+        QCOMPARE(panel.zoom(), 4);    // 反向:余量重记 -40
+        wheelAngle(-80);
+        QCOMPARE(panel.zoom(), 2);    // -120 → 降一档
     }
 
     void contextMenuAfterReleaseFollowsRightPressRoute() {

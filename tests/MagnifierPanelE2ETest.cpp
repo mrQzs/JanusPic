@@ -138,8 +138,10 @@ private slots:
         auto* pinAct = window.findChild<QAction*>(QStringLiteral("actMagnifierPin"));
         auto* gridAct = window.findChild<QAction*>(QStringLiteral("actMagnifierGrid"));
         QVERIFY(act && pinAct && gridAct);
-        QCOMPARE(pinAct->shortcut(), QKeySequence(Qt::Key_P));
-        QCOMPARE(gridAct->shortcut(), QKeySequence(Qt::Key_G));
+        // 终轮确认:P/G 不进快捷键表(防插件重绑 ambiguous),实际按键
+        // 由画布 keyPressEvent 处理;动作供程序触发,无 shortcut。
+        QVERIFY(pinAct->shortcut().isEmpty());
+        QVERIFY(gridAct->shortcut().isEmpty());
         QVERIFY(!pinAct->isEnabled());               // 面板关着:禁用
 
         act->setChecked(true);
@@ -149,13 +151,16 @@ private slots:
         auto* pinBtn  = panel->findChild<QAbstractButton*>(QStringLiteral("magPin"));
         auto* gridBtn = panel->findChild<QAbstractButton*>(QStringLiteral("magGrid"));
         QVERIFY(pinBtn && gridBtn);
-        pinAct->trigger();
+        // 真实按键派发:P/G 打在画布上翻转固定/网格。
+        QTest::keyClick(canvas, Qt::Key_P);
         QVERIFY(pinBtn->isChecked());                // P → 固定
-        pinAct->trigger();
+        QTest::keyClick(canvas, Qt::Key_P);
         QVERIFY(!pinBtn->isChecked());
         QVERIFY(gridBtn->isChecked());               // 默认网格开
-        gridAct->trigger();
+        QTest::keyClick(canvas, Qt::Key_G);
         QVERIFY(!gridBtn->isChecked());              // G → 关网格
+        gridAct->trigger();                          // 程序触发路径仍可用
+        QVERIFY(gridBtn->isChecked());
 
         // HUD 左上让位:开图像信息 HUD → dock 面板到左上 → HUD 隐;离开恢复。
         QAction* hudAct = nullptr;
