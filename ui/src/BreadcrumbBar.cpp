@@ -5,11 +5,19 @@
 #include <QLabel>
 #include <QToolButton>
 
+#include <algorithm>
+
 namespace janus::ui {
 
 BreadcrumbBar::BreadcrumbBar(QWidget* parent) : QWidget(parent) {
+    // S-BROWSE 片2(设计 .crumb):整条=凹陷槽(sunken 底+hairline 边+
+    // 圆角,QSS 段经 #fbCrumbs 命中),段为内嵌轻药丸;高 32px 档按字高派生。
+    setObjectName(QStringLiteral("fbCrumbs"));
+    const int fh = fontMetrics().height();
+    setFixedHeight(std::max(28, fh * 2));
     m_layout = new QHBoxLayout(this);
-    m_layout->setContentsMargins(0, 0, 0, 0);
+    m_layout->setContentsMargins(std::max(6, qRound(fh * 0.5)), 0,
+                                 std::max(6, qRound(fh * 0.5)), 0);
     m_layout->setSpacing(1);
 }
 
@@ -36,12 +44,19 @@ void BreadcrumbBar::setPath(const QString& dir) {
         btn->setText(parts[i]);
         btn->setAutoRaise(true);
         btn->setCursor(Qt::PointingHandCursor);
+        // 段药丸(设计 .crumb-seg):hover 轻底;当前段(末段)加粗无底
+        // ——样式经全局属性段(rebuildStyleSheet)命中。
+        btn->setProperty("janusCrumbSeg", true);
+        if (i == parts.size() - 1) btn->setProperty("janusCrumbCur", true);
         const QString target = cum;
         connect(btn, &QToolButton::clicked, this, [this, target] { emit navigate(target); });
         m_layout->addWidget(btn);
 
-        if (i < parts.size() - 1)
-            m_layout->addWidget(new QLabel(QStringLiteral("›"), this));
+        if (i < parts.size() - 1) {
+            auto* sep = new QLabel(QStringLiteral("›"), this);
+            sep->setProperty("janusCrumbSep", true);   // 设计 .crumb-sep:faint
+            m_layout->addWidget(sep);
+        }
     }
     m_layout->addStretch(1);
 }

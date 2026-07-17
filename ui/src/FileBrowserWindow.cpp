@@ -128,8 +128,15 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
     const QColor surface  = tokenColor(ThemeToken::Surface, mode);
     const QColor hairline = tokenColor(ThemeToken::Hairline, mode);
     const QColor text     = tokenColor(ThemeToken::Text, mode);
+    const QColor sunken   = tokenColor(ThemeToken::SurfaceSunken, mode);
+    const QColor hover    = tokenColor(ThemeToken::SurfaceHover, mode);
+    const QColor active   = tokenColor(ThemeToken::SurfaceActive, mode);
+    const QColor muted    = tokenColor(ThemeToken::TextMuted, mode);
+    const QColor faint    = tokenColor(ThemeToken::TextFaint, mode);
+    const QColor accent   = tokenColor(ThemeToken::AccentCyan, mode);
+    const QColor accSoft  = tokenColor(ThemeToken::AccentCyanSoft, mode);
 
-    const QString qss = QStringLiteral(
+    QString qss = QStringLiteral(
         "janus--ui--FileBrowserWindow QSplitter::handle { background:%2; }"
         "janus--ui--FolderTreePanel,"
         "janus--ui--FileInfoPanel,"
@@ -138,6 +145,38 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         " background:%1; color:%3; border:1px solid %2;"
         "}")
         .arg(surface.name(), hairline.name(), text.name());
+    // S-BROWSE 片2(设计 .browsebar/.crumb/.bb-search):浏览工具栏 surface
+    // 底+下缘发丝线;导航钮 30px 药丸 hover/checked 强调;面包屑凹槽+段
+    // 药丸(当前段加粗无底);搜索框 sunken 底、聚焦 accent 描边。
+    qss += QStringLiteral(
+        "janus--ui--FileBrowserWindow QToolBar {"
+        " background:%1; border:0; border-bottom:1px solid %2; padding:4px 8px;"
+        " spacing:6px; }"
+        "janus--ui--FileBrowserWindow QToolBar QToolButton {"
+        " border:none; border-radius:7px; padding:5px; color:%5; }"
+        "janus--ui--FileBrowserWindow QToolBar QToolButton:hover {"
+        " background:%3; color:%7; }"
+        "janus--ui--FileBrowserWindow QToolBar QToolButton:pressed {"
+        " background:%4; }"
+        "janus--ui--FileBrowserWindow QToolBar QToolButton:checked {"
+        " background:%9; color:%8; }"
+        "#fbCrumbs { background:%10; border:1px solid %2; border-radius:7px; }"
+        "#fbCrumbs QToolButton[janusCrumbSeg=\"true\"] {"
+        " border:none; background:transparent; border-radius:4px;"
+        " padding:2px 7px; color:%5; }"
+        "#fbCrumbs QToolButton[janusCrumbSeg=\"true\"]:hover {"
+        " background:%3; color:%7; }"
+        "#fbCrumbs QToolButton[janusCrumbCur=\"true\"] {"
+        " color:%7; font-weight:500; }"
+        "#fbCrumbs QLabel[janusCrumbSep=\"true\"] { color:%6; }"
+        "QLineEdit#fbSearch {"
+        " background:%10; border:1px solid %2; border-radius:7px;"
+        " padding:4px 10px; color:%7; }"
+        "QLineEdit#fbSearch:focus { border-color:%8; }")
+        .arg(surface.name(), hairline.name(), hover.name(), active.name(),
+             muted.name(), faint.name(), text.name(), accent.name(),
+             accSoft.name())
+        .arg(sunken.name());
     window->setStyleSheet(qss);
 }
 
@@ -435,7 +474,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     nav->addSeparator();
     // 搜索
     auto* search = new QLineEdit;
+    search->setObjectName(QStringLiteral("fbSearch"));   // S-BROWSE 片2:QSS 段命中
     search->setPlaceholderText(tr("搜索…"));
+    search->setFixedWidth(fontMetrics().height() * 13);   // 设计 210px 档
+    search->setClearButtonEnabled(true);
     d->searchBox = search;   // 换目录时更新「在「X」中搜索…」占位
 
     // 角落快捷:新建文件夹(设计;放映选中已落地于菜单栏角落快捷栏)。

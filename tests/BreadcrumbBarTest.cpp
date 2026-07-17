@@ -2,6 +2,7 @@
 
 #include <QtTest/QtTest>
 #include <QDir>
+#include <QLabel>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -11,6 +12,37 @@ using janus::ui::BreadcrumbBar;
 class BreadcrumbBarTest : public QObject {
     Q_OBJECT
 private slots:
+    // S-BROWSE 片2:凹槽+段药丸契约——容器 objectName/段属性/当前段唯一
+    // 加权/分隔 faint 属性(样式经 rebuildStyleSheet 全局段命中)。
+    void crumbPillPropertiesContract() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkpath("a/b"));
+        BreadcrumbBar bar;
+        QCOMPARE(bar.objectName(), QStringLiteral("fbCrumbs"));
+        QVERIFY(bar.height() >= 28);              // 凹槽固定高(字高派生)
+        bar.setPath(QDir(tmp.path()).absoluteFilePath("a/b"));
+        const auto segs = bar.findChildren<QToolButton*>();
+        QVERIFY(segs.size() >= 3);
+        int curCount = 0;
+        for (auto* s : segs) {
+            QVERIFY(s->property("janusCrumbSeg").toBool());
+            if (s->property("janusCrumbCur").toBool()) ++curCount;
+        }
+        QCOMPARE(curCount, 1);                     // 当前段唯一
+        QVERIFY(segs.last()->property("janusCrumbCur").toBool());
+        int seps = 0;
+        for (auto* l : bar.findChildren<QLabel*>())
+            if (l->property("janusCrumbSep").toBool()) ++seps;
+        QCOMPARE(seps, int(segs.size()) - 1);      // 分隔=段数-1
+        // 重设更短路径:cur 标记随重建迁移,不残留旧段。
+        bar.setPath(tmp.path());
+        int curAfter = 0;
+        for (auto* s : bar.findChildren<QToolButton*>())
+            if (s->property("janusCrumbCur").toBool()) ++curAfter;
+        QCOMPARE(curAfter, 1);
+    }
+
     void splitsPathIntoSegments() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir d(tmp.path());

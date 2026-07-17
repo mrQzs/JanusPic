@@ -50,6 +50,19 @@ private slots:
     }
     void cleanupTestCase() { delete m_ctx; delete m_cfg; }
 
+    // S-BROWSE 片2:browsebar 本地 QSS 段在位(工具栏/面包屑凹槽/段药丸/
+    // 搜索框)——rebuildStyleSheet 整串覆盖式,段丢失即视觉回退。
+    void browsebarStyleSegmentsPresent() {
+        FileBrowserWindow window(m_ctx);
+        const QString qss = window.styleSheet();
+        QVERIFY(qss.contains(QStringLiteral("#fbCrumbs")));
+        QVERIFY(qss.contains(QStringLiteral("janusCrumbSeg")));
+        QVERIFY(qss.contains(QStringLiteral("janusCrumbCur")));
+        QVERIFY(qss.contains(QStringLiteral("QLineEdit#fbSearch")));
+        QVERIFY(qss.contains(QStringLiteral("QToolBar QToolButton:checked")));
+        QVERIFY(window.findChild<QLineEdit*>(QStringLiteral("fbSearch")));
+    }
+
     void activatingGridEmitsOpenImageRequested() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir d(tmp.path());
