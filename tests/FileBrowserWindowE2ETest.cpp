@@ -76,6 +76,9 @@ private slots:
             QStringLiteral("BrowseDetailsView QTreeView::item:selected")));
         QVERIFY(qss.contains(
             QStringLiteral("BrowseDetailsView QHeaderView::section")));
+        // 片5:树节点药丸段在位。
+        QVERIFY(qss.contains(
+            QStringLiteral("FolderTreePanel QTreeView::item:selected")));
     }
 
     void activatingGridEmitsOpenImageRequested() {

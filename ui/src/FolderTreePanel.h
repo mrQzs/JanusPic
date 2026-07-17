@@ -8,6 +8,7 @@ class QListWidget;
 class QLabel;
 class QProgressBar;
 class QTreeView;
+class QStyledItemDelegate;
 class QFileSystemModel;
 
 namespace janus::ui {

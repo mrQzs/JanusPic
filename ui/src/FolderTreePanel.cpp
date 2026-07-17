@@ -4,6 +4,9 @@
 #include <QFileSystemModel>
 #include <QListWidget>
 #include <QStandardPaths>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
+#include <QPainter>
 #include <QTreeView>
 #include <QLabel>
 #include <QProgressBar>
@@ -11,6 +14,98 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
+
+namespace {
+
+// S-BROWSE 片5(设计 .drive):驱动器节点行内嵌用量条+标签——顶级行
+// (「此电脑」直下即各盘)加高一倍,默认绘制后追加 5px 药丸条
+// (accent 填充,>90% 琥珀 warn)与「X% 已用 · 剩余 Y GB」小字。
+// QStorageInfo 每盘取一次缓存(paint 频度高,盘查询有 IO 代价)。
+class DriveUsageDelegate final : public QStyledItemDelegate {
+public:
+    explicit DriveUsageDelegate(QFileSystemModel* model, QObject* parent)
+        : QStyledItemDelegate(parent), m_model(model) {}
+
+    QSize sizeHint(const QStyleOptionViewItem& opt,
+                   const QModelIndex& index) const override {
+        QSize s = QStyledItemDelegate::sizeHint(opt, index);
+        if (isDrive(index))
+            s.setHeight(s.height() + opt.fontMetrics.height() + 8);
+        return s;
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt,
+               const QModelIndex& index) const override {
+        if (!isDrive(index)) {
+            QStyledItemDelegate::paint(p, opt, index);
+            return;
+        }
+        const int extra = opt.fontMetrics.height() + 8;
+        QStyleOptionViewItem top(opt);
+        top.rect.setHeight(opt.rect.height() - extra);
+        QStyledItemDelegate::paint(p, top, index);
+
+        const Usage u = usageFor(m_model->filePath(index));
+        if (!u.valid) return;
+        const QRect zone(opt.rect.left() + 4,
+                         opt.rect.bottom() - extra + 2,
+                         opt.rect.width() - 8, extra - 4);
+        const int barH = qMax(3, opt.fontMetrics.height() / 4);
+        const QRect track(zone.left(), zone.top(), zone.width(), barH);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(Qt::NoPen);
+        p->setBrush(opt.palette.color(QPalette::Midlight));
+        p->drawRoundedRect(track, barH / 2.0, barH / 2.0);
+        // >90% 琥珀警示(设计 .warn;painter 硬编码同网格徽标先例)。
+        p->setBrush(u.usedPct > 90 ? QColor(0xf0, 0xa5, 0x2f)
+                                   : opt.palette.color(QPalette::Highlight));
+        QRect fill = track;
+        fill.setWidth(qMax(barH, track.width() * u.usedPct / 100));
+        p->drawRoundedRect(fill, barH / 2.0, barH / 2.0);
+        p->setPen(opt.palette.color(QPalette::PlaceholderText));
+        QFont small = opt.font;
+        small.setPixelSize(qMax(8, qRound(opt.fontMetrics.height() * 0.58)));
+        p->setFont(small);
+        p->drawText(QRect(track.left(), track.bottom() + 1, track.width(),
+                          zone.bottom() - track.bottom()),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    QStringLiteral("%1% 已用 · 剩余 %2 GB")
+                        .arg(u.usedPct)
+                        .arg(u.freeGb));
+        p->restore();
+    }
+
+private:
+    struct Usage { bool valid = false; int usedPct = 0; qlonglong freeGb = 0; };
+
+    bool isDrive(const QModelIndex& index) const {
+        // QFileSystemModel setRootPath(""):盘符行的 parent 即隐形根。
+        return m_model && index.isValid()
+               && index.parent() == m_model->index(m_model->rootPath());
+    }
+
+    Usage usageFor(const QString& rootPath) const {
+        auto it = m_cache.constFind(rootPath);
+        if (it != m_cache.constEnd()) return it.value();
+        Usage u;
+        const QStorageInfo si(rootPath);
+        if (si.isValid() && si.isReady() && si.bytesTotal() > 0) {
+            u.valid = true;
+            u.usedPct = int((si.bytesTotal() - si.bytesAvailable()) * 100
+                            / si.bytesTotal());
+            u.freeGb = si.bytesAvailable() / (1024 * 1024 * 1024);
+        }
+        m_cache.insert(rootPath, u);
+        return u;
+    }
+
+    QFileSystemModel* m_model = nullptr;
+    mutable QHash<QString, Usage> m_cache;   // 每盘一次(paint 高频)
+};
+
+}  // namespace
+
 
 FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     auto* lay = new QVBoxLayout(this);
@@ -74,6 +169,9 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     };
     connect(m_tree, &QTreeView::clicked, this, emitTree);
     connect(m_tree, &QTreeView::activated, this, emitTree);
+    // 片5:驱动器行内嵌用量条(设计 .drive)。
+    m_tree->setItemDelegate(new DriveUsageDelegate(m_model, m_tree));
+    m_tree->setUniformRowHeights(false);   // 驱动器行加高
     lay->addWidget(m_tree, 1);
 
     // ---- 磁盘用量条(设计:X% 已用 · 剩余 Y GB,随当前目录联动) ----

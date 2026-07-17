@@ -189,7 +189,22 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         " background:%9; color:%8; }"
         "janus--ui--BrowseDetailsView QHeaderView::section {"
         " background:%10; color:%6; border:0;"
-        " border-bottom:1px solid %2; padding:4px 8px; font-weight:600; }")
+        " border-bottom:1px solid %2; padding:4px 8px; font-weight:600; }"
+        // 片5(设计 .tnode):树/快速访问/收藏行=整行圆角药丸,hover 轻底,
+        // 选中 accent-soft+accent 字;树面板 sunken 底(设计 .tree)。
+        "janus--ui--FolderTreePanel { background:%10; }"
+        "janus--ui--FolderTreePanel QTreeView,"
+        "janus--ui--FolderTreePanel QListWidget {"
+        " background:%10; border:0; }"
+        "janus--ui--FolderTreePanel QTreeView::item,"
+        "janus--ui--FolderTreePanel QListWidget::item {"
+        " border-radius:6px; padding:3px 6px; color:%5; }"
+        "janus--ui--FolderTreePanel QTreeView::item:hover,"
+        "janus--ui--FolderTreePanel QListWidget::item:hover {"
+        " background:%3; color:%7; }"
+        "janus--ui--FolderTreePanel QTreeView::item:selected,"
+        "janus--ui--FolderTreePanel QListWidget::item:selected {"
+        " background:%9; color:%8; font-weight:500; }")
         .arg(surface.name(), hairline.name(), hover.name(), active.name(),
              muted.name(), faint.name(), text.name(), accent.name(),
              accSoft.name(QColor::HexArgb))

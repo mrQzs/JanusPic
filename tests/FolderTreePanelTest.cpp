@@ -2,6 +2,8 @@
 
 #include <QProgressBar>
 #include <QLabel>
+#include <QFileSystemModel>
+#include <QTreeView>
 #include <QtTest/QtTest>
 #include <QListWidget>
 #include <QSignalSpy>
@@ -11,6 +13,25 @@ using janus::ui::FolderTreePanel;
 class FolderTreePanelTest : public QObject {
     Q_OBJECT
 private slots:
+    // S-BROWSE 片5:驱动器行内嵌用量条——顶级(盘)行 sizeHint 比普通行
+    // 加高约一个字高(真盘环境宽松口径:至少一个盘可见即断)。
+    void driveRowsAreTallerForUsageBar() {
+        FolderTreePanel panel;
+        auto* tree = panel.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* model = qobject_cast<QFileSystemModel*>(tree->model());
+        QVERIFY(model);
+        const QModelIndex root = model->index(model->rootPath());
+        QTRY_VERIFY_WITH_TIMEOUT(model->rowCount(root) >= 1, 5000);
+        const QModelIndex drive = model->index(0, 0, root);
+        QVERIFY(drive.isValid());
+        const QRect driveRect = tree->visualRect(drive);
+        // 展开一个盘拿子行做对照可能有权限噪声——用字高标尺宽松断言。
+        QVERIFY2(driveRect.height()
+                     >= tree->fontMetrics().height() * 2,
+                 qPrintable(QString::number(driveRect.height())));
+    }
+
     void quickAccessHasStandardLocations() {
         FolderTreePanel panel;
         auto* list = panel.findChild<QListWidget*>();
