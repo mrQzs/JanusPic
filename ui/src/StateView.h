@@ -15,6 +15,7 @@ namespace janus::ui {
 class LogoBadge;     // 定义在 StateView.cpp（自绘 Janus 双色徽标，无 Q_OBJECT）
 class LoadPreview;   // 片1:加载卡渐变预览块(StateView.cpp 内部)
 class LoadSpinner;   // 片1:52px conic 环形加载环(StateView.cpp 内部)
+class StateBadge;    // 片2:92px 圆形 state-ic 徽标(StateView.cpp 内部)
 
 // 看图态「无图像」状态视图：欢迎/加载/错误/空文件夹四页（设计稿 P24）。内部非导出类，仅 MainWindow 使用。
 class StateView : public QWidget {
@@ -77,11 +78,13 @@ private:
     LoadPreview* m_loadPreview = nullptr;   // 片1:渐变预览块
     LoadSpinner* m_spinner     = nullptr;   // 片1:conic 环
 
-    QWidget* m_error    = nullptr;
-    QLabel*  m_errBox   = nullptr;        // error 信息盒
+    QWidget*    m_error    = nullptr;
+    QLabel*     m_errBox   = nullptr;     // error 信息盒
+    StateBadge* m_errBadge = nullptr;     // 片2:image-off 徽标
 
-    QWidget* m_emptyFolder = nullptr;
-    QLabel*  m_emptyPath   = nullptr;     // 空文件夹路径行
+    QWidget*    m_emptyFolder = nullptr;
+    QLabel*     m_emptyPath   = nullptr;  // 空文件夹路径行
+    StateBadge* m_emptyBadge  = nullptr;  // 片2:folder+search 徽标
 
     QColor   m_bg{Qt::white};             // 不透明主题底色
 };

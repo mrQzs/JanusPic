@@ -196,6 +196,60 @@ private slots:
         QCOMPARE(v.loadingSpinnerAngleForTest(), a1);
     }
 
+    // S-STATES 片2(设计 .state-ic):92px 圆徽标——error=image-off 图标
+    // danger 色;emptyf=folder 图标+右下 26px search 角标。FakeTheme 每
+    // token 异色,像素级验证图标确用对应 token 染色。
+    void stateBadgeOnErrorAndEmptyFolder() {
+        using janus::plugin::ThemeToken;
+        StateView v(m_ctx);
+        v.resize(600, 520);
+        v.showError(QStringLiteral("bad.psd"), QStringLiteral("解码失败"));
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+
+        auto* err = v.findChild<QWidget*>(QStringLiteral("stateErrorBadge"));
+        QVERIFY(err);
+        QCOMPARE(err->size(), QSize(92, 92));
+        QVERIFY(err->isVisible());
+        const auto renderOf = [](QWidget* w) {
+            QImage s(w->size(), QImage::Format_ARGB32);
+            s.fill(Qt::white);
+            w->render(&s);
+            return s;
+        };
+        const auto hasNear = [](const QImage& s, const QRect& r, QColor want,
+                                int tol) {
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    const QColor c = s.pixelColor(x, y);
+                    if (qAbs(c.red() - want.red()) <= tol
+                        && qAbs(c.green() - want.green()) <= tol
+                        && qAbs(c.blue() - want.blue()) <= tol)
+                        return true;
+                }
+            return false;
+        };
+        // error:中心 40px 图标区出现 danger 色描边像素。
+        QVERIFY2(hasNear(renderOf(err), QRect(26, 26, 40, 40),
+                         m_theme->color(ThemeToken::Danger), 40),
+                 "error 徽标未渲出 danger 色 image-off 图标");
+
+        v.showEmptyFolder(QStringLiteral("D:/空"));
+        auto* emp = v.findChild<QWidget*>(QStringLiteral("stateEmptyBadge"));
+        QVERIFY(emp);
+        QCOMPARE(emp->size(), QSize(92, 92));
+        const QImage es = renderOf(emp);
+        // 中心 folder 图标 faint 染色。
+        QVERIFY2(hasNear(es, QRect(26, 26, 40, 40),
+                         m_theme->color(ThemeToken::TextFaint), 40),
+                 "emptyf 徽标未渲出 faint 色 folder 图标");
+        // 右下角标:主圆之外(88,88 距圆心 59>46)但角标圆之内的像素为
+        // surface 底色(FakeTheme Surface 非白,可与留白区分)。
+        QVERIFY2(hasNear(es, QRect(82, 82, 6, 6),
+                         m_theme->color(ThemeToken::Surface), 20),
+                 "emptyf 右下 search 角标圆底未渲出");
+    }
+
     // P24 加载态取消钮 + 错误态"用其他程序打开/跳到下一张"。
     void loadingCancelAndErrorExtraActions() {
         StateView v(m_ctx);

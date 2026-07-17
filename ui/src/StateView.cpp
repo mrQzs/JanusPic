@@ -3,6 +3,7 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QEvent>
 #include <QFileInfo>
@@ -128,6 +129,52 @@ private:
     QColor m_color{0x00, 0x95, 0xb7};
     qreal  m_angle = 0;
     int    m_timer = 0;
+};
+
+// 片2(设计 .state-ic):92px 圆徽标——surface 底 hairline 边 + 40px
+// IconRepository 描边图标(路线图点名:emoji/文字 → SVG 图标复用);可选
+// 右下 26px 圆角标(内含 14px 小图标,设计 emptyf 的 folder+search)。
+class StateBadge : public QWidget {
+public:
+    explicit StateBadge(QWidget* p = nullptr) : QWidget(p) { setFixedSize(92, 92); }
+    void configure(const QString& icon, const QColor& iconColor,
+                   const QColor& border, const QColor& fill) {
+        m_icon = icon; m_iconColor = iconColor; m_border = border; m_fill = fill;
+        update();
+    }
+    void setCornerBadge(const QString& icon, const QColor& iconColor,
+                        const QColor& border) {
+        m_badgeIcon = icon; m_badgeIconColor = iconColor; m_badgeBorder = border;
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(m_border, 1));
+        p.setBrush(m_fill);
+        p.drawEllipse(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
+        if (!m_icon.isEmpty())
+            p.drawPixmap(QRect((width() - 40) / 2, (height() - 40) / 2, 40, 40),
+                         IconRepository::pixmap(m_icon, m_iconColor, 40,
+                                                devicePixelRatioF()));
+        if (!m_badgeIcon.isEmpty()) {
+            // 设计 badge right/bottom -2px 外溢;固定尺寸件内收到界内,
+            // 与主圆边缘交叠的观感一致。
+            const QRectF b(width() - 26.5, height() - 26.5, 26, 26);
+            p.setPen(QPen(m_badgeBorder, 1));
+            p.setBrush(m_fill);
+            p.drawEllipse(b);
+            p.drawPixmap(QRect(int(b.x()) + 6, int(b.y()) + 6, 14, 14),
+                         IconRepository::pixmap(m_badgeIcon, m_badgeIconColor,
+                                                14, devicePixelRatioF()));
+        }
+    }
+private:
+    QString m_icon, m_badgeIcon;
+    QColor  m_iconColor{0x89, 0x8d, 0x91}, m_badgeIconColor{0x89, 0x8d, 0x91};
+    QColor  m_border{0xdc, 0xde, 0xe0}, m_badgeBorder{0xdc, 0xde, 0xe0};
+    QColor  m_fill{Qt::white};
 };
 
 StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
@@ -272,6 +319,12 @@ QWidget* StateView::buildErrorPage() {
     col->setAlignment(Qt::AlignCenter);
     col->setSpacing(10);
 
+    // 片2:圆形 state-ic 徽标(image-off,danger 染色,applyTheme 配色)。
+    m_errBadge = new StateBadge(page);
+    m_errBadge->setObjectName(QStringLiteral("stateErrorBadge"));
+    col->addWidget(m_errBadge, 0, Qt::AlignHCenter);
+    col->addSpacing(12);   // 与 spacing 10 合成设计 margin-bottom 22
+
     auto* title = new QLabel(QStringLiteral("无法显示这张图片"), page);
     title->setObjectName(QStringLiteral("stateErrorTitle"));
     title->setAlignment(Qt::AlignCenter);
@@ -317,6 +370,15 @@ QWidget* StateView::buildEmptyFolderPage() {
     auto* col = new QVBoxLayout(page);
     col->setAlignment(Qt::AlignCenter);
     col->setSpacing(10);
+
+    // 片2:folder 徽标 + 右下 search 角标(设计 emptyf 的 state-ic)。
+    m_emptyBadge = new StateBadge(page);
+    m_emptyBadge->setObjectName(QStringLiteral("stateEmptyBadge"));
+    m_emptyBadge->setCornerBadge(QStringLiteral("search"),
+                                 QColor(0x89, 0x8d, 0x91),
+                                 QColor(0xdc, 0xde, 0xe0));
+    col->addWidget(m_emptyBadge, 0, Qt::AlignHCenter);
+    col->addSpacing(12);
 
     auto* title = new QLabel(QStringLiteral("这个文件夹里没有图片"), page);
     title->setObjectName(QStringLiteral("stateTitle"));
@@ -457,6 +519,18 @@ void StateView::applyTheme() {
     if (m_logo) m_logo->setColors(cyan, magenta, surface);
     if (m_spinner) m_spinner->setColor(cyan);          // 片1:conic 环 accent
     if (m_loadPreview) m_loadPreview->setOutline(hair);
+    // 片2:徽标配色——error 边=danger 30% 透明(设计 oklch …/0.3),
+    // emptyf 用 faint 图标 + hairline 边。
+    if (m_errBadge) {
+        QColor errEdge = danger;
+        errEdge.setAlphaF(0.3);
+        m_errBadge->configure(QStringLiteral("image-off"), danger, errEdge,
+                              surface);
+    }
+    if (m_emptyBadge) {
+        m_emptyBadge->configure(QStringLiteral("folder"), faint, hair, surface);
+        m_emptyBadge->setCornerBadge(QStringLiteral("search"), faint, hair);
+    }
     m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
     update();
     setStyleSheet(QStringLiteral(

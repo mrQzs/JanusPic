@@ -2123,15 +2123,20 @@ set_tests_properties(CommandPalette PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # 状态视图（欢迎/加载/错误，编入源 + CoreContext + FakeThemeService；offscreen）。
+# S-STATES 片2:徽标接 IconRepository → 直编图标库源(中和导出宏)+ Svg。
 add_executable(tStateView
     StateViewTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/StateView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/StateView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tStateView PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tStateView PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tStateView PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME StateView COMMAND tStateView)
 set_tests_properties(StateView PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
