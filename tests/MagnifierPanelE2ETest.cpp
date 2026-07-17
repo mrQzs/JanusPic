@@ -10,6 +10,7 @@
 #include "janus/base/Logger.h"
 
 #include <QtTest>
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QDir>
@@ -73,6 +74,39 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isHidden(), 2000);   // 面板现身
         act->setChecked(false);              // 关
         QTRY_VERIFY_WITH_TIMEOUT(panel->isHidden(), 2000);    // 面板隐去
+    }
+
+    void closeButtonUnchecksAction() {
+        // F04 片1:面板头部关闭钮 → 菜单动作取消勾选 + 面板隐(接线闭环)。
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString p = writeImage(dir, QStringLiteral("b.png"), QColor(90, 140, 60));
+
+        FakeConfig cfg;
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        ui::MainWindow window(&ctx);
+        window.resize(800, 600);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto* canvas = qobject_cast<QGraphicsView*>(window.centralWidget());
+        QVERIFY(canvas);
+        auto* act   = window.findChild<QAction*>(QStringLiteral("actMagnifierPanel"));
+        auto* panel = window.findChild<QWidget*>(QStringLiteral("magnifierPanel"));
+        QVERIFY(act && panel);
+        ctx.navigator()->setCurrent(p);
+        QVERIFY(ctx.document()->open(p));
+        QTRY_VERIFY_WITH_TIMEOUT(!canvas->sceneRect().isEmpty(), 5000);
+
+        act->setChecked(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isHidden(), 2000);
+        auto* closeBtn =
+            panel->findChild<QAbstractButton*>(QStringLiteral("magClose"));
+        QVERIFY(closeBtn);
+        QTest::mouseClick(closeBtn, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!act->isChecked(), 2000);   // 动作被取消勾选
+        QTRY_VERIFY_WITH_TIMEOUT(panel->isHidden(), 2000);   // 面板隐去
     }
 };
 

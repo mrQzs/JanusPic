@@ -2,38 +2,71 @@
 
 #include <QImage>
 #include <QPoint>
+#include <QRect>
 #include <QWidget>
 
+class QAbstractButton;
+class QMouseEvent;
 class QPaintEvent;
+class QResizeEvent;
+class QWheelEvent;
 
 namespace janus::ui {
 
-// 片G1(F04/P22)画中画放大面板:常驻画布一角的小窗,放大显示鼠标所在区域的细节
-// (修图审片用)。仿 AerialOverlay——viewport 子控件,自身只做采样绘制 + 准星,不感知主
-// 视图;ImageView 负责显隐、喂显示帧/聚焦点、定位。点击穿透(不拦鼠标,保证悬停追踪不断)。
-// 放大用 QPainter 反向采样(源区 → 面板整幅,最近邻),与 P21 放大镜同一「逆向采样」思路。
+// 片G1(F04/P22)画中画放大面板:常驻画布一角的深色玻璃小窗,放大显示鼠标所在区域
+// 的细节(修图审片用)。仿 AerialOverlay——viewport 子控件,自身只做外壳/头部栏/采样
+// 绘制,不感知主视图;ImageView 负责显隐、喂显示帧/聚焦点、定位。
+// F04 片1(设计 #pip):玻璃外壳 + 头部栏(标题/倍率徽章/pin/dock/close)。整幅穿透
+// 撤销:头部栏可点;loupe 视口区把鼠标事件转发回父件(悬停追踪不断)。
+// 放大用 QPainter 反向采样(源区 → loupe 视口,最近邻),聚焦点恒落 loupe 中心。
 class MagnifierPanel final : public QWidget {
     Q_OBJECT
 public:
     explicit MagnifierPanel(QWidget* parent = nullptr);
 
     // 显示帧(已应用旋转/翻转、降 8 的显示像素,与 ImageView::mapToScene 同坐标空间)。
-    // 空图 → 不可绘制态。
+    // 空图 → 不可绘制态。尺寸变化(换图/旋转)或清空会自动解除 pin(坐标失义);
+    // 同尺寸更新(动画换帧)保持 pin。
     void setSource(const QImage& shown);
-    // 聚焦的显示像素坐标(面板中心对应此像素);越界由采样自然裁剪。
+    // 聚焦的显示像素坐标(loupe 中心对应此像素);越界由采样自然裁剪。
     void setFocusPoint(QPoint centerInImage);
     void setZoom(int factor);                    // 放大倍数，钳 [2,16]，默认 3
     int  zoom() const noexcept { return m_zoom; }
     bool hasSource() const noexcept { return !m_shown.isNull(); }
+    // pin(固定取样点):置位期间宿主不再更新聚焦点(读数/画面冻结)。
+    void setPinned(bool on);
+    bool isPinned() const noexcept { return m_pinned; }
     QPoint focusPointForTest() const noexcept { return m_center; }   // 片G1 聚焦点回读
+    QRect  loupeRectForTest() const noexcept { return m_loupe; }     // 采样契约锚点
+
+signals:
+    void closeRequested();      // 头部关闭钮(宿主据此取消勾选菜单动作)
+    void pinnedChanged(bool pinned);
 
 protected:
     void paintEvent(QPaintEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
+    void changeEvent(QEvent* e) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;
+    void wheelEvent(QWheelEvent* e) override;
 
 private:
+    void relayout();                       // 字体度量派生自然尺寸(1080p/4K 自适应)
+    void computeGeometry();                // 按当前尺寸重算 loupe/按钮几何
+    bool forwardToParent(QMouseEvent* e);  // loupe 区事件转发(true=已转发)
+
     QImage m_shown;              // 采样源(显示帧)
     QPoint m_center{0, 0};       // 聚焦显示像素
     int    m_zoom = 3;
+    bool   m_pinned = false;
+    QRect  m_loupe;              // loupe 视口(面板局部坐标)
+    int    m_headerH = 0;        // 头部栏高(转发分界)
+    QAbstractButton* m_pinBtn = nullptr;
+    QAbstractButton* m_dockBtn = nullptr;
+    QAbstractButton* m_closeBtn = nullptr;
 };
 
 }  // namespace janus::ui

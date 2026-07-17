@@ -172,6 +172,8 @@ signals:
     void zoomChanged(qreal factor);
     // F18 HUD 片1:播放体装/卸(playbar 显隐与控制器重取的唯一收敛点)。
     void animationChanged();
+    // F04 片1:画中画面板头部关闭钮(宿主据此取消勾选 actMagnifierPanel)。
+    void magnifierCloseRequested();
     // 片F6b:对比态/参数变化（开关、拖动改 split、样式/方向/不透明度切换）→ 悬浮控制条同步。
     void compareChanged();
     // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）

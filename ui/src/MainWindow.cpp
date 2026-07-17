@@ -1437,6 +1437,9 @@ void MainWindow::buildMenus() {
     m_magnifierAct->setStatusTip(QStringLiteral("常驻小窗放大显示鼠标所在区域"));
     connect(m_magnifierAct, &QAction::toggled, this, &MainWindow::onMagnifierToggled);
     addAction(m_magnifierAct);   // 全屏隐藏菜单时快捷键仍生效
+    // F04 片1:面板头部关闭钮 → 取消勾选(经 toggled 走同一关闭路径)。
+    connect(m_view, &ImageView::magnifierCloseRequested, m_magnifierAct,
+            [act = m_magnifierAct]() { act->setChecked(false); });
 
     m_overlayAct = m_viewMenu->addAction(QStringLiteral("鸟瞰图(&O)"));
     m_overlayAct->setCheckable(true);

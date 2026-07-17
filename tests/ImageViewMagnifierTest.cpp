@@ -5,7 +5,10 @@
 #include "ImageView.h"
 #include "MagnifierPanel.h"
 
+#include <QAbstractButton>
 #include <QImage>
+#include <QMouseEvent>
+#include <QSignalSpy>
 #include <QtTest/QtTest>
 
 using janus::ui::ImageView;
@@ -115,6 +118,60 @@ private slots:
         const QPoint f2 = panel->focusPointForTest();
         QVERIFY2(qAbs(f2.x() - 100) <= 12 && qAbs(f2.y() - 75) <= 12, qPrintable(
                      QStringLiteral("图B聚焦应重算至中心≈100,75,实际 %1,%2").arg(f2.x()).arg(f2.y())));
+    }
+
+    void pinnedFreezesFocus() {
+        // F04 片1:固定取样点后,悬停移动/视图变换都不再挪聚焦;解除后恢复。
+        ImageView view;
+        prepareView(view, 520, 420);
+        view.setImage(solid(100, 80, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        QVERIFY(panel);
+        const QPoint frozen = panel->focusPointForTest();
+        panel->setPinned(true);
+
+        // 悬停移动(直送 viewport,走真实事件链)不更新聚焦。
+        const QPoint vpPos(30, 30);
+        QMouseEvent mv(QEvent::MouseMove, QPointF(vpPos), QPointF(vpPos),
+                       view.viewport()->mapToGlobal(vpPos), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mv);
+        QCOMPARE(panel->focusPointForTest(), frozen);
+
+        // 解除固定 → 悬停恢复更新。
+        panel->setPinned(false);
+        QMouseEvent mv2(QEvent::MouseMove, QPointF(vpPos), QPointF(vpPos),
+                        view.viewport()->mapToGlobal(vpPos), Qt::NoButton,
+                        Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mv2);
+        QVERIFY(panel->focusPointForTest() != frozen);
+    }
+
+    void disableClearsPin() {
+        // 关面板即解除固定:重开不带陈旧冻结态。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setMagnifierEnabled(true);
+        auto* panel = view.findChild<MagnifierPanel*>();
+        panel->setPinned(true);
+        view.setMagnifierEnabled(false);
+        QVERIFY(!panel->isPinned());
+    }
+
+    void closeRequestForwarded() {
+        // 面板关闭钮 → ImageView 转发信号(宿主用来取消勾选菜单动作)。
+        ImageView view;
+        prepareView(view);
+        view.setImage(solid(200, 150, Qt::blue));
+        view.setMagnifierEnabled(true);
+        QSignalSpy spy(&view, &ImageView::magnifierCloseRequested);
+        QVERIFY(spy.isValid());
+        auto* btn = view.findChild<QAbstractButton*>(QStringLiteral("magClose"));
+        QVERIFY(btn);
+        QTest::mouseClick(btn, Qt::LeftButton);
+        QCOMPARE(spy.count(), 1);
     }
 };
 

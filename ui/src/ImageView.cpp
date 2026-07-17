@@ -78,6 +78,9 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
 
     m_magnifier = new MagnifierPanel(viewport());   // 片G1 画中画放大面板(默认隐)
     m_magnifier->hide();
+    // F04 片1:面板关闭钮 → 宿主取消勾选菜单动作(经本信号收敛)。
+    connect(m_magnifier, &MagnifierPanel::closeRequested, this,
+            &ImageView::magnifierCloseRequested);
 }
 
 ImageView::~ImageView() = default;
@@ -338,14 +341,17 @@ void ImageView::positionMagnifier() {
 void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
     m_lastHoverViewportPos = viewportPos;
     if (!m_magnifier || !m_magnifierEnabled) return;
+    if (m_magnifier->isPinned()) return;   // F04 片1:固定取样点,悬停冻结
     // 视口坐标 → 场景(=显示图像素)坐标;越界由面板采样自然裁剪。
     m_magnifier->setFocusPoint(mapToScene(viewportPos).toPoint());
 }
 
 // 片G1 Codex 复核中 1/2:缩放/换图/恢复视图等改变视图变换后,光标下的显示像素变了,
 // 但无鼠标移动;按末次悬停位重算聚焦点,避免面板滞留旧像素直到下次移动。
+// pin 期间同样冻结:固定的是图像像素,视图变换不动它。
 void ImageView::refreshMagnifierFocus() {
-    if (m_magnifierEnabled && m_magnifier && m_lastHoverViewportPos.x() >= 0)
+    if (m_magnifierEnabled && m_magnifier && !m_magnifier->isPinned()
+        && m_lastHoverViewportPos.x() >= 0)
         m_magnifier->setFocusPoint(mapToScene(m_lastHoverViewportPos).toPoint());
 }
 
@@ -366,6 +372,7 @@ void ImageView::setMagnifierEnabled(bool on) {
         // 初始聚焦视口中心显示像素,启用即有内容(无需先动鼠标)。
         updateMagnifierAt(viewport()->rect().center());
     } else if (m_magnifier) {
+        m_magnifier->setPinned(false);   // F04 片1:关面板即解除固定,重开不带陈旧冻结
         m_magnifier->hide();
     }
     syncMouseTracking();
