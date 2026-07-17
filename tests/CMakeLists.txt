@@ -1422,6 +1422,8 @@ add_executable(tImageViewOrientation
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1441,6 +1443,8 @@ add_executable(tImageViewDeepColor
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1460,6 +1464,8 @@ add_executable(tImageViewTheme
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1479,6 +1485,8 @@ add_executable(tImageViewColorPicker
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1498,6 +1506,8 @@ add_executable(tImageViewAnimation
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1549,6 +1559,8 @@ add_executable(tImageViewApng
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1568,6 +1580,8 @@ add_executable(tImageViewCrop
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1587,6 +1601,8 @@ add_executable(tImageViewLock
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1607,6 +1623,8 @@ add_executable(tImageViewCompare
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp
@@ -1639,6 +1657,8 @@ add_executable(tImageViewMagnifier
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AnimPlaybackController.h
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/AerialOverlay.h
     ${CMAKE_SOURCE_DIR}/ui/src/MagnifierPanel.cpp

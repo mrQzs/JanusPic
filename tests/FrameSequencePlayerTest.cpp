@@ -117,6 +117,182 @@ private slots:
         QVERIFY(!p.isActive());
         QTest::qWait(60);
         QCOMPARE(spy.count(), 1);
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Idle);
+        // 单帧步进/seek 为 no-op(不排程不改态)。
+        p.stepForward();
+        p.seek(0);
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Idle);
+        QCOMPARE(spy.count(), 2);   // seek(0) 发了一次目标帧(允许),不排程
+    }
+
+    // ---- F18 HUD 片1:播放控制扩展(暂停/seek/逐帧/变速/循环覆写) ----
+
+    void pauseFreezesAndResumeContinues() {
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black, Qt::red}, 20));
+        QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        QSignalSpy st(&p, &FrameSequencePlayer::stateChanged);
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Idle);
+        p.start();
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Playing);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 2, 5000);
+        p.pause();
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Paused);
+        QVERIFY(!p.isActive());
+        const int frozen = spy.count();
+        const int at = p.frameIndex();
+        QTest::qWait(90);                       // 暂停期静默
+        QCOMPARE(spy.count(), frozen);
+        QCOMPARE(p.frameIndex(), at);
+        QSignalSpy idx(&p, &FrameSequencePlayer::frameIndexChanged);
+        p.resume();                             // 不重发当前帧,从下一帧继续
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Playing);
+        QCOMPARE(spy.count(), frozen);
+        QTRY_VERIFY_WITH_TIMEOUT(idx.count() >= 1, 5000);
+        // 用信号载荷断言续播首帧号——活值 frameIndex() 在 QTRY 满足后可能
+        // 又推进一帧(20ms 节拍 vs 50ms 轮询),按载荷判免疫该竞态。
+        QCOMPARE(idx.at(0).at(0).toInt(), (at + 1) % 3);
+        QVERIFY(st.count() >= 3);               // Idle→Playing→Paused→Playing
+        p.stop();
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Idle);
+    }
+
+    void pauseDoesNotConsumeLoops() {
+        // 有限 2 圈 × 2 帧:无论中途暂停多久,总发射数仍恰为 4 且停末帧
+        //(圈数只随自然越过末帧递减——精确计数契约的暂停变体)。
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black}, 20, /*loop=*/2));
+        QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        p.start();
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 2, 5000);
+        p.pause();
+        QTest::qWait(120);                      // 跨过多个帧间隔
+        p.resume();
+        QTRY_COMPARE_WITH_TIMEOUT(p.state(),
+                                  FrameSequencePlayer::State::Finished, 5000);
+        QCOMPARE(spy.count(), 4);               // 恰 2×2,不因暂停多发/少发
+        QCOMPARE(spy.at(3).at(0).value<QImage>().pixelColor(0, 0),
+                 QColor(Qt::black));            // 停在末帧
+        QTest::qWait(80);
+        QCOMPARE(spy.count(), 4);               // Finished 后静默
+    }
+
+    void seekEmitsTargetOnceAndClamps() {
+        FrameSequencePlayer p(
+            seqOf({Qt::white, Qt::black, Qt::red, Qt::green}, 500, /*loop=*/1));
+        QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        QSignalSpy idx(&p, &FrameSequencePlayer::frameIndexChanged);
+        p.start();                               // f0,长延时防自然推进干扰
+        p.pause();
+        p.seek(2);
+        QCOMPARE(spy.count(), 2);                // 目标帧恰一次
+        QCOMPARE(p.frameIndex(), 2);
+        QCOMPARE(idx.last().at(0).toInt(), 2);
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Paused);
+        p.seek(99);                              // 越界夹到末帧
+        QCOMPARE(p.frameIndex(), 3);
+        p.seek(-5);                              // 负值夹到首帧
+        QCOMPARE(p.frameIndex(), 0);
+        // seek 不消耗圈数:loop=1 从 f0 续播,自然播满仍走完整一圈剩余帧。
+        p.resume();
+        QTRY_COMPARE_WITH_TIMEOUT(p.state(),
+                                  FrameSequencePlayer::State::Finished, 8000);
+        QCOMPARE(p.frameIndex(), 3);             // 停末帧
+    }
+
+    void stepPausesEmitsOneAndWraps() {
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black, Qt::red}, 20));
+        QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        p.start();
+        p.stepForward();                         // 播放中步进 → 先暂停
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Paused);
+        const int afterStep = spy.count();
+        QTest::qWait(70);                        // 步进后不得继续自动推进
+        QCOMPARE(spy.count(), afterStep);
+        p.seek(2);
+        p.stepForward();                         // 末帧前进回卷首帧
+        QCOMPARE(p.frameIndex(), 0);
+        p.stepBackward();                        // 首帧后退回卷末帧
+        QCOMPARE(p.frameIndex(), 2);
+    }
+
+    void speedScalesDelayWithClampFloor() {
+        // 高速方向:延时 20ms × 400% → 5ms,须被钳回 ≥20ms——复刻
+        // zeroDelayClamped 的速率上界(200ms 窗 ≤14 次)。
+        FrameSequencePlayer fast(seqOf({Qt::white, Qt::black}, 20));
+        fast.setSpeedPercent(400);
+        QCOMPARE(fast.speedPercent(), 400);
+        QSignalSpy fs(&fast, &FrameSequencePlayer::frameChanged);
+        fast.start();
+        QTest::qWait(200);
+        fast.stop();
+        QVERIFY2(fs.count() <= 14, qPrintable(QString::number(fs.count())));
+        QVERIFY(fs.count() >= 2);
+        // 减速方向:20ms × 50% → 40ms 生效,200ms 窗发射显著少于原速。
+        FrameSequencePlayer slow(seqOf({Qt::white, Qt::black}, 20));
+        slow.setSpeedPercent(50);
+        QSignalSpy ss(&slow, &FrameSequencePlayer::frameChanged);
+        slow.start();
+        QTest::qWait(200);
+        slow.stop();
+        QVERIFY2(ss.count() <= 8, qPrintable(QString::number(ss.count())));
+        // 夹取边界。
+        slow.setSpeedPercent(1);
+        QCOMPARE(slow.speedPercent(), FrameSequencePlayer::kMinSpeedPercent);
+        slow.setSpeedPercent(9999);
+        QCOMPARE(slow.speedPercent(), FrameSequencePlayer::kMaxSpeedPercent);
+    }
+
+    void loopModeOverridesSourceSemantics() {
+        // 源无限 + ForceOnce:恰播一圈(2 帧)即 Finished——循环钮「关=单次」。
+        FrameSequencePlayer once(seqOf({Qt::white, Qt::black}, 20, /*loop=*/0));
+        once.setLoopMode(FrameSequencePlayer::LoopMode::ForceOnce);
+        QSignalSpy os(&once, &FrameSequencePlayer::frameChanged);
+        once.start();
+        QTRY_COMPARE_WITH_TIMEOUT(once.state(),
+                                  FrameSequencePlayer::State::Finished, 5000);
+        QCOMPARE(os.count(), 2);
+        // 源有限(1 圈)+ ForceInfinite:越过源圈数继续循环——「开=无限」。
+        FrameSequencePlayer inf(seqOf({Qt::white, Qt::black}, 20, /*loop=*/1));
+        inf.setLoopMode(FrameSequencePlayer::LoopMode::ForceInfinite);
+        QSignalSpy is(&inf, &FrameSequencePlayer::frameChanged);
+        inf.start();
+        QTRY_VERIFY_WITH_TIMEOUT(is.count() >= 5, 5000);
+        QCOMPARE(inf.state(), FrameSequencePlayer::State::Playing);
+        inf.stop();
+    }
+
+    void finishedResumeReplaysFromStart() {
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black}, 20, /*loop=*/1));
+        QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        p.start();
+        QTRY_COMPARE_WITH_TIMEOUT(p.state(),
+                                  FrameSequencePlayer::State::Finished, 5000);
+        QCOMPARE(spy.count(), 2);
+        p.togglePlay();                          // 播满后播放 = 重播
+        QCOMPARE(p.state(), FrameSequencePlayer::State::Playing);
+        QCOMPARE(spy.count(), 3);                // 重播同步发首帧
+        QCOMPARE(spy.at(2).at(0).value<QImage>().pixelColor(0, 0),
+                 QColor(Qt::white));
+        p.stop();
+    }
+
+    void probesReadableViaMetaProperties() {
+        // E2E 经 findChild("apngPlayer") 只拿 QObject*:属性/元调用即观察点。
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black, Qt::red}, 500));
+        p.start();
+        p.pause();
+        QCOMPARE(p.property("frameCount").toInt(), 3);
+        QCOMPARE(p.property("frameIndex").toInt(), 0);
+        QCOMPARE(p.property("playState").toInt(),
+                 int(FrameSequencePlayer::State::Paused));
+        QVERIFY(QMetaObject::invokeMethod(&p, "seek", Q_ARG(int, 2)));
+        QCOMPARE(p.property("frameIndex").toInt(), 2);
+        QVERIFY(QMetaObject::invokeMethod(&p, "setSpeedPercent",
+                                          Q_ARG(int, 200)));
+        QCOMPARE(p.property("speedPercent").toInt(), 200);
+        // 帧导出访问器与时长口径。
+        QCOMPARE(p.frameImage(1).pixelColor(0, 0), QColor(Qt::black));
+        QVERIFY(p.frameImage(99).isNull());
+        QCOMPARE(p.totalDurationMs(), 1500);
     }
 };
 

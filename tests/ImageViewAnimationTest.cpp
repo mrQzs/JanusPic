@@ -1,9 +1,13 @@
 #include "ImageView.h"
 
+#include "AnimPlaybackController.h"   // F18 HUD 片1:统一控制适配
+
 #include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QMovie>
+#include <QPointer>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -58,7 +62,51 @@ private slots:
     void clearImageStopsMovie();
     void setMovieShowsFirstFrame();
     void setMovieAnimatesFrames();
+    // F18 HUD 片1:QMovie 通道统一控制适配器。
+    void animPlaybackAdaptsMovieChannel();
 };
+
+void ImageViewAnimationTest::animPlaybackAdaptsMovieChannel() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString gif = writeAnimGif(QDir(tmp.path()));
+    QVERIFY(!gif.isEmpty());
+    ImageView view;
+    QSignalSpy changed(&view, &ImageView::animationChanged);
+    auto* movie = new QMovie(gif);
+    QVERIFY(movie->isValid());
+    view.setMovie(movie);
+    auto* ctrl = view.animPlayback();
+    QVERIFY(ctrl);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(ctrl->frameCount(), 2);
+    // CacheAll 已开(向后 seek/scrub 能力)。
+    QVERIFY(ctrl->canSeekBackward());
+    QCOMPARE(ctrl->state(),
+             janus::ui::AnimPlaybackController::State::Playing);
+    ctrl->pause();
+    QCOMPARE(ctrl->state(),
+             janus::ui::AnimPlaybackController::State::Paused);
+    // 暂停期画面冻结在当前帧;seek 直达任意帧(含向后)。
+    ctrl->seek(1);
+    QTRY_COMPARE_WITH_TIMEOUT(ctrl->frameIndex(), 1, 3000);
+    ctrl->seek(0);
+    QTRY_COMPARE_WITH_TIMEOUT(ctrl->frameIndex(), 0, 3000);
+    ctrl->stepForward();
+    QTRY_COMPARE_WITH_TIMEOUT(ctrl->frameIndex(), 1, 3000);
+    ctrl->stepForward();                    // 末帧回卷
+    QTRY_COMPARE_WITH_TIMEOUT(ctrl->frameIndex(), 0, 3000);
+    ctrl->stepBackward();
+    QTRY_COMPARE_WITH_TIMEOUT(ctrl->frameIndex(), 1, 3000);
+    ctrl->setSpeedPercent(200);
+    QCOMPARE(ctrl->speedPercent(), 200);
+    // 卸载:适配器随 movie 亡,控制器清空。
+    QPointer<QObject> guard(ctrl);
+    view.setMovie(nullptr);
+    QVERIFY(!view.animPlayback());
+    QVERIFY(guard.isNull());
+    QVERIFY(changed.count() >= 2);
+}
 
 void ImageViewAnimationTest::setMovieNullClearsView() {
     ImageView view;

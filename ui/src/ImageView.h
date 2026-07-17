@@ -25,6 +25,7 @@ namespace janus::plugin { class IThemeService; }
 namespace janus::ui {
 
 class AerialOverlay;
+class AnimPlaybackController;
 class FrameSequencePlayer;
 class MagnifierPanel;
 
@@ -47,6 +48,10 @@ public:
     // F18 片3b:接管 APNG 帧序列(FrameSequencePlayer 驱动),invalid 等同
     // clearImage()。与 setImage/setMovie 互斥(任一入口停并析构旧播放体)。
     void setFrameSequence(janus::core::ApngResult seq);
+    // F18 HUD 片1:统一播放控制(双通道适配;无动画/静态时为 nullptr)。
+    // 适配器随播放体同生共死——消费方不得缓存跨换图,靠 animationChanged
+    // 收敛重取。
+    AnimPlaybackController* animPlayback() const { return m_animCtrl; }
     QImage orientedImage() const;   // 当前帧应用显示朝向（旋转/翻转）后的像素
     QImage currentSourceImage() const noexcept { return m_source; }   // 当前帧（含动画当前帧）
     QImage displayedImageForTest() const;   // 16d:显示 pixmap 回读（高位深应已降 8）
@@ -165,6 +170,8 @@ public slots:
 
 signals:
     void zoomChanged(qreal factor);
+    // F18 HUD 片1:播放体装/卸(playbar 显隐与控制器重取的唯一收敛点)。
+    void animationChanged();
     // 片F6b:对比态/参数变化（开关、拖动改 split、样式/方向/不透明度切换）→ 悬浮控制条同步。
     void compareChanged();
     // 鼠标在图像上移动/悬停时持续发出（取色模式激活时）
@@ -244,6 +251,8 @@ private:
     QPoint               m_lastHoverViewportPos{-1, -1};  // 片G1 末次悬停(缩放/平移刷新用)
     QMovie*              m_movie           = nullptr;  // non-null while playing animation
     FrameSequencePlayer* m_player          = nullptr;  // F18 片3b:APNG 播放体
+    // F18 HUD 片1:统一控制适配器(parent=播放体,随 stop* 同步销毁)。
+    AnimPlaybackController* m_animCtrl     = nullptr;
     QRubberBand*         m_rubber          = nullptr;  // P11 裁剪圈选框（懒创建）
     bool                 m_cropMode        = false;
     bool                 m_cropDragging    = false;

@@ -1,0 +1,113 @@
+#pragma once
+
+#include <QImage>
+#include <QObject>
+
+class QMovie;
+
+namespace janus::ui {
+
+class FrameSequencePlayer;
+
+// F18 HUD 片1:播放控制统一接口——QMovie(GIF/WebP)与
+// FrameSequencePlayer(APNG)双通道的 playbar 抽象。只做控制与观察,
+// **不拥有播放体**:适配器 parent 挂在播放体上,随 ImageView 的
+// setMovie/setFrameSequence/stop* 生命周期同生共死;消费方(playbar)
+// 不得缓存本指针跨换图,须靠 ImageView::animationChanged() 收敛重取。
+class AnimPlaybackController : public QObject {
+    Q_OBJECT
+public:
+    // 与 FrameSequencePlayer::State 同序(适配器直接映射)。
+    enum class State { Idle, Playing, Paused, Finished };
+
+    using QObject::QObject;
+
+    virtual State  state() const = 0;
+    virtual int    frameIndex() const = 0;
+    virtual int    frameCount() const = 0;       // ≤0 = 未知(QMovie 部分格式)
+    virtual int    speedPercent() const = 0;
+    virtual bool   loopEnabled() const = 0;
+    virtual bool   canSeekBackward() const = 0;
+    virtual int    totalDurationMs() const = 0;  // ≤0 = 未知
+    virtual int    currentDelayMs() const = 0;   // 当前帧名义延时(HUD 帧率估算)
+    virtual QImage currentFrameImage() const = 0;   // 导出当前帧(原始朝向)
+
+    virtual void togglePlay() = 0;
+    virtual void pause() = 0;
+    virtual void resume() = 0;
+    virtual void seek(int frame) = 0;
+    virtual void stepForward() = 0;
+    virtual void stepBackward() = 0;
+    virtual void setSpeedPercent(int percent) = 0;
+    virtual void setLoopEnabled(bool on) = 0;
+
+signals:
+    void frameIndexChanged(int index);
+    void playStateChanged();
+};
+
+// APNG 通道适配器:薄转发 FrameSequencePlayer(时间契约全在播放体内,
+// 适配器零时序逻辑)。parent = player。
+class FrameSequenceAdapter final : public AnimPlaybackController {
+    Q_OBJECT
+public:
+    explicit FrameSequenceAdapter(FrameSequencePlayer* player);
+
+    State  state() const override;
+    int    frameIndex() const override;
+    int    frameCount() const override;
+    int    speedPercent() const override;
+    bool   loopEnabled() const override;
+    bool   canSeekBackward() const override { return true; }   // 全帧内存,O(1)
+    int    totalDurationMs() const override;
+    int    currentDelayMs() const override;
+    QImage currentFrameImage() const override;
+
+    void togglePlay() override;
+    void pause() override;
+    void resume() override;
+    void seek(int frame) override;
+    void stepForward() override;
+    void stepBackward() override;
+    void setSpeedPercent(int percent) override;
+    void setLoopEnabled(bool on) override;
+
+private:
+    FrameSequencePlayer* m_p;   // == parent(),寿命同源
+};
+
+// QMovie 通道适配器。前提:ImageView::setMovie 已开 CacheAll(向后
+// seek/scrub 需要;内存代价与 APNG 全帧缓存同量级,可接受)。
+// 「关循环=单次」经末帧拦截实现(QMovie 无强制单次 API:无限循环源
+// 的 finished 永不发)。
+class QMovieAdapter final : public AnimPlaybackController {
+    Q_OBJECT
+public:
+    explicit QMovieAdapter(QMovie* movie);
+
+    State  state() const override;
+    int    frameIndex() const override;
+    int    frameCount() const override;
+    int    speedPercent() const override;
+    bool   loopEnabled() const override { return m_loopEnabled; }
+    bool   canSeekBackward() const override;
+    int    totalDurationMs() const override { return -1; }   // QMovie 不可知
+    int    currentDelayMs() const override;
+    QImage currentFrameImage() const override;
+
+    void togglePlay() override;
+    void pause() override;
+    void resume() override;
+    void seek(int frame) override;
+    void stepForward() override;
+    void stepBackward() override;
+    void setSpeedPercent(int percent) override;
+    void setLoopEnabled(bool on) override;
+
+private:
+    QMovie* m_m;                  // == parent(),寿命同源
+    bool m_loopEnabled = true;    // 源格式多为无限循环,缺省视为开
+    bool m_forcedFinished = false;   // 关循环后在末帧拦停的「播满」态
+};
+
+}  // namespace janus::ui

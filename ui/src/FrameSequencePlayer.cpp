@@ -1,5 +1,8 @@
 #include "FrameSequencePlayer.h"
 
+#include <algorithm>
+#include <climits>
+
 namespace janus::ui {
 
 FrameSequencePlayer::FrameSequencePlayer(janus::core::ApngResult seq,
@@ -9,32 +12,153 @@ FrameSequencePlayer::FrameSequencePlayer(janus::core::ApngResult seq,
     connect(&m_timer, &QTimer::timeout, this, &FrameSequencePlayer::advance);
 }
 
+quint32 FrameSequencePlayer::effectiveLoopCount() const {
+    switch (m_loopMode) {
+        case LoopMode::ForceInfinite: return 0;
+        case LoopMode::ForceOnce:     return 1;
+        case LoopMode::Source:        break;
+    }
+    return quint32(m_seq.loopCount);
+}
+
 void FrameSequencePlayer::start() {
     if (!m_seq.valid()) return;
     m_index = 0;
     // loopCount 语义(APNG num_plays):播放整个序列的次数;0=无限。
     // 播放端按剩余圈数递减(二审中3:不做可溢出的累计计数)。
-    m_remainingLoops = quint32(m_seq.loopCount);
-    emit frameChanged(m_seq.frames[0].image);
-    if (m_seq.frames.size() == 1) return;   // 单帧即静态:不排程空转
+    m_remainingLoops = effectiveLoopCount();
+    emitFrame();                            // 同步发首帧恰一次(时序契约)
+    if (m_seq.frames.size() == 1) {         // 单帧即静态:不排程空转
+        setState(State::Idle);
+        return;
+    }
     schedule();
+    setState(State::Playing);
 }
 
-void FrameSequencePlayer::stop() { m_timer.stop(); }
+void FrameSequencePlayer::stop() {
+    m_timer.stop();
+    setState(State::Idle);   // 帧位保留(原语义:stop 不重置 m_index)
+}
+
+void FrameSequencePlayer::pause() {
+    if (m_state != State::Playing) return;
+    m_timer.stop();
+    setState(State::Paused);
+}
+
+void FrameSequencePlayer::resume() {
+    if (m_state == State::Paused) {
+        // 全额延时重排(契约不要求相位精确;剩余延时语义留待需要时再加)。
+        schedule();
+        setState(State::Playing);
+        return;
+    }
+    if (m_state == State::Finished) start();   // 播满后继续 = 重播
+}
+
+void FrameSequencePlayer::togglePlay() {
+    if (m_state == State::Playing) {
+        pause();
+        return;
+    }
+    if (m_state == State::Paused || m_state == State::Finished) {
+        resume();
+        return;
+    }
+    if (m_seq.valid() && m_seq.frames.size() > 1) start();   // Idle 多帧
+}
+
+void FrameSequencePlayer::seek(int frameIndex) {
+    if (!m_seq.valid()) return;
+    m_index = std::clamp(frameIndex, 0, int(m_seq.frames.size()) - 1);
+    emitFrame();   // 发目标帧恰一次;不消耗圈数(seek 不动 m_remainingLoops)
+    if (m_seq.frames.size() == 1) return;   // 单帧:保持 Idle
+    if (m_state == State::Playing) {
+        schedule();   // 按目标帧延时重排(单发结构,无补帧突发)
+        return;
+    }
+    setState(State::Paused);   // Idle/Paused/Finished 落 Paused,可续播
+}
+
+void FrameSequencePlayer::stepForward() {
+    if (!m_seq.valid() || m_seq.frames.size() <= 1) return;
+    pause();   // 手动步进必先停表:严禁与排程并行双推进(单发单帧契约)
+    m_index = (m_index + 1) % int(m_seq.frames.size());
+    emitFrame();
+    setState(State::Paused);   // Finished/Idle 步进后也可续播
+}
+
+void FrameSequencePlayer::stepBackward() {
+    if (!m_seq.valid() || m_seq.frames.size() <= 1) return;
+    pause();
+    m_index = (m_index + int(m_seq.frames.size()) - 1)
+              % int(m_seq.frames.size());
+    emitFrame();
+    setState(State::Paused);
+}
+
+void FrameSequencePlayer::setSpeedPercent(int percent) {
+    m_speedPercent =
+        std::clamp(percent, kMinSpeedPercent, kMaxSpeedPercent);
+    // 播放中不打断在途单发(下一跳按新速生效),避免改速引发补帧突发。
+}
+
+void FrameSequencePlayer::setLoopMode(LoopMode m) {
+    if (m_loopMode == m) return;
+    m_loopMode = m;
+    // 中途切换的圈数记账:ForceOnce=本圈播完即停;Source=按源重新记账;
+    // ForceInfinite 不用圈数。播满态(Finished)不复活,由 resume 重播。
+    if (m_state == State::Playing || m_state == State::Paused) {
+        if (m == LoopMode::ForceOnce) m_remainingLoops = 1;
+        else if (m == LoopMode::Source)
+            m_remainingLoops = quint32(m_seq.loopCount);
+    }
+}
+
+int FrameSequencePlayer::totalDurationMs() const {
+    qint64 total = 0;
+    for (const auto& f : m_seq.frames)
+        total += qMax(f.delayMs, kMinFrameDelayMs);   // 与播放端同口径
+    return int(qMin<qint64>(total, INT_MAX));
+}
+
+QImage FrameSequencePlayer::frameImage(int index) const {
+    if (index < 0 || index >= int(m_seq.frames.size())) return {};
+    return m_seq.frames[index].image;
+}
+
+void FrameSequencePlayer::emitFrame() {
+    emit frameChanged(m_seq.frames[m_index].image);
+    emit frameIndexChanged(m_index);
+}
+
+void FrameSequencePlayer::setState(State s) {
+    if (m_state == s) return;
+    m_state = s;
+    emit stateChanged();
+}
 
 void FrameSequencePlayer::schedule() {
-    m_timer.start(qMax(m_seq.frames[m_index].delayMs, kMinFrameDelayMs));
+    // 变速作用于源延时、钳制放最后(时间契约:任何速度下实际间隔 ≥20ms,
+    // 否则重现「0 延时饿死事件循环」);减速方向 qint64 中转防溢出。
+    const qint64 scaled =
+        qint64(m_seq.frames[m_index].delayMs) * 100 / m_speedPercent;
+    m_timer.start(int(qMax<qint64>(scaled, kMinFrameDelayMs)));
 }
 
 void FrameSequencePlayer::advance() {
     if (m_index + 1 >= m_seq.frames.size()) {          // 一圈播完
-        if (m_seq.loopCount != 0 && --m_remainingLoops == 0)
-            return;                                    // 播满自停,停在末帧
+        const quint32 lc = effectiveLoopCount();
+        if (lc != 0 && (m_remainingLoops == 0 || --m_remainingLoops == 0)) {
+            setState(State::Finished);                 // 播满自停,停在末帧
+            return;
+        }
         m_index = 0;
     } else {
         ++m_index;
     }
-    emit frameChanged(m_seq.frames[m_index].image);
+    emitFrame();
     schedule();
 }
 

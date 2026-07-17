@@ -2,6 +2,7 @@
 
 #include "AerialOverlay.h"
 #include "FrameSequencePlayer.h" // F18 片3b:APNG 播放体
+#include "AnimPlaybackController.h"   // F18 HUD 片1:统一播放控制适配
 #include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
 #include "CompareController.h"   // 片F5:复用 splitXForCanvas/splitPercentForX 几何自由函数
 
@@ -217,6 +218,10 @@ void ImageView::setMovie(QMovie* movie) {
 
     m_movie = movie;
     m_movie->setParent(this);
+    // F18 HUD 片1:全帧缓存开启向后 seek/scrub(内存代价与 APNG 通道全帧
+    // 驻留同量级);统一控制适配器 parent=movie,随 stopMovie 同死。
+    m_movie->setCacheMode(QMovie::CacheAll);
+    m_animCtrl = new QMovieAdapter(m_movie);
 
     // Reset orientation like setImage() does
     m_rotation = 0;
@@ -242,6 +247,7 @@ void ImageView::setMovie(QMovie* movie) {
     }
 
     m_movie->start();
+    emit animationChanged();   // F18 HUD 片1:播放体装载收敛点
 }
 
 // F18 片3b:APNG 帧序列接管——结构对齐 setMovie(前态捕获/互斥停旧/朝向
@@ -276,6 +282,9 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
             [this](const QImage& f) {
                 if (!f.isNull()) { updateSourceAndDisplayBase(f); applyOrientation(); }
             });
+    // F18 HUD 片1:统一控制适配器(parent=player,随 stopFrameSequence 同死)。
+    m_animCtrl = new FrameSequenceAdapter(m_player);
+    emit animationChanged();
 }
 
 void ImageView::setColorPickerMode(bool on) {
@@ -770,15 +779,19 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
 void ImageView::stopMovie() {
     if (!m_movie) return;
     m_movie->stop();
-    delete m_movie;
+    delete m_movie;   // 适配器是其子对象,连带销毁
     m_movie = nullptr;
+    m_animCtrl = nullptr;
+    emit animationChanged();   // F18 HUD 片1:播放体卸载收敛点
 }
 
 void ImageView::stopFrameSequence() {
     if (!m_player) return;
     m_player->stop();
-    delete m_player;
+    delete m_player;   // 适配器是其子对象,连带销毁
     m_player = nullptr;
+    m_animCtrl = nullptr;
+    emit animationChanged();
 }
 
 void ImageView::clearImageForReload() {
