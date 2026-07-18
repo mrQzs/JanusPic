@@ -58,6 +58,8 @@ public:
         return m_archiveSession ? m_archiveSession->displayName() : QString();
     }
     std::shared_ptr<void> archiveSessionHandle() const override { return m_archiveSession; }
+    // F21 浏览器片1:id+displayPath 双凭原子定位(接口注释见 IDirectoryNavigator)。
+    bool setCurrentArchiveEntry(int id, const QString& expectedDisplayPath) override;
 #else
     bool    isArchiveContext() const override { return false; }
     QString archiveDisplayName() const override { return {}; }

@@ -409,6 +409,14 @@ if(JANUS_HAS_LIBARCHIVE)
         janus::libarchive Qt6::Core Qt6::Test)
     add_test(NAME ArchiveNavigator COMMAND tArchiveNavigator)
 
+    # F21 浏览器片1:ArchiveBrowseSession 导出会话(经 janus-core DLL 消费导出类;
+    # libarchive 仅供测试内 write API 造 fixture)。
+    add_executable(tArchiveBrowseSession ArchiveBrowseSessionTest.cpp)
+    target_link_libraries(tArchiveBrowseSession PRIVATE
+        janus::janus-core janus::janus-base
+        janus::libarchive Qt6::Core Qt6::Test)
+    add_test(NAME ArchiveBrowseSession COMMAND tArchiveBrowseSession)
+
     # F21 片3:MainWindow 压缩包直读端到端(真实窗口 + 后台抽取池;.cbz 内嵌真
     # PNG 现生成)。链 janus-ui;libarchive 供 write API 造 fixture。
     add_executable(tArchiveMainWindowE2E ArchiveMainWindowE2ETest.cpp)
@@ -1860,6 +1868,11 @@ if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveNavigator)
     # 链 janus-core → 需 janus-core.dll 目录;libarchive DLL 亦经其 POST_BUILD 落此,
     # 另注入 LibArchive/bin 稳妥。
     set_tests_properties(ArchiveNavigator PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
+endif()
+
+if(JANUS_HAS_LIBARCHIVE AND TEST ArchiveBrowseSession)
+    set_tests_properties(ArchiveBrowseSession PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
 endif()
 

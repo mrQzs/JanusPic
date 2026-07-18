@@ -483,6 +483,36 @@ void DirectoryNavigator::rebuildEntriesFromArchive() {
         m_allEntries.append(ne);
     }
 }
+
+// F21 浏览器片1:id+displayPath 双凭原子定位(设计 §3.2)。不得走「取路径再
+// setCurrent」——setCurrent 在过滤后投影认领,目标被过滤排除时会释放会话按
+// 普通图处理(设计二审高1)。
+bool DirectoryNavigator::setCurrentArchiveEntry(int id,
+                                                const QString& expectedDisplayPath) {
+    if (!m_archiveSession || m_scanning) return false;
+    const QVector<ArchiveEntry>& es = m_archiveSession->entries();
+    const ArchiveEntry* hit = nullptr;
+    for (const ArchiveEntry& e : es)
+        if (e.id == id) { hit = &e; break; }
+    if (!hit || hit->tempFilePath.isEmpty()) return false;
+    if (!expectedDisplayPath.isEmpty()) {
+        // 两侧归一化比较(§3.5:工作台侧已归一,本侧存引擎原样值)。
+        QString a = hit->displayPath;
+        QString b = expectedDisplayPath;
+        a.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        b.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        if (a != b) return false;
+    }
+    for (int i = 0; i < m_entries.size(); ++i)
+        if (samePath(m_entries.at(i), hit->tempFilePath)) { m_index = i; return true; }
+    // 目标被名称过滤排除:清过滤重建视图(用户显式跳转意图优先,契约见接口注释)。
+    m_nameFilter.clear();
+    m_nameFilterMode = NameFilterMode::Substring;
+    applyView(hit->tempFilePath, 0);
+    for (int i = 0; i < m_entries.size(); ++i)
+        if (samePath(m_entries.at(i), hit->tempFilePath)) { m_index = i; return true; }
+    return false;   // 兜底(重建后仍不可达=会话态异常)
+}
 #endif  // JANUS_HAS_LIBARCHIVE
 
 }  // namespace janus::core

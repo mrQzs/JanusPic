@@ -231,6 +231,8 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
 
         const quint64 declared =
             archive_entry_size_is_set(e) ? quint64(archive_entry_size(e)) : 0;
+        const qint64 mtimeSecs =
+            archive_entry_mtime_is_set(e) ? qint64(archive_entry_mtime(e)) : 0;
         if (declared > m_budget.maxEntryBytes) { policyAbort = ArchiveOpenStatus::BudgetExceeded; break; }
 
         // 写物理序唯一名 _raw_<physIdx>.<suffix>(内部路径永不参与,§6.1)。NewOnly:
@@ -281,6 +283,7 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
         ent.declaredSize = declared;
         ent.actualSize   = entryEnd;
         ent.tempFilePath = tempPath;
+        ent.mtimeSecs    = mtimeSecs;
         ent.state        = EntryState::Materialized;
         outEntries.append(ent);
         if (hooks.onEntryReady) hooks.onEntryReady(ent);

@@ -26,6 +26,7 @@ struct ArchiveEntry {
     quint64  declaredSize = 0;     // archive_entry_size(size_is_set 才可信)
     quint64  actualSize   = 0;     // 实际逐块累计写入字节
     QString  tempFilePath;         // 物化后真实绝对路径
+    qint64   mtimeSecs    = 0;     // 原始条目 mtime(F21 浏览器片1 additive;0=未知)
     EntryState state      = EntryState::Listed;
 };
 

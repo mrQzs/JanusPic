@@ -75,6 +75,18 @@ public:
     // 在飞扫描的完成事件不再发布。用于「seed 复验失败且无文档可回」:不
     // 留隐藏的父目录上下文(方向键不得意外开图)。默认 no-op 保派生兼容。
     virtual void reset() {}
+
+    // --- appended (F21 浏览器工作台 片1,ABI append-only) ---
+    // archive 模式下按逻辑自然序 id + displayPath 双凭原子定位(displayPath 按
+    // 分隔符归一化 \→/ 后比较;空串 = 只按 id)。成功 → 游标指向该条目并保证
+    // 视图可达——被名称过滤排除时清过滤重建视图(用户显式跳转意图优先,设计
+    // F21-archive-browser-ui §3.2;不得走「取路径再 setCurrent」:那会被过滤后
+    // 认领击穿)。失败(越界/displayPath 失配/非 archive/扫描中)→ false,导航
+    // 状态不变。默认 false 保派生兼容。
+    virtual bool setCurrentArchiveEntry(int id, const QString& expectedDisplayPath) {
+        Q_UNUSED(id); Q_UNUSED(expectedDisplayPath);
+        return false;
+    }
 };
 
 }  // namespace janus::core

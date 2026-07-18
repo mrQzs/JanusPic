@@ -109,6 +109,12 @@ private slots:
     void archiveWildcardFilterUsesLogicalName();
     void staleArchiveSwitchDiscarded();
     void setCurrentToArchiveEntryStaysInArchive();
+    // F21 浏览器片1:setCurrentArchiveEntry 双凭原子定位(设计 §3.2)
+    void locateByIdWithDisplayPath();
+    void locateClearsBlockingFilter();
+    void locateWrongDisplayPathRefusedStateUnchanged();
+    void locateOutOfRangeAndNonArchiveRefused();
+    void locateAcceptsBackslashExpected();
 };
 
 // ① setCurrent(cbz):同步 archive 模式受理、扫描中 entries 空;放行后全量+定位。
@@ -332,6 +338,116 @@ void ArchiveNavigatorTest::setCurrentToArchiveEntryStaysInArchive() {
     QCOMPARE(h.nav.count(), 3);                       // 未把临时目录当普通目录重扫
     QCOMPARE(h.nav.currentPath(), es.at(2));          // 游标定位到该条目
     QVERIFY(h.exec.held.isEmpty());                   // 未发起新扫描
+}
+
+// ⑪ 双凭定位:id 命中 + displayPath 一致 → 游标到位(全量视图路径)。
+void ArchiveNavigatorTest::locateByIdWithDisplayPath() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"loc.cbz"_s, {
+        {QByteArray("ch1/001.jpg"), QByteArray("a")},
+        {QByteArray("ch1/002.jpg"), QByteArray("b")},
+        {QByteArray("ch2/001.jpg"), QByteArray("c")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QCOMPARE(h.nav.count(), 3);
+
+    QVERIFY(h.nav.setCurrentArchiveEntry(1, u"ch1/002.jpg"_s));
+    QCOMPARE(h.nav.index(), 1);                       // 自然序=无过滤视图序
+    QCOMPARE(h.nav.currentPath(), h.nav.entries().at(1));
+    // 空 expected = 只按 id。
+    QVERIFY(h.nav.setCurrentArchiveEntry(2, QString()));
+    QCOMPARE(h.nav.index(), 2);
+}
+
+// ⑫ 过滤挡道:目标被名称过滤排除 → 定位仍成功且过滤被清(二审高1 条件:
+// 目标不可见,防「恰可见」假绿)。
+void ArchiveNavigatorTest::locateClearsBlockingFilter() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"flt.cbz"_s, {
+        {QByteArray("aaa.jpg"), QByteArray("a")},
+        {QByteArray("bbb.jpg"), QByteArray("b")},
+        {QByteArray("ccc.jpg"), QByteArray("c")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+
+    h.nav.setNameFilter(u"aaa"_s);                    // 视图仅 aaa:目标 ccc 不可见
+    QCOMPARE(h.nav.count(), 1);
+    QVERIFY(h.nav.setCurrentArchiveEntry(2, u"ccc.jpg"_s));
+    QVERIFY(h.nav.nameFilter().isEmpty());            // 过滤让位于显式跳转
+    QCOMPARE(h.nav.count(), 3);
+    QCOMPARE(h.nav.index(), 2);
+    QVERIFY(h.nav.isArchiveContext());                // 会话未被击穿释放
+}
+
+// ⑬ displayPath 失配 → false 且导航状态(游标/过滤/条目数)不变。
+void ArchiveNavigatorTest::locateWrongDisplayPathRefusedStateUnchanged() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"wrg.cbz"_s, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+        {QByteArray("002.jpg"), QByteArray("b")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+
+    h.nav.setNameFilter(u"001"_s);                    // 留个过滤,断言不被误清
+    const int idxBefore = h.nav.index();
+    const int cntBefore = h.nav.count();
+    QVERIFY(!h.nav.setCurrentArchiveEntry(1, u"totally/other.jpg"_s));
+    QCOMPARE(h.nav.index(), idxBefore);
+    QCOMPARE(h.nav.count(), cntBefore);
+    QCOMPARE(h.nav.nameFilter(), u"001"_s);           // 失配不动过滤
+}
+
+// ⑭ 越界 id / 非 archive 模式 → false。
+void ArchiveNavigatorTest::locateOutOfRangeAndNonArchiveRefused() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"oob.cbz"_s, {
+        {QByteArray("001.jpg"), QByteArray("a")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QVERIFY(!h.nav.setCurrentArchiveEntry(99, QString()));
+    QVERIFY(!h.nav.setCurrentArchiveEntry(-1, QString()));
+
+    // 非 archive:普通目录模式一律 false。
+    QDir(tmp.path()).mkdir(u"plain"_s);
+    const QString dir = QDir(tmp.path()).absoluteFilePath(u"plain"_s);
+    { QFile f(dir + u"/x.jpg"_s); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+    Harness h2;
+    QVERIFY(h2.nav.setCurrent(dir + u"/x.jpg"_s));
+    h2.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h2.nav.isScanning(), 5000);
+    QVERIFY(!h2.nav.setCurrentArchiveEntry(0, QString()));
+}
+
+// ⑮ expected 带反斜杠(工作台归一化前形态防御)→ 归一化比较仍命中(§3.5)。
+void ArchiveNavigatorTest::locateAcceptsBackslashExpected() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = makeCbz(tmp, u"sep.cbz"_s, {
+        {QByteArray("ch1/001.jpg"), QByteArray("a")},
+        {QByteArray("ch1/002.jpg"), QByteArray("b")},
+    });
+    QVERIFY(!cbz.isEmpty());
+    Harness h;
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+    QVERIFY(h.nav.setCurrentArchiveEntry(1, u"ch1\\002.jpg"_s));
+    QCOMPARE(h.nav.index(), 1);
 }
 
 QTEST_GUILESS_MAIN(ArchiveNavigatorTest)

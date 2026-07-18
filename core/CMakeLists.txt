@@ -16,6 +16,7 @@ set(_public_headers
     include/janus/core/OklchColor.h
     include/janus/core/ThemeTokens.h
     include/janus/core/ThemeStyleSheet.h
+    include/janus/core/ArchiveBrowseSession.h
 )
 
 set(_sources
@@ -88,6 +89,10 @@ if(JANUS_HAS_LIBARCHIVE)
         src/ArchiveSession.h
     )
 endif()
+
+# F21 浏览器工作台 片1:导出浏览会话(无条件编入;无 libarchive 时走文内 stub,
+# 导出面恒在,消费方免条件编译)。
+list(APPEND _sources src/ArchiveBrowseSession.cpp)
 
 janus_add_module(janus-core
     PUBLIC_HEADERS_DIR include
