@@ -60,6 +60,22 @@ static QVector<ZipItem> bigZipItems(int n) {
                          QByteArray(8192, 'x')};
     return items;
 }
+
+// 片3 复核低2:旧归档任务的完成屏障——会话析构→worker 退出→临时目录删除,
+// 以 browse 父根差集清空为「旧任务确实收尾」的可观察信号(固定 qWait 在慢机
+// 上不是屏障)。
+static QString browseRoot() {
+    return QDir(QDir::tempPath()).absoluteFilePath(
+        QStringLiteral("JanusPic/browse"));
+}
+static QSet<QString> browseRootDirs() {
+    QSet<QString> s;
+    const QDir root(browseRoot());
+    for (const QFileInfo& fi :
+         root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+        s.insert(fi.absoluteFilePath());
+    return s;
+}
 #endif
 
 #ifdef JANUS_TEST_HAS_LIBARCHIVE
@@ -426,6 +442,7 @@ private slots:
         }
         // ② 归档 Loading 中 setDirectory:隐式退出,磁盘胜出,旧归档不穿透。
         {
+            const QSet<QString> beforeRoot = browseRootDirs();
             BrowseModel m(m_ctx->imageSources());
             m.enterArchive(big);
             QCOMPARE(m.state(), BrowseModel::State::Loading);
@@ -433,18 +450,29 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
             QVERIFY(!m.isArchiveMode());
             QCOMPARE(m.totalImages(), 2);
-            QTest::qWait(120);
+            // 片3 复核低2:等旧归档 worker 真正收尾(目录消失=完成屏障),
+            // 期间与之后磁盘视图均不得被旧 finished 污染。
+            QTRY_VERIFY_WITH_TIMEOUT((browseRootDirs() - beforeRoot).isEmpty(),
+                                     15000);
             QVERIFY(!m.isArchiveMode());       // 旧归档 finished 不得复活
             QCOMPARE(m.totalImages(), 2);
         }
-        // ③ A→B 换档 latest-wins。
+        // ③ A→B 换档 latest-wins + 原磁盘快照经换档后仍恢复(片3 复核低1:
+        // 「每次 enterArchive 都覆盖快照」的坏实现会在此丢磁盘视图设置)。
         {
             BrowseModel m(m_ctx->imageSources());
+            m.setDirectory(disk.path());
+            QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+            m.setSort(BrowseModel::SortMode::Size, true);   // 非默认磁盘视图
             m.enterArchive(big);
             m.enterArchive(smallZip);
             QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
             QCOMPARE(m.archiveDisplayName(), QStringLiteral("small.zip"));
             QCOMPARE(m.archiveTotalImages(), 1);
+            m.leaveArchive();
+            QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+            QCOMPARE(m.sortMode(), BrowseModel::SortMode::Size);
+            QVERIFY(m.sortDescending());       // A→A 保留原快照,退出恢复
         }
         // ④ Loading 中 leaveArchive:取消抽取,回磁盘。
         {
