@@ -673,14 +673,20 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_animStepBackAct->setShortcut(QKeySequence(Qt::Key_Comma));
     m_animStepBackAct->setEnabled(false);
     connect(m_animStepBackAct, &QAction::triggered, this,
-            [animCtrl]() { if (auto* c = animCtrl()) c->stepBackward(); });
+            [this, animCtrl]() {
+                m_pendingSeekCtrl = nullptr;   // 复核加固低1:键位步进同 playbar
+                if (auto* c = animCtrl()) c->stepBackward();   // 键,作废节流尾巴
+            });
     addAction(m_animStepBackAct);
     m_animStepFwdAct = new QAction(QStringLiteral("动图下一帧"), this);
     m_animStepFwdAct->setObjectName(QStringLiteral("actAnimStepFwd"));
     m_animStepFwdAct->setShortcut(QKeySequence(Qt::Key_Period));
     m_animStepFwdAct->setEnabled(false);
     connect(m_animStepFwdAct, &QAction::triggered, this,
-            [animCtrl]() { if (auto* c = animCtrl()) c->stepForward(); });
+            [this, animCtrl]() {
+                m_pendingSeekCtrl = nullptr;   // 复核加固低1:同上
+                if (auto* c = animCtrl()) c->stepForward();
+            });
     addAction(m_animStepFwdAct);
 
     // 显示区边缘导航箭头(用户需求):骑 viewport 左右缘垂直居中,点击与
@@ -1962,6 +1968,8 @@ void MainWindow::changeEvent(QEvent* e) {
         refreshFloatToolbar();   // 系统级全屏还原(非 F11 路径)也保持显隐一致
         refreshCompareBar();     // 片F6b:同上,系统级全屏切换保持控制条显隐一致
         refreshDockToggle();     // 片2:全屏 chrome 让位/还原时手柄跟随
+        refreshPlaybackBar();    // 复核加固低2:非 F11 全屏路径 playbar 同口径
+                                 // 收敛(本体已全屏感知:进隐/退按动画在场恢复)
         // 边缘箭头经上面 refreshFloatToolbar 末尾统一收敛(避让以工具栏落位为准)
     }
     else if (e->type() == QEvent::FontChange) {

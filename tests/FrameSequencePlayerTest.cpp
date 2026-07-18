@@ -310,19 +310,20 @@ private slots:
         // 已消耗圈数不得还魂。源 2 圈×2 帧:播完第一圈(2 发射)后切
         // Infinite 再切回 Source,只应再播剩余 1 圈内的帧即 Finished,
         // 绝不允许再跑接近两整圈。
-        // flaky 修正(实测 4→8 击穿):QTRY(≥3) 后 pause() 前,负载相位
-        // 不巧时事件循环再推两拍即自然播满——pause 对 Finished no-op,
-        // resume 按契约重播满 2 圈,断言 ≤atSwitch+2 必挂。末帧 500ms
-        // 拉开窗口;圈数还魂的坏实现仍多播 ~2 圈,判别力不损。
-        ApngResult seq;
-        seq.frames += ApngFrame{solid(Qt::white), 20};
-        seq.frames += ApngFrame{solid(Qt::black), 500};
-        seq.loopCount = 2;
-        FrameSequencePlayer p(std::move(seq));
+        // flaky 修正(实测 4→8 击穿)+ 复核加固中1:QTRY 轮询与 pause()
+        // 之间事件循环可再推数拍——延时窗口方案下暂停点仍漂移(50ms 轮询
+        // 大概率落 atSwitch=4,「切回 Source 还魂圈数」的坏实现恰 +2 压线
+        // 逃逸)。改第 3 次发射的直连槽内同步 pause:定点无竞态,正确实现
+        // 恢复后恰 +1;还魂坏实现 +3 必被拿下,判别力完整。
+        FrameSequencePlayer p(seqOf({Qt::white, Qt::black}, 20, /*loop=*/2));
         QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
+        connect(&p, &FrameSequencePlayer::frameChanged, &p, [&p, &spy]() {
+            if (spy.count() == 3) p.pause();   // 第二圈首帧上定点暂停
+        });
         p.start();
-        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 3, 5000);   // 已进第二圈
-        p.pause();
+        QTRY_COMPARE_WITH_TIMEOUT(p.state(),
+                                  FrameSequencePlayer::State::Paused, 5000);
+        QCOMPARE(spy.count(), 3);              // 暂停点恒定,无轮询漂移
         p.setLoopMode(FrameSequencePlayer::LoopMode::ForceInfinite);
         p.setLoopMode(FrameSequencePlayer::LoopMode::Source);
         const int atSwitch = spy.count();
