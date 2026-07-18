@@ -418,9 +418,15 @@ void MainWindowSessionTest::batchSeedClosesConsumeCountedTokens() {
 
     auto* state = window.findChild<QWidget*>(QStringLiteral("stateView"));
     QVERIFY(state);
+    // 判别力关键(五轮备忘):第二个 closed 此刻已在主窗队列,而 D2 的完成
+    // 事件还要经 worker 回投两跳——先单独放行 closed,断言它没被当普通
+    // 关档翻成欢迎屏(Kind::Welcome == 1;旧布尔实现在此翻车)。
+    QCoreApplication::processEvents();
+    QVERIFY2(state->property("kindForTest").toInt() != 1,
+             "第二个 seed closed 不得显示欢迎屏");
     QTRY_COMPARE_WITH_TIMEOUT(state->property("kindForTest").toInt(), 4, 5000);
-    QTest::qWait(200);   // 排空全部 queued closed:第二个不得翻回欢迎屏
-    QCOMPARE(state->property("kindForTest").toInt(), 4);   // EmptyFolder 终态保持
+    QTest::qWait(200);   // 排空残余队列:终态保持
+    QCOMPARE(state->property("kindForTest").toInt(), 4);   // EmptyFolder
     QVERIFY(!ctx.document()->isOpen());
 }
 

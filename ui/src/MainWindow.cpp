@@ -2336,7 +2336,7 @@ void MainWindow::onRecentHistory() { openInfoManager(1); }
 
 void MainWindow::openImage(const QString& path) { openPath(path); }
 
-void MainWindow::openPath(const QString& path) {
+void MainWindow::openPath(const QString& path, bool knownDirIntent) {
     if (path.isEmpty() || !m_ctx) return;
     // 复核修正(中3):任何显式打开请求都标记在案——启动三选分支(singleShot
     // 0ms)以此让位。压缩包/目录 seed 异步扫描期间文档未打开,不能靠
@@ -2350,7 +2350,8 @@ void MainWindow::openPath(const QString& path) {
     // 失效,navigator 会按「缺失文件 seed」转扫父目录并照样受理,丢失意图
     // 会让收口逻辑接不到 seedWasDirectory 完成事件(TOCTOU 白屏)。
     m_pendingScanActions.clear();
-    const bool dirIntent = QFileInfo(path).isDir();
+    m_disownedScanDirs.clear();   // 新 seed 代际推进,旧弃养标记随之作废
+    const bool dirIntent = knownDirIntent || QFileInfo(path).isDir();
     auto* nav = m_ctx->navigator();
     const bool accepted = nav && nav->setCurrent(path);
     // F21 压缩包直读:seed 为 .zip/.cbz/.rar/... 时 setCurrent 进 archive 模式(异步
@@ -2363,8 +2364,10 @@ void MainWindow::openPath(const QString& path) {
             // 上一张**真实文件**,片3复审高1);首图/错误由 onDirectoryScanCompleted 接管。
             m_lastOpenPath = path;
             if (auto* d = m_ctx->document(); d && d->isOpen()) {
+                // 五轮修正(低):先登记再 close()——closed 同步发布,插件订阅
+                // 者嵌套事件循环时 queued closed 可能在 close() 返回前被消费。
+                ++m_seedClosesInFlight;
                 d->close();
-                ++m_seedClosesInFlight;   // 三/四轮确认修正:closed 归 seed 收口(计数)
             }
             clearThumbnails();
             statusBar()->showMessage(
@@ -2387,14 +2390,22 @@ void MainWindow::openPath(const QString& path) {
         // 文件转扫父目录,完成事件无 seedWasDirectory,关档会留无人接管的
         // 白屏)。任一不满足:不关旧档、不清缩略图、不改 m_lastOpenPath。
         if (!accepted || !QFileInfo(path).isDir()) {
+            // 五轮修正(低):navigator 可能已为消失目录(或其被转扫的父
+            // 目录)起了扫描——弃养标记令其完成事件整条隔离,旧档/缩略图/
+            // 状态页零扰动;警告模态在标记之后弹,嵌套循环期到达也被隔离。
+            if (nav && nav->isScanning()) {
+                const QFileInfo fi(path);
+                m_disownedScanDirs << fi.absoluteFilePath()
+                                   << fi.absolutePath();
+            }
             QMessageBox::warning(this, QStringLiteral("打开失败"),
                                  QStringLiteral("无法打开文件夹: %1").arg(path));
             return;
         }
         m_lastOpenPath = path;
         if (auto* d = m_ctx->document(); d && d->isOpen()) {
+            ++m_seedClosesInFlight;   // 五轮修正(低):登记先于 close()
             d->close();
-            ++m_seedClosesInFlight;
         }
         clearThumbnails();
         statusBar()->showMessage(QStringLiteral("正在扫描: %1").arg(path), 2000);
@@ -2482,7 +2493,9 @@ void MainWindow::onActionOpenFolder() {
     if (dir.isEmpty()) return;
     // 四轮确认修正(低):与拖放/粘贴/CLI 同链走 openPath 目录分支——意图
     // 捕获、受理契约、TOCTOU 复验、收口令牌单点维护,不再自铺副本。
-    openPath(dir);
+    // 五轮修正(低):选择器权威知道这是目录,显式传意图——目录在入口
+    // stat 前消失也不回退成「当文件开」。
+    openPath(dir, /*knownDirIntent=*/true);
 }
 
 void MainWindow::applyFontScale(int percent) {
@@ -4382,6 +4395,15 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         QString::compare(QFileInfo(nav->currentPath()).absolutePath(), evDir,
                          Qt::CaseInsensitive) != 0)
         return;
+    // 五轮确认修正(低):目录复验失败被弃养的扫描——完成事件整条隔离
+    // (不动旧档/缩略图/状态页),命中一次即清;新 seed 也会清标记。
+    for (const QString& d : m_disownedScanDirs) {
+        if (!evDir.isEmpty()
+            && QString::compare(d, evDir, Qt::CaseInsensitive) == 0) {
+            m_disownedScanDirs.clear();
+            return;
+        }
+    }
 
     const bool seedWasDirectory =
         payload.value(QStringLiteral("seedWasDirectory")).toBool();
@@ -4396,8 +4418,8 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         } else {
             // 四轮确认修正(备忘):完成侧防御 close 同计收口——标准 seed 链
             // 已提前关档时此处 no-op;TOCTOU 等旁路留档到此才关时,晚到
-            // closed 不得盖掉即将设置的错误终态。
-            if (doc && doc->isOpen()) { doc->close(); ++m_seedClosesInFlight; }
+            // closed 不得盖掉即将设置的错误终态。五轮:登记先于 close()。
+            if (doc && doc->isOpen()) { ++m_seedClosesInFlight; doc->close(); }
             clearThumbnails();
             QString why;
             switch (st) {
@@ -4419,8 +4441,9 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         } else {
             // 空目录:关旧文档避免残留,切整页空态(原同步分支语义——
             // 不论此前是否开着文档,「打开/拖入空文件夹」都收敛到空态)。
-            // 四轮确认修正(备忘):防御 close 同计收口(同压缩包错误分支)。
-            if (doc && doc->isOpen()) { doc->close(); ++m_seedClosesInFlight; }
+            // 四轮确认修正(备忘):防御 close 同计收口(同压缩包错误分支);
+            // 五轮:登记先于 close()。
+            if (doc && doc->isOpen()) { ++m_seedClosesInFlight; doc->close(); }
             clearThumbnails();
             const QString dirPath =
                 payload.value(QStringLiteral("dirPath")).toString();

@@ -217,7 +217,10 @@ private:
     // B2:放映指定列表(onSlideshow 与 slideshow.requested 事件共用;
     // 已在放映时关旧开新,尊重新请求的列表)。
     void startSlideshow(const QStringList& paths, int startIndex);
-    void openPath(const QString& path);   // setCurrent + openCurrent
+    // setCurrent + openCurrent。五轮确认修正(低):knownDirIntent=调用方
+    // 权威声明目标是目录(文件夹选择器)——目录在入口 stat 前消失时意图
+    // 不再被误推断为文件。
+    void openPath(const QString& path, bool knownDirIntent = false);
     void openCurrent();                   // open navigator()->currentPath()
     // 片F3:拖放/粘贴共用落地入口——目录建浏览上下文开首图,文件直开。
     void openIncomingTarget(const QString& localPath);
@@ -368,7 +371,13 @@ private:
     // 三/四轮确认修正(中/低):目录/压缩包 seed 收口旧文档的待消费计数——
     // closed 处理器每事件消费一次,欢迎屏让位扫描终态且不误吞普通关档;
     // 计数而非布尔:同批多路径(目录→文件→目录)会排入多个 seed closed。
+    // 五轮修正(低):登记先于 close()——EventBus 同步派发,插件订阅者若在
+    // closed 里嵌套事件循环,主窗 queued closed 会在 close() 返回前被消费。
     int                                       m_seedClosesInFlight = 0;
+    // 五轮确认修正(低):目录复验失败时被弃养的在飞扫描目录(本目录+可能
+    // 被转扫的父目录)——其完成事件整条隔离,不动旧档/缩略图/状态页;任一
+    // 新 seed 或命中一次即清。
+    QStringList                               m_disownedScanDirs;
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
