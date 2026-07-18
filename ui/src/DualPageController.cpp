@@ -25,12 +25,17 @@ TitleParts splitVolumeSuffix(const QString& title) {
     // 「第N卷」族:数字可阿拉伯/中文,前分隔可省(「蔚蓝列车第十二卷」)。
     static const QRegularExpression reCn(QStringLiteral(
         "[\\s\\x{00b7}\\-_\\x{2014}]*(第\\s*[0-9一二三四五六七八九十百千零两]+\\s*[卷话册集期部])\\s*$"));
-    // 西式卷号:Vol.N / vN / #N 显式前缀,或前导零数字(03)。复核修正(Codex 中):
-    // 裸数字不再视为卷号、-_— 不再作分隔——Blade Runner 2049 / Windows 11 /
-    // Catch-22 类书名固有数字曾被误拆染色;前导零是卷号强信号,保留(旅行手账 03)。
-    static const QRegularExpression reEn(QStringLiteral(
-        "[\\s\\x{00b7}]+((?:[Vv](?:[Oo][Ll])?\\.?\\s*|#)[0-9]{1,4}|0[0-9]{1,3})\\s*$"));
-    for (const QRegularExpression& re : {reCn, reEn}) {
+    // 西式卷号分两支(确认轮修正 Codex 低:曾一刀切只认 [\s·],把显式前缀的
+    // -_— 分隔一并禁掉——Book-Vol.2 / Book_v2 / Book—#3 不再拆,「Book - Vol.2」
+    // 还把尾杠留在主段渲成「Book - · Vol.2」):
+    // ① Vol.N / vN / #N 显式前缀是强信号:分隔许空白/·/-/_/—,整段连同消费;
+    static const QRegularExpression reEnMark(QStringLiteral(
+        "[\\s\\x{00b7}\\-_\\x{2014}]+((?:[Vv](?:[Oo][Ll])?\\.?\\s*|#)[0-9]{1,4})\\s*$"));
+    // ② 裸数字须前导零(03)才视为卷号,且仅认空白/·分隔——Blade Runner 2049 /
+    //    Windows 11 / Catch-22 类书名固有数字不拆(复核修正 Codex 中,维持)。
+    static const QRegularExpression reEnBare(QStringLiteral(
+        "[\\s\\x{00b7}]+(0[0-9]{1,3})\\s*$"));
+    for (const QRegularExpression& re : {reCn, reEnMark, reEnBare}) {
         const QRegularExpressionMatch m = re.match(title);
         if (!m.hasMatch()) continue;
         const QString main = title.left(m.capturedStart(0)).trimmed();

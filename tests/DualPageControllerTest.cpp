@@ -158,6 +158,24 @@ void DualPageControllerTest::splitVolumeSuffix_patterns() {
     QCOMPARE(t.main, QStringLiteral("Catch-22"));
     QVERIFY(t.vol.isEmpty());
 
+    // 确认轮修正(Codex 低):分隔收紧曾误伤显式前缀——两支规则分治:
+    // Vol/v/# 显式前缀允许 -_— 分隔且整段消费;裸前导零仍只认空白/·。
+    t = splitVolumeSuffix(QStringLiteral("Blue Train-Vol.12"));
+    QCOMPARE(t.main, QStringLiteral("Blue Train"));
+    QCOMPARE(t.vol, QStringLiteral("Vol.12"));
+    t = splitVolumeSuffix(QStringLiteral("Sketchbook_v2"));
+    QCOMPARE(t.main, QStringLiteral("Sketchbook"));
+    QCOMPARE(t.vol, QStringLiteral("v2"));
+    t = splitVolumeSuffix(QStringLiteral("Blue Train—#3"));
+    QCOMPARE(t.main, QStringLiteral("Blue Train"));
+    QCOMPARE(t.vol, QStringLiteral("#3"));
+    t = splitVolumeSuffix(QStringLiteral("Blue Train - Vol.2"));   // 混合分隔整段消费,主段无尾杠
+    QCOMPARE(t.main, QStringLiteral("Blue Train"));
+    QCOMPARE(t.vol, QStringLiteral("Vol.2"));
+    t = splitVolumeSuffix(QStringLiteral("旅行手账-03"));           // 裸前导零:- 仍不作分隔
+    QCOMPARE(t.main, QStringLiteral("旅行手账-03"));
+    QVERIFY(t.vol.isEmpty());
+
     t = splitVolumeSuffix(QStringLiteral("第3卷"));               // 拆后 main 空:不拆
     QCOMPARE(t.main, QStringLiteral("第3卷"));
     QVERIFY(t.vol.isEmpty());

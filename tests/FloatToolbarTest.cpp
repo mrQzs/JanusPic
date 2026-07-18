@@ -61,6 +61,9 @@ private slots:
     void lostReleaseEndsDrag();         // 复核修正:失活期窗外松开,无键 move 收尾拖拽
     void tipHidesOnToolbarMove();       // 复核修正:条重排/移动收气泡(防悬空分离)
     void tipHidesOnWindowDeactivate();  // 复核修正:窗口失活收气泡
+    void deactivateDuringDragEndsDrag();     // 确认轮:拖拽期失活即收尾(鼠标不回条)
+    void ungrabDuringDragEndsDrag();         // 确认轮:被夺捕获即收尾+迟到 release 空过
+    void pressAtEdgeReclampsShadowMargin();  // 确认轮:贴边按下同步重钳,首移不跳变
 };
 
 void FloatToolbarTest::buttonsAndIconsPresent() {
@@ -343,6 +346,70 @@ void FloatToolbarTest::tipHidesOnWindowDeactivate() {
     QEvent deact(QEvent::WindowDeactivate);
     QApplication::sendEvent(&host, &deact);
     QVERIFY2(!tip->isVisible(), "窗口失活应收起气泡");
+}
+
+// 确认轮修正(Codex 中):丢捕获收尾曾只靠「条内首个无键 move」——Alt+Tab 后
+// 鼠标停在条外则永不触发,拖拽态/升影/未提交落点长期残留。失活应立即收尾。
+void FloatToolbarTest::deactivateDuringDragEndsDrag() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* fx = qobject_cast<QGraphicsDropShadowEffect*>(bar.graphicsEffect());
+    QVERIFY(fx);
+    const qreal rest = fx->blurRadius();
+    QSignalSpy moved(&bar, SIGNAL(placementChanged()));
+    QTest::mousePress(&bar, Qt::LeftButton, {}, bar.gripRect().center());
+    QVERIFY(fx->blurRadius() > rest);
+    QEvent deact(QEvent::WindowDeactivate);
+    QApplication::sendEvent(&host, &deact);            // Alt+Tab:此后无任何条内 move
+    QCOMPARE(fx->blurRadius(), rest);                  // 投影复位 = 拖拽已收尾
+    QCOMPARE(moved.count(), 1);                        // 落点已提交
+    QTest::mouseRelease(&bar, Qt::LeftButton, {}, bar.gripRect().center());
+    QCOMPARE(moved.count(), 1);                        // 迟到 release 不二次提交
+}
+
+// 确认轮修正(Codex 中):被夺捕获(弹窗抢占等,未必伴随失活)同样收尾。
+void FloatToolbarTest::ungrabDuringDragEndsDrag() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();
+    auto* fx = qobject_cast<QGraphicsDropShadowEffect*>(bar.graphicsEffect());
+    QVERIFY(fx);
+    const qreal rest = fx->blurRadius();
+    QSignalSpy moved(&bar, SIGNAL(placementChanged()));
+    QTest::mousePress(&bar, Qt::LeftButton, {}, bar.gripRect().center());
+    QVERIFY(fx->blurRadius() > rest);
+    QEvent ungrab(QEvent::UngrabMouse);
+    QApplication::sendEvent(&bar, &ungrab);
+    QCOMPARE(fx->blurRadius(), rest);
+    QCOMPARE(moved.count(), 1);
+}
+
+// 确认轮修正(Codex 低):按下即升影,而拖拽口径钳制曾迟到首个 move——贴边
+// 按住阶段投影被视口裁掉,首移再补钳跳变。按下应同步内收,且首移跟手不跳。
+void FloatToolbarTest::pressAtEdgeReclampsShadowMargin() {
+    QWidget host; host.resize(800, 600); host.show();
+    FloatToolbar bar(&host);
+    bar.relayout(); bar.show();                        // 默认位贴左缘(静止留白)
+    const QPoint before = bar.pos();
+    const QPoint g = bar.gripRect().center();
+    QTest::mousePress(&bar, Qt::LeftButton, {}, g);
+    const QPoint pressed = bar.pos();
+    QVERIFY2(pressed.x() > before.x(), "贴左缘按下应内收留出升影边距");
+    // 光标未动:同一全局点在移位后的条内坐标——带键 move 不得因补钳跳变。
+    const QPoint local = g - (pressed - before);
+    QMouseEvent still(QEvent::MouseMove, QPointF(local), bar.mapToGlobal(local),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&bar, &still);
+    QCOMPARE(bar.pos(), pressed);
+    QTest::mouseRelease(&bar, Qt::LeftButton, {}, local);
+    // 右下角:两轴同时内收。
+    bar.setRelativePos(QPointF(1.0, 1.0));
+    const QPoint corner = bar.pos();
+    QTest::mousePress(&bar, Qt::LeftButton, {}, g);
+    QVERIFY2(bar.pos().x() < corner.x(), "贴右缘按下应向左内收");
+    QVERIFY2(bar.pos().y() < corner.y(), "贴底缘按下应向上内收");
+    QTest::mouseRelease(&bar, Qt::LeftButton, {}, g);
 }
 
 QTEST_MAIN(FloatToolbarTest)

@@ -2,6 +2,7 @@
 
 #include "janus/ui/IconRepository.h"
 
+#include <QCursor>
 #include <QEvent>
 #include <QFrame>
 #include <QMouseEvent>
@@ -335,6 +336,9 @@ void FloatToolbar::hideTip() {
 bool FloatToolbar::eventFilter(QObject* o, QEvent* e) {
     if (o == window() && e->type() == QEvent::WindowDeactivate) {
         hideTip();   // 失活收气泡(复核修正 Codex 低)
+        // 确认轮修正(Codex 中):Alt+Tab 丢捕获且鼠标停在条外时,无后续
+        // move 送达本条——失活即收尾拖拽(条内无键 move 路径保留作兜底)。
+        if (m_dragging) finishDrag(mapFromGlobal(QCursor::pos()));
         return QWidget::eventFilter(o, e);
     }
     auto* b = qobject_cast<QToolButton*>(o);
@@ -387,6 +391,20 @@ void FloatToolbar::mousePressEvent(QMouseEvent* e) {
         m_dragOffset = e->pos();
         setCursor(Qt::ClosedHandCursor);
         applyShadow();   // 拖拽升影(shadow-overlay)
+        // 确认轮修正(Codex 低):升影即刻生效而拖拽口径钳制曾迟到首个 move——
+        // 贴边按住阶段裁影、首移补钳跳变。按下同步重钳,并等量校正抓点偏移,
+        // 之后 move 的跟手数学与钳制口径自洽。
+        if (QWidget* p = parentWidget()) {
+            const QPoint from = pos();
+            const QPoint to = clampedTo(p->rect(), from);   // edgeMargin 已按拖拽口径
+            if (to != from) {
+                move(to);
+                m_dragOffset -= (to - from);
+            }
+        }
+        // 确认轮修正(Codex 中):丢捕获收尾曾只靠「条内首个无键 move」,鼠标
+        // 停在条外则永不触发——起拖即装顶层过滤器,失活立即收尾(重复安装安全)。
+        if (QWidget* top = window()) top->installEventFilter(this);
         hideTip();       // 拖拽中不留残影气泡
         update();   // 把手点阵加深
         e->accept();
@@ -487,6 +505,11 @@ void FloatToolbar::changeEvent(QEvent* e) {
 }
 
 bool FloatToolbar::event(QEvent* e) {
+    // 确认轮修正(Codex 中):拖拽期被夺捕获(弹窗抢占等,未必伴随失活)时
+    // 释放可能永不送达——失去捕获即收尾;正常 release 已复位 m_dragging,
+    // 随后的 UngrabMouse 经守卫自然空过,不会二次提交。
+    if (e->type() == QEvent::UngrabMouse && m_dragging)
+        finishDrag(mapFromGlobal(QCursor::pos()));
     // DevicePixelRatioChange 不经 changeEvent 派发,须在 event() 拦截(F16/P58):
     // 跨屏/热插拔更高 DPI 屏时 retint 重渲图标令 IconRepository 按新最高屏 DPR
     // 供给保持锐利;尺寸系字高派生跨 DPR 稳定,故只重着色无需重排。
