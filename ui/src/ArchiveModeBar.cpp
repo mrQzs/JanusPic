@@ -145,6 +145,14 @@ void ArchiveModeBar::setReady(const QString& archiveName,
     relayoutState();
 }
 
+void ArchiveModeBar::setError(const QString& archiveName, const QString& why) {
+    m_loading = false;                  // 停 shimmer,关闭钮/只读徽标复显
+    m_name->setText(archiveName);
+    m_badge->clear();
+    m_meta->setText(QStringLiteral("⚠ ") + why);
+    relayoutState();
+}
+
 QString ArchiveModeBar::metaTextForTest() const { return m_meta->text(); }
 
 void ArchiveModeBar::changeEvent(QEvent* e) {

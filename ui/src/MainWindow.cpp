@@ -4457,19 +4457,30 @@ void MainWindow::prefetchNeighbors() {
 // 完成后开首图/空目录态(设计门二审高1:「打开文件夹/拖放目录」的
 // openCurrent 在异步下无 currentPath,首图打开移到此处)。
 // F21 浏览器片4(设计 §4.4):工作台请求以 archive 上下文打开并定位。抽取中
-// 挂 pending 由 scanCompleted 消费;同档已加载(重复打开)则立即原子定位。
+// 挂 pending 由 scanCompleted 消费。片4 复核中2:**同档判定必须先于
+// openPath**——openPath(包路径) 对已开的同一压缩包也会重建会话全量重抽
+// (关档+清缩略图+数秒空窗);同档已加载时直接原子定位,零重抽。定位失败
+// (id/displayPath 失配=档案可能已变)才回落重开路径。
 void MainWindow::openPathInArchive(const QString& archivePath, int naturalId,
                                    const QString& displayPath) {
     m_pendingArchiveLocateId = -1;
     m_pendingArchiveLocateDp.clear();
-    openPath(archivePath);
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (nav && nav->isArchiveContext() && !nav->isScanning()
+        && !m_lastOpenPath.isEmpty()
+        && QString::compare(QFileInfo(m_lastOpenPath).absoluteFilePath(),
+                            QFileInfo(archivePath).absoluteFilePath(),
+                            Qt::CaseInsensitive) == 0) {
+        if (nav->setCurrentArchiveEntry(naturalId, displayPath)) {
+            openCurrent();
+            return;
+        }
+    }
+    openPath(archivePath);
     if (!nav || !nav->isArchiveContext()) return;   // seed 未受理(非档/失败)
     if (nav->isScanning()) {
         m_pendingArchiveLocateId = naturalId;
         m_pendingArchiveLocateDp = displayPath;
-    } else if (nav->setCurrentArchiveEntry(naturalId, displayPath)) {
-        openCurrent();
     }
 }
 

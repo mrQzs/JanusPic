@@ -29,6 +29,9 @@ public:
     // 自身大小(两者都>0 才显示压缩率,整包口径,设计 §3.4)。
     void setReady(const QString& archiveName, const QString& formatBadge,
                   int imageCount, quint64 unpackedBytes, quint64 fileBytes);
+    // 错误终态(片4 复核中1):停 shimmer、显错误文案、**关闭按钮可用**
+    //(加载形态藏关闭钮,错误档必须能从模式条退出)。
+    void setError(const QString& archiveName, const QString& why);
 
     bool isLoadingForTest() const { return m_loading; }
     QString metaTextForTest() const;

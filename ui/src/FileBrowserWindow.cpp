@@ -76,6 +76,7 @@ struct FileBrowserWindow::Impl {
     QAction*           slideshowAct = nullptr;
     QPushButton*       newFolderBtn = nullptr;
     QString            treeArchivePath;          // 已建树的档(防每 reset 重建)
+    QString            lastArchiveError;          // Error 态文案(arcBar 呈现)
     ThumbnailGridView* grid    = nullptr;
     BrowseDetailsView* details = nullptr;
     FileInfoPanel*     info    = nullptr;
@@ -708,6 +709,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (d->slideshowAct) d->slideshowAct->setEnabled(!arc);
         if (d->newFolderBtn) d->newFolderBtn->setEnabled(!arc);
         d->info->setReadOnly(arc);
+        d->info->setArchiveName(arc ? d->model->archiveDisplayName() : QString());
         // 工具栏读回(设计 §4.2):归档默认与磁盘快照恢复**两个方向**都同步
         // 控件(防各自为政)。
         {
@@ -743,8 +745,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             d->archiveTree->setCurrentDir(d->model->archiveInnerDir());
         } else if (st == BrowseModel::State::Loading) {
             d->arcBar->setLoading(name, 0);
+        } else if (st == BrowseModel::State::Error) {
+            // 片4 复核中1:错误终态显式化——停 shimmer + 错误文案 + 关闭钮
+            // 可用(此前停留加载形态=永久转圈且无法从模式条退出)。
+            d->arcBar->setError(name, d->lastArchiveError.isEmpty()
+                                          ? tr("无法读取此压缩包")
+                                          : d->lastArchiveError);
         }
-        // Error:arcBar 保持就绪外观由 stateChanged 文案呈现错误,可点关闭。
     };
     connect(d->model, &BrowseModel::reset, this, syncArchiveChrome);
     connect(d->model, &BrowseModel::stateChanged, this,
@@ -754,6 +761,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     connect(d->model, &BrowseModel::stateChanged, this,
             [this](BrowseModel::State state, const QString& detail) {
+                if (state == BrowseModel::State::Error)
+                    d->lastArchiveError = detail;   // arcBar Error 形态取用
+                else if (state == BrowseModel::State::Loading)
+                    d->lastArchiveError.clear();
                 QString text;
                 switch (state) {
                 case BrowseModel::State::Loading: text = tr("正在加载…"); break;
@@ -769,6 +780,12 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             });
 
     connect(d->model, &BrowseModel::reset, this, [this] {
+        // 片4 复核中1:Loading/Error 的伴随 reset 不得用「0 张图片」摘要盖掉
+        // 「正在加载…/加载失败:…」文案(磁盘错误文案被覆盖为既有缺陷,
+        // 一并修复)。
+        const auto st = d->model->state();
+        if (st == BrowseModel::State::Loading || st == BrowseModel::State::Error)
+            return;
         // F21 片4:归档态状态栏「档名 · 全包图片数 · 解压体量」;磁盘态原
         // 文案 + 压缩包计数(有才显)。
         if (d->model->isArchiveMode()) {

@@ -134,11 +134,20 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         h->addWidget(kl); h->addWidget(vl, 1);
         m_body->addWidget(row);
     };
-    addRow(QStringLiteral("类型"), e.ext);
+    // F21 片4 复核低1:归档条目补「归档」行 + 类型语义(设计信息面板字段;
+    // 压缩后/压缩率/CRC32 引擎无数据,列后续——设计 §2 非目标)。
+    if (!m_archiveName.isEmpty())
+        addRow(QStringLiteral("归档"), m_archiveName);
+    addRow(QStringLiteral("类型"),
+           m_archiveName.isEmpty()
+               ? e.ext
+               : QStringLiteral("归档条目 · %1").arg(e.ext));
     addRow(QStringLiteral("尺寸"),
            e.pixelSize.isValid() ? QStringLiteral("%1 × %2").arg(e.pixelSize.width()).arg(e.pixelSize.height())
                                  : QStringLiteral("—"));
-    addRow(QStringLiteral("大小"), humanSize(e.bytes));
+    addRow(m_archiveName.isEmpty() ? QStringLiteral("大小")
+                                   : QStringLiteral("原始大小"),
+           humanSize(e.bytes));
     addRow(QStringLiteral("修改"), e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm")));
 
     // B1b 评分星:写 CullStore(与对比选片同存储互通);点同星归零。

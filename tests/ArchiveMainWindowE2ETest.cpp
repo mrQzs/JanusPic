@@ -264,9 +264,12 @@ void ArchiveMainWindowE2ETest::openPathInArchiveLocatesAndSurvivesFilter() {
     QCOMPARE(QFileInfo(doc->currentPath()).fileName().mid(6), u"003.png"_s);
     QVERIFY(nav->nameFilter().isEmpty());   // 过滤让位于显式跳转(原子定位契约)
 
-    // 同档已加载:再定位第 5 条 → 立即路径(不重抽)。
+    // 同档已加载:再定位第 5 条 → 立即路径(片4 复核中2:断言**未发起重扫**
+    // 且仍是同一会话临时目录——重抽实现会换目录+isScanning 为真)。
     const QString tempDir = QFileInfo(doc->currentPath()).absolutePath();
     window.openPathInArchive(cbz, 4, u"ch01/005.png"_s);
+    QVERIFY(!nav->isScanning());                       // 立即路径:零重抽
+    QCOMPARE(QFileInfo(nav->currentPath()).absolutePath(), tempDir);   // 同会话
     QTRY_VERIFY_WITH_TIMEOUT(
         QFileInfo(doc->currentPath()).fileName().mid(6) == u"005.png"_s, 8000);
     QVERIFY(nav->isArchiveContext());

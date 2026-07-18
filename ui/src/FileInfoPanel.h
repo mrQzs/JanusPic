@@ -25,6 +25,9 @@ public:
     void setCullStore(CullStore* store) { m_cull = store; }
     // F21 浏览器片4:只读态(归档临时路径不得进评分持久层,设计 G7)。
     void setReadOnly(bool ro) { m_readOnly = ro; }
+    // 归档上下文档名(非空=归档态:补「归档」行/类型语义/「原始大小」口径;
+    // 磁盘态传空)。窗口层随模式切换喂。
+    void setArchiveName(const QString& name) { m_archiveName = name; }
 
     // 片4:收藏判定回调(设计 .info-name .star 名称旁星)。showEntry 时
     // 现查——收藏插件运行时装卸随之生效;未注入不显示。
@@ -47,6 +50,7 @@ private:
     QString      m_currentPath;
     CullStore*   m_cull = nullptr;   // B1b:评分读写(可空)
     bool         m_readOnly = false; // F21 片4:归档只读(评分星禁写)
+    QString      m_archiveName;      // F21 片4:归档态档名(空=磁盘)
     std::function<bool(const QString&)> m_isStarred;   // 片4:收藏判定(可空)
 };
 
