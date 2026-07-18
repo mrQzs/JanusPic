@@ -116,8 +116,11 @@ void ArchiveModeBar::setLoading(const QString& archiveName, int imagesSoFar) {
     m_name->setText(archiveName.isEmpty() ? tr("正在读取压缩包…")
                                           : archiveName);
     m_badge->clear();
-    m_meta->setText(imagesSoFar > 0 ? tr("已抽取 %1 张图片").arg(imagesSoFar)
-                                    : tr("正在读取压缩包…"));
+    // 片2 复核低1:计数出现后保留「进行中」主文案,组合呈现(设计 loadbar
+    // 主文案+计数并存的形态)。
+    m_meta->setText(imagesSoFar > 0
+                        ? tr("正在读取压缩包… 已抽取 %1 张图片").arg(imagesSoFar)
+                        : tr("正在读取压缩包…"));
     relayoutState();
 }
 

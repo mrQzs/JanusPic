@@ -25,7 +25,7 @@ public:
     // 分隔)。path() 归档态返回 diskDir。
     void setArchiveContext(const QString& diskDir, const QString& archiveName,
                            const QString& innerRel);
-    void setArchiveAccent(const QColor& c) { m_accent = c; }   // 归档段图标/着色源
+    void setArchiveAccent(const QColor& c);   // 归档段图标/着色源(归档态即时重染)
 
 protected:
     void changeEvent(QEvent* e) override;   // 片2复核:字号缩放重算槽高
@@ -44,6 +44,11 @@ private:
     QHBoxLayout* m_layout = nullptr;
     QString      m_path;
     QColor       m_accent;                  // 无效则退 palette().highlight()
+    // 片2 复核低2:归档上下文存参——FontChange/换 accent 时重建,图标尺寸/
+    // 颜色随动(非归档态三者皆空)。
+    bool         m_archiveMode = false;
+    QString      m_arcName;
+    QString      m_arcInner;
 };
 
 }  // namespace janus::ui

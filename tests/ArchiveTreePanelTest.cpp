@@ -69,6 +69,21 @@ private slots:
         QCOMPARE(spy.count(), 0);                          // 同步高亮零信号
     }
 
+    // 片2 复核中1:真实键盘路径——Tab 聚焦树,方向键选中后 Enter 须发
+    // navigate(不再以 emit itemClicked 模拟,防假绿)。
+    void keyboardEnterActivatesNavigate() {
+        ArchiveTreePanel panel;
+        panel.setTree(sampleTree(), QStringLiteral("Comic.cbz"));
+        panel.show();
+        auto* tree = panel.findChild<QTreeWidget*>();
+        tree->setFocus();
+        panel.setCurrentDir(QStringLiteral("ch02"));
+        QSignalSpy spy(&panel, &ArchiveTreePanel::navigate);
+        QTest::keyClick(tree, Qt::Key_Return);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("ch02"));
+    }
+
     void rebuildDoesNotAccumulate() {
         ArchiveTreePanel panel;
         panel.setTree(sampleTree(), QStringLiteral("A.cbz"));

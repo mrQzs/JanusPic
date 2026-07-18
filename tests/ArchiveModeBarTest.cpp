@@ -18,7 +18,9 @@ private slots:
         QVERIFY(bar.isLoadingForTest());
         QCOMPARE(bar.metaTextForTest(), QStringLiteral("正在读取压缩包…"));
         bar.setLoading(QStringLiteral("Comic.cbz"), 37);
-        QCOMPARE(bar.metaTextForTest(), QStringLiteral("已抽取 37 张图片"));
+        // 片2 复核低1:计数与「进行中」主文案组合并存,不得替换。
+        QCOMPARE(bar.metaTextForTest(),
+                 QStringLiteral("正在读取压缩包… 已抽取 37 张图片"));
         // 加载态:关闭钮/只读徽标隐藏。
         for (auto* b : bar.findChildren<QToolButton*>())
             if (b->property("janusArcClose").toBool()) QVERIFY(!b->isVisibleTo(&bar));

@@ -33,10 +33,14 @@ ArchiveTreePanel::ArchiveTreePanel(QWidget* parent) : QWidget(parent) {
     m_tree->setAccessibleName(tr("压缩包虚拟目录"));
     lay->addWidget(m_tree);
 
-    connect(m_tree, &QTreeWidget::itemClicked, this,
-            [this](QTreeWidgetItem* item, int) {
-                if (item) emit navigate(item->data(0, kRelRole).toString());
-            });
+    // 片2 复核中1:clicked+activated 双连(键盘 Enter/回车可达,先例
+    // FolderTreePanel);activated 与 clicked 对鼠标双击可能双发,消费方
+    // setArchiveInnerDir 幂等(同 rel no-op)天然吸收。
+    const auto fire = [this](QTreeWidgetItem* item, int) {
+        if (item) emit navigate(item->data(0, kRelRole).toString());
+    };
+    connect(m_tree, &QTreeWidget::itemClicked, this, fire);
+    connect(m_tree, &QTreeWidget::itemActivated, this, fire);
 }
 
 void ArchiveTreePanel::clear() { m_tree->clear(); }

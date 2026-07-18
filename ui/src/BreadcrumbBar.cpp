@@ -31,7 +31,17 @@ void BreadcrumbBar::applyMetrics() {
 
 void BreadcrumbBar::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::FontChange) applyMetrics();
+    if (e->type() == QEvent::FontChange) {
+        applyMetrics();
+        // 片2 复核低2:归档段图标尺寸按字高派生,字号变化须重建随动。
+        if (m_archiveMode) setArchiveContext(m_path, m_arcName, m_arcInner);
+    }
+}
+
+void BreadcrumbBar::setArchiveAccent(const QColor& c) {
+    m_accent = c;
+    // 片2 复核低2:运行期换主题色,归档态即时重染图标。
+    if (m_archiveMode) setArchiveContext(m_path, m_arcName, m_arcInner);
 }
 
 void BreadcrumbBar::clearSegments() {
@@ -65,6 +75,14 @@ void BreadcrumbBar::addSeparator() {
 int BreadcrumbBar::buildDiskSegments(const QString& absDir, bool markLastCurrent) {
     const bool unc = absDir.startsWith(QStringLiteral("//"));
     const QStringList parts = absDir.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    // 片2 复核低3(既有边界防御):POSIX 根「/」拆段为空——补单一根段,
+    // 保「当前段唯一」契约(Windows 下 QDir::absolutePath 恒给盘符根,不达)。
+    if (parts.isEmpty()) {
+        QToolButton* btn = addSegment(QStringLiteral("/"), markLastCurrent);
+        connect(btn, &QToolButton::clicked, this,
+                [this] { emit navigate(QStringLiteral("/")); });
+        return 1;
+    }
     QString cum;
     for (int i = 0; i < parts.size(); ++i) {
         if (i == 0)
@@ -86,6 +104,9 @@ int BreadcrumbBar::buildDiskSegments(const QString& absDir, bool markLastCurrent
 
 void BreadcrumbBar::setPath(const QString& dir) {
     m_path = QDir(dir).absolutePath();   // 统一为 '/' 分隔
+    m_archiveMode = false;               // 退归档态
+    m_arcName.clear();
+    m_arcInner.clear();
     clearSegments();
     buildDiskSegments(m_path, /*markLastCurrent=*/true);
     m_layout->addStretch(1);
@@ -95,6 +116,9 @@ void BreadcrumbBar::setArchiveContext(const QString& diskDir,
                                       const QString& archiveName,
                                       const QString& innerRel) {
     m_path = QDir(diskDir).absolutePath();
+    m_archiveMode = true;                // 片2 复核低2:存参供重建随动
+    m_arcName = archiveName;
+    m_arcInner = innerRel;
     clearSegments();
 
     if (buildDiskSegments(m_path, /*markLastCurrent=*/false) > 0) addSeparator();
