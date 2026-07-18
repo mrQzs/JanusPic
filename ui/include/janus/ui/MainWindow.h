@@ -365,6 +365,9 @@ private:
     // 片2 复核修正(中4):restoreState 恢复期间阻断坞位置回写——windowState
     // 可能陈旧(异常退出未保存),不得污染 ui/thumbStripArea(config 真源)。
     bool                                      m_restoringLayout = false;
+    // 三轮确认修正(中):目录/压缩包 seed 收口旧文档时置位,closed 处理器
+    // 消费一次即清——欢迎屏让位扫描终态,且不误吞普通关档的欢迎屏。
+    bool                                      m_seedCloseInFlight = false;
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)

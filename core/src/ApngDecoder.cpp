@@ -381,10 +381,14 @@ ApngResult decodeApng(const QByteArray& data, const std::atomic<bool>* cancel) {
         outFrame.delayMs = int(1000.0 * f.fc.delayNum / den);
         // S-SETTINGS 确认轮修正:随组帧实测「任一帧含透明」(worker 线程,
         // 已判真后跳过;不透明序列每帧一次早退扫描,量级远小于组帧 blit)。
-        // 画布恒 ARGB32,顶字节即 Alpha。
+        // 画布恒 ARGB32,顶字节即 Alpha。三轮修正(低):扫描前与每 64 行
+        // 检查取消——「置位即尽早返回 invalid」契约覆盖本扫描段。
         if (!result.anyFrameHasAlpha) {
+            if (cancelled(cancel)) return invalid;
             const QImage& fi = outFrame.image;
             for (int y = 0; y < fi.height() && !result.anyFrameHasAlpha; ++y) {
+                if ((y & 0x3F) == 0 && y != 0 && cancelled(cancel))
+                    return invalid;
                 const auto* line =
                     reinterpret_cast<const quint32*>(fi.constScanLine(y));
                 for (int x = 0; x < fi.width(); ++x)
@@ -399,6 +403,7 @@ ApngResult decodeApng(const QByteArray& data, const std::atomic<bool>* cancel) {
         if (dispose == 1)      clearRegion(canvas, region);
         else if (dispose == 2) blitSource(canvas, saved, region.x(), region.y());
     }
+    if (cancelled(cancel)) return invalid;   // 三轮修正(低):成功返回前终检
     return result;
 }
 

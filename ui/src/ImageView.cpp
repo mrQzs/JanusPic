@@ -1059,6 +1059,7 @@ void ImageView::stopMovie() {
     // 重入换图,本函数再入时走空指针 no-op,不会双删旧体/误删新体。
     QMovie* m = std::exchange(m_movie, nullptr);
     if (!m) return;
+    m_movieAlphaTested.clear();   // 三轮确认修正(低):切静态图/关档不留集合驻留
     m_animCtrl = nullptr;
     m->stop();
     delete m;   // 适配器是其子对象,连带销毁
