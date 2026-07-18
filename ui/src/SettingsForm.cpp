@@ -533,6 +533,114 @@ void DefaultAppsHandoffDialog::setFormats(const QStringList& formats) {
     m_chipGrid->setColumnStretch(qMin(6, qMax(1, i)), 1);   // 靠左不撑满
 }
 
+// ---- 关联格式磁贴(设计 .fmt 富卡,S-SETTINGS 片1) ----
+
+AssocFormatTile::AssocFormatTile(const QString& name, const QStringList& exts,
+                                 QWidget* parent)
+    : QToolButton(parent), m_name(name), m_exts(exts) {
+    setCheckable(true);
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::TabFocus);   // 键盘可勾选(空格),滚轮不夺焦
+    QStringList dotted;
+    for (const QString& e : exts) dotted << QStringLiteral(".") + e;
+    m_extLine = dotted.join(QLatin1Char(' '));
+    // 文本口径:搜索过滤按行内按钮文本匹配、读屏读全名;绘制走自绘不经 style。
+    setText(name + QLatin1Char(' ') + m_extLine);
+    setToolTip(QStringLiteral("%1(%2)").arg(name, m_extLine));
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+QSize AssocFormatTile::sizeHint() const {
+    const int fh = fontMetrics().height();
+    // 设计 .fmt:padding 11/12 + box 20 + 两行文字,高 ≈ 2.9×字高;
+    // 栅格列宽下限 ≈ 设计 minmax(186px) @ fm≈18。
+    return QSize(qRound(fh * 10.3), qRound(fh * 2.9));
+}
+
+QSize AssocFormatTile::minimumSizeHint() const {
+    return QSize(qRound(fontMetrics().height() * 7.0), sizeHint().height());
+}
+
+void AssocFormatTile::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (!isEnabled()) p.setOpacity(0.45);
+    const QPalette& pal = palette();
+    const int fh = fontMetrics().height();
+    const bool on = isChecked();
+
+    // 卡面:surface 底 + hairline 描边;hover 描边加深;选中 = accent-line
+    // 描边 + accent-soft 底(设计 .fmt/.fmt.on;palette 无该角色,按强调色混)。
+    const QRectF card = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
+    const qreal radius = fh * 0.5;   // 设计 radius-md 9px @ fm≈18
+    QColor border;
+    if (on) {
+        border = pal.color(QPalette::Highlight);
+        border.setAlphaF(0.55);      // 设计 --accent-line 弱化线
+    } else {
+        border = mixColor(pal.color(QPalette::Window),
+                          pal.color(QPalette::WindowText),
+                          underMouse() ? 0.30 : 0.16);
+    }
+    p.setPen(QPen(border, on || hasFocus() ? 1.5 : 1.0));
+    p.setBrush(on ? mixColor(pal.color(QPalette::Base),
+                             pal.color(QPalette::Highlight), 0.10)
+                  : pal.color(QPalette::Base));
+    p.drawRoundedRect(card, radius, radius);
+
+    // 勾选指示框(设计 .box 20px):选中 = accent 实底 + 白✓;未选 = 弱框。
+    const qreal boxD = qMax<qreal>(14.0, fh * 1.1);
+    const QRectF box(card.left() + fh * 0.66, card.center().y() - boxD / 2,
+                     boxD, boxD);
+    if (on) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(pal.color(QPalette::Highlight));
+        p.drawRoundedRect(box, boxD * 0.22, boxD * 0.22);
+        p.setPen(QPen(QColor(255, 255, 255), qMax<qreal>(1.6, boxD * 0.14),
+                      Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        QPainterPath tick;
+        tick.moveTo(box.left() + boxD * 0.26, box.top() + boxD * 0.54);
+        tick.lineTo(box.left() + boxD * 0.44, box.top() + boxD * 0.72);
+        tick.lineTo(box.left() + boxD * 0.76, box.top() + boxD * 0.32);
+        p.drawPath(tick);
+    } else {
+        QColor bc = pal.color(QPalette::WindowText);
+        bc.setAlphaF(0.35);
+        p.setPen(QPen(bc, 1.5));
+        p.setBrush(pal.color(QPalette::Base));
+        p.drawRoundedRect(box, boxD * 0.22, boxD * 0.22);
+    }
+
+    // 两行文本:格式名(选中转强调色)+ 扩展名串(mono faint,超宽省略)。
+    const qreal textX = box.right() + fh * 0.6;
+    const qreal textW = card.right() - fh * 0.55 - textX;
+    if (textW <= 0) return;   // 极窄兜底:只剩勾选框也不画越界文本
+    QFont nameF = font();
+    nameF.setWeight(QFont::Medium);
+    QFont extF = font();
+    extF.setFamilies({QStringLiteral("JetBrains Mono"),
+                      QStringLiteral("Consolas"),
+                      QStringLiteral("Microsoft YaHei")});
+    if (font().pointSizeF() > 0)
+        extF.setPointSizeF(qMax(6.0, font().pointSizeF() * 0.82));
+    const QFontMetricsF nfm(nameF), efm(extF);
+    const qreal lineGap = fh * 0.12;
+    const qreal top =
+        card.top() + (card.height() - nfm.height() - lineGap - efm.height()) / 2.0;
+    p.setFont(nameF);
+    p.setPen(on ? pal.color(QPalette::Highlight)
+                : pal.color(QPalette::WindowText));
+    p.drawText(QPointF(textX, top + nfm.ascent()),
+               nfm.elidedText(m_name, Qt::ElideRight, textW));
+    QColor faint = pal.color(QPalette::WindowText);
+    faint.setAlphaF(0.55);
+    p.setFont(extF);
+    p.setPen(faint);
+    p.drawText(QPointF(textX, top + nfm.height() + lineGap + efm.ascent()),
+               efm.elidedText(m_extLine, Qt::ElideRight, textW));
+}
+
 // ---- 关联汇总环(F34 片2) ----
 
 AssocSummaryRing::AssocSummaryRing(QWidget* parent) : QWidget(parent) {

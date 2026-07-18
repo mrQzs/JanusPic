@@ -6,6 +6,7 @@
 #include <QRadioButton>
 #include <QString>
 #include <QStringList>
+#include <QToolButton>
 #include <QVector>
 #include <QWidget>
 
@@ -91,6 +92,29 @@ private:
     qint64 m_frame  = 0;
     qint64 m_thumb  = 0;
     qint64 m_budget = 0;
+};
+
+// 关联格式磁贴(设计 .fmt 富卡,S-SETTINGS 片1):勾选指示框 + 格式名 +
+// 等宽扩展名串两行。一卡辖一或多个扩展名(目录 FormatEntry),勾选整组
+// 通断。继承 QToolButton 保 checkable/toggled/findChild<QToolButton*> 契约,
+// 整卡自绘;文本口径 setText 保留(搜索过滤/无障碍),显示走自绘。
+class AssocFormatTile final : public QToolButton {
+    Q_OBJECT
+public:
+    AssocFormatTile(const QString& name, const QStringList& exts,
+                    QWidget* parent = nullptr);
+    QString formatName() const { return m_name; }
+    QStringList extensions() const { return m_exts; }
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    QString     m_name;
+    QString     m_extLine;   // ".jpg .jpeg" 展示串(构造时拼定)
+    QStringList m_exts;
 };
 
 // 关联汇总环(F34 片2,设计 文件关联页汇总条):环形进度 已注册/总数 +

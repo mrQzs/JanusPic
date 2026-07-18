@@ -59,6 +59,26 @@ private slots:
             QVERIFY2(allFormats().contains(e), qPrintable(e));
     }
 
+    // ── S-SETTINGS 片1:条目层(设计 .fmt 富卡)与展平集的派生一致性 ──
+    void catalogEntriesFlattenToGroupExts() {
+        for (const auto& g : formatCatalog()) {
+            QVERIFY2(!g.entries.isEmpty(), qPrintable(g.id));
+            QStringList flat;
+            QSet<QString> firsts;
+            for (const auto& e : g.entries) {
+                QVERIFY2(!e.name.isEmpty(), qPrintable(g.id));
+                QVERIFY2(!e.exts.isEmpty(), qPrintable(e.name));
+                // 首扩展是磁贴 objectName(assoc_<首扩展>),须组内唯一。
+                QVERIFY2(!firsts.contains(e.exts.first()), qPrintable(e.name));
+                firsts.insert(e.exts.first());
+                flat += e.exts;
+            }
+            // 展平派生不变式:注销/注册清单来自 exts,条目仅是 UI 分卡视图,
+            // 两者必须逐序一致(机器派生保证;此测防日后手改回两份)。
+            QCOMPARE(flat, g.exts);
+        }
+    }
+
     // ── computeAssocSummary:注册计数 / 分组计数 / 待接管集 ──
     void computeSummaryCountsRegisteredAndGroups() {
         // 已注册 jpg/png/heic;有效默认仅 jpg 是本程序。

@@ -24,6 +24,7 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
+class AssocFormatTile;
 class AssocOnboardingBanner;
 class AssocSummaryRing;
 class CacheUsageBar;
@@ -173,7 +174,7 @@ private:
     QCheckBox*    m_perImageView = nullptr;   // P13d:记住每张图视图状态(默认开)
     QSlider*      m_slideInterval = nullptr;   // 片7:设计 .sslider(1–30 秒)
     QSlider*      m_prefetch = nullptr;        // 片7:设计 .sslider(0–8 张)
-    QVector<QToolButton*> m_assocTiles;
+    QVector<AssocFormatTile*> m_assocTiles;   // 片1:格式族富卡(一卡多扩展)
     QLabel*       m_assocCount = nullptr;
     // F34 片2:汇总环 + 组计数标签(与 formatCatalog 同序);二者呈现
     // 「注册态」(config 持久集),与磁贴勾选草稿分离。

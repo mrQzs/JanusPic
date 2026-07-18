@@ -20,13 +20,22 @@ namespace janus::ui::fileassoc {
 // ProgId 单一真源(须与 SettingsDialog::registerFileAssociations 写入的一致)。
 QString progId();
 
+// 一个格式条目(设计 .fmt 磁贴单元,S-SETTINGS 片1):一卡辖一或多个扩展
+// 名(JPEG = jpg+jpeg),UI 勾选以条目整组通断;注册/注销/汇总计数仍是
+// 扩展名粒度(注册表条目本就逐扩展)。
+struct FormatEntry {
+    QString     name;   // 面向用户格式名(JPEG / RAW · Sony)
+    QStringList exts;   // 辖下扩展名(小写不带点)
+};
+
 // 一个格式分组(设计三分组:常用 / 现代 / RAW 与专业)。
 struct FormatGroup {
     QString     id;     // "common" / "modern" / "raw"
     QString     title;  // 面向用户组名
     QString     hint;   // 组副描述
     bool        main;   // 主格式组?(横幅计数与「全选主格式」范围)
-    QStringList exts;   // 小写扩展名(不带点)
+    QStringList exts;   // 小写扩展名(不带点;由 entries 机器展平派生)
+    QList<FormatEntry> entries;   // 磁贴条目(卡序即展示序)
 };
 
 // 文件关联格式目录(单一真源)。展平集须与既有注册格式清单一致,

@@ -18,6 +18,8 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 
+#include <algorithm>   // 片1:族磁贴 any_of(存档/注册集与卡勾选映射)
+
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -1494,22 +1496,27 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         auto* grid = new QGridLayout(gridHost);
         grid->setContentsMargins(0, 0, 0, 0);
         grid->setSpacing(qMax(6, qRound(fhA * 0.44)));
+        // S-SETTINGS 片1:磁贴富卡化——卡对应格式条目(设计 .fmt:勾选框+
+        // 格式名+扩展名串),一卡辖多扩展整组通断;objectName 取首扩展名
+        // (assoc_jpg 辖 jpg+jpeg),沿旧前缀保测试/工具定位连续性。
+        // 设计 auto-fill minmax(186px):页宽下三列,列等伸缩。
+        constexpr int kTileCols = 3;
         int i = 0;
-        for (const QString& ext : g.exts) {
-            auto* tile = new QToolButton(gridHost);
-            tile->setObjectName(QStringLiteral("assoc_") + ext);
-            tile->setProperty("janusAssocTile", true);   // 片5:设计 .fmt 卡样式
-            tile->setText(ext.toUpper());
-            tile->setCheckable(true);
-            tile->setChecked(saved.contains(ext));
-            // 片5:磁贴尺寸按字高派生(原 72×40 写死)。
-            tile->setMinimumSize(qRound(fhA * 4.0), qRound(fhA * 2.2));
+        for (const fileassoc::FormatEntry& e : g.entries) {
+            auto* tile = new AssocFormatTile(e.name, e.exts, gridHost);
+            tile->setObjectName(QStringLiteral("assoc_") + e.exts.first());
+            // 旧存档可能只含族内部分扩展(升级前逐扩展勾选):任一在档即视为
+            // 选中该族,下次注册按整族写全。
+            tile->setChecked(std::any_of(
+                e.exts.cbegin(), e.exts.cend(),
+                [&saved](const QString& x) { return saved.contains(x); }));
             connect(tile, &QToolButton::toggled, page,
                     [this]() { refreshAssocCount(); });
             m_assocTiles.push_back(tile);
-            grid->addWidget(tile, i / 5, i % 5);
+            grid->addWidget(tile, i / kTileCols, i % kTileCols);
             ++i;
         }
+        for (int c = 0; c < kTileCols; ++c) grid->setColumnStretch(c, 1);
         grp->addWideRow(gridHost);
         fmtGroups.push_back(grp);
     }
@@ -1526,17 +1533,16 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     m_assocCount = new QLabel(page);
     m_assocCount->setObjectName(QStringLiteral("assocCount"));
     connect(selAll, &QPushButton::clicked, page, [this]() {
-        for (QToolButton* t : m_assocTiles) t->setChecked(true);
+        for (AssocFormatTile* t : m_assocTiles) t->setChecked(true);
     });
     connect(selNone, &QPushButton::clicked, page, [this]() {
-        for (QToolButton* t : m_assocTiles) t->setChecked(false);
+        for (AssocFormatTile* t : m_assocTiles) t->setChecked(false);
     });
     connect(selCommon, &QPushButton::clicked, page, [this]() {
-        // 精确集:主格式全勾,非主格式清掉(范围 = 目录主格式组)。
+        // 精确集:主格式全勾,非主格式清掉。条目不跨组,首扩展判归属即判整卡。
         const QStringList c = fileassoc::commonFormats();
-        for (QToolButton* t : m_assocTiles)
-            t->setChecked(c.contains(
-                t->objectName().mid(QStringLiteral("assoc_").size())));
+        for (AssocFormatTile* t : m_assocTiles)
+            t->setChecked(c.contains(t->extensions().first()));
     });
     opsRow->addWidget(selAll);
     opsRow->addWidget(selNone);
@@ -1560,13 +1566,12 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     m_assocNote->setObjectName(QStringLiteral("assocNote"));
     m_assocNote->setWordWrap(true);
     // 勾选态→(已选, 全量)扩展名对;注册与"设为默认"共用。
+    // 片1:卡级勾选展开为整族扩展(注册粒度不变,仍逐扩展)。
     const auto pickedAndAll = [this]() {
         QPair<QStringList, QStringList> r;
-        for (QToolButton* t : m_assocTiles) {
-            const QString ext =
-                t->objectName().mid(QStringLiteral("assoc_").size());
-            r.second << ext;
-            if (t->isChecked()) r.first << ext;
+        for (AssocFormatTile* t : m_assocTiles) {
+            r.second << t->extensions();
+            if (t->isChecked()) r.first << t->extensions();
         }
         return r;
     };
@@ -1764,10 +1769,14 @@ void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
         return;
     }
     // 磁贴勾选与 config 同步为本次注册集(横幅路径可能超出勾选草稿);
-    // 持久化防"注册表已写、下次打开勾选回旧值"。
-    for (QToolButton* t : m_assocTiles)
-        t->setChecked(formats.contains(
-            t->objectName().mid(QStringLiteral("assoc_").size())));
+    // 持久化防"注册表已写、下次打开勾选回旧值"。片1:族内任一扩展在集即勾卡
+    // (横幅待接管集按扩展粒度,可能只点名族内一员)。
+    for (AssocFormatTile* t : m_assocTiles) {
+        const QStringList exts = t->extensions();
+        t->setChecked(std::any_of(
+            exts.cbegin(), exts.cend(),
+            [&formats](const QString& x) { return formats.contains(x); }));
+    }
     if (auto* c = m_ctx ? m_ctx->config() : nullptr)
         c->set(QStringLiteral("ui/assoc/extensions"), formats);
     refreshAssocCount();   // 注册态已变,同步汇总环/组计数
@@ -1806,8 +1815,10 @@ void SettingsDialog::resetAssocOnboardSessionForTest() {
 
 void SettingsDialog::refreshAssocCount() {
     if (!m_assocCount) return;
+    // 片1:计数口径 = 格式卡(设计「已选 9 / 14」按格式);环/组计数仍按
+    // 注册表扩展名事实,两种单位并存但各自标注清晰。
     int n = 0;
-    for (QToolButton* t : m_assocTiles)
+    for (AssocFormatTile* t : m_assocTiles)
         if (t->isChecked()) ++n;
     m_assocCount->setText(QStringLiteral("已选 %1 / %2")
                               .arg(n).arg(m_assocTiles.size()));

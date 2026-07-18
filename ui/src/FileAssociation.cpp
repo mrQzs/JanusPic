@@ -20,21 +20,45 @@ namespace janus::ui::fileassoc {
 QString progId() { return QStringLiteral("JanusPic.Image"); }
 
 const std::vector<FormatGroup>& formatCatalog() {
-    // 展平集须与 SettingsDialog::buildFileAssocPage 的 kFormats 一致(15 项),
-    // 否则 unregisterAllAssociations 漏清 register 写下的条目。
-    static const std::vector<FormatGroup> kCatalog = {
-        {QStringLiteral("common"), QStringLiteral("常用图片格式"),
-         QStringLiteral("建议全部启用"), true,
-         {QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
-          QStringLiteral("gif"), QStringLiteral("bmp"), QStringLiteral("webp")}},
-        {QStringLiteral("modern"), QStringLiteral("现代格式"),
-         QStringLiteral("新一代高效编码"), false,
-         {QStringLiteral("heic"), QStringLiteral("avif"), QStringLiteral("jxl")}},
-        {QStringLiteral("raw"), QStringLiteral("RAW 与专业"),
-         QStringLiteral("摄影 / 设计源文件"), false,
-         {QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("svg"),
-          QStringLiteral("ico"), QStringLiteral("arw"), QStringLiteral("cr2")}},
-    };
+    // 展平集(exts)由 entries 机器派生:单一真源是条目表,防手写两份背离——
+    // unregisterAllAssociations 依赖展平集清掉 register 写下的全部条目(15 项)。
+    // 条目名/归组对齐设计 settings.js FMT(仅收录本程序已注册格式,不扩表)。
+    static const std::vector<FormatGroup> kCatalog = [] {
+        const auto make = [](const char* id, const QString& title,
+                             const QString& hint, bool main,
+                             QList<FormatEntry> entries) {
+            FormatGroup g;
+            g.id = QLatin1String(id);
+            g.title = title;
+            g.hint = hint;
+            g.main = main;
+            g.entries = std::move(entries);
+            for (const FormatEntry& e : g.entries) g.exts += e.exts;
+            return g;
+        };
+        return std::vector<FormatGroup>{
+            make("common", QStringLiteral("常用图片格式"),
+                 QStringLiteral("建议全部启用"), true,
+                 {{QStringLiteral("JPEG"),
+                   {QStringLiteral("jpg"), QStringLiteral("jpeg")}},
+                  {QStringLiteral("PNG"), {QStringLiteral("png")}},
+                  {QStringLiteral("GIF"), {QStringLiteral("gif")}},
+                  {QStringLiteral("BMP"), {QStringLiteral("bmp")}},
+                  {QStringLiteral("WebP"), {QStringLiteral("webp")}}}),
+            make("modern", QStringLiteral("现代格式"),
+                 QStringLiteral("新一代高效编码"), false,
+                 {{QStringLiteral("HEIC"), {QStringLiteral("heic")}},
+                  {QStringLiteral("AVIF"), {QStringLiteral("avif")}},
+                  {QStringLiteral("JPEG XL"), {QStringLiteral("jxl")}}}),
+            make("raw", QStringLiteral("RAW 与专业"),
+                 QStringLiteral("摄影 / 设计源文件"), false,
+                 {{QStringLiteral("TIFF"),
+                   {QStringLiteral("tif"), QStringLiteral("tiff")}},
+                  {QStringLiteral("SVG"), {QStringLiteral("svg")}},
+                  {QStringLiteral("ICO"), {QStringLiteral("ico")}},
+                  {QStringLiteral("RAW · Sony"), {QStringLiteral("arw")}},
+                  {QStringLiteral("RAW · Canon"), {QStringLiteral("cr2")}}})};
+    }();
     return kCatalog;
 }
 

@@ -279,21 +279,8 @@ QLineEdit#settingsSearch {
     color: %text%;
 }
 QLineEdit#settingsSearch:focus { border: 1px solid %accent%; }
-/* 文件关联磁贴(设计 .fmt):raised 圆角卡,选中 accent-soft 底+强调描边。 */
-QToolButton[janusAssocTile="true"] {
-    background-color: %surface-raised%;
-    border: 1px solid %hairline%;
-    border-radius: 9px;
-    padding: 7px 10px;
-    color: %text%;
-}
-QToolButton[janusAssocTile="true"]:hover { border-color: %hairline-strong%; }
-QToolButton[janusAssocTile="true"]:checked {
-    background-color: %accent-soft%;
-    border-color: %accent-line%;
-    color: %accent%;
-}
-/* 联动锁钮(设计 .mlock):sunken 小方钮,锁定态 accent-soft。 */
+/* 联动锁钮(设计 .mlock):sunken 小方钮,锁定态 accent-soft。
+   (关联磁贴 QSS 段已随 S-SETTINGS 片1 富卡自绘化移除。) */
 QToolButton[janusLockBtn="true"] {
     background-color: %surface-sunken%;
     border: 1px solid %hairline%;

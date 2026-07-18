@@ -187,10 +187,10 @@ private slots:
         QVERIFY(editor.contains(cyan));   // 编辑态样式表仍带青锚点
     }
     void styleSheetCarriesAssocAndLockRules() {
-        // 片5:关联磁贴(janusAssocTile 选中 accent-soft)、联动锁钮
-        // (janusLockBtn)、警示条(janusNoteWarn,Warning 弱化底保 alpha)。
+        // 片5:联动锁钮(janusLockBtn)、警示条(janusNoteWarn,Warning 弱化底
+        // 保 alpha)。关联磁贴段随 S-SETTINGS 片1 富卡自绘化移除,不应残留。
         const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
-        QVERIFY(qss.contains(QStringLiteral("janusAssocTile=\"true\"")));
+        QVERIFY(!qss.contains(QStringLiteral("janusAssocTile")));
         QVERIFY(qss.contains(QStringLiteral("janusLockBtn=\"true\"")));
         QVERIFY(qss.contains(QStringLiteral("janusNoteWarn=\"true\"")));
         // F34 片3:引导横幅(强调弱化底 accent-soft)。
