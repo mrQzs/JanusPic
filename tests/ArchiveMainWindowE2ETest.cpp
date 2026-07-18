@@ -86,6 +86,8 @@ private slots:
     void noImageArchiveReportsErrorNotOpened();
     void guardRestoresAfterSwitchingToNormalImage();
     void thumbnailClickWithinArchiveStaysInArchive();
+    // F21 浏览器片4:工作台定位通道(id+displayPath 双凭;过滤挡道仍中)。
+    void openPathInArchiveLocatesAndSurvivesFilter();
 };
 
 void ArchiveMainWindowE2ETest::opensArchiveShowsFirstImageAndGuardsDestructive() {
@@ -231,6 +233,49 @@ void ArchiveMainWindowE2ETest::thumbnailClickWithinArchiveStaysInArchive() {
     // 工作流复审中:缩略图跳页后,会话恢复/最近文件仍记**压缩包路径**而非临时页
     //(m_lastOpenPath 不被包内跳页污染)。
     QCOMPARE(cfg.values.value(u"session/lastDocument"_s).toString(), cbz);
+}
+
+// F21 浏览器片4:openPathInArchive 双凭定位。含二审高1 条件——viewer 预置
+// 「使目标不可见」的名称过滤后定位仍成功(目标恰可见会假绿);失配回退首图。
+void ArchiveMainWindowE2ETest::openPathInArchiveLocatesAndSurvivesFilter() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = QDir(tmp.path()).absoluteFilePath(u"Loc.cbz"_s);
+    QVector<QPair<QByteArray, QByteArray>> items;
+    for (int i = 1; i <= 5; ++i)
+        items.append({QString(u"ch01/%1.png"_s).arg(i, 3, 10, QChar('0')).toUtf8(),
+                      pngBytes(QColor(40 * i, 80, 200 - 30 * i))});
+    QVERIFY(writeCbz(cbz, items));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* nav = ctx.navigator();
+    auto* doc = ctx.document();
+
+    // 预置「使目标不可见」的过滤(残留自上一上下文的场景;archive seed 不清
+    // 过滤,一审高1 前提)。目标=第 3 条(003),过滤只匹配 001。
+    nav->setNameFilter(u"001"_s);
+    window.openPathInArchive(cbz, 2, u"ch01/003.png"_s);
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 8000);
+    QVERIFY(nav->isArchiveContext());
+    QCOMPARE(QFileInfo(doc->currentPath()).fileName().mid(6), u"003.png"_s);
+    QVERIFY(nav->nameFilter().isEmpty());   // 过滤让位于显式跳转(原子定位契约)
+
+    // 同档已加载:再定位第 5 条 → 立即路径(不重抽)。
+    const QString tempDir = QFileInfo(doc->currentPath()).absolutePath();
+    window.openPathInArchive(cbz, 4, u"ch01/005.png"_s);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        QFileInfo(doc->currentPath()).fileName().mid(6) == u"005.png"_s, 8000);
+    QVERIFY(nav->isArchiveContext());
+
+    // displayPath 失配(档案已变语义)→ 回退首图,不报错不退出模式。
+    window.openPathInArchive(cbz, 1, u"ch01/zzz-wrong.png"_s);
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 8000);
+    QVERIFY(nav->isArchiveContext());
+    QCOMPARE(QFileInfo(doc->currentPath()).fileName().mid(6), u"001.png"_s);
 }
 
 QTEST_MAIN(ArchiveMainWindowE2ETest)

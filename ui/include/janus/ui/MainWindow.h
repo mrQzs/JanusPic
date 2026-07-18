@@ -77,6 +77,10 @@ public:
     ~MainWindow() override;
 
     void openImage(const QString& path);   // 供浏览窗请求在看图窗打开
+    // F21 浏览器片4:以 archive 上下文打开压缩包并定位到逻辑条目(id+
+    // displayPath 双凭,设计 §3.2/§4.4;失败回退首图)。Q_INVOKABLE 供 E2E。
+    Q_INVOKABLE void openPathInArchive(const QString& archivePath, int naturalId,
+                                       const QString& displayPath);
 
     // R1/T2.4:全尺寸保证通道——像素外流/进编辑的 8 入口统一收口
     // (SafeSave/QuickSave/打印/复制/壁纸/编辑服务/undo 基态/编辑对话框)。
@@ -352,6 +356,8 @@ private:
     int                                       m_pendingSeekFrame = 0;
     bool                                      m_seekFlushQueued  = false;
     QPointer<AnimPlaybackController>          m_pendingSeekCtrl;   // 尾巴绑定目标
+    int      m_pendingArchiveLocateId = -1;   // F21 片4:工作台定位意图(双凭)
+    QString  m_pendingArchiveLocateDp;
     QAction*                                  m_floatBarAct   = nullptr;   // 视图菜单开关(持久化)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）

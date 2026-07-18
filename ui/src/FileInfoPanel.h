@@ -23,6 +23,8 @@ public:
     // B1b:评分存储(与对比选片同 key 的 CullStore,互通)。不拥有;
     // 未注入时评分行隐藏。
     void setCullStore(CullStore* store) { m_cull = store; }
+    // F21 浏览器片4:只读态(归档临时路径不得进评分持久层,设计 G7)。
+    void setReadOnly(bool ro) { m_readOnly = ro; }
 
     // 片4:收藏判定回调(设计 .info-name .star 名称旁星)。showEntry 时
     // 现查——收藏插件运行时装卸随之生效;未注入不显示。
@@ -44,6 +46,7 @@ private:
     QVBoxLayout* m_body = nullptr;
     QString      m_currentPath;
     CullStore*   m_cull = nullptr;   // B1b:评分读写(可空)
+    bool         m_readOnly = false; // F21 片4:归档只读(评分星禁写)
     std::function<bool(const QString&)> m_isStarred;   // 片4:收藏判定(可空)
 };
 

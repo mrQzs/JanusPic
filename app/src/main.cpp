@@ -119,6 +119,18 @@ int main(int argc, char** argv) {
                              window.raise();
                              window.activateWindow();
                          });
+        // F21 浏览器片4:归档内图片 → 看图窗以 archive 上下文打开并定位
+        // (id+displayPath 双凭;两窗会话物理隔离,看图窗自抽自管)。
+        QObject::connect(
+            browser.get(),
+            &janus::ui::FileBrowserWindow::openArchiveImageRequested, &window,
+            [&window](const QString& archivePath, int naturalId,
+                      const QString& displayPath) {
+                window.openPathInArchive(archivePath, naturalId, displayPath);
+                window.show();
+                window.raise();
+                window.activateWindow();
+            });
         // 初始目录：优先当前文档所在目录,否则图片库,再退回主目录。
         QString initialDir;
         if (auto* doc = ctx.document()) {

@@ -2415,6 +2415,10 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent) {
     // 抽取)。**勿 eager doc->open**(压缩包非可解码图片,否则误弹「打不开」);首图/
     // 错误由 onDirectoryScanCompleted 接管(与目录 seed 同机制)。
     if (nav && nav->isArchiveContext()) {
+        // F21 浏览器片4:普通 openPath 受理 archive seed 即清旧定位意图
+        // (跨档残留防——openPathInArchive 自会重挂)。
+        m_pendingArchiveLocateId = -1;
+        m_pendingArchiveLocateDp.clear();
         if (nav->isScanning()) {
             // 新开压缩包:m_lastOpenPath 记**压缩包路径**(最近文件/会话恢复/重试用);
             // 关旧文档 + 清缩略图(否则抽取窗口内旧图仍开着,其删除/改名/移动作用于
@@ -4452,6 +4456,23 @@ void MainWindow::prefetchNeighbors() {
 // 排队的多图动作;③补做邻居预读(opened 时跳过的首轮);④目录 seed
 // 完成后开首图/空目录态(设计门二审高1:「打开文件夹/拖放目录」的
 // openCurrent 在异步下无 currentPath,首图打开移到此处)。
+// F21 浏览器片4(设计 §4.4):工作台请求以 archive 上下文打开并定位。抽取中
+// 挂 pending 由 scanCompleted 消费;同档已加载(重复打开)则立即原子定位。
+void MainWindow::openPathInArchive(const QString& archivePath, int naturalId,
+                                   const QString& displayPath) {
+    m_pendingArchiveLocateId = -1;
+    m_pendingArchiveLocateDp.clear();
+    openPath(archivePath);
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!nav || !nav->isArchiveContext()) return;   // seed 未受理(非档/失败)
+    if (nav->isScanning()) {
+        m_pendingArchiveLocateId = naturalId;
+        m_pendingArchiveLocateDp = displayPath;
+    } else if (nav->setCurrentArchiveEntry(naturalId, displayPath)) {
+        openCurrent();
+    }
+}
+
 void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
@@ -4475,8 +4496,18 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         const int st = payload.value(QStringLiteral("archiveStatus")).toInt();
         const QString name = payload.value(QStringLiteral("archiveDisplayName")).toString();
         if (nav->count() > 0 && st == 0 /*Ok*/) {
-            openCurrent();   // 开首图(异步,opened 事件收口)
+            // F21 浏览器片4:工作台定位意图消费(id+displayPath 双凭原子定位;
+            // 失败=回退首图,不报错——设计 §3.2)。
+            if (m_pendingArchiveLocateId >= 0) {
+                nav->setCurrentArchiveEntry(m_pendingArchiveLocateId,
+                                            m_pendingArchiveLocateDp);
+                m_pendingArchiveLocateId = -1;
+                m_pendingArchiveLocateDp.clear();
+            }
+            openCurrent();   // 开定位页/首图(异步,opened 事件收口)
         } else {
+            m_pendingArchiveLocateId = -1;    // 错误终态:意图不跨档残留
+            m_pendingArchiveLocateDp.clear();
             // 四轮确认修正(备忘):完成侧防御 close 同计收口——标准 seed 链
             // 已提前关档时此处 no-op;TOCTOU 等旁路留档到此才关时,晚到
             // closed 不得盖掉即将设置的错误终态。五轮:登记先于 close()。

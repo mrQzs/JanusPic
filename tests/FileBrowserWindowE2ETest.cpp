@@ -1,8 +1,15 @@
 #include "janus/ui/FileBrowserWindow.h"
+#include "ArchiveModeBar.h"
+#include "ArchiveTreePanel.h"
 #include "BrowseModel.h"
 #include "BrowseDetailsView.h"
 #include "ThumbnailGridView.h"
 #include "BreadcrumbBar.h"
+
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+#include <archive.h>
+#include <archive_entry.h>
+#endif
 
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
@@ -12,9 +19,11 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
+#include <QBuffer>
 #include <QPushButton>
 #include <QIcon>
 #include <QLineEdit>
+#include <QToolButton>
 #include <QRegularExpression>
 #include <QLabel>
 #include <QTreeView>
@@ -41,6 +50,43 @@ static QAction* findActionByText(QObject* root, const QString& text) {
     for (QAction* a : actions) if (a->text() == text) return a;
     return nullptr;
 }
+
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+// F21 片4:归档链 E2E 的 zip fixture(真 PNG 字节,先例 ArchiveMainWindowE2E)。
+static QByteArray pngBytes(const QColor& c) {
+    QImage im(16, 16, QImage::Format_RGB32);
+    im.fill(c);
+    QByteArray out;
+    QBuffer buf(&out);
+    buf.open(QIODevice::WriteOnly);
+    im.save(&buf, "PNG");
+    return out;
+}
+
+static bool writeZipFx(const QString& zipPath,
+                       const QVector<QPair<QByteArray, QByteArray>>& items) {
+    struct archive* a = archive_write_new();
+    if (!a) return false;
+    bool ok = archive_write_set_format_zip(a) == ARCHIVE_OK;
+    ok = ok && archive_write_open_filename(a, zipPath.toLocal8Bit().constData()) == ARCHIVE_OK;
+    for (const auto& it : items) {
+        if (!ok) break;
+        struct archive_entry* e = archive_entry_new();
+        archive_entry_set_pathname(e, it.first.constData());
+        archive_entry_set_filetype(e, AE_IFREG);
+        archive_entry_set_perm(e, 0644);
+        archive_entry_set_size(e, it.second.size());
+        ok = ok && archive_write_header(a, e) == ARCHIVE_OK;
+        if (ok && !it.second.isEmpty())
+            ok = ok && archive_write_data(a, it.second.constData(), it.second.size())
+                          == static_cast<la_ssize_t>(it.second.size());
+        archive_entry_free(e);
+    }
+    archive_write_close(a);
+    archive_write_free(a);
+    return ok;
+}
+#endif
 
 class FileBrowserWindowE2ETest : public QObject {
     Q_OBJECT
@@ -436,6 +482,91 @@ private slots:
         auto* search = w.findChild<QLineEdit*>();
         QVERIFY(search);
         QVERIFY(search->placeholderText().contains(QStringLiteral("中搜索")));
+    }
+
+    // F21 片4:归档链 E2E——磁盘见档→激活进归档→chrome/护栏→虚拟目录→
+    // 图片激活发 openArchiveImageRequested(双凭)→关闭回磁盘+护栏恢复。
+    void archiveBrowseChainGuardsAndOpen() {
+#ifndef JANUS_TEST_HAS_LIBARCHIVE
+        QSKIP("libarchive not available in this build");
+#else
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        writePng(QDir(tmp.path()).filePath("plain.png"), 20, 20);
+        const QString cbz = QDir(tmp.path()).absoluteFilePath("Comic.cbz");
+        QVERIFY(writeZipFx(cbz, {
+            {QByteArray("ch01/001.png"), pngBytes(QColor(200, 30, 30))},
+            {QByteArray("cover.png"), pngBytes(QColor(30, 200, 30))},
+        }));
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1100, 720);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* model = window.findChild<BrowseModel*>();
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        auto* arcBar = window.findChild<janus::ui::ArchiveModeBar*>();
+        auto* arcTree = window.findChild<janus::ui::ArchiveTreePanel*>();
+        QVERIFY(model && grid && arcBar && arcTree);
+        QTRY_VERIFY(grid->contentHeight() > 0);
+        QCOMPARE(model->totalArchives(), 1);          // 磁盘网格收编压缩包
+        QVERIFY(!arcBar->isVisibleTo(&window));
+
+        // 激活压缩包 → 进归档,QTRY Ready。
+        grid->selectByPath(cbz);
+        grid->activateFocused();
+        QTRY_COMPARE_WITH_TIMEOUT(model->state(), BrowseModel::State::Ready, 15000);
+        QVERIFY(model->isArchiveMode());
+        QVERIFY(arcBar->isVisibleTo(&window));        // 模式条就位
+        QVERIFY(!arcBar->isLoadingForTest());
+        QVERIFY(arcTree->isVisibleTo(&window));       // 左栏切虚拟树
+        // 护栏:删除/放映/新建文件夹置灰,面包屑归档段在。
+        QAction* del = window.findChild<QAction*>(QStringLiteral("fbDelete"));
+        QAction* slide = window.findChild<QAction*>(QStringLiteral("fbSlideshow"));
+        auto* newFolder =
+            window.findChild<QPushButton*>(QStringLiteral("fbNewFolder"));
+        QVERIFY(del && !del->isEnabled());
+        QVERIFY(slide && !slide->isEnabled());
+        QVERIFY(newFolder && !newFolder->isEnabled());
+        auto* crumbs = window.findChild<BreadcrumbBar*>();
+        bool sawArcSeg = false;
+        for (auto* b : crumbs->findChildren<QToolButton*>())
+            if (b->property("janusCrumbArc").toBool()) sawArcSeg = true;
+        QVERIFY(sawArcSeg);
+
+        // 虚拟目录进入(条目 path=relPath 可预知)。
+        grid->selectByPath(QStringLiteral("ch01"));
+        grid->activateFocused();
+        QTRY_COMPARE(model->archiveInnerDir(), QStringLiteral("ch01"));
+        QCOMPARE(model->totalImages(), 1);
+
+        // 图片激活 → openArchiveImageRequested(archivePath, id, displayPath)。
+        QString imgPath;
+        for (int g = 0; g < model->groupCount() && imgPath.isEmpty(); ++g)
+            for (int r = 0; r < model->itemCount(g); ++r) {
+                const auto& e = model->entryAt(g, r);
+                if (!e.isFolder) { imgPath = e.path; break; }
+            }
+        QVERIFY(!imgPath.isEmpty());
+        QSignalSpy arcOpen(&window, &FileBrowserWindow::openArchiveImageRequested);
+        QSignalSpy plainOpen(&window, &FileBrowserWindow::openImageRequested);
+        grid->selectByPath(imgPath);
+        grid->activateFocused();
+        QCOMPARE(arcOpen.count(), 1);
+        QCOMPARE(plainOpen.count(), 0);               // 不得走磁盘打开通道
+        QCOMPARE(arcOpen.at(0).at(0).toString(), cbz);
+        QCOMPARE(arcOpen.at(0).at(1).toInt(), 0);     // ch01/001.png 自然序首位
+        QCOMPARE(arcOpen.at(0).at(2).toString(), QStringLiteral("ch01/001.png"));
+
+        // 关闭压缩包 → 回磁盘,护栏恢复,模式条隐藏。
+        model->leaveArchive();
+        QTRY_COMPARE_WITH_TIMEOUT(model->state(), BrowseModel::State::Ready, 15000);
+        QVERIFY(!model->isArchiveMode());
+        QVERIFY(!arcBar->isVisibleTo(&window));
+        QVERIFY(del->isEnabled());
+        QVERIFY(slide->isEnabled());
+        QVERIFY(newFolder->isEnabled());
+#endif
     }
 };
 

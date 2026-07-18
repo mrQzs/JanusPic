@@ -195,7 +195,7 @@ void FileInfoPanel::rebuildStarsRow(QWidget* row, const QString& path) {
             star->setCursor(Qt::PointingHandCursor);
             star->setFixedWidth(star->fontMetrics().height() + 6);
             connect(star, &QPushButton::clicked, this, [this, row, path, i] {
-                if (!m_cull) return;
+                if (!m_cull || m_readOnly) return;   // F21 片4:归档只读护栏
                 const int cur = m_cull->record(path).rating;
                 const int next = (cur == i) ? 0 : i;         // 点同星归零
                 m_cull->setRating(path, next);
@@ -211,6 +211,7 @@ void FileInfoPanel::rebuildStarsRow(QWidget* row, const QString& path) {
         auto* star = row->findChild<QPushButton*>(
             QStringLiteral("infoStar%1").arg(i));
         if (!star) continue;
+        star->setEnabled(!m_readOnly);   // F21 片4:归档态评分星置灰
         star->setText(i <= rating ? QStringLiteral("★") : QStringLiteral("☆"));
         star->setStyleSheet(i <= rating
             ? QStringLiteral("color:#f6b73c;border:none;padding:0;")

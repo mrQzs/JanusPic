@@ -2004,6 +2004,11 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreeNode.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveModeBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveModeBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.h
 )
 target_compile_definitions(tFileBrowserWindowE2E PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tFileBrowserWindowE2E PRIVATE
@@ -2012,9 +2017,14 @@ target_include_directories(tFileBrowserWindowE2E PRIVATE
 target_link_libraries(tFileBrowserWindowE2E PRIVATE
     janus::janus-core janus::janus-base janus::janus-plugin-sdk
     Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
+if(JANUS_HAS_LIBARCHIVE)
+    # F21 片4:归档链 E2E 需 libarchive 造 fixture;无库构建 QSKIP。
+    target_link_libraries(tFileBrowserWindowE2E PRIVATE janus::libarchive)
+    target_compile_definitions(tFileBrowserWindowE2E PRIVATE JANUS_TEST_HAS_LIBARCHIVE=1)
+endif()
 add_test(NAME FileBrowserWindowE2E COMMAND tFileBrowserWindowE2E)
 set_tests_properties(FileBrowserWindowE2E PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
 
 # 文件浏览 · BrowseModel 数据引擎（内部 ui 类，编入测试 exe；需图像源 DLL 在 PATH）。
 add_executable(tBrowseModel

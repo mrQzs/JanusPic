@@ -1,5 +1,7 @@
 #include "janus/ui/FileBrowserWindow.h"
 
+#include "ArchiveModeBar.h"
+#include "ArchiveTreePanel.h"
 #include "BreadcrumbBar.h"
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
@@ -49,6 +51,7 @@
 #include <QString>
 #include <QStringList>
 #include <QToolBar>
+#include <QVBoxLayout>
 #include <QVariantMap>
 #include <QWidget>
 
@@ -65,6 +68,14 @@ struct FileBrowserWindow::Impl {
     ThumbnailLoader*   loader  = nullptr;
     BreadcrumbBar*     crumbs  = nullptr;
     FolderTreePanel*   tree    = nullptr;
+    // F21 浏览器片4:归档模式件套与护栏动作。
+    ArchiveModeBar*    arcBar      = nullptr;
+    ArchiveTreePanel*  archiveTree = nullptr;
+    QStackedWidget*    leftStack   = nullptr;   // 磁盘树 ↔ 归档虚拟树
+    QAction*           deleteAct   = nullptr;   // 归档态护栏置灰
+    QAction*           slideshowAct = nullptr;
+    QPushButton*       newFolderBtn = nullptr;
+    QString            treeArchivePath;          // 已建树的档(防每 reset 重建)
     ThumbnailGridView* grid    = nullptr;
     BrowseDetailsView* details = nullptr;
     FileInfoPanel*     info    = nullptr;
@@ -204,6 +215,28 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         " background:%3; color:%7; }"
         "janus--ui--FolderTreePanel QTreeView::item:selected,"
         "janus--ui--FolderTreePanel QListWidget::item:selected {"
+        " background:%9; color:%8; font-weight:500; }"
+        // F21 片4(设计 #arcbar/.crumb 归档段/虚拟目录树):归档模式件套。
+        "#fbArcBar { background:%1; border-bottom:1px solid %2; }"
+        "#fbArcBar QLabel[janusArcBadge=\"true\"] {"
+        " background:%9; color:%8; border-radius:8px;"
+        " padding:1px 8px; font-weight:600; }"
+        "#fbArcBar QLabel[janusArcRo=\"true\"] {"
+        " color:%6; border:1px solid %2; border-radius:8px; padding:1px 8px; }"
+        "#fbArcBar QLabel[janusArcMeta=\"true\"] { color:%5; }"
+        "#fbArcBar QToolButton[janusArcClose=\"true\"] {"
+        " border:1px solid %2; border-radius:6px; padding:3px 10px; color:%7; }"
+        "#fbArcBar QToolButton[janusArcClose=\"true\"]:hover { background:%3; }"
+        "#fbCrumbs QToolButton[janusCrumbArc=\"true\"] {"
+        " color:%8; font-weight:600; }"
+        "janus--ui--ArchiveTreePanel { background:%10; }"
+        "janus--ui--ArchiveTreePanel QTreeWidget {"
+        " background:%10; border:0; }"
+        "janus--ui--ArchiveTreePanel QTreeWidget::item {"
+        " border-radius:6px; padding:3px 6px; color:%5; }"
+        "janus--ui--ArchiveTreePanel QTreeWidget::item:hover {"
+        " background:%3; color:%7; }"
+        "janus--ui--ArchiveTreePanel QTreeWidget::item:selected {"
         " background:%9; color:%8; font-weight:500; }")
         .arg(surface.name(), hairline.name(), hover.name(), active.name(),
              muted.name(), faint.name(), text.name(), accent.name(),
@@ -265,10 +298,31 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         // 拷贝:activatedPath 可能是 m_focusPath 的引用,setDirectory 的同步 reset 会清空它。
         const QString path = activatedPath;
         BrowseModel::Entry e;
-        if (entryByPath(d->model, path, e) && e.isFolder)
-            setDirectory(path);                 // 进入文件夹
-        else
-            emit openImageRequested(path);      // 图片/非文件夹 → 交看图窗
+        if (entryByPath(d->model, path, e)) {
+            // F21 片4:激活按 kind 分流(设计 Kind 矩阵)。
+            if (e.kind == BrowseModel::Kind::Archive) {
+                d->model->enterArchive(path);   // 进入压缩包
+                return;
+            }
+            if (e.kind == BrowseModel::Kind::ArchiveDir) {
+                d->model->setArchiveInnerDir(path);   // path=relPath(虚拟身份)
+                return;
+            }
+            if (e.isFolder) {
+                setDirectory(path);             // 进入文件夹
+                return;
+            }
+            if (d->model->isArchiveMode()) {
+                // 归档内图片:交看图窗以 archive 上下文打开并定位(双凭)。
+                const QString inner = d->model->archiveInnerDir();
+                const QString dp = inner.isEmpty()
+                    ? e.name : inner + QLatin1Char('/') + e.name;
+                emit openArchiveImageRequested(d->model->archivePath(),
+                                               e.naturalId, dp);
+                return;
+            }
+        }
+        emit openImageRequested(path);          // 磁盘图片/未知 → 交看图窗
     };
 
     d->viewStack = new QStackedWidget;
@@ -292,6 +346,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // A5:删除焦点文件(仅文件;回收站/永久按 ui/general/deleteMode),
     // 删除后重扫目录同步网格/详情/树。
     QAction* deleteAct = fileMenu->addAction(tr("删除"));
+    d->deleteAct = deleteAct;                    // F21 片4:归档态护栏置灰
     deleteAct->setObjectName(QStringLiteral("fbDelete"));
     deleteAct->setShortcut(QKeySequence::Delete);
     connect(deleteAct, &QAction::triggered, this, [this] {
@@ -408,6 +463,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // B2 放映选中:当前(过滤后)图片列表经事件总线交 MainWindow 全屏
     // 放映,从选中(焦点)项起播。网格为单选模型,「选中」即焦点图。
     QAction* quickSlideshowAct = corner->addAction(tr("放映选中"));
+    d->slideshowAct = quickSlideshowAct;         // F21 片4:归档态护栏置灰
     quickSlideshowAct->setObjectName(QStringLiteral("fbSlideshow"));
     connect(quickSlideshowAct, &QAction::triggered, this, [this] {
         auto* bus = d->ctx ? d->ctx->eventBus() : nullptr;
@@ -517,6 +573,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     // 角落快捷:新建文件夹(设计;放映选中已落地于菜单栏角落快捷栏)。
     auto* newFolderBtn = new QPushButton(tr("新建文件夹"), this);
+    d->newFolderBtn = newFolderBtn;              // F21 片4:归档态护栏置灰
     newFolderBtn->setObjectName(QStringLiteral("fbNewFolder"));
     newFolderBtn->setAutoDefault(false);
     connect(newFolderBtn, &QPushButton::clicked, this, [this] {
@@ -589,9 +646,23 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     });
 
     // ── 主体:树 | 视图栈 | 信息面板 ──
+    // F21 片4:左栏堆叠(磁盘树 ↔ 归档虚拟树,设计 §3.3);中央顶部插归档
+    // 模式条(设计 #arcbar,仅归档模式可见)。
+    d->archiveTree = new ArchiveTreePanel;
+    d->leftStack = new QStackedWidget;
+    d->leftStack->addWidget(d->tree);          // index 0 = 磁盘
+    d->leftStack->addWidget(d->archiveTree);   // index 1 = 归档
+    d->arcBar = new ArchiveModeBar;
+    d->arcBar->hide();
+    auto* centerWrap = new QWidget;
+    auto* centerLay = new QVBoxLayout(centerWrap);
+    centerLay->setContentsMargins(0, 0, 0, 0);
+    centerLay->setSpacing(0);
+    centerLay->addWidget(d->arcBar);
+    centerLay->addWidget(d->viewStack, 1);
     auto* splitter = new QSplitter(Qt::Horizontal);
-    splitter->addWidget(d->tree);
-    splitter->addWidget(d->viewStack);
+    splitter->addWidget(d->leftStack);
+    splitter->addWidget(centerWrap);
     splitter->addWidget(d->info);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);   // 中央视图栈占据伸展空间
@@ -613,6 +684,74 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(d->crumbs, &BreadcrumbBar::navigate, this, &FileBrowserWindow::setDirectory);
     connect(d->tree, &FolderTreePanel::navigate, this, &FileBrowserWindow::setDirectory);
 
+    // ── F21 片4:归档模式接线 ──
+    connect(d->crumbs, &BreadcrumbBar::archiveNavigate, this,
+            [this](const QString& rel) { d->model->setArchiveInnerDir(rel); });
+    connect(d->archiveTree, &ArchiveTreePanel::navigate, this,
+            [this](const QString& rel) { d->model->setArchiveInnerDir(rel); });
+    connect(d->arcBar, &ArchiveModeBar::closeRequested, this,
+            [this] { d->model->leaveArchive(); });
+    connect(d->model, &BrowseModel::archiveLoadProgress, this, [this](int n) {
+        if (d->model->isArchiveMode())
+            d->arcBar->setLoading(d->model->archiveDisplayName(), n);
+    });
+    // 归档 chrome 收敛:模式条形态/左栏切换/面包屑/护栏/工具栏读回——
+    // 挂 reset+stateChanged 双源(Loading 无 reset,Ready/Empty/Error 有其一)。
+    const auto syncArchiveChrome = [this] {
+        const bool arc = d->model->isArchiveMode();
+        d->leftStack->setCurrentWidget(
+            arc ? static_cast<QWidget*>(d->archiveTree)
+                : static_cast<QWidget*>(d->tree));
+        d->arcBar->setVisible(arc);
+        // 护栏(设计 G7):删除/新建文件夹/放映/评分归档态一律禁。
+        if (d->deleteAct) d->deleteAct->setEnabled(!arc);
+        if (d->slideshowAct) d->slideshowAct->setEnabled(!arc);
+        if (d->newFolderBtn) d->newFolderBtn->setEnabled(!arc);
+        d->info->setReadOnly(arc);
+        // 工具栏读回(设计 §4.2):归档默认与磁盘快照恢复**两个方向**都同步
+        // 控件(防各自为政)。
+        {
+            const QSignalBlocker b1(d->sortCombo);
+            const QSignalBlocker b2(d->sortDescAct);
+            const int idx = d->sortCombo->findData(int(d->model->sortMode()));
+            if (idx >= 0) d->sortCombo->setCurrentIndex(idx);
+            d->sortDescAct->setChecked(d->model->sortDescending());
+        }
+        if (d->searchBox && d->searchBox->text() != d->model->search()) {
+            const QSignalBlocker b3(d->searchBox);
+            d->searchBox->setText(d->model->search());
+        }
+        if (!arc) {
+            d->treeArchivePath.clear();
+            return;   // 磁盘态 crumbs/tree 由 setDirectory 既有路径维护
+        }
+        const QString name = d->model->archiveDisplayName();
+        d->crumbs->setArchiveContext(d->model->currentDir(), name,
+                                     d->model->archiveInnerDir());
+        const auto st = d->model->state();
+        if (st == BrowseModel::State::Ready || st == BrowseModel::State::Empty) {
+            const QString ext = QFileInfo(name).suffix().toUpper();
+            d->arcBar->setReady(name, ext, d->model->archiveTotalImages(),
+                                d->model->archiveTotalBytes(),
+                                d->model->archiveFileBytes());
+            // 树只在换档后重建一次(2 万条目全重建非 reset 级开销);
+            // 虚拟目录切换只同步高亮。
+            if (d->treeArchivePath != d->model->archivePath()) {
+                d->treeArchivePath = d->model->archivePath();
+                d->archiveTree->setTree(d->model->archiveTree(), name);
+            }
+            d->archiveTree->setCurrentDir(d->model->archiveInnerDir());
+        } else if (st == BrowseModel::State::Loading) {
+            d->arcBar->setLoading(name, 0);
+        }
+        // Error:arcBar 保持就绪外观由 stateChanged 文案呈现错误,可点关闭。
+    };
+    connect(d->model, &BrowseModel::reset, this, syncArchiveChrome);
+    connect(d->model, &BrowseModel::stateChanged, this,
+            [syncArchiveChrome](BrowseModel::State, const QString&) {
+                syncArchiveChrome();
+            });
+
     connect(d->model, &BrowseModel::stateChanged, this,
             [this](BrowseModel::State state, const QString& detail) {
                 QString text;
@@ -630,11 +769,25 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             });
 
     connect(d->model, &BrowseModel::reset, this, [this] {
+        // F21 片4:归档态状态栏「档名 · 全包图片数 · 解压体量」;磁盘态原
+        // 文案 + 压缩包计数(有才显)。
+        if (d->model->isArchiveMode()) {
+            d->statusLeft->setText(
+                tr("%1 · %2 张图片 · 解压 %3")
+                    .arg(d->model->archiveDisplayName())
+                    .arg(d->model->archiveTotalImages())
+                    .arg(QLocale().formattedDataSize(
+                        qint64(d->model->archiveTotalBytes()))));
+            return;
+        }
         const QString size = QLocale().formattedDataSize(d->model->totalBytes());
-        d->statusLeft->setText(tr("%1 张图片 · %2 文件夹 · %3")
-                                   .arg(d->model->totalImages())
-                                   .arg(d->model->totalFolders())
-                                   .arg(size));
+        QString text = tr("%1 张图片 · %2 文件夹 · %3")
+                           .arg(d->model->totalImages())
+                           .arg(d->model->totalFolders())
+                           .arg(size);
+        if (d->model->totalArchives() > 0)
+            text += tr(" · %1 个压缩包").arg(d->model->totalArchives());
+        d->statusLeft->setText(text);
     });
 
     connect(d->grid, &ThumbnailGridView::selectionChanged, this,
