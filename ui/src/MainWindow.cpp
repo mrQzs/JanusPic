@@ -2346,7 +2346,11 @@ void MainWindow::openPath(const QString& path) {
     // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
     // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
     // T9.2 复核修正(中1):换目标即作废旧目录的 pending 多图意图。
+    // 四轮确认修正(低):目录意图在 setCurrent **前**捕获——目录若在此后
+    // 失效,navigator 会按「缺失文件 seed」转扫父目录并照样受理,丢失意图
+    // 会让收口逻辑接不到 seedWasDirectory 完成事件(TOCTOU 白屏)。
     m_pendingScanActions.clear();
+    const bool dirIntent = QFileInfo(path).isDir();
     auto* nav = m_ctx->navigator();
     const bool accepted = nav && nav->setCurrent(path);
     // F21 压缩包直读:seed 为 .zip/.cbz/.rar/... 时 setCurrent 进 archive 模式(异步
@@ -2360,7 +2364,7 @@ void MainWindow::openPath(const QString& path) {
             m_lastOpenPath = path;
             if (auto* d = m_ctx->document(); d && d->isOpen()) {
                 d->close();
-                m_seedCloseInFlight = true;   // 三轮确认修正(中):closed 归 seed 收口
+                ++m_seedClosesInFlight;   // 三/四轮确认修正:closed 归 seed 收口(计数)
             }
             clearThumbnails();
             statusBar()->showMessage(
@@ -2375,21 +2379,22 @@ void MainWindow::openPath(const QString& path) {
     }
     // 确认轮修正(中):目录 seed 与压缩包同级收口——不得落入 doc->open
     //(把目录当图片异步解码必败,晚到的失败/closed 事件还会盖掉扫描终态)。
-    // 同步关旧文档并置一次性令牌(closed 处理器据此让位扫描终态),首图/
+    // 同步关旧文档并计入收口令牌(closed 处理器据此让位扫描终态),首图/
     // 空目录/不可读错误由 onDirectoryScanCompleted 接管。
-    if (QFileInfo(path).isDir()) {
-        m_lastOpenPath = path;
-        // 三轮确认修正(低):遵守 setCurrent 受理契约——未受理不得收口旧
-        // 文档(生产实现对有效目录恒受理,此为防御分支)。
-        if (!accepted) {
-            clearThumbnails();
+    if (dirIntent) {
+        // 三/四轮确认修正(低):两证齐全才收口——受理契约(setCurrent 返回)
+        // + 目录仍在(TOCTOU 复验:受理后目录被删/断连时,navigator 已按缺失
+        // 文件转扫父目录,完成事件无 seedWasDirectory,关档会留无人接管的
+        // 白屏)。任一不满足:不关旧档、不清缩略图、不改 m_lastOpenPath。
+        if (!accepted || !QFileInfo(path).isDir()) {
             QMessageBox::warning(this, QStringLiteral("打开失败"),
                                  QStringLiteral("无法打开文件夹: %1").arg(path));
             return;
         }
+        m_lastOpenPath = path;
         if (auto* d = m_ctx->document(); d && d->isOpen()) {
             d->close();
-            m_seedCloseInFlight = true;
+            ++m_seedClosesInFlight;
         }
         clearThumbnails();
         statusBar()->showMessage(QStringLiteral("正在扫描: %1").arg(path), 2000);
@@ -2475,25 +2480,9 @@ void MainWindow::onActionOpenFolder() {
     if (!m_ctx) return;
     const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("打开文件夹"));
     if (dir.isEmpty()) return;
-    // T9.2:目录 seed 走异步契约——setCurrent 受理即返,首图打开/空目录
-    // 态由 onDirectoryScanCompleted(seedWasDirectory)接管(二审高1)。
-    if (auto* nav = m_ctx->navigator()) {
-        m_pendingScanActions.clear();   // 复核修正(中1):换目录作废旧意图
-        // 三轮确认修正(低):遵守受理契约——未受理不收口(防御分支)。
-        if (!nav->setCurrent(dir)) {
-            QMessageBox::warning(this, QStringLiteral("打开失败"),
-                                 QStringLiteral("无法打开文件夹: %1").arg(dir));
-            return;
-        }
-        // 确认轮修正(中):同步收口旧文档 + 一次性令牌——closed 处理器据此
-        // 让位,空目录/错误页不再被晚到的 closed 盖掉(openPath 同口径)。
-        if (auto* d = m_ctx->document(); d && d->isOpen()) {
-            d->close();
-            m_seedCloseInFlight = true;
-        }
-        clearThumbnails();
-        statusBar()->showMessage(QStringLiteral("正在扫描: %1").arg(dir), 2000);
-    }
+    // 四轮确认修正(低):与拖放/粘贴/CLI 同链走 openPath 目录分支——意图
+    // 捕获、受理契约、TOCTOU 复验、收口令牌单点维护,不再自铺副本。
+    openPath(dir);
 }
 
 void MainWindow::applyFontScale(int percent) {
@@ -4275,11 +4264,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 关文档:清读出+缩放%
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
-        // 三轮确认修正(中):seed 收口的 closed 用一次性令牌识别归属——全局
-        // isScanning 会把「普通开图的邻接扫描在飞 + 用户主动关档」误判为
-        // seed 收口,吞掉欢迎屏后无人接管(非目录扫描完成不设状态页,残留
-        // 加载页)。令牌只在 seed 分支同步 close() 时置位,消费一次即清。
-        const bool seedClosed = std::exchange(m_seedCloseInFlight, false);
+        // 三/四轮确认修正:seed 收口的 closed 按待消费计数识别归属——全局
+        // isScanning 会把「普通开图的邻接扫描在飞 + 用户主动关档」误判吞掉
+        // 欢迎屏;布尔令牌又盖不住同批多路径的多个 seed closed(目录→文件→
+        // 目录)。计数在 seed close() 时递增,每个 closed 消费一次。
+        const bool seedClosed = m_seedClosesInFlight > 0;
+        if (seedClosed) --m_seedClosesInFlight;
         if (m_stateView && !seedClosed) m_stateView->showWelcome();
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         // F18 片3c:世代失效点(防御:错误态不安装任何在途动画)。
@@ -4404,7 +4394,10 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         if (nav->count() > 0 && st == 0 /*Ok*/) {
             openCurrent();   // 开首图(异步,opened 事件收口)
         } else {
-            if (doc && doc->isOpen()) doc->close();
+            // 四轮确认修正(备忘):完成侧防御 close 同计收口——标准 seed 链
+            // 已提前关档时此处 no-op;TOCTOU 等旁路留档到此才关时,晚到
+            // closed 不得盖掉即将设置的错误终态。
+            if (doc && doc->isOpen()) { doc->close(); ++m_seedClosesInFlight; }
             clearThumbnails();
             QString why;
             switch (st) {
@@ -4426,7 +4419,8 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         } else {
             // 空目录:关旧文档避免残留,切整页空态(原同步分支语义——
             // 不论此前是否开着文档,「打开/拖入空文件夹」都收敛到空态)。
-            if (doc && doc->isOpen()) doc->close();
+            // 四轮确认修正(备忘):防御 close 同计收口(同压缩包错误分支)。
+            if (doc && doc->isOpen()) { doc->close(); ++m_seedClosesInFlight; }
             clearThumbnails();
             const QString dirPath =
                 payload.value(QStringLiteral("dirPath")).toString();

@@ -65,6 +65,9 @@ private slots:
     void thumbAreaConfigWinsOverStaleWindowState();
     // 二轮确认修正(中):开图态开空目录——收口 closed 不盖扫描空态终态。
     void openEmptyDirectoryEndsInEmptyStateNotWelcome();
+    // 四轮确认修正(低):同批「目录→文件→目录」两个 seed closed 均被计数
+    // 消费,布尔令牌曾在第二个 closed 上翻车显示欢迎屏。
+    void batchSeedClosesConsumeCountedTokens();
     void savesViewStateOnClose();
     void restoresZoomAndRotation();
     void navigationKeepsZoomWhenLockedByDefault();   // P13:锁定缩放默认开
@@ -385,6 +388,40 @@ void MainWindowSessionTest::openEmptyDirectoryEndsInEmptyStateNotWelcome() {
     QVERIFY(!ctx.document()->isOpen());
     QTest::qWait(150);   // 放行 queued closed:欢迎屏不得盖掉空态
     QCOMPARE(state->property("kindForTest").toInt(), 4);
+}
+
+// 四轮确认修正(低):同批多路径「目录→文件→目录」排入两个 seed closed,
+// 待消费计数须逐一吸收——布尔令牌只吸得下一个,第二个曾被当普通关档
+// 显示欢迎屏,盖住(或先于)扫描终态。
+void MainWindowSessionTest::batchSeedClosesConsumeCountedTokens() {
+    QTemporaryDir imgDir; QVERIFY(imgDir.isValid());
+    const QString a = writeImage(QDir(imgDir.path()), QStringLiteral("a.png"));
+    const QString b =
+        writeImage(QDir(imgDir.path()), QStringLiteral("b.png"), QColor(200, 40, 40));
+    QTemporaryDir d1; QVERIFY(d1.isValid());
+    QTemporaryDir d2; QVERIFY(d2.isValid());
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openImage(a);
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);
+
+    window.openImage(d1.path());   // seed closed #1(空目录)
+    window.openImage(b);           // 文件穿插:重新开档
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), b, 5000);
+    window.openImage(d2.path());   // seed closed #2
+
+    auto* state = window.findChild<QWidget*>(QStringLiteral("stateView"));
+    QVERIFY(state);
+    QTRY_COMPARE_WITH_TIMEOUT(state->property("kindForTest").toInt(), 4, 5000);
+    QTest::qWait(200);   // 排空全部 queued closed:第二个不得翻回欢迎屏
+    QCOMPARE(state->property("kindForTest").toInt(), 4);   // EmptyFolder 终态保持
+    QVERIFY(!ctx.document()->isOpen());
 }
 
 // S-SETTINGS 片2 旧档迁移:无 startupMode 而 restoreSession=false 时按
