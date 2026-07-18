@@ -159,7 +159,15 @@ private slots:
     void pauseDoesNotConsumeLoops() {
         // 有限 2 圈 × 2 帧:无论中途暂停多久,总发射数仍恰为 4 且停末帧
         //(圈数只随自然越过末帧递减——精确计数契约的暂停变体)。
-        FrameSequencePlayer p(seqOf({Qt::white, Qt::black}, 20, /*loop=*/2));
+        // flaky 修正:末帧 500ms——QTRY 满足与 pause() 之间事件循环可能
+        // 再推数拍;短延时下可自然播满进 Finished,pause 变 no-op、resume
+        // 变重播(+2 圈),精确计数断言被竞态击穿。长末帧把窗口拉开;
+        // 坏实现(暂停消耗圈数/还魂)仍会改变总数,判别力不损。
+        ApngResult seq;
+        seq.frames += ApngFrame{solid(Qt::white), 20};
+        seq.frames += ApngFrame{solid(Qt::black), 500};
+        seq.loopCount = 2;
+        FrameSequencePlayer p(std::move(seq));
         QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
         p.start();
         QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 2, 5000);
@@ -217,26 +225,31 @@ private slots:
     void speedScalesDelayWithClampFloor() {
         // 高速方向:延时 20ms × 400% → 5ms,须被钳回 ≥20ms——复刻
         // zeroDelayClamped 的速率上界(200ms 窗 ≤14 次)。
+        // flaky 加固:上界只认 200ms 窗内快照(钳制语义);下界改 QTRY
+        // 续等——负载迟滞下窗内发射可低于名义节拍,固定窗下界必偶挂,
+        // 「持续推进」与窗口无关,分开断言各取所长。
         FrameSequencePlayer fast(seqOf({Qt::white, Qt::black}, 20));
         fast.setSpeedPercent(400);
         QCOMPARE(fast.speedPercent(), 400);
         QSignalSpy fs(&fast, &FrameSequencePlayer::frameChanged);
         fast.start();
         QTest::qWait(200);
+        const int fastInWindow = fs.count();
+        QVERIFY2(fastInWindow <= 14, qPrintable(QString::number(fastInWindow)));
+        QTRY_VERIFY_WITH_TIMEOUT(fs.count() >= 2, 2000);
         fast.stop();
-        QVERIFY2(fs.count() <= 14, qPrintable(QString::number(fs.count())));
-        QVERIFY(fs.count() >= 2);
         // 减速方向:20ms × 50% → 40ms 生效,200ms 窗发射显著少于原速。
         FrameSequencePlayer slow(seqOf({Qt::white, Qt::black}, 20));
         slow.setSpeedPercent(50);
         QSignalSpy ss(&slow, &FrameSequencePlayer::frameChanged);
         slow.start();
         QTest::qWait(200);
-        slow.stop();
-        QVERIFY2(ss.count() <= 8, qPrintable(QString::number(ss.count())));
+        const int slowInWindow = ss.count();
+        QVERIFY2(slowInWindow <= 8, qPrintable(QString::number(slowInWindow)));
         // 复核修正(低2):补下限——「首帧后定时器不再推进」的坏实现
         // 不得靠只设上限的断言蒙混过关。
-        QVERIFY2(ss.count() >= 3, qPrintable(QString::number(ss.count())));
+        QTRY_VERIFY_WITH_TIMEOUT(ss.count() >= 3, 2000);
+        slow.stop();
         // 夹取边界。
         slow.setSpeedPercent(1);
         QCOMPARE(slow.speedPercent(), FrameSequencePlayer::kMinSpeedPercent);
@@ -297,7 +310,15 @@ private slots:
         // 已消耗圈数不得还魂。源 2 圈×2 帧:播完第一圈(2 发射)后切
         // Infinite 再切回 Source,只应再播剩余 1 圈内的帧即 Finished,
         // 绝不允许再跑接近两整圈。
-        FrameSequencePlayer p(seqOf({Qt::white, Qt::black}, 20, /*loop=*/2));
+        // flaky 修正(实测 4→8 击穿):QTRY(≥3) 后 pause() 前,负载相位
+        // 不巧时事件循环再推两拍即自然播满——pause 对 Finished no-op,
+        // resume 按契约重播满 2 圈,断言 ≤atSwitch+2 必挂。末帧 500ms
+        // 拉开窗口;圈数还魂的坏实现仍多播 ~2 圈,判别力不损。
+        ApngResult seq;
+        seq.frames += ApngFrame{solid(Qt::white), 20};
+        seq.frames += ApngFrame{solid(Qt::black), 500};
+        seq.loopCount = 2;
+        FrameSequencePlayer p(std::move(seq));
         QSignalSpy spy(&p, &FrameSequencePlayer::frameChanged);
         p.start();
         QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 3, 5000);   // 已进第二圈
