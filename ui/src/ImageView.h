@@ -6,6 +6,7 @@
 #include <QGraphicsView>
 #include <QHash>
 #include <QPixmap>
+#include <QSet>
 #include <QStringList>
 
 class QColor;
@@ -308,6 +309,7 @@ private:
     // 动画帧同经该口)+ 瓦片缓存(舞台色/DPR 变即按键失配重建)。
     bool                 m_checkerboard    = true;
     bool                 m_itemHasAlpha    = false;
+    QSet<int>            m_movieAlphaTested;   // 确认轮:QMovie 已实测帧号(循环回卷不重扫)
     QPixmap              m_checkerTile;
     QColor               m_checkerStageKey;
     int                  m_checkerTileSide = 0;   // 复核修正 低4:格径入缓存键(FontChange 失配重建)

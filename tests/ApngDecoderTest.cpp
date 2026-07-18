@@ -61,6 +61,29 @@ private slots:
         QCOMPARE(r.frames[1].delayMs, 100);
     }
 
+    void anyFrameHasAlphaComputedDuringDecode() {
+        // S-SETTINGS 确认轮修正:worker 随组帧实测「任一帧含透明」随
+        // ApngResult 携带(GUI 侧棋盘格判定不再全帧扫描)。
+        // 全不透明两帧 → false。
+        const QByteArray opaque = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            /*defaultImageInAnimation=*/true);
+        const ApngResult ro = decodeApng(opaque);
+        QVERIFY(ro.valid());
+        QVERIFY(!ro.anyFrameHasAlpha);
+        // 首帧全不透明、后帧 SOURCE 写透明像素 → true(后帧才引入透明的
+        // 合法形态,曾被首帧判定漏掉)。
+        FrameSpec base{solid(2, 2, Qt::red)};
+        FrameSpec hole{solid(1, 1, QColor(0, 255, 0, 0))};   // SOURCE 连 alpha 写
+        const QByteArray later = apngfx::buildApng(
+            {2, 2}, {base, hole}, /*defaultImageInAnimation=*/true);
+        const ApngResult rl = decodeApng(later);
+        QVERIFY(rl.valid());
+        QCOMPARE(px(rl, 0, 0, 0).alpha(), 255);   // 首帧确不透明
+        QVERIFY(rl.anyFrameHasAlpha);
+    }
+
     void structureBDefaultExcludedTransparentStart() {
         // 结构B(一审中5 oracle):默认图全红但不属动画;动画画布从全透明
         // 起步——首帧未覆盖区域必须透明,不得继承红;首帧 dispose=PREVIOUS

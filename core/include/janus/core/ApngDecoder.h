@@ -36,6 +36,10 @@ struct ApngFrame {
 struct ApngResult {
     QVector<ApngFrame> frames;
     int loopCount = 0;   // 0 = 无限循环
+    // S-SETTINGS 确认轮修正:任一帧真含透明像素(worker 内随组帧早退实测,
+    // 供画布棋盘格垫底判定)——GUI 线程不再为此全帧扫描;合成序列的调用方
+    // (测试等)自行按帧内容置位。
+    bool anyFrameHasAlpha = false;
     bool valid() const { return !frames.isEmpty(); }
 };
 

@@ -1835,18 +1835,10 @@ void SettingsDialog::refreshAssocBanner() {
     const fileassoc::AssocSummary s =
         fileassoc::computeAssocSummary(QStringList{}, m_assocProbe);
     // 确认轮修正(低):待接管集是扩展名粒度,横幅文案却说「N 种常用图片
-    // 格式」——JPEG 双扩展会被数成 2。聚合到格式族口径,单位与文案一致。
-    int pendingFamilies = 0;
-    for (const auto& g : fileassoc::formatCatalog()) {
-        if (!g.main) continue;
-        for (const auto& e : g.entries)
-            if (std::any_of(e.exts.cbegin(), e.exts.cend(),
-                            [&s](const QString& x) {
-                                return s.commonNotDefault.contains(x);
-                            }))
-                ++pendingFamilies;
-    }
-    m_assocBanner->setPendingCount(pendingFamilies);
+    // 格式」——JPEG 双扩展会被数成 2。聚合到格式族口径(公共 helper,主窗
+    // 首运行提示同源),单位与文案一致。
+    m_assocBanner->setPendingCount(
+        fileassoc::pendingFamilyCount(s.commonNotDefault));
 }
 
 void SettingsDialog::openAssocHandoff(const QStringList& formats) {

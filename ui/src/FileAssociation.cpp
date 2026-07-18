@@ -99,6 +99,24 @@ QStringList familyClosure(const QStringList& exts) {
     return out;
 }
 
+int pendingFamilyCount(const QStringList& pendingExts) {
+    QSet<QString> pending;
+    for (const QString& e : pendingExts) {
+        const QString n = e.trimmed().toLower();
+        if (!n.isEmpty()) pending.insert(n);
+    }
+    if (pending.isEmpty()) return 0;
+    int families = 0;
+    for (const FormatGroup& g : formatCatalog())
+        for (const FormatEntry& en : g.entries)
+            if (std::any_of(en.exts.cbegin(), en.exts.cend(),
+                            [&pending](const QString& x) {
+                                return pending.contains(x);
+                            }))
+                ++families;
+    return families;
+}
+
 AssocSummary computeAssocSummary(
     const QStringList& selected,
     const std::function<bool(const QString&)>& isDefault) {

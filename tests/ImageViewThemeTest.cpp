@@ -136,8 +136,9 @@ void ImageViewThemeTest::checkerboardUsesSourceAlphaSemantics() {
 }
 
 // 确认轮修正(动画 Alpha):合法 APNG 可首帧不透明、后帧才透明(ApngDecoder
-// 测试已证)——装载期须按「任一帧含透明」定谳,从第一帧起垫格,不等播到
-// 透明帧;全不透明序列则恒不垫。
+// 测试已证)——判定由解码侧随 ApngResult.anyFrameHasAlpha 携带,画布消费该
+// 结论:置真自首帧起垫格(不等播到透明帧),置假恒不垫(ARGB32 存储格式
+// 不反推);解码侧置位正确性由 ApngDecoderTest 覆盖。
 void ImageViewThemeTest::checkerboardCoversLaterTransparentAnimFrames() {
     ImageView view;
     view.resize(200, 200);
@@ -153,6 +154,7 @@ void ImageViewThemeTest::checkerboardCoversLaterTransparentAnimFrames() {
     janus::core::ApngResult seq;
     seq.frames.push_back({opaque, 40});
     seq.frames.push_back({holed, 40});
+    seq.anyFrameHasAlpha = true;   // 解码侧口径:任一帧含透明
     view.setFrameSequence(seq);
     QVERIFY2(view.checkerboardActiveForTest(),
              "后帧含透明的序列应自首帧起垫格");
@@ -160,7 +162,7 @@ void ImageViewThemeTest::checkerboardCoversLaterTransparentAnimFrames() {
     janus::core::ApngResult allOpaque;
     allOpaque.frames.push_back({opaque, 40});
     allOpaque.frames.push_back({opaque, 40});
-    view.setFrameSequence(allOpaque);
+    view.setFrameSequence(allOpaque);   // anyFrameHasAlpha 缺省 false
     QVERIFY2(!view.checkerboardActiveForTest(),
              "全不透明序列不得垫格(展示缓冲为 ARGB32 也不例外)");
 }

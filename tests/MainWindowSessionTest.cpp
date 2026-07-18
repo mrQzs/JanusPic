@@ -63,6 +63,8 @@ private slots:
     // 片2 复核修正:中3(CLI 异步 seed 让位)/ 中4(坞位置 config 真源)。
     void cliDirectorySeedBeatsStartupModes();
     void thumbAreaConfigWinsOverStaleWindowState();
+    // 二轮确认修正(中):开图态开空目录——收口 closed 不盖扫描空态终态。
+    void openEmptyDirectoryEndsInEmptyStateNotWelcome();
     void savesViewStateOnClose();
     void restoresZoomAndRotation();
     void navigationKeepsZoomWhenLockedByDefault();   // P13:锁定缩放默认开
@@ -355,6 +357,34 @@ void MainWindowSessionTest::thumbAreaConfigWinsOverStaleWindowState() {
     QVERIFY(!dock->isVisible());
     QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripVisible"), true).toBool(),
              false);
+}
+
+// 二轮确认修正(中):开图状态下打开空目录——目录 seed 同步收口旧文档,
+// queued closed(欢迎屏兜底)不得盖掉随后的扫描空态终态;目录也不得落入
+// DocumentSession 被当图片解码。
+void MainWindowSessionTest::openEmptyDirectoryEndsInEmptyStateNotWelcome() {
+    QTemporaryDir imgDir; QVERIFY(imgDir.isValid());
+    const QString a = writeImage(QDir(imgDir.path()), QStringLiteral("a.png"));
+    QTemporaryDir emptyDir; QVERIFY(emptyDir.isValid());
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openImage(a);
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);
+
+    window.openImage(emptyDir.path());   // 目录 seed(CLI/浏览同链)
+    auto* state = window.findChild<QWidget*>(QStringLiteral("stateView"));
+    QVERIFY(state);
+    // 终态 = 空文件夹页(Kind::EmptyFolder == 4;枚举未导出,按稳定序数断言)。
+    QTRY_COMPARE_WITH_TIMEOUT(state->property("kindForTest").toInt(), 4, 5000);
+    QVERIFY(!ctx.document()->isOpen());
+    QTest::qWait(150);   // 放行 queued closed:欢迎屏不得盖掉空态
+    QCOMPARE(state->property("kindForTest").toInt(), 4);
 }
 
 // S-SETTINGS 片2 旧档迁移:无 startupMode 而 restoreSession=false 时按

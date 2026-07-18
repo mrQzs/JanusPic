@@ -2370,6 +2370,17 @@ void MainWindow::openPath(const QString& path) {
         }
         return;
     }
+    // 确认轮修正(中):目录 seed 与压缩包同级收口——不得落入 doc->open
+    //(把目录当图片异步解码必败,晚到的失败/closed 事件还会盖掉扫描终态)。
+    // 同步关旧文档使 queued closed 先于扫描完成派发(closed 处理器另有
+    // isScanning 闸),首图/空目录/不可读错误由 onDirectoryScanCompleted 接管。
+    if (QFileInfo(path).isDir()) {
+        m_lastOpenPath = path;
+        if (auto* d = m_ctx->document(); d && d->isOpen()) d->close();
+        clearThumbnails();
+        statusBar()->showMessage(QStringLiteral("正在扫描: %1").arg(path), 2000);
+        return;
+    }
     m_lastOpenPath = path;   // 普通打开:记路径(错误态「重试」复用)
     if (nav && !accepted) clearThumbnails();
     auto* doc = m_ctx->document();
@@ -2455,6 +2466,11 @@ void MainWindow::onActionOpenFolder() {
     if (auto* nav = m_ctx->navigator()) {
         m_pendingScanActions.clear();   // 复核修正(中1):换目录作废旧意图
         nav->setCurrent(dir);
+        // 确认轮修正(中):同步收口旧文档——closed 先于扫描终态派发
+        //(处理器 isScanning 闸拦欢迎屏),空目录/错误页不再被晚到的
+        // closed 盖掉(openPath 目录分支同口径)。
+        if (auto* d = m_ctx->document(); d && d->isOpen()) d->close();
+        clearThumbnails();
         statusBar()->showMessage(QStringLiteral("正在扫描: %1").arg(dir), 2000);
     }
 }
@@ -3002,10 +3018,12 @@ void MainWindow::scheduleAssocOnboardingHint() {
         // 探测确已执行且渠道可见:此刻才消耗一次性标记。
         c->set(QStringLiteral("ui/assoc/firstRunProbeDone"), true);
         if (s.commonNotDefault.isEmpty()) return;   // 已全接管:静默
+        // 确认轮修正(低):「N 种常用图片格式」按格式族计数(与设置页横幅
+        // 同 helper 同口径),JPEG 双扩展不再数成 2。
         statusBar()->showMessage(
             QStringLiteral("提示:%1 种常用图片格式尚未默认用 JanusPic 打开,"
                            "可在 帮助→设为默认看图器… 中设置")
-                .arg(s.commonNotDefault.size()),
+                .arg(fileassoc::pendingFamilyCount(s.commonNotDefault)),
             8000);
     });
 }
@@ -4236,7 +4254,13 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 关文档:清读出+缩放%
         setWindowTitle(QStringLiteral("JanusPic"));
         statusBar()->showMessage(QStringLiteral("就绪"));
-        if (m_stateView) m_stateView->showWelcome();
+        // 确认轮修正(中):目录/压缩包 seed 收口旧文档的 queued closed 不得
+        // 盖掉随后的扫描终态(首图/空目录/错误页)——扫描在飞时终态归
+        // onDirectoryScanCompleted,欢迎屏只在无人接管时兜底。
+        if (m_stateView) {
+            auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+            if (!nav || !nav->isScanning()) m_stateView->showWelcome();
+        }
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         // F18 片3c:世代失效点(防御:错误态不安装任何在途动画)。
         ++m_animGeneration;

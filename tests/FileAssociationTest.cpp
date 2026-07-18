@@ -79,6 +79,20 @@ private slots:
         QVERIFY(familyClosure({}).isEmpty());
     }
 
+    // ── 确认轮修正(低):待接管族数聚合(设置横幅/主窗提示共用口径) ──
+    void pendingFamilyCountAggregatesToFamilies() {
+        QCOMPARE(pendingFamilyCount({}), 0);
+        // JPEG 双扩展同族只计 1(「N 种常用图片格式」不得数成 2)。
+        QCOMPARE(pendingFamilyCount(
+                     {QStringLiteral("jpg"), QStringLiteral("jpeg")}), 1);
+        QCOMPARE(pendingFamilyCount(
+                     {QStringLiteral("jpeg"), QStringLiteral("png")}), 2);
+        // 全部主格式待接管:6 个扩展 = 5 个族。
+        QCOMPARE(pendingFamilyCount(commonFormats()), 5);
+        // 目录外扩展不计族。
+        QCOMPARE(pendingFamilyCount({QStringLiteral("xyz")}), 0);
+    }
+
     // ── S-SETTINGS 片1:条目层(设计 .fmt 富卡)与展平集的派生一致性 ──
     void catalogEntriesFlattenToGroupExts() {
         for (const auto& g : formatCatalog()) {

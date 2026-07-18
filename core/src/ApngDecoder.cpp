@@ -379,6 +379,21 @@ ApngResult decodeApng(const QByteArray& data, const std::atomic<bool>* cancel) {
         ApngFrame outFrame;
         outFrame.image   = canvas.copy();
         outFrame.delayMs = int(1000.0 * f.fc.delayNum / den);
+        // S-SETTINGS 确认轮修正:随组帧实测「任一帧含透明」(worker 线程,
+        // 已判真后跳过;不透明序列每帧一次早退扫描,量级远小于组帧 blit)。
+        // 画布恒 ARGB32,顶字节即 Alpha。
+        if (!result.anyFrameHasAlpha) {
+            const QImage& fi = outFrame.image;
+            for (int y = 0; y < fi.height() && !result.anyFrameHasAlpha; ++y) {
+                const auto* line =
+                    reinterpret_cast<const quint32*>(fi.constScanLine(y));
+                for (int x = 0; x < fi.width(); ++x)
+                    if ((line[x] >> 24) != 0xFFu) {
+                        result.anyFrameHasAlpha = true;
+                        break;
+                    }
+            }
+        }
         result.frames += outFrame;
 
         if (dispose == 1)      clearRegion(canvas, region);

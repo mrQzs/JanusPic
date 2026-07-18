@@ -50,6 +50,11 @@ QStringList commonFormats();  // 主格式组扩展(横幅 / 全选主格式范�
 // 返回按目录序排列;目录外扩展原样保留(防御:未知键不静默丢)。
 QStringList familyClosure(const QStringList& exts);
 
+// 待接管格式族数(确认轮修正 低):扩展名粒度的待接管集(commonNotDefault)
+// 聚合为「命中任一扩展的格式条目数」——面向用户的「N 种常用图片格式」文案
+// 单位是族,JPEG 双扩展不得数成 2。设置页横幅与主窗首运行提示共用。
+int pendingFamilyCount(const QStringList& pendingExts);
+
 // 关联状态摘要(纯逻辑,可完全单测)。
 struct AssocSummary {
     int         registered = 0;   // 已关联(注册进 OpenWithProgids)的扩展数

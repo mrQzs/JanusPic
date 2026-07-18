@@ -25,6 +25,8 @@ class StateView : public QWidget {
     Q_OBJECT
 public:
     enum class Kind { None, Welcome, Loading, Error, EmptyFolder };
+    // 确认轮:MainWindow 级测试经 meta 属性读终态(类未导出,property 免头)。
+    Q_PROPERTY(int kindForTest READ kindAsInt)
 
     explicit StateView(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
 
@@ -41,6 +43,7 @@ public:
 
     // ---- 测试钩子 ----
     Kind    currentKindForTest() const { return m_kind; }
+    int     kindAsInt() const { return int(m_kind); }   // property 读口
     QString loadingTextForTest() const;
     qreal   loadingSpinnerAngleForTest() const;   // 片1:spinner 驱动状态回读
     QString errorTextForTest() const;

@@ -227,10 +227,12 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
         ? img.convertToFormat(QImage::Format_ARGB32)
         : img;
     // 中5:Alpha 语义按帧实测(orientation 变换不改 Alpha,无需重算)。
-    // 确认轮修正:动画路径 keepAlphaVerdict=m_itemHasAlpha 构成单调 OR——
-    // 已判有透明则不再逐帧扫;仍为不透明时每到新帧续测,后帧引入透明
-    // (合法 APNG/GIF 形态)不再漏垫格。扫描对象=展示基准帧(见 helper)。
-    if (!keepAlphaVerdict) m_itemHasAlpha = imageActuallyHasAlpha(m_displayBase);
+    // 确认轮修正:动画路径 keepAlphaVerdict 沿用既有判定;二轮修正:源格式
+    // 快门前置——RGBX64/Grayscale16 等无 Alpha 深色源降 8 后变 ARGB32,若只
+    // 看展示帧格式会误付一次全图扫描;源无 Alpha 通道即定谳 false,零扫描。
+    if (!keepAlphaVerdict)
+        m_itemHasAlpha =
+            img.hasAlphaChannel() && imageActuallyHasAlpha(m_displayBase);
 }
 
 void ImageView::setImage(const QImage& img) {
@@ -323,13 +325,18 @@ void ImageView::setMovie(QMovie* movie) {
     if (m_placeholder) m_placeholder->hide();
 
     // Each decoded frame: update m_source and re-apply orientation transform
-    connect(m_movie, &QMovie::frameChanged, this, [this](int) {
+    // 确认轮修正(二轮):单调 OR + 已测帧缓存——QMovie 帧懒供且循环回卷会
+    // 重发同帧号,全不透明 ARGB 动画曾跨循环无限重扫;每个帧号只实测一次,
+    // 首循环测毕即整体定谳,后续循环全走沿用路径(零扫描)。
+    m_movieAlphaTested.clear();
+    m_itemHasAlpha = false;   // 换播放体:上一图/上一动画的判定不得残留
+    connect(m_movie, &QMovie::frameChanged, this, [this](int n) {
         const QImage frame = m_movie->currentImage();
-        if (!frame.isNull()) {
-            // 确认轮修正:单调 OR——不透明期逐帧续测,后帧透明即翻正。
-            updateSourceAndDisplayBase(frame, /*keepAlphaVerdict=*/m_itemHasAlpha);
-            applyOrientation();
-        }
+        if (frame.isNull()) return;
+        const bool fresh = !m_itemHasAlpha && !m_movieAlphaTested.contains(n);
+        if (fresh) m_movieAlphaTested.insert(n);
+        updateSourceAndDisplayBase(frame, /*keepAlphaVerdict=*/!fresh);
+        applyOrientation();
     });
     // 复核修正(中8):适配器在画布连接**之后**建——同一信号按连接序派
     // 发,帧号观察者读 currentSourceImage() 时新帧已上画布(与 APNG 通道
@@ -337,10 +344,13 @@ void ImageView::setMovie(QMovie* movie) {
     m_animCtrl = new QMovieAdapter(m_movie);
 
     // Prime the first frame so the view is non-empty before start()
+    // (jumpToFrame 已经由上方 frameChanged 实测过帧 0 → 此处沿用,不双扫)。
     m_movie->jumpToFrame(0);
     const QImage first = m_movie->currentImage();
     if (!first.isNull()) {
-        updateSourceAndDisplayBase(first);
+        const bool fresh = !m_itemHasAlpha && !m_movieAlphaTested.contains(0);
+        if (fresh) m_movieAlphaTested.insert(0);
+        updateSourceAndDisplayBase(first, /*keepAlphaVerdict=*/!fresh);
         setDisplayImage(m_displayBase);
         applyViewPolicy(prior, first.size());
         updateOverlay();
@@ -365,13 +375,11 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
     if (!seq.valid()) { clearImage(); return; }
 
     const QImage first = seq.frames.first().image;
-    // 确认轮修正(动画 Alpha):APNG 全帧在手——装载期一次判「任一帧含
-    // 透明」(逐帧早退),首帧不透明而后帧透明的合法形态(ApngDecoderTest
-    // 已证存在)从第一帧起即垫格,不必等播放到该帧;此后换帧恒沿用。
-    bool seqHasAlpha = false;
-    for (const auto& fr : seq.frames) {
-        if (imageActuallyHasAlpha(fr.image)) { seqHasAlpha = true; break; }
-    }
+    // 确认轮修正(动画 Alpha,二轮):「任一帧含透明」由解码 worker 随组帧
+    // 实测并随 ApngResult 携带(anyFrameHasAlpha)——GUI 线程不再全帧扫描
+    // (1024 帧×大画布的同步扫曾是明确主线程负担);首帧不透明而后帧透明的
+    // 合法形态(ApngDecoderTest 已证)自首帧起即垫格,此后换帧恒沿用。
+    const bool seqHasAlpha = seq.anyFrameHasAlpha;
     m_player = new FrameSequencePlayer(std::move(seq), this);
     // E2E 观察点:类型不出 DLL,MainWindow 级测试经 objectName 探测。
     m_player->setObjectName(QStringLiteral("apngPlayer"));
