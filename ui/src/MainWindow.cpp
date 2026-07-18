@@ -2350,7 +2350,6 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent) {
     // 失效,navigator 会按「缺失文件 seed」转扫父目录并照样受理,丢失意图
     // 会让收口逻辑接不到 seedWasDirectory 完成事件(TOCTOU 白屏)。
     m_pendingScanActions.clear();
-    m_disownedScanDirs.clear();   // 新 seed 代际推进,旧弃养标记随之作废
     const bool dirIntent = knownDirIntent || QFileInfo(path).isDir();
     auto* nav = m_ctx->navigator();
     const bool accepted = nav && nav->setCurrent(path);
@@ -2390,14 +2389,16 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent) {
         // 文件转扫父目录,完成事件无 seedWasDirectory,关档会留无人接管的
         // 白屏)。任一不满足:不关旧档、不清缩略图、不改 m_lastOpenPath。
         if (!accepted || !QFileInfo(path).isDir()) {
-            // 五轮修正(低):navigator 可能已为消失目录(或其被转扫的父
-            // 目录)起了扫描——弃养标记令其完成事件整条隔离,旧档/缩略图/
-            // 状态页零扰动;警告模态在标记之后弹,嵌套循环期到达也被隔离。
-            if (nav && nav->isScanning()) {
-                const QFileInfo fi(path);
-                m_disownedScanDirs << fi.absoluteFilePath()
-                                   << fi.absolutePath();
-            }
+            // 六轮修正(低,替代五轮弃养标记):setCurrent 已改写导航上下文
+            // (entries 清空、dirPath 指向消失目录或其被转扫的父目录)——
+            // 旧档仍开着时按旧档路径**重 seed**:代际推进直接作废弃养扫描
+            // (其完成事件不再发布,无须按目录名隔离——名匹配会误吞同目录
+            // 的合法后继扫描,如收藏面板直连 setCurrent 的路径),且
+            // Next/Prev 与缩略图重填回到原目录。无档可回时不重 seed:迟到
+            // 完成事件只会落错误页/空态,与刚弹的警告同义,无可破坏对象。
+            if (auto* d = m_ctx->document();
+                d && d->isOpen() && !d->currentPath().isEmpty() && nav)
+                nav->setCurrent(d->currentPath());
             QMessageBox::warning(this, QStringLiteral("打开失败"),
                                  QStringLiteral("无法打开文件夹: %1").arg(path));
             return;
@@ -4395,15 +4396,6 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         QString::compare(QFileInfo(nav->currentPath()).absolutePath(), evDir,
                          Qt::CaseInsensitive) != 0)
         return;
-    // 五轮确认修正(低):目录复验失败被弃养的扫描——完成事件整条隔离
-    // (不动旧档/缩略图/状态页),命中一次即清;新 seed 也会清标记。
-    for (const QString& d : m_disownedScanDirs) {
-        if (!evDir.isEmpty()
-            && QString::compare(d, evDir, Qt::CaseInsensitive) == 0) {
-            m_disownedScanDirs.clear();
-            return;
-        }
-    }
 
     const bool seedWasDirectory =
         payload.value(QStringLiteral("seedWasDirectory")).toBool();

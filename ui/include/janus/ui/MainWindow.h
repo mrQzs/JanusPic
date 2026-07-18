@@ -374,10 +374,6 @@ private:
     // 五轮修正(低):登记先于 close()——EventBus 同步派发,插件订阅者若在
     // closed 里嵌套事件循环,主窗 queued closed 会在 close() 返回前被消费。
     int                                       m_seedClosesInFlight = 0;
-    // 五轮确认修正(低):目录复验失败时被弃养的在飞扫描目录(本目录+可能
-    // 被转扫的父目录)——其完成事件整条隔离,不动旧档/缩略图/状态页;任一
-    // 新 seed 或命中一次即清。
-    QStringList                               m_disownedScanDirs;
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
