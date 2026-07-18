@@ -26,6 +26,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QEvent>
+#include <QFileDialog>
 #include <QFrame>
 #include <QGridLayout>
 #include <QGuiApplication>
@@ -615,6 +616,48 @@ QWidget* SettingsDialog::buildAppearancePage() {
     m_fontScale->setMinimumWidth(qRound(page->fontMetrics().height() * 12.2));
     styleSliderValueLabel(fontScaleLabel);
 
+    // 缩略图栏位置(S-SETTINGS 片2,设计 界面组「缩略图栏位置」):坞横条
+    // 形态仅允许上下两缘(MainWindow setAllowedAreas 底|顶),设计五选按底层
+    // 现实收敛为 底部/顶部 两段;「隐藏」另有「缩略图条默认可见」开关,左右
+    // 缘需竖条形态,均不做空壳。拖拽挪坞与本段双向同步(config 单一真源)。
+    m_thumbAreaSeg = new SegmentedControl(page);
+    m_thumbAreaSeg->setObjectName(QStringLiteral("thumbStripAreaSeg"));
+    m_thumbAreaSeg->setSegments({QStringLiteral("底部"), QStringLiteral("顶部")});
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        QSignalBlocker b(m_thumbAreaSeg);
+        const bool top = cfg
+            && cfg->get(QStringLiteral("ui/thumbStripArea"),
+                        QStringLiteral("bottom")).toString()
+                   == QLatin1String("top");
+        m_thumbAreaSeg->setCurrentIndex(top ? 1 : 0);
+    }
+    connect(m_thumbAreaSeg, &SegmentedControl::currentIndexChanged, page,
+            [this](int i) {
+        const bool top = (i == 1);
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/thumbStripArea"),
+                   top ? QStringLiteral("top") : QStringLiteral("bottom"));
+        emit thumbStripAreaChanged(top ? Qt::TopDockWidgetArea
+                                       : Qt::BottomDockWidgetArea);
+    });
+
+    // 透明背景棋盘格(S-SETTINGS 片2,设计 画布组):ImageView 显示层垫格。
+    m_checkerboard = new JanusSwitch(page);
+    m_checkerboard->setObjectName(QStringLiteral("checkerboard"));
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        QSignalBlocker b(m_checkerboard);
+        m_checkerboard->setChecked(
+            !cfg
+            || cfg->get(QStringLiteral("ui/appearance/checkerboard"), true).toBool());
+    }
+    connect(m_checkerboard, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/appearance/checkerboard"), on);
+        emit checkerboardChanged(on);
+    });
+
     // 显示底部状态栏(设计画布组)。
     m_statusBarVisible = new JanusSwitch(page);
     m_statusBarVisible->setObjectName(QStringLiteral("statusBarVisible"));
@@ -685,12 +728,17 @@ QWidget* SettingsDialog::buildAppearancePage() {
     auto* uiGroup = new SettingsGroup(
         QStringLiteral("界面"), QStringLiteral("fit"), page);
     uiGroup->addRow(QStringLiteral("缩略图条默认可见"), {}, m_thumbStrip);
+    uiGroup->addRow(QStringLiteral("缩略图栏位置"),
+        QStringLiteral("缩略图坞停靠的画布边缘;拖拽坞把它挪走时此处随动。"),
+        m_thumbAreaSeg);
     uiGroup->addRow(QStringLiteral("缩略图大小"),
         QStringLiteral("缩略图条中单格的边长(像素)。"),
         controlBox(page, {m_thumbSize, m_thumbSizeLabel}));
 
     auto* canvasGroup = new SettingsGroup(
         QStringLiteral("画布"), QStringLiteral("image"), page);
+    canvasGroup->addRow(QStringLiteral("透明背景棋盘格"),
+        QStringLiteral("为含 Alpha 通道的图像显示棋盘格底纹。"), m_checkerboard);
     canvasGroup->addRow(QStringLiteral("默认显示 HUD 信息浮层"),
         QStringLiteral("画布左上角叠加文件名、尺寸、相机等。"), m_hudDefault);
     canvasGroup->addRow(QStringLiteral("显示底部状态栏"), {}, m_statusBarVisible);
@@ -1109,17 +1157,66 @@ QWidget* SettingsDialog::buildGeneralPage() {
             c->set(QStringLiteral("update/checkOnLaunch"), on);
     });
 
-    // ---- P25 启动 ----
-    m_restoreSession = new JanusSwitch(page);
-    m_restoreSession->setObjectName(QStringLiteral("restoreSession"));
+    // ---- P25 启动 → S-SETTINGS 片2:三选下拉(设计 常规·启动时) ----
+    // 三通路底层均已在:恢复=restoreLastDocument / 空白=StateView 欢迎屏 /
+    // 文件夹=navigator setCurrent 异步 seed(与「打开文件夹」菜单同链)。
+    m_startupMode = new QComboBox(page);
+    m_startupMode->setObjectName(QStringLiteral("startupMode"));
+    m_startupMode->addItem(QStringLiteral("恢复上次的图片"),
+                           QStringLiteral("restore"));
+    m_startupMode->addItem(QStringLiteral("显示空白起始页"),
+                           QStringLiteral("blank"));
+    m_startupMode->addItem(QStringLiteral("打开指定文件夹"),
+                           QStringLiteral("folder"));
+    m_startupFolder = new QLineEdit(page);
+    m_startupFolder->setObjectName(QStringLiteral("startupFolder"));
+    m_startupFolder->setReadOnly(true);   // 路径经「浏览…」选取,手输易错
+    m_startupFolder->setPlaceholderText(QStringLiteral("未选择文件夹"));
+    m_startupFolderBrowse = new QPushButton(QStringLiteral("浏览…"), page);
+    m_startupFolderBrowse->setObjectName(QStringLiteral("startupFolderBrowse"));
+    m_startupFolderBrowse->setAutoDefault(false);
     {
-        QSignalBlocker b(m_restoreSession);
-        m_restoreSession->setChecked(
-            !cfg || cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool());
+        QSignalBlocker b(m_startupMode);
+        // 旧档迁移:startupMode 缺省时按原 restoreSession 布尔折算
+        // (true→restore / false→blank),不惊动既有用户行为。
+        const bool legacyRestore = !cfg
+            || cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool();
+        const QString mode = cfg
+            ? cfg->get(QStringLiteral("ui/general/startupMode"),
+                       legacyRestore ? QStringLiteral("restore")
+                                     : QStringLiteral("blank")).toString()
+            : QStringLiteral("restore");
+        const int idx = m_startupMode->findData(mode);
+        m_startupMode->setCurrentIndex(idx < 0 ? 0 : idx);
+        m_startupFolder->setText(cfg
+            ? cfg->get(QStringLiteral("ui/general/startupFolder")).toString()
+            : QString());
     }
-    connect(m_restoreSession, &QCheckBox::toggled, page, [this](bool on) {
+    const auto syncStartupFolderRow = [this]() {
+        const bool folder = m_startupMode->currentData().toString()
+                            == QLatin1String("folder");
+        m_startupFolder->setEnabled(folder);
+        m_startupFolderBrowse->setEnabled(folder);
+    };
+    syncStartupFolderRow();
+    connect(m_startupMode, &QComboBox::currentIndexChanged, page,
+            [this, syncStartupFolderRow](int) {
+        const QString mode = m_startupMode->currentData().toString();
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->set(QStringLiteral("ui/general/startupMode"), mode);
+            // 旧键同步写(mode==restore):启动分支/回滚版本仍按旧键行为。
+            c->set(QStringLiteral("ui/general/restoreSession"),
+                   mode == QLatin1String("restore"));
+        }
+        syncStartupFolderRow();
+    });
+    connect(m_startupFolderBrowse, &QPushButton::clicked, page, [this]() {
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, QStringLiteral("选择启动文件夹"), m_startupFolder->text());
+        if (dir.isEmpty()) return;
+        m_startupFolder->setText(dir);
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-            c->set(QStringLiteral("ui/general/restoreSession"), on);
+            c->set(QStringLiteral("ui/general/startupFolder"), dir);
     });
 
     // A3 单实例:重复启动把文件转投已开实例。main() 启动时读键,重启生效。
@@ -1248,8 +1345,11 @@ QWidget* SettingsDialog::buildGeneralPage() {
     // ---- 片2:行式分组(设计 常规 页:启动/浏览/文件操作) ----
     auto* startGroup = new SettingsGroup(
         QStringLiteral("启动"), QStringLiteral("open"), page);
-    startGroup->addRow(QStringLiteral("启动时恢复上次会话"),
-        QStringLiteral("打开 JanusPic 后回到上次浏览的图片。"), m_restoreSession);
+    startGroup->addRow(QStringLiteral("启动时"),
+        QStringLiteral("打开 JanusPic 后默认呈现的内容。"), m_startupMode);
+    startGroup->addRow(QStringLiteral("启动文件夹"),
+        QStringLiteral("「打开指定文件夹」模式呈现的目录;失效时回退空白页。"),
+        controlBox(page, {m_startupFolder, m_startupFolderBrowse}));
     startGroup->addRow(QStringLiteral("单实例运行"),
         QStringLiteral("从资源管理器打开新图片时复用当前窗口,而非另开进程;"
                        "重启生效。"), m_singleInstance);
@@ -2082,6 +2182,12 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("perf/gpuCanvas"), false);   // 片8:默认软件视口
         cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
         cfg->set(QStringLiteral("ui/general/restoreSession"), true);
+        // 片2:启动三选/启动文件夹/缩略图栏位置/棋盘格随恢复默认复位。
+        cfg->set(QStringLiteral("ui/general/startupMode"),
+                 QStringLiteral("restore"));
+        cfg->set(QStringLiteral("ui/general/startupFolder"), QString());
+        cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
+        cfg->set(QStringLiteral("ui/appearance/checkerboard"), true);
         cfg->set(QStringLiteral("ui/general/singleInstance"), true);
         cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);   // 默认滚轮=缩放
         cfg->set(QStringLiteral("ui/general/wrapAround"), true);
@@ -2112,7 +2218,17 @@ void SettingsDialog::restoreDefaults() {
     if (m_gpuCanvas)      { QSignalBlocker b(m_gpuCanvas);      m_gpuCanvas->setChecked(false); }
     if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
     if (m_prefetch)       m_prefetch->setValue(1);
-    if (m_restoreSession) { QSignalBlocker b(m_restoreSession); m_restoreSession->setChecked(true); }
+    if (m_startupMode) {   // 片2:回「恢复上次的图片」并停用文件夹行
+        QSignalBlocker b(m_startupMode);
+        m_startupMode->setCurrentIndex(0);
+        if (m_startupFolder) {
+            m_startupFolder->clear();
+            m_startupFolder->setEnabled(false);
+        }
+        if (m_startupFolderBrowse) m_startupFolderBrowse->setEnabled(false);
+    }
+    if (m_thumbAreaSeg)   { QSignalBlocker b(m_thumbAreaSeg);   m_thumbAreaSeg->setCurrentIndex(0); }
+    if (m_checkerboard)   { QSignalBlocker b(m_checkerboard);   m_checkerboard->setChecked(true); }
     if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
     // 滚轮默认=缩放(索引 1);block 防重复发 wheelNavigatesChanged(下面显式发一次)。
     if (m_wheelSeg)       { QSignalBlocker b(m_wheelSeg);       m_wheelSeg->setCurrentIndex(1); }
@@ -2151,6 +2267,9 @@ void SettingsDialog::restoreDefaults() {
     emit lockPanChanged(true);
     emit upscaleSmallChanged(false);
     emit perImageViewChanged(true);
+    // 片2:即时生效项各发一次交 MainWindow 应用(键已在上面写)。
+    emit thumbStripAreaChanged(Qt::BottomDockWidgetArea);
+    emit checkerboardChanged(true);
 }
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }

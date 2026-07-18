@@ -5,6 +5,7 @@
 
 #include <QGraphicsView>
 #include <QHash>
+#include <QPixmap>
 #include <QStringList>
 
 class QColor;
@@ -89,6 +90,11 @@ public:
     // false=滚轮缩放画布。Ctrl+滚轮恒为缩放。
     void setWheelNavigatesImages(bool on) { m_wheelNavigates = on; }
     bool wheelNavigatesImages() const noexcept { return m_wheelNavigates; }
+
+    // S-SETTINGS 片2(设计 外观·画布):含 Alpha 图在图像矩形内垫棋盘格,
+    // 透明区可辨(默认开)。仅显示层,不改源像素;不含 Alpha 的图无变化。
+    void setCheckerboardEnabled(bool on);
+    bool checkerboardEnabled() const noexcept { return m_checkerboard; }
 
     // P13 视图锁定：切换图片（setImage/setMovie）时保持视图状态，不再每张重置。
     // lockZoom：保持显示模式——Fit 各图自适应、Actual 恒 1:1、Free 保持数值倍率；
@@ -207,6 +213,7 @@ protected:
     void resizeEvent(QResizeEvent* e)      override;
     void scrollContentsBy(int dx, int dy)  override;
     void changeEvent(QEvent* e)            override;   // 主题切换（StyleChange/PaletteChange）重读
+    void drawBackground(QPainter* p, const QRectF& rect) override;   // 片2:Alpha 图棋盘格垫底
     void drawForeground(QPainter* p, const QRectF& rect) override;   // 片F5:对比叠加 + 抓手
 
 private:
@@ -288,6 +295,12 @@ private:
     DragMode             m_dragModeBackup  = NoDrag;   // 圈选期间暂停平移
     bool                 m_pickerMode      = false;
     bool                 m_wheelNavigates  = false;
+    // 片2 棋盘格:开关 + 当前显示帧是否含 Alpha(setDisplayImage 逐帧更新,
+    // 动画帧同经该口)+ 瓦片缓存(舞台色/DPR 变即按键失配重建)。
+    bool                 m_checkerboard    = true;
+    bool                 m_itemHasAlpha    = false;
+    QPixmap              m_checkerTile;
+    QColor               m_checkerStageKey;
     bool                 m_lockZoom        = false;   // P13 锁定缩放（切图保持模式/倍率）
     bool                 m_lockPan         = false;   // P13 保持平移（中心比例映射）
     bool                 m_upscaleSmallFit = false;   // P13c 小图放大适应窗口

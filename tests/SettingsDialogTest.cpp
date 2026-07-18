@@ -385,16 +385,97 @@ private slots:
         QCOMPARE(m_cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool(),
                  false);
         QCOMPARE(wrapSpy.count(), 1);
-        auto* restore = dlg.findChild<QCheckBox*>(QStringLiteral("restoreSession"));
-        QVERIFY(restore);
-        restore->setChecked(false);
-        QCOMPARE(m_cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool(),
-                 false);
         // 片7:幻灯片间隔改设计 .sslider 滑杆(1–30 秒)。
         auto* interval = dlg.findChild<QSlider*>(QStringLiteral("slideIntervalSec"));
         QVERIFY(interval);
         interval->setValue(12);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 12);
+    }
+
+    // ---- S-SETTINGS 片2:启动三选下拉(设计 常规·启动时) ----
+    void startupModeComboWritesConfigAndMigratesLegacy() {
+        // 旧档迁移:无 startupMode 时按 restoreSession 折算(false→blank)。
+        m_cfg->remove(QStringLiteral("ui/general/startupMode"));
+        m_cfg->set(QStringLiteral("ui/general/restoreSession"), false);
+        m_cfg->set(QStringLiteral("ui/general/startupFolder"), QString());
+        {
+            SettingsDialog dlg(m_ctx);
+            auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("startupMode"));
+            QVERIFY(combo);
+            QCOMPARE(combo->count(), 3);
+            QCOMPARE(combo->currentData().toString(), QStringLiteral("blank"));
+            // 非 folder 模式:文件夹行停用。
+            auto* folder = dlg.findChild<QLineEdit*>(QStringLiteral("startupFolder"));
+            auto* browse =
+                dlg.findChild<QPushButton*>(QStringLiteral("startupFolderBrowse"));
+            QVERIFY(folder); QVERIFY(browse);
+            QVERIFY(!folder->isEnabled());
+            QVERIFY(!browse->isEnabled());
+            // 选「打开指定文件夹」→ 写 startupMode + 旧键同步 false,行启用。
+            combo->setCurrentIndex(combo->findData(QStringLiteral("folder")));
+            QCOMPARE(m_cfg->get(QStringLiteral("ui/general/startupMode"), {})
+                         .toString(),
+                     QStringLiteral("folder"));
+            QCOMPARE(m_cfg->get(QStringLiteral("ui/general/restoreSession"), true)
+                         .toBool(),
+                     false);
+            QVERIFY(folder->isEnabled());
+            QVERIFY(browse->isEnabled());
+            // 选「恢复上次的图片」→ 旧键同步 true。
+            combo->setCurrentIndex(combo->findData(QStringLiteral("restore")));
+            QCOMPARE(m_cfg->get(QStringLiteral("ui/general/startupMode"), {})
+                         .toString(),
+                     QStringLiteral("restore"));
+            QCOMPARE(m_cfg->get(QStringLiteral("ui/general/restoreSession"), false)
+                         .toBool(),
+                     true);
+        }
+        // 已有 startupMode 时不再看旧键(显式档优先)。
+        m_cfg->set(QStringLiteral("ui/general/startupMode"),
+                   QStringLiteral("folder"));
+        m_cfg->set(QStringLiteral("ui/general/restoreSession"), true);
+        m_cfg->set(QStringLiteral("ui/general/startupFolder"),
+                   QStringLiteral("D:/pics"));
+        SettingsDialog dlg2(m_ctx);
+        auto* combo2 = dlg2.findChild<QComboBox*>(QStringLiteral("startupMode"));
+        QCOMPARE(combo2->currentData().toString(), QStringLiteral("folder"));
+        QCOMPARE(dlg2.findChild<QLineEdit*>(QStringLiteral("startupFolder"))
+                     ->text(),
+                 QStringLiteral("D:/pics"));
+    }
+
+    // ---- S-SETTINGS 片2:缩略图栏位置(底/顶)+ 透明棋盘格 ----
+    void thumbAreaSegAndCheckerboardWriteConfigAndEmit() {
+        m_cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
+        m_cfg->set(QStringLiteral("ui/appearance/checkerboard"), true);
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy areaSpy(&dlg, &SettingsDialog::thumbStripAreaChanged);
+        QSignalSpy checkerSpy(&dlg, &SettingsDialog::checkerboardChanged);
+        auto* seg = dlg.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("thumbStripAreaSeg"));
+        QVERIFY(seg);
+        QCOMPARE(seg->currentIndex(), 0);   // bottom
+        seg->setCurrentIndex(1);            // → top
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/thumbStripArea"), {}).toString(),
+                 QStringLiteral("top"));
+        QCOMPARE(areaSpy.count(), 1);
+        QCOMPARE(areaSpy.at(0).at(0).value<Qt::DockWidgetArea>(),
+                 Qt::TopDockWidgetArea);
+        auto* checker = dlg.findChild<QCheckBox*>(QStringLiteral("checkerboard"));
+        QVERIFY(checker);
+        QVERIFY(checker->isChecked());      // 默认开
+        checker->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/checkerboard"), true)
+                     .toBool(),
+                 false);
+        QCOMPARE(checkerSpy.count(), 1);
+        QCOMPARE(checkerSpy.at(0).at(0).toBool(), false);
+        // 预置 top 档的初值往返。
+        m_cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("top"));
+        SettingsDialog dlg2(m_ctx);
+        QCOMPARE(dlg2.findChild<janus::ui::SegmentedControl*>(
+                         QStringLiteral("thumbStripAreaSeg"))->currentIndex(),
+                 1);
     }
 
     void appearanceExtrasWriteConfigAndEmit() {
@@ -593,6 +674,10 @@ private slots:
         m_cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
         m_cfg->set(QStringLiteral("ui/general/confirmOverwrite"), false);
         m_cfg->set(QStringLiteral("ui/general/restoreSession"), false);
+        m_cfg->set(QStringLiteral("ui/general/startupMode"), QStringLiteral("folder"));
+        m_cfg->set(QStringLiteral("ui/general/startupFolder"), QStringLiteral("D:/x"));
+        m_cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("top"));
+        m_cfg->set(QStringLiteral("ui/appearance/checkerboard"), false);
         m_cfg->set(QStringLiteral("ui/general/singleInstance"), false);
         m_cfg->set(QStringLiteral("update/checkOnLaunch"), true);
         m_cfg->set(QStringLiteral("ui/theme/followSystem"), true);
@@ -619,6 +704,14 @@ private slots:
                  QStringLiteral("trash"));
         QCOMPARE(cfg->get(QStringLiteral("ui/general/confirmOverwrite"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/general/restoreSession"), false).toBool(), true);
+        // 片2:启动三选/文件夹/坞位置/棋盘格随恢复默认复位。
+        QCOMPARE(cfg->get(QStringLiteral("ui/general/startupMode")).toString(),
+                 QStringLiteral("restore"));
+        QVERIFY(cfg->get(QStringLiteral("ui/general/startupFolder"),
+                         QStringLiteral("residue")).toString().isEmpty());
+        QCOMPARE(cfg->get(QStringLiteral("ui/thumbStripArea")).toString(),
+                 QStringLiteral("bottom"));
+        QCOMPARE(cfg->get(QStringLiteral("ui/appearance/checkerboard"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/general/singleInstance"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("update/checkOnLaunch"), true).toBool(), false);
         QCOMPARE(cfg->get(QStringLiteral("ui/theme/followSystem"), true).toBool(), false);
@@ -645,6 +738,16 @@ private slots:
         QCOMPARE(dlg.findChild<QSlider*>(QStringLiteral("slideIntervalSec"))->value(), 5);
         QCOMPARE(dlg.findChild<janus::ui::SegmentedControl*>(
                      QStringLiteral("memPresetSeg"))->currentIndex(), 1);       // 平衡
+        // 片2:启动回「恢复上次的图片」且文件夹行停用;坞位回底;棋盘格回开。
+        QCOMPARE(dlg.findChild<QComboBox*>(QStringLiteral("startupMode"))
+                     ->currentData().toString(),
+                 QStringLiteral("restore"));
+        QVERIFY(!dlg.findChild<QLineEdit*>(QStringLiteral("startupFolder"))
+                     ->isEnabled());
+        QCOMPARE(dlg.findChild<janus::ui::SegmentedControl*>(
+                     QStringLiteral("thumbStripAreaSeg"))->currentIndex(), 0);
+        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("checkerboard"))
+                    ->isChecked());
     }
 
     void binaryChoicesUseSegmentedControls() {
@@ -1529,15 +1632,16 @@ private slots:
         QVERIFY(groups.contains(QStringLiteral("浏览")));
         QVERIFY(groups.contains(QStringLiteral("文件操作")));
         // 布尔项文本移入行主文(rowTitle),控件本体不再带文本
-        // (片3 换开关形态的前置)。
-        auto* restoreCb =
-            dlg.findChild<QCheckBox*>(QStringLiteral("restoreSession"));
-        QVERIFY(restoreCb);
-        QVERIFY(restoreCb->text().isEmpty());
+        // (片3 换开关形态的前置)。片2 后抽查对象换单实例开关,并确认
+        // 「启动时」三选行在场。
+        auto* singleCb =
+            dlg.findChild<QCheckBox*>(QStringLiteral("singleInstance"));
+        QVERIFY(singleCb);
+        QVERIFY(singleCb->text().isEmpty());
         bool foundRowTitle = false;
         for (auto* lab : general->findChildren<QLabel*>())
             if (lab->property("janusRole").toString() == QLatin1String("rowTitle")
-                && lab->text() == QStringLiteral("启动时恢复上次会话"))
+                && lab->text() == QStringLiteral("启动时"))
                 foundRowTitle = true;
         QVERIFY(foundRowTitle);
     }
@@ -1548,12 +1652,13 @@ private slots:
         SettingsDialog dlg(m_ctx);
         // 全部布尔设置行换 JanusSwitch(QCheckBox 子类,API/信号契约不变)。
         const QStringList names{
-            QStringLiteral("restoreSession"), QStringLiteral("singleInstance"),
+            QStringLiteral("singleInstance"),
             QStringLiteral("checkUpdateOnLaunch"), QStringLiteral("wrapAround"),
             QStringLiteral("lockZoom"), QStringLiteral("lockPan"),
             QStringLiteral("upscaleSmall"), QStringLiteral("perImageView"),
             QStringLiteral("confirmOverwrite"), QStringLiteral("hudDefault"),
-            QStringLiteral("thumbStripVisible"), QStringLiteral("statusBarVisible")};
+            QStringLiteral("thumbStripVisible"), QStringLiteral("statusBarVisible"),
+            QStringLiteral("checkerboard")};   // 片2:棋盘格行同走开关形态
         for (const QString& n : names) {
             auto* cb = dlg.findChild<QCheckBox*>(n);
             QVERIFY2(cb, qPrintable(n));
@@ -1654,10 +1759,11 @@ private slots:
 
     void rowControlsCarryAccessibleNames() {
         // 复核修正(中1):无文本控件以行主文作无障碍名(读屏可辨)。
+        // 片2 后启动行换三选下拉,抽查对象随迁。
         SettingsDialog dlg(m_ctx);
-        auto* cb = dlg.findChild<QCheckBox*>(QStringLiteral("restoreSession"));
-        QVERIFY(cb);
-        QCOMPARE(cb->accessibleName(), QStringLiteral("启动时恢复上次会话"));
+        auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("startupMode"));
+        QVERIFY(combo);
+        QCOMPARE(combo->accessibleName(), QStringLiteral("启动时"));
         auto* hud = dlg.findChild<QCheckBox*>(QStringLiteral("hudDefault"));
         QVERIFY(hud);
         QCOMPARE(hud->accessibleName(), QStringLiteral("默认显示 HUD 信息浮层"));

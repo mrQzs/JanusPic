@@ -821,7 +821,25 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_thumbDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
     m_thumbDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
     m_thumbDock->setWidget(m_thumbHost);
-    addDockWidget(Qt::BottomDockWidgetArea, m_thumbDock);
+    // S-SETTINGS 片2:初始停靠边缘按 ui/thumbStripArea(设置页「缩略图栏
+    // 位置」);随后 restoreWindowSession 的 restoreState 可按上次拖拽结果
+    // 复位,拖拽/恢复引发的 dockLocationChanged 会把 config 同步回真值,
+    // 两个入口(设置段/拖坞)共享单一真源。
+    const bool thumbTop = (m_ctx && m_ctx->config())
+        && m_ctx->config()->get(QStringLiteral("ui/thumbStripArea"),
+                                QStringLiteral("bottom")).toString()
+               == QLatin1String("top");
+    addDockWidget(thumbTop ? Qt::TopDockWidgetArea : Qt::BottomDockWidgetArea,
+                  m_thumbDock);
+    connect(m_thumbDock, &QDockWidget::dockLocationChanged, this,
+            [this](Qt::DockWidgetArea a) {
+        if (!m_ctx || !m_ctx->config()) return;
+        if (a != Qt::TopDockWidgetArea && a != Qt::BottomDockWidgetArea) return;
+        m_ctx->config()->set(QStringLiteral("ui/thumbStripArea"),
+                             a == Qt::TopDockWidgetArea
+                                 ? QStringLiteral("top")
+                                 : QStringLiteral("bottom"));
+    });
 
     const bool thumbVisible = (m_ctx && m_ctx->config())
         ? m_ctx->config()->get(QStringLiteral("ui/thumbStripVisible"), true).toBool()
@@ -926,6 +944,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), false).toBool());
             m_view->setViewMemoryEnabled(
                 cfg->get(QStringLiteral("ui/viewer/perImageView"), true).toBool());
+            // 片2:透明背景棋盘格(默认开;设置页即时生效同键)。
+            m_view->setCheckerboardEnabled(
+                cfg->get(QStringLiteral("ui/appearance/checkerboard"), true)
+                    .toBool());
         }
         m_wrapAround = cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool();
         const auto applySystemScheme = [this]() {
@@ -955,9 +977,36 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         });
 
     QTimer::singleShot(0, this, [this]() {
-        const bool restore = !m_ctx || !m_ctx->config()
-            || m_ctx->config()->get(QStringLiteral("ui/general/restoreSession"),
-                                    true).toBool();
+        // S-SETTINGS 片2:启动三选(restore/blank/folder)。旧档只有
+        // restoreSession 布尔:true→restore / false→blank(迁移口径与
+        // 设置页一致)。
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        const bool legacyRestore = !cfg
+            || cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool();
+        const QString mode = cfg
+            ? cfg->get(QStringLiteral("ui/general/startupMode"),
+                       legacyRestore ? QStringLiteral("restore")
+                                     : QStringLiteral("blank")).toString()
+            : QStringLiteral("restore");
+        if (mode == QLatin1String("folder")) {
+            // 命令行带图冷启动让位(与恢复分支 片H1 同权衡:不盖用户双击的文件)。
+            if (m_ctx && m_ctx->document() && m_ctx->document()->isOpen()) return;
+            const QString dir = cfg
+                ? cfg->get(QStringLiteral("ui/general/startupFolder")).toString()
+                : QString();
+            if (!dir.isEmpty() && QFileInfo(dir).isDir()
+                && m_ctx && m_ctx->navigator()) {
+                // 与「打开文件夹」菜单同链:目录 seed 异步受理,首图/空目录态
+                // 由 onDirectoryScanCompleted 接管。
+                m_pendingScanActions.clear();
+                m_ctx->navigator()->setCurrent(dir);
+                return;
+            }
+            // 目录缺失/失效 → 空白起始页兜底(设置页行描述同口径)。
+            if (m_stateView) m_stateView->showWelcome();
+            return;
+        }
+        const bool restore = mode != QLatin1String("blank");
         if (!(restore && restoreLastDocument()) && m_stateView)
             m_stateView->showWelcome();
     });
@@ -2830,6 +2879,15 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     });
     connect(&dlg, &SettingsDialog::thumbStripVisibleChanged, this, [this](bool v){
         if (m_thumbDock) m_thumbDock->setVisible(v);   // visibilityChanged → 写 ui/thumbStripVisible
+    });
+    // 片2:缩略图栏位置(对话框已写 config;重停靠触发 dockLocationChanged
+    // 幂等回写同值)+ 透明棋盘格即时应用。
+    connect(&dlg, &SettingsDialog::thumbStripAreaChanged, this,
+            [this](Qt::DockWidgetArea area) {
+        if (m_thumbDock) addDockWidget(area, m_thumbDock);
+    });
+    connect(&dlg, &SettingsDialog::checkerboardChanged, this, [this](bool on) {
+        if (m_view) m_view->setCheckerboardEnabled(on);
     });
     // P25 扩容项即时应用(config 写入由对话框完成)。
     connect(&dlg, &SettingsDialog::fontScalePercentChanged, this,

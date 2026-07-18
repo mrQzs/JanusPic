@@ -55,6 +55,11 @@ private slots:
     void restoresLastDocumentOnStartup();
     void cliOpenBeatsSessionRestore();   // 片H1 顺修:CLI 开图压过会话恢复
     void dropsMissingLastDocument();
+    // S-SETTINGS 片2:启动三选(restore/blank/folder + 旧档迁移)。
+    void startupBlankModeSkipsRestore();
+    void startupFolderModeSeedsDirectory();
+    void startupFolderInvalidFallsBackToWelcome();
+    void legacyRestoreOffMigratesToBlank();
     void savesViewStateOnClose();
     void restoresZoomAndRotation();
     void navigationKeepsZoomWhenLockedByDefault();   // P13:锁定缩放默认开
@@ -216,6 +221,98 @@ void MainWindowSessionTest::dropsMissingLastDocument() {
 
     QVERIFY(!ctx.document()->isOpen());
     QVERIFY(cfg.get(QStringLiteral("session/lastDocument")).toString().isEmpty());
+}
+
+// S-SETTINGS 片2:startupMode=blank 时上次会话在案也不恢复(空白起始页)。
+void MainWindowSessionTest::startupBlankModeSkipsRestore() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString last = writeImage(dir, QStringLiteral("last.png"));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("session/lastDocument"), last);
+    cfg.set(QStringLiteral("ui/general/startupMode"), QStringLiteral("blank"));
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(100);   // singleShot(0) 启动分支落地
+    QVERIFY(!ctx.document()->isOpen());
+    // 空白模式不消耗上次会话记录(切回恢复模式仍可用)。
+    QCOMPARE(cfg.get(QStringLiteral("session/lastDocument")).toString(), last);
+}
+
+// S-SETTINGS 片2:startupMode=folder 走目录 seed(与「打开文件夹」同链),
+// 扫描完成后开首图;上次会话记录不参与。
+void MainWindowSessionTest::startupFolderModeSeedsDirectory() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString a = writeImage(dir, QStringLiteral("a.png"));
+    writeImage(dir, QStringLiteral("b.png"), QColor(200, 40, 40));
+    QTemporaryDir other; QVERIFY(other.isValid());
+    const QString last =
+        writeImage(QDir(other.path()), QStringLiteral("last.png"));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("session/lastDocument"), last);   // 应被忽略
+    cfg.set(QStringLiteral("ui/general/startupMode"), QStringLiteral("folder"));
+    cfg.set(QStringLiteral("ui/general/startupFolder"), tmp.path());
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);
+    QTest::qWait(100);   // 会话恢复若误触发会在此改路径
+    QCOMPARE(ctx.document()->currentPath(), a);
+}
+
+// S-SETTINGS 片2:startupFolder 失效 → 空白起始页兜底,不误开上次会话。
+void MainWindowSessionTest::startupFolderInvalidFallsBackToWelcome() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString last =
+        writeImage(QDir(tmp.path()), QStringLiteral("last.png"));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("session/lastDocument"), last);
+    cfg.set(QStringLiteral("ui/general/startupMode"), QStringLiteral("folder"));
+    cfg.set(QStringLiteral("ui/general/startupFolder"),
+            QDir::temp().absoluteFilePath(QStringLiteral("janus-no-such-dir")));
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(100);
+    QVERIFY(!ctx.document()->isOpen());
+}
+
+// S-SETTINGS 片2 旧档迁移:无 startupMode 而 restoreSession=false 时按
+// blank 处理(与设置页折算口径一致)。
+void MainWindowSessionTest::legacyRestoreOffMigratesToBlank() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString last =
+        writeImage(QDir(tmp.path()), QStringLiteral("last.png"));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("session/lastDocument"), last);
+    cfg.set(QStringLiteral("ui/general/restoreSession"), false);
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(100);
+    QVERIFY(!ctx.document()->isOpen());
 }
 
 void MainWindowSessionTest::savesViewStateOnClose() {

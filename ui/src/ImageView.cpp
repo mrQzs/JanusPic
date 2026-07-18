@@ -168,6 +168,8 @@ void ImageView::setDisplayImage(const QImage& shown) {
     m_item->setPixmap(QPixmap::fromImage(display));
     s_lastFromImageMs.store(fromImageTimer.elapsed(), std::memory_order_relaxed);
     m_scene->setSceneRect(m_item->boundingRect());
+    // 片2 棋盘格:逐帧记录 Alpha(动画帧同经此单点),drawBackground 据此垫格。
+    m_itemHasAlpha = display.hasAlphaChannel();
 
     if (!display.isNull()) {
         const QImage thumb = display.scaled(
@@ -870,6 +872,52 @@ void ImageView::rebuildCompareBefore() {
     m_compareBeforeDisplay = orientedCopy(base8);
 }
 
+void ImageView::setCheckerboardEnabled(bool on) {
+    if (m_checkerboard == on) return;
+    m_checkerboard = on;
+    viewport()->update();
+}
+
+// 片2(设计 外观·画布「透明背景棋盘格」):stage 底之上、图像矩形之内垫
+// 棋盘格,仅当前显示帧含 Alpha 时画。格径视口恒定(不随缩放呼吸,PS 惯例);
+// 旋转/翻转时按场景矩形映射的多边形裁剪,不外漏到图外。
+void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
+    QGraphicsView::drawBackground(p, rect);   // stage 底色(backgroundBrush)
+    if (!m_checkerboard || !m_itemHasAlpha || !m_item) return;
+    const QRectF sceneArea = m_item->sceneBoundingRect();
+    if (sceneArea.isEmpty() || !sceneArea.intersects(rect)) return;
+
+    // 瓦片缓存:舞台色(亮暗档)或 DPR 变化即重建(applyTheme 不需挂钩,
+    // 按键失配惰性重建)。
+    const QColor stage = backgroundBrush().color();
+    const qreal dpr = devicePixelRatioF();
+    if (m_checkerTile.isNull() || m_checkerStageKey != stage
+        || !qFuzzyCompare(m_checkerTile.devicePixelRatio(), dpr)) {
+        const int s = qMax(6, qRound(fontMetrics().height() * 0.55));   // ≈10px @18
+        const bool darkStage = stage.lightness() < 128;
+        // 亮暗两档定值(经典双灰):对比足以辨透明,又不喧宾夺主。
+        const QColor ca = darkStage ? QColor(46, 50, 58) : QColor(255, 255, 255);
+        const QColor cb = darkStage ? QColor(64, 69, 79) : QColor(203, 207, 214);
+        QPixmap tile(QSize(s * 2, s * 2) * dpr);
+        tile.setDevicePixelRatio(dpr);
+        QPainter tp(&tile);
+        tp.fillRect(QRect(0, 0, s * 2, s * 2), ca);
+        tp.fillRect(QRect(s, 0, s, s), cb);
+        tp.fillRect(QRect(0, s, s, s), cb);
+        m_checkerTile = tile;
+        m_checkerStageKey = stage;
+    }
+
+    // 视口坐标绘制(恒定格径):painter 当前带视图变换,复位后以视口逻辑坐标
+    // 平铺;裁剪用场景矩形映射的多边形(旋转下非轴对齐)。
+    p->save();
+    const QPolygon vpPoly = mapFromScene(sceneArea);
+    p->resetTransform();
+    p->setClipRegion(QRegion(vpPoly));
+    p->drawTiledPixmap(vpPoly.boundingRect(), m_checkerTile);
+    p->restore();
+}
+
 void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     QGraphicsView::drawForeground(p, rect);
     if (!compareActive()) return;
@@ -1068,6 +1116,7 @@ void ImageView::clearImage() {
     m_flipH    = false;
     m_flipV    = false;
     m_item->setPixmap(QPixmap());
+    m_itemHasAlpha = false;   // 片2:无图不垫棋盘格
     m_scene->setSceneRect(QRectF());
     if (m_overlay) m_overlay->setImageData(QImage(), QSize());
     if (m_magnifier) {   // 片G1:无图隐面板(仍保持启用态,开图即回);清源避免驻留旧帧(复核中 3)

@@ -18,6 +18,7 @@ class QSlider;
 class QSpinBox;
 class QStackedWidget;
 class QTimer;
+class QPushButton;
 class QToolButton;
 
 namespace janus::core { class ICoreContext; }
@@ -90,6 +91,9 @@ signals:
     void lockPanChanged(bool on);
     void upscaleSmallChanged(bool on);   // P13c:小图放大适应窗口
     void perImageViewChanged(bool on);   // P13d:记住每张图视图状态
+    // S-SETTINGS 片2 补缺行:即时生效项经信号交 MainWindow 应用。
+    void thumbStripAreaChanged(Qt::DockWidgetArea area);   // 缩略图栏位置(底/顶)
+    void checkerboardChanged(bool on);                     // 透明背景棋盘格
     // F34 片3:交接成功后请求主窗状态栏 toast(对话框自身无状态栏)。
     void statusToastRequested(const QString& message);
 
@@ -165,7 +169,12 @@ private:
     QCheckBox*    m_gpuCanvas = nullptr;           // 片8:GPU 画布(重启生效)
     SegmentedControl* m_rawSeg   = nullptr;        // 0=嵌入预览 1=完整解码
     SegmentedControl* m_wheelSeg = nullptr;        // 0=切换图片 1=缩放
-    QCheckBox*    m_restoreSession = nullptr;
+    // S-SETTINGS 片2:启动三选(设计 常规·启动时)替代原「恢复上次会话」开关。
+    QComboBox*    m_startupMode = nullptr;         // restore / blank / folder
+    QLineEdit*    m_startupFolder = nullptr;       // folder 模式的目录(只读展示)
+    QPushButton*  m_startupFolderBrowse = nullptr;
+    SegmentedControl* m_thumbAreaSeg = nullptr;    // 片2:缩略图栏位置 0=底 1=顶
+    QCheckBox*    m_checkerboard = nullptr;        // 片2:透明背景棋盘格
     QCheckBox*    m_singleInstance = nullptr;   // A3:单实例运行(重启生效)
     QCheckBox*    m_wrapAround = nullptr;
     QCheckBox*    m_lockZoom = nullptr;   // P13:切图保持缩放倍率(默认勾选)
