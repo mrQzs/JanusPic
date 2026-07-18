@@ -99,6 +99,10 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
     QVERIFY(combo);
     QVERIFY(desc);
     QVERIFY(filter);
+    // S-MAIN 坞控制条形态:控件携带全局 QSS 造型属性(minisel 壳/方框勾选)。
+    QVERIFY(combo->property("janusMiniSel").toBool());
+    QVERIFY(desc->property("janusDockCheck").toBool());
+    QVERIFY(filter->property("janusMiniSel").toBool());
 
     QListView* thumbs = thumbnailView(window);
     QVERIFY(thumbs);

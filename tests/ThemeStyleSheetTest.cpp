@@ -186,6 +186,24 @@ private slots:
             tokenColor(ThemeToken::AccentCyan, ThemeMode::Light).name();
         QVERIFY(editor.contains(cyan));   // 编辑态样式表仍带青锚点
     }
+    void styleSheetCarriesMainChromeRules() {
+        // S-MAIN(新稿 uploads/app.css 定基准):状态栏 surface 底(曾误用
+        // sunken)+ 坞控制条造型段(行分线/领字/minisel/降序勾选)。
+        const QString qss =
+            generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        const QString surf =
+            tokenColor(ThemeToken::Surface, ThemeMode::Light).name();
+        QVERIFY(qss.contains(
+            QStringLiteral("QStatusBar { background-color: %1;").arg(surf)));
+        QVERIFY(!qss.contains(QStringLiteral(
+            "QStatusBar { background-color: %1;")
+                .arg(tokenColor(ThemeToken::SurfaceSunken, ThemeMode::Light)
+                         .name())));
+        QVERIFY(qss.contains(QStringLiteral("janusDockControls=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusMiniSel=\"true\"")));
+        QVERIFY(qss.contains(QStringLiteral("janusDockCheck=\"true\"")));
+    }
+
     void styleSheetCarriesAssocAndLockRules() {
         // 片5:联动锁钮(janusLockBtn)、警示条(janusNoteWarn,Warning 弱化底
         // 保 alpha)。关联磁贴段随 S-SETTINGS 片1 富卡自绘化移除,不应残留。

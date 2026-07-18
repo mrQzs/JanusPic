@@ -18,6 +18,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QLabel>
+#include <QToolButton>
 #include <QLineEdit>
 #include <QListView>
 #include <QMimeData>
@@ -72,6 +73,8 @@ private slots:
     void openingBrokenImageClearsPreviousThumbnails();
     void openingEmptyFolderClearsPreviousThumbnails();
     void findBarFiltersThumbnails();
+    // S-MAIN 坞控制条形态(新稿 .dock-controls):领字+行造型+文件浏览入口。
+    void dockControlsCarryMainChromeForm();
 };
 
 void MainWindowThumbTest::thumbnailStripLaysOutAndLoads() {
@@ -276,6 +279,40 @@ void MainWindowThumbTest::findBarFiltersThumbnails() {
     // 清空过滤 → 恢复完整列表
     edit->clear();
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 2000);
+}
+
+// S-MAIN 坞控制条形态(新稿 uploads/app.css .dock-controls):行容器带
+// janusDockControls 造型属性、领字「缩略图栏」在场,尾端「文件浏览」入口
+// 与 文件▸浏览… 同链发 browseRequested。
+void MainWindowThumbTest::dockControlsCarryMainChromeForm() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("MWThumbChrome"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* label =
+        window.findChild<QLabel*>(QStringLiteral("dockControlsLabel"));
+    QVERIFY(label);
+    QCOMPARE(label->text(), QStringLiteral("缩略图栏"));
+    QCOMPARE(label->property("janusRole").toString(),
+             QStringLiteral("dockLabel"));
+    QWidget* controls = label->parentWidget();
+    QVERIFY(controls);
+    QVERIFY(controls->property("janusDockControls").toBool());
+
+    auto* browse =
+        window.findChild<QToolButton*>(QStringLiteral("dockBrowseBtn"));
+    QVERIFY(browse);
+    QVERIFY(browse->property("janusMiniSel").toBool());
+    QCOMPARE(browse->text(), QStringLiteral("文件浏览"));
+    QVERIFY(!browse->icon().isNull());   // 文件夹图标已随 retint 装上
+    QSignalSpy spy(&window, SIGNAL(browseRequested()));
+    QVERIFY(spy.isValid());
+    browse->click();
+    QCOMPARE(spy.count(), 1);            // 与 文件▸浏览… 同链
 }
 
 int main(int argc, char** argv) {

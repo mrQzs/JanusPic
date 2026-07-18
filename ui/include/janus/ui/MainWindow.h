@@ -375,6 +375,7 @@ private:
     // closed 里嵌套事件循环,主窗 queued closed 会在 close() 返回前被消费。
     int                                       m_seedClosesInFlight = 0;
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
+    QToolButton*                              m_dockBrowseBtn = nullptr;   // S-MAIN:坞控制条「文件浏览」入口
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
     UrlOpenDialog*                            m_urlOpenDialog = nullptr;   // F11 片1:URL 对话框(懒建复用)

@@ -118,7 +118,9 @@ QMenu { background-color: %surface-raised%; border: 1px solid %hairline-strong%;
 QMenu::item { padding: 5px 24px 5px 12px; border-radius: 6px; }
 QMenu::item:selected { background-color: %accent%; color: %text-on-accent%; }
 QMenu::separator { height: 1px; background: %hairline%; margin: 4px 8px; }
-QStatusBar { background-color: %surface-sunken%; color: %text-muted%; border-top: 1px solid %hairline%; }
+/* 状态栏(S-MAIN,新稿 app.css .statusbar):surface 底(曾误用 sunken)+
+   hairline 顶线,muted 小字。 */
+QStatusBar { background-color: %surface%; color: %text-muted%; border-top: 1px solid %hairline%; font-size: %font-size-xs%; }
 QStatusBar::item { border: none; }
 QPushButton {
     background-color: %surface-raised%;
@@ -336,6 +338,49 @@ QFrame[janusStepper="true"] QSpinBox {
 QLabel[janusRole="monoValue"] {
     font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
     background: transparent;
+}
+/* 坞控制条(S-MAIN,新稿 app.css .dock-controls):行底 hairline 分线,
+   领字 text-xs faint;迷你选择器 .minisel(raised 圆角壳)与降序勾选
+   .check(方框,选中 accent 实底白✓)。 */
+QWidget[janusDockControls="true"] {
+    background-color: %surface%;
+    border-bottom: 1px solid %hairline%;
+}
+QLabel[janusRole="dockLabel"] {
+    background: transparent;
+    color: %text-faint%;
+    font-size: %font-size-xs%;
+}
+QComboBox[janusMiniSel="true"], QToolButton[janusMiniSel="true"],
+QLineEdit[janusMiniSel="true"] {
+    background-color: %surface-raised%;
+    border: 1px solid %hairline%;
+    border-radius: 6px;
+    padding: 3px 8px 3px 10px;
+    color: %text%;
+    font-size: %font-size-sm%;
+}
+QComboBox[janusMiniSel="true"]:hover, QToolButton[janusMiniSel="true"]:hover {
+    background-color: %surface-hover%;
+}
+QComboBox[janusMiniSel="true"]::drop-down { border: none; width: 18px; }
+QCheckBox[janusDockCheck="true"] {
+    background: transparent;
+    color: %text-muted%;
+    font-size: %font-size-sm%;
+    spacing: 6px;
+}
+QCheckBox[janusDockCheck="true"]:checked { color: %text%; }
+QCheckBox[janusDockCheck="true"]::indicator {
+    width: 15px; height: 15px;
+    border: 1.5px solid %hairline-strong%;
+    border-radius: 4px;
+    background-color: %surface%;
+}
+QCheckBox[janusDockCheck="true"]::indicator:checked {
+    background-color: %accent%;
+    border-color: %accent%;
+    image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCc+PHBhdGggZD0nTTUgMTIuNWw0LjYgNC41TDE5IDcnIGZpbGw9J25vbmUnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMy4yJyBzdHJva2UtbGluZWNhcD0ncm91bmQnIHN0cm9rZS1saW5lam9pbj0ncm91bmQnLz48L3N2Zz4=);
 }
 )");
 

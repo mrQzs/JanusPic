@@ -87,22 +87,26 @@ private:
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(6);
 
-        auto* sortLabel = new QLabel(QStringLiteral("排序"), m_widget);
+        // S-MAIN 坞控制条形态(新稿 app.css .dock-controls):去「排序」领字
+        //(设计以 minisel 自身值示意),下拉/勾选/筛选走全局 QSS 造型段
+        //(janusMiniSel 迷你选择器壳 / janusDockCheck 方框勾选)。
         m_sort = new QComboBox(m_widget);
         m_sort->setObjectName(QStringLiteral("sortingSortCombo"));
+        m_sort->setProperty("janusMiniSel", true);
         m_sort->addItem(QStringLiteral("名称"), QStringLiteral("name"));
         m_sort->addItem(QStringLiteral("修改时间"), QStringLiteral("mtime"));
         m_sort->addItem(QStringLiteral("大小"), QStringLiteral("size"));
 
         m_desc = new QCheckBox(QStringLiteral("降序"), m_widget);
         m_desc->setObjectName(QStringLiteral("sortingDescendingCheck"));
+        m_desc->setProperty("janusDockCheck", true);
         m_filter = new QLineEdit(m_widget);
         m_filter->setObjectName(QStringLiteral("sortingFilterEdit"));
+        m_filter->setProperty("janusMiniSel", true);
         m_filter->setPlaceholderText(QStringLiteral("筛选文件名"));
         m_filter->setClearButtonEnabled(true);
         m_filter->setMinimumWidth(180);
 
-        layout->addWidget(sortLabel);
         layout->addWidget(m_sort);
         layout->addWidget(m_desc);
         layout->addWidget(m_filter);

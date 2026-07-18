@@ -802,9 +802,24 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     thumbLayout->setContentsMargins(0, 0, 0, 0);
     thumbLayout->setSpacing(0);
     m_thumbControls = new QWidget(m_thumbHost);
+    // S-MAIN 坞控制条形态(新稿 app.css .dock-controls):行底 hairline 分线
+    // (QSS janusDockControls 段;plain QWidget 画边框须 StyledBackground),
+    // 内边距按字高派生(设计 7px/16px @13)。
+    m_thumbControls->setProperty("janusDockControls", true);
+    m_thumbControls->setAttribute(Qt::WA_StyledBackground, true);
     m_thumbControlsLayout = new QHBoxLayout(m_thumbControls);
-    m_thumbControlsLayout->setContentsMargins(6, 4, 6, 4);
-    m_thumbControlsLayout->setSpacing(6);
+    {
+        const int fhD = m_thumbControls->fontMetrics().height();
+        m_thumbControlsLayout->setContentsMargins(
+            qRound(fhD * 0.9), qRound(fhD * 0.4),
+            qRound(fhD * 0.9), qRound(fhD * 0.4));
+    }
+    m_thumbControlsLayout->setSpacing(8);
+    // 领字「缩略图栏」(设计 .dock-controls .label:text-xs faint)。
+    auto* dockLabel = new QLabel(QStringLiteral("缩略图栏"), m_thumbControls);
+    dockLabel->setObjectName(QStringLiteral("dockControlsLabel"));
+    dockLabel->setProperty("janusRole", QStringLiteral("dockLabel"));
+    m_thumbControlsLayout->addWidget(dockLabel);
     m_thumbControlsLayout->addStretch(1);   // 插件排序控件插在 stretch 左侧
     // 右侧常驻:缩略图大小标签 + 步进器(对齐设计稿坞控制条)。
     m_thumbControlsLayout->addWidget(new QLabel(QStringLiteral("缩略图大小"), m_thumbControls));
@@ -812,6 +827,18 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_thumbControlsLayout->addWidget(m_thumbSizeSel);
     connect(m_thumbSizeSel, &ThumbSizeSelector::sizeChanged, this,
             [this](int px) { setThumbnailSize(px); });
+    // 尾端「文件浏览」入口(设计 .dock-controls 右缘 minisel):与 文件▸浏览…
+    // 同链发 browseRequested,由 main 唤起/前置 FileBrowserWindow。
+    m_dockBrowseBtn = new QToolButton(m_thumbControls);
+    m_dockBrowseBtn->setObjectName(QStringLiteral("dockBrowseBtn"));
+    m_dockBrowseBtn->setProperty("janusMiniSel", true);
+    m_dockBrowseBtn->setText(QStringLiteral("文件浏览"));
+    m_dockBrowseBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_dockBrowseBtn->setCursor(Qt::PointingHandCursor);
+    m_dockBrowseBtn->setFocusPolicy(Qt::NoFocus);
+    connect(m_dockBrowseBtn, &QToolButton::clicked,
+            this, &MainWindow::browseRequested);
+    m_thumbControlsLayout->addWidget(m_dockBrowseBtn);
     m_thumbControls->setVisible(true);      // 含常驻尺寸选择器,始终可见
     thumbLayout->addWidget(m_thumbControls);
     thumbLayout->addWidget(m_thumbView);
@@ -1726,6 +1753,14 @@ void MainWindow::retintDockToggle() {
         t.icon     = palette().color(QPalette::WindowText);
     }
     m_dockHandle->retint(t);
+    // S-MAIN:坞控制条「文件浏览」入口的文件夹图标同批重打(位图非 QSS,
+    // 主题/字号变化经本函数收敛;TextMuted 随 minisel 文字弱化口径)。
+    if (m_dockBrowseBtn) {
+        const int side = std::max(12, m_dockBrowseBtn->fontMetrics().height() - 2);
+        m_dockBrowseBtn->setIconSize(QSize(side, side));
+        m_dockBrowseBtn->setIcon(
+            IconRepository::icon(QStringLiteral("folder"), t.icon, side));
+    }
 }
 
 // 片2:坞折叠手柄跟随——箭头方向(坞显隐)、位置(坞顶缘/收起后 central
