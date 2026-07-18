@@ -60,6 +60,9 @@ private slots:
     void startupFolderModeSeedsDirectory();
     void startupFolderInvalidFallsBackToWelcome();
     void legacyRestoreOffMigratesToBlank();
+    // 片2 复核修正:中3(CLI 异步 seed 让位)/ 中4(坞位置 config 真源)。
+    void cliDirectorySeedBeatsStartupModes();
+    void thumbAreaConfigWinsOverStaleWindowState();
     void savesViewStateOnClose();
     void restoresZoomAndRotation();
     void navigationKeepsZoomWhenLockedByDefault();   // P13:锁定缩放默认开
@@ -292,6 +295,59 @@ void MainWindowSessionTest::startupFolderInvalidFallsBackToWelcome() {
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QTest::qWait(100);
     QVERIFY(!ctx.document()->isOpen());
+}
+
+// 片2 复核修正(中3):CLI 目标是异步 seed(目录/压缩包)时文档尚未打开,
+// 启动分支不得靠 isOpen() 推断——restore 模式曾会作废扫描、恢复旧文档。
+void MainWindowSessionTest::cliDirectorySeedBeatsStartupModes() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString a = writeImage(dir, QStringLiteral("a.png"));
+    QTemporaryDir other; QVERIFY(other.isValid());
+    const QString last =
+        writeImage(QDir(other.path()), QStringLiteral("last.png"));
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("session/lastDocument"), last);   // 恢复目标在案
+    cfg.set(QStringLiteral("ui/general/startupMode"), QStringLiteral("restore"));
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.openImage(tmp.path());     // 模拟 CLI 目录/压缩包:异步 seed,未即开
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);
+    QTest::qWait(100);                // 恢复若误触发会在此改路径
+    QCOMPARE(ctx.document()->currentPath(), a);
+}
+
+// 片2 复核修正(中4):ui/thumbStripArea 是位置真源——windowState 陈旧
+// (仅正常关闭保存)时不得把 config 拖回旧位。
+void MainWindowSessionTest::thumbAreaConfigWinsOverStaleWindowState() {
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    {
+        ui::MainWindow window(&ctx);   // 默认底置
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.close();                // windowState 记录「底置」
+    }
+    QVERIFY(cfg.values.contains(QStringLiteral("ui/windowState")));
+    // 模拟:设置页把位置改顶置后异常退出(config 已写、windowState 未再保存)。
+    cfg.set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("top"));
+
+    ui::MainWindow restored(&ctx);
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    auto* dock =
+        restored.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    QVERIFY(dock);
+    QCOMPARE(restored.dockWidgetArea(dock), Qt::TopDockWidgetArea);
+    QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripArea")).toString(),
+             QStringLiteral("top"));   // 陈旧 state 不回写污染
 }
 
 // S-SETTINGS 片2 旧档迁移:无 startupMode 而 restoreSession=false 时按

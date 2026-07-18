@@ -168,8 +168,9 @@ void ImageView::setDisplayImage(const QImage& shown) {
     m_item->setPixmap(QPixmap::fromImage(display));
     s_lastFromImageMs.store(fromImageTimer.elapsed(), std::memory_order_relaxed);
     m_scene->setSceneRect(m_item->boundingRect());
-    // 片2 棋盘格:逐帧记录 Alpha(动画帧同经此单点),drawBackground 据此垫格。
-    m_itemHasAlpha = display.hasAlphaChannel();
+    // 片2 棋盘格:Alpha 判定归 updateSourceAndDisplayBase(源语义实测,复核
+    // 修正 中5);此处只处理清空路径,不从展示缓冲格式反推。
+    if (display.isNull()) m_itemHasAlpha = false;
 
     if (!display.isNull()) {
         const QImage thumb = display.scaled(
@@ -192,13 +193,43 @@ QImage ImageView::displayedImageForTest() const {
     return m_item ? m_item->pixmap().toImage() : QImage();
 }
 
-void ImageView::updateSourceAndDisplayBase(const QImage& img) {
+namespace {
+// 复核修正(中5):源帧是否「真含透明像素」。WIC/TIFF 等生产路径把不透明源
+// 正规化为 ARGB32,hasAlphaChannel() 只反映存储格式——按格式判定会给每张
+// 不透明图垫一层被盖住的棋盘格(纯浪费,GPU 视口 FullViewportUpdate 放大
+// 成本)。策略:无 Alpha 通道直判 false;有通道则逐像素早退扫描(透明图
+// 通常首行即定谳,不透明图付一次全扫,仅换图时发生);超大图不值全扫,
+// 按格式认定(多垫一层格无害于正确性)。
+bool imageActuallyHasAlpha(const QImage& img) {
+    if (img.isNull() || !img.hasAlphaChannel()) return false;
+    constexpr qint64 kScanCapPixels = 64ll * 1000 * 1000;   // 64MP 以上不扫
+    if (qint64(img.width()) * img.height() > kScanCapPixels) return true;
+    const QImage probe =
+        (img.format() == QImage::Format_ARGB32
+         || img.format() == QImage::Format_ARGB32_Premultiplied)
+            ? img
+            : img.convertToFormat(QImage::Format_ARGB32);
+    for (int y = 0; y < probe.height(); ++y) {
+        const auto* line =
+            reinterpret_cast<const quint32*>(probe.constScanLine(y));
+        for (int x = 0; x < probe.width(); ++x)
+            if ((line[x] >> 24) != 0xFFu) return true;
+    }
+    return false;
+}
+}  // namespace
+
+void ImageView::updateSourceAndDisplayBase(const QImage& img,
+                                           bool keepAlphaVerdict) {
     m_source = img;
     // 16d:降 8 只在源更新时做一次;后续旋转/翻转全在 8-bit 缓存帧上变换。
     // 8-bit 源隐式共享零拷贝;QMovie 帧恒 8-bit,动画路径零额外开销。
     m_displayBase = janus::core::isDeepColor(img)
         ? img.convertToFormat(QImage::Format_ARGB32)
         : img;
+    // 中5:Alpha 语义取自源帧实测(orientation 变换不改 Alpha,无需重算;
+    // 动画换帧沿用首帧判定,GIF/APNG 帧间 Alpha 语义一致)。
+    if (!keepAlphaVerdict) m_itemHasAlpha = imageActuallyHasAlpha(img);
 }
 
 void ImageView::setImage(const QImage& img) {
@@ -293,7 +324,7 @@ void ImageView::setMovie(QMovie* movie) {
     // Each decoded frame: update m_source and re-apply orientation transform
     connect(m_movie, &QMovie::frameChanged, this, [this](int) {
         const QImage frame = m_movie->currentImage();
-        if (!frame.isNull()) { updateSourceAndDisplayBase(frame); applyOrientation(); }
+        if (!frame.isNull()) { updateSourceAndDisplayBase(frame, true); applyOrientation(); }
     });
     // 复核修正(中8):适配器在画布连接**之后**建——同一信号按连接序派
     // 发,帧号观察者读 currentSourceImage() 时新帧已上画布(与 APNG 通道
@@ -346,7 +377,7 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
     m_player->start();
     connect(m_player, &FrameSequencePlayer::frameChanged, this,
             [this](const QImage& f) {
-                if (!f.isNull()) { updateSourceAndDisplayBase(f); applyOrientation(); }
+                if (!f.isNull()) { updateSourceAndDisplayBase(f, true); applyOrientation(); }
             });
     // F18 HUD 片1:统一控制适配器(parent=player,随 stopFrameSequence
     // 同死)。复核修正(中9):单帧序列按静态呈现,不暴露控制器(接口
@@ -887,13 +918,14 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
     const QRectF sceneArea = m_item->sceneBoundingRect();
     if (sceneArea.isEmpty() || !sceneArea.intersects(rect)) return;
 
-    // 瓦片缓存:舞台色(亮暗档)或 DPR 变化即重建(applyTheme 不需挂钩,
-    // 按键失配惰性重建)。
+    // 瓦片缓存:舞台色(亮暗档)、格径(字号派生,复核修正 低4)或 DPR 任一
+    // 变化即重建(applyTheme/FontChange 不需挂钩,按键失配惰性重建)。
     const QColor stage = backgroundBrush().color();
     const qreal dpr = devicePixelRatioF();
+    const int s = qMax(6, qRound(fontMetrics().height() * 0.55));   // ≈10px @18
     if (m_checkerTile.isNull() || m_checkerStageKey != stage
+        || m_checkerTileSide != s
         || !qFuzzyCompare(m_checkerTile.devicePixelRatio(), dpr)) {
-        const int s = qMax(6, qRound(fontMetrics().height() * 0.55));   // ≈10px @18
         const bool darkStage = stage.lightness() < 128;
         // 亮暗两档定值(经典双灰):对比足以辨透明,又不喧宾夺主。
         const QColor ca = darkStage ? QColor(46, 50, 58) : QColor(255, 255, 255);
@@ -906,6 +938,7 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
         tp.fillRect(QRect(0, s, s, s), cb);
         m_checkerTile = tile;
         m_checkerStageKey = stage;
+        m_checkerTileSide = s;
     }
 
     // 视口坐标绘制(恒定格径):painter 当前带视图变换,复位后以视口逻辑坐标

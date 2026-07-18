@@ -1693,7 +1693,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
         refreshAssocCount();   // F34 片2:注册态已变,同步汇总环/组计数
         m_assocNote->setText(QStringLiteral(
-            "已注册 %1 个类型到「打开方式」候选,并登记到系统「默认应用」"
+            "已注册 %1 个扩展名类型到「打开方式」候选,并登记到系统「默认应用」"
             "列表。设为默认需在系统设置中确认。").arg(picked.size()));
     });
 
@@ -1832,7 +1832,12 @@ void SettingsDialog::refreshAssocBanner() {
 }
 
 void SettingsDialog::openAssocHandoff(const QStringList& formats) {
-    if (formats.isEmpty()) {   // 纵深防御(H1):任何调用方都不得空集交接
+    // 片1 复核修正(中1):统一入口过族闭包——横幅待接管集按扩展名粒度,
+    // 可能只点名族内一员(如 .jpg 非默认而 .jpeg 已默认);注册器是精确集
+    // 语义,部分族集合会把族内既有关联拆掉。闭包后芯片/注册/config/卡勾选
+    // 全用同一集合(磁贴路径本就整族展开,闭包幂等)。
+    const QStringList closed = fileassoc::familyClosure(formats);
+    if (closed.isEmpty()) {   // 纵深防御(H1):任何调用方都不得空集交接
         refreshAssocBanner();
         return;
     }
@@ -1842,7 +1847,7 @@ void SettingsDialog::openAssocHandoff(const QStringList& formats) {
             confirmAssocHandoff(m_assocHandoff->formats());
         });
     }
-    m_assocHandoff->setFormats(formats);
+    m_assocHandoff->setFormats(closed);
     m_assocHandoff->open();   // 窗口模态、非阻塞(测试可驱动子控件)
 }
 
@@ -1891,13 +1896,13 @@ void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
     if (!QDesktopServices::openUrl(QUrl(defaultAppsUri(
             QOperatingSystemVersion::current().microVersion(), ubr)))) {
         m_assocNote->setText(QStringLiteral(
-            "已注册 %1 个类型,但无法打开系统设置;请前往 设置→应用→"
+            "已注册 %1 个扩展名类型,但无法打开系统设置;请前往 设置→应用→"
             "默认应用,选择 JanusPic。").arg(formats.size()));
         return;
     }
     // 覆盖可能残留的旧注册文案(本次注册数与上次可能不同)。
     m_assocNote->setText(QStringLiteral(
-        "已注册 %1 个类型,请在系统「默认应用」中选择 JanusPic。")
+        "已注册 %1 个扩展名类型,请在系统「默认应用」中选择 JanusPic。")
                              .arg(formats.size()));
     emit statusToastRequested(QStringLiteral(
         "已打开系统「默认应用」,选择 JanusPic 即完成默认设置"));
@@ -1915,12 +1920,13 @@ void SettingsDialog::resetAssocOnboardSessionForTest() {
 
 void SettingsDialog::refreshAssocCount() {
     if (!m_assocCount) return;
-    // 片1:计数口径 = 格式卡(设计「已选 9 / 14」按格式);环/组计数仍按
-    // 注册表扩展名事实,两种单位并存但各自标注清晰。
+    // 片1:计数口径 = 格式卡(设计「已选 9 / 14」按格式);环/组计数按注册表
+    // 扩展名事实。复核修正(低1):两种单位并存,可见文案与无障碍描述都
+    // 显式标注单位,不再统称「格式」。
     int n = 0;
     for (AssocFormatTile* t : m_assocTiles)
         if (t->isChecked()) ++n;
-    m_assocCount->setText(QStringLiteral("已选 %1 / %2")
+    m_assocCount->setText(QStringLiteral("已选 %1 / %2 个格式族")
                               .arg(n).arg(m_assocTiles.size()));
     // F34 片2(复核修正 High):汇总环/组计数由注册表回读驱动(注册事实),
     // 不读 config——部分写入失败、config 缺失/残留、外部改动关联时,config
@@ -1932,7 +1938,7 @@ void SettingsDialog::refreshAssocCount() {
     for (int i = 0; i < m_assocGroupCount.size()
                  && i < int(s.perGroupRegistered.size()); ++i)
         m_assocGroupCount[i]->setText(
-            QStringLiteral("已关联 %1 / %2")
+            QStringLiteral("已关联 %1 / %2 个扩展名")
                 .arg(s.perGroupRegistered[i])
                 .arg(cat[size_t(i)].exts.size()));
 }

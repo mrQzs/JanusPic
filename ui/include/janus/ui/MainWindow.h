@@ -358,6 +358,13 @@ private:
     // 切走后派生窗口的临时路径不悬空(设计 §3.2/§6.5)。键=窗口对象,destroyed 时移除。
     QHash<QObject*, std::shared_ptr<void>>    m_derivedArchiveLeases;
     bool                                      m_wrapAround   = true;   // P25 循环浏览
+    // S-SETTINGS 片2 复核修正(中3):CLI/外呼在事件循环前请求过打开 →
+    // 启动三选(restore/blank/folder)统一让位。不能用 document()->isOpen()
+    // 间接推断:压缩包/目录 seed 走异步扫描,启动分支跑到时文档还未打开。
+    bool                                      m_startupOpenRequested = false;
+    // 片2 复核修正(中4):restoreState 恢复期间阻断坞位置回写——windowState
+    // 可能陈旧(异常退出未保存),不得污染 ui/thumbStripArea(config 真源)。
+    bool                                      m_restoringLayout = false;
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)

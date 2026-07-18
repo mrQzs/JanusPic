@@ -140,10 +140,16 @@ void DirectoryNavigator::startScan(const QString& preferredPath, bool seedWasDir
         // 开跑软取消:代际已推进(新 setCurrent/refresh 排水/析构)则不白扫。
         if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
         QVector<Entry> found = scanDirectory(dirPath, filters);
+        // 复核修正(低3):空结果时补验目录仍在——setCurrent 校验后目录可能
+        // 被删除/卸载,枚举静默返回空,不可与真空目录混为一谈。非空结果
+        // 目录显然可达,免一次 stat。
+        const bool accessible = !found.isEmpty() || QDir(dirPath).exists();
         QMetaObject::invokeMethod(
             this,
-            [this, gen, found = std::move(found), preferredPath, seedWasDirectory]() mutable {
-                onScanReady(gen, std::move(found), preferredPath, seedWasDirectory);
+            [this, gen, found = std::move(found), preferredPath, seedWasDirectory,
+             accessible]() mutable {
+                onScanReady(gen, std::move(found), preferredPath,
+                            seedWasDirectory, accessible);
             },
             Qt::QueuedConnection);
     };
@@ -155,7 +161,8 @@ void DirectoryNavigator::startScan(const QString& preferredPath, bool seedWasDir
 
 void DirectoryNavigator::onScanReady(quint64 gen, QVector<Entry> found,
                                      const QString& preferredPath,
-                                     bool seedWasDirectory) {
+                                     bool seedWasDirectory,
+                                     bool dirAccessible) {
     // 陈旧扫描(其间有新 setCurrent / refresh 排水 / 析构哨兵):丢弃。
     if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
     m_scanning = false;
@@ -165,18 +172,20 @@ void DirectoryNavigator::onScanReady(quint64 gen, QVector<Entry> found,
     const QString keep = !currentPath().isEmpty() ? currentPath() : preferredPath;
     applyView(keep, 0);
     const bool stillThere = !keep.isEmpty() && samePath(currentPath(), keep);
-    publishScanCompleted(stillThere, seedWasDirectory);
+    publishScanCompleted(stillThere, seedWasDirectory, dirAccessible);
 }
 
 void DirectoryNavigator::publishScanCompleted(bool currentStillExists,
-                                              bool seedWasDirectory) {
+                                              bool seedWasDirectory,
+                                              bool dirAccessible) {
     if (!m_bus) return;
     QVariantMap payload{
         {QStringLiteral("dirPath"), m_dirPath},
         {QStringLiteral("generation"),
          quint64(m_scanGeneration.load(std::memory_order_relaxed))},
         {QStringLiteral("currentStillExists"), currentStillExists},
-        {QStringLiteral("seedWasDirectory"), seedWasDirectory}};
+        {QStringLiteral("seedWasDirectory"), seedWasDirectory},
+        {QStringLiteral("dirAccessible"), dirAccessible}};   // 复核修正 低3
 #if JANUS_HAS_LIBARCHIVE
     // archive 模式:附带状态供 MainWindow(片3)判是否报错(Encrypted/Corrupt 等)。
     if (m_archiveSession) {
@@ -330,7 +339,9 @@ bool DirectoryNavigator::refresh() {
         m_scanning = false;
         const bool stillThere =
             !oldPath.isEmpty() && samePath(currentPath(), oldPath);
-        publishScanCompleted(stillThere, m_pendingSeedWasDirectory);
+        // 同步 refresh 刚 rescan 过本目录:空结果补验存在性(低3 同口径)。
+        publishScanCompleted(stillThere, m_pendingSeedWasDirectory,
+                             !m_allEntries.isEmpty() || QDir(m_dirPath).exists());
     }
 
     if (m_entries.isEmpty()) { m_index = -1; return false; }
@@ -429,7 +440,9 @@ void DirectoryNavigator::onArchiveScanReady(quint64 gen,
     // archive 无 seed 文件:保持已看路径(用户在扫描窗口不会动),否则回退首图。
     const QString keep = currentPath();
     applyView(keep, 0);
-    publishScanCompleted(!m_entries.isEmpty(), /*seedWasDirectory=*/false);
+    // archive 通道:可达性由 archiveStatus 表达,此处恒 true(消费端不分流)。
+    publishScanCompleted(!m_entries.isEmpty(), /*seedWasDirectory=*/false,
+                         /*dirAccessible=*/true);
 }
 
 void DirectoryNavigator::rebuildEntriesFromArchive() {

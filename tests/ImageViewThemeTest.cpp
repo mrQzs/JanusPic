@@ -37,6 +37,7 @@ private slots:
     void clearingThemeFallsBack();
     void checkerboardPaintsUnderAlphaImage();
     void checkerboardSkipsOpaqueImage();
+    void checkerboardUsesSourceAlphaSemantics();
 };
 
 void ImageViewThemeTest::defaultBackgroundWithoutTheme() {
@@ -103,6 +104,34 @@ void ImageViewThemeTest::checkerboardSkipsOpaqueImage() {
     const QImage shot = view.viewport()->grab().toImage();
     const QPoint c(shot.width() / 2, shot.height() / 2);
     QCOMPARE(shot.pixel(c), qRgb(180, 30, 30));   // 不含 Alpha:像素原样,无垫格
+}
+
+// 复核修正(中5):Alpha 语义按源帧实测,不从展示缓冲格式反推——WIC/TIFF
+// 把不透明源正规化为 ARGB32,按格式判定会给每张不透明图垫被盖住的棋盘格
+// (纯浪费,GPU 视口 FullViewportUpdate 放大成本)。
+void ImageViewThemeTest::checkerboardUsesSourceAlphaSemantics() {
+    ImageView view;
+    view.resize(200, 200);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    // 全不透明 ARGB32(WIC 正规化产物形态)→ 不垫格。
+    QImage opaqueArgb(50, 50, QImage::Format_ARGB32);
+    opaqueArgb.fill(QColor(10, 200, 60, 255));
+    view.setImage(opaqueArgb);
+    QVERIFY(!view.checkerboardActiveForTest());
+    // 真含透明像素 → 垫格。
+    QImage translucent(50, 50, QImage::Format_ARGB32);
+    translucent.fill(QColor(10, 200, 60, 255));
+    translucent.setPixelColor(25, 25, QColor(0, 0, 0, 0));
+    view.setImage(translucent);
+    QVERIFY(view.checkerboardActiveForTest());
+    // 无 Alpha 通道格式恒不垫;清空后同样复位。
+    QImage rgb(50, 50, QImage::Format_RGB32);
+    rgb.fill(QColor(1, 2, 3));
+    view.setImage(rgb);
+    QVERIFY(!view.checkerboardActiveForTest());
+    view.clearImage();
+    QVERIFY(!view.checkerboardActiveForTest());
 }
 
 QTEST_MAIN(ImageViewThemeTest)

@@ -44,6 +44,12 @@ const std::vector<FormatGroup>& formatCatalog();
 QStringList allFormats();     // 全部扩展(展平,保目录顺序)
 QStringList commonFormats();  // 主格式组扩展(横幅 / 全选主格式范围)
 
+// 族闭包(片1 复核修正 中1):入参含族内任一扩展即补齐该族全部扩展。
+// 注册器是「精确集」语义(未入选者会被移除),任何按扩展名拼出的注册目标
+// (横幅待接管集等)交给它前必须过闭包,否则部分族集合会拆散既有关联。
+// 返回按目录序排列;目录外扩展原样保留(防御:未知键不静默丢)。
+QStringList familyClosure(const QStringList& exts);
+
 // 关联状态摘要(纯逻辑,可完全单测)。
 struct AssocSummary {
     int         registered = 0;   // 已关联(注册进 OpenWithProgids)的扩展数

@@ -582,11 +582,23 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
                           pal.color(QPalette::WindowText),
                           underMouse() ? 0.30 : 0.16);
     }
-    p.setPen(QPen(border, on || hasFocus() ? 1.5 : 1.0));
+    p.setPen(QPen(border, on ? 1.5 : 1.0));
     p.setBrush(on ? mixColor(pal.color(QPalette::Base),
                              pal.color(QPalette::Highlight), 0.10)
                   : pal.color(QPalette::Base));
     p.drawRoundedRect(card, radius, radius);
+    // 复核修正(中2):键盘焦点环独立于选中态——选中卡描边本就是 1.5px
+    // 强调线,焦点若只并入描边宽,已选卡间 Tab 无从辨认。内缩实环
+    // (JanusSwitch 同族口径:Highlight 55% × 2px),选中/未选两态皆可辨。
+    if (hasFocus()) {
+        QColor ring = pal.color(QPalette::Highlight);
+        ring.setAlphaF(0.55);
+        p.setPen(QPen(ring, 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(card.adjusted(2.5, 2.5, -2.5, -2.5),
+                          qMax<qreal>(2.0, radius - 1.5),
+                          qMax<qreal>(2.0, radius - 1.5));
+    }
 
     // 勾选指示框(设计 .box 20px):选中 = accent 实底 + 白✓;未选 = 弱框。
     const qreal boxD = qMax<qreal>(14.0, fh * 1.1);
@@ -622,7 +634,11 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
     extF.setFamilies({QStringLiteral("JetBrains Mono"),
                       QStringLiteral("Consolas"),
                       QStringLiteral("Microsoft YaHei")});
-    if (font().pointSizeF() > 0)
+    // 复核修正(低2):生产 QSS 用像素字号(pointSizeF() 为 -1),须分支
+    // 处理,否则副行 82% 缩字在真样式下不生效(CacheUsageBar 同教训)。
+    if (font().pixelSize() > 0)
+        extF.setPixelSize(qMax(8, qRound(font().pixelSize() * 0.82)));
+    else if (font().pointSizeF() > 0)
         extF.setPointSizeF(qMax(6.0, font().pointSizeF() * 0.82));
     const QFontMetricsF nfm(nameF), efm(extF);
     const qreal lineGap = fh * 0.12;
@@ -650,8 +666,9 @@ AssocSummaryRing::AssocSummaryRing(QWidget* parent) : QWidget(parent) {
 void AssocSummaryRing::setSummary(int registered, int total) {
     m_total      = std::max(0, total);
     m_registered = std::clamp(registered, 0, m_total);
-    // 无障碍描述与像素呈现同源(CacheUsageBar 同教训)。
-    setAccessibleDescription(QStringLiteral("已关联 %1 / %2 种格式")
+    // 无障碍描述与像素呈现同源(CacheUsageBar 同教训)。复核修正(低1):
+    // 环按扩展名计数,与「已选 N 个格式族」单位不同,描述里点名单位。
+    setAccessibleDescription(QStringLiteral("已关联 %1 / %2 个扩展名")
                                  .arg(m_registered).arg(m_total));
     update();
 }

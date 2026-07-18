@@ -26,6 +26,10 @@ public:
     void retint(const Theme& t);          // 随主题令牌换肤
     void setCollapsed(bool collapsed);    // 坞已收起 → 箭头朝上
     bool isCollapsed() const { return m_collapsed; }
+    // S-SETTINGS 片2 复核修正(低5):坞可顶置——手柄整体翻转(圆角朝下、
+    // 箭头语义镜像),骑坞下缘;默认 false = 既有底置形态。
+    void setInverted(bool inverted);
+    bool isInverted() const { return m_inverted; }
 
     QSize sizeHint() const override;
 
@@ -37,6 +41,7 @@ protected:
 private:
     Theme m_theme;
     bool  m_collapsed = false;
+    bool  m_inverted  = false;   // 复核修正 低5:顶置坞翻转形态
     bool  m_hover = false;
 };
 

@@ -103,9 +103,14 @@ private:
                             QVector<ArchiveEntry> entries, ArchiveOpenStatus status);
     void rebuildEntriesFromArchive();   // 会话条目 → m_allEntries(临时路径投影)
 #endif
+    // S-SETTINGS 片2 复核修正(低3):dirAccessible=扫描时目录仍存在——
+    // 空条目集须区分「真空目录」与「目录已失效/不可达」(payload 附加键,
+    // 消费端据此分流空态/错误态;QVariantMap 附加不破 ABI)。
     void onScanReady(quint64 gen, QVector<Entry> found,
-                     const QString& preferredPath, bool seedWasDirectory);
-    void publishScanCompleted(bool currentStillExists, bool seedWasDirectory);
+                     const QString& preferredPath, bool seedWasDirectory,
+                     bool dirAccessible);
+    void publishScanCompleted(bool currentStillExists, bool seedWasDirectory,
+                              bool dirAccessible);
     void applyView(const QString& preferredPath = {}, int fallbackIndex = 0);
     void locatePreferred(const QString& preferredPath, int fallbackIndex);
 

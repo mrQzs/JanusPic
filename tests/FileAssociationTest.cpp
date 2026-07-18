@@ -59,6 +59,26 @@ private slots:
             QVERIFY2(allFormats().contains(e), qPrintable(e));
     }
 
+    // ── 片1 复核修正(中1):族闭包——部分族集合补齐,防注册器精确集语义拆族 ──
+    void familyClosureCompletesFamilies() {
+        // 只点名 jpg → 补齐 jpeg(注册器会移除未入选扩展,部分族会拆散关联)。
+        QCOMPARE(familyClosure({QStringLiteral("jpg")}),
+                 (QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg")}));
+        // tiff 点名 → tif 补齐,保目录序(tif 在前)。
+        QCOMPARE(familyClosure({QStringLiteral("tiff")}),
+                 (QStringList{QStringLiteral("tif"), QStringLiteral("tiff")}));
+        // 已闭包集合幂等;跨族多点名按目录序输出。
+        QCOMPARE(familyClosure({QStringLiteral("png"), QStringLiteral("jpeg")}),
+                 (QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg"),
+                              QStringLiteral("png")}));
+        // 归一(大小写/空白);目录外扩展保留附尾;空入参恒空。
+        QCOMPARE(familyClosure({QStringLiteral(" JPG ")}),
+                 (QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg")}));
+        QCOMPARE(familyClosure({QStringLiteral("xyz")}),
+                 QStringList{QStringLiteral("xyz")});
+        QVERIFY(familyClosure({}).isEmpty());
+    }
+
     // ── S-SETTINGS 片1:条目层(设计 .fmt 富卡)与展平集的派生一致性 ──
     void catalogEntriesFlattenToGroupExts() {
         for (const auto& g : formatCatalog()) {

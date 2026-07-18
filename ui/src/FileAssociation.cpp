@@ -1,5 +1,7 @@
 #include "FileAssociation.h"
 
+#include <algorithm>   // 复核修正 中1:familyClosure any_of
+
 #include <QSet>
 #include <QSettings>
 
@@ -72,6 +74,29 @@ QStringList commonFormats() {
     for (const FormatGroup& g : formatCatalog())
         if (g.main) return g.exts;
     return {};
+}
+
+QStringList familyClosure(const QStringList& exts) {
+    QSet<QString> want;
+    for (const QString& e : exts) {
+        const QString n = e.trimmed().toLower();
+        if (!n.isEmpty()) want.insert(n);
+    }
+    QStringList out;
+    QSet<QString> known;
+    for (const FormatGroup& g : formatCatalog())
+        for (const FormatEntry& en : g.entries) {
+            for (const QString& x : en.exts) known.insert(x);
+            const bool hit = std::any_of(
+                en.exts.cbegin(), en.exts.cend(),
+                [&want](const QString& x) { return want.contains(x); });
+            if (hit) out += en.exts;   // 整族补齐,按目录序
+        }
+    for (const QString& e : exts) {   // 目录外扩展保留(按入参序附尾)
+        const QString n = e.trimmed().toLower();
+        if (!n.isEmpty() && !known.contains(n) && !out.contains(n)) out << n;
+    }
+    return out;
 }
 
 AssocSummary computeAssocSummary(

@@ -776,16 +776,16 @@ private slots:
         auto* count = dlg.findChild<QLabel*>(QStringLiteral("assocCount"));
         QVERIFY(count);
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
-        QCOMPARE(count->text(), QStringLiteral("已选 %1 / %2")
+        QCOMPARE(count->text(), QStringLiteral("已选 %1 / %2 个格式族")
                                     .arg(entryTotal).arg(entryTotal));
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
-        QCOMPARE(count->text(), QStringLiteral("已选 0 / %1").arg(entryTotal));
+        QCOMPARE(count->text(), QStringLiteral("已选 0 / %1 个格式族").arg(entryTotal));
         // F34 片2:「全选主格式」范围 = 目录主格式组,且为精确集——先全选
         // 再点,非主格式必须被清掉。片1 后按卡计数(主组 5 卡辖 6 扩展)。
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectCommon"))->click();
         const QStringList common = janus::ui::fileassoc::commonFormats();
-        QCOMPARE(count->text(), QStringLiteral("已选 %1 / %2")
+        QCOMPARE(count->text(), QStringLiteral("已选 %1 / %2 个格式族")
                                     .arg(mainEntries).arg(entryTotal));
         for (auto* t : tiles) {
             // objectName 契约 = assoc_<首扩展>;条目不跨组,首扩展判归属。
@@ -883,13 +883,13 @@ private slots:
                 QStringLiteral("assocGroupCount_") + cat[size_t(i)].id);
             QVERIFY(lbl);
             QCOMPARE(lbl->text(),
-                     QStringLiteral("已关联 %1 / %2")
+                     QStringLiteral("已关联 %1 / %2 个扩展名")
                          .arg(expect[i]).arg(cat[size_t(i)].exts.size()));
         }
         // 勾选全部磁贴 → 「已选」变满(13 卡口径),环保持注册事实 3。
         dlg.findChild<QPushButton*>(QStringLiteral("assocSelectAll"))->click();
         QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("assocCount"))->text(),
-                 QStringLiteral("已选 13 / 13"));
+                 QStringLiteral("已选 13 / 13 个格式族"));
         QCOMPARE(ring->registeredCount(), 3);
         // 外部删除关联(资源管理器/清理工具)→ 下次刷新(任一勾选变化)
         // 环回真,不再显示幽灵计数。
@@ -920,7 +920,7 @@ private slots:
         QCOMPARE(ring->totalCount(), 15);
         // 勾选草稿仍由 config 驱动(二者职责分离);卡口径 2/13。
         QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("assocCount"))->text(),
-                 QStringLiteral("已选 2 / 13"));
+                 QStringLiteral("已选 2 / 13 个格式族"));
     }
 
     void assocOnboardingBannerCountsPendingByProbe() {
@@ -1245,7 +1245,7 @@ private slots:
                  (QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg")}));
         auto* note = dlg.findChild<QLabel*>(QStringLiteral("assocNote"));
         QVERIFY(note);
-        QVERIFY(note->text().contains(QStringLiteral("已注册 2 个类型")));
+        QVERIFY(note->text().contains(QStringLiteral("已注册 2 个扩展名类型")));
         // F34 片2:注册成功 → 汇总环同步注册态(扩展粒度:jpg+jpeg)。
         auto* ring = dlg.findChild<janus::ui::AssocSummaryRing*>(
             QStringLiteral("assocSummaryRing"));
@@ -1287,7 +1287,7 @@ private slots:
                  (QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg"),
                               QStringLiteral("png")}));
         // 成功文案按本次数量刷新(不残留旧数量文案)
-        QVERIFY(note->text().contains(QStringLiteral("已注册 3 个类型")));
+        QVERIFY(note->text().contains(QStringLiteral("已注册 3 个扩展名类型")));
         QCOMPARE(ring->registeredCount(), 3);   // 环随第二次注册再同步
 
         // 全不选 → 设为默认被拦:不弹交接对话框、不深链、不注册,提示先勾选
@@ -1361,6 +1361,62 @@ private slots:
         QVERIFY(!dlg.findChild<QToolButton*>(QStringLiteral("assoc_arw"))
                      ->isChecked());
         QCOMPARE(m_msSettingsUrls.size(), 1);
+#endif
+    }
+
+    void assocBannerHandoffClosesFamilies() {
+        // 复核修正(中1):横幅待接管集按扩展名粒度,族内一真一假默认态
+        // (.jpeg 已默认、.jpg 未默认)只点名 jpg——注册器是精确集语义,
+        // 不闭包会把 .jpeg 既有关联拆掉。交接入口统一族闭包后,芯片/注册/
+        // config 都含 jpeg。
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root =
+            QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTestClose%1")
+                .arg(QCoreApplication::applicationPid());
+        AssocTestGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
+        // 既有事实:jpeg 已注册(此前用户注册过整族的一半也同理)。
+        QVERIFY(SettingsDialog::registerFileAssociations(
+            {QStringLiteral("jpeg")}, janus::ui::fileassoc::allFormats(),
+            QStringLiteral("C:\\App\\JanusPic.exe"), root));
+        SettingsDialog::resetAssocOnboardSessionForTest();
+        m_cfg->remove(QStringLiteral("ui/assoc/onboardDismissed"));
+        m_cfg->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
+        SettingsDialog dlg(m_ctx);
+        dlg.setAssocRegistryRootForTest(root);
+        dlg.setDefaultProbeForTest(
+            [](const QString& e) { return e == QLatin1String("jpeg"); });
+        m_msSettingsUrls.clear();
+        QDesktopServices::setUrlHandler(
+            QStringLiteral("ms-settings"), this, "captureMsSettings");
+        guard.handler = true;
+
+        dlg.findChild<QPushButton*>(QStringLiteral("assocSelectNone"))->click();
+        dlg.findChild<QFrame*>(QStringLiteral("assocOnboardBanner"))
+            ->findChild<QPushButton*>(QStringLiteral("assocOnboardAccept"))
+            ->click();
+        auto* handoff = dlg.findChild<QDialog*>(
+            QStringLiteral("assocHandoffDialog"));
+        QVERIFY(handoff);
+        // 芯片集已闭包:jpg 待接管 → jpeg 一并入列。
+        QVERIFY(handoff->findChild<QFrame*>(QStringLiteral("assocChip_jpg")));
+        QVERIFY(handoff->findChild<QFrame*>(QStringLiteral("assocChip_jpeg")));
+        handoff->findChild<QPushButton*>(
+            QStringLiteral("assocHandoffConfirm"))->click();
+        QSettings sw(root, QSettings::NativeFormat);
+        sw.sync();
+        // .jpeg 既有关联未被精确集语义拆掉;config 同为闭包集。
+        QVERIFY(sw.contains(
+            QStringLiteral("Classes/.jpeg/OpenWithProgids/JanusPic.Image")));
+        QVERIFY(sw.contains(
+            QStringLiteral("Classes/.jpg/OpenWithProgids/JanusPic.Image")));
+        const QStringList saved =
+            m_cfg->get(QStringLiteral("ui/assoc/extensions"), QStringList{})
+                .toStringList();
+        QVERIFY(saved.contains(QStringLiteral("jpeg")));
+        QVERIFY(saved.contains(QStringLiteral("jpg")));
 #endif
     }
 
@@ -2026,6 +2082,29 @@ private slots:
         auto* banner = dlg.findChild<QFrame*>(QStringLiteral("assocNoteBanner"));
         QVERIFY(banner);
         QVERIFY(banner->property("janusNoteWarn").toBool());
+    }
+
+    // 复核修正(中2):键盘焦点环独立于选中态——已选卡间 Tab 也能辨位。
+    void assocTileShowsKeyboardFocusRing() {
+        QWidget host; host.resize(300, 120); host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        janus::ui::AssocFormatTile tile(
+            QStringLiteral("JPEG"),
+            {QStringLiteral("jpg"), QStringLiteral("jpeg")}, &host);
+        tile.resize(tile.sizeHint());
+        tile.show();
+        tile.setChecked(true);                        // 最难辨的组合:已选 + 焦点
+        const QImage unfocused = tile.grab().toImage();
+        tile.setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(tile.hasFocus(), 2000);
+        QVERIFY2(tile.grab().toImage() != unfocused,
+                 "已选卡获焦应有可见焦点环差异");
+        tile.setChecked(false);                       // 未选 + 焦点同样可辨
+        const QImage offFocused = tile.grab().toImage();
+        host.setFocus(Qt::OtherFocusReason);          // 移走焦点
+        QTRY_VERIFY_WITH_TIMEOUT(!tile.hasFocus(), 2000);
+        QVERIFY2(tile.grab().toImage() != offFocused,
+                 "未选卡失焦应移除焦点环");
     }
 
     // ---- 设计对齐片3c:主题三选择卡(.tcard)+ 品牌强调色锚点 ----

@@ -95,6 +95,11 @@ public:
     // 透明区可辨(默认开)。仅显示层,不改源像素;不含 Alpha 的图无变化。
     void setCheckerboardEnabled(bool on);
     bool checkerboardEnabled() const noexcept { return m_checkerboard; }
+    // 复核修正(中5)测试回读:当前帧是否会垫格(开关 ∧ 源实测含透明)。
+    // 不透明 ARGB32(WIC 正规化产物)必须为 false——被图盖住的垫格是纯浪费。
+    bool checkerboardActiveForTest() const noexcept {
+        return m_checkerboard && m_itemHasAlpha;
+    }
 
     // P13 视图锁定：切换图片（setImage/setMovie）时保持视图状态，不再每张重置。
     // lockZoom：保持显示模式——Fit 各图自适应、Actual 恒 1:1、Free 保持数值倍率；
@@ -255,7 +260,11 @@ private:
     void stopFrameSequence();                     // 停止并销毁 m_player（idempotent）
     void setDisplayImage(const QImage& shown);   // 装载已是显示态的图（含 overlay 缩略数据）
     void applyOrientation();          // 由 m_displayBase 经旋转/翻转算出显示图并重载
-    void updateSourceAndDisplayBase(const QImage& img);   // 16d:源与 8-bit 显示基准同步更新
+    // 16d:源与 8-bit 显示基准同步更新。复核修正(中5):Alpha 语义在此按源
+    // 帧实测定谳(展示缓冲格式不可反推——WIC/TIFF 把不透明源正规化为
+    // ARGB32);动画换帧传 keepAlphaVerdict=true 沿用首帧判定,免逐帧扫描。
+    void updateSourceAndDisplayBase(const QImage& img,
+                                    bool keepAlphaVerdict = false);
     QImage orientedCopy(const QImage& base) const;         // 按当前朝向变换任意基准帧
     bool pickHitTest(const QPointF& viewportPos, QColor& outColor, QPoint& outImgPos) const;
     void  finishCropMode();                            // 退出圈选态（恢复拖拽/光标）
@@ -301,6 +310,7 @@ private:
     bool                 m_itemHasAlpha    = false;
     QPixmap              m_checkerTile;
     QColor               m_checkerStageKey;
+    int                  m_checkerTileSide = 0;   // 复核修正 低4:格径入缓存键(FontChange 失配重建)
     bool                 m_lockZoom        = false;   // P13 锁定缩放（切图保持模式/倍率）
     bool                 m_lockPan         = false;   // P13 保持平移（中心比例映射）
     bool                 m_upscaleSmallFit = false;   // P13c 小图放大适应窗口

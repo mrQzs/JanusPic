@@ -833,6 +833,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                   m_thumbDock);
     connect(m_thumbDock, &QDockWidget::dockLocationChanged, this,
             [this](Qt::DockWidgetArea a) {
+        // 复核修正(中4):restoreState 恢复期不回写——windowState 可能陈旧
+        // (异常退出未保存最新拖拽),config 是真源,只认用户动作。
+        if (m_restoringLayout) return;
         if (!m_ctx || !m_ctx->config()) return;
         if (a != Qt::TopDockWidgetArea && a != Qt::BottomDockWidgetArea) return;
         m_ctx->config()->set(QStringLiteral("ui/thumbStripArea"),
@@ -980,6 +983,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         // S-SETTINGS 片2:启动三选(restore/blank/folder)。旧档只有
         // restoreSession 布尔:true→restore / false→blank(迁移口径与
         // 设置页一致)。
+        // 复核修正(中3):CLI/外呼已请求打开(含压缩包/目录 seed 的异步
+        // 扫描期,此刻文档尚未 open)→ 三模式统一让位,不作废扫描、
+        // 不盖加载态。
+        if (m_startupOpenRequested) return;
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
         const bool legacyRestore = !cfg
             || cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool();
@@ -989,8 +996,6 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                                      : QStringLiteral("blank")).toString()
             : QStringLiteral("restore");
         if (mode == QLatin1String("folder")) {
-            // 命令行带图冷启动让位(与恢复分支 片H1 同权衡:不盖用户双击的文件)。
-            if (m_ctx && m_ctx->document() && m_ctx->document()->isOpen()) return;
             const QString dir = cfg
                 ? cfg->get(QStringLiteral("ui/general/startupFolder")).toString()
                 : QString();
@@ -1724,23 +1729,34 @@ void MainWindow::retintDockToggle() {
 }
 
 // 片2:坞折叠手柄跟随——箭头方向(坞显隐)、位置(坞顶缘/收起后 central
-// 底缘=状态栏上方)、显隐(全屏 chrome 让位;坞浮出或不在底部区时无处可骑)。
+// 底缘=状态栏上方)、显隐(全屏 chrome 让位;坞浮出或不在上下区时无处可骑)。
+// S-SETTINGS 片2 复核修正(低5):坞可顶置——手柄镜像骑坞下缘/收起后贴
+// central 顶缘,箭头语义随翻转,顶/底交互能力一致。
 void MainWindow::refreshDockToggle() {
     if (!m_dockHandle || !m_thumbDock) return;
+    const Qt::DockWidgetArea area = dockWidgetArea(m_thumbDock);
     const bool usable = !isFullScreen() && !m_thumbDock->isFloating()
-        && dockWidgetArea(m_thumbDock) == Qt::BottomDockWidgetArea;
+        && (area == Qt::BottomDockWidgetArea || area == Qt::TopDockWidgetArea);
     if (!usable) { m_dockHandle->hide(); return; }
+    const bool onTop = (area == Qt::TopDockWidgetArea);
     const bool shown = m_thumbDock->isVisible();
+    m_dockHandle->setInverted(onTop);
     m_dockHandle->setCollapsed(!shown);
     const QSize s = m_dockHandle->sizeHint();
-    int bottom;   // 手柄底缘所贴的 y
-    if (shown) {
-        bottom = m_thumbDock->y();
-    } else {
+    int y;   // 手柄顶缘 y
+    if (onTop) {
+        // 顶置:骑坞下缘;收起后贴 central 顶缘留守。
         QWidget* cw = centralWidget();
-        bottom = cw ? cw->geometry().bottom() + 1 : height();
+        y = shown ? (m_thumbDock->geometry().bottom() + 1)
+                  : (cw ? cw->geometry().top() : 0);
+    } else {
+        const int bottom = shown
+            ? m_thumbDock->y()
+            : (centralWidget() ? centralWidget()->geometry().bottom() + 1
+                               : height());
+        y = bottom - s.height();
     }
-    m_dockHandle->setGeometry((width() - s.width()) / 2, bottom - s.height(),
+    m_dockHandle->setGeometry((width() - s.width()) / 2, y,
                               s.width(), s.height());
     m_dockHandle->show();
     m_dockHandle->raise();
@@ -2322,6 +2338,10 @@ void MainWindow::openImage(const QString& path) { openPath(path); }
 
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty() || !m_ctx) return;
+    // 复核修正(中3):任何显式打开请求都标记在案——启动三选分支(singleShot
+    // 0ms)以此让位。压缩包/目录 seed 异步扫描期间文档未打开,不能靠
+    // isOpen() 推断;事件循环后置位无害(启动分支已跑完)。
+    m_startupOpenRequested = true;
 
     // 建立浏览上下文（best-effort），但始终打开用户精确请求的文件——避免失效的
     // 最近文件 / 非图片 seed 被 navigator 的"回退首张"策略静默打开成另一张图。
@@ -2783,8 +2803,22 @@ void MainWindow::restoreWindowSession() {
     const QByteArray geometry = cfg->get(QString::fromLatin1(kWindowGeometryKey)).toByteArray();
     if (!geometry.isEmpty()) restoreGeometry(geometry);
 
+    // 复核修正(中4):恢复期间阻断坞位置回写,恢复后按 config 重施——
+    // windowState 只在正常关闭时保存,异常退出后是陈旧快照;若任其回写,
+    // 用户在设置页刚改的 ui/thumbStripArea 会被旧 state 覆盖回去。
+    m_restoringLayout = true;
     const QByteArray state = cfg->get(QString::fromLatin1(kWindowStateKey)).toByteArray();
     if (!state.isEmpty()) restoreState(state, kWindowStateVersion);
+    m_restoringLayout = false;
+    if (m_thumbDock) {
+        const bool top =
+            cfg->get(QStringLiteral("ui/thumbStripArea"),
+                     QStringLiteral("bottom")).toString() == QLatin1String("top");
+        const Qt::DockWidgetArea want =
+            top ? Qt::TopDockWidgetArea : Qt::BottomDockWidgetArea;
+        if (dockWidgetArea(m_thumbDock) != want)
+            addDockWidget(want, m_thumbDock);   // 重施仅在背离时,避免无谓重排
+    }
 }
 
 bool MainWindow::restoreLastDocument() {
@@ -4344,8 +4378,21 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
             // 不论此前是否开着文档,「打开/拖入空文件夹」都收敛到空态)。
             if (doc && doc->isOpen()) doc->close();
             clearThumbnails();
-            if (m_stateView) m_stateView->showEmptyFolder(
-                payload.value(QStringLiteral("dirPath")).toString());
+            const QString dirPath =
+                payload.value(QStringLiteral("dirPath")).toString();
+            // 复核修正(低3):枚举为空 ≠ 目录为空——目录在校验后被删除/
+            // 卸载时误报「空文件夹」会误导(F21 压缩包同教训:错因须可见)。
+            // 缺键(旧事件)按可达处理,行为不回退。
+            if (!payload.value(QStringLiteral("dirAccessible"), true).toBool()) {
+                statusBar()->showMessage(
+                    QStringLiteral("文件夹不可访问或已被移除: %1").arg(dirPath),
+                    8000);
+                if (m_stateView) m_stateView->showError(
+                    QFileInfo(dirPath).fileName(),
+                    QStringLiteral("文件夹不可访问或已被移除"));
+            } else if (m_stateView) {
+                m_stateView->showEmptyFolder(dirPath);
+            }
         }
     } else if (nav->count() == 0) {
         // 文件 seed 但目录扫描后无可显示项(seed 已失效/被过滤):

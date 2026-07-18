@@ -71,6 +71,8 @@ private slots:
     void syncRefreshDrainsInFlightScan();          // ④⑨refresh作废在飞+同步排水
     void sortModeDuringScanAppliesOnCompletion();  // ⑤扫描中切排序完成后生效
     void directorySeedScanCompletedPayload();      // ⑧目录seed事件payload
+    // S-SETTINGS 片2 复核修正(低3):空结果区分「真空目录」与「目录失效」。
+    void scanReportsInaccessibleDirectory();
 };
 
 namespace {
@@ -679,6 +681,34 @@ void DirectoryNavigatorTest::refreshCanRecoverFromEmptyDirectory() {
     QCOMPARE(nav->count(), 1);
     QCOMPARE(nav->index(), 0);
     QCOMPARE(QFileInfo(nav->currentPath()).fileName(), QStringLiteral("late.png"));
+}
+
+// 片2 复核修正(低3):目录在 setCurrent 校验后被删除 → 扫描空结果携带
+// dirAccessible=false;真空目录对照为 true(消费端据此分流空态/错误态)。
+void DirectoryNavigatorTest::scanReportsInaccessibleDirectory() {
+    QTemporaryDir root; QVERIFY(root.isValid());
+    const QString doomed = QDir(root.path()).absoluteFilePath(
+        QStringLiteral("doomed"));
+    QVERIFY(QDir().mkpath(doomed));
+    touch(QDir(doomed), QStringLiteral("a.png"));
+
+    AsyncNavHarness h;
+    QVERIFY(h.nav.setCurrent(doomed));   // 目录 seed → 异步扫描(持任务未放行)
+    QVERIFY(h.nav.isScanning());
+    QVERIFY(QDir(doomed).removeRecursively());   // 起跑前目录被删,确定性竞态
+    h.exec.releaseAll();
+    QTRY_COMPARE_WITH_TIMEOUT(h.completed, 1, 5000);
+    QCOMPARE(h.lastPayload.value(QStringLiteral("dirAccessible"), true).toBool(),
+             false);
+    QCOMPARE(h.nav.count(), 0);
+
+    QTemporaryDir empty; QVERIFY(empty.isValid());   // 真空目录对照
+    AsyncNavHarness h2;
+    QVERIFY(h2.nav.setCurrent(empty.path()));
+    h2.exec.releaseAll();
+    QTRY_COMPARE_WITH_TIMEOUT(h2.completed, 1, 5000);
+    QCOMPARE(h2.lastPayload.value(QStringLiteral("dirAccessible"), false).toBool(),
+             true);
 }
 
 int main(int argc, char** argv) {
