@@ -2031,16 +2031,53 @@ add_test(NAME BrowseModel COMMAND tBrowseModel)
 set_tests_properties(BrowseModel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
-# 文件浏览 · BreadcrumbBar 面包屑（内部 ui 类，编入测试 exe）。
+# 文件浏览 · BreadcrumbBar 面包屑（内部 ui 类，编入测试 exe;F21 浏览器片2 起
+# 依赖 IconRepository(导出头静态编入,先例 tAnnotationDialog)）。
 add_executable(tBreadcrumbBar
     BreadcrumbBarTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BreadcrumbBar.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BreadcrumbBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
-target_include_directories(tBreadcrumbBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tBreadcrumbBar PRIVATE Qt6::Widgets Qt6::Test)
+target_include_directories(tBreadcrumbBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tBreadcrumbBar PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tBreadcrumbBar PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME BreadcrumbBar COMMAND tBreadcrumbBar)
 set_tests_properties(BreadcrumbBar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# F21 浏览器片2 · ArchiveModeBar 归档模式条(内部 ui 类,编入测试 exe)。
+add_executable(tArchiveModeBar
+    ArchiveModeBarTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveModeBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveModeBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_include_directories(tArchiveModeBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tArchiveModeBar PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tArchiveModeBar PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME ArchiveModeBar COMMAND tArchiveModeBar)
+set_tests_properties(ArchiveModeBar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# F21 浏览器片2 · ArchiveTreePanel 虚拟目录树(内部 ui 类,编入测试 exe)。
+add_executable(tArchiveTreePanel
+    ArchiveTreePanelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_include_directories(tArchiveTreePanel PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tArchiveTreePanel PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tArchiveTreePanel PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME ArchiveTreePanel COMMAND tArchiveTreePanel)
+set_tests_properties(ArchiveTreePanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # 文件浏览 · FolderTreePanel 文件夹面板（内部 ui 类，编入测试 exe）。

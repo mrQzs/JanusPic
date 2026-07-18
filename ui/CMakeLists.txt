@@ -112,6 +112,11 @@ set(_sources
     src/BrowseDetailsView.h
     src/BreadcrumbBar.cpp
     src/BreadcrumbBar.h
+    src/ArchiveTreeNode.h
+    src/ArchiveModeBar.cpp
+    src/ArchiveModeBar.h
+    src/ArchiveTreePanel.cpp
+    src/ArchiveTreePanel.h
     src/FolderTreePanel.cpp
     src/FolderTreePanel.h
     src/FileInfoPanel.cpp

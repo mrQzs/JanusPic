@@ -1,4 +1,6 @@
-#include "BreadcrumbBar.h"
+﻿#include "BreadcrumbBar.h"
+
+#include "janus/ui/IconRepository.h"
 
 #include <QDir>
 #include <QEvent>
@@ -32,16 +34,37 @@ void BreadcrumbBar::changeEvent(QEvent* e) {
     if (e->type() == QEvent::FontChange) applyMetrics();
 }
 
-void BreadcrumbBar::setPath(const QString& dir) {
-    m_path = QDir(dir).absolutePath();   // 统一为 '/' 分隔
-
+void BreadcrumbBar::clearSegments() {
     while (QLayoutItem* it = m_layout->takeAt(0)) {
         if (QWidget* w = it->widget()) { w->hide(); w->setParent(nullptr); w->deleteLater(); }
         delete it;
     }
+}
 
-    const bool unc = m_path.startsWith(QStringLiteral("//"));
-    const QStringList parts = m_path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+QToolButton* BreadcrumbBar::addSegment(const QString& text, bool current) {
+    auto* btn = new QToolButton(this);
+    btn->setText(text);
+    btn->setAutoRaise(true);
+    btn->setCursor(Qt::PointingHandCursor);
+    // 段药丸(设计 .crumb-seg):hover 轻底;当前段(末段)加粗无底
+    // ——样式经全局属性段(rebuildStyleSheet)命中。
+    btn->setProperty("janusCrumbSeg", true);
+    if (current) btn->setProperty("janusCrumbCur", true);
+    m_layout->addWidget(btn);
+    return btn;
+}
+
+void BreadcrumbBar::addSeparator() {
+    auto* sep = new QLabel(QStringLiteral("›"), this);
+    sep->setProperty("janusCrumbSep", true);   // 设计 .crumb-sep:faint
+    m_layout->addWidget(sep);
+}
+
+// 磁盘段公共构建:返回段数。markLastCurrent=false 时末段不置 cur(归档态
+// 磁盘部分整体非当前)。
+int BreadcrumbBar::buildDiskSegments(const QString& absDir, bool markLastCurrent) {
+    const bool unc = absDir.startsWith(QStringLiteral("//"));
+    const QStringList parts = absDir.split(QLatin1Char('/'), Qt::SkipEmptyParts);
     QString cum;
     for (int i = 0; i < parts.size(); ++i) {
         if (i == 0)
@@ -51,23 +74,55 @@ void BreadcrumbBar::setPath(const QString& dir) {
         else
             cum += (cum.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + parts[i];
 
-        auto* btn = new QToolButton(this);
-        btn->setText(parts[i]);
-        btn->setAutoRaise(true);
-        btn->setCursor(Qt::PointingHandCursor);
-        // 段药丸(设计 .crumb-seg):hover 轻底;当前段(末段)加粗无底
-        // ——样式经全局属性段(rebuildStyleSheet)命中。
-        btn->setProperty("janusCrumbSeg", true);
-        if (i == parts.size() - 1) btn->setProperty("janusCrumbCur", true);
+        QToolButton* btn = addSegment(
+            parts[i], markLastCurrent && i == parts.size() - 1);
         const QString target = cum;
         connect(btn, &QToolButton::clicked, this, [this, target] { emit navigate(target); });
-        m_layout->addWidget(btn);
 
-        if (i < parts.size() - 1) {
-            auto* sep = new QLabel(QStringLiteral("›"), this);
-            sep->setProperty("janusCrumbSep", true);   // 设计 .crumb-sep:faint
-            m_layout->addWidget(sep);
-        }
+        if (i < parts.size() - 1) addSeparator();
+    }
+    return int(parts.size());
+}
+
+void BreadcrumbBar::setPath(const QString& dir) {
+    m_path = QDir(dir).absolutePath();   // 统一为 '/' 分隔
+    clearSegments();
+    buildDiskSegments(m_path, /*markLastCurrent=*/true);
+    m_layout->addStretch(1);
+}
+
+void BreadcrumbBar::setArchiveContext(const QString& diskDir,
+                                      const QString& archiveName,
+                                      const QString& innerRel) {
+    m_path = QDir(diskDir).absolutePath();
+    clearSegments();
+
+    if (buildDiskSegments(m_path, /*markLastCurrent=*/false) > 0) addSeparator();
+
+    // 压缩包段:i-archive 图标 + accent 着色(janusCrumbArc,QSS 接色;图标
+    // 色代码级,setArchiveAccent 未喂时退 palette highlight)。
+    const QStringList inner =
+        innerRel.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    QToolButton* arcBtn = addSegment(archiveName, /*current=*/inner.isEmpty());
+    arcBtn->setProperty("janusCrumbArc", true);
+    const QColor accent =
+        m_accent.isValid() ? m_accent : palette().color(QPalette::Highlight);
+    const int side = std::max(12, fontMetrics().height() - 4);
+    arcBtn->setIcon(IconRepository::icon(QStringLiteral("archive"), accent, side));
+    arcBtn->setIconSize(QSize(side, side));
+    arcBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    connect(arcBtn, &QToolButton::clicked, this,
+            [this] { emit archiveNavigate(QString()); });
+
+    // 虚拟段(压缩包内相对路径)。
+    QString cumRel;
+    for (int i = 0; i < inner.size(); ++i) {
+        addSeparator();
+        cumRel += (cumRel.isEmpty() ? QString() : QStringLiteral("/")) + inner[i];
+        QToolButton* btn = addSegment(inner[i], i == inner.size() - 1);
+        const QString target = cumRel;
+        connect(btn, &QToolButton::clicked, this,
+                [this, target] { emit archiveNavigate(target); });
     }
     m_layout->addStretch(1);
 }
