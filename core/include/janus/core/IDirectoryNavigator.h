@@ -69,6 +69,12 @@ public:
     // 不透明会话句柄(shared_ptr<ArchiveSession>):片3 多图窗口持之作 lease,
     // 令临时目录存活至窗口关闭——快照临时路径不悬空(设计 §3.2/§6.5)。非 archive 为空。
     virtual std::shared_ptr<void> archiveSessionHandle() const = 0;
+
+    // --- appended (S-SETTINGS 七轮确认,ABI append-only) ---
+    // 清空导航上下文:条目/游标/目录/压缩包会话全清,并推进扫描代际——
+    // 在飞扫描的完成事件不再发布。用于「seed 复验失败且无文档可回」:不
+    // 留隐藏的父目录上下文(方向键不得意外开图)。默认 no-op 保派生兼容。
+    virtual void reset() {}
 };
 
 }  // namespace janus::core

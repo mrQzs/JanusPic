@@ -49,6 +49,7 @@ public:
     QString nameFilter() const override { return m_nameFilter; }
     int     unfilteredCount() const override { return int(m_allEntries.size()); }
     bool    isScanning() const override { return m_scanning; }
+    void    reset() override;   // 七轮确认:清上下文+代际推进(在飞扫描不发布)
 
     // F21 压缩包直读探针(ABI append)。libarchive 缺席时恒非 archive。
 #if JANUS_HAS_LIBARCHIVE

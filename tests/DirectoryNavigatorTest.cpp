@@ -73,6 +73,8 @@ private slots:
     void directorySeedScanCompletedPayload();      // ⑧目录seed事件payload
     // S-SETTINGS 片2 复核修正(低3):空结果区分「真空目录」与「目录失效」。
     void scanReportsInaccessibleDirectory();
+    // S-SETTINGS 七轮确认:reset 清上下文+代际作废在飞扫描(不发布)。
+    void resetClearsContextAndDropsInFlightScan();
 };
 
 namespace {
@@ -709,6 +711,35 @@ void DirectoryNavigatorTest::scanReportsInaccessibleDirectory() {
     QTRY_COMPARE_WITH_TIMEOUT(h2.completed, 1, 5000);
     QCOMPARE(h2.lastPayload.value(QStringLiteral("dirAccessible"), false).toBool(),
              true);
+}
+
+// 七轮确认(S-SETTINGS):seed 复验失败且无档可回时调 reset()——上下文全清
+// (方向键无图可开),在飞扫描代际作废、完成事件不发布。
+void DirectoryNavigatorTest::resetClearsContextAndDropsInFlightScan() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    touch(dir, QStringLiteral("a.png"));
+    touch(dir, QStringLiteral("b.png"));
+
+    AsyncNavHarness h;
+    QVERIFY(h.nav.setCurrent(dir.absolutePath()));   // 目录 seed → 扫描在飞
+    QVERIFY(h.nav.isScanning());
+    h.nav.reset();
+    QVERIFY(!h.nav.isScanning());
+    QCOMPARE(h.nav.count(), 0);
+    QCOMPARE(h.nav.index(), -1);
+    QVERIFY(h.nav.currentPath().isEmpty());
+    QVERIFY(h.nav.next().isEmpty());                 // 无隐藏上下文可翻页
+    h.exec.releaseAll();                             // 放行被弃养的扫描任务
+    QTest::qWait(80);
+    QCOMPARE(h.completed, 0);                        // 完成事件不发布
+    QCOMPARE(h.nav.count(), 0);                      // 结果亦不落地
+
+    // reset 后可正常重新 seed(代际继续单调,新扫描不受影响)。
+    QVERIFY(h.nav.setCurrent(dir.absoluteFilePath(QStringLiteral("a.png"))));
+    h.exec.releaseAll();
+    QTRY_COMPARE_WITH_TIMEOUT(h.completed, 1, 5000);
+    QCOMPARE(h.nav.count(), 2);
 }
 
 int main(int argc, char** argv) {

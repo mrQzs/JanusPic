@@ -204,6 +204,21 @@ void DirectoryNavigator::publishScanCompleted(bool currentStillExists,
     m_bus->publish(topics::kDirectoryScanCompleted, payload);
 }
 
+// 七轮确认(S-SETTINGS):清空导航上下文——seed 复验失败且无文档可回时,
+// 不留隐藏的父目录上下文(方向键不得意外开图);代际推进令在飞扫描的
+// 完成事件在 onScanReady 处按 stale 丢弃,不发布。
+void DirectoryNavigator::reset() {
+    m_scanGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_scanning = false;
+#if JANUS_HAS_LIBARCHIVE
+    m_archiveSession.reset();
+#endif
+    m_allEntries.clear();
+    m_entries.clear();
+    m_index   = -1;
+    m_dirPath.clear();
+}
+
 // 同步重扫(refresh 专用,v2 收窄:同步语义保留)。
 void DirectoryNavigator::rescan(const QString& dirPath) {
     m_dirPath = dirPath;

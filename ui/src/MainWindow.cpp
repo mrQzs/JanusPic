@@ -2389,16 +2389,27 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent) {
         // 文件转扫父目录,完成事件无 seedWasDirectory,关档会留无人接管的
         // 白屏)。任一不满足:不关旧档、不清缩略图、不改 m_lastOpenPath。
         if (!accepted || !QFileInfo(path).isDir()) {
-            // 六轮修正(低,替代五轮弃养标记):setCurrent 已改写导航上下文
-            // (entries 清空、dirPath 指向消失目录或其被转扫的父目录)——
-            // 旧档仍开着时按旧档路径**重 seed**:代际推进直接作废弃养扫描
-            // (其完成事件不再发布,无须按目录名隔离——名匹配会误吞同目录
-            // 的合法后继扫描,如收藏面板直连 setCurrent 的路径),且
-            // Next/Prev 与缩略图重填回到原目录。无档可回时不重 seed:迟到
-            // 完成事件只会落错误页/空态,与刚弹的警告同义,无可破坏对象。
-            if (auto* d = m_ctx->document();
-                d && d->isOpen() && !d->currentPath().isEmpty() && nav)
-                nav->setCurrent(d->currentPath());
+            // 六/七轮修正(低,替代五轮弃养标记):setCurrent 已改写导航上下
+            // 文(entries 清空、dirPath 指向消失目录或其被转扫的父目录),
+            // 且旧档若来自压缩包,archive 会话已被退出释放。
+            // - 旧档仍开:重 seed 恢复上下文——当前显示页仍是真实文件则按
+            //   它(普通文件原目录 Next/Prev 归位);已失效(压缩包临时页随
+            //   会话清理)则回落 m_lastOpenPath(压缩包真身,重进 archive
+            //   模式,F21 会话恢复同口径回到首页)。代际推进使弃养扫描的
+            //   完成事件不发布(名匹配隔离会误吞同目录合法后继,已弃用)。
+            // - 无档可回:navigator reset——不留隐藏的父目录上下文,方向键
+            //   不得意外打开父目录图片;在飞扫描同被代际作废。
+            auto* d = m_ctx->document();
+            const bool docOpen = d && d->isOpen();
+            const QString cur = docOpen ? d->currentPath() : QString();
+            const bool curUsable = !cur.isEmpty() && QFileInfo(cur).isFile();
+            const QString target = curUsable ? cur : m_lastOpenPath;
+            if (nav) {
+                if (docOpen && !target.isEmpty() && QFileInfo(target).exists())
+                    nav->setCurrent(target);
+                else
+                    nav->reset();
+            }
             QMessageBox::warning(this, QStringLiteral("打开失败"),
                                  QStringLiteral("无法打开文件夹: %1").arg(path));
             return;
