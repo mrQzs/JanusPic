@@ -12,6 +12,9 @@ CMakeFiles/
 *.pdb
 *.lnk
 
+# CTest run residue (ctest writes Testing/Temporary/ at repo root)
+Testing/
+
 # Local pre-built dependencies (large; provided out-of-band, not source-controlled)
 3rdparty/
 
