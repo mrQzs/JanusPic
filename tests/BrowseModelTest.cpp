@@ -8,8 +8,16 @@
 #include <QtTest/QtTest>
 #include <QDir>
 #include <QImage>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+#include <archive.h>
+#include <archive_entry.h>
+#endif
+
+using janus::core::ArchiveBrowseEntry;
+using janus::ui::ArchiveTreeNode;
 using janus::ui::BrowseModel;
 
 // 在临时目录写真实小 PNG + 子目录，作为可复用夹具。
@@ -18,6 +26,47 @@ static void writePng(const QString& path, int w, int h) {
     img.fill(Qt::gray);
     QVERIFY2(img.save(path, "PNG"), qPrintable(path));
 }
+
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+// F21 片3:zip fixture 现生成(先例 ArchiveExtractorTest)。
+struct ZipItem { QByteArray name; QByteArray data; };
+static bool writeZip(const QString& zipPath, const QVector<ZipItem>& items) {
+    struct archive* a = archive_write_new();
+    if (!a) return false;
+    bool ok = archive_write_set_format_zip(a) == ARCHIVE_OK;
+    ok = ok && archive_write_open_filename(a, zipPath.toLocal8Bit().constData()) == ARCHIVE_OK;
+    for (const ZipItem& it : items) {
+        if (!ok) break;
+        struct archive_entry* e = archive_entry_new();
+        archive_entry_set_pathname(e, it.name.constData());
+        archive_entry_set_filetype(e, AE_IFREG);
+        archive_entry_set_perm(e, 0644);
+        archive_entry_set_size(e, it.data.size());
+        ok = ok && archive_write_header(a, e) == ARCHIVE_OK;
+        if (ok && !it.data.isEmpty())
+            ok = ok && archive_write_data(a, it.data.constData(), it.data.size())
+                          == static_cast<la_ssize_t>(it.data.size());
+        archive_entry_free(e);
+    }
+    archive_write_close(a);
+    archive_write_free(a);
+    return ok;
+}
+
+static QVector<ZipItem> bigZipItems(int n) {
+    QVector<ZipItem> items;
+    for (int i = 0; i < n; ++i)
+        items << ZipItem{QByteArray("bulk/img") + QByteArray::number(i) + ".jpg",
+                         QByteArray(8192, 'x')};
+    return items;
+}
+#endif
+
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+#define REQUIRE_LIBARCHIVE()
+#else
+#define REQUIRE_LIBARCHIVE() QSKIP("libarchive not available in this build")
+#endif
 
 class BrowseModelTest : public QObject {
     Q_OBJECT
@@ -191,6 +240,256 @@ private slots:
         QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
         QCOMPARE(m.currentDir(), b.path());
         QCOMPARE(m.totalImages(), 2);   // b 的两张；a 的过期结果被丢弃
+    }
+
+    // ---- F21 片3 · 归档模式(设计 §4.2) ----
+
+    // 纯函数矩阵(无 libarchive 依赖):扁平/多级/同名前缀/仅根/空目录链。
+    void buildArchiveTreePureMatrix() {
+        auto e = [](int id, const char* dp) {
+            ArchiveBrowseEntry b; b.id = id;
+            b.displayPath = QString::fromUtf8(dp);
+            return b;
+        };
+        // 仅根图片:无子目录。
+        auto root = BrowseModel::buildArchiveTree({e(0, "a.jpg"), e(1, "b.jpg")});
+        QCOMPARE(root.imageCount, 2);
+        QVERIFY(root.dirs.isEmpty());
+        // 多级 + 同名前缀(a vs ab 不得串门)+ 深层中间目录(无直属图片)。
+        auto t = BrowseModel::buildArchiveTree({
+            e(0, "a/1.jpg"), e(1, "ab/2.jpg"), e(2, "a/x/y/3.jpg"),
+            e(3, "root.jpg"),
+        });
+        QCOMPARE(t.imageCount, 1);            // root.jpg
+        QCOMPARE(t.dirs.size(), 2);           // a, ab(名序)
+        QCOMPARE(t.dirs[0].name, QStringLiteral("a"));
+        QCOMPARE(t.dirs[0].imageCount, 1);
+        QCOMPARE(t.dirs[0].dirs.size(), 1);   // a/x
+        QCOMPARE(t.dirs[0].dirs[0].imageCount, 0);   // 中间目录零直属
+        QCOMPARE(t.dirs[0].dirs[0].dirs[0].relPath, QStringLiteral("a/x/y"));
+        QCOMPARE(t.dirs[0].dirs[0].dirs[0].imageCount, 1);
+        QCOMPARE(t.dirs[1].name, QStringLiteral("ab"));
+        // 数字感知名序:ch2 在 ch10 前。
+        auto n = BrowseModel::buildArchiveTree({e(0, "ch10/a.jpg"), e(1, "ch2/b.jpg")});
+        QCOMPARE(n.dirs[0].name, QStringLiteral("ch2"));
+    }
+
+    void enterArchiveLoadsTreeEntriesAndDefaults() {
+        REQUIRE_LIBARCHIVE();
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString zip = QDir(tmp.path()).filePath("comic.cbz");
+        QVERIFY(writeZip(zip, {
+            {QByteArray("ch01/001.jpg"), QByteArray("aa")},
+            {QByteArray("ch01/002.jpg"), QByteArray("bb")},
+            {QByteArray("ch02/001.jpg"), QByteArray("cc")},
+            {QByteArray("cover.png"), QByteArray("pp")},
+            {QByteArray("readme.txt"), QByteArray("tt")},
+        }));
+        BrowseModel m(m_ctx->imageSources());
+        // 磁盘态先设非默认视图,验证 Disk→Archive 快照/归档默认。
+        m.setSort(BrowseModel::SortMode::Size, true);
+        m.setGroupMode(BrowseModel::GroupMode::Date);
+        m.setSearch(QStringLiteral("keepme"));
+        QSignalSpy prog(&m, &BrowseModel::archiveLoadProgress);
+        m.enterArchive(zip);
+        QVERIFY(m.isArchiveMode());
+        QCOMPARE(m.state(), BrowseModel::State::Loading);
+        QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+        // 归档默认视图:Name 升序 · Name 分组 · 搜索清空。
+        QCOMPARE(m.sortMode(), BrowseModel::SortMode::Name);
+        QVERIFY(!m.sortDescending());
+        QCOMPARE(m.groupMode(), BrowseModel::GroupMode::Name);
+        QVERIFY(m.search().isEmpty());
+        // 根视图:2 个虚拟目录 + 1 张直属图片;全包统计 4。
+        QCOMPARE(m.totalFolders(), 2);
+        QCOMPARE(m.totalImages(), 1);
+        QCOMPARE(m.archiveTotalImages(), 4);
+        QVERIFY(m.archiveTotalBytes() > 0);
+        QVERIFY(m.archiveFileBytes() > 0);
+        QCOMPARE(m.archiveDisplayName(), QStringLiteral("comic.cbz"));
+        QVERIFY(prog.count() >= 1);           // 进度至少终值一发
+        // 条目面:虚拟目录 kind/isFolder;图片 name=原名、naturalId 有值。
+        const auto& folderEntry = m.entryAt(0, 0);
+        QCOMPARE(folderEntry.kind, BrowseModel::Kind::ArchiveDir);
+        QVERIFY(folderEntry.isFolder);
+        bool sawCover = false;
+        for (int g = 0; g < m.groupCount(); ++g)
+            for (int r = 0; r < m.itemCount(g); ++r) {
+                const auto& e = m.entryAt(g, r);
+                if (e.kind == BrowseModel::Kind::Image
+                    || e.kind == BrowseModel::Kind::Gif) {
+                    QCOMPARE(e.name, QStringLiteral("cover.png"));
+                    QVERIFY(e.naturalId >= 0);
+                    QVERIFY(QFileInfo::exists(e.path));   // 真实临时文件
+                    sawCover = true;
+                }
+            }
+        QVERIFY(sawCover);
+        // 树结构。
+        QCOMPARE(m.archiveTree().dirs.size(), 2);
+        QCOMPARE(m.archiveTree().imageCount, 1);
+#endif
+    }
+
+    void archiveInnerDirNavigationAndLeaveRestores() {
+        REQUIRE_LIBARCHIVE();
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+        QTemporaryDir disk; QVERIFY(disk.isValid());
+        writePng(QDir(disk.path()).filePath("d.png"), 8, 8);
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString zip = QDir(tmp.path()).filePath("m.zip");
+        QVERIFY(writeZip(zip, {
+            {QByteArray("ch01/001.jpg"), QByteArray("aa")},
+            {QByteArray("ch01/002.jpg"), QByteArray("bb")},
+            {QByteArray("root.jpg"), QByteArray("rr")},
+        }));
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(disk.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        m.setSort(BrowseModel::SortMode::Type, true);
+        m.setSearch(QStringLiteral("d"));
+
+        m.enterArchive(zip);
+        QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+        QCOMPARE(m.totalImages(), 1);         // 根:root.jpg
+        m.setArchiveInnerDir(QStringLiteral("ch01"));
+        QCOMPARE(m.archiveInnerDir(), QStringLiteral("ch01"));
+        QCOMPARE(m.totalImages(), 2);
+        QCOMPARE(m.totalFolders(), 0);
+        m.setArchiveInnerDir(QString());      // 回根
+        QCOMPARE(m.totalImages(), 1);
+
+        m.leaveArchive();                      // 回磁盘 + 恢复快照
+        QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+        QVERIFY(!m.isArchiveMode());
+        QCOMPARE(m.currentDir(), disk.path());
+        QCOMPARE(m.sortMode(), BrowseModel::SortMode::Type);
+        QVERIFY(m.sortDescending());
+        QCOMPARE(m.search(), QStringLiteral("d"));
+#endif
+    }
+
+    void diskScanCollectsArchiveEntriesAndCounts() {
+        REQUIRE_LIBARCHIVE();
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        QVERIFY(d.mkdir("realdir"));
+        writePng(d.filePath("pic.png"), 8, 8);
+        { QFile f(d.filePath("comic.cbz"));                 // 假字节即可(扫描只看后缀)
+          QVERIFY(f.open(QIODevice::WriteOnly)); f.write("zipzip"); }
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        QCOMPARE(m.totalFolders(), 1);                       // 压缩包不算文件夹
+        QCOMPARE(m.totalArchives(), 1);
+        QCOMPARE(m.totalImages(), 1);
+        bool sawArchive = false;
+        for (int g = 0; g < m.groupCount(); ++g)
+            for (int r = 0; r < m.itemCount(g); ++r) {
+                const auto& e = m.entryAt(g, r);
+                if (e.kind == BrowseModel::Kind::Archive) {
+                    QVERIFY(e.isFolder);                     // 可进入不可解码
+                    QCOMPARE(e.name, QStringLiteral("comic.cbz"));
+                    sawArchive = true;
+                }
+            }
+        QVERIFY(sawArchive);
+#endif
+    }
+
+    // 交叉序列(设计 §4.2 状态机六条)。
+    void crossSourceSequences() {
+        REQUIRE_LIBARCHIVE();
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+        QTemporaryDir disk; QVERIFY(disk.isValid());
+        writePng(QDir(disk.path()).filePath("d1.png"), 8, 8);
+        writePng(QDir(disk.path()).filePath("d2.png"), 8, 8);
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString big = QDir(tmp.path()).filePath("big.zip");
+        QVERIFY(writeZip(big, bigZipItems(400)));
+        const QString smallZip = QDir(tmp.path()).filePath("small.zip");
+        QVERIFY(writeZip(smallZip, {{QByteArray("only.jpg"), QByteArray("x")}}));
+
+        // ① 磁盘扫描在飞 → enterArchive:旧磁盘结果不得覆盖归档视图。
+        {
+            BrowseModel m(m_ctx->imageSources());
+            m.setDirectory(disk.path());
+            m.enterArchive(smallZip);          // 不等磁盘完成
+            QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+            QVERIFY(m.isArchiveMode());
+            QCOMPARE(m.archiveTotalImages(), 1);
+            QTest::qWait(80);                  // 磁盘旧回投若穿透会改状态
+            QVERIFY(m.isArchiveMode());
+            QCOMPARE(m.totalImages(), 1);
+        }
+        // ② 归档 Loading 中 setDirectory:隐式退出,磁盘胜出,旧归档不穿透。
+        {
+            BrowseModel m(m_ctx->imageSources());
+            m.enterArchive(big);
+            QCOMPARE(m.state(), BrowseModel::State::Loading);
+            m.setDirectory(disk.path());
+            QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+            QVERIFY(!m.isArchiveMode());
+            QCOMPARE(m.totalImages(), 2);
+            QTest::qWait(120);
+            QVERIFY(!m.isArchiveMode());       // 旧归档 finished 不得复活
+            QCOMPARE(m.totalImages(), 2);
+        }
+        // ③ A→B 换档 latest-wins。
+        {
+            BrowseModel m(m_ctx->imageSources());
+            m.enterArchive(big);
+            m.enterArchive(smallZip);
+            QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+            QCOMPARE(m.archiveDisplayName(), QStringLiteral("small.zip"));
+            QCOMPARE(m.archiveTotalImages(), 1);
+        }
+        // ④ Loading 中 leaveArchive:取消抽取,回磁盘。
+        {
+            BrowseModel m(m_ctx->imageSources());
+            m.setDirectory(disk.path());
+            QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+            m.enterArchive(big);
+            QCOMPARE(m.state(), BrowseModel::State::Loading);
+            m.leaveArchive();
+            QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Ready, 15000);
+            QVERIFY(!m.isArchiveMode());
+            QCOMPARE(m.totalImages(), 2);
+        }
+        // ⑤ Loading/Error 态 setArchiveInnerDir no-op。
+        {
+            BrowseModel m(m_ctx->imageSources());
+            m.enterArchive(big);
+            m.setArchiveInnerDir(QStringLiteral("bulk"));
+            QCOMPARE(m.archiveInnerDir(), QString());       // Loading no-op
+            m.enterArchive(QDir(tmp.path()).filePath("nope.zip"));   // 不存在
+            QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Error, 15000);
+            m.setArchiveInnerDir(QStringLiteral("bulk"));
+            QCOMPARE(m.archiveInnerDir(), QString());       // Error no-op
+        }
+#endif
+    }
+
+    void archiveErrorSurfacesTypedText() {
+        REQUIRE_LIBARCHIVE();
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString fake = QDir(tmp.path()).filePath("fake.zip");
+        { QFile f(fake); QVERIFY(f.open(QIODevice::WriteOnly));
+          f.write("this is not a zip"); }
+        BrowseModel m(m_ctx->imageSources());
+        QString detail;
+        connect(&m, &BrowseModel::stateChanged, &m,
+                [&detail](BrowseModel::State s, const QString& d) {
+                    if (s == BrowseModel::State::Error) detail = d;
+                });
+        m.enterArchive(fake);
+        QTRY_COMPARE_WITH_TIMEOUT(m.state(), BrowseModel::State::Error, 15000);
+        QVERIFY2(detail.contains(QStringLiteral("无法读取")), qPrintable(detail));
+        QVERIFY(m.isArchiveMode());            // 错误态仍在归档模式(arcbar 可关)
+#endif
     }
 };
 

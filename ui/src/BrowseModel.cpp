@@ -11,6 +11,7 @@
 #include <QSet>
 #include <QtConcurrent>
 #include <algorithm>
+#include <functional>
 
 namespace janus::ui {
 
@@ -53,23 +54,29 @@ void BrowseModel::setState(State s, const QString& detail) {
 }
 
 void BrowseModel::setDirectory(const QString& dir) {
+    ++m_sourceEpoch;                      // 片3:任一源切换入口统一推进
+    if (m_mode == SourceMode::Archive) exitArchiveToDisk();   // 隐式退出归档
     m_dir = dir;
     const quint64 gen = ++m_generation;   // 作废上一次扫描
     setState(State::Loading, {});
     m_folders.clear(); m_images.clear(); m_groups.clear();
     emit reset();
-    // 扩展名快照在 GUI 线程取:worker 若持 registry 裸指针,退出期(浏览器
+    // 扩展名快照在 GUI 线程取:worker 若持 registry 裸指针,退出时(浏览器
     // 先毁 → CoreContext 毁 → 全局线程池才排空排队任务)会解引用悬空指针。
     // 快照后 lambda 全按值捕获,任务与宿主对象生命周期彻底解耦。
     QSet<QString> imgExt;
     if (m_registry)
         for (const QString& e : m_registry->supportedExtensions())
             imgExt.insert(e.toUpper());
+    QSet<QString> arcExt;   // 片3:归档扩展并入(独立于图片扩展,勿混)
+    for (const QString& e : janus::core::ArchiveBrowseSession::archiveExtensions())
+        arcExt.insert(e.toUpper());
     m_watcher->setFuture(QtConcurrent::run(
-        [imgExt, dir, gen] { return scan(imgExt, dir, gen); }));
+        [imgExt, arcExt, dir, gen] { return scan(imgExt, arcExt, dir, gen); }));
 }
 
 BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
+                                          const QSet<QString>& arcExt,
                                           const QString& dir, quint64 generation) {
     ScanResult r; r.dir = dir; r.generation = generation;
     QDir d(dir);
@@ -89,6 +96,15 @@ BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
             r.folders.push_back(e);
         } else {
             e.ext = fi.suffix().toUpper();
+            if (arcExt.contains(e.ext)) {
+                // 片3(Kind 矩阵):压缩包=可进入不可解码的容器,入 folders
+                // 通道与文件夹并排;childCount 不解压不可知,恒 0 不显示。
+                e.isFolder = true;
+                e.kind = Kind::Archive;
+                e.bytes = fi.size();
+                r.folders.push_back(e);
+                continue;
+            }
             if (!imgExt.contains(e.ext)) continue;   // 非受支持图片：跳过
             e.kind  = kindForExt(e.ext);
             e.bytes = fi.size();
@@ -101,18 +117,34 @@ BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
 }
 
 void BrowseModel::onScanFinished() {
-    const ScanResult r = m_watcher->result();
-    if (r.generation != m_generation) return;   // 过期结果丢弃（F8）
-    if (!r.ok) { setState(State::Error, r.error); m_folders.clear(); m_images.clear(); m_groups.clear(); emit reset(); return; }
-    m_folders = r.folders;
-    m_images  = r.images;
-    rebuildGroups();
-    setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
-    emit reset();
+    if (m_mode != SourceMode::Archive) {
+        const ScanResult r = m_watcher->result();
+        if (r.generation != m_generation) return;   // 过期结果丢弃（F8）
+        if (!r.ok) { setState(State::Error, r.error); m_folders.clear(); m_images.clear(); m_groups.clear(); emit reset(); return; }
+        m_folders = r.folders;
+        m_images  = r.images;
+        rebuildGroups();
+        setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+        emit reset();
+    }
+    // 片3:归档模式下旧磁盘扫描回投一律丢弃(mode 已切,generation 亦已推进
+    // ——双闸;watcher result 仍须取走防悬挂?QFutureWatcher 无须显式取)。
 }
 
 int    BrowseModel::totalImages()  const { return m_images.size(); }
-int    BrowseModel::totalFolders() const { return m_folders.size(); }
+int    BrowseModel::totalFolders() const {
+    // 片3(Kind 矩阵):按 kind 计数——磁盘=Folder,归档模式=ArchiveDir;
+    // 压缩包条目不算文件夹(独立 totalArchives)。
+    int n = 0;
+    for (const Entry& e : m_folders)
+        if (e.kind == Kind::Folder || e.kind == Kind::ArchiveDir) ++n;
+    return n;
+}
+int    BrowseModel::totalArchives() const {
+    int n = 0;
+    for (const Entry& e : m_folders) if (e.kind == Kind::Archive) ++n;
+    return n;
+}
 qint64 BrowseModel::totalBytes()   const {
     qint64 t = 0; for (const Entry& e : m_images) t += e.bytes; return t;
 }
@@ -208,6 +240,211 @@ void BrowseModel::setSearch(const QString& text) {
         setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
         emit reset();
     }
+}
+
+// ---- F21 片3 · 归档模式(设计 §4.2 双源状态机) ----
+
+QString BrowseModel::archivePath() const {
+    return m_session ? m_session->archivePath() : QString();
+}
+QString BrowseModel::archiveDisplayName() const {
+    return m_session ? QFileInfo(m_session->archivePath()).fileName() : QString();
+}
+quint64 BrowseModel::archiveTotalBytes() const {
+    quint64 t = 0;
+    for (const auto& e : m_archiveEntries) t += e.bytes;
+    return t;
+}
+quint64 BrowseModel::archiveFileBytes() const {
+    return m_session ? m_session->archiveFileBytes() : 0;
+}
+
+QString BrowseModel::archiveErrorText(janus::core::ArchiveBrowseStatus st) {
+    using S = janus::core::ArchiveBrowseStatus;
+    switch (st) {
+        case S::Encrypted:      return QStringLiteral("此压缩包已加密——密码支持在路上");
+        case S::Corrupt:        return QStringLiteral("无法读取:文件损坏或格式不支持");
+        case S::Empty:
+        case S::NoImages:       return QStringLiteral("压缩包内没有可显示的图片");
+        case S::BudgetExceeded: return QStringLiteral("压缩包过大,超出安全预算");
+        case S::DiskFull:       return QStringLiteral("磁盘空间不足,无法读取压缩包");
+        case S::NotAnArchive:
+        case S::IoError:
+        default:                return QStringLiteral("无法读取此压缩包");
+    }
+}
+
+void BrowseModel::enterArchive(const QString& archivePath) {
+    ++m_sourceEpoch;
+    ++m_generation;                        // 作废在途磁盘扫描(旧回投双闸)
+    if (m_mode == SourceMode::Disk) {
+        // 二审中2:Disk→Archive 才快照;Archive→Archive 换档保留原磁盘快照。
+        m_diskSnapshot = ViewSnapshot{m_sortMode, m_descending, m_groupMode, m_search};
+    }
+    m_mode = SourceMode::Archive;
+    m_archiveInner.clear();
+    m_archiveEntries.clear();
+    m_archiveTree = ArchiveTreeNode{};
+    // 归档默认视图:Name 升序 · Name 分组 · 搜索清空(=自然序,与 viewer 一致)。
+    m_sortMode = SortMode::Name;
+    m_descending = false;
+    m_groupMode = GroupMode::Name;
+    m_search.clear();
+
+    // 每次进入建新会话:旧会话析构即取消在飞+断连,回调隔离天然成立。
+    QStringList exts;
+    if (m_registry)
+        for (const QString& e : m_registry->supportedExtensions())
+            exts << e.toLower();
+    m_session = std::make_unique<janus::core::ArchiveBrowseSession>(exts);
+    connect(m_session.get(), &janus::core::ArchiveBrowseSession::progress,
+            this, [this](int n) {
+                if (m_mode == SourceMode::Archive) emit archiveLoadProgress(n);
+            });
+    connect(m_session.get(), &janus::core::ArchiveBrowseSession::finished,
+            this, &BrowseModel::onArchiveFinished);
+
+    m_folders.clear(); m_images.clear(); m_groups.clear();
+    setState(State::Loading, {});
+    emit reset();
+    m_session->open(archivePath);
+}
+
+void BrowseModel::onArchiveFinished() {
+    // 三元核验:mode+发信者身份(epoch 语义由「每次进入新建会话+断连」承载,
+    // 此处再验 sender 防御 queued 残留)。
+    if (m_mode != SourceMode::Archive || sender() != m_session.get()) return;
+    const auto st = m_session->status();
+    if (st != janus::core::ArchiveBrowseStatus::Ok) {
+        m_archiveEntries.clear();
+        m_archiveTree = ArchiveTreeNode{};
+        m_folders.clear(); m_images.clear(); m_groups.clear();
+        setState(State::Error, archiveErrorText(st));
+        emit reset();
+        return;
+    }
+    m_archiveEntries = m_session->entries();
+    m_archiveTree = buildArchiveTree(m_archiveEntries);
+    applyArchiveView();
+}
+
+void BrowseModel::exitArchiveToDisk() {
+    m_session.reset();                     // 取消在飞+释放会话(目录随 worker 退)
+    m_mode = SourceMode::Disk;
+    m_archiveInner.clear();
+    m_archiveEntries.clear();
+    m_archiveTree = ArchiveTreeNode{};
+    if (m_diskSnapshot) {                  // 二审中2:Archive→Disk 一律恢复
+        m_sortMode   = m_diskSnapshot->sort;
+        m_descending = m_diskSnapshot->descending;
+        m_groupMode  = m_diskSnapshot->group;
+        m_search     = m_diskSnapshot->search;
+        m_diskSnapshot.reset();
+    }
+}
+
+void BrowseModel::leaveArchive() {
+    if (m_mode != SourceMode::Archive) return;
+    ++m_sourceEpoch;
+    exitArchiveToDisk();
+    setDirectory(m_dir);                   // 回进归档前的磁盘目录重扫
+}
+
+void BrowseModel::setArchiveInnerDir(const QString& rel) {
+    // Loading/Error 期 no-op(设计 §4.2:仅 Ready/Empty 生效)。
+    if (m_mode != SourceMode::Archive) return;
+    if (m_state != State::Ready && m_state != State::Empty) return;
+    if (rel == m_archiveInner) return;
+    m_archiveInner = rel;
+    applyArchiveView();
+}
+
+// 由全包条目 + 当前虚拟目录重建 folders/images 集合,复用分组/排序/搜索管线。
+void BrowseModel::applyArchiveView() {
+    m_folders.clear();
+    m_images.clear();
+
+    // 定位当前虚拟目录节点(找不到=已失效,回根)。
+    const ArchiveTreeNode* cur = &m_archiveTree;
+    if (!m_archiveInner.isEmpty()) {
+        const QStringList parts = m_archiveInner.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        for (const QString& part : parts) {
+            const ArchiveTreeNode* next = nullptr;
+            for (const ArchiveTreeNode& d : cur->dirs)
+                if (d.name == part) { next = &d; break; }
+            if (!next) { m_archiveInner.clear(); cur = &m_archiveTree; break; }
+            cur = next;
+        }
+    }
+
+    for (const ArchiveTreeNode& d : cur->dirs) {
+        Entry e;
+        e.path = d.relPath;                // 虚拟目录以 relPath 为身份(激活分流)
+        e.name = d.name;
+        e.isFolder = true;
+        e.kind = Kind::ArchiveDir;
+        e.childCount = d.imageCount + int(d.dirs.size());   // 直接条目数口径
+        m_folders.push_back(e);
+    }
+    const QString prefix =
+        m_archiveInner.isEmpty() ? QString() : m_archiveInner + QLatin1Char('/');
+    for (const auto& a : m_archiveEntries) {
+        // 直属图片:displayPath 去掉前缀后不再含 '/'。
+        if (!a.displayPath.startsWith(prefix)) continue;
+        const QString rest = a.displayPath.mid(prefix.size());
+        if (rest.isEmpty() || rest.contains(QLatin1Char('/'))) continue;
+        Entry e;
+        e.path = a.tempFilePath;           // 真实临时文件:缩略图/详情直接可加载
+        e.name = rest;                     // 显示原条目名(非带索引前缀的临时名)
+        e.ext = a.suffix.toUpper();
+        e.kind = kindForExt(e.ext);
+        e.bytes = qint64(a.bytes);
+        if (a.mtimeSecs > 0)
+            e.mtime = QDateTime::fromSecsSinceEpoch(a.mtimeSecs);
+        e.naturalId = a.id;
+        m_images.push_back(e);
+    }
+    rebuildGroups();
+    setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+    emit reset();
+}
+
+ArchiveTreeNode BrowseModel::buildArchiveTree(
+    const QVector<janus::core::ArchiveBrowseEntry>& entries) {
+    ArchiveTreeNode root;
+    // 两遍:先按路径建目录骨架+计直属图片数,再全树子目录名序排序。
+    for (const auto& e : entries) {
+        const QStringList parts =
+            e.displayPath.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        ArchiveTreeNode* cur = &root;
+        for (int i = 0; i + 1 < parts.size(); ++i) {   // 末段=文件名,不建目录
+            ArchiveTreeNode* next = nullptr;
+            for (ArchiveTreeNode& d : cur->dirs)
+                if (d.name == parts[i]) { next = &d; break; }
+            if (!next) {
+                ArchiveTreeNode fresh;
+                fresh.name = parts[i];
+                fresh.relPath = cur->relPath.isEmpty()
+                    ? parts[i] : cur->relPath + QLatin1Char('/') + parts[i];
+                cur->dirs.append(fresh);
+                next = &cur->dirs.last();
+            }
+            cur = next;
+        }
+        if (!parts.isEmpty()) ++cur->imageCount;       // 末段落在其父目录
+    }
+    QCollator coll;
+    coll.setNumericMode(true);
+    coll.setCaseSensitivity(Qt::CaseInsensitive);
+    std::function<void(ArchiveTreeNode&)> sortDirs = [&](ArchiveTreeNode& n) {
+        std::sort(n.dirs.begin(), n.dirs.end(),
+                  [&coll](const ArchiveTreeNode& a, const ArchiveTreeNode& b) {
+                      return coll.compare(a.name, b.name) < 0;
+                  });
+        for (ArchiveTreeNode& d : n.dirs) sortDirs(d);
+    };
+    sortDirs(root);
+    return root;
 }
 
 }  // namespace janus::ui

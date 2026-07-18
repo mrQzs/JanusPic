@@ -2027,9 +2027,15 @@ target_include_directories(tBrowseModel PRIVATE
     ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tBrowseModel PRIVATE
     janus::janus-core janus::janus-base Qt6::Gui Qt6::Concurrent Qt6::Test)
+if(JANUS_HAS_LIBARCHIVE)
+    # F21 片3:归档模式用例——libarchive 供测试内 zip fixture 现生成;无库
+    # 构建下归档用例 QSKIP(REQUIRE_LIBARCHIVE 宏门)。
+    target_link_libraries(tBrowseModel PRIVATE janus::libarchive)
+    target_compile_definitions(tBrowseModel PRIVATE JANUS_TEST_HAS_LIBARCHIVE=1)
+endif()
 add_test(NAME BrowseModel COMMAND tBrowseModel)
 set_tests_properties(BrowseModel PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
 
 # 文件浏览 · BreadcrumbBar 面包屑（内部 ui 类，编入测试 exe;F21 浏览器片2 起
 # 依赖 IconRepository(导出头静态编入,先例 tAnnotationDialog)）。
