@@ -808,12 +808,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_thumbControls->setProperty("janusDockControls", true);
     m_thumbControls->setAttribute(Qt::WA_StyledBackground, true);
     m_thumbControlsLayout = new QHBoxLayout(m_thumbControls);
-    {
-        const int fhD = m_thumbControls->fontMetrics().height();
-        m_thumbControlsLayout->setContentsMargins(
-            qRound(fhD * 0.9), qRound(fhD * 0.4),
-            qRound(fhD * 0.9), qRound(fhD * 0.4));
-    }
+    updateDockControlsMetrics();   // 复核修正(低2):边距字高派生,FontChange 重算
     m_thumbControlsLayout->setSpacing(8);
     // 领字「缩略图栏」(设计 .dock-controls .label:text-xs faint)。
     auto* dockLabel = new QLabel(QStringLiteral("缩略图栏"), m_thumbControls);
@@ -1754,13 +1749,26 @@ void MainWindow::retintDockToggle() {
     }
     m_dockHandle->retint(t);
     // S-MAIN:坞控制条「文件浏览」入口的文件夹图标同批重打(位图非 QSS,
-    // 主题/字号变化经本函数收敛;TextMuted 随 minisel 文字弱化口径)。
+    // 主题/字号/DPR 变化经本函数收敛)。复核修正(低3):新稿 .minisel .i
+    // 用 text-faint,与手柄的 muted 分开取色。
     if (m_dockBrowseBtn) {
+        const QColor faint = ts ? ts->color(ThemeToken::TextFaint)
+                                : palette().color(QPalette::PlaceholderText);
         const int side = std::max(12, m_dockBrowseBtn->fontMetrics().height() - 2);
         m_dockBrowseBtn->setIconSize(QSize(side, side));
         m_dockBrowseBtn->setIcon(
-            IconRepository::icon(QStringLiteral("folder"), t.icon, side));
+            IconRepository::icon(QStringLiteral("folder"), faint, side));
     }
+}
+
+// S-MAIN 复核修正(低2):坞控制条边距按字高派生——构造与 FontChange 级联
+// 收尾各算一次(设计 7px/16px @13)。
+void MainWindow::updateDockControlsMetrics() {
+    if (!m_thumbControls || !m_thumbControlsLayout) return;
+    const int fhD = m_thumbControls->fontMetrics().height();
+    m_thumbControlsLayout->setContentsMargins(
+        qRound(fhD * 0.9), qRound(fhD * 0.4),
+        qRound(fhD * 0.9), qRound(fhD * 0.4));
 }
 
 // 片2:坞折叠手柄跟随——箭头方向(坞显隐)、位置(坞顶缘/收起后 central
@@ -1962,6 +1970,12 @@ void MainWindow::changeEvent(QEvent* e) {
         // 还是旧值,队列化到事件级联收尾后再刷新(this 亡则自动取消)。
         QMetaObject::invokeMethod(this, &MainWindow::refreshDockToggle,
                                   Qt::QueuedConnection);
+        // S-MAIN 复核修正(中2/低2):浏览入口图标尺寸与坞控制条边距同为
+        // 字高派生——级联收尾后重打/重算(retintDockToggle 兼管该图标)。
+        QMetaObject::invokeMethod(this, &MainWindow::retintDockToggle,
+                                  Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &MainWindow::updateDockControlsMetrics,
+                                  Qt::QueuedConnection);
         // 渐变锚点防御性跟随(修正片二轮 Codex 中级项,实证不复现:全局 QSS
         // font-size 钉死字号且应用级样式表禁用字体传播,FontChange 改不动
         // chrome 几何;此处一行防未来放开钉死后锚点滞留,0 定时器自去重)。
@@ -2073,6 +2087,7 @@ bool MainWindow::event(QEvent* e) {
     const bool handled = QMainWindow::event(e);
     if (e->type() == QEvent::DevicePixelRatioChange) {
         retintQuickBar();
+        retintDockToggle();     // S-MAIN 复核修正(中2):浏览入口图标按新 DPR 重打
         updateViewportHint();   // R1/T2.3:DPR 变化 → 物理像素预算随之更新
         scheduleMenuBarGradientUpdate();   // 字体度量变 → 簇宽变 → 重锚渐变
     }
@@ -4656,7 +4671,9 @@ bool MainWindow::addThumbnailControl(const QString& id, QWidget* widget) {
     widget->setParent(m_thumbControls);
     widget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     // 插件排序控件插在 stretch 左侧(stretch 右侧是常驻的缩略图大小组)。
-    const int insertAt = int(m_thumbControlWidgets.size());
+    // S-MAIN 复核修正(低1):index 0 是领字「缩略图栏」——插件控件锚在其后
+    // (+1),领字保持行首。
+    const int insertAt = 1 + int(m_thumbControlWidgets.size());
     m_thumbControlsLayout->insertWidget(insertAt, widget);
     m_thumbControlWidgets.insert(id, widget);
     if (m_thumbControls) m_thumbControls->setVisible(true);

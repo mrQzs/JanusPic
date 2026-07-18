@@ -93,6 +93,8 @@ private:
         m_sort = new QComboBox(m_widget);
         m_sort->setObjectName(QStringLiteral("sortingSortCombo"));
         m_sort->setProperty("janusMiniSel", true);
+        // 复核修正(中3):去领字后读屏无控件名(Value「名称」不能替代 Name)。
+        m_sort->setAccessibleName(QStringLiteral("排序方式"));
         m_sort->addItem(QStringLiteral("名称"), QStringLiteral("name"));
         m_sort->addItem(QStringLiteral("修改时间"), QStringLiteral("mtime"));
         m_sort->addItem(QStringLiteral("大小"), QStringLiteral("size"));
@@ -103,6 +105,7 @@ private:
         m_filter = new QLineEdit(m_widget);
         m_filter->setObjectName(QStringLiteral("sortingFilterEdit"));
         m_filter->setProperty("janusMiniSel", true);
+        m_filter->setAccessibleName(QStringLiteral("筛选文件名"));   // 复核修正(中3)
         m_filter->setPlaceholderText(QStringLiteral("筛选文件名"));
         m_filter->setClearButtonEnabled(true);
         m_filter->setMinimumWidth(180);

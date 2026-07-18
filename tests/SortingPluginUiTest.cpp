@@ -4,6 +4,8 @@
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/ThemeStyleSheet.h"   // S-MAIN:真 QSS 像素级勾断言
+#include "janus/core/ThemeTokens.h"
 #include "janus/plugin/PluginManager.h"
 
 #include <QtTest>
@@ -17,6 +19,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QTemporaryDir>
@@ -103,6 +107,47 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
     QVERIFY(combo->property("janusMiniSel").toBool());
     QVERIFY(desc->property("janusDockCheck").toBool());
     QVERIFY(filter->property("janusMiniSel").toBool());
+    // 复核修正(中3):去领字后读屏须有控件名。
+    QCOMPARE(combo->accessibleName(), QStringLiteral("排序方式"));
+    QCOMPARE(filter->accessibleName(), QStringLiteral("筛选文件名"));
+    // 复核修正(低1):领字「缩略图栏」保持行首,插件控件锚其后。
+    if (auto* label = window.findChild<QLabel*>(
+            QStringLiteral("dockControlsLabel"))) {
+        auto* row = label->parentWidget();
+        QVERIFY(row && row->layout());
+        const int labelIdx = row->layout()->indexOf(label);
+        const int plugIdx  = row->layout()->indexOf(combo->parentWidget());
+        QVERIFY2(labelIdx == 0 && plugIdx > labelIdx,
+                 "插件控件不得把领字挤出行首");
+    }
+    // 复核修正(中1,像素级):真 QSS 下勾选中指示器应有 accent 实底 + 资源
+    // 白✓(data URI 曾全 DPR 出空图,只剩色块)。
+    {
+        const QString qss = janus::core::generateStyleSheet(
+            janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer);
+        qApp->setStyleSheet(qss);
+        desc->setChecked(true);
+        desc->ensurePolished();
+        QTest::qWait(30);
+        const QImage shot = desc->grab().toImage();
+        const QColor accent = janus::core::tokenColor(
+            janus::plugin::ThemeToken::AccentCyan, janus::plugin::ThemeMode::Light);
+        bool sawAccent = false, sawTick = false;
+        const int side = qMin(shot.height(), 22);   // 指示器在左端
+        for (int y = 0; y < side && !(sawAccent && sawTick); ++y)
+            for (int x = 0; x < qMin(shot.width(), 26); ++x) {
+                const QColor c = shot.pixelColor(x, y);
+                if (qAbs(c.red() - accent.red()) <= 28
+                    && qAbs(c.green() - accent.green()) <= 28
+                    && qAbs(c.blue() - accent.blue()) <= 28)
+                    sawAccent = true;
+                if (c.red() > 235 && c.green() > 235 && c.blue() > 235)
+                    sawTick = true;
+            }
+        qApp->setStyleSheet(QString());   // 撤全局 QSS,不污染后续用例
+        QVERIFY2(sawAccent, "勾选中指示器应有 accent 实底");
+        QVERIFY2(sawTick, "勾选中指示器应画出资源白✓(data URI 曾失效)");
+    }
 
     QListView* thumbs = thumbnailView(window);
     QVERIFY(thumbs);

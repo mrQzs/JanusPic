@@ -119,8 +119,13 @@ QMenu::item { padding: 5px 24px 5px 12px; border-radius: 6px; }
 QMenu::item:selected { background-color: %accent%; color: %text-on-accent%; }
 QMenu::separator { height: 1px; background: %hairline%; margin: 4px 8px; }
 /* 状态栏(S-MAIN,新稿 app.css .statusbar):surface 底(曾误用 sunken)+
-   hairline 顶线,muted 小字。 */
+   hairline 顶线,muted 小字。复核修正(中4):xs 字号须落到常驻 QLabel 段
+   (否则被全局 QWidget 基准字号压住,临时消息与常驻段字号分裂、栏高被大
+   标签撑起);#sbMono 等宽族同因被全局族名覆盖,以 id 选择器保住(等宽
+   数字即表格数字,tabular-nums 随之达成)。 */
 QStatusBar { background-color: %surface%; color: %text-muted%; border-top: 1px solid %hairline%; font-size: %font-size-xs%; }
+QStatusBar QLabel { background: transparent; color: %text-muted%; font-size: %font-size-xs%; }
+QStatusBar QLabel#sbMono { font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace; }
 QStatusBar::item { border: none; }
 QPushButton {
     background-color: %surface-raised%;
@@ -380,7 +385,15 @@ QCheckBox[janusDockCheck="true"]::indicator {
 QCheckBox[janusDockCheck="true"]::indicator:checked {
     background-color: %accent%;
     border-color: %accent%;
-    image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCc+PHBhdGggZD0nTTUgMTIuNWw0LjYgNC41TDE5IDcnIGZpbGw9J25vbmUnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMy4yJyBzdHJva2UtbGluZWNhcD0ncm91bmQnIHN0cm9rZS1saW5lam9pbj0ncm91bmQnLz48L3N2Zz4=);
+    /* 复核修正(中1):QSS image: 不解码 data URI(按文件名走 QIcon,全 DPR
+       出空图)——改 Qt 资源 SVG,icon engine 按逻辑尺寸与 DPR 栅格化。 */
+    image: url(:/janus/dock-check.svg);
+}
+/* 复核修正(中5):minisel 属性段与 :focus 同特异度、书写在后会盖掉全局
+   focus 描边——补属性+伪类(更高特异度)的键盘焦点反馈。 */
+QComboBox[janusMiniSel="true"]:focus, QLineEdit[janusMiniSel="true"]:focus,
+QToolButton[janusMiniSel="true"]:focus {
+    border-color: %accent%;
 }
 )");
 

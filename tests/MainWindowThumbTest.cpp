@@ -3,6 +3,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/ThemeStyleSheet.h"   // S-MAIN:真 QSS 字号命中断言
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 
@@ -313,6 +314,34 @@ void MainWindowThumbTest::dockControlsCarryMainChromeForm() {
     QVERIFY(spy.isValid());
     browse->click();
     QCOMPARE(spy.count(), 1);            // 与 文件▸浏览… 同链
+
+    // 复核修正(中4/低4,真 QSS 命中而非属性字符串):领字与状态栏常驻段应
+    // 落 xs,#sbMono 保等宽族(全局族名曾把它压掉)。offscreen 下像素口径
+    // 依 DPI 解析,不锚常数——与同 QSS 下的基准字号标签作相对比较。
+    qApp->setStyleSheet(janus::core::generateStyleSheet(
+        janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer));
+    QTest::qWait(50);   // 全局 QSS repolish 级联收敛
+    QLabel* baseLabel = nullptr;   // 「缩略图大小」:无角色属性,吃基准字号
+    for (auto* l : window.findChildren<QLabel*>())
+        if (l->text() == QStringLiteral("缩略图大小")) { baseLabel = l; break; }
+    QVERIFY(baseLabel);
+    label->ensurePolished();
+    baseLabel->ensurePolished();
+    QVERIFY2(label->fontMetrics().height() < baseLabel->fontMetrics().height(),
+             "dockLabel 应命中 xs 字号(小于基准字号标签)");
+    auto* mono = window.findChild<QLabel*>(QStringLiteral("sbMono"));
+    QVERIFY(mono);
+    mono->ensurePolished();
+    QVERIFY2(mono->fontMetrics().height() < baseLabel->fontMetrics().height(),
+             "状态栏常驻段应命中 xs 字号");
+    // offscreen 字体库常把等宽族解析到兜底族(fixedPitch 不可靠)——断言
+    // QSS 请求族已落到控件字体(#sbMono 段命中即全局族名未再压掉)。
+    const QString monoFam = mono->font().family();
+    QVERIFY2(monoFam.contains(QStringLiteral("Mono"))
+                 || monoFam.contains(QStringLiteral("Consolas")),
+             qPrintable(QStringLiteral("sbMono 字体族应为等宽请求族,实为 %1")
+                            .arg(monoFam)));
+    qApp->setStyleSheet(QString());      // 撤全局 QSS,不污染后续用例
 }
 
 int main(int argc, char** argv) {

@@ -1,0 +1,7 @@
+<!-- S-MAIN 复核修正(中1):QSS image: 不解码 data URI(Qt 按文件名走 QIcon),
+     勾图标改走 Qt 资源;SVG icon engine 按目标逻辑尺寸与 DPR 栅格化,免 @2x。 -->
+<RCC>
+  <qresource prefix="/janus">
+    <file alias="dock-check.svg">dock-check.svg</file>
+  </qresource>
+</RCC>

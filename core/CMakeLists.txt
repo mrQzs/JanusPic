@@ -19,6 +19,7 @@ set(_public_headers
 )
 
 set(_sources
+    resources/janus_theme.qrc      # S-MAIN:QSS 资源(勾图标;AUTORCC 编入)
     src/ApngDecoder.cpp
     src/CoreContext.cpp
     src/ScopedPluginContext.cpp

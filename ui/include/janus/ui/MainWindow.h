@@ -198,8 +198,9 @@ private:
     void updateMenuBarGradient();     // 渐变停靠点锚定实际 chrome 布局(Codex 复核)
     void retintFloatToolbar();        // 按当前主题令牌给悬浮工具栏喂色
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏
-    void retintDockToggle();          // 片2:坞折叠手柄随主题令牌换肤
+    void retintDockToggle();          // 片2:坞折叠手柄随主题令牌换肤(+S-MAIN 浏览入口图标)
     void refreshDockToggle();         // 片2:手柄位置/箭头/显隐跟随坞与全屏态
+    void updateDockControlsMetrics(); // S-MAIN 复核修正(低2):控制条边距字高派生重算
     void retintNavArrows();           // 边缘导航箭头底盘随主题令牌换肤
     void refreshNavArrows();          // 箭头显隐(有图)+骑 viewport 左右缘居中
     void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
