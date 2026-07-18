@@ -81,6 +81,8 @@ private slots:
     void reopenSwitchesToNewArchiveLatestWins();
     void notAnArchiveReportsStatus();
     void deferredCleanupRetries();
+    void progressSlotReentrantCloseIsSafe();
+    void deferredRegistryRejectsOutsideBrowseRoot();
 };
 
 void ArchiveBrowseSessionTest::staticProbesForwarded() {
@@ -200,19 +202,25 @@ void ArchiveBrowseSessionTest::closeReleasesTempDirEventually() {
 void ArchiveBrowseSessionTest::destructWhileInFlightIsSafeAndCleans() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     const QString zip = QDir(tmp.path()).absoluteFilePath(u"big.zip"_s);
+    // 片1 复核低3:2000×8KB(解压+落盘+重命名 2000 文件)保证跨过析构点仍
+    // 在飞;泄漏断言用**本次新增目录的精确差集**,不受并行测试父根增删干扰。
     QVector<ZipItem> items;
-    for (int i = 0; i < 400; ++i)
+    for (int i = 0; i < 2000; ++i)
         items << ZipItem{QByteArray("d/img") + QByteArray::number(i) + ".jpg",
-                         QByteArray(4096, 'x'), 0};
+                         QByteArray(8192, 'x'), 0};
     QVERIFY(writeZip(zip, items));
 
     const QSet<QString> before = rootDirs();
+    QString created;
     {
         ArchiveBrowseSession s(kImgExts());
         s.open(zip);
-        QTRY_VERIFY_WITH_TIMEOUT(rootDirs().size() > before.size(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!(rootDirs() - before).isEmpty(), 15000);
+        const QSet<QString> fresh = rootDirs() - before;
+        QCOMPARE(fresh.size(), 1);
+        created = *fresh.begin();
     }   // 在飞析构:GUI 不等 worker,worker 持股目录、退出时删除
-    QTRY_VERIFY_WITH_TIMEOUT(rootDirs().size() <= before.size(), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(created), 15000);
 }
 
 void ArchiveBrowseSessionTest::reopenSwitchesToNewArchiveLatestWins() {
@@ -226,6 +234,7 @@ void ArchiveBrowseSessionTest::reopenSwitchesToNewArchiveLatestWins() {
     QVERIFY(writeZip(zipA, big));
     QVERIFY(writeZip(zipB, {{QByteArray("only.jpg"), QByteArray("b"), 0}}));
 
+    const QSet<QString> before = rootDirs();
     ArchiveBrowseSession s(kImgExts());
     QSignalSpy fin(&s, &ArchiveBrowseSession::finished);
     s.open(zipA);
@@ -235,10 +244,11 @@ void ArchiveBrowseSessionTest::reopenSwitchesToNewArchiveLatestWins() {
     QCOMPARE(s.status(), ArchiveBrowseStatus::Ok);
     QCOMPARE(s.entries().size(), 1);
     QCOMPARE(s.entries()[0].displayPath, u"only.jpg"_s);
-    // A 的目录随其 worker 退出消失,最终父根只剩 B 的一个新目录。
-    QTest::qWait(50);
-    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(
-        QFileInfo(s.entries()[0].tempFilePath).absolutePath()), 15000);
+    // B 的目录在;A 的目录随其 worker 退出消失(片1 复核低3:精确差集断言,
+    // 最终新增目录只剩 B 一个)。
+    const QString bDir = QFileInfo(s.entries()[0].tempFilePath).absolutePath();
+    QVERIFY(QFileInfo::exists(bDir));
+    QTRY_VERIFY_WITH_TIMEOUT((rootDirs() - before) == QSet<QString>{bDir}, 15000);
 }
 
 void ArchiveBrowseSessionTest::notAnArchiveReportsStatus() {
@@ -267,6 +277,35 @@ void ArchiveBrowseSessionTest::deferredCleanupRetries() {
     QVERIFY(QFileInfo::exists(ghost));
     ArchiveBrowseSession::retryDeferredCleanup();
     QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(ghost), 5000);
+}
+
+void ArchiveBrowseSessionTest::progressSlotReentrantCloseIsSafe() {
+    // 片1 复核中1:progress 直连槽内 close()——状态提交先于信号发射,重入
+    // 后旧回调不得复活 entries/installed、不得再发 finished。
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString zip = QDir(tmp.path()).absoluteFilePath(u"r.zip"_s);
+    QVERIFY(writeZip(zip, {{QByteArray("a.jpg"), QByteArray("x"), 0}}));
+    ArchiveBrowseSession s(kImgExts());
+    QSignalSpy prog(&s, &ArchiveBrowseSession::progress);
+    QSignalSpy fin(&s, &ArchiveBrowseSession::finished);
+    connect(&s, &ArchiveBrowseSession::progress, &s, [&s]() { s.close(); });
+    s.open(zip);
+    QTRY_VERIFY_WITH_TIMEOUT(prog.count() >= 1, 15000);
+    QTest::qWait(120);                       // 让潜在的伪 finished 走完队列
+    QCOMPARE(fin.count(), 0);                // 重入 close 作废本结果
+    QVERIFY(s.entries().isEmpty());          // 状态未复活
+    QVERIFY(!s.isLoading());
+}
+
+void ArchiveBrowseSessionTest::deferredRegistryRejectsOutsideBrowseRoot() {
+    // 片1 复核中2:deferred 通道是递归删除入口——browse 根外路径拒登记,
+    // retryDeferredCleanup 绝不触碰(不删、不清空,原样留存)。
+    QTemporaryDir victim; QVERIFY(victim.isValid());
+    { QFile f(victim.path() + u"/keep.txt"_s);
+      QVERIFY(f.open(QIODevice::WriteOnly)); f.write("keep"); }
+    ArchiveBrowseSession::registerDeferredCleanupForTest(victim.path());
+    ArchiveBrowseSession::retryDeferredCleanup();
+    QVERIFY(QFileInfo::exists(victim.path() + u"/keep.txt"_s));   // 毫发无损
 }
 
 QTEST_GUILESS_MAIN(ArchiveBrowseSessionTest)

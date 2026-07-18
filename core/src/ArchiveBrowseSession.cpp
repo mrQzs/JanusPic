@@ -33,31 +33,54 @@ QString browseRootPath() {
 
 // 进程级 deferred 清理登记(二审中1:TaskState 可晚于 session 释放,登记点
 // 必须进程级线程安全;重试点=任一会话 open()/析构 + retryDeferredCleanup())。
-QMutex g_deferredMutex;
-QStringList g_deferredDirs;   // NOLINT: 进程级简单登记表,锁下访问
+// 片1 复核低2:registry 用 intentional-leak 存储——TaskState 可在退出期由尾部
+// worker 最后释放并登记,普通静态对象的析构与之竞态是 UB;泄漏一个小对象换
+// 「活到进程终止」(先例:引擎 CRC 表 magic-static 口径)。
+struct DeferredRegistry {
+    QMutex mutex;
+    QStringList dirs;
+};
+
+DeferredRegistry& deferredRegistry() {
+    static DeferredRegistry* r = new DeferredRegistry;   // 故意不析构
+    return *r;
+}
+
+// 片1 复核中2:登记/删除仅接受 browse 根下路径——deferred 通道是递归删除
+// 入口,任意路径登记(含测试缝误用)不得变成删除任意目录的把手。
+bool isUnderBrowseRoot(const QString& dir) {
+    const QString root = QDir::cleanPath(browseRootPath());
+    const QString clean = QDir::cleanPath(dir);
+    return clean.startsWith(root + QLatin1Char('/'), Qt::CaseInsensitive)
+           && clean.size() > root.size() + 1;
+}
 
 void deferCleanup(const QString& dir) {
-    QMutexLocker lock(&g_deferredMutex);
-    if (!g_deferredDirs.contains(dir)) g_deferredDirs.append(dir);
+    if (!isUnderBrowseRoot(dir)) return;
+    auto& reg = deferredRegistry();
+    QMutexLocker lock(&reg.mutex);
+    if (!reg.dirs.contains(dir)) reg.dirs.append(dir);
 }
 
 }  // namespace
 
 void ArchiveBrowseSession::retryDeferredCleanup() {
+    auto& reg = deferredRegistry();
     QStringList todo;
     {
-        QMutexLocker lock(&g_deferredMutex);
-        todo = std::exchange(g_deferredDirs, {});
+        QMutexLocker lock(&reg.mutex);
+        todo = std::exchange(reg.dirs, {});
     }
     QStringList still;
     for (const QString& dir : todo) {
+        if (!isUnderBrowseRoot(dir)) continue;   // 纵深:删除前再验
         QDir d(dir);
         if (d.exists() && !d.removeRecursively()) still.append(dir);
     }
     if (!still.isEmpty()) {
-        QMutexLocker lock(&g_deferredMutex);
+        QMutexLocker lock(&reg.mutex);
         for (const QString& dir : still)
-            if (!g_deferredDirs.contains(dir)) g_deferredDirs.append(dir);
+            if (!reg.dirs.contains(dir)) reg.dirs.append(dir);
     }
 }
 
@@ -202,20 +225,22 @@ void ArchiveBrowseSession::open(const QString& archivePath) {
                 d->watcher->deleteLater();
                 d->watcher = nullptr;
                 if (d->pollTimer) d->pollTimer->stop();
-                // 终值补发(轮询粒度可能没逮到最后几条;「已抽取 n 张」收口)。
-                if (d->active) {
-                    const int n =
-                        d->active->progressCount.load(std::memory_order_relaxed);
-                    if (n > d->lastProgress) {
-                        d->lastProgress = n;
-                        emit progress(n);
-                    }
-                }
+                // 片1 复核中1:先完成全部状态提交、再发信号——progress 直连槽
+                // 可 close()/open(B),若提交在 emit 之后,槽返回后旧回调会把
+                // 已清的状态复活。终值取自 active(补发轮询没逮到的尾巴)。
+                const int n = d->active
+                    ? d->active->progressCount.load(std::memory_order_relaxed)
+                    : 0;
                 d->active.reset();
                 d->loading = false;
                 d->status = r.status;
                 d->entries = r.entries;
                 d->installed = r.task;    // 续持目录
+                if (n > d->lastProgress) {
+                    d->lastProgress = n;
+                    emit progress(n);     // 直连槽可重入 close/open……
+                }
+                if (myEpoch != d->epoch) return;   // ……重入即本结果作废,不发 finished
                 emit finished();
             });
 
@@ -275,6 +300,7 @@ QVector<ArchiveBrowseEntry> ArchiveBrowseSession::entries() const {
 struct ArchiveBrowseSession::Impl {
     QStringList exts;
     QString archivePath;
+    quint64 epoch = 0;   // 片1 复核低1:stub 同守 close/latest-wins 语义
 };
 
 ArchiveBrowseSession::ArchiveBrowseSession(QStringList imageExtensions)
@@ -287,11 +313,13 @@ bool ArchiveBrowseSession::isArchivePath(const QString&) { return false; }
 QStringList ArchiveBrowseSession::archiveExtensions() { return {}; }
 
 void ArchiveBrowseSession::open(const QString& archivePath) {
+    const quint64 myEpoch = ++d->epoch;
     d->archivePath = archivePath;
-    QMetaObject::invokeMethod(this, [this]() { emit finished(); },
-                              Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, [this, myEpoch]() {
+        if (myEpoch == d->epoch) emit finished();
+    }, Qt::QueuedConnection);
 }
-void ArchiveBrowseSession::close() { d->archivePath.clear(); }
+void ArchiveBrowseSession::close() { ++d->epoch; d->archivePath.clear(); }
 bool ArchiveBrowseSession::isLoading() const { return false; }
 ArchiveBrowseStatus ArchiveBrowseSession::status() const {
     return ArchiveBrowseStatus::IoError;
