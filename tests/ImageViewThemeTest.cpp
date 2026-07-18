@@ -38,6 +38,7 @@ private slots:
     void checkerboardPaintsUnderAlphaImage();
     void checkerboardSkipsOpaqueImage();
     void checkerboardUsesSourceAlphaSemantics();
+    void checkerboardCoversLaterTransparentAnimFrames();
 };
 
 void ImageViewThemeTest::defaultBackgroundWithoutTheme() {
@@ -132,6 +133,36 @@ void ImageViewThemeTest::checkerboardUsesSourceAlphaSemantics() {
     QVERIFY(!view.checkerboardActiveForTest());
     view.clearImage();
     QVERIFY(!view.checkerboardActiveForTest());
+}
+
+// 确认轮修正(动画 Alpha):合法 APNG 可首帧不透明、后帧才透明(ApngDecoder
+// 测试已证)——装载期须按「任一帧含透明」定谳,从第一帧起垫格,不等播到
+// 透明帧;全不透明序列则恒不垫。
+void ImageViewThemeTest::checkerboardCoversLaterTransparentAnimFrames() {
+    ImageView view;
+    view.resize(200, 200);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+    QImage opaque(40, 40, QImage::Format_ARGB32);
+    opaque.fill(QColor(20, 40, 60, 255));
+    QImage holed(40, 40, QImage::Format_ARGB32);
+    holed.fill(QColor(20, 40, 60, 255));
+    holed.setPixelColor(10, 10, QColor(0, 0, 0, 0));
+
+    janus::core::ApngResult seq;
+    seq.frames.push_back({opaque, 40});
+    seq.frames.push_back({holed, 40});
+    view.setFrameSequence(seq);
+    QVERIFY2(view.checkerboardActiveForTest(),
+             "后帧含透明的序列应自首帧起垫格");
+
+    janus::core::ApngResult allOpaque;
+    allOpaque.frames.push_back({opaque, 40});
+    allOpaque.frames.push_back({opaque, 40});
+    view.setFrameSequence(allOpaque);
+    QVERIFY2(!view.checkerboardActiveForTest(),
+             "全不透明序列不得垫格(展示缓冲为 ARGB32 也不例外)");
 }
 
 QTEST_MAIN(ImageViewThemeTest)

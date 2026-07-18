@@ -1768,7 +1768,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     auto* summaryGroup = new SettingsGroup(
         QStringLiteral("关联状态"), QStringLiteral("check"), page);
     summaryGroup->setDescription(QStringLiteral(
-        "环形进度为已注册到系统的格式数;勾选磁贴选择要注册的格式。"));
+        "环形进度为已注册到系统的扩展名数;勾选磁贴选择要注册的格式族。"));
     summaryGroup->addWideRow(summaryHost);
 
     auto* registerGroup = new SettingsGroup(
@@ -1792,7 +1792,13 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         }
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), QStringList{});
-        refreshAssocCount();   // 注册事实清零 → 环/组计数归零
+        // 确认轮修正(低):磁贴勾选草稿一并清空——注销后仍显示「已选 N」
+        // 会误导为关联仍在,且一键就能原样重注册,不符合注销意图。
+        for (AssocFormatTile* t : m_assocTiles) {
+            QSignalBlocker b(t);   // 逐卡 toggled 重算无谓,末尾统一刷新
+            t->setChecked(false);
+        }
+        refreshAssocCount();   // 注册事实清零 → 环/组/已选计数归零
         m_assocNote->setText(QStringLiteral(
             "已注销全部文件关联;「打开方式」候选与「默认应用」登记已移除。"));
     });
@@ -1828,7 +1834,19 @@ void SettingsDialog::refreshAssocBanner() {
     // selected 入参只影响注册计数,横幅只用 commonNotDefault(探测态)。
     const fileassoc::AssocSummary s =
         fileassoc::computeAssocSummary(QStringList{}, m_assocProbe);
-    m_assocBanner->setPendingCount(int(s.commonNotDefault.size()));
+    // 确认轮修正(低):待接管集是扩展名粒度,横幅文案却说「N 种常用图片
+    // 格式」——JPEG 双扩展会被数成 2。聚合到格式族口径,单位与文案一致。
+    int pendingFamilies = 0;
+    for (const auto& g : fileassoc::formatCatalog()) {
+        if (!g.main) continue;
+        for (const auto& e : g.entries)
+            if (std::any_of(e.exts.cbegin(), e.exts.cend(),
+                            [&s](const QString& x) {
+                                return s.commonNotDefault.contains(x);
+                            }))
+                ++pendingFamilies;
+    }
+    m_assocBanner->setPendingCount(pendingFamilies);
 }
 
 void SettingsDialog::openAssocHandoff(const QStringList& formats) {

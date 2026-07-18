@@ -336,8 +336,10 @@ void MainWindowSessionTest::thumbAreaConfigWinsOverStaleWindowState() {
         window.close();                // windowState 记录「底置」
     }
     QVERIFY(cfg.values.contains(QStringLiteral("ui/windowState")));
-    // 模拟:设置页把位置改顶置后异常退出(config 已写、windowState 未再保存)。
+    // 模拟:设置页把位置改顶置、条改隐藏后异常退出(config 已写、
+    // windowState 未再保存,记录的还是「底置+可见」)。
     cfg.set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("top"));
+    cfg.set(QStringLiteral("ui/thumbStripVisible"), false);
 
     ui::MainWindow restored(&ctx);
     restored.show();
@@ -348,6 +350,11 @@ void MainWindowSessionTest::thumbAreaConfigWinsOverStaleWindowState() {
     QCOMPARE(restored.dockWidgetArea(dock), Qt::TopDockWidgetArea);
     QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripArea")).toString(),
              QStringLiteral("top"));   // 陈旧 state 不回写污染
+    // 确认轮修正(中):可见性同为 config 真源——陈旧 state 的「可见」不得
+    // 盖掉 config 的「隐藏」,config 也不被回写翻正。
+    QVERIFY(!dock->isVisible());
+    QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripVisible"), true).toBool(),
+             false);
 }
 
 // S-SETTINGS 片2 旧档迁移:无 startupMode 而 restoreSession=false 时按

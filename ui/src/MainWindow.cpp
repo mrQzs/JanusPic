@@ -2818,6 +2818,12 @@ void MainWindow::restoreWindowSession() {
             top ? Qt::TopDockWidgetArea : Qt::BottomDockWidgetArea;
         if (dockWidgetArea(m_thumbDock) != want)
             addDockWidget(want, m_thumbDock);   // 重施仅在背离时,避免无谓重排
+        // 确认轮修正(中):可见性同为 config 真源(ui/thumbStripVisible)——
+        // 陈旧 windowState 同样会盖掉它;回写侧本有 isVisible() 闸不污染
+        // config,此处补「视觉跟 config」的另一半。无条件 setVisible:构造期
+        // 主窗未 show,isVisible() 恒 false,不可用作差异判断(幂等无副作用)。
+        m_thumbDock->setVisible(
+            cfg->get(QStringLiteral("ui/thumbStripVisible"), true).toBool());
     }
 }
 

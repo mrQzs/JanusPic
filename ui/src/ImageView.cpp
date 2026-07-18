@@ -194,16 +194,15 @@ QImage ImageView::displayedImageForTest() const {
 }
 
 namespace {
-// 复核修正(中5):源帧是否「真含透明像素」。WIC/TIFF 等生产路径把不透明源
-// 正规化为 ARGB32,hasAlphaChannel() 只反映存储格式——按格式判定会给每张
-// 不透明图垫一层被盖住的棋盘格(纯浪费,GPU 视口 FullViewportUpdate 放大
-// 成本)。策略:无 Alpha 通道直判 false;有通道则逐像素早退扫描(透明图
-// 通常首行即定谳,不透明图付一次全扫,仅换图时发生);超大图不值全扫,
-// 按格式认定(多垫一层格无害于正确性)。
+// 复核修正(中5/确认轮):帧是否「真含透明像素」。WIC/TIFF 等生产路径把
+// 不透明源正规化为 ARGB32,hasAlphaChannel() 只反映存储格式——按格式判定
+// 会给每张不透明图垫一层被盖住的棋盘格(纯浪费,GPU 视口 FullViewportUpdate
+// 放大成本)。确认轮修正:改扫**展示基准帧**(已是 8-bit,深色 RGBX64/
+// RGBA64 免再造 ARGB 临时件,峰值内存不再翻番);无上限——透明图首见即
+// 定谳,不透明图付一次全扫,量级 ≤ 同点已付的 convertToFormat/fromImage,
+// 且仅换源时发生(旋转/翻转/重绘不重算)。
 bool imageActuallyHasAlpha(const QImage& img) {
     if (img.isNull() || !img.hasAlphaChannel()) return false;
-    constexpr qint64 kScanCapPixels = 64ll * 1000 * 1000;   // 64MP 以上不扫
-    if (qint64(img.width()) * img.height() > kScanCapPixels) return true;
     const QImage probe =
         (img.format() == QImage::Format_ARGB32
          || img.format() == QImage::Format_ARGB32_Premultiplied)
@@ -227,9 +226,11 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
     m_displayBase = janus::core::isDeepColor(img)
         ? img.convertToFormat(QImage::Format_ARGB32)
         : img;
-    // 中5:Alpha 语义取自源帧实测(orientation 变换不改 Alpha,无需重算;
-    // 动画换帧沿用首帧判定,GIF/APNG 帧间 Alpha 语义一致)。
-    if (!keepAlphaVerdict) m_itemHasAlpha = imageActuallyHasAlpha(img);
+    // 中5:Alpha 语义按帧实测(orientation 变换不改 Alpha,无需重算)。
+    // 确认轮修正:动画路径 keepAlphaVerdict=m_itemHasAlpha 构成单调 OR——
+    // 已判有透明则不再逐帧扫;仍为不透明时每到新帧续测,后帧引入透明
+    // (合法 APNG/GIF 形态)不再漏垫格。扫描对象=展示基准帧(见 helper)。
+    if (!keepAlphaVerdict) m_itemHasAlpha = imageActuallyHasAlpha(m_displayBase);
 }
 
 void ImageView::setImage(const QImage& img) {
@@ -324,7 +325,11 @@ void ImageView::setMovie(QMovie* movie) {
     // Each decoded frame: update m_source and re-apply orientation transform
     connect(m_movie, &QMovie::frameChanged, this, [this](int) {
         const QImage frame = m_movie->currentImage();
-        if (!frame.isNull()) { updateSourceAndDisplayBase(frame, true); applyOrientation(); }
+        if (!frame.isNull()) {
+            // 确认轮修正:单调 OR——不透明期逐帧续测,后帧透明即翻正。
+            updateSourceAndDisplayBase(frame, /*keepAlphaVerdict=*/m_itemHasAlpha);
+            applyOrientation();
+        }
     });
     // 复核修正(中8):适配器在画布连接**之后**建——同一信号按连接序派
     // 发,帧号观察者读 currentSourceImage() 时新帧已上画布(与 APNG 通道
@@ -360,6 +365,13 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
     if (!seq.valid()) { clearImage(); return; }
 
     const QImage first = seq.frames.first().image;
+    // 确认轮修正(动画 Alpha):APNG 全帧在手——装载期一次判「任一帧含
+    // 透明」(逐帧早退),首帧不透明而后帧透明的合法形态(ApngDecoderTest
+    // 已证存在)从第一帧起即垫格,不必等播放到该帧;此后换帧恒沿用。
+    bool seqHasAlpha = false;
+    for (const auto& fr : seq.frames) {
+        if (imageActuallyHasAlpha(fr.image)) { seqHasAlpha = true; break; }
+    }
     m_player = new FrameSequencePlayer(std::move(seq), this);
     // E2E 观察点:类型不出 DLL,MainWindow 级测试经 objectName 探测。
     m_player->setObjectName(QStringLiteral("apngPlayer"));
@@ -369,7 +381,8 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
     m_flipV    = false;
     if (m_placeholder) m_placeholder->hide();
 
-    updateSourceAndDisplayBase(first);
+    m_itemHasAlpha = seqHasAlpha;
+    updateSourceAndDisplayBase(first, /*keepAlphaVerdict=*/true);
     setDisplayImage(m_displayBase);
     applyViewPolicy(prior, first.size());
     updateOverlay();
@@ -377,7 +390,11 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
     m_player->start();
     connect(m_player, &FrameSequencePlayer::frameChanged, this,
             [this](const QImage& f) {
-                if (!f.isNull()) { updateSourceAndDisplayBase(f, true); applyOrientation(); }
+                if (!f.isNull()) {
+                    // 装载期已定谳,换帧恒沿用(keep=true)。
+                    updateSourceAndDisplayBase(f, /*keepAlphaVerdict=*/true);
+                    applyOrientation();
+                }
             });
     // F18 HUD 片1:统一控制适配器(parent=player,随 stopFrameSequence
     // 同死)。复核修正(中9):单帧序列按静态呈现,不暴露控制器(接口

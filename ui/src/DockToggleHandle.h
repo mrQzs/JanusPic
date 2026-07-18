@@ -17,6 +17,7 @@ class DockToggleHandle final : public QAbstractButton {
     Q_OBJECT
     // 集成测试经 meta 属性读态(类未导出,QObject::property 不需要头文件)。
     Q_PROPERTY(bool collapsed READ isCollapsed)
+    Q_PROPERTY(bool inverted READ isInverted)   // 确认轮:顶置形态可测
 public:
     explicit DockToggleHandle(QWidget* parent = nullptr);
 

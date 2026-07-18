@@ -939,8 +939,12 @@ private slots:
         auto* text = banner->findChild<QLabel*>(
             QStringLiteral("assocOnboardText"));
         QVERIFY(text);
-        const int pending = janus::ui::fileassoc::commonFormats().size() - 1;
-        QVERIFY2(text->text().contains(QString::number(pending)),
+        // 确认轮修正(低):计数聚合到格式族口径——jpg 已默认但 jpeg 未默认,
+        // JPEG 族仍在列 → 待接管族数 = 主组全部条目数(5)。
+        int mainEntries = 0;
+        for (const auto& g : janus::ui::fileassoc::formatCatalog())
+            if (g.main) mainEntries = int(g.entries.size());
+        QVERIFY2(text->text().contains(QString::number(mainEntries)),
                  qPrintable(text->text()));
         // 全部主格式已是本程序默认 → 横幅隐藏。
         dlg.setDefaultProbeForTest([](const QString&) { return true; });
@@ -1465,6 +1469,14 @@ private slots:
         QVERIFY(note);
         QVERIFY2(note->text().contains(QStringLiteral("已注销")),
                  qPrintable(note->text()));
+        // 确认轮修正(低):磁贴勾选草稿一并清空——不残留「已选 N」误导,
+        // 也不给一键原样重注册留口。
+        const auto tiles = dlg.findChildren<QToolButton*>(
+            QRegularExpression(QStringLiteral("^assoc_")));
+        for (auto* t : tiles)
+            QVERIFY2(!t->isChecked(), qPrintable(t->objectName()));
+        QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("assocCount"))->text(),
+                 QStringLiteral("已选 0 / 13 个格式族"));
 #endif
     }
 

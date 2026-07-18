@@ -42,13 +42,16 @@ int main(int argc, char** argv) {
     logger.info("janus.app", QStringLiteral("JanusPic %1 starting")
                                   .arg(QCoreApplication::applicationVersion()));
 
-    // ---- A3 单实例(默认开):命令行文件路径经 arguments() 取 Unicode 无损值;
+    // ---- A3 单实例(默认开):命令行路径经 arguments() 取 Unicode 无损值;
     //      已有主实例则转投路径并退出,转投失败退化为独立实例继续启动。
+    // S-SETTINGS 确认轮修正(中):目录参数不再被 isFile() 滤掉——「用
+    // JanusPic 打开文件夹」与压缩包同走 openImage → navigator 异步 seed,
+    // 启动三选据 m_startupOpenRequested 让位;不存在的参数仍丢弃。
     QStringList cliPaths;
     const QStringList rawArgs = QCoreApplication::arguments();
     for (qsizetype i = 1; i < rawArgs.size(); ++i) {
         const QFileInfo fi(rawArgs.at(i));
-        if (fi.isFile()) cliPaths << fi.absoluteFilePath();
+        if (fi.isFile() || fi.isDir()) cliPaths << fi.absoluteFilePath();
     }
     janus::base::SingleInstanceGuard instanceGuard(QStringLiteral("JanusPic"));
     if (config.get(QStringLiteral("ui/general/singleInstance"), true).toBool()) {

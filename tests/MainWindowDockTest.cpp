@@ -29,6 +29,9 @@ private slots:
     void dockToggleHidesInFullScreen();
     void dockToggleFollowsFontScale();
     void dockToggleStartupHiddenSitsAtBottom();
+    // S-SETTINGS 确认轮修正(低5):坞顶置后手柄镜像跟随(骑坞下缘/收起
+    // 贴 central 顶缘),顶/底交互一致。
+    void dockToggleFollowsTopDockedStrip();
 };
 
 void MainWindowDockTest::dockHasSizeSelectorSyncedToDefault() {
@@ -192,6 +195,9 @@ void MainWindowDockTest::dockToggleFollowsFontScale() {
 void MainWindowDockTest::dockToggleStartupHiddenSitsAtBottom() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DockTgl5"));
     cfg.set(QStringLiteral("ui/thumbStripVisible"), false);   // 启动即隐藏
+    // 显式复位坞位置(防跨次自污染:曾有同名 store 写入 top 的历史残留)。
+    cfg.set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
+    cfg.remove(QStringLiteral("ui/windowState"));   // 陈旧布局快照一并清
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
     ui::MainWindow window(&ctx);
@@ -213,6 +219,44 @@ void MainWindowDockTest::dockToggleStartupHiddenSitsAtBottom() {
         qAbs(handle->geometry().bottom() + 1
              - (window.centralWidget()->geometry().bottom() + 1)) <= 2,
         "启动即隐藏时手柄应贴 central 底缘", 3000);
+}
+
+void MainWindowDockTest::dockToggleFollowsTopDockedStrip() {
+    // 独立 store(DockTgl6):本例写 top,勿与他例共名跨次串味。
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DockTgl6"));
+    cfg.set(QStringLiteral("ui/thumbStripVisible"), true);
+    cfg.set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("top"));
+    cfg.remove(QStringLiteral("ui/windowState"));   // 防跨次陈旧布局干扰
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    auto* handle = window.findChild<QAbstractButton*>(QStringLiteral("dockToggle"));
+    QVERIFY(dock && handle);
+    QCOMPARE(window.dockWidgetArea(dock), Qt::TopDockWidgetArea);
+    QTRY_VERIFY_WITH_TIMEOUT(handle->isVisible(), 3000);
+    QVERIFY(handle->property("inverted").toBool());          // 镜像形态
+    QVERIFY(!handle->property("collapsed").toBool());
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        qAbs(handle->geometry().top() - (dock->geometry().bottom() + 1)) <= 2,
+        "顶置展开:手柄顶缘应贴坞下缘", 3000);
+
+    QTest::mouseClick(handle, Qt::LeftButton);               // 收起
+    QTRY_VERIFY_WITH_TIMEOUT(!dock->isVisible(), 3000);
+    QVERIFY(handle->isVisible());                            // 留守可再展开
+    QTRY_VERIFY_WITH_TIMEOUT(handle->property("collapsed").toBool(), 3000);
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        qAbs(handle->geometry().top()
+             - window.centralWidget()->geometry().top()) <= 2,
+        "顶置收起:手柄应贴 central 顶缘留守", 3000);
+
+    QTest::mouseClick(handle, Qt::LeftButton);               // 复原
+    QTRY_VERIFY_WITH_TIMEOUT(dock->isVisible(), 3000);
+    QVERIFY(!handle->property("collapsed").toBool());
 }
 
 QTEST_MAIN(MainWindowDockTest)

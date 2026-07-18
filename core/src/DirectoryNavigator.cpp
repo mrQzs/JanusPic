@@ -140,10 +140,15 @@ void DirectoryNavigator::startScan(const QString& preferredPath, bool seedWasDir
         // 开跑软取消:代际已推进(新 setCurrent/refresh 排水/析构)则不白扫。
         if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
         QVector<Entry> found = scanDirectory(dirPath, filters);
-        // 复核修正(低3):空结果时补验目录仍在——setCurrent 校验后目录可能
-        // 被删除/卸载,枚举静默返回空,不可与真空目录混为一谈。非空结果
-        // 目录显然可达,免一次 stat。
-        const bool accessible = !found.isEmpty() || QDir(dirPath).exists();
+        // 复核修正(低3/确认轮):空结果时补验目录仍在且可读——setCurrent
+        // 校验后目录可能被删除/卸载/收权,枚举静默返回空,不可与真空目录
+        // 混为一谈。isReadable 在 Windows ACL 下是尽力而为(QFileInfo 契约),
+        // 至少覆盖删除/断连/POSIX 权限三类。非空结果目录显然可达,免 stat。
+        const bool accessible = !found.isEmpty()
+            || [&dirPath]() {
+                   const QDir d(dirPath);
+                   return d.exists() && d.isReadable();
+               }();
         QMetaObject::invokeMethod(
             this,
             [this, gen, found = std::move(found), preferredPath, seedWasDirectory,
@@ -339,9 +344,11 @@ bool DirectoryNavigator::refresh() {
         m_scanning = false;
         const bool stillThere =
             !oldPath.isEmpty() && samePath(currentPath(), oldPath);
-        // 同步 refresh 刚 rescan 过本目录:空结果补验存在性(低3 同口径)。
+        // 同步 refresh 刚 rescan 过本目录:空结果补验存在+可读(低3 同口径)。
         publishScanCompleted(stillThere, m_pendingSeedWasDirectory,
-                             !m_allEntries.isEmpty() || QDir(m_dirPath).exists());
+                             !m_allEntries.isEmpty()
+                                 || (QDir(m_dirPath).exists()
+                                     && QDir(m_dirPath).isReadable()));
     }
 
     if (m_entries.isEmpty()) { m_index = -1; return false; }
