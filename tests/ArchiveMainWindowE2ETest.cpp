@@ -88,6 +88,8 @@ private slots:
     void thumbnailClickWithinArchiveStaysInArchive();
     // F21 浏览器片4:工作台定位通道(id+displayPath 双凭;过滤挡道仍中)。
     void openPathInArchiveLocatesAndSurvivesFilter();
+    // 片4 确认轮(中):坏图解码失败不得污染 m_lastOpenPath,同档快路存活。
+    void badPageKeepsSameArchiveFastPath();
 };
 
 void ArchiveMainWindowE2ETest::opensArchiveShowsFirstImageAndGuardsDestructive() {
@@ -279,6 +281,43 @@ void ArchiveMainWindowE2ETest::openPathInArchiveLocatesAndSurvivesFilter() {
     QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 8000);
     QVERIFY(nav->isArchiveContext());
     QCOMPARE(QFileInfo(doc->currentPath()).fileName().mid(6), u"001.png"_s);
+}
+
+// 片4 确认轮(中):归档含坏图——定位到坏页解码失败(kDocumentError 的
+// errPath=临时抽取页)后,再请求同档有效页必须仍走快路(零重扫、同一会话
+// 目录)——m_lastOpenPath 归档态不得被临时路径污染。
+void ArchiveMainWindowE2ETest::badPageKeepsSameArchiveFastPath() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = QDir(tmp.path()).absoluteFilePath(u"Bad.cbz"_s);
+    QVERIFY(writeCbz(cbz, {
+        {QByteArray("ch/001.png"), pngBytes(QColor(200, 40, 40))},
+        {QByteArray("ch/002.png"), QByteArray("definitely-not-a-png")},   // 坏页
+        {QByteArray("ch/003.png"), pngBytes(QColor(40, 200, 40))},
+    }));
+
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* nav = ctx.navigator();
+    auto* doc = ctx.document();
+
+    // 定位到坏页:抽取完成后打开 002 解码失败(错误态,不崩)。
+    window.openPathInArchive(cbz, 1, u"ch/002.png"_s);
+    QTRY_VERIFY_WITH_TIMEOUT(nav->isArchiveContext() && !nav->isScanning(), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        QFileInfo(nav->currentPath()).fileName().mid(6) == u"002.png"_s, 8000);
+    QTest::qWait(150);   // 让解码失败的 kDocumentError 走完(errPath=临时页)
+    const QString tempDir = QFileInfo(nav->currentPath()).absolutePath();
+
+    // 再请求同档有效页:快路存活(零重扫+同会话),003 正常打开。
+    window.openPathInArchive(cbz, 2, u"ch/003.png"_s);
+    QVERIFY(!nav->isScanning());                       // 未被污染击穿(确认轮中)
+    QCOMPARE(QFileInfo(nav->currentPath()).absolutePath(), tempDir);
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && !doc->currentImage().isNull(), 8000);
+    QCOMPARE(QFileInfo(doc->currentPath()).fileName().mid(6), u"003.png"_s);
 }
 
 QTEST_MAIN(ArchiveMainWindowE2ETest)

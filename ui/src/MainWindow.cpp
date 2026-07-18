@@ -4401,7 +4401,15 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             updatePageUi();
             return;
         }
-        if (!errPath.isEmpty()) m_lastOpenPath = errPath;   // 「重试」复用失败文件
+        // 「重试」复用失败文件。片4 确认轮(中):archive 模式下 errPath 是
+        // 临时抽取页——写入会把 m_lastOpenPath 从包路径污染成临时路径,
+        // 击穿同档快路(openPathInArchive 对档失败→全量重抽);归档态保持
+        // 包路径不动(重试语义=重开压缩包,亦更合理)。
+        {
+            auto* navErr = m_ctx ? m_ctx->navigator() : nullptr;
+            if (!errPath.isEmpty() && !(navErr && navErr->isArchiveContext()))
+                m_lastOpenPath = errPath;
+        }
         m_view->clearImage();   // 失败：清旧图，别让上一张残留在错误覆盖层之下
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 失败:清残留读出+缩放%
         clearThumbnails();
