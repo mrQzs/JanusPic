@@ -2345,6 +2345,15 @@ target_include_directories(tGestureRecognizer PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
 target_link_libraries(tGestureRecognizer PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME GestureRecognizer COMMAND tGestureRecognizer)
 
+# F35 片2:手势映射持久层(FakeConfig 注入,initialized 哨兵语义)。
+add_executable(tGestureMap GestureMapTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureMap.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecognizer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureActions.cpp)
+target_include_directories(tGestureMap PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tGestureMap PRIVATE janus::janus-base Qt6::Core Qt6::Test)
+add_test(NAME GestureMap COMMAND tGestureMap)
+
 # F14 片5:驻留决策真值表(纯头文件类,4 输入 16 组合全枚举)。
 add_executable(tTrayLifecycleCoordinator TrayLifecycleCoordinatorTest.cpp)
 target_include_directories(tTrayLifecycleCoordinator PRIVATE
