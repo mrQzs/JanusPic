@@ -37,6 +37,7 @@
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
+#include "TrayLifecycleCoordinator.h"   // F14 片6:驻留/退出纯决策
 #include "FileAssociation.h"   // F34 片4:首运行默认查看器引导(探测+判定)
 #include "AnimPlaybackController.h"   // F18 HUD 片2:HUD 动画字段行数据源
 #include "PlaybackBar.h"              // F18 片3:动图底部控制条
@@ -1015,6 +1016,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         // 扫描期,此刻文档尚未 open)→ 三模式统一让位,不作废扫描、
         // 不盖加载态。
         if (m_startupOpenRequested) return;
+        // F14 片6(二审高1):`--tray-start` 静默冷启——restore 会后台解码
+        // 上次图片、folder 会目录扫描,全部让位;呼出后画布空态即欢迎页。
+        if (m_startupIntent == StartupIntent::TrayStart) return;
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
         const bool legacyRestore = !cfg
             || cfg->get(QStringLiteral("ui/general/restoreSession"), true).toBool();
@@ -1047,9 +1051,22 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // 片3:启动后延迟静默检查更新(配置判断在 slot 内,默认关)。
     // 延迟避开启动解码/网络会话竞争;QNAM 惰性建在 slot 里。
     QTimer::singleShot(3000, this, &MainWindow::onLaunchUpdateCheck);
+
+    // F14 片6(一审高2/二审中1):Windows 注销/关机——保存必须在信号内完成
+    // (注销后 exec() 之后代码不保证执行);**不置退出旗标**(注销可取消,
+    // isSavingSession 快照已足以让 closeEvent 走 QuitNow)。
+    connect(qApp, &QGuiApplication::commitDataRequest, this,
+            [this](QSessionManager&) { saveWindowSession(); },
+            Qt::DirectConnection);
 }
 
 void MainWindow::onLaunchUpdateCheck() {
+    // F14 片6(三审中2):TrayStart 驻留期发现新版会从隐藏进程弹框(孤儿
+    // 模态)——挂起,首次呼出补跑(leaveResidencyAndShow)。
+    if (m_startupIntent == StartupIntent::TrayStart && m_resident) {
+        m_deferredLaunchChecks = true;
+        return;
+    }
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     if (!cfg || !cfg->get(QStringLiteral("update/checkOnLaunch"), false).toBool())
         return;                                  // 默认关:不做未经同意的网络请求
@@ -1096,8 +1113,119 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
+    // F14 片6:驻留/退出决策集中在 Coordinator(设计 T5,真值表单测)。
+    TrayLifecycleCoordinator::Inputs in;
+    in.closeToTraySetting = m_ctx && m_ctx->config()
+        && m_ctx->config()->get(QStringLiteral("ui/tray/closeToTray"), false)
+               .toBool();
+    in.trayAvailable = m_trayAvailabilityProbe && m_trayAvailabilityProbe();
+    in.quitRequested = m_quitting;
+    in.savingSession = qApp->isSavingSession();
+    if (TrayLifecycleCoordinator::decideOnClose(in)
+        == TrayLifecycleCoordinator::Decision::EnterResidency) {
+        saveWindowSession();   // 驻留前存几何(恒做,与退出路径同口径)
+        enterResidency();
+        e->ignore();
+        return;
+    }
     saveWindowSession();
     QMainWindow::closeEvent(e);
+    // QuitNow 显式退出(一审高1):qOLWC 可能为 false(驻留能力开且此次是
+    // 降级/注销路径),accept 不会隐式退——排队显式 quit。requestQuit 路径
+    // 自带 quit,不重复。
+    if (!QApplication::quitOnLastWindowClosed() && !m_quitting)
+        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+}
+
+void MainWindow::setTrayAvailabilityProbe(std::function<bool()> probe) {
+    m_trayAvailabilityProbe = std::move(probe);
+}
+
+void MainWindow::requestQuit() {
+    m_quitting = true;
+    saveWindowSession();   // 幂等,不依赖 closeEvent 走到(设计 §6-9)
+    close();
+    qApp->quit();
+}
+
+// 恢复 perf 预算——与启动应用/设置页同口径(memory/cacheBudgetMB ×1MiB,
+// maxFrameMP × kFrameBudgetBytesPerMegapixel)。
+void MainWindow::applyCacheBudgetFromConfig() {
+    if (!m_ctx || !m_ctx->config() || !m_ctx->document()) return;
+    const int mb =
+        m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB"), 256).toInt();
+    const int mp =
+        m_ctx->config()->get(QStringLiteral("memory/maxFrameMP"), 32).toInt();
+    m_ctx->document()->setCacheBudget(
+        qint64(mb) * 1048576,
+        qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
+}
+
+// F14 片6:进驻留(设计 T7 policy:可再生缓存清/用户状态留/周期活动停)。
+void MainWindow::enterResidency() {
+    if (m_resident) return;   // 幂等:重复 enter 不覆盖播放态快照(二审中2)
+    m_resident = true;
+    emit residencyChanged(true);   // hide 前发:app 层销毁浏览窗+托盘显图标
+    // 可见次级顶层窗随隐(放映/对比/双页等走各自 close 语义;Popup/ToolTip
+    // 瞬态除外;浏览窗 close=hide,销毁由 residencyChanged 在 app 层完成)。
+    const auto tops = QApplication::topLevelWidgets();
+    for (QWidget* w : tops) {
+        if (w == this || !w->isVisible()) continue;
+        const Qt::WindowType t = w->windowType();
+        if (t == Qt::Popup || t == Qt::ToolTip) continue;
+        w->close();
+    }
+    // 预读预算钳零:既存帧全逐出 + 在飞预读完成后回填被拒(竞态闭合)。
+    if (m_ctx && m_ctx->document()) m_ctx->document()->setCacheBudget(0, 0);
+    if (m_thumbModel) m_thumbModel->clearPixmapCache();
+    // 动画:帧序列保留(用户状态),仅停计时器;记播放态供呼出恢复。
+    AnimPlaybackController* ctrl = m_view ? m_view->animPlayback() : nullptr;
+    m_animWasPlayingBeforeResidency =
+        ctrl && ctrl->state() == AnimPlaybackController::State::Playing;
+    if (ctrl) ctrl->pause();
+    hide();
+}
+
+void MainWindow::leaveResidencyAndShow() {
+    const bool wasResident = m_resident;
+    if (wasResident) {
+        m_resident = false;
+        applyCacheBudgetFromConfig();
+        AnimPlaybackController* ctrl = m_view ? m_view->animPlayback() : nullptr;
+        if (ctrl && m_animWasPlayingBeforeResidency) ctrl->resume();
+        m_animWasPlayingBeforeResidency = false;
+        if (m_deferredLaunchChecks) {   // TrayStart 挂起的启动期检查补跑(T9)
+            m_deferredLaunchChecks = false;
+            QTimer::singleShot(0, this, &MainWindow::onLaunchUpdateCheck);
+            scheduleAssocOnboardingHint();
+        }
+    }
+    show();
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    raise();
+    activateWindow();
+    if (wasResident) emit residencyChanged(false);   // show 后发(§3)
+}
+
+void MainWindow::toggleMainWindowVisibility() {
+    if (isVisible() && !isMinimized()) {
+        // 热键隐藏不经 closeEvent 决策,但同样受「不可达」保护:托盘不可用
+        // 时退化最小化,绝不藏进程(设计 §6-1)。
+        if (m_trayAvailabilityProbe && m_trayAvailabilityProbe())
+            enterResidency();
+        else
+            showMinimized();
+        return;
+    }
+    leaveResidencyAndShow();
+}
+
+void MainWindow::startInTrayResidency() {
+    // `--tray-start` 主实例:本就未 show,仅置驻留位并广播(托盘图标可见性
+    // 由 app 层 residencyChanged 接线决定;预算本空,无收敛动作)。
+    if (m_resident) return;
+    m_resident = true;
+    emit residencyChanged(true);
 }
 
 void MainWindow::buildMenus() {
@@ -1375,7 +1503,9 @@ void MainWindow::buildMenus() {
     m_fileMenu->addSeparator();
     auto* quitAct = m_fileMenu->addAction(QStringLiteral("退出(&X)"));
     quitAct->setShortcut(QKeySequence::Quit);
-    connect(quitAct, &QAction::triggered, this, &QWidget::close);
+    // F14 片6:显式退出走 requestQuit(close-to-tray 下 close 会驻留,
+    // 「文件→退出」必须真退,设计 T5)。
+    connect(quitAct, &QAction::triggered, this, &MainWindow::requestQuit);
 
     // 视图 — 缩放
     auto* fitAct = m_viewMenu->addAction(QStringLiteral("适应窗口"));
@@ -3042,6 +3172,10 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     connect(&dlg, &SettingsDialog::checkerboardChanged, this, [this](bool on) {
         if (m_view) m_view->setCheckerboardEnabled(on);
     });
+    // F14 片6:ui/tray/* 变更转发给 app 装配层(applyTrayConfig:qOLWC/
+    // 图标显隐/热键注销重注)。
+    connect(&dlg, &SettingsDialog::trayConfigChanged, this,
+            &MainWindow::trayConfigChanged);
     // P25 扩容项即时应用(config 写入由对话框完成)。
     connect(&dlg, &SettingsDialog::fontScalePercentChanged, this,
             [this](int percent) { applyFontScale(percent); });
@@ -3085,6 +3219,12 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
 void MainWindow::scheduleAssocOnboardingHint() {
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     if (!cfg) return;
+    // F14 片6(三审中2):TrayStart 驻留期不做首运行引导(探测+状态栏提示
+    // 无人看见还烧一次 COM)——挂起,首次呼出补跑。
+    if (m_startupIntent == StartupIntent::TrayStart && m_resident) {
+        m_deferredLaunchChecks = true;
+        return;
+    }
     if (m_assocHintScheduled) return;   // 本窗已排过,防重复调度
     if (!fileassoc::shouldOfferOnboarding(
             cfg->get(QStringLiteral("ui/assoc/onboardDismissed"), false)

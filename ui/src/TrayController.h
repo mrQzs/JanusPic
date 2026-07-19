@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/ui/janus_ui_export.h"
+
 #include <QObject>
 #include <QString>
 
@@ -23,7 +25,9 @@ class TrayFlyoutPanel;
 // 运行时覆写 setter,测试注入恒 true/false)。左键激活走 Q_INVOKABLE
 // onActivated(测试直调绕真托盘);flyout 数据在每次弹出时现装配
 // (RecentFiles 现读、剪贴板 formats 轻探——零像素,设计 T4)。
-class TrayController final : public QObject {
+// 源置 ui/src(非 public include 目录)但类导出:app 装配层(main.cpp)
+// 经相对路径窄面引用——F14 托盘装配是 app 职责,不进插件面。
+class JANUS_UI_API TrayController final : public QObject {
     Q_OBJECT
 public:
     using AvailabilityProbe = std::function<bool()>;

@@ -33,6 +33,9 @@ public:
     void    setEdge(int edge);   // 更新解码边长并清旧缓存；范围 [8, 512]
     QString pathAt(int row) const;
     qint64  approxMemoryBytes() const;   // 片9:缓存像素图近似内存(用量条)
+    // F14 片6:驻留收敛——清像素缓存(可再生;条目列表/失败计数保留,
+    // 呼出后可见项经既有懒加载回填)。在飞加载结果经代际守卫丢弃。
+    void    clearPixmapCache();
 
     int      rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;

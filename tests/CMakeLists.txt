@@ -614,6 +614,15 @@ add_test(NAME MainWindowApng COMMAND tMainWindowApng)
 
 # 片F2a/F2b 文件整理三件套:重命名/复制到/移动到(真实 MainWindow + 临时目录,
 # 模态框 QTimer 驱动,先例 QuickSaveE2E)。
+# F14 片6:托盘常驻 E2E(probe 注入;offscreen 无真托盘,真图标/Popup
+# 焦点/注销留真机清单)。
+add_executable(tMainWindowTray MainWindowTrayTest.cpp)
+target_link_libraries(tMainWindowTray PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowTray COMMAND tMainWindowTray)
+set_tests_properties(MainWindowTray PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 add_executable(tMainWindowFileOps MainWindowFileOpsTest.cpp)
 target_link_libraries(tMainWindowFileOps PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)

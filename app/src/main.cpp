@@ -10,6 +10,7 @@
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/CrashHandler.h"
+#include "janus/base/GlobalHotkeyManager.h"   // F14 片6:全局热键呼出
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/Logger.h"
 #include "janus/base/SingleInstanceGuard.h"
@@ -19,9 +20,13 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/core/RecentFiles.h"
 #include "janus/ui/FileBrowserWindow.h"
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/ThemeService.h"
+
+#include "../../ui/src/TrayController.h"            // F14 片6:托盘胶水(源在
+#include "../../ui/src/TrayLifecycleCoordinator.h"  // ui/src,类导出供 app 装配)
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
@@ -48,14 +53,27 @@ int main(int argc, char** argv) {
     // JanusPic 打开文件夹」与压缩包同走 openImage → navigator 异步 seed,
     // 启动三选据 m_startupOpenRequested 让位;不存在的参数仍丢弃。
     QStringList cliPaths;
+    bool trayStart = false;   // F14:开机自启参数(静默驻留启动,设计 T9)
     const QStringList rawArgs = QCoreApplication::arguments();
     for (qsizetype i = 1; i < rawArgs.size(); ++i) {
+        if (rawArgs.at(i) == QLatin1String("--tray-start")) {
+            trayStart = true;   // 剔除:不得进 cliPaths 误当文件
+            continue;
+        }
         const QFileInfo fi(rawArgs.at(i));
         if (fi.isFile() || fi.isDir()) cliPaths << fi.absoluteFilePath();
     }
     janus::base::SingleInstanceGuard instanceGuard(QStringLiteral("JanusPic"));
     if (config.get(QStringLiteral("ui/general/singleInstance"), true).toBool()) {
         if (!instanceGuard.tryBecomePrimary()) {
+            // F14(二审中7):`--tray-start` 且无路径的次实例——空投递会激活
+            // 主实例窗口,违背静默语义;直接静默退出(驻留进程已在)。
+            if (trayStart && cliPaths.isEmpty()) {
+                logger.info("janus.app",
+                            QStringLiteral("tray-start: primary already "
+                                           "resident, exiting silently"));
+                return 0;
+            }
             if (instanceGuard.sendToPrimary(cliPaths)) {
                 logger.info("janus.app",
                             QStringLiteral("forwarded %1 path(s) to primary instance, exiting")
@@ -152,27 +170,113 @@ int main(int argc, char** argv) {
                          b->activateWindow();
                      });
 
-    // A3:主实例收到次实例转投的路径 → 逐张打开(末张为当前)并抢前台;
-    //     空列表 = 次实例无参启动,仅激活既有窗口。
+    // A3:主实例收到次实例转投的路径 → 先离驻留(恢复预算/动画,F14 顺序
+    //     契约)再逐张打开;空列表 = 次实例无参启动,仅激活既有窗口。
     QObject::connect(&instanceGuard,
                      &janus::base::SingleInstanceGuard::pathsReceived,
                      &window, [&window](const QStringList& paths) {
+                         window.leaveResidencyAndShow();
                          for (const QString& p : paths) window.openImage(p);
-                         window.show();
-                         window.setWindowState(window.windowState()
-                                               & ~Qt::WindowMinimized);
-                         window.raise();
-                         window.activateWindow();
                      });
+
+    // ---- F14 片6:托盘常驻装配(设计 §3 接线表 + 动作顺序契约) ----
+    janus::core::RecentFiles trayRecents(&config);
+    janus::ui::TrayController tray(&config, &trayRecents);
+    window.setTrayAvailabilityProbe([&tray]() { return tray.isAvailable(); });
+    janus::base::GlobalHotkeyManager hotkeys;
+    constexpr int kHotkeyToggleId = 0x4A50;   // 'JP',app 自留段 <0xC000
+    // 托盘动作 → 先离驻留再执行(设置对话框会恢复预算,先 leave 防隐窗态
+    // 被击穿,二审中2);退出直达 requestQuit(不闪窗)。
+    QObject::connect(&tray, &janus::ui::TrayController::openMainRequested,
+                     &window, &janus::ui::MainWindow::leaveResidencyAndShow);
+    QObject::connect(&tray, &janus::ui::TrayController::openImageRequested,
+                     &window, [&window]() {
+                         window.leaveResidencyAndShow();
+                         QMetaObject::invokeMethod(&window, "onActionOpen");
+                     });
+    QObject::connect(&tray, &janus::ui::TrayController::clipboardOpenRequested,
+                     &window, [&window]() {
+                         window.leaveResidencyAndShow();
+                         QMetaObject::invokeMethod(&window, "onPasteClipboard");
+                     });
+    QObject::connect(&tray, &janus::ui::TrayController::recentActivated,
+                     &window, [&window](const QString& path) {
+                         window.leaveResidencyAndShow();
+                         window.openImage(path);
+                     });
+    QObject::connect(&tray, &janus::ui::TrayController::settingsRequested,
+                     &window, [&window]() {
+                         window.leaveResidencyAndShow();
+                         QMetaObject::invokeMethod(
+                             &window, "openSettingsPage",
+                             Q_ARG(QString, QStringLiteral("托盘与后台")));
+                     });
+    QObject::connect(&tray, &janus::ui::TrayController::quitRequested, &window,
+                     &janus::ui::MainWindow::requestQuit);
+    // 驻留双向(三审高1):true→销毁浏览窗(释放网格缓存)+托盘驻留态+
+    // 图标必可见(「仅驻留时显示」闭环)+首次气泡;false→反向。
+    QObject::connect(
+        &window, &janus::ui::MainWindow::residencyChanged, &window,
+        [&](bool resident) {
+            if (resident) browser.reset();
+            tray.setResident(resident);
+            const bool alwaysShow =
+                config.get(QStringLiteral("ui/tray/alwaysShowIcon"), true)
+                    .toBool();
+            if (!alwaysShow) tray.setIconVisible(resident);
+            if (resident) tray.showFirstResidencyBalloonOnce();
+        });
+    // 配置应用(启动一次 + 设置页变更即时):qOLWC 按有效驻留能力取反;
+    // 图标显隐;热键注销重注(失败仅日志,不重试,设计 §6-3)。
+    auto applyTrayConfig = [&]() {
+        const bool closeToTray =
+            config.get(QStringLiteral("ui/tray/closeToTray"), false).toBool();
+        const bool alwaysShow =
+            config.get(QStringLiteral("ui/tray/alwaysShowIcon"), true).toBool();
+        const bool hotkeyOn =
+            config.get(QStringLiteral("ui/tray/hotkeyEnabled"), false).toBool();
+        app.setQuitOnLastWindowClosed(
+            !janus::ui::TrayLifecycleCoordinator::effectiveResidencyCapable(
+                closeToTray, tray.isAvailable()));
+        tray.setIconVisible(alwaysShow || window.residentForTest());
+        hotkeys.unregisterHotkey(kHotkeyToggleId);
+        if (hotkeyOn) {
+            const bool ok = hotkeys.registerHotkey(
+                kHotkeyToggleId, 'J',
+                janus::base::GlobalHotkeyManager::Control
+                    | janus::base::GlobalHotkeyManager::Alt);
+            if (!ok)
+                logger.warn("janus.app",
+                            QStringLiteral("global hotkey Ctrl+Alt+J denied "
+                                           "(in use); tray toggle disabled"));
+        }
+    };
+    QObject::connect(&window, &janus::ui::MainWindow::trayConfigChanged,
+                     &window, applyTrayConfig);
+    QObject::connect(&hotkeys, &janus::base::GlobalHotkeyManager::hotkeyPressed,
+                     &window, [&window](int id) {
+                         if (id == kHotkeyToggleId)
+                             window.toggleMainWindowVisibility();
+                     });
+    applyTrayConfig();
 
     // 命令行带图启动(资源管理器双击/「打开方式」):覆盖会话恢复的当前图。
     if (!cliPaths.isEmpty()) window.openImage(cliPaths.constFirst());
 
-    window.show();
-
-    // F34 片4:首运行默认查看器引导(探测延后 2s,不挡首帧;
-    // 「不再提示」/已探测过时为 no-op)。
-    window.scheduleAssocOnboardingHint();
+    // F14(二审高1):`--tray-start` 静默冷启——压制启动三选/更新检查/
+    // 关联引导,不 show 直接驻留;托盘不可达则回落正常启动(防不可达)。
+    const bool silentTrayLaunch =
+        trayStart && cliPaths.isEmpty() && tray.isAvailable();
+    if (silentTrayLaunch) {
+        window.setStartupIntent(janus::ui::MainWindow::StartupIntent::TrayStart);
+        window.startInTrayResidency();
+        logger.info("janus.app", QStringLiteral("started resident in tray"));
+    } else {
+        window.show();
+        // F34 片4:首运行默认查看器引导(探测延后 2s,不挡首帧;
+        // 「不再提示」/已探测过时为 no-op)。
+        window.scheduleAssocOnboardingHint();
+    }
 
     const int rc = app.exec();
 

@@ -93,6 +93,26 @@ public:
     // 有待接管主格式时状态栏提示前往 帮助→设为默认看图器…。
     void scheduleAssocOnboardingHint();
 
+    // ---- F14 片6:托盘/热键接线点(app 装配层与 E2E 调用) ----
+    // `--tray-start` 静默冷启:启动三选/更新检查/关联引导统一让位
+    // (设计 T9),首次呼出补跑。须在构造后、事件循环前设置。
+    enum class StartupIntent { Normal, TrayStart };
+    void setStartupIntent(StartupIntent intent) { m_startupIntent = intent; }
+    // 托盘可用性探针(装配层传 TrayController::isAvailable;E2E 注入
+    // 恒 true/false)。未注入视为不可用(驻留即不可达,保守降级)。
+    void setTrayAvailabilityProbe(std::function<bool()> probe);
+    // 真退出:置旗标→幂等存会话→close→显式 quit(绕过 close-to-tray,
+    // 文件菜单/托盘/flyout「退出」统一走此,设计 T5)。
+    Q_INVOKABLE void requestQuit();
+    // 热键槽:可见且前台→隐入驻留(托盘不可达时退化最小化);否则呼出。
+    Q_INVOKABLE void toggleMainWindowVisibility();
+    // 托盘动作前置(顺序契约,二审中2):离驻留(恢复预算/动画)+ 抢前台。
+    Q_INVOKABLE void leaveResidencyAndShow();
+    // `--tray-start` 主实例静默启动态:不 show,仅置驻留位并广播(预算本
+    // 空无需收敛动作,设计 T9)。
+    void startInTrayResidency();
+    bool residentForTest() const { return m_resident; }
+
     // R1/T3.1 测试探针:白屏修复(150ms 延迟加载指示)的行为断言点。
     bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
     bool canvasHasImageForTest() const;        // 画布持有帧(旧帧保留断言)
@@ -105,6 +125,12 @@ public:
 
 signals:
     void browseRequested();   // 文件▸浏览… 触发
+    // F14 片6:驻留双向广播(三审高1)——app 层接线:true→销毁浏览窗+
+    // tray.setResident+条件显图标;false→反向。enter 在 hide 前发,
+    // leave 在 show 后发。
+    void residencyChanged(bool resident);
+    // F14 片6:设置页 ui/tray/* 变更转发(app 层 applyTrayConfig 触发器)。
+    void trayConfigChanged();
 
 protected:
     void closeEvent(QCloseEvent* e) override;
@@ -263,6 +289,11 @@ private:
     void saveCurrentViewState();   // 持久化当前 ImageView 的缩放/旋转/翻转
     void clearThumbnails();
     void syncThumbnails();
+    // F14 片6:驻留收敛/恢复(设计 T7 policy:可再生缓存清、用户状态留、
+    // 周期活动停;m_resident 幂等护)。enter 由 closeEvent 决策后调,
+    // leave 经 leaveResidencyAndShow。
+    void enterResidency();
+    void applyCacheBudgetFromConfig();   // 恢复 perf 预算(与设置页同口径)
     void setThumbnailSize(int px);   // 32–256; persists to config
     int  thumbnailSize() const noexcept;
     bool addThumbnailControl(const QString& id, QWidget* widget);
@@ -420,6 +451,14 @@ private:
 
     // T9.2:扫描窗口排队的多图动作(完成事件循环执行后清空)。
     QList<std::function<void()>>              m_pendingScanActions;
+
+    // F14 片6:托盘驻留状态。
+    StartupIntent         m_startupIntent = StartupIntent::Normal;
+    std::function<bool()> m_trayAvailabilityProbe;   // 未注入=不可用(保守)
+    bool m_resident = false;
+    bool m_quitting = false;                   // requestQuit 已发起(T5 旗标)
+    bool m_animWasPlayingBeforeResidency = false;
+    bool m_deferredLaunchChecks = false;       // TrayStart 挂起的更新检查/引导
 
     // 会话恢复：启动时把"最后文档"的视图状态读入暂存，待该文档实际打开后施加一次。
     QString                                   m_pendingRestorePath;

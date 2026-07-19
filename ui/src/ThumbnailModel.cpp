@@ -29,6 +29,17 @@ void ThumbnailModel::setEdge(int edge) {
         emit dataChanged(index(0), index(rowCount() - 1), {Qt::DecorationRole});
 }
 
+// F14 片6:驻留收敛——像素缓存可再生,清之;条目/失败计数保留(呼出后
+// 可见项经 data() 懒加载回填)。clearPending 作废在飞任务(loader 代际守卫
+// 丢回投),m_requested 同步清空使回填请求不被去重挡下(setEdge 同教训)。
+void ThumbnailModel::clearPixmapCache() {
+    m_cache.clear();
+    m_requested.clear();
+    if (m_loader) m_loader->clearPending();
+    if (rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {Qt::DecorationRole});
+}
+
 void ThumbnailModel::setPaths(const QStringList& paths) {
     if (paths == m_paths) return;
     beginResetModel();
