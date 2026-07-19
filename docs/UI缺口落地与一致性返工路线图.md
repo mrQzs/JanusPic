@@ -112,7 +112,7 @@
 
 ### F14 托盘常驻与快速呼出 — ⭐⭐ / 2–3 天(自参考 ⭐ 上修)
 
-**状态** `partial`(全仓零托盘/热键/自启代码)。含 Win32 全局热键 + 注册表开机自启 + 自绘 flyout + close-to-tray 语义改造四块。
+**状态** `done` ✅(双门六片落地,见差距清单 F14 条与 `docs/design/F14-tray-resident.md`;实做分片较下述预案多一片:片5 独立出 `TrayLifecycleCoordinator` 驻留决策真值表,设置节为 5 开关)。含 Win32 全局热键 + 注册表开机自启 + 自绘 flyout + close-to-tray 语义改造四块。
 **分片**:片1 `AutostartManager`(HKCU Run 键,base)→ 片2 `GlobalHotkeyManager`(RegisterHotKey/WM_HOTKEY,base)→ 片3 `TrayController`+`TrayFlyoutPanel`(ui,不接主窗)→ 片4 设置「托盘与后台」节(4 个 JanusSwitch)→ 片5 main.cpp/MainWindow 接通 + E2E。
 **复用**:`SingleInstanceGuard`(base,已实现)、`RecentFiles`(flyout 数据源)。**新依赖**:Win32 user32 RegisterHotKey、HKCU Run 键(均系统 API)。
 
