@@ -1079,6 +1079,19 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                     const QString snapCur =
                         (m_ctx && m_ctx->document())
                             ? m_ctx->document()->currentPath() : QString();
+                    // 片4/5 复核修正(高):入队时两身份已不一致 = 换图在飞
+                    // (画布显 A、文档已是 B),此态到执行仍可能双双未变而
+                    // 放行,close/refresh 会作用 B——直接拒绝,不入队。
+                    if (!snapShown.isEmpty() && !snapCur.isEmpty()
+                        && snapShown != snapCur) {
+                        if (m_ctx && m_ctx->logger())
+                            m_ctx->logger()->info(
+                                "janus.ui.gesture",
+                                QStringLiteral("dropped '%1': document "
+                                               "transition in flight")
+                                    .arg(actionId));
+                        return;
+                    }
                     QTimer::singleShot(0, this,
                                        [this, actionId, snapShown, snapCur]() {
                         const QString curNow =
@@ -1226,6 +1239,8 @@ void MainWindow::updateGestureOverlayInset() {
         inset = std::max(inset, vh - m_fsBar->y());
     if (m_playbackBar && m_playbackBar->isVisible())
         inset = std::max(inset, vh - m_playbackBar->y());
+    if (m_compareBar && m_compareBar->isVisible())   // 片4/5 复核修正(中1)
+        inset = std::max(inset, vh - m_compareBar->y());
     m_view->setGestureBottomInset(std::max(0, inset));
 }
 
@@ -2212,6 +2227,7 @@ void MainWindow::refreshCompareBar() {
     }
     m_compareBar->setVisible(on);
     if (on) m_compareBar->raise();
+    updateGestureOverlayInset();   // 片4/5 复核修正(中1):对比条显隐随刷
 }
 
 void MainWindow::retintCompareBar() {
@@ -2992,6 +3008,8 @@ void MainWindow::onActionFullScreen() {
             m_fsBar->relayout();
             m_fsBar->raise();
             m_fsBar->show();
+            updateGestureOverlayInset();   // 片4/5 复核修正(中1):
+                                           // relayout+show 后几何才有效
             // 设计稿动效:0.2s 淡入 + 上浮 14px(ease)。
             auto* fade = new QGraphicsOpacityEffect(m_fsBar);
             m_fsBar->setGraphicsEffect(fade);

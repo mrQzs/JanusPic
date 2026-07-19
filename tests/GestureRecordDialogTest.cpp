@@ -37,6 +37,7 @@ private slots:
     void clearResetsRecognition();
     void sensitivityInjectedGovernsRecognition();
     void overflowStrokeBlocksSave();
+    void realMouseEventsIncludeReleasePoint();
 };
 
 void GestureRecordDialogTest::saveDisabledUntilValidStroke() {
@@ -124,6 +125,24 @@ void GestureRecordDialogTest::overflowStrokeBlocksSave() {
                  ->isEnabled());
     QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("gestureRecSeq"))
                 ->text().contains(QStringLiteral("过长")));
+}
+
+void GestureRecordDialogTest::realMouseEventsIncludeReleasePoint() {
+    // 片4/5 复核修正回归(中2):press 后直落远点 release——终点必须入识别,
+    // 原实现只在 press/move 喂点,此场景序列为空。真实事件链(非模拟缝)。
+    FakeConfig cfg;
+    GestureMap map(&cfg);
+    GestureRecordDialog dlg(&map, 40);
+    auto* pad = dlg.findChild<QWidget*>(QStringLiteral("gestureRecPad"));
+    QVERIFY(pad);
+    auto send = [pad](QEvent::Type t, QPoint p, Qt::MouseButton b,
+                      Qt::MouseButtons held) {
+        QMouseEvent e(t, p, pad->mapToGlobal(p), b, held, {});
+        QApplication::sendEvent(pad, &e);
+    };
+    send(QEvent::MouseButtonPress, {10, 10}, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, {120, 10}, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(dlg.recordedSequence(), QStringLiteral("R"));
 }
 
 QTEST_MAIN(GestureRecordDialogTest)

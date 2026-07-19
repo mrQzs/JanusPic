@@ -726,6 +726,12 @@ void ImageView::mousePressEvent(QMouseEvent* e) {
         e->accept();
         return;
     }
+    // 片4/5 复核修正(低):活动手势中同触发键的重复 press(异常事件流)
+    // 也消费——漏给基类会与随后被手势层吃掉的 release 形成不配对序列。
+    if (m_gestureActive && e->button() == m_gestureInitiator) {
+        e->accept();
+        return;
+    }
     if (m_cropMode && e->button() == Qt::LeftButton) {
         m_cropDragging = true;
         m_cropOrigin   = e->position().toPoint();
@@ -765,6 +771,10 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent* e) {
         m_gestureInitiator = e->button();
         gestureBeginAt(e->position().toPoint());
         e->accept();
+        return;
+    }
+    if (m_gestureActive && e->button() == m_gestureInitiator) {
+        e->accept();   // 同上:活动中重复到达不漏基类(片4/5 复核低)
         return;
     }
     QGraphicsView::mouseDoubleClickEvent(e);

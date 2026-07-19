@@ -67,6 +67,12 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override {
         if (e->buttons() & Qt::LeftButton) extendStroke(e->position().toPoint());
     }
+    void mouseReleaseEvent(QMouseEvent* e) override {
+        // 片4/5 复核修正(中2):最后一段可能只体现在 release 坐标(快画或
+        // press 后直落远点)——补终点并通知,否则序列缺段/为空。
+        if (e->button() == Qt::LeftButton && !m_pts.isEmpty())
+            extendStroke(e->position().toPoint());
+    }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);

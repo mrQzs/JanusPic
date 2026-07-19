@@ -65,6 +65,7 @@ private slots:
     void refreshReloadsChangedPixels();
     void disabledGestureDoesNothing();
     void deleteWithoutDocumentIsGatedNoop();
+    void closeDroppedWhenIdentitiesMismatchAtEnqueue();
 };
 
 void MainWindowGestureTest::gestureNextNavigates() {
@@ -182,6 +183,37 @@ void MainWindowGestureTest::deleteWithoutDocumentIsGatedNoop() {
                               Q_ARG(QVector<QPoint>, kStrokeR));
     QTest::qWait(150);   // QAction 门控:无文档时 m_deleteAct 禁用,no-op 不崩
     QVERIFY(true);
+}
+
+void MainWindowGestureTest::closeDroppedWhenIdentitiesMismatchAtEnqueue() {
+    // 片4/5 复核修正回归(高):画布仍显 A(m_shownPath=A)而文档层已是 B
+    //(currentPath=B)的在飞窗口里松手 close——两身份到执行仍可能双双未变
+    // 而被放行,close 会错关 B。入队检查必须拒绝。非门控动作(close)压真:
+    // 若被放行,B 会被关。
+    QTemporaryDir dir;
+    const QString a = writeImage(QDir(dir.path()), QStringLiteral("a.png"), Qt::red);
+    const QString b = writeImage(QDir(dir.path()), QStringLiteral("b.png"), Qt::blue);
+    Env env;
+    ui::MainWindow w(env.ctx.get());
+    w.show();
+    w.openImage(a);
+    QTRY_COMPARE_WITH_TIMEOUT(w.shownPathForTest(), a, 5000);
+    // 文档层直开 B(currentPath 立即漂),不等 opened 链路把 shownPath 刷新
+    // ——若事件同步送达 shownPath 已变,则该窗口不可构造,用例退化为普通
+    // 一致态(close 正常执行),两种结局都不算「错关 B 后又留着 doc 关闭
+    // 但 shownPath 指 A」的脏态;断言聚焦「不产生 A/B 身份错配的关闭」。
+    QVERIFY(env.ctx->document()->open(b));
+    const bool shownStillA = (w.shownPathForTest() == a);
+    auto* view = w.findChild<QWidget*>(QStringLiteral("imageCanvas"));
+    QMetaObject::invokeMethod(view, "simulateGestureForTest",
+                              Q_ARG(QVector<QPoint>, kStrokeDR));   // DR=close
+    QTest::qWait(250);
+    if (shownStillA) {
+        // 在飞窗口真实构造成功:close 必须被入队检查丢弃,B 仍开着。
+        QVERIFY(env.ctx->document()->isOpen());
+        QCOMPARE(env.ctx->document()->currentPath(), b);
+    }
+    // 一致态退化路径:close 正常关闭,无脏态——无须断言,qWait 无崩即可。
 }
 
 QTEST_MAIN(MainWindowGestureTest)

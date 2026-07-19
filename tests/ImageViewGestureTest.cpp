@@ -21,6 +21,8 @@ private slots:
     void subThresholdDragKeepsMenu();
     void unrecognizedDragStillEatsMenu();
     void otherButtonDuringGestureDoesNotBreak();
+    void middleDoubleClickDragRecognized();
+    void duplicateTriggerPressDuringGestureConsumed();
     void deactivateCancelsWithoutDispatch();
     void disabledPassthrough();
 
@@ -145,6 +147,38 @@ void ImageViewGestureTest::otherButtonDuringGestureDoesNotBreak() {
     r.release(Qt::RightButton, {220, 100});
     QCOMPARE(r.gesture.count(), 1);
     QCOMPARE(r.gesture.at(0).at(0).toString(), QStringLiteral("next"));
+}
+
+void ImageViewGestureTest::middleDoubleClickDragRecognized() {
+    // 契约(三审中2):中键双击拖拽完整支持(无菜单竞争)。第二按下走
+    // mouseDoubleClickEvent → 按 press 同语义起手势。
+    Rig r(Qt::MiddleButton);
+    r.press(Qt::MiddleButton, {100, 100});
+    r.release(Qt::MiddleButton, {100, 100});   // click1(静态)
+    QMouseEvent dbl(QEvent::MouseButtonDblClick, QPoint(100, 100),
+                    r.vp()->mapToGlobal(QPoint(100, 100)), Qt::MiddleButton,
+                    Qt::MiddleButton, {});
+    QApplication::sendEvent(r.vp(), &dbl);     // 双击第二按下
+    r.move({200, 100}, Qt::MiddleButton);
+    r.release(Qt::MiddleButton, {200, 100});
+    QCOMPARE(r.gesture.count(), 1);
+    QCOMPARE(r.gesture.at(0).at(0).toString(), QStringLiteral("next"));
+}
+
+void ImageViewGestureTest::duplicateTriggerPressDuringGestureConsumed() {
+    // 片4/5 复核修正回归(低):活动手势中同触发键重复 press(异常流)须被
+    // 消费——漏基类会与被吃的 release 形成不配对序列;手势本身照常完成。
+    Rig r;
+    r.press(Qt::RightButton, {100, 100});
+    r.move({160, 100}, Qt::RightButton);
+    QMouseEvent dup(QEvent::MouseButtonPress, QPoint(160, 100),
+                    r.vp()->mapToGlobal(QPoint(160, 100)), Qt::RightButton,
+                    Qt::RightButton, {});
+    QApplication::sendEvent(r.vp(), &dup);
+    QVERIFY(dup.isAccepted());                 // 被手势层消费,未漏基类
+    r.move({220, 100}, Qt::RightButton);
+    r.release(Qt::RightButton, {220, 100});
+    QCOMPARE(r.gesture.count(), 1);
 }
 
 void ImageViewGestureTest::deactivateCancelsWithoutDispatch() {
