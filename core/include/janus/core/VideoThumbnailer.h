@@ -37,6 +37,9 @@ struct VideoThumbnail {
     VideoMeta meta;
     bool      thumbnailOk = false;
     long      hresult     = 0;     // 失败分类依据(isPermanentFailure)
+    // 片1复核中2:封送类失败已做过 STA 重试且仍无帧——消费方(队列)据此
+    // 终态化,不再进 60s 冷却循环(HRESULT 本身推断不出「已重试」)。
+    bool      staExhausted = false;
 };
 
 class JANUS_CORE_API VideoThumbnailer {
@@ -54,8 +57,18 @@ public:
     static QString formatDuration(qint64 ms);
     // 纯函数(设计 §2-T7 失败分类):终态 = 无处理器/不支持格式
     //(WTS_E_FAILEDEXTRACTION/E_NOTIMPL/ERROR_NOT_SUPPORTED);其余暂态
-    //(IO/泛化失败,冷却重试)。hr==0(成功)恒 false。
+    //(IO/泛化失败/**提取超时 WTS_E_EXTRACTIONTIMEDOUT**,冷却重试)。
+    // hr==0(成功)恒 false。
     static bool isPermanentFailure(long hresult);
+
+    // 纯函数测试缝(片1复核低3:Shell/GDI 不可注入,把可离线穷举的决策
+    // 逻辑抽出)——
+    // STA 重试分量合并:frame 取成功侧;meta 取任一 valid(primary 优先,
+    // 防「首轮 meta 成功被重试覆盖丢失」);两侧均无帧 → staExhausted。
+    static VideoThumbnail mergeStaRetry(const VideoThumbnail& primary,
+                                        const VideoThumbnail& retry);
+    // DIB 32bpp alpha 规范化:全零 → 置 255(RGB32 实义);否则转预乘。
+    static QImage normalizeDibAlpha(QImage image);
 };
 
 }  // namespace janus::core

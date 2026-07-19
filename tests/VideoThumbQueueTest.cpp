@@ -16,12 +16,10 @@ namespace {
 QString fixture(const QString& name) {
     return QStringLiteral(JANUS_TEST_FIXTURES) + QLatin1Char('/') + name;
 }
-bool shellUsable(const QTemporaryDir& dir) {
-    const QString jpg = dir.filePath(QStringLiteral("gate.jpg"));
-    QImage img(32, 24, QImage::Format_RGB32);
-    img.fill(Qt::darkGreen);
-    if (!img.save(jpg, "JPG")) return false;
-    return janus::core::VideoThumbnailer::extract(jpg, 64).thumbnailOk;
+bool shellUsable() {   // 落库 gate.jpg(片1复核低2:不依赖 Qt JPEG 编码器)
+    return janus::core::VideoThumbnailer::extract(
+               fixture(QStringLiteral("gate.jpg")), 64)
+        .thumbnailOk;
 }
 }  // namespace
 
@@ -40,8 +38,7 @@ private slots:
 };
 
 void VideoThumbQueueTest::extractsAndCoalescesDuplicateRequests() {
-    QTemporaryDir dir;
-    if (!shellUsable(dir)) QSKIP("shell thumbnail pipeline unavailable");
+    if (!shellUsable()) QSKIP("shell thumbnail pipeline unavailable");
     auto* q = VideoThumbQueue::instance();
     QSignalSpy ready(q, &VideoThumbQueue::thumbReady);
     QSignalSpy meta(q, &VideoThumbQueue::videoMetaReady);
@@ -60,8 +57,8 @@ void VideoThumbQueueTest::extractsAndCoalescesDuplicateRequests() {
 }
 
 void VideoThumbQueueTest::permanentFailureNegativeCached() {
+    if (!shellUsable()) QSKIP("shell thumbnail pipeline unavailable");
     QTemporaryDir dir;
-    if (!shellUsable(dir)) QSKIP("shell thumbnail pipeline unavailable");
     auto* q = VideoThumbQueue::instance();
     const QString fake = dir.filePath(QStringLiteral("fake.mp4"));
     {

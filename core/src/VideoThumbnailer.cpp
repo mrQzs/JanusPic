@@ -59,13 +59,52 @@ bool VideoThumbnailer::isPermanentFailure(long hresult) {
     if (hresult == 0) return false;
     switch (static_cast<unsigned long>(hresult)) {
     case 0x8004B200UL:   // WTS_E_FAILEDEXTRACTION(fake.mp4 实测)
-    case 0x8004B201UL:   // WTS_E_EXTRACTIONTIMEDOUT 之外的提取家族按需扩
     case 0x80004001UL:   // E_NOTIMPL
     case 0x80070032UL:   // HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
         return true;
+    // 片1复核中1:0x8004B201 = WTS_E_EXTRACTIONTIMEDOUT(提取超时)——
+    // 暂态资源/处理器故障,冷却重试;误判终态会让偶发超时永久占位。
     default:
         return false;
     }
+}
+
+VideoThumbnail VideoThumbnailer::mergeStaRetry(const VideoThumbnail& primary,
+                                               const VideoThumbnail& retry) {
+    // 片1复核中2:分量合并——裸 out=retry 会丢首轮已取得的 meta;两侧均
+    // 无帧 = STA 已用尽,置哨兵交队列终态化(HRESULT 推断不出「已重试」)。
+    VideoThumbnail out = primary;
+    if (retry.thumbnailOk) {
+        out.frame       = retry.frame;
+        out.thumbnailOk = true;
+        out.hresult     = retry.hresult;
+    } else {
+        out.staExhausted = true;
+        if (retry.hresult != 0) out.hresult = retry.hresult;
+    }
+    if (!out.meta.valid && retry.meta.valid) out.meta = retry.meta;
+    return out;
+}
+
+QImage VideoThumbnailer::normalizeDibAlpha(QImage image) {
+    if (image.isNull()) return image;
+    if (image.format() != QImage::Format_ARGB32)
+        image = image.convertToFormat(QImage::Format_ARGB32);
+    const int w = image.width(), h = image.height();
+    bool anyAlpha = false;
+    for (int y = 0; y < h && !anyAlpha; ++y) {
+        const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < w; ++x)
+            if (qAlpha(line[x]) != 0) { anyAlpha = true; break; }
+    }
+    if (!anyAlpha) {
+        for (int y = 0; y < h; ++y) {
+            QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+            for (int x = 0; x < w; ++x) line[x] |= 0xFF000000u;
+        }
+        return image;
+    }
+    return image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
 #ifdef Q_OS_WIN
@@ -100,23 +139,9 @@ QImage hbitmapToImage(HBITMAP bmp) {
     ReleaseDC(nullptr, dc);
     if (got != h) return {};
 
-    // alpha 规范化:全零 → 置 255;否则按预乘语义标记。
-    bool anyAlpha = false;
-    for (int y = 0; y < h && !anyAlpha; ++y) {
-        const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
-        for (int x = 0; x < w; ++x)
-            if (qAlpha(line[x]) != 0) { anyAlpha = true; break; }
-    }
-    if (!anyAlpha) {
-        for (int y = 0; y < h; ++y) {
-            QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(y));
-            for (int x = 0; x < w; ++x)
-                line[x] |= 0xFF000000u;
-        }
-        return image;
-    }
-    // 有 alpha:shell 通常给预乘位图,按预乘标记(拷贝已在本地)。
-    return image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    // alpha 规范化抽公开纯函数(片1复核低3 测试缝);32bpp DIB stride=w*4
+    // 天然 DWORD 对齐,与 Format_ARGB32 行宽一致(片1审核对:无填充错位)。
+    return VideoThumbnailer::normalizeDibAlpha(std::move(image));
 }
 
 // 单次提取(调用方保证本线程 COM 已可用)。
@@ -138,6 +163,9 @@ VideoThumbnail extractOnce(const QString& filePath, int edgePx) {
             out.frame = hbitmapToImage(bmp);
             DeleteObject(bmp);
             out.thumbnailOk = !out.frame.isNull();
+            // 片1复核低1:GetImage S_OK 后 GDI 转换失败不得报成功——
+            // 置 E_FAIL(暂态:GDI 资源不足冷却重试合理)。
+            if (!out.thumbnailOk) out.hresult = long(0x80004005UL);
         }
     }
 
@@ -165,6 +193,19 @@ VideoThumbnail extractOnce(const QString& filePath, int edgePx) {
         PropVariantClear(&pw);
         PropVariantClear(&ph);
         if (w > 0 && h > 0) out.meta.dimensions = QSize(int(w), int(h));
+        // 片1复核中3:手机竖视频常以横向编码尺寸+旋转矩阵存储——
+        // System.Video.Orientation(度)为 90/270 时交换宽高,与 shell
+        // 缩略图的显示朝向一致(真机清单验真旋转视频)。
+        PROPVARIANT po;
+        PropVariantInit(&po);
+        if (SUCCEEDED(store->GetValue(PKEY_Video_Orientation, &po))) {
+            UINT deg = 0;
+            if (SUCCEEDED(PropVariantToUInt32(po, &deg))
+                && (deg == 90 || deg == 270)
+                && out.meta.dimensions.isValid())
+                out.meta.dimensions.transpose();
+        }
+        PropVariantClear(&po);
         PROPVARIANT pr;
         PropVariantInit(&pr);
         if (SUCCEEDED(store->GetValue(PKEY_Video_FrameRate, &pr))) {
@@ -200,6 +241,8 @@ VideoThumbnail VideoThumbnailer::extract(const QString& filePath, int edgePx) {
     }
     // 封送类失败:个别缺封送注册的第三方处理器 MTA 下拒答——单次临时
     // STA 线程重试(一审 M1 兜底;非封送类失败直接走降级分类)。
+    // 结果按 frame/meta 分量合并(片1复核中2:裸覆盖丢首轮 meta;两侧均
+    // 无帧置 staExhausted,队列据此终态化,不进 60s 循环)。
     if (!out.thumbnailOk && isMarshalingFailure(out.hresult)) {
         VideoThumbnail retry;
         std::thread staWorker([&]() {
@@ -211,7 +254,7 @@ VideoThumbnail VideoThumbnailer::extract(const QString& filePath, int edgePx) {
             }
         });
         staWorker.join();
-        if (retry.thumbnailOk || retry.meta.valid) out = retry;
+        out = mergeStaRetry(out, retry);
     }
     return out;
 }

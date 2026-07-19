@@ -19,12 +19,12 @@ QString fixture(const QString& name) {
     return QStringLiteral(JANUS_TEST_FIXTURES) + QLatin1Char('/') + name;
 }
 
-bool shellThumbEnvironmentUsable(const QTemporaryDir& dir) {
-    const QString jpg = dir.filePath(QStringLiteral("gate.jpg"));
-    QImage img(64, 48, QImage::Format_RGB32);
-    img.fill(Qt::darkCyan);
-    if (!img.save(jpg, "JPG")) return false;
-    return VideoThumbnailer::extract(jpg, 128).thumbnailOk;
+// 片1复核低2:环境门用**落库好 jpg**(GDI+ 生成,fixtures/video/gate.jpg)
+// ——现生成依赖 Qt JPEG 编码插件,无 qjpeg 构建会把三个集成测试全 QSKIP
+// 而产品实际经 WIC/Shell 完全可用。
+bool shellThumbEnvironmentUsable() {
+    return VideoThumbnailer::extract(fixture(QStringLiteral("gate.jpg")), 128)
+        .thumbnailOk;
 }
 }  // namespace
 
@@ -35,6 +35,8 @@ private slots:
     void durationFormatting();
     void permanentFailureClassification();
     void extensionCatalog();
+    void staRetryMergeMatrix();
+    void dibAlphaNormalization();
 #ifdef Q_OS_WIN
     void extractsRepresentativeFrameAndMetadata();
     void fakeVideoFailsPermanently();
@@ -73,6 +75,59 @@ void VideoThumbnailerTest::permanentFailureClassification() {
     QVERIFY(!VideoThumbnailer::isPermanentFailure(long(0x80004005))); // E_FAIL
     QVERIFY(!VideoThumbnailer::isPermanentFailure(long(0x8007001F))); // ERROR_GEN_FAILURE
     QVERIFY(!VideoThumbnailer::isPermanentFailure(0));                // 成功≠终态失败
+    // 片1复核中1 回归:提取超时=暂态资源故障,误判终态会让偶发超时永久占位。
+    QVERIFY(!VideoThumbnailer::isPermanentFailure(long(0x8004B201))); // WTS_E_EXTRACTIONTIMEDOUT
+}
+
+void VideoThumbnailerTest::staRetryMergeMatrix() {
+    // 片1复核中2 回归:STA 重试分量合并四组合(裸覆盖会丢首轮 meta;两侧
+    // 均无帧须置 staExhausted 交队列终态化)。
+    auto mk = [](bool thumb, bool meta, long hr) {
+        VideoThumbnail t;
+        t.thumbnailOk = thumb;
+        if (thumb) {
+            t.frame = QImage(4, 4, QImage::Format_ARGB32);
+            t.frame.fill(Qt::red);
+        }
+        t.meta.valid = meta;
+        if (meta) t.meta.durationMs = 500;
+        t.hresult = hr;
+        return t;
+    };
+    // ① retry 全成:帧/元数据全采 retry。
+    auto r1 = VideoThumbnailer::mergeStaRetry(mk(false, false, 0x80004002),
+                                              mk(true, true, 0));
+    QVERIFY(r1.thumbnailOk && r1.meta.valid && !r1.staExhausted);
+    // ② retry 帧成、meta 败,首轮 meta 成:帧取 retry,meta 保首轮(不丢)。
+    auto r2 = VideoThumbnailer::mergeStaRetry(mk(false, true, 0x80004002),
+                                              mk(true, false, 0));
+    QVERIFY(r2.thumbnailOk);
+    QVERIFY(r2.meta.valid);
+    QCOMPARE(r2.meta.durationMs, qint64(500));
+    // ③ retry 帧败、meta 成:staExhausted 置位 + meta 补入。
+    auto r3 = VideoThumbnailer::mergeStaRetry(
+        mk(false, false, 0x80004002), mk(false, true, long(0x80004005)));
+    QVERIFY(!r3.thumbnailOk && r3.staExhausted && r3.meta.valid);
+    // ④ 双败:staExhausted + hresult 取 retry 的。
+    auto r4 = VideoThumbnailer::mergeStaRetry(
+        mk(false, false, 0x80004002), mk(false, false, long(0x80004005)));
+    QVERIFY(!r4.thumbnailOk && r4.staExhausted);
+    QCOMPARE(r4.hresult, long(0x80004005));
+}
+
+void VideoThumbnailerTest::dibAlphaNormalization() {
+    // 片1复核低3 回归:全零 alpha → 置 255(防「非空绘制全透明」假绿);
+    // 有效 alpha → 预乘格式。
+    QImage zero(3, 3, QImage::Format_ARGB32);
+    zero.fill(QColor(10, 20, 30, 0));
+    const QImage n = VideoThumbnailer::normalizeDibAlpha(zero);
+    QCOMPARE(n.pixelColor(1, 1).alpha(), 255);
+    QCOMPARE(n.pixelColor(1, 1).red(), 10);
+    QImage part(2, 2, QImage::Format_ARGB32);
+    part.setPixelColor(0, 0, QColor(255, 0, 0, 255));
+    part.setPixelColor(1, 1, QColor(0, 255, 0, 128));
+    const QImage p = VideoThumbnailer::normalizeDibAlpha(part);
+    QCOMPARE(p.format(), QImage::Format_ARGB32_Premultiplied);
 }
 
 void VideoThumbnailerTest::extensionCatalog() {
@@ -86,8 +141,7 @@ void VideoThumbnailerTest::extensionCatalog() {
 #ifdef Q_OS_WIN
 
 void VideoThumbnailerTest::extractsRepresentativeFrameAndMetadata() {
-    QTemporaryDir dir;
-    if (!shellThumbEnvironmentUsable(dir))
+    if (!shellThumbEnvironmentUsable())
         QSKIP("shell thumbnail pipeline unavailable in this session");
     const VideoThumbnail t = VideoThumbnailer::extract(fixture(QStringLiteral("tiny.mp4")), 256);
     QVERIFY(t.thumbnailOk);
@@ -104,9 +158,9 @@ void VideoThumbnailerTest::extractsRepresentativeFrameAndMetadata() {
 }
 
 void VideoThumbnailerTest::fakeVideoFailsPermanently() {
-    QTemporaryDir dir;
-    if (!shellThumbEnvironmentUsable(dir))
+    if (!shellThumbEnvironmentUsable())
         QSKIP("shell thumbnail pipeline unavailable in this session");
+    QTemporaryDir dir;
     const QString fake = dir.filePath(QStringLiteral("fake.mp4"));
     {
         QFile f(fake);

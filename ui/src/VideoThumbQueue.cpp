@@ -93,7 +93,9 @@ void VideoThumbQueue::request(const QString& path) {
                 self->m_inFlight.remove(path);
                 if (result.thumbnailOk) {
                     emit self->thumbReady(path, result.frame);
-                } else if (VideoThumbnailer::isPermanentFailure(result.hresult)) {
+                } else if (VideoThumbnailer::isPermanentFailure(result.hresult)
+                           || result.staExhausted) {   // 片1复核中2:重试用尽
+                                                        // =终态,不进冷却循环
                     self->m_permanent.insert(path);
                     emit self->thumbFailed(path, true);
                 } else {
