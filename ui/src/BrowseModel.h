@@ -3,8 +3,10 @@
 #include "ArchiveTreeNode.h"
 
 #include "janus/core/ArchiveBrowseSession.h"
+#include "janus/core/VideoThumbnailer.h"   // F27:VideoMeta(旁表值类型)
 
 #include <QDateTime>
+#include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QSize>
@@ -32,8 +34,15 @@ public:
     Q_ENUM(State)
     // F21 片3:Archive=磁盘网格中的压缩包(可进入);ArchiveDir=归档内虚拟子
     // 目录。两者 isFolder=true(可进入不可解码),激活行为按 kind 分流(片4)。
-    enum class Kind { Folder, Image, Raw, Gif, Archive, ArchiveDir };
+    // F27 片2:Video=按扩展名认领的视频文件(缩略图/元数据走 Shell 管线,
+    // 激活外呼系统播放器)。
+    enum class Kind { Folder, Image, Raw, Gif, Archive, ArchiveDir, Video };
     Q_ENUM(Kind)
+    // F27 片2:视图级内容过滤(文件夹/压缩包=导航结构恒显,设计 T6);
+    // requested=用户选择(持久),归档模式下 effective 恒 All(归档全图,
+    // Videos 不空视图),快照恢复与 sort/group/search 同机制。
+    enum class KindFilter { All, Images, Videos };
+    Q_ENUM(KindFilter)
     enum class GroupMode { Date, Name };
     Q_ENUM(GroupMode)
     enum class SortMode { Name, Date, Size, Type };
@@ -60,6 +69,8 @@ public:
     void setGroupMode(GroupMode mode);              // 重新分组（不重扫）
     void setSort(SortMode mode, bool descending);   // 重新排序（不重扫）
     void setSearch(const QString& text);            // 子串过滤名称（图片+文件夹，不重扫）
+    void setKindFilter(KindFilter filter);          // F27:视图级过滤(不重扫)
+    KindFilter kindFilter() const { return m_requestedFilter; }   // requested
 
     State    state() const { return m_state; }
     QString  currentDir() const { return m_dir; }
@@ -73,11 +84,21 @@ public:
     int          itemCount(int group) const;
     const Entry& entryAt(int group, int row) const;   // 越界返回静态空 Entry
 
-    // 目录总数：反映当前(虚拟)目录的全部条目，不随搜索过滤变化。
+    // 目录总数：反映当前(虚拟)目录的全部条目，不随搜索/过滤变化。
+    // F27 计数口径(二审 M5):totalImages 仅 Image/Raw/Gif(不含视频),
+    // totalBytes 仅图片字节(口径不变),totalVideos 仅 Video。
     int    totalImages() const;
+    int    totalVideos() const;     // F27 片2
     int    totalFolders() const;    // 片3:按 kind 计数(Folder/ArchiveDir),压缩包不算
     int    totalArchives() const;   // 片3:磁盘目录中的压缩包条目数
     qint64 totalBytes() const;      // 图片字节合计（目录总计，不随搜索过滤）
+
+    // ---- F27 片2 · 视频元数据旁表(设计 T4:单一真源,Entry 不扩) ----
+    // 回投校验 path 属当前源(kind==Video 条目在册),异源丢弃;写表后发
+    // entryMetaUpdated。旁表只随源切换清空(sourceChanged),排序/搜索的
+    // reset 不清(二审高1)。
+    void applyVideoMeta(const QString& path, const janus::core::VideoMeta& meta);
+    janus::core::VideoMeta videoMetaFor(const QString& path) const;
 
     // ---- F21 片3 · 归档模式(设计 §4.2) ----
     void enterArchive(const QString& archivePath);  // Loading→(finished)Ready/Error
@@ -101,6 +122,12 @@ signals:
     void stateChanged(janus::ui::BrowseModel::State state, const QString& detail);
     void reset();   // 分组结构重建：视图须刷新
     void archiveLoadProgress(int imagesSoFar);   // 读取索引条计数(「已抽取 n 张」)
+    // F27 片2:源切换边界(sourceEpoch 递增处:setDirectory/enterArchive/
+    // leaveArchive)——旁表/网格占位集/队列代际的唯一清空信号(二审高1:
+    // 排序/搜索的 reset 不是此边界)。
+    void sourceChanged();
+    // F27 片2:某视频条目元数据已回补(视图局部重绘/面板刷新)。
+    void entryMetaUpdated(const QString& path);
 
 private:
     enum class SourceMode { Disk, Archive };
@@ -117,10 +144,11 @@ private:
     // 片3(二审中2):Disk→Archive 才快照;Archive→Archive 保留;
     // Archive→Disk(leaveArchive 与 setDirectory 隐式退出)统一恢复。
     struct ViewSnapshot {
-        SortMode  sort;
-        bool      descending;
-        GroupMode group;
-        QString   search;
+        SortMode   sort;
+        bool       descending;
+        GroupMode  group;
+        QString    search;
+        KindFilter kindFilter;   // F27(二审 M5):随快照存取
     };
 
     void onScanFinished();
@@ -136,7 +164,10 @@ private:
     // 持有任何宿主对象指针。
     static ScanResult scan(const QSet<QString>& imageExtUpper,
                            const QSet<QString>& archiveExtUpper,
+                           const QSet<QString>& videoExtUpper,
                            const QString& dir, quint64 generation);
+    KindFilter effectiveKindFilter() const;   // 归档恒 All(二审 M5)
+    void bumpSourceEpoch();   // epoch++ + 清旁表 + emit sourceChanged(单点)
 
     janus::core::IImageSourceRegistry* m_registry = nullptr;
     QString   m_dir;
@@ -147,7 +178,9 @@ private:
     QString   m_search;
 
     QVector<Entry> m_folders;   // 扫描快照（未排序）
-    QVector<Entry> m_images;
+    QVector<Entry> m_images;    // 文件条目(命名沿用;F27 起含 Kind::Video)
+    KindFilter m_requestedFilter = KindFilter::All;   // F27
+    QHash<QString, janus::core::VideoMeta> m_videoMeta;   // F27 旁表(单一真源)
     QVector<Group> m_groups;    // 计算出的视图
 
     QFutureWatcher<ScanResult>* m_watcher = nullptr;

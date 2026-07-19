@@ -1,6 +1,9 @@
 #include "BrowseModel.h"
 
 #include "janus/core/CoreContext.h"
+#include "janus/core/VideoThumbnailer.h"   // F27 片2:VideoMeta
+
+#include <QBuffer>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -90,6 +93,162 @@ class BrowseModelTest : public QObject {
     janus::core::CoreContext* m_ctx = nullptr;
 
 private slots:
+    // ---- F27 片2:视频条目/过滤双态/计数口径/元数据旁表 ----
+
+    void videosClaimedAndCounted() {
+        QTemporaryDir tmp;
+        const QDir dir(tmp.path());
+        writePng(dir.filePath("a.png"), 8, 8);
+        writePng(dir.filePath("b.png"), 8, 8);
+        { QFile f(dir.filePath("clip.mp4"));
+          QVERIFY(f.open(QIODevice::WriteOnly)); f.write("xxxx"); }   // 扩展名认领,零解码
+        QVERIFY(dir.mkdir("sub"));
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        QCOMPARE(m.totalImages(), 2);    // 口径:仅图片(二审 M5)
+        QCOMPARE(m.totalVideos(), 1);
+        QCOMPARE(m.totalFolders(), 1);
+        bool found = false;
+        for (int g = 0; g < m.groupCount(); ++g)
+            for (int r = 0; r < m.itemCount(g); ++r) {
+                const auto& e = m.entryAt(g, r);
+                if (e.kind == BrowseModel::Kind::Video) {
+                    found = true;
+                    QCOMPARE(e.ext, QStringLiteral("MP4"));
+                    QCOMPARE(e.bytes, qint64(4));
+                    QVERIFY(!e.isFolder);
+                }
+            }
+        QVERIFY(found);
+    }
+
+    void kindFilterViewMatrixFoldersAlwaysVisible() {
+        QTemporaryDir tmp;
+        const QDir dir(tmp.path());
+        writePng(dir.filePath("a.png"), 8, 8);
+        writePng(dir.filePath("b.png"), 8, 8);
+        { QFile f(dir.filePath("clip.mp4"));
+          QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        QVERIFY(dir.mkdir("sub"));
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        auto rows = [&m]() {
+            int n = 0;
+            for (int g = 0; g < m.groupCount(); ++g) n += m.itemCount(g);
+            return n;
+        };
+        QCOMPARE(rows(), 4);   // All:2 图 + 1 视频 + 1 文件夹
+        m.setKindFilter(BrowseModel::KindFilter::Videos);
+        QCOMPARE(rows(), 2);   // 视频 + 文件夹(导航结构恒显,设计 T6)
+        QCOMPARE(m.totalImages(), 2);   // 计数不随过滤
+        m.setKindFilter(BrowseModel::KindFilter::Images);
+        QCOMPARE(rows(), 3);   // 2 图 + 文件夹
+        m.setKindFilter(BrowseModel::KindFilter::All);
+        QCOMPARE(rows(), 4);
+        QCOMPARE(m.kindFilter(), BrowseModel::KindFilter::All);
+    }
+
+    void totalBytesCountsImagesOnly() {
+        QTemporaryDir tmp;
+        const QDir dir(tmp.path());
+        writePng(dir.filePath("a.png"), 8, 8);
+        { QFile f(dir.filePath("big.mp4"));
+          QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(1000, 'v')); }
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        const qint64 pngBytes = QFileInfo(dir.filePath("a.png")).size();
+        QCOMPARE(m.totalBytes(), pngBytes);   // 口径不变:仅图片字节
+    }
+
+    void videoMetaSideTableSurvivesResetClearedOnSourceChange() {
+        QTemporaryDir tmpA, tmpB;
+        const QDir dirA(tmpA.path());
+        writePng(dirA.filePath("a.png"), 8, 8);
+        { QFile f(dirA.filePath("clip.mp4"));
+          QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        writePng(QDir(tmpB.path()).filePath("other.png"), 8, 8);
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmpA.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        const QString clip = dirA.filePath("clip.mp4");
+
+        QSignalSpy metaSpy(&m, &BrowseModel::entryMetaUpdated);
+        janus::core::VideoMeta meta;
+        meta.durationMs = 74000;
+        meta.dimensions = QSize(1920, 1080);
+        meta.valid = true;
+        m.applyVideoMeta(clip, meta);
+        QCOMPARE(metaSpy.count(), 1);
+        QCOMPARE(m.videoMetaFor(clip).durationMs, qint64(74000));
+
+        // 排序/搜索触发的 reset 不清旁表(二审高1 指定回归)。
+        m.setSort(BrowseModel::SortMode::Name, false);
+        QCOMPARE(m.videoMetaFor(clip).durationMs, qint64(74000));
+        m.setSearch(QStringLiteral("cli"));
+        QCOMPARE(m.videoMetaFor(clip).durationMs, qint64(74000));
+        m.setSearch(QString());
+
+        // 源切换:sourceChanged 发 + 旁表清。
+        QSignalSpy srcSpy(&m, &BrowseModel::sourceChanged);
+        m.setDirectory(tmpB.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        QVERIFY(srcSpy.count() >= 1);
+        QCOMPARE(m.videoMetaFor(clip).durationMs, qint64(-1));
+    }
+
+    void applyVideoMetaForeignPathDropped() {
+        QTemporaryDir tmp;
+        writePng(QDir(tmp.path()).filePath("a.png"), 8, 8);
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        QSignalSpy spy(&m, &BrowseModel::entryMetaUpdated);
+        janus::core::VideoMeta meta;
+        meta.durationMs = 1000;
+        meta.valid = true;
+        m.applyVideoMeta(QStringLiteral("Z:/nope/ghost.mp4"), meta);
+        QCOMPARE(spy.count(), 0);   // 异源回投丢弃(设计 T4)
+        QCOMPARE(m.videoMetaFor(QStringLiteral("Z:/nope/ghost.mp4")).durationMs,
+                 qint64(-1));
+    }
+
+    void archiveForcesEffectiveAllAndRestoresRequested() {
+        REQUIRE_LIBARCHIVE();
+#ifdef JANUS_TEST_HAS_LIBARCHIVE
+        QTemporaryDir tmp;
+        const QDir dir(tmp.path());
+        writePng(dir.filePath("a.png"), 8, 8);
+        { QFile f(dir.filePath("clip.mp4"));
+          QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        const QString zip = dir.filePath("m.zip");
+        QByteArray png;
+        { QImage img(4, 4, QImage::Format_RGB32);
+          img.fill(Qt::red);
+          QBuffer b(&png); b.open(QIODevice::WriteOnly); img.save(&b, "PNG"); }
+        QVERIFY(writeZip(zip, {ZipItem{"one.png", png}, ZipItem{"two.png", png}}));
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(tmp.path());
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        m.setKindFilter(BrowseModel::KindFilter::Videos);
+
+        m.enterArchive(zip);   // Videos 过滤下进包:归档图片必须全显(二审 M5)
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        int rows = 0;
+        for (int g = 0; g < m.groupCount(); ++g) rows += m.itemCount(g);
+        QCOMPARE(rows, 2);     // effective=All,不空视图
+        QCOMPARE(m.kindFilter(), BrowseModel::KindFilter::Videos);   // requested 保留
+
+        m.leaveArchive();      // 退出:requested 过滤如实恢复生效
+        QTRY_COMPARE(m.state(), BrowseModel::State::Ready);
+        rows = 0;
+        for (int g = 0; g < m.groupCount(); ++g) rows += m.itemCount(g);
+        QCOMPARE(rows, 2);     // 视频 + zip 条目(压缩包=导航结构恒显)
+#endif
+    }
+
     void initTestCase() {
         m_cfg = new janus::base::ConfigStore(QStringLiteral("JanusPicTest"),
                                              QStringLiteral("BrowseModel"));

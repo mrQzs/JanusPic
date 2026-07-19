@@ -54,7 +54,8 @@ void BrowseModel::setState(State s, const QString& detail) {
 }
 
 void BrowseModel::setDirectory(const QString& dir) {
-    ++m_sourceEpoch;                      // 片3:任一源切换入口统一推进
+    bumpSourceEpoch();                    // 片3:任一源切换入口统一推进
+                                          // (F27:旁表清+sourceChanged 同点)
     if (m_mode == SourceMode::Archive) exitArchiveToDisk();   // 隐式退出归档
     m_dir = dir;
     const quint64 gen = ++m_generation;   // 作废上一次扫描
@@ -71,12 +72,17 @@ void BrowseModel::setDirectory(const QString& dir) {
     QSet<QString> arcExt;   // 片3:归档扩展并入(独立于图片扩展,勿混)
     for (const QString& e : janus::core::ArchiveBrowseSession::archiveExtensions())
         arcExt.insert(e.toUpper());
+    // F27 片2:视频扩展快照(静态目录,快照习惯保持——worker 零宿主指针)。
+    const QSet<QString> vidExt = janus::core::VideoThumbnailer::videoExtensionsUpper();
     m_watcher->setFuture(QtConcurrent::run(
-        [imgExt, arcExt, dir, gen] { return scan(imgExt, arcExt, dir, gen); }));
+        [imgExt, arcExt, vidExt, dir, gen] {
+            return scan(imgExt, arcExt, vidExt, dir, gen);
+        }));
 }
 
 BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
                                           const QSet<QString>& arcExt,
+                                          const QSet<QString>& vidExt,
                                           const QString& dir, quint64 generation) {
     ScanResult r; r.dir = dir; r.generation = generation;
     QDir d(dir);
@@ -105,6 +111,14 @@ BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
                 r.folders.push_back(e);
                 continue;
             }
+            if (vidExt.contains(e.ext)) {
+                // F27 片2:视频=扩展名认领零解码(时长/分辨率延迟到缩略图
+                // 行程经旁表回补,设计 T4);pixelSize 留 invalid。
+                e.kind  = Kind::Video;
+                e.bytes = fi.size();
+                r.images.push_back(e);   // 文件条目集合(命名沿用,含视频)
+                continue;
+            }
             if (!imgExt.contains(e.ext)) continue;   // 非受支持图片：跳过
             e.kind  = kindForExt(e.ext);
             e.bytes = fi.size();
@@ -131,7 +145,18 @@ void BrowseModel::onScanFinished() {
     // ——双闸;watcher result 仍须取走防悬挂?QFutureWatcher 无须显式取)。
 }
 
-int    BrowseModel::totalImages()  const { return m_images.size(); }
+int    BrowseModel::totalImages()  const {
+    // F27 计数口径(二审 M5):视频并入 m_images 集合后不再 size()——
+    // 仅计图片类 kind。
+    int n = 0;
+    for (const Entry& e : m_images) if (e.kind != Kind::Video) ++n;
+    return n;
+}
+int    BrowseModel::totalVideos()  const {
+    int n = 0;
+    for (const Entry& e : m_images) if (e.kind == Kind::Video) ++n;
+    return n;
+}
 int    BrowseModel::totalFolders() const {
     // 片3(Kind 矩阵):按 kind 计数——磁盘=Folder,归档模式=ArchiveDir;
     // 压缩包条目不算文件夹(独立 totalArchives)。
@@ -146,7 +171,48 @@ int    BrowseModel::totalArchives() const {
     return n;
 }
 qint64 BrowseModel::totalBytes()   const {
-    qint64 t = 0; for (const Entry& e : m_images) t += e.bytes; return t;
+    // 口径不变:仅图片字节(二审 M5)。
+    qint64 t = 0;
+    for (const Entry& e : m_images)
+        if (e.kind != Kind::Video) t += e.bytes;
+    return t;
+}
+
+// ---- F27 片2:视图过滤双态 / 元数据旁表 / 源切换单点 ----
+
+BrowseModel::KindFilter BrowseModel::effectiveKindFilter() const {
+    // 归档恒 All(归档条目全是图片,Videos 过滤不空视图,二审 M5)。
+    return m_mode == SourceMode::Archive ? KindFilter::All : m_requestedFilter;
+}
+
+void BrowseModel::setKindFilter(KindFilter filter) {
+    if (filter == m_requestedFilter) return;
+    m_requestedFilter = filter;
+    rebuildGroups();
+    setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+    emit reset();
+}
+
+void BrowseModel::bumpSourceEpoch() {
+    ++m_sourceEpoch;
+    m_videoMeta.clear();     // 旁表只随源切换清(二审高1:reset 不是边界)
+    emit sourceChanged();
+}
+
+void BrowseModel::applyVideoMeta(const QString& path,
+                                 const janus::core::VideoMeta& meta) {
+    // 回投校验:path 须为当前源在册的视频条目(异源/换目录后的迟到回投
+    // 丢弃,设计 T4)。
+    bool known = false;
+    for (const Entry& e : m_images)
+        if (e.kind == Kind::Video && e.path == path) { known = true; break; }
+    if (!known) return;
+    m_videoMeta.insert(path, meta);
+    emit entryMetaUpdated(path);
+}
+
+janus::core::VideoMeta BrowseModel::videoMetaFor(const QString& path) const {
+    return m_videoMeta.value(path);   // 缺省构造 = 全哨兵(未知)
 }
 
 QString BrowseModel::groupTitle(int group) const {
@@ -181,7 +247,12 @@ void BrowseModel::rebuildGroups() {
     // 图片：搜索过滤后按 SortMode 排序。方向用「方向感知比较器」处理，
     // 保证升/降序在相等键上的并列次序一致稳定（不用 reverse）。
     QVector<Entry> imgs;
-    for (const Entry& e : m_images) if (passesSearch(e, m_search)) imgs.push_back(e);
+    const KindFilter kf = effectiveKindFilter();   // F27:视图级过滤(T6)
+    for (const Entry& e : m_images) {
+        if (kf == KindFilter::Images && e.kind == Kind::Video) continue;
+        if (kf == KindFilter::Videos && e.kind != Kind::Video) continue;
+        if (passesSearch(e, m_search)) imgs.push_back(e);
+    }
     auto lessImg = [&](const Entry& a, const Entry& b) {
         switch (m_sortMode) {
             case SortMode::Date: return a.mtime < b.mtime;
@@ -275,11 +346,14 @@ QString BrowseModel::archiveErrorText(janus::core::ArchiveBrowseStatus st) {
 }
 
 void BrowseModel::enterArchive(const QString& archivePath) {
-    ++m_sourceEpoch;
+    bumpSourceEpoch();
     ++m_generation;                        // 作废在途磁盘扫描(旧回投双闸)
     if (m_mode == SourceMode::Disk) {
         // 二审中2:Disk→Archive 才快照;Archive→Archive 换档保留原磁盘快照。
-        m_diskSnapshot = ViewSnapshot{m_sortMode, m_descending, m_groupMode, m_search};
+        // F27(二审 M5):kindFilter 随快照——requested 保留,归档期 effective
+        // 恒 All(effectiveKindFilter),退出如实恢复。
+        m_diskSnapshot = ViewSnapshot{m_sortMode, m_descending, m_groupMode,
+                                      m_search, m_requestedFilter};
     }
     m_mode = SourceMode::Archive;
     m_archiveInner.clear();
@@ -339,13 +413,14 @@ void BrowseModel::exitArchiveToDisk() {
         m_descending = m_diskSnapshot->descending;
         m_groupMode  = m_diskSnapshot->group;
         m_search     = m_diskSnapshot->search;
+        m_requestedFilter = m_diskSnapshot->kindFilter;   // F27
         m_diskSnapshot.reset();
     }
 }
 
 void BrowseModel::leaveArchive() {
     if (m_mode != SourceMode::Archive) return;
-    ++m_sourceEpoch;
+    bumpSourceEpoch();
     exitArchiveToDisk();
     setDirectory(m_dir);                   // 回进归档前的磁盘目录重扫
 }
