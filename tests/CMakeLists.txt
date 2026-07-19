@@ -2337,6 +2337,14 @@ add_test(NAME TrayFlyoutPanel COMMAND tTrayFlyoutPanel)
 set_tests_properties(TrayFlyoutPanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# F35 片1:手势方向序列识别纯核心 + 内置动作目录(合成点列全离线)。
+add_executable(tGestureRecognizer GestureRecognizerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecognizer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureActions.cpp)
+target_include_directories(tGestureRecognizer PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tGestureRecognizer PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME GestureRecognizer COMMAND tGestureRecognizer)
+
 # F14 片5:驻留决策真值表(纯头文件类,4 输入 16 组合全枚举)。
 add_executable(tTrayLifecycleCoordinator TrayLifecycleCoordinatorTest.cpp)
 target_include_directories(tTrayLifecycleCoordinator PRIVATE

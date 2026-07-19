@@ -47,6 +47,10 @@ set(_sources
     src/TrayController.cpp
     src/TrayController.h
     src/TrayLifecycleCoordinator.h
+    src/GestureRecognizer.cpp
+    src/GestureRecognizer.h
+    src/GestureActions.cpp
+    src/GestureActions.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp
