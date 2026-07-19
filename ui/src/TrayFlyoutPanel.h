@@ -47,6 +47,8 @@ public:
     // 到达时调:true=本次点击已把面板关了,勿重弹。
     bool consumeTrayToggleLatch();
 
+    void dismiss();   // 程序化收起(suppress latch;controller/动作统一入口)
+
     void setAutoDismissForTest(int ms);   // 缩短 15s 兜底供测试
 
 signals:

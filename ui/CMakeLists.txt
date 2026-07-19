@@ -44,6 +44,8 @@ set(_sources
     src/FullScreenBar.h
     src/TrayFlyoutPanel.cpp
     src/TrayFlyoutPanel.h
+    src/TrayController.cpp
+    src/TrayController.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp

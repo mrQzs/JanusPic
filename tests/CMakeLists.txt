@@ -2328,6 +2328,30 @@ add_test(NAME TrayFlyoutPanel COMMAND tTrayFlyoutPanel)
 set_tests_properties(TrayFlyoutPanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# F14 片3:托盘胶水(probe 注入/onActivated 直调;offscreen 下
+# QSystemTrayIcon 构造与 setVisible 均安全 no-op)。
+add_executable(tTrayController
+    TrayControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/TrayController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/TrayController.h
+    ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_include_directories(tTrayController PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include)
+target_compile_definitions(tTrayController PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tTrayController PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
+if(WIN32)
+    target_link_libraries(tTrayController PRIVATE user32)
+endif()
+add_test(NAME TrayController COMMAND tTrayController)
+set_tests_properties(TrayController PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # 品牌徽标:直接编译源文件,断言字标、logo 自适应与品牌图渲染(offscreen)。
 add_executable(tBrandBadge
     BrandBadgeTest.cpp

@@ -293,7 +293,6 @@ void TrayFlyoutPanel::setStatusLine(const QString& text) {
 }
 
 void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
-    m_lastTrayRect = trayIconGeometry;
     // 目标屏回退链(设计 T8):trayRect 屏 → 鼠标屏 → 主屏 → 不弹。
     QScreen* screen = nullptr;
     if (trayIconGeometry.isValid() && !trayIconGeometry.isEmpty())
@@ -307,9 +306,12 @@ void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
     }
     adjustSize();
     const QRect avail = screen->availableGeometry();
+    // geometry 无效(offscreen/部分壳环境)回退鼠标锚点小矩形——latch 因果
+    // 判定(hideEvent 的 contains(QCursor))也以此为准,存**实际使用**矩形。
     const QRect tray  = trayIconGeometry.isValid() && !trayIconGeometry.isEmpty()
         ? trayIconGeometry
-        : QRect(QCursor::pos(), QSize(1, 1));
+        : QRect(QCursor::pos() - QPoint(8, 8), QSize(16, 16));
+    m_lastTrayRect = tray;
     const int gap = 8;
     // 任务栏方位 = trayRect 中心距可用区四边最近者;面板贴向对侧内部。
     const QPoint c = tray.center();
@@ -360,6 +362,8 @@ bool TrayFlyoutPanel::consumeTrayToggleLatch() {
 void TrayFlyoutPanel::setAutoDismissForTest(int ms) {
     m_autoDismiss->setInterval(std::max(1, ms));
 }
+
+void TrayFlyoutPanel::dismiss() { hideSuppressed(); }
 
 void TrayFlyoutPanel::hideSuppressed() {
     m_suppressLatch = true;
