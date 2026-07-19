@@ -2307,6 +2307,27 @@ add_test(NAME FullScreenBar COMMAND tFullScreenBar)
 set_tests_properties(FullScreenBar PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
+# F14 片2:托盘快捷面板(直编源;Logger 在 janus-base)。offscreen 测结构/
+# 信号/latch 因果/多屏夹取;Popup 焦点竞态留真机清单。
+add_executable(tTrayFlyoutPanel
+    TrayFlyoutPanelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_include_directories(tTrayFlyoutPanel PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tTrayFlyoutPanel PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tTrayFlyoutPanel PRIVATE
+    janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
+if(WIN32)
+    target_link_libraries(tTrayFlyoutPanel PRIVATE user32)   # SetForegroundWindow
+endif()
+add_test(NAME TrayFlyoutPanel COMMAND tTrayFlyoutPanel)
+set_tests_properties(TrayFlyoutPanel PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # 品牌徽标:直接编译源文件,断言字标、logo 自适应与品牌图渲染(offscreen)。
 add_executable(tBrandBadge
     BrandBadgeTest.cpp

@@ -42,6 +42,8 @@ set(_sources
     src/NavEdgeArrow.h
     src/FullScreenBar.cpp
     src/FullScreenBar.h
+    src/TrayFlyoutPanel.cpp
+    src/TrayFlyoutPanel.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp

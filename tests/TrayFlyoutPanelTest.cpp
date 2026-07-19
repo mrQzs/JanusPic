@@ -1,0 +1,187 @@
+#include "TrayFlyoutPanel.h"
+
+#include <QtTest>
+#include <QApplication>
+#include <QCursor>
+#include <QLabel>
+#include <QScreen>
+#include <QSignalSpy>
+#include <QToolButton>
+
+using namespace janus::ui;
+
+// F14 片2:托盘快捷面板(Qt::Popup 自绘 HUD)。offscreen 可测:结构/信号/
+// latch 因果/Esc 抑制/多屏定位夹取;Popup 焦点竞态留真机清单(设计 §5)。
+class TrayFlyoutPanelTest : public QObject {
+    Q_OBJECT
+private slots:
+    void popupFlagAndTranslucency();
+    void recentsRenderCappedRowsAndSignal();
+    void emptyRecentsHideSection();
+    void clipboardCardTogglesAndSignals();
+    void quickActionsAndFooterSignals();
+    void statusLineShown();
+    void escSuppressesLatchAndHides();
+    void pointerHideInsideTrayRectSetsLatch();
+    void pointerHideOutsideTrayRectNoLatch();
+    void latchConsumedOnce();
+    void popupAtBottomTrayStaysInsideScreenAboveTray();
+    void popupAtInvalidRectFallsBackOnScreen();
+    void autoDismissHides();
+};
+
+void TrayFlyoutPanelTest::popupFlagAndTranslucency() {
+    TrayFlyoutPanel panel;
+    QVERIFY(panel.windowFlags().testFlag(Qt::Popup));
+    QVERIFY(panel.windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(panel.testAttribute(Qt::WA_TranslucentBackground));
+    QVERIFY(!panel.isVisible());
+}
+
+void TrayFlyoutPanelTest::recentsRenderCappedRowsAndSignal() {
+    TrayFlyoutPanel panel;
+    QVector<TrayFlyoutPanel::RecentItem> items;
+    for (int i = 0; i < 5; ++i)   // 超量供给:面板只呈现前 3(设计稿)
+        items.append({QStringLiteral("C:/img/p%1.png").arg(i),
+                      QStringLiteral("p%1.png").arg(i),
+                      QStringLiteral("JPG · 今天"), i});
+    panel.setRecents(items);
+    QVERIFY(panel.findChild<QWidget*>(QStringLiteral("flyRecentRow0")));
+    QVERIFY(panel.findChild<QWidget*>(QStringLiteral("flyRecentRow2")));
+    QVERIFY(!panel.findChild<QWidget*>(QStringLiteral("flyRecentRow3")));
+
+    QSignalSpy spy(&panel, &TrayFlyoutPanel::recentActivated);
+    auto* row1 = panel.findChild<QToolButton*>(QStringLiteral("flyRecentRow1"));
+    QVERIFY(row1);
+    row1->click();
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("C:/img/p1.png"));
+}
+
+void TrayFlyoutPanelTest::emptyRecentsHideSection() {
+    TrayFlyoutPanel panel;
+    panel.setRecents({{QStringLiteral("C:/a.png"), QStringLiteral("a.png"),
+                       QStringLiteral("PNG"), 0}});
+    auto* header = panel.findChild<QWidget*>(QStringLiteral("flyRecentHeader"));
+    QVERIFY(header);
+    QVERIFY(!header->isHidden());
+    panel.setRecents({});
+    QVERIFY(header->isHidden());   // 空清单:整节收起,不留空标题
+    QVERIFY(!panel.findChild<QWidget*>(QStringLiteral("flyRecentRow0")));
+}
+
+void TrayFlyoutPanelTest::clipboardCardTogglesAndSignals() {
+    TrayFlyoutPanel panel;
+    auto* card = panel.findChild<QWidget*>(QStringLiteral("flyClipboardCard"));
+    QVERIFY(card);
+    QVERIFY(card->isHidden());   // 缺省隐(弹出时由 controller 轻探后置位)
+    panel.setClipboardAvailable(true);
+    QVERIFY(!card->isHidden());
+
+    QSignalSpy spy(&panel, &TrayFlyoutPanel::clipboardOpenRequested);
+    auto* openBtn =
+        panel.findChild<QToolButton*>(QStringLiteral("flyClipboardOpenBtn"));
+    QVERIFY(openBtn);
+    openBtn->click();
+    QCOMPARE(spy.count(), 1);
+
+    panel.setClipboardAvailable(false);
+    QVERIFY(card->isHidden());
+}
+
+void TrayFlyoutPanelTest::quickActionsAndFooterSignals() {
+    TrayFlyoutPanel panel;
+    QSignalSpy openSpy(&panel, &TrayFlyoutPanel::openImageRequested);
+    QSignalSpy clipSpy(&panel, &TrayFlyoutPanel::clipboardOpenRequested);
+    QSignalSpy settingsSpy(&panel, &TrayFlyoutPanel::settingsRequested);
+    QSignalSpy quitSpy(&panel, &TrayFlyoutPanel::quitRequested);
+
+    panel.findChild<QToolButton*>(QStringLiteral("flyOpenBtn"))->click();
+    panel.findChild<QToolButton*>(QStringLiteral("flyClipboardBtn"))->click();
+    panel.findChild<QToolButton*>(QStringLiteral("flySettingsBtn"))->click();
+    panel.findChild<QToolButton*>(QStringLiteral("flyQuitBtn"))->click();
+
+    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(clipSpy.count(), 1);   // 快速操作「剪贴板」与卡「打开」同信号
+    QCOMPARE(settingsSpy.count(), 1);
+    QCOMPARE(quitSpy.count(), 1);
+}
+
+void TrayFlyoutPanelTest::statusLineShown() {
+    TrayFlyoutPanel panel;
+    panel.setStatusLine(QStringLiteral("后台运行中 · 2.0.0"));
+    auto* label = panel.findChild<QLabel*>(QStringLiteral("flyStatusLine"));
+    QVERIFY(label);
+    QCOMPARE(label->text(), QStringLiteral("后台运行中 · 2.0.0"));
+}
+
+void TrayFlyoutPanelTest::escSuppressesLatchAndHides() {
+    TrayFlyoutPanel panel;
+    const QRect tray(20, 700, 32, 24);
+    panel.popupAt(tray);
+    QVERIFY(panel.isVisible());
+    QCursor::setPos(tray.center());   // 即使鼠标恰在托盘上,Esc 也不置 latch
+    QTest::keyClick(&panel, Qt::Key_Escape);
+    QVERIFY(!panel.isVisible());
+    QVERIFY(!panel.consumeTrayToggleLatch());   // 键盘隐藏 ≠ 托盘点击因果
+}
+
+void TrayFlyoutPanelTest::pointerHideInsideTrayRectSetsLatch() {
+    TrayFlyoutPanel panel;
+    const QRect tray(QCursor::pos() - QPoint(10, 8), QSize(32, 24));
+    panel.popupAt(tray);   // 让当前鼠标位置落在 trayRect 内
+    QVERIFY(panel.isVisible());
+    // 裸 hide() 模拟 Qt Popup 点外自动关(我们自己的显式隐藏都走 suppress)。
+    panel.hide();
+    QVERIFY(panel.consumeTrayToggleLatch());   // 因果成立:随后的 Trigger 消费
+}
+
+void TrayFlyoutPanelTest::pointerHideOutsideTrayRectNoLatch() {
+    TrayFlyoutPanel panel;
+    const QRect tray(QCursor::pos() + QPoint(300, 200), QSize(32, 24));
+    panel.popupAt(tray);   // 鼠标远离 trayRect
+    panel.hide();
+    QVERIFY(!panel.consumeTrayToggleLatch());   // 点外别处关闭 → 下次点击正常弹
+}
+
+void TrayFlyoutPanelTest::latchConsumedOnce() {
+    TrayFlyoutPanel panel;
+    const QRect tray(QCursor::pos() - QPoint(5, 5), QSize(32, 24));
+    panel.popupAt(tray);
+    panel.hide();
+    QVERIFY(panel.consumeTrayToggleLatch());
+    QVERIFY(!panel.consumeTrayToggleLatch());   // 读后清:一次因果只吞一次
+}
+
+void TrayFlyoutPanelTest::popupAtBottomTrayStaysInsideScreenAboveTray() {
+    TrayFlyoutPanel panel;
+    const QRect avail = QGuiApplication::primaryScreen()->availableGeometry();
+    // 伪造右下角托盘(任务栏在底的典型位形)。
+    const QRect tray(avail.right() - 40, avail.bottom() - 28, 32, 24);
+    panel.popupAt(tray);
+    QVERIFY(panel.isVisible());
+    QVERIFY(avail.contains(panel.frameGeometry()));           // 整体在可用区内
+    QVERIFY(panel.frameGeometry().bottom() <= tray.top());    // 弹在托盘上方
+}
+
+void TrayFlyoutPanelTest::popupAtInvalidRectFallsBackOnScreen() {
+    TrayFlyoutPanel panel;
+    panel.popupAt(QRect());   // 无效矩形:回退鼠标所在屏(设计 T8 回退链)
+    QVERIFY(panel.isVisible());
+    bool onSomeScreen = false;
+    for (QScreen* s : QGuiApplication::screens())
+        onSomeScreen |= s->availableGeometry().contains(panel.frameGeometry());
+    QVERIFY(onSomeScreen);
+}
+
+void TrayFlyoutPanelTest::autoDismissHides() {
+    TrayFlyoutPanel panel;
+    panel.setAutoDismissForTest(80);   // 缩 15s 兜底为 80ms 以便测试
+    panel.popupAt(QRect(100, 100, 32, 24));
+    QVERIFY(panel.isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!panel.isVisible(), 2000);
+    QVERIFY(!panel.consumeTrayToggleLatch());   // 超时收起是程序化隐藏,无 latch
+}
+
+QTEST_MAIN(TrayFlyoutPanelTest)
+#include "TrayFlyoutPanelTest.moc"

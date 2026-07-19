@@ -24,6 +24,10 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"/><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"/>)")},
         {QStringLiteral("folder"),
          QStringLiteral(R"(<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>)")},
+        {QStringLiteral("clipboard"),   // F14 片2:设计稿 托盘常驻 i-clipboard 原样
+         QStringLiteral(R"(<rect x="6" y="4.5" width="12" height="16" rx="2"/><path d="M9 4.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5V6H9z"/>)")},
+        {QStringLiteral("power"),       // F14 片2:设计稿 托盘常驻 i-power 原样
+         QStringLiteral(R"(<path d="M12 4v8"/><path d="M7.5 7A7 7 0 1 0 16.5 7"/>)")},
         {QStringLiteral("archive"),   // F21 浏览器片2:设计稿 i-archive 原样
          QStringLiteral(R"(<rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 9.5h16"/><path d="M12 9.5v2.4"/><rect x="10.4" y="11.9" width="3.2" height="3.6" rx="0.6"/>)")},
         {QStringLiteral("fit"),
