@@ -123,8 +123,8 @@
 
 ### F27 视频首帧缩略图 — ⭐⭐ / 2–3 天
 
-**状态** `none`。**分片**:片1 `ShellThumbnailProvider`(`IShellItemImageFactory` 取首帧,ComCallGuard)+ 视频元数据探测 → 片2 BrowseModel 纳入视频条目(Kind.Video/时长/分辨率)→ 片3 网格视频徽标 + 加载器分流(独立 pool,复用代际守卫)→ 片4 列表视图/信息面板视频呈现 → 片5 FileBrowserWindow 接通 + 全部/图片/视频分段过滤 + 双击外呼系统播放器 + E2E。
-**复用**:ThumbnailLoader/ThumbnailGridView/BrowseDetailsView 缩略图管线。**新依赖**:Windows Shell `IShellItemImageFactory` + `IPropertyStore`(系统)。
+**状态** `done` ✅(双门六片落地,见差距清单 F27 条与 `docs/design/F27-video-thumbnails.md`;实做核心类名 `VideoThumbnailer`〔core〕+ 进程级 `VideoThumbQueue`〔ui,单例挂 qApp〕,与原分片设想的差异:提取器并入片1 不单设 Provider 类、片0 增 MF SinkWriter 夹具自举)。**分片实做**:片0 夹具(tiny.mp4 自举+gate.jpg 环境门)→ 片1 `VideoThumbnailer`(THUMBNAILONLY+MTA/STA 分量合并+IPropertyStore+失败分类)→ 片2 BrowseModel(Kind::Video+元数据旁表+KindFilter 双态)→ 片3 `VideoThumbQueue`+网格呈现 → 片4 详情列+信息面板 → 片5 窗口接通(过滤段/外呼播放器信号/焦点兜底/状态栏)+ E2E。
+**复用**:ThumbnailGridView/BrowseDetailsView 管线、ComCallGuard。**新依赖**:Windows Shell `IShellItemImageFactory` + `IPropertyStore`(系统,链 shell32/gdi32/propsys)。
 
 ### F24 EXR / HDR 色调映射 — ⭐⭐ / 1.5–2 周
 
