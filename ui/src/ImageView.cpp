@@ -1,6 +1,7 @@
 #include "ImageView.h"
 
 #include "AerialOverlay.h"
+#include "GestureOverlay.h"      // F35 片5:手势反馈层
 #include "FrameSequencePlayer.h" // F18 片3b:APNG 播放体
 #include "AnimPlaybackController.h"   // F18 HUD 片1:统一播放控制适配
 #include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
@@ -689,10 +690,42 @@ bool ImageView::event(QEvent* e) {
             return true;
         }
     }
+    // F35(§6-6):失活/隐藏不保证收到 release——取消手势,清态不派发。
+    if (e->type() == QEvent::WindowDeactivate || e->type() == QEvent::Hide)
+        cancelGesture();
     return QGraphicsView::event(e);
 }
 
+// F35(一审高1):平台 ContextMenu 事件的 receiver 是滚动区 **viewport**
+// (qwidgetwindow.cpp:1209 qt_last_mouse_receiver),经本函数 → 基类内
+// QFrame::event → 策略 switch 才 emit customContextMenuRequested
+// (qwidget.cpp:9186)——拦在这里是 emit 的唯一上游。仅 reason==Mouse 消费
+// 旗标(键盘菜单键不误吃);UngrabMouse 作取消挂点(不吞事件)。
+bool ImageView::viewportEvent(QEvent* e) {
+    if (e->type() == QEvent::ContextMenu) {
+        auto* ce = static_cast<QContextMenuEvent*>(e);
+        if (m_eatNextContextMenu
+            && ce->reason() == QContextMenuEvent::Mouse) {
+            m_eatNextContextMenu = false;   // 一次性
+            e->accept();
+            return true;
+        }
+    } else if (e->type() == QEvent::UngrabMouse) {
+        cancelGesture();
+    }
+    return QGraphicsView::viewportEvent(e);
+}
+
 void ImageView::mousePressEvent(QMouseEvent* e) {
+    // F35:触发键命中即完整拥有事件流(不调基类,防 scene 不配对序列,
+    // 设计 T3);ContextMenu 平台合成不依赖 accept,静态菜单不受影响。
+    if (m_gestureEnabled && e->button() == m_gestureTrigger
+        && !m_gestureActive) {
+        m_gestureInitiator = e->button();
+        gestureBeginAt(e->position().toPoint());
+        e->accept();
+        return;
+    }
     if (m_cropMode && e->button() == Qt::LeftButton) {
         m_cropDragging = true;
         m_cropOrigin   = e->position().toPoint();
@@ -723,6 +756,20 @@ void ImageView::mousePressEvent(QMouseEvent* e) {
     QGraphicsView::mousePressEvent(e);
 }
 
+// F35(二审中4):双击第二按下走此;漏拦会给基类漏半截触发键序列。触发键
+// doubleClick 到达即按 press 同语义起手势(右键下常被菜单 exec 挡住到不了,
+// 「双击拖拽」只承诺中键,三审中2——此处只保所有权完整)。
+void ImageView::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (m_gestureEnabled && e->button() == m_gestureTrigger
+        && !m_gestureActive) {
+        m_gestureInitiator = e->button();
+        gestureBeginAt(e->position().toPoint());
+        e->accept();
+        return;
+    }
+    QGraphicsView::mouseDoubleClickEvent(e);
+}
+
 void ImageView::keyPressEvent(QKeyEvent* e) {
     if (m_cropMode && e->key() == Qt::Key_Escape) {
         cancelCropSelection();
@@ -748,6 +795,13 @@ void ImageView::keyPressEvent(QKeyEvent* e) {
 }
 
 void ImageView::mouseMoveEvent(QMouseEvent* e) {
+    // F35:手势活动中,move 只在 initiator 按住期间累计(其它按钮并按不干扰)。
+    if (m_gestureActive) {
+        if (e->buttons() & m_gestureInitiator)
+            gestureMoveTo(e->position().toPoint());
+        e->accept();
+        return;
+    }
     if (m_cropMode && m_cropDragging) {
         if (m_rubber) m_rubber->setGeometry(cropBandRect(e->position().toPoint()));
         e->accept();
@@ -772,6 +826,13 @@ void ImageView::mouseMoveEvent(QMouseEvent* e) {
 }
 
 void ImageView::mouseReleaseEvent(QMouseEvent* e) {
+    // F35:仅 initiator 的 release 结束手势;手势中其它按钮 release 走基类
+    // (与其 press 成对,设计 T3 按钮身份)。
+    if (m_gestureActive && e->button() == m_gestureInitiator) {
+        gestureFinish();
+        e->accept();
+        return;
+    }
     if (m_cropMode && m_cropDragging && e->button() == Qt::LeftButton) {
         const QRect band = cropBandRect(e->position().toPoint());
         finishCropMode();
@@ -1295,6 +1356,110 @@ void ImageView::resizeEvent(QResizeEvent* e) {
     // 片1复核中2:非 Fit 模式 resize 同样改变视口→场景映射(居中平移),
     // Fit 分支已在 refit 内刷过,重复调用幂等。
     refreshMagnifierFocus();
+    if (m_gestureOverlay) m_gestureOverlay->setGeometry(viewport()->rect());
+}
+
+// ---- F35 片5:鼠标手势(设计 §2-T3 事件所有权 / T6 派发) ----
+
+void ImageView::setGestureConfig(bool enabled, Qt::MouseButton trigger,
+                                 int minSegPx) {
+    m_gestureEnabled = enabled;
+    m_gestureTrigger =
+        (trigger == Qt::MiddleButton) ? Qt::MiddleButton : Qt::RightButton;
+    m_gestureMinSeg = minSegPx > 0 ? minSegPx : 40;
+    if (!enabled) cancelGesture();   // 关闭即清态(§6-6 挂点之一)
+}
+
+void ImageView::setGestureMapLookup(
+    std::function<QString(const QString&)> lookup) {
+    m_gestureLookup = std::move(lookup);
+}
+
+void ImageView::setGestureActionTitleLookup(
+    std::function<QString(const QString&)> titles) {
+    m_gestureTitles = std::move(titles);
+}
+
+void ImageView::setGestureBottomInset(int px) {
+    if (m_gestureOverlay) m_gestureOverlay->setBottomInset(px);
+    m_gestureBottomInsetCache = px;
+}
+
+void ImageView::cancelGesture() {
+    if (!m_gestureActive && !m_gestureStarted) return;
+    m_gestureActive  = false;
+    m_gestureStarted = false;
+    m_gestureInitiator = Qt::NoButton;
+    if (m_gestureOverlay) m_gestureOverlay->cancelStroke();
+    // 取消不派发、不置吃菜单旗(§6-6)。
+}
+
+void ImageView::gestureBeginAt(const QPoint& viewportPos) {
+    m_gestureActive   = true;
+    m_gestureStarted  = false;
+    m_gesturePressPos = viewportPos;
+    m_gestureRec.begin(viewportPos, m_gestureMinSeg);
+    if (!m_gestureOverlay) {
+        // 惰性建于 viewport:构造期最早子件会被后建的 playbar 等压在上面
+        // (z 契约:bar 恒在 overlay 上);此处首用时建,显式 lower 保序。
+        m_gestureOverlay = new GestureOverlay(viewport());
+        m_gestureOverlay->setGeometry(viewport()->rect());
+        m_gestureOverlay->lower();
+        m_gestureOverlay->setBottomInset(m_gestureBottomInsetCache);
+        m_gestureOverlay->show();
+    }
+}
+
+void ImageView::gestureMoveTo(const QPoint& viewportPos) {
+    if (!m_gestureActive) return;
+    if (!m_gestureStarted) {
+        // 8px 静态阈值(设计 T3):未达前零视觉零副作用——静态右键点击
+        // 的菜单语义不受丝毫影响。
+        const QPoint d = viewportPos - m_gesturePressPos;
+        if (d.manhattanLength() < 8) return;
+        m_gestureStarted = true;
+        m_gestureOverlay->beginStroke(m_gesturePressPos);
+    }
+    m_gestureRec.addPoint(viewportPos);
+    const QString seq = m_gestureRec.sequence();
+    QString action, title;
+    if (!seq.isEmpty() && m_gestureLookup) action = m_gestureLookup(seq);
+    if (!action.isEmpty() && m_gestureTitles) title = m_gestureTitles(action);
+    m_gestureOverlay->extendStroke(viewportPos, seq,
+                                   title.isEmpty() ? action : title,
+                                   !action.isEmpty());
+}
+
+void ImageView::gestureFinish() {
+    const bool started = m_gestureStarted;
+    const Qt::MouseButton initiator = m_gestureInitiator;
+    m_gestureActive  = false;
+    m_gestureStarted = false;
+    m_gestureInitiator = Qt::NoButton;
+    if (!started) return;   // 静态点击:无轨迹无派发,菜单照常(不置旗)
+    // 拖拽已发生:右键触发时本次 ContextMenu 一律吃掉(识别与否)——拖拽
+    // 不是「想要菜单」;中键无 ContextMenu 合成,不置旗防误吃后续右键菜单。
+    if (initiator == Qt::RightButton) m_eatNextContextMenu = true;
+    const QString seq = m_gestureRec.sequence();
+    QString action;
+    if (!seq.isEmpty() && m_gestureLookup) action = m_gestureLookup(seq);
+    if (!action.isEmpty()) {
+        QString title = m_gestureTitles ? m_gestureTitles(action) : QString();
+        m_gestureOverlay->finishMatched(action,
+                                        title.isEmpty() ? action : title);
+        emit gestureTriggered(action);   // 快照校验/排队在 MainWindow(T6)
+    } else {
+        m_gestureOverlay->finishFaded();
+    }
+}
+
+void ImageView::simulateGestureForTest(const QVector<QPoint>& pts) {
+    if (!m_gestureEnabled) return;   // 模拟同样尊重开关(禁用态直通语义)
+    if (pts.size() < 2) return;
+    m_gestureInitiator = m_gestureTrigger;
+    gestureBeginAt(pts.first());
+    for (int i = 1; i < pts.size(); ++i) gestureMoveTo(pts.at(i));
+    gestureFinish();
 }
 
 void ImageView::scrollContentsBy(int dx, int dy) {

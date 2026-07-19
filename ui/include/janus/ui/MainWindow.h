@@ -64,6 +64,7 @@ class UpdateChecker;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class UrlOpenDialog;     // F11 片1:打开网络图片对话框(ui/src 私有,懒建复用)
 class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
+class GestureMap;      // F35 片5:手势映射(ui/src 私有,unique_ptr 持有)
 enum class WallpaperStyle : int;   // 片F4:壁纸样式(定义在 ui/src/WallpaperSetter.h)
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
@@ -294,6 +295,12 @@ private:
     // leave 经 leaveResidencyAndShow。
     void enterResidency();
     void applyCacheBudgetFromConfig();   // 恢复 perf 预算(与设置页同口径)
+    // F35 片5:鼠标手势装配(设计 T6/T7)。
+    void applyGestureConfig();           // 读 ui/gestures/* → view 注入 + inset
+    void dispatchGestureAction(const QString& actionId);   // id→槽/守卫映射
+    void closeCurrentDocumentGuarded();  // doc open 才关(二审中2)
+    void refreshCurrentDocumentGuarded();// invalidate+close+open;archive no-op
+    void updateGestureOverlayInset();    // 可见 bar 真实几何(一审中6)
     void setThumbnailSize(int px);   // 32–256; persists to config
     int  thumbnailSize() const noexcept;
     bool addThumbnailControl(const QString& id, QWidget* widget);
@@ -451,6 +458,9 @@ private:
 
     // T9.2:扫描窗口排队的多图动作(完成事件循环执行后清空)。
     QList<std::function<void()>>              m_pendingScanActions;
+
+    // F35 片5:手势映射(导出类加成员=ABI 变更,全量重编质量门,设计 §6-8)。
+    std::unique_ptr<GestureMap> m_gestureMap;
 
     // F14 片6:托盘驻留状态。
     StartupIntent         m_startupIntent = StartupIntent::Normal;

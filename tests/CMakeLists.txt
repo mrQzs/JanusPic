@@ -614,6 +614,24 @@ add_test(NAME MainWindowApng COMMAND tMainWindowApng)
 
 # 片F2a/F2b 文件整理三件套:重命名/复制到/移动到(真实 MainWindow + 临时目录,
 # 模态框 QTimer 驱动,先例 QuickSaveE2E)。
+# F35 片5 组件级:ImageView 手势事件链(viewport 为 target 的真实链;直编
+# ImageView 全依赖源——量大但保真)。
+add_executable(tImageViewGesture ImageViewGestureTest.cpp)
+target_link_libraries(tImageViewGesture PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+target_include_directories(tImageViewGesture PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+add_test(NAME ImageViewGesture COMMAND tImageViewGesture)
+set_tests_properties(ImageViewGesture PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# F35 片5 E2E:MainWindow 手势派发(快照/守卫/门控/refresh 真值)。
+add_executable(tMainWindowGesture MainWindowGestureTest.cpp)
+target_link_libraries(tMainWindowGesture PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowGesture COMMAND tMainWindowGesture)
+set_tests_properties(MainWindowGesture PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # F14 片6:托盘常驻 E2E(probe 注入;offscreen 无真托盘,真图标/Popup
 # 焦点/注销留真机清单)。
 add_executable(tMainWindowTray MainWindowTrayTest.cpp)

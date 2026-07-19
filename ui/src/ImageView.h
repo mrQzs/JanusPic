@@ -2,12 +2,18 @@
 
 #include "janus/core/ApngDecoder.h"
 #include "janus/core/IPyramidViewer.h"
+#include "janus/ui/janus_ui_export.h"   // F35:类导出(组件测试直构,
+                                         // TrayController 先例)
+
+#include "GestureRecognizer.h"   // F35 片5:值成员(增量识别)
 
 #include <QGraphicsView>
 #include <QHash>
 #include <QPixmap>
 #include <QSet>
 #include <QStringList>
+
+#include <functional>
 
 class QColor;
 class QGraphicsScene;
@@ -29,10 +35,12 @@ namespace janus::ui {
 class AerialOverlay;
 class AnimPlaybackController;
 class FrameSequencePlayer;
+class GestureOverlay;
 class MagnifierPanel;
 
 // 看图画布：QGraphicsView + 单个 pixmap item。滚轮指针锚定缩放、拖拽平移。
-class ImageView final : public QGraphicsView, public janus::core::IPyramidViewer {
+class JANUS_UI_API ImageView final : public QGraphicsView,
+                                     public janus::core::IPyramidViewer {
     Q_OBJECT
 public:
     // 片8:viewportWidget 非空时作为视口注入(GPU 画布 = QOpenGLWidget,
@@ -186,6 +194,7 @@ public slots:
     bool cropSelectionActive() const noexcept { return m_cropMode; }
 
 signals:
+    void gestureTriggered(const QString& actionId);   // F35:动作 id(目录键)
     void zoomChanged(qreal factor);
     // F18 HUD 片1:播放体装/卸(playbar 显隐与控制器重取的唯一收敛点)。
     void animationChanged();
@@ -209,9 +218,26 @@ signals:
     // 滚轮切换图片模式：+1=下一张，-1=上一张（宿主接管导航）。
     void wheelNavigateRequested(int step);
 
+public:   // 结束上方 slots 段:std::function 参数不能进 moc 元数据
+    // ---- F35 片5:鼠标手势(设计 §2-T3/T6) ----
+    // 触发键命中时四类鼠标事件全拥有(不调基类,scene 配对契约);达 8px
+    // 静态阈值才进手势态(轨迹/HUD 起);release 匹配 → gestureTriggered
+    // (派发/快照校验在 MainWindow 侧);右键手势后一次性吃 ContextMenu。
+    void setGestureConfig(bool enabled, Qt::MouseButton trigger, int minSegPx);
+    void setGestureMapLookup(std::function<QString(const QString&)> lookup);
+    void setGestureActionTitleLookup(
+        std::function<QString(const QString&)> titles);   // HUD 动作名
+    void setGestureBottomInset(int px);   // 全屏/播放条让位(真实几何)
+    // 取消:清态不派发不置旗(UngrabMouse/WindowDeactivate/Hide/换图,§6-6)。
+    void cancelGesture();
+    // 派发集成缝(非全真事件链;真实链单独用例保真,设计 §5)。
+    Q_INVOKABLE void simulateGestureForTest(const QVector<QPoint>& pts);
+
 protected:
     bool event(QEvent* e)                  override;
+    bool viewportEvent(QEvent* e)          override;   // F35:吃 ContextMenu/取消挂点
     void mousePressEvent(QMouseEvent* e)   override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;   // F35:所有权完整(二审中4)
     void mouseMoveEvent(QMouseEvent* e)    override;
     void mouseReleaseEvent(QMouseEvent* e) override;
     void keyPressEvent(QKeyEvent* e)       override;
@@ -223,6 +249,24 @@ protected:
     void drawForeground(QPainter* p, const QRectF& rect) override;   // 片F5:对比叠加 + 抓手
 
 private:
+    // ---- F35 手势状态(片5) ----
+    void gestureBeginAt(const QPoint& viewportPos);
+    void gestureMoveTo(const QPoint& viewportPos);
+    void gestureFinish();
+    bool m_gestureEnabled = false;
+    Qt::MouseButton m_gestureTrigger = Qt::RightButton;
+    int  m_gestureMinSeg = 40;
+    std::function<QString(const QString&)> m_gestureLookup;
+    std::function<QString(const QString&)> m_gestureTitles;
+    bool m_gestureActive  = false;    // 触发键按住(拥有事件流)
+    bool m_gestureStarted = false;    // 已达 8px 静态阈值(轨迹/HUD 起)
+    Qt::MouseButton m_gestureInitiator = Qt::NoButton;
+    QPoint m_gesturePressPos;
+    bool m_eatNextContextMenu = false;
+    int  m_gestureBottomInsetCache = 0;   // overlay 惰性建前的 inset 暂存
+    GestureRecognizer m_gestureRec;
+    GestureOverlay*   m_gestureOverlay = nullptr;
+
     enum class Mode { Fit, Actual, Free };
     // P13：切图前捕获的旧图视图状态（锁定缩放/平移用）。
     struct PriorView {

@@ -38,6 +38,10 @@
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
 #include "TrayLifecycleCoordinator.h"   // F14 片6:驻留/退出纯决策
+#include "janus/base/Logger.h"          // F35 片5:派发丢弃/守卫留痕
+#include "GestureActions.h"             // F35 片5:动作目录(HUD 名/派发)
+#include "GestureMap.h"                 // F35 片5:映射持久层
+#include "GestureRecognizer.h"          // F35 片5:灵敏度档→阈值
 #include "FileAssociation.h"   // F34 片4:首运行默认查看器引导(探测+判定)
 #include "AnimPlaybackController.h"   // F18 HUD 片2:HUD 动画字段行数据源
 #include "PlaybackBar.h"              // F18 片3:动图底部控制条
@@ -392,6 +396,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool()
         && GpuProbe::supported();
     m_view = new ImageView(this, gpuCanvas ? new QOpenGLWidget : nullptr);
+    m_view->setObjectName(QStringLiteral("imageCanvas"));   // F35:E2E 反射定位
     // 复核修正(P1):QOpenGLWidget 不保留局部更新,脏区重绘会留陈旧画面,
     // GPU 视口必须全量重绘。
     if (gpuCanvas) m_view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
@@ -1058,6 +1063,41 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(qApp, &QGuiApplication::commitDataRequest, this,
             [this](QSessionManager&) { saveWindowSession(); },
             Qt::DirectConnection);
+
+    // F35 片5:手势装配。派发走「Direct 抓快照 → singleShot(0) 排队 → 执行
+    // 前比对」(设计 T6:手势按住期间异步换图后,排队的 delete 不得错删新
+    // 图;不一致丢弃,导航/缩放同规则,语义统一)。
+    m_gestureMap = std::make_unique<GestureMap>(m_ctx ? m_ctx->config() : nullptr);
+    if (m_view) {
+        connect(m_view, &ImageView::gestureTriggered, this,
+                [this](const QString& actionId) {
+                    // 双快照(一审高2 完整口径):shownPath=帧就绪身份,
+                    // currentPath=文档层身份——手势按住期间异步打开 B 时
+                    // currentPath 先变而旧帧还显示着 A,单看 shownPath 会
+                    // 把 delete 落在 B 上。任一漂移即丢弃。
+                    const QString snapShown = m_shownPath;
+                    const QString snapCur =
+                        (m_ctx && m_ctx->document())
+                            ? m_ctx->document()->currentPath() : QString();
+                    QTimer::singleShot(0, this,
+                                       [this, actionId, snapShown, snapCur]() {
+                        const QString curNow =
+                            (m_ctx && m_ctx->document())
+                                ? m_ctx->document()->currentPath() : QString();
+                        if (m_shownPath != snapShown || curNow != snapCur) {
+                            if (m_ctx && m_ctx->logger())
+                                m_ctx->logger()->info(
+                                    "janus.ui.gesture",
+                                    QStringLiteral("dropped '%1': document "
+                                                   "changed during dispatch")
+                                        .arg(actionId));
+                            return;
+                        }
+                        dispatchGestureAction(actionId);
+                    });
+                });
+    }
+    applyGestureConfig();
 }
 
 void MainWindow::onLaunchUpdateCheck() {
@@ -1146,6 +1186,103 @@ void MainWindow::requestQuit() {
     saveWindowSession();   // 幂等,不依赖 closeEvent 走到(设计 §6-9)
     close();
     qApp->quit();
+}
+
+// ---- F35 片5:手势装配/派发(设计 T6/T7) ----
+
+void MainWindow::applyGestureConfig() {
+    if (!m_view) return;
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const bool enabled =
+        cfg ? cfg->get(QStringLiteral("ui/gestures/enabled"), true).toBool()
+            : true;
+    const Qt::MouseButton btn =
+        (cfg && cfg->get(QStringLiteral("ui/gestures/triggerButton"),
+                         QStringLiteral("right")).toString()
+                    == QLatin1String("middle"))
+            ? Qt::MiddleButton : Qt::RightButton;
+    const int sens =
+        cfg ? cfg->get(QStringLiteral("ui/gestures/sensitivity"), 1).toInt() : 1;
+    if (m_gestureMap) m_gestureMap->reload();   // 设置页映射变更即时生效
+    m_view->setGestureConfig(enabled, btn,
+                             GestureRecognizer::minSegForSensitivity(sens));
+    m_view->setGestureMapLookup([this](const QString& seq) {
+        return m_gestureMap ? m_gestureMap->actionFor(seq) : QString();
+    });
+    m_view->setGestureActionTitleLookup([](const QString& id) {
+        const auto* info = GestureActions::find(id);
+        return info ? info->title : id;
+    });
+    updateGestureOverlayInset();
+}
+
+// HUD 底部让位 = 可见底部工具条的真实占位(一审中6:bar 尺寸随字体动态
+// 派生,固定值必失准;fs-bar/playbar parent 均为 viewport,y 即视口坐标)。
+void MainWindow::updateGestureOverlayInset() {
+    if (!m_view) return;
+    int inset = 0;
+    const int vh = m_view->viewport()->height();
+    if (m_fsBar && m_fsBar->isVisible())
+        inset = std::max(inset, vh - m_fsBar->y());
+    if (m_playbackBar && m_playbackBar->isVisible())
+        inset = std::max(inset, vh - m_playbackBar->y());
+    m_view->setGestureBottomInset(std::max(0, inset));
+}
+
+void MainWindow::closeCurrentDocumentGuarded() {
+    // 二审中2:关闭图片无成员 QAction(菜单是 lambda 直调)——守卫函数
+    // 替门控:doc 存在且 open 才执行,否则 no-op。
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (doc && doc->isOpen()) doc->close();
+}
+
+void MainWindow::refreshCurrentDocumentGuarded() {
+    // 二审中3:直接再 open 会命中帧缓存不重解——invalidate+close+open 正规
+    // 链;多页图刷新后回第 1 页(文件已被外部改写,页数可能已变,保守);
+    // archive 上下文 no-op(临时抽取页无重载语义)。
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    if (m_ctx->navigator() && m_ctx->navigator()->isArchiveContext()) {
+        if (m_ctx->logger())
+            m_ctx->logger()->info("janus.ui.gesture",
+                                  QStringLiteral("refresh: archive context, "
+                                                 "no-op"));
+        return;
+    }
+    const QString path = doc->currentPath();
+    if (path.isEmpty()) return;
+    doc->invalidate(path);
+    doc->close();
+    doc->open(path);
+}
+
+void MainWindow::dispatchGestureAction(const QString& actionId) {
+    if (actionId == QLatin1String("next")) { onNavNext(); return; }
+    if (actionId == QLatin1String("prev")) { onNavPrev(); return; }
+    if (!m_view) return;
+    if (actionId == QLatin1String("zoom-in"))  { m_view->zoomIn();  return; }
+    if (actionId == QLatin1String("zoom-out")) { m_view->zoomOut(); return; }
+    if (actionId == QLatin1String("fit"))      { m_view->fitToWindow(); return; }
+    if (actionId == QLatin1String("rotate-cw"))  { m_view->rotateRight(); return; }
+    if (actionId == QLatin1String("rotate-ccw")) { m_view->rotateLeft();  return; }
+    if (actionId == QLatin1String("fullscreen")) { onActionFullScreen(); return; }
+    if (actionId == QLatin1String("refresh")) {
+        refreshCurrentDocumentGuarded();
+        return;
+    }
+    if (actionId == QLatin1String("close")) {
+        closeCurrentDocumentGuarded();
+        return;
+    }
+    if (actionId == QLatin1String("delete")) {
+        // 破坏性:走 QAction 门控(disabled 时 trigger 内部 no-op,加载期
+        // 禁用态天然生效,设计 T6)。
+        if (m_deleteAct) m_deleteAct->trigger();
+        return;
+    }
+    if (m_ctx && m_ctx->logger())
+        m_ctx->logger()->warn("janus.ui.gesture",
+                              QStringLiteral("unknown action '%1'").arg(actionId));
 }
 
 // 恢复 perf 预算——与启动应用/设置页同口径(memory/cacheBudgetMB ×1MiB,
@@ -2029,6 +2166,9 @@ void MainWindow::refreshPlaybackBar() {
     }
     for (QAction* a : {m_animToggleAct, m_animStepBackAct, m_animStepFwdAct})
         if (a) a->setEnabled(ctrl != nullptr);
+    // F35:底部条显隐随全屏/播放态变化,此处是两条路径的公共汇点——手势
+    // HUD 让位随刷(一审中6 真实几何)。
+    updateGestureOverlayInset();
 }
 
 // F18 片3:导出当前帧——先暂停(所见即所得),SafeSaver 原子写盘(动画
@@ -3178,6 +3318,9 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     // 图标显隐/热键注销重注)。
     connect(&dlg, &SettingsDialog::trayConfigChanged, this,
             &MainWindow::trayConfigChanged);
+    // F35 片5:手势配置/映射变更即时应用(装配就在本窗,直接重读)。
+    connect(&dlg, &SettingsDialog::gestureConfigChanged, this,
+            &MainWindow::applyGestureConfig);
     // P25 扩容项即时应用(config 写入由对话框完成)。
     connect(&dlg, &SettingsDialog::fontScalePercentChanged, this,
             [this](int percent) { applyFontScale(percent); });
@@ -4335,6 +4478,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // P13d:回看时还原该图记录的视图状态(优先于锁定沿用;无记录则维持
         // setImage 的锁定/默认结果)。启动首图记忆为空,不与会话恢复冲突。
         if (m_view) m_view->restoreViewState(path);
+        // F35(§6-6):换图取消在途手势(清态不派发;派发侧快照比对是第二道)。
+        if (m_view && m_shownPath != path) m_view->cancelGesture();
         m_shownPath = path;
         // T8.2:记录已展示页(applyImage 闸真值)并结束翻页 pending 窗口。
         m_shownPage   = payload.value(QStringLiteral("page"), 0).toInt();
