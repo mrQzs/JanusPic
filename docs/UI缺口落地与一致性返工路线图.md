@@ -118,7 +118,7 @@
 
 ### F35 鼠标手势 — ⭐⭐ / 2.5–3.5 天
 
-**状态** `none`。**分片**:片1 `GestureRecognizer` 纯核心(方向序列识别)→ 片2 `GestureStore`(IConfigStore 持久)→ 片3 `GestureOverlay`(透明自绘轨迹 HUD)→ 片4 设置「手势」页 + 录制对话框 → 片5 MainWindow/ImageView 接通(右/中键拖拽,阈值内静态右键仍走原上下文菜单)+ E2E。
+**状态** `done` ✅(双门五片落地,见差距清单 F35 条与 `docs/design/F35-mouse-gestures.md`;实做动作域为内置目录而非 CommandRegistry〔内建动作无稳定 id〕,GestureStore 实名 GestureMap,录制对话框并入片4)。**分片**:片1 `GestureRecognizer` 纯核心(方向序列识别)→ 片2 `GestureStore`(IConfigStore 持久)→ 片3 `GestureOverlay`(透明自绘轨迹 HUD)→ 片4 设置「手势」页 + 录制对话框 → 片5 MainWindow/ImageView 接通(右/中键拖拽,阈值内静态右键仍走原上下文菜单)+ E2E。
 **复用**:CommandRegistry(动作派发)、叠加层范式。**无新依赖**。
 
 ### F27 视频首帧缩略图 — ⭐⭐ / 2–3 天
