@@ -99,6 +99,9 @@ public:
     // reset 不清(二审高1)。
     void applyVideoMeta(const QString& path, const janus::core::VideoMeta& meta);
     janus::core::VideoMeta videoMetaFor(const QString& path) const;
+    // F27 片4:按路径查条目 Kind(详情视图缩略路由分流用;不在册返回
+    // Kind::Image——调用方仅据 Video 分流,未知路径按图走原管线)。
+    Kind entryKindForPath(const QString& path) const;
 
     // ---- F21 片3 · 归档模式(设计 §4.2) ----
     void enterArchive(const QString& archivePath);  // Loading→(finished)Ready/Error

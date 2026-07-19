@@ -182,6 +182,81 @@ private slots:
         panel.showEntry(e);
         QVERIFY(!panel.findChild<QWidget*>(QStringLiteral("infoStarsRow")));
     }
+
+    // F27 片4:视频条目字段组(设计 §2-T2)——resolver 回补有效 meta:
+    // 类型「MP4 视频」+ 时长/分辨率/帧率/码率行;评分行与相机段均隐藏
+    //(视频无 EXIF 语义;评分留 F28 标签系统统一)。
+    void videoEntryShowsVideoFieldsHidesExifAndStars() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString vpath = QDir(tmp.path()).filePath("clip.mp4");
+        { QFile f(vpath); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        BrowseModel::Entry e;
+        e.path = vpath; e.name = QStringLiteral("clip.mp4");
+        e.ext = QStringLiteral("MP4"); e.kind = BrowseModel::Kind::Video;
+        e.bytes = 1234567; e.mtime = QFileInfo(vpath).lastModified();
+
+        janus::core::VideoMeta m;
+        m.valid = true; m.durationMs = 74000;
+        m.dimensions = QSize(1920, 1080);
+        m.frameRateMilli = 29970; m.bitrateBps = 8000000;
+
+        janus::ui::CullStore cull(nullptr);
+        FileInfoPanel panel;
+        panel.setCullStore(&cull);   // 注入了 store 也不得给视频出评分行
+        panel.setVideoMetaResolver([&](const QString& p) {
+            return p == vpath ? m : janus::core::VideoMeta{};
+        });
+        panel.showEntry(e);
+
+        bool typeVideo = false, dur = false, res = false, fps = false,
+             rate = false, camTitle = false;
+        for (QLabel* l : panel.findChildren<QLabel*>()) {
+            const QString t = l->text();
+            if (t.contains(QStringLiteral("MP4 视频"))) typeVideo = true;
+            if (t == QStringLiteral("1:14")) dur = true;
+            if (t.contains(QStringLiteral("1920 × 1080"))
+                && t.contains(QStringLiteral("1080p"))) res = true;
+            if (t.contains(QStringLiteral("29.97 fps"))) fps = true;
+            if (t.contains(QStringLiteral("8.0 Mbps"))) rate = true;
+            if (t == QStringLiteral("相机")) camTitle = true;
+        }
+        QVERIFY(typeVideo);
+        QVERIFY(dur);
+        QVERIFY(res);
+        QVERIFY(fps);
+        QVERIFY(rate);
+        QVERIFY(!camTitle);   // 相机段整体跳过
+        QVERIFY(!panel.findChild<QWidget*>(QStringLiteral("infoStarsRow")));
+        // 打开按钮仍在(外部播放器入口,片5 接 activation)。
+        bool openBtn = false;
+        for (QPushButton* b : panel.findChildren<QPushButton*>())
+            if (b->text().contains(QStringLiteral("打开"))) openBtn = true;
+        QVERIFY(openBtn);
+    }
+
+    // F27 片4:meta 未回补(resolver 未注入)——仅类型行,时长等字段不出
+    // 现,不崩;预览为「视频」占位(不喂 QImageReader)。
+    void videoEntryWithoutMetaShowsTypeOnly() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString vpath = QDir(tmp.path()).filePath("nometa.mp4");
+        { QFile f(vpath); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        BrowseModel::Entry e;
+        e.path = vpath; e.name = QStringLiteral("nometa.mp4");
+        e.ext = QStringLiteral("MP4"); e.kind = BrowseModel::Kind::Video;
+        e.bytes = 1; e.mtime = QFileInfo(vpath).lastModified();
+        FileInfoPanel panel;   // 无 resolver
+        panel.showEntry(e);
+        bool typeVideo = false, durKey = false;
+        for (QLabel* l : panel.findChildren<QLabel*>()) {
+            if (l->text().contains(QStringLiteral("MP4 视频"))) typeVideo = true;
+            if (l->text() == QStringLiteral("时长")) durKey = true;
+        }
+        QVERIFY(typeVideo);
+        QVERIFY(!durKey);
+        auto* prev = panel.findChild<QLabel*>(QStringLiteral("infoPreview"));
+        QVERIFY(prev);
+        QCOMPARE(prev->text(), QStringLiteral("视频"));
+    }
 };
 
 QTEST_MAIN(FileInfoPanelTest)

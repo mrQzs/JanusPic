@@ -34,6 +34,12 @@ public:
     void setStarResolver(std::function<bool(const QString&)> resolver) {
         m_isStarred = std::move(resolver);
     }
+    // F27 片4:视频元数据解析回调(旁表单一真源,设计 T4——面板不持
+    // model,窗口注入 videoMetaFor;未注入视频字段仅显类型)。
+    void setVideoMetaResolver(
+        std::function<janus::core::VideoMeta(const QString&)> resolver) {
+        m_videoMeta = std::move(resolver);
+    }
 
     void showEntry(const BrowseModel::Entry& entry);
     void clear();
@@ -52,6 +58,7 @@ private:
     bool         m_readOnly = false; // F21 片4:归档只读(评分星禁写)
     QString      m_archiveName;      // F21 片4:归档态档名(空=磁盘)
     std::function<bool(const QString&)> m_isStarred;   // 片4:收藏判定(可空)
+    std::function<janus::core::VideoMeta(const QString&)> m_videoMeta;   // F27
 };
 
 }  // namespace janus::ui

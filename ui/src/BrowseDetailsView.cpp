@@ -69,11 +69,19 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
             const QString mtime = e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
             const QString size = e.isFolder ? QStringLiteral("%1 项").arg(e.childCount)
                                             : locale.formattedDataSize(e.bytes);
-            const QString dim = (!e.isFolder && e.pixelSize.isValid())
-                                    ? QStringLiteral("%1×%2")
-                                          .arg(e.pixelSize.width())
-                                          .arg(e.pixelSize.height())
-                                    : QStringLiteral("—");
+            // F27 片4:视频行「尺寸」列改陈时长(扫描期不读像素,设计 T4;
+            // 旁表异步回补,entryMetaUpdated 局部刷新)。
+            QString dim = QStringLiteral("—");
+            if (e.kind == BrowseModel::Kind::Video) {
+                const auto vm = model->videoMetaFor(e.path);
+                if (vm.valid && vm.durationMs >= 0)
+                    dim = janus::core::VideoThumbnailer::formatDuration(
+                        vm.durationMs);
+            } else if (!e.isFolder && e.pixelSize.isValid()) {
+                dim = QStringLiteral("%1×%2")
+                          .arg(e.pixelSize.width())
+                          .arg(e.pixelSize.height());
+            }
 
             // 片4 缩略列:文件夹立即给青色 folder 图(palette Highlight
             // =主题强调,与网格剪影同径);图片行留空由可视区请求异步填。
@@ -228,6 +236,20 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
             }
             rebuild();
         });
+        // F27 片4:旁表回补 → 局部刷新该行时长单元格(不重建,保滚动位)。
+        connect(m_model, &BrowseModel::entryMetaUpdated, this,
+                [this](const QString& path) {
+                    QStandardItem* th = m_thumbByPath.value(path, nullptr);
+                    if (!th || !th->parent()) return;
+                    QStandardItem* dimItem =
+                        th->parent()->child(th->row(), Col::Dim);
+                    if (!dimItem) return;
+                    const auto vm = m_model->videoMetaFor(path);
+                    if (vm.valid && vm.durationMs >= 0)
+                        dimItem->setText(
+                            janus::core::VideoThumbnailer::formatDuration(
+                                vm.durationMs));
+                });
     }
     rebuild();
 }
@@ -322,7 +344,11 @@ void BrowseDetailsView::requestVisibleThumbnails() {
         const QString path = pathFromIndex(idx);
         if (!path.isEmpty() && !m_requested.contains(path)) {
             QStandardItem* th = m_thumbByPath.value(path, nullptr);
-            if (th && th->icon().isNull()) {   // 文件夹/缓存命中行已持图
+            // F27 片4:视频行不喂 WIC 图片解码器(必失败+空烧单次重试);
+            // Shell 队列路由随片5 与窗口接通一并接,本片先留空位。
+            const bool video = m_model
+                && m_model->entryKindForPath(path) == BrowseModel::Kind::Video;
+            if (th && th->icon().isNull() && !video) {   // 文件夹/缓存行已持图
                 m_requested.insert(path);
                 m_loader->request(path, px);
             }

@@ -215,6 +215,14 @@ janus::core::VideoMeta BrowseModel::videoMetaFor(const QString& path) const {
     return m_videoMeta.value(path);   // 缺省构造 = 全哨兵(未知)
 }
 
+BrowseModel::Kind BrowseModel::entryKindForPath(const QString& path) const {
+    for (const Entry& e : m_images)
+        if (e.path == path) return e.kind;
+    for (const Entry& e : m_folders)
+        if (e.path == path) return e.kind;
+    return Kind::Image;   // 不在册:按图走原管线(片4 分流只认 Video)
+}
+
 QString BrowseModel::groupTitle(int group) const {
     return (group >= 0 && group < m_groups.size()) ? m_groups[group].title : QString();
 }

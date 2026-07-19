@@ -288,6 +288,70 @@ private slots:
         QTRY_COMPARE(focus.count(), 3);
         QCOMPARE(focus.at(2).at(0).toString(), QDir(tmp.path()).absoluteFilePath("only.png"));
     }
+
+    // F27 片4:视频行契约——「尺寸」列初始「—」;旁表回补后经
+    // entryMetaUpdated **局部**刷新为时长(不重建,持久索引存活);
+    // 视频行不喂 WIC 图片 loader(必失败+空烧重试,Shell 路由留片5)。
+    void videoRowDurationFromSideTableLocallyRefreshed() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("pic.png"), 10, 10);
+        const QString vpath = d.absoluteFilePath("v.mp4");
+        { QFile f(vpath); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        BrowseDetailsView view;
+        auto* loader = new janus::ui::ThumbnailLoader(m_ctx->imageSources());
+        view.setThumbnailLoader(loader);
+        view.setModel(&model);
+        view.resize(640, 480);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* m = tree->model();
+        QTRY_VERIFY(m->rowCount() >= 1);
+        QModelIndex vDim, vType, vThumb, picThumb;
+        for (int g = 0; g < m->rowCount(); ++g) {
+            const QModelIndex group = m->index(g, 0);
+            for (int r = 0; r < m->rowCount(group); ++r) {
+                const QString p =
+                    m->data(m->index(r, 1, group), Qt::UserRole).toString();
+                if (p == vpath) {
+                    vThumb = m->index(r, 0, group);
+                    vType  = m->index(r, 2, group);
+                    vDim   = m->index(r, 5, group);
+                } else if (p.endsWith(QStringLiteral("pic.png"))) {
+                    picThumb = m->index(r, 0, group);
+                }
+            }
+        }
+        QVERIFY(vDim.isValid() && picThumb.isValid());
+        QCOMPARE(m->data(vType).toString(), QStringLiteral("MP4"));
+        QCOMPARE(m->data(vDim).toString(), QStringLiteral("—"));   // 未回补
+
+        // 图片行正常回填;期间视频行不得进 WIC 管线(failed 无 v.mp4)。
+        QSignalSpy failed(loader, &janus::ui::ThumbnailLoader::failed);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !m->data(picThumb, Qt::DecorationRole).value<QIcon>().isNull(),
+            5000);
+        QTest::qWait(200);   // 容假想的 mp4 失败回投到达
+        for (int i = 0; i < failed.count(); ++i)
+            QVERIFY2(failed.at(i).at(0).toString() != vpath, "video fed to WIC");
+
+        // 旁表回补 → 局部刷新(QPersistentModelIndex 存活证明未重建)。
+        const QPersistentModelIndex sticky(vDim);
+        janus::core::VideoMeta meta;
+        meta.valid = true;
+        meta.durationMs = 74000;
+        model.applyVideoMeta(vpath, meta);
+        QTRY_COMPARE(m->data(vDim).toString(), QStringLiteral("1:14"));
+        QVERIFY(sticky.isValid());   // rebuild 会 clear → 持久索引失效
+    }
 };
 
 QTEST_MAIN(BrowseDetailsViewTest)
