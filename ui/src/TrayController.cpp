@@ -149,8 +149,14 @@ void TrayController::onActivated(int reason) {
         m_flyout->dismiss();
         emit openMainRequested();
         return;
+    case QSystemTrayIcon::Context:
+        // 复核修正(片3低1):右键也会先把 flyout 点隐并置 latch(hideEvent
+        // 分不出键别)——消费丢弃,否则 2s 内下一次左键被误吞。菜单本身由
+        // QSystemTrayIcon 原生接管。
+        m_flyout->consumeTrayToggleLatch();
+        return;
     default:
-        return;   // Context 由 QSystemTrayIcon 原生菜单接管
+        return;
     }
 }
 

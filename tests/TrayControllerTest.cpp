@@ -48,6 +48,7 @@ private slots:
     void triggerPopupsFlyoutWithData();
     void triggerWhileVisibleDismisses();
     void latchSuppressesReopen();
+    void contextClickDiscardsLatch();
     void clipboardCardFollowsProbeAndSetting();
     void contextMenuEmitsSignals();
     void recentSubmenuBuildsAndActivates();
@@ -109,6 +110,21 @@ void TrayControllerTest::latchSuppressesReopen() {
     QVERIFY(!fly->isVisible());   // latch 消费:本次点击=toggle-off
     tc.onActivated(QSystemTrayIcon::Trigger);
     QVERIFY(fly->isVisible());    // latch 已清:下次点击正常弹
+    fly->dismiss();
+}
+
+void TrayControllerTest::contextClickDiscardsLatch() {
+    // 复核修正回归(片3低1):flyout 开着时右击托盘——点外自隐置 latch,
+    // Context 到达须消费丢弃,否则 2s 内下一次左键被误吞不弹。
+    FakeConfig cfg;
+    core::RecentFiles recents(&cfg);
+    TrayController tc(&cfg, &recents, []() { return true; });
+    tc.onActivated(QSystemTrayIcon::Trigger);
+    auto* fly = tc.flyoutForTest();
+    fly->hide();                                  // 模拟右键按下时点外自隐
+    tc.onActivated(QSystemTrayIcon::Context);     // 右键:清 latch
+    tc.onActivated(QSystemTrayIcon::Trigger);     // 随后的左键必须正常弹出
+    QVERIFY(fly->isVisible());
     fly->dismiss();
 }
 

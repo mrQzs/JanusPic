@@ -222,7 +222,6 @@ private:
     QCheckBox* m_trayHotkey        = nullptr;
     QLabel*      m_trayAutostartNote  = nullptr;   // 残留/失败提示
     QToolButton* m_trayAutostartClear = nullptr;   // StaleOrForeign「清除」
-    bool m_trayAutostartGuard = false;             // 回弹写键防重入
     std::unique_ptr<janus::base::AutostartManager> m_autostart;
 
     // 打印默认值页(F06 片2:print/default/*，工作台首次/恢复默认的基线)

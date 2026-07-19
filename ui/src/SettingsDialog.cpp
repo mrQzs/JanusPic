@@ -1462,14 +1462,19 @@ QWidget* SettingsDialog::buildTrayPage() {
     m_trayAutostartNote->setWordWrap(true);
     m_trayAutostartNote->setProperty("janusRole", QStringLiteral("noteAccent"));
     connect(m_trayAutostart, &QCheckBox::toggled, page, [this](bool on) {
-        if (m_trayAutostartGuard || !m_autostart) return;
+        if (!m_autostart) return;   // 程序化刷新/回弹均走 QSignalBlocker,
+                                    // 到达此处的必是用户动作
         if (!m_autostart->setEnabled(on)) {
-            m_trayAutostartGuard = true;
-            m_trayAutostart->setChecked(!on);   // 回弹:呈现=注册表实态
-            m_trayAutostartGuard = false;
+            // 复核修正(片4低2):blocker 回弹——裸 setChecked 会再触 toggled,
+            // 通配 flashSaved 把失败闪成「已自动保存」。
+            {
+                QSignalBlocker b(m_trayAutostart);
+                m_trayAutostart->setChecked(!on);   // 回弹:呈现=注册表实态
+            }
             m_trayAutostartNote->setText(QStringLiteral(
                 "自启动设置写入失败(可能被系统策略限制),未做任何更改。"));
             m_trayAutostartNote->setVisible(true);
+            if (m_savedTag) m_savedTag->setVisible(false);   // 撤已闪的假保存
             return;
         }
         refreshAutostartRow();
@@ -1524,9 +1529,10 @@ void SettingsDialog::refreshAutostartRow() {
     if (!m_trayAutostart || !m_autostart) return;
     using Status = janus::base::AutostartManager::Status;
     const Status st = m_autostart->status();
-    m_trayAutostartGuard = true;
-    m_trayAutostart->setChecked(st == Status::EnabledHere);
-    m_trayAutostartGuard = false;
+    {   // blocker:刷新呈现不触 toggled(防写键重入与 flashSaved 误闪)
+        QSignalBlocker b(m_trayAutostart);
+        m_trayAutostart->setChecked(st == Status::EnabledHere);
+    }
     const bool stale = st == Status::StaleOrForeign;
     m_trayAutostartNote->setText(stale
         ? QStringLiteral("检测到旧安装的自启动残留:打开开关即以当前程序路径"
@@ -2325,6 +2331,21 @@ void SettingsDialog::restoreDefaults() {
     // 安全另存 → all(显式写 + 同步 UI)
     if (cfg) cfg->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"));
     if (m_safeSeg) { QSignalBlocker b(m_safeSeg); m_safeSeg->setCurrentIndex(0); }
+
+    // F14 复核修正(片4中):托盘四键回默认(关窗驻留关/图标常显/剪贴板卡
+    // 开/热键关)+ blocked 同步四开关 + 发一次 trayConfigChanged 交装配层
+    // 应用。自启不动:注册表是系统级用户显式动作,非 app 配置。
+    if (cfg) {
+        cfg->set(QStringLiteral("ui/tray/closeToTray"), false);
+        cfg->set(QStringLiteral("ui/tray/alwaysShowIcon"), true);
+        cfg->set(QStringLiteral("ui/tray/clipboardCard"), true);
+        cfg->set(QStringLiteral("ui/tray/hotkeyEnabled"), false);
+    }
+    if (m_trayCloseToTray)   { QSignalBlocker b(m_trayCloseToTray);   m_trayCloseToTray->setChecked(false); }
+    if (m_trayAlwaysShow)    { QSignalBlocker b(m_trayAlwaysShow);    m_trayAlwaysShow->setChecked(true); }
+    if (m_trayClipboardCard) { QSignalBlocker b(m_trayClipboardCard); m_trayClipboardCard->setChecked(true); }
+    if (m_trayHotkey)        { QSignalBlocker b(m_trayHotkey);        m_trayHotkey->setChecked(false); }
+    emit trayConfigChanged();
 
     // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
     setViewerState(96, false, true);

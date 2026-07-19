@@ -197,6 +197,35 @@ private slots:
         QVERIFY(!sw->isChecked());   // 回弹:呈现=注册表实态(未写成)
         QVERIFY(!note->isHidden());
         QVERIFY(note->text().contains(QStringLiteral("失败")));
+        // 复核修正回归(片4低2):失败不得同框闪「已自动保存」(blocker 回弹
+        // 不触通配 flashSaved,已闪的撤下)。
+        auto* saved = dlg.findChild<QWidget*>(QStringLiteral("savedTag"));
+        QVERIFY(saved);
+        QVERIFY(!saved->isVisible());
+    }
+
+    void trayRestoreDefaultsResetsKeysAndSwitches() {
+        // 复核修正回归(片4中):「恢复默认」原漏托盘四键——置非默认后恢复,
+        // 键/开关/信号三面断言。
+        for (const char* k : {"ui/tray/closeToTray", "ui/tray/alwaysShowIcon",
+                              "ui/tray/clipboardCard", "ui/tray/hotkeyEnabled"})
+            m_cfg->remove(QLatin1String(k));
+        m_cfg->set(QStringLiteral("ui/tray/closeToTray"), true);
+        m_cfg->set(QStringLiteral("ui/tray/alwaysShowIcon"), false);
+        m_cfg->set(QStringLiteral("ui/tray/clipboardCard"), false);
+        m_cfg->set(QStringLiteral("ui/tray/hotkeyEnabled"), true);
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy spy(&dlg, &SettingsDialog::trayConfigChanged);
+        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/closeToTray"), true).toBool(), false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/alwaysShowIcon"), false).toBool(), true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/clipboardCard"), false).toBool(), true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/hotkeyEnabled"), true).toBool(), false);
+        QVERIFY(!dlg.findChild<QCheckBox*>(QStringLiteral("trayCloseToTray"))->isChecked());
+        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("trayAlwaysShow"))->isChecked());
+        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("trayClipboardCard"))->isChecked());
+        QVERIFY(!dlg.findChild<QCheckBox*>(QStringLiteral("trayHotkey"))->isChecked());
+        QVERIFY(spy.count() >= 1);   // 装配层收到一次重应用
     }
 
     void printPageWritesAndRestoresDefaults() {
