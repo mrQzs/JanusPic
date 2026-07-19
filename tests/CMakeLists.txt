@@ -28,6 +28,20 @@ target_link_libraries(tSingleInstanceGuard PRIVATE
     janus::janus-base Qt6::Test Qt6::Network)   # Network:测试用原始 QLocalSocket 直连
 add_test(NAME SingleInstanceGuard COMMAND tSingleInstanceGuard)
 
+# F14 片1:自启管理器(ini 注入 + HKCU 临时子键 NativeFormat 回环)。
+add_executable(tAutostartManager AutostartManagerTest.cpp)
+target_link_libraries(tAutostartManager PRIVATE janus::janus-base Qt6::Test)
+add_test(NAME AutostartManager COMMAND tAutostartManager)
+
+# F14 片1:全局热键(真 RegisterHotKey + PostMessageW 全链路;user32 由
+# windows.h 侧链接,Qt6::Core 传递)。
+add_executable(tGlobalHotkeyManager GlobalHotkeyManagerTest.cpp)
+target_link_libraries(tGlobalHotkeyManager PRIVATE janus::janus-base Qt6::Test)
+if(WIN32)
+    target_link_libraries(tGlobalHotkeyManager PRIVATE user32)
+endif()
+add_test(NAME GlobalHotkeyManager COMMAND tGlobalHotkeyManager)
+
 function(janus_add_test_plugin target source)
     add_library(${target} MODULE "${source}")
     set_target_properties(${target} PROPERTIES

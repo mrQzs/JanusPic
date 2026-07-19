@@ -1,5 +1,7 @@
 set(_public_headers
+    include/janus/base/AutostartManager.h
     include/janus/base/CrashHandler.h
+    include/janus/base/GlobalHotkeyManager.h
     include/janus/base/Logger.h
     include/janus/base/ConfigStore.h
     include/janus/base/SingleInstanceGuard.h
@@ -7,7 +9,9 @@ set(_public_headers
 )
 
 set(_sources
+    src/AutostartManager.cpp
     src/CrashHandler.cpp
+    src/GlobalHotkeyManager.cpp
     src/Logger.cpp
     src/ConfigStore.cpp
     src/SingleInstanceGuard.cpp

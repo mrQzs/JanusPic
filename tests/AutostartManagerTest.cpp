@@ -1,0 +1,198 @@
+#include "janus/base/AutostartManager.h"
+
+#include <QtTest>
+#include <QCoreApplication>
+#include <QSettings>
+#include <QTemporaryDir>
+
+#include <memory>
+
+using namespace janus;
+using Status = base::AutostartManager::Status;
+
+// F14 片1:自启管理器。单测走临时 ini 注入(永不碰真 Run 键);
+// NativeFormat 真回环单独走 HKCU\Software\JanusPicTest 临时子键(测后自删)。
+class AutostartManagerTest : public QObject {
+    Q_OBJECT
+private slots:
+    void buildCommandQuotesAndFlag();
+    void equivalentAcceptsCaseAndSeparators();
+    void equivalentAcceptsUnquotedNoSpacePath();
+    void equivalentCollapsesArgSpaces();
+    void equivalentRejectsMissingFlag();
+    void equivalentRejectsExtraArgs();
+    void equivalentRejectsDifferentExe();
+    void statusAbsentOnEmptyStore();
+    void enableRoundTripsToEnabledHere();
+    void disableRemovesValue();
+    void foreignValueReportsStale();
+    void movedExeReportsStaleForNewInstance();
+    void clearStaleEntryRemoves();
+    void setEnabledFailsWithoutBackend();
+#ifdef Q_OS_WIN
+    void nativeRegistryRoundTrip();
+#endif
+
+private:
+    // 每用例独享 ini 后端(QTemporaryDir 生命周期由 lambda 捕获共享)。
+    static base::AutostartManager::SettingsFactory iniFactory(
+        const std::shared_ptr<QTemporaryDir>& dir) {
+        return [dir]() {
+            return std::make_unique<QSettings>(
+                dir->filePath(QStringLiteral("run.ini")), QSettings::IniFormat);
+        };
+    }
+};
+
+void AutostartManagerTest::buildCommandQuotesAndFlag() {
+    const QString cmd = base::AutostartManager::buildCommand(
+        QStringLiteral("C:/Program Files/JanusPic/JanusPic.exe"));
+    // 引号包裹(防空格路径劫持)+ 原生分隔符 + 静默驻留参数。
+    QCOMPARE(cmd, QStringLiteral(
+        "\"C:\\Program Files\\JanusPic\\JanusPic.exe\" --tray-start"));
+}
+
+void AutostartManagerTest::equivalentAcceptsCaseAndSeparators() {
+    QVERIFY(base::AutostartManager::commandsEquivalent(
+        QStringLiteral("\"C:\\Apps\\JanusPic.exe\" --tray-start"),
+        QStringLiteral("\"c:/apps/JANUSPIC.EXE\" --tray-start")));
+}
+
+void AutostartManagerTest::equivalentAcceptsUnquotedNoSpacePath() {
+    QVERIFY(base::AutostartManager::commandsEquivalent(
+        QStringLiteral("C:\\Apps\\JanusPic.exe --tray-start"),
+        QStringLiteral("\"C:\\Apps\\JanusPic.exe\" --tray-start")));
+}
+
+void AutostartManagerTest::equivalentCollapsesArgSpaces() {
+    QVERIFY(base::AutostartManager::commandsEquivalent(
+        QStringLiteral("\"C:\\A\\a.exe\"   --tray-start  "),
+        QStringLiteral("\"C:\\A\\a.exe\" --tray-start")));
+}
+
+void AutostartManagerTest::equivalentRejectsMissingFlag() {
+    // 仅 exe 匹配但缺 --tray-start ≠ 启用(设计 T6:整命令精确等价)。
+    QVERIFY(!base::AutostartManager::commandsEquivalent(
+        QStringLiteral("\"C:\\A\\a.exe\""),
+        QStringLiteral("\"C:\\A\\a.exe\" --tray-start")));
+}
+
+void AutostartManagerTest::equivalentRejectsExtraArgs() {
+    QVERIFY(!base::AutostartManager::commandsEquivalent(
+        QStringLiteral("\"C:\\A\\a.exe\" --tray-start --other"),
+        QStringLiteral("\"C:\\A\\a.exe\" --tray-start")));
+}
+
+void AutostartManagerTest::equivalentRejectsDifferentExe() {
+    QVERIFY(!base::AutostartManager::commandsEquivalent(
+        QStringLiteral("\"C:\\B\\b.exe\" --tray-start"),
+        QStringLiteral("\"C:\\A\\a.exe\" --tray-start")));
+}
+
+void AutostartManagerTest::statusAbsentOnEmptyStore() {
+    auto dir = std::make_shared<QTemporaryDir>();
+    base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/Apps/JanusPic.exe"),
+                               iniFactory(dir));
+    QCOMPARE(mgr.status(), Status::Absent);
+    QVERIFY(!mgr.isEnabled());
+}
+
+void AutostartManagerTest::enableRoundTripsToEnabledHere() {
+    auto dir = std::make_shared<QTemporaryDir>();
+    base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/Program Files/JanusPic/JanusPic.exe"),
+                               iniFactory(dir));
+    QVERIFY(mgr.setEnabled(true));            // 写后回读校验通过
+    QCOMPARE(mgr.status(), Status::EnabledHere);
+    QVERIFY(mgr.isEnabled());
+    QVERIFY(mgr.registeredCommand().contains(QStringLiteral("--tray-start")));
+}
+
+void AutostartManagerTest::disableRemovesValue() {
+    auto dir = std::make_shared<QTemporaryDir>();
+    base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/Apps/JanusPic.exe"),
+                               iniFactory(dir));
+    QVERIFY(mgr.setEnabled(true));
+    QVERIFY(mgr.setEnabled(false));
+    QCOMPARE(mgr.status(), Status::Absent);
+    QVERIFY(mgr.registeredCommand().isEmpty());
+}
+
+void AutostartManagerTest::foreignValueReportsStale() {
+    auto dir = std::make_shared<QTemporaryDir>();
+    auto factory = iniFactory(dir);
+    factory()->setValue(QStringLiteral("JanusPic"),
+                        QStringLiteral("\"C:\\Other\\viewer.exe\" /autorun"));
+    base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/Apps/JanusPic.exe"), factory);
+    QCOMPARE(mgr.status(), Status::StaleOrForeign);
+    QVERIFY(!mgr.isEnabled());   // 残留 ≠ 启用(设计 T6 三态)
+}
+
+void AutostartManagerTest::movedExeReportsStaleForNewInstance() {
+    auto dir = std::make_shared<QTemporaryDir>();
+    auto factory = iniFactory(dir);
+    base::AutostartManager old(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/OldPlace/JanusPic.exe"), factory);
+    QVERIFY(old.setEnabled(true));
+    // 挪目录后的新安装视角:旧值是残留;打开开关即以新路径覆写修复。
+    base::AutostartManager moved(QStringLiteral("JanusPic"),
+                                 QStringLiteral("D:/NewPlace/JanusPic.exe"), factory);
+    QCOMPARE(moved.status(), Status::StaleOrForeign);
+    QVERIFY(moved.setEnabled(true));
+    QCOMPARE(moved.status(), Status::EnabledHere);
+}
+
+void AutostartManagerTest::clearStaleEntryRemoves() {
+    auto dir = std::make_shared<QTemporaryDir>();
+    auto factory = iniFactory(dir);
+    factory()->setValue(QStringLiteral("JanusPic"),
+                        QStringLiteral("\"C:\\Old\\JanusPic.exe\" --tray-start"));
+    base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/New/JanusPic.exe"), factory);
+    QCOMPARE(mgr.status(), Status::StaleOrForeign);
+    QVERIFY(mgr.clearStaleEntry());
+    QCOMPARE(mgr.status(), Status::Absent);
+}
+
+void AutostartManagerTest::setEnabledFailsWithoutBackend() {
+    // 后端不可用(工厂产空):写失败必须如实返回 false(组策略锁同路径),
+    // 不抛不崩——设置页开关据此回弹。
+    base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/Apps/JanusPic.exe"),
+                               []() { return std::unique_ptr<QSettings>(); });
+    QVERIFY(!mgr.setEnabled(true));
+    QCOMPARE(mgr.status(), Status::Absent);
+}
+
+#ifdef Q_OS_WIN
+void AutostartManagerTest::nativeRegistryRoundTrip() {
+    // 一审低1:ini 验不了 NativeFormat 注册表行为——真写 HKCU 临时子键
+    // (非真 Run 键)回环,测后整键自删。
+    const QString testRoot = QStringLiteral(
+        "HKEY_CURRENT_USER\\Software\\JanusPicTest\\F14Run");
+    auto factory = [testRoot]() {
+        return std::make_unique<QSettings>(testRoot, QSettings::NativeFormat);
+    };
+    {
+        base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                                   QCoreApplication::applicationFilePath(),
+                                   factory);
+        QVERIFY(mgr.setEnabled(true));
+        QCOMPARE(mgr.status(), Status::EnabledHere);
+        QVERIFY(mgr.setEnabled(false));
+        QCOMPARE(mgr.status(), Status::Absent);
+    }
+    QSettings(QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTest"),
+              QSettings::NativeFormat).remove(QStringLiteral("F14Run"));
+}
+#endif
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    AutostartManagerTest tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+#include "AutostartManagerTest.moc"
