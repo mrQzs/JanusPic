@@ -21,6 +21,7 @@ void ThumbnailModel::setEdge(int edge) {
     m_edge = edge;
     m_cache.clear();
     m_requested.clear();   // 允许以新尺寸重新解码
+    ++m_retryEpoch;
     m_failCount.clear();   // 新边长:失败预算重置(旧边长失败的图可能新边长可解)
     // 复核修正二轮:作废在飞旧边长任务(loader 代际守卫 T4.4 丢其回投,
     // in-flight 登记同步清空 → 重绘的新边长请求不再被去重挡下)。
@@ -35,6 +36,7 @@ void ThumbnailModel::setEdge(int edge) {
 void ThumbnailModel::clearPixmapCache() {
     m_cache.clear();
     m_requested.clear();
+    ++m_retryEpoch;   // 作废已排定的失败重试(驻留期不得后台回填)
     if (m_loader) m_loader->clearPending();
     if (rowCount() > 0)
         emit dataChanged(index(0), index(rowCount() - 1), {Qt::DecorationRole});
@@ -46,6 +48,7 @@ void ThumbnailModel::setPaths(const QStringList& paths) {
     m_paths = paths;
     m_requested.clear();
     m_failCount.clear();   // 新目录:失败预算重置
+    ++m_retryEpoch;
     if (m_loader) m_loader->clearPending();
     endResetModel();
 }
@@ -116,8 +119,13 @@ void ThumbnailModel::onFailed(const QString& path) {
     // 定时有限重试:延迟再请求(不紧循环,给瞬时故障恢复窗口);由定时器驱动
     // 而非视图重绘,故空闲视图上失败的格子也会自愈。context=this 保证模型
     // 销毁后自动取消,回调不悬空。
-    QTimer::singleShot(kRetryDelayMs, this, [this, path]() {
-        if (m_paths.contains(path))   // 仍在当前列表才重试
+    // 片6 复核修正(低):捕获排定时代际——clearPixmapCache/换目录/换边长
+    // 后代际递增,旧回调到期即弃。否则驻留清缓存后 600ms 重试会在隐藏期
+    // 解码并重新灌缓存,违反驻留收敛(设计 T7)。
+    const quint64 epoch = m_retryEpoch;
+    QTimer::singleShot(kRetryDelayMs, this, [this, path, epoch]() {
+        if (epoch != m_retryEpoch) return;   // 已清缓存/换代:重试作废
+        if (m_paths.contains(path))          // 仍在当前列表才重试
             requestThumb(path);
     });
 }

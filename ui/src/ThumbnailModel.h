@@ -50,6 +50,8 @@ private:
 
     QStringList                       m_paths;
     ThumbnailLoader*                  m_loader = nullptr;
+    quint64 m_retryEpoch = 0;   // 失败重试代际:清缓存/换目录/换边长即换代,
+                                // 已排定的 600ms 重试到期自弃(片6 复核修正)
     mutable QCache<QString, QPixmap>  m_cache;       // LRU，计数上限
     mutable QSet<QString>             m_requested;    // 在飞（已请求未交付）
     mutable QHash<QString, int>       m_failCount;    // 路径→已失败次数(达上限止损)

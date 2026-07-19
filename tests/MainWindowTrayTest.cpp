@@ -58,12 +58,16 @@ private slots:
     void closeToTrayResidencyRoundTrip();
     void repeatCloseKeepsSingleResidency();
     void requestQuitBypassesTray();
+    void requestQuitExitsEventLoop();          // 片6 复核修正(中3):真退真循环
     void unavailableTrayDegradesToPlainClose();
+    void degradedCloseExitsEventLoop();        // 同上:压 singleShot(0,quit) 降级路
     void hotkeyToggleEntersAndLeavesResidency();
+    void hotkeyWhileBackgroundRaisesInsteadOfHiding();   // 片6 复核修正(中2)
     void hotkeyToggleWithoutTrayMinimizes();
     void trayStartSuppressesRestoreAndFolder();
     void normalStartupStillRestores();   // 对照:证明压制断言非假绿
     void trayStartDefersLaunchUpdateCheck();
+    void assocHintArmsDeferredForEarlyWakeup();   // 片6 复核修正(中1)
 };
 
 void MainWindowTrayTest::closeToTrayResidencyRoundTrip() {
@@ -112,6 +116,28 @@ void MainWindowTrayTest::requestQuitBypassesTray() {
     QCOMPARE(spy.count(), 0);   // 未进驻留(qApp->quit 无事件循环时安全 no-op)
 }
 
+void MainWindowTrayTest::requestQuitExitsEventLoop() {
+    // 片6 审中3:无事件循环的用例证明不了 quit()——真 exec 循环:
+    // requestQuit 的显式 quit 必须退出循环(rc=0);删掉 quit 则护栏 rc=7。
+    Env env;
+    env.cfg.set(QStringLiteral("ui/tray/closeToTray"), true);
+    ui::MainWindow w(env.ctx.get());
+    w.setTrayAvailabilityProbe([]() { return true; });
+    qApp->setQuitOnLastWindowClosed(false);   // 模拟 applyTrayConfig(能力开)
+    w.show();
+    QTimer::singleShot(0, &w, &ui::MainWindow::requestQuit);
+    QTimer guard;
+    guard.setSingleShot(true);
+    guard.setInterval(3000);
+    QObject::connect(&guard, &QTimer::timeout, qApp,
+                     []() { QCoreApplication::exit(7); });
+    guard.start();
+    const int rc = qApp->exec();
+    guard.stop();
+    qApp->setQuitOnLastWindowClosed(true);   // 恢复,防污染后续用例
+    QCOMPARE(rc, 0);
+}
+
 void MainWindowTrayTest::unavailableTrayDegradesToPlainClose() {
     Env env;
     env.cfg.set(QStringLiteral("ui/tray/closeToTray"), true);
@@ -125,11 +151,36 @@ void MainWindowTrayTest::unavailableTrayDegradesToPlainClose() {
     QCOMPARE(spy.count(), 0);
 }
 
+void MainWindowTrayTest::degradedCloseExitsEventLoop() {
+    // 片6 审中3 最危险路径:closeToTray 开(qOLWC 已被装配层置 false)期间
+    // 托盘失效 → close 走 QuitNow,closeEvent 排队的 singleShot(0, quit) 是
+    // **唯一**退出路——删掉它此用例必挂护栏 rc=7。
+    Env env;
+    env.cfg.set(QStringLiteral("ui/tray/closeToTray"), true);
+    ui::MainWindow w(env.ctx.get());
+    w.setTrayAvailabilityProbe([]() { return false; });
+    qApp->setQuitOnLastWindowClosed(false);
+    w.show();
+    QTimer::singleShot(0, &w, [&w]() { w.close(); });
+    QTimer guard;
+    guard.setSingleShot(true);
+    guard.setInterval(3000);
+    QObject::connect(&guard, &QTimer::timeout, qApp,
+                     []() { QCoreApplication::exit(7); });
+    guard.start();
+    const int rc = qApp->exec();
+    guard.stop();
+    qApp->setQuitOnLastWindowClosed(true);
+    QCOMPARE(rc, 0);
+}
+
 void MainWindowTrayTest::hotkeyToggleEntersAndLeavesResidency() {
     Env env;
     ui::MainWindow w(env.ctx.get());   // 热键隐藏不依赖 closeToTray 设置
     w.setTrayAvailabilityProbe([]() { return true; });
     w.show();
+    w.activateWindow();   // 契约=可见且前台才隐(片6 复核修正中2)
+    QTRY_VERIFY_WITH_TIMEOUT(w.isActiveWindow(), 2000);
     w.toggleMainWindowVisibility();
     QVERIFY(!w.isVisible());
     QVERIFY(w.residentForTest());
@@ -138,11 +189,28 @@ void MainWindowTrayTest::hotkeyToggleEntersAndLeavesResidency() {
     QVERIFY(!w.residentForTest());
 }
 
+void MainWindowTrayTest::hotkeyWhileBackgroundRaisesInsteadOfHiding() {
+    // 片6 审中2:主窗可见但**非前台**时按热键=想呼到前台,不得反手藏进驻留。
+    Env env;
+    ui::MainWindow w(env.ctx.get());
+    w.setTrayAvailabilityProbe([]() { return true; });
+    w.show();
+    QWidget other;   // 抢走前台的它窗
+    other.show();
+    other.activateWindow();
+    QTRY_VERIFY_WITH_TIMEOUT(!w.isActiveWindow(), 2000);
+    w.toggleMainWindowVisibility();
+    QVERIFY(w.isVisible());           // 呼出分支:仍可见
+    QVERIFY(!w.residentForTest());    // 绝未进驻留
+}
+
 void MainWindowTrayTest::hotkeyToggleWithoutTrayMinimizes() {
     Env env;
     ui::MainWindow w(env.ctx.get());
     w.setTrayAvailabilityProbe([]() { return false; });
     w.show();
+    w.activateWindow();   // 隐藏分支要求前台(片6 复核修正中2)
+    QTRY_VERIFY_WITH_TIMEOUT(w.isActiveWindow(), 2000);
     w.toggleMainWindowVisibility();
     QVERIFY(w.isMinimized());          // 退化最小化:窗口仍可从任务栏找回
     QVERIFY(!w.residentForTest());
@@ -211,6 +279,30 @@ void MainWindowTrayTest::trayStartDefersLaunchUpdateCheck() {
     QVERIFY(!w.findChild<QObject*>(QStringLiteral("launchUpdateChecker")));
     // 首次呼出补跑一次。
     w.leaveResidencyAndShow();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        w.findChild<QObject*>(QStringLiteral("launchUpdateChecker")) != nullptr,
+        3000);
+}
+
+void MainWindowTrayTest::assocHintArmsDeferredForEarlyWakeup() {
+    // 片6 审中1:main.cpp 静默分支若不调 scheduleAssocOnboardingHint,3s
+    // 定时器前的首呼出会永久漏引导。修复=装配即调一次(驻留态让位并置
+    // deferred)。断言面:仅调 hint(不调 onLaunchUpdateCheck)也足以武装
+    // deferred 补跑——呼出后 update check 出现,证明标志由 hint 置位。
+    QTemporaryDir dir;
+    const QString manifest = dir.filePath(QStringLiteral("empty.json"));
+    { QFile f(manifest); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("{}"); }
+    Env env;
+    env.cfg.set(QStringLiteral("update/checkOnLaunch"), true);
+    env.cfg.set(QStringLiteral("update/endpoint"),
+                QUrl::fromLocalFile(manifest).toString());
+    ui::MainWindow w(env.ctx.get());
+    w.setStartupIntent(ui::MainWindow::StartupIntent::TrayStart);
+    w.setTrayAvailabilityProbe([]() { return true; });
+    w.startInTrayResidency();
+    w.scheduleAssocOnboardingHint();   // = main.cpp 静默分支的修复行
+    QVERIFY(!w.findChild<QObject*>(QStringLiteral("launchUpdateChecker")));
+    w.leaveResidencyAndShow();         // 3s 定时器远未到,早呼出
     QTRY_VERIFY_WITH_TIMEOUT(
         w.findChild<QObject*>(QStringLiteral("launchUpdateChecker")) != nullptr,
         3000);

@@ -270,6 +270,10 @@ int main(int argc, char** argv) {
     if (silentTrayLaunch) {
         window.setStartupIntent(janus::ui::MainWindow::StartupIntent::TrayStart);
         window.startInTrayResidency();
+        // 片6 复核修正(中1):立即调一次——驻留态下其内部让位并置
+        // deferred 标志,任何时刻首呼出都补跑引导;不调则 3 秒定时器前
+        // 呼出的用户永久漏过首运行引导。
+        window.scheduleAssocOnboardingHint();
         logger.info("janus.app", QStringLiteral("started resident in tray"));
     } else {
         window.show();

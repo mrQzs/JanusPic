@@ -1208,7 +1208,9 @@ void MainWindow::leaveResidencyAndShow() {
 }
 
 void MainWindow::toggleMainWindowVisibility() {
-    if (isVisible() && !isMinimized()) {
+    // 片6 复核修正(中2):契约=「可见**且前台**才隐」——主窗在后台时按
+    // 热键是想呼到前台,原实现漏 isActiveWindow 会反把它藏进驻留。
+    if (isVisible() && !isMinimized() && isActiveWindow()) {
         // 热键隐藏不经 closeEvent 决策,但同样受「不可达」保护:托盘不可用
         // 时退化最小化,绝不藏进程(设计 §6-1)。
         if (m_trayAvailabilityProbe && m_trayAvailabilityProbe())
