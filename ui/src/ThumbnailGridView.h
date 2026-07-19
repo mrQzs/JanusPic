@@ -39,6 +39,11 @@ public:
     void setStarredPaths(const QSet<QString>& paths);
     bool isStarredForTest(const QString& path) const { return m_starred.contains(path); }
 
+    // F27 片3:视频失败占位查询(绘制态;随 sourceChanged 清)。
+    bool isVideoFailedForTest(const QString& path) const {
+        return m_videoFailed.contains(path);
+    }
+
     // 片4:评分表(设计 .rating 左下 5 点)。窗口层从 CullStore 建表注入,
     // model reset 时重注;无评分条目不必入表。
     void setRatings(const QHash<QString, int>& ratings);
@@ -83,6 +88,13 @@ private:
     // 终轮复核中5:paint 每帧重建的可视单元矩形表——hover 局部失效
     // O(1) 查表,不再对模型做 O(N) 路径扫描。
     QHash<QString, QRect> m_visibleCellRect;
+    // F27 片3:视频格绘制(播放圆/时长角/分辨率徽查模型旁表;占位=暗底
+    // 视频剪影)。
+    void drawVideoAdornments(QPainter& p, const QRect& thumbRect,
+                             const QString& path);
+    void drawVideoPlaceholder(QPainter& p, const QRect& thumbRect);
+    QSet<QString> m_videoFailed;   // 失败占位集(绘制态,源切换清)
+
     QSet<QString> m_starred;      // B1:收藏路径集(星角标)
     QPixmap       m_starBadge;    // 按 cellSize 缓存的 favorite-on 渲染
     QHash<QString, int> m_ratings;   // 片4:路径 → 评分(1..5;缺省无点)

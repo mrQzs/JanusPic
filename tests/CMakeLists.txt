@@ -2004,6 +2004,8 @@ add_executable(tThumbnailGridView
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h
+    ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.cpp   # F27 片3:视频队列
+    ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
@@ -2067,6 +2069,8 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/ArchiveModeBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.cpp   # F27 片3:视频队列
+    ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.h
 )
 target_compile_definitions(tFileBrowserWindowE2E PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tFileBrowserWindowE2E PRIVATE
@@ -2376,6 +2380,17 @@ endif()
 add_test(NAME TrayFlyoutPanel COMMAND tTrayFlyoutPanel)
 set_tests_properties(TrayFlyoutPanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# F27 片3:进程级视频缩略图队列(去重/失败分类/冷却/代际;真 shell 链)。
+add_executable(tVideoThumbQueue VideoThumbQueueTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.h)
+target_compile_definitions(tVideoThumbQueue PRIVATE
+    JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/video")
+target_include_directories(tVideoThumbQueue PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tVideoThumbQueue PRIVATE
+    janus::janus-core Qt6::Gui Qt6::Test)
+add_test(NAME VideoThumbQueue COMMAND tVideoThumbQueue)
 
 # F27 片1:Shell 视频缩略图核心(tiny.mp4 夹具真提帧;jpg 环境门 QSKIP)。
 add_executable(tVideoThumbnailer VideoThumbnailerTest.cpp)

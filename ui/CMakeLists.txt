@@ -57,6 +57,8 @@ set(_sources
     src/GestureOverlay.h
     src/GestureRecordDialog.cpp
     src/GestureRecordDialog.h
+    src/VideoThumbQueue.cpp
+    src/VideoThumbQueue.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp

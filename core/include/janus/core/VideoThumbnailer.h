@@ -3,6 +3,7 @@
 #include "janus/core/janus_core_export.h"
 
 #include <QImage>
+#include <QMetaType>
 #include <QSet>
 #include <QSize>
 #include <QString>
@@ -58,3 +59,5 @@ public:
 };
 
 }  // namespace janus::core
+
+Q_DECLARE_METATYPE(janus::core::VideoMeta)   // 信号载荷(queued/QSignalSpy)

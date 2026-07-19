@@ -3,6 +3,9 @@
 #include "BrowseModel.h"
 #include "janus/ui/IconRepository.h"
 #include "ThumbnailLoader.h"
+#include "VideoThumbQueue.h"     // F27 片3:视频缩略共享队列
+
+#include "janus/core/VideoThumbnailer.h"   // F27:纯函数(时长/分辨率标签)
 
 #include <QCursor>
 #include <QKeyEvent>
@@ -41,6 +44,29 @@ ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(pare
         updateHoverFromCursor();   // 复核中:滚动后按新偏移重命中 hover
         viewport()->update();
     });
+
+    // F27 片3:视频缩略经进程级共享队列(设计 T5)。路径不在本视图的回投
+    // 由 m_cache 无害吸收(与图片 ready 消费模式一致)。
+    auto* vq = VideoThumbQueue::instance();
+    connect(vq, &VideoThumbQueue::thumbReady, this,
+            [this](const QString& path, const QImage& img) {
+                if (!m_model) return;
+                m_cache.insert(path, QPixmap::fromImage(img));
+                m_videoFailed.remove(path);
+                viewport()->update();
+            });
+    connect(vq, &VideoThumbQueue::thumbFailed, this,
+            [this](const QString& path, bool) {
+                if (!m_model) return;
+                m_videoFailed.insert(path);   // 终态/暂态都先占位(T7)
+                viewport()->update();
+            });
+    connect(vq, &VideoThumbQueue::retryEligible, this,
+            [this](const QString& path) {
+                if (!m_model) return;
+                m_videoFailed.remove(path);   // 冷却到期:清占位,重绘触发重请求
+                viewport()->update();
+            });
 }
 
 void ThumbnailGridView::setLoader(ThumbnailLoader* loader) {
@@ -60,8 +86,20 @@ void ThumbnailGridView::setModel(BrowseModel* model) {
     if (m_model == model) return;
     if (m_model) m_model->disconnect(this);
     m_model = model;
-    if (m_model)
+    if (m_model) {
         connect(m_model, &BrowseModel::reset, this, &ThumbnailGridView::rebuildFromModel);
+        // F27 片3:占位集只随源切换清(二审高1:排序/搜索 reset 不清)。
+        connect(m_model, &BrowseModel::sourceChanged, this, [this]() {
+            m_videoFailed.clear();
+        });
+        // 元数据回补:徽标局部重绘(旁表现查,矩形表 O(1))。
+        connect(m_model, &BrowseModel::entryMetaUpdated, this,
+                [this](const QString& path) {
+                    const auto it = m_visibleCellRect.constFind(path);
+                    if (it != m_visibleCellRect.cend())
+                        viewport()->update(it.value());
+                });
+    }
     rebuildFromModel();
 }
 
@@ -180,6 +218,7 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
 
                 // 缩略图(缓存命中即画,否则占位 + 请求)
                 if (!e.isFolder) {
+                    const bool isVideo = e.kind == BrowseModel::Kind::Video;
                     auto it = m_cache.constFind(e.path);
                     if (it != m_cache.constEnd()) {
                         const QPixmap& pm = it.value();
@@ -188,9 +227,22 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                                         thumbRect.y() + (thumbRect.height() - s.height()) / 2,
                                         s.width(), s.height());
                         p.drawPixmap(dst, pm);
+                        if (isVideo) drawVideoAdornments(p, thumbRect, e.path);
+                    } else if (isVideo && m_videoFailed.contains(e.path)) {
+                        // F27 片3:失败占位(暗底+视频剪影,§2-T7)——绘制态
+                        // 而非缓存像素,随源切换清。
+                        drawVideoPlaceholder(p, thumbRect);
+                        drawVideoAdornments(p, thumbRect, e.path);
                     } else {
                         p.fillRect(thumbRect, altBase);
-                        if (m_loader) m_loader->request(e.path, m_cellSize);   // 仅可视单元请求
+                        if (isVideo) {
+                            // F27:请求分流——视频走进程级共享队列(T5,
+                            // 尺寸固定 256,消费方降采样)。
+                            VideoThumbQueue::instance()->request(e.path);
+                            drawVideoAdornments(p, thumbRect, e.path);
+                        } else if (m_loader) {
+                            m_loader->request(e.path, m_cellSize);   // 仅可视单元请求
+                        }
                     }
                 } else {
                     // S-BROWSE 片3(设计 .cell.folder):sunken 底 + 46% 青
@@ -458,6 +510,80 @@ void ThumbnailGridView::mouseDoubleClickEvent(QMouseEvent* e) {
 void ThumbnailGridView::keyPressEvent(QKeyEvent* e) {
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) activateFocused();
     else QAbstractScrollArea::keyPressEvent(e);
+}
+
+// ---- F27 片3:视频格装饰(设计稿:播放圆/左上分辨率徽/右下时长角) ----
+
+void ThumbnailGridView::drawVideoAdornments(QPainter& p, const QRect& thumbRect,
+                                            const QString& path) {
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    // 中心播放圆(设计稿 38px @168 cell ≈ 0.23 比例,毛玻璃语义以半透明
+    // 暗底近似;白描边 + 白三角)。
+    const qreal d = std::clamp(thumbRect.width() * 0.23, 24.0, 46.0);
+    const QRectF circle(thumbRect.center().x() - d / 2,
+                        thumbRect.center().y() - d / 2, d, d);
+    p.setPen(QPen(QColor(255, 255, 255, 153), 1.5));
+    p.setBrush(QColor(16, 18, 24, 128));
+    p.drawEllipse(circle);
+    QPainterPath tri;
+    const qreal tw = d * 0.34, th = d * 0.40;
+    const QPointF c = circle.center() + QPointF(d * 0.04, 0);
+    tri.moveTo(c.x() - tw / 2, c.y() - th / 2);
+    tri.lineTo(c.x() + tw / 2, c.y());
+    tri.lineTo(c.x() - tw / 2, c.y() + th / 2);
+    tri.closeSubpath();
+    p.setPen(Qt::NoPen);
+    p.setBrush(Qt::white);
+    p.drawPath(tri);
+
+    // 徽标数据现查旁表(设计 T4:单一真源,未知不画)。
+    const auto meta =
+        m_model ? m_model->videoMetaFor(path) : janus::core::VideoMeta{};
+    const QFontMetrics fm = p.fontMetrics();
+    auto pill = [&](const QString& text, bool topLeft) {
+        if (text.isEmpty()) return;
+        const int ph = fm.height() + 2;
+        const int pw = fm.horizontalAdvance(text) + 12;
+        if (pw > thumbRect.width() - 12) return;   // 小格让位,不压播放圆
+        const QRect r = topLeft
+            ? QRect(thumbRect.left() + 6, thumbRect.top() + 6, pw, ph)
+            : QRect(thumbRect.right() - 6 - pw, thumbRect.bottom() - 6 - ph,
+                    pw, ph);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(16, 18, 24, 184));
+        p.drawRoundedRect(r, 4, 4);
+        p.setPen(Qt::white);
+        p.drawText(r, Qt::AlignCenter, text);
+    };
+    pill(janus::core::VideoThumbnailer::resolutionLabel(meta.dimensions), true);
+    pill(janus::core::VideoThumbnailer::formatDuration(meta.durationMs), false);
+    p.restore();
+}
+
+void ThumbnailGridView::drawVideoPlaceholder(QPainter& p,
+                                             const QRect& thumbRect) {
+    // 失败占位(设计 T7):暗底 + 46% 视频剪影(设计 #i-video 近似,文件夹
+    // 剪影同法自绘免依赖)。
+    p.save();
+    p.fillRect(thumbRect, QColor(30, 33, 40));
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal iconEdge = thumbRect.width() * 0.4;
+    const qreal s = iconEdge / 24.0;
+    p.translate(thumbRect.x() + (thumbRect.width() - iconEdge) / 2.0,
+                thumbRect.y() + (thumbRect.height() - iconEdge) / 2.0);
+    p.scale(s, s);
+    QColor c(120, 128, 140);
+    p.setPen(QPen(c, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(QRectF(3, 6, 13, 12), 2, 2);
+    QPainterPath cam;   // 右侧镜头楔(i-video)
+    cam.moveTo(16, 10);
+    cam.lineTo(21, 7.5);
+    cam.lineTo(21, 16.5);
+    cam.lineTo(16, 14);
+    p.drawPath(cam);
+    p.restore();
 }
 
 }  // namespace janus::ui
