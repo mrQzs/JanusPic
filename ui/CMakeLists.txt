@@ -46,6 +46,7 @@ set(_sources
     src/TrayFlyoutPanel.h
     src/TrayController.cpp
     src/TrayController.h
+    src/TrayLifecycleCoordinator.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp

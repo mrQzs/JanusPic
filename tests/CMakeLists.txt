@@ -2328,6 +2328,13 @@ add_test(NAME TrayFlyoutPanel COMMAND tTrayFlyoutPanel)
 set_tests_properties(TrayFlyoutPanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# F14 片5:驻留决策真值表(纯头文件类,4 输入 16 组合全枚举)。
+add_executable(tTrayLifecycleCoordinator TrayLifecycleCoordinatorTest.cpp)
+target_include_directories(tTrayLifecycleCoordinator PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tTrayLifecycleCoordinator PRIVATE Qt6::Test)
+add_test(NAME TrayLifecycleCoordinator COMMAND tTrayLifecycleCoordinator)
+
 # F14 片3:托盘胶水(probe 注入/onActivated 直调;offscreen 下
 # QSystemTrayIcon 构造与 setVisible 均安全 no-op)。
 add_executable(tTrayController
