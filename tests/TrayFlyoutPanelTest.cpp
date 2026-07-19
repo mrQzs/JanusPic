@@ -28,6 +28,8 @@ private slots:
     void popupAtBottomTrayStaysInsideScreenAboveTray();
     void popupAtInvalidRectFallsBackOnScreen();
     void autoDismissHides();
+    void oversizedPanelGeometryPureFunctions();
+    void repopupClearsStaleLatch();
 };
 
 void TrayFlyoutPanelTest::popupFlagAndTranslucency() {
@@ -181,6 +183,35 @@ void TrayFlyoutPanelTest::autoDismissHides() {
     QVERIFY(panel.isVisible());
     QTRY_VERIFY_WITH_TIMEOUT(!panel.isVisible(), 2000);
     QVERIFY(!panel.consumeTrayToggleLatch());   // 超时收起是程序化隐藏,无 latch
+}
+
+void TrayFlyoutPanelTest::oversizedPanelGeometryPureFunctions() {
+    // 复核修正回归(片2中3):300% 缩放/小屏下面板>可用区,原 std::clamp
+    // lo>hi 是 UB——纯函数缝直接喂极端值。
+    const QRect avail(0, 0, 300, 200);
+    const QSize bounded = TrayFlyoutPanel::boundedPanelSize(
+        QSize(340, 560), avail.size());
+    QCOMPARE(bounded, QSize(300, 200));   // 尺寸钳进可用区
+    // 面板恰占满可用区:位置必须恰为左上角,无 UB 无越界。
+    const QPoint p = TrayFlyoutPanel::clampedPopupPosition(
+        avail, QRect(280, 180, 16, 16), bounded);
+    QCOMPARE(p, avail.topLeft());
+    // 常规尺寸(底部任务栏):在界内且弹在托盘上方。
+    const QPoint q = TrayFlyoutPanel::clampedPopupPosition(
+        avail, QRect(260, 180, 16, 16), QSize(120, 90));
+    QVERIFY(avail.contains(QRect(q, QSize(120, 90))));
+    QVERIFY(q.y() + 90 <= 180);
+}
+
+void TrayFlyoutPanelTest::repopupClearsStaleLatch() {
+    // 复核修正回归(片2低):新一轮弹出作废旧因果,过期兜底不误清后轮。
+    TrayFlyoutPanel panel;
+    const QRect tray(QCursor::pos() - QPoint(5, 5), QSize(32, 24));
+    panel.popupAt(tray);
+    panel.hide();                              // latch 置
+    panel.popupAt(tray);                       // 重新弹出:旧 latch 作废
+    QVERIFY(!panel.consumeTrayToggleLatch());
+    panel.dismiss();
 }
 
 QTEST_MAIN(TrayFlyoutPanelTest)

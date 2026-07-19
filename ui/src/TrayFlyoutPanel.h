@@ -49,6 +49,12 @@ public:
 
     void dismiss();   // 程序化收起(suppress latch;controller/动作统一入口)
 
+    // 纯几何可测缝(复核修正片2中3):高缩放/小屏下面板可能大于可用区,
+    // 直接 std::clamp 会 lo>hi 触 UB——尺寸先钳,位置手写夹取(超界贴边)。
+    static QSize  boundedPanelSize(const QSize& want, const QSize& avail);
+    static QPoint clampedPopupPosition(const QRect& avail, const QRect& tray,
+                                       const QSize& panel);
+
     void setAutoDismissForTest(int ms);   // 缩短 15s 兜底供测试
 
 signals:
@@ -78,6 +84,8 @@ private:
     QWidget*     m_recentHost     = nullptr;
     QVBoxLayout* m_recentLay      = nullptr;
     QTimer*      m_autoDismiss    = nullptr;
+    QTimer*      m_latchExpire    = nullptr;   // 可重启(复核修正片2低:
+                                               // 旧 singleShot 会误清新 latch)
     QRect        m_lastTrayRect;         // latch 因果判定基准
     bool         m_suppressLatch  = false;
     bool         m_toggleLatch    = false;

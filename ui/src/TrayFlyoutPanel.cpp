@@ -212,6 +212,51 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
     m_autoDismiss->setInterval(kAutoDismissMs);
     connect(m_autoDismiss, &QTimer::timeout, this,
             &TrayFlyoutPanel::hideSuppressed);
+
+    // latch 过期兜底:可重启成员定时器(复核修正片2低:每置一次 latch 就
+    // 起一个不可取消的 singleShot,旧回调会在 2s 后误清新一轮 latch)。
+    m_latchExpire = new QTimer(this);
+    m_latchExpire->setSingleShot(true);
+    m_latchExpire->setInterval(2000);
+    connect(m_latchExpire, &QTimer::timeout, this,
+            [this]() { m_toggleLatch = false; });
+}
+
+QSize TrayFlyoutPanel::boundedPanelSize(const QSize& want, const QSize& avail) {
+    return QSize(std::min(want.width(), avail.width()),
+                 std::min(want.height(), avail.height()));
+}
+
+QPoint TrayFlyoutPanel::clampedPopupPosition(const QRect& avail,
+                                             const QRect& tray,
+                                             const QSize& panel) {
+    const int gap = 8;
+    // 任务栏方位 = trayRect 中心距可用区四边最近者;面板贴向对侧内部。
+    const QPoint c = tray.center();
+    const int dBottom = avail.bottom() - c.y();
+    const int dTop    = c.y() - avail.top();
+    const int dRight  = avail.right() - c.x();
+    const int dLeft   = c.x() - avail.left();
+    const int dMin    = std::min({dBottom, dTop, dRight, dLeft});
+    QPoint pos;
+    if (dMin == dBottom) {        // 任务栏在底(典型)
+        pos = QPoint(tray.right() - panel.width(),
+                     tray.top() - gap - panel.height());
+    } else if (dMin == dTop) {    // 任务栏在顶
+        pos = QPoint(tray.right() - panel.width(), tray.bottom() + gap);
+    } else if (dMin == dRight) {  // 任务栏在右
+        pos = QPoint(tray.left() - gap - panel.width(),
+                     tray.bottom() - panel.height());
+    } else {                      // 任务栏在左
+        pos = QPoint(tray.right() + gap, tray.bottom() - panel.height());
+    }
+    // 手写夹取:面板≥可用区时 hi<lo,std::clamp 是 UB——min 后 max,
+    // 倒置时贴左/上边,良性(复核修正片2中3)。
+    const int hiX = avail.right() - panel.width() + 1;
+    const int hiY = avail.bottom() - panel.height() + 1;
+    pos.setX(std::max(avail.left(), std::min(pos.x(), hiX)));
+    pos.setY(std::max(avail.top(), std::min(pos.y(), hiY)));
+    return pos;
 }
 
 QWidget* TrayFlyoutPanel::buildQuickButton(const QString& iconId,
@@ -306,49 +351,33 @@ void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
     }
     adjustSize();
     const QRect avail = screen->availableGeometry();
+    // 高缩放/小屏:面板可能大于可用区——尺寸先钳(内容裁切为取舍,不引
+    // 滚动区,极端场景保「不越界不 UB」),位置经纯函数夹取(片2中3)。
+    const QSize sz = boundedPanelSize(size(), avail.size());
+    if (sz != size()) setFixedSize(sz);   // 覆盖构造 fixedWidth,极端场景定格
     // geometry 无效(offscreen/部分壳环境)回退鼠标锚点小矩形——latch 因果
     // 判定(hideEvent 的 contains(QCursor))也以此为准,存**实际使用**矩形。
     const QRect tray  = trayIconGeometry.isValid() && !trayIconGeometry.isEmpty()
         ? trayIconGeometry
         : QRect(QCursor::pos() - QPoint(8, 8), QSize(16, 16));
     m_lastTrayRect = tray;
-    const int gap = 8;
-    // 任务栏方位 = trayRect 中心距可用区四边最近者;面板贴向对侧内部。
-    const QPoint c = tray.center();
-    const int dBottom = avail.bottom() - c.y();
-    const int dTop    = c.y() - avail.top();
-    const int dRight  = avail.right() - c.x();
-    const int dLeft   = c.x() - avail.left();
-    const int dMin    = std::min({dBottom, dTop, dRight, dLeft});
-    QPoint pos;
-    if (dMin == dBottom) {        // 任务栏在底(典型)
-        pos = QPoint(tray.right() - width(), tray.top() - gap - height());
-    } else if (dMin == dTop) {    // 任务栏在顶
-        pos = QPoint(tray.right() - width(), tray.bottom() + gap);
-    } else if (dMin == dRight) {  // 任务栏在右
-        pos = QPoint(tray.left() - gap - width(), tray.bottom() - height());
-    } else {                      // 任务栏在左
-        pos = QPoint(tray.right() + gap, tray.bottom() - height());
-    }
-    pos.setX(std::clamp(pos.x(), avail.left(),
-                        avail.right() - width() + 1));
-    pos.setY(std::clamp(pos.y(), avail.top(),
-                        avail.bottom() - height() + 1));
-    move(pos);
+    move(clampedPopupPosition(avail, tray, sz));
 
     m_toggleLatch = false;   // 新一轮弹出:旧因果作废
-    show();
+    m_latchExpire->stop();
 #ifdef Q_OS_WIN
-    // 前台授权(托盘点击线程通常持有);失败仅日志——Popup 内容仍可点,
-    // 15s 收起+托盘再点 toggle 双兜底(设计 T1/二审中4)。
-    if (auto hwnd = reinterpret_cast<HWND>(winId());
-        !::SetForegroundWindow(hwnd)) {
+    // 前台授权必须先于 show:Popup 的键鼠 grab 在 show(openPopup)时建立,
+    // 后台窗口 grab 不完整且事后 SFW 不会重试 grab(片2中1)。托盘点击
+    // 线程通常持有授权;失败仅日志,依赖 15s 收起+托盘 toggle 双兜底。
+    createWinId();
+    if (!::SetForegroundWindow(reinterpret_cast<HWND>(winId()))) {
         janus::base::Logger::instance().info(
             "janus.ui.tray",
             QStringLiteral("flyout: SetForegroundWindow denied; relying on "
                            "auto-dismiss fallback"));
     }
 #endif
+    show();
     activateWindow();
     raise();
 }
@@ -356,6 +385,7 @@ void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
 bool TrayFlyoutPanel::consumeTrayToggleLatch() {
     const bool v = m_toggleLatch;
     m_toggleLatch = false;
+    m_latchExpire->stop();
     return v;
 }
 
@@ -398,9 +428,7 @@ void TrayFlyoutPanel::hideEvent(QHideEvent* e) {
     if (!m_suppressLatch && m_lastTrayRect.isValid()
         && m_lastTrayRect.contains(QCursor::pos())) {
         m_toggleLatch = true;
-        QTimer::singleShot(2000, this, [this]() {   // Trigger 丢失防吞兜底
-            m_toggleLatch = false;
-        });
+        m_latchExpire->start();   // Trigger 丢失防吞兜底(可重启,不误清后轮)
     }
     QWidget::hideEvent(e);
 }
