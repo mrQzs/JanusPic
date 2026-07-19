@@ -18,6 +18,9 @@ private slots:
     void lShapeTurnsWithHysteresis();
     void reversalProducesTwoSegments();
     void sameAxisReversalNoHysteresis();
+    void diagonalReversalUsesBareAxisJudgement();
+    void hysteresisExactBoundaryFlips();
+    void hugeCoordinatesNoOverflow();
     void jitterBelowThresholdProducesNothing();
     void nearDiagonalStaysSingleSegment();
     void exactDiagonalFirstSegmentIsVertical();
@@ -59,6 +62,41 @@ void GestureRecognizerTest::sameAxisReversalNoHysteresis() {
     // 同轴反向(R→L)无迟滞:符号明确反转,不存在 45° 歧义(设计 T1)。
     QCOMPARE(GestureRecognizer::recognize({{0, 0}, {50, 0}, {-10, 0}}, 40),
              QStringLiteral("RL"));
+}
+
+void GestureRecognizerTest::diagonalReversalUsesBareAxisJudgement() {
+    // 复核修正回归(片1中1):沿轴符号反转=新笔画,裸判主轴——原实现
+    // R 后 (-50,-60) 被迟滞粘成 L(600<650),契约要 U。
+    QCOMPARE(GestureRecognizer::recognize({{0, 0}, {50, 0}, {0, -60}}, 40),
+             QStringLiteral("RU"));   // R 段后向左上折返,垂直占优 → U
+    // 垂直对称:U 后向右下折返,水平占优 → R(裸判 60>50)。
+    QCOMPARE(GestureRecognizer::recognize({{0, 0}, {0, -50}, {60, 0}}, 40),
+             QStringLiteral("UR"));
+}
+
+void GestureRecognizerTest::hysteresisExactBoundaryFlips() {
+    // 恰 1.3× 边界锁定(片1低):lastHorizontal 时条件为 ady*10 < adx*13,
+    // 相等(40,52)不满足 < → 转垂直;差一像素(40,51)维持水平。
+    QCOMPARE(GestureRecognizer::recognize({{0, 0}, {60, 0}, {100, 52}}, 40),
+             QStringLiteral("RD"));
+    QCOMPARE(GestureRecognizer::recognize({{0, 0}, {60, 0}, {100, 51}}, 40),
+             QStringLiteral("R"));
+    // lastVertical 对称:条件 adx*10 >= ady*13,相等(52,40)→ 转水平。
+    QCOMPARE(GestureRecognizer::recognize({{0, 0}, {0, 60}, {52, 100}}, 40),
+             QStringLiteral("DR"));
+    QCOMPARE(GestureRecognizer::recognize({{0, 0}, {0, 60}, {51, 100}}, 40),
+             QStringLiteral("D"));
+}
+
+void GestureRecognizerTest::hugeCoordinatesNoOverflow() {
+    // 复核修正回归(片1中2):int 平方/abs*13 溢出 UB——极端坐标下超长
+    // 笔画必须仍被正确识别(负锚点+十万级位移)。
+    QCOMPARE(GestureRecognizer::recognize(
+                 {{-100000, -100000}, {100000, -100000}}, 40),
+             QStringLiteral("R"));
+    QCOMPARE(GestureRecognizer::recognize(
+                 {{100000, 100000}, {100000, -100000}, {-100000, -100000}}, 64),
+             QStringLiteral("UL"));
 }
 
 void GestureRecognizerTest::jitterBelowThresholdProducesNothing() {

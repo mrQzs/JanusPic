@@ -6,18 +6,29 @@ namespace janus::ui {
 
 namespace {
 // 轴向迟滞比 1.3(整数比 13/10,避浮点):见头文件注释。
-constexpr int kHystNum = 13, kHystDen = 10;
+// 复核修正(片1中2):全程 qint64——int 的 dx*dx 与 abs*13 在大位移下是
+// 有符号溢出 UB(|dx|>46340 即越界),可能把超长有效笔画误判阈值内。
+constexpr qint64 kHystNum = 13, kHystDen = 10;
 
-QChar classify(int dx, int dy, QChar lastDir) {
+QChar classify(qint64 dx, qint64 dy, QChar lastDir) {
     const bool lastHorizontal = lastDir == u'L' || lastDir == u'R';
     const bool lastVertical   = lastDir == u'U' || lastDir == u'D';
+    const qint64 adx = std::llabs(dx), ady = std::llabs(dy);
     bool horizontal;
-    if (lastHorizontal)
-        horizontal = std::abs(dy) * kHystDen < std::abs(dx) * kHystNum;
-    else if (lastVertical)
-        horizontal = std::abs(dx) * kHystDen >= std::abs(dy) * kHystNum;
-    else
-        horizontal = std::abs(dx) > std::abs(dy);   // 首段:主轴裸判
+    if (lastHorizontal) {
+        // 复核修正(片1中1):迟滞只用于**沿轴同向延续**(防 45° 震荡);
+        // 沿轴符号反转(R 后 dx<0)是新笔画而非延续,裸判主轴——否则
+        // R 后 (-50,-60) 被迟滞粘成 L,契约「同轴反向无迟滞」失守。
+        const bool sameSign = (lastDir == u'R') == (dx > 0);
+        horizontal = sameSign ? (ady * kHystDen < adx * kHystNum)
+                              : (adx > ady);
+    } else if (lastVertical) {
+        const bool sameSign = (lastDir == u'D') == (dy > 0);
+        horizontal = sameSign ? (adx * kHystDen >= ady * kHystNum)
+                              : (adx > ady);
+    } else {
+        horizontal = adx > ady;   // 首段:主轴裸判
+    }
     if (horizontal) return dx > 0 ? u'R' : u'L';
     return dy > 0 ? u'D' : u'U';
 }
@@ -41,10 +52,11 @@ void GestureRecognizer::begin(const QPoint& p, int minSegPx) {
 
 void GestureRecognizer::addPoint(const QPoint& p) {
     if (m_overflow) return;
-    const int dx = p.x() - m_anchor.x();
-    const int dy = p.y() - m_anchor.y();
-    // 平方比较避 sqrt(阈值 ≤64,乘积远离溢出)。
-    if (dx * dx + dy * dy < m_minSeg * m_minSeg) return;
+    // 先扩宽后相减(片1中2):int 差与平方在极端坐标下溢出 UB。
+    const qint64 dx = qint64(p.x()) - qint64(m_anchor.x());
+    const qint64 dy = qint64(p.y()) - qint64(m_anchor.y());
+    const qint64 minSeg = m_minSeg;
+    if (dx * dx + dy * dy < minSeg * minSeg) return;
     const QChar last = m_seq.isEmpty() ? QChar() : m_seq.back();
     const QChar dir  = classify(dx, dy, last);
     if (m_seq.isEmpty() || m_seq.back() != dir) {
