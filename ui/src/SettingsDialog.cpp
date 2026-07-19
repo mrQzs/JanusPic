@@ -1,6 +1,10 @@
 #include "SettingsDialog.h"
 
 #include "FileAssociation.h"     // F34 片2:格式目录三分组 + 汇总环数据
+#include "GestureActions.h"      // F35 片4:动作目录(映射行呈现)
+#include "GestureMap.h"          // F35 片4:映射持久层
+#include "GestureRecordDialog.h" // F35 片4:录制对话框
+#include "GestureRecognizer.h"   // F35 片4:灵敏度档→阈值
 #include "PrintOptionsStore.h"   // F06 片2：打印默认值读写（print/default/*）
 #include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件(.sseg)
 #include "SettingsForm.h"        // 设计对齐片2:行式分组(.sgroup/.srow)
@@ -181,6 +185,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     // 页序对齐设计导航:常规/托盘与后台/外观与主题/文件关联/性能与缓存/[快捷键]/打印。
     addPage(QStringLiteral("常规"), QStringLiteral("settings"), buildGeneralPage());
     addPage(QStringLiteral("托盘与后台"), QStringLiteral("inbox"), buildTrayPage());
+    addPage(QStringLiteral("鼠标手势"), QStringLiteral("cursor"), buildGesturesPage());
     addPage(QStringLiteral("外观与主题"), QStringLiteral("sun"), buildAppearancePage());
     addPage(QStringLiteral("文件关联"), QStringLiteral("image"), buildFileAssocPage());
     addPage(QStringLiteral("性能与缓存"), QStringLiteral("histogram"), buildPerformancePage());
@@ -1525,6 +1530,166 @@ QWidget* SettingsDialog::buildTrayPage() {
     return wrapSettingsPage(page);
 }
 
+// ---- F35 片4:鼠标手势页(设计 T7:开关/触发键/灵敏度 + 映射列表 +
+//      录制/恢复默认映射)。映射真源 = GestureMap(即写即 sync);配置键
+//      变更与映射变更统一发 gestureConfigChanged(装配层重读,片5)。
+QWidget* SettingsDialog::buildGesturesPage() {
+    auto* page = new QWidget;
+    page->setObjectName(QStringLiteral("gesturesPage"));
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    m_gestureMap = std::make_unique<GestureMap>(cfg);
+
+    auto boolKey = [cfg](const char* k, bool def) {
+        return cfg ? cfg->get(QLatin1String(k), def).toBool() : def;
+    };
+    auto intKey = [cfg](const char* k, int def) {
+        return cfg ? cfg->get(QLatin1String(k), def).toInt() : def;
+    };
+
+    m_gestureEnabled = new JanusSwitch(page);
+    m_gestureEnabled->setObjectName(QStringLiteral("gestureEnabled"));
+    m_gestureEnabled->setChecked(boolKey("ui/gestures/enabled", true));
+    connect(m_gestureEnabled, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/gestures/enabled"), on);
+        emit gestureConfigChanged();
+    });
+
+    m_gestureTrigger = new SegmentedControl(page);
+    m_gestureTrigger->setObjectName(QStringLiteral("gestureTrigger"));
+    m_gestureTrigger->setSegments({QStringLiteral("右键"), QStringLiteral("中键")});
+    m_gestureTrigger->setCurrentIndex(
+        cfg && cfg->get(QStringLiteral("ui/gestures/triggerButton"),
+                        QStringLiteral("right")).toString()
+                == QLatin1String("middle") ? 1 : 0);
+    connect(m_gestureTrigger, &SegmentedControl::currentIndexChanged, page,
+            [this](int idx) {
+                if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+                    c->set(QStringLiteral("ui/gestures/triggerButton"),
+                           idx == 1 ? QStringLiteral("middle")
+                                    : QStringLiteral("right"));
+                emit gestureConfigChanged();
+            });
+
+    m_gestureSens = new SegmentedControl(page);
+    m_gestureSens->setObjectName(QStringLiteral("gestureSensitivity"));
+    m_gestureSens->setSegments({QStringLiteral("低"), QStringLiteral("中"),
+                                QStringLiteral("高")});
+    m_gestureSens->setCurrentIndex(
+        qBound(0, intKey("ui/gestures/sensitivity", 1), 2));
+    connect(m_gestureSens, &SegmentedControl::currentIndexChanged, page,
+            [this](int idx) {
+                if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+                    c->set(QStringLiteral("ui/gestures/sensitivity"), idx);
+                emit gestureConfigChanged();
+            });
+
+    auto* mainGroup = new SettingsGroup(
+        QStringLiteral("鼠标手势"), QStringLiteral("cursor"), page);
+    mainGroup->setDescription(QStringLiteral(
+        "按住触发键在画布上拖动方向序列,松手执行对应动作;"
+        "原地点击右键仍弹出上下文菜单。"));
+    mainGroup->addRow(QStringLiteral("启用鼠标手势"), {}, m_gestureEnabled);
+    mainGroup->addRow(QStringLiteral("触发按键"),
+        QStringLiteral("中键触发可完全避开右键菜单。"), m_gestureTrigger);
+    mainGroup->addRow(QStringLiteral("灵敏度"),
+        QStringLiteral("高灵敏度识别更短的笔画;误触多时调低。"),
+        m_gestureSens);
+
+    auto* mapGroup = new SettingsGroup(
+        QStringLiteral("手势映射"), QStringLiteral("grip"), page);
+    m_gestureRowsHost = new QWidget(page);
+    m_gestureRowsHost->setObjectName(QStringLiteral("gestureMappingRows"));
+    m_gestureRowsLay = new QVBoxLayout(m_gestureRowsHost);
+    m_gestureRowsLay->setContentsMargins(0, 0, 0, 0);
+    m_gestureRowsLay->setSpacing(4);
+    mapGroup->addWideRow(m_gestureRowsHost);
+
+    auto* recordBtn = new QPushButton(QStringLiteral("录制手势…"), page);
+    recordBtn->setObjectName(QStringLiteral("gestureRecordBtn"));
+    connect(recordBtn, &QPushButton::clicked, page, [this]() {
+        const int sens = m_gestureSens ? m_gestureSens->currentIndex() : 1;
+        GestureRecordDialog dlg(m_gestureMap.get(),
+                                GestureRecognizer::minSegForSensitivity(sens),
+                                this);
+        if (dlg.exec() == QDialog::Accepted) {
+            rebuildGestureMappingRows();
+            emit gestureConfigChanged();
+        }
+    });
+    auto* resetBtn = new QPushButton(QStringLiteral("恢复默认映射"), page);
+    resetBtn->setObjectName(QStringLiteral("gestureResetBtn"));
+    connect(resetBtn, &QPushButton::clicked, page, [this]() {
+        if (!m_gestureMap) return;
+        m_gestureMap->resetToDefaults();
+        rebuildGestureMappingRows();
+        emit gestureConfigChanged();
+    });
+    auto* btnRow = new QWidget(page);
+    auto* btnLay = new QHBoxLayout(btnRow);
+    btnLay->setContentsMargins(0, 0, 0, 0);
+    btnLay->addWidget(recordBtn);
+    btnLay->addWidget(resetBtn);
+    btnLay->addStretch(1);
+    mapGroup->addWideRow(btnRow);
+
+    auto* lay = makePageLayout(page);
+    addGroup(lay, mainGroup);
+    addGroup(lay, mapGroup);
+    lay->addStretch(1);
+    rebuildGestureMappingRows();
+    return wrapSettingsPage(page);
+}
+
+void SettingsDialog::rebuildGestureMappingRows() {
+    if (!m_gestureRowsHost || !m_gestureMap) return;
+    const auto old = m_gestureRowsHost->findChildren<QWidget*>(
+        QString(), Qt::FindDirectChildrenOnly);
+    for (auto* w : old) w->deleteLater();
+    auto arrows = [](const QString& seq) {
+        QString out;
+        for (const QChar c : seq) {
+            if (c == u'U') out += QStringLiteral("↑");
+            else if (c == u'D') out += QStringLiteral("↓");
+            else if (c == u'L') out += QStringLiteral("←");
+            else if (c == u'R') out += QStringLiteral("→");
+        }
+        return out;
+    };
+    int i = 0;
+    for (const auto& e : m_gestureMap->entries()) {
+        auto* row = new QWidget(m_gestureRowsHost);
+        row->setObjectName(QStringLiteral("gestureMapRow%1").arg(i));
+        auto* rl = new QHBoxLayout(row);
+        rl->setContentsMargins(4, 2, 4, 2);
+        auto* seqLabel = new QLabel(arrows(e.first), row);
+        seqLabel->setObjectName(QStringLiteral("gestureMapSeq%1").arg(i));
+        seqLabel->setMinimumWidth(fontMetrics().horizontalAdvance(
+            QStringLiteral("→→→→→→")));
+        seqLabel->setStyleSheet(QStringLiteral("font-weight:700;"));
+        rl->addWidget(seqLabel);
+        const auto* info = GestureActions::find(e.second);
+        auto* nameLabel = new QLabel(info ? info->title : e.second, row);
+        nameLabel->setObjectName(QStringLiteral("gestureMapName%1").arg(i));
+        rl->addWidget(nameLabel, 1);
+        auto* delBtn = new QToolButton(row);
+        delBtn->setObjectName(QStringLiteral("gestureMapDel%1").arg(i));
+        delBtn->setText(QStringLiteral("✕"));
+        delBtn->setToolTip(QStringLiteral("删除此映射"));
+        delBtn->setCursor(Qt::PointingHandCursor);
+        const QString seq = e.first;
+        connect(delBtn, &QToolButton::clicked, this, [this, seq]() {
+            if (!m_gestureMap) return;
+            m_gestureMap->remove(seq);
+            rebuildGestureMappingRows();
+            emit gestureConfigChanged();
+        });
+        rl->addWidget(delBtn);
+        m_gestureRowsLay->addWidget(row);
+        ++i;
+    }
+}
+
 void SettingsDialog::refreshAutostartRow() {
     if (!m_trayAutostart || !m_autostart) return;
     using Status = janus::base::AutostartManager::Status;
@@ -2346,6 +2511,23 @@ void SettingsDialog::restoreDefaults() {
     if (m_trayClipboardCard) { QSignalBlocker b(m_trayClipboardCard); m_trayClipboardCard->setChecked(true); }
     if (m_trayHotkey)        { QSignalBlocker b(m_trayHotkey);        m_trayHotkey->setChecked(false); }
     emit trayConfigChanged();
+
+    // F35 片4:手势键回默认(开/右键/中灵敏度)+ 映射重置 + blocked 同步
+    // (F14 片4「恢复默认漏新页」教训前置)。
+    if (cfg) {
+        cfg->set(QStringLiteral("ui/gestures/enabled"), true);
+        cfg->set(QStringLiteral("ui/gestures/triggerButton"),
+                 QStringLiteral("right"));
+        cfg->set(QStringLiteral("ui/gestures/sensitivity"), 1);
+    }
+    if (m_gestureEnabled) { QSignalBlocker b(m_gestureEnabled); m_gestureEnabled->setChecked(true); }
+    if (m_gestureTrigger) { QSignalBlocker b(m_gestureTrigger); m_gestureTrigger->setCurrentIndex(0); }
+    if (m_gestureSens)    { QSignalBlocker b(m_gestureSens);    m_gestureSens->setCurrentIndex(1); }
+    if (m_gestureMap) {
+        m_gestureMap->resetToDefaults();
+        rebuildGestureMappingRows();
+    }
+    emit gestureConfigChanged();
 
     // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
     setViewerState(96, false, true);

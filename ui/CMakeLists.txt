@@ -55,6 +55,8 @@ set(_sources
     src/GestureMap.h
     src/GestureOverlay.cpp
     src/GestureOverlay.h
+    src/GestureRecordDialog.cpp
+    src/GestureRecordDialog.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp

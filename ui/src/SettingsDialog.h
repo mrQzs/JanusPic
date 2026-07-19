@@ -25,6 +25,8 @@ class QToolButton;
 namespace janus::base { class AutostartManager; }
 namespace janus::core { class ICoreContext; }
 
+class QVBoxLayout;
+
 namespace janus::ui {
 
 class AssocFormatTile;
@@ -32,6 +34,7 @@ class AssocOnboardingBanner;
 class AssocSummaryRing;
 class CacheUsageBar;
 class DefaultAppsHandoffDialog;
+class GestureMap;
 class SegmentedControl;
 class UpdateChecker;
 
@@ -109,6 +112,9 @@ signals:
     // F14 片4:托盘配置(ui/tray/*)任一开关变化——装配层重读并应用
     // (qOLWC/图标显隐/热键注销重注,applyTrayConfig,片6)。
     void trayConfigChanged();
+    // F35 片4:手势配置(ui/gestures/*)/映射任一变化——装配层重读应用
+    // (applyGestureConfig + GestureMap reload,片5)。
+    void gestureConfigChanged();
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题切换重打导航图标(位图非 QSS)
@@ -128,6 +134,8 @@ private:
     QWidget* buildGeneralPage();
     QWidget* buildTrayPage();        // F14 片4:托盘与后台(5 开关 + 说明卡)
     void     refreshAutostartRow();  // 自启三态呈现(注册表现读,T6)
+    QWidget* buildGesturesPage();    // F35 片4:鼠标手势(开关/触发/灵敏度/映射)
+    void     rebuildGestureMappingRows();   // 映射列表重渲(删除/录制/重置后)
     QWidget* buildFileAssocPage();   // P25 文件关联(HKCU 注册 + 系统设置引导)
     QWidget* buildPrintPage();       // F06 片2 打印默认值(print/default/*)
     QWidget* buildKeysPage();        // 命令未注册返回 nullptr
@@ -223,6 +231,15 @@ private:
     QLabel*      m_trayAutostartNote  = nullptr;   // 残留/失败提示
     QToolButton* m_trayAutostartClear = nullptr;   // StaleOrForeign「清除」
     std::unique_ptr<janus::base::AutostartManager> m_autostart;
+
+    // F35 片4:鼠标手势页。开关/触发键/灵敏度落 ui/gestures/*;映射经
+    // GestureMap(即写即 sync),变更发 gestureConfigChanged。
+    QCheckBox*        m_gestureEnabled = nullptr;
+    SegmentedControl* m_gestureTrigger = nullptr;   // 0=右键 1=中键
+    SegmentedControl* m_gestureSens    = nullptr;   // 0=低 1=中 2=高
+    QWidget*          m_gestureRowsHost = nullptr;  // 映射行容器
+    QVBoxLayout*      m_gestureRowsLay  = nullptr;
+    std::unique_ptr<GestureMap> m_gestureMap;
 
     // 打印默认值页(F06 片2:print/default/*，工作台首次/恢复默认的基线)
     QComboBox* m_printPaper       = nullptr;

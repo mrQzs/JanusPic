@@ -96,7 +96,7 @@ private slots:
 
     void hasFourBasePagesNoKeysWhenCommandAbsent() {
         SettingsDialog dlg(m_ctx);
-        QCOMPARE(dlg.pageCountForTest(), 6);     // 常规/托盘/外观/关联/性能/打印
+        QCOMPARE(dlg.pageCountForTest(), 7);     // 常规/托盘/手势/外观/关联/性能/打印
         QVERIFY(!dlg.hasKeysPageForTest());      // 未注册命令 → 无快捷键区
     }
     void keysPageAppearsWhenCommandRegistered() {
@@ -107,7 +107,84 @@ private slots:
         m_ctx->commands()->registerCommand(c);
         SettingsDialog dlg(m_ctx);
         QVERIFY(dlg.hasKeysPageForTest());
-        QCOMPARE(dlg.pageCountForTest(), 7);     // +快捷键
+        QCOMPARE(dlg.pageCountForTest(), 8);     // +快捷键
+    }
+
+    // ---- F35 片4:鼠标手势页 ----
+
+    void gesturePageTogglesPersistAndSignal() {
+        for (const char* k : {"ui/gestures/enabled", "ui/gestures/triggerButton",
+                              "ui/gestures/sensitivity", "ui/gestures/mappings",
+                              "ui/gestures/initialized"})
+            m_cfg->remove(QLatin1String(k));
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy spy(&dlg, &SettingsDialog::gestureConfigChanged);
+        auto* enabled = dlg.findChild<QCheckBox*>(QStringLiteral("gestureEnabled"));
+        auto* trigger = dlg.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("gestureTrigger"));
+        auto* sens = dlg.findChild<janus::ui::SegmentedControl*>(
+            QStringLiteral("gestureSensitivity"));
+        QVERIFY(enabled); QVERIFY(trigger); QVERIFY(sens);
+        QVERIFY(enabled->isChecked());          // 默认开
+        QCOMPARE(trigger->currentIndex(), 0);   // 默认右键
+        QCOMPARE(sens->currentIndex(), 1);      // 默认中
+
+        enabled->setChecked(false);
+        trigger->setCurrentIndex(1);
+        sens->setCurrentIndex(2);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/enabled"), true).toBool(), false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/triggerButton"),
+                            QStringLiteral("right")).toString(),
+                 QStringLiteral("middle"));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/sensitivity"), 1).toInt(), 2);
+        QCOMPARE(spy.count(), 3);
+    }
+
+    void gestureMappingRowsRenderAndDelete() {
+        for (const char* k : {"ui/gestures/mappings", "ui/gestures/initialized"})
+            m_cfg->remove(QLatin1String(k));
+        SettingsDialog dlg(m_ctx);
+        // 首次:默认 7 行(R=下一张在册)。
+        QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("gestureMapSeq0")));
+        QVERIFY(dlg.findChild<QWidget*>(QStringLiteral("gestureMapRow6")));
+        QVERIFY(!dlg.findChild<QWidget*>(QStringLiteral("gestureMapRow7")));
+        QSignalSpy spy(&dlg, &SettingsDialog::gestureConfigChanged);
+        auto* del0 = dlg.findChild<QToolButton*>(QStringLiteral("gestureMapDel0"));
+        QVERIFY(del0);
+        del0->click();
+        QCOMPARE(spy.count(), 1);
+        // 旧行经 deleteLater(点击信号栈内不可立即 delete 自身按钮),冲洗后
+        // 断言重建行数。
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!dlg.findChild<QWidget*>(QStringLiteral("gestureMapRow6")));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/mappings"), QStringList{})
+                     .toStringList().size(), 6);
+    }
+
+    void gestureRestoreDefaultsResetsKeysAndMappings() {
+        for (const char* k : {"ui/gestures/enabled", "ui/gestures/triggerButton",
+                              "ui/gestures/sensitivity", "ui/gestures/mappings",
+                              "ui/gestures/initialized"})
+            m_cfg->remove(QLatin1String(k));
+        m_cfg->set(QStringLiteral("ui/gestures/enabled"), false);
+        m_cfg->set(QStringLiteral("ui/gestures/triggerButton"),
+                   QStringLiteral("middle"));
+        m_cfg->set(QStringLiteral("ui/gestures/sensitivity"), 2);
+        m_cfg->set(QStringLiteral("ui/gestures/initialized"), true);
+        m_cfg->set(QStringLiteral("ui/gestures/mappings"),
+                   QStringList{QStringLiteral("ULD=delete")});
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy spy(&dlg, &SettingsDialog::gestureConfigChanged);
+        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/enabled"), false).toBool(), true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/triggerButton"),
+                            QStringLiteral("x")).toString(),
+                 QStringLiteral("right"));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/sensitivity"), 9).toInt(), 1);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/mappings"), QStringList{})
+                     .toStringList().size(), 7);   // 映射重置默认
+        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("gestureEnabled"))->isChecked());
+        QVERIFY(spy.count() >= 1);
     }
 
     // ---- F14 片4:托盘与后台页 ----
@@ -1690,6 +1767,7 @@ private slots:
         for (int i = 0; i < nav->count(); ++i) titles << nav->item(i)->text();
         const QStringList expect{
             QStringLiteral("常规"), QStringLiteral("托盘与后台"),   // F14 片4
+            QStringLiteral("鼠标手势"),                             // F35 片4
             QStringLiteral("外观与主题"),
             QStringLiteral("文件关联"), QStringLiteral("性能与缓存"),
             QStringLiteral("打印")};
@@ -1716,9 +1794,9 @@ private slots:
         SettingsDialog dlg(m_ctx);
         auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
         QVERIFY(nav);
-        QCOMPARE(nav->count(), 7);   // F14 片4:+托盘与后台
-        QCOMPARE(nav->item(5)->text(), QStringLiteral("快捷键"));
-        QCOMPARE(nav->item(6)->text(), QStringLiteral("打印"));
+        QCOMPARE(nav->count(), 8);   // F14 +托盘;F35 +手势
+        QCOMPARE(nav->item(6)->text(), QStringLiteral("快捷键"));
+        QCOMPARE(nav->item(7)->text(), QStringLiteral("打印"));
     }
 
     void footerChromeMatchesDesign() {

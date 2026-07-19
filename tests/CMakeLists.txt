@@ -2171,6 +2171,11 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp      # 设计对齐片1：导航图标
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureMap.cpp          # F35 片4：手势页依赖
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureActions.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecognizer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.h
 )
 target_compile_definitions(tSettingsDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tSettingsDialog PRIVATE
@@ -2366,6 +2371,20 @@ target_compile_definitions(tGestureOverlay PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tGestureOverlay PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME GestureOverlay COMMAND tGestureOverlay)
 set_tests_properties(GestureOverlay PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# F35 片4:录制对话框(画板拖画/占用覆盖/灵敏度注入;offscreen)。
+add_executable(tGestureRecordDialog GestureRecordDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureMap.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureActions.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureRecognizer.cpp)
+target_include_directories(tGestureRecordDialog PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tGestureRecordDialog PRIVATE
+    janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME GestureRecordDialog COMMAND tGestureRecordDialog)
+set_tests_properties(GestureRecordDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # F14 片5:驻留决策真值表(纯头文件类,4 输入 16 组合全枚举)。
