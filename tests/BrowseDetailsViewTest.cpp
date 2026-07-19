@@ -351,6 +351,14 @@ private slots:
         model.applyVideoMeta(vpath, meta);
         QTRY_COMPARE(m->data(vDim).toString(), QStringLiteral("1:14"));
         QVERIFY(sticky.isValid());   // rebuild 会 clear → 持久索引失效
+
+        // 片2-4复核低3 回归:降级回补(valid 但时长未知)须刷回「—」,
+        // 只增不清会与旁表单一真源漂移。
+        janus::core::VideoMeta degraded;
+        degraded.valid = true;
+        degraded.durationMs = -1;
+        model.applyVideoMeta(vpath, degraded);
+        QTRY_COMPARE(m->data(vDim).toString(), QStringLiteral("—"));
     }
 };
 

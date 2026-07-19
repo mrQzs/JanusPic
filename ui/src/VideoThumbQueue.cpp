@@ -57,6 +57,10 @@ void VideoThumbQueue::setCooldownForTest(int ms) {
 
 void VideoThumbQueue::invalidate() {
     ++m_generation;
+    // 片2-4复核中1:排队未启动的旧源任务一并丢弃——否则慢处理器/网络盘
+    // 场景切目录后,新源请求排在旧源长队之后延迟数十秒(正在执行的至多
+    // 2 个无法取消,由代际守卫丢其回投)。
+    m_pool.clear();
     m_inFlight.clear();      // 旧回投按代际丢弃,登记即刻可重请求
     m_permanent.clear();
     m_failedUntil.clear();

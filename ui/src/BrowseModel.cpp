@@ -187,10 +187,14 @@ BrowseModel::KindFilter BrowseModel::effectiveKindFilter() const {
 
 void BrowseModel::setKindFilter(KindFilter filter) {
     if (filter == m_requestedFilter) return;
-    m_requestedFilter = filter;
-    rebuildGroups();
-    setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
-    emit reset();
+    m_requestedFilter = filter;   // 请求态恒存(Loading 完成后按新档重建)
+    // 片2-4复核中2:与 setSort/setSearch 同守卫——Loading/Error 下不得
+    // 重建+置 Empty/Ready(会掩盖错误文案/加载态闪成空态)。
+    if (m_state == State::Ready || m_state == State::Empty) {
+        rebuildGroups();
+        setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+        emit reset();
+    }
 }
 
 void BrowseModel::bumpSourceEpoch() {

@@ -249,6 +249,17 @@ private slots:
 #endif
     }
 
+    // 片2-4复核中2 回归:Error 态切过滤不得掩盖错误(setKindFilter 曾无
+    // 条件重建+置 Empty/Ready,与 setSort/setSearch 守卫不一致)。
+    void kindFilterSwitchInErrorKeepsErrorState() {
+        BrowseModel m(m_ctx->imageSources());
+        m.setDirectory(QStringLiteral("Z:/no/such/dir/browse-kind"));
+        QTRY_COMPARE(m.state(), BrowseModel::State::Error);
+        m.setKindFilter(BrowseModel::KindFilter::Videos);
+        QCOMPARE(m.state(), BrowseModel::State::Error);   // 错误不被清成 Empty
+        QCOMPARE(m.kindFilter(), BrowseModel::KindFilter::Videos);   // 请求态存
+    }
+
     void initTestCase() {
         m_cfg = new janus::base::ConfigStore(QStringLiteral("JanusPicTest"),
                                              QStringLiteral("BrowseModel"));

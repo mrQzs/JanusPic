@@ -263,6 +263,8 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
             rebuild();
         });
         // F27 片4:旁表回补 → 局部刷新该行时长单元格(不重建,保滚动位)。
+        // 片2-4复核低3:降级(时长回补后又变未知)同样要刷成「—」——
+        // 只增不清会与旁表单一真源漂移。
         connect(m_model, &BrowseModel::entryMetaUpdated, this,
                 [this](const QString& path) {
                     QStandardItem* th = m_thumbByPath.value(path, nullptr);
@@ -271,10 +273,11 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
                         th->parent()->child(th->row(), Col::Dim);
                     if (!dimItem) return;
                     const auto vm = m_model->videoMetaFor(path);
-                    if (vm.valid && vm.durationMs >= 0)
-                        dimItem->setText(
-                            janus::core::VideoThumbnailer::formatDuration(
-                                vm.durationMs));
+                    dimItem->setText(
+                        (vm.valid && vm.durationMs >= 0)
+                            ? janus::core::VideoThumbnailer::formatDuration(
+                                  vm.durationMs)
+                            : QStringLiteral("—"));
                 });
     }
     rebuild();
