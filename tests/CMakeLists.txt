@@ -1760,6 +1760,23 @@ target_include_directories(tImageViewMagnifier PRIVATE
 target_link_libraries(tImageViewMagnifier PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME ImageViewMagnifier COMMAND tImageViewMagnifier)
 
+# F35 片5:ImageView 直编族批量补丁——ImageView 现引 janus_ui_export.h
+# (生成头在 BINARY_DIR)且类标导出(直编须 STATIC_DEFINE 中和),并新依赖
+# GestureRecognizer/GestureOverlay(后者用 IconRepository → Svg)。同路径源
+# CMake 自动去重,已含者无害。
+foreach(_ivt tImageViewOrientation tImageViewDeepColor tImageViewTheme
+        tImageViewColorPicker tImageViewAnimation tImageViewApng
+        tImageViewCrop tImageViewLock tImageViewCompare tImageViewMagnifier)
+    target_sources(${_ivt} PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/GestureRecognizer.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/GestureOverlay.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp)
+    target_include_directories(${_ivt} PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+    target_compile_definitions(${_ivt} PRIVATE JANUS_UI_API_STATIC_DEFINE)
+    target_link_libraries(${_ivt} PRIVATE Qt6::Svg)
+endforeach()
+
 # 端到端：MainWindow + ImageView 真实路径，回归浮层显隐 / 点击中心化 / 切换 / 持久化。
 add_executable(tAerialOverlayE2E AerialOverlayE2ETest.cpp)
 target_link_libraries(tAerialOverlayE2E PRIVATE
