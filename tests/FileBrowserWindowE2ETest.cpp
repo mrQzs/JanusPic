@@ -586,6 +586,11 @@ private slots:
         { QFile f(vmp4); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
 
         FileBrowserWindow window(m_ctx);
+        // 片5复核低2:spy 必须先于首次网格绘制建立——快速终态失败会在
+        // spy 之后建时先入负缓存,兜底请求被吞,QTRY 假红。断言语义为
+        // 链路级(paint/兜底任一入口的请求真发起并失败回投)。
+        QSignalSpy failed(janus::ui::VideoThumbQueue::instance(),
+                          &janus::ui::VideoThumbQueue::thumbFailed);
         window.resize(1100, 720);
         window.setDirectory(tmp.path());
         window.show();
@@ -624,11 +629,9 @@ private slots:
         QTRY_COMPARE(filePaths(), QStringList{vmp4});
         QCOMPARE(model->kindFilter(), BrowseModel::KindFilter::Videos);
 
-        // 焦点兜底 + 激活分流。selectByPath 触发焦点→旁表无 meta→队列
-        // request(假 mp4 提取必失败,thumbFailed 到达即证请求真发起;
-        // 终态/暂态不限定——环境无 shell 时错误码不同但同样回投)。
-        QSignalSpy failed(janus::ui::VideoThumbQueue::instance(),
-                          &janus::ui::VideoThumbQueue::thumbFailed);
+        // 激活分流 + 提取链路。selectByPath 触发焦点(旁表无 meta→兜底
+        // request;网格 paint 是另一入口,队列去重)——假 mp4 提取必失败,
+        // thumbFailed(vmp4) 到达即证请求链真发起(终态/暂态不限定)。
         QSignalSpy vopen(&window,
                          &FileBrowserWindow::openVideoExternallyRequested);
         QSignalSpy iopen(&window, &FileBrowserWindow::openImageRequested);
@@ -637,15 +640,26 @@ private slots:
         QCOMPARE(vopen.count(), 1);
         QCOMPARE(vopen.at(0).at(0).toString(), vmp4);
         QCOMPARE(iopen.count(), 0);   // 不得走看图窗通道
-        bool sawVideoFail = false;
-        QTRY_VERIFY_WITH_TIMEOUT(
-            [&] {
-                for (int i = 0; i < failed.count(); ++i)
-                    if (failed.at(i).at(0).toString() == vmp4)
-                        sawVideoFail = true;
-                return sawVideoFail;
-            }(),
-            10000);
+        auto sawVideoFail = [&failed, &vmp4] {
+            for (int i = 0; i < failed.count(); ++i)
+                if (failed.at(i).at(0).toString() == vmp4) return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(sawVideoFail(), 10000);
+
+        // 片5复核中1 回归:源切换清进程级负缓存——切走再回来,同一坏
+        // 视频的请求须能**再次**发起(修复后的文件才有翻身机会;此前
+        // invalidate 未接生产链,负缓存存活到进程退出)。
+        const int failsBefore = failed.count();
+        QTemporaryDir other; QVERIFY(other.isValid());
+        writePng(QDir(other.path()).filePath("o.png"), 8, 8);
+        window.setDirectory(other.path());
+        // Videos 档下纯图片目录=Empty(过滤后组空,请求态跨目录保持)。
+        QTRY_COMPARE(model->state(), BrowseModel::State::Empty);
+        window.setDirectory(tmp.path());
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        grid->selectByPath(vmp4);   // 焦点兜底再触发(负缓存已随源切清)
+        QTRY_VERIFY_WITH_TIMEOUT(failed.count() > failsBefore, 10000);
 
         // 回「全部」:两条俱在(请求态恢复语义)。
         kindCombo->setCurrentIndex(

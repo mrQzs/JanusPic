@@ -889,6 +889,12 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             [this](const QString& path, const janus::core::VideoMeta& meta) {
                 d->model->applyVideoMeta(path, meta);   // 在册校验,异源丢弃
             });
+    // 片5复核中1:invalidate 接入生产链——源切换(换目录/进出归档)清
+    // 进程级队列的排队任务/负缓存/冷却(设计 T5「invalidate=源切换」;
+    // 此前仅测试在调,坏文件修复后要到进程重启才能翻身)。窗口是模型
+    // 属主,单点单发;invalidate 幂等,多窗口场景重入无害。
+    connect(d->model, &BrowseModel::sourceChanged, this,
+            [] { VideoThumbQueue::instance()->invalidate(); });
     connect(d->model, &BrowseModel::entryMetaUpdated, this,
             [this](const QString& path) {
                 if (path != d->focusPath) return;
