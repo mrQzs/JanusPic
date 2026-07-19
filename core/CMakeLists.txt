@@ -17,6 +17,7 @@ set(_public_headers
     include/janus/core/ThemeTokens.h
     include/janus/core/ThemeStyleSheet.h
     include/janus/core/ArchiveBrowseSession.h
+    include/janus/core/VideoThumbnailer.h
 )
 
 set(_sources
@@ -45,6 +46,7 @@ set(_sources
     src/WicRuntime.h
     src/WicImageSource.cpp
     src/WicImageSource.h
+    src/VideoThumbnailer.cpp
     src/FloatNormalize.cpp
     src/FloatNormalize.h
     src/QuickSaver.cpp
@@ -110,6 +112,12 @@ target_link_libraries(janus-core PRIVATE Qt6::Svg)
 # R1/T6:WIC 兜底源基建。Windows 系统组件(Win7+ 恒有),零部署增量、
 # 双配置可用,不设 JANUS_HAS_* 门控(设计 T6 §3)。
 target_link_libraries(janus-core PRIVATE windowscodecs ole32)
+
+# F27 片1:Shell 视频缩略图(IShellItemImageFactory/IPropertyStore)。
+# shell32/gdi32 在 MSVC 默认库,propsys 不在——显式全列防默认库策略变化。
+if(WIN32)
+    target_link_libraries(janus-core PRIVATE shell32 gdi32 propsys)
+endif()
 
 # svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。
 # 得到则启用 svgz,否则优雅降级为仅 svg。

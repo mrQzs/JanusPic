@@ -2377,6 +2377,17 @@ add_test(NAME TrayFlyoutPanel COMMAND tTrayFlyoutPanel)
 set_tests_properties(TrayFlyoutPanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# F27 片1:Shell 视频缩略图核心(tiny.mp4 夹具真提帧;jpg 环境门 QSKIP)。
+add_executable(tVideoThumbnailer VideoThumbnailerTest.cpp)
+target_compile_definitions(tVideoThumbnailer PRIVATE
+    JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/video")
+target_link_libraries(tVideoThumbnailer PRIVATE
+    janus::janus-core Qt6::Gui Qt6::Test)
+if(WIN32)
+    target_link_libraries(tVideoThumbnailer PRIVATE shell32 ole32 gdi32 propsys)
+endif()
+add_test(NAME VideoThumbnailer COMMAND tVideoThumbnailer)
+
 # F35 片1:手势方向序列识别纯核心 + 内置动作目录(合成点列全离线)。
 add_executable(tGestureRecognizer GestureRecognizerTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/GestureRecognizer.cpp
