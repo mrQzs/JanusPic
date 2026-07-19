@@ -30,7 +30,15 @@ ParsedCommand parseCommand(const QString& command) {
         out.exe  = t.mid(1, close - 1);
         out.args = t.mid(close + 1).trimmed();
     } else {
-        const qsizetype sp = t.indexOf(QLatin1Char(' '));
+        // 复核修正(片1低2):CreateProcess 按空白切模块名——tab 与空格同效,
+        // 只认空格会把可正常启动的命令误判 StaleOrForeign。
+        qsizetype sp = -1;
+        for (qsizetype i = 0; i < t.size(); ++i) {
+            if (t.at(i) == QLatin1Char(' ') || t.at(i) == QLatin1Char('\t')) {
+                sp = i;
+                break;
+            }
+        }
         if (sp < 0) { out.exe = t; return out; }
         out.exe  = t.left(sp);
         out.args = t.mid(sp + 1).trimmed();
@@ -79,8 +87,11 @@ bool AutostartManager::commandsEquivalent(const QString& a, const QString& b) {
 }
 
 AutostartManager::Status AutostartManager::status() const {
-    const QString value = registeredCommand();
-    if (value.isEmpty()) return Status::Absent;
+    // 复核修正(片1低1):存在性以 contains 判——空串值(存在但空)是残留
+    // 而非 Absent,否则设置页不给「清除」入口且删除校验可假成功。
+    auto store = openStore();
+    if (!store || !store->contains(m_valueName)) return Status::Absent;
+    const QString value = store->value(m_valueName).toString();
     return commandsEquivalent(value, buildCommand(m_appPath))
         ? Status::EnabledHere
         : Status::StaleOrForeign;
@@ -103,9 +114,12 @@ bool AutostartManager::setEnabled(bool on) {
     store->sync();
     if (store->status() != QSettings::NoError) return false;
     // 写后回读校验:组策略锁 Run 键时 setValue 可能静默失败(设计 T6)。
-    const QString now = registeredCommand();
-    return on ? commandsEquivalent(now, buildCommand(m_appPath))
-              : now.isEmpty();
+    // 删除校验用 contains(片1低1:空串值残留会让 isEmpty 假报成功)。
+    auto check = openStore();
+    if (!check) return false;
+    return on ? commandsEquivalent(check->value(m_valueName).toString(),
+                                   buildCommand(m_appPath))
+              : !check->contains(m_valueName);
 }
 
 bool AutostartManager::clearStaleEntry() {
@@ -113,7 +127,8 @@ bool AutostartManager::clearStaleEntry() {
     if (!store) return false;
     store->remove(m_valueName);
     store->sync();
-    return registeredCommand().isEmpty();
+    auto check = openStore();
+    return check && !check->contains(m_valueName);
 }
 
 }  // namespace janus::base

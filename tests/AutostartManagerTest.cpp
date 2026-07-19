@@ -19,6 +19,7 @@ private slots:
     void equivalentAcceptsCaseAndSeparators();
     void equivalentAcceptsUnquotedNoSpacePath();
     void equivalentCollapsesArgSpaces();
+    void equivalentAcceptsTabSeparator();
     void equivalentRejectsMissingFlag();
     void equivalentRejectsExtraArgs();
     void equivalentRejectsDifferentExe();
@@ -28,6 +29,7 @@ private slots:
     void foreignValueReportsStale();
     void movedExeReportsStaleForNewInstance();
     void clearStaleEntryRemoves();
+    void emptyValueIsStaleNotAbsent();
     void setEnabledFailsWithoutBackend();
 #ifdef Q_OS_WIN
     void nativeRegistryRoundTrip();
@@ -68,6 +70,13 @@ void AutostartManagerTest::equivalentCollapsesArgSpaces() {
     QVERIFY(base::AutostartManager::commandsEquivalent(
         QStringLiteral("\"C:\\A\\a.exe\"   --tray-start  "),
         QStringLiteral("\"C:\\A\\a.exe\" --tray-start")));
+}
+
+void AutostartManagerTest::equivalentAcceptsTabSeparator() {
+    // 复核修正回归(片1低2):CreateProcess 按空白分词,tab 与空格同效。
+    QVERIFY(base::AutostartManager::commandsEquivalent(
+        QStringLiteral("C:\\Apps\\JanusPic.exe\t--tray-start"),
+        QStringLiteral("\"C:\\Apps\\JanusPic.exe\" --tray-start")));
 }
 
 void AutostartManagerTest::equivalentRejectsMissingFlag() {
@@ -152,6 +161,19 @@ void AutostartManagerTest::clearStaleEntryRemoves() {
                         QStringLiteral("\"C:\\Old\\JanusPic.exe\" --tray-start"));
     base::AutostartManager mgr(QStringLiteral("JanusPic"),
                                QStringLiteral("C:/New/JanusPic.exe"), factory);
+    QCOMPARE(mgr.status(), Status::StaleOrForeign);
+    QVERIFY(mgr.clearStaleEntry());
+    QCOMPARE(mgr.status(), Status::Absent);
+}
+
+void AutostartManagerTest::emptyValueIsStaleNotAbsent() {
+    // 复核修正回归(片1低1):空串值=存在但不等价 → StaleOrForeign(可清除),
+    // 误判 Absent 会藏掉设置页「清除」入口。
+    auto dir = std::make_shared<QTemporaryDir>();
+    auto factory = iniFactory(dir);
+    factory()->setValue(QStringLiteral("JanusPic"), QString());
+    base::AutostartManager mgr(QStringLiteral("JanusPic"),
+                               QStringLiteral("C:/Apps/JanusPic.exe"), factory);
     QCOMPARE(mgr.status(), Status::StaleOrForeign);
     QVERIFY(mgr.clearStaleEntry());
     QCOMPARE(mgr.status(), Status::Absent);

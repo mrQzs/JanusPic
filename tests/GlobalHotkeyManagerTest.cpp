@@ -23,6 +23,9 @@ private slots:
     void reRegisterSameIdIsIdempotentUpdate();
     void noRepeatModifierAlwaysAdded();
     void postedHotkeyMessageEmitsSignal();
+    void sentMessageDefersEmissionToEventLoop();
+    void queuedEmissionDroppedAfterUnregister();
+    void queuedEmissionSafeAfterDestruction();
     void foreignHwndMessageIgnored();
     void unregisterStopsEmission();
     void destructorReleasesSystemRegistration();
@@ -81,6 +84,47 @@ void GlobalHotkeyManagerTest::postedHotkeyMessageEmitsSignal() {
     QVERIFY(spy.wait(2000));
     QCOMPARE(spy.count(), 1);
     QCOMPARE(spy.at(0).at(0).toInt(), 7);
+}
+
+void GlobalHotkeyManagerTest::sentMessageDefersEmissionToEventLoop() {
+    // 复核修正回归(片1中):PostMessage+wait 无法证明「业务被排队」——改
+    // SendMessageW 同步穿透 WndProc,返回即 WndProc 栈已走完:此刻信号必须
+    // 还没发(排队证明);处理事件循环后才到达。改回同步 emit 此用例必红。
+    base::GlobalHotkeyManager mgr;
+    QVERIFY(mgr.registerHotkey(7, 0x7C, base::GlobalHotkeyManager::Control));
+    QSignalSpy spy(&mgr, &base::GlobalHotkeyManager::hotkeyPressed);
+    ::SendMessageW(reinterpret_cast<HWND>(mgr.messageWindowForTest()),
+                   WM_HOTKEY, 7, 0);
+    QCOMPARE(spy.count(), 0);            // WndProc 内不同步执行业务(设计 T2)
+    QCoreApplication::processEvents();
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.at(0).at(0).toInt(), 7);
+}
+
+void GlobalHotkeyManagerTest::queuedEmissionDroppedAfterUnregister() {
+    // 「已入队、随后注销」窗口:queued 到达时二次验登记,防幽灵触发。
+    base::GlobalHotkeyManager mgr;
+    QVERIFY(mgr.registerHotkey(7, 0x7C, base::GlobalHotkeyManager::Control));
+    QSignalSpy spy(&mgr, &base::GlobalHotkeyManager::hotkeyPressed);
+    ::SendMessageW(reinterpret_cast<HWND>(mgr.messageWindowForTest()),
+                   WM_HOTKEY, 7, 0);     // 此刻已入队
+    mgr.unregisterHotkey(7);             // 入队后注销
+    QCoreApplication::processEvents();
+    QCOMPARE(spy.count(), 0);
+}
+
+void GlobalHotkeyManagerTest::queuedEmissionSafeAfterDestruction() {
+    // 「已入队、随后析构」:receiver=manager 的 queued 调用随对象销毁被
+    // 移除(QObject 析构清待处理 meta 调用),处理事件不得 UAF。
+    {
+        base::GlobalHotkeyManager mgr;
+        QVERIFY(mgr.registerHotkey(7, 0x7C,
+                                   base::GlobalHotkeyManager::Control));
+        ::SendMessageW(reinterpret_cast<HWND>(mgr.messageWindowForTest()),
+                       WM_HOTKEY, 7, 0);
+    }   // 析构:队列项失效
+    QCoreApplication::processEvents();   // 不崩即过
+    QVERIFY(true);
 }
 
 void GlobalHotkeyManagerTest::foreignHwndMessageIgnored() {
