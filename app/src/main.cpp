@@ -1,10 +1,12 @@
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDesktopServices>   // F27 片5:视频交系统播放器
 #include <QDir>
 #include <QFileInfo>
 #include <QIcon>
 #include <QStandardPaths>
 #include <QString>
+#include <QUrl>
 
 #include <memory>
 
@@ -148,6 +150,13 @@ int main(int argc, char** argv) {
                 window.show();
                 window.raise();
                 window.activateWindow();
+            });
+        // F27 片5:视频激活 → 系统默认播放器(设计 T6:看图窗不解视频)。
+        QObject::connect(
+            browser.get(),
+            &janus::ui::FileBrowserWindow::openVideoExternallyRequested,
+            browser.get(), [](const QString& path) {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(path));
             });
         // 初始目录：优先当前文档所在目录,否则图片库,再退回主目录。
         QString initialDir;

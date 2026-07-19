@@ -2,6 +2,7 @@
 
 #include "BrowseModel.h"
 #include "ThumbnailLoader.h"
+#include "VideoThumbQueue.h"   // F27 片5:视频行缩略经进程级 Shell 队列
 #include "janus/ui/IconRepository.h"
 
 #include <QAbstractItemView>
@@ -181,6 +182,31 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
         const QString path = pathFromIndex(index);
         if (!path.isEmpty()) emit activated(path);
     });
+
+    // F27 片5:视频行缩略走进程级 Shell 队列(WIC loader 解不了视频);
+    // 迟到回投经 m_thumbByPath 天然丢弃,帧入图标缓存(排序/搜索重建不
+    // 重烧 COM——队列成功侧无缓存,全靠视图侧)。暂态失败到期重扫补发。
+    auto* vq = VideoThumbQueue::instance();
+    connect(vq, &VideoThumbQueue::thumbReady, this,
+            [this](const QString& path, const QImage& frame) {
+                QStandardItem* th = m_thumbByPath.value(path, nullptr);
+                if (!th || !th->icon().isNull()) return;
+                const QIcon icon(QPixmap::fromImage(frame));
+                th->setIcon(icon);
+                const QString key = th->data(Qt::UserRole).toString();
+                if (!key.isEmpty() && !m_iconCache.contains(key)) {
+                    m_iconCache.insert(key, icon);
+                    m_iconCacheOrder.append(key);
+                    while (m_iconCacheOrder.size() > 512)
+                        m_iconCache.remove(m_iconCacheOrder.takeFirst());
+                }
+            });
+    connect(vq, &VideoThumbQueue::retryEligible, this,
+            [this](const QString& path) {
+                if (!m_thumbByPath.contains(path)) return;
+                m_requested.remove(path);   // 冷却已清:允许重扫再发
+                scheduleThumbRequests();
+            });
 }
 
 // 片4:独立缩略 loader 注入(ThumbnailLoader 需 registry,视图拿不到,
@@ -344,13 +370,17 @@ void BrowseDetailsView::requestVisibleThumbnails() {
         const QString path = pathFromIndex(idx);
         if (!path.isEmpty() && !m_requested.contains(path)) {
             QStandardItem* th = m_thumbByPath.value(path, nullptr);
-            // F27 片4:视频行不喂 WIC 图片解码器(必失败+空烧单次重试);
-            // Shell 队列路由随片5 与窗口接通一并接,本片先留空位。
+            // F27 片4/5:视频行不喂 WIC 图片解码器(必失败+空烧单次重试)
+            // ——改走进程级 Shell 队列;m_requested 同样登记,滚动重扫不
+            // 重复调用(队列在飞去重/负缓存是第二道闸)。
             const bool video = m_model
                 && m_model->entryKindForPath(path) == BrowseModel::Kind::Video;
-            if (th && th->icon().isNull() && !video) {   // 文件夹/缓存行已持图
+            if (th && th->icon().isNull()) {   // 文件夹/缓存命中行已持图
                 m_requested.insert(path);
-                m_loader->request(path, px);
+                if (video)
+                    VideoThumbQueue::instance()->request(path);
+                else
+                    m_loader->request(path, px);
             }
         }
         idx = m_tree->indexBelow(idx);

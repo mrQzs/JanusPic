@@ -5,6 +5,7 @@
 #include "BrowseDetailsView.h"
 #include "ThumbnailGridView.h"
 #include "BreadcrumbBar.h"
+#include "VideoThumbQueue.h"   // F27 片5:焦点兜底请求观测
 
 #ifdef JANUS_TEST_HAS_LIBARCHIVE
 #include <archive.h>
@@ -20,6 +21,7 @@
 #include "janus/base/Logger.h"
 
 #include <QBuffer>
+#include <QComboBox>
 #include <QPushButton>
 #include <QIcon>
 #include <QLineEdit>
@@ -528,6 +530,10 @@ private slots:
         QVERIFY(del && !del->isEnabled());
         QVERIFY(slide && !slide->isEnabled());
         QVERIFY(newFolder && !newFolder->isEnabled());
+        // F27 片5:归档态过滤段置灰(effective 恒 All,二审 M5)。
+        auto* kindCombo =
+            window.findChild<QComboBox*>(QStringLiteral("fbKindFilter"));
+        QVERIFY(kindCombo && !kindCombo->isEnabled());
         auto* crumbs = window.findChild<BreadcrumbBar*>();
         bool sawArcSeg = false;
         for (auto* b : crumbs->findChildren<QToolButton*>())
@@ -566,7 +572,85 @@ private slots:
         QVERIFY(del->isEnabled());
         QVERIFY(slide->isEnabled());
         QVERIFY(newFolder->isEnabled());
+        QVERIFY(kindCombo->isEnabled());   // F27 片5:退档过滤段解禁
 #endif
+    }
+
+    // F27 片5:视频链 E2E——状态栏「M 段视频」计数、过滤段换挡视图集、
+    // 视频激活分流外部信号(不得走看图窗通道)、焦点兜底请求真发起。
+    void videoChainFilterActivationAndStatus() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dd(tmp.path());
+        writePng(dd.filePath("pic.png"), 20, 20);
+        const QString vmp4 = dd.absoluteFilePath("v.mp4");
+        { QFile f(vmp4); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1100, 720);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* model = window.findChild<BrowseModel*>();
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(model && grid);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+
+        // 状态栏:图片与视频双计数(视频不算「张图片」,二审 M5 口径)。
+        auto* statusLeft =
+            window.findChild<QLabel*>(QStringLiteral("fbStatusLeft"));
+        QVERIFY(statusLeft);
+        QTRY_VERIFY2(statusLeft->text().contains(QStringLiteral("1 段视频")),
+                     qPrintable(statusLeft->text()));
+        QVERIFY(statusLeft->text().contains(QStringLiteral("1 张图片")));
+
+        // 收集当前文件条目集合的辅助。
+        auto filePaths = [model] {
+            QStringList out;
+            for (int g = 0; g < model->groupCount(); ++g)
+                for (int r = 0; r < model->itemCount(g); ++r) {
+                    const auto& e = model->entryAt(g, r);
+                    if (!e.isFolder) out << e.path;
+                }
+            return out;
+        };
+        QCOMPARE(filePaths().size(), 2);
+
+        // 过滤段换挡:视频档只余 v.mp4;回全部恢复两条。
+        auto* kindCombo =
+            window.findChild<QComboBox*>(QStringLiteral("fbKindFilter"));
+        QVERIFY(kindCombo && kindCombo->isEnabled());
+        kindCombo->setCurrentIndex(
+            kindCombo->findData(int(BrowseModel::KindFilter::Videos)));
+        QTRY_COMPARE(filePaths(), QStringList{vmp4});
+        QCOMPARE(model->kindFilter(), BrowseModel::KindFilter::Videos);
+
+        // 焦点兜底 + 激活分流。selectByPath 触发焦点→旁表无 meta→队列
+        // request(假 mp4 提取必失败,thumbFailed 到达即证请求真发起;
+        // 终态/暂态不限定——环境无 shell 时错误码不同但同样回投)。
+        QSignalSpy failed(janus::ui::VideoThumbQueue::instance(),
+                          &janus::ui::VideoThumbQueue::thumbFailed);
+        QSignalSpy vopen(&window,
+                         &FileBrowserWindow::openVideoExternallyRequested);
+        QSignalSpy iopen(&window, &FileBrowserWindow::openImageRequested);
+        grid->selectByPath(vmp4);
+        grid->activateFocused();
+        QCOMPARE(vopen.count(), 1);
+        QCOMPARE(vopen.at(0).at(0).toString(), vmp4);
+        QCOMPARE(iopen.count(), 0);   // 不得走看图窗通道
+        bool sawVideoFail = false;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            [&] {
+                for (int i = 0; i < failed.count(); ++i)
+                    if (failed.at(i).at(0).toString() == vmp4)
+                        sawVideoFail = true;
+                return sawVideoFail;
+            }(),
+            10000);
+
+        // 回「全部」:两条俱在(请求态恢复语义)。
+        kindCombo->setCurrentIndex(
+            kindCombo->findData(int(BrowseModel::KindFilter::All)));
+        QTRY_COMPARE(filePaths().size(), 2);
     }
 };
 

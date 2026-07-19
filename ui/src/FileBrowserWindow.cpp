@@ -14,6 +14,7 @@
 #include "FolderTreePanel.h"
 #include "ThumbnailGridView.h"
 #include "ThumbnailLoader.h"
+#include "VideoThumbQueue.h"   // F27 片5:元数据回补/焦点兜底请求
 
 #include "janus/base/ConfigStore.h"        // A5:删除策略配置键
 #include "janus/core/ICoreContext.h"
@@ -97,6 +98,7 @@ struct FileBrowserWindow::Impl {
     QSlider*   sizeSlider = nullptr;
     QComboBox* sortCombo  = nullptr;
     QAction*   sortDescAct = nullptr;
+    QComboBox* kindCombo  = nullptr;   // F27 片5:全部|图片|视频 过滤段
 
     QString focusPath;
 
@@ -293,6 +295,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // B1b:信息面板评分星写 CullStore(compareCull 键,与对比选片互通)。
     d->cull = std::make_unique<CullStore>(ctx ? ctx->config() : nullptr);
     d->info->setCullStore(d->cull.get());
+    // F27 片5:面板视频元数据解析走模型旁表(单一真源,设计 T4)。
+    d->info->setVideoMetaResolver([this](const QString& p) {
+        return d->model ? d->model->videoMetaFor(p)
+                        : janus::core::VideoMeta{};
+    });
 
     // ── 共享激活处理(在任何引用它的入口被触发前赋值即可) ──
     d->activate = [this](const QString& activatedPath) {
@@ -311,6 +318,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             }
             if (e.isFolder) {
                 setDirectory(path);             // 进入文件夹
+                return;
+            }
+            // F27 片5:视频 → 系统播放器(组装层接;看图窗不解视频)。
+            if (e.kind == BrowseModel::Kind::Video) {
+                emit openVideoExternallyRequested(path);
                 return;
             }
             if (d->model->isArchiveMode()) {
@@ -544,6 +556,20 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     nav->addWidget(d->crumbs);
     nav->addSeparator();
 
+    // F27 片5:类型过滤段 全部|图片|视频(设计 T6;文件夹/压缩包恒显——
+    // 过滤只作用文件条目,归档态整段置灰强制 All)。
+    d->kindCombo = new QComboBox;
+    d->kindCombo->setObjectName(QStringLiteral("fbKindFilter"));
+    d->kindCombo->addItem(tr("全部"), int(BrowseModel::KindFilter::All));
+    d->kindCombo->addItem(tr("图片"), int(BrowseModel::KindFilter::Images));
+    d->kindCombo->addItem(tr("视频"), int(BrowseModel::KindFilter::Videos));
+    nav->addWidget(d->kindCombo);
+    connect(d->kindCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int) {
+                d->model->setKindFilter(BrowseModel::KindFilter(
+                    d->kindCombo->currentData().toInt()));
+            });
+
     // 排序:名称/日期/大小/类型
     d->sortCombo = new QComboBox;
     d->sortCombo->addItem(tr("名称"), int(BrowseModel::SortMode::Name));
@@ -719,6 +745,14 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             if (idx >= 0) d->sortCombo->setCurrentIndex(idx);
             d->sortDescAct->setChecked(d->model->sortDescending());
         }
+        // F27 片5:归档态过滤段置灰(effective 恒 All,二审 M5);控件始终
+        // 回显**请求态**,退档由模型自动恢复生效值。
+        if (d->kindCombo) {
+            d->kindCombo->setEnabled(!arc);
+            const QSignalBlocker bk(d->kindCombo);
+            const int kidx = d->kindCombo->findData(int(d->model->kindFilter()));
+            if (kidx >= 0) d->kindCombo->setCurrentIndex(kidx);
+        }
         if (d->searchBox && d->searchBox->text() != d->model->search()) {
             const QSignalBlocker b3(d->searchBox);
             d->searchBox->setText(d->model->search());
@@ -804,6 +838,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                            .arg(size);
         if (d->model->totalArchives() > 0)
             text += tr(" · %1 个压缩包").arg(d->model->totalArchives());
+        // F27 片5:视频计数(设计状态栏「… · M 段视频」,有才显)。
+        if (d->model->totalVideos() > 0)
+            text += tr(" · %1 段视频").arg(d->model->totalVideos());
         d->statusLeft->setText(text);
     });
 
@@ -833,6 +870,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (entryByPath(d->model, path, e)) {
             d->info->showEntry(e);
             d->statusRight->setText(e.name);
+            // F27 片5:焦点视频且旁表未回补 → 兜底请求(可视区外/详情态
+            // 未触发提取时,面板字段仍能补齐;队列自带去重/负缓存)。
+            if (e.kind == BrowseModel::Kind::Video
+                && !d->model->videoMetaFor(path).valid)
+                VideoThumbQueue::instance()->request(path);
         } else {
             d->info->clear();
             d->statusRight->clear();
@@ -840,6 +882,19 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     };
     connect(d->grid, &ThumbnailGridView::focusEntryChanged, this, onFocusChanged);
     connect(d->details, &BrowseDetailsView::focusEntryChanged, this, onFocusChanged);
+
+    // F27 片5:提帧队列元数据回补单点入旁表——entryMetaUpdated 联动网格
+    // 胶囊/详情时长列;焦点条目再喂面板刷新字段组。
+    connect(VideoThumbQueue::instance(), &VideoThumbQueue::videoMetaReady, this,
+            [this](const QString& path, const janus::core::VideoMeta& meta) {
+                d->model->applyVideoMeta(path, meta);   // 在册校验,异源丢弃
+            });
+    connect(d->model, &BrowseModel::entryMetaUpdated, this,
+            [this](const QString& path) {
+                if (path != d->focusPath) return;
+                BrowseModel::Entry e;
+                if (entryByPath(d->model, path, e)) d->info->showEntry(e);
+            });
 
     // 四个激活源统一经共享的 d->activate(含文件夹守卫):
     connect(d->grid, &ThumbnailGridView::activated, this, d->activate);
