@@ -53,6 +53,8 @@ set(_sources
     src/GestureActions.h
     src/GestureMap.cpp
     src/GestureMap.h
+    src/GestureOverlay.cpp
+    src/GestureOverlay.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp

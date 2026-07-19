@@ -2354,6 +2354,20 @@ target_include_directories(tGestureMap PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tGestureMap PRIVATE janus::janus-base Qt6::Core Qt6::Test)
 add_test(NAME GestureMap COMMAND tGestureMap)
 
+# F35 片3:手势反馈覆盖层(offscreen:状态/文案/几何/定时)。
+add_executable(tGestureOverlay GestureOverlayTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/GestureOverlay.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h)
+target_include_directories(tGestureOverlay PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tGestureOverlay PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tGestureOverlay PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME GestureOverlay COMMAND tGestureOverlay)
+set_tests_properties(GestureOverlay PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # F14 片5:驻留决策真值表(纯头文件类,4 输入 16 组合全枚举)。
 add_executable(tTrayLifecycleCoordinator TrayLifecycleCoordinatorTest.cpp)
 target_include_directories(tTrayLifecycleCoordinator PRIVATE

@@ -24,6 +24,8 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"/><path d="M3 10.5h17.2a1.2 1.2 0 0 1 1.16 1.5l-1.4 5.2a2 2 0 0 1-1.93 1.48H5a2 2 0 0 1-2-2z"/>)")},
         {QStringLiteral("folder"),
          QStringLiteral(R"(<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>)")},
+        {QStringLiteral("refresh"),     // F35 片3:设计稿 鼠标手势 i-refresh 原样
+         QStringLiteral(R"(<path d="M20 11A8 8 0 0 0 5.5 6.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>)")},
         {QStringLiteral("clipboard"),   // F14 片2:设计稿 托盘常驻 i-clipboard 原样
          QStringLiteral(R"(<rect x="6" y="4.5" width="12" height="16" rx="2"/><path d="M9 4.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5V6H9z"/>)")},
         {QStringLiteral("power"),       // F14 片2:设计稿 托盘常驻 i-power 原样
