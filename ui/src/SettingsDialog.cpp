@@ -13,6 +13,7 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/SafeSaver.h"
+#include "janus/base/AutostartManager.h"   // F14 片4:自启三态(注册表真源)
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IThemeService.h"
@@ -140,6 +141,8 @@ void styleSliderValueLabel(QLabel* label) {
 // resetAssocOnboardSessionForTest 复位)。
 static bool s_assocOnboardLater = false;
 
+SettingsDialog::~SettingsDialog() = default;
+
 SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
     setWindowTitle(QStringLiteral("设置"));
@@ -175,8 +178,9 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     connect(m_nav, &QListWidget::currentRowChanged, this,
             [this](int) { retintNavIcons(); });
 
-    // 页序对齐设计导航:常规/外观与主题/文件关联/性能与缓存/[快捷键]/打印。
+    // 页序对齐设计导航:常规/托盘与后台/外观与主题/文件关联/性能与缓存/[快捷键]/打印。
     addPage(QStringLiteral("常规"), QStringLiteral("settings"), buildGeneralPage());
+    addPage(QStringLiteral("托盘与后台"), QStringLiteral("inbox"), buildTrayPage());
     addPage(QStringLiteral("外观与主题"), QStringLiteral("sun"), buildAppearancePage());
     addPage(QStringLiteral("文件关联"), QStringLiteral("image"), buildFileAssocPage());
     addPage(QStringLiteral("性能与缓存"), QStringLiteral("histogram"), buildPerformancePage());
@@ -1395,6 +1399,147 @@ QWidget* SettingsDialog::buildGeneralPage() {
     addGroup(lay, fileGroup);
     lay->addStretch(1);
     return wrapSettingsPage(page);
+}
+
+// ---- F14 片4:托盘与后台(设计 托盘常驻 稿:5 开关 + 点击行为说明卡)。
+//      自启行以注册表为唯一真源(不落 config,防双源分叉,设计 T6);
+//      其余四开关落 ui/tray/* 并发 trayConfigChanged(装配层即时应用)。
+QWidget* SettingsDialog::buildTrayPage() {
+    auto* page = new QWidget;
+    page->setObjectName(QStringLiteral("trayPage"));
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+
+    // 生产缺省自启后端 = 真 HKCU Run 键;测试经 setAutostartManagerForTest
+    // 注入 ini 工厂版替换。
+    if (!m_autostart)
+        m_autostart = std::make_unique<janus::base::AutostartManager>(
+            QStringLiteral("JanusPic"),
+            QCoreApplication::applicationFilePath());
+
+    auto boolKey = [cfg](const char* k, bool def) {
+        return cfg ? cfg->get(QLatin1String(k), def).toBool() : def;
+    };
+    // 先置初值再接线:建页回填不触发写键与信号。
+    auto wireSwitch = [this, page](QCheckBox* sw, const char* key) {
+        connect(sw, &QCheckBox::toggled, page, [this, key](bool on) {
+            if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+                c->set(QLatin1String(key), on);
+            emit trayConfigChanged();
+        });
+    };
+
+    m_trayCloseToTray = new JanusSwitch(page);
+    m_trayCloseToTray->setObjectName(QStringLiteral("trayCloseToTray"));
+    m_trayCloseToTray->setChecked(boolKey("ui/tray/closeToTray", false));
+    wireSwitch(m_trayCloseToTray, "ui/tray/closeToTray");
+
+    m_trayAlwaysShow = new JanusSwitch(page);
+    m_trayAlwaysShow->setObjectName(QStringLiteral("trayAlwaysShow"));
+    m_trayAlwaysShow->setChecked(boolKey("ui/tray/alwaysShowIcon", true));
+    wireSwitch(m_trayAlwaysShow, "ui/tray/alwaysShowIcon");
+
+    m_trayClipboardCard = new JanusSwitch(page);
+    m_trayClipboardCard->setObjectName(QStringLiteral("trayClipboardCard"));
+    m_trayClipboardCard->setChecked(boolKey("ui/tray/clipboardCard", true));
+    wireSwitch(m_trayClipboardCard, "ui/tray/clipboardCard");
+
+    m_trayHotkey = new JanusSwitch(page);
+    m_trayHotkey->setObjectName(QStringLiteral("trayHotkey"));
+    m_trayHotkey->setChecked(boolKey("ui/tray/hotkeyEnabled", false));
+    wireSwitch(m_trayHotkey, "ui/tray/hotkeyEnabled");
+
+    // 自启开关:toggle = 直接写注册表 + 回读;失败回弹不落半态(设计 §6-4)。
+    m_trayAutostart = new JanusSwitch(page);
+    m_trayAutostart->setObjectName(QStringLiteral("trayAutostart"));
+    m_trayAutostartClear = new QToolButton(page);
+    m_trayAutostartClear->setObjectName(QStringLiteral("trayAutostartClear"));
+    m_trayAutostartClear->setText(QStringLiteral("清除"));
+    m_trayAutostartClear->setToolTip(
+        QStringLiteral("移除旧安装遗留的自启动注册表值"));
+    m_trayAutostartClear->setCursor(Qt::PointingHandCursor);
+    m_trayAutostartNote = new QLabel(page);
+    m_trayAutostartNote->setObjectName(QStringLiteral("trayAutostartNote"));
+    m_trayAutostartNote->setWordWrap(true);
+    m_trayAutostartNote->setProperty("janusRole", QStringLiteral("noteAccent"));
+    connect(m_trayAutostart, &QCheckBox::toggled, page, [this](bool on) {
+        if (m_trayAutostartGuard || !m_autostart) return;
+        if (!m_autostart->setEnabled(on)) {
+            m_trayAutostartGuard = true;
+            m_trayAutostart->setChecked(!on);   // 回弹:呈现=注册表实态
+            m_trayAutostartGuard = false;
+            m_trayAutostartNote->setText(QStringLiteral(
+                "自启动设置写入失败(可能被系统策略限制),未做任何更改。"));
+            m_trayAutostartNote->setVisible(true);
+            return;
+        }
+        refreshAutostartRow();
+    });
+    connect(m_trayAutostartClear, &QToolButton::clicked, page, [this]() {
+        if (m_autostart) m_autostart->clearStaleEntry();
+        refreshAutostartRow();
+    });
+
+    auto* trayGroup = new SettingsGroup(
+        QStringLiteral("托盘与后台"), QStringLiteral("inbox"), page);
+    trayGroup->setDescription(QStringLiteral(
+        "让 JanusPic 常驻系统托盘,随时快速打开图片或读取剪贴板,"
+        "而不必保持主窗口开启。"));
+    trayGroup->addRow(QStringLiteral("关闭窗口时最小化到托盘"),
+        QStringLiteral("点击 × 不退出程序,继续后台运行。"),
+        m_trayCloseToTray);
+    trayGroup->addRow(QStringLiteral("开机自启动"),
+        QStringLiteral("登录 Windows 后自动在托盘启动(写入当前用户注册表)。"),
+        controlBox(page, {m_trayAutostartClear, m_trayAutostart}));
+    trayGroup->addWideRow(m_trayAutostartNote);
+    trayGroup->addRow(QStringLiteral("始终显示托盘图标"),
+        QStringLiteral("关闭后仅在后台驻留期间显示图标。"), m_trayAlwaysShow);
+    trayGroup->addRow(QStringLiteral("快捷面板显示剪贴板图片"),
+        QStringLiteral("打开快捷面板时检测剪贴板中的图片并提示可直接打开。"),
+        m_trayClipboardCard);
+    trayGroup->addRow(QStringLiteral("全局热键快速呼出"),
+        QStringLiteral("Ctrl+Alt+J 随时呼出或隐藏主窗口;"
+                       "热键被其他程序占用时自动停用。"), m_trayHotkey);
+
+    auto* clickGroup = new SettingsGroup(
+        QStringLiteral("托盘图标点击行为"), QStringLiteral("cursor"), page);
+    auto plainNote = [page](const QString& text) {
+        auto* l = new QLabel(text, page);
+        l->setProperty("janusRole", QStringLiteral("faint"));
+        return l;
+    };
+    clickGroup->addRow(QStringLiteral("左键单击"), {},
+                       plainNote(QStringLiteral("打开快捷面板")));
+    clickGroup->addRow(QStringLiteral("右键单击"), {},
+                       plainNote(QStringLiteral("显示菜单")));
+
+    auto* lay = makePageLayout(page);
+    addGroup(lay, trayGroup);
+    addGroup(lay, clickGroup);
+    lay->addStretch(1);
+    refreshAutostartRow();
+    return wrapSettingsPage(page);
+}
+
+void SettingsDialog::refreshAutostartRow() {
+    if (!m_trayAutostart || !m_autostart) return;
+    using Status = janus::base::AutostartManager::Status;
+    const Status st = m_autostart->status();
+    m_trayAutostartGuard = true;
+    m_trayAutostart->setChecked(st == Status::EnabledHere);
+    m_trayAutostartGuard = false;
+    const bool stale = st == Status::StaleOrForeign;
+    m_trayAutostartNote->setText(stale
+        ? QStringLiteral("检测到旧安装的自启动残留:打开开关即以当前程序路径"
+                         "修复,或点「清除」移除。")
+        : QString());
+    m_trayAutostartNote->setVisible(stale);
+    m_trayAutostartClear->setVisible(stale);
+}
+
+void SettingsDialog::setAutostartManagerForTest(
+    std::unique_ptr<janus::base::AutostartManager> mgr) {
+    m_autostart = std::move(mgr);
+    refreshAutostartRow();
 }
 
 namespace {

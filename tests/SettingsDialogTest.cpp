@@ -8,6 +8,7 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/ThemeStyleSheet.h"   // 视觉快照:真全局 QSS+调色板
 #include "janus/core/ThemeTokens.h"       // 品牌色块像素取样:tokenColor
+#include "janus/base/AutostartManager.h"  // F14 片4:自启三态注入
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/plugin/IThemeService.h"
@@ -95,7 +96,7 @@ private slots:
 
     void hasFourBasePagesNoKeysWhenCommandAbsent() {
         SettingsDialog dlg(m_ctx);
-        QCOMPARE(dlg.pageCountForTest(), 5);     // 外观/性能/常规/文件关联/打印
+        QCOMPARE(dlg.pageCountForTest(), 6);     // 常规/托盘/外观/关联/性能/打印
         QVERIFY(!dlg.hasKeysPageForTest());      // 未注册命令 → 无快捷键区
     }
     void keysPageAppearsWhenCommandRegistered() {
@@ -106,7 +107,96 @@ private slots:
         m_ctx->commands()->registerCommand(c);
         SettingsDialog dlg(m_ctx);
         QVERIFY(dlg.hasKeysPageForTest());
-        QCOMPARE(dlg.pageCountForTest(), 6);     // +快捷键
+        QCOMPARE(dlg.pageCountForTest(), 7);     // +快捷键
+    }
+
+    // ---- F14 片4:托盘与后台页 ----
+
+    void trayPageSwitchesPersistAndSignal() {
+        for (const char* k : {"ui/tray/closeToTray", "ui/tray/alwaysShowIcon",
+                              "ui/tray/clipboardCard", "ui/tray/hotkeyEnabled"})
+            m_cfg->remove(QLatin1String(k));   // 防跨次自污染(项目教训)
+        SettingsDialog dlg(m_ctx);
+        // 建页回填不发信号,spy 从零起算。
+        QSignalSpy spy(&dlg, &SettingsDialog::trayConfigChanged);
+        auto* close = dlg.findChild<QCheckBox*>(QStringLiteral("trayCloseToTray"));
+        auto* always = dlg.findChild<QCheckBox*>(QStringLiteral("trayAlwaysShow"));
+        auto* clip = dlg.findChild<QCheckBox*>(QStringLiteral("trayClipboardCard"));
+        auto* hotkey = dlg.findChild<QCheckBox*>(QStringLiteral("trayHotkey"));
+        QVERIFY(close); QVERIFY(always); QVERIFY(clip); QVERIFY(hotkey);
+        QVERIFY(!close->isChecked());    // 默认 false
+        QVERIFY(always->isChecked());    // 默认 true
+        QVERIFY(clip->isChecked());      // 默认 true
+        QVERIFY(!hotkey->isChecked());   // 默认 false(不默抢键)
+
+        close->setChecked(true);
+        hotkey->setChecked(true);
+        always->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/closeToTray"), false).toBool(), true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/hotkeyEnabled"), false).toBool(), true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/alwaysShowIcon"), true).toBool(), false);
+        QCOMPARE(spy.count(), 3);   // 每次变更一发(装配层重读应用)
+    }
+
+    void trayAutostartRowThreeStates() {
+        auto dir = std::make_shared<QTemporaryDir>();
+        auto factory = [dir]() {
+            return std::make_unique<QSettings>(
+                dir->filePath(QStringLiteral("run.ini")), QSettings::IniFormat);
+        };
+        SettingsDialog dlg(m_ctx);
+        dlg.setAutostartManagerForTest(
+            std::make_unique<janus::base::AutostartManager>(
+                QStringLiteral("JanusPic"),
+                QCoreApplication::applicationFilePath(), factory));
+        auto* sw    = dlg.findChild<QCheckBox*>(QStringLiteral("trayAutostart"));
+        auto* note  = dlg.findChild<QLabel*>(QStringLiteral("trayAutostartNote"));
+        auto* clear = dlg.findChild<QToolButton*>(QStringLiteral("trayAutostartClear"));
+        QVERIFY(sw); QVERIFY(note); QVERIFY(clear);
+
+        // Absent:开关关、无残留提示。
+        QVERIFY(!sw->isChecked());
+        QVERIFY(note->isHidden());
+        QVERIFY(clear->isHidden());
+
+        // 开:写 ini 后端 → EnabledHere(值=「"exe" --tray-start」)。
+        sw->setChecked(true);
+        QVERIFY(sw->isChecked());
+        QVERIFY(factory()->value(QStringLiteral("JanusPic")).toString()
+                    .contains(QStringLiteral("--tray-start")));
+
+        // 残留:手写别程序值 → 刷新即 StaleOrForeign(开关关+提示+清除钮)。
+        factory()->setValue(QStringLiteral("JanusPic"),
+                            QStringLiteral("\"C:\\Old\\viewer.exe\" /auto"));
+        dlg.setAutostartManagerForTest(
+            std::make_unique<janus::base::AutostartManager>(
+                QStringLiteral("JanusPic"),
+                QCoreApplication::applicationFilePath(), factory));
+        QVERIFY(!sw->isChecked());
+        QVERIFY(!note->isHidden());
+        QVERIFY(!clear->isHidden());
+
+        // 清除:值删 → 回 Absent。
+        clear->click();
+        QVERIFY(factory()->value(QStringLiteral("JanusPic")).toString().isEmpty());
+        QVERIFY(note->isHidden());
+        QVERIFY(clear->isHidden());
+    }
+
+    void trayAutostartFailureRebounds() {
+        SettingsDialog dlg(m_ctx);
+        // 空后端工厂:setEnabled 恒败(组策略锁同路径)→ 开关回弹+提示。
+        dlg.setAutostartManagerForTest(
+            std::make_unique<janus::base::AutostartManager>(
+                QStringLiteral("JanusPic"),
+                QCoreApplication::applicationFilePath(),
+                []() { return std::unique_ptr<QSettings>(); }));
+        auto* sw   = dlg.findChild<QCheckBox*>(QStringLiteral("trayAutostart"));
+        auto* note = dlg.findChild<QLabel*>(QStringLiteral("trayAutostartNote"));
+        sw->setChecked(true);
+        QVERIFY(!sw->isChecked());   // 回弹:呈现=注册表实态(未写成)
+        QVERIFY(!note->isHidden());
+        QVERIFY(note->text().contains(QStringLiteral("失败")));
     }
 
     void printPageWritesAndRestoresDefaults() {
@@ -1570,7 +1660,8 @@ private slots:
         QStringList titles;
         for (int i = 0; i < nav->count(); ++i) titles << nav->item(i)->text();
         const QStringList expect{
-            QStringLiteral("常规"), QStringLiteral("外观与主题"),
+            QStringLiteral("常规"), QStringLiteral("托盘与后台"),   // F14 片4
+            QStringLiteral("外观与主题"),
             QStringLiteral("文件关联"), QStringLiteral("性能与缓存"),
             QStringLiteral("打印")};
         QCOMPARE(titles, expect);
@@ -1596,9 +1687,9 @@ private slots:
         SettingsDialog dlg(m_ctx);
         auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
         QVERIFY(nav);
-        QCOMPARE(nav->count(), 6);
-        QCOMPARE(nav->item(4)->text(), QStringLiteral("快捷键"));
-        QCOMPARE(nav->item(5)->text(), QStringLiteral("打印"));
+        QCOMPARE(nav->count(), 7);   // F14 片4:+托盘与后台
+        QCOMPARE(nav->item(5)->text(), QStringLiteral("快捷键"));
+        QCOMPARE(nav->item(6)->text(), QStringLiteral("打印"));
     }
 
     void footerChromeMatchesDesign() {

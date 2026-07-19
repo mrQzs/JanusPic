@@ -6,6 +6,7 @@
 #include <QVector>
 
 #include <functional>
+#include <memory>
 
 class QButtonGroup;
 class QCheckBox;
@@ -21,6 +22,7 @@ class QTimer;
 class QPushButton;
 class QToolButton;
 
+namespace janus::base { class AutostartManager; }
 namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
@@ -38,6 +40,9 @@ class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
     explicit SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
+    // 显式析构下沉 cpp:m_autostart 是前置声明类型的 unique_ptr,隐式析构
+    // 会在只见头文件的 TU 里展开成不完整类型删除。
+    ~SettingsDialog() override;
 
     // 看图窗视图态初值由 MainWindow 在 exec() 前注入(对话框不直接持有这些键)。
     void setViewerState(int thumbnailSize, bool hudDefault, bool thumbStripVisible);
@@ -76,6 +81,11 @@ public:
     // 「稍后」是进程级会话态(跨设置窗实例),测试用例间须显式复位。
     static void resetAssocOnboardSessionForTest();
 
+    // F14 片4:自启后端注入(生产缺省 = 真 HKCU Run 键;测试注入 ini 工厂
+    // 版)。注入即重刷三态行呈现。
+    void setAutostartManagerForTest(
+        std::unique_ptr<janus::base::AutostartManager> mgr);
+
 signals:
     void thumbnailSizeChanged(int px);
     void hudDefaultChanged(bool on);
@@ -96,6 +106,9 @@ signals:
     void checkerboardChanged(bool on);                     // 透明背景棋盘格
     // F34 片3:交接成功后请求主窗状态栏 toast(对话框自身无状态栏)。
     void statusToastRequested(const QString& message);
+    // F14 片4:托盘配置(ui/tray/*)任一开关变化——装配层重读并应用
+    // (qOLWC/图标显隐/热键注销重注,applyTrayConfig,片6)。
+    void trayConfigChanged();
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题切换重打导航图标(位图非 QSS)
@@ -113,6 +126,8 @@ private:
     QWidget* buildAppearancePage();
     QWidget* buildPerformancePage();
     QWidget* buildGeneralPage();
+    QWidget* buildTrayPage();        // F14 片4:托盘与后台(5 开关 + 说明卡)
+    void     refreshAutostartRow();  // 自启三态呈现(注册表现读,T6)
     QWidget* buildFileAssocPage();   // P25 文件关联(HKCU 注册 + 系统设置引导)
     QWidget* buildPrintPage();       // F06 片2 打印默认值(print/default/*)
     QWidget* buildKeysPage();        // 命令未注册返回 nullptr
@@ -197,6 +212,18 @@ private:
     std::function<bool(const QString&)> m_assocProbe;
     // 文件关联按钮写入根(测试注入隔离根,见 setAssocRegistryRootForTest)
     QString m_assocRoot = QStringLiteral("HKEY_CURRENT_USER\\Software");
+
+    // F14 片4:托盘与后台页。自启行状态以注册表为唯一真源(不落 config),
+    // 其余四开关落 ui/tray/* 并发 trayConfigChanged。
+    QCheckBox* m_trayCloseToTray   = nullptr;
+    QCheckBox* m_trayAutostart     = nullptr;
+    QCheckBox* m_trayAlwaysShow    = nullptr;
+    QCheckBox* m_trayClipboardCard = nullptr;
+    QCheckBox* m_trayHotkey        = nullptr;
+    QLabel*      m_trayAutostartNote  = nullptr;   // 残留/失败提示
+    QToolButton* m_trayAutostartClear = nullptr;   // StaleOrForeign「清除」
+    bool m_trayAutostartGuard = false;             // 回弹写键防重入
+    std::unique_ptr<janus::base::AutostartManager> m_autostart;
 
     // 打印默认值页(F06 片2:print/default/*，工作台首次/恢复默认的基线)
     QComboBox* m_printPaper       = nullptr;
