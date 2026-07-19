@@ -16,8 +16,9 @@ public:
     }
     void set(const QString& k, const QVariant& v) override { m.insert(k, v); }
     void remove(const QString& k) override { m.remove(k); }
-    void sync() override {}
+    void sync() override { ++syncCount; }
     QHash<QString, QVariant> m;
+    int syncCount = 0;   // 复核修正(片2/3低2):持久化断言
 };
 }  // namespace
 
@@ -74,9 +75,16 @@ void GestureMapTest::setOverwritesSameSequence() {
     FakeConfig cfg;
     GestureMap map(&cfg);
     QCOMPARE(map.actionFor(QStringLiteral("R")), QStringLiteral("next"));
+    const int syncBefore = cfg.syncCount;
     map.set(QStringLiteral("R"), QStringLiteral("fullscreen"));   // 覆盖占用
     QCOMPARE(map.actionFor(QStringLiteral("R")), QStringLiteral("fullscreen"));
     QCOMPARE(map.entries().size(), 7);   // 覆盖非新增
+    // 复核修正回归(片2/3低2):只查当前对象是假绿——覆盖必须已落盘
+    // (sync 被调 + 重载可见),删 persist 此处必红。
+    QVERIFY(cfg.syncCount > syncBefore);
+    GestureMap reloaded(&cfg);
+    QCOMPARE(reloaded.actionFor(QStringLiteral("R")),
+             QStringLiteral("fullscreen"));
 }
 
 void GestureMapTest::removeDeletesEntry() {
@@ -98,6 +106,10 @@ void GestureMapTest::resetRestoresDefaults() {
     QCOMPARE(map.entries().size(), 7);
     QCOMPARE(map.actionFor(QStringLiteral("R")), QStringLiteral("next"));
     QCOMPARE(map.actionFor(QStringLiteral("ULD")), QString());
+    // 复核修正回归(片2/3低2):重置须落盘,重载视图一致。
+    GestureMap reloaded(&cfg);
+    QCOMPARE(reloaded.entries().size(), 7);
+    QCOMPARE(reloaded.actionFor(QStringLiteral("ULD")), QString());
 }
 
 void GestureMapTest::corruptEntriesDropped() {

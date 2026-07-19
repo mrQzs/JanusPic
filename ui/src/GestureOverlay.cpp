@@ -85,7 +85,7 @@ GestureOverlay::GestureOverlay(QWidget* parent) : QWidget(parent) {
     m_fadeTimer = new QTimer(this);
     m_fadeTimer->setInterval(m_fadeStepMs);
     connect(m_fadeTimer, &QTimer::timeout, this, [this]() {
-        m_trailOpacity -= 0.12;
+        m_trailOpacity -= 0.1;   // 10 步 × 30ms = 契约 300ms(片2/3 复核低1)
         if (m_trailOpacity <= 0.0) {
             m_fadeTimer->stop();
             m_trail.clear();
@@ -111,6 +111,8 @@ void GestureOverlay::beginStroke(const QPoint& p) {
     m_trailOpacity = 1.0;
     m_trail.clear();
     m_trail.append(p);
+    m_trailFarthest = p;
+    m_trailFarthestDist2 = 0;
     m_pop->hide();
     m_popTimer->stop();
     update();
@@ -120,6 +122,17 @@ void GestureOverlay::extendStroke(const QPoint& p, const QString& seqText,
                                   const QString& actionName, bool matched) {
     m_trail.append(p);
     if (m_trail.size() > kMaxTrailPoints) m_trail.removeFirst();
+    // 渐变轴增量维护(片2/3 复核中):折返手势(UD)首尾重合,first→last
+    // 向量趋零时 QLinearGradient 退化为整条单色——改 first→最远点,折返
+    // 时最远点即拐点,渐变方向恒有意义。O(1) 每点。
+    if (!m_trail.isEmpty()) {
+        const QPoint d = p - m_trail.first();
+        const qint64 dist2 = qint64(d.x()) * d.x() + qint64(d.y()) * d.y();
+        if (dist2 > m_trailFarthestDist2) {
+            m_trailFarthestDist2 = dist2;
+            m_trailFarthest = p;
+        }
+    }
     if (seqText.isEmpty()) {
         m_hud->hide();   // 未达首段:不闪 HUD(静态点击零视觉)
     } else {
@@ -208,8 +221,12 @@ void GestureOverlay::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setOpacity(m_trailOpacity);
-    // 首→尾渐变(设计稿 userSpaceOnUse 语义)。
-    QLinearGradient grad(m_trail.first(), m_trail.last());
+    // 首→最远点渐变(折返首尾重合时 first→last 退化单色,片2/3 复核中);
+    // 最远点距首 <1px(原地抖)回退固定水平轴防零向量。
+    QPointF gradEnd = m_trailFarthest;
+    if (m_trailFarthestDist2 < 1)
+        gradEnd = m_trail.first() + QPoint(1, 0);
+    QLinearGradient grad(m_trail.first(), gradEnd);
     grad.setColorAt(0.0, kTrailCyan);
     grad.setColorAt(1.0, kTrailMagenta);
     QPainterPath path(m_trail.first());

@@ -34,6 +34,7 @@ public:
     void setBottomInset(int px);
     void setTimingsForTest(int popMs, int fadeStepMs);   // 缩 1.1s/30ms 步进
     int  trailPointCountForTest() const { return m_trail.size(); }
+    QPoint trailFarthestForTest() const { return m_trailFarthest; }   // 渐变轴
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -46,6 +47,8 @@ private:
     static QString arrowsFor(const QString& seqText);   // "RU"→"→ ↑"
 
     QVector<QPoint> m_trail;
+    QPoint  m_trailFarthest;          // 距首点最远点(增量维护,渐变轴)
+    qint64  m_trailFarthestDist2 = 0;
     qreal   m_trailOpacity = 1.0;
     int     m_bottomInset  = 0;
     int     m_popMs        = 1100;

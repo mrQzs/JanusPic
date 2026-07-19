@@ -20,6 +20,8 @@ private slots:
     void cancelClearsImmediately();
     void trailPointsCapped();
     void bottomInsetLiftsHud();
+    void foldedStrokeGradientAxisUsesFarthestPoint();
+    void fadeRespectsContractWindow();
 };
 
 void GestureOverlayTest::transparentForMouseAndInitiallyIdle() {
@@ -121,6 +123,32 @@ void GestureOverlayTest::bottomInsetLiftsHud() {
     ov.setBottomInset(80);   // 全屏工具条让位(真实几何由 MainWindow 喂,片5)
     ov.extendStroke({210, 100}, QStringLiteral("R"), QStringLiteral("下一张"), true);
     QCOMPARE(hud->geometry().bottom(), y0 - 80);
+}
+
+void GestureOverlayTest::foldedStrokeGradientAxisUsesFarthestPoint() {
+    // 复核修正回归(片2/3中):UD 折返首尾重合,first→last 渐变退化整条
+    // 单色——渐变轴改 first→最远点(折返拐点),增量维护。
+    GestureOverlay ov;
+    ov.resize(600, 400);
+    ov.beginStroke({100, 200});
+    ov.extendStroke({100, 120}, QStringLiteral("U"), QStringLiteral("放大"), true);
+    ov.extendStroke({100, 60},  QStringLiteral("U"), QStringLiteral("放大"), true);
+    ov.extendStroke({100, 210}, QStringLiteral("UD"), QStringLiteral("刷新 / 重载"), true);
+    QCOMPARE(ov.trailFarthestForTest(), QPoint(100, 60));   // 拐点非终点
+}
+
+void GestureOverlayTest::fadeRespectsContractWindow() {
+    // 复核修正回归(片2/3低1):0.12 步进 270ms 早清——0.1×10 步契约整。
+    // 40ms 步进 → 400ms:200ms 时必仍有点(未提前清),其后清尽。
+    GestureOverlay ov;
+    ov.resize(600, 400);
+    ov.setTimingsForTest(60, 40);
+    ov.beginStroke({100, 100});
+    ov.extendStroke({200, 100}, QStringLiteral("R"), QStringLiteral("下一张"), true);
+    ov.finishFaded();
+    QTest::qWait(200);
+    QVERIFY(ov.trailPointCountForTest() > 0);   // 半程未清
+    QTRY_COMPARE_WITH_TIMEOUT(ov.trailPointCountForTest(), 0, 3000);
 }
 
 QTEST_MAIN(GestureOverlayTest)
