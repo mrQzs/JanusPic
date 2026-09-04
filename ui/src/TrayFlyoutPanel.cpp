@@ -90,12 +90,15 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
         return s;
     }());
 
-    // ---- 快速操作:打开图片 / 剪贴板(截图待 F32,不占位) ----
+    // ---- 高频操作:打开图片 / 截图 / 剪贴板 ----
     auto* quick = new QHBoxLayout();
     quick->setSpacing(std::max(6, fh / 3));
     quick->addWidget(buildQuickButton(QStringLiteral("open"),
                                       qtTrId("打开图片"),
                                       QStringLiteral("flyOpenBtn")));
+    quick->addWidget(buildQuickButton(QStringLiteral("camera"),
+                                      qtTrId("截图"),
+                                      QStringLiteral("flyScreenshotBtn")));
     quick->addWidget(buildQuickButton(QStringLiteral("clipboard"),
                                       qtTrId("剪贴板"),
                                       QStringLiteral("flyClipboardBtn")));
@@ -104,6 +107,11 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
             &QToolButton::clicked, this, [this]() {
                 hideSuppressed();
                 emit openImageRequested();
+            });
+    connect(findChild<QToolButton*>(QStringLiteral("flyScreenshotBtn")),
+            &QToolButton::clicked, this, [this]() {
+                hideSuppressed();
+                emit screenshotRequested();
             });
     connect(findChild<QToolButton*>(QStringLiteral("flyClipboardBtn")),
             &QToolButton::clicked, this, [this]() {

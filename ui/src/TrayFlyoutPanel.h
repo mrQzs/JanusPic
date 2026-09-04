@@ -59,6 +59,7 @@ public:
 
 signals:
     void openImageRequested();
+    void screenshotRequested();
     void clipboardOpenRequested();   // 快速操作「剪贴板」与卡「打开」共用
     void recentActivated(const QString& path);
     void settingsRequested();

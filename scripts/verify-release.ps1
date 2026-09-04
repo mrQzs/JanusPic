@@ -181,6 +181,65 @@ foreach ($kind in $expectedArtifacts.Keys) {
     }
 }
 
+# The Explorer provider is an in-process COM server loaded by a Windows shell
+# surrogate.  Verify the exact DLL shipped inside the signed portable archive,
+# not merely a loose build-tree copy.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$portablePath = Join-Path $ReleaseDir $portableName
+$archive = [IO.Compression.ZipFile]::OpenRead($portablePath)
+$providerEntries = @($archive.Entries | Where-Object {
+    $_.FullName.Replace('\', '/') -eq 'JanusPicThumbnailProvider.dll'
+})
+if ($providerEntries.Count -ne 1) {
+    $archive.Dispose()
+    throw "Portable archive must contain exactly one root JanusPicThumbnailProvider.dll."
+}
+$providerTemp = Join-Path ([IO.Path]::GetTempPath()) `
+    ("JanusPicThumbnailProvider-{0}.dll" -f [guid]::NewGuid().ToString('N'))
+try {
+    $entryStream = $providerEntries[0].Open()
+    try {
+        $outputStream = [IO.File]::Open(
+            $providerTemp, [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $entryStream.CopyTo($outputStream) }
+        finally { $outputStream.Dispose() }
+    } finally { $entryStream.Dispose() }
+    $archive.Dispose()
+    $archive = $null
+
+    $providerSignature = Get-AuthenticodeSignature -LiteralPath $providerTemp
+    if ($providerSignature.Status -ne 'Valid') {
+        throw "Invalid Explorer provider signature: $($providerSignature.Status)"
+    }
+    if (-not $providerSignature.TimeStamperCertificate) {
+        throw 'Explorer provider has no trusted Authenticode timestamp.'
+    }
+    $providerPublisher = $providerSignature.SignerCertificate.GetNameInfo(
+        [Security.Cryptography.X509Certificates.X509NameType]::SimpleName,
+        $false)
+    if ($providerPublisher -cne $ExpectedPublisher) {
+        throw "Explorer provider publisher mismatch: $providerPublisher"
+    }
+    if ($providerSignature.SignerCertificate.Thumbprint -cne $manifestSigner) {
+        throw 'Explorer provider and release metadata were signed by different certificates.'
+    }
+    $providerVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($providerTemp)
+    $versionParts = @($ExpectedVersion.Split('.') | ForEach-Object { [int]$_ })
+    if ($providerVersion.FileMajorPart -ne $versionParts[0] -or
+        $providerVersion.FileMinorPart -ne $versionParts[1] -or
+        $providerVersion.FileBuildPart -ne $versionParts[2] -or
+        $providerVersion.FilePrivatePart -ne 0) {
+        $actualProviderVersion = '{0}.{1}.{2}.{3}' -f `
+            $providerVersion.FileMajorPart, $providerVersion.FileMinorPart,
+            $providerVersion.FileBuildPart, $providerVersion.FilePrivatePart
+        throw "Explorer provider file version mismatch: expected $ExpectedVersion.0, got $actualProviderVersion."
+    }
+} finally {
+    if ($archive) { $archive.Dispose() }
+    Remove-Item -LiteralPath $providerTemp -Force -ErrorAction SilentlyContinue
+}
+
 $checksumPath = Join-Path $ReleaseDir 'SHA256SUMS.txt'
 $checksumEntries = @{}
 foreach ($line in @(Get-Content -LiteralPath $checksumPath -Encoding UTF8)) {

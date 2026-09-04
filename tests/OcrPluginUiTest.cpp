@@ -1,0 +1,93 @@
+#include "MenuTestSupport.h"
+
+#include "janus/ui/MainWindow.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IImageEditUiService.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QComboBox>
+#include <QDialog>
+#include <QDir>
+#include <QImage>
+#include <QPainter>
+#include <QPushButton>
+#include <QTemporaryDir>
+
+using namespace janus;
+using janus::test::findPluginActionByText;
+
+class OcrPluginUiTest final : public QObject {
+    Q_OBJECT
+private slots:
+    void opensAndFinishesOfflineRecognition() {
+        QTemporaryDir temporary; QVERIFY(temporary.isValid());
+        QDir directory(temporary.path());
+        QImage image(900, 220, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        painter.setPen(Qt::black);
+        painter.setFont(QFont(QStringLiteral("Arial"), 68, QFont::Bold));
+        painter.drawText(image.rect(), Qt::AlignCenter,
+                         QStringLiteral("JANUS OCR"));
+        painter.end();
+        const QString path = directory.absoluteFilePath(QStringLiteral("ocr.png"));
+        QVERIFY(image.save(path, "PNG"));
+
+        base::ConfigStore config(QStringLiteral("JanusPicTest"),
+                                 QStringLiteral("OcrPluginUi"));
+        config.set(QStringLiteral("plugins/favorites/dbPath"),
+                   directory.absoluteFilePath(QStringLiteral("fav.db")));
+        config.sync();
+        core::CoreContext context(&base::Logger::instance(), &config);
+        context.registerBuiltinImageSources();
+        ui::MainWindow window(&context);
+        window.resize(1000, 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        plugin::PluginManager plugins(&context);
+        plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                         .absoluteFilePath(QStringLiteral("plugins")));
+        QVERIFY(plugins.loadAll() >= 1);
+        auto* edit = context.services()->get<ui::IImageEditUiService>();
+        QVERIFY(edit);
+        QVERIFY(context.navigator()->setCurrent(path));
+        QVERIFY(context.document()->open(path));
+        QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+        QAction* action = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (action = findPluginActionByText(&window,
+                                              QStringLiteral("OCR"))) != nullptr,
+            5000);
+        QCOMPARE(action->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+O")));
+        action->trigger();
+        QDialog* dialog = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (dialog = window.findChild<QDialog*>(QStringLiteral("ocrDialog")))
+                != nullptr && dialog->isVisible(), 5000);
+        auto* language = dialog->findChild<QComboBox*>(
+            QStringLiteral("ocrLanguage"));
+        auto* recognize = dialog->findChild<QPushButton*>(
+            QStringLiteral("ocrRecognize"));
+        QVERIFY(language && recognize);
+        QVERIFY(language->count() >= 1);  // auto entry remains even without a pack
+        QTRY_VERIFY_WITH_TIMEOUT(recognize->isEnabled(), 10000);
+    }
+};
+
+int main(int argc, char** argv) {
+    QApplication application(argc, argv);
+    OcrPluginUiTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "OcrPluginUiTest.moc"

@@ -61,6 +61,9 @@ TrayController::TrayController(janus::base::IConfigStore* config,
     auto* openImage = m_menu->addAction(qtTrId("打开图片…"));
     connect(openImage, &QAction::triggered, this,
             &TrayController::openImageRequested);
+    auto* screenshot = m_menu->addAction(qtTrId("截图"));
+    connect(screenshot, &QAction::triggered, this,
+            &TrayController::screenshotRequested);
     auto* openClip = m_menu->addAction(qtTrId("打开剪贴板图片"));
     connect(openClip, &QAction::triggered, this,
             &TrayController::clipboardOpenRequested);
@@ -80,6 +83,8 @@ TrayController::TrayController(janus::base::IConfigStore* config,
     m_flyout = new TrayFlyoutPanel();
     connect(m_flyout, &TrayFlyoutPanel::openImageRequested, this,
             &TrayController::openImageRequested);
+    connect(m_flyout, &TrayFlyoutPanel::screenshotRequested, this,
+            &TrayController::screenshotRequested);
     connect(m_flyout, &TrayFlyoutPanel::clipboardOpenRequested, this,
             &TrayController::clipboardOpenRequested);
     connect(m_flyout, &TrayFlyoutPanel::recentActivated, this,

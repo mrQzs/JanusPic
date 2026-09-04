@@ -2001,6 +2001,12 @@ QWidget* MainWindow::buildQuickBar() {
 
     add(QStringLiteral("open"), qtTrId("打开… (Ctrl+O)"), QStringLiteral("qbOpen"),
         [this] { onActionOpen(); });
+    add(QStringLiteral("camera"), qtTrId("截图 (Ctrl+Shift+S)"),
+        QStringLiteral("qbScreenshot"), [this] {
+            if (m_ctx && m_ctx->commands())
+                m_ctx->commands()->trigger(
+                    QStringLiteral("com.janus.screenshot.capture-region"));
+        });
     sep();
     add(QStringLiteral("prev"), qtTrId("上一张 (←)"), QStringLiteral("qbPrev"),
         [this] { onNavPrev(); });
@@ -4358,6 +4364,9 @@ static QString groupedPluginAnchor(const QString& commandId) {
         {QStringLiteral("magnifier"),    QStringLiteral("tools")},
         {QStringLiteral("keybindings"),  QStringLiteral("tools")},
         {QStringLiteral("batch"),        QStringLiteral("tools")},
+        {QStringLiteral("screenshot"),   QStringLiteral("tools")},
+        {QStringLiteral("ocr"),          QStringLiteral("tools")},
+        {QStringLiteral("qrcode"),       QStringLiteral("tools")},
         {QStringLiteral("image-to-pdf"), QStringLiteral("tools")},
         {QStringLiteral("long-image-split"), QStringLiteral("tools")},   // F09/P26
         {QStringLiteral("collage"),          QStringLiteral("tools")},   // F10/P27

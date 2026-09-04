@@ -89,6 +89,7 @@ add_subdirectory(app)
 add_subdirectory(plugins)
 
 enable_testing()
+add_subdirectory(shell)
 add_subdirectory(tests)
 
 # A2:one application catalog covers the host, shared modules and all bundled
@@ -98,10 +99,22 @@ set(_janus_translation_sources
     JanusPic janus-base janus-plugin-sdk janus-core janus-ui
     sorting favorites keybindings geometry resize color-adjust auto-enhance
     mosaic watermark annotation frame filters redeye magnifier convert batch
-    palette image-to-pdf long-image-split collage)
+    palette image-to-pdf long-image-split collage screenshot qrcode)
+set(_janus_translation_extra_sources)
+if(WIN32)
+    list(APPEND _janus_translation_sources ocr)
+else()
+    # The OCR plug-in itself is Windows-only, but keep its strings in the
+    # shared catalog when maintainers update translations on another OS.
+    list(APPEND _janus_translation_extra_sources
+        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.cpp"
+        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp"
+        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrPlugin.cpp")
+endif()
 qt_add_translations(
     TARGETS JanusPic tTranslationManager
     SOURCE_TARGETS ${_janus_translation_sources}
+    SOURCES ${_janus_translation_extra_sources}
     TS_FILES "${CMAKE_SOURCE_DIR}/translations/januspic_en_US.ts"
     RESOURCE_PREFIX "/i18n"
     LUPDATE_TARGET janus_update_translations

@@ -28,6 +28,8 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M20 11A8 8 0 0 0 5.5 6.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>)")},
         {QStringLiteral("clipboard"),   // F14 片2:设计稿 托盘常驻 i-clipboard 原样
          QStringLiteral(R"(<rect x="6" y="4.5" width="12" height="16" rx="2"/><path d="M9 4.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5V6H9z"/>)")},
+        {QStringLiteral("camera"),
+         QStringLiteral(R"(<path d="M4.5 7.5h3l1.4-2h6.2l1.4 2h3A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5V9a1.5 1.5 0 0 1 1.5-1.5z"/><circle cx="12" cy="13" r="3.5"/>)")},
         {QStringLiteral("power"),       // F14 片2:设计稿 托盘常驻 i-power 原样
          QStringLiteral(R"(<path d="M12 4v8"/><path d="M7.5 7A7 7 0 1 0 16.5 7"/>)")},
         {QStringLiteral("archive"),   // F21 浏览器片2:设计稿 i-archive 原样

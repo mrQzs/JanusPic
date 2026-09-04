@@ -27,6 +27,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/ScopedContextFactory.h"
 #include "janus/plugin/IThemeService.h"
+#include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/core/RecentFiles.h"
@@ -205,9 +206,12 @@ int main(int argc, char** argv) {
         QStringLiteral("com.janus.long-image-split"),
         QStringLiteral("com.janus.magnifier"),
         QStringLiteral("com.janus.mosaic"),
+        QStringLiteral("com.janus.ocr"),
         QStringLiteral("com.janus.palette"),
+        QStringLiteral("com.janus.qrcode"),
         QStringLiteral("com.janus.redeye"),
         QStringLiteral("com.janus.resize"),
+        QStringLiteral("com.janus.screenshot"),
         QStringLiteral("com.janus.sorting"),
         QStringLiteral("com.janus.watermark"),
     });
@@ -314,6 +318,15 @@ int main(int argc, char** argv) {
                      &window, [&window]() {
                          window.leaveResidencyAndShow();
                          QMetaObject::invokeMethod(&window, "onActionOpen");
+                     });
+    QObject::connect(&tray, &janus::ui::TrayController::screenshotRequested,
+                     &window, [&ctx, &window]() {
+                         // 让截图控制器记录“主窗原本可见”，捕获前会自行隐藏，
+                         // 完成后恢复并展示刚导入的截图；驻留态直接触发则结果不可见。
+                         window.leaveResidencyAndShow();
+                         if (ctx.commands())
+                             ctx.commands()->trigger(QStringLiteral(
+                                 "com.janus.screenshot.capture-region"));
                      });
     QObject::connect(&tray, &janus::ui::TrayController::clipboardOpenRequested,
                      &window, [&window]() {

@@ -316,7 +316,8 @@ void MainWindowChromeTest::quickBarInMenuBarRightCorner() {
     QVERIFY(corner->objectName() == QStringLiteral("quickBar")
             || corner->findChild<QWidget*>(QStringLiteral("quickBar")));
     // 关键快捷动作按钮齐全(在簇内递归查找)。
-    for (const QString& name : {QStringLiteral("qbOpen"), QStringLiteral("qbPrev"),
+    for (const QString& name : {QStringLiteral("qbOpen"), QStringLiteral("qbScreenshot"),
+                                QStringLiteral("qbPrev"),
                                 QStringLiteral("qbNext"), QStringLiteral("qbFit"),
                                 QStringLiteral("qbZoomIn"), QStringLiteral("qbRotR"),
                                 QStringLiteral("qbFind"), QStringLiteral("qbFull"),

@@ -1,0 +1,361 @@
+#include <QCoreApplication>
+
+#include "ScreenshotCapture.h"
+#include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/ICoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/plugin/IPlugin.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFutureWatcher>
+#include <QGuiApplication>
+#include <QImage>
+#include <QMainWindow>
+#include <QMessageBox>
+#include <QPointer>
+#include <QTemporaryFile>
+#include <QTimer>
+#include <QtConcurrentRun>
+
+#include <utility>
+
+namespace {
+
+using janus::ui::ScreenshotCapture;
+using janus::ui::ScreenshotMode;
+
+constexpr auto kRegionCommand = "com.janus.screenshot.capture-region";
+constexpr auto kWindowCommand = "com.janus.screenshot.capture-window";
+constexpr auto kFullCommand = "com.janus.screenshot.capture-fullscreen";
+constexpr auto kAnnotationCommand = "com.janus.annotation.workbench";
+
+struct StoreResult {
+    QString path;
+    QString error;
+};
+
+QWidget* mainWindowParent() {
+    if (QWidget* active = QApplication::activeWindow()) {
+        QWidget* candidate = active->window();
+        if (qobject_cast<QMainWindow*>(candidate)) return candidate;
+    }
+    for (QWidget* widget : QApplication::topLevelWidgets())
+        if (qobject_cast<QMainWindow*>(widget)) return widget;
+    return nullptr;
+}
+
+QString storeCapture(const QImage& image, QString* error) {
+    QDir directory(QDir::tempPath() + QStringLiteral("/JanusPic/screenshots"));
+    if (!directory.exists() && !directory.mkpath(QStringLiteral("."))) {
+        if (error)
+            *error = qtTrId("无法创建截图临时目录：%1")
+                         .arg(directory.absolutePath());
+        return {};
+    }
+
+    const QString stamp =
+        QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
+    QTemporaryFile file(
+        directory.absoluteFilePath(QStringLiteral("screenshot_%1_XXXXXX.png").arg(stamp)));
+    file.setAutoRemove(true);
+    if (!file.open()) {
+        if (error) *error = qtTrId("无法创建截图临时文件");
+        return {};
+    }
+    if (!image.save(&file, "PNG") || !file.flush()) {
+        if (error) *error = qtTrId("无法写入截图临时文件");
+        return {};
+    }
+    const QString path = file.fileName();
+    file.setAutoRemove(false);
+    file.close();
+    return path;
+}
+
+class ScreenshotPlugin final : public janus::plugin::IPlugin {
+public:
+    janus::plugin::PluginMetadata metadata() const override {
+        janus::plugin::PluginMetadata metadata;
+        metadata.id = QStringLiteral("com.janus.screenshot");
+        metadata.name = QStringLiteral("Screenshot");
+        metadata.version = QStringLiteral("1.0.0");
+        metadata.author = QStringLiteral("JanusPic");
+        metadata.license = QStringLiteral("Apache-2.0");
+        metadata.abi = QStringLiteral("janus-plugin-2.2");
+        metadata.category = QStringLiteral("tool");
+        metadata.lazy = false;
+        metadata.load_mode = QStringLiteral("in-process");
+        metadata.ui_anchors = {QStringLiteral("main_menu/plugins")};
+        metadata.permissions = {QStringLiteral("screen-capture"),
+                                QStringLiteral("clipboard-write"),
+                                QStringLiteral("file-write")};
+        return metadata;
+    }
+
+    bool initialize(janus::core::ICoreContext* context) override {
+        m_context = context;
+        if (!m_context || !m_context->commands() || !m_context->document()) return false;
+
+        const bool region = registerCommand(
+            QString::fromLatin1(kRegionCommand), qtTrId("区域截图"),
+            QStringLiteral("Ctrl+Shift+S"), ScreenshotMode::Region);
+        const bool window = registerCommand(
+            QString::fromLatin1(kWindowCommand), qtTrId("窗口截图"), {},
+            ScreenshotMode::Window);
+        const bool full = registerCommand(
+            QString::fromLatin1(kFullCommand), qtTrId("全屏截图"), {},
+            ScreenshotMode::FullScreen);
+        if (region && window && full) return true;
+
+        unregisterCommands();
+        m_context = nullptr;
+        return false;
+    }
+
+    void deactivate() override {
+        cancelPendingAnnotation();
+        destroyCapture();
+        destroyStoreTask();
+    }
+
+    void shutdown() override {
+        cancelPendingAnnotation();
+        destroyCapture();
+        destroyStoreTask();
+        unregisterCommands();
+        m_context = nullptr;
+    }
+
+private:
+    bool registerCommand(const QString& id, const QString& title,
+                         const QString& shortcut, ScreenshotMode mode) {
+        janus::plugin::Command command;
+        command.id = id;
+        command.title = title;
+        command.anchor = QStringLiteral("main_menu/plugins/tools");
+        command.shortcut = shortcut;
+        command.trigger = [this, mode] { beginCapture(mode); };
+        if (!m_context->commands()->registerCommand(command)) return false;
+        m_commandIds.push_back(id);
+        return true;
+    }
+
+    void unregisterCommands() {
+        if (m_context && m_context->commands())
+            for (const QString& id : std::as_const(m_commandIds))
+                m_context->commands()->unregisterCommand(id);
+        m_commandIds.clear();
+    }
+
+    void destroyCapture() {
+        if (auto* capture = m_capture.data()) {
+            m_capture = nullptr;
+            delete capture;
+        }
+    }
+
+    void destroyStoreTask() {
+        if (!m_storeWatcher) return;
+        auto* watcher = m_storeWatcher.data();
+        m_storeWatcher = nullptr;
+        watcher->disconnect();
+        watcher->future().waitForFinished();
+        if (!m_storeResultConsumed && watcher->future().isFinished()) {
+            try {
+                const StoreResult result = watcher->result();
+                if (!result.path.isEmpty()) QFile::remove(result.path);
+            } catch (...) {
+            }
+        }
+        m_storeResultConsumed = false;
+        delete watcher;
+    }
+
+    void cancelPendingAnnotation() {
+        if (m_context && m_context->eventBus()) {
+            if (m_openedSubscription)
+                m_context->eventBus()->unsubscribe(m_openedSubscription);
+            if (m_errorSubscription)
+                m_context->eventBus()->unsubscribe(m_errorSubscription);
+        }
+        m_openedSubscription = 0;
+        m_errorSubscription = 0;
+        m_pendingAnnotationPath.clear();
+        if (m_annotationTimeout) {
+            delete m_annotationTimeout;
+            m_annotationTimeout = nullptr;
+        }
+    }
+
+    void armAnnotationWorkbench(const QString& path, QWidget* owner) {
+        cancelPendingAnnotation();
+        if (!m_context || !m_context->eventBus()) return;
+        m_pendingAnnotationPath = QDir::cleanPath(path);
+        QPointer<QWidget> guardedOwner(owner);
+        m_openedSubscription = m_context->eventBus()->subscribe(
+            QString::fromUtf8(janus::core::topics::kDocumentOpened),
+            [this, guardedOwner](const QVariantMap& payload) {
+                if (!m_context || m_pendingAnnotationPath.isEmpty()) return;
+                const QString opened =
+                    QDir::cleanPath(payload.value(QStringLiteral("path")).toString());
+                if (opened != m_pendingAnnotationPath) return;
+
+                // MainWindow also receives document.opened through a queued
+                // bridge. Queue the command through MainWindow's meta-object so
+                // it observes the newly installed screenshot. The delayed call
+                // is implemented entirely by janus-ui/Qt and therefore carries
+                // no functor code from this plugin DLL across an unload.
+                cancelPendingAnnotation();
+                if (guardedOwner)
+                    QMetaObject::invokeMethod(
+                        guardedOwner, "onPluginCommand", Qt::QueuedConnection,
+                        Q_ARG(QString, QString::fromLatin1(kAnnotationCommand)));
+            });
+        m_errorSubscription = m_context->eventBus()->subscribe(
+            QString::fromUtf8(janus::core::topics::kDocumentError),
+            [this](const QVariantMap& payload) {
+                if (m_pendingAnnotationPath.isEmpty()) return;
+                const QString failed =
+                    QDir::cleanPath(payload.value(QStringLiteral("path")).toString());
+                if (failed == m_pendingAnnotationPath) {
+                    cancelPendingAnnotation();
+                    QFile::remove(failed);   // failed temp capture has no consumer
+                }
+            });
+
+        // Parentless but explicitly owned: it must survive an owner window being
+        // closed, while plugin shutdown still deletes it synchronously.
+        auto* timeout = new QTimer;
+        m_annotationTimeout = timeout;
+        m_annotationTimeout->setSingleShot(true);
+        QObject::connect(timeout, &QTimer::timeout, timeout, [this, timeout] {
+            if (m_annotationTimeout != timeout) return;
+            if (m_context && m_context->eventBus()) {
+                if (m_openedSubscription)
+                    m_context->eventBus()->unsubscribe(m_openedSubscription);
+                if (m_errorSubscription)
+                    m_context->eventBus()->unsubscribe(m_errorSubscription);
+            }
+            m_openedSubscription = 0;
+            m_errorSubscription = 0;
+            m_pendingAnnotationPath.clear();
+            // Do not delete a QTimer while it is handling its own timer event.
+            // Disconnect plugin code immediately, retain the QPointer until Qt
+            // processes deleteLater, and let shutdown reap it synchronously if
+            // an unload happens first.
+            timeout->disconnect();
+            timeout->deleteLater();
+        });
+        m_annotationTimeout->start(15000);
+    }
+
+    void beginCapture(ScreenshotMode mode) {
+        if (!m_context) return;
+        QWidget* owner = mainWindowParent();
+        if (!owner) {
+            QMessageBox::warning(nullptr, qtTrId("截图失败"),
+                                 qtTrId("找不到可用的主窗口"));
+            return;
+        }
+        if (m_storeWatcher) {
+            QMessageBox::information(owner, qtTrId("正在处理截图"),
+                                     qtTrId("上一张截图正在保存，请稍候。"));
+            return;
+        }
+
+        if (!m_capture || m_capture->owner() != owner) {
+            destroyCapture();
+            auto* capture = new ScreenshotCapture(owner);
+            m_capture = capture;
+            QObject::connect(capture, &ScreenshotCapture::captured, owner,
+                             [this, owner](const QImage& image) {
+                                 importCapture(owner, image);
+                             });
+            QObject::connect(capture, &ScreenshotCapture::failed, owner,
+                             [owner](const QString& message) {
+                                 QMessageBox::warning(owner, qtTrId("截图失败"),
+                                                      message);
+                             });
+        }
+        m_capture->begin(mode);
+    }
+
+    void importCapture(QWidget* owner, const QImage& image) {
+        if (!m_context || image.isNull()) return;
+        // Clipboard feedback is immediate. PNG compression can be expensive at
+        // 4K/8K, so persist it under the shared process heavy-work budget rather
+        // than freezing the GUI before the document pipeline can start.
+        QGuiApplication::clipboard()->setImage(image);
+        auto* watcher = new QFutureWatcher<StoreResult>;
+        m_storeWatcher = watcher;
+        m_storeResultConsumed = false;
+        QPointer<QWidget> guardedOwner(owner);
+        QObject::connect(watcher, &QFutureWatcher<StoreResult>::finished, watcher,
+                         [this, watcher, guardedOwner] {
+            if (m_storeWatcher != watcher) return;
+            StoreResult result;
+            try {
+                result = watcher->result();
+            } catch (...) {
+                result.error = qtTrId("保存截图时发生未知错误");
+            }
+            m_storeResultConsumed = true;
+            watcher->disconnect();
+            watcher->deleteLater();
+            if (!guardedOwner || !m_context) {
+                if (!result.path.isEmpty()) QFile::remove(result.path);
+                return;
+            }
+            if (result.path.isEmpty()) {
+                QMessageBox::warning(guardedOwner, qtTrId("截图失败"),
+                                     result.error);
+                return;
+            }
+            openStoredCapture(guardedOwner, result.path);
+        });
+        watcher->setFuture(QtConcurrent::run([image] {
+            janus::base::HeavyWorkPermit permit;
+            StoreResult result;
+            try {
+                result.path = storeCapture(image, &result.error);
+            } catch (...) {
+                result.error = qtTrId("保存截图时发生未知错误");
+            }
+            return result;
+        }));
+    }
+
+    void openStoredCapture(QWidget* owner, const QString& path) {
+        // The temp PNG gives the regular document/navigation pipeline a stable
+        // path and therefore save/edit/undo support.
+        if (m_context->navigator()) m_context->navigator()->setCurrent(path);
+        armAnnotationWorkbench(path, owner);
+        if (!m_context->document() || !m_context->document()->open(path)) {
+            cancelPendingAnnotation();
+            QFile::remove(path);
+            QMessageBox::warning(owner, qtTrId("截图失败"),
+                                 qtTrId("无法在 JanusPic 中打开截图"));
+        }
+    }
+
+    janus::core::ICoreContext* m_context = nullptr;
+    QStringList m_commandIds;
+    QPointer<ScreenshotCapture> m_capture;
+    QPointer<QFutureWatcher<StoreResult>> m_storeWatcher;
+    bool m_storeResultConsumed = false;
+    janus::plugin::IEventBus::SubscriptionId m_openedSubscription = 0;
+    janus::plugin::IEventBus::SubscriptionId m_errorSubscription = 0;
+    QString m_pendingAnnotationPath;
+    QPointer<QTimer> m_annotationTimeout;
+};
+
+}  // namespace
+
+JANUS_PLUGIN_EXPORT(ScreenshotPlugin)

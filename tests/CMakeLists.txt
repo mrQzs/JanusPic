@@ -2796,3 +2796,82 @@ target_link_libraries(tPluginHubWindow PRIVATE
 add_test(NAME PluginHubWindow COMMAND tPluginHubWindow)
 set_tests_properties(PluginHubWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# F32/P63 截图：纯几何/混合 DPI 合成 + 隐藏/恢复/取消/并发入口（offscreen）。
+add_executable(tScreenshotCapture
+    ScreenshotCaptureTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ScreenshotCapture.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ScreenshotCapture.h
+)
+target_include_directories(tScreenshotCapture PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tScreenshotCapture PRIVATE Qt6::Widgets Qt6::Test)
+if(WIN32)
+    target_link_libraries(tScreenshotCapture PRIVATE dwmapi user32)
+endif()
+add_test(NAME ScreenshotCapture COMMAND tScreenshotCapture)
+set_tests_properties(ScreenshotCapture PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# F31 离线 OCR：Windows.Media.Ocr 引擎边界及真实插件 UI。识别在测试和
+# 产品中均运行于工作线程，不占用 GUI 事件循环。
+if(WIN32)
+    add_executable(tOcrEngine
+        OcrEngineTest.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
+    )
+    target_include_directories(tOcrEngine PRIVATE
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
+    target_link_libraries(tOcrEngine PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Test windowsapp)
+    add_test(NAME OcrEngine COMMAND tOcrEngine)
+    set_tests_properties(OcrEngine PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+    add_executable(tOcrPluginUi OcrPluginUiTest.cpp)
+    target_link_libraries(tOcrPluginUi PRIVATE
+        janus::janus-ui janus::janus-core janus::janus-base
+        janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+    add_dependencies(tOcrPluginUi ocr)
+    add_test(NAME OcrPluginUi COMMAND tOcrPluginUi)
+    set_tests_properties(OcrPluginUi PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+endif()
+
+# F33 二维码：离线多码识别/生成引擎及真实插件 UI。第三方 C 解码器仅
+# 编入该目标，保持宿主和其他插件的依赖边界不变。
+add_executable(tQrCodeEngine
+    QrCodeEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/src/QrCodeEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/src/QrCodeEngine.h
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/quirc.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/decode.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/identify.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/version_db.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/qrcodegen/qrcodegen.cpp
+)
+target_include_directories(tQrCodeEngine PRIVATE
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/src
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/qrcodegen)
+target_link_libraries(tQrCodeEngine PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+if(MSVC)
+    set_source_files_properties(
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/quirc.c
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/decode.c
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/identify.c
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/version_db.c
+        PROPERTIES COMPILE_OPTIONS "/W0")
+endif()
+add_test(NAME QrCodeEngine COMMAND tQrCodeEngine)
+set_tests_properties(QrCodeEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+add_executable(tQrCodePluginUi QrCodePluginUiTest.cpp)
+target_link_libraries(tQrCodePluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base
+    janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_dependencies(tQrCodePluginUi qrcode)
+add_test(NAME QrCodePluginUi COMMAND tQrCodePluginUi)
+set_tests_properties(QrCodePluginUi PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

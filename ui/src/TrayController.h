@@ -56,6 +56,7 @@ public:
 signals:
     void openMainRequested();
     void openImageRequested();
+    void screenshotRequested();
     void clipboardOpenRequested();
     void recentActivated(const QString& path);
     void settingsRequested();

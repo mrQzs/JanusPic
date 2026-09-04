@@ -94,16 +94,19 @@ void TrayFlyoutPanelTest::clipboardCardTogglesAndSignals() {
 void TrayFlyoutPanelTest::quickActionsAndFooterSignals() {
     TrayFlyoutPanel panel;
     QSignalSpy openSpy(&panel, &TrayFlyoutPanel::openImageRequested);
+    QSignalSpy shotSpy(&panel, &TrayFlyoutPanel::screenshotRequested);
     QSignalSpy clipSpy(&panel, &TrayFlyoutPanel::clipboardOpenRequested);
     QSignalSpy settingsSpy(&panel, &TrayFlyoutPanel::settingsRequested);
     QSignalSpy quitSpy(&panel, &TrayFlyoutPanel::quitRequested);
 
     panel.findChild<QToolButton*>(QStringLiteral("flyOpenBtn"))->click();
+    panel.findChild<QToolButton*>(QStringLiteral("flyScreenshotBtn"))->click();
     panel.findChild<QToolButton*>(QStringLiteral("flyClipboardBtn"))->click();
     panel.findChild<QToolButton*>(QStringLiteral("flySettingsBtn"))->click();
     panel.findChild<QToolButton*>(QStringLiteral("flyQuitBtn"))->click();
 
     QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(shotSpy.count(), 1);
     QCOMPARE(clipSpy.count(), 1);   // 快速操作「剪贴板」与卡「打开」同信号
     QCOMPARE(settingsSpy.count(), 1);
     QCOMPARE(quitSpy.count(), 1);

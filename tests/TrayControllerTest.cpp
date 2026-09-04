@@ -163,18 +163,21 @@ void TrayControllerTest::contextMenuEmitsSignals() {
 
     QSignalSpy openMain(&tc, &TrayController::openMainRequested);
     QSignalSpy openImage(&tc, &TrayController::openImageRequested);
+    QSignalSpy shot(&tc, &TrayController::screenshotRequested);
     QSignalSpy clip(&tc, &TrayController::clipboardOpenRequested);
     QSignalSpy settings(&tc, &TrayController::settingsRequested);
     QSignalSpy quit(&tc, &TrayController::quitRequested);
 
     findAction(menu, QStringLiteral("打开主窗口"))->trigger();
     findAction(menu, QStringLiteral("打开图片"))->trigger();
+    findAction(menu, QStringLiteral("截图"))->trigger();
     findAction(menu, QStringLiteral("剪贴板"))->trigger();
     findAction(menu, QStringLiteral("设置"))->trigger();
     findAction(menu, QStringLiteral("退出"))->trigger();
 
     QCOMPARE(openMain.count(), 1);
     QCOMPARE(openImage.count(), 1);
+    QCOMPARE(shot.count(), 1);
     QCOMPARE(clip.count(), 1);
     QCOMPARE(settings.count(), 1);
     QCOMPARE(quit.count(), 1);
@@ -210,11 +213,14 @@ void TrayControllerTest::flyoutSignalsForwarded() {
     auto* fly = tc.flyoutForTest();
 
     QSignalSpy openImage(&tc, &TrayController::openImageRequested);
+    QSignalSpy shot(&tc, &TrayController::screenshotRequested);
     QSignalSpy recent(&tc, &TrayController::recentActivated);
     QSignalSpy settings(&tc, &TrayController::settingsRequested);
     QSignalSpy quit(&tc, &TrayController::quitRequested);
 
     fly->findChild<QToolButton*>(QStringLiteral("flyOpenBtn"))->click();
+    tc.onActivated(QSystemTrayIcon::Trigger);
+    fly->findChild<QToolButton*>(QStringLiteral("flyScreenshotBtn"))->click();
     tc.onActivated(QSystemTrayIcon::Trigger);
     fly->findChild<QToolButton*>(QStringLiteral("flyRecentRow0"))->click();
     tc.onActivated(QSystemTrayIcon::Trigger);
@@ -223,6 +229,7 @@ void TrayControllerTest::flyoutSignalsForwarded() {
     fly->findChild<QToolButton*>(QStringLiteral("flyQuitBtn"))->click();
 
     QCOMPARE(openImage.count(), 1);
+    QCOMPARE(shot.count(), 1);
     QCOMPARE(recent.count(), 1);
     QCOMPARE(recent.at(0).at(0).toString(), QStringLiteral("C:/img/fwd.png"));
     QCOMPARE(settings.count(), 1);

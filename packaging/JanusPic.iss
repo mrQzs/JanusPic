@@ -55,7 +55,9 @@ Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Explorer provider is opt-in and has replacement-at-reboot semantics in the
+; dedicated Shell fragment, so exclude it from the generic payload rule.
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "JanusPicThumbnailProvider.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\JanusPic"; Filename: "{app}\{#AppExe}"
@@ -103,3 +105,5 @@ Root: HKCU; Subkey: "Software\JanusPic\Capabilities\FileAssociations"; ValueType
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,JanusPic}"; Flags: nowait postinstall skipifsilent
+
+#include "JanusPic.Shell.iss"
