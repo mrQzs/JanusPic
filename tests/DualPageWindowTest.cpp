@@ -3,6 +3,7 @@
 
 #include "DualPageWindow.h"
 #include "DualPageController.h"
+#include "SlowImageSource.h"
 
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
@@ -11,6 +12,7 @@
 #include <QtTest>
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QKeyEvent>
@@ -36,6 +38,7 @@ private slots:
     void directionToggle();
     void coverAloneToggle();
     void decodeReturnsImage();
+    void slowDecodeDoesNotBlockConstruction();
     void paintSmoke();
     void persistsDirection();
     void navZoneHitTest();
@@ -121,6 +124,20 @@ void DualPageWindowTest::decodeReturnsImage() {
     const QImage img = w.decodePage(0);
     QVERIFY(!img.isNull());
     QCOMPARE(img.size(), QSize(16, 16));
+}
+
+void DualPageWindowTest::slowDecodeDoesNotBlockConstruction() {
+    janus::test::SlowImageSourceRegistry sources(600, QSize(32, 24));
+    QElapsedTimer elapsed;
+    elapsed.start();
+    DualPageWindow w(&sources, {QStringLiteral("slow-0.png"),
+                                QStringLiteral("slow-1.png")}, 0);
+    QVERIFY2(elapsed.elapsed() < 300,
+             qPrintable(QStringLiteral("constructor blocked %1 ms")
+                            .arg(elapsed.elapsed())));
+    // GUI 构造先返回；后台首张完成后才进入有界缓存。
+    QVERIFY(!w.cachedForTest(0));
+    QTRY_VERIFY_WITH_TIMEOUT(w.cachedForTest(0), 2500);
 }
 
 void DualPageWindowTest::paintSmoke() {

@@ -18,7 +18,9 @@
 
 #include "janus/base/ConfigStore.h"        // A5:删除策略配置键
 #include "janus/core/ICoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
+#include "janus/core/QuickSaver.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IFavoritesService.h"   // B1:star 收藏角标数据源
@@ -30,10 +32,12 @@
 #include <QActionGroup>
 #include <QColor>
 #include <QComboBox>
+#include <QCloseEvent>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QStorageInfo>
 #include <QInputDialog>
 #include <QPushButton>
@@ -45,6 +49,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPointer>
+#include <QProgressDialog>
+#include <QRegularExpression>
 #include <QSlider>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -52,14 +58,35 @@
 #include <QString>
 #include <QStringList>
 #include <QToolBar>
+#include <QThreadPool>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QVariantMap>
 #include <QWidget>
+#include <QtConcurrentRun>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
 namespace janus::ui {
+
+namespace {
+enum class BrowserFileOpKind { Copy, Move, DeleteTrash, DeletePermanent };
+
+struct BrowserFileJob {
+    QString source;
+    QString target;
+    bool overwrite = false;
+};
+
+struct BrowserFileOpResult {
+    BrowserFileOpKind kind = BrowserFileOpKind::Copy;
+    QStringList succeeded;
+    QStringList failed;
+    bool cancelled = false;
+};
+}  // namespace
 
 // ── pimpl: 所有成员 widget 的裸指针都挂到窗口/子部件上,由 Qt 负责销毁 ──
 struct FileBrowserWindow::Impl {
@@ -74,6 +101,10 @@ struct FileBrowserWindow::Impl {
     ArchiveTreePanel*  archiveTree = nullptr;
     QStackedWidget*    leftStack   = nullptr;   // 磁盘树 ↔ 归档虚拟树
     QAction*           deleteAct   = nullptr;   // 归档态护栏置灰
+    QAction*           renameAct   = nullptr;
+    QAction*           copyAct     = nullptr;
+    QAction*           moveAct     = nullptr;
+    QAction*           openInViewerAct = nullptr;
     QAction*           slideshowAct = nullptr;
     QPushButton*       newFolderBtn = nullptr;
     QString            treeArchivePath;          // 已建树的档(防每 reset 重建)
@@ -101,6 +132,16 @@ struct FileBrowserWindow::Impl {
     QComboBox* kindCombo  = nullptr;   // F27 片5:全部|图片|视频 过滤段
 
     QString focusPath;
+    QStringList selectedPaths;
+    bool syncingSelection = false;
+    std::function<void()> refreshSelectionUi;
+    QThreadPool fileOpPool;
+    QFutureWatcher<BrowserFileOpResult>* fileOpWatcher = nullptr;
+    QPointer<QProgressDialog> fileOpProgressDialog;
+    std::shared_ptr<std::atomic_bool> fileOpCancel;
+    std::shared_ptr<std::atomic_int> fileOpProgress;
+    bool fileOpRunning = false;
+    bool closeWhenIdle = false;
 
     // 共享激活处理:文件夹→导航进入,图片/非文件夹→交看图窗。
     // 所有激活入口(网格/详情双击、信息面板打开/编辑、文件菜单/角落快捷)统一经此,
@@ -266,11 +307,133 @@ bool entryByPath(BrowseModel* model, const QString& path, BrowseModel::Entry& ou
     return false;
 }
 
+QVector<BrowseModel::Entry> entriesByPaths(BrowseModel* model,
+                                           const QStringList& paths) {
+    QVector<BrowseModel::Entry> entries;
+    if (!model || paths.isEmpty()) return entries;
+    const QSet<QString> wanted(paths.begin(), paths.end());
+    entries.reserve(wanted.size());
+    for (int g = 0; g < model->groupCount(); ++g)
+        for (int r = 0; r < model->itemCount(g); ++r) {
+            const auto& entry = model->entryAt(g, r);
+            if (wanted.contains(entry.path)) entries.push_back(entry);
+        }
+    return entries;
+}
+
+QString backupAside(const QString& target) {
+    const QFileInfo info(target);
+    for (int n = 0; n < 10000; ++n) {
+        const QString backup = info.absolutePath() + QStringLiteral("/.")
+            + info.fileName() + QStringLiteral(".janus-bak")
+            + (n == 0 ? QString() : QString::number(n));
+        if (!QFileInfo::exists(backup))
+            return QFile::rename(target, backup) ? backup : QString();
+    }
+    return {};
+}
+
+enum class ConflictPolicy { Ask, OverwriteAll, KeepAll };
+
+QString resolveTransferTarget(QWidget* parent, janus::base::IConfigStore* config,
+                              const QString& dirPath, const QFileInfo& source,
+                              ConflictPolicy& policy, bool* overwrite,
+                              bool* cancelled) {
+    *overwrite = false;
+    *cancelled = false;
+    const QString target = QDir(dirPath).absoluteFilePath(source.fileName());
+    if (!QFileInfo::exists(target)) return target;
+    const bool confirm = !config
+        || config->get(QStringLiteral("ui/general/confirmOverwrite"), true).toBool();
+    if (!confirm || policy == ConflictPolicy::KeepAll)
+        return janus::core::QuickSaver::resolveOutputPath(
+            dirPath, source.completeBaseName(), source.suffix());
+    if (policy == ConflictPolicy::OverwriteAll) {
+        *overwrite = true;
+        return target;
+    }
+
+    QMessageBox box(QMessageBox::Question, QObject::tr("目标已存在"),
+                    QObject::tr("“%1”已存在。要覆盖它还是保留两者？")
+                        .arg(source.fileName()),
+                    QMessageBox::Yes | QMessageBox::YesToAll
+                        | QMessageBox::No | QMessageBox::NoToAll
+                        | QMessageBox::Cancel,
+                    parent);
+    box.setObjectName(QStringLiteral("fbTransferConflict"));
+    box.button(QMessageBox::Yes)->setText(QObject::tr("覆盖"));
+    box.button(QMessageBox::YesToAll)->setText(QObject::tr("全部覆盖"));
+    box.button(QMessageBox::No)->setText(QObject::tr("保留两者"));
+    box.button(QMessageBox::NoToAll)->setText(QObject::tr("全部保留两者"));
+    box.setDefaultButton(QMessageBox::No);
+    const auto answer = QMessageBox::StandardButton(box.exec());
+    if (answer == QMessageBox::Cancel) {
+        *cancelled = true;
+        return {};
+    }
+    if (answer == QMessageBox::YesToAll) policy = ConflictPolicy::OverwriteAll;
+    if (answer == QMessageBox::NoToAll) policy = ConflictPolicy::KeepAll;
+    if (answer == QMessageBox::Yes || answer == QMessageBox::YesToAll) {
+        *overwrite = true;
+        return target;
+    }
+    return janus::core::QuickSaver::resolveOutputPath(
+        dirPath, source.completeBaseName(), source.suffix());
+}
+
+bool copyWithRollback(const QString& source, const QString& target,
+                      bool overwrite) {
+    QString backup;
+    if (overwrite) {
+        backup = backupAside(target);
+        if (backup.isEmpty()) return false;
+    }
+    const bool ok = QFile::copy(source, target);
+    if (ok) {
+        QFile::setPermissions(target, QFileInfo(source).permissions());
+        if (!backup.isEmpty()) QFile::remove(backup);
+        return true;
+    }
+    // QFile::copy 在目标已被外部抢先创建时也会失败；此处不能删除 target，
+    // 否则会误删不属于本任务的竞态文件。Qt 会清理自身创建的失败副本。
+    if (!backup.isEmpty()) QFile::rename(backup, target);
+    return false;
+}
+
+bool moveWithRollback(const QString& source, const QString& target,
+                      bool overwrite) {
+    QString backup;
+    if (overwrite) {
+        backup = backupAside(target);
+        if (backup.isEmpty()) return false;
+    }
+    if (QFile::rename(source, target)) {
+        if (!backup.isEmpty()) QFile::remove(backup);
+        return true;
+    }
+    if (!QFile::copy(source, target)) {
+        // 与 copyWithRollback 同理：失败目标可能是规划后的外部新文件。
+        if (!backup.isEmpty()) QFile::rename(backup, target);
+        return false;
+    }
+    QFile::setPermissions(target, QFileInfo(source).permissions());
+    if (QFile::remove(source)) {
+        if (!backup.isEmpty()) QFile::remove(backup);
+        return true;
+    }
+    // 跨卷复制成功但删源失败：撤掉新副本并恢复旧目标，维持“移动”原子语义。
+    QFile::remove(target);
+    if (!backup.isEmpty()) QFile::rename(backup, target);
+    return false;
+}
+
 }  // namespace
 
 FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* parent)
     : QMainWindow(parent), d(std::make_unique<Impl>()) {
     d->ctx = ctx;
+    d->fileOpPool.setMaxThreadCount(1);
+    d->fileOpPool.setExpiryTimeout(-1);
 
     janus::core::IImageSourceRegistry* sources = ctx ? ctx->imageSources() : nullptr;
 
@@ -352,51 +515,349 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             setDirectory(dir);
     });
     QAction* openInViewerAct = fileMenu->addAction(tr("在看图中打开"));
+    d->openInViewerAct = openInViewerAct;
     connect(openInViewerAct, &QAction::triggered, this, [this] {
         if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
     });
     fileMenu->addSeparator();
-    // A5:删除焦点文件(仅文件;回收站/永久按 ui/general/deleteMode),
-    // 删除后重扫目录同步网格/详情/树。
+
+    const auto selectedDiskEntries = [this] {
+        QVector<BrowseModel::Entry> files;
+        if (!d->model || d->model->isArchiveMode()) return files;
+        for (const auto& entry : entriesByPaths(d->model, d->selectedPaths))
+            if (!entry.isFolder) files.push_back(entry);
+        return files;
+    };
+
+    const auto startFileJobs = [this](BrowserFileOpKind kind,
+                                      const QVector<BrowserFileJob>& jobs,
+                                      const QString& openPath) {
+        if (jobs.isEmpty() || d->fileOpRunning) return;
+        d->fileOpRunning = true;
+        d->fileOpCancel = std::make_shared<std::atomic_bool>(false);
+        d->fileOpProgress = std::make_shared<std::atomic_int>(0);
+        if (d->refreshSelectionUi) d->refreshSelectionUi();
+
+        const bool deleting = kind == BrowserFileOpKind::DeleteTrash
+            || kind == BrowserFileOpKind::DeletePermanent;
+        const QString verb = kind == BrowserFileOpKind::Copy ? tr("复制")
+            : kind == BrowserFileOpKind::Move ? tr("移动") : tr("删除");
+        auto* progress = new QProgressDialog(
+            tr("正在%1 %2 个文件…").arg(verb).arg(jobs.size()), tr("取消"),
+            0, jobs.size(), this);
+        progress->setObjectName(QStringLiteral("fbFileProgress"));
+        progress->setWindowTitle(tr("文件操作"));
+        progress->setWindowModality(Qt::WindowModal);
+        progress->setMinimumDuration(jobs.size() > 1 ? 150 : 500);
+        progress->setAutoClose(false);
+        progress->setAutoReset(false);
+        d->fileOpProgressDialog = progress;
+        connect(progress, &QProgressDialog::canceled, this, [this] {
+            if (d->fileOpCancel)
+                d->fileOpCancel->store(true, std::memory_order_release);
+        });
+        auto* poll = new QTimer(progress);
+        poll->setInterval(40);
+        connect(poll, &QTimer::timeout, progress, [this, progress] {
+            if (d->fileOpProgress)
+                progress->setValue(d->fileOpProgress->load(std::memory_order_acquire));
+        });
+        poll->start();
+
+        auto* watcher = new QFutureWatcher<BrowserFileOpResult>(this);
+        d->fileOpWatcher = watcher;
+        connect(watcher, &QFutureWatcher<BrowserFileOpResult>::finished, this,
+                [this, watcher, progress, openPath, deleting] {
+            const BrowserFileOpResult result = watcher->result();
+            watcher->deleteLater();
+            if (d->fileOpWatcher == watcher) d->fileOpWatcher = nullptr;
+            if (progress) {
+                progress->setValue(progress->maximum());
+                progress->close();
+                progress->deleteLater();
+            }
+            d->fileOpProgressDialog = nullptr;
+            d->fileOpRunning = false;
+
+            auto* document = d->ctx ? d->ctx->document() : nullptr;
+            if (document && !document->isOpen() && !openPath.isEmpty()
+                && (result.kind == BrowserFileOpKind::Move || deleting)) {
+                const bool completed = result.succeeded.contains(openPath);
+                if (!completed && QFileInfo::exists(openPath)) {
+                    // 取消/失败：恢复原图；不要覆盖操作期间用户主动打开的新图。
+                    document->open(openPath);
+                } else if (completed) {
+                    // 成功：与看图窗文件操作一致，在源目录续看最近邻，而不是
+                    // 跳到目标文件夹。navigator 不是该源时不擅自改其上下文。
+                    if (auto* nav = d->ctx ? d->ctx->navigator() : nullptr;
+                        nav && nav->currentPath() == openPath) {
+                        nav->refresh();
+                        const QString next = nav->currentPath();
+                        if (!next.isEmpty()) document->open(next);
+                    }
+                }
+            }
+
+            if (d->closeWhenIdle) {
+                d->closeWhenIdle = false;
+                QTimer::singleShot(0, this, &QWidget::close);
+                return;
+            }
+
+            if (result.kind == BrowserFileOpKind::Move || deleting) {
+                if (d->model && !d->model->currentDir().isEmpty())
+                    setDirectory(d->model->currentDir());
+            }
+            const QString verb = result.kind == BrowserFileOpKind::Copy ? tr("复制")
+                : result.kind == BrowserFileOpKind::Move ? tr("移动") : tr("删除");
+            statusBar()->showMessage(
+                result.cancelled
+                    ? tr("已取消 · 已%1 %2 个文件").arg(verb).arg(result.succeeded.size())
+                    : tr("已%1 %2 个文件").arg(verb).arg(result.succeeded.size()),
+                5000);
+            if (!result.failed.isEmpty()) {
+                QStringList names;
+                for (const QString& path : result.failed.mid(0, 8))
+                    names << QFileInfo(path).fileName();
+                QMessageBox::warning(
+                    this, tr("部分文件%1失败").arg(verb),
+                    tr("以下 %1 个文件未完成：\n%2")
+                        .arg(result.failed.size()).arg(names.join(QLatin1Char('\n'))));
+            }
+            if (d->refreshSelectionUi) d->refreshSelectionUi();
+        });
+
+        const auto cancelled = d->fileOpCancel;
+        const auto currentProgress = d->fileOpProgress;
+        watcher->setFuture(QtConcurrent::run(
+            &d->fileOpPool, [kind, jobs, cancelled, currentProgress] {
+                BrowserFileOpResult result;
+                result.kind = kind;
+                for (const BrowserFileJob& job : jobs) {
+                    if (cancelled->load(std::memory_order_acquire)) {
+                        result.cancelled = true;
+                        break;
+                    }
+                    bool ok = false;
+                    try {
+                        switch (kind) {
+                        case BrowserFileOpKind::Copy:
+                            ok = copyWithRollback(job.source, job.target, job.overwrite);
+                            break;
+                        case BrowserFileOpKind::Move:
+                            ok = moveWithRollback(job.source, job.target, job.overwrite);
+                            break;
+                        case BrowserFileOpKind::DeleteTrash:
+                            ok = QFile::moveToTrash(job.source);
+                            break;
+                        case BrowserFileOpKind::DeletePermanent:
+                            ok = QFile::remove(job.source);
+                            break;
+                        }
+                    } catch (...) {
+                        ok = false;
+                    }
+                    if (ok) {
+                        result.succeeded.push_back(job.source);
+                    } else {
+                        result.failed.push_back(job.source);
+                    }
+                    currentProgress->fetch_add(1, std::memory_order_acq_rel);
+                }
+                return result;
+            }));
+    };
+
+    QAction* renameAct = fileMenu->addAction(tr("重命名…"));
+    renameAct->setObjectName(QStringLiteral("fbRename"));
+    renameAct->setShortcut(QKeySequence(Qt::Key_F2));
+    d->renameAct = renameAct;
+    connect(renameAct, &QAction::triggered, this, [this, selectedDiskEntries] {
+        if (d->fileOpRunning) return;
+        const auto files = selectedDiskEntries();
+        if (files.size() != 1) return;
+        const QFileInfo source(files.first().path);
+
+        QInputDialog dialog(this);
+        dialog.setObjectName(QStringLiteral("fbRenameDialog"));
+        dialog.setWindowTitle(tr("重命名"));
+        dialog.setLabelText(tr("新文件名："));
+        dialog.setTextValue(source.fileName());
+        if (dialog.exec() != QDialog::Accepted) return;
+        const QString name = dialog.textValue().trimmed();
+        static const QRegularExpression badChars(
+            QStringLiteral("[\\x00-\\x1f\\\\/:*?\"<>|]"));
+        static const QRegularExpression reserved(
+            QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\.|$)"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")
+            || name.endsWith(QLatin1Char('.')) || badChars.match(name).hasMatch()
+            || reserved.match(name).hasMatch()) {
+            QMessageBox::warning(this, tr("重命名"), tr("文件名无效。"));
+            return;
+        }
+        if (name == source.fileName()) return;
+        if (QFileInfo(name).suffix().compare(source.suffix(), Qt::CaseInsensitive) != 0) {
+            if (QMessageBox::question(
+                    this, tr("更改扩展名"),
+                    tr("更改扩展名后，文件可能无法在看图窗中打开。继续吗？"),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                != QMessageBox::Yes)
+                return;
+        }
+        const QString target = source.dir().absoluteFilePath(name);
+        const bool caseOnly = QString::compare(source.fileName(), name,
+                                               Qt::CaseInsensitive) == 0;
+        if (!caseOnly && QFileInfo::exists(target)) {
+            QMessageBox::warning(this, tr("重命名"),
+                                 tr("“%1”已存在，不会覆盖。").arg(name));
+            return;
+        }
+        if (caseOnly) {
+            const QStringList names = QDir(source.absolutePath()).entryList(
+                QDir::Files | QDir::Hidden | QDir::System);
+            for (const QString& existing : names) {
+                if (existing != source.fileName()
+                    && QString::compare(existing, name, Qt::CaseInsensitive) == 0) {
+                    QMessageBox::warning(this, tr("重命名"),
+                                         tr("“%1”已存在，不会覆盖。").arg(name));
+                    return;
+                }
+            }
+        }
+
+        auto* document = d->ctx ? d->ctx->document() : nullptr;
+        const bool wasOpen = document && document->currentPath() == source.filePath();
+        if (wasOpen) document->close();
+        if (document) document->invalidate(source.filePath());
+        if (!QFile::rename(source.filePath(), target)) {
+            if (wasOpen && document) document->open(source.filePath());
+            QMessageBox::warning(this, tr("重命名失败"),
+                                 tr("无法重命名：%1")
+                                     .arg(QDir::toNativeSeparators(source.filePath())));
+            return;
+        }
+        if (wasOpen && document) document->open(target);
+        statusBar()->showMessage(
+            tr("已重命名：%1 → %2").arg(source.fileName(), name), 4000);
+        setDirectory(d->model->currentDir());
+    });
+
+    const auto runTransfer = [this, selectedDiskEntries, startFileJobs](bool move) {
+        if (d->fileOpRunning) return;
+        const auto files = selectedDiskEntries();
+        if (files.isEmpty()) return;
+        auto* config = d->ctx ? d->ctx->config() : nullptr;
+        const QString last = config
+            ? config->get(QStringLiteral("ui/file/lastCopyTargetDir"), QString()).toString()
+            : QString();
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, move ? tr("移动到文件夹") : tr("复制到文件夹"), last);
+        if (dir.isEmpty()) return;
+        if (config) config->set(QStringLiteral("ui/file/lastCopyTargetDir"), dir);
+
+        const QString destination = QFileInfo(dir).canonicalFilePath();
+        const QString sourceDir = QFileInfo(files.first().path).dir().canonicalPath();
+        if (destination.isEmpty() || sourceDir.isEmpty()
+            || QString::compare(destination, sourceDir, Qt::CaseInsensitive) == 0) {
+            QMessageBox::warning(this, move ? tr("移动到文件夹") : tr("复制到文件夹"),
+                                 tr("目标不能是当前文件夹。"));
+            return;
+        }
+
+        ConflictPolicy policy = ConflictPolicy::Ask;
+        QVector<BrowserFileJob> jobs;
+        jobs.reserve(files.size());
+        for (const auto& entry : files) {
+            const QFileInfo source(entry.path);
+            bool overwrite = false;
+            bool cancelled = false;
+            const QString target = resolveTransferTarget(
+                this, config, dir, source, policy, &overwrite, &cancelled);
+            if (cancelled) return;   // 预规划阶段尚未写盘，取消即整批零动作
+            if (!target.isEmpty()) jobs.push_back({source.filePath(), target, overwrite});
+        }
+        if (jobs.isEmpty()) return;
+
+        auto* document = d->ctx ? d->ctx->document() : nullptr;
+        const QString currentPath = document ? document->currentPath() : QString();
+        const bool movingOpen = move && !currentPath.isEmpty()
+            && std::any_of(jobs.begin(), jobs.end(), [&currentPath](const auto& job) {
+                   return job.source == currentPath;
+               });
+        if (movingOpen) document->close();
+        if (move && document)
+            for (const auto& job : jobs) document->invalidate(job.source);
+        startFileJobs(move ? BrowserFileOpKind::Move : BrowserFileOpKind::Copy,
+                      jobs, movingOpen ? currentPath : QString());
+    };
+
+    QAction* copyAct = fileMenu->addAction(tr("复制到文件夹…"));
+    copyAct->setObjectName(QStringLiteral("fbCopyTo"));
+    d->copyAct = copyAct;
+    connect(copyAct, &QAction::triggered, this, [runTransfer] { runTransfer(false); });
+    QAction* moveAct = fileMenu->addAction(tr("移动到文件夹…"));
+    moveAct->setObjectName(QStringLiteral("fbMoveTo"));
+    d->moveAct = moveAct;
+    connect(moveAct, &QAction::triggered, this, [runTransfer] { runTransfer(true); });
+
+    fileMenu->addSeparator();
+    // A5:删除选择集中的磁盘文件；回收站/永久按 ui/general/deleteMode。
     QAction* deleteAct = fileMenu->addAction(tr("删除"));
     d->deleteAct = deleteAct;                    // F21 片4:归档态护栏置灰
     deleteAct->setObjectName(QStringLiteral("fbDelete"));
     deleteAct->setShortcut(QKeySequence::Delete);
-    connect(deleteAct, &QAction::triggered, this, [this] {
-        const QString path = d->focusPath;
-        const QFileInfo fi(path);
-        if (path.isEmpty() || !fi.exists() || fi.isDir()) return;   // 仅文件
+    connect(deleteAct, &QAction::triggered, this,
+            [this, selectedDiskEntries, startFileJobs] {
+        if (d->fileOpRunning) return;
+        const auto files = selectedDiskEntries();
+        if (files.isEmpty()) return;
+        if (files.size() > 1
+            && QMessageBox::question(
+                   this, tr("删除文件"), tr("确定删除选中的 %1 个文件吗？").arg(files.size()),
+                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                   != QMessageBox::Yes)
+            return;
         auto* cfg = d->ctx ? d->ctx->config() : nullptr;
         const bool permanent = cfg
             && cfg->get(QStringLiteral("ui/general/deleteMode"),
                         QStringLiteral("trash")).toString()
                    == QLatin1String("permanent");
+        auto* document = d->ctx ? d->ctx->document() : nullptr;
+        const QString openPath = document ? document->currentPath() : QString();
         bool reopenViewer = false;
-        if (auto* doc = d->ctx ? d->ctx->document() : nullptr) {
-            // 看图窗正显示该文件时先释放句柄,并作废缓存帧。
-            if (doc->currentPath() == path) { doc->close(); reopenViewer = true; }
-            doc->invalidate(path);
-        }
-        const bool ok = permanent ? QFile::remove(path)
-                                  : QFile::moveToTrash(path);
-        if (!ok) {
-            QMessageBox::warning(this, tr("删除失败"),
-                                 tr("无法删除：%1")
-                                     .arg(QDir::toNativeSeparators(path)));
-            // 文件仍在:恢复看图窗被关闭的显示(Codex 审核中级项)。
-            if (reopenViewer) {
-                if (auto* doc = d->ctx ? d->ctx->document() : nullptr)
-                    doc->open(path);
-            }
-            return;
-        }
-        statusBar()->showMessage(
-            permanent ? tr("已永久删除: %1").arg(fi.fileName())
-                      : tr("已移入回收站: %1").arg(fi.fileName()),
-            4000);
-        if (d->model && !d->model->currentDir().isEmpty())
-            setDirectory(d->model->currentDir());   // 重扫同步视图
+        for (const auto& entry : files)
+            if (entry.path == openPath) reopenViewer = true;
+        if (reopenViewer) document->close();
+        if (document)
+            for (const auto& entry : files) document->invalidate(entry.path);
+
+        QVector<BrowserFileJob> jobs;
+        jobs.reserve(files.size());
+        for (const auto& entry : files) jobs.push_back({entry.path, {}, false});
+        startFileJobs(permanent ? BrowserFileOpKind::DeletePermanent
+                                : BrowserFileOpKind::DeleteTrash,
+                      jobs, reopenViewer ? openPath : QString());
     });
+
+    const auto showFileContextMenu =
+        [this, openInViewerAct, renameAct, copyAct, moveAct, deleteAct]
+        (const QPoint& globalPos, const QString& path) {
+        if (path.isEmpty()) return;
+        QMenu menu(this);
+        menu.addAction(openInViewerAct);
+        menu.addSeparator();
+        menu.addAction(renameAct);
+        menu.addAction(copyAct);
+        menu.addAction(moveAct);
+        menu.addSeparator();
+        menu.addAction(deleteAct);
+        menu.exec(globalPos);
+    };
+    connect(d->grid, &ThumbnailGridView::contextMenuRequested, this,
+            showFileContextMenu);
+    connect(d->details, &BrowseDetailsView::contextMenuRequested, this,
+            showFileContextMenu);
     fileMenu->addSeparator();
     QAction* closeAct = fileMenu->addAction(tr("关闭"));
     connect(closeAct, &QAction::triggered, this, [this] { close(); });
@@ -473,8 +934,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(quickViewAct, &QAction::triggered, this, [this] {
         if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
     });
-    // B2 放映选中:当前(过滤后)图片列表经事件总线交 MainWindow 全屏
-    // 放映,从选中(焦点)项起播。网格为单选模型,「选中」即焦点图。
+    // B2 放映选中:只消费网格/详情共享选择集，模型顺序决定播放顺序。
     QAction* quickSlideshowAct = corner->addAction(tr("放映选中"));
     d->slideshowAct = quickSlideshowAct;         // F21 片4:归档态护栏置灰
     quickSlideshowAct->setObjectName(QStringLiteral("fbSlideshow"));
@@ -483,14 +943,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (!bus || !d->model) return;
         QStringList paths;
         int startIndex = 0;
-        for (int g = 0; g < d->model->groupCount(); ++g) {
-            const int n = d->model->itemCount(g);
-            for (int i = 0; i < n; ++i) {
-                const auto& e = d->model->entryAt(g, i);
-                if (e.isFolder) continue;
-                if (e.path == d->focusPath) startIndex = int(paths.size());
-                paths << e.path;
-            }
+        for (const auto& entry : entriesByPaths(d->model, d->selectedPaths)) {
+            if (entry.kind != BrowseModel::Kind::Image
+                && entry.kind != BrowseModel::Kind::Raw
+                && entry.kind != BrowseModel::Kind::Gif)
+                continue;
+            if (entry.path == d->focusPath) startIndex = int(paths.size());
+            paths << entry.path;
         }
         if (paths.isEmpty()) return;
         bus->publish(QString::fromUtf8(janus::core::topics::kSlideshowRequested),
@@ -707,6 +1166,43 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     statusBar()->addPermanentWidget(d->statusRight);
     statusBar()->addPermanentWidget(d->statusDisk);
 
+    d->refreshSelectionUi = [this] {
+        const auto entries = entriesByPaths(d->model, d->selectedPaths);
+        int files = 0;
+        int images = 0;
+        qint64 bytes = 0;
+        for (const auto& entry : entries) {
+            bytes += entry.bytes;
+            if (!entry.isFolder) ++files;
+            if (entry.kind == BrowseModel::Kind::Image
+                || entry.kind == BrowseModel::Kind::Raw
+                || entry.kind == BrowseModel::Kind::Gif)
+                ++images;
+        }
+        const bool archive = d->model && d->model->isArchiveMode();
+        const bool idle = !d->fileOpRunning;
+        const bool oneEntry = entries.size() == 1;
+        const bool oneFile = oneEntry && files == 1;
+        if (d->openInViewerAct) d->openInViewerAct->setEnabled(idle && oneEntry);
+        if (d->renameAct) d->renameAct->setEnabled(idle && !archive && oneFile);
+        if (d->copyAct) d->copyAct->setEnabled(idle && !archive && files > 0);
+        if (d->moveAct) d->moveAct->setEnabled(idle && !archive && files > 0);
+        if (d->deleteAct) d->deleteAct->setEnabled(idle && !archive && files > 0);
+        if (d->slideshowAct) d->slideshowAct->setEnabled(idle && !archive && images > 0);
+
+        if (entries.size() > 1) {
+            d->statusRight->setText(
+                tr("已选 %1 项 · %2")
+                    .arg(entries.size())
+                    .arg(QLocale().formattedDataSize(bytes)));
+        } else if (oneEntry) {
+            d->statusRight->setText(entries.first().name);
+        } else {
+            d->statusRight->clear();
+        }
+    };
+    d->refreshSelectionUi();
+
     // ── 接线 ──
     connect(d->crumbs, &BreadcrumbBar::navigate, this, &FileBrowserWindow::setDirectory);
     connect(d->tree, &FolderTreePanel::navigate, this, &FileBrowserWindow::setDirectory);
@@ -730,9 +1226,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             arc ? static_cast<QWidget*>(d->archiveTree)
                 : static_cast<QWidget*>(d->tree));
         d->arcBar->setVisible(arc);
-        // 护栏(设计 G7):删除/新建文件夹/放映/评分归档态一律禁。
-        if (d->deleteAct) d->deleteAct->setEnabled(!arc);
-        if (d->slideshowAct) d->slideshowAct->setEnabled(!arc);
+        // 护栏(设计 G7):磁盘文件操作/放映/评分归档态一律禁。
+        if (d->refreshSelectionUi) d->refreshSelectionUi();
         if (d->newFolderBtn) d->newFolderBtn->setEnabled(!arc);
         d->info->setReadOnly(arc);
         d->info->setArchiveName(arc ? d->model->archiveDisplayName() : QString());
@@ -844,32 +1339,31 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         d->statusLeft->setText(text);
     });
 
+    const auto selectionChanged = [this](const QStringList& paths, bool fromGrid) {
+        if (d->syncingSelection) return;
+        d->selectedPaths = paths;
+        d->syncingSelection = true;
+        if (fromGrid)
+            d->details->selectPaths(paths, d->focusPath);
+        else
+            d->grid->selectPaths(paths, d->focusPath);
+        d->syncingSelection = false;
+        if (d->refreshSelectionUi) d->refreshSelectionUi();
+    };
     connect(d->grid, &ThumbnailGridView::selectionChanged, this,
-            [this](const QStringList& paths) {
-        if (paths.size() <= 1) return;   // 单选沿用焦点文件名显示
-        // 单遍模型 O(m+k):集合命中累加,避免逐路径线性查
-        // (Codex review 高级项:万张目录全选不得 O(k·m))。
-        const QSet<QString> want(paths.begin(), paths.end());
-        qint64 bytes = 0;
-        for (int g = 0; g < d->model->groupCount(); ++g) {
-            const int n = d->model->itemCount(g);
-            for (int i = 0; i < n; ++i) {
-                const auto& e = d->model->entryAt(g, i);
-                if (want.contains(e.path)) bytes += e.bytes;
-            }
-        }
-        d->statusRight->setText(
-            tr("已选 %1 项 · %2")
-                .arg(paths.size())
-                .arg(QLocale().formattedDataSize(bytes)));
-    });
+            [selectionChanged](const QStringList& paths) {
+                selectionChanged(paths, true);
+            });
+    connect(d->details, &BrowseDetailsView::selectionChanged, this,
+            [selectionChanged](const QStringList& paths) {
+                selectionChanged(paths, false);
+            });
 
     auto onFocusChanged = [this](const QString& path) {
         d->focusPath = path;
         BrowseModel::Entry e;
         if (entryByPath(d->model, path, e)) {
             d->info->showEntry(e);
-            d->statusRight->setText(e.name);
             // F27 片5:焦点视频且旁表未回补 → 兜底请求(可视区外/详情态
             // 未触发提取时,面板字段仍能补齐;队列自带去重/负缓存)。
             if (e.kind == BrowseModel::Kind::Video
@@ -877,8 +1371,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 VideoThumbQueue::instance()->request(path);
         } else {
             d->info->clear();
-            d->statusRight->clear();
         }
+        if (d->refreshSelectionUi) d->refreshSelectionUi();
     };
     connect(d->grid, &ThumbnailGridView::focusEntryChanged, this, onFocusChanged);
     connect(d->details, &BrowseDetailsView::focusEntryChanged, this, onFocusChanged);
@@ -1022,6 +1516,14 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 }
 
 FileBrowserWindow::~FileBrowserWindow() {
+    if (d && d->fileOpCancel)
+        d->fileOpCancel->store(true, std::memory_order_release);
+    if (d && d->fileOpWatcher)
+        disconnect(d->fileOpWatcher, nullptr, this, nullptr);
+    if (d) {
+        d->fileOpPool.clear();
+        d->fileOpPool.waitForDone();
+    }
     if (d && d->ctx) {
         if (auto* bus = d->ctx->eventBus()) {
             if (d->themeSub != 0)
@@ -1030,6 +1532,20 @@ FileBrowserWindow::~FileBrowserWindow() {
                 bus->unsubscribe(d->favSub);
         }
     }
+}
+
+void FileBrowserWindow::closeEvent(QCloseEvent* event) {
+    if (d && d->fileOpRunning) {
+        d->closeWhenIdle = true;
+        if (d->fileOpCancel)
+            d->fileOpCancel->store(true, std::memory_order_release);
+        if (d->fileOpProgressDialog)
+            d->fileOpProgressDialog->setLabelText(tr("正在停止文件操作…"));
+        hide();
+        event->ignore();
+        return;
+    }
+    QMainWindow::closeEvent(event);
 }
 
 void FileBrowserWindow::setDirectory(const QString& dir) {

@@ -4,17 +4,24 @@
 
 #include <QColor>
 #include <QDialog>
+#include <QFutureWatcher>
 #include <QImage>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 #include <QWidget>
+#include <QThreadPool>
+
+#include <atomic>
+#include <memory>
 
 class QComboBox;
 class QLabel;
 class QListWidget;
 class QPushButton;
 class QSpinBox;
+class QTimer;
+class QCloseEvent;
 
 namespace janus::core { class IImageSourceRegistry; }
 
@@ -45,6 +52,7 @@ public:
     // sources:解码用(支持全部格式);paths:参与拼接的图(超上限截断);baseName:导出默认主名。
     CollageDialog(janus::core::IImageSourceRegistry* sources, const QStringList& paths,
                   const QString& baseName, QWidget* parent = nullptr);
+    ~CollageDialog() override;
 
     // 测试观察(Q_INVOKABLE:E2E 经 meta-object 跨 DLL 边界调用)。
     Q_INVOKABLE int   imageCount() const { return int(m_images.size()); }
@@ -61,7 +69,21 @@ public:
     static constexpr int kMaxImages = 16;   // 拼接张数上限(超则截断,info 提示)
 
 private:
+    struct DecodeResult {
+        QVector<QImage> images;
+        QStringList names;
+        bool truncated = false;
+    };
+    struct ComposeResult {
+        quint64 generation = 0;
+        QImage image;
+    };
+
+    void beginDecode(janus::core::IImageSourceRegistry* sources,
+                     const QStringList& paths);
     void rebuild();          // 据控件重算合成 → 刷新预览与提示
+    void startCompose();
+    void applyComposite(const QImage& image);
     void refreshList();      // 由 m_names 重建清单(保留选中位)
     void moveCurrent(int delta);
     void removeCurrent();
@@ -70,11 +92,21 @@ private:
     CollageOptions optionsFromControls() const;
     QString currentSuffix() const;
 
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
+private:
+
     QVector<QImage> m_images;
     QStringList     m_names;
     QString         m_baseName;
     QColor          m_background = Qt::white;
     bool            m_truncated  = false;
+    bool            m_loading = true;
+    bool            m_composeRunning = false;
+    bool            m_composePending = false;
+    bool            m_closeWhenIdle = false;
+    quint64         m_composeGeneration = 0;
     QImage          m_composite;
 
     CollagePreview* m_preview = nullptr;
@@ -87,6 +119,14 @@ private:
     QComboBox*      m_format  = nullptr;
     QLabel*         m_info    = nullptr;
     QPushButton*    m_export  = nullptr;
+    QPushButton*    m_upBtn   = nullptr;
+    QPushButton*    m_downBtn = nullptr;
+    QPushButton*    m_removeBtn = nullptr;
+    QTimer*         m_rebuildTimer = nullptr;
+    QThreadPool     m_workerPool;
+    QFutureWatcher<DecodeResult>* m_decodeWatcher = nullptr;
+    QFutureWatcher<ComposeResult>* m_composeWatcher = nullptr;
+    std::shared_ptr<std::atomic_bool> m_cancelFlag;
 };
 
 }  // namespace janus::collage

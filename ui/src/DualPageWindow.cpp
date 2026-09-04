@@ -1,6 +1,7 @@
 #include "DualPageWindow.h"
 
 #include "DualPageController.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
 #include "janus/base/ConfigStore.h"
 
@@ -16,6 +17,9 @@
 #include <QRadialGradient>
 #include <QTimer>
 #include <QVariantAnimation>
+#include <QtConcurrentRun>
+
+#include <limits>
 
 namespace janus::ui {
 
@@ -81,6 +85,9 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
         m_title = QFileInfo(paths.first()).dir().dirName();
 
     m_decoded.setMaxCost(kDecodeBudgetKb);
+    m_decodePool.setMaxThreadCount(2);
+    m_decodePool.setExpiryTimeout(-1);
+    m_decodeGeneration = std::make_shared<std::atomic<quint64>>(0);
     m_ctrl = new DualPageController(this);
     m_ctrl->start(paths.size(), startIndex);
 
@@ -116,6 +123,16 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     poke();
 }
 
+DualPageWindow::~DualPageWindow() {
+    if (m_decodeGeneration)
+        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
+    for (auto* watcher : m_decodeWatchers)
+        disconnect(watcher, nullptr, this, nullptr);
+    m_decodePool.clear();
+    // janus-ui/registry 可能紧接着销毁；所有捕获其裸指针的任务必须先退出。
+    m_decodePool.waitForDone();
+}
+
 QImage DualPageWindow::decodePage(int page) {
     if (const QImage* cached = m_decoded.object(page))
         return *cached;
@@ -135,8 +152,96 @@ QImage DualPageWindow::decodePage(int page) {
 
 void DualPageWindow::refreshSpreadImages() {
     const Spread sp = m_ctrl->currentSpread();
-    m_leftImg  = (sp.left  >= 0) ? decodePage(sp.left)  : QImage();
-    m_rightImg = (sp.right >= 0) ? decodePage(sp.right) : QImage();
+    const quint64 generation =
+        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
+
+    const auto cached = [this](int page) {
+        if (page < 0) return QImage();
+        if (const QImage* image = m_decoded.object(page)) return *image;
+        return QImage();
+    };
+    m_leftImg = cached(sp.left);
+    m_rightImg = cached(sp.right);
+
+    // 当前跨页优先，随后预取相邻两页。快速翻页会提升代际，旧任务在下一张
+    // 开始前自行终止，迟到结果只进缓存，不会覆盖当前页。
+    QVector<int> pages;
+    const auto add = [this, &pages](int page) {
+        if (page < 0 || page >= m_paths.size() || pages.contains(page)
+            || m_decoded.contains(page))
+            return;
+        pages.push_back(page);
+    };
+    add(sp.left);
+    add(sp.right);
+    const int first = sp.left >= 0 ? sp.left : sp.right;
+    const int last = sp.right >= 0 ? sp.right : sp.left;
+    add(first - 2);
+    add(first - 1);
+    add(last + 1);
+    add(last + 2);
+    if (pages.isEmpty()) return;
+
+    for (const int requestedPage : pages) {
+        auto* watcher = new QFutureWatcher<SpreadDecodeResult>(this);
+        m_decodeWatchers.push_back(watcher);
+        connect(watcher, &QFutureWatcher<SpreadDecodeResult>::finished, this,
+                [this, watcher] {
+            const SpreadDecodeResult result = watcher->result();
+            m_decodeWatchers.removeAll(watcher);
+            watcher->deleteLater();
+            if (m_closeWhenIdle) {
+                if (m_decodeWatchers.isEmpty())
+                    QTimer::singleShot(0, this, &QWidget::close);
+                return;
+            }
+
+            const Spread current = m_ctrl->currentSpread();
+            bool repaint = false;
+            for (const DecodedPage& decoded : result.pages) {
+                if (decoded.image.isNull()) continue;   // 失败不缓存，后续导航可重试
+                const qint64 kb = qMax<qint64>(1, decoded.image.sizeInBytes() / 1024);
+                const int cost = int(qMin<qint64>(kb, std::numeric_limits<int>::max()));
+                m_decoded.insert(decoded.page, new QImage(decoded.image), cost);
+                // 即使单图大于 LRU 总预算被拒收，也要以强引用呈现当前页。
+                if (decoded.page == current.left) {
+                    m_leftImg = decoded.image;
+                    repaint = true;
+                }
+                if (decoded.page == current.right) {
+                    m_rightImg = decoded.image;
+                    repaint = true;
+                }
+            }
+            if (repaint) update();
+        });
+
+        auto* sources = m_sources;
+        const QStringList paths = m_paths;
+        const auto generationToken = m_decodeGeneration;
+        watcher->setFuture(QtConcurrent::run(
+            &m_decodePool,
+            [sources, paths, requestedPage, generationToken, generation] {
+                SpreadDecodeResult result;
+                result.generation = generation;
+                if (generationToken->load(std::memory_order_acquire) != generation)
+                    return result;
+                try {
+                    janus::base::HeavyWorkPermit permit;
+                    if (generationToken->load(std::memory_order_acquire) != generation)
+                        return result;
+                    QImage image;
+                    if (sources) {
+                        if (auto stream = sources->open(paths.at(requestedPage)))
+                            image = stream->readFrame(0);
+                    }
+                    result.pages.push_back({requestedPage, image});
+                } catch (...) {
+                    // 解码源/分配异常等价于本页失败；失败不入缓存，可导航重试。
+                }
+                return result;
+            }));
+    }
 }
 
 QRect DualPageWindow::canvasRect() const {
@@ -561,7 +666,15 @@ void DualPageWindow::mouseMoveEvent(QMouseEvent* e) {
 }
 
 void DualPageWindow::closeEvent(QCloseEvent* e) {
+    if (m_decodeGeneration)
+        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
     persist();
+    if (!m_decodeWatchers.isEmpty()) {
+        m_closeWhenIdle = true;
+        hide();
+        e->ignore();
+        return;
+    }
     QWidget::closeEvent(e);
 }
 

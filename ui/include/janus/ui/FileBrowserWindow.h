@@ -8,6 +8,7 @@
 #include <memory>
 
 namespace janus::core { class ICoreContext; }
+class QCloseEvent;
 
 namespace janus::ui {
 
@@ -28,6 +29,9 @@ signals:
     // F27 片5:视频激活 → 交组装层以系统默认播放器打开(设计 §2-T6:
     // 看图窗不解视频;窗口自身不起进程,与 openImageRequested 同构)。
     void openVideoExternallyRequested(const QString& path);
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
 
 private:
     struct Impl;

@@ -28,10 +28,13 @@ public:
     int  cachedThumbnailCountForTest() const { return m_cache.size(); }
 
     QString focusPath() const { return m_focusPath; }
+    QStringList selectedPaths() const;
 
     QString entryPathAt(const QPoint& viewportPos) const;   // 命中测试；无命中返回 {}
     QString hoverPathForTest() const { return m_hoverPath; }   // 片3:hover 态回读
     void    selectByPath(const QString& path);              // 程序化选中 + 发 focusEntryChanged
+    void    selectPaths(const QStringList& paths,
+                        const QString& focusPath = QString());
     void    activateFocused();                              // 发 activated(focusPath)
 
     // B1:收藏路径集(星角标数据源)。窗口层从 IFavoritesService 建集注入,
@@ -55,6 +58,7 @@ signals:
     void focusEntryChanged(const QString& path);
     void activated(const QString& path);
     void selectionChanged(const QStringList& paths);
+    void contextMenuRequested(const QPoint& globalPos, const QString& path);
 
 protected:
     void paintEvent(QPaintEvent* e) override;
@@ -75,6 +79,11 @@ private:
     void updateHoverFromCursor();
     // 垂直行步进(单一来源):缩略图高 + 名称区高 + 间距。定义于 .cpp(依赖匿名命名空间常量)。
     int rowPitch() const;
+    QStringList orderedEntryPaths() const;
+    void applySelection(const QSet<QString>& paths, const QString& focus,
+                        bool updateAnchor);
+    void selectWithModifiers(const QString& path,
+                             Qt::KeyboardModifiers modifiers);
 
     BrowseModel*     m_model = nullptr;
     ThumbnailLoader* m_loader = nullptr;
@@ -82,6 +91,8 @@ private:
     int   m_cols = 1;
     int   m_contentH = 0;
     QString m_focusPath;
+    QString m_anchorPath;
+    QSet<QString> m_selectedPaths;
     QString m_hoverPath;   // S-BROWSE 片3:hover 单元(描边 accent-line)
 
     QHash<QString, QPixmap> m_cache;

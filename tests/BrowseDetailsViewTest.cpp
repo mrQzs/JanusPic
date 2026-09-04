@@ -259,6 +259,76 @@ private slots:
         QCOMPARE(focus.at(0).at(0).toString(), QDir(tmp.path()).absoluteFilePath("only.png"));
     }
 
+    void extendedSelectionEmitsAllRowsInModelOrder() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("a.png"), 10, 10);
+        writePng(d.filePath("b.png"), 10, 10);
+        writePng(d.filePath("c.png"), 10, 10);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        BrowseDetailsView view; view.setModel(&model);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        QCOMPARE(tree->selectionMode(), QAbstractItemView::ExtendedSelection);
+        const QModelIndex group = tree->model()->index(0, 0);
+        const QModelIndex a = tree->model()->index(0, 0, group);
+        const QModelIndex c = tree->model()->index(2, 0, group);
+        QSignalSpy selected(&view, &BrowseDetailsView::selectionChanged);
+        tree->selectionModel()->select(
+            c, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        tree->selectionModel()->select(
+            a, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        QTRY_COMPARE(view.selectedPaths().size(), 2);
+        QCOMPARE(view.selectedPaths(),
+                 (QStringList{d.absoluteFilePath("a.png"),
+                              d.absoluteFilePath("c.png")}));
+        QVERIFY(selected.count() >= 2);
+    }
+
+    void contextMenuPreservesMultiSelectionAndSelectsNewRow() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        writePng(d.filePath("a.png"), 10, 10);
+        writePng(d.filePath("b.png"), 10, 10);
+        writePng(d.filePath("c.png"), 10, 10);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        BrowseDetailsView view; view.setModel(&model);
+        view.resize(700, 480);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        const QModelIndex group = tree->model()->index(0, 0);
+        const QModelIndex a = tree->model()->index(0, 0, group);
+        const QModelIndex b = tree->model()->index(1, 0, group);
+        const QModelIndex c = tree->model()->index(2, 0, group);
+        const QString pa = d.absoluteFilePath("a.png");
+        const QString pb = d.absoluteFilePath("b.png");
+        const QString pc = d.absoluteFilePath("c.png");
+        view.selectPaths({pa, pc}, pc);
+        QSignalSpy menu(&view, &BrowseDetailsView::contextMenuRequested);
+
+        QVERIFY(QMetaObject::invokeMethod(
+            tree->viewport(), "customContextMenuRequested", Qt::DirectConnection,
+            Q_ARG(QPoint, tree->visualRect(c).center())));
+        QCOMPARE(view.selectedPaths(), (QStringList{pa, pc}));
+        QCOMPARE(menu.count(), 1);
+
+        QVERIFY(QMetaObject::invokeMethod(
+            tree->viewport(), "customContextMenuRequested", Qt::DirectConnection,
+            Q_ARG(QPoint, tree->visualRect(b).center())));
+        QCOMPARE(view.selectedPaths(), QStringList{pb});
+        QCOMPARE(menu.count(), 2);
+        Q_UNUSED(a);
+    }
+
     void focusReEmitsAfterReset() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir d(tmp.path());

@@ -1,11 +1,13 @@
 #include "BatchDialog.h"
 
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
@@ -13,7 +15,6 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -25,6 +26,7 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 using batch_engine::Step;
 using batch_engine::StepType;
@@ -83,6 +85,9 @@ BatchDialog::BatchDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     setWindowTitle(QStringLiteral("批量处理"));
     const int fh = fontMetrics().height();
     resize(fh * 74, fh * 40);
+    m_previewGeneration = std::make_shared<std::atomic<quint64>>(0);
+    m_previewPool.setMaxThreadCount(1);
+    m_previewPool.setExpiryTimeout(-1);
 
     // 默认流水线（设计稿 3 步；"调色预设"以内置滤镜落地，见 BatchEngine 注）。
     Step resizeStep;   resizeStep.type = StepType::Resize;
@@ -103,6 +108,28 @@ BatchDialog::BatchDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     refreshQueueFoot();
     refreshFooterIdle();
     refreshNamePreview();
+
+    m_workerPool.setMaxThreadCount(1);
+    m_workerPool.setExpiryTimeout(-1);
+    m_workWatcher = new QFutureWatcher<WorkResult>(this);
+    connect(m_workWatcher, &QFutureWatcher<WorkResult>::finished, this, [this] {
+        if (!m_workWatcher->future().isValid()) return;
+        consumeResult(m_workWatcher->result());
+    });
+}
+
+BatchDialog::~BatchDialog() {
+    if (m_cancelFlag) m_cancelFlag->store(true, std::memory_order_release);
+    if (m_previewGeneration)
+        m_previewGeneration->fetch_add(1, std::memory_order_acq_rel);
+    if (m_workWatcher) disconnect(m_workWatcher, nullptr, this, nullptr);
+    for (auto* watcher : m_previewWatchers)
+        disconnect(watcher, nullptr, this, nullptr);
+    m_workerPool.clear();
+    m_previewPool.clear();
+    // 插件 DLL 可能紧接着卸载；不能让仍在执行其代码的 lambda 越过析构。
+    m_workerPool.waitForDone();
+    m_previewPool.waitForDone();
 }
 
 QWidget* BatchDialog::buildQueueColumn() {
@@ -288,8 +315,8 @@ QWidget* BatchDialog::buildPipelineColumn() {
 }
 
 // 片9:取队列选中项(无选中取首项)限宽解码,前图直显,后图按当前
-// 流水线跑 applyPipeline。队列空回占位。小图(≤160px)同步计算,
-// 不引入线程(services 指针的线程契约未定义,保守在 GUI 线程)。
+// 流水线跑 applyPipeline。解码/元数据/效果计算全部在 worker；即便 codec
+// 不能原生缩放、需要扫描整份压缩数据，也不会阻塞 GUI。
 // 注:预览是效果近似——尺寸类步骤按小图跑(Resize noUpscale 会跳过、
 // 水印/边框比例按 160px 算),不代表最终输出尺寸(Codex 片9中级项注记)。
 void BatchDialog::updateEffectPreview() {
@@ -305,59 +332,92 @@ void BatchDialog::updateEffectPreview() {
         return;
     }
     const QString path = m_queue[row].path;
-    // RAW 无缩略流时 QImageReader 限宽解码仍可能全幅反马赛克,GUI 线程
-    // 会卡分钟级——RAW 源诚实降级为占位(Codex 片9高级项)。
-    // 与 core/src/RawImageSource.cpp 的 RAW 表同步(srw/pef/erf 补齐,
-    // Codex 片10a 中级项);此处仅作预览降级判定,漏项只影响体验不致错。
-    static const QSet<QString> kRawExts{
-        QStringLiteral("arw"), QStringLiteral("cr2"), QStringLiteral("cr3"),
-        QStringLiteral("nef"), QStringLiteral("dng"), QStringLiteral("orf"),
-        QStringLiteral("raf"), QStringLiteral("rw2"), QStringLiteral("srw"),
-        QStringLiteral("pef"), QStringLiteral("erf")};
-    if (kRawExts.contains(QFileInfo(path).suffix().toLower())) {
-        m_previewBefore->setText(QStringLiteral("RAW 源\n不生成预览"));
-        m_previewBefore->setPixmap(QPixmap());
-        m_previewAfter->setText(QStringLiteral("RAW 源\n不生成预览"));
-        m_previewAfter->setPixmap(QPixmap());
-        return;
-    }
-    QImageReader reader(path);
-    reader.setAutoTransform(true);
-    const QSize sz = reader.size();
-    if (sz.isValid())
-        reader.setScaledSize(sz.scaled(160, 120, Qt::KeepAspectRatio));
-    const QImage before = reader.read();
-    if (before.isNull()) {
-        m_previewBefore->setText(QStringLiteral("无预览"));
-        m_previewAfter->setText(QStringLiteral("无预览"));
-        return;
-    }
-    // metadata 按 path 缓存:步骤开关/排序高频重算不重复解析 EXIF
-    // (Codex 片9中级项)。
-    if (m_previewMetaPath != path) {
-        m_previewMeta = janus::core::readImageMetadata(path);
-        m_previewMetaPath = path;
-    }
-    // Frame 铭牌 caption 与正式处理同构(相机 · 焦段 · 光圈 · 快门 · ISO),
-    // 预览所见即输出所得(Codex 片9低级项)。
-    QString caption;
-    if (!m_previewMeta.cameraModel.isEmpty()) {
-        QStringList parts{m_previewMeta.cameraModel};
-        if (!m_previewMeta.focalLength.isEmpty())  parts << m_previewMeta.focalLength;
-        if (!m_previewMeta.fNumber.isEmpty())      parts << m_previewMeta.fNumber;
-        if (!m_previewMeta.exposureTime.isEmpty()) parts << m_previewMeta.exposureTime;
-        if (!m_previewMeta.isoSpeed.isEmpty())
-            parts << QStringLiteral("ISO ") + m_previewMeta.isoSpeed;
-        caption = parts.join(QStringLiteral(" · "));
-    }
-    const QImage after = batch_engine::applyPipeline(
-        before, m_steps, services(), m_previewMeta.orientation, caption);
-    // 按 label 当前尺寸适配(窗口缩放不裁切,Codex 片9中级项)。
-    const QImage shownAfter = after.isNull() ? before : after;
-    m_previewBefore->setPixmap(QPixmap::fromImage(before).scaled(
-        m_previewBefore->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    m_previewAfter->setPixmap(QPixmap::fromImage(shownAfter).scaled(
-        m_previewAfter->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    const quint64 generation =
+        m_previewGeneration->load(std::memory_order_acquire);
+    const auto token = m_previewGeneration;
+    const auto steps = m_steps;
+    const auto svc = services();
+    auto* sources = m_ctx ? m_ctx->imageSources() : nullptr;
+    const bool metadataCached = m_previewMetaPath == path;
+    const auto cachedMetadata = m_previewMeta;
+
+    m_previewBefore->setText(QStringLiteral("加载中…"));
+    m_previewAfter->setText(QStringLiteral("加载中…"));
+    auto* watcher = new QFutureWatcher<PreviewResult>(this);
+    m_previewWatchers.push_back(watcher);
+    connect(watcher, &QFutureWatcher<PreviewResult>::finished, this,
+            [this, watcher] {
+        const PreviewResult result = watcher->result();
+        m_previewWatchers.removeAll(watcher);
+        watcher->deleteLater();
+        if (m_closeWhenIdle && !m_running && m_previewWatchers.isEmpty()) {
+            QTimer::singleShot(0, this, &QWidget::close);
+            return;
+        }
+        if (result.generation
+                != m_previewGeneration->load(std::memory_order_acquire))
+            return;
+        if (result.before.isNull()) {
+            m_previewBefore->setText(QStringLiteral("无预览"));
+            m_previewAfter->setText(QStringLiteral("无预览"));
+            return;
+        }
+        m_previewMetaPath = result.path;
+        m_previewMeta = result.metadata;
+        const QImage shownAfter = result.after.isNull() ? result.before : result.after;
+        // QPixmap 只在 GUI 线程创建；按 label 当前尺寸适配，窗口缩放不裁切。
+        m_previewBefore->setPixmap(QPixmap::fromImage(result.before).scaled(
+            m_previewBefore->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_previewAfter->setPixmap(QPixmap::fromImage(shownAfter).scaled(
+            m_previewAfter->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    });
+
+    watcher->setFuture(QtConcurrent::run(
+        &m_previewPool,
+        [sources, path, steps, svc, token, generation, metadataCached,
+         cachedMetadata] {
+            PreviewResult result;
+            result.generation = generation;
+            result.path = path;
+            if (token->load(std::memory_order_acquire) != generation) return result;
+            const auto generate = [&]() -> PreviewResult {
+                janus::base::HeavyWorkPermit permit;
+                if (token->load(std::memory_order_acquire) != generation)
+                    return result;
+                if (sources) {
+                    if (auto stream = sources->open(path))
+                        result.before = stream->readFrameScaled(0, QSize(160, 120));
+                }
+                if (result.before.isNull()
+                    || token->load(std::memory_order_acquire) != generation)
+                    return result;
+                result.metadata = metadataCached
+                    ? cachedMetadata : janus::core::readImageMetadata(path);
+                QString caption;
+                if (!result.metadata.cameraModel.isEmpty()) {
+                    QStringList parts{result.metadata.cameraModel};
+                    if (!result.metadata.focalLength.isEmpty())
+                        parts << result.metadata.focalLength;
+                    if (!result.metadata.fNumber.isEmpty())
+                        parts << result.metadata.fNumber;
+                    if (!result.metadata.exposureTime.isEmpty())
+                        parts << result.metadata.exposureTime;
+                    if (!result.metadata.isoSpeed.isEmpty())
+                        parts << QStringLiteral("ISO ") + result.metadata.isoSpeed;
+                    caption = parts.join(QStringLiteral(" · "));
+                }
+                result.after = batch_engine::applyPipeline(
+                    result.before, steps, svc, result.metadata.orientation, caption);
+                return result;
+            };
+            try {
+                return generate();
+            } catch (...) {
+                result.before = QImage();
+                result.after = QImage();
+                return result;
+            }
+        }));
 }
 
 QWidget* BatchDialog::buildOutputColumn() {
@@ -572,6 +632,7 @@ void BatchDialog::refreshQueueRow(int index) {
     case ItemState::Done: row->setText(1, QStringLiteral("完成")); break;
     case ItemState::Err:  row->setText(1, QStringLiteral("失败")); break;
     case ItemState::Skip: row->setText(1, QStringLiteral("跳过")); break;
+    case ItemState::Cancelled: row->setText(1, QStringLiteral("已取消")); break;
     }
     if (!q.detail.isEmpty()) row->setToolTip(1, q.detail);
 }
@@ -595,6 +656,9 @@ void BatchDialog::refreshPipelineList() {
 }
 
 void BatchDialog::schedulePreview() {
+    if (m_closeWhenIdle) return;
+    if (m_previewGeneration)
+        m_previewGeneration->fetch_add(1, std::memory_order_acq_rel);
     if (m_previewTimer) m_previewTimer->start();   // 重启即 debounce
 }
 
@@ -673,14 +737,31 @@ void BatchDialog::startProcessing() {
     }
     m_running = true;
     m_cancelRequested = false;
+    m_closeWhenIdle = false;
     m_cursor = 0;
     m_okCount = m_skipCount = m_failCount = 0;
     m_seq = 0;
+    m_runSteps = m_steps;
+    m_runServices = services();
+    m_runSpec = outputSpec();
+    m_runKeepSubdirs = m_keepSubdirs->isChecked();
+    m_runSources = m_ctx ? m_ctx->imageSources() : nullptr;
+    m_runCommonRoot.clear();
+    if (m_runKeepSubdirs) {
+        QVector<QString> dirs;
+        dirs.reserve(m_queue.size());
+        for (const QueueItem& q : m_queue)
+            dirs.push_back(QFileInfo(q.path).absolutePath());
+        m_runCommonRoot = commonRootOf(dirs);
+    }
+    m_cancelFlag = std::make_shared<std::atomic_bool>(false);
     for (QueueItem& q : m_queue) { q.state = ItemState::Wait; q.detail.clear(); }
     for (int i = 0; i < m_queue.size(); ++i) refreshQueueRow(i);
     m_elapsed.start();
     m_startBtn->setText(QStringLiteral("处理中…"));
     m_startBtn->setEnabled(false);
+    m_cancelBtn->setText(QStringLiteral("取消"));
+    m_cancelBtn->setEnabled(true);
     m_statusDot->setStyleSheet(QStringLiteral("color:#d6499b;"));
     // 立即反映运行态：重跑时不能让上一轮的"完成…"残留到首张开始前。
     m_statusText->setText(QStringLiteral("正在处理（0 / %1）").arg(m_queue.size()));
@@ -702,84 +783,108 @@ void BatchDialog::processNext() {
                               .arg(index + 1)
                               .arg(m_queue.size()));
 
-    // 解码（经内核 ImageSourceRegistry，含 RAW 缩略图级）。
-    // R1/T4.2 Codex 复核(高):registry 拒绝即终止——此前 `src.load(path)`
-    // 兜底会把专用源(SVG 净化/HEIF/TIFF 像素上限)已拒绝的文件重新交给
-    // Qt 原生加载器无护栏重开,绕过安全边界(P37 同类高危回退绕过先例)。
-    QImage src;
-    if (m_ctx && m_ctx->imageSources()) {
-        if (auto stream = m_ctx->imageSources()->open(item.path))
-            src = stream->readFrame(0);
-    }
+    const QString path = item.path;
+    const int seq = ++m_seq;
+    const auto steps = m_runSteps;
+    const auto svc = m_runServices;
+    auto spec = m_runSpec;
+    const QString commonRoot = m_runCommonRoot;
+    const bool keepSubdirs = m_runKeepSubdirs;
+    auto* sources = m_runSources;
+    const auto cancelled = m_cancelFlag;
 
-    if (src.isNull()) {
-        item.state = ItemState::Err;
-        item.detail = QStringLiteral("无法解码");
-        ++m_failCount;
-    } else {
-        const auto meta = janus::core::readImageMetadata(item.path);
-        QString caption;
-        if (!meta.cameraModel.isEmpty()) {
-            QStringList parts{meta.cameraModel};
-            if (!meta.focalLength.isEmpty())  parts << meta.focalLength;
-            if (!meta.fNumber.isEmpty())      parts << meta.fNumber;
-            if (!meta.exposureTime.isEmpty()) parts << meta.exposureTime;
-            if (!meta.isoSpeed.isEmpty())
-                parts << QStringLiteral("ISO ") + meta.isoSpeed;
-            caption = parts.join(QStringLiteral(" · "));
-        }
-        const QImage out = batch_engine::applyPipeline(
-            src, m_steps, services(), meta.orientation, caption);
-        if (out.isNull()) {
-            item.state = ItemState::Err;
-            item.detail = QStringLiteral("流水线失败");
-            ++m_failCount;
-        } else {
-            batch_engine::OutputSpec spec = outputSpec();
-            // 保留子目录结构：相对全队列共同根镜像层级。
-            if (m_keepSubdirs->isChecked()) {
-                QVector<QString> dirs;
-                for (const QueueItem& q : m_queue)
-                    dirs.push_back(QFileInfo(q.path).absolutePath());
-                const QString root = commonRootOf(dirs);
-                if (!root.isEmpty()) {
-                    const QString rel = QDir(root).relativeFilePath(
-                        QFileInfo(item.path).absolutePath());
+    m_workWatcher->setFuture(QtConcurrent::run(
+        &m_workerPool,
+        [index, path, seq, steps, svc, spec, commonRoot, keepSubdirs,
+         sources, cancelled]() mutable -> WorkResult {
+            const auto wasCancelled = [&] {
+                return cancelled && cancelled->load(std::memory_order_acquire);
+            };
+            if (wasCancelled())
+                return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+
+            const auto process = [&]() -> WorkResult {
+                // 解码、整图滤镜与编码共享进程级重任务预算。底层 codec/服务若也
+                // 获取 permit，会由 HeavyWorkPermit 的同线程重入语义安全复用。
+                janus::base::HeavyWorkPermit permit;
+                if (wasCancelled())
+                    return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+
+                // 只经受护栏约束的 ImageSourceRegistry 解码，不做原生加载回退。
+                QImage src;
+                if (sources) {
+                    if (auto stream = sources->open(path)) src = stream->readFrame(0);
+                }
+                if (wasCancelled())
+                    return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+                if (src.isNull())
+                    return {index, WorkState::Err, QStringLiteral("无法解码")};
+
+                const auto meta = janus::core::readImageMetadata(path);
+                QString caption;
+                if (!meta.cameraModel.isEmpty()) {
+                    QStringList parts{meta.cameraModel};
+                    if (!meta.focalLength.isEmpty())  parts << meta.focalLength;
+                    if (!meta.fNumber.isEmpty())      parts << meta.fNumber;
+                    if (!meta.exposureTime.isEmpty()) parts << meta.exposureTime;
+                    if (!meta.isoSpeed.isEmpty())
+                        parts << QStringLiteral("ISO ") + meta.isoSpeed;
+                    caption = parts.join(QStringLiteral(" · "));
+                }
+                const QImage out = batch_engine::applyPipeline(
+                    src, steps, svc, meta.orientation, caption);
+                if (wasCancelled())
+                    return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+                if (out.isNull())
+                    return {index, WorkState::Err, QStringLiteral("流水线失败")};
+
+                if (keepSubdirs && !commonRoot.isEmpty()) {
+                    const QString rel = QDir(commonRoot).relativeFilePath(
+                        QFileInfo(path).absolutePath());
                     if (!rel.isEmpty() && rel != QStringLiteral(".")) {
                         spec.dir = QDir(spec.dir).absoluteFilePath(rel);
-                        QDir().mkpath(spec.dir);
+                        if (!QDir().mkpath(spec.dir))
+                            return {index, WorkState::Err,
+                                    QStringLiteral("无法创建输出子目录")};
                     }
                 }
+                bool skipped = false;
+                QString note;
+                const QString written = batch_engine::writeOutput(
+                    out, path, spec, seq, QString(), &skipped, &note);
+                if (!written.isEmpty())
+                    return {index, WorkState::Done,
+                            note.isEmpty() ? written
+                                           : written + QStringLiteral(" · ") + note};
+                if (skipped)
+                    return {index, WorkState::Skip,
+                            note.isEmpty() ? QStringLiteral("同名冲突 · 跳过") : note};
+                return {index, WorkState::Err, QStringLiteral("写盘失败")};
+            };
+            try {
+                return process();
+            } catch (...) {
+                // 插件服务接口不承诺 noexcept；异常只能收敛成单项失败，不能
+                // 由 QFuture::result() 穿回 GUI 事件循环。
+                return {index, WorkState::Err, QStringLiteral("处理异常")};
             }
-            bool skipped = false;
-            QString note;
-            const QString written = batch_engine::writeOutput(
-                out, item.path, spec, ++m_seq, QString(), &skipped, &note);
-            if (!written.isEmpty()) {
-                item.state = ItemState::Done;
-                item.detail = note.isEmpty()
-                    ? written
-                    : written + QStringLiteral(" · ") + note;
-                ++m_okCount;
-            } else if (skipped) {
-                item.state = ItemState::Skip;
-                // note 非空=非「同名冲突」的跳过原因(如命名模板越出输出目录,
-                // 审查发现 H3):须如实回传,不再一律标成同名冲突。
-                item.detail = note.isEmpty()
-                    ? QStringLiteral("同名冲突 · 跳过")
-                    : note;
-                ++m_skipCount;
-            } else {
-                item.state = ItemState::Err;
-                item.detail = QStringLiteral("写盘失败");
-                ++m_failCount;
-            }
-        }
+        }));
+}
+
+void BatchDialog::consumeResult(const WorkResult& result) {
+    if (!m_running || result.index < 0 || result.index >= m_queue.size()) return;
+    QueueItem& item = m_queue[result.index];
+    item.detail = result.detail;
+    switch (result.state) {
+    case WorkState::Done:      item.state = ItemState::Done; ++m_okCount; break;
+    case WorkState::Err:       item.state = ItemState::Err; ++m_failCount; break;
+    case WorkState::Skip:      item.state = ItemState::Skip; ++m_skipCount; break;
+    case WorkState::Cancelled: item.state = ItemState::Cancelled; break;
     }
-    refreshQueueRow(index);
-    m_progress->setValue(index + 1);
+    refreshQueueRow(result.index);
+    m_progress->setValue(result.index + 1);
     // ETA：按已处理平均耗时外推剩余。
-    const int done = index + 1;
+    const int done = result.index + 1;
     const int remain = int(m_queue.size()) - done;
     if (remain > 0 && m_elapsed.elapsed() > 0) {
         const qint64 eta = m_elapsed.elapsed() / done * remain;
@@ -791,9 +896,20 @@ void BatchDialog::processNext() {
 }
 
 void BatchDialog::finishRun() {
+    if (m_cancelRequested) {
+        for (int i = 0; i < m_queue.size(); ++i) {
+            QueueItem& item = m_queue[i];
+            if (item.state != ItemState::Wait && item.state != ItemState::Run) continue;
+            item.state = ItemState::Cancelled;
+            item.detail = QStringLiteral("未处理（任务已取消）");
+            refreshQueueRow(i);
+        }
+    }
     m_running = false;
     m_startBtn->setEnabled(true);
     m_startBtn->setText(QStringLiteral("重新开始"));
+    m_cancelBtn->setText(QStringLiteral("关闭"));
+    m_cancelBtn->setEnabled(true);
     const double secs = double(m_elapsed.elapsed()) / 1000.0;
     if (m_cancelRequested) {
         m_statusDot->setStyleSheet(QStringLiteral("color:#f2a93b;"));
@@ -805,10 +921,30 @@ void BatchDialog::finishRun() {
         m_statusText->setText(
             QStringLiteral("完成 · %1 成功 · %2 跳过 · %3 失败")
                 .arg(m_okCount).arg(m_skipCount).arg(m_failCount));
-        if (m_openWhenDone->isChecked() && m_okCount > 0)
-            QDesktopServices::openUrl(QUrl::fromLocalFile(m_outDir->text()));
+        if (m_runSpec.openWhenDone && m_okCount > 0)
+            QDesktopServices::openUrl(QUrl::fromLocalFile(m_runSpec.dir));
     }
     m_etaText->setText(QStringLiteral("用时 %1s").arg(secs, 0, 'f', 1));
+    if (m_closeWhenIdle) QTimer::singleShot(0, this, &QWidget::close);
 }
 
-void BatchDialog::cancelRun() { m_cancelRequested = true; }
+void BatchDialog::cancelRun() {
+    if (!m_running || m_cancelRequested) return;
+    m_cancelRequested = true;
+    if (m_cancelFlag) m_cancelFlag->store(true, std::memory_order_release);
+    m_cancelBtn->setEnabled(false);
+    m_statusText->setText(QStringLiteral("正在取消…"));
+}
+
+void BatchDialog::closeEvent(QCloseEvent* event) {
+    if (m_running || !m_previewWatchers.isEmpty()) {
+        m_closeWhenIdle = true;
+        if (m_running) cancelRun();
+        if (m_previewGeneration)
+            m_previewGeneration->fetch_add(1, std::memory_order_acq_rel);
+        hide();
+        event->ignore();
+        return;
+    }
+    QDialog::closeEvent(event);
+}

@@ -11,6 +11,7 @@
 #include <QItemSelectionModel>
 #include <QLocale>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QTimer>
@@ -139,8 +140,16 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
     m_tree->setUniformRowHeights(false);
     m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tree->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_tree->setModel(new QStandardItemModel(m_tree));
+    m_tree->viewport()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_tree->viewport(), &QWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) {
+        const QString path = pathFromIndex(m_tree->indexAt(pos));
+        if (!path.isEmpty() && !selectedPaths().contains(path))
+            selectPaths({path}, path);
+        emit contextMenuRequested(m_tree->viewport()->mapToGlobal(pos), path);
+    });
     // 片4:缩略列 44×32 档(字高派生);表头随 QSS 段(rebuildStyleSheet)。
     const int fh = fontMetrics().height();
     m_tree->setIconSize(QSize(qRound(fh * 2.75), fh * 2));
@@ -178,6 +187,8 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
                 m_lastFocusPath = path;
                 emit focusEntryChanged(path);
             });
+    connect(m_tree->selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, [this] { emit selectionChanged(selectedPaths()); });
     connect(m_tree, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const QString path = pathFromIndex(index);
         if (!path.isEmpty()) emit activated(path);
@@ -281,6 +292,57 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
                 });
     }
     rebuild();
+}
+
+QStringList BrowseDetailsView::selectedPaths() const {
+    QStringList paths;
+    if (!m_tree || !m_tree->model() || !m_tree->selectionModel()) return paths;
+    auto* model = m_tree->model();
+    auto* selection = m_tree->selectionModel();
+    for (int g = 0; g < model->rowCount(); ++g) {
+        const QModelIndex group = model->index(g, 0);
+        for (int row = 0; row < model->rowCount(group); ++row) {
+            const QModelIndex index = model->index(row, 0, group);
+            if (!selection->isRowSelected(row, group)) continue;
+            const QString path = pathFromIndex(index);
+            if (!path.isEmpty()) paths.push_back(path);
+        }
+    }
+    return paths;
+}
+
+void BrowseDetailsView::selectPaths(const QStringList& paths,
+                                    const QString& focusPath) {
+    if (!m_tree || !m_tree->model() || !m_tree->selectionModel()) return;
+    const QSet<QString> wanted(paths.begin(), paths.end());
+    auto* model = m_tree->model();
+    auto* selection = m_tree->selectionModel();
+    QModelIndex first;
+    QModelIndex focus;
+    {
+        const QSignalBlocker blocker(selection);
+        selection->clearSelection();
+        for (int g = 0; g < model->rowCount(); ++g) {
+            const QModelIndex group = model->index(g, 0);
+            for (int row = 0; row < model->rowCount(group); ++row) {
+                const QModelIndex index = model->index(row, 0, group);
+                const QString path = pathFromIndex(index);
+                if (!wanted.contains(path)) continue;
+                selection->select(index, QItemSelectionModel::Select
+                                           | QItemSelectionModel::Rows);
+                if (!first.isValid()) first = index;
+                if (path == focusPath) focus = index;
+            }
+        }
+        if (!focus.isValid()) focus = first;
+        selection->setCurrentIndex(focus, QItemSelectionModel::NoUpdate);
+    }
+    const QString newFocus = pathFromIndex(focus);
+    if (newFocus != m_lastFocusPath) {
+        m_lastFocusPath = newFocus;
+        emit focusEntryChanged(newFocus);
+    }
+    emit selectionChanged(selectedPaths());
 }
 
 void BrowseDetailsView::setStarredPaths(const QSet<QString>& paths) {

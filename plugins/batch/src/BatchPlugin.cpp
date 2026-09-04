@@ -55,22 +55,33 @@ public:
         return m_ctx->commands()->registerCommand(cmd);
     }
 
+    // PluginManager 两阶段关停会先调用所有 deactivate；在任何兄弟服务进入
+    // shutdown 前同步取消并排空批处理 worker，避免其服务裸指针跨越销毁。
+    void deactivate() override { destroyDialog(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kBatchCommandId));
-        // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
-        // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        destroyDialog();
         m_ctx = nullptr;
     }
 
 private:
+    void destroyDialog() {
+        // 同步销毁(勿 deleteLater)：析构会取消并 waitForDone，确保后台 lambda
+        // 不越过插件/服务生命周期。先清 QPointer，防 destroyed 回调重入。
+        if (auto* dialog = m_dialog.data()) {
+            m_dialog = nullptr;
+            dialog->hide();
+            delete dialog;
+        }
+        m_archiveLease.reset();
+    }
+
     void onBatch() {
         if (!m_ctx) return;
         if (m_dialog && !m_dialog->isVisible()) {
-            m_dialog->deleteLater();
-            m_dialog = nullptr;
+            destroyDialog();
         }
         if (m_dialog) {
             m_dialog->raise();

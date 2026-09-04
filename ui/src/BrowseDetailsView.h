@@ -34,10 +34,15 @@ public:
 
     // 片4:收藏路径集(设计 .det-name .star 名称旁星)。窗口层与网格同源注入。
     void setStarredPaths(const QSet<QString>& paths);
+    QStringList selectedPaths() const;
+    void selectPaths(const QStringList& paths,
+                     const QString& focusPath = QString());
 
 signals:
     void focusEntryChanged(const QString& path);
     void activated(const QString& path);
+    void selectionChanged(const QStringList& paths);
+    void contextMenuRequested(const QPoint& globalPos, const QString& path);
 
 protected:
     void showEvent(QShowEvent* e) override;      // 显示时才补发缩略请求

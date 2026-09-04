@@ -9,6 +9,7 @@
 
 #include <QCursor>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QMouseEvent>
 #include <QLocale>
 #include <QPainter>
@@ -37,6 +38,13 @@ bool isRawExt(const QString& ext) {
 
 ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(parent) {
     viewport()->setMouseTracking(true);   // S-BROWSE 片3:hover 态
+    viewport()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(viewport(), &QWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) {
+        const QString path = entryPathAt(pos);
+        if (!path.isEmpty() && !m_selectedPaths.contains(path)) selectByPath(path);
+        emit contextMenuRequested(viewport()->mapToGlobal(pos), path);
+    });
 
     setFocusPolicy(Qt::StrongFocus);   // 否则滚动区控件拿不到键盘焦点,Return/Enter 处理形同虚设
     verticalScrollBar()->setSingleStep(24);
@@ -216,6 +224,13 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 // 单元整体(含名称区)不在脏区:跳过,文本整形也省掉。
                 if (!dirty.intersects(cellFull)) continue;
 
+                const bool selected = m_selectedPaths.contains(e.path);
+                if (selected) {
+                    QColor selection = highlight;
+                    selection.setAlpha(28);
+                    p.fillRect(cellFull.adjusted(-2, -2, 2, 1), selection);
+                }
+
                 // 缩略图(缓存命中即画,否则占位 + 请求)
                 if (!e.isFolder) {
                     const bool isVideo = e.kind == BrowseModel::Kind::Video;
@@ -305,15 +320,15 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 }
                 // S-BROWSE 片3 hover 描边(设计 outline accent-line):
                 // 选中优先覆盖。
-                if (e.path == m_hoverPath && e.path != m_focusPath) {
+                if (e.path == m_hoverPath && !selected) {
                     QColor line = highlight;
                     line.setAlpha(120);
                     p.setPen(QPen(line, 1));
                     p.drawRect(thumbRect.adjusted(0, 0, -1, -1));
                 }
                 // 选中描边:adjusted(1,1,-1,-1) 内缩 1px,避免描边在单元边缘被裁剪
-                if (e.path == m_focusPath) {
-                    p.setPen(QPen(highlight, 2));
+                if (selected) {
+                    p.setPen(QPen(highlight, e.path == m_focusPath ? 2.0 : 1.0));
                     p.drawRect(thumbRect.adjusted(1, 1, -1, -1));
                 }
                 // 徽标(设计 badge):RAW/GIF 左上角小签。
@@ -486,11 +501,87 @@ QString ThumbnailGridView::entryPathAt(const QPoint& vp) const {
 }
 
 void ThumbnailGridView::selectByPath(const QString& path) {
-    if (path == m_focusPath) return;
-    m_focusPath = path;
+    selectPaths(path.isEmpty() ? QStringList() : QStringList{path}, path);
+}
+
+QStringList ThumbnailGridView::orderedEntryPaths() const {
+    QStringList paths;
+    if (!m_model) return paths;
+    for (int g = 0; g < m_model->groupCount(); ++g)
+        for (int i = 0; i < m_model->itemCount(g); ++i)
+            paths.push_back(m_model->entryAt(g, i).path);
+    return paths;
+}
+
+QStringList ThumbnailGridView::selectedPaths() const {
+    QStringList selected;
+    for (const QString& path : orderedEntryPaths())
+        if (m_selectedPaths.contains(path)) selected.push_back(path);
+    return selected;
+}
+
+void ThumbnailGridView::applySelection(const QSet<QString>& paths,
+                                       const QString& focus,
+                                       bool updateAnchor) {
+    const bool selectionChangedNow = paths != m_selectedPaths;
+    const bool focusChanged = focus != m_focusPath;
+    if (!selectionChangedNow && !focusChanged
+        && (!updateAnchor || m_anchorPath == focus))
+        return;
+    m_selectedPaths = paths;
+    m_focusPath = focus;
+    if (updateAnchor) m_anchorPath = focus;
     viewport()->update();
-    emit focusEntryChanged(m_focusPath);
-    emit selectionChanged(m_focusPath.isEmpty() ? QStringList() : QStringList{m_focusPath});
+    if (focusChanged) emit focusEntryChanged(m_focusPath);
+    if (selectionChangedNow) emit selectionChanged(selectedPaths());
+}
+
+void ThumbnailGridView::selectPaths(const QStringList& paths,
+                                    const QString& focusPath) {
+    const QSet<QString> wanted(paths.begin(), paths.end());
+    QSet<QString> valid;
+    QString first;
+    for (const QString& path : orderedEntryPaths()) {
+        if (!wanted.contains(path)) continue;
+        valid.insert(path);
+        if (first.isEmpty()) first = path;
+    }
+    const QString focus = valid.contains(focusPath)
+        ? focusPath
+        : (valid.contains(m_focusPath) ? m_focusPath : first);
+    applySelection(valid, focus, true);
+}
+
+void ThumbnailGridView::selectWithModifiers(
+    const QString& path, Qt::KeyboardModifiers modifiers) {
+    if (path.isEmpty()) {
+        if (!(modifiers & (Qt::ControlModifier | Qt::ShiftModifier)))
+            applySelection({}, QString(), true);
+        return;
+    }
+    const bool ctrl = modifiers.testFlag(Qt::ControlModifier);
+    const bool shift = modifiers.testFlag(Qt::ShiftModifier);
+    if (!shift) {
+        if (!ctrl) {
+            applySelection(QSet<QString>{path}, path, true);
+            return;
+        }
+        QSet<QString> next = m_selectedPaths;
+        if (next.contains(path)) next.remove(path); else next.insert(path);
+        applySelection(next, path, true);
+        return;
+    }
+
+    const QStringList all = orderedEntryPaths();
+    QString anchor = m_anchorPath;
+    if (!all.contains(anchor)) anchor = all.contains(m_focusPath) ? m_focusPath : path;
+    const int a = all.indexOf(anchor);
+    const int b = all.indexOf(path);
+    QSet<QString> next = ctrl ? m_selectedPaths : QSet<QString>{};
+    if (a >= 0 && b >= 0)
+        for (int i = qMin(a, b); i <= qMax(a, b); ++i) next.insert(all.at(i));
+    // Shift 扩选不移动锚点。
+    applySelection(next, path, false);
 }
 
 void ThumbnailGridView::activateFocused() {
@@ -498,8 +589,10 @@ void ThumbnailGridView::activateFocused() {
 }
 
 void ThumbnailGridView::mousePressEvent(QMouseEvent* e) {
-    const QString p = entryPathAt(e->pos());
-    if (!p.isEmpty()) selectByPath(p);
+    if (e->button() == Qt::LeftButton)
+        selectWithModifiers(entryPathAt(e->pos()), e->modifiers());
+    else
+        QAbstractScrollArea::mousePressEvent(e);
 }
 
 void ThumbnailGridView::mouseDoubleClickEvent(QMouseEvent* e) {
@@ -508,8 +601,41 @@ void ThumbnailGridView::mouseDoubleClickEvent(QMouseEvent* e) {
 }
 
 void ThumbnailGridView::keyPressEvent(QKeyEvent* e) {
-    if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) activateFocused();
-    else QAbstractScrollArea::keyPressEvent(e);
+    if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+        activateFocused();
+        return;
+    }
+    if (e->matches(QKeySequence::SelectAll)) {
+        const QStringList all = orderedEntryPaths();
+        const QString focus = all.contains(m_focusPath) ? m_focusPath
+                                                        : all.value(0);
+        applySelection(QSet<QString>(all.begin(), all.end()), focus, true);
+        return;
+    }
+    if (e->key() == Qt::Key_Escape) {
+        applySelection({}, QString(), true);
+        return;
+    }
+
+    const QStringList all = orderedEntryPaths();
+    int at = all.indexOf(m_focusPath);
+    if (at < 0 && !all.isEmpty()) at = 0;
+    int target = at;
+    switch (e->key()) {
+    case Qt::Key_Left:  --target; break;
+    case Qt::Key_Right: ++target; break;
+    case Qt::Key_Up:    target -= m_cols; break;
+    case Qt::Key_Down:  target += m_cols; break;
+    case Qt::Key_Home:  target = 0; break;
+    case Qt::Key_End:   target = all.size() - 1; break;
+    default:
+        QAbstractScrollArea::keyPressEvent(e);
+        return;
+    }
+    if (!all.isEmpty()) {
+        target = qBound(0, target, all.size() - 1);
+        selectWithModifiers(all.at(target), e->modifiers());
+    }
 }
 
 // ---- F27 片3:视频格装饰(设计稿:播放圆/左上分辨率徽/右下时长角) ----

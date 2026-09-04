@@ -1,5 +1,6 @@
 #include "SlideshowWindow.h"
 
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/ui/IconRepository.h"
 #include "janus/ui/JanusSlider.h"   // S-SLIDE 片2:UI-Kit 药丸滑杆
 #include "SegmentedControl.h"       // S-SLIDE 片2:转场/顺序段选
@@ -24,6 +25,9 @@
 #include <QSlider>
 #include <QTimer>
 #include <QVariantAnimation>
+#include <QtConcurrentRun>
+
+#include <limits>
 #include <QVBoxLayout>
 
 namespace janus::ui {
@@ -101,6 +105,7 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
                                  const SlideshowSettings& settings,
                                  QWidget* parent)
     : QWidget(parent, Qt::Window), m_sources(sources),
+      m_paths(paths),
       m_transitionKind(settings.transition),
       m_kenBurns(settings.kenBurns),
       m_showInfo(settings.showInfo) {
@@ -108,6 +113,11 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     applyHudStyleSheet();
+
+    m_decodePool.setMaxThreadCount(2);
+    m_decodePool.setExpiryTimeout(-1);
+    m_decoded.setMaxCost(256 * 1024);   // 预取缓存上限约 256 MiB
+    m_decodeGeneration = std::make_shared<std::atomic<quint64>>(0);
 
     m_ctrl = new SlideshowController(this);
     m_ctrl->setIntervalSec(settings.intervalSec);
@@ -161,6 +171,15 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     m_ctrl->start(paths, startIndex);   // 触发首帧 indexChanged
     onPlayingChanged(m_ctrl->playing());
     showChrome();
+}
+
+SlideshowWindow::~SlideshowWindow() {
+    if (m_decodeGeneration)
+        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
+    for (auto* watcher : m_decodeWatchers)
+        disconnect(watcher, nullptr, this, nullptr);
+    m_decodePool.clear();
+    m_decodePool.waitForDone();
 }
 
 // S-SLIDE 片1(设计 slideshow.css):HUD 深底固定暗色域样式表;尺寸按
@@ -588,42 +607,143 @@ void SlideshowWindow::buildSettingsPopover() {
     m_setPop->hide();
 }
 
-QImage SlideshowWindow::decode(const QString& path) const {
-    if (!m_sources) return {};
-    auto stream = m_sources->open(path);
-    return stream ? stream->readFrame(0) : QImage();
-}
-
 void SlideshowWindow::onIndexChanged(int index, const QString& path) {
-    // 双层交叉：上一帧留在 previous 层随动画淡出。
-    m_previous = m_current;
-    m_current = decode(path);
-    if (m_transitionKind != 0 && !m_previous.isNull()) {
-        m_transition->stop();
-        m_transition->start();
-    } else {
-        m_previous = QImage();
-    }
+    const quint64 generation =
+        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
+    m_requestedPath = path;
     m_nameLabel->setText(QFileInfo(path).fileName());
     refreshFavoriteButton();   // D9:★ 态随换片刷新
-    updateInfoOverlay(path);
+    updateInfoOverlay(QString());
     m_counterLabel->setText(QStringLiteral("%1 / %2")
                                 .arg(index + 1).arg(m_ctrl->count()));
     if (m_ticks)
         m_ticks->setState(m_ctrl->count(), m_ctrl->playOrderPos(), 0.0);
     updateTimeLabel();
     update();
+
+    if (const QImage* image = m_decoded.object(path)) {
+        SlideDecodeResult ready;
+        ready.generation = generation;
+        ready.path = path;
+        ready.image = *image;
+        ready.exifText = m_exifCache.value(path);
+        applyDecodedSlide(ready);
+    } else {
+        requestDecode(path, generation);
+    }
+
+    // 当前图先入队；空闲槽随后预取自然序相邻两张。乱序模式下仍可提升
+    // 手动前后翻的命中率，且所有结果都受 requestedPath 校验。
+    if (index + 1 < m_paths.size()) requestDecode(m_paths.at(index + 1), generation);
+    if (index > 0) requestDecode(m_paths.at(index - 1), generation);
 }
 
-void SlideshowWindow::updateInfoOverlay(const QString& path) {
-    // EXIF 行：快门 · 光圈 · ISO · 相机型号（无 EXIF 留空）。
-    const auto meta = janus::core::readImageMetadata(path);
-    QStringList parts;
-    const QString expo = janus::core::exposureSummary(meta);
-    if (!expo.isEmpty())              parts << expo;
-    if (!meta.cameraModel.isEmpty())  parts << meta.cameraModel;
-    m_exifLabel->setText(parts.join(QStringLiteral(" · ")));
-    m_exifLabel->setVisible(!parts.isEmpty());
+void SlideshowWindow::requestDecode(const QString& path, quint64 generation) {
+    if (path.isEmpty() || m_decodeInFlight.contains(path)
+        || m_decoded.contains(path))
+        return;
+    m_decodeInFlight.insert(path);
+    auto* watcher = new QFutureWatcher<SlideDecodeResult>(this);
+    m_decodeWatchers.push_back(watcher);
+    connect(watcher, &QFutureWatcher<SlideDecodeResult>::finished, this,
+            [this, watcher] {
+        const SlideDecodeResult result = watcher->result();
+        m_decodeWatchers.removeAll(watcher);
+        m_decodeInFlight.remove(result.path);
+        watcher->deleteLater();
+        if (m_closeWhenIdle) {
+            if (m_decodeWatchers.isEmpty())
+                QTimer::singleShot(0, this, &QWidget::close);
+            return;
+        }
+
+        if (result.stale) {
+            // 同一路径原先只是旧代际预取、现在却成了当前图：立即以最新
+            // 代际重排，避免被 in-flight 去重后永远没有当前请求。
+            if (result.path == m_requestedPath)
+                requestDecode(result.path,
+                              m_decodeGeneration->load(std::memory_order_acquire));
+            return;
+        }
+        if (!result.image.isNull()) cacheDecodedSlide(result);
+        if (result.path == m_requestedPath && !result.image.isNull())
+            applyDecodedSlide(result);
+    });
+
+    auto* sources = m_sources;
+    const auto token = m_decodeGeneration;
+    watcher->setFuture(QtConcurrent::run(
+        &m_decodePool, [sources, path, token, generation] {
+            SlideDecodeResult result;
+            result.generation = generation;
+            result.path = path;
+            if (token->load(std::memory_order_acquire) != generation) {
+                result.stale = true;
+                return result;
+            }
+            try {
+                janus::base::HeavyWorkPermit permit;
+                if (token->load(std::memory_order_acquire) != generation) {
+                    result.stale = true;
+                    return result;
+                }
+                if (sources) {
+                    if (auto stream = sources->open(path))
+                        result.image = stream->readFrame(0);
+                }
+                if (result.image.isNull()) return result;
+
+                const auto meta = janus::core::readImageMetadata(path);
+                QStringList parts;
+                const QString exposure = janus::core::exposureSummary(meta);
+                if (!exposure.isEmpty()) parts << exposure;
+                if (!meta.cameraModel.isEmpty()) parts << meta.cameraModel;
+                result.exifText = parts.join(QStringLiteral(" · "));
+            } catch (...) {
+                result.image = QImage();
+                result.exifText.clear();
+            }
+            return result;
+        }));
+}
+
+void SlideshowWindow::cacheDecodedSlide(const SlideDecodeResult& result) {
+    const qint64 kb = qMax<qint64>(1, result.image.sizeInBytes() / 1024);
+    const int cost = int(qMin<qint64>(kb, std::numeric_limits<int>::max()));
+    if (!m_decoded.insert(result.path, new QImage(result.image), cost)) return;
+    m_exifCache.insert(result.path, result.exifText);
+    m_cacheOrder.removeAll(result.path);
+    m_cacheOrder.push_back(result.path);
+    while (m_cacheOrder.size() > 8) {
+        const QString old = m_cacheOrder.takeFirst();
+        m_decoded.remove(old);
+        m_exifCache.remove(old);
+    }
+}
+
+void SlideshowWindow::applyDecodedSlide(const SlideDecodeResult& result) {
+    if (result.path != m_requestedPath || result.image.isNull()) return;
+    if (m_displayedPath == result.path && !m_current.isNull()) {
+        updateInfoOverlay(result.exifText);
+        return;
+    }
+    // 双层交叉：真正解码完成后才替换；加载期间保留旧帧，避免黑屏。
+    m_previous = m_current;
+    m_current = result.image;
+    m_displayedPath = result.path;
+    if (m_transitionKind != 0 && !m_previous.isNull()) {
+        m_transition->stop();
+        m_transition->start();
+    } else {
+        m_previous = QImage();
+    }
+    updateInfoOverlay(result.exifText);
+    update();
+}
+
+void SlideshowWindow::updateInfoOverlay(const QString& text) {
+    m_exifLabel->setText(text);
+    m_exifLabel->setVisible(!text.isEmpty());
 }
 
 void SlideshowWindow::updateTimeLabel() {
@@ -847,9 +967,20 @@ void SlideshowWindow::resizeEvent(QResizeEvent* e) {
 }
 
 void SlideshowWindow::closeEvent(QCloseEvent* e) {
+    if (m_decodeGeneration)
+        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
     if (m_ctrl) {
         m_ctrl->stop();
-        emit closing(currentSettings());
+        if (!m_closingEmitted) {
+            m_closingEmitted = true;
+            emit closing(currentSettings());
+        }
+    }
+    if (!m_decodeWatchers.isEmpty()) {
+        m_closeWhenIdle = true;
+        hide();
+        e->ignore();
+        return;
     }
     QWidget::closeEvent(e);
 }

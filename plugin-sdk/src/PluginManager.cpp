@@ -594,12 +594,14 @@ int PluginManager::loadAll() {
 
 void PluginManager::unloadAll() {
     auto& log = janus::base::Logger::instance();
-    // Reverse order so plugins that registered services are torn down first.
-    // Each teardown step is isolated: a third-party plugin throwing from
-    // deactivate()/shutdown()/destroy() must not abort the loop (leaving later
-    // plugins loaded) nor escape ~PluginManager() (which would call
-    // std::terminate). The plugin ABI does not mark these noexcept, so we
-    // defend here.
+    // 两阶段关停：先让所有插件 deactivate（停止窗口、回调和后台任务），确认
+    // 整个插件图已静默后，再 shutdown/destroy 服务对象。单插件内仍保持
+    // deactivate → shutdown；依赖关系仍按逆拓扑执行。之所以不能逐插件一口气
+    // 销毁，是因为可选服务不一定写进 depends_on：较早加载的消费方后台任务
+    // 可能仍在使用较晚加载的服务，逐个销毁会形成关停期 UAF。
+    //
+    // 每个第三方生命周期调用仍独立隔离；任一抛出不能阻断其它插件收尾，也不能
+    // 逃出 ~PluginManager()（否则 std::terminate）。
     for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
         auto& rec = *it;
         const QString id = rec->entryId;
@@ -616,6 +618,13 @@ void PluginManager::unloadAll() {
             } catch (...) {
                 log.warn(kLogCat, QStringLiteral("plugin deactivate() threw %1").arg(id));
             }
+        }
+    }
+
+    for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
+        auto& rec = *it;
+        const QString id = rec->entryId;
+        if (rec->plugin) {
             try {
                 rec->plugin->shutdown();
             } catch (const std::exception& ex) {

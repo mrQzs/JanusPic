@@ -1,6 +1,7 @@
 #include "SlideshowWindow.h"
 #include "SlideshowController.h"
 #include "SegmentedControl.h"        // 片2:顺序/转场段选
+#include "SlowImageSource.h"
 #include "janus/ui/JanusSlider.h"    // 片2:药丸滑杆实体断言
 
 #include "janus/core/CoreContext.h"
@@ -11,6 +12,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFrame>
 #include <QImage>
 #include <QKeyEvent>
@@ -65,6 +67,23 @@ private slots:
         w.controllerForTest()->next();
         QCOMPARE(counter->text(), QStringLiteral("2 / 3"));
         QVERIFY(name->text().contains(QStringLiteral("b.png")));
+    }
+
+    void slowDecodeIsAsyncAndLatestSlideWins() {
+        janus::test::SlowImageSourceRegistry sources(600, QSize(32, 24));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        SlideshowWindow w(&sources,
+                          {QStringLiteral("slow-a.png"),
+                           QStringLiteral("slow-b.png")},
+                          0, defaults());
+        QVERIFY2(elapsed.elapsed() < 300,
+                 qPrintable(QStringLiteral("constructor blocked %1 ms")
+                                .arg(elapsed.elapsed())));
+        QVERIFY(w.displayedPathForTest().isEmpty());
+        w.controllerForTest()->next();
+        QTRY_COMPARE_WITH_TIMEOUT(w.displayedPathForTest(),
+                                  QStringLiteral("slow-b.png"), 3000);
     }
 
     // S-SLIDE 片1:控制条键全图标化(设计 .cbtn/.opt/.cbtn.play)——

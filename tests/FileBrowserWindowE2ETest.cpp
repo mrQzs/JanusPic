@@ -28,16 +28,22 @@
 #include <QToolButton>
 #include <QRegularExpression>
 #include <QLabel>
+#include <QMessageBox>
+#include <QProgressDialog>
+#include <QTimer>
 #include <QTreeView>
 #include <QtTest/QtTest>
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QFileDialog>
 #include <QImage>
+#include <QInputDialog>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
 using janus::ui::BrowseModel;
+using janus::ui::BrowseDetailsView;
 using janus::ui::FileBrowserWindow;
 using janus::ui::ThumbnailGridView;
 using janus::ui::BreadcrumbBar;
@@ -51,6 +57,25 @@ static QAction* findActionByText(QObject* root, const QString& text) {
     const auto actions = root->findChildren<QAction*>();
     for (QAction* a : actions) if (a->text() == text) return a;
     return nullptr;
+}
+
+static void acceptNextDirectoryDialog(const QString& dir) {
+    QTimer::singleShot(0, [dir] {
+        auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        if (!dialog) qFatal("expected QFileDialog");
+        dialog->setDirectory(dir);
+        dialog->selectFile(dir);
+        static_cast<QDialog*>(dialog)->accept();
+    });
+}
+
+static void acceptNextRenameDialog(const QString& name) {
+    QTimer::singleShot(0, [name] {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (!dialog) qFatal("expected QInputDialog");
+        dialog->setTextValue(name);
+        dialog->accept();
+    });
 }
 
 #ifdef JANUS_TEST_HAS_LIBARCHIVE
@@ -321,8 +346,7 @@ private slots:
         QTRY_COMPARE(crumbs->path(), subPath);         // 而应导航进入
     }
 
-    // B2 放映选中:角落快捷发 slideshow.requested,paths 为当前图片列表
-    // (不含文件夹),startIndex 指向焦点图。
+    // B2 放映选中:角落快捷只发布跨网格/详情共享的图片选择集。
     void slideshowSelectedPublishesEvent() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir d(tmp.path());
@@ -353,14 +377,16 @@ private slots:
                 gotStart = payload.value(QStringLiteral("startIndex")).toInt();
             });
 
-        grid->selectByPath(imgs.at(1));   // 焦点第 2 张
+        grid->selectPaths({imgs.at(0), imgs.at(2)}, imgs.at(2));
         QAction* act = findActionByText(&window, QStringLiteral("放映选中"));
         QVERIFY(act);
         act->trigger();
         QCOMPARE(calls, 1);
-        QCOMPARE(gotPaths.size(), 3);            // 仅图片,无 sub 文件夹
+        QCOMPARE(gotPaths.size(), 2);
+        QVERIFY(gotPaths.contains(imgs.at(0)));
+        QVERIFY(gotPaths.contains(imgs.at(2)));
         QVERIFY(!gotPaths.contains(d.filePath(QStringLiteral("sub"))));
-        QCOMPARE(gotStart, gotPaths.indexOf(imgs.at(1)));
+        QCOMPARE(gotStart, gotPaths.indexOf(imgs.at(2)));
     }
 
     // A5 浏览器删除:fbDelete 永久删焦点文件 → 重扫后网格少一项;
@@ -402,6 +428,120 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(left->text().contains(QStringLiteral("1 张图片")), 5000);
         m_cfg->set(QStringLiteral("ui/general/deleteMode"),
                    QStringLiteral("trash"));   // 复位,防串号后续用例
+    }
+
+    void multiSelectionSyncsViewsAndDeletesSelectedFiles() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        QVERIFY(dir.mkdir(QStringLiteral("keep-folder")));
+        const QString a = dir.filePath(QStringLiteral("a.png"));
+        const QString b = dir.filePath(QStringLiteral("b.png"));
+        const QString keep = dir.filePath(QStringLiteral("keep.png"));
+        writePng(a, 20, 20);
+        writePng(b, 20, 20);
+        writePng(keep, 20, 20);
+        m_cfg->set(QStringLiteral("ui/general/deleteMode"),
+                   QStringLiteral("permanent"));
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        auto* details = window.findChild<BrowseDetailsView*>();
+        QVERIFY(grid && details);
+        QTRY_VERIFY(grid->contentHeight() > 0);
+
+        grid->selectPaths({a, b}, b);
+        QCOMPARE(grid->selectedPaths().size(), 2);
+        QVERIFY(grid->selectedPaths().contains(a));
+        QVERIFY(grid->selectedPaths().contains(b));
+        QCOMPARE(details->selectedPaths(), grid->selectedPaths());
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("fbCopyTo"))->isEnabled());
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("fbMoveTo"))->isEnabled());
+        QVERIFY(!window.findChild<QAction*>(QStringLiteral("fbRename"))->isEnabled());
+        auto* deleteAction = window.findChild<QAction*>(QStringLiteral("fbDelete"));
+        QVERIFY(deleteAction && deleteAction->isEnabled());
+
+        QTimer::singleShot(20, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                if (auto* yes = box->button(QMessageBox::Yes)) yes->click();
+        });
+        deleteAction->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(a) && !QFileInfo::exists(b), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            5000);
+        QVERIFY(QFileInfo::exists(keep));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("keep-folder"))));
+        m_cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
+    }
+
+    void renameCopyAndMoveSelectedFiles() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir source(tmp.path());
+        QVERIFY(source.mkdir(QStringLiteral("copy-target")));
+        QVERIFY(source.mkdir(QStringLiteral("move-target")));
+        const QString copyDir = source.absoluteFilePath(QStringLiteral("copy-target"));
+        const QString moveDir = source.absoluteFilePath(QStringLiteral("move-target"));
+        const QString a = source.absoluteFilePath(QStringLiteral("a.png"));
+        const QString b = source.absoluteFilePath(QStringLiteral("b.png"));
+        writePng(a, 20, 20);
+        writePng(b, 20, 20);
+
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        auto* model = window.findChild<BrowseModel*>();
+        auto* rename = window.findChild<QAction*>(QStringLiteral("fbRename"));
+        auto* copy = window.findChild<QAction*>(QStringLiteral("fbCopyTo"));
+        auto* move = window.findChild<QAction*>(QStringLiteral("fbMoveTo"));
+        QVERIFY(grid && model && rename && copy && move);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+
+        // 单选重命名，完成后浏览模型自动刷新。
+        grid->selectByPath(a);
+        QVERIFY(rename->isEnabled());
+        acceptNextRenameDialog(QStringLiteral("renamed.png"));
+        rename->trigger();
+        const QString renamed = source.absoluteFilePath(QStringLiteral("renamed.png"));
+        QVERIFY(!QFileInfo::exists(a));
+        QVERIFY(QFileInfo::exists(renamed));
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+
+        // 两个文件一次复制；源文件与目标副本均保留。
+        grid->selectPaths({renamed, b}, b);
+        QVERIFY(copy->isEnabled());
+        acceptNextDirectoryDialog(copyDir);
+        copy->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            QFileInfo::exists(QDir(copyDir).absoluteFilePath("renamed.png"))
+                && QFileInfo::exists(QDir(copyDir).absoluteFilePath("b.png")),
+            5000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            5000);
+        QVERIFY(QFileInfo::exists(renamed));
+        QVERIFY(QFileInfo::exists(b));
+
+        // 同一选择集批量移动；源消失、目标齐全，完成后源目录模型刷新。
+        QVERIFY(move->isEnabled());
+        acceptNextDirectoryDialog(moveDir);
+        move->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !QFileInfo::exists(renamed) && !QFileInfo::exists(b)
+                && QFileInfo::exists(QDir(moveDir).absoluteFilePath("renamed.png"))
+                && QFileInfo::exists(QDir(moveDir).absoluteFilePath("b.png")),
+            5000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            5000);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        QCOMPARE(model->totalImages(), 0);
     }
 
     // B1 star 角标联动:注册假 IFavoritesService → 模型就绪后网格收到
@@ -569,6 +709,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(model->state(), BrowseModel::State::Ready, 15000);
         QVERIFY(!model->isArchiveMode());
         QVERIFY(!arcBar->isVisibleTo(&window));
+        // 离档后文件操作恢复为“按选择启用”；先选磁盘图片再验护栏解除。
+        grid->selectByPath(QDir(tmp.path()).absoluteFilePath(QStringLiteral("plain.png")));
         QVERIFY(del->isEnabled());
         QVERIFY(slide->isEnabled());
         QVERIFY(newFolder->isEnabled());

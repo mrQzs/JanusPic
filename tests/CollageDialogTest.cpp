@@ -3,6 +3,7 @@
 
 #include "CollageDialog.h"
 #include "CollageEngine.h"
+#include "SlowImageSource.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -12,6 +13,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QListWidget>
 #include <QPushButton>
@@ -56,31 +58,48 @@ private slots:
     void decodesAllAndHorizontalSize() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
-        QCOMPARE(dlg.imageCount(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.imageCount(), 3, 5000);
         // 横向默认间距 8:w=8*4+40*3=152,h=8*2+40=56。
-        QCOMPARE(dlg.compositeSizeForTest(), QSize(152, 56));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(152, 56), 5000);
+    }
+
+    void slowDecodeDoesNotBlockDialogConstruction() {
+        janus::test::SlowImageSourceRegistry sources(600, QSize(32, 24));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        CollageDialog dlg(&sources, {QStringLiteral("slow.png")},
+                          QStringLiteral("slow"));
+        QVERIFY2(elapsed.elapsed() < 300,
+                 qPrintable(QStringLiteral("constructor blocked %1 ms")
+                                .arg(elapsed.elapsed())));
+        QCOMPARE(dlg.imageCount(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.imageCount(), 1, 2500);
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(48, 40), 2500);
     }
 
     void gridLayoutSize() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.imageCount(), 3, 5000);
         dlg.findChild<QSpinBox*>(QStringLiteral("clColumns"))->setValue(2);
         dlg.findChild<QComboBox*>(QStringLiteral("clLayout"))->setCurrentIndex(2);   // 网格
         // cols2 rows2 cell40 间距8 → w=8*3+80=104,h=8*3+80=104。
-        QCOMPARE(dlg.compositeSizeForTest(), QSize(104, 104));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(104, 104), 5000);
         QVERIFY(dlg.findChild<QSpinBox*>(QStringLiteral("clColumns"))->isEnabled());  // 网格才启用
     }
 
     void spacingAffectsSize() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.imageCount(), 3, 5000);
         dlg.findChild<QSpinBox*>(QStringLiteral("clSpacing"))->setValue(0);
-        QCOMPARE(dlg.compositeSizeForTest(), QSize(120, 40));   // 无间距:40*3 × 40
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(120, 40), 5000);
     }
 
     void exportWritesComposite() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(152, 56), 5000);
         const QString path = QDir(tmp.path()).filePath(QStringLiteral("out.png"));
         QCOMPARE(dlg.exportTo(path), path);
         const QImage r(path);
@@ -91,15 +110,17 @@ private slots:
     void removeReducesCountAndSize() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.imageCount(), 3, 5000);
         dlg.findChild<QListWidget*>(QStringLiteral("clImages"))->setCurrentRow(0);
         dlg.findChild<QPushButton*>(QStringLiteral("clRemove"))->click();
         QCOMPARE(dlg.imageCount(), 2);
-        QCOMPARE(dlg.compositeSizeForTest(), QSize(104, 56));   // 8*3+40*2 × 56
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(104, 56), 5000);
     }
 
     void jpgExport() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(152, 56), 5000);
         const QString path = QDir(tmp.path()).filePath(QStringLiteral("out.jpg"));
         QCOMPARE(dlg.exportTo(path), path);
         const QImage r(path);
@@ -125,8 +146,9 @@ private slots:
 
     void emptyPathsNoComposite() {
         CollageDialog dlg(sources(), QStringList{}, QStringLiteral("t"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !dlg.findChild<QWidget*>(QStringLiteral("clExport"))->isEnabled(), 5000);
         QCOMPARE(dlg.imageCount(), 0);
-        QVERIFY(!dlg.findChild<QWidget*>(QStringLiteral("clExport"))->isEnabled());
         QVERIFY(dlg.exportTo(QStringLiteral("x.png")).isEmpty());
     }
 };

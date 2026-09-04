@@ -1358,7 +1358,7 @@ add_executable(tCollageDialog
     ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageEngine.h
 )
 target_include_directories(tCollageDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/collage/src)
-target_link_libraries(tCollageDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+target_link_libraries(tCollageDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
 add_test(NAME CollageDialog COMMAND tCollageDialog)
 set_tests_properties(CollageDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -2602,7 +2602,7 @@ target_include_directories(tSlideshowWindow PRIVATE
     ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tSlideshowWindow PRIVATE
     janus::janus-core janus::janus-base janus::janus-plugin-sdk
-    Qt6::Widgets Qt6::Svg Qt6::Test)
+    Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME SlideshowWindow COMMAND tSlideshowWindow)
 set_tests_properties(SlideshowWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
@@ -2744,7 +2744,7 @@ add_executable(tDualPageWindow
 target_include_directories(tDualPageWindow PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
 target_link_libraries(tDualPageWindow PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
 add_test(NAME DualPageWindow COMMAND tDualPageWindow)
 set_tests_properties(DualPageWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

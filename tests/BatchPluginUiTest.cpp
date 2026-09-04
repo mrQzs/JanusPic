@@ -3,6 +3,7 @@
 // 流水线 → 开始处理 → 输出文件落盘（缩放到长边 + 命名模板）→ 完成计数。
 
 #include "MenuTestSupport.h"
+#include "SlowImageSource.h"
 
 #include "janus/ui/MainWindow.h"
 
@@ -18,11 +19,13 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTreeWidget>
 
 using namespace janus;
@@ -90,10 +93,21 @@ void BatchPluginUiTest::queuePipelineProcessAndSummary() {
         (dlg = window.findChild<QDialog*>(QStringLiteral("batchDialog"))) != nullptr
             && dlg->isVisible(), 5000);
 
-    // 无打开目录 → 队列空；测试直连添加两张。
+    // 无打开目录 → 队列空；测试直连添加两张。预览也走慢源：200ms
+    // debounce 后解码 700ms，期间 350ms GUI 心跳必须照常到达。
+    ctx.imageSources()->registerSource(std::make_shared<janus::test::SlowImageSource>(
+        QStringLiteral("a.png"), 700, QSize(4000, 2000)));
     const QStringList toAdd{a, b};
+    QElapsedTimer previewClock;
+    previewClock.start();
     QVERIFY(QMetaObject::invokeMethod(dlg, "addFiles", Qt::DirectConnection,
                                       Q_ARG(QStringList, toAdd)));
+    qint64 previewHeartbeatAt = -1;
+    QTimer::singleShot(350, dlg, [&] { previewHeartbeatAt = previewClock.elapsed(); });
+    QTRY_VERIFY_WITH_TIMEOUT(previewHeartbeatAt >= 0, 1500);
+    QVERIFY2(previewHeartbeatAt < 750,
+             qPrintable(QStringLiteral("preview blocked GUI for %1 ms")
+                            .arg(previewHeartbeatAt)));
     int count = 0;
     QVERIFY(QMetaObject::invokeMethod(dlg, "queueCount", Qt::DirectConnection,
                                       Q_RETURN_ARG(int, count)));
@@ -123,7 +137,15 @@ void BatchPluginUiTest::queuePipelineProcessAndSummary() {
     // 输出到子目录，命名模板 {name}_web。
     QVERIFY(QMetaObject::invokeMethod(dlg, "setOutputDir", Qt::DirectConnection,
                                       Q_ARG(QString, outDir)));
+    QElapsedTimer processClock;
+    processClock.start();
     QVERIFY(QMetaObject::invokeMethod(dlg, "startProcessing", Qt::DirectConnection));
+    qint64 processHeartbeatAt = -1;
+    QTimer::singleShot(100, dlg, [&] { processHeartbeatAt = processClock.elapsed(); });
+    QTRY_VERIFY_WITH_TIMEOUT(processHeartbeatAt >= 0, 1500);
+    QVERIFY2(processHeartbeatAt < 500,
+             qPrintable(QStringLiteral("processing blocked GUI for %1 ms")
+                            .arg(processHeartbeatAt)));
 
     auto* status = dlg->findChild<QLabel*>(QStringLiteral("batchStatusText"));
     QVERIFY(status);
@@ -161,6 +183,15 @@ void BatchPluginUiTest::queuePipelineProcessAndSummary() {
         dlg->grab().save(QString::fromLocal8Bit(snapDir)
                          + QStringLiteral("/batchdialog_offscreen.png"));
     }
+
+    // 关停竞态回归：让第三轮确定性慢解码真正进入 worker，再直接卸载全部
+    // 插件。PluginManager 必须先 deactivate 批处理并等待其退出，之后才销毁
+    // filters/resize/watermark 服务；不应出现悬空服务调用或后台 DLL 代码残留。
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startProcessing", Qt::DirectConnection));
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItem(0)->text(1),
+                              QStringLiteral("处理中"), 1000);
+    plugins.unloadAll();
+    QVERIFY(window.findChild<QDialog*>(QStringLiteral("batchDialog")) == nullptr);
 }
 
 int main(int argc, char** argv) {

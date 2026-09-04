@@ -9,6 +9,7 @@ janus_add_plugin(collage
         src/CollageEngine.h
     LINKS
         Qt6::Core
+        Qt6::Concurrent
         Qt6::Gui
         Qt6::Widgets
         janus::janus-plugin-sdk

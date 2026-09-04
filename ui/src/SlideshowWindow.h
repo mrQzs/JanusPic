@@ -1,10 +1,18 @@
 #pragma once
 
+#include <QCache>
+#include <QFutureWatcher>
+#include <QHash>
 #include <QImage>
+#include <QList>
+#include <QSet>
 #include <QStringList>
+#include <QThreadPool>
 #include <QWidget>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 class QFrame;
 class QLabel;
@@ -42,10 +50,12 @@ public:
                     const QStringList& paths, int startIndex,
                     const SlideshowSettings& settings,
                     QWidget* parent = nullptr);
+    ~SlideshowWindow() override;
 
     SlideshowController* controllerForTest() const { return m_ctrl; }
     // 片2 测试探针:当前会话设置快照(转场/运镜等经 UI-Kit 控件驱动后回读)。
     SlideshowSettings currentSettingsForTest() const { return currentSettings(); }
+    QString displayedPathForTest() const { return m_displayedPath; }
 
     // D9 放映中收藏:MainWindow 起窗后注入供应器,每次使用现查
     // ServiceLocator——favorites 插件运行时卸载后自然降级为隐藏,
@@ -72,15 +82,24 @@ protected:
 
 private:
     class TickBar;
+    struct SlideDecodeResult {
+        quint64 generation = 0;
+        QString path;
+        QImage image;
+        QString exifText;
+        bool stale = false;
+    };
 
-    QImage decode(const QString& path) const;
     void buildChrome();
     void buildSettingsPopover();
     void onIndexChanged(int index, const QString& path);
+    void requestDecode(const QString& path, quint64 generation);
+    void applyDecodedSlide(const SlideDecodeResult& result);
+    void cacheDecodedSlide(const SlideDecodeResult& result);
     void onPlayingChanged(bool on);
     void showChrome();
     void hideChrome();
-    void updateInfoOverlay(const QString& path);
+    void updateInfoOverlay(const QString& text);
     void updateTimeLabel();
     void applyShuffle(bool on);
     SlideshowSettings currentSettings() const;
@@ -88,10 +107,13 @@ private:
 
     janus::core::IImageSourceRegistry* m_sources = nullptr;
     SlideshowController* m_ctrl = nullptr;
+    QStringList m_paths;
 
     // 双层交叉转场：previous 淡出 / current 淡入。
     QImage m_current;
     QImage m_previous;
+    QString m_requestedPath;
+    QString m_displayedPath;
     QVariantAnimation* m_transition = nullptr;   // 0..1
     int    m_transitionKind = 1;
     bool   m_kenBurns = true;
@@ -127,6 +149,16 @@ private:
 
     QTimer*  m_idleTimer = nullptr;
     QTimer*  m_frameTimer = nullptr;   // 进度/运镜重绘节拍
+
+    QThreadPool m_decodePool;
+    QList<QFutureWatcher<SlideDecodeResult>*> m_decodeWatchers;
+    QSet<QString> m_decodeInFlight;
+    QCache<QString, QImage> m_decoded;
+    QHash<QString, QString> m_exifCache;
+    QStringList m_cacheOrder;
+    std::shared_ptr<std::atomic<quint64>> m_decodeGeneration;
+    bool m_closeWhenIdle = false;
+    bool m_closingEmitted = false;
 };
 
 }  // namespace janus::ui

@@ -96,13 +96,17 @@ private slots:
 
         QVERIFY(dlg->findChild<QComboBox*>(QStringLiteral("clLayout")));
         auto* exportBtn = dlg->findChild<QPushButton*>(QStringLiteral("clExport"));
-        QVERIFY(exportBtn && exportBtn->isEnabled());
+        QVERIFY(exportBtn);
+        QTRY_VERIFY_WITH_TIMEOUT(exportBtn->isEnabled(), 5000);
 
         // 预填三张(Q_INVOKABLE 跨 DLL)。
         int n = 0;
-        QVERIFY(QMetaObject::invokeMethod(dlg, "imageCount", Qt::DirectConnection,
-                                          Q_RETURN_ARG(int, n)));
-        QCOMPARE(n, 3);
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+            return QMetaObject::invokeMethod(
+                       dlg, "imageCount", Qt::DirectConnection,
+                       Q_RETURN_ARG(int, n))
+                && n == 3;
+        })(), 5000);
 
         // 真导出一张合成图并校验落盘。
         const QString out = dir.absoluteFilePath(QStringLiteral("collage.png"));

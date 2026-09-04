@@ -55,22 +55,31 @@ public:
         return m_ctx->commands()->registerCommand(cmd);
     }
 
+    // 先于全局服务拆除排空对话框自己的解码/合成 worker。
+    void deactivate() override { destroyDialog(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
-        // 同步销毁(勿 deleteLater):延迟删除晚于 DLL 卸载会调已卸载代码段(退崩)。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        destroyDialog();
         m_ctx = nullptr;
     }
 
 private:
+    void destroyDialog() {
+        // 同步销毁(勿 deleteLater)：CollageDialog 析构会取消并排空后台任务。
+        if (auto* dialog = m_dialog.data()) {
+            m_dialog = nullptr;
+            dialog->hide();
+            delete dialog;
+        }
+    }
+
     void onCreate() {
         if (!m_ctx) return;
         // 已关闭的旧对话框是待删尸体:丢弃重建。
         if (m_dialog && !m_dialog->isVisible()) {
-            m_dialog->deleteLater();
-            m_dialog = nullptr;
+            destroyDialog();
         }
         if (m_dialog) {
             m_dialog->raise();

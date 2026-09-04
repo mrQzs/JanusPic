@@ -3,11 +3,18 @@
 #include "DualPageController.h"
 
 #include <QCache>
+#include <QFutureWatcher>
 #include <QImage>
+#include <QList>
 #include <QPoint>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
+#include <QVector>
 #include <QWidget>
+
+#include <atomic>
+#include <memory>
 
 class QTimer;
 class QVariantAnimation;
@@ -25,6 +32,7 @@ public:
     DualPageWindow(janus::core::IImageSourceRegistry* sources, const QStringList& paths,
                    int startIndex, janus::base::IConfigStore* config = nullptr,
                    QWidget* parent = nullptr);
+    ~DualPageWindow() override;
 
     DualPageController* controllerForTest() const { return m_ctrl; }
     QImage decodePage(int page);          // open->readFrame(0)，按 page 有界缓存（公开供单测）
@@ -57,6 +65,15 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
+    struct DecodedPage {
+        int page = -1;
+        QImage image;
+    };
+    struct SpreadDecodeResult {
+        quint64 generation = 0;
+        QVector<DecodedPage> pages;
+    };
+
     QRect canvasRect() const;
     void poke();                          // 重置 idle 计时
     void persist();                       // dir/coverAlone 回写 config
@@ -84,6 +101,10 @@ private:
     double m_turnT = 1.0;                 // 翻页动画进度：1=静止，<1=过渡中
     QPoint m_mousePos{-1, -1};            // 末次鼠标位置（决定 hover 热区）
     QString m_title;
+    QThreadPool m_decodePool;
+    QList<QFutureWatcher<SpreadDecodeResult>*> m_decodeWatchers;
+    std::shared_ptr<std::atomic<quint64>> m_decodeGeneration;
+    bool m_closeWhenIdle = false;
 };
 
 }  // namespace janus::ui

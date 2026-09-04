@@ -142,6 +142,89 @@ private slots:
         QVERIFY(view.entryPathAt(QPoint(100000, 34 + 80)).isEmpty());
     }
 
+    void ctrlShiftAndSelectAllMaintainOrderedSelection() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        for (int i = 0; i < 4; ++i)
+            writePng(d.filePath(QStringLiteral("m%1.png").arg(i)), 16, 16);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(900, 500);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        const QPoint first(22 + 84, 34 + 84);
+        const QPoint second(22 + (168 + 14) + 84, 34 + 84);
+        const QPoint third(22 + 2 * (168 + 14) + 84, 34 + 84);
+        QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, first);
+        QCOMPARE(view.selectedPaths(), QStringList{model.entryAt(0, 0).path});
+
+        QTest::mouseClick(view.viewport(), Qt::LeftButton,
+                          Qt::ControlModifier, third);
+        QCOMPARE(view.selectedPaths(),
+                 (QStringList{model.entryAt(0, 0).path,
+                              model.entryAt(0, 2).path}));
+
+        // 普通点击重设锚点，Shift 从该锚点连续选择到第三项。
+        QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, first);
+        QTest::mouseClick(view.viewport(), Qt::LeftButton,
+                          Qt::ShiftModifier, third);
+        QCOMPARE(view.selectedPaths(),
+                 (QStringList{model.entryAt(0, 0).path,
+                              model.entryAt(0, 1).path,
+                              model.entryAt(0, 2).path}));
+
+        QTest::keyClick(&view, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(view.selectedPaths().size(), 4);
+        QVERIFY(view.selectedPaths().contains(model.entryAt(0, 3).path));
+        Q_UNUSED(second);
+    }
+
+    void contextMenuPreservesMultiSelectionAndSelectsNewTarget() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        for (int i = 0; i < 3; ++i)
+            writePng(d.filePath(QStringLiteral("r%1.png").arg(i)), 16, 16);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(900, 500);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        const QString p0 = model.entryAt(0, 0).path;
+        const QString p1 = model.entryAt(0, 1).path;
+        const QString p2 = model.entryAt(0, 2).path;
+        view.selectPaths({p0, p1}, p1);
+        QSignalSpy menu(&view, &ThumbnailGridView::contextMenuRequested);
+
+        // 已选项上右键保留整个选择集，批量菜单才能对两项生效。
+        const QPoint second(22 + (168 + 14) + 84, 34 + 84);
+        QVERIFY(QMetaObject::invokeMethod(
+            view.viewport(), "customContextMenuRequested", Qt::DirectConnection,
+            Q_ARG(QPoint, second)));
+        QCOMPARE(view.selectedPaths(), (QStringList{p0, p1}));
+        QCOMPARE(menu.count(), 1);
+        QCOMPARE(menu.at(0).at(1).toString(), p1);
+
+        // 未选项上右键切为该单项，避免误操作原来的批量选择。
+        const QPoint third(22 + 2 * (168 + 14) + 84, 34 + 84);
+        QVERIFY(QMetaObject::invokeMethod(
+            view.viewport(), "customContextMenuRequested", Qt::DirectConnection,
+            Q_ARG(QPoint, third)));
+        QCOMPARE(view.selectedPaths(), QStringList{p2});
+        QCOMPARE(menu.count(), 2);
+    }
+
     // 设计滑杆上限 260:setCellSize 不再被旧 248 上限截断(Codex review 高级项)。
     void cellSize260Effective() {
         janus::ui::ThumbnailGridView view;
