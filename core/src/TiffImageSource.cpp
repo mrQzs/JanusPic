@@ -1,6 +1,8 @@
 #include "TiffImageSource.h"
 
 #include "FloatNormalize.h"
+#include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/DecodePolicy.h"
 
 #include <tiffio.h>
 
@@ -34,7 +36,10 @@ public:
 
     QSize size() const noexcept override { return m_firstSize; }
     int   frameCount() const noexcept override { return m_frameCount; }
-    QImage readFrame(int index) override { return decodeFrame(m_filePath, index); }
+    QImage readFrame(int index) override {
+        janus::base::HeavyWorkPermit permit;
+        return decodeFrame(m_filePath, index);
+    }
 
 private:
     static QImage decodeFrame(const QString& filePath, int index);
@@ -74,11 +79,11 @@ bool fitsQImageDimensions(uint32_t width, uint32_t height) {
 
 // T6.4 Codex 复核(高):TIFFStripSize/TIFFTileSize 按 tag 声明计算,
 // 畸形档声明巨大 ROWSPERSTRIP/TILEWIDTH/TILELENGTH 可在像素护栏外触发
-// GB 级块缓冲分配(bad_alloc/OOM)。分配前统一块级上限(512MB,与
+// GB 级块缓冲分配(bad_alloc/OOM)。分配前统一块级上限(128MB,并与
 // readAll 口径一致);合法巨幅「单 strip 整图」档被拒走回退,记已知
 // 限制(真实 deep/float TIFF 均合理 strip/tile 化)。deep 分支同型
 // 同修(16b 片以来即有,32F 直读让原空帧档新进该路径后被审出)。
-constexpr tmsize_t kMaxTiffBlockBytes = 512LL * 1024 * 1024;
+constexpr tmsize_t kMaxTiffBlockBytes = 128LL * 1024 * 1024;
 
 bool blockSizeOk(tmsize_t blockSize) {
     return blockSize > 0 && blockSize <= kMaxTiffBlockBytes;
@@ -210,12 +215,9 @@ QImage tryDecodeDeep(TIFF* tiff) {
     DeepLayout layout;
     if (!matchesDeepLayout(tiff, layout)) return {};
     if (!fitsQImageDimensions(layout.width, layout.height)) return {};
-    constexpr size_t kMaxDeepPixels = 134'217'728;  // 1 GiB @ RGBA64 8 B/px
-    if (layout.width > 0 &&
-        layout.height > (std::numeric_limits<size_t>::max() / layout.width)) {
+    if (!fitsDecodeWorkingSet(QSize(int(layout.width), int(layout.height)), 8,
+                              qint64(kMaxTiffBlockBytes)))
         return {};
-    }
-    if (size_t(layout.width) * layout.height > kMaxDeepPixels) return {};
 
     QImage img(int(layout.width), int(layout.height),
                layout.gray ? QImage::Format_Grayscale16 : QImage::Format_RGBA64);
@@ -335,12 +337,9 @@ QImage tryDecodeFloat(TIFF* tiff) {
     FloatLayout layout;
     if (!matchesFloatLayout(tiff, layout)) return {};
     if (!fitsQImageDimensions(layout.width, layout.height)) return {};
-    constexpr size_t kMaxFloatPixels = 134'217'728;   // 与 kMaxDeepPixels 同口径
-    if (layout.width > 0 &&
-        layout.height > (std::numeric_limits<size_t>::max() / layout.width)) {
+    if (!fitsDecodeWorkingSet(QSize(int(layout.width), int(layout.height)), 8,
+                              qint64(kMaxTiffBlockBytes)))
         return {};
-    }
-    if (size_t(layout.width) * layout.height > kMaxFloatPixels) return {};
 
     const bool tiled = TIFFIsTiled(tiff);
     const int  colorSamples = layout.gray ? 1 : 3;
@@ -433,9 +432,12 @@ QImage TiffImageStream::decodeFrame(const QString& filePath, int index) {
     uint32_t width = 0;
     uint32_t height = 0;
     if (!readDimensions(tiff.get(), width, height)) return {};
-    constexpr size_t kMaxRgbaPixels = 268'435'456; // 1 GiB decode buffer guard.
-    if (width > 0 && height > (std::numeric_limits<size_t>::max() / width)) return {};
-    if ((size_t(width) * height) > kMaxRgbaPixels) return {};
+    // raster(4Bpp) 与最终 QImage(4Bpp) 同时存活，再预留一个最大
+    // strip/tile 缓冲，不再只给 raster 自身算 1GiB。
+    if (!fitsQImageDimensions(width, height) ||
+        !fitsDecodeWorkingSet(QSize(int(width), int(height)), 8,
+                              qint64(kMaxTiffBlockBytes)))
+        return {};
 
     std::vector<uint32_t> raster(size_t(width) * height);
     if (!TIFFReadRGBAImageOriented(tiff.get(), width, height, raster.data(), ORIENTATION_TOPLEFT, 0)) {

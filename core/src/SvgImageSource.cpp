@@ -1,5 +1,7 @@
 #include "SvgImageSource.h"
 
+#include "janus/base/ThreadPoolTuning.h"
+
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -187,6 +189,7 @@ bool SvgImageSource::canHandle(const QByteArray& /*magic*/, const QString& fileP
 }
 
 std::unique_ptr<IImageStream> SvgImageSource::open(const QString& filePath) {
+    janus::base::HeavyWorkPermit permit;
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly)) return nullptr;
     if (f.size() > kSvgMaxInputBytes) return nullptr;         // ① 原始文件上限

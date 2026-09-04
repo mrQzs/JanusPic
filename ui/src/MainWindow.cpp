@@ -159,6 +159,29 @@ constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
 constexpr auto kHudEnabledKey   = "ui/hudEnabled";
 constexpr int  kRecentMenuMax   = 12;   // 最近文件子菜单最多直显条数（更多见浏览历史）
 
+// Windows 上解码器、缩略图 worker 或防病毒软件可能短暂持有不共享
+// DELETE 的句柄。用定时器分散重试，避免在 GUI 线程 sleep 近 1 秒。
+// context 销毁时 Qt 会取消尚未投递的回调，因此闭窗后不会触发悬空 this。
+void scheduleFileOperationRetries(QObject* context,
+                                  int attemptsRemaining,
+                                  std::function<bool()> attempt,
+                                  std::function<void(bool)> complete) {
+    if (attemptsRemaining <= 0) {
+        complete(false);
+        return;
+    }
+    QTimer::singleShot(100, context,
+        [context, attemptsRemaining, attempt = std::move(attempt),
+         complete = std::move(complete)]() mutable {
+            if (attempt()) {
+                complete(true);
+                return;
+            }
+            scheduleFileOperationRetries(context, attemptsRemaining - 1,
+                                         std::move(attempt), std::move(complete));
+        });
+}
+
 // 缩略图绘制：上方图片、下方文件名，格子大小由 setCellSize() 动态调节。
 class ThumbnailDelegate final : public QStyledItemDelegate {
 public:
@@ -3779,7 +3802,6 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
 // 目录已空则停在欢迎屏。失败则重开原图并提示。
 void MainWindow::onDeleteCurrent() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     if (!doc || !doc->isOpen()) return;
     const QString path = doc->currentPath();
     if (path.isEmpty() || !QFileInfo::exists(path)) return;
@@ -3792,36 +3814,42 @@ void MainWindow::onDeleteCurrent() {
 
     doc->close();            // 释放解码器/动画对文件的占用(Windows 删除前提)
     doc->invalidate(path);   // 缓存帧一并作废
-    // 有限重试:缩略图后台解码/防病毒常以不含 FILE_SHARE_DELETE 的读句柄
-    // 短暂占用文件(毫秒级),首删失败先等释放再试,约 1s 仍失败才提示。
-    // (曾因立即弹「删除失败」模态框,在无人值守测试环境间歇挂死 300s。)
-    bool ok = permanent ? QFile::remove(path) : QFile::moveToTrash(path);
-    if (!ok) {
-        // 重试期给等待光标:主线程有限阻塞(≤ ~1s),用户可感知在处理。
-        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-        for (int attempt = 1; attempt < 10 && !ok; ++attempt) {
-            QThread::msleep(100);
-            ok = permanent ? QFile::remove(path) : QFile::moveToTrash(path);
+    auto complete = [this, path, permanent](bool ok) {
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        if (!ok) {
+            QMessageBox::warning(this, QStringLiteral("删除失败"),
+                                 QStringLiteral("无法删除：%1")
+                                     .arg(QDir::toNativeSeparators(path)));
+            // 重试期用户可能已打开别的文档，不覆盖其新选择。
+            if (currentDoc && !currentDoc->isOpen() && QFileInfo::exists(path))
+                openPath(path);
+            return;
         }
-        QGuiApplication::restoreOverrideCursor();
-    }
-    if (!ok) {
-        QMessageBox::warning(this, QStringLiteral("删除失败"),
-                             QStringLiteral("无法删除：%1")
-                                 .arg(QDir::toNativeSeparators(path)));
-        openPath(path);   // 文件仍在:恢复显示
+
+        statusBar()->showMessage(
+            permanent ? QStringLiteral("已永久删除: %1").arg(QFileInfo(path).fileName())
+                      : QStringLiteral("已移入回收站: %1").arg(QFileInfo(path).fileName()),
+            4000);
+        // 只在文档仍为本次操作留下的关闭态时自动跳到近邻。
+        if (currentDoc && !currentDoc->isOpen()) {
+            if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
+                nav->refresh();
+                const QString next = nav->currentPath();
+                if (!next.isEmpty()) openPath(next);
+            }
+        }
+    };
+
+    // 短暂句柄占用最多等待约 1s，期间事件循环仍可响应。
+    auto attempt = [path, permanent] {
+        return permanent ? QFile::remove(path) : QFile::moveToTrash(path);
+    };
+    if (attempt()) {
+        complete(true);
         return;
     }
-    statusBar()->showMessage(
-        permanent ? QStringLiteral("已永久删除: %1").arg(QFileInfo(path).fileName())
-                  : QStringLiteral("已移入回收站: %1").arg(QFileInfo(path).fileName()),
-        4000);
-    if (nav) {
-        nav->refresh();   // 重扫目录,游标取最近邻(IDirectoryNavigator 契约)
-        const QString next = nav->currentPath();
-        if (!next.isEmpty()) openPath(next);
-        // 目录已无图:保持关闭态(kDocumentClosed 已切欢迎屏)
-    }
+    statusBar()->showMessage(QStringLiteral("正在等待文件释放…"));
+    scheduleFileOperationRetries(this, 9, std::move(attempt), std::move(complete));
 }
 
 // 片F2a:重命名当前文件(F2)。QInputDialog 预填当前名并选中主干;校验空名/
@@ -3926,28 +3954,29 @@ void MainWindow::onRenameCurrent() {
     if (m_view) m_view->rememberViewState(newPath);
     doc->close();            // 释放解码器/动画对文件的占用(Windows 改名前提)
     doc->invalidate(path);   // 旧路径缓存帧作废
-    // A5 同款有限重试:缩略图后台解码/防病毒的短暂读句柄会让首次改名失败。
-    bool ok = QFile::rename(path, newPath);
-    if (!ok) {
-        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-        for (int attempt = 1; attempt < 10 && !ok; ++attempt) {
-            QThread::msleep(100);
-            ok = QFile::rename(path, newPath);
+    auto complete = [this, path, newPath, oldName = fi.fileName(), newName](bool ok) {
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        if (!ok) {
+            QMessageBox::warning(this, QStringLiteral("重命名失败"),
+                                 QStringLiteral("无法重命名：%1")
+                                     .arg(QDir::toNativeSeparators(path)));
+            if (currentDoc && !currentDoc->isOpen() && QFileInfo::exists(path))
+                openPath(path);
+            return;
         }
-        QGuiApplication::restoreOverrideCursor();
-    }
-    if (!ok) {
-        QMessageBox::warning(this, QStringLiteral("重命名失败"),
-                             QStringLiteral("无法重命名：%1")
-                                 .arg(QDir::toNativeSeparators(path)));
-        openPath(path);   // 文件仍在:恢复显示
+        statusBar()->showMessage(
+            QStringLiteral("已重命名: %1 → %2").arg(oldName, newName), 4000);
+        // 最近文件旧条目由其自然失效，openPath 会记录新路径。
+        if (currentDoc && !currentDoc->isOpen())
+            openPath(newPath);
+    };
+    auto attempt = [path, newPath] { return QFile::rename(path, newPath); };
+    if (attempt()) {
+        complete(true);
         return;
     }
-    statusBar()->showMessage(
-        QStringLiteral("已重命名: %1 → %2").arg(fi.fileName(), newName), 4000);
-    // 最近文件旧条目不迁移(RecentFiles 无按路径摘除接口),与 A5 删除同策:
-    // 留由其自然失效;openPath 会把新路径记为最新条目。
-    openPath(newPath);   // setCurrent 以新路径重建目录上下文,标题/缩略图随 opened 同步
+    statusBar()->showMessage(QStringLiteral("正在等待文件释放…"));
+    scheduleFileOperationRetries(this, 9, std::move(attempt), std::move(complete));
 }
 
 // 片F2b:目录选择对话框,复制/移动共用「上次目标」记忆(轮流整理到同一
@@ -4101,7 +4130,6 @@ bool MainWindow::copyCurrentTo(const QString& dirPath) {
 // 停欢迎屏)。
 bool MainWindow::moveCurrentTo(const QString& dirPath) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     if (!doc || !doc->isOpen()) return false;
     const QString src = doc->currentPath();
     if (src.isEmpty() || !QFileInfo::exists(src)) return false;
@@ -4125,48 +4153,58 @@ bool MainWindow::moveCurrentTo(const QString& dirPath) {
     if (m_view) m_view->rememberViewState(target);
     doc->close();            // 释放解码器/动画对文件的占用(Windows 移动前提)
     doc->invalidate(src);    // 旧路径缓存帧作废
-    bool ok = QFile::rename(src, target);
-    bool strayCopy = false;   // 跨卷回退里副本回滚失败 → 两处并存,须明示
-    if (!ok) {
-        // 跨卷或短暂占用:copy 走读共享通常可成,再删源(A5 式短重试)。
-        if (QFile::copy(src, target)) {
-            bool removed = QFile::remove(src);
-            if (!removed) {
-                QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-                for (int attempt = 1; attempt < 10 && !removed; ++attempt) {
-                    QThread::msleep(100);
-                    removed = QFile::remove(src);
-                }
-                QGuiApplication::restoreOverrideCursor();
-            }
-            if (removed)
-                ok = true;
-            else
-                // 删源失败:回滚副本避免两处并存,并验证回滚结果(Codex 中级)。
-                strayCopy = !QFile::remove(target);
+    auto complete = [this, src, target, backup](bool ok, bool rollbackCopy) {
+        // 跨卷 copy 已成但删源失败：回滚我们刚创建的副本。
+        const bool strayCopy = !ok && rollbackCopy && !QFile::remove(target);
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        if (!ok) {
+            if (!backup.isEmpty() && !strayCopy)
+                QFile::rename(backup, target);   // 还原被让位的旧目标
+            QMessageBox::warning(this, QStringLiteral("移动失败"),
+                strayCopy
+                    ? QStringLiteral("源文件未能删除，且目标处已留下副本：\n%1\n请手动清理其一。")
+                          .arg(QDir::toNativeSeparators(target))
+                    : QStringLiteral("无法移动到：%1")
+                          .arg(QDir::toNativeSeparators(target)));
+            if (currentDoc && !currentDoc->isOpen() && QFileInfo::exists(src))
+                openPath(src);
+            return;
         }
+
+        if (!backup.isEmpty()) QFile::remove(backup);   // 删不掉也无数据风险,静默
+        statusBar()->showMessage(
+            QStringLiteral("已移动到: %1").arg(QDir::toNativeSeparators(target)), 4000);
+        if (currentDoc && !currentDoc->isOpen()) {
+            if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
+                nav->refresh();   // 重扫源目录,游标取最近邻
+                const QString next = nav->currentPath();
+                if (!next.isEmpty()) openPath(next);
+            }
+        }
+    };
+
+    if (QFile::rename(src, target)) {
+        complete(true, false);
+        return true;
     }
-    if (!ok) {
-        if (!backup.isEmpty() && !strayCopy)
-            QFile::rename(backup, target);   // 还原被让位的旧目标
-        QMessageBox::warning(this, QStringLiteral("移动失败"),
-            strayCopy
-                ? QStringLiteral("源文件未能删除，且目标处已留下副本：\n%1\n请手动清理其一。")
-                      .arg(QDir::toNativeSeparators(target))
-                : QStringLiteral("无法移动到：%1").arg(QDir::toNativeSeparators(target)));
-        openPath(src);   // 源仍在:恢复显示
+
+    // 跨卷或短暂占用：copy 走读共享通常可成，再删源。
+    if (!QFile::copy(src, target)) {
+        complete(false, false);
         return false;
     }
-    if (!backup.isEmpty()) QFile::remove(backup);   // 删不掉也无数据风险,静默
-    statusBar()->showMessage(
-        QStringLiteral("已移动到: %1").arg(QDir::toNativeSeparators(target)), 4000);
-    if (nav) {
-        nav->refresh();   // 重扫源目录,游标取最近邻(A5 删除语义)
-        const QString next = nav->currentPath();
-        if (!next.isEmpty()) openPath(next);
-        // 目录已无图:保持关闭态(kDocumentClosed 已切欢迎屏)
+    if (QFile::remove(src)) {
+        complete(true, false);
+        return true;
     }
-    return true;
+
+    statusBar()->showMessage(QStringLiteral("正在等待文件释放…"));
+    scheduleFileOperationRetries(
+        this, 9, [src] { return QFile::remove(src); },
+        [complete = std::move(complete)](bool removed) mutable {
+            complete(removed, !removed);
+        });
+    return true;   // 操作已接受，最终结果由异步回调报告
 }
 
 void MainWindow::wireBusSubscriptions() {

@@ -18,6 +18,9 @@
 #include <QTemporaryDir>
 #include <QThread>
 
+#include <atomic>
+#include <stdexcept>
+
 using namespace janus;
 
 namespace {
@@ -52,6 +55,49 @@ public:
     }
     QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
     QStringList sourceNames() const override { return {QStringLiteral("failing-thumb")}; }
+};
+
+class ThrowingThumbStream : public core::IImageStream {
+public:
+    QSize size() const noexcept override { return {32, 32}; }
+    QImage readFrame(int) override { throw std::runtime_error("decode failed"); }
+};
+
+class ThrowingThumbRegistry : public core::IImageSourceRegistry {
+public:
+    explicit ThrowingThumbRegistry(bool throwOnOpen) : m_throwOnOpen(throwOnOpen) {}
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        if (m_throwOnOpen) throw std::runtime_error("open failed");
+        return std::make_unique<ThrowingThumbStream>();
+    }
+    QStringList supportedExtensions() const override { return {}; }
+    QStringList sourceNames() const override { return {QStringLiteral("throwing-thumb")}; }
+private:
+    bool m_throwOnOpen = false;
+};
+
+class HugeFallbackStream : public core::IImageStream {
+public:
+    explicit HugeFallbackStream(std::atomic<bool>* decoded) : m_decoded(decoded) {}
+    QSize size() const noexcept override { return {12000, 9000}; }
+    QImage readFrame(int) override {
+        m_decoded->store(true);
+        return QImage(1, 1, QImage::Format_RGB32);
+    }
+private:
+    std::atomic<bool>* m_decoded;
+};
+
+class HugeFallbackRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        return std::make_unique<HugeFallbackStream>(&decoded);
+    }
+    QStringList supportedExtensions() const override { return {}; }
+    QStringList sourceNames() const override { return {}; }
+    std::atomic<bool> decoded{false};
 };
 
 }  // namespace
@@ -139,6 +185,28 @@ private slots:
         loader.clearPending();          // 立即换目录:旧任务回投须按代际丢弃
         QTest::qWait(200);
         QCOMPARE(failedSpy.count(), 0);
+    }
+
+    void exceptionsBecomeFailedSignal() {
+        for (const bool throwOnOpen : {true, false}) {
+            ThrowingThumbRegistry reg(throwOnOpen);
+            ui::ThumbnailLoader loader(&reg);
+            QSignalSpy readySpy(&loader, &ui::ThumbnailLoader::ready);
+            QSignalSpy failedSpy(&loader, &ui::ThumbnailLoader::failed);
+            loader.request(throwOnOpen ? QStringLiteral("throw-open.png")
+                                       : QStringLiteral("throw-read.png"), 32);
+            QTRY_COMPARE_WITH_TIMEOUT(failedSpy.count(), 1, 5000);
+            QCOMPARE(readySpy.count(), 0);
+        }
+    }
+
+    void hugeDefaultScaledPathFailsBeforeFullDecode() {
+        HugeFallbackRegistry reg;
+        ui::ThumbnailLoader loader(&reg);
+        QSignalSpy failedSpy(&loader, &ui::ThumbnailLoader::failed);
+        loader.request(QStringLiteral("huge.unspecialized"), 64);
+        QTRY_COMPARE_WITH_TIMEOUT(failedSpy.count(), 1, 5000);
+        QVERIFY(!reg.decoded.load());
     }
 };
 

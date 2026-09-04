@@ -76,8 +76,11 @@ if(JANUS_HAS_LIBHEIF)
 endif()
 
 if(JANUS_HAS_LIBJXL)
+    # 当前随仓库分发的 libjxl 为 /MD Release 静态库；与 MSVC Debug
+    # 的 /MDd、_ITERATOR_DEBUG_LEVEL=2 ABI 不兼容。多配置构建中仅在兼容
+    # 的非 Debug 配置编译源，Debug 则明确降级为无 JXL 能力。
     list(APPEND _sources
-        src/JxlImageSource.cpp
+        "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_CURRENT_SOURCE_DIR}/src/JxlImageSource.cpp>"
         src/JxlImageSource.h
     )
 endif()
@@ -176,8 +179,10 @@ endif()
 # F20(规划P36):libjxl 五库静态编入——无运行时 DLL,无拷贝段;能力
 # 与 janus-core.dll 同生死,不存在半配置状态(设计 §2.3/§6)。
 if(JANUS_HAS_LIBJXL)
-    target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBJXL=1)
-    target_link_libraries(janus-core PRIVATE janus::libjxl)
+    target_compile_definitions(janus-core PRIVATE
+        "$<$<NOT:$<CONFIG:Debug>>:JANUS_HAS_LIBJXL=1>")
+    target_link_libraries(janus-core PRIVATE
+        "$<$<NOT:$<CONFIG:Debug>>:janus::libjxl>")
 endif()
 
 # F21(规划P44):压缩包直读 ZIP/RAR/7z。libarchive SHARED IMPORTED,运行时

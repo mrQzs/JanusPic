@@ -146,6 +146,8 @@ void PluginHubWindowTest::drawerFillsOnSelect() {
     const QString d = w.detailText();
     QVERIFY(d.contains(QStringLiteral("调色")) || d.contains(QStringLiteral("编辑")));  // 名称或分类
     QVERIFY(d.contains(QStringLiteral("修改显示图(非破坏)")));                          // 权限
+    QVERIFY(d.contains(QStringLiteral("进程内完全信任")));
+    QVERIFY(d.contains(QStringLiteral("尚非沙箱强制")));
 }
 
 void PluginHubWindowTest::footStatsText() {

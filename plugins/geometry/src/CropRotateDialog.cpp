@@ -26,7 +26,13 @@ CropCanvas::CropCanvas(CropRotateModel* model, QWidget* parent)
 }
 
 void CropCanvas::setImage(const QImage& img) {
-    m_image = img;
+    constexpr int kPreviewLongSide = 1600;
+    m_image = (img.width() > kPreviewLongSide || img.height() > kPreviewLongSide)
+        ? img.scaled(kPreviewLongSide, kPreviewLongSide, Qt::KeepAspectRatio,
+                     Qt::FastTransformation)
+        : img;
+    m_oriented = {};
+    m_cachedRot90 = -1;
     update();
 }
 
@@ -87,11 +93,18 @@ void CropCanvas::paintEvent(QPaintEvent*) {
     if (m_image.isNull() || dr.isEmpty() || !m_model) return;
 
     // 朝向后预览图（rot90 + 翻转），不含校正角。
-    QTransform t;
-    t.rotate(m_model->rot90());
-    if (m_model->flipH()) t.scale(-1, 1);
-    if (m_model->flipV()) t.scale(1, -1);
-    const QImage oriented = m_image.transformed(t, Qt::SmoothTransformation);
+    if (m_oriented.isNull() || m_cachedRot90 != m_model->rot90() ||
+        m_cachedFlipH != m_model->flipH() ||
+        m_cachedFlipV != m_model->flipV()) {
+        QTransform t;
+        t.rotate(m_model->rot90());
+        if (m_model->flipH()) t.scale(-1, 1);
+        if (m_model->flipV()) t.scale(1, -1);
+        m_oriented = m_image.transformed(t, Qt::SmoothTransformation);
+        m_cachedRot90 = m_model->rot90();
+        m_cachedFlipH = m_model->flipH();
+        m_cachedFlipV = m_model->flipV();
+    }
 
     // 角度在画布上整体旋转图层（裁剪框保持轴对齐），略放大避免角部露空。
     p.save();
@@ -101,7 +114,7 @@ void CropCanvas::paintEvent(QPaintEvent*) {
     const double zoom = 1.0 + std::abs(m_model->angle()) / 100.0;
     QRect target(0, 0, int(dr.width() * zoom), int(dr.height() * zoom));
     target.moveCenter(QPoint(0, 0));
-    p.drawImage(target, oriented);
+    p.drawImage(target, m_oriented);
     p.restore();
 
     // 裁剪框外压暗。
@@ -455,7 +468,6 @@ void CropRotateDialog::resetAll_impl() {
 }
 
 void CropRotateDialog::applyAndAccept() {
-    m_result = m_model.compose(m_source);
     accept();
 }
 

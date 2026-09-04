@@ -44,13 +44,14 @@ public:
 #endif
 
 #define JANUS_PLUGIN_EXPORT(ClassName)                                          \
-    JANUS_PLUGIN_C_EXPORT ::janus::plugin::IPlugin* janus_plugin_create() {     \
-        return new ClassName();                                                 \
+    JANUS_PLUGIN_C_EXPORT ::janus::plugin::IPlugin* janus_plugin_create()       \
+        noexcept {                                                              \
+        try { return new ClassName(); } catch (...) { return nullptr; }          \
     }                                                                           \
     JANUS_PLUGIN_C_EXPORT void janus_plugin_destroy(::janus::plugin::IPlugin* p)\
-    {                                                                           \
-        delete p;                                                               \
+        noexcept {                                                              \
+        try { delete p; } catch (...) {}                                         \
     }                                                                           \
-    JANUS_PLUGIN_C_EXPORT const char* janus_plugin_abi() {                      \
+    JANUS_PLUGIN_C_EXPORT const char* janus_plugin_abi() noexcept {             \
         return "janus-plugin-2.2";                                              \
     }

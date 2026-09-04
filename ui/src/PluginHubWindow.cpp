@@ -239,8 +239,9 @@ void PluginHubWindow::showDetail(const HubItem& h) {
     lines << QStringLiteral("状态：%1").arg(hubStatusText(h));
     if (!h.error.isEmpty())    lines << QStringLiteral("错误：%1").arg(h.error);
     lines << QString();
-    lines << QStringLiteral("权限：");
-    if (h.permissions.isEmpty()) lines << QStringLiteral("  · 无需特殊权限");
+    lines << QStringLiteral("运行信任：进程内完全信任（与宿主同权）");
+    lines << QStringLiteral("声明权限（仅说明，尚非沙箱强制）：");
+    if (h.permissions.isEmpty()) lines << QStringLiteral("  · 未声明");
     else for (const QString& p : h.permissions) lines << QStringLiteral("  · %1").arg(p);
     if (!h.dependsOn.isEmpty())
         lines << QStringLiteral("依赖：%1").arg(h.dependsOn.join(QStringLiteral(", ")));

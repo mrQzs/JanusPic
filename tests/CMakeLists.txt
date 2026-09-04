@@ -52,6 +52,7 @@ function(janus_add_test_plugin target source)
 endfunction()
 
 janus_add_test_plugin(tPluginCompatible fixtures/plugins/CompatiblePlugin.cpp)
+set_target_properties(tPluginCompatible PROPERTIES OUTPUT_NAME "test-compatible")
 janus_add_test_plugin(tPluginBadAbi fixtures/plugins/BadAbiPlugin.cpp)
 janus_add_test_plugin(tPluginMissingAbi fixtures/plugins/MissingAbiPlugin.cpp)
 janus_add_test_plugin(tPluginDependencyProvider fixtures/plugins/DependencyProviderPlugin.cpp)
@@ -380,16 +381,21 @@ endif()
 
 if(JANUS_HAS_LIBJXL)
     # F20 JPEG XL 解码:私有源直接实例化(先例 tHeifImageSource)+
-    # registry 端到端;五库静态链接,无第三方 DLL PATH 注入。
-    add_executable(tJxlImageSource JxlImageSourceTest.cpp
-        ${CMAKE_SOURCE_DIR}/core/src/JxlImageSource.cpp
+    # registry 端到端;五库静态链接,无第三方 DLL PATH 注入。随仓库
+    # libjxl 只有 Release ABI，Debug 保留同名测试但明确标记为 skip。
+    add_executable(tJxlImageSource
+        "$<$<CONFIG:Debug>:${CMAKE_CURRENT_SOURCE_DIR}/JxlImageSourceDebugUnavailableTest.cpp>"
+        "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_CURRENT_SOURCE_DIR}/JxlImageSourceTest.cpp>"
+        "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_SOURCE_DIR}/core/src/JxlImageSource.cpp>"
         ${CMAKE_SOURCE_DIR}/core/src/JxlImageSource.h)
     target_include_directories(tJxlImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
     target_compile_definitions(tJxlImageSource PRIVATE
         JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/jxl")
     target_link_libraries(tJxlImageSource PRIVATE
-        janus::janus-core janus::janus-base janus::libjxl Qt6::Test)
+        janus::janus-core janus::janus-base
+        "$<$<NOT:$<CONFIG:Debug>>:janus::libjxl>" Qt6::Test)
     add_test(NAME JxlImageSource COMMAND tJxlImageSource)
+    set_tests_properties(JxlImageSource PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 if(JANUS_HAS_LIBARCHIVE)

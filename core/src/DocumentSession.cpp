@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "janus/base/Logger.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
 #include "janus/core/Precision.h"
 #include "janus/plugin/EventBus.h"
@@ -55,6 +56,7 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     // 注:size()/frameCount() 声明 noexcept——插件从中抛异常在其函数内即 terminate
     // (C++ noexcept 语义),本边界无法也不应捕获;属元数据访问器契约(复审 P3-1)。
     try {
+    janus::base::HeavyWorkPermit permit;
     auto stream = m_registry->open(path);
     if (!stream) return r;
     // T8.1:页数顺手取(零额外 I/O);钳 ≥1 防实现报 0。

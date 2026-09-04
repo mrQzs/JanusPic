@@ -1,6 +1,7 @@
 #include "ResizeDialog.h"
 #include "ResizeEngine.h"
 
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -10,10 +11,13 @@
 #include "janus/ui/IImageEditUiService.h"
 
 #include <QApplication>
+#include <QFutureWatcher>
 #include <QMessageBox>
 #include <QImage>
 #include <QMainWindow>
 #include <QPointer>
+#include <QThreadPool>
+#include <QtConcurrentRun>
 
 #include <memory>
 
@@ -52,6 +56,8 @@ public:
 
 class ResizePlugin final : public janus::plugin::IPlugin {
 public:
+    ~ResizePlugin() override { stopAsync(); }
+
     janus::plugin::PluginMetadata metadata() const override {
         janus::plugin::PluginMetadata m;
         m.id        = QStringLiteral("com.janus.resize");
@@ -72,6 +78,7 @@ public:
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
+        m_pool.setMaxThreadCount(1);
 
         m_service = std::make_unique<ResizeService>();
         m_ctx->services()->registerService<janus::plugin::IResizeService>(m_service.get());
@@ -94,6 +101,7 @@ public:
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
         if (m_dialog) { m_dialog->hide(); delete m_dialog; }
         m_dialog = nullptr;
+        stopAsync();
         m_service.reset();
         m_edit = nullptr;
         m_ctx = nullptr;
@@ -139,24 +147,71 @@ private:
             auto* doc = m_ctx->document();
             if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
                 doc->currentPage() != openedForPage) return;
-            QImage out = resize_engine::resize(
-                source, m_dialog->targetSize(), m_dialog->algorithm());
-            if (out.isNull()) return;
-            if (m_dialog->dpi() > 0) {
-                const int dpm = qRound(m_dialog->dpi() / 0.0254);   // dpi → dots/m
-                out.setDotsPerMeterX(dpm);
-                out.setDotsPerMeterY(dpm);
-            }
-            m_edit->applyImage(out);
+            const QSize target = m_dialog->targetSize();
+            const auto algorithm = m_dialog->algorithm();
+            const int dpi = m_dialog->dpi();
+            startResize(source, target, algorithm, dpi, openedFor, openedForPage);
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();
+    }
+
+    void startResize(const QImage& source, const QSize& target,
+                     resize_engine::Algorithm algorithm, int dpi,
+                     const QString& path, int page) {
+        if (m_watcher || !m_ctx || !m_edit || target.isEmpty()) return;
+        const qint64 sourceKey = source.cacheKey();
+        const quint64 generation = ++m_jobGeneration;
+        auto* watcher = new QFutureWatcher<QImage>();
+        m_watcher = watcher;
+        QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
+                         [this, watcher, path, page, sourceKey, generation] {
+            QImage out;
+            try { out = watcher->future().takeResult(); } catch (...) {}
+            if (m_watcher == watcher) m_watcher = nullptr;
+            watcher->deleteLater();
+            if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit)
+                return;
+            auto* doc = m_ctx->document();
+            if (!doc || !doc->isOpen() || doc->currentPath() != path ||
+                doc->currentPage() != page ||
+                m_edit->currentImage().cacheKey() != sourceKey)
+                return;
+            m_edit->applyImage(out);
+        });
+        watcher->setFuture(QtConcurrent::run(
+            &m_pool, [source, target, algorithm, dpi] {
+                janus::base::HeavyWorkPermit permit;
+                QImage out = resize_engine::resize(source, target, algorithm);
+                if (!out.isNull() && dpi > 0) {
+                    const int dpm = qRound(dpi / 0.0254);   // dpi → dots/m
+                    out.setDotsPerMeterX(dpm);
+                    out.setDotsPerMeterY(dpm);
+                }
+                return out;
+            }));
+    }
+
+    void stopAsync() noexcept {
+        ++m_jobGeneration;
+        if (m_watcher) {
+            QObject::disconnect(m_watcher, nullptr, nullptr, nullptr);
+            m_watcher->cancel();
+            m_watcher->waitForFinished();
+            delete m_watcher;
+            m_watcher = nullptr;
+        }
+        m_pool.clear();
+        m_pool.waitForDone();
     }
 
     janus::core::ICoreContext*       m_ctx  = nullptr;
     janus::ui::IImageEditUiService*  m_edit = nullptr;
     std::unique_ptr<ResizeService>   m_service;
     QPointer<ResizeDialog>           m_dialog;
+    QThreadPool                      m_pool;
+    QFutureWatcher<QImage>*          m_watcher = nullptr;
+    quint64                          m_jobGeneration = 0;
 };
 
 }  // namespace

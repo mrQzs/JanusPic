@@ -1,8 +1,7 @@
 #include "janus/plugin/EventBus.h"
 
 #include <QByteArray>
-#include <QCoreApplication>
-#include <QDebug>
+#include <QMetaObject>
 #include <QThread>
 
 #include <algorithm>
@@ -28,7 +27,7 @@ void warnHandlerThrew(const QString& topic, const char* detail) noexcept {
 }
 }  // namespace
 
-EventBus::EventBus() = default;
+EventBus::EventBus(QObject* parent) : QObject(parent) {}
 EventBus::~EventBus() = default;
 
 EventBus::SubscriptionId EventBus::subscribe(const QString& topic, Handler handler) {
@@ -50,16 +49,18 @@ void EventBus::unsubscribe(SubscriptionId id) {
 }
 
 void EventBus::publish(const QString& topic, const QVariantMap& payload) {
-    // R1/T3.4:线程契约告警——总线同步派发不做编组,handler 跑在调用方
-    // 线程;宿主约定发布点在主线程(订阅方普遍按此假设直接触碰 UI)。
-    // 非主线程 publish 是未来插件最易踩的坑:告警不拦截(行为不变),
-    // 违规方需自行 QueuedConnection 编组或回主线程再发。
-    if (QCoreApplication::instance() &&
-        QThread::currentThread() != QCoreApplication::instance()->thread()) {
-        qWarning().noquote()
-            << QStringLiteral("EventBus::publish from non-main thread (topic=%1): "
-                              "handlers run on caller thread; marshal to the main "
-                              "thread before publishing.").arg(topic);
+    if (QThread::currentThread() != thread()) {
+        // QObject context 保证总线析构后已排队事件自动丢弃，不留裸 this
+        // 回调。捕获值副本，与发布方栈生命周期解耦。
+        try {
+            QMetaObject::invokeMethod(
+                this, [this, topic, payload] { publish(topic, payload); },
+                Qt::QueuedConnection);
+        } catch (...) {
+            // OOM 等导致无法排队时，publish 仍不得让异常穿透 worker。
+            warnHandlerThrew(topic, "failed to queue cross-thread publish");
+        }
+        return;
     }
     QList<Subscription> snapshot;
     {

@@ -716,9 +716,9 @@ void ImgKernelTest::parallelPlannedChunksAllBranches() {
     QCOMPARE(plannedChunks(1000, 1000, -3, 8, S), 1);
     // 显式 workers≥2:绕过像素阈值与条带下限(小图也真切),但受
     // rows 与 kMaxExplicitChunks=64 硬顶(设计门一审高①/二审中①)。
-    QCOMPARE(plannedChunks(100, 10, 2, 1, S), 2);      // 阈值下仍切;hw 无关
+    QCOMPARE(plannedChunks(100, 10, 2, 1, S), 1);      // 显式值也不突破预算
     QCOMPARE(plannedChunks(3, 10, 8, 8, S), 3);        // rows<workers → rows
-    QCOMPARE(plannedChunks(100000, 100, 100000, 8, S), 64);   // 硬顶
+    QCOMPARE(plannedChunks(100000, 100, 100000, 8, S), 8);    // hw 预算先于硬顶
     // auto:hw 保护。
     QCOMPARE(plannedChunks(4000, 4000, 0, 0, S), 1);   // hw 探测失败
     QCOMPARE(plannedChunks(4000, 4000, 0, 1, S), 1);   // 单核

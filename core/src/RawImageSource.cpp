@@ -1,6 +1,7 @@
 #include "RawImageSource.h"
 
-#include "janus/core/DecodePolicy.h"   // H5a:全尺寸冲洗前像素闸(同 512MP 口径)
+#include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/DecodePolicy.h"
 
 #include <libraw/libraw.h>
 
@@ -146,6 +147,7 @@ bool RawImageSource::canHandle(const QByteArray& /*magic*/, const QString& fileP
 
 std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     if (!canHandle({}, filePath)) return nullptr;
+    janus::base::HeavyWorkPermit permit;
 
     LibRaw raw;
 #ifdef Q_OS_WIN
@@ -168,9 +170,10 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
         // (Codex 复核 P1)。
         const int rawW = int(raw.imgdata.sizes.raw_width);
         const int rawH = int(raw.imgdata.sizes.raw_height);
+        // LibRaw unpack/demosaic 中间面 + 16-bit processed image + QImage
+        // 会重叠，按 20Bpp 峰值而非单纯像素数收口。
         const bool withinBudget =
-            rawW > 0 && rawH > 0
-            && chooseTarget(QSize(rawW, rawH), {}).action != DecodeDecision::Reject;
+            fitsDecodeWorkingSet(QSize(rawW, rawH), 20);
         // 16c:16-bit 冲洗保 RAW 源精度(设计 D7),经 bitmapThumbToImage
         // 16-bit 分支出 RGBA64;合法样张全像素验证留人工(无 RAW fixture)。
         raw.imgdata.params.output_bps = 16;

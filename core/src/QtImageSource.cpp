@@ -1,5 +1,7 @@
 #include "QtImageSource.h"
 
+#include "janus/base/ThreadPoolTuning.h"
+
 #include <QFileInfo>
 #include <QImageReader>
 
@@ -39,6 +41,7 @@ public:
     QSize  size() const noexcept override { return m_size; }
     int    frameCount() const noexcept override { return 1; }
     QImage readFrame(int /*index*/) override {
+        janus::base::HeavyWorkPermit permit;
         QImageReader reader(m_filePath);
         reader.setAutoTransform(true);
         reader.setAllocationLimit(allocationLimitMb());
@@ -53,6 +56,7 @@ public:
     // 现按接口默认实现语义 bounding(空/不小于原图→等价 readFrame,
     // 缩小→KeepAspectRatio)。读头尺寸不可得的个别格式维持直喂旧行为。
     QImage readFrameScaled(int /*index*/, const QSize& targetSize) override {
+        janus::base::HeavyWorkPermit permit;
         if (targetSize.isEmpty()) return readFrame(0);
         QSize bounded = targetSize;
         if (m_size.isValid()) {

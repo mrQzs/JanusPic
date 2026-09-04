@@ -327,7 +327,8 @@ void GeometryPluginUiTest::cropRotateWorkbenchApplySaveAsPublishes() {
     });
     workbenchAct->trigger();
 
-    QCOMPARE(saveAsRequests, 1);   // 插件在 exec 返回后同步 publish
+    // 合成已移至 worker；只有结果在 GUI 线程应用成功后才发布。
+    QTRY_COMPARE_WITH_TIMEOUT(saveAsRequests, 1, 5000);
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(54, 38), 5000);
     // 另存为对话框确实弹过且已被关闭器消化,不残留模态窗。
     QTRY_VERIFY_WITH_TIMEOUT(sawFileDialog, 5000);

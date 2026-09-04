@@ -1,14 +1,19 @@
 #include "ThumbnailLoader.h"
 
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
 
+#include <QDebug>
 #include <QImage>
+
+#include <exception>
 
 namespace janus::ui {
 
 ThumbnailLoader::ThumbnailLoader(janus::core::IImageSourceRegistry* registry, QObject* parent)
     : QObject(parent), m_registry(registry) {
-    m_pool.setMaxThreadCount(4);
+    // 缩略图池不再自成 4 路并发；与文档解码/插件算法共享进程预算。
+    m_pool.setMaxThreadCount(janus::base::heavyWorkLimit());
 }
 
 ThumbnailLoader::~ThumbnailLoader() {
@@ -34,22 +39,29 @@ void ThumbnailLoader::request(const QString& path, int edgePx) {
     const quint64 gen = m_generation.load(std::memory_order_relaxed);
     m_pool.start([this, registry, p, edge, gen]() {
         QImage thumb;
-        if (auto stream = registry->open(p)) {
-            // R1/T2.6:解码级降采样——读头(open 已轻)按 KeepAspectRatio 算
-            // 保比例目标再 readFrameScaled(setScaledSize 语义不保比例,直传
-            // edge×edge 会拉方);JPEG 直达 DCT 缩放,大图目录缩略不再全解。
-            // 读头无尺寸(个别格式)回退全解后缩(语义不变)。
-            const QSize full = stream->size();
-            if (full.isValid() && (full.width() > edge || full.height() > edge)) {
-                const QSize target =
-                    full.scaled(edge, edge, Qt::KeepAspectRatio);
-                thumb = stream->readFrameScaled(0, target);
-            } else {
-                const QImage img = stream->readFrame(0);
-                if (!img.isNull())
-                    thumb = img.scaled(edge, edge, Qt::KeepAspectRatio,
-                                       Qt::SmoothTransformation);
+        try {
+            janus::base::HeavyWorkPermit permit;
+            if (auto stream = registry->open(p)) {
+                // R1/T2.6:解码级降采样——读头(open 已轻)按 KeepAspectRatio 算
+                // 保比例目标再 readFrameScaled(setScaledSize 语义不保比例,直传
+                // edge×edge 会拉方);JPEG 直达 DCT 缩放,大图目录缩略不再全解。
+                // 读头无尺寸(个别格式)回退全解后缩(语义不变)。
+                const QSize full = stream->size();
+                if (edge > 0 && full.isValid() &&
+                    (full.width() > edge || full.height() > edge)) {
+                    const QSize target = full.scaled(edge, edge, Qt::KeepAspectRatio);
+                    thumb = stream->readFrameScaled(0, target);
+                } else {
+                    const QImage img = stream->readFrame(0);
+                    if (!img.isNull() && edge > 0)
+                        thumb = img.scaled(edge, edge, Qt::KeepAspectRatio,
+                                           Qt::SmoothTransformation);
+                }
             }
+        } catch (const std::exception& e) {
+            qWarning() << "Thumbnail decode threw for" << p << ':' << e.what();
+        } catch (...) {
+            qWarning() << "Thumbnail decode threw an unknown exception for" << p;
         }
         QMetaObject::invokeMethod(this, [this, p, thumb, gen]() {
             // R1/T4.4:旧代回投丢弃(in-flight 已在 clearPending 清空,勿动新代)。

@@ -1,5 +1,6 @@
 #include "AutoEnhanceEngine.h"
 
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -10,7 +11,10 @@
 #include "janus/ui/IImageEditUiService.h"
 
 #include <QImage>
+#include <QFutureWatcher>
 #include <QStringList>
+#include <QThreadPool>
+#include <QtConcurrentRun>
 
 #include <memory>
 
@@ -39,6 +43,8 @@ public:
 
 class AutoEnhancePlugin final : public janus::plugin::IPlugin {
 public:
+    ~AutoEnhancePlugin() override { stopAsync(); }
+
     janus::plugin::PluginMetadata metadata() const override {
         janus::plugin::PluginMetadata m;
         m.id        = QStringLiteral("com.janus.auto-enhance");
@@ -59,6 +65,7 @@ public:
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
+        m_pool.setMaxThreadCount(1);
 
         m_service = std::make_unique<AutoEnhanceService>();
         m_ctx->services()->registerService<janus::plugin::IAutoEnhanceService>(m_service.get());
@@ -83,6 +90,7 @@ public:
                 m_ctx->commands()->unregisterCommand(id);
         }
         m_commandIds.clear();
+        stopAsync();
         if (m_ctx && m_ctx->services())
             m_ctx->services()->unregisterService<janus::plugin::IAutoEnhanceService>();
         m_service.reset();
@@ -104,17 +112,60 @@ private:
     }
 
     void applyStrategy(auto_enhance::Strategy strategy) {
-        if (!m_edit) return;
+        if (!m_edit || !m_ctx || m_watcher) return;
+        auto* doc = m_ctx->document();
+        if (!doc || !doc->isOpen()) return;
         const QImage source = m_edit->currentImage();
         if (source.isNull()) return;
-        const QImage out = auto_enhance::enhance(source, strategy);
-        if (!out.isNull()) m_edit->applyImage(out);
+        const QString path = doc->currentPath();
+        const int page = doc->currentPage();
+        const qint64 sourceKey = source.cacheKey();
+        const quint64 generation = ++m_jobGeneration;
+
+        auto* watcher = new QFutureWatcher<QImage>();
+        m_watcher = watcher;
+        QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
+                         [this, watcher, path, page, sourceKey, generation] {
+            QImage out;
+            try { out = watcher->future().takeResult(); } catch (...) {}
+            if (m_watcher == watcher) m_watcher = nullptr;
+            watcher->deleteLater();
+            if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit)
+                return;
+            auto* currentDoc = m_ctx->document();
+            if (!currentDoc || !currentDoc->isOpen() ||
+                currentDoc->currentPath() != path ||
+                currentDoc->currentPage() != page ||
+                m_edit->currentImage().cacheKey() != sourceKey)
+                return;
+            m_edit->applyImage(out);
+        });
+        watcher->setFuture(QtConcurrent::run(&m_pool, [source, strategy] {
+            janus::base::HeavyWorkPermit permit;
+            return auto_enhance::enhance(source, strategy);
+        }));
+    }
+
+    void stopAsync() noexcept {
+        ++m_jobGeneration;
+        if (m_watcher) {
+            QObject::disconnect(m_watcher, nullptr, nullptr, nullptr);
+            m_watcher->cancel();
+            m_watcher->waitForFinished();
+            delete m_watcher;
+            m_watcher = nullptr;
+        }
+        m_pool.clear();
+        m_pool.waitForDone();
     }
 
     janus::core::ICoreContext*       m_ctx  = nullptr;
     janus::ui::IImageEditUiService*  m_edit = nullptr;
     std::unique_ptr<AutoEnhanceService> m_service;
     QStringList                      m_commandIds;
+    QThreadPool                      m_pool;
+    QFutureWatcher<QImage>*          m_watcher = nullptr;
+    quint64                          m_jobGeneration = 0;
 };
 
 }  // namespace

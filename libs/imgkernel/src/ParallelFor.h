@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/base/ThreadPoolTuning.h"
+
 // janus::imgkernel — 行块并行基建(T12,设计 §2.1/§2.4/§3)。
 // 私有头(src/,不进公共 include 面);决策与执行分层:
 //   plannedChunks — 纯决策函数,hw 注入可离线单测(设计门一审中②);
@@ -22,8 +24,7 @@ namespace janus::imgkernel::internal {
 enum class CostClass { Nearest, Smooth };
 
 inline unsigned hardwareWorkers() noexcept {
-    const unsigned hw = std::thread::hardware_concurrency();
-    return hw ? hw : 1;   // 探测失败按单核,决策层再兜一道
+    return unsigned(janus::base::nestedWorkerLimit());
 }
 
 // 行域切分决策(纯函数):返回条带数,1=串行。
@@ -36,7 +37,9 @@ inline int plannedChunks(int rows, qint64 cols, int workers, unsigned hw,
     if (rows < 1 || cols < 1) return 1;
     if (workers == 1 || workers < 0) return 1;
     constexpr int kMaxExplicitChunks = 64;
-    if (workers >= 2) return std::min({workers, rows, kMaxExplicitChunks});
+    const int hwCapped = int(std::clamp(hw, 1u, 1024u));
+    if (workers >= 2)
+        return std::min({workers, rows, kMaxExplicitChunks, hwCapped});
     if (hw <= 1) return 1;   // auto:单核/探测失败
     const qint64 minPixels =
         (c == CostClass::Nearest) ? (qint64(1) << 21) : (qint64(1) << 18);
@@ -44,7 +47,6 @@ inline int plannedChunks(int rows, qint64 cols, int workers, unsigned hw,
     // 免 qint64 乘法对巨值 cols 的有符号溢出 UB(片1 复核低1)。
     if (cols <= (minPixels - 1) / rows) return 1;
     constexpr int kMinRowsPerChunk = 16;   // 条带过薄→边界重复行占比高
-    const int hwCapped = int(std::min(hw, 1024u));   // 防注入巨值转换溢出
     return std::clamp(std::min(hwCapped, rows / kMinRowsPerChunk), 1, rows);
 }
 

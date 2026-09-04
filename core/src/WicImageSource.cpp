@@ -2,6 +2,8 @@
 
 #include "FloatNormalize.h"
 #include "WicRuntime.h"
+#include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/DecodePolicy.h"
 
 #include <QColorSpace>
 #include <QFileInfo>
@@ -20,7 +22,7 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-constexpr qint64 kMaxWicPixels = 134'217'728;   // 128MP,专用源同口径
+constexpr qint64 kMaxWicPixels = kHardMaxDecodePixels;
 
 std::atomic<qint64> s_maxPixels{kMaxWicPixels};
 
@@ -107,9 +109,8 @@ QSize boundedTarget(const QSize& full, const QSize& target) {
 // (Fant 对 float 源的位深保真无契约),归一出 8bit 后 QImage::scaled。
 QImage decodeFloatFrame(IWICImagingFactory* factory, IWICBitmapSource* frame,
                         UINT w, UINT h, bool hasAlpha, const QSize& target) {
-    // 中间缓冲 16B/px:128MP 默认上限意味着最大 2GiB,超出 1GiB 缓冲预算
-    // (kMaxDeepPixels 同口径)——float 分支上限减半。
-    if (qint64(w) * qint64(h) > maxPixels() / 2) return {};
+    // 128bpp float 中间缓冲(16Bpp) + 最终 QImage(至多 4Bpp)。
+    if (!fitsDecodeWorkingSet(QSize(int(w), int(h)), 20)) return {};
 
     ComPtr<IWICFormatConverter> conv;
     if (FAILED(factory->CreateFormatConverter(&conv))) return {};
@@ -222,6 +223,12 @@ QImage decodeFrame(const QString& filePath, int index, const QSize& target) {
         return decodeFloatFrame(factory, frame.Get(), w, h, floatHasAlpha(fmt),
                                 target);
 
+    // WIC converter/decoder 中间面与输出图可重叠；16-bit 路径按
+    // 16Bpp，普通路径按 12Bpp 保守收口。
+    if (!fitsDecodeWorkingSet(QSize(int(w), int(h)),
+                              isDeep16Format(fmt) ? 16 : 12))
+        return {};
+
     IWICBitmapSource*        src = frame.Get();
     ComPtr<IWICBitmapScaler> scaler;
     QSize                    outSize{int(w), int(h)};
@@ -270,9 +277,11 @@ public:
     QSize  size() const noexcept override { return m_size; }
     int    frameCount() const noexcept override { return m_frameCount; }
     QImage readFrame(int index) override {
+        janus::base::HeavyWorkPermit permit;
         return decodeFrame(m_filePath, index, {});
     }
     QImage readFrameScaled(int index, const QSize& targetSize) override {
+        janus::base::HeavyWorkPermit permit;
         return decodeFrame(m_filePath, index, targetSize);
     }
 

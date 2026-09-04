@@ -106,8 +106,10 @@ private slots:
     // ---- 纯函数:像素门禁(设计 §3.1/§5.2-2;uint32 域显式) -----------
     void pixelLimitBoundary() {
         QVERIFY(core::jxlWithinPixelLimit(1, 1));
-        QVERIFY(core::jxlWithinPixelLimit(16384, 8192));    // == 128MP
-        QVERIFY(!core::jxlWithinPixelLimit(16384, 8193));   // 超一行
+        QVERIFY(core::jxlWithinPixelLimit(8192, 6553));     // 53,682,176 ≤ 上限
+        QVERIFY(!core::jxlWithinPixelLimit(8192, 6554));    // 超一行
+        QVERIFY(core::jxlWithinPixelLimit(8000, 6000, 100LL << 20));
+        QVERIFY(!core::jxlWithinPixelLimit(8000, 6000, 120LL << 20));
         QVERIFY(core::jxlWithinPixelLimit(1'000'000, 1));   // 单维上限
         QVERIFY(!core::jxlWithinPixelLimit(1'000'001, 1));  // 单维超限
         QVERIFY(!core::jxlWithinPixelLimit(0, 100));

@@ -30,17 +30,25 @@ private slots:
                  DecodeDecision::Reject);
     }
 
-    // H5a:RAW 全尺寸冲洗前的像素闸即本策略「空 viewport」口径,入参为【传感器
-    // 缓冲】raw_width×raw_height(unpack 分配驱动)——合法相机 RAW(含中画幅约
-    // 1 亿像素)放行,畸形/巨幅传感器缓冲在 demosaic 分配前拒绝。零/非法尺寸的
-    // 拒绝在调用点行内处理(chooseTarget 把 0 当 FullSize),此处仅钉上限口径。
+    void byteAwareWorkingSetGuard() {
+        QCOMPARE(maxPixelsForDecodeCost(8), qint64(134'217'728));
+        QCOMPARE(maxPixelsForDecodeCost(20), qint64(53'687'091));
+        QVERIFY(fitsDecodeWorkingSet({8000, 6000}, 20));   // 45MP 相机图
+        QVERIFY(!fitsDecodeWorkingSet({12000, 9000}, 20));
+        QVERIFY(!fitsDecodeWorkingSet({100, 100}, 0));
+        QVERIFY(!fitsDecodeWorkingSet({}, 8));
+        // fixedBytes 与工作集共用预算，边界含等号。
+        QVERIFY(fitsDecodeWorkingSet({10, 10}, 4, 624, 1024));
+        QVERIFY(!fitsDecodeWorkingSet({10, 10}, 4, 625, 1024));
+    }
+
+    // H5a:RAW 全尺寸冲洗以【传感器缓冲】raw_width×raw_height 计算。
+    // 20Bpp 峰值可容纳主流 45MP，但不再为 100MP 以上的多份中间面
+    // 承诺数 GiB 内存，该情形回退到嵌入预览。
     void rawPreDecodeGate() {
-        QCOMPARE(chooseTarget({8280, 5520}, {}).action,   // ~45MP 全画幅缓冲
-                 DecodeDecision::FullSize);
-        QCOMPARE(chooseTarget({11656, 8742}, {}).action,  // ~102MP 中画幅缓冲
-                 DecodeDecision::FullSize);
-        QCOMPARE(chooseTarget({40000, 40000}, {}).action, // 1.6G px 畸形缓冲
-                 DecodeDecision::Reject);
+        QVERIFY(fitsDecodeWorkingSet({8280, 5520}, 20));
+        QVERIFY(!fitsDecodeWorkingSet({11656, 8742}, 20));
+        QVERIFY(!fitsDecodeWorkingSet({40000, 40000}, 20));
     }
 
     void withinTwoTimesViewportStaysFull() {

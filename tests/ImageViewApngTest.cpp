@@ -56,9 +56,17 @@ private slots:
     void framesAdvanceIntoDisplaySource() {
         ImageView view;
         view.setFrameSequence(twoFrames());
-        QTRY_VERIFY_WITH_TIMEOUT(
-            view.currentSourceImage().pixelColor(0, 0) == QColor(Qt::black),
-            5000);
+        auto* player = playerOf(view);
+        QVERIFY(player);
+        // 在目标帧到达时立即暂停，避免 Debug 下 QTRY 轮询总是与
+        // 20ms 白/黑循环同相，从而错过短暂的黑帧。frameChanged 在
+        // frameIndexChanged 前同步送达，所以暂停时画布已完成更新。
+        connect(player, &FrameSequencePlayer::frameIndexChanged, player,
+                [player](int index) {
+                    if (index == 1) player->pause();
+                });
+        QTRY_COMPARE_WITH_TIMEOUT(player->frameIndex(), 1, 5000);
+        QCOMPARE(view.currentSourceImage().pixelColor(0, 0), QColor(Qt::black));
     }
 
     void setFrameSequenceResetsOrientation() {

@@ -9,9 +9,11 @@
 #include <QtTest>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <memory>
 #include <stdexcept>
@@ -82,6 +84,10 @@ private slots:
     void skipsDisabledPlugin();
     void rejectsMissingDependency();
     void rejectsDependencyCycle();
+    void rejectsUntrustedInProcessPlugin();
+    void acceptsExplicitlyTrustedPlugin();
+    void rejectsTrustedIdInUnexpectedDirectory();
+    void rescanKeepsActiveState();
     void drivesActivateThenDeactivate();
     void rollsBackRegistrationsOnInitFalse();
     void rollsBackRegistrationsOnInitThrow();
@@ -214,6 +220,76 @@ void PluginManagerTest::rejectsDependencyCycle() {
         QCOMPARE(entry.state, plugin::PluginState::Error);
         QVERIFY2(entry.error.contains(QStringLiteral("cyclic plugin dependency")), qPrintable(entry.error));
     }
+}
+
+void PluginManagerTest::rejectsUntrustedInProcessPlugin() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("PluginManagerUntrusted"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.requireTrustedPluginIds({QStringLiteral("com.janus.some-bundled-plugin")});
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("compatible-root")));
+
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 0);
+    const plugin::PluginEntry entry = onlyEntry(manager);
+    QCOMPARE(entry.state, plugin::PluginState::Error);
+    QVERIFY2(entry.error.contains(QStringLiteral("not trusted")), qPrintable(entry.error));
+}
+
+void PluginManagerTest::acceptsExplicitlyTrustedPlugin() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("PluginManagerTrusted"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.requireTrustedPluginIds({QStringLiteral("com.janus.test-compatible")});
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("compatible-root")));
+    QCOMPARE(manager.loadAll(), 1);
+    QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Active);
+}
+
+void PluginManagerTest::rejectsTrustedIdInUnexpectedDirectory() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QDir source(QDir(fixtureRoot()).absoluteFilePath(
+        QStringLiteral("compatible-root/com.janus.test-compatible")));
+    const QString spoofDir = QDir(temp.path()).absoluteFilePath(
+        QStringLiteral("plugins/unrelated-folder"));
+    QVERIFY(QDir().mkpath(spoofDir));
+    QVERIFY(QFile::copy(source.absoluteFilePath(QStringLiteral("plugin.json")),
+                        QDir(spoofDir).absoluteFilePath(QStringLiteral("plugin.json"))));
+    const QFileInfoList libraries = source.entryInfoList(
+        {QStringLiteral("test-compatible.dll"), QStringLiteral("test-compatible.so"),
+         QStringLiteral("test-compatible.dylib")}, QDir::Files);
+    QCOMPARE(libraries.size(), 1);
+    QVERIFY(QFile::copy(libraries.first().absoluteFilePath(),
+                        QDir(spoofDir).absoluteFilePath(libraries.first().fileName())));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("PluginManagerSpoofedTrustedId"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.requireTrustedPluginIds({QStringLiteral("com.janus.test-compatible")});
+    manager.scan(QDir(temp.path()).absoluteFilePath(QStringLiteral("plugins")));
+
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 0);
+    const plugin::PluginEntry entry = onlyEntry(manager);
+    QCOMPARE(entry.state, plugin::PluginState::Error);
+    QVERIFY2(entry.error.contains(QStringLiteral("directory")), qPrintable(entry.error));
+}
+
+void PluginManagerTest::rescanKeepsActiveState() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("PluginManagerRescanActive"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    plugin::PluginManager manager(&ctx, &cfg);
+    const QString root =
+        QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("compatible-root"));
+    manager.scan(root);
+    QCOMPARE(manager.loadAll(), 1);
+    manager.scan(root);
+    QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Active);
 }
 
 void PluginManagerTest::drivesActivateThenDeactivate() {

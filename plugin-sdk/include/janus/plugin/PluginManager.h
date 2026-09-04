@@ -5,7 +5,9 @@
 #include "janus/plugin/PluginMetadata.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 #include <vector>
@@ -65,12 +67,22 @@ public:
     // 接口方法,仅具体类;setter 注入使既有构造符号 ABI 不变。
     void setScopedContextFactory(IScopedContextFactory* factory);
 
+    // 生产宿主在 scan() 前启用一方插件允许列表。一旦调用，未列出
+    // 的 in-process DLL 只登记为 Error，绝不会 QLibrary::load。受信项还
+    // 必须符合 <root>/<plugin-id>/<id 末段>.<platform-ext> 的规范布局，
+    // 防止额外目录仅伪造允许列表 ID。这不是权限沙箱：通过后的
+    // 插件与宿主同权，因此仅应列出随应用发布、由 OS ACL 保护的安装
+    // 目录内插件。默认不启用以保留 SDK/测试宿主兼容性。
+    void requireTrustedPluginIds(const QStringList& ids);
+
 private:
     struct Loaded;
     PluginEntry* entryById(const QString& id);
     janus::core::ICoreContext*                  m_ctx;
     janus::base::IConfigStore*                  m_config;
     IScopedContextFactory*                      m_scopedFactory = nullptr;
+    bool                                        m_trustPolicyEnabled = false;
+    QSet<QString>                               m_trustedPluginIds;
     QList<PluginEntry>                          m_entries;
     std::vector<std::unique_ptr<Loaded>>        m_loaded;
 };

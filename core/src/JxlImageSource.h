@@ -1,5 +1,6 @@
 #pragma once
 
+#include "janus/core/DecodePolicy.h"
 #include "janus/core/IImageSource.h"
 
 #include <QImage>
@@ -14,17 +15,19 @@ namespace janus::core {
 // - 色彩语义唯一锚 = TARGET_DATA profile(ICC 优先,encoded 回退判据,
 //   设计 §3.3);不接 libjxl CMS,灰度例外路径由 Qt CMS 承担;
 // - 动画 JXL 仅静态首帧(frameCount()==1,F18 管线扩展另议);
-// - 像素门禁 128MP/文件 512MB 与 HEIF 同口径。
+// - 像素门禁按 20Bpp 峰值与常驻压缩字节共用 1GiB 预算。
 
 // R1/T4.2 同口径:解码大分配点之前按容器声明尺寸拦截。JXL 的
 // xsize/ysize 是 32 位无符号(与 HEIF 的 int 域不同),参数域如实取
 // quint32,内部提升 qint64:先每维 ≤1e6(蕴含可无损转 Qt int,且两维
 // 通过后乘积 ≤1e12 远离溢出),再查像素总量(设计 §3.1)。
-inline constexpr qint64 kMaxJxlPixels = 134'217'728;
-inline constexpr bool jxlWithinPixelLimit(quint32 w, quint32 h) {
+inline constexpr qint64 kMaxJxlPixels = maxPixelsForDecodeCost(20);
+inline constexpr bool jxlWithinPixelLimit(quint32 w, quint32 h,
+                                          qint64 encodedBytes = 0) {
     const qint64 lw = qint64(w), lh = qint64(h);
     return lw > 0 && lh > 0 && lw <= 1'000'000 && lh <= 1'000'000 &&
-           lw * lh <= kMaxJxlPixels;
+           encodedBytes >= 0 &&
+           lw * lh <= maxPixelsForDecodeCost(20, encodedBytes);
 }
 
 // 认领纯函数(设计 §3.1;测试缝,先例 heifAcceptsMagic 系)。魔数两

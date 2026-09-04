@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibrary>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QVector>
@@ -28,6 +29,23 @@ constexpr auto kSupportedPluginAbi = "janus-plugin-2.2";
 
 bool isCompatibleAbi(const QString& abi) {
     return abi == QString::fromLatin1(kSupportedPluginAbi);
+}
+
+constexpr qint64 kMaxManifestBytes = 1LL * 1024 * 1024;
+
+bool validPluginId(const QString& id) {
+    static const QRegularExpression pattern(
+        QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"));
+    return pattern.match(id).hasMatch();
+}
+
+bool canonicalPathIsWithin(const QString& rootCanonical,
+                           const QString& childCanonical) {
+    if (rootCanonical.isEmpty() || childCanonical.isEmpty()) return false;
+    const QString relative = QDir(rootCanonical).relativeFilePath(childCanonical);
+    return relative != QStringLiteral("..") &&
+           !relative.startsWith(QStringLiteral("../")) &&
+           !QDir::isAbsolutePath(relative);
 }
 
 // 复审 Re-2:异常隔离路径(清理/失败分支)的诊断绕过 Qt message handler。Qt 流式
@@ -177,6 +195,13 @@ void PluginManager::setScopedContextFactory(IScopedContextFactory* factory) {
     m_scopedFactory = factory;
 }
 
+void PluginManager::requireTrustedPluginIds(const QStringList& ids) {
+    m_trustPolicyEnabled = true;
+    m_trustedPluginIds.clear();
+    for (const QString& id : ids)
+        if (validPluginId(id)) m_trustedPluginIds.insert(id);
+}
+
 void PluginManager::scan(const QString& pluginsDir) {
     auto& log = janus::base::Logger::instance();
     m_entries.clear();
@@ -186,20 +211,49 @@ void PluginManager::scan(const QString& pluginsDir) {
         log.warn(kLogCat, QStringLiteral("plugins dir not found: %1").arg(pluginsDir));
         return;
     }
+    const QString rootCanonical = QFileInfo(root.absolutePath()).canonicalFilePath();
+    if (rootCanonical.isEmpty()) {
+        log.warn(kLogCat, QStringLiteral("cannot canonicalize plugins dir: %1")
+                              .arg(pluginsDir));
+        return;
+    }
 
     const auto subdirs = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const auto& sub : subdirs) {
-        QDir dir(sub.absoluteFilePath());
+        const QString subCanonical = sub.canonicalFilePath();
+        if (!canonicalPathIsWithin(rootCanonical, subCanonical)) {
+            log.warn(kLogCat, QStringLiteral("plugin directory escapes trusted root: %1")
+                                  .arg(sub.absoluteFilePath()));
+            continue;
+        }
+        QDir dir(subCanonical);
         const QString manifestPath = dir.absoluteFilePath(QStringLiteral("plugin.json"));
         if (!QFileInfo::exists(manifestPath)) continue;
+        const QString manifestCanonical = QFileInfo(manifestPath).canonicalFilePath();
+        if (!canonicalPathIsWithin(subCanonical, manifestCanonical)) {
+            log.warn(kLogCat, QStringLiteral("plugin manifest escapes trusted directory: %1")
+                                  .arg(manifestPath));
+            continue;
+        }
 
-        QFile f(manifestPath);
+        QFile f(manifestCanonical);
         if (!f.open(QIODevice::ReadOnly)) {
             log.warn(kLogCat, QStringLiteral("cannot read manifest: %1").arg(manifestPath));
             continue;
         }
+        if (f.size() < 0 || f.size() > kMaxManifestBytes) {
+            log.warn(kLogCat, QStringLiteral("manifest exceeds 1 MiB limit: %1")
+                                  .arg(manifestPath));
+            continue;
+        }
         QJsonParseError err{};
-        const auto doc = QJsonDocument::fromJson(f.readAll(), &err);
+        const QByteArray manifestBytes = f.read(kMaxManifestBytes + 1);
+        if (manifestBytes.size() > kMaxManifestBytes) {
+            log.warn(kLogCat, QStringLiteral("manifest grew beyond 1 MiB: %1")
+                                  .arg(manifestPath));
+            continue;
+        }
+        const auto doc = QJsonDocument::fromJson(manifestBytes, &err);
         if (err.error != QJsonParseError::NoError || !doc.isObject()) {
             log.warn(kLogCat, QStringLiteral("invalid manifest %1: %2")
                                   .arg(manifestPath, err.errorString()));
@@ -207,13 +261,43 @@ void PluginManager::scan(const QString& pluginsDir) {
         }
         PluginEntry entry;
         entry.metadata     = PluginMetadata::fromJson(doc.object());
-        entry.manifestPath = manifestPath;
+        entry.manifestPath = manifestCanonical;
         entry.libraryPath  = findPluginLibrary(dir, entry.metadata.id);
         entry.state        = PluginState::Unloaded;
-        entry.enabled      = isPluginEnabled(entry.metadata.id);
         if (!entry.metadata.isValid()) {
             log.warn(kLogCat, QStringLiteral("manifest missing id: %1").arg(manifestPath));
             continue;
+        }
+        if (!validPluginId(entry.metadata.id)) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("invalid plugin id");
+        } else if (m_trustPolicyEnabled &&
+                   !m_trustedPluginIds.contains(entry.metadata.id)) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("plugin is not trusted by this host");
+        } else if (m_trustPolicyEnabled &&
+                   QFileInfo(subCanonical).fileName() != entry.metadata.id) {
+            entry.state = PluginState::Error;
+            entry.error = QStringLiteral("trusted plugin directory must match plugin id");
+        }
+        entry.enabled = isPluginEnabled(entry.metadata.id);
+
+        if (!entry.libraryPath.isEmpty()) {
+            const QString libraryCanonical =
+                QFileInfo(entry.libraryPath).canonicalFilePath();
+            if (!canonicalPathIsWithin(subCanonical, libraryCanonical)) {
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("plugin library escapes trusted directory");
+                entry.libraryPath.clear();
+            } else if (m_trustPolicyEnabled &&
+                       QFileInfo(libraryCanonical).completeBaseName() !=
+                           entry.metadata.id.section(QLatin1Char('.'), -1)) {
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("trusted plugin library name does not match plugin id");
+                entry.libraryPath.clear();
+            } else {
+                entry.libraryPath = libraryCanonical;
+            }
         }
         if (entry.libraryPath.isEmpty()) {
             log.warn(kLogCat, QStringLiteral("plugin library not found for %1").arg(entry.metadata.id));
@@ -385,7 +469,20 @@ int PluginManager::loadAll() {
             lib->unload();
             continue;
         }
-        const char* binaryAbiRaw = abi();
+        const char* binaryAbiRaw = nullptr;
+        try {
+            binaryAbiRaw = abi();
+        } catch (const std::exception& ex) {
+            entry.state = PluginState::Error;
+            lib->unload();
+            setErrorSafe(entry, "janus_plugin_abi() threw", ex.what());
+            continue;
+        } catch (...) {
+            entry.state = PluginState::Error;
+            lib->unload();
+            setErrorSafe(entry, "janus_plugin_abi() threw unknown exception", nullptr);
+            continue;
+        }
         if (!binaryAbiRaw) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("janus_plugin_abi returned null");

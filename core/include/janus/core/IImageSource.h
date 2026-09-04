@@ -1,6 +1,7 @@
 #pragma once
 
 #include "janus/core/janus_core_export.h"
+#include "janus/core/DecodePolicy.h"
 
 #include <QByteArray>
 #include <QImage>
@@ -27,6 +28,15 @@ public:
     // 插件 ABI 字符串 bump 拒载防护(设计 R1 §6.2;备选 IScaledImageStream
     // + dynamic_cast 记录在案)。
     virtual QImage  readFrameScaled(int index, const QSize& targetSize) {
+        // 默认路径必须先全解。缩略图不应为了几十像素的输出分配
+        // 近 1GiB 中间帧；超 256MiB 的源安全失败，支持 codec 级缩放的
+        // 实现(Qt/WIC)会覆写本函数，不受该回退上限影响。
+        const QSize fullSize = size();
+        if (!targetSize.isEmpty() && fullSize.isValid() &&
+            (fullSize.width() > targetSize.width() ||
+             fullSize.height() > targetSize.height()) &&
+            !fitsDecodeWorkingSet(fullSize, 8, 0, kMaxThumbnailFallbackBytes))
+            return {};
         QImage full = readFrame(index);
         if (full.isNull() || targetSize.isEmpty() ||
             (full.width() <= targetSize.width() && full.height() <= targetSize.height()))

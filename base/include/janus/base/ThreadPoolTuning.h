@@ -10,4 +10,25 @@ namespace janus::base {
 // 留一核给 UI,下限 2 保证扫描与哈希仍可并行。main() 启动早期调用一次。
 JANUS_BASE_API void capGlobalThreadPool();
 
+// 进程级重任务预算。解码和大图算法即使分属不同线程池，同时
+// 运行数也不超过 heavyWorkLimit()，从而把总内存峰值和嵌套并行收口。
+// 同一线程内可重入，内层 permit 不会再次等待导致死锁。
+JANUS_BASE_API int heavyWorkLimit() noexcept;
+JANUS_BASE_API int nestedWorkerLimit() noexcept;
+JANUS_BASE_API bool currentThreadOwnsHeavyWorkPermit() noexcept;
+
+class JANUS_BASE_API HeavyWorkPermit final {
+public:
+    HeavyWorkPermit();
+    ~HeavyWorkPermit();
+
+    HeavyWorkPermit(const HeavyWorkPermit&) = delete;
+    HeavyWorkPermit& operator=(const HeavyWorkPermit&) = delete;
+    HeavyWorkPermit(HeavyWorkPermit&&) = delete;
+    HeavyWorkPermit& operator=(HeavyWorkPermit&&) = delete;
+
+private:
+    bool m_outermost = false;
+};
+
 }  // namespace janus::base

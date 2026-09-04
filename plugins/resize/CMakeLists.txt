@@ -9,6 +9,7 @@ janus_add_plugin(resize
         src/ResizeDialog.h
     LINKS
         Qt6::Core
+        Qt6::Concurrent
         Qt6::Widgets
         janus::janus-plugin-sdk
         janus::janus-core

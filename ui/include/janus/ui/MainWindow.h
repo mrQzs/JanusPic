@@ -265,7 +265,8 @@ private:
     Q_INVOKABLE bool openImageFromUrl(const QString& url);
     void setWallpaperWithStyle(WallpaperStyle style);   // 片F4:显示帧→壁纸
     // 片F2b:复制/移动执行体。菜单槽弹目录框后转调;Q_INVOKABLE 供测试经
-    // moc 反射直调(绕开原生目录选择对话框)。返回是否实际完成。
+    // moc 反射直调(绕开原生目录选择对话框)。返回是否已接受操作；
+    // 移动遇到短暂文件占用时可在定时重试完成前返回 true。
     Q_INVOKABLE bool copyCurrentTo(const QString& dirPath);
     Q_INVOKABLE bool moveCurrentTo(const QString& dirPath);
     QString pickTransferDir(const QString& title);   // 目录选择,记住上次目标

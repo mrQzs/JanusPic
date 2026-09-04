@@ -7,7 +7,7 @@
 
 #include <QtTest>
 #include <QCoreApplication>
-#include <QRegularExpression>
+#include <QThread>
 
 #include <atomic>
 #include <stdexcept>
@@ -26,18 +26,21 @@ private slots:
         QCOMPARE(hits, 1);
     }
 
-    // 非主线程 publish:告警一次,handler 仍在调用方线程执行(行为不变,
-    // 只加可见性)。
-    void workerThreadPublishWarns() {
+    // 非所属线程 publish 自动回主线程，worker 不直接执行订阅者。
+    void workerThreadPublishQueuesToOwner() {
         janus::plugin::EventBus bus;
         std::atomic<int> hits{0};
-        bus.subscribe(QStringLiteral("t.worker"), [&](const QVariantMap&) { ++hits; });
+        std::atomic<QThread*> handlerThread{nullptr};
+        bus.subscribe(QStringLiteral("t.worker"), [&](const QVariantMap&) {
+            handlerThread.store(QThread::currentThread());
+            ++hits;
+        });
 
-        QTest::ignoreMessage(QtWarningMsg,
-                             QRegularExpression(QStringLiteral("EventBus::publish.*non-main")));
         std::thread th([&bus] { bus.publish(QStringLiteral("t.worker"), {}); });
         th.join();
-        QCOMPARE(hits.load(), 1);
+        QCOMPARE(hits.load(), 0);   // worker 返回时尚未同步执行
+        QTRY_COMPARE(hits.load(), 1);
+        QCOMPARE(handlerThread.load(), QThread::currentThread());
     }
 
     // 审查 H4 片3:一个订阅者回调抛异常被隔离——不中断对其余订阅者的派发、不穿透

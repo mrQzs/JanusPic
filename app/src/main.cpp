@@ -115,6 +115,30 @@ int main(int argc, char** argv) {
     janus::core::ScopedContextFactory scopedFactory;
     janus::plugin::PluginManager pluginMgr(&ctx, &config);
     pluginMgr.setScopedContextFactory(&scopedFactory);
+    // in-process 插件与宿主同权：只允许随应用同源发布的内置 ID。
+    // 额外投放到 plugins/ 的 DLL 在 QLibrary::load 前即被拒绝。
+    pluginMgr.requireTrustedPluginIds({
+        QStringLiteral("com.janus.annotation"),
+        QStringLiteral("com.janus.auto-enhance"),
+        QStringLiteral("com.janus.batch"),
+        QStringLiteral("com.janus.collage"),
+        QStringLiteral("com.janus.color-adjust"),
+        QStringLiteral("com.janus.convert"),
+        QStringLiteral("com.janus.favorites"),
+        QStringLiteral("com.janus.filters"),
+        QStringLiteral("com.janus.frame"),
+        QStringLiteral("com.janus.geometry"),
+        QStringLiteral("com.janus.image-to-pdf"),
+        QStringLiteral("com.janus.keybindings"),
+        QStringLiteral("com.janus.long-image-split"),
+        QStringLiteral("com.janus.magnifier"),
+        QStringLiteral("com.janus.mosaic"),
+        QStringLiteral("com.janus.palette"),
+        QStringLiteral("com.janus.redeye"),
+        QStringLiteral("com.janus.resize"),
+        QStringLiteral("com.janus.sorting"),
+        QStringLiteral("com.janus.watermark"),
+    });
     janus::ui::MainWindow window(&ctx, &pluginMgr);
 
     const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())

@@ -1,5 +1,7 @@
 #include "HeifImageSource.h"
 
+#include "janus/base/ThreadPoolTuning.h"
+
 #include <libheif/heif.h>
 #include <libheif/heif_items.h>
 
@@ -207,11 +209,11 @@ struct OptionsDeleter {
 };
 using OptionsPtr = std::unique_ptr<heif_decoding_options, OptionsDeleter>;
 
-QImage decodePrimary(heif_image_handle* handle) {
+QImage decodePrimary(heif_image_handle* handle, qint64 encodedBytes) {
     // R1/T4.2:大分配点(heif_decode_image)之前按容器声明尺寸拦超限——
     // 纯函数边界由 tHeifImageSource::pixelLimitBoundary 钉死。
     if (!heifWithinPixelLimit(heif_image_handle_get_width(handle),
-                              heif_image_handle_get_height(handle)))
+                              heif_image_handle_get_height(handle), encodedBytes))
         return {};
 
     const int  bpp      = heif_image_handle_get_luma_bits_per_pixel(handle);
@@ -296,7 +298,8 @@ public:
     QSize  size() const noexcept override { return m_size; }
     QImage readFrame(int index) override {
         if (index != 0 || !m_handle) return {};
-        return decodePrimary(m_handle.get());
+        janus::base::HeavyWorkPermit permit;
+        return decodePrimary(m_handle.get(), m_bytes.size());
     }
 
 private:
@@ -317,16 +320,20 @@ bool HeifImageSource::canHandle(const QByteArray& magic, const QString& filePath
 }
 
 std::unique_ptr<IImageStream> HeifImageSource::open(const QString& filePath) {
+    janus::base::HeavyWorkPermit permit;
     // 经 QFile 全量读入内存再解析:libheif 的 read_from_file 走 ANSI fopen,
     // Windows 中文路径不安全;HEIC 文件量级为 MB,内存读代价可忽略。
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly)) return nullptr;
     // R1/T4.2 Codex 复核(中):readAll 前文件级上限——像素门禁在解码入口,
     // 管不住超大伪 HEIF 文件本身的整读分配(与 OpenCV 源同口径 512MB)。
-    if (f.size() > 512LL * 1024 * 1024) return nullptr;
-    QByteArray bytes = f.readAll();
+    constexpr qint64 kMaxHeifFileBytes = 256LL * 1024 * 1024;
+    if (f.size() < 0 || f.size() > kMaxHeifFileBytes) return nullptr;
+    // size/read 间文件可增长：限量多读 1 字节锁住 TOCTOU 边界。
+    QByteArray bytes = f.read(kMaxHeifFileBytes + 1);
     f.close();
-    if (bytes.size() < 12) return nullptr;
+    if (bytes.size() < 12 || qint64(bytes.size()) > kMaxHeifFileBytes)
+        return nullptr;
 
     CtxPtr ctx(heif_context_alloc());
     if (!ctx) return nullptr;
@@ -355,7 +362,8 @@ std::unique_ptr<IImageStream> HeifImageSource::open(const QString& filePath) {
     // 不可达。open null 让位回退链:WIC ftyp 认领→读头同口径拒→错误态,
     // 「回退不绕护栏」真实成立。decodePrimary 的门保留(防绕 open 的
     // 调用面);无超限样张,调用点按 pixelLimitBoundary 先例审查信任。
-    if (!heifWithinPixelLimit(size.width(), size.height())) return nullptr;
+    if (!heifWithinPixelLimit(size.width(), size.height(), bytes.size()))
+        return nullptr;
 
     return std::make_unique<HeifStream>(std::move(bytes), std::move(ctx),
                                         std::move(handle), size);

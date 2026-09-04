@@ -43,6 +43,10 @@ private:
 
     CropRotateModel* m_model;                        // 不拥有
     QImage           m_image;
+    QImage           m_oriented;                     // 小预览的方向缓存
+    int              m_cachedRot90 = -1;
+    bool             m_cachedFlipH = false;
+    bool             m_cachedFlipV = false;
     CropRotateModel::Grip m_grip = CropRotateModel::Grip::Move;
     bool   m_dragging = false;
     QPoint m_last;
@@ -57,7 +61,9 @@ class CropRotateDialog final : public QDialog {
 public:
     explicit CropRotateDialog(const QImage& source, QWidget* parent = nullptr);
 
-    QImage result() const { return m_result; }       // accept 后的合成图
+    // 仅供小图测试/独立调用者的显式同步合成；生产插件复制
+    // model 后在 worker 合成，点「应用」不再卡 GUI。
+    QImage result() const { return m_model.compose(m_source); }
     CropRotateModel* model()  { return &m_model; }    // 测试/驱动用
     CropCanvas*      canvas() { return m_canvas; }
     // B3:「应用并另存为…」被点下时置位;调用方 accept 后据此发
@@ -81,7 +87,6 @@ private:
     QVector<CropRotateModel::Snapshot> m_redoStack;
     std::optional<CropRotateModel::Snapshot> m_pendingDrag;   // 拖拽起点(首个 boxChanged 入栈)
     QImage          m_source;
-    QImage          m_result;
     CropCanvas*     m_canvas   = nullptr;
     QSlider*        m_angle    = nullptr;
     QButtonGroup*   m_ratioGrp = nullptr;

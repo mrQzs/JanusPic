@@ -1,12 +1,13 @@
 #include "JxlImageSource.h"
 
+#include "janus/base/ThreadPoolTuning.h"
+
 #include <jxl/decode.h>
 #include <jxl/thread_parallel_runner.h>
 
 #include <QColorSpace>
 #include <QFile>
 #include <QFileInfo>
-#include <QThread>
 
 #include <cstring>
 #include <memory>
@@ -133,7 +134,7 @@ using RunnerPtr = std::unique_ptr<void, RunnerDeleter>;
 constexpr size_t kMaxIccBytes = 16u * 1024 * 1024;  // HEIF 同口径
 
 int runnerThreads() {
-    return qBound(1, QThread::idealThreadCount(), 16);
+    return janus::base::nestedWorkerLimit();
 }
 
 // open 探针:只订阅 BASIC_INFO(尺寸/门禁/通道形态),不触像素分配。
@@ -313,7 +314,8 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
                 if (JxlDecoderGetBasicInfo(dec.get(), &info) != JXL_DEC_SUCCESS)
                     return {};
                 // 大分配点前的像素门禁(open 已拦,防绕 open 的调用面)。
-                if (!jxlWithinPixelLimit(info.xsize, info.ysize)) return {};
+                if (!jxlWithinPixelLimit(info.xsize, info.ysize, bytes.size()))
+                    return {};
                 plan = jxlSelectOutputPlan(
                     info.bits_per_sample, info.exponent_bits_per_sample,
                     info.num_color_channels, info.alpha_bits,
@@ -407,6 +409,7 @@ public:
     int    frameCount() const noexcept override { return 1; }  // 动画仅首帧
     QImage readFrame(int index) override {
         if (index != 0) return {};
+        janus::base::HeavyWorkPermit permit;
         // 实现审(高1):门禁内的大图(近 128MP 灰+α 深位)中转缓冲/
         // alpha 数组等标准容器分配可抛 bad_alloc——护栏承诺「失败可控」,
         // 在解码入口统一吸收为错误态,不让解码线程带异常出逃。
@@ -431,12 +434,13 @@ bool JxlImageSource::canHandle(const QByteArray& magic,
 }
 
 std::unique_ptr<IImageStream> JxlImageSource::open(const QString& filePath) {
+    janus::base::HeavyWorkPermit permit;
     // 经 QFile 整读内存(Windows 中文路径安全;先例 HeifImageSource);
     // readAll 前文件级上限 512MB,像素门禁在 BASIC_INFO 后(设计 §3.2)。
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly)) return nullptr;
-    constexpr qint64 kMaxJxlFileBytes = 512LL * 1024 * 1024;
-    if (f.size() > kMaxJxlFileBytes) return nullptr;
+    constexpr qint64 kMaxJxlFileBytes = 256LL * 1024 * 1024;
+    if (f.size() < 0 || f.size() > kMaxJxlFileBytes) return nullptr;
     // 实现审(低4):size() 检查与读取之间文件可被外部增长(TOCTOU)
     // ——限量读取封顶,超限即拒,不依赖两次观测一致。
     QByteArray bytes = f.read(kMaxJxlFileBytes + 1);
@@ -446,7 +450,7 @@ std::unique_ptr<IImageStream> JxlImageSource::open(const QString& filePath) {
 
     JxlBasicInfo info{};
     if (!probeBasicInfo(bytes, &info)) return nullptr;   // 坏档/截断让位回退
-    if (!jxlWithinPixelLimit(info.xsize, info.ysize)) return nullptr;
+    if (!jxlWithinPixelLimit(info.xsize, info.ysize, bytes.size())) return nullptr;
     // 门禁通过 ⇒ 两维 ≤1e6,可无损转 int(设计 §3.1)。
     const QSize size(int(info.xsize), int(info.ysize));
     return std::make_unique<JxlStream>(std::move(bytes), size);

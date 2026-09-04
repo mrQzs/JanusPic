@@ -671,8 +671,8 @@ void MainWindowFileOpsTest::moveLockedSourceRollsBack() {
 
     bool sawWarning = false;
     dismissNextWarning(&window, &sawWarning);
-    QVERIFY(!invokeTransfer(window, "moveCurrentTo", tmpB.path()));
-    QVERIFY(sawWarning);   // invokeTransfer 同步返回时警告已弹过
+    QVERIFY(invokeTransfer(window, "moveCurrentTo", tmpB.path()));
+    QTRY_VERIFY_WITH_TIMEOUT(sawWarning, 8000);
 
     locker.close();
     QVERIFY(QFile::exists(src));                                        // 源仍在
