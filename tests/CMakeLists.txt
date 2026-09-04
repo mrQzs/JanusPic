@@ -28,6 +28,10 @@ target_link_libraries(tSingleInstanceGuard PRIVATE
     janus::janus-base Qt6::Test Qt6::Network)   # Network:测试用原始 QLocalSocket 直连
 add_test(NAME SingleInstanceGuard COMMAND tSingleInstanceGuard)
 
+add_executable(tTranslationManager TranslationManagerTest.cpp)
+target_link_libraries(tTranslationManager PRIVATE janus::janus-base Qt6::Test)
+add_test(NAME TranslationManager COMMAND tTranslationManager)
+
 # F14 片1:自启管理器(ini 注入 + HKCU 临时子键 NativeFormat 回环)。
 add_executable(tAutostartManager AutostartManagerTest.cpp)
 target_link_libraries(tAutostartManager PRIVATE janus::janus-base Qt6::Test)
@@ -742,6 +746,29 @@ target_include_directories(tUpdateChecker PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tUpdateChecker PRIVATE
     Qt6::Widgets Qt6::Network Qt6::Test)
 add_test(NAME UpdateChecker COMMAND tUpdateChecker)
+
+add_executable(tUpdateInstaller
+    UpdateInstallerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateInstaller.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateInstaller.h
+)
+target_include_directories(tUpdateInstaller PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_compile_definitions(tUpdateInstaller PRIVATE
+    JANUS_UPDATE_PUBLISHER="JanusPic")
+target_link_libraries(tUpdateInstaller PRIVATE
+    Qt6::Concurrent Qt6::Network Qt6::Test janus-base)
+if(WIN32)
+    target_link_libraries(tUpdateInstaller PRIVATE wintrust crypt32 version)
+endif()
+add_test(NAME UpdateInstaller COMMAND tUpdateInstaller)
+
+add_executable(tCommandLine
+    CommandLineTest.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/CommandLine.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/CommandLine.h)
+target_include_directories(tCommandLine PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(tCommandLine PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME CommandLine COMMAND tCommandLine)
 
 # F11 片1(P42) 网络 URL 直接打开:UrlImageFetcher 下载核心。file:// 本地图片
 # 模拟远端(先例 tUpdateChecker),直接编入 ui 私有源;Qt6::Network 提供 NAM,
@@ -2214,6 +2241,8 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/GpuProbe.cpp         # 片8：GPU 能力探测
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateInstaller.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UpdateInstaller.h
     ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.cpp   # F06 片2：loadPrintOptions
     ${CMAKE_SOURCE_DIR}/ui/src/PrintOptionsStore.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp      # 设计对齐片1：导航图标
@@ -2224,14 +2253,17 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.h
 )
-target_compile_definitions(tSettingsDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_compile_definitions(tSettingsDialog PRIVATE
+    JANUS_UI_API_STATIC_DEFINE
+    JANUS_UPDATE_PUBLISHER="JanusPic")
 target_include_directories(tSettingsDialog PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
     ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tSettingsDialog PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Test)
-if(WIN32)   # 文件关联注册 SHChangeNotify + DefaultAppProbe COM(编入源)
-    target_link_libraries(tSettingsDialog PRIVATE shell32 ole32)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent
+    Qt6::Network Qt6::Svg Qt6::Test)
+if(WIN32)   # 文件关联注册 + 安装器 Authenticode 校验(编入源)
+    target_link_libraries(tSettingsDialog PRIVATE shell32 ole32 wintrust crypt32 version)
 endif()
 add_test(NAME SettingsDialog COMMAND tSettingsDialog)
 set_tests_properties(SettingsDialog PROPERTIES

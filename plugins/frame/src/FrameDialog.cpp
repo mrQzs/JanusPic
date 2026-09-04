@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "FrameDialog.h"
-
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -18,7 +18,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     : QDialog(parent), m_source(source), m_exifCaption(exifCaption),
       m_exifLine2(exifLine2) {
     setObjectName(QStringLiteral("frameDialog"));
-    setWindowTitle(QStringLiteral("加边框"));
+    setWindowTitle(qtTrId("加边框"));
 
     m_previewBase = source.width() > 320 || source.height() > 240
         ? source.scaled(320, 240, Qt::KeepAspectRatio, Qt::SmoothTransformation)
@@ -29,17 +29,17 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
 
     // ---- 样式六选(设计 P18):无/纯色/细线/拍立得/胶片/浮影 ----
     auto* lookRow = new QHBoxLayout;
-    struct Lk { const char* text; const char* name; frame::Look look; };
+    struct Lk { QString text; const char* name; frame::Look look; };
     const Lk lks[] = {
-        {"无",     "frLookNone",     frame::Look::None},
-        {"纯色",   "frLookSolid",    frame::Look::Solid},
-        {"细线",   "frLookThin",     frame::Look::Thin},
-        {"拍立得", "frLookPolaroid", frame::Look::Polaroid},
-        {"胶片",   "frLookFilm",     frame::Look::Film},
-        {"浮影",   "frLookShadow",   frame::Look::Shadow},
+        {qtTrId("无"),     "frLookNone",     frame::Look::None},
+        {qtTrId("纯色"),   "frLookSolid",    frame::Look::Solid},
+        {qtTrId("细线"),   "frLookThin",     frame::Look::Thin},
+        {qtTrId("拍立得"), "frLookPolaroid", frame::Look::Polaroid},
+        {qtTrId("胶片"),   "frLookFilm",     frame::Look::Film},
+        {qtTrId("浮影"),   "frLookShadow",   frame::Look::Shadow},
     };
     for (const Lk& lk : lks) {
-        auto* seg = new QPushButton(QString::fromUtf8(lk.text), this);
+        auto* seg = new QPushButton(lk.text, this);
         seg->setObjectName(QString::fromUtf8(lk.name));
         seg->setCheckable(true);
         seg->setChecked(lk.look == frame::Look::Solid);
@@ -52,7 +52,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
         lookRow->addWidget(seg);
     }
     lookRow->addStretch(1);
-    form->addRow(QStringLiteral("样式:"), lookRow);
+    form->addRow(qtTrId("样式:"), lookRow);
 
     // ---- 设计 6 色点 + 自定义 ----
     auto* swRow = new QHBoxLayout;
@@ -76,14 +76,14 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
         swRow->addWidget(sw);
     }
     swRow->addStretch(1);
-    form->addRow(QStringLiteral("底色:"), swRow);
+    form->addRow(qtTrId("底色:"), swRow);
 
     // ---- 宽度百分比(短边 0-18%,步进 0.5;四边 spin 保留为高级微调) ----
     m_widthPct = new QSlider(Qt::Horizontal, this);
     m_widthPct->setObjectName(QStringLiteral("frWidthPct"));
     m_widthPct->setRange(0, 36);
     m_widthPct->setValue(10);   // 5%
-    form->addRow(QStringLiteral("宽度 %:"), m_widthPct);
+    form->addRow(qtTrId("宽度 %:"), m_widthPct);
     connect(m_widthPct, &QSlider::valueChanged, this,
             [this]() { applyWidthPct(); });
 
@@ -91,22 +91,22 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     m_corner->setObjectName(QStringLiteral("frCorner"));
     m_corner->setRange(0, 40);
     m_corner->setValue(0);
-    form->addRow(QStringLiteral("圆角:"), m_corner);
+    form->addRow(qtTrId("圆角:"), m_corner);
     connect(m_corner, &QSlider::valueChanged, this, [this]() { updatePreview(); });
 
     m_shadow = new QSlider(Qt::Horizontal, this);
     m_shadow->setObjectName(QStringLiteral("frShadow"));
     m_shadow->setRange(0, 100);
     m_shadow->setValue(0);
-    form->addRow(QStringLiteral("投影:"), m_shadow);
+    form->addRow(qtTrId("投影:"), m_shadow);
     connect(m_shadow, &QSlider::valueChanged, this, [this]() { updatePreview(); });
 
     m_preset = new QComboBox(this);
     m_preset->setObjectName(QStringLiteral("frPreset"));
-    m_preset->addItems({QStringLiteral("自定义"), QStringLiteral("纯白"),
-                        QStringLiteral("纯黑"), QStringLiteral("Polaroid"),
-                        QStringLiteral("渐变灰")});
-    form->addRow(QStringLiteral("预设:"), m_preset);
+    m_preset->addItems({qtTrId("自定义"), qtTrId("纯白"),
+                        qtTrId("纯黑"), QStringLiteral("Polaroid"),
+                        qtTrId("渐变灰")});
+    form->addRow(qtTrId("预设:"), m_preset);
 
     auto mkSpin = [this, form](const QString& label, const QString& name, int val) {
         auto* sp = new QSpinBox(this);
@@ -117,36 +117,36 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
         form->addRow(label, sp);
         return sp;
     };
-    m_left   = mkSpin(QStringLiteral("左:"),   QStringLiteral("frLeft"),   20);
-    m_top    = mkSpin(QStringLiteral("上:"),   QStringLiteral("frTop"),    20);
-    m_right  = mkSpin(QStringLiteral("右:"),   QStringLiteral("frRight"),  20);
-    m_bottom = mkSpin(QStringLiteral("下:"),   QStringLiteral("frBottom"), 20);
+    m_left   = mkSpin(qtTrId("左:"),   QStringLiteral("frLeft"),   20);
+    m_top    = mkSpin(qtTrId("上:"),   QStringLiteral("frTop"),    20);
+    m_right  = mkSpin(qtTrId("右:"),   QStringLiteral("frRight"),  20);
+    m_bottom = mkSpin(qtTrId("下:"),   QStringLiteral("frBottom"), 20);
 
     m_fill = new QComboBox(this);
     m_fill->setObjectName(QStringLiteral("frFill"));
-    m_fill->addItem(QStringLiteral("纯色"), int(frame::Fill::Solid));
-    m_fill->addItem(QStringLiteral("竖向渐变"), int(frame::Fill::VerticalGradient));
-    form->addRow(QStringLiteral("填充:"), m_fill);
+    m_fill->addItem(qtTrId("纯色"), int(frame::Fill::Solid));
+    m_fill->addItem(qtTrId("竖向渐变"), int(frame::Fill::VerticalGradient));
+    form->addRow(qtTrId("填充:"), m_fill);
 
-    auto* colorBtn = new QPushButton(QStringLiteral("边框颜色..."), this);
+    auto* colorBtn = new QPushButton(qtTrId("边框颜色..."), this);
     colorBtn->setObjectName(QStringLiteral("frColor"));
     form->addRow(QString(), colorBtn);
 
-    m_embedExif = new QCheckBox(QStringLiteral("底边嵌入 EXIF 摘要"), this);
+    m_embedExif = new QCheckBox(qtTrId("底边嵌入 EXIF 摘要"), this);
     m_embedExif->setObjectName(QStringLiteral("frEmbedExif"));
     m_embedExif->setEnabled(!m_exifCaption.isEmpty());
     form->addRow(QString(), m_embedExif);
 
     // ---- EXIF 卡布局三选:精简/详细/徽标 ----
     auto* exifRow = new QHBoxLayout;
-    struct El { const char* text; const char* name; frame::ExifLayout lay; };
+    struct El { QString text; const char* name; frame::ExifLayout lay; };
     const El els[] = {
-        {"精简", "frExifCompact",  frame::ExifLayout::Compact},
-        {"详细", "frExifDetailed", frame::ExifLayout::Detailed},
-        {"徽标", "frExifBadge",    frame::ExifLayout::Badge},
+        {qtTrId("精简"), "frExifCompact",  frame::ExifLayout::Compact},
+        {qtTrId("详细"), "frExifDetailed", frame::ExifLayout::Detailed},
+        {qtTrId("徽标"), "frExifBadge",    frame::ExifLayout::Badge},
     };
     for (const El& el : els) {
-        auto* seg = new QPushButton(QString::fromUtf8(el.text), this);
+        auto* seg = new QPushButton(el.text, this);
         seg->setObjectName(QString::fromUtf8(el.name));
         seg->setCheckable(true);
         seg->setChecked(el.lay == frame::ExifLayout::Compact);
@@ -174,7 +174,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     layout->addWidget(m_preview);
 
     auto* note = new QLabel(
-        QStringLiteral("边框会增大画布尺寸 · EXIF 读自原文件"), this);
+        qtTrId("边框会增大画布尺寸 · EXIF 读自原文件"), this);
     note->setObjectName(QStringLiteral("frNote"));
     layout->addWidget(note);
 
@@ -187,7 +187,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     colorBtn->setAutoDefault(false);
     colorBtn->setDefault(false);
     connect(colorBtn, &QPushButton::clicked, this, [this]() {
-        const QColor c = QColorDialog::getColor(m_color, this, QStringLiteral("边框颜色"));
+        const QColor c = QColorDialog::getColor(m_color, this, qtTrId("边框颜色"));
         if (c.isValid()) { m_color = c; updatePreview(); }
     });
     for (QSpinBox* sp : {m_left, m_top, m_right, m_bottom})

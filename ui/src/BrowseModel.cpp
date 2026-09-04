@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "BrowseModel.h"
-
 #include "janus/core/IImageSource.h"
-
 #include <QCollator>
 #include <QDir>
 #include <QFileInfo>
@@ -32,10 +31,10 @@ bool passesSearch(const BrowseModel::Entry& e, const QString& q) {
 QString dateBucket(const QDateTime& mtime, const QDateTime& now) {
     const QDate t = now.date();
     const QDate d = mtime.date();
-    if (d == t) return QStringLiteral("今天");
-    if (d == t.addDays(-1)) return QStringLiteral("昨天");
-    if (d > t.addDays(-7)) return QStringLiteral("本周");
-    return QStringLiteral("更早");
+    if (d == t) return qtTrId("今天");
+    if (d == t.addDays(-1)) return qtTrId("昨天");
+    if (d > t.addDays(-7)) return qtTrId("本周");
+    return qtTrId("更早");
 }
 }  // namespace
 
@@ -86,7 +85,7 @@ BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
                                           const QString& dir, quint64 generation) {
     ScanResult r; r.dir = dir; r.generation = generation;
     QDir d(dir);
-    if (!d.exists()) { r.ok = false; r.error = QStringLiteral("目录不存在或无法访问"); return r; }
+    if (!d.exists()) { r.ok = false; r.error = qtTrId("目录不存在或无法访问"); return r; }
 
     const auto items = d.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot,
                                        QDir::Name | QDir::IgnoreCase);
@@ -254,7 +253,7 @@ void BrowseModel::rebuildGroups() {
     QVector<Entry> folders;
     for (const Entry& e : m_folders) if (passesSearch(e, m_search)) folders.push_back(e);
     std::sort(folders.begin(), folders.end(), byName);
-    if (!folders.isEmpty()) m_groups.push_back({QStringLiteral("文件夹"), folders});
+    if (!folders.isEmpty()) m_groups.push_back({qtTrId("文件夹"), folders});
 
     // 图片：搜索过滤后按 SortMode 排序。方向用「方向感知比较器」处理，
     // 保证升/降序在相等键上的并列次序一致稳定（不用 reverse）。
@@ -284,8 +283,8 @@ void BrowseModel::rebuildGroups() {
 
     if (m_groupMode == GroupMode::Date) {
         const QDateTime now = QDateTime::currentDateTime();
-        const QStringList order = {QStringLiteral("今天"), QStringLiteral("昨天"),
-                                   QStringLiteral("本周"), QStringLiteral("更早")};
+        const QStringList order = {qtTrId("今天"), qtTrId("昨天"),
+                                   qtTrId("本周"), qtTrId("更早")};
         QHash<QString, QVector<Entry>> buckets;
         for (const Entry& e : imgs) buckets[dateBucket(e.mtime, now)].push_back(e);
         for (const QString& b : order) {
@@ -293,7 +292,7 @@ void BrowseModel::rebuildGroups() {
             if (it != buckets.end()) m_groups.push_back({b, it.value()});
         }
     } else {
-        if (!imgs.isEmpty()) m_groups.push_back({QStringLiteral("图像"), imgs});
+        if (!imgs.isEmpty()) m_groups.push_back({qtTrId("图像"), imgs});
     }
 }
 
@@ -345,15 +344,15 @@ quint64 BrowseModel::archiveFileBytes() const {
 QString BrowseModel::archiveErrorText(janus::core::ArchiveBrowseStatus st) {
     using S = janus::core::ArchiveBrowseStatus;
     switch (st) {
-        case S::Encrypted:      return QStringLiteral("此压缩包已加密——密码支持在路上");
-        case S::Corrupt:        return QStringLiteral("无法读取:文件损坏或格式不支持");
+        case S::Encrypted:      return qtTrId("此压缩包已加密——密码支持在路上");
+        case S::Corrupt:        return qtTrId("无法读取:文件损坏或格式不支持");
         case S::Empty:
-        case S::NoImages:       return QStringLiteral("压缩包内没有可显示的图片");
-        case S::BudgetExceeded: return QStringLiteral("压缩包过大,超出安全预算");
-        case S::DiskFull:       return QStringLiteral("磁盘空间不足,无法读取压缩包");
+        case S::NoImages:       return qtTrId("压缩包内没有可显示的图片");
+        case S::BudgetExceeded: return qtTrId("压缩包过大,超出安全预算");
+        case S::DiskFull:       return qtTrId("磁盘空间不足,无法读取压缩包");
         case S::NotAnArchive:
         case S::IoError:
-        default:                return QStringLiteral("无法读取此压缩包");
+        default:                return qtTrId("无法读取此压缩包");
     }
 }
 

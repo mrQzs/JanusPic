@@ -1,12 +1,11 @@
+#include <QCoreApplication>
 #include "BatchDialog.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QMainWindow>
 #include <QPointer>
@@ -48,7 +47,7 @@ public:
         if (!m_ctx || !m_ctx->commands()) return false;
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kBatchCommandId);
-        cmd.title    = QStringLiteral("批量处理(&B)...");
+        cmd.title    = qtTrId("批量处理(&B)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+T");
         cmd.trigger  = [this]() { onBatch(); };

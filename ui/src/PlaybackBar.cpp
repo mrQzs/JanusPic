@@ -1,10 +1,9 @@
+#include <QCoreApplication>
 #include "PlaybackBar.h"
-
 #include "AnimPlaybackController.h"
 #include "SegmentedControl.h"
 #include "janus/ui/IconRepository.h"
 #include "janus/ui/JanusSlider.h"
-
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -82,7 +81,7 @@ protected:
             qBound<qreal>(0.0, (e->position().x() - knobR) / usable, 1.0);
         const int frame =
             minimum() + qRound(ratio * (maximum() - minimum()));
-        m_bubble->setText(QStringLiteral("帧 %1").arg(frame + 1));
+        m_bubble->setText(qtTrId("帧 %1").arg(frame + 1));
         m_bubble->adjustSize();
         QPoint pos = mapToParent(
             QPoint(int(e->position().x()) - m_bubble->width() / 2,
@@ -153,8 +152,8 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_first = new QToolButton(this);
     m_first->setObjectName(QStringLiteral("playbarFirst"));
-    m_first->setToolTip(QStringLiteral("首帧 (Home)"));
-    m_first->setAccessibleName(QStringLiteral("首帧"));
+    m_first->setToolTip(qtTrId("首帧 (Home)"));
+    m_first->setAccessibleName(qtTrId("首帧"));
     m_first->setFixedSize(small, small);
     setBtnIcon(m_first, QStringLiteral("first"), fh, kHudMuted);
     connect(m_first, &QToolButton::clicked, this,
@@ -162,8 +161,8 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_stepBack = new QToolButton(this);
     m_stepBack->setObjectName(QStringLiteral("playbarStepBack"));
-    m_stepBack->setToolTip(QStringLiteral("上一帧 (,)"));
-    m_stepBack->setAccessibleName(QStringLiteral("上一帧"));
+    m_stepBack->setToolTip(qtTrId("上一帧 (,)"));
+    m_stepBack->setAccessibleName(qtTrId("上一帧"));
     m_stepBack->setFixedSize(mid, mid);
     setBtnIcon(m_stepBack, QStringLiteral("step-back"), qRound(fh * 1.11), kHudText);
     connect(m_stepBack, &QToolButton::clicked, this,
@@ -171,8 +170,8 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_play = new QToolButton(this);
     m_play->setObjectName(QStringLiteral("playbarPlay"));
-    m_play->setToolTip(QStringLiteral("播放 / 暂停 (空格)"));
-    m_play->setAccessibleName(QStringLiteral("播放 / 暂停"));
+    m_play->setToolTip(qtTrId("播放 / 暂停 (空格)"));
+    m_play->setAccessibleName(qtTrId("播放 / 暂停"));
     m_play->setFixedSize(playD, playD);
     m_play->setStyleSheet(QStringLiteral(
         "QToolButton{border-radius:%1px;background:rgba(255,255,255,245);"
@@ -184,8 +183,8 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_stepFwd = new QToolButton(this);
     m_stepFwd->setObjectName(QStringLiteral("playbarStepFwd"));
-    m_stepFwd->setToolTip(QStringLiteral("下一帧 (.)"));
-    m_stepFwd->setAccessibleName(QStringLiteral("下一帧"));
+    m_stepFwd->setToolTip(qtTrId("下一帧 (.)"));
+    m_stepFwd->setAccessibleName(qtTrId("下一帧"));
     m_stepFwd->setFixedSize(mid, mid);
     setBtnIcon(m_stepFwd, QStringLiteral("step-fwd"), qRound(fh * 1.11), kHudText);
     connect(m_stepFwd, &QToolButton::clicked, this,
@@ -193,8 +192,8 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_last = new QToolButton(this);
     m_last->setObjectName(QStringLiteral("playbarLast"));
-    m_last->setToolTip(QStringLiteral("末帧 (End)"));
-    m_last->setAccessibleName(QStringLiteral("末帧"));
+    m_last->setToolTip(qtTrId("末帧 (End)"));
+    m_last->setAccessibleName(qtTrId("末帧"));
     m_last->setFixedSize(small, small);
     setBtnIcon(m_last, QStringLiteral("last"), fh, kHudMuted);
     connect(m_last, &QToolButton::clicked, this,
@@ -212,7 +211,7 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
         "color:#c0c5ce;font-family:'JetBrains Mono','Consolas',monospace;"
         "font-size:11px;"));
 
-    auto* speedTag = new QLabel(QStringLiteral("速度"), this);
+    auto* speedTag = new QLabel(qtTrId("速度"), this);
     speedTag->setObjectName(QStringLiteral("playbarSpeedTag"));
     speedTag->setStyleSheet(QStringLiteral(
         "color:#c0c5ce;font-size:10px;letter-spacing:1px;"));
@@ -229,8 +228,8 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_loop = new QToolButton(this);
     m_loop->setObjectName(QStringLiteral("playbarLoop"));
-    m_loop->setToolTip(QStringLiteral("循环播放"));
-    m_loop->setAccessibleName(QStringLiteral("循环播放"));
+    m_loop->setToolTip(qtTrId("循环播放"));
+    m_loop->setAccessibleName(qtTrId("循环播放"));
     m_loop->setCheckable(true);
     m_loop->setFixedSize(qRound(fh * 2.0), qRound(fh * 2.0));
     setBtnIcon(m_loop, QStringLiteral("rotate-cw"), qRound(fh * 1.06), kHudMuted);
@@ -242,8 +241,8 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_export = new QToolButton(this);
     m_export->setObjectName(QStringLiteral("playbarExport"));
-    m_export->setToolTip(QStringLiteral("导出当前帧为 PNG"));
-    m_export->setAccessibleName(QStringLiteral("导出当前帧"));
+    m_export->setToolTip(qtTrId("导出当前帧为 PNG"));
+    m_export->setAccessibleName(qtTrId("导出当前帧"));
     m_export->setFixedSize(qRound(fh * 2.0), qRound(fh * 2.0));
     setBtnIcon(m_export, QStringLiteral("download"), qRound(fh * 1.06), kHudMuted);
     connect(m_export, &QToolButton::clicked, this,
@@ -270,7 +269,7 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     m_hint = new QLabel(parentWidget() ? parentWidget() : this);
     m_hint->setObjectName(QStringLiteral("playbarKbdHint"));
     m_hint->setTextFormat(Qt::RichText);
-    m_hint->setText(QStringLiteral(
+    m_hint->setText(qtTrId(
         "<span style='color:#f2f4f7;font-family:JetBrains Mono,Consolas'>"
         "空格</span> 播放/暂停 · <span style='color:#f2f4f7;"
         "font-family:JetBrains Mono,Consolas'>, / .</span> 逐帧"));
@@ -306,9 +305,9 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
         }
     }
     m_frameLabel->setText(
-        count > 0 ? QStringLiteral("帧 <b>%1</b> <span style='color:#c0c5ce'>"
+        count > 0 ? qtTrId("帧 <b>%1</b> <span style='color:#c0c5ce'>"
                                    "/ %2</span>").arg(index + 1).arg(count)
-                  : QStringLiteral("帧 <b>%1</b>").arg(index + 1));
+                  : qtTrId("帧 <b>%1</b>").arg(index + 1));
     const int dur = ctrl->totalDurationMs();
     const int elapsed = ctrl->elapsedMs();
     if (dur > 0 && elapsed >= 0) {
@@ -329,8 +328,8 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
         m_play->setIcon(IconRepository::icon(
             playing ? QStringLiteral("pause") : QStringLiteral("play"),
             QColor(0x14, 0x18, 0x1d), px));
-        m_play->setAccessibleName(playing ? QStringLiteral("暂停")
-                                          : QStringLiteral("播放"));
+        m_play->setAccessibleName(playing ? qtTrId("暂停")
+                                          : qtTrId("播放"));
     }
     {
         QSignalBlocker b(m_loop);

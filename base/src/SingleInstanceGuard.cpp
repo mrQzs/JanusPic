@@ -1,5 +1,4 @@
 #include "janus/base/SingleInstanceGuard.h"
-
 #include <QDataStream>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -8,7 +7,6 @@
 #include <QLockFile>
 #include <QThread>
 #include <QTimer>
-
 #include <algorithm>
 
 namespace janus::base {
@@ -19,6 +17,7 @@ namespace {
 //   帧后尾随数据随连接销毁丢弃,同连接第二帧不支持(本方客户端每次
 //   投递都新建连接,不会出现)。
 constexpr quint32 kProtocolMagic = 0x4A505349;   // "JPSI"
+constexpr quint32 kProtocolMagicV2 = 0x4A505332; // "JPS2"
 // 单帧上限:路径列表远小于 1MB。异常对端声明超大长度时,数据会持续
 // 累积在读缓冲(QDataStream 事务反复回滚等待),此上限触发前置切断。
 constexpr qint64 kMaxFrameBytes = 1 << 20;
@@ -79,6 +78,13 @@ bool SingleInstanceGuard::tryBecomePrimary() {
 }
 
 bool SingleInstanceGuard::sendToPrimary(const QStringList& paths, int timeoutMs) {
+    LaunchRequest request;
+    request.paths = paths;
+    return sendRequestToPrimary(request, timeoutMs);
+}
+
+bool SingleInstanceGuard::sendRequestToPrimary(const LaunchRequest& request,
+                                               int timeoutMs) {
     QDeadlineTimer deadline(timeoutMs);
     QLocalSocket sock;
     for (;;) {   // 覆盖主实例"已夺锁未 listen"的启动窗口(Codex 复核高危项)
@@ -94,7 +100,8 @@ bool SingleInstanceGuard::sendToPrimary(const QStringList& paths, int timeoutMs)
     {
         QDataStream out(&blob, QIODevice::WriteOnly);
         out.setVersion(QDataStream::Qt_6_0);
-        out << kProtocolMagic << paths;
+        out << kProtocolMagicV2 << request.paths << request.sortMode
+            << request.descending << request.slideshow << request.fullscreen;
     }
     sock.write(blob);
     if (!sock.waitForBytesWritten(int(std::max<qint64>(1, deadline.remainingTime()))))
@@ -141,13 +148,25 @@ void SingleInstanceGuard::tryReadFrom(QLocalSocket* client, QTimer* watchdog) {
     in.startTransaction();
     quint32 magic = 0;
     QStringList paths;
-    in >> magic >> paths;
+    LaunchRequest request;
+    in >> magic;
+    if (magic == kProtocolMagic) {
+        in >> paths;
+        request.paths = paths;
+    } else if (magic == kProtocolMagicV2) {
+        in >> request.paths >> request.sortMode >> request.descending
+           >> request.slideshow >> request.fullscreen;
+        paths = request.paths;
+    }
     if (!in.commitTransaction()) return;
 
     watchdog->stop();           // 整帧已收:先停看门狗再收尾,边界显式
     client->disconnect(this);   // 退订避免重复触发
     client->deleteLater();
-    if (magic == kProtocolMagic) emit pathsReceived(paths);
+    if (magic == kProtocolMagic || magic == kProtocolMagicV2) {
+        emit pathsReceived(paths);       // compatibility signal
+        emit requestReceived(request);   // full CLI intent
+    }
 }
 
 }  // namespace janus::base

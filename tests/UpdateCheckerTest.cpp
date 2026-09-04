@@ -2,7 +2,6 @@
 // 同/低版本 upToDate、损坏 JSON 与缺失文件 failed;全程异步不阻塞。
 
 #include "UpdateChecker.h"
-
 #include <QtTest/QtTest>
 #include <QDir>
 #include <QFile>
@@ -11,6 +10,7 @@
 #include <QUrl>
 
 using janus::ui::UpdateChecker;
+using janus::ui::UpdateRelease;
 
 namespace {
 
@@ -27,6 +27,79 @@ QString writeManifest(const QDir& dir, const QString& name, const QByteArray& bo
 class UpdateCheckerTest : public QObject {
     Q_OBJECT
 private slots:
+    void officialEndpointIsProductionHttps() {
+        const QUrl endpoint = UpdateChecker::officialEndpoint();
+        QCOMPARE(endpoint.scheme(), QStringLiteral("https"));
+        QCOMPARE(endpoint.host(), QStringLiteral("github.com"));
+        QVERIFY(endpoint.path().contains(QStringLiteral("/releases/latest/download/")));
+        QVERIFY(!endpoint.toString().contains(QStringLiteral("janus.local")));
+    }
+
+    void migratesPreReleaseEndpointButPreservesOverrides() {
+        QCOMPARE(UpdateChecker::configuredEndpoint(QString()),
+                 UpdateChecker::officialEndpoint());
+        QCOMPARE(UpdateChecker::configuredEndpoint(
+                     QStringLiteral("https://janus.local/updates/latest.json")),
+                 UpdateChecker::officialEndpoint());
+        QCOMPARE(UpdateChecker::configuredEndpoint(
+                     QStringLiteral(" https://updates.example.test/latest.json ")),
+                 QUrl(QStringLiteral("https://updates.example.test/latest.json")));
+    }
+
+    void richManifestCarriesVerifiedInstallerMetadata() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QByteArray sha(64, 'a');
+        const QByteArray body = QByteArrayLiteral(
+            "{\"schema\":1,\"version\":\"9.9.9\","
+            "\"releaseNotesUrl\":\"https://github.com/mrQzs/JanusPic/releases/tag/v9.9.9\","
+            "\"artifacts\":{\"windows-x64-installer\":{"
+            "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/setup.exe\","
+            "\"sha256\":\"") + sha + QByteArrayLiteral(
+            "\",\"size\":12345,\"signature\":\"authenticode\"}}}");
+        const QString manifest = writeManifest(
+            QDir(tmp.path()), QStringLiteral("rich.json"), body);
+
+        UpdateChecker checker;
+        QSignalSpy releaseSpy(&checker, &UpdateChecker::releaseAvailable);
+        checker.check(QUrl::fromLocalFile(manifest), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(releaseSpy.count(), 1);
+        const UpdateRelease release =
+            qvariant_cast<UpdateRelease>(releaseSpy.takeFirst().at(0));
+        QCOMPARE(release.version, QStringLiteral("9.9.9"));
+        QCOMPARE(release.installer.sha256Hex, sha);
+        QCOMPARE(release.installer.size, qint64(12345));
+        QVERIFY(release.installer.isUsable());
+    }
+
+    void malformedInstallerMetadataFailsClosed() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString manifest = writeManifest(
+            QDir(tmp.path()), QStringLiteral("bad-installer.json"),
+            "{\"schema\":1,\"version\":\"9.9.9\",\"artifacts\":{"
+            "\"windows-x64-installer\":{\"url\":\"http://example.test/setup.exe\","
+            "\"sha256\":\"short\",\"size\":42,\"signature\":\"none\"}}}");
+        UpdateChecker checker;
+        QSignalSpy releaseSpy(&checker, &UpdateChecker::releaseAvailable);
+        QSignalSpy failSpy(&checker, &UpdateChecker::failed);
+        checker.check(QUrl::fromLocalFile(manifest), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(failSpy.count(), 1);
+        QCOMPARE(releaseSpy.count(), 0);
+    }
+
+    void structuredManifestRequiresSignedInstaller() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString manifest = writeManifest(
+            QDir(tmp.path()), QStringLiteral("missing-installer.json"),
+            "{\"schema\":1,\"version\":\"9.9.9\","
+            "\"releaseNotesUrl\":\"https://example.test/release\"}");
+        UpdateChecker checker;
+        QSignalSpy releaseSpy(&checker, &UpdateChecker::releaseAvailable);
+        QSignalSpy failSpy(&checker, &UpdateChecker::failed);
+        checker.check(QUrl::fromLocalFile(manifest), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(failSpy.count(), 1);
+        QCOMPARE(releaseSpy.count(), 0);
+    }
+
     void newerVersionSignals() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const QString manifest = writeManifest(
@@ -78,6 +151,10 @@ private slots:
 
         checker.check(QUrl(), QStringLiteral("2.0.0"));   // 无效端点:同步 failed
         QCOMPARE(fail.count(), 3);
+
+        checker.check(QUrl(QStringLiteral("https:missing-host")),
+                      QStringLiteral("2.0.0"));
+        QCOMPARE(fail.count(), 4);
     }
 
     void partialOrJunkVersionStringFails() {
@@ -101,6 +178,20 @@ private slots:
         QTRY_COMPARE(fail.count(), 2);
         QCOMPARE(newer.count(), 0);
         QCOMPARE(same.count(), 0);
+    }
+
+    void partialCurrentVersionStringFails() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString manifest = writeManifest(
+            QDir(tmp.path()), QStringLiteral("valid.json"),
+            "{\"version\":\"9.9.9\"}");
+        UpdateChecker checker;
+        QSignalSpy fail(&checker, &UpdateChecker::failed);
+        QSignalSpy newer(&checker, &UpdateChecker::newerAvailable);
+        checker.check(QUrl::fromLocalFile(manifest),
+                      QStringLiteral("2.0.0-junk"));
+        QCOMPARE(fail.count(), 1);
+        QCOMPARE(newer.count(), 0);
     }
 
     void rejectsNonHttpsDownloadUrl() {

@@ -1,14 +1,12 @@
+#include <QCoreApplication>
 #include "CompareWindow.h"
-
 #include "CompareController.h"
 #include "SimilaritySort.h"
 #include "CompareStripDelegate.h"
 #include "CullActions.h"
-
 #include "janus/core/ImageMetadata.h"
 #include "ThumbnailModel.h"
 #include "janus/core/IImageSource.h"
-
 #include <QButtonGroup>
 #include <QDir>
 #include <QFileDialog>
@@ -62,8 +60,8 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     m_topBar->setObjectName(QStringLiteral("cmpTop"));
     auto* th = new QHBoxLayout(m_topBar);
     th->setContentsMargins(14, 8, 14, 8);
-    auto* twoBtn  = new QPushButton(QStringLiteral("2 联"), m_topBar);
-    auto* fourBtn = new QPushButton(QStringLiteral("4 联"), m_topBar);
+    auto* twoBtn  = new QPushButton(qtTrId("2 联"), m_topBar);
+    auto* fourBtn = new QPushButton(qtTrId("4 联"), m_topBar);
     twoBtn->setObjectName(QStringLiteral("cmpTwoBtn"));
     fourBtn->setObjectName(QStringLiteral("cmpFourBtn"));
     twoBtn->setCheckable(true); fourBtn->setCheckable(true); twoBtn->setChecked(true);
@@ -86,7 +84,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     auto* plus = new QPushButton(QStringLiteral("+"), m_topBar);
     auto* closeBtn = new QPushButton(QStringLiteral("✕"), m_topBar);
     // C2 排序:相似——dHash 后台哈希 + 贪心聚拢连拍,重排胶片条。
-    auto* sortSimBtn = new QPushButton(QStringLiteral("相似排序"), m_topBar);
+    auto* sortSimBtn = new QPushButton(qtTrId("相似排序"), m_topBar);
     sortSimBtn->setObjectName(QStringLiteral("cmpSortSim"));
     th->addWidget(twoBtn); th->addWidget(fourBtn); th->addWidget(sliderBtn);
     th->addWidget(sortSimBtn);
@@ -144,7 +142,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         const QStringList paths = candidatePaths();
         if (paths.size() < 2) return;
         sortSimBtn->setEnabled(false);
-        sortSimBtn->setText(QStringLiteral("排序中…"));
+        sortSimBtn->setText(qtTrId("排序中…"));
         m_hashWatcher = new QFutureWatcher<quint64>(this);
         connect(m_hashWatcher, &QFutureWatcher<quint64>::finished, this,
                 [this, sortSimBtn] {
@@ -152,7 +150,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
             m_hashWatcher->deleteLater();
             m_hashWatcher = nullptr;
             sortSimBtn->setEnabled(true);
-            sortSimBtn->setText(QStringLiteral("相似排序"));
+            sortSimBtn->setText(qtTrId("相似排序"));
             const QVector<quint64> hashes(results.cbegin(), results.cend());
             // 锚定活动窗格正显示的候选:排序后用户正看的那张居首。
             const int anchor = m_ctrl->candidateAt(m_ctrl->activePane());
@@ -260,13 +258,13 @@ void CompareWindow::buildCullBar() {
         h->addWidget(m_stars[i]);
     }
     h->addSpacing(16);
-    m_adoptBtn = new QPushButton(QStringLiteral("采用"), m_cullBar);
+    m_adoptBtn = new QPushButton(qtTrId("采用"), m_cullBar);
     m_adoptBtn->setObjectName(QStringLiteral("cullAdopt"));
     m_adoptBtn->setCheckable(true);
-    m_rejectBtn = new QPushButton(QStringLiteral("淘汰"), m_cullBar);
+    m_rejectBtn = new QPushButton(qtTrId("淘汰"), m_cullBar);
     m_rejectBtn->setObjectName(QStringLiteral("cullReject"));
     m_rejectBtn->setCheckable(true);
-    m_bestBtn = new QPushButton(QStringLiteral("最佳"), m_cullBar);
+    m_bestBtn = new QPushButton(qtTrId("最佳"), m_cullBar);
     m_bestBtn->setObjectName(QStringLiteral("cullBest"));
     m_bestBtn->setCheckable(true);
     connect(m_adoptBtn,  &QPushButton::clicked, this, [this] { applyVerdict(Verdict::Adopt); });
@@ -274,18 +272,19 @@ void CompareWindow::buildCullBar() {
     connect(m_bestBtn,   &QPushButton::clicked, this, [this] { applyBest(); });
     h->addWidget(m_adoptBtn); h->addWidget(m_rejectBtn); h->addWidget(m_bestBtn);
     h->addSpacing(16);
-    m_doneBtn = new QPushButton(QStringLiteral("完成选片"), m_cullBar);
+    m_doneBtn = new QPushButton(qtTrId("完成选片"), m_cullBar);
     m_doneBtn->setObjectName(QStringLiteral("cullDone"));
-    m_exportBtn = new QPushButton(QStringLiteral("导出采用…"), m_cullBar);
+    m_exportBtn = new QPushButton(qtTrId("导出采用…"), m_cullBar);
     m_exportBtn->setObjectName(QStringLiteral("cullExport"));
-    m_moveRejectBtn = new QPushButton(QStringLiteral("移走淘汰…"), m_cullBar);
+    m_moveRejectBtn = new QPushButton(qtTrId("移走淘汰…"), m_cullBar);
     m_moveRejectBtn->setObjectName(QStringLiteral("cullMoveReject"));
     connect(m_exportBtn, &QPushButton::clicked, this, [this] {
-        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择导出目录"));
+        const QString dir = QFileDialog::getExistingDirectory(this, qtTrId("选择导出目录"));
         if (dir.isEmpty()) return;
         const int n = exportAdoptedTo(dir);
-        QMessageBox::information(this, QStringLiteral("导出采用"),
-            QStringLiteral("已复制 %1 张采用照片到\n%2").arg(n).arg(dir));
+        QMessageBox::information(this, qtTrId("导出采用"),
+            qtTrId("已复制 %1 张采用照片到%2%3")
+                .arg(n).arg(QLatin1Char('\n')).arg(dir));
     });
     connect(m_doneBtn, &QPushButton::clicked, this, [this] {
         // 完成选片:汇总采用/淘汰/最佳后关闭(设计底栏主按钮)。
@@ -298,8 +297,8 @@ void CompareWindow::buildCullBar() {
             if (rec.best) ++best;
         }
         QMessageBox::information(
-            this, QStringLiteral("完成选片"),
-            QStringLiteral("采用 %1 张 · 淘汰 %2 张 · 最佳 %3 张")
+            this, qtTrId("完成选片"),
+            qtTrId("采用 %1 张 · 淘汰 %2 张 · 最佳 %3 张")
                 .arg(adopted).arg(rejected).arg(best));
         close();
     });
@@ -308,14 +307,15 @@ void CompareWindow::buildCullBar() {
         for (const QString& p : candidatePaths())
             if (m_cull->record(p).verdict == Verdict::Reject) ++rj;
         if (rj == 0) return;
-        const auto choice = QMessageBox::question(this, QStringLiteral("移走淘汰"),
-            QStringLiteral("将 %1 张淘汰照片移动到各自目录的 _rejected 子文件夹?\n"
-                           "(文件不会被删除,可手动移回)").arg(rj));
+        const auto choice = QMessageBox::question(this, qtTrId("移走淘汰"),
+            qtTrId("将 %1 张淘汰照片移动到各自目录的 _rejected 子文件夹?"
+                   "%2(文件不会被删除,可手动移回)")
+                .arg(rj).arg(QLatin1Char('\n')));
         if (choice != QMessageBox::Yes) return;
         const int n = moveRejectedToSubfolder();
         refreshCull();
         update();
-        QMessageBox::information(this, QStringLiteral("移走淘汰"), QStringLiteral("已移走 %1 张。").arg(n));
+        QMessageBox::information(this, qtTrId("移走淘汰"), qtTrId("已移走 %1 张。").arg(n));
     });
     h->addWidget(m_doneBtn);
     h->addWidget(m_exportBtn); h->addWidget(m_moveRejectBtn);
@@ -355,7 +355,7 @@ void CompareWindow::refreshCull() {
     for (int i = 0; i < m_ctrl->paneCount(); ++i)
         exifLineForPane(i);
     if (m_headLabel) {
-        m_headLabel->setText(QStringLiteral("候选 · %1 张 · 活动槽 %2")
+        m_headLabel->setText(qtTrId("候选 · %1 张 · 活动槽 %2")
                                  .arg(m_ctrl->candidateCount())
                                  .arg(QChar('A' + m_ctrl->activePane())));
     }
@@ -373,7 +373,7 @@ void CompareWindow::refreshCull() {
     }
     if (m_cullCounts) {
         const int todo = qMax(0, m_ctrl->candidateCount() - a - rj);
-        m_cullCounts->setText(QStringLiteral("采用 %1 · 淘汰 %2 · 待定 %3").arg(a).arg(rj).arg(todo));
+        m_cullCounts->setText(qtTrId("采用 %1 · 淘汰 %2 · 待定 %3").arg(a).arg(rj).arg(todo));
     }
     if (m_exportBtn)     m_exportBtn->setEnabled(a > 0);    // 有采用才可导出
     if (m_moveRejectBtn) m_moveRejectBtn->setEnabled(rj > 0);  // 有淘汰才可移走
@@ -437,11 +437,11 @@ void CompareWindow::paintEvent(QPaintEvent*) {
             const QRect badge(pane.right() - 64, pane.top() + 8, 56, 22);
             p.fillRect(badge, adopt ? QColor("#2f9e44") : QColor("#c92a2a"));
             p.setPen(Qt::white);
-            p.drawText(badge, Qt::AlignCenter, adopt ? QStringLiteral("采用") : QStringLiteral("淘汰"));
+            p.drawText(badge, Qt::AlignCenter, adopt ? qtTrId("采用") : qtTrId("淘汰"));
         }
         if (rec.best) {
             p.setPen(QColor("#ffd43b"));
-            p.drawText(pane.adjusted(10, 30, -10, -10), Qt::AlignTop | Qt::AlignLeft, QStringLiteral("★ 最佳"));
+            p.drawText(pane.adjusted(10, 30, -10, -10), Qt::AlignTop | Qt::AlignLeft, qtTrId("★ 最佳"));
         }
         if (rec.rating > 0) {
             p.setPen(QColor(0xe0, 0x45, 0x7b));   // 设计品红星

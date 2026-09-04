@@ -1,5 +1,7 @@
 qt_add_executable(JanusPic
     src/main.cpp
+    src/CommandLine.cpp
+    src/CommandLine.h
     resources/JanusPic.qrc
 )
 
@@ -24,6 +26,10 @@ target_link_libraries(JanusPic PRIVATE
     janus::janus-ui
 )
 
+target_compile_definitions(JanusPic PRIVATE
+    JANUS_VERSION="${PROJECT_VERSION}"
+)
+
 # The plugins/ subdir runs as a sibling of the .exe so the manager can find it
 # at <exe-dir>/plugins/<plugin-id>/. JANUS_PLUGIN_OUTPUT_DIR already points to
 # ${JANUS_RUNTIME_OUTPUT_DIR}/plugins.
@@ -35,7 +41,7 @@ target_link_libraries(JanusPic PRIVATE
 if(WIN32)
     add_custom_command(TARGET JanusPic POST_BUILD
         COMMAND "${JANUS_QT_ROOT}/bin/windeployqt.exe"
-                --no-translations
+                --translations zh_CN
                 --no-system-d3d-compiler
                 --no-system-dxc-compiler
                 --no-opengl-sw

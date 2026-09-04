@@ -1,10 +1,8 @@
+#include <QCoreApplication>
 #include "FilterDialog.h"
-
 #include "FilterPresets.h"
-
 #include <QLineEdit>
 #include <QToolButton>
-
 #include <QFileDialog>
 #include <QFile>
 #include <QHBoxLayout>
@@ -26,7 +24,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     : QDialog(parent), m_source(source), m_presets(presets),
       m_cubeForPreset(std::move(cubeForPreset)), m_apply(std::move(applyFn)) {
     setObjectName(QStringLiteral("filterDialog"));
-    setWindowTitle(QStringLiteral("滤镜库"));
+    setWindowTitle(qtTrId("滤镜库"));
     resize(620, 460);
 
     m_previewBase = source.width() > 360 || source.height() > 240
@@ -37,7 +35,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
 
     // ---- 顶部:分类段 + 搜索 + 只看收藏(设计 lab-cat / searchf / favFilter) ----
     auto* topRow = new QHBoxLayout;
-    m_category = QStringLiteral("全部");
+    m_category = qtTrId("全部");
     for (const QString& cat : filters::lookCategories()) {
         auto* seg = new QPushButton(cat, this);
         seg->setObjectName(QStringLiteral("filterCat_") + cat);
@@ -55,11 +53,11 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     }
     m_search = new QLineEdit(this);
     m_search->setObjectName(QStringLiteral("filterSearch"));
-    m_search->setPlaceholderText(QStringLiteral("搜索滤镜…"));
+    m_search->setPlaceholderText(qtTrId("搜索滤镜…"));
     m_search->setClearButtonEnabled(true);
     connect(m_search, &QLineEdit::textChanged, this, [this]() { rebuildList(); });
     topRow->addWidget(m_search, /*stretch=*/1);
-    m_favOnly = new QPushButton(QStringLiteral("只看收藏"), this);
+    m_favOnly = new QPushButton(qtTrId("只看收藏"), this);
     m_favOnly->setObjectName(QStringLiteral("filterFavOnly"));
     m_favOnly->setCheckable(true);
     m_favOnly->setAutoDefault(false);
@@ -78,8 +76,8 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     // 片10b:预览列 = 三态段选(原图/对比/结果)+ 大预览(调色同范式)。
     auto* prevCol = new QVBoxLayout;
     auto* segRow = new QHBoxLayout;
-    const QStringList segLabels{QStringLiteral("原图"), QStringLiteral("对比"),
-                                QStringLiteral("结果")};
+    const QStringList segLabels{qtTrId("原图"), qtTrId("对比"),
+                                qtTrId("结果")};
     const QStringList segNames{QStringLiteral("filterViewBefore"),
                                QStringLiteral("filterViewCompare"),
                                QStringLiteral("filterViewAfter")};
@@ -111,25 +109,25 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     layout->addLayout(row);
 
     auto* sRow = new QHBoxLayout;
-    sRow->addWidget(new QLabel(QStringLiteral("强度:"), this));
+    sRow->addWidget(new QLabel(qtTrId("强度:"), this));
     m_strength = new QSlider(Qt::Horizontal, this);
     m_strength->setObjectName(QStringLiteral("filterStrength"));
     m_strength->setRange(0, 100);
     m_strength->setValue(100);
     sRow->addWidget(m_strength);
-    sRow->addWidget(new QLabel(QStringLiteral("颗粒:"), this));
+    sRow->addWidget(new QLabel(qtTrId("颗粒:"), this));
     m_grain = new QSlider(Qt::Horizontal, this);
     m_grain->setObjectName(QStringLiteral("filterGrain"));
     m_grain->setRange(0, 100);
     connect(m_grain, &QSlider::valueChanged, this, [this]() { schedulePreview(); });
     sRow->addWidget(m_grain);
-    sRow->addWidget(new QLabel(QStringLiteral("暗角:"), this));
+    sRow->addWidget(new QLabel(qtTrId("暗角:"), this));
     m_vignette = new QSlider(Qt::Horizontal, this);
     m_vignette->setObjectName(QStringLiteral("filterVignette"));
     m_vignette->setRange(0, 100);
     connect(m_vignette, &QSlider::valueChanged, this, [this]() { schedulePreview(); });
     sRow->addWidget(m_vignette);
-    auto* importBtn = new QPushButton(QStringLiteral("导入 .cube..."), this);
+    auto* importBtn = new QPushButton(qtTrId("导入 .cube..."), this);
     importBtn->setObjectName(QStringLiteral("filterImport"));
     importBtn->setAutoDefault(false);
     sRow->addWidget(importBtn);
@@ -139,26 +137,26 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     // 替换早期 Ok/Cancel(裁剪工作台同范式)。
     auto* footer = new QHBoxLayout;
     // 片10b:状态撤销/重做(设计底栏)。
-    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), this);
+    auto* undoBtn = new QPushButton(qtTrId("撤销"), this);
     undoBtn->setObjectName(QStringLiteral("filterUndo"));
     undoBtn->setAutoDefault(false);
-    auto* redoBtn = new QPushButton(QStringLiteral("重做"), this);
+    auto* redoBtn = new QPushButton(qtTrId("重做"), this);
     redoBtn->setObjectName(QStringLiteral("filterRedo"));
     redoBtn->setAutoDefault(false);
     connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
     footer->addWidget(undoBtn);
     footer->addWidget(redoBtn);
-    auto* resetBtn = new QPushButton(QStringLiteral("重置全部"), this);
+    auto* resetBtn = new QPushButton(qtTrId("重置全部"), this);
     resetBtn->setObjectName(QStringLiteral("filterResetAll"));
     resetBtn->setAutoDefault(false);
-    auto* cancelBtn = new QPushButton(QStringLiteral("取消"), this);
+    auto* cancelBtn = new QPushButton(qtTrId("取消"), this);
     cancelBtn->setObjectName(QStringLiteral("filterCancel"));
     cancelBtn->setAutoDefault(false);
-    auto* applySaveAsBtn = new QPushButton(QStringLiteral("应用并另存为…"), this);
+    auto* applySaveAsBtn = new QPushButton(qtTrId("应用并另存为…"), this);
     applySaveAsBtn->setObjectName(QStringLiteral("filterApplySaveAs"));
     applySaveAsBtn->setAutoDefault(false);
-    auto* applyBtn = new QPushButton(QStringLiteral("应用"), this);
+    auto* applyBtn = new QPushButton(qtTrId("应用"), this);
     applyBtn->setObjectName(QStringLiteral("filterApply"));
     applyBtn->setDefault(true);
     footer->addWidget(resetBtn);
@@ -197,7 +195,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     connect(m_strength, &QSlider::valueChanged, this, [this]() { schedulePreview(); });
     connect(importBtn, &QPushButton::clicked, this, [this]() {
         const QString path = QFileDialog::getOpenFileName(
-            this, QStringLiteral("导入 .cube"), QString(),
+            this, qtTrId("导入 .cube"), QString(),
             QStringLiteral("Cube LUT (*.cube)"));
         if (path.isEmpty()) return;
         QFile f(path);
@@ -251,14 +249,14 @@ void FilterDialog::rebuildList() {
         keepName = cur->data(Qt::UserRole + 1).toString();
     m_list->clear();
     // 「原图」项(空 cube,恒显示)+ 通过分类/搜索/收藏过滤的预设。
-    auto* none = new QListWidgetItem(QStringLiteral("原图"));
+    auto* none = new QListWidgetItem(qtTrId("原图"));
     none->setData(Qt::UserRole, QString());
     m_list->addItem(none);
     const QString query = m_search ? m_search->text().trimmed() : QString();
     const bool favOnly = m_favOnly && m_favOnly->isChecked();
     for (const QString& name : m_presets) {
         const QString cat = filters::lookCategory(name);
-        if (m_category != QStringLiteral("全部") && cat != m_category) continue;
+        if (m_category != qtTrId("全部") && cat != m_category) continue;
         if (favOnly && !m_favorites.contains(name)) continue;
         if (!query.isEmpty()
             && !name.contains(query, Qt::CaseInsensitive)

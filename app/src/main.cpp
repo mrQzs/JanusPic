@@ -1,22 +1,29 @@
-#include <QApplication>
 #include <QCoreApplication>
+#include <QApplication>
 #include <QDesktopServices>   // F27 片5:视频交系统播放器
 #include <QDir>
 #include <QFileInfo>
 #include <QIcon>
 #include <QStandardPaths>
 #include <QString>
+#include <QTextStream>
 #include <QUrl>
+#include <QMessageBox>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 #include <memory>
-
 #include "janus/base/ConfigStore.h"
 #include "janus/base/CrashHandler.h"
 #include "janus/base/GlobalHotkeyManager.h"   // F14 片6:全局热键呼出
 #include "janus/base/ThreadPoolTuning.h"
+#include "janus/base/TranslationManager.h"
 #include "janus/base/Logger.h"
 #include "janus/base/SingleInstanceGuard.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/ScopedContextFactory.h"
 #include "janus/plugin/IThemeService.h"
@@ -26,25 +33,89 @@
 #include "janus/ui/FileBrowserWindow.h"
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/ThemeService.h"
-
+#include "CommandLine.h"
 #include "../../ui/src/TrayController.h"            // F14 片6:托盘胶水(源在
 #include "../../ui/src/TrayLifecycleCoordinator.h"  // ui/src,类导出供 app 装配)
+
+namespace {
+
+bool hasCommandLineOutput(bool error) {
+#ifdef Q_OS_WIN
+    const HANDLE handle = GetStdHandle(error ? STD_ERROR_HANDLE
+                                             : STD_OUTPUT_HANDLE);
+    if (!handle || handle == INVALID_HANDLE_VALUE) return false;
+    SetLastError(NO_ERROR);
+    return GetFileType(handle) != FILE_TYPE_UNKNOWN
+        || GetLastError() == NO_ERROR;
+#else
+    Q_UNUSED(error);
+    return true;
+#endif
+}
+
+void presentCommandLineResult(const QString& message, bool error) {
+    if (hasCommandLineOutput(error)) {
+        QTextStream stream(error ? stderr : stdout);
+        stream << message << Qt::endl;
+        stream.flush();
+    } else {
+        // A GUI-subsystem executable launched from Explorer has no standard
+        // handle. Keep help/errors discoverable without guessing from shell
+        // environment variables (redirected output is a valid CLI target).
+        QMessageBox box(error ? QMessageBox::Critical : QMessageBox::Information,
+                        QStringLiteral("JanusPic"), message);
+        box.exec();
+    }
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("JanusPic"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("janus.local"));
     QCoreApplication::setApplicationName(QStringLiteral("JanusPic"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(JANUS_VERSION));
     // 任务栏/Alt-Tab 图标:多尺寸 ICO(与 exe 资源图标同源,见 JanusPic.rc)
     app.setWindowIcon(QIcon(QStringLiteral(":/app/JanusPic.ico")));
+
+    janus::base::ConfigStore config(QStringLiteral("JanusPic"),
+                                    QStringLiteral("JanusPic"));
+
+    // Install translations before constructing any widget or plugin.  A CLI
+    // language override is per-run; the settings value remains untouched.
+    QString cliLanguageHint;
+    const QStringList rawArgs = QCoreApplication::arguments();
+    for (qsizetype i = 1; i < rawArgs.size(); ++i) {
+        if (rawArgs.at(i) == QLatin1String("--language") && i + 1 < rawArgs.size()) {
+            cliLanguageHint = rawArgs.at(i + 1);
+            break;
+        }
+        if (rawArgs.at(i).startsWith(QLatin1String("--language="))) {
+            cliLanguageHint = rawArgs.at(i).section(QLatin1Char('='), 1);
+            break;
+        }
+    }
+    janus::base::TranslationManager translations;
+    const QString languagePreference = cliLanguageHint.isEmpty()
+        ? config.get(QStringLiteral("ui/general/language"),
+                     QStringLiteral("system")).toString()
+        : cliLanguageHint;
+    translations.install(app, languagePreference);
+
+    const janus::app::CommandLineOptions cli =
+        janus::app::parseCommandLine(rawArgs);
+    if (cli.result != janus::app::CommandLineOptions::Result::Run) {
+        const bool isError =
+            cli.result == janus::app::CommandLineOptions::Result::Error;
+        presentCommandLineResult(cli.message, isError);
+        return isError ? 2 : 0;
+    }
 
     // R1/T3.3:全局池上限 = 核数-1(≥2)——扫描/相似排序两条重路径共用
     // 全局池,不设限会占满全核挤压 UI 线程。
     janus::base::capGlobalThreadPool();
 
-    janus::base::ConfigStore config(QStringLiteral("JanusPic"),
-                                    QStringLiteral("JanusPic"));
     janus::base::ILogger& logger = janus::base::Logger::instance();
     logger.info("janus.app", QStringLiteral("JanusPic %1 starting")
                                   .arg(QCoreApplication::applicationVersion()));
@@ -54,19 +125,14 @@ int main(int argc, char** argv) {
     // S-SETTINGS 确认轮修正(中):目录参数不再被 isFile() 滤掉——「用
     // JanusPic 打开文件夹」与压缩包同走 openImage → navigator 异步 seed,
     // 启动三选据 m_startupOpenRequested 让位;不存在的参数仍丢弃。
-    QStringList cliPaths;
-    bool trayStart = false;   // F14:开机自启参数(静默驻留启动,设计 T9)
-    const QStringList rawArgs = QCoreApplication::arguments();
-    for (qsizetype i = 1; i < rawArgs.size(); ++i) {
-        if (rawArgs.at(i) == QLatin1String("--tray-start")) {
-            trayStart = true;   // 剔除:不得进 cliPaths 误当文件
-            continue;
-        }
-        const QFileInfo fi(rawArgs.at(i));
-        if (fi.isFile() || fi.isDir()) cliPaths << fi.absoluteFilePath();
-    }
+    const QStringList cliPaths = cli.paths;
+    const bool trayStart = cli.trayStart;
+    for (const QString& missing : cli.missingPaths)
+        logger.warn("janus.app", QStringLiteral("CLI target does not exist: %1")
+                                     .arg(missing));
     janus::base::SingleInstanceGuard instanceGuard(QStringLiteral("JanusPic"));
-    if (config.get(QStringLiteral("ui/general/singleInstance"), true).toBool()) {
+    if (!cli.newInstance
+        && config.get(QStringLiteral("ui/general/singleInstance"), true).toBool()) {
         if (!instanceGuard.tryBecomePrimary()) {
             // F14(二审中7):`--tray-start` 且无路径的次实例——空投递会激活
             // 主实例窗口,违背静默语义;直接静默退出(驻留进程已在)。
@@ -76,7 +142,13 @@ int main(int argc, char** argv) {
                                            "resident, exiting silently"));
                 return 0;
             }
-            if (instanceGuard.sendToPrimary(cliPaths)) {
+            janus::base::LaunchRequest request;
+            request.paths = cliPaths;
+            request.sortMode = cli.sortMode;
+            request.descending = cli.descending;
+            request.slideshow = cli.slideshow;
+            request.fullscreen = cli.fullscreen;
+            if (instanceGuard.sendRequestToPrimary(request)) {
                 logger.info("janus.app",
                             QStringLiteral("forwarded %1 path(s) to primary instance, exiting")
                                 .arg(cliPaths.size()));
@@ -140,6 +212,10 @@ int main(int argc, char** argv) {
         QStringLiteral("com.janus.watermark"),
     });
     janus::ui::MainWindow window(&ctx, &pluginMgr);
+
+    if (auto* nav = ctx.navigator(); nav && (!cli.sortMode.isEmpty() || cli.descending))
+        nav->setSortMode(cli.sortMode.isEmpty() ? nav->sortMode() : cli.sortMode,
+                         cli.descending);
 
     const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())
                                    .absoluteFilePath(QStringLiteral("plugins"));
@@ -206,10 +282,22 @@ int main(int argc, char** argv) {
     // A3:主实例收到次实例转投的路径 → 先离驻留(恢复预算/动画,F14 顺序
     //     契约)再逐张打开;空列表 = 次实例无参启动,仅激活既有窗口。
     QObject::connect(&instanceGuard,
-                     &janus::base::SingleInstanceGuard::pathsReceived,
-                     &window, [&window](const QStringList& paths) {
+                     &janus::base::SingleInstanceGuard::requestReceived,
+                     &window, [&window, &ctx](const janus::base::LaunchRequest& request) {
                          window.leaveResidencyAndShow();
-                         for (const QString& p : paths) window.openImage(p);
+                         if (auto* nav = ctx.navigator(); nav
+                             && (!request.sortMode.isEmpty() || request.descending))
+                             nav->setSortMode(request.sortMode.isEmpty()
+                                                  ? nav->sortMode()
+                                                  : request.sortMode,
+                                              request.descending);
+                         for (const QString& p : request.paths) window.openImage(p);
+                         if (request.slideshow)
+                             QMetaObject::invokeMethod(&window, "onSlideshow",
+                                                       Qt::QueuedConnection);
+                         else if (request.fullscreen)
+                             QMetaObject::invokeMethod(&window, "onActionFullScreen",
+                                                       Qt::QueuedConnection);
                      });
 
     // ---- F14 片6:托盘常驻装配(设计 §3 接线表 + 动作顺序契约) ----
@@ -242,7 +330,7 @@ int main(int argc, char** argv) {
                          window.leaveResidencyAndShow();
                          QMetaObject::invokeMethod(
                              &window, "openSettingsPage",
-                             Q_ARG(QString, QStringLiteral("托盘与后台")));
+                             Q_ARG(QString, qtTrId("托盘与后台")));
                      });
     QObject::connect(&tray, &janus::ui::TrayController::quitRequested, &window,
                      &janus::ui::MainWindow::requestQuit);
@@ -294,7 +382,9 @@ int main(int argc, char** argv) {
     applyTrayConfig();
 
     // 命令行带图启动(资源管理器双击/「打开方式」):覆盖会话恢复的当前图。
-    if (!cliPaths.isEmpty()) window.openImage(cliPaths.constFirst());
+    // 与转发到既有主实例的行为一致，按参数顺序交付全部目标；单窗口模式下
+    // 最后一个目标成为最终的前台文档。
+    for (const QString& path : cliPaths) window.openImage(path);
 
     // F14(二审高1):`--tray-start` 静默冷启——压制启动三选/更新检查/
     // 关联引导,不 show 直接驻留;托盘不可达则回落正常启动(防不可达)。
@@ -309,11 +399,15 @@ int main(int argc, char** argv) {
         window.scheduleAssocOnboardingHint();
         logger.info("janus.app", QStringLiteral("started resident in tray"));
     } else {
-        window.show();
+        if (cli.fullscreen) window.showFullScreen();
+        else window.show();
         // F34 片4:首运行默认查看器引导(探测延后 2s,不挡首帧;
         // 「不再提示」/已探测过时为 no-op)。
         window.scheduleAssocOnboardingHint();
     }
+
+    if (cli.slideshow)
+        QMetaObject::invokeMethod(&window, "onSlideshow", Qt::QueuedConnection);
 
     const int rc = app.exec();
 

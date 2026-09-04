@@ -1,10 +1,9 @@
+#include <QCoreApplication>
 #include "BrowseDetailsView.h"
-
 #include "BrowseModel.h"
 #include "ThumbnailLoader.h"
 #include "VideoThumbQueue.h"   // F27 片5:视频行缩略经进程级 Shell 队列
 #include "janus/ui/IconRepository.h"
-
 #include <QAbstractItemView>
 #include <QIcon>
 #include <QHeaderView>
@@ -40,11 +39,11 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
     sm->clear();
     QStringList headers(Col::ColCount);
     headers[Col::Thumb] = QString();   // 缩略列无表头文案(设计)
-    headers[Col::Name]  = QStringLiteral("名称");
-    headers[Col::Type]  = QStringLiteral("类型");
-    headers[Col::Mtime] = QStringLiteral("修改日期");
-    headers[Col::Size]  = QStringLiteral("大小");
-    headers[Col::Dim]   = QStringLiteral("尺寸");
+    headers[Col::Name]  = qtTrId("名称");
+    headers[Col::Type]  = qtTrId("类型");
+    headers[Col::Mtime] = qtTrId("修改日期");
+    headers[Col::Size]  = qtTrId("大小");
+    headers[Col::Dim]   = qtTrId("尺寸");
     sm->setHorizontalHeaderLabels(headers);
     if (!model) return;
 
@@ -67,9 +66,9 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
                     QStringLiteral("favorite-on"), QColor(0xf6, 0xb7, 0x3c), px)));
             }
 
-            const QString type = e.isFolder ? QStringLiteral("文件夹") : e.ext;
+            const QString type = e.isFolder ? qtTrId("文件夹") : e.ext;
             const QString mtime = e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
-            const QString size = e.isFolder ? QStringLiteral("%1 项").arg(e.childCount)
+            const QString size = e.isFolder ? qtTrId("%1 项").arg(e.childCount)
                                             : locale.formattedDataSize(e.bytes);
             // F27 片4:视频行「尺寸」列改陈时长(扫描期不读像素,设计 T4;
             // 旁表异步回补,entryMetaUpdated 局部刷新)。

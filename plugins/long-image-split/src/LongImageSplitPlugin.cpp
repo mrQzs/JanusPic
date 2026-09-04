@@ -1,12 +1,11 @@
+#include <QCoreApplication>
 #include "LongImageSplitDialog.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QFileInfo>
 #include <QImage>
@@ -52,7 +51,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("长图分割…");
+        cmd.title    = qtTrId("长图分割…");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+L");
         cmd.trigger  = [this]() { onSplit(); };
@@ -74,8 +73,8 @@ private:
         if (!m_edit) return;
         const QImage source = m_edit->currentImage();
         if (source.isNull()) {
-            QMessageBox::information(mainWindowParent(), QStringLiteral("长图分割"),
-                                     QStringLiteral("请先打开一张图片。"));
+            QMessageBox::information(mainWindowParent(), qtTrId("长图分割"),
+                                     qtTrId("请先打开一张图片。"));
             return;
         }
         // 已关闭的旧对话框是待删尸体:丢弃重建。

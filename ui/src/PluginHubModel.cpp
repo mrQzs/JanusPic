@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "PluginHubModel.h"
-
 #include <algorithm>
 
 namespace janus::ui {
@@ -13,8 +13,8 @@ PluginKind kindForTier(int tier) {
 
 QString hubStatusText(const HubItem& item) {
     // 运行态(非期望):state 才是本会话实际状态；enabled 仅是「下次启动是否加载」。
-    if (item.state == PluginState::Error) return QStringLiteral("加载失败");
-    return item.state == PluginState::Active ? QStringLiteral("已启用") : QStringLiteral("已禁用");
+    if (item.state == PluginState::Error) return qtTrId("加载失败");
+    return item.state == PluginState::Active ? qtTrId("已启用") : qtTrId("已禁用");
 }
 
 QVector<HubItem> toHubItems(const QList<PluginEntry>& entries) {

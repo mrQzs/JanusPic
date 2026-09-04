@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "CropRotateDialog.h"
-
 #include <QButtonGroup>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -11,7 +11,6 @@
 #include <QSlider>
 #include <QTransform>
 #include <QVBoxLayout>
-
 #include <cmath>
 
 namespace geometry {
@@ -198,7 +197,7 @@ QPushButton* CropRotateDialog::makeRatioCell(const QString& text, const QString&
 CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("cropRotateDialog"));
-    setWindowTitle(QStringLiteral("裁剪 / 旋转"));
+    setWindowTitle(qtTrId("裁剪 / 旋转"));
     resize(1040, 680);
     m_model.setImageSize(source.size());
 
@@ -216,21 +215,21 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     body->addLayout(panel);
 
     // —— 比例网格 ——
-    panel->addWidget(new QLabel(QStringLiteral("比例"), this));
+    panel->addWidget(new QLabel(qtTrId("比例"), this));
     m_ratioGrp = new QButtonGroup(this);
     m_ratioGrp->setExclusive(true);
     auto* grid = new QGridLayout;
     struct Cell { QString text, name; };
     const Cell cells[] = {
-        {QStringLiteral("自由"), QStringLiteral("cropRatioFree")},
+        {qtTrId("自由"), QStringLiteral("cropRatioFree")},
         {QStringLiteral("1:1"),  QStringLiteral("cropRatio11")},
         {QStringLiteral("4:3"),  QStringLiteral("cropRatio43")},
         {QStringLiteral("3:2"),  QStringLiteral("cropRatio32")},
         {QStringLiteral("16:9"), QStringLiteral("cropRatio169")},
         {QStringLiteral("4:5"),  QStringLiteral("cropRatio45")},
         {QStringLiteral("9:16"), QStringLiteral("cropRatio916")},
-        {QStringLiteral("原始"), QStringLiteral("cropRatioOrig")},
-        {QStringLiteral("锁定"), QStringLiteral("cropRatioLock")},
+        {qtTrId("原始"), QStringLiteral("cropRatioOrig")},
+        {qtTrId("锁定"), QStringLiteral("cropRatioLock")},
     };
     int idx = 0;
     for (const Cell& c : cells) {
@@ -258,7 +257,7 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
 
     // —— 拉直 / 旋转 ——
     panel->addSpacing(8);
-    panel->addWidget(new QLabel(QStringLiteral("拉直 / 旋转"), this));
+    panel->addWidget(new QLabel(qtTrId("拉直 / 旋转"), this));
     m_dialVal = new QLabel(QStringLiteral("0.0°"), this);
     m_dialVal->setObjectName(QStringLiteral("cropDialVal"));
     m_dialVal->setAlignment(Qt::AlignCenter);
@@ -280,7 +279,7 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
         m_canvas->update();
         refreshReadouts();
     });
-    auto* angleReset = new QPushButton(QStringLiteral("校正角重置"), this);
+    auto* angleReset = new QPushButton(qtTrId("校正角重置"), this);
     angleReset->setObjectName(QStringLiteral("cropAngleReset"));
     connect(angleReset, &QPushButton::clicked, this, [this] {
         pushUndo();   // 程序性 setValue 不触发滑杆交互信号,显式入栈
@@ -289,16 +288,16 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     panel->addWidget(angleReset);
 
     auto* rotRow = new QHBoxLayout;
-    auto* rotL = new QPushButton(QStringLiteral("左转 90°"), this);
-    auto* rotR = new QPushButton(QStringLiteral("右转 90°"), this);
+    auto* rotL = new QPushButton(qtTrId("左转 90°"), this);
+    auto* rotR = new QPushButton(qtTrId("右转 90°"), this);
     rotL->setObjectName(QStringLiteral("cropRotL"));
     rotR->setObjectName(QStringLiteral("cropRotR"));
     rotRow->addWidget(rotL);
     rotRow->addWidget(rotR);
     panel->addLayout(rotRow);
     auto* flipRow = new QHBoxLayout;
-    auto* flipH = new QPushButton(QStringLiteral("水平翻转"), this);
-    auto* flipV = new QPushButton(QStringLiteral("垂直翻转"), this);
+    auto* flipH = new QPushButton(qtTrId("水平翻转"), this);
+    auto* flipV = new QPushButton(qtTrId("垂直翻转"), this);
     flipH->setObjectName(QStringLiteral("cropFlipH"));
     flipV->setObjectName(QStringLiteral("cropFlipV"));
     flipRow->addWidget(flipH);
@@ -321,32 +320,32 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
         row->addWidget(val);
         panel->addLayout(row);
     };
-    addKv(QStringLiteral("裁剪区域"), m_kvArea,  QStringLiteral("cropKvArea"));
-    addKv(QStringLiteral("比例"),     m_kvRatio, QStringLiteral("cropKvRatio"));
-    addKv(QStringLiteral("校正角"),   m_kvAngle, QStringLiteral("cropKvAngle"));
-    addKv(QStringLiteral("占原图"),   m_kvPct,   QStringLiteral("cropKvPct"));
+    addKv(qtTrId("裁剪区域"), m_kvArea,  QStringLiteral("cropKvArea"));
+    addKv(qtTrId("比例"),     m_kvRatio, QStringLiteral("cropKvRatio"));
+    addKv(qtTrId("校正角"),   m_kvAngle, QStringLiteral("cropKvAngle"));
+    addKv(qtTrId("占原图"),   m_kvPct,   QStringLiteral("cropKvPct"));
     panel->addStretch(1);
 
     // —— 页脚 ——
     auto* footer = new QHBoxLayout;
-    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), this);
+    auto* undoBtn = new QPushButton(qtTrId("撤销"), this);
     undoBtn->setObjectName(QStringLiteral("cropUndo"));
     undoBtn->setShortcut(QKeySequence::Undo);
-    auto* redoBtn = new QPushButton(QStringLiteral("重做"), this);
+    auto* redoBtn = new QPushButton(qtTrId("重做"), this);
     redoBtn->setObjectName(QStringLiteral("cropRedo"));
     redoBtn->setShortcut(QKeySequence::Redo);
     footer->addWidget(undoBtn);
     footer->addWidget(redoBtn);
     connect(undoBtn, &QPushButton::clicked, this, [this] { undoStep(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redoStep(); });
-    auto* resetAll = new QPushButton(QStringLiteral("重置全部"), this);
+    auto* resetAll = new QPushButton(qtTrId("重置全部"), this);
     resetAll->setObjectName(QStringLiteral("cropResetAll"));
-    auto* cancel = new QPushButton(QStringLiteral("取消"), this);
+    auto* cancel = new QPushButton(qtTrId("取消"), this);
     cancel->setObjectName(QStringLiteral("cropCancel"));
     // B3 apply-more:应用后由插件发 save-as.requested 进入另存为流程。
-    auto* applySaveAs = new QPushButton(QStringLiteral("应用并另存为…"), this);
+    auto* applySaveAs = new QPushButton(qtTrId("应用并另存为…"), this);
     applySaveAs->setObjectName(QStringLiteral("cropApplySaveAs"));
-    auto* apply = new QPushButton(QStringLiteral("应用裁剪"), this);
+    auto* apply = new QPushButton(qtTrId("应用裁剪"), this);
     apply->setObjectName(QStringLiteral("cropApply"));
     apply->setDefault(true);
     footer->addWidget(resetAll);

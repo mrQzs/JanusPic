@@ -1,10 +1,9 @@
+#include <QCoreApplication>
 #include "DualPageWindow.h"
-
 #include "DualPageController.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
 #include "janus/base/ConfigStore.h"
-
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileInfo>
@@ -18,7 +17,6 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QtConcurrentRun>
-
 #include <limits>
 
 namespace janus::ui {
@@ -405,8 +403,8 @@ void DualPageWindow::drawCoverPlaceholder(QPainter& p, const QRect& cell) {
     int y = box.bottom();                                 // 自底向上:卷号 → 书名 → kicker
     if (showVol) {
         const QString volLine = tp.vol.isEmpty()
-            ? QStringLiteral("全 %1 页").arg(m_ctrl->pageCount())
-            : QStringLiteral("%1 · 全 %2 页").arg(tp.vol).arg(m_ctrl->pageCount());
+            ? qtTrId("全 %1 页").arg(m_ctrl->pageCount())
+            : qtTrId("%1 · 全 %2 页").arg(tp.vol).arg(m_ctrl->pageCount());
         p.setFont(vf);
         p.setPen(kCoverVol);
         p.drawText(QPoint(box.left(), y - vfm.descent()),
@@ -524,10 +522,10 @@ void DualPageWindow::drawChrome(QPainter& p) {
     // 计数器：右对齐，"封面/1–2  / N 页"
     QString head;
     if (sp.right < 0)
-        head = (sp.left == 0) ? QStringLiteral("封面") : QString::number(sp.left + 1);
+        head = (sp.left == 0) ? qtTrId("封面") : QString::number(sp.left + 1);
     else
         head = QStringLiteral("%1–%2").arg(sp.left + 1).arg(sp.right + 1);
-    const QString unit = QStringLiteral(" / %1 页").arg(m_ctrl->pageCount());
+    const QString unit = qtTrId(" / %1 页").arg(m_ctrl->pageCount());
     p.setFont(monoFont(14));
     const int unitW = p.fontMetrics().horizontalAdvance(unit);
     const int headW = p.fontMetrics().horizontalAdvance(head);
@@ -543,7 +541,7 @@ void DualPageWindow::drawChrome(QPainter& p) {
     p.setFont(uiFont(11));
     p.setPen(kHint);
     p.drawText(QRect(0, height() - 64, width(), 16), Qt::AlignHCenter | Qt::AlignVCenter,
-               QStringLiteral("空格 / 方向键 翻页    ·    C 切封面偏移    ·    D 切方向    ·    Esc 退出"));
+               qtTrId("空格 / 方向键 翻页    ·    C 切封面偏移    ·    D 切方向    ·    Esc 退出"));
 
     // 底栏：pageno（mono）+ 进度条（方向感知）
     const QRect track = scrubTrackRect();

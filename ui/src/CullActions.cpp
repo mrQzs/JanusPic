@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "CullActions.h"
-
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -71,7 +71,7 @@ BatchResult executeBatch(const BatchPlan& plan) {
         const QString dstDir = QFileInfo(op.dst).path();
         if (!dstDir.isEmpty() && !QDir().mkpath(dstDir)) {
             ++res.failed;
-            res.errors << QStringLiteral("无法创建目录:%1").arg(dstDir);
+            res.errors << qtTrId("无法创建目录:%1").arg(dstDir);
             continue;
         }
         const bool ok = (plan.action == BatchAction::ExportAdopted)
@@ -81,7 +81,7 @@ BatchResult executeBatch(const BatchPlan& plan) {
             ++res.ok;
         } else {
             ++res.failed;
-            res.errors << QStringLiteral("%1 → %2 失败").arg(op.src, op.dst);
+            res.errors << qtTrId("%1 → %2 失败").arg(op.src, op.dst);
         }
     }
     return res;

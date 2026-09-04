@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "FrameDialog.h"
 #include "FrameEngine.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/ImageMetadata.h"
@@ -9,13 +9,11 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QImage>
 #include <QMainWindow>
 #include <QPointer>
 #include <QStringList>
-
 #include <memory>
 
 namespace {
@@ -76,7 +74,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("加边框(&F)...");
+        cmd.title    = qtTrId("加边框(&F)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+B");
         cmd.trigger  = [this]() { onFrame(); };

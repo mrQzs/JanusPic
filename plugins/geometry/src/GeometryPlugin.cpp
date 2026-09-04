@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "GeometryEngine.h"
 #include "CropRotateDialog.h"
-
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -9,9 +9,7 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
-#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -25,7 +23,6 @@
 #include <QUndoCommand>
 #include <QUndoStack>
 #include <QtConcurrentRun>
-
 #include <functional>
 #include <utility>
 
@@ -64,7 +61,7 @@ LosslessResult rotateJpegFile(const QString& tool, const QString& path,
     const QFileInfo sourceInfo(path);
     QTemporaryFile tmp(sourceInfo.absolutePath() + QStringLiteral("/.") +
                        sourceInfo.fileName() + QStringLiteral(".janus-jt-XXXXXX"));
-    if (!tmp.open()) return {false, QStringLiteral("无法创建临时文件")};
+    if (!tmp.open()) return {false, qtTrId("无法创建临时文件")};
     const QString tmpOut = tmp.fileName();
     tmp.close();
 
@@ -86,7 +83,7 @@ LosslessResult rotateJpegFile(const QString& tool, const QString& path,
 
     QFile in(tmpOut);
     if (!in.open(QIODevice::ReadOnly))
-        return {false, QStringLiteral("无法读取 jpegtran 输出")};
+        return {false, qtTrId("无法读取 jpegtran 输出")};
     QSaveFile out(path);
     if (!out.open(QIODevice::WriteOnly)) return {false, out.errorString()};
     QByteArray chunk(1024 * 1024, Qt::Uninitialized);
@@ -134,36 +131,36 @@ public:
 
         // 快捷键留 Ctrl+Alt 区避免与内核显示级旋转冲突；用户可经 P08 重绑。
         registerTransform(QStringLiteral("com.janus.geometry.rotate90"),
-                          QStringLiteral("顺时针旋转 90°"), QStringLiteral("Ctrl+Alt+Right"),
+                          qtTrId("顺时针旋转 90°"), QStringLiteral("Ctrl+Alt+Right"),
                           [](const QImage& img) { return geometry::rotateQuarter(img, 1); });
         registerTransform(QStringLiteral("com.janus.geometry.rotate270"),
-                          QStringLiteral("逆时针旋转 90°"), QStringLiteral("Ctrl+Alt+Left"),
+                          qtTrId("逆时针旋转 90°"), QStringLiteral("Ctrl+Alt+Left"),
                           [](const QImage& img) { return geometry::rotateQuarter(img, 3); });
         registerTransform(QStringLiteral("com.janus.geometry.rotate180"),
-                          QStringLiteral("旋转 180°"), QString(),
+                          qtTrId("旋转 180°"), QString(),
                           [](const QImage& img) { return geometry::rotateQuarter(img, 2); });
         registerTransform(QStringLiteral("com.janus.geometry.flip-h"),
-                          QStringLiteral("水平翻转"), QStringLiteral("Ctrl+Alt+H"),
+                          qtTrId("水平翻转"), QStringLiteral("Ctrl+Alt+H"),
                           [](const QImage& img) { return geometry::flipHorizontal(img); });
         registerTransform(QStringLiteral("com.janus.geometry.flip-v"),
-                          QStringLiteral("垂直翻转"), QStringLiteral("Ctrl+Alt+V"),
+                          qtTrId("垂直翻转"), QStringLiteral("Ctrl+Alt+V"),
                           [](const QImage& img) { return geometry::flipVertical(img); });
 
         // 交互式裁剪：自由 / 1:1 / 4:3 / 16:9（圈选 Rubber Band，比例锁定）。
         registerCrop(QStringLiteral("com.janus.geometry.crop-free"),
-                     QStringLiteral("裁剪（自由）..."), 0.0);
+                     qtTrId("裁剪（自由）..."), 0.0);
         registerCrop(QStringLiteral("com.janus.geometry.crop-1-1"),
-                     QStringLiteral("裁剪 1:1..."), 1.0);
+                     qtTrId("裁剪 1:1..."), 1.0);
         registerCrop(QStringLiteral("com.janus.geometry.crop-4-3"),
-                     QStringLiteral("裁剪 4:3..."), 4.0 / 3.0);
+                     qtTrId("裁剪 4:3..."), 4.0 / 3.0);
         registerCrop(QStringLiteral("com.janus.geometry.crop-16-9"),
-                     QStringLiteral("裁剪 16:9..."), 16.0 / 9.0);
+                     qtTrId("裁剪 16:9..."), 16.0 / 9.0);
 
         // 裁剪/旋转工作台：可视化裁剪框 + 比例预设 + 校正角 + 旋转翻转，一次合成应用。
         {
             janus::plugin::Command cmd;
             cmd.id      = QStringLiteral("com.janus.geometry.crop-rotate");
-            cmd.title   = QStringLiteral("裁剪 / 旋转工作台...");
+            cmd.title   = qtTrId("裁剪 / 旋转工作台...");
             cmd.anchor  = QStringLiteral("main_menu/plugins");
             cmd.trigger = [this]() { onCropRotateWorkbench(); };
             m_ctx->commands()->registerCommand(cmd);
@@ -173,7 +170,7 @@ public:
         if (geometry::arbitraryRotationSupported()) {
             janus::plugin::Command cmd;
             cmd.id      = QStringLiteral("com.janus.geometry.rotate-arbitrary");
-            cmd.title   = QStringLiteral("任意角度旋转...");
+            cmd.title   = qtTrId("任意角度旋转...");
             cmd.anchor  = QStringLiteral("main_menu/plugins");
             cmd.trigger = [this]() { onRotateArbitrary(); };
             m_ctx->commands()->registerCommand(cmd);
@@ -181,23 +178,23 @@ public:
         }
 
         registerSimple(QStringLiteral("com.janus.geometry.undo"),
-                       QStringLiteral("撤销变换"), QStringLiteral("Ctrl+Alt+Z"),
+                       qtTrId("撤销变换"), QStringLiteral("Ctrl+Alt+Z"),
                        [this]() { m_undo.undo(); });
         registerSimple(QStringLiteral("com.janus.geometry.redo"),
-                       QStringLiteral("重做变换"), QStringLiteral("Ctrl+Alt+Y"),
+                       qtTrId("重做变换"), QStringLiteral("Ctrl+Alt+Y"),
                        [this]() { m_undo.redo(); });
 
         // P11 切片 4：无损 JPEG 旋转（jpegtran，文件级，免重编码）。
         // 工具不存在的构建不注册命令。
         if (QFile::exists(jpegtranPath())) {
             registerSimple(QStringLiteral("com.janus.geometry.lossless-90"),
-                           QStringLiteral("无损旋转 JPEG 90°（文件）"), QString(),
+                           qtTrId("无损旋转 JPEG 90°（文件）"), QString(),
                            [this]() { onLosslessRotate(90); });
             registerSimple(QStringLiteral("com.janus.geometry.lossless-270"),
-                           QStringLiteral("无损旋转 JPEG -90°（文件）"), QString(),
+                           qtTrId("无损旋转 JPEG -90°（文件）"), QString(),
                            [this]() { onLosslessRotate(270); });
             registerSimple(QStringLiteral("com.janus.geometry.lossless-180"),
-                           QStringLiteral("无损旋转 JPEG 180°（文件）"), QString(),
+                           qtTrId("无损旋转 JPEG 180°（文件）"), QString(),
                            [this]() { onLosslessRotate(180); });
         }
 
@@ -253,7 +250,7 @@ private:
             if (!m_edit) return;
             m_edit->beginRegionSelection(aspect, [this](const QRect& rect) {
                 if (!rect.isValid()) return;   // Esc 取消
-                applyTransform(QStringLiteral("裁剪"), [rect](const QImage& img) {
+                applyTransform(qtTrId("裁剪"), [rect](const QImage& img) {
                     return geometry::crop(img, rect);
                 });
             });
@@ -344,7 +341,7 @@ private:
             [this, watcher, path, generation] {
                 LosslessResult result;
                 try { result = watcher->future().takeResult(); }
-                catch (...) { result.error = QStringLiteral("无损旋转异常"); }
+                catch (...) { result.error = qtTrId("无损旋转异常"); }
                 if (m_losslessWatcher == watcher) m_losslessWatcher = nullptr;
                 watcher->deleteLater();
                 if (generation != m_jobGeneration || !m_ctx) return;
@@ -375,7 +372,7 @@ private:
         const geometry::CropRotateModel model = *dlg.model();
         const bool saveAs = dlg.saveAsRequested();
         applyTransform(
-            QStringLiteral("裁剪/旋转"),
+            qtTrId("裁剪/旋转"),
             [model](const QImage& img) { return model.compose(img); },
             [this, saveAs] {
                 // B3「应用并另存为…」:异步图像已应用后再弹另存为。
@@ -389,11 +386,11 @@ private:
         if (!m_edit || m_edit->currentImage().isNull()) return;
         bool ok = false;
         const double degrees = QInputDialog::getDouble(
-            QApplication::activeWindow(), QStringLiteral("任意角度旋转"),
-            QStringLiteral("角度（顺时针为正，扩展画布容纳整图）:"),
+            QApplication::activeWindow(), qtTrId("任意角度旋转"),
+            qtTrId("角度（顺时针为正，扩展画布容纳整图）:"),
             0.0, -360.0, 360.0, 1, &ok);
         if (!ok || qFuzzyIsNull(degrees)) return;
-        applyTransform(QStringLiteral("任意角度旋转"), [degrees](const QImage& img) {
+        applyTransform(qtTrId("任意角度旋转"), [degrees](const QImage& img) {
             return geometry::rotateArbitrary(img, degrees, /*expandCanvas=*/true);
         });
     }

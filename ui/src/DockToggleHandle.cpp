@@ -1,19 +1,17 @@
+#include <QCoreApplication>
 #include "DockToggleHandle.h"
-
 #include "janus/ui/IconRepository.h"
-
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
-
 #include <algorithm>
 
 namespace janus::ui {
 
 DockToggleHandle::DockToggleHandle(QWidget* parent) : QAbstractButton(parent) {
     setObjectName(QStringLiteral("dockToggle"));
-    setToolTip(QStringLiteral("显示/隐藏缩略图栏"));
-    setAccessibleName(QStringLiteral("显示/隐藏缩略图栏"));
+    setToolTip(qtTrId("显示/隐藏缩略图栏"));
+    setAccessibleName(qtTrId("显示/隐藏缩略图栏"));
     setCursor(Qt::PointingHandCursor);
     // 未 retint 前(无主题服务的测试等)以调色板近似,避免画出无效色。
     m_theme.surface  = palette().color(QPalette::Window);

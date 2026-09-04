@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "PaletteDialog.h"
-
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -19,7 +19,7 @@ constexpr int kDefaultK = 8;
 PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("paletteDialog"));
-    setWindowTitle(QStringLiteral("调色板提取"));
+    setWindowTitle(qtTrId("调色板提取"));
 
     const int u = fontMetrics().height();   // 度量派生间距,适配 DPI
     auto* root = new QVBoxLayout(this);
@@ -28,7 +28,7 @@ PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent)
 
     // 顶部:主色数选择。
     auto* top = new QHBoxLayout;
-    top->addWidget(new QLabel(QStringLiteral("主色数"), this));
+    top->addWidget(new QLabel(qtTrId("主色数"), this));
     m_kCombo = new QComboBox(this);
     m_kCombo->setObjectName(QStringLiteral("palK"));
     m_kCombo->addItem(QStringLiteral("5"), 5);
@@ -49,10 +49,10 @@ PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent)
 
     // 底部:复制全部 / 导出色卡 / 关闭。
     auto* buttons = new QDialogButtonBox(this);
-    auto* copyAllBtn = buttons->addButton(QStringLiteral("复制全部 HEX"),
+    auto* copyAllBtn = buttons->addButton(qtTrId("复制全部 HEX"),
                                           QDialogButtonBox::ActionRole);
     copyAllBtn->setObjectName(QStringLiteral("palCopyAll"));
-    auto* exportBtn = buttons->addButton(QStringLiteral("导出色卡…"),
+    auto* exportBtn = buttons->addButton(qtTrId("导出色卡…"),
                                          QDialogButtonBox::ActionRole);
     exportBtn->setObjectName(QStringLiteral("palExport"));
     auto* closeBtn = buttons->addButton(QDialogButtonBox::Close);
@@ -93,7 +93,7 @@ void PaletteDialog::rebuild() {
         tile->setObjectName(QStringLiteral("palSwatch"));
         tile->setMinimumHeight(tileH);
         tile->setCursor(Qt::PointingHandCursor);
-        tile->setToolTip(QStringLiteral("点击复制 %1").arg(hex));
+        tile->setToolTip(qtTrId("点击复制 %1").arg(hex));
         tile->setText(QStringLiteral("%1    %2%")
                           .arg(hex).arg(qRound(s.proportion * 100.0)));
         const double lum = 0.299 * s.color.red() + 0.587 * s.color.green()
@@ -121,12 +121,12 @@ void PaletteDialog::copyAll() {
 void PaletteDialog::exportCard() {
     if (m_swatches.isEmpty()) return;
     const QString path = QFileDialog::getSaveFileName(
-        this, QStringLiteral("导出色卡"),
-        QStringLiteral("palette.png"), QStringLiteral("PNG 图片 (*.png)"));
+        this, qtTrId("导出色卡"),
+        QStringLiteral("palette.png"), qtTrId("PNG 图片 (*.png)"));
     if (path.isEmpty()) return;
     const QImage card = palette::renderCard(m_swatches, 800);
     // 失败(空图/不可写路径/权限)给反馈,避免用户以为已导出(Codex 复核低 2)。
     if (card.isNull() || !card.save(path, "PNG"))
-        QMessageBox::warning(this, QStringLiteral("导出色卡"),
-                             QStringLiteral("保存失败:%1").arg(path));
+        QMessageBox::warning(this, qtTrId("导出色卡"),
+                             qtTrId("保存失败:%1").arg(path));
 }

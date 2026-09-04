@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "TrayFlyoutPanel.h"
-
 #include "janus/ui/IconRepository.h"
-
 #include <QCursor>
 #include <QFrame>
 #include <QGuiApplication>
@@ -17,12 +16,12 @@
 #include <QVBoxLayout>
 
 #ifdef Q_OS_WIN
+
 #include <windows.h>
 #endif
 
 #include <algorithm>
 #include <cmath>
-
 #include "janus/base/Logger.h"
 
 namespace janus::ui {
@@ -95,10 +94,10 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
     auto* quick = new QHBoxLayout();
     quick->setSpacing(std::max(6, fh / 3));
     quick->addWidget(buildQuickButton(QStringLiteral("open"),
-                                      QStringLiteral("打开图片"),
+                                      qtTrId("打开图片"),
                                       QStringLiteral("flyOpenBtn")));
     quick->addWidget(buildQuickButton(QStringLiteral("clipboard"),
-                                      QStringLiteral("剪贴板"),
+                                      qtTrId("剪贴板"),
                                       QStringLiteral("flyClipboardBtn")));
     lay->addLayout(quick);
     connect(findChild<QToolButton*>(QStringLiteral("flyOpenBtn")),
@@ -129,11 +128,11 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
                                              kHudText, fh)
                             .pixmap(fh, fh));
         row->addWidget(icon);
-        auto* text = new QLabel(QStringLiteral("剪贴板中有图片"), m_clipboardCard);
+        auto* text = new QLabel(qtTrId("剪贴板中有图片"), m_clipboardCard);
         row->addWidget(text, 1);
         auto* open = new QToolButton(m_clipboardCard);
         open->setObjectName(QStringLiteral("flyClipboardOpenBtn"));
-        open->setText(QStringLiteral("打开"));
+        open->setText(qtTrId("打开"));
         open->setCursor(Qt::PointingHandCursor);
         open->setStyleSheet(QStringLiteral(
             "QToolButton { background: rgb(64,171,199); color: rgb(8,34,43); "
@@ -151,7 +150,7 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
     lay->addWidget(m_clipboardCard);
 
     // ---- 最近打开 ----
-    m_recentHeader = new QLabel(QStringLiteral("最近打开"), this);
+    m_recentHeader = new QLabel(qtTrId("最近打开"), this);
     m_recentHeader->setObjectName(QStringLiteral("flyRecentHeader"));
     m_recentHeader->setStyleSheet(
         QStringLiteral("color:rgb(160,167,180); font-size:%1px; "
@@ -191,9 +190,9 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
         return b;
     };
     auto* settingsBtn = footBtn(QStringLiteral("settings"),
-                                QStringLiteral("设置"),
+                                qtTrId("设置"),
                                 QStringLiteral("flySettingsBtn"));
-    auto* quitBtn = footBtn(QStringLiteral("power"), QStringLiteral("退出"),
+    auto* quitBtn = footBtn(QStringLiteral("power"), qtTrId("退出"),
                             QStringLiteral("flyQuitBtn"));
     foot->addWidget(settingsBtn);
     foot->addWidget(quitBtn);

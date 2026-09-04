@@ -1,9 +1,8 @@
+#include <QCoreApplication>
 #include "JanusStatusBar.h"
-
 #include <QEvent>
 #include <QFrame>
 #include <QLabel>
-
 #include <algorithm>
 
 namespace janus::ui {
@@ -122,7 +121,7 @@ void JanusStatusBar::setPageInfo(int page1Based, int total) {
         clearPage();
         return;
     }
-    m_page->setText(QStringLiteral("页 %1/%2").arg(page1Based).arg(total));
+    m_page->setText(qtTrId("页 %1/%2").arg(page1Based).arg(total));
     m_page->setVisible(true);
 }
 
@@ -135,8 +134,8 @@ void JanusStatusBar::clearPage() {
 void JanusStatusBar::setFrameInfo(int frame1Based, int total) {
     if (!m_frame) return;
     m_frame->setText(total > 0
-        ? QStringLiteral("帧 %1 / %2").arg(frame1Based).arg(total)
-        : QStringLiteral("帧 %1").arg(frame1Based));   // 帧数未知只显帧号
+        ? qtTrId("帧 %1 / %2").arg(frame1Based).arg(total)
+        : qtTrId("帧 %1").arg(frame1Based));   // 帧数未知只显帧号
     m_frame->setVisible(true);
 }
 
@@ -157,7 +156,7 @@ void JanusStatusBar::setMagnifierInfo(int zoomFactor, QPoint sourcePixel,
     const QString hex = QStringLiteral("#%1")
                             .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0'))
                             .toUpper();
-    m_magnifier->setText(QStringLiteral("画中画 %1× · %2,%3 · %4")
+    m_magnifier->setText(qtTrId("画中画 %1× · %2,%3 · %4")
                              .arg(zoomFactor)
                              .arg(sourcePixel.x())
                              .arg(sourcePixel.y())

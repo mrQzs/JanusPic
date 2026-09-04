@@ -1,9 +1,8 @@
+#include <QCoreApplication>
 #include "FileInfoPanel.h"
-
 #include "CullStore.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/ui/IconRepository.h"
-
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -57,7 +56,7 @@ void FileInfoPanel::clear() {
         if (QWidget* w = it->widget()) { w->hide(); w->setParent(nullptr); w->deleteLater(); }
         delete it;
     }
-    auto* empty = new QLabel(QStringLiteral("未选择项目"), this);
+    auto* empty = new QLabel(qtTrId("未选择项目"), this);
     empty->setAlignment(Qt::AlignCenter);
     m_body->addWidget(empty);
     m_body->addStretch(1);
@@ -79,7 +78,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     if (e.kind == BrowseModel::Kind::Video) {
         // F27 片4:视频不喂 QImageReader(解不了还烧探测);预览占位文字,
         // 缩略经窗口喂帧留片5 接通考虑。
-        prev->setText(QStringLiteral("视频"));
+        prev->setText(qtTrId("视频"));
     } else if (!e.isFolder) {
         QImageReader reader(e.path);
         reader.setAutoTransform(true);
@@ -87,9 +86,9 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         if (sz.isValid()) reader.setScaledSize(sz.scaled(254, 200, Qt::KeepAspectRatio));
         const QImage img = reader.read();
         if (!img.isNull()) prev->setPixmap(QPixmap::fromImage(img));
-        else prev->setText(QStringLiteral("无预览"));
+        else prev->setText(qtTrId("无预览"));
     } else {
-        prev->setText(QStringLiteral("文件夹"));
+        prev->setText(qtTrId("文件夹"));
     }
     m_body->addWidget(prev);
 
@@ -134,7 +133,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     }
     m_body->addWidget(sub);
 
-    m_body->addWidget(sectionTitle(QStringLiteral("文件"), this));
+    m_body->addWidget(sectionTitle(qtTrId("文件"), this));
     auto addRow = [this](const QString& k, const QString& v) {
         auto* row = new QWidget(this);
         auto* h = new QHBoxLayout(row);
@@ -147,45 +146,45 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     // F21 片4 复核低1:归档条目补「归档」行 + 类型语义(设计信息面板字段;
     // 压缩后/压缩率/CRC32 引擎无数据,列后续——设计 §2 非目标)。
     if (!m_archiveName.isEmpty())
-        addRow(QStringLiteral("归档"), m_archiveName);
-    addRow(QStringLiteral("类型"),
-           isVideo ? QStringLiteral("%1 视频").arg(e.ext)
+        addRow(qtTrId("归档"), m_archiveName);
+    addRow(qtTrId("类型"),
+           isVideo ? qtTrId("%1 视频").arg(e.ext)
                    : (m_archiveName.isEmpty()
                           ? e.ext
-                          : QStringLiteral("归档条目 · %1").arg(e.ext)));
+                          : qtTrId("归档条目 · %1").arg(e.ext)));
     // F27 片4:视频字段组(设计 §2-T2 清单;旁表未回补的字段不显)。
     if (isVideo && vmeta.valid) {
         if (vmeta.durationMs >= 0)
-            addRow(QStringLiteral("时长"),
+            addRow(qtTrId("时长"),
                    janus::core::VideoThumbnailer::formatDuration(vmeta.durationMs));
         if (vmeta.dimensions.isValid()) {
             const QString label =
                 janus::core::VideoThumbnailer::resolutionLabel(vmeta.dimensions);
-            addRow(QStringLiteral("分辨率"),
+            addRow(qtTrId("分辨率"),
                    label.isEmpty() ? dims
                                    : QStringLiteral("%1 · %2").arg(dims, label));
         }
         if (vmeta.frameRateMilli > 0)
-            addRow(QStringLiteral("帧率"),
+            addRow(qtTrId("帧率"),
                    QStringLiteral("%1 fps")
                        .arg(vmeta.frameRateMilli / 1000.0, 0, 'f', 2));
         if (vmeta.bitrateBps > 0)
-            addRow(QStringLiteral("码率"),
+            addRow(qtTrId("码率"),
                    QStringLiteral("%1 Mbps")
                        .arg(vmeta.bitrateBps / 1e6, 0, 'f', 1));
     } else if (!isVideo) {
-        addRow(QStringLiteral("尺寸"), dims);
+        addRow(qtTrId("尺寸"), dims);
     }
-    addRow(m_archiveName.isEmpty() ? QStringLiteral("大小")
-                                   : QStringLiteral("原始大小"),
+    addRow(m_archiveName.isEmpty() ? qtTrId("大小")
+                                   : qtTrId("原始大小"),
            humanSize(e.bytes));
-    addRow(QStringLiteral("修改"), e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm")));
+    addRow(qtTrId("修改"), e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm")));
 
     // B1b 评分星:写 CullStore(与对比选片同存储互通);点同星归零。
     // F27:视频条目隐藏评分(语义留 F28 标签系统统一,设计 §7)。
     if (m_cull && !e.isFolder && !isVideo) {
         m_cull->reload();   // 换条目时拉别窗口新写,显示保持新鲜
-        m_body->addWidget(sectionTitle(QStringLiteral("评分"), this));
+        m_body->addWidget(sectionTitle(qtTrId("评分"), this));
         auto* stars = new QWidget(this);
         stars->setObjectName(QStringLiteral("infoStarsRow"));
         auto* sh = new QHBoxLayout(stars);
@@ -200,7 +199,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         auto* actionsV = new QWidget(this);
         auto* ahv = new QHBoxLayout(actionsV);
         ahv->setContentsMargins(0, 8, 0, 0);
-        auto* openBtnV = new QPushButton(QStringLiteral("打开"), actionsV);
+        auto* openBtnV = new QPushButton(qtTrId("打开"), actionsV);
         connect(openBtnV, &QPushButton::clicked, this,
                 [this] { emit openRequested(m_currentPath); });
         ahv->addWidget(openBtnV);
@@ -210,16 +209,16 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         return;
     }
 
-    m_body->addWidget(sectionTitle(QStringLiteral("相机"), this));
+    m_body->addWidget(sectionTitle(qtTrId("相机"), this));
     const janus::core::ImageMetadata meta = janus::core::readImageMetadata(e.path);
     if (meta.hasExif) {
-        if (!meta.cameraModel.isEmpty()) addRow(QStringLiteral("机型"), meta.cameraModel);
+        if (!meta.cameraModel.isEmpty()) addRow(qtTrId("机型"), meta.cameraModel);
         if (!meta.exposureTime.isEmpty() || !meta.fNumber.isEmpty() || !meta.isoSpeed.isEmpty())
-            addRow(QStringLiteral("曝光"), QStringLiteral("%1 %2 %3")
+            addRow(qtTrId("曝光"), QStringLiteral("%1 %2 %3")
                        .arg(meta.exposureTime, meta.fNumber, meta.isoSpeed).trimmed());
-        if (!meta.focalLength.isEmpty()) addRow(QStringLiteral("焦距"), meta.focalLength);
+        if (!meta.focalLength.isEmpty()) addRow(qtTrId("焦距"), meta.focalLength);
     } else {
-        auto* none = new QLabel(QStringLiteral("无 EXIF 信息"), this);
+        auto* none = new QLabel(qtTrId("无 EXIF 信息"), this);
         none->setProperty("janusRole", "rowDesc");   // S-BROWSE 片1
         m_body->addWidget(none);
     }
@@ -227,8 +226,8 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     auto* actions = new QWidget(this);
     auto* ah = new QHBoxLayout(actions);
     ah->setContentsMargins(0, 8, 0, 0);
-    auto* openBtn = new QPushButton(QStringLiteral("打开"), actions);
-    auto* editBtn = new QPushButton(QStringLiteral("编辑"), actions);
+    auto* openBtn = new QPushButton(qtTrId("打开"), actions);
+    auto* editBtn = new QPushButton(qtTrId("编辑"), actions);
     connect(openBtn, &QPushButton::clicked, this, [this] { emit openRequested(m_currentPath); });
     connect(editBtn, &QPushButton::clicked, this, [this] { emit editRequested(m_currentPath); });
     ah->addWidget(openBtn); ah->addWidget(editBtn);

@@ -1,13 +1,10 @@
+#include <QCoreApplication>
 #include "ColorAdjustDialog.h"
-
 #include "CurveEditor.h"
 #include "HistogramWidget.h"
-
 #include "janus/core/Precision.h"   // 16e:预览基图显式降 8(设计 D4)
-
 #include <QEvent>
 #include <QMouseEvent>
-
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -75,7 +72,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     : QDialog(parent), m_source(source),
       m_save(std::move(saver)), m_list(std::move(lister)), m_read(std::move(reader)) {
     setObjectName(QStringLiteral("colorAdjustDialog"));
-    setWindowTitle(QStringLiteral("调色"));
+    setWindowTitle(qtTrId("调色"));
 
     // 预览缩略基图：实时预览只在小图上跑管线（规格的缩略路径）。
     // 16e(设计 D4):预览显式降 8——高位深源若直通会让 apply 走 16-bit
@@ -89,28 +86,28 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
 
     auto* layout = new QVBoxLayout(this);
     auto* form = new QFormLayout;
-    m_brightness  = addSlider(form, QStringLiteral("亮度"),   QStringLiteral("caBrightness"), -100, 100, 0);
-    m_contrast    = addSlider(form, QStringLiteral("对比度"), QStringLiteral("caContrast"),     50, 200, 100);
+    m_brightness  = addSlider(form, qtTrId("亮度"),   QStringLiteral("caBrightness"), -100, 100, 0);
+    m_contrast    = addSlider(form, qtTrId("对比度"), QStringLiteral("caContrast"),     50, 200, 100);
     m_gamma       = addSlider(form, QStringLiteral("Gamma"),  QStringLiteral("caGamma"),        10, 500, 100);
-    m_saturation  = addSlider(form, QStringLiteral("饱和度"), QStringLiteral("caSaturation"),    0, 300, 100);
-    m_temperature = addSlider(form, QStringLiteral("色温"),   QStringLiteral("caTemperature"), -100, 100, 0);
-    m_tint        = addSlider(form, QStringLiteral("色调"),   QStringLiteral("caTint"),        -100, 100, 0);
-    m_shadows     = addSlider(form, QStringLiteral("阴影"),   QStringLiteral("caShadows"),     -100, 100, 0);
-    m_highlights  = addSlider(form, QStringLiteral("高光"),   QStringLiteral("caHighlights"),  -100, 100, 0);
-    m_whites      = addSlider(form, QStringLiteral("白色"),   QStringLiteral("caWhites"),      -100, 100, 0);
-    m_blacks      = addSlider(form, QStringLiteral("黑色"),   QStringLiteral("caBlacks"),      -100, 100, 0);
-    m_clarity     = addSlider(form, QStringLiteral("清晰度"), QStringLiteral("caClarity"),     -100, 100, 0);
-    m_vibrance    = addSlider(form, QStringLiteral("自然饱和度"), QStringLiteral("caVibrance"), -100, 100, 0);
-    m_sharpen     = addSlider(form, QStringLiteral("锐化"),   QStringLiteral("caSharpen"),        0, 100, 0);
-    m_denoise     = addSlider(form, QStringLiteral("降噪"),   QStringLiteral("caDenoise"),        0, 100, 0);
+    m_saturation  = addSlider(form, qtTrId("饱和度"), QStringLiteral("caSaturation"),    0, 300, 100);
+    m_temperature = addSlider(form, qtTrId("色温"),   QStringLiteral("caTemperature"), -100, 100, 0);
+    m_tint        = addSlider(form, qtTrId("色调"),   QStringLiteral("caTint"),        -100, 100, 0);
+    m_shadows     = addSlider(form, qtTrId("阴影"),   QStringLiteral("caShadows"),     -100, 100, 0);
+    m_highlights  = addSlider(form, qtTrId("高光"),   QStringLiteral("caHighlights"),  -100, 100, 0);
+    m_whites      = addSlider(form, qtTrId("白色"),   QStringLiteral("caWhites"),      -100, 100, 0);
+    m_blacks      = addSlider(form, qtTrId("黑色"),   QStringLiteral("caBlacks"),      -100, 100, 0);
+    m_clarity     = addSlider(form, qtTrId("清晰度"), QStringLiteral("caClarity"),     -100, 100, 0);
+    m_vibrance    = addSlider(form, qtTrId("自然饱和度"), QStringLiteral("caVibrance"), -100, 100, 0);
+    m_sharpen     = addSlider(form, qtTrId("锐化"),   QStringLiteral("caSharpen"),        0, 100, 0);
+    m_denoise     = addSlider(form, qtTrId("降噪"),   QStringLiteral("caDenoise"),        0, 100, 0);
     layout->addLayout(form);
 
     // ---- 白平衡:预设下拉 + 吸管取中性灰(点击预览) ----
     auto* wbRow = new QHBoxLayout;
-    wbRow->addWidget(new QLabel(QStringLiteral("白平衡:"), this));
+    wbRow->addWidget(new QLabel(qtTrId("白平衡:"), this));
     m_wbPresetBox = new QComboBox(this);
     m_wbPresetBox->setObjectName(QStringLiteral("caWbPreset"));
-    m_wbPresetBox->addItem(QStringLiteral("自定义"));
+    m_wbPresetBox->addItem(qtTrId("自定义"));
     for (const auto& wp : color_adjust::wbPresets())
         m_wbPresetBox->addItem(wp.name);
     connect(m_wbPresetBox, &QComboBox::currentTextChanged, this,
@@ -125,10 +122,10 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
             }
         }
     });
-    m_wbPick = new QPushButton(QStringLiteral("吸管"), this);
+    m_wbPick = new QPushButton(qtTrId("吸管"), this);
     m_wbPick->setObjectName(QStringLiteral("caWbPick"));
     m_wbPick->setCheckable(true);
-    m_wbPick->setToolTip(QStringLiteral("点击预览中的中性灰区域取样"));
+    m_wbPick->setToolTip(qtTrId("点击预览中的中性灰区域取样"));
     m_wbPick->setAutoDefault(false);
     connect(m_wbPick, &QPushButton::toggled, this,
             [this](bool on) { m_pickArmed = on; });
@@ -138,7 +135,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
 
     // ---- 色调曲线:通道段 + 编辑器 ----
     auto* curveRow = new QHBoxLayout;
-    curveRow->addWidget(new QLabel(QStringLiteral("色调曲线:"), this));
+    curveRow->addWidget(new QLabel(qtTrId("色调曲线:"), this));
     const struct { QString text; QColor color; } kChannels[] = {
         {QStringLiteral("RGB"), QColor(0xe8, 0xea, 0xee)},
         {QStringLiteral("R"),   QColor(0xe8, 0x48, 0x3c)},
@@ -162,7 +159,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
         m_curveSeg.push_back(seg);
         curveRow->addWidget(seg);
     }
-    auto* curveReset = new QPushButton(QStringLiteral("重置曲线"), this);
+    auto* curveReset = new QPushButton(qtTrId("重置曲线"), this);
     curveReset->setObjectName(QStringLiteral("caCurveReset"));
     curveReset->setAutoDefault(false);
     curveRow->addStretch(1);
@@ -214,11 +211,11 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     hslRow->addStretch(1);
     layout->addLayout(hslRow);
     auto* hslForm = new QFormLayout;
-    m_hslHue = addSlider(hslForm, QStringLiteral("色相"),
+    m_hslHue = addSlider(hslForm, qtTrId("色相"),
                          QStringLiteral("caHslHue"), -100, 100, 0);
-    m_hslSat = addSlider(hslForm, QStringLiteral("饱和"),
+    m_hslSat = addSlider(hslForm, qtTrId("饱和"),
                          QStringLiteral("caHslSat"), -100, 100, 0);
-    m_hslLum = addSlider(hslForm, QStringLiteral("明度"),
+    m_hslLum = addSlider(hslForm, qtTrId("明度"),
                          QStringLiteral("caHslLum"), -100, 100, 0);
     const auto syncHsl = [this]() {
         auto& st = m_hslState[size_t(m_hslIndex)];
@@ -233,7 +230,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
 
     // ---- 内置预设 chips(设计 8 项) ----
     auto* chipsRow = new QHBoxLayout;
-    chipsRow->addWidget(new QLabel(QStringLiteral("内置预设:"), this));
+    chipsRow->addWidget(new QLabel(qtTrId("内置预设:"), this));
     const auto builtins = color_adjust::builtinPresets();
     for (int i = 0; i < builtins.size(); ++i) {
         auto* chip = new QPushButton(builtins[i].name, this);
@@ -250,8 +247,8 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     // 片10a:三态对比段选(设计 .cmp-seg:原图/对比/结果;对比=左原右调
     // 中缝分割,Convert P22 同款)。
     auto* segRow = new QHBoxLayout;
-    const QStringList segLabels{QStringLiteral("原图"), QStringLiteral("对比"),
-                                QStringLiteral("结果")};
+    const QStringList segLabels{qtTrId("原图"), qtTrId("对比"),
+                                qtTrId("结果")};
     const QStringList segNames{QStringLiteral("caViewBefore"),
                                QStringLiteral("caViewCompare"),
                                QStringLiteral("caViewAfter")};
@@ -283,16 +280,16 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_histogram = new HistogramWidget(this);
     m_histogram->setObjectName(QStringLiteral("caHistogram"));
     layout->addWidget(m_histogram);
-    m_clipReadout = new QLabel(QStringLiteral("无溢出"), this);
+    m_clipReadout = new QLabel(qtTrId("无溢出"), this);
     m_clipReadout->setObjectName(QStringLiteral("caClipReadout"));
     layout->addWidget(m_clipReadout);
     m_preview->installEventFilter(this);   // 白平衡吸管取样
 
     auto* presetRow = new QHBoxLayout;
     // 片10a:参数级撤销/重做(设计底栏;快照在 debounce 超时统一记录)。
-    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), this);
+    auto* undoBtn = new QPushButton(qtTrId("撤销"), this);
     undoBtn->setObjectName(QStringLiteral("caUndo"));
-    auto* redoBtn = new QPushButton(QStringLiteral("重做"), this);
+    auto* redoBtn = new QPushButton(qtTrId("重做"), this);
     redoBtn->setObjectName(QStringLiteral("caRedo"));
     connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
@@ -300,13 +297,13 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     presetRow->addWidget(redoBtn);
     m_presets = new QComboBox(this);
     m_presets->setObjectName(QStringLiteral("caPresets"));
-    auto* applyPresetBtn = new QPushButton(QStringLiteral("应用预设"), this);
-    auto* savePresetBtn  = new QPushButton(QStringLiteral("存为预设..."), this);
-    auto* resetBtn       = new QPushButton(QStringLiteral("一键复位"), this);
+    auto* applyPresetBtn = new QPushButton(qtTrId("应用预设"), this);
+    auto* savePresetBtn  = new QPushButton(qtTrId("存为预设..."), this);
+    auto* resetBtn       = new QPushButton(qtTrId("一键复位"), this);
     applyPresetBtn->setObjectName(QStringLiteral("caApplyPreset"));
     savePresetBtn->setObjectName(QStringLiteral("caSavePreset"));
     resetBtn->setObjectName(QStringLiteral("caReset"));
-    presetRow->addWidget(new QLabel(QStringLiteral("预设:"), this));
+    presetRow->addWidget(new QLabel(qtTrId("预设:"), this));
     presetRow->addWidget(m_presets, /*stretch=*/1);
     presetRow->addWidget(applyPresetBtn);
     presetRow->addWidget(savePresetBtn);
@@ -316,7 +313,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     // B3 apply-more:应用后由插件发 save-as.requested 进入另存为流程。
-    auto* applySaveAs = buttons->addButton(QStringLiteral("应用并另存为…"),
+    auto* applySaveAs = buttons->addButton(qtTrId("应用并另存为…"),
                                            QDialogButtonBox::ActionRole);
     applySaveAs->setObjectName(QStringLiteral("caApplySaveAs"));
     connect(applySaveAs, &QPushButton::clicked, this, [this] {
@@ -355,7 +352,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
         if (!m_save) return;
         bool ok = false;
         const QString name = QInputDialog::getText(
-            this, QStringLiteral("存为预设"), QStringLiteral("预设名称:"),
+            this, qtTrId("存为预设"), qtTrId("预设名称:"),
             QLineEdit::Normal, QString(), &ok);
         if (!ok || name.trimmed().isEmpty()) return;
         m_save(name.trimmed(), paramsToJson(params()));
@@ -551,13 +548,13 @@ void ColorAdjustDialog::updatePreview() {
             const bool clipHi = n > 0 && double(hi) / double(n) > 0.005;
             const bool clipLo = n > 0 && double(lo) / double(n) > 0.005;
             if (!clipHi && !clipLo)
-                m_clipReadout->setText(QStringLiteral("无溢出"));
+                m_clipReadout->setText(qtTrId("无溢出"));
             else if (clipHi && clipLo)
-                m_clipReadout->setText(QStringLiteral("高光/暗部溢出"));
+                m_clipReadout->setText(qtTrId("高光/暗部溢出"));
             else if (clipHi)
-                m_clipReadout->setText(QStringLiteral("高光溢出"));
+                m_clipReadout->setText(qtTrId("高光溢出"));
             else
-                m_clipReadout->setText(QStringLiteral("暗部溢出"));
+                m_clipReadout->setText(qtTrId("暗部溢出"));
         }
     }
 }

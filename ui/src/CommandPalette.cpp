@@ -1,11 +1,10 @@
+#include <QCoreApplication>
 #include "CommandPalette.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
-
 #include <QAction>
 #include <QApplication>
 #include <QFrame>
@@ -39,17 +38,17 @@ enum Roles {
 // 片3(设计 palette.js CATS):分组头 13px 分类图标映射;未知分类无图。
 const char* headerIconId(const QString& title) {
     static const QHash<QString, const char*> kMap{
-        {QStringLiteral("文件"), "folder"},
-        {QStringLiteral("视图"), "fit"},
-        {QStringLiteral("几何变换"), "crop"},
-        {QStringLiteral("调整"), "adjust"},
-        {QStringLiteral("标注 · 修饰"), "annotate"},
-        {QStringLiteral("工具"), "magnifier"},
-        {QStringLiteral("设置"), "settings"},
-        {QStringLiteral("插件"), "plugins"},
-        {QStringLiteral("帮助"), "info"},
-        {QStringLiteral("最近执行"), "clock"},
-        {QStringLiteral("命令结果"), "plugins"},
+        {qtTrId("文件"), "folder"},
+        {qtTrId("视图"), "fit"},
+        {qtTrId("几何变换"), "crop"},
+        {qtTrId("调整"), "adjust"},
+        {qtTrId("标注 · 修饰"), "annotate"},
+        {qtTrId("工具"), "magnifier"},
+        {qtTrId("设置"), "settings"},
+        {qtTrId("插件"), "plugins"},
+        {qtTrId("帮助"), "info"},
+        {qtTrId("最近执行"), "clock"},
+        {qtTrId("命令结果"), "plugins"},
     };
     return kMap.value(title, nullptr);
 }
@@ -330,7 +329,7 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
 
     m_search = new QLineEdit(m_panel);
     m_search->setObjectName(QStringLiteral("cmdPaletteSearch"));
-    m_search->setPlaceholderText(QStringLiteral("搜索命令、插件、设置… 试试「调色 / crop / shuiyin / P16」"));
+    m_search->setPlaceholderText(qtTrId("搜索命令、插件、设置… 试试「调色 / crop / shuiyin / P16」"));
     m_search->setClearButtonEnabled(true);
 
     // S-CMD 片1(设计 .pal-search):搜索行=20px 放大镜 + 输入框 +
@@ -344,7 +343,7 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     m_searchIcon->setObjectName(QStringLiteral("cmdPaletteSearchIcon"));
     srLay->addWidget(m_searchIcon);
     srLay->addWidget(m_search, 1);
-    m_modePill = new QLabel(QStringLiteral("命令"), m_searchRow);
+    m_modePill = new QLabel(qtTrId("命令"), m_searchRow);
     m_modePill->setObjectName(QStringLiteral("cmdPaletteModePill"));
     srLay->addWidget(m_modePill, 0, Qt::AlignVCenter);   // 小 pill,勿纵向拉伸
     m_escChip = new QLabel(QStringLiteral("Esc"), m_searchRow);
@@ -386,9 +385,9 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
         footLay->addWidget(host);
         m_hints << host;   // 复核中4:窄面板按序折叠
     };
-    addHint({QStringLiteral("↑"), QStringLiteral("↓")}, QStringLiteral("导航"));
-    addHint({QStringLiteral("↵")}, QStringLiteral("执行"));
-    addHint({QStringLiteral("Ctrl"), QStringLiteral("K")}, QStringLiteral("唤出"));
+    addHint({QStringLiteral("↑"), QStringLiteral("↓")}, qtTrId("导航"));
+    addHint({QStringLiteral("↵")}, qtTrId("执行"));
+    addHint({QStringLiteral("Ctrl"), QStringLiteral("K")}, qtTrId("唤出"));
     footLay->addStretch(1);
     m_count = new QLabel(m_foot);
     m_count->setObjectName(QStringLiteral("cmdPaletteCount"));
@@ -564,7 +563,7 @@ void CommandPalette::rebuild() {
             for (const auto& c : m_commands)
                 if (c.id == id) { recent.append(c); break; }
         if (!recent.isEmpty()) {
-            m_list->addItem(makeHeader(QStringLiteral("最近执行"),
+            m_list->addItem(makeHeader(qtTrId("最近执行"),
                                        devicePixelRatioF(),
                                        g_colors.textFaint));
             for (const auto& c : recent) {
@@ -573,10 +572,11 @@ void CommandPalette::rebuild() {
             }
         }
         // 其余按固定分类序
-        static const char* kOrder[] = {"文件", "视图", "几何变换", "调整",
-                                        "标注 · 修饰", "工具", "设置", "插件", "帮助"};
-        for (const char* catC : kOrder) {
-            const QString cat = QString::fromUtf8(catC);
+        const QStringList kOrder = {
+            qtTrId("文件"), qtTrId("视图"), qtTrId("几何变换"),
+            qtTrId("调整"), qtTrId("标注 · 修饰"), qtTrId("工具"),
+            qtTrId("设置"), qtTrId("插件"), qtTrId("帮助")};
+        for (const QString& cat : kOrder) {
             bool head = false;
             for (int i = 0; i < m_commands.size(); ++i) {
                 if (m_commands[i].category != cat) continue;
@@ -592,7 +592,7 @@ void CommandPalette::rebuild() {
         for (int i = 0; i < m_commands.size(); ++i) {
             const QString& cat = m_commands[i].category;
             bool known = false;
-            for (const char* k : kOrder) if (cat == QString::fromUtf8(k)) { known = true; break; }
+            for (const QString& k : kOrder) if (cat == k) { known = true; break; }
             if (known) continue;
             m_list->addItem(makeRow(m_commands[i], i, -1, 0));
         }
@@ -601,10 +601,10 @@ void CommandPalette::rebuild() {
         if (ranked.isEmpty()) {
             // 片3(设计 .pal-empty):空态改大块(34px search 图标+文案)。
             m_list->addItem(makeEmpty(
-                QStringLiteral("没有匹配「%1」的命令").arg(q),
+                qtTrId("没有匹配「%1」的命令").arg(q),
                 devicePixelRatioF(), g_colors.textFaint));
         } else {
-            m_list->addItem(makeHeader(QStringLiteral("命令结果"),
+            m_list->addItem(makeHeader(qtTrId("命令结果"),
                                        devicePixelRatioF(),
                                        g_colors.textFaint));
             const QString ql = q.toLower();
@@ -623,8 +623,8 @@ void CommandPalette::rebuild() {
     // 片2 计数口径(设计 palette.js):搜索无结果「0 条结果」,否则
     // 「N 条命令」;hint 移入页脚 chips,不再挤在同一串。
     m_count->setText(!q.isEmpty() && cmdRows == 0
-                         ? QStringLiteral("0 条结果")
-                         : QStringLiteral("%1 条命令").arg(cmdRows));
+                         ? qtTrId("0 条结果")
+                         : qtTrId("%1 条命令").arg(cmdRows));
     // 确认轮低1:计数文本变宽可能挤爆临界宽度,可见态重算页脚折叠
     // (popup 路径 rebuild 时尚未 show,由随后的 positionPanel 统一算)。
     if (isVisible()) positionPanel();

@@ -1,16 +1,13 @@
 #pragma once
 
 #include "janus/ui/janus_ui_export.h"
-
 #include "janus/core/ImageMetadata.h"
-
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QMainWindow>
 #include <QPointer>
 #include <QString>
-
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -61,6 +58,7 @@ class WindowControls;
 class DockToggleHandle;   // 片2:坞折叠手柄(ui/src 私有)
 class NavEdgeArrow;       // 显示区边缘导航箭头(ui/src 私有)
 class UpdateChecker;
+class UpdateInstaller;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class UrlOpenDialog;     // F11 片1:打开网络图片对话框(ui/src 私有,懒建复用)
 class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
@@ -423,6 +421,7 @@ private:
     QString                                   m_lastOpenPath;              // 「重试」复用的最后尝试路径
     QToolButton*                              m_dockBrowseBtn = nullptr;   // S-MAIN:坞控制条「文件浏览」入口
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
+    UpdateInstaller*                          m_launchUpdateInstaller = nullptr; // 启动检查后的签名下载/安装
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
     UrlOpenDialog*                            m_urlOpenDialog = nullptr;   // F11 片1:URL 对话框(懒建复用)
     QLabel*                                   m_hudLabel      = nullptr;

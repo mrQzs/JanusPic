@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "PrintPreviewDialog.h"
-
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
@@ -20,7 +20,6 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QVBoxLayout>
-
 #include <cmath>
 #include <functional>
 
@@ -141,7 +140,7 @@ PrintPreviewDialog::PrintPreviewDialog(const QStringList& paths,
     m_opt.paperIndex =
         std::clamp(m_opt.paperIndex, 0, int(papers().size()) - 1);
     setObjectName(QStringLiteral("printPreviewDialog"));
-    setWindowTitle(QStringLiteral("打印预览"));
+    setWindowTitle(qtTrId("打印预览"));
     m_imageCache.setMaxCost(64 * 1024);   // ~64MB（cost 单位 KB）
 
     // 参考尺寸按字体度量派生,再夹到当前屏可用区:大字号缩放或小屏下 fh*72×fh*42
@@ -185,12 +184,12 @@ QWidget* PrintPreviewDialog::buildSheetPane() {
 
     auto* nav = new QHBoxLayout;
     nav->addStretch(1);
-    m_firstBtn = new QPushButton(QStringLiteral("首页"), pane);
-    m_prevBtn  = new QPushButton(QStringLiteral("上一页"), pane);
+    m_firstBtn = new QPushButton(qtTrId("首页"), pane);
+    m_prevBtn  = new QPushButton(qtTrId("上一页"), pane);
     m_pageLabel = new QLabel(pane);
     m_pageLabel->setObjectName(QStringLiteral("printPageLabel"));
-    m_nextBtn  = new QPushButton(QStringLiteral("下一页"), pane);
-    m_lastBtn  = new QPushButton(QStringLiteral("末页"), pane);
+    m_nextBtn  = new QPushButton(qtTrId("下一页"), pane);
+    m_lastBtn  = new QPushButton(qtTrId("末页"), pane);
     m_firstBtn->setObjectName(QStringLiteral("printFirstPage"));
     m_prevBtn->setObjectName(QStringLiteral("printPrevPage"));
     m_nextBtn->setObjectName(QStringLiteral("printNextPage"));
@@ -224,11 +223,11 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     auto* lay = new QVBoxLayout(panel);
 
     // ---- 打印机 ----
-    lay->addWidget(sectionLabel(QStringLiteral("打印机"), panel));
+    lay->addWidget(sectionLabel(qtTrId("打印机"), panel));
     m_printerSel = new QComboBox(panel);
     m_printerSel->setObjectName(QStringLiteral("printPrinterSel"));
     m_printerSel->addItems(QPrinterInfo::availablePrinterNames());
-    m_printerSel->addItem(QStringLiteral("存为 PDF"));
+    m_printerSel->addItem(qtTrId("存为 PDF"));
     const QString defaultName = QPrinterInfo::defaultPrinterName();
     if (!defaultName.isEmpty()) m_printerSel->setCurrentText(defaultName);
     lay->addWidget(m_printerSel);
@@ -239,7 +238,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
             [this]() { refreshAll(); });
 
     // ---- 纸张与方向 ----
-    lay->addWidget(sectionLabel(QStringLiteral("纸张与方向"), panel));
+    lay->addWidget(sectionLabel(qtTrId("纸张与方向"), panel));
     m_paperSel = new QComboBox(panel);
     m_paperSel->setObjectName(QStringLiteral("printPaperSel"));
     for (const PaperSpec& spec : papers()) {
@@ -255,7 +254,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addWidget(m_paperSel);
 
     auto* oriRow = new QHBoxLayout;
-    const QStringList kOri{QStringLiteral("纵向"), QStringLiteral("横向")};
+    const QStringList kOri{qtTrId("纵向"), qtTrId("横向")};
     for (int i = 0; i < 2; ++i) {
         auto* seg = new QPushButton(kOri[i], panel);
         seg->setObjectName(QStringLiteral("printOri%1").arg(i));
@@ -274,9 +273,9 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     oriRow->addStretch(1);
     lay->addLayout(oriRow);
 
-    m_borderless = new QCheckBox(QStringLiteral("无边距打印"), panel);
+    m_borderless = new QCheckBox(qtTrId("无边距打印"), panel);
     m_borderless->setObjectName(QStringLiteral("printBorderless"));
-    m_borderless->setToolTip(QStringLiteral("图像满版出血至纸边"));
+    m_borderless->setToolTip(qtTrId("图像满版出血至纸边"));
     m_borderless->setChecked(m_opt.borderless);
     connect(m_borderless, &QCheckBox::toggled, this, [this](bool on) {
         m_opt.borderless = on;
@@ -285,10 +284,10 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addWidget(m_borderless);
 
     // ---- 版式 ----
-    lay->addWidget(sectionLabel(QStringLiteral("版式"), panel));
+    lay->addWidget(sectionLabel(qtTrId("版式"), panel));
     auto* layRow = new QHBoxLayout;
-    const QStringList kLay{QStringLiteral("单张"), QStringLiteral("多版"),
-                           QStringLiteral("联系表")};
+    const QStringList kLay{qtTrId("单张"), qtTrId("多版"),
+                           qtTrId("联系表")};
     const int layIdx = m_opt.layout == LayoutMode::Single ? 0
                      : m_opt.layout == LayoutMode::NUp ? 1 : 2;
     for (int i = 0; i < 3; ++i) {
@@ -315,7 +314,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_nupRow = new QWidget(panel);
     auto* nupLay = new QHBoxLayout(m_nupRow);
     nupLay->setContentsMargins(0, 0, 0, 0);
-    nupLay->addWidget(new QLabel(QStringLiteral("每页张数"), m_nupRow));
+    nupLay->addWidget(new QLabel(qtTrId("每页张数"), m_nupRow));
     const int kNups[] = {2, 4, 6, 9, 16};
     for (int n : kNups) {
         auto* seg = new QPushButton(QString::number(n), m_nupRow);
@@ -340,7 +339,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_columnsRow = new QWidget(panel);
     auto* colLay = new QHBoxLayout(m_columnsRow);
     colLay->setContentsMargins(0, 0, 0, 0);
-    colLay->addWidget(new QLabel(QStringLiteral("列数"), m_columnsRow));
+    colLay->addWidget(new QLabel(qtTrId("列数"), m_columnsRow));
     m_columns = new QSlider(Qt::Horizontal, m_columnsRow);
     m_columns->setObjectName(QStringLiteral("printColumns"));
     m_columns->setRange(2, 8);
@@ -357,7 +356,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addWidget(m_columnsRow);
 
     auto* gapRow = new QHBoxLayout;
-    gapRow->addWidget(new QLabel(QStringLiteral("图像间距"), panel));
+    gapRow->addWidget(new QLabel(qtTrId("图像间距"), panel));
     m_gap = new QSlider(Qt::Horizontal, panel);
     m_gap->setObjectName(QStringLiteral("printGap"));
     m_gap->setRange(0, 12);
@@ -372,9 +371,9 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     gapRow->addWidget(gapVal);
     lay->addLayout(gapRow);
 
-    m_rotateToFit = new QCheckBox(QStringLiteral("旋转以适应"), panel);
+    m_rotateToFit = new QCheckBox(qtTrId("旋转以适应"), panel);
     m_rotateToFit->setObjectName(QStringLiteral("printRotateToFit"));
-    m_rotateToFit->setToolTip(QStringLiteral("横竖混排自动转向铺满"));
+    m_rotateToFit->setToolTip(qtTrId("横竖混排自动转向铺满"));
     m_rotateToFit->setChecked(m_opt.rotateToFit);
     connect(m_rotateToFit, &QCheckBox::toggled, this, [this](bool on) {
         m_opt.rotateToFit = on;
@@ -383,10 +382,10 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addWidget(m_rotateToFit);
 
     // ---- 图像缩放 ----
-    lay->addWidget(sectionLabel(QStringLiteral("图像缩放"), panel));
+    lay->addWidget(sectionLabel(qtTrId("图像缩放"), panel));
     auto* scaleRow = new QHBoxLayout;
-    const QStringList kScale{QStringLiteral("适应"), QStringLiteral("填满"),
-                             QStringLiteral("实际"), QStringLiteral("自定义")};
+    const QStringList kScale{qtTrId("适应"), qtTrId("填满"),
+                             qtTrId("实际"), qtTrId("自定义")};
     const int scaleIdx = m_opt.scale == ScaleMode::Fit ? 0
                        : m_opt.scale == ScaleMode::Fill ? 1
                        : m_opt.scale == ScaleMode::Actual ? 2 : 3;
@@ -412,7 +411,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_customRow = new QWidget(panel);
     auto* customLay = new QHBoxLayout(m_customRow);
     customLay->setContentsMargins(0, 0, 0, 0);
-    customLay->addWidget(new QLabel(QStringLiteral("自定义缩放"), m_customRow));
+    customLay->addWidget(new QLabel(qtTrId("自定义缩放"), m_customRow));
     m_custom = new QSlider(Qt::Horizontal, m_customRow);
     m_custom->setObjectName(QStringLiteral("printCustomScale"));
     m_custom->setRange(10, 200);
@@ -428,7 +427,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     customLay->addWidget(customVal);
     lay->addWidget(m_customRow);
 
-    m_centered = new QCheckBox(QStringLiteral("居中放置"), panel);
+    m_centered = new QCheckBox(qtTrId("居中放置"), panel);
     m_centered->setObjectName(QStringLiteral("printCentered"));
     m_centered->setChecked(m_opt.centered);
     connect(m_centered, &QCheckBox::toggled, this, [this](bool on) {
@@ -438,11 +437,11 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addWidget(m_centered);
 
     // ---- 页边距 ----
-    lay->addWidget(sectionLabel(QStringLiteral("页边距"), panel));
+    lay->addWidget(sectionLabel(qtTrId("页边距"), panel));
     auto* presetRow = new QHBoxLayout;
     const struct { QString name; double mm; } kPresets[] = {
-        {QStringLiteral("无"), 0.0}, {QStringLiteral("默认"), 12.0},
-        {QStringLiteral("窄"), 6.0}, {QStringLiteral("宽"), 24.0},
+        {qtTrId("无"), 0.0}, {qtTrId("默认"), 12.0},
+        {qtTrId("窄"), 6.0}, {qtTrId("宽"), 24.0},
     };
     for (const auto& preset : kPresets) {
         auto* chip = new QPushButton(preset.name, panel);
@@ -493,7 +492,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     m_opt.marginLeft = m_mL->value();
     m_opt.marginRight = m_mR->value();
     m_opt.marginBottom = m_mB->value();
-    m_marginLock = new QPushButton(QStringLiteral("联动"), panel);
+    m_marginLock = new QPushButton(qtTrId("联动"), panel);
     m_marginLock->setObjectName(QStringLiteral("printMarginLock"));
     m_marginLock->setCheckable(true);
     // 注入的四边可能不等（持久化恢复非对称边距）：仅当四边全等才默认开启
@@ -502,19 +501,19 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
                              && m_opt.marginTop == m_opt.marginRight
                              && m_opt.marginTop == m_opt.marginBottom);
     m_marginLock->setAutoDefault(false);
-    marginGrid->addWidget(new QLabel(QStringLiteral("上"), panel), 0, 0);
+    marginGrid->addWidget(new QLabel(qtTrId("上"), panel), 0, 0);
     marginGrid->addWidget(m_mT, 0, 1);
-    marginGrid->addWidget(new QLabel(QStringLiteral("下"), panel), 0, 2);
+    marginGrid->addWidget(new QLabel(qtTrId("下"), panel), 0, 2);
     marginGrid->addWidget(m_mB, 0, 3);
-    marginGrid->addWidget(new QLabel(QStringLiteral("左"), panel), 1, 0);
+    marginGrid->addWidget(new QLabel(qtTrId("左"), panel), 1, 0);
     marginGrid->addWidget(m_mL, 1, 1);
-    marginGrid->addWidget(new QLabel(QStringLiteral("右"), panel), 1, 2);
+    marginGrid->addWidget(new QLabel(qtTrId("右"), panel), 1, 2);
     marginGrid->addWidget(m_mR, 1, 3);
     marginGrid->addWidget(m_marginLock, 0, 4, 2, 1);
     lay->addLayout(marginGrid);
 
     // ---- 份数 ----
-    lay->addWidget(sectionLabel(QStringLiteral("份数"), panel));
+    lay->addWidget(sectionLabel(qtTrId("份数"), panel));
     auto* copiesRow = new QHBoxLayout;
     m_copies = new QSpinBox(panel);
     m_copies->setObjectName(QStringLiteral("printCopies"));
@@ -525,14 +524,14 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     copiesRow->addWidget(m_copies);
     copiesRow->addStretch(1);
     lay->addLayout(copiesRow);
-    m_collate = new QCheckBox(QStringLiteral("逐份打印"), panel);
+    m_collate = new QCheckBox(qtTrId("逐份打印"), panel);
     m_collate->setObjectName(QStringLiteral("printCollate"));
-    m_collate->setToolTip(QStringLiteral("整套输出后再印下一份"));
+    m_collate->setToolTip(qtTrId("整套输出后再印下一份"));
     m_collate->setChecked(m_opt.collate);
     connect(m_collate, &QCheckBox::toggled, this,
             [this](bool on) { m_opt.collate = on; });
     lay->addWidget(m_collate);
-    m_reverse = new QCheckBox(QStringLiteral("倒序打印"), panel);
+    m_reverse = new QCheckBox(qtTrId("倒序打印"), panel);
     m_reverse->setObjectName(QStringLiteral("printReverse"));
     m_reverse->setChecked(m_opt.reverse);
     connect(m_reverse, &QCheckBox::toggled, this,
@@ -540,9 +539,9 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addWidget(m_reverse);
 
     // ---- 色彩管理（决策：ICC/渲染意图无 Qt 通道，落地 彩色/灰度+锐化） ----
-    lay->addWidget(sectionLabel(QStringLiteral("色彩管理"), panel));
+    lay->addWidget(sectionLabel(qtTrId("色彩管理"), panel));
     auto* colorRow = new QHBoxLayout;
-    const QStringList kColor{QStringLiteral("彩色"), QStringLiteral("灰度")};
+    const QStringList kColor{qtTrId("彩色"), qtTrId("灰度")};
     for (int i = 0; i < 2; ++i) {
         auto* seg = new QPushButton(kColor[i], panel);
         seg->setObjectName(QStringLiteral("printColor%1").arg(i));
@@ -560,9 +559,9 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     }
     lay->addLayout(colorRow);
     auto* sharpenRow = new QHBoxLayout;
-    sharpenRow->addWidget(new QLabel(QStringLiteral("打印锐化"), panel));
-    const QStringList kSharpen{QStringLiteral("关"), QStringLiteral("标准"),
-                               QStringLiteral("高")};
+    sharpenRow->addWidget(new QLabel(qtTrId("打印锐化"), panel));
+    const QStringList kSharpen{qtTrId("关"), qtTrId("标准"),
+                               qtTrId("高")};
     for (int i = 0; i < 3; ++i) {
         auto* seg = new QPushButton(kSharpen[i], panel);
         seg->setObjectName(QStringLiteral("printSharpen%1").arg(i));
@@ -581,13 +580,13 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     lay->addLayout(sharpenRow);
 
     // ---- 页面标记 ----
-    lay->addWidget(sectionLabel(QStringLiteral("页面标记"), panel));
-    m_markCrop = new QCheckBox(QStringLiteral("裁切标记"), panel);
+    lay->addWidget(sectionLabel(qtTrId("页面标记"), panel));
+    m_markCrop = new QCheckBox(qtTrId("裁切标记"), panel);
     m_markCrop->setObjectName(QStringLiteral("printMarkCrop"));
-    m_markCrop->setToolTip(QStringLiteral("可打印区四角对齐线"));
-    m_markName = new QCheckBox(QStringLiteral("文件名"), panel);
+    m_markCrop->setToolTip(qtTrId("可打印区四角对齐线"));
+    m_markName = new QCheckBox(qtTrId("文件名"), panel);
     m_markName->setObjectName(QStringLiteral("printMarkName"));
-    m_markNum = new QCheckBox(QStringLiteral("序号标签"), panel);
+    m_markNum = new QCheckBox(qtTrId("序号标签"), panel);
     m_markNum->setObjectName(QStringLiteral("printMarkNum"));
     m_markCrop->setChecked(m_opt.markCrop);
     m_markName->setChecked(m_opt.markName);
@@ -603,7 +602,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     }
 
     // ---- 输出摘要 ----
-    lay->addWidget(sectionLabel(QStringLiteral("输出摘要"), panel));
+    lay->addWidget(sectionLabel(qtTrId("输出摘要"), panel));
     auto* sumGrid = new QGridLayout;
     const auto addSum = [panel, sumGrid](int row, const QString& key,
                                          const QString& objName) {
@@ -613,13 +612,13 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
         sumGrid->addWidget(value, row, 1);
         return value;
     };
-    m_sumPaper  = addSum(0, QStringLiteral("纸张"), QStringLiteral("printSumPaper"));
-    m_sumLayout = addSum(1, QStringLiteral("版式"), QStringLiteral("printSumLayout"));
-    m_sumSheets = addSum(2, QStringLiteral("用纸"), QStringLiteral("printSumSheets"));
-    m_sumTime   = addSum(3, QStringLiteral("预计耗时"), QStringLiteral("printSumTime"));
+    m_sumPaper  = addSum(0, qtTrId("纸张"), QStringLiteral("printSumPaper"));
+    m_sumLayout = addSum(1, qtTrId("版式"), QStringLiteral("printSumLayout"));
+    m_sumSheets = addSum(2, qtTrId("用纸"), QStringLiteral("printSumSheets"));
+    m_sumTime   = addSum(3, qtTrId("预计耗时"), QStringLiteral("printSumTime"));
     lay->addLayout(sumGrid);
     auto* pagesRow = new QHBoxLayout;
-    pagesRow->addWidget(new QLabel(QStringLiteral("总页数"), panel));
+    pagesRow->addWidget(new QLabel(qtTrId("总页数"), panel));
     m_sumPages = new QLabel(panel);
     m_sumPages->setObjectName(QStringLiteral("printSumPages"));
     QFont big = m_sumPages->font();
@@ -627,7 +626,7 @@ QWidget* PrintPreviewDialog::buildParamsPane() {
     big.setBold(true);
     m_sumPages->setFont(big);
     pagesRow->addWidget(m_sumPages);
-    pagesRow->addWidget(new QLabel(QStringLiteral("页"), panel));
+    pagesRow->addWidget(new QLabel(qtTrId("页"), panel));
     pagesRow->addStretch(1);
     lay->addLayout(pagesRow);
     lay->addStretch(1);
@@ -641,7 +640,7 @@ QWidget* PrintPreviewDialog::buildFooter() {
     auto* lay = new QHBoxLayout(bar);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    auto* resetBtn = new QPushButton(QStringLiteral("恢复默认"), bar);
+    auto* resetBtn = new QPushButton(qtTrId("恢复默认"), bar);
     resetBtn->setObjectName(QStringLiteral("printResetDefaults"));
     resetBtn->setAutoDefault(false);
     // F06 片2：恢复到 m_defaults（设置页「打印」默认值；无则出厂 Options{}）。
@@ -649,20 +648,20 @@ QWidget* PrintPreviewDialog::buildFooter() {
             [this]() { applyOptions(m_defaults); });
 
     auto* hint = new QLabel(
-        QStringLiteral("预览与打印共用同一版式渲染 · 实际色彩以打印机为准"), bar);
+        qtTrId("预览与打印共用同一版式渲染 · 实际色彩以打印机为准"), bar);
     hint->setObjectName(QStringLiteral("printHint"));
 
-    auto* cancelBtn = new QPushButton(QStringLiteral("取消"), bar);
+    auto* cancelBtn = new QPushButton(qtTrId("取消"), bar);
     cancelBtn->setObjectName(QStringLiteral("printCancel"));
     cancelBtn->setAutoDefault(false);
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
 
-    auto* printBtn = new QPushButton(QStringLiteral("打印"), bar);
+    auto* printBtn = new QPushButton(qtTrId("打印"), bar);
     printBtn->setObjectName(QStringLiteral("printGo"));
     printBtn->setDefault(true);
     connect(printBtn, &QPushButton::clicked, this, [this]() { doPrint(); });
 
-    auto* pdfBtn = new QPushButton(QStringLiteral("存为 PDF / 打印到文件…"), bar);
+    auto* pdfBtn = new QPushButton(qtTrId("存为 PDF / 打印到文件…"), bar);
     pdfBtn->setObjectName(QStringLiteral("printSavePdf"));
     pdfBtn->setAutoDefault(false);
     connect(pdfBtn, &QPushButton::clicked, this,
@@ -854,13 +853,13 @@ void PrintPreviewDialog::refreshAll() {
                                                 int(papers().size()) - 1)];
     m_paperChip->setText(QStringLiteral("%1 · %2 × %3 mm · %4")
                              .arg(spec.name).arg(spec.wMm).arg(spec.hMm)
-                             .arg(m_opt.landscape ? QStringLiteral("横向")
-                                                  : QStringLiteral("纵向")));
+                             .arg(m_opt.landscape ? qtTrId("横向")
+                                                  : qtTrId("纵向")));
     // 打印机状态行。
-    const bool pdf = m_printerSel->currentText() == QStringLiteral("存为 PDF");
+    const bool pdf = m_printerSel->currentText() == qtTrId("存为 PDF");
     m_printerStatus->setText(pdf
-        ? QStringLiteral("虚拟打印机 · 输出 PDF 文件")
-        : QStringLiteral("就绪"));
+        ? qtTrId("虚拟打印机 · 输出 PDF 文件")
+        : qtTrId("就绪"));
 
     // 版式行显隐。
     m_nupRow->setVisible(m_opt.layout == LayoutMode::NUp);
@@ -873,7 +872,7 @@ void PrintPreviewDialog::refreshAll() {
 
     const int pages = totalPages();
     m_page = std::clamp(m_page, 0, std::max(0, pages - 1));
-    m_pageLabel->setText(QStringLiteral("第 %1 页 / 共 %2 页")
+    m_pageLabel->setText(qtTrId("第 %1 页 / 共 %2 页")
                              .arg(pages > 0 ? m_page + 1 : 0).arg(pages));
     m_firstBtn->setEnabled(m_page > 0);
     m_prevBtn->setEnabled(m_page > 0);
@@ -887,23 +886,23 @@ void PrintPreviewDialog::refreshAll() {
     QString layoutText;
     switch (m_opt.layout) {
     case LayoutMode::Single:
-        layoutText = QStringLiteral("单张 · 1 图/页");
+        layoutText = qtTrId("单张 · 1 图/页");
         break;
     case LayoutMode::NUp:
-        layoutText = QStringLiteral("多版 · %1 图/页").arg(m_opt.nupCount);
+        layoutText = qtTrId("多版 · %1 图/页").arg(m_opt.nupCount);
         break;
     case LayoutMode::ContactSheet:
-        layoutText = QStringLiteral("联系表 · %1 × %2")
+        layoutText = qtTrId("联系表 · %1 × %2")
                          .arg(grid.width()).arg(grid.height());
         break;
     }
     m_sumLayout->setText(layoutText);
-    m_sumSheets->setText(QStringLiteral("%1 张 照片纸")
+    m_sumSheets->setText(qtTrId("%1 张 照片纸")
                              .arg(pages * m_opt.copies));
     const int secs = estimateSeconds(pages, m_opt.layout) * m_opt.copies;
     m_sumTime->setText(secs >= 60
-        ? QStringLiteral("~%1 分").arg((secs + 59) / 60)
-        : QStringLiteral("~%1 秒").arg(secs));
+        ? qtTrId("~%1 分").arg((secs + 59) / 60)
+        : qtTrId("~%1 秒").arg(secs));
     m_sumPages->setText(QString::number(pages));
 
     m_sheet->update();
@@ -1035,7 +1034,7 @@ bool PrintPreviewDialog::exportPdfTo(const QString& filePath) {
 
 void PrintPreviewDialog::doPrint() {
     const QString printerName = m_printerSel->currentText();
-    if (printerName == QStringLiteral("存为 PDF")) {
+    if (printerName == qtTrId("存为 PDF")) {
         onSavePdfClicked();
         return;
     }
@@ -1060,7 +1059,7 @@ void PrintPreviewDialog::onSavePdfClicked() {
         : QFileInfo(m_paths.first()).dir().absoluteFilePath(
               QStringLiteral("print.pdf"));
     const QString path = QFileDialog::getSaveFileName(
-        this, QStringLiteral("存为 PDF / 打印到文件"), suggested,
+        this, qtTrId("存为 PDF / 打印到文件"), suggested,
         QStringLiteral("PDF (*.pdf)"));
     if (path.isEmpty()) return;
     if (exportPdfTo(path)) accept();

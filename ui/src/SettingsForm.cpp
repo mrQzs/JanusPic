@@ -1,10 +1,8 @@
+#include <QCoreApplication>
 #include "SettingsForm.h"
-
 #include "janus/core/ThemeTokens.h"   // 主题卡预览:目标模式令牌色
 #include "janus/ui/IconRepository.h"
-
 #include <algorithm>
-
 #include <QAbstractButton>
 #include <QComboBox>
 #include <QEvent>
@@ -48,7 +46,7 @@ JanusStepper::JanusStepper(QWidget* parent) : QFrame(parent) {
     m_minus = new QToolButton(this);
     m_minus->setProperty("janusQuickBtn", true);
     m_minus->setText(QStringLiteral("−"));
-    m_minus->setAccessibleName(QStringLiteral("减少"));
+    m_minus->setAccessibleName(qtTrId("减少"));
     m_minus->setAutoRepeat(true);
     // Codex 复核修正(中2):±钮退出 Tab 链——janusQuickBtn 无焦点态可辨,
     // 键盘路径走 spin 的上下键;鼠标可点性不受影响。
@@ -59,7 +57,7 @@ JanusStepper::JanusStepper(QWidget* parent) : QFrame(parent) {
     m_plus = new QToolButton(this);
     m_plus->setProperty("janusQuickBtn", true);
     m_plus->setText(QStringLiteral("+"));
-    m_plus->setAccessibleName(QStringLiteral("增加"));
+    m_plus->setAccessibleName(qtTrId("增加"));
     m_plus->setAutoRepeat(true);
     m_plus->setFocusPolicy(Qt::NoFocus);
     connect(m_minus, &QToolButton::clicked, m_spin, &QSpinBox::stepDown);
@@ -105,7 +103,7 @@ qint64 usageFreeBytes(qint64 frame, qint64 budget) {
 }
 
 QString usageLegendText(qint64 frame, qint64 thumb, qint64 budget) {
-    return QStringLiteral("帧缓存 %1 · 剩余 %2 / 上限 %3 · 缩略图 %4(独立缓存)")
+    return qtTrId("帧缓存 %1 · 剩余 %2 / 上限 %3 · 缩略图 %4(独立缓存)")
         .arg(formatBytes(frame),
              formatBytes(usageFreeBytes(frame, budget)),
              formatBytes(budget), formatBytes(thumb));
@@ -200,10 +198,10 @@ void CacheUsageBar::paintEvent(QPaintEvent*) {
         x += lfm.horizontalAdvance(text) + fh * 0.9;
     };
     const qint64 freeBytes = usageFreeBytes(m_frame, m_budget);
-    legendItem(colA, false, QStringLiteral("帧缓存 %1").arg(formatBytes(m_frame)));
-    legendItem(trackColor, true, QStringLiteral("剩余 %1 / 上限 %2")
+    legendItem(colA, false, qtTrId("帧缓存 %1").arg(formatBytes(m_frame)));
+    legendItem(trackColor, true, qtTrId("剩余 %1 / 上限 %2")
                                      .arg(formatBytes(freeBytes), formatBytes(m_budget)));
-    legendItem(colB, false, QStringLiteral("缩略图 %1(独立缓存)")
+    legendItem(colB, false, qtTrId("缩略图 %1(独立缓存)")
                                 .arg(formatBytes(m_thumb)));
 }
 
@@ -431,7 +429,7 @@ AssocOnboardingBanner::AssocOnboardingBanner(QWidget* parent) : QFrame(parent) {
     auto* texts = new QVBoxLayout;
     texts->setContentsMargins(0, 0, 0, 0);
     texts->setSpacing(qRound(fh * 0.17));
-    auto* title = new QLabel(QStringLiteral("将 JanusPic 设为默认看图器"), this);
+    auto* title = new QLabel(qtTrId("将 JanusPic 设为默认看图器"), this);
     title->setProperty("janusRole", QStringLiteral("rowTitle"));
     m_text = new QLabel(this);
     m_text->setObjectName(QStringLiteral("assocOnboardText"));
@@ -440,11 +438,11 @@ AssocOnboardingBanner::AssocOnboardingBanner(QWidget* parent) : QFrame(parent) {
     texts->addWidget(title);
     texts->addWidget(m_text);
     lay->addLayout(texts, 1);
-    auto* accept = new QPushButton(QStringLiteral("设为默认"), this);
+    auto* accept = new QPushButton(qtTrId("设为默认"), this);
     accept->setObjectName(QStringLiteral("assocOnboardAccept"));
-    auto* later = new QPushButton(QStringLiteral("稍后"), this);
+    auto* later = new QPushButton(qtTrId("稍后"), this);
     later->setObjectName(QStringLiteral("assocOnboardLater"));
-    auto* dismiss = new QPushButton(QStringLiteral("不再提示"), this);
+    auto* dismiss = new QPushButton(qtTrId("不再提示"), this);
     dismiss->setObjectName(QStringLiteral("assocOnboardDismiss"));
     connect(accept, &QPushButton::clicked,
             this, &AssocOnboardingBanner::setDefaultRequested);
@@ -462,7 +460,7 @@ void AssocOnboardingBanner::setPendingCount(int n) {
         hide();
         return;
     }
-    m_text->setText(QStringLiteral(
+    m_text->setText(qtTrId(
         "%1 种常用图片格式仍由其他应用打开,交给 JanusPic 更顺手。").arg(n));
     setAccessibleDescription(m_text->text());
     show();
@@ -473,15 +471,15 @@ void AssocOnboardingBanner::setPendingCount(int n) {
 DefaultAppsHandoffDialog::DefaultAppsHandoffDialog(QWidget* parent)
     : QDialog(parent) {
     setObjectName(QStringLiteral("assocHandoffDialog"));
-    setWindowTitle(QStringLiteral("设为系统默认看图器"));
+    setWindowTitle(qtTrId("设为系统默认看图器"));
     setModal(true);
     const int fh = fontMetrics().height();
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(fh, fh, fh, fh);
     lay->setSpacing(qRound(fh * 0.6));
-    auto* head = new QLabel(QStringLiteral("即将打开系统「默认应用」设置"), this);
+    auto* head = new QLabel(qtTrId("即将打开系统「默认应用」设置"), this);
     head->setProperty("janusRole", QStringLiteral("rowTitle"));
-    auto* desc = new QLabel(QStringLiteral(
+    auto* desc = new QLabel(qtTrId(
         "Windows 保护默认应用选择,JanusPic 不能静默接管。点击「前往确认」"
         "会先把以下格式注册到当前用户(HKCU),再打开系统设置,由你选择 "
         "JanusPic 完成最后一步。"), this);
@@ -496,9 +494,9 @@ DefaultAppsHandoffDialog::DefaultAppsHandoffDialog(QWidget* parent)
     lay->addWidget(desc);
     lay->addWidget(m_chipHost);
     auto* btnRow = new QHBoxLayout;
-    auto* cancel = new QPushButton(QStringLiteral("取消"), this);
+    auto* cancel = new QPushButton(qtTrId("取消"), this);
     cancel->setObjectName(QStringLiteral("assocHandoffCancel"));
-    auto* confirm = new QPushButton(QStringLiteral("前往系统设置确认"), this);
+    auto* confirm = new QPushButton(qtTrId("前往系统设置确认"), this);
     confirm->setObjectName(QStringLiteral("assocHandoffConfirm"));
     confirm->setDefault(true);
     btnRow->addStretch(1);
@@ -668,7 +666,7 @@ void AssocSummaryRing::setSummary(int registered, int total) {
     m_registered = std::clamp(registered, 0, m_total);
     // 无障碍描述与像素呈现同源(CacheUsageBar 同教训)。复核修正(低1):
     // 环按扩展名计数,与「已选 N 个格式族」单位不同,描述里点名单位。
-    setAccessibleDescription(QStringLiteral("已关联 %1 / %2 个扩展名")
+    setAccessibleDescription(qtTrId("已关联 %1 / %2 个扩展名")
                                  .arg(m_registered).arg(m_total));
     update();
 }

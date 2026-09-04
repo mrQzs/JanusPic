@@ -1,7 +1,7 @@
+#include <QCoreApplication>
 #include "FilterDialog.h"
 #include "FilterPresets.h"
 #include "Lut3D.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -11,13 +11,11 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QHash>
 #include <QImage>
 #include <QMainWindow>
 #include <QPointer>
-
 #include <memory>
 
 namespace {
@@ -86,7 +84,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("滤镜库(&L)...");
+        cmd.title    = qtTrId("滤镜库(&L)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+F");
         cmd.trigger  = [this]() { onFilters(); };
@@ -135,12 +133,18 @@ private:
         m_dialog->setWindowModality(Qt::WindowModal);
         // P19 收藏持久化(ConfigStore,注入读写)。
         if (auto* cfg = m_ctx->config()) {
-            const QStringList favs = cfg->get(
+            QStringList favs = cfg->get(
                 QStringLiteral("plugins/filters/favorites"), QStringList{})
                 .toStringList();
+            for (QString& name : favs)
+                name = filters::presetNameFromStorage(name);
             m_dialog->setFavorites(favs, [this](const QStringList& names) {
-                if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-                    c->set(QStringLiteral("plugins/filters/favorites"), names);
+                if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+                    QStringList stored = names;
+                    for (QString& name : stored)
+                        name = filters::presetStorageKey(name);
+                    c->set(QStringLiteral("plugins/filters/favorites"), stored);
+                }
             });
         }
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,

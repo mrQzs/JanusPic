@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "SettingsDialog.h"
-
 #include "FileAssociation.h"     // F34 片2:格式目录三分组 + 汇总环数据
 #include "GestureActions.h"      // F35 片4:动作目录(映射行呈现)
 #include "GestureMap.h"          // F35 片4:映射持久层
@@ -9,10 +9,9 @@
 #include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件(.sseg)
 #include "SettingsForm.h"        // 设计对齐片2:行式分组(.sgroup/.srow)
 #include "UpdateChecker.h"
-
+#include "UpdateInstaller.h"
 #include "janus/ui/GpuProbe.h"       // 片8:GPU 能力探测(开关可用性+描述)
 #include "janus/ui/IconRepository.h"
-
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -22,12 +21,9 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
-
 #include <algorithm>   // 片1:族磁贴 any_of(存档/注册集与卡勾选映射)
-
 #include <QButtonGroup>
 #include <QComboBox>
-#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QEvent>
@@ -149,7 +145,7 @@ SettingsDialog::~SettingsDialog() = default;
 
 SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
-    setWindowTitle(QStringLiteral("设置"));
+    setWindowTitle(qtTrId("设置"));
     // F34 片3:有效默认探测缺省走 Win32 COM(DefaultAppProbe 无状态,按调
     // 用构造;非 Windows 恒 false)。建页(下方 addPage)即用,须先就位。
     m_assocProbe = [](const QString& ext) {
@@ -183,17 +179,17 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
             [this](int) { retintNavIcons(); });
 
     // 页序对齐设计导航:常规/托盘与后台/外观与主题/文件关联/性能与缓存/[快捷键]/打印。
-    addPage(QStringLiteral("常规"), QStringLiteral("settings"), buildGeneralPage());
-    addPage(QStringLiteral("托盘与后台"), QStringLiteral("inbox"), buildTrayPage());
-    addPage(QStringLiteral("鼠标手势"), QStringLiteral("cursor"), buildGesturesPage());
-    addPage(QStringLiteral("外观与主题"), QStringLiteral("sun"), buildAppearancePage());
-    addPage(QStringLiteral("文件关联"), QStringLiteral("image"), buildFileAssocPage());
-    addPage(QStringLiteral("性能与缓存"), QStringLiteral("histogram"), buildPerformancePage());
+    addPage(qtTrId("常规"), QStringLiteral("settings"), buildGeneralPage());
+    addPage(qtTrId("托盘与后台"), QStringLiteral("inbox"), buildTrayPage());
+    addPage(qtTrId("鼠标手势"), QStringLiteral("cursor"), buildGesturesPage());
+    addPage(qtTrId("外观与主题"), QStringLiteral("sun"), buildAppearancePage());
+    addPage(qtTrId("文件关联"), QStringLiteral("image"), buildFileAssocPage());
+    addPage(qtTrId("性能与缓存"), QStringLiteral("histogram"), buildPerformancePage());
     if (QWidget* keys = buildKeysPage()) {
         m_hasKeysPage = true;
-        addPage(QStringLiteral("快捷键"), QStringLiteral("type"), keys);
+        addPage(qtTrId("快捷键"), QStringLiteral("type"), keys);
     }
-    addPage(QStringLiteral("打印"), QStringLiteral("print"), buildPrintPage());
+    addPage(qtTrId("打印"), QStringLiteral("print"), buildPrintPage());
     if (m_nav->count() > 0) m_nav->setCurrentRow(0);
     retintNavIcons();
 
@@ -211,15 +207,15 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     const int tile = qRound(fh * 1.78);   // 设计 32px @ fm≈18
     m_headIcon->setFixedSize(tile, tile);
     m_headIcon->setAlignment(Qt::AlignCenter);
-    auto* headTitle = new QLabel(QStringLiteral("设置"), head);
+    auto* headTitle = new QLabel(qtTrId("设置"), head);
     headTitle->setProperty("janusRole", QStringLiteral("dialogTitle"));
-    auto* headSub = new QLabel(QStringLiteral("偏好"), head);
+    auto* headSub = new QLabel(qtTrId("偏好"), head);
     headSub->setProperty("janusRole", QStringLiteral("dialogTitleSub"));
     m_search = new QLineEdit(head);
     m_search->setObjectName(QStringLiteral("settingsSearch"));
     // 复核修正(中3):placeholder 只进无障碍描述,Name 须显式给。
-    m_search->setAccessibleName(QStringLiteral("搜索设置项"));
-    m_search->setPlaceholderText(QStringLiteral("搜索设置项…  Ctrl+K"));
+    m_search->setAccessibleName(qtTrId("搜索设置项"));
+    m_search->setPlaceholderText(qtTrId("搜索设置项…  Ctrl+K"));
     m_search->setClearButtonEnabled(true);
     m_search->setFixedWidth(qMax(180, qRound(fh * 13.3)));   // 设计 240px
     headLay->addWidget(m_headIcon);
@@ -254,7 +250,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     footLay->setContentsMargins(qRound(fh * 1.0), qRound(fh * 0.65),
                                 qRound(fh * 1.0), qRound(fh * 0.65));
     footLay->setSpacing(qRound(fh * 0.55));
-    auto* restore = new QPushButton(QStringLiteral("恢复默认"), foot);
+    auto* restore = new QPushButton(qtTrId("恢复默认"), foot);
     restore->setObjectName(QStringLiteral("btnRestoreDefaults"));
     restore->setProperty("janusGhostBtn", true);
     restore->setAutoDefault(false);   // Enter 恒落在主按钮,不误触重置
@@ -267,7 +263,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
         tl->setContentsMargins(0, 0, 0, 0);
         tl->setSpacing(qRound(fh * 0.4));
         m_savedIcon = new QLabel(m_savedTag);
-        auto* savedText = new QLabel(QStringLiteral("已自动保存"), m_savedTag);
+        auto* savedText = new QLabel(qtTrId("已自动保存"), m_savedTag);
         savedText->setProperty("janusRole", QStringLiteral("rowDesc"));
         tl->addWidget(m_savedIcon);
         tl->addWidget(savedText);
@@ -278,7 +274,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     m_savedTimer->setInterval(1600);   // 设计 settings.js flashSaved 同值
     connect(m_savedTimer, &QTimer::timeout, this,
             [this] { m_savedTag->hide(); });
-    auto* closeBtn = new QPushButton(QStringLiteral("关闭"), foot);
+    auto* closeBtn = new QPushButton(qtTrId("关闭"), foot);
     closeBtn->setObjectName(QStringLiteral("settingsCloseBtn"));
     closeBtn->setDefault(true);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
@@ -492,10 +488,10 @@ QWidget* SettingsDialog::buildAppearancePage() {
     // 主题:浅色/深色,经主题服务即时切换。片3c:设计 .tcard 选择卡
     // (ThemeCard 是 QRadioButton 子类,互斥/信号/objectName 契约不变)。
     m_themeLight = new ThemeCard(ThemeCard::Preview::Light,
-                                 QStringLiteral("浅色"), page);
+                                 qtTrId("浅色"), page);
     m_themeLight->setObjectName(QStringLiteral("themeLight"));
     m_themeDark = new ThemeCard(ThemeCard::Preview::Dark,
-                                QStringLiteral("深色"), page);
+                                qtTrId("深色"), page);
     m_themeDark->setObjectName(QStringLiteral("themeDark"));
     auto* themeGroup = new QButtonGroup(page);
     themeGroup->addButton(m_themeLight);
@@ -546,7 +542,7 @@ QWidget* SettingsDialog::buildAppearancePage() {
 
     // 跟随系统(Qt styleHints 色案;运行时变化由 MainWindow 监听)。
     m_themeAuto = new ThemeCard(ThemeCard::Preview::Auto,
-                                QStringLiteral("跟随系统"), page);
+                                qtTrId("跟随系统"), page);
     m_themeAuto->setObjectName(QStringLiteral("themeAuto"));
     themeGroup->addButton(m_themeAuto);
     {
@@ -631,7 +627,7 @@ QWidget* SettingsDialog::buildAppearancePage() {
     // 缘需竖条形态,均不做空壳。拖拽挪坞与本段双向同步(config 单一真源)。
     m_thumbAreaSeg = new SegmentedControl(page);
     m_thumbAreaSeg->setObjectName(QStringLiteral("thumbStripAreaSeg"));
-    m_thumbAreaSeg->setSegments({QStringLiteral("底部"), QStringLiteral("顶部")});
+    m_thumbAreaSeg->setSegments({qtTrId("底部"), qtTrId("顶部")});
     {
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
         QSignalBlocker b(m_thumbAreaSeg);
@@ -684,8 +680,8 @@ QWidget* SettingsDialog::buildAppearancePage() {
 
     // ---- 片2/片3c:行式分组(设计 外观与主题 页) ----
     auto* themeGroup2 = new SettingsGroup(
-        QStringLiteral("主题"), QStringLiteral("sun"), page);
-    themeGroup2->setDescription(QStringLiteral(
+        qtTrId("主题"), QStringLiteral("sun"), page);
+    themeGroup2->setDescription(qtTrId(
         "「一体两面」配色在任意主题下恒定:青为看图态,品红为编辑态。"));
     // 主题三选择卡撑满行(设计 .theme-cards 三等分栅格)。
     auto* cardsHost = new QWidget(page);
@@ -724,33 +720,33 @@ QWidget* SettingsDialog::buildAppearancePage() {
         l->addLayout(col);
         return chip;
     };
-    themeGroup2->addRow(QStringLiteral("品牌强调色锚点"),
-        QStringLiteral("固定的语义双色,不可更改以保持识别一致。"),
+    themeGroup2->addRow(qtTrId("品牌强调色锚点"),
+        qtTrId("固定的语义双色,不可更改以保持识别一致。"),
         controlBox(page, {
-            brandChip("cyan", QStringLiteral("看图 · 青"),
+            brandChip("cyan", qtTrId("看图 · 青"),
                       QStringLiteral("oklch .62 .115 222")),
-            brandChip("magenta", QStringLiteral("编辑 · 品红"),
+            brandChip("magenta", qtTrId("编辑 · 品红"),
                       QStringLiteral("oklch .56 .175 352"))}));
-    themeGroup2->addRow(QStringLiteral("界面字号缩放"), {},
+    themeGroup2->addRow(qtTrId("界面字号缩放"), {},
         controlBox(page, {m_fontScale, fontScaleLabel}));
 
     auto* uiGroup = new SettingsGroup(
-        QStringLiteral("界面"), QStringLiteral("fit"), page);
-    uiGroup->addRow(QStringLiteral("缩略图条默认可见"), {}, m_thumbStrip);
-    uiGroup->addRow(QStringLiteral("缩略图栏位置"),
-        QStringLiteral("缩略图坞停靠的画布边缘;拖拽坞把它挪走时此处随动。"),
+        qtTrId("界面"), QStringLiteral("fit"), page);
+    uiGroup->addRow(qtTrId("缩略图条默认可见"), {}, m_thumbStrip);
+    uiGroup->addRow(qtTrId("缩略图栏位置"),
+        qtTrId("缩略图坞停靠的画布边缘;拖拽坞把它挪走时此处随动。"),
         m_thumbAreaSeg);
-    uiGroup->addRow(QStringLiteral("缩略图大小"),
-        QStringLiteral("缩略图条中单格的边长(像素)。"),
+    uiGroup->addRow(qtTrId("缩略图大小"),
+        qtTrId("缩略图条中单格的边长(像素)。"),
         controlBox(page, {m_thumbSize, m_thumbSizeLabel}));
 
     auto* canvasGroup = new SettingsGroup(
-        QStringLiteral("画布"), QStringLiteral("image"), page);
-    canvasGroup->addRow(QStringLiteral("透明背景棋盘格"),
-        QStringLiteral("为含 Alpha 通道的图像显示棋盘格底纹。"), m_checkerboard);
-    canvasGroup->addRow(QStringLiteral("默认显示 HUD 信息浮层"),
-        QStringLiteral("画布左上角叠加文件名、尺寸、相机等。"), m_hudDefault);
-    canvasGroup->addRow(QStringLiteral("显示底部状态栏"), {}, m_statusBarVisible);
+        qtTrId("画布"), QStringLiteral("image"), page);
+    canvasGroup->addRow(qtTrId("透明背景棋盘格"),
+        qtTrId("为含 Alpha 通道的图像显示棋盘格底纹。"), m_checkerboard);
+    canvasGroup->addRow(qtTrId("默认显示 HUD 信息浮层"),
+        qtTrId("画布左上角叠加文件名、尺寸、相机等。"), m_hudDefault);
+    canvasGroup->addRow(qtTrId("显示底部状态栏"), {}, m_statusBarVisible);
 
     auto* lay = makePageLayout(page);
     addGroup(lay, themeGroup2);
@@ -781,8 +777,8 @@ QWidget* SettingsDialog::buildPerformancePage() {
     // 片7:内存策略 radio 竖排改设计 .sseg 四段,预设配额入行描述。
     m_memPresetSeg = new SegmentedControl(page);
     m_memPresetSeg->setObjectName(QStringLiteral("memPresetSeg"));
-    m_memPresetSeg->setSegments({QStringLiteral("省内存"), QStringLiteral("平衡"),
-                                 QStringLiteral("流畅"), QStringLiteral("自定义")});
+    m_memPresetSeg->setSegments({qtTrId("省内存"), qtTrId("平衡"),
+                                 qtTrId("流畅"), qtTrId("自定义")});
 
     m_memBudget = new QSpinBox(page);
     m_memBudget->setObjectName(QStringLiteral("memBudget"));
@@ -796,11 +792,11 @@ QWidget* SettingsDialog::buildPerformancePage() {
 
     // 片2:自定义配额簇(预设说明并入行描述,弃 #888 写死色)。
     // 复核修正(二轮中2):同行两个 spin 各给可区分的无障碍名。
-    m_memBudget->setAccessibleName(QStringLiteral("缓存预算(MB)"));
-    m_memMaxMp->setAccessibleName(QStringLiteral("单图上限(MP)"));
+    m_memBudget->setAccessibleName(qtTrId("缓存预算(MB)"));
+    m_memMaxMp->setAccessibleName(qtTrId("单图上限(MP)"));
     auto* customCtrl = controlBox(page,
-        {new QLabel(QStringLiteral("缓存"), page), m_memBudget,
-         new QLabel(QStringLiteral("单图上限"), page), m_memMaxMp});
+        {new QLabel(qtTrId("缓存"), page), m_memBudget,
+         new QLabel(qtTrId("单图上限"), page), m_memMaxMp});
 
     // P25 预加载相邻(0=不预读;接内核 DocumentSession::prefetch 管线)。
     // 片7:设计 .sslider 滑杆+值标签。
@@ -817,18 +813,18 @@ QWidget* SettingsDialog::buildPerformancePage() {
             ? qBound(0, cfg->get(QStringLiteral("ui/perf/prefetchNeighbors"), 1).toInt(), 8)
             : 1;
         m_prefetch->setValue(n);
-        prefetchVal->setText(QStringLiteral("%1 张").arg(n));
+        prefetchVal->setText(qtTrId("%1 张").arg(n));
     }
     connect(m_prefetch, &QSlider::valueChanged, page,
             [this, prefetchVal](int n) {
-        prefetchVal->setText(QStringLiteral("%1 张").arg(n));
+        prefetchVal->setText(qtTrId("%1 张").arg(n));
         if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
             cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), n);
         emit prefetchNeighborsChanged(n);
     });
 
     // 清除缓存:预算归零再恢复=清空帧缓存。
-    auto* clearCache = new QPushButton(QStringLiteral("清除缓存"), page);
+    auto* clearCache = new QPushButton(qtTrId("清除缓存"), page);
     clearCache->setObjectName(QStringLiteral("clearCacheBtn"));
     auto* clearNote = new QLabel(page);
     clearNote->setObjectName(QStringLiteral("clearCacheNote"));
@@ -841,7 +837,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
         doc->setCacheBudget(0, 0);   // 清空
         doc->setCacheBudget(qint64(mb) * 1048576,
                             qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
-        clearNote->setText(QStringLiteral("已清除帧缓存"));
+        clearNote->setText(qtTrId("已清除帧缓存"));
         refreshCacheUsage();   // 片9:用量条即时归零
     });
 
@@ -870,7 +866,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
     // 片3b:分段控件(0=嵌入预览 1=完整解码)。
     m_rawSeg = new SegmentedControl(page);
     m_rawSeg->setObjectName(QStringLiteral("rawDecodeSeg"));
-    m_rawSeg->setSegments({QStringLiteral("嵌入预览"), QStringLiteral("完整解码")});
+    m_rawSeg->setSegments({qtTrId("嵌入预览"), qtTrId("完整解码")});
     {
         QSignalBlocker b(m_rawSeg);
         auto* c = m_ctx ? m_ctx->config() : nullptr;
@@ -885,12 +881,12 @@ QWidget* SettingsDialog::buildPerformancePage() {
 
     // ---- 片2:行式分组(设计 性能与缓存 页) ----
     auto* decodeGroup = new SettingsGroup(
-        QStringLiteral("解码与加载"), QStringLiteral("histogram"), page);
-    decodeGroup->addRow(QStringLiteral("解码线程数"),
-        QStringLiteral("并行解码线程数;重启生效。"),
+        qtTrId("解码与加载"), QStringLiteral("histogram"), page);
+    decodeGroup->addRow(qtTrId("解码线程数"),
+        qtTrId("并行解码线程数;重启生效。"),
         controlBox(page, {m_decodeThreads, threadsVal}));
-    decodeGroup->addRow(QStringLiteral("预加载相邻图片"),
-        QStringLiteral("提前在后台解码前后各 N 张,翻页更顺滑。"),
+    decodeGroup->addRow(qtTrId("预加载相邻图片"),
+        qtTrId("提前在后台解码前后各 N 张,翻页更顺滑。"),
         controlBox(page, {m_prefetch, prefetchVal}));
     // 片8 GPU 加速渲染(设计行,真功能):画布合成走 OpenGL 视口。
     // 复核修正+用户要求:开关体现「是否支持」——探测不到硬件 GL 上下文
@@ -913,37 +909,37 @@ QWidget* SettingsDialog::buildPerformancePage() {
         m_gpuCanvas->setEnabled(gpuSupported);
         QString gpuDesc;
         if (gpuSupported)
-            gpuDesc = QStringLiteral("使用显卡合成画布;开启后重启软件生效。"
+            gpuDesc = qtTrId("使用显卡合成画布;开启后重启软件生效。"
                                      "检测到:%1。").arg(renderer);
         else if (GpuProbe::softwareRenderer())   // 复核修正三轮:按探测分类表述
-            gpuDesc = QStringLiteral("仅检测到软件渲染器(%1),"
+            gpuDesc = qtTrId("仅检测到软件渲染器(%1),"
                                      "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
         else if (!renderer.isEmpty())            // 硬件在场但 GL 能力不足
-            gpuDesc = QStringLiteral("检测到 %1,但 OpenGL 能力不足(需 ≥ 2),"
+            gpuDesc = qtTrId("检测到 %1,但 OpenGL 能力不足(需 ≥ 2),"
                                      "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
         else
-            gpuDesc = QStringLiteral("当前环境未能创建硬件 OpenGL 上下文,"
+            gpuDesc = qtTrId("当前环境未能创建硬件 OpenGL 上下文,"
                                      "不支持 GPU 加速,将使用软件渲染。");
-        decodeGroup->addRow(QStringLiteral("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
+        decodeGroup->addRow(qtTrId("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
     }
-    decodeGroup->addRow(QStringLiteral("RAW 解码方式"),
-        QStringLiteral("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
+    decodeGroup->addRow(qtTrId("RAW 解码方式"),
+        qtTrId("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
         m_rawSeg);
 
     auto* memGroupBox = new SettingsGroup(
-        QStringLiteral("内存与缓存"), QStringLiteral("thumbnails"), page);
+        qtTrId("内存与缓存"), QStringLiteral("thumbnails"), page);
     // 片9 缓存用量条(设计 .usage,真数据):帧缓存经会话查询,缩略图内存
     // 由 MainWindow 注入 provider;对话框存续期 1s 轮询(两次取锁读数,
     // 开销可忽略),清缓存/改预算即时刷新。
     m_usageBar = new CacheUsageBar(page);
     m_usageBar->setObjectName(QStringLiteral("cacheUsageBar"));
-    m_usageBar->setAccessibleName(QStringLiteral("缓存用量"));
+    m_usageBar->setAccessibleName(qtTrId("缓存用量"));
     auto* usageHost = new QWidget(page);
     {
         auto* ul = new QVBoxLayout(usageHost);
         ul->setContentsMargins(0, 0, 0, 0);
         ul->setSpacing(qRound(fhP * 0.4));
-        auto* ut = new QLabel(QStringLiteral("缓存用量"), usageHost);
+        auto* ut = new QLabel(qtTrId("缓存用量"), usageHost);
         ut->setProperty("janusRole", QStringLiteral("rowTitle"));
         ul->addWidget(ut);
         ul->addWidget(m_usageBar);
@@ -955,14 +951,14 @@ QWidget* SettingsDialog::buildPerformancePage() {
             [this] { refreshCacheUsage(); });
     usageTimer->start();
     refreshCacheUsage();
-    memGroupBox->addRow(QStringLiteral("内存策略"),
-        QStringLiteral("省内存 128MB/16MP;平衡 256MB/32MP;流畅 512MB/64MP;"
+    memGroupBox->addRow(qtTrId("内存策略"),
+        qtTrId("省内存 128MB/16MP;平衡 256MB/32MP;流畅 512MB/64MP;"
                        "自定义启用下方配额。"), m_memPresetSeg);
-    memGroupBox->addRow(QStringLiteral("自定义配额"),
-        QStringLiteral("超过「单图上限」的图不进缓存,改走异步加载"
+    memGroupBox->addRow(qtTrId("自定义配额"),
+        qtTrId("超过「单图上限」的图不进缓存,改走异步加载"
                        "(不卡,但翻页有短暂加载)。"), customCtrl);
-    memGroupBox->addRow(QStringLiteral("清除缓存"),
-        QStringLiteral("清空已解码帧缓存,下次浏览时重新生成。"),
+    memGroupBox->addRow(qtTrId("清除缓存"),
+        qtTrId("清空已解码帧缓存,下次浏览时重新生成。"),
         controlBox(page, {clearNote, clearCache}));
 
     auto* lay = makePageLayout(page);
@@ -1056,8 +1052,8 @@ QWidget* SettingsDialog::buildGeneralPage() {
     // 片3b:radio 对换分段控件(0=擦除全部 1=保留拍摄参数)。
     m_safeSeg = new SegmentedControl(page);
     m_safeSeg->setObjectName(QStringLiteral("safeSaveSeg"));
-    m_safeSeg->setSegments({QStringLiteral("擦除全部"),
-                            QStringLiteral("保留拍摄参数")});
+    m_safeSeg->setSegments({qtTrId("擦除全部"),
+                            qtTrId("保留拍摄参数")});
     {   // 初值:屏蔽信号,避免打开对话框就回写 config。
         QSignalBlocker b(m_safeSeg);
         const QString s = cfg
@@ -1081,8 +1077,8 @@ QWidget* SettingsDialog::buildGeneralPage() {
     // 片3b:分段控件(0=移到回收站 1=永久删除)。
     m_deleteSeg = new SegmentedControl(page);
     m_deleteSeg->setObjectName(QStringLiteral("deleteModeSeg"));
-    m_deleteSeg->setSegments({QStringLiteral("移到回收站"),
-                              QStringLiteral("永久删除")});
+    m_deleteSeg->setSegments({qtTrId("移到回收站"),
+                              qtTrId("永久删除")});
     {
         QSignalBlocker b(m_deleteSeg);
         const bool permanent = cfg
@@ -1109,9 +1105,32 @@ QWidget* SettingsDialog::buildGeneralPage() {
             c->set(QStringLiteral("ui/general/confirmOverwrite"), on);
     });
 
+    // ---- A2 界面语言:启动前装载翻译，切换后重启生效 ----
+    m_language = new QComboBox(page);
+    m_language->setObjectName(QStringLiteral("interfaceLanguage"));
+    m_language->addItem(qtTrId("跟随系统"), QStringLiteral("system"));
+    m_language->addItem(qtTrId("简体中文"), QStringLiteral("zh_CN"));
+    m_language->addItem(QStringLiteral("English"), QStringLiteral("en_US"));
+    {
+        QSignalBlocker blocker(m_language);
+        const QString selected = cfg
+            ? cfg->get(QStringLiteral("ui/general/language"),
+                       QStringLiteral("system")).toString()
+            : QStringLiteral("system");
+        const int index = m_language->findData(selected);
+        m_language->setCurrentIndex(index < 0 ? 0 : index);
+    }
+    connect(m_language, &QComboBox::currentIndexChanged, page, [this](int) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/language"),
+                   m_language->currentData().toString());
+        if (m_updateNote)
+            m_updateNote->setText(qtTrId("界面语言将在重启后生效"));
+    });
+
     // ---- A4 检查更新:端点可经 update/endpoint 覆写(默认官方清单);
     //      结果即席提示,网络故障不阻塞 ----
-    auto* checkUpdateBtn = new QPushButton(QStringLiteral("检查更新…"), page);
+    auto* checkUpdateBtn = new QPushButton(qtTrId("检查更新…"), page);
     checkUpdateBtn->setObjectName(QStringLiteral("checkUpdate"));
     checkUpdateBtn->setAutoDefault(false);
     m_updateNote = new QLabel(page);
@@ -1121,35 +1140,79 @@ QWidget* SettingsDialog::buildGeneralPage() {
     const auto ensureChecker = [this]() -> UpdateChecker* {
         if (m_updateChecker) return m_updateChecker;
         m_updateChecker = new UpdateChecker(this);
-        connect(m_updateChecker, &UpdateChecker::newerAvailable, this,
-            [this](const QString& v, const QString& url) {
-        m_updateNote->setText(QStringLiteral("发现新版本 %1").arg(v));
-        const auto ret = QMessageBox::question(
-            this, QStringLiteral("发现新版本"),
-            QStringLiteral("检测到 JanusPic %1(当前 %2)。\n前往下载页?")
-                .arg(v, QCoreApplication::applicationVersion()),
-            QMessageBox::Yes | QMessageBox::No);
-        if (ret == QMessageBox::Yes && !url.isEmpty())
-            QDesktopServices::openUrl(QUrl(url));
-    });
+        connect(m_updateChecker, &UpdateChecker::releaseAvailable, this,
+                [this](const UpdateRelease& release) {
+            m_updateNote->setText(
+                qtTrId("发现新版本 %1").arg(release.version));
+            if (!release.installer.isUsable()) {
+                const auto ret = QMessageBox::question(
+                    this, qtTrId("发现新版本"),
+                    qtTrId("检测到 JanusPic %1(当前 %2)。%3前往下载页?")
+                        .arg(release.version,
+                             QCoreApplication::applicationVersion(),
+                             QStringLiteral("\n")),
+                    QMessageBox::Yes | QMessageBox::No);
+                if (ret == QMessageBox::Yes
+                    && !release.releaseNotesUrl.isEmpty())
+                    QDesktopServices::openUrl(release.releaseNotesUrl);
+                return;
+            }
+
+            const auto ret = QMessageBox::question(
+                this, qtTrId("下载并安装更新"),
+                qtTrId("检测到 JanusPic %1(当前 %2)。%3"
+                               "是否下载官方签名安装器，校验后开始安装?")
+                    .arg(release.version,
+                         QCoreApplication::applicationVersion(),
+                         QStringLiteral("\n")),
+                QMessageBox::Yes | QMessageBox::No);
+            if (ret != QMessageBox::Yes) return;
+
+            if (!m_updateInstaller) {
+                m_updateInstaller = new UpdateInstaller(this);
+                connect(m_updateInstaller, &UpdateInstaller::progress, this,
+                        [this](qint64 received, qint64 total) {
+                    const int percent = total > 0
+                        ? int((received * 100) / total) : 0;
+                    m_updateNote->setText(
+                        qtTrId("正在下载并校验安装器… %1%").arg(percent));
+                });
+                connect(m_updateInstaller, &UpdateInstaller::failed, this,
+                        [this](const QString& error) {
+                    m_updateNote->setText(
+                        qtTrId("更新失败：%1").arg(error));
+                    QMessageBox::warning(this, qtTrId("更新失败"), error);
+                });
+                connect(m_updateInstaller, &UpdateInstaller::ready, this,
+                        [this](const QString& path) {
+                    m_updateNote->setText(qtTrId("签名校验通过，正在启动安装器…"));
+                    m_updateInstaller->launchInstallerAsync(path);
+                });
+                connect(m_updateInstaller, &UpdateInstaller::launched, this,
+                        [] {
+                    QCoreApplication::quit();
+                });
+            }
+            m_updateNote->setText(qtTrId("正在下载安装器…"));
+            m_updateInstaller->download(release);
+        });
         connect(m_updateChecker, &UpdateChecker::upToDate, this, [this] {
-            m_updateNote->setText(QStringLiteral("已是最新版本"));
+            m_updateNote->setText(qtTrId("已是最新版本"));
         });
         connect(m_updateChecker, &UpdateChecker::failed, this,
                 [this](const QString& err) {
-            m_updateNote->setText(QStringLiteral("检查失败:%1").arg(err));
+            m_updateNote->setText(qtTrId("检查失败:%1").arg(err));
         });
         return m_updateChecker;
     };
     connect(checkUpdateBtn, &QPushButton::clicked, this, [this, ensureChecker] {
-        m_updateNote->setText(QStringLiteral("正在检查…"));
+        m_updateNote->setText(qtTrId("正在检查…"));
         auto* c = m_ctx ? m_ctx->config() : nullptr;
         const QString endpoint = c
             ? c->get(QStringLiteral("update/endpoint"),
-                     QStringLiteral("https://janus.local/updates/latest.json"))
-                  .toString()
-            : QStringLiteral("https://janus.local/updates/latest.json");
-        ensureChecker()->check(QUrl(endpoint),
+                     UpdateChecker::officialEndpoint().toString()).toString()
+            : UpdateChecker::officialEndpoint().toString();
+        ensureChecker()->check(UpdateChecker::configuredEndpoint(endpoint),
                                QCoreApplication::applicationVersion());
     });
 
@@ -1171,17 +1234,17 @@ QWidget* SettingsDialog::buildGeneralPage() {
     // 文件夹=navigator setCurrent 异步 seed(与「打开文件夹」菜单同链)。
     m_startupMode = new QComboBox(page);
     m_startupMode->setObjectName(QStringLiteral("startupMode"));
-    m_startupMode->addItem(QStringLiteral("恢复上次的图片"),
+    m_startupMode->addItem(qtTrId("恢复上次的图片"),
                            QStringLiteral("restore"));
-    m_startupMode->addItem(QStringLiteral("显示空白起始页"),
+    m_startupMode->addItem(qtTrId("显示空白起始页"),
                            QStringLiteral("blank"));
-    m_startupMode->addItem(QStringLiteral("打开指定文件夹"),
+    m_startupMode->addItem(qtTrId("打开指定文件夹"),
                            QStringLiteral("folder"));
     m_startupFolder = new QLineEdit(page);
     m_startupFolder->setObjectName(QStringLiteral("startupFolder"));
     m_startupFolder->setReadOnly(true);   // 路径经「浏览…」选取,手输易错
-    m_startupFolder->setPlaceholderText(QStringLiteral("未选择文件夹"));
-    m_startupFolderBrowse = new QPushButton(QStringLiteral("浏览…"), page);
+    m_startupFolder->setPlaceholderText(qtTrId("未选择文件夹"));
+    m_startupFolderBrowse = new QPushButton(qtTrId("浏览…"), page);
     m_startupFolderBrowse->setObjectName(QStringLiteral("startupFolderBrowse"));
     m_startupFolderBrowse->setAutoDefault(false);
     {
@@ -1221,7 +1284,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     });
     connect(m_startupFolderBrowse, &QPushButton::clicked, page, [this]() {
         const QString dir = QFileDialog::getExistingDirectory(
-            this, QStringLiteral("选择启动文件夹"), m_startupFolder->text());
+            this, qtTrId("选择启动文件夹"), m_startupFolder->text());
         if (dir.isEmpty()) return;
         m_startupFolder->setText(dir);
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
@@ -1245,7 +1308,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     // 片3b:分段控件(0=切换图片 1=缩放;出厂默认滚轮=缩放)。
     m_wheelSeg = new SegmentedControl(page);
     m_wheelSeg->setObjectName(QStringLiteral("wheelBehaviorSeg"));
-    m_wheelSeg->setSegments({QStringLiteral("切换图片"), QStringLiteral("缩放")});
+    m_wheelSeg->setSegments({qtTrId("切换图片"), qtTrId("缩放")});
     {
         QSignalBlocker b(m_wheelSeg);
         // 出厂默认滚轮=缩放(false);无 config(测试等)同取默认。
@@ -1343,59 +1406,61 @@ QWidget* SettingsDialog::buildGeneralPage() {
             ? qBound(1, cfg->get(QStringLiteral("ui/slideshow/intervalSec"), 5).toInt(), 30)
             : 5;
         m_slideInterval->setValue(v);
-        slideVal->setText(QStringLiteral("%1 秒").arg(v));
+        slideVal->setText(qtTrId("%1 秒").arg(v));
     }
     connect(m_slideInterval, &QSlider::valueChanged, page, [this, slideVal](int v) {
-        slideVal->setText(QStringLiteral("%1 秒").arg(v));
+        slideVal->setText(qtTrId("%1 秒").arg(v));
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/slideshow/intervalSec"), v);
     });
 
     // ---- 片2:行式分组(设计 常规 页:启动/浏览/文件操作) ----
     auto* startGroup = new SettingsGroup(
-        QStringLiteral("启动"), QStringLiteral("open"), page);
-    startGroup->addRow(QStringLiteral("启动时"),
-        QStringLiteral("打开 JanusPic 后默认呈现的内容。"), m_startupMode);
-    startGroup->addRow(QStringLiteral("启动文件夹"),
-        QStringLiteral("「打开指定文件夹」模式呈现的目录;失效时回退空白页。"),
+        qtTrId("启动"), QStringLiteral("open"), page);
+    startGroup->addRow(qtTrId("界面语言"),
+        qtTrId("简体中文与 English；更改后重启生效。"), m_language);
+    startGroup->addRow(qtTrId("启动时"),
+        qtTrId("打开 JanusPic 后默认呈现的内容。"), m_startupMode);
+    startGroup->addRow(qtTrId("启动文件夹"),
+        qtTrId("「打开指定文件夹」模式呈现的目录;失效时回退空白页。"),
         controlBox(page, {m_startupFolder, m_startupFolderBrowse}));
-    startGroup->addRow(QStringLiteral("单实例运行"),
-        QStringLiteral("从资源管理器打开新图片时复用当前窗口,而非另开进程;"
+    startGroup->addRow(qtTrId("单实例运行"),
+        qtTrId("从资源管理器打开新图片时复用当前窗口,而非另开进程;"
                        "重启生效。"), m_singleInstance);
-    startGroup->addRow(QStringLiteral("启动时检查更新"),
-        QStringLiteral("仅发现新版本时提示,不做未经同意的网络请求。"),
+    startGroup->addRow(qtTrId("启动时检查更新"),
+        qtTrId("仅发现新版本时提示,不做未经同意的网络请求。"),
         m_checkOnLaunch);
-    startGroup->addRow(QStringLiteral("检查更新"),
-        QStringLiteral("立即检查一次是否有新版本。"),
+    startGroup->addRow(qtTrId("检查更新"),
+        qtTrId("立即检查一次是否有新版本。"),
         controlBox(page, {m_updateNote, checkUpdateBtn}));
 
     auto* browseGroup = new SettingsGroup(
-        QStringLiteral("浏览"), QStringLiteral("next"), page);
-    browseGroup->addRow(QStringLiteral("滚轮行为"),
-        QStringLiteral("在画布上滚动鼠标滚轮时执行的动作;另一动作配 Ctrl+滚轮。"),
+        qtTrId("浏览"), QStringLiteral("next"), page);
+    browseGroup->addRow(qtTrId("滚轮行为"),
+        qtTrId("在画布上滚动鼠标滚轮时执行的动作;另一动作配 Ctrl+滚轮。"),
         m_wheelSeg);
-    browseGroup->addRow(QStringLiteral("循环浏览"),
-        QStringLiteral("到达最后一张后按「下一张」回到第一张。"), m_wrapAround);
-    browseGroup->addRow(QStringLiteral("切换图片时保持缩放倍率"), {}, m_lockZoom);
-    browseGroup->addRow(QStringLiteral("切换图片时保持平移位置"),
-        QStringLiteral("不保持缩放时随之停用。"), m_lockPan);
-    browseGroup->addRow(QStringLiteral("将小图放大到适应窗口"),
-        QStringLiteral("关闭时小图按 1:1 显示。"), m_upscaleSmall);
-    browseGroup->addRow(QStringLiteral("记住每张图的视图状态"),
-        QStringLiteral("本次运行内为每个文件单独保留查看状态,回看时还原。"),
+    browseGroup->addRow(qtTrId("循环浏览"),
+        qtTrId("到达最后一张后按「下一张」回到第一张。"), m_wrapAround);
+    browseGroup->addRow(qtTrId("切换图片时保持缩放倍率"), {}, m_lockZoom);
+    browseGroup->addRow(qtTrId("切换图片时保持平移位置"),
+        qtTrId("不保持缩放时随之停用。"), m_lockPan);
+    browseGroup->addRow(qtTrId("将小图放大到适应窗口"),
+        qtTrId("关闭时小图按 1:1 显示。"), m_upscaleSmall);
+    browseGroup->addRow(qtTrId("记住每张图的视图状态"),
+        qtTrId("本次运行内为每个文件单独保留查看状态,回看时还原。"),
         m_perImageView);
-    browseGroup->addRow(QStringLiteral("幻灯片间隔"), {},
+    browseGroup->addRow(qtTrId("幻灯片间隔"), {},
         controlBox(page, {m_slideInterval, slideVal}));
 
     auto* fileGroup = new SettingsGroup(
-        QStringLiteral("文件操作"), QStringLiteral("folder"), page);
-    fileGroup->addRow(QStringLiteral("删除文件时"),
-        QStringLiteral("回收站可还原;永久删除不可恢复。"),
+        qtTrId("文件操作"), QStringLiteral("folder"), page);
+    fileGroup->addRow(qtTrId("删除文件时"),
+        qtTrId("回收站可还原;永久删除不可恢复。"),
         m_deleteSeg);
-    fileGroup->addRow(QStringLiteral("覆盖原文件前确认"),
-        QStringLiteral("快速另存为命中同名文件时询问。"), m_confirmOverwrite);
-    fileGroup->addRow(QStringLiteral("另存时元数据"),
-        QStringLiteral("保留拍摄参数仅支持 JPG;无 libexif 构建时强制全擦。"),
+    fileGroup->addRow(qtTrId("覆盖原文件前确认"),
+        qtTrId("快速另存为命中同名文件时询问。"), m_confirmOverwrite);
+    fileGroup->addRow(qtTrId("另存时元数据"),
+        qtTrId("保留拍摄参数仅支持 JPG;无 libexif 构建时强制全擦。"),
         m_safeSeg);
 
     auto* lay = makePageLayout(page);
@@ -1458,9 +1523,9 @@ QWidget* SettingsDialog::buildTrayPage() {
     m_trayAutostart->setObjectName(QStringLiteral("trayAutostart"));
     m_trayAutostartClear = new QToolButton(page);
     m_trayAutostartClear->setObjectName(QStringLiteral("trayAutostartClear"));
-    m_trayAutostartClear->setText(QStringLiteral("清除"));
+    m_trayAutostartClear->setText(qtTrId("清除"));
     m_trayAutostartClear->setToolTip(
-        QStringLiteral("移除旧安装遗留的自启动注册表值"));
+        qtTrId("移除旧安装遗留的自启动注册表值"));
     m_trayAutostartClear->setCursor(Qt::PointingHandCursor);
     m_trayAutostartNote = new QLabel(page);
     m_trayAutostartNote->setObjectName(QStringLiteral("trayAutostartNote"));
@@ -1476,7 +1541,7 @@ QWidget* SettingsDialog::buildTrayPage() {
                 QSignalBlocker b(m_trayAutostart);
                 m_trayAutostart->setChecked(!on);   // 回弹:呈现=注册表实态
             }
-            m_trayAutostartNote->setText(QStringLiteral(
+            m_trayAutostartNote->setText(qtTrId(
                 "自启动设置写入失败(可能被系统策略限制),未做任何更改。"));
             m_trayAutostartNote->setVisible(true);
             if (m_savedTag) m_savedTag->setVisible(false);   // 撤已闪的假保存
@@ -1490,37 +1555,37 @@ QWidget* SettingsDialog::buildTrayPage() {
     });
 
     auto* trayGroup = new SettingsGroup(
-        QStringLiteral("托盘与后台"), QStringLiteral("inbox"), page);
-    trayGroup->setDescription(QStringLiteral(
+        qtTrId("托盘与后台"), QStringLiteral("inbox"), page);
+    trayGroup->setDescription(qtTrId(
         "让 JanusPic 常驻系统托盘,随时快速打开图片或读取剪贴板,"
         "而不必保持主窗口开启。"));
-    trayGroup->addRow(QStringLiteral("关闭窗口时最小化到托盘"),
-        QStringLiteral("点击 × 不退出程序,继续后台运行。"),
+    trayGroup->addRow(qtTrId("关闭窗口时最小化到托盘"),
+        qtTrId("点击 × 不退出程序,继续后台运行。"),
         m_trayCloseToTray);
-    trayGroup->addRow(QStringLiteral("开机自启动"),
-        QStringLiteral("登录 Windows 后自动在托盘启动(写入当前用户注册表)。"),
+    trayGroup->addRow(qtTrId("开机自启动"),
+        qtTrId("登录 Windows 后自动在托盘启动(写入当前用户注册表)。"),
         controlBox(page, {m_trayAutostartClear, m_trayAutostart}));
     trayGroup->addWideRow(m_trayAutostartNote);
-    trayGroup->addRow(QStringLiteral("始终显示托盘图标"),
-        QStringLiteral("关闭后仅在后台驻留期间显示图标。"), m_trayAlwaysShow);
-    trayGroup->addRow(QStringLiteral("快捷面板显示剪贴板图片"),
-        QStringLiteral("打开快捷面板时检测剪贴板中的图片并提示可直接打开。"),
+    trayGroup->addRow(qtTrId("始终显示托盘图标"),
+        qtTrId("关闭后仅在后台驻留期间显示图标。"), m_trayAlwaysShow);
+    trayGroup->addRow(qtTrId("快捷面板显示剪贴板图片"),
+        qtTrId("打开快捷面板时检测剪贴板中的图片并提示可直接打开。"),
         m_trayClipboardCard);
-    trayGroup->addRow(QStringLiteral("全局热键快速呼出"),
-        QStringLiteral("Ctrl+Alt+J 随时呼出或隐藏主窗口;"
+    trayGroup->addRow(qtTrId("全局热键快速呼出"),
+        qtTrId("Ctrl+Alt+J 随时呼出或隐藏主窗口;"
                        "热键被其他程序占用时自动停用。"), m_trayHotkey);
 
     auto* clickGroup = new SettingsGroup(
-        QStringLiteral("托盘图标点击行为"), QStringLiteral("cursor"), page);
+        qtTrId("托盘图标点击行为"), QStringLiteral("cursor"), page);
     auto plainNote = [page](const QString& text) {
         auto* l = new QLabel(text, page);
         l->setProperty("janusRole", QStringLiteral("faint"));
         return l;
     };
-    clickGroup->addRow(QStringLiteral("左键单击"), {},
-                       plainNote(QStringLiteral("打开快捷面板")));
-    clickGroup->addRow(QStringLiteral("右键单击"), {},
-                       plainNote(QStringLiteral("显示菜单")));
+    clickGroup->addRow(qtTrId("左键单击"), {},
+                       plainNote(qtTrId("打开快捷面板")));
+    clickGroup->addRow(qtTrId("右键单击"), {},
+                       plainNote(qtTrId("显示菜单")));
 
     auto* lay = makePageLayout(page);
     addGroup(lay, trayGroup);
@@ -1557,7 +1622,7 @@ QWidget* SettingsDialog::buildGesturesPage() {
 
     m_gestureTrigger = new SegmentedControl(page);
     m_gestureTrigger->setObjectName(QStringLiteral("gestureTrigger"));
-    m_gestureTrigger->setSegments({QStringLiteral("右键"), QStringLiteral("中键")});
+    m_gestureTrigger->setSegments({qtTrId("右键"), qtTrId("中键")});
     m_gestureTrigger->setCurrentIndex(
         cfg && cfg->get(QStringLiteral("ui/gestures/triggerButton"),
                         QStringLiteral("right")).toString()
@@ -1573,8 +1638,8 @@ QWidget* SettingsDialog::buildGesturesPage() {
 
     m_gestureSens = new SegmentedControl(page);
     m_gestureSens->setObjectName(QStringLiteral("gestureSensitivity"));
-    m_gestureSens->setSegments({QStringLiteral("低"), QStringLiteral("中"),
-                                QStringLiteral("高")});
+    m_gestureSens->setSegments({qtTrId("低"), qtTrId("中"),
+                                qtTrId("高")});
     m_gestureSens->setCurrentIndex(
         qBound(0, intKey("ui/gestures/sensitivity", 1), 2));
     connect(m_gestureSens, &SegmentedControl::currentIndexChanged, page,
@@ -1585,19 +1650,19 @@ QWidget* SettingsDialog::buildGesturesPage() {
             });
 
     auto* mainGroup = new SettingsGroup(
-        QStringLiteral("鼠标手势"), QStringLiteral("cursor"), page);
-    mainGroup->setDescription(QStringLiteral(
+        qtTrId("鼠标手势"), QStringLiteral("cursor"), page);
+    mainGroup->setDescription(qtTrId(
         "按住触发键在画布上拖动方向序列,松手执行对应动作;"
         "原地点击右键仍弹出上下文菜单。"));
-    mainGroup->addRow(QStringLiteral("启用鼠标手势"), {}, m_gestureEnabled);
-    mainGroup->addRow(QStringLiteral("触发按键"),
-        QStringLiteral("中键触发可完全避开右键菜单。"), m_gestureTrigger);
-    mainGroup->addRow(QStringLiteral("灵敏度"),
-        QStringLiteral("高灵敏度识别更短的笔画;误触多时调低。"),
+    mainGroup->addRow(qtTrId("启用鼠标手势"), {}, m_gestureEnabled);
+    mainGroup->addRow(qtTrId("触发按键"),
+        qtTrId("中键触发可完全避开右键菜单。"), m_gestureTrigger);
+    mainGroup->addRow(qtTrId("灵敏度"),
+        qtTrId("高灵敏度识别更短的笔画;误触多时调低。"),
         m_gestureSens);
 
     auto* mapGroup = new SettingsGroup(
-        QStringLiteral("手势映射"), QStringLiteral("grip"), page);
+        qtTrId("手势映射"), QStringLiteral("grip"), page);
     m_gestureRowsHost = new QWidget(page);
     m_gestureRowsHost->setObjectName(QStringLiteral("gestureMappingRows"));
     m_gestureRowsLay = new QVBoxLayout(m_gestureRowsHost);
@@ -1605,7 +1670,7 @@ QWidget* SettingsDialog::buildGesturesPage() {
     m_gestureRowsLay->setSpacing(4);
     mapGroup->addWideRow(m_gestureRowsHost);
 
-    auto* recordBtn = new QPushButton(QStringLiteral("录制手势…"), page);
+    auto* recordBtn = new QPushButton(qtTrId("录制手势…"), page);
     recordBtn->setObjectName(QStringLiteral("gestureRecordBtn"));
     connect(recordBtn, &QPushButton::clicked, page, [this]() {
         const int sens = m_gestureSens ? m_gestureSens->currentIndex() : 1;
@@ -1617,7 +1682,7 @@ QWidget* SettingsDialog::buildGesturesPage() {
             emit gestureConfigChanged();
         }
     });
-    auto* resetBtn = new QPushButton(QStringLiteral("恢复默认映射"), page);
+    auto* resetBtn = new QPushButton(qtTrId("恢复默认映射"), page);
     resetBtn->setObjectName(QStringLiteral("gestureResetBtn"));
     connect(resetBtn, &QPushButton::clicked, page, [this]() {
         if (!m_gestureMap) return;
@@ -1675,7 +1740,7 @@ void SettingsDialog::rebuildGestureMappingRows() {
         auto* delBtn = new QToolButton(row);
         delBtn->setObjectName(QStringLiteral("gestureMapDel%1").arg(i));
         delBtn->setText(QStringLiteral("✕"));
-        delBtn->setToolTip(QStringLiteral("删除此映射"));
+        delBtn->setToolTip(qtTrId("删除此映射"));
         delBtn->setCursor(Qt::PointingHandCursor);
         const QString seq = e.first;
         connect(delBtn, &QToolButton::clicked, this, [this, seq]() {
@@ -1700,7 +1765,7 @@ void SettingsDialog::refreshAutostartRow() {
     }
     const bool stale = st == Status::StaleOrForeign;
     m_trayAutostartNote->setText(stale
-        ? QStringLiteral("检测到旧安装的自启动残留:打开开关即以当前程序路径"
+        ? qtTrId("检测到旧安装的自启动残留:打开开关即以当前程序路径"
                          "修复,或点「清除」移除。")
         : QString());
     m_trayAutostartNote->setVisible(stale);
@@ -1755,7 +1820,7 @@ bool SettingsDialog::registerFileAssociations(
     // 和缩略图占位会整片变 logo(用户实报);缩略图由系统
     // SystemFileAssociations 提供器渲染,不受关联影响。
     sw.setValue(QStringLiteral("Classes/JanusPic.Image/."),
-                QStringLiteral("JanusPic 图片"));
+                qtTrId("JanusPic 图片"));
     const QString sysRoot = qEnvironmentVariable("SystemRoot",
                                                  QStringLiteral("C:\\Windows"));
     const QString typeIcon =
@@ -1772,7 +1837,7 @@ bool SettingsDialog::registerFileAssociations(
     sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationName"),
                 QStringLiteral("JanusPic"));
     sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationDescription"),
-                QStringLiteral("JanusPic 图片查看器"));
+                qtTrId("JanusPic 图片查看器"));
     sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"),
                 appIcon);
     const auto openWithKey = [](const QString& ext) {
@@ -1805,7 +1870,7 @@ bool SettingsDialog::registerFileAssociations(
     bool ok = sw.status() == QSettings::NoError;
     if (ok)
         ok = sw.value(QStringLiteral("Classes/JanusPic.Image/."))
-                     .toString() == QStringLiteral("JanusPic 图片")
+                     .toString() == qtTrId("JanusPic 图片")
           && sw.value(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."))
                      .toString() == typeIcon
           && sw.value(QStringLiteral(
@@ -1940,11 +2005,11 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     auto* opsHost = new QWidget(page);
     auto* opsRow = new QHBoxLayout(opsHost);
     opsRow->setContentsMargins(0, 0, 0, 0);
-    auto* selAll = new QPushButton(QStringLiteral("全选"), page);
+    auto* selAll = new QPushButton(qtTrId("全选"), page);
     selAll->setObjectName(QStringLiteral("assocSelectAll"));
-    auto* selNone = new QPushButton(QStringLiteral("全不选"), page);
+    auto* selNone = new QPushButton(qtTrId("全不选"), page);
     selNone->setObjectName(QStringLiteral("assocSelectNone"));
-    auto* selCommon = new QPushButton(QStringLiteral("全选主格式"), page);
+    auto* selCommon = new QPushButton(qtTrId("全选主格式"), page);
     selCommon->setObjectName(QStringLiteral("assocSelectCommon"));
     m_assocCount = new QLabel(page);
     m_assocCount->setObjectName(QStringLiteral("assocCount"));
@@ -1976,7 +2041,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     sumRow->addWidget(m_assocRing);
     sumRow->addWidget(opsHost, 1);
 
-    auto* registerBtn = new QPushButton(QStringLiteral("注册所选文件类型"), page);
+    auto* registerBtn = new QPushButton(qtTrId("注册所选文件类型"), page);
     registerBtn->setObjectName(QStringLiteral("assocRegister"));
     m_assocNote = new QLabel(page);
     m_assocNote->setObjectName(QStringLiteral("assocNote"));
@@ -2000,7 +2065,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
                 m_assocRoot)) {
             // 复核修正 H2:失败可能已部分写入,环立即回读对账。
             refreshAssocCount();
-            m_assocNote->setText(QStringLiteral(
+            m_assocNote->setText(qtTrId(
                 "注册失败:无法写入注册表(HKCU),请检查系统策略;部分更改"
                 "可能已写入,上方计数已按注册表现状显示。"));
             return;
@@ -2008,20 +2073,20 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/assoc/extensions"), picked);
         refreshAssocCount();   // F34 片2:注册态已变,同步汇总环/组计数
-        m_assocNote->setText(QStringLiteral(
+        m_assocNote->setText(qtTrId(
             "已注册 %1 个扩展名类型到「打开方式」候选,并登记到系统「默认应用」"
             "列表。设为默认需在系统设置中确认。").arg(picked.size()));
     });
 
     auto* defaultsBtn = new QPushButton(
-        QStringLiteral("设为系统默认看图器…"), page);
+        qtTrId("设为系统默认看图器…"), page);
     defaultsBtn->setObjectName(QStringLiteral("assocOpenSystemDefaults"));
     connect(defaultsBtn, &QPushButton::clicked, page, [this, pickedAndAll]() {
         // F34 片3:改走交接对话框——点击本身零副作用,确认才注册+深链。
         const auto [picked, all] = pickedAndAll();
         if (picked.isEmpty()) {
             // 空集只会打开一个无类型可设的应用页,拦下并引导。
-            m_assocNote->setText(QStringLiteral(
+            m_assocNote->setText(qtTrId(
                 "请先勾选至少一种格式,再设为系统默认。"));
             return;
         }
@@ -2071,7 +2136,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
         bl->setSpacing(qRound(fhA * 0.5));
         m_assocNoteIcon = new QLabel(noteBanner);
         m_assocNoteIcon->setAlignment(Qt::AlignTop);
-        auto* txt = new QLabel(QStringLiteral(
+        auto* txt = new QLabel(qtTrId(
             "注册写入当前用户注册表(HKCU),无需管理员权限;设为系统默认"
             "看图器需在 Windows「默认应用」中确认一次。RAW 仅做查看,"
             "不修改原文件。"), noteBanner);
@@ -2082,26 +2147,26 @@ QWidget* SettingsDialog::buildFileAssocPage() {
 
     // ---- 组装(F34 片2):汇总条 → 三格式分组 → 注册到系统 ----
     auto* summaryGroup = new SettingsGroup(
-        QStringLiteral("关联状态"), QStringLiteral("check"), page);
-    summaryGroup->setDescription(QStringLiteral(
+        qtTrId("关联状态"), QStringLiteral("check"), page);
+    summaryGroup->setDescription(qtTrId(
         "环形进度为已注册到系统的扩展名数;勾选磁贴选择要注册的格式族。"));
     summaryGroup->addWideRow(summaryHost);
 
     auto* registerGroup = new SettingsGroup(
-        QStringLiteral("注册到系统"), QStringLiteral("check"), page);
-    registerGroup->addRow(QStringLiteral("注册所选格式"),
-        QStringLiteral("写入当前用户注册表(HKCU),不改系统默认。"), registerBtn);
-    registerGroup->addRow(QStringLiteral("设为系统默认看图器"),
-        QStringLiteral("先登记程序信息(HKCU),再打开系统「默认应用」由你确认。"),
+        qtTrId("注册到系统"), QStringLiteral("check"), page);
+    registerGroup->addRow(qtTrId("注册所选格式"),
+        qtTrId("写入当前用户注册表(HKCU),不改系统默认。"), registerBtn);
+    registerGroup->addRow(qtTrId("设为系统默认看图器"),
+        qtTrId("先登记程序信息(HKCU),再打开系统「默认应用」由你确认。"),
         defaultsBtn);
     // F34 片4:注销(便携分发无安装器,卸载清理落为应用内动作)。
-    auto* unregisterBtn = new QPushButton(QStringLiteral("注销所有关联"), page);
+    auto* unregisterBtn = new QPushButton(qtTrId("注销所有关联"), page);
     unregisterBtn->setObjectName(QStringLiteral("assocUnregisterAll"));
     connect(unregisterBtn, &QPushButton::clicked, page, [this]() {
         // 与注册对称:清 ProgId/能力清单/注册指针与逐扩展候选自有值,
         // 不碰他程序关联;bool = 注册表回读确认全部移除。
         if (!fileassoc::unregisterAllAssociations(m_assocRoot)) {
-            m_assocNote->setText(QStringLiteral(
+            m_assocNote->setText(qtTrId(
                 "注销失败:部分注册表项无法移除,请检查系统策略。"));
             refreshAssocCount();   // 可能部分移除,环回读现状
             return;
@@ -2115,11 +2180,11 @@ QWidget* SettingsDialog::buildFileAssocPage() {
             t->setChecked(false);
         }
         refreshAssocCount();   // 注册事实清零 → 环/组/已选计数归零
-        m_assocNote->setText(QStringLiteral(
+        m_assocNote->setText(qtTrId(
             "已注销全部文件关联;「打开方式」候选与「默认应用」登记已移除。"));
     });
-    registerGroup->addRow(QStringLiteral("注销所有关联"),
-        QStringLiteral("移除全部注册项(HKCU),不影响其他程序的关联。"),
+    registerGroup->addRow(qtTrId("注销所有关联"),
+        qtTrId("移除全部注册项(HKCU),不影响其他程序的关联。"),
         unregisterBtn);
     registerGroup->addWideRow(m_assocNote);
     registerGroup->addWideRow(noteBanner);
@@ -2181,7 +2246,7 @@ void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
     // 终闸(H1):空集注册会把 allFormats 全部移除 = 静默注销,交接确认
     // 路径永不放行(显式注销走专用按钮)。
     if (formats.isEmpty()) {
-        m_assocNote->setText(QStringLiteral(
+        m_assocNote->setText(qtTrId(
             "没有可注册的格式,已取消交接。"));
         refreshAssocBanner();
         return;
@@ -2194,7 +2259,7 @@ void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
         // 复核修正 H2:register 允许部分写入后失败——环/组计数立即回读
         // 对账,不留幽灵状态;文案讲明现状口径。
         refreshAssocCount();
-        m_assocNote->setText(QStringLiteral(
+        m_assocNote->setText(qtTrId(
             "注册失败:无法写入注册表(HKCU),请检查系统策略;部分更改"
             "可能已写入,上方计数已按注册表现状显示。"));
         return;
@@ -2221,16 +2286,16 @@ void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
     // 无法在测试内构造,属不可测的兜底提示(三轮低4)。
     if (!QDesktopServices::openUrl(QUrl(defaultAppsUri(
             QOperatingSystemVersion::current().microVersion(), ubr)))) {
-        m_assocNote->setText(QStringLiteral(
+        m_assocNote->setText(qtTrId(
             "已注册 %1 个扩展名类型,但无法打开系统设置;请前往 设置→应用→"
             "默认应用,选择 JanusPic。").arg(formats.size()));
         return;
     }
     // 覆盖可能残留的旧注册文案(本次注册数与上次可能不同)。
-    m_assocNote->setText(QStringLiteral(
+    m_assocNote->setText(qtTrId(
         "已注册 %1 个扩展名类型,请在系统「默认应用」中选择 JanusPic。")
                              .arg(formats.size()));
-    emit statusToastRequested(QStringLiteral(
+    emit statusToastRequested(qtTrId(
         "已打开系统「默认应用」,选择 JanusPic 即完成默认设置"));
 }
 
@@ -2252,7 +2317,7 @@ void SettingsDialog::refreshAssocCount() {
     int n = 0;
     for (AssocFormatTile* t : m_assocTiles)
         if (t->isChecked()) ++n;
-    m_assocCount->setText(QStringLiteral("已选 %1 / %2 个格式族")
+    m_assocCount->setText(qtTrId("已选 %1 / %2 个格式族")
                               .arg(n).arg(m_assocTiles.size()));
     // F34 片2(复核修正 High):汇总环/组计数由注册表回读驱动(注册事实),
     // 不读 config——部分写入失败、config 缺失/残留、外部改动关联时,config
@@ -2264,7 +2329,7 @@ void SettingsDialog::refreshAssocCount() {
     for (int i = 0; i < m_assocGroupCount.size()
                  && i < int(s.perGroupRegistered.size()); ++i)
         m_assocGroupCount[i]->setText(
-            QStringLiteral("已关联 %1 / %2 个扩展名")
+            qtTrId("已关联 %1 / %2 个扩展名")
                 .arg(s.perGroupRegistered[i])
                 .arg(cat[size_t(i)].exts.size()));
 }
@@ -2277,16 +2342,16 @@ QWidget* SettingsDialog::buildKeysPage() {
     if (!found) return nullptr;
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("keysPage"));
-    auto* btn = new QPushButton(QStringLiteral("打开快捷键管理器…"), page);
+    auto* btn = new QPushButton(qtTrId("打开快捷键管理器…"), page);
     connect(btn, &QPushButton::clicked, this, [this] {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->trigger(QString::fromLatin1(kKeybindingsCommandId));
     });
     // ---- 片2:行式分组(设计 快捷键 页;完整编辑器在独立管理器) ----
     auto* keysGroup = new SettingsGroup(
-        QStringLiteral("快捷键"), QStringLiteral("type"), page);
-    keysGroup->addRow(QStringLiteral("打开快捷键管理器"),
-        QStringLiteral("集中查看、搜索并重新绑定全部命令的按键。"), btn);
+        qtTrId("快捷键"), QStringLiteral("type"), page);
+    keysGroup->addRow(qtTrId("打开快捷键管理器"),
+        qtTrId("集中查看、搜索并重新绑定全部命令的按键。"), btn);
     auto* lay = makePageLayout(page);
     addGroup(lay, keysGroup);
     lay->addStretch(1);
@@ -2390,8 +2455,8 @@ QWidget* SettingsDialog::buildPrintPage() {
         qRound(def.marginTop) == qRound(def.marginBottom)
         && qRound(def.marginTop) == qRound(def.marginLeft)
         && qRound(def.marginTop) == qRound(def.marginRight));
-    m_printLock->setToolTip(QStringLiteral("四向联动"));
-    m_printLock->setAccessibleName(QStringLiteral("边距四向联动"));
+    m_printLock->setToolTip(qtTrId("四向联动"));
+    m_printLock->setAccessibleName(qtTrId("边距四向联动"));
     connect(m_printLock, &QToolButton::toggled, this,
             [this](bool) { retintNavIcons(); });   // 换 lock/unlock 图标
     const auto hookMarginSync = [this, page](QLineEdit* src) {
@@ -2442,26 +2507,26 @@ QWidget* SettingsDialog::buildPrintPage() {
         tag->setProperty("janusRole", QStringLiteral("rowDesc"));
         tag->setAlignment(Qt::AlignHCenter);
         // 复核修正(中1):单位入无障碍名——后缀已摘,持焦读屏否则只报裸数。
-        edit->setAccessibleName(name + QStringLiteral("边距(毫米)"));
+        edit->setAccessibleName(name + qtTrId("边距(毫米)"));
         col->addWidget(edit);
         col->addWidget(tag);
         marginsRow->addWidget(cell);
     };
-    marginCell(m_printMarginTop,    QStringLiteral("上"));
-    marginCell(m_printMarginBottom, QStringLiteral("下"));
-    marginCell(m_printMarginLeft,   QStringLiteral("左"));
-    marginCell(m_printMarginRight,  QStringLiteral("右"));
+    marginCell(m_printMarginTop,    qtTrId("上"));
+    marginCell(m_printMarginBottom, qtTrId("下"));
+    marginCell(m_printMarginLeft,   qtTrId("左"));
+    marginCell(m_printMarginRight,  qtTrId("右"));
     marginsRow->addWidget(m_printLock, 0, Qt::AlignTop);
 
     auto* printGroup = new SettingsGroup(
-        QStringLiteral("打印默认值"), QStringLiteral("print"), page);
-    printGroup->setDescription(QStringLiteral(
+        qtTrId("打印默认值"), QStringLiteral("print"), page);
+    printGroup->setDescription(qtTrId(
         "打印预览首次打开与「恢复默认」时使用的基线;「上次使用的设置」优先,"
         "打印时的临时修改不回写这里。"));
-    printGroup->addRow(QStringLiteral("默认纸张"), {}, m_printPaper);
-    printGroup->addRow(QStringLiteral("默认边距"),
-        QStringLiteral("毫米;开联动锁改一向即同步四向。"), marginsHost);
-    printGroup->addRow(QStringLiteral("默认份数"), {}, copiesStepper);
+    printGroup->addRow(qtTrId("默认纸张"), {}, m_printPaper);
+    printGroup->addRow(qtTrId("默认边距"),
+        qtTrId("毫米;开联动锁改一向即同步四向。"), marginsHost);
+    printGroup->addRow(qtTrId("默认份数"), {}, copiesStepper);
 
     auto* lay = makePageLayout(page);
     addGroup(lay, printGroup);
@@ -2563,6 +2628,7 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
         cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
         cfg->set(QStringLiteral("update/checkOnLaunch"), false);
+        cfg->set(QStringLiteral("ui/general/language"), QStringLiteral("system"));
         // F06 打印默认值 → 完整出厂 Options{}。写全量(23 字段)而非仅暴露的
         // 纸张/边距/份数,避免 print/default/ 残留隐藏字段污染 baseline(Codex 复核)。
         savePrintOptions(*cfg, PrintPreviewDialog::Options{},
@@ -2606,6 +2672,7 @@ void SettingsDialog::restoreDefaults() {
     if (m_deleteSeg)      { QSignalBlocker b(m_deleteSeg);      m_deleteSeg->setCurrentIndex(0); }
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
     if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
+    if (m_language)       { QSignalBlocker b(m_language);       m_language->setCurrentIndex(0); }
     if (m_printPaper)        { QSignalBlocker b(m_printPaper);        m_printPaper->setCurrentIndex(2); }
     // 边距回 12(键已由上面 savePrintOptions 全量写回):block 下 textChanged
     // 不跑,失焦回填基准 janusLastGood 须手动同步,否则清空离焦回填旧值。

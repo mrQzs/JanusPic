@@ -1,9 +1,7 @@
+#include <QCoreApplication>
 #include "ColorAdjustEngine.h"
-
 #include "janus/core/Precision.h"   // 16e:isDeepColor/toWorkingFormat 分派
-
 #include <QtMath>
-
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -581,12 +579,12 @@ QImage apply(const QImage& src, const Params& params) {
 QVector<WbPreset> wbPresets() {
     // 设计 color.js wbPresets 转录（“自定义”不预置数值，由滑杆现值承担）。
     return {
-        {QStringLiteral("自动"),   8,   0},
-        {QStringLiteral("日光"),  12,   2},
-        {QStringLiteral("阴天"),  24,   4},
-        {QStringLiteral("钨丝灯"), -42, 6},
-        {QStringLiteral("荧光灯"), -18, 18},
-        {QStringLiteral("闪光灯"), 16, -2},
+        {qtTrId("自动"),   8,   0},
+        {qtTrId("日光"),  12,   2},
+        {qtTrId("阴天"),  24,   4},
+        {qtTrId("钨丝灯"), -42, 6},
+        {qtTrId("荧光灯"), -18, 18},
+        {qtTrId("闪光灯"), 16, -2},
     };
 }
 
@@ -609,14 +607,14 @@ QVector<BuiltinPreset> builtinPresets() {
         return p;
     };
     return {
-        {QStringLiteral("自动"), make(12, 10, -28, 22, 0, -6, 16, 20, 6, 8, 0)},
-        {QStringLiteral("原始"), Params{}},
-        {QStringLiteral("人像"), make(8, 4, -14, 16, 0, 0, -10, 14, 0, 6, 4)},
-        {QStringLiteral("风景"), make(6, 18, -22, 14, 0, 0, 28, 32, 10, 2, 0)},
-        {QStringLiteral("胶片"), make(4, -8, -10, 28, 0, 0, 6, 8, -6, 10, 6)},
-        {QStringLiteral("黑白"), make(6, 22, -16, 18, 0, 0, 24, -100, -100, 0, 0)},
-        {QStringLiteral("青橙"), make(6, 16, -18, 20, 0, 0, 14, 24, 8, 14, -6)},
-        {QStringLiteral("褪色"), make(10, -18, -6, 34, 0, 22, -6, -14, -18, 6, 4)},
+        {qtTrId("自动"), make(12, 10, -28, 22, 0, -6, 16, 20, 6, 8, 0)},
+        {qtTrId("原始"), Params{}},
+        {qtTrId("人像"), make(8, 4, -14, 16, 0, 0, -10, 14, 0, 6, 4)},
+        {qtTrId("风景"), make(6, 18, -22, 14, 0, 0, 28, 32, 10, 2, 0)},
+        {qtTrId("胶片"), make(4, -8, -10, 28, 0, 0, 6, 8, -6, 10, 6)},
+        {qtTrId("黑白"), make(6, 22, -16, 18, 0, 0, 24, -100, -100, 0, 0)},
+        {qtTrId("青橙"), make(6, 16, -18, 20, 0, 0, 14, 24, 8, 14, -6)},
+        {qtTrId("褪色"), make(10, -18, -6, 34, 0, 22, -6, -14, -18, 6, 4)},
     };
 }
 

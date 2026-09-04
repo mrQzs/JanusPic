@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "AnnotationDialog.h"
-
 #include "janus/ui/IconRepository.h"
-
 #include <QApplication>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -32,17 +31,17 @@ struct ToolSpec {
 };
 const QVector<ToolSpec>& toolSpecs() {
     static const QVector<ToolSpec> kTools = {
-        {AnnotationCanvas::Tool::Select,     QStringLiteral("选择 / 移动"), QStringLiteral("V"), QStringLiteral("cursor"),    QStringLiteral("⇱"), QStringLiteral("anToolSelect")},
-        {AnnotationCanvas::Tool::Arrow,      QStringLiteral("箭头"),       QStringLiteral("A"), QStringLiteral("arrow-ur"),  QStringLiteral("↗"), QStringLiteral("anToolArrow")},
-        {AnnotationCanvas::Tool::Line,       QStringLiteral("直线"),       QStringLiteral("L"), QStringLiteral("line"),      QStringLiteral("╱"), QStringLiteral("anToolLine")},
-        {AnnotationCanvas::Tool::Rect,       QStringLiteral("矩形"),       QStringLiteral("R"), QStringLiteral("square"),    QStringLiteral("▭"), QStringLiteral("anToolRect")},
-        {AnnotationCanvas::Tool::Ellipse,    QStringLiteral("椭圆"),       QStringLiteral("O"), QStringLiteral("circle"),    QStringLiteral("◯"), QStringLiteral("anToolEllipse")},
-        {AnnotationCanvas::Tool::Freehand,   QStringLiteral("画笔"),       QStringLiteral("P"), QStringLiteral("annotate"),  QStringLiteral("✎"), QStringLiteral("anToolFree")},
-        {AnnotationCanvas::Tool::Highlight,  QStringLiteral("高亮"),       QStringLiteral("H"), QStringLiteral("highlight"), QStringLiteral("▤"), QStringLiteral("anToolHighlight")},
-        {AnnotationCanvas::Tool::Text,       QStringLiteral("文字"),       QStringLiteral("T"), QStringLiteral("type"),      QStringLiteral("T"), QStringLiteral("anToolText")},
-        {AnnotationCanvas::Tool::Callout,    QStringLiteral("气泡标注"),   QStringLiteral("C"), QStringLiteral("callout"),   QStringLiteral("💬"), QStringLiteral("anToolCallout")},
-        {AnnotationCanvas::Tool::StepNumber, QStringLiteral("步骤序号"),   QStringLiteral("N"), QStringLiteral("number"),    QStringLiteral("①"), QStringLiteral("anToolNumber")},
-        {AnnotationCanvas::Tool::Blur,       QStringLiteral("遮挡 / 模糊"), QStringLiteral("B"), QStringLiteral("eye-off"),   QStringLiteral("▦"), QStringLiteral("anToolBlur")},
+        {AnnotationCanvas::Tool::Select,     qtTrId("选择 / 移动"), QStringLiteral("V"), QStringLiteral("cursor"),    QStringLiteral("⇱"), QStringLiteral("anToolSelect")},
+        {AnnotationCanvas::Tool::Arrow,      qtTrId("箭头"),       QStringLiteral("A"), QStringLiteral("arrow-ur"),  QStringLiteral("↗"), QStringLiteral("anToolArrow")},
+        {AnnotationCanvas::Tool::Line,       qtTrId("直线"),       QStringLiteral("L"), QStringLiteral("line"),      QStringLiteral("╱"), QStringLiteral("anToolLine")},
+        {AnnotationCanvas::Tool::Rect,       qtTrId("矩形"),       QStringLiteral("R"), QStringLiteral("square"),    QStringLiteral("▭"), QStringLiteral("anToolRect")},
+        {AnnotationCanvas::Tool::Ellipse,    qtTrId("椭圆"),       QStringLiteral("O"), QStringLiteral("circle"),    QStringLiteral("◯"), QStringLiteral("anToolEllipse")},
+        {AnnotationCanvas::Tool::Freehand,   qtTrId("画笔"),       QStringLiteral("P"), QStringLiteral("annotate"),  QStringLiteral("✎"), QStringLiteral("anToolFree")},
+        {AnnotationCanvas::Tool::Highlight,  qtTrId("高亮"),       QStringLiteral("H"), QStringLiteral("highlight"), QStringLiteral("▤"), QStringLiteral("anToolHighlight")},
+        {AnnotationCanvas::Tool::Text,       qtTrId("文字"),       QStringLiteral("T"), QStringLiteral("type"),      QStringLiteral("T"), QStringLiteral("anToolText")},
+        {AnnotationCanvas::Tool::Callout,    qtTrId("气泡标注"),   QStringLiteral("C"), QStringLiteral("callout"),   QStringLiteral("💬"), QStringLiteral("anToolCallout")},
+        {AnnotationCanvas::Tool::StepNumber, qtTrId("步骤序号"),   QStringLiteral("N"), QStringLiteral("number"),    QStringLiteral("①"), QStringLiteral("anToolNumber")},
+        {AnnotationCanvas::Tool::Blur,       qtTrId("遮挡 / 模糊"), QStringLiteral("B"), QStringLiteral("eye-off"),   QStringLiteral("▦"), QStringLiteral("anToolBlur")},
     };
     return kTools;
 }
@@ -51,34 +50,34 @@ const QVector<ToolSpec>& toolSpecs() {
 QString hintFor(AnnotationCanvas::Tool tool) {
     switch (tool) {
     case AnnotationCanvas::Tool::Select:
-        return QStringLiteral("拖动标注移动位置 · Del 删除");
+        return qtTrId("拖动标注移动位置 · Del 删除");
     case AnnotationCanvas::Tool::Text:
-        return QStringLiteral("在图上单击放置文字");
+        return qtTrId("在图上单击放置文字");
     case AnnotationCanvas::Tool::Callout:
-        return QStringLiteral("单击放置气泡 · 选择工具可拖动");
+        return qtTrId("单击放置气泡 · 选择工具可拖动");
     case AnnotationCanvas::Tool::StepNumber:
-        return QStringLiteral("依次单击放置 · 序号 自动递增");
+        return qtTrId("依次单击放置 · 序号 自动递增");
     case AnnotationCanvas::Tool::Blur:
-        return QStringLiteral("拖出矩形遮挡隐私区域");
+        return qtTrId("拖出矩形遮挡隐私区域");
     default:
-        return QStringLiteral("在图上拖动绘制");
+        return qtTrId("在图上拖动绘制");
     }
 }
 
 QString typeName(Type t) {
     switch (t) {
-        case Type::Rect:       return QStringLiteral("矩形");
-        case Type::Ellipse:    return QStringLiteral("椭圆圈选");
-        case Type::Arrow:      return QStringLiteral("箭头");
-        case Type::Line:       return QStringLiteral("直线");
-        case Type::Freehand:   return QStringLiteral("画笔");
-        case Type::Text:       return QStringLiteral("文字");
-        case Type::Highlight:  return QStringLiteral("高亮");
-        case Type::Callout:    return QStringLiteral("气泡标注");
-        case Type::StepNumber: return QStringLiteral("步骤序号");
-        case Type::Blur:       return QStringLiteral("遮挡 / 模糊");
+        case Type::Rect:       return qtTrId("矩形");
+        case Type::Ellipse:    return qtTrId("椭圆圈选");
+        case Type::Arrow:      return qtTrId("箭头");
+        case Type::Line:       return qtTrId("直线");
+        case Type::Freehand:   return qtTrId("画笔");
+        case Type::Text:       return qtTrId("文字");
+        case Type::Highlight:  return qtTrId("高亮");
+        case Type::Callout:    return qtTrId("气泡标注");
+        case Type::StepNumber: return qtTrId("步骤序号");
+        case Type::Blur:       return qtTrId("遮挡 / 模糊");
     }
-    return QStringLiteral("对象");
+    return qtTrId("对象");
 }
 
 // 图层副标：文字类显示内容，序号显示第 N 步，其余显示尺寸。
@@ -88,7 +87,7 @@ QString subtitleOf(const Item& it) {
     case Type::Callout:
         return it.text;
     case Type::StepNumber:
-        return QStringLiteral("第 %1 步").arg(it.number);
+        return qtTrId("第 %1 步").arg(it.number);
     default: {
         if (it.points.size() >= 2) {
             const QRect r = QRect(it.points.first(), it.points.last()).normalized();
@@ -112,7 +111,7 @@ QLabel* sectionLabel(const QString& text, QWidget* parent) {
 AnnotationDialog::AnnotationDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("annotationDialog"));
-    setWindowTitle(QStringLiteral("标注"));
+    setWindowTitle(qtTrId("标注"));
     const int fh = fontMetrics().height();
     resize(fh * 64, fh * 42);   // 自适应：字高派生（替换旧固定 1080×700）
 
@@ -213,8 +212,8 @@ QWidget* AnnotationDialog::buildStylePanel() {
     lay->setContentsMargins(0, 0, 0, 0);
 
     // —— 样式 · 颜色（设计 7 色板） ——
-    lay->addWidget(sectionLabel(QStringLiteral("样式"), panel));
-    lay->addWidget(new QLabel(QStringLiteral("颜色"), panel));
+    lay->addWidget(sectionLabel(qtTrId("样式"), panel));
+    lay->addWidget(new QLabel(qtTrId("颜色"), panel));
     struct Sw { QColor c; QString name; };
     const Sw sws[] = {
         {QColor(0xe8, 0x48, 0x3c), QStringLiteral("anColorRed")},
@@ -254,7 +253,7 @@ QWidget* AnnotationDialog::buildStylePanel() {
     lay->addLayout(colorRow);
 
     // —— 描边粗细 / 不透明度 ——
-    lay->addWidget(new QLabel(QStringLiteral("描边粗细"), panel));
+    lay->addWidget(new QLabel(qtTrId("描边粗细"), panel));
     m_width = new QSlider(Qt::Horizontal, panel);
     m_width->setObjectName(QStringLiteral("anWidth"));
     m_width->setRange(1, 24);
@@ -269,7 +268,7 @@ QWidget* AnnotationDialog::buildStylePanel() {
         });
     });
 
-    lay->addWidget(new QLabel(QStringLiteral("不透明度"), panel));
+    lay->addWidget(new QLabel(qtTrId("不透明度"), panel));
     m_opacity = new QSlider(Qt::Horizontal, panel);
     m_opacity->setObjectName(QStringLiteral("anOpacity"));
     m_opacity->setRange(10, 100);
@@ -286,12 +285,12 @@ QWidget* AnnotationDialog::buildStylePanel() {
     });
 
     // —— 填充三段 ——
-    lay->addWidget(new QLabel(QStringLiteral("填充"), panel));
+    lay->addWidget(new QLabel(qtTrId("填充"), panel));
     auto* fillRow = new QHBoxLayout;
     const struct { QString text; QString name; FillMode mode; } kFills[] = {
-        {QStringLiteral("无"),     QStringLiteral("anFillNone"),        FillMode::None},
-        {QStringLiteral("半透明"), QStringLiteral("anFillTranslucent"), FillMode::Translucent},
-        {QStringLiteral("实色"),   QStringLiteral("anFillSolid"),       FillMode::Solid},
+        {qtTrId("无"),     QStringLiteral("anFillNone"),        FillMode::None},
+        {qtTrId("半透明"), QStringLiteral("anFillTranslucent"), FillMode::Translucent},
+        {qtTrId("实色"),   QStringLiteral("anFillSolid"),       FillMode::Solid},
     };
     for (const auto& f : kFills) {
         auto* seg = new QPushButton(f.text, panel);
@@ -315,12 +314,12 @@ QWidget* AnnotationDialog::buildStylePanel() {
     lay->addLayout(fillRow);
 
     // —— 箭头端点三段 ——
-    lay->addWidget(new QLabel(QStringLiteral("箭头端点"), panel));
+    lay->addWidget(new QLabel(qtTrId("箭头端点"), panel));
     auto* capRow = new QHBoxLayout;
     const struct { QString text; QString name; ArrowCap cap; } kCaps[] = {
-        {QStringLiteral("单向"), QStringLiteral("anCapSingle"), ArrowCap::Single},
-        {QStringLiteral("双向"), QStringLiteral("anCapBoth"),   ArrowCap::Both},
-        {QStringLiteral("无"),   QStringLiteral("anCapNone"),   ArrowCap::None},
+        {qtTrId("单向"), QStringLiteral("anCapSingle"), ArrowCap::Single},
+        {qtTrId("双向"), QStringLiteral("anCapBoth"),   ArrowCap::Both},
+        {qtTrId("无"),   QStringLiteral("anCapNone"),   ArrowCap::None},
     };
     for (const auto& c : kCaps) {
         auto* seg = new QPushButton(c.text, panel);
@@ -343,8 +342,8 @@ QWidget* AnnotationDialog::buildStylePanel() {
     lay->addLayout(capRow);
 
     // —— 文字 ——
-    lay->addWidget(sectionLabel(QStringLiteral("文字"), panel));
-    lay->addWidget(new QLabel(QStringLiteral("字号"), panel));
+    lay->addWidget(sectionLabel(qtTrId("文字"), panel));
+    lay->addWidget(new QLabel(qtTrId("字号"), panel));
     m_fontSize = new QSlider(Qt::Horizontal, panel);
     m_fontSize->setObjectName(QStringLiteral("anFontSize"));
     m_fontSize->setRange(10, 72);
@@ -360,7 +359,7 @@ QWidget* AnnotationDialog::buildStylePanel() {
             return true;
         });
     });
-    m_backplate = new QCheckBox(QStringLiteral("文字底色板"), panel);
+    m_backplate = new QCheckBox(qtTrId("文字底色板"), panel);
     m_backplate->setObjectName(QStringLiteral("anTextBackplate"));
     m_backplate->setChecked(true);
     lay->addWidget(m_backplate);
@@ -375,7 +374,7 @@ QWidget* AnnotationDialog::buildStylePanel() {
 
     // —— 标注图层 ——
     auto* layerHead = new QHBoxLayout;
-    layerHead->addWidget(sectionLabel(QStringLiteral("标注图层"), panel));
+    layerHead->addWidget(sectionLabel(qtTrId("标注图层"), panel));
     layerHead->addStretch(1);
     m_count = new QLabel(panel);
     m_count->setObjectName(QStringLiteral("anLayerCount"));
@@ -384,7 +383,7 @@ QWidget* AnnotationDialog::buildStylePanel() {
     m_layerList = new QListWidget(panel);
     m_layerList->setObjectName(QStringLiteral("anLayerList"));
     lay->addWidget(m_layerList, /*stretch=*/1);
-    auto* delBtn = new QPushButton(QStringLiteral("删除选中"), panel);
+    auto* delBtn = new QPushButton(qtTrId("删除选中"), panel);
     delBtn->setObjectName(QStringLiteral("anDeleteSel"));
     delBtn->setAutoDefault(false);
     lay->addWidget(delBtn);
@@ -406,32 +405,32 @@ QWidget* AnnotationDialog::buildFooter() {
     auto* lay = new QHBoxLayout(bar);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), bar);
+    auto* undoBtn = new QPushButton(qtTrId("撤销"), bar);
     undoBtn->setObjectName(QStringLiteral("anUndo"));
-    auto* redoBtn = new QPushButton(QStringLiteral("重做"), bar);
+    auto* redoBtn = new QPushButton(qtTrId("重做"), bar);
     redoBtn->setObjectName(QStringLiteral("anRedo"));
-    auto* clearBtn = new QPushButton(QStringLiteral("清除全部"), bar);
+    auto* clearBtn = new QPushButton(qtTrId("清除全部"), bar);
     clearBtn->setObjectName(QStringLiteral("anClearAll"));
     connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
     connect(clearBtn, &QPushButton::clicked, this, [this] { clearAll(); });
 
     auto* hint = new QLabel(
-        QStringLiteral("非破坏 · 标注存为可再编辑图层，随时改动"), bar);
+        qtTrId("非破坏 · 标注存为可再编辑图层，随时改动"), bar);
     hint->setObjectName(QStringLiteral("anFootHint"));
 
-    auto* cancel = new QPushButton(QStringLiteral("取消"), bar);
+    auto* cancel = new QPushButton(qtTrId("取消"), bar);
     cancel->setObjectName(QStringLiteral("anCancel"));
-    auto* apply = new QPushButton(QStringLiteral("应用"), bar);
+    auto* apply = new QPushButton(qtTrId("应用"), bar);
     apply->setObjectName(QStringLiteral("anApply"));
     apply->setDefault(true);
-    auto* exportBtn = new QPushButton(QStringLiteral("导出带标注副本…"), bar);
+    auto* exportBtn = new QPushButton(qtTrId("导出带标注副本…"), bar);
     exportBtn->setObjectName(QStringLiteral("anExportCopy"));
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(apply, &QPushButton::clicked, this, [this] { applyAndAccept(); });
     connect(exportBtn, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getSaveFileName(
-            this, QStringLiteral("导出带标注副本"),
+            this, qtTrId("导出带标注副本"),
             QStringLiteral("annotated.png"),
             QStringLiteral("PNG (*.png);;JPEG (*.jpg)"));
         if (!path.isEmpty()) exportCopyTo(path);
@@ -475,7 +474,7 @@ void AnnotationDialog::updateHint() {
     QString name;
     for (const ToolSpec& spec : specs)
         if (spec.tool == m_canvas->tool()) { name = spec.name; break; }
-    m_hint->setText(QStringLiteral("已选 %1 工具 · %2")
+    m_hint->setText(qtTrId("已选 %1 工具 · %2")
                         .arg(name, hintFor(m_canvas->tool())));
     m_hint->adjustSize();
     positionOverlays();
@@ -566,8 +565,8 @@ void AnnotationDialog::redo() {
 
 void AnnotationDialog::onTextRequested(QPoint imagePoint) {
     bool ok = false;
-    const QString text = QInputDialog::getText(this, QStringLiteral("文字标注"),
-                                               QStringLiteral("内容:"), QLineEdit::Normal,
+    const QString text = QInputDialog::getText(this, qtTrId("文字标注"),
+                                               qtTrId("内容:"), QLineEdit::Normal,
                                                QString(), &ok);
     if (!ok || text.isEmpty()) return;
     m_canvas->addText(imagePoint, text, m_fontSize->value());
@@ -576,11 +575,11 @@ void AnnotationDialog::onTextRequested(QPoint imagePoint) {
 void AnnotationDialog::onCalloutRequested(QPoint imagePoint) {
     bool ok = false;
     const QString title = QInputDialog::getText(
-        this, QStringLiteral("气泡标注"), QStringLiteral("标题:"),
+        this, qtTrId("气泡标注"), qtTrId("标题:"),
         QLineEdit::Normal, QString(), &ok);
     if (!ok || title.isEmpty()) return;
     const QString desc = QInputDialog::getText(
-        this, QStringLiteral("气泡标注"), QStringLiteral("描述（可空）:"),
+        this, qtTrId("气泡标注"), qtTrId("描述（可空）:"),
         QLineEdit::Normal, QString(), &ok);
     m_canvas->addCallout(imagePoint, title, ok ? desc : QString());
 }
@@ -619,7 +618,7 @@ void AnnotationDialog::refreshLayers() {
         auto* eye = new QToolButton(w);
         eye->setObjectName(QStringLiteral("anLayerEye%1").arg(id));
         eye->setText(it->visible ? QStringLiteral("👁") : QStringLiteral("—"));
-        eye->setToolTip(QStringLiteral("显示 / 隐藏"));
+        eye->setToolTip(qtTrId("显示 / 隐藏"));
         eye->setAutoRaise(true);
         connect(eye, &QToolButton::clicked, this, [this, id]() {
             const Item* cur = m_doc.item(id);

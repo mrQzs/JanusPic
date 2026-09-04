@@ -1,9 +1,8 @@
+#include <QCoreApplication>
 #include "CollageDialog.h"
-
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/QuickSaver.h"
-
 #include <QColorDialog>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -22,7 +21,6 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
-
 #include <algorithm>
 
 namespace janus::collage {
@@ -63,7 +61,7 @@ void CollagePreview::paintEvent(QPaintEvent*) {
     const QRect target = fittedTarget(m_img.size(), area);
     if (m_img.isNull() || target.isEmpty()) {
         p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(rect(), Qt::AlignCenter, QStringLiteral("无预览"));
+        p.drawText(rect(), Qt::AlignCenter, qtTrId("无预览"));
         return;
     }
     p.drawImage(target, m_img);
@@ -78,7 +76,7 @@ void paintSwatch(QPushButton* btn, const QColor& c) {
     const bool dark = c.lightness() < 128;
     btn->setStyleSheet(QStringLiteral("background-color:%1; color:%2;")
                            .arg(c.name(), dark ? QStringLiteral("#fff") : QStringLiteral("#000")));
-    btn->setText(QStringLiteral("底色 %1").arg(c.name().toUpper()));
+    btn->setText(qtTrId("底色 %1").arg(c.name().toUpper()));
 }
 }  // namespace
 
@@ -86,7 +84,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
                              const QString& baseName, QWidget* parent)
     : QDialog(parent), m_baseName(baseName) {
     setObjectName(QStringLiteral("collageDialog"));
-    setWindowTitle(QStringLiteral("图片拼接"));
+    setWindowTitle(qtTrId("图片拼接"));
     m_workerPool.setMaxThreadCount(2);
     m_workerPool.setExpiryTimeout(-1);
     m_cancelFlag = std::make_shared<std::atomic_bool>(false);
@@ -98,18 +96,18 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
 
     m_list = new QListWidget(this);
     m_list->setObjectName(QStringLiteral("clImages"));
-    m_upBtn   = new QPushButton(QStringLiteral("上移"), this);
-    m_downBtn = new QPushButton(QStringLiteral("下移"), this);
-    m_removeBtn = new QPushButton(QStringLiteral("移除"), this);
+    m_upBtn   = new QPushButton(qtTrId("上移"), this);
+    m_downBtn = new QPushButton(qtTrId("下移"), this);
+    m_removeBtn = new QPushButton(qtTrId("移除"), this);
     m_upBtn->setObjectName(QStringLiteral("clUp"));
     m_downBtn->setObjectName(QStringLiteral("clDown"));
     m_removeBtn->setObjectName(QStringLiteral("clRemove"));
 
     m_layout = new QComboBox(this);
     m_layout->setObjectName(QStringLiteral("clLayout"));
-    m_layout->addItem(QStringLiteral("横向"));
-    m_layout->addItem(QStringLiteral("纵向"));
-    m_layout->addItem(QStringLiteral("网格"));
+    m_layout->addItem(qtTrId("横向"));
+    m_layout->addItem(qtTrId("纵向"));
+    m_layout->addItem(qtTrId("网格"));
 
     m_spacing = new QSpinBox(this);
     m_spacing->setObjectName(QStringLiteral("clSpacing"));
@@ -128,16 +126,16 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
 
     m_format = new QComboBox(this);
     m_format->setObjectName(QStringLiteral("clFormat"));
-    m_format->addItem(QStringLiteral("PNG(无损)"), QStringLiteral("png"));
+    m_format->addItem(qtTrId("PNG(无损)"), QStringLiteral("png"));
     m_format->addItem(QStringLiteral("JPG"), QStringLiteral("jpg"));
 
     m_info = new QLabel(this);
     m_info->setObjectName(QStringLiteral("clInfo"));
 
-    m_export = new QPushButton(QStringLiteral("导出拼接图…"), this);
+    m_export = new QPushButton(qtTrId("导出拼接图…"), this);
     m_export->setObjectName(QStringLiteral("clExport"));
     m_export->setDefault(true);
-    auto* closeBtn = new QPushButton(QStringLiteral("关闭"), this);
+    auto* closeBtn = new QPushButton(qtTrId("关闭"), this);
 
     // 清单 + 重排按钮
     auto* listBtns = new QHBoxLayout;
@@ -147,12 +145,12 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     listBtns->addStretch(1);
 
     auto* form = new QFormLayout;
-    form->addRow(QStringLiteral("布局"), m_layout);
-    form->addRow(QStringLiteral("间距"), m_spacing);
-    m_columnsLabel = new QLabel(QStringLiteral("网格列数"), this);
+    form->addRow(qtTrId("布局"), m_layout);
+    form->addRow(qtTrId("间距"), m_spacing);
+    m_columnsLabel = new QLabel(qtTrId("网格列数"), this);
     form->addRow(m_columnsLabel, m_columns);
-    form->addRow(QStringLiteral("底色"), m_bgBtn);
-    form->addRow(QStringLiteral("格式"), m_format);
+    form->addRow(qtTrId("底色"), m_bgBtn);
+    form->addRow(qtTrId("格式"), m_format);
 
     auto* btnRow = new QHBoxLayout;
     btnRow->addWidget(closeBtn);
@@ -160,7 +158,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     btnRow->addWidget(m_export);
 
     auto* right = new QVBoxLayout;
-    right->addWidget(new QLabel(QStringLiteral("参与拼接（可重排/移除）"), this));
+    right->addWidget(new QLabel(qtTrId("参与拼接（可重排/移除）"), this));
     right->addWidget(m_list, /*stretch*/ 1);
     right->addLayout(listBtns);
     right->addLayout(form);
@@ -220,7 +218,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     });
 
     refreshList();
-    m_info->setText(QStringLiteral("正在加载图片…"));
+    m_info->setText(qtTrId("正在加载图片…"));
     m_export->setEnabled(false);
     m_upBtn->setEnabled(false);
     m_downBtn->setEnabled(false);
@@ -320,7 +318,7 @@ void CollageDialog::rebuild() {
     if (m_images.isEmpty()) {
         m_composite = QImage();
         m_preview->setImage(m_composite);
-        m_info->setText(QStringLiteral("无可拼接的图片"));
+        m_info->setText(qtTrId("无可拼接的图片"));
         m_export->setEnabled(false);
         m_upBtn->setEnabled(false);
         m_downBtn->setEnabled(false);
@@ -331,7 +329,7 @@ void CollageDialog::rebuild() {
     m_downBtn->setEnabled(true);
     m_removeBtn->setEnabled(true);
     m_export->setEnabled(false);
-    m_info->setText(QStringLiteral("正在生成预览…"));
+    m_info->setText(qtTrId("正在生成预览…"));
     if (m_composeRunning) m_composePending = true;
     else m_rebuildTimer->start();
 }
@@ -363,20 +361,20 @@ void CollageDialog::applyComposite(const QImage& image) {
     m_preview->setImage(m_composite);
     if (m_composite.isNull()) {
         m_info->setText(m_images.isEmpty()
-                            ? QStringLiteral("无可拼接的图片")
-                            : QStringLiteral("无法生成预览（尺寸或内存超出限制）"));
+                            ? qtTrId("无可拼接的图片")
+                            : qtTrId("无法生成预览（尺寸或内存超出限制）"));
         m_export->setEnabled(false);
         return;
     }
-    QString t = QStringLiteral("%1 张 · 输出 %2×%3")
+    QString t = qtTrId("%1 张 · 输出 %2×%3")
                     .arg(m_images.size()).arg(m_composite.width()).arg(m_composite.height());
-    if (m_truncated) t += QStringLiteral("（已取前 %1 张）").arg(int(kMaxImages));
+    if (m_truncated) t += qtTrId("（已取前 %1 张）").arg(int(kMaxImages));
     m_info->setText(t);
     m_export->setEnabled(true);
 }
 
 void CollageDialog::onPickBackground() {
-    const QColor c = QColorDialog::getColor(m_background, this, QStringLiteral("选择底色"));
+    const QColor c = QColorDialog::getColor(m_background, this, qtTrId("选择底色"));
     if (!c.isValid()) return;
     m_background = c;
     paintSwatch(m_bgBtn, m_background);
@@ -413,21 +411,22 @@ QString CollageDialog::exportTo(const QString& filePath) {
 void CollageDialog::onExport() {
     if (m_composite.isNull()) return;
     const QString suffix = currentSuffix();
-    const QString base = m_baseName.isEmpty() ? QStringLiteral("拼接") : m_baseName;
-    const QString defName = QStringLiteral("%1_拼接.%2").arg(base, suffix);
+    const QString base = m_baseName.isEmpty() ? qtTrId("拼接") : m_baseName;
+    const QString defName = qtTrId("%1_拼接.%2").arg(base, suffix);
     const QString filter = (suffix == QStringLiteral("png"))
                                ? QStringLiteral("PNG (*.png)") : QStringLiteral("JPG (*.jpg)");
     QString path = QFileDialog::getSaveFileName(
-        this, QStringLiteral("导出拼接图"), defName, filter);
+        this, qtTrId("导出拼接图"), defName, filter);
     if (path.isEmpty()) return;
     path = withSuffix(path, suffix);   // 无后缀补上所选格式,避免 saveTo 无从判格式而失败
     const QString written = exportTo(path);
     if (written.isEmpty())
-        QMessageBox::warning(this, QStringLiteral("图片拼接"),
-                             QStringLiteral("导出失败。"));
+        QMessageBox::warning(this, qtTrId("图片拼接"),
+                             qtTrId("导出失败。"));
     else
-        QMessageBox::information(this, QStringLiteral("图片拼接"),
-                                 QStringLiteral("已导出：\n%1").arg(written));
+        QMessageBox::information(this, qtTrId("图片拼接"),
+                                 qtTrId("已导出：%1%2")
+                                     .arg(QLatin1Char('\n')).arg(written));
 }
 
 void CollageDialog::closeEvent(QCloseEvent* event) {
@@ -435,7 +434,7 @@ void CollageDialog::closeEvent(QCloseEvent* event) {
         m_closeWhenIdle = true;
         m_cancelFlag->store(true, std::memory_order_release);
         m_rebuildTimer->stop();
-        m_info->setText(QStringLiteral("正在停止…"));
+        m_info->setText(qtTrId("正在停止…"));
         hide();
         event->ignore();
         return;

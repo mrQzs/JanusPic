@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "InfoManagerModel.h"
-
 #include <QSet>
-
 #include <QFileInfo>
 #include <QMap>
 
@@ -15,24 +14,24 @@ QString friendlyLabel(const janus::core::ExifEntryInfo& e) {
     using janus::core::ExifGroup;
     if (e.group == ExifGroup::Gps) {
         switch (e.tag) {
-        case 0x0002: return QStringLiteral("GPS 纬度");
-        case 0x0004: return QStringLiteral("GPS 经度");
+        case 0x0002: return qtTrId("GPS 纬度");
+        case 0x0004: return qtTrId("GPS 经度");
         default:     return e.key;
         }
     }
     switch (e.tag) {
-    case 0x010F: return QStringLiteral("相机制造商");
-    case 0x0110: return QStringLiteral("相机型号");
-    case 0x0112: return QStringLiteral("方向");
-    case 0x0131: return QStringLiteral("软件");
-    case 0x9003: return QStringLiteral("拍摄时间");
-    case 0x829A: return QStringLiteral("曝光时间");
-    case 0x829D: return QStringLiteral("光圈");
+    case 0x010F: return qtTrId("相机制造商");
+    case 0x0110: return qtTrId("相机型号");
+    case 0x0112: return qtTrId("方向");
+    case 0x0131: return qtTrId("软件");
+    case 0x9003: return qtTrId("拍摄时间");
+    case 0x829A: return qtTrId("曝光时间");
+    case 0x829D: return qtTrId("光圈");
     case 0x8827: return QStringLiteral("ISO");
-    case 0x920A: return QStringLiteral("焦距");
-    case 0xA432: return QStringLiteral("镜头规格");
-    case 0xA433: return QStringLiteral("镜头制造商");
-    case 0xA434: return QStringLiteral("镜头型号");
+    case 0x920A: return qtTrId("焦距");
+    case 0xA432: return qtTrId("镜头规格");
+    case 0xA433: return qtTrId("镜头制造商");
+    case 0xA434: return qtTrId("镜头型号");
     default:     return e.key;
     }
 }
@@ -61,22 +60,22 @@ QVector<PropertyGroup> groupImageProperties(const QString& fileName,
         0x9204 /*曝光补偿*/, 0x9207 /*测光模式*/, 0x9209 /*闪光灯*/,
         0x920A /*焦距*/,
     };
-    struct Section { ExifGroup group; const char16_t* title; };
+    struct Section { ExifGroup group; const char* titleId; };
     static constexpr Section kSections[] = {
-        {ExifGroup::Basic,  u"基本"},
-        {ExifGroup::Camera, u"相机"},
-        {ExifGroup::Camera, u"曝光"},   // 同源 Camera,按 tag 拆分
-        {ExifGroup::Lens,   u"镜头"},
-        {ExifGroup::Gps,    u"GPS"},
-        {ExifGroup::Misc,   u"杂项"},
+        {ExifGroup::Basic,  QT_TRID_NOOP("基本")},
+        {ExifGroup::Camera, QT_TRID_NOOP("相机")},
+        {ExifGroup::Camera, QT_TRID_NOOP("曝光")},   // 同源 Camera,按 tag 拆分
+        {ExifGroup::Lens,   QT_TRID_NOOP("镜头")},
+        {ExifGroup::Gps,    QT_TRID_NOOP("GPS")},
+        {ExifGroup::Misc,   QT_TRID_NOOP("杂项")},
     };
     QVector<PropertyGroup> groups;
     for (const auto& sec : kSections) {
         PropertyGroup g;
-        g.title = QString::fromUtf16(sec.title);
-        const bool exposureSection = g.title == QStringLiteral("曝光");
+        g.title = qtTrId(sec.titleId);
+        const bool exposureSection = g.title == qtTrId("曝光");
         if (sec.group == ExifGroup::Basic)
-            g.rows.push_back({QStringLiteral("文件名"), fileName, false});
+            g.rows.push_back({qtTrId("文件名"), fileName, false});
         if (!meta.isEmpty()) {
             for (const auto& e : meta.all) {
                 if (e.group != sec.group) continue;
@@ -97,7 +96,7 @@ QStringList deriveTags(const janus::core::ImageMetadata& meta, const QString& fi
     if (!suffix.isEmpty())
         tags << (suffix == QStringLiteral("JPG") ? QStringLiteral("JPEG") : suffix);
     if (!meta.gpsLatitude.isEmpty() || !meta.gpsLongitude.isEmpty())
-        tags << QStringLiteral("含 GPS");
+        tags << qtTrId("含 GPS");
     return tags;
 }
 
@@ -123,18 +122,18 @@ HistoryBucket historyBucketOf(const QDateTime& when, const QDate& today) {
 
 QVector<HistoryGroup> groupRecent(const QList<janus::core::RecentEntry>& entries,
                                   const QDate& today) {
-    struct Def { HistoryBucket bucket; const char16_t* title; };
+    struct Def { HistoryBucket bucket; const char* titleId; };
     static constexpr Def kDefs[] = {
-        {HistoryBucket::Today,     u"今天"},
-        {HistoryBucket::Yesterday, u"昨天"},
-        {HistoryBucket::ThisWeek,  u"本周"},
-        {HistoryBucket::Earlier,   u"更早"},
+        {HistoryBucket::Today,     QT_TRID_NOOP("今天")},
+        {HistoryBucket::Yesterday, QT_TRID_NOOP("昨天")},
+        {HistoryBucket::ThisWeek,  QT_TRID_NOOP("本周")},
+        {HistoryBucket::Earlier,   QT_TRID_NOOP("更早")},
     };
     QVector<HistoryGroup> groups;
     for (const auto& def : kDefs) {
         HistoryGroup g;
         g.bucket = def.bucket;
-        g.title = QString::fromUtf16(def.title);
+        g.title = qtTrId(def.titleId);
         for (const auto& e : entries) {
             if (e.path.isEmpty()) continue;
             if (historyBucketOf(e.lastOpened, today) != def.bucket) continue;
@@ -153,13 +152,13 @@ QVector<HistoryGroup> groupRecent(const QList<janus::core::RecentEntry>& entries
 QString pluginStateText(janus::plugin::PluginState state) {
     using janus::plugin::PluginState;
     switch (state) {
-    case PluginState::Unloaded:    return QStringLiteral("未加载");
-    case PluginState::Loaded:      return QStringLiteral("已加载");
-    case PluginState::Initialized: return QStringLiteral("已启用");
-    case PluginState::Active:      return QStringLiteral("运行中");
-    case PluginState::Error:       return QStringLiteral("错误");
+    case PluginState::Unloaded:    return qtTrId("未加载");
+    case PluginState::Loaded:      return qtTrId("已加载");
+    case PluginState::Initialized: return qtTrId("已启用");
+    case PluginState::Active:      return qtTrId("运行中");
+    case PluginState::Error:       return qtTrId("错误");
     }
-    return QStringLiteral("未知");
+    return qtTrId("未知");
 }
 
 QVector<PluginGroup> groupPluginsByTier(const QList<janus::plugin::PluginEntry>& entries) {

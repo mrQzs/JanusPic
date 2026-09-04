@@ -1,10 +1,8 @@
+#include <QCoreApplication>
 #include "NavEdgeArrow.h"
-
 #include "janus/ui/IconRepository.h"
-
 #include <QPainter>
 #include <QPen>
-
 #include <algorithm>
 
 namespace janus::ui {
@@ -14,8 +12,8 @@ NavEdgeArrow::NavEdgeArrow(Direction dir, QWidget* parent)
     const bool prev = (dir == Direction::Prev);
     setObjectName(prev ? QStringLiteral("navPrevArrow")
                        : QStringLiteral("navNextArrow"));
-    setToolTip(prev ? QStringLiteral("上一张 (←)") : QStringLiteral("下一张 (→)"));
-    setAccessibleName(prev ? QStringLiteral("上一张") : QStringLiteral("下一张"));
+    setToolTip(prev ? qtTrId("上一张 (←)") : qtTrId("下一张 (→)"));
+    setAccessibleName(prev ? qtTrId("上一张") : qtTrId("下一张"));
     setCursor(Qt::PointingHandCursor);
     // 品牌双色(logo 青/品红),恒定不随主题;底盘未 retint 前以调色板近似
     // (无主题服务的测试等),避免画出无效色。

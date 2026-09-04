@@ -1,17 +1,19 @@
 ﻿# JanusPic 绿色版打包脚本
-# 白名单式收集 build/vs-x64-opencv/bin/Release 运行时集合,剔除测试产物与
+# 白名单式收集 build/vs-x64/bin/Release 运行时集合,剔除测试产物与
 # 开发残留,附带 VC143 CRT(app-local,免装 redist),产出:
 #   dist/JanusPic-<ver>-portable-x64/  +  同名 .zip
-# 前置:已完成 Release 构建(cmake --build build/vs-x64-opencv --config Release)。
+# 前置:已完成 Release 构建(cmake --build build/vs-x64 --config Release)。
 param(
     # 留空则自动从顶层 CMakeLists.txt 的 project(VERSION ...) 解析。
-    [string]$Version = ""
+    [string]$Version = "",
+    [string]$BuildDir = "",
+    [string]$OutputDir = ""
 )
 $ErrorActionPreference = "Stop"
 
 $repo = Split-Path -Parent $PSScriptRoot
-$src  = Join-Path $repo "build\vs-x64-opencv\bin\Release"
-$dist = Join-Path $repo "dist"
+$src  = if ($BuildDir) { $BuildDir } else { Join-Path $repo "build\vs-x64\bin\Release" }
+$dist = if ($OutputDir) { $OutputDir } else { Join-Path $repo "dist" }
 
 if (-not (Test-Path (Join-Path $src "JanusPic.exe"))) {
     throw "未找到 $src\JanusPic.exe,请先完成 Release 构建。"
@@ -21,13 +23,27 @@ if (-not $Version) {
     if (-not $m) { throw "无法从 CMakeLists.txt 解析版本号,请用 -Version 显式指定。" }
     $Version = $m.Matches[0].Groups[1].Value
 }
+if ($Version -notmatch '^\d+\.\d+\.\d+$') {
+    throw "版本号必须为 x.y.z: $Version"
+}
+$src = (Resolve-Path -LiteralPath $src).Path
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
+$dist = (Resolve-Path -LiteralPath $dist).Path
 
 $name = "JanusPic-$Version-portable-x64"
 $out  = Join-Path $dist $name
 $zip  = Join-Path $dist "$name.zip"
 
-if (Test-Path $out) { Remove-Item -Recurse -Force $out }
-if (Test-Path $zip) { Remove-Item -Force $zip }
+$distPrefix = $dist.TrimEnd([IO.Path]::DirectorySeparatorChar,
+                            [IO.Path]::AltDirectorySeparatorChar) `
+            + [IO.Path]::DirectorySeparatorChar
+$outFull = [IO.Path]::GetFullPath($out)
+if (-not $outFull.StartsWith($distPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "拒绝删除输出目录之外的路径: $outFull"
+}
+
+if (Test-Path -LiteralPath $outFull) { Remove-Item -LiteralPath $outFull -Recurse -Force }
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # --- 1. 根目录文件:exe + 运行时 DLL(排除测试产物) ---
@@ -35,13 +51,14 @@ New-Item -ItemType Directory -Force $out | Out-Null
 # tiff.dll 第二字母小写,不会误伤。txt/csv 等开发残渣被扩展名白名单挡掉。
 $rootFiles = Get-ChildItem $src -File | Where-Object {
     $_.Extension -in ".exe", ".dll" -and
-    $_.Name -cnotmatch '^t[A-Z]'
+    $_.Name -cnotmatch '^t[A-Z]' -and
+    $_.Name -cnotmatch '^test-'
 }
 foreach ($f in $rootFiles) { Copy-Item $f.FullName $out }
 
 # --- 2. Qt 插件目录 + 产品插件目录(Testing/、plugin-manager-fixtures/ 等测试目录不在清单) ---
 $dirs = @("generic", "iconengines", "imageformats", "networkinformation",
-          "platforms", "sqldrivers", "styles", "tls", "plugins")
+          "platforms", "sqldrivers", "styles", "tls", "translations", "plugins")
 foreach ($d in $dirs) {
     $p = Join-Path $src $d
     if (Test-Path $p) { Copy-Item -Recurse $p (Join-Path $out $d) }
@@ -82,6 +99,7 @@ Set-Content -Path (Join-Path $out "绿色版说明.txt") -Value $readme -Encodin
 # --- 5. 校验:不应存在任何测试产物/残渣 ---
 $leak = Get-ChildItem $out -Recurse -File | Where-Object {
     $_.Name -cmatch '^t[A-Z]' -or
+    $_.Name -cmatch '^test-' -or
     ($_.Extension -in ".txt", ".csv" -and $_.Name -ne "绿色版说明.txt")
 }
 if ($leak) {

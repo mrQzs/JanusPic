@@ -64,7 +64,7 @@ if(NOT DEFINED JANUS_QT_ROOT)
 endif()
 list(APPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets LinguistTools)
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------
@@ -90,6 +90,23 @@ add_subdirectory(plugins)
 
 enable_testing()
 add_subdirectory(tests)
+
+# A2:one application catalog covers the host, shared modules and all bundled
+# plugins.  It is embedded into both the product and the translation smoke
+# test, while update_translations remains available for maintainers.
+set(_janus_translation_sources
+    JanusPic janus-base janus-plugin-sdk janus-core janus-ui
+    sorting favorites keybindings geometry resize color-adjust auto-enhance
+    mosaic watermark annotation frame filters redeye magnifier convert batch
+    palette image-to-pdf long-image-split collage)
+qt_add_translations(
+    TARGETS JanusPic tTranslationManager
+    SOURCE_TARGETS ${_janus_translation_sources}
+    TS_FILES "${CMAKE_SOURCE_DIR}/translations/januspic_en_US.ts"
+    RESOURCE_PREFIX "/i18n"
+    LUPDATE_TARGET janus_update_translations
+    LRELEASE_TARGET release_translations_januspic
+    LUPDATE_OPTIONS -no-obsolete)
 
 # Note: windeployqt is wired up inside app/CMakeLists.txt because
 # add_custom_command(TARGET ...) must live in the same directory the target

@@ -1,8 +1,7 @@
+#include <QCoreApplication>
 #include "InfoManagerDialog.h"
-
 #include "ImageHistogram.h"
 #include "InfoManagerModel.h"
-
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFileInfo>
@@ -33,7 +32,7 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
                                      Page initialPage,
                                      QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle(QStringLiteral("信息与管理"));
+    setWindowTitle(qtTrId("信息与管理"));
     resize(760, 520);
 
     auto* root = new QVBoxLayout(this);
@@ -42,9 +41,9 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
     m_rail = new QListWidget(this);
     m_rail->setObjectName(QStringLiteral("infoRail"));
     m_rail->setFixedWidth(150);
-    m_rail->addItem(QStringLiteral("属性"));
-    m_rail->addItem(QStringLiteral("浏览历史"));
-    m_rail->addItem(QStringLiteral("插件管理"));
+    m_rail->addItem(qtTrId("属性"));
+    m_rail->addItem(qtTrId("浏览历史"));
+    m_rail->addItem(qtTrId("插件管理"));
     body->addWidget(m_rail);
 
     m_stack = new QStackedWidget(this);
@@ -86,7 +85,7 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     auto* dims = new QLabel(aside);
     dims->setObjectName(QStringLiteral("propDims"));
     dims->setAlignment(Qt::AlignCenter);
-    auto* histLbl = new QLabel(QStringLiteral("直方图 · RGB"), aside);
+    auto* histLbl = new QLabel(qtTrId("直方图 · RGB"), aside);
     auto* histo = new HistogramView(aside);
     auto* tags = new QLabel(aside);
     tags->setObjectName(QStringLiteral("propTags"));
@@ -119,9 +118,9 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     auto* inner = new QWidget;
     auto* vbox = new QVBoxLayout(inner);
     if (image.isNull())
-        vbox->addWidget(new QLabel(QStringLiteral("无打开图像"), inner));
+        vbox->addWidget(new QLabel(qtTrId("无打开图像"), inner));
     else if (meta.isEmpty())
-        vbox->addWidget(new QLabel(QStringLiteral("此图片无 EXIF 信息"), inner));
+        vbox->addWidget(new QLabel(qtTrId("此图片无 EXIF 信息"), inner));
     const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     for (const auto& g : groupImageProperties(fileName, meta)) {
         auto* head = new QLabel(g.title, inner);
@@ -143,7 +142,7 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     auto* rightCol = new QVBoxLayout;
     rightCol->addWidget(scroll, 1);
     auto* footRow = new QHBoxLayout;
-    auto* copyAll = new QPushButton(QStringLiteral("复制全部"), page);
+    auto* copyAll = new QPushButton(qtTrId("复制全部"), page);
     copyAll->setObjectName(QStringLiteral("propCopyAll"));
     copyAll->setAutoDefault(false);
     connect(copyAll, &QPushButton::clicked, this, [fileName, meta] {
@@ -156,7 +155,7 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
         QGuiApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
     });
     footRow->addWidget(copyAll);
-    auto* showIn = new QPushButton(QStringLiteral("在文件夹中显示"), page);
+    auto* showIn = new QPushButton(qtTrId("在文件夹中显示"), page);
     showIn->setObjectName(QStringLiteral("propShowInFolder"));
     showIn->setAutoDefault(false);
     connect(showIn, &QPushButton::clicked, this,
@@ -176,14 +175,14 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
     // 历史搜索(文件名过滤)+ 计数(设计 P10)。
     auto* search = new QLineEdit(page);
     search->setObjectName(QStringLiteral("histSearch"));
-    search->setPlaceholderText(QStringLiteral("搜索历史文件名…"));
+    search->setPlaceholderText(qtTrId("搜索历史文件名…"));
     search->setClearButtonEnabled(true);
     v->addWidget(search);
 
     auto* tree = new QTreeWidget(page);
     tree->setObjectName(QStringLiteral("histList"));
     tree->setColumnCount(2);
-    tree->setHeaderLabels({QStringLiteral("文件"), QStringLiteral("最近打开")});
+    tree->setHeaderLabels({qtTrId("文件"), qtTrId("最近打开")});
     tree->setRootIsDecorated(true);
     tree->setUniformRowHeights(true);
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -209,13 +208,13 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
     }
 
     auto* footRowH = new QHBoxLayout;
-    auto* clear = new QPushButton(QStringLiteral("清空历史"), page);
+    auto* clear = new QPushButton(qtTrId("清空历史"), page);
     clear->setObjectName(QStringLiteral("histClear"));
     clear->setAutoDefault(false);
     footRowH->addWidget(clear);
     auto* histCount = new QLabel(page);
     histCount->setObjectName(QStringLiteral("histCount"));
-    histCount->setText(QStringLiteral("最近 %1 张").arg(recent.size()));
+    histCount->setText(qtTrId("最近 %1 张").arg(recent.size()));
     footRowH->addStretch(1);
     footRowH->addWidget(histCount);
     v->addLayout(footRowH);
@@ -259,12 +258,12 @@ QWidget* InfoManagerDialog::buildPluginsPage(janus::plugin::IPluginManager* plug
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("infoPluginsPage"));
     auto* v = new QVBoxLayout(page);
-    v->addWidget(new QLabel(QStringLiteral("切换启停将在下次启动生效。"), page));
+    v->addWidget(new QLabel(qtTrId("切换启停将在下次启动生效。"), page));
 
     auto* tree = new QTreeWidget(page);
     tree->setObjectName(QStringLiteral("plugList"));
     tree->setColumnCount(3);
-    tree->setHeaderLabels({QStringLiteral("插件"), QStringLiteral("状态"), QStringLiteral("启用")});
+    tree->setHeaderLabels({qtTrId("插件"), qtTrId("状态"), qtTrId("启用")});
     tree->setRootIsDecorated(true);
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     v->addWidget(tree, 1);

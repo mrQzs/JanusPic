@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "BatchEngine.h"
-
 #include "janus/core/SafeSaver.h"
-
 #include <QColorSpace>
 #include <QDir>
 #include <QFileInfo>
@@ -9,7 +8,6 @@
 #include <QImageWriter>
 #include <QSaveFile>
 #include <QTransform>
-
 #include <algorithm>
 #include <cmath>
 
@@ -122,14 +120,14 @@ QByteArray writerFormatFor(const QString& fmt) {
 
 QString stepTitle(StepType type) {
     switch (type) {
-    case StepType::Resize:      return QStringLiteral("调整尺寸");
-    case StepType::ColorPreset: return QStringLiteral("调色预设");
-    case StepType::Watermark:   return QStringLiteral("添加水印");
-    case StepType::CropRatio:   return QStringLiteral("裁剪比例");
-    case StepType::Frame:       return QStringLiteral("添加边框");
-    case StepType::AutoEnhance: return QStringLiteral("自动增强");
-    case StepType::RotateExif:  return QStringLiteral("旋转 / 拉直");
-    case StepType::Filter:      return QStringLiteral("套用滤镜");
+    case StepType::Resize:      return qtTrId("调整尺寸");
+    case StepType::ColorPreset: return qtTrId("调色预设");
+    case StepType::Watermark:   return qtTrId("添加水印");
+    case StepType::CropRatio:   return qtTrId("裁剪比例");
+    case StepType::Frame:       return qtTrId("添加边框");
+    case StepType::AutoEnhance: return qtTrId("自动增强");
+    case StepType::RotateExif:  return qtTrId("旋转 / 拉直");
+    case StepType::Filter:      return qtTrId("套用滤镜");
     }
     return {};
 }
@@ -137,30 +135,30 @@ QString stepTitle(StepType type) {
 QString stepSummary(const Step& step) {
     switch (step.type) {
     case StepType::Resize:
-        return QStringLiteral("长边 %1 px · Lanczos%2")
+        return qtTrId("长边 %1 px · Lanczos%2")
             .arg(step.longEdge)
-            .arg(step.noUpscale ? QStringLiteral(" · 不放大") : QString());
+            .arg(step.noUpscale ? qtTrId(" · 不放大") : QString());
     case StepType::ColorPreset:
-        return QStringLiteral("应用预设 %1 · 强度 %2%")
+        return qtTrId("应用预设 %1 · 强度 %2%")
             .arg(step.presetName)
             .arg(qRound(step.strength * 100));
     case StepType::Watermark:
-        return QStringLiteral("文字 %1 · 右下 · 不透明度 %2%")
+        return qtTrId("文字 %1 · 右下 · 不透明度 %2%")
             .arg(step.wmText)
             .arg(qRound(step.wmOpacity * 100));
     case StepType::CropRatio:
-        return QStringLiteral("统一裁切到 %1 : %2 · 居中")
+        return qtTrId("统一裁切到 %1 : %2 · 居中")
             .arg(step.cropW).arg(step.cropH);
     case StepType::Frame:
-        return QStringLiteral("白色 %1% 描边%2")
+        return qtTrId("白色 %1% 描边%2")
             .arg(qRound(step.framePercent * 100))
-            .arg(step.frameExifCaption ? QStringLiteral(" + EXIF 铭牌") : QString());
+            .arg(step.frameExifCaption ? qtTrId(" + EXIF 铭牌") : QString());
     case StepType::AutoEnhance:
-        return QStringLiteral("一键对比度 / 白平衡（灰世界）");
+        return qtTrId("一键对比度 / 白平衡（灰世界）");
     case StepType::RotateExif:
-        return QStringLiteral("按 EXIF 方向自动校正");
+        return qtTrId("按 EXIF 方向自动校正");
     case StepType::Filter:
-        return QStringLiteral("滤镜 %1 · 强度 %2%")
+        return qtTrId("滤镜 %1 · 强度 %2%")
             .arg(step.presetName)
             .arg(qRound(step.strength * 100));
     }
@@ -298,7 +296,7 @@ QString writeOutput(const QImage& img, const QString& sourcePath,
     // H3:落地路径规范化后须仍在输出根内,否则拒写(命名模板 ..\/绝对路径逃逸)。
     if (!pathWithinDir(wanted, spec.dir)) {
         if (skipped) *skipped = true;
-        if (note) *note = QStringLiteral("命名模板越出输出目录,已跳过");
+        if (note) *note = qtTrId("命名模板越出输出目录,已跳过");
         return {};
     }
     const QString target = resolveConflict(wanted, spec.conflict);
@@ -319,7 +317,7 @@ QString writeOutput(const QImage& img, const QString& sourcePath,
         // SavedClean 的退化原因不止"源无 EXIF"(还有无 libexif/序列化失败),
         // 按 SafeSaver 约定用通用表述。
         if (note && result == SafeSaver::Result::SavedClean)
-            *note = QStringLiteral("未保留拍摄参数 · 输出不含元数据");
+            *note = qtTrId("未保留拍摄参数 · 输出不含元数据");
         return target;
     }
 

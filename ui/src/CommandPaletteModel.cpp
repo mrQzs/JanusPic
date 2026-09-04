@@ -1,11 +1,10 @@
 #include "CommandPaletteModel.h"
-
+#include <QCoreApplication>
 #include <QAction>
 #include <QKeySequence>
 #include <QMenu>
 #include <QMenuBar>
 #include <QRegularExpression>
-
 #include <algorithm>
 
 namespace janus::ui {
@@ -27,89 +26,89 @@ int fuzzyScore(const QString& query, const QString& title) {
 namespace {
 
 // palette.js CMDS 转录：清洗标题 → {关键词, 插件码}。
-struct DesignMeta { const char* title; const char* kw; const char* code; };
+struct DesignMeta { const char* titleId; const char* kw; const char* code; };
 const DesignMeta kDesignMeta[] = {
-    {"打开", "open file dakai", ""},
-    {"打开文件夹", "open folder wenjianjia", ""},
-    {"浏览历史", "history lishi recent", ""},
-    {"属性", "properties exif shuxing", ""},
-    {"安全另存为", "save export anquan lingcun", ""},
-    {"快速另存为 PNG", "save png kuaisu", ""},
-    {"快速另存为 JPG", "save jpg kuaisu", ""},
-    {"适应窗口", "fit shiying", ""},
-    {"实际大小", "actual shiji 100", ""},
-    {"放大", "zoom in fangda", ""},
-    {"缩小", "zoom out suoxiao", ""},
-    {"向右旋转 90°", "rotate right xuanzhuan", ""},
-    {"向左旋转 90°", "rotate left xuanzhuan", ""},
-    {"水平翻转", "flip horizontal fanzhuan", ""},
-    {"垂直翻转", "flip vertical fanzhuan", ""},
-    {"上一张", "previous shangyizhang", ""},
-    {"下一张", "next xiayizhang", ""},
-    {"缩略图栏", "thumbnails suolvetu", ""},
-    {"图像信息 HUD", "hud info tuxiang xinxi", ""},
-    {"颜色拾取", "color picker quse", ""},
-    {"鸟瞰图", "aerial navigator niaokan", ""},
-    {"全屏", "fullscreen quanping", ""},
-    {"查找文件名", "find search chazhao", ""},
-    {"旋转 180°", "rotate 180", "P11"},
-    {"任意角度旋转", "rotate angle renyi", "P11"},
-    {"裁剪旋转", "crop rotate caijian", "P11"},
-    {"无损旋转 JPEG", "lossless rotate wusun jpeg", "P11"},
-    {"调色", "color adjust tiaose curves", "P13"},
-    {"缩放尺寸", "resize scale suofang chicun", "P12"},
-    {"滤镜库", "filter lut lvjing cube", "P19"},
-    {"自动白平衡（灰世界）", "auto white balance baipingheng", "P14"},
-    {"自动增强", "auto enhance zengqiang retinex clahe", "P14"},
-    {"马赛克工作台", "mosaic masaike", "P15"},
-    {"添加水印", "watermark shuiyin", "P16"},
-    {"加边框", "border frame biankuang", "P18"},
-    {"标注工作台", "annotate biaozhu", "P17"},
-    {"标注：矩形", "annotate rect biaozhu", "P17"},
-    {"标注：箭头", "annotate arrow biaozhu", "P17"},
-    {"标注：文字（框选定位）", "annotate text biaozhu", "P17"},
-    {"红眼消除", "red eye hongyan", "P20"},
-    {"收藏 / 取消收藏", "favorite star shoucang", "P02"},
-    {"收藏夹", "favorites shoucangjia", "P02"},
-    {"快捷键管理器", "shortcut keymap kuaijiejian", "P08"},
-    {"全屏放大镜", "magnifier loupe fangdajing", "P21"},
-    {"格式转换 / RAW 冲洗", "convert raw geshi zhuanhuan", "P22"},
-    {"批量处理", "batch pipeline piliang chuli", "P20"},
-    {"设置", "settings shezhi preferences", ""},
-    {"插件中心", "plugin manager chajian", ""},
-    {"关于 JanusPic", "about guanyu", ""},
+    {QT_TRID_NOOP("打开"), "open file dakai", ""},
+    {QT_TRID_NOOP("打开文件夹"), "open folder wenjianjia", ""},
+    {QT_TRID_NOOP("浏览历史"), "history lishi recent", ""},
+    {QT_TRID_NOOP("属性"), "properties exif shuxing", ""},
+    {QT_TRID_NOOP("安全另存为"), "save export anquan lingcun", ""},
+    {QT_TRID_NOOP("快速另存为 PNG"), "save png kuaisu", ""},
+    {QT_TRID_NOOP("快速另存为 JPG"), "save jpg kuaisu", ""},
+    {QT_TRID_NOOP("适应窗口"), "fit shiying", ""},
+    {QT_TRID_NOOP("实际大小"), "actual shiji 100", ""},
+    {QT_TRID_NOOP("放大"), "zoom in fangda", ""},
+    {QT_TRID_NOOP("缩小"), "zoom out suoxiao", ""},
+    {QT_TRID_NOOP("向右旋转 90°"), "rotate right xuanzhuan", ""},
+    {QT_TRID_NOOP("向左旋转 90°"), "rotate left xuanzhuan", ""},
+    {QT_TRID_NOOP("水平翻转"), "flip horizontal fanzhuan", ""},
+    {QT_TRID_NOOP("垂直翻转"), "flip vertical fanzhuan", ""},
+    {QT_TRID_NOOP("上一张"), "previous shangyizhang", ""},
+    {QT_TRID_NOOP("下一张"), "next xiayizhang", ""},
+    {QT_TRID_NOOP("缩略图栏"), "thumbnails suolvetu", ""},
+    {QT_TRID_NOOP("图像信息 HUD"), "hud info tuxiang xinxi", ""},
+    {QT_TRID_NOOP("颜色拾取"), "color picker quse", ""},
+    {QT_TRID_NOOP("鸟瞰图"), "aerial navigator niaokan", ""},
+    {QT_TRID_NOOP("全屏"), "fullscreen quanping", ""},
+    {QT_TRID_NOOP("查找文件名"), "find search chazhao", ""},
+    {QT_TRID_NOOP("旋转 180°"), "rotate 180", "P11"},
+    {QT_TRID_NOOP("任意角度旋转"), "rotate angle renyi", "P11"},
+    {QT_TRID_NOOP("裁剪旋转"), "crop rotate caijian", "P11"},
+    {QT_TRID_NOOP("无损旋转 JPEG"), "lossless rotate wusun jpeg", "P11"},
+    {QT_TRID_NOOP("调色"), "color adjust tiaose curves", "P13"},
+    {QT_TRID_NOOP("缩放尺寸"), "resize scale suofang chicun", "P12"},
+    {QT_TRID_NOOP("滤镜库"), "filter lut lvjing cube", "P19"},
+    {QT_TRID_NOOP("自动白平衡（灰世界）"), "auto white balance baipingheng", "P14"},
+    {QT_TRID_NOOP("自动增强"), "auto enhance zengqiang retinex clahe", "P14"},
+    {QT_TRID_NOOP("马赛克工作台"), "mosaic masaike", "P15"},
+    {QT_TRID_NOOP("添加水印"), "watermark shuiyin", "P16"},
+    {QT_TRID_NOOP("加边框"), "border frame biankuang", "P18"},
+    {QT_TRID_NOOP("标注工作台"), "annotate biaozhu", "P17"},
+    {QT_TRID_NOOP("标注：矩形"), "annotate rect biaozhu", "P17"},
+    {QT_TRID_NOOP("标注：箭头"), "annotate arrow biaozhu", "P17"},
+    {QT_TRID_NOOP("标注：文字（框选定位）"), "annotate text biaozhu", "P17"},
+    {QT_TRID_NOOP("红眼消除"), "red eye hongyan", "P20"},
+    {QT_TRID_NOOP("收藏 / 取消收藏"), "favorite star shoucang", "P02"},
+    {QT_TRID_NOOP("收藏夹"), "favorites shoucangjia", "P02"},
+    {QT_TRID_NOOP("快捷键管理器"), "shortcut keymap kuaijiejian", "P08"},
+    {QT_TRID_NOOP("全屏放大镜"), "magnifier loupe fangdajing", "P21"},
+    {QT_TRID_NOOP("格式转换 / RAW 冲洗"), "convert raw geshi zhuanhuan", "P22"},
+    {QT_TRID_NOOP("批量处理"), "batch pipeline piliang chuli", "P20"},
+    {QT_TRID_NOOP("设置"), "settings shezhi preferences", ""},
+    {QT_TRID_NOOP("插件中心"), "plugin manager chajian", ""},
+    {QT_TRID_NOOP("关于 JanusPic"), "about guanyu", ""},
     // —— 真实菜单/插件标题别名(cleanCommandTitle 后精确匹配) ——
-    {"插件管理", "plugin manager chajian", ""},
-    {"浏览", "browse liulan folder", ""},
-    {"快速另存为 WebP", "save webp kuaisu", ""},
-    {"快速另存为 TIFF", "save tiff kuaisu", ""},
-    {"打印", "print dayin", ""},
-    {"退出", "quit exit tuichu", ""},
-    {"第一张", "first diyizhang", ""},
-    {"最后一张", "last zuihouyizhang", ""},
-    {"悬浮工具栏", "float toolbar xuanfu", ""},
-    {"图像信息", "hud info tuxiang xinxi", ""},
-    {"幻灯片放映", "slideshow huandengpian", ""},
-    {"对比选片", "compare cull duibi xuanpian", ""},
-    {"双页阅读", "dual page shuangye yuedu", ""},
-    {"关于", "about guanyu", ""},
-    {"标注：矩形（框选）", "annotate rect biaozhu", "P17"},
-    {"标注：椭圆（框选）", "annotate ellipse biaozhu", "P17"},
-    {"标注：箭头（框选）", "annotate arrow biaozhu", "P17"},
-    {"标注：直线（框选）", "annotate line biaozhu", "P17"},
-    {"撤销/重做标注", "undo redo annotate biaozhu", "P17"},
-    {"裁剪 / 旋转工作台", "crop rotate caijian xuanzhuan", "P11"},
-    {"撤销/重做变换", "undo redo transform bianhuan", "P11"},
-    {"无损旋转 JPEG：右转 90°（文件）", "lossless rotate wusun jpeg", "P11"},
-    {"无损旋转 JPEG：左转 90°（文件）", "lossless rotate wusun jpeg", "P11"},
-    {"无损旋转 JPEG：180°（文件）", "lossless rotate wusun jpeg", "P11"},
-    {"放大镜（按住左键，M 开关）", "magnifier loupe fangdajing", "P21"},
-    {"马赛克：像素块（框选）", "mosaic pixel masaike", "P15"},
-    {"马赛克：高斯模糊（框选）", "mosaic blur gaussian masaike", "P15"},
-    {"马赛克：黑块（框选）", "mosaic black masaike", "P15"},
-    {"撤销/重做马赛克", "undo redo mosaic masaike", "P15"},
-    {"红眼消除（框选眼睛）", "red eye hongyan", "P20"},
-    {"撤销/重做红眼消除", "undo redo red eye hongyan", "P20"},
+    {QT_TRID_NOOP("插件管理"), "plugin manager chajian", ""},
+    {QT_TRID_NOOP("浏览"), "browse liulan folder", ""},
+    {QT_TRID_NOOP("快速另存为 WebP"), "save webp kuaisu", ""},
+    {QT_TRID_NOOP("快速另存为 TIFF"), "save tiff kuaisu", ""},
+    {QT_TRID_NOOP("打印"), "print dayin", ""},
+    {QT_TRID_NOOP("退出"), "quit exit tuichu", ""},
+    {QT_TRID_NOOP("第一张"), "first diyizhang", ""},
+    {QT_TRID_NOOP("最后一张"), "last zuihouyizhang", ""},
+    {QT_TRID_NOOP("悬浮工具栏"), "float toolbar xuanfu", ""},
+    {QT_TRID_NOOP("图像信息"), "hud info tuxiang xinxi", ""},
+    {QT_TRID_NOOP("幻灯片放映"), "slideshow huandengpian", ""},
+    {QT_TRID_NOOP("对比选片"), "compare cull duibi xuanpian", ""},
+    {QT_TRID_NOOP("双页阅读"), "dual page shuangye yuedu", ""},
+    {QT_TRID_NOOP("关于"), "about guanyu", ""},
+    {QT_TRID_NOOP("标注：矩形（框选）"), "annotate rect biaozhu", "P17"},
+    {QT_TRID_NOOP("标注：椭圆（框选）"), "annotate ellipse biaozhu", "P17"},
+    {QT_TRID_NOOP("标注：箭头（框选）"), "annotate arrow biaozhu", "P17"},
+    {QT_TRID_NOOP("标注：直线（框选）"), "annotate line biaozhu", "P17"},
+    {QT_TRID_NOOP("撤销/重做标注"), "undo redo annotate biaozhu", "P17"},
+    {QT_TRID_NOOP("裁剪 / 旋转工作台"), "crop rotate caijian xuanzhuan", "P11"},
+    {QT_TRID_NOOP("撤销/重做变换"), "undo redo transform bianhuan", "P11"},
+    {QT_TRID_NOOP("无损旋转 JPEG：右转 90°（文件）"), "lossless rotate wusun jpeg", "P11"},
+    {QT_TRID_NOOP("无损旋转 JPEG：左转 90°（文件）"), "lossless rotate wusun jpeg", "P11"},
+    {QT_TRID_NOOP("无损旋转 JPEG：180°（文件）"), "lossless rotate wusun jpeg", "P11"},
+    {QT_TRID_NOOP("放大镜（按住左键，M 开关）"), "magnifier loupe fangdajing", "P21"},
+    {QT_TRID_NOOP("马赛克：像素块（框选）"), "mosaic pixel masaike", "P15"},
+    {QT_TRID_NOOP("马赛克：高斯模糊（框选）"), "mosaic blur gaussian masaike", "P15"},
+    {QT_TRID_NOOP("马赛克：黑块（框选）"), "mosaic black masaike", "P15"},
+    {QT_TRID_NOOP("撤销/重做马赛克"), "undo redo mosaic masaike", "P15"},
+    {QT_TRID_NOOP("红眼消除（框选眼睛）"), "red eye hongyan", "P20"},
+    {QT_TRID_NOOP("撤销/重做红眼消除"), "undo redo red eye hongyan", "P20"},
 };
 
 }  // namespace
@@ -119,7 +118,7 @@ void designMetaFor(const QString& cleanTitle, QString* keywords,
     if (keywords) keywords->clear();
     if (pluginCode) pluginCode->clear();
     for (const DesignMeta& m : kDesignMeta) {
-        if (cleanTitle == QString::fromUtf8(m.title)) {
+        if (cleanTitle == qtTrId(m.titleId)) {
             if (keywords) *keywords = QString::fromUtf8(m.kw);
             if (pluginCode) *pluginCode = QString::fromUtf8(m.code);
             return;
@@ -166,27 +165,27 @@ QList<PaletteCommand> rankCommands(const QString& query, const QList<PaletteComm
 }
 
 QString mapCategory(const QString& id, const QString& fallbackMenuTitle) {
-    struct Rule { const char* prefix; const char* cat; };
+    struct Rule { const char* prefix; const char* categoryId; };
     static const Rule kRules[] = {
-        {"com.janus.geometry",     "几何变换"},
-        {"com.janus.color-adjust", "调整"},
-        {"com.janus.resize",       "调整"},
-        {"com.janus.filters",      "调整"},
-        {"com.janus.auto-enhance", "调整"},
-        {"com.janus.mosaic",       "标注 · 修饰"},
-        {"com.janus.watermark",    "标注 · 修饰"},
-        {"com.janus.frame",        "标注 · 修饰"},
-        {"com.janus.annotation",   "标注 · 修饰"},
-        {"com.janus.redeye",       "标注 · 修饰"},
-        {"com.janus.favorites",    "工具"},
-        {"com.janus.keybindings",  "工具"},
-        {"com.janus.magnifier",    "工具"},
-        {"com.janus.sorting",      "工具"},
-        {"com.janus.image-to-pdf", "工具"},
+        {"com.janus.geometry",     QT_TRID_NOOP("几何变换")},
+        {"com.janus.color-adjust", QT_TRID_NOOP("调整")},
+        {"com.janus.resize",       QT_TRID_NOOP("调整")},
+        {"com.janus.filters",      QT_TRID_NOOP("调整")},
+        {"com.janus.auto-enhance", QT_TRID_NOOP("调整")},
+        {"com.janus.mosaic",       QT_TRID_NOOP("标注 · 修饰")},
+        {"com.janus.watermark",    QT_TRID_NOOP("标注 · 修饰")},
+        {"com.janus.frame",        QT_TRID_NOOP("标注 · 修饰")},
+        {"com.janus.annotation",   QT_TRID_NOOP("标注 · 修饰")},
+        {"com.janus.redeye",       QT_TRID_NOOP("标注 · 修饰")},
+        {"com.janus.favorites",    QT_TRID_NOOP("工具")},
+        {"com.janus.keybindings",  QT_TRID_NOOP("工具")},
+        {"com.janus.magnifier",    QT_TRID_NOOP("工具")},
+        {"com.janus.sorting",      QT_TRID_NOOP("工具")},
+        {"com.janus.image-to-pdf", QT_TRID_NOOP("工具")},
     };
     for (const auto& r : kRules)
         if (id.startsWith(QLatin1String(r.prefix)))
-            return QString::fromUtf8(r.cat);
+            return qtTrId(r.categoryId);
     return fallbackMenuTitle;
 }
 

@@ -1,5 +1,4 @@
 #include "DirectoryNavigator.h"
-
 #include "janus/core/IDocumentSession.h"   // topics::kDirectoryScanCompleted
 #include "janus/core/IImageSource.h"
 #include "janus/plugin/EventBus.h"
@@ -15,7 +14,6 @@
 #include <QFileInfoList>
 #include <QRegularExpression>
 #include <QVariantMap>
-
 #include <algorithm>
 #include <limits>
 
@@ -272,6 +270,9 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
             cmp = (a->mtimeMs < b->mtimeMs) ? -1 : (a->mtimeMs > b->mtimeMs) ? 1 : 0;
         } else if (m_sortMode == QStringLiteral("size")) {
             cmp = (a->size < b->size) ? -1 : (a->size > b->size) ? 1 : 0;
+        } else if (m_sortMode == QStringLiteral("type")) {
+            cmp = collator.compare(QFileInfo(a->fileName).suffix(),
+                                   QFileInfo(b->fileName).suffix());
         }
         if (cmp == 0) cmp = collator.compare(a->fileName, b->fileName);
         return m_sortDescending ? cmp > 0 : cmp < 0;
@@ -371,8 +372,10 @@ bool DirectoryNavigator::refresh() {
 }
 
 void DirectoryNavigator::setSortMode(const QString& mode, bool descending) {
-    const QString normalized = (mode == QStringLiteral("mtime") || mode == QStringLiteral("size"))
-        ? mode : QStringLiteral("name");
+    const QString normalized =
+        (mode == QStringLiteral("mtime") || mode == QStringLiteral("size")
+         || mode == QStringLiteral("type"))
+            ? mode : QStringLiteral("name");
     if (m_sortMode == normalized && m_sortDescending == descending) return;
 
     const QString oldPath = currentPath();

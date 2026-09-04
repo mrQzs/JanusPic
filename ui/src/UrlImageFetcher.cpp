@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "UrlImageFetcher.h"
-
 #include <QBuffer>
 #include <QDateTime>
 #include <QDir>
@@ -124,7 +124,7 @@ bool UrlImageFetcher::isBlockedRedirect(const QUrl& url) {
 void UrlImageFetcher::fetch(const QUrl& url) {
     if (m_inFlight) return;   // 在飞:忽略重复触发
     if (!looksLikeSupportedUrl(url)) {
-        fail(FailKind::Network, QStringLiteral("不支持的链接：%1").arg(url.toString()));
+        fail(FailKind::Network, qtTrId("不支持的链接：%1").arg(url.toString()));
         return;
     }
 
@@ -146,7 +146,7 @@ void UrlImageFetcher::fetch(const QUrl& url) {
             [reply](const QUrl& target) {
         if (UrlImageFetcher::isBlockedRedirect(target)) {
             reply->setProperty("janusAbortReason",
-                               QStringLiteral("重定向到不安全的地址被拦截：%1")
+                               qtTrId("重定向到不安全的地址被拦截：%1")
                                    .arg(target.toString()));
             reply->abort();
         } else {
@@ -158,7 +158,7 @@ void UrlImageFetcher::fetch(const QUrl& url) {
             [this, reply](qint64 received, qint64 total) {
         if ((total > 0 && total > m_maxBytes) || received > m_maxBytes) {
             reply->setProperty("janusAbortReason",
-                               QStringLiteral("图片过大或下载被中止"));
+                               qtTrId("图片过大或下载被中止"));
             reply->abort();   // finished 里按 OperationCanceled 归为超限
             return;           // 复核修正(低):超限进度不对外转发
         }
@@ -182,7 +182,7 @@ void UrlImageFetcher::fail(FailKind kind, const QString& error,
 // failed 照发(信号语义不变),调用方按「已取消」文案自行降噪。
 void UrlImageFetcher::cancel() {
     if (!m_inFlight || !m_reply) return;
-    m_reply->setProperty("janusAbortReason", QStringLiteral("已取消"));
+    m_reply->setProperty("janusAbortReason", qtTrId("已取消"));
     m_reply->setProperty("janusCancelled", true);   // 分型判定不依赖文案
     m_reply->abort();
 }
@@ -197,7 +197,7 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
             // 主动中止(超限/拦截重定向):用记下的原因,更清楚。
             const QString reason = reply->property("janusAbortReason").toString();
             const QString msg = reason.isEmpty()
-                ? QStringLiteral("下载被中止") : reason;
+                ? qtTrId("下载被中止") : reason;
             // 用户取消与安全/超限中止分型:前者 UI 静默回输入态
             // (复核修正低:属性判定,不依赖文案)。
             fail(reply->property("janusCancelled").toBool()
@@ -211,11 +211,11 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
 
     const QByteArray data = reply->readAll();
     if (data.isEmpty()) {
-        fail(FailKind::Network, QStringLiteral("下载内容为空"));
+        fail(FailKind::Network, qtTrId("下载内容为空"));
         return;
     }
     if (data.size() > m_maxBytes) {   // 无 content-length 的兜底二判
-        fail(FailKind::Network, QStringLiteral("图片过大（超过 %1 MB）")
+        fail(FailKind::Network, qtTrId("图片过大（超过 %1 MB）")
                                     .arg(m_maxBytes / (1024 * 1024)));
         return;
     }
@@ -225,7 +225,7 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
     QBuffer buffer;
     buffer.setData(data);
     if (!buffer.open(QIODevice::ReadOnly)) {
-        fail(FailKind::Network, QStringLiteral("无法读取下载内容"));
+        fail(FailKind::Network, qtTrId("无法读取下载内容"));
         return;
     }
     QImageReader reader(&buffer);
@@ -242,13 +242,13 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
         if (sniffed.startsWith(QLatin1Char('?'))) {
             const QString brand = sniffed.mid(1);
             fail(FailKind::Unsupported,
-                 QStringLiteral("检测到 %1,当前未启用该解码器").arg(brand),
+                 qtTrId("检测到 %1,当前未启用该解码器").arg(brand),
                  brand);
             return;
         }
         if (sniffed.isEmpty()) {
             fail(FailKind::NotImage,
-                 QStringLiteral("链接内容不是可识别的图片"));
+                 qtTrId("链接内容不是可识别的图片"));
             return;
         }
         ext = sniffed;
@@ -256,7 +256,7 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
 
     QDir dir(downloadDir());
     if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
-        fail(FailKind::Network, QStringLiteral("无法创建临时目录：%1").arg(dir.absolutePath()));
+        fail(FailKind::Network, qtTrId("无法创建临时目录：%1").arg(dir.absolutePath()));
         return;
     }
 
@@ -265,7 +265,7 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
     QString base = QFileInfo(reply->url().path()).completeBaseName().trimmed();
     base.remove(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]")));
     if (base.isEmpty())
-        base = QStringLiteral("下载_%1").arg(
+        base = qtTrId("下载_%1").arg(
             QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss")));
 
     // 独占创建:NewOnly 在文件已存在时开失败,把「找空名」与「创建」合成
@@ -285,17 +285,17 @@ void UrlImageFetcher::finish(QNetworkReply* reply) {
         if (out.open(QIODevice::WriteOnly | QIODevice::NewOnly))
             break;                       // 独占创建成功
         if (!out.exists()) {             // 非「已存在」的开失败:真错误
-            fail(FailKind::Network, QStringLiteral("无法写入临时文件：%1").arg(path));
+            fail(FailKind::Network, qtTrId("无法写入临时文件：%1").arg(path));
             return;
         }
     }
     if (n > kMaxTries) {
-        fail(FailKind::Network, QStringLiteral("无法为下载生成唯一文件名"));
+        fail(FailKind::Network, qtTrId("无法为下载生成唯一文件名"));
         return;
     }
     if (out.write(data) != data.size()) {
         out.close();
-        fail(FailKind::Network, QStringLiteral("写入临时文件不完整：%1").arg(path));
+        fail(FailKind::Network, qtTrId("写入临时文件不完整：%1").arg(path));
         return;
     }
     out.close();

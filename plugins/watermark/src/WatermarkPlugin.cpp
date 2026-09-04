@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "WatermarkDialog.h"
 #include "WatermarkEngine.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -8,12 +8,10 @@
 #include "janus/plugin/IWatermarkService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QImage>
 #include <QMainWindow>
 #include <QPointer>
-
 #include <memory>
 
 namespace {
@@ -92,7 +90,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("添加水印(&W)...");
+        cmd.title    = qtTrId("添加水印(&W)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+K");
         cmd.trigger  = [this]() { onWatermark(); };

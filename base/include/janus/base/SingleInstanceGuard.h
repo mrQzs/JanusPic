@@ -1,11 +1,9 @@
 #pragma once
 
 #include "janus/base/janus_base_export.h"
-
 #include <QObject>
 #include <QString>
 #include <QStringList>
-
 #include <memory>
 
 class QLocalServer;
@@ -14,6 +12,17 @@ class QLockFile;
 class QTimer;
 
 namespace janus::base {
+
+// Versioned local-IPC launch intent.  Keeping the options with the paths means
+// CLI switches retain their semantics when a secondary process forwards to an
+// already-running primary instance.
+struct JANUS_BASE_API LaunchRequest {
+    QStringList paths;
+    QString sortMode;
+    bool descending = false;
+    bool slideshow = false;
+    bool fullscreen = false;
+};
 
 // 单实例守卫:主实例持 QLockFile(锁内记录 pid,崩溃后新实例可自动抢占)
 // 并监听命名 local socket(Windows named pipe / Unix 域 socket);次实例把
@@ -45,6 +54,7 @@ public:
     // 阻塞至写入完成或超时;连不上/写失败返回 false。主实例刚夺锁尚未
     // 完成 listen 的启动窗口由内部短退避重试覆盖,直至 timeoutMs 用尽。
     bool sendToPrimary(const QStringList& paths, int timeoutMs = 2000);
+    bool sendRequestToPrimary(const LaunchRequest& request, int timeoutMs = 2000);
 
     QString serverName() const { return m_serverName; }
     // tryBecomePrimary() 返回 false 的具体原因(日志用):有活主实例持锁 /
@@ -54,6 +64,7 @@ public:
 signals:
     // 主实例收到一次投递;paths 为空表示仅激活窗口。
     void pathsReceived(const QStringList& paths);
+    void requestReceived(const janus::base::LaunchRequest& request);
 
 private:
     void onNewConnection();
@@ -67,3 +78,5 @@ private:
 };
 
 }  // namespace janus::base
+
+Q_DECLARE_METATYPE(janus::base::LaunchRequest)

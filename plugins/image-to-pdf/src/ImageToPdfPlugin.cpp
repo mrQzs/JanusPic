@@ -1,10 +1,9 @@
+#include <QCoreApplication>
 #include "ImageToPdfDialog.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
-
 #include <QApplication>
 #include <QMainWindow>
 #include <QPointer>
@@ -47,7 +46,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("图片转 PDF(&P)...");
+        cmd.title    = qtTrId("图片转 PDF(&P)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+D");
         cmd.trigger  = [this]() { onExport(); };

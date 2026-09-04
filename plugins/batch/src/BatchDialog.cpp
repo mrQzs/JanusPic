@@ -1,11 +1,10 @@
+#include <QCoreApplication>
 #include "BatchDialog.h"
-
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/plugin/ServiceLocator.h"
-
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -82,7 +81,7 @@ QString commonRootOf(const QVector<QString>& dirs) {
 BatchDialog::BatchDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
     setObjectName(QStringLiteral("batchDialog"));
-    setWindowTitle(QStringLiteral("批量处理"));
+    setWindowTitle(qtTrId("批量处理"));
     const int fh = fontMetrics().height();
     resize(fh * 74, fh * 40);
     m_previewGeneration = std::make_shared<std::atomic<quint64>>(0);
@@ -92,7 +91,7 @@ BatchDialog::BatchDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     // 默认流水线（设计稿 3 步；"调色预设"以内置滤镜落地，见 BatchEngine 注）。
     Step resizeStep;   resizeStep.type = StepType::Resize;
     Step presetStep;   presetStep.type = StepType::ColorPreset;
-    presetStep.presetName = QStringLiteral("暖色");
+    presetStep.presetName = qtTrId("暖色");
     Step wmStep;       wmStep.type = StepType::Watermark;
     m_steps = {resizeStep, presetStep, wmStep};
 
@@ -138,26 +137,26 @@ QWidget* BatchDialog::buildQueueColumn() {
     lay->setContentsMargins(0, 0, 0, 0);
 
     auto* head = new QHBoxLayout;
-    head->addWidget(sectionLabel(QStringLiteral("任务队列"), col));
+    head->addWidget(sectionLabel(qtTrId("任务队列"), col));
     m_queueCountBadge = new QLabel(QStringLiteral("0"), col);
     m_queueCountBadge->setObjectName(QStringLiteral("batchQueueCount"));
     head->addWidget(m_queueCountBadge);
     head->addStretch(1);
-    auto* addBtn = new QPushButton(QStringLiteral("添加"), col);
+    auto* addBtn = new QPushButton(qtTrId("添加"), col);
     addBtn->setObjectName(QStringLiteral("batchAddFiles"));
     addBtn->setAutoDefault(false);
     connect(addBtn, &QPushButton::clicked, this, [this]() {
         const QStringList files = QFileDialog::getOpenFileNames(
-            this, QStringLiteral("添加到任务队列"), QString(),
-            QStringLiteral("图片 (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif "
+            this, qtTrId("添加到任务队列"), QString(),
+            qtTrId("图片 (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif "
                            "*.tiff *.arw *.cr2 *.cr3 *.nef *.dng *.orf *.raf "
                            "*.rw2)"));
         if (!files.isEmpty()) addFiles(files);
     });
     head->addWidget(addBtn);
-    auto* clearBtn = new QPushButton(QStringLiteral("清空"), col);
+    auto* clearBtn = new QPushButton(qtTrId("清空"), col);
     clearBtn->setObjectName(QStringLiteral("batchClearFiles"));
-    clearBtn->setToolTip(QStringLiteral("清空队列"));
+    clearBtn->setToolTip(qtTrId("清空队列"));
     clearBtn->setAutoDefault(false);
     connect(clearBtn, &QPushButton::clicked, this, [this]() {
         if (m_running) return;
@@ -172,7 +171,7 @@ QWidget* BatchDialog::buildQueueColumn() {
 
     m_queueList = new QTreeWidget(col);
     m_queueList->setObjectName(QStringLiteral("batchQueueList"));
-    m_queueList->setHeaderLabels({QStringLiteral("文件"), QStringLiteral("状态")});
+    m_queueList->setHeaderLabels({qtTrId("文件"), qtTrId("状态")});
     m_queueList->setRootIsDecorated(false);
     m_queueList->setUniformRowHeights(true);
     m_queueList->header()->setStretchLastSection(false);
@@ -195,12 +194,12 @@ QWidget* BatchDialog::buildPipelineColumn() {
     lay->setContentsMargins(0, 0, 0, 0);
 
     auto* head = new QHBoxLayout;
-    head->addWidget(sectionLabel(QStringLiteral("处理流水线"), col));
+    head->addWidget(sectionLabel(qtTrId("处理流水线"), col));
     m_pipeBadge = new QLabel(col);
     m_pipeBadge->setObjectName(QStringLiteral("batchPipeBadge"));
     head->addWidget(m_pipeBadge);
     head->addStretch(1);
-    auto* resetBtn = new QPushButton(QStringLiteral("重置"), col);
+    auto* resetBtn = new QPushButton(qtTrId("重置"), col);
     resetBtn->setObjectName(QStringLiteral("batchResetPipe"));
     resetBtn->setAutoDefault(false);
     connect(resetBtn, &QPushButton::clicked, this, [this]() {
@@ -212,7 +211,7 @@ QWidget* BatchDialog::buildPipelineColumn() {
     lay->addLayout(head);
 
     auto* intro = new QLabel(
-        QStringLiteral("按顺序对队列中每一张图执行以下操作。开关可临时停用某步。"
+        qtTrId("按顺序对队列中每一张图执行以下操作。开关可临时停用某步。"
                        "所有操作非破坏，仅写入输出副本。"), col);
     intro->setWordWrap(true);
     lay->addWidget(intro);
@@ -222,13 +221,13 @@ QWidget* BatchDialog::buildPipelineColumn() {
     lay->addWidget(m_pipeList, /*stretch=*/1);
 
     auto* ops = new QHBoxLayout;
-    auto* upBtn = new QPushButton(QStringLiteral("上移"), col);
+    auto* upBtn = new QPushButton(qtTrId("上移"), col);
     upBtn->setObjectName(QStringLiteral("batchStepUp"));
-    auto* downBtn = new QPushButton(QStringLiteral("下移"), col);
+    auto* downBtn = new QPushButton(qtTrId("下移"), col);
     downBtn->setObjectName(QStringLiteral("batchStepDown"));
-    auto* toggleBtn = new QPushButton(QStringLiteral("停用/启用"), col);
+    auto* toggleBtn = new QPushButton(qtTrId("停用/启用"), col);
     toggleBtn->setObjectName(QStringLiteral("batchStepToggle"));
-    auto* removeBtn = new QPushButton(QStringLiteral("删除"), col);
+    auto* removeBtn = new QPushButton(qtTrId("删除"), col);
     removeBtn->setObjectName(QStringLiteral("batchStepRemove"));
     for (QPushButton* b : {upBtn, downBtn, toggleBtn, removeBtn}) {
         b->setAutoDefault(false);
@@ -263,19 +262,19 @@ QWidget* BatchDialog::buildPipelineColumn() {
     });
     lay->addLayout(ops);
 
-    auto* addOp = new QPushButton(QStringLiteral("添加操作"), col);
+    auto* addOp = new QPushButton(qtTrId("添加操作"), col);
     addOp->setObjectName(QStringLiteral("batchAddOp"));
     addOp->setAutoDefault(false);
     auto* menu = new QMenu(addOp);
     const struct { StepType type; QString hint; } kLib[] = {
-        {StepType::Resize,      QStringLiteral("长边 2048 px · 不放大")},
-        {StepType::ColorPreset, QStringLiteral("应用内置调色预设")},
-        {StepType::Watermark,   QStringLiteral("文字 © Studio Janus · 右下")},
-        {StepType::CropRatio,   QStringLiteral("统一裁切到 3 : 2 · 居中")},
-        {StepType::Frame,       QStringLiteral("白色 4% 描边 + EXIF 铭牌")},
-        {StepType::AutoEnhance, QStringLiteral("一键对比度 / 白平衡")},
-        {StepType::RotateExif,  QStringLiteral("按 EXIF 方向自动校正")},
-        {StepType::Filter,      QStringLiteral("套用内置滤镜")},
+        {StepType::Resize,      qtTrId("长边 2048 px · 不放大")},
+        {StepType::ColorPreset, qtTrId("应用内置调色预设")},
+        {StepType::Watermark,   qtTrId("文字 © Studio Janus · 右下")},
+        {StepType::CropRatio,   qtTrId("统一裁切到 3 : 2 · 居中")},
+        {StepType::Frame,       qtTrId("白色 4% 描边 + EXIF 铭牌")},
+        {StepType::AutoEnhance, qtTrId("一键对比度 / 白平衡")},
+        {StepType::RotateExif,  qtTrId("按 EXIF 方向自动校正")},
+        {StepType::Filter,      qtTrId("套用内置滤镜")},
     };
     for (const auto& entry : kLib) {
         QAction* act = menu->addAction(
@@ -288,7 +287,7 @@ QWidget* BatchDialog::buildPipelineColumn() {
     lay->addWidget(addOp);
 
     // ── 片9:效果预览(设计中列底部 原图 → 输出 对比条)──
-    lay->addWidget(sectionLabel(QStringLiteral("效果预览(近似)"), col));
+    lay->addWidget(sectionLabel(qtTrId("效果预览(近似)"), col));
     auto* prevRow = new QHBoxLayout;
     m_previewBefore = new QLabel(col);
     m_previewBefore->setObjectName(QStringLiteral("batchPreviewBefore"));
@@ -341,8 +340,8 @@ void BatchDialog::updateEffectPreview() {
     const bool metadataCached = m_previewMetaPath == path;
     const auto cachedMetadata = m_previewMeta;
 
-    m_previewBefore->setText(QStringLiteral("加载中…"));
-    m_previewAfter->setText(QStringLiteral("加载中…"));
+    m_previewBefore->setText(qtTrId("加载中…"));
+    m_previewAfter->setText(qtTrId("加载中…"));
     auto* watcher = new QFutureWatcher<PreviewResult>(this);
     m_previewWatchers.push_back(watcher);
     connect(watcher, &QFutureWatcher<PreviewResult>::finished, this,
@@ -358,8 +357,8 @@ void BatchDialog::updateEffectPreview() {
                 != m_previewGeneration->load(std::memory_order_acquire))
             return;
         if (result.before.isNull()) {
-            m_previewBefore->setText(QStringLiteral("无预览"));
-            m_previewAfter->setText(QStringLiteral("无预览"));
+            m_previewBefore->setText(qtTrId("无预览"));
+            m_previewAfter->setText(qtTrId("无预览"));
             return;
         }
         m_previewMetaPath = result.path;
@@ -425,35 +424,35 @@ QWidget* BatchDialog::buildOutputColumn() {
     auto* lay = new QVBoxLayout(col);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    lay->addWidget(sectionLabel(QStringLiteral("输出设置"), col));
+    lay->addWidget(sectionLabel(qtTrId("输出设置"), col));
 
-    lay->addWidget(new QLabel(QStringLiteral("输出位置"), col));
+    lay->addWidget(new QLabel(qtTrId("输出位置"), col));
     auto* dirRow = new QHBoxLayout;
     m_outDir = new QLineEdit(col);
     m_outDir->setObjectName(QStringLiteral("batchOutDir"));
-    auto* browse = new QPushButton(QStringLiteral("浏览…"), col);
+    auto* browse = new QPushButton(qtTrId("浏览…"), col);
     browse->setAutoDefault(false);
     connect(browse, &QPushButton::clicked, this, [this]() {
         const QString dir = QFileDialog::getExistingDirectory(
-            this, QStringLiteral("选择输出位置"), m_outDir->text());
+            this, qtTrId("选择输出位置"), m_outDir->text());
         if (!dir.isEmpty()) m_outDir->setText(dir);
     });
     dirRow->addWidget(m_outDir, /*stretch=*/1);
     dirRow->addWidget(browse);
     lay->addLayout(dirRow);
 
-    m_keepSubdirs = new QCheckBox(QStringLiteral("保留子目录结构"), col);
+    m_keepSubdirs = new QCheckBox(qtTrId("保留子目录结构"), col);
     m_keepSubdirs->setObjectName(QStringLiteral("batchKeepSubdirs"));
-    m_keepSubdirs->setToolTip(QStringLiteral("镜像源文件夹层级"));
+    m_keepSubdirs->setToolTip(qtTrId("镜像源文件夹层级"));
     lay->addWidget(m_keepSubdirs);
 
-    lay->addWidget(new QLabel(QStringLiteral("命名规则"), col));
+    lay->addWidget(new QLabel(qtTrId("命名规则"), col));
     m_nameTemplate = new QLineEdit(QStringLiteral("{name}_web"), col);
     m_nameTemplate->setObjectName(QStringLiteral("batchNameTemplate"));
     lay->addWidget(m_nameTemplate);
     auto* tokens = new QLabel(
         QStringLiteral("{name} {seq} {date} {wxh} {preset}"), col);
-    tokens->setToolTip(QStringLiteral("可用命名令牌"));
+    tokens->setToolTip(qtTrId("可用命名令牌"));
     lay->addWidget(tokens);
     m_namePreview = new QLabel(col);
     m_namePreview->setObjectName(QStringLiteral("batchNamePreview"));
@@ -461,13 +460,13 @@ QWidget* BatchDialog::buildOutputColumn() {
     connect(m_nameTemplate, &QLineEdit::textChanged, this,
             [this]() { refreshNamePreview(); });
 
-    lay->addWidget(new QLabel(QStringLiteral("导出格式"), col));
+    lay->addWidget(new QLabel(qtTrId("导出格式"), col));
     auto* fmtRow = new QHBoxLayout;
     const struct { const char* id; QString title; QString sub; int q; } kFmts[] = {
-        {"jpg",  QStringLiteral("JPG"),  QStringLiteral("通用 · 有损"), 86},
-        {"png",  QStringLiteral("PNG"),  QStringLiteral("无损 · 透明"), 0},
-        {"webp", QStringLiteral("WebP"), QStringLiteral("更小 · 现代"), 82},
-        {"avif", QStringLiteral("AVIF"), QStringLiteral("最小 · 新"),   60},
+        {"jpg",  QStringLiteral("JPG"),  qtTrId("通用 · 有损"), 86},
+        {"png",  QStringLiteral("PNG"),  qtTrId("无损 · 透明"), 0},
+        {"webp", QStringLiteral("WebP"), qtTrId("更小 · 现代"), 82},
+        {"avif", QStringLiteral("AVIF"), qtTrId("最小 · 新"),   60},
     };
     for (const auto& f : kFmts) {
         auto* card = new QPushButton(f.title + QStringLiteral("\n") + f.sub, col);
@@ -479,7 +478,7 @@ QWidget* BatchDialog::buildOutputColumn() {
         const bool writable = batch_engine::outputFormatWritable(id);
         card->setEnabled(writable);
         if (!writable)
-            card->setToolTip(QStringLiteral("本机 Qt 无 %1 编码插件").arg(f.title));
+            card->setToolTip(qtTrId("本机 Qt 无 %1 编码插件").arg(f.title));
         connect(card, &QPushButton::clicked, this, [this, id, q]() {
             m_fmt = id;
             const QStringList order{QStringLiteral("jpg"), QStringLiteral("png"),
@@ -499,7 +498,7 @@ QWidget* BatchDialog::buildOutputColumn() {
     m_qualityRow = new QWidget(col);
     auto* qRow = new QHBoxLayout(m_qualityRow);
     qRow->setContentsMargins(0, 0, 0, 0);
-    qRow->addWidget(new QLabel(QStringLiteral("质量"), m_qualityRow));
+    qRow->addWidget(new QLabel(qtTrId("质量"), m_qualityRow));
     m_quality = new QSlider(Qt::Horizontal, m_qualityRow);
     m_quality->setObjectName(QStringLiteral("batchQuality"));
     m_quality->setRange(10, 100);
@@ -511,10 +510,10 @@ QWidget* BatchDialog::buildOutputColumn() {
     qRow->addWidget(qVal);
     lay->addWidget(m_qualityRow);
 
-    lay->addWidget(new QLabel(QStringLiteral("同名冲突"), col));
+    lay->addWidget(new QLabel(qtTrId("同名冲突"), col));
     auto* conflictRow = new QHBoxLayout;
-    const QStringList kConflicts{QStringLiteral("覆盖"), QStringLiteral("跳过"),
-                                 QStringLiteral("自动改名")};
+    const QStringList kConflicts{qtTrId("覆盖"), qtTrId("跳过"),
+                                 qtTrId("自动改名")};
     for (int i = 0; i < kConflicts.size(); ++i) {
         auto* seg = new QPushButton(kConflicts[i], col);
         seg->setObjectName(QStringLiteral("batchConflict%1").arg(i));
@@ -531,23 +530,23 @@ QWidget* BatchDialog::buildOutputColumn() {
     }
     lay->addLayout(conflictRow);
 
-    lay->addWidget(new QLabel(QStringLiteral("其他选项"), col));
-    m_keepExif = new QCheckBox(QStringLiteral("保留 EXIF 元数据"), col);
+    lay->addWidget(new QLabel(qtTrId("其他选项"), col));
+    m_keepExif = new QCheckBox(qtTrId("保留 EXIF 元数据"), col);
     m_keepExif->setObjectName(QStringLiteral("batchKeepExif"));
     m_keepExif->setChecked(true);
-    m_keepExif->setToolTip(QStringLiteral("仅 JPG 输出：回填拍摄参数白名单"));
+    m_keepExif->setToolTip(qtTrId("仅 JPG 输出：回填拍摄参数白名单"));
     lay->addWidget(m_keepExif);
-    m_stripGps = new QCheckBox(QStringLiteral("抹除 GPS 定位"), col);
+    m_stripGps = new QCheckBox(qtTrId("抹除 GPS 定位"), col);
     m_stripGps->setObjectName(QStringLiteral("batchStripGps"));
     m_stripGps->setChecked(true);
     m_stripGps->setEnabled(false);   // 白名单机制天然不含位置信息
     m_stripGps->setToolTip(
-        QStringLiteral("分享前移除位置隐私 · 拍摄参数白名单天然不含 GPS，恒生效"));
+        qtTrId("分享前移除位置隐私 · 拍摄参数白名单天然不含 GPS，恒生效"));
     lay->addWidget(m_stripGps);
-    m_toSrgb = new QCheckBox(QStringLiteral("转换至 sRGB"), col);
+    m_toSrgb = new QCheckBox(qtTrId("转换至 sRGB"), col);
     m_toSrgb->setObjectName(QStringLiteral("batchToSrgb"));
     lay->addWidget(m_toSrgb);
-    m_openWhenDone = new QCheckBox(QStringLiteral("完成后打开输出文件夹"), col);
+    m_openWhenDone = new QCheckBox(qtTrId("完成后打开输出文件夹"), col);
     m_openWhenDone->setObjectName(QStringLiteral("batchOpenWhenDone"));
     m_openWhenDone->setChecked(true);
     lay->addWidget(m_openWhenDone);
@@ -570,7 +569,7 @@ QWidget* BatchDialog::buildFooter() {
     m_etaText = new QLabel(bar);
     m_etaText->setObjectName(QStringLiteral("batchEta"));
 
-    m_cancelBtn = new QPushButton(QStringLiteral("取消"), bar);
+    m_cancelBtn = new QPushButton(qtTrId("取消"), bar);
     m_cancelBtn->setObjectName(QStringLiteral("batchCancel"));
     m_cancelBtn->setAutoDefault(false);
     connect(m_cancelBtn, &QPushButton::clicked, this, [this]() {
@@ -604,7 +603,7 @@ void BatchDialog::addFiles(const QStringList& paths) {
         const QFileInfo fi(path);
         row->setText(0, fi.fileName());
         row->setToolTip(0, path);
-        row->setText(1, QStringLiteral("等待"));
+        row->setText(1, qtTrId("等待"));
     }
     refreshQueueFoot();
     refreshFooterIdle();
@@ -618,7 +617,7 @@ void BatchDialog::refreshQueueFoot() {
     m_queueCountBadge->setText(QString::number(m_queue.size()));
     qint64 total = 0;
     for (const QueueItem& q : m_queue) total += q.bytes;
-    m_queueFoot->setText(QStringLiteral("共 %1 张 · 约 %2")
+    m_queueFoot->setText(qtTrId("共 %1 张 · 约 %2")
                              .arg(m_queue.size()).arg(humanSize(total)));
 }
 
@@ -627,12 +626,12 @@ void BatchDialog::refreshQueueRow(int index) {
     if (!row || index >= m_queue.size()) return;
     const QueueItem& q = m_queue[index];
     switch (q.state) {
-    case ItemState::Wait: row->setText(1, QStringLiteral("等待")); break;
-    case ItemState::Run:  row->setText(1, QStringLiteral("处理中")); break;
-    case ItemState::Done: row->setText(1, QStringLiteral("完成")); break;
-    case ItemState::Err:  row->setText(1, QStringLiteral("失败")); break;
-    case ItemState::Skip: row->setText(1, QStringLiteral("跳过")); break;
-    case ItemState::Cancelled: row->setText(1, QStringLiteral("已取消")); break;
+    case ItemState::Wait: row->setText(1, qtTrId("等待")); break;
+    case ItemState::Run:  row->setText(1, qtTrId("处理中")); break;
+    case ItemState::Done: row->setText(1, qtTrId("完成")); break;
+    case ItemState::Err:  row->setText(1, qtTrId("失败")); break;
+    case ItemState::Skip: row->setText(1, qtTrId("跳过")); break;
+    case ItemState::Cancelled: row->setText(1, qtTrId("已取消")); break;
     }
     if (!q.detail.isEmpty()) row->setToolTip(1, q.detail);
 }
@@ -642,15 +641,16 @@ void BatchDialog::refreshPipelineList() {
     for (int i = 0; i < m_steps.size(); ++i) {
         const Step& s = m_steps[i];
         auto* item = new QListWidgetItem(
-            QStringLiteral("%1%2 · 步骤 %3\n%4")
-                .arg(s.enabled ? QString() : QStringLiteral("〔停用〕"))
+            qtTrId("%1%2 · 步骤 %3%5%4")
+                .arg(s.enabled ? QString() : qtTrId("〔停用〕"))
                 .arg(batch_engine::stepTitle(s.type))
                 .arg(i + 1)
-                .arg(batch_engine::stepSummary(s)));
+                .arg(batch_engine::stepSummary(s))
+                .arg(QLatin1Char('\n')));
         if (!s.enabled) item->setForeground(Qt::gray);
         m_pipeList->addItem(item);
     }
-    m_pipeBadge->setText(QStringLiteral("%1 步").arg(m_steps.size()));
+    m_pipeBadge->setText(qtTrId("%1 步").arg(m_steps.size()));
     refreshFooterIdle();
     schedulePreview();   // 片9:步骤增删改/排序/启停重算效果预览
 }
@@ -677,11 +677,11 @@ void BatchDialog::refreshFooterIdle() {
     if (m_running) return;
     m_statusDot->setStyleSheet(QStringLiteral("color:#36b37e;"));
     m_statusText->setText(
-        QStringLiteral("就绪 · %1 张待处理").arg(m_queue.size()));
+        qtTrId("就绪 · %1 张待处理").arg(m_queue.size()));
     m_startBtn->setText(
         m_okCount + m_failCount + m_skipCount > 0
-            ? QStringLiteral("重新开始")
-            : QStringLiteral("开始处理 %1 张").arg(m_queue.size()));
+            ? qtTrId("重新开始")
+            : qtTrId("开始处理 %1 张").arg(m_queue.size()));
     m_progress->setRange(0, std::max(1, int(m_queue.size())));
     m_progress->setValue(0);
     m_etaText->clear();
@@ -691,9 +691,9 @@ void BatchDialog::addStep(StepType type) {
     if (m_running) return;
     Step s;
     s.type = type;
-    if (type == StepType::ColorPreset) s.presetName = QStringLiteral("暖色");
+    if (type == StepType::ColorPreset) s.presetName = qtTrId("暖色");
     if (type == StepType::Filter) {
-        s.presetName = QStringLiteral("黑白");
+        s.presetName = qtTrId("黑白");
         s.strength = 0.7;
     }
     m_steps.push_back(s);
@@ -732,7 +732,7 @@ void BatchDialog::startProcessing() {
     if (m_running || m_queue.isEmpty()) return;
     const QString outDir = m_outDir->text();
     if (outDir.isEmpty() || !QDir().mkpath(outDir)) {
-        m_statusText->setText(QStringLiteral("输出位置无效 · 请先选择输出文件夹"));
+        m_statusText->setText(qtTrId("输出位置无效 · 请先选择输出文件夹"));
         return;
     }
     m_running = true;
@@ -758,13 +758,13 @@ void BatchDialog::startProcessing() {
     for (QueueItem& q : m_queue) { q.state = ItemState::Wait; q.detail.clear(); }
     for (int i = 0; i < m_queue.size(); ++i) refreshQueueRow(i);
     m_elapsed.start();
-    m_startBtn->setText(QStringLiteral("处理中…"));
+    m_startBtn->setText(qtTrId("处理中…"));
     m_startBtn->setEnabled(false);
-    m_cancelBtn->setText(QStringLiteral("取消"));
+    m_cancelBtn->setText(qtTrId("取消"));
     m_cancelBtn->setEnabled(true);
     m_statusDot->setStyleSheet(QStringLiteral("color:#d6499b;"));
     // 立即反映运行态：重跑时不能让上一轮的"完成…"残留到首张开始前。
-    m_statusText->setText(QStringLiteral("正在处理（0 / %1）").arg(m_queue.size()));
+    m_statusText->setText(qtTrId("正在处理（0 / %1）").arg(m_queue.size()));
     m_progress->setRange(0, int(m_queue.size()));
     QTimer::singleShot(0, this, [this]() { processNext(); });
 }
@@ -778,7 +778,7 @@ void BatchDialog::processNext() {
     QueueItem& item = m_queue[index];
     item.state = ItemState::Run;
     refreshQueueRow(index);
-    m_statusText->setText(QStringLiteral("正在处理 %1（%2 / %3）")
+    m_statusText->setText(qtTrId("正在处理 %1（%2 / %3）")
                               .arg(QFileInfo(item.path).fileName())
                               .arg(index + 1)
                               .arg(m_queue.size()));
@@ -801,14 +801,14 @@ void BatchDialog::processNext() {
                 return cancelled && cancelled->load(std::memory_order_acquire);
             };
             if (wasCancelled())
-                return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+                return {index, WorkState::Cancelled, qtTrId("任务已取消")};
 
             const auto process = [&]() -> WorkResult {
                 // 解码、整图滤镜与编码共享进程级重任务预算。底层 codec/服务若也
                 // 获取 permit，会由 HeavyWorkPermit 的同线程重入语义安全复用。
                 janus::base::HeavyWorkPermit permit;
                 if (wasCancelled())
-                    return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+                    return {index, WorkState::Cancelled, qtTrId("任务已取消")};
 
                 // 只经受护栏约束的 ImageSourceRegistry 解码，不做原生加载回退。
                 QImage src;
@@ -816,9 +816,9 @@ void BatchDialog::processNext() {
                     if (auto stream = sources->open(path)) src = stream->readFrame(0);
                 }
                 if (wasCancelled())
-                    return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+                    return {index, WorkState::Cancelled, qtTrId("任务已取消")};
                 if (src.isNull())
-                    return {index, WorkState::Err, QStringLiteral("无法解码")};
+                    return {index, WorkState::Err, qtTrId("无法解码")};
 
                 const auto meta = janus::core::readImageMetadata(path);
                 QString caption;
@@ -834,9 +834,9 @@ void BatchDialog::processNext() {
                 const QImage out = batch_engine::applyPipeline(
                     src, steps, svc, meta.orientation, caption);
                 if (wasCancelled())
-                    return {index, WorkState::Cancelled, QStringLiteral("任务已取消")};
+                    return {index, WorkState::Cancelled, qtTrId("任务已取消")};
                 if (out.isNull())
-                    return {index, WorkState::Err, QStringLiteral("流水线失败")};
+                    return {index, WorkState::Err, qtTrId("流水线失败")};
 
                 if (keepSubdirs && !commonRoot.isEmpty()) {
                     const QString rel = QDir(commonRoot).relativeFilePath(
@@ -845,7 +845,7 @@ void BatchDialog::processNext() {
                         spec.dir = QDir(spec.dir).absoluteFilePath(rel);
                         if (!QDir().mkpath(spec.dir))
                             return {index, WorkState::Err,
-                                    QStringLiteral("无法创建输出子目录")};
+                                    qtTrId("无法创建输出子目录")};
                     }
                 }
                 bool skipped = false;
@@ -858,15 +858,15 @@ void BatchDialog::processNext() {
                                            : written + QStringLiteral(" · ") + note};
                 if (skipped)
                     return {index, WorkState::Skip,
-                            note.isEmpty() ? QStringLiteral("同名冲突 · 跳过") : note};
-                return {index, WorkState::Err, QStringLiteral("写盘失败")};
+                            note.isEmpty() ? qtTrId("同名冲突 · 跳过") : note};
+                return {index, WorkState::Err, qtTrId("写盘失败")};
             };
             try {
                 return process();
             } catch (...) {
                 // 插件服务接口不承诺 noexcept；异常只能收敛成单项失败，不能
                 // 由 QFuture::result() 穿回 GUI 事件循环。
-                return {index, WorkState::Err, QStringLiteral("处理异常")};
+                return {index, WorkState::Err, qtTrId("处理异常")};
             }
         }));
 }
@@ -888,7 +888,7 @@ void BatchDialog::consumeResult(const WorkResult& result) {
     const int remain = int(m_queue.size()) - done;
     if (remain > 0 && m_elapsed.elapsed() > 0) {
         const qint64 eta = m_elapsed.elapsed() / done * remain;
-        m_etaText->setText(QStringLiteral("剩余 ~%1s · %2%")
+        m_etaText->setText(qtTrId("剩余 ~%1s · %2%")
                                .arg((eta + 999) / 1000)
                                .arg(done * 100 / int(m_queue.size())));
     }
@@ -901,30 +901,30 @@ void BatchDialog::finishRun() {
             QueueItem& item = m_queue[i];
             if (item.state != ItemState::Wait && item.state != ItemState::Run) continue;
             item.state = ItemState::Cancelled;
-            item.detail = QStringLiteral("未处理（任务已取消）");
+            item.detail = qtTrId("未处理（任务已取消）");
             refreshQueueRow(i);
         }
     }
     m_running = false;
     m_startBtn->setEnabled(true);
-    m_startBtn->setText(QStringLiteral("重新开始"));
-    m_cancelBtn->setText(QStringLiteral("关闭"));
+    m_startBtn->setText(qtTrId("重新开始"));
+    m_cancelBtn->setText(qtTrId("关闭"));
     m_cancelBtn->setEnabled(true);
     const double secs = double(m_elapsed.elapsed()) / 1000.0;
     if (m_cancelRequested) {
         m_statusDot->setStyleSheet(QStringLiteral("color:#f2a93b;"));
         m_statusText->setText(
-            QStringLiteral("已取消 · %1 成功 · %2 跳过 · %3 失败")
+            qtTrId("已取消 · %1 成功 · %2 跳过 · %3 失败")
                 .arg(m_okCount).arg(m_skipCount).arg(m_failCount));
     } else {
         m_statusDot->setStyleSheet(QStringLiteral("color:#36b37e;"));
         m_statusText->setText(
-            QStringLiteral("完成 · %1 成功 · %2 跳过 · %3 失败")
+            qtTrId("完成 · %1 成功 · %2 跳过 · %3 失败")
                 .arg(m_okCount).arg(m_skipCount).arg(m_failCount));
         if (m_runSpec.openWhenDone && m_okCount > 0)
             QDesktopServices::openUrl(QUrl::fromLocalFile(m_runSpec.dir));
     }
-    m_etaText->setText(QStringLiteral("用时 %1s").arg(secs, 0, 'f', 1));
+    m_etaText->setText(qtTrId("用时 %1s").arg(secs, 0, 'f', 1));
     if (m_closeWhenIdle) QTimer::singleShot(0, this, &QWidget::close);
 }
 
@@ -933,7 +933,7 @@ void BatchDialog::cancelRun() {
     m_cancelRequested = true;
     if (m_cancelFlag) m_cancelFlag->store(true, std::memory_order_release);
     m_cancelBtn->setEnabled(false);
-    m_statusText->setText(QStringLiteral("正在取消…"));
+    m_statusText->setText(qtTrId("正在取消…"));
 }
 
 void BatchDialog::closeEvent(QCloseEvent* event) {

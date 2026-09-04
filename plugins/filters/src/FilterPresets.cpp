@@ -1,8 +1,7 @@
+#include <QCoreApplication>
 #include "FilterPresets.h"
-
 #include <QImage>
 #include <QtMath>
-
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -15,7 +14,6 @@ using Transform = std::function<void(double, double, double, double&, double&, d
 
 double clamp01(double v) { return std::clamp(v, 0.0, 1.0); }
 
-
 // ---- 设计稿 22 款(filters.js FILTERS 逐字转录 CSS filter 串) ----
 struct LookSpec {
     const char* name;
@@ -26,33 +24,63 @@ struct LookSpec {
 };
 
 const LookSpec kLooks[] = {
-    {"CLARENDON",     "经典", "高对比 · 冷青", "contrast(1.18) saturate(1.28) brightness(1.04) hue-rotate(-8deg)", false},
-    {"GINGHAM",       "经典", "柔雾 · 暖",     "contrast(0.92) saturate(0.9) brightness(1.08) sepia(0.12)", false},
-    {"JUNO",          "经典", "暖红强化",      "contrast(1.12) saturate(1.4) brightness(1.02) sepia(0.1) hue-rotate(-6deg)", false},
-    {"LARK",          "经典", "通透 · 降红",   "contrast(1.05) saturate(1.12) brightness(1.06) hue-rotate(4deg)", false},
-    {"KODAK GOLD",    "胶片", "金黄暖调",      "contrast(1.08) saturate(1.22) sepia(0.24) brightness(1.04)", false},
-    {"PORTRA 400",    "胶片", "低饱 · 肤色",   "contrast(0.96) saturate(0.92) brightness(1.06) sepia(0.1)", false},
-    {"FUJI PRO",      "胶片", "青绿冷调",      "contrast(1.06) saturate(1.06) brightness(1.02) hue-rotate(10deg)", false},
-    {"CINESTILL",     "胶片", "夜景红霓",      "contrast(1.14) saturate(1.18) brightness(0.98) hue-rotate(-10deg)", false},
-    {"VINTAGE",       "胶片", "褪色复古",      "contrast(0.88) saturate(0.78) sepia(0.3) brightness(1.05)", false},
-    {"NOIR",          "黑白", "高反差黑白",    "grayscale(1) contrast(1.4) brightness(1.0)", false},
-    {"SILVER",        "黑白", "银盐中灰",      "grayscale(1) contrast(1.08) brightness(1.08)", false},
-    {"SELENIUM",      "黑白", "冷调黑白",      "grayscale(0.92) contrast(1.2) brightness(1.02) hue-rotate(200deg) saturate(0.4)", false},
-    {"SEPIA",         "黑白", "怀旧棕调",      "grayscale(0.4) sepia(0.7) contrast(1.05) brightness(1.04)", false},
-    {"TEAL & ORANGE", "电影", "青橙大片",      "contrast(1.16) saturate(1.32) brightness(1.0) hue-rotate(-4deg)", false},
-    {"BLOCKBUSTER",   "电影", "暖肤冷影",      "contrast(1.2) saturate(1.18) brightness(0.98)", false},
-    {"MOODY",         "电影", "暗调情绪",      "contrast(1.22) saturate(0.86) brightness(0.9)", false},
-    {"BLEACH",        "电影", "漂白银盐",      "contrast(1.3) saturate(0.5) brightness(1.08)", false},
-    {"NEO TOKYO",     "电影", "霓虹品紫",      "contrast(1.18) saturate(1.5) brightness(0.96) hue-rotate(-18deg)", false},
-    {"K-2383",        "LUT",  ".cube · 柯达",  "contrast(1.1) saturate(1.24) sepia(0.18) brightness(1.03)", true},
-    {"F-250D",        "LUT",  ".cube · 富士",  "contrast(1.04) saturate(1.0) brightness(1.04) hue-rotate(8deg)", true},
-    {"A-7S CINE",     "LUT",  ".cube · S-Log", "contrast(1.24) saturate(1.16) brightness(0.97)", true},
-    {"REC709",        "LUT",  ".cube · 标准",  "contrast(1.08) saturate(1.05) brightness(1.0)", true},
+    {"CLARENDON",     QT_TRID_NOOP("经典"), QT_TRID_NOOP("高对比 · 冷青"), "contrast(1.18) saturate(1.28) brightness(1.04) hue-rotate(-8deg)", false},
+    {"GINGHAM",       QT_TRID_NOOP("经典"), QT_TRID_NOOP("柔雾 · 暖"),     "contrast(0.92) saturate(0.9) brightness(1.08) sepia(0.12)", false},
+    {"JUNO",          QT_TRID_NOOP("经典"), QT_TRID_NOOP("暖红强化"),      "contrast(1.12) saturate(1.4) brightness(1.02) sepia(0.1) hue-rotate(-6deg)", false},
+    {"LARK",          QT_TRID_NOOP("经典"), QT_TRID_NOOP("通透 · 降红"),   "contrast(1.05) saturate(1.12) brightness(1.06) hue-rotate(4deg)", false},
+    {"KODAK GOLD",    QT_TRID_NOOP("胶片"), QT_TRID_NOOP("金黄暖调"),      "contrast(1.08) saturate(1.22) sepia(0.24) brightness(1.04)", false},
+    {"PORTRA 400",    QT_TRID_NOOP("胶片"), QT_TRID_NOOP("低饱 · 肤色"),   "contrast(0.96) saturate(0.92) brightness(1.06) sepia(0.1)", false},
+    {"FUJI PRO",      QT_TRID_NOOP("胶片"), QT_TRID_NOOP("青绿冷调"),      "contrast(1.06) saturate(1.06) brightness(1.02) hue-rotate(10deg)", false},
+    {"CINESTILL",     QT_TRID_NOOP("胶片"), QT_TRID_NOOP("夜景红霓"),      "contrast(1.14) saturate(1.18) brightness(0.98) hue-rotate(-10deg)", false},
+    {"VINTAGE",       QT_TRID_NOOP("胶片"), QT_TRID_NOOP("褪色复古"),      "contrast(0.88) saturate(0.78) sepia(0.3) brightness(1.05)", false},
+    {"NOIR",          QT_TRID_NOOP("黑白"), QT_TRID_NOOP("高反差黑白"),    "grayscale(1) contrast(1.4) brightness(1.0)", false},
+    {"SILVER",        QT_TRID_NOOP("黑白"), QT_TRID_NOOP("银盐中灰"),      "grayscale(1) contrast(1.08) brightness(1.08)", false},
+    {"SELENIUM",      QT_TRID_NOOP("黑白"), QT_TRID_NOOP("冷调黑白"),      "grayscale(0.92) contrast(1.2) brightness(1.02) hue-rotate(200deg) saturate(0.4)", false},
+    {"SEPIA",         QT_TRID_NOOP("黑白"), QT_TRID_NOOP("怀旧棕调"),      "grayscale(0.4) sepia(0.7) contrast(1.05) brightness(1.04)", false},
+    {"TEAL & ORANGE", QT_TRID_NOOP("电影"), QT_TRID_NOOP("青橙大片"),      "contrast(1.16) saturate(1.32) brightness(1.0) hue-rotate(-4deg)", false},
+    {"BLOCKBUSTER",   QT_TRID_NOOP("电影"), QT_TRID_NOOP("暖肤冷影"),      "contrast(1.2) saturate(1.18) brightness(0.98)", false},
+    {"MOODY",         QT_TRID_NOOP("电影"), QT_TRID_NOOP("暗调情绪"),      "contrast(1.22) saturate(0.86) brightness(0.9)", false},
+    {"BLEACH",        QT_TRID_NOOP("电影"), QT_TRID_NOOP("漂白银盐"),      "contrast(1.3) saturate(0.5) brightness(1.08)", false},
+    {"NEO TOKYO",     QT_TRID_NOOP("电影"), QT_TRID_NOOP("霓虹品紫"),      "contrast(1.18) saturate(1.5) brightness(0.96) hue-rotate(-18deg)", false},
+    {"K-2383",        QT_TRID_NOOP("LUT"),  QT_TRID_NOOP(".cube · 柯达"),  "contrast(1.1) saturate(1.24) sepia(0.18) brightness(1.03)", true},
+    {"F-250D",        QT_TRID_NOOP("LUT"),  QT_TRID_NOOP(".cube · 富士"),  "contrast(1.04) saturate(1.0) brightness(1.04) hue-rotate(8deg)", true},
+    {"A-7S CINE",     QT_TRID_NOOP("LUT"),  QT_TRID_NOOP(".cube · S-Log"), "contrast(1.24) saturate(1.16) brightness(0.97)", true},
+    {"REC709",        QT_TRID_NOOP("LUT"),  QT_TRID_NOOP(".cube · 标准"),  "contrast(1.08) saturate(1.05) brightness(1.0)", true},
 };
 
 const LookSpec* lookFor(const QString& name) {
     for (const LookSpec& look : kLooks)
         if (name == QLatin1String(look.name)) return &look;
+    return nullptr;
+}
+
+// 旧 6 款曾直接以本地化显示名作为 API/配置值。新版用稳定 key
+// 持久化，但仍接受中文源名、旧英译和当前英译，以保持配置/API 兼容。
+struct LegacyLookSpec {
+    const char* id;
+    const char* storageKey;
+    const char* englishName;
+    const char* oldEnglishName;
+};
+
+const LegacyLookSpec kLegacyLooks[] = {
+    {"黑白", "@janus/filter/monochrome",    "Black & White", "black and white"},
+    {"棕褐", "@janus/filter/sepia",         "Sepia",         "Tan"},
+    {"暖色", "@janus/filter/warm",          "Warm",          "Warm color"},
+    {"冷色", "@janus/filter/cool",          "Cool",          "Cool color"},
+    {"高对比", "@janus/filter/high-contrast", "High Contrast", "High contrast"},
+    {"反相", "@janus/filter/invert",        "Invert",        "Reverse phase"},
+};
+
+const LegacyLookSpec* legacyLookFor(const QString& name) {
+    for (const LegacyLookSpec& look : kLegacyLooks) {
+        if (name == QString::fromUtf8(look.id)
+            || name == qtTrId(look.id)
+            || name == QLatin1String(look.storageKey)
+            || name == QLatin1String(look.englishName)
+            || name == QLatin1String(look.oldEnglishName))
+            return &look;
+    }
     return nullptr;
 }
 
@@ -139,31 +167,38 @@ Transform lookTransform(const LookSpec& look) {
 }
 
 Transform transformFor(const QString& name) {
-    if (name == QStringLiteral("黑白"))
+    const LegacyLookSpec* legacy = legacyLookFor(name);
+    if (legacy && QLatin1String(legacy->storageKey)
+                      == QLatin1String("@janus/filter/monochrome"))
         return [](double r, double g, double b, double& oR, double& oG, double& oB) {
             const double l = 0.299 * r + 0.587 * g + 0.114 * b;
             oR = oG = oB = l;
         };
-    if (name == QStringLiteral("棕褐"))
+    if (legacy && QLatin1String(legacy->storageKey)
+                      == QLatin1String("@janus/filter/sepia"))
         return [](double r, double g, double b, double& oR, double& oG, double& oB) {
             oR = clamp01(0.393 * r + 0.769 * g + 0.189 * b);
             oG = clamp01(0.349 * r + 0.686 * g + 0.168 * b);
             oB = clamp01(0.272 * r + 0.534 * g + 0.131 * b);
         };
-    if (name == QStringLiteral("暖色"))
+    if (legacy && QLatin1String(legacy->storageKey)
+                      == QLatin1String("@janus/filter/warm"))
         return [](double r, double g, double b, double& oR, double& oG, double& oB) {
             oR = clamp01(r * 1.12); oG = g; oB = clamp01(b * 0.88);
         };
-    if (name == QStringLiteral("冷色"))
+    if (legacy && QLatin1String(legacy->storageKey)
+                      == QLatin1String("@janus/filter/cool"))
         return [](double r, double g, double b, double& oR, double& oG, double& oB) {
             oR = clamp01(r * 0.88); oG = g; oB = clamp01(b * 1.12);
         };
-    if (name == QStringLiteral("高对比"))
+    if (legacy && QLatin1String(legacy->storageKey)
+                      == QLatin1String("@janus/filter/high-contrast"))
         return [](double r, double g, double b, double& oR, double& oG, double& oB) {
             auto curve = [](double c) { return clamp01((c - 0.5) * 1.4 + 0.5); };
             oR = curve(r); oG = curve(g); oB = curve(b);
         };
-    if (name == QStringLiteral("反相"))
+    if (legacy && QLatin1String(legacy->storageKey)
+                      == QLatin1String("@janus/filter/invert"))
         return [](double r, double g, double b, double& oR, double& oG, double& oB) {
             oR = 1.0 - r; oG = 1.0 - g; oB = 1.0 - b;
         };
@@ -171,31 +206,39 @@ Transform transformFor(const QString& name) {
     return nullptr;
 }
 
-
 }  // namespace
 
 QStringList builtinPresetNames() {
     QStringList names;
     for (const LookSpec& look : kLooks) names << QLatin1String(look.name);
     // 兼容旧 6 款(批处理"调色预设"、既有调用按名可达)。
-    names << QStringLiteral("黑白") << QStringLiteral("棕褐")
-          << QStringLiteral("暖色") << QStringLiteral("冷色")
-          << QStringLiteral("高对比") << QStringLiteral("反相");
+    names << qtTrId("黑白") << qtTrId("棕褐")
+          << qtTrId("暖色") << qtTrId("冷色")
+          << qtTrId("高对比") << qtTrId("反相");
     return names;
 }
 
+QString presetStorageKey(const QString& displayName) {
+    if (const LegacyLookSpec* look = legacyLookFor(displayName))
+        return QLatin1String(look->storageKey);
+    return displayName;
+}
+
+QString presetNameFromStorage(const QString& storedName) {
+    if (const LegacyLookSpec* look = legacyLookFor(storedName))
+        return qtTrId(look->id);
+    return storedName;
+}
+
 QString lookCategory(const QString& name) {
-    if (const LookSpec* look = lookFor(name)) return QString::fromUtf8(look->cat);
+    if (const LookSpec* look = lookFor(name)) return qtTrId(look->cat);
     // 兼容旧款归"经典"。
-    static const QStringList kLegacy{
-        QStringLiteral("黑白"), QStringLiteral("棕褐"), QStringLiteral("暖色"),
-        QStringLiteral("冷色"), QStringLiteral("高对比"), QStringLiteral("反相")};
-    return kLegacy.contains(name) ? QStringLiteral("经典") : QString();
+    return legacyLookFor(name) ? qtTrId("经典") : QString();
 }
 
 QString lookKeyword(const QString& name) {
     if (const LookSpec* look = lookFor(name))
-        return QString::fromUtf8(look->keyword);
+        return qtTrId(look->keyword);
     return {};
 }
 
@@ -205,8 +248,8 @@ bool lookIsLut(const QString& name) {
 }
 
 QStringList lookCategories() {
-    return {QStringLiteral("全部"), QStringLiteral("经典"), QStringLiteral("胶片"),
-            QStringLiteral("黑白"), QStringLiteral("电影"), QStringLiteral("LUT")};
+    return {qtTrId("全部"), qtTrId("经典"), qtTrId("胶片"),
+            qtTrId("黑白"), qtTrId("电影"), QStringLiteral("LUT")};
 }
 
 QImage applyGrainVignette(const QImage& src, int grain, int vignette) {

@@ -1,14 +1,12 @@
+#include <QCoreApplication>
 #include "CompareBar.h"
-
 #include "SegmentedControl.h"
-
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QSlider>
-
 #include <algorithm>
 #include <cmath>
 
@@ -38,15 +36,15 @@ CompareBar::CompareBar(QWidget* parent) : QWidget(parent) {
 
     m_styleSeg = new SegmentedControl(this);
     m_styleSeg->setObjectName(QStringLiteral("cmpBarStyle"));
-    m_styleSeg->setSegments({QStringLiteral("分屏"), QStringLiteral("淡入淡出")});
+    m_styleSeg->setSegments({qtTrId("分屏"), qtTrId("淡入淡出")});
     row->addWidget(m_styleSeg);
 
     m_axisSeg = new SegmentedControl(this);
     m_axisSeg->setObjectName(QStringLiteral("cmpBarAxis"));
-    m_axisSeg->setSegments({QStringLiteral("竖"), QStringLiteral("横")});
+    m_axisSeg->setSegments({qtTrId("竖"), qtTrId("横")});
     row->addWidget(m_axisSeg);
 
-    m_fadeLabel = new QLabel(QStringLiteral("原图"), this);
+    m_fadeLabel = new QLabel(qtTrId("原图"), this);
     m_fadeLabel->setObjectName(QStringLiteral("cmpBarFadeLabel"));
     row->addWidget(m_fadeLabel);
     m_fadeSlider = new QSlider(Qt::Horizontal, this);

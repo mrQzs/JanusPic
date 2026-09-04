@@ -1,12 +1,10 @@
+#include <QCoreApplication>
 #include "FavoritesDialog.h"
-
 #include "FavoritesStore.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/EventBus.h"
-
 #include <QFileDialog>
 #include <QImageReader>
 #include <QInputDialog>
@@ -74,16 +72,16 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     layout->addWidget(m_list);
 
     auto* buttons = new QHBoxLayout;
-    auto* slideshowBtn  = new QPushButton(QStringLiteral("放映收藏"), this);
+    auto* slideshowBtn  = new QPushButton(qtTrId("放映收藏"), this);
     slideshowBtn->setObjectName(QStringLiteral("favSlideshow"));
-    auto* exportM3uBtn  = new QPushButton(QStringLiteral("导出 M3U..."), this);
-    auto* exportJsonBtn = new QPushButton(QStringLiteral("导出 JSON..."), this);
-    auto* removeBtn     = new QPushButton(QStringLiteral("移除选中"), this);
-    auto* newColBtn     = new QPushButton(QStringLiteral("新建收藏集…"), this);
+    auto* exportM3uBtn  = new QPushButton(qtTrId("导出 M3U..."), this);
+    auto* exportJsonBtn = new QPushButton(qtTrId("导出 JSON..."), this);
+    auto* removeBtn     = new QPushButton(qtTrId("移除选中"), this);
+    auto* newColBtn     = new QPushButton(qtTrId("新建收藏集…"), this);
     newColBtn->setObjectName(QStringLiteral("favNewCollection"));
-    auto* assignBtn     = new QPushButton(QStringLiteral("移入收藏集"), this);
+    auto* assignBtn     = new QPushButton(qtTrId("移入收藏集"), this);
     assignBtn->setObjectName(QStringLiteral("favAssign"));
-    auto* closeBtn      = new QPushButton(QStringLiteral("关闭"), this);
+    auto* closeBtn      = new QPushButton(qtTrId("关闭"), this);
     exportM3uBtn->setObjectName(QStringLiteral("favoritesExportM3u"));
     exportJsonBtn->setObjectName(QStringLiteral("favoritesExportJson"));
     removeBtn->setObjectName(QStringLiteral("favoritesRemoveSelected"));
@@ -130,7 +128,7 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     connect(newColBtn, &QPushButton::clicked, this, [this] {
         bool ok = false;
         const QString name = QInputDialog::getText(
-            this, QStringLiteral("新建收藏集"), QStringLiteral("收藏集名称:"),
+            this, qtTrId("新建收藏集"), qtTrId("收藏集名称:"),
             QLineEdit::Normal, QString(), &ok).trimmed();
         if (!ok || name.isEmpty()) return;
         // 无选中时仅提示语义:收藏集在移入首张时生效。
@@ -144,7 +142,7 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
         if (cols.isEmpty()) return;
         bool ok = false;
         const QString name = QInputDialog::getItem(
-            this, QStringLiteral("移入收藏集"), QStringLiteral("选择收藏集:"),
+            this, qtTrId("移入收藏集"), qtTrId("选择收藏集:"),
             cols, 0, false, &ok);
         if (!ok || name.isEmpty()) return;
         const auto selected = m_list->selectedItems();
@@ -156,15 +154,15 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     connect(exportM3uBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
         const QString out = QFileDialog::getSaveFileName(
-            this, QStringLiteral("导出收藏为 M3U"), QStringLiteral("favorites.m3u"),
-            QStringLiteral("M3U 列表 (*.m3u)"));
+            this, qtTrId("导出收藏为 M3U"), QStringLiteral("favorites.m3u"),
+            qtTrId("M3U 列表 (*.m3u)"));
         if (!out.isEmpty()) m_store->exportM3u(out);
     });
     connect(exportJsonBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
         const QString out = QFileDialog::getSaveFileName(
-            this, QStringLiteral("导出收藏为 JSON"), QStringLiteral("favorites.json"),
-            QStringLiteral("JSON 备份 (*.json)"));
+            this, qtTrId("导出收藏为 JSON"), QStringLiteral("favorites.json"),
+            qtTrId("JSON 备份 (*.json)"));
         if (!out.isEmpty()) m_store->exportJson(out);
     });
     connect(removeBtn, &QPushButton::clicked, this, [this]() {
@@ -187,7 +185,7 @@ void FavoritesDialog::reload() {
             ? m_tabs->tabText(m_tabs->currentIndex()) : QString();
         const QSignalBlocker b(m_tabs);
         while (m_tabs->count() > 0) m_tabs->removeTab(0);
-        m_tabs->addTab(QStringLiteral("全部"));
+        m_tabs->addTab(qtTrId("全部"));
         int restore = 0, idx = 1;
         const QStringList cols = m_store ? m_store->collections() : QStringList{};
         for (const QString& c : cols) {
@@ -217,7 +215,7 @@ void FavoritesDialog::reload() {
     m_thumbWatcher->cancel();
     m_thumbWatcher->setFuture(
         QtConcurrent::mapped(&m_thumbPool, paths, decodeFavoriteThumb));
-    setWindowTitle(QStringLiteral("收藏夹 (%1)").arg(paths.size()));
+    setWindowTitle(qtTrId("收藏夹 (%1)").arg(paths.size()));
 }
 
 FavoritesDialog::~FavoritesDialog() {

@@ -1,11 +1,10 @@
+#include <QCoreApplication>
 #include "PaletteDialog.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QImage>
 #include <QMainWindow>
@@ -49,7 +48,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("调色板提取…");
+        cmd.title    = qtTrId("调色板提取…");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+P");
         cmd.trigger  = [this]() { onExtract(); };
@@ -71,8 +70,8 @@ private:
         if (!m_edit) return;
         const QImage source = m_edit->currentImage();
         if (source.isNull()) {   // 未开图:轻量提示,避免点了没反馈(Codex 复核低 1)
-            QMessageBox::information(mainWindowParent(), QStringLiteral("调色板提取"),
-                                     QStringLiteral("请先打开一张图片。"));
+            QMessageBox::information(mainWindowParent(), qtTrId("调色板提取"),
+                                     qtTrId("请先打开一张图片。"));
             return;
         }
         // 已关闭的旧对话框是待删尸体:丢弃重建。

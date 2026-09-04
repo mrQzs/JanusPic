@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "MosaicEngine.h"
 #include "MosaicDialog.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -9,7 +9,6 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QDialog>
 #include <QImage>
@@ -17,7 +16,6 @@
 #include <QStringList>
 #include <QUndoCommand>
 #include <QUndoStack>
-
 #include <utility>
 
 namespace {
@@ -29,7 +27,7 @@ class MosaicCommand final : public QUndoCommand {
 public:
     MosaicCommand(janus::ui::IImageEditUiService* edit, QImage before, QImage after)
         : m_edit(edit), m_before(std::move(before)), m_after(std::move(after)) {
-        setText(QStringLiteral("马赛克"));
+        setText(qtTrId("马赛克"));
     }
     void undo() override { if (m_edit) m_edit->applyImage(m_before); }
     void redo() override { if (m_edit) m_edit->applyImage(m_after); }
@@ -65,13 +63,13 @@ public:
 
         // 矩形选区一次性应用三风格（规格 §P15）。
         registerStyle(QStringLiteral("com.janus.mosaic.pixel"),
-                      QStringLiteral("马赛克：像素块（框选）"),
+                      qtTrId("马赛克：像素块（框选）"),
                       QStringLiteral("Ctrl+Alt+M"), mosaic::Style::PixelBlock);
         registerStyle(QStringLiteral("com.janus.mosaic.blur"),
-                      QStringLiteral("马赛克：高斯模糊（框选）"), QString(),
+                      qtTrId("马赛克：高斯模糊（框选）"), QString(),
                       mosaic::Style::GaussianBlur);
         registerStyle(QStringLiteral("com.janus.mosaic.black"),
-                      QStringLiteral("马赛克：黑块（框选）"), QString(),
+                      qtTrId("马赛克：黑块（框选）"), QString(),
                       // 旧"黑块"快捷命令 = 纯色(默认黑)快速路径,
                       // 与工作台"纯色"口径统一(Codex review 中级项)。
                       mosaic::Style::SolidColor);
@@ -79,17 +77,17 @@ public:
         {
             janus::plugin::Command cmd;
             cmd.id      = QStringLiteral("com.janus.mosaic.workbench");
-            cmd.title   = QStringLiteral("马赛克工作台...");
+            cmd.title   = qtTrId("马赛克工作台...");
             cmd.anchor  = QStringLiteral("main_menu/plugins");
             cmd.trigger = [this]() { onMosaicWorkbench(); };
             if (m_ctx->commands()->registerCommand(cmd)) m_commandIds << cmd.id;
         }
 
         registerSimple(QStringLiteral("com.janus.mosaic.undo"),
-                       QStringLiteral("撤销马赛克"), QStringLiteral("Ctrl+Alt+Shift+Z"),
+                       qtTrId("撤销马赛克"), QStringLiteral("Ctrl+Alt+Shift+Z"),
                        [this]() { m_undo.undo(); });
         registerSimple(QStringLiteral("com.janus.mosaic.redo"),
-                       QStringLiteral("重做马赛克"), QString(),
+                       qtTrId("重做马赛克"), QString(),
                        [this]() { m_undo.redo(); });
 
         // 文档切换/关闭后清空撤销栈（前后图属于旧文档）。

@@ -1,9 +1,8 @@
+#include <QCoreApplication>
 #include "GestureRecordDialog.h"
-
 #include "GestureActions.h"
 #include "GestureMap.h"
 #include "GestureRecognizer.h"
-
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -106,7 +105,7 @@ private:
 GestureRecordDialog::GestureRecordDialog(GestureMap* map, int minSegPx,
                                          QWidget* parent)
     : QDialog(parent), m_map(map), m_minSeg(minSegPx > 0 ? minSegPx : 40) {
-    setWindowTitle(QStringLiteral("录制新手势"));
+    setWindowTitle(qtTrId("录制新手势"));
     setObjectName(QStringLiteral("gestureRecordDialog"));
     auto* lay = new QVBoxLayout(this);
 
@@ -114,19 +113,19 @@ GestureRecordDialog::GestureRecordDialog(GestureMap* map, int minSegPx,
     lay->addWidget(m_pad, 1);
 
     auto* row = new QHBoxLayout();
-    row->addWidget(new QLabel(QStringLiteral("识别为"), this));
+    row->addWidget(new QLabel(qtTrId("识别为"), this));
     m_seqLabel = new QLabel(QStringLiteral("—"), this);
     m_seqLabel->setObjectName(QStringLiteral("gestureRecSeq"));
     m_seqLabel->setStyleSheet(QStringLiteral("font-weight:700;"));
     row->addWidget(m_seqLabel, 1);
-    auto* clearBtn = new QPushButton(QStringLiteral("重画"), this);
+    auto* clearBtn = new QPushButton(qtTrId("重画"), this);
     clearBtn->setObjectName(QStringLiteral("gestureRecClear"));
     connect(clearBtn, &QPushButton::clicked, this, &GestureRecordDialog::onClear);
     row->addWidget(clearBtn);
     lay->addLayout(row);
 
     auto* actRow = new QHBoxLayout();
-    actRow->addWidget(new QLabel(QStringLiteral("执行动作"), this));
+    actRow->addWidget(new QLabel(qtTrId("执行动作"), this));
     m_action = new QComboBox(this);
     m_action->setObjectName(QStringLiteral("gestureRecAction"));
     for (const auto& info : GestureActions::all())
@@ -144,10 +143,10 @@ GestureRecordDialog::GestureRecordDialog(GestureMap* map, int minSegPx,
 
     auto* footRow = new QHBoxLayout();
     footRow->addStretch(1);
-    auto* cancelBtn = new QPushButton(QStringLiteral("取消"), this);
+    auto* cancelBtn = new QPushButton(qtTrId("取消"), this);
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
     footRow->addWidget(cancelBtn);
-    m_save = new QPushButton(QStringLiteral("保存手势"), this);
+    m_save = new QPushButton(qtTrId("保存手势"), this);
     m_save->setObjectName(QStringLiteral("gestureRecSave"));
     m_save->setDefault(true);
     connect(m_save, &QPushButton::clicked, this, &GestureRecordDialog::onSave);
@@ -167,7 +166,7 @@ void GestureRecordDialog::simulateStrokeForTest(const QVector<QPoint>& pts) {
 void GestureRecordDialog::onStrokeUpdated(const QString& seq, bool overflow) {
     m_sequence = seq;
     m_overflow = overflow;
-    m_seqLabel->setText(overflow ? QStringLiteral("过长,请重画")
+    m_seqLabel->setText(overflow ? qtTrId("过长,请重画")
                                  : arrowsFor(seq));
     refreshConflictAndSave();
 }
@@ -191,7 +190,7 @@ void GestureRecordDialog::refreshConflictAndSave() {
     if (!occupied.isEmpty()) {
         const auto* info = GestureActions::find(occupied);
         m_conflict->setText(
-            QStringLiteral("该手势已映射到「%1」,保存将覆盖。")
+            qtTrId("该手势已映射到「%1」,保存将覆盖。")
                 .arg(info ? info->title : occupied));
         m_conflict->show();
     } else {

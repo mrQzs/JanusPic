@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "LongImageSplitDialog.h"
-
 #include "janus/core/QuickSaver.h"
-
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -16,7 +15,6 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
-
 #include <algorithm>
 
 namespace janus::longsplit {
@@ -61,7 +59,7 @@ void SplitPreview::paintEvent(QPaintEvent*) {
     const QRect target = fittedTarget(m_img.size(), area);
     if (m_img.isNull() || m_img.height() <= 0 || target.isEmpty()) {
         p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(rect(), Qt::AlignCenter, QStringLiteral("无预览"));
+        p.drawText(rect(), Qt::AlignCenter, qtTrId("无预览"));
         return;
     }
 
@@ -86,7 +84,7 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
                                            QWidget* parent)
     : QDialog(parent), m_source(source), m_baseName(baseName) {
     setObjectName(QStringLiteral("longImageSplitDialog"));
-    setWindowTitle(QStringLiteral("长图分割"));
+    setWindowTitle(qtTrId("长图分割"));
 
     const QFontMetrics fm(font());
     resize(fm.averageCharWidth() * 68, fm.height() * 32);   // 参考尺寸,内部布局可拉伸自适应
@@ -95,8 +93,8 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
 
     m_strategy = new QComboBox(this);
     m_strategy->setObjectName(QStringLiteral("lsStrategy"));
-    m_strategy->addItem(QStringLiteral("等分份数"), Equal);
-    m_strategy->addItem(QStringLiteral("按高度上限"), MaxHeight);
+    m_strategy->addItem(qtTrId("等分份数"), Equal);
+    m_strategy->addItem(qtTrId("按高度上限"), MaxHeight);
 
     m_paramLabel = new QLabel(this);
     m_param = new QSpinBox(this);
@@ -104,22 +102,22 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
 
     m_format = new QComboBox(this);
     m_format->setObjectName(QStringLiteral("lsFormat"));
-    m_format->addItem(QStringLiteral("PNG(无损)"), QStringLiteral("png"));
+    m_format->addItem(qtTrId("PNG(无损)"), QStringLiteral("png"));
     m_format->addItem(QStringLiteral("JPG"), QStringLiteral("jpg"));
 
     m_info = new QLabel(this);
     m_info->setObjectName(QStringLiteral("lsInfo"));
 
-    m_export = new QPushButton(QStringLiteral("导出切片…"), this);
+    m_export = new QPushButton(qtTrId("导出切片…"), this);
     m_export->setObjectName(QStringLiteral("lsExport"));
     m_export->setDefault(true);
-    auto* closeBtn = new QPushButton(QStringLiteral("关闭"), this);
+    auto* closeBtn = new QPushButton(qtTrId("关闭"), this);
 
     // 右侧控制列(表单 + 提示 + 按钮),左侧预览占主拉伸。
     auto* form = new QFormLayout;
-    form->addRow(QStringLiteral("切分方式"), m_strategy);
+    form->addRow(qtTrId("切分方式"), m_strategy);
     form->addRow(m_paramLabel, m_param);
-    form->addRow(QStringLiteral("导出格式"), m_format);
+    form->addRow(qtTrId("导出格式"), m_format);
 
     auto* btnRow = new QHBoxLayout;
     btnRow->addWidget(closeBtn);
@@ -152,12 +150,12 @@ void LongImageSplitDialog::reconfigureParamForStrategy() {
     const int h = m_source.height();
     const QSignalBlocker block(m_param);   // 重设量程/默认值期间不触发 recompute
     if (m_strategy->currentData().toInt() == Equal) {
-        m_paramLabel->setText(QStringLiteral("份数"));
+        m_paramLabel->setText(qtTrId("份数"));
         m_param->setSuffix(QString());
         m_param->setRange(2, std::max(2, h));          // 至少 2 份,至多每行 1 片
         m_param->setValue(std::min(3, std::max(2, h)));
     } else {
-        m_paramLabel->setText(QStringLiteral("每片高度"));
+        m_paramLabel->setText(qtTrId("每片高度"));
         m_param->setSuffix(QStringLiteral(" px"));
         const int lo = std::max(1, std::min(10, h));    // 极短图也能设
         m_param->setRange(lo, std::max(lo, h));
@@ -169,7 +167,7 @@ void LongImageSplitDialog::recompute() {
     const int h = m_source.height();
     if (m_source.isNull() || h <= 0) {
         m_ranges.clear();
-        m_info->setText(QStringLiteral("未打开图片"));
+        m_info->setText(qtTrId("未打开图片"));
         m_export->setEnabled(false);
         m_preview->setContent(m_source, m_ranges);
         return;
@@ -178,7 +176,7 @@ void LongImageSplitDialog::recompute() {
                    ? equalSlices(h, m_param->value())
                    : maxHeightSlices(h, m_param->value());
     m_preview->setContent(m_source, m_ranges);
-    m_info->setText(QStringLiteral("将切为 %1 片（原高 %2 px）").arg(m_ranges.size()).arg(h));
+    m_info->setText(qtTrId("将切为 %1 片（原高 %2 px）").arg(m_ranges.size()).arg(h));
     m_export->setEnabled(!m_ranges.isEmpty());
 }
 
@@ -190,7 +188,7 @@ QStringList LongImageSplitDialog::exportTo(const QString& dir) {
     QStringList out;
     if (m_source.isNull() || m_ranges.isEmpty() || dir.isEmpty()) return out;
     const QString suffix = currentSuffix();
-    const QString base = m_baseName.isEmpty() ? QStringLiteral("长图") : m_baseName;
+    const QString base = m_baseName.isEmpty() ? qtTrId("长图") : m_baseName;
     const int n = int(m_ranges.size());
     const int pad = QString::number(n).size();   // 补零宽度随片数
     const bool flattenAlpha = (suffix == QStringLiteral("jpg"));
@@ -217,16 +215,17 @@ QStringList LongImageSplitDialog::exportTo(const QString& dir) {
 void LongImageSplitDialog::onExport() {
     if (m_ranges.isEmpty()) return;
     const QString dir = QFileDialog::getExistingDirectory(
-        this, QStringLiteral("选择导出目录"));
+        this, qtTrId("选择导出目录"));
     if (dir.isEmpty()) return;
     const QStringList written = exportTo(dir);
     if (written.isEmpty())
-        QMessageBox::warning(this, QStringLiteral("长图分割"),
-                             QStringLiteral("未能导出任何切片。"));
+        QMessageBox::warning(this, qtTrId("长图分割"),
+                             qtTrId("未能导出任何切片。"));
     else
         QMessageBox::information(
-            this, QStringLiteral("长图分割"),
-            QStringLiteral("已导出 %1 片到：\n%2").arg(written.size()).arg(dir));
+            this, qtTrId("长图分割"),
+            qtTrId("已导出 %1 片到：%2%3")
+                .arg(written.size()).arg(QLatin1Char('\n')).arg(dir));
 }
 
 }  // namespace janus::longsplit

@@ -1,11 +1,8 @@
-#include "MagnifierPanel.h"
-
-#include "SegmentedControl.h"
-
-#include "janus/core/OklchColor.h"
-
-#include <QAbstractButton>
 #include <QCoreApplication>
+#include "MagnifierPanel.h"
+#include "SegmentedControl.h"
+#include "janus/core/OklchColor.h"
+#include <QAbstractButton>
 #include <QEnterEvent>
 #include <QGuiApplication>
 #include <QHideEvent>
@@ -19,7 +16,6 @@
 #include <QPen>
 #include <QResizeEvent>
 #include <QWheelEvent>
-
 #include <algorithm>
 
 namespace janus::ui {
@@ -131,22 +127,22 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     m_pinBtn = new PanelIconButton(PanelIconButton::Glyph::Pin, this);
     m_pinBtn->setObjectName(QStringLiteral("magPin"));
     m_pinBtn->setCheckable(true);
-    m_pinBtn->setToolTip(QStringLiteral("固定取样点 (P)"));
-    m_pinBtn->setAccessibleName(QStringLiteral("固定取样点"));
+    m_pinBtn->setToolTip(qtTrId("固定取样点 (P)"));
+    m_pinBtn->setAccessibleName(qtTrId("固定取样点"));
     connect(m_pinBtn, &QAbstractButton::toggled, this,
             [this](bool on) { setPinned(on); });
 
     m_dockBtn = new PanelIconButton(PanelIconButton::Glyph::Dock, this);
     m_dockBtn->setObjectName(QStringLiteral("magDock"));
-    m_dockBtn->setToolTip(QStringLiteral("切换停靠角"));
-    m_dockBtn->setAccessibleName(QStringLiteral("切换停靠角"));
+    m_dockBtn->setToolTip(qtTrId("切换停靠角"));
+    m_dockBtn->setAccessibleName(qtTrId("切换停靠角"));
     connect(m_dockBtn, &QAbstractButton::clicked, this,
             &MagnifierPanel::dockCycleRequested);   // 片3:定位归宿主
 
     m_closeBtn = new PanelIconButton(PanelIconButton::Glyph::Close, this);
     m_closeBtn->setObjectName(QStringLiteral("magClose"));
-    m_closeBtn->setToolTip(QStringLiteral("关闭面板"));
-    m_closeBtn->setAccessibleName(QStringLiteral("关闭面板"));
+    m_closeBtn->setToolTip(qtTrId("关闭面板"));
+    m_closeBtn->setAccessibleName(qtTrId("关闭面板"));
     connect(m_closeBtn, &QAbstractButton::clicked, this,
             &MagnifierPanel::closeRequested);
 
@@ -155,8 +151,8 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     m_gridBtn->setObjectName(QStringLiteral("magGrid"));
     m_gridBtn->setCheckable(true);
     m_gridBtn->setChecked(m_gridOn);
-    m_gridBtn->setToolTip(QStringLiteral("像素网格 (G)"));
-    m_gridBtn->setAccessibleName(QStringLiteral("像素网格"));
+    m_gridBtn->setToolTip(qtTrId("像素网格 (G)"));
+    m_gridBtn->setAccessibleName(qtTrId("像素网格"));
     connect(m_gridBtn, &QAbstractButton::toggled, this,
             [this](bool on) { setPixelGridEnabled(on); });
 
@@ -221,7 +217,7 @@ void MagnifierPanel::computeGeometry() {
         QFont lf = font();   // 与绘制侧同口径的小字标签宽
         lf.setPixelSize(std::max(8, qRound(fh * 0.58)));
         const int labelW =
-            QFontMetrics(lf).horizontalAdvance(QStringLiteral("倍率"))
+            QFontMetrics(lf).horizontalAdvance(qtTrId("倍率"))
             + std::max(6, qRound(fh * 0.55));
         const QSize sh = m_zoomSeg->sizeHint();
         const int sy = m_zoomRow.y() + (m_zoomRow.height() - sh.height()) / 2;
@@ -571,7 +567,7 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
         const int tx = padL + qRound(iconPx) + std::max(4, qRound(fh * 0.4));
         const QRect titleRect(tx, 0, int(badge.left()) - tx - 4, m_headerH);
         const QString title = QFontMetrics(tf).elidedText(
-            QStringLiteral("画中画放大"), Qt::ElideRight, titleRect.width());
+            qtTrId("画中画放大"), Qt::ElideRight, titleRect.width());
         p.drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft, title);
         p.setFont(font());
     }
@@ -716,7 +712,7 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
         p.setFont(lf);
         p.setPen(hudMuted());
         p.drawText(m_zoomRow, Qt::AlignLeft | Qt::AlignVCenter,
-                   QStringLiteral("倍率"));
+                   qtTrId("倍率"));
         p.setFont(font());
     }
 }

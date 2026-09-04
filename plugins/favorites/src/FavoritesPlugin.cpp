@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "FavoritesDialog.h"
 #include "FavoritesStore.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
@@ -10,14 +10,12 @@
 #include "janus/plugin/IFavoritesService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-
 #include <QApplication>
 #include <QMainWindow>
 #include <QPointer>
 #include <QStandardPaths>
 #include <QString>
 #include <QVariantMap>
-
 #include <memory>
 
 namespace {
@@ -95,7 +93,7 @@ public:
 
         janus::plugin::Command toggle;
         toggle.id       = QString::fromLatin1(kToggleCommandId);
-        toggle.title    = QStringLiteral("收藏/取消收藏(&F)");
+        toggle.title    = qtTrId("收藏/取消收藏(&F)");
         toggle.anchor   = QStringLiteral("main_menu/file");
         toggle.shortcut = QStringLiteral("F");
         toggle.trigger  = [this]() { onToggle(); };
@@ -103,7 +101,7 @@ public:
 
         janus::plugin::Command panel;
         panel.id       = QString::fromLatin1(kPanelCommandId);
-        panel.title    = QStringLiteral("收藏夹(&B)...");
+        panel.title    = qtTrId("收藏夹(&B)...");
         panel.anchor   = QStringLiteral("main_menu/file");
         panel.shortcut = QStringLiteral("Ctrl+Shift+B");
         panel.trigger  = [this]() { onPanel(); };

@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "ResizeDialog.h"
 #include "ResizeEngine.h"
-
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -9,7 +9,6 @@
 #include "janus/plugin/IResizeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QFutureWatcher>
 #include <QMessageBox>
@@ -18,7 +17,6 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <QtConcurrentRun>
-
 #include <memory>
 
 namespace {
@@ -85,7 +83,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kResizeCommandId);
-        cmd.title    = QStringLiteral("缩放尺寸(&R)...");
+        cmd.title    = qtTrId("缩放尺寸(&R)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+S");
         cmd.trigger  = [this]() { onResize(); };
@@ -138,8 +136,8 @@ private:
                 if (!m_ctx->commands()->trigger(
                         QStringLiteral("com.janus.batch.dialog")))
                     QMessageBox::information(
-                        m_dialog, QStringLiteral("批量处理"),
-                        QStringLiteral("批量处理插件不可用(未装载或已禁用)。"));
+                        m_dialog, qtTrId("批量处理"),
+                        qtTrId("批量处理插件不可用(未装载或已禁用)。"));
             });
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
                          [this, source, openedFor, openedForPage]() {

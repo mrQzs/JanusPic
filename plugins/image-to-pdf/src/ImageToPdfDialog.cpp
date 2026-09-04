@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "ImageToPdfDialog.h"
-
 #include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
@@ -65,7 +65,7 @@ QString dedupKey(const QString& path) {
 ImageToPdfDialog::ImageToPdfDialog(const QStringList& paths, QWidget* parent)
     : QDialog(parent) {
     setObjectName(QStringLiteral("imageToPdfDialog"));
-    setWindowTitle(QStringLiteral("图片转 PDF"));
+    setWindowTitle(qtTrId("图片转 PDF"));
     const int fh = fontMetrics().height();
     resize(fh * 56, fh * 38);
 
@@ -99,7 +99,7 @@ QWidget* ImageToPdfDialog::buildListPane() {
     auto* lay = new QVBoxLayout(pane);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->addWidget(new QLabel(
-        QStringLiteral("待合并图片（拖拽或按钮调整页序）"), pane));
+        qtTrId("待合并图片（拖拽或按钮调整页序）"), pane));
 
     m_list = new QListWidget(pane);
     m_list->setObjectName(QStringLiteral("pdfImageList"));
@@ -114,11 +114,11 @@ QWidget* ImageToPdfDialog::buildListPane() {
     lay->addWidget(m_list, /*stretch=*/1);
 
     auto* ops = new QHBoxLayout;
-    auto* addBtn   = new QPushButton(QStringLiteral("添加…"), pane);
-    auto* upBtn    = new QPushButton(QStringLiteral("上移"), pane);
-    auto* downBtn  = new QPushButton(QStringLiteral("下移"), pane);
-    auto* rmBtn    = new QPushButton(QStringLiteral("删除"), pane);
-    auto* clearBtn = new QPushButton(QStringLiteral("清空"), pane);
+    auto* addBtn   = new QPushButton(qtTrId("添加…"), pane);
+    auto* upBtn    = new QPushButton(qtTrId("上移"), pane);
+    auto* downBtn  = new QPushButton(qtTrId("下移"), pane);
+    auto* rmBtn    = new QPushButton(qtTrId("删除"), pane);
+    auto* clearBtn = new QPushButton(qtTrId("清空"), pane);
     addBtn->setObjectName(QStringLiteral("pdfAdd"));
     upBtn->setObjectName(QStringLiteral("pdfMoveUp"));
     downBtn->setObjectName(QStringLiteral("pdfMoveDown"));
@@ -145,7 +145,7 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     auto* pane = new QWidget(this);
     auto* lay = new QVBoxLayout(pane);
 
-    lay->addWidget(sectionLabel(QStringLiteral("纸张"), pane));
+    lay->addWidget(sectionLabel(qtTrId("纸张"), pane));
     m_paperSel = new QComboBox(pane);
     m_paperSel->setObjectName(QStringLiteral("pdfPaper"));
     // 枚举值写入 itemData，读取用 currentData 而非索引，避免"顺序即枚举"的
@@ -155,16 +155,16 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     m_paperSel->addItem(QStringLiteral("A5"), int(PageSpec::Paper::A5));
     m_paperSel->addItem(QStringLiteral("Letter"), int(PageSpec::Paper::Letter));
     m_paperSel->addItem(QStringLiteral("Legal"), int(PageSpec::Paper::Legal));
-    m_paperSel->addItem(QStringLiteral("贴合图片（无留白）"),
+    m_paperSel->addItem(qtTrId("贴合图片（无留白）"),
                         int(PageSpec::Paper::FitImage));
     connect(m_paperSel, &QComboBox::currentIndexChanged, this,
             [this]() { updateSummary(); });
     lay->addWidget(m_paperSel);
 
-    lay->addWidget(sectionLabel(QStringLiteral("方向"), pane));
+    lay->addWidget(sectionLabel(qtTrId("方向"), pane));
     auto* oriRow = new QHBoxLayout;
-    const QStringList kOri{QStringLiteral("纵向"), QStringLiteral("横向"),
-                           QStringLiteral("自动")};
+    const QStringList kOri{qtTrId("纵向"), qtTrId("横向"),
+                           qtTrId("自动")};
     for (int i = 0; i < 3; ++i) {
         auto* seg = new QPushButton(kOri[i], pane);
         seg->setObjectName(QStringLiteral("pdfOri%1").arg(i));
@@ -182,10 +182,10 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     oriRow->addStretch(1);
     lay->addLayout(oriRow);
 
-    lay->addWidget(sectionLabel(QStringLiteral("缩放"), pane));
+    lay->addWidget(sectionLabel(qtTrId("缩放"), pane));
     auto* fitRow = new QHBoxLayout;
-    const QStringList kFit{QStringLiteral("适应"), QStringLiteral("铺满"),
-                           QStringLiteral("拉伸")};
+    const QStringList kFit{qtTrId("适应"), qtTrId("铺满"),
+                           qtTrId("拉伸")};
     for (int i = 0; i < 3; ++i) {
         auto* seg = new QPushButton(kFit[i], pane);
         seg->setObjectName(QStringLiteral("pdfFit%1").arg(i));
@@ -203,7 +203,7 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     fitRow->addStretch(1);
     lay->addLayout(fitRow);
 
-    lay->addWidget(sectionLabel(QStringLiteral("页边距"), pane));
+    lay->addWidget(sectionLabel(qtTrId("页边距"), pane));
     m_margin = new QSpinBox(pane);
     m_margin->setObjectName(QStringLiteral("pdfMargin"));
     m_margin->setRange(0, 60);
@@ -212,7 +212,7 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     lay->addWidget(m_margin);
 
     lay->addWidget(new QLabel(
-        QStringLiteral("“贴合图片”每页等于图片尺寸，适合扫描件。"), pane));
+        qtTrId("“贴合图片”每页等于图片尺寸，适合扫描件。"), pane));
     lay->addStretch(1);
     return pane;
 }
@@ -225,12 +225,12 @@ QWidget* ImageToPdfDialog::buildFooter() {
     m_summary = new QLabel(bar);
     m_summary->setObjectName(QStringLiteral("pdfSummary"));
 
-    auto* cancelBtn = new QPushButton(QStringLiteral("取消"), bar);
+    auto* cancelBtn = new QPushButton(qtTrId("取消"), bar);
     cancelBtn->setObjectName(QStringLiteral("pdfCancel"));
     cancelBtn->setAutoDefault(false);
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
 
-    m_exportBtn = new QPushButton(QStringLiteral("导出 PDF…"), bar);
+    m_exportBtn = new QPushButton(qtTrId("导出 PDF…"), bar);
     m_exportBtn->setObjectName(QStringLiteral("pdfExport"));
     m_exportBtn->setDefault(true);
     connect(m_exportBtn, &QPushButton::clicked, this,
@@ -288,8 +288,8 @@ void ImageToPdfDialog::removeCurrent() {
 
 void ImageToPdfDialog::onAddClicked() {
     const QStringList files = QFileDialog::getOpenFileNames(
-        this, QStringLiteral("添加图片"), QString(),
-        QStringLiteral("图片 (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff *.gif)"));
+        this, qtTrId("添加图片"), QString(),
+        qtTrId("图片 (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff *.gif)"));
     if (!files.isEmpty()) addPaths(files);
 }
 
@@ -299,14 +299,14 @@ void ImageToPdfDialog::onExportClicked() {
     const QString suggested = QFileInfo(paths.first()).dir()
         .absoluteFilePath(QStringLiteral("output.pdf"));
     const QString path = QFileDialog::getSaveFileName(
-        this, QStringLiteral("导出 PDF"), suggested,
+        this, qtTrId("导出 PDF"), suggested,
         QStringLiteral("PDF (*.pdf)"));
     if (path.isEmpty()) return;
     if (exportTo(path))
         accept();
     else
-        QMessageBox::warning(this, QStringLiteral("导出失败"),
-            QStringLiteral("无法写入 PDF，或没有可导出的图片。"));
+        QMessageBox::warning(this, qtTrId("导出失败"),
+            qtTrId("无法写入 PDF，或没有可导出的图片。"));
 }
 
 void ImageToPdfDialog::reloadThumbnails() {
@@ -350,7 +350,7 @@ void ImageToPdfDialog::reloadThumbnails() {
 void ImageToPdfDialog::updateSummary() {
     const int n = m_list ? m_list->count() : 0;
     if (m_summary)
-        m_summary->setText(QStringLiteral("共 %1 张图片 · %2 页").arg(n).arg(n));
+        m_summary->setText(qtTrId("共 %1 张图片 · %2 页").arg(n).arg(n));
     if (m_exportBtn) m_exportBtn->setEnabled(n > 0);
 }
 

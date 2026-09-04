@@ -1,8 +1,7 @@
+#include <QCoreApplication>
 #include "ConvertDialog.h"
-
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/Precision.h"   // 16f:预览基图显式降 8(设计 D4)
-
 #include <QApplication>
 #include <QComboBox>
 #include <QDebug>
@@ -23,7 +22,6 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
-
 #include <array>
 
 using convert_engine::DevelopParams;
@@ -125,7 +123,7 @@ ConvertDialog::ConvertDialog(const QImage& source, const QString& sourcePath,
     : QDialog(parent), m_source(source), m_sourcePath(sourcePath),
       m_folderEntries(folderEntries) {
     setObjectName(QStringLiteral("convertDialog"));
-    setWindowTitle(QStringLiteral("格式转换 / RAW 冲洗"));
+    setWindowTitle(qtTrId("格式转换 / RAW 冲洗"));
 
     const int fh = fontMetrics().height();
     resize(fh * 62, fh * 40);
@@ -176,8 +174,8 @@ QWidget* ConvertDialog::buildPreviewPane() {
     // 三态对比段选：RAW（原图）/ 对比 / 冲洗后。
     auto* segRow = new QHBoxLayout;
     const bool raw = convert_engine::isRawFile(m_sourcePath);
-    const QStringList labels{raw ? QStringLiteral("RAW") : QStringLiteral("原图"),
-                             QStringLiteral("对比"), QStringLiteral("冲洗后")};
+    const QStringList labels{raw ? QStringLiteral("RAW") : qtTrId("原图"),
+                             qtTrId("对比"), qtTrId("冲洗后")};
     const QStringList names{QStringLiteral("convertViewBefore"),
                             QStringLiteral("convertViewCompare"),
                             QStringLiteral("convertViewAfter")};
@@ -240,14 +238,14 @@ QWidget* ConvertDialog::buildParamsPane() {
 
     // ---- 直方图 · RGB + 溢出灯 ----
     auto* histoHead = new QHBoxLayout;
-    histoHead->addWidget(sectionLabel(QStringLiteral("直方图 · RGB"), panel));
+    histoHead->addWidget(sectionLabel(qtTrId("直方图 · RGB"), panel));
     histoHead->addStretch(1);
     auto makeClip = [panel](const QString& name, const QString& text) {
         auto* l = new QLabel(text, panel);
         l->setObjectName(name);
         l->setProperty("clipOn", false);
         l->setToolTip(name.contains(QStringLiteral("Shadow"))
-                          ? QStringLiteral("暗部溢出") : QStringLiteral("高光溢出"));
+                          ? qtTrId("暗部溢出") : qtTrId("高光溢出"));
         return l;
     };
     m_clipShadow    = makeClip(QStringLiteral("convertClipShadow"), QStringLiteral("S"));
@@ -281,82 +279,82 @@ QWidget* ConvertDialog::buildParamsPane() {
     lay->addWidget(plate);
 
     // ---- 相机配置 ----
-    lay->addWidget(sectionLabel(QStringLiteral("相机配置"), panel));
+    lay->addWidget(sectionLabel(qtTrId("相机配置"), panel));
     m_profile = new QComboBox(panel);
     m_profile->setObjectName(QStringLiteral("convertProfile"));
-    m_profile->addItems({QStringLiteral("Adobe 标准"), QStringLiteral("相机风景"),
-                         QStringLiteral("相机人像"), QStringLiteral("相机中性"),
-                         QStringLiteral("相机鲜艳"), QStringLiteral("单色")});
+    m_profile->addItems({qtTrId("Adobe 标准"), qtTrId("相机风景"),
+                         qtTrId("相机人像"), qtTrId("相机中性"),
+                         qtTrId("相机鲜艳"), qtTrId("单色")});
     lay->addWidget(m_profile);
 
     // ---- 白平衡 ----
-    lay->addWidget(sectionLabel(QStringLiteral("白平衡"), panel));
+    lay->addWidget(sectionLabel(qtTrId("白平衡"), panel));
     m_wbPreset = new QComboBox(panel);
     m_wbPreset->setObjectName(QStringLiteral("convertWbPreset"));
-    m_wbPreset->addItems({QStringLiteral("拍摄设置"), QStringLiteral("自动"),
-                          QStringLiteral("日光"), QStringLiteral("阴天"),
-                          QStringLiteral("阴影"), QStringLiteral("钨丝灯"),
-                          QStringLiteral("荧光灯"), QStringLiteral("自定义")});
+    m_wbPreset->addItems({qtTrId("拍摄设置"), qtTrId("自动"),
+                          qtTrId("日光"), qtTrId("阴天"),
+                          qtTrId("阴影"), qtTrId("钨丝灯"),
+                          qtTrId("荧光灯"), qtTrId("自定义")});
     lay->addWidget(m_wbPreset);
     auto* wbGrid = new QGridLayout;
-    m_temp = addSliderRow(wbGrid, 0, QStringLiteral("色温"),
+    m_temp = addSliderRow(wbGrid, 0, qtTrId("色温"),
                           QStringLiteral("convertTemp"), 2000, 12000, 5200);
     m_temp.slider->setSingleStep(50);
-    m_tint = addSliderRow(wbGrid, 1, QStringLiteral("色调"),
+    m_tint = addSliderRow(wbGrid, 1, qtTrId("色调"),
                           QStringLiteral("convertTint"), -100, 100, 0);
     lay->addLayout(wbGrid);
 
     // ---- 影调还原 ----
-    lay->addWidget(sectionLabel(QStringLiteral("影调还原"), panel));
+    lay->addWidget(sectionLabel(qtTrId("影调还原"), panel));
     auto* toneGrid = new QGridLayout;
-    m_exposure   = addSliderRow(toneGrid, 0, QStringLiteral("曝光"),
+    m_exposure   = addSliderRow(toneGrid, 0, qtTrId("曝光"),
                                 QStringLiteral("convertExposure"), -100, 100, 0);
-    m_contrast   = addSliderRow(toneGrid, 1, QStringLiteral("对比度"),
+    m_contrast   = addSliderRow(toneGrid, 1, qtTrId("对比度"),
                                 QStringLiteral("convertContrast"), -100, 100, 0);
-    m_highlights = addSliderRow(toneGrid, 2, QStringLiteral("高光"),
+    m_highlights = addSliderRow(toneGrid, 2, qtTrId("高光"),
                                 QStringLiteral("convertHighlights"), -100, 100, 0);
-    m_shadows    = addSliderRow(toneGrid, 3, QStringLiteral("阴影"),
+    m_shadows    = addSliderRow(toneGrid, 3, qtTrId("阴影"),
                                 QStringLiteral("convertShadows"), -100, 100, 0);
-    m_whites     = addSliderRow(toneGrid, 4, QStringLiteral("白色"),
+    m_whites     = addSliderRow(toneGrid, 4, qtTrId("白色"),
                                 QStringLiteral("convertWhites"), -100, 100, 0);
-    m_blacks     = addSliderRow(toneGrid, 5, QStringLiteral("黑色"),
+    m_blacks     = addSliderRow(toneGrid, 5, qtTrId("黑色"),
                                 QStringLiteral("convertBlacks"), -100, 100, 0);
     lay->addLayout(toneGrid);
 
     // ---- 偏好 ----
-    lay->addWidget(sectionLabel(QStringLiteral("偏好"), panel));
+    lay->addWidget(sectionLabel(qtTrId("偏好"), panel));
     auto* lookGrid = new QGridLayout;
-    m_texture    = addSliderRow(lookGrid, 0, QStringLiteral("纹理"),
+    m_texture    = addSliderRow(lookGrid, 0, qtTrId("纹理"),
                                 QStringLiteral("convertTexture"), -100, 100, 0);
-    m_clarity    = addSliderRow(lookGrid, 1, QStringLiteral("清晰度"),
+    m_clarity    = addSliderRow(lookGrid, 1, qtTrId("清晰度"),
                                 QStringLiteral("convertClarity"), -100, 100, 0);
-    m_dehaze     = addSliderRow(lookGrid, 2, QStringLiteral("去雾"),
+    m_dehaze     = addSliderRow(lookGrid, 2, qtTrId("去雾"),
                                 QStringLiteral("convertDehaze"), -100, 100, 0);
-    m_vibrance   = addSliderRow(lookGrid, 3, QStringLiteral("自然饱和度"),
+    m_vibrance   = addSliderRow(lookGrid, 3, qtTrId("自然饱和度"),
                                 QStringLiteral("convertVibrance"), -100, 100, 0);
-    m_saturation = addSliderRow(lookGrid, 4, QStringLiteral("饱和度"),
+    m_saturation = addSliderRow(lookGrid, 4, qtTrId("饱和度"),
                                 QStringLiteral("convertSaturation"), -100, 100, 0);
     lay->addLayout(lookGrid);
 
     // ---- 细节 ----
-    lay->addWidget(sectionLabel(QStringLiteral("细节"), panel));
+    lay->addWidget(sectionLabel(qtTrId("细节"), panel));
     auto* detailGrid = new QGridLayout;
-    m_sharpen  = addSliderRow(detailGrid, 0, QStringLiteral("锐化"),
+    m_sharpen  = addSliderRow(detailGrid, 0, qtTrId("锐化"),
                               QStringLiteral("convertSharpen"), 0, 100, 0);
-    m_lumaNR   = addSliderRow(detailGrid, 1, QStringLiteral("明度降噪"),
+    m_lumaNR   = addSliderRow(detailGrid, 1, qtTrId("明度降噪"),
                               QStringLiteral("convertLumaNR"), 0, 100, 0);
-    m_chromaNR = addSliderRow(detailGrid, 2, QStringLiteral("彩色降噪"),
+    m_chromaNR = addSliderRow(detailGrid, 2, qtTrId("彩色降噪"),
                               QStringLiteral("convertChromaNR"), 0, 100, 0);
     lay->addLayout(detailGrid);
 
     // ---- 转换为 · 输出格式 ----
-    lay->addWidget(sectionLabel(QStringLiteral("转换为 · 输出格式"), panel));
+    lay->addWidget(sectionLabel(qtTrId("转换为 · 输出格式"), panel));
     auto* fmtRow = new QHBoxLayout;
     const struct { const char* id; QString title; QString sub; } kFmts[] = {
-        {"jpg",  QStringLiteral("JPG"),  QStringLiteral("通用分享")},
-        {"heic", QStringLiteral("HEIC"), QStringLiteral("更小 · Apple")},
-        {"tiff", QStringLiteral("TIFF"), QStringLiteral("无损 · 印刷")},
-        {"dng",  QStringLiteral("DNG"),  QStringLiteral("通用 RAW")},
+        {"jpg",  QStringLiteral("JPG"),  qtTrId("通用分享")},
+        {"heic", QStringLiteral("HEIC"), qtTrId("更小 · Apple")},
+        {"tiff", QStringLiteral("TIFF"), qtTrId("无损 · 印刷")},
+        {"dng",  QStringLiteral("DNG"),  qtTrId("通用 RAW")},
     };
     for (const auto& f : kFmts) {
         auto* card = new QPushButton(
@@ -369,8 +367,8 @@ QWidget* ConvertDialog::buildParamsPane() {
         card->setEnabled(writable);
         if (!writable)
             card->setToolTip(id == QLatin1String("dng")
-                ? QStringLiteral("暂无 DNG 编码器")
-                : QStringLiteral("本机 Qt 无 %1 编码插件").arg(f.title));
+                ? qtTrId("暂无 DNG 编码器")
+                : qtTrId("本机 Qt 无 %1 编码插件").arg(f.title));
         connect(card, &QPushButton::clicked, this,
                 [this, id]() { applyFormat(id); });
         m_fmtCards.push_back(card);
@@ -380,7 +378,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     lay->addLayout(fmtRow);
 
     auto* csRow = new QHBoxLayout;
-    csRow->addWidget(new QLabel(QStringLiteral("色彩空间"), panel));
+    csRow->addWidget(new QLabel(qtTrId("色彩空间"), panel));
     m_colorSpace = new QComboBox(panel);
     m_colorSpace->setObjectName(QStringLiteral("convertColorSpace"));
     m_colorSpace->addItems(convert_engine::colorSpaceNames());
@@ -388,7 +386,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     lay->addLayout(csRow);
 
     auto* bitRow = new QHBoxLayout;
-    bitRow->addWidget(new QLabel(QStringLiteral("位深"), panel));
+    bitRow->addWidget(new QLabel(qtTrId("位深"), panel));
     m_bit8 = new QPushButton(QStringLiteral("8-bit"), panel);
     m_bit8->setObjectName(QStringLiteral("convertBit8"));
     m_bit16 = new QPushButton(QStringLiteral("16-bit"), panel);
@@ -405,7 +403,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     connect(m_bit16, &QPushButton::clicked, this, [this]() {
         // 设计稿：不支持的位深提示 "{FMT} 不支持 {n}-bit" 并回弹。
         if (!convert_engine::allowedBitDepths(m_fmt).contains(16)) {
-            m_outDesc->setText(QStringLiteral("%1 不支持 16-bit")
+            m_outDesc->setText(qtTrId("%1 不支持 16-bit")
                                    .arg(m_fmt.toUpper()));
             syncBitDepthButtons();
             return;
@@ -417,7 +415,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     m_qualityRow = new QWidget(panel);
     auto* qGrid = new QGridLayout(m_qualityRow);
     qGrid->setContentsMargins(0, 0, 0, 0);
-    m_quality = addSliderRow(qGrid, 0, QStringLiteral("质量"),
+    m_quality = addSliderRow(qGrid, 0, qtTrId("质量"),
                              QStringLiteral("convertQuality"), 10, 100, 88);
     lay->addWidget(m_qualityRow);
 
@@ -426,14 +424,14 @@ QWidget* ConvertDialog::buildParamsPane() {
     m_outDesc = new QLabel(panel);
     m_outDesc->setObjectName(QStringLiteral("convertOutDesc"));
     auto* outRow = new QHBoxLayout;
-    outRow->addWidget(new QLabel(QStringLiteral("预计输出"), panel));
+    outRow->addWidget(new QLabel(qtTrId("预计输出"), panel));
     outRow->addWidget(m_outSize);
     outRow->addStretch(1);
     lay->addLayout(outRow);
     lay->addWidget(m_outDesc);
 
     // ---- 冲洗预设 ----
-    lay->addWidget(sectionLabel(QStringLiteral("冲洗预设"), panel));
+    lay->addWidget(sectionLabel(qtTrId("冲洗预设"), panel));
     auto* chips = new QHBoxLayout;
     chips->setSpacing(fh / 3);
     const auto presets = convert_engine::builtinPresets();
@@ -459,32 +457,32 @@ QWidget* ConvertDialog::buildFooter() {
     auto* lay = new QHBoxLayout(bar);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    auto* undoBtn = new QPushButton(QStringLiteral("撤销"), bar);
+    auto* undoBtn = new QPushButton(qtTrId("撤销"), bar);
     undoBtn->setObjectName(QStringLiteral("convertUndo"));
-    auto* redoBtn = new QPushButton(QStringLiteral("重做"), bar);
+    auto* redoBtn = new QPushButton(qtTrId("重做"), bar);
     redoBtn->setObjectName(QStringLiteral("convertRedo"));
-    auto* resetBtn = new QPushButton(QStringLiteral("重置全部"), bar);
+    auto* resetBtn = new QPushButton(qtTrId("重置全部"), bar);
     resetBtn->setObjectName(QStringLiteral("convertResetAll"));
     connect(undoBtn, &QPushButton::clicked, this, [this]() { undo(); });
     connect(redoBtn, &QPushButton::clicked, this, [this]() { redo(); });
     connect(resetBtn, &QPushButton::clicked, this, [this]() { resetAll(); });
 
     auto* hint = new QLabel(
-        QStringLiteral("非破坏冲洗 · 原 RAW 不动，冲洗参数存为附带配方"), bar);
+        qtTrId("非破坏冲洗 · 原 RAW 不动，冲洗参数存为附带配方"), bar);
     hint->setObjectName(QStringLiteral("convertHint"));
 
-    auto* cancelBtn = new QPushButton(QStringLiteral("取消"), bar);
+    auto* cancelBtn = new QPushButton(qtTrId("取消"), bar);
     cancelBtn->setObjectName(QStringLiteral("convertCancel"));
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
 
-    auto* exportBtn = new QPushButton(QStringLiteral("冲洗导出"), bar);
+    auto* exportBtn = new QPushButton(qtTrId("冲洗导出"), bar);
     exportBtn->setObjectName(QStringLiteral("convertExport"));
     exportBtn->setDefault(true);
     connect(exportBtn, &QPushButton::clicked, this,
             [this]() { onExportClicked(); });
     m_exportBtn = exportBtn;   // H5b:批量运行期禁用
 
-    auto* batchBtn = new QPushButton(QStringLiteral("批量冲洗整个文件夹…"), bar);
+    auto* batchBtn = new QPushButton(qtTrId("批量冲洗整个文件夹…"), bar);
     batchBtn->setObjectName(QStringLiteral("convertBatch"));
     batchBtn->setAutoDefault(false);
     connect(batchBtn, &QPushButton::clicked, this,
@@ -520,7 +518,7 @@ void ConvertDialog::wireChanged() {
             [this, onChange](const QString& text) {
         if (m_restoring) return;
         // 设计稿：选"单色"时饱和度/自然饱和度归 -100（raw.js MENUS.profile）。
-        if (text == QStringLiteral("单色")) {
+        if (text == qtTrId("单色")) {
             m_saturation.slider->setValue(-100);
             m_vibrance.slider->setValue(-100);
         }
@@ -531,14 +529,14 @@ void ConvertDialog::wireChanged() {
         if (m_restoring) return;
         // 白平衡预设 → [色温 K, 色调]（raw.js MENUS.wb.kv 转录）。
         static const QHash<QString, QPair<int, int>> kWb = {
-            {QStringLiteral("拍摄设置"), {5200, 6}},
-            {QStringLiteral("自动"),     {5450, 2}},
-            {QStringLiteral("日光"),     {5500, 8}},
-            {QStringLiteral("阴天"),     {6500, 10}},
-            {QStringLiteral("阴影"),     {7500, 12}},
-            {QStringLiteral("钨丝灯"),   {2850, -2}},
-            {QStringLiteral("荧光灯"),   {3800, 18}},
-            {QStringLiteral("自定义"),   {5200, 6}},
+            {qtTrId("拍摄设置"), {5200, 6}},
+            {qtTrId("自动"),     {5450, 2}},
+            {qtTrId("日光"),     {5500, 8}},
+            {qtTrId("阴天"),     {6500, 10}},
+            {qtTrId("阴影"),     {7500, 12}},
+            {qtTrId("钨丝灯"),   {2850, -2}},
+            {qtTrId("荧光灯"),   {3800, 18}},
+            {qtTrId("自定义"),   {5200, 6}},
         };
         const auto it = kWb.find(text);
         if (it != kWb.end()) {
@@ -569,7 +567,7 @@ DevelopParams ConvertDialog::params() const {
     p.sharpen     = m_sharpen.slider->value();
     p.lumaNR      = m_lumaNR.slider->value();
     p.chromaNR    = m_chromaNR.slider->value();
-    p.monochrome  = m_profile->currentText() == QStringLiteral("单色");
+    p.monochrome  = m_profile->currentText() == qtTrId("单色");
     return p;
 }
 
@@ -594,8 +592,8 @@ void ConvertDialog::setParams(const DevelopParams& p) {
     // profile 双向同步：进入/退出单色都要落到控件，否则撤销/重做与预设
     // 无法离开单色态（Codex review 高级项）。
     if (p.monochrome)
-        m_profile->setCurrentText(QStringLiteral("单色"));
-    else if (m_profile->currentText() == QStringLiteral("单色"))
+        m_profile->setCurrentText(qtTrId("单色"));
+    else if (m_profile->currentText() == qtTrId("单色"))
         m_profile->setCurrentIndex(0);   // Adobe 标准
     m_restoring = false;
     updatePreview();
@@ -837,8 +835,8 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
     m_batchRunning = true;
     m_batchCancel = std::make_shared<std::atomic<bool>>(false);
     if (m_exportBtn) m_exportBtn->setEnabled(false);
-    if (m_batchBtn) m_batchBtn->setText(QStringLiteral("取消批量"));
-    m_outDesc->setText(QStringLiteral("批量冲洗准备中…"));
+    if (m_batchBtn) m_batchBtn->setText(qtTrId("取消批量"));
+    m_outDesc->setText(qtTrId("批量冲洗准备中…"));
     // 参数读控件,只能在 GUI 线程取:快照后按值下发(DevelopParams 纯数据,
     // QImage 隐式共享按值捕获安全)。
     const QStringList entries = m_folderEntries;
@@ -859,7 +857,7 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
             ctxObj,
             [ctxObj, done, total, name]() {
                 ctxObj->m_outDesc->setText(
-                    QStringLiteral("批量冲洗 %1 / %2 · %3")
+                    qtTrId("批量冲洗 %1 / %2 · %3")
                         .arg(done).arg(total).arg(name));
                 emit ctxObj->batchProgress(done, total, name);
             },
@@ -875,14 +873,14 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
         m_batchRunning = false;
         if (m_exportBtn) m_exportBtn->setEnabled(true);
         if (m_batchBtn) {
-            m_batchBtn->setText(QStringLiteral("批量冲洗整个文件夹…"));
+            m_batchBtn->setText(qtTrId("批量冲洗整个文件夹…"));
             m_batchBtn->setEnabled(true);
         }
         m_outDesc->setText(
             r.cancelled
-                ? QStringLiteral("批量冲洗已取消 · 已完成 %1 · 失败 %2")
+                ? qtTrId("批量冲洗已取消 · 已完成 %1 · 失败 %2")
                       .arg(r.ok).arg(r.fail)
-                : QStringLiteral("批量冲洗完成 · %1 成功 · %2 失败")
+                : qtTrId("批量冲洗完成 · %1 成功 · %2 失败")
                       .arg(r.ok).arg(r.fail));
         // 复核修正:先 deleteLater 再发信号,且 emit 为最后一步——直连
         // 订阅者可在信号内同步删对话框(连带子 watcher),此后不得再触碰
@@ -900,7 +898,7 @@ void ConvertDialog::onExportClicked() {
     const QString filter = QStringLiteral("%1 (*.%2)")
         .arg(m_fmt.toUpper(), m_fmt);
     const QString target = QFileDialog::getSaveFileName(
-        this, QStringLiteral("冲洗导出"), suggested, filter);
+        this, qtTrId("冲洗导出"), suggested, filter);
     if (target.isEmpty()) return;
     if (exportTo(target)) accept();
 }
@@ -910,13 +908,13 @@ void ConvertDialog::onBatchClicked() {
     if (m_batchRunning) {
         if (m_batchCancel) m_batchCancel->store(true);
         if (m_batchBtn) {
-            m_batchBtn->setText(QStringLiteral("正在取消…"));
+            m_batchBtn->setText(qtTrId("正在取消…"));
             m_batchBtn->setEnabled(false);
         }
         return;
     }
     const QString dir = QFileDialog::getExistingDirectory(
-        this, QStringLiteral("批量冲洗整个文件夹 · 选择输出目录"),
+        this, qtTrId("批量冲洗整个文件夹 · 选择输出目录"),
         QFileInfo(m_sourcePath).absolutePath());
     if (dir.isEmpty()) return;
     startBatchExport(dir);

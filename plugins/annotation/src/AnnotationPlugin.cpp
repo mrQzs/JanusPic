@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "AnnotationDoc.h"
 #include "AnnotationDialog.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -8,7 +8,6 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QDialog>
 #include <QImage>
@@ -17,7 +16,6 @@
 #include <QStringList>
 #include <QUndoCommand>
 #include <QUndoStack>
-
 #include <utility>
 
 namespace {
@@ -69,7 +67,7 @@ public:
         : m_s(s), m_edit(edit), m_baseBefore(std::move(baseBefore)),
           m_docBefore(std::move(docBefore)), m_displayBefore(std::move(displayBefore)),
           m_after(std::move(after)) {
-        setText(QStringLiteral("标注工作台"));
+        setText(qtTrId("标注工作台"));
     }
     void redo() override {
         if (m_s) m_s->rebaseTo(m_after);
@@ -131,16 +129,16 @@ public:
         m_session.setEdit(m_edit);
 
         registerShape(QStringLiteral("com.janus.annotation.rect"),
-                      QStringLiteral("标注：矩形（框选）"),
+                      qtTrId("标注：矩形（框选）"),
                       QStringLiteral("Ctrl+Alt+1"), annotation::Type::Rect);
         registerShape(QStringLiteral("com.janus.annotation.ellipse"),
-                      QStringLiteral("标注：椭圆（框选）"),
+                      qtTrId("标注：椭圆（框选）"),
                       QStringLiteral("Ctrl+Alt+2"), annotation::Type::Ellipse);
         registerShape(QStringLiteral("com.janus.annotation.arrow"),
-                      QStringLiteral("标注：箭头（框选）"),
+                      qtTrId("标注：箭头（框选）"),
                       QStringLiteral("Ctrl+Alt+3"), annotation::Type::Arrow);
         registerShape(QStringLiteral("com.janus.annotation.line"),
-                      QStringLiteral("标注：直线（框选）"), QString(),
+                      qtTrId("标注：直线（框选）"), QString(),
                       annotation::Type::Line);
         registerText();
 
@@ -148,17 +146,17 @@ public:
         {
             janus::plugin::Command cmd;
             cmd.id      = QStringLiteral("com.janus.annotation.workbench");
-            cmd.title   = QStringLiteral("标注工作台...");
+            cmd.title   = qtTrId("标注工作台...");
             cmd.anchor  = QStringLiteral("main_menu/plugins");
             cmd.trigger = [this]() { onWorkbench(); };
             if (m_ctx->commands()->registerCommand(cmd)) m_commandIds << cmd.id;
         }
 
         registerSimple(QStringLiteral("com.janus.annotation.undo"),
-                       QStringLiteral("撤销标注"), QStringLiteral("Ctrl+Alt+Shift+Z"),
+                       qtTrId("撤销标注"), QStringLiteral("Ctrl+Alt+Shift+Z"),
                        [this]() { m_undo.undo(); });
         registerSimple(QStringLiteral("com.janus.annotation.redo"),
-                       QStringLiteral("重做标注"), QString(),
+                       qtTrId("重做标注"), QString(),
                        [this]() { m_undo.redo(); });
 
         // 文档切换/关闭：标注会话与撤销栈作废。
@@ -203,7 +201,7 @@ private:
     void registerText() {
         janus::plugin::Command cmd;
         cmd.id      = QStringLiteral("com.janus.annotation.text");
-        cmd.title   = QStringLiteral("标注：文字（框选定位）");
+        cmd.title   = qtTrId("标注：文字（框选定位）");
         cmd.anchor  = QStringLiteral("main_menu/plugins");
         cmd.trigger = [this]() { beginText(); };
         if (m_ctx->commands()->registerCommand(cmd))
@@ -227,7 +225,7 @@ private:
         annotation::Document after = before;
         after.add(item);
         m_undo.push(new DocCommand(&m_session, before, std::move(after),
-                                   QStringLiteral("添加标注")));
+                                   qtTrId("添加标注")));
     }
 
     // 打开标注工作台对话框；应用后把扁平化结果作为单个撤销单元压栈。
@@ -265,7 +263,7 @@ private:
         if (!m_edit || m_edit->currentImage().isNull()) return;
         bool ok = false;
         const QString text = QInputDialog::getText(
-            nullptr, QStringLiteral("文字标注"), QStringLiteral("内容:"),
+            nullptr, qtTrId("文字标注"), qtTrId("内容:"),
             QLineEdit::Normal, QString(), &ok);
         if (!ok || text.isEmpty()) return;
         m_edit->beginRegionSelection(0.0, [this, text](const QRect& rect) {

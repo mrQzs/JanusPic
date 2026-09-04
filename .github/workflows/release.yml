@@ -1,0 +1,126 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    # The project's prebuilt third-party SDKs are intentionally out-of-band;
+    # this labelled runner owns the audited dependency bundle, Qt and Inno 6.
+    runs-on: [self-hosted, Windows, X64, januspic-release]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve and validate version
+        id: version
+        shell: pwsh
+        run: |
+          $m = Select-String -Path CMakeLists.txt -Pattern 'VERSION\s+(\d+\.\d+\.\d+)' | Select-Object -First 1
+          if (-not $m) { throw 'Project version not found.' }
+          $version = $m.Matches[0].Groups[1].Value
+          if ('${{ github.ref_type }}' -ne 'tag') {
+            throw 'Release workflow must run from a vX.Y.Z tag.'
+          }
+          if ('${{ github.ref_name }}' -ne "v$version") {
+            throw "Tag ${{ github.ref_name }} does not match project version $version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Configure, build and test Release
+        shell: pwsh
+        env:
+          SIGNING_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+          RELEASE_3RDPARTY_DIR: ${{ vars.JANUS_3RDPARTY_DIR }}
+        run: |
+          if (-not $env:SIGNING_PUBLISHER) { throw 'Repository variable WINDOWS_SIGNING_PUBLISHER is required.' }
+          if (-not $env:RELEASE_3RDPARTY_DIR -or
+              -not (Test-Path -LiteralPath $env:RELEASE_3RDPARTY_DIR -PathType Container)) {
+            throw 'Repository variable JANUS_3RDPARTY_DIR must point to the audited dependency bundle.'
+          }
+          $deps = (Resolve-Path -LiteralPath $env:RELEASE_3RDPARTY_DIR).Path
+          $workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE).TrimEnd(
+            [IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+          $workspacePrefix = $workspace + [IO.Path]::DirectorySeparatorChar
+          if ($deps.Equals($workspace, [StringComparison]::OrdinalIgnoreCase) -or
+              $deps.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'JANUS_3RDPARTY_DIR must be outside GITHUB_WORKSPACE so checkout cleanup cannot delete it.'
+          }
+          cmake --preset vs-x64 "-DJANUS_3RDPARTY_DIR=$deps" "-DJANUS_UPDATE_PUBLISHER=$env:SIGNING_PUBLISHER"
+          cmake --build build/vs-x64 --target janus_update_translations
+          ./scripts/verify-translations.ps1
+          git diff --exit-code -- translations/januspic_en_US.ts
+          cmake --build --preset vs-x64-release --parallel
+          ctest --test-dir build/vs-x64 -C Release --output-on-failure
+
+      - name: Import release signing certificate
+        id: certificate
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:PFX_BASE64 -or -not $env:PFX_PASSWORD) { throw 'Signing secrets are required.' }
+          $pfx = Join-Path $env:RUNNER_TEMP 'januspic-signing.pfx'
+          $before = @{}
+          Get-ChildItem Cert:\CurrentUser\My | ForEach-Object { $before[$_.Thumbprint] = $true }
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+            $secure = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+            $imported = @(Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure)
+            $signers = @($imported | Where-Object HasPrivateKey)
+            if ($signers.Count -ne 1) { throw "Expected exactly one private-key signing certificate; got $($signers.Count)." }
+            $added = @(Get-ChildItem Cert:\CurrentUser\My |
+              Where-Object { -not $before.ContainsKey($_.Thumbprint) } |
+              ForEach-Object Thumbprint)
+            "thumbprint=$($signers[0].Thumbprint)" >> $env:GITHUB_OUTPUT
+            "cleanup_thumbprints=$($added -join ',')" >> $env:GITHUB_OUTPUT
+          } catch {
+            Get-ChildItem Cert:\CurrentUser\My |
+              Where-Object { -not $before.ContainsKey($_.Thumbprint) } |
+              Remove-Item -Force -ErrorAction SilentlyContinue
+            throw
+          } finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Build signed release bundle
+        shell: pwsh
+        run: |
+          ./scripts/make-release.ps1 -Version '${{ steps.version.outputs.version }}' -CertificateThumbprint '${{ steps.certificate.outputs.thumbprint }}'
+          ./scripts/verify-release.ps1 -ReleaseDir ./dist -ExpectedVersion '${{ steps.version.outputs.version }}' -ExpectedPublisher '${{ vars.WINDOWS_SIGNING_PUBLISHER }}'
+
+      - name: Publish GitHub release and stable update manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          $assets = @(
+            "dist/JanusPic-$v-windows-x64-setup.exe",
+            "dist/JanusPic-$v-portable-x64.zip",
+            "dist/JanusPic-$v-portable-x64.zip.p7s",
+            'dist/latest.json', 'dist/latest.json.p7s',
+            'dist/SHA256SUMS.txt', 'dist/SHA256SUMS.txt.p7s'
+          )
+          gh release create "v$v" @assets --verify-tag --generate-notes --title "JanusPic $v"
+
+      - name: Remove signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $thumbprints = '${{ steps.certificate.outputs.cleanup_thumbprints }}'
+          foreach ($thumbprint in @($thumbprints -split ',')) {
+            if ($thumbprint -match '^[0-9A-Fa-f]{40}$') {
+              Remove-Item -LiteralPath "Cert:\CurrentUser\My\$thumbprint" -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'januspic-signing.pfx') -Force -ErrorAction SilentlyContinue

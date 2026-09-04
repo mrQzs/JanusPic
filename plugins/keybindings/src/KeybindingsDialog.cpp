@@ -1,9 +1,7 @@
+#include <QCoreApplication>
 #include "KeybindingsDialog.h"
-
 #include "KeybindingsStore.h"
-
 #include "janus/plugin/CommandRegistry.h"
-
 #include <QComboBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -13,7 +11,6 @@
 #include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
-
 #include <algorithm>
 
 KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
@@ -21,7 +18,7 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
                                      QWidget* parent)
     : QDialog(parent), m_store(store), m_registry(registry) {
     setObjectName(QStringLiteral("keybindingsDialog"));
-    setWindowTitle(QStringLiteral("快捷键管理器"));
+    setWindowTitle(qtTrId("快捷键管理器"));
     resize(600, 460);
 
     auto* layout = new QVBoxLayout(this);
@@ -29,7 +26,7 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     m_table = new QTableWidget(this);
     m_table->setObjectName(QStringLiteral("keybindingsTable"));
     m_table->setColumnCount(2);
-    m_table->setHorizontalHeaderLabels({QStringLiteral("命令"), QStringLiteral("快捷键")});
+    m_table->setHorizontalHeaderLabels({qtTrId("命令"), qtTrId("快捷键")});
     m_table->verticalHeader()->setVisible(false);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -39,11 +36,11 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     layout->addWidget(m_table);
 
     auto* editRow = new QHBoxLayout;
-    editRow->addWidget(new QLabel(QStringLiteral("新快捷键:"), this));
+    editRow->addWidget(new QLabel(qtTrId("新快捷键:"), this));
     m_edit = new QKeySequenceEdit(this);
     m_edit->setObjectName(QStringLiteral("keybindingsEdit"));
-    auto* applyBtn = new QPushButton(QStringLiteral("应用"), this);
-    auto* clearBtn = new QPushButton(QStringLiteral("恢复默认"), this);
+    auto* applyBtn = new QPushButton(qtTrId("应用"), this);
+    auto* clearBtn = new QPushButton(qtTrId("恢复默认"), this);
     applyBtn->setObjectName(QStringLiteral("keybindingsApply"));
     clearBtn->setObjectName(QStringLiteral("keybindingsClear"));
     editRow->addWidget(m_edit, /*stretch=*/1);
@@ -60,12 +57,12 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     m_presets = new QComboBox(this);
     m_presets->setObjectName(QStringLiteral("keybindingsPresets"));
     m_presets->addItems(KeybindingsStore::presetNames());
-    auto* presetBtn = new QPushButton(QStringLiteral("应用预设"), this);
-    auto* importBtn = new QPushButton(QStringLiteral("导入..."), this);
-    auto* exportBtn = new QPushButton(QStringLiteral("导出..."), this);
-    auto* closeBtn  = new QPushButton(QStringLiteral("关闭"), this);
+    auto* presetBtn = new QPushButton(qtTrId("应用预设"), this);
+    auto* importBtn = new QPushButton(qtTrId("导入..."), this);
+    auto* exportBtn = new QPushButton(qtTrId("导出..."), this);
+    auto* closeBtn  = new QPushButton(qtTrId("关闭"), this);
     presetBtn->setObjectName(QStringLiteral("keybindingsApplyPreset"));
-    bottom->addWidget(new QLabel(QStringLiteral("预设:"), this));
+    bottom->addWidget(new QLabel(qtTrId("预设:"), this));
     bottom->addWidget(m_presets);
     bottom->addWidget(presetBtn);
     bottom->addWidget(importBtn);
@@ -100,8 +97,8 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     connect(importBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
         const QString path = QFileDialog::getOpenFileName(
-            this, QStringLiteral("导入快捷键配置"), QString(),
-            QStringLiteral("JSON 配置 (*.json)"));
+            this, qtTrId("导入快捷键配置"), QString(),
+            qtTrId("JSON 配置 (*.json)"));
         if (!path.isEmpty()) {
             m_store->importJson(path);
             reload();
@@ -110,8 +107,8 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     connect(exportBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
         const QString path = QFileDialog::getSaveFileName(
-            this, QStringLiteral("导出快捷键配置"), QStringLiteral("keybindings.json"),
-            QStringLiteral("JSON 配置 (*.json)"));
+            this, qtTrId("导出快捷键配置"), QStringLiteral("keybindings.json"),
+            qtTrId("JSON 配置 (*.json)"));
         if (!path.isEmpty()) m_store->exportJson(path);
     });
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::close);
@@ -155,7 +152,7 @@ void KeybindingsDialog::applyCurrent() {
     const QString shortcut = m_edit ? m_edit->keySequence().toString() : QString();
     const QString conflictId = m_store->conflictingCommand(id, shortcut);
     if (!conflictId.isEmpty()) {
-        m_conflict->setText(QStringLiteral("快捷键 %1 已被 %2 占用").arg(shortcut, conflictId));
+        m_conflict->setText(qtTrId("快捷键 %1 已被 %2 占用").arg(shortcut, conflictId));
         return;
     }
     m_conflict->clear();

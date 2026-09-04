@@ -4,7 +4,6 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
-
 #include <functional>
 #include <memory>
 
@@ -37,6 +36,7 @@ class DefaultAppsHandoffDialog;
 class GestureMap;
 class SegmentedControl;
 class UpdateChecker;
+class UpdateInstaller;
 
 // 偏好对话框:左导航 + 分页,即时生效。仅 MainWindow 使用(内部类,非导出)。
 class SettingsDialog : public QDialog {
@@ -179,8 +179,10 @@ private:
     SegmentedControl* m_deleteSeg = nullptr;     // 0=移到回收站 1=永久删除
     QCheckBox*    m_confirmOverwrite = nullptr;  // A5:覆盖前确认
     UpdateChecker* m_updateChecker  = nullptr;   // A4:检查更新
+    UpdateInstaller* m_updateInstaller = nullptr;
     QLabel*        m_updateNote     = nullptr;   // A4:检查结果即席提示
     QCheckBox*     m_checkOnLaunch  = nullptr;   // 片3:启动时自动检查
+    QComboBox*     m_language       = nullptr;   // A2:system / zh_CN / en_US
 
     // P25 扩容成员
     QRadioButton* m_themeAuto = nullptr;

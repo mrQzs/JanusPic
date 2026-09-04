@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "GestureOverlay.h"
-
 #include "janus/ui/IconRepository.h"
-
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLinearGradient>
@@ -9,7 +8,6 @@
 #include <QPainterPath>
 #include <QTimer>
 #include <QVBoxLayout>
-
 #include <algorithm>
 
 namespace janus::ui {
@@ -143,7 +141,7 @@ void GestureOverlay::extendStroke(const QPoint& p, const QString& seqText,
             : QStringLiteral("color: rgb(160,167,180); font-weight: 700; "
                              "font-size: %1px;").arg(fontMetrics().height() * 3 / 2));
         m_hudAction->setText(matched ? actionName
-                                     : QStringLiteral("未识别手势"));
+                                     : qtTrId("未识别手势"));
         m_hud->adjustSize();
         repositionHud();
         m_hud->show();

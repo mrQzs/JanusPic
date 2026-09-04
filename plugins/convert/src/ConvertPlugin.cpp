@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "ConvertDialog.h"
 #include "ConvertEngine.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
@@ -8,7 +8,6 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QDateTime>
 #include <QFileInfo>
@@ -61,7 +60,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kConvertCommandId);
-        cmd.title    = QStringLiteral("格式转换 / RAW 冲洗(&V)...");
+        cmd.title    = qtTrId("格式转换 / RAW 冲洗(&V)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+V");
         cmd.trigger  = [this]() { onConvert(); };

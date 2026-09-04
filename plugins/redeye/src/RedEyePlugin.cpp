@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "RedEyeEngine.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -8,13 +8,11 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QImage>
 #include <QRect>
 #include <QStringList>
 #include <QUndoCommand>
 #include <QUndoStack>
-
 #include <algorithm>
 #include <utility>
 
@@ -25,7 +23,7 @@ class RedEyeCommand final : public QUndoCommand {
 public:
     RedEyeCommand(janus::ui::IImageEditUiService* edit, QImage before, QImage after)
         : m_edit(edit), m_before(std::move(before)), m_after(std::move(after)) {
-        setText(QStringLiteral("红眼消除"));
+        setText(qtTrId("红眼消除"));
     }
     void undo() override { if (m_edit) m_edit->applyImage(m_before); }
     void redo() override { if (m_edit) m_edit->applyImage(m_after); }
@@ -60,13 +58,13 @@ public:
         if (!m_edit) return false;
 
         registerSimple(QStringLiteral("com.janus.redeye.fix"),
-                       QStringLiteral("红眼消除（框选眼睛）"),
+                       qtTrId("红眼消除（框选眼睛）"),
                        QStringLiteral("Ctrl+Alt+E"), [this]() { beginFix(); });
         registerSimple(QStringLiteral("com.janus.redeye.undo"),
-                       QStringLiteral("撤销红眼消除"), QString(),
+                       qtTrId("撤销红眼消除"), QString(),
                        [this]() { m_undo.undo(); });
         registerSimple(QStringLiteral("com.janus.redeye.redo"),
-                       QStringLiteral("重做红眼消除"), QString(),
+                       qtTrId("重做红眼消除"), QString(),
                        [this]() { m_undo.redo(); });
 
         if (auto* bus = m_ctx->eventBus()) {

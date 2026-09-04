@@ -1,8 +1,9 @@
+#include <QCoreApplication>
 #include "ConvertEngine.h"
-
 #include "janus/core/Precision.h"   // 16f:位深分派 + 行级归一化读写
 
 #if JANUS_CONVERT_HAS_LIBRAW
+
 #include <libraw/libraw.h>
 #include "janus/core/DecodePolicy.h"   // H5a:全尺寸冲洗前像素闸(同 512MP 口径)
 #endif
@@ -16,7 +17,6 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QSet>
-
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -228,12 +228,12 @@ QVector<Preset> builtinPresets() {
         return p;
     };
     return {
-        {QStringLiteral("自动冲洗"), make(35, 18, -58, 44, 10, -14, 14, 20, 16, 28, 6)},
-        {QStringLiteral("中性"),     make(8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)},
-        {QStringLiteral("风光增强"), make(20, 30, -70, 50, 24, -28, 30, 42, 38, 44, 14)},
-        {QStringLiteral("人像"),     make(28, 8, -34, 30, 6, -8, -12, -8, 4, 20, 4)},
-        {QStringLiteral("高动态"),   make(24, 6, -88, 78, 18, -22, 22, 30, 30, 30, 8)},
-        {QStringLiteral("黑白"),     make(22, 26, -40, 36, 14, -20, 24, 34, 18, -100, -100)},
+        {qtTrId("自动冲洗"), make(35, 18, -58, 44, 10, -14, 14, 20, 16, 28, 6)},
+        {qtTrId("中性"),     make(8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)},
+        {qtTrId("风光增强"), make(20, 30, -70, 50, 24, -28, 30, 42, 38, 44, 14)},
+        {qtTrId("人像"),     make(28, 8, -34, 30, 6, -8, -12, -8, 4, 20, 4)},
+        {qtTrId("高动态"),   make(24, 6, -88, 78, 18, -22, 22, 30, 30, 30, 8)},
+        {qtTrId("黑白"),     make(22, 26, -40, 36, 14, -20, 24, 34, 18, -100, -100)},
     };
 }
 

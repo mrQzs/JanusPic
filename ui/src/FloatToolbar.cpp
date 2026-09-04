@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "FloatToolbar.h"
-
 #include "janus/ui/IconRepository.h"
-
 #include <QCursor>
 #include <QEvent>
 #include <QFrame>
@@ -11,7 +10,6 @@
 #include <QPainterPath>
 #include <QToolButton>
 #include <QVBoxLayout>
-
 #include <algorithm>
 #include <cmath>
 
@@ -106,7 +104,7 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     // (fs-bar 同法;按钮局部样式随 retint 单独设置,优先级更高)。
     setStyleSheet(QStringLiteral(
         "#floatToolbar, #floatToolbar QWidget { background: transparent; }"));
-    setToolTip(QStringLiteral("拖拽移动 · 双击把手复位"));
+    setToolTip(qtTrId("拖拽移动 · 双击把手复位"));
 
     // 默认主题:从调色板近似,宿主 retint 后校正(测试环境无主题服务也可用)。
     m_theme.surface    = palette().color(QPalette::Base);
@@ -120,30 +118,30 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     auto* col = new QVBoxLayout(this);
     col->setSpacing(3);   // 设计稿 gap:3px;外边距/把手高在 relayoutMetrics 派生
 
-    addButton(QStringLiteral("fit"), QStringLiteral("适应窗口"),
+    addButton(QStringLiteral("fit"), qtTrId("适应窗口"),
               QStringLiteral("Ctrl+0"), QStringLiteral("ftFit"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::fitRequested);
-    addButton(QStringLiteral("actual"), QStringLiteral("实际大小"),
+    addButton(QStringLiteral("actual"), qtTrId("实际大小"),
               QStringLiteral("Ctrl+1"), QStringLiteral("ftActual"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::actualRequested);
-    addButton(QStringLiteral("zoom-in"), QStringLiteral("放大"),
+    addButton(QStringLiteral("zoom-in"), qtTrId("放大"),
               QStringLiteral("Ctrl+="), QStringLiteral("ftZoomIn"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::zoomInRequested);
-    addButton(QStringLiteral("zoom-out"), QStringLiteral("缩小"),
+    addButton(QStringLiteral("zoom-out"), qtTrId("缩小"),
               QStringLiteral("Ctrl+-"), QStringLiteral("ftZoomOut"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::zoomOutRequested);
     addSeparator(col);
-    addButton(QStringLiteral("rotate-ccw"), QStringLiteral("向左旋转 90°"),
+    addButton(QStringLiteral("rotate-ccw"), qtTrId("向左旋转 90°"),
               QStringLiteral("Ctrl+L"), QStringLiteral("ftRotateL"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateLeftRequested);
-    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90°"),
+    addButton(QStringLiteral("rotate-cw"), qtTrId("向右旋转 90°"),
               QStringLiteral("Ctrl+R"), QStringLiteral("ftRotateR"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::rotateRightRequested);
     addSeparator(col);
-    addButton(QStringLiteral("info"), QStringLiteral("图像信息"),
+    addButton(QStringLiteral("info"), qtTrId("图像信息"),
               QStringLiteral("Alt+Enter"), QStringLiteral("ftInfo"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::infoRequested);
-    addButton(QStringLiteral("fullscreen"), QStringLiteral("全屏"),
+    addButton(QStringLiteral("fullscreen"), qtTrId("全屏"),
               QStringLiteral("F11"), QStringLiteral("ftFullscreen"), col);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FloatToolbar::fullscreenRequested);
 

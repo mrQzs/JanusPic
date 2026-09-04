@@ -34,6 +34,19 @@ private slots:
         QCOMPARE(filters::lookKeyword(QStringLiteral("CLARENDON")),
                  QStringLiteral("高对比 · 冷青"));
     }
+    void legacyNamesHaveLanguageIndependentStorageKeys() {
+        const QString key = QStringLiteral("@janus/filter/monochrome");
+        QCOMPARE(filters::presetStorageKey(QStringLiteral("黑白")), key);
+        QCOMPARE(filters::presetStorageKey(QStringLiteral("Black & White")), key);
+        QCOMPARE(filters::presetStorageKey(QStringLiteral("black and white")), key);
+        QCOMPARE(filters::presetNameFromStorage(key), QStringLiteral("黑白"));
+        QCOMPARE(filters::presetNameFromStorage(QStringLiteral("Reverse phase")),
+                 QStringLiteral("反相"));
+        QCOMPARE(filters::presetStorageKey(QStringLiteral("CLARENDON")),
+                 QStringLiteral("CLARENDON"));
+        QVERIFY(!filters::buildPresetCube(key).isEmpty());
+        QVERIFY(!filters::buildPresetCube(QStringLiteral("Invert")).isEmpty());
+    }
     void designLooksProduceValidCubes() {
         // 22 款全部能生成非空 cube(LUT_3D_SIZE 头)。
         for (const QString& name : filters::builtinPresetNames()) {

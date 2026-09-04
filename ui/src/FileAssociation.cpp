@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "FileAssociation.h"
-
 #include <algorithm>   // 复核修正 中1:familyClosure any_of
-
 #include <QSet>
 #include <QSettings>
 
@@ -12,6 +11,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+
 #include <windows.h>
 #include <shlobj.h>     // SHChangeNotify、SHCNE_ASSOCCHANGED
 #include <shobjidl.h>   // IApplicationAssociationRegistration、QueryCurrentDefault
@@ -39,21 +39,21 @@ const std::vector<FormatGroup>& formatCatalog() {
             return g;
         };
         return std::vector<FormatGroup>{
-            make("common", QStringLiteral("常用图片格式"),
-                 QStringLiteral("建议全部启用"), true,
+            make("common", qtTrId("常用图片格式"),
+                 qtTrId("建议全部启用"), true,
                  {{QStringLiteral("JPEG"),
                    {QStringLiteral("jpg"), QStringLiteral("jpeg")}},
                   {QStringLiteral("PNG"), {QStringLiteral("png")}},
                   {QStringLiteral("GIF"), {QStringLiteral("gif")}},
                   {QStringLiteral("BMP"), {QStringLiteral("bmp")}},
                   {QStringLiteral("WebP"), {QStringLiteral("webp")}}}),
-            make("modern", QStringLiteral("现代格式"),
-                 QStringLiteral("新一代高效编码"), false,
+            make("modern", qtTrId("现代格式"),
+                 qtTrId("新一代高效编码"), false,
                  {{QStringLiteral("HEIC"), {QStringLiteral("heic")}},
                   {QStringLiteral("AVIF"), {QStringLiteral("avif")}},
                   {QStringLiteral("JPEG XL"), {QStringLiteral("jxl")}}}),
-            make("raw", QStringLiteral("RAW 与专业"),
-                 QStringLiteral("摄影 / 设计源文件"), false,
+            make("raw", qtTrId("RAW 与专业"),
+                 qtTrId("摄影 / 设计源文件"), false,
                  {{QStringLiteral("TIFF"),
                    {QStringLiteral("tif"), QStringLiteral("tiff")}},
                   {QStringLiteral("SVG"), {QStringLiteral("svg")}},

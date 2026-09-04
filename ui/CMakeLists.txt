@@ -143,6 +143,8 @@ set(_sources
     src/SimilaritySort.h
     src/UpdateChecker.cpp
     src/UpdateChecker.h
+    src/UpdateInstaller.cpp
+    src/UpdateInstaller.h
     src/UrlImageFetcher.cpp
     src/UrlImageFetcher.h
     src/UrlOpenDialog.cpp     # F11 片1:打开网络图片对话框
@@ -168,5 +170,10 @@ target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
 # ole32:F34 DefaultAppProbe 经 COM(IApplicationAssociationRegistration)探测
 #        当前默认应用(CoCreateInstance/CoTaskMemFree)。
 if(WIN32)
-    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32)
+    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 wintrust crypt32 version)
 endif()
+
+set(JANUS_UPDATE_PUBLISHER "JanusPic" CACHE STRING
+    "Exact Authenticode signer display name accepted for official updates")
+target_compile_definitions(janus-ui PRIVATE
+    JANUS_UPDATE_PUBLISHER="${JANUS_UPDATE_PUBLISHER}")

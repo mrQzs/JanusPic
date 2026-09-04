@@ -1,10 +1,7 @@
 #include "janus/plugin/PluginManager.h"
-
 #include "janus/plugin/IScopedContextFactory.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
-
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -15,7 +12,6 @@
 #include <QSet>
 #include <QString>
 #include <QVector>
-
 #include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -314,7 +310,7 @@ void PluginManager::scan(const QString& pluginsDir) {
             PluginEntry ghost;
             ghost.metadata.id = rec->entryId;
             ghost.state = PluginState::Active;
-            ghost.error = QStringLiteral("插件目录已移除,重启后卸载");
+            ghost.error = qtTrId("插件目录已移除,重启后卸载");
             m_entries.append(ghost);
         }
     }

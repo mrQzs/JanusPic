@@ -1,13 +1,13 @@
 // 片F4(P31)/片F4a(Codex 复核修正):设为桌面壁纸——纯逻辑(映射/降采样/
 // alpha 合成/落盘/命名清理)与系统副作用(注册表 + SPI 广播)分层,前者由
 // WallpaperSetterTest 覆盖。
-#include "WallpaperSetter.h"
 
+#include <QCoreApplication>
+#include "WallpaperSetter.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QPainter>
 #include <QSettings>
-
 #include <algorithm>
 
 #ifdef Q_OS_WIN
@@ -47,12 +47,12 @@ bool WallpaperSetter::prepareImageFile(const QImage& src, const QSize& screenPx,
                                        WallpaperStyle style,
                                        const QString& targetPath, QString* err) {
     if (src.isNull()) {
-        if (err) *err = QStringLiteral("当前没有可用图像");
+        if (err) *err = qtTrId("当前没有可用图像");
         return false;
     }
     const QDir dir = QFileInfo(targetPath).absoluteDir();
     if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
-        if (err) *err = QStringLiteral("无法创建壁纸目录: %1").arg(dir.absolutePath());
+        if (err) *err = qtTrId("无法创建壁纸目录: %1").arg(dir.absolutePath());
         return false;
     }
     QImage out = src;
@@ -82,7 +82,7 @@ bool WallpaperSetter::prepareImageFile(const QImage& src, const QSize& screenPx,
         out = out.convertToFormat(QImage::Format_RGB32);   // 16-bit 收口
     }
     if (!out.save(targetPath, "PNG")) {
-        if (err) *err = QStringLiteral("无法写入壁纸文件: %1").arg(targetPath);
+        if (err) *err = qtTrId("无法写入壁纸文件: %1").arg(targetPath);
         return false;
     }
     return true;
@@ -113,7 +113,7 @@ bool WallpaperSetter::applySystem(const QString& absPath, WallpaperStyle style,
                                   QString* err) {
 #ifdef Q_OS_WIN
     if (!QFileInfo::exists(absPath)) {
-        if (err) *err = QStringLiteral("壁纸文件不存在: %1").arg(absPath);
+        if (err) *err = qtTrId("壁纸文件不存在: %1").arg(absPath);
         return false;
     }
     QString styleValue, tileValue;
@@ -127,7 +127,7 @@ bool WallpaperSetter::applySystem(const QString& absPath, WallpaperStyle style,
     // 片F4a(Codex 中级修正):注册表写失败即止——继续广播会以旧样式渲染
     // 新图,用户看到的与所选样式不符且无从解释。
     if (desktop.status() != QSettings::NoError) {
-        if (err) *err = QStringLiteral("无法写入壁纸样式注册表(HKCU\\Control Panel\\Desktop)");
+        if (err) *err = qtTrId("无法写入壁纸样式注册表(HKCU\\Control Panel\\Desktop)");
         return false;
     }
 
@@ -139,14 +139,14 @@ bool WallpaperSetter::applySystem(const QString& absPath, WallpaperStyle style,
     if (!ok && err) {
         // 片F4a(Codex 低级修正):携带 Win32 错误码,便于区分策略禁用/
         // 路径不可读/系统拒绝。
-        *err = QStringLiteral("系统拒绝设置壁纸(SystemParametersInfo 失败,"
+        *err = qtTrId("系统拒绝设置壁纸(SystemParametersInfo 失败,"
                               "错误码 %1)").arg(GetLastError());
     }
     return ok;
 #else
     Q_UNUSED(absPath);
     Q_UNUSED(style);
-    if (err) *err = QStringLiteral("设为壁纸仅支持 Windows");
+    if (err) *err = qtTrId("设为壁纸仅支持 Windows");
     return false;
 #endif
 }

@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "FullScreenBar.h"
-
 #include "janus/ui/IconRepository.h"
-
 #include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -9,7 +8,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolButton>
-
 #include <algorithm>
 #include <cmath>
 
@@ -32,7 +30,7 @@ FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
     auto* row = new QHBoxLayout(this);
     row->setSpacing(2);   // 设计稿 gap:2px;外边距在 relayoutMetrics 按字高派生
 
-    addButton(QStringLiteral("prev"), QStringLiteral("上一张 (←)"),
+    addButton(QStringLiteral("prev"), qtTrId("上一张 (←)"),
               QStringLiteral("fsPrev"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::prevRequested);
 
@@ -45,25 +43,25 @@ FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
     row->addWidget(m_count);
     setCount(0, 0);
 
-    addButton(QStringLiteral("next"), QStringLiteral("下一张 (→)"),
+    addButton(QStringLiteral("next"), qtTrId("下一张 (→)"),
               QStringLiteral("fsNext"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::nextRequested);
     addSeparator(row);
-    addButton(QStringLiteral("fit"), QStringLiteral("适应窗口"),
+    addButton(QStringLiteral("fit"), qtTrId("适应窗口"),
               QStringLiteral("fsFit"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::fitRequested);
-    addButton(QStringLiteral("actual"), QStringLiteral("实际大小"),
+    addButton(QStringLiteral("actual"), qtTrId("实际大小"),
               QStringLiteral("fsActual"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::actualRequested);
     addSeparator(row);
-    addButton(QStringLiteral("rotate-cw"), QStringLiteral("向右旋转 90°"),
+    addButton(QStringLiteral("rotate-cw"), qtTrId("向右旋转 90°"),
               QStringLiteral("fsRotate"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::rotateRequested);
-    addButton(QStringLiteral("info"), QStringLiteral("图像信息"),
+    addButton(QStringLiteral("info"), qtTrId("图像信息"),
               QStringLiteral("fsInfo"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::infoRequested);
     addSeparator(row);
-    addButton(QStringLiteral("fullscreen-exit"), QStringLiteral("退出全屏 (Esc)"),
+    addButton(QStringLiteral("fullscreen-exit"), qtTrId("退出全屏 (Esc)"),
               QStringLiteral("fsExit"), row);
     connect(m_buttons.last(), &QToolButton::clicked, this, &FullScreenBar::exitRequested);
 

@@ -1,11 +1,10 @@
+#include <QCoreApplication>
 #include "CollageDialog.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
-
 #include <QApplication>
 #include <QFileInfo>
 #include <QMainWindow>
@@ -48,7 +47,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("图片拼接…");
+        cmd.title    = qtTrId("图片拼接…");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+J");
         cmd.trigger  = [this]() { onCreate(); };
@@ -90,8 +89,8 @@ private:
             m_ctx->navigator() ? m_ctx->navigator()->entries() : QStringList{};
         if (entries.isEmpty()) {
             QMessageBox::information(
-                mainWindowParent(), QStringLiteral("图片拼接"),
-                QStringLiteral("当前没有可拼接的图片，请先打开图片所在文件夹。"));
+                mainWindowParent(), qtTrId("图片拼接"),
+                qtTrId("当前没有可拼接的图片，请先打开图片所在文件夹。"));
             return;
         }
         QString base;

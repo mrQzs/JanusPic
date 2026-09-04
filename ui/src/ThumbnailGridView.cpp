@@ -1,12 +1,10 @@
+#include <QCoreApplication>
 #include "ThumbnailGridView.h"
-
 #include "BrowseModel.h"
 #include "janus/ui/IconRepository.h"
 #include "ThumbnailLoader.h"
 #include "VideoThumbQueue.h"     // F27 片3:视频缩略共享队列
-
 #include "janus/core/VideoThumbnailer.h"   // F27:纯函数(时长/分辨率标签)
-
 #include <QCursor>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -16,7 +14,6 @@
 #include <QPainterPath>
 #include <QResizeEvent>
 #include <QScrollBar>
-
 #include <algorithm>
 
 namespace janus::ui {
@@ -293,7 +290,7 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     p.restore();
                     // 计数药丸(设计 .fcount:right 8 bottom 7,raised 底
                     // hairline 边 faint 字)。
-                    QString cnt = QStringLiteral("%1 项").arg(e.childCount);
+                    QString cnt = qtTrId("%1 项").arg(e.childCount);
                     const QFontMetrics pfm = p.fontMetrics();
                     const int ph = pfm.height() + 2;
                     // 复核低:120px 小格/大字体下药丸钳到缩略区留边内,
@@ -403,7 +400,7 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 // cmeta 行(设计):图片 W×H · 大小;文件夹 N 项。
                 QString meta;
                 if (e.isFolder) {
-                    meta = QStringLiteral("文件夹");   // 片3:计数迁右下药丸(设计)
+                    meta = qtTrId("文件夹");   // 片3:计数迁右下药丸(设计)
                 } else {
                     if (e.pixelSize.isValid())
                         meta = QStringLiteral("%1×%2 · %3")

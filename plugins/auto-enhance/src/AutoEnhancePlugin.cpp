@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "AutoEnhanceEngine.h"
-
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -9,13 +9,11 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QImage>
 #include <QFutureWatcher>
 #include <QStringList>
 #include <QThreadPool>
 #include <QtConcurrentRun>
-
 #include <memory>
 
 namespace {
@@ -72,14 +70,14 @@ public:
 
         // 仅注册本构建可用的策略命令（无 OpenCV 时只剩灰世界）。
         registerStrategy(QStringLiteral("com.janus.auto-enhance.gray-world"),
-                         QStringLiteral("自动白平衡（灰世界）"),
+                         qtTrId("自动白平衡（灰世界）"),
                          QStringLiteral("Ctrl+Alt+W"),
                          auto_enhance::Strategy::GrayWorld);
         registerStrategy(QStringLiteral("com.janus.auto-enhance.retinex"),
-                         QStringLiteral("自动增强（Retinex）"), QString(),
+                         qtTrId("自动增强（Retinex）"), QString(),
                          auto_enhance::Strategy::Retinex);
         registerStrategy(QStringLiteral("com.janus.auto-enhance.clahe"),
-                         QStringLiteral("自动增强（CLAHE）"), QString(),
+                         qtTrId("自动增强（CLAHE）"), QString(),
                          auto_enhance::Strategy::Clahe);
         return !m_commandIds.isEmpty();
     }

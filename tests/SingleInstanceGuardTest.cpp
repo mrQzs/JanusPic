@@ -1,15 +1,14 @@
 #include "janus/base/SingleInstanceGuard.h"
-
 #include <QDataStream>
 #include <QLocalSocket>
 #include <QSignalSpy>
 #include <QUuid>
 #include <QtTest/QtTest>
-
 #include <future>
 #include <latch>
 
 using janus::base::SingleInstanceGuard;
+using janus::base::LaunchRequest;
 
 class SingleInstanceGuardTest : public QObject {
     Q_OBJECT
@@ -61,6 +60,34 @@ private slots:
         QTRY_COMPARE(spy.count(), 1);
         QVERIFY(sent.get());
         QCOMPARE(spy.at(0).at(0).toStringList(), paths);
+    }
+
+    void structuredLaunchIntentDeliveredToPrimary() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy requestSpy(&primary, &SingleInstanceGuard::requestReceived);
+
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+        LaunchRequest request;
+        request.paths = {QStringLiteral("C:/photos/a.jpg")};
+        request.sortMode = QStringLiteral("mtime");
+        request.descending = true;
+        request.slideshow = true;
+        auto sent = std::async(std::launch::async, [&second, request] {
+            return second.sendRequestToPrimary(request);
+        });
+
+        QTRY_COMPARE(requestSpy.count(), 1);
+        QVERIFY(sent.get());
+        const LaunchRequest received =
+            qvariant_cast<LaunchRequest>(requestSpy.takeFirst().at(0));
+        QCOMPARE(received.paths, request.paths);
+        QCOMPARE(received.sortMode, QStringLiteral("mtime"));
+        QVERIFY(received.descending);
+        QVERIFY(received.slideshow);
+        QVERIFY(!received.fullscreen);
     }
 
     void emptySendMeansActivateOnly() {

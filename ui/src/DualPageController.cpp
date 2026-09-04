@@ -23,7 +23,9 @@ int spreadIndexOfPage(const QVector<Spread>& spreads, int page) {
 
 TitleParts splitVolumeSuffix(const QString& title) {
     // 「第N卷」族:数字可阿拉伯/中文,前分隔可省(「蔚蓝列车第十二卷」)。
-    static const QRegularExpression reCn(QStringLiteral(
+    // This is parsing data, not UI text.  Keep the explicit UTF-8 conversion
+    // so the translation audit can reject every CJK QStringLiteral.
+    static const QRegularExpression reCn(QString::fromUtf8(
         "[\\s\\x{00b7}\\-_\\x{2014}]*(第\\s*[0-9一二三四五六七八九十百千零两]+\\s*[卷话册集期部])\\s*$"));
     // 西式卷号分两支(确认轮修正 Codex 低:曾一刀切只认 [\s·],把显式前缀的
     // -_— 分隔一并禁掉——Book-Vol.2 / Book_v2 / Book—#3 不再拆,「Book - Vol.2」

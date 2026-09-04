@@ -6,6 +6,7 @@ set(_public_headers
     include/janus/base/ConfigStore.h
     include/janus/base/SingleInstanceGuard.h
     include/janus/base/ThreadPoolTuning.h
+    include/janus/base/TranslationManager.h
 )
 
 set(_sources
@@ -16,6 +17,7 @@ set(_sources
     src/ConfigStore.cpp
     src/SingleInstanceGuard.cpp
     src/ThreadPoolTuning.cpp
+    src/TranslationManager.cpp
 )
 
 janus_add_module(janus-base

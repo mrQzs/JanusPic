@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "StateView.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
@@ -7,8 +7,6 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
 #include "ThumbnailLoader.h"
-
-#include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFileInfo>
@@ -30,7 +28,6 @@
 #include <QThreadPool>
 #include <QTimerEvent>
 #include <QVBoxLayout>
-
 #include <cmath>
 
 namespace janus::ui {
@@ -338,12 +335,12 @@ QWidget* StateView::buildWelcomePage() {
     m_logo = new LogoBadge(page);
     col->addWidget(m_logo, 0, Qt::AlignHCenter);
 
-    auto* title = new QLabel(QStringLiteral("打开图片，开始浏览"), page);
+    auto* title = new QLabel(qtTrId("打开图片，开始浏览"), page);
     title->setObjectName(QStringLiteral("stateTitle"));
     title->setAlignment(Qt::AlignCenter);
     col->addWidget(title);
 
-    auto* sub = new QLabel(QStringLiteral("极简看图内核 · 秒开、流畅、不崩。能力按需浮现。"), page);
+    auto* sub = new QLabel(qtTrId("极简看图内核 · 秒开、流畅、不崩。能力按需浮现。"), page);
     sub->setObjectName(QStringLiteral("stateSubtitle"));
     sub->setAlignment(Qt::AlignCenter);
     col->addWidget(sub);
@@ -361,7 +358,7 @@ QWidget* StateView::buildWelcomePage() {
     m_dropIcon->setAlignment(Qt::AlignCenter);
     dcol->addWidget(m_dropIcon);
     auto* dropHint = new QLabel(
-        QStringLiteral("把图片或文件夹拖到这里，或点击<b>选择</b>"), drop);
+        qtTrId("把图片或文件夹拖到这里，或点击<b>选择</b>"), drop);
     dropHint->setObjectName(QStringLiteral("stateSubtitle"));
     dropHint->setTextFormat(Qt::RichText);
     dropHint->setAlignment(Qt::AlignCenter);
@@ -369,10 +366,10 @@ QWidget* StateView::buildWelcomePage() {
     auto* drow = new QHBoxLayout;
     drow->setSpacing(10);
     dcol->addLayout(drow);
-    auto* openBtn = new QPushButton(QStringLiteral("打开文件…"), drop);
+    auto* openBtn = new QPushButton(qtTrId("打开文件…"), drop);
     openBtn->setObjectName(QStringLiteral("stateOpenBtn"));
     openBtn->setDefault(true);   // 复用全局 QSS 的 :default 主色
-    auto* openDirBtn = new QPushButton(QStringLiteral("打开文件夹…"), drop);
+    auto* openDirBtn = new QPushButton(qtTrId("打开文件夹…"), drop);
     openDirBtn->setObjectName(QStringLiteral("stateOpenFolderBtn"));
     drow->addStretch(1);
     drow->addWidget(openBtn);
@@ -396,7 +393,7 @@ QWidget* StateView::buildWelcomePage() {
     rlLay->setAlignment(Qt::AlignCenter);
     m_recentClock = new QLabel(rlRow);
     m_recentClock->setObjectName(QStringLiteral("stateRecentClock"));
-    auto* rl = new QLabel(QStringLiteral("最近打开"), rlRow);
+    auto* rl = new QLabel(qtTrId("最近打开"), rlRow);
     rl->setObjectName(QStringLiteral("stateRecentTitle"));
     rlLay->addWidget(m_recentClock);
     rlLay->addWidget(rl);
@@ -437,7 +434,7 @@ QWidget* StateView::buildLoadingPage() {
     col->addWidget(m_loadName);
 
     col->addSpacing(6);
-    m_loadStat = new QLabel(QStringLiteral("正在解码…"), page);
+    m_loadStat = new QLabel(qtTrId("正在解码…"), page);
     m_loadStat->setObjectName(QStringLiteral("stateLoadStat"));
     m_loadStat->setAlignment(Qt::AlignCenter);
     col->addWidget(m_loadStat);
@@ -450,7 +447,7 @@ QWidget* StateView::buildLoadingPage() {
     busy->setFixedSize(280, 5);  // 设计 .progress 280×5 pill
     col->addWidget(busy, 0, Qt::AlignHCenter);
 
-    auto* cancel = new QPushButton(QStringLiteral("取消"), page);
+    auto* cancel = new QPushButton(qtTrId("取消"), page);
     cancel->setObjectName(QStringLiteral("stateCancelBtn"));
     cancel->setCursor(Qt::PointingHandCursor);
     connect(cancel, &QPushButton::clicked, this, &StateView::cancelRequested);
@@ -471,13 +468,13 @@ QWidget* StateView::buildErrorPage() {
     col->addWidget(m_errBadge, 0, Qt::AlignHCenter);
     col->addSpacing(12);   // 与 spacing 10 合成设计 margin-bottom 22
 
-    auto* title = new QLabel(QStringLiteral("无法显示这张图片"), page);
+    auto* title = new QLabel(qtTrId("无法显示这张图片"), page);
     title->setObjectName(QStringLiteral("stateErrorTitle"));
     title->setAlignment(Qt::AlignCenter);
     col->addWidget(title);
 
     auto* desc = new QLabel(
-        QStringLiteral("文件可能已损坏，或当前格式尚无对应解码插件。"), page);
+        qtTrId("文件可能已损坏，或当前格式尚无对应解码插件。"), page);
     desc->setObjectName(QStringLiteral("stateSubtitle"));
     desc->setAlignment(Qt::AlignCenter);
     col->addWidget(desc);
@@ -494,12 +491,12 @@ QWidget* StateView::buildErrorPage() {
 
     auto* btnRow = new QHBoxLayout;
     btnRow->setSpacing(10);
-    auto* retry = new QPushButton(QStringLiteral("重试"), page);
+    auto* retry = new QPushButton(qtTrId("重试"), page);
     retry->setObjectName(QStringLiteral("stateRetryBtn"));
     retry->setDefault(true);
-    auto* openWith = new QPushButton(QStringLiteral("用其他程序打开"), page);
+    auto* openWith = new QPushButton(qtTrId("用其他程序打开"), page);
     openWith->setObjectName(QStringLiteral("stateOpenWithBtn"));
-    auto* skip = new QPushButton(QStringLiteral("跳到下一张"), page);
+    auto* skip = new QPushButton(qtTrId("跳到下一张"), page);
     skip->setObjectName(QStringLiteral("stateSkipBtn"));
     btnRow->addStretch(1);
     btnRow->addWidget(retry);
@@ -530,14 +527,14 @@ QWidget* StateView::buildEmptyFolderPage() {
     col->addWidget(m_emptyBadge, 0, Qt::AlignHCenter);
     col->addSpacing(12);
 
-    auto* title = new QLabel(QStringLiteral("这个文件夹里没有图片"), page);
+    auto* title = new QLabel(qtTrId("这个文件夹里没有图片"), page);
     title->setObjectName(QStringLiteral("stateTitle"));
     title->setAlignment(Qt::AlignCenter);
     col->addWidget(title);
 
     // 片5(设计):副行说明。
     auto* sub = new QLabel(
-        QStringLiteral("未找到 JanusPic 可显示的图片文件"), page);
+        qtTrId("未找到 JanusPic 可显示的图片文件"), page);
     sub->setObjectName(QStringLiteral("stateSubtitle"));
     sub->setAlignment(Qt::AlignCenter);
     col->addWidget(sub);
@@ -569,10 +566,10 @@ QWidget* StateView::buildEmptyFolderPage() {
 
     auto* btnRow = new QHBoxLayout;
     btnRow->setSpacing(10);
-    auto* otherDir = new QPushButton(QStringLiteral("打开其他文件夹…"), page);
+    auto* otherDir = new QPushButton(qtTrId("打开其他文件夹…"), page);
     otherDir->setObjectName(QStringLiteral("stateOtherFolderBtn"));
     otherDir->setDefault(true);
-    auto* openFile = new QPushButton(QStringLiteral("打开文件…"), page);
+    auto* openFile = new QPushButton(qtTrId("打开文件…"), page);
     openFile->setObjectName(QStringLiteral("stateEmptyOpenBtn"));
     btnRow->addStretch(1);
     btnRow->addWidget(otherDir);
@@ -669,7 +666,7 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     // 才可知,不伪造。复核中1:元数据查询下线程池——UNC/断连网络盘的
     // QFileInfo 可能阻塞数秒,不得卡在 150ms 延迟回调所在的 GUI 线程;
     // 世代守卫丢弃换文件后的旧回投。0 字节是已知事实照常显示(复核低1)。
-    if (m_loadStat) m_loadStat->setText(QStringLiteral("正在解码…"));
+    if (m_loadStat) m_loadStat->setText(qtTrId("正在解码…"));
     const quint64 gen = ++m_statGen;
     if (!fullPath.isEmpty()) {
         QPointer<StateView> guard(this);
@@ -686,7 +683,7 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
                         || !guard->m_loadStat)
                         return;
                     guard->m_loadStat->setText(
-                        QStringLiteral("正在解码 · %1")
+                        qtTrId("正在解码 · %1")
                             .arg(QLocale().formattedDataSize(bytes)));
                 },
                 Qt::QueuedConnection);

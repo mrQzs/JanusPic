@@ -1,19 +1,16 @@
+#include <QCoreApplication>
 #include "ImageView.h"
-
 #include "AerialOverlay.h"
 #include "GestureOverlay.h"      // F35 片5:手势反馈层
 #include "FrameSequencePlayer.h" // F18 片3b:APNG 播放体
 #include "AnimPlaybackController.h"   // F18 HUD 片1:统一播放控制适配
 #include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
 #include "CompareController.h"   // 片F5:复用 splitXForCanvas/splitPercentForX 几何自由函数
-
 #include "janus/core/Precision.h"
 #include "janus/plugin/IThemeService.h"
-
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFileInfo>
-
 #include <utility>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
@@ -30,7 +27,6 @@
 #include <QTransform>
 #include <QVarLengthArray>
 #include <QWheelEvent>
-
 #include <algorithm>
 #include <atomic>
 
@@ -98,7 +94,7 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
     m_magnifierHint = new QLabel(viewport());
     m_magnifierHint->setObjectName(QStringLiteral("magnifierHint"));
     m_magnifierHint->setTextFormat(Qt::RichText);
-    m_magnifierHint->setText(QStringLiteral(
+    m_magnifierHint->setText(qtTrId(
         "移动鼠标取样 · <b style='color:#f2f4f7'>滚轮</b> 调倍率 · "
         "<b style='color:#f2f4f7'>P</b> 固定 · "
         "<b style='color:#f2f4f7'>G</b> 像素网格"));
@@ -1099,7 +1095,7 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     };
 
     if (m_compareStyle == CompareStyle::Fade) {
-        chip(QStringLiteral("原图 %1%").arg(m_compareFade), Qt::AlignLeft | Qt::AlignTop);
+        chip(qtTrId("原图 %1%").arg(m_compareFade), Qt::AlignLeft | Qt::AlignTop);
     } else {
         const int seam = compareSeam();
         p->setPen(QPen(accent, 2));
@@ -1115,11 +1111,11 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
         else          p->drawLine(hc.x(), hc.y() - r / 2, hc.x(), hc.y() + r / 2);
         // 角标:竖直→原图左上/结果右上;水平→原图左上/结果左下(分界过近该侧则略去)。
         if (vertical) {
-            if (seam > vp.left()  + 4 * pad) chip(QStringLiteral("原图"), Qt::AlignLeft  | Qt::AlignTop);
-            if (seam < vp.right() - 4 * pad) chip(QStringLiteral("结果"), Qt::AlignRight | Qt::AlignTop);
+            if (seam > vp.left()  + 4 * pad) chip(qtTrId("原图"), Qt::AlignLeft  | Qt::AlignTop);
+            if (seam < vp.right() - 4 * pad) chip(qtTrId("结果"), Qt::AlignRight | Qt::AlignTop);
         } else {
-            if (seam > vp.top()    + 3 * pad) chip(QStringLiteral("原图"), Qt::AlignLeft | Qt::AlignTop);
-            if (seam < vp.bottom() - 3 * pad) chip(QStringLiteral("结果"), Qt::AlignLeft | Qt::AlignBottom);
+            if (seam > vp.top()    + 3 * pad) chip(qtTrId("原图"), Qt::AlignLeft | Qt::AlignTop);
+            if (seam < vp.bottom() - 3 * pad) chip(qtTrId("结果"), Qt::AlignLeft | Qt::AlignBottom);
         }
     }
     p->restore();

@@ -1,7 +1,6 @@
-#include "FolderTreePanel.h"
-
-#include <QApplication>
 #include <QCoreApplication>
+#include "FolderTreePanel.h"
+#include <QApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileSystemModel>
@@ -109,7 +108,7 @@ public:
         p->drawText(QRect(track.left(), track.bottom() + 1, track.width(),
                           zone.bottom() - track.bottom()),
                     Qt::AlignLeft | Qt::AlignVCenter,
-                    QStringLiteral("%1% 已用 · 剩余 %2 GB")
+                    qtTrId("%1% 已用 · 剩余 %2 GB")
                         .arg(u.usedPct)
                         .arg(u.freeGb));
         p->restore();
@@ -178,7 +177,6 @@ private:
 
 }  // namespace
 
-
 FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
@@ -189,10 +187,10 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     m_quick->setFrameShape(QFrame::NoFrame);
     struct QA { QStandardPaths::StandardLocation loc; QString label; };
     const QA quicks[] = {
-        {QStandardPaths::HomeLocation,     QStringLiteral("主文件夹")},
-        {QStandardPaths::DesktopLocation,  QStringLiteral("桌面")},
-        {QStandardPaths::DownloadLocation, QStringLiteral("下载")},
-        {QStandardPaths::PicturesLocation, QStringLiteral("图片")},
+        {QStandardPaths::HomeLocation,     qtTrId("主文件夹")},
+        {QStandardPaths::DesktopLocation,  qtTrId("桌面")},
+        {QStandardPaths::DownloadLocation, qtTrId("下载")},
+        {QStandardPaths::PicturesLocation, qtTrId("图片")},
     };
     for (const QA& q : quicks) {
         const QString path = QStandardPaths::writableLocation(q.loc);
@@ -210,7 +208,7 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     lay->addWidget(m_quick);
 
     // ---- 片8:收藏夹分区(收藏图片的去重父目录;空集整区隐藏) ----
-    m_favTitle = new QLabel(QStringLiteral("收藏夹"), this);
+    m_favTitle = new QLabel(qtTrId("收藏夹"), this);
     m_favTitle->setObjectName(QStringLiteral("favDirsTitle"));
     m_favTitle->setProperty("janusRole", "treeCap");   // S-BROWSE 片1(设计 .tree-cap=faint 小字)
     m_favTitle->setContentsMargins(8, 6, 8, 2);
@@ -304,7 +302,7 @@ void FolderTreePanel::setCurrentDir(const QString& dir) {
             const double freeGb = double(st.bytesAvailable())
                                   / (1024.0 * 1024 * 1024);
             m_diskBar->setValue(pct);
-            m_disk->setText(QStringLiteral("%1% 已用 · 剩余 %2 GB")
+            m_disk->setText(qtTrId("%1% 已用 · 剩余 %2 GB")
                                 .arg(pct)
                                 .arg(freeGb, 0, 'f', 0));
             m_diskBar->show();

@@ -1,13 +1,12 @@
+#include <QCoreApplication>
 #include "MagnifierEngine.h"
 #include "MagnifierWidget.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QEvent>
 #include <QGraphicsPixmapItem>
@@ -171,7 +170,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QStringLiteral("com.janus.magnifier.toggle");
-        cmd.title    = QStringLiteral("放大镜（按住左键，M 开关）");
+        cmd.title    = qtTrId("放大镜（按住左键，M 开关）");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("M");
         cmd.trigger  = [this]() { if (m_ctrl) m_ctrl->setEnabled(!m_ctrl->enabled()); };

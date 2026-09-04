@@ -14,6 +14,11 @@ namespace filters {
 // 全部内置预设名（稳定顺序：设计 22 款在前，兼容 6 款殿后）。
 QStringList builtinPresetNames();
 
+// 收藏等持久化场景使用不随语言变化的 key。读取时同时兼容旧版
+// 保存的中文/英文显示名，避免切换语言后收藏丢失。非内置名原样返回。
+QString presetStorageKey(const QString& displayName);
+QString presetNameFromStorage(const QString& storedName);
+
 // 生成指定预设的 .cube 文本；未知名返回空串。
 QString buildPresetCube(const QString& name);
 

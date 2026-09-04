@@ -1,5 +1,5 @@
+#include <QCoreApplication>
 #include "ResizeDialog.h"
-
 #include <QBuffer>
 #include <QCheckBox>
 #include <QColorSpace>
@@ -24,7 +24,6 @@
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
-
 #include <cmath>
 
 namespace {
@@ -52,7 +51,7 @@ QString sanitizeBaseName(QString base) {
         QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$"),
         QRegularExpression::CaseInsensitiveOption);
     if (kReserved.match(base).hasMatch()) base.prepend(QLatin1Char('_'));
-    return base.isEmpty() ? QStringLiteral("导出") : base;
+    return base.isEmpty() ? qtTrId("导出") : base;
 }
 }  // namespace
 
@@ -60,7 +59,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
                            QWidget* parent)
     : QDialog(parent), m_source(source), m_sourcePath(sourcePath) {
     setObjectName(QStringLiteral("resizeDialog"));
-    setWindowTitle(QStringLiteral("缩放尺寸"));
+    setWindowTitle(qtTrId("缩放尺寸"));
     // 片11a:估算编码源(≤256px 小图,每次估算毫秒级)。
     m_estimateBase = (source.width() > 256 || source.height() > 256)
         ? source.scaled(256, 256, Qt::KeepAspectRatio,
@@ -82,16 +81,18 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
 
     // ---- 尺寸预设 chips(设计 P12) ----
     auto* chipsRow = new QHBoxLayout;
-    struct Preset { const char* text; int w; int h; };   // w<0=按比例
+    struct Preset { QString text; int w; int h; };   // w<0=按比例
     const Preset kPresets[] = {
         // 设计 resize.js 逐字转录(1080p 为 1620×1080)。
-        {"原始", -100, 0}, {"50%", -50, 0}, {"25%", -25, 0},
-        {"4K", 3840, 2560}, {"1080p", 1620, 1080},
-        {"微信", 1280, 853}, {"微博", 2048, 1365}, {"头像", 800, 800},
+        {qtTrId("原始"), -100, 0}, {QStringLiteral("50%"), -50, 0},
+        {QStringLiteral("25%"), -25, 0}, {QStringLiteral("4K"), 3840, 2560},
+        {QStringLiteral("1080p"), 1620, 1080},
+        {qtTrId("微信"), 1280, 853}, {qtTrId("微博"), 2048, 1365},
+        {qtTrId("头像"), 800, 800},
     };
     int pi = 0;
     for (const Preset& pr : kPresets) {
-        auto* chip = new QPushButton(QString::fromUtf8(pr.text), this);
+        auto* chip = new QPushButton(pr.text, this);
         chip->setObjectName(QStringLiteral("resizePreset%1").arg(pi++));
         chip->setAutoDefault(false);
         const int w = pr.w, h = pr.h;
@@ -108,39 +109,39 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     m_width->setRange(1, 65536);
     m_width->setValue(srcSize.width());
     m_width->setSuffix(QStringLiteral(" px"));
-    form->addRow(QStringLiteral("宽度:"), m_width);
+    form->addRow(qtTrId("宽度:"), m_width);
 
     m_height = new QSpinBox(this);
     m_height->setObjectName(QStringLiteral("resizeHeight"));
     m_height->setRange(1, 65536);
     m_height->setValue(srcSize.height());
     m_height->setSuffix(QStringLiteral(" px"));
-    form->addRow(QStringLiteral("高度:"), m_height);
+    form->addRow(qtTrId("高度:"), m_height);
 
-    m_lock = new QCheckBox(QStringLiteral("锁定纵横比"), this);
+    m_lock = new QCheckBox(qtTrId("锁定纵横比"), this);
     m_lock->setObjectName(QStringLiteral("resizeLockAspect"));
     m_lock->setChecked(true);
     form->addRow(QString(), m_lock);
 
     m_algo = new QComboBox(this);
     m_algo->setObjectName(QStringLiteral("resizeAlgorithm"));
-    m_algo->addItem(QStringLiteral("最近邻"),
+    m_algo->addItem(qtTrId("最近邻"),
                     int(resize_engine::Algorithm::Nearest));
-    m_algo->addItem(QStringLiteral("双线性"),
+    m_algo->addItem(qtTrId("双线性"),
                     int(resize_engine::Algorithm::Bilinear));
-    m_algo->addItem(QStringLiteral("双三次"),
+    m_algo->addItem(qtTrId("双三次"),
                     int(resize_engine::Algorithm::Bicubic));
     m_algo->addItem(QStringLiteral("Lanczos"),
                     int(resize_engine::Algorithm::Lanczos));
     m_algo->setCurrentIndex(3);   // 默认 Lanczos（质量优先）
-    form->addRow(QStringLiteral("算法:"), m_algo);
+    form->addRow(qtTrId("算法:"), m_algo);
 
     // ---- 缩放比例滑杆 5-200%(设计 P12;联动宽高,锁比语义) ----
     m_scalePct = new QSlider(Qt::Horizontal, this);
     m_scalePct->setObjectName(QStringLiteral("resizeScalePct"));
     m_scalePct->setRange(5, 200);
     m_scalePct->setValue(100);
-    form->addRow(QStringLiteral("比例 %:"), m_scalePct);
+    form->addRow(qtTrId("比例 %:"), m_scalePct);
     connect(m_scalePct, &QSlider::valueChanged, this, [this](int v) {
         if (m_syncing) return;
         m_syncing = true;
@@ -154,9 +155,9 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     m_dpi = new QSpinBox(this);
     m_dpi->setObjectName(QStringLiteral("resizeDpi"));
     m_dpi->setRange(0, 12000);
-    m_dpi->setSpecialValueText(QStringLiteral("不修改"));
+    m_dpi->setSpecialValueText(qtTrId("不修改"));
     m_dpi->setValue(0);
-    form->addRow(QStringLiteral("目标 DPI:"), m_dpi);
+    form->addRow(qtTrId("目标 DPI:"), m_dpi);
 
     layout->addLayout(form);
 
@@ -168,7 +169,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     layout->addWidget(m_preview);
 
     // ── 片11a:导出组(设计 P12 右栏——格式卡/质量/体积估算)──
-    layout->addWidget(new QLabel(QStringLiteral("导出格式"), this));
+    layout->addWidget(new QLabel(qtTrId("导出格式"), this));
     auto* fmtRow = new QHBoxLayout;
     const struct { const char* label; const char* fmt; } kFmts[] = {
         {"JPG", "jpg"}, {"PNG", "png"}, {"WebP", "webp"}, {"AVIF", "avif"},
@@ -199,7 +200,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     layout->addLayout(fmtRow);
 
     auto* qRow = new QHBoxLayout;
-    qRow->addWidget(new QLabel(QStringLiteral("质量:"), this));
+    qRow->addWidget(new QLabel(qtTrId("质量:"), this));
     m_quality = new QSlider(Qt::Horizontal, this);
     m_quality->setObjectName(QStringLiteral("rsQuality"));
     m_quality->setRange(1, 100);
@@ -214,10 +215,10 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
 
     // ── 片11b:导出选项 + 导出/批量按钮 ──
     auto* optRow = new QHBoxLayout;
-    m_srgb = new QCheckBox(QStringLiteral("嵌入 sRGB"), this);
+    m_srgb = new QCheckBox(qtTrId("嵌入 sRGB"), this);
     m_srgb->setObjectName(QStringLiteral("rsSrgb"));
     m_srgb->setChecked(true);
-    m_suffix = new QCheckBox(QStringLiteral("文件名追加尺寸后缀"), this);
+    m_suffix = new QCheckBox(qtTrId("文件名追加尺寸后缀"), this);
     m_suffix->setObjectName(QStringLiteral("rsSuffix"));
     m_suffix->setChecked(true);
     optRow->addWidget(m_srgb);
@@ -227,12 +228,12 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     // 设计的「移除 EXIF/GPS」在 QImage 编码管线恒成立(不携带元数据),
     // 以事实陈述替代开关,避免可勾不可变的假选项。
     auto* metaNote = new QLabel(
-        QStringLiteral("导出不携带 EXIF/GPS 元数据"), this);
+        qtTrId("导出不携带 EXIF/GPS 元数据"), this);
     metaNote->setObjectName(QStringLiteral("rsMetaNote"));
     layout->addWidget(metaNote);
 
     auto* exportRow = new QHBoxLayout;
-    auto* exportBtn = new QPushButton(QStringLiteral("导出…"), this);
+    auto* exportBtn = new QPushButton(qtTrId("导出…"), this);
     exportBtn->setObjectName(QStringLiteral("rsExport"));
     exportBtn->setAutoDefault(false);
     connect(exportBtn, &QPushButton::clicked, this, [this, exportBtn]() {
@@ -242,7 +243,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
         // 建议名:源名(_宽x高)。无源路径回退「导出」。
         const QSize t = targetSize();
         const QString base = m_sourcePath.isEmpty()
-            ? QStringLiteral("导出")
+            ? qtTrId("导出")
             : sanitizeBaseName(QFileInfo(m_sourcePath).completeBaseName());
         const QString stem = m_suffix && m_suffix->isChecked()
             ? QStringLiteral("%1_%2x%3").arg(base).arg(t.width()).arg(t.height())
@@ -253,16 +254,16 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
             (dir.isEmpty() ? stem : dir + QLatin1Char('/') + stem)
             + QLatin1Char('.') + m_fmt;
         const QString target = QFileDialog::getSaveFileName(
-            this, QStringLiteral("导出"), suggested,
+            this, qtTrId("导出"), suggested,
             QStringLiteral("%1 (*.%2)").arg(m_fmt.toUpper(), m_fmt));
         if (target.isEmpty()) return;
         if (!exportTo(target))
-            QMessageBox::warning(this, QStringLiteral("导出失败"),
-                                 QStringLiteral("无法写入:%1")
+            QMessageBox::warning(this, qtTrId("导出失败"),
+                                 qtTrId("无法写入:%1")
                                      .arg(QDir::toNativeSeparators(target)));
     });
     exportRow->addWidget(exportBtn);
-    m_batchBtn = new QPushButton(QStringLiteral("批量处理…"), this);
+    m_batchBtn = new QPushButton(qtTrId("批量处理…"), this);
     m_batchBtn->setObjectName(QStringLiteral("rsBatch"));
     m_batchBtn->setAutoDefault(false);
     m_batchBtn->hide();   // setBatchLauncher 注入后显示
@@ -413,7 +414,7 @@ bool ResizeDialog::exportTo(const QString& targetPath) {
                   lossless ? -1 : exportQuality()))
         return false;
     if (m_exportNote)
-        m_exportNote->setText(QStringLiteral("已导出:%1")
+        m_exportNote->setText(qtTrId("已导出:%1")
                                   .arg(QFileInfo(targetPath).fileName()));
     return true;
 }
@@ -429,7 +430,7 @@ void ResizeDialog::updateEstimate() {
 void ResizeDialog::updateEstimateNow() {
     if (!m_estimate) return;
     if (m_estimateBase.isNull()) {
-        m_estimate->setText(QStringLiteral("粗略估算:—"));
+        m_estimate->setText(qtTrId("粗略估算:—"));
         return;
     }
     QByteArray buf;
@@ -440,7 +441,7 @@ void ResizeDialog::updateEstimateNow() {
     const bool ok = encodeSrc.save(&io, m_fmt.toLatin1().constData(),
                                    lossless ? -1 : exportQuality());
     if (!ok || buf.isEmpty()) {
-        m_estimate->setText(QStringLiteral("粗略估算:—"));
+        m_estimate->setText(qtTrId("粗略估算:—"));
         return;
     }
     const QSize t = targetSize();
@@ -448,8 +449,8 @@ void ResizeDialog::updateEstimateNow() {
         double(qint64(t.width()) * t.height())
         / double(qint64(m_estimateBase.width()) * m_estimateBase.height());
     const qint64 bytes = qint64(double(buf.size()) * qMax(ratio, 0.0));
-    m_estimate->setText(QStringLiteral("粗略估算:约 %1")
+    m_estimate->setText(qtTrId("粗略估算:约 %1")
                             .arg(QLocale().formattedDataSize(bytes, 1)));
-    m_estimate->setToolTip(QStringLiteral(
+    m_estimate->setToolTip(qtTrId(
         "按小图编码体积线性外推;PNG/WebP 等内容相关压缩实际体积可能偏差较大"));
 }

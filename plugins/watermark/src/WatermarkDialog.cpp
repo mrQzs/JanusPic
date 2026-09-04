@@ -1,12 +1,11 @@
+#include <QCoreApplication>
 #include "WatermarkDialog.h"
-
 #include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontComboBox>
-
 #include <cmath>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -23,7 +22,7 @@
 WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("watermarkDialog"));
-    setWindowTitle(QStringLiteral("添加水印"));
+    setWindowTitle(qtTrId("添加水印"));
 
     m_previewBase = source.width() > 360 || source.height() > 240
         ? source.scaled(360, 240, Qt::KeepAspectRatio, Qt::SmoothTransformation)
@@ -35,19 +34,19 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     m_text = new QLineEdit(this);
     m_text->setObjectName(QStringLiteral("wmText"));
     m_text->setText(QStringLiteral("JanusPic"));
-    form->addRow(QStringLiteral("文字:"), m_text);
+    form->addRow(qtTrId("文字:"), m_text);
 
     m_size = new QSpinBox(this);
     m_size->setObjectName(QStringLiteral("wmSize"));
     m_size->setRange(6, 400);
     m_size->setValue(24);
-    form->addRow(QStringLiteral("字号:"), m_size);
+    form->addRow(qtTrId("字号:"), m_size);
 
     m_font = new QFontComboBox(this);
     m_font->setObjectName(QStringLiteral("wmFont"));
-    form->addRow(QStringLiteral("字体:"), m_font);
+    form->addRow(qtTrId("字体:"), m_font);
 
-    auto* colorBtn = new QPushButton(QStringLiteral("文字颜色..."), this);
+    auto* colorBtn = new QPushButton(qtTrId("文字颜色..."), this);
     colorBtn->setObjectName(QStringLiteral("wmColor"));
     // 设计 4 色板 + 自定义颜色钮同行。
     auto* colorRow = new QHBoxLayout;
@@ -70,13 +69,14 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     }
     colorRow->addWidget(colorBtn);
     colorRow->addStretch(1);
-    form->addRow(QStringLiteral("颜色:"), colorRow);
+    form->addRow(qtTrId("颜色:"), colorRow);
 
     // 效果四选一(设计 chips:无/阴影/描边/底板;联动下方微调控件)。
     auto* fxRow = new QHBoxLayout;
-    const char* kFx[] = {"无", "阴影", "描边", "底板"};
+    const QStringList kFx = {qtTrId("无"), qtTrId("阴影"),
+                             qtTrId("描边"), qtTrId("底板")};
     for (int i = 0; i < 4; ++i) {
-        auto* fx = new QPushButton(QString::fromUtf8(kFx[i]), this);
+        auto* fx = new QPushButton(kFx[i], this);
         fx->setObjectName(QStringLiteral("wmFx%1").arg(i));
         fx->setCheckable(true);
         fx->setChecked(i == 0);
@@ -86,14 +86,14 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
         fxRow->addWidget(fx);
     }
     fxRow->addStretch(1);
-    form->addRow(QStringLiteral("效果:"), fxRow);
+    form->addRow(qtTrId("效果:"), fxRow);
 
     m_stroke = new QSpinBox(this);
     m_stroke->setObjectName(QStringLiteral("wmStroke"));
     m_stroke->setRange(0, 20);
-    form->addRow(QStringLiteral("描边宽度:"), m_stroke);
+    form->addRow(qtTrId("描边宽度:"), m_stroke);
 
-    m_shadow = new QCheckBox(QStringLiteral("阴影"), this);
+    m_shadow = new QCheckBox(qtTrId("阴影"), this);
     m_shadow->setObjectName(QStringLiteral("wmShadow"));
     form->addRow(QString(), m_shadow);
 
@@ -101,17 +101,19 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     m_opacity->setObjectName(QStringLiteral("wmOpacity"));
     m_opacity->setRange(0, 100);
     m_opacity->setValue(80);
-    form->addRow(QStringLiteral("不透明度:"), m_opacity);
+    form->addRow(qtTrId("不透明度:"), m_opacity);
 
     m_anchor = new QComboBox(this);
     m_anchor->setObjectName(QStringLiteral("wmAnchor"));
-    const char* kAnchors[] = {"左上", "上中", "右上", "左中", "居中",
-                              "右中", "左下", "下中", "右下"};
-    for (int i = 0; i < 9; ++i) m_anchor->addItem(QString::fromUtf8(kAnchors[i]), i);
+    const QStringList kAnchors = {
+        qtTrId("左上"), qtTrId("上中"), qtTrId("右上"),
+        qtTrId("左中"), qtTrId("居中"), qtTrId("右中"),
+        qtTrId("左下"), qtTrId("下中"), qtTrId("右下")};
+    for (int i = 0; i < kAnchors.size(); ++i) m_anchor->addItem(kAnchors[i], i);
     m_anchor->setCurrentIndex(int(watermark::Anchor::BottomRight));
-    form->addRow(QStringLiteral("位置:"), m_anchor);
+    form->addRow(qtTrId("位置:"), m_anchor);
 
-    m_tile = new QCheckBox(QStringLiteral("平铺覆盖整图"), this);
+    m_tile = new QCheckBox(qtTrId("平铺覆盖整图"), this);
     m_tile->setObjectName(QStringLiteral("wmTile"));
     form->addRow(QString(), m_tile);
 
@@ -119,23 +121,23 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     m_rotation->setObjectName(QStringLiteral("wmRotation"));
     m_rotation->setRange(-90, 90);
     m_rotation->setValue(0);
-    form->addRow(QStringLiteral("旋转:"), m_rotation);
+    form->addRow(qtTrId("旋转:"), m_rotation);
 
     m_margin = new QSlider(Qt::Horizontal, this);
     m_margin->setObjectName(QStringLiteral("wmMargin"));
     m_margin->setRange(0, 48);
     m_margin->setValue(0);
-    form->addRow(QStringLiteral("边距:"), m_margin);
+    form->addRow(qtTrId("边距:"), m_margin);
 
     // Logo / 图片水印(引擎 applyImageWatermark 已就绪,此处补 UI)。
     auto* logoRow = new QHBoxLayout;
-    auto* logoBtn = new QPushButton(QStringLiteral("导入 Logo..."), this);
+    auto* logoBtn = new QPushButton(qtTrId("导入 Logo..."), this);
     logoBtn->setObjectName(QStringLiteral("wmLogoImport"));
     logoBtn->setAutoDefault(false);
-    auto* logoClear = new QPushButton(QStringLiteral("清除"), this);
+    auto* logoClear = new QPushButton(qtTrId("清除"), this);
     logoClear->setObjectName(QStringLiteral("wmLogoClear"));
     logoClear->setAutoDefault(false);
-    m_logoLabel = new QLabel(QStringLiteral("未选择(使用文字水印)"), this);
+    m_logoLabel = new QLabel(qtTrId("未选择(使用文字水印)"), this);
     m_logoLabel->setObjectName(QStringLiteral("wmLogoPath"));
     logoRow->addWidget(logoBtn);
     logoRow->addWidget(logoClear);
@@ -143,8 +145,8 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     form->addRow(QStringLiteral("Logo:"), logoRow);
     connect(logoBtn, &QPushButton::clicked, this, [this]() {
         const QString path = QFileDialog::getOpenFileName(
-            this, QStringLiteral("导入 Logo"), QString(),
-            QStringLiteral("图片 (*.png *.jpg *.jpeg *.webp *.bmp)"));
+            this, qtTrId("导入 Logo"), QString(),
+            qtTrId("图片 (*.png *.jpg *.jpeg *.webp *.bmp)"));
         if (path.isEmpty()) return;
         QImage img(path);
         if (img.isNull()) return;
@@ -154,7 +156,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     });
     connect(logoClear, &QPushButton::clicked, this, [this]() {
         m_logo = QImage();
-        m_logoLabel->setText(QStringLiteral("未选择(使用文字水印)"));
+        m_logoLabel->setText(qtTrId("未选择(使用文字水印)"));
         updatePreview();
     });
 
@@ -179,7 +181,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     colorBtn->setAutoDefault(false);
     colorBtn->setDefault(false);
     connect(colorBtn, &QPushButton::clicked, this, [this]() {
-        const QColor c = QColorDialog::getColor(m_color, this, QStringLiteral("文字颜色"));
+        const QColor c = QColorDialog::getColor(m_color, this, qtTrId("文字颜色"));
         if (c.isValid()) { m_color = c; updatePreview(); }
     });
     connect(m_text, &QLineEdit::textChanged, this, [this]() { updatePreview(); });

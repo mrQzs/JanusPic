@@ -1,13 +1,10 @@
+#include <QCoreApplication>
 #include "TrayController.h"
-
 #include "TrayFlyoutPanel.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/RecentFiles.h"
-
 #include <QApplication>
 #include <QClipboard>
-#include <QCoreApplication>
 #include <QFileInfo>
 #include <QLocale>
 #include <QMenu>
@@ -28,10 +25,10 @@ QString recentSubtitle(const janus::core::RecentEntry& e) {
         const QDate d = e.lastOpened.date();
         const QDate today = QDate::currentDate();
         if (d == today)
-            when = QStringLiteral("今天 ")
+            when = qtTrId("今天 ")
                 + e.lastOpened.time().toString(QStringLiteral("HH:mm"));
         else if (d == today.addDays(-1))
-            when = QStringLiteral("昨天");
+            when = qtTrId("昨天");
         else
             when = QLocale::system().toString(d, QLocale::ShortFormat);
     }
@@ -58,24 +55,24 @@ TrayController::TrayController(janus::base::IConfigStore* config,
 
     // ---- 右键菜单(原生 QMenu;项文案对齐设计稿) ----
     m_menu = new QMenu();
-    auto* openMain = m_menu->addAction(QStringLiteral("打开主窗口"));
+    auto* openMain = m_menu->addAction(qtTrId("打开主窗口"));
     connect(openMain, &QAction::triggered, this,
             &TrayController::openMainRequested);
-    auto* openImage = m_menu->addAction(QStringLiteral("打开图片…"));
+    auto* openImage = m_menu->addAction(qtTrId("打开图片…"));
     connect(openImage, &QAction::triggered, this,
             &TrayController::openImageRequested);
-    auto* openClip = m_menu->addAction(QStringLiteral("打开剪贴板图片"));
+    auto* openClip = m_menu->addAction(qtTrId("打开剪贴板图片"));
     connect(openClip, &QAction::triggered, this,
             &TrayController::clipboardOpenRequested);
     m_menu->addSeparator();
-    m_recentMenu = m_menu->addMenu(QStringLiteral("最近打开"));
+    m_recentMenu = m_menu->addMenu(qtTrId("最近打开"));
     connect(m_recentMenu, &QMenu::aboutToShow, this,
             &TrayController::rebuildRecentMenu);
-    auto* settings = m_menu->addAction(QStringLiteral("设置…"));
+    auto* settings = m_menu->addAction(qtTrId("设置…"));
     connect(settings, &QAction::triggered, this,
             &TrayController::settingsRequested);
     m_menu->addSeparator();
-    auto* quit = m_menu->addAction(QStringLiteral("退出 JanusPic"));
+    auto* quit = m_menu->addAction(qtTrId("退出 JanusPic"));
     connect(quit, &QAction::triggered, this, &TrayController::quitRequested);
     m_tray->setContextMenu(m_menu);
 
@@ -111,14 +108,14 @@ void TrayController::setIconVisible(bool visible) {
 void TrayController::setResident(bool resident) {
     m_resident = resident;
     m_tray->setToolTip(resident
-        ? QStringLiteral("JanusPic — 后台运行中")
+        ? qtTrId("JanusPic — 后台运行中")
         : QStringLiteral("JanusPic"));
 }
 
 QString TrayController::statusText() const {
     const QString ver = QCoreApplication::applicationVersion();
-    const QString state = m_resident ? QStringLiteral("后台运行中")
-                                     : QStringLiteral("运行中");
+    const QString state = m_resident ? qtTrId("后台运行中")
+                                     : qtTrId("运行中");
     return ver.isEmpty() ? state : state + QStringLiteral(" · ") + ver;
 }
 
@@ -129,8 +126,8 @@ void TrayController::showFirstResidencyBalloonOnce() {
     m_config->sync();
     // 系统通知助手可能压制,不补偿(设计 §6-10);仅首次一条。
     m_tray->showMessage(
-        QStringLiteral("JanusPic 仍在后台运行"),
-        QStringLiteral("窗口已最小化到托盘。点击托盘图标随时唤出。"),
+        qtTrId("JanusPic 仍在后台运行"),
+        qtTrId("窗口已最小化到托盘。点击托盘图标随时唤出。"),
         QSystemTrayIcon::Information, 5000);
 }
 
@@ -194,7 +191,7 @@ void TrayController::rebuildRecentMenu() {
     if (!m_recents) return;
     const auto entries = m_recents->entries();
     if (entries.isEmpty()) {
-        auto* none = m_recentMenu->addAction(QStringLiteral("(无)"));
+        auto* none = m_recentMenu->addAction(qtTrId("(无)"));
         none->setEnabled(false);
         return;
     }

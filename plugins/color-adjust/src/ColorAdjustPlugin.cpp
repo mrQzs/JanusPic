@@ -1,6 +1,6 @@
+#include <QCoreApplication>
 #include "ColorAdjustDialog.h"
 #include "ColorAdjustEngine.h"
-
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -9,7 +9,6 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
-
 #include <QApplication>
 #include <QImage>
 #include <QMainWindow>
@@ -56,7 +55,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
-        cmd.title    = QStringLiteral("调色(&C)...");
+        cmd.title    = qtTrId("调色(&C)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+C");
         cmd.trigger  = [this]() { onColorAdjust(); };

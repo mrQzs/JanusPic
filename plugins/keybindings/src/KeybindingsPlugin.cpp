@@ -1,14 +1,12 @@
+#include <QCoreApplication>
 #include "KeybindingsDialog.h"
 #include "KeybindingsStore.h"
-
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
-
 #include <QApplication>
 #include <QMainWindow>
 #include <QPointer>
-
 #include <memory>
 
 namespace {
@@ -49,7 +47,7 @@ public:
 
         janus::plugin::Command manager;
         manager.id       = QString::fromLatin1(kManagerCommandId);
-        manager.title    = QStringLiteral("快捷键管理器(&K)...");
+        manager.title    = qtTrId("快捷键管理器(&K)...");
         manager.anchor   = QStringLiteral("main_menu/plugins");
         manager.shortcut = QStringLiteral("Ctrl+Alt+K");
         manager.trigger  = [this]() { onManager(); };

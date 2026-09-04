@@ -1,7 +1,6 @@
+#include <QCoreApplication>
 #include "PluginHubWindow.h"
-
 #include "janus/plugin/PluginManager.h"
-
 #include <QCheckBox>
 #include <QColor>
 #include <QFont>
@@ -9,7 +8,6 @@
 #include <QHeaderView>
 #include <QDesktopServices>
 #include <QUrl>
-#include <QCoreApplication>
 #include <QPushButton>
 #include <QDir>
 #include <QLabel>
@@ -51,7 +49,7 @@ HubView viewForRow(int row) {
 PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget* parent)
     : QWidget(parent, Qt::Window), m_plugins(plugins) {
     setObjectName(QStringLiteral("pluginHubWindow"));
-    setWindowTitle(QStringLiteral("插件中心"));
+    setWindowTitle(qtTrId("插件中心"));
     resize(960, 640);
 
     m_items = toHubItems(plugins ? plugins->entries() : QList<janus::plugin::PluginEntry>{});
@@ -61,7 +59,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     // 顶部搜索
     m_search = new QLineEdit(this);
     m_search->setObjectName(QStringLiteral("hubSearch"));
-    m_search->setPlaceholderText(QStringLiteral("搜索插件 · 名称 / ID / 作者 / 分类"));
+    m_search->setPlaceholderText(qtTrId("搜索插件 · 名称 / ID / 作者 / 分类"));
     root->addWidget(m_search);
 
     // 中部三栏：导航 | 主区(列表/市场占位) | 详情抽屉
@@ -74,13 +72,13 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     {
         const int navFh = fontMetrics().height();
         m_nav->setFixedWidth(qMax(qRound(navFh * 9.0),
-            m_nav->fontMetrics().horizontalAdvance(QStringLiteral("已禁用 / 异常"))
+            m_nav->fontMetrics().horizontalAdvance(qtTrId("已禁用 / 异常"))
                 + qRound(navFh * 2.5)));
     }
-    m_nav->addItem(QStringLiteral("全部已安装"));
-    m_nav->addItem(QStringLiteral("已启用"));
-    m_nav->addItem(QStringLiteral("已禁用 / 异常"));
-    m_nav->addItem(QStringLiteral("插件市场"));
+    m_nav->addItem(qtTrId("全部已安装"));
+    m_nav->addItem(qtTrId("已启用"));
+    m_nav->addItem(qtTrId("已禁用 / 异常"));
+    m_nav->addItem(qtTrId("插件市场"));
     mid->addWidget(m_nav);
 
     m_stack = new QStackedWidget(this);
@@ -88,14 +86,15 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     m_list = new QTreeWidget(this);
     m_list->setObjectName(QStringLiteral("hubList"));
     m_list->setColumnCount(3);
-    m_list->setHeaderLabels({QStringLiteral("插件"), QStringLiteral("状态"), QStringLiteral("启用")});
+    m_list->setHeaderLabels({qtTrId("插件"), qtTrId("状态"), qtTrId("启用")});
     m_list->setRootIsDecorated(true);
     m_list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_marketStub = new QWidget(this);
     m_marketStub->setObjectName(QStringLiteral("hubMarketStub"));
     auto* stubLay = new QVBoxLayout(m_marketStub);
     auto* stubLabel = new QLabel(
-        QStringLiteral("插件市场即将推出\n\n当前版本仅支持本地插件的扫描与启停。"), m_marketStub);
+        qtTrId("插件市场即将推出%1%1当前版本仅支持本地插件的扫描与启停。")
+            .arg(QLatin1Char('\n')), m_marketStub);
     stubLabel->setAlignment(Qt::AlignCenter);
     stubLay->addStretch(1); stubLay->addWidget(stubLabel); stubLay->addStretch(1);
     m_stack->addWidget(m_list);
@@ -106,7 +105,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     drawer->setObjectName(QStringLiteral("hubDrawer"));
     drawer->setFixedWidth(280);
     auto* dLay = new QVBoxLayout(drawer);
-    m_drawerBody = new QLabel(QStringLiteral("选择左侧插件查看详情。"), drawer);
+    m_drawerBody = new QLabel(qtTrId("选择左侧插件查看详情。"), drawer);
     m_drawerBody->setObjectName(QStringLiteral("hubDrawerBody"));
     m_drawerBody->setWordWrap(true);
     m_drawerBody->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -125,7 +124,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
 
     root->addLayout(mid, 1);
 
-    auto* hint = new QLabel(QStringLiteral("切换启停将在下次启动生效。"), this);
+    auto* hint = new QLabel(qtTrId("切换启停将在下次启动生效。"), this);
     hint->setObjectName(QStringLiteral("hubHint"));
     root->addWidget(hint);
 
@@ -134,7 +133,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     m_foot = new QLabel(this);
     m_foot->setObjectName(QStringLiteral("hubFoot"));
     footRow->addWidget(m_foot, 1);
-    auto* openDirBtn = new QPushButton(QStringLiteral("打开插件目录"), this);
+    auto* openDirBtn = new QPushButton(qtTrId("打开插件目录"), this);
     openDirBtn->setObjectName(QStringLiteral("hubOpenDir"));
     openDirBtn->setAutoDefault(false);
     connect(openDirBtn, &QPushButton::clicked, this, [] {
@@ -143,7 +142,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
         QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
     });
     footRow->addWidget(openDirBtn);
-    auto* rescanBtn = new QPushButton(QStringLiteral("重新扫描"), this);
+    auto* rescanBtn = new QPushButton(qtTrId("重新扫描"), this);
     rescanBtn->setObjectName(QStringLiteral("hubRescan"));
     rescanBtn->setAutoDefault(false);
     connect(rescanBtn, &QPushButton::clicked, this, [this] {
@@ -227,26 +226,26 @@ void PluginHubWindow::onToggle(const QString& id, bool on) {
 void PluginHubWindow::refreshStats() {
     if (!m_foot) return;
     const HubStats s = hubStats(m_items);
-    m_foot->setText(QStringLiteral("已扫描 %1 个插件 · %2 已启用").arg(s.scanned).arg(s.enabled));
+    m_foot->setText(qtTrId("已扫描 %1 个插件 · %2 已启用").arg(s.scanned).arg(s.enabled));
 }
 
 void PluginHubWindow::showDetail(const HubItem& h) {
     if (!m_drawerBody) return;
     QStringList lines;
     lines << (h.version.isEmpty() ? h.name : QStringLiteral("%1 · v%2").arg(h.name, h.version));
-    if (!h.author.isEmpty())   lines << QStringLiteral("作者：%1").arg(h.author);
-    if (!h.category.isEmpty()) lines << QStringLiteral("分类：%1").arg(h.category);
-    lines << QStringLiteral("状态：%1").arg(hubStatusText(h));
-    if (!h.error.isEmpty())    lines << QStringLiteral("错误：%1").arg(h.error);
+    if (!h.author.isEmpty())   lines << qtTrId("作者：%1").arg(h.author);
+    if (!h.category.isEmpty()) lines << qtTrId("分类：%1").arg(h.category);
+    lines << qtTrId("状态：%1").arg(hubStatusText(h));
+    if (!h.error.isEmpty())    lines << qtTrId("错误：%1").arg(h.error);
     lines << QString();
-    lines << QStringLiteral("运行信任：进程内完全信任（与宿主同权）");
-    lines << QStringLiteral("声明权限（仅说明，尚非沙箱强制）：");
-    if (h.permissions.isEmpty()) lines << QStringLiteral("  · 未声明");
+    lines << qtTrId("运行信任：进程内完全信任（与宿主同权）");
+    lines << qtTrId("声明权限（仅说明，尚非沙箱强制）：");
+    if (h.permissions.isEmpty()) lines << qtTrId("  · 未声明");
     else for (const QString& p : h.permissions) lines << QStringLiteral("  · %1").arg(p);
     if (!h.dependsOn.isEmpty())
-        lines << QStringLiteral("依赖：%1").arg(h.dependsOn.join(QStringLiteral(", ")));
+        lines << qtTrId("依赖：%1").arg(h.dependsOn.join(QStringLiteral(", ")));
     if (!h.libraryPath.isEmpty())
-        lines << QString() << QStringLiteral("库路径：%1").arg(h.libraryPath);
+        lines << QString() << qtTrId("库路径：%1").arg(h.libraryPath);
     m_drawerBody->setText(lines.join(QChar('\n')));
 }
 
