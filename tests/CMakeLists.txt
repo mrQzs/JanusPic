@@ -1,5 +1,11 @@
 # Qt Test 单元测试。测试 exe 输出到 bin/<config>，与 windeployqt 部署的 Qt DLL
 # 及 janus-*.dll 同目录，故全量构建后可直接 ctest。
+add_executable(tLogger LoggerTest.cpp)
+target_link_libraries(tLogger PRIVATE janus::janus-base Qt6::Test)
+add_test(NAME Logger COMMAND tLogger)
+set_tests_properties(Logger PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 add_executable(tDirectoryNavigator DirectoryNavigatorTest.cpp
     ${CMAKE_SOURCE_DIR}/core/src/DirectoryNavigator.cpp)
 # T9.2:直测具体类(setScanExecutorForTest 注入)——源编入本目标

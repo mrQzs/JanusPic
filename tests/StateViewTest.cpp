@@ -1,4 +1,5 @@
 #include "StateView.h"
+#include "ImageSourceTestSupport.h"
 
 #include "janus/core/CoreContext.h"
 #include "janus/core/ThemeStyleSheet.h"
@@ -271,6 +272,10 @@ private slots:
         // chips 按注册表实际支持展示(终审低1:空交集不再回退假清单),
         // 须先注册内建源。
         m_ctx->registerBuiltinImageSources();
+        // Exercise optional-format chips without requiring libheif on CI.
+        m_ctx->imageSources()->registerSource(
+            std::make_shared<janus::test::ExtensionOnlyImageSource>(
+                QStringList{QStringLiteral("heic"), QStringLiteral("avif")}));
         StateView v(m_ctx);
         v.showEmptyFolder(QStringLiteral("D:/Photos/空目录"));
         QCOMPARE(v.currentKindForTest(), StateView::Kind::EmptyFolder);
@@ -428,26 +433,34 @@ private slots:
     // S-STATES 片5:格式 chips 改按注册表实际支持归组(RAW 族并一枚),
     // 不再硬编码假可用;chips 设计样式段(10px mono/radius 4)。
     void formatChipsFollowRegistry() {
-        m_ctx->registerBuiltinImageSources();
+        // Control the catalog: check case folding, aliases, RAW deduplication
+        // and absence of unsupported groups in every dependency profile.
+        m_ctx->imageSources()->registerSource(
+            std::make_shared<janus::test::ExtensionOnlyImageSource>(
+                QStringList{QStringLiteral("jpeg"), QStringLiteral("TIFF"),
+                            QStringLiteral("arw"), QStringLiteral("CR2"),
+                            QStringLiteral("svgz"), QStringLiteral("dds")}));
         StateView v(m_ctx);
         v.showEmptyFolder(QStringLiteral("D:/x"));
         const auto chips =
             v.findChildren<QLabel*>(QStringLiteral("stateFormatChip"));
         QStringList t;
         for (QLabel* c : chips) t << c->text();
-        QVERIFY(t.contains(QStringLiteral("JPG")));    // Qt 内建源
-        QVERIFY(t.contains(QStringLiteral("TIFF")));   // 专用源
-        QVERIFY(t.contains(QStringLiteral("RAW")));    // RAW 族归组一枚
-        QVERIFY(t.contains(QStringLiteral("SVG")));    // 终审低1:补组不漏报
-        QVERIFY(t.contains(QStringLiteral("DDS")));    // WIC 源
-        QVERIFY(!t.isEmpty() && t.size() <= 13);
-        QCOMPARE(t.count(QStringLiteral("RAW")), 1);
+        QCOMPARE(t, (QStringList{QStringLiteral("JPG"), QStringLiteral("TIFF"),
+                                 QStringLiteral("SVG"), QStringLiteral("DDS"),
+                                 QStringLiteral("RAW")}));
         const QString ss = v.styleSheet();
         const int i = ss.indexOf(QStringLiteral("#stateFormatChip{"));
         QVERIFY(i >= 0);
         const QString block = ss.mid(i, ss.indexOf(QLatin1Char('}'), i) - i);
         QVERIFY(block.contains(QStringLiteral("font-size:10px")));
         QVERIFY(block.contains(QStringLiteral("border-radius:4px")));
+    }
+
+    void emptyRegistryDoesNotClaimFormats() {
+        StateView v(m_ctx);
+        v.showEmptyFolder(QStringLiteral("D:/empty"));
+        QVERIFY(v.findChildren<QLabel*>(QStringLiteral("stateFormatChip")).isEmpty());
     }
 
     // S-STATES 片5:四态整件视觉快照(JANUS_SNAP_DIR 门控)——挂真主题

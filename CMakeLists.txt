@@ -26,7 +26,11 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${JANUS_RUNTIME_OUTPUT_DIR}")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 if(MSVC)
-    add_compile_options(/W4 /permissive- /Zc:__cplusplus /utf-8 /MP)
+    set(JANUS_MSVC_COMPILE_JOBS "" CACHE STRING "Per-project /MP limit (empty uses MSVC default)")
+    if(NOT JANUS_MSVC_COMPILE_JOBS STREQUAL "" AND NOT JANUS_MSVC_COMPILE_JOBS MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR "JANUS_MSVC_COMPILE_JOBS must be empty or a positive integer")
+    endif()
+    add_compile_options(/W4 /permissive- /Zc:__cplusplus /utf-8 "/MP${JANUS_MSVC_COMPILE_JOBS}")
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 endif()
 
@@ -120,6 +124,11 @@ qt_add_translations(
     LUPDATE_TARGET janus_update_translations
     LRELEASE_TARGET release_translations_januspic
     LUPDATE_OPTIONS -no-obsolete)
+
+# Validate the complete target graph after every module/plugin has been added.
+# This also guards ordinary local builds and the signed release workflow.
+include(JanusDependencyBoundaries)
+cmake_language(DEFER CALL janus_check_dependency_boundaries)
 
 # Note: windeployqt is wired up inside app/CMakeLists.txt because
 # add_custom_command(TARGET ...) must live in the same directory the target

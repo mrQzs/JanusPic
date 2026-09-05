@@ -10,7 +10,10 @@ Logger& Logger::instance() noexcept {
 }
 
 void Logger::log(Level level, const QString& category, const QString& message) {
-    const QLoggingCategory cat(category.toUtf8().constData());
+    // QLoggingCategory borrows this pointer; a temporary QByteArray expires
+    // before qCInfo/qCWarning reads it (visible as corrupted Debug CI logs).
+    const QByteArray categoryUtf8 = category.toUtf8();
+    const QLoggingCategory cat(categoryUtf8.constData());
     switch (level) {
     case Level::Debug: qCDebug   (cat).noquote() << message; break;
     case Level::Info:  qCInfo    (cat).noquote() << message; break;

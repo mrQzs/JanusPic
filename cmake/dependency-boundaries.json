@@ -1,0 +1,54 @@
+{
+  "layers": {
+    "base": { "root": "base", "headers": "janus/base", "allows": [] },
+    "sdk": { "root": "plugin-sdk", "headers": "janus/plugin", "allows": ["base"] },
+    "core": { "root": "core", "headers": "janus/core", "allows": ["base", "sdk"] },
+    "imgkernel": { "root": "libs/imgkernel", "headers": "janus/imgkernel", "allows": ["base"] },
+    "ui": { "root": "ui", "headers": "janus/ui", "allows": ["base", "sdk", "core"] },
+    "app": { "root": "app", "headers": "", "allows": ["base", "sdk", "core", "ui"] },
+    "plugins": { "root": "plugins", "headers": "", "allows": ["base", "sdk", "core", "ui", "imgkernel"] },
+    "shell": { "root": "shell", "headers": "", "allows": [] },
+    "tests": { "root": "tests", "headers": "", "allows": [] }
+  },
+  "exceptions": [
+    {
+      "kind": "include",
+      "consumer": "app/src/main.cpp",
+      "path": "ui/src/TrayController.h",
+      "reason": "Existing application/tray lifecycle wiring; replace with a public UI lifecycle facade."
+    },
+    {
+      "kind": "include",
+      "consumer": "app/src/main.cpp",
+      "path": "ui/src/TrayLifecycleCoordinator.h",
+      "reason": "Existing application/tray lifecycle wiring; replace with a public UI lifecycle facade."
+    },
+    {
+      "kind": "include",
+      "consumer": "plugins/screenshot/src/ScreenshotPlugin.cpp",
+      "path": "ui/src/ScreenshotCapture.h",
+      "reason": "Existing screenshot implementation sharing; extract a public capture component before removing this exception."
+    },
+    {
+      "kind": "source",
+      "consumer": "screenshot",
+      "path": "ui/src/ScreenshotCapture.cpp",
+      "property": "SOURCES",
+      "reason": "Existing screenshot implementation sharing; only these two files may be compiled across the boundary."
+    },
+    {
+      "kind": "source",
+      "consumer": "screenshot",
+      "path": "ui/src/ScreenshotCapture.h",
+      "property": "SOURCES",
+      "reason": "Existing screenshot implementation sharing; only these two files may be compiled across the boundary."
+    },
+    {
+      "kind": "include_directory",
+      "consumer": "screenshot",
+      "path": "ui/src",
+      "property": "INCLUDE_DIRECTORIES",
+      "reason": "Needed by ScreenshotCapture today; the source include checker still rejects all other private UI headers."
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 // 配方 sidecar → 位深随格式自动校正。
 
 #include "MenuTestSupport.h"
+#include "ImageSourceTestSupport.h"
 
 #include "janus/ui/MainWindow.h"
 
@@ -284,6 +285,11 @@ void ConvertPluginUiTest::batchExportRunsAsyncAndJoinsOnClose() {
                           QStringLiteral("ConvertBatchUi"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
+    // Keep malformed RAW files in the navigator even without libraw. This
+    // tests async failure accounting, not optional decoder availability.
+    ctx.imageSources()->registerSource(
+        std::make_shared<test::ExtensionOnlyImageSource>(
+            QStringList{QStringLiteral("arw")}));
     ui::MainWindow window(&ctx);
     window.resize(1200, 800);
     window.show();

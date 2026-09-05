@@ -3,6 +3,16 @@
   "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
   "configurePresets": [
     {
+      "name": "ci-vs-x64",
+      "displayName": "Windows CI (Qt-only, no local SDKs)",
+      "inherits": "vs-x64",
+      "cacheVariables": {
+        "JANUS_ENABLE_THIRDPARTY": "OFF",
+        "CMAKE_VS_GLOBALS": "VcpkgEnabled=false",
+        "JANUS_MSVC_COMPILE_JOBS": "2"
+      }
+    },
+    {
       "name": "vs-x64",
       "displayName": "Visual Studio 17 2022 (x64)",
       "description": "Default Windows preset using the VS generator and the local Qt 6.10.1 msvc2022_64 install.",

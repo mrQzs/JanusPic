@@ -214,6 +214,28 @@ private slots:
                  QStringList{QStringLiteral("分块到达.jpg")});
     }
 
+    void acceptedFrameWaitsForSenderDisconnect() {
+        SingleInstanceGuard primary(freshKey());
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy spy(&primary, &SingleInstanceGuard::pathsReceived);
+        QLocalSocket sender;
+        sender.connectToServer(primary.serverName());
+        QVERIFY(sender.waitForConnected(2000));
+        QByteArray blob;
+        QDataStream out(&blob, QIODevice::WriteOnly);
+        out.setVersion(QDataStream::Qt_6_0);
+        out << quint32(0x4A505349) << QStringList{QStringLiteral("fast.jpg")};
+        QCOMPARE(sender.write(blob), blob.size());
+        sender.flush();
+        QTRY_COMPARE(spy.count(), 1);
+        // Deliver DeferredDelete/pipe notifications too: accepting a frame
+        // must not close the receiver before the sender observes write completion.
+        QTest::qWait(20);
+        QCOMPARE(sender.state(), QLocalSocket::ConnectedState);
+        sender.disconnectFromServer();
+        QTRY_COMPARE(sender.state(), QLocalSocket::UnconnectedState);
+    }
+
     void oversizedFrameCutOff() {
         const QString key = freshKey();
         SingleInstanceGuard primary(key);

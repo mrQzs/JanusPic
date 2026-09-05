@@ -13,7 +13,7 @@ namespace janus::base {
 namespace {
 
 // 协议(有意保持极简,非安全边界——对端是同用户本地进程):
-//   一连接一帧,帧 = magic + QStringList(QDataStream Qt_6_0),读完即关;
+//   一连接一帧,帧 = magic + QStringList(QDataStream Qt_6_0),发送端写完后断连;
 //   帧后尾随数据随连接销毁丢弃,同连接第二帧不支持(本方客户端每次
 //   投递都新建连接,不会出现)。
 constexpr quint32 kProtocolMagic = 0x4A505349;   // "JPSI"
@@ -103,9 +103,15 @@ bool SingleInstanceGuard::sendRequestToPrimary(const LaunchRequest& request,
         out << kProtocolMagicV2 << request.paths << request.sortMode
             << request.descending << request.slideshow << request.fullscreen;
     }
-    sock.write(blob);
-    if (!sock.waitForBytesWritten(int(std::max<qint64>(1, deadline.remainingTime()))))
-        return false;
+    if (sock.write(blob) != blob.size()) return false;
+    while (sock.bytesToWrite() > 0) {
+        const bool progressed = sock.waitForBytesWritten(
+            int(std::max<qint64>(1, deadline.remainingTime())));
+        // A synchronous/very fast write can drain the buffer before the wait.
+        if (!progressed && (sock.bytesToWrite() > 0
+                            || sock.state() == QLocalSocket::UnconnectedState))
+            return false;
+    }
     sock.disconnectFromServer();
     if (sock.state() != QLocalSocket::UnconnectedState)
         sock.waitForDisconnected(int(std::max<qint64>(1, deadline.remainingTime())));
@@ -162,10 +168,18 @@ void SingleInstanceGuard::tryReadFrom(QLocalSocket* client, QTimer* watchdog) {
 
     watchdog->stop();           // 整帧已收:先停看门狗再收尾,边界显式
     client->disconnect(this);   // 退订避免重复触发
-    client->deleteLater();
     if (magic == kProtocolMagic || magic == kProtocolMagicV2) {
+        // Windows can observe the receiver's close before the sender observes
+        // its completed pipe write. Keep the accepted connection alive until
+        // the sender disconnects; otherwise a delivered request reports failure.
+        // The existing disconnected->deleteLater hook still owns cleanup. Bound
+        // both idle lifetime and unread trailing data for peers that never close.
+        client->setReadBufferSize(kMaxFrameBytes);
+        watchdog->start(kClientTimeoutMs);
         emit pathsReceived(paths);       // compatibility signal
         emit requestReceived(request);   // full CLI intent
+    } else {
+        client->deleteLater();
     }
 }
 

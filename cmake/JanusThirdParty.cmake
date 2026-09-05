@@ -2,6 +2,20 @@
 # Locates the locally pre-built dependencies under ${JANUS_3RDPARTY_DIR}.
 # Each find creates an imported target so consumers use modern target_link_libraries.
 
+# Deterministic Qt/Windows-only profile for clean hosted CI machines. Do not
+# silently pick up machine-specific optional libraries or reuse cached flags.
+option(JANUS_ENABLE_THIRDPARTY "Enable locally pre-built optional dependencies" ON)
+if(NOT JANUS_ENABLE_THIRDPARTY)
+    if(JANUS_REQUIRE_ARCHIVE)
+        message(FATAL_ERROR "JANUS_REQUIRE_ARCHIVE needs JANUS_ENABLE_THIRDPARTY=ON")
+    endif()
+    foreach(_feature TIFF LIBRAW LIBHEIF LIBARCHIVE LIBJXL LIBEXIF BREAKPAD JPEGTRAN ZLIB)
+        set(JANUS_HAS_${_feature} FALSE)
+    endforeach()
+    message(STATUS "JanusPic: Qt/Windows baseline (optional third-party dependencies disabled)")
+    return()
+endif()
+
 if(NOT DEFINED JANUS_3RDPARTY_DIR)
     set(JANUS_3RDPARTY_DIR "${CMAKE_SOURCE_DIR}/3rdparty"
         CACHE PATH "Pre-built local dependencies directory")
