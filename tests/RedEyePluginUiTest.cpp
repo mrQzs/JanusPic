@@ -89,7 +89,7 @@ void RedEyePluginUiTest::fixViaSelectionWithUndo() {
     QAction* fixAct = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT(
         (fixAct = findPluginActionByText(&window, QStringLiteral("红眼消除（框选"))) != nullptr, 5000);
-    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销红眼消除"));
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
     QVERIFY(undoAct);
 
     auto* view = window.findChild<QGraphicsView*>();

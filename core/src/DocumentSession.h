@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QSet>
 #include <QThreadPool>
+#include <QVariantMap>
 
 #include <atomic>
 
@@ -61,6 +62,7 @@ public:
     // 片9:缓存用量条数据源(FrameCache 只读快照,线程安全)。
     qint64  cacheUsedBytes() const override { return m_cache.usedBytes(); }
     qint64  cacheBudgetBytes() const override { return m_cache.budgetBytes(); }
+    quint64 stateRevision() const override { return m_stateRevision; }
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测
@@ -81,6 +83,8 @@ public:
     }
 
 private:
+    void publishState(const char* topic, QVariantMap payload);
+    quint64 m_stateRevision = 1; // GUI thread; distinct from decode/cache generations
     // R1/T3.2:解码任务分类——Current(用户正看,高优先+导航代际软取消)/
     // Prefetch(预读,低优先,不软取消:结果入缓存总有用)。
     enum class DecodeClass { Current, Prefetch };

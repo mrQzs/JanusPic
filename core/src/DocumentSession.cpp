@@ -298,9 +298,11 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
     // forceFull 成功刷新(requestFullResolution 清晰化——页前行为即发布,
     // 无此分支则 full 结果只入缓存,currentImage 停降采样,zoomSharpen 断链)。
     const bool pendingMatch = (page == m_pendingPage);
-    const bool fullRefresh  = (m_pendingPage < 0 && page == m_currentPage &&
+    const bool fullRefresh  = (m_pendingPage < 0 && m_currentDownscaled && page == m_currentPage &&
                                r.forcedFull && !img.isNull());
     if (!pendingMatch && !fullRefresh) return;   // 晚到旧页/预读同页:只入缓存
+
+    ++m_stateRevision;
 
     if (img.isNull()) {
         const QString message = !r.error.isEmpty() ? r.error
@@ -314,7 +316,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
         QVariantMap payload{{QStringLiteral("path"), path},
                             {QStringLiteral("message"), message}};
         if (page > 0) payload.insert(QStringLiteral("page"), page);
-        if (m_bus) m_bus->publish(topics::kDocumentError, payload);
+        publishState(topics::kDocumentError, payload);
         return;
     }
     m_currentImage = img;
@@ -324,7 +326,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
     m_pendingPage = -1;
     if (m_logger) m_logger->info(kLogCat, QStringLiteral("opened %1").arg(path));
     if (m_bus)
-        m_bus->publish(topics::kDocumentOpened,
+        publishState(topics::kDocumentOpened,
                        {{QStringLiteral("path"), path},
                         {QStringLiteral("page"), page},
                         {QStringLiteral("pageCount"), m_pageCount}});
@@ -332,6 +334,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
 
 bool DocumentSession::open(const QString& filePath) {
     if (filePath.isEmpty() || !m_registry) return false;
+    ++m_stateRevision;
     // R1/T3.2:每次用户导航推进代际——排队/在跑的旧 Current 任务开跑即放弃。
     m_navGeneration.fetch_add(1, std::memory_order_relaxed);
     m_currentPath = filePath;
@@ -348,7 +351,7 @@ bool DocumentSession::open(const QString& filePath) {
         // prefetch→open/重开后多页翻页 UI 恒禁用)。
         m_pageCount = std::max(1, cached.pageCount);
         if (m_bus)
-            m_bus->publish(topics::kDocumentOpened,
+            publishState(topics::kDocumentOpened,
                            {{QStringLiteral("path"), filePath},
                             {QStringLiteral("page"), 0},
                             {QStringLiteral("pageCount"), m_pageCount}});
@@ -365,7 +368,7 @@ bool DocumentSession::open(const QString& filePath) {
         if (!it->ttl.hasExpired() && it->gen == m_generation.value(filePath, 0)) {
             m_currentImage = QImage();
             if (m_bus)
-                m_bus->publish(topics::kDocumentError,
+                publishState(topics::kDocumentError,
                                {{QStringLiteral("path"), filePath},
                                 {QStringLiteral("message"), QStringLiteral("decode failed")},
                                 {QStringLiteral("cached"), true}});
@@ -378,7 +381,7 @@ bool DocumentSession::open(const QString& filePath) {
     m_currentImage = QImage();
     m_currentDownscaled = false;
     m_pendingPage = 0;   // T8.1:开图=等页 0(回投发布口径统一走 pending 匹配)
-    if (m_bus) m_bus->publish(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
+    publishState(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
     requestDecode(filePath, 0, DecodeClass::Current);
     return true;
 }
@@ -394,6 +397,7 @@ void DocumentSession::setCurrentPage(int page) {
     // (含翻回已提交页)都是新导航——否则 `if(page==current) return` 会让
     // 连发回退不推进代际,晚到旧页照常发布(设计门二审中1)。
     if (!hasPending && page == m_currentPage) return;
+    ++m_stateRevision;
     m_navGeneration.fetch_add(1, std::memory_order_relaxed);
 
     const QString key = frameKey(m_currentPath, page);
@@ -405,7 +409,7 @@ void DocumentSession::setCurrentPage(int page) {
         if (cached.pageCount > 0) m_pageCount = cached.pageCount;
         m_pendingPage = -1;   // 同步完成,顺带取消在飞翻页的发布资格
         if (m_bus)
-            m_bus->publish(topics::kDocumentOpened,
+            publishState(topics::kDocumentOpened,
                            {{QStringLiteral("path"), m_currentPath},
                             {QStringLiteral("page"), page},
                             {QStringLiteral("pageCount"), m_pageCount}});
@@ -421,7 +425,7 @@ void DocumentSession::setCurrentPage(int page) {
     // page-aware loading:UI 走轻量分支(不清旧画面仅禁危险动作,设计 §2.4);
     // 现态(currentImage/currentPage)保持旧页——成功才提交。
     if (m_bus)
-        m_bus->publish(topics::kDocumentLoading,
+        publishState(topics::kDocumentLoading,
                        {{QStringLiteral("path"), m_currentPath},
                         {QStringLiteral("page"), page}});
     requestDecode(m_currentPath, page, DecodeClass::Current);
@@ -475,7 +479,7 @@ bool DocumentSession::currentIsDownscaled() const {
 }
 
 QImage DocumentSession::decodeCurrentFullSync() {
-    if (m_currentPath.isEmpty()) return {};
+    if (m_currentPath.isEmpty() || m_pendingPage >= 0) return {};
     // R1 复核(中):同步路径同样 stamp 双取——期间文件改写则弃(否则旧
     // 字节配新戳,后台复核误判新鲜)。T8.1:取当前已提交页。
     const QString key = frameKey(m_currentPath, m_currentPage);
@@ -491,6 +495,7 @@ QImage DocumentSession::decodeCurrentFullSync() {
     if (m_cache.entry(key).downscaled) m_cache.remove(key);
     m_currentImage = r.image;
     m_currentDownscaled = false;   // R1 复核(高):数据丢失链的钉子
+    ++m_stateRevision;
     return r.image;
 }
 
@@ -507,6 +512,7 @@ void DocumentSession::requestFullResolution() {
 
 void DocumentSession::close() {
     if (!isOpen()) return;
+    ++m_stateRevision;
     m_currentPath.clear();
     m_currentImage = QImage();
     m_currentDownscaled = false;
@@ -514,7 +520,12 @@ void DocumentSession::close() {
     m_currentPage = 0;
     m_pageCount   = 1;
     m_pendingPage = -1;
-    if (m_bus) m_bus->publish(topics::kDocumentClosed, {});
+    publishState(topics::kDocumentClosed, {});
+}
+
+void DocumentSession::publishState(const char* topic, QVariantMap payload) {
+    payload.insert(QStringLiteral("revision"), QVariant::fromValue(m_stateRevision));
+    if (m_bus) m_bus->publish(QString::fromUtf8(topic), payload);
 }
 
 }  // namespace janus::core

@@ -90,7 +90,7 @@ void AnnotationPluginUiTest::rectAnnotationViaSelectionWithUndo() {
     QAction* rectAct = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT(
         (rectAct = findPluginActionByText(&window, QStringLiteral("标注：矩形"))) != nullptr, 5000);
-    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销标注"));
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
     QVERIFY(undoAct);
 
     auto* view = window.findChild<QGraphicsView*>();
@@ -171,7 +171,7 @@ void AnnotationPluginUiTest::workbenchAppliesWithUndo() {
     QTRY_VERIFY_WITH_TIMEOUT(
         (workbenchAct = findPluginActionByText(&window, QStringLiteral("标注工作台")))
             != nullptr, 5000);
-    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销标注"));
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
     QVERIFY(undoAct);
 
     QTimer::singleShot(0, [] {

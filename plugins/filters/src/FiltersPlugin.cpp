@@ -65,7 +65,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -108,7 +108,8 @@ public:
 private:
     void onFilters() {
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
-        const QImage source = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage source = snapshot.image;
         if (source.isNull()) return;
         if (m_dialog && !m_dialog->isVisible()) {
             m_dialog->deleteLater();
@@ -119,9 +120,8 @@ private:
             m_dialog->activateWindow();
             return;
         }
-        // T8.2:守卫 (path, page)——翻页同 path,防旧页对话框应用到新页。
-        const QString openedFor = m_ctx->document()->currentPath();
-        const int openedForPage = m_ctx->document()->currentPage();
+        // Keep the opening snapshot's ticket through the dialog lifetime.
+        const auto version = snapshot.version;
         m_dialog = new FilterDialog(
             source, filters::builtinPresetNames(),
             [](const QString& name) { return filters::buildPresetCube(name); },
@@ -148,11 +148,9 @@ private:
             });
         }
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor, openedForPage]() {
+                         [this, source, version]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
-            auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
-                doc->currentPage() != openedForPage) return;
+            if (!m_edit->isCurrent(version)) return;
             const QString cube = m_dialog->selectedCube();
             const int grain = m_dialog->grain();
             const int vignette = m_dialog->vignette();
@@ -162,12 +160,14 @@ private:
                     ? source : applyCubeText(source, cube, m_dialog->strength());
                 if (grain > 0 || vignette > 0)
                     out = filters::applyGrainVignette(out, grain, vignette);
-                if (!out.isNull() && out != source) m_edit->applyImage(out);
+                if (out.isNull() || (out != source && !m_edit->applyImage(out, version))) return;
             }
             // 片5 B3:恒等参数(仅另存当前图)也尊重另存意图——调色同语义。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())
                 m_ctx->eventBus()->publish(
-                    QString::fromUtf8(janus::core::topics::kSaveAsRequested));
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                    {{QStringLiteral("editorVersion"),
+                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();

@@ -601,13 +601,24 @@ if(JANUS_HAS_TIFF)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 endif()
 
-# 片U1 全局编辑撤销:纯逻辑栈(直接编译 ui 私有源,先例 tColorAdjustEngine)
+# 全局编辑撤销:纯逻辑栈直接编译 core 私有源。
 # + MainWindow 集成(applyImage 挂接/文档切换清栈/快捷键)。
 add_executable(tEditUndoStack EditUndoStackTest.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/EditUndoStack.cpp)
-target_include_directories(tEditUndoStack PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+    ${CMAKE_SOURCE_DIR}/core/src/EditUndoStack.cpp)
+target_include_directories(tEditUndoStack PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
 target_link_libraries(tEditUndoStack PRIVATE Qt6::Gui Qt6::Test)
 add_test(NAME EditUndoStack COMMAND tEditUndoStack)
+
+add_executable(tEditorSession EditorSessionTest.cpp)
+target_link_libraries(tEditorSession PRIVATE janus::janus-core Qt6::Test)
+add_test(NAME EditorSession COMMAND tEditorSession)
+
+add_executable(tMainWindowEditorSession MainWindowEditorSessionTest.cpp)
+target_link_libraries(tMainWindowEditorSession PRIVATE janus::janus-ui
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME MainWindowEditorSession COMMAND tMainWindowEditorSession)
+set_tests_properties(EditorSession MainWindowEditorSession PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 add_executable(tMainWindowUndo MainWindowUndoTest.cpp)
 target_link_libraries(tMainWindowUndo PRIVATE

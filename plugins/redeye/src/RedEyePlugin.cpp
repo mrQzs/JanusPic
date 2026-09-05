@@ -11,28 +11,10 @@
 #include <QImage>
 #include <QRect>
 #include <QStringList>
-#include <QUndoCommand>
-#include <QUndoStack>
 #include <algorithm>
 #include <utility>
 
 namespace {
-
-// 一次红眼修正的撤销单元（前后整图快照）。
-class RedEyeCommand final : public QUndoCommand {
-public:
-    RedEyeCommand(janus::ui::IImageEditUiService* edit, QImage before, QImage after)
-        : m_edit(edit), m_before(std::move(before)), m_after(std::move(after)) {
-        setText(qtTrId("红眼消除"));
-    }
-    void undo() override { if (m_edit) m_edit->applyImage(m_before); }
-    void redo() override { if (m_edit) m_edit->applyImage(m_after); }
-
-private:
-    janus::ui::IImageEditUiService* m_edit;
-    QImage m_before;
-    QImage m_after;
-};
 
 class RedEyePlugin final : public janus::plugin::IPlugin {
 public:
@@ -43,7 +25,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -61,31 +43,20 @@ public:
                        qtTrId("红眼消除（框选眼睛）"),
                        QStringLiteral("Ctrl+Alt+E"), [this]() { beginFix(); });
         registerSimple(QStringLiteral("com.janus.redeye.undo"),
-                       qtTrId("撤销红眼消除"), QString(),
-                       [this]() { m_undo.undo(); });
+                       qtTrId("撤销编辑"), QString(),
+                       [this]() { if (m_edit) m_edit->undo(); });
         registerSimple(QStringLiteral("com.janus.redeye.redo"),
-                       qtTrId("重做红眼消除"), QString(),
-                       [this]() { m_undo.redo(); });
+                       qtTrId("重做编辑"), QString(),
+                       [this]() { if (m_edit) m_edit->redo(); });
 
-        if (auto* bus = m_ctx->eventBus()) {
-            const auto clear = [this](const QVariantMap&) { m_undo.clear(); };
-            m_subs << bus->subscribe(
-                QString::fromUtf8(janus::core::topics::kDocumentOpened), clear);
-            m_subs << bus->subscribe(
-                QString::fromUtf8(janus::core::topics::kDocumentClosed), clear);
-        }
         return !m_commandIds.isEmpty();
     }
 
     void shutdown() override {
-        if (m_ctx && m_ctx->eventBus())
-            for (auto id : std::as_const(m_subs)) m_ctx->eventBus()->unsubscribe(id);
-        m_subs.clear();
         if (m_ctx && m_ctx->commands())
             for (const QString& id : std::as_const(m_commandIds))
                 m_ctx->commands()->unregisterCommand(id);
         m_commandIds.clear();
-        m_undo.clear();
         m_edit = nullptr;
         m_ctx = nullptr;
     }
@@ -112,7 +83,8 @@ private:
         if (!m_edit || m_edit->currentImage().isNull()) return;
         m_edit->beginRegionSelection(0.0, [this](const QRect& rect) {
             if (!rect.isValid()) return;   // Esc 取消
-            const QImage before = m_edit->currentImage();
+            const auto snapshot = m_edit->captureSnapshot();
+            const QImage before = snapshot.image;
             if (before.isNull()) return;
             // 框选区域的内切圆为红眼范围。
             const QPoint center = rect.center();
@@ -120,15 +92,13 @@ private:
             QImage after = redeye::correct(before, center, radius,
                                            strengthPercent() / 100.0);
             if (after.isNull() || after == before) return;   // 无红眼可改
-            m_undo.push(new RedEyeCommand(m_edit, before, std::move(after)));
+            m_edit->applyImage(after, snapshot.version);
         });
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
-    QUndoStack                      m_undo;
     QStringList                     m_commandIds;
-    QList<janus::plugin::IEventBus::SubscriptionId> m_subs;
 };
 
 }  // namespace

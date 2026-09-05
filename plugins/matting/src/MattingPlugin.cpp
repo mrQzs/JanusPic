@@ -51,7 +51,7 @@ public:
         metadata.version = QStringLiteral("1.0.0");
         metadata.author = QStringLiteral("JanusPic");
         metadata.license = QStringLiteral("Apache-2.0");
-        metadata.abi = QStringLiteral("janus-plugin-2.2");
+        metadata.abi = QStringLiteral("janus-plugin-2.3");
         metadata.category = QStringLiteral("edit");
         metadata.tier = 7;
         metadata.lazy = false;
@@ -106,7 +106,8 @@ public:
 private:
     void openDialog() {
         if (!m_context || !m_edit || !m_context->document()) return;
-        const QImage source = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage source = snapshot.image;
         if (source.isNull()) return;
         if (m_dialog && !m_dialog->isVisible()) {
             delete m_dialog;
@@ -118,24 +119,15 @@ private:
             return;
         }
 
-        auto* document = m_context->document();
-        const QString path = document->currentPath();
-        const int page = document->currentPage();
-        const qint64 sourceKey = source.cacheKey();
+        const auto version = snapshot.version;
         m_dialog = new matting::MattingDialog(source, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, path, page, sourceKey] {
+                         [this, version] {
             if (!m_dialog || !m_context || !m_edit) return;
-            auto* current = m_context->document();
-            if (!current || !current->isOpen()
-                || current->currentPath() != path
-                || current->currentPage() != page
-                || m_edit->currentImage().cacheKey() != sourceKey)
-                return;
             const QImage result = m_dialog->resultImage();
-            if (!result.isNull()) m_edit->applyImage(result);
+            if (!result.isNull()) m_edit->applyImage(result, version);
         });
         m_edit->adoptEditorDialog(m_dialog);
         m_dialog->show();

@@ -18,8 +18,6 @@ set(_sources
     src/FrameSequencePlayer.h
     src/AnimPlaybackController.cpp
     src/AnimPlaybackController.h
-    src/EditUndoStack.cpp
-    src/EditUndoStack.h
     src/WallpaperSetter.cpp
     src/WallpaperSetter.h
     src/JanusStatusBar.cpp

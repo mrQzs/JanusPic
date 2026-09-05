@@ -2,6 +2,7 @@
 
 #include "janus/ui/janus_ui_export.h"
 #include "janus/core/ImageMetadata.h"
+#include "janus/core/EditorSession.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
@@ -61,7 +62,6 @@ class UpdateChecker;
 class UpdateInstaller;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class UrlOpenDialog;     // F11 片1:打开网络图片对话框(ui/src 私有,懒建复用)
-class EditUndoStack;   // 片U1:全局编辑撤销栈(ui/src 私有,unique_ptr 持有)
 class GestureMap;      // F35 片5:手势映射(ui/src 私有,unique_ptr 持有)
 enum class WallpaperStyle : int;   // 片F4:壁纸样式(定义在 ui/src/WallpaperSetter.h)
 
@@ -118,9 +118,9 @@ public:
     // F18 片3c:E2E 世代用例注入——worker 解码前人为延迟,制造「解码中
     // 关档/切图/编辑冻结」的确定性窗口。传 0 关闭。
     static void setApngDecodeDelayForTest(int ms);
-    QString shownPathForTest() const { return m_shownPath; }   // opened 已接线的强就绪信号
-    int     shownPageForTest() const { return m_shownPage; }   // T8.2:已展示页(闸真值)
-    bool    pagePendingForTest() const { return m_pagePending; }
+    QString shownPathForTest() const { return m_editorSession->path(); }
+    int     shownPageForTest() const { return m_editorSession->page(); }
+    bool    pagePendingForTest() const { return m_editorSession->pagePending(); }
 
 signals:
     void browseRequested();   // 文件▸浏览… 触发
@@ -196,7 +196,8 @@ private slots:
     void onZoomChanged(qreal factor);
 
 private:
-    void recordEditState(const QImage& state);   // 片U1:applyImage 唯一挂接点
+    bool applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected);
+    bool moveEditorHistory(bool redo);
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
     // F18 片3c:APNG 异步解码单槽状态机(设计 §3.1)。世代失效点
     // (opened/loading/closed/error/编辑冻结)自增计数并调 invalidate
@@ -208,6 +209,7 @@ private:
         QString   path;
         qint64    size = -1;
         QDateTime mtime;
+        janus::core::EditorVersion version;
     };
     void startApngDecode(const QString& path);
     void launchApngTask(const ApngRequest& req);
@@ -359,13 +361,12 @@ private:
     QAction*                                  m_undoAct       = nullptr;   // 片U1 编辑 ▸ 撤销
     QAction*                                  m_redoAct       = nullptr;   // 片U1 编辑 ▸ 重做
     QAction*                                  m_beforeAfterAct = nullptr;  // 片F5 视图 ▸ 前后对比(有编辑历史时启用)
-    std::unique_ptr<EditUndoStack>            m_undoStack;                 // 片U1 快照撤销栈(512MB 预算)
+    std::unique_ptr<janus::core::EditorSession> m_editorSession;
+    bool m_editorSourceChanging = false; // presentation reentrancy guard, not image state
     // F18 片3c:APNG 异步解码状态(令牌每任务独立,worker 闭包共同持有)。
-    quint64                                   m_animGeneration = 0;
     QFutureWatcher<janus::core::ApngResult>*  m_apngWatcher    = nullptr;
     std::shared_ptr<std::atomic<bool>>        m_apngCancel;
     ApngRequest                               m_apngPending;       // latest-wins
-    quint64                                   m_apngPendingGen = 0;
     QMenu*                                    m_quickSaveMenu = nullptr;   // P10 快速另存为子菜单
     QMenu*                                    m_quickSaveDirMenu = nullptr;   // 命令面板排除的「输出目录」子菜单
     QAction*                                  m_paletteAct    = nullptr;   // 命令面板自身（排除自列）
@@ -439,16 +440,9 @@ private:
     qreal                                     m_zoom       = 1.0;
     janus::core::ImageMetadata                m_currentMeta;   // 打开时解析一次，状态栏复用
 
-    // P13d 每图视图状态记忆：当前已显示文档路径（换图/关文档时作为记录 key）。
-    QString                                   m_shownPath;
-
-    // T8.2:多页翻页 UI。m_shownPage 随 opened 记录(applyImage 闸真值);
-    // m_pagePending=翻页 loading 发出后 opened/error 前的窗口(闸拒绝期,
-    // 设计 T8 §2.5 三审中1)。
+    // Page identity and pending state belong to EditorSession.
     QAction*                                  m_prevPageAct = nullptr;   // 查看 ▸ 上一页
     QAction*                                  m_nextPageAct = nullptr;   // 查看 ▸ 下一页
-    int                                       m_shownPage   = 0;
-    bool                                      m_pagePending = false;
     // F34 片4(复核修正 M1):首运行引导本窗调度防重位;一次性持久标记
     // firstRunProbeDone 改在探测实际执行且提示渠道可见后才消耗。
     bool                                      m_assocHintScheduled = false;

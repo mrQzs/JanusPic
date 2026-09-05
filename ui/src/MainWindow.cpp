@@ -1,6 +1,5 @@
 #include <QCoreApplication>
 #include "janus/ui/MainWindow.h"
-#include "EditUndoStack.h"
 #include "WallpaperSetter.h"
 #include "UrlImageFetcher.h"
 #include "UrlOpenDialog.h"
@@ -135,6 +134,7 @@
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QSignalBlocker>
+#include <QScopedValueRollback>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStringList>
@@ -287,63 +287,68 @@ public:
     explicit ImageEditUiService(MainWindow* window) : QObject(window), m_window(window) {}
 
     QImage currentImage() const override {
-        if (!m_window) return {};
-        auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
-        if (!doc || !doc->isOpen()) return {};
-        // 与保存链路同源：优先 ImageView 当前帧（动画时为实际显示帧）。
-        // R1/T3.1:文档过渡窗口(m_shownPath 尚未推进到 currentPath,即
-        // loading 期或命中路径的 opened 未派发期)编辑服务一律无帧——
-        // 旧帧属上一文档不得外流(跨文档污染);新帧虽已在会话落地,但视图/
-        // 撤销基态接线在未派发的 opened 处理器里,提前暴露会让消费方在
-        // 半接线状态动手(MainWindowUndo 竞态根因)。窗口期编辑动作本已禁用。
-        if (m_window->m_shownPath != doc->currentPath()) return {};
-        // R1/T2.4:编辑取帧过全尺寸保证——降采样帧进编辑=把缩小图当源图
-        // 处理,编辑结果永久缩小;不可得(超限/损坏)返回空,插件按「无帧」
-        // 拒绝进入编辑,零静默降级(设计 §6.4 失败语义)。
+        if (QThread::currentThread() != thread() || !m_window) return {};
         const auto full = m_window->ensureFullCurrentImage();
-        if (!full.fullAvailable) return {};
-        return full.image;
+        return full.fullAvailable ? full.image : QImage();
     }
 
     bool applyImage(const QImage& image) override {
-        if (!m_window || image.isNull()) return false;
+        // Compatibility for immediate GUI actions, not delayed work.
+        if (image.isNull()) return false;
+        return applyImage(image, captureSnapshot().version);
+    }
+
+    janus::core::EditorSnapshot captureSnapshot() const override {
+        if (QThread::currentThread() != thread() || !m_window) return {};
+        if (!m_window->ensureFullCurrentImage().fullAvailable) return {};
+        if (m_window->m_view)
+            if (auto* animation = m_window->m_view->animPlayback()) animation->pause();
         auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
-        if (!doc || !doc->isOpen() || !m_window->m_view) return false;
-        // R1/T3.1:loading 窗口期(显示帧≠目标文档)拒绝写入——setImage 会把
-        // 旧文档基的编辑盖到即将显示的新图并记错撤销归属。正常流程此期动作
-        // 已禁用,此处是插件直调的防御闸。
-        if (m_window->m_shownPath != doc->currentPath()) return false;
-        // T8.2(设计 §2.5 三审中1):翻页维度双闸——pending 窗口内一律拒
-        // (currentPage 契约仍报旧页,插件 (path,page) 守卫此期必然穿透);
-        // 完成后展示页与会话页不符(理论不达,防御)同拒。同文件异页
-        // path 相同,上一行 path 闸对翻页不设防,此两行是页维度的最后防线。
-        if (m_window->m_pagePending) return false;
-        if (m_window->m_shownPage != doc->currentPage()) return false;
-        m_window->m_view->setImage(image);
-        // 片U1:编辑类插件换帧的唯一通道,在此单点记录撤销状态——所有
-        // 插件自动获得 undo,无需各自改造。撤销/重做自身经 setImage 直写
-        // (不走本函数),不会自我污染。
-        m_window->recordEditState(image);
-        return true;
+        return doc ? m_window->m_editorSession->snapshot(doc->stateRevision())
+                   : janus::core::EditorSnapshot{};
+    }
+
+    bool isCurrent(const janus::core::EditorVersion& expected) const override {
+        if (QThread::currentThread() != thread() || !m_window
+            || m_window->m_editorSourceChanging) return false;
+        auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
+        return doc && doc->isOpen()
+            && m_window->m_editorSession->isCurrent(expected, doc->stateRevision());
+    }
+
+    bool applyImage(const QImage& image, const janus::core::EditorVersion& expected) override {
+        return isCurrent(expected) && m_window->applyEditorImage(image, expected);
+    }
+
+    bool undo() override {
+        return QThread::currentThread() == thread() && m_window
+            && m_window->moveEditorHistory(false);
+    }
+    bool redo() override {
+        return QThread::currentThread() == thread() && m_window
+            && m_window->moveEditorHistory(true);
     }
 
     bool beginRegionSelection(double aspectRatio,
                               std::function<void(const QRect&)> done) override {
-        if (!m_window || !m_window->m_view || !done) return false;
-        auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
-        if (!doc || !doc->isOpen()) return false;
+        if (QThread::currentThread() != thread() || !m_window || !m_window->m_view || !done)
+            return false;
+        const auto snapshot = captureSnapshot();
+        if (!snapshot.isValid()) return false;
         ImageView* view = m_window->m_view;
         if (view->cropSelectionActive()) return false;
 
         // 单次会话：选择或取消任一信号触发后即断开（以临时上下文对象承载连接）。
         auto* once = new QObject(view);
         QObject::connect(view, &ImageView::cropSelected, once,
-                         [once, done](const QRect& rect) {
-                             done(rect);
+                         [this, view, once, done, version = snapshot.version](const QRect& rect) {
+                             QObject::disconnect(view, nullptr, once, nullptr);
+                             done(isCurrent(version) ? rect : QRect());
                              once->deleteLater();
                          });
         QObject::connect(view, &ImageView::cropCanceled, once,
-                         [once, done]() {
+                         [view, once, done]() {
+                             QObject::disconnect(view, nullptr, once, nullptr);
                              done(QRect());
                              once->deleteLater();
                          });
@@ -357,7 +362,8 @@ public:
 
     // 片2「一体两面」:登记的编辑对话框任一可见 → 品红,全部关闭 → 回青。
     void adoptEditorDialog(QWidget* dialog) override {
-        if (!dialog || m_editorDialogs.contains(dialog)) return;
+        if (QThread::currentThread() != thread() || !dialog
+            || m_editorDialogs.contains(dialog)) return;
         m_editorDialogs.insert(dialog);
         dialog->installEventFilter(this);
         QObject::connect(dialog, &QObject::destroyed, this, [this, dialog]() {
@@ -409,7 +415,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         resize(qMin(1200, avail.width()), qMin(800, avail.height()));
     }
     setAcceptDrops(true);
-    m_undoStack = std::make_unique<EditUndoStack>();   // 片U1:默认 512MB 预算
+    m_editorSession = std::make_unique<janus::core::EditorSession>();
 
     // 片8 GPU 加速渲染:perf/gpuCanvas=true 时画布视口换 QOpenGLWidget
     // (QGraphicsView 合成走显卡);重启生效(视口子部件构造期挂接,不热插)。
@@ -419,6 +425,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool()
         && GpuProbe::supported();
     m_view = new ImageView(this, gpuCanvas ? new QOpenGLWidget : nullptr);
+    connect(m_view, &ImageView::animationFrameChanged, this, [this](const QImage& frame) {
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (doc) m_editorSession->animationFrame(frame, doc->stateRevision());
+    });
     m_view->setObjectName(QStringLiteral("imageCanvas"));   // F35:E2E 反射定位
     // 复核修正(P1):QOpenGLWidget 不保留局部更新,脏区重绘会留陈旧画面,
     // GPU 视口必须全量重绘。
@@ -1098,7 +1108,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                     // currentPath=文档层身份——手势按住期间异步打开 B 时
                     // currentPath 先变而旧帧还显示着 A,单看 shownPath 会
                     // 把 delete 落在 B 上。任一漂移即丢弃。
-                    const QString snapShown = m_shownPath;
+                    const QString snapShown = m_editorSession->path();
+                    const auto editorVersion = m_editorSession->version();
                     const QString snapCur =
                         (m_ctx && m_ctx->document())
                             ? m_ctx->document()->currentPath() : QString();
@@ -1116,11 +1127,15 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                         return;
                     }
                     QTimer::singleShot(0, this,
-                                       [this, actionId, snapShown, snapCur]() {
+                                       [this, actionId, snapShown, snapCur, editorVersion]() {
                         const QString curNow =
                             (m_ctx && m_ctx->document())
                                 ? m_ctx->document()->currentPath() : QString();
-                        if (m_shownPath != snapShown || curNow != snapCur) {
+                        if (m_editorSession->path() != snapShown || curNow != snapCur
+                            || m_editorSession->version() != editorVersion
+                            || (m_ctx && m_ctx->document() && !snapCur.isEmpty()
+                                && !m_editorSession->isCurrent(editorVersion,
+                                                    m_ctx->document()->stateRevision()))) {
                             if (m_ctx && m_ctx->logger())
                                 m_ctx->logger()->info(
                                     "janus.ui.gesture",
@@ -2405,13 +2420,13 @@ void MainWindow::updateMenuBarGradient() {
 // 更新视图(保持缩放/中心不 refit——setImage 会重排,此处直写显示基)
 // 并重置撤销基态(Codex 设计门:undo 回全尺寸)。失败不动现态。
 MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
+    if (QThread::currentThread() != thread() || m_editorSourceChanging) return {};
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return {QImage(), false};
-    if (!doc->currentIsDownscaled()) {
-        QImage img = m_view ? m_view->currentSourceImage() : QImage();
-        if (img.isNull()) img = doc->currentImage();
-        return {img, !img.isNull()};
-    }
+    const auto snapshot = m_editorSession->snapshot(doc->stateRevision());
+    if (!snapshot.isValid()) return {};
+    if (snapshot.fullResolution) return {snapshot.image, true};
+    const QScopedValueRollback presenting(m_editorSourceChanging, true);
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const QImage full = doc->decodeCurrentFullSync();
     QApplication::restoreOverrideCursor();
@@ -2421,8 +2436,11 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
         statusBar()->showMessage(msg, 5000);
         if (isFullScreen() && m_view)
             QToolTip::showText(m_view->mapToGlobal(m_view->rect().center()), msg, m_view);
-        return {m_view ? m_view->currentSourceImage() : QImage(), false};
+        return {snapshot.image, false};
     }
+    if (!m_editorSession->promoteFullResolution(full, snapshot.version, doc->stateRevision()))
+        return {};
+    invalidateApngCandidate();
     // R1 复核(高):setImage 会复位旋转/翻转并按默认策略 refit——旋转态下
     // 复制/打印会输出未旋转图且视图跳变。P13 记忆包夹:替换前记录,替换后
     // 还原缩放/旋转/翻转(不依赖锁定开关)。
@@ -2433,9 +2451,8 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
         m_view->setImage(full);
         m_view->restoreReplaceState();
     }
-    if (m_undoStack) { m_undoStack->reset(m_view ? m_view->currentSourceImage() : full);
-                       refreshUndoActions(); }
-    return {m_view ? m_view->currentSourceImage() : full, true};
+    refreshUndoActions();
+    return {full, true};
 }
 
 // R1/T2.5:喂解码视口提示(物理像素=视口×DPR;高 DPI 下不糊)。降采样
@@ -2977,33 +2994,46 @@ void MainWindow::onNavLast()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullp
 // isOpen 守卫:文档被关闭/删除后残留历史不得回写到无文档视图。
 
 void MainWindow::onEditUndo() {
-    if (!m_undoStack || !m_undoStack->canUndo() || !m_view) return;
-    if (!m_ctx || !m_ctx->document() || !m_ctx->document()->isOpen()) return;
-    m_view->setImage(m_undoStack->undo());
-    refreshUndoActions();
-    updateStatus();
+    moveEditorHistory(false);
 }
 
 void MainWindow::onEditRedo() {
-    if (!m_undoStack || !m_undoStack->canRedo() || !m_view) return;
-    if (!m_ctx || !m_ctx->document() || !m_ctx->document()->isOpen()) return;
-    m_view->setImage(m_undoStack->redo());
-    refreshUndoActions();
-    updateStatus();
+    moveEditorHistory(true);
 }
 
-void MainWindow::recordEditState(const QImage& state) {
-    if (!m_undoStack) return;
-    // F18 片3c:世代失效点——编辑冻结后在途 APNG 不得覆盖编辑结果。
-    ++m_animGeneration;
+bool MainWindow::moveEditorHistory(bool redo) {
+    if (m_editorSourceChanging) return false;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || !m_view) return false;
+    const QImage image = redo ? m_editorSession->redo(doc->stateRevision())
+                              : m_editorSession->undo(doc->stateRevision());
+    if (image.isNull()) return false;
+    const QScopedValueRollback presenting(m_editorSourceChanging, true);
     invalidateApngCandidate();
-    m_undoStack->pushState(state);
+    m_view->setImage(image);
     refreshUndoActions();
+    updateStatus();
+    return true;
+}
+
+bool MainWindow::applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected) {
+    if (m_editorSourceChanging) return false;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || !m_view
+        || !m_editorSession->tryApply(image, expected, doc->stateRevision())) return false;
+    const QScopedValueRollback presenting(m_editorSourceChanging, true);
+    invalidateApngCandidate();
+    m_view->setImage(image);
+    refreshUndoActions();
+    updateStatus();
+    return true;
 }
 
 void MainWindow::refreshUndoActions() {
-    if (m_undoAct) m_undoAct->setEnabled(m_undoStack && m_undoStack->canUndo());
-    if (m_redoAct) m_redoAct->setEnabled(m_undoStack && m_undoStack->canRedo());
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const bool ready = doc && m_editorSession->snapshot(doc->stateRevision()).isValid();
+    if (m_undoAct) m_undoAct->setEnabled(ready && m_editorSession->canUndo());
+    if (m_redoAct) m_redoAct->setEnabled(ready && m_editorSession->canRedo());
     refreshBeforeAfterAction();   // 片F5:对比可用性随编辑历史/文档态同步联动
 }
 
@@ -3013,7 +3043,7 @@ void MainWindow::refreshUndoActions() {
 void MainWindow::onBeforeAfterToggled(bool on) {
     if (!m_view) return;
     if (on) {
-        const QImage before = m_undoStack ? m_undoStack->baseState() : QImage();
+        const QImage before = m_editorSession->originalImage();
         if (before.isNull()) {   // 无原图可比:回退勾选,不进对比态
             QSignalBlocker block(m_beforeAfterAct);
             if (m_beforeAfterAct) m_beforeAfterAct->setChecked(false);
@@ -3032,8 +3062,8 @@ void MainWindow::onBeforeAfterToggled(bool on) {
 // 原图逐出),并释放看图画布持有的原图缓存。
 void MainWindow::refreshBeforeAfterAction() {
     if (!m_beforeAfterAct) return;
-    const bool avail = m_undoStack && m_undoStack->canUndo()
-                       && m_undoStack->originalRetained()
+    const bool avail = m_editorSession->canUndo()
+                       && !m_editorSession->originalImage().isNull()
                        && m_ctx && m_ctx->document() && m_ctx->document()->isOpen();
     m_beforeAfterAct->setEnabled(avail);
     if (!avail && (m_beforeAfterAct->isChecked() ||
@@ -4348,10 +4378,15 @@ void MainWindow::wireBusSubscriptions() {
 
     // B3:编辑对话框「应用并另存为…」→ 对当前(已应用)图走安全另存为。
     bus->subscribe(QString::fromUtf8(janus::core::topics::kSaveAsRequested),
-                   [self](const QVariantMap&) {
+                   [self](const QVariantMap& payload) {
                        if (!self) return;
-                       QMetaObject::invokeMethod(self.data(), [self] {
-                           if (self) self->onSafeSaveAs();
+                       const auto version = payload.value(QStringLiteral("editorVersion"))
+                                                .value<janus::core::EditorVersion>();
+                       QMetaObject::invokeMethod(self.data(), [self, version] {
+                           if (!self) return;
+                           auto* doc = self->m_ctx ? self->m_ctx->document() : nullptr;
+                           if (doc && self->m_editorSession->isCurrent(version, doc->stateRevision()))
+                               self->onSafeSaveAs();
                        }, Qt::QueuedConnection);
                    });
 
@@ -4504,18 +4539,17 @@ void MainWindow::startApngDecode(const QString& path) {
     // pending 排水沿用——延后捕获会让「首帧与动画同文件版本」在整个旧任务
     // 时长内失守。
     const QFileInfo fi(path);
-    const ApngRequest req{path, fi.size(), fi.lastModified()};
+    const ApngRequest req{path, fi.size(), fi.lastModified(), m_editorSession->version()};
     if (m_apngWatcher) {                 // active 在飞:latest-wins pending
         if (m_apngCancel) m_apngCancel->store(true);
         m_apngPending    = req;
-        m_apngPendingGen = m_animGeneration;
         return;
     }
     launchApngTask(req);
 }
 
 void MainWindow::launchApngTask(const ApngRequest& req) {
-    const quint64 gen  = m_animGeneration;
+    const auto version = req.version;
     const QString path = req.path;
     // 令牌每任务独立、worker 闭包共同持有(关窗后 worker 读令牌不悬挂,
     // 永不复位复用故旧任务不会错过取消)。
@@ -4539,7 +4573,7 @@ void MainWindow::launchApngTask(const ApngRequest& req) {
     auto* watcher = new QFutureWatcher<janus::core::ApngResult>(this);
     m_apngWatcher = watcher;
     connect(watcher, &QFutureWatcher<janus::core::ApngResult>::finished, this,
-            [this, watcher, gen, path, size0, mtime0] {
+            [this, watcher, version, path, size0, mtime0] {
         // takeResult 取走共享态里的结果(六审中2:result() 只拷贝,future
         // 驻留要等 deleteLater 才释放——pending 起飞前旧输出会与新任务
         // 分配重叠,突破单槽内存假设)。
@@ -4552,59 +4586,73 @@ void MainWindow::launchApngTask(const ApngRequest& req) {
             const ApngRequest next = m_apngPending;
             m_apngPending = ApngRequest{};
             result = janus::core::ApngResult{};        // 旧驻留先归还(六审中2)
-            if (m_apngPendingGen == m_animGeneration) launchApngTask(next);
+            auto* doc = m_ctx ? m_ctx->document() : nullptr;
+            if (doc && m_editorSession->isCurrent(next.version, doc->stateRevision()))
+                launchApngTask(next);
             return;
         }
-        if (gen != m_animGeneration) return;           // 世代闸
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (!doc || !m_editorSession->isCurrent(version, doc->stateRevision())) return;
         if (!result.valid()) return;                   // 失败/超限:维持静显首帧
         const QFileInfo now(path);                     // 快照复核(请求时基准)
         if (now.size() != size0 || now.lastModified() != mtime0) return;
         if (!m_view) return;
+        const QScopedValueRollback presenting(m_editorSourceChanging, true);
         m_view->setFrameSequence(std::move(result));
         // 与 QMovie 通道同语义:动画不参与编辑撤销,清空使动作置灰。
-        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
+        m_editorSession->startAnimation(m_view->currentSourceImage(), version, doc->stateRevision());
+        refreshUndoActions();
     });
     watcher->setFuture(future);
 }
 
 void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     using namespace janus::core;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const bool isClosed = topic == QString::fromUtf8(topics::kDocumentClosed);
+    // Seed close accounting is event bookkeeping, including superseded events.
+    const bool seedClosed = isClosed && m_seedClosesInFlight > 0;
+    if (seedClosed) --m_seedClosesInFlight;
+    const quint64 revision = payload.value(QStringLiteral("revision")).toULongLong();
+    if (!doc || revision == 0 || revision != doc->stateRevision()) return;
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
+        if (m_editorSession->version().document == revision
+            && m_editorSession->state() == EditorSession::State::Ready) return;
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:到帧停表
         const QString path = payload.value(QStringLiteral("path")).toString();
         // F18 片3c:世代失效点——换图后旧 APNG 解码结果不得安装。
-        ++m_animGeneration;
         invalidateApngCandidate();
         // P13d:换图前记录旧图视图状态。缓存命中路径没有 kDocumentLoading,须在
         // 此兜底;未缓存路径由 loading 记录,此处视图已清、捕获无效自动跳过。
-        if (m_view) m_view->rememberViewState(m_shownPath);
+        const QString previouslyShown = m_editorSession->path();
+        if (m_view) m_view->rememberViewState(previouslyShown);
         // F18 片1:动画探测抽出为可测函数(后缀过滤+格式分派细节见
         // AnimationProbe.cpp;qgif 去 imageCount 全文件扫描)。
         const AnimProbe probe = probeAnimation(path);
         const bool animated = probe == AnimProbe::QMovieBacked;
-        if (animated) {
-            auto* movie = new QMovie(path);
-            if (movie->isValid())
-                m_view->setMovie(movie);
-            else {
-                delete movie;
-                if (m_ctx && m_ctx->document())
-                    m_view->setImage(m_ctx->document()->currentImage());
+        {
+            // Playback destruction and view replacement emit synchronous Qt
+            // callbacks. Do not expose an editable half-installed source there.
+            const QScopedValueRollback presenting(m_editorSourceChanging, true);
+            if (animated) {
+                auto* movie = new QMovie(path);
+                if (movie->isValid())
+                    m_view->setMovie(movie);
+                else {
+                    delete movie;
+                    m_view->setImage(doc->currentImage());
+                }
+            } else {
+                m_view->setImage(doc->currentImage());
             }
-        } else if (m_ctx && m_ctx->document()) {
-            m_view->setImage(m_ctx->document()->currentImage());
+            m_editorSession->opened(path, doc->currentPage(), doc->currentImage(),
+                                    !doc->currentIsDownscaled(), revision);
+            // Animation frames are tracked, but playback has no pixel history.
+            if (animated && m_view->animPlayback())
+                m_editorSession->startAnimation(m_view->currentSourceImage(),
+                                                m_editorSession->version(), revision);
         }
-        // 片U1:换图=编辑撤销历史作废,以新帧为基态;动画不参与编辑撤销
-        // (applyImage 对 QMovie 帧语义未定义),清空使动作置灰。
-        if (m_undoStack) {
-            if (animated)
-                m_undoStack->clear();
-            else
-                m_undoStack->reset(m_ctx && m_ctx->document()
-                                       ? m_ctx->document()->currentImage()
-                                       : QImage());
-            refreshUndoActions();
-        }
+        refreshUndoActions();
         // F18 片3c:APNG 候选——静态首帧已显示(qpng 解默认图,无视觉
         // 空窗),全帧组帧投递 worker;完成按世代+文件快照复核后安装。
         // 安装前该图与普通静态图同语义(可编辑;编辑冻结会失效本候选)。
@@ -4622,11 +4670,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // setImage 的锁定/默认结果)。启动首图记忆为空,不与会话恢复冲突。
         if (m_view) m_view->restoreViewState(path);
         // F35(§6-6):换图取消在途手势(清态不派发;派发侧快照比对是第二道)。
-        if (m_view && m_shownPath != path) m_view->cancelGesture();
-        m_shownPath = path;
-        // T8.2:记录已展示页(applyImage 闸真值)并结束翻页 pending 窗口。
-        m_shownPage   = payload.value(QStringLiteral("page"), 0).toInt();
-        m_pagePending = false;
+        if (m_view && previouslyShown != path) m_view->cancelGesture();
         updatePageUi();
         // T9.2 复核修正(中2):scanCompleted 时文档尚无有效帧而未排水的
         // pending 多图动作,在首图 opened 落定后排(画布已是新图)。
@@ -4687,13 +4731,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {
         const QString path = payload.value(QStringLiteral("path")).toString();
         // F18 片3c:世代失效点——新加载意图使在途 APNG 候选作废并取消。
-        ++m_animGeneration;
         invalidateApngCandidate();
+        m_editorSession->loading(revision, payload.contains(QStringLiteral("page")));
         // T8.2:翻页 loading(payload 带 page)走轻量分支——同文件换页,
         // 旧页画面保留(不走 150ms 清屏/加载指示/视图状态记录),仅关闭
         // 危险动作与撤销基态(防跨页污染);opened/error 收口(设计 §2.4)。
         if (payload.contains(QStringLiteral("page"))) {
-            m_pagePending = true;
             if (m_propertiesAct) m_propertiesAct->setEnabled(false);
             if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
             if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
@@ -4705,7 +4748,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_copyImageAct)  m_copyImageAct->setEnabled(false);
             if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
             if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);
-            if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
+            refreshUndoActions();
             statusBar()->showMessage(qtTrId("正在加载第 %1 页…")
                 .arg(payload.value(QStringLiteral("page")).toInt() + 1));
             return;
@@ -4730,12 +4773,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_pickerAct->setChecked(false);
             m_view->setColorPickerMode(false);
         }
-        if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:清屏前记录旧图状态
+        if (m_view) m_view->rememberViewState(m_editorSession->path());
         // 片U1(Codex 复核高危项):loading 期 DocumentSession::isOpen() 已为真
         // (currentPath 已设)但新帧未到,旧图撤销历史必须立即作废——否则此刻
         // Ctrl+Z 会把上一文档历史帧回写到正在加载的新图视图(跨文档污染)。
         // 新基态待 kDocumentOpened 解码成功后重建。
-        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
+        refreshUndoActions();
         statusBar()->showMessage(qtTrId("正在加载: %1").arg(QFileInfo(path).fileName()));
         // R1/T3.1:视觉动作(清屏/加载指示/读出清理)延迟 150ms——短解码期间
         // 旧帧保留,消除连按翻页的白屏闪烁;画布本无帧(首开/错误后重试)则
@@ -4747,20 +4790,16 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             applyDeferredLoadingVisuals();
     } else if (topic == QString::fromUtf8(topics::kDocumentClosed)) {
         // F18 片3c:世代失效点——关档后旧 APNG 解码不得复活画布。
-        ++m_animGeneration;
         invalidateApngCandidate();
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:关文档停表
-        if (m_view) m_view->rememberViewState(m_shownPath);   // P13d:会话内重开可还原
-        m_shownPath.clear();
-        // T8.2:页态复位(页段清空/翻页动作禁用)。
-        m_shownPage   = 0;
-        m_pagePending = false;
+        if (m_view) m_view->rememberViewState(m_editorSession->path());
+        m_editorSession->closed(revision);
         updatePageUi();
         m_view->clearImage();
         clearThumbnails();
         m_currentMeta = janus::core::ImageMetadata{};
         // 片U1:关文档作废撤销历史(动作置灰,释放最多 512MB 快照驻留)。
-        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
+        refreshUndoActions();
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
@@ -4785,13 +4824,20 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // isScanning 会把「普通开图的邻接扫描在飞 + 用户主动关档」误判吞掉
         // 欢迎屏;布尔令牌又盖不住同批多路径的多个 seed closed(目录→文件→
         // 目录)。计数在 seed close() 时递增,每个 closed 消费一次。
-        const bool seedClosed = m_seedClosesInFlight > 0;
-        if (seedClosed) --m_seedClosesInFlight;
-        if (m_stateView && !seedClosed) m_stateView->showWelcome();
+        if (m_stateView) {
+            if (!seedClosed) {
+                m_stateView->showWelcome();
+            } else if (m_stateView->currentKindForTest() == StateView::Kind::Welcome) {
+                // Earlier opened/loading events may have been superseded before
+                // reaching the UI. Do not leave the startup welcome page covering
+                // an accepted scan, but preserve any completed empty/error state.
+                m_stateView->clear();
+            }
+        }
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         // F18 片3c:世代失效点(防御:错误态不安装任何在途动画)。
-        ++m_animGeneration;
         invalidateApngCandidate();
+        m_editorSession->failed(revision, payload.contains(QStringLiteral("page")));
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:失败停表
         const QString message = payload.value(QStringLiteral("message")).toString();
         const QString errPath = payload.value(QStringLiteral("path")).toString();
@@ -4799,7 +4845,6 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // 处理:仅状态栏提示,不清画布/缩略图/不置错误态,恢复危险动作与
         // 撤销基态(旧页仍是有效文档,设计 §2.4 二审高1)。
         if (payload.contains(QStringLiteral("page"))) {
-            m_pagePending = false;
             statusBar()->showMessage(
                 qtTrId("第 %1 页解码失败: %2")
                     .arg(payload.value(QStringLiteral("page")).toInt() + 1)
@@ -4824,10 +4869,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             // 视图不回写会话,doc->currentImage() 是未编辑原帧——画布若
             // 带旧页编辑,用它作基态会让后续撤销回错帧;
             // currentSourceImage 才是用户此刻所见。
-            if (m_undoStack && m_view) {
-                m_undoStack->reset(m_view->currentSourceImage());
-                refreshUndoActions();
-            }
+            refreshUndoActions();
             updatePageUi();
             return;
         }
@@ -4845,7 +4887,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         clearThumbnails();
         // 片U1(Codex 复核高危项):解码失败后 currentPath 仍保留、isOpen 为真,
         // 旧图历史必须作废,否则可长期回写到错误态界面。
-        if (m_undoStack) { m_undoStack->clear(); refreshUndoActions(); }
+        refreshUndoActions();
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);

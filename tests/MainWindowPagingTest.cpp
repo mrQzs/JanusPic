@@ -174,6 +174,7 @@ void MainWindowPagingTest::pageLoadingAndErrorLightBranches() {
 
     // 翻页 loading(带 page):画布保留、pending 置位、无 150ms 清屏路径。
     QVariantMap loading{{QStringLiteral("path"), tiff}, {QStringLiteral("page"), 1}};
+    loading.insert(QStringLiteral("revision"), QVariant::fromValue(ctx.document()->stateRevision()));
     QVERIFY(QMetaObject::invokeMethod(
         &window, "onDocumentEvent", Qt::DirectConnection,
         Q_ARG(QString, QString::fromUtf8(janus::core::topics::kDocumentLoading)),
@@ -188,6 +189,7 @@ void MainWindowPagingTest::pageLoadingAndErrorLightBranches() {
     QVariantMap err{{QStringLiteral("path"), tiff},
                     {QStringLiteral("page"), 1},
                     {QStringLiteral("message"), QStringLiteral("decode failed")}};
+    err.insert(QStringLiteral("revision"), QVariant::fromValue(ctx.document()->stateRevision()));
     QVERIFY(QMetaObject::invokeMethod(
         &window, "onDocumentEvent", Qt::DirectConnection,
         Q_ARG(QString, QString::fromUtf8(janus::core::topics::kDocumentError)),
@@ -221,6 +223,7 @@ void MainWindowPagingTest::applyGuardBlocksDuringPagePending() {
     // 合成翻页 loading → pending 闸拒绝 apply(设计:pending 期 currentPage
     // 仍报旧页,(path,page) 守卫必然穿透,单点闸是最后防线)。
     QVariantMap loading{{QStringLiteral("path"), tiff}, {QStringLiteral("page"), 1}};
+    loading.insert(QStringLiteral("revision"), QVariant::fromValue(ctx.document()->stateRevision()));
     QVERIFY(QMetaObject::invokeMethod(
         &window, "onDocumentEvent", Qt::DirectConnection,
         Q_ARG(QString, QString::fromUtf8(janus::core::topics::kDocumentLoading)),
@@ -231,6 +234,7 @@ void MainWindowPagingTest::applyGuardBlocksDuringPagePending() {
     QVariantMap err{{QStringLiteral("path"), tiff},
                     {QStringLiteral("page"), 1},
                     {QStringLiteral("message"), QStringLiteral("decode failed")}};
+    err.insert(QStringLiteral("revision"), QVariant::fromValue(ctx.document()->stateRevision()));
     QVERIFY(QMetaObject::invokeMethod(
         &window, "onDocumentEvent", Qt::DirectConnection,
         Q_ARG(QString, QString::fromUtf8(janus::core::topics::kDocumentError)),

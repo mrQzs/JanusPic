@@ -39,7 +39,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -102,7 +102,8 @@ private:
 
     void onColorAdjust() {
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
-        const QImage source = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage source = snapshot.image;
         if (source.isNull()) return;
         // 已隐藏的对话框是 accept/close 后等待 deleteLater 的尸体：丢弃重建。
         if (m_dialog && !m_dialog->isVisible()) {
@@ -114,11 +115,8 @@ private:
             m_dialog->activateWindow();
             return;
         }
-        // 防陈旧应用：窗口模态 + accept 时校验文档未切换（resize 同款守卫）。
-        // T8.2:守卫升级 (path, page) 元组——多页文档翻页同 path,仅 path
-        // 比对会把旧页对话框结果应用到新页(设计 T8 §2.5 二审高2)。
-        const QString openedFor = m_ctx->document()->currentPath();
-        const int openedForPage = m_ctx->document()->currentPage();
+        // Versioned commit also rejects same-path reopen and intervening edits.
+        const auto version = snapshot.version;
         m_dialog = new ColorAdjustDialog(
             source,
             [this](const QString& name, const QString& json) { savePreset(name, json); },
@@ -128,20 +126,20 @@ private:
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor, openedForPage]() {
+                         [this, source, version]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
-            auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
-                doc->currentPage() != openedForPage) return;
+            if (!m_edit->isCurrent(version)) return;
             const color_adjust::Params p = m_dialog->params();
             if (!p.isIdentity()) {
                 const QImage out = color_adjust::apply(source, p);
-                if (!out.isNull()) m_edit->applyImage(out);
+                if (out.isNull() || !m_edit->applyImage(out, version)) return;
             }
             // B3「应用并另存为…」:即便参数为恒等(仅另存当前图)也尊重意图。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())
                 m_ctx->eventBus()->publish(
-                    QString::fromUtf8(janus::core::topics::kSaveAsRequested));
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                    {{QStringLiteral("editorVersion"),
+                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();

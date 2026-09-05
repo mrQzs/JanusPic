@@ -7,7 +7,7 @@
 #include <QtTest>
 #include <QImage>
 
-using janus::ui::EditUndoStack;
+using janus::core::EditUndoStack;
 
 namespace {
 

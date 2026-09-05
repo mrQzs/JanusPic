@@ -9,7 +9,10 @@
 #include <QtTest>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
@@ -77,6 +80,7 @@ class PluginManagerTest : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase();
+    void fixtureManifestsMatchHostAbi();
     void loadsCompatibleAbiPlugin();
     void rejectsMissingAbiEntryPoint();
     void rejectsIncompatibleBinaryAbi();
@@ -103,6 +107,21 @@ void PluginManagerTest::initTestCase() {
         QDir::tempPath() + QStringLiteral("/janus-plugin-mgr-test-cfg");
     QDir().mkpath(sandbox);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, sandbox);
+}
+
+void PluginManagerTest::fixtureManifestsMatchHostAbi() {
+    QDirIterator manifests(fixtureRoot(), {QStringLiteral("plugin.json")},
+                           QDir::Files, QDirIterator::Subdirectories);
+    int count = 0;
+    while (manifests.hasNext()) {
+        QFile file(manifests.next());
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+        const auto manifest = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(manifest.value(QStringLiteral("abi")).toString(),
+                 plugin::PluginMetadata{}.abi);
+        ++count;
+    }
+    QVERIFY(count > 0);
 }
 
 void PluginManagerTest::loadsCompatibleAbiPlugin() {

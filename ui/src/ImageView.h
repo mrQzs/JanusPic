@@ -194,6 +194,9 @@ public slots:
     bool cropSelectionActive() const noexcept { return m_cropMode; }
 
 signals:
+    // Presentation delivers animation frames to the editor model; static pixels
+    // flow in the opposite direction, from EditorSession to this view.
+    void animationFrameChanged(const QImage& frame);
     void gestureTriggered(const QString& actionId);   // F35:动作 id(目录键)
     void zoomChanged(qreal factor);
     // F18 HUD 片1:播放体装/卸(playbar 显隐与控制器重取的唯一收敛点)。

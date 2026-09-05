@@ -20,8 +20,6 @@
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <QThreadPool>
-#include <QUndoCommand>
-#include <QUndoStack>
 #include <QtConcurrentRun>
 #include <functional>
 #include <utility>
@@ -33,23 +31,6 @@ QString jpegtranPath() {
     return QDir(QCoreApplication::applicationDirPath())
         .absoluteFilePath(QStringLiteral("jpegtran.exe"));
 }
-
-// 一次几何变换的撤销单元：保存前后整图（Tier 1 图幅下内存可接受）。
-class TransformCommand final : public QUndoCommand {
-public:
-    TransformCommand(janus::ui::IImageEditUiService* edit,
-                     QImage before, QImage after, const QString& text)
-        : m_edit(edit), m_before(std::move(before)), m_after(std::move(after)) {
-        setText(text);
-    }
-    void undo() override { if (m_edit) m_edit->applyImage(m_before); }
-    void redo() override { if (m_edit) m_edit->applyImage(m_after); }
-
-private:
-    janus::ui::IImageEditUiService* m_edit;
-    QImage m_before;
-    QImage m_after;
-};
 
 struct LosslessResult {
     bool ok = false;
@@ -114,7 +95,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -178,11 +159,11 @@ public:
         }
 
         registerSimple(QStringLiteral("com.janus.geometry.undo"),
-                       qtTrId("撤销变换"), QStringLiteral("Ctrl+Alt+Z"),
-                       [this]() { m_undo.undo(); });
+                       qtTrId("撤销编辑"), QStringLiteral("Ctrl+Alt+Z"),
+                       [this]() { if (m_edit) m_edit->undo(); });
         registerSimple(QStringLiteral("com.janus.geometry.redo"),
-                       qtTrId("重做变换"), QStringLiteral("Ctrl+Alt+Y"),
-                       [this]() { m_undo.redo(); });
+                       qtTrId("重做编辑"), QStringLiteral("Ctrl+Alt+Y"),
+                       [this]() { if (m_edit) m_edit->redo(); });
 
         // P11 切片 4：无损 JPEG 旋转（jpegtran，文件级，免重编码）。
         // 工具不存在的构建不注册命令。
@@ -198,32 +179,17 @@ public:
                            [this]() { onLosslessRotate(180); });
         }
 
-        // 文档切换/关闭后，撤销栈里的前后图属于旧文档，必须清空。
-        if (auto* bus = m_ctx->eventBus()) {
-            const auto clear = [this](const QVariantMap&) {
-                ++m_jobGeneration;
-                m_undo.clear();
-            };
-            m_subs << bus->subscribe(
-                QString::fromUtf8(janus::core::topics::kDocumentOpened), clear);
-            m_subs << bus->subscribe(
-                QString::fromUtf8(janus::core::topics::kDocumentClosed), clear);
-        }
+        // Pixel history and stale-result validation belong to EditorSession.
         return true;
     }
 
     void shutdown() override {
-        if (m_ctx && m_ctx->eventBus()) {
-            for (auto id : std::as_const(m_subs)) m_ctx->eventBus()->unsubscribe(id);
-        }
-        m_subs.clear();
         if (m_ctx && m_ctx->commands()) {
             for (const QString& id : std::as_const(m_commandIds))
                 m_ctx->commands()->unregisterCommand(id);
         }
         m_commandIds.clear();
         stopAsync();
-        m_undo.clear();
         m_edit = nullptr;
         m_ctx = nullptr;
     }
@@ -273,22 +239,24 @@ private:
 
     void applyTransform(const QString& title,
                         std::function<QImage(const QImage&)> op,
-                        std::function<void()> afterApply = {}) {
+                        std::function<void()> afterApply = {},
+                        janus::core::EditorSnapshot snapshot = {}) {
+        Q_UNUSED(title);
         if (!m_edit || !m_ctx || m_transformWatcher || m_losslessWatcher) return;
         auto* doc = m_ctx->document();
         if (!doc || !doc->isOpen()) return;
-        const QImage before = m_edit->currentImage();
+        if (!snapshot.isValid()) snapshot = m_edit->captureSnapshot();
+        if (!m_edit->isCurrent(snapshot.version)) return;
+        const QImage before = snapshot.image;
         if (before.isNull()) return;
-        const QString path = doc->currentPath();
-        const int page = doc->currentPage();
-        const qint64 sourceKey = before.cacheKey();
+        const auto version = snapshot.version;
         const quint64 generation = ++m_jobGeneration;
 
         auto* watcher = new QFutureWatcher<QImage>();
         m_transformWatcher = watcher;
         QObject::connect(
             watcher, &QFutureWatcher<QImage>::finished, watcher,
-            [this, watcher, before, title, path, page, sourceKey, generation,
+            [this, watcher, version, generation,
              afterApply = std::move(afterApply)]() mutable {
                 QImage after;
                 try { after = watcher->future().takeResult(); } catch (...) {}
@@ -297,15 +265,7 @@ private:
                 if (generation != m_jobGeneration || after.isNull() ||
                     !m_ctx || !m_edit)
                     return;
-                auto* currentDoc = m_ctx->document();
-                if (!currentDoc || !currentDoc->isOpen() ||
-                    currentDoc->currentPath() != path ||
-                    currentDoc->currentPage() != page ||
-                    m_edit->currentImage().cacheKey() != sourceKey)
-                    return;
-                // push 时 QUndoStack 调一次 redo() → 在 GUI 线程应用结果。
-                m_undo.push(new TransformCommand(m_edit, before,
-                                                 std::move(after), title));
+                if (!m_edit->applyImage(after, version)) return;
                 if (afterApply) afterApply();
             });
         watcher->setFuture(QtConcurrent::run(
@@ -333,12 +293,13 @@ private:
 
         doc->close();
         doc->invalidate(path);
+        const quint64 closedRevision = doc->stateRevision();
         const quint64 generation = ++m_jobGeneration;
         auto* watcher = new QFutureWatcher<LosslessResult>();
         m_losslessWatcher = watcher;
         QObject::connect(
             watcher, &QFutureWatcher<LosslessResult>::finished, watcher,
-            [this, watcher, path, generation] {
+            [this, watcher, path, generation, closedRevision] {
                 LosslessResult result;
                 try { result = watcher->future().takeResult(); }
                 catch (...) { result.error = qtTrId("无损旋转异常"); }
@@ -346,11 +307,10 @@ private:
                 watcher->deleteLater();
                 if (generation != m_jobGeneration || !m_ctx) return;
                 auto* currentDoc = m_ctx->document();
-                if (!currentDoc || currentDoc->isOpen()) return;
+                if (!currentDoc || currentDoc->isOpen()
+                    || currentDoc->stateRevision() != closedRevision) return;
                 if (!result.ok)
                     qWarning("geometry: jpegtran 失败: %s", qPrintable(result.error));
-                else
-                    m_undo.clear();
                 currentDoc->invalidate(path);
                 currentDoc->open(path);   // 失败也恢复原图
             });
@@ -364,7 +324,8 @@ private:
     // 打开裁剪/旋转工作台对话框；用户应用后把合成图作为一个撤销单元压栈。
     void onCropRotateWorkbench() {
         if (!m_edit) return;
-        const QImage before = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage before = snapshot.image;
         if (before.isNull()) return;
         geometry::CropRotateDialog dlg(before, QApplication::activeWindow());
         m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
@@ -378,12 +339,16 @@ private:
                 // B3「应用并另存为…」:异步图像已应用后再弹另存为。
                 if (saveAs && m_ctx && m_ctx->eventBus())
                     m_ctx->eventBus()->publish(
-                        QString::fromUtf8(janus::core::topics::kSaveAsRequested));
-            });
+                        QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                        {{QStringLiteral("editorVersion"),
+                          QVariant::fromValue(m_edit->captureSnapshot().version)}});
+            }, snapshot);
     }
 
     void onRotateArbitrary() {
-        if (!m_edit || m_edit->currentImage().isNull()) return;
+        if (!m_edit) return;
+        const auto snapshot = m_edit->captureSnapshot();
+        if (!snapshot.isValid()) return;
         bool ok = false;
         const double degrees = QInputDialog::getDouble(
             QApplication::activeWindow(), qtTrId("任意角度旋转"),
@@ -392,7 +357,7 @@ private:
         if (!ok || qFuzzyIsNull(degrees)) return;
         applyTransform(qtTrId("任意角度旋转"), [degrees](const QImage& img) {
             return geometry::rotateArbitrary(img, degrees, /*expandCanvas=*/true);
-        });
+        }, {}, snapshot);
     }
 
     void stopAsync() noexcept {
@@ -413,9 +378,7 @@ private:
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
-    QUndoStack                      m_undo;
     QStringList                     m_commandIds;
-    QList<janus::plugin::IEventBus::SubscriptionId> m_subs;
     QThreadPool                     m_pool;
     QFutureWatcher<QImage>*         m_transformWatcher = nullptr;
     QFutureWatcher<LosslessResult>* m_losslessWatcher = nullptr;

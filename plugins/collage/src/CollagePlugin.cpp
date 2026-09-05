@@ -33,7 +33,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("tool");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");

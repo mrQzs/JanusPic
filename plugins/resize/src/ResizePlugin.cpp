@@ -63,7 +63,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -108,7 +108,8 @@ public:
 private:
     void onResize() {
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
-        const QImage source = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage source = snapshot.image;
         if (source.isNull()) return;
         // 已隐藏的对话框是 accept/close 后等待 deleteLater 的尸体：丢弃重建。
         if (m_dialog && !m_dialog->isVisible()) {
@@ -122,9 +123,9 @@ private:
         }
         // 记录打开时的文档：accept 时校验未被切换，防止把 A 的缩放结果
         // 盖到 B 上（Codex review P2）。窗口模态再挡住用户层面的导航。
-        // T8.2:守卫 (path, page)——翻页同 path,防旧页对话框应用到新页。
-        const QString openedFor = m_ctx->document()->currentPath();
-        const int openedForPage = m_ctx->document()->currentPage();
+        // Keep the opening snapshot's ticket through the dialog lifetime.
+        const QString openedFor = snapshot.path;
+        const auto version = snapshot.version;
         m_dialog = new ResizeDialog(source, openedFor, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
@@ -140,15 +141,13 @@ private:
                         qtTrId("批量处理插件不可用(未装载或已禁用)。"));
             });
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor, openedForPage]() {
+                         [this, source, version]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
-            auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
-                doc->currentPage() != openedForPage) return;
+            if (!m_edit->isCurrent(version)) return;
             const QSize target = m_dialog->targetSize();
             const auto algorithm = m_dialog->algorithm();
             const int dpi = m_dialog->dpi();
-            startResize(source, target, algorithm, dpi, openedFor, openedForPage);
+            startResize(source, target, algorithm, dpi, version);
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();
@@ -156,26 +155,20 @@ private:
 
     void startResize(const QImage& source, const QSize& target,
                      resize_engine::Algorithm algorithm, int dpi,
-                     const QString& path, int page) {
+                     const janus::core::EditorVersion& version) {
         if (m_watcher || !m_ctx || !m_edit || target.isEmpty()) return;
-        const qint64 sourceKey = source.cacheKey();
         const quint64 generation = ++m_jobGeneration;
         auto* watcher = new QFutureWatcher<QImage>();
         m_watcher = watcher;
         QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
-                         [this, watcher, path, page, sourceKey, generation] {
+                         [this, watcher, version, generation] {
             QImage out;
             try { out = watcher->future().takeResult(); } catch (...) {}
             if (m_watcher == watcher) m_watcher = nullptr;
             watcher->deleteLater();
             if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit)
                 return;
-            auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != path ||
-                doc->currentPage() != page ||
-                m_edit->currentImage().cacheKey() != sourceKey)
-                return;
-            m_edit->applyImage(out);
+            m_edit->applyImage(out, version);
         });
         watcher->setFuture(QtConcurrent::run(
             &m_pool, [source, target, algorithm, dpi] {

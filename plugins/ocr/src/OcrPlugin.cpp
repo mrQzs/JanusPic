@@ -34,7 +34,7 @@ public:
         metadata.version = QStringLiteral("1.0.0");
         metadata.author = QStringLiteral("JanusPic");
         metadata.license = QStringLiteral("Apache-2.0");
-        metadata.abi = QStringLiteral("janus-plugin-2.2");
+        metadata.abi = QStringLiteral("janus-plugin-2.3");
         metadata.category = QStringLiteral("tool");
         metadata.tier = 7;
         metadata.lazy = false;

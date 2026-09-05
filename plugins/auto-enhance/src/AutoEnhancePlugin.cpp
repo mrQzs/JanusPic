@@ -50,7 +50,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -113,30 +113,23 @@ private:
         if (!m_edit || !m_ctx || m_watcher) return;
         auto* doc = m_ctx->document();
         if (!doc || !doc->isOpen()) return;
-        const QImage source = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage source = snapshot.image;
         if (source.isNull()) return;
-        const QString path = doc->currentPath();
-        const int page = doc->currentPage();
-        const qint64 sourceKey = source.cacheKey();
+        const auto version = snapshot.version;
         const quint64 generation = ++m_jobGeneration;
 
         auto* watcher = new QFutureWatcher<QImage>();
         m_watcher = watcher;
         QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
-                         [this, watcher, path, page, sourceKey, generation] {
+                         [this, watcher, version, generation] {
             QImage out;
             try { out = watcher->future().takeResult(); } catch (...) {}
             if (m_watcher == watcher) m_watcher = nullptr;
             watcher->deleteLater();
             if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit)
                 return;
-            auto* currentDoc = m_ctx->document();
-            if (!currentDoc || !currentDoc->isOpen() ||
-                currentDoc->currentPath() != path ||
-                currentDoc->currentPage() != page ||
-                m_edit->currentImage().cacheKey() != sourceKey)
-                return;
-            m_edit->applyImage(out);
+            m_edit->applyImage(out, version);
         });
         watcher->setFuture(QtConcurrent::run(&m_pool, [source, strategy] {
             janus::base::HeavyWorkPermit permit;

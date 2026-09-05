@@ -3,7 +3,7 @@
 #include <QImage>
 #include <QVector>
 
-namespace janus::ui {
+namespace janus::core {
 
 // 片U1:全局编辑撤销栈(快照 + 字节预算)。
 // 背景:编辑类插件统一经 IImageEditUiService::applyImage 替换显示帧,
@@ -43,4 +43,4 @@ private:
     bool            m_baseEvicted = false;   // 片F5:原始基态(states[0])是否已被预算逐出
 };
 
-}  // namespace janus::ui
+}  // namespace janus::core

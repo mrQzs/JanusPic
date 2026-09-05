@@ -1,6 +1,6 @@
 #include "EditUndoStack.h"
 
-namespace janus::ui {
+namespace janus::core {
 
 EditUndoStack::EditUndoStack(qint64 budgetBytes) : m_budget(budgetBytes) {}
 
@@ -91,4 +91,4 @@ void EditUndoStack::evictOverBudget() {
         m_states.removeLast();
 }
 
-}  // namespace janus::ui
+}  // namespace janus::core

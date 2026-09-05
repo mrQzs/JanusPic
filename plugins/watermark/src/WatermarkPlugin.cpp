@@ -71,7 +71,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -114,7 +114,8 @@ public:
 private:
     void onWatermark() {
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
-        const QImage source = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage source = snapshot.image;
         if (source.isNull()) return;
         if (m_dialog && !m_dialog->isVisible()) {
             m_dialog->deleteLater();
@@ -125,18 +126,15 @@ private:
             m_dialog->activateWindow();
             return;
         }
-        // T8.2:守卫 (path, page)——翻页同 path,防旧页对话框应用到新页。
-        const QString openedFor = m_ctx->document()->currentPath();
-        const int openedForPage = m_ctx->document()->currentPage();
+        // Keep the opening snapshot's ticket through the dialog lifetime.
+        const auto version = snapshot.version;
         m_dialog = new WatermarkDialog(source, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, openedFor, openedForPage]() {
+                         [this, source, version]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
-            auto* doc = m_ctx->document();
-            if (!doc || !doc->isOpen() || doc->currentPath() != openedFor ||
-                doc->currentPage() != openedForPage) return;
+            if (!m_edit->isCurrent(version)) return;
             // 有 Logo 走图片水印(引擎已就绪,P16 补 UI 接线)。
             const QImage logo = m_dialog->logoImage();
             const QImage out = logo.isNull()
@@ -144,7 +142,7 @@ private:
                       source, m_dialog->textStyle(), m_dialog->placement())
                 : watermark::applyImageWatermark(
                       source, logo, m_dialog->placement());
-            if (!out.isNull() && out != source) m_edit->applyImage(out);
+            if (!out.isNull() && out != source) m_edit->applyImage(out, version);
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();

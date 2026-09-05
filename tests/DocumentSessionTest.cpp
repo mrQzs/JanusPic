@@ -83,6 +83,49 @@ private:
 class DocumentSessionTest : public QObject {
     Q_OBJECT
 private slots:
+    void stateRevisionCoversIntentCommitsAndSamePathReopen() {
+        SlowStubRegistry registry(10);
+        plugin::EventBus bus;
+        core::DocumentSession session(&registry, &bus, &base::Logger::instance());
+        quint64 eventRevision = 0;
+        bus.subscribe(QString::fromUtf8(core::topics::kDocumentOpened),
+                      [&](const QVariantMap& payload) {
+            eventRevision = payload.value(QStringLiteral("revision")).toULongLong();
+        });
+        const auto initial = session.stateRevision();
+        QVERIFY(session.open(QStringLiteral("stub://revision")));
+        const auto intent = session.stateRevision();
+        QVERIFY(intent > initial);
+        QTRY_VERIFY(!session.currentImage().isNull());
+        QCOMPARE(eventRevision, session.stateRevision());
+        QVERIFY(eventRevision > intent);
+        const auto frame = session.currentImage();
+        const auto committed = session.stateRevision();
+        QVERIFY(session.open(QStringLiteral("stub://revision")));
+        QCOMPARE(session.currentImage().cacheKey(), frame.cacheKey());
+        QVERIFY(session.stateRevision() > committed);
+        QCOMPARE(eventRevision, session.stateRevision());
+        const auto reopened = session.stateRevision();
+        session.close();
+        QVERIFY(session.stateRevision() > reopened);
+    }
+
+    void lateAsyncFullResolutionDoesNotReplaceSynchronousUpgrade() {
+        SlowStubRegistry registry(30);
+        plugin::EventBus bus;
+        core::DocumentSession session(&registry, &bus, &base::Logger::instance());
+        session.setViewportHint(QSize(1, 1));
+        QVERIFY(session.open(QStringLiteral("stub://full-upgrade")));
+        QTRY_VERIFY(session.currentIsDownscaled());
+        session.requestFullResolution();
+        const auto full = session.decodeCurrentFullSync();
+        QVERIFY(!full.isNull());
+        const auto upgraded = session.stateRevision();
+        QTest::qWait(150);
+        QCOMPARE(session.stateRevision(), upgraded);
+        QCOMPARE(session.currentImage().cacheKey(), full.cacheKey());
+    }
+
     void asyncOpenEmitsLoadingThenOpened();
     void prefetchedOpenHitsCacheNoLoading();
     void invalidateDropsStaleFrameAfterFileRewrite();
@@ -1243,6 +1286,8 @@ void DocumentSessionTest::decodeIsolatesThrowingStream() {
     plugin::EventBus bus;
     core::DocumentSession s(&reg, &bus, nullptr);
     QVERIFY(s.open(QStringLiteral("stub://throw.png")));
+    const auto intentRevision = s.stateRevision();
+    QTRY_VERIFY_WITH_TIMEOUT(s.stateRevision() > intentRevision, 5000);
     // 同步 decode:抛异常流被隔离→空帧(确定性,若未捕获则 propagate→测试崩)。
     QVERIFY(s.decodeCurrentFullSync().isNull());
     // 异步 worker:等 decodeFinished 递增证 worker 确已跑完 decode(复审 P3-5:不再
@@ -1259,6 +1304,8 @@ void DocumentSessionTest::decodeIsolatesOpenThrowAndNonStd() {
         OpenThrowsRegistry reg;
         core::DocumentSession s(&reg, &bus, nullptr);
         QVERIFY(s.open(QStringLiteral("stub://openthrow.png")));
+        const auto intentRevision = s.stateRevision();
+        QTRY_VERIFY_WITH_TIMEOUT(s.stateRevision() > intentRevision, 5000);
         QVERIFY(s.decodeCurrentFullSync().isNull());
         QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeFinished >= 1, 5000);
         QVERIFY(s.currentImage().isNull());
@@ -1267,6 +1314,8 @@ void DocumentSessionTest::decodeIsolatesOpenThrowAndNonStd() {
         NonStdThrowRegistry reg;
         core::DocumentSession s(&reg, &bus, nullptr);
         QVERIFY(s.open(QStringLiteral("stub://nonstd.png")));
+        const auto intentRevision = s.stateRevision();
+        QTRY_VERIFY_WITH_TIMEOUT(s.stateRevision() > intentRevision, 5000);
         QVERIFY(s.decodeCurrentFullSync().isNull());   // catch(...) 兜底非 std 抛出
         QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeFinished >= 1, 5000);
         QVERIFY(s.currentImage().isNull());

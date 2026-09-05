@@ -14,95 +14,9 @@
 #include <QInputDialog>
 #include <QRect>
 #include <QStringList>
-#include <QUndoCommand>
-#include <QUndoStack>
 #include <utility>
 
 namespace {
-
-// 非破坏式标注会话：维护矢量文档 + 原始底图，每次操作后重扁平化到显示。
-// 撤销/重做对整文档快照，保持矢量对象的 z-order 与可编辑性。
-class AnnotationSession {
-public:
-    void setEdit(janus::ui::IImageEditUiService* edit) { m_edit = edit; }
-
-    annotation::Document& doc() { return m_doc; }
-    const QImage& base() const { return m_base; }
-
-    // 文档为空时捕获当前显示图为基底（后续标注都画在它上面）。
-    void ensureBase() {
-        if (m_doc.count() == 0 && m_edit) m_base = m_edit->currentImage();
-    }
-
-    void apply(const annotation::Document& d) {
-        m_doc = d;
-        if (m_edit && !m_base.isNull()) m_edit->applyImage(m_doc.flatten(m_base));
-    }
-
-    void reset() { m_doc = annotation::Document{}; m_base = QImage(); }
-
-    // 工作台应用后重定基线：以扁平化结果为新底图、清空矢量文档，
-    // 使后续经典标注画在工作台结果之上（不再丢失其像素）。
-    void rebaseTo(const QImage& image) { m_doc = annotation::Document{}; m_base = image; }
-
-    // 撤销工作台时恢复会话快照（底图 + 矢量文档），与 displayBefore 一并复原。
-    void restoreState(const QImage& base, const annotation::Document& doc) {
-        m_base = base;
-        m_doc = doc;
-    }
-
-private:
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    annotation::Document            m_doc;
-    QImage                          m_base;
-};
-
-// 工作台快照命令：把扁平化结果作为单个撤销单元，并同步会话基线。
-// redo 重定基线到结果（后续经典标注画在其上）；undo 恢复会话快照与原显示图。
-class WorkbenchCommand final : public QUndoCommand {
-public:
-    WorkbenchCommand(AnnotationSession* s, janus::ui::IImageEditUiService* edit,
-                     QImage baseBefore, annotation::Document docBefore,
-                     QImage displayBefore, QImage after)
-        : m_s(s), m_edit(edit), m_baseBefore(std::move(baseBefore)),
-          m_docBefore(std::move(docBefore)), m_displayBefore(std::move(displayBefore)),
-          m_after(std::move(after)) {
-        setText(qtTrId("标注工作台"));
-    }
-    void redo() override {
-        if (m_s) m_s->rebaseTo(m_after);
-        if (m_edit) m_edit->applyImage(m_after);
-    }
-    void undo() override {
-        if (m_s) m_s->restoreState(m_baseBefore, m_docBefore);
-        if (m_edit) m_edit->applyImage(m_displayBefore);
-    }
-
-private:
-    AnnotationSession*   m_s;
-    janus::ui::IImageEditUiService* m_edit;
-    QImage               m_baseBefore;
-    annotation::Document m_docBefore;
-    QImage               m_displayBefore;
-    QImage               m_after;
-};
-
-// 整文档快照命令：redo/undo 切换到对应文档状态并重扁平化。
-class DocCommand final : public QUndoCommand {
-public:
-    DocCommand(AnnotationSession* s, annotation::Document before,
-               annotation::Document after, const QString& text)
-        : m_s(s), m_before(std::move(before)), m_after(std::move(after)) {
-        setText(text);
-    }
-    void undo() override { if (m_s) m_s->apply(m_before); }
-    void redo() override { if (m_s) m_s->apply(m_after); }
-
-private:
-    AnnotationSession*   m_s;
-    annotation::Document m_before;
-    annotation::Document m_after;
-};
 
 class AnnotationPlugin final : public janus::plugin::IPlugin {
 public:
@@ -113,7 +27,7 @@ public:
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
         m.license   = QStringLiteral("Apache-2.0");
-        m.abi       = QStringLiteral("janus-plugin-2.2");
+        m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
         m.load_mode = QStringLiteral("in-process");
@@ -126,7 +40,6 @@ public:
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
-        m_session.setEdit(m_edit);
 
         registerShape(QStringLiteral("com.janus.annotation.rect"),
                       qtTrId("标注：矩形（框选）"),
@@ -153,35 +66,21 @@ public:
         }
 
         registerSimple(QStringLiteral("com.janus.annotation.undo"),
-                       qtTrId("撤销标注"), QStringLiteral("Ctrl+Alt+Shift+Z"),
-                       [this]() { m_undo.undo(); });
+                       qtTrId("撤销编辑"), QStringLiteral("Ctrl+Alt+Shift+Z"),
+                       [this]() { if (m_edit) m_edit->undo(); });
         registerSimple(QStringLiteral("com.janus.annotation.redo"),
-                       qtTrId("重做标注"), QString(),
-                       [this]() { m_undo.redo(); });
+                       qtTrId("重做编辑"), QString(),
+                       [this]() { if (m_edit) m_edit->redo(); });
 
-        // 文档切换/关闭：标注会话与撤销栈作废。
-        if (auto* bus = m_ctx->eventBus()) {
-            const auto reset = [this](const QVariantMap&) {
-                m_undo.clear();
-                m_session.reset();
-            };
-            m_subs << bus->subscribe(
-                QString::fromUtf8(janus::core::topics::kDocumentOpened), reset);
-            m_subs << bus->subscribe(
-                QString::fromUtf8(janus::core::topics::kDocumentClosed), reset);
-        }
+        // The workbench owns vector undo; applied pixels use EditorSession.
         return !m_commandIds.isEmpty();
     }
 
     void shutdown() override {
-        if (m_ctx && m_ctx->eventBus())
-            for (auto id : std::as_const(m_subs)) m_ctx->eventBus()->unsubscribe(id);
-        m_subs.clear();
         if (m_ctx && m_ctx->commands())
             for (const QString& id : std::as_const(m_commandIds))
                 m_ctx->commands()->unregisterCommand(id);
         m_commandIds.clear();
-        m_undo.clear();
         m_edit = nullptr;
         m_ctx = nullptr;
     }
@@ -220,27 +119,25 @@ private:
     }
 
     void commitAdd(const annotation::Item& item) {
-        m_session.ensureBase();
-        const annotation::Document before = m_session.doc();
-        annotation::Document after = before;
+        const auto snapshot = m_edit->captureSnapshot();
+        if (!snapshot.isValid()) return;
+        annotation::Document after;
         after.add(item);
-        m_undo.push(new DocCommand(&m_session, before, std::move(after),
-                                   qtTrId("添加标注")));
+        m_edit->applyImage(after.flatten(snapshot.image), snapshot.version);
     }
 
     // 打开标注工作台对话框；应用后把扁平化结果作为单个撤销单元压栈。
     void onWorkbench() {
         if (!m_edit) return;
-        const QImage before = m_edit->currentImage();
+        const auto snapshot = m_edit->captureSnapshot();
+        const QImage before = snapshot.image;
         if (before.isNull()) return;
         annotation::AnnotationDialog dlg(before, QApplication::activeWindow());
         m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
         if (dlg.exec() != QDialog::Accepted) return;
         const QImage after = dlg.result();
         if (after.isNull() || after == before) return;
-        // 携带会话快照：应用后重定基线，撤销后复原，避免与经典矢量标注互相覆盖。
-        m_undo.push(new WorkbenchCommand(&m_session, m_edit,
-                                         m_session.base(), m_session.doc(), before, after));
+        m_edit->applyImage(after, snapshot.version);
     }
 
     void beginShape(annotation::Type type) {
@@ -260,12 +157,14 @@ private:
     }
 
     void beginText() {
-        if (!m_edit || m_edit->currentImage().isNull()) return;
+        if (!m_edit) return;
+        const auto snapshot = m_edit->captureSnapshot();
+        if (!snapshot.isValid()) return;
         bool ok = false;
         const QString text = QInputDialog::getText(
             nullptr, qtTrId("文字标注"), qtTrId("内容:"),
             QLineEdit::Normal, QString(), &ok);
-        if (!ok || text.isEmpty()) return;
+        if (!ok || text.isEmpty() || !m_edit->isCurrent(snapshot.version)) return;
         m_edit->beginRegionSelection(0.0, [this, text](const QRect& rect) {
             if (!rect.isValid()) return;
             annotation::Item it;
@@ -280,10 +179,7 @@ private:
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
-    AnnotationSession               m_session;
-    QUndoStack                      m_undo;
     QStringList                     m_commandIds;
-    QList<janus::plugin::IEventBus::SubscriptionId> m_subs;
 };
 
 }  // namespace

@@ -333,6 +333,7 @@ void ImageView::setMovie(QMovie* movie) {
         const bool fresh = !m_itemHasAlpha && !m_movieAlphaTested.contains(n);
         if (fresh) m_movieAlphaTested.insert(n);
         updateSourceAndDisplayBase(frame, /*keepAlphaVerdict=*/!fresh);
+        emit animationFrameChanged(frame);
         applyOrientation();
     });
     // 复核修正(中8):适配器在画布连接**之后**建——同一信号按连接序派
@@ -398,6 +399,7 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
                 if (!f.isNull()) {
                     // 装载期已定谳,换帧恒沿用(keep=true)。
                     updateSourceAndDisplayBase(f, /*keepAlphaVerdict=*/true);
+                    emit animationFrameChanged(f);
                     applyOrientation();
                 }
             });

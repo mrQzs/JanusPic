@@ -90,7 +90,7 @@ void MosaicPluginUiTest::blackBlockRegionViaSelectionWithUndo() {
     QAction* blackAct = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT(
         (blackAct = findPluginActionByText(&window, QStringLiteral("黑块"))) != nullptr, 5000);
-    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销马赛克"));
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
     QVERIFY(undoAct);
 
     auto* view = window.findChild<QGraphicsView*>();
@@ -157,7 +157,7 @@ void MosaicPluginUiTest::workbenchAppliesRegionsWithUndo() {
     QTRY_VERIFY_WITH_TIMEOUT(
         (workbenchAct = findPluginActionByText(&window, QStringLiteral("马赛克工作台")))
             != nullptr, 5000);
-    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销马赛克"));
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
     QVERIFY(undoAct);
 
     QTimer::singleShot(0, [] {

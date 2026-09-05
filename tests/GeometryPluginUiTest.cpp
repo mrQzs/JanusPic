@@ -101,8 +101,8 @@ void GeometryPluginUiTest::rotateFlipUndoRedoRoundTrip() {
     QTRY_VERIFY_WITH_TIMEOUT(
         (rotateAct = findPluginActionByText(&window, QStringLiteral("顺时针旋转 90°"))) != nullptr, 5000);
     QAction* flipHAct = findPluginActionByText(&window, QStringLiteral("水平翻转"));
-    QAction* undoAct  = findPluginActionByText(&window, QStringLiteral("撤销变换"));
-    QAction* redoAct  = findPluginActionByText(&window, QStringLiteral("重做变换"));
+    QAction* undoAct  = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
+    QAction* redoAct  = findPluginActionByText(&window, QStringLiteral("重做编辑"));
     QVERIFY(flipHAct);
     QVERIFY(undoAct);
     QVERIFY(redoAct);
@@ -163,7 +163,7 @@ void GeometryPluginUiTest::cropViaRubberBandAppliesWithUndo() {
     QTRY_VERIFY_WITH_TIMEOUT(
         (cropAct = findPluginActionByText(&window, QStringLiteral("裁剪（自由）"))) != nullptr,
         5000);
-    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销变换"));
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
     QVERIFY(undoAct);
 
     // 中央画布是 QGraphicsView（基类公开 API 足够驱动拖拽）。
@@ -229,7 +229,7 @@ void GeometryPluginUiTest::cropRotateWorkbenchAppliesWithUndo() {
     QTRY_VERIFY_WITH_TIMEOUT(
         (workbenchAct = findPluginActionByText(&window, QStringLiteral("裁剪 / 旋转工作台")))
             != nullptr, 5000);
-    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销变换"));
+    QAction* undoAct = findPluginActionByText(&window, QStringLiteral("撤销编辑"));
     QVERIFY(undoAct);
 
     // exec() 模态阻塞：先排队一个任务进它的嵌套事件循环，找到对话框点“应用裁剪”。

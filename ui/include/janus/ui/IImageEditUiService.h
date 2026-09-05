@@ -1,6 +1,7 @@
 #pragma once
 
 #include "janus/ui/janus_ui_export.h"
+#include "janus/core/EditorSession.h"
 
 #include <QImage>
 #include <QRect>
@@ -20,7 +21,8 @@ public:
     // 当前显示的源图（动画时为当前帧）；无打开文档返回空图。
     virtual QImage currentImage() const = 0;
 
-    // 用编辑结果替换当前显示图。空图或无打开文档返回 false。
+    // Immediate GUI-only compatibility entry. Dialogs/workers MUST use the
+    // versioned overload below; an unversioned result has no source identity.
     virtual bool applyImage(const QImage& image) = 0;
 
     // P11 切片 3：进入交互式矩形区域圈选（aspectRatio>0 锁定屏幕纵横比）。
@@ -33,6 +35,18 @@ public:
     // 切品红编辑态（ThemeAccent::Editor），全部关闭/销毁后回看图青（Viewer）。
     // 空指针忽略；重复登记幂等。ABI 追加：保持尾部。
     virtual void adoptEditorDialog(QWidget* dialog) = 0;
+
+    // ABI 2.3: capture once before a dialog/worker starts. Only value snapshots
+    // cross threads; validation and application both run on the GUI thread.
+    // Pauses a playing animation at the captured frame (playback can be resumed
+    // via its controls); currentImage() remains a non-pausing read operation.
+    virtual janus::core::EditorSnapshot captureSnapshot() const = 0;
+    virtual bool isCurrent(const janus::core::EditorVersion& expected) const = 0;
+    virtual bool applyImage(const QImage& image,
+                            const janus::core::EditorVersion& expected) = 0;
+    // Plugin-specific undo/redo entry points share the same editor history.
+    virtual bool undo() = 0;
+    virtual bool redo() = 0;
 };
 
 }  // namespace janus::ui

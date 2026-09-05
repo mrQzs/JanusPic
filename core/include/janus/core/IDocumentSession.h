@@ -73,6 +73,11 @@ public:
     // T8:彼时新方法被插件侧消费才 bump manifest ABI)。
     virtual qint64  cacheUsedBytes() const = 0;
     virtual qint64  cacheBudgetBytes() const = 0;
+
+    // GUI-thread state stamp. Advances synchronously on navigation intent,
+    // close, and decoded-frame/error commits (including same-path reopen).
+    // Editor consumers must compare this too: queued UI events can lag behind.
+    virtual quint64 stateRevision() const = 0;
 };
 
 // EventBus topics emitted by the default document session implementation.
@@ -98,7 +103,8 @@ inline constexpr auto kDirectoryScanCompleted = "directory.scanCompleted";
 inline constexpr auto kSlideshowRequested = "slideshow.requested";
 
 // 请求对当前显示图弹出安全另存为(编辑对话框「应用并另存为…」发布,
-// MainWindow 订阅并走既有另存为流程)。空 payload。
+// MainWindow 订阅并走既有另存为流程)。payload: {"editorVersion": EditorVersion}，
+// 排队期间版本变更则丢弃，避免另存为被错误转移到后打开的图片。
 inline constexpr auto kSaveAsRequested = "save-as.requested";
 }  // namespace topics
 

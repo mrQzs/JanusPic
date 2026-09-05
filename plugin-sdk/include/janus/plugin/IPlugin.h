@@ -53,5 +53,5 @@ public:
         try { delete p; } catch (...) {}                                         \
     }                                                                           \
     JANUS_PLUGIN_C_EXPORT const char* janus_plugin_abi() noexcept {             \
-        return "janus-plugin-2.2";                                              \
+        return "janus-plugin-2.3";                                              \
     }

@@ -8,7 +8,7 @@ public:
         m.id = QStringLiteral("com.janus.test-compatible");
         m.name = QStringLiteral("Compatible Test Plugin");
         m.version = QStringLiteral("1.0.0");
-        m.abi = QStringLiteral("janus-plugin-2.2");
+        m.abi = QStringLiteral("janus-plugin-2.3");
         m.load_mode = QStringLiteral("in-process");
         return m;
     }
