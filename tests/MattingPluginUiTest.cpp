@@ -1,0 +1,228 @@
+// P82 本地抠图端到端：真实插件装载 -> 白底主体异步预览 -> 应用透明背景
+// -> 宿主统一撤销恢复原图 -> 插件卸载无服务、命令或对话框残留。
+
+#include "MenuTestSupport.h"
+
+#include "janus/ui/MainWindow.h"
+
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/IMattingService.h"
+#include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IImageEditUiService.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDir>
+#include <QImage>
+#include <QPointer>
+#include <QPushButton>
+#include <QSlider>
+#include <QTemporaryDir>
+
+using namespace janus;
+
+namespace {
+
+constexpr int kImageWidth = 2400;
+constexpr int kImageHeight = 72;
+constexpr int kSubjectLeft = 600;
+constexpr int kSubjectRight = 1800;
+constexpr int kSubjectCenter = 1200;
+
+QString writeWhiteBackgroundSubject(const QDir& dir) {
+    // Wide but low-pixel-count fixture: forces the 1200 px preview proxy to
+    // scale by exactly 0.5 without making the full-resolution E2E expensive.
+    QImage image(kImageWidth, kImageHeight, QImage::Format_ARGB32);
+    image.fill(Qt::white);
+    for (int y = 18; y < 54; ++y)
+        for (int x = kSubjectLeft; x < kSubjectRight; ++x)
+            image.setPixelColor(x, y, Qt::red);
+
+    const QString path = dir.absoluteFilePath(QStringLiteral("matting.png"));
+    if (!image.save(path, "PNG")) qFatal("failed to write matting test image");
+    return path;
+}
+
+using janus::test::findPluginActionByText;
+
+}  // namespace
+
+class MattingPluginUiTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void applyUndoAndUnloadLeavesNoResidue();
+};
+
+void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    QDir dir(temporary.path());
+    const QString path = writeWhiteBackgroundSubject(dir);
+
+    base::ConfigStore config(QStringLiteral("JanusPicTest"),
+                             QStringLiteral("MattingPluginUi"));
+    config.set(QStringLiteral("plugins/favorites/dbPath"),
+               dir.absoluteFilePath(QStringLiteral("favorites.db")));
+    config.sync();
+    core::CoreContext context(&base::Logger::instance(), &config);
+    context.registerBuiltinImageSources();
+
+    ui::MainWindow window(&context);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&context);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    bool active = false;
+    for (const auto& entry : plugins.entries()) {
+        if (entry.metadata.id == QStringLiteral("com.janus.ai-matting"))
+            active = entry.state == plugin::PluginState::Active;
+    }
+    QVERIFY2(active, "matting 插件未激活");
+    QVERIFY2(context.services()->get<plugin::IMattingService>(),
+             "IMattingService 未注册");
+
+    auto* edit = context.services()->get<ui::IImageEditUiService>();
+    auto* openedProbe = window.findChild<QAction*>(QStringLiteral("actFileRename"));
+    auto* undo = window.findChild<QAction*>(QStringLiteral("actEditUndo"));
+    QVERIFY(edit);
+    QVERIFY(openedProbe);
+    QVERIFY(undo);
+    QVERIFY(context.navigator()->setCurrent(path));
+    QVERIFY(context.document()->open(path));
+
+    // currentImage 会早于 MainWindow 的 queued opened 处理器可见；同时等一个
+    // document-open 动作启用，确保撤销栈已经以原图建立基线。
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !edit->currentImage().isNull()
+            && edit->currentImage().size() == QSize(kImageWidth, kImageHeight)
+            && edit->currentImage().pixelColor(0, 0) == QColor(Qt::white)
+            && edit->currentImage().pixelColor(kSubjectCenter, 36) == QColor(Qt::red)
+            && openedProbe->isEnabled(),
+        5000);
+    QVERIFY(!undo->isEnabled());
+
+    QAction* removeBackground = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (removeBackground = findPluginActionByText(
+             &window, QStringLiteral("抠图 / 移除背景"))) != nullptr,
+        5000);
+    QPointer<QAction> commandGuard(removeBackground);
+    // Closing synchronously before the constructor's zero-delay preview must
+    // seal the dialog.  Keep it alive deliberately so a hidden late preview is
+    // observable instead of being masked by WA_DeleteOnClose.
+    removeBackground->trigger();
+    auto* earlyCloseDialog =
+        window.findChild<QDialog*>(QStringLiteral("mattingDialog"));
+    QVERIFY(earlyCloseDialog);
+    QPointer<QDialog> earlyCloseGuard(earlyCloseDialog);
+    auto* earlyPicker = earlyCloseDialog->findChild<QPushButton*>(
+        QStringLiteral("matPickBackground"));
+    QVERIFY(earlyPicker);
+    QVERIFY(!earlyPicker->isEnabled());
+    earlyCloseDialog->setAttribute(Qt::WA_DeleteOnClose, false);
+    QVERIFY(earlyCloseDialog->close());
+    QVERIFY(!earlyCloseDialog->isVisible());
+    QVERIFY(!earlyCloseDialog->property("busy").toBool());
+    QVERIFY(!earlyCloseDialog->property("previewReady").toBool());
+    QTest::qWait(350);  // exceeds the 180 ms debounce; negative assertion
+    QVERIFY(!earlyCloseDialog->property("busy").toBool());
+    QVERIFY(!earlyCloseDialog->property("previewReady").toBool());
+
+    // Triggering again synchronously disposes the intentionally retained,
+    // hidden dialog and creates a fresh workbench.
+    removeBackground->trigger();
+    QVERIFY(earlyCloseGuard.isNull());
+
+    QDialog* rawDialog = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (rawDialog = window.findChild<QDialog*>(QStringLiteral("mattingDialog")))
+                != nullptr
+            && rawDialog->isVisible(),
+        5000);
+    QPointer<QDialog> dialog(rawDialog);
+    auto* apply = rawDialog->findChild<QPushButton*>(QStringLiteral("matApply"));
+    auto* tolerance = rawDialog->findChild<QSlider*>(QStringLiteral("matTolerance"));
+    auto* pick = rawDialog->findChild<QPushButton*>(
+        QStringLiteral("matPickBackground"));
+    auto* automatic = rawDialog->findChild<QPushButton*>(
+        QStringLiteral("matAutoSample"));
+    QVERIFY(apply);
+    QVERIFY(tolerance);
+    QVERIFY(pick);
+    QVERIFY(automatic);
+
+    // previewReady 表示当前一代参数对应的预览已经落地；不匹配易变的状态文案。
+    QTRY_VERIFY_WITH_TIMEOUT(rawDialog->property("previewReady").toBool(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
+    QVERIFY(apply->isEnabled());
+    QCOMPARE(rawDialog->property("previewScale").toDouble(), 0.5);
+    QCOMPARE(rawDialog->property("previewFeatherRadius").toInt(), 1);
+
+    // Parameter changes enter debounce synchronously.  Arming the picker before
+    // a worker starts must cancel that pending work and clear busy immediately.
+    tolerance->setValue(tolerance->value() + 1);
+    QVERIFY(rawDialog->property("busy").toBool());
+    QVERIFY(!rawDialog->property("previewReady").toBool());
+    QVERIFY(pick->isEnabled());
+    pick->click();
+    QVERIFY(pick->isChecked());
+    QVERIFY(!rawDialog->property("busy").toBool());
+    QVERIFY(!rawDialog->property("previewReady").toBool());
+    QVERIFY(!apply->isEnabled());
+
+    automatic->click();
+    QTRY_VERIFY_WITH_TIMEOUT(rawDialog->property("previewReady").toBool(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
+    QVERIFY(apply->isEnabled());
+    apply->click();
+    QVERIFY(dialog);
+    QVERIFY(dialog->property("busy").toBool());
+    QVERIFY(!apply->isEnabled());
+
+    QTRY_VERIFY_WITH_TIMEOUT(dialog.isNull(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT([edit] {
+        const QImage current = edit->currentImage();
+        return !current.isNull() && current.hasAlphaChannel()
+            && current.pixelColor(0, 0).alpha() == 0
+            && current.pixelColor(kSubjectCenter, 36).alpha() > 0;
+    }(), 5000);
+
+    QTRY_VERIFY_WITH_TIMEOUT(undo->isEnabled(), 5000);
+    undo->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT([edit] {
+        const QImage current = edit->currentImage();
+        return current.size() == QSize(kImageWidth, kImageHeight)
+            && current.pixelColor(0, 0) == QColor(Qt::white)
+            && current.pixelColor(kSubjectCenter, 36) == QColor(Qt::red)
+            && current.pixelColor(0, 0).alpha() == 255
+            && current.pixelColor(kSubjectCenter, 36).alpha() == 255;
+    }(), 5000);
+
+    plugins.unloadAll();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        context.services()->get<plugin::IMattingService>() == nullptr, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(commandGuard.isNull(), 5000);
+    QVERIFY(window.findChild<QDialog*>(QStringLiteral("mattingDialog")) == nullptr);
+    QVERIFY(findPluginActionByText(&window, QStringLiteral("移除背景")) == nullptr);
+}
+
+int main(int argc, char** argv) {
+    QApplication application(argc, argv);
+    MattingPluginUiTest testCase;
+    return QTest::qExec(&testCase, argc, argv);
+}
+
+#include "MattingPluginUiTest.moc"

@@ -285,8 +285,10 @@ void QrCodeDialog::selectDecoded(int row) {
     const DecodedCode& code = m_codes[row];
     QString shown = code.text;
     if (!code.validUtf8) {
-        shown += qtTrId("\n\n原始字节（十六进制）：\n%1")
-                     .arg(QString::fromLatin1(code.payload.toHex(' ')));
+        shown += QStringLiteral("\n\n");
+        shown += qtTrId("原始字节（十六进制）：%1%2")
+                     .arg(QStringLiteral("\n"),
+                          QString::fromLatin1(code.payload.toHex(' ')));
     }
     m_decodedText->setPlainText(shown);
     updateUrlAction();

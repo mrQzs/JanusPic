@@ -22,6 +22,22 @@ QImage sample(int w, int h) {
     return img;
 }
 
+class FakeMattingService final : public janus::plugin::IMattingService {
+public:
+    mutable int calls = 0;
+    bool fail = false;
+    QImage apply(const QImage& source, const Options& options,
+                 const std::atomic_bool* cancel) const override {
+        ++calls;
+        if (fail || (cancel && cancel->load(std::memory_order_acquire))) return {};
+        QImage out = source.convertToFormat(QImage::Format_ARGB32);
+        out.setPixelColor(0, 0, QColor(1, 2, 3, 0));
+        lastOptions = options;
+        return out;
+    }
+    mutable Options lastOptions;
+};
+
 }  // namespace
 
 class BatchEngineTest : public QObject {
@@ -143,6 +159,35 @@ private slots:
         QCOMPARE(out.size(), src.size());
         QCOMPARE(out.pixelColor(32, 24), src.pixelColor(32, 24));
     }
+    void removeBackgroundUsesSharedServiceAndSupportsCancellation() {
+        FakeMattingService matting;
+        Services services;
+        services.matting = &matting;
+        Step step;
+        step.type = StepType::RemoveBackground;
+        step.mattingTolerance = 51;
+        step.mattingFeatherRadius = 4;
+        const QImage out = applyPipeline(sample(12, 8), {step}, services, 0, {});
+        QCOMPARE(matting.calls, 1);
+        QCOMPARE(matting.lastOptions.colorTolerance, 51);
+        QCOMPARE(matting.lastOptions.featherRadius, 4);
+        QCOMPARE(out.pixelColor(0, 0).alpha(), 0);
+
+        std::atomic_bool cancelled{true};
+        QVERIFY(applyPipeline(sample(12, 8), {step}, services, 0, {},
+                              &cancelled).isNull());
+        QCOMPARE(matting.calls, 1);
+
+        // A requested matting step is never an optional no-op: a missing or
+        // failed service must fail the whole image instead of exporting the
+        // untouched source and reporting success.
+        services.matting = nullptr;
+        QVERIFY(applyPipeline(sample(12, 8), {step}, services, 0, {}).isNull());
+        services.matting = &matting;
+        matting.fail = true;
+        QVERIFY(applyPipeline(sample(12, 8), {step}, services, 0, {}).isNull());
+        QCOMPARE(matting.calls, 2);
+    }
     void stepSummariesMatchDesignPhrasing() {
         Step r; r.type = StepType::Resize;
         QCOMPARE(stepSummary(r), QStringLiteral("长边 2048 px · Lanczos · 不放大"));
@@ -173,6 +218,26 @@ private slots:
             QString(), &skipped);
         QVERIFY(skipped);
         QVERIFY(second.isEmpty());
+    }
+    void writeOutputRejectsTransparentJpeg() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QImage transparent = sample(32, 20);
+        transparent.setPixelColor(0, 0, QColor(10, 20, 30, 0));
+        OutputSpec spec;
+        spec.dir = tmp.path();
+        spec.nameTemplate = QStringLiteral("cutout");
+        spec.format = QStringLiteral("jpg");
+        spec.keepExif = false;  // exercise the direct QImageWriter branch
+        bool skipped = true;
+        QString note;
+        const QString written = writeOutput(
+            transparent, QStringLiteral("D:/x/shot.png"), spec, 1,
+            QString(), &skipped, &note);
+        QVERIFY(written.isEmpty());
+        QVERIFY(!skipped);
+        QVERIFY(note.contains(QStringLiteral("不支持透明背景")));
+        QVERIFY(!QFile::exists(
+            QDir(tmp.path()).absoluteFilePath(QStringLiteral("cutout.jpg"))));
     }
     void writeOutputJpegWithKeepExifFromPlainSource() {
         // 源无 EXIF：KeepShooting 退化为全擦除，仍应成功写盘。

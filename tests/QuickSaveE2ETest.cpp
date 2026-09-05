@@ -17,6 +17,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSettings>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -30,6 +31,18 @@ QString writeImage(const QDir& dir, const QString& name, int w, int h, QColor c)
     const QString p = dir.absoluteFilePath(name);
     if (!im.save(p, "PNG")) qFatal("failed to write test image: %s", qPrintable(p));
     return p;
+}
+
+QString writeTransparentImage(const QDir& dir, const QString& name) {
+    QImage image(64, 48, QImage::Format_ARGB32);
+    image.fill(QColor(20, 40, 60, 0));
+    for (int y = 12; y < 36; ++y)
+        for (int x = 16; x < 48; ++x)
+            image.setPixelColor(x, y, QColor(220, 40, 30, 255));
+    const QString path = dir.absoluteFilePath(name);
+    if (!image.save(path, "PNG"))
+        qFatal("failed to write transparent test image: %s", qPrintable(path));
+    return path;
 }
 
 void resetTestSettings(const QString& application) {
@@ -64,6 +77,7 @@ private slots:
     void menuDisabledUntilDocumentOpen();
     void savesPngNextToOriginalWithConflictSuffix();
     void savesJpgWithExtension();
+    void transparentJpgQuickSaveFallsBackToPng();
     void customOutputDirFromConfig();
     void overwriteConfirmOffersThreeChoices();   // A5:覆盖/保留两者/取消
 };
@@ -152,6 +166,45 @@ void QuickSaveE2ETest::savesJpgWithExtension() {
     const QString expect = dir.absoluteFilePath(QStringLiteral("img.jpg"));
     QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(expect), 5000);
     QCOMPARE(QImage(expect).size(), QSize(64, 48));
+}
+
+void QuickSaveE2ETest::transparentJpgQuickSaveFallsBackToPng() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = writeTransparentImage(
+        dir, QStringLiteral("cutout.png"));
+
+    resetTestSettings(QStringLiteral("QuickSaveTransparent"));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("QuickSaveTransparent"));
+    // The source PNG already occupies the preferred safe path; keep quick-save
+    // dialog-free and verify that normal conflict numbering still applies.
+    cfg.set(QStringLiteral("ui/general/confirmOverwrite"), false);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    ctx.navigator()->setCurrent(path);
+    QVERIFY(ctx.document()->open(path));
+    QMenu* quickSave = findQuickSaveMenu(&window);
+    QVERIFY(quickSave);
+    QTRY_VERIFY_WITH_TIMEOUT(quickSave->menuAction()->isEnabled(), 5000);
+    QAction* jpg = findFormatAction(quickSave, QStringLiteral("JPG"));
+    QVERIFY(jpg);
+    jpg->trigger();
+
+    const QString expected =
+        dir.absoluteFilePath(QStringLiteral("cutout (1).png"));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(expected), 5000);
+    QVERIFY(!QFile::exists(
+        dir.absoluteFilePath(QStringLiteral("cutout.jpg"))));
+    const QImage roundTrip(expected);
+    QVERIFY(!roundTrip.isNull());
+    QCOMPARE(roundTrip.pixelColor(0, 0).alpha(), 0);
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("PNG")));
 }
 
 void QuickSaveE2ETest::customOutputDirFromConfig() {

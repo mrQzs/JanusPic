@@ -3,6 +3,7 @@
 #include "janus/plugin/IAutoEnhanceService.h"
 #include "janus/plugin/IFilterService.h"
 #include "janus/plugin/IFrameService.h"
+#include "janus/plugin/IMattingService.h"
 #include "janus/plugin/IResizeService.h"
 #include "janus/plugin/IWatermarkService.h"
 
@@ -11,6 +12,8 @@
 #include <QSize>
 #include <QString>
 #include <QVector>
+
+#include <atomic>
 
 // P20 批处理引擎：流水线步骤（复用既有插件服务）+ 命名模板 + 冲突策略 +
 // 输出编码。纯函数/值类型，UI 与执行调度在 BatchDialog/BatchRunner。
@@ -26,6 +29,7 @@ enum class StepType {
     CropRatio,     // 裁剪比例：统一裁切 W:H · 居中
     Frame,         // 添加边框：白色 N% 描边 (+ EXIF 铭牌)
     AutoEnhance,   // 自动增强：一键对比度/白平衡
+    RemoveBackground, // 抠图：边缘自动取样并输出透明背景
     RotateExif,    // 旋转/拉直：按 EXIF 方向自动校正
     Filter,        // 套用滤镜：滤镜名 + 强度
 };
@@ -43,6 +47,9 @@ struct Step {
     double  cropW = 3.0, cropH = 2.0;              // CropRatio（居中）
     double  framePercent = 0.04;                   // Frame（白 4% 描边）
     bool    frameExifCaption = true;               // Frame：EXIF 铭牌
+    int     mattingTolerance = 36;                 // RemoveBackground
+    int     mattingFeatherRadius = 2;              // RemoveBackground
+    bool    mattingDecontaminateEdges = true;      // RemoveBackground
 };
 
 QString stepTitle(StepType type);
@@ -57,13 +64,15 @@ struct Services {
     const janus::plugin::IWatermarkService*   watermark = nullptr;
     const janus::plugin::IFrameService*       frame     = nullptr;
     const janus::plugin::IAutoEnhanceService* enhance   = nullptr;
+    const janus::plugin::IMattingService*     matting   = nullptr;
 };
 
 // 依序应用全部启用步骤。exifOrientation：EXIF 1..8（RotateExif 用，0/1 不动）；
 // exifCaption：Frame 步骤铭牌文案（frameExifCaption 时使用）。
 QImage applyPipeline(const QImage& src, const QVector<Step>& steps,
                      const Services& svc, int exifOrientation,
-                     const QString& exifCaption);
+                     const QString& exifCaption,
+                     const std::atomic_bool* cancel = nullptr);
 
 // 命名模板令牌：{name} {seq} {date} {wxh} {preset}。seq 两位补零起步。
 QString renderName(const QString& tmpl, const QString& baseName, int seq,

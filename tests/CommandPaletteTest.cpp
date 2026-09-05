@@ -553,6 +553,9 @@ private slots:
         QVERIFY(kw.contains(QStringLiteral("tiaose")));
         janus::ui::designMetaFor(QStringLiteral("添加水印"), &kw, &code);
         QCOMPARE(code, QStringLiteral("P16"));
+        janus::ui::designMetaFor(QStringLiteral("抠图 / 移除背景"), &kw, &code);
+        QCOMPARE(code, QStringLiteral("P82"));
+        QVERIFY(kw.contains(QStringLiteral("koutu")));
         janus::ui::designMetaFor(QStringLiteral("不存在的命令"), &kw, &code);
         QVERIFY(kw.isEmpty());
         QVERIFY(code.isEmpty());

@@ -191,6 +191,7 @@ int main(int argc, char** argv) {
     // in-process 插件与宿主同权：只允许随应用同源发布的内置 ID。
     // 额外投放到 plugins/ 的 DLL 在 QLibrary::load 前即被拒绝。
     pluginMgr.requireTrustedPluginIds({
+        QStringLiteral("com.janus.ai-matting"),
         QStringLiteral("com.janus.annotation"),
         QStringLiteral("com.janus.auto-enhance"),
         QStringLiteral("com.janus.batch"),

@@ -21,7 +21,7 @@ public:
     // 实际写盘结果——KeepShooting 在非 JPEG 输出、源无 EXIF 或无 libexif 时
     // 会退化为全擦除，调用方必须按真实结果提示用户，不能按请求的策略提示。
     enum class Result {
-        Failed,             // 未写盘（编码失败/目标不可写），既有目标文件保持原样
+        Failed,             // 未写盘（含透明度会丢失/编码失败/目标不可写），既有目标保持原样
         SavedClean,         // 已写盘，输出不含任何元数据
         SavedKeptShooting,  // 已写盘，拍摄参数白名单已回填（仅 JPEG）
     };
@@ -34,6 +34,7 @@ public:
     // sourcePath：原文件路径（KeepShooting 时读取其 EXIF）；
     // targetPath：目标完整路径，后缀决定输出格式；
     // quality：有损编码质量 1..100，<=0 取编码器默认（批处理质量滑杆经此生效）。
+    // 实际透明图写往 JPEG/JPG/BMP 等不保留 alpha 的后缀时直接返回 Failed。
     static Result save(const QImage& image, const QString& sourcePath,
                        const QString& targetPath, Strategy strategy,
                        int quality = -1);

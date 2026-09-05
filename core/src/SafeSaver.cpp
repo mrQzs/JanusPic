@@ -1,5 +1,7 @@
 #include "janus/core/SafeSaver.h"
 
+#include "janus/core/ImageExportSafety.h"
+
 #if JANUS_HAS_LIBEXIF
 #include <libexif/exif-content.h>
 #include <libexif/exif-data.h>
@@ -173,13 +175,16 @@ SafeSaver::Result SafeSaver::save(const QImage& image, const QString& sourcePath
                                   const QString& targetPath, Strategy strategy,
                                   int quality) {
     if (image.isNull() || targetPath.isEmpty()) return Result::Failed;
+    const QString suffix = QFileInfo(targetPath).suffix();
+    if (!canExportWithoutDroppingAlpha(image, suffix)) return Result::Failed;
+    const QByteArray format = writerFormat(suffix);
 
     // 先在内存编码：编码失败（如未知后缀）时不会产生任何磁盘副作用。
     QByteArray encoded;
     {
         QBuffer buffer(&encoded);
         buffer.open(QIODevice::WriteOnly);
-        QImageWriter writer(&buffer, writerFormat(QFileInfo(targetPath).suffix()));
+        QImageWriter writer(&buffer, format);
         if (quality > 0) writer.setQuality(std::clamp(quality, 1, 100));
         if (!writer.write(image)) return Result::Failed;
     }
@@ -187,7 +192,7 @@ SafeSaver::Result SafeSaver::save(const QImage& image, const QString& sourcePath
     bool keptShooting = false;
 #if JANUS_HAS_LIBEXIF
     if (strategy == Strategy::KeepShooting && !sourcePath.isEmpty()
-        && writerFormat(QFileInfo(targetPath).suffix()) == "jpeg") {
+        && format == "jpeg") {
         const QByteArray blob = sanitizedExifBlob(sourcePath);
         if (!blob.isEmpty()) {
             const QByteArray spliced = spliceApp1(encoded, blob);

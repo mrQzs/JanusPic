@@ -19,6 +19,8 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QImageWriter>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -120,6 +122,13 @@ bool hasGroup(const ImageMetadata& meta, ExifGroup group) {
     return false;
 }
 
+QImage makeTransparentImage() {
+    QImage image(32, 24, QImage::Format_ARGB32);
+    image.fill(QColor(210, 40, 30, 255));
+    image.setPixelColor(0, 0, QColor(20, 40, 60, 64));
+    return image;
+}
+
 }  // namespace
 
 class SafeSaverTest : public QObject {
@@ -134,6 +143,9 @@ private slots:
     void failureKeepsExistingTarget();
     void overwritesExistingTargetAtomically();
     void nullImageFails();
+    void transparentImageRejectsJpegAndBmpWithoutTouchingTargets();
+    void transparentImagePreservesAlphaFormats();
+    void opaqueArgbCanSaveJpegAndBmp();
 };
 
 void SafeSaverTest::keepShootingSupportedInLibexifBuild() {
@@ -269,6 +281,71 @@ void SafeSaverTest::nullImageFails() {
     QCOMPARE(SafeSaver::save(QImage(), QString(), target, SafeSaver::Strategy::EraseAll),
              SafeSaver::Result::Failed);
     QVERIFY(!QFile::exists(target));
+}
+
+void SafeSaverTest::transparentImageRejectsJpegAndBmpWithoutTouchingTargets() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QImage image = makeTransparentImage();
+    const QStringList suffixes{QStringLiteral("jpg"), QStringLiteral("jpeg"),
+                               QStringLiteral("bmp")};
+    for (const QString& suffix : suffixes) {
+        const QString target = dir.absoluteFilePath(
+            QStringLiteral("existing.") + suffix);
+        {
+            QFile file(target);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("SENTINEL"), qint64(8));
+        }
+
+        QCOMPARE(SafeSaver::save(image, QString(), target,
+                                 SafeSaver::Strategy::EraseAll),
+                 SafeSaver::Result::Failed);
+        QFile file(target);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArrayLiteral("SENTINEL"));
+    }
+}
+
+void SafeSaverTest::transparentImagePreservesAlphaFormats() {
+    QVERIFY(QImageWriter::supportedImageFormats().contains(QByteArrayLiteral("webp")));
+    QVERIFY(QImageWriter::supportedImageFormats().contains(QByteArrayLiteral("tiff")));
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QImage image = makeTransparentImage();
+    QStringList suffixes{QStringLiteral("png"), QStringLiteral("webp"),
+                         QStringLiteral("tif")};
+    if (QImageWriter::supportedImageFormats().contains(QByteArrayLiteral("avif")))
+        suffixes.append(QStringLiteral("avif"));
+    for (const QString& suffix : suffixes) {
+        const QString target = dir.absoluteFilePath(
+            QStringLiteral("transparent.") + suffix);
+        QCOMPARE(SafeSaver::save(image, QString(), target,
+                                 SafeSaver::Strategy::EraseAll),
+                 SafeSaver::Result::SavedClean);
+        const QImage roundTrip(target);
+        QVERIFY2(!roundTrip.isNull(), qPrintable(suffix));
+        QVERIFY2(roundTrip.pixelColor(0, 0).alpha() < 255, qPrintable(suffix));
+    }
+}
+
+void SafeSaverTest::opaqueArgbCanSaveJpegAndBmp() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    QImage opaque(32, 24, QImage::Format_ARGB32);
+    opaque.fill(QColor(10, 80, 170, 255));
+    QVERIFY(opaque.hasAlphaChannel());
+
+    for (const QString& suffix : {QStringLiteral("jpg"), QStringLiteral("bmp")}) {
+        const QString target = dir.absoluteFilePath(QStringLiteral("opaque.") + suffix);
+        QCOMPARE(SafeSaver::save(opaque, QString(), target,
+                                 SafeSaver::Strategy::EraseAll),
+                 SafeSaver::Result::SavedClean);
+        QVERIFY(!QImage(target).isNull());
+    }
 }
 
 QTEST_MAIN(SafeSaverTest)

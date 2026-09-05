@@ -27,6 +27,8 @@
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
+#include <utility>
+
 using batch_engine::Step;
 using batch_engine::StepType;
 
@@ -273,6 +275,7 @@ QWidget* BatchDialog::buildPipelineColumn() {
         {StepType::CropRatio,   qtTrId("统一裁切到 3 : 2 · 居中")},
         {StepType::Frame,       qtTrId("白色 4% 描边 + EXIF 铭牌")},
         {StepType::AutoEnhance, qtTrId("一键对比度 / 白平衡")},
+        {StepType::RemoveBackground, qtTrId("自动边缘取样 · 透明 PNG")},
         {StepType::RotateExif,  qtTrId("按 EXIF 方向自动校正")},
         {StepType::Filter,      qtTrId("套用内置滤镜")},
     };
@@ -696,6 +699,14 @@ void BatchDialog::addStep(StepType type) {
         s.presetName = qtTrId("黑白");
         s.strength = 0.7;
     }
+    // 抠图默认产出透明像素；自动切到 PNG，避免 JPEG 静默丢失 alpha。
+    if (type == StepType::RemoveBackground) {
+        m_fmt = QStringLiteral("png");
+        for (int i = 0; i < m_fmtCards.size(); ++i)
+            m_fmtCards[i]->setChecked(i == 1);
+        if (m_qualityRow) m_qualityRow->setVisible(false);
+        refreshNamePreview();
+    }
     m_steps.push_back(s);
     refreshPipelineList();
 }
@@ -724,12 +735,40 @@ batch_engine::Services BatchDialog::services() const {
         svc.watermark = locator->get<janus::plugin::IWatermarkService>();
         svc.frame     = locator->get<janus::plugin::IFrameService>();
         svc.enhance   = locator->get<janus::plugin::IAutoEnhanceService>();
+        svc.matting   = locator->get<janus::plugin::IMattingService>();
     }
     return svc;
 }
 
 void BatchDialog::startProcessing() {
     if (m_running || m_queue.isEmpty()) return;
+
+    bool hasTransparentMatting = false;
+    for (const Step& step : std::as_const(m_steps)) {
+        if (step.enabled && step.type == StepType::RemoveBackground) {
+            hasTransparentMatting = true;
+            break;
+        }
+    }
+
+    // A user can select JPG again after adding the matting step. Do not silently
+    // flatten its transparent output: switch back to the universally available
+    // lossless alpha format immediately before freezing the run specification.
+    if (hasTransparentMatting && m_fmt == QStringLiteral("jpg")) {
+        m_fmt = QStringLiteral("png");
+        for (int i = 0; i < m_fmtCards.size(); ++i)
+            m_fmtCards[i]->setChecked(i == 1);
+        if (m_qualityRow) m_qualityRow->setVisible(false);
+        refreshNamePreview();
+    }
+
+    const batch_engine::Services runServices = services();
+    if (hasTransparentMatting && !runServices.matting) {
+        m_statusText->setText(
+            qtTrId("抠图服务不可用 · 请确认背景移除插件已启用"));
+        return;
+    }
+
     const QString outDir = m_outDir->text();
     if (outDir.isEmpty() || !QDir().mkpath(outDir)) {
         m_statusText->setText(qtTrId("输出位置无效 · 请先选择输出文件夹"));
@@ -742,7 +781,7 @@ void BatchDialog::startProcessing() {
     m_okCount = m_skipCount = m_failCount = 0;
     m_seq = 0;
     m_runSteps = m_steps;
-    m_runServices = services();
+    m_runServices = runServices;
     m_runSpec = outputSpec();
     m_runKeepSubdirs = m_keepSubdirs->isChecked();
     m_runSources = m_ctx ? m_ctx->imageSources() : nullptr;
@@ -832,7 +871,7 @@ void BatchDialog::processNext() {
                     caption = parts.join(QStringLiteral(" · "));
                 }
                 const QImage out = batch_engine::applyPipeline(
-                    src, steps, svc, meta.orientation, caption);
+                    src, steps, svc, meta.orientation, caption, cancelled.get());
                 if (wasCancelled())
                     return {index, WorkState::Cancelled, qtTrId("任务已取消")};
                 if (out.isNull())
@@ -859,7 +898,8 @@ void BatchDialog::processNext() {
                 if (skipped)
                     return {index, WorkState::Skip,
                             note.isEmpty() ? qtTrId("同名冲突 · 跳过") : note};
-                return {index, WorkState::Err, qtTrId("写盘失败")};
+                return {index, WorkState::Err,
+                        note.isEmpty() ? qtTrId("写盘失败") : note};
             };
             try {
                 return process();

@@ -5,6 +5,7 @@ set(_public_headers
     include/janus/core/IDocumentSession.h
     include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
+    include/janus/core/ImageExportSafety.h
     include/janus/core/ImageMetadata.h
     include/janus/core/Precision.h
     include/janus/core/QuickSaver.h
@@ -34,6 +35,7 @@ set(_sources
     src/DirectoryNavigator.h
     src/DocumentSession.cpp
     src/DocumentSession.h
+    src/ImageExportSafety.cpp
     src/ImageMetadata.cpp
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h

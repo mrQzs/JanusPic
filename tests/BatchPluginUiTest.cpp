@@ -23,6 +23,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -176,6 +177,40 @@ void BatchPluginUiTest::queuePipelineProcessAndSummary() {
         status->text().startsWith(QStringLiteral("完成")), 15000);
     QVERIFY(QFile::exists(QDir(outDir).absoluteFilePath(
         QStringLiteral("a_web_2.jpg"))));
+
+    // Adding matting selects PNG. Even if the user subsequently selects JPG,
+    // starting the run must switch back to PNG before the immutable run spec is
+    // captured, otherwise the transparent result would be silently flattened.
+    auto* addOp = dlg->findChild<QPushButton*>(QStringLiteral("batchAddOp"));
+    QVERIFY(addOp && addOp->menu());
+    QAction* mattingAction = nullptr;
+    for (QAction* action : addOp->menu()->actions()) {
+        if (action->text().startsWith(QStringLiteral("抠图 / 移除背景"))) {
+            mattingAction = action;
+            break;
+        }
+    }
+    QVERIFY(mattingAction);
+    mattingAction->trigger();
+    auto* jpgCard = dlg->findChild<QPushButton*>(QStringLiteral("batchFmtJPG"));
+    auto* pngCard = dlg->findChild<QPushButton*>(QStringLiteral("batchFmtPNG"));
+    QVERIFY(jpgCard && pngCard);
+    QVERIFY(pngCard->isChecked());
+    QTest::mouseClick(jpgCard, Qt::LeftButton);
+    QVERIFY(jpgCard->isChecked());
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startProcessing", Qt::DirectConnection));
+    QVERIFY2(pngCard->isChecked(), "matting run must preserve alpha via PNG");
+    QVERIFY(!jpgCard->isChecked());
+    auto* cancelBtn = dlg->findChild<QPushButton*>(QStringLiteral("batchCancel"));
+    QVERIFY(cancelBtn);
+    QTest::mouseClick(cancelBtn, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith(QStringLiteral("已取消")), 3000);
+
+    // Restore a lightweight pipeline for the unload-race check below.
+    auto* resetPipe = dlg->findChild<QPushButton*>(QStringLiteral("batchResetPipe"));
+    QVERIFY(resetPipe);
+    QTest::mouseClick(resetPipe, Qt::LeftButton);
+    QTest::mouseClick(jpgCard, Qt::LeftButton);
 
     // 离屏视觉核对:设 JANUS_SNAP_DIR 时存工作台帧。
     if (const QByteArray snapDir = qgetenv("JANUS_SNAP_DIR"); !snapDir.isEmpty()) {

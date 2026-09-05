@@ -35,7 +35,7 @@ class IImageSourceRegistry;
 
 // P20 批处理工作台：三栏（任务队列 | 处理流水线 | 输出设置）+ 底部进度。
 // 流水线复用跨插件服务（IResizeService/IFilterService/IWatermarkService/
-// IFrameService/IAutoEnhanceService，缺席步骤降级）；逐张事件循环推进，
+// IFrameService/IAutoEnhanceService/IMattingService，缺席步骤降级）；逐张事件循环推进，
 // 可取消；全部操作非破坏，仅写输出副本。
 class BatchDialog final : public QDialog {
     Q_OBJECT

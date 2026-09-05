@@ -97,7 +97,7 @@ add_subdirectory(tests)
 # test, while update_translations remains available for maintainers.
 set(_janus_translation_sources
     JanusPic janus-base janus-plugin-sdk janus-core janus-ui
-    sorting favorites keybindings geometry resize color-adjust auto-enhance
+    sorting favorites keybindings geometry resize color-adjust auto-enhance ai-matting
     mosaic watermark annotation frame filters redeye magnifier convert batch
     palette image-to-pdf long-image-split collage screenshot qrcode)
 set(_janus_translation_extra_sources)

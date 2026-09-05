@@ -2875,3 +2875,27 @@ add_dependencies(tQrCodePluginUi qrcode)
 add_test(NAME QrCodePluginUi COMMAND tQrCodePluginUi)
 set_tests_properties(QrCodePluginUi PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# P82 轻量本地抠图：边界连通色键/软 alpha/取消护栏，以及真实插件
+# 的异步预览、全尺寸应用与宿主撤销闭环。
+add_executable(tMattingEngine
+    MattingEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/matting/src/MattingEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/matting/src/MattingEngine.h
+)
+target_include_directories(tMattingEngine PRIVATE
+    ${CMAKE_SOURCE_DIR}/plugins/matting/src
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
+target_link_libraries(tMattingEngine PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME MattingEngine COMMAND tMattingEngine)
+set_tests_properties(MattingEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+add_executable(tMattingPluginUi MattingPluginUiTest.cpp)
+target_link_libraries(tMattingPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base
+    janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_dependencies(tMattingPluginUi ai-matting)
+add_test(NAME MattingPluginUi COMMAND tMattingPluginUi)
+set_tests_properties(MattingPluginUi PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

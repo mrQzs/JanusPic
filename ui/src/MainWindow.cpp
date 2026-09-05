@@ -68,6 +68,7 @@
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/ImageExportSafety.h"
 #include "janus/core/QuickSaver.h"
 #include "janus/core/SafeSaver.h"
 #include "janus/core/RecentFiles.h"
@@ -3714,11 +3715,22 @@ void MainWindow::onSafeSaveAs() {
     const QString suggested = fi.dir().absoluteFilePath(
         fi.baseName() + QStringLiteral("_safe.png"));
 
-    const QString filter = qtTrId(
-        "PNG 图像 (*.png);;JPEG 图像 (*.jpg *.jpeg);;BMP 图像 (*.bmp)");
+    const bool hasTransparency = core::imageHasActualTransparency(img);
+    // Transparent edits (notably background removal) must not be flattened by
+    // an alpha-incapable writer. Keep the normal choices for opaque images;
+    // transparent images get a PNG-first, PNG-only safe-save contract.
+    const QString filter = hasTransparency
+        ? qtTrId("PNG 图像 (*.png)")
+        : qtTrId("PNG 图像 (*.png);;JPEG 图像 (*.jpg *.jpeg);;BMP 图像 (*.bmp)");
     const QString path = QFileDialog::getSaveFileName(
         this, qtTrId("安全另存为 — 无元数据"), suggested, filter);
     if (path.isEmpty()) return;
+    if (!core::canExportWithoutDroppingAlpha(img, QFileInfo(path).suffix())) {
+        QMessageBox::warning(
+            this, qtTrId("格式不支持透明背景"),
+            qtTrId("当前图片包含透明背景，所选格式会丢失透明度。请改用 PNG。"));
+        return;
+    }
 
     // P07：按配置策略擦除元数据，SafeSaver 原子写盘（失败不触碰既有目标文件）。
     // 提示以 save 返回的实际结果为准：keepShooting 在非 JPEG 输出/源无 EXIF/
@@ -3794,6 +3806,13 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     const QImage img = full.image;
     if (img.isNull()) return;
 
+    // Quick-save is intentionally dialog-free. Preserve that contract while
+    // preventing JPG from revealing hidden RGB behind a cutout: transparently
+    // select PNG and report the format change in the completion message.
+    QString outputSuffix = suffix;
+    const bool changedToPng = !core::canExportWithoutDroppingAlpha(img, suffix);
+    if (changedToPng) outputSuffix = QStringLiteral("png");
+
     const QFileInfo fi(doc->currentPath());
     QString dirPath = fi.absolutePath();
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
@@ -3813,7 +3832,7 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     // A5 覆盖前确认:目标同名已存在且开关开(默认)→ 三选(覆盖/保留两者/
     // 取消);关闭开关或无同名 → 维持 P10 契约(自动让位,永不覆盖)。
     const QString target = QDir(dirPath).absoluteFilePath(
-        fi.completeBaseName() + QLatin1Char('.') + suffix);
+        fi.completeBaseName() + QLatin1Char('.') + outputSuffix);
     const bool confirmOverwrite = !cfg
         || cfg->get(QStringLiteral("ui/general/confirmOverwrite"), true).toBool();
     QString saved;
@@ -3835,16 +3854,23 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
         if (box.clickedButton() == overwriteBtn)
             saved = core::QuickSaver::saveTo(img, target);
         else if (box.clickedButton() == keepBothBtn)
-            saved = core::QuickSaver::save(img, dirPath, fi.completeBaseName(), suffix);
+            saved = core::QuickSaver::save(
+                img, dirPath, fi.completeBaseName(), outputSuffix);
         else
             cancelled = true;
     } else {
-        saved = core::QuickSaver::save(img, dirPath, fi.completeBaseName(), suffix);
+        saved = core::QuickSaver::save(
+            img, dirPath, fi.completeBaseName(), outputSuffix);
     }
     if (cancelled) return;
-    if (!saved.isEmpty())
+    if (!saved.isEmpty()) {
         statusBar()->showMessage(
-            qtTrId("已快速另存: %1").arg(QDir::toNativeSeparators(saved)), 4000);
+            (changedToPng
+                 ? qtTrId("当前图片含透明背景，已改存 PNG: %1")
+                 : qtTrId("已快速另存: %1"))
+                .arg(QDir::toNativeSeparators(saved)),
+            4000);
+    }
     else
         QMessageBox::warning(this, qtTrId("保存失败"),
                              qtTrId("无法写入目录：%1").arg(dirPath));
@@ -4351,6 +4377,7 @@ void MainWindow::wireBusSubscriptions() {
 static QString groupedPluginAnchor(const QString& commandId) {
     static const QHash<QString, QString> kGroupByPlugin = {
         {QStringLiteral("auto-enhance"), QStringLiteral("adjust")},
+        {QStringLiteral("ai-matting"),   QStringLiteral("adjust")},
         {QStringLiteral("color-adjust"), QStringLiteral("adjust")},
         {QStringLiteral("filters"),      QStringLiteral("adjust")},
         {QStringLiteral("redeye"),       QStringLiteral("adjust")},

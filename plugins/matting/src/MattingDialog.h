@@ -1,0 +1,125 @@
+#pragma once
+
+#include "janus/plugin/IMattingService.h"
+
+#include <QDialog>
+#include <QFutureWatcher>
+#include <QImage>
+#include <QPointF>
+#include <QSize>
+#include <QThreadPool>
+#include <QVector>
+
+#include <atomic>
+#include <memory>
+
+class QButtonGroup;
+class QCheckBox;
+class QCloseEvent;
+class QLabel;
+class QPushButton;
+class QTimer;
+class QWidget;
+
+namespace janus::ui { class JanusSlider; }
+
+namespace matting {
+
+class MattingCanvas;
+
+// Local, model-free background-removal workbench.  Preview work runs against a
+// bounded proxy while accepting the dialog always renders the full-resolution
+// source.  The caller owns document validation and applies resultImage().
+class MattingDialog final : public QDialog {
+    Q_OBJECT
+public:
+    explicit MattingDialog(const QImage& source, QWidget* parent = nullptr);
+    ~MattingDialog() override;
+
+    QImage resultImage() const { return m_resultImage; }
+    janus::plugin::IMattingService::Options options() const;
+
+public slots:
+    void reject() override;
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
+private:
+    enum class JobKind { Preview, FullResolution };
+    struct WorkResult {
+        quint64 generation = 0;
+        JobKind kind = JobKind::Preview;
+        QImage previewSource;
+        QImage image;
+        QColor sampledBackground;
+        qreal previewScale = 1.0;
+        int previewFeatherRadius = 0;
+        bool cancelled = false;
+        bool failed = false;
+    };
+
+    void buildUi();
+    void setViewMode(int mode);
+    void armBackgroundPicker();
+    void useAutomaticSample();
+    void acceptBackgroundSample(const QPointF& normalizedPoint);
+    void chooseOutputPreset(int preset);
+    void updateSampleSwatch();
+    void updateOutputSwatches();
+
+    void schedulePreview();
+    void startPreview();
+    void startWork(JobKind kind, const QImage& input,
+                   const janus::plugin::IMattingService::Options& options,
+                   quint64 generation, const QSize& fullSourceSize);
+    void finishWork();
+    void applyFullResolution();
+    void setPreview(const QImage& transparentResult);
+    void setBusy(bool busy, bool applying = false);
+    void beginClose();
+    void requestClose();
+
+    QImage m_source;
+    QImage m_previewSource;
+    QImage m_previewResult;
+    QImage m_resultImage;
+
+    MattingCanvas* m_canvas = nullptr;
+    QWidget* m_controlsPanel = nullptr;
+    QButtonGroup* m_viewGroup = nullptr;
+    QButtonGroup* m_sampleGroup = nullptr;
+    QButtonGroup* m_outputGroup = nullptr;
+    QVector<QPushButton*> m_viewButtons;
+    QPushButton* m_autoSample = nullptr;
+    QPushButton* m_pickSample = nullptr;
+    QPushButton* m_sampleSwatch = nullptr;
+    janus::ui::JanusSlider* m_tolerance = nullptr;
+    janus::ui::JanusSlider* m_feather = nullptr;
+    QLabel* m_toleranceValue = nullptr;
+    QLabel* m_featherValue = nullptr;
+    QCheckBox* m_decontaminate = nullptr;
+    QCheckBox* m_invert = nullptr;
+    QPushButton* m_customOutput = nullptr;
+    QLabel* m_status = nullptr;
+    QPushButton* m_apply = nullptr;
+    QPushButton* m_cancel = nullptr;
+    QTimer* m_debounce = nullptr;
+    QFutureWatcher<WorkResult>* m_watcher = nullptr;
+
+    QThreadPool m_workerPool;
+    std::shared_ptr<std::atomic_bool> m_jobCancel;
+    quint64 m_generation = 0;
+    bool m_running = false;
+    bool m_pendingPreview = false;
+    bool m_previewValid = false;
+    bool m_applying = false;
+    bool m_closing = false;
+    bool m_pickArmed = false;
+    int m_outputPreset = 0;
+    QColor m_sampleColor = Qt::white;
+    QColor m_detectedColor;
+    QColor m_backgroundColor = Qt::white;
+};
+
+}  // namespace matting

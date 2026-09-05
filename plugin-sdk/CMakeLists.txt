@@ -11,6 +11,7 @@ set(_public_headers
     include/janus/plugin/IThemeService.h
     include/janus/plugin/IFilterService.h
     include/janus/plugin/IFrameService.h
+    include/janus/plugin/IMattingService.h
     include/janus/plugin/IResizeService.h
     include/janus/plugin/IWatermarkService.h
     include/janus/plugin/ServiceLocator.h

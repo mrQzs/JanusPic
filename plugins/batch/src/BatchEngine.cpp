@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "BatchEngine.h"
+#include "janus/core/ImageExportSafety.h"
 #include "janus/core/SafeSaver.h"
 #include <QColorSpace>
 #include <QDir>
@@ -126,6 +127,7 @@ QString stepTitle(StepType type) {
     case StepType::CropRatio:   return qtTrId("裁剪比例");
     case StepType::Frame:       return qtTrId("添加边框");
     case StepType::AutoEnhance: return qtTrId("自动增强");
+    case StepType::RemoveBackground: return qtTrId("抠图 / 移除背景");
     case StepType::RotateExif:  return qtTrId("旋转 / 拉直");
     case StepType::Filter:      return qtTrId("套用滤镜");
     }
@@ -155,6 +157,10 @@ QString stepSummary(const Step& step) {
             .arg(step.frameExifCaption ? qtTrId(" + EXIF 铭牌") : QString());
     case StepType::AutoEnhance:
         return qtTrId("一键对比度 / 白平衡（灰世界）");
+    case StepType::RemoveBackground:
+        return qtTrId("自动边缘取样 · 透明背景 · 容差 %1 · 羽化 %2 px")
+            .arg(step.mattingTolerance)
+            .arg(step.mattingFeatherRadius);
     case StepType::RotateExif:
         return qtTrId("按 EXIF 方向自动校正");
     case StepType::Filter:
@@ -167,10 +173,12 @@ QString stepSummary(const Step& step) {
 
 QImage applyPipeline(const QImage& src, const QVector<Step>& steps,
                      const Services& svc, int exifOrientation,
-                     const QString& exifCaption) {
+                     const QString& exifCaption,
+                     const std::atomic_bool* cancel) {
     if (src.isNull()) return {};
     QImage img = src;
     for (const Step& step : steps) {
+        if (cancel && cancel->load(std::memory_order_acquire)) return {};
         if (!step.enabled) continue;   // 开关临时停用
         switch (step.type) {
         case StepType::Resize:
@@ -195,6 +203,27 @@ QImage applyPipeline(const QImage& src, const QVector<Step>& steps,
                 const QImage out = svc.enhance->enhance(
                     img, janus::plugin::IAutoEnhanceService::Strategy::GrayWorld);
                 if (!out.isNull()) img = out;
+            }
+            break;
+        case StepType::RemoveBackground:
+            // Unlike cosmetic optional steps, silently skipping background
+            // removal would write an apparently successful but unprocessed
+            // image. Missing service and every null service result are hard
+            // pipeline failures; cancellation is represented by the same null
+            // result and is classified by the caller's cancel flag.
+            if (!svc.matting) return {};
+            {
+                janus::plugin::IMattingService::Options options;
+                options.sampleMode =
+                    janus::plugin::IMattingService::SampleMode::Boundary;
+                options.colorTolerance = step.mattingTolerance;
+                options.featherRadius = step.mattingFeatherRadius;
+                options.decontaminateEdges = step.mattingDecontaminateEdges;
+                options.outputMode =
+                    janus::plugin::IMattingService::OutputMode::Transparent;
+                const QImage out = svc.matting->apply(img, options, cancel);
+                if (out.isNull()) return {};
+                img = out;
             }
             break;
         case StepType::RotateExif:
@@ -278,6 +307,11 @@ QString writeOutput(const QImage& img, const QString& sourcePath,
     if (skipped) *skipped = false;
     if (note) note->clear();
     if (img.isNull() || !outputFormatWritable(spec.format)) return {};
+    if (!janus::core::canExportWithoutDroppingAlpha(img, spec.format)) {
+        if (note)
+            *note = qtTrId("目标格式不支持透明背景 · 请改用 PNG/WebP/AVIF");
+        return {};
+    }
 
     QImage out = img;
     if (spec.toSrgb) {
