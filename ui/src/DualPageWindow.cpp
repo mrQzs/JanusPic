@@ -96,13 +96,11 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
         options.prefetchDelayMs = qBound(0, qEnvironmentVariableIntValue("JANUS_DUAL_PREFETCH_DELAY_MS"), 1000);
     else
         options.prefetchDelayMs = 25;
-    // The first spread is followed by an immediate user turn in the common
-    // case.  Admit its next spread as soon as the current pages finish; later
-    // requests retain the 25 ms quiet period so closing after a turn does not
-    // leave another speculative codec in flight.  The environment override
-    // keeps an exact A/B against the previous all-25-ms policy.
+    // The first-request override is kept opt-in until an exclusive-machine
+    // run proves a stable end-to-end gain without moving codec work into
+    // immediate-close drain. The environment override keeps an exact A/B.
     options.initialPrefetchDelayMs = qEnvironmentVariableIsSet("JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS")
-        ? qBound(0, qEnvironmentVariableIntValue("JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS"), 1000) : 0;
+        ? qBound(0, qEnvironmentVariableIntValue("JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS"), 1000) : -1;
     options.foregroundPrimary = qgetenv("JANUS_EXPERIMENTAL_FOREGROUND_LANE") == "1";
     options.tracePrefix = "ui.dual_page";
     m_loader = new ImageLoadCoordinator(sources, options, this);

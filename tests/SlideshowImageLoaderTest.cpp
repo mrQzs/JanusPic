@@ -929,6 +929,40 @@ private slots:
         QTRY_VERIFY(!loader.busy());
     }
 
+    void initialPrefetchDoesNotStartNeighborBeforePrimaryDeliveryClose() {
+        using janus::ui::ImageLoadCoordinator;
+        ControlledRegistry registry;
+        const auto primary = registry.state("primary");
+        const auto neighbor = registry.state("neighbor");
+        primary->release.store(false);
+        neighbor->release.store(false);
+        ImageLoadCoordinator::Options options;
+        options.readMetadata = false;
+        options.maxActive = 2;
+        options.prefetchDelayMs = 25;
+        options.initialPrefetchDelayMs = 0;
+        ImageLoadCoordinator loader(&registry, options);
+        QSignalSpy ready(&loader, &ImageLoadCoordinator::imageReady);
+        QSignalSpy drained(&loader, &ImageLoadCoordinator::drained);
+        connect(&loader, &ImageLoadCoordinator::imageReady, &loader,
+                [&] { loader.shutdown(); });
+
+        loader.request({QStringLiteral("primary")}, {QStringLiteral("neighbor")}, {640, 480});
+        QTRY_COMPARE(primary->calls.load(), 1);
+        QCOMPARE(neighbor->opens.load(), 0);
+        primary->release.store(true);
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(neighbor->opens.load(), 0);
+        ready.clear(); // The spy owns the delivered primary image.
+        neighbor->release.store(true);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(drained.size(), 1);
+        QCOMPARE(neighbor->opens.load(), 0);
+        QCOMPARE(primary->liveBuffers.load(), 0);
+        QCOMPARE(neighbor->liveBuffers.load(), 0);
+        QVERIFY(!primary->timedOut.load() && !neighbor->timedOut.load());
+    }
+
     void replacedQuietPeriodNeighborsNeverOpenAndRemainQueued() {
         using janus::ui::ImageLoadCoordinator;
         ControlledRegistry registry;

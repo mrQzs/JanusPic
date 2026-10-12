@@ -1,6 +1,6 @@
 # 双页翻页准入与预取尾部复核（2026-10-12）
 
-本轮只复核双页翻页长尾，未启用 `JANUS_EXPERIMENTAL_FOREGROUND_LANE`，也没有改变默认的 64MiB 缩略图预算、双页图像画质或取消语义。测试在其他项目后台任务仍运行的机器上完成，`wholeMachineExclusive=false`；结果用于候选筛选，不宣称独占机器上的因果收益。首次请求 0ms 的组合已在专项和全量回归后保留为默认。
+本轮只复核双页翻页长尾，未启用 `JANUS_EXPERIMENTAL_FOREGROUND_LANE`，也没有改变默认的 64MiB 缩略图预算、双页图像画质或取消语义。测试在其他项目后台任务仍运行的机器上完成，`wholeMachineExclusive=false`；结果用于候选筛选，不宣称独占机器上的因果收益。首次请求 0ms 保留为实验开关，默认路径继续使用全 25ms，直到独占环境完成直接关闭验证。
 
 ## Trace 定位
 
@@ -8,7 +8,7 @@
 
 ## 预取候选 A/B
 
-每组均为同一 Release harness、50 个独立双页窗口、qwait，原始 `gui-result.json` 保留在 `build/`。`before2` 使用默认 25ms 双向预取；其他组通过本轮新增的实验环境开关改变候选参数。后续对照确认首次 request 单独准入后，默认路径已采用首次 0ms、后续 25ms 的组合。
+每组均为同一 Release harness、50 个独立双页窗口、qwait，原始 `gui-result.json` 保留在 `build/`。`before2` 使用默认 25ms 双向预取；其他组通过本轮新增的实验环境开关改变候选参数。首次 request 单独准入只保留为实验组合，默认路径仍为全 25ms。
 
 | 变体 | 翻页首绘 P50/P95 (ms) | 关闭释放 P50/P95 (ms) | 结论 |
 |---|---:|---:|---|
@@ -22,7 +22,7 @@
 
 ## 代码与验证
 
-`ImageLoadCoordinator::Options` 增加了首次 request 的独立静默期；`DualPageWindow` 默认首次为 0ms、后续为 25ms。`JANUS_DUAL_PREFETCH_DELAY_MS`、`JANUS_DUAL_DIRECTIONAL_PREFETCH` 和 `JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS` 仅用于复现实验，前台 lane 仍关闭。候选构建日志为 `build/perf-next-dual-prefetch-delay0-build.log`、`build/perf-next-dual-directional-build.log`、`build/perf-next-dual-initial0-build.log`。新增行为契约由后续回归覆盖。
+`ImageLoadCoordinator::Options` 增加了首次 request 的独立静默期；`DualPageWindow` 默认首次沿用 25ms，`JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS=0` 才启用首次 0ms 实验。`JANUS_DUAL_PREFETCH_DELAY_MS`、`JANUS_DUAL_DIRECTIONAL_PREFETCH` 和该开关仅用于复现实验，前台 lane 仍关闭。新增行为契约由后续回归覆盖。
 
 原始结果 SHA-256：
 
@@ -42,10 +42,10 @@
 | 首次 0ms (`dual-initial0`) | 73.299 / 99.555 | 9.640 / 10.947 | 6.348 / 7.421 |
 | 首次 0ms 重复 (`dual-initial0-v2`) | 77.368 / 96.808 | 9.494 / 11.024 | 6.248 / 7.199 |
 
-两次首次 0ms 运行的翻页 P50/P95 均比最新默认低约 18--23% / 20--22%；关闭释放和返回的 P50/P95 变化均约 3% 以内。首帧变化落在共享负载下约 0--5% 区间，未改变像素、缓存预算或取消语义。该候选已写入 `DualPageWindow` 默认：首次 request 使用 0ms，后续仍25ms；`JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS` 仅用于重放 A/B。
+两次未门控首次 0ms 运行的翻页 P50/P95 均比最新默认低约 18--23% / 20--22%，但 trace 显示邻页会在首个 `imageReady` 前进入 codec，首图直接关闭可能增加排空。加入“首图交付后立即关闭”门控回归后，同一共享负载的安全门控 A/B 为翻页 67.339/95.532ms，全 25ms 为 77.284/96.125ms；关闭释放约 9.315/11.350ms 对 9.508/10.843ms。P50 约改善 13%，P95 基本持平，未达到默认路径的 20% 门槛，因此首次 0ms 不进入默认验收。
 
 候选原始结果 SHA-256：`dual-default-latest/gui-result.json` `b5b4469fb3274ae7ebb4e7e9f09f287ca54b56bb12efaa4e03a7c2e524863213`；`dual-initial0/gui-result.json` `47eef03fab64b5a2def4e4cde24afcc254682b2e53be651960de1abbc3f0f86c`；`dual-initial0-v2/gui-result.json` `cf73ee0daade1df4d1842b76c84920bb3059dfd0ee9647c1f494b8980e44e981`。
 
-新增 `SlideshowImageLoader` 回归 `initialPrefetchDelayAppliesOnlyToFirstRequest`，确认首次 request 的邻页立即准入，后续 request 仍等待完整 quiet period；该专项 1/1 通过（`build/perf-next-dual-initial-test.log`）。受影响的 11 项专项和当前 Release 全量 CTest 均通过；共享负载下仍应在独占环境复跑确认翻页门槛，若后续固定环境不能维持收益或出现关闭回退，再恢复 `initialPrefetchDelayMs=-1`。
+新增 `SlideshowImageLoader` 回归 `initialPrefetchDelayAppliesOnlyToFirstRequest` 和 `initialPrefetchDoesNotStartNeighborBeforePrimaryDeliveryClose`，分别覆盖首次/后续静默期以及首图交付回调立即关闭；后者确认邻页 `opens=0`。安全门控专项通过，默认恢复 `initialPrefetchDelayMs=-1`；未来必须在独占环境同时测首次绘制后直接关闭与快速翻页，确认两项门槛后才可考虑启用。
 
-验证日志：`build/perf-next-current-focused-v2.log`（11/11），`build/perf-next-current-full-regression-v2.log`（249/249，SHA-256 `42955472048086F5A21A355E65D98977F78C646962EFFDDD709FF9824F2331FA`）。
+验证日志：`build/perf-next-gate-final-focused.log`（11/11，SHA-256 `99527506800A54A95ECEFA42FF1B4343C1AB798D6238C41C687ED3CE6DE350F0`），`build/perf-next-gate-final-full.log`（249/249，SHA-256 `24672ADBC28D0E9F39A40ADD098FF0B651BD82573C0267139782BDE5A4B3B89F`）。Python runner 为 38/38，日志 SHA-256 `ECDC7A7E3B74AEB8E56F8F595E167677197FCEE5D68A5EAC7634790DE6F80AA9`。

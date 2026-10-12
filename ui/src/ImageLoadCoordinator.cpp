@@ -274,6 +274,12 @@ struct ImageLoadCoordinator::State {
         for (const auto& request : wanted) {
             if (jobs.size() >= options.maxActive) break;
             if (activePrefetchDelayMs && !prefetchReady && !primary.contains(request.key)) continue;
+            // A zero-delay first request is useful after the initial spread is
+            // visible, but it must not start an opaque neighbor codec before
+            // every primary frame of that spread has been delivered. A close
+            // from the first imageReady handler can then cancel without
+            // waiting for speculative work that was never user-demanded.
+            if (initialPrefetchGate && !primary.contains(request.key)) continue;
             if (!eligible(request)) continue;
             bool alreadyRunning = false;
             for (const auto& running : jobs)
@@ -334,7 +340,8 @@ struct ImageLoadCoordinator::State {
                 // With delayed prefetch, imageReady receivers must return
                 // before a quiet period can begin. They may replace the wanted
                 // set or shut down while still owning the delivered pixels.
-                if (activePrefetchDelayMs) pump();
+                maybeReleaseInitialPrefetch();
+                if (activePrefetchDelayMs || !initialPrefetchGate) pump();
                 inventory();
                 if (guard) notifyDrained();
             });
@@ -350,6 +357,17 @@ struct ImageLoadCoordinator::State {
                 }));
         }
         startPrefetchQuietPeriod();
+    }
+    void maybeReleaseInitialPrefetch() {
+        if (!initialPrefetchGate) return;
+        for (const auto& request : wanted) {
+            if (!primary.contains(request.key)) continue;
+            if (cache.contains(request.key)) continue;
+            if (retries.contains(request.key) || eligible(request)) return;
+            for (const auto& job : jobs)
+                if (job->request.key == request.key) return;
+        }
+        initialPrefetchGate = false;
     }
     ImageLoadCoordinator* owner;
     core::IImageSourceRegistry* sources;
@@ -368,6 +386,7 @@ struct ImageLoadCoordinator::State {
     bool stopping = false, notified = false;
     bool requestDispatchPending = false;
     bool prefetchReady = false;
+    bool initialPrefetchGate = false;
     int activePrefetchDelayMs = 0;
     int deliveryDepth = 0;
     quint64 sequence = 0;
@@ -410,6 +429,7 @@ void ImageLoadCoordinator::request(const QStringList& paths, const QStringList& 
     const auto sequence = ++s.sequence;
     s.activePrefetchDelayMs = firstRequest && s.options.initialPrefetchDelayMs >= 0
         ? s.options.initialPrefetchDelayMs : s.options.prefetchDelayMs;
+    s.initialPrefetchGate = firstRequest && s.options.initialPrefetchDelayMs >= 0;
     s.prefetchTimer.stop(); s.prefetchReady = false;
     s.wanted.clear(); s.primary.clear(); s.attempted.clear();
     const QSize target = s.options.resolution == Resolution::FullResolution ? QSize() : displayTarget(viewport);
@@ -454,7 +474,8 @@ void ImageLoadCoordinator::request(const QStringList& paths, const QStringList& 
     }
     hits.clear();
     --s.deliveryDepth;
-    if (s.activePrefetchDelayMs) s.requestPump();
+    s.maybeReleaseInitialPrefetch();
+    if (s.activePrefetchDelayMs || !s.initialPrefetchGate) s.requestPump();
     s.notifyDrained();
 }
 bool ImageLoadCoordinator::busy() const {

@@ -7,7 +7,7 @@
 - `ImageLoadCoordinator::decode()` 在无元数据的完整分辨率路径中保留读前、读后文件身份检查和取消检查，移除函数末尾重复的 `QFileInfo` stat。启用元数据时仍在 metadata 后重新校验。新增读取期间文件变更回归测试，旧帧不会交付或入缓存。
 - `BrowseDetailsView` 增加非拥有的 `m_realizedThumbItems` holder 索引。释放时只清理实际安装过缩略图的条目，重建模型前先清空旧指针集合；缓存容量和图像引用关系未改变。StateView 最近文件 chip 在 `deleteLater()` 前同步清空旧 icon 引用。
 - `GuiPerfBenchmark` 和 runner 记录诊断开关的 requested/active 状态。比较窗口绘制诊断、Qt 私有探针、自然调度实验均标为 `diagnosticOnly=true`、`performanceValid=false`，避免直跑基准被误算为性能样本。
-- 双页首次请求采用独立的预取静默期：首次 request 默认 0ms，后续 request 仍为 25ms。共享负载下两次重复 A/B 的翻页首绘 P50/P95 比全 25ms 基线低约 18--23% / 20--22%，关闭释放和关闭返回 P50/P95 变化约 3% 以内；新增回归确认后续 request 仍等待完整静默期。
+- 双页增加独立的首次请求预取静默期和门控回归，但首次 0ms 目前只保留为实验开关。未门控 A/B 虽有 18--23% 的翻页 P50 改善，却会在首个 `imageReady` 前启动邻页 codec；安全门控后共享负载 P50 约改善 13%、P95 基本持平，未达到默认门槛，因此默认仍为全 25ms。
 
 网格隐藏时跳过 viewport 更新的候选已撤回：阶段数据中该阶段仅约 0.001ms，而 `clear_entries` 占关闭清理约 99%，没有实测收益。
 
@@ -21,10 +21,10 @@
 
 ## 验证
 
-- 受影响 Release 专项：11/11 通过，日志：[perf-next-current-focused-v2.log](../../build/perf-next-current-focused-v2.log)。
-- 全量 Release CTest：249/249 通过，183.14s，SHA-256 `42955472048086F5A21A355E65D98977F78C646962EFFDDD709FF9824F2331FA`。日志：[perf-next-current-full-regression-v2.log](../../build/perf-next-current-full-regression-v2.log)。
-- Python runner：38/38 通过。日志：[perf-next-current-runner-tests.log](../../build/perf-next-current-runner-tests.log)，SHA-256 `9C38E36FFAC00E6CA87E13E6D978F47820BC955B79F925A096153A3E19F6CE9F`。
+- 受影响 Release 专项：11/11 通过，日志：[perf-next-gate-final-focused.log](../../build/perf-next-gate-final-focused.log)，SHA-256 `99527506800A54A95ECEFA42FF1B4343C1AB798D6238C41C687ED3CE6DE350F0`。
+- 全量 Release CTest：249/249 通过，181.73s，SHA-256 `24672ADBC28D0E9F39A40ADD098FF0B651BD82573C0267139782BDE5A4B3B89F`。日志：[perf-next-gate-final-full.log](../../build/perf-next-gate-final-full.log)。
+- Python runner：38/38 通过。日志：[perf-next-gate-final-runner.log](../../build/perf-next-gate-final-runner.log)，SHA-256 `ECDC7A7E3B74AEB8E56F8F595E167677197FCEE5D68A5EAC7634790DE6F80AA9`。
 - 比较诊断直跑复核：[classified-v2](../../build/perf-next-compare-diagnostic-classified-v2/gui-result.json) 明确记录 `requested=true/active=true`、`diagnosticOnly=true`、`performanceValid=false`。
 - 语法检查 `py_compile` 和 `git diff --check` 通过；后者只有既有 LF/CRLF 转换提示。
 
-当前可接受的默认优化是 holder 生命周期索引、StateView icon 引用及时释放、无元数据路径的重复 stat 移除，以及双页首次 request 的 0ms 预取准入。浏览 `QPixmap` 同步销毁和 dwell 区间外长尾没有安全默认改动；比较停绘、双页共享额度长尾和网格 `clear_entries` 仍需独占环境的 WPR/WPA 或等效后端采样，本轮壁钟数据受共享后台任务影响，不能直接写成 8GB 设备验收。
+当前可接受的默认优化是 holder 生命周期索引、StateView icon 引用及时释放和无元数据路径的重复 stat 移除。双页首次 0ms、浏览 `QPixmap` 同步销毁和 dwell 区间外长尾均暂不进入默认路径；比较停绘、双页共享额度长尾和网格 `clear_entries` 仍需独占环境的 WPR/WPA 或等效后端采样，本轮壁钟数据受共享后台任务影响，不能直接写成 8GB 设备验收。
