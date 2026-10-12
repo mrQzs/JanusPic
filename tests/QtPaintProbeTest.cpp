@@ -1456,6 +1456,9 @@ private slots:
         QCOMPARE(nativeReceiverKind(values, reinterpret_cast<HWND>(quintptr(200))), 0);
         QVERIFY(trackedMessage(WM_SYSCOMMAND)); QVERIFY(trackedMessage(WM_SIZE));
         QVERIFY(trackedMessage(WM_SHOWWINDOW)); QVERIFY(trackedMessage(WM_PAINT));
+        QVERIFY(trackedMessage(WM_SETREDRAW)); QVERIFY(trackedMessage(WM_SYNCPAINT));
+        QVERIFY(trackedMessage(WM_ERASEBKGND)); QVERIFY(trackedMessage(WM_NCPAINT));
+        QVERIFY(trackedMessage(WM_WINDOWPOSCHANGING)); QVERIFY(trackedMessage(WM_DPICHANGED));
         QVERIFY(!trackedMessage(WM_MOUSEMOVE));
     }
 
@@ -1500,12 +1503,19 @@ private slots:
         message.hwnd = reinterpret_cast<HWND>(parent.internalWinId());
         message.message = WM_PAINT; message.wParam = 0; message.lParam = 0;
         QVERIFY(!dispatcher->filterNativeEvent("windows_generic_MSG", &message, &result));
+        for (const UINT type : {WM_SETREDRAW, WM_SYNCPAINT, WM_ERASEBKGND, WM_NCPAINT,
+                                WM_WINDOWPOSCHANGING, WM_DPICHANGED}) {
+            message.message = type; result = 9127;
+            QVERIFY(!dispatcher->filterNativeEvent("windows_generic_MSG", &message, &result));
+            QCOMPARE(result, qintptr(9127));
+        }
         const auto report = session.stop();
         QVERIFY2(report.complete, qPrintable(report.error));
         QCOMPARE(report.droppedEvents, quint64(0)); QVERIFY(!report.overflow);
         const auto trace = events(report);
         QCOMPARE(eventCount(trace, "ui.compare.qt.observation_failed"), 0);
         int commands = 0, parentHide = 0, parentPaint = 0;
+        bool queueObserved = false, updateRegionObserved = false;
         qint64 hwnd = 0, kind = 0, spontaneous = -9, oldState = -9;
         for (const auto& value : trace) {
             const auto record = value.toObject();
@@ -1527,8 +1537,11 @@ private slots:
             if (name == "ui.compare.owner.native" && scalar == WM_PAINT) {
                 ++parentPaint; QCOMPARE(hwnd, qint64(parent.internalWinId())); QCOMPARE(kind, qint64(2));
             }
+            queueObserved |= name == "ui.compare.owner.gui_queue_current";
+            updateRegionObserved |= name == "ui.compare.owner.native_has_update";
         }
         QCOMPARE(commands, 1); QCOMPARE(parentHide, 1); QCOMPARE(parentPaint, 1);
+        QVERIFY(queueObserved); QVERIFY(updateRegionObserved);
     }
 #endif
 

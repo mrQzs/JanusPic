@@ -111,8 +111,16 @@ inline bool trackedMessage(UINT type) noexcept {
     // the child comparison window during a suspected stop-paint interval.
     // This observer is confined to the diagnostic target and never consumes
     // or dispatches the message.
+    // Redraw suppression and synchronous-paint messages are particularly
+    // useful when a comparison window has a long paint gap while the GUI
+    // heartbeat is still advancing.  Keep this list diagnostic-only and
+    // bounded to window-state/paint scheduling messages; input messages would
+    // make the observer noisy without explaining a missing paint.
     return type == WM_PAINT || type == WM_SYSCOMMAND || type == WM_SIZE || type == WM_SHOWWINDOW
-        || type == WM_WINDOWPOSCHANGED || type == WM_DESTROY || type == WM_NCDESTROY;
+        || type == WM_WINDOWPOSCHANGED || type == WM_WINDOWPOSCHANGING
+        || type == WM_SETREDRAW || type == WM_SYNCPAINT || type == WM_ERASEBKGND
+        || type == WM_NCPAINT || type == WM_DPICHANGED
+        || type == WM_DESTROY || type == WM_NCDESTROY;
 }
 inline int nativeReceiverKind(const Values& values, HWND receiver) noexcept {
     const auto id = qint64(reinterpret_cast<quintptr>(receiver));

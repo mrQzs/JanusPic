@@ -101,6 +101,7 @@ private:
     void onPlayingChanged(bool on);
     void showChrome();
     void hideChrome();
+    void refreshPlaybackUi();
     void updateInfoOverlay(const QString& text);
     void updateTimeLabel();
     void applyShuffle(bool on);

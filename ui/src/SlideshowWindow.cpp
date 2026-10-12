@@ -183,12 +183,11 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     m_frameTimer = new QTimer(this);
     m_frameTimer->setInterval(100);
     connect(m_frameTimer, &QTimer::timeout, this, [this] {
-        if (m_ticks && m_ctrl) {
-            const double frac = double(m_ctrl->slideElapsedMs())
-                / qMax(1, m_ctrl->intervalSec() * 1000);
-            m_ticks->setState(m_ctrl->count(), m_ctrl->playOrderPos(), frac);
-        }
-        updateTimeLabel();
+        // The HUD is hidden after the idle timeout. Keep the Ken Burns
+        // animation ticking for visual fidelity, but do not rebuild hidden
+        // progress widgets or relayout the time label on every 100ms tick.
+        // showChrome() refreshes both values before exposing the controls.
+        if (m_controls && m_controls->isVisible()) refreshPlaybackUi();
         if (m_kenBurns) update();
     });
 
@@ -825,9 +824,7 @@ void SlideshowWindow::onIndexChanged(int index, const QString& path) {
     updateInfoOverlay(QString());
     m_counterLabel->setText(QStringLiteral("%1 / %2")
                                 .arg(index + 1).arg(m_ctrl->count()));
-    if (m_ticks)
-        m_ticks->setState(m_ctrl->count(), m_ctrl->playOrderPos(), 0.0);
-    updateTimeLabel();
+    refreshPlaybackUi();
     update();
 
     // The first request is made before showFullScreen(). Use the destination
@@ -916,7 +913,10 @@ void SlideshowWindow::updateTimeLabel() {
     if (!m_timeLabel || !m_ctrl) return;
     const qint64 total = qint64(m_ctrl->intervalSec()) * 1000;
     const qint64 cur = qMin(m_ctrl->slideElapsedMs(), total);
-    m_timeLabel->setText(QStringLiteral("%1 / %2").arg(mmss(cur), mmss(total)));
+    const QString text = QStringLiteral("%1 / %2").arg(mmss(cur), mmss(total));
+    // The label is formatted to whole seconds; avoid relayout/repaint work
+    // on the nine out of ten 100ms ticks whose displayed value is unchanged.
+    if (m_timeLabel->text() != text) m_timeLabel->setText(text);
 }
 
 void SlideshowWindow::applyShuffle(bool on) {
@@ -989,6 +989,7 @@ void SlideshowWindow::onPlayingChanged(bool on) {
 void SlideshowWindow::showChrome() {
     if (m_topBar) m_topBar->setVisible(m_showInfo);
     if (m_controls) m_controls->show();
+    refreshPlaybackUi();
     unsetCursor();
     if (m_idleTimer && m_ctrl && m_ctrl->playing()) m_idleTimer->start();
 }
@@ -1000,6 +1001,16 @@ void SlideshowWindow::hideChrome() {
     if (m_controls) m_controls->hide();
     if (m_setPop) m_setPop->hide();
     setCursor(Qt::BlankCursor);
+}
+
+void SlideshowWindow::refreshPlaybackUi() {
+    if (!m_ctrl) return;
+    if (m_ticks) {
+        const double frac = double(m_ctrl->slideElapsedMs())
+            / qMax(1, m_ctrl->intervalSec() * 1000);
+        m_ticks->setState(m_ctrl->count(), m_ctrl->playOrderPos(), frac);
+    }
+    updateTimeLabel();
 }
 
 QRectF SlideshowWindow::kenBurnsSource(const QImage& img, double progress,

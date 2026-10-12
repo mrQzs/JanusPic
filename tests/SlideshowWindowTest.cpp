@@ -38,6 +38,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <QVariantAnimation>
 #include <QtTest/QtTest>
 
@@ -1028,6 +1029,35 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(calls->plays, 1);
         QCOMPARE(calls->loads.size(), 1);
+    }
+
+    void hiddenChromeSkipsTicksAndRefreshesOnWake() {
+        // The frame timer must keep the image animation contract, but hidden
+        // HUD widgets do not need a 100ms progress/layout update. Waking the
+        // window must publish the current second immediately.
+        PrefetchSlideFixture fixture;
+        auto& window = *fixture.window;
+        auto* controls = window.findChild<QWidget*>(QStringLiteral("ssControls"));
+        auto* time = window.findChild<QLabel*>(QStringLiteral("ssTime"));
+        QVERIFY(controls && time);
+        window.show();
+        QTRY_VERIFY(fixture.settled(0));
+        window.controllerForTest()->setPlaying(true);
+        QTRY_VERIFY(controls->isVisible());
+        // Keep the idle timeout from racing this focused timer test.
+        for (auto* timer : window.findChildren<QTimer*>())
+            if (timer->interval() == 3000) timer->stop();
+        const QString beforeHide = time->text();
+        controls->hide();
+        QTest::qWait(1200);
+        QCOMPARE(time->text(), beforeHide);
+
+        QMouseEvent wake(QEvent::MouseMove, QPointF(8, 8), Qt::NoButton,
+                         Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &wake);
+        QVERIFY(controls->isVisible());
+        QVERIFY2(time->text() != beforeHide,
+                 qPrintable(QStringLiteral("stale time label: %1").arg(time->text())));
     }
 
     void musicFailureDoesNotStopImagesAndCanRetry() {

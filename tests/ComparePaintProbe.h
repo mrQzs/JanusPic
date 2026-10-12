@@ -267,6 +267,26 @@ private:
                               qint64(reinterpret_cast<quintptr>(msg->hwnd)),
                               scalarParameters ? qint64(msg->wParam) : 0,
                               scalarParameters ? qint64(msg->lParam) : 0);
+                // Read the update region at the exact native message boundary.
+                // This is deliberately separate from the Qt private dirty
+                // region: it is a physical HWND observation and is never
+                // validated, erased, or repainted by the probe.
+                RECT rect{};
+                const bool hasUpdate = GetUpdateRect(msg->hwnd, &rect, FALSE) != FALSE;
+                const janus::base::PerfContext context{
+                    window.widget->property("perfOperationId").toULongLong(),
+                    window.widget->property("perfParentId").toULongLong()};
+                if (!context.operationId) continue;
+                janus::base::perfCounterForSession("ui.compare.owner.native_has_update",
+                    hasUpdate, context, m_session);
+                janus::base::perfCounterForSession("ui.compare.owner.native_update_x",
+                    rect.left, context, m_session);
+                janus::base::perfCounterForSession("ui.compare.owner.native_update_y",
+                    rect.top, context, m_session);
+                janus::base::perfCounterForSession("ui.compare.owner.native_update_width",
+                    rect.right - rect.left, context, m_session);
+                janus::base::perfCounterForSession("ui.compare.owner.native_update_height",
+                    rect.bottom - rect.top, context, m_session);
             }
         } catch (...) { observationFailed(); }
 #else
@@ -406,6 +426,19 @@ private:
             entry.ownerHasState = false;
         entry.ownerContext = context;
         const auto values = captured ? *captured : compare_paint_owner_probe::inspect(entry.widget);
+#ifdef Q_OS_WIN
+        // GetQueueStatus is a read-only snapshot of the current GUI thread's
+        // queue.  Sampling it alongside the owner state distinguishes an idle
+        // queue from a queued paint/update during a long native paint gap;
+        // unlike PeekMessage it does not remove or dispatch messages.
+        const DWORD queueStatus = GetQueueStatus(QS_ALLINPUT);
+        janus::base::perfCounterForSession("ui.compare.owner.gui_thread_id",
+            qint64(GetCurrentThreadId()), context, m_session);
+        janus::base::perfCounterForSession("ui.compare.owner.gui_queue_current",
+            qint64(LOWORD(queueStatus)), context, m_session);
+        janus::base::perfCounterForSession("ui.compare.owner.gui_queue_changed",
+            qint64(HIWORD(queueStatus)), context, m_session);
+#endif
         janus::base::perfCounterForSession("ui.compare.owner.window_serial", entry.serial, context, m_session);
         janus::base::perfCounterForSession("ui.compare.owner.sample_serial", ++entry.ownerSampleSerial, context, m_session);
         janus::base::perfCounterForSession("ui.compare.owner.notify_depth", m_ownerDepth, context, m_session);
