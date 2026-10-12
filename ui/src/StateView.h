@@ -3,6 +3,8 @@
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <atomic>
+#include <memory>
 
 class QFrame;
 class QHBoxLayout;
@@ -29,6 +31,7 @@ public:
     Q_PROPERTY(int kindForTest READ kindAsInt)
 
     explicit StateView(janus::core::ICoreContext* ctx, QWidget* parent = nullptr);
+    ~StateView() override;
 
     void setRecentFiles(const QStringList& paths);   // 仅影响 Welcome chips
     void showWelcome();
@@ -73,6 +76,9 @@ private:
     QWidget* buildEmptyFolderPage();
     void     applyTheme();
     void     rebuildRecentChips();
+    void     updateRecentThumbnailDemand();
+    void     cancelRecentThumbnailDemand();
+    bool     recentThumbnailsVisible() const;
     void     relayoutErrorBox();   // 错误盒显式量宽定高(字体变化后重算)
 
     janus::core::ICoreContext* m_ctx = nullptr;
@@ -102,6 +108,8 @@ private:
     // 一律丢弃,ABA 不可能。m_probedOk 仅作本 epoch 去重+测试观测。
     quint64      m_probeEpoch = 0;
     QStringList  m_probedOk;
+    bool         m_recentProbeActive = false;
+    std::shared_ptr<std::atomic_bool> m_recentProbeCancel;
     LoadPreview* m_loadPreview = nullptr;   // 片1:渐变预览块
     LoadSpinner* m_spinner     = nullptr;   // 片1:conic 环
 

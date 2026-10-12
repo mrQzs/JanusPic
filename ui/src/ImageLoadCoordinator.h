@@ -35,6 +35,19 @@ public:
         // deliveries (including retries) finish, then this quiet period passes.
         // Already-running neighbors remain reusable when promoted to primary.
         int prefetchDelayMs = 0;
+        // Optional first-request override for readers whose initial spread is
+        // immediately followed by a turn.  A negative value keeps the normal
+        // delay.  Subsequent requests always use prefetchDelayMs.
+        int initialPrefetchDelayMs = -1;
+        // Coalesce additional request-triggered work until the next GUI turn
+        // only when all primary paths are cached or their futures have finished.
+        // Missing/still-running primaries pump immediately, keeping parallel
+        // prefetch; a same-stack close can then cancel work already admitted.
+        // Paths, cancellation and cache delivery always remain immediate.
+        bool deferRequestDispatch = false;
+        // Opt-in bounded-priority admission for primary frames. Background is
+        // the default and preserves the historical process-wide FIFO queue.
+        bool foregroundPrimary = false;
         QByteArray tracePrefix = "ui.slideshow";
     };
     ImageLoadCoordinator(core::IImageSourceRegistry* sources, Options options,

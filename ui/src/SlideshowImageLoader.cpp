@@ -8,7 +8,14 @@ struct SlideshowImageLoader::State {
 };
 SlideshowImageLoader::SlideshowImageLoader(core::IImageSourceRegistry* sources, QObject* parent)
     : QObject(parent), m_state(std::make_unique<State>()) {
-    m_state->loader = new ImageLoadCoordinator(sources, {}, this);
+    ImageLoadCoordinator::Options options;
+    // Missing current frames retain immediate admission and parallel prefetch.
+    // Once current is cached/finished, defer new neighbors so a same-stack close can
+    // cancel them before any codec starts.
+    options.deferRequestDispatch = true;
+    // Experimental until an end-to-end A/B capture meets the acceptance gate.
+    options.foregroundPrimary = qgetenv("JANUS_EXPERIMENTAL_FOREGROUND_LANE") == "1";
+    m_state->loader = new ImageLoadCoordinator(sources, options, this);
     connect(m_state->loader, &ImageLoadCoordinator::imageReady, this,
         [this](const QString& path, const QImage& image, const QString& exif) {
             perf::setContext(this, perf::context(m_state->loader));

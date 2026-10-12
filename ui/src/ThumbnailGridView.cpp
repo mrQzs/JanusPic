@@ -99,12 +99,27 @@ void ThumbnailGridView::recordCacheForDiagnostics() {
 }
 
 void ThumbnailGridView::clearPixmapCache() {
-    m_requested.clear();
-    m_visibleImagePaths.clear();
-    if (m_loader) m_loader->clearPending();
+    // Keep release synchronous and in its original order. These default-off
+    // scopes also cover source/size changes, so they do not imply a close.
+    base::PerfScope clearScope("ui.browse.clear_pixmap_cache");
+    {
+        base::PerfScope scope("ui.browse.clear_demand");
+        m_requested.clear();
+        m_visibleImagePaths.clear();
+    }
+    {
+        base::PerfScope scope("ui.browse.invalidate_loader");
+        if (m_loader) m_loader->clearPending();
+    }
     m_cache.clear();
-    recordCacheForDiagnostics();
-    viewport()->update();
+    {
+        base::PerfScope scope("ui.browse.clear_diagnostics");
+        recordCacheForDiagnostics();
+    }
+    {
+        base::PerfScope scope("ui.browse.clear_viewport_update");
+        viewport()->update();
+    }
 }
 
 void ThumbnailGridView::resetVideoFailures() {

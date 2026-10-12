@@ -123,7 +123,6 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     applyHudStyleSheet();
-
     m_loader = new SlideshowImageLoader(sources, this);
     connect(m_loader, &SlideshowImageLoader::imageReady, this, &SlideshowWindow::applyDecodedSlide);
     connect(m_loader, &SlideshowImageLoader::drained, this, [this] {
@@ -838,10 +837,37 @@ void SlideshowWindow::onIndexChanged(int index, const QString& path) {
     const qreal dpr = !isVisible() && display ? display->devicePixelRatio() : devicePixelRatioF();
     QSize targetSize(qMax(1, qRound(logicalSize.width() * dpr)),
                      qMax(1, qRound(logicalSize.height() * dpr)));
+    m_loader->request(path, prefetchNeighbors(index), targetSize);
+}
+
+QStringList SlideshowWindow::prefetchNeighbors(int index) {
+    const int step = index - m_prefetchIndex;
+    if (m_ctrl->order() != SlideshowController::Order::Sequential
+        || m_prefetchIndex < 0 || (step != 1 && step != -1)) {
+        // Initial requests, repeated indices, jumps, wraparound and shuffle
+        // provide no evidence of a continuing natural-index direction.
+        m_prefetchDirection = 0;
+        m_prefetchStreak = 0;
+    } else if (step == m_prefetchDirection) {
+        m_prefetchStreak = qMin(2, m_prefetchStreak + 1);
+    } else {
+        m_prefetchDirection = step;
+        m_prefetchStreak = 1;
+    }
+    m_prefetchIndex = index;
+    if (m_prefetchStreak == 2) {
+        const int next = index + m_prefetchDirection;
+        const int second = index + 2 * m_prefetchDirection;
+        if (next >= 0 && next < m_paths.size() && second >= 0 && second < m_paths.size())
+            return {m_paths.at(next), m_paths.at(second)};
+    }
+    // Keep the original startup/single-turn policy and its close behavior.
+    // Selection alone changes; the loader still enforces its existing wanted,
+    // active and cache limits, source versions and deferred dispatch.
     QStringList neighbors;
     if (index + 1 < m_paths.size()) neighbors.append(m_paths.at(index + 1));
     if (index > 0) neighbors.append(m_paths.at(index - 1));
-    m_loader->request(path, neighbors, targetSize);
+    return neighbors;
 }
 
 void SlideshowWindow::applyDecodedSlide(const QString& path, const QImage& image, const QString& exifText) {
@@ -894,8 +920,16 @@ void SlideshowWindow::updateTimeLabel() {
 }
 
 void SlideshowWindow::applyShuffle(bool on) {
-    m_ctrl->setOrder(on ? SlideshowController::Order::Shuffle
-                        : SlideshowController::Order::Sequential);
+    const auto order = on ? SlideshowController::Order::Shuffle
+                          : SlideshowController::Order::Sequential;
+    if (m_ctrl->order() != order) {
+        // A mode may change twice without an indexChanged notification.
+        // The next actual turn must start a fresh directional streak.
+        m_prefetchIndex = m_ctrl->index();
+        m_prefetchDirection = 0;
+        m_prefetchStreak = 0;
+    }
+    m_ctrl->setOrder(order);
     if (m_ticks)
         m_ticks->setState(m_ctrl->count(), m_ctrl->playOrderPos(), 0.0);
     // 设置浮层顺序段联动(片2:SegmentedControl,幂等去重不回环)。
@@ -999,7 +1033,10 @@ void SlideshowWindow::paintEvent(QPaintEvent*) {
         }
     });
     QPainter p(this);
-    p.fillRect(rect(), QColor(QString::fromUtf8(kDarkBg)));
+    {
+        base::PerfScope background("ui.slideshow.paint.background");
+        p.fillRect(rect(), QColor(QString::fromUtf8(kDarkBg)));
+    }
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
     const double t = (m_transition->state() == QAbstractAnimation::Running)
@@ -1013,6 +1050,8 @@ void SlideshowWindow::paintEvent(QPaintEvent*) {
                                double slideOffset, double zoomExtra,
                                bool kenBurns, int kbSeed) {
         if (img.isNull() || opacity <= 0.0) return;
+        base::PerfScope layer(&img == &m_current
+            ? "ui.slideshow.paint.current_layer" : "ui.slideshow.paint.previous_layer");
         QSize sz = img.size();
         sz.scale(size(), Qt::KeepAspectRatio);
         QRectF target(QPointF(0, 0), QSizeF(sz));
@@ -1059,6 +1098,7 @@ void SlideshowWindow::paintEvent(QPaintEvent*) {
     p.setOpacity(1.0);
 
     // 暗角（设计 .vignette）。
+    base::PerfScope vignetteScope("ui.slideshow.paint.vignette");
     QRadialGradient vignette(QRectF(rect()).center(),
                              qMax(width(), height()) * 0.72);
     vignette.setColorAt(0.62, QColor(0, 0, 0, 0));

@@ -4,6 +4,10 @@
 #include "HalfLanczos.h"
 #include "InpaintSessionProfile.h"
 #include "OrtOptimizerObserver.h"
+#include "WorkerStartupProbe.h"
+#ifdef JANUS_AI_DELAY_QTGUI_DLL
+#include "WorkerQtGuiStartup.h"
+#endif
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -809,9 +813,22 @@ void respond(int protocol, bool ok, const char* code = nullptr) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    janus::ai::detail::WorkerStartupProbe<> startup;
+#ifdef JANUS_AI_DELAY_QTGUI_DLL
+    const DWORD qtGuiStartupStatus = janus::ai::detail::loadWorkerQtGuiImports();
+    if (qtGuiStartupStatus) {
+        // Match startup dependency failure: no ready/result, no GO read, no
+        // image/model/runtime access. Qt's parent reports CrashExit for this
+        // NTSTATUS range, as it does for ordinary loader dependency failures.
+        ExitProcess(qtGuiStartupStatus);
+    }
+#endif
     QCoreApplication application(argc, argv);
+    startup.qcoreReady();
     janus::base::PerfSession diagnostics("ai-worker");
+    startup.perfReady();
     janus::base::PerfScope trace("ai.worker_main", janus::base::perfNewContext());
+    startup.publish(trace.context(), diagnostics.started());
     trace.outcome("failed");
     int responseProtocol = 1;
     try {

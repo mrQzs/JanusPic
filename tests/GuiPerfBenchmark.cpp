@@ -32,11 +32,23 @@
 #include <QStyle>
 #include <QTimer>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include "BenchUtil.h"
+#include "BrowseFailureSnapshot.h"
+#include "CompareFailureSnapshot.h"
+#include "GuiPerfWait.h"
+#include "GuiPerfNaturalNavigation.h"
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+#include "ComparePaintProbe.h"
+#endif
+
+// QtTest declares this exported function at block scope in qtestkeyboard.h.
+// The natural-loop harness must attest that keyClick will not call qWait.
+namespace QTest { int Q_TESTLIB_EXPORT defaultKeyDelay(); }
 
 using namespace janus;
 namespace {
@@ -63,6 +75,55 @@ bool waitUntil(const std::function<bool()>& done, int timeout = 60000) {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     return done();
 }
+bool observeRootWindow(QWidget* window, qint64 role) {
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+    auto* app = static_cast<ComparePaintProbeApplication*>(qApp);
+    return !app->guiWindowStateDiagnosticsActive()
+        || app->registerGuiWindowStateRoot(window, role);
+#else
+    Q_UNUSED(window);
+    Q_UNUSED(role);
+    return true;
+#endif
+}
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+QJsonObject closeIdentitySnapshot(QWidget* root) {
+    // One bounded, read-only inventory before close timing. A later detached
+    // widget can be absent from the root after close; addresses alone must not
+    // be used to infer object lifetime or rule out reuse after this snapshot.
+    constexpr size_t maximumNodes = 512;
+    const qint64 started = steadyNowNs();
+    if (!root || QThread::currentThread() != qApp->thread()
+            || root->thread() != QThread::currentThread()) return {{"captureFailed", true}};
+    try {
+        std::array<QObject*, maximumNodes> pending{};
+        size_t count = 1, visited = 0;
+        pending[0] = root;
+        bool truncated = false;
+        int foreignSubtrees = 0;
+        QJsonArray objects;
+        while (count) {
+            auto* object = pending[--count];
+            ++visited;
+            if (object->thread() != QThread::currentThread()) { ++foreignSubtrees; continue; }
+            QJsonObject row{{"identity", gui_failure_snapshot::identity(object)},
+                {"parentId", QString::number(quintptr(object->parent()))},
+                {"objectName", object->objectName()}};
+            if (auto* widget = qobject_cast<QWidget*>(object))
+                row.insert("existingQWindow", gui_failure_snapshot::identity(widget->windowHandle()));
+            objects.append(row);
+            for (auto* child : object->children()) {
+                if (visited + count == maximumNodes) { truncated = true; break; }
+                pending[count++] = child;
+            }
+        }
+        return {{"schema", 1}, {"captureFailed", false}, {"maximumNodes", qint64(maximumNodes)},
+            {"visitedNodes", qint64(visited)}, {"truncated", truncated}, {"foreignSubtrees", foreignSubtrees},
+            {"startedSteadyNs", QString::number(started)}, {"finishedSteadyNs", QString::number(steadyNowNs())},
+            {"objects", objects}, {"semantics", "Sequential identities before close timing; later creation, detachment, destruction and address reuse are not resolved by this inventory."}};
+    } catch (...) { return {{"captureFailed", true}}; }
+}
+#endif
 QStringList imagesIn(const QString& directory) {
     QDir dir(directory);
     QStringList paths;
@@ -118,11 +179,17 @@ bool prepare(const QString& root, QString& error) {
 
 class Harness {
 public:
-    explicit Harness(QString fixtures) : root(std::move(fixtures)), context(&base::Logger::instance(), &config) {
+    explicit Harness(QString fixtures, gui_perf_wait::Mode dwellMode = gui_perf_wait::Mode::QWait,
+                     bool captureDwell = false)
+        : root(std::move(fixtures)), context(&base::Logger::instance(), &config),
+          dwellWaitMode(dwellMode), captureDwellDiagnostics(captureDwell) {
         config.set("ui/perf/prefetchNeighbors", 1);
         config.set("ui/slideshow/musicEnabled", false);
         config.set("ui/slideshow/intervalSec", 30);
         context.registerBuiltinImageSources();
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+        heartbeat.setObjectName(QStringLiteral("perfHeartbeat"));
+#endif
         heartbeat.setInterval(16);
         clock.start(); previousBeat = clock.nsecsElapsed();
         // Subscribe before any MainWindow exists: this timestamp records the
@@ -142,7 +209,15 @@ public:
             const double elapsed = double(now - previousBeat) / 1e6;
             previousBeat = now; heartbeatIntervals << elapsed;
             base::perfCounter("gui.heartbeat_interval_us", qRound64(elapsed * 1000.0));
+            if (captureDwellDiagnostics) {
+                const qint64 observed = steadyNowNs();
+                if (dwellHeartbeatSamples.size() < MaximumDwellHeartbeatSamples)
+                    dwellHeartbeatSamples.append({previousDwellHeartbeatNs, observed, elapsed});
+                else ++droppedDwellHeartbeatSamples;
+                previousDwellHeartbeatNs = observed;
+            }
         });
+        previousDwellHeartbeatNs = steadyNowNs();
         heartbeat.start();
     }
     ~Harness() { context.eventBus()->unsubscribe(openedSubscription); }
@@ -204,7 +279,9 @@ public:
         // This starts after QApplication/CoreContext/trace initialization. It
         // intentionally measures only MainWindow construction through exposure.
         QElapsedTimer startup; startup.start();
-        ui::MainWindow window(&context); window.resize(1200, 800); window.show();
+        ui::MainWindow window(&context);
+        if (!require(observeRootWindow(&window, 1), "root window diagnostic registration failed")) return false;
+        window.resize(1200, 800); window.show();
         if (!require(QTest::qWaitForWindowExposed(&window), "viewer was not exposed")) return false;
         metric("harness_window_startup", double(startup.nsecsElapsed()) / 1e6);
         if (entryClock) metric("startup_window_exposed", double(steadyNowNs() - entryClock) / 1e6);
@@ -259,7 +336,9 @@ public:
     bool browse(int expected) {
         const QString directory = QDir(root).filePath(QStringLiteral("browse-%1").arg(expected));
         if (!require(imagesIn(directory).size() == expected, "browse fixture count mismatch")) return false;
-        ui::FileBrowserWindow browser(&context); browser.resize(1200, 800); browser.show();
+        ui::FileBrowserWindow browser(&context);
+        if (!require(observeRootWindow(&browser, 2), "browser root diagnostic registration failed")) return false;
+        browser.resize(1200, 800); browser.show();
         QElapsedTimer timer; timer.start(); browser.setDirectory(directory);
         QObject* model = nullptr;
         auto* grid = browser.findChild<QAbstractScrollArea*>("perfThumbnailGrid");
@@ -285,7 +364,17 @@ public:
             const auto before = grid->property("perfPaintCount").toULongLong();
             bar->setValue(position); grid->viewport()->update();
             if (!require(waitUntil([&] { return grid->property("perfPaintCount").toULongLong() > before && visibleSettled(); }),
-                         "visible browse thumbnails did not settle")) return false;
+                         "visible browse thumbnails did not settle")) {
+                // Only a failed wait queries the extra state, before browser
+                // destruction can clear it. Diagnostics cannot replace error.
+                try {
+                    diagnostics.insert("browseFailure", browse_failure_snapshot::capture(
+                        browser, *grid, before, position, direction, double(sample.nsecsElapsed()) / 1e6));
+                } catch (...) {
+                    try { diagnostics.insert("browseFailure", QJsonObject{{"captureFailed", true}}); } catch (...) {}
+                }
+                return false;
+            }
             metric(direction, double(sample.nsecsElapsed()) / 1e6);
             return true;
         };
@@ -301,8 +390,27 @@ public:
         metric("browse_cache_count", grid->property("perfCacheCount").toDouble(), "entries");
         metric("browse_cache_pixel_estimate", grid->property("perfCachePixelBytes").toDouble(), "bytes");
         if (!require(bar->value() == 0 && visibleSettled(), "browse return did not settle")) return false;
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+        if (static_cast<ComparePaintProbeApplication*>(qApp)->lifecycleDiagnosticsActive())
+            diagnostics.insert("browseCloseIdentities", closeIdentitySnapshot(&browser));
+#endif
         memoryPoint("browse_before_close");
-        timer.restart(); browser.close();
+        timer.restart();
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+        std::optional<GuiWindowStackProbe::ScopedClose> stackClose;
+        {
+            std::optional<base::PerfScope> closeObservation;
+            if (static_cast<ComparePaintProbeApplication*>(qApp)->lifecycleDiagnosticsActive())
+                closeObservation.emplace("ui.lifecycle.browse_close_call", base::perfNewContext());
+            const auto descendants = static_cast<ComparePaintProbeApplication*>(qApp)
+                ->scopedLifecycleCloseObservation(&browser);
+            stackClose.emplace(static_cast<ComparePaintProbeApplication*>(qApp)
+                ->scopedWindowStackCloseObservation(&browser));
+            browser.close();
+        }
+#else
+        browser.close();
+#endif
         metric("browse_close_return", double(timer.nsecsElapsed()) / 1e6);
         if (!require(waitUntil([&] {
             for (auto* child : browser.findChildren<QObject*>()) {
@@ -313,6 +421,9 @@ public:
             }
             return !browser.isVisible();
         }), "hidden browser thumbnail work did not drain")) return false;
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+        stackClose.reset();
+#endif
         metric("browse_close_drain", double(timer.nsecsElapsed()) / 1e6);
         metric("browse_closed_cache_pixel_estimate", grid->property("perfCachePixelBytes").toDouble(), "bytes");
         memoryPoint("browse_after_close");
@@ -359,17 +470,58 @@ public:
     bool compare() {
         const auto paths = imagesIn(QDir(root).filePath("nav"));
         if (!require(paths.size() >= 4, "comparison requires navigation fixtures")) return false;
-        ui::MainWindow window(&context); window.resize(1200, 800); window.show();
+        ui::MainWindow window(&context);
+        if (!require(observeRootWindow(&window, 1), "root window diagnostic registration failed")) return false;
+        window.resize(1200, 800); window.show();
         if (!openPaint(window, paths.first()) || !drain()) return false;
         for (int i = 0; i < 50; ++i) {
             QElapsedTimer timer; timer.start();
             if (!require(QMetaObject::invokeMethod(&window, "onCompare", Qt::DirectConnection), "compare command unavailable")) return false;
             QPointer<QWidget> comparison;
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+            // onCompare creates/shows synchronously. Registration is after
+            // that call, before completion polling; the pre-registration
+            // creation/show interval remains explicitly unobserved.
+            if (static_cast<ComparePaintProbeApplication*>(qApp)->guiWindowStateDiagnosticsActive()) {
+                for (auto* top : QApplication::topLevelWidgets()) {
+                    if (top->objectName() == QLatin1String("compareWindow")) { comparison = top; break; }
+                }
+                if (comparison && !require(observeRootWindow(comparison.data(), GuiWindowStateProbe::CompareRootRole),
+                        "comparison root diagnostic registration failed")) return false;
+            }
+#endif
+            const auto captureFailure = [&](int expectedPanes, quint64 beforePaintCount) {
+                try {
+                    QWidget* existing = comparison.data();
+                    // namedWindow() intentionally discovers only visible windows
+                    // during success polling. A failed wait may have hidden its
+                    // still-existing target, so include it in this snapshot.
+                    if (!existing) for (auto* top : QApplication::topLevelWidgets()) {
+                        if (top->objectName() == QLatin1String("compareWindow")) { existing = top; break; }
+                    }
+                    diagnostics.insert("compareFailure", compare_failure_snapshot::capture(
+                        window, existing, expectedPanes, beforePaintCount, double(timer.nsecsElapsed()) / 1e6));
+                } catch (...) {
+                    // Snapshot failure must preserve the original benchmark
+                    // failure and cannot turn it into a successful sample.
+                }
+            };
             if (!require(waitUntil([&] {
                 comparison = namedWindow("compareWindow");
                 return comparison && comparison->property("perfPaintCount").toULongLong() > 0
                     && comparison->property("perfPaintedPaneCount").toInt() == 2;
-            }), "two pane comparison images did not paint")) return false;
+            }), "two pane comparison images did not paint")) {
+                captureFailure(2, 0);
+                return false;
+            }
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+            // The target can be created asynchronously after onCompare. A
+            // second idempotent registration closes that pre-poll gap while
+            // preserving the original success predicate and timing endpoint.
+            if (static_cast<ComparePaintProbeApplication*>(qApp)->guiWindowStateDiagnosticsActive()
+                    && !require(observeRootWindow(comparison.data(), GuiWindowStateProbe::CompareRootRole),
+                        "comparison root diagnostic registration failed")) return false;
+#endif
             metric("compare_two_first_paint", double(timer.nsecsElapsed()) / 1e6);
             recordWindow("comparison", comparison.data());
             const auto count = comparison->property("perfPaintCount").toULongLong();
@@ -377,11 +529,25 @@ public:
             if (!require(waitUntil([&] {
                 return comparison && comparison->property("perfPaintCount").toULongLong() > count
                     && comparison->property("perfPaintedPaneCount").toInt() == 4;
-            }), "four pane comparison images did not paint")) return false;
+            }), "four pane comparison images did not paint")) {
+                captureFailure(4, count);
+                return false;
+            }
             metric("compare_four_first_paint", double(timer.nsecsElapsed()) / 1e6);
             metric("compare_cache", comparison->property("perfCacheBytes").toDouble(), "bytes");
-            timer.restart(); comparison->close();
+            timer.restart();
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+            // Includes the original DeferredDelete wait. The bucket means
+            // explicit-close observation is active, not causality for an
+            // unrelated root event that happens during this interval.
+            const auto stackClose = static_cast<ComparePaintProbeApplication*>(qApp)
+                ->scopedWindowStackCloseObservation(comparison.data());
+            comparison->close();
             if (!require(waitUntil([&] { return comparison.isNull(); }), "closed comparison window was not released")) return false;
+#else
+            comparison->close();
+            if (!require(waitUntil([&] { return comparison.isNull(); }), "closed comparison window was not released")) return false;
+#endif
             metric("compare_close_release", double(timer.nsecsElapsed()) / 1e6);
         }
         return drain();
@@ -389,7 +555,9 @@ public:
     bool slideshow() {
         const auto paths = imagesIn(QDir(root).filePath("nav"));
         if (!require(paths.size() >= 3, "slideshow requires navigation fixtures")) return false;
-        ui::MainWindow window(&context); window.resize(1200, 800); window.show();
+        ui::MainWindow window(&context);
+        if (!require(observeRootWindow(&window, 1), "root window diagnostic registration failed")) return false;
+        window.resize(1200, 800); window.show();
         if (!openPaint(window, paths.first()) || !drain()) return false;
         QList<QPointer<QWidget>> closing;
         for (int i = 0; i < 50; ++i) {
@@ -422,12 +590,196 @@ public:
         metric("slideshow_all_closed_drain", double(drainTimer.nsecsElapsed()) / 1e6);
         return drain();
     }
+    bool slideshowNavigation(bool dwell, bool natural = false) {
+        const auto paths = imagesIn(QDir(root).filePath("nav"));
+        if (!require(paths.size() >= 26, "slideshow navigation requires 26 fixtures")) return false;
+        ui::MainWindow window(&context);
+        if (!require(observeRootWindow(&window, 1), "root window diagnostic registration failed")) return false;
+        window.resize(1200, 800); window.show();
+        if (!openPaint(window, paths.first()) || !drain()) return false;
+        if (!require(QMetaObject::invokeMethod(&window, "onSlideshow", Qt::DirectConnection),
+                     "slideshow command unavailable")) return false;
+        QPointer<QWidget> slide;
+        if (!require(waitUntil([&] {
+            slide = namedWindow("slideshowWindow");
+            return slide && slide->property("perfPaintedPath").toString() == paths.first();
+        }), "slideshow initial target did not paint")) return false;
+        recordWindow("slideshow", slide.data());
+        naturalNavigation = natural;
+        if (natural) {
+            if (!require(QTest::defaultKeyDelay() == 0,
+                         "natural dispatch requires zero QTest key event delay")) return false;
+            // Setup above and teardown below retain their existing qWait
+            // behavior. Only these 50 turns run directly in QApplication::exec.
+            std::array<base::PerfContext, 50> contexts{};
+            QElapsedTimer turnTimer;
+            bool teardownScheduled = false, teardownCompleted = false, teardownSucceeded = false;
+            qint64 teardownStartedNs = 0, teardownEndedNs = 0;
+            QObject teardownContext; // Cancel the queued handoff if exec exits early.
+            gui_perf_natural::Callbacks callbacks;
+            callbacks.command = [](QWidget* target, Qt::Key key) {
+                QTest::keyClick(target, key);
+            };
+            callbacks.event = [&](gui_perf_natural::Event event,
+                                  const gui_perf_natural::Sample& sample) {
+                auto& operation = contexts[size_t(sample.ordinal - 1)];
+                switch (event) {
+                case gui_perf_natural::Event::DwellBegin:
+                    operation = base::perfNewContext();
+                    base::perfInstant(dwell ? "benchmark.slideshow.dwell_begin"
+                                            : "benchmark.slideshow.yield_begin", operation, sample.ordinal);
+                    break;
+                case gui_perf_natural::Event::DwellEnd:
+                    base::perfInstant(dwell ? "benchmark.slideshow.dwell_end"
+                                            : "benchmark.slideshow.yield_end", operation, sample.ordinal);
+                    break;
+                case gui_perf_natural::Event::CommandBegin:
+                    base::perfInstant("benchmark.slideshow.command_begin", operation, sample.ordinal);
+                    turnTimer.start();
+                    break;
+                case gui_perf_natural::Event::TargetObserved: {
+                    const double elapsed = double(turnTimer.nsecsElapsed()) / 1e6;
+                    base::perfInstant("benchmark.slideshow.target_observed", operation, sample.ordinal);
+                    navigationWaitSamples.append(QJsonObject{{"ordinal", sample.ordinal},
+                        {"targetIndex", sample.targetIndex},
+                        {"operationId", QString::number(operation.operationId)},
+                        {"commandStartedSteadyNs", sample.commandStartedNs},
+                        {"observedSteadyNs", sample.observedNs}});
+                    metric("slideshow_turn_first_paint", elapsed);
+                    metric(sample.forward ? "slideshow_forward_first_paint" : "slideshow_reverse_first_paint", elapsed);
+                    break;
+                }
+                }
+            };
+            callbacks.finished = [&](const gui_perf_natural::Report& phase) {
+                if (!phase.complete()) { QCoreApplication::quit(); return; }
+                // QApplication handles Quit by closing windows before leaving
+                // the loop. First perform the ordinary explicit close/drain,
+                // outside the completed measured phase.
+                teardownScheduled = true;
+                QTimer::singleShot(0, &teardownContext, [&] {
+                    teardownStartedNs = steadyNowNs();
+                    teardownSucceeded = finishSlideshowNavigation(slide);
+                    teardownEndedNs = steadyNowNs();
+                    teardownCompleted = true;
+                    QCoreApplication::quit();
+                });
+            };
+            const gui_perf_natural::Options options{dwell ? 500 : 0, 60000, 60000};
+            gui_perf_natural::Navigation navigation(slide.data(), paths, options, std::move(callbacks));
+            const bool started = navigation.start();
+            const int exitCode = started ? QApplication::exec() : -1;
+            if (!navigation.report().complete())
+                navigation.cancel(QStringLiteral("application event loop exited before completion"));
+            const auto& phase = navigation.report();
+            QJsonArray samples;
+            for (const auto& sample : phase.samples) {
+                gui_perf_wait::Result waited;
+                waited.mode = gui_perf_wait::Mode::ApplicationExec;
+                waited.requestedMs = options.dwellMs;
+                waited.timeoutMs = options.dwellTimeoutMs;
+                waited.startedSteadyNs = sample.dwellStartedNs;
+                waited.endedSteadyNs = sample.dwellEndedNs ? sample.dwellEndedNs : phase.phaseEndedNs;
+                waited.outcome = waited.elapsedNs() >= qint64(options.dwellTimeoutMs) * 1000000
+                    ? gui_perf_wait::Outcome::TimedOut
+                    : sample.dwellEndedNs && waited.elapsedNs() >= qint64(options.dwellMs) * 1000000
+                        ? gui_perf_wait::Outcome::Complete : gui_perf_wait::Outcome::Interrupted;
+                dwellWaitSamples.append(waited);
+                samples.append(QJsonObject{{"ordinal", sample.ordinal}, {"targetIndex", sample.targetIndex},
+                    {"forward", sample.forward}, {"status", sample.status}, {"error", sample.error},
+                    {"dwellStartedSteadyNs", QString::number(sample.dwellStartedNs)},
+                    {"dwellEndedSteadyNs", QString::number(sample.dwellEndedNs)},
+                    {"commandStartedSteadyNs", QString::number(sample.commandStartedNs)},
+                    {"commandReturnedSteadyNs", QString::number(sample.commandReturnedNs)},
+                    {"observedSteadyNs", QString::number(sample.observedNs)}});
+            }
+            diagnostics.insert("naturalNavigation", QJsonObject{{"schema", 1},
+                {"outcome", gui_perf_natural::outcomeName(phase.outcome)}, {"error", phase.error},
+                {"phaseStartedSteadyNs", QString::number(phase.phaseStartedNs)},
+                {"phaseEndedSteadyNs", QString::number(phase.phaseEndedNs)},
+                {"applicationExecCalls", started ? 1 : 0}, {"applicationExitCode", exitCode},
+                {"teardownScheduledInsideApplicationExec", teardownScheduled},
+                {"teardownCompleted", teardownCompleted}, {"teardownSucceeded", teardownSucceeded},
+                {"teardownStartedSteadyNs", QString::number(teardownStartedNs)},
+                {"teardownEndedSteadyNs", QString::number(teardownEndedNs)},
+                {"scheduleKind", dwell ? "timed-dwell" : "zero-delay-yield"},
+                {"dwellMs", options.dwellMs}, {"dwellTimeoutMs", options.dwellTimeoutMs},
+                {"paintTimeoutMs", options.paintTimeoutMs}, {"samples", samples},
+                {"paintEvents", qint64(phase.paintEvents)}, {"queuedPaintChecks", qint64(phase.queuedPaintChecks)},
+                {"coalescedPaintEvents", qint64(phase.coalescedPaintEvents)},
+                {"semantics", dwell
+                    ? "Test-only dispatch experiment. One QApplication::exec for all 50 turns; precise single-shot dwell and failure deadlines; target path checked by a coalesced queued callback triggered by the target QWidget Paint event. No completion polling or nested event loop in this phase. The callback observes paint completion later; raw product first_target_paint remains the paint endpoint. After phaseEnded, a queued callback performs the ordinary explicit close/qWait drain before quitting the outer application loop. Setup retains qWait. This is a separate diagnostic population, not a product optimization."
+                    : "Test-only natural fast navigation. One QApplication::exec for all 50 turns; each command is scheduled by a zero-delay single-shot timer, with no minimum workload dwell. Legacy dwellStarted/EndedSteadyNs fields delimit that asynchronous yield, not a 500ms dwell or a guaranteed zero elapsed interval. The target path is observed in a coalesced queued callback after a target QWidget Paint event; raw first_target_paint is the separate paint endpoint. No qWait completion polling or nested loop occurs inside the measured phase. Setup and queued post-phase close/drain retain qWait. This diagnostic population is independent of qwait-fast and natural-dwell; it does not establish a product optimization."}});
+            if (!require(started && exitCode == 0 && phase.complete() && phase.samples.size() == 50
+                            && teardownScheduled && teardownCompleted && teardownSucceeded
+                            && teardownStartedNs >= phase.phaseEndedNs && teardownEndedNs >= teardownStartedNs
+                            && std::all_of(dwellWaitSamples.cbegin(), dwellWaitSamples.cend(),
+                                           [](const auto& sample) { return sample.complete(); }),
+                         "natural slideshow navigation failed: " + phase.error)) {
+                try {
+                    QJsonObject snapshot{{"capturedSteadyNs", QString::number(steadyNowNs())},
+                        {"root", gui_failure_snapshot::widgetState(window)},
+                        {"rootNative", gui_failure_snapshot::nativeWindowState(window)},
+                        {"slideshow", slide ? QJsonValue(gui_failure_snapshot::widgetState(*slide)) : QJsonValue::Null},
+                        {"slideshowNative", slide ? QJsonValue(gui_failure_snapshot::nativeWindowState(*slide)) : QJsonValue::Null},
+                        {"semantics", "Sequential failure-only snapshot after the natural phase and any attempted teardown; does not describe window state throughout the wait."}};
+                    diagnostics.insert("naturalNavigationFailure", snapshot);
+                } catch (...) {
+                    diagnostics.insert("naturalNavigationFailure", QJsonObject{{"captureFailed", true}});
+                }
+                return false;
+            }
+        } else {
+        // The dwell is a workload input, not a completion criterion. Each turn
+        // waits for paint of the requested target; 25 forward + 25 backward
+        // turns include both cache misses and a return through the same files.
+        for (int i = 0; i < 50; ++i) {
+            const auto waitContext = base::perfNewContext();
+            if (dwell) {
+                base::perfInstant("benchmark.slideshow.dwell_begin", waitContext, i + 1);
+                const auto waited = gui_perf_wait::dwell(dwellWaitMode);
+                dwellWaitSamples.append(waited);
+                base::perfInstant("benchmark.slideshow.dwell_end", waitContext, i + 1);
+                if (!require(waited.complete(), "slideshow dwell did not complete its 500ms deadline")) return false;
+            }
+            if (!require(!slide.isNull(), "slideshow was destroyed before the navigation command")) return false;
+            const int target = i < 25 ? i + 1 : 49 - i;
+            const qint64 commandStarted = steadyNowNs();
+            base::perfInstant("benchmark.slideshow.command_begin", waitContext, i + 1);
+            QElapsedTimer timer; timer.start();
+            QTest::keyClick(slide.data(), i < 25 ? Qt::Key_Right : Qt::Key_Left);
+            if (!require(waitUntil([&] {
+                return slide && slide->property("perfPaintedPath").toString() == paths[target];
+            }), "slideshow turned target did not paint")) return false;
+            const double elapsed = double(timer.nsecsElapsed()) / 1e6;
+            const qint64 observedAt = steadyNowNs();
+            base::perfInstant("benchmark.slideshow.target_observed", waitContext, i + 1);
+            navigationWaitSamples.append(QJsonObject{{"ordinal", i + 1}, {"targetIndex", target},
+                {"operationId", QString::number(waitContext.operationId)},
+                {"commandStartedSteadyNs", commandStarted}, {"observedSteadyNs", observedAt}});
+            metric("slideshow_turn_first_paint", elapsed);
+            metric(i < 25 ? "slideshow_forward_first_paint" : "slideshow_reverse_first_paint", elapsed);
+        }
+        }
+        return natural || finishSlideshowNavigation(slide);
+    }
+    bool finishSlideshowNavigation(QPointer<QWidget>& slide) {
+        if (!require(!slide.isNull(), "slideshow was destroyed before navigation teardown")) return false;
+        QElapsedTimer timer; timer.start(); slide->close();
+        metric("slideshow_navigation_close_return", double(timer.nsecsElapsed()) / 1e6);
+        if (!require(waitUntil([&] { return slide.isNull(); }),
+                     "slideshow navigation window did not release")) return false;
+        metric("slideshow_navigation_close_release", double(timer.nsecsElapsed()) / 1e6);
+        return drain();
+    }
     bool dualPage() {
         const auto paths = imagesIn(QDir(root).filePath("nav"));
         if (!require(paths.size() >= 50, "dual-page requires 50 navigation fixtures")) return false;
         config.set("dualPage/direction", QStringLiteral("ltr"));
         config.set("dualPage/coverAlone", false);
-        ui::MainWindow window(&context); window.resize(1200, 800); window.show();
+        ui::MainWindow window(&context);
+        if (!require(observeRootWindow(&window, 1), "root window diagnostic registration failed")) return false;
+        window.resize(1200, 800); window.show();
         for (int round = 0; round < 50; ++round) {
             // Each new reader starts at a different pair, exercising the entire
             // corpus across independent window caches. Leave a following pair.
@@ -467,6 +819,7 @@ public:
     QJsonObject result() {
         heartbeat.stop();
         const double finalGap = double(clock.nsecsElapsed() - previousBeat) / 1e6;
+        const qint64 heartbeatStoppedAt = steadyNowNs();
         heartbeatIntervals << finalGap;
         std::sort(heartbeatIntervals.begin(), heartbeatIntervals.end());
         if (!heartbeatIntervals.isEmpty()) {
@@ -493,14 +846,63 @@ public:
                 {"p95", values.size() >= 50 ? QJsonValue(percentile(0.95)) : QJsonValue(QJsonValue::Null)},
                 {"max", values.last()}});
         }
-        return {{"measurements", measurements}, {"distributions", distributions}, {"windows", windows},
+        if (captureDwellDiagnostics) reportDwellDiagnostics(heartbeatStoppedAt);
+        else if (naturalNavigation) reportNavigationWaitDiagnostics();
+        QJsonObject value{{"measurements", measurements}, {"distributions", distributions}, {"windows", windows},
             {"error", error}, {"success", error.isEmpty()}};
+        if (!diagnostics.isEmpty()) value.insert("diagnostics", diagnostics);
+        return value;
+    }
+    void reportDwellDiagnostics(qint64 heartbeatStoppedAt) {
+        QJsonArray waits;
+        QList<gui_perf_wait::DwellWindow> windows;
+        for (qsizetype i = 0; i < dwellWaitSamples.size(); ++i) {
+            const auto& sample = dwellWaitSamples[i];
+            waits.append(QJsonObject{{"ordinal", i + 1}, {"mode", gui_perf_wait::modeName(sample.mode)},
+                {"status", gui_perf_wait::outcomeName(sample.outcome)}, {"requestedMs", sample.requestedMs},
+                {"timeoutMs", sample.timeoutMs}, {"startedSteadyNs", sample.startedSteadyNs},
+                {"endedSteadyNs", sample.endedSteadyNs}, {"elapsedNs", sample.elapsedNs()}});
+            windows.append({sample.startedSteadyNs, sample.endedSteadyNs});
+        }
+        diagnostics.insert("dwellWait", QJsonObject{{"samples", waits},
+            {"eventLoopTimerType", "PreciseTimer"}, {"eventLoopTimerSingleShot", true},
+            {"completionWaitMode", naturalNavigation ? "queued-paint-event" : "qwait"},
+            {"completionWaitIntervalMs", naturalNavigation ? 0 : 1}});
+        QJsonArray intervals;
+        int inside = 0, boundary = 0, outside = 0, invalid = 0;
+        for (const auto& sample : dwellHeartbeatSamples) {
+            const auto classified = gui_perf_wait::classifyInterval(sample.startNs, sample.endNs, windows);
+            QString kind;
+            switch (classified.kind) {
+            case gui_perf_wait::IntervalKind::Inside: kind = "inside"; ++inside; break;
+            case gui_perf_wait::IntervalKind::Boundary: kind = "boundary"; ++boundary; break;
+            case gui_perf_wait::IntervalKind::Outside: kind = "outside"; ++outside; break;
+            case gui_perf_wait::IntervalKind::Invalid: kind = "invalid"; ++invalid; break;
+            }
+            intervals.append(QJsonObject{{"startSteadyNs", sample.startNs}, {"endSteadyNs", sample.endNs},
+                {"intervalNs", sample.endNs - sample.startNs}, {"legacyIntervalMs", sample.legacyIntervalMs},
+                {"stratum", kind}, {"dwellOrdinal", classified.ordinal}});
+        }
+        diagnostics.insert("dwellHeartbeat", QJsonObject{{"samples", intervals},
+            {"insideCount", inside}, {"boundaryCount", boundary}, {"outsideCount", outside},
+            {"invalidCount", invalid}, {"droppedSamples", droppedDwellHeartbeatSamples},
+            {"maximumSamples", MaximumDwellHeartbeatSamples}, {"timerIntervalMs", heartbeat.interval()},
+            {"requestedQtTimerType", int(heartbeat.timerType())},
+            {"terminalPartialGapNs", heartbeatStoppedAt - previousDwellHeartbeatNs},
+            {"semantics", "Steady-clock captures at heartbeat callbacks. Only both endpoints inside the same dwell form an inside interval; boundary/outside intervals are retained. legacyIntervalMs is the unchanged existing heartbeat metric on its QElapsedTimer clock. Terminal partial gap is not a completed timer interval. Qt timerType is requested policy, not proof of the Windows backend."}});
+        reportNavigationWaitDiagnostics();
+    }
+    void reportNavigationWaitDiagnostics() {
+        diagnostics.insert("navigationWait", QJsonObject{{"samples", navigationWaitSamples},
+            {"targetPaintSource", "raw ui.slideshow.first_target_paint"},
+            {"semantics", "Pair each ordinal command interval with the existing raw target-paint instant. command-to-target-paint and target-paint-to-observation are distinct endpoints computed offline; no new product paint property or callback is installed. Qwait and natural dispatch observations are distinct populations; the legacy qwait endpoint is unchanged."}});
     }
     QString root, error;
     Config config;
     core::CoreContext context;
     QJsonArray measurements;
     QJsonObject windows;
+    QJsonObject diagnostics;
     QTimer heartbeat;
     QElapsedTimer clock;
     qint64 previousBeat = 0;
@@ -510,6 +912,16 @@ public:
     qint64 availableSteadyNs = 0;
     quint64 availableEvent = 0;
     QList<double> heartbeatIntervals;
+    gui_perf_wait::Mode dwellWaitMode;
+    bool captureDwellDiagnostics = false;
+    bool naturalNavigation = false;
+    static constexpr int MaximumDwellHeartbeatSamples = 16384;
+    struct DwellHeartbeatSample { qint64 startNs, endNs; double legacyIntervalMs; };
+    QList<DwellHeartbeatSample> dwellHeartbeatSamples;
+    QList<gui_perf_wait::Result> dwellWaitSamples;
+    QJsonArray navigationWaitSamples;
+    qint64 previousDwellHeartbeatNs = 0;
+    qint64 droppedDwellHeartbeatSamples = 0;
 };
 } // namespace
 
@@ -525,18 +937,41 @@ int main(int argc, char** argv) {
     const bool tracedBeforeQt = session && session->started();
     std::unique_ptr<base::PerfScope> qtInit;
     if (tracedBeforeQt) qtInit = std::make_unique<base::PerfScope>("gui.startup.qt_init");
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+    ComparePaintProbeApplication app(argc, argv);
+#else
     QApplication app(argc, argv);
+#endif
     const qint64 afterQt = steadyNowNs();
     qtInit.reset();
     app.setQuitOnLastWindowClosed(false);
     app.setProperty("janus.perf.observe", true);
     QCommandLineParser parser; parser.addHelpOption();
     parser.addOption({"fixtures", "Prepared fixture directory", "directory"});
-    parser.addOption({"scenario", "startup, navigation, burst, browse-1000, browse-10000, pyramid, compare, slideshow, dual-page, smoke", "name", "smoke"});
+    parser.addOption({"scenario", "startup, navigation, burst, browse-1000, browse-10000, pyramid, compare, slideshow, slideshow-navigation-fast, slideshow-navigation-dwell, dual-page, smoke", "name", "smoke"});
     parser.addOption({"output", "Results directory", "directory", "gui-perf-results"});
     parser.addOption({"prepare-ui-fixtures", "Prepare GUI fixtures only; not a measurement", "directory"});
     parser.addOption({"allow-offscreen", "Allow correctness-only offscreen execution; results are not a GUI performance baseline"});
+    parser.addOption({"dwell-wait", "Dwell workload wait: qwait or event-loop (completion polling is unchanged)", "mode", "qwait"});
+    parser.addOption({"navigation-dispatch", "Navigation dispatch: qwait or natural (natural is a separate diagnostic population)", "mode", "qwait"});
     parser.process(app);
+    const auto dwellWaitMode = gui_perf_wait::parseMode(parser.value("dwell-wait"));
+    const QString dispatchMode = parser.value("navigation-dispatch");
+    const bool naturalDispatch = dispatchMode == "natural";
+    const bool naturalFastDispatch = naturalDispatch
+        && parser.value("scenario") == "slideshow-navigation-fast";
+    if ((dispatchMode != "qwait" && !naturalDispatch)
+            || (naturalDispatch && ((!naturalFastDispatch
+                                    && parser.value("scenario") != "slideshow-navigation-dwell")
+                                   || parser.value("dwell-wait") != "qwait"))) {
+        qCritical() << "--navigation-dispatch requires qwait or natural; natural requires slideshow-navigation-fast or slideshow-navigation-dwell and --dwell-wait=qwait";
+        return 2;
+    }
+    if (!dwellWaitMode || (*dwellWaitMode == gui_perf_wait::Mode::EventLoop
+            && parser.value("scenario") != "slideshow-navigation-dwell")) {
+        qCritical() << "--dwell-wait requires qwait or event-loop; event-loop is only valid for slideshow-navigation-dwell";
+        return 2;
+    }
     if (parser.isSet("prepare-ui-fixtures")) {
         QString error;
         if (!prepare(parser.value("prepare-ui-fixtures"), error)) { qCritical().noquote() << error; return 2; }
@@ -556,12 +991,16 @@ int main(int argc, char** argv) {
         if (!session) session = std::make_unique<base::PerfSession>(options);
         if (!session->started()) { qCritical() << "Performance trace could not start"; return 2; }
     }
+    bool compareQtPrivateDiagnosticsActive = false;
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+    compareQtPrivateDiagnosticsActive = app.enableComparePaintProbe();
+#endif
     base::capGlobalThreadPool();
     QFont font(QStringLiteral("Microsoft YaHei"), 9); app.setFont(font);
     const QString scenario = parser.value("scenario");
     QJsonObject result;
     {
-        Harness harness(parser.value("fixtures"));
+        Harness harness(parser.value("fixtures"), *dwellWaitMode, scenario == "slideshow-navigation-dwell");
         base::PerfScope scope("gui.scenario", base::perfNewContext());
         bool success = false;
         if (scenario == "startup") {
@@ -574,6 +1013,8 @@ int main(int argc, char** argv) {
         else if (scenario == "pyramid") success = harness.pyramid();
         else if (scenario == "compare") success = harness.compare();
         else if (scenario == "slideshow") success = harness.slideshow();
+        else if (scenario == "slideshow-navigation-fast") success = harness.slideshowNavigation(false, naturalDispatch);
+        else if (scenario == "slideshow-navigation-dwell") success = harness.slideshowNavigation(true, naturalDispatch);
         else if (scenario == "dual-page") success = harness.dualPage();
         else if (scenario == "smoke") success = harness.navigation(false, 3);
         else harness.error = "unknown scenario";
@@ -581,9 +1022,71 @@ int main(int argc, char** argv) {
         if (!success) scope.outcome("failed");
         result = harness.result();
     }
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+    const auto rootWindowDiagnostics = app.guiWindowStateDiagnostics();
+    const auto windowStackDiagnostics = app.guiWindowStackDiagnostics();
+#endif
+    // Capture the session state before stop() disables the global tracer; the
+    // result metadata must describe whether the observer actually ran.
+    const bool perfSessionWasActive = session && session->started();
     const auto report = session ? session->stop() : base::PerfReport{};
     result.insert("schema", 1); result.insert("scenario", scenario);
-    result.insert("platform", platform); result.insert("performanceValid", native);
+    const QString reportedDwellMode = naturalFastDispatch ? QStringLiteral("not-applicable")
+        : naturalDispatch ? QStringLiteral("application-exec") : gui_perf_wait::modeName(*dwellWaitMode);
+    const QString completionMode = naturalDispatch ? QStringLiteral("queued-paint-event") : QStringLiteral("qwait");
+    result.insert("navigationDispatchMode", dispatchMode);
+    result.insert("setupTeardownWaitMode", "qwait");
+    result.insert("keyEventDelayMs", QTest::defaultKeyDelay());
+    result.insert("dwellWaitMode", reportedDwellMode);
+    result.insert("completionWaitMode", completionMode);
+    result.insert("completionWaitIntervalMs", naturalDispatch ? 0 : 1);
+    result.insert("dwellRequestedMs", naturalFastDispatch ? 0 : 500);
+    result.insert("dwellWaitApplied", scenario == "slideshow-navigation-dwell");
+    result.insert("waitModes", QJsonObject{{"completionWaitMode", completionMode},
+        {"dwellWaitMode", reportedDwellMode},
+        {"dwellApplicable", scenario == "slideshow-navigation-dwell"}});
+    result.insert("platform", platform); result.insert("performanceValid", native && !naturalDispatch);
+    result.insert("diagnosticOnly", naturalDispatch);
+    const bool comparePaintDiagnosticsRequested =
+        qEnvironmentVariable("JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS") == "1";
+    const bool comparePaintDiagnosticsActive = comparePaintDiagnosticsRequested
+        && scenario == "compare" && !traceDisabled && perfSessionWasActive;
+    const bool compareQtPrivateDiagnosticsRequested =
+        qEnvironmentVariable("JANUS_PERF_COMPARE_QT_PRIVATE_DIAGNOSTICS") == "1";
+    const bool diagnosticRequested = naturalDispatch || comparePaintDiagnosticsRequested
+        || compareQtPrivateDiagnosticsRequested;
+    const bool diagnosticActive = naturalDispatch || comparePaintDiagnosticsActive
+        || compareQtPrivateDiagnosticsActive;
+    result.insert("diagnosticActivation", QJsonObject{
+        {"naturalDispatch", QJsonObject{{"requested", naturalDispatch}, {"active", naturalDispatch}}},
+        {"comparePaint", QJsonObject{{"requested", comparePaintDiagnosticsRequested},
+                                      {"active", comparePaintDiagnosticsActive},
+                                      {"rule", "JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS=1, compare scenario, and an active PerfSession"}}},
+        {"compareQtPrivate", QJsonObject{{"requested", compareQtPrivateDiagnosticsRequested},
+                                          {"active", compareQtPrivateDiagnosticsActive},
+                                          {"rule", "private diagnostic build, JANUS_PERF_COMPARE_QT_PRIVATE_DIAGNOSTICS=1, Qt 6.10.1, and an active PerfSession"}}},
+        {"requested", diagnosticRequested}, {"active", diagnosticActive}});
+    result.insert("comparePaintDiagnosticsRequested", comparePaintDiagnosticsRequested);
+    result.insert("comparePaintDiagnosticsActive", comparePaintDiagnosticsActive);
+    result.insert("compareQtPrivateDiagnosticsRequested", compareQtPrivateDiagnosticsRequested);
+    result.insert("compareQtPrivateDiagnosticsActive", compareQtPrivateDiagnosticsActive);
+    if (diagnosticRequested || diagnosticActive) {
+        // The diagnostic executable path is intentionally the same benchmark
+        // binary. Marking the result here prevents a direct invocation from
+        // being mistaken for a performance baseline merely because the
+        // runner was bypassed. A requested but inactive observer is also
+        // excluded: the result cannot prove that the requested diagnostic
+        // contract was actually installed.
+        result.insert("diagnosticOnly", true);
+        result.insert("performanceValid", false);
+    }
+#ifdef JANUS_PERF_QT_PRIVATE_DIAGNOSTICS
+    result.insert("diagnosticOnly", true);
+    result.insert("performanceValid", false);
+    result.insert("qtPrivateDiagnosticVersion", "6.10.1");
+    result.insert("guiWindowStateProbe", rootWindowDiagnostics);
+    result.insert("guiWindowStackProbe", windowStackDiagnostics);
+#endif
     result.insert("qtVersion", qVersion()); result.insert("trace", report.tracePath);
     result.insert("style", app.style()->objectName());
     result.insert("font", app.font().toString());
@@ -607,6 +1110,10 @@ int main(int argc, char** argv) {
         result.insert("targetPaintTimingSemantics", "target_first_paint uses steady-clock timestamps immediately before openImage and at the requested image's QGraphicsView paint completion; it excludes polling observation delay and does not measure DWM composition or physical screen presentation. paint_observation_lag measures waitUntil returning after that paint. navigation_first_paint retains its legacy polling endpoint. These are distinct statistical endpoints: compare target_first_paint only with runs recording the same endpoint, not with prior navigation_first_paint A/B results. Other scenario timings are unchanged.");
     if (scenario == "startup")
         result.insert("startupSemantics", "One fresh-process Qt+viewer harness sample. startup_* durations begin at main entry, including QApplication, harness configuration, CoreContext and MainWindow, and end at the named checkpoint. Excludes PE/DLL loading and CRT before main, and is not the full production application's plugin/theme/single-instance startup. Target first paint is QGraphicsView paintEvent completion with an exposed window, not DWM composition or physical screen presentation. Normal drain and teardown occur after the startup timing.");
+    if (scenario.startsWith("slideshow-navigation-"))
+        result.insert("slideshowNavigationSemantics", "50 manual turns: 25 forward then 25 backward, waiting for the requested path to be drawn. Dwell variant waits at least 500ms before each command using dwellWaitMode as workload input; fast variant sends the next command immediately after observing target paint. Completion remains the original qWait(1) polling in every mode. Timings include polling observation delay, exclude transition completion and physical screen presentation. Automatic advancement interval is 30s, reset by each manual turn. Cache inventories are recorded in the raw trace. Different dwellWaitMode values identify a harness wait experiment, not a product optimization comparison; do not pool them or replace historical endpoints.");
+    if (naturalDispatch)
+        result.insert("slideshowNavigationSemantics", "Separate diagnostic population: 50 turns, 25 forward then 25 backward, with at least 500ms dwell before each command. The measured phase uses one QApplication::exec, precise single-shot dwell/deadline timers, and queued checks triggered only by target QWidget Paint events. QTest keyClick has zero configured delay and no internal qWait in this Qt build. Setup retains legacy qWait; after the measured phase, a queued callback performs the ordinary explicit close/qWait drain before application quit. This changes the outer dispatch context of teardown; its timing is not a historical close comparison. Raw first_target_paint and queued observation are distinct endpoints; neither measures physical presentation. Automatic advancement remains 30s, reset by each manual turn; product cache and quality settings are unchanged. Do not substitute these timings for historical qwait endpoints or describe this harness experiment as a product gain.");
     const bool okay = result.value("success").toBool() && (traceDisabled
         || (report.complete && !report.overflow && report.droppedEvents == 0 && report.error.isEmpty()));
     result.insert("success", okay);

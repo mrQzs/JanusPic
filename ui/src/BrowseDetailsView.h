@@ -52,6 +52,7 @@ protected:
 
 private:
     void rebuild();
+    void installThumbnailIcon(QStandardItem* item, const QIcon& icon);
     void scheduleThumbRequests();       // 0ms 合并突发(reset/滚动)
     void requestVisibleThumbnails();    // 仅可视区+一屏预取发请求
     void releaseThumbnails();
@@ -71,6 +72,9 @@ private:
     // (键=路径+mtime,文件改动自然失效;FIFO 容量上限防无界增长)。
     QHash<QString, QIcon> m_iconCache;
     QStringList           m_iconCacheOrder;
+    // 非拥有索引：仅记录实际安装缩略图的条目，释放时避免扫描全量模型。
+    // item 由当前 QStandardItemModel 所有；rebuild/释放前必须清空。
+    QSet<QStandardItem*> m_realizedThumbItems;
     QSet<QString> m_requested;   // 本目录已发请求(滚动重扫不重复发)
     QSet<QString> m_retried;     // 复核中:瞬时失败单次重试登记
 };

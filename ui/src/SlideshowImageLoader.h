@@ -20,7 +20,11 @@ public:
     ~SlideshowImageLoader() override;
 
     // Only the latest requested path can be published. Up to two neighboring
-    // paths are prefetched and promoted if still desired at the same size.
+    // paths are prefetched in parallel and promoted if requested at the same
+    // size. Missing current images launch immediately, with parallel prefetch.
+    // When the current image is cached or its future has finished, additional
+    // launches coalesce until the next GUI turn. Desired paths,
+    // obsolete-task cancellation and cache-hit delivery are synchronous.
     // Obsolete paths/sizes are cancelled and cannot populate the cache.
     // physicalViewport is captured by the caller on the GUI thread.
     void request(const QString& path, const QStringList& neighbors,

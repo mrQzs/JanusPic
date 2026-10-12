@@ -6,8 +6,11 @@
 #include "janus/base/Logger.h"
 
 #include <QtTest/QtTest>
+#include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QImage>
+#include <QIcon>
 #include <QModelIndex>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -18,6 +21,16 @@ using janus::ui::BrowseDetailsView;
 
 static void writePng(const QString& p, int w, int h) {
     QImage img(w, h, QImage::Format_RGB32); img.fill(Qt::gray); img.save(p, "PNG");
+}
+
+static bool deliverReady(janus::ui::ThumbnailLoader* loader,
+                         const QString& path, const QImage& image,
+                         const QModelIndex& thumbnail) {
+    QCoreApplication::processEvents();
+    if (!QMetaObject::invokeMethod(loader, "ready", Qt::DirectConnection,
+                                   Q_ARG(QString, path), Q_ARG(QImage, image)))
+        return false;
+    return !thumbnail.data(Qt::DecorationRole).value<QIcon>().isNull();
 }
 
 class BrowseDetailsViewTest : public QObject {
@@ -53,6 +66,108 @@ private slots:
         QTRY_VERIFY(hasIcon());
         QVERIFY(results.count() > 0); // Fresh decode: no hidden QIcon cache retained.
     }
+
+    // Holder-index候选：万行模型只回填一个可视条目，隐藏时仍须释放该行
+    // 的 QIcon；测试不依赖诊断属性，只验证稀疏持有者的生命周期契约。
+    void sparseRowsReleaseInstalledHolders() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QDir d(directory.path());
+        const QString seed = d.filePath(QStringLiteral("seed.png"));
+        writePng(seed, 2, 2);
+        constexpr int kRows = 1024;
+        for (int i = 0; i < kRows; ++i) {
+            const QString path = d.filePath(
+                QStringLiteral("img_%1.png").arg(i, 4, 10, QLatin1Char('0')));
+            QVERIFY(QFile::copy(seed, path));
+        }
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view;
+        auto* loader = new janus::ui::ThumbnailLoader(nullptr);
+        view.setThumbnailLoader(loader);
+        view.setModel(&model);
+        view.resize(800, 500);
+        view.show();
+        model.setDirectory(directory.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* m = tree->model();
+        QTRY_COMPARE(m->rowCount(), 1);
+        const QModelIndex group = m->index(0, 0);
+        QTRY_COMPARE(m->rowCount(group), kRows + 1); // seed + copied rows
+        const QModelIndex thumbnail = m->index(0, 0, group);
+        const QString path = m->data(m->index(0, 1, group), Qt::UserRole)
+                                 .toString();
+        QVERIFY(!path.isEmpty());
+        QImage image(8, 8, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QTRY_VERIFY_WITH_TIMEOUT(deliverReady(loader, path, image, thumbnail),
+                                 5000);
+        QVERIFY(!m->data(thumbnail, Qt::DecorationRole)
+                     .value<QIcon>().isNull());
+
+        view.hide();
+        QTRY_VERIFY(m->data(thumbnail, Qt::DecorationRole)
+                        .value<QIcon>().isNull());
+    }
+
+    // Holder 指针必须在 model reset 前清空：旧目录已有图标时重建，迟到
+    // 结果不得访问旧 QStandardItem，新目录仍可正常回填。
+    void rebuildClearsHoldersBeforeModelReset() {
+        QTemporaryDir oldDir;
+        QTemporaryDir newDir;
+        QVERIFY(oldDir.isValid() && newDir.isValid());
+        writePng(QDir(oldDir.path()).filePath(QStringLiteral("old.png")), 8, 8);
+        writePng(QDir(newDir.path()).filePath(QStringLiteral("new.png")), 8, 8);
+        const QString oldPath = QDir(oldDir.path()).absoluteFilePath("old.png");
+        const QString newPath = QDir(newDir.path()).absoluteFilePath("new.png");
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view;
+        auto* loader = new janus::ui::ThumbnailLoader(nullptr);
+        view.setThumbnailLoader(loader);
+        view.setModel(&model);
+        view.resize(800, 500);
+        view.show();
+        model.setDirectory(oldDir.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* m = tree->model();
+        QTRY_COMPARE(m->rowCount(), 1);
+        const QModelIndex oldGroup = m->index(0, 0);
+        const QModelIndex oldThumb = m->index(0, 0, oldGroup);
+        QTRY_VERIFY(oldThumb.isValid());
+        QImage image(8, 8, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            deliverReady(loader, oldPath, image, oldThumb), 5000);
+
+        model.setDirectory(newDir.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        QTRY_COMPARE(m->rowCount(), 1);
+        const QModelIndex newGroup = m->index(0, 0);
+        const QModelIndex newThumb = m->index(0, 0, newGroup);
+        QCOMPARE(m->data(m->index(0, 1, newGroup), Qt::UserRole).toString(),
+                 newPath);
+        QVERIFY(m->data(newThumb, Qt::DecorationRole).value<QIcon>().isNull());
+
+        // 旧目录迟到结果必须丢弃，且不得触及已清空 holder 集合中的旧指针。
+        QVERIFY(QMetaObject::invokeMethod(loader, "ready",
+                                          Qt::DirectConnection,
+                                          Q_ARG(QString, oldPath),
+                                          Q_ARG(QImage, image)));
+        QVERIFY(m->data(newThumb, Qt::DecorationRole).value<QIcon>().isNull());
+        QTRY_VERIFY_WITH_TIMEOUT(
+            deliverReady(loader, newPath, image, newThumb), 5000);
+    }
+
     void initTestCase() {
         m_cfg = new janus::base::ConfigStore(QStringLiteral("JanusPicTest"), QStringLiteral("Details"));
         m_ctx = new janus::core::CoreContext(&janus::base::Logger::instance(), m_cfg);

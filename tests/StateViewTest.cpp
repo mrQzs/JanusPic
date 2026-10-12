@@ -1,4 +1,5 @@
 #include "StateView.h"
+#include "ThumbnailLoader.h"
 #include "ImageSourceTestSupport.h"
 
 #include "janus/core/CoreContext.h"
@@ -6,20 +7,28 @@
 #include "janus/core/ThemeTokens.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFrame>
 #include <QLabel>
 #include <QLocale>
 #include <QProgressBar>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalSpy>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QtTest/QtTest>
+#include <atomic>
+#include <limits>
+#include <memory>
 
 using namespace janus::ui;
 
@@ -52,6 +61,42 @@ public:
         default:                         return FakeTheme::color(t);
         }
     }
+};
+
+struct RecentDecodeState {
+    std::atomic_int opens{0}, reads{0};
+    std::atomic_bool block{false};
+    QSemaphore release;
+};
+class RecentDecodeStream final : public janus::core::IImageStream {
+public:
+    explicit RecentDecodeStream(std::shared_ptr<RecentDecodeState> state) : m_state(std::move(state)) {}
+    QSize size() const noexcept override { return {20, 14}; }
+    QImage readFrame(int = 0) override {
+        ++m_state->reads;
+        if (m_state->block.load()) m_state->release.acquire();
+        QImage image(20, 14, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        return image;
+    }
+private:
+    std::shared_ptr<RecentDecodeState> m_state;
+};
+class RecentDecodeSource final : public janus::core::IImageSource {
+public:
+    explicit RecentDecodeSource(std::shared_ptr<RecentDecodeState> state) : m_state(std::move(state)) {}
+    bool canHandle(const QByteArray&, const QString& path) const override {
+        return path.endsWith(QStringLiteral(".recent"));
+    }
+    std::unique_ptr<janus::core::IImageStream> open(const QString&) override {
+        ++m_state->opens;
+        return std::make_unique<RecentDecodeStream>(m_state);
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("recent")}; }
+    QString name() const override { return QStringLiteral("test.recent-thumbnails"); }
+    int priority() const override { return std::numeric_limits<int>::max(); }
+private:
+    std::shared_ptr<RecentDecodeState> m_state;
 };
 }  // namespace
 
@@ -121,11 +166,15 @@ private slots:
         v.show();
         QVERIFY(QTest::qWaitForWindowExposed(&v));
 
-        auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+        QPointer<QPushButton> chip =
+            v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
         QVERIFY(chip);
         QCOMPARE(chip->iconSize(), QSize(26, 18));   // 设计 .th 26×18
         // 异步缩略回填:存在的文件 chip 持图;缺失文件保持无图不崩。
-        QTRY_VERIFY_WITH_TIMEOUT(!chip->icon().isNull(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            auto* current = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+            return current && !current->icon().isNull();
+        }(), 5000);
         // QSS:chip 药丸段+hover accent 态在位。
         const QString ss = v.styleSheet();
         QVERIFY(ss.contains(QStringLiteral("#stateRecentChip{")));
@@ -136,7 +185,13 @@ private slots:
         v.setRecentFiles({p1});
         auto* chip2 = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
         QVERIFY(chip2);
-        QTRY_VERIFY_WITH_TIMEOUT(!chip2->icon().isNull(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            const auto chips = v.findChildren<QPushButton*>(
+                QStringLiteral("stateRecentChip"));
+            for (auto* candidate : chips)
+                if (candidate && !candidate->icon().isNull()) return true;
+            return false;
+        }(), 5000);
     }
 
     // S-STATES 片4(设计 .sbtn/.dropzone):按钮三态 17px IconRepository
@@ -199,6 +254,7 @@ private slots:
     // 不论回投先后到达,结果都必须为 0(时序无关的确定性断言)。
     void recentProbeDroppedWhenListCleared() {
         StateView v(m_ctx);
+        v.showWelcome();
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
         const QString p1 = tmp.path() + QStringLiteral("/keep.png");
@@ -213,6 +269,101 @@ private slots:
         // 重新注入同路径:新 key 下预检照常回投。
         v.setRecentFiles({p1});
         QTRY_VERIFY_WITH_TIMEOUT(v.recentProbedOkCountForTest() == 1, 5000);
+    }
+
+    void recentThumbnailsRequireVisibleWelcomeAndRevalidateOnReturn() {
+        const auto state = std::make_shared<RecentDecodeState>();
+        m_ctx->imageSources()->registerSource(std::make_shared<RecentDecodeSource>(state));
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = tmp.filePath(QStringLiteral("visible.recent"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("image"), qint64(5));
+        file.close();
+        QWidget parent;
+        StateView v(m_ctx, &parent);
+        v.setRecentFiles({path});
+        QTest::qWait(80);
+        QCOMPARE(state->opens.load(), 0); // Hidden recent-menu updates do no decode.
+        v.showWelcome(); // Explicitly shown child, but its parent is still hidden.
+        QTest::qWait(80);
+        QCOMPARE(state->opens.load(), 0);
+        parent.show();
+        QTRY_COMPARE_WITH_TIMEOUT(state->reads.load(), 1, 5000);
+        auto* loader = v.findChild<ThumbnailLoader*>();
+        QVERIFY(loader);
+        QTRY_VERIFY_WITH_TIMEOUT(!loader->busy(), 5000);
+        auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+        QVERIFY(chip && !chip->icon().isNull());
+        const auto iconKey = chip->icon().cacheKey();
+        parent.hide();
+        QVERIFY(!v.isVisible());
+        QCOMPARE(chip->icon().cacheKey(), iconKey); // No new image cache is added.
+        QVERIFY(QFile::remove(path)); // A previous existence check grants no new read.
+        parent.show();
+        QTest::qWait(100);
+        QCOMPARE(state->opens.load(), 1);
+        QCOMPARE(v.recentProbedOkCountForTest(), 0);
+        QVERIFY(chip->icon().isNull()); // Missing files fall back to text after revalidation.
+        parent.hide();
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("replacement"), qint64(11));
+        file.close();
+        parent.show();
+        QTRY_COMPARE_WITH_TIMEOUT(state->reads.load(), 2, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!loader->busy(), 5000);
+        QVERIFY(chip->icon().cacheKey() != iconKey); // Fresh probe/read after replacement.
+        for (int page = 0; page < 3; ++page) {
+            if (page == 0) v.showLoading(QStringLiteral("other.recent"));
+            else if (page == 1) v.showError(QStringLiteral("bad.recent"), QStringLiteral("failed"));
+            else v.showEmptyFolder(tmp.path());
+            v.setRecentFiles({path});
+            QTest::qWait(80);
+            QCOMPARE(state->opens.load(), 2);
+            QCOMPARE(v.recentProbedOkCountForTest(), 0);
+        }
+        v.showWelcome();
+        QTRY_COMPARE_WITH_TIMEOUT(state->reads.load(), 3, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!loader->busy(), 5000);
+    }
+
+    void recentThumbnailsCancelQueuedAndRunningResultsWhenLeavingWelcome() {
+        const auto state = std::make_shared<RecentDecodeState>();
+        state->block = true;
+        m_ctx->imageSources()->registerSource(std::make_shared<RecentDecodeSource>(state));
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QStringList paths;
+        for (int index = 0; index < 6; ++index) {
+            const QString path = tmp.filePath(QStringLiteral("queued-%1.recent").arg(index));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("image"), qint64(5));
+            paths.append(path);
+        }
+        StateView v(m_ctx);
+        // Release opaque fake codecs even if an assertion fails.
+        const auto release = qScopeGuard([&] { state->block = false; state->release.release(16); });
+        v.setRecentFiles(paths);
+        v.showWelcome();
+        auto* loader = v.findChild<ThumbnailLoader*>();
+        QVERIFY(loader);
+        QTRY_COMPARE_WITH_TIMEOUT(state->reads.load(), janus::base::heavyWorkLimit(), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(v.recentProbedOkCountForTest(), 6, 5000);
+        v.showLoading(QStringLiteral("target.recent"));
+        QCOMPARE(v.recentProbedOkCountForTest(), 0);
+        state->block = false;
+        state->release.release(6);
+        QTRY_VERIFY_WITH_TIMEOUT(!loader->busy(), 5000);
+        QCOMPARE(state->opens.load(), janus::base::heavyWorkLimit());
+        for (auto* chip : v.findChildren<QPushButton*>(QStringLiteral("stateRecentChip")))
+            QVERIFY(chip->icon().isNull()); // Cancelled old results did not reach hidden chips.
+        v.showWelcome();
+        QTRY_COMPARE_WITH_TIMEOUT(state->reads.load(), janus::base::heavyWorkLimit() + 6, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!loader->busy(), 5000);
+        for (auto* chip : v.findChildren<QPushButton*>(QStringLiteral("stateRecentChip")))
+            QVERIFY(!chip->icon().isNull());
     }
 
     // 终审中2:长文件名 chip elide+上限宽,不再撑宽页面。

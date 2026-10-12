@@ -94,6 +94,12 @@ class PerfRunnerTests(unittest.TestCase):
         with self.assertRaises(perf.RunError): perf.validate_result("ui", "smoke", report, False)
         self.assertEqual(perf.validate_result("ui", "smoke", report, False, allow_offscreen=True), [])
 
+    def test_gui_diagnostic_report_is_validated_but_not_native_performance(self):
+        report = dict(success=True, scenario="compare", performanceValid=False,
+                      diagnosticOnly=True, measurements=[dict(name="x", value=1)],
+                      traceEnabled=False)
+        self.assertEqual(perf.validate_result("ui", "compare", report, False), [])
+
     def trace(self, folder, pid, events, complete=True, clock="qpc_same_machine", role="test", parent="0", raw_events=None, schema=1):
         folder = self.root / "trace" / folder; folder.mkdir(parents=True)
         lines = [dict(kind="header", schema=schema, maxOutputBytes=65536, pid=pid, clock=clock, role=role, parentId=parent), *(raw_events or []), dict(kind="footer", complete=complete, overflow=False, droppedEvents="0")]
@@ -284,7 +290,8 @@ class PerfRunnerTests(unittest.TestCase):
     def test_each_observation_flag_excludes_performance_independently(self):
         exe = self.root / "flag-benchmark.exe"; exe.write_bytes(b"test executable")
         photo = self.root / "flag-photo.jpg"; photo.write_bytes(b"test fixture")
-        keys = ("JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS", "JANUS_PERF_INPAINT_ORT_OPTIMIZERS")
+        keys = ("JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS", "JANUS_PERF_COMPARE_QT_PRIVATE_DIAGNOSTICS",
+                "JANUS_PERF_INPAINT_ORT_OPTIMIZERS", "JANUS_PERF_WORKER_STARTUP_DIAGNOSTICS")
         for index, key in enumerate(keys):
             for value in ("1", "0", "01", "+1", " 1 "):
                 output = self.root / ("flag-" + str(index) + "-" + repr(value))
@@ -302,6 +309,7 @@ class PerfRunnerTests(unittest.TestCase):
                 metadata = perf.read_json(output / "run-metadata.json")
                 self.assertEqual(metadata["diagnosticOnly"], value == "1")
                 self.assertEqual(metadata["performanceValid"], value != "1")
+                self.assertEqual(metadata["environment"][key], value)
 
     def test_invalid_ai_repeat_count_fails_before_measurement(self):
         for repeat in ("0", "101", "-1"):
@@ -431,6 +439,53 @@ class PerfRunnerTests(unittest.TestCase):
 
     def test_machine_metadata_does_not_claim_memory_limit(self):
         self.assertFalse(perf.machine_metadata()["memoryLimitAppliedByRunner"])
+
+    def test_runtime_identity_is_deterministic_and_validates_pairing(self):
+        source = {"workingTreeContentSha256": "a" * 64}
+        executables = {"ui": {"path": str(self.root / "janus-ui.dll"), "size": 7,
+                               "sha256": "b" * 64, "configurationFromDirectory": "Release",
+                               "adjacentRuntimeFiles": [{"name": "Qt6Core.dll", "size": 9,
+                                                          "sha256": "c" * 64}],
+                               "cmakeCacheSha256": "d" * 64}}
+        first = perf.runtime_identity(source, executables)
+        second = perf.runtime_identity(source, executables)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first["identitySha256"]), 64)
+        self.assertTrue(perf.validate_runtime_identity(first, source, executables))
+
+        tampered = dict(first)
+        tampered["executables"] = dict(first["executables"])
+        tampered["executables"]["ui"] = dict(first["executables"]["ui"])
+        tampered["executables"]["ui"]["sha256"] = "e" * 64
+        with self.assertRaisesRegex(perf.RunError, "identity contents mismatch"):
+            perf.validate_runtime_identity(tampered, source, executables)
+
+    def test_runtime_identity_is_unavailable_for_incomplete_metadata(self):
+        self.assertIsNone(perf.runtime_identity({}, {}))
+        self.assertIsNone(perf.runtime_identity({"workingTreeContentSha256": "a" * 64},
+                                                 {"ui": {"path": "x", "size": 1,
+                                                         "sha256": "bad", "adjacentRuntimeFiles": []}}))
+
+    def test_prepare_run_writes_runtime_identity_manifest(self):
+        exe = self.root / "benchmark.exe"; exe.write_bytes(b"test executable")
+        photo = self.root / "photo.jpg"; photo.write_bytes(b"test fixture")
+        source = {"workingTreeContentSha256": "a" * 64}
+        executable = {"path": str(exe), "size": 7, "sha256": "b" * 64,
+                      "configurationFromDirectory": "Release", "adjacentRuntimeFiles": [],
+                      "cmakeCacheSha256": "c" * 64}
+        output = self.root / "identity-run"
+        with (mock.patch.object(perf, "source_metadata", return_value=source),
+              mock.patch.object(perf, "machine_metadata", return_value={}),
+              mock.patch.object(perf, "executable_metadata", return_value=executable),
+              mock.patch.object(perf, "validate_manifest", return_value={"sha256": "d" * 64}),
+              mock.patch.object(perf, "run_process", return_value={}),
+              mock.patch("builtins.print")):
+            self.assertEqual(perf.main(["--exe", str(exe), "--fixtures", str(self.root / "fixtures"),
+                                        "--output", str(output), "--prepare-only", "--photo-input", str(photo)]), 0)
+        manifest = perf.read_json(output / "runtime-identity.json")
+        metadata = perf.read_json(output / "run-metadata.json")
+        self.assertTrue(perf.validate_runtime_identity(manifest, source, {"core": executable}))
+        self.assertEqual(metadata["runtimeIdentity"]["identitySha256"], manifest["identitySha256"])
 
 
 if __name__ == "__main__":

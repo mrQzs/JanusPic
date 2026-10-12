@@ -1916,6 +1916,12 @@ add_test(NAME PerfTrace COMMAND tPerfTrace)
 set_tests_properties(PerfTrace PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+add_executable(tGuiPerfNaturalNavigation GuiPerfNaturalNavigationTest.cpp)
+target_link_libraries(tGuiPerfNaturalNavigation PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME GuiPerfNaturalNavigation COMMAND tGuiPerfNaturalNavigation)
+set_tests_properties(GuiPerfNaturalNavigation PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_FORCE_STDERR_LOGGING=set:1")
+
 add_executable(tGuiPerfBenchmark GuiPerfBenchmark.cpp)
 if(WIN32)
     target_link_libraries(tGuiPerfBenchmark PRIVATE Psapi)
@@ -1924,6 +1930,25 @@ target_include_directories(tGuiPerfBenchmark PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/src)
 target_link_libraries(tGuiPerfBenchmark PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+
+# Read-only Qt internals are isolated from production and ordinary baselines.
+# Private headers are version-specific; never silently build against another ABI.
+option(JANUS_BUILD_QT_PAINT_DIAGNOSTICS "Build Qt 6.10.1 comparison paint diagnostic harness" OFF)
+if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
+    if(NOT Qt6Widgets_VERSION VERSION_EQUAL "6.10.1")
+        message(FATAL_ERROR "Qt paint diagnostics require exactly Qt 6.10.1")
+    endif()
+    find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS WidgetsPrivate)
+    add_executable(tGuiPerfQtDiagnostic GuiPerfBenchmark.cpp GuiWindowStackProbe.h)
+    target_compile_definitions(tGuiPerfQtDiagnostic PRIVATE JANUS_PERF_QT_PRIVATE_DIAGNOSTICS=1)
+    target_include_directories(tGuiPerfQtDiagnostic PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/src)
+    target_link_libraries(tGuiPerfQtDiagnostic PRIVATE
+        janus::janus-ui janus::janus-core janus::janus-base Qt6::WidgetsPrivate Qt6::Test)
+    if(WIN32)
+        target_link_libraries(tGuiPerfQtDiagnostic PRIVATE Psapi)
+    endif()
+endif()
 
 add_executable(tAiPerfBenchmark AiPerfBenchmark.cpp)
 target_link_libraries(tAiPerfBenchmark PRIVATE janus::ai janus::janus-base Qt6::Gui)
@@ -1937,6 +1962,11 @@ target_link_libraries(tAiInpaintSessionProfile PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME AiInpaintSessionProfile COMMAND tAiInpaintSessionProfile)
 set_tests_properties(AiInpaintSessionProfile PROPERTIES TIMEOUT 60
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+add_executable(tWorkerStartupProbe WorkerStartupProbeTest.cpp)
+target_link_libraries(tWorkerStartupProbe PRIVATE janus::janus-base Qt6::Core Qt6::Test)
+add_test(NAME WorkerStartupProbe COMMAND tWorkerStartupProbe)
+set_tests_properties(WorkerStartupProbe PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
 add_executable(tAiUpscalePostprocess AiUpscalePostprocessTest.cpp)
 target_link_libraries(tAiUpscalePostprocess PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
 add_test(NAME AiUpscalePostprocess COMMAND tAiUpscalePostprocess)
@@ -2794,7 +2824,7 @@ target_link_libraries(tCompareWindow PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
 add_test(NAME CompareWindow COMMAND tCompareWindow)
 set_tests_properties(CompareWindow PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
 
 # 对比选片 · 裁决存储（持久化逻辑；真实 ConfigStore，GUILESS）。
 add_executable(tCullStore
@@ -3125,6 +3155,22 @@ foreach(_async_image_target tCompareWindow tSlideshowWindow tSlideshowImageLoade
         ${CMAKE_SOURCE_DIR}/ui/src/ImageLoadCoordinator.cpp
         ${CMAKE_SOURCE_DIR}/ui/src/ImageLoadCoordinator.h)
 endforeach()
+
+if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
+    get_target_property(_qt_probe_sources tCompareWindow SOURCES)
+    list(FILTER _qt_probe_sources EXCLUDE REGEX "(^|/)CompareWindowTest\\.cpp$")
+    add_executable(tQtPaintProbeTest QtPaintProbeTest.cpp GuiWindowStackProbe.h ${_qt_probe_sources})
+    target_compile_definitions(tQtPaintProbeTest PRIVATE JANUS_PERF_QT_PRIVATE_DIAGNOSTICS=1)
+    target_include_directories(tQtPaintProbeTest PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+    target_link_libraries(tQtPaintProbeTest PRIVATE janus::janus-core janus::janus-base
+        Qt6::WidgetsPrivate Qt6::Concurrent Qt6::Test)
+    if(WIN32)
+        target_link_libraries(tQtPaintProbeTest PRIVATE Psapi)
+    endif()
+    add_test(NAME QtPaintProbe COMMAND tQtPaintProbeTest)
+    set_tests_properties(QtPaintProbe PROPERTIES TIMEOUT 60
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+endif()
 
 add_executable(tSlideshowMusic SlideshowMusicTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicController.cpp

@@ -35,7 +35,7 @@ void releaseHeavyPermit() {
     budget.changed.notify_all();
 }
 
-bool acquireHeavyPermit(const std::atomic_bool* cancel) {
+bool acquireHeavyPermit(const std::atomic_bool* cancel, HeavyWorkLane lane) {
     const auto stopped = [cancel] { return cancel && cancel->load(std::memory_order_relaxed); };
     auto& budget = heavyBudget();
     std::unique_lock lock(budget.mutex);
@@ -44,7 +44,7 @@ bool acquireHeavyPermit(const std::atomic_bool* cancel) {
         budget.changed.notify_all();
     if (budget.queue.tryAcquireUnqueued()) return true;
 
-    detail::HeavyWorkQueue::Waiter waiter(cancel);
+    detail::HeavyWorkQueue::Waiter waiter(cancel, lane);
     budget.queue.append(waiter);
     const auto unlink = qScopeGuard([&] {
         // Also runs if condition_variable::wait throws. The node must leave
@@ -111,7 +111,7 @@ void wakeHeavyWorkWaiters() noexcept {
 HeavyWorkPermit::HeavyWorkPermit() {
     PerfScope trace("scheduler.heavy_permit_wait");
     m_outermost = (g_heavyPermitDepth == 0);
-    if (m_outermost) acquireHeavyPermit(nullptr);
+    if (m_outermost) acquireHeavyPermit(nullptr, HeavyWorkLane::Background);
     ++g_heavyPermitDepth;
 }
 
@@ -121,7 +121,11 @@ HeavyWorkPermit::~HeavyWorkPermit() {
     if (m_outermost) releaseHeavyPermit();
 }
 
-CancelableHeavyWorkPermit::CancelableHeavyWorkPermit(const std::atomic_bool* cancel) {
+CancelableHeavyWorkPermit::CancelableHeavyWorkPermit(const std::atomic_bool* cancel)
+    : CancelableHeavyWorkPermit(cancel, HeavyWorkLane::Background) {}
+
+CancelableHeavyWorkPermit::CancelableHeavyWorkPermit(const std::atomic_bool* cancel,
+                                                     HeavyWorkLane lane) {
     PerfScope trace("scheduler.cancelable_permit_wait");
     trace.outcome("cancelled");
     const auto stopped = [cancel] { return cancel && cancel->load(std::memory_order_relaxed); };
@@ -132,7 +136,7 @@ CancelableHeavyWorkPermit::CancelableHeavyWorkPermit(const std::atomic_bool* can
         trace.outcome("ok");
         return;
     }
-    if (!acquireHeavyPermit(cancel)) return;
+    if (!acquireHeavyPermit(cancel, lane)) return;
     ++g_heavyPermitDepth;
     m_outermost = true;
     m_acquired = true;

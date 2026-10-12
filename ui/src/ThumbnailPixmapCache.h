@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/base/PerfTrace.h"
+
 #include <QHash>
 #include <QPixmap>
 #include <QString>
@@ -98,8 +100,19 @@ public:
         return true;
     }
     void clear() {
-        m_entries.clear();
-        m_recent.clear();
+        // The entry phase includes destruction of our pixmap references. It
+        // does not claim that other holders or Qt/driver allocations released.
+        // Fixed-count scopes inherit the caller's trace context; no per-entry
+        // events, eviction callbacks or deferred release are introduced.
+        base::PerfScope clearScope("ui.thumbnail_cache.clear");
+        {
+            base::PerfScope scope("ui.thumbnail_cache.clear_entries");
+            m_entries.clear();
+        }
+        {
+            base::PerfScope scope("ui.thumbnail_cache.clear_recency");
+            m_recent.clear();
+        }
         m_pixelBytes = 0;
     }
 

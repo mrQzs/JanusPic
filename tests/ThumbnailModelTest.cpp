@@ -14,15 +14,47 @@
 #include <QSemaphore>
 #include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QPixmap>
 #include <QVariant>
 
+#include <array>
 #include <atomic>
 #include <memory>
 
 using namespace janus;
 
 namespace {
+
+struct CacheBackingProbe {
+    static constexpr int Width = 12, Height = 8, Stride = Width * 4;
+    static constexpr qint64 Bytes = Stride * Height;
+    uchar* pixels = nullptr;
+    QThread* ownerThread = QThread::currentThread();
+    int releases = 0;
+    bool releasedOnOwnerThread = true;
+
+    ~CacheBackingProbe() { delete[] pixels; }
+    CacheBackingProbe() = default;
+    CacheBackingProbe(const CacheBackingProbe&) = delete;
+    CacheBackingProbe& operator=(const CacheBackingProbe&) = delete;
+
+    static void cleanup(void* pointer) {
+        auto& probe = *static_cast<CacheBackingProbe*>(pointer);
+        delete[] probe.pixels;
+        probe.pixels = nullptr;
+        ++probe.releases;
+        probe.releasedOnOwnerThread &= QThread::currentThread() == probe.ownerThread;
+    }
+    QPixmap makePixmap() {
+        pixels = new uchar[Bytes];
+        QImage image(pixels, Width, Height, Stride, QImage::Format_RGB32, cleanup, this);
+        image.fill(qRgb(31, 127, 223));
+        // Windows/offscreen raster pixmaps share this RGB32 backing. The test
+        // verifies identity and rejects conversion copies instead of skipping.
+        return QPixmap::fromImage(image);
+    }
+};
 
 class OkStream : public core::IImageStream {
 public:
@@ -154,6 +186,69 @@ private slots:
         QCOMPARE(cache.pixelBytes(), 0);
         // An external holder is independent of cache ownership after eviction.
         QVERIFY(!rectangle.isNull());
+    }
+
+    void clearReleasesLastReferencesBeforeReturnAndRemainsReusable() {
+        // Callback state outlives every image/pixmap even on an early QVERIFY
+        // return: cache and external holder are destroyed before probes.
+        std::array<CacheBackingProbe, 4> probes;
+        QPixmap external;
+        ui::ThumbnailPixmapCache cache(3 * CacheBackingProbe::Bytes);
+        for (int i = 0; i < 3; ++i) {
+            const QPixmap pixmap = probes[size_t(i)].makePixmap();
+            QVERIFY(!pixmap.isNull());
+            QCOMPARE(pixmap.depth(), 32);
+            QCOMPARE(probes[size_t(i)].releases, 0);
+            QCOMPARE(pixmap.toImage().constBits(), probes[size_t(i)].pixels);
+            QVERIFY(cache.insert(QString::number(i), pixmap));
+            if (i == 2) external = pixmap;
+        }
+        // Only the cache holds the first two backing allocations now. Access
+        // changes recency without making release order part of this contract.
+        QVERIFY(cache.find(QStringLiteral("0")));
+        QCOMPARE(cache.size(), 3);
+        QCOMPARE(cache.pixelBytes(), 3 * CacheBackingProbe::Bytes);
+        for (int i = 0; i < 3; ++i) QCOMPARE(probes[size_t(i)].releases, 0);
+
+        cache.clear();
+        QCOMPARE(cache.size(), 0);
+        QCOMPARE(cache.pixelBytes(), 0);
+        QCOMPARE(probes[0].releases, 1);
+        QCOMPARE(probes[1].releases, 1);
+        QVERIFY(probes[0].pixels == nullptr);
+        QVERIFY(probes[1].pixels == nullptr);
+        QCOMPARE(probes[2].releases, 0);
+        QCOMPARE(external.toImage().constBits(), probes[2].pixels);
+        QCOMPARE(external.toImage().pixel(0, 0), qRgb(31, 127, 223));
+
+        cache.clear(); // No duplicate release and no change to another holder.
+        QCOMPARE(probes[0].releases, 1);
+        QCOMPARE(probes[1].releases, 1);
+        QCOMPARE(probes[2].releases, 0);
+        external = QPixmap();
+        QCOMPARE(probes[2].releases, 1);
+        QVERIFY(probes[2].pixels == nullptr);
+
+        {
+            const QPixmap pixmap = probes[3].makePixmap();
+            QVERIFY(!pixmap.isNull());
+            QCOMPARE(probes[3].releases, 0);
+            QCOMPARE(pixmap.toImage().constBits(), probes[3].pixels);
+            QVERIFY(cache.insert(QStringLiteral("0"), pixmap));
+        }
+        QVERIFY(cache.find(QStringLiteral("0")));
+        QCOMPARE(cache.size(), 1);
+        QCOMPARE(cache.pixelBytes(), CacheBackingProbe::Bytes);
+        cache.clear();
+        QCOMPARE(cache.size(), 0);
+        QCOMPARE(cache.pixelBytes(), 0);
+        QCOMPARE(probes[3].releases, 1);
+        cache.clear();
+        for (const auto& probe : probes) {
+            QCOMPARE(probe.releases, 1);
+            QVERIFY(probe.pixels == nullptr);
+            QVERIFY(probe.releasedOnOwnerThread);
+        }
     }
 
     void inventoryDoesNotPromoteEntriesAndReplacementUpdatesCost() {

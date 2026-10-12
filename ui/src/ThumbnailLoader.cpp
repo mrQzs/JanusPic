@@ -1,4 +1,5 @@
 #include "ThumbnailLoader.h"
+#include "TracedImageWorkPermit.h"
 #include "UiPerf.h"
 
 #include "janus/base/ThreadPoolTuning.h"
@@ -145,7 +146,7 @@ struct WorkingImages {
 QImage decode(core::IImageSourceRegistry* registry, const std::shared_ptr<Request>& request) {
     const auto cancelled = [&] { return request->cancelled.load(std::memory_order_acquire); };
     if (cancelled() || !request->acquireSlot()) return {};
-    base::CancelableHeavyWorkPermit permit(&request->cancelled);
+    TracedImageWorkPermit permit(&request->cancelled, "ui.thumbnail", request->trace);
     if (!permit.acquired() || cancelled()) return {};
     WorkingImages working(request);
     std::unique_ptr<core::IImageStream> stream;

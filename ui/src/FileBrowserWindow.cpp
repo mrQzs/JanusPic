@@ -14,6 +14,7 @@
 #include "FolderTreePanel.h"
 #include "ThumbnailGridView.h"
 #include "ThumbnailLoader.h"
+#include "UiPerf.h"
 #include "VideoThumbQueue.h"   // F27 片5:元数据回补/焦点兜底请求
 
 #include "janus/base/ConfigStore.h"        // A5:删除策略配置键
@@ -1558,12 +1559,16 @@ void FileBrowserWindow::closeEvent(QCloseEvent* event) {
 }
 
 void FileBrowserWindow::hideEvent(QHideEvent* event) {
+    base::PerfScope hideScope("ui.browse.window_hide", perf::context(this));
     d->thumbnailsSuspended = true;
     d->info->clear();
     // The application reuses this hidden window. Cancel queued Shell thumbnails
     // too; a currently executing Shell call finishes without repopulating it.
-    VideoThumbQueue::instance()->invalidate();
-    d->grid->resetVideoFailures();
+    {
+        base::PerfScope videoScope("ui.browse.invalidate_video_thumbs", perf::context(this));
+        VideoThumbQueue::instance()->invalidate();
+        d->grid->resetVideoFailures();
+    }
     QMainWindow::hideEvent(event);
 }
 

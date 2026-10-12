@@ -89,7 +89,21 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     options.cacheEntries = 0;
     options.readMetadata = false; // 双页没有 EXIF 展示，保留原来的纯图像读取路径。
     options.maxWanted = 6;
-    options.prefetchDelayMs = 25;
+    // The quiet period is intentionally retained at 25 ms by default.  A
+    // test-only override lets the performance harness measure whether the
+    // delay is the source of a turn tail without changing normal behavior.
+    if (qEnvironmentVariableIsSet("JANUS_DUAL_PREFETCH_DELAY_MS"))
+        options.prefetchDelayMs = qBound(0, qEnvironmentVariableIntValue("JANUS_DUAL_PREFETCH_DELAY_MS"), 1000);
+    else
+        options.prefetchDelayMs = 25;
+    // The first spread is followed by an immediate user turn in the common
+    // case.  Admit its next spread as soon as the current pages finish; later
+    // requests retain the 25 ms quiet period so closing after a turn does not
+    // leave another speculative codec in flight.  The environment override
+    // keeps an exact A/B against the previous all-25-ms policy.
+    options.initialPrefetchDelayMs = qEnvironmentVariableIsSet("JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS")
+        ? qBound(0, qEnvironmentVariableIntValue("JANUS_DUAL_INITIAL_PREFETCH_DELAY_MS"), 1000) : 0;
+    options.foregroundPrimary = qgetenv("JANUS_EXPERIMENTAL_FOREGROUND_LANE") == "1";
     options.tracePrefix = "ui.dual_page";
     m_loader = new ImageLoadCoordinator(sources, options, this);
     connect(m_loader, &ImageLoadCoordinator::imageReady, this,
@@ -227,7 +241,12 @@ void DualPageWindow::refreshSpreadImages() {
         addNeighbor(neighbor.right);
     };
     addSpread(spreadIndex + m_prefetchStep);
-    addSpread(spreadIndex - m_prefetchStep);
+    // Keep the reverse spread as a small, opt-in experiment.  Directional
+    // prefetch is enough for sequential turning and avoids starting a second
+    // speculative pair that can still be draining when the reader closes.
+    const bool bidirectionalPrefetch = !qEnvironmentVariableIsSet("JANUS_DUAL_DIRECTIONAL_PREFETCH")
+        || qEnvironmentVariableIntValue("JANUS_DUAL_DIRECTIONAL_PREFETCH") != 1;
+    if (bidirectionalPrefetch) addSpread(spreadIndex - m_prefetchStep);
     // The coordinator retains matching in-flight prefetches, replaces queued
     // work in current-first order, and cancels only pages no longer wanted.
     m_loader->request(primary, neighbors);

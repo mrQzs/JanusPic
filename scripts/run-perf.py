@@ -221,7 +221,10 @@ def validate_result(kind, scene, report, trace_enabled, allow_offscreen=False):
         if (report.get("success") is not True or report.get("scenario" if kind == "ui" else "scene") != scene
                 or not report.get("measurements") or bool(report.get("traceEnabled")) != trace_enabled):
             raise RunError("GUI benchmark did not complete")
-        if kind == "ui" and not report.get("performanceValid") and not allow_offscreen:
+        # Diagnostic GUI runs deliberately report performanceValid=false.  They
+        # still need to pass structural validation so their trace and failure
+        # evidence can be consumed; they are never included as timing samples.
+        if kind == "ui" and not report.get("performanceValid") and not report.get("diagnosticOnly") and not allow_offscreen:
             raise RunError("GUI performance requires a native, visible Windows surface")
         if trace_enabled and (not report.get("traceComplete") or report.get("traceError") or report.get("droppedEvents")):
             raise RunError("GUI trace is incomplete")
@@ -479,6 +482,71 @@ def source_metadata(repo, output):
             "dirty": bool(status), "repo": str(repo)}
 
 
+def runtime_identity(source, executables):
+    """Build a deterministic source/runtime pairing manifest.
+
+    The identity is an attestation of the exact source and runtime bytes that
+    the runner observed together. It does not claim that an incremental build
+    causally rebuilt every object; callers that need that guarantee must use a
+    clean build (or another build-system attestation) before recording it.
+    """
+    source_sha = source.get("workingTreeContentSha256") if isinstance(source, dict) else None
+    if not isinstance(source_sha, str) or not re.fullmatch(r"[a-f0-9]{64}", source_sha):
+        return None
+    entries = {}
+    for kind, metadata in sorted((executables or {}).items()):
+        if not isinstance(metadata, dict):
+            return None
+        digest = metadata.get("sha256")
+        size = metadata.get("size")
+        path = metadata.get("path")
+        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or not isinstance(size, int) or isinstance(size, bool) or size <= 0
+                or not isinstance(path, str) or not path):
+            return None
+        adjacent = metadata.get("adjacentRuntimeFiles", [])
+        if not isinstance(adjacent, list):
+            return None
+        runtime = []
+        for item in adjacent:
+            if (not isinstance(item, dict) or not isinstance(item.get("name"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", str(item.get("sha256", "")))
+                    or not isinstance(item.get("size"), int) or isinstance(item.get("size"), bool)
+                    or item["size"] <= 0):
+                return None
+            runtime.append({"name": item["name"], "size": item["size"], "sha256": item["sha256"]})
+        runtime.sort(key=lambda item: item["name"])
+        entries[kind] = {
+            "path": path, "name": Path(path).name, "size": size, "sha256": digest,
+            "configurationFromDirectory": metadata.get("configurationFromDirectory", "unknown"),
+            "adjacentRuntimeFiles": runtime,
+            "cmakeCacheSha256": metadata.get("cmakeCacheSha256"),
+        }
+    payload = {"schema": 1, "sourceWorkingTreeContentSha256": source_sha,
+               "executables": entries,
+               "causalBuildVerified": False,
+               "note": "Observed source/runtime pairing; use a clean build or build-system attestation for causal provenance."}
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    payload["identitySha256"] = hashlib.sha256(encoded).hexdigest()
+    return payload
+
+
+def validate_runtime_identity(manifest, source, executables):
+    """Fail closed when an identity manifest does not match observed inputs."""
+    if not isinstance(manifest, dict) or manifest.get("schema") != 1:
+        raise RunError("Unsupported runtime identity manifest")
+    expected = runtime_identity(source, executables)
+    if expected is None:
+        raise RunError("Cannot construct runtime identity from source/executable metadata")
+    supplied = dict(manifest)
+    identity = supplied.pop("identitySha256", None)
+    if identity != expected.get("identitySha256"):
+        raise RunError("Runtime identity hash mismatch")
+    if supplied != {key: value for key, value in expected.items() if key != "identitySha256"}:
+        raise RunError("Runtime identity contents mismatch")
+    return True
+
+
 def executable_metadata(path):
     path = Path(path).resolve(strict=True)
     configuration = next((p.name for p in path.parents if p.name in ("Debug", "Release", "RelWithDebInfo", "MinSizeRel")), "unknown")
@@ -525,7 +593,7 @@ def main(argv=None):
     parser.add_argument("--timeline-compression", choices=("plain", "gzip"), default="gzip",
                         help="Per-process timeline export; gzip keeps full test traces inside the 64 MiB budget")
     parser.add_argument("--ui-exe", type=Path)
-    parser.add_argument("--ui-scene", action="append", choices=("startup", "navigation", "burst", "browse-1000", "browse-10000", "pyramid", "compare", "dual-page", "slideshow", "smoke"))
+    parser.add_argument("--ui-scene", action="append", choices=("startup", "navigation", "burst", "browse-1000", "browse-10000", "pyramid", "compare", "dual-page", "slideshow", "slideshow-navigation-fast", "slideshow-navigation-dwell", "smoke"))
     parser.add_argument("--allow-offscreen", action="store_true")
     parser.add_argument("--tiff-exe", type=Path)
     parser.add_argument("--tiff-scene", action="append", choices=tuple(f"tile{tile}-{overview}" for tile in (256, 512, 1024) for overview in ("overview", "no-overview")))
@@ -543,7 +611,8 @@ def main(argv=None):
         parser.error("--output must be a new directory")
     output.mkdir(parents=True)
     diagnostic_only = any(os.environ.get(key) == "1" for key in (
-        "JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS", "JANUS_PERF_INPAINT_ORT_OPTIMIZERS"))
+        "JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS", "JANUS_PERF_COMPARE_QT_PRIVATE_DIAGNOSTICS", "JANUS_PERF_INPAINT_ORT_OPTIMIZERS",
+        "JANUS_PERF_WORKER_STARTUP_DIAGNOSTICS"))
     run = {"schema": 1, "startedAt": utc_now(), "complete": False, "results": [], "traceEnabled": args.trace == "on",
            "timelineCompression": args.timeline_compression,
            "cacheSemantics": "Application caches controlled per scene; OS cache uncontrolled, never disk-cold.",
@@ -561,14 +630,22 @@ def main(argv=None):
         repo = Path(__file__).resolve().parent.parent
         run.update(machine=machine_metadata(), source=source_metadata(repo, output),
                    freeOutputDiskBytes=shutil.disk_usage(output).free,
-                   environment={**{key: os.environ[key] for key in ("QT_QPA_PLATFORM", "QT_PLUGIN_PATH", "QT_IMAGEIO_MAXALLOC", "OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "QT_SCREEN_SCALE_FACTORS", "QT_SCALE_FACTOR", "JANUS_PERF_INPAINT_SESSION_PROFILE", "JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS", "JANUS_PERF_INPAINT_ORT_OPTIMIZERS") if key in os.environ},
+                   environment={**{key: os.environ[key] for key in ("QT_QPA_PLATFORM", "QT_PLUGIN_PATH", "QT_IMAGEIO_MAXALLOC", "OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "QT_SCREEN_SCALE_FACTORS", "QT_SCALE_FACTOR", "JANUS_PERF_INPAINT_SESSION_PROFILE", "JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS", "JANUS_PERF_COMPARE_QT_PRIVATE_DIAGNOSTICS", "JANUS_PERF_INPAINT_ORT_OPTIMIZERS", "JANUS_PERF_WORKER_STARTUP_DIAGNOSTICS") if key in os.environ},
                                 "JANUS_PERF_COMPRESS_TIMELINE": "1" if args.timeline_compression == "gzip" else "0"})
         run["aiRepeatsPerScene"] = args.ai_repeats
+        if "JANUS_EXPERIMENTAL_FOREGROUND_LANE" in os.environ:
+            run["environment"]["JANUS_EXPERIMENTAL_FOREGROUND_LANE"] = os.environ["JANUS_EXPERIMENTAL_FOREGROUND_LANE"]
         binaries = {"core": args.exe.resolve(strict=True)}
         if args.ui_exe: binaries["ui"] = args.ui_exe.resolve(strict=True)
         if args.ai_exe: binaries["ai"] = args.ai_exe.resolve(strict=True)
         if args.tiff_exe: binaries["tiff"] = args.tiff_exe.resolve(strict=True)
         run["executables"] = {kind: executable_metadata(path) for kind, path in binaries.items()}
+        identity = runtime_identity(run["source"], run["executables"])
+        if identity is not None:
+            write_json(output / "runtime-identity.json", identity)
+            run["runtimeIdentity"] = {"file": "runtime-identity.json",
+                                       "identitySha256": identity["identitySha256"],
+                                       "causalBuildVerified": identity["causalBuildVerified"]}
         env = dict(os.environ)
         env["JANUS_PERF_DISABLE"] = "0" if args.trace == "on" else "1"
         env["JANUS_PERF_MODE"] = "test"

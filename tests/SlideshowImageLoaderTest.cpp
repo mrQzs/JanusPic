@@ -1,5 +1,7 @@
 #include "SlideshowImageLoader.h"
 #include "ImageLoadCoordinator.h"
+#include "TracedImageWorkPermit.h"
+#include "janus/base/PerfTrace.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
 
@@ -7,12 +9,17 @@
 #include <QColor>
 #include <QHash>
 #include <QMutex>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QThread>
 #include <QColorSpace>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest>
@@ -29,7 +36,7 @@ qint64 monotonicNanoseconds() {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 struct ReadState {
-    std::atomic_int calls{0}, fullCalls{0}, width{0}, height{0}, liveBuffers{0};
+    std::atomic_int calls{0}, opens{0}, fullCalls{0}, width{0}, height{0}, liveBuffers{0};
     std::atomic<qint64> startedAt{0};
     std::atomic_bool release{true}, timedOut{false}, fail{false}, throws{false};
     QColor color;
@@ -94,7 +101,9 @@ public:
     }
     void registerSource(std::shared_ptr<janus::core::IImageSource>) override {}
     std::unique_ptr<janus::core::IImageStream> open(const QString& path) override {
-        return std::make_unique<ControlledStream>(state(path));
+        const auto current = state(path);
+        ++current->opens;
+        return std::make_unique<ControlledStream>(current);
     }
     QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
     QStringList sourceNames() const override { return {QStringLiteral("controlled-slideshow")}; }
@@ -105,11 +114,412 @@ private:
 QString deliveredPath(const QSignalSpy& spy, int index = -1) {
     return spy.at(index < 0 ? spy.size() - 1 : index).at(0).toString();
 }
+class MetaCallCounter final : public QObject {
+public:
+    int calls = 0;
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::MetaCall) ++calls;
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+QList<QJsonObject> traceRecords(const janus::base::PerfReport& report) {
+    QList<QJsonObject> result;
+    QFile trace(report.tracePath);
+    if (!trace.open(QIODevice::ReadOnly)) return result;
+    const auto events = QJsonDocument::fromJson(trace.readAll()).object().value("traceEvents").toArray();
+    for (const auto& value : events) {
+        const auto event = value.toObject();
+        if (event.value("ph") != QLatin1String("X")) continue;
+        QJsonObject normalized;
+        normalized.insert("name", event.value("name"));
+        normalized.insert("outcome", event.value("args").toObject().value("outcome"));
+        normalized.insert("timestampNs", qRound64(event.value("ts").toDouble() * 1000.0));
+        normalized.insert("durationNs", qRound64(event.value("dur").toDouble() * 1000.0));
+        normalized.insert("kind", QStringLiteral("scope"));
+        result.append(normalized);
+    }
+    return result;
+}
+QList<QJsonObject> traceScopes(const janus::base::PerfReport& report, const char* name) {
+    QList<QJsonObject> result;
+    for (const auto& record : traceRecords(report))
+        if (record.value("kind") == "scope" && record.value("name") == QLatin1String(name))
+            result.append(record);
+    return result;
+}
+janus::base::PerfOptions traceOptions(const QString& output) {
+    janus::base::PerfOptions options;
+    options.outputDirectory = output;
+    options.role = QStringLiteral("slideshow-permit-test");
+    options.sampleProcess = false;
+    options.sampleIntervalMs = 10;
+    return options;
+}
 } // namespace
 
 class SlideshowImageLoaderTest : public QObject {
     Q_OBJECT
 private slots:
+    void permitTraceSeparatesWaitAndOwnedHold() {
+        janus::base::perfStop();
+        QTemporaryDir output;
+        QVERIFY(output.isValid());
+        janus::base::PerfSession session(traceOptions(output.path()));
+        QVERIFY(session.started());
+        std::atomic_bool cancelled{false};
+        {
+            janus::ui::TracedImageWorkPermit permit(
+                &cancelled, QByteArrayView("ui.trace"), janus::base::perfNewContext());
+            QVERIFY(permit.acquired());
+            QThread::msleep(10);
+        }
+        const auto report = session.stop();
+        const auto waits = traceScopes(report, "ui.trace.permit_wait");
+        const auto holds = traceScopes(report, "ui.trace.permit_hold");
+        QCOMPARE(waits.size(), 1);
+        QCOMPARE(holds.size(), 1);
+        QCOMPARE(waits.first().value("outcome").toString(), QStringLiteral("ok"));
+        QCOMPARE(holds.first().value("outcome").toString(), QStringLiteral("ok"));
+        QVERIFY(waits.first().value("timestampNs").toInteger()
+                + waits.first().value("durationNs").toInteger()
+                <= holds.first().value("timestampNs").toInteger() + 2'000);
+        QVERIFY(holds.first().value("durationNs").toInteger() >= 5'000'000);
+    }
+
+    void permitTraceMarksCancellationWithoutFalseHold() {
+        janus::base::perfStop();
+        QTemporaryDir output;
+        QVERIFY(output.isValid());
+        janus::base::PerfSession session(traceOptions(output.path()));
+        QVERIFY(session.started());
+        std::atomic_bool cancelled{true};
+        {
+            janus::ui::TracedImageWorkPermit permit(
+                &cancelled, QByteArrayView("ui.cancel"), janus::base::perfNewContext());
+            QVERIFY(!permit.acquired());
+        }
+        cancelled.store(false);
+        {
+            janus::ui::TracedImageWorkPermit permit(
+                &cancelled, QByteArrayView("ui.cancel"), janus::base::perfNewContext());
+            QVERIFY(permit.acquired());
+            cancelled.store(true);
+        }
+        const auto report = session.stop();
+        const auto waits = traceScopes(report, "ui.cancel.permit_wait");
+        const auto holds = traceScopes(report, "ui.cancel.permit_hold");
+        QCOMPARE(waits.size(), 2);
+        QCOMPARE(holds.size(), 1);
+        QCOMPARE(waits.at(0).value("outcome").toString(), QStringLiteral("cancelled"));
+        QCOMPARE(waits.at(1).value("outcome").toString(), QStringLiteral("ok"));
+        QCOMPARE(holds.first().value("outcome").toString(), QStringLiteral("cancelled"));
+    }
+
+    void permitTraceIsInertWhenDisabled() {
+        janus::base::perfStop();
+        QTemporaryDir output;
+        QVERIFY(output.isValid());
+        std::atomic_bool cancelled{false};
+        {
+            janus::ui::TracedImageWorkPermit permit(
+                &cancelled, QByteArrayView("ui.disabled"), janus::base::perfNewContext());
+            QVERIFY(permit.acquired());
+        }
+        QVERIFY(!janus::base::perfEnabled());
+        QCOMPARE(janus::base::perfSessionId(), quint64(0));
+        QCOMPARE(QDir(output.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{});
+    }
+
+    void slideshowRunningCurrentImmediatelyAdmitsNeighborAndCloseDrains() {
+        ControlledRegistry registry;
+        const auto current = registry.state("current");
+        const auto neighbor = registry.state("neighbor");
+        current->release.store(false); neighbor->release.store(false);
+        SlideshowImageLoader loader(&registry);
+        const auto cleanup = qScopeGuard([&] {
+            current->release.store(true); neighbor->release.store(true);
+        });
+        auto* coordinator = loader.findChild<janus::ui::ImageLoadCoordinator*>();
+        QVERIFY(coordinator);
+        QSignalSpy ready(&loader, &SlideshowImageLoader::imageReady);
+        QSignalSpy drained(&loader, &SlideshowImageLoader::drained);
+        loader.request("current", {}, QSize(640, 480));
+        QCOMPARE(coordinator->activeCount(), 1); // Missing primary is admitted now.
+        QTRY_COMPARE(current->calls.load(), 1);
+        loader.request("current", {"neighbor"}, QSize(640, 480));
+        QVERIFY(loader.busy());
+        // Reusing a still-running primary must not delay parallel prefetch.
+        // No GUI dispatch occurred between request() and this admission check.
+        QCOMPARE(coordinator->activeCount(), 2);
+        QCOMPARE(coordinator->queuedCount(), 0);
+        QCOMPARE(current->opens.load(), 1);
+        loader.shutdown();
+        QVERIFY(loader.busy()); // Already-entered codec still needs to return.
+        QCOMPARE(drained.size(), 0);
+        loader.request("late", {}, QSize(640, 480));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        current->release.store(true); neighbor->release.store(true);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.size(), 0);
+        QCOMPARE(drained.size(), 1);
+        QCOMPARE(current->opens.load(), 1);
+        // Shutdown cancels admission already made; a codec may have entered.
+        QVERIFY(neighbor->opens.load() <= 1);
+        QCOMPARE(registry.state("late")->opens.load(), 0);
+        QCOMPARE(current->liveBuffers.load(), 0);
+        QCOMPARE(neighbor->liveBuffers.load(), 0);
+        QVERIFY(!current->timedOut.load() && !neighbor->timedOut.load());
+    }
+
+    void slideshowFinishedUndeliveredCurrentDefersNeighborAndCloseCancels() {
+        ControlledRegistry registry;
+        const auto current = registry.state("current");
+        const auto neighbor = registry.state("never-opened");
+        current->release.store(false);
+        SlideshowImageLoader loader(&registry);
+        const auto cleanup = qScopeGuard([&] { current->release.store(true); });
+        auto* coordinator = loader.findChild<janus::ui::ImageLoadCoordinator*>();
+        QVERIFY(coordinator);
+        QSignalSpy ready(&loader, &SlideshowImageLoader::imageReady);
+        QSignalSpy drained(&loader, &SlideshowImageLoader::drained);
+        loader.request("current", {}, QSize(640, 480));
+        QTRY_COMPARE(current->calls.load(), 1);
+        const auto watchers = coordinator->findChildren<QFutureWatcherBase*>();
+        QCOMPARE(watchers.size(), 1);
+        QVERIFY(!watchers.first()->isFinished());
+        current->release.store(true);
+        // Wait on the actual future boundary without processing GUI events.
+        // Codec return alone would not prove the queued watcher is finished.
+        QElapsedTimer elapsed; elapsed.start();
+        while (!watchers.first()->isFinished() && elapsed.elapsed() < 5000)
+            QThread::msleep(1);
+        QVERIFY(watchers.first()->isFinished());
+        QCOMPARE(ready.size(), 0);
+        QCOMPARE(coordinator->cacheBytes(), qint64(0));
+        QCOMPARE(coordinator->activeCount(), 1);
+        QVERIFY(coordinator->pendingBytes() > 0);
+        loader.request("current", {"never-opened"}, QSize(640, 480));
+        QCOMPARE(coordinator->activeCount(), 1);
+        QCOMPARE(coordinator->queuedCount(), 1);
+        QCOMPARE(neighbor->opens.load(), 0);
+        loader.shutdown();
+        QVERIFY(loader.busy()); // Pending GUI delivery still owns its result.
+        QCOMPARE(drained.size(), 0);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.size(), 0);
+        QCOMPARE(drained.size(), 1);
+        QCOMPARE(neighbor->opens.load(), 0);
+        QCOMPARE(current->calls.load(), 1);
+        QCOMPARE(current->liveBuffers.load(), 0);
+        QCOMPARE(neighbor->liveBuffers.load(), 0);
+        QCOMPARE(coordinator->pendingBytes(), qint64(0));
+        QVERIFY(!current->timedOut.load());
+    }
+
+    void slideshowMissingForegroundBypassesPendingNeighborDispatch() {
+        ControlledRegistry registry;
+        const auto current = registry.state("current");
+        const auto latest = registry.state("latest");
+        const auto obsoleteNeighbor = registry.state("old-neighbor");
+        latest->release.store(false);
+        SlideshowImageLoader loader(&registry);
+        const auto cleanup = qScopeGuard([&] { latest->release.store(true); });
+        auto* coordinator = loader.findChild<janus::ui::ImageLoadCoordinator*>();
+        QVERIFY(coordinator);
+        QSignalSpy ready(&loader, &SlideshowImageLoader::imageReady);
+        loader.request("current", {}, QSize(640, 480));
+        QTRY_COMPARE(ready.size(), 1);
+        QTRY_VERIFY(!loader.busy());
+        ready.clear();
+        MetaCallCounter queuedCalls;
+        coordinator->installEventFilter(&queuedCalls);
+        loader.request("current", {"old-neighbor"}, QSize(640, 480));
+        QCOMPARE(ready.size(), 1); // Current cache hit remains synchronous.
+        QCOMPARE(coordinator->activeCount(), 0);
+        QCOMPARE(coordinator->queuedCount(), 1);
+        loader.request("latest", {}, QSize(640, 480));
+        QCOMPARE(coordinator->activeCount(), 1); // No GUI turn for a new foreground.
+        // The existing MetaCall remains the sole pending callback even after
+        // immediate foreground admission followed by more in-flight requests.
+        for (int i = 0; i < 5; ++i) loader.request("latest", {}, QSize(640, 480));
+        QCoreApplication::sendPostedEvents(coordinator, QEvent::MetaCall);
+        QCOMPARE(queuedCalls.calls, 1);
+        QCOMPARE(obsoleteNeighbor->opens.load(), 0);
+        latest->release.store(true);
+        QTRY_COMPARE(ready.size(), 2);
+        QCOMPARE(deliveredPath(ready), QStringLiteral("latest"));
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(latest->calls.load(), 1);
+        QCOMPARE(current->calls.load(), 1);
+        QCOMPARE(obsoleteNeighbor->opens.load(), 0);
+        ready.clear(); // The spy owns images too.
+        loader.shutdown();
+        QCOMPARE(current->liveBuffers.load(), 0);
+        QCOMPARE(latest->liveBuffers.load(), 0);
+        QVERIFY(!latest->timedOut.load());
+    }
+
+    void slideshowMissingForegroundImmediatelyAdmitsParallelPrefetch() {
+        ControlledRegistry registry;
+        const auto current = registry.state("current");
+        const auto neighbor = registry.state("neighbor");
+        current->release.store(false); neighbor->release.store(false);
+        SlideshowImageLoader loader(&registry);
+        const auto cleanup = qScopeGuard([&] {
+            current->release.store(true); neighbor->release.store(true);
+        });
+        auto* coordinator = loader.findChild<janus::ui::ImageLoadCoordinator*>();
+        QVERIFY(coordinator);
+        loader.request("current", {"neighbor"}, QSize(640, 480));
+        // Both workers are admitted in request(), before any GUI event turn or
+        // primary delivery. A small host may allow only one codec to enter.
+        QCOMPARE(coordinator->activeCount(), 2);
+        current->release.store(true); neighbor->release.store(true);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(current->calls.load(), 1);
+        QCOMPARE(neighbor->calls.load(), 1);
+        loader.shutdown();
+        QCOMPARE(current->liveBuffers.load(), 0);
+        QCOMPARE(neighbor->liveBuffers.load(), 0);
+        QVERIFY(!current->timedOut.load() && !neighbor->timedOut.load());
+    }
+
+    void slideshowPromotedRunningNeighborImmediatelyPrefetchesNext() {
+        ControlledRegistry registry;
+        const auto previous = registry.state("previous");
+        const auto current = registry.state("current");
+        const auto next = registry.state("next");
+        current->release.store(false); next->release.store(false);
+        SlideshowImageLoader loader(&registry);
+        const auto cleanup = qScopeGuard([&] {
+            current->release.store(true); next->release.store(true);
+        });
+        auto* coordinator = loader.findChild<janus::ui::ImageLoadCoordinator*>();
+        QVERIFY(coordinator);
+        QSignalSpy ready(&loader, &SlideshowImageLoader::imageReady);
+        loader.request("previous", {"current"}, QSize(640, 480));
+        QTRY_COMPARE(ready.size(), 1);
+        QTRY_COMPARE(current->calls.load(), 1);
+        ready.clear();
+        loader.request("current", {"next", "previous"}, QSize(640, 480));
+        QCOMPARE(coordinator->activeCount(), 2); // Reused current plus new neighbor, no GUI turn.
+        QCOMPARE(coordinator->queuedCount(), 0);
+        QCOMPARE(ready.size(), 0);
+        current->release.store(true); next->release.store(true);
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(deliveredPath(ready), QStringLiteral("current"));
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(previous->calls.load(), 1);
+        QCOMPARE(current->calls.load(), 1); // Promotion does not start a duplicate read.
+        QCOMPARE(next->calls.load(), 1);
+        ready.clear();
+        loader.shutdown();
+        QCOMPARE(previous->liveBuffers.load(), 0);
+        QCOMPARE(current->liveBuffers.load(), 0);
+        QCOMPARE(next->liveBuffers.load(), 0);
+        QVERIFY(!current->timedOut.load() && !next->timedOut.load());
+    }
+
+    void slideshowCachedDeliveryIsSynchronousAndCloseReleasesBeforeDrained() {
+        ControlledRegistry registry;
+        const auto current = registry.state("current");
+        const auto neighbor = registry.state("neighbor");
+        SlideshowImageLoader loader(&registry);
+        int readyCount = 0, drainCount = 0;
+        bool closeOnReady = false, busyInsideDelivery = false, drainedWithPixels = false;
+        connect(&loader, &SlideshowImageLoader::imageReady, this,
+            [&](const QString&, const QImage&, const QString&) {
+                ++readyCount;
+                if (!closeOnReady) return;
+                loader.shutdown();
+                busyInsideDelivery = loader.busy() && drainCount == 0;
+            });
+        connect(&loader, &SlideshowImageLoader::drained, this, [&] {
+            ++drainCount;
+            drainedWithPixels = current->liveBuffers.load() != 0 || neighbor->liveBuffers.load() != 0;
+        });
+        loader.request("current", {}, QSize(640, 480));
+        QTRY_COMPARE(readyCount, 1);
+        QTRY_VERIFY(!loader.busy());
+        closeOnReady = true;
+        loader.request("current", {"neighbor"}, QSize(640, 480));
+        QCOMPARE(readyCount, 2); // Cache hits do not wait for the queued pump.
+        QCOMPARE(drainCount, 1);
+        QVERIFY(busyInsideDelivery);
+        QVERIFY(!drainedWithPixels);
+        QVERIFY(!loader.busy());
+        QCOMPARE(current->calls.load(), 1);
+        QCOMPARE(neighbor->opens.load(), 0);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        QCOMPARE(neighbor->opens.load(), 0);
+        QCOMPARE(drainCount, 1);
+    }
+
+    void slideshowDeleteWithCachedCurrentDropsQueuedNeighborCallback() {
+        ControlledRegistry registry;
+        const auto current = registry.state("current");
+        const auto neighbor = registry.state("never-opened");
+        auto loader = std::make_unique<SlideshowImageLoader>(&registry);
+        loader->request("current", {}, QSize(640, 480));
+        QTRY_VERIFY(!loader->busy());
+        QCOMPARE(current->liveBuffers.load(), 1);
+        loader->request("current", {"never-opened"}, QSize(640, 480));
+        QVERIFY(loader->busy());
+        QCOMPARE(neighbor->opens.load(), 0);
+        QPointer<SlideshowImageLoader> guard(loader.get());
+        loader.reset();
+        QVERIFY(guard.isNull());
+        QCOMPARE(current->liveBuffers.load(), 0);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        QCOMPARE(current->calls.load(), 1);
+        QCOMPARE(neighbor->opens.load(), 0);
+        QCOMPARE(neighbor->liveBuffers.load(), 0);
+    }
+
+    void inventoryReplacementRetainingOldPrimaryAsNeighborOnlyPublishesCurrent() {
+        ControlledRegistry registry;
+        const auto previous = registry.state("previous");
+        const auto current = registry.state("current");
+        current->release.store(false);
+        SlideshowImageLoader loader(&registry);
+        const auto cleanup = qScopeGuard([&] { current->release.store(true); });
+        auto* coordinator = loader.findChild<janus::ui::ImageLoadCoordinator*>();
+        QVERIFY(coordinator);
+        QSignalSpy ready(&loader, &SlideshowImageLoader::imageReady);
+        QSignalSpy drained(&loader, &SlideshowImageLoader::drained);
+        bool replaced = false;
+        connect(coordinator, &janus::ui::ImageLoadCoordinator::inventoryChanged, &loader, [&] {
+            if (replaced || coordinator->cacheBytes() == 0) return;
+            // The completed previous frame is already cached, but its original
+            // imageReady has not been emitted. Retain it only as a neighbor.
+            replaced = true;
+            loader.request("current", {"previous"}, QSize(640, 480));
+        });
+        loader.request("previous", {}, QSize(640, 480));
+        QTRY_VERIFY(replaced);
+        QCOMPARE(ready.size(), 0); // The old primary cannot cross this reentry.
+        QCOMPARE(previous->calls.load(), 1);
+        QCOMPARE(previous->liveBuffers.load(), 1); // Its useful cache is retained.
+        current->release.store(true);
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(deliveredPath(ready), QStringLiteral("current"));
+        QTRY_VERIFY(!loader.busy());
+        loader.request("previous", {"current"}, QSize(640, 480));
+        QCOMPARE(ready.size(), 2); // Promoting it again reuses the cache immediately.
+        QCOMPARE(deliveredPath(ready), QStringLiteral("previous"));
+        QCOMPARE(previous->calls.load(), 1);
+        QCOMPARE(current->calls.load(), 1);
+        ready.clear();
+        loader.shutdown();
+        QCOMPARE(drained.size(), 1);
+        QVERIFY(!loader.busy());
+        QCOMPARE(previous->liveBuffers.load(), 0);
+        QCOMPARE(current->liveBuffers.load(), 0);
+        QVERIFY(!current->timedOut.load());
+    }
+
     void fullFrameCompatibilityDoesNotCachePixelsUnderChangedFileVersion() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         QFile file(dir.filePath("page.png"));
@@ -132,6 +542,39 @@ private slots:
         QCOMPARE(state->fullCalls.load(), 2);
         QVERIFY(!loader.decodeFullFrame(file.fileName()).isNull());
         QCOMPARE(state->fullCalls.load(), 2);
+    }
+
+    void asyncFullFrameRejectsFileChangedDuringReadWithoutMetadata() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile file(dir.filePath("changing-page.png"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("original"); file.close();
+        ControlledRegistry registry;
+        const auto state = registry.state(file.fileName());
+        state->appendDuringFullRead = file.fileName();
+        janus::ui::ImageLoadCoordinator::Options options;
+        options.resolution = janus::ui::ImageLoadCoordinator::Resolution::FullResolution;
+        options.readMetadata = false;
+        janus::ui::ImageLoadCoordinator loader(&registry, options);
+        QSignalSpy ready(&loader, &janus::ui::ImageLoadCoordinator::imageReady);
+        loader.request({file.fileName()}, {});
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(state->fullCalls.load(), 1);
+        QCOMPARE(ready.size(), 0);
+        QCOMPARE(loader.cacheBytes(), 0);
+        QCOMPARE(loader.pendingBytes(), 0);
+        // The next explicit request reads the new version and can be cached.
+        state->appendDuringFullRead.clear();
+        loader.request({file.fileName()}, {});
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.size(), 1);
+        QCOMPARE(state->fullCalls.load(), 2);
+        QVERIFY(loader.containsFullFrame(file.fileName()));
+        QCOMPARE(loader.pendingBytes(), 0);
+        ready.clear();
+        loader.shutdown();
+        QCOMPARE(loader.cacheBytes(), 0);
+        QVERIFY(!loader.busy());
     }
 
     void fullFrameCacheCountCanBeDisabledWithoutDisablingByteBudget() {
@@ -454,6 +897,38 @@ private slots:
         QVERIFY(!first->timedOut.load() && !second->timedOut.load());
     }
 
+    void initialPrefetchDelayAppliesOnlyToFirstRequest() {
+        using janus::ui::ImageLoadCoordinator;
+        ControlledRegistry registry;
+        ImageLoadCoordinator::Options options;
+        options.readMetadata = false;
+        options.maxActive = 1;
+        options.prefetchDelayMs = 80;
+        options.initialPrefetchDelayMs = 0;
+        ImageLoadCoordinator loader(&registry, options);
+        qint64 secondDeliveredAt = 0;
+        connect(&loader, &ImageLoadCoordinator::imageReady, this,
+            [&](const QString& path, const QImage&, const QString&) {
+                if (path == QStringLiteral("second")) secondDeliveredAt = monotonicNanoseconds();
+            });
+
+        loader.request({QStringLiteral("first")}, {QStringLiteral("neighbor")}, {640, 480});
+        QTRY_COMPARE(registry.state(QStringLiteral("first"))->calls.load(), 1);
+        // The first request has no quiet period, so its neighbor is admitted
+        // as soon as the single primary slot is released.
+        QTRY_COMPARE(registry.state(QStringLiteral("neighbor"))->calls.load(), 1);
+        QTRY_VERIFY(!loader.busy());
+
+        loader.request({QStringLiteral("second")}, {QStringLiteral("neighbor2")}, {640, 480});
+        QTRY_COMPARE(registry.state(QStringLiteral("second"))->calls.load(), 1);
+        QCOMPARE(registry.state(QStringLiteral("neighbor2"))->calls.load(), 0);
+        QTRY_COMPARE(registry.state(QStringLiteral("neighbor2"))->calls.load(), 1);
+        QVERIFY(secondDeliveredAt != 0);
+        QVERIFY(registry.state(QStringLiteral("neighbor2"))->startedAt.load() - secondDeliveredAt
+            >= qint64(options.prefetchDelayMs) * 1000000);
+        QTRY_VERIFY(!loader.busy());
+    }
+
     void replacedQuietPeriodNeighborsNeverOpenAndRemainQueued() {
         using janus::ui::ImageLoadCoordinator;
         ControlledRegistry registry;
@@ -612,8 +1087,8 @@ private slots:
         loader.request(QStringLiteral("first.png"),
                        {QStringLiteral("neighbor.png"), QStringLiteral("queued.png")}, QSize(640, 480));
         QTRY_COMPARE(first->calls.load(), 1);
-        // Both worker slots are occupied: a running first frame and a neighbor
-        // either decoding or waiting for the process-wide heavy-work permit.
+        // Two worker slots are occupied by the first frame and one neighbor.
+        // A new request must promote the queued path with a fresh token.
         QCOMPARE(current->calls.load(), 0);
         loader.request(QStringLiteral("queued.png"), {}, QSize(640, 480));
         first->release.store(true); neighbor->release.store(true);

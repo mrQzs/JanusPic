@@ -96,6 +96,7 @@ private:
     void positionSettingsPopover();
     void moveMusicSelection(int delta);
     void onIndexChanged(int index, const QString& path);
+    QStringList prefetchNeighbors(int index);
     void applyDecodedSlide(const QString& path, const QImage& image, const QString& exifText);
     void onPlayingChanged(bool on);
     void showChrome();
@@ -111,6 +112,9 @@ private:
     SlideshowMusicController* m_music = nullptr;
     bool m_musicClosing = false;
     QStringList m_paths;
+    int m_prefetchIndex = -1;
+    int m_prefetchDirection = 0;
+    int m_prefetchStreak = 0;
 
     // 双层交叉转场：previous 淡出 / current 淡入。
     QImage m_current;

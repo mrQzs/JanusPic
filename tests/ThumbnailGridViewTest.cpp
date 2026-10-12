@@ -232,6 +232,11 @@ private slots:
             view.hide();
             QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
             QCOMPARE(view.cachedThumbnailCountForTest(), 0);
+            // The persistent browser and a final destruction can repeat a
+            // clear while suspended. No hidden viewport update is needed;
+            // showEvent must restart demand and draw fresh pixels instead.
+            view.clearPixmapCache();
+            view.clearPixmapCache();
             QImage late(168, 168, QImage::Format_ARGB32);
             late.fill(Qt::red);
             QVERIFY(QMetaObject::invokeMethod(m_loader, "ready", Qt::DirectConnection,

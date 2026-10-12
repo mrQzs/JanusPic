@@ -2,6 +2,7 @@
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
 #include "ThumbnailLoader.h"
+#include "UiPerf.h"
 #include "VideoThumbQueue.h"   // F27 片5:视频行缩略经进程级 Shell 队列
 #include "janus/ui/IconRepository.h"
 #include <QAbstractItemView>
@@ -206,7 +207,7 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
                 QStandardItem* th = m_thumbByPath.value(path, nullptr);
                 if (!th || !th->icon().isNull()) return;
                 const QIcon icon(QPixmap::fromImage(frame));
-                th->setIcon(icon);
+                installThumbnailIcon(th, icon);
                 const QString key = th->data(Qt::UserRole).toString();
                 if (!key.isEmpty() && !m_iconCache.contains(key)) {
                     m_iconCache.insert(key, icon);
@@ -238,7 +239,7 @@ void BrowseDetailsView::setThumbnailLoader(ThumbnailLoader* loader) {
                 QStandardItem* th = m_thumbByPath.value(path, nullptr);
                 if (!th) return;   // 旧目录迟到回投:当前索引无此路径,丢弃
                 const QIcon icon(QPixmap::fromImage(img));
-                th->setIcon(icon);
+                installThumbnailIcon(th, icon);
                 // 复核高:同目录排序/搜索重建可直取,不再重解码。
                 const QString key = th->data(Qt::UserRole).toString();
                 if (!key.isEmpty() && !m_iconCache.contains(key)) {
@@ -376,10 +377,20 @@ void BrowseDetailsView::setStarredPaths(const QSet<QString>& paths) {
     }
 }
 
+void BrowseDetailsView::installThumbnailIcon(QStandardItem* item,
+                                             const QIcon& icon) {
+    if (!item) return;
+    item->setIcon(icon);
+    if (!icon.isNull() && !item->data(kFolderRole).toBool())
+        m_realizedThumbItems.insert(item);
+}
+
 void BrowseDetailsView::rebuild() {
     if (m_loader) m_loader->clearPending();   // 换目录:旧请求代际作废
     m_requested.clear();
     m_retried.clear();
+    // rebuildInto() clears the model and invalidates every QStandardItem*.
+    m_realizedThumbItems.clear();
     m_thumbByPath.clear();
     rebuildInto(m_tree, m_model, m_starred);
     // 复核高:重建路径→缩略项索引(回填 O(1)),图标缓存命中直填——
@@ -398,7 +409,8 @@ void BrowseDetailsView::rebuild() {
                 if (th->icon().isNull()) {
                     const auto it = m_iconCache.constFind(
                         th->data(Qt::UserRole).toString());
-                    if (it != m_iconCache.constEnd()) th->setIcon(it.value());
+                    if (it != m_iconCache.constEnd())
+                        installThumbnailIcon(th, it.value());
                 }
             }
         }
@@ -470,17 +482,31 @@ void BrowseDetailsView::showEvent(QShowEvent* e) {
 }
 
 void BrowseDetailsView::releaseThumbnails() {
-    if (m_thumbTimer) m_thumbTimer->stop();
-    if (m_loader) m_loader->clearPending();
-    m_requested.clear();
-    m_retried.clear();
-    m_iconCache.clear();
-    m_iconCacheOrder.clear();
-    // The item model also owns QIcon references. Clearing only the cache would
-    // leave every visited row's raster alive in a hidden persistent browser.
-    for (auto it = m_thumbByPath.cbegin(); it != m_thumbByPath.cend(); ++it) {
-        if (it.value() && !it.value()->data(kFolderRole).toBool())
-            it.value()->setIcon({});
+    base::PerfScope releaseScope("ui.browse.details_release_thumbnails", perf::context(this));
+    {
+        base::PerfScope demandScope("ui.browse.details_clear_demand", perf::context(this));
+        if (m_thumbTimer) m_thumbTimer->stop();
+        m_requested.clear();
+        m_retried.clear();
+    }
+    {
+        base::PerfScope invalidateScope("ui.browse.details_invalidate_loader", perf::context(this));
+        if (m_loader) m_loader->clearPending();
+    }
+    {
+        base::PerfScope holdersScope("ui.browse.details_clear_holders", perf::context(this));
+        // The item model also owns QIcon references. Clearing only the cache would
+        // leave every visited row's raster alive in a hidden persistent browser.
+        // The holder index contains only non-folder rows with an installed icon,
+        // so close no longer scans every row in a sparse large directory.
+        for (QStandardItem* item : m_realizedThumbItems)
+            if (item) item->setIcon({});
+        m_realizedThumbItems.clear();
+    }
+    {
+        base::PerfScope cacheScope("ui.browse.details_clear_icon_cache", perf::context(this));
+        m_iconCache.clear();
+        m_iconCacheOrder.clear();
     }
 }
 

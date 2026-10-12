@@ -91,6 +91,129 @@ private slots:
         QCOMPARE(queue.available(), 1);
     }
 
+    void foregroundLaneHasBoundedPriorityAndBackgroundCannotStarve() {
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        using Lane = janus::base::HeavyWorkLane;
+        Queue queue(1);
+        // Occupy the only slot so admission order is driven entirely by the
+        // queue's policy rather than thread scheduling.
+        QVERIFY(queue.tryAcquireUnqueued());
+        Queue::Waiter background1(nullptr, Lane::Background);
+        Queue::Waiter foreground1(nullptr, Lane::Foreground);
+        Queue::Waiter foreground2(nullptr, Lane::Foreground);
+        Queue::Waiter foreground3(nullptr, Lane::Foreground);
+        Queue::Waiter background2(nullptr, Lane::Background);
+        queue.append(background1);
+        queue.append(foreground1);
+        queue.append(foreground2);
+        queue.append(foreground3);
+        queue.append(background2);
+        queue.release();
+
+        // A foreground request may pass an older background request, but the
+        // third consecutive foreground admission hands the slot to the first
+        // queued background request. Same-lane FIFO remains intact.
+        QVERIFY(queue.tryAcquire(foreground1));
+        queue.release();
+        QVERIFY(queue.tryAcquire(foreground2));
+        queue.release();
+        QVERIFY(queue.tryAcquire(background1));
+        queue.release();
+        QVERIFY(queue.tryAcquire(foreground3));
+        queue.release();
+        QVERIFY(queue.tryAcquire(background2));
+        QVERIFY(queue.empty());
+        queue.release();
+        QCOMPARE(queue.available(), 1);
+    }
+
+    void foregroundLaneCancellationAndNewBatchResetPreservePolicy() {
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        using Lane = janus::base::HeavyWorkLane;
+        Queue queue(1);
+        std::atomic_bool cancelForeground{false};
+        Queue::Waiter background(nullptr, Lane::Background);
+        Queue::Waiter cancelledForeground(&cancelForeground, Lane::Foreground);
+        Queue::Waiter foreground(nullptr, Lane::Foreground);
+        queue.tryAcquireUnqueued();
+        queue.append(background);
+        queue.append(cancelledForeground);
+        queue.append(foreground);
+        cancelForeground.store(true);
+        QVERIFY(queue.removeCancelled());
+        queue.release();
+        // The cancelled foreground node cannot consume the slot or alter the
+        // background handoff; the live foreground may still pass it.
+        QVERIFY(queue.tryAcquire(foreground));
+        queue.release();
+        QVERIFY(queue.tryAcquire(background));
+        queue.release();
+        QVERIFY(queue.empty());
+
+        // After the old queue drains, a new batch starts with a clean burst
+        // counter.  A foreground request can therefore pass a new background
+        // waiter again instead of inheriting the previous forced handoff.
+        Queue::Waiter freshBackground(nullptr, Lane::Background);
+        Queue::Waiter freshForeground(nullptr, Lane::Foreground);
+        queue.append(freshBackground);
+        queue.append(freshForeground);
+        QVERIFY(queue.tryAcquire(freshForeground));
+        queue.release();
+        QVERIFY(queue.tryAcquire(freshBackground));
+        queue.release();
+        QVERIFY(queue.empty());
+    }
+
+    void foregroundLaneUsesOldestBackgroundWithMultipleFreeSlots() {
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        using Lane = janus::base::HeavyWorkLane;
+        Queue queue(2);
+        Queue::Waiter background1(nullptr, Lane::Background);
+        Queue::Waiter foreground1(nullptr, Lane::Foreground);
+        Queue::Waiter foreground2(nullptr, Lane::Foreground);
+        Queue::Waiter background2(nullptr, Lane::Background);
+        QVERIFY(queue.tryAcquireUnqueued());
+        QVERIFY(queue.tryAcquireUnqueued());
+        queue.append(background1);
+        queue.append(foreground1);
+        queue.append(foreground2);
+        queue.append(background2);
+        queue.release();
+        queue.release();
+        // Both free slots admit foreground in FIFO order.  Once those two
+        // admissions are consumed, the oldest background is next.
+        QVERIFY(queue.tryAcquire(foreground1));
+        queue.release();
+        QVERIFY(queue.tryAcquire(foreground2));
+        queue.release();
+        QVERIFY(queue.tryAcquire(background1));
+        queue.release();
+        QVERIFY(queue.tryAcquire(background2));
+        QVERIFY(queue.empty());
+        queue.release();
+        QCOMPARE(queue.available(), 2);
+    }
+
+    void cancelledForegroundWithdrawsWithoutConsumingQuota() {
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        using Lane = janus::base::HeavyWorkLane;
+        Queue queue(1);
+        std::atomic_bool cancelled{false};
+        Queue::Waiter foreground(&cancelled, Lane::Foreground);
+        Queue::Waiter background(nullptr, Lane::Background);
+        QVERIFY(queue.tryAcquireUnqueued());
+        queue.append(foreground);
+        queue.append(background);
+        cancelled.store(true, std::memory_order_release);
+        QVERIFY(queue.removeCancelled());
+        QVERIFY(!foreground.queued());
+        queue.release();
+        QVERIFY(queue.tryAcquire(background));
+        QVERIFY(!queue.tryAcquire(foreground));
+        queue.release();
+        QCOMPARE(queue.available(), 1);
+    }
+
     void multipleFreeSlotsAdmitConsecutiveWaitersWithoutAnotherRelease() {
         using Queue = janus::base::detail::HeavyWorkQueue;
         Queue queue(2);

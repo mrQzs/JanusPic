@@ -9,6 +9,7 @@
 
 #include <QtTest>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -240,13 +241,22 @@ void DirectoryNavigatorTest::directorySeedScanCompletedPayload() {
 }
 
 // T9.1:同 mtime 并列按名序(QCollator 数字感知)——键预取改造后
-// 并列语义不得漂移。同一瞬间 touch 的文件 mtime 相同(粒度内)。
+// 并列语义不得漂移。显式设置夹具时间，不依赖连续创建碰巧落在同一毫秒。
 void DirectoryNavigatorTest::mtimeSortTiesFallBackToName() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     QDir dir(tmp.path());
     touch(dir, QStringLiteral("b10.png"));
     touch(dir, QStringLiteral("b2.png"));
     touch(dir, QStringLiteral("a.png"));
+    const auto modified = QDateTime::fromMSecsSinceEpoch(1609459200000LL, Qt::UTC);
+    for (const auto& name : {QStringLiteral("b10.png"), QStringLiteral("b2.png"),
+                              QStringLiteral("a.png")}) {
+        QFile file(dir.absoluteFilePath(name));
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(modified, QFileDevice::FileModificationTime));
+        file.close();
+        QCOMPARE(QFileInfo(file.fileName()).lastModified(), modified);
+    }
 
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("NavTies"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
@@ -256,13 +266,7 @@ void DirectoryNavigatorTest::mtimeSortTiesFallBackToName() {
     QVERIFY(nav->setCurrent(dir.absolutePath()));
     waitScanDone(nav);
 
-    // mtime 全同(同瞬 touch)→ 名序:a < b2 < b10(数字感知)。
-    // 若底层 mtime 粒度导致不全同,序列仍须稳定可解释——断言名序仅在
-    // 全同时成立,故先验证同 mtime 前提,不同则跳过(环境粒度差异)。
-    const QFileInfo fa(dir.absoluteFilePath(QStringLiteral("a.png")));
-    const QFileInfo fb(dir.absoluteFilePath(QStringLiteral("b10.png")));
-    if (fa.lastModified() != fb.lastModified())
-        QSKIP("文件系统 mtime 粒度使三文件不同戳,本用例前提不成立");
+    // 三个实际文件时间相同，必须按自然名序 a < b2 < b10 返回。
     const QStringList names = [&] {
         QStringList out;
         for (const QString& p : nav->entries()) out << QFileInfo(p).fileName();

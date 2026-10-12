@@ -15,15 +15,18 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorSpace>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFrame>
+#include <QHash>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
+#include <QMutex>
 #include <QPushButton>
 #include <QPointer>
 #include <QScopeGuard>
@@ -34,6 +37,8 @@
 #include <QScrollBar>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
+#include <QVariantAnimation>
 #include <QtTest/QtTest>
 
 #include <thread>
@@ -208,11 +213,558 @@ private:
     QSemaphore m_release;
     std::vector<std::thread> m_threads;
 };
+
+struct HeldSlideRead {
+    std::atomic_int opens{0}, calls{0}, livePixels{0};
+    std::atomic_bool release{true}, timedOut{false}, fail{false};
+    QColor color;
+};
+struct HeldSlidePixels {
+    std::shared_ptr<HeldSlideRead> state;
+    uchar* data;
+};
+class HeldSlideStream final : public janus::core::IImageStream {
+public:
+    explicit HeldSlideStream(std::shared_ptr<HeldSlideRead> state) : m_state(std::move(state)) {}
+    QSize size() const noexcept override { return {48000, 32000}; }
+    QImage readFrame(int = 0) override { return {}; }
+    QImage readFrameScaled(int, const QSize&) override {
+        ++m_state->calls;
+        if (m_state->fail.load()) return {};
+        QElapsedTimer elapsed; elapsed.start();
+        while (!m_state->release.load()) {
+            if (elapsed.elapsed() > 5000) { m_state->timedOut.store(true); return {}; }
+            QThread::msleep(1);
+        }
+        auto* allocation = new HeldSlidePixels{m_state, new uchar[32 * 24 * 8]};
+        ++m_state->livePixels;
+        QImage image(allocation->data, 32, 24, 32 * 8, QImage::Format_RGBA64,
+            [](void* context) {
+                auto* allocation = static_cast<HeldSlidePixels*>(context);
+                --allocation->state->livePixels;
+                delete[] allocation->data;
+                delete allocation;
+            }, allocation);
+        image.fill(m_state->color);
+        image.setColorSpace(QColorSpace::SRgb);
+        return image;
+    }
+private:
+    std::shared_ptr<HeldSlideRead> m_state;
+};
+class HeldSlideRegistry final : public janus::core::IImageSourceRegistry {
+public:
+    std::shared_ptr<HeldSlideRead> state(const QString& path) {
+        QMutexLocker lock(&m_mutex);
+        auto& value = m_states[path];
+        if (!value) value = std::make_shared<HeldSlideRead>();
+        return value;
+    }
+    void registerSource(std::shared_ptr<janus::core::IImageSource>) override {}
+    std::unique_ptr<janus::core::IImageStream> open(const QString& path) override {
+        const auto current = state(path);
+        ++current->opens;
+        return std::make_unique<HeldSlideStream>(current);
+    }
+    QStringList supportedExtensions() const override { return {"tiff"}; }
+    QStringList sourceNames() const override { return {"held-slide-test"}; }
+private:
+    QMutex m_mutex;
+    QHash<QString, std::shared_ptr<HeldSlideRead>> m_states;
+};
+
+// Observe real loader work, rather than exposing the window's prediction state.
+// A failed assertion still releases every gated codec before destroying its
+// source registry. These small, independently owned RGBA64 frames also let the
+// close tests verify actual pixel backing release, not just cache counters.
+class PrefetchSlideFixture final {
+public:
+    explicit PrefetchSlideFixture(int start = 0, bool shuffle = false) {
+        for (int i = 0; i < 12; ++i) {
+            paths.append(QStringLiteral("prefetch-%1.tiff").arg(i));
+            reads.append(registry.state(paths.last()));
+            // Non-257 multiples exercise precision that an 8-bit roundtrip loses.
+            reads.last()->color = QColor::fromRgba64(
+                quint16(5131 + 1793 * i), quint16(17997 + 1283 * i),
+                quint16(46271 - 1791 * i), quint16(20563 + 1795 * i));
+        }
+        auto settings = defaults();
+        settings.kenBurns = false; settings.transition = 0;
+        settings.musicEnabled = false; settings.shuffle = shuffle;
+        window = new SlideshowWindow(&registry, paths, start, settings, nullptr,
+            new FakeMusicBackend(std::make_shared<MusicCalls>()));
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->controllerForTest()->setPlaying(false);
+        loader = window->findChild<SlideshowImageLoader*>();
+    }
+    ~PrefetchSlideFixture() {
+        for (const auto& read : reads) read->release.store(true);
+        if (window) delete window.data();
+    }
+    bool settled(int index) const {
+        return window && loader && !loader->busy()
+            && window->displayedPathForTest() == paths.at(index);
+    }
+    bool pixelsReleased() const {
+        for (const auto& read : reads) if (read->livePixels.load()) return false;
+        return true;
+    }
+    HeldSlideRegistry registry;
+    QStringList paths;
+    QList<std::shared_ptr<HeldSlideRead>> reads;
+    QPointer<SlideshowWindow> window;
+    QPointer<SlideshowImageLoader> loader;
+};
 }
 
 class SlideshowWindowTest : public QObject {
     Q_OBJECT
 private slots:
+    void opaquePaintAttributePreservesExactPixels_data() {
+        QTest::addColumn<QSize>("windowSize");
+        QTest::addColumn<bool>("hudVisible");
+        QTest::newRow("even-hud") << QSize(640, 480) << true;
+        QTest::newRow("even-image-only") << QSize(640, 480) << false;
+        QTest::newRow("odd-wide-hud") << QSize(641, 479) << true;
+        QTest::newRow("odd-wide-image-only") << QSize(641, 479) << false;
+        QTest::newRow("odd-tall-hud") << QSize(479, 641) << true;
+        QTest::newRow("odd-tall-image-only") << QSize(479, 641) << false;
+    }
+
+    void opaquePaintAttributePreservesExactPixels() {
+        QFETCH(QSize, windowSize);
+        QFETCH(bool, hudVisible);
+        // The fixture disables transitions, Ken Burns and music, pauses the
+        // controller, and supplies real RGBA64
+        // alpha pixels with low bits that an 8-bit roundtrip cannot preserve.
+        PrefetchSlideFixture fixture;
+        QVERIFY(fixture.loader);
+        auto& window = *fixture.window;
+        window.resize(windowSize);
+        window.ensurePolished();
+        const bool polishedOpaque = window.testAttribute(Qt::WA_OpaquePaintEvent);
+        window.show();
+        QTRY_COMPARE(window.size(), windowSize);
+        QTRY_VERIFY(fixture.settled(0));
+        const bool originalOpaque = window.testAttribute(Qt::WA_OpaquePaintEvent);
+        const auto dpr = window.devicePixelRatioF();
+        qInfo() << "opaque paint A/B" << QTest::currentDataTag()
+                << "polished" << polishedOpaque << "shown" << originalOpaque
+                << "DPR" << dpr << "platform" << QGuiApplication::platformName();
+        // Compare both paint modes without enabling the experimental attribute
+        // in the product. Its fast-navigation CPU regression is unresolved.
+        QVERIFY(dpr > 0);
+        const auto restoreAttribute = qScopeGuard([&] {
+            window.setAttribute(Qt::WA_OpaquePaintEvent, originalOpaque);
+        });
+        auto* topBar = window.findChild<QWidget*>(QStringLiteral("ssTopBar"));
+        auto* controls = window.findChild<QWidget*>(QStringLiteral("ssControls"));
+        QVERIFY(topBar && controls);
+        topBar->setVisible(hudVisible);
+        controls->setVisible(hudVisible);
+        QCOMPARE(topBar->isVisible(), hudVisible);
+        QCOMPARE(controls->isVisible(), hudVisible);
+        const auto sourceKey = window.currentImageForTest().cacheKey();
+        QCOMPARE(window.currentImageForTest().format(), QImage::Format_RGBA64);
+        QCOMPARE(window.currentImageForTest().colorSpace(), QColorSpace(QColorSpace::SRgb));
+        QCOMPARE(window.currentImageForTest().pixelColor(0, 0).rgba64(),
+                 fixture.reads[0]->color.rgba64());
+        QVERIFY(fixture.reads[0]->color.alphaF() > 0 && fixture.reads[0]->color.alphaF() < 1);
+
+        // No event pumping between paired renders: paused HUD text, image and
+        // transition state remain identical. DPR comes from the test platform;
+        // separate QT_SCALE_FACTOR runs exercise additional backing scales.
+        const QSize pixels = window.size() * dpr;
+        for (const auto format : {QImage::Format_ARGB32_Premultiplied,
+                                  QImage::Format_RGBA64_Premultiplied}) {
+            const auto render = [&](bool opaque, const QColor& sentinel) {
+                window.setAttribute(Qt::WA_OpaquePaintEvent, opaque);
+                QImage result(pixels, format);
+                result.setDevicePixelRatio(dpr);
+                result.fill(sentinel);
+                window.render(&result);
+                return result;
+            };
+            const QImage original = render(originalOpaque, QColor(231, 17, 123, 61));
+            const QImage nonOpaque = render(false, QColor(17, 239, 57, 109));
+            const QImage opaque = render(true, QColor(29, 43, 227, 193));
+            QVERIFY(!original.isNull());
+            QCOMPARE(original.size(), pixels);
+            QCOMPARE(original.devicePixelRatio(), dpr);
+            QCOMPARE(nonOpaque, original);
+            QCOMPARE(opaque, original);
+            // Distinct translucent sentinels above also detect an incomplete
+            // repaint. The root remains fully opaque even for alpha sources.
+            for (int y = 0; y < original.height(); ++y) {
+                if (format == QImage::Format_RGBA64_Premultiplied) {
+                    const auto* row = reinterpret_cast<const QRgba64*>(original.constScanLine(y));
+                    for (int x = 0; x < original.width(); ++x)
+                        QVERIFY(row[x].alpha() == 65535);
+                } else {
+                    const auto* row = reinterpret_cast<const QRgb*>(original.constScanLine(y));
+                    for (int x = 0; x < original.width(); ++x)
+                        QVERIFY(qAlpha(row[x]) == 255);
+                }
+            }
+            if (hudVisible) {
+                topBar->hide(); controls->hide();
+                const QImage withoutHud = render(true, Qt::transparent);
+                QVERIFY2(withoutHud != opaque, "The visible HUD must contribute pixels to the comparison");
+                topBar->show(); controls->show();
+            }
+        }
+        QCOMPARE(window.currentImageForTest().cacheKey(), sourceKey);
+        QCOMPARE(window.currentImageForTest().format(), QImage::Format_RGBA64);
+        QCOMPARE(window.currentImageForTest().pixelColor(0, 0).rgba64(),
+                 fixture.reads[0]->color.rgba64());
+    }
+
+    void opaquePaintAttributeSurvivesChromeAndWindowChanges_data() {
+        QTest::addColumn<bool>("imageAvailable");
+        QTest::newRow("empty-image") << false;
+        QTest::newRow("rgba64-alpha-image") << true;
+    }
+
+    void opaquePaintAttributeSurvivesChromeAndWindowChanges() {
+        QFETCH(bool, imageAvailable);
+        HeldSlideRegistry registry;
+        const QString path = QStringLiteral("opaque-lifecycle.tiff");
+        const auto source = registry.state(path);
+        source->color = QColor::fromRgba64(61681, 7717, 15427, 32641);
+        auto settings = defaults();
+        settings.transition = 0; settings.kenBurns = false; settings.musicEnabled = false;
+        SlideshowWindow window(&registry, imageAvailable ? QStringList{path} : QStringList{},
+            0, settings, nullptr, new FakeMusicBackend(std::make_shared<MusicCalls>()));
+        // This is an opt-in rendering contract check, independent of the
+        // production default. Keep the rejected performance candidate covered.
+        window.setAttribute(Qt::WA_OpaquePaintEvent);
+        window.controllerForTest()->setPlaying(false);
+        window.resize(640, 480);
+        window.ensurePolished();
+        QVERIFY(window.testAttribute(Qt::WA_OpaquePaintEvent));
+        window.show();
+        auto* loader = window.findChild<SlideshowImageLoader*>();
+        QVERIFY(loader);
+        QTRY_VERIFY(!loader->busy() && window.currentImageForTest().isNull() != imageAvailable);
+        const QStringList stages{QStringLiteral("initial"), QStringLiteral("font-change"),
+                                 QStringLiteral("resize"), QStringLiteral("hide-reopen")};
+        for (const auto& stage : stages) {
+            if (stage == QStringLiteral("font-change")) {
+                QFont font = window.font();
+                font.setPointSizeF(qMax(12.0, font.pointSizeF()) + 3.0);
+                window.setFont(font); // FontChange reapplies the HUD stylesheet.
+            } else if (stage == QStringLiteral("resize")) {
+                window.resize(641, 479); // Resize also calls refreshHudMetrics.
+            } else if (stage == QStringLiteral("hide-reopen")) {
+                window.hide();
+                QVERIFY(!window.isVisible());
+                QVERIFY(window.testAttribute(Qt::WA_OpaquePaintEvent));
+                window.show();
+            }
+            QCoreApplication::processEvents();
+            QTRY_VERIFY(!loader->busy() && window.currentImageForTest().isNull() != imageAvailable);
+            QVERIFY(window.isVisible());
+            QVERIFY2(window.testAttribute(Qt::WA_OpaquePaintEvent), qPrintable(stage));
+            QCOMPARE(window.currentImageForTest().isNull(), !imageAvailable);
+            // A viewport change may legitimately install new display backing.
+            // Only painting itself must retain the settled stage's source.
+            const auto sourceKey = window.currentImageForTest().cacheKey();
+            const auto dpr = window.devicePixelRatioF();
+            qInfo() << "opaque paint lifecycle" << QTest::currentDataTag()
+                    << stage << "DPR" << dpr;
+            const QSize pixels = window.size() * dpr;
+            for (const auto format : {QImage::Format_ARGB32_Premultiplied,
+                                      QImage::Format_RGBA64_Premultiplied}) {
+                const auto render = [&](bool opaque, const QColor& sentinel) {
+                    window.setAttribute(Qt::WA_OpaquePaintEvent, opaque);
+                    QImage result(pixels, format);
+                    result.setDevicePixelRatio(dpr);
+                    result.fill(sentinel);
+                    window.render(&result);
+                    return result;
+                };
+                // Paired renders have no event pump. Distinct translucent
+                // sentinels expose any unpainted pixels, especially with no
+                // current image, while the false attribute is the old oracle.
+                const QImage nonOpaque = render(false, QColor(211, 37, 83, 71));
+                const QImage opaque = render(true, QColor(23, 173, 241, 149));
+                QVERIFY(!opaque.isNull());
+                QCOMPARE(opaque, nonOpaque);
+                for (int y = 0; y < opaque.height(); ++y) {
+                    if (format == QImage::Format_RGBA64_Premultiplied) {
+                        const auto* row = reinterpret_cast<const QRgba64*>(opaque.constScanLine(y));
+                        for (int x = 0; x < opaque.width(); ++x)
+                            QVERIFY(row[x].alpha() == 65535);
+                    } else {
+                        const auto* row = reinterpret_cast<const QRgb*>(opaque.constScanLine(y));
+                        for (int x = 0; x < opaque.width(); ++x)
+                            QVERIFY(qAlpha(row[x]) == 255);
+                    }
+                }
+                QVERIFY(window.testAttribute(Qt::WA_OpaquePaintEvent));
+            }
+            QCOMPARE(window.currentImageForTest().cacheKey(), sourceKey);
+            if (imageAvailable) {
+                QCOMPARE(window.currentImageForTest().format(), QImage::Format_RGBA64);
+                QCOMPARE(window.currentImageForTest().colorSpace(), QColorSpace(QColorSpace::SRgb));
+                QCOMPARE(window.currentImageForTest().pixelColor(0, 0).rgba64(), source->color.rgba64());
+            }
+        }
+    }
+
+    void singleTurnCloseKeepsOriginalPrefetchAndReleasesPixels() {
+        PrefetchSlideFixture fixture;
+        QVERIFY(fixture.loader);
+        QTRY_VERIFY(fixture.settled(0));
+        QCOMPARE(fixture.reads[0]->calls.load(), 1);
+        QCOMPARE(fixture.reads[1]->calls.load(), 1);
+        QCOMPARE(fixture.reads[2]->calls.load(), 0);
+        fixture.window->controllerForTest()->next();
+        QCOMPARE(fixture.window->displayedPathForTest(), fixture.paths[1]);
+        // Cached delivery stays synchronous; close in the same stack, before
+        // the existing deferred neighbor-dispatch callback gets a GUI turn.
+        fixture.window->close();
+        QTRY_VERIFY(fixture.window.isNull());
+        QVERIFY(fixture.pixelsReleased());
+        for (int i = 2; i < fixture.reads.size(); ++i)
+            QCOMPARE(fixture.reads[i]->opens.load(), 0);
+    }
+
+    void twoForwardTurnsPrefetchSecondAheadAndCloseDrainsGatedWork() {
+        // Keep callback state alive through fixture cleanup on failed asserts.
+        int drained = 0;
+        bool drainedWithPixels = false;
+        PrefetchSlideFixture fixture;
+        QVERIFY(fixture.loader);
+        QTRY_VERIFY(fixture.settled(0));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(1));
+        QCOMPARE(fixture.reads[2]->calls.load(), 1);
+        QCOMPARE(fixture.reads[3]->calls.load(), 0);
+        fixture.reads[4]->release.store(false);
+        fixture.window->controllerForTest()->next();
+        QCOMPARE(fixture.window->displayedPathForTest(), fixture.paths[2]);
+        QTRY_COMPARE(fixture.reads[3]->calls.load(), 1);
+        QTRY_COMPARE(fixture.reads[4]->calls.load(), 1);
+        QCOMPARE(fixture.reads[5]->calls.load(), 0);
+        {
+            const auto image = fixture.window->currentImageForTest();
+            QCOMPARE(image.format(), QImage::Format_RGBA64);
+            QCOMPARE(image.colorSpace(), QColorSpace(QColorSpace::SRgb));
+            QCOMPARE(image.pixelColor(0, 0).rgba64(), fixture.reads[2]->color.rgba64());
+        }
+        connect(fixture.loader, &SlideshowImageLoader::drained, this, [&] {
+            ++drained; drainedWithPixels = !fixture.pixelsReleased();
+        });
+        fixture.window->close();
+        QVERIFY(fixture.window);
+        QVERIFY(fixture.loader->busy());
+        QVERIFY(fixture.window->currentImageForTest().isNull());
+        QCOMPARE(drained, 0);
+        fixture.reads[4]->release.store(true);
+        QTRY_VERIFY(fixture.window.isNull());
+        QCOMPARE(drained, 1);
+        QVERIFY(!drainedWithPixels && fixture.pixelsReleased());
+        QCOMPARE(fixture.reads[5]->opens.load(), 0);
+        for (const auto& read : fixture.reads) QVERIFY(!read->timedOut.load());
+    }
+
+    void reversePrefetchRequiresTwoNewDirectionalTurns() {
+        PrefetchSlideFixture fixture(5);
+        QVERIFY(fixture.loader);
+        QTRY_VERIFY(fixture.settled(5));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(6));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(7));
+        QCOMPARE(fixture.reads[9]->calls.load(), 1);
+        fixture.window->controllerForTest()->previous();
+        QTRY_VERIFY(fixture.settled(6));
+        QCOMPARE(fixture.reads[3]->calls.load(), 0);
+        fixture.window->controllerForTest()->previous();
+        QTRY_VERIFY(fixture.settled(5));
+        QCOMPARE(fixture.reads[3]->calls.load(), 1);
+        QCOMPARE(fixture.reads[2]->calls.load(), 0);
+        fixture.window->close();
+        QTRY_VERIFY(fixture.window.isNull());
+        QVERIFY(fixture.pixelsReleased());
+    }
+
+    void repeatedOrJumpedIndexRestartsPrefetchEvidence_data() {
+        QTest::addColumn<int>("restartIndex");
+        QTest::newRow("same-index") << 2;
+        QTest::newRow("jump") << 7;
+    }
+    void repeatedOrJumpedIndexRestartsPrefetchEvidence() {
+        QFETCH(int, restartIndex);
+        PrefetchSlideFixture fixture;
+        QVERIFY(fixture.loader);
+        QTRY_VERIFY(fixture.settled(0));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(1));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(2));
+        QCOMPARE(fixture.reads[4]->calls.load(), 1);
+        fixture.window->controllerForTest()->start(fixture.paths, restartIndex);
+        QTRY_VERIFY(fixture.settled(restartIndex));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(restartIndex + 1));
+        QCOMPARE(fixture.reads[restartIndex + 3]->calls.load(), 0);
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(restartIndex + 2));
+        QCOMPARE(fixture.reads[restartIndex + 4]->calls.load(), 1);
+    }
+
+    void wraparoundRestartsDirectionalPrefetchEvidence() {
+        PrefetchSlideFixture fixture(9);
+        QVERIFY(fixture.loader);
+        QTRY_VERIFY(fixture.settled(9));
+        for (const int index : {10, 11, 0, 1}) {
+            fixture.window->controllerForTest()->next();
+            QTRY_VERIFY(fixture.settled(index));
+        }
+        QCOMPARE(fixture.reads[3]->calls.load(), 0);
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(2));
+        QCOMPARE(fixture.reads[3]->calls.load(), 1);
+        QCOMPARE(fixture.reads[4]->calls.load(), 1);
+    }
+
+    void shuffleNeverInfersDirectionFromConsecutiveNaturalIndices() {
+        PrefetchSlideFixture fixture(0, true);
+        QVERIFY(fixture.loader);
+        QTRY_VERIFY(fixture.settled(0));
+        // Start preserves Shuffle and puts the requested image first. This
+        // supplies deterministic adjacent real indices without changing the
+        // randomized order or relying on a favorable random permutation.
+        for (const int index : {1, 2}) {
+            fixture.window->controllerForTest()->start(fixture.paths, index);
+            QTRY_VERIFY(fixture.settled(index));
+            QCOMPARE(fixture.window->controllerForTest()->order(), SlideshowController::Order::Shuffle);
+            QCOMPARE(fixture.window->controllerForTest()->playOrderPos(), 0);
+        }
+        QCOMPARE(fixture.reads[3]->calls.load(), 1);
+        QCOMPARE(fixture.reads[4]->calls.load(), 0);
+    }
+
+    void modeToggleWithoutNavigationRestartsDirectionalPrefetchEvidence() {
+        PrefetchSlideFixture fixture;
+        QVERIFY(fixture.loader);
+        QTRY_VERIFY(fixture.settled(0));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(1));
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(2));
+        auto* shuffle = fixture.window->findChild<QPushButton*>(QStringLiteral("ssShuffle"));
+        QVERIFY(shuffle);
+        shuffle->setChecked(true); shuffle->setChecked(false);
+        QCOMPARE(fixture.window->controllerForTest()->index(), 2);
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(3));
+        QCOMPARE(fixture.reads[5]->calls.load(), 0);
+        fixture.window->controllerForTest()->next();
+        QTRY_VERIFY(fixture.settled(4));
+        QCOMPARE(fixture.reads[6]->calls.load(), 1);
+    }
+
+    void slowNextSlidePreservesCurrentUntilDeliveryAndCloseReleasesTransition_data() {
+        QTest::addColumn<int>("transition");
+        QTest::newRow("none") << 0;
+        QTest::newRow("fade") << 1;
+        QTest::newRow("slide") << 2;
+        QTest::newRow("zoom") << 3;
+    }
+
+    void slowNextSlidePreservesCurrentUntilDeliveryAndCloseReleasesTransition() {
+        QFETCH(int, transition);
+        HeldSlideRegistry registry;
+        const auto first = registry.state("first.tiff");
+        const auto next = registry.state("next.tiff");
+        const auto unused = registry.state("unused.tiff");
+        first->color = QColor::fromRgba64(61681, 7717, 15427, 32641);
+        next->color = QColor::fromRgba64(5141, 41123, 59117, 49103);
+        // A failed optional prefetch must be retryable as the requested slide.
+        // Let it return before blocking the real turn, so one heavy-work slot
+        // cannot be held by a neighbor ahead of the first image.
+        next->fail.store(true);
+        auto settings = defaults(); settings.kenBurns = false; settings.transition = transition;
+        auto music = std::make_shared<MusicCalls>();
+        QPointer<SlideshowWindow> window = new SlideshowWindow(&registry,
+            {"first.tiff", "next.tiff", "unused.tiff"}, 0, settings, nullptr, new FakeMusicBackend(music));
+        auto* loader = window->findChild<SlideshowImageLoader*>();
+        auto* animation = window->findChild<QVariantAnimation*>(QString(), Qt::FindDirectChildrenOnly);
+        int readyCount = 0, drainCount = 0;
+        bool currentPreserved = false, transitionStarted = false, imageContract = false;
+        bool closeClearedCurrent = false, closeWaitedForDelivery = false, drainedWithPixels = false;
+        // Callback state must outlive cleanup: shutdown may synchronously emit
+        // drained when an assertion exits this test before normal close.
+        const auto cleanup = qScopeGuard([&] {
+            next->release.store(true);
+            if (window) delete window.data();
+        });
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->controllerForTest()->setPlaying(false);
+        QVERIFY(loader && animation);
+        connect(loader, &SlideshowImageLoader::imageReady, this,
+            [&](const QString& path, const QImage&, const QString&) {
+                ++readyCount;
+                if (path == "next.tiff") {
+                    transitionStarted = animation->state() == (transition == 0
+                        ? QAbstractAnimation::Stopped : QAbstractAnimation::Running);
+                    // Drop this test holder before closing; the cleanup check
+                    // must measure the window, cache and delivery's ownership.
+                    {
+                        const QImage image = window->currentImageForTest();
+                        imageContract = window->displayedPathForTest() == "next.tiff"
+                            && image.format() == QImage::Format_RGBA64
+                            && image.colorSpace() == QColorSpace(QColorSpace::SRgb)
+                            && image.pixelColor(0, 0).rgba64() == next->color.rgba64();
+                    }
+                    window->close();
+                    closeClearedCurrent = window->currentImageForTest().isNull()
+                        && animation->state() == QAbstractAnimation::Stopped;
+                    closeWaitedForDelivery = loader->busy() && drainCount == 0;
+                }
+            });
+        connect(loader, &SlideshowImageLoader::drained, this, [&] {
+            ++drainCount;
+            drainedWithPixels = first->livePixels.load() != 0 || next->livePixels.load() != 0
+                || unused->livePixels.load() != 0;
+        });
+        QTRY_COMPARE(window->displayedPathForTest(), QStringLiteral("first.tiff"));
+        QTRY_VERIFY(!loader->busy());
+        QCOMPARE(next->calls.load(), 1);
+        next->fail.store(false);
+        next->release.store(false);
+        const auto originalKey = window->currentImageForTest().cacheKey();
+        window->controllerForTest()->next();
+        currentPreserved = window->displayedPathForTest() == "first.tiff"
+            && window->currentImageForTest().cacheKey() == originalKey
+            && animation->state() == QAbstractAnimation::Stopped;
+        QVERIFY(currentPreserved);
+        QTRY_COMPARE(next->calls.load(), 2);
+        QVERIFY(window);
+        QCOMPARE(window->displayedPathForTest(), QStringLiteral("first.tiff"));
+        QCOMPARE(window->currentImageForTest().pixelColor(0, 0).rgba64(), first->color.rgba64());
+        QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+        next->release.store(true);
+        QTRY_VERIFY(window.isNull());
+        QCOMPARE(readyCount, 2);
+        QVERIFY(transitionStarted);
+        QVERIFY(imageContract);
+        QVERIFY(closeClearedCurrent);
+        QVERIFY(closeWaitedForDelivery);
+        QCOMPARE(drainCount, 1);
+        QVERIFY(!drainedWithPixels);
+        QCOMPARE(first->livePixels.load(), 0);
+        QCOMPARE(next->livePixels.load(), 0);
+        QCOMPARE(unused->livePixels.load(), 0);
+        QCOMPARE(first->calls.load(), 1);
+        QCOMPARE(next->calls.load(), 2);
+        QVERIFY(!next->timedOut.load());
+        QVERIFY(music->destroyed);
+    }
+
     void refreshedFrameForSamePathReplacesDisplayedPixels() {
         auto calls = std::make_shared<DecodeCalls>();
         DisplayOnlyImageRegistry registry(calls);

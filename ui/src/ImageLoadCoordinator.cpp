@@ -1,4 +1,5 @@
 #include "ImageLoadCoordinator.h"
+#include "TracedImageWorkPermit.h"
 #include "UiPerf.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImagePyramid.h"
@@ -30,6 +31,7 @@ struct Result { Frame frame; bool stale = false; };
 struct Job {
     Request request;
     base::PerfContext trace;
+    bool foreground = false;
     std::shared_ptr<std::atomic_bool> cancel = std::make_shared<std::atomic_bool>(false);
     QFutureWatcher<Result>* watcher = nullptr;
 };
@@ -62,7 +64,9 @@ Result decode(core::IImageSourceRegistry* sources, const Job& job,
     const auto decodeEvent = prefix + ".decode";
     base::PerfScope scope(decodeEvent.constData(), job.trace);
     try {
-        base::CancelableHeavyWorkPermit permit(job.cancel.get());
+        const auto lane = job.foreground ? base::HeavyWorkLane::Foreground
+                                         : base::HeavyWorkLane::Background;
+        TracedImageWorkPermit permit(job.cancel.get(), prefix, job.trace, lane);
         if (!permit.acquired() || obsolete() || !sameFile(job.request)) {
             discard(); scope.outcome("cancelled"); return result;
         }
@@ -90,7 +94,13 @@ Result decode(core::IImageSourceRegistry* sources, const Job& job,
         base::perfCounter((prefix + ".processing_image_bytes").constData(), processing->load(), job.trace);
         // Opaque decoder allocations belong to process samples; this counter
         // only knows the returned image, never an estimate of codec buffers.
-        if (obsolete() || !sameFile(job.request)) {
+        // The post-read identity check is the last point at which the codec
+        // could have observed a changed file.  Keep it separate from the
+        // metadata check below: full-resolution callers normally disable
+        // metadata, and repeating the same QFileInfo stat at function exit
+        // only adds synchronous file I/O to every decode.
+        const bool currentAfterDecode = !obsolete() && sameFile(job.request);
+        if (!currentAfterDecode) {
             discard(); scope.outcome("stale"); return result;
         }
         if (readMetadata && !result.frame.image.isNull()) {
@@ -111,7 +121,12 @@ Result decode(core::IImageSourceRegistry* sources, const Job& job,
                 result.frame.exif = parts.join(QStringLiteral(" · "));
             } catch (...) { /* Metadata is optional; retain a successful frame. */ }
         }
-        if (obsolete() || !sameFile(job.request)) { discard(); scope.outcome("stale"); }
+        // Metadata performs additional file I/O, so revalidate after it.  In
+        // the common no-metadata path, cancellation is still observed but the
+        // already-completed identity check is not repeated.
+        if (obsolete() || (readMetadata && !sameFile(job.request))) {
+            discard(); scope.outcome("stale");
+        }
         else if (result.frame.image.isNull()) scope.outcome("failed");
     } catch (...) { result.frame = {}; scope.outcome("failed"); }
     return result;
@@ -126,6 +141,9 @@ struct ImageLoadCoordinator::State {
         this->options.cacheEntries = qMax(0, this->options.cacheEntries);
         this->options.maxAttempts = qBound(1, this->options.maxAttempts, 3);
         this->options.prefetchDelayMs = qMax(0, this->options.prefetchDelayMs);
+        this->options.initialPrefetchDelayMs = this->options.initialPrefetchDelayMs < 0
+            ? -1 : qMax(0, this->options.initialPrefetchDelayMs);
+        activePrefetchDelayMs = this->options.prefetchDelayMs;
         pool.setMaxThreadCount(this->options.maxActive);
         pool.setExpiryTimeout(-1);
         cache.setMaxCost(qMax(0, this->options.cacheBytes));
@@ -140,11 +158,14 @@ struct ImageLoadCoordinator::State {
     void record(const char* property, const char* suffix, qint64 value) {
         perf::counter(owner, property, (options.tracePrefix + suffix).constData(), value);
     }
+    bool eligible(const Request& request) const {
+        return !attempted.contains(request.key) && !cache.contains(request.key)
+            && !retries.contains(request.key) && attempts.value(request.key) < options.maxAttempts;
+    }
     int queued() const {
         int count = retries.size();
         for (const auto& request : wanted)
-            if (!attempted.contains(request.key) && !cache.contains(request.key)
-                && !retries.contains(request.key) && attempts.value(request.key) < options.maxAttempts) ++count;
+            if (eligible(request)) ++count;
         return count;
     }
     void inventory() {
@@ -175,13 +196,11 @@ struct ImageLoadCoordinator::State {
         return false;
     }
     void startPrefetchQuietPeriod() {
-        if (!options.prefetchDelayMs || stopping || prefetchReady
+        if (!activePrefetchDelayMs || stopping || prefetchReady
             || prefetchTimer.isActive() || deliveryDepth) return;
         bool waitingNeighbor = false;
         for (const auto& request : wanted) {
-            const bool waiting = retries.contains(request.key)
-                || (!attempted.contains(request.key) && !cache.contains(request.key)
-                    && attempts.value(request.key) < options.maxAttempts);
+            const bool waiting = retries.contains(request.key) || eligible(request);
             if (primary.contains(request.key)) {
                 if (waiting) return;
                 for (const auto& job : jobs)
@@ -190,10 +209,10 @@ struct ImageLoadCoordinator::State {
         }
         if (!waitingNeighbor) return;
         prefetchSequence = sequence;
-        prefetchTimer.start(options.prefetchDelayMs);
+        prefetchTimer.start(activePrefetchDelayMs);
     }
     void notifyDrained() {
-        if (!stopping || !jobs.isEmpty() || deliveryDepth || notified) return;
+        if (!stopping || requestDispatchPending || !jobs.isEmpty() || deliveryDepth || notified) return;
         // Futures have been consumed, local delivery frames reset, cache clear.
         notified = true;
         QPointer<ImageLoadCoordinator> guard(owner);
@@ -217,20 +236,54 @@ struct ImageLoadCoordinator::State {
         });
         timer->start(qMax(1, options.retryDelayMs));
     }
+    void requestPump() {
+        if (stopping) return;
+        if (!options.deferRequestDispatch) { pump(); return; }
+        for (const auto& request : wanted) {
+            if (!primary.contains(request.key) || cache.contains(request.key)) continue;
+            bool finished = false;
+            for (const auto& job : jobs)
+                if (job->request.key == request.key && !job->cancel->load()
+                    && job->watcher->isFinished()) { finished = true; break; }
+            if (!finished) {
+                // A missing or still-running current frame keeps parallel
+                // prefetch. Only cached/finished primaries defer new neighbors;
+                // a finished future is observed without taking its result.
+                // Keep any queued callback pending: clearing it here would let
+                // interleaved requests enqueue unbounded stale MetaCalls.
+                pump(); return;
+            }
+        }
+        if (requestDispatchPending) return;
+        requestDispatchPending = true;
+        // The owner is the queued callback's lifetime context. No path/token is
+        // captured: several same-stack requests share one launch of the latest
+        // wanted set. Shutdown clears the pending state before notifying drain.
+        QMetaObject::invokeMethod(owner, [this] {
+            if (stopping || !requestDispatchPending) return;
+            requestDispatchPending = false;
+            QPointer<ImageLoadCoordinator> guard(owner);
+            pump();
+            if (!guard) return;
+            inventory();
+            if (guard) notifyDrained();
+        }, Qt::QueuedConnection);
+    }
     void pump() {
         if (stopping) return;
         for (const auto& request : wanted) {
             if (jobs.size() >= options.maxActive) break;
-            if (options.prefetchDelayMs && !prefetchReady && !primary.contains(request.key)) continue;
-            if (attempted.contains(request.key) || cache.contains(request.key) || retries.contains(request.key)
-                || attempts.value(request.key) >= options.maxAttempts) continue;
+            if (activePrefetchDelayMs && !prefetchReady && !primary.contains(request.key)) continue;
+            if (!eligible(request)) continue;
             bool alreadyRunning = false;
             for (const auto& running : jobs)
                 if (running->request.key == request.key) { alreadyRunning = true; break; }
             if (alreadyRunning) continue;
             attempted.insert(request.key);
             ++attempts[request.key];
-            auto job = std::make_shared<Job>(); job->request = request;
+            auto job = std::make_shared<Job>();
+            job->request = request;
+            job->foreground = options.foregroundPrimary && primary.contains(request.key);
             job->trace = base::perfNewContext(perf::context(owner));
             job->watcher = new QFutureWatcher<Result>(owner);
             jobs.append(job);
@@ -267,7 +320,10 @@ struct ImageLoadCoordinator::State {
                 if (!guard) return;
                 // A receiver can initiate shutdown while the signal argument
                 // still owns pixels. Do not signal drained until it is released.
-                if (publish && !stopping && wantedKey(job->request.key)) {
+                // inventoryChanged may replace the request while retaining this
+                // frame only as a neighbor. Recheck its current delivery role.
+                if (publish && !stopping && wantedKey(job->request.key)
+                    && primary.contains(job->request.key)) {
                     perf::setContext(owner, job->trace);
                     emit owner->imageReady(job->request.path, result.frame.image, result.frame.exif);
                 }
@@ -278,7 +334,7 @@ struct ImageLoadCoordinator::State {
                 // With delayed prefetch, imageReady receivers must return
                 // before a quiet period can begin. They may replace the wanted
                 // set or shut down while still owning the delivered pixels.
-                if (options.prefetchDelayMs) pump();
+                if (activePrefetchDelayMs) pump();
                 inventory();
                 if (guard) notifyDrained();
             });
@@ -310,7 +366,9 @@ struct ImageLoadCoordinator::State {
     std::shared_ptr<std::atomic<qint64>> pending = std::make_shared<std::atomic<qint64>>(0);
     std::shared_ptr<std::atomic<qint64>> processing = std::make_shared<std::atomic<qint64>>(0);
     bool stopping = false, notified = false;
+    bool requestDispatchPending = false;
     bool prefetchReady = false;
+    int activePrefetchDelayMs = 0;
     int deliveryDepth = 0;
     quint64 sequence = 0;
     quint64 prefetchSequence = 0;
@@ -325,6 +383,8 @@ ImageLoadCoordinator::FileVersion ImageLoadCoordinator::fileVersion(const QStrin
 ImageLoadCoordinator::~ImageLoadCoordinator() {
     // Direct deletion is the last-resort safety net; normal window close drains
     // asynchronously before entering this destructor.
+    m_state->stopping = true;
+    m_state->requestDispatchPending = false;
     m_state->prefetchTimer.stop();
     for (const auto& job : m_state->jobs) {
         job->cancel->store(true, std::memory_order_release);
@@ -346,7 +406,10 @@ void ImageLoadCoordinator::request(const QStringList& paths, const QStringList& 
     perf::setContext(this, base::perfNewContext());
     const auto requestEvent = s.options.tracePrefix + ".request";
     base::PerfScope scope(requestEvent.constData(), perf::context(this));
+    const bool firstRequest = s.sequence == 0;
     const auto sequence = ++s.sequence;
+    s.activePrefetchDelayMs = firstRequest && s.options.initialPrefetchDelayMs >= 0
+        ? s.options.initialPrefetchDelayMs : s.options.prefetchDelayMs;
     s.prefetchTimer.stop(); s.prefetchReady = false;
     s.wanted.clear(); s.primary.clear(); s.attempted.clear();
     const QSize target = s.options.resolution == Resolution::FullResolution ? QSize() : displayTarget(viewport);
@@ -381,7 +444,7 @@ void ImageLoadCoordinator::request(const QStringList& paths, const QStringList& 
     }
     QPointer<ImageLoadCoordinator> guard(this);
     ++s.deliveryDepth;
-    s.pump(); s.inventory();
+    s.requestPump(); s.inventory();
     if (!guard) return;
     for (const auto& hit : hits) {
         if (s.stopping || s.sequence != sequence) break;
@@ -391,12 +454,12 @@ void ImageLoadCoordinator::request(const QStringList& paths, const QStringList& 
     }
     hits.clear();
     --s.deliveryDepth;
-    if (s.options.prefetchDelayMs) s.pump();
+    if (s.activePrefetchDelayMs) s.requestPump();
     s.notifyDrained();
 }
 bool ImageLoadCoordinator::busy() const {
-    return !m_state->jobs.isEmpty() || !m_state->retries.isEmpty() || m_state->deliveryDepth
-        || (m_state->options.prefetchDelayMs && m_state->queued());
+    return m_state->requestDispatchPending || !m_state->jobs.isEmpty() || !m_state->retries.isEmpty() || m_state->deliveryDepth
+        || (m_state->activePrefetchDelayMs && m_state->queued());
 }
 qint64 ImageLoadCoordinator::cacheBytes() const { return m_state->cache.totalCost(); }
 qint64 ImageLoadCoordinator::pendingBytes() const { return m_state->pending->load(); }
@@ -450,6 +513,7 @@ void ImageLoadCoordinator::shutdown() {
     auto& s = *m_state;
     if (s.stopping) return;
     s.stopping = true;
+    s.requestDispatchPending = false;
     s.prefetchTimer.stop();
     base::perfInstant((s.options.tracePrefix + ".shutdown").constData(), perf::context(this));
     for (const auto& job : s.jobs) job->cancel->store(true, std::memory_order_release);

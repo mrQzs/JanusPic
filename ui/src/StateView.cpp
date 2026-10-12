@@ -7,6 +7,7 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
 #include "ThumbnailLoader.h"
+#include "UiPerf.h"
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFileInfo>
@@ -290,9 +291,14 @@ StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
     // 片3:最近 chips 独立缩略解码器(≤6 张小图,失败静默保持文字药丸)。
     if (m_ctx && m_ctx->imageSources()) {
         m_recentThumbs = new ThumbnailLoader(m_ctx->imageSources(), this);
+        // Distinguish welcome-chip workers from the filmstrip's shared loader
+        // events without changing the loader or plugin interfaces.
+        perf::setContext(m_recentThumbs, perf::newContext());
+        base::perfInstant("ui.state_view.recent_loader", perf::context(m_recentThumbs));
         connect(m_recentThumbs, &ThumbnailLoader::ready, this,
                 [this](const QString& path, const QImage& img) {
-                    if (!m_recentRow || img.isNull()) return;
+                    if (!m_recentRow || img.isNull() || !m_recentProbeActive
+                        || !recentThumbnailsVisible()) return;
                     for (int i = 0; i < m_recentRow->count(); ++i) {
                         auto* chip = qobject_cast<QPushButton*>(
                             m_recentRow->itemAt(i)->widget());
@@ -324,6 +330,13 @@ StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
 
     applyTheme();
     hide();
+}
+
+StateView::~StateView() {
+    // QObject's child destruction does not dispatch Hide back to this class.
+    // Mark queued probes obsolete while this token and loader are still alive;
+    // never join the independent pool or wait for an opaque filesystem stat.
+    cancelRecentThumbnailDemand();
 }
 
 QWidget* StateView::buildWelcomePage() {
@@ -584,14 +597,21 @@ QWidget* StateView::buildEmptyFolderPage() {
 
 void StateView::rebuildRecentChips() {
     if (!m_recentRow) return;
+    cancelRecentThumbnailDemand();
     while (QLayoutItem* it = m_recentRow->takeAt(0)) {
-        if (QWidget* w = it->widget()) w->deleteLater();
+        if (QWidget* w = it->widget()) {
+            // deleteLater() keeps rebuild re-entrancy safe, but it would leave
+            // the old chip's QIcon backing alive until the next event turn.
+            // Drop that GUI-side image reference synchronously; the bounded
+            // six-chip row is then not briefly doubled while new chips are
+            // assembled or while a directory switch is closing the page.
+            if (auto* chip = qobject_cast<QPushButton*>(w)) chip->setIcon({});
+            w->deleteLater();
+        }
         delete it;
     }
-    if (m_recentThumbs) m_recentThumbs->clearPending();   // 重建=旧请求作废
     const int cap = 6;
     int n = 0;
-    QStringList shown;
     for (const QString& path : m_recentPaths) {
         if (n >= cap) break;
         auto* chip = new QPushButton(m_welcome);
@@ -613,32 +633,70 @@ void StateView::rebuildRecentChips() {
             qMin(240, cfm.horizontalAdvance(chip->text()) + 26 + 4 + 20 + 8));
         connect(chip, &QPushButton::clicked, this, [this, path] { emit recentActivated(path); });
         m_recentRow->addWidget(chip);
-        shown << path;
         ++n;
     }
     if (QWidget* wrap = m_welcome->findChild<QWidget*>(QStringLiteral("stateRecentWrap")))
         wrap->setVisible(n > 0);
+    updateRecentThumbnailDemand();
+}
+
+bool StateView::recentThumbnailsVisible() const {
+    return m_kind == Kind::Welcome && isVisible() && m_welcome && m_welcome->isVisible();
+}
+
+void StateView::cancelRecentThumbnailDemand() {
+    // Invalidate queued filesystem probes as well as queued/running decodes.
+    // Completed chip icons remain bounded by the existing six-item row.
+    if (m_recentProbeCancel) m_recentProbeCancel->store(true, std::memory_order_release);
+    m_recentProbeCancel.reset();
+    ++m_probeEpoch;
+    m_probedOk.clear();
+    if (m_recentThumbs && m_recentProbeActive) m_recentThumbs->clearPending();
+    m_recentProbeActive = false;
+}
+
+void StateView::updateRecentThumbnailDemand() {
+    if (!recentThumbnailsVisible()) {
+        if (m_recentProbeActive) cancelRecentThumbnailDemand();
+        return;
+    }
+    if (m_recentProbeActive || !m_recentThumbs || m_recentPaths.isEmpty()) return;
+    m_recentProbeActive = true;
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    m_recentProbeCancel = cancel;
+    // Hidden icons can be retained, but resuming a new existence check must not
+    // show obsolete pixels indefinitely when a file has since disappeared.
+    for (int i = 0; m_recentRow && i < m_recentRow->count(); ++i)
+        if (auto* chip = qobject_cast<QPushButton*>(m_recentRow->itemAt(i)->widget()))
+            chip->setIcon(QIcon());
     // 终审高:缩略请求前先后台预检存在性——死记录(拔盘/断连 UNC)不得
     // 进解码 worker,否则 ThumbnailLoader 析构 waitForDone 卡死关窗。
-    // 确认环定案:单调 epoch + 每次重建全量重探,**无复用缓存**——
+    // 单调 epoch + 每次可见需求恢复/重建全量重探,**无复用存在性缓存**——
     // 「曾经存在」不是以后重新解码的许可(拔盘后主题重建曾借缓存把死
     // 路径送回解码器);任何重建(含空列表)推进 epoch,旧回投一律丢,
-    // ABA 不可能;失败路径下次重建自然重探(移动盘重插即恢复)。逐路
+    // ABA 不可能;失败路径下次显示/重建自然重探(移动盘重插即恢复)。逐路
     // 径独立任务(单任务串行会让一条离线 UNC 挡住后面本地文件)。
-    // 记录在案极限:探测不可取消,挂死 UNC 最多占满并发 2 的探测池,
+    // 尚未启动的探测可由 token 取消；已进入 opaque stat 则不可中断，
+    // 挂死 UNC 最多占满并发 2 的探测池，
     // 此后 chips 缩略优雅降级为纯文字(不卡 UI/不卡退出;stat 已分池)。
-    const quint64 epoch = ++m_probeEpoch;   // 无条件推进:在途回投即作废
+    const quint64 epoch = ++m_probeEpoch;
     m_probedOk.clear();
-    if (!m_recentThumbs || shown.isEmpty()) return;
     QPointer<StateView> guard(this);
-    for (const QString& p : shown) {
-        stateProbePool().start([guard, p, epoch] {
-            if (!QFileInfo::exists(p)) return;   // 死记录:静默无缩略
+    for (const QString& p : m_recentPaths.mid(0, 6)) {
+        stateProbePool().start([guard, p, epoch, cancel] {
+            // No QWidget/QPointer state is read on this worker. An already
+            // executing opaque stat cannot be interrupted, but queued obsolete
+            // probes stop before file I/O and its eventual result is discarded.
+            if (cancel->load(std::memory_order_acquire)) return;
+            const bool exists = QFileInfo::exists(p);
+            if (cancel->load(std::memory_order_acquire) || !exists) return;
             QMetaObject::invokeMethod(
                 QCoreApplication::instance(),
-                [guard, p, epoch] {
-                    if (!guard || epoch != guard->m_probeEpoch
-                        || !guard->m_recentThumbs)
+                [guard, p, epoch, cancel] {
+                    if (cancel->load(std::memory_order_acquire)
+                        || !guard || epoch != guard->m_probeEpoch
+                        || !guard->m_recentThumbs || !guard->m_recentProbeActive
+                        || !guard->recentThumbnailsVisible())
                         return;
                     if (guard->m_probedOk.contains(p)) return;   // 防御去重
                     guard->m_probedOk << p;
@@ -658,9 +716,11 @@ void StateView::showWelcome() {
     m_kind = Kind::Welcome;
     m_stack->setCurrentWidget(m_welcome);
     show(); raise();
+    updateRecentThumbnailDemand();
 }
 void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     m_kind = Kind::Loading;
+    updateRecentThumbnailDemand();
     m_loadName->setText(fileName);
     // 片1 统计行:只展示底层可得的真实信息——文件大小;尺寸/进度须解码后
     // 才可知,不伪造。复核中1:元数据查询下线程池——UNC/断连网络盘的
@@ -694,6 +754,7 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
 }
 void StateView::showError(const QString& fileName, const QString& message) {
     m_kind = Kind::Error;
+    updateRecentThumbnailDemand();
     m_errBox->setText(QStringLiteral("%1 — %2").arg(fileName, message));
     relayoutErrorBox();
     m_stack->setCurrentWidget(m_error);
@@ -714,6 +775,7 @@ void StateView::relayoutErrorBox() {
 }
 void StateView::showEmptyFolder(const QString& dirPath) {
     m_kind = Kind::EmptyFolder;
+    updateRecentThumbnailDemand();
     if (m_emptyPath) m_emptyPath->setText(dirPath);
     m_stack->setCurrentWidget(m_emptyFolder);
     show(); raise();
@@ -721,6 +783,7 @@ void StateView::showEmptyFolder(const QString& dirPath) {
 
 void StateView::clear() {
     m_kind = Kind::None;
+    updateRecentThumbnailDemand();
     hide();
 }
 
@@ -928,6 +991,13 @@ bool StateView::event(QEvent* e) {
     // changeEvent——跨缩放屏后按新 DPR 重出按钮图标与缩略。确认轮低1:
     // 先走基类让内部 DPI 缓存更新,再重出栅格(仓内 BrandBadge 等同序)。
     const bool handled = QWidget::event(e);
+    // Ancestor hide/show also reaches this widget. Resume only the visible
+    // Welcome page, including a parent window being hidden and later restored.
+    if (e->type() == QEvent::Hide) {
+        if (m_recentProbeActive) cancelRecentThumbnailDemand();
+    } else if (e->type() == QEvent::Show) {
+        updateRecentThumbnailDemand();
+    }
     if (e->type() == QEvent::DevicePixelRatioChange && !m_applyingTheme) {
         m_applyingTheme = true;
         applyTheme();
