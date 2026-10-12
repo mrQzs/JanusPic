@@ -35,6 +35,11 @@ class Fixture(unittest.TestCase):
         return BOUNDARIES.BoundaryChecker(self.root, self.policy).check()
 
 
+class ProductionPolicyTests(unittest.TestCase):
+    def test_production_needs_no_private_boundary_exceptions(self):
+        self.assertEqual([], POLICY["exceptions"])
+
+
 class IncludeTests(Fixture):
     def test_allowed_layer_and_generated_export_header(self):
         self.write("core/src/Good.cpp", '#include "janus/plugin/IPlugin.h"\n')
@@ -175,12 +180,20 @@ class CMakeTests(Fixture):
                              "forbidden INTERFACE_INCLUDE_DIRECTORIES")
 
     def test_exact_source_exception(self):
-        self.policy["exceptions"] = copy.deepcopy(POLICY["exceptions"])
+        self.policy["exceptions"] = [{
+            "kind": "source", "consumer": "screenshot",
+            "path": "ui/src/ScreenshotCapture.cpp", "property": "SOURCES",
+            "reason": "Isolated fixture for an exact private-source exception",
+        }]
         code, output = self.configure('set_property(TARGET screenshot APPEND PROPERTY SOURCES "${CMAKE_SOURCE_DIR}/ui/src/ScreenshotCapture.cpp")')
         self.assertEqual(0, code, output)
 
     def test_private_exception_does_not_allow_public_export(self):
-        self.policy["exceptions"] = copy.deepcopy(POLICY["exceptions"])
+        self.policy["exceptions"] = [{
+            "kind": "include_directory", "consumer": "screenshot",
+            "path": "ui/src", "property": "INCLUDE_DIRECTORIES",
+            "reason": "Isolated fixture must not permit INTERFACE export",
+        }]
         self.assert_rejected('target_include_directories(screenshot INTERFACE "${CMAKE_SOURCE_DIR}/ui/src")',
                              "forbidden INTERFACE_INCLUDE_DIRECTORIES")
 

@@ -1,8 +1,11 @@
 #pragma once
 
+#include "ThumbnailPixmapCache.h"
+
 #include <QAbstractScrollArea>
 #include <QHash>
 #include <QPixmap>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QVector>
@@ -17,15 +20,23 @@ class ThumbnailGridView : public QAbstractScrollArea {
     Q_OBJECT
 public:
     explicit ThumbnailGridView(QWidget* parent = nullptr);
+    ~ThumbnailGridView() override;
 
     void setModel(BrowseModel* model);
     void setLoader(ThumbnailLoader* loader);
     void setCellSize(int px);            // 120..260（自动 clamp,设计滑杆上限）
+    void clearPixmapCache();
+    // The browser calls this when it invalidates the shared video queue. A
+    // mere grid/details switch must retain failures while that queue still
+    // suppresses permanently failed requests.
+    void resetVideoFailures();
 
     int  contentHeight() const { return m_contentH; }
     int  columnsForTest() const { return m_cols; }
     int  cellSizeForTest() const { return m_cellSize; }
     int  cachedThumbnailCountForTest() const { return m_cache.size(); }
+    qint64 cachedThumbnailBytesForTest() const { return m_cache.pixelBytes(); }
+    qint64 thumbnailBudgetBytesForTest() const { return m_cache.budgetBytes(); }
 
     QString focusPath() const { return m_focusPath; }
     QStringList selectedPaths() const;
@@ -63,6 +74,8 @@ signals:
 protected:
     void paintEvent(QPaintEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
+    void showEvent(QShowEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;   // S-BROWSE 片3:hover 追踪
@@ -72,6 +85,8 @@ protected:
 
 private:
     void relayout();
+    void synchronizeVisibleDemand();
+    void updateDeliveredCell(const QString& path);
     void rebuildFromModel();
     // 复核中:hover 单一入口——旧/新两格局部失效(非整视口重绘)。
     void setHoverPath(const QString& hp);
@@ -86,7 +101,7 @@ private:
                              Qt::KeyboardModifiers modifiers);
 
     BrowseModel*     m_model = nullptr;
-    ThumbnailLoader* m_loader = nullptr;
+    QPointer<ThumbnailLoader> m_loader;
     int   m_cellSize = 168;
     int   m_cols = 1;
     int   m_contentH = 0;
@@ -95,7 +110,12 @@ private:
     QSet<QString> m_selectedPaths;
     QString m_hoverPath;   // S-BROWSE 片3:hover 单元(描边 accent-line)
 
-    QHash<QString, QPixmap> m_cache;
+    ThumbnailPixmapCache m_cache;
+    QSet<QString> m_requested;
+    QSet<QString> m_visibleImagePaths;
+    QSet<QString> m_videoPaths;
+    bool m_suspended = false;
+    void recordCacheForDiagnostics();
     // 终轮复核中5:paint 每帧重建的可视单元矩形表——hover 局部失效
     // O(1) 查表,不再对模型做 O(N) 路径扫描。
     QHash<QString, QRect> m_visibleCellRect;

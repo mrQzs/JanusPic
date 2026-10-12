@@ -7,6 +7,8 @@ janus_add_plugin(ai-matting
         src/MattingDialog.h
         src/MattingEngine.cpp
         src/MattingEngine.h
+        src/MattingModelEngine.cpp
+        src/MattingModelEngine.h
     LINKS
         Qt6::Core
         Qt6::Concurrent
@@ -15,4 +17,6 @@ janus_add_plugin(ai-matting
         janus::janus-core
         janus::janus-base
         janus::janus-ui
+        janus::ai
 )
+add_dependencies(ai-matting JanusAiWorker)

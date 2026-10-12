@@ -7,6 +7,7 @@
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IImageSource.h"
 
@@ -14,12 +15,18 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QImage>
+#include <QElapsedTimer>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 
 #include <atomic>
 #include <stdexcept>
+#include <thread>
+#include <vector>
 
 using namespace janus;
 
@@ -99,6 +106,85 @@ public:
     QStringList sourceNames() const override { return {}; }
     std::atomic<bool> decoded{false};
 };
+
+struct ControlledStats {
+    std::atomic<int> opened{0}, decoded{0}, releasedImages{0};
+    QSemaphore enteredOpen, enteredRead, releaseOpen, releaseRead;
+    bool blockFirstOpen = false;
+    bool blockFirstRead = false;
+};
+
+class ControlledStream : public core::IImageStream {
+public:
+    ControlledStream(ControlledStats* stats, int ordinal) : m_stats(stats), m_ordinal(ordinal) {}
+    QSize size() const noexcept override { return {32, 32}; }
+    QImage readFrame(int) override {
+        m_stats->decoded.fetch_add(1);
+        m_stats->enteredRead.release();
+        if (m_stats->blockFirstRead && m_ordinal == 1) m_stats->releaseRead.acquire();
+        struct Storage {
+            ControlledStats* stats;
+            alignas(4) uchar bytes[32 * 32 * 4];
+        };
+        auto* storage = new Storage{m_stats, {}};
+        QImage image(storage->bytes, 32, 32, 32 * 4, QImage::Format_RGB32,
+            [](void* context) {
+                auto* storage = static_cast<Storage*>(context);
+                storage->stats->releasedImages.fetch_add(1);
+                delete storage;
+            }, storage);
+        image.fill(m_ordinal == 1 ? Qt::red : Qt::green);
+        return image;
+    }
+private:
+    ControlledStats* m_stats;
+    int m_ordinal;
+};
+
+class ControlledRegistry : public core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString&) override {
+        const int ordinal = stats.opened.fetch_add(1) + 1;
+        stats.enteredOpen.release();
+        if (stats.blockFirstOpen && ordinal == 1) stats.releaseOpen.acquire();
+        return std::make_unique<ControlledStream>(&stats, ordinal);
+    }
+    QStringList supportedExtensions() const override { return {}; }
+    QStringList sourceNames() const override { return {}; }
+    ControlledStats stats;
+};
+
+class SaturatedPermits {
+public:
+    SaturatedPermits() {
+        for (int i = 0; i < base::heavyWorkLimit(); ++i) {
+            m_threads.emplace_back([this] {
+                base::HeavyWorkPermit permit;
+                m_started.release();
+                m_release.acquire();
+            });
+        }
+        m_started.acquire(base::heavyWorkLimit());
+    }
+    ~SaturatedPermits() { release(); }
+    void release() {
+        m_release.release(int(m_threads.size()));
+        for (auto& thread : m_threads) thread.join();
+        m_threads.clear();
+    }
+private:
+    QSemaphore m_started, m_release;
+    std::vector<std::thread> m_threads;
+};
+
+template<typename Predicate>
+bool waitWithoutGuiEvents(Predicate predicate, int timeoutMs = 5000) {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (!predicate() && elapsed.elapsed() < timeoutMs) QThread::msleep(1);
+    return predicate();
+}
 
 }  // namespace
 
@@ -207,6 +293,243 @@ private slots:
         loader.request(QStringLiteral("huge.unspecialized"), 64);
         QTRY_COMPARE_WITH_TIMEOUT(failedSpy.count(), 1, 5000);
         QVERIFY(!reg.decoded.load());
+    }
+
+    void cancelledQueueAndPermitWaitNeverOpenFiles() {
+        SaturatedPermits permits;
+        ControlledRegistry registry;
+        ui::ThumbnailLoader loader(&registry);
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy failed(&loader, &ui::ThumbnailLoader::failed);
+        for (int i = 0; i < base::heavyWorkLimit() + 8; ++i)
+            loader.request(QStringLiteral("old/%1.png").arg(i), 32);
+        QTRY_COMPARE(loader.workState().activeTasks, qint64(base::heavyWorkLimit()));
+        QVERIFY(loader.workState().queuedTasks > 0);
+
+        loader.clearPending();
+        // The process permits remain held. A plain blocking permit would never
+        // reach idle here; cancellation must leave the quota wait by itself.
+        QTRY_VERIFY_WITH_TIMEOUT(!loader.busy(), 5000);
+        QCOMPARE(registry.stats.opened.load(), 0);
+        QCOMPARE(ready.count(), 0);
+        QCOMPARE(failed.count(), 0);
+
+        permits.release();
+        loader.request(QStringLiteral("new/current.png"), 32);
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(registry.stats.opened.load(), 1);
+    }
+
+    void cancellationAfterOpenSkipsDecode() {
+        ControlledRegistry registry;
+        registry.stats.blockFirstOpen = true;
+        ui::ThumbnailLoader loader(&registry);
+        const auto release = qScopeGuard([&] { registry.stats.releaseOpen.release(); });
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy failed(&loader, &ui::ThumbnailLoader::failed);
+        loader.request(QStringLiteral("old.png"), 32);
+        QVERIFY(registry.stats.enteredOpen.tryAcquire(1, 5000));
+        loader.clearPending();
+        QVERIFY(loader.busy()); // open is genuinely still inside the codec.
+        registry.stats.releaseOpen.release();
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(registry.stats.decoded.load(), 0);
+        QCOMPARE(ready.count(), 0);
+        QCOMPARE(failed.count(), 0);
+    }
+
+    void demandChangeCancelsQuotaWaitAndQueueButPreservesWantedRequest() {
+        SaturatedPermits permits;
+        ControlledRegistry registry;
+        ui::ThumbnailLoader loader(&registry);
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy failed(&loader, &ui::ThumbnailLoader::failed);
+        for (int i = 0; i < base::heavyWorkLimit() + 8; ++i)
+            loader.request(QStringLiteral("obsolete/%1.png").arg(i), 32);
+        const QString wanted = QStringLiteral("current.png");
+        loader.request(wanted, 32);
+        QTRY_COMPARE(loader.workState().activeTasks, qint64(base::heavyWorkLimit()));
+        QVERIFY(loader.workState().queuedTasks > 0);
+
+        loader.retainRequests(QSet<QString>{wanted});
+        // Obsolete workers leave the held global quota and queued requests
+        // skip IO; the surviving request can now wait for the same quota.
+        QTRY_COMPARE(loader.workState().queuedTasks, qint64(0));
+        QTRY_COMPARE(loader.workState().activeTasks, qint64(1));
+        QCOMPARE(registry.stats.opened.load(), 0);
+        permits.release();
+        QTRY_COMPARE(ready.count(), 1);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.at(0).at(0).toString(), wanted);
+        QCOMPARE(registry.stats.opened.load(), 1);
+        QCOMPARE(failed.count(), 0);
+    }
+
+    void demandChangeReleasesOnlyObsoletePostedImages() {
+        ControlledRegistry registry;
+        ui::ThumbnailLoader loader(&registry);
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        const int limit = base::heavyWorkLimit();
+        if (limit < 2) QSKIP("This case requires two simultaneous posted images");
+        const QString wanted = QStringLiteral("posted/0.png");
+        for (int i = 0; i < limit; ++i)
+            loader.request(QStringLiteral("posted/%1.png").arg(i), 32);
+        QVERIFY(waitWithoutGuiEvents([&] { return loader.workState().pendingDeliveries == limit; }));
+        loader.retainRequests(QSet<QString>{wanted});
+        QCOMPARE(loader.workState().pendingDeliveries, qint64(1));
+        QCOMPARE(loader.workState().pendingDeliveryBytes, qint64(32 * 32 * 4));
+        QCOMPARE(registry.stats.releasedImages.load(), limit - 1);
+        QTRY_COMPARE(ready.count(), 1);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.at(0).at(0).toString(), wanted);
+        QCOMPARE(registry.stats.opened.load(), limit);
+        ready.clear();
+        QCOMPARE(registry.stats.releasedImages.load(), limit);
+    }
+
+    void returningToCancelledPathCannotConsumeOldCompletion() {
+        ControlledRegistry registry;
+        registry.stats.blockFirstRead = true;
+        ui::ThumbnailLoader loader(&registry);
+        const auto release = qScopeGuard([&] { registry.stats.releaseRead.release(); });
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        const QString path = QStringLiteral("return.png");
+        loader.request(path, 32);
+        QVERIFY(registry.stats.enteredRead.tryAcquire(1, 5000));
+        loader.retainRequests({});
+        loader.request(path, 32);
+        registry.stats.releaseRead.release();
+        QTRY_COMPARE(ready.count(), 1);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.at(0).at(1).value<QImage>().pixelColor(0, 0), QColor(Qt::green));
+        QCOMPARE(registry.stats.opened.load(), 2);
+    }
+
+    void changedSizeCannotPublishOrRemoveNewerSamePath() {
+        ControlledRegistry registry;
+        registry.stats.blockFirstRead = true;
+        ui::ThumbnailLoader loader(&registry);
+        const auto release = qScopeGuard([&] { registry.stats.releaseRead.release(); });
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy failed(&loader, &ui::ThumbnailLoader::failed);
+        loader.request(QStringLiteral("same.png"), 16);
+        QVERIFY(registry.stats.enteredRead.tryAcquire(1, 5000));
+        loader.request(QStringLiteral("same.png"), 24);
+        // Complete the obsolete read while the replacement is still registered.
+        registry.stats.releaseRead.release();
+        QTRY_COMPARE(ready.count(), 1);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.at(0).at(1).value<QImage>().size(), QSize(24, 24));
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(registry.stats.opened.load(), 2);
+    }
+
+    void newGenerationSamePathSurvivesOldCompletion() {
+        ControlledRegistry registry;
+        registry.stats.blockFirstRead = true;
+        ui::ThumbnailLoader loader(&registry);
+        const auto release = qScopeGuard([&] { registry.stats.releaseRead.release(); });
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        loader.request(QStringLiteral("same.png"), 32);
+        QVERIFY(registry.stats.enteredRead.tryAcquire(1, 5000));
+        loader.clearPending();
+        loader.request(QStringLiteral("same.png"), 32);
+        registry.stats.releaseRead.release();
+        QTRY_COMPARE(ready.count(), 1);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.at(0).at(1).value<QImage>().pixelColor(0, 0), QColor(Qt::green));
+        QCOMPARE(registry.stats.opened.load(), 2);
+    }
+
+    void pendingDeliveryIsBoundedAndInvalidationReleasesBacking() {
+        ControlledRegistry registry;
+        ui::ThumbnailLoader loader(&registry);
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        const int limit = base::heavyWorkLimit();
+        for (int i = 0; i < limit + 10; ++i)
+            loader.request(QStringLiteral("queued/%1.png").arg(i), 32);
+        // Deliberately do not pump the GUI. Queued result callbacks must retain
+        // at most one credit's image per allowed decoder, not the whole folder.
+        QVERIFY(waitWithoutGuiEvents([&] { return loader.workState().pendingDeliveries == limit; }));
+        QCOMPARE(loader.workState().pendingDeliveryBytes, qint64(limit * 32 * 32 * 4));
+        QCOMPARE(registry.stats.decoded.load(), limit);
+        QCOMPARE(registry.stats.releasedImages.load(), 0);
+        loader.clearPending();
+        QCOMPARE(loader.workState().pendingDeliveryBytes, qint64(0));
+        QCOMPARE(registry.stats.releasedImages.load(), limit);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.count(), 0);
+        QCOMPARE(registry.stats.decoded.load(), limit);
+    }
+
+    void shutdownRemainsResponsiveUntilCodecAndBuffersDrain() {
+        ControlledRegistry registry;
+        registry.stats.blockFirstRead = true;
+        ui::ThumbnailLoader loader(&registry);
+        const auto release = qScopeGuard([&] { registry.stats.releaseRead.release(); });
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy drained(&loader, &ui::ThumbnailLoader::drained);
+        loader.request(QStringLiteral("running.png"), 32);
+        QVERIFY(registry.stats.enteredRead.tryAcquire(1, 5000));
+        loader.shutdown();
+        QVERIFY(loader.busy());
+        QCOMPARE(drained.count(), 0);
+        bool responsive = false;
+        QTimer::singleShot(0, &loader, [&] { responsive = true; });
+        QTRY_VERIFY(responsive);
+        loader.request(QStringLiteral("after-shutdown.png"), 32);
+        registry.stats.releaseRead.release();
+        QTRY_COMPARE(drained.count(), 1);
+        QVERIFY(!loader.busy());
+        QCOMPARE(loader.workState().workingImageBytes, qint64(0));
+        QCOMPARE(loader.workState().pendingDeliveryBytes, qint64(0));
+        QCOMPARE(registry.stats.opened.load(), 1);
+        QCOMPARE(registry.stats.releasedImages.load(), 1);
+        QCOMPARE(ready.count(), 0);
+        loader.shutdown();
+        QCOMPARE(drained.count(), 1);
+    }
+
+    void destructionReleasesPostedImageWithoutGuiDelivery() {
+        ControlledRegistry registry;
+        auto loader = std::make_unique<ui::ThumbnailLoader>(&registry);
+        loader->request(QStringLiteral("posted.png"), 32);
+        QVERIFY(waitWithoutGuiEvents([&] { return loader->workState().pendingDeliveries == 1; }));
+        QCOMPARE(registry.stats.releasedImages.load(), 0);
+        loader.reset();
+        QCOMPARE(registry.stats.releasedImages.load(), 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(registry.stats.releasedImages.load(), 1);
+    }
+
+    void reentrantShutdownDrainsAfterGuiImageIsReleased() {
+        ControlledRegistry registry;
+        ui::ThumbnailLoader loader(&registry);
+        QSignalSpy drained(&loader, &ui::ThumbnailLoader::drained);
+        bool heldDuringSignal = false;
+        connect(&loader, &ui::ThumbnailLoader::ready, &loader,
+            [&](const QString&, const QImage&) {
+                loader.shutdown();
+                heldDuringSignal = loader.busy()
+                    && loader.workState().guiDeliveryBytes == 32 * 32 * 4
+                    && registry.stats.releasedImages.load() == 0;
+                QCOMPARE(drained.count(), 0);
+            });
+        loader.request(QStringLiteral("reentrant.png"), 32);
+        QTRY_COMPARE(drained.count(), 1);
+        QVERIFY(heldDuringSignal);
+        QVERIFY(!loader.busy());
+        QCOMPARE(registry.stats.releasedImages.load(), 1);
+    }
+
+    void receiverCanDeleteLoaderDuringReady() {
+        ControlledRegistry registry;
+        auto loader = std::make_unique<ui::ThumbnailLoader>(&registry);
+        connect(loader.get(), &ui::ThumbnailLoader::ready, this,
+                [&](const QString&, const QImage&) { loader.reset(); });
+        loader->request(QStringLiteral("delete-on-ready.png"), 32);
+        QTRY_VERIFY(!loader);
+        QCOMPARE(registry.stats.releasedImages.load(), 1);
     }
 };
 

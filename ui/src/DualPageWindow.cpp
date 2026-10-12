@@ -1,8 +1,8 @@
 #include <QCoreApplication>
 #include "DualPageWindow.h"
 #include "DualPageController.h"
-#include "janus/base/ThreadPoolTuning.h"
-#include "janus/core/IImageSource.h"
+#include "ImageLoadCoordinator.h"
+#include "UiPerf.h"
 #include "janus/base/ConfigStore.h"
 #include <QCloseEvent>
 #include <QDir>
@@ -14,10 +14,9 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRadialGradient>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QVariantAnimation>
-#include <QtConcurrentRun>
-#include <limits>
 
 namespace janus::ui {
 
@@ -46,7 +45,7 @@ const QColor kCoverVol  (200, 212, 232);       // 卷号行 oklch(0.86 0.03 250)
 constexpr int kGap = 14;                        // 双页书脊缝宽
 constexpr int kTopBar = 56;
 constexpr int kBotBar = 56;
-constexpr int kDecodeBudgetKb = 512 * 1024;     // 解码缓存上限 ~512MB
+constexpr int kDecodeBudgetBytes = 512 * 1024 * 1024;
 constexpr int kIdleMs = 2200;
 constexpr double kNavFrac = 0.22;               // 翻页热区宽度占比
 const char* const kKeyDir = "dualPage/direction";
@@ -70,9 +69,11 @@ QFont monoFont(int px) {
 }  // namespace
 
 DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const QStringList& paths,
-                               int startIndex, janus::base::IConfigStore* config, QWidget* parent)
-    : QWidget(parent, Qt::Window), m_sources(sources), m_config(config), m_paths(paths) {
+                               int startIndex, janus::base::IConfigStore* config, QWidget* parent,
+                               int decodedCacheBytes)
+    : QWidget(parent, Qt::Window), m_config(config), m_paths(paths) {
     setObjectName(QStringLiteral("dualPageWindow"));
+    perf::setContext(this, perf::newContext());
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
     resize(1100, 760);
@@ -82,10 +83,32 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     if (!paths.isEmpty())
         m_title = QFileInfo(paths.first()).dir().dirName();
 
-    m_decoded.setMaxCost(kDecodeBudgetKb);
-    m_decodePool.setMaxThreadCount(2);
-    m_decodePool.setExpiryTimeout(-1);
-    m_decodeGeneration = std::make_shared<std::atomic<quint64>>(0);
+    ImageLoadCoordinator::Options options;
+    options.resolution = ImageLoadCoordinator::Resolution::FullResolution;
+    options.cacheBytes = qBound(0, decodedCacheBytes, kDecodeBudgetBytes);
+    options.cacheEntries = 0;
+    options.readMetadata = false; // 双页没有 EXIF 展示，保留原来的纯图像读取路径。
+    options.maxWanted = 6;
+    options.prefetchDelayMs = 25;
+    options.tracePrefix = "ui.dual_page";
+    m_loader = new ImageLoadCoordinator(sources, options, this);
+    connect(m_loader, &ImageLoadCoordinator::imageReady, this,
+        [this](const QString& path, const QImage& image, const QString&) {
+            if (m_closeWhenIdle) return;
+            if (path == m_leftPath) m_leftImg = image;
+            if (path == m_rightPath) m_rightImg = image;
+            reportHeldImages();
+            update();
+        });
+    connect(m_loader, &ImageLoadCoordinator::inventoryChanged, this, [this] {
+        if (!perf::observing()) return;
+        for (const auto* property : {"perfCacheBytes", "perfCacheCount", "perfInFlight", "perfQueued",
+                                    "perfPendingBytes", "perfProcessingBytes"})
+            setProperty(property, m_loader->property(property));
+    });
+    connect(m_loader, &ImageLoadCoordinator::drained, this, [this] {
+        if (m_closeWhenIdle) QTimer::singleShot(0, this, &QWidget::close);
+    });
     m_ctrl = new DualPageController(this);
     m_ctrl->start(paths.size(), startIndex);
 
@@ -122,124 +145,92 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
 }
 
 DualPageWindow::~DualPageWindow() {
-    if (m_decodeGeneration)
-        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
-    for (auto* watcher : m_decodeWatchers)
-        disconnect(watcher, nullptr, this, nullptr);
-    m_decodePool.clear();
-    // janus-ui/registry 可能紧接着销毁；所有捕获其裸指针的任务必须先退出。
-    m_decodePool.waitForDone();
+    base::PerfScope drain("ui.dual_page.destroy_drain", perf::context(this));
+    m_closeWhenIdle = true;
+    m_leftImg = {}; m_rightImg = {};
+    reportHeldImages();
+    // Destroy the coordinator while members still exist. Direct deletion also
+    // joins opaque codecs before the registry/module can be destroyed.
+    disconnect(m_loader, nullptr, this, nullptr);
+    m_loader->shutdown();
+    delete m_loader;
 }
 
 QImage DualPageWindow::decodePage(int page) {
-    if (const QImage* cached = m_decoded.object(page))
-        return *cached;
-    QImage img;
-    if (m_sources && page >= 0 && page < m_paths.size()) {
-        auto stream = m_sources->open(m_paths.at(page));
-        if (stream) img = stream->readFrame(0);
-    }
-    // 复核修正(Codex 中):失败/越界的空图不入缓存——否则一次临时 open/readFrame 失败会
-    // 让该页在窗口生命周期内永久命中空图无法重试;不缓存则重新导航到该页可再解码。
-    if (!img.isNull()) {
-        const int costKb = qMax(1, int(img.sizeInBytes() / 1024));
-        m_decoded.insert(page, new QImage(img), costKb);
-    }
-    return img;
+    base::PerfScope scope("ui.dual_page.decode_page", perf::context(this));
+    if (m_closeWhenIdle || page < 0 || page >= m_paths.size()) return {};
+    return m_loader->decodeFullFrame(m_paths.at(page));
+}
+
+bool DualPageWindow::cachedForTest(int page) const {
+    return page >= 0 && page < m_paths.size() && m_loader->containsFullFrame(m_paths.at(page));
+}
+
+void DualPageWindow::reportHeldImages() {
+    // These holders may share storage with the cache; never sum them as process memory.
+    perf::counter(this, "perfCurrentImageBytes", "ui.dual_page.current_unique_bytes",
+                  perf::uniqueImageBytes({&m_leftImg, &m_rightImg}));
 }
 
 void DualPageWindow::refreshSpreadImages() {
+    if (m_closeWhenIdle) return;
     const Spread sp = m_ctrl->currentSpread();
-    const quint64 generation =
-        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
-
-    const auto cached = [this](int page) {
-        if (page < 0) return QImage();
-        if (const QImage* image = m_decoded.object(page)) return *image;
-        return QImage();
-    };
-    m_leftImg = cached(sp.left);
-    m_rightImg = cached(sp.right);
-
-    // 当前跨页优先，随后预取相邻两页。快速翻页会提升代际，旧任务在下一张
-    // 开始前自行终止，迟到结果只进缓存，不会覆盖当前页。
-    QVector<int> pages;
-    const auto add = [this, &pages](int page) {
-        if (page < 0 || page >= m_paths.size() || pages.contains(page)
-            || m_decoded.contains(page))
-            return;
-        pages.push_back(page);
-    };
-    add(sp.left);
-    add(sp.right);
-    const int first = sp.left >= 0 ? sp.left : sp.right;
-    const int last = sp.right >= 0 ? sp.right : sp.left;
-    add(first - 2);
-    add(first - 1);
-    add(last + 1);
-    add(last + 2);
-    if (pages.isEmpty()) return;
-
-    for (const int requestedPage : pages) {
-        auto* watcher = new QFutureWatcher<SpreadDecodeResult>(this);
-        m_decodeWatchers.push_back(watcher);
-        connect(watcher, &QFutureWatcher<SpreadDecodeResult>::finished, this,
-                [this, watcher] {
-            const SpreadDecodeResult result = watcher->result();
-            m_decodeWatchers.removeAll(watcher);
-            watcher->deleteLater();
-            if (m_closeWhenIdle) {
-                if (m_decodeWatchers.isEmpty())
-                    QTimer::singleShot(0, this, &QWidget::close);
-                return;
-            }
-
-            const Spread current = m_ctrl->currentSpread();
-            bool repaint = false;
-            for (const DecodedPage& decoded : result.pages) {
-                if (decoded.image.isNull()) continue;   // 失败不缓存，后续导航可重试
-                const qint64 kb = qMax<qint64>(1, decoded.image.sizeInBytes() / 1024);
-                const int cost = int(qMin<qint64>(kb, std::numeric_limits<int>::max()));
-                m_decoded.insert(decoded.page, new QImage(decoded.image), cost);
-                // 即使单图大于 LRU 总预算被拒收，也要以强引用呈现当前页。
-                if (decoded.page == current.left) {
-                    m_leftImg = decoded.image;
-                    repaint = true;
-                }
-                if (decoded.page == current.right) {
-                    m_rightImg = decoded.image;
-                    repaint = true;
-                }
-            }
-            if (repaint) update();
-        });
-
-        auto* sources = m_sources;
-        const QStringList paths = m_paths;
-        const auto generationToken = m_decodeGeneration;
-        watcher->setFuture(QtConcurrent::run(
-            &m_decodePool,
-            [sources, paths, requestedPage, generationToken, generation] {
-                SpreadDecodeResult result;
-                result.generation = generation;
-                if (generationToken->load(std::memory_order_acquire) != generation)
-                    return result;
-                try {
-                    janus::base::HeavyWorkPermit permit;
-                    if (generationToken->load(std::memory_order_acquire) != generation)
-                        return result;
-                    QImage image;
-                    if (sources) {
-                        if (auto stream = sources->open(paths.at(requestedPage)))
-                            image = stream->readFrame(0);
-                    }
-                    result.pages.push_back({requestedPage, image});
-                } catch (...) {
-                    // 解码源/分配异常等价于本页失败；失败不入缓存，可导航重试。
-                }
-                return result;
-            }));
+    const int spreadIndex = m_ctrl->spreadIndex();
+    const bool coverAlone = m_ctrl->coverAlone();
+    // Reading direction changes screen placement, not logical page order.
+    // Re-pairing the cover can move the spread index without navigation, so
+    // rebase that index while preserving the last actual travel direction.
+    if (m_lastSpreadIndex >= 0 && m_lastCoverAlone == coverAlone
+        && spreadIndex != m_lastSpreadIndex)
+        m_prefetchStep = spreadIndex > m_lastSpreadIndex ? 1 : -1;
+    m_lastSpreadIndex = spreadIndex;
+    m_lastCoverAlone = coverAlone;
+    perf::setContext(this, perf::newContext());
+    base::PerfScope refresh("ui.dual_page.request_spread", perf::context(this));
+    const auto generation = ++m_generation;
+    if (perf::observing()) {
+        setProperty("perfGeneration", QVariant::fromValue(generation));
+        setProperty("perfPaintedGeneration", QVariant::fromValue(quint64(0)));
     }
+    base::perfCounter("ui.dual_page.generation", generation, perf::context(this));
+    const auto pathForPage = [this](int page) {
+        return page >= 0 && page < m_paths.size() ? m_paths.at(page) : QString();
+    };
+    const auto leftPath = pathForPage(sp.left), rightPath = pathForPage(sp.right);
+    const auto leftVersion = ImageLoadCoordinator::fileVersion(leftPath);
+    const auto rightVersion = ImageLoadCoordinator::fileVersion(rightPath);
+    const auto currentImage = [this](const QString& path, ImageLoadCoordinator::FileVersion version) {
+        if (path.isEmpty()) return QImage();
+        // Current images larger than the cache budget remain usable during
+        // direction/cover changes and paint; those actions must not reread them.
+        if (path == m_leftPath && version == m_leftVersion && !m_leftImg.isNull()) return m_leftImg;
+        if (path == m_rightPath && version == m_rightVersion && !m_rightImg.isNull()) return m_rightImg;
+        return m_loader->cachedFullFrame(path);
+    };
+    const auto leftImage = currentImage(leftPath, leftVersion), rightImage = currentImage(rightPath, rightVersion);
+    m_leftPath = leftPath; m_rightPath = rightPath;
+    m_leftVersion = leftVersion; m_rightVersion = rightVersion;
+    m_leftImg = leftImage; m_rightImg = rightImage;
+    reportHeldImages();
+
+    QStringList primary, neighbors;
+    if (!leftPath.isEmpty() && m_leftImg.isNull()) primary.append(leftPath);
+    if (!rightPath.isEmpty() && m_rightImg.isNull()) primary.append(rightPath);
+    const auto addNeighbor = [&](int page) {
+        const auto path = pathForPage(page);
+        if (!path.isEmpty() && path != leftPath && path != rightPath && !neighbors.contains(path))
+            neighbors.append(path);
+    };
+    const auto addSpread = [&](int index) {
+        const auto neighbor = m_ctrl->spreadAt(index);
+        addNeighbor(neighbor.left);
+        addNeighbor(neighbor.right);
+    };
+    addSpread(spreadIndex + m_prefetchStep);
+    addSpread(spreadIndex - m_prefetchStep);
+    // The coordinator retains matching in-flight prefetches, replaces queued
+    // work in current-first order, and cancels only pages no longer wanted.
+    m_loader->request(primary, neighbors);
 }
 
 QRect DualPageWindow::canvasRect() const {
@@ -316,8 +307,9 @@ int DualPageWindow::pageFromScrubX(int x) const {
 }
 
 // ── 绘制 ─────────────────────────────────────────────────────────────
-void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QImage& img,
+bool DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QImage& img,
                               bool left, bool right) {
+    bool drawn = false;
     // 片3:页圆角(设计 3px)——外缘圆、书脊侧直角;单页四角圆。裁剪整页绘制。
     p.save();
     const qreal r = qMax(2.0, cell.height() * 0.005);
@@ -336,6 +328,7 @@ void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QI
         QRect target(QPoint(0, 0), fit);
         target.moveCenter(cell.center());
         p.drawImage(target, img);
+        drawn = !target.isEmpty();
     } else if (page == 0) {
         // 片4:封面页解码不出时画品牌版式(设计 .page.cover),内页保持素底。
         drawCoverPlaceholder(p, cell);
@@ -363,6 +356,7 @@ void DualPageWindow::drawPage(QPainter& p, const QRect& cell, int page, const QI
         p.drawText(fr, align, folio);
     }
     p.restore();   // 撤销页圆角裁剪
+    return drawn;
 }
 
 // 封面占位(设计 .page.cover):对角渐变底 + top 14% cyan→magenta 品牌 band +
@@ -428,6 +422,21 @@ void DualPageWindow::drawCoverPlaceholder(QPainter& p, const QRect& cell) {
 }
 
 void DualPageWindow::paintEvent(QPaintEvent*) {
+    base::PerfScope scope("ui.dual_page.paint", perf::context(this));
+    int drawnLeft = -1, drawnRight = -1;
+    const auto painted = qScopeGuard([&] {
+        if (!perf::observing()) return;
+        setProperty("perfPaintCount", property("perfPaintCount").toULongLong() + 1);
+        setProperty("perfPaintedLeftPage", drawnLeft);
+        setProperty("perfPaintedRightPage", drawnRight);
+        const auto target = m_ctrl->currentSpread();
+        if (drawnLeft >= 0 && drawnLeft == target.left && drawnRight == target.right) {
+            const auto generation = property("perfGeneration").toULongLong();
+            if (property("perfPaintedGeneration").toULongLong() != generation)
+                base::perfInstant("ui.dual_page.first_target_paint", perf::context(this));
+            setProperty("perfPaintedGeneration", QVariant::fromValue(generation));
+        }
+    });
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -460,15 +469,15 @@ void DualPageWindow::paintEvent(QPaintEvent*) {
         p.restore();
     } else if (sp.right < 0) {                           // 单页居中
         p.fillRect(geo.left.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));   // 页投影
-        drawPage(p, geo.left, sp.left, m_leftImg, false, false);
+        if (drawPage(p, geo.left, sp.left, m_leftImg, false, false)) drawnLeft = sp.left;
         p.restore();
     } else {                                             // 双页 + 书脊缝
         // 页投影（整跨页一块柔和阴影）
         QRect spread(geo.left.united(geo.right));
         p.fillRect(spread.adjusted(-4, 8, 4, 18), QColor(0, 0, 0, 70));
         // RTL：left 页摆右侧
-        drawPage(p, rtl ? geo.right : geo.left, sp.left, m_leftImg, !rtl, rtl);
-        drawPage(p, rtl ? geo.left : geo.right, sp.right, m_rightImg, rtl, !rtl);
+        if (drawPage(p, rtl ? geo.right : geo.left, sp.left, m_leftImg, !rtl, rtl)) drawnLeft = sp.left;
+        if (drawPage(p, rtl ? geo.left : geo.right, sp.right, m_rightImg, rtl, !rtl)) drawnRight = sp.right;
         // 书脊缝渐变（深→浅→深）
         QLinearGradient gg(geo.gutter.topLeft(), geo.gutter.topRight());
         gg.setColorAt(0.0, QColor(kSpine.red(), kSpine.green(), kSpine.blue(), 140));
@@ -664,11 +673,16 @@ void DualPageWindow::mouseMoveEvent(QMouseEvent* e) {
 }
 
 void DualPageWindow::closeEvent(QCloseEvent* e) {
-    if (m_decodeGeneration)
-        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
-    persist();
-    if (!m_decodeWatchers.isEmpty()) {
+    if (!m_closeWhenIdle) {
+        base::perfInstant("ui.dual_page.close_requested", perf::context(this));
         m_closeWhenIdle = true;
+        persist();
+        m_idleTimer->stop(); m_turnAnim->stop();
+        m_leftImg = {}; m_rightImg = {};
+        reportHeldImages();
+        m_loader->shutdown();
+    }
+    if (m_loader->busy()) {
         hide();
         e->ignore();
         return;

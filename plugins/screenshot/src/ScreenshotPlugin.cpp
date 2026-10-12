@@ -1,6 +1,6 @@
 #include <QCoreApplication>
 
-#include "ScreenshotCapture.h"
+#include "janus/ui/ScreenshotSession.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
@@ -28,7 +28,7 @@
 
 namespace {
 
-using janus::ui::ScreenshotCapture;
+using janus::ui::ScreenshotSession;
 using janus::ui::ScreenshotMode;
 
 constexpr auto kRegionCommand = "com.janus.screenshot.capture-region";
@@ -272,13 +272,13 @@ private:
 
         if (!m_capture || m_capture->owner() != owner) {
             destroyCapture();
-            auto* capture = new ScreenshotCapture(owner);
+            auto* capture = new ScreenshotSession(owner);
             m_capture = capture;
-            QObject::connect(capture, &ScreenshotCapture::captured, owner,
+            QObject::connect(capture, &ScreenshotSession::captured, owner,
                              [this, owner](const QImage& image) {
                                  importCapture(owner, image);
                              });
-            QObject::connect(capture, &ScreenshotCapture::failed, owner,
+            QObject::connect(capture, &ScreenshotSession::failed, owner,
                              [owner](const QString& message) {
                                  QMessageBox::warning(owner, qtTrId("截图失败"),
                                                       message);
@@ -347,7 +347,7 @@ private:
 
     janus::core::ICoreContext* m_context = nullptr;
     QStringList m_commandIds;
-    QPointer<ScreenshotCapture> m_capture;
+    QPointer<ScreenshotSession> m_capture;
     QPointer<QFutureWatcher<StoreResult>> m_storeWatcher;
     bool m_storeResultConsumed = false;
     janus::plugin::IEventBus::SubscriptionId m_openedSubscription = 0;

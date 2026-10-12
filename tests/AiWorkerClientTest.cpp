@@ -1,0 +1,312 @@
+#include "WorkerClient.h"
+#include "WorkerProcess.h"
+#include "WorkerProtocol.h"
+#include "PerfTraceBatch.h"
+#include <janus/base/PerfTrace.h>
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <chrono>
+#include <future>
+
+using namespace janus::ai;
+using namespace janus::ai::detail;
+
+namespace {
+QByteArray progressLine(int completed, int total) {
+    return QJsonDocument(QJsonObject{{"protocol", 2}, {"type", "progress"},
+        {"completedTiles", completed}, {"totalTiles", total}}).toJson(QJsonDocument::Compact) + '\n';
+}
+const QByteArray upscaleSuccess = "{\"protocol\":2,\"type\":\"result\",\"ok\":true}\n";
+} // namespace
+
+class AiWorkerClientTest : public QObject {
+    Q_OBJECT
+private slots:
+    void diagnosticSidecarsAcceptEitherTimelineEncoding_data() {
+        QTest::addColumn<QString>("timelineName");
+        QTest::newRow("json") << QStringLiteral("trace.json");
+        QTest::newRow("gzip") << QStringLiteral("trace.json.gz");
+    }
+    void diagnosticSidecarsAcceptEitherTimelineEncoding() {
+        QFETCH(QString, timelineName);
+        QTemporaryDir source, destination;
+        QVERIFY(source.isValid() && destination.isValid());
+        QVERIFY(QDir(source.path()).mkpath("session"));
+        const QStringList names{"raw.ndjson", timelineName, "summary.csv", "completion.json"};
+        qint64 bytes = 0;
+        for (const auto& name : names) {
+            QFile file(source.filePath("session/" + name)); QVERIFY(file.open(QIODevice::WriteOnly));
+            const auto payload = name.toUtf8(); QCOMPARE(file.write(payload), payload.size()); bytes += payload.size();
+        }
+        QFile unrelated(source.filePath("session/private-model.onnx"));
+        QVERIFY(unrelated.open(QIODevice::WriteOnly)); unrelated.write("do not copy"); unrelated.close();
+        QCOMPARE(preserveWorkerDiagnostics(source.path(), destination.path()), bytes);
+        const QDir copied(destination.filePath("session"));
+        QCOMPARE(copied.entryList(QDir::Files).size(), 4);
+        for (const auto& name : names) {
+            QFile file(copied.filePath(name)); QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), name.toUtf8());
+        }
+        QVERIFY(!QFile::exists(copied.filePath("private-model.onnx")));
+    }
+    void diagnosticSidecarsRejectAmbiguousAndOversizedBundlesBeforeCopy() {
+        QTemporaryDir source, destination;
+        QVERIFY(source.isValid() && destination.isValid());
+        QVERIFY(QDir(source.path()).mkpath("session"));
+        for (const auto* name : {"trace.json", "trace.json.gz"}) {
+            QFile file(source.filePath("session/" + QString::fromLatin1(name)));
+            QVERIFY(file.open(QIODevice::WriteOnly)); file.write("trace");
+        }
+        QCOMPARE(preserveWorkerDiagnostics(source.path(), destination.path()), -1);
+        QVERIFY(QDir(destination.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
+        QVERIFY(QFile::remove(source.filePath("session/trace.json")));
+        QFile oversized(source.filePath("session/raw.ndjson"));
+        QVERIFY(oversized.open(QIODevice::WriteOnly)); QVERIFY(oversized.resize(64LL * 1024 * 1024)); oversized.close();
+        QCOMPARE(preserveWorkerDiagnostics(source.path(), destination.path()), -1);
+        QVERIFY(QDir(destination.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
+    }
+    void diagnosticSidecarsRetainIncompleteWorkerCaptureButRejectMixedSessions() {
+        QTemporaryDir source, destination;
+        QVERIFY(source.isValid() && destination.isValid());
+        QVERIFY(QDir(source.path()).mkpath("session"));
+        QFile raw(source.filePath("session/raw.ndjson"));
+        QVERIFY(raw.open(QIODevice::WriteOnly)); raw.write("partial"); raw.close();
+        QCOMPARE(preserveWorkerDiagnostics(source.path(), destination.path()), 7);
+        QVERIFY(QFile::exists(destination.filePath("session/raw.ndjson")));
+        QVERIFY(QDir(source.path()).mkpath("another-session"));
+        QFile other(source.filePath("another-session/summary.csv"));
+        QVERIFY(other.open(QIODevice::WriteOnly)); other.write("header"); other.close();
+        QTemporaryDir rejected;
+        QCOMPARE(preserveWorkerDiagnostics(source.path(), rejected.path()), -1);
+        QVERIFY(QDir(rejected.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
+    }
+    void singleResponsesKeepVersionAndErrorContracts_data() {
+        QTest::addColumn<int>("version");
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<int>("exitCode");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("matte") << 1 << QByteArray("{\"protocol\":1,\"ok\":true}\n") << 0 << QString{};
+        QTest::newRow("inpaint") << 3 << QByteArray("{\"protocol\":3,\"type\":\"result\",\"ok\":true}\n") << 0 << QString{};
+        QTest::newRow("matte-wrong-version") << 1 << QByteArray("{\"protocol\":3,\"ok\":true}") << 0 << qtTrId("模型处理协议不匹配。");
+        QTest::newRow("inpaint-missing-type") << 3 << QByteArray("{\"protocol\":3,\"ok\":true}") << 0 << qtTrId("模型处理协议不匹配。");
+        QTest::newRow("inpaint-fractional-version") << 3 << QByteArray("{\"protocol\":3.1,\"type\":\"result\",\"ok\":true}") << 0 << qtTrId("模型处理协议不匹配。");
+        QTest::newRow("inpaint-non-bool") << 3 << QByteArray("{\"protocol\":3,\"type\":\"result\",\"ok\":1}") << 0 << qtTrId("模型处理协议不匹配。");
+        QTest::newRow("inpaint-broken-json") << 3 << QByteArray("not json") << 0 << qtTrId("模型处理返回了无效数据。");
+        QTest::newRow("matte-memory") << 1 << QByteArray("{\"protocol\":1,\"ok\":false,\"error\":\"memory_limit_exceeded\"}") << 1 << qtTrId("模型处理时内存不足。");
+        QTest::newRow("inpaint-memory") << 3 << QByteArray("{\"protocol\":3,\"type\":\"result\",\"ok\":false,\"error\":\"allocation_failed\"}") << 1 << qtTrId("模型处理时内存不足。");
+        QTest::newRow("exit-code-wins") << 1 << QByteArray("{\"protocol\":1,\"ok\":true,\"error\":\"failed\"}") << 1 << qtTrId("模型处理失败：%1").arg(QStringLiteral("failed"));
+    }
+    void singleResponsesKeepVersionAndErrorContracts() {
+        QFETCH(int, version); QFETCH(QByteArray, bytes); QFETCH(int, exitCode); QFETCH(QString, error);
+        WorkerResponse response(static_cast<WorkerProtocol>(version));
+        const int split = bytes.size() / 2;
+        QVERIFY(response.append(bytes.left(split)).isEmpty());
+        QVERIFY(response.append(bytes.mid(split)).isEmpty());
+        QCOMPARE(response.finish(exitCode).error, error);
+    }
+    void progressHandlesEveryPossibleChunkBoundary() {
+        const QByteArray bytes = progressLine(0, 2) + progressLine(1, 2) + progressLine(2, 2) + upscaleSuccess;
+        for (int split = 0; split <= bytes.size(); ++split) {
+            QList<int> observed;
+            WorkerResponse response(WorkerProtocol::SuperResolution, 2, [&](int done, int total) {
+                QCOMPARE(total, 2); observed.append(done);
+            });
+            QVERIFY(response.append(bytes.left(split)).isEmpty());
+            QVERIFY(response.append(bytes.mid(split)).isEmpty());
+            QVERIFY(response.finish(0).succeeded());
+            QCOMPARE(observed, QList<int>({0, 1, 2}));
+        }
+    }
+    void progressRejectsMalformedOrOutOfOrderMessages_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::newRow("missing-zero") << progressLine(1, 2);
+        QTest::newRow("wrong-total") << progressLine(0, 3);
+        QTest::newRow("duplicate-progress") << progressLine(0, 2) + progressLine(0, 2);
+        QTest::newRow("skipped-progress") << progressLine(0, 2) + progressLine(2, 2);
+        QTest::newRow("early-success") << progressLine(0, 2) + upscaleSuccess;
+        QTest::newRow("missing-result") << progressLine(0, 2) + progressLine(1, 2) + progressLine(2, 2);
+        QTest::newRow("missing-error") << QByteArray("{\"protocol\":2,\"type\":\"result\",\"ok\":false}\n");
+        QTest::newRow("partial-trailing-line") << progressLine(0, 2) + progressLine(1, 2) + progressLine(2, 2) + upscaleSuccess + "x";
+        QTest::newRow("duplicate-result") << progressLine(0, 2) + progressLine(1, 2) + progressLine(2, 2) + upscaleSuccess + upscaleSuccess;
+        QTest::newRow("no-newline") << QByteArray("{\"protocol\":2,\"type\":\"result\",\"ok\":false,\"error\":\"failed\"}");
+        QTest::newRow("blank-line") << QByteArray("\n");
+        QTest::newRow("foreign-version") << QByteArray("{\"protocol\":3,\"type\":\"result\",\"ok\":false,\"error\":\"failed\"}\n");
+    }
+    void progressRejectsMalformedOrOutOfOrderMessages() {
+        QFETCH(QByteArray, bytes);
+        WorkerResponse response(WorkerProtocol::SuperResolution, 2);
+        response.append(bytes);
+        QVERIFY(!response.finish(0).succeeded());
+    }
+    void failureMayPrecedeProgressButCannotBeFollowedByMessages() {
+        WorkerResponse response(WorkerProtocol::SuperResolution, 2);
+        QVERIFY(response.append("{\"protocol\":2,\"type\":\"result\",\"ok\":false,\"error\":\"allocation_failed\"}\n").isEmpty());
+        QCOMPARE(response.finish(1).error, qtTrId("模型处理时内存不足。"));
+        QVERIFY(!response.append(progressLine(0, 2)).isEmpty());
+    }
+    void responseCapsRemainProtocolSpecific() {
+        WorkerResponse matte(WorkerProtocol::Matting);
+        QVERIFY(matte.append(QByteArray(65536, ' ')).isEmpty());
+        QVERIFY(!matte.append(" ").isEmpty());
+        WorkerResponse inpaint(WorkerProtocol::Inpainting);
+        QVERIFY(inpaint.append(QByteArray(1024, ' ')).isEmpty());
+        QVERIFY(!inpaint.append(" ").isEmpty());
+        WorkerResponse line(WorkerProtocol::SuperResolution, 1);
+        QVERIFY(line.append(QByteArray(1024, ' ')).isEmpty());
+        QVERIFY(!line.append(" ").isEmpty());
+        WorkerResponse cumulative(WorkerProtocol::SuperResolution, 2000);
+        int totalBytes = 0;
+        for (int i = 0; i < 2000; ++i) {
+            const auto bytes = progressLine(i, 2000);
+            totalBytes += bytes.size();
+            const auto error = cumulative.append(bytes);
+            if (totalBytes > 65536) { QVERIFY(!error.isEmpty()); return; }
+            QVERIFY(error.isEmpty());
+        }
+        QFAIL("Fixture did not reach cumulative stdout cap");
+    }
+    void requestBindsCatalogAndThreadBudget() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        for (const auto model : {ModelId::GeneralMatting, ModelId::PortraitMatting,
+                                 ModelId::SuperResolution, ModelId::Inpainting}) {
+            const auto request = workerRequest(model, root.path(), 3, "input", "output");
+            QCOMPARE(request.value("modelId").toString(), modelSpec(model).id);
+            QCOMPARE(request.value("modelPath").toString(), modelPath(model, root.path()));
+            QCOMPARE(request.value("modelSha256").toString(), modelSpec(model).asset.sha256);
+            QCOMPARE(request.value("runtimePath").toString(), runtimePath(root.path()));
+            QCOMPARE(request.value("runtimeSha256").toString().size(), 64);
+            QVERIFY(request.value("threads").toInt() >= 1 && request.value("threads").toInt() <= 4);
+        }
+    }
+    void rgbaReaderPreservesDepthAndRejectsWrongShapeDepthOrBudget() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString invalid = QStringLiteral("invalid output");
+        for (const auto format : {QImage::Format_ARGB32, QImage::Format_RGBA64}) {
+            QImage source(9, 7, format); source.fill(QColor(40, 70, 90, 127));
+            const auto path = root.filePath(QString::number(int(format)) + ".png");
+            QVERIFY(source.save(path, "PNG"));
+            QImage output;
+            QVERIFY(readRgbaOutput(path, source.size(), format, 4096, invalid, output).succeeded());
+            QCOMPARE(output, source);
+            const auto original = output;
+            QCOMPARE(readRgbaOutput(path, QSize(8, 7), format, 4096, invalid, output).error, invalid);
+            QCOMPARE(readRgbaOutput(path, source.size(), format, 1, invalid, output).error, invalid);
+            const auto other = format == QImage::Format_ARGB32 ? QImage::Format_RGBA64 : QImage::Format_ARGB32;
+            QCOMPARE(readRgbaOutput(path, source.size(), other, 4096, invalid, output).error, invalid);
+            QCOMPARE(output, original);
+        }
+        QImage rgb(9, 7, QImage::Format_RGB32); rgb.fill(Qt::red);
+        const auto path = root.filePath("rgb.png"); QVERIFY(rgb.save(path));
+        QImage output;
+        QCOMPARE(readRgbaOutput(path, rgb.size(), QImage::Format_ARGB32, 4096, invalid, output).error, invalid);
+        QVERIFY(output.isNull());
+    }
+    void storeLockIsHeldThroughCallerScopeAndReleasedOnFailure() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QLockFile competing(root.filePath("inference.lock")); competing.setStaleLockTime(0);
+        {
+            InferenceAccess access(root.path());
+            QElapsedTimer timer; timer.start();
+            const auto result = access.acquire(ModelId::PortraitMatting, nullptr, timer, 1000, "timeout");
+            QVERIFY(!result.succeeded()); // No assets, but the inference scope still owns its lock.
+            QVERIFY(!competing.tryLock(0));
+        }
+        QVERIFY(competing.tryLock(0));
+    }
+    void lockWaitCanCancelAndTimeoutWithoutStealingOwner() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QLockFile owner(root.filePath("inference.lock")); owner.setStaleLockTime(0);
+        QVERIFY(owner.tryLock(0));
+        std::atomic_bool cancel{false};
+        auto waiting = std::async(std::launch::async, [&] {
+            InferenceAccess access(root.path()); QElapsedTimer timer; timer.start();
+            return access.acquire(ModelId::PortraitMatting, &cancel, timer, 2000, "timeout");
+        });
+        const bool didWait = waiting.wait_for(std::chrono::milliseconds(75)) == std::future_status::timeout;
+        cancel.store(true);
+        const bool completed = waiting.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+        if (!completed) owner.unlock(); // Clean up before asserting, even on regression.
+        const auto result = waiting.get();
+        QVERIFY(didWait); QVERIFY(completed); QVERIFY(result.cancelled);
+        InferenceAccess access(root.path()); QElapsedTimer timer; timer.start();
+        QCOMPARE(access.acquire(ModelId::PortraitMatting, nullptr, timer, -1, "timeout").error, QStringLiteral("timeout"));
+        QVERIFY(owner.isLocked());
+    }
+    void prelaunchCancellationAndDeadlineDoNotNeedWorkerOrModels() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QElapsedTimer deadline; deadline.start();
+        const WorkerRunOptions options{ModelId::Inpainting, WorkerProtocol::Inpainting,
+            -1, QStringLiteral("deadline"), &deadline};
+        std::atomic_bool cancel{true};
+        QVERIFY(runWorker({}, root.path(), options, &cancel).cancelled);
+        QCOMPARE(runWorker({}, root.path(), options, nullptr).error, QStringLiteral("deadline"));
+        QVERIFY(QFile::exists(root.filePath("request.json")));
+    }
+    void traceOutcomesDistinguishFailureCancellationAndTimeout() {
+        QTemporaryDir root;
+        QTemporaryDir traces;
+        QVERIFY(root.isValid() && traces.isValid());
+        janus::base::PerfOptions settings;
+        settings.outputDirectory = traces.path();
+        settings.sampleProcess = false;
+        janus::base::PerfSession capture(settings);
+        QVERIFY(capture.started());
+        QElapsedTimer deadline; deadline.start();
+        const WorkerRunOptions options{ModelId::Inpainting, WorkerProtocol::Inpainting,
+            -1, QStringLiteral("deadline"), &deadline};
+        std::atomic_bool cancel{true};
+        QVERIFY(runWorker({}, root.path(), options, &cancel).cancelled);
+        QCOMPARE(runWorker({}, root.path(), options, nullptr).error, QStringLiteral("deadline"));
+        {
+            QLockFile owner(root.filePath("inference.lock")); owner.setStaleLockTime(0);
+            QVERIFY(owner.tryLock(0));
+            InferenceAccess access(root.path());
+            QVERIFY(access.acquire(ModelId::PortraitMatting, &cancel, deadline, 1000, "timeout").cancelled);
+            QCOMPARE(access.acquire(ModelId::PortraitMatting, nullptr, deadline, -1, "timeout").error, QStringLiteral("timeout"));
+        }
+        {
+            InferenceAccess access(root.path());
+            QVERIFY(!access.acquire(ModelId::PortraitMatting, nullptr, deadline, 1000, "timeout").succeeded());
+        }
+        QImage output;
+        QCOMPARE(readRgbaOutput(root.filePath("missing.png"), QSize(4, 4), QImage::Format_ARGB32,
+            4096, "invalid", output).error, QStringLiteral("invalid"));
+        {
+            janus::base::PerfScope propagation("cancel_propagation");
+            setTraceOutcome(propagation, Result{{}, true});
+        }
+        const auto report = capture.stop();
+        QVERIFY2(report.complete, qPrintable(report.error));
+        QFile raw(report.rawPath); QVERIFY(raw.open(QIODevice::ReadOnly));
+        QMap<QString, QStringList> outcomes;
+        auto collect = [&](const QJsonObject& record) {
+            if (record.value("kind") == "scope")
+                outcomes[record.value("name").toString()].append(record.value("outcome").toString());
+        };
+        for (const auto& line : raw.readAll().split('\n')) {
+            const auto record = QJsonDocument::fromJson(line).object();
+            if (record.value("kind") != "batch") { collect(record); continue; }
+            QByteArray payload;
+            QVERIFY(janus::base::perf_detail::decodeTraceBatch(record, payload));
+            for (const auto& nested : payload.split('\n')) {
+                if (nested.isEmpty()) continue;
+                const auto event = QJsonDocument::fromJson(nested);
+                QVERIFY(event.isObject());
+                collect(event.object());
+            }
+        }
+        QCOMPARE(outcomes.value("ai.worker_request"), QStringList({"cancelled", "timeout"}));
+        QCOMPARE(outcomes.value("ai.lock_and_verify"), QStringList({"cancelled", "timeout", "failed"}));
+        QCOMPARE(outcomes.value("ai.inference_lock_wait"), QStringList({"cancelled", "timeout", "ok"}));
+        QCOMPARE(outcomes.value("ai.host_asset_verify"), QStringList({"failed"}));
+        QCOMPARE(outcomes.value("ai.output_png_validate_decode"), QStringList({"failed"}));
+        QCOMPARE(outcomes.value("cancel_propagation"), QStringList({"cancelled"}));
+    }
+};
+
+QTEST_GUILESS_MAIN(AiWorkerClientTest)
+#include "AiWorkerClientTest.moc"

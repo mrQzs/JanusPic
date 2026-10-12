@@ -1,6 +1,7 @@
 #include "DocumentSession.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "janus/base/Logger.h"
 #include "janus/base/ThreadPoolTuning.h"
@@ -11,6 +12,7 @@
 #include <QColorSpace>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QPointer>
 #include <QVariantMap>
 
 namespace {
@@ -21,6 +23,7 @@ struct FileStamp {
     bool operator==(const FileStamp& o) const { return mtimeMs == o.mtimeMs && size == o.size; }
 };
 FileStamp statStamp(const QString& path) {
+    janus::base::PerfScope trace("document.file_stat");
     const QFileInfo fi(path);
     if (!fi.exists()) return {};
     return {fi.lastModified().toMSecsSinceEpoch(), fi.size()};
@@ -29,7 +32,55 @@ FileStamp statStamp(const QString& path) {
 
 namespace janus::core {
 
-namespace { constexpr auto kLogCat = "janus.core.document"; }
+namespace {
+constexpr auto kLogCat = "janus.core.document";
+bool cancelled(const std::atomic_bool* flag) { return flag && flag->load(std::memory_order_relaxed); }
+
+QImage normalizeImage(QImage image, bool precisionPipeline) {
+    janus::base::PerfScope trace("document.color_normalize", {}, image.sizeInBytes());
+    if (!precisionPipeline && isDeepColor(image)) image = image.convertToFormat(QImage::Format_ARGB32);
+    if (image.isNull()) return {};
+    const auto format = image.format();
+    const bool grayish = format == QImage::Format_Grayscale8 || format == QImage::Format_Grayscale16
+        || format == QImage::Format_Alpha8 || format == QImage::Format_Mono || format == QImage::Format_MonoLSB;
+    const QColorSpace srgb(QColorSpace::SRgb);
+    if (!grayish && image.colorSpace().isValid() && image.colorSpace() != srgb) {
+        const QImage original = image;
+        image.convertToColorSpace(srgb);
+        if (image.colorSpace() != srgb) image = original;
+    }
+    return image;
+}
+
+// Both proxy and future region reads pass through the same immutable color
+// policy. This object outlives DocumentSession and never captures its pointers.
+class WorkingPyramid final : public IImagePyramid {
+public:
+    WorkingPyramid(std::shared_ptr<const IImagePyramid> source, QString path, bool precision)
+        : m_source(std::move(source)), m_path(std::move(path)), m_stamp(statStamp(m_path)), m_precision(precision),
+          m_levels(m_source->levelSizes()) {}
+    QList<QSize> levelSizes() const override { return m_levels; }
+    void invalidate() const { m_invalid.store(true, std::memory_order_relaxed); }
+    QImage readRegion(int level, const QRect& region, const std::atomic_bool* cancel) const override {
+        if (m_invalid.load(std::memory_order_relaxed) || cancelled(cancel) || !(statStamp(m_path) == m_stamp)) return {};
+        try {
+            auto result = m_source->readRegion(level, region, cancel);
+            if (result.size() != region.size() || m_invalid.load(std::memory_order_relaxed)
+                || cancelled(cancel) || !(statStamp(m_path) == m_stamp)) return {};
+            result = normalizeImage(std::move(result), m_precision);
+            result.setDevicePixelRatio(1.0);
+            return cancelled(cancel) || m_invalid.load(std::memory_order_relaxed) ? QImage{} : result;
+        } catch (...) { return {}; }
+    }
+private:
+    std::shared_ptr<const IImagePyramid> m_source;
+    QString m_path;
+    FileStamp m_stamp;
+    bool m_precision;
+    QList<QSize> m_levels;
+    mutable std::atomic_bool m_invalid{false};
+};
+}
 
 DocumentSession::DocumentSession(IImageSourceRegistry*     registry,
                                  janus::plugin::IEventBus* bus,
@@ -41,14 +92,45 @@ DocumentSession::DocumentSession(IImageSourceRegistry*     registry,
 }
 
 DocumentSession::~DocumentSession() {
+    janus::base::PerfScope trace("document.drain", m_perfContext);
+    cancelDecodes(true);
     m_pool.clear();
     m_pool.waitForDone();
 }
 
+void DocumentSession::cancelDecodes(bool includePrefetch, const QString& keepKey) {
+    bool cancelledAny = false;
+    for (auto it = m_inFlight.begin(); it != m_inFlight.end();) {
+        if ((it.key() == keepKey && it->generation == m_generation.value(it->path, 0))
+            || (!includePrefetch && it->cls != DecodeClass::Current)) {
+            ++it;
+            continue;
+        }
+        if (it->cancel) {
+            it->cancel->store(true, std::memory_order_relaxed);
+            cancelledAny = true;
+        }
+        if (it->submitted) {
+            ++it; // The completion still owns this cancellation token.
+            continue;
+        }
+        janus::base::perfInstant("document.cancelled_before_submit", it->perf);
+        m_stats.skipped.fetch_add(1, std::memory_order_relaxed);
+        m_decodeQueue.removeAll(it.key());
+        it = m_inFlight.erase(it);
+    }
+    if (cancelledAny) janus::base::wakeHeavyWorkWaiters();
+    reportDecodeScheduling();
+}
+
 DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
-                                                      int page, bool forceFull) const {
+                                                      int page, bool forceFull,
+                                                      const std::atomic_bool* cancel, QSize knownFullSize) const {
     DecodeResult r;
+    janus::base::PerfScope trace("document.decode");
+    trace.outcome("failed");
     if (!m_registry) return r;
+    if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
     // 审查 H4 片3:解码在 worker 线程(QThreadPool)执行,**可抛**的 stream 操作
     // (registry->open、readFrame/readFrameScaled、QImage 颜色转换)抛异常穿透即
     // std::terminate。包异常边界→置 error 空帧,走既有「发起即必完成」通道(worker
@@ -56,66 +138,78 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     // 注:size()/frameCount() 声明 noexcept——插件从中抛异常在其函数内即 terminate
     // (C++ noexcept 语义),本边界无法也不应捕获;属元数据访问器契约(复审 P3-1)。
     try {
-    janus::base::HeavyWorkPermit permit;
-    auto stream = m_registry->open(path);
+    janus::base::CancelableHeavyWorkPermit permit(cancel);
+    if (!permit.acquired() || cancelled(cancel)) { trace.outcome("cancelled"); return r; }
+    auto stream = [&] {
+        janus::base::PerfScope stage("document.open_source");
+        auto source = m_registry->open(path);
+        if (!source) stage.outcome("failed");
+        return source;
+    }();
+    // Registry probing/opening may itself block. A superseded request must not
+    // then enter an uninterruptible frame decoder after it finally returns.
+    if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
     if (!stream) return r;
     // T8.1:页数顺手取(零额外 I/O);钳 ≥1 防实现报 0。
     r.pageCount = std::max(1, stream->frameCount());
+    QSize discoveredPageSize;
+
+    if (!forceFull && !cancelled(cancel)) {
+        if (const auto* tiled = dynamic_cast<const ITiledImageStream*>(stream.get())) {
+            if (auto pyramid = tiled->pyramid(page)) {
+                const auto levels = pyramid->levelSizes();
+                const QSize full = levels.isEmpty() ? QSize{} : levels.first();
+                if (full.width() > 0 && full.height() > 0) discoveredPageSize = full;
+                const QSize hint(m_hintW.load(std::memory_order_relaxed), m_hintH.load(std::memory_order_relaxed));
+                const auto decision = chooseTarget(full, hint);
+                // Small TIFFs keep their full-image path. Region providers are
+                // useful when full decoding is unsafe, a proxy was requested,
+                // or the image exceeds the renderer's large-image threshold.
+                if (decision.action != DecodeDecision::FullSize || qint64(full.width()) * full.height() >= 16LL * 1024 * 1024) {
+                    auto working = std::make_shared<WorkingPyramid>(std::move(pyramid), path, m_precisionPipeline);
+                    auto preview = pyramidPreview(working, cancel);
+                    if (!preview.isNull() && !cancelled(cancel)) {
+                        r.image = std::move(preview); r.pyramid = std::move(working);
+                        r.fullSize = full; r.downscaled = r.image.size() != full;
+                        trace.outcome("ok");
+                        return r;
+                    }
+                    if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
+                }
+            }
+        }
+    }
 
     // R1/T2.3:读头→决策→按需降采样。hint 空/forceFull → 全尺寸(向后
     // 兼容+ensure-full 通道);读头无尺寸(个别格式)→ FullSize 直解。
-    const QSize full = stream->size();
+    const QSize full = forceFull && !knownFullSize.isEmpty() ? knownFullSize
+        : !discoveredPageSize.isEmpty() ? discoveredPageSize : stream->size();
     r.fullSize = full;
     const QSize hint = forceFull
         ? QSize{}
         : QSize{m_hintW.load(std::memory_order_relaxed),
                 m_hintH.load(std::memory_order_relaxed)};
     const DecodeDecision d = chooseTarget(full, hint);
+    if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
     if (d.action == DecodeDecision::Reject) {
         r.error = QStringLiteral("image too large");
         return r;
     }
-    QImage img = (d.action == DecodeDecision::Scaled)
-        ? stream->readFrameScaled(page, d.target)
-        : stream->readFrame(page);
+    QImage img = [&] {
+        janus::base::PerfScope stage(d.action == DecodeDecision::Scaled
+            ? "document.read_scaled" : "document.read_full");
+        QImage decoded = (d.action == DecodeDecision::Scaled)
+            ? stream->readFrameScaled(page, d.target) : stream->readFrame(page);
+        if (decoded.isNull()) stage.outcome("failed");
+        janus::base::perfCounter("document.decoded_bytes", decoded.sizeInBytes());
+        return decoded;
+    }();
     r.downscaled = (d.action == DecodeDecision::Scaled) && !img.isNull();
     if (r.fullSize.isEmpty()) r.fullSize = img.size();
-    // 16d 逃生舱(设计 D2):edit/precisionPipeline=false 时全链降 8——
-    // 高位深帧在会话出口即钳回现状路径。构造时一次读定(A6 先例:
-    // IConfigStore 跨解码线程读不安全),重启生效;m_precisionPipeline
-    // 构造后只读,worker 线程访问安全。
-    if (!m_precisionPipeline && isDeepColor(img))
-        img = img.convertToFormat(QImage::Format_ARGB32);
-    // T7:色彩归一(设计四审过门)——RGB 系帧的有效非 sRGB profile 统一
-    // 转 sRGB。不变量:目标 RGB 帧归一后 colorSpace==sRGB;无 profile 帧
-    // 按 sRGB 语义消费(元数据可为空,不硬打标)。灰度按**格式白名单**
-    // 跳过(QImage::isGrayscale() 遍历像素,昂贵且语义不同;灰度 profile
-    // 主要是 gamma 差异,非目标);32F 科研帧不带 colorSpace(FloatNormalize
-    // 值域拉伸无色彩管理语义)。转换未达成(Qt 对该 profile/格式组合
-    // no-op/部分变更)则恢复原帧并日志——禁止「标记 sRGB 像素半变换」的
-    // 假承诺。RGBA64 系保位深(A1 语义零触碰)。工作真值 = sRGB 为产品
-    // 定案:广色域→sRGB 单向归一,导出四空间是输出标定(设计 T7 §1)。
-    if (!img.isNull()) {
-        const QImage::Format fmt = img.format();
-        const bool grayish = fmt == QImage::Format_Grayscale8 ||
-                             fmt == QImage::Format_Grayscale16 ||
-                             fmt == QImage::Format_Alpha8 ||
-                             fmt == QImage::Format_Mono ||
-                             fmt == QImage::Format_MonoLSB;
-        const QColorSpace srgb(QColorSpace::SRgb);
-        const QColorSpace cs = img.colorSpace();
-        if (!grayish && cs.isValid() && cs != srgb) {
-            const QImage original = img;   // 隐式共享,快照零拷贝
-            img.convertToColorSpace(srgb);
-            if (img.colorSpace() != srgb) {
-                img = original;
-                if (m_logger)
-                    m_logger->warn(kLogCat,
-                                   QStringLiteral("ICC normalize no-op: %1").arg(path));
-            }
-        }
-    }
-    r.image = img;
+    if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
+    r.image = normalizeImage(std::move(img), m_precisionPipeline);
+    if (!forceFull && !r.downscaled && !r.image.isNull() && qint64(r.image.width()) * r.image.height() >= 16LL * 1024 * 1024)
+        r.pyramid = makeMemoryPyramid(r.image); // Shares the already charged full frame.
     } catch (const std::exception& ex) {
         // 复审片3(中 P3-3):错误串构造(.arg/fromUtf8)会分配、可再抛(尤其 OOM/巨图
         // ——恰是最需隔离处);再抛不落兄弟 catch 而穿透 worker→terminate。故内层 try
@@ -130,17 +224,29 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
         r.image = QImage();
         r.error = QStringLiteral("decode threw unknown exception");
     }
+    if (!r.image.isNull()) trace.outcome("ok");
     return r;
 }
 
 void DocumentSession::requestDecode(const QString& path, int page, DecodeClass cls,
                                     bool forceFull) {
     if (path.isEmpty()) return;
-    // 在飞去重:Prefetch 在飞时 Current 到达沿用共享解码(结果回投走当前
-    // 路径分支正常发 opened,实测无双解码);运行中任务无法升优先级,队列
-    // 短(≤reach+1)可接受——设计 R1 §4 取舍。T8.1:key 带页。
+    // Same path/page work is reusable, including a prefetch promoted to the
+    // foreground. Cancelled work keeps its token until completion and retries
+    // only if that path/page is still the current target.
     const QString key = frameKey(path, page);
-    if ((!forceFull && m_cache.contains(key)) || m_inFlight.contains(key)) return;
+    if (auto existing = m_inFlight.find(key); existing != m_inFlight.end()) {
+        // Opening a prefetched page reuses its work. It is now foreground work
+        // for cancellation purposes, even though its queued generation stays
+        // unchanged so the original completion/skip still owns the record.
+        if (cls == DecodeClass::Current) {
+            existing->cls = DecodeClass::Current;
+            janus::base::perfInstant("document.reused_operation", m_perfContext, qint64(existing->perf.operationId));
+            pumpDecodes();
+        }
+        return;
+    }
+    if (!forceFull && m_cache.contains(key)) return;
     // R1/T4.1 复核(中):预读同样尊重负缓存——好/坏混排目录中邻居预读
     // 不反复重走已知坏文件的解码链(静默跳过,不发事件;Current 类由
     // open() 负责同步发 error,不会走到这里)。负缓存按 path(页 0 打开
@@ -152,17 +258,72 @@ void DocumentSession::requestDecode(const QString& path, int page, DecodeClass c
             return;
     }
     const quint64 navGen = m_navGeneration.load(std::memory_order_relaxed);
-    m_inFlight.insert(key, {cls, navGen, forceFull});
-    const QString p = path;
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    const auto perf = cls == DecodeClass::Current ? m_perfContext : janus::base::perfNewContext(m_perfContext);
     const int gen = m_generation.value(path, 0);
-    m_pool.start([this, p, page, gen, navGen, cls, forceFull]() {
-        // R1/T3.2 软取消:仅 Current 检查导航代际——开跑时用户已切走则整体
-        // 放弃(不白跑解码);in-flight 是 GUI 线程数据,经回投清理。
-        if (cls == DecodeClass::Current &&
-            navGen != m_navGeneration.load(std::memory_order_relaxed)) {
-            m_stats.skipped.fetch_add(1, std::memory_order_relaxed);
+    const QSize knownFullSize = forceFull && path == m_currentPath && page == m_currentPage ? m_currentFullSize : QSize{};
+    m_inFlight.insert(key, {cls, navGen, forceFull, cancel, perf, path, page, gen, knownFullSize, false});
+    m_decodeQueue.append(key);
+    janus::base::perfInstant("document.queued", perf, qint64(navGen));
+    pumpDecodes();
+}
+
+void DocumentSession::pumpDecodes() {
+    while (m_submittedDecodes < m_pool.maxThreadCount() && !m_decodeQueue.isEmpty()) {
+        // Preserve FIFO among prefetches, but the newest foreground request
+        // always takes the next free admission slot.
+        int next = 0;
+        for (int i = 0; i < m_decodeQueue.size(); ++i) {
+            const auto it = m_inFlight.constFind(m_decodeQueue.at(i));
+            if (it != m_inFlight.constEnd() && it->cls == DecodeClass::Current) {
+                next = i;
+                break;
+            }
+        }
+        const QString key = m_decodeQueue.takeAt(next);
+        const auto it = m_inFlight.find(key);
+        if (it == m_inFlight.end() || it->submitted) continue;
+        it->submitted = true;
+        ++m_submittedDecodes;
+        startDecode(*it);
+    }
+    reportDecodeScheduling();
+}
+
+void DocumentSession::reportDecodeScheduling() const {
+    if (!janus::base::perfEnabled()) return;
+    janus::base::perfCounter("document.pending_requests", m_decodeQueue.size(), m_perfContext);
+    janus::base::perfCounter("document.submitted_tasks", m_submittedDecodes, m_perfContext);
+}
+
+void DocumentSession::finishDecode() {
+    --m_submittedDecodes;
+    pumpDecodes();
+}
+
+void DocumentSession::startDecode(const InFlight& request) {
+    const auto p = request.path;
+    const auto page = request.page;
+    const auto gen = request.generation;
+    const auto navGen = request.navGen;
+    const auto cls = request.cls;
+    const auto forceFull = request.forceFull;
+    const auto cancel = request.cancel;
+    const auto knownFullSize = request.knownFullSize;
+    const auto perf = request.perf;
+    janus::base::perfInstant("document.submitted", perf);
+    m_pool.start([this, p, page, gen, navGen, forceFull, cancel, knownFullSize, perf]() {
+        janus::base::PerfScope trace("document.worker", perf);
+        // Tokens represent task identity. Navigation may reuse the exact same
+        // pending path/page, so a newer navigation generation alone is not a
+        // reason to discard that still-wanted decode.
+        if (cancelled(cancel.get())) {
+            trace.outcome("cancelled_before_decode");
             QMetaObject::invokeMethod(this,
-                [this, p, page, navGen]() { onFrameSkipped(p, page, navGen); },
+                [this, p, page, gen, navGen]() {
+                    onFrameSkipped(p, page, gen, navGen);
+                    finishDecode();
+                },
                 Qt::QueuedConnection);
             return;
         }
@@ -172,11 +333,12 @@ void DocumentSession::requestDecode(const QString& path, int page, DecodeClass c
         // R1/T4.3:stamp 双取——解码前后各取一次,期间文件被改写则结果
         // 整体丢弃(旧字节配新戳会让后台复核误判新鲜,Codex 设计门中级项)。
         const FileStamp before = statStamp(p);
-        DecodeResult r = decode(p, page, forceFull);
+        DecodeResult r = decode(p, page, forceFull, cancel.get(), knownFullSize);
         r.forcedFull = forceFull;
         const FileStamp after = statStamp(p);
         if (!r.image.isNull() && !(before == after)) {
             r.image = QImage();
+            r.pyramid.reset();
             r.fileChanged = true;
         }
         r.mtimeMs = after.mtimeMs;
@@ -188,8 +350,28 @@ void DocumentSession::requestDecode(const QString& path, int page, DecodeClass c
         qint64 prevMax = m_stats.decodeMsMax.load(std::memory_order_relaxed);
         while (ms > prevMax &&
                !m_stats.decodeMsMax.compare_exchange_weak(prevMax, ms, std::memory_order_relaxed)) {}
+        if (cancelled(cancel.get())) {
+            trace.outcome("cancelled");
+            QMetaObject::invokeMethod(this,
+                [this, p, page, gen, navGen]() {
+                    onFrameSkipped(p, page, gen, navGen, true);
+                    finishDecode();
+                }, Qt::QueuedConnection);
+            return;
+        }
+        if (r.image.isNull()) trace.outcome(r.fileChanged ? "file_changed" : "failed");
+        janus::base::perfInstant("document.delivery_queued", perf, r.image.sizeInBytes());
         QMetaObject::invokeMethod(
-            this, [this, p, page, gen, navGen, r]() { onFrameReady(p, page, gen, navGen, r); },
+            this, [this, p, page, gen, navGen, r = std::move(r), perf]() mutable {
+                const QPointer<DocumentSession> guard(this);
+                janus::base::PerfScope delivery("document.gui_receive", perf, r.image.sizeInBytes());
+                onFrameReady(p, page, gen, navGen, r);
+                if (!guard) return;
+                if (janus::base::perfEnabled())
+                    janus::base::perfCounter("document.cache_logical_bytes", m_cache.usedBytes(), perf);
+                r = {}; // Release the pending-delivery holder before admitting more work.
+                finishDecode();
+            },
             Qt::QueuedConnection);
     }, cls == DecodeClass::Current ? 1 : 0);   // Current 插队(QThreadPool priority)
 }
@@ -232,7 +414,16 @@ void DocumentSession::scheduleStampVerify(const QString& path,
 // 同路径新 open 已被去重拒绝),立即补提 Current,堵死「无人解码」死等。
 // T8.1:key 带页;补提条件 = 该页仍是 pending 目标(翻页连发时旧页 skip
 // 不补,新目标自有任务/命中)。
-void DocumentSession::onFrameSkipped(const QString& path, int page, quint64 navGen) {
+void DocumentSession::onFrameSkipped(const QString& path, int page, int generation, quint64 navGen, bool started) {
+    if (generation != m_generation.value(path, 0)) {
+        if (!started && navGen != m_navGeneration.load(std::memory_order_relaxed))
+            m_stats.skipped.fetch_add(1, std::memory_order_relaxed);
+        else m_stats.staleDropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    // Started work already has its decodeStarted/decodeFinished accounting.
+    // Keep skipped exclusive to jobs cancelled before decoding began.
+    if (!started) m_stats.skipped.fetch_add(1, std::memory_order_relaxed);
     const QString key = frameKey(path, page);
     const auto it = m_inFlight.constFind(key);
     if (it == m_inFlight.constEnd() || it->navGen != navGen) return;   // 陈旧回投:丢弃
@@ -270,7 +461,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
     if (!img.isNull()) {
         m_cache.put(frameKey(path, page),
                     FrameEntry{img, r.mtimeMs, r.fileSize, r.fullSize, r.downscaled,
-                               r.pageCount});
+                               r.pageCount, r.pyramid, r.retainedBytes});
     } else if (r.forcedFull) {
         // R1 复核(高):放大回清晰失败=维持降采样现状,不入负缓存(降采样
         // 可解≠文件坏,登记会让 30s 内普通 open 直接报错)、不发 error
@@ -279,7 +470,8 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
             m_logger->warn(kLogCat,
                            QStringLiteral("full-res redecode failed, keep downscaled: %1").arg(path));
         return;
-    } else if (!r.fileChanged && page == 0) {
+    } else if (!r.fileChanged && page == 0
+               && !(path == m_currentPath && m_pendingPage == page && !m_currentImage.isNull())) {
         // R1/T4.1:失败登记(预读失败同样登记——翻到坏图时同步报错不重解)。
         // 复核(低):登记时机会性清过期项 + 容量上限 256——扫大量唯一坏
         // 文件不无界驻留;满则不插(退化为重解,由 TTL 自然腾位)。
@@ -310,16 +502,21 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
                                                    : QStringLiteral("decode failed");
         if (m_logger)
             m_logger->warn(kLogCat, QStringLiteral("decode failed: %1 (%2)").arg(path, message));
-        // T8.1:页级失败(page>0)停留旧页——pending 复位,现态不动,error
-        // 带 page 供 UI 走轻量分支(仅提示不清画布,设计 §2.4)。
+        // A failed return to page zero is still page navigation when a frame
+        // was already committed. Preserve that frame and its provider as one
+        // snapshot; only an initial open failure is a document-level error.
+        const bool pageFailure = !m_currentImage.isNull();
         m_pendingPage = -1;
+        if (!pageFailure) m_currentPyramid.reset();
         QVariantMap payload{{QStringLiteral("path"), path},
                             {QStringLiteral("message"), message}};
-        if (page > 0) payload.insert(QStringLiteral("page"), page);
+        if (pageFailure || page > 0) payload.insert(QStringLiteral("page"), page);
         publishState(topics::kDocumentError, payload);
         return;
     }
     m_currentImage = img;
+    m_currentFullSize = r.fullSize;
+    m_currentPyramid = r.pyramid;
     m_currentDownscaled = r.downscaled;   // R1 复核(高):真值不依赖缓存条目
     m_currentPage = page;                 // T8.1:成功才提交(设计 §2.1)
     m_pageCount   = r.pageCount;
@@ -334,8 +531,12 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
 
 bool DocumentSession::open(const QString& filePath) {
     if (filePath.isEmpty() || !m_registry) return false;
+    m_perfContext = janus::base::perfNewContext();
+    janus::base::PerfScope trace("document.request", m_perfContext);
+    cancelDecodes(false, frameKey(filePath, 0));
     ++m_stateRevision;
-    // R1/T3.2:每次用户导航推进代际——排队/在跑的旧 Current 任务开跑即放弃。
+    // Every accepted intent advances the revision; still-wanted path/page
+    // work keeps its cancellation token and can satisfy that newer intent.
     m_navGeneration.fetch_add(1, std::memory_order_relaxed);
     m_currentPath = filePath;
     // T8.1:新文档页态复位(页语义随文档,不跨文件)。
@@ -344,8 +545,11 @@ bool DocumentSession::open(const QString& filePath) {
     m_pendingPage = -1;
 
     if (const FrameEntry cached = m_cache.entry(filePath); !cached.image.isNull()) {
+        janus::base::perfInstant("document.cache_hit", m_perfContext, cached.image.sizeInBytes());
         m_stats.cacheHit.fetch_add(1, std::memory_order_relaxed);
         m_currentImage = cached.image;
+        m_currentFullSize = cached.fullSize;
+        m_currentPyramid = cached.pyramid;
         m_currentDownscaled = cached.downscaled;
         // T8.1:命中不经 worker,页数从条目恢复(设计门二审高2:否则
         // prefetch→open/重开后多页翻页 UI 恒禁用)。
@@ -367,6 +571,8 @@ bool DocumentSession::open(const QString& filePath) {
     if (const auto it = m_failCache.constFind(filePath); it != m_failCache.constEnd()) {
         if (!it->ttl.hasExpired() && it->gen == m_generation.value(filePath, 0)) {
             m_currentImage = QImage();
+            m_currentFullSize = {};
+            m_currentPyramid.reset();
             if (m_bus)
                 publishState(topics::kDocumentError,
                                {{QStringLiteral("path"), filePath},
@@ -378,7 +584,10 @@ bool DocumentSession::open(const QString& filePath) {
     }
 
     m_stats.cacheMiss.fetch_add(1, std::memory_order_relaxed);
+    janus::base::perfInstant("document.cache_miss", m_perfContext);
     m_currentImage = QImage();
+    m_currentFullSize = {};
+    m_currentPyramid.reset();
     m_currentDownscaled = false;
     m_pendingPage = 0;   // T8.1:开图=等页 0(回投发布口径统一走 pending 匹配)
     publishState(topics::kDocumentLoading, {{QStringLiteral("path"), filePath}});
@@ -397,6 +606,9 @@ void DocumentSession::setCurrentPage(int page) {
     // (含翻回已提交页)都是新导航——否则 `if(page==current) return` 会让
     // 连发回退不推进代际,晚到旧页照常发布(设计门二审中1)。
     if (!hasPending && page == m_currentPage) return;
+    m_perfContext = janus::base::perfNewContext();
+    janus::base::PerfScope trace("document.page_request", m_perfContext);
+    cancelDecodes(false, frameKey(m_currentPath, page));
     ++m_stateRevision;
     m_navGeneration.fetch_add(1, std::memory_order_relaxed);
 
@@ -404,6 +616,8 @@ void DocumentSession::setCurrentPage(int page) {
     if (const FrameEntry cached = m_cache.entry(key); !cached.image.isNull()) {
         m_stats.cacheHit.fetch_add(1, std::memory_order_relaxed);
         m_currentImage      = cached.image;
+        m_currentFullSize   = cached.fullSize;
+        m_currentPyramid    = cached.pyramid;
         m_currentDownscaled = cached.downscaled;
         m_currentPage       = page;
         if (cached.pageCount > 0) m_pageCount = cached.pageCount;
@@ -436,14 +650,28 @@ void DocumentSession::invalidate(const QString& filePath) {
     ++m_generation[filePath];        // 飞行中的旧解码按代丢弃
     // T8.1:在飞标记清全页(key 带页;\n 前缀匹配与 FrameCache 同规)。
     const QString pagePrefix = filePath + QLatin1String("\n#page:");
+    bool cancelledAny = false;
     for (auto it = m_inFlight.begin(); it != m_inFlight.end();) {
-        if (it.key() == filePath || it.key().startsWith(pagePrefix))
+        if (it.key() == filePath || it.key().startsWith(pagePrefix)) {
+            if (it->cancel) {
+                it->cancel->store(true, std::memory_order_relaxed);
+                cancelledAny = true;
+            }
+            if (!it->submitted) {
+                m_decodeQueue.removeAll(it.key());
+                m_stats.staleDropped.fetch_add(1, std::memory_order_relaxed);
+                janus::base::perfInstant("document.invalidated_before_submit", it->perf);
+            }
             it = m_inFlight.erase(it);
-        else
+        } else
             ++it;
     }
+    if (cancelledAny) janus::base::wakeHeavyWorkWaiters();
     m_cache.removeByPrefix(filePath);   // T8.1:文件级失效清全页
     m_failCache.remove(filePath);    // R1/T4.1:文件已变,失败结论作废
+    if (filePath == m_currentPath) {
+        if (const auto working = std::dynamic_pointer_cast<const WorkingPyramid>(m_currentPyramid)) working->invalidate();
+    }
     // T8.2 复核修正(中1):invalidate(典型:stamp 复核判 stale)会清掉
     // pending 翻页的在飞任务(gen++ 使其回投按代丢弃)——若该文件正是
     // 当前文档且有 pending 页,必须补提 Current(新代际解新字节,恰是
@@ -461,6 +689,7 @@ void DocumentSession::setDecodeThreads(int n) {
     // A6:1..16 防误配(0/负值会瘫痪解码,过大无益)。运行中调整仅
     // 影响后续任务的并发上限,在飞任务不受影响。
     m_pool.setMaxThreadCount(std::clamp(n, 1, 16));
+    pumpDecodes();
 }
 
 void DocumentSession::setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) {
@@ -479,21 +708,24 @@ bool DocumentSession::currentIsDownscaled() const {
 }
 
 QImage DocumentSession::decodeCurrentFullSync() {
+    janus::base::PerfScope trace("document.ensure_full", m_perfContext);
     if (m_currentPath.isEmpty() || m_pendingPage >= 0) return {};
     // R1 复核(中):同步路径同样 stamp 双取——期间文件改写则弃(否则旧
     // 字节配新戳,后台复核误判新鲜)。T8.1:取当前已提交页。
     const QString key = frameKey(m_currentPath, m_currentPage);
     const FileStamp before = statStamp(m_currentPath);
-    const DecodeResult r = decode(m_currentPath, m_currentPage, /*forceFull=*/true);
+    const DecodeResult r = decode(m_currentPath, m_currentPage, /*forceFull=*/true, nullptr, m_currentFullSize);
     const FileStamp after = statStamp(m_currentPath);
     if (r.image.isNull() || !(before == after)) return {};
     // 覆盖缓存;超单帧预算被拒收时**移除旧降采样条目**(防后续命中旧帧
     // 与真值矛盾;下次 open 走 miss 重解,正确性优先)。
     m_cache.put(key,
                 FrameEntry{r.image, after.mtimeMs, after.size, r.fullSize, false,
-                           r.pageCount});
+                           r.pageCount, r.pyramid, r.retainedBytes});
     if (m_cache.entry(key).downscaled) m_cache.remove(key);
     m_currentImage = r.image;
+    m_currentFullSize = r.fullSize;
+    m_currentPyramid = r.pyramid;
     m_currentDownscaled = false;   // R1 复核(高):数据丢失链的钉子
     ++m_stateRevision;
     return r.image;
@@ -511,10 +743,15 @@ void DocumentSession::requestFullResolution() {
 }
 
 void DocumentSession::close() {
+    janus::base::perfInstant("document.close", m_perfContext);
     if (!isOpen()) return;
+    cancelDecodes(true);
+    m_navGeneration.fetch_add(1, std::memory_order_relaxed);
     ++m_stateRevision;
     m_currentPath.clear();
     m_currentImage = QImage();
+    m_currentFullSize = {};
+    m_currentPyramid.reset();
     m_currentDownscaled = false;
     // T8.1:页态复位。
     m_currentPage = 0;
@@ -524,6 +761,11 @@ void DocumentSession::close() {
 }
 
 void DocumentSession::publishState(const char* topic, QVariantMap payload) {
+    if (janus::base::perfEnabled()) {
+        payload.insert(QStringLiteral("perfOperationId"), QVariant::fromValue(m_perfContext.operationId));
+        payload.insert(QStringLiteral("perfParentId"), QVariant::fromValue(m_perfContext.parentId));
+        janus::base::perfInstant(topic, m_perfContext, m_currentImage.sizeInBytes());
+    }
     payload.insert(QStringLiteral("revision"), QVariant::fromValue(m_stateRevision));
     if (m_bus) m_bus->publish(QString::fromUtf8(topic), payload);
 }

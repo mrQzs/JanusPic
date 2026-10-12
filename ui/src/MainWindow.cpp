@@ -67,6 +67,7 @@
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/IImagePyramid.h"
 #include "janus/core/ImageExportSafety.h"
 #include "janus/core/QuickSaver.h"
 #include "janus/core/SafeSaver.h"
@@ -158,6 +159,17 @@ constexpr int kThumbSizeMax     = 256;
 constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
 constexpr auto kHudEnabledKey   = "ui/hudEnabled";
 constexpr int  kRecentMenuMax   = 12;   // 最近文件子菜单最多直显条数（更多见浏览历史）
+
+QSize documentPixelSize(janus::core::IDocumentSession* document) {
+    if (!document) return {};
+    if (auto* tiled = dynamic_cast<janus::core::IPyramidDocumentSession*>(document)) {
+        if (const auto pyramid = tiled->currentPyramid()) {
+            const auto levels = pyramid->levelSizes();
+            if (!levels.isEmpty()) return levels.first();
+        }
+    }
+    return document->currentImage().size();
+}
 
 // Windows 上解码器、缩略图 worker 或防病毒软件可能短暂持有不共享
 // DELETE 的句柄。用定时器分散重试，避免在 GUI 线程 sleep 近 1 秒。
@@ -759,7 +771,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_zoomSharpenTimer->setInterval(400);
     connect(m_zoomSharpenTimer, &QTimer::timeout, this, [this]() {
         auto* doc = m_ctx ? m_ctx->document() : nullptr;
-        if (doc && doc->currentIsDownscaled() && m_view && m_view->zoom() > 1.0)
+        if (doc && doc->currentIsDownscaled() && m_view && !m_view->hasPyramid() && m_view->zoom() > 1.0)
             doc->requestFullResolution();
     });
     connect(m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
@@ -1226,6 +1238,13 @@ void MainWindow::onLaunchUpdateCheck() {
 }
 
 MainWindow::~MainWindow() {
+    m_compareReopenRequested = false;
+    // Child destruction happens after our members are gone. In particular it
+    // must not enqueue a compare reopen or access the archive lease map then.
+    if (m_compare) m_compare->disconnect(this);
+    // Save active slideshow preferences while this window and its config
+    // context are still alive. QObject child destruction does not close it.
+    if (m_slideshow) m_slideshow->close();
     // F18 片3c(六审中3):关窗即取消在途 APNG 解码——context 绑定与
     // shared_ptr 令牌保证无悬挂,但不取消的话 worker 会解完全部帧,
     // 空耗 CPU/内存并拖延进程退出。
@@ -1247,6 +1266,7 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
+    m_compareReopenRequested = false;
     // F14 片6:驻留/退出决策集中在 Coordinator(设计 T5,真值表单测)。
     TrayLifecycleCoordinator::Inputs in;
     in.closeToTraySetting = m_ctx && m_ctx->config()
@@ -1263,6 +1283,7 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         return;
     }
     saveWindowSession();
+    if (m_slideshow) m_slideshow->close();
     QMainWindow::closeEvent(e);
     // QuitNow 显式退出(一审高1):qOLWC 可能为 false(驻留能力开且此次是
     // 降级/注销路径),accept 不会隐式退——排队显式 quit。requestQuit 路径
@@ -3241,7 +3262,7 @@ void MainWindow::updateHud() {
             "<td>%2</td></tr>").arg(k, v.toHtmlEscaped());
     };
     addRow(qtTrId("尺寸"),
-           QStringLiteral("%1 × %2").arg(img.width()).arg(img.height()));
+           QStringLiteral("%1 × %2").arg(documentPixelSize(doc).width()).arg(documentPixelSize(doc).height()));
     // F18 HUD 片2(设计 动图播放.dc #hud):动画态追加 格式/帧率/帧数/
     // 时长/循环 字段行;数据全取统一控制器,静态图零开销。
     AnimPlaybackController* anim = m_view ? m_view->animPlayback() : nullptr;
@@ -3616,6 +3637,11 @@ void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
         settings.kenBurns    = cfg->get(QStringLiteral("ui/slideshow/kenBurns"), true).toBool();
         settings.shuffle     = cfg->get(QStringLiteral("ui/slideshow/shuffle"), false).toBool();
         settings.showInfo    = cfg->get(QStringLiteral("ui/slideshow/showInfo"), true).toBool();
+        settings.musicFiles = cfg->get(QStringLiteral("ui/slideshow/musicFiles")).toStringList().mid(0, 64);
+        settings.musicEnabled = cfg->get(QStringLiteral("ui/slideshow/musicEnabled"), true).toBool();
+        settings.musicVolume = qBound(0, cfg->get(QStringLiteral("ui/slideshow/musicVolume"), 35).toInt(), 100);
+        settings.musicMuted = cfg->get(QStringLiteral("ui/slideshow/musicMuted"), false).toBool();
+        settings.musicLoop = cfg->get(QStringLiteral("ui/slideshow/musicLoop"), true).toBool();
     }
 
     m_slideshow = new SlideshowWindow(m_ctx->imageSources(), paths,
@@ -3634,7 +3660,10 @@ void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
     // 避免旧窗的清空回调误清新窗指针(Codex 审核中级项)。
     SlideshowWindow* created = m_slideshow;
     connect(m_slideshow, &SlideshowWindow::closing, this,
-            [this](const SlideshowSettings& s) {
+            [this, created](const SlideshowSettings& s) {
+        // Closing may hide the old window until its decoder drains. A new
+        // F5 request must create a fresh slideshow immediately.
+        if (m_slideshow == created) m_slideshow = nullptr;
         if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
             c->set(QStringLiteral("ui/slideshow/intervalSec"), s.intervalSec);
             c->set(QStringLiteral("ui/slideshow/loop"), s.loop);
@@ -3642,6 +3671,11 @@ void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
             c->set(QStringLiteral("ui/slideshow/kenBurns"), s.kenBurns);
             c->set(QStringLiteral("ui/slideshow/shuffle"), s.shuffle);
             c->set(QStringLiteral("ui/slideshow/showInfo"), s.showInfo);
+            c->set(QStringLiteral("ui/slideshow/musicFiles"), s.musicFiles);
+            c->set(QStringLiteral("ui/slideshow/musicEnabled"), s.musicEnabled);
+            c->set(QStringLiteral("ui/slideshow/musicVolume"), s.musicVolume);
+            c->set(QStringLiteral("ui/slideshow/musicMuted"), s.musicMuted);
+            c->set(QStringLiteral("ui/slideshow/musicLoop"), s.musicLoop);
         }
     });
     connect(m_slideshow, &QObject::destroyed, this, [this, created] {
@@ -3655,6 +3689,14 @@ void MainWindow::startSlideshow(const QStringList& paths, int startIndex) {
 }
 
 void MainWindow::onCompare() {
+    if (m_quitting) return;
+    if (m_compare && m_compare->isClosing()) {
+        // Keep a single command, not a snapshot of the old selection. The old
+        // window still owns decoder work until its deferred destruction.
+        m_compareReopenRequested = true;
+        return;
+    }
+    m_compareReopenRequested = false;
     if (deferIfScanning([this]() { onCompare(); })) return;   // T9.2
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const QStringList paths = nav ? nav->entries() : QStringList{};
@@ -3671,6 +3713,14 @@ void MainWindow::onCompare() {
     connect(m_compare, &QObject::destroyed, this, [this, createdCmp] {
         if (m_compare == createdCmp) m_compare = nullptr;
         m_derivedArchiveLeases.remove(createdCmp);   // F21:释放 archive lease
+        if (m_compareReopenRequested && !m_compare) {
+            // Wait until the whole old object has finished destruction. Binding
+            // the callback to this also cancels it if the owning window dies.
+            QTimer::singleShot(0, this, [this] {
+                if (std::exchange(m_compareReopenRequested, false) && !m_quitting)
+                    onCompare();
+            });
+        }
     });
     if (nav && nav->isArchiveContext())              // F21:持会话 lease(片3复审高3)
         m_derivedArchiveLeases.insert(createdCmp, nav->archiveSessionHandle());
@@ -4413,6 +4463,8 @@ static QString groupedPluginAnchor(const QString& commandId) {
     static const QHash<QString, QString> kGroupByPlugin = {
         {QStringLiteral("auto-enhance"), QStringLiteral("adjust")},
         {QStringLiteral("ai-matting"),   QStringLiteral("adjust")},
+        {QStringLiteral("ai-upscale"),   QStringLiteral("adjust")},
+        {QStringLiteral("ai-inpaint"),   QStringLiteral("adjust")},
         {QStringLiteral("color-adjust"), QStringLiteral("adjust")},
         {QStringLiteral("filters"),      QStringLiteral("adjust")},
         {QStringLiteral("redeye"),       QStringLiteral("adjust")},
@@ -4513,7 +4565,7 @@ bool MainWindow::loadingStateVisibleForTest() const {
 }
 
 bool MainWindow::canvasHasImageForTest() const {
-    return m_view && !m_view->currentSourceImage().isNull();
+    return m_view && !m_view->imageSize().isEmpty();
 }
 
 // ---- F18 片3c:APNG 异步解码单槽状态机(设计 §3.1,四审契约定案) ----
@@ -4620,6 +4672,11 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             && m_editorSession->state() == EditorSession::State::Ready) return;
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:到帧停表
         const QString path = payload.value(QStringLiteral("path")).toString();
+        const janus::base::PerfContext perfContext{
+            payload.value(QStringLiteral("perfOperationId")).toULongLong(),
+            payload.value(QStringLiteral("perfParentId")).toULongLong()};
+        janus::base::PerfScope presentScope("ui.document.present", perfContext);
+        if (m_view) m_view->setPerfContextForDiagnostics(perfContext);
         // F18 片3c:世代失效点——换图后旧 APNG 解码结果不得安装。
         invalidateApngCandidate();
         // P13d:换图前记录旧图视图状态。缓存命中路径没有 kDocumentLoading,须在
@@ -4634,16 +4691,25 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             // Playback destruction and view replacement emit synchronous Qt
             // callbacks. Do not expose an editable half-installed source there.
             const QScopedValueRollback presenting(m_editorSourceChanging, true);
+            const auto presentDecoded = [this, doc] {
+                if (auto* tiled = doc->currentIsDownscaled() ? dynamic_cast<IPyramidDocumentSession*>(doc) : nullptr) {
+                    if (const auto pyramid = tiled->currentPyramid()) {
+                        m_view->setPyramidImage(doc->currentImage(), pyramid);
+                        return;
+                    }
+                }
+                m_view->setImage(doc->currentImage());
+            };
             if (animated) {
                 auto* movie = new QMovie(path);
                 if (movie->isValid())
                     m_view->setMovie(movie);
                 else {
                     delete movie;
-                    m_view->setImage(doc->currentImage());
+                    presentDecoded();
                 }
             } else {
-                m_view->setImage(doc->currentImage());
+                presentDecoded();
             }
             m_editorSession->opened(path, doc->currentPage(), doc->currentImage(),
                                     !doc->currentIsDownscaled(), revision);
@@ -4784,7 +4850,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // 旧帧保留,消除连按翻页的白屏闪烁;画布本无帧(首开/错误后重试)则
         // 立即显示,不空等。正确性动作(上方禁用/撤销作废/状态记录)仍即时。
         m_pendingLoadingPath = path;
-        if (m_view && !m_view->currentSourceImage().isNull())
+        if (m_view && !m_view->imageSize().isEmpty())
             m_loadingDelayTimer->start();
         else
             applyDeferredLoadingVisuals();
@@ -5100,7 +5166,7 @@ void MainWindow::onZoomChanged(qreal factor) {
     // 1:1(原始大小)命令同经此路(降采样帧上 zoom≥1 即触发);替换帧经
     // opened→P13 restoreViewState 保持缩放/旋转,zoom 语义相对新帧即真
     // 1:1(记忆值 1.0 应用于全尺寸帧=原图 100%)。
-    if (m_zoomSharpenTimer && factor > 1.0 && m_ctx && m_ctx->document() &&
+    if (m_zoomSharpenTimer && factor > 1.0 && m_view && !m_view->hasPyramid() && m_ctx && m_ctx->document() &&
         m_ctx->document()->currentIsDownscaled())
         m_zoomSharpenTimer->start();
 }
@@ -5134,7 +5200,7 @@ void MainWindow::updateStatus() {
     const QString exifInfo = exifPart.isEmpty() ? QString{}
                                                 : exifPart + QStringLiteral(" — ");
     QString line = QStringLiteral("%1 — %2×%3 — %4 — ")
-        .arg(name).arg(img.width()).arg(img.height()).arg(pos);
+        .arg(name).arg(documentPixelSize(doc).width()).arg(documentPixelSize(doc).height()).arg(pos);
     line += exifInfo;                                       // 无 EXIF 时为空
     line += QStringLiteral("%1%").arg(qRound(m_zoom * 100));
     statusBar()->showMessage(line);

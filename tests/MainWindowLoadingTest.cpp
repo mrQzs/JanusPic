@@ -10,15 +10,22 @@
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IImageSource.h"
 
 #include <QtTest>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
+#include <QListView>
+#include <QPointer>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QThread>
+#include <atomic>
+#include <memory>
 
 using namespace janus;
 
@@ -84,6 +91,75 @@ public:
     }
     int     priority() const override { return 100; }   // 抢在全部内置源之前
     QString name() const override { return QStringLiteral("slow-test-source"); }
+};
+
+struct CompareReopenState {
+    std::atomic_bool releaseOld{false}, oldDestroyed{false}, timedOut{false};
+    std::atomic_bool newStartedBeforeOldDestroyed{false};
+    std::atomic_int oldCalls{0}, oldActive{0}, oldActiveAtDestroy{-1};
+    std::atomic_int newCalls{0}, unselectedCalls{0};
+};
+
+class CompareReopenStream final : public core::IImageStream {
+public:
+    CompareReopenStream(std::shared_ptr<CompareReopenState> state, QString path)
+        : m_state(std::move(state)), m_path(std::move(path)) {}
+    // Larger than the filmstrip edge so thumbnail requests use their dedicated
+    // scaled entry point; already-small images correctly use readFrame instead.
+    QSize size() const noexcept override { return {640, 480}; }
+    QImage readFrame(int) override {
+        if (QFileInfo(m_path).fileName().startsWith(QStringLiteral("old"))) {
+            ++m_state->oldCalls;
+            ++m_state->oldActive;
+            const auto active = qScopeGuard([&] { --m_state->oldActive; });
+            QElapsedTimer timer; timer.start();
+            while (!m_state->releaseOld.load()) {
+                if (timer.elapsed() > 5000) {
+                    m_state->timedOut.store(true);
+                    return {};
+                }
+                QThread::msleep(1);
+            }
+        } else {
+            ++m_state->newCalls;
+            if (!m_state->oldDestroyed.load())
+                m_state->newStartedBeforeOldDestroyed.store(true);
+            if (QFileInfo(m_path).fileName().startsWith(QStringLiteral("new-a")))
+                ++m_state->unselectedCalls;
+        }
+        return image();
+    }
+    // Filmstrips must not occupy the controlled full-resolution decode gate.
+    QImage readFrameScaled(int, const QSize& target) override {
+        QImage thumbnail(size().scaled(target, Qt::KeepAspectRatio), QImage::Format_RGB32);
+        thumbnail.fill(Qt::green);
+        return thumbnail;
+    }
+private:
+    static QImage image() {
+        QImage image(640, 480, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        return image;
+    }
+    std::shared_ptr<CompareReopenState> m_state;
+    QString m_path;
+};
+
+class CompareReopenSource final : public core::IImageSource {
+public:
+    explicit CompareReopenSource(std::shared_ptr<CompareReopenState> state)
+        : m_state(std::move(state)) {}
+    bool canHandle(const QByteArray&, const QString& path) const override {
+        return path.endsWith(QStringLiteral(".comparewait"));
+    }
+    std::unique_ptr<core::IImageStream> open(const QString& path) override {
+        return std::make_unique<CompareReopenStream>(m_state, path);
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("comparewait")}; }
+    int priority() const override { return 100; }
+    QString name() const override { return QStringLiteral("compare-reopen-test-source"); }
+private:
+    std::shared_ptr<CompareReopenState> m_state;
 };
 
 }  // namespace
@@ -236,6 +312,118 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(w.loadingStateVisibleForTest(), 2000);
         QTRY_VERIFY_WITH_TIMEOUT(!w.loadingStateVisibleForTest(), 5000);   // error 替换 loading
         QVERIFY(!w.canvasHasImageForTest());   // 错误态:画布已清
+    }
+
+    void compareReopenWaitsForDrainAndUsesLatestSelection() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        QVERIFY(dir.mkdir(QStringLiteral("old")));
+        QVERIFY(dir.mkdir(QStringLiteral("latest")));
+        const QDir oldDir(dir.filePath(QStringLiteral("old")));
+        const QDir latestDir(dir.filePath(QStringLiteral("latest")));
+        const QString oldA = makeStubFile(oldDir, QStringLiteral("old-a.comparewait"));
+        makeStubFile(oldDir, QStringLiteral("old-b.comparewait"));
+        makeStubFile(latestDir, QStringLiteral("new-a.comparewait"));
+        const QString latest = makeStubFile(latestDir, QStringLiteral("new-b.comparewait"));
+        makeStubFile(latestDir, QStringLiteral("new-c.comparewait"));
+        FakeConfig cfg;
+        cfg.set(QStringLiteral("ui/general/startupMode"), QStringLiteral("blank"));
+        cfg.set(QStringLiteral("ui/perf/prefetchNeighbors"), 0);
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        const auto state = std::make_shared<CompareReopenState>();
+        ctx.imageSources()->registerSource(std::make_shared<CompareReopenSource>(state));
+        ui::MainWindow window(&ctx);
+        const auto unblock = qScopeGuard([&] { state->releaseOld.store(true); });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(ctx.navigator()->setCurrent(oldA));
+        QTRY_VERIFY(!ctx.navigator()->isScanning());
+        QCOMPARE(ctx.navigator()->count(), 2);
+        QVERIFY(QMetaObject::invokeMethod(&window, "onCompare", Qt::DirectConnection));
+        QPointer<QWidget> old = window.findChild<QWidget*>(QStringLiteral("compareWindow"));
+        QVERIFY(old);
+        connect(old.data(), &QObject::destroyed, &window, [state] {
+            state->oldActiveAtDestroy.store(state->oldActive.load());
+            state->oldDestroyed.store(true);
+        });
+        QTRY_COMPARE(state->oldCalls.load(), 2);
+        old->close();
+        QVERIFY(old && !old->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(&window, "onCompare", Qt::DirectConnection));
+
+        // Change both the directory and starting candidate after queuing the
+        // command. The eventual open must use this selection, not the old one.
+        QVERIFY(ctx.navigator()->setCurrent(latest));
+        QTRY_VERIFY(!ctx.navigator()->isScanning());
+        QCOMPARE(ctx.navigator()->count(), 3);
+        QCOMPARE(ctx.navigator()->index(), 1);
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(QMetaObject::invokeMethod(&window, "onCompare", Qt::DirectConnection));
+        QCOMPARE(window.findChildren<QWidget*>(QStringLiteral("compareWindow"), Qt::FindDirectChildrenOnly).size(), 1);
+        QVERIFY(old && !old->isVisible());
+        QCOMPARE(state->newCalls.load(), 0);
+
+        state->releaseOld.store(true);
+        QTRY_VERIFY(old.isNull());
+        QTRY_VERIFY(window.findChild<QWidget*>(QStringLiteral("compareWindow")));
+        QPointer<QWidget> reopened = window.findChild<QWidget*>(QStringLiteral("compareWindow"));
+        QVERIFY(reopened->isVisible());
+        auto* strip = reopened->findChild<QListView*>(QStringLiteral("compareStrip"));
+        QVERIFY(strip && strip->model());
+        QCOMPARE(strip->model()->rowCount(), 3);
+        QCOMPARE(strip->model()->data(strip->model()->index(0, 0)).toString(), QStringLiteral("new-a.comparewait"));
+        QTRY_COMPARE(state->newCalls.load(), 2);
+        QCOMPARE(state->unselectedCalls.load(), 0); // Initial panes are B/C, not A/B.
+        QCOMPARE(state->oldCalls.load(), 2);
+        QCOMPARE(state->oldActiveAtDestroy.load(), 0);
+        QVERIFY(!state->newStartedBeforeOldDestroyed.load());
+        QVERIFY(!state->timedOut.load());
+        QCOMPARE(window.findChildren<QWidget*>(QStringLiteral("compareWindow"), Qt::FindDirectChildrenOnly).size(), 1);
+        reopened->close();
+        QTRY_VERIFY(reopened.isNull());
+        QCoreApplication::processEvents();
+        QVERIFY(!window.findChild<QWidget*>(QStringLiteral("compareWindow")));
+        QCOMPARE(state->newCalls.load(), 2); // Repeated commands were consumed once.
+    }
+
+    void compareQueuedReopenDoesNotOutliveOwner_data() {
+        QTest::addColumn<bool>("destroyOldFirst");
+        QTest::newRow("owner-during-drain") << false;
+        QTest::newRow("owner-before-reopen-callback") << true;
+    }
+
+    void compareQueuedReopenDoesNotOutliveOwner() {
+        QFETCH(bool, destroyOldFirst);
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QDir dir(tmp.path());
+        const QString first = makeStubFile(dir, QStringLiteral("old-a.comparewait"));
+        makeStubFile(dir, QStringLiteral("old-b.comparewait"));
+        FakeConfig cfg;
+        cfg.set(QStringLiteral("ui/general/startupMode"), QStringLiteral("blank"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        const auto state = std::make_shared<CompareReopenState>();
+        ctx.imageSources()->registerSource(std::make_shared<CompareReopenSource>(state));
+        auto window = std::make_unique<ui::MainWindow>(&ctx);
+        const auto unblock = qScopeGuard([&] { state->releaseOld.store(true); });
+        QVERIFY(ctx.navigator()->setCurrent(first));
+        QTRY_VERIFY(!ctx.navigator()->isScanning());
+        QCOMPARE(ctx.navigator()->count(), 2);
+        QVERIFY(QMetaObject::invokeMethod(window.get(), "onCompare", Qt::DirectConnection));
+        QPointer<QWidget> old = window->findChild<QWidget*>(QStringLiteral("compareWindow"));
+        QVERIFY(old);
+        QTRY_COMPARE(state->oldCalls.load(), 2);
+        old->close();
+        QVERIFY(QMetaObject::invokeMethod(window.get(), "onCompare", Qt::DirectConnection));
+        state->releaseOld.store(true);
+        // Direct deletion exercises the supported destructor safety drain. In
+        // the second row it also queues reopening immediately before owner death.
+        if (destroyOldFirst) delete old.data();
+        window.reset();
+        QVERIFY(old.isNull());
+        QCoreApplication::processEvents();
+        QCOMPARE(state->oldCalls.load(), 2);
+        QCOMPARE(state->oldActive.load(), 0);
+        QVERIFY(!state->timedOut.load());
     }
 };
 

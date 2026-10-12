@@ -1,6 +1,7 @@
 #pragma once
 
 #include "janus/plugin/IMattingService.h"
+#include "MattingModelEngine.h"
 
 #include <QDialog>
 #include <QFutureWatcher>
@@ -16,6 +17,7 @@
 class QButtonGroup;
 class QCheckBox;
 class QCloseEvent;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QTimer;
@@ -27,7 +29,7 @@ namespace matting {
 
 class MattingCanvas;
 
-// Local, model-free background-removal workbench.  Preview work runs against a
+// Local background-removal workbench. Preview work runs against a
 // bounded proxy while accepting the dialog always renders the full-resolution
 // source.  The caller owns document validation and applies resultImage().
 class MattingDialog final : public QDialog {
@@ -46,12 +48,13 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
-    enum class JobKind { Preview, FullResolution };
+    enum class JobKind { Preview, FullResolution, ModelInstall };
     struct WorkResult {
         quint64 generation = 0;
         JobKind kind = JobKind::Preview;
         QImage previewSource;
         QImage image;
+        QString error;
         QColor sampledBackground;
         qreal previewScale = 1.0;
         int previewFeatherRadius = 0;
@@ -60,6 +63,9 @@ private:
     };
 
     void buildUi();
+    void changeMode(int index);
+    void updateModelStatus();
+    void installModel();
     void setViewMode(int mode);
     void armBackgroundPicker();
     void useAutomaticSample();
@@ -87,6 +93,12 @@ private:
 
     MattingCanvas* m_canvas = nullptr;
     QWidget* m_controlsPanel = nullptr;
+    QWidget* m_classicControls = nullptr;
+    QComboBox* m_modeCombo = nullptr;
+    QLabel* m_hint = nullptr;
+    QLabel* m_modelStatus = nullptr;
+    QLabel* m_modelDescription = nullptr;
+    QPushButton* m_installModel = nullptr;
     QButtonGroup* m_viewGroup = nullptr;
     QButtonGroup* m_sampleGroup = nullptr;
     QButtonGroup* m_outputGroup = nullptr;
@@ -116,6 +128,8 @@ private:
     bool m_applying = false;
     bool m_closing = false;
     bool m_pickArmed = false;
+    bool m_modelAvailable = true;
+    model::Mode m_mode = model::Mode::Classic;
     int m_outputPreset = 0;
     QColor m_sampleColor = Qt::white;
     QColor m_detectedColor;

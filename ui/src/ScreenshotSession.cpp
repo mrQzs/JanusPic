@@ -1,0 +1,36 @@
+#include "janus/ui/ScreenshotSession.h"
+#include "ScreenshotCapture.h"
+
+namespace janus::ui {
+
+class ScreenshotSession::Private final {
+public:
+    explicit Private(QWidget* owner) : capture(owner) {}
+    ScreenshotCapture capture;
+};
+
+ScreenshotSession::ScreenshotSession(QWidget* owner, QObject* parent)
+    : QObject(parent), d(std::make_unique<Private>(owner)) {
+    connect(&d->capture, &ScreenshotCapture::captured,
+            this, &ScreenshotSession::captured);
+    connect(&d->capture, &ScreenshotCapture::cancelled,
+            this, &ScreenshotSession::cancelled);
+    connect(&d->capture, &ScreenshotCapture::failed,
+            this, &ScreenshotSession::failed);
+}
+
+ScreenshotSession::~ScreenshotSession() = default;
+
+bool ScreenshotSession::begin(ScreenshotMode mode) {
+    return d->capture.begin(mode);
+}
+
+bool ScreenshotSession::isActive() const noexcept {
+    return d->capture.isActive();
+}
+
+QWidget* ScreenshotSession::owner() const noexcept {
+    return d->capture.owner();
+}
+
+}  // namespace janus::ui

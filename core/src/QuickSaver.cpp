@@ -1,4 +1,5 @@
 #include "janus/core/QuickSaver.h"
+#include "janus/base/PerfTrace.h"
 
 #include "janus/core/ImageExportSafety.h"
 
@@ -48,6 +49,8 @@ QString QuickSaver::save(const QImage& image,
 }
 
 QString QuickSaver::saveTo(const QImage& image, const QString& absolutePath) {
+    janus::base::PerfScope trace("export.encode_write", {}, image.sizeInBytes());
+    trace.outcome("failed");
     if (image.isNull() || absolutePath.isEmpty()) return {};
     const QString suffix = QFileInfo(absolutePath).suffix();
     // alpha-capable 后缀短路；仅对会丢弃 alpha 的格式支付一次全图扫描。
@@ -56,6 +59,7 @@ QString QuickSaver::saveTo(const QImage& image, const QString& absolutePath) {
     const int quality = qualityFor(writerFormat(suffix));
     if (quality >= 0) writer.setQuality(quality);
     if (!writer.write(image)) return {};
+    trace.outcome("ok");
     return absolutePath;
 }
 

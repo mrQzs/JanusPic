@@ -33,6 +33,8 @@
 #include <QColor>
 #include <QComboBox>
 #include <QCloseEvent>
+#include <QHideEvent>
+#include <QShowEvent>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -135,6 +137,7 @@ struct FileBrowserWindow::Impl {
     QStringList selectedPaths;
     bool syncingSelection = false;
     std::function<void()> refreshSelectionUi;
+    std::function<void()> refreshFocusedEntry;
     QThreadPool fileOpPool;
     QFutureWatcher<BrowserFileOpResult>* fileOpWatcher = nullptr;
     QPointer<QProgressDialog> fileOpProgressDialog;
@@ -142,6 +145,7 @@ struct FileBrowserWindow::Impl {
     std::shared_ptr<std::atomic_int> fileOpProgress;
     bool fileOpRunning = false;
     bool closeWhenIdle = false;
+    bool thumbnailsSuspended = true;
 
     // 共享激活处理:文件夹→导航进入,图片/非文件夹→交看图窗。
     // 所有激活入口(网格/详情双击、信息面板打开/编辑、文件菜单/角落快捷)统一经此,
@@ -1359,8 +1363,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 selectionChanged(paths, false);
             });
 
-    auto onFocusChanged = [this](const QString& path) {
-        d->focusPath = path;
+    d->refreshFocusedEntry = [this] {
+        if (d->thumbnailsSuspended) return;
+        const auto& path = d->focusPath;
         BrowseModel::Entry e;
         if (entryByPath(d->model, path, e)) {
             d->info->showEntry(e);
@@ -1372,6 +1377,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         } else {
             d->info->clear();
         }
+    };
+    auto onFocusChanged = [this](const QString& path) {
+        d->focusPath = path;
+        d->refreshFocusedEntry();
         if (d->refreshSelectionUi) d->refreshSelectionUi();
     };
     connect(d->grid, &ThumbnailGridView::focusEntryChanged, this, onFocusChanged);
@@ -1391,7 +1400,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             [] { VideoThumbQueue::instance()->invalidate(); });
     connect(d->model, &BrowseModel::entryMetaUpdated, this,
             [this](const QString& path) {
-                if (path != d->focusPath) return;
+                if (d->thumbnailsSuspended || path != d->focusPath) return;
                 BrowseModel::Entry e;
                 if (entryByPath(d->model, path, e)) d->info->showEntry(e);
             });
@@ -1546,6 +1555,23 @@ void FileBrowserWindow::closeEvent(QCloseEvent* event) {
         return;
     }
     QMainWindow::closeEvent(event);
+}
+
+void FileBrowserWindow::hideEvent(QHideEvent* event) {
+    d->thumbnailsSuspended = true;
+    d->info->clear();
+    // The application reuses this hidden window. Cancel queued Shell thumbnails
+    // too; a currently executing Shell call finishes without repopulating it.
+    VideoThumbQueue::instance()->invalidate();
+    d->grid->resetVideoFailures();
+    QMainWindow::hideEvent(event);
+}
+
+void FileBrowserWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    if (!d->thumbnailsSuspended) return;
+    d->thumbnailsSuspended = false;
+    if (d->refreshFocusedEntry) d->refreshFocusedEntry();
 }
 
 void FileBrowserWindow::setDirectory(const QString& dir) {

@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-10-11",
+  "runtime": {
+    "id": "onnxruntime-cpu-win-x64",
+    "version": "1.31.0",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/microsoft/onnxruntime/blob/v1.31.0/LICENSE",
+    "releaseUrl": "https://github.com/microsoft/onnxruntime/releases/tag/v1.31.0",
+    "releasePublishedAt": "2026-10-09T04:51:32Z",
+    "prerelease": false,
+    "archive": {
+      "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.31.0/onnxruntime-win-x64-1.31.0.zip",
+      "fileName": "onnxruntime-win-x64-1.31.0.zip",
+      "size": 82887349,
+      "sha256": "3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195"
+    },
+    "files": [
+      {
+        "archivePath": "onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll",
+        "fileName": "onnxruntime.dll",
+        "size": 17253176,
+        "sha256": "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c"
+      },
+      {
+        "archivePath": "onnxruntime-win-x64-1.31.0/lib/onnxruntime_providers_shared.dll",
+        "fileName": "onnxruntime_providers_shared.dll",
+        "size": 21816,
+        "sha256": "e45d471ea2a842b268c51291b96d53568b0dae10807f43d1fb7dc0eb84e83723"
+      }
+    ]
+  },
+  "models": [
+    {
+      "id": "birefnet-lite",
+      "displayName": "BiRefNet Lite",
+      "purpose": "General foreground segmentation for complex backgrounds",
+      "url": "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx",
+      "fileName": "birefnet-lite.onnx",
+      "size": 224005088,
+      "sha256": "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+      "license": "MIT",
+      "licenseUrl": "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE",
+      "modelCardUrl": "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/tree/de15b22ba131738a16dff04aab8bdf8dc32e3ac1",
+      "upstreamUrl": "https://github.com/ZhengPeng7/BiRefNet",
+      "upstreamReferenceAssetUrl": "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+      "input": {
+        "name": "input_image",
+        "type": "float32",
+        "layout": "NCHW",
+        "color": "RGB",
+        "shape": [1, 3, 1024, 1024],
+        "resize": "bilinear-stretch",
+        "rescale": 0.00392156862745098,
+        "mean": [0.485, 0.456, 0.406],
+        "std": [0.229, 0.224, 0.225]
+      },
+      "output": {
+        "name": "output_image",
+        "type": "float32",
+        "shape": [1, 1, 1024, 1024],
+        "activation": "sigmoid",
+        "meaning": "foreground probability",
+        "resizeToOriginal": true
+      },
+      "verification": {
+        "downloadSha256Matched": true,
+        "sessionLoadedOnCpu": true,
+        "actualInputOutputMetadataMatched": true,
+        "runtimeVersion": "1.31.0"
+      }
+    },
+    {
+      "id": "modnet",
+      "displayName": "MODNet Portrait Matting",
+      "purpose": "Portrait alpha matting with soft hair edges",
+      "url": "https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx",
+      "fileName": "modnet-portrait.onnx",
+      "size": 25888640,
+      "sha256": "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
+      "license": "Apache-2.0",
+      "licenseUrl": "https://github.com/ZHKKKe/MODNet/blob/master/LICENSE",
+      "modelCardUrl": "https://huggingface.co/Xenova/modnet/tree/fa2fa546052fba4c08921230a26cc69a333fca12",
+      "upstreamUrl": "https://github.com/ZHKKKe/MODNet",
+      "upstreamLicenseScope": "Upstream README explicitly applies Apache-2.0 to code, models, and demos, excluding doc/gif files.",
+      "input": {
+        "name": "input",
+        "type": "float32",
+        "layout": "NCHW",
+        "color": "RGB",
+        "shape": ["batch_size", 3, "height", "width"],
+        "batchSize": 1,
+        "resize": "preserve-aspect-ratio",
+        "referenceShortEdge": 512,
+        "sizeDivisibility": 32,
+        "recommendedLongestEdgeLimit": 2048,
+        "rescale": 0.00392156862745098,
+        "mean": [0.5, 0.5, 0.5],
+        "std": [0.5, 0.5, 0.5]
+      },
+      "output": {
+        "name": "output",
+        "type": "float32",
+        "shape": ["batch_size", 1, "height", "width"],
+        "activation": "identity",
+        "meaning": "alpha matte in [0, 1]",
+        "resizeToOriginal": true
+      },
+      "verification": {
+        "downloadSha256Matched": true,
+        "sessionLoadedOnCpu": true,
+        "actualInputOutputMetadataMatched": true,
+        "runtimeVersion": "1.31.0"
+      }
+    },
+    {
+      "id": "realesr-general-x4v3",
+      "displayName": "Real-ESRGAN General x4v3",
+      "purpose": "Learned photographic super-resolution with native 4x output and optional downsampled 2x output",
+      "url": "https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab/realesr-general-x4v3.onnx",
+      "fileName": "realesr-general-x4v3.onnx",
+      "size": 4866417,
+      "sha256": "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112",
+      "license": "BSD-3-Clause",
+      "licenseUrl": "https://github.com/xinntao/Real-ESRGAN/blob/a4abfb2979a7bbff3f69f58f58ae324608821e27/LICENSE",
+      "modelCardUrl": "https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/tree/c6a971706797c7502945a2b4c4274fce4900d4ab",
+      "upstreamUrl": "https://github.com/xinntao/Real-ESRGAN",
+      "upstreamReferenceAssetUrl": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth",
+      "upstreamReferenceAssetSha256": "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",
+      "conversion": {
+        "publisher": "CoderViking",
+        "revision": "c6a971706797c7502945a2b4c4274fce4900d4ab",
+        "opset": 17,
+        "all101ParametersExactlyEqualOfficialPth": true,
+        "externalData": false
+      },
+      "input": {
+        "name": "input",
+        "type": "float32",
+        "layout": "NCHW",
+        "color": "RGB",
+        "shape": [1, 3, "height", "width"],
+        "range": [0, 1],
+        "uint8Divisor": 255,
+        "uint16Divisor": 65535,
+        "dimensionDivisibility": 1,
+        "meanStdNormalization": false
+      },
+      "output": {
+        "name": "output",
+        "type": "float32",
+        "shape": [1, 3, "height_x4", "width_x4"],
+        "activation": "identity",
+        "clampRange": [0, 1],
+        "nativeScale": 4,
+        "scale2Strategy": "Downsample learned 4x output; not a native 2x network"
+      },
+      "tiling": {
+        "coreSize": 256,
+        "halo4x": 34,
+        "halo2x": 38,
+        "outerBoundary": "Crop to actual image bounds; preserve the model convolution zero-padding semantics",
+        "alpha": "Resample separately with matching geometry; keep compositing premultiplied while filtering"
+      },
+      "verification": {
+        "downloadSha256Matched": true,
+        "sessionLoadedOnCpu": true,
+        "actualInputOutputMetadataMatched": true,
+        "wholeAndTiled4xMatched": true,
+        "runtimeVersion": "1.31.0"
+      }
+    },
+    {
+      "id": "lama-fp32",
+      "displayName": "LaMa FP32 Inpainting",
+      "purpose": "Learned object removal and masked image repair using one fixed 512 x 512 context patch",
+      "url": "https://huggingface.co/Carve/LaMa-ONNX/resolve/c3c0c9e468934d62e79c329e35d82dd09ff8c444/lama_fp32.onnx",
+      "fileName": "lama-fp32.onnx",
+      "size": 208044816,
+      "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+      "license": "Apache-2.0",
+      "licenseUrl": "https://github.com/advimman/lama/blob/786f5936b27fb3dacd2b1ad799e4de968ea697e7/LICENSE",
+      "modelCardUrl": "https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444",
+      "upstreamUrl": "https://github.com/advimman/lama",
+      "conversion": {
+        "publisher": "Carve",
+        "revision": "c3c0c9e468934d62e79c329e35d82dd09ff8c444",
+        "sourceRevision": "f5fb39a18022c34a71bf9a47a6ec393c804b49ca",
+        "sourceUrl": "https://github.com/Carve-Photos/lama/blob/f5fb39a18022c34a71bf9a47a6ec393c804b49ca/export_LaMa_to_onnx.ipynb",
+        "opset": 17,
+        "precision": "FP32",
+        "externalData": false,
+        "customOperators": false,
+        "fourierImplementation": "FourierUnitJIT uses standard ONNX matrix operations for the Fourier transforms"
+      },
+      "input": {
+        "name": "image",
+        "type": "float32",
+        "layout": "NCHW",
+        "color": "RGB",
+        "shape": ["batch", 3, 512, 512],
+        "range": [0, 1],
+        "uint8Divisor": 255,
+        "uint16Divisor": 65535,
+        "maskName": "mask",
+        "maskShape": ["batch", 1, 512, 512],
+        "maskType": "float32",
+        "maskValues": [0, 1],
+        "maskMeaning": "0 keeps the pixel; 1 repairs it. Binarize before inference. The graph masks the image internally.",
+        "hostBatchSize": 1
+      },
+      "output": {
+        "name": "output",
+        "type": "float32",
+        "shape": ["batch", 3, 512, 512],
+        "range": [0, 255],
+        "activation": "The graph composites prediction with input using the binary mask, multiplies by 255, and clips to [0, 255]",
+        "hostNormalizationDivisor": 255,
+        "alpha": "Copy the original alpha unchanged; preserve unselected source samples exactly"
+      },
+      "context": {
+        "spatialSize": 512,
+        "receptiveField": "Global Fourier context; independent tiles do not reproduce whole-image inference",
+        "hostStrategy": "One ROI around the mask, aspect-preserving resize and reflected padding; restore only original masked pixels"
+      },
+      "verification": {
+        "downloadSha256Matched": true,
+        "sessionLoadedOnCpu": true,
+        "actualInputOutputMetadataMatched": true,
+        "finiteRealImageOutput": true,
+        "runtimeVersion": "1.31.0"
+      }
+    }
+  ]
+}

@@ -49,6 +49,105 @@ private slots:
         QCOMPARE(c.index(), 0);      // 末→首
         QCOMPARE(fin.count(), 0);    // 手动翻页不触发 finished
     }
+    void naturalEndReplaysFromStartAndOnlyFinishesOnce() {
+        SlideshowController c;
+        c.setLoop(false);
+        c.start(abc(), 2);
+        QSignalSpy ended(&c, &SlideshowController::finished);
+        c.advanceForTest();
+        c.advanceForTest();
+        QCOMPARE(ended.size(), 1);
+        QCOMPARE(c.index(), 2);
+        QVERIFY(!c.playing());
+        QSignalSpy changed(&c, &SlideshowController::indexChanged);
+        c.setPlaying(true);
+        QVERIFY(c.playing());
+        QCOMPARE(c.index(), 0);
+        QCOMPARE(c.playOrderPos(), 0);
+        QCOMPARE(changed.size(), 1);
+        c.advanceForTest();
+        QCOMPARE(c.index(), 1);
+        c.setPlaying(true); // A HUD refresh cannot rewind an ongoing replay.
+        QCOMPARE(c.index(), 1);
+        c.advanceForTest();
+        QVERIFY(c.playing());
+        c.advanceForTest();
+        QCOMPARE(ended.size(), 2);
+    }
+    void ordinaryPauseAtLastSlideDoesNotReplayFromStart() {
+        SlideshowController c;
+        c.setLoop(false);
+        c.start(abc(), 2);
+        c.setPlaying(false);
+        QSignalSpy changed(&c, &SlideshowController::indexChanged);
+        c.setPlaying(true);
+        QCOMPARE(c.index(), 2);
+        QCOMPARE(changed.size(), 0);
+        c.stop(); // Historical stop() only disarms the timer.
+        QVERIFY(c.playing());
+        c.setPlaying(true);
+        QCOMPARE(c.index(), 2);
+        QCOMPARE(changed.size(), 0);
+    }
+    void selectingAfterNaturalEndPreservesChosenSlide() {
+        SlideshowController c;
+        c.setLoop(false);
+        c.start(abc(), 2);
+        c.advanceForTest();
+        c.previous();
+        QCOMPARE(c.index(), 1);
+        c.setPlaying(true);
+        QCOMPARE(c.index(), 1);
+        c.advanceForTest();
+        c.advanceForTest();
+        QVERIFY(!c.playing());
+        c.next(); // Wrap and then choose the second slide explicitly.
+        c.next();
+        QCOMPARE(c.index(), 1);
+        c.setPlaying(true);
+        QCOMPARE(c.index(), 1);
+    }
+    void naturalShuffleEndReplaysSameOrderFromItsFirstSlide() {
+        SlideshowController c;
+        c.setLoop(false);
+        c.setOrder(SlideshowController::Order::Shuffle);
+        c.start({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"),
+                 QStringLiteral("d"), QStringLiteral("e")}, 3);
+        QList<int> order;
+        for (int i = 0; i < c.count(); ++i) {
+            order.append(c.index());
+            c.advanceForTest();
+        }
+        QVERIFY(!c.playing());
+        QCOMPARE(order.first(), 3);
+        c.setPlaying(true);
+        for (int i = 0; i < c.count(); ++i) {
+            QCOMPARE(c.index(), order.at(i));
+            QCOMPARE(c.playOrderPos(), i);
+            c.advanceForTest();
+        }
+        QVERIFY(!c.playing());
+        c.previous();
+        const int selected = c.index();
+        c.setPlaying(true);
+        QCOMPARE(c.index(), selected);
+    }
+    void startingNewListClearsNaturalEndLatch() {
+        SlideshowController c;
+        c.setLoop(false);
+        c.start(abc(), 2);
+        c.advanceForTest();
+        c.start(abc(), 1);
+        c.setPlaying(true);
+        QCOMPARE(c.index(), 1);
+        c.advanceForTest();
+        c.advanceForTest();
+        c.start({}, 0);
+        c.setPlaying(true);
+        QCOMPARE(c.count(), 0);
+        c.start(abc(), 2);
+        QCOMPARE(c.index(), 2);
+    }
     void playPauseAndIntervalClamp() {
         SlideshowController c;
         QSignalSpy ps(&c, &SlideshowController::playingChanged);

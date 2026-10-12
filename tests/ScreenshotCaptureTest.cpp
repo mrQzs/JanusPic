@@ -57,6 +57,8 @@ private slots:
     void escapeCancelsAndRestoresOwner();
     void captureFailureRestoresOwner();
     void concurrentBeginIsRejectedWithoutCancellingFirst();
+    void publicSessionDestructionCancelsPendingCapture();
+    void publicSessionOwnerDestructionIsForwarded();
 };
 
 void ScreenshotCaptureTest::normalizedRectHandlesEveryDragDirection() {
@@ -184,6 +186,43 @@ void ScreenshotCaptureTest::concurrentBeginIsRejectedWithoutCancellingFirst() {
     QCOMPARE(failed.count(), 0);
     QTRY_COMPARE(captured.count(), 1);
     QVERIFY(!capture.isActive());
+}
+
+void ScreenshotCaptureTest::publicSessionDestructionCancelsPendingCapture() {
+    QWidget owner;
+    owner.show();
+    auto session = std::make_unique<ScreenshotSession>(&owner);
+    QCOMPARE(session->owner(), &owner);
+    QSignalSpy captured(session.get(), &ScreenshotSession::captured);
+    QSignalSpy failed(session.get(), &ScreenshotSession::failed);
+    QVERIFY(session->begin(ScreenshotMode::FullScreen));
+    QVERIFY(session->isActive());
+    QVERIFY(!owner.isVisible());
+    QVERIFY(!session->begin(ScreenshotMode::Region));
+
+    session.reset();
+    QVERIFY(owner.isVisible());
+    // Outlive the capture delay without ever accessing the real desktop.
+    QTest::qWait(160);
+    QCOMPARE(captured.count(), 0);
+    QCOMPARE(failed.count(), 0);
+    QVERIFY(!captureOverlay());
+}
+
+void ScreenshotCaptureTest::publicSessionOwnerDestructionIsForwarded() {
+    auto owner = std::make_unique<QWidget>();
+    ScreenshotSession session(owner.get());
+    QSignalSpy cancelled(&session, &ScreenshotSession::cancelled);
+    QSignalSpy captured(&session, &ScreenshotSession::captured);
+    QSignalSpy failed(&session, &ScreenshotSession::failed);
+    QVERIFY(session.begin(ScreenshotMode::FullScreen));
+    owner.reset();
+    QCOMPARE(session.owner(), nullptr);
+    QVERIFY(!session.isActive());
+    QCOMPARE(cancelled.count(), 1);
+    QTest::qWait(160);
+    QCOMPARE(captured.count(), 0);
+    QCOMPARE(failed.count(), 0);
 }
 
 QTEST_MAIN(ScreenshotCaptureTest)

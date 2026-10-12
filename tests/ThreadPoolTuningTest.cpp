@@ -4,16 +4,39 @@
 // capGlobalThreadPool() 收口为 max(2, ideal-1),给 UI 留一个核。
 
 #include "janus/base/ThreadPoolTuning.h"
+#include "../base/src/HeavyWorkQueue.h"
 
 #include <QtTest>
 #include <QCoreApplication>
 #include <QThread>
 #include <QThreadPool>
+#include <QSemaphore>
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <thread>
 #include <vector>
+
+namespace {
+// Uses cancellable contenders so a leaked permit fails the assertion instead
+// of leaving the test process permanently blocked during cleanup.
+bool everyBudgetSlotIsAvailable() {
+    const int limit = janus::base::heavyWorkLimit();
+    QSemaphore acquired, release;
+    std::atomic_bool cancel{false};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < limit; ++i) threads.emplace_back([&] {
+        janus::base::CancelableHeavyWorkPermit permit(&cancel);
+        if (!permit.acquired()) return;
+        acquired.release(); release.acquire();
+    });
+    const bool all = acquired.tryAcquire(limit, 1500);
+    cancel.store(true); release.release(limit);
+    for (auto& thread : threads) thread.join();
+    return all;
+}
+}
 
 class ThreadPoolTuningTest : public QObject {
     Q_OBJECT
@@ -33,6 +56,131 @@ private slots:
     void neverBelowTwo() {
         // 单核/双核机上 ideal-1 可能 <2:下限 2 保证扫描与缩略仍可并行。
         QVERIFY(qMax(2, QThread::idealThreadCount() - 1) >= 2);
+    }
+
+    void queuedAdmissionsAreFifoAndNewcomersCannotBarge() {
+        // Drive the private admission primitive in an explicit order. A thread
+        // start or a sleep does not prove that an OS waiter has been enqueued.
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        Queue queue(1);
+        std::atomic_bool cancel{false};
+        Queue::Waiter legacy, cancellable(&cancel), newcomer;
+        QVERIFY(queue.tryAcquireUnqueued());
+        queue.append(legacy);
+        queue.append(cancellable);
+        queue.release();
+
+        // The quota is free, but both a fresh unqueued contender and an older
+        // request which runs out of order must wait for the first request.
+        QVERIFY(!queue.tryAcquireUnqueued());
+        queue.append(newcomer);
+        QVERIFY(!queue.tryAcquire(newcomer));
+        QVERIFY(!queue.tryAcquire(cancellable));
+        QVERIFY(queue.tryAcquire(legacy));
+        QVERIFY(!legacy.queued());
+        QCOMPARE(queue.available(), 0);
+
+        queue.release();
+        QVERIFY(!queue.tryAcquireUnqueued());
+        QVERIFY(!queue.tryAcquire(newcomer));
+        QVERIFY(queue.tryAcquire(cancellable));
+        queue.release();
+        QVERIFY(queue.tryAcquire(newcomer));
+        QVERIFY(queue.empty());
+        queue.release();
+        QCOMPARE(queue.available(), 1);
+    }
+
+    void multipleFreeSlotsAdmitConsecutiveWaitersWithoutAnotherRelease() {
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        Queue queue(2);
+        std::atomic_bool cancel{false};
+        Queue::Waiter first(&cancel), second, third(&cancel);
+        QVERIFY(queue.tryAcquireUnqueued());
+        QVERIFY(queue.tryAcquireUnqueued());
+        queue.append(first); queue.append(second); queue.append(third);
+        queue.release(); queue.release();
+        QCOMPARE(queue.available(), 2);
+
+        QVERIFY(!queue.tryAcquireUnqueued());
+        QVERIFY(!queue.tryAcquire(second));
+        QVERIFY(queue.tryAcquire(first));
+        // Acquiring the first slot must leave the second slot usable by the
+        // next waiter; no previous owner needs to release a third time.
+        QVERIFY(queue.tryAcquire(second));
+        QCOMPARE(queue.available(), 0);
+        QVERIFY(!queue.tryAcquire(third));
+        queue.release();
+        QVERIFY(queue.tryAcquire(third));
+        QVERIFY(queue.empty());
+        queue.release(); queue.release();
+        QCOMPARE(queue.available(), 2);
+    }
+
+    void cancelledHeadAndMiddleWithdrawWithoutChangingQuota() {
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        Queue queue(1);
+        std::atomic_bool cancelHead{false}, cancelMiddle{false};
+        Queue::Waiter head(&cancelHead), second, middle(&cancelMiddle), last;
+        QVERIFY(queue.tryAcquireUnqueued());
+        queue.append(head); queue.append(second); queue.append(middle); queue.append(last);
+        cancelHead.store(true);
+        cancelMiddle.store(true);
+        QVERIFY(queue.removeCancelled());
+        QVERIFY(!head.queued()); QVERIFY(!middle.queued());
+        QVERIFY(second.queued()); QVERIFY(last.queued());
+        QCOMPARE(queue.available(), 0);
+        QVERIFY(!queue.removeCancelled());
+        QVERIFY(!queue.tryAcquire(second));
+
+        queue.release();
+        // Removed nodes remain cancelled even if their owners have not resumed
+        // and the producer resets its token for some subsequent operation.
+        cancelHead.store(false); cancelMiddle.store(false);
+        QVERIFY(!queue.tryAcquire(head));
+        QVERIFY(!queue.tryAcquire(middle));
+        QVERIFY(!queue.tryAcquireUnqueued());
+        QVERIFY(!queue.tryAcquire(last));
+        QVERIFY(queue.tryAcquire(second));
+        queue.release();
+        QVERIFY(queue.tryAcquire(last));
+        queue.release();
+        QVERIFY(queue.empty());
+        QCOMPARE(queue.available(), 1);
+    }
+
+    void cancellationWithFreeSlotsPreservesTailAndHandsOff() {
+        using Queue = janus::base::detail::HeavyWorkQueue;
+        Queue queue(2);
+        std::atomic_bool cancelHead{false}, cancelTail{false};
+        Queue::Waiter head(&cancelHead), survivor, tail(&cancelTail), newest;
+        QVERIFY(queue.tryAcquireUnqueued()); QVERIFY(queue.tryAcquireUnqueued());
+        queue.append(head); queue.append(survivor); queue.append(tail);
+        queue.release(); queue.release();
+        cancelHead.store(true); cancelTail.store(true);
+        QVERIFY(queue.removeCancelled());
+        QCOMPARE(queue.available(), 2);
+        queue.append(newest);
+        QVERIFY(!queue.tryAcquireUnqueued());
+        QVERIFY(!queue.tryAcquire(newest));
+        QVERIFY(queue.tryAcquire(survivor));
+        QVERIFY(queue.tryAcquire(newest));
+        QVERIFY(queue.empty());
+        // The cancelled owners may subsequently perform their cleanup. A
+        // second removal must not unlink a newly appended or admitted node.
+        queue.remove(head); queue.remove(tail);
+        queue.release(); queue.release();
+        QCOMPARE(queue.available(), 2);
+
+        // Also exercise withdrawal of the only queued node, including a new
+        // arrival after it: both intrusive endpoints must be reset correctly.
+        queue.append(tail);
+        QVERIFY(queue.removeCancelled());
+        QVERIFY(queue.empty());
+        queue.append(newest);
+        QVERIFY(queue.tryAcquire(newest));
+        queue.release();
+        QCOMPARE(queue.available(), 2);
     }
 
     void heavyPermitIsProcessWideAndReentrant() {
@@ -62,6 +210,99 @@ private slots:
         QVERIFY(peak.load() <= limit);
         QVERIFY(nestedOwned.load());
         QVERIFY(!janus::base::currentThreadOwnsHeavyWorkPermit());
+    }
+
+    void cancellableWaitExitsWhileLegacyBudgetRemainsOccupied() {
+        const int limit = janus::base::heavyWorkLimit();
+        QSemaphore ready, release;
+        std::vector<std::thread> holders;
+        for (int i = 0; i < limit; ++i) holders.emplace_back([&] {
+            janus::base::HeavyWorkPermit permit;
+            ready.release(); release.acquire();
+        });
+        const bool occupied = ready.tryAcquire(limit, 1500);
+        std::atomic_bool cancel{false};
+        std::promise<bool> completion;
+        auto future = completion.get_future();
+        std::thread waiter([&] {
+            janus::base::CancelableHeavyWorkPermit permit(&cancel);
+            completion.set_value(permit.acquired() || janus::base::currentThreadOwnsHeavyWorkPermit());
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(75));
+        const bool wasWaiting = future.wait_for(std::chrono::milliseconds(0)) == std::future_status::timeout;
+        cancel.store(true);
+        const bool promptlyCancelled = future.wait_for(std::chrono::milliseconds(1000)) == std::future_status::ready;
+        // Always release and join before assertions, including failure paths.
+        release.release(limit);
+        for (auto& holder : holders) holder.join();
+        waiter.join();
+        const bool wronglyOwned = future.get();
+        const bool returnedBudget = everyBudgetSlotIsAvailable();
+        QVERIFY(occupied); QVERIFY(wasWaiting); QVERIFY(promptlyCancelled);
+        QVERIFY(!wronglyOwned); QVERIFY(returnedBudget);
+    }
+
+    void cancellablePermitNestsWithLegacyAndReturnsBudget() {
+        using namespace janus::base;
+        std::atomic_bool cancel{true};
+        {
+            CancelableHeavyWorkPermit cancelled(&cancel);
+            QVERIFY(!cancelled.acquired()); QVERIFY(!currentThreadOwnsHeavyWorkPermit());
+        }
+        {
+            HeavyWorkPermit outer;
+            CancelableHeavyWorkPermit cancelled(&cancel);
+            QVERIFY(!cancelled.acquired()); QVERIFY(currentThreadOwnsHeavyWorkPermit());
+            cancel.store(false);
+            {
+                CancelableHeavyWorkPermit nested(&cancel);
+                QVERIFY(nested.acquired()); QVERIFY(currentThreadOwnsHeavyWorkPermit());
+            }
+            QVERIFY(currentThreadOwnsHeavyWorkPermit());
+        }
+        QVERIFY(!currentThreadOwnsHeavyWorkPermit());
+        {
+            CancelableHeavyWorkPermit outer(nullptr);
+            QVERIFY(outer.acquired());
+            {
+                HeavyWorkPermit nested;
+                CancelableHeavyWorkPermit deeper(nullptr);
+                QVERIFY(deeper.acquired()); QVERIFY(currentThreadOwnsHeavyWorkPermit());
+            }
+            QVERIFY(currentThreadOwnsHeavyWorkPermit());
+        }
+        QVERIFY(!currentThreadOwnsHeavyWorkPermit());
+        QVERIFY(everyBudgetSlotIsAvailable());
+    }
+
+    void cancellationNotificationsDoNotManufacturePermits() {
+        using namespace janus::base;
+        const int limit = heavyWorkLimit();
+        QSemaphore occupied, release, finished;
+        std::vector<std::thread> holders, waiters;
+        std::atomic_bool cancel{false};
+        std::atomic_int incorrectlyAcquired{0};
+        for (int i = 0; i < limit; ++i) holders.emplace_back([&] {
+            HeavyWorkPermit permit;
+            occupied.release(); release.acquire();
+        });
+        const bool allOccupied = occupied.tryAcquire(limit, 1500);
+        for (int i = 0; i < 8; ++i) waiters.emplace_back([&] {
+            CancelableHeavyWorkPermit permit(&cancel);
+            if (permit.acquired()) ++incorrectlyAcquired;
+            finished.release();
+        });
+        for (int i = 0; i < 20; ++i) wakeHeavyWorkWaiters();
+        const bool returnedBeforeCancel = finished.tryAcquire(1, 50);
+        cancel.store(true);
+        wakeHeavyWorkWaiters();
+        const bool cancelled = finished.tryAcquire(returnedBeforeCancel ? 7 : 8, 1500);
+        release.release(limit);
+        for (auto& thread : holders) thread.join();
+        for (auto& thread : waiters) thread.join();
+        QVERIFY(allOccupied); QVERIFY(!returnedBeforeCancel); QVERIFY(cancelled);
+        QCOMPARE(incorrectlyAcquired.load(), 0);
+        QVERIFY(everyBudgetSlotIsAvailable());
     }
 };
 

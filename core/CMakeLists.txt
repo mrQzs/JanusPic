@@ -6,8 +6,10 @@ set(_public_headers
     include/janus/core/EditorSession.h
     include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
+    include/janus/core/IImagePyramid.h
     include/janus/core/ImageExportSafety.h
     include/janus/core/ImageMetadata.h
+    include/janus/core/ImageAttributes.h
     include/janus/core/Precision.h
     include/janus/core/QuickSaver.h
     include/janus/core/RecentFiles.h
@@ -36,11 +38,13 @@ set(_sources
     src/DirectoryNavigator.h
     src/DocumentSession.cpp
     src/DocumentSession.h
+    src/ImagePyramid.cpp
     src/EditorSession.cpp
     src/EditUndoStack.cpp
     src/EditUndoStack.h
     src/ImageExportSafety.cpp
     src/ImageMetadata.cpp
+    src/ImageAttributes.cpp
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h
     src/Precision.cpp
@@ -64,6 +68,8 @@ if(JANUS_HAS_TIFF)
     list(APPEND _sources
         src/TiffImageSource.cpp
         src/TiffImageSource.h
+        src/TiffPyramid.cpp
+        src/TiffPyramid.h
     )
 endif()
 

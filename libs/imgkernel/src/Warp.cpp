@@ -1,4 +1,5 @@
 #include "janus/imgkernel/Warp.h"
+#include "janus/base/PerfTrace.h"
 
 #include "KernelMath.h"
 #include "ParallelFor.h"
@@ -127,6 +128,9 @@ QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
 QImage rotateLanczos(const QImage& straight, double degrees,
                      const QSize& dsize, const QPointF& center,
                      const QPointF& shift, int workers) {
+    janus::base::PerfScope trace("kernel.rotate", {}, straight.sizeInBytes());
+    trace.outcome("failed");
+    janus::base::perfCounter("kernel.requested_workers", workers);
     if (straight.isNull() || dsize.width() < 1 || dsize.height() < 1)
         return {};
     // 片4 复核低1:NaN/Inf 经 floor/lround 是 UB 且可 LUT 越界,公共核入口防御。
@@ -143,8 +147,10 @@ QImage rotateLanczos(const QImage& straight, double degrees,
     const InverseMap m{std::cos(rad), std::sin(rad),
                        center.x() + shift.x(), center.y() + shift.y(),
                        center.x(), center.y()};
-    return is8 ? warpRotateT<quint32>(straight, dsize, m, tab, workers)
-               : warpRotateT<quint64>(straight, dsize, m, tab, workers);
+    QImage result = is8 ? warpRotateT<quint32>(straight, dsize, m, tab, workers)
+                       : warpRotateT<quint64>(straight, dsize, m, tab, workers);
+    if (!result.isNull()) trace.outcome("ok");
+    return result;
 }
 
 }  // namespace janus::imgkernel

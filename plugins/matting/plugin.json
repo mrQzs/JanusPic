@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "id": "com.janus.ai-matting",
   "name": "Background Removal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "JanusPic",
   "license": "Apache-2.0",
   "abi": "janus-plugin-2.3",
@@ -11,7 +11,7 @@
   "load_mode": "in-process",
   "lazy": false,
   "depends_on": [],
-  "third_party": [],
+  "third_party": ["ONNX Runtime (optional)", "BiRefNet Lite (optional)", "MODNet (optional)", "miniz"],
   "ui_anchors": ["main_menu/plugins"],
-  "permissions": ["current-image-read"]
+  "permissions": ["current-image-read", "model-download", "model-storage", "child-process"]
 }

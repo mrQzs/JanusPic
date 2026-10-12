@@ -8,6 +8,7 @@
 #include <QWidget>
 
 class QResizeEvent;
+class QHideEvent;
 class QShowEvent;
 class QStandardItem;
 class QTimer;
@@ -46,12 +47,14 @@ signals:
 
 protected:
     void showEvent(QShowEvent* e) override;      // 显示时才补发缩略请求
+    void hideEvent(QHideEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;  // 视口变大:补可视区请求
 
 private:
     void rebuild();
     void scheduleThumbRequests();       // 0ms 合并突发(reset/滚动)
     void requestVisibleThumbnails();    // 仅可视区+一屏预取发请求
+    void releaseThumbnails();
     int  thumbRequestPx() const;        // iconSize×DPR×2 过采样,上限 256
 
     BrowseModel*  m_model = nullptr;

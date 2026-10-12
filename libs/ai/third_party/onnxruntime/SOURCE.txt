@@ -1,0 +1,19 @@
+ONNX Runtime C API headers, version 1.31.0, Microsoft.
+
+Source: official stable Windows x64 CPU release archive
+https://github.com/microsoft/onnxruntime/releases/download/v1.31.0/onnxruntime-win-x64-1.31.0.zip
+Archive SHA-256: 3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195
+Archive size: 82887349 bytes
+Release published: 2026-10-09T04:51:32Z
+
+Unmodified files copied from the verified archive:
+  include/onnxruntime_c_api.h
+  include/onnxruntime_ep_c_api.h
+  include/onnxruntime_error_code.h
+  LICENSE
+  ThirdPartyNotices.txt
+
+JanusPic loads the separately downloaded runtime through OrtGetApiBase;
+no runtime DLL, import library, debug symbols, or model weights are stored here.
+
+Verified release and runtime hashes are also recorded in ../../model-assets.json.

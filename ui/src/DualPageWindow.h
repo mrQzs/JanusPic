@@ -1,20 +1,14 @@
 #pragma once
 
 #include "DualPageController.h"
+#include "ImageLoadCoordinator.h"
 
-#include <QCache>
-#include <QFutureWatcher>
 #include <QImage>
-#include <QList>
 #include <QPoint>
 #include <QString>
 #include <QStringList>
-#include <QThreadPool>
-#include <QVector>
 #include <QWidget>
 
-#include <atomic>
-#include <memory>
 
 class QTimer;
 class QVariantAnimation;
@@ -29,16 +23,18 @@ namespace janus::ui {
 class DualPageWindow : public QWidget {
     Q_OBJECT
 public:
+    // A lower cache budget also permits small deterministic oversized-frame
+    // fixtures; values above the existing 512 MiB ceiling are clamped.
     DualPageWindow(janus::core::IImageSourceRegistry* sources, const QStringList& paths,
                    int startIndex, janus::base::IConfigStore* config = nullptr,
-                   QWidget* parent = nullptr);
+                   QWidget* parent = nullptr, int decodedCacheBytes = 512 * 1024 * 1024);
     ~DualPageWindow() override;
 
     DualPageController* controllerForTest() const { return m_ctrl; }
     QImage decodePage(int page);          // open->readFrame(0)，按 page 有界缓存（公开供单测）
     bool isIdleForTest() const { return m_idle; }
     void forceIdleForTest() { m_idle = true; }         // 免等 idle 计时，直接置沉浸态（供单测）
-    bool cachedForTest(int page) const { return m_decoded.contains(page); }  // 解码缓存命中回读
+    bool cachedForTest(int page) const;  // 解码缓存命中回读
 
     // 翻页热区：视觉左/右各 ~22% 宽的竖条；中间区域不翻页（让位 scrub/取图）。
     enum class NavZone { None, Left, Right };
@@ -65,15 +61,6 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
-    struct DecodedPage {
-        int page = -1;
-        QImage image;
-    };
-    struct SpreadDecodeResult {
-        quint64 generation = 0;
-        QVector<DecodedPage> pages;
-    };
-
     QRect canvasRect() const;
     void poke();                          // 重置 idle 计时
     void persist();                       // dir/coverAlone 回写 config
@@ -82,16 +69,18 @@ private:
     // 复核修正(Codex 高/中):当前跨页两页解码只在 spread 变更时做一次,存成员强引用；
     // paint 不再解码(免每次重绘/翻页动画期同步 open()，且超缓存预算的大图不会被驱逐后反复重解码)。
     void refreshSpreadImages();
-    void drawPage(QPainter& p, const QRect& cell, int page, const QImage& img, bool left, bool right);
+    void reportHeldImages();
+    bool drawPage(QPainter& p, const QRect& cell, int page, const QImage& img, bool left, bool right);
     void drawCoverPlaceholder(QPainter& p, const QRect& cell);   // 片4:封面页无图版式
     void drawChrome(QPainter& p);         // 顶/底栏、scrub、提示（非 idle 时）
     void drawNavHint(QPainter& p);        // hover 热区的圆形 chevron
 
-    janus::core::IImageSourceRegistry* m_sources = nullptr;
     janus::base::IConfigStore* m_config = nullptr;
     QStringList m_paths;
     DualPageController* m_ctrl = nullptr;
-    QCache<int, QImage> m_decoded;        // page -> 解码图（按字节有界 LRU）
+    ImageLoadCoordinator* m_loader = nullptr;
+    QString m_leftPath, m_rightPath;
+    ImageLoadCoordinator::FileVersion m_leftVersion, m_rightVersion;
     QImage m_leftImg;                     // 当前跨页 sp.left  页解码图（强引用，paint 直接用）
     QImage m_rightImg;                    // 当前跨页 sp.right 页解码图（单页时为空）
     QTimer* m_idleTimer = nullptr;
@@ -101,9 +90,10 @@ private:
     double m_turnT = 1.0;                 // 翻页动画进度：1=静止，<1=过渡中
     QPoint m_mousePos{-1, -1};            // 末次鼠标位置（决定 hover 热区）
     QString m_title;
-    QThreadPool m_decodePool;
-    QList<QFutureWatcher<SpreadDecodeResult>*> m_decodeWatchers;
-    std::shared_ptr<std::atomic<quint64>> m_decodeGeneration;
+    quint64 m_generation = 0;
+    int m_prefetchStep = 1;
+    int m_lastSpreadIndex = -1;
+    bool m_lastCoverAlone = true;
     bool m_closeWhenIdle = false;
 };
 

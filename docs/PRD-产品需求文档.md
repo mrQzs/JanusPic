@@ -100,7 +100,7 @@ v2.0 是 v1.2 的**架构重构版**，目标是把"名义插件、实为静态�
 2. **漫画连看**：拖入一个 `.cbz`/`.zip`，免解压直接翻页，双页对开。📋（P44 + P23）
 3. **摄影选片**：同屏对比 2~4 张连拍，打星级（写入 EXIF，兼容 Lightroom），相似图自动聚类后一键留优。📋
 4. **隐私清理**：发图前一键"安全另存为"，擦除 GPS / 设备序列号 / Maker Note。📋（P07）
-5. **AI 增强**：对老照片一键去噪、超分、上色 —— 全部在子进程沙箱运行，失败不拖垮主程序。📋（Tier 7）
+5. **AI 增强**：模型抠图、Real-ESRGAN 超分和 LaMa 选区消除已在受限独立进程中运行，模型按需下载；模型去噪、专用人脸修复与上色仍为规划。
 
 ---
 
@@ -157,18 +157,18 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 编号 | 需求 | 实现方式 | 状态 |
 |------|------|----------|------|
 | FR-IO-1 | 常规位图 PNG/JPG/BMP | Qt 内置 + OpenCV `imdecode` 双通道兜底 | ✅ `QtImageSource` 默认通道；✅ `OpenCvImageSource` 可选兜底（`JANUS_USE_OPENCV=ON`） |
-| FR-IO-2 | 大尺寸 TIFF（多页/瓦片/Strip/金字塔） | libtiff 直驱 | 🚧 `TiffImageSource` 已实现显示级解码与多页帧访问；瓦片/金字塔/源精度保留待后续切片 |
+| FR-IO-2 | 大尺寸 TIFF（多页/瓦片/Strip/金字塔） | libtiff 直驱 | ✅ tiled UINT8/16 灰度/RGB/非预乘 RGBA 区域读取、SubIFD/reduced 层、方向与 ICC；不支持布局沿用整图路径 |
 | FR-IO-3 | 相机 RAW（10+ 主流） | LibRaw，默认 embedded preview | 🚧 `RawImageSource` 已实现 LibRaw embedded thumbnail 显示路径；完整 demosaic/色彩管理/真实相机样本验收待后续切片 |
 | FR-IO-4 | 动画 GIF/WebP | Qt QMovie + libwebp | 📋 |
 | FR-IO-5 | 格式可扩展 | 插件经 `IImageSource` 注册新格式 | ✅ `IImageSourceRegistry` 已就位 |
 
-> 📌 **当前 I/O 现状**：`QtImageSource`（Qt 内置格式）为默认通道；`TiffImageSource` 已通过 libtiff 接入显示级 TIFF 解码和多页 `IImageStream`；`RawImageSource` 已通过 LibRaw 接入 embedded thumbnail 显示路径；启用 `JANUS_USE_OPENCV=ON` 时，`OpenCvImageSource` 作为低优先级 `imdecode` 兜底通道注册。RAW 完整 demosaic/色彩管理/真实相机样本验收、TIFF 瓦片/金字塔和高精度 `PrecisionImageBuffer` 管线仍待后续切片落地。
+> 📌 **当前 I/O 现状**：`QtImageSource` 为常规格式默认通道；`TiffImageSource` 提供多页、原生 UINT8/16 瓦片/金字塔与整图回退；`RawImageSource` 保留 LibRaw 内嵌预览路径；启用 OpenCV 时注册低优先级 `imdecode` 兜底。高位深编辑实际使用 QImage 原生格式，不依赖蓝图中的 `PrecisionImageBuffer`。RAW 完整显影和真实样本验收仍单独推进；详细 TIFF 边界见 [分阶段记录](design/2026-10-11-image-capabilities.md)。
 
 ### 4.2 渲染引擎
 
 | 编号 | 需求 | 状态 |
 |------|------|------|
-| FR-RD-1 | 金字塔分块 + LRU 瓦片缓存（GB 级全景无卡顿） | 📋 `IPyramidViewer` 为骨架接口；当前为 `QGraphicsView` 实现，非金字塔/瓦片 |
+| FR-RD-1 | 金字塔分块 + 有界瓦片缓存 | ✅ 原生 tiled TIFF 与已解码图片内存金字塔；96 MiB 缓存、可视区/DPR 选层、取消及原图坐标。无原生 overview 的首次 I/O 不承诺恒定耗时 |
 | FR-RD-2 | ROI / Thumbnail 双模决策（DisplayModeController） | 📋 |
 | FR-RD-3 | 鼠标滚轮缩放 / 拖拽平移（平滑插值） | ✅ 指针锚定缩放 + 拖拽平移 |
 | FR-RD-4 | 适应窗口 / 实际大小（Ctrl+0 / Ctrl+1） | ✅ Fit / Actual / Free 三模 |
@@ -223,7 +223,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 100 个插件分 **Tier 0~7** 八档，由易到难。本节按档位概述；完整逐项清单见[附录 A.1](#a1-插件完整清单p01p100)。各插件详细功能描述见需求基线文档 `日常看图软件_v2_插件化架构.md` §4。
 
-> **当前状态**：示例插件 `sample-hello` 已被首个真实插件 **P01 排序与筛选**（`plugins/sorting`）取代。**Tier 0 全部 10 项（P01–P10）已完成**（✅）；Tier 1 已落地 **P11–P21**，并补齐 P28 二维码识别/生成；Tier 4 已完成 P54 静态右键基础入口、P57 受限 WIC 缩略图、P63 基础截图；Tier 7 已完成 P81 Windows 系统 OCR 基础范围和 P82 无模型本地抠图基础范围。各项受限边界见 §7.2 与附录 A.1，不能据此视为对应 Tier 全部完成。
+> **当前状态**：示例插件已由真实功能插件取代。Tier 0 的 P01–P10、Tier 1 的 P11–P21、P28 二维码及 P54/P57/P63 Windows 基础范围已落地；Tier 7 已覆盖 P81 系统 OCR、P82 模型抠图、P83 超分、LaMa 选区消除与 P100 官方签名市场客户端。市场正式发布仍未验收。各项边界见 §7.2 与附录 A.1，不能据此视为对应 Tier 全部完成。
 
 | Tier | 主题 | 项数 | 单项工作量 | 代表插件 | 优先项 |
 |------|------|------|-----------|----------|--------|
@@ -236,7 +236,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | **6** | 网络与云 | 6（P75–P80） | 7~15 天 | WebDAV/SMB/FTP、云存储、配置同步、网络缓存、局域网分享、邮件 | —— |
 | **7** | AI 与高级 | 20（P81–P100） | 15~30 天 | **OCR**、抠图、超分、去噪、修复上色、语义搜图、人脸聚类、去水印、脚本引擎、插件市场 | 🟠 P81 |
 
-> ⚠️ **Tier 7 硬约束**：自带模型或第三方推理运行时的高级插件**必须走子进程沙箱**，模型按需下载、不随安装包分发。P81 当前交付的是无自带模型的 Windows.Media.Ocr 系统能力适配器；P82 当前交付的是纯 Qt、无模型的边界连通实现，两者的本地基础版均可留在进程内。未来 Tesseract/PaddleOCR 双引擎及 P82 模型 AI 后端仍须先完成 PluginIPC 基建（见 §7 Phase D）。
+> ⚠️ **Tier 7 硬约束**：自带模型或第三方推理运行时的高级插件**必须走子进程沙箱**，模型按需下载、不随安装包分发。P81 的 Windows.Media.Ocr 适配器和 P82 的纯 Qt 经典模式留在进程内。P82 模型模式现由 `JanusAiWorker.exe` 承载，使用固定资产哈希、Windows Job 资源限制、协议校验和取消终止；这不等同于面向任意第三方模型的文件/网络权限沙箱，后者仍不开放。
 
 ---
 
@@ -246,7 +246,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 
 | 编号 | 需求 | 指标 | 状态 |
 |------|------|------|------|
-| NFR-P-1 | GB 级全景图浏览无卡顿 | 金字塔分块 + LRU 瓦片缓存 | 📋 |
+| NFR-P-1 | GB 级原生金字塔图浏览内存有界 | 可视瓦片 + 有界缓存 | ✅ 8 GiB 逻辑 TIFF 验证；共享常色瓦片夹具不代表真实磁盘吞吐 |
 | NFR-P-2 | 打开/翻页无阻塞 | 后台异步解码，UI 线程不阻塞 | ✅ `DocumentSession` 异步 + 加载占位 |
 | NFR-P-3 | 相邻帧预读 | 翻页命中缓存即时显示 | ✅ `FrameCache`（线程安全 LRU，默认 512MB）+ 邻居预读 |
 | NFR-P-4 | 子进程 IPC 延迟 | 微秒级（~100µs 可接受） | 📋 |
@@ -312,7 +312,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | **Phase A** 基础设施对齐 | 构建系统迁移、Qt 子模块拉齐、OpenCV 升级、EXIF 读取（libexif，已定为正式选型）、测试基线 ≥50% | 1.5~2 周 | 🚧 部分（见下偏差） |
 | **Phase B** 内核瘦身 | 抽取 IPlugin/ICoreContext/EventBus/CommandRegistry 到 SDK；拆 P11~P14/P07/P45/P46/P15/P16 | 2~3 周 | 🚧 SDK 抽取✅；插件拆分未开始 |
 | **Phase C** 渐进补能力 | 按 Tier 0~7 顺序滚动开发，每档发布小版本 | 持续 | 📋 |
-| **Phase D** AI 子进程沙箱 | Tier 7 前完成 PluginIPC 基建（共享内存 + 命名管道 + 崩溃保护） | 里程碑 | 📋 |
+| **Phase D** AI 子进程隔离 | 固定模型使用 JanusAiWorker 私有协议、Windows Job、资源限制与取消回收；通用 PluginIPC / AppContainer 另行规划 | 里程碑 | ✅ 固定模型范围；通用第三方沙箱待补 |
 
 ### 7.2 当前实际进度（已落地切片）
 
@@ -352,7 +352,9 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 高频入口 — P28 二维码 | `com.janus.qrcode` 离线多码识别、结果复制/受限协议 URL 打开；L/M/Q/H 纠错生成、复制和 PNG 保存（quirc + Nayuki） | ✅ |
 | 高频入口 — P63 截图 | `com.janus.screenshot` 区域/窗口/全屏捕获，多显示器与混合 DPI，剪贴板、异步临时 PNG 及标注衔接；滚动/定时截图待补 | ✅ 基础范围 |
 | 高频入口 — P81 OCR | `com.janus.ocr` 基于 Windows.Media.Ocr 离线识别、语言选择、编辑/复制/TXT；依赖 Windows 10+ 与系统已安装 OCR 语言包，双引擎/批量/区域框选待补 | ✅ 基础范围 |
-| 本地编辑 — P82 抠图 | `com.janus.ai-matting` 以纯 Qt 边界连通实现自动边缘/手动取样、容差/羽化/净边/反相、透明或证件色背景；预览与全尺寸应用异步执行，接入宿主撤销，并通过 `IMattingService` 供批处理复用。复杂背景、发丝真 alpha、修补笔刷和模型 AI 后端仍待补 | ✅ 本地基础范围 |
+| 本地编辑 — P82 抠图 | `com.janus.ai-matting` 保留纯 Qt 经典模式，新增 BiRefNet Lite 通用复杂背景与 MODNet 人像发丝模式；按需安装、本机异步预览/原图尺寸应用、取消、16-bit RGB 与原 alpha 保留、宿主撤销。`IMattingService` 批处理仍为经典模式；修补笔刷与模型批处理待补 | ✅ 本地基础与模型模式 |
+| AI 编辑 — 超分与消除 | `com.janus.ai-upscale` 使用 Real-ESRGAN General x4v3 提供 2×/4×分块超分；`com.janus.ai-inpaint` 使用 LaMa FP32 和局部笔刷蒙版消除。两者按需安装、本机处理、预览/取消、16-bit/alpha 与版本化撤销；消除大选区限制在 512 像素模型上下文 | ✅ CPU 模型范围 |
+| 看图 — 金字塔与配乐 | 原生 TIFF 瓦片与通用内存金字塔已验收；本地配乐歌单、播放联动、循环与音量静音已实现，真实 PCM 测试通过 | ✅ 已实现；音乐最终全量证据见分阶段记录 |
 | 系统集成 — P54 | 安装器按用户注册图片/文件夹静态打开与浏览 verb，不向 Explorer 加载应用 DLL；Win11 位于“显示更多选项”，一级菜单与批量 verb 待补 | ✅ 基础范围 |
 | 系统集成 — P57 | 独立 x64、仅 Win32/WIC 的 opt-in `IThumbnailProvider`；保留格式专用 handler，可替换通用 image fallback，格式能力取决于系统 WIC codec，未实现预览窗格 handler | ✅ 受限范围 |
 
@@ -367,11 +369,11 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 单元测试 | GoogleTest | **Qt Test** | 与 Qt 类型零摩擦（ADR-008） |
 | OpenCV | 进内核必备 | **启用（CUDA 12.8）** | `JANUS_USE_OPENCV=ON`，`imdecode` 兜底已接入；精度管线待后续切片（ADR-009） |
 
-以下能力仍属待补（与蓝图一致，尚未落地）：
+以下能力仍有范围边界，不能由已实现部分推定完整蓝图完成：
 
 | 维度 | 蓝图 | 现状 | 影响 |
 |------|------|------|------|
-| 渲染 | 金字塔 + 瓦片缓存 | QGraphicsView | 大图性能待补 |
+| 渲染 | 全格式巨图快速区域读取 | TIFF 原生区域读取与通用内存金字塔已实现 | PNG/JPEG 等仍先整图解码；无 overview TIFF 首次读取成本较高 |
 | 插件 | 100 个 | 已滚动落地多批插件；本轮另补 P28、P63、P81 基础范围，P54/P57 为 Windows 安装与 Shell 组件 | 其余条目继续按 Phase C/D 推进 |
 
 ---
@@ -381,8 +383,8 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 1. **内核独立可用**：无任何插件也能打开图片并流畅浏览。✅
 2. **出核硬边界**：任何不属于看图本身的能力，禁用后看图体验完全不受影响。
 3. **功能零丢失**：v1.2 的 112 项扩展能力在 v2.0 全部映射（见[附录 A.2](#a2-v12--v20-能力映射)）。
-4. **大图无卡顿**：GB 级全景图金字塔分块 + LRU 瓦片缓存无卡顿。📋
-5. **崩溃隔离**：in-process 崩溃转储已落地；子进程插件崩溃不导致主程序退出仍待 PluginIPC。🚧
+4. **大图浏览**：已实现有界瓦片显示，8 GiB 逻辑原生 TIFF 通过实际窗口验证；无 overview 文件的首次预览及磁盘吞吐不作普遍无卡顿承诺。
+5. **崩溃隔离**：in-process 崩溃转储已落地；固定 AI 模型由受限 JanusAiWorker 执行并可取消回收。任意第三方插件的通用隔离仍待 PluginIPC / 权限沙箱。
 6. **ABI 向后兼容**：接口虚表 append-only 约定已就位；加载器已消费 manifest `abi` 与 `janus_plugin_abi()` 并拒绝缺失/不匹配插件；插件版本协商 / 降级**尚未实现**。🚧
 7. **测试基线**：核心模块单元测试覆盖率 ≥ 50%。🚧
 
@@ -396,7 +398,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 |------|------|------|
 | OQ-1 | libheif 系统组件 vs 自带库优先级（Windows 版本差异） | 待决 |
 | OQ-2 | psd_sdk vs libpsd / PoDoFo vs QPdfWriter / Breakpad vs Crashpad 三组二选一 | 待决 |
-| OQ-3 | 插件签名机制与插件市场仓库托管/审核流程（P100） | 待决 |
+| OQ-3 | 插件签名机制与插件市场仓库托管/审核流程（P100） | 官方 CMS 签名客户端和 GitHub Release 分发协议已实现；正式资产发布、第三方审核与沙箱尚待运营/后续实现 |
 | OQ-4 | 日志/JSON 库：自研 Logger·Qt JSON vs 蓝图 spdlog·nlohmann 是否统一 | 部分决策（EXIF 已定 libexif，见 ADR-010；Logger/JSON 暂沿用现状，待决） |
 | ~~OQ-5~~ | ~~jpegtran 无损 JPEG 旋转依赖选型~~ | 已决（ADR-011：libjpeg-turbo jpegtran 可选工具依赖，见 §7.2 切片 16） |
 
@@ -520,8 +522,8 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | 编号 | 名称 | 一句话目标 |
 |------|------|-----------|
 | P81 🟠 ✅ 基础 | OCR 文字提取 | Windows.Media.Ocr 离线基础版已完成，依赖系统语言包；Tesseract/PaddleOCR 双引擎、区域/批量仍待补 |
-| P82 ✅ 本地基础范围 | 本地抠图（AI 后端待补） | 纯 Qt 边界连通、自动边缘/手动取样、容差/羽化/净边/反相、透明或证件色背景、异步预览/全尺寸应用、宿主撤销及 `IMattingService` 批处理已完成；复杂背景、发丝真 alpha、修补笔刷与 RMBG/U²-Net/MODNet 等模型后端待补 |
-| P83 | AI 超分辨率 | Real-ESRGAN/SwinIR/GFPGAN |
+| P82 ✅ 本地基础与模型模式 | 本地模型抠图 | 经典边界连通、BiRefNet Lite 通用复杂背景、MODNet 人像发丝、透明或纯色背景、异步预览/原图尺寸应用、取消与宿主撤销已完成。模型按需安装，ONNX Runtime CPU 在受限独立进程运行；通用模式建议 16 GB 系统内存。修补笔刷、模型批处理与证件照自动规格仍待补 |
+| P83 ✅ | AI 超分辨率 | Real-ESRGAN General x4v3 本地 CPU 推理；原生 4×与下采样 2×、真实局部预览、带上下文的分块全图应用、16-bit/透明度、取消与宿主撤销。按需安装，最大输出 32 Mi 像素；GPU 与人脸专用修复不在此范围 |
 | P84 | AI 去噪锐化 | NAFNet/Restormer |
 | P85 | AI 老照片修复上色 | Old-Photos + DeOldify |
 | P86 | AI 风格迁移 | Fast Neural Style |
@@ -530,7 +532,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | P89 | AI 自动分类 | MobileViT 风景/人像/文档/截图 |
 | P90 | AI 智能裁剪 | 显著性检测裁剪建议 |
 | P91 | AI 人脸聚类 | RetinaFace+ArcFace+DBSCAN（本地） |
-| P92 | AI 去水印 | LaMa Inpainting（合规提示） |
+| P92 ✅ 选区消除范围 | AI 修补 | `com.janus.ai-inpaint` 已提供 LaMa 手绘选区消除；自动水印识别不在此范围 |
 | P93 | 屏幕录制 GIF | DXGI Desktop Duplication |
 | P94 | GIF 合成/逐帧编辑 | giflib |
 | P95 | EXIF 编辑 | 修正拍摄时间/型号（libexif） |
@@ -538,7 +540,7 @@ v2.0 总产物 = **内核 7 项 + 100 个插件（分 8 档）+ 统一构建工�
 | P97 | 图标提取 | 从 exe/dll 提取图标 |
 | P98 | 损坏图片修复 | libjpeg-turbo 容错模式 |
 | P99 | 脚本扩展引擎 | Lua 5.4 + sol2（子进程沙箱） |
-| P100 | 插件市场 | 可视化安装/卸载/升级 + 签名验证 |
+| P100 ✅ 官方客户端 | 插件市场 | 官方 CMS 目录/包、安装/升级/用户版本移除、离线导入与重启生效已实现；远端正式发布和第三方审核尚待完成 |
 
 ### A.2 v1.2 → v2.0 能力映射
 

@@ -32,11 +32,14 @@ public:
     // 空图 → 不可绘制态。尺寸变化(换图/旋转)或清空会自动解除 pin(坐标失义);
     // 同尺寸更新(动画换帧)保持 pin。
     void setSource(const QImage& shown);
+    // Bounded original-resolution patch in full display coordinates. Empty
+    // patch means pending pixels; it does not invalidate a pinned coordinate.
+    void setSourceRegion(const QImage& shown, const QRect& region, QSize fullSize);
     // 聚焦的显示像素坐标(loupe 中心对应此像素);越界由采样自然裁剪。
     void setFocusPoint(QPoint centerInImage);
     void setZoom(int factor);                    // 放大倍数，钳 [2,16]，默认 4
     int  zoom() const noexcept { return m_zoom; }
-    bool hasSource() const noexcept { return !m_shown.isNull(); }
+    bool hasSource() const noexcept { return !m_fullSize.isEmpty(); }
     // pin(固定取样点):置位期间宿主不再更新聚焦点(读数/画面冻结)。
     void setPinned(bool on);
     bool isPinned() const noexcept { return m_pinned; }
@@ -86,6 +89,8 @@ private:
     void routeMouse(QMouseEvent* e);       // 按会话/区域分发(转发或自留)
 
     QImage m_shown;              // 采样源(显示帧)
+    QRect m_sourceRegion;
+    QSize m_fullSize;
     QPoint m_center{0, 0};       // 聚焦显示像素
     int    m_zoom = 4;           // 默认档 4×(设计 defaultZoom)
     bool   m_pinned = false;

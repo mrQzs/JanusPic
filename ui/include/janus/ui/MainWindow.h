@@ -110,7 +110,8 @@ public:
     // `--tray-start` 主实例静默启动态:不 show,仅置驻留位并广播(预算本
     // 空无需收敛动作,设计 T9)。
     void startInTrayResidency();
-    bool residentForTest() const { return m_resident; }
+    bool isResident() const noexcept { return m_resident; }
+    bool residentForTest() const { return isResident(); }
 
     // R1/T3.1 测试探针:白屏修复(150ms 延迟加载指示)的行为断言点。
     bool loadingStateVisibleForTest() const;   // StateView 可见且处于 Loading 态
@@ -399,6 +400,7 @@ private:
     QAction*                                  m_floatBarAct   = nullptr;   // 视图菜单开关(持久化)
     SlideshowWindow*                          m_slideshow     = nullptr;   // 幻灯片放映（惰性，WA_DeleteOnClose）
     CompareWindow*                            m_compare       = nullptr;   // 对比选片（惰性，WA_DeleteOnClose）
+    bool                                      m_compareReopenRequested = false; // Coalesced until the previous window is destroyed.
     PluginHubWindow*                          m_pluginHub     = nullptr;   // 插件中心（惰性，WA_DeleteOnClose）
     DualPageWindow*                           m_dualPage      = nullptr;   // 双页阅读（惰性，WA_DeleteOnClose）
     // F21(片3复审高3):从 archive 上下文启动的多图窗口(放映/对比/双页)持一份

@@ -4,6 +4,7 @@
 #include "BrowseModel.h"
 #include "BrowseDetailsView.h"
 #include "ThumbnailGridView.h"
+#include "ThumbnailLoader.h"
 #include "BreadcrumbBar.h"
 #include "VideoThumbQueue.h"   // F27 片5:焦点兜底请求观测
 
@@ -126,6 +127,48 @@ private slots:
         m_ctx->registerBuiltinImageSources();
     }
     void cleanupTestCase() { delete m_ctx; delete m_cfg; }
+
+    void closeReleasesThumbnailsInPersistentBrowserAndReopens() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = QDir(directory.path()).filePath("release.png");
+        writePng(path, 256, 192);
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(directory.path());
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(grid);
+        auto* model = window.findChild<BrowseModel*>();
+        QVERIFY(model);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        grid->selectByPath(path);
+        QVERIFY(!window.findChild<QLabel*>("infoPreview"));
+        QCOMPARE(grid->cachedThumbnailCountForTest(), 0);
+        window.show();
+        QTRY_VERIFY(grid->cachedThumbnailCountForTest() > 0);
+        grid->selectByPath(path);
+        QPointer<QLabel> preview = window.findChild<QLabel*>("infoPreview");
+        QVERIFY(preview);
+        QVERIFY(!preview->pixmap().isNull());
+        window.close();
+        QVERIFY(!window.isVisible());
+        QCOMPARE(grid->cachedThumbnailCountForTest(), 0);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(preview.isNull());
+        const auto loaders = window.findChildren<janus::ui::ThumbnailLoader*>();
+        QVERIFY(!loaders.isEmpty());
+        for (auto* loader : loaders) {
+            QTRY_VERIFY(!loader->busy());
+            const auto state = loader->workState();
+            QCOMPARE(state.pendingDeliveryBytes, 0);
+            QCOMPARE(state.workingImageBytes, 0);
+        }
+        window.show();
+        QTRY_VERIFY(grid->cachedThumbnailCountForTest() > 0);
+        preview = window.findChild<QLabel*>("infoPreview");
+        QVERIFY(preview);
+        QVERIFY(!preview->pixmap().isNull());
+    }
 
     // S-BROWSE 片2:browsebar 本地 QSS 段在位(工具栏/面包屑凹槽/段药丸/
     // 搜索框)——rebuildStyleSheet 整串覆盖式,段丢失即视觉回退。

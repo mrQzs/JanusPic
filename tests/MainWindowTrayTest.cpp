@@ -2,6 +2,7 @@
 // 盘;可用性双向、驻留往返、真退通道、热键切换、--tray-start 压制全在此;
 // Popup 焦点/真图标/注销路径留真机清单,设计 §5)。
 #include "janus/ui/MainWindow.h"
+#include "janus/ui/ApplicationTray.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -50,6 +51,11 @@ struct Env {   // 每用例独立 config+ctx(FileOps 先例的最小化变体)
     }
 };
 
+struct QuitPolicyGuard {
+    bool previous = QApplication::quitOnLastWindowClosed();
+    ~QuitPolicyGuard() { QApplication::setQuitOnLastWindowClosed(previous); }
+};
+
 }  // namespace
 
 class MainWindowTrayTest : public QObject {
@@ -68,6 +74,9 @@ private slots:
     void normalStartupStillRestores();   // 对照:证明压制断言非假绿
     void trayStartDefersLaunchUpdateCheck();
     void assocHintArmsDeferredForEarlyWakeup();   // 片6 复核修正(中1)
+    void applicationTrayRefreshesQuitPolicy();
+    void applicationTrayEmitsResidencyOnlyOnEntry();
+    void applicationTrayCanBeDestroyedByResidencyObserver();
 };
 
 void MainWindowTrayTest::closeToTrayResidencyRoundTrip() {
@@ -306,6 +315,60 @@ void MainWindowTrayTest::assocHintArmsDeferredForEarlyWakeup() {
     QTRY_VERIFY_WITH_TIMEOUT(
         w.findChild<QObject*>(QStringLiteral("launchUpdateChecker")) != nullptr,
         3000);
+}
+
+void MainWindowTrayTest::applicationTrayRefreshesQuitPolicy() {
+    QuitPolicyGuard restorePolicy;
+    Env env;
+    env.cfg.set(QStringLiteral("ui/tray/alwaysShowIcon"), false);
+    ui::MainWindow window(env.ctx.get());
+    ui::ApplicationTray tray(window, *env.ctx);
+    QVERIFY(QApplication::quitOnLastWindowClosed());
+
+    env.cfg.set(QStringLiteral("ui/tray/closeToTray"), true);
+    emit window.trayConfigChanged();
+    QCOMPARE(QApplication::quitOnLastWindowClosed(), !tray.isAvailable());
+    env.cfg.set(QStringLiteral("ui/tray/closeToTray"), false);
+    emit window.trayConfigChanged();
+    QVERIFY(QApplication::quitOnLastWindowClosed());
+}
+
+void MainWindowTrayTest::applicationTrayEmitsResidencyOnlyOnEntry() {
+    QuitPolicyGuard restorePolicy;
+    Env env;
+    env.cfg.set(QStringLiteral("ui/tray/alwaysShowIcon"), false);
+    ui::MainWindow window(env.ctx.get());
+    window.setStartupIntent(ui::MainWindow::StartupIntent::TrayStart);
+    ui::ApplicationTray tray(window, *env.ctx);
+    QSignalSpy entered(&tray, &ui::ApplicationTray::residencyEntered);
+    window.startInTrayResidency();
+    QVERIFY(window.isResident());
+    QCOMPARE(entered.count(), 1);
+    window.startInTrayResidency();
+    QCOMPARE(entered.count(), 1);
+    window.leaveResidencyAndShow();
+    QVERIFY(!window.isResident());
+    QCOMPARE(entered.count(), 1);
+}
+
+void MainWindowTrayTest::applicationTrayCanBeDestroyedByResidencyObserver() {
+    QuitPolicyGuard restorePolicy;
+    Env env;
+    env.cfg.set(QStringLiteral("ui/tray/alwaysShowIcon"), false);
+    env.cfg.set(QStringLiteral("ui/tray/closeToTray"), true);
+    ui::MainWindow window(env.ctx.get());
+    window.setStartupIntent(ui::MainWindow::StartupIntent::TrayStart);
+    auto tray = std::make_unique<ui::ApplicationTray>(window, *env.ctx);
+    connect(tray.get(), &ui::ApplicationTray::residencyEntered, &window,
+            [&tray] { tray.reset(); });
+    window.startInTrayResidency();
+    QVERIFY(!tray);
+    QVERIFY(window.isResident());
+    window.leaveResidencyAndShow();
+    window.close();
+    // The destroyed integration removed its availability callback; closing the
+    // surviving window must not call a dangling capture or enter residency.
+    QVERIFY(!window.isResident());
 }
 
 QTEST_MAIN(MainWindowTrayTest)

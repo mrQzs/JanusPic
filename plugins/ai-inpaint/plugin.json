@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "id": "com.janus.ai-inpaint",
+  "name": "AI Object Removal",
+  "version": "1.0.0",
+  "author": "JanusPic",
+  "license": "Apache-2.0",
+  "abi": "janus-plugin-2.3",
+  "category": "edit",
+  "tier": 7,
+  "load_mode": "in-process",
+  "lazy": false,
+  "depends_on": [],
+  "third_party": ["ONNX Runtime (optional)", "LaMa (optional)", "miniz"],
+  "ui_anchors": ["main_menu/plugins"],
+  "permissions": ["current-image-read", "model-download", "model-storage", "child-process"]
+}

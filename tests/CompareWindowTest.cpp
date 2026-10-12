@@ -3,12 +3,15 @@
 
 #include "CompareWindow.h"
 #include "CompareController.h"
+#include "ImageLoadCoordinator.h"
 #include "CompareStripDelegate.h"
 #include "CullStore.h"
 
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/base/PerfTrace.h"
+#include "janus/core/IImageSource.h"
 
 #include <QtTest>
 #include <QDir>
@@ -21,10 +24,52 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QColorSpace>
+#include <QMutex>
+#include <QScopeGuard>
+#include <QTimer>
+#include <QThread>
+#include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QWindow>
+#include <QSet>
+#include <atomic>
+#include <memory>
 
 using namespace janus::ui;
 
 namespace {
+constexpr auto kPaintDiagnosticEnvironment = "JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS";
+class PaintDiagnosticEnvironment final {
+public:
+    explicit PaintDiagnosticEnvironment(bool enabled)
+        : PaintDiagnosticEnvironment(QByteArray(enabled ? "1" : "0")) {}
+    explicit PaintDiagnosticEnvironment(const QByteArray& value)
+        : m_present(qEnvironmentVariableIsSet(kPaintDiagnosticEnvironment)),
+          m_old(qgetenv(kPaintDiagnosticEnvironment)) {
+        qputenv(kPaintDiagnosticEnvironment, value);
+    }
+    ~PaintDiagnosticEnvironment() {
+        if (m_present) qputenv(kPaintDiagnosticEnvironment, m_old);
+        else qunsetenv(kPaintDiagnosticEnvironment);
+    }
+private:
+    bool m_present;
+    QByteArray m_old;
+};
+janus::base::PerfOptions paintCaptureOptions(const QString& directory) {
+    janus::base::PerfOptions options;
+    options.outputDirectory = directory;
+    options.sampleProcess = false;
+    return options;
+}
+QJsonArray paintDiagnosticEvents(const janus::base::PerfReport& report) {
+    QFile trace(report.tracePath);
+    if (!trace.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(trace.readAll()).object().value("traceEvents").toArray();
+}
 QString writePng(const QDir& dir, const QString& name, Qt::GlobalColor c) {
     QImage img(16, 16, QImage::Format_RGB32);
     img.fill(c);
@@ -32,11 +77,81 @@ QString writePng(const QDir& dir, const QString& name, Qt::GlobalColor c) {
     img.save(p, "PNG");
     return p;
 }
+struct DecodeState {
+    std::atomic_bool release{true}, onGui{false}, timedOut{false}, fail{false};
+    std::atomic_int calls{0}, liveBuffers{0};
+    QColor color{Qt::red};
+};
+struct PixelAllocation {
+    std::shared_ptr<DecodeState> state;
+    uchar* pixels;
+};
+class SlowFullStream final : public janus::core::IImageStream {
+public:
+    explicit SlowFullStream(std::shared_ptr<DecodeState> state) : m_state(std::move(state)) {}
+    QSize size() const noexcept override { return {16, 12}; }
+    QImage readFrame(int = 0) override {
+        ++m_state->calls;
+        if (QThread::currentThread() == qApp->thread()) m_state->onGui.store(true);
+        QElapsedTimer elapsed; elapsed.start();
+        while (!m_state->release.load()) {
+            if (elapsed.elapsed() > 5000) { m_state->timedOut.store(true); return {}; }
+            QThread::msleep(1);
+        }
+        if (m_state->fail.load()) return {};
+        ++m_state->liveBuffers;
+        auto* allocation = new PixelAllocation{m_state, new uchar[16 * 12 * 8]};
+        QImage image(allocation->pixels, 16, 12, 16 * 8, QImage::Format_RGBA64,
+            [](void* info) {
+                auto* allocation = static_cast<PixelAllocation*>(info);
+                --allocation->state->liveBuffers;
+                delete[] allocation->pixels; delete allocation;
+            }, allocation);
+        image.fill(m_state->color);
+        image.setColorSpace(QColorSpace(QColorSpace::SRgb));
+        return image;
+    }
+    QImage readFrameScaled(int, const QSize&) override {
+        QImage image(8, 8, QImage::Format_RGB32); image.fill(m_state->color); return image;
+    }
+private:
+    std::shared_ptr<DecodeState> m_state;
+};
+class SlowFullRegistry final : public janus::core::IImageSourceRegistry {
+public:
+    std::shared_ptr<DecodeState> state(const QString& path) {
+        QMutexLocker lock(&m_mutex);
+        auto& state = m_states[path];
+        if (!state) state = std::make_shared<DecodeState>();
+        return state;
+    }
+    void registerSource(std::shared_ptr<janus::core::IImageSource>) override {}
+    std::unique_ptr<janus::core::IImageStream> open(const QString& path) override {
+        return std::make_unique<SlowFullStream>(state(path));
+    }
+    QStringList supportedExtensions() const override { return {"png"}; }
+    QStringList sourceNames() const override { return {"controlled-full"}; }
+private:
+    QMutex m_mutex;
+    QHash<QString, std::shared_ptr<DecodeState>> m_states;
+};
 }  // namespace
 
 class CompareWindowTest : public QObject {
     Q_OBJECT
 private slots:
+    void paintDiagnosticsRequireBothSwitches_data();
+    void paintDiagnosticsRequireBothSwitches();
+    void deliveredImagesPaintAfterLifecycleResume_data();
+    void deliveredImagesPaintAfterLifecycleResume();
+    void deferredDeletionWithPaintDiagnostics_data();
+    void deferredDeletionWithPaintDiagnostics();
+    void blockedFullDecodeKeepsGuiResponsiveAndCloseDrains();
+    void staleSelectionAndReorderKeepPathPixelIdentity();
+    void closeCancelsSimilaritySortingWithoutLateSelection();
+    void samePathFileChangeRevalidatesVisibleFrame();
+    void currentSelectionRecoversAfterTransientDecodeFailure();
+    void persistentFailureHasBoundedRetriesAndCloseCancelsBackoff();
     void constructsWithDefaults();
     void modeSwitchExpandsPanes();
     void loadIntoActiveChangesPath();
@@ -96,6 +211,338 @@ private:
     }
 };
 
+void CompareWindowTest::paintDiagnosticsRequireBothSwitches_data() {
+    QTest::addColumn<bool>("capture");
+    QTest::addColumn<bool>("diagnostic");
+    QTest::addColumn<QByteArray>("flag");
+    QTest::newRow("both-off") << false << false << QByteArray("0");
+    QTest::newRow("flag-without-capture") << false << true << QByteArray("1");
+    QTest::newRow("capture-without-flag") << true << false << QByteArray("0");
+    QTest::newRow("both-on") << true << true << QByteArray("1");
+    QTest::newRow("leading-zero-disabled") << true << false << QByteArray("01");
+    QTest::newRow("explicit-plus-disabled") << true << false << QByteArray("+1");
+    QTest::newRow("empty-disabled") << true << false << QByteArray();
+    QTest::newRow("leading-space-disabled") << true << false << QByteArray(" 1");
+    QTest::newRow("trailing-space-disabled") << true << false << QByteArray("1 ");
+    QTest::newRow("other-whitespace-disabled") << true << false << QByteArray("\t1\n");
+}
+
+void CompareWindowTest::paintDiagnosticsRequireBothSwitches() {
+    QFETCH(bool, capture);
+    QFETCH(bool, diagnostic);
+    QFETCH(QByteArray, flag);
+    QVERIFY(!janus::base::perfEnabled());
+    QTemporaryDir directory; QVERIFY(directory.isValid());
+    PaintDiagnosticEnvironment environment(flag);
+    std::unique_ptr<janus::base::PerfSession> session;
+    if (capture) {
+        session = std::make_unique<janus::base::PerfSession>(paintCaptureOptions(directory.path()));
+        QVERIFY(session->started());
+    }
+    SlowFullRegistry registry;
+    {
+        CompareWindow window(&registry, {"first", "second"}, 0);
+        // Neither constructor snapshots nor hidden image delivery may create a
+        // native window merely to observe it. No rendering is forced in this test.
+        QCOMPARE(window.internalWinId(), WId(0));
+        QVERIFY(!window.windowHandle());
+        QTRY_VERIFY(!window.decodeCandidate(0).isNull() && !window.decodeCandidate(1).isNull());
+        QCOMPARE(window.internalWinId(), WId(0));
+        QVERIFY(!window.windowHandle());
+        window.controllerForTest()->setZoom(200);
+        window.close(); QTRY_VERIFY(window.drainedForTest());
+    }
+    if (!session) {
+        QVERIFY(QDir(directory.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
+        return;
+    }
+    const auto report = session->stop();
+    QVERIFY2(report.complete, qPrintable(report.error));
+    QCOMPARE(report.droppedEvents, quint64(0));
+    QVERIFY(!report.overflow);
+    int diagnosticEvents = 0;
+    for (const auto& value : paintDiagnosticEvents(report))
+        if (value.toObject().value("name").toString().startsWith("ui.compare.diag.")) ++diagnosticEvents;
+    QCOMPARE(diagnosticEvents > 0, diagnostic);
+}
+
+void CompareWindowTest::deliveredImagesPaintAfterLifecycleResume_data() {
+    QTest::addColumn<bool>("diagnostic");
+    QTest::addColumn<bool>("hidden");
+    QTest::newRow("hidden-diagnostics-off") << false << true;
+    QTest::newRow("hidden-diagnostics-on") << true << true;
+    QTest::newRow("updates-disabled-diagnostics-off") << false << false;
+    QTest::newRow("updates-disabled-diagnostics-on") << true << false;
+}
+
+void CompareWindowTest::deliveredImagesPaintAfterLifecycleResume() {
+    QFETCH(bool, diagnostic);
+    QFETCH(bool, hidden);
+    QTemporaryDir directory; QVERIFY(directory.isValid());
+    PaintDiagnosticEnvironment environment(diagnostic);
+    janus::base::PerfSession session(paintCaptureOptions(directory.path()));
+    QVERIFY(session.started());
+    SlowFullRegistry registry;
+    const auto first = registry.state("first");
+    const auto second = registry.state("second");
+    first->release.store(false); second->release.store(false);
+    first->color = QColor(211, 29, 47, 83);
+    second->color = QColor(17, 183, 53, 123);
+    {
+        CompareWindow window(&registry, {"first", "second"}, 0);
+        const auto release = qScopeGuard([&] { first->release.store(true); second->release.store(true); });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_VERIFY(window.property("perfPaintCount").toULongLong() > 0);
+        QTRY_COMPARE(first->calls.load(), 1);
+        if (hidden) window.hide();
+        else window.setUpdatesEnabled(false);
+        const auto paintsBeforeDelivery = window.property("perfPaintCount").toULongLong();
+        first->release.store(true); second->release.store(true);
+        QTRY_VERIFY(!window.decodeCandidate(0).isNull() && !window.decodeCandidate(1).isNull());
+        QTRY_VERIFY(!window.loadingForTest());
+        QCOMPARE(window.property("perfPaintCount").toULongLong(), paintsBeforeDelivery);
+        QCOMPARE(window.decodeCandidate(0).format(), QImage::Format_RGBA64);
+        QCOMPARE(window.decodeCandidate(0).colorSpace(), QColorSpace(QColorSpace::SRgb));
+        QCOMPARE(window.decodeCandidate(0).pixelColor(0, 0), first->color);
+        QCOMPARE(window.decodeCandidate(1).pixelColor(0, 0), second->color);
+
+        // Only public lifecycle transitions resume normal Qt scheduling. Do not
+        // call update/repaint/render/grab or synthesize paint/expose in the wait.
+        if (hidden) window.show();
+        else window.setUpdatesEnabled(true);
+        QTRY_VERIFY(window.property("perfPaintCount").toULongLong() > paintsBeforeDelivery);
+        QTRY_COMPARE(window.property("perfPaintedPaneCount").toInt(), 2);
+        window.close(); QTRY_VERIFY(window.drainedForTest());
+        QCOMPARE(first->liveBuffers.load(), 0);
+        QCOMPARE(second->liveBuffers.load(), 0);
+    }
+    const auto report = session.stop();
+    QVERIFY2(report.complete, qPrintable(report.error));
+    QCOMPARE(report.droppedEvents, quint64(0));
+    QVERIFY(!report.overflow);
+    int diagnosticEvents = 0, deliveredWhileSuppressed = 0, updateRequests = 0;
+    int paints = 0, exposes = 0;
+    qint64 flags = -1;
+    bool initializedState = false;
+    for (const auto& value : paintDiagnosticEvents(report)) {
+        const auto event = value.toObject();
+        const auto name = event.value("name").toString();
+        const auto args = event.value("args").toObject();
+        if (!name.startsWith("ui.compare.diag.")) continue;
+        ++diagnosticEvents;
+        if (name == "ui.compare.diag.state_flags") {
+            flags = args.value("value").toInteger(); initializedState = true;
+        } else if (name == "ui.compare.diag.update.image_ready") {
+            QVERIFY(initializedState);
+            const qint64 suppressedBit = hidden ? 1 : 2;
+            if (!(flags & suppressedBit)) ++deliveredWhileSuppressed;
+        } else if (name == "ui.compare.diag.widget_event_before"
+                   && args.value("value").toInt() == QEvent::UpdateRequest) ++updateRequests;
+        else if (name == "ui.compare.diag.paint_begin") ++paints;
+        else if (name == "ui.compare.diag.expose_before") ++exposes;
+    }
+    QCOMPARE(diagnosticEvents > 0, diagnostic);
+    if (diagnostic) {
+        QCOMPARE(deliveredWhileSuppressed, 2);
+        QVERIFY(updateRequests > 0);
+        QVERIFY(paints > 0);
+        QVERIFY(exposes > 0);
+    }
+}
+
+void CompareWindowTest::deferredDeletionWithPaintDiagnostics_data() {
+    QTest::addColumn<bool>("diagnostic");
+    QTest::addColumn<bool>("closeDeletes");
+    QTest::newRow("delete-later-diagnostics-off") << false << false;
+    QTest::newRow("delete-later-diagnostics-on") << true << false;
+    QTest::newRow("delete-on-close-diagnostics-off") << false << true;
+    QTest::newRow("delete-on-close-diagnostics-on") << true << true;
+}
+
+void CompareWindowTest::deferredDeletionWithPaintDiagnostics() {
+    QFETCH(bool, diagnostic);
+    QFETCH(bool, closeDeletes);
+    QTemporaryDir directory; QVERIFY(directory.isValid());
+    PaintDiagnosticEnvironment environment(diagnostic);
+    janus::base::PerfSession session(paintCaptureOptions(directory.path()));
+    QVERIFY(session.started());
+    SlowFullRegistry registry;
+    const auto pixels = registry.state("deferred-delete");
+    int destroyed = 0;
+    // Exercise actual DeferredDelete dispatch on heap windows, unlike the
+    // stack-owned lifecycle tests. Sanitizers can also check the freed access;
+    // no allocator assumptions or simulated paint/expose events are required.
+    for (int iteration = 0; iteration < 3; ++iteration) {
+        QPointer<CompareWindow> window = new CompareWindow(&registry, {"deferred-delete"}, 0);
+        const auto cleanup = qScopeGuard([&] { if (window) delete window.data(); });
+        const janus::base::PerfContext context{window->property("perfOperationId").toULongLong(),
+                                               window->property("perfParentId").toULongLong()};
+        connect(window, &QObject::destroyed, this, [&, context] {
+            ++destroyed;
+            janus::base::perfInstant("test.compare.destroyed", context);
+        });
+        window->setAttribute(Qt::WA_DeleteOnClose, closeDeletes);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(!window->decodeCandidate(0).isNull());
+        QTRY_VERIFY(!window->loadingForTest());
+        if (closeDeletes) window->close();
+        else window->deleteLater();
+        // Explicitly deliver the deletion event through CompareWindow::event.
+        // QWidget::event delegates it to QObject::event, which deletes this.
+        if (window) QCoreApplication::sendPostedEvents(window, QEvent::DeferredDelete);
+        QTRY_VERIFY(window.isNull());
+        QCOMPARE(destroyed, iteration + 1);
+        QCOMPARE(pixels->liveBuffers.load(), 0);
+    }
+    const auto report = session.stop();
+    QVERIFY2(report.complete, qPrintable(report.error));
+    QCOMPARE(report.droppedEvents, quint64(0));
+    QVERIFY(!report.overflow);
+    QSet<QString> destroyedOperations;
+    int deletionMarkers = 0;
+    for (const auto& value : paintDiagnosticEvents(report)) {
+        const auto event = value.toObject();
+        const auto name = event.value("name").toString();
+        const auto operation = event.value("args").toObject().value("operationId").toString();
+        if (name == "test.compare.destroyed") {
+            destroyedOperations.insert(operation); ++deletionMarkers;
+        } else if (name.startsWith("ui.compare.diag.")) {
+            QVERIFY2(!destroyedOperations.contains(operation), "Diagnostic accessed a destroyed comparison window");
+        }
+    }
+    QCOMPARE(deletionMarkers, 3);
+    QCOMPARE(destroyedOperations.size(), 3);
+}
+
+void CompareWindowTest::blockedFullDecodeKeepsGuiResponsiveAndCloseDrains() {
+    SlowFullRegistry registry;
+    const auto slow = registry.state("slow");
+    slow->release.store(false);
+    CompareWindow w(&registry, {"slow"}, 0);
+    const auto cleanup = qScopeGuard([&] { slow->release.store(true); });
+    QTRY_COMPARE(slow->calls.load(), 1);
+    QVERIFY(w.decodeCandidate(0).isNull());
+    int ticks = 0;
+    QTimer heartbeat; heartbeat.setInterval(1);
+    connect(&heartbeat, &QTimer::timeout, &w, [&] { ++ticks; });
+    heartbeat.start();
+    w.show();
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);
+    QTRY_VERIFY(ticks > 2);
+    QVERIFY(!slow->onGui.load());
+    w.close();
+    QVERIFY(!w.isVisible());
+    QVERIFY(!w.drainedForTest());
+    slow->release.store(true);
+    QTRY_VERIFY(w.drainedForTest());
+    QVERIFY(!w.loadingForTest());
+    QCOMPARE(slow->liveBuffers.load(), 0);
+    QVERIFY(w.decodeCandidate(0).isNull());
+    QVERIFY(!slow->timedOut.load());
+}
+
+void CompareWindowTest::staleSelectionAndReorderKeepPathPixelIdentity() {
+    SlowFullRegistry registry;
+    const auto slow = registry.state("slow"); slow->release.store(false);
+    const auto green = registry.state("green"); green->color = QColor(10, 220, 20, 83);
+    const auto blue = registry.state("blue"); blue->color = QColor(20, 30, 230, 123);
+    CompareWindow w(&registry, {"slow", "green", "blue"}, 0);
+    const auto cleanup = qScopeGuard([&] { slow->release.store(true); });
+    QTRY_COMPARE(slow->calls.load(), 1);
+    w.controllerForTest()->loadIntoActivePane(2);
+    slow->release.store(true);
+    QTRY_VERIFY(!w.loadingForTest());
+    QVERIFY(w.decodeCandidate(0).isNull());
+    QCOMPARE(w.decodeCandidate(2).pixelColor(0, 0), blue->color);
+    QCOMPARE(w.decodeCandidate(2).format(), QImage::Format_RGBA64);
+    QCOMPARE(w.decodeCandidate(2).colorSpace(), QColorSpace(QColorSpace::SRgb));
+    w.controllerForTest()->reorderCandidates({2, 1, 0});
+    QTRY_VERIFY(!w.decodeCandidate(0).isNull());
+    QCOMPARE(w.controllerForTest()->pathForPane(0), QStringLiteral("blue"));
+    QCOMPARE(w.decodeCandidate(0).pixelColor(0, 0), blue->color);
+    QCOMPARE(blue->calls.load(), 1);
+    QCOMPARE(green->calls.load(), 1);
+    w.close();
+    QTRY_VERIFY(w.drainedForTest());
+    QCOMPARE(slow->liveBuffers.load(), 0);
+    QCOMPARE(green->liveBuffers.load(), 0);
+    QCOMPARE(blue->liveBuffers.load(), 0);
+}
+
+void CompareWindowTest::closeCancelsSimilaritySortingWithoutLateSelection() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const auto paths = makePaths(tmp);
+    janus::base::ConfigStore cfg("JanusPicTest", "CmpCloseSort");
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    CompareWindow w(ctx.imageSources(), paths, 0);
+    auto* button = w.findChild<QPushButton*>("cmpSortSim");
+    QVERIFY(button);
+    button->click();
+    QSignalSpy changed(w.controllerForTest(), &CompareController::changed);
+    w.close();
+    QTRY_VERIFY(w.drainedForTest());
+    QCOMPARE(changed.size(), 0);
+    QVERIFY(!w.loadingForTest());
+}
+
+void CompareWindowTest::samePathFileChangeRevalidatesVisibleFrame() {
+    QTemporaryDir temp; QVERIFY(temp.isValid());
+    const auto path = temp.filePath("changing.bin");
+    QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("a"); file.close();
+    SlowFullRegistry registry;
+    const auto state = registry.state(path);
+    CompareWindow w(&registry, {path}, 0);
+    QTRY_VERIFY(!w.decodeCandidate(0).isNull());
+    QCOMPARE(w.decodeCandidate(0).pixelColor(0, 0), QColor(Qt::red));
+    state->color = Qt::blue;
+    QVERIFY(file.open(QIODevice::WriteOnly)); file.write("changed size"); file.close();
+    w.controllerForTest()->loadIntoActivePane(0);
+    QVERIFY(w.decodeCandidate(0).isNull());
+    QTRY_VERIFY(!w.decodeCandidate(0).isNull());
+    QCOMPARE(w.decodeCandidate(0).pixelColor(0, 0), QColor(Qt::blue));
+    QCOMPARE(state->calls.load(), 2);
+}
+
+void CompareWindowTest::currentSelectionRecoversAfterTransientDecodeFailure() {
+    SlowFullRegistry registry;
+    const auto state = registry.state("recover"); state->fail.store(true);
+    CompareWindow w(&registry, {"recover"}, 0);
+    QTRY_COMPARE(state->calls.load(), 1);
+    QVERIFY(w.decodeCandidate(0).isNull());
+    state->fail.store(false);
+    QTRY_VERIFY(!w.decodeCandidate(0).isNull());
+    QCOMPARE(state->calls.load(), 2);
+    w.close(); QTRY_VERIFY(w.drainedForTest());
+    QCOMPARE(state->liveBuffers.load(), 0);
+}
+
+void CompareWindowTest::persistentFailureHasBoundedRetriesAndCloseCancelsBackoff() {
+    SlowFullRegistry registry;
+    const auto failed = registry.state("permanent"); failed->fail.store(true);
+    CompareWindow bounded(&registry, {"permanent"}, 0);
+    QTRY_VERIFY(!bounded.loadingForTest());
+    QCOMPARE(failed->calls.load(), 3);
+    bounded.controllerForTest()->setZoom(200);
+    QVERIFY(!bounded.loadingForTest());
+    QCOMPARE(failed->calls.load(), 3);
+    bounded.close(); QTRY_VERIFY(bounded.drainedForTest());
+
+    const auto pending = registry.state("backoff"); pending->fail.store(true);
+    CompareWindow closing(&registry, {"backoff"}, 0);
+    auto* loader = closing.findChild<ImageLoadCoordinator*>();
+    QVERIFY(loader);
+    QTRY_COMPARE(pending->calls.load(), 1);
+    QTRY_COMPARE(loader->activeCount(), 0);
+    QVERIFY(loader->busy()); // Only the retry timer remains.
+    closing.close(); QTRY_VERIFY(closing.drainedForTest());
+    QVERIFY(!loader->busy());
+    QCOMPARE(pending->calls.load(), 1);
+}
+
 void CompareWindowTest::constructsWithDefaults() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     const QStringList paths = makePaths(tmp);
@@ -145,6 +592,7 @@ void CompareWindowTest::decodeReturnsImage() {
     ctx.registerBuiltinImageSources();
 
     CompareWindow w(ctx.imageSources(), paths, 0);
+    QTRY_VERIFY(!w.decodeCandidate(0).isNull());
     const QImage img = w.decodeCandidate(0);
     QVERIFY(!img.isNull());
     QCOMPARE(img.size(), QSize(16, 16));

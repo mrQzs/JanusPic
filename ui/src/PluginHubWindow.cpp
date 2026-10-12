@@ -1,8 +1,10 @@
 #include <QCoreApplication>
 #include "PluginHubWindow.h"
+#include "PluginMarketWidget.h"
 #include "janus/plugin/PluginManager.h"
 #include <QCheckBox>
 #include <QColor>
+#include <QCloseEvent>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -62,7 +64,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     m_search->setPlaceholderText(qtTrId("搜索插件 · 名称 / ID / 作者 / 分类"));
     root->addWidget(m_search);
 
-    // 中部三栏：导航 | 主区(列表/市场占位) | 详情抽屉
+    // 中部三栏：导航 | 主区 | 详情抽屉。市场页管理自己的详情。
     auto* mid = new QHBoxLayout;
     m_nav = new QListWidget(this);
     m_nav->setObjectName(QStringLiteral("hubNav"));
@@ -89,24 +91,19 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     m_list->setHeaderLabels({qtTrId("插件"), qtTrId("状态"), qtTrId("启用")});
     m_list->setRootIsDecorated(true);
     m_list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_marketStub = new QWidget(this);
-    m_marketStub->setObjectName(QStringLiteral("hubMarketStub"));
-    auto* stubLay = new QVBoxLayout(m_marketStub);
-    auto* stubLabel = new QLabel(
-        qtTrId("插件市场即将推出%1%1当前版本仅支持本地插件的扫描与启停。")
-            .arg(QLatin1Char('\n')), m_marketStub);
-    stubLabel->setAlignment(Qt::AlignCenter);
-    stubLay->addStretch(1); stubLay->addWidget(stubLabel); stubLay->addStretch(1);
+    m_market = new PluginMarketWidget(plugins, this);
     m_stack->addWidget(m_list);
-    m_stack->addWidget(m_marketStub);
+    m_stack->addWidget(m_market);
     mid->addWidget(m_stack, 1);
 
     auto* drawer = new QWidget(this);
+    m_drawer = drawer;
     drawer->setObjectName(QStringLiteral("hubDrawer"));
     drawer->setFixedWidth(280);
     auto* dLay = new QVBoxLayout(drawer);
     m_drawerBody = new QLabel(qtTrId("选择左侧插件查看详情。"), drawer);
     m_drawerBody->setObjectName(QStringLiteral("hubDrawerBody"));
+    m_drawerBody->setTextFormat(Qt::PlainText);
     m_drawerBody->setWordWrap(true);
     m_drawerBody->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     m_drawerBody->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -124,9 +121,13 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
 
     root->addLayout(mid, 1);
 
-    auto* hint = new QLabel(qtTrId("切换启停将在下次启动生效。"), this);
+    m_localFooter = new QWidget(this);
+    m_localFooter->setObjectName(QStringLiteral("hubLocalFooter"));
+    auto* localFooterLayout = new QVBoxLayout(m_localFooter);
+    localFooterLayout->setContentsMargins(0, 0, 0, 0);
+    auto* hint = new QLabel(qtTrId("切换启停将在下次启动生效。"), m_localFooter);
     hint->setObjectName(QStringLiteral("hubHint"));
-    root->addWidget(hint);
+    localFooterLayout->addWidget(hint);
 
     // 底栏统计 + 操作(打开插件目录/重新扫描,设计 P09 底栏)
     auto* footRow = new QHBoxLayout;
@@ -156,7 +157,8 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
         rebuild();
     });
     footRow->addWidget(rescanBtn);
-    root->addLayout(footRow);
+    localFooterLayout->addLayout(footRow);
+    root->addWidget(m_localFooter);
 
     connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row < 0) return;
@@ -178,11 +180,15 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
 
 void PluginHubWindow::rebuild() {
     if (!m_list || !m_stack) return;
-    m_list->clear();
+    m_drawer->setVisible(m_view != HubView::Market);
+    m_localFooter->setVisible(m_view != HubView::Market);
     if (m_view == HubView::Market) {
-        m_stack->setCurrentWidget(m_marketStub);
+        m_market->setSearch(m_query);
+        m_stack->setCurrentWidget(m_market);
+        m_market->ensureInitialized();
         return;
     }
+    m_list->clear();
     m_stack->setCurrentWidget(m_list);
 
     const QVector<HubItem> filtered = filterHub(m_items, m_view, m_query);
@@ -263,6 +269,7 @@ void PluginHubWindow::setSearch(const QString& q) {
 }
 
 int PluginHubWindow::visibleRowCount() const {
+    if (m_view == HubView::Market) return m_market ? m_market->visibleRowCount() : 0;
     if (!m_list) return 0;
     int n = 0;
     for (int i = 0; i < m_list->topLevelItemCount(); ++i)
@@ -273,14 +280,23 @@ int PluginHubWindow::visibleRowCount() const {
 QString PluginHubWindow::statsText() const { return m_foot ? m_foot->text() : QString(); }
 
 void PluginHubWindow::selectRow(const QString& id) {
+    if (m_view == HubView::Market) { if (m_market) m_market->selectEntry(id); return; }
     for (const HubItem& h : m_items)
         if (h.id == id) { showDetail(h); return; }
 }
 
 bool PluginHubWindow::marketShown() const {
-    return m_stack && m_stack->currentWidget() == m_marketStub;
+    return m_stack && m_stack->currentWidget() == m_market;
 }
 
-QString PluginHubWindow::detailText() const { return m_drawerBody ? m_drawerBody->text() : QString(); }
+QString PluginHubWindow::detailText() const {
+    if (m_view == HubView::Market) return m_market ? m_market->detailText() : QString();
+    return m_drawerBody ? m_drawerBody->text() : QString();
+}
+
+void PluginHubWindow::closeEvent(QCloseEvent* event) {
+    if (m_market) m_market->shutdown();
+    QWidget::closeEvent(event);
+}
 
 }  // namespace janus::ui

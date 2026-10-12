@@ -7,6 +7,7 @@
 #include <QAbstractItemView>
 #include <QIcon>
 #include <QHeaderView>
+#include <QHideEvent>
 #include <QItemSelectionModel>
 #include <QLocale>
 #include <QScrollBar>
@@ -24,6 +25,7 @@ namespace {
 // 列索引：保证表头顺序与每条目 cells 构建顺序不会悄悄错位。
 // 片4:新增缩略列(设计 .det-th 44×32),名称列右移。
 enum Col { Thumb = 0, Name, Type, Mtime, Size, Dim, ColCount };
+constexpr int kFolderRole = Qt::UserRole + 1;
 
 // 名称列上携带条目路径的角色：分组标题行不设置，故据此区分分组/条目。
 QString pathFromIndex(const QModelIndex& index) {
@@ -87,6 +89,7 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
             // 片4 缩略列:文件夹立即给青色 folder 图(palette Highlight
             // =主题强调,与网格剪影同径);图片行留空由可视区请求异步填。
             auto* thumbItem = new QStandardItem();
+            thumbItem->setData(e.isFolder, kFolderRole);
             // 复核中:行高不能靠 uniformRowHeights 猜(首行=分组头无图,
             // 统一高度会裁切缩略)——每条目行显式给缩略档位 sizeHint。
             thumbItem->setSizeHint(QSize(tree->iconSize().width(),
@@ -199,6 +202,7 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
     auto* vq = VideoThumbQueue::instance();
     connect(vq, &VideoThumbQueue::thumbReady, this,
             [this](const QString& path, const QImage& frame) {
+                if (!isVisible() || !m_requested.contains(path)) return;
                 QStandardItem* th = m_thumbByPath.value(path, nullptr);
                 if (!th || !th->icon().isNull()) return;
                 const QIcon icon(QPixmap::fromImage(frame));
@@ -230,7 +234,7 @@ void BrowseDetailsView::setThumbnailLoader(ThumbnailLoader* loader) {
     m_loader->setParent(this);
     connect(m_loader, &ThumbnailLoader::ready, this,
             [this](const QString& path, const QImage& img) {
-                if (img.isNull()) return;
+                if (img.isNull() || !isVisible() || !m_requested.contains(path)) return;
                 QStandardItem* th = m_thumbByPath.value(path, nullptr);
                 if (!th) return;   // 旧目录迟到回投:当前索引无此路径,丢弃
                 const QIcon icon(QPixmap::fromImage(img));
@@ -261,6 +265,7 @@ void BrowseDetailsView::setModel(BrowseModel* model) {
     if (m_model) m_model->disconnect(this);
     m_model = model;
     if (m_model) {
+        connect(m_model, &BrowseModel::sourceChanged, this, &BrowseDetailsView::releaseThumbnails);
         connect(m_model, &BrowseModel::reset, this, [this] {
             // 复位焦点去重态:树重建后即便重选同一路径，也应再次发出焦点
             //（与 ThumbnailGridView::rebuildFromModel 清焦点保持一致）。
@@ -462,6 +467,26 @@ int BrowseDetailsView::thumbRequestPx() const {
 void BrowseDetailsView::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
     scheduleThumbRequests();   // 隐藏期建好的行在此补发可视区请求
+}
+
+void BrowseDetailsView::releaseThumbnails() {
+    if (m_thumbTimer) m_thumbTimer->stop();
+    if (m_loader) m_loader->clearPending();
+    m_requested.clear();
+    m_retried.clear();
+    m_iconCache.clear();
+    m_iconCacheOrder.clear();
+    // The item model also owns QIcon references. Clearing only the cache would
+    // leave every visited row's raster alive in a hidden persistent browser.
+    for (auto it = m_thumbByPath.cbegin(); it != m_thumbByPath.cend(); ++it) {
+        if (it.value() && !it.value()->data(kFolderRole).toBool())
+            it.value()->setIcon({});
+    }
+}
+
+void BrowseDetailsView::hideEvent(QHideEvent* e) {
+    QWidget::hideEvent(e);
+    releaseThumbnails();
 }
 
 void BrowseDetailsView::resizeEvent(QResizeEvent* e) {

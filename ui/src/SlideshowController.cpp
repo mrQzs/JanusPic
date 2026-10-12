@@ -12,6 +12,7 @@ SlideshowController::SlideshowController(QObject* parent) : QObject(parent) {
 }
 
 void SlideshowController::start(const QStringList& paths, int startIndex) {
+    m_finished = false;
     m_paths = paths;
     if (m_paths.isEmpty()) { m_timer->stop(); return; }
     m_index = qBound(0, startIndex, count() - 1);
@@ -25,6 +26,15 @@ void SlideshowController::stop() { m_timer->stop(); }
 
 void SlideshowController::setPlaying(bool on) {
     m_playing = on;
+    if (on && m_finished && count() > 0) {
+        m_finished = false;
+        m_orderPos = 0;
+        // Replay the existing order, including its original shuffle. Pausing
+        // or explicitly choosing another slide must not enter this path.
+        m_index = m_order == Order::Shuffle && m_shuffle.size() == count()
+            ? m_shuffle.first() : 0;
+        emitCurrent();
+    }
     if (on) restartTimerIfPlaying(); else m_timer->stop();
     emit playingChanged(on);
 }
@@ -68,6 +78,7 @@ int SlideshowController::stepInOrder(int delta) {
 
 void SlideshowController::next() {
     if (count() == 0) return;
+    m_finished = false;
     m_index = stepInOrder(+1);
     emitCurrent();
     restartTimerIfPlaying();
@@ -75,6 +86,7 @@ void SlideshowController::next() {
 
 void SlideshowController::previous() {
     if (count() == 0) return;
+    m_finished = false;
     // 语义:回退"当前播放序"的上一段(乱序=洗牌表反向),与设计稿序列
     // 模型一致;不维护跨轮完整历史栈(重洗后仅表首保证是刚放张)。
     m_index = stepInOrder(-1);
@@ -94,12 +106,13 @@ QString SlideshowController::currentPath() const {
 }
 
 void SlideshowController::advance() {
-    if (count() == 0) return;
+    if (count() == 0 || m_finished) return;
     // 播放序末张 + 非循环：停下并宣告结束（顺序=最大索引，乱序=表尾）。
     const bool atOrderEnd = (m_order == Order::Shuffle)
         ? (m_orderPos + 1 >= count())
         : (m_index + 1 >= count());
     if (atOrderEnd && !m_loop) {
+        m_finished = true;
         setPlaying(false);
         emit finished();
         return;   // 停在末张

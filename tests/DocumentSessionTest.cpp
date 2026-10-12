@@ -10,12 +10,14 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QImage>
+#include <QScopeGuard>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QVariantMap>
 
 #include <stdexcept>
+#include <utility>
 
 using namespace janus;
 
@@ -78,6 +80,73 @@ private:
     mutable QMutex m_mutex;
     QStringList m_openOrder;
 };
+
+struct DecodeGate {
+    std::atomic_bool holdOpen{false}, holdRead{false}, timedOut{false};
+    std::atomic_int opens{0}, reads{0}, liveImages{0};
+};
+
+bool waitForGate(const std::atomic_bool& held, DecodeGate& state) {
+    QElapsedTimer timer; timer.start();
+    while (held.load()) {
+        if (timer.elapsed() > 10000) { state.timedOut.store(true); return false; }
+        QThread::msleep(1);
+    }
+    return true;
+}
+
+class GatedStream final : public core::IImageStream {
+public:
+    explicit GatedStream(std::shared_ptr<DecodeGate> state) : m_state(std::move(state)) {}
+    QSize size() const noexcept override { return {8, 8}; }
+    int frameCount() const noexcept override { return 3; }
+    QImage readFrame(int page) override {
+        ++m_state->reads;
+        if (!waitForGate(m_state->holdRead, *m_state)) return {};
+        struct Pixels { std::shared_ptr<DecodeGate> state; uchar data[8 * 8 * 8]; };
+        auto* pixels = new Pixels{m_state, {}};
+        ++m_state->liveImages;
+        QImage image(pixels->data, 8, 8, 8 * 8, QImage::Format_RGBA64, [](void* value) {
+            auto* pixels = static_cast<Pixels*>(value);
+            --pixels->state->liveImages;
+            delete pixels;
+        }, pixels);
+        image.fill(QColor(20 + page, 40, 60, 81));
+        image.setColorSpace(QColorSpace(QColorSpace::SRgb));
+        return image;
+    }
+private:
+    std::shared_ptr<DecodeGate> m_state;
+};
+
+class GatedRegistry final : public core::IImageSourceRegistry {
+public:
+    std::shared_ptr<DecodeGate> state(const QString& path) {
+        QMutexLocker lock(&m_mutex);
+        auto& state = m_states[path];
+        if (!state) state = std::make_shared<DecodeGate>();
+        return state;
+    }
+    void releaseAll() {
+        QMutexLocker lock(&m_mutex);
+        for (const auto& state : std::as_const(m_states)) {
+            state->holdOpen.store(false);
+            state->holdRead.store(false);
+        }
+    }
+    void registerSource(std::shared_ptr<core::IImageSource>) override {}
+    std::unique_ptr<core::IImageStream> open(const QString& path) override {
+        const auto gate = state(path);
+        ++gate->opens;
+        if (!waitForGate(gate->holdOpen, *gate)) return {};
+        return std::make_unique<GatedStream>(gate);
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("gated")}; }
+private:
+    QMutex m_mutex;
+    QHash<QString, std::shared_ptr<DecodeGate>> m_states;
+};
 }  // namespace
 
 class DocumentSessionTest : public QObject {
@@ -136,6 +205,12 @@ private slots:
     void statsTrackHitMissDecodeAndStale();        // R1/T1.1:统计计数器
     void currentDecodePreemptsPrefetchQueue();     // R1/T3.2:优先级插队
     void burstOpensSkipStaleDecodes();             // R1/T3.2:软取消收敛
+    void burstKeepsOnlyLatestUnsubmittedCurrent();
+    void repeatedPendingPathReusesActiveDecode();
+    void repeatedPendingPageReusesActiveDecode();
+    void repeatedPendingPathAfterInvalidateUsesNewGeneration();
+    void cancelledSourceOpenDoesNotReadFrame();
+    void closeDropsQueuedCurrentAndReleasesDelivery();
     void skipInFlightThenReopenRecovers();         // R1/T3.2:skip 补提竞态钉
     void staleSkipDoesNotEvictNewInFlight();       // R1/T3.2 复核:skip 回投 token 校验
     void failureNegativeCacheAvoidsRedecode();     // R1/T4.1:失败负缓存
@@ -976,6 +1051,153 @@ void DocumentSessionTest::currentDecodePreemptsPrefetchQueue() {
     QCOMPARE(reg.openOrder(),
              (QStringList{QStringLiteral("stub://p1"), QStringLiteral("stub://p3"),
                           QStringLiteral("stub://p2")}));
+}
+
+void DocumentSessionTest::burstKeepsOnlyLatestUnsubmittedCurrent() {
+    GatedRegistry registry;
+    const auto hold = registry.state(QStringLiteral("stub://hold"));
+    hold->holdRead.store(true);
+    core::DocumentSession session(&registry, nullptr, nullptr);
+    const auto release = qScopeGuard([&] { registry.releaseAll(); });
+    session.setDecodeThreads(1);
+    session.prefetch({QStringLiteral("stub://hold")});
+    QTRY_COMPARE(hold->reads.load(), 1);
+    for (int i = 0; i < 1000; ++i) {
+        QVERIFY(session.open(QStringLiteral("stub://burst-%1").arg(i)));
+        QCOMPARE(session.queuedDecodesForTest(), 1);
+        QCOMPARE(session.submittedDecodesForTest(), 1);
+    }
+    QCOMPARE(session.statsForTest().skipped, qint64(999));
+    QCOMPARE(session.statsForTest().decodeStarted, qint64(1));
+    hold->holdRead.store(false);
+    QTRY_VERIFY(session.idleForDiagnostics());
+    QCOMPARE(session.currentPath(), QStringLiteral("stub://burst-999"));
+    QVERIFY(!session.currentImage().isNull());
+    QCOMPARE(session.statsForTest().decodeStarted, qint64(2));
+    QCOMPARE(session.statsForTest().decodeFinished, qint64(2));
+    QCOMPARE(registry.state(QStringLiteral("stub://burst-0"))->opens.load(), 0);
+    QCOMPARE(registry.state(QStringLiteral("stub://burst-999"))->opens.load(), 1);
+    QVERIFY(!hold->timedOut.load());
+}
+
+void DocumentSessionTest::repeatedPendingPathReusesActiveDecode() {
+    GatedRegistry registry;
+    const auto gate = registry.state(QStringLiteral("stub://same"));
+    gate->holdRead.store(true);
+    plugin::EventBus bus;
+    int opened = 0;
+    bus.subscribe(QString::fromUtf8(core::topics::kDocumentOpened), [&](const QVariantMap&) { ++opened; });
+    core::DocumentSession session(&registry, &bus, nullptr);
+    const auto release = qScopeGuard([&] { registry.releaseAll(); });
+    QVERIFY(session.open(QStringLiteral("stub://same")));
+    QTRY_COMPARE(gate->reads.load(), 1);
+    const auto revision = session.stateRevision();
+    for (int i = 0; i < 50; ++i) QVERIFY(session.open(QStringLiteral("stub://same")));
+    QVERIFY(session.stateRevision() > revision);
+    QCOMPARE(session.queuedDecodesForTest(), 0);
+    QCOMPARE(session.submittedDecodesForTest(), 1);
+    gate->holdRead.store(false);
+    QTRY_VERIFY(session.idleForDiagnostics());
+    QCOMPARE(opened, 1);
+    QCOMPARE(gate->opens.load(), 1);
+    QCOMPARE(gate->reads.load(), 1);
+    QCOMPARE(session.statsForTest().decodeStarted, qint64(1));
+    QCOMPARE(session.currentImage().format(), QImage::Format_RGBA64);
+    QCOMPARE(session.currentImage().pixelColor(0, 0), QColor(20, 40, 60, 81));
+    QCOMPARE(session.currentImage().colorSpace(), QColorSpace(QColorSpace::SRgb));
+    QVERIFY(!gate->timedOut.load());
+}
+
+void DocumentSessionTest::repeatedPendingPageReusesActiveDecode() {
+    GatedRegistry registry;
+    const auto gate = registry.state(QStringLiteral("stub://pages"));
+    core::DocumentSession session(&registry, nullptr, nullptr);
+    const auto release = qScopeGuard([&] { registry.releaseAll(); });
+    QVERIFY(session.open(QStringLiteral("stub://pages")));
+    QTRY_VERIFY(session.idleForDiagnostics());
+    QCOMPARE(session.pageCount(), 3);
+    gate->holdRead.store(true);
+    session.setCurrentPage(1);
+    QTRY_COMPARE(gate->reads.load(), 2);
+    for (int i = 0; i < 50; ++i) session.setCurrentPage(1);
+    QCOMPARE(session.currentPage(), 0); // Commit remains atomic until completion.
+    gate->holdRead.store(false);
+    QTRY_VERIFY(session.idleForDiagnostics());
+    QCOMPARE(gate->reads.load(), 2);
+    QCOMPARE(session.currentPage(), 1);
+    QCOMPARE(session.currentImage().pixelColor(0, 0), QColor(21, 40, 60, 81));
+    QVERIFY(!gate->timedOut.load());
+}
+
+void DocumentSessionTest::repeatedPendingPathAfterInvalidateUsesNewGeneration() {
+    GatedRegistry registry;
+    const auto gate = registry.state(QStringLiteral("stub://changed"));
+    gate->holdRead.store(true);
+    plugin::EventBus bus;
+    int opened = 0;
+    bus.subscribe(QString::fromUtf8(core::topics::kDocumentOpened), [&](const QVariantMap&) { ++opened; });
+    core::DocumentSession session(&registry, &bus, nullptr);
+    const auto release = qScopeGuard([&] { registry.releaseAll(); });
+    session.setDecodeThreads(1);
+    QVERIFY(session.open(QStringLiteral("stub://changed")));
+    QTRY_COMPARE(gate->reads.load(), 1);
+    session.invalidate(QStringLiteral("stub://changed"));
+    QVERIFY(session.open(QStringLiteral("stub://changed")));
+    QCOMPARE(session.queuedDecodesForTest(), 1);
+    gate->holdRead.store(false);
+    QTRY_VERIFY(session.idleForDiagnostics());
+    QCOMPARE(gate->opens.load(), 2);
+    QCOMPARE(gate->reads.load(), 2);
+    QCOMPARE(opened, 1);
+    QCOMPARE(session.statsForTest().staleDropped, qint64(1));
+    QVERIFY(!session.currentImage().isNull());
+    QVERIFY(!gate->timedOut.load());
+}
+
+void DocumentSessionTest::cancelledSourceOpenDoesNotReadFrame() {
+    GatedRegistry registry;
+    const auto old = registry.state(QStringLiteral("stub://slow-open"));
+    old->holdOpen.store(true);
+    core::DocumentSession session(&registry, nullptr, nullptr);
+    const auto release = qScopeGuard([&] { registry.releaseAll(); });
+    session.setDecodeThreads(2);
+    QVERIFY(session.open(QStringLiteral("stub://slow-open")));
+    QTRY_COMPARE(old->opens.load(), 1);
+    QVERIFY(session.open(QStringLiteral("stub://current")));
+    old->holdOpen.store(false);
+    QTRY_VERIFY(session.idleForDiagnostics());
+    QCOMPARE(old->reads.load(), 0);
+    QCOMPARE(registry.state(QStringLiteral("stub://current"))->reads.load(), 1);
+    QCOMPARE(session.currentPath(), QStringLiteral("stub://current"));
+    QVERIFY(!session.currentImage().isNull());
+    QVERIFY(!old->timedOut.load());
+}
+
+void DocumentSessionTest::closeDropsQueuedCurrentAndReleasesDelivery() {
+    GatedRegistry registry;
+    const auto old = registry.state(QStringLiteral("stub://closing"));
+    old->holdRead.store(true);
+    plugin::EventBus bus;
+    int opened = 0;
+    bus.subscribe(QString::fromUtf8(core::topics::kDocumentOpened), [&](const QVariantMap&) { ++opened; });
+    core::DocumentSession session(&registry, &bus, nullptr);
+    const auto release = qScopeGuard([&] { registry.releaseAll(); });
+    session.setDecodeThreads(1);
+    session.setCacheBudget(0, 0);
+    QVERIFY(session.open(QStringLiteral("stub://closing")));
+    QTRY_COMPARE(old->reads.load(), 1);
+    QVERIFY(session.open(QStringLiteral("stub://never-started")));
+    QCOMPARE(session.queuedDecodesForTest(), 1);
+    session.close();
+    QCOMPARE(session.queuedDecodesForTest(), 0);
+    QVERIFY(!session.idleForDiagnostics());
+    old->holdRead.store(false);
+    QTRY_VERIFY(session.idleForDiagnostics());
+    QCOMPARE(registry.state(QStringLiteral("stub://never-started"))->opens.load(), 0);
+    QCOMPARE(old->liveImages.load(), 0);
+    QCOMPARE(opened, 0);
+    QVERIFY(session.currentImage().isNull());
+    QVERIFY(!old->timedOut.load());
 }
 
 // R1/T3.2:快速连按 5 张(不等 opened)——开跑即过期的任务直接放弃

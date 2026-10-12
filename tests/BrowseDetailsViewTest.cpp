@@ -24,6 +24,35 @@ class BrowseDetailsViewTest : public QObject {
     Q_OBJECT
     janus::base::ConfigStore* m_cfg=nullptr; janus::core::CoreContext* m_ctx=nullptr;
 private slots:
+    void hiddenBrowserDropsItemAndCacheReferencesAndReloads() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        writePng(QDir(directory.path()).filePath("release.png"), 128, 96);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        BrowseDetailsView view;
+        auto* loader = new janus::ui::ThumbnailLoader(m_ctx->imageSources());
+        view.setThumbnailLoader(loader);
+        view.setModel(&model);
+        view.resize(800, 500);
+        view.show();
+        model.setDirectory(directory.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* tree = view.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* items = tree->model();
+        const auto thumbnail = items->index(0, 0, items->index(0, 0));
+        const auto hasIcon = [&] { return !items->data(thumbnail, Qt::DecorationRole).value<QIcon>().isNull(); };
+        QTRY_VERIFY(hasIcon());
+        QSignalSpy results(loader, &janus::ui::ThumbnailLoader::ready);
+        view.hide();
+        QVERIFY(!hasIcon());
+        QTRY_VERIFY(!loader->busy());
+        QVERIFY(!hasIcon());
+        view.show();
+        QTRY_VERIFY(hasIcon());
+        QVERIFY(results.count() > 0); // Fresh decode: no hidden QIcon cache retained.
+    }
     void initTestCase() {
         m_cfg = new janus::base::ConfigStore(QStringLiteral("JanusPicTest"), QStringLiteral("Details"));
         m_ctx = new janus::core::CoreContext(&janus::base::Logger::instance(), m_cfg);
@@ -190,6 +219,8 @@ private slots:
         auto* loader = new janus::ui::ThumbnailLoader(nullptr);  // 只作信号源
         view.setThumbnailLoader(loader);
         view.setModel(&model);
+        view.resize(800, 500);
+        view.show(); // Only requested thumbnails of a visible view are admitted.
         model.setDirectory(tmpA.path());
         QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
         model.setDirectory(tmpB.path());
@@ -212,6 +243,9 @@ private slots:
                                           Q_ARG(QString, oldPath),
                                           Q_ARG(QImage, img)));
         QVERIFY(m->data(thumb, Qt::DecorationRole).value<QIcon>().isNull());
+        // Process the zero-delay visible-request scheduler, then admit the
+        // current path. No codec is running: this loader is a signal source.
+        QCoreApplication::processEvents();
         // 新目录路径回投:路径索引命中 → 回填该行。
         QVERIFY(QMetaObject::invokeMethod(loader, "ready",
                                           Q_ARG(QString, newPath),

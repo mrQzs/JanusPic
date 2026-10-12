@@ -1,22 +1,16 @@
 #pragma once
 
-#include <QCache>
-#include <QFutureWatcher>
-#include <QHash>
 #include <QImage>
-#include <QList>
-#include <QSet>
 #include <QStringList>
-#include <QThreadPool>
 #include <QWidget>
 
-#include <atomic>
 #include <functional>
-#include <memory>
 
 class QFrame;
 class QLabel;
+class QListWidget;
 class QPushButton;
+class QScrollArea;
 class QSlider;
 class QTimer;
 class QVariantAnimation;
@@ -28,6 +22,9 @@ namespace janus::ui {
 
 class SegmentedControl;
 class SlideshowController;
+class SlideshowImageLoader;
+class SlideshowMusicBackend;
+class SlideshowMusicController;
 
 // P15 放映设置（打开时读入、关闭时回传持久化）。
 struct SlideshowSettings {
@@ -37,6 +34,11 @@ struct SlideshowSettings {
     bool loop        = true;
     bool shuffle     = false;
     bool showInfo    = true;
+    QStringList musicFiles;
+    bool musicEnabled = true;
+    int musicVolume = 35;
+    bool musicMuted = false;
+    bool musicLoop = true;
 };
 
 // 全屏恒暗幻灯片呈现窗口。内部非导出类，仅 MainWindow 使用。
@@ -49,13 +51,18 @@ public:
     SlideshowWindow(janus::core::IImageSourceRegistry* sources,
                     const QStringList& paths, int startIndex,
                     const SlideshowSettings& settings,
-                    QWidget* parent = nullptr);
+                    QWidget* parent = nullptr,
+                    SlideshowMusicBackend* musicBackend = nullptr);
     ~SlideshowWindow() override;
 
     SlideshowController* controllerForTest() const { return m_ctrl; }
     // 片2 测试探针:当前会话设置快照(转场/运镜等经 UI-Kit 控件驱动后回读)。
     SlideshowSettings currentSettingsForTest() const { return currentSettings(); }
     QString displayedPathForTest() const { return m_displayedPath; }
+    QImage currentImageForTest() const { return m_current; }
+    // Also used after the native file picker returns. Preserves order and the
+    // controller's local-file validation, duplicate and 64-track limits.
+    void addMusicFiles(const QStringList& paths);
 
     // D9 放映中收藏:MainWindow 起窗后注入供应器,每次使用现查
     // ServiceLocator——favorites 插件运行时卸载后自然降级为隐藏,
@@ -82,20 +89,14 @@ protected:
 
 private:
     class TickBar;
-    struct SlideDecodeResult {
-        quint64 generation = 0;
-        QString path;
-        QImage image;
-        QString exifText;
-        bool stale = false;
-    };
 
     void buildChrome();
     void buildSettingsPopover();
+    void refreshMusicUi();
+    void positionSettingsPopover();
+    void moveMusicSelection(int delta);
     void onIndexChanged(int index, const QString& path);
-    void requestDecode(const QString& path, quint64 generation);
-    void applyDecodedSlide(const SlideDecodeResult& result);
-    void cacheDecodedSlide(const SlideDecodeResult& result);
+    void applyDecodedSlide(const QString& path, const QImage& image, const QString& exifText);
     void onPlayingChanged(bool on);
     void showChrome();
     void hideChrome();
@@ -105,8 +106,10 @@ private:
     SlideshowSettings currentSettings() const;
     QRectF kenBurnsSource(const QImage& img, double progress, int seed) const;
 
-    janus::core::IImageSourceRegistry* m_sources = nullptr;
     SlideshowController* m_ctrl = nullptr;
+    SlideshowImageLoader* m_loader = nullptr;
+    SlideshowMusicController* m_music = nullptr;
+    bool m_musicClosing = false;
     QStringList m_paths;
 
     // 双层交叉转场：previous 淡出 / current 淡入。
@@ -143,6 +146,17 @@ private:
 
     // 放映设置浮层
     QFrame*  m_setPop = nullptr;
+    QScrollArea* m_settingsScroll = nullptr;
+    QWidget* m_settingsBody = nullptr;
+    QListWidget* m_musicList = nullptr;
+    QLabel* m_musicCurrent = nullptr;
+    QLabel* m_musicStatus = nullptr;
+    QLabel* m_musicCount = nullptr;
+    QPushButton* m_musicAdd = nullptr;
+    QPushButton* m_musicRemove = nullptr;
+    QPushButton* m_musicUp = nullptr;
+    QPushButton* m_musicDown = nullptr;
+    QPushButton* m_musicRetry = nullptr;
     QSlider* m_intervalSlider = nullptr;   // 片2:实体为 JanusSlider
     SegmentedControl* m_orderSeg = nullptr;   // 片2:顺序/随机段选
     QLabel*  m_intervalValue = nullptr;
@@ -150,14 +164,6 @@ private:
     QTimer*  m_idleTimer = nullptr;
     QTimer*  m_frameTimer = nullptr;   // 进度/运镜重绘节拍
 
-    QThreadPool m_decodePool;
-    QList<QFutureWatcher<SlideDecodeResult>*> m_decodeWatchers;
-    QSet<QString> m_decodeInFlight;
-    QCache<QString, QImage> m_decoded;
-    QHash<QString, QString> m_exifCache;
-    QStringList m_cacheOrder;
-    std::shared_ptr<std::atomic<quint64>> m_decodeGeneration;
-    bool m_closeWhenIdle = false;
     bool m_closingEmitted = false;
 };
 

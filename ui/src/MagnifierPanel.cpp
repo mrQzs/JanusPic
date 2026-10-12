@@ -247,9 +247,15 @@ void MagnifierPanel::changeEvent(QEvent* e) {
 }
 
 void MagnifierPanel::setSource(const QImage& shown) {
+    setSourceRegion(shown, shown.rect(), shown.size());
+}
+
+void MagnifierPanel::setSourceRegion(const QImage& shown, const QRect& region, QSize fullSize) {
     // 尺寸变化(换图/旋转/清源)→ 固定点坐标失义,自动解除;同尺寸(动画换帧)保持。
-    const bool invalidated = shown.isNull() || shown.size() != m_shown.size();
+    const bool invalidated = fullSize.isEmpty() || fullSize != m_fullSize;
     m_shown = shown;
+    m_sourceRegion = region;
+    m_fullSize = fullSize;
     if (invalidated) setPinned(false);
     update();
 }
@@ -582,7 +588,7 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
     p.fillRect(r, core::oklchToSrgb(0.20, 0.01, 250.0));   // 深底(越界/空图兜底)
 
     if (!m_shown.isNull()) {
-        const QRect imgRect(QPoint(0, 0), m_shown.size());
+        const QRect imgRect = m_sourceRegion.intersected(QRect(QPoint(), m_fullSize));
         // loupe 中心对应 m_center;每侧需 halfSrc 个源像素铺满半个视口。+1 容整数余量。
         const int halfSrc = r.width() / (2 * m_zoom) + 1;
         const QRect want(m_center.x() - halfSrc, m_center.y() - halfSrc,
@@ -598,7 +604,7 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
                 c.y() + (src.y() - m_center.y()) * m_zoom - m_zoom / 2,
                 src.width() * m_zoom, src.height() * m_zoom);
             p.setRenderHint(QPainter::SmoothPixmapTransform, false);   // 像素级清晰
-            p.drawImage(dst, m_shown, src);
+            p.drawImage(dst, m_shown, src.translated(-m_sourceRegion.topLeft()));
             p.setRenderHint(QPainter::Antialiasing);
         }
     }

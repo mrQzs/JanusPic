@@ -1,8 +1,9 @@
-// 插件中心 · 窗口:默认视图 / 搜索过滤 / 视图切换 / 启停回调 / 市场占位 / 详情抽屉 / 统计。
+// 插件中心 · 窗口:本地管理 / 市场切换与共用搜索 / 详情抽屉 / 统计。
 // PluginHubWindow 为 ui/src 私有类,直接编译其源文件。offscreen。注入 FakePluginManager。
 
 #include "PluginHubWindow.h"
 #include "PluginHubModel.h"
+#include "PluginMarketWidget.h"
 
 #include "janus/plugin/PluginManager.h"
 
@@ -72,7 +73,7 @@ private slots:
     void searchFiltersRows();
     void viewSwitchFiltersRows();
     void toggleCallsSetEnabled();
-    void marketShowsStub();
+    void marketShowsStoreAndKeepsLocalViewsSeparate();
     void drawerFillsOnSelect();
     void footStatsText();
     void toggleKeepsActiveVisible();
@@ -130,13 +131,28 @@ void PluginHubWindowTest::toggleCallsSetEnabled() {
     QCOMPARE(f.calls.value(QStringLiteral("P13")), false);
 }
 
-void PluginHubWindowTest::marketShowsStub() {
+void PluginHubWindowTest::marketShowsStoreAndKeepsLocalViewsSeparate() {
     FakePluginManager f = makeFake();
     PluginHubWindow w(&f);
     QVERIFY(!w.marketShown());
     w.setView(HubView::Market);
     QVERIFY(w.marketShown());
-    QVERIFY(w.findChild<QWidget*>(QStringLiteral("hubMarketStub")));
+    auto* market = w.findChild<PluginMarketWidget*>(QStringLiteral("pluginMarketWidget"));
+    QVERIFY(market);
+    QVERIFY(!w.findChild<QWidget*>(QStringLiteral("hubMarketStub")));
+    QVERIFY(w.findChild<QWidget*>(QStringLiteral("hubDrawer"))->isHidden());
+    QVERIFY(w.findChild<QWidget*>(QStringLiteral("hubLocalFooter"))->isHidden());
+    w.setSearch(QStringLiteral("catalog query"));
+    QCOMPARE(market->searchText(), QStringLiteral("catalog query"));
+    QVERIFY(!w.detailText().contains(QStringLiteral("修改显示图")));
+    w.setSearch(QString());
+    w.setView(HubView::Installed);
+    QVERIFY(!w.marketShown());
+    QVERIFY(!w.findChild<QWidget*>(QStringLiteral("hubDrawer"))->isHidden());
+    QVERIFY(!w.findChild<QWidget*>(QStringLiteral("hubLocalFooter"))->isHidden());
+    QCOMPARE(w.visibleRowCount(), 3);
+    w.selectRow(QStringLiteral("P13"));
+    QVERIFY(w.detailText().contains(QStringLiteral("修改显示图")));
 }
 
 void PluginHubWindowTest::drawerFillsOnSelect() {

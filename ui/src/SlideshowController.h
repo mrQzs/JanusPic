@@ -62,6 +62,7 @@ private:
     int  m_index = 0;
     bool m_playing = true;
     bool m_loop = true;
+    bool m_finished = false; // Natural end only; explicit navigation clears it.
     int  m_intervalSec = 5;
     Order m_order = Order::Sequential;
     QVector<int> m_shuffle;   // 乱序播放表（真实索引序列）

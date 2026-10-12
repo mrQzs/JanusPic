@@ -4,11 +4,22 @@
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/IImageSource.h"
 #include "ThumbnailLoader.h"
+#include "VideoThumbQueue.h"
 
 #include <QtTest/QtTest>
 #include <QDir>
 #include <QImage>
+#include <QFile>
+#include <QHideEvent>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QPaintEvent>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <QShowEvent>
 #include <QScrollBar>
 #include <QTemporaryDir>
 
@@ -20,6 +31,61 @@ static void writePng(const QString& p, int w, int h) {
     QVERIFY2(img.save(p, "PNG"), qPrintable(p));
 }
 
+namespace {
+class GatedGridStream : public janus::core::IImageStream {
+public:
+    GatedGridStream(QSemaphore* entered, QSemaphore* release)
+        : m_entered(entered), m_release(release) {}
+    QSize size() const noexcept override { return {32, 32}; }
+    QImage readFrame(int) override {
+        m_entered->release();
+        m_release->acquire();
+        QImage image(32, 32, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        return image;
+    }
+private:
+    QSemaphore* m_entered;
+    QSemaphore* m_release;
+};
+
+class GatedGridRegistry : public janus::core::IImageSourceRegistry {
+public:
+    void registerSource(std::shared_ptr<janus::core::IImageSource>) override {}
+    std::unique_ptr<janus::core::IImageStream> open(const QString& path) override {
+        { QMutexLocker lock(&mutex); openedPaths.append(path); }
+        return std::make_unique<GatedGridStream>(&entered, &release);
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("png")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("gated-grid")}; }
+    QStringList opened() {
+        QMutexLocker lock(&mutex);
+        return openedPaths;
+    }
+    QSemaphore entered, release;
+private:
+    QMutex mutex;
+    QStringList openedPaths;
+};
+
+class PaintRegionObserver : public QObject {
+public:
+    int partialPaints = 0;
+    int fullPaints = 0;
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::Paint) {
+            // Equality after clipping is independent of the production
+            // subtraction check. QRegion::contains(QRect) is only overlap.
+            const QRegion viewport(static_cast<QWidget*>(watched)->rect());
+            const QRegion painted = static_cast<QPaintEvent*>(event)->region().intersected(viewport);
+            if (painted == viewport) ++fullPaints;
+            else ++partialPaints;
+        }
+        return false;
+    }
+};
+} // namespace
+
 class ThumbnailGridViewTest : public QObject {
     Q_OBJECT
     janus::base::ConfigStore* m_cfg = nullptr;
@@ -27,12 +93,181 @@ class ThumbnailGridViewTest : public QObject {
     janus::ui::ThumbnailLoader* m_loader = nullptr;
 private slots:
     void initTestCase() {
+        // UiPerf caches this harness flag on first use. Enable it before any
+        // component is constructed, so the full suite and isolated cases use
+        // the same observation contract without enabling trace collection.
+        qApp->setProperty("janus.perf.observe", true);
         m_cfg = new janus::base::ConfigStore(QStringLiteral("JanusPicTest"), QStringLiteral("Grid"));
         m_ctx = new janus::core::CoreContext(&janus::base::Logger::instance(), m_cfg);
         m_ctx->registerBuiltinImageSources();
         m_loader = new janus::ui::ThumbnailLoader(m_ctx->imageSources());
     }
     void cleanupTestCase() { delete m_loader; delete m_ctx; delete m_cfg; }
+
+    void loaderMayBeDestroyedBeforeGrid() {
+        auto* loader = new janus::ui::ThumbnailLoader(m_ctx->imageSources());
+        auto* view = new ThumbnailGridView;
+        view->setLoader(loader);
+        delete loader;
+        view->clearPixmapCache();
+        view->setCellSize(260);
+        delete view;
+    }
+
+    void videoFailureAndRetryMetadataRemainCurrentWhileHidden() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).filePath(QStringLiteral("clip.mp4"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        BrowseModel model(m_ctx->imageSources());
+        ThumbnailGridView view;
+        view.setModel(&model);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        // Explicit hide event avoids starting a Shell extractor for this
+        // metadata-admission test; no video pixels are required.
+        QHideEvent hidden;
+        QCoreApplication::sendEvent(&view, &hidden);
+        auto* queue = janus::ui::VideoThumbQueue::instance();
+        QVERIFY(QMetaObject::invokeMethod(queue, "thumbFailed", Qt::DirectConnection,
+                    Q_ARG(QString, path), Q_ARG(bool, false)));
+        QVERIFY(view.isVideoFailedForTest(path));
+        QVERIFY(QMetaObject::invokeMethod(queue, "retryEligible", Qt::DirectConnection,
+                    Q_ARG(QString, path)));
+        QVERIFY(!view.isVideoFailedForTest(path));
+        QImage late(256, 256, QImage::Format_ARGB32);
+        late.fill(Qt::red);
+        QVERIFY(QMetaObject::invokeMethod(queue, "thumbReady", Qt::DirectConnection,
+                    Q_ARG(QString, path), Q_ARG(QImage, late)));
+        QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+    }
+
+    void videoQueueInvalidationResetsFailureAdmissionForReopen() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).filePath(QStringLiteral("clip.mp4"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        BrowseModel model(m_ctx->imageSources());
+        ThumbnailGridView view;
+        view.setModel(&model);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        auto* queue = janus::ui::VideoThumbQueue::instance();
+        QVERIFY(QMetaObject::invokeMethod(queue, "thumbFailed", Qt::DirectConnection,
+                    Q_ARG(QString, path), Q_ARG(bool, false)));
+        QVERIFY(view.isVideoFailedForTest(path));
+
+        // Switching to details hides the grid without resetting the shared
+        // queue. Preserve its failure placeholder until retryEligible arrives.
+        QHideEvent hidden;
+        QCoreApplication::sendEvent(&view, &hidden);
+        QVERIFY(view.isVideoFailedForTest(path));
+
+        // Closing the persistent browser invalidates the queue, including its
+        // retry timer. Its caller must also reset view-side failure admission;
+        // otherwise no future repaint can request this path on reopen.
+        queue->invalidate();
+        view.resetVideoFailures();
+        QVERIFY(!view.isVideoFailedForTest(path));
+        QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+        QShowEvent shown;
+        QCoreApplication::sendEvent(&view, &shown);
+        QImage recovered(16, 16, QImage::Format_ARGB32);
+        recovered.fill(Qt::green);
+        QVERIFY(QMetaObject::invokeMethod(queue, "thumbReady", Qt::DirectConnection,
+                    Q_ARG(QString, path), Q_ARG(QImage, recovered)));
+        QCOMPARE(view.cachedThumbnailCountForTest(), 1);
+        QVERIFY(!view.isVideoFailedForTest(path));
+    }
+
+    void defaultBudgetAndSizeChangeDiscardOldPixels() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).filePath(QStringLiteral("only.png"));
+        writePng(path, 24, 24);
+        BrowseModel model(m_ctx->imageSources());
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(600, 400);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 1);
+        QCOMPARE(view.thumbnailBudgetBytesForTest(), 64LL * 1024 * 1024);
+        QVERIFY(view.cachedThumbnailBytesForTest() > 0);
+
+        view.setCellSize(260);
+        QCOMPARE(view.cachedThumbnailCountForTest(), 0);
+        QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+        QImage obsolete(168, 168, QImage::Format_ARGB32);
+        obsolete.fill(Qt::red);
+        QVERIFY(QMetaObject::invokeMethod(m_loader, "ready", Qt::DirectConnection,
+                    Q_ARG(QString, path), Q_ARG(QImage, obsolete)));
+        QCOMPARE(view.cachedThumbnailCountForTest(), 0);
+        view.viewport()->repaint();
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 1);
+        QCOMPARE(view.cachedThumbnailBytesForTest(), 260LL * 260 * 4);
+    }
+
+    void hideDrainsPixelsAndRejectsLateResultsUntilReopened() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = QDir(tmp.path()).filePath(QStringLiteral("only.png"));
+        writePng(path, 24, 24);
+        BrowseModel model(m_ctx->imageSources());
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(600, 400);
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            view.show();
+            QTRY_COMPARE(view.cachedThumbnailCountForTest(), 1);
+            view.hide();
+            QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+            QCOMPARE(view.cachedThumbnailCountForTest(), 0);
+            QImage late(168, 168, QImage::Format_ARGB32);
+            late.fill(Qt::red);
+            QVERIFY(QMetaObject::invokeMethod(m_loader, "ready", Qt::DirectConnection,
+                        Q_ARG(QString, path), Q_ARG(QImage, late)));
+            QTRY_VERIFY(!m_loader->busy());
+            QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+            QCOMPARE(view.cachedThumbnailCountForTest(), 0);
+        }
+    }
+
+    void directoryChangeRejectsOldSourceResults() {
+        QTemporaryDir before, after;
+        QVERIFY(before.isValid());
+        QVERIFY(after.isValid());
+        const QString path = QDir(before.path()).filePath(QStringLiteral("old.png"));
+        writePng(path, 24, 24);
+        BrowseModel model(m_ctx->imageSources());
+        ThumbnailGridView view;
+        view.setLoader(m_loader);
+        view.setModel(&model);
+        view.resize(600, 400);
+        view.show();
+        model.setDirectory(before.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 1);
+        model.setDirectory(after.path());
+        QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+        QImage late(168, 168, QImage::Format_ARGB32);
+        late.fill(Qt::red);
+        QVERIFY(QMetaObject::invokeMethod(m_loader, "ready", Qt::DirectConnection,
+                    Q_ARG(QString, path), Q_ARG(QImage, late)));
+        QTRY_COMPARE(model.state(), BrowseModel::State::Empty);
+        QTRY_VERIFY(!m_loader->busy());
+        QCOMPARE(view.cachedThumbnailCountForTest(), 0);
+        QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+    }
 
     void contentHeightGrowsWithItems() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
@@ -99,6 +334,106 @@ private slots:
         // …但虚拟化保证远不会请求全部 100 张(仅可视行)。
         QVERIFY2(view.cachedThumbnailCountForTest() < 50,
                  qPrintable(QStringLiteral("cached=%1").arg(view.cachedThumbnailCountForTest())));
+    }
+
+    void intermediateDeliveryRepaintsCellAndCompletionWaitsForTargetPaint() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        for (int i = 0; i < 2; ++i)
+            writePng(QDir(tmp.path()).filePath(QStringLiteral("p%1.png").arg(i)), 32, 32);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        GatedGridRegistry registry;
+        janus::ui::ThumbnailLoader loader(&registry);
+        ThumbnailGridView view;
+        const auto release = qScopeGuard([&] { registry.release.release(1000); });
+        view.setLoader(&loader);
+        view.setModel(&model);
+        view.resize(600, 300);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        view.viewport()->repaint();
+        QVERIFY(registry.entered.tryAcquire(janus::base::heavyWorkLimit(), 5000));
+        QVERIFY(view.property("perfPaintCount").isValid());
+        QVERIFY(!view.property("perfVisibleComplete").toBool());
+        QCoreApplication::processEvents();
+        PaintRegionObserver observer;
+        view.viewport()->installEventFilter(&observer);
+        const qint64 fullBefore = view.property("perfFullPaintCount").toLongLong();
+
+        registry.release.release();
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 1);
+        QTRY_VERIFY(observer.partialPaints > 0);
+        QCOMPARE(view.property("perfFullPaintCount").toLongLong(), fullBefore + observer.fullPaints);
+        QVERIFY(!view.property("perfVisibleComplete").toBool());
+
+        // The last ready callback may populate every pixel, but certification
+        // must remain false until paintEvent actually draws the final target.
+        view.setUpdatesEnabled(false);
+        registry.release.release();
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 2);
+        QTRY_VERIFY(!loader.busy());
+        QVERIFY(!view.property("perfVisibleComplete").toBool());
+        view.setUpdatesEnabled(true);
+        view.viewport()->repaint();
+        QTRY_VERIFY(view.property("perfVisibleComplete").toBool());
+        QCOMPARE(view.property("perfVisibleImageCount").toInt(), 2);
+
+        // A direct clear without a model/size change must restore demand.
+        view.clearPixmapCache();
+        QCOMPARE(view.cachedThumbnailCountForTest(), 0);
+        registry.release.release(2);
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 2);
+        QTRY_VERIFY(!loader.busy());
+    }
+
+    void rapidScrollCancelsOldVisibleQueueAndRejectsRunningResults() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        for (int i = 0; i < 100; ++i)
+            writePng(QDir(tmp.path()).filePath(QStringLiteral("p%1.png").arg(i, 3, 10, QLatin1Char('0'))), 32, 32);
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        GatedGridRegistry registry;
+        janus::ui::ThumbnailLoader loader(&registry);
+        QSignalSpy ready(&loader, &janus::ui::ThumbnailLoader::ready);
+        ThumbnailGridView view;
+        const auto release = qScopeGuard([&] { registry.release.release(1000); });
+        view.setLoader(&loader);
+        view.setModel(&model);
+        view.resize(600, 400);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+        view.viewport()->repaint();
+        QVERIFY(registry.entered.tryAcquire(janus::base::heavyWorkLimit(), 5000));
+        QVERIFY(loader.workState().queuedTasks > 0);
+        const QStringList alreadyOpened = registry.opened();
+        QCOMPARE(alreadyOpened.size(), janus::base::heavyWorkLimit());
+
+        // Both codec workers are blocked while the UI moves repeatedly. The
+        // metadata queue for every abandoned viewport must skip file opening.
+        view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum() / 2);
+        view.viewport()->repaint();
+        view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum());
+        view.viewport()->repaint();
+        registry.release.release(1000);
+        QTRY_VERIFY(!loader.busy());
+        QVERIFY(ready.count() > 0);
+        QCOMPARE(view.cachedThumbnailCountForTest(), ready.count());
+        const QStringList opened = registry.opened();
+        QCOMPARE(opened.size(), alreadyOpened.size() + ready.count());
+        for (const auto& emission : ready) {
+            const QString path = emission.at(0).toString();
+            QVERIFY(!alreadyOpened.contains(path));
+            QVERIFY(QFileInfo(path).baseName().mid(1).toInt() >= 90);
+        }
+        view.hide();
+        QCOMPARE(view.cachedThumbnailBytesForTest(), 0);
+        QCOMPARE(loader.workState().pendingDeliveryBytes, qint64(0));
     }
     void selectByPathUpdatesFocusAndSignals() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());

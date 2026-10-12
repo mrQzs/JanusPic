@@ -19,14 +19,14 @@ class TrayFlyoutPanel;
 
 // F14 片3:托盘胶水——持 QSystemTrayIcon + 右键原生 QMenu + 左键
 // TrayFlyoutPanel,聚合为六个外发信号;**不触 MainWindow**(装配接线在
-// main.cpp,片6)。
+// ApplicationTray,片6)。
 //
 // 可用性经构造注入 probe(缺省 isSystemTrayAvailable;一审低2:不留
 // 运行时覆写 setter,测试注入恒 true/false)。左键激活走 Q_INVOKABLE
 // onActivated(测试直调绕真托盘);flyout 数据在每次弹出时现装配
 // (RecentFiles 现读、剪贴板 formats 轻探——零像素,设计 T4)。
-// 源置 ui/src(非 public include 目录)但类导出:app 装配层(main.cpp)
-// 经相对路径窄面引用——F14 托盘装配是 app 职责,不进插件面。
+// 源置 ui/src;应用通过公开的 ApplicationTray 访问生命周期能力。
+// 保留类导出以兼容既有模块内测试及二进制符号。
 class JANUS_UI_API TrayController final : public QObject {
     Q_OBJECT
 public:

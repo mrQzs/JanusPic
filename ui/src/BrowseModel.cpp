@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "BrowseModel.h"
+#include "UiPerf.h"
 #include "janus/core/IImageSource.h"
 #include <QCollator>
 #include <QDir>
@@ -53,6 +54,10 @@ void BrowseModel::setState(State s, const QString& detail) {
 }
 
 void BrowseModel::setDirectory(const QString& dir) {
+    const auto trace = base::perfNewContext();
+    perf::setContext(this, trace);
+    base::perfInstant("ui.browse.scan_submit", trace);
+    if (perf::observing()) setProperty("perfScanReady", false);
     bumpSourceEpoch();                    // 片3:任一源切换入口统一推进
                                           // (F27:旁表清+sourceChanged 同点)
     if (m_mode == SourceMode::Archive) exitArchiveToDisk();   // 隐式退出归档
@@ -74,7 +79,9 @@ void BrowseModel::setDirectory(const QString& dir) {
     // F27 片2:视频扩展快照(静态目录,快照习惯保持——worker 零宿主指针)。
     const QSet<QString> vidExt = janus::core::VideoThumbnailer::videoExtensionsUpper();
     m_watcher->setFuture(QtConcurrent::run(
-        [imgExt, arcExt, vidExt, dir, gen] {
+        [imgExt, arcExt, vidExt, dir, gen, trace] {
+            base::perfInstant("ui.browse.scan_worker_start", trace, qint64(gen));
+            base::PerfScope scope("ui.browse.scan", trace);
             return scan(imgExt, arcExt, vidExt, dir, gen);
         }));
 }
@@ -130,12 +137,15 @@ BrowseModel::ScanResult BrowseModel::scan(const QSet<QString>& imgExt,
 }
 
 void BrowseModel::onScanFinished() {
+    base::PerfScope scope("ui.browse.scan_gui_delivery", perf::context(this));
     if (m_mode != SourceMode::Archive) {
         const ScanResult r = m_watcher->result();
         if (r.generation != m_generation) return;   // 过期结果丢弃（F8）
         if (!r.ok) { setState(State::Error, r.error); m_folders.clear(); m_images.clear(); m_groups.clear(); emit reset(); return; }
         m_folders = r.folders;
         m_images  = r.images;
+        perf::counter(this, "perfScanEntries", "ui.browse.scan_entries", r.folders.size() + r.images.size());
+        if (perf::observing()) setProperty("perfScanReady", true);
         rebuildGroups();
         setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
         emit reset();

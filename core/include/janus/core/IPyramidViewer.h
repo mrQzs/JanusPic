@@ -7,9 +7,7 @@
 
 namespace janus::core {
 
-// Skeleton interface — the actual pyramid renderer + LRU tile cache are
-// future work (see docs §2.1 "渲染引擎"). The interface is declared now so
-// the rest of the system can depend on it without churning.
+// View geometry shared by the pixmap and asynchronous pyramid tile renderers.
 //
 // Note: intentionally NOT JANUS_CORE_API. This is a pure abstract interface
 // implemented outside janus-core (currently janus-ui's ImageView) and consumed

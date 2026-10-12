@@ -27,12 +27,16 @@ if ($Repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
 $exe = Join-Path $BuildDir 'JanusPic.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "Release binary not found: $exe" }
 $thumbnailProvider = Join-Path $BuildDir 'JanusPicThumbnailProvider.dll'
+$aiWorker = Join-Path $BuildDir 'JanusAiWorker.exe'
+if (-not (Test-Path -LiteralPath $aiWorker -PathType Leaf)) {
+    throw "AI worker not found: $aiWorker"
+}
 if (-not (Test-Path -LiteralPath $thumbnailProvider -PathType Leaf)) {
     throw "Explorer thumbnail provider not found: $thumbnailProvider"
 }
 
 if ($CertificateThumbprint) {
-    $ours = @($exe, $thumbnailProvider)
+    $ours = @($exe, $thumbnailProvider, $aiWorker)
     $ours += Get-ChildItem -LiteralPath $BuildDir -Filter 'janus-*.dll' -File | ForEach-Object FullName
     $pluginRoot = Join-Path $BuildDir 'plugins'
     if (Test-Path $pluginRoot) {

@@ -1,10 +1,9 @@
-// 性能/内存基准(不入默认 ctest 门禁,手动跑):
-//   构建后直接执行 bin\<config>\tPerfBenchmark.exe(同目录已有 Qt 部署)。
-// 输出:控制台对齐表(场景|中位耗时|持有期内存增量)+ 工作目录 janus-perf.csv,
-// 供定位内存/性能痛点与建立基线;断言仅设灾难性上界,数值波动不红。
-// 场景矩阵覆盖 A1 16-bit 管线前后对照(8bit vs 16bit 同参),痛点一目了然。
-
+// Process-isolated benchmark; see scripts/run-perf.py. No default CTest timing gate.
 #include "BenchUtil.h"
+#include "DocumentSession.h"
+#include "janus/base/PerfTrace.h"
+#include "janus/base/ThreadPoolTuning.h"
+#include "../libs/ai/src/PerfImageIo.h"
 
 #include "ColorAdjustEngine.h"
 #include "ConvertEngine.h"
@@ -17,6 +16,7 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/IImagePyramid.h"
 #include "janus/core/Precision.h"
 #include "janus/core/QuickSaver.h"
 #include "janus/base/ConfigStore.h"
@@ -33,6 +33,21 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 
+#include <QCommandLineParser>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QHash>
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QSet>
+#include <QSysInfo>
+#include <QThread>
+#include <stdexcept>
+#include <typeinfo>
 #include <array>
 #include <cmath>
 
@@ -134,618 +149,639 @@ convert_engine::DevelopParams fullDevelopParams() {
 
 }  // namespace
 
-class PerfBenchmarkTest : public QObject {
-    Q_OBJECT
-
-    QTemporaryDir m_dir;
-    QString m_png8, m_png16, m_tiff16, m_jpeg;
-    QString m_png8n, m_png16n, m_tiff16n, m_jpegn;   // 片P2:噪声版 fixture
-    QVector<bench::Row> m_rows;
-
-    // 计时 runs 次取中位;结果持有期采内存增量(热身产物先释放再取基线)。
-    void benchImage(const QString& name, int runs,
-                    const std::function<QImage()>& produce) {
-        QImage held = produce();   // 热身
-        held = QImage();
-        const auto before = bench::sampleMemory();
-        std::vector<double> times;
-        for (int i = 0; i < runs; ++i) {
-            QElapsedTimer t; t.start();
-            held = produce();
-            times.push_back(double(t.nsecsElapsed()) / 1e6);
-        }
-        const auto after = bench::sampleMemory();
-        std::sort(times.begin(), times.end());
-        bench::Row r;
-        r.name = name;
-        r.msMin = times.front();
-        r.ms = times[times.size() / 2];
-        r.msMax = times.back();
-        r.memSupported = before.supported && after.supported;
-        r.wsDeltaMB = after.workingSetMB - before.workingSetMB;
-        r.privDeltaMB = after.privateMB - before.privateMB;
-        m_rows << r;
-        held = QImage();
+namespace {
+void require(bool ok, const QString& message) {
+    if (!ok) throw std::runtime_error(message.toUtf8().constData());
+}
+void writeJson(const QString& path, const QJsonObject& value) {
+    QSaveFile file(path);
+    require(file.open(QIODevice::WriteOnly), QStringLiteral("Cannot write: ") + path);
+    const QByteArray bytes = QJsonDocument(value).toJson(QJsonDocument::Indented);
+    require(file.write(bytes) == bytes.size() && file.commit(), QStringLiteral("Incomplete write: ") + path);
+}
+QByteArray fileHash(const QString& path) {
+    QFile file(path);
+    require(file.open(QIODevice::ReadOnly), QStringLiteral("Cannot hash fixture: ") + path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    require(hash.addData(&file), QStringLiteral("Cannot read fixture: ") + path);
+    return hash.result().toHex();
+}
+QJsonObject memoryJson(const bench::MemSample& memory) {
+    QJsonObject result{{"supported", memory.supported}};
+    if (memory.supported) {
+        result["workingSetMiB"] = memory.workingSetMB;
+        result["privateMiB"] = memory.privateMB;
+        result["processLifetimePeakWorkingSetMiB"] = memory.peakMB;
     }
+    return result;
+}
 
-    QImage openVia(core::CoreContext& ctx, const QString& path) {
-        auto s = ctx.imageSources()->open(path);
-        return s ? s->readFrame(0) : QImage();
-    }
-
-    // 片T1.2:分布场景出两行——常规 min/med/max 行 + P95 单值行(CSV 可
-    // 历史对照)。nearest-rank 口径:50 样本下 P95=第 48 个(0 基 47),粒度 ±2%。
-    void emitPercentileRows(const QString& name, std::vector<double> times) {
-        std::sort(times.begin(), times.end());
-        bench::Row full;
-        full.name = name;
-        full.msMin = times.front();
-        full.ms = times[times.size() / 2];
-        full.msMax = times.back();
-        full.memSupported = false;   // 序列场景帧驻缓存,持有期增量无意义
-        m_rows << full;
-        bench::Row p95;
-        p95.name = name + QStringLiteral("-p95");
-        // nearest-rank:P95 = 第 ceil(0.95n) 个样本(n=50 → 第 48 个,0 基 47)。
-        // Codex 复核低级项:原 (n-1)*0.95 截断=0 基 46,系统性低报一位。
-        const size_t rank = size_t(std::ceil(0.95 * double(times.size())));
-        p95.ms = times[std::min(times.size() - 1, std::max<size_t>(1, rank) - 1)];
-        p95.msMin = p95.msMax = p95.ms;
-        p95.memSupported = false;
-        m_rows << p95;
-    }
-
-private slots:
-    void initTestCase() {
-        QVERIFY(m_dir.isValid());
-        QDir dir(m_dir.path());
-        const QImage g8 = makeGradient(QImage::Format_ARGB32);
-        const QImage g16 = makeGradient(QImage::Format_RGBX64);
-        m_png8 = dir.absoluteFilePath(QStringLiteral("g8.png"));
-        m_png16 = dir.absoluteFilePath(QStringLiteral("g16.png"));
-        m_tiff16 = dir.absoluteFilePath(QStringLiteral("g16.tif"));
-        m_jpeg = dir.absoluteFilePath(QStringLiteral("g8.jpg"));
-        QVERIFY(QImageWriter(m_png8, "png").write(g8));
-        QVERIFY(QImageWriter(m_png16, "png").write(g16));
-        QVERIFY(QImageWriter(m_tiff16, "tiff").write(g16));
-        QImageWriter jw(m_jpeg, "jpg"); jw.setQuality(92);
-        QVERIFY(jw.write(g8));
-        qInfo("fixture 12.6MP: png8=%.1fMB png16=%.1fMB tiff16=%.1fMB jpg=%.1fMB",
-              QFile(m_png8).size() / 1048576.0, QFile(m_png16).size() / 1048576.0,
-              QFile(m_tiff16).size() / 1048576.0, QFile(m_jpeg).size() / 1048576.0);
-
-        // ---- 片P2:噪声版 fixture ----
-        const QImage n8 = makeNoise(QImage::Format_ARGB32);
-        const QImage n16 = makeNoise(QImage::Format_RGBX64);
-        // 哨兵像素:期望值由 xorshift32 递推关系离线预计算(种子 0x9E3779B9
-        // 的第 1/2 个输出),锁定种子/遍历顺序不漂移——漂移 = fixture 变体,
-        // 历史数值对照全部失效,必须显式换日期重建基线而非静默通过。
-        QCOMPARE(reinterpret_cast<const QRgb*>(n8.constScanLine(0))[0],
-                 qRgba(25, 70, 12, 255));
-        QCOMPARE(reinterpret_cast<const QRgba64*>(n16.constScanLine(0))[0],
-                 qRgba64(17945, 20748, 21822, 65535));
-        m_png8n = dir.absoluteFilePath(QStringLiteral("n8.png"));
-        m_png16n = dir.absoluteFilePath(QStringLiteral("n16.png"));
-        m_tiff16n = dir.absoluteFilePath(QStringLiteral("n16.tif"));
-        m_jpegn = dir.absoluteFilePath(QStringLiteral("n8.jpg"));
-        QVERIFY(QImageWriter(m_png8n, "png").write(n8));
-        QVERIFY(QImageWriter(m_png16n, "png").write(n16));
-        QVERIFY(QImageWriter(m_tiff16n, "tiff").write(n16));
-        QImageWriter njw(m_jpegn, "jpg"); njw.setQuality(92);
-        QVERIFY(njw.write(n8));
-        // 压缩性红线(灾难兜底量级):噪声版必须显著大于渐变版,否则 fixture
-        // 已退化(如占位渐变/逐行重置种子被行间预测压掉),对照失去意义。
-        // 阈值远低于理论不可压缩体积(png8≈36MB、png16≈72MB、jpg q92 噪声
-        // 数十 MB),只拦「假噪声」级错误,不钉编码器实现细节。tiff16 无压缩
-        // (渐变版即 72MB),不设此断言。
-        QVERIFY2(QFile(m_png8n).size() > 5 * 1024 * 1024,
-                 qPrintable(QStringLiteral("png8-noise 仅 %1B,疑似假噪声")
-                                .arg(QFile(m_png8n).size())));
-        QVERIFY2(QFile(m_png16n).size() > 20 * 1024 * 1024,
-                 qPrintable(QStringLiteral("png16-noise 仅 %1B,疑似假噪声")
-                                .arg(QFile(m_png16n).size())));
-        QVERIFY2(QFile(m_jpegn).size() > 4 * 1024 * 1024,
-                 qPrintable(QStringLiteral("jpeg-noise 仅 %1B,疑似假噪声")
-                                .arg(QFile(m_jpegn).size())));
-        qInfo("fixture noise: png8=%.1fMB png16=%.1fMB tiff16=%.1fMB jpg=%.1fMB",
-              QFile(m_png8n).size() / 1048576.0, QFile(m_png16n).size() / 1048576.0,
-              QFile(m_tiff16n).size() / 1048576.0, QFile(m_jpegn).size() / 1048576.0);
-    }
-
-    void decodeScenarios() {
-        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Bench"));
-        core::CoreContext ctx(&base::Logger::instance(), &cfg);
-        ctx.registerBuiltinImageSources();
-        benchImage(QStringLiteral("decode/jpeg-12MP"), 3,
-                   [&] { return openVia(ctx, m_jpeg); });
-        benchImage(QStringLiteral("decode/png8-12MP"), 3,
-                   [&] { return openVia(ctx, m_png8); });
-        benchImage(QStringLiteral("decode/png16-12MP"), 3,
-                   [&] { return openVia(ctx, m_png16); });
-        benchImage(QStringLiteral("decode/tiff16-12MP"), 3,
-                   [&] { return openVia(ctx, m_tiff16); });
-        // 片P2 噪声对照:压缩格式(jpeg/png)解码耗时依赖内容熵,渐变行
-        // 偏乐观;tiff16 无压缩,理论上内容不敏感,作组内对照。
-        benchImage(QStringLiteral("decode/jpeg-noise"), 3,
-                   [&] { return openVia(ctx, m_jpegn); });
-        benchImage(QStringLiteral("decode/png8-noise"), 3,
-                   [&] { return openVia(ctx, m_png8n); });
-        benchImage(QStringLiteral("decode/png16-noise"), 3,
-                   [&] { return openVia(ctx, m_png16n); });
-        benchImage(QStringLiteral("decode/tiff16-noise"), 3,
-                   [&] { return openVia(ctx, m_tiff16n); });
-    }
-
-    // 片P3:FrameCache 命中与 prefetch 覆盖场景——支撑「预读覆盖 png16 解码
-    // 延迟」的体验结论(07-06 基线待办)。计时语义:close+invalidate 微秒级,
-    // 主体是 open→帧可用(泵事件循环,含 QThreadPool 调度与 GUI 线程回投),
-    // 即用户感知的翻页延迟;fixture 用 png16-noise(P2 论证其解码耗时对真实
-    // 内容较稳)。
-    void cacheAndPrefetchScenarios() {
-        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BenchCache"));
-        core::CoreContext ctx(&base::Logger::instance(), &cfg);
-        ctx.registerBuiltinImageSources();
-        auto* doc = ctx.document();
-
-        // 帧可用等待:open 未命中缓存时 currentImage 先被置空再异步填充,
-        // 空转泵事件直到非空;命中则同步非空,立即返回。
-        const auto waitImage = [&](int timeoutMs) {
-            QElapsedTimer t; t.start();
-            while (doc->currentImage().isNull() && t.elapsed() < timeoutMs)
-                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-            return !doc->currentImage().isNull();
-        };
-        int loadingCount = 0;
-        ctx.eventBus()->subscribe(QStringLiteral("document.loading"),
-                                  [&loadingCount](const QVariantMap&) { ++loadingCount; });
-
-        // 1) miss:invalidate 清缓存后 open——无预读时的翻页感知延迟。
-        benchImage(QStringLiteral("cache/open-miss-png16-noise"), 3, [&] {
-            doc->close();
-            doc->invalidate(m_png16n);
-            if (!doc->open(m_png16n) || !waitImage(15000))
-                qFatal("cache/open-miss 打开失败,基准中止");
-            return doc->currentImage();
-        });
-
-        // 2) hit:上一场景末次解码已回填缓存,重复 open 同路径(重看同一张)。
-        benchImage(QStringLiteral("cache/open-hit-png16-noise"), 3, [&] {
-            doc->close();
-            if (!doc->open(m_png16n) || doc->currentImage().isNull())
-                qFatal("cache/open-hit 未命中缓存:场景前置被破坏,基准中止");
-            return doc->currentImage();
-        });
-
-        // 3) prefetch 完成后翻页:预读留足时间(1500ms ≈ 直解中位 10× 余量),
-        //    open 应同步命中——settleLoading 断言钉死「不走 loading」,任一次
-        //    走异步路径即场景语义不成立(预读未覆盖)。
-        // 计时只包 open→帧可用段:settle 等待(qWait 1500ms ≈ 直解中位 10×
-        // 余量)是场景前置而非被测延迟,不得计入(经 benchImage 会把等待算进
-        // 中位,表格失真)——手工循环构造 Row(leakSlope 先例);帧驻缓存,
-        // 持有期内存增量无意义,标 memSupported=false 显示 n/a。
-        {
-            std::vector<double> times;
-            int settleLoading = 0;
-            for (int i = 0; i < 4; ++i) {   // 1 热身 + 3 计时
-                doc->close();
-                doc->invalidate(m_png16n);
-                doc->prefetch({m_png16n});
-                QTest::qWait(1500);
-                const int before = loadingCount;
-                QElapsedTimer t; t.start();
-                if (!doc->open(m_png16n) || !waitImage(15000))
-                    qFatal("prefetch/settle 打开失败,基准中止");
-                const double ms = double(t.nsecsElapsed()) / 1e6;
-                settleLoading += loadingCount - before;
-                if (i > 0) times.push_back(ms);
+// A preparation-only process writes encoded inputs. Measurement processes never
+// generate, encode or copy fixtures. The runner verifies all hashes beforehand.
+void prepareFixtures(const QString& root, const QString& photoSource) {
+    QDir dir(root);
+    require(!dir.exists() || dir.entryList(QDir::NoDotAndDotDot | QDir::AllEntries).isEmpty(),
+            QStringLiteral("Fixture directory must be new or empty: ") + root);
+    require(dir.mkpath(QStringLiteral("nav")) && dir.mkpath(QStringLiteral("burst")),
+            QStringLiteral("Cannot create fixture directory"));
+    QJsonArray entries;
+    const auto add = [&](const QString& name, QSize size, int bits, const char* pattern) {
+        const QString path = dir.filePath(name);
+        entries.append(QJsonObject{{"path", name}, {"size", double(QFileInfo(path).size())},
+            {"sha256", QString::fromLatin1(fileHash(path))}, {"width", size.width()},
+            {"height", size.height()}, {"channelBits", bits}, {"pattern", QString::fromLatin1(pattern)}});
+    };
+    QImageReader photoReader(photoSource);
+    const QSize photoSize = photoReader.size();
+    require(!photoSource.isEmpty() && photoReader.format() == "jpeg" && !photoSize.isEmpty(),
+            "Preparation requires a readable JPEG --photo-source photograph");
+    require(QFile::copy(photoSource, dir.filePath("photo.jpg")), "Cannot copy photograph fixture");
+    add("photo.jpg", photoSize, 8, "user-photograph-encoded-original");
+    for (const bool noise : {false, true}) {
+        for (const bool deep : {false, true}) {
+            const auto format = deep ? QImage::Format_RGBX64 : QImage::Format_ARGB32;
+            const QImage image = noise ? makeNoise(format) : makeGradient(format);
+            require(!image.isNull(), QStringLiteral("Fixture allocation failed"));
+            const QString stem = QString(noise ? "n" : "g") + (deep ? "16" : "8");
+            const QStringList formats = deep ? QStringList{"png", "tif"} : QStringList{"png", "jpg"};
+            for (const QString& suffix : formats) {
+                const QString name = stem + '.' + suffix;
+                QImageWriter writer(dir.filePath(name), suffix == "tif" ? QByteArray("tiff") : suffix.toLatin1());
+                if (suffix == "jpg") writer.setQuality(92);
+                require(writer.write(image), QStringLiteral("Fixture encode failed: ") + writer.errorString());
+                add(name, image.size(), deep ? 16 : 8, noise ? "xorshift32-9e3779b9" : "gradient-v1");
             }
-            std::sort(times.begin(), times.end());
-            bench::Row r;
-            r.name = QStringLiteral("prefetch/settle-then-open-png16-noise");
-            r.msMin = times.front();
-            r.ms = times[times.size() / 2];
-            r.msMax = times.back();
-            m_rows << r;
-            QVERIFY2(settleLoading == 0,
-                     qPrintable(QStringLiteral("prefetch 后 open 走了 %1 次 loading:预读未覆盖")
-                                    .arg(settleLoading)));
-        }
-
-        // 4) prefetch 提交后立即翻页(预读只完成一半):in-flight 去重应共享
-        //    同一次解码(不双解),感知延迟 ≈ miss,不得劣化为两次解码。
-        benchImage(QStringLiteral("prefetch/immediate-open-png16-noise"), 3, [&] {
-            doc->close();
-            doc->invalidate(m_png16n);
-            doc->prefetch({m_png16n});
-            if (!doc->open(m_png16n) || !waitImage(15000))
-                qFatal("prefetch/immediate 打开失败,基准中止");
-            return doc->currentImage();
-        });
-    }
-
-    // 片T1.2(规划R1):UI 级翻页延迟 harness——审核报告两处「需要实测」之一。
-    // 三场景:cold(纯 miss 的 P50/P95 分布,T2 降采样前后对照主指标)/
-    // warm(缓存全热连翻,预读覆盖上限)/burst(快速连按收敛总耗时,T3.2
-    // 软取消前后对照主指标)。计时语义与 P3 一致:open→currentImage 可用
-    // (泵事件 5ms 粒度)。fixture:12.6MP 噪声裁 3MP 存 jpeg 后复制 50 份
-    // 路径副本——FrameCache 按路径作键,内容相同不影响 miss 语义,免生成
-    // 50 张独立噪声的分钟级成本。
-    void navScenarios() {
-        QDir dir(m_dir.path());
-        QStringList navPaths;
-        {
-            const QImage noise3mp =
-                makeNoise(QImage::Format_ARGB32).copy(0, 0, 2048, 1536);
-            const QString base = dir.absoluteFilePath(QStringLiteral("nav-00.jpg"));
-            QImageWriter w(base, "jpg");
-            w.setQuality(92);
-            if (!w.write(noise3mp)) qFatal("nav fixture 写入失败,基准中止");
-            navPaths << base;
-            for (int i = 1; i < 50; ++i) {
-                const QString p = dir.absoluteFilePath(
-                    QStringLiteral("nav-%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
-                if (!QFile::copy(base, p)) qFatal("nav fixture 复制失败,基准中止");
-                navPaths << p;
+            if (noise && !deep) {
+                require(image.pixel(0, 0) == qRgba(25, 70, 12, 255), QStringLiteral("Noise sentinel changed"));
+                const QImage nav = image.copy(0, 0, 2048, 1536);
+                const QString first = QStringLiteral("nav/nav-00.jpg");
+                QImageWriter writer(dir.filePath(first), "jpg"); writer.setQuality(92);
+                require(writer.write(nav), QStringLiteral("Navigation fixture encode failed"));
+                add(first, nav.size(), 8, "noise-crop-3mp");
+                for (int i = 1; i < 50; ++i) {
+                    const QString name = QStringLiteral("nav/nav-%1.jpg").arg(i, 2, 10, QLatin1Char('0'));
+                    require(QFile::copy(dir.filePath(first), dir.filePath(name)), QStringLiteral("Navigation fixture copy failed"));
+                    add(name, nav.size(), 8, "noise-crop-3mp");
+                }
+            }
+            if (noise && deep) {
+                require(reinterpret_cast<const QRgba64*>(image.constScanLine(0))[0]
+                            == qRgba64(17945, 20748, 21822, 65535), QStringLiteral("Deep noise sentinel changed"));
+                for (int i = 0; i < 10; ++i) {
+                    const QString name = QStringLiteral("burst/burst-%1.png").arg(i);
+                    require(QFile::copy(dir.filePath("n16.png"), dir.filePath(name)), QStringLiteral("Burst fixture copy failed"));
+                    add(name, image.size(), 16, "noise-12mp");
+                }
             }
         }
-
-        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BenchNav"));
-        core::CoreContext ctx(&base::Logger::instance(), &cfg);
-        ctx.registerBuiltinImageSources();
-        auto* doc = ctx.document();
-        const auto waitImage = [&](int timeoutMs) {
-            QElapsedTimer t; t.start();
-            while (doc->currentImage().isNull() && t.elapsed() < timeoutMs)
-                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-            return !doc->currentImage().isNull();
-        };
-        int loadingCount = 0;
-        ctx.eventBus()->subscribe(QStringLiteral("document.loading"),
-                                  [&loadingCount](const QVariantMap&) { ++loadingCount; });
-
-        // 1) cold:全新会话逐张 open——纯 miss 翻页延迟分布(DocumentSession
-        //    不自动预读,预读是 UI 层显式调用,此处不调即「冷」)。
-        {
-            std::vector<double> times;
-            for (const QString& p : navPaths) {
-                doc->close();
-                QElapsedTimer t; t.start();
-                if (!doc->open(p) || !waitImage(15000))
-                    qFatal("nav/seq-cold 打开失败,基准中止");
-                times.push_back(double(t.nsecsElapsed()) / 1e6);
-            }
-            emitPercentileRows(QStringLiteral("nav/seq-50-cold-3MP"), times);
-        }
-
-        // 2) warm:预算调大避开 LRU 逐出(50×12MB=600MB > 默认 256MB,先设
-        //    预算再 prefetch——setBudget 会 clear),预读全部并留足 settle;
-        //    连翻断言 0 次 loading——任一 miss 即场景前置破坏(甄别性断言,
-        //    红仪式:settle=0 必红)。
-        {
-            doc->setCacheBudget(1024LL * 1024 * 1024, 64LL * 1024 * 1024);
-            doc->prefetch(navPaths);
-            // settle 8s:50 张 3MP jpeg / 2 线程 ≈ 0.6s 的 12× 余量(红仪式:
-            // 置 0 时连翻走 45 次 loading 被断言抓住,甄别力已验证)。
-            QTest::qWait(8000);
-            const int before = loadingCount;
-            std::vector<double> times;
-            for (const QString& p : navPaths) {
-                doc->close();
-                QElapsedTimer t; t.start();
-                if (!doc->open(p) || !waitImage(15000))
-                    qFatal("nav/seq-warm 打开失败,基准中止");
-                times.push_back(double(t.nsecsElapsed()) / 1e6);
-            }
-            QVERIFY2(loadingCount - before == 0,
-                     qPrintable(QStringLiteral("warm 连翻走了 %1 次 loading:预读未覆盖")
-                                    .arg(loadingCount - before)));
-            emitPercentileRows(QStringLiteral("nav/seq-50-warm-3MP"), times);
-        }
-
-        // 3) burst:12.6MP png16 噪声副本×10,连发 open 不等各自完成——
-        //    首 open→末图可用的收敛总耗时。现状:过期任务无取消,10 张全解
-        //    (2 线程串行 5 轮);T3.2 软取消后应显著下降,是其前后对照主指标。
-        {
-            QStringList burst;
-            burst << m_png16n;
-            for (int i = 1; i < 10; ++i) {
-                const QString p = dir.absoluteFilePath(
-                    QStringLiteral("burst-%1.png").arg(i));
-                if (!QFile::exists(p) && !QFile::copy(m_png16n, p))
-                    qFatal("burst fixture 复制失败,基准中止");
-                burst << p;
-            }
-            std::vector<double> times;
-            for (int round = 0; round < 4; ++round) {   // 1 热身 + 3 计时
-                doc->close();
-                for (const QString& p : burst) doc->invalidate(p);
-                QElapsedTimer t; t.start();
-                for (const QString& p : burst)
-                    if (!doc->open(p)) qFatal("nav/burst 打开失败,基准中止");
-                if (!waitImage(60000)) qFatal("nav/burst 末图超时,基准中止");
-                if (doc->currentPath() != burst.last())
-                    qFatal("nav/burst 末图路径不符,基准中止");
-                const double ms = double(t.nsecsElapsed()) / 1e6;
-                if (round > 0) times.push_back(ms);
-                // 轮间排空(Codex 复核中级项):waitImage 只等到末图可用,同批
-                // 中间图可能仍在另一线程解码;不排空则下一轮 invalidate 允许
-                // 重复提交,旧任务占线程池污染计时。1.2s ≈ 尾部最多 8 张
-                //(2 线程 ×~120ms/张)的 2.5× 余量。
-                QTest::qWait(1200);
-            }
-            std::sort(times.begin(), times.end());
-            bench::Row r;
-            r.name = QStringLiteral("nav/burst-10-12MP-converge");
-            r.msMin = times.front();
-            r.ms = times[times.size() / 2];
-            r.msMax = times.back();
-            r.memSupported = false;
-            m_rows << r;
-        }
     }
+    require(QFileInfo(dir.filePath("n8.png")).size() > 5 * 1024 * 1024
+                && QFileInfo(dir.filePath("n16.png")).size() > 20 * 1024 * 1024
+                && QFileInfo(dir.filePath("n8.jpg")).size() > 4 * 1024 * 1024,
+            QStringLiteral("Noise fixture is unexpectedly compressible"));
+    writeJson(dir.filePath("fixture-manifest.json"), {{"schema", 1}, {"generator", "janus-perf-v2"},
+        {"qtVersion", QString::fromLatin1(qVersion())}, {"createdAtUtc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+        {"entries", entries}, {"cacheSemantics", "Files were generated and verified; OS cache is uncontrolled, never disk-cold."}});
+}
 
-    void displayScenarios() {
-        const QImage deep = makeGradient(QImage::Format_RGBA64);
-        benchImage(QStringLiteral("display/rgba64-to-argb32"), 3,
-                   [&] { return deep.convertToFormat(QImage::Format_ARGB32); });
-        benchImage(QStringLiteral("display/rotate90-rgba64"), 3, [&] {
-            QTransform t; t.rotate(90);
-            return deep.transformed(t, Qt::FastTransformation);
-        });
-    }
-
-    // T12:resize/rotate 标量核行块并行探针——auto(0)与串行(1)成对,
-    // 并行收益一目了然;6MP 3000×2000 与 A/B 留档同口径(77ms/867ms 串行
-    // 基线,docs/perf/2026-07-10-opencv-replacement-ab.md)。nearest 与
-    // Lanczos4 分开报数(成本差一个量级,设计门一审低③)。
-    void editKernelScenarios() {
-        using janus::imgkernel::Kernel;
-        using janus::imgkernel::resample;
-        using janus::imgkernel::rotateLanczos;
-        const QImage noise = makeNoise(QImage::Format_ARGB32_Premultiplied);
-        const QImage src6mp = noise.copy(0, 0, 3000, 2000);
-        const QSize half(1500, 1000);
-        benchImage(QStringLiteral("edit/resample-6mp-lanczos4-serial"), 3,
-                   [&] { return resample(src6mp, half, Kernel::Lanczos4, 1); });
-        benchImage(QStringLiteral("edit/resample-6mp-lanczos4-auto"), 3,
-                   [&] { return resample(src6mp, half, Kernel::Lanczos4, 0); });
-        benchImage(QStringLiteral("edit/resample-6mp-nearest-serial"), 3,
-                   [&] { return resample(src6mp, half, Kernel::Nearest, 1); });
-        benchImage(QStringLiteral("edit/resample-6mp-nearest-auto"), 3,
-                   [&] { return resample(src6mp, half, Kernel::Nearest, 0); });
-        const QImage plain = src6mp.convertToFormat(QImage::Format_ARGB32);
-        const QPointF c(plain.width() / 2.0, plain.height() / 2.0);
-        // 45° expand 尺寸与 GeometryEngine 同款 ceil 公式(6MP → 3536×3536)。
-        const double rad = qDegreesToRadians(45.0);
-        const double ac = std::abs(std::cos(rad)), as = std::abs(std::sin(rad));
-        const QSize dsize(
-            int(std::ceil(plain.width() * ac + plain.height() * as - 1e-9)),
-            int(std::ceil(plain.width() * as + plain.height() * ac - 1e-9)));
-        const QPointF shift(dsize.width() / 2.0 - c.x(),
-                            dsize.height() / 2.0 - c.y());
-        benchImage(QStringLiteral("edit/rotate-6mp-45-serial"), 3,
-                   [&] { return rotateLanczos(plain, 45.0, dsize, c, shift, 1); });
-        benchImage(QStringLiteral("edit/rotate-6mp-45-auto"), 3,
-                   [&] { return rotateLanczos(plain, 45.0, dsize, c, shift, 0); });
-    }
-
-    void colorAdjustScenarios() {
-        const QImage src8 = makeGradient(QImage::Format_ARGB32);
-        const QImage src16 = makeGradient(QImage::Format_RGBA64);
-        const auto p = fullColorParams();
-        benchImage(QStringLiteral("color/full-8bit"), 3,
-                   [&] { return color_adjust::apply(src8, p); });
-        benchImage(QStringLiteral("color/full-16bit"), 3,
-                   [&] { return color_adjust::apply(src16, p); });
-        color_adjust::Params clarity; clarity.clarity = 50;
-        benchImage(QStringLiteral("color/clarity-conv-8bit"), 3,
-                   [&] { return color_adjust::apply(src8, clarity); });
-        benchImage(QStringLiteral("color/clarity-conv-16bit"), 3,
-                   [&] { return color_adjust::apply(src16, clarity); });
-    }
-
-    void convertScenarios() {
-        const QImage src8 = makeGradient(QImage::Format_ARGB32);
-        const QImage src16 = makeGradient(QImage::Format_RGBA64);
-        const auto p = fullDevelopParams();
-        benchImage(QStringLiteral("develop/full-8bit"), 3,
-                   [&] { return convert_engine::develop(src8, p); });
-        benchImage(QStringLiteral("develop/full-16bit"), 3,
-                   [&] { return convert_engine::develop(src16, p); });
-        benchImage(QStringLiteral("encode/prepare-tiff16-from16"), 3, [&] {
-            return convert_engine::prepareForEncode(
-                src16, QStringLiteral("tiff"), 16, QStringLiteral("sRGB"));
-        });
-    }
-
-    void filterAndMosaicScenarios() {
-        filters::Lut3D lut;
-        QString cube = QStringLiteral("LUT_3D_SIZE 17\n");
-        for (int b = 0; b < 17; ++b)
-            for (int g = 0; g < 17; ++g)
-                for (int r = 0; r < 17; ++r)
-                    cube += QStringLiteral("%1 %2 %3\n")
-                                .arg(1.0 - r / 16.0).arg(g / 16.0).arg(b / 16.0);
-        QVERIFY(lut.loadFromCubeText(cube));
-        const QImage src8 = makeGradient(QImage::Format_ARGB32);
-        const QImage src16 = makeGradient(QImage::Format_RGBA64);
-        benchImage(QStringLiteral("lut3d/17-8bit"), 3,
-                   [&] { return lut.apply(src8, 1.0); });
-        benchImage(QStringLiteral("lut3d/17-16bit"), 3,
-                   [&] { return lut.apply(src16, 1.0); });
-        const QRect region(kW / 4, kH / 4, kW / 2, kH / 2);
-        benchImage(QStringLiteral("mosaic/gauss-center-16bit"), 3, [&] {
-            return mosaic::applyRegion(src16, region, mosaic::Style::GaussianBlur, 24);
-        });
-        // 片17 滑窗化灾难兜底:朴素 O(radius) 实现此场景 4.2s,滑窗后 236ms;
-        // 上界 2000ms 仅拦复杂度回退,数值波动不红(本文件断言惯例)。
-        QVERIFY2(m_rows.last().ms < 2000.0,
-                 qPrintable(QStringLiteral("mosaic 高斯 %1ms:疑似滑窗退化为朴素 O(radius)")
-                                .arg(m_rows.last().ms)));
-    }
-
-    // 片P4:缺口场景——HSL 八域最坏路径 + mosaic 全图 deep blur(滑窗收益
-    // 上限:面积为中心场景 2×,strength 48 为 24 的 2×,滑窗 O(1)/px 应只随
-    // 面积近线性、与半径无关)。
-    void gapScenarios() {
-        const QImage src8 = makeGradient(QImage::Format_ARGB32);
-        const QImage src16 = makeGradient(QImage::Format_RGBA64);
-        const auto worst = hsl8WorstParams();
-        // 场景语义自检(小图 256²,一次性):八域输出必须区别于 2 域的
-        // fullColorParams——参数搭错(漏填域)会让本场景静默退化为已有
-        // full 场景的重复,数据表看似合理实则测错路径。
-        const QImage probe = src8.copy(0, 0, 256, 256);
-        QVERIFY2(color_adjust::apply(probe, worst) !=
-                     color_adjust::apply(probe, fullColorParams()),
-                 "hsl8-worst 参数与 2 域 full 输出一致:八域未真正全开,场景语义不成立");
-        benchImage(QStringLiteral("color/hsl8-worst-8bit"), 3,
-                   [&] { return color_adjust::apply(src8, worst); });
-        benchImage(QStringLiteral("color/hsl8-worst-16bit"), 3,
-                   [&] { return color_adjust::apply(src16, worst); });
-
-        benchImage(QStringLiteral("mosaic/gauss-full-16bit-s48"), 3, [&] {
-            return mosaic::applyRegion(src16, QRect(0, 0, kW, kH),
-                                       mosaic::Style::GaussianBlur, 48);
-        });
-        // 灾难兜底(惯例同片17):中心场景(6.3MP)滑窗后 ~236ms,全图 2×
-        // 面积应 ~2× 量级;上界只拦复杂度回退(朴素 O(radius) 在 s48 全图
-        // 会是数十秒),数值波动不红。
-        QVERIFY2(m_rows.last().ms < 2500.0,
-                 qPrintable(QStringLiteral("mosaic 全图 %1ms:疑似滑窗退化")
-                                .arg(m_rows.last().ms)));
-    }
-
-    void exportScenarios() {
-        const QImage src16 = makeGradient(QImage::Format_RGBA64);
-        const QImage src8 = makeGradient(QImage::Format_ARGB32);
-        int seq = 0;
-        benchImage(QStringLiteral("export/png16-write"), 3, [&] {
-            const QString p = core::QuickSaver::save(
-                src16, m_dir.path(), QStringLiteral("bench16_%1").arg(seq++),
-                QStringLiteral("png"));
-            // 失败会把 1×1 占位的耗时记成写盘成绩,基准不可信(Codex 复核)。
-            if (p.isEmpty()) qFatal("export/png16 保存失败,基准中止");
-            return QImage(1, 1, QImage::Format_ARGB32);   // 占位,时间为主
-        });
-        benchImage(QStringLiteral("export/png8-write"), 3, [&] {
-            const QString p = core::QuickSaver::save(
-                src8, m_dir.path(), QStringLiteral("bench8_%1").arg(seq++),
-                QStringLiteral("png"));
-            if (p.isEmpty()) qFatal("export/png8 保存失败,基准中止");
-            return QImage(1, 1, QImage::Format_ARGB32);
-        });
-        // 片P2 噪声对照:PNG 编码(deflate)耗时强依赖内容熵,渐变行偏乐观;
-        // 噪声行是真实照片负载的上界近似(自然图像熵介于两者之间)。
-        const QImage noise16 = makeNoise(QImage::Format_RGBA64);
-        const QImage noise8 = makeNoise(QImage::Format_ARGB32);
-        benchImage(QStringLiteral("export/png16-write-noise"), 3, [&] {
-            const QString p = core::QuickSaver::save(
-                noise16, m_dir.path(), QStringLiteral("benchn16_%1").arg(seq++),
-                QStringLiteral("png"));
-            if (p.isEmpty()) qFatal("export/png16-noise 保存失败,基准中止");
-            return QImage(1, 1, QImage::Format_ARGB32);
-        });
-        benchImage(QStringLiteral("export/png8-write-noise"), 3, [&] {
-            const QString p = core::QuickSaver::save(
-                noise8, m_dir.path(), QStringLiteral("benchn8_%1").arg(seq++),
-                QStringLiteral("png"));
-            if (p.isEmpty()) qFatal("export/png8-noise 保存失败,基准中止");
-            return QImage(1, 1, QImage::Format_ARGB32);
-        });
-    }
-
-    void leakSlope() {
-        // 片P4 升级:开图→释放 ×300 分 6 段采样(registry 直开,无缓存)。
-        // 原 ×30 版灵敏度 ~2MB/次(方法上界:30 次窗口内爬坡可贡献的量级,
-        // 小泄漏与分配器爬坡不可分辨);300 次摊薄 + 分段后,爬坡集中在首
-        // 段,尾段(后 100 次)斜率即泄漏近似:0.1MB/次泄漏在尾 100 次应
-        // 累计 ~10MB 漂移,显著高于分段后的实测段噪声(2026-07-07 实测
-        // 单段最大 +0.03MB)——灵敏度达 0.1MB/次级;更小泄漏仍不可分辨,
-        // 结论措辞维持「无泄漏迹象(灵敏度内)」,非严格证明。
-        base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BenchLeak"));
-        core::CoreContext ctx(&base::Logger::instance(), &cfg);
-        ctx.registerBuiltinImageSources();
-        for (int i = 0; i < 5; ++i) { openVia(ctx, m_png16); }   // 爬坡期
-        constexpr int kSegments = 6, kPerSeg = 50;
-        std::array<bench::MemSample, kSegments + 1> marks{};
-        marks[0] = bench::sampleMemory();
-        for (int s = 0; s < kSegments; ++s) {
-            for (int i = 0; i < kPerSeg; ++i) { openVia(ctx, m_png16); }
-            marks[size_t(s) + 1] = bench::sampleMemory();
-        }
-        bool supported = true;
-        for (const auto& m : marks) supported = supported && m.supported;
-        for (int s = 0; s < kSegments; ++s)
-            qInfo("leak 段 %d(第 %d..%d 次):Priv %+.2f MB", s + 1,
-                  s * kPerSeg + 1, (s + 1) * kPerSeg,
-                  marks[size_t(s) + 1].privateMB - marks[size_t(s)].privateMB);
-        const double total =
-            (marks[kSegments].privateMB - marks[0].privateMB) / double(kSegments * kPerSeg);
-        const double tail =
-            (marks[kSegments].privateMB - marks[kSegments - 2].privateMB) / double(2 * kPerSeg);
-        bench::Row r;
-        r.name = QStringLiteral("leak/open-close-png16-x300-MB-per-iter");
-        r.ms = 0.0;
-        r.memSupported = supported;
-        r.privDeltaMB = total;
-        r.wsDeltaMB = (marks[kSegments].workingSetMB - marks[0].workingSetMB) /
-                      double(kSegments * kPerSeg);
-        m_rows << r;
-        bench::Row rt;
-        rt.name = QStringLiteral("leak/tail-100-slope-MB-per-iter");
-        rt.ms = 0.0;
-        rt.memSupported = supported;
-        rt.privDeltaMB = tail;
-        rt.wsDeltaMB = (marks[kSegments].workingSetMB - marks[kSegments - 2].workingSetMB) /
-                       double(2 * kPerSeg);
-        m_rows << rt;
-        // 灾难兜底:尾段 0.5MB/次(=尾 100 次漂 50MB)必是真问题;本子项无
-        // 甄别性红仪式(不注入人工泄漏),断言仅拦灾难。
-        QVERIFY2(tail < 0.5, qPrintable(QString::number(tail)));
-    }
-
-    void cleanupTestCase() {
-        const auto peak = bench::sampleMemory();
-        qInfo(" ");
-        qInfo("============== JanusPic perf/mem baseline (12.6MP) ==============");
-        qInfo("%-36s %8s %8s %8s %10s %10s", "scene", "min", "med", "max",
-              "wsDelta", "privDelta");
-        for (const auto& r : m_rows) {
-            if (r.memSupported)
-                qInfo("%-36s %8.1f %8.1f %8.1f %9.1fM %9.1fM",
-                      qPrintable(r.name), r.msMin, r.ms, r.msMax,
-                      r.wsDeltaMB, r.privDeltaMB);
-            else
-                qInfo("%-36s %8.1f %8.1f %8.1f %10s %10s",
-                      qPrintable(r.name), r.msMin, r.ms, r.msMax, "n/a", "n/a");
-        }
-        // 峰值为进程级全局值,串行多场景互相污染——仅整体参考,勿归因单场景。
-        if (peak.supported)
-            qInfo("peak working set (global, not per-scene): %.0f MB", peak.peakMB);
-        qInfo("=================================================================");
-
-        QFile csv(QDir::current().absoluteFilePath(QStringLiteral("janus-perf.csv")));
-        if (csv.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            QTextStream ts(&csv);
-            ts << "scene,min_ms,median_ms,max_ms,ws_delta_mb,priv_delta_mb\n";
-            for (const auto& r : m_rows) {
-                ts << r.name << ',' << r.msMin << ',' << r.ms << ',' << r.msMax << ',';
-                if (r.memSupported)
-                    ts << r.wsDeltaMB << ',' << r.privDeltaMB << '\n';
-                else
-                    ts << "n/a,n/a\n";
-            }
-            if (peak.supported)
-                ts << "peak_working_set_mb_global," << peak.peakMB << ",,,,\n";
-            qInfo("CSV: %s", qPrintable(csv.fileName()));
-        }
-    }
+const QStringList& scenes() {
+    static const QStringList value = {
+        "decode/photo", "decode/jpeg-12MP", "decode/png8-12MP", "decode/png16-12MP", "decode/tiff16-12MP",
+        "decode/jpeg-noise", "decode/png8-noise", "decode/png16-noise", "decode/tiff16-noise",
+        "cache/open-miss-png16-noise", "cache/open-hit-png16-noise",
+        "prefetch/settle-then-open-png16-noise", "prefetch/immediate-open-png16-noise",
+        "nav/seq-50-app-cache-miss-3MP", "nav/seq-50-full-warm-upper-bound-3MP",
+        "nav/seq-50-default-budget-prefetch-3MP", "nav/burst-10-12MP-converge",
+        "display/rgba64-to-argb32", "display/rotate90-rgba64",
+        "pyramid/rgba8-region", "pyramid/rgba16-region", "pyramid/rgba32f-region",
+        "ipc/png-default-photo8", "ipc/png-fast-photo8",
+        "ipc/png-default-noise8", "ipc/png-fast-noise8",
+        "ipc/png-default-noise16", "ipc/png-fast-noise16",
+        "ipc/png-default-matte16", "ipc/png-fast-matte16",
+        "edit/resample-6mp-lanczos4-serial", "edit/resample-6mp-lanczos4-auto",
+        "edit/resample-6mp-nearest-serial", "edit/resample-6mp-nearest-auto",
+        "edit/rotate-6mp-45-serial", "edit/rotate-6mp-45-auto",
+        "color/full-8bit", "color/full-16bit", "color/clarity-conv-8bit", "color/clarity-conv-16bit",
+        "color/hsl8-worst-8bit", "color/hsl8-worst-16bit",
+        "develop/full-8bit", "develop/full-16bit", "encode/prepare-tiff16-from16",
+        "lut3d/17-8bit", "lut3d/17-16bit", "mosaic/gauss-center-16bit", "mosaic/gauss-full-16bit-s48",
+        "export/png16-write", "export/png8-write", "export/png16-write-noise", "export/png8-write-noise",
+        "leak/open-close-png16-x300"
+    };
+    return value;
+}
+class BenchConfig final : public base::IConfigStore {
+public:
+    QVariant get(const QString& key, const QVariant& fallback = {}) const override { return values.value(key, fallback); }
+    void set(const QString& key, const QVariant& value) override { values.insert(key, value); }
+    void remove(const QString& key) override { values.remove(key); }
+    void sync() override {}
+    QHash<QString, QVariant> values;
 };
+
+class Scenario final {
+public:
+    Scenario(QString fixtureRoot, QString output, QString id, int samples)
+        : fixtures(std::move(fixtureRoot)), output(std::move(output)), id(std::move(id)), samples(samples),
+          context(&base::Logger::instance(), &config) {
+        context.registerBuiltinImageSources();
+        doc = context.document();
+        // Explicit process-local settings: no QSettings/session/registry state.
+        doc->setCacheBudget(256LL * 1024 * 1024, 128LL * 1024 * 1024);
+        doc->setDecodeThreads(2);
+        doc->setViewportHint({}); // These scenarios measure frame availability, not UI paint.
+    }
+
+    void validateFixtures() {
+        QFile manifest(fixtures.filePath("fixture-manifest.json"));
+        require(manifest.open(QIODevice::ReadOnly), QStringLiteral("Missing fixture manifest; run --prepare-fixtures first"));
+        const QByteArray bytes = manifest.readAll();
+        QJsonParseError error;
+        const auto object = QJsonDocument::fromJson(bytes, &error).object();
+        require(error.error == QJsonParseError::NoError && object["schema"].toInt() == 1
+                    && object["generator"].toString() == "janus-perf-v2", QStringLiteral("Unsupported fixture manifest"));
+        manifestHash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+        const auto runnerHash = qgetenv("JANUS_BENCH_MANIFEST_SHA256");
+        require(runnerHash.isEmpty() || runnerHash == manifestHash, QStringLiteral("Manifest changed after runner validation"));
+        const auto entries = object["entries"].toArray();
+        require(entries.size() == 69, QStringLiteral("Incomplete fixture set"));
+        for (const auto& value : entries) {
+            const auto entry = value.toObject();
+            const QString relative = entry["path"].toString();
+            require(!relative.isEmpty() && !QDir::isAbsolutePath(relative) && !relative.contains("..")
+                        && !relative.contains('\\') && !manifestEntries.contains(relative), QStringLiteral("Invalid fixture path"));
+            const QString path = fixtures.filePath(relative);
+            require(QFileInfo(path).isFile() && QFileInfo(path).size() == qint64(entry["size"].toDouble())
+                        && entry["width"].toInt() > 0 && entry["height"].toInt() > 0
+                        && (entry["channelBits"].toInt() == 8 || entry["channelBits"].toInt() == 16),
+                    QStringLiteral("Missing or invalid fixture: ") + relative);
+            // Standalone use verifies hashes here; the runner does it in its
+            // preparation process, outside every measured process/trace.
+            if (runnerHash.isEmpty()) require(fileHash(path) == entry["sha256"].toString().toLatin1(),
+                                              QStringLiteral("Fixture hash mismatch: ") + relative);
+            manifestEntries.insert(relative, entry);
+        }
+    }
+    QString path(const QString& name) const {
+        require(manifestEntries.contains(name), QStringLiteral("Fixture not declared: ") + name);
+        return fixtures.filePath(name);
+    }
+    QImage load(const QString& name, QImage::Format format) {
+        base::PerfScope setup("benchmark.input.load");
+        QImage image(path(name));
+        require(!image.isNull(), QStringLiteral("Input decode failed: ") + name);
+        image = image.convertToFormat(format);
+        require(!image.isNull(), QStringLiteral("Input conversion failed: ") + name);
+        return image;
+    }
+    QImage open(const QString& file) {
+        auto stream = context.imageSources()->open(file);
+        require(bool(stream), QStringLiteral("No decoder for fixture: ") + file);
+        actualStreamTypes.insert(QString::fromLatin1(typeid(*stream).name()));
+        auto image = stream->readFrame(0);
+        require(!image.isNull(), QStringLiteral("Decoder returned an empty frame: ") + file);
+        return image;
+    }
+    void waitFor(const std::function<bool()>& ready, const char* failure) {
+        QElapsedTimer timer; timer.start();
+        while (!ready() && timer.elapsed() < 120000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 2);
+            QThread::msleep(1);
+        }
+        require(ready(), QString::fromLatin1(failure));
+    }
+    void drain() { waitFor([this] { return diagnostics()->idleForDiagnostics(); }, "Timed out draining document work"); }
+    void ready(const QString& file) {
+        waitFor([&] { return doc->currentPath() == file && !doc->currentImage().isNull(); }, "Timed out waiting for requested frame");
+    }
+    QJsonObject stats() const {
+        const auto s = diagnostics()->statsForTest();
+        return {{"cacheHit", double(s.cacheHit)}, {"cacheMiss", double(s.cacheMiss)},
+            {"decodeStarted", double(s.decodeStarted)}, {"decodeFinished", double(s.decodeFinished)},
+            {"skipped", double(s.skipped)}, {"staleDropped", double(s.staleDropped)}};
+    }
+    void appendSample(double ms, const bench::MemSample& before, const bench::MemSample& held,
+                      const bench::MemSample& released, const QJsonObject& extra = {}) {
+        require(std::isfinite(ms) && ms >= 0, QStringLiteral("Invalid duration"));
+        QJsonObject row = extra;
+        row["index"] = raw.size(); row["elapsedMs"] = ms;
+        row["before"] = memoryJson(before); row["held"] = memoryJson(held); row["released"] = memoryJson(released);
+        raw.append(row); durations.push_back(ms);
+    }
+    void measure(const std::function<QImage()>& produce) {
+        { base::PerfScope warm("benchmark.warmup"); require(!produce().isNull(), QStringLiteral("Warmup returned a null image")); }
+        for (int i = 0; i < samples; ++i) {
+            // Each result dies before the next invocation: no accidental extra
+            // output frame alive while produce() allocates the next result.
+            const auto before = bench::sampleMemory();
+            QElapsedTimer timer; timer.start();
+            QImage held;
+            double ms = 0;
+            {
+                base::PerfScope scope("benchmark.operation");
+                held = produce();
+                ms = double(timer.nsecsElapsed()) / 1e6;
+                require(!held.isNull(), QStringLiteral("Measured operation returned a null image"));
+                base::perfCounter("benchmark.outputBytes", held.sizeInBytes(), scope.context());
+            }
+            const auto memoryHeld = bench::sampleMemory();
+            const QJsonObject extra{{"outputWidth", held.width()}, {"outputHeight", held.height()},
+                                   {"outputBytes", double(held.sizeInBytes())}};
+            held = {};
+            appendSample(ms, before, memoryHeld, bench::sampleMemory(), extra);
+        }
+    }
+
+    void run() {
+        if (id == "decode/photo") {
+            measure([&] { return open(path("photo.jpg")); });
+        } else if (id.startsWith("decode/")) {
+            const bool noise = id.endsWith("noise");
+            QString input = noise ? "n" : "g";
+            if (id.contains("jpeg")) input += "8.jpg";
+            else if (id.contains("png8")) input += "8.png";
+            else if (id.contains("png16")) input += "16.png";
+            else input += "16.tif";
+            measure([&] { return open(path(input)); });
+        } else if (id.startsWith("cache/") || id.startsWith("prefetch/")) runCache();
+        else if (id.startsWith("nav/")) runNavigation();
+        else if (id.startsWith("leak/")) runLeak();
+        else runImageOperation();
+        drain();
+        require(!raw.isEmpty(), QStringLiteral("Scenario produced no measurements"));
+    }
+
+    QJsonObject finalize() {
+        // Capture result() first: cache settings and session statistics describe
+        // the workload, not this explicitly separate release phase.
+        const auto before = bench::sampleMemory();
+        const qint64 cacheBefore = doc->cacheUsedBytes();
+        const qint64 currentBefore = doc->currentImage().sizeInBytes();
+        QElapsedTimer total; total.start();
+        qint64 closeAndDrainNs = 0, cacheClearNs = 0;
+        {
+            base::PerfScope finalize("benchmark.scene.finalize");
+            base::perfCounter("benchmark.finalize.cacheBytes", cacheBefore, finalize.context());
+            base::perfCounter("benchmark.finalize.currentImageBytes", currentBefore, finalize.context());
+            {
+                base::PerfScope close("benchmark.document.closeAndDrain");
+                QElapsedTimer timer; timer.start();
+                doc->close();
+                drain();
+                closeAndDrainNs = timer.nsecsElapsed();
+            }
+            {
+                base::PerfScope clear("benchmark.document.clearCache");
+                QElapsedTimer timer; timer.start();
+                // setBudget clears all entries synchronously. Its minimum
+                // configured budget is 1 KiB, so test actual retained bytes.
+                doc->setCacheBudget(0, 0);
+                cacheClearNs = timer.nsecsElapsed();
+            }
+            require(!doc->isOpen() && doc->currentPath().isEmpty() && doc->currentImage().isNull()
+                        && !diagnostics()->currentPyramid() && doc->cacheUsedBytes() == 0
+                        && diagnostics()->idleForDiagnostics(),
+                    "Scenario retained document images, cache entries, or background work after finalization");
+            base::perfCounter("benchmark.finalize.cacheBytes", 0, finalize.context());
+            base::perfCounter("benchmark.finalize.currentImageBytes", 0, finalize.context());
+        }
+        const qint64 totalNs = total.nsecsElapsed();
+        const auto released = bench::sampleMemory();
+        base::perfInstant("benchmark.scene.imagesReleased");
+        return {{"complete", true}, {"closeAndDrainNs", closeAndDrainNs}, {"cacheClearNs", cacheClearNs},
+            {"totalNs", totalNs}, {"cacheBytesBefore", cacheBefore}, {"currentImageBytesBefore", currentBefore},
+            {"cacheBytesAfter", doc->cacheUsedBytes()}, {"documentIdle", diagnostics()->idleForDiagnostics()},
+            {"before", memoryJson(before)}, {"released", memoryJson(released)},
+            {"boundary", "Document image/pyramid/cache references released before trace stop; CoreContext remains alive; allocator and thread memory may remain committed."}};
+    }
+
+    void runCache() {
+        const QString file = path("n16.png");
+        const bool hit = id.startsWith("cache/open-hit");
+        const bool settle = id.startsWith("prefetch/settle");
+        const bool immediate = id.startsWith("prefetch/immediate");
+        if (hit) { require(doc->open(file), "Cache setup open failed"); ready(file); drain(); }
+        for (int i = -1; i < samples; ++i) {
+            doc->close(); drain();
+            if (!hit) doc->invalidate(file);
+            if (settle || immediate) doc->prefetch({file});
+            if (settle) drain();
+            const auto statsBefore = diagnostics()->statsForTest();
+            const auto before = bench::sampleMemory();
+            QElapsedTimer timer; timer.start();
+            {
+                base::PerfScope scope("benchmark.document.openToFrame");
+                require(doc->open(file), "Cache open rejected"); ready(file);
+            }
+            const double ms = double(timer.nsecsElapsed()) / 1e6;
+            const auto held = bench::sampleMemory();
+            drain();
+            const auto statsAfter = diagnostics()->statsForTest();
+            require(!(hit || settle) || statsAfter.cacheHit == statsBefore.cacheHit + 1,
+                    "Expected a settled application-cache hit");
+            doc->close(); drain();
+            if (i >= 0) appendSample(ms, before, held, bench::sampleMemory(),
+                {{"cacheHitDelta", double(statsAfter.cacheHit - statsBefore.cacheHit)},
+                 {"cacheMissDelta", double(statsAfter.cacheMiss - statsBefore.cacheMiss)}});
+        }
+    }
+    void runNavigation() {
+        const bool burst = id.contains("burst");
+        const bool warm = id.contains("full-warm");
+        const bool neighbors = id.contains("default-budget");
+        QStringList paths;
+        for (int i = 0; i < (burst ? 10 : 50); ++i)
+            paths << path(burst ? QStringLiteral("burst/burst-%1.png").arg(i)
+                               : QStringLiteral("nav/nav-%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+        if (warm) {
+            doc->setCacheBudget(1024LL * 1024 * 1024, 64LL * 1024 * 1024);
+            doc->prefetch(paths); drain();
+        }
+        const int count = qMax(50, samples);
+        for (int i = 0; i < count; ++i) {
+            const QString file = burst ? paths.last() : paths[i % paths.size()];
+            // Closing cancels neighbor prefetch. Continuous navigation must
+            // keep that in-flight work eligible for promotion by open().
+            if (!neighbors) doc->close();
+            if (burst || (!warm && !neighbors)) {
+                drain();
+                for (const auto& p : (burst ? paths : QStringList{file})) doc->invalidate(p);
+            }
+            const auto prior = diagnostics()->statsForTest();
+            const auto before = bench::sampleMemory();
+            QElapsedTimer timer; timer.start();
+            {
+                base::PerfScope scope("benchmark.document.openToFrame");
+                for (const auto& p : (burst ? paths : QStringList{file}))
+                    require(doc->open(p), "Navigation request rejected");
+                ready(file);
+            }
+            const double ms = double(timer.nsecsElapsed()) / 1e6;
+            const auto held = bench::sampleMemory();
+            const auto after = diagnostics()->statsForTest();
+            require(!warm || after.cacheHit == prior.cacheHit + 1, "Full-warm upper-bound scene had a miss");
+            appendSample(ms, before, held, held,
+                {{"cacheHitDelta", double(after.cacheHit - prior.cacheHit)},
+                 {"cacheMissDelta", double(after.cacheMiss - prior.cacheMiss)},
+                 {"releaseSemantics", "Frame may remain retained by document/cache"}});
+            if (neighbors) {
+                QStringList prefetch;
+                for (int n = 1; n <= 2 && i + n < count; ++n) prefetch << paths[(i + n) % paths.size()];
+                doc->prefetch(prefetch);
+            } else drain();
+        }
+    }
+    void runLeak() {
+        const QString file = path("g16.png");
+        for (int i = 0; i < 5; ++i) open(file);
+        struct LeakSample {
+            double ms;
+            bench::MemSample before, held, released;
+        };
+        std::array<LeakSample, 300> captured{};
+        // Keep acquisition storage fixed and resident before the baseline.
+        // These slots contain only numeric values; volatile zeroing touches
+        // every byte so later slot writes cannot fault in fresh sample pages.
+        auto* storage = reinterpret_cast<volatile unsigned char*>(captured.data());
+        for (std::size_t i = 0; i < sizeof(captured); ++i) storage[i] = 0;
+        const auto first = bench::sampleMemory();
+        auto tailStart = first;
+        for (int i = 0; i < 300; ++i) {
+            if (i == 200) tailStart = bench::sampleMemory();
+            const auto before = bench::sampleMemory();
+            QElapsedTimer timer; timer.start();
+            QImage image;
+            { base::PerfScope scope("benchmark.leak.open"); image = open(file); }
+            const double ms = double(timer.nsecsElapsed()) / 1e6;
+            const auto held = bench::sampleMemory(); image = {};
+            captured[std::size_t(i)] = {ms, before, held, bench::sampleMemory()};
+        }
+        const auto last = bench::sampleMemory();
+        leakMetrics = {
+            {"sampleRetention", "300 fixed native slots initialized and touched before the baseline; JSON and duration samples built after the final memory sample"},
+            {"sampleRetentionBytes", qint64(sizeof(captured))},
+            {"interpretation", "Process private-memory growth signal, including allocator and diagnostic retention; not proof of a decoder leak"}};
+        if (first.supported && tailStart.supported && last.supported) {
+            leakMetrics["totalPrivateMiBPerIteration"] = (last.privateMB - first.privateMB) / 300.0;
+            leakMetrics["tailPrivateMiBPerIteration"] = (last.privateMB - tailStart.privateMB) / 100.0;
+        }
+        for (const auto& sample : captured)
+            appendSample(sample.ms, sample.before, sample.held, sample.released);
+    }
+    void runImageOperation() {
+        if (id.startsWith("ipc/png-")) {
+            const bool fast = id.contains("-fast-"), deep = id.endsWith("16");
+            const auto format = id.endsWith("matte16") ? QImage::Format_Grayscale16
+                : deep ? QImage::Format_RGBA64 : QImage::Format_ARGB32;
+            QImage source = load(id.endsWith("photo8") ? "photo.jpg" : deep ? "n16.png" : "n8.png", format);
+            source = source.copy(0, 0, std::min(1024, source.width()), std::min(1024, source.height()));
+            const auto saved = QDir(output).filePath("ipc.png");
+            measure([&] {
+                {
+                    base::PerfScope span("benchmark.png.encode_write", {}, source.sizeInBytes());
+                    ai::detail::PerfImageSaveFile file(saved);
+                    require(file.open(QIODevice::WriteOnly), "PNG IPC open failed");
+                    QImageWriter writer(&file, "PNG");
+                    // Qt 6.10 maps 11/100 to zlib level 1, without pixel loss.
+                    if (fast) writer.setCompression(11);
+                    require(writer.write(source) && file.commit(), "PNG IPC write failed");
+                }
+                base::perfCounter("benchmark.png.file_bytes", QFileInfo(saved).size());
+                QImage decoded;
+                {
+                    base::PerfScope span("benchmark.png.read_decode");
+                    ai::detail::PerfImageFile file(saved);
+                    require(file.open(QIODevice::ReadOnly), "PNG IPC read failed");
+                    QImageReader reader(&file, "PNG");
+                    reader.setAutoTransform(false);
+                    decoded = reader.read();
+                    require(decoded.size() == source.size() && decoded.depth() == source.depth(),
+                        "PNG IPC dimensions or precision changed");
+                }
+                return decoded;
+            });
+            return;
+        }
+        if (id.startsWith("pyramid/")) {
+            const bool fp = id.contains("32f"), deep = fp || id.contains("16");
+            const QImage source = load(deep ? "n16.png" : "n8.png", fp ? QImage::Format_RGBA32FPx4
+                : deep ? QImage::Format_RGBA64 : QImage::Format_ARGB32);
+            const auto pyramid = core::makeMemoryPyramid(source);
+            require(bool(pyramid), "Memory pyramid initialization failed");
+            int position = 0;
+            measure([&] {
+                const int offset = (position++ % 4) * 64;
+                const auto output = pyramid->readRegion(2, QRect(offset, offset, 512, 512));
+                require(output.format() == source.format(), "Pyramid lost input precision");
+                return output;
+            });
+            return;
+        }
+        const bool deep = id.contains("16bit") || id.contains("rgba64") || id.contains("from16") || id.contains("png16");
+        const bool noise = id.startsWith("edit/") || id.endsWith("noise");
+        const QImage source = load(QString(noise ? "n" : "g") + (deep ? "16.png" : "8.png"),
+                                   deep ? QImage::Format_RGBA64 : QImage::Format_ARGB32);
+        if (id.startsWith("display/")) {
+            measure([&] {
+                if (id.contains("to-argb32")) return source.convertToFormat(QImage::Format_ARGB32);
+                QTransform t; t.rotate(90); return source.transformed(t, Qt::FastTransformation);
+            });
+        } else if (id.startsWith("edit/")) {
+            const QImage src = source.copy(0, 0, 3000, 2000);
+            const int workers = id.endsWith("serial") ? 1 : 0;
+            if (id.contains("resample")) {
+                const auto kernel = id.contains("nearest") ? imgkernel::Kernel::Nearest : imgkernel::Kernel::Lanczos4;
+                const QImage premul = src.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                measure([&] { return imgkernel::resample(premul, QSize(1500, 1000), kernel, workers); });
+            } else {
+                const QPointF center(src.width() / 2.0, src.height() / 2.0);
+                const double a = std::sqrt(0.5);
+                const QSize size(int(std::ceil(src.width() * a + src.height() * a - 1e-9)),
+                                 int(std::ceil(src.width() * a + src.height() * a - 1e-9)));
+                const QPointF shift(size.width() / 2.0 - center.x(), size.height() / 2.0 - center.y());
+                measure([&] { return imgkernel::rotateLanczos(src, 45.0, size, center, shift, workers); });
+            }
+        } else if (id.startsWith("color/")) {
+            auto params = id.contains("hsl8") ? hsl8WorstParams() : fullColorParams();
+            if (id.contains("clarity")) { params = {}; params.clarity = 50; }
+            measure([&] { return color_adjust::apply(source, params); });
+        } else if (id.startsWith("develop/")) {
+            measure([&] { return convert_engine::develop(source, fullDevelopParams()); });
+        } else if (id.startsWith("encode/")) {
+            measure([&] { return convert_engine::prepareForEncode(source, "tiff", 16, "sRGB"); });
+        } else if (id.startsWith("lut3d/")) {
+            filters::Lut3D lut;
+            QString cube = QStringLiteral("LUT_3D_SIZE 17\n");
+            for (int b = 0; b < 17; ++b) for (int g = 0; g < 17; ++g) for (int r = 0; r < 17; ++r)
+                cube += QStringLiteral("%1 %2 %3\n").arg(1.0 - r / 16.0).arg(g / 16.0).arg(b / 16.0);
+            require(lut.loadFromCubeText(cube), "LUT fixture is invalid");
+            measure([&] { return lut.apply(source, 1.0); });
+        } else if (id.startsWith("mosaic/")) {
+            const bool full = id.contains("full");
+            const QRect region = full ? source.rect() : QRect(kW / 4, kH / 4, kW / 2, kH / 2);
+            measure([&] { return mosaic::applyRegion(source, region, mosaic::Style::GaussianBlur, full ? 48 : 24); });
+        } else if (id.startsWith("export/")) {
+            int number = 0;
+            require(QDir(output).mkpath("exports"), "Cannot create export directory");
+            measure([&] {
+                const QString saved = core::QuickSaver::save(source, QDir(output).filePath("exports"),
+                    QStringLiteral("image-%1").arg(number++), "png");
+                require(!saved.isEmpty() && QFileInfo(saved).size() > 0, "Export failed");
+                return source; // Already-owned source; no fake successful 1x1 result.
+            });
+        } else require(false, QStringLiteral("Unimplemented scenario: ") + id);
+    }
+    QJsonObject result() const {
+        const auto summary = bench::summarize(durations);
+        QJsonArray streamTypes; for (const auto& name : actualStreamTypes) streamTypes.append(name);
+        QJsonObject settings{{"frameCacheBytes", double(doc->cacheBudgetBytes())}, {"decodeThreads", diagnostics()->decodeThreadsForTest()},
+            {"heavyWorkLimit", base::heavyWorkLimit()}, {"nestedWorkerLimit", base::nestedWorkerLimit()},
+            {"precisionPipeline", true}, {"viewportHint", "full-resolution"}, {"settingsSource", "isolated in-memory defaults"}};
+        return {{"schema", 2}, {"complete", true}, {"scene", id}, {"sampleCount", raw.size()},
+            {"timingBoundary", id.startsWith("nav/") || id.startsWith("cache/") || id.startsWith("prefetch/")
+                 ? "request-to-document-frame; excludes paint; OS cache uncontrolled" : "operation-return; output release excluded"},
+            {"fixtureManifestSha256", QString::fromLatin1(manifestHash)}, {"samples", raw},
+            {"summary", QJsonObject{{"minMs", summary.minimum}, {"medianMs", summary.median},
+                {"p95Ms", raw.size() >= 50 ? QJsonValue(summary.p95) : QJsonValue(QJsonValue::Null)}, {"maxMs", summary.maximum}}}, {"settings", settings},
+            {"sessionStats", stats()}, {"registeredBackends", QJsonArray::fromStringList(context.imageSources()->sourceNames())},
+            {"observedStreamTypes", streamTypes}, {"leak", leakMetrics},
+            {"qtVersion", QString::fromLatin1(qVersion())}, {"qtBuild", QStringLiteral(QT_VERSION_STR)},
+            {"logicalCpuCount", QThread::idealThreadCount()}, {"processId", double(QCoreApplication::applicationPid())},
+            {"platform", QSysInfo::prettyProductName()}, {"buildAbi", QSysInfo::buildAbi()}};
+    }
+    void save(const QJsonObject& report) const {
+        writeJson(QDir(output).filePath("result.json"), report);
+        QSaveFile file(QDir(output).filePath("samples.csv"));
+        require(file.open(QIODevice::WriteOnly | QIODevice::Text), "Cannot write samples CSV");
+        QTextStream stream(&file);
+        stream << "scene,index,elapsed_ms,before_private_mib,held_private_mib,released_private_mib\n";
+        for (const auto& value : raw) {
+            const auto sample = value.toObject();
+            stream << id << ',' << sample["index"].toInt() << ',' << sample["elapsedMs"].toDouble();
+            for (const auto* key : {"before", "held", "released"}) {
+                const auto memory = sample[key].toObject();
+                stream << ',' << (memory["supported"].toBool() ? QString::number(memory["privateMiB"].toDouble(), 'g', 14) : "n/a");
+            }
+            stream << '\n';
+        }
+        stream.flush(); require(file.commit(), "Incomplete samples CSV");
+    }
+private:
+    QDir fixtures;
+    QString output, id;
+    int samples;
+    BenchConfig config;
+    core::CoreContext context;
+    core::IDocumentSession* doc = nullptr;
+    core::DocumentSession* diagnostics() const { return static_cast<core::DocumentSession*>(doc); }
+    QHash<QString, QJsonObject> manifestEntries;
+    QByteArray manifestHash;
+    QSet<QString> actualStreamTypes;
+    QJsonArray raw;
+    QJsonObject leakMetrics;
+    std::vector<double> durations;
+};
+} // namespace
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    PerfBenchmarkTest tc;
-    return QTest::qExec(&tc, argc, argv);
+    base::capGlobalThreadPool();
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Isolated JanusPic benchmarks. Run scripts/run-perf.py for a complete manifest and process-isolated matrix.");
+    parser.addHelpOption();
+    parser.addOption(QCommandLineOption(QStringLiteral("photo-source"), QStringLiteral("JPEG photograph included during fixture preparation."), QStringLiteral("file")));
+    parser.addOption(QCommandLineOption(QStringLiteral("prepare-fixtures"), QStringLiteral("Generate immutable inputs in a new directory, then exit."), QStringLiteral("directory")));
+    parser.addOption(QCommandLineOption(QStringLiteral("list-scenes"), QStringLiteral("Print supported scene IDs as JSON, then exit.")));
+    parser.addOption(QCommandLineOption(QStringLiteral("fixtures"), QStringLiteral("Prepared fixture directory."), QStringLiteral("directory")));
+    parser.addOption(QCommandLineOption(QStringLiteral("scene"), QStringLiteral("Exactly one scene ID."), QStringLiteral("id")));
+    parser.addOption(QCommandLineOption(QStringLiteral("output"), QStringLiteral("New scene output directory."), QStringLiteral("directory")));
+    parser.addOption(QCommandLineOption(QStringLiteral("samples"), QStringLiteral("Operation samples; navigation has at least 50."), QStringLiteral("count"), QStringLiteral("50")));
+    parser.process(app);
+    QString output;
+    bool tracing = false;
+    try {
+        if (parser.isSet("prepare-fixtures")) { prepareFixtures(parser.value("prepare-fixtures"), parser.value("photo-source")); return 0; }
+        if (parser.isSet("list-scenes")) {
+            QTextStream(stdout) << QJsonDocument(QJsonArray::fromStringList(scenes())).toJson(QJsonDocument::Compact) << '\n';
+            return 0;
+        }
+        const QString id = parser.value("scene");
+        require(scenes().contains(id), "Missing or unknown --scene; use --list-scenes");
+        require(parser.isSet("fixtures") && parser.isSet("output"), "--fixtures and --output are required");
+        bool valid = false; const int samples = parser.value("samples").toInt(&valid);
+        require(valid && samples >= 1 && samples <= 1000, "--samples must be 1..1000");
+        output = QDir(parser.value("output")).absolutePath();
+        require(QDir().mkpath(output), "Cannot create output directory");
+        require(!QFileInfo::exists(QDir(output).filePath("result.json")), "Refusing to replace an existing result");
+        Scenario scenario(parser.value("fixtures"), output, id, samples);
+        scenario.validateFixtures();
+        if (qgetenv("JANUS_PERF_DISABLE") != "1") {
+            base::PerfOptions options; options.outputDirectory = QDir(output).filePath("trace");
+            options.compressedTimeline = qEnvironmentVariable("JANUS_PERF_COMPRESS_TIMELINE") == "1";
+            options.role = "benchmark"; options.sampleIntervalMs = 10;
+            tracing = base::perfStart(options);
+            require(tracing, "Trace startup failed; use JANUS_PERF_DISABLE=1 only for an explicit overhead comparison");
+        }
+        scenario.run();
+        auto report = scenario.result();
+        report["finalization"] = scenario.finalize();
+        if (tracing) {
+            const auto trace = base::perfStop(); tracing = false;
+            require(trace.complete && trace.error.isEmpty() && !trace.overflow && !trace.droppedEvents,
+                    QStringLiteral("Incomplete diagnostic trace: ") + trace.error);
+            report["trace"] = QJsonObject{{"enabled", true}, {"raw", trace.rawPath}, {"trace", trace.tracePath},
+                                          {"summary", trace.summaryPath}, {"intervalMs", 10}};
+        } else report["trace"] = QJsonObject{{"enabled", false}, {"reason", "JANUS_PERF_DISABLE=1"}};
+        scenario.save(report);
+        QTextStream(stdout) << "Completed " << id << ": " << QDir(output).filePath("result.json") << '\n';
+        return 0;
+    } catch (const std::exception& error) {
+        if (tracing) base::perfStop();
+        QTextStream(stderr) << "BENCHMARK FAILED: " << error.what() << '\n';
+        if (!output.isEmpty()) {
+            try { writeJson(QDir(output).filePath("failure.json"), {{"schema", 2}, {"complete", false},
+                             {"error", QString::fromUtf8(error.what())}}); } catch (...) {}
+        }
+        return 2;
+    }
 }
-
-#include "PerfBenchmarkTest.moc"

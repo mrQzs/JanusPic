@@ -298,6 +298,7 @@ if(JANUS_HAS_TIFF)
     # 对未配置压缩编解码器的拒绝(registry 回退链前提)。
     add_executable(tTiffImageSource TiffImageSourceTest.cpp
         ${CMAKE_SOURCE_DIR}/core/src/TiffImageSource.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/TiffPyramid.cpp
         ${CMAKE_SOURCE_DIR}/core/src/FloatNormalize.cpp)
     target_include_directories(tTiffImageSource PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
     target_link_libraries(tTiffImageSource PRIVATE janus::janus-core janus::janus-base TIFF::tiff Qt6::Test)
@@ -1547,6 +1548,8 @@ add_test(NAME AerialOverlay COMMAND tAerialOverlay)
 add_executable(tImageViewOrientation
     ImageViewOrientationTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1569,6 +1572,8 @@ add_test(NAME ImageViewOrientation COMMAND tImageViewOrientation)
 add_executable(tImageViewDeepColor
     ImageViewDeepColorTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1591,6 +1596,8 @@ add_test(NAME ImageViewDeepColor COMMAND tImageViewDeepColor)
 add_executable(tImageViewTheme
     ImageViewThemeTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1613,6 +1620,8 @@ add_test(NAME ImageViewTheme COMMAND tImageViewTheme)
 add_executable(tImageViewColorPicker
     ImageViewColorPickerTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1635,6 +1644,8 @@ add_test(NAME ImageViewColorPicker COMMAND tImageViewColorPicker)
 add_executable(tImageViewAnimation
     ImageViewAnimationTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1689,6 +1700,8 @@ add_test(NAME FrameSequencePlayer COMMAND tFrameSequencePlayer)
 add_executable(tImageViewApng
     ImageViewApngTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1711,6 +1724,8 @@ add_test(NAME ImageViewApng COMMAND tImageViewApng)
 add_executable(tImageViewCrop
     ImageViewCropTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1733,6 +1748,8 @@ add_test(NAME ImageViewCrop COMMAND tImageViewCrop)
 add_executable(tImageViewLock
     ImageViewLockTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1756,6 +1773,8 @@ add_test(NAME ImageViewLock COMMAND tImageViewLock)
 add_executable(tImageViewCompare
     ImageViewCompareTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1792,6 +1811,8 @@ set_tests_properties(MagnifierPanel PROPERTIES
 add_executable(tImageViewMagnifier
     ImageViewMagnifierTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageView.h
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FrameSequencePlayer.h
@@ -1859,9 +1880,8 @@ add_test(NAME Precision COMMAND tPrecision)
 set_tests_properties(Precision PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
-# 性能/内存基准(不注册 ctest,手动跑):构建后直接执行
-#   bin\<config>\tPerfBenchmark.exe
-# 输出控制台表 + 工作目录 janus-perf.csv;用于定位内存/性能痛点与建基线。
+# 性能/内存基准不注册计时 CTest；scripts/run-perf.py 先准备夹具，
+# 再以独立进程运行各场景并输出原始样本、环境、汇总和时间线。
 add_executable(tPerfBenchmark
     PerfBenchmarkTest.cpp
     BenchUtil.h
@@ -1875,6 +1895,7 @@ add_executable(tPerfBenchmark
     ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
 )
 target_include_directories(tPerfBenchmark PRIVATE
+    ${CMAKE_SOURCE_DIR}/core/src
     ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src
     ${CMAKE_SOURCE_DIR}/plugins/convert/src
     ${CMAKE_SOURCE_DIR}/plugins/filters/src
@@ -1884,6 +1905,48 @@ target_link_libraries(tPerfBenchmark PRIVATE
 if(WIN32)
     target_link_libraries(tPerfBenchmark PRIVATE Psapi)   # GetProcessMemoryInfo
 endif()
+
+# Diagnostics correctness is a normal gate. Timings remain manual/fixed-host
+# baselines, not wall-clock assertions on shared CI machines.
+add_executable(tPerfTrace PerfTraceTest.cpp)
+target_sources(tPerfTrace PRIVATE ${CMAKE_SOURCE_DIR}/base/src/PerfTraceExport.cpp)
+target_include_directories(tPerfTrace PRIVATE ${CMAKE_SOURCE_DIR}/base/src)
+target_link_libraries(tPerfTrace PRIVATE janus::janus-base Qt6::Core Qt6::Test)
+add_test(NAME PerfTrace COMMAND tPerfTrace)
+set_tests_properties(PerfTrace PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+add_executable(tGuiPerfBenchmark GuiPerfBenchmark.cpp)
+if(WIN32)
+    target_link_libraries(tGuiPerfBenchmark PRIVATE Psapi)
+endif()
+target_include_directories(tGuiPerfBenchmark PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tGuiPerfBenchmark PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+
+add_executable(tAiPerfBenchmark AiPerfBenchmark.cpp)
+target_link_libraries(tAiPerfBenchmark PRIVATE janus::ai janus::janus-base Qt6::Gui)
+add_dependencies(tAiPerfBenchmark JanusAiWorker)
+
+add_executable(tAiPerfImageIo AiPerfImageIoTest.cpp)
+add_executable(tAiInpaintSessionProfile AiInpaintSessionProfileTest.cpp)
+target_include_directories(tAiInpaintSessionProfile PRIVATE
+    ${CMAKE_SOURCE_DIR}/libs/ai/third_party/onnxruntime/include)
+target_link_libraries(tAiInpaintSessionProfile PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME AiInpaintSessionProfile COMMAND tAiInpaintSessionProfile)
+set_tests_properties(AiInpaintSessionProfile PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+add_executable(tAiUpscalePostprocess AiUpscalePostprocessTest.cpp)
+target_link_libraries(tAiUpscalePostprocess PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+add_test(NAME AiUpscalePostprocess COMMAND tAiUpscalePostprocess)
+set_tests_properties(AiUpscalePostprocess PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+target_include_directories(tAiPerfImageIo PRIVATE ${CMAKE_SOURCE_DIR}/libs/ai/src)
+target_link_libraries(tAiPerfImageIo PRIVATE janus::janus-base Qt6::Core Qt6::Gui Qt6::Test)
+add_test(NAME AiPerfImageIo COMMAND tAiPerfImageIo)
+set_tests_properties(AiPerfImageIo PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # A1 16-bit 管线(16i)· 端到端验收:16-bit TIFF → 极端 S 曲线 → PNG16,
 # 直方图覆盖率对照断言无 8-bit 色带;QuickSaver 高位深落盘往返。
@@ -2634,6 +2697,11 @@ add_executable(tSlideshowWindow
     SlideshowWindowTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowWindow.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowImageLoader.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowImageLoader.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicController.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicQtBackend.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SlideshowController.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
@@ -2651,7 +2719,7 @@ target_include_directories(tSlideshowWindow PRIVATE
     ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tSlideshowWindow PRIVATE
     janus::janus-core janus::janus-base janus::janus-plugin-sdk
-    Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
+    Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test Qt6::Multimedia)
 add_test(NAME SlideshowWindow COMMAND tSlideshowWindow)
 set_tests_properties(SlideshowWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
@@ -2803,13 +2871,15 @@ add_executable(tPluginHubWindow
     PluginHubWindowTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PluginHubWindow.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PluginHubWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginMarketWidget.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginMarketWidget.h
     ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.h
 )
 target_include_directories(tPluginHubWindow PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
 target_link_libraries(tPluginHubWindow PRIVATE
-    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test Qt6::Concurrent)
 add_test(NAME PluginHubWindow COMMAND tPluginHubWindow)
 set_tests_properties(PluginHubWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
@@ -2821,7 +2891,7 @@ add_executable(tScreenshotCapture
     ${CMAKE_SOURCE_DIR}/ui/src/ScreenshotCapture.h
 )
 target_include_directories(tScreenshotCapture PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tScreenshotCapture PRIVATE Qt6::Widgets Qt6::Test)
+target_link_libraries(tScreenshotCapture PRIVATE janus::janus-ui Qt6::Widgets Qt6::Test)
 if(WIN32)
     target_link_libraries(tScreenshotCapture PRIVATE dwmapi user32)
 endif()
@@ -2916,3 +2986,209 @@ add_dependencies(tMattingPluginUi ai-matting)
 add_test(NAME MattingPluginUi COMMAND tMattingPluginUi)
 set_tests_properties(MattingPluginUi PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+add_executable(tAiWorker AiWorkerTest.cpp)
+target_link_libraries(tAiWorker PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+add_dependencies(tAiWorker JanusAiWorker)
+add_test(NAME AiWorker COMMAND tAiWorker)
+set_tests_properties(AiWorker PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tAiModelStore AiModelStoreTest.cpp)
+target_link_libraries(tAiModelStore PRIVATE janus::ai Qt6::Test Qt6::Concurrent)
+add_dependencies(tAiModelStore JanusAiWorker)
+add_test(NAME AiModelStore COMMAND tAiModelStore)
+set_tests_properties(AiModelStore PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tMattingModelEngine MattingModelEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/matting/src/MattingEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/matting/src/MattingModelEngine.cpp)
+target_include_directories(tMattingModelEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/matting/src)
+target_link_libraries(tMattingModelEngine PRIVATE janus::ai janus::janus-core Qt6::Test)
+add_dependencies(tMattingModelEngine JanusAiWorker)
+add_test(NAME MattingModelEngine COMMAND tMattingModelEngine)
+set_tests_properties(MattingModelEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tMattingModelUi MattingModelUiTest.cpp)
+target_link_libraries(tMattingModelUi PRIVATE
+    janus::ai janus::janus-ui janus::janus-core janus::janus-base
+    janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_dependencies(tMattingModelUi ai-matting JanusAiWorker)
+add_test(NAME MattingModelUi COMMAND tMattingModelUi)
+set_tests_properties(MattingModelUi PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tSuperResolution SuperResolutionTest.cpp)
+target_link_libraries(tSuperResolution PRIVATE janus::ai Qt6::Test)
+add_dependencies(tSuperResolution JanusAiWorker)
+add_test(NAME SuperResolution COMMAND tSuperResolution)
+set_tests_properties(SuperResolution PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tUpscaleEngine UpscaleEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-upscale/src/UpscaleEngine.cpp)
+target_include_directories(tUpscaleEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ai-upscale/src)
+target_link_libraries(tUpscaleEngine PRIVATE janus::ai janus::janus-core Qt6::Test)
+add_dependencies(tUpscaleEngine JanusAiWorker)
+add_test(NAME UpscaleEngine COMMAND tUpscaleEngine)
+set_tests_properties(UpscaleEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tUpscalePluginUi UpscalePluginUiTest.cpp)
+target_link_libraries(tUpscalePluginUi PRIVATE
+    janus::ai janus::janus-ui janus::janus-core janus::janus-base
+    janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_dependencies(tUpscalePluginUi ai-upscale JanusAiWorker)
+add_test(NAME UpscalePluginUi COMMAND tUpscalePluginUi)
+set_tests_properties(UpscalePluginUi PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tInpainting InpaintingTest.cpp)
+target_link_libraries(tInpainting PRIVATE janus::ai janus::janus-base Qt6::Test)
+add_dependencies(tInpainting JanusAiWorker)
+add_test(NAME Inpainting COMMAND tInpainting)
+set_tests_properties(Inpainting PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tInpaintEngine InpaintEngineTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-inpaint/src/InpaintEngine.cpp)
+target_include_directories(tInpaintEngine PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ai-inpaint/src)
+target_link_libraries(tInpaintEngine PRIVATE janus::ai janus::janus-core Qt6::Test)
+add_dependencies(tInpaintEngine JanusAiWorker)
+add_test(NAME InpaintEngine COMMAND tInpaintEngine)
+set_tests_properties(InpaintEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tInpaintMask InpaintMaskTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-inpaint/src/InpaintMask.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-inpaint/src/InpaintCanvas.cpp)
+target_include_directories(tInpaintMask PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ai-inpaint/src)
+target_link_libraries(tInpaintMask PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME InpaintMask COMMAND tInpaintMask)
+set_tests_properties(InpaintMask PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+add_executable(tInpaintPluginUi InpaintPluginUiTest.cpp)
+target_link_libraries(tInpaintPluginUi PRIVATE janus::ai janus::janus-ui janus::janus-core
+    janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_dependencies(tInpaintPluginUi ai-inpaint JanusAiWorker)
+add_test(NAME InpaintPluginUi COMMAND tInpaintPluginUi)
+set_tests_properties(InpaintPluginUi PROPERTIES TIMEOUT 240
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
+# Shared AI worker client: protocol, locking, bounded output and prelaunch cancellation.
+add_executable(tAiWorkerClient AiWorkerClientTest.cpp)
+target_include_directories(tAiWorkerClient PRIVATE ${CMAKE_SOURCE_DIR}/libs/ai/src ${CMAKE_SOURCE_DIR}/base/src)
+target_link_libraries(tAiWorkerClient PRIVATE janus::ai janus::janus-base Qt6::Test)
+add_test(NAME AiWorkerClient COMMAND tAiWorkerClient)
+set_tests_properties(AiWorkerClient PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+# Official marketplace: real CMS policy and async management UI.
+add_executable(tMarketSignature MarketSignatureTest.cpp)
+target_include_directories(tMarketSignature PRIVATE ${CMAKE_SOURCE_DIR}/plugin-sdk/src)
+target_link_libraries(tMarketSignature PRIVATE janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME MarketSignature COMMAND tMarketSignature)
+set_tests_properties(MarketSignature PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tPluginMarketWidget PluginMarketWidgetTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginMarketWidget.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginMarketWidget.h)
+target_include_directories(tPluginMarketWidget PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tPluginMarketWidget PRIVATE janus::janus-plugin-sdk Qt6::Widgets Qt6::Test Qt6::Concurrent)
+add_test(NAME PluginMarketWidget COMMAND tPluginMarketWidget)
+set_tests_properties(PluginMarketWidget PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tPluginMarketplace PluginMarketplaceTest.cpp)
+target_link_libraries(tPluginMarketplace PRIVATE janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME PluginMarketplace COMMAND tPluginMarketplace)
+set_tests_properties(PluginMarketplace PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+# Slideshow loading: asynchronous coordination independent of the window.
+add_executable(tSlideshowImageLoader SlideshowImageLoaderTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowImageLoader.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowImageLoader.h)
+target_include_directories(tSlideshowImageLoader PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tSlideshowImageLoader PRIVATE janus::janus-core janus::janus-base Qt6::Test Qt6::Concurrent)
+add_test(NAME SlideshowImageLoader COMMAND tSlideshowImageLoader)
+set_tests_properties(SlideshowImageLoader PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
+# Slideshow music: deterministic transport state plus opt-in real PCM decoding.
+foreach(_async_image_target tCompareWindow tSlideshowWindow tSlideshowImageLoader tDualPageWindow)
+    target_sources(${_async_image_target} PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/ImageLoadCoordinator.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/ImageLoadCoordinator.h)
+endforeach()
+
+add_executable(tSlideshowMusic SlideshowMusicTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicController.h)
+target_include_directories(tSlideshowMusic PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tSlideshowMusic PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME SlideshowMusic COMMAND tSlideshowMusic)
+
+add_executable(tSlideshowMusicRuntime SlideshowMusicRuntimeTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicController.h
+    ${CMAKE_SOURCE_DIR}/ui/src/SlideshowMusicQtBackend.cpp)
+target_include_directories(tSlideshowMusicRuntime PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tSlideshowMusicRuntime PRIVATE Qt6::Multimedia Qt6::Test)
+add_test(NAME SlideshowMusicRuntime COMMAND tSlideshowMusicRuntime)
+set_tests_properties(SlideshowMusic SlideshowMusicRuntime PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_QPA_PLATFORM=set:offscreen;QT_FORCE_STDERR_LOGGING=set:1")
+
+# Pyramid providers, document lifecycle, and visible-region rendering.
+add_executable(tImagePyramid ImagePyramidTest.cpp)
+target_link_libraries(tImagePyramid PRIVATE janus::janus-core Qt6::Test)
+add_test(NAME ImagePyramid COMMAND tImagePyramid)
+
+add_executable(tDocumentSessionPyramid DocumentSessionPyramidTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.h)
+target_include_directories(tDocumentSessionPyramid PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tDocumentSessionPyramid PRIVATE janus::janus-core janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME DocumentSessionPyramid COMMAND tDocumentSessionPyramid)
+
+add_executable(tPyramidRenderer PyramidRendererTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h)
+target_include_directories(tPyramidRenderer PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tPyramidRenderer PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME PyramidRenderer COMMAND tPyramidRenderer)
+
+get_target_property(_pyramidViewSources tImageViewMagnifier SOURCES)
+list(REMOVE_ITEM _pyramidViewSources ImageViewMagnifierTest.cpp)
+add_executable(tImageViewPyramid ImageViewPyramidTest.cpp ${_pyramidViewSources})
+target_include_directories(tImageViewPyramid PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tImageViewPyramid PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tImageViewPyramid PRIVATE janus::janus-core janus::janus-plugin-sdk Qt6::Widgets Qt6::Test Qt6::Svg)
+add_test(NAME ImageViewPyramid COMMAND tImageViewPyramid)
+
+add_executable(tMainWindowPyramid MainWindowPyramidTest.cpp)
+target_include_directories(tMainWindowPyramid PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tMainWindowPyramid PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowPyramid COMMAND tMainWindowPyramid)
+
+set_tests_properties(ImagePyramid DocumentSessionPyramid PyramidRenderer ImageViewPyramid MainWindowPyramid PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
+if(JANUS_HAS_TIFF)
+    add_executable(tTiffPerfBenchmark TiffPerfBenchmark.cpp)
+    target_link_libraries(tTiffPerfBenchmark PRIVATE janus::janus-core janus::janus-base TIFF::tiff Qt6::Gui)
+    add_executable(tTiffPyramid TiffPyramidTest.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/TiffPyramid.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/TiffImageSource.cpp
+        ${CMAKE_SOURCE_DIR}/core/src/FloatNormalize.cpp)
+    target_include_directories(tTiffPyramid PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+    target_link_libraries(tTiffPyramid PRIVATE janus::janus-core janus::janus-base TIFF::tiff Qt6::Test)
+    add_test(NAME TiffPyramid COMMAND tTiffPyramid)
+    set_tests_properties(TiffPyramid PROPERTIES TIMEOUT 240
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+endif()

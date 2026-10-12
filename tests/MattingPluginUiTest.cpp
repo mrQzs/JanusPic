@@ -18,10 +18,14 @@
 #include <QtTest>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
+#include <QFile>
 #include <QImage>
+#include <QLabel>
 #include <QPointer>
 #include <QPushButton>
 #include <QSlider>
@@ -36,6 +40,25 @@ constexpr int kImageHeight = 72;
 constexpr int kSubjectLeft = 600;
 constexpr int kSubjectRight = 1800;
 constexpr int kSubjectCenter = 1200;
+
+// Missing-model behavior must be deterministic even on a development machine
+// that has downloaded either production model already.
+class ModelRootScope {
+public:
+    explicit ModelRootScope(const QString& path)
+        : m_wasSet(qEnvironmentVariableIsSet("JANUS_AI_MODEL_ROOT")),
+          m_previous(qgetenv("JANUS_AI_MODEL_ROOT")) {
+        qputenv("JANUS_AI_MODEL_ROOT", path.toUtf8());
+    }
+    ~ModelRootScope() {
+        if (m_wasSet) qputenv("JANUS_AI_MODEL_ROOT", m_previous);
+        else qunsetenv("JANUS_AI_MODEL_ROOT");
+    }
+
+private:
+    bool m_wasSet;
+    QByteArray m_previous;
+};
 
 QString writeWhiteBackgroundSubject(const QDir& dir) {
     // Wide but low-pixel-count fixture: forces the 1200 px preview proxy to
@@ -66,6 +89,7 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     QTemporaryDir temporary;
     QVERIFY(temporary.isValid());
     QDir dir(temporary.path());
+    const ModelRootScope modelRoot(dir.absoluteFilePath(QStringLiteral("models")));
     const QString path = writeWhiteBackgroundSubject(dir);
 
     base::ConfigStore config(QStringLiteral("JanusPicTest"),
@@ -159,10 +183,28 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
         QStringLiteral("matPickBackground"));
     auto* automatic = rawDialog->findChild<QPushButton*>(
         QStringLiteral("matAutoSample"));
+    auto* mode = rawDialog->findChild<QComboBox*>(QStringLiteral("matMode"));
+    auto* modelStatus = rawDialog->findChild<QLabel*>(QStringLiteral("matModelStatus"));
+    auto* modelDescription = rawDialog->findChild<QLabel*>(
+        QStringLiteral("matModelDescription"));
+    auto* install = rawDialog->findChild<QPushButton*>(QStringLiteral("matInstallModel"));
+    auto* decontaminate = rawDialog->findChild<QCheckBox*>(
+        QStringLiteral("matDecontaminate"));
+    auto* feather = rawDialog->findChild<QSlider*>(QStringLiteral("matFeather"));
+    auto* invert = rawDialog->findChild<QCheckBox*>(QStringLiteral("matInvert"));
     QVERIFY(apply);
     QVERIFY(tolerance);
     QVERIFY(pick);
     QVERIFY(automatic);
+    QVERIFY(mode);
+    QVERIFY(modelStatus);
+    QVERIFY(modelDescription);
+    QVERIFY(install);
+    QVERIFY(decontaminate);
+    QVERIFY(feather);
+    QVERIFY(invert);
+    QCOMPARE(mode->count(), 3);
+    QCOMPARE(mode->currentIndex(), 0);
 
     // previewReady 表示当前一代参数对应的预览已经落地；不匹配易变的状态文案。
     QTRY_VERIFY_WITH_TIMEOUT(rawDialog->property("previewReady").toBool(), 10000);
@@ -170,6 +212,90 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     QVERIFY(apply->isEnabled());
     QCOMPARE(rawDialog->property("previewScale").toDouble(), 0.5);
     QCOMPARE(rawDialog->property("previewFeatherRadius").toInt(), 1);
+
+    // A missing model is a visible, recoverable condition. The old colour-key
+    // preview cannot be accepted under a newly selected model mode, and neither
+    // mode silently falls back or changes the host document.
+    const auto originalKey = edit->currentImage().cacheKey();
+    for (const int index : {1, 2}) {
+        mode->setCurrentIndex(index);
+        QCOMPARE(rawDialog->property("modelMode").toInt(), index);
+        QVERIFY(!rawDialog->property("modelAvailable").toBool());
+        QVERIFY(!rawDialog->property("previewReady").toBool());
+        QVERIFY(!apply->isEnabled());
+        QVERIFY(!tolerance->isEnabled());
+        QVERIFY(!pick->isEnabled());
+        QVERIFY(!automatic->isEnabled());
+        QVERIFY(!decontaminate->isEnabled());
+        QVERIFY(feather->isEnabled());
+        QVERIFY(invert->isEnabled());
+        QVERIFY(modelStatus->isVisible());
+        QVERIFY(!modelStatus->text().isEmpty());
+        QVERIFY(modelDescription->isVisible());
+        QVERIFY(!modelDescription->text().isEmpty());
+        QVERIFY(install->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
+        QVERIFY(install->isEnabled());
+        QVERIFY(!rawDialog->property("previewReady").toBool());
+        QVERIFY(!apply->isEnabled());
+        const auto* status = rawDialog->findChild<QLabel*>(QStringLiteral("matStatus"));
+        QVERIFY(status);
+        QVERIFY(!status->text().isEmpty());
+        QCOMPARE(edit->currentImage().cacheKey(), originalKey);
+        QVERIFY(!undo->isEnabled());
+    }
+
+    // A non-directory model root fails before networking. Verify that an
+    // asynchronous installation failure is surfaced and leaves the dialog
+    // usable; this test never downloads production assets.
+    const QString blockedRoot = dir.absoluteFilePath(QStringLiteral("blocked-model-root"));
+    QFile blocker(blockedRoot);
+    QVERIFY(blocker.open(QIODevice::WriteOnly));
+    QCOMPARE(blocker.write("x"), qint64(1));
+    blocker.close();
+    {
+        const ModelRootScope blockedModelRoot(blockedRoot);
+        mode->setCurrentIndex(1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
+        auto* status = rawDialog->findChild<QLabel*>(QStringLiteral("matStatus"));
+        QVERIFY(status);
+        // Both inference (which creates its store lock) and installation need
+        // this directory, so the two failures legitimately have the same text.
+        const QString directoryError = qtTrId("无法创建模型目录。");
+        QCOMPARE(status->text(), directoryError);
+        QVERIFY(install->isEnabled());
+        install->click();
+        QVERIFY(rawDialog->property("busy").toBool());
+        QVERIFY(!install->isEnabled());
+        QVERIFY(!mode->isEnabled());
+        QVERIFY(!apply->isEnabled());
+        QCOMPARE(status->text(),
+                 qtTrId("正在下载并校验模型，首次安装可能需要几分钟…"));
+        QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
+        QCOMPARE(status->text(), directoryError);
+        QVERIFY(install->isEnabled());
+        QVERIFY(mode->isEnabled());
+        QVERIFY(!apply->isEnabled());
+        QVERIFY(!rawDialog->property("previewReady").toBool());
+        QCOMPARE(edit->currentImage().cacheKey(), originalKey);
+        QVERIFY(!undo->isEnabled());
+    }
+
+    // Several changes inside the debounce interval retain only the last mode.
+    mode->setCurrentIndex(0);
+    mode->setCurrentIndex(1);
+    mode->setCurrentIndex(0);
+    QTRY_VERIFY_WITH_TIMEOUT(rawDialog->property("previewReady").toBool(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
+    QVERIFY(rawDialog->property("modelAvailable").toBool());
+    QCOMPARE(rawDialog->property("modelMode").toInt(), 0);
+    QVERIFY(apply->isEnabled());
+    QVERIFY(tolerance->isEnabled());
+    QVERIFY(pick->isEnabled());
+    QVERIFY(automatic->isEnabled());
+    QVERIFY(decontaminate->isEnabled());
+    QVERIFY(!install->isVisible());
+    QVERIFY(!modelStatus->isVisible());
 
     // Parameter changes enter debounce synchronously.  Arming the picker before
     // a worker starts must cancel that pending work and clear busy immediately.

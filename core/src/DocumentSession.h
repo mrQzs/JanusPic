@@ -2,7 +2,9 @@
 
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/IImagePyramid.h"
 #include "janus/core/FrameCache.h"
+#include "janus/base/PerfTrace.h"
 
 #include <QDeadlineTimer>
 #include <QHash>
@@ -31,7 +33,7 @@ struct SessionStats {
     qint64 decodeMsMax    = -1;
 };
 
-class DocumentSession final : public QObject, public IDocumentSession {
+class DocumentSession final : public QObject, public IDocumentSession, public IPyramidDocumentSession {
     Q_OBJECT
 public:
     // precisionPipeline:16d 逃生舱(D2),false=全链降 8。构造读定,重启生效。
@@ -46,6 +48,7 @@ public:
     bool    isOpen() const noexcept override { return !m_currentPath.isEmpty(); }
     QString currentPath() const override { return m_currentPath; }
     QImage  currentImage() const override { return m_currentImage; }
+    std::shared_ptr<const IImagePyramid> currentPyramid() const override { return m_currentPyramid; }
     void    prefetch(const QStringList& paths) override;
     void    setCacheBudget(qint64 maxBytes, qint64 maxEntryBytes) override;
     void    invalidate(const QString& filePath) override;
@@ -68,6 +71,8 @@ public:
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测
     int  failCacheSizeForTest() const { return int(m_failCache.size()); }
     int  verifyInFlightForTest() const { return int(m_verifyInFlight.size()); }   // T8.1 复核修正回归用
+    int queuedDecodesForTest() const { return int(m_decodeQueue.size()); }
+    int submittedDecodesForTest() const { return m_submittedDecodes; }
 
     SessionStats statsForTest() const {
         SessionStats s;
@@ -82,13 +87,34 @@ public:
         return s;
     }
 
+    // GUI-thread diagnostic barrier: also includes queued completions and
+    // file-stamp verification, not just workers that have started decoding.
+    bool idleForDiagnostics() const {
+        return m_inFlight.isEmpty() && m_decodeQueue.isEmpty() && m_submittedDecodes == 0 && m_verifyInFlight.isEmpty()
+            && m_pool.activeThreadCount() == 0;
+    }
+
 private:
     void publishState(const char* topic, QVariantMap payload);
     quint64 m_stateRevision = 1; // GUI thread; distinct from decode/cache generations
-    // R1/T3.2:解码任务分类——Current(用户正看,高优先+导航代际软取消)/
-    // Prefetch(预读,低优先,不软取消:结果入缓存总有用)。
+    janus::base::PerfContext m_perfContext;
+    // Current uses the next admission slot; Prefetch retains FIFO order below
+    // it. Per-task cancellation tokens are independent from navigation intent.
     enum class DecodeClass { Current, Prefetch };
-    struct InFlight { DecodeClass cls; quint64 navGen; bool forceFull = false; };
+    struct InFlight {
+        DecodeClass cls; quint64 navGen; bool forceFull = false;
+        std::shared_ptr<std::atomic_bool> cancel;
+        janus::base::PerfContext perf;
+        QString path;
+        int page = 0, generation = 0;
+        QSize knownFullSize;
+        bool submitted = false;
+    };
+    void cancelDecodes(bool includePrefetch = false, const QString& keepKey = {});
+    void pumpDecodes();
+    void startDecode(const InFlight& request);
+    void finishDecode();
+    void reportDecodeScheduling() const;
 
     // R1/T2.3:worker→GUI 的解码结果打包(参数爆炸收口)。
     struct DecodeResult {
@@ -101,6 +127,8 @@ private:
         bool    forcedFull = false;    // 放大回清晰通道(失败不入负缓存/不发 error)
         QString error;                 // 非空=定性错误消息(如 image too large)
         int     pageCount = 1;         // T8.1:worker 从 stream 顺手取(≥1)
+        std::shared_ptr<const IImagePyramid> pyramid;
+        qint64 retainedBytes = 0;
     };
 
     // T8.1:缓存/在飞的复合 key——页 0 = 裸 path(prefetch/负缓存/复核等
@@ -117,27 +145,35 @@ private:
     // pending 匹配且 navGen 现值一致,不匹配只入缓存不发布。
     void   onFrameReady(const QString& path, int page, int generation,
                         quint64 navGen, const DecodeResult& r);
-    void   onFrameSkipped(const QString& path, int page, quint64 navGen); // 软取消回投(按代匹配)
+    void   onFrameSkipped(const QString& path, int page, int generation, quint64 navGen, bool started = false);
     void   onStampVerified(const QString& path, bool stale);    // GUI 线程:命中复核回投
     // R1/T4.3 复核入口(T8.1 复核修正抽出共享):open/翻页 cache-hit 均须
     // 发起文件级 stamp 后台复核——翻页自增 navGen 会让 open 发起的旧
     // verifier 提前弃(worker 代际守卫),翻页 hit 不补发则文件级新鲜度
     // 兜底被翻页动作杀掉(实现门中1)。GUI 线程调用。
     void   scheduleStampVerify(const QString& path, qint64 mtimeMs, qint64 fileSize);
-    DecodeResult decode(const QString& path, int page, bool forceFull) const;   // worker 安全
+    DecodeResult decode(const QString& path, int page, bool forceFull,
+                        const std::atomic_bool* cancel = nullptr, QSize knownFullSize = {}) const;
 
     IImageSourceRegistry*        m_registry = nullptr;
     janus::plugin::IEventBus*    m_bus      = nullptr;
     janus::base::ILogger*        m_logger   = nullptr;
     QString                      m_currentPath;
     QImage                       m_currentImage;
+    QSize                        m_currentFullSize;
+    std::shared_ptr<const IImagePyramid> m_currentPyramid;
     FrameCache                   m_cache;
     QThreadPool                  m_pool;
     const bool                   m_precisionPipeline = true;   // 构造后只读,worker 可安全访问
-    QHash<QString, InFlight>     m_inFlight;   // 仅 GUI 线程访问(worker 只读原子代际)
+    QHash<QString, InFlight>     m_inFlight;   // GUI thread only; workers capture immutable requests/tokens.
+    // GUI-owned admission queue: superseded Current requests are removed here,
+    // before they allocate a runnable or a queued completion. First requests
+    // start immediately; this is not a timed debounce.
+    QStringList                  m_decodeQueue;
+    int                          m_submittedDecodes = 0; // Includes pending GUI deliveries.
     QHash<QString, int>          m_generation; // 路径代际：invalidate 递增，飞行中旧结果按代丢弃
-    // R1/T3.2:导航代际——open() 自增;Current 任务开跑时不符即放弃(软取消)。
-    // 与 m_generation(文件失效)正交:前者防「切走后白跑」,后者防「重写后陈旧帧」。
+    // Navigation/request identity for completion matching. Supersession is
+    // explicit cancellation, so repeated requests for one frame can reuse it.
     std::atomic<quint64>         m_navGeneration{0};
 
     // R1/T4.1:失败负缓存——坏文件 TTL 内不反复重走全部源的解码回退链

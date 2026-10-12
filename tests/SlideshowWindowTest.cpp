@@ -1,27 +1,43 @@
 #include "SlideshowWindow.h"
 #include "SlideshowController.h"
+#include "SlideshowImageLoader.h"
+#include "SlideshowMusicController.h"
 #include "SegmentedControl.h"        // 片2:顺序/转场段选
 #include "SlowImageSource.h"
 #include "janus/ui/JanusSlider.h"    // 片2:药丸滑杆实体断言
 
 #include "janus/core/CoreContext.h"
+#include "janus/core/IImagePyramid.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/plugin/IFavoritesService.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QFontDatabase>
 #include <QFrame>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QListWidget>
 #include <QPushButton>
+#include <QPointer>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <thread>
+#include <vector>
 
 using namespace janus::ui;
 
@@ -35,14 +51,208 @@ QString writePng(const QDir& dir, const QString& name) {
 }
 
 SlideshowSettings defaults() { return SlideshowSettings{}; }
+
+struct MusicCalls {
+    QStringList loads;
+    quint64 generation = 0;
+    int plays = 0, pauses = 0, stops = 0, volume = -1;
+    bool muted = false, destroyed = false;
+};
+class FakeMusicBackend final : public SlideshowMusicBackend {
+public:
+    explicit FakeMusicBackend(std::shared_ptr<MusicCalls> calls) : m_calls(std::move(calls)) {}
+    ~FakeMusicBackend() override { m_calls->destroyed = true; }
+    void load(const QString& path, quint64 generation) override {
+        m_calls->loads.append(path); m_calls->generation = generation;
+    }
+    void play(quint64 generation) override {
+        ++m_calls->plays; emit eventOccurred(generation, Event::Playing);
+    }
+    void pause(quint64 generation) override {
+        ++m_calls->pauses; emit eventOccurred(generation, Event::Paused);
+    }
+    void stop() override { ++m_calls->stops; }
+    void setVolume(int volume) override { m_calls->volume = volume; }
+    void setMuted(bool muted) override { m_calls->muted = muted; }
+    void notify(Event event) { emit eventOccurred(m_calls->generation, event); }
+    void notifyOld(quint64 generation, Event event) { emit eventOccurred(generation, event); }
+private:
+    std::shared_ptr<MusicCalls> m_calls;
+};
+
+struct DecodeCalls {
+    std::atomic_int full{0}, scaled{0}, targetWidth{0}, targetHeight{0};
+    std::atomic_bool refreshed{false};
+};
+class DisplayOnlyImageStream final : public janus::core::IImageStream {
+public:
+    explicit DisplayOnlyImageStream(std::shared_ptr<DecodeCalls> calls) : m_calls(std::move(calls)) {}
+    QSize size() const noexcept override { return {48000, 32000}; }
+    QImage readFrame(int = 0) override { ++m_calls->full; return {}; }
+    QImage readFrameScaled(int, const QSize& target) override {
+        m_calls->targetWidth.store(target.width());
+        m_calls->targetHeight.store(target.height());
+        ++m_calls->scaled;
+        QImage image(32, 24, QImage::Format_RGB32);
+        image.fill(m_calls->refreshed.load() ? Qt::yellow : Qt::darkCyan);
+        return image;
+    }
+private:
+    std::shared_ptr<DecodeCalls> m_calls;
+};
+class DisplayOnlyImageRegistry final : public janus::core::IImageSourceRegistry {
+public:
+    explicit DisplayOnlyImageRegistry(std::shared_ptr<DecodeCalls> calls) : m_calls(std::move(calls)) {}
+    void registerSource(std::shared_ptr<janus::core::IImageSource>) override {}
+    std::unique_ptr<janus::core::IImageStream> open(const QString&) override {
+        return std::make_unique<DisplayOnlyImageStream>(m_calls);
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("tiff")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("display-only-test")}; }
+private:
+    std::shared_ptr<DecodeCalls> m_calls;
+};
+
+struct TiledDecodeCalls : DecodeCalls {
+    std::atomic_int regions{0};
+    std::atomic_bool entered{false}, receivedCancel{false}, observedCancel{false};
+    std::atomic_bool oversizedRead{false}, release{false}, timedOut{false};
+};
+class DisplayPyramid final : public janus::core::IImagePyramid {
+public:
+    DisplayPyramid(std::shared_ptr<TiledDecodeCalls> calls, bool block)
+        : m_calls(std::move(calls)), m_block(block) {}
+    QList<QSize> levelSizes() const override {
+        return {{48000, 32000}, {6000, 4000}, {1500, 1000}, {750, 500}};
+    }
+    QImage readRegion(int level, const QRect& region, const std::atomic_bool* cancel) const override {
+        ++m_calls->regions;
+        if (cancel) m_calls->receivedCancel.store(true);
+        const auto sizes = levelSizes();
+        if (level < 0 || level >= sizes.size() || sizes[level].width() > 2048
+            || sizes[level].height() > 2048 || region.width() > 512 || region.height() > 512) {
+            m_calls->oversizedRead.store(true);
+            return {};
+        }
+        if (m_block && region.size() != QSize(1, 1)) {
+            m_calls->entered.store(true);
+            QElapsedTimer elapsed; elapsed.start();
+            while (!m_calls->release.load()) {
+                if (cancel && cancel->load()) {
+                    m_calls->observedCancel.store(true);
+                    return {};
+                }
+                // A broken cancellation path must fail without hanging either
+                // the test window destructor or the complete test executable.
+                if (elapsed.elapsed() > 3000) {
+                    m_calls->timedOut.store(true);
+                    return {};
+                }
+                QThread::msleep(1);
+            }
+        }
+        QImage tile(region.size(), QImage::Format_RGBA64);
+        tile.fill(QColor(Qt::darkCyan));
+        return tile;
+    }
+private:
+    std::shared_ptr<TiledDecodeCalls> m_calls;
+    bool m_block;
+};
+class TiledDisplayStream final : public janus::core::IImageStream, public janus::core::ITiledImageStream {
+public:
+    TiledDisplayStream(std::shared_ptr<TiledDecodeCalls> calls, bool block)
+        : m_calls(std::move(calls)), m_pyramid(std::make_shared<DisplayPyramid>(m_calls, block)) {}
+    QSize size() const noexcept override { return {48000, 32000}; }
+    QImage readFrame(int = 0) override { ++m_calls->full; return {}; }
+    QImage readFrameScaled(int, const QSize&) override { ++m_calls->scaled; return {}; }
+    std::shared_ptr<const janus::core::IImagePyramid> pyramid(int = 0) const override { return m_pyramid; }
+private:
+    std::shared_ptr<TiledDecodeCalls> m_calls;
+    std::shared_ptr<const DisplayPyramid> m_pyramid;
+};
+class TiledDisplayRegistry final : public janus::core::IImageSourceRegistry {
+public:
+    TiledDisplayRegistry(std::shared_ptr<TiledDecodeCalls> calls, bool block)
+        : m_calls(std::move(calls)), m_block(block) {}
+    void registerSource(std::shared_ptr<janus::core::IImageSource>) override {}
+    std::unique_ptr<janus::core::IImageStream> open(const QString&) override {
+        return std::make_unique<TiledDisplayStream>(m_calls, m_block);
+    }
+    QStringList supportedExtensions() const override { return {QStringLiteral("tiff")}; }
+    QStringList sourceNames() const override { return {QStringLiteral("tiled-display-test")}; }
+private:
+    std::shared_ptr<TiledDecodeCalls> m_calls;
+    bool m_block;
+};
+
+class HeldHeavyPermits {
+public:
+    HeldHeavyPermits() {
+        for (int i = 0; i < janus::base::heavyWorkLimit(); ++i) {
+            m_threads.emplace_back([this] {
+                janus::base::HeavyWorkPermit permit;
+                ++ready;
+                m_release.acquire();
+            });
+        }
+    }
+    ~HeldHeavyPermits() { releaseAll(); }
+    void releaseAll() {
+        m_release.release(int(m_threads.size()));
+        for (auto& thread : m_threads) thread.join();
+        m_threads.clear();
+    }
+    std::atomic_int ready{0};
+private:
+    QSemaphore m_release;
+    std::vector<std::thread> m_threads;
+};
 }
 
 class SlideshowWindowTest : public QObject {
     Q_OBJECT
 private slots:
+    void refreshedFrameForSamePathReplacesDisplayedPixels() {
+        auto calls = std::make_shared<DecodeCalls>();
+        DisplayOnlyImageRegistry registry(calls);
+        auto settings = defaults(); settings.kenBurns = false; settings.transition = 0;
+        SlideshowWindow window(&registry, {"same-path.tiff"}, 0, settings);
+        window.controllerForTest()->setPlaying(false);
+        QTRY_VERIFY(!window.currentImageForTest().isNull());
+        QCOMPARE(window.currentImageForTest().pixelColor(0, 0), QColor(Qt::darkCyan));
+        auto* loader = window.findChild<SlideshowImageLoader*>();
+        QVERIFY(loader);
+        calls->refreshed.store(true);
+        loader->request("same-path.tiff", {}, QSize(123, 79));
+        QTRY_COMPARE(window.currentImageForTest().pixelColor(0, 0), QColor(Qt::yellow));
+        QCOMPARE(calls->full.load(), 0);
+        QCOMPARE(calls->scaled.load(), 2);
+        window.close();
+        QTRY_VERIFY(!loader->busy());
+        QVERIFY(window.currentImageForTest().isNull());
+    }
+
     void initTestCase() {
         // 显式注册自定义元类型,消除 queued/字符串连接下的捕获风险。
         qRegisterMetaType<SlideshowSettings>();
+        if (!qEnvironmentVariableIsEmpty("JANUS_SLIDESHOW_UI_SCREENSHOT")) {
+            QStringList directories = QStandardPaths::standardLocations(QStandardPaths::FontsLocation);
+#ifdef Q_OS_WIN
+            directories.prepend(QDir(qEnvironmentVariable("WINDIR", QStringLiteral("C:/Windows")))
+                                    .filePath(QStringLiteral("Fonts")));
+#endif
+            for (const auto& directory : directories) {
+                const QString path = QDir(directory).filePath(QStringLiteral("msyh.ttc"));
+                if (!QFileInfo::exists(path)) continue;
+                const int id = QFontDatabase::addApplicationFont(path);
+                const auto families = QFontDatabase::applicationFontFamilies(id);
+                if (id < 0 || families.isEmpty()) continue;
+                QFont font; font.setFamilies(families); font.setPointSize(10);
+                QApplication::setFont(font);
+                break;
+            }
+        }
     }
     void showsCounterAndNameAndAdvances() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
@@ -84,6 +294,270 @@ private slots:
         w.controllerForTest()->next();
         QTRY_COMPARE_WITH_TIMEOUT(w.displayedPathForTest(),
                                   QStringLiteral("slow-b.png"), 3000);
+    }
+
+    void displayDecodeUsesBoundedScaledFrameForGiantSources() {
+        auto calls = std::make_shared<DecodeCalls>();
+        DisplayOnlyImageRegistry sources(calls);
+        SlideshowWindow window(&sources, {QStringLiteral("giant.tiff")}, 0, defaults());
+        QTRY_COMPARE(window.displayedPathForTest(), QStringLiteral("giant.tiff"));
+        QCOMPARE(calls->full.load(), 0);
+        QCOMPARE(calls->scaled.load(), 1);
+        QVERIFY(calls->targetWidth.load() > 0 && calls->targetWidth.load() <= 4096);
+        QVERIFY(calls->targetHeight.load() > 0 && calls->targetHeight.load() <= 4096);
+    }
+
+    void closeCancelsDecodeWaitingForHeavyWorkBudget() {
+        HeldHeavyPermits held;
+        QTRY_COMPARE(held.ready.load(), janus::base::heavyWorkLimit());
+        auto decode = std::make_shared<DecodeCalls>();
+        DisplayOnlyImageRegistry sources(decode);
+        auto music = std::make_shared<MusicCalls>();
+        QPointer<SlideshowWindow> window = new SlideshowWindow(
+            &sources, {QStringLiteral("waiting.tiff")}, 0, defaults(), nullptr, new FakeMusicBackend(music));
+        // Always release permits before destroying a surviving window, including
+        // assertion failures: a regression must fail instead of hanging the suite.
+        const auto cleanup = qScopeGuard([&] {
+            held.releaseAll();
+            if (window) delete window.data();
+        });
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->show();
+        QTest::qWait(100);
+        const int stops = music->stops;
+        window->close();
+        QVERIFY(music->stops > stops);
+        QTRY_VERIFY_WITH_TIMEOUT(window.isNull(), 1500);
+        QCOMPARE(decode->scaled.load(), 0);
+        QCOMPARE(decode->full.load(), 0);
+        QCOMPARE(held.ready.load(), janus::base::heavyWorkLimit());
+        QVERIFY(music->destroyed);
+    }
+
+    void tiledDisplayUsesBoundedOverviewWithoutFullOrScaledDecode() {
+        auto calls = std::make_shared<TiledDecodeCalls>();
+        TiledDisplayRegistry sources(calls, false);
+        SlideshowWindow window(&sources, {QStringLiteral("tiled-giant.tiff")}, 0, defaults());
+        QTRY_COMPARE(window.displayedPathForTest(), QStringLiteral("tiled-giant.tiff"));
+        QVERIFY(calls->regions.load() > 1);
+        QVERIFY(calls->receivedCancel.load());
+        QVERIFY(!calls->oversizedRead.load());
+        QCOMPARE(calls->full.load(), 0);
+        QCOMPARE(calls->scaled.load(), 0);
+    }
+
+    void closeCancelsAnActiveTiledRegionRead() {
+        auto calls = std::make_shared<TiledDecodeCalls>();
+        TiledDisplayRegistry sources(calls, true);
+        QPointer<SlideshowWindow> window = new SlideshowWindow(
+            &sources, {QStringLiteral("active-tiled.tiff")}, 0, defaults());
+        const auto cleanup = qScopeGuard([&] {
+            calls->release.store(true);
+            if (window) delete window.data();
+        });
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->show();
+        QTRY_VERIFY_WITH_TIMEOUT(calls->entered.load(), 1500);
+        QVERIFY(calls->receivedCancel.load());
+        window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(window.isNull(), 1500);
+        QVERIFY(calls->observedCancel.load());
+        QVERIFY(!calls->timedOut.load());
+        QVERIFY(!calls->oversizedRead.load());
+        QCOMPARE(calls->full.load(), 0);
+        QCOMPARE(calls->scaled.load(), 0);
+    }
+
+    void musicPauseResumeAndHudRefreshDoNotReload() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        auto calls = std::make_shared<MusicCalls>();
+        auto* backend = new FakeMusicBackend(calls);
+        janus::test::SlowImageSourceRegistry sources(1, QSize(32, 24));
+        auto settings = defaults();
+        settings.musicFiles = {tmp.filePath(QStringLiteral("first.wav")), tmp.filePath(QStringLiteral("second.wav"))};
+        SlideshowWindow window(&sources, {QStringLiteral("a.png"), QStringLiteral("b.png")}, 0, settings, nullptr, backend);
+        QCOMPARE(calls->loads.size(), 1);
+        backend->notify(SlideshowMusicBackend::Event::Ready);
+        QTRY_COMPARE(calls->plays, 1);
+        window.controllerForTest()->setPlaying(false);
+        QTRY_COMPARE(calls->pauses, 1);
+        QCOMPARE(calls->loads.size(), 1);
+        window.controllerForTest()->setPlaying(true);
+        QTRY_COMPARE(calls->plays, 2);
+        window.controllerForTest()->next();
+        window.controllerForTest()->previous();
+        QFont larger = window.font(); larger.setPointSize(larger.pointSize() + 2); window.setFont(larger);
+        QEvent dpr(QEvent::DevicePixelRatioChange); QApplication::sendEvent(&window, &dpr);
+        QCoreApplication::processEvents();
+        QCOMPARE(calls->loads.size(), 1);
+        QCOMPARE(calls->plays, 2);
+        QCOMPARE(calls->pauses, 1);
+        auto* status = window.findChild<QLabel*>(QStringLiteral("ssMusicStatus"));
+        auto* current = window.findChild<QLabel*>(QStringLiteral("ssMusicCurrent"));
+        QVERIFY(status && current);
+        QCOMPARE(status->textFormat(), Qt::PlainText); QCOMPARE(current->textFormat(), Qt::PlainText);
+        QVERIFY(current->text().contains(QStringLiteral("first.wav")));
+        window.controllerForTest()->setLoop(false);
+        window.controllerForTest()->next();
+        const int stops = calls->stops;
+        window.controllerForTest()->advanceForTest();
+        QVERIFY(calls->stops > stops);
+        QVERIFY(!window.controllerForTest()->playing());
+    }
+
+    void musicPlaylistEditingAndSettingsSnapshot() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        auto calls = std::make_shared<MusicCalls>();
+        auto* backend = new FakeMusicBackend(calls);
+        janus::test::SlowImageSourceRegistry sources(1, QSize(16, 16));
+        auto settings = defaults(); settings.musicEnabled = false; settings.musicVolume = 900;
+        settings.musicMuted = true; settings.musicLoop = false;
+        const QString a = tmp.filePath(QStringLiteral("missing-a.wav"));
+        const QString b = tmp.filePath(QStringLiteral("missing-b.mp3"));
+        settings.musicFiles = {a, b, a, QStringLiteral("https://example.invalid/song.mp3")};
+        SlideshowWindow window(&sources, {QStringLiteral("a.png")}, 0, settings, nullptr, backend);
+        auto* list = window.findChild<QListWidget*>(QStringLiteral("ssMusicList"));
+        auto* volume = window.findChild<QSlider*>(QStringLiteral("ssMusicVolume"));
+        auto* enabled = window.findChild<QCheckBox*>(QStringLiteral("ssMusicEnabled"));
+        auto* muted = window.findChild<QCheckBox*>(QStringLiteral("ssMusicMuted"));
+        auto* loop = window.findChild<QCheckBox*>(QStringLiteral("ssMusicLoop"));
+        QVERIFY(list && volume && enabled && muted && loop);
+        QCOMPARE(list->count(), 2); QCOMPARE(volume->value(), 100);
+        QVERIFY(!enabled->isChecked()); QVERIFY(muted->isChecked()); QVERIFY(!loop->isChecked());
+        QVERIFY(calls->loads.isEmpty()); // disabled music does not start loading
+        list->setCurrentRow(1);
+        window.findChild<QPushButton*>(QStringLiteral("ssMusicUp"))->click();
+        QCOMPARE(window.currentSettingsForTest().musicFiles, QStringList({b, a}));
+        window.findChild<QPushButton*>(QStringLiteral("ssMusicDown"))->click();
+        QCOMPARE(window.currentSettingsForTest().musicFiles, QStringList({a, b}));
+        window.findChild<QPushButton*>(QStringLiteral("ssMusicRemove"))->click();
+        QCOMPARE(window.currentSettingsForTest().musicFiles, QStringList({a}));
+        window.addMusicFiles({b, a});
+        QCOMPARE(window.currentSettingsForTest().musicFiles, QStringList({a, b}));
+        volume->setValue(63); muted->setChecked(false); loop->setChecked(true);
+        QCOMPARE(calls->volume, 63); QVERIFY(!calls->muted);
+        QVERIFY(window.controllerForTest()->loop()); // independent image loop
+        window.controllerForTest()->setLoop(false);
+        QVERIFY(loop->isChecked());
+        QStringList many;
+        for (int i = 0; i < 80; ++i) many.append(tmp.filePath(QStringLiteral("track-%1.wav").arg(i)));
+        window.addMusicFiles(many);
+        QCOMPARE(list->count(), 64);
+        QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("ssMusicAdd"))->isEnabled());
+        window.show();
+        QSignalSpy closing(&window, &SlideshowWindow::closing);
+        window.close(); QCOMPARE(closing.size(), 1);
+        const auto snapshot = closing.first().first().value<SlideshowSettings>();
+        QCOMPARE(snapshot.musicFiles.size(), 64);
+        QCOMPARE(snapshot.musicFiles.first(), a);
+        QCOMPARE(snapshot.musicVolume, 63); QVERIFY(!snapshot.musicMuted);
+        QVERIFY(!snapshot.musicEnabled); QVERIFY(snapshot.musicLoop);
+    }
+
+    void musicCloseStopsBeforeSlowImageDecodeDrains() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        auto calls = std::make_shared<MusicCalls>();
+        auto* backend = new FakeMusicBackend(calls);
+        janus::test::SlowImageSourceRegistry sources(600, QSize(32, 24));
+        auto settings = defaults(); settings.musicFiles = {tmp.filePath(QStringLiteral("music.wav"))};
+        SlideshowWindow window(&sources, {QStringLiteral("slow.png")}, 0, settings, nullptr, backend);
+        window.show();
+        backend->notify(SlideshowMusicBackend::Event::Ready);
+        QTRY_COMPARE(calls->plays, 1);
+        const quint64 obsolete = calls->generation;
+        const int stops = calls->stops;
+        QElapsedTimer elapsed; elapsed.start(); window.close();
+        QVERIFY(elapsed.elapsed() < 300);
+        QVERIFY(calls->stops > stops);
+        QVERIFY(!window.isVisible());
+        backend->notifyOld(obsolete, SlideshowMusicBackend::Event::Ready);
+        backend->notifyOld(obsolete, SlideshowMusicBackend::Event::Ended);
+        window.controllerForTest()->setPlaying(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(calls->plays, 1);
+        QCOMPARE(calls->loads.size(), 1);
+    }
+
+    void musicFailureDoesNotStopImagesAndCanRetry() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        auto calls = std::make_shared<MusicCalls>();
+        auto* backend = new FakeMusicBackend(calls);
+        janus::test::SlowImageSourceRegistry sources(1, QSize(32, 24));
+        auto settings = defaults(); settings.musicFiles = {tmp.filePath(QStringLiteral("missing.wav"))};
+        SlideshowWindow window(&sources, {QStringLiteral("a.png"), QStringLiteral("b.png")}, 0, settings, nullptr, backend);
+        backend->notify(SlideshowMusicBackend::Event::Failed);
+        auto* status = window.findChild<QLabel*>(QStringLiteral("ssMusicStatus")); QVERIFY(status);
+        QTRY_VERIFY(status->text().contains(QStringLiteral("无法播放")));
+        QVERIFY(window.controllerForTest()->playing());
+        window.controllerForTest()->next();
+        QTRY_COMPARE(window.displayedPathForTest(), QStringLiteral("b.png"));
+        QCOMPARE(calls->loads.size(), 1);
+        window.findChild<QPushButton*>(QStringLiteral("ssMusicRetry"))->click();
+        QCOMPARE(calls->loads.size(), 2);
+        backend->notify(SlideshowMusicBackend::Event::Ready);
+        QTRY_COMPARE(calls->plays, 1);
+        QTRY_VERIFY(!status->text().contains(QStringLiteral("无法播放")));
+    }
+
+    void musicPopoverClampsAndScrollsOnSmallWindowAndLargeFont() {
+        auto calls = std::make_shared<MusicCalls>();
+        auto* backend = new FakeMusicBackend(calls);
+        janus::test::SlowImageSourceRegistry sources(1, QSize(32, 24));
+        SlideshowWindow window(&sources, {QStringLiteral("a.png")}, 0, defaults(), nullptr, backend);
+        const QFont initialFont = window.font();
+        window.resize(640, 480); window.show();
+        auto* settings = window.findChild<QPushButton*>(QStringLiteral("ssSettings"));
+        auto* controls = window.findChild<QWidget*>(QStringLiteral("ssControls"));
+        QVERIFY(settings && controls);
+        settings->click();
+        auto* pop = window.findChild<QFrame*>(QStringLiteral("ssSetPop"));
+        auto* scroll = window.findChild<QScrollArea*>(QStringLiteral("ssSettingsScroll"));
+        auto* retry = window.findChild<QPushButton*>(QStringLiteral("ssMusicRetry"));
+        QVERIFY(pop && scroll && retry);
+        QTRY_COMPARE(window.size(), QSize(640, 480));
+        QTRY_VERIFY(window.rect().contains(pop->geometry()));
+        QTRY_VERIFY(!pop->geometry().intersects(controls->geometry()));
+        QTRY_VERIFY(scroll->verticalScrollBar()->maximum() > 0);
+        scroll->ensureWidgetVisible(retry);
+        QTRY_VERIFY(scroll->viewport()->rect().intersects(QRect(retry->mapTo(scroll->viewport(), QPoint()), retry->size())));
+        QFont larger = window.font(); larger.setPointSize(18); window.setFont(larger);
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(window.size(), QSize(640, 480));
+        QTRY_VERIFY(window.rect().contains(controls->geometry()));
+        QTRY_VERIFY(window.rect().contains(pop->geometry()));
+        QTRY_VERIFY(!pop->geometry().intersects(controls->geometry()));
+        scroll->ensureWidgetVisible(retry);
+        QTRY_VERIFY(scroll->viewport()->rect().intersects(QRect(retry->mapTo(scroll->viewport(), QPoint()), retry->size())));
+        const QPoint settingsCenter = settings->mapTo(&window, settings->rect().center());
+        QCOMPARE(window.childAt(settingsCenter), static_cast<QWidget*>(settings));
+        QTest::mouseClick(settings, Qt::LeftButton);
+        QVERIFY(!pop->isVisible());
+        QTest::mouseClick(settings, Qt::LeftButton);
+        QVERIFY(pop->isVisible());
+        QVERIFY(calls->loads.isEmpty());
+        const QString screenshot = qEnvironmentVariable("JANUS_SLIDESHOW_UI_SCREENSHOT");
+        if (!screenshot.isEmpty()) {
+            window.addMusicFiles({QDir::temp().absoluteFilePath(QStringLiteral("舒缓钢琴.wav")),
+                                  QDir::temp().absoluteFilePath(QStringLiteral("海边晚风.flac"))});
+            backend->notify(SlideshowMusicBackend::Event::Ready);
+            QTRY_COMPARE(calls->plays, 1);
+            scroll->ensureWidgetVisible(retry);
+            QCoreApplication::processEvents();
+            const QFileInfo output(screenshot);
+            QVERIFY(QDir().mkpath(output.absolutePath()));
+            const QString small = output.dir().filePath(output.completeBaseName() + QStringLiteral("-small.png"));
+            QVERIFY(window.grab().save(small));
+            window.setFont(initialFont);
+            window.resize(1000, 800);
+            QCoreApplication::processEvents();
+            scroll->ensureWidgetVisible(retry);
+            QCoreApplication::processEvents();
+            QVERIFY(window.grab().save(screenshot));
+            scroll->verticalScrollBar()->setValue(0);
+            QCoreApplication::processEvents();
+            const QString top = output.dir().filePath(output.completeBaseName() + QStringLiteral("-top.png"));
+            QVERIFY(window.grab().save(top));
+        }
     }
 
     // S-SLIDE 片1:控制条键全图标化(设计 .cbtn/.opt/.cbtn.play)——

@@ -17,26 +17,24 @@
 #include <memory>
 #include "janus/base/ConfigStore.h"
 #include "janus/base/CrashHandler.h"
-#include "janus/base/GlobalHotkeyManager.h"   // F14 片6:全局热键呼出
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/TranslationManager.h"
 #include "janus/base/Logger.h"
+#include "janus/base/PerfTrace.h"
 #include "janus/base/SingleInstanceGuard.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/ScopedContextFactory.h"
 #include "janus/plugin/IThemeService.h"
-#include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/PluginManager.h"
+#include "janus/plugin/PluginMarketplace.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/core/RecentFiles.h"
+#include "janus/ui/ApplicationTray.h"
 #include "janus/ui/FileBrowserWindow.h"
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/ThemeService.h"
 #include "CommandLine.h"
-#include "../../ui/src/TrayController.h"            // F14 片6:托盘胶水(源在
-#include "../../ui/src/TrayLifecycleCoordinator.h"  // ui/src,类导出供 app 装配)
 
 namespace {
 
@@ -72,7 +70,9 @@ void presentCommandLineResult(const QString& message, bool error) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    janus::base::PerfSession diagnostics("app");
     QApplication app(argc, argv);
+    janus::base::perfInstant("app.qt_ready");
     QCoreApplication::setOrganizationName(QStringLiteral("JanusPic"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("janus.local"));
     QCoreApplication::setApplicationName(QStringLiteral("JanusPic"));
@@ -188,10 +188,11 @@ int main(int argc, char** argv) {
     janus::core::ScopedContextFactory scopedFactory;
     janus::plugin::PluginManager pluginMgr(&ctx, &config);
     pluginMgr.setScopedContextFactory(&scopedFactory);
-    // in-process 插件与宿主同权：只允许随应用同源发布的内置 ID。
-    // 额外投放到 plugins/ 的 DLL 在 QLibrary::load 前即被拒绝。
+    // 普通目录只信任随应用发布的 ID；市场插件另外经过签名、兼容性和内容验证。
     pluginMgr.requireTrustedPluginIds({
         QStringLiteral("com.janus.ai-matting"),
+        QStringLiteral("com.janus.ai-upscale"),
+        QStringLiteral("com.janus.ai-inpaint"),
         QStringLiteral("com.janus.annotation"),
         QStringLiteral("com.janus.auto-enhance"),
         QStringLiteral("com.janus.batch"),
@@ -216,6 +217,13 @@ int main(int argc, char** argv) {
         QStringLiteral("com.janus.sorting"),
         QStringLiteral("com.janus.watermark"),
     });
+    // 固定本次启动的选择；市场安装/移除只在下次启动生效。
+    // 重扫也不能把正在运行的插件替换为磁盘上的新版本。
+    QStringList marketWarnings;
+    const auto marketCandidates = janus::plugin::market::Store{}.candidates(&marketWarnings);
+    for (const auto& warning : marketWarnings)
+        logger.warn("janus.market", warning);
+    pluginMgr.setVerifiedPluginProvider([marketCandidates] { return marketCandidates; });
     janus::ui::MainWindow window(&ctx, &pluginMgr);
 
     if (auto* nav = ctx.navigator(); nav && (!cli.sortMode.isEmpty() || cli.descending))
@@ -305,95 +313,9 @@ int main(int argc, char** argv) {
                                                        Qt::QueuedConnection);
                      });
 
-    // ---- F14 片6:托盘常驻装配(设计 §3 接线表 + 动作顺序契约) ----
-    janus::core::RecentFiles trayRecents(&config);
-    janus::ui::TrayController tray(&config, &trayRecents);
-    window.setTrayAvailabilityProbe([&tray]() { return tray.isAvailable(); });
-    janus::base::GlobalHotkeyManager hotkeys;
-    constexpr int kHotkeyToggleId = 0x4A50;   // 'JP',app 自留段 <0xC000
-    // 托盘动作 → 先离驻留再执行(设置对话框会恢复预算,先 leave 防隐窗态
-    // 被击穿,二审中2);退出直达 requestQuit(不闪窗)。
-    QObject::connect(&tray, &janus::ui::TrayController::openMainRequested,
-                     &window, &janus::ui::MainWindow::leaveResidencyAndShow);
-    QObject::connect(&tray, &janus::ui::TrayController::openImageRequested,
-                     &window, [&window]() {
-                         window.leaveResidencyAndShow();
-                         QMetaObject::invokeMethod(&window, "onActionOpen");
-                     });
-    QObject::connect(&tray, &janus::ui::TrayController::screenshotRequested,
-                     &window, [&ctx, &window]() {
-                         // 让截图控制器记录“主窗原本可见”，捕获前会自行隐藏，
-                         // 完成后恢复并展示刚导入的截图；驻留态直接触发则结果不可见。
-                         window.leaveResidencyAndShow();
-                         if (ctx.commands())
-                             ctx.commands()->trigger(QStringLiteral(
-                                 "com.janus.screenshot.capture-region"));
-                     });
-    QObject::connect(&tray, &janus::ui::TrayController::clipboardOpenRequested,
-                     &window, [&window]() {
-                         window.leaveResidencyAndShow();
-                         QMetaObject::invokeMethod(&window, "onPasteClipboard");
-                     });
-    QObject::connect(&tray, &janus::ui::TrayController::recentActivated,
-                     &window, [&window](const QString& path) {
-                         window.leaveResidencyAndShow();
-                         window.openImage(path);
-                     });
-    QObject::connect(&tray, &janus::ui::TrayController::settingsRequested,
-                     &window, [&window]() {
-                         window.leaveResidencyAndShow();
-                         QMetaObject::invokeMethod(
-                             &window, "openSettingsPage",
-                             Q_ARG(QString, qtTrId("托盘与后台")));
-                     });
-    QObject::connect(&tray, &janus::ui::TrayController::quitRequested, &window,
-                     &janus::ui::MainWindow::requestQuit);
-    // 驻留双向(三审高1):true→销毁浏览窗(释放网格缓存)+托盘驻留态+
-    // 图标必可见(「仅驻留时显示」闭环)+首次气泡;false→反向。
-    QObject::connect(
-        &window, &janus::ui::MainWindow::residencyChanged, &window,
-        [&](bool resident) {
-            if (resident) browser.reset();
-            tray.setResident(resident);
-            const bool alwaysShow =
-                config.get(QStringLiteral("ui/tray/alwaysShowIcon"), true)
-                    .toBool();
-            if (!alwaysShow) tray.setIconVisible(resident);
-            if (resident) tray.showFirstResidencyBalloonOnce();
-        });
-    // 配置应用(启动一次 + 设置页变更即时):qOLWC 按有效驻留能力取反;
-    // 图标显隐;热键注销重注(失败仅日志,不重试,设计 §6-3)。
-    auto applyTrayConfig = [&]() {
-        const bool closeToTray =
-            config.get(QStringLiteral("ui/tray/closeToTray"), false).toBool();
-        const bool alwaysShow =
-            config.get(QStringLiteral("ui/tray/alwaysShowIcon"), true).toBool();
-        const bool hotkeyOn =
-            config.get(QStringLiteral("ui/tray/hotkeyEnabled"), false).toBool();
-        app.setQuitOnLastWindowClosed(
-            !janus::ui::TrayLifecycleCoordinator::effectiveResidencyCapable(
-                closeToTray, tray.isAvailable()));
-        tray.setIconVisible(alwaysShow || window.residentForTest());
-        hotkeys.unregisterHotkey(kHotkeyToggleId);
-        if (hotkeyOn) {
-            const bool ok = hotkeys.registerHotkey(
-                kHotkeyToggleId, 'J',
-                janus::base::GlobalHotkeyManager::Control
-                    | janus::base::GlobalHotkeyManager::Alt);
-            if (!ok)
-                logger.warn("janus.app",
-                            QStringLiteral("global hotkey Ctrl+Alt+J denied "
-                                           "(in use); tray toggle disabled"));
-        }
-    };
-    QObject::connect(&window, &janus::ui::MainWindow::trayConfigChanged,
-                     &window, applyTrayConfig);
-    QObject::connect(&hotkeys, &janus::base::GlobalHotkeyManager::hotkeyPressed,
-                     &window, [&window](int id) {
-                         if (id == kHotkeyToggleId)
-                             window.toggleMainWindowVisibility();
-                     });
-    applyTrayConfig();
+    janus::ui::ApplicationTray tray(window, ctx);
+    QObject::connect(&tray, &janus::ui::ApplicationTray::residencyEntered,
+                     &window, [&browser] { browser.reset(); });
 
     // 命令行带图启动(资源管理器双击/「打开方式」):覆盖会话恢复的当前图。
     // 与转发到既有主实例的行为一致，按参数顺序交付全部目标；单窗口模式下

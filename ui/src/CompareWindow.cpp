@@ -1,13 +1,17 @@
 #include <QCoreApplication>
 #include "CompareWindow.h"
+#include "ImageLoadCoordinator.h"
+#include "UiPerf.h"
+#include <QScopeGuard>
 #include "CompareController.h"
 #include "SimilaritySort.h"
 #include "CompareStripDelegate.h"
 #include "CullActions.h"
-#include "janus/core/ImageMetadata.h"
 #include "ThumbnailModel.h"
 #include "janus/core/IImageSource.h"
 #include <QButtonGroup>
+#include <QCloseEvent>
+#include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -23,6 +27,13 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QTimer>
+#include <QExposeEvent>
+#include <QPlatformSurfaceEvent>
+#include <QWindow>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace janus::ui {
 
@@ -31,13 +42,16 @@ constexpr const char* kBg = "#0b0d12";
 constexpr const char* kPaneBg = "#05070a";
 constexpr const char* kAccent = "#1ca2c3";
 constexpr int kGap = 10;
-constexpr int kDecodeBudgetKb = 512 * 1024;   // 全分辨率解码缓存上限 ~512MB
 }
 
 CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
                              const QStringList& paths, int startIndex,
                              janus::base::IConfigStore* config, QWidget* parent)
     : QWidget(parent, Qt::Window), m_sources(sources) {
+    perf::setContext(this, base::perfNewContext());
+    if (base::perfEnabled()
+        && qgetenv("JANUS_PERF_COMPARE_PAINT_DIAGNOSTICS") == "1")
+        m_paintDiagnosticSession = base::perfSessionId();
     setObjectName(QStringLiteral("compareWindow"));
     setFocusPolicy(Qt::StrongFocus);
     resize(1100, 720);
@@ -52,7 +66,28 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         .arg(QString::fromUtf8(kBg), QString::fromUtf8(kAccent)));
 
     m_ctrl = new CompareController(this);
-    m_decoded.setMaxCost(kDecodeBudgetKb);
+    ImageLoadCoordinator::Options loadOptions;
+    loadOptions.resolution = ImageLoadCoordinator::Resolution::FullResolution;
+    loadOptions.cacheBytes = 512 * 1024 * 1024;
+    loadOptions.maxWanted = 4;
+    loadOptions.maxAttempts = 3;
+    loadOptions.tracePrefix = "ui.compare";
+    m_loader = new ImageLoadCoordinator(sources, loadOptions, this);
+    connect(m_loader, &ImageLoadCoordinator::imageReady, this,
+        [this](const QString& path, const QImage& image, const QString& exif) {
+            if (m_closing || !m_requestedPaths.contains(path)) return;
+            m_visibleImages.insert(path, image);
+            m_exifCache.insert(path, exif);
+            if (paintDiagnosticsActive()) ++m_diagnosticImageRevision;
+            reportHeldImages(); requestCompareUpdate("ui.compare.diag.update.image_ready");
+        });
+    connect(m_loader, &ImageLoadCoordinator::inventoryChanged, this, [this] {
+        if (!perf::observing()) return;
+        for (const auto* property : {"perfCacheBytes", "perfCacheCount", "perfInFlight", "perfQueued",
+                                     "perfPendingBytes", "perfProcessingBytes"})
+            setProperty(property, m_loader->property(property));
+    });
+    connect(m_loader, &ImageLoadCoordinator::drained, this, &CompareWindow::finishCloseWhenDrained);
     m_cull = std::make_unique<CullStore>(config);
 
     // 顶栏：2/4 联段选 + 缩放
@@ -99,6 +134,7 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
 
     // 胶片条（复用主窗缩略图模型）
     m_stripModel = new ThumbnailModel(m_sources, this);
+    connect(m_stripModel, &ThumbnailModel::drained, this, &CompareWindow::finishCloseWhenDrained);
     m_stripModel->setPaths(paths);
     m_strip = new QListView(this);
     m_strip->setObjectName(QStringLiteral("compareStrip"));
@@ -146,6 +182,10 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         m_hashWatcher = new QFutureWatcher<quint64>(this);
         connect(m_hashWatcher, &QFutureWatcher<quint64>::finished, this,
                 [this, sortSimBtn] {
+            if (m_closing) {
+                m_hashWatcher->deleteLater(); m_hashWatcher = nullptr;
+                finishCloseWhenDrained(); return;
+            }
             const QList<quint64> results = m_hashWatcher->future().results();
             m_hashWatcher->deleteLater();
             m_hashWatcher = nullptr;
@@ -157,14 +197,12 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
             const QVector<int> order =
                 greedyOrderBySimilarity(hashes, anchor < 0 ? 0 : anchor);
             m_ctrl->reorderCandidates(order);
-            // 解码缓存按候选下标为键:重排后旧键配新图,必须清
-            // (Codex 审核高危项:旧画面配新文件名/徽标)。
-            m_decoded.clear();
+            // Frames are keyed by path/file identity, never candidate position.
             // 胶片条按 controller 新序重建(candidatePaths() 走 stripModel,
             // 此刻仍是旧序,不可用)。
             m_stripModel->setPaths(m_ctrl->candidates());
             refreshCull();
-            update();
+            requestCompareUpdate("ui.compare.diag.update.sort_complete");
         });
         // 32×32 限宽解码后 dHash:解码为主开销,后台池并行;失败图哈希 0
         // (聚到序尾/首邻,可接受)。
@@ -187,8 +225,9 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         fourBtn->setChecked(m_ctrl->mode() == CompareMode::Four);
         sliderBtn->setChecked(m_ctrl->mode() == CompareMode::Slider);
         updateZoomLabel();
+        requestVisibleImages();
         refreshCull();
-        update();
+        requestCompareUpdate("ui.compare.diag.update.controller");
     });
 
     m_ctrl->start(paths, startIndex);
@@ -196,20 +235,208 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     refreshCull();
 }
 
-QImage CompareWindow::decodeCandidate(int candidateIndex) {
-    if (const QImage* cached = m_decoded.object(candidateIndex))
-        return *cached;
-    QImage img;
-    if (m_sources && candidateIndex >= 0) {
-        const QString path = m_stripModel->pathAt(candidateIndex);
-        if (!path.isEmpty()) {
-            auto stream = m_sources->open(path);
-            if (stream) img = stream->readFrame(0);
+QImage CompareWindow::decodeCandidate(int candidateIndex) const {
+    return m_visibleImages.value(m_ctrl->candidates().value(candidateIndex));
+}
+
+bool CompareWindow::loadingForTest() const { return m_loader->busy(); }
+
+bool CompareWindow::paintDiagnosticsActive() const {
+    return m_paintDiagnosticSession != 0
+        && m_paintDiagnosticSession == base::perfSessionId();
+}
+
+void CompareWindow::requestCompareUpdate(const char* diagnosticReason) {
+    if (paintDiagnosticsActive()) {
+        ++m_diagnosticUpdateSerial;
+        recordPaintDiagnostic(diagnosticReason, qint64(m_diagnosticUpdateSerial));
+    }
+    // Keep the original deferred update behavior, including Qt's coalescing.
+    QWidget::update();
+}
+
+void CompareWindow::recordPaintDiagnostic(const char* eventName, qint64 value,
+                                         const QRegion* region) {
+    if (!paintDiagnosticsActive()) return;
+    const auto context = perf::context(this);
+    const auto* handle = windowHandle(); // Observation must never call winId().
+    const auto canvas = canvasRect();
+    const auto geometry = this->geometry();
+    // state_flags bits: QWidget visible/updatesEnabled/mapped/active/closing,
+    // then QWindow exists/visible/exposed, native HWND exists, and visibleRegion empty.
+    const qint64 flags = qint64(isVisible()) | (qint64(updatesEnabled()) << 1)
+        | (qint64(testAttribute(Qt::WA_Mapped)) << 2) | (qint64(isActiveWindow()) << 3)
+        | (qint64(m_closing) << 4) | (qint64(handle != nullptr) << 5)
+        | (qint64(handle && handle->isVisible()) << 6)
+        | (qint64(handle && handle->isExposed()) << 7)
+        | (qint64(internalWinId() != 0) << 8) | (qint64(visibleRegion().isEmpty()) << 9);
+    const std::array<qint64, 19> state{{flags, qint64(windowState()),
+        qint64(m_diagnosticUpdateSerial), qint64(m_diagnosticTargetGeneration),
+        qint64(m_diagnosticImageRevision), qint64(m_diagnosticPaintSerial),
+        qint64(m_diagnosticLastPaintUpdate), qint64(m_diagnosticLastPaintImage),
+        m_visibleImages.size(), m_ctrl ? m_ctrl->paneCount() : 0,
+        geometry.x(), geometry.y(), geometry.width(), geometry.height(),
+        canvas.x(), canvas.y(), canvas.width(), canvas.height(), qRound64(devicePixelRatioF() * 1000)}};
+    static constexpr std::array<const char*, 19> names{{
+        "ui.compare.diag.state_flags", "ui.compare.diag.window_state",
+        "ui.compare.diag.update_serial", "ui.compare.diag.target_generation",
+        "ui.compare.diag.image_revision", "ui.compare.diag.paint_serial",
+        "ui.compare.diag.last_paint_update_serial", "ui.compare.diag.last_paint_image_revision",
+        "ui.compare.diag.held_count", "ui.compare.diag.pane_count",
+        "ui.compare.diag.geometry_x", "ui.compare.diag.geometry_y",
+        "ui.compare.diag.geometry_width", "ui.compare.diag.geometry_height",
+        "ui.compare.diag.canvas_x", "ui.compare.diag.canvas_y",
+        "ui.compare.diag.canvas_width", "ui.compare.diag.canvas_height",
+        "ui.compare.diag.device_pixel_ratio_milli"}};
+    // Delta counters bound trace volume. Replay per window operationId: omitted
+    // fields retain their last value. The following instant closes each snapshot.
+    for (size_t i = 0; i < state.size(); ++i) {
+        if (!m_diagnosticHasState || state[i] != m_diagnosticLastState[i])
+            base::perfCounter(names[i], state[i], context);
+    }
+    m_diagnosticLastState = state;
+    m_diagnosticHasState = true;
+    if (region) {
+        const auto bounds = region->boundingRect();
+        base::perfCounter("ui.compare.diag.region_rect_count", region->rectCount(), context);
+        base::perfCounter("ui.compare.diag.region_x", bounds.x(), context);
+        base::perfCounter("ui.compare.diag.region_y", bounds.y(), context);
+        base::perfCounter("ui.compare.diag.region_width", bounds.width(), context);
+        base::perfCounter("ui.compare.diag.region_height", bounds.height(), context);
+        base::perfCounter("ui.compare.diag.region_covers_canvas",
+                          !canvas.isEmpty() && (QRegion(canvas) - *region).isEmpty(), context);
+    }
+    base::perfInstant(eventName, context, value);
+}
+
+void CompareWindow::attachPaintDiagnosticWindow() {
+    if (!paintDiagnosticsActive()) return;
+    auto* handle = windowHandle();
+    if (!handle || handle == m_paintDiagnosticWindow) return;
+    if (m_paintDiagnosticWindow) m_paintDiagnosticWindow->removeEventFilter(this);
+    m_paintDiagnosticWindow = handle;
+    handle->installEventFilter(this);
+    recordPaintDiagnostic("ui.compare.diag.window_attached");
+}
+
+bool CompareWindow::event(QEvent* event) {
+    if (!paintDiagnosticsActive()) return QWidget::event(event);
+    attachPaintDiagnosticWindow();
+    const auto type = event->type();
+    const bool tracked = type == QEvent::UpdateRequest || type == QEvent::UpdateLater
+        || type == QEvent::Show || type == QEvent::Hide || type == QEvent::Resize
+        || type == QEvent::Move || type == QEvent::WindowStateChange
+        || type == QEvent::WinIdChange || type == QEvent::EnabledChange
+        || type == QEvent::Close;
+    if (tracked) recordPaintDiagnostic("ui.compare.diag.widget_event_before", type);
+    // DeferredDelete (and callbacks dispatched by QObject::event) can destroy
+    // this window synchronously. Observing the return must not extend its life
+    // or touch any member after the base event handler has deleted it.
+    const QPointer<CompareWindow> guard(this);
+    const bool handled = QWidget::event(event);
+    if (!guard) return handled;
+    attachPaintDiagnosticWindow();
+    if (tracked) recordPaintDiagnostic("ui.compare.diag.widget_event_after", type);
+    return handled;
+}
+
+bool CompareWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (paintDiagnosticsActive() && watched == m_paintDiagnosticWindow) {
+        if (event->type() == QEvent::Expose) {
+            // QGuiApplication has updated QWindow::isExposed; QWidgetWindow has
+            // not yet applied this expose to WA_Mapped/backing-store sync.
+            const auto& region = static_cast<QExposeEvent*>(event)->region();
+            recordPaintDiagnostic("ui.compare.diag.expose_before", 0, &region);
+        } else if (event->type() == QEvent::PlatformSurface) {
+            recordPaintDiagnostic("ui.compare.diag.surface_before",
+                static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType());
         }
     }
-    const int costKb = qMax(1, int(img.sizeInBytes() / 1024));
-    m_decoded.insert(candidateIndex, new QImage(img), costKb);   // 有界 LRU，防会话内累积
-    return img;
+    return QWidget::eventFilter(watched, event);
+}
+
+bool CompareWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
+#ifdef Q_OS_WIN
+    if (paintDiagnosticsActive() && message && eventType == "windows_generic_MSG") {
+        const auto* msg = static_cast<const MSG*>(message);
+        if (msg->message == WM_PAINT || msg->message == WM_SHOWWINDOW
+            || msg->message == WM_SIZE || msg->message == WM_WINDOWPOSCHANGED) {
+            const auto context = perf::context(this);
+            RECT rect{};
+            const bool hasUpdate = GetUpdateRect(msg->hwnd, &rect, FALSE) != FALSE;
+            base::perfCounter("ui.compare.diag.native_has_update", hasUpdate, context);
+            base::perfCounter("ui.compare.diag.native_visible", IsWindowVisible(msg->hwnd) != FALSE, context);
+            base::perfCounter("ui.compare.diag.native_iconic", IsIconic(msg->hwnd) != FALSE, context);
+            // Native update rectangles are physical client pixels, unlike the
+            // logical QWidget/Expose regions. Keep them in separate fields.
+            base::perfCounter("ui.compare.diag.native_update_x", rect.left, context);
+            base::perfCounter("ui.compare.diag.native_update_y", rect.top, context);
+            base::perfCounter("ui.compare.diag.native_update_width", rect.right - rect.left, context);
+            base::perfCounter("ui.compare.diag.native_update_height", rect.bottom - rect.top, context);
+            if (msg->message == WM_SHOWWINDOW || msg->message == WM_SIZE)
+                base::perfCounter("ui.compare.diag.native_wparam", qint64(msg->wParam), context);
+            if (msg->message == WM_SHOWWINDOW)
+                base::perfCounter("ui.compare.diag.native_show_reason", qint64(msg->lParam), context);
+            if (msg->message == WM_WINDOWPOSCHANGED && msg->lParam)
+                base::perfCounter("ui.compare.diag.native_position_flags",
+                    reinterpret_cast<const WINDOWPOS*>(msg->lParam)->flags, context);
+            recordPaintDiagnostic("ui.compare.diag.native_before", msg->message);
+        }
+    }
+#endif
+    // Never consume/validate/invalidate a native message or alter its result.
+    return QWidget::nativeEvent(eventType, message, result);
+}
+
+void CompareWindow::requestVisibleImages() {
+    if (m_closing) return;
+    QStringList paths;
+    QHash<QString, QPair<qint64, qint64>> versions;
+    for (int pane = 0; pane < m_ctrl->paneCount(); ++pane) {
+        const auto path = m_ctrl->pathForPane(pane);
+        if (!path.isEmpty() && !paths.contains(path)) {
+            paths.append(path);
+            const QFileInfo info(path);
+            versions.insert(path, {info.exists() ? info.size() : -1,
+                                   info.lastModified().toMSecsSinceEpoch()});
+        }
+    }
+    // Completed panes need no work for zoom/split changes. A failed selection
+    // can be explicitly selected again after its attempt has drained.
+    if (paths == m_requestedPaths && versions == m_requestedVersions) {
+        bool complete = true;
+        for (const auto& path : paths) complete = complete && m_visibleImages.contains(path);
+        if (complete || m_loader->busy()) return;
+    }
+    m_requestedPaths = paths;
+    for (auto it = m_visibleImages.begin(); it != m_visibleImages.end();)
+        if (!paths.contains(it.key()) || versions.value(it.key()) != m_requestedVersions.value(it.key()))
+            it = m_visibleImages.erase(it); else ++it;
+    for (auto it = m_exifCache.begin(); it != m_exifCache.end();)
+        if (!paths.contains(it.key()) || versions.value(it.key()) != m_requestedVersions.value(it.key()))
+            it = m_exifCache.erase(it); else ++it;
+    m_requestedVersions = versions;
+    if (paintDiagnosticsActive()) {
+        ++m_diagnosticTargetGeneration;
+        recordPaintDiagnostic("ui.compare.diag.target_request");
+    }
+    if (perf::observing()) setProperty("perfFirstTargetPainted", false);
+    reportHeldImages();
+    m_loader->request(paths, {});
+}
+
+void CompareWindow::reportHeldImages() {
+    if (!perf::observing()) return;
+    QSet<const uchar*> seen;
+    qint64 bytes = 0;
+    for (const auto& image : m_visibleImages) {
+        if (image.isNull() || seen.contains(image.constBits())) continue;
+        seen.insert(image.constBits()); bytes += image.sizeInBytes();
+    }
+    // Holder inventory overlaps cache when QImage backing is shared. It must
+    // not be summed with cache bytes to infer process allocations.
+    perf::counter(this, "perfHeldBytes", "ui.compare.window_held_bytes", bytes);
+    perf::counter(this, "perfHeldCount", "ui.compare.window_held_count", m_visibleImages.size());
 }
 
 QRect CompareWindow::canvasRect() const {
@@ -229,18 +456,7 @@ QString CompareWindow::activePath() const {
 
 // 窗格 EXIF 行:快门 · 光圈 · ISO(按路径缓存,无 EXIF 空串)。
 QString CompareWindow::exifLineForPane(int pane) {
-    const QString path = m_ctrl->pathForPane(pane);
-    if (path.isEmpty()) return {};
-    const auto it = m_exifCache.constFind(path);
-    if (it != m_exifCache.constEnd()) return it.value();
-    const janus::core::ImageMetadata meta = janus::core::readImageMetadata(path);
-    QStringList parts;
-    if (!meta.exposureTime.isEmpty()) parts << meta.exposureTime;
-    if (!meta.fNumber.isEmpty())      parts << meta.fNumber;
-    if (!meta.isoSpeed.isEmpty())     parts << (QStringLiteral("ISO ") + meta.isoSpeed);
-    const QString line = parts.join(QStringLiteral(" · "));
-    m_exifCache.insert(path, line);
-    return line;
+    return m_exifCache.value(m_ctrl->pathForPane(pane));
 }
 
 void CompareWindow::buildCullBar() {
@@ -314,7 +530,7 @@ void CompareWindow::buildCullBar() {
         if (choice != QMessageBox::Yes) return;
         const int n = moveRejectedToSubfolder();
         refreshCull();
-        update();
+        requestCompareUpdate("ui.compare.diag.update.move_rejected");
         QMessageBox::information(this, qtTrId("移走淘汰"), qtTrId("已移走 %1 张。").arg(n));
     });
     h->addWidget(m_doneBtn);
@@ -330,7 +546,7 @@ void CompareWindow::applyRating(int n) {
     if (p.isEmpty()) return;
     const int cur = m_cull->record(p).rating;
     m_cull->setRating(p, (n == cur) ? 0 : n);   // 再点同级 = 归零
-    refreshCull(); update();
+    refreshCull(); requestCompareUpdate("ui.compare.diag.update.rating");
 }
 
 void CompareWindow::applyVerdict(Verdict v) {
@@ -338,7 +554,7 @@ void CompareWindow::applyVerdict(Verdict v) {
     if (p.isEmpty()) return;
     const Verdict cur = m_cull->record(p).verdict;
     m_cull->setVerdict(p, (cur == v) ? Verdict::None : v);   // 再点同值 = 取消
-    refreshCull(); update();
+    refreshCull(); requestCompareUpdate("ui.compare.diag.update.verdict");
 }
 
 void CompareWindow::applyBest() {
@@ -346,14 +562,10 @@ void CompareWindow::applyBest() {
     if (p.isEmpty()) return;
     if (m_cull->record(p).best) m_cull->clearBest();
     else m_cull->setBest(p);
-    refreshCull(); update();
+    refreshCull(); requestCompareUpdate("ui.compare.diag.update.best");
 }
 
 void CompareWindow::refreshCull() {
-    // 预热窗格 EXIF 行缓存:磁盘 IO 收敛到状态变更路径,绘制恒命中
-    // (Codex review:paintEvent 内首读会卡顿)。
-    for (int i = 0; i < m_ctrl->paneCount(); ++i)
-        exifLineForPane(i);
     if (m_headLabel) {
         m_headLabel->setText(qtTrId("候选 · %1 张 · 活动槽 %2")
                                  .arg(m_ctrl->candidateCount())
@@ -381,12 +593,32 @@ void CompareWindow::refreshCull() {
     if (m_strip) m_strip->viewport()->update();
 }
 
-void CompareWindow::paintEvent(QPaintEvent*) {
+void CompareWindow::paintEvent(QPaintEvent* event) {
+    base::PerfScope scope("ui.compare.paint", perf::context(this));
+    if (paintDiagnosticsActive()) recordPaintDiagnostic("ui.compare.diag.paint_begin", 0, &event->region());
+    int drawnPanes = 0;
+    const auto painted = qScopeGuard([this, &drawnPanes] {
+        if (paintDiagnosticsActive()) {
+            ++m_diagnosticPaintSerial;
+            m_diagnosticLastPaintUpdate = m_diagnosticUpdateSerial;
+            m_diagnosticLastPaintImage = m_diagnosticImageRevision;
+            recordPaintDiagnostic("ui.compare.diag.paint_end", drawnPanes);
+        }
+        if (perf::observing()) {
+            const auto count = property("perfPaintCount").toULongLong();
+            setProperty("perfPaintCount", count + 1);
+            setProperty("perfPaintedPaneCount", drawnPanes);
+            if (drawnPanes == m_ctrl->paneCount() && !property("perfFirstTargetPainted").toBool()) {
+                setProperty("perfFirstTargetPainted", true);
+                base::perfInstant("ui.compare.first_target_paint", perf::context(this));
+            }
+        }
+    });
     QPainter p(this);
     p.fillRect(rect(), QColor(QString::fromUtf8(kBg)));
     const QRect canvas = canvasRect();
     if (canvas.width() <= 0 || canvas.height() <= 0) return;
-    if (m_ctrl->mode() == CompareMode::Slider) { paintSlider(p, canvas); return; }
+    if (m_ctrl->mode() == CompareMode::Slider) { drawnPanes = paintSlider(p, canvas); return; }
     const auto rects = computeCompareRects(canvas.size(), m_ctrl->paneCount(), kGap);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     const double f = m_ctrl->zoom() / 100.0;
@@ -404,6 +636,7 @@ void CompareWindow::paintEvent(QPaintEvent*) {
             p.save();
             p.setClipRect(pane);          // 缩放 >100% 时裁掉溢出，避免盖住相邻窗格
             p.drawImage(target, img);
+            if (perf::observing() && !target.isEmpty()) ++drawnPanes;
             p.restore();
         }
         // 槽标 A/B/C/D(设计 .slot-tag,左上角小徽)。
@@ -487,7 +720,8 @@ void CompareWindow::keyPressEvent(QKeyEvent* e) {
     QWidget::keyPressEvent(e);
 }
 
-void CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
+int CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
+    int drawnPanes = 0;
     p.fillRect(canvas, QColor(QString::fromUtf8(kPaneBg)));
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     const double f = m_ctrl->zoom() / 100.0;
@@ -502,6 +736,7 @@ void CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
         p.save();
         p.setClipRect(clip);
         p.drawImage(target, img);
+        if (!target.isEmpty()) ++drawnPanes;
         p.restore();
     };
     const int splitX = splitXForCanvas(canvas, m_ctrl->split());
@@ -515,6 +750,7 @@ void CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
                QStringLiteral("A · %1").arg(QFileInfo(m_ctrl->pathForPane(0)).fileName()));
     p.drawText(canvas.adjusted(10, 8, -10, -10), Qt::AlignTop | Qt::AlignRight,
                QStringLiteral("B · %1").arg(QFileInfo(m_ctrl->pathForPane(1)).fileName()));
+    return drawnPanes;
 }
 
 void CompareWindow::mouseMoveEvent(QMouseEvent* e) {
@@ -535,6 +771,34 @@ CompareWindow::~CompareWindow() {
         m_hashWatcher->cancel();
         m_hashWatcher->waitForFinished();
     }
+    // Direct deletion is supported; normal close reaches this only after drain.
+    delete m_loader;
+    delete m_stripModel;
+}
+
+void CompareWindow::closeEvent(QCloseEvent* event) {
+    if (!m_closing) {
+        m_closing = true;
+        base::perfInstant("ui.compare.close_requested", perf::context(this));
+        m_visibleImages.clear(); m_exifCache.clear(); m_requestedPaths.clear(); m_requestedVersions.clear();
+        reportHeldImages();
+        if (m_hashWatcher) m_hashWatcher->cancel();
+        m_loader->shutdown();
+        m_stripModel->shutdown();
+    }
+    if (m_loader->busy() || m_stripModel->busy() || m_hashWatcher) {
+        hide(); event->ignore(); return;
+    }
+    m_drained = true;
+    if (perf::observing()) setProperty("perfDrained", true);
+    base::perfInstant("ui.compare.window_drained", perf::context(this));
+    QWidget::closeEvent(event);
+}
+
+void CompareWindow::finishCloseWhenDrained() {
+    if (!m_closing || m_loader->busy() || m_stripModel->busy() || m_hashWatcher) return;
+    // Do not reenter closeEvent from synchronous shutdown/drained emissions.
+    QTimer::singleShot(0, this, &QWidget::close);
 }
 
 // ── 批量操作 ─────────────────────────────────────────────────────────────

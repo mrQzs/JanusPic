@@ -48,7 +48,7 @@ public:
         janus::plugin::PluginMetadata metadata;
         metadata.id = QStringLiteral("com.janus.ai-matting");
         metadata.name = QStringLiteral("Background Removal");
-        metadata.version = QStringLiteral("1.0.0");
+        metadata.version = QStringLiteral("1.1.0");
         metadata.author = QStringLiteral("JanusPic");
         metadata.license = QStringLiteral("Apache-2.0");
         metadata.abi = QStringLiteral("janus-plugin-2.3");
@@ -57,7 +57,12 @@ public:
         metadata.lazy = false;
         metadata.load_mode = QStringLiteral("in-process");
         metadata.ui_anchors = {QStringLiteral("main_menu/plugins")};
-        metadata.permissions = {QStringLiteral("current-image-read")};
+        metadata.third_party = {QStringLiteral("ONNX Runtime (optional)"),
+            QStringLiteral("BiRefNet Lite (optional)"), QStringLiteral("MODNet (optional)"),
+            QStringLiteral("miniz")};
+        metadata.permissions = {QStringLiteral("current-image-read"),
+            QStringLiteral("model-download"), QStringLiteral("model-storage"),
+            QStringLiteral("child-process")};
         return metadata;
     }
 

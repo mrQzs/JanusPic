@@ -175,6 +175,8 @@ QString mapCategory(const QString& id, const QString& fallbackMenuTitle) {
         {"com.janus.filters",      QT_TRID_NOOP("调整")},
         {"com.janus.auto-enhance", QT_TRID_NOOP("调整")},
         {"com.janus.ai-matting",   QT_TRID_NOOP("调整")},
+        {"com.janus.ai-upscale",   QT_TRID_NOOP("调整")},
+        {"com.janus.ai-inpaint",   QT_TRID_NOOP("调整")},
         {"com.janus.mosaic",       QT_TRID_NOOP("标注 · 修饰")},
         {"com.janus.watermark",    QT_TRID_NOOP("标注 · 修饰")},
         {"com.janus.frame",        QT_TRID_NOOP("标注 · 修饰")},

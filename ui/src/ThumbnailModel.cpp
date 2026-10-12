@@ -1,18 +1,70 @@
 #include "ThumbnailModel.h"
 #include "ThumbnailLoader.h"
+#include "UiPerf.h"
 
 #include <QFileInfo>
+#include <QDateTime>
+#include <QDir>
 #include <QImage>
 #include <QTimer>
 
 namespace janus::ui {
+namespace {
+QString singleDirectoryIdentity(const QStringList& paths) {
+    QString directory;
+    for (const auto& path : paths) {
+        if (path.isEmpty()) return {};
+        // Lexical parent normalization only: do not stat every directory entry.
+        QString parent = QDir::cleanPath(QFileInfo(path).absolutePath());
+#ifdef Q_OS_WIN
+        parent = parent.toCaseFolded();
+#endif
+        if (directory.isEmpty()) directory = parent;
+        else if (directory != parent) return {};
+    }
+    return directory;
+}
+
+ThumbnailPixmapCache::SourceVersion sourceVersion(const QString& path) {
+    const QFileInfo file(path);
+    const bool exists = file.exists();
+    return {exists ? file.size() : -1,
+            exists ? file.lastModified().toMSecsSinceEpoch() : -1, exists};
+}
+} // namespace
 
 ThumbnailModel::ThumbnailModel(janus::core::IImageSourceRegistry* registry, QObject* parent)
     : QAbstractListModel(parent),
       m_loader(new ThumbnailLoader(registry, this)),
-      m_cache(512) {
+      m_cache(ThumbnailPixmapCache::kDefaultBudgetBytes, 512) {
     connect(m_loader, &ThumbnailLoader::ready, this, &ThumbnailModel::onReady);
     connect(m_loader, &ThumbnailLoader::failed, this, &ThumbnailModel::onFailed);
+    connect(m_loader, &ThumbnailLoader::drained, this, &ThumbnailModel::drained);
+    recordCacheForDiagnostics();
+}
+
+ThumbnailModel::~ThumbnailModel() {
+    shutdown();
+}
+
+void ThumbnailModel::recordCacheForDiagnostics() {
+    perf::counter(this, "perfCachePixelBytes", "ui.filmstrip.cache_pixel_bytes_estimate", m_cache.pixelBytes());
+    perf::counter(this, "perfCacheCount", "ui.filmstrip.cache_count", m_cache.size());
+    perf::counter(this, "perfCacheBudgetBytes", "ui.filmstrip.cache_budget_bytes", m_cache.budgetBytes());
+}
+
+bool ThumbnailModel::busy() const {
+    return m_loader && m_loader->busy();
+}
+
+void ThumbnailModel::shutdown() {
+    if (m_shutdown) return;
+    m_shutdown = true;
+    m_cache.clear();
+    m_requested.clear();
+    ++m_retryEpoch;
+    recordCacheForDiagnostics();
+    if (m_loader) m_loader->shutdown();
 }
 
 void ThumbnailModel::setEdge(int edge) {
@@ -20,6 +72,7 @@ void ThumbnailModel::setEdge(int edge) {
     if (m_edge == edge) return;
     m_edge = edge;
     m_cache.clear();
+    recordCacheForDiagnostics();
     m_requested.clear();   // 允许以新尺寸重新解码
     ++m_retryEpoch;
     m_failCount.clear();   // 新边长:失败预算重置(旧边长失败的图可能新边长可解)
@@ -35,6 +88,7 @@ void ThumbnailModel::setEdge(int edge) {
 // 丢回投),m_requested 同步清空使回填请求不被去重挡下(setEdge 同教训)。
 void ThumbnailModel::clearPixmapCache() {
     m_cache.clear();
+    recordCacheForDiagnostics();
     m_requested.clear();
     ++m_retryEpoch;   // 作废已排定的失败重试(驻留期不得后台回填)
     if (m_loader) m_loader->clearPending();
@@ -43,9 +97,20 @@ void ThumbnailModel::clearPixmapCache() {
 }
 
 void ThumbnailModel::setPaths(const QStringList& paths) {
+    // Even an unchanged list may be a directory refresh after a file rewrite.
+    // Revalidate only consumed cache entries, once per list generation.
+    ++m_cacheValidationGeneration;
     if (paths == m_paths) return;
+    const QString directory = singleDirectoryIdentity(paths);
+    const bool retainPixels = !directory.isEmpty() && directory == m_directoryIdentity;
     beginResetModel();
     m_paths = paths;
+    m_directoryIdentity = directory;
+    // Navigator temporarily publishes a singleton seed before the full list.
+    // Keep the same directory's bounded pixels through that transition; still
+    // cancel every old request below. Empty/mixed/new directories release them.
+    if (!retainPixels) m_cache.clear();
+    recordCacheForDiagnostics();
     m_requested.clear();
     m_failCount.clear();   // 新目录:失败预算重置
     ++m_retryEpoch;
@@ -53,15 +118,27 @@ void ThumbnailModel::setPaths(const QStringList& paths) {
     endResetModel();
 }
 
+const QPixmap* ThumbnailModel::cachedPixmap(const QString& path) const {
+    const auto validation = m_cache.validation(path);
+    if (!validation) return nullptr;
+    if (validation->generation != m_cacheValidationGeneration) {
+        if (!(validation->source == sourceVersion(path))) {
+            m_cache.remove(path);
+            const_cast<ThumbnailModel*>(this)->recordCacheForDiagnostics();
+            return nullptr;
+        }
+        m_cache.markValidated(path, m_cacheValidationGeneration);
+    }
+    return m_cache.find(path);
+}
+
 QString ThumbnailModel::pathAt(int row) const {
     return (row >= 0 && row < m_paths.size()) ? m_paths.at(row) : QString();
 }
 
-// 片9 缓存用量条:近似内存 = 条目数 × 解码边长² × 4B(ARGB32 上界口径)。
-// 复核修正(中):不得逐条 object() 取值——QCache 命中即回链 MRU,设置窗
-// 1s 轮询会按哈希序改写真实近期序,导致后续淘汰误逐可见缩略图。
+// O(1) physical pixel estimate; inventory must not promote LRU entries.
 qint64 ThumbnailModel::approxMemoryBytes() const {
-    return qint64(m_cache.count()) * m_edge * m_edge * 4;
+    return m_cache.pixelBytes();
 }
 
 int ThumbnailModel::rowCount(const QModelIndex& parent) const {
@@ -77,7 +154,7 @@ QVariant ThumbnailModel::data(const QModelIndex& index, int role) const {
     case Qt::DisplayRole:
         return QFileInfo(path).fileName();
     case Qt::DecorationRole:
-        if (QPixmap* pm = m_cache.object(path)) return *pm;
+        if (const QPixmap* pm = cachedPixmap(path)) return *pm;
         requestThumb(path);
         return {};   // 占位（空白格）
     case Qt::ToolTipRole:
@@ -91,10 +168,22 @@ void ThumbnailModel::onReady(const QString& path, const QImage& thumb) {
     // 陈旧边长的回投已由 setEdge → clearPending 的代际守卫在 loader 侧
     // 丢弃(复核修正三轮:此前按交付尺寸推断代际,会误杀极端宽高比图——
     // 10000×50 在 edge=96 下合法产物就不是 96 见方)。
-    m_requested.remove(path);                  // 交付后移除；将来若被 LRU 淘汰可重新请求
+    const auto requested = m_requested.constFind(path);
+    if (m_shutdown || requested == m_requested.cend()) return;
+    const auto version = requested.value();
+    m_requested.remove(path);
+    if (!(version == sourceVersion(path))) {
+        // A changed file must not install pixels decoded from its old version.
+        // A visible view will request the new version after this notification.
+        const int row = int(m_paths.indexOf(path));
+        if (row >= 0) emit dataChanged(index(row), index(row), {Qt::DecorationRole});
+        return;
+    }
     if (thumb.isNull()) return;
     m_failCount.remove(path);                  // 成功一次:清零失败预算(将来重解重新计)
-    m_cache.insert(path, new QPixmap(QPixmap::fromImage(thumb)));
+    m_cache.insert(path, QPixmap::fromImage(thumb),
+                   ThumbnailPixmapCache::Validation{version, m_cacheValidationGeneration});
+    recordCacheForDiagnostics();
     const int row = int(m_paths.indexOf(path));
     if (row >= 0) {
         const QModelIndex idx = index(row);
@@ -104,10 +193,10 @@ void ThumbnailModel::onReady(const QString& path, const QImage& thumb) {
 
 void ThumbnailModel::requestThumb(const QString& path) const {
     // 已缓存/已在飞/已达失败上限都不再发起(止损)。
-    if (m_cache.contains(path) || m_requested.contains(path)
+    if (m_shutdown || m_cache.contains(path) || m_requested.contains(path)
         || m_failCount.value(path) >= kMaxThumbRetries)
         return;
-    m_requested.insert(path);
+    m_requested.insert(path, sourceVersion(path));
     m_loader->request(path, m_edge);
 }
 

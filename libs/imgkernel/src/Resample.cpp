@@ -1,4 +1,5 @@
 #include "janus/imgkernel/Resample.h"
+#include "janus/base/PerfTrace.h"
 
 #include "KernelMath.h"
 #include "ParallelFor.h"
@@ -291,6 +292,9 @@ int nearestSourceIndex(int dst, double invScale, int srcSize) noexcept {
 
 QImage resample(const QImage& premultiplied, const QSize& target, Kernel k,
                 int workers) {
+    janus::base::PerfScope trace("kernel.resample", {}, premultiplied.sizeInBytes());
+    trace.outcome("failed");
+    janus::base::perfCounter("kernel.requested_workers", workers);
     if (premultiplied.isNull() || target.width() < 1 || target.height() < 1)
         return {};
     switch (k) {   // 非法枚举防御:default 权重全 0 会在归一处除零(片2 审核盲区)
@@ -306,11 +310,14 @@ QImage resample(const QImage& premultiplied, const QSize& target, Kernel k,
     const bool is8 = fmt == QImage::Format_ARGB32_Premultiplied;
     const bool is16 = fmt == QImage::Format_RGBA64_Premultiplied;
     if (!is8 && !is16) return {};
+    QImage result;
     if (k == Kernel::Nearest)
-        return is8 ? resampleNearestT<quint32>(premultiplied, target, workers)
-                   : resampleNearestT<quint64>(premultiplied, target, workers);
-    return is8 ? resampleSmooth8(premultiplied, target, k, workers)
-               : resampleSmooth16(premultiplied, target, k, workers);
+        result = is8 ? resampleNearestT<quint32>(premultiplied, target, workers)
+                     : resampleNearestT<quint64>(premultiplied, target, workers);
+    else result = is8 ? resampleSmooth8(premultiplied, target, k, workers)
+                      : resampleSmooth16(premultiplied, target, k, workers);
+    if (!result.isNull()) trace.outcome("ok");
+    return result;
 }
 
 }  // namespace janus::imgkernel

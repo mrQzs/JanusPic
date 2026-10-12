@@ -1,7 +1,8 @@
 #pragma once
 
+#include "ThumbnailPixmapCache.h"
+
 #include <QAbstractListModel>
-#include <QCache>
 #include <QHash>
 #include <QPixmap>
 #include <QSet>
@@ -14,12 +15,13 @@ namespace janus::ui {
 
 class ThumbnailLoader;
 
-// 缩略图列表模型：懒加载（data 触发 ThumbnailLoader），QCache LRU 限内存。
+// 缩略图列表模型：懒加载，共用按像素成本计算的 LRU，并保留 512 项上限。
 class ThumbnailModel : public QAbstractListModel {
     Q_OBJECT
 public:
     explicit ThumbnailModel(janus::core::IImageSourceRegistry* registry,
                             QObject* parent = nullptr);
+    ~ThumbnailModel() override;
 
     // 单个路径在当前列表/边长下的最大解码尝试次数。瞬时失败(文件被锁/网络
     // 抖动/OOM)靠定时有限重试自愈;达上限止损,防持续失败项反复占用解码
@@ -36,9 +38,17 @@ public:
     // F14 片6:驻留收敛——清像素缓存(可再生;条目列表/失败计数保留,
     // 呼出后可见项经既有懒加载回填)。在飞加载结果经代际守卫丢弃。
     void    clearPixmapCache();
+    // Final close: invalidate delivery immediately; observe drained() instead
+    // of blocking the GUI on running codecs. This instance cannot be restarted.
+    void    shutdown();
+    bool    busy() const;
+    int     cachedThumbnailCountForTest() const { return m_cache.size(); }
 
     int      rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;
+
+signals:
+    void drained();
 
 private slots:
     void onReady(const QString& path, const QImage& thumb);
@@ -47,15 +57,20 @@ private slots:
 private:
     // 若未缓存/未在飞/未达失败上限则发起一次解码请求(data 与定时重试共用)。
     void requestThumb(const QString& path) const;
+    const QPixmap* cachedPixmap(const QString& path) const;
+    void recordCacheForDiagnostics();
 
     QStringList                       m_paths;
+    QString                           m_directoryIdentity;
+    quint64                           m_cacheValidationGeneration = 0;
     ThumbnailLoader*                  m_loader = nullptr;
     quint64 m_retryEpoch = 0;   // 失败重试代际:清缓存/换目录/换边长即换代,
                                 // 已排定的 600ms 重试到期自弃(片6 复核修正)
-    mutable QCache<QString, QPixmap>  m_cache;       // LRU，计数上限
-    mutable QSet<QString>             m_requested;    // 在飞（已请求未交付）
+    mutable ThumbnailPixmapCache     m_cache;
+    mutable QHash<QString, ThumbnailPixmapCache::SourceVersion> m_requested;
     mutable QHash<QString, int>       m_failCount;    // 路径→已失败次数(达上限止损)
     int                               m_edge = 96;
+    bool                              m_shutdown = false;
 };
 
 }  // namespace janus::ui

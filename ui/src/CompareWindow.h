@@ -2,26 +2,30 @@
 
 #include "CullStore.h"
 
-#include <QCache>
 #include <QHash>
 #include <QImage>
+#include <QPointer>
 #include <QStringList>
 #include <QFutureWatcher>
 #include <QWidget>
 
 #include <memory>
+#include <array>
 
 class QLabel;
 class QSlider;
 class QListView;
 class QPainter;
 class QPushButton;
+class QWindow;
+class QRegion;
 
 namespace janus::core { class IImageSourceRegistry; }
 
 namespace janus::ui {
 
 class CompareController;
+class ImageLoadCoordinator;
 class ThumbnailModel;
 
 // 对比选片窗口：2/4 联并排 + 胶片条载图 + 同步缩放。内部非导出类，仅 MainWindow 使用。
@@ -36,18 +40,27 @@ public:
 
     CompareController* controllerForTest() const { return m_ctrl; }
     CullStore* cullStoreForTest() const { return m_cull.get(); }
-    QImage decodeCandidate(int candidateIndex);   // open->readFrame(0)，按 index 缓存（公开供单测）
+    // Memory-only snapshot. Requests start on controller changes, never paint.
+    // Tests/callers wait for asynchronous delivery before expecting pixels.
+    QImage decodeCandidate(int candidateIndex) const;
+    bool isClosing() const { return m_closing; }
+    bool loadingForTest() const;
+    bool drainedForTest() const { return m_drained; }
 
     // 批量操作种子（不弹对话框，供单测与按钮槽复用）：返回成功处理的文件数。
     int exportAdoptedTo(const QString& destDir);   // 复制 Adopt 候选到 destDir（非破坏）
     int moveRejectedToSubfolder();                 // 移动 Reject 候选到各自 _rejected 子文件夹（可逆）
 
 protected:
+    bool event(QEvent*) override;
+    bool eventFilter(QObject*, QEvent*) override;
+    bool nativeEvent(const QByteArray&, void*, qintptr*) override;
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
+    void closeEvent(QCloseEvent*) override;
 
 private:
     QRect canvasRect() const;     // 裁决行与胶片条之间的画布区
@@ -60,7 +73,28 @@ private:
     void applyRating(int n);
     void applyVerdict(Verdict v);
     void applyBest();
-    void paintSlider(QPainter& p, const QRect& canvas);
+    int paintSlider(QPainter& p, const QRect& canvas);
+    void requestVisibleImages();
+    void reportHeldImages();
+    void finishCloseWhenDrained();
+    void requestCompareUpdate(const char* diagnosticReason);
+    bool paintDiagnosticsActive() const;
+    void attachPaintDiagnosticWindow();
+    void recordPaintDiagnostic(const char* event, qint64 value = 0,
+                               const QRegion* region = nullptr);
+
+    // Opt-in, passive observation only. No polling, native handle creation,
+    // redraw requests, or extra QObject/timer when diagnostics are disabled.
+    quint64 m_paintDiagnosticSession = 0;
+    QPointer<QWindow> m_paintDiagnosticWindow;
+    quint64 m_diagnosticUpdateSerial = 0;
+    quint64 m_diagnosticTargetGeneration = 0;
+    quint64 m_diagnosticImageRevision = 0;
+    quint64 m_diagnosticPaintSerial = 0;
+    quint64 m_diagnosticLastPaintUpdate = 0;
+    quint64 m_diagnosticLastPaintImage = 0;
+    std::array<qint64, 19> m_diagnosticLastState{};
+    bool m_diagnosticHasState = false;
 
     janus::core::IImageSourceRegistry* m_sources = nullptr;
     CompareController* m_ctrl = nullptr;
@@ -69,7 +103,12 @@ private:
     QListView*         m_strip = nullptr;
     QWidget*           m_topBar = nullptr;
     QLabel*            m_zoomLabel = nullptr;
-    QCache<int, QImage> m_decoded;   // candidateIndex -> 解码图（按字节有界 LRU）
+    ImageLoadCoordinator* m_loader = nullptr;
+    QHash<QString, QImage> m_visibleImages; // At most four unique full-resolution panes.
+    QStringList m_requestedPaths;
+    QHash<QString, QPair<qint64, qint64>> m_requestedVersions;
+    bool m_closing = false;
+    bool m_drained = false;
 
     std::unique_ptr<CullStore> m_cull;
     QWidget*     m_cullBar = nullptr;
@@ -81,7 +120,7 @@ private:
     QSlider*     m_zoomSlider = nullptr;   // 同步缩放滑杆 100-400%
     QLabel*      m_headLabel = nullptr;    // dock 头:候选·N张·活动槽
     QPushButton* m_doneBtn   = nullptr;    // 完成选片
-    QHash<QString, QString> m_exifCache;   // 窗格 EXIF 行缓存
+    QHash<QString, QString> m_exifCache;   // Visible metadata, delivered with image.
     QPushButton* m_moveRejectBtn = nullptr;
     QLabel*      m_cullCounts = nullptr;
     bool         m_draggingSplit = false;

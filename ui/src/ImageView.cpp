@@ -1,5 +1,7 @@
 #include <QCoreApplication>
 #include "ImageView.h"
+#include "PyramidRenderer.h"
+#include "UiPerf.h"
 #include "AerialOverlay.h"
 #include "GestureOverlay.h"      // F35 片5:手势反馈层
 #include "FrameSequencePlayer.h" // F18 片3b:APNG 播放体
@@ -26,9 +28,12 @@
 #include <QRubberBand>
 #include <QTransform>
 #include <QVarLengthArray>
+#include <QVariant>
 #include <QWheelEvent>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 
 namespace janus::ui {
 
@@ -41,6 +46,37 @@ qint64 ImageView::lastFromImageMsForTest() {
     return s_lastFromImageMs.load(std::memory_order_relaxed);
 }
 
+void ImageView::setPerfContextForDiagnostics(base::PerfContext context) {
+    if (!perf::observing()) return;
+    if (!context.operationId) context = perf::newContext();
+    m_perfContext = context;
+    m_perfPendingPaint = true;
+    perf::setContext(this, context);
+    setProperty("perfPaintedOperationId", QVariant::fromValue(quint64(0)));
+    setProperty("perfTargetPaintSteadyNs", QVariant::fromValue(qint64(0)));
+    m_renderer->setPerfContextForDiagnostics(context);
+    m_compareRenderer->setPerfContextForDiagnostics(context);
+}
+
+void ImageView::paintEvent(QPaintEvent* event) {
+    base::PerfScope scope("ui.image_view.paint", m_perfContext);
+    QGraphicsView::paintEvent(event);
+    if (perf::observing()) setProperty("perfPaintCount", property("perfPaintCount").toULongLong() + 1);
+    if (perf::observing() && m_perfPendingPaint && !imageSize().isEmpty()) {
+        const qint64 paintedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        m_perfPendingPaint = false;
+        setProperty("perfTargetPaintSteadyNs", QVariant::fromValue(paintedNs));
+        setProperty("perfPaintedOperationId", QVariant::fromValue(m_perfContext.operationId));
+        base::perfInstant("ui.image_view.first_target_paint", m_perfContext);
+        // Local QImage holders only. The pixmap/backend and provider storage
+        // are separate inventories, not falsely added as private process bytes.
+        perf::counter(this, "perfImageHolderBytes", "ui.image_view.qimage_unique_bytes",
+            perf::uniqueImageBytes({&m_source, &m_displayBase, &m_pyramidPreview,
+                &m_compareBeforeSource, &m_compareBeforeDisplay}), m_perfContext);
+    }
+}
+
 ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
     : QGraphicsView(parent) {
     // 片8 GPU 画布:注入视口须先于一切 viewport() 消费(子部件/属性)。
@@ -48,6 +84,19 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
     m_scene = new QGraphicsScene(this);
     m_item  = m_scene->addPixmap(QPixmap());
     setScene(m_scene);
+    m_renderer = new PyramidRenderer(this);
+    m_compareRenderer = new PyramidRenderer(this);
+    m_compareRenderer->setConcurrencyLimit(1);
+    m_renderer->setObjectName(QStringLiteral("imagePyramidRenderer"));
+    m_compareRenderer->setObjectName(QStringLiteral("comparePyramidRenderer"));
+    connect(m_renderer, &PyramidRenderer::updated, this, [this] {
+        viewport()->update();
+        refreshPyramidSamples();
+    });
+    connect(m_compareRenderer, &PyramidRenderer::updated, viewport(), qOverload<>(&QWidget::update));
+    connect(m_renderer, &PyramidRenderer::regionFailed, this, [this](QRect region) {
+        if (region.contains(m_pendingPick)) m_pendingPick = {-1, -1};
+    });
 
     setRenderHint(QPainter::SmoothPixmapTransform, true);
     setRenderHint(QPainter::Antialiasing, true);
@@ -88,7 +137,7 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
     });
     // F04 片3:倍率变化 → 状态栏「画中画 N×」重发 + 读数不变但档位变。
     connect(m_magnifier, &MagnifierPanel::zoomChanged, this,
-            [this](int) { refreshMagnifierReadout(); });
+            [this](int) { if (m_pyramid) refreshPyramidSamples(); refreshMagnifierReadout(); });
 
     // F04 片3:快捷键提示丸(设计 #hint,开面板短暂显示)。
     m_magnifierHint = new QLabel(viewport());
@@ -114,7 +163,12 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
             &QWidget::hide);
 }
 
-ImageView::~ImageView() = default;
+ImageView::~ImageView() {
+    // Drain before ImageView members disappear; completion events target the
+    // renderer and are discarded when it is deleted.
+    delete m_renderer; m_renderer = nullptr;
+    delete m_compareRenderer; m_compareRenderer = nullptr;
+}
 
 void ImageView::setThemeService(janus::plugin::IThemeService* theme) {
     m_theme = theme;
@@ -151,6 +205,7 @@ void ImageView::changeEvent(QEvent* e) {
 }
 
 void ImageView::setDisplayImage(const QImage& shown) {
+    base::PerfScope scope("ui.image_view.install_pixmap", m_perfContext, shown.sizeInBytes());
     if (m_placeholder) m_placeholder->hide();
     // 16d(设计 D5):高位深帧显示前显式降 8——单点覆盖所有显示路径
     // (换图/旋转翻转/动画帧),QPixmap 转换与鸟瞰缩略全在 8-bit 上跑,
@@ -163,6 +218,7 @@ void ImageView::setDisplayImage(const QImage& shown) {
     QElapsedTimer fromImageTimer;
     fromImageTimer.start();
     m_item->setPixmap(QPixmap::fromImage(display));
+    m_displaySize = display.isNull() ? QSize(0, 0) : display.size();
     s_lastFromImageMs.store(fromImageTimer.elapsed(), std::memory_order_relaxed);
     m_scene->setSceneRect(m_item->boundingRect());
     // 片2 棋盘格:Alpha 判定归 updateSourceAndDisplayBase(源语义实测,复核
@@ -233,12 +289,28 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
 }
 
 void ImageView::setImage(const QImage& img) {
+    base::PerfScope scope("ui.image_view.install_image", m_perfContext, img.sizeInBytes());
+    if (!img.isNull() && qint64(img.width()) * img.height() >= 16ll * 1024 * 1024) {
+        auto provider = janus::core::makeMemoryPyramid(img);
+        if (provider) {
+            const QImage preview = img.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            setPyramidImage(preview, provider);
+            // stopMovie/stopFrameSequence synchronously notify the host. A
+            // reentrant replacement may have superseded this installation.
+            if (m_pyramid == provider)
+                m_source = img; // memory providers retain the decoded original too
+            return;
+        }
+    }
     cancelCropSelection();   // 圈选中换图：取消会话，旧图坐标不可跨图使用
     PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
+    const quint64 generation = ++m_animInstallGen;
     stopMovie();
     stopFrameSequence();
+    if (generation != m_animInstallGen) return;
+    clearPyramid();
     updateSourceAndDisplayBase(img);
     m_rotation = 0;
     m_flipH    = false;
@@ -253,13 +325,142 @@ void ImageView::setImage(const QImage& img) {
     updateOverlay();
 }
 
+void ImageView::setPyramidImage(const QImage& proxy,
+                               std::shared_ptr<const janus::core::IImagePyramid> provider) {
+    if (!provider) { setImage(proxy); return; }
+    const auto levels = provider->levelSizes();
+    if (levels.isEmpty() || levels.first().isEmpty()) { clearImage(); return; }
+    cancelCropSelection();
+    PriorView prior = capturePriorView();
+    if (!prior.valid) prior = m_transientPrior;
+    m_transientPrior = {};
+    const quint64 generation = ++m_animInstallGen;
+    stopMovie(); stopFrameSequence();
+    if (generation != m_animInstallGen) return;
+    clearPyramid();
+    m_source = {}; m_displayBase = {};
+    m_rotation = 0; m_flipH = false; m_flipV = false;
+    m_pyramid = std::move(provider);
+    m_pyramidPreview = proxy.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    m_renderer->setSource(m_pyramid, m_pyramidPreview);
+    if (m_renderer->sourceSize().isEmpty()) { clearImage(); return; }
+    m_item->setPixmap(QPixmap());
+    m_itemHasAlpha = proxy.hasAlphaChannel();
+    if (m_placeholder) m_placeholder->hide();
+    refreshPyramidGeometry();
+    if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
+    applyViewPolicy(prior, imageSize());
+    updateOverlay();
+    viewport()->update();
+}
+
+void ImageView::clearPyramid() {
+    m_pyramid.reset(); m_pyramidPreview = {};
+    m_pendingPick = {-1, -1}; m_pendingHover = {-1, -1};
+    if (m_renderer) m_renderer->clear();
+}
+
+QSize ImageView::sourceSize() const {
+    return m_pyramid && m_renderer ? m_renderer->sourceSize() : m_source.size();
+}
+
+QTransform ImageView::sourceToDisplay(QSize size) const {
+    QTransform orientation;
+    if (m_rotation) orientation.rotate(m_rotation);
+    if (m_flipH) orientation.scale(-1, 1);
+    if (m_flipV) orientation.scale(1, -1);
+    return QImage::trueMatrix(orientation, size.width(), size.height());
+}
+
+QPoint ImageView::displayToSource(QPoint point) const {
+    // Map pixel centers through the very same matrix as QImage::transformed.
+    // Combined rotation/flip on a non-square image cannot be inferred from
+    // the overview dimensions or from a simple sequence of inverse flips.
+    const QPointF mapped = sourceToDisplay(sourceSize()).inverted()
+        .map(QPointF(point) + QPointF(0.5, 0.5));
+    return {int(std::floor(mapped.x())), int(std::floor(mapped.y()))};
+}
+
+void ImageView::refreshPyramidGeometry() {
+    const QSize source = sourceSize();
+    m_displaySize = m_rotation % 180 ? QSize(source.height(), source.width()) : source;
+    m_scene->setSceneRect(QRectF(QPointF(), imageSize()));
+    const QImage shown = orientedCopy(m_pyramidPreview);
+    if (m_overlay) m_overlay->setImageData(shown.scaled(kOverlayMaxEdge, kOverlayMaxEdge,
+        Qt::KeepAspectRatio, Qt::SmoothTransformation), imageSize());
+    refreshMagnifierSource();
+    refreshPyramidSamples();
+}
+
+void ImageView::paintPyramid(QPainter* painter, PyramidRenderer* renderer, const QRectF& visible) {
+    if (!renderer || renderer->sourceSize().isEmpty()) return;
+    const QTransform orientation = sourceToDisplay(renderer->sourceSize());
+    painter->save();
+    painter->setTransform(orientation, true);
+    renderer->paint(painter, orientation.inverted().mapRect(visible),
+                    m_scale * viewport()->devicePixelRatioF());
+    painter->restore();
+}
+
+void ImageView::refreshPyramidSamples() {
+    if (!m_pyramid || !m_renderer) return;
+    if (m_magnifier && m_magnifierEnabled) {
+        const QPoint focus = m_magnifier->focusPoint();
+        const int half = std::min(250, std::max(m_magnifier->loupeRectForTest().width(),
+            m_magnifier->loupeRectForTest().height()) / (2 * m_magnifier->zoom()) + 2);
+        const QRect displayRegion = QRect(focus.x() - half, focus.y() - half, 2 * half, 2 * half)
+            .intersected(QRect(QPoint(), imageSize()));
+        const QRect sourceRegion = sourceToDisplay(sourceSize()).inverted()
+            .mapRect(QRectF(displayRegion)).toAlignedRect().intersected(QRect(QPoint(), sourceSize()));
+        m_renderer->requestRegion(sourceRegion, 0);
+        const QImage raw = m_renderer->cachedRegion(sourceRegion);
+        const QImage patch = orientedCopy(raw).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        m_magnifier->setSourceRegion(patch, displayRegion, imageSize());
+        refreshMagnifierReadout();
+    }
+    QColor color;
+    if (m_pickerMode && m_pendingHover.x() >= 0
+        && m_renderer->cachedColor(m_pendingHover, color)) {
+        const QPoint point = std::exchange(m_pendingHover, QPoint(-1, -1));
+        emit colorHovered(color, point, m_pendingHoverViewport);
+    }
+    if (m_pickerMode && m_pendingPick.x() >= 0
+        && m_renderer->cachedColor(m_pendingPick, color)) {
+        const QPoint point = std::exchange(m_pendingPick, QPoint(-1, -1));
+        m_renderer->requestRegion({}, 2);
+        emit colorPicked(color, point);
+    }
+}
+
+void ImageView::requestPyramidHover(QPoint viewportPoint, bool click) {
+    if (!m_pyramid || !m_pickerMode) return;
+    const QPoint display = mapToScene(viewportPoint).toPoint();
+    if (!QRect(QPoint(), imageSize()).contains(display)) {
+        if (!click) { m_pendingHover = {-1, -1}; m_renderer->requestRegion({}, 1); }
+        return;
+    }
+    const QPoint source = displayToSource(display);
+    if (click) m_pendingPick = source;
+    else { m_pendingHover = source; m_pendingHoverViewport = viewportPoint; }
+    m_renderer->requestRegion(QRect(source, QSize(1, 1)), click ? 2 : 1);
+    refreshPyramidSamples();
+}
+
+qreal ImageView::minimumScale() const {
+    if (imageSize().isEmpty()) return kMin;
+    const qreal fit = std::min(qreal(std::max(1, viewport()->width() - 4)) / imageSize().width(),
+                              qreal(std::max(1, viewport()->height() - 4)) / imageSize().height());
+    return std::min(kMin, fit / 2);
+}
+
 ImageView::PriorView ImageView::capturePriorView() const {
     PriorView p;
-    if (!m_item || m_item->pixmap().isNull()) return p;
+    if (imageSize().isEmpty()) return p;
     p.valid = true;
     p.mode  = m_mode;
     p.scale = m_scale;
-    const QSizeF sz = m_item->boundingRect().size();
+    const QSizeF sz = imageSize();
     if (sz.width() > 0.0 && sz.height() > 0.0) {
         const QPointF c = center();
         p.centerRatio = QPointF(c.x() / sz.width(), c.y() / sz.height());
@@ -296,6 +497,7 @@ void ImageView::setMovie(QMovie* movie) {
     PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
+    clearPyramid();
     // 联审修正:stop* 会发 animationChanged,直连槽若重入装载新播放体,
     // 外层继续装旧参会造成两套播放体并行——世代不符即让位(旧参就地清理)。
     const quint64 gen = ++m_animInstallGen;
@@ -366,6 +568,7 @@ void ImageView::setFrameSequence(janus::core::ApngResult seq) {
     PriorView prior = capturePriorView();   // P13:须在替换 pixmap 前捕获
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
     m_transientPrior = PriorView{};               // 仅消费一次
+    clearPyramid();
     const quint64 gen = ++m_animInstallGen;   // 联审:重入装载世代闸(同上)
     stopMovie();
     stopFrameSequence();
@@ -417,6 +620,8 @@ void ImageView::setColorPickerMode(bool on) {
         setCursor(Qt::CrossCursor);
         setDragMode(QGraphicsView::NoDrag);
     } else {
+        m_pendingPick = {-1, -1}; m_pendingHover = {-1, -1};
+        m_renderer->requestRegion({}, 1); m_renderer->requestRegion({}, 2);
         unsetCursor();
         setDragMode(QGraphicsView::ScrollHandDrag);
     }
@@ -483,6 +688,7 @@ void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
     if (m_magnifier->isPinned()) return;   // F04 片1:固定取样点,悬停冻结
     // 视口坐标 → 场景(=显示图像素)坐标;越界由面板采样自然裁剪。
     m_magnifier->setFocusPoint(mapToScene(viewportPos).toPoint());
+    if (m_pyramid) refreshPyramidSamples();
     refreshMagnifierReadout();
 }
 
@@ -493,6 +699,7 @@ void ImageView::refreshMagnifierFocus() {
     if (m_magnifierEnabled && m_magnifier && !m_magnifier->isPinned()
         && m_lastHoverViewportPos.x() >= 0) {
         m_magnifier->setFocusPoint(mapToScene(m_lastHoverViewportPos).toPoint());
+        if (m_pyramid) refreshPyramidSamples();
         refreshMagnifierReadout();
     }
 }
@@ -528,9 +735,10 @@ void ImageView::refreshMagnifierReadout() {
 
 void ImageView::refreshMagnifierSource() {
     if (!m_magnifier) return;
-    const bool has = m_magnifierEnabled && m_item && !m_item->pixmap().isNull();
+    const bool has = m_magnifierEnabled && !imageSize().isEmpty();
     // 复核中 3:无图分支显式清空采样源,避免关文档/加载失败后仍驻留上一帧(大图数百 MB)。
-    m_magnifier->setSource(has ? m_item->pixmap().toImage() : QImage());
+    if (has && m_pyramid) m_magnifier->setSourceRegion({}, {}, imageSize());
+    else m_magnifier->setSource(has ? m_item->pixmap().toImage() : QImage());
     m_magnifier->setVisible(has);
     if (has) { positionMagnifier(); m_magnifier->raise(); }
 }
@@ -549,6 +757,7 @@ void ImageView::setMagnifierEnabled(bool on) {
             positionMagnifierHint();
         }
     } else if (m_magnifier) {
+        m_renderer->requestRegion({}, 0);
         m_magnifier->setPinned(false);   // F04 片1:关面板即解除固定,重开不带陈旧冻结
         m_magnifier->hide();
         if (m_magnifierHintTimer) m_magnifierHintTimer->stop();
@@ -559,46 +768,22 @@ void ImageView::setMagnifierEnabled(bool on) {
     syncMouseTracking();
 }
 
-// 将显示图像素坐标逆变换回 m_source 像素坐标（rotation/flipH/flipV 为正向变换参数）。
-static QPoint viewportToSource(int rotation, bool flipH, bool flipV,
-                                const QSize& displaySize, const QPoint& srcPixel)
-{
-    // srcPixel 已是显示图（transformed）坐标；变换是正交的，逆变换也是正交的。
-    int x = srcPixel.x();
-    int y = srcPixel.y();
-    const int W = displaySize.width();
-    const int H = displaySize.height();
-
-    // 先逆翻转
-    if (flipH) x = W - 1 - x;
-    if (flipV) y = H - 1 - y;
-    // 再逆旋转（旋转和翻转的顺序与 applyOrientation 一致：先旋转再翻转）
-    int sx = x, sy = y;
-    switch (rotation) {
-        case 90:  sx = y;         sy = W - 1 - x; break;   // 逆时针90 = 顺时针270
-        case 180: sx = W - 1 - x; sy = H - 1 - y; break;
-        case 270: sx = H - 1 - y; sy = x;          break;
-        default: break;
-    }
-    return {sx, sy};
-}
-
 bool ImageView::sourceProbeAtDisplay(const QPoint& disp, QColor& outColor,
                                      QPoint& outSrc) const {
-    if (m_source.isNull()) return false;
-    const QSize dispSz = m_item ? m_item->pixmap().size() : QSize();
+    const QSize dispSz = imageSize();
     if (dispSz.isEmpty() || !QRect(QPoint(0, 0), dispSz).contains(disp))
         return false;
-    const QPoint src = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz, disp);
-    if (!m_source.rect().contains(src)) return false;
-    outColor = m_source.pixelColor(src);
+    const QPoint src = displayToSource(disp);
+    if (!QRect(QPoint(), sourceSize()).contains(src)) return false;
+    if (!m_source.isNull()) outColor = m_source.pixelColor(src);
+    else if (!m_renderer || !m_renderer->cachedColor(src, outColor)) return false;
     outSrc = src;
     return true;
 }
 
 bool ImageView::pickHitTest(const QPointF& viewportPos,
                             QColor& outColor, QPoint& outImgPos) const {
-    if (!m_pickerMode || m_source.isNull()) return false;
+    if (!m_pickerMode || imageSize().isEmpty()) return false;
     const QPointF scene = mapToScene(viewportPos.toPoint());
     const QPoint  disp(qRound(scene.x()), qRound(scene.y()));
     return sourceProbeAtDisplay(disp, outColor, outImgPos);
@@ -607,7 +792,7 @@ bool ImageView::pickHitTest(const QPointF& viewportPos,
 // ---- P11 切片 3：交互式裁剪圈选 ----
 
 void ImageView::beginCropSelection(double aspectRatio) {
-    if (m_source.isNull() || m_cropMode) return;
+    if (imageSize().isEmpty() || m_cropMode) return;
     m_cropMode     = true;
     m_cropDragging = false;
     m_cropAspect   = aspectRatio > 0.0 ? aspectRatio : 0.0;
@@ -650,8 +835,8 @@ QRect ImageView::cropBandRect(const QPoint& pos) const {
 }
 
 QRect ImageView::bandToSourceRect(const QRect& band) const {
-    const QSize dispSz = m_item ? m_item->pixmap().size() : QSize();
-    if (dispSz.isEmpty() || m_source.isNull()) return {};
+    const QSize dispSz = imageSize();
+    if (dispSz.isEmpty()) return {};
 
     // 先在场景空间判交：完全落在图像外的圈选必须判无效，
     // 否则下面的钳制会把它折叠成边缘 1px 假裁剪（Codex review P2）。
@@ -670,13 +855,11 @@ QRect ImageView::bandToSourceRect(const QRect& band) const {
     // 两角分别映射到显示图像素，逆朝向变换回源图坐标。注意不能用
     // QRect(a,b).normalized()：对反向角点它做 ±1 修正会把矩形两端各缩 1px
     // （Qt 历史怪癖），旋转逆映射必然产生反向角点，故手工 min/max 构造。
-    const QPoint a = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz,
-                                      clampDisp(mapToScene(band.topLeft())));
-    const QPoint b = viewportToSource(m_rotation, m_flipH, m_flipV, dispSz,
-                                      clampDisp(mapToScene(band.bottomRight())));
+    const QPoint a = displayToSource(clampDisp(mapToScene(band.topLeft())));
+    const QPoint b = displayToSource(clampDisp(mapToScene(band.bottomRight())));
     const QRect r(QPoint(qMin(a.x(), b.x()), qMin(a.y(), b.y())),
                   QPoint(qMax(a.x(), b.x()), qMax(a.y(), b.y())));
-    return r.intersected(m_source.rect());
+    return r.intersected(QRect(QPoint(), sourceSize()));
 }
 
 bool ImageView::event(QEvent* e) {
@@ -828,8 +1011,10 @@ void ImageView::mouseMoveEvent(QMouseEvent* e) {
     // 片G1:放大面板悬停追踪(与取色/平移非互斥,不消费事件)。
     if (m_magnifierEnabled) updateMagnifierAt(e->position().toPoint());
     QColor c; QPoint p;
+    m_pendingHover = {-1, -1};
     if (pickHitTest(e->position(), c, p))
         emit colorHovered(c, p, e->position().toPoint());
+    else requestPyramidHover(e->position().toPoint(), false);
     QGraphicsView::mouseMoveEvent(e);
 }
 
@@ -860,8 +1045,10 @@ void ImageView::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() == Qt::LeftButton) {
+        m_pendingPick = {-1, -1};
         QColor c; QPoint p;
         if (pickHitTest(e->position(), c, p)) emit colorPicked(c, p);
+        else requestPyramidHover(e->position().toPoint(), true);
     }
     QGraphicsView::mouseReleaseEvent(e);
 }
@@ -882,11 +1069,13 @@ QImage ImageView::orientedImage() const {
 }
 
 void ImageView::applyOrientation() {
-    if (m_source.isNull()) { setDisplayImage(QImage()); updateOverlay(); return; }
+    m_pendingPick = {-1, -1}; m_pendingHover = {-1, -1};
+    if (!m_pyramid && m_source.isNull()) { setDisplayImage(QImage()); updateOverlay(); return; }
     // 16d 复核修正:朝向显示走 8-bit 缓存帧(m_displayBase),旋转/翻转
     // 不再对全尺寸 RGBA64 做变换+降 8(Codex 16d 高风险 1:8K 深色帧
     // 每次方向变化的全图开销);真值 orientedImage() 语义不变。
-    setDisplayImage(orientedCopy(m_displayBase));
+    if (m_pyramid) refreshPyramidGeometry();
+    else setDisplayImage(orientedCopy(m_displayBase));
 
     // 片F5:对比活动时 before 缓存也随朝向重建,保持与 after 对齐。
     if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
@@ -916,8 +1105,8 @@ void ImageView::resetOrientation() {
 
 bool ImageView::compareActive() const noexcept {
     return m_compareEnabled
-        && !m_compareBeforeDisplay.isNull()
-        && m_item && !m_item->pixmap().isNull();
+        && (!m_compareBeforeDisplay.isNull() || !m_compareRenderer->sourceSize().isEmpty())
+        && !imageSize().isEmpty();
 }
 
 void ImageView::setCompareBefore(const QImage& beforeSource) {
@@ -931,10 +1120,15 @@ void ImageView::setCompareBefore(const QImage& beforeSource) {
 void ImageView::setCompareEnabled(bool on) {
     if (m_compareEnabled == on) return;
     m_compareEnabled = on;
+    m_renderer->setCacheBudget((on ? 48ll : 96ll) * 1024 * 1024);
+    m_renderer->setConcurrencyLimit(on ? 2 : 3);
+    m_compareRenderer->setCacheBudget(48ll * 1024 * 1024);
     if (!on) {
+        m_compareRenderer->clear();
+        m_compareRenderer->setProperty("sourceKey", QVariant());
         m_draggingCompare = false;
         viewport()->unsetCursor();
-    }
+    } else rebuildCompareBefore();
     viewport()->update();
     emit compareChanged();
 }
@@ -989,7 +1183,21 @@ int ImageView::comparePointerPos(const QPoint& p) const {
 }
 
 void ImageView::rebuildCompareBefore() {
-    if (m_compareBeforeSource.isNull()) { m_compareBeforeDisplay = QImage(); return; }
+    if (m_compareBeforeSource.isNull()) {
+        m_compareBeforeDisplay = QImage(); m_compareRenderer->clear(); return;
+    }
+    if (qint64(m_compareBeforeSource.width()) * m_compareBeforeSource.height() >= 16ll * 1024 * 1024) {
+        if (m_compareRenderer->sourceSize().isEmpty()
+            || m_compareRenderer->property("sourceKey").toLongLong() != m_compareBeforeSource.cacheKey()) {
+            m_compareRenderer->setSource(janus::core::makeMemoryPyramid(m_compareBeforeSource),
+                m_compareBeforeSource.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            m_compareRenderer->setProperty("sourceKey", m_compareBeforeSource.cacheKey());
+        }
+        m_compareBeforeDisplay = {};
+        return;
+    }
+    m_compareRenderer->clear();
+    m_compareRenderer->setProperty("sourceKey", QVariant());
     // 与显示帧同规格:高位深降 8(设计 D5) → 按当前朝向变换,保证与 after 逐像素对齐。
     const QImage base8 = janus::core::isDeepColor(m_compareBeforeSource)
         ? m_compareBeforeSource.convertToFormat(QImage::Format_ARGB32)
@@ -1009,7 +1217,7 @@ void ImageView::setCheckerboardEnabled(bool on) {
 void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
     QGraphicsView::drawBackground(p, rect);   // stage 底色(backgroundBrush)
     if (!m_checkerboard || !m_itemHasAlpha || !m_item) return;
-    const QRectF sceneArea = m_item->sceneBoundingRect();
+    const QRectF sceneArea(QPointF(), imageSize());
     if (sceneArea.isEmpty() || !sceneArea.intersects(rect)) return;
 
     // 瓦片缓存:舞台色(亮暗档)、格径(字号派生,复核修正 低4)或 DPR 任一
@@ -1047,6 +1255,7 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
 
 void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     QGraphicsView::drawForeground(p, rect);
+    if (m_pyramid) paintPyramid(p, m_renderer, mapToScene(viewport()->rect()).boundingRect());
     if (!compareActive()) return;
 
     const QRect vp = viewport()->rect();
@@ -1059,16 +1268,18 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     if (m_compareStyle == CompareStyle::Fade) {
         p->setOpacity(m_compareFade / 100.0);
         p->setRenderHint(QPainter::SmoothPixmapTransform, true);
-        p->drawImage(QPointF(0.0, 0.0), m_compareBeforeDisplay);
+        if (!m_compareRenderer->sourceSize().isEmpty()) paintPyramid(p, m_compareRenderer, rect);
+        else p->drawImage(QPointF(0.0, 0.0), m_compareBeforeDisplay);
     } else {
         const int seam = compareSeam();
         QRectF clip = rect;                 // rect = 当前曝光的场景区域
         if (vertical) clip.setRight(mapToScene(QPoint(seam, 0)).x());   // 保留分界左侧
         else          clip.setBottom(mapToScene(QPoint(0, seam)).y());  // 保留分界上侧
         if (clip.width() > 0.0 && clip.height() > 0.0) {
-            p->setClipRect(clip);
+            p->setClipRect(clip, Qt::IntersectClip);
             p->setRenderHint(QPainter::SmoothPixmapTransform, true);
-            p->drawImage(QPointF(0.0, 0.0), m_compareBeforeDisplay);
+            if (!m_compareRenderer->sourceSize().isEmpty()) paintPyramid(p, m_compareRenderer, clip);
+            else p->drawImage(QPointF(0.0, 0.0), m_compareBeforeDisplay);
         }
     }
     p->restore();
@@ -1188,7 +1399,7 @@ void ImageView::applyViewMemState(const ViewMemState& s) {
     case Mode::Actual: actualSize();          break;
     case Mode::Free:   setZoom(s.view.scale); break;
     }
-    const QSizeF sz = m_item->boundingRect().size();
+    const QSizeF sz = imageSize();
     if (sz.width() > 0.0 && sz.height() > 0.0)
         setCenter(QPointF(s.view.centerRatio.x() * sz.width(),
                           s.view.centerRatio.y() * sz.height()));
@@ -1198,7 +1409,7 @@ bool ImageView::restoreViewState(const QString& key) {
     if (!m_viewMemoryEnabled) return false;
     const auto it = m_viewMemory.constFind(key);
     if (it == m_viewMemory.constEnd()) return false;
-    if (!m_item || m_item->pixmap().isNull()) return false;   // 无图不施加
+    if (imageSize().isEmpty()) return false;   // 无图不施加
     applyViewMemState(*it);
     m_viewMemoryLru.removeAll(key);   // 触达即刷新访问序
     m_viewMemoryLru.append(key);
@@ -1218,11 +1429,19 @@ void ImageView::captureReplaceState() {
 void ImageView::restoreReplaceState() {
     if (!m_replaceValid) return;
     m_replaceValid = false;
-    if (!m_item || m_item->pixmap().isNull()) return;
+    if (imageSize().isEmpty()) return;
     applyViewMemState(m_replaceState);
 }
 
 void ImageView::clearImage() {
+    base::perfInstant("ui.image_view.clear", m_perfContext);
+    m_perfPendingPaint = false;
+    clearPyramid();
+    m_compareRenderer->clear();
+    m_compareRenderer->setProperty("sourceKey", QVariant());
+    m_renderer->setCacheBudget(96ll * 1024 * 1024);
+    m_renderer->setConcurrencyLimit(3);
+    m_displaySize = QSize(0, 0);
     ++m_animInstallGen;   // 终轮中1:stop* 信号里重入清空时,外层旧装载须让位
     cancelCropSelection();   // 圈选中关图：取消会话
     // 片F5:关文档语义——对比态一并丢弃(换帧/撤销重做走 setImage,不经此,故保持态)。
@@ -1275,7 +1494,7 @@ void ImageView::setOverlayEnabled(bool on) {
 }
 
 QSize ImageView::imageSize() const noexcept {
-    return m_item ? m_item->pixmap().size() : QSize();
+    return m_displaySize;
 }
 
 qreal ImageView::zoom() const noexcept { return m_scale; }
@@ -1287,7 +1506,8 @@ QPointF ImageView::center() const noexcept {
 void ImageView::setCenter(QPointF pt) { centerOn(pt); }
 
 void ImageView::setAbsoluteScale(qreal s) {
-    s = std::clamp(s, kMin, kMax);
+    if (!std::isfinite(s)) return;
+    s = std::clamp(s, minimumScale(), kMax);
     const auto saved = transformationAnchor();
     setTransformationAnchor(QGraphicsView::AnchorViewCenter);
     QTransform t; t.scale(s, s);
@@ -1304,8 +1524,8 @@ void ImageView::setAbsoluteScale(qreal s) {
 void ImageView::zoomBy(qreal factor) { setAbsoluteScale(m_scale * factor); }
 
 void ImageView::refit() {
-    if (!m_item || m_item->pixmap().isNull()) return;
-    fitInView(m_item, Qt::KeepAspectRatio);
+    if (imageSize().isEmpty()) return;
+    fitInView(QRectF(QPointF(), imageSize()), Qt::KeepAspectRatio);
     const qreal newScale = transform().m11();
     if (!qFuzzyCompare(newScale, m_scale)) {
         m_scale = newScale;
@@ -1323,7 +1543,7 @@ void ImageView::zoomOut()     { m_mode = Mode::Free;   zoomBy(1.0 / kStep); }
 void ImageView::setZoom(qreal factor) { m_mode = Mode::Free; setAbsoluteScale(factor); }
 
 void ImageView::wheelEvent(QWheelEvent* e) {
-    if (!m_item || m_item->pixmap().isNull()) { QGraphicsView::wheelEvent(e); return; }
+    if (imageSize().isEmpty()) { QGraphicsView::wheelEvent(e); return; }
     const int dy = e->angleDelta().y();
     if (dy == 0) { QGraphicsView::wheelEvent(e); return; }
 
@@ -1335,7 +1555,7 @@ void ImageView::wheelEvent(QWheelEvent* e) {
     }
 
     qreal factor = dy > 0 ? kStep : 1.0 / kStep;
-    const qreal target = std::clamp(m_scale * factor, kMin, kMax);
+    const qreal target = std::clamp(m_scale * factor, minimumScale(), kMax);
     factor = target / m_scale;                 // 钳制后的实际增量
     if (qFuzzyCompare(factor, qreal(1.0))) { e->accept(); return; }
 
@@ -1486,7 +1706,7 @@ void ImageView::scrollContentsBy(int dx, int dy) {
         if (kids[i]->pos() != anchors[i]) kids[i]->move(anchors[i]);
     // 片F5:对比叠加(before + 分界抓手)不是场景内容,QGraphicsView 平移的局部 blit 优化
     // 会拖影/错位分界线,故对比活动时强制整视口重绘(Codex 复核中 1)。
-    if (compareActive()) viewport()->update();
+    if (compareActive() || m_pyramid) viewport()->update();
     refreshMagnifierFocus();   // 片G1:平移后光标下显示像素变了,按末次悬停重算聚焦点
     updateOverlay();
 }
@@ -1503,13 +1723,13 @@ void ImageView::positionOverlay() {
 void ImageView::updateOverlay() {
     if (!m_overlay) return;
 
-    if (!m_overlayEnabled || !m_item || m_item->pixmap().isNull() ||
+    if (!m_overlayEnabled || imageSize().isEmpty() ||
         !m_overlay->hasPreview()) {
         m_overlay->hide();
         return;
     }
 
-    const QRectF imageRect(QPointF(0.0, 0.0), QSizeF(m_item->pixmap().size()));
+    const QRectF imageRect(QPointF(0.0, 0.0), QSizeF(imageSize()));
     const QRectF visibleScene = mapToScene(viewport()->rect()).boundingRect();
 
     if (visibleScene.contains(imageRect)) {   // 全图可见 → 隐藏

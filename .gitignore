@@ -9,6 +9,8 @@ dist/
 CMakeUserPresets.json
 CMakeCache.txt
 CMakeFiles/
+__pycache__/
+*.py[cod]
 *.dll.manifest
 *.pdb
 *.lnk

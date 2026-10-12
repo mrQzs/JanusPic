@@ -2,6 +2,7 @@ set(_public_headers
     include/janus/plugin/IPlugin.h
     include/janus/plugin/PluginMetadata.h
     include/janus/plugin/PluginManager.h
+    include/janus/plugin/PluginMarketplace.h
     include/janus/plugin/IScopedContextFactory.h
     include/janus/plugin/EventBus.h
     include/janus/plugin/CommandRegistry.h
@@ -20,6 +21,13 @@ set(_public_headers
 set(_sources
     src/PluginMetadata.cpp
     src/PluginManager.cpp
+    src/PluginMarketplace.cpp
+    src/MarketManifest.cpp
+    src/MarketManifest.h
+    src/MarketIo.cpp
+    src/MarketIo.h
+    src/MarketSignature.cpp
+    src/MarketSignature.h
     src/EventBus.cpp
     src/CommandRegistry.cpp
     src/ServiceLocator.cpp
@@ -34,3 +42,12 @@ janus_add_module(janus-plugin-sdk
 )
 
 target_compile_definitions(janus-plugin-sdk PRIVATE JANUS_PLUGIN_BUILD)
+set(JANUS_UPDATE_PUBLISHER "JanusPic" CACHE STRING "Expected official Windows signing publisher")
+target_compile_definitions(janus-plugin-sdk PRIVATE
+    JANUS_UPDATE_PUBLISHER="${JANUS_UPDATE_PUBLISHER}"
+    JANUS_MARKET_HOST_VERSION="${PROJECT_VERSION}"
+    JANUS_MARKET_BUILD_TYPE="$<CONFIG>")
+target_link_libraries(janus-plugin-sdk PRIVATE Qt6::Network)
+if(WIN32)
+    target_link_libraries(janus-plugin-sdk PRIVATE wintrust crypt32)
+endif()

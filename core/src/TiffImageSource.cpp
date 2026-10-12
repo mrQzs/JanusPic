@@ -1,7 +1,9 @@
 #include "TiffImageSource.h"
+#include "TiffPyramid.h"
 
 #include "FloatNormalize.h"
 #include "janus/base/ThreadPoolTuning.h"
+#include "janus/base/PerfTrace.h"
 #include "janus/core/DecodePolicy.h"
 
 #include <tiffio.h>
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -29,24 +32,78 @@ struct TiffDeleter {
 
 using TiffHandle = std::unique_ptr<TIFF, TiffDeleter>;
 
-class TiffImageStream final : public IImageStream {
-public:
-    TiffImageStream(QString filePath, int frameCount, QSize firstSize)
-        : m_filePath(std::move(filePath)), m_frameCount(frameCount), m_firstSize(firstSize) {}
+QImage assemblePyramidLevel(const std::shared_ptr<const IImagePyramid>& pyramid, int level, qint64 budget) {
+    janus::base::PerfScope trace("tiff.assemble_level");
+    trace.outcome("failed");
+    const auto sizes = pyramid->levelSizes();
+    if (level < 0 || level >= sizes.size()
+        || !fitsDecodeWorkingSet(sizes[level], 8, qint64(128) * 1024 * 1024, budget)) return {};
+    const QSize size = sizes[level];
+    QImage output;
+    for (int y = 0; y < size.height(); y += 512) for (int x = 0; x < size.width(); x += 512) {
+        const QRect region(x, y, std::min(512, size.width() - x), std::min(512, size.height() - y));
+        const QImage tile = pyramid->readRegion(level, region);
+        if (tile.size() != region.size()) return {};
+        if (output.isNull()) {
+            output = QImage(size, tile.format());
+            if (output.isNull()) return {};
+            output.setColorSpace(tile.colorSpace());
+        }
+        if (tile.format() != output.format()) return {};
+        const int bytesPerPixel = tile.depth() / 8;
+        janus::base::PerfScope copyTrace("tiff.assemble_tile_copy", {}, tile.sizeInBytes());
+        for (int row = 0; row < tile.height(); ++row)
+            std::memcpy(output.scanLine(y + row) + qsizetype(x) * bytesPerPixel,
+                        tile.constScanLine(row), size_t(tile.width()) * bytesPerPixel);
+    }
+    trace.outcome(output.isNull() ? "failed" : "ok");
+    return output;
+}
 
-    QSize size() const noexcept override { return m_firstSize; }
-    int   frameCount() const noexcept override { return m_frameCount; }
+class TiffImageStream final : public IImageStream, public ITiledImageStream {
+public:
+    TiffImageStream(QString filePath, QList<TiffPage> pages)
+        : m_filePath(std::move(filePath)), m_pages(std::move(pages)) {}
+
+    QSize size() const noexcept override { return m_pages.front().size; }
+    int   frameCount() const noexcept override { return int(m_pages.size()); }
     QImage readFrame(int index) override {
+        if (index < 0 || index >= m_pages.size()) return {};
         janus::base::HeavyWorkPermit permit;
-        return decodeFrame(m_filePath, index);
+        if (const auto provider = pyramid(index))
+            return assemblePyramidLevel(provider, 0, kMaxDecodeWorkingSetBytes);
+        return decodeFrame(m_filePath, m_pages[index].offset);
+    }
+    QImage readFrameScaled(int index, const QSize& target) override {
+        if (index < 0 || index >= m_pages.size()) return {};
+        const auto provider = pyramid(index);
+        if (!provider) return IImageStream::readFrameScaled(index, target);
+        const auto levels = provider->levelSizes();
+        if (target.isEmpty() || (target.width() >= levels.front().width() && target.height() >= levels.front().height()))
+            return readFrame(index);
+        const QSize wanted = levels.front().scaled(target, Qt::KeepAspectRatio);
+        int level = 0;
+        for (int i = 1; i < levels.size(); ++i)
+            if (levels[i].width() >= wanted.width() && levels[i].height() >= wanted.height()) level = i;
+        // Use a level at least as detailed as the target. Upscaling a tiny
+        // overview would silently misrepresent high-resolution thumbnails.
+        QImage image = assemblePyramidLevel(provider, level, kMaxThumbnailFallbackBytes);
+        if (image.isNull()) return {};
+        if (image.size() == wanted) return image;
+        janus::base::PerfScope scaleTrace("tiff.thumbnail_scale", {}, image.sizeInBytes());
+        auto result = image.scaled(wanted, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        if (result.isNull()) scaleTrace.outcome("failed");
+        return result;
+    }
+    std::shared_ptr<const IImagePyramid> pyramid(int page) const override {
+        return page >= 0 && page < m_pages.size() ? m_pages[page].pyramid : nullptr;
     }
 
 private:
-    static QImage decodeFrame(const QString& filePath, int index);
+    static QImage decodeFrame(const QString& filePath, quint64 offset);
 
     QString m_filePath;
-    int     m_frameCount = 0;
-    QSize   m_firstSize;
+    QList<TiffPage> m_pages;
 };
 
 bool hasTiffMagic(const QByteArray& magic) {
@@ -411,11 +468,11 @@ void applyIccProfile(TIFF* tiff, QImage& img) {
     if (cs.isValid()) img.setColorSpace(cs);
 }
 
-QImage TiffImageStream::decodeFrame(const QString& filePath, int index) {
-    if (index < 0) return {};
+QImage TiffImageStream::decodeFrame(const QString& filePath, quint64 offset) {
+    if (!offset) return {};
     TiffHandle tiff = openTiff(filePath);
     if (!tiff) return {};
-    if (!TIFFSetDirectory(tiff.get(), static_cast<tdir_t>(index))) return {};
+    if (!TIFFSetSubDirectory(tiff.get(), offset)) return {};
 
     // 16-bit 直读:命中出 RGBA64/Grayscale16(自带尺寸守卫),未命中回退降 8。
     if (QImage deep = tryDecodeDeep(tiff.get()); !deep.isNull()) {
@@ -456,30 +513,8 @@ bool TiffImageSource::canHandle(const QByteArray& magic, const QString& filePath
 }
 
 std::unique_ptr<IImageStream> TiffImageSource::open(const QString& filePath) {
-    TiffHandle tiff = openTiff(filePath);
-    if (!tiff) return nullptr;
-
-    uint32_t width = 0;
-    uint32_t height = 0;
-    if (!readDimensions(tiff.get(), width, height)) return nullptr;
-    if (!fitsQImageDimensions(width, height)) return nullptr;
-
-    // Codex 复审(高,5DS CR2 镜像面):registry 只回退 open 失败,readFrame
-    // 空帧不回退。本源 open 仅读元数据必成功——若 IFD0 压缩编解码器未编入
-    // libtiff(如旧式 JPEG-in-TIFF 的 OJPEG),首帧注定解不出,却已吞掉
-    // WIC/Qt 的机会。open 期即验 codec 可用性,不可解交回退链。仅验 IFD0
-    // (多页异构压缩属罕见形态,页级失败维持现状语义)。
-    uint16_t compression = COMPRESSION_NONE;
-    TIFFGetFieldDefaulted(tiff.get(), TIFFTAG_COMPRESSION, &compression);
-    if (!TIFFIsCODECConfigured(compression)) return nullptr;
-
-    const tdir_t directoryCount = TIFFNumberOfDirectories(tiff.get());
-    if (directoryCount == 0 || directoryCount > tdir_t(std::numeric_limits<int>::max())) {
-        return nullptr;
-    }
-
-    return std::make_unique<TiffImageStream>(
-        filePath, int(directoryCount), QSize(int(width), int(height)));
+    auto pages = indexTiffPages(filePath);
+    return pages.isEmpty() ? nullptr : std::make_unique<TiffImageStream>(filePath, std::move(pages));
 }
 
 QStringList TiffImageSource::supportedExtensions() const {

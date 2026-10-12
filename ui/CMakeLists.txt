@@ -1,4 +1,6 @@
 set(_public_headers
+    include/janus/ui/ApplicationTray.h
+    include/janus/ui/ScreenshotSession.h
     include/janus/ui/FileBrowserWindow.h
     include/janus/ui/GpuProbe.h
     include/janus/ui/IconRepository.h
@@ -10,6 +12,10 @@ set(_public_headers
 )
 
 set(_sources
+    src/ApplicationTray.cpp
+    src/ScreenshotSession.cpp
+    src/ScreenshotCapture.cpp
+    src/ScreenshotCapture.h
     src/AerialOverlay.cpp
     src/AerialOverlay.h
     src/AnimationProbe.cpp
@@ -60,6 +66,8 @@ set(_sources
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp
+    src/PyramidRenderer.cpp
+    src/PyramidRenderer.h
     src/ImageView.h
     src/MagnifierPanel.cpp
     src/MagnifierPanel.h
@@ -87,6 +95,8 @@ set(_sources
     src/PluginHubModel.h
     src/PluginHubWindow.cpp
     src/PluginHubWindow.h
+    src/PluginMarketWidget.cpp
+    src/PluginMarketWidget.h
     src/DualPageController.cpp
     src/DualPageController.h
     src/DualPageWindow.cpp
@@ -115,8 +125,15 @@ set(_sources
     src/StateView.h
     src/SlideshowController.cpp
     src/SlideshowController.h
+    src/SlideshowMusicController.cpp
+    src/SlideshowMusicController.h
+    src/SlideshowMusicQtBackend.cpp
     src/SlideshowWindow.cpp
     src/SlideshowWindow.h
+    src/SlideshowImageLoader.cpp
+    src/SlideshowImageLoader.h
+    src/ImageLoadCoordinator.cpp
+    src/ImageLoadCoordinator.h
     src/MainWindow.cpp
     src/ThemeService.cpp
     src/BrowseModel.cpp
@@ -155,7 +172,7 @@ janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
     PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
-    PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets   # A4 检查更新(UpdateChecker);片8 GPU 画布视口
+    PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets Qt6::Multimedia
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
 )

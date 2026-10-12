@@ -1,37 +1,49 @@
 #include <QCoreApplication>
 #include "SlideshowWindow.h"
-#include "janus/base/ThreadPoolTuning.h"
+#include "UiPerf.h"
+#include <QScopeGuard>
 #include "janus/ui/IconRepository.h"
 #include "janus/ui/JanusSlider.h"   // S-SLIDE 片2:UI-Kit 药丸滑杆
 #include "SegmentedControl.h"       // S-SLIDE 片2:转场/顺序段选
 #include "SettingsForm.h"           // S-SLIDE 片2:JanusSwitch 胶囊开关
 #include "SlideshowController.h"
-#include "janus/core/IImageSource.h"
-#include "janus/core/ImageMetadata.h"
+#include "SlideshowImageLoader.h"
+#include "SlideshowMusicController.h"
 #include "janus/core/ThemeTokens.h"   // S-SLIDE 片1:HUD 选中态取青锚点
 #include "janus/plugin/IFavoritesService.h"
 #include <QCloseEvent>
 #include <QFileInfo>
+#include <QFileDialog>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadialGradient>
 #include <QSlider>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QScreen>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QVariantAnimation>
-#include <QtConcurrentRun>
-#include <limits>
 #include <QVBoxLayout>
 
 namespace janus::ui {
 
 namespace {
 constexpr const char* kDarkBg = "#05070a";
+
+int hudUnit(const QWidget* window) {
+    // Eight icon buttons share one row. Keep the text font independent while
+    // reserving room for the fixed margins, gaps and separator on small screens.
+    const int available = qMax(12, (window->width() - 192) / 17);
+    return qMin(window->fontMetrics().height(), available);
+}
 
 QString mmss(qint64 ms) {
     const qint64 s = ms / 1000;
@@ -101,8 +113,8 @@ private:
 SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
                                  const QStringList& paths, int startIndex,
                                  const SlideshowSettings& settings,
-                                 QWidget* parent)
-    : QWidget(parent, Qt::Window), m_sources(sources),
+                                 QWidget* parent, SlideshowMusicBackend* musicBackend)
+    : QWidget(parent, Qt::Window),
       m_paths(paths),
       m_transitionKind(settings.transition),
       m_kenBurns(settings.kenBurns),
@@ -112,10 +124,12 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     setFocusPolicy(Qt::StrongFocus);
     applyHudStyleSheet();
 
-    m_decodePool.setMaxThreadCount(2);
-    m_decodePool.setExpiryTimeout(-1);
-    m_decoded.setMaxCost(256 * 1024);   // 预取缓存上限约 256 MiB
-    m_decodeGeneration = std::make_shared<std::atomic<quint64>>(0);
+    m_loader = new SlideshowImageLoader(sources, this);
+    connect(m_loader, &SlideshowImageLoader::imageReady, this, &SlideshowWindow::applyDecodedSlide);
+    connect(m_loader, &SlideshowImageLoader::drained, this, [this] {
+        base::perfInstant("ui.slideshow.window_drained", perf::context(this));
+        if (m_closingEmitted) QTimer::singleShot(0, this, &QWidget::close);
+    });
 
     m_ctrl = new SlideshowController(this);
     m_ctrl->setIntervalSec(settings.intervalSec);
@@ -123,8 +137,18 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     if (settings.shuffle)
         m_ctrl->setOrder(SlideshowController::Order::Shuffle);
 
+    m_music = musicBackend ? new SlideshowMusicController(musicBackend, this)
+                           : new SlideshowMusicController(this);
+    m_music->setPlaylist(settings.musicFiles);
+    m_music->setEnabled(settings.musicEnabled);
+    m_music->setVolume(settings.musicVolume);
+    m_music->setMuted(settings.musicMuted);
+    m_music->setLoop(settings.musicLoop);
+
     buildChrome();
     buildSettingsPopover();
+    connect(m_music, &SlideshowMusicController::changed, this, &SlideshowWindow::refreshMusicUi);
+    refreshMusicUi();
 
     // 双层交叉转场（设计 .42s）。
     m_transition = new QVariantAnimation(this);
@@ -136,6 +160,8 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
             [this](const QVariant&) { update(); });
     connect(m_transition, &QVariantAnimation::finished, this, [this] {
         m_previous = QImage();
+        perf::counter(this, "perfImageHolderBytes", "ui.slideshow.window_unique_image_bytes",
+            perf::uniqueImageBytes({&m_previous, &m_current}));
         update();
     });
 
@@ -144,6 +170,7 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     connect(m_ctrl, &SlideshowController::playingChanged, this,
             &SlideshowWindow::onPlayingChanged);
     connect(m_ctrl, &SlideshowController::finished, this, [this] {
+        if (m_music) m_music->stop();
         showChrome();
         if (m_idleTimer) m_idleTimer->stop();   // 末张：控制条常显
     });
@@ -172,31 +199,42 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
 }
 
 SlideshowWindow::~SlideshowWindow() {
-    if (m_decodeGeneration)
-        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
-    for (auto* watcher : m_decodeWatchers)
-        disconnect(watcher, nullptr, this, nullptr);
-    m_decodePool.clear();
-    m_decodePool.waitForDone();
+    m_loader->shutdown();
+    m_musicClosing = true;
+    if (m_music) m_music->shutdown();
+    delete m_loader; // Join before this window and its source-registry owner leave scope.
 }
 
 // S-SLIDE 片1(设计 slideshow.css):HUD 深底固定暗色域样式表;尺寸按
 // 当前字高派生注入(复核修正 M1:字号/DPR 变化经 refreshHudMetrics 重施)。
 void SlideshowWindow::applyHudStyleSheet() {
-    const int fhQss = fontMetrics().height();
+    const int fhQss = hudUnit(this);
     const int playD = qRound(fhQss * 2.78);   // 设计 .cbtn.play 50 @ fm≈18
     setStyleSheet(QStringLiteral(
         "#slideshowWindow{background:%1;}"
-        "#ssTopBar,#ssControls,#ssSetPop{background:rgba(18,20,26,176);border-radius:12px;}"
+        "#ssTopBar,#ssControls{background:rgba(18,20,26,176);border-radius:12px;}"
+        "#ssSetPop{background:#12141a;border-radius:12px;}"
         "#ssName{color:#f3f5f7;font-size:20px;font-weight:600;}"
         "#ssExif{color:#aeb6c2;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:13px;}"
         "#ssCounter{color:#dbe0e6;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:15px;}"
         "#ssTime{color:#dbe0e6;font-family:'JetBrains Mono','Consolas',monospace;font-size:13px;}"
         "#ssSetPop QLabel{color:#e8eaee;}"
+        "#ssSettingsScroll,#ssSettingsBody{background:transparent;border:0;}"
+        "#ssSettingsScroll QScrollBar:vertical{background:#0d0f14;width:12px;border:0;}"
+        "#ssSettingsScroll QScrollBar:horizontal{background:#0d0f14;height:12px;border:0;}"
+        "#ssSettingsScroll QScrollBar::handle{background:#505663;border-radius:4px;margin:2px;}"
+        "#ssSettingsScroll QScrollBar::handle:vertical{min-height:24px;}"
+        "#ssSettingsScroll QScrollBar::handle:horizontal{min-width:24px;}"
+        "#ssSettingsScroll QScrollBar::handle:hover{background:#717987;}"
+        "#ssSettingsScroll QScrollBar::add-line,#ssSettingsScroll QScrollBar::sub-line{width:0;height:0;}"
+        "#ssSettingsScroll QScrollBar::add-page,#ssSettingsScroll QScrollBar::sub-page{background:transparent;}"
+        "#ssMusicList{background:rgba(0,0,0,70);color:#e8eaee;border:1px solid rgba(255,255,255,28);border-radius:6px;}"
+        "#ssMusicList::item:selected{background:rgba(28,162,195,100);color:#ffffff;}"
         "#ssControls QPushButton,#ssSetPop QPushButton{color:#e8eaee;background:transparent;"
         "border:0;border-radius:8px;padding:8px 12px;font-size:16px;}"
         "#ssControls QPushButton{padding:0;}"
         "#ssControls QPushButton:hover,#ssSetPop QPushButton:hover{background:rgba(255,255,255,28);}"
+        "#ssSetPop QPushButton:disabled{color:#737985;}"
         "#ssControls QPushButton:checked,#ssSetPop QPushButton:checked{color:#1ca2c3;}"
         // 复核修正 M2:窗级 #ssSetPop QPushButton 规则会盖掉全局 UI-Kit 的
         // janusSegment 段(窗自有样式表在级联中胜出)——HUD 内补分段专属
@@ -226,7 +264,7 @@ void SlideshowWindow::applyHudStyleSheet() {
 void SlideshowWindow::refreshHudMetrics() {
     if (!m_controls) return;
     applyHudStyleSheet();
-    const int fh = fontMetrics().height();
+    const int fh = hudUnit(this);
     const int btnD = qRound(fh * 2.11);
     const int optD = qRound(fh * 2.0);
     const int playD = qRound(fh * 2.78);
@@ -268,6 +306,10 @@ void SlideshowWindow::refreshHudMetrics() {
     }
     if (auto* sep = m_controls->findChild<QFrame*>(QStringLiteral("ssSep")))
         sep->setFixedSize(1, qRound(fh * 1.22));
+    if (m_musicList) m_musicList->setFixedHeight(qMax(96, fontMetrics().height() * 5 + 12));
+    positionSettingsPopover();
+    // Child layout/font changes settle after the parent's FontChange handler.
+    QTimer::singleShot(0, this, &SlideshowWindow::positionSettingsPopover);
 }
 
 void SlideshowWindow::changeEvent(QEvent* e) {
@@ -349,7 +391,7 @@ void SlideshowWindow::buildChrome() {
     // 50 实心白);勾选态图标重打为青(HUD 深底,IconRepository 烙色位图)。
     auto* ch = new QHBoxLayout;
     ch->setSpacing(6);
-    const int fh = fontMetrics().height();
+    const int fh = hudUnit(this);
     const int btnD = qRound(fh * 2.11);   // .cbtn 38 @ fm≈18
     const int optD = qRound(fh * 2.0);    // .opt 36
     const int playD = qRound(fh * 2.78);  // .cbtn.play 50
@@ -435,6 +477,9 @@ void SlideshowWindow::buildChrome() {
     cv->addLayout(ch);
 
     auto* root = new QVBoxLayout(this);
+    // Responsive icon sizes, rather than a stale layout minimum, determine
+    // whether this fullscreen-capable window fits a smaller display.
+    root->setSizeConstraint(QLayout::SetNoConstraint);
     root->setContentsMargins(24, 22, 24, 28);
     root->addWidget(m_topBar);
     root->addStretch(1);
@@ -458,8 +503,7 @@ void SlideshowWindow::buildChrome() {
         m_setPop->setVisible(!m_setPop->isVisible());
         if (m_setPop->isVisible()) {
             m_setPop->raise();
-            m_setPop->move(width() - m_setPop->width() - 32,
-                           height() - m_setPop->height() - m_controls->height() - 48);
+            positionSettingsPopover();
         }
         showChrome();
     });
@@ -469,7 +513,7 @@ void SlideshowWindow::buildChrome() {
 void SlideshowWindow::buildSettingsPopover() {
     // S-SLIDE 片2(设计 .setpop):UI-Kit 收编——间隔换 JanusSlider,转场/
     // 顺序换 SegmentedControl,Ken Burns/循环/信息换 JanusSwitch 胶囊,分节
-    // 小帽头(播放/画面)。背景音乐依赖 Qt Multimedia,记遗留不塞空壳。
+    // 小帽头(播放/画面/音乐),内容可滚动,小屏仍可访问所有设置。
     m_setPop = new QFrame(this);
     m_setPop->setObjectName(QStringLiteral("ssSetPop"));
     // 深底 HUD 调色板:自绘件(滑杆/开关)取调色板着色——Highlight=青锚点
@@ -486,7 +530,21 @@ void SlideshowWindow::buildSettingsPopover() {
     pop.setColor(QPalette::HighlightedText, QColor(0x14, 0x18, 0x1d));
     m_setPop->setPalette(pop);
 
-    auto* lay = new QVBoxLayout(m_setPop);
+    auto* outer = new QVBoxLayout(m_setPop);
+    outer->setSizeConstraint(QLayout::SetNoConstraint);
+    outer->setContentsMargins(0, 0, 0, 0);
+    m_settingsScroll = new QScrollArea(m_setPop);
+    m_settingsScroll->setObjectName(QStringLiteral("ssSettingsScroll"));
+    m_settingsScroll->setWidgetResizable(true);
+    m_settingsScroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    m_settingsScroll->setFrameShape(QFrame::NoFrame);
+    m_settingsScroll->setPalette(pop);
+    m_settingsBody = new QWidget(m_settingsScroll);
+    m_settingsBody->setObjectName(QStringLiteral("ssSettingsBody"));
+    m_settingsBody->setPalette(pop);
+    m_settingsScroll->setWidget(m_settingsBody);
+    outer->addWidget(m_settingsScroll);
+    auto* lay = new QVBoxLayout(m_settingsBody);
     lay->setContentsMargins(16, 12, 16, 12);
     lay->setSpacing(7);
     const auto section = [this, lay](const QString& t) {
@@ -601,13 +659,167 @@ void SlideshowWindow::buildSettingsPopover() {
     connect(m_infoBtn, &QPushButton::toggled, infoSw,
             [infoSw](bool on) { infoSw->setChecked(on); });
 
-    m_setPop->adjustSize();
+    section(qtTrId("背景音乐"));
+    auto* musicEnabled = switchRow(qtTrId("启用背景音乐"), QString(),
+        QStringLiteral("ssMusicEnabled"), m_music->enabled());
+    connect(musicEnabled, &QCheckBox::toggled, m_music, &SlideshowMusicController::setEnabled);
+
+    auto* musicHint = new QLabel(qtTrId("按列表顺序播放本地音乐，最多 64 首。"), m_settingsBody);
+    musicHint->setObjectName(QStringLiteral("ssSetPopDesc"));
+    musicHint->setWordWrap(true);
+    lay->addWidget(musicHint);
+    m_musicList = new QListWidget(m_settingsBody);
+    m_musicList->setObjectName(QStringLiteral("ssMusicList"));
+    m_musicList->setAccessibleName(qtTrId("音乐播放列表"));
+    m_musicList->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_musicList->setFixedHeight(qMax(96, fontMetrics().height() * 5 + 12));
+    m_musicList->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    lay->addWidget(m_musicList);
+    auto* musicActions = new QHBoxLayout;
+    auto musicButton = [this, musicActions](const char* name, const QString& title) {
+        auto* button = new QPushButton(title, m_settingsBody);
+        button->setObjectName(QString::fromLatin1(name));
+        button->setAccessibleName(title);
+        musicActions->addWidget(button);
+        return button;
+    };
+    m_musicAdd = musicButton("ssMusicAdd", qtTrId("添加音乐"));
+    m_musicRemove = musicButton("ssMusicRemove", qtTrId("移除"));
+    m_musicUp = musicButton("ssMusicUp", qtTrId("上移"));
+    m_musicDown = musicButton("ssMusicDown", qtTrId("下移"));
+    lay->addLayout(musicActions);
+    m_musicCount = new QLabel(m_settingsBody);
+    m_musicCount->setObjectName(QStringLiteral("ssMusicCount"));
+    m_musicCount->setTextFormat(Qt::PlainText);
+    lay->addWidget(m_musicCount);
+    connect(m_musicAdd, &QPushButton::clicked, this, [this] {
+        const QStringList selected = QFileDialog::getOpenFileNames(this, qtTrId("选择背景音乐"), QString(),
+            qtTrId("音频文件 (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.opus *.wma *.aiff *.aif)"));
+        if (!m_musicClosing) addMusicFiles(selected);
+    });
+    connect(m_musicRemove, &QPushButton::clicked, this, [this] {
+        auto files = m_music->playlist();
+        const int row = m_musicList->currentRow();
+        if (row < 0 || row >= files.size()) return;
+        files.removeAt(row); m_music->setPlaylist(files);
+        m_musicList->setCurrentRow(qMin(row, int(files.size()) - 1));
+    });
+    connect(m_musicUp, &QPushButton::clicked, this, [this] { moveMusicSelection(-1); });
+    connect(m_musicDown, &QPushButton::clicked, this, [this] { moveMusicSelection(1); });
+    connect(m_musicList, &QListWidget::currentRowChanged, this, [this] { refreshMusicUi(); });
+
+    auto* volumeRow = new QHBoxLayout;
+    volumeRow->addWidget(new QLabel(qtTrId("音乐音量"), m_settingsBody));
+    auto* volume = new JanusSlider(m_settingsBody);
+    volume->setObjectName(QStringLiteral("ssMusicVolume"));
+    volume->setAccessibleName(qtTrId("音乐音量"));
+    volume->setPalette(pop); volume->setRange(0, 100); volume->setValue(m_music->volume());
+    auto* volumeValue = new QLabel(QStringLiteral("%1%").arg(volume->value()), m_settingsBody);
+    volumeValue->setObjectName(QStringLiteral("ssMusicVolumeValue"));
+    volumeRow->addWidget(volume, 1); volumeRow->addWidget(volumeValue); lay->addLayout(volumeRow);
+    connect(volume, &QSlider::valueChanged, this, [this, volumeValue](int value) {
+        m_music->setVolume(value); volumeValue->setText(QStringLiteral("%1%").arg(value));
+    });
+    auto* muted = switchRow(qtTrId("音乐静音"), QString(),
+        QStringLiteral("ssMusicMuted"), m_music->muted());
+    connect(muted, &QCheckBox::toggled, m_music, &SlideshowMusicController::setMuted);
+    auto* musicLoop = switchRow(qtTrId("循环音乐列表"), QString(),
+        QStringLiteral("ssMusicLoop"), m_music->loop());
+    connect(musicLoop, &QCheckBox::toggled, m_music, &SlideshowMusicController::setLoop);
+    m_musicCurrent = new QLabel(m_settingsBody);
+    m_musicCurrent->setObjectName(QStringLiteral("ssMusicCurrent"));
+    m_musicCurrent->setTextFormat(Qt::PlainText); m_musicCurrent->setWordWrap(true);
+    m_musicCurrent->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    lay->addWidget(m_musicCurrent);
+    m_musicStatus = new QLabel(m_settingsBody);
+    m_musicStatus->setObjectName(QStringLiteral("ssMusicStatus"));
+    m_musicStatus->setTextFormat(Qt::PlainText); m_musicStatus->setWordWrap(true);
+    m_musicStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    lay->addWidget(m_musicStatus);
+    m_musicRetry = new QPushButton(qtTrId("重试音乐"), m_settingsBody);
+    m_musicRetry->setObjectName(QStringLiteral("ssMusicRetry"));
+    connect(m_musicRetry, &QPushButton::clicked, m_music, &SlideshowMusicController::retry);
+    lay->addWidget(m_musicRetry);
+
+    positionSettingsPopover();
     m_setPop->hide();
 }
 
+void SlideshowWindow::addMusicFiles(const QStringList& paths) {
+    if (!m_music || m_musicClosing || paths.isEmpty()) return;
+    QStringList files = m_music->playlist();
+    files.append(paths);
+    m_music->setPlaylist(files);
+    if (m_musicList->currentRow() < 0 && m_musicList->count()) m_musicList->setCurrentRow(0);
+}
+
+void SlideshowWindow::moveMusicSelection(int delta) {
+    if (!m_music || m_musicClosing) return;
+    auto files = m_music->playlist();
+    const int row = m_musicList->currentRow(), destination = row + delta;
+    if (row < 0 || destination < 0 || destination >= files.size()) return;
+    files.move(row, destination);
+    m_music->setPlaylist(files);
+    m_musicList->setCurrentRow(destination);
+}
+
+void SlideshowWindow::refreshMusicUi() {
+    if (!m_music || !m_musicList) return;
+    const auto files = m_music->playlist();
+    QStringList shown;
+    for (int i = 0; i < m_musicList->count(); ++i)
+        shown.append(m_musicList->item(i)->data(Qt::UserRole).toString());
+    if (shown != files) {
+        const QString selected = m_musicList->currentItem()
+            ? m_musicList->currentItem()->data(Qt::UserRole).toString() : QString();
+        const QSignalBlocker blocker(m_musicList);
+        m_musicList->clear();
+        for (const auto& path : files) {
+            auto* item = new QListWidgetItem(QFileInfo(path).fileName(), m_musicList);
+            item->setData(Qt::UserRole, path);
+            item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(path.toHtmlEscaped()));
+        }
+        const int row = files.indexOf(selected);
+        if (!files.isEmpty()) m_musicList->setCurrentRow(row >= 0 ? row : 0);
+    }
+    for (int i = 0; i < m_musicList->count(); ++i) {
+        QFont font = m_musicList->font();
+        font.setBold(i == m_music->currentIndex());
+        m_musicList->item(i)->setFont(font);
+    }
+    const int row = m_musicList->currentRow();
+    m_musicAdd->setEnabled(!m_musicClosing && files.size() < 64);
+    m_musicRemove->setEnabled(!m_musicClosing && row >= 0);
+    m_musicUp->setEnabled(!m_musicClosing && row > 0);
+    m_musicDown->setEnabled(!m_musicClosing && row >= 0 && row + 1 < files.size());
+    m_musicRetry->setEnabled(!m_musicClosing && !files.isEmpty());
+    m_musicCount->setText(qtTrId("%1 / 64 首").arg(files.size()));
+    m_musicCurrent->setText(m_music->currentPath().isEmpty() ? qtTrId("尚未播放音乐")
+        : qtTrId("当前曲目：%1").arg(QFileInfo(m_music->currentPath()).fileName()));
+    m_musicStatus->setText(m_music->statusText());
+    positionSettingsPopover();
+}
+
+void SlideshowWindow::positionSettingsPopover() {
+    if (!m_setPop || !m_settingsBody || !m_settingsScroll || !m_settingsBody->layout()) return;
+    constexpr int margin = 12;
+    const int availableW = qMax(1, width() - 2 * margin);
+    const int desiredW = qMax(420, fontMetrics().averageCharWidth() * 48);
+    const int popWidth = qMin(availableW, desiredW);
+    m_settingsBody->layout()->activate();
+    if (layout()) layout()->activate();
+    const int contentH = m_settingsBody->sizeHint().height();
+    const int bottom = qMin(height() - margin,
+        m_controls ? m_controls->geometry().top() - margin : height() - margin);
+    const int maxHeight = qMax(1, bottom - margin);
+    m_setPop->resize(popWidth, qMin(qMax(1, contentH), maxHeight));
+    m_setPop->move(qMax(margin, width() - m_setPop->width() - margin),
+        qMax(margin, bottom - m_setPop->height()));
+}
+
 void SlideshowWindow::onIndexChanged(int index, const QString& path) {
-    const quint64 generation =
-        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
+    perf::setContext(this, base::perfNewContext());
+    base::PerfScope scope("ui.slideshow.window_request", perf::context(this));
     m_requestedPath = path;
     m_nameLabel->setText(QFileInfo(path).fileName());
     refreshFavoriteButton();   // D9:★ 态随换片刷新
@@ -619,123 +831,53 @@ void SlideshowWindow::onIndexChanged(int index, const QString& path) {
     updateTimeLabel();
     update();
 
-    if (const QImage* image = m_decoded.object(path)) {
-        SlideDecodeResult ready;
-        ready.generation = generation;
-        ready.path = path;
-        ready.image = *image;
-        ready.exifText = m_exifCache.value(path);
-        applyDecodedSlide(ready);
-    } else {
-        requestDecode(path, generation);
-    }
-
-    // 当前图先入队；空闲槽随后预取自然序相邻两张。乱序模式下仍可提升
-    // 手动前后翻的命中率，且所有结果都受 requestedPath 校验。
-    if (index + 1 < m_paths.size()) requestDecode(m_paths.at(index + 1), generation);
-    if (index > 0) requestDecode(m_paths.at(index - 1), generation);
+    // The first request is made before showFullScreen(). Use the destination
+    // screen until visible, then capture the physical viewport on the GUI thread.
+    const QScreen* display = screen();
+    const QSize logicalSize = !isVisible() && display ? display->geometry().size() : size();
+    const qreal dpr = !isVisible() && display ? display->devicePixelRatio() : devicePixelRatioF();
+    QSize targetSize(qMax(1, qRound(logicalSize.width() * dpr)),
+                     qMax(1, qRound(logicalSize.height() * dpr)));
+    QStringList neighbors;
+    if (index + 1 < m_paths.size()) neighbors.append(m_paths.at(index + 1));
+    if (index > 0) neighbors.append(m_paths.at(index - 1));
+    m_loader->request(path, neighbors, targetSize);
 }
 
-void SlideshowWindow::requestDecode(const QString& path, quint64 generation) {
-    if (path.isEmpty() || m_decodeInFlight.contains(path)
-        || m_decoded.contains(path))
+void SlideshowWindow::applyDecodedSlide(const QString& path, const QImage& image, const QString& exifText) {
+    if (path != m_requestedPath || image.isNull()) return;
+    perf::setContext(this, perf::context(m_loader));
+    base::PerfScope scope("ui.slideshow.install", perf::context(this), image.sizeInBytes());
+    if (m_displayedPath == path && m_current.cacheKey() == image.cacheKey()) {
+        updateInfoOverlay(exifText);
         return;
-    m_decodeInFlight.insert(path);
-    auto* watcher = new QFutureWatcher<SlideDecodeResult>(this);
-    m_decodeWatchers.push_back(watcher);
-    connect(watcher, &QFutureWatcher<SlideDecodeResult>::finished, this,
-            [this, watcher] {
-        const SlideDecodeResult result = watcher->result();
-        m_decodeWatchers.removeAll(watcher);
-        m_decodeInFlight.remove(result.path);
-        watcher->deleteLater();
-        if (m_closeWhenIdle) {
-            if (m_decodeWatchers.isEmpty())
-                QTimer::singleShot(0, this, &QWidget::close);
-            return;
-        }
-
-        if (result.stale) {
-            // 同一路径原先只是旧代际预取、现在却成了当前图：立即以最新
-            // 代际重排，避免被 in-flight 去重后永远没有当前请求。
-            if (result.path == m_requestedPath)
-                requestDecode(result.path,
-                              m_decodeGeneration->load(std::memory_order_acquire));
-            return;
-        }
-        if (!result.image.isNull()) cacheDecodedSlide(result);
-        if (result.path == m_requestedPath && !result.image.isNull())
-            applyDecodedSlide(result);
-    });
-
-    auto* sources = m_sources;
-    const auto token = m_decodeGeneration;
-    watcher->setFuture(QtConcurrent::run(
-        &m_decodePool, [sources, path, token, generation] {
-            SlideDecodeResult result;
-            result.generation = generation;
-            result.path = path;
-            if (token->load(std::memory_order_acquire) != generation) {
-                result.stale = true;
-                return result;
-            }
-            try {
-                janus::base::HeavyWorkPermit permit;
-                if (token->load(std::memory_order_acquire) != generation) {
-                    result.stale = true;
-                    return result;
-                }
-                if (sources) {
-                    if (auto stream = sources->open(path))
-                        result.image = stream->readFrame(0);
-                }
-                if (result.image.isNull()) return result;
-
-                const auto meta = janus::core::readImageMetadata(path);
-                QStringList parts;
-                const QString exposure = janus::core::exposureSummary(meta);
-                if (!exposure.isEmpty()) parts << exposure;
-                if (!meta.cameraModel.isEmpty()) parts << meta.cameraModel;
-                result.exifText = parts.join(QStringLiteral(" · "));
-            } catch (...) {
-                result.image = QImage();
-                result.exifText.clear();
-            }
-            return result;
-        }));
-}
-
-void SlideshowWindow::cacheDecodedSlide(const SlideDecodeResult& result) {
-    const qint64 kb = qMax<qint64>(1, result.image.sizeInBytes() / 1024);
-    const int cost = int(qMin<qint64>(kb, std::numeric_limits<int>::max()));
-    if (!m_decoded.insert(result.path, new QImage(result.image), cost)) return;
-    m_exifCache.insert(result.path, result.exifText);
-    m_cacheOrder.removeAll(result.path);
-    m_cacheOrder.push_back(result.path);
-    while (m_cacheOrder.size() > 8) {
-        const QString old = m_cacheOrder.takeFirst();
-        m_decoded.remove(old);
-        m_exifCache.remove(old);
     }
-}
-
-void SlideshowWindow::applyDecodedSlide(const SlideDecodeResult& result) {
-    if (result.path != m_requestedPath || result.image.isNull()) return;
-    if (m_displayedPath == result.path && !m_current.isNull()) {
-        updateInfoOverlay(result.exifText);
-        return;
+    if (m_displayedPath == path && !m_current.isNull()) {
+        // A refreshed file/viewport can deliver a new frame for the same path.
+        // Replace pixels without restarting the slide transition/progress.
+        m_current = image;
+        perf::counter(this, "perfImageHolderBytes", "ui.slideshow.window_unique_image_bytes",
+            perf::uniqueImageBytes({&m_previous, &m_current}));
+        updateInfoOverlay(exifText); update(); return;
     }
     // 双层交叉：真正解码完成后才替换；加载期间保留旧帧，避免黑屏。
     m_previous = m_current;
-    m_current = result.image;
-    m_displayedPath = result.path;
+    m_current = image;
+    m_displayedPath = path;
+    if (perf::observing()) {
+        setProperty("perfDisplayedPath", path);
+        perf::counter(this, "perfImageHolderBytes", "ui.slideshow.window_unique_image_bytes",
+            perf::uniqueImageBytes({&m_previous, &m_current}));
+    }
     if (m_transitionKind != 0 && !m_previous.isNull()) {
         m_transition->stop();
         m_transition->start();
     } else {
         m_previous = QImage();
+        perf::counter(this, "perfImageHolderBytes", "ui.slideshow.window_unique_image_bytes",
+            perf::uniqueImageBytes({&m_previous, &m_current}));
     }
-    updateInfoOverlay(result.exifText);
+    updateInfoOverlay(exifText);
     update();
 }
 
@@ -768,6 +910,11 @@ SlideshowSettings SlideshowWindow::currentSettings() const {
     s.kenBurns = m_kenBurns;
     s.shuffle = m_ctrl->order() == SlideshowController::Order::Shuffle;
     s.showInfo = m_showInfo;
+    s.musicFiles = m_music->playlist();
+    s.musicEnabled = m_music->enabled();
+    s.musicVolume = m_music->volume();
+    s.musicMuted = m_music->muted();
+    s.musicLoop = m_music->loop();
     return s;
 }
 
@@ -776,7 +923,7 @@ SlideshowSettings SlideshowWindow::currentSettings() const {
 // 主题模式切换。
 void SlideshowWindow::setHudIcon(QPushButton* b, const QString& id,
                                  bool accent) {
-    const int px = fontMetrics().height();   // 设计 .i 18 @ fm≈18
+    const int px = hudUnit(this);   // 设计 .i 18 @ fm≈18
     const QColor color = accent
         ? janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyan,
                                   janus::plugin::ThemeMode::Dark)
@@ -786,8 +933,9 @@ void SlideshowWindow::setHudIcon(QPushButton* b, const QString& id,
 }
 
 void SlideshowWindow::onPlayingChanged(bool on) {
+    if (m_music && !m_musicClosing) m_music->setPlaying(on && !m_paths.isEmpty());
     // 实心白播放键:深字图标(设计 .cbtn.play color #14181d),播放中显暂停。
-    const int px = qRound(fontMetrics().height() * 1.33);   // .play .i 24
+    const int px = qRound(hudUnit(this) * 1.33);   // .play .i 24
     m_playBtn->setIcon(IconRepository::icon(
         on ? QStringLiteral("pause") : QStringLiteral("play"),
         QColor(0x14, 0x18, 0x1d), px));
@@ -813,6 +961,7 @@ void SlideshowWindow::showChrome() {
 
 void SlideshowWindow::hideChrome() {
     if (!m_ctrl || !m_ctrl->playing()) return;   // 仅播放中隐藏
+    if (m_setPop && m_setPop->isVisible()) return; // Editing settings keeps controls reachable.
     if (m_topBar) m_topBar->hide();
     if (m_controls) m_controls->hide();
     if (m_setPop) m_setPop->hide();
@@ -840,6 +989,15 @@ QRectF SlideshowWindow::kenBurnsSource(const QImage& img, double progress,
 }
 
 void SlideshowWindow::paintEvent(QPaintEvent*) {
+    base::PerfScope scope("ui.slideshow.paint", perf::context(this));
+    bool currentDrawn = false;
+    const auto painted = qScopeGuard([this, &currentDrawn] {
+        if (perf::observing() && currentDrawn
+            && property("perfPaintedPath").toString() != m_displayedPath) {
+            setProperty("perfPaintedPath", m_displayedPath);
+            base::perfInstant("ui.slideshow.first_target_paint", perf::context(this));
+        }
+    });
     QPainter p(this);
     p.fillRect(rect(), QColor(QString::fromUtf8(kDarkBg)));
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -874,6 +1032,8 @@ void SlideshowWindow::paintEvent(QPaintEvent*) {
         } else {
             p.drawImage(target, img);
         }
+        if (perf::observing() && &img == &m_current && target.intersects(QRectF(rect())))
+            currentDrawn = true;
     };
 
     const bool transiting = m_transition->state() == QAbstractAnimation::Running
@@ -958,15 +1118,20 @@ void SlideshowWindow::mouseMoveEvent(QMouseEvent* e) {
 
 void SlideshowWindow::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
-    if (m_setPop && m_setPop->isVisible())
-        m_setPop->move(width() - m_setPop->width() - 32,
-                       height() - m_setPop->height()
-                           - (m_controls ? m_controls->height() : 0) - 48);
+    refreshHudMetrics();
 }
 
 void SlideshowWindow::closeEvent(QCloseEvent* e) {
-    if (m_decodeGeneration)
-        m_decodeGeneration->fetch_add(1, std::memory_order_acq_rel);
+    base::perfInstant("ui.slideshow.close_requested", perf::context(this));
+    if (m_transition) m_transition->stop();
+    m_current = {}; m_previous = {};
+    m_requestedPath.clear(); m_displayedPath.clear();
+    perf::counter(this, "perfImageHolderBytes", "ui.slideshow.window_unique_image_bytes", 0);
+    m_loader->shutdown();
+    m_musicClosing = true;
+    if (m_music) m_music->shutdown(); // Must precede the deferred decode-drain close.
+    if (m_frameTimer) m_frameTimer->stop();
+    if (m_idleTimer) m_idleTimer->stop();
     if (m_ctrl) {
         m_ctrl->stop();
         if (!m_closingEmitted) {
@@ -974,8 +1139,7 @@ void SlideshowWindow::closeEvent(QCloseEvent* e) {
             emit closing(currentSettings());
         }
     }
-    if (!m_decodeWatchers.isEmpty()) {
-        m_closeWhenIdle = true;
+    if (m_loader->busy()) {
         hide();
         e->ignore();
         return;

@@ -1,0 +1,49 @@
+#pragma once
+
+#include "janus/core/janus_core_export.h"
+#include <QImage>
+#include <QList>
+#include <QRect>
+#include <QSize>
+#include <atomic>
+#include <memory>
+
+namespace janus::core {
+
+// Independent capability interfaces: the existing IImageStream and
+// IDocumentSession vtables remain unchanged. Providers outlive their stream,
+// are immutable and support concurrent worker-thread reads.
+class IImagePyramid {
+public:
+    virtual ~IImagePyramid() = default;
+    // Full, orientation-correct page first, then strictly smaller levels.
+    // Levels need not be exact powers of two. Use their actual size ratios.
+    virtual QList<QSize> levelSizes() const = 0;
+    // Coordinates are in the selected, orientation-correct level. Each side
+    // must be <=512 and the entire nonempty region must lie within that level.
+    // Return the complete region (original precision/ICC), or null on error,
+    // cancellation or changed source. Never return clipped or partial pixels.
+    virtual QImage readRegion(int level, const QRect& region,
+                              const std::atomic_bool* cancel = nullptr) const = 0;
+};
+
+class ITiledImageStream {
+public:
+    virtual ~ITiledImageStream() = default;
+    virtual std::shared_ptr<const IImagePyramid> pyramid(int page = 0) const = 0;
+};
+
+class IPyramidDocumentSession {
+public:
+    virtual ~IPyramidDocumentSession() = default;
+    virtual std::shared_ptr<const IImagePyramid> currentPyramid() const = 0;
+};
+
+// Already decoded images retain their source QImage. This reduces display/GPU
+// allocation, not the memory required to decode formats without region access.
+JANUS_CORE_API std::shared_ptr<const IImagePyramid> makeMemoryPyramid(const QImage& image);
+// Bounded, worker-thread overview assembled through the same region contract.
+JANUS_CORE_API QImage pyramidPreview(const std::shared_ptr<const IImagePyramid>& pyramid,
+                                     const std::atomic_bool* cancel = nullptr);
+
+} // namespace janus::core

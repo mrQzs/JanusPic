@@ -6,8 +6,11 @@
 #include <QString>
 
 #include <algorithm>
+#include <limits>
+#include <memory>
 
 namespace janus::core {
+class IImagePyramid;
 
 // 16d:memory/maxFrameMP → 单帧字节上限的统一换算系数,按最深工作位深
 // (RGBA64 = 8 B/px)。曾按 4 B/px 换算导致 32MP 的 16-bit 帧超单帧上限
@@ -27,6 +30,11 @@ struct FrameEntry {
     QSize  fullSize;
     bool   downscaled = false;
     int    pageCount  = 1;
+    std::shared_ptr<const IImagePyramid> pyramid;
+    // Additional retained storage beyond image's implicit-shared backing.
+    // Native region providers keep no full frame; memory providers sharing
+    // image are already charged by image.sizeInBytes().
+    qint64 retainedBytes = 0;
 };
 
 // 线程安全的解码帧 LRU 缓存：按总字节封顶；单帧超过 maxEntryBytes 不缓存
@@ -59,7 +67,10 @@ public:
 
     void put(const QString& path, const FrameEntry& e) {
         if (e.image.isNull()) return;
-        const int costKb = int(std::max<qsizetype>(1, e.image.sizeInBytes() / 1024));
+        if (e.retainedBytes < 0 || e.retainedBytes > std::numeric_limits<qint64>::max() - e.image.sizeInBytes()) return;
+        const qint64 cost = std::max<qint64>(1, (e.image.sizeInBytes() + e.retainedBytes) / 1024);
+        if (cost > std::numeric_limits<int>::max()) return;
+        const int costKb = int(cost);
         QMutexLocker lock(&m_mutex);
         if (costKb > m_maxEntryKb) return;   // 单帧过大不缓存；m_maxEntryKb 读写均在锁内
         m_cache.insert(path, new FrameEntry(e), costKb);

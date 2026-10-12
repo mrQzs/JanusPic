@@ -1,11 +1,13 @@
 #include <QCoreApplication>
 #include "ThumbnailGridView.h"
+#include "UiPerf.h"
 #include "BrowseModel.h"
 #include "janus/ui/IconRepository.h"
 #include "ThumbnailLoader.h"
 #include "VideoThumbQueue.h"     // F27 片3:视频缩略共享队列
 #include "janus/core/VideoThumbnailer.h"   // F27:纯函数(时长/分辨率标签)
 #include <QCursor>
+#include <QHideEvent>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QMouseEvent>
@@ -14,6 +16,8 @@
 #include <QPainterPath>
 #include <QResizeEvent>
 #include <QScrollBar>
+#include <QScopeGuard>
+#include <QShowEvent>
 #include <algorithm>
 
 namespace janus::ui {
@@ -34,6 +38,7 @@ bool isRawExt(const QString& ext) {
 }
 
 ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(parent) {
+    if (perf::observing()) setObjectName(QStringLiteral("perfThumbnailGrid"));
     viewport()->setMouseTracking(true);   // S-BROWSE 片3:hover 态
     viewport()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(viewport(), &QWidget::customContextMenuRequested, this,
@@ -46,45 +51,85 @@ ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(pare
     setFocusPolicy(Qt::StrongFocus);   // 否则滚动区控件拿不到键盘焦点,Return/Enter 处理形同虚设
     verticalScrollBar()->setSingleStep(24);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (perf::observing()) setProperty("perfVisibleComplete", false);
+        synchronizeVisibleDemand();
         updateHoverFromCursor();   // 复核中:滚动后按新偏移重命中 hover
         viewport()->update();
     });
 
-    // F27 片3:视频缩略经进程级共享队列(设计 T5)。路径不在本视图的回投
-    // 由 m_cache 无害吸收(与图片 ready 消费模式一致)。
+    // Shared video results are admitted only for current visible-source paths.
     auto* vq = VideoThumbQueue::instance();
     connect(vq, &VideoThumbQueue::thumbReady, this,
             [this](const QString& path, const QImage& img) {
-                if (!m_model) return;
-                m_cache.insert(path, QPixmap::fromImage(img));
+                if (!m_model || m_suspended || !m_videoPaths.contains(path)) return;
+                const auto pixmap = QPixmap::fromImage(img);
+                m_cache.insert(path, pixmap);
+                recordCacheForDiagnostics();
                 m_videoFailed.remove(path);
                 viewport()->update();
             });
     connect(vq, &VideoThumbQueue::thumbFailed, this,
             [this](const QString& path, bool) {
-                if (!m_model) return;
+                if (!m_model || !m_videoPaths.contains(path)) return;
                 m_videoFailed.insert(path);   // 终态/暂态都先占位(T7)
-                viewport()->update();
+                if (!m_suspended) viewport()->update();
             });
     connect(vq, &VideoThumbQueue::retryEligible, this,
             [this](const QString& path) {
-                if (!m_model) return;
+                if (!m_model || !m_videoPaths.contains(path)) return;
                 m_videoFailed.remove(path);   // 冷却到期:清占位,重绘触发重请求
-                viewport()->update();
+                if (!m_suspended) viewport()->update();
             });
+}
+
+ThumbnailGridView::~ThumbnailGridView() {
+    clearPixmapCache();
+}
+
+void ThumbnailGridView::recordCacheForDiagnostics() {
+    if (!perf::observing()) return;
+    // Delivery is not presentation: the next complete viewport paint must
+    // include this result before a benchmark may call the target clear.
+    setProperty("perfVisibleComplete", false);
+    perf::counter(this, "perfCachePixelBytes", "ui.browse.cache_pixel_bytes_estimate", m_cache.pixelBytes());
+    perf::counter(this, "perfCacheCount", "ui.browse.cache_count", m_cache.size());
+    perf::counter(this, "perfCacheBudgetBytes", "ui.browse.cache_budget_bytes", m_cache.budgetBytes());
+    // The view draws directly from its cache; it owns no additional frame copy.
+    perf::counter(this, "perfWindowPixelBytes", "ui.browse.window_pixel_bytes_estimate", 0);
+}
+
+void ThumbnailGridView::clearPixmapCache() {
+    m_requested.clear();
+    m_visibleImagePaths.clear();
+    if (m_loader) m_loader->clearPending();
+    m_cache.clear();
+    recordCacheForDiagnostics();
+    viewport()->update();
+}
+
+void ThumbnailGridView::resetVideoFailures() {
+    if (m_videoFailed.isEmpty()) return;
+    m_videoFailed.clear();
+    viewport()->update();
 }
 
 void ThumbnailGridView::setLoader(ThumbnailLoader* loader) {
     if (m_loader == loader) return;
+    clearPixmapCache();
     if (m_loader) m_loader->disconnect(this);   // 切换 loader 时断开旧连接,避免旧 ready 双发
     m_loader = loader;
-    if (m_loader)
+    if (m_loader) {
         connect(m_loader, &ThumbnailLoader::ready, this,
                 [this](const QString& path, const QImage& img) {
-                    if (!m_model) return;
-                    m_cache.insert(path, QPixmap::fromImage(img));
-                    viewport()->update();   // 重绘(迟到结果,仍可见则刷新)
+                    if (!m_model || m_suspended || !m_requested.remove(path)) return;
+                    const auto pixmap = QPixmap::fromImage(img);
+                    m_cache.insert(path, pixmap);
+                    recordCacheForDiagnostics();
+                    updateDeliveredCell(path);
                 });
+        connect(m_loader, &ThumbnailLoader::failed, this,
+                [this](const QString& path) { m_requested.remove(path); });
+    }
 }
 
 void ThumbnailGridView::setModel(BrowseModel* model) {
@@ -96,6 +141,8 @@ void ThumbnailGridView::setModel(BrowseModel* model) {
         // F27 片3:占位集只随源切换清(二审高1:排序/搜索 reset 不清)。
         connect(m_model, &BrowseModel::sourceChanged, this, [this]() {
             m_videoFailed.clear();
+            m_videoPaths.clear();
+            clearPixmapCache();
         });
         // 元数据回补:徽标局部重绘(旁表现查,矩形表 O(1))。
         connect(m_model, &BrowseModel::entryMetaUpdated, this,
@@ -131,6 +178,7 @@ void ThumbnailGridView::setCellSize(int px) {
     px = std::clamp(px, 120, 260);
     if (px == m_cellSize) return;
     m_cellSize = px;
+    clearPixmapCache();
     relayout();
     updateHoverFromCursor();   // 复核中:重排后单元几何变化,hover 重命中
     viewport()->update();
@@ -139,6 +187,7 @@ void ThumbnailGridView::setCellSize(int px) {
 int ThumbnailGridView::rowPitch() const { return m_cellSize + kCaptionH + kGap; }
 
 void ThumbnailGridView::relayout() {
+    if (perf::observing()) setProperty("perfVisibleComplete", false);
     const int avail = viewport()->width() - 2 * kPad;
     const int cellStride = m_cellSize + kGap;
     m_cols = std::max(1, (avail + kGap) / cellStride);
@@ -154,13 +203,67 @@ void ThumbnailGridView::relayout() {
     m_contentH = h;
     verticalScrollBar()->setRange(0, std::max(0, m_contentH - viewport()->height()));
     verticalScrollBar()->setPageStep(viewport()->height());
+    synchronizeVisibleDemand();
+}
+
+void ThumbnailGridView::synchronizeVisibleDemand() {
+    QSet<QString> wanted;
+    const int top = verticalScrollBar()->value();
+    const int bottom = top + viewport()->height();
+    const int stride = rowPitch();
+    int y = 0;
+    if (m_model && !m_suspended) {
+        for (int group = 0; group < m_model->groupCount(); ++group) {
+            y += kHeaderH;
+            const int count = m_model->itemCount(group);
+            const int rows = (count + m_cols - 1) / m_cols;
+            if (y < bottom && y + rows * stride > top) {
+                const int first = std::max(0, (top - y) / stride);
+                const int last = std::min(rows - 1, (bottom - 1 - y) / stride);
+                for (int row = first; row <= last; ++row) {
+                    if (y + row * stride + m_cellSize <= top) continue;
+                    for (int column = 0; column < m_cols; ++column) {
+                        const int index = row * m_cols + column;
+                        if (index >= count) break;
+                        const auto& entry = m_model->entryAt(group, index);
+                        if (!entry.isFolder) wanted.insert(entry.path);
+                    }
+                }
+            }
+            y += rows * stride;
+        }
+    }
+    if (wanted == m_visibleImagePaths) return;
+    m_visibleImagePaths = std::move(wanted);
+    m_requested.intersect(m_visibleImagePaths);
+    if (m_loader) m_loader->retainRequests(m_visibleImagePaths);
+}
+
+void ThumbnailGridView::updateDeliveredCell(const QString& path) {
+    // Intermediate deliveries invalidate only their cell. The final delivery
+    // still requests a full viewport paint: diagnostics certify completion
+    // only after those target pixels have actually passed through paintEvent.
+    const bool allAvailable = !m_visibleImagePaths.isEmpty()
+        && std::all_of(m_visibleImagePaths.cbegin(), m_visibleImagePaths.cend(),
+                       [this](const QString& visible) { return m_cache.contains(visible); });
+    const auto cell = m_visibleCellRect.constFind(path);
+    if (allAvailable || cell == m_visibleCellRect.cend()) viewport()->update();
+    else viewport()->update(cell.value());
 }
 
 void ThumbnailGridView::rebuildFromModel() {
-    // 换目录时缓存失效:清空缓存 + 清空在飞登记。绘制按当前条目绝对路径查缓存,
-    // 故旧目录的迟到缩略图永不会被绘制,无需 generation 令牌。
-    m_cache.clear();
-    if (m_loader) m_loader->clearPending();
+    if (m_model) perf::setContext(this, perf::context(m_model));
+    base::PerfScope scope("ui.browse.grid_rebuild", perf::context(this));
+    // Cancel the loader generation and clear admission before accepting results
+    // from the new model/size. The loader validates identity before emitting.
+    clearPixmapCache();
+    m_videoPaths.clear();
+    if (m_model)
+        for (int group = 0; group < m_model->groupCount(); ++group)
+            for (int row = 0; row < m_model->itemCount(group); ++row) {
+                const auto& entry = m_model->entryAt(group, row);
+                if (entry.kind == BrowseModel::Kind::Video) m_videoPaths.insert(entry.path);
+            }
     relayout();
     // 换目录后清空焦点选中,避免 focusPath()/activateFocused() 指向已不存在的旧目录路径。
     // selectByPath 在路径未变时早退,故初次空焦点 setModel 时为无副作用的 no-op。
@@ -175,7 +278,46 @@ void ThumbnailGridView::resizeEvent(QResizeEvent* e) {
     updateHoverFromCursor();   // 终轮复核低2:列数变化后静止指针重命中
 }
 
+void ThumbnailGridView::hideEvent(QHideEvent* e) {
+    m_suspended = true;
+    clearPixmapCache();
+    QAbstractScrollArea::hideEvent(e);
+}
+
+void ThumbnailGridView::showEvent(QShowEvent* e) {
+    m_suspended = false;
+    synchronizeVisibleDemand();
+    QAbstractScrollArea::showEvent(e);
+    viewport()->update();
+}
+
 void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
+    // Explicit cache clears can happen without a resize or model reset. Build
+    // fresh demand lazily here so a still-visible view can request pixels again.
+    if (m_visibleImagePaths.isEmpty() && !m_suspended) synchronizeVisibleDemand();
+    base::PerfScope scope("ui.browse.paint", perf::context(this));
+    const bool observing = perf::observing();
+    int visibleImages = 0, drawnImages = 0, paintedCells = 0;
+    const auto painted = qScopeGuard([&] {
+        if (!observing) return;
+        setProperty("perfPaintCount", property("perfPaintCount").toULongLong() + 1);
+        perf::counter(this, "perfPaintedCells", "ui.browse.painted_cells",
+                      property("perfPaintedCells").toLongLong() + paintedCells);
+        // Final ready callbacks and scroll changes schedule full updates.
+        // A partial hover/metadata repaint cannot certify a new clear target.
+        // QRegion::contains(QRect) means overlap, unlike QRect::contains.
+        // Certify a full target only when no viewport pixel remains uncovered.
+        if (QRegion(viewport()->rect()).subtracted(ev->region()).isEmpty()) {
+            perf::counter(this, "perfFullPaintCount", "ui.browse.full_paint_count",
+                          property("perfFullPaintCount").toLongLong() + 1);
+            const bool complete = visibleImages > 0 && drawnImages == visibleImages;
+            const bool previous = property("perfVisibleComplete").toBool();
+            setProperty("perfVisibleComplete", complete);
+            setProperty("perfVisibleImageCount", visibleImages);
+            if (complete && !previous)
+                base::perfInstant("ui.browse.visible_complete_paint", perf::context(this));
+        }
+    });
     QPainter p(viewport());
     // 调色板色一次取出,在逐单元循环中复用。
     const QColor base = palette().color(QPalette::Base);
@@ -205,7 +347,9 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
 
         const int n = m_model->itemCount(g);
         const int rows = (n + m_cols - 1) / std::max(1, m_cols);
-        for (int r = 0; r < rows; ++r) {
+        const int first = y < vpBot ? std::max(0, (vpTop - y) / cellStride) : rows;
+        const int last = std::min(rows - 1, (vpBot - 1 - y) / cellStride);
+        for (int r = first; r <= last; ++r) {
             const int rowTop = y + r * cellStride;
             if (rowTop + cellStride < vpTop || rowTop > vpBot) continue;   // 行不可见:跳过
             for (int c = 0; c < m_cols; ++c) {
@@ -216,10 +360,14 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 const QRect thumbRect(x, rowTop - scroll, m_cellSize, m_cellSize);
                 const QRect cellFull(x, rowTop - scroll, m_cellSize,
                                      m_cellSize + kCaptionH);
+                const bool visibleImage = observing && !e.isFolder
+                    && thumbRect.intersects(viewport()->rect());
+                if (visibleImage) ++visibleImages;
                 // 矩形表在脏区跳过**之前**登记:局部重绘帧也保全表。
                 m_visibleCellRect.insert(e.path, cellFull);
                 // 单元整体(含名称区)不在脏区:跳过,文本整形也省掉。
-                if (!dirty.intersects(cellFull)) continue;
+                if (!ev->region().intersects(cellFull)) continue;
+                ++paintedCells;
 
                 const bool selected = m_selectedPaths.contains(e.path);
                 if (selected) {
@@ -231,14 +379,15 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 // 缩略图(缓存命中即画,否则占位 + 请求)
                 if (!e.isFolder) {
                     const bool isVideo = e.kind == BrowseModel::Kind::Video;
-                    auto it = m_cache.constFind(e.path);
-                    if (it != m_cache.constEnd()) {
-                        const QPixmap& pm = it.value();
+                    if (const QPixmap* cached = m_cache.find(e.path)) {
+                        const QPixmap& pm = *cached;
                         const QSize s = pm.size().scaled(thumbRect.size(), Qt::KeepAspectRatio);
                         const QRect dst(thumbRect.x() + (thumbRect.width() - s.width()) / 2,
                                         thumbRect.y() + (thumbRect.height() - s.height()) / 2,
                                         s.width(), s.height());
                         p.drawPixmap(dst, pm);
+                        if (visibleImage && !pm.isNull())
+                            ++drawnImages;
                         if (isVideo) drawVideoAdornments(p, thumbRect, e.path);
                     } else if (isVideo && m_videoFailed.contains(e.path)) {
                         // F27 片3:失败占位(暗底+视频剪影,§2-T7)——绘制态
@@ -247,12 +396,14 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                         drawVideoAdornments(p, thumbRect, e.path);
                     } else {
                         p.fillRect(thumbRect, altBase);
-                        if (isVideo) {
+                        if (isVideo && !m_suspended) {
                             // F27:请求分流——视频走进程级共享队列(T5,
                             // 尺寸固定 256,消费方降采样)。
                             VideoThumbQueue::instance()->request(e.path);
                             drawVideoAdornments(p, thumbRect, e.path);
-                        } else if (m_loader) {
+                        } else if (!isVideo && m_loader && !m_suspended
+                                   && m_visibleImagePaths.contains(e.path)) {
+                            m_requested.insert(e.path);
                             m_loader->request(e.path, m_cellSize);   // 仅可视单元请求
                         }
                     }

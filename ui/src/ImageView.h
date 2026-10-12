@@ -2,6 +2,8 @@
 
 #include "janus/core/ApngDecoder.h"
 #include "janus/core/IPyramidViewer.h"
+#include "janus/core/IImagePyramid.h"
+#include "janus/base/PerfTrace.h"
 #include "janus/ui/janus_ui_export.h"   // F35:类导出(组件测试直构,
                                          // TrayController 先例)
 
@@ -37,6 +39,7 @@ class AnimPlaybackController;
 class FrameSequencePlayer;
 class GestureOverlay;
 class MagnifierPanel;
+class PyramidRenderer;
 
 // 看图画布：QGraphicsView + 单个 pixmap item。滚轮指针锚定缩放、拖拽平移。
 class JANUS_UI_API ImageView final : public QGraphicsView,
@@ -54,6 +57,10 @@ public:
     void setThemeService(janus::plugin::IThemeService* theme);
 
     void setImage(const QImage& img);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
+    void setPerfContextForDiagnostics(base::PerfContext context);
+    void setPyramidImage(const QImage& proxy,
+                         std::shared_ptr<const janus::core::IImagePyramid> provider);
+    bool hasPyramid() const noexcept { return bool(m_pyramid); }
     void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
     // F18 片3b:接管 APNG 帧序列(FrameSequencePlayer 驱动),invalid 等同
     // clearImage()。与 setImage/setMovie 互斥(任一入口停并析构旧播放体)。
@@ -250,8 +257,26 @@ protected:
     void changeEvent(QEvent* e)            override;   // 主题切换（StyleChange/PaletteChange）重读
     void drawBackground(QPainter* p, const QRectF& rect) override;   // 片2:Alpha 图棋盘格垫底
     void drawForeground(QPainter* p, const QRectF& rect) override;   // 片F5:对比叠加 + 抓手
+    void paintEvent(QPaintEvent* event) override;
 
 private:
+    QSize sourceSize() const;
+    QTransform sourceToDisplay(QSize sourceSize) const;
+    QPoint displayToSource(QPoint point) const;
+    void clearPyramid();
+    void refreshPyramidGeometry();
+    void refreshPyramidSamples();
+    void requestPyramidHover(QPoint viewportPoint, bool click);
+    void paintPyramid(QPainter* painter, PyramidRenderer* renderer, const QRectF& visible);
+    qreal minimumScale() const;
+    std::shared_ptr<const janus::core::IImagePyramid> m_pyramid;
+    PyramidRenderer* m_renderer = nullptr;
+    PyramidRenderer* m_compareRenderer = nullptr;
+    QImage m_pyramidPreview;
+    QSize m_displaySize{0, 0};
+    QPoint m_pendingPick{-1, -1};
+    QPoint m_pendingHover{-1, -1};
+    QPoint m_pendingHoverViewport;
     // ---- F35 手势状态(片5) ----
     void gestureBeginAt(const QPoint& viewportPos);
     void gestureMoveTo(const QPoint& viewportPos);
@@ -344,6 +369,8 @@ private:
     // F18 HUD 片1:统一控制适配器(parent=播放体,随 stop* 同步销毁)。
     AnimPlaybackController* m_animCtrl     = nullptr;
     quint64 m_animInstallGen = 0;   // 联审:装载重入世代(stop* 发信号期)
+    base::PerfContext m_perfContext;
+    bool m_perfPendingPaint = false;
     QRubberBand*         m_rubber          = nullptr;  // P11 裁剪圈选框（懒创建）
     bool                 m_cropMode        = false;
     bool                 m_cropDragging    = false;

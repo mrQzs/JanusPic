@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/ui/ScreenshotSession.h"
+
 #include <QImage>
 #include <QList>
 #include <QObject>
@@ -35,12 +37,6 @@ struct ScreenshotDesktop {
 
     bool isValid() const noexcept;
     QImage crop(const QRect& logicalRect) const;
-};
-
-enum class ScreenshotMode {
-    Region,
-    Window,
-    FullScreen,
 };
 
 // Coordinates may arrive in either drag direction. This helper is deliberately

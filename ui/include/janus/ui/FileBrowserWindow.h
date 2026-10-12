@@ -9,6 +9,8 @@
 
 namespace janus::core { class ICoreContext; }
 class QCloseEvent;
+class QHideEvent;
+class QShowEvent;
 
 namespace janus::ui {
 
@@ -32,6 +34,8 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     struct Impl;
