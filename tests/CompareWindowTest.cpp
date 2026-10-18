@@ -79,7 +79,7 @@ QString writePng(const QDir& dir, const QString& name, Qt::GlobalColor c) {
 }
 struct DecodeState {
     std::atomic_bool release{true}, onGui{false}, timedOut{false}, fail{false};
-    std::atomic_int calls{0}, liveBuffers{0};
+    std::atomic_int calls{0}, scaledCalls{0}, liveBuffers{0};
     QColor color{Qt::red};
 };
 struct PixelAllocation {
@@ -89,7 +89,9 @@ struct PixelAllocation {
 class SlowFullStream final : public janus::core::IImageStream {
 public:
     explicit SlowFullStream(std::shared_ptr<DecodeState> state) : m_state(std::move(state)) {}
-    QSize size() const noexcept override { return {16, 12}; }
+    // Stay above the filmstrip's thumbnail edge so its independent request
+    // uses readFrameScaled instead of sharing the gated full-decode counter.
+    QSize size() const noexcept override { return {kWidth, kHeight}; }
     QImage readFrame(int = 0) override {
         ++m_state->calls;
         if (QThread::currentThread() == qApp->thread()) m_state->onGui.store(true);
@@ -100,8 +102,8 @@ public:
         }
         if (m_state->fail.load()) return {};
         ++m_state->liveBuffers;
-        auto* allocation = new PixelAllocation{m_state, new uchar[16 * 12 * 8]};
-        QImage image(allocation->pixels, 16, 12, 16 * 8, QImage::Format_RGBA64,
+        auto* allocation = new PixelAllocation{m_state, new uchar[kWidth * kHeight * 8]};
+        QImage image(allocation->pixels, kWidth, kHeight, kWidth * 8, QImage::Format_RGBA64,
             [](void* info) {
                 auto* allocation = static_cast<PixelAllocation*>(info);
                 --allocation->state->liveBuffers;
@@ -112,9 +114,11 @@ public:
         return image;
     }
     QImage readFrameScaled(int, const QSize&) override {
+        ++m_state->scaledCalls;
         QImage image(8, 8, QImage::Format_RGB32); image.fill(m_state->color); return image;
     }
 private:
+    static constexpr int kWidth = 640, kHeight = 480;
     std::shared_ptr<DecodeState> m_state;
 };
 class SlowFullRegistry final : public janus::core::IImageSourceRegistry {
@@ -313,6 +317,10 @@ void CompareWindowTest::deliveredImagesPaintAfterLifecycleResume() {
         else window.setUpdatesEnabled(true);
         QTRY_VERIFY(window.property("perfPaintCount").toULongLong() > paintsBeforeDelivery);
         QTRY_COMPARE(window.property("perfPaintedPaneCount").toInt(), 2);
+        QTRY_VERIFY(first->scaledCalls.load() > 0 && second->scaledCalls.load() > 0);
+        QCOMPARE(first->calls.load(), 1);
+        QCOMPARE(second->calls.load(), 1);
+        QVERIFY(!first->timedOut.load() && !second->timedOut.load());
         window.close(); QTRY_VERIFY(window.drainedForTest());
         QCOMPARE(first->liveBuffers.load(), 0);
         QCOMPARE(second->liveBuffers.load(), 0);
