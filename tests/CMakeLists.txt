@@ -2029,6 +2029,15 @@ add_test(NAME ThemeTypes COMMAND tThemeTypes)
 set_tests_properties(ThemeTypes PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+add_executable(tDailyToolbarLayout
+    DailyToolbarLayoutTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h)
+target_include_directories(tDailyToolbarLayout PRIVATE ${CMAKE_SOURCE_DIR}/ui/include)
+target_link_libraries(tDailyToolbarLayout PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME DailyToolbarLayout COMMAND tDailyToolbarLayout)
+set_tests_properties(DailyToolbarLayout PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # UI 主题地基 · 设计 token 表（oklch 字面量 → sRGB）。
 add_executable(tThemeTokens ThemeTokensTest.cpp)
 target_link_libraries(tThemeTokens PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)

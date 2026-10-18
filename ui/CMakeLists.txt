@@ -116,6 +116,7 @@ set(_sources
     src/SettingsDialog.h
     src/SettingsForm.cpp
     src/SettingsForm.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h
     src/FileAssociation.cpp
     src/FileAssociation.h
     src/CommandPalette.cpp

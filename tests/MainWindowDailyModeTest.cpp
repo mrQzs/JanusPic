@@ -13,6 +13,8 @@
 #include <QApplication>
 #include <QDockWidget>
 #include <QDir>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QImage>
 #include <QLineEdit>
 #include <QListWidget>
@@ -20,6 +22,7 @@
 #include <QMenuBar>
 #include <QTemporaryDir>
 #include <QScopeGuard>
+#include <QPushButton>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -101,6 +104,7 @@ private slots:
     void defaultLayoutAndSharedActions();
     void narrowWindowKeepsToolbarReachable();
     void moreMenuKeepsOccasionalTools();
+    void toolbarLayoutEditorPersistsAndKeepsRequiredActions();
     void restoreLayoutPreservesPreferencesAndEdits();
     void paletteEditingFollowsImageReadiness();
 };
@@ -286,6 +290,53 @@ void MainWindowDailyModeTest::moreMenuKeepsOccasionalTools() {
     QVERIFY(!copyFile->isEnabled());
 }
 
+void MainWindowDailyModeTest::toolbarLayoutEditorPersistsAndKeepsRequiredActions() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/dailyToolbarLayout"), QVariantMap{
+        {QStringLiteral("visible"), QStringList{QStringLiteral("open"), QStringLiteral("zoomIn")}},
+        {QStringLiteral("hidden"), QStringList{QStringLiteral("browse")}}
+    });
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* toolbar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    QVERIFY(toolbar);
+    QVERIFY(!toolbar->findChild<QToolButton*>(QStringLiteral("qbBrowse")));
+    auto* mode = toolbar->findChild<QToolButton*>(QStringLiteral("qbMode"));
+    auto* edit = toolbar->findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    auto* more = toolbar->findChild<QToolButton*>(QStringLiteral("qbMore"));
+    QVERIFY(mode && edit && more);
+    auto* customize = window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"));
+    QVERIFY(customize && mode->menu()->actions().contains(customize));
+    customize->trigger();
+    auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog);
+    auto* hidden = dialog->findChild<QListWidget*>(QStringLiteral("dailyToolbarHiddenList"));
+    auto* visible = dialog->findChild<QListWidget*>(QStringLiteral("dailyToolbarVisibleList"));
+    QVERIFY(hidden && visible);
+    const auto hiddenBrowse = hidden->findItems(QStringLiteral("浏览"), Qt::MatchContains);
+    QVERIFY(!hiddenBrowse.isEmpty());
+    hidden->setCurrentItem(hiddenBrowse.first());
+    dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarShowButton"))->click();
+    const auto shownBrowse = visible->findItems(QStringLiteral("浏览"), Qt::MatchContains);
+    QVERIFY(!shownBrowse.isEmpty());
+    visible->setCurrentItem(shownBrowse.first());
+    dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarUpButton"))->click();
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QToolButton*>(QStringLiteral("qbBrowse")), 1000);
+    QVERIFY(cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap()
+                .value(QStringLiteral("visible")).toStringList()
+                .contains(QStringLiteral("browse")));
+    QVERIFY(!cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap()
+                 .value(QStringLiteral("hidden")).toStringList()
+                 .contains(QStringLiteral("browse")));
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbMode")));
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbEdit")));
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbMore")));
+}
+
 void MainWindowDailyModeTest::restoreLayoutPreservesPreferencesAndEdits() {
     QTemporaryDir temp;
     QVERIFY(temp.isValid());
@@ -340,6 +391,8 @@ void MainWindowDailyModeTest::restoreLayoutPreservesPreferencesAndEdits() {
     QCOMPARE(cfg.get(QStringLiteral("ui/general/language")).toString(), QStringLiteral("en_US"));
     QCOMPARE(cfg.get(QStringLiteral("theme/mode")).toInt(), 1);
     QVERIFY(cfg.get(QStringLiteral("ui/appearance/checkerboard")).toBool());
+    editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(editButton && editButton->isEnabled());
     const auto after = edit->captureSnapshot();
     QVERIFY(after.version == edited.version);
     QCOMPARE(after.image, edited.image);

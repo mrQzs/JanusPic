@@ -86,6 +86,8 @@
 #include <QColor>
 #include <QCloseEvent>
 #include <QDir>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -115,6 +117,7 @@
 #include <QScrollBar>
 #include <QMovie>
 #include <QListView>
+#include <QListWidget>
 #include <QHBoxLayout>
 #include <QToolBar>
 #include <QToolButton>
@@ -172,6 +175,131 @@ constexpr QuickEditTool kQuickEditTools[] = {
     {"com.janus.annotation.workbench", QT_TRID_NOOP("标注…"), "annotate"},
     {"com.janus.mosaic.workbench", QT_TRID_NOOP("马赛克…"), "mosaic"},
     {"com.janus.ocr.extract", QT_TRID_NOOP("提取文字（OCR）…"), "type"},
+};
+
+using janus::ui::DailyToolbarLayout;
+using janus::ui::DailyToolbarLayoutModel;
+
+QString dailyToolbarLabel(const QString& id) {
+    if (id == QLatin1String("open")) return qtTrId("打开");
+    if (id == QLatin1String("browse")) return qtTrId("浏览");
+    if (id == QLatin1String("prev")) return qtTrId("上一张");
+    if (id == QLatin1String("next")) return qtTrId("下一张");
+    if (id == QLatin1String("fit")) return qtTrId("适应窗口");
+    if (id == QLatin1String("actual")) return qtTrId("实际大小");
+    if (id == QLatin1String("zoomOut")) return qtTrId("缩小");
+    if (id == QLatin1String("zoomIn")) return qtTrId("放大");
+    if (id == QLatin1String("properties")) return qtTrId("属性");
+    if (id == QLatin1String("fullscreen")) return qtTrId("全屏");
+    return id;
+}
+
+class DailyToolbarLayoutDialog final : public QDialog {
+public:
+    explicit DailyToolbarLayoutDialog(const DailyToolbarLayout& layout, QWidget* parent)
+        : QDialog(parent) {
+        setObjectName(QStringLiteral("dailyToolbarLayoutDialog"));
+        setWindowTitle(qtTrId("自定义工具栏"));
+        resize(fontMetrics().horizontalAdvance(windowTitle()) * 8,
+               fontMetrics().height() * 24);
+        auto* root = new QVBoxLayout(this);
+        auto* lists = new QHBoxLayout;
+        auto* visibleColumn = new QVBoxLayout;
+        visibleColumn->addWidget(new QLabel(qtTrId("工具栏中显示"), this));
+        m_visible = new QListWidget(this);
+        m_visible->setObjectName(QStringLiteral("dailyToolbarVisibleList"));
+        m_visible->setDragDropMode(QAbstractItemView::InternalMove);
+        m_visible->setDefaultDropAction(Qt::MoveAction);
+        visibleColumn->addWidget(m_visible, 1);
+        lists->addLayout(visibleColumn, 1);
+
+        auto* controls = new QVBoxLayout;
+        auto* up = new QPushButton(qtTrId("上移"), this);
+        up->setObjectName(QStringLiteral("dailyToolbarUpButton"));
+        auto* down = new QPushButton(qtTrId("下移"), this);
+        down->setObjectName(QStringLiteral("dailyToolbarDownButton"));
+        auto* hide = new QPushButton(qtTrId("隐藏"), this);
+        hide->setObjectName(QStringLiteral("dailyToolbarHideButton"));
+        auto* show = new QPushButton(qtTrId("显示"), this);
+        show->setObjectName(QStringLiteral("dailyToolbarShowButton"));
+        controls->addWidget(up);
+        controls->addWidget(down);
+        controls->addSpacing(fontMetrics().height());
+        controls->addWidget(hide);
+        controls->addWidget(show);
+        controls->addStretch();
+        lists->addLayout(controls);
+
+        auto* hiddenColumn = new QVBoxLayout;
+        hiddenColumn->addWidget(new QLabel(qtTrId("隐藏工具"), this));
+        m_hidden = new QListWidget(this);
+        m_hidden->setObjectName(QStringLiteral("dailyToolbarHiddenList"));
+        m_hidden->setDragDropMode(QAbstractItemView::InternalMove);
+        m_hidden->setDefaultDropAction(Qt::MoveAction);
+        hiddenColumn->addWidget(m_hidden, 1);
+        lists->addLayout(hiddenColumn, 1);
+        root->addLayout(lists, 1);
+
+        auto* reset = new QPushButton(qtTrId("恢复默认"), this);
+        reset->setObjectName(QStringLiteral("dailyToolbarResetButton"));
+        root->addWidget(reset, 0, Qt::AlignLeft);
+        auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+        box->setObjectName(QStringLiteral("dailyToolbarDialogButtons"));
+        root->addWidget(box);
+
+        connect(up, &QPushButton::clicked, this, [this] { moveSelected(m_visible, -1); });
+        connect(down, &QPushButton::clicked, this, [this] { moveSelected(m_visible, 1); });
+        connect(hide, &QPushButton::clicked, this, [this] { moveSelectedTo(m_visible, m_hidden); });
+        connect(show, &QPushButton::clicked, this, [this] { moveSelectedTo(m_hidden, m_visible); });
+        connect(reset, &QPushButton::clicked, this,
+                [this] { populate(DailyToolbarLayoutModel::defaults()); });
+        connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
+        connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        populate(layout);
+    }
+
+    DailyToolbarLayout result() const {
+        DailyToolbarLayout layout;
+        for (QListWidget* list : {m_visible, m_hidden}) {
+            QStringList* target = list == m_visible ? &layout.visible : &layout.hidden;
+            for (int i = 0; i < list->count(); ++i)
+                target->push_back(list->item(i)->data(Qt::UserRole).toString());
+        }
+        return DailyToolbarLayoutModel::normalize(layout);
+    }
+
+private:
+    void populate(const DailyToolbarLayout& source) {
+        m_visible->clear();
+        m_hidden->clear();
+        const DailyToolbarLayout layout = DailyToolbarLayoutModel::normalize(source);
+        auto add = [](QListWidget* list, const QString& id) {
+            auto* item = new QListWidgetItem(dailyToolbarLabel(id), list);
+            item->setData(Qt::UserRole, id);
+        };
+        for (const QString& id : layout.visible) add(m_visible, id);
+        for (const QString& id : layout.hidden) add(m_hidden, id);
+    }
+
+    static void moveSelected(QListWidget* list, int delta) {
+        const int row = list->currentRow();
+        const int target = row + delta;
+        if (row < 0 || target < 0 || target >= list->count()) return;
+        auto* item = list->takeItem(row);
+        list->insertItem(target, item);
+        list->setCurrentRow(target);
+    }
+
+    static void moveSelectedTo(QListWidget* from, QListWidget* to) {
+        const int row = from->currentRow();
+        if (row < 0) return;
+        auto* item = from->takeItem(row);
+        to->addItem(item);
+        to->setCurrentItem(item);
+    }
+
+    QListWidget* m_visible = nullptr;
+    QListWidget* m_hidden = nullptr;
 };
 
 QSize documentPixelSize(janus::core::IDocumentSession* document) {
@@ -2097,6 +2225,11 @@ void MainWindow::buildMenus() {
 
 // ---- P04 文件名搜索栏 ----
 QWidget* MainWindow::buildQuickBar() {
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        m_dailyToolbarLayout = DailyToolbarLayoutModel::fromVariant(
+            cfg->get(QStringLiteral("ui/dailyToolbarLayout")).toMap());
+    else
+        m_dailyToolbarLayout = DailyToolbarLayoutModel::defaults();
     auto* bar = new QToolBar(qtTrId("日常看图"), this);
     m_dailyToolbar = bar;
     bar->setObjectName(QStringLiteral("quickBar"));
@@ -2131,6 +2264,10 @@ QWidget* MainWindow::buildQuickBar() {
     daily->setChecked(true);
     modeMenu->addSeparator();
     modeMenu->addAction(m_dailyActions.value(QStringLiteral("restoreDaily")));
+    auto* customize = modeMenu->addAction(qtTrId("自定义工具栏…"));
+    customize->setObjectName(QStringLiteral("actCustomizeDailyToolbar"));
+    connect(customize, &QAction::triggered,
+            this, &MainWindow::openDailyToolbarLayoutEditor);
     if (m_thumbDock) modeMenu->addAction(m_thumbDock->toggleViewAction());
     modeMenu->addAction(m_hudAct);
     menuButton(QStringLiteral("qbMode"), qtTrId("日常看图"), modeMenu);
@@ -2151,15 +2288,22 @@ QWidget* MainWindow::buildQuickBar() {
         button->setProperty("janusQuickBtn", true);
         m_quickBtnIcons.insert(button, QLatin1String(iconId));
     };
-    add("open", "qbOpen", "open", true);
-    add("browse", "qbBrowse", "folder", true);
     bar->addSeparator();
-    add("prev", "qbPrev", "prev");
-    add("next", "qbNext", "next");
-    add("fit", "qbFit", "fit");
-    add("actual", "qbActual", "actual");
-    add("zoomOut", "qbZoomOut", "zoom-out");
-    add("zoomIn", "qbZoomIn", "zoom-in");
+    const struct { const char* key; const char* name; const char* icon; bool text; } items[] = {
+        {"open", "qbOpen", "open", true}, {"browse", "qbBrowse", "folder", true},
+        {"prev", "qbPrev", "prev", false}, {"next", "qbNext", "next", false},
+        {"fit", "qbFit", "fit", false}, {"actual", "qbActual", "actual", false},
+        {"zoomOut", "qbZoomOut", "zoom-out", false}, {"zoomIn", "qbZoomIn", "zoom-in", false},
+        {"properties", "qbProperties", "info", true},
+        {"fullscreen", "qbFull", "fullscreen", false},
+    };
+    for (const QString& key : m_dailyToolbarLayout.visible) {
+        for (const auto& item : items) {
+            if (key != QLatin1String(item.key)) continue;
+            add(item.key, item.name, item.icon, item.text);
+            break;
+        }
+    }
     bar->addSeparator();
     m_quickEditMenu = new QMenu(this);
     m_quickEditMenu->setObjectName(QStringLiteral("quickEditMenu"));
@@ -2199,8 +2343,6 @@ QWidget* MainWindow::buildQuickBar() {
     m_quickEditButton->setIconSize(QSize(18, 18));
     m_quickBtnIcons.insert(m_quickEditButton, QStringLiteral("annotate"));
     refreshQuickEditActions();
-    add("properties", "qbProperties", "info", true);
-    add("fullscreen", "qbFull", "fullscreen");
     auto* more = new QMenu(bar);
     more->setObjectName(QStringLiteral("dailyMoreMenu"));
     more->setToolTipsVisible(true);
@@ -2227,7 +2369,47 @@ QWidget* MainWindow::buildQuickBar() {
     return bar;
 }
 
+void MainWindow::openDailyToolbarLayoutEditor() {
+    if (m_dailyToolbarDialog) {
+        m_dailyToolbarDialog->raise();
+        m_dailyToolbarDialog->activateWindow();
+        return;
+    }
+    auto* dialog = new DailyToolbarLayoutDialog(m_dailyToolbarLayout, this);
+    m_dailyToolbarDialog = dialog;
+    connect(dialog, &QDialog::finished, this, [this, dialog](int result) {
+        if (result == QDialog::Accepted) applyDailyToolbarLayout(dialog->result());
+        if (m_dailyToolbarDialog == dialog) m_dailyToolbarDialog = nullptr;
+        dialog->deleteLater();
+    });
+    dialog->open();
+}
+
+void MainWindow::applyDailyToolbarLayout(const DailyToolbarLayout& layout) {
+    m_dailyToolbarLayout = DailyToolbarLayoutModel::normalize(layout);
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        cfg->set(QStringLiteral("ui/dailyToolbarLayout"),
+                 DailyToolbarLayoutModel::toVariant(m_dailyToolbarLayout));
+    if (!m_dailyToolbar) return;
+
+    // Rebuild the small toolbar in place so order and visibility take effect
+    // immediately. The actions remain owned by their menus and are reused.
+    if (m_quickEditMenu) {
+        delete m_quickEditMenu;
+        m_quickEditMenu = nullptr;
+        m_quickEditActions.clear();
+    }
+    removeToolBar(m_dailyToolbar);
+    delete m_dailyToolbar;
+    m_dailyToolbar = nullptr;
+    m_quickEditButton = nullptr;
+    m_quickBtnIcons.clear();
+    buildQuickBar();
+    scheduleMenuBarGradientUpdate();
+}
+
 void MainWindow::restoreDailyLayout() {
+    applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
     if (isFullScreen()) onActionFullScreen();
     if (m_dailyToolbar) m_dailyToolbar->show();
     if (m_thumbDock) {

@@ -3,6 +3,7 @@
 #include "janus/ui/janus_ui_export.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/EditorSession.h"
+#include "janus/ui/DailyToolbarLayout.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
@@ -31,6 +32,7 @@ class QToolButton;
 class QToolBar;
 class QCloseEvent;
 class QResizeEvent;
+class QDialog;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
 namespace janus::plugin { class IPluginManager; struct Command; }
@@ -232,6 +234,8 @@ private:
     void restoreDailyLayout();
     void refreshDailyActions();
     void refreshQuickEditActions();   // 右键/工具栏共用的编辑入口及插件可用态
+    void openDailyToolbarLayoutEditor();
+    void applyDailyToolbarLayout(const DailyToolbarLayout& layout);
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
     void scheduleMenuBarGradientUpdate();   // 0 定时器合并,布局落定后再取几何
@@ -330,6 +334,8 @@ private:
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
     QToolButton*                              m_quickEditButton = nullptr;
     QToolBar*                                 m_dailyToolbar = nullptr;
+    DailyToolbarLayout                        m_dailyToolbarLayout;
+    QPointer<QDialog>                         m_dailyToolbarDialog;
     QHash<QString, QAction*>                  m_dailyActions;
     QMenu*                                    m_quickEditMenu = nullptr;
     QHash<QString, QAction*>                  m_quickEditActions;
