@@ -21,6 +21,7 @@ set(_public_headers
     include/janus/core/ThemeTokens.h
     include/janus/core/ThemeStyleSheet.h
     include/janus/core/ArchiveBrowseSession.h
+    include/janus/core/SystemThumbnailer.h
     include/janus/core/VideoThumbnailer.h
 )
 
@@ -56,6 +57,7 @@ set(_sources
     src/WicRuntime.h
     src/WicImageSource.cpp
     src/WicImageSource.h
+    src/SystemThumbnailer.cpp
     src/VideoThumbnailer.cpp
     src/FloatNormalize.cpp
     src/FloatNormalize.h

@@ -4,6 +4,7 @@
 
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/SystemThumbnailer.h"
 
 #include <QDebug>
 #include <QHash>
@@ -149,6 +150,20 @@ QImage decode(core::IImageSourceRegistry* registry, const std::shared_ptr<Reques
     TracedImageWorkPermit permit(&request->cancelled, "ui.thumbnail", request->trace);
     if (!permit.acquired() || cancelled()) return {};
     WorkingImages working(request);
+    const auto shellFallback = [&]() {
+        if (cancelled()) return QImage{};
+        base::PerfScope fallback("ui.thumbnail.system_fallback", request->trace);
+        QImage image = core::SystemThumbnailer::load(request->path, request->edge);
+        if (image.isNull()) fallback.outcome("failed");
+        working.set(image.sizeInBytes());
+        if (!image.isNull() && request->edge > 0 &&
+            (image.width() > request->edge || image.height() > request->edge)) {
+            image = image.scaled(request->edge, request->edge, Qt::KeepAspectRatio,
+                                 Qt::FastTransformation);
+            working.set(image.sizeInBytes());
+        }
+        return image;
+    };
     std::unique_ptr<core::IImageStream> stream;
     {
         base::PerfScope open("ui.thumbnail.open", request->trace);
@@ -156,7 +171,8 @@ QImage decode(core::IImageSourceRegistry* registry, const std::shared_ptr<Reques
         if (!stream) open.outcome("failed");
     }
     // Opening a file may itself be an uninterruptible codec operation.
-    if (cancelled() || !stream) return {};
+    if (cancelled()) return {};
+    if (!stream) return shellFallback();
     QImage thumb;
     const QSize full = stream->size();
     if (cancelled()) return {};
@@ -182,9 +198,12 @@ QImage decode(core::IImageSourceRegistry* registry, const std::shared_ptr<Reques
                                  Qt::SmoothTransformation);
             working.set(image.sizeInBytes() +
                         (image.constBits() == thumb.constBits() ? 0 : thumb.sizeInBytes()));
+        } else {
+            thumb = std::move(image);
         }
     }
     if (cancelled()) return {};
+    if (thumb.isNull()) return shellFallback();
     return thumb;
 }
 } // namespace

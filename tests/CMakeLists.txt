@@ -240,8 +240,19 @@ add_executable(tThumbnailLoader ThumbnailLoaderTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.h)
 target_include_directories(tThumbnailLoader PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_compile_definitions(tThumbnailLoader PRIVATE
+    JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(tThumbnailLoader PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME ThumbnailLoader COMMAND tThumbnailLoader)
+
+# F27/Snow system_thumbnail:Windows Shell 真缩略图兜底；非 Windows 走空图 stub。
+add_executable(tSystemThumbnailer SystemThumbnailerTest.cpp)
+target_compile_definitions(tSystemThumbnailer PRIVATE
+    JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_link_libraries(tSystemThumbnailer PRIVATE janus::janus-core janus::janus-base Qt6::Test)
+add_test(NAME SystemThumbnailer COMMAND tSystemThumbnailer)
+set_tests_properties(SystemThumbnailer PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # O1:ThumbnailModel 缩略图失败有限重试(loader failed 信号 + 模型 m_failCount
 # 止损)。直编 ui 私有源;QPixmap 需 QGuiApplication + offscreen。

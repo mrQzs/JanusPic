@@ -10,6 +10,9 @@
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IImageSource.h"
+#ifdef Q_OS_WIN
+#include "janus/core/SystemThumbnailer.h"
+#endif
 
 #include <QtTest>
 #include <QCoreApplication>
@@ -294,6 +297,27 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(failedSpy.count(), 1, 5000);
         QVERIFY(!reg.decoded.load());
     }
+
+#ifdef Q_OS_WIN
+    // 普通注册表打不开但 Windows Shell 能提供真缩略图时，loader 应回投
+    // Shell 结果，且仍受请求边长约束。
+    void shellThumbnailFallbackAfterDecodeFailure() {
+        const QString path = QStringLiteral(JANUS_TEST_FIXTURES) +
+                              QStringLiteral("/video/gate.jpg");
+        if (core::SystemThumbnailer::load(path, 64).isNull())
+            QSKIP("Windows Shell thumbnail pipeline unavailable in this session");
+        FailingThumbRegistry reg;
+        ui::ThumbnailLoader loader(&reg);
+        QSignalSpy readySpy(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy failedSpy(&loader, &ui::ThumbnailLoader::failed);
+        loader.request(path, 64);
+        QTRY_COMPARE_WITH_TIMEOUT(readySpy.count(), 1, 5000);
+        QCOMPARE(failedSpy.count(), 0);
+        const QImage image = readySpy.at(0).at(1).value<QImage>();
+        QVERIFY(!image.isNull());
+        QVERIFY(image.width() <= 64 && image.height() <= 64);
+    }
+#endif
 
     void cancelledQueueAndPermitWaitNeverOpenFiles() {
         SaturatedPermits permits;
