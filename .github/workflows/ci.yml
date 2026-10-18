@@ -5,6 +5,11 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      upload_diagnostics:
+        description: 'Upload diagnostic files (retained for one day)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,21 +64,27 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: qtimageformats
+          modules: qtimageformats qtmultimedia
           aqtversion: '==3.3.0'
           py7zrversion: '==1.0.0'
           cache: true
-          cache-key-prefix: januspic-qt-6.10.1-msvc2022-v1
+          cache-key-prefix: januspic-qt-6.10.1-msvc2022-multimedia-v2
       - name: Configure, build, check translations and test
         env:
           CI_CONFIGURATION: ${{ matrix.configuration }}
         run: ./scripts/ci-windows.ps1 -Configuration $env:CI_CONFIGURATION
-      - name: Upload build and test diagnostics
+      - name: Summarize build and test diagnostics
         if: always()
+        env:
+          CI_CONFIGURATION: ${{ matrix.configuration }}
+        run: ./scripts/summarize-ci.ps1 -Configuration $env:CI_CONFIGURATION
+      - name: Upload build and test diagnostics
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.upload_diagnostics
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-${{ matrix.configuration }}-diagnostics
-          retention-days: 7
+          retention-days: 1
+          compression-level: 9
           if-no-files-found: warn
           path: |
             build/ci-vs-x64/build-*.log
