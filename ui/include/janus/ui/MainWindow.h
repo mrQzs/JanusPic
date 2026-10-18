@@ -69,6 +69,8 @@ class WindowsShareController; // Snow:Windows Share contract adapter
 struct WindowsFileExplorerResult;
 class WindowsOpenWithController;
 class WindowsFileExplorerController;
+struct WindowsLockScreenResult;
+class WindowsLockScreenController;
 class GestureMap;      // F35 片5:手势映射(ui/src 私有,unique_ptr 持有)
 enum class WallpaperStyle : int;   // 片F4:壁纸样式(定义在 ui/src/WallpaperSetter.h)
 
@@ -172,6 +174,7 @@ private slots:
     void onShareCurrent();      // Windows Share contract
     void onOpenWithCurrent();   // Windows Shell app chooser
     void onRevealCurrentInExplorer(); // Windows Shell reveal/select
+    void onSetLockScreenBackground(); // Windows personalization lock screen
     void onQuickSaveTo(const QString& suffix);   // P10：免对话框快速另存为 png/jpg/webp/tif
     void onDeleteCurrent();     // A5：删除当前图（回收站/永久按配置），导航跳最近邻
     void onRenameCurrent();     // 片F2a：F2 重命名当前文件，校验后无缝切新路径
@@ -380,6 +383,7 @@ private:
     QAction*                                  m_shareAct      = nullptr;   // 日常看图 ▸ 分享（Windows）
     QAction*                                  m_openWithAct   = nullptr;   // 文件 ▸ 打开方式（Windows）
     QAction*                                  m_revealInExplorerAct = nullptr; // 文件 ▸ 在资源管理器中显示
+    QAction*                                  m_lockScreenAct = nullptr; // 文件 ▸ 设为锁屏背景
     QAction*                                  m_deleteAct     = nullptr;   // A5 File ▸ 删除（有图时启用）
     QAction*                                  m_renameAct     = nullptr;   // 片F2a File ▸ 重命名（有图时启用）
     QAction*                                  m_copyToAct     = nullptr;   // 片F2b File ▸ 复制到文件夹
@@ -395,6 +399,9 @@ private:
     std::unique_ptr<WindowsShareController>     m_windowsShareController;
     QFutureWatcher<WindowsFileExplorerResult>*  m_fileExplorerWatcher = nullptr;
     bool m_revealInExplorerInFlight = false;
+    std::unique_ptr<WindowsLockScreenController> m_windowsLockScreenController;
+    QFutureWatcher<WindowsLockScreenResult>* m_lockScreenWatcher = nullptr;
+    bool m_lockScreenInFlight = false;
     bool m_editorSourceChanging = false; // presentation reentrancy guard, not image state
     bool m_editPromptActive = false;
     bool m_saveInProgress = false;

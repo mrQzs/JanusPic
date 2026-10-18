@@ -268,6 +268,21 @@ add_test(NAME WindowsShellActions COMMAND tWindowsShellActions)
 set_tests_properties(WindowsShellActions PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>")
 
+# F29/Snow windows_background: lock-screen staging and failure boundaries.
+# The Windows test intentionally exercises only an empty image; a valid-image
+# call would change the interactive test machine's lock screen. Non-Windows
+# verifies the explicit unavailable-platform future instead.
+add_executable(tWindowsLockScreenController WindowsLockScreenControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsLockScreenController.h)
+target_include_directories(tWindowsLockScreenController PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src)
+target_compile_definitions(tWindowsLockScreenController PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tWindowsLockScreenController PRIVATE
+    janus::janus-ui Qt6::Concurrent Qt6::Test)
+add_test(NAME WindowsLockScreenController COMMAND tWindowsLockScreenController)
+set_tests_properties(WindowsLockScreenController PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>")
+
 # O1:ThumbnailModel 缩略图失败有限重试(loader failed 信号 + 模型 m_failCount
 # 止损)。直编 ui 私有源;QPixmap 需 QGuiApplication + offscreen。
 add_executable(tThumbnailModel ThumbnailModelTest.cpp

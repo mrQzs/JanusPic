@@ -57,6 +57,14 @@ Windows 构建的日常看图“更多”、文件菜单和画布右键菜单现
 
 第八阶段新增 `WindowsShellActions` 失败路径测试（空路径、缺失文件、异步 worker 不抛异常）和主窗口动作状态测试（文件菜单、更多菜单、画布右键、打开前后启用状态及非 Windows 隐藏）。上游来源、固定提交和 JanusPic 的适配范围见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md)。
 
+## 第九阶段：Windows 锁屏背景
+
+Windows 构建的“设为壁纸”子菜单新增“设置为锁屏背景”，并在日常看图的更多菜单和画布右键菜单提供同一动作。动作沿用当前显示帧的完整像素保证和旋转／翻转结果；没有打开图片、图片正在加载或操作已在后台执行时保持禁用。设置过程在工作线程运行，完成后回到主窗口更新状态栏；失败会显示本地化错误，不阻塞看图操作。非 Windows 构建不显示这个系统专属入口，并由控制器返回明确的不可用结果。
+
+控制器改编 Snow `windows_background` 的锁屏分支，去除桌面壁纸目标并使用 JanusPic 的 Qt 图像管线：将图像转换为 sRGB 的不透明 `RGBX8888`，通过 `QSaveFile` 原子写入 `QStandardPaths::AppLocalDataLocation/backgrounds/janus-lock-screen-<uuid>.png`，再在后台初始化 Windows Runtime 并调用 `LockScreen::SetImageFileAsync`。成功源文件会保留，因为 Windows 个性化设置仍引用该路径；保存或 WinRT 调用失败会删除本次产物。不会在自动化测试中调用成功分支或修改测试机锁屏。
+
+新增 `WindowsLockScreenController` 测试只覆盖空图失败 future，以及非 Windows 的明确不可用 future；Windows 测试不会实际设置锁屏背景。上游来源、固定提交和 JanusPic 的适配范围见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md)。
+
 调整尺寸保留小图“粗略估算”，完整编码完成后另显示“实际体积”。编码尚未完成或失败时，导出按钮不可用并显示原因。工作预算上限为 6400 万目标像素、估算 768 MiB 工作内存，超限明确提示减小尺寸。该限制作用于导出准备，不是整套看图器的解码上限；工作内存是保守估算，不是操作系统强制配额。
 
 临时产物由共享所有者清理；关闭对话框会取消任务并丢弃后续结果，插件卸载时等待工作线程退出。保存使用原子提交，失败不会先清空已有目标；不允许把导出副本写回当前源文件。PNG 保留透明度；JPEG/WebP 沿用原来的白底合成行为。缩放后恢复源色彩空间，再按选项转换为 sRGB。
@@ -87,13 +95,13 @@ Windows 构建的日常看图“更多”、文件菜单和画布右键菜单现
 
 本地程序：`build/vs-x64/bin/Release/JanusPic.exe`。便携包：`build/snow-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。这些是首批本地开发产物；首批记录当时尚未提交／推送，也未执行远端 CI 或 release 发布。
 
-## 阶段二至八累计验证
+## 阶段二至九累计验证
 
 截至本阶段提交前，重新执行的 Release 验证为：
 
-- 全量 CTest **258/258 个目标通过**，耗时 102.38 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享、系统缩略图回退和 Windows Shell 日常操作的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
-- 英文翻译完整性为 **1939** 条；依赖边界检查扫描 **810 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
-- Release 构建产物已通过便携包烟测，包大小 82.2 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录以及系统分享、Windows Shell 相关文件都包含必要的 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
+- 全量 CTest **259/259 个目标通过**，耗时 102.36 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享、系统缩略图回退、Windows Shell 日常操作和 Windows 锁屏背景失败边界的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
+- 英文翻译完整性为 **1955** 条；依赖边界检查扫描 **813 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
+- Release 构建产物已通过便携包烟测，包大小 82.3 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录以及系统分享、Windows Shell、Windows 锁屏背景相关文件都包含必要的 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
 - 本阶段仍需在提交后等待远端 Debug、Release 和依赖边界 CI 全部完成；此前各功能阶段均已独立 commit 并推送到 `master`。未宣称真实 OCR 精度、跨显示器 DPI、磁盘耗尽、正式安装／升级／卸载或完整 Snow 仓库模块已完成移植。
 
 ## 尚未纳入本批

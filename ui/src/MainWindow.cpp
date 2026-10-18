@@ -16,6 +16,7 @@
 #include "janus/ui/ClipboardFileCache.h"
 #include "janus/ui/WindowsOpenWithController.h"
 #include "janus/ui/WindowsFileExplorerController.h"
+#include "janus/ui/WindowsLockScreenController.h"
 #include "janus/ui/WindowsShareController.h"
 #include "janus/ui/MenuBarGradientPolicy.h"
 #include "WindowControls.h"
@@ -1013,6 +1014,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 if (m_openWithAct) menu.addAction(m_openWithAct);
                 if (m_revealInExplorerAct) menu.addAction(m_revealInExplorerAct);
                 if (m_wallpaperMenu) menu.addMenu(m_wallpaperMenu);   // 片F4 设为壁纸
+#if defined(Q_OS_WIN)
+                if (m_lockScreenAct) menu.addAction(m_lockScreenAct);
+#endif
                 menu.addSeparator();
                 auto* propAct = menu.addAction(qtTrId("属性..."));
                 propAct->setEnabled(hasImage);
@@ -1945,6 +1949,15 @@ void MainWindow::buildMenus() {
         connect(act, &QAction::triggered, this,
                 [this, style = s.style]() { setWallpaperWithStyle(style); });
     }
+#if defined(Q_OS_WIN)
+    m_wallpaperMenu->addSeparator();
+    m_lockScreenAct = m_wallpaperMenu->addAction(qtTrId("设置为锁屏背景"));
+    m_lockScreenAct->setObjectName(QStringLiteral("actFileLockScreen"));
+    m_lockScreenAct->setEnabled(false);
+    m_lockScreenAct->setStatusTip(qtTrId("把当前显示图像设为 Windows 锁屏背景"));
+    connect(m_lockScreenAct, &QAction::triggered,
+            this, &MainWindow::onSetLockScreenBackground);
+#endif
 
     // A5:删除当前图。回收站/永久按 ui/general/deleteMode,删除后跳最近邻。
     m_deleteAct = m_fileMenu->addAction(qtTrId("删除(&T)"));
@@ -2398,6 +2411,9 @@ QWidget* MainWindow::buildQuickBar() {
     if (m_openWithAct) more->addAction(m_openWithAct);
     if (m_revealInExplorerAct) more->addAction(m_revealInExplorerAct);
     more->addMenu(m_wallpaperMenu);
+#if defined(Q_OS_WIN)
+    if (m_lockScreenAct) more->addAction(m_lockScreenAct);
+#endif
     more->addSeparator();
     more->addAction(m_dailyActions.value(QStringLiteral("rotateLeft")));
     more->addAction(m_dailyActions.value(QStringLiteral("rotateRight")));
@@ -2481,6 +2497,8 @@ void MainWindow::refreshDailyActions() {
     if (m_openWithAct) m_openWithAct->setEnabled(ready);
     if (m_revealInExplorerAct)
         m_revealInExplorerAct->setEnabled(ready && !m_revealInExplorerInFlight);
+    if (m_lockScreenAct)
+        m_lockScreenAct->setEnabled(ready && !m_lockScreenInFlight);
     const bool navigable = nav && nav->count() > 1 && !nav->isScanning();
     for (const char* key : {"prev", "next", "first", "last"}) {
         if (auto* a = m_dailyActions.value(QLatin1String(key))) {
@@ -4537,6 +4555,54 @@ void MainWindow::onRevealCurrentInExplorer() {
     watcher->setFuture(WindowsFileExplorerController::open(path));
 }
 
+void MainWindow::onSetLockScreenBackground() {
+    if (m_lockScreenInFlight) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+
+    // Lock-screen output is a pixel export, so do not silently use a
+    // thumbnail/preview when the full current frame is unavailable.
+    const auto full = ensureFullCurrentImage();
+    if (!full.fullAvailable) return;
+    QImage image = m_view ? m_view->orientedImage() : QImage();
+    if (image.isNull()) image = full.image;
+    if (image.isNull()) {
+        QMessageBox::warning(this, qtTrId("设置锁屏背景失败"),
+                             qtTrId("当前没有可用图像"));
+        return;
+    }
+
+    if (!m_windowsLockScreenController)
+        m_windowsLockScreenController = std::make_unique<WindowsLockScreenController>();
+
+    m_lockScreenInFlight = true;
+    if (m_lockScreenAct) m_lockScreenAct->setEnabled(false);
+    auto* watcher = new QFutureWatcher<WindowsLockScreenResult>(this);
+    m_lockScreenWatcher = watcher;
+    connect(watcher, &QFutureWatcher<WindowsLockScreenResult>::finished,
+            this, [this, watcher]() {
+                const WindowsLockScreenResult result = watcher->result();
+                if (m_lockScreenWatcher == watcher) m_lockScreenWatcher = nullptr;
+                watcher->deleteLater();
+                m_lockScreenInFlight = false;
+                if (m_lockScreenAct) {
+                    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+                    m_lockScreenAct->setEnabled(
+                        doc && doc->isOpen() && m_wallpaperMenu && m_wallpaperMenu->isEnabled());
+                }
+                if (!result.changed) {
+                    QMessageBox::warning(
+                        this, qtTrId("设置锁屏背景失败"),
+                        result.errorMessage.isEmpty()
+                            ? qtTrId("无法设置 Windows 锁屏背景")
+                            : result.errorMessage);
+                    return;
+                }
+                statusBar()->showMessage(qtTrId("已设为 Windows 锁屏背景"), 4000);
+            });
+    watcher->setFuture(m_windowsLockScreenController->setImage(std::move(image)));
+}
+
 void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (m_editPromptActive || m_saveInProgress) return;
     const QScopedValueRollback saveGuard(m_saveInProgress, true);
@@ -5458,6 +5524,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_copyImageAct)   m_copyImageAct->setEnabled(true);   // 片F3
         if (m_copyFileAct)    m_copyFileAct->setEnabled(true);
         if (m_wallpaperMenu)  m_wallpaperMenu->setEnabled(true);  // 片F4
+        if (m_lockScreenAct) m_lockScreenAct->setEnabled(!m_lockScreenInFlight);
         updateStatus();
         updateHud();
         syncThumbnails();
@@ -5503,6 +5570,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_copyImageAct)  m_copyImageAct->setEnabled(false);
             if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
             if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);
+            if (m_lockScreenAct) m_lockScreenAct->setEnabled(false);
             refreshUndoActions();
             statusBar()->showMessage(qtTrId("正在加载第 %1 页…")
                 .arg(payload.value(QStringLiteral("page")).toInt() + 1));
@@ -5525,6 +5593,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
         if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
         if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);  // 片F4
+        if (m_lockScreenAct) m_lockScreenAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -5572,6 +5641,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
         if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
         if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);  // 片F4
+        if (m_lockScreenAct) m_lockScreenAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_pickerAct && m_pickerAct->isChecked()) {
             QSignalBlocker b(m_pickerAct);
@@ -5630,6 +5700,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_copyImageAct)  m_copyImageAct->setEnabled(true);
             if (m_copyFileAct)   m_copyFileAct->setEnabled(true);
             if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(true);
+            if (m_lockScreenAct) m_lockScreenAct->setEnabled(!m_lockScreenInFlight);
             // 撤销基态重建为**画布真值**(复核修正中2):applyImage 只改
             // 视图不回写会话,doc->currentImage() 是未编辑原帧——画布若
             // 带旧页编辑,用它作基态会让后续撤销回错帧;
@@ -5668,6 +5739,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_copyImageAct)  m_copyImageAct->setEnabled(false);   // 片F3
         if (m_copyFileAct)   m_copyFileAct->setEnabled(false);
         if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);  // 片F4
+        if (m_lockScreenAct) m_lockScreenAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
         if (m_stateView)
             m_stateView->showError(QFileInfo(errPath).fileName(), message);

@@ -122,6 +122,8 @@ set(_sources
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsOpenWithController.h
     src/WindowsFileExplorerController.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsFileExplorerController.h
+    src/WindowsLockScreenController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsLockScreenController.h
     src/WindowsShareController.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h
