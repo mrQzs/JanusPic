@@ -24,6 +24,7 @@
 #include <QMenuBar>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -856,8 +857,8 @@ void MainWindowChromeTest::assocOnboardingHintGatesByConfig() {
         QVERIFY(!probed());
     }
     cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
-    // ⑤ 并存窗口重叠排定(确认轮):两窗都在 2s 内排定,先到回调消耗
-    //    一次性标记,后到回调复查标记后静默——不重复探测/重复提示。
+    // ⑤ 两个同周期定时器的先后顺序不固定;无论哪窗先探测,共享的一次性
+    //    标记都应阻止另一个窗口重复提示。已是默认看图器时两窗都静默。
     {
         ui::MainWindow w1(&ctx);
         ui::MainWindow w2(&ctx);
@@ -865,15 +866,21 @@ void MainWindowChromeTest::assocOnboardingHintGatesByConfig() {
         w2.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w1));
         QVERIFY(QTest::qWaitForWindowExposed(&w2));
+        QSignalSpy firstMessages(w1.statusBar(), &QStatusBar::messageChanged);
+        QSignalSpy secondMessages(w2.statusBar(), &QStatusBar::messageChanged);
         w1.scheduleAssocOnboardingHint();
         w2.scheduleAssocOnboardingHint();
         QTRY_VERIFY_WITH_TIMEOUT(probed(), 8000);
-        QTest::qWait(400);   // 让 w2 的回调也走完(同 2s 排定,顺序在后)
-        // w2 的回调复查到标记已消耗 → 不得再展示引导提示(状态栏可能有
-        // 「就绪」常驻消息,只断言不含引导文案)。
-        QVERIFY2(!w2.statusBar()->currentMessage().contains(
-                     QStringLiteral("设为默认看图器")),
-                 qPrintable(w2.statusBar()->currentMessage()));
+        QTest::qWait(400);   // 让另一个同周期回调也处理完。
+        const auto hintCount = [](const QSignalSpy& messages) {
+            int count = 0;
+            for (const auto& arguments : messages)
+                if (arguments.first().toString().contains(QStringLiteral("设为默认看图器")))
+                    ++count;
+            return count;
+        };
+        QVERIFY2(hintCount(firstMessages) + hintCount(secondMessages) <= 1,
+                 "Concurrent windows displayed duplicate association hints");
     }
     cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
     cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));

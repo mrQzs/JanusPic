@@ -11,6 +11,7 @@ $buildDirectory = Join-Path $repositoryRoot 'build/ci-vs-x64'
 $previousPlatform = $env:QT_QPA_PLATFORM
 $previousPluginPath = $env:QT_PLUGIN_PATH
 $previousStderrLogging = $env:QT_FORCE_STDERR_LOGGING
+$previousFontDirectory = $env:QT_QPA_FONTDIR
 
 # PowerShell's ErrorActionPreference alone does not catch native nonzero exits.
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
@@ -76,6 +77,9 @@ try {
         # These GUI/registry/file-watcher tests share process-global OS facilities;
         # run them serially, with a per-test timeout and no blanket failure retries.
         $env:QT_QPA_PLATFORM = 'offscreen'
+        # The offscreen plugin uses FreeType instead of the Windows font
+        # database. Point it at installed fonts so UI/OCR fixtures render text.
+        $env:QT_QPA_FONTDIR = Join-Path $env:WINDIR 'Fonts'
         Invoke-Checked ctest @('--test-dir', $buildDirectory, '-C', $Configuration,
             '--output-on-failure', '--no-tests=error', '--timeout', '180', '--parallel', '1',
             '--output-junit', (Join-Path $buildDirectory "ctest-$Configuration.xml"))
@@ -86,5 +90,6 @@ finally {
     $env:QT_QPA_PLATFORM = $previousPlatform
     $env:QT_PLUGIN_PATH = $previousPluginPath
     $env:QT_FORCE_STDERR_LOGGING = $previousStderrLogging
+    $env:QT_QPA_FONTDIR = $previousFontDirectory
     Pop-Location
 }

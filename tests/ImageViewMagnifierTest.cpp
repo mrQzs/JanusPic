@@ -294,8 +294,8 @@ private slots:
 
     void hintPillShowsOnEnable() {
         // F04 片3:开面板显示快捷键提示丸;关面板即隐。收官轮低2:视口
-        // 装不下(丸宽 ~410px)即不显——正常视口用 640 宽;并验小视口
-        // 确实不显半截丸。
+        // 装不下即不显——正常视口用 640 宽;小视口按实际字体下的丸宽
+        // 构造,避免依赖某台机器的字体度量,并验确实不显半截丸。
         ImageView view;
         prepareView(view, 640, 480);
         view.setImage(solid(200, 150, Qt::blue));
@@ -310,11 +310,12 @@ private slots:
 
         // 小视口:装不下即不显(不出半截丸)。
         ImageView tiny;
-        prepareView(tiny, 320, 240);
+        prepareView(tiny, qMax(1, hint->width() / 2), 240);
         tiny.setImage(solid(100, 80, Qt::blue));
         tiny.setMagnifierEnabled(true);
         auto* thint = tiny.findChild<QLabel*>(QStringLiteral("magnifierHint"));
         QVERIFY(thint);
+        QVERIFY(thint->width() > tiny.viewport()->width());
         QVERIFY(thint->isHidden());
     }
 

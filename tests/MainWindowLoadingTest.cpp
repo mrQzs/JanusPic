@@ -5,6 +5,7 @@
 // .slowpng/.slowbad 扩展认领,readFrame 睡 400ms 后出图/出空(失败)。
 
 #include "janus/ui/MainWindow.h"
+#include "HeavyWorkTestBudget.h"
 
 #include "janus/base/ConfigStore.h"   // 含 IConfigStore 接口
 #include "janus/base/Logger.h"
@@ -314,7 +315,15 @@ private slots:
         QVERIFY(!w.canvasHasImageForTest());   // 错误态:画布已清
     }
 
+    void compareReopenWaitsForDrainAndUsesLatestSelection_data() {
+        QTest::addColumn<bool>("singleSlot");
+        QTest::newRow("native-budget") << false;
+        QTest::newRow("single-slot") << true;
+    }
+
     void compareReopenWaitsForDrainAndUsesLatestSelection() {
+        QFETCH(bool, singleSlot);
+        HeavyWorkTestBudget budget(singleSlot);
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         QDir dir(tmp.path());
         QVERIFY(dir.mkdir(QStringLiteral("old")));
@@ -346,7 +355,7 @@ private slots:
             state->oldActiveAtDestroy.store(state->oldActive.load());
             state->oldDestroyed.store(true);
         });
-        QTRY_COMPARE(state->oldCalls.load(), 2);
+        QTRY_COMPARE(state->oldCalls.load(), budget.availableSlots());
         old->close();
         QVERIFY(old && !old->isVisible());
         QVERIFY(QMetaObject::invokeMethod(&window, "onCompare", Qt::DirectConnection));
@@ -374,7 +383,7 @@ private slots:
         QCOMPARE(strip->model()->data(strip->model()->index(0, 0)).toString(), QStringLiteral("new-a.comparewait"));
         QTRY_COMPARE(state->newCalls.load(), 2);
         QCOMPARE(state->unselectedCalls.load(), 0); // Initial panes are B/C, not A/B.
-        QCOMPARE(state->oldCalls.load(), 2);
+        QCOMPARE(state->oldCalls.load(), budget.availableSlots());
         QCOMPARE(state->oldActiveAtDestroy.load(), 0);
         QVERIFY(!state->newStartedBeforeOldDestroyed.load());
         QVERIFY(!state->timedOut.load());
@@ -388,12 +397,17 @@ private slots:
 
     void compareQueuedReopenDoesNotOutliveOwner_data() {
         QTest::addColumn<bool>("destroyOldFirst");
-        QTest::newRow("owner-during-drain") << false;
-        QTest::newRow("owner-before-reopen-callback") << true;
+        QTest::addColumn<bool>("singleSlot");
+        QTest::newRow("owner-during-drain") << false << false;
+        QTest::newRow("owner-before-reopen-callback") << true << false;
+        QTest::newRow("owner-during-drain-single-slot") << false << true;
+        QTest::newRow("owner-before-reopen-callback-single-slot") << true << true;
     }
 
     void compareQueuedReopenDoesNotOutliveOwner() {
         QFETCH(bool, destroyOldFirst);
+        QFETCH(bool, singleSlot);
+        HeavyWorkTestBudget budget(singleSlot);
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const QDir dir(tmp.path());
         const QString first = makeStubFile(dir, QStringLiteral("old-a.comparewait"));
@@ -411,7 +425,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(window.get(), "onCompare", Qt::DirectConnection));
         QPointer<QWidget> old = window->findChild<QWidget*>(QStringLiteral("compareWindow"));
         QVERIFY(old);
-        QTRY_COMPARE(state->oldCalls.load(), 2);
+        QTRY_COMPARE(state->oldCalls.load(), budget.availableSlots());
         old->close();
         QVERIFY(QMetaObject::invokeMethod(window.get(), "onCompare", Qt::DirectConnection));
         state->releaseOld.store(true);
@@ -421,7 +435,7 @@ private slots:
         window.reset();
         QVERIFY(old.isNull());
         QCoreApplication::processEvents();
-        QCOMPARE(state->oldCalls.load(), 2);
+        QCOMPARE(state->oldCalls.load(), budget.availableSlots());
         QCOMPARE(state->oldActive.load(), 0);
         QVERIFY(!state->timedOut.load());
     }

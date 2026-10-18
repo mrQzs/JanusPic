@@ -6,6 +6,7 @@
 #include "ImageLoadCoordinator.h"
 #include "CompareStripDelegate.h"
 #include "CullStore.h"
+#include "HeavyWorkTestBudget.h"
 
 #include "janus/core/CoreContext.h"
 #include "janus/base/ConfigStore.h"
@@ -273,15 +274,21 @@ void CompareWindowTest::paintDiagnosticsRequireBothSwitches() {
 void CompareWindowTest::deliveredImagesPaintAfterLifecycleResume_data() {
     QTest::addColumn<bool>("diagnostic");
     QTest::addColumn<bool>("hidden");
-    QTest::newRow("hidden-diagnostics-off") << false << true;
-    QTest::newRow("hidden-diagnostics-on") << true << true;
-    QTest::newRow("updates-disabled-diagnostics-off") << false << false;
-    QTest::newRow("updates-disabled-diagnostics-on") << true << false;
+    QTest::addColumn<bool>("singleSlot");
+    for (bool singleSlot : {false, true}) {
+        const QByteArray suffix = singleSlot ? "-single-slot" : "-native-budget";
+        QTest::newRow(("hidden-diagnostics-off" + suffix).constData()) << false << true << singleSlot;
+        QTest::newRow(("hidden-diagnostics-on" + suffix).constData()) << true << true << singleSlot;
+        QTest::newRow(("updates-disabled-diagnostics-off" + suffix).constData()) << false << false << singleSlot;
+        QTest::newRow(("updates-disabled-diagnostics-on" + suffix).constData()) << true << false << singleSlot;
+    }
 }
 
 void CompareWindowTest::deliveredImagesPaintAfterLifecycleResume() {
     QFETCH(bool, diagnostic);
     QFETCH(bool, hidden);
+    QFETCH(bool, singleSlot);
+    HeavyWorkTestBudget budget(singleSlot);
     QTemporaryDir directory; QVERIFY(directory.isValid());
     PaintDiagnosticEnvironment environment(diagnostic);
     janus::base::PerfSession session(paintCaptureOptions(directory.path()));
@@ -298,7 +305,9 @@ void CompareWindowTest::deliveredImagesPaintAfterLifecycleResume() {
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QTRY_VERIFY(window.property("perfPaintCount").toULongLong() > 0);
-        QTRY_COMPARE(first->calls.load(), 1);
+        // Either worker can acquire the sole slot on a two-core machine.
+        // Waiting for a specific image would hold the other behind its gate.
+        QTRY_VERIFY(first->calls.load() + second->calls.load() > 0);
         if (hidden) window.hide();
         else window.setUpdatesEnabled(false);
         const auto paintsBeforeDelivery = window.property("perfPaintCount").toULongLong();

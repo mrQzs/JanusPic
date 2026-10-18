@@ -2,6 +2,7 @@
 
 #include <QtConcurrent/QtConcurrentRun>
 #include <QtTest>
+#include <QFontDatabase>
 #include <QImage>
 #include <QPainter>
 
@@ -44,6 +45,8 @@ private slots:
     }
 
     void recognizesSyntheticEnglishOffGuiThread() {
+        QVERIFY2(QFontDatabase::families().contains(QStringLiteral("Arial"), Qt::CaseInsensitive),
+                 "Synthetic OCR input needs Arial; set QT_QPA_FONTDIR for offscreen tests");
         QString englishTag;
         for (const auto& language : OcrEngine::availableLanguages()) {
             if (language.tag.startsWith(QStringLiteral("en-"),
