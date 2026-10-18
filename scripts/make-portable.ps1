@@ -181,9 +181,13 @@ $licenseFiles = @('BiRefNet-MIT.txt', 'miniz-MIT.txt', 'MODNet-Apache-2.0.txt',
     ForEach-Object { Join-Path (Join-Path $out 'licenses') $_ }
 $licenseFiles += $mediaLicenseSources | ForEach-Object { Join-Path $mediaLicenseOut $_.Name }
 $licenseFiles += $snowRequired | ForEach-Object { Join-Path $snowLicenseOut $_ }
-$resizeLicenseOut = Join-Path $out 'plugins\com.janus.resize\licenses'
-$licenseFiles += Join-Path $resizeLicenseOut 'Apache-2.0.txt'
-$licenseFiles += $snowRequired | ForEach-Object { Join-Path (Join-Path $resizeLicenseOut 'snow-apps') $_ }
+foreach ($gplPluginId in @('com.janus.resize', 'com.janus.keybindings')) {
+    $pluginLicenseOut = Join-Path $out "plugins\$gplPluginId\licenses"
+    $licenseFiles += Join-Path $pluginLicenseOut 'Apache-2.0.txt'
+    $licenseFiles += $snowRequired | ForEach-Object {
+        Join-Path (Join-Path $pluginLicenseOut 'snow-apps') $_
+    }
+}
 $leak = Get-ChildItem $out -Recurse -File | Where-Object {
     $_.Name -cmatch '^t[A-Z]' -or
     $_.Name -cmatch '^test-' -or

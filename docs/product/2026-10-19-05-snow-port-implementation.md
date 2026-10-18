@@ -45,7 +45,7 @@ Keybindings 插件现在把用户输入和命令声明统一转换为 Qt Portabl
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
 
-便携包脚本会校验并复制 Apache 许可、组合说明、Snow GPL 与版权文件；安装包继承这些文件。Resize 插件构建目录也携带这些文件，供后续独立 `.jplug` 打包收集。对外发布时仍须提供与二进制对应的完整源码和必要构建脚本。本轮不构成对外发布或正式安装／升级验收。
+便携包脚本会校验并复制 Apache 许可、组合说明、Snow GPL 与版权文件；安装包继承这些文件。Resize 和 Keybindings 插件构建目录也携带这些文件，供后续独立 `.jplug` 打包收集。对外发布时仍须提供与二进制对应的完整源码和必要构建脚本。本轮不构成对外发布或正式安装／升级验收。
 
 ## 回归验证范围
 
