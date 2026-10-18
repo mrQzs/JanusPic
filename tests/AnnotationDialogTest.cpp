@@ -7,12 +7,16 @@
 #include "AnnotationDoc.h"
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QImage>
+#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSlider>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QtTest>
 
@@ -46,6 +50,10 @@ private slots:
     void clearAllEmptiesDocument();
     void applyFlattensResult();
     void exportCopyWritesFile();
+    void copyComposesVisibleLayersAtSourceResolution();
+    void copyFollowsUndoRedoWithoutChangingHistory();
+    void textInputKeepsStandardCopyShortcut();
+    void copyIsDisabledWithoutSource();
     void defaultToolIsArrowAndHintFollows();
 };
 
@@ -211,6 +219,138 @@ void AnnotationDialogTest::exportCopyWritesFile() {
     const QString path = tmp.filePath(QStringLiteral("annotated.png"));
     QVERIFY(dlg.exportCopyTo(path));
     QCOMPARE(QImage(path).size(), QSize(64, 48));
+}
+
+void AnnotationDialogTest::copyComposesVisibleLayersAtSourceResolution() {
+    QImage source(64, 48, QImage::Format_ARGB32);
+    source.fill(Qt::transparent);
+    source.setPixelColor(1, 1, QColor(40, 80, 120, 80));
+    const QImage original = source;
+    AnnotationDialog dlg(source);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+    Item visible;
+    visible.type = Type::Rect;
+    visible.fillMode = FillMode::Solid;
+    visible.color = QColor(200, 30, 50, 128);
+    visible.points = {QPoint(10, 10), QPoint(40, 35)};
+    const int selected = dlg.document()->add(visible);
+    Item hidden = visible;
+    hidden.color = Qt::blue;
+    hidden.visible = false;
+    hidden.points = {QPoint(0, 0), QPoint(63, 47)};
+    const int hiddenId = dlg.document()->add(hidden);
+    dlg.canvas()->documentChanged();
+    dlg.canvas()->selectId(selected);
+    const auto ids = dlg.document()->idsByZ();
+    QSignalSpy accepted(&dlg, &QDialog::accepted);
+    QSignalSpy rejected(&dlg, &QDialog::rejected);
+    auto* copy = dlg.findChild<QPushButton*>(QStringLiteral("anCopyImage"));
+    QVERIFY(copy);
+    QApplication::clipboard()->clear();
+    copy->click();
+
+    const QImage copied = QApplication::clipboard()->image();
+    QCOMPARE(copied.size(), source.size());
+    const QColor composited = copied.pixelColor(20, 20);
+    QCOMPARE(composited.alpha(), 128);
+    // Raster compositing may round an 8-bit premultiplied color by one level.
+    QVERIFY(qAbs(composited.red() - visible.color.red()) <= 1);
+    QVERIFY(qAbs(composited.green() - visible.color.green()) <= 1);
+    QVERIFY(qAbs(composited.blue() - visible.color.blue()) <= 1);
+    QCOMPARE(copied.pixelColor(1, 1), source.pixelColor(1, 1));
+    QCOMPARE(copied.pixelColor(60, 40).alpha(), 0);
+    QCOMPARE(source, original);
+    QCOMPARE(dlg.document()->idsByZ(), ids);
+    QCOMPARE(dlg.canvas()->selectedId(), selected);
+    QVERIFY(!dlg.document()->item(hiddenId)->visible);
+    QVERIFY(dlg.result().isNull());
+    QVERIFY(dlg.isVisible());
+    QCOMPARE(accepted.count(), 0);
+    QCOMPARE(rejected.count(), 0);
+    QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("anFootHint"))->text()
+                .contains(QStringLiteral("已复制")));
+}
+
+void AnnotationDialogTest::copyFollowsUndoRedoWithoutChangingHistory() {
+    const QImage source = makeWhite();
+    AnnotationDialog dlg(source);
+    Item rect;
+    rect.type = Type::Rect;
+    rect.fillMode = FillMode::Solid;
+    rect.color = Qt::red;
+    rect.points = {QPoint(10, 10), QPoint(40, 35)};
+    dlg.document()->add(rect);
+    dlg.canvas()->documentChanged();
+    auto* copy = dlg.findChild<QPushButton*>(QStringLiteral("anCopyImage"));
+    QVERIFY(copy);
+    copy->click();
+    const QImage annotated = QApplication::clipboard()->image();
+    QCOMPARE(annotated.pixelColor(20, 20), QColor(Qt::red));
+    dlg.findChild<QPushButton*>(QStringLiteral("anUndo"))->click();
+    QCOMPARE(dlg.document()->count(), 0);
+    copy->click();
+    QCOMPARE(QApplication::clipboard()->image(), source);
+    // Copy after undo must not truncate redo or introduce an undo entry.
+    dlg.findChild<QPushButton*>(QStringLiteral("anRedo"))->click();
+    QCOMPARE(dlg.document()->count(), 1);
+    copy->click();
+    QCOMPARE(QApplication::clipboard()->image(), annotated);
+    dlg.findChild<QPushButton*>(QStringLiteral("anUndo"))->click();
+    QCOMPARE(dlg.document()->count(), 0);
+    QVERIFY(dlg.result().isNull());
+}
+
+void AnnotationDialogTest::textInputKeepsStandardCopyShortcut() {
+    AnnotationDialog dlg(makeWhite());
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+    QApplication::clipboard()->clear();
+    bool exercised = false;
+    QTimer editInput;
+    editInput.setInterval(10);
+    connect(&editInput, &QTimer::timeout, &dlg, [&] {
+        auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (!input) return;
+        editInput.stop();
+        auto* field = input->findChild<QLineEdit*>();
+        if (field) {
+            field->setText(QStringLiteral("copy annotation text"));
+            field->setFocus();
+            field->selectAll();
+            QTest::keyClick(field, Qt::Key_C, Qt::ControlModifier);
+            exercised = true;
+        }
+        input->accept();
+    });
+    // Bound the nested modal loop even if locating the input fails.
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    connect(&deadline, &QTimer::timeout, &dlg, [&] {
+        if (auto* input = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+            input->reject();
+    });
+    editInput.start();
+    deadline.start(2000);
+    dlg.canvas()->textRequested(QPoint(10, 20));
+    editInput.stop();
+    deadline.stop();
+    QVERIFY(exercised);
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("copy annotation text"));
+    QVERIFY(QApplication::clipboard()->image().isNull());
+    QCOMPARE(dlg.document()->count(), 1);
+    QCOMPARE(dlg.document()->item(dlg.document()->idsByZ().first())->text,
+             QStringLiteral("copy annotation text"));
+}
+
+void AnnotationDialogTest::copyIsDisabledWithoutSource() {
+    AnnotationDialog dlg{QImage()};
+    auto* copy = dlg.findChild<QPushButton*>(QStringLiteral("anCopyImage"));
+    QVERIFY(copy);
+    QVERIFY(!copy->isEnabled());
+    QApplication::clipboard()->setText(QStringLiteral("existing clipboard"));
+    copy->click();
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("existing clipboard"));
 }
 
 void AnnotationDialogTest::defaultToolIsArrowAndHintFollows() {

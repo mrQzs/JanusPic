@@ -24,9 +24,12 @@
 #include <QImage>
 #include <QLabel>
 #include <QMovie>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QSlider>
 #include <QToolButton>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using namespace janus;
 
@@ -314,6 +317,12 @@ private slots:
         QVERIFY(e.edit->applyImage(tile(Qt::red)));   // 静态图上有历史
         QVERIFY(e.undoAct->isEnabled());
 
+        QTimer::singleShot(0, e.window.get(), [&e] {
+            auto* box = e.window->findChild<QMessageBox*>(QStringLiteral("unsavedEditsBox"));
+            auto* discard = box ? box->findChild<QPushButton*>(QStringLiteral("discardEdits")) : nullptr;
+            if (!discard) qFatal("Expected unsaved-edit confirmation");
+            discard->click();
+        });
         e.window->openImage(animfx::writeAnimGif(dir));
         QVERIFY(waitMovieRunning(e));
         QVERIFY(waitUndoDisabled(e));            // 换动画图历史作废

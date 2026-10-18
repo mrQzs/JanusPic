@@ -32,6 +32,8 @@
 #include <QFile>
 #include <QImageReader>
 #include <QTemporaryDir>
+#include <QElapsedTimer>
+#include <QTimer>
 
 using namespace janus;
 
@@ -56,6 +58,8 @@ private slots:
     void staleDialogDoesNotApplyToDifferentImage();
 
     void presetChipsAndScaleSlider();
+    void exactExportInvalidatesAndPreservesSource();
+    void repeatedCloseWhilePreparingAndPluginUnload();
 };
 
 void ResizePluginUiTest::serviceAndDialogResizeCurrentImage() {
@@ -306,6 +310,134 @@ void ResizePluginUiTest::presetChipsAndScaleSlider() {
     QVERIFY(batchBtn);
     QVERIFY(batchBtn->isVisibleTo(dlg));
     dlg->reject();
+}
+
+void ResizePluginUiTest::exactExportInvalidatesAndPreservesSource() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString img = writeImage(QDir(tmp.path()), QStringLiteral("original.png"));
+    QFile source(img);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const QByteArray originalBytes = source.readAll();
+    source.close();
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ResizeExactExport"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"), tmp.filePath(QStringLiteral("fav.db")));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+    auto* action = findPluginActionByText(&window, QStringLiteral("缩放尺寸"));
+    QVERIFY(action);
+    action->trigger();
+    auto* dialog = window.findChild<QDialog*>(QStringLiteral("resizeDialog"));
+    QVERIFY(dialog);
+    auto* width = dialog->findChild<QSpinBox*>(QStringLiteral("resizeWidth"));
+    auto* png = dialog->findChild<QPushButton*>(QStringLiteral("rsFmtpng"));
+    auto* exportButton = dialog->findChild<QPushButton*>(QStringLiteral("rsExport"));
+    auto* exact = dialog->findChild<QLabel*>(QStringLiteral("rsExactSize"));
+    QVERIFY(width && png && exportButton && exact);
+    png->click();
+    width->setValue(32);
+    QTRY_VERIFY_WITH_TIMEOUT(exportButton->isEnabled(), 5000);
+    QVERIFY(exact->text().contains(QStringLiteral("字节")));
+    QVERIFY(exact->text().contains(QStringLiteral("较原文件")));
+    if (const QString path = qEnvironmentVariable("JANUS_SNAP_DIR"); !path.isEmpty()) {
+        QCoreApplication::processEvents();
+        QVERIFY(dialog->grab().save(path + QStringLiteral("/resize-exact-size.png")));
+    }
+    const quint64 oldRevision = dialog->property("exportArtifactRevision").toULongLong();
+    width->setValue(40);
+    QVERIFY(!exportButton->isEnabled());
+    QCOMPARE(dialog->property("exportArtifactBytes").toLongLong(), qint64(0));
+    width->setValue(48);
+    width->setValue(24);
+    QTRY_VERIFY_WITH_TIMEOUT(exportButton->isEnabled(), 5000);
+    QVERIFY(dialog->property("exportArtifactRevision").toULongLong() > oldRevision);
+    QCOMPARE(dialog->property("exportArtifactRevision"), dialog->property("exportRevision"));
+    const qint64 bytes = dialog->property("exportArtifactBytes").toLongLong();
+    const QString target = tmp.filePath(QStringLiteral("out.png"));
+    bool exported = false;
+    QVERIFY(QMetaObject::invokeMethod(dialog, "exportTo", Qt::DirectConnection,
+        Q_RETURN_ARG(bool, exported), Q_ARG(QString, target)));
+    QVERIFY(exported);
+    QCOMPARE(QFileInfo(target).size(), bytes);
+    QCOMPARE(QImage(target).size(), QSize(24, 18));
+    QCOMPARE(QImage(target).pixelColor(12, 9), QColor(90, 140, 60));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "exportTo", Qt::DirectConnection,
+        Q_RETURN_ARG(bool, exported), Q_ARG(QString, img)));
+    QVERIFY(!exported);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QCOMPARE(source.readAll(), originalBytes);
+    source.close();
+    const QString invalid = tmp.filePath(QStringLiteral("missing/out.png"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "exportTo", Qt::DirectConnection,
+        Q_RETURN_ARG(bool, exported), Q_ARG(QString, invalid)));
+    QVERIFY(!exported);
+    QVERIFY(dialog->findChild<QLabel*>(QStringLiteral("rsExportNote"))->text()
+                .contains(QStringLiteral("导出失败")));
+    // DPI and profile changes affect encoded bytes, and invalidate immediately.
+    dialog->findChild<QSpinBox*>(QStringLiteral("resizeDpi"))->setValue(300);
+    QVERIFY(!exportButton->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(exportButton->isEnabled(), 5000);
+    dialog->findChild<QCheckBox*>(QStringLiteral("rsSrgb"))->setChecked(false);
+    QVERIFY(!exportButton->isEnabled());
+    dialog->reject();
+}
+
+void ResizePluginUiTest::repeatedCloseWhilePreparingAndPluginUnload() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString img = writeImage(QDir(tmp.path()), QStringLiteral("original.png"));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ResizeClosePreparing"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"), tmp.filePath(QStringLiteral("fav.db")));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(img));
+    QVERIFY(ctx.document()->open(img));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+    auto* action = findPluginActionByText(&window, QStringLiteral("缩放尺寸"));
+    QVERIFY(action);
+    for (int cycle = 0; cycle < 12; ++cycle) {
+        action->trigger();
+        QDialog* dialog = nullptr;
+        for (auto* candidate : window.findChildren<QDialog*>(QStringLiteral("resizeDialog")))
+            if (candidate->isVisible()) dialog = candidate;
+        QVERIFY(dialog);
+        dialog->findChild<QSpinBox*>(QStringLiteral("resizeWidth"))->setValue(2400 + cycle);
+        auto* timer = dialog->findChild<QTimer*>(QStringLiteral("resizeExactTimer"));
+        QVERIFY(timer);
+        // Start real work, then close before pumping its completion. Closing must
+        // return immediately; the plugin-owned worker drains later on unload.
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        dialog->reject();
+        QVERIFY2(elapsed.elapsed() < 250, "Closing resize waited for background encoding");
+        if (cycle != 11) QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    // Keep the last deferred dialog deletion queued when unloading the DLL.
+    plugins.unloadAll();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCOMPARE(QImage(img).size(), QSize(64, 48));
 }
 
 int main(int argc, char** argv) {

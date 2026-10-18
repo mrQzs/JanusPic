@@ -17,6 +17,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QImage>
+#include <QLabel>
 #include <QPainter>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -80,7 +81,19 @@ private slots:
             QStringLiteral("ocrRecognize"));
         QVERIFY(language && recognize);
         QVERIFY(language->count() >= 1);  // auto entry remains even without a pack
-        QTRY_VERIFY_WITH_TIMEOUT(recognize->isEnabled(), 10000);
+        auto* refresh = dialog->findChild<QPushButton*>(
+            QStringLiteral("ocrRefreshLanguages"));
+        auto* install = dialog->findChild<QPushButton*>(
+            QStringLiteral("ocrInstallLanguage"));
+        auto* guidance = dialog->findChild<QLabel*>(
+            QStringLiteral("ocrLanguageGuidance"));
+        QVERIFY(refresh && install && guidance);
+        // With no installed Windows pack the real plugin must explain setup,
+        // rather than enabling a recognition action that can only fail.
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 10000);
+        QCOMPARE(recognize->isEnabled(), language->count() > 1);
+        QCOMPARE(guidance->isHidden(), language->count() > 1);
+        QVERIFY(install->isEnabled());
     }
 };
 

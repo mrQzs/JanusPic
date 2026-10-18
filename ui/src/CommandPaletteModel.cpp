@@ -6,6 +6,7 @@
 #include <QMenuBar>
 #include <QRegularExpression>
 #include <algorithm>
+#include <iterator>
 
 namespace janus::ui {
 
@@ -111,6 +112,17 @@ const DesignMeta kDesignMeta[] = {
     {QT_TRID_NOOP("撤销/重做马赛克"), "undo redo mosaic masaike", "P15"},
     {QT_TRID_NOOP("红眼消除（框选眼睛）"), "red eye hongyan", "P20"},
     {QT_TRID_NOOP("撤销/重做红眼消除"), "undo redo red eye hongyan", "P20"},
+    {QT_TRID_NOOP("提取文字（OCR）…"), "ocr extract text tiqu wenzi", ""},
+    {QT_TRID_NOOP("撤销"), "undo chexiao", ""},
+    {QT_TRID_NOOP("重做"), "redo chongzuo", ""},
+    {QT_TRID_NOOP("复制图像"), "copy image fuzhi tuxiang", ""},
+    {QT_TRID_NOOP("复制文件"), "copy file fuzhi wenjian", ""},
+    {QT_TRID_NOOP("粘贴"), "paste niantie clipboard", ""},
+    {QT_TRID_NOOP("删除"), "delete trash recycle shanchu", ""},
+    {QT_TRID_NOOP("重命名"), "rename chongmingming", ""},
+    {QT_TRID_NOOP("动图播放/暂停"), "animation gif play pause dongtu", ""},
+    {QT_TRID_NOOP("动图上一帧"), "animation previous frame shangyizhen", ""},
+    {QT_TRID_NOOP("动图下一帧"), "animation next frame xiayizhen", ""},
 };
 
 }  // namespace
@@ -120,8 +132,11 @@ void designMetaFor(const QString& cleanTitle, QString* keywords,
     if (keywords) keywords->clear();
     if (pluginCode) pluginCode->clear();
     for (const DesignMeta& m : kDesignMeta) {
-        if (cleanTitle == qtTrId(m.titleId)) {
-            if (keywords) *keywords = QString::fromUtf8(m.kw);
+        if (cleanTitle == cleanCommandTitle(qtTrId(m.titleId))
+            || cleanTitle == cleanCommandTitle(QString::fromUtf8(m.titleId))) {
+            // 中文别名在切到英文界面后仍可搜索。
+            if (keywords) *keywords = QString::fromUtf8(m.kw)
+                + QLatin1Char(' ') + cleanCommandTitle(QString::fromUtf8(m.titleId));
             if (pluginCode) *pluginCode = QString::fromUtf8(m.code);
             return;
         }
@@ -255,10 +270,12 @@ QString cleanCommandTitle(const QString& raw) {
 
 namespace {
 void collectFromMenu(QMenu* menu, const QString& topTitle, bool ancestorEnabled,
+                     QList<QPointer<QMenu>> ancestors,
                      const QHash<QAction*, QString>& idByAction,
                      const QSet<QMenu*>& excludeMenus,
                      const QSet<QAction*>& excludeActions,
                      QList<PaletteCommand>& out) {
+    ancestors.append(menu);
     const auto actions = menu->actions();
     for (QAction* a : actions) {
         if (a->isSeparator()) continue;
@@ -268,7 +285,8 @@ void collectFromMenu(QMenu* menu, const QString& topTitle, bool ancestorEnabled,
             // 子菜单禁用态传播给后代：菜单 action 与 QMenu widget 任一禁用即视为禁用
             // （MainWindow 用 QMenu::setEnabled，如未开图时的「快速另存为」）。
             const bool subEnabled = ancestorEnabled && a->isEnabled() && sub->isEnabled();
-            collectFromMenu(sub, topTitle, subEnabled, idByAction, excludeMenus, excludeActions, out);
+            collectFromMenu(sub, topTitle, subEnabled, ancestors,
+                            idByAction, excludeMenus, excludeActions, out);
             continue;   // 子菜单父项本身不作命令
         }
         PaletteCommand c;
@@ -286,6 +304,12 @@ void collectFromMenu(QMenu* menu, const QString& topTitle, bool ancestorEnabled,
         c.shortcut = a->shortcut().toString(QKeySequence::NativeText);
         c.enabled  = ancestorEnabled && a->isEnabled();
         c.action   = a;
+        c.followsActionState = true;
+        c.enabledMenus = ancestors;
+        // 同一个 QAction 可能同时挂在多个菜单里，只展示一次。
+        if (std::any_of(out.cbegin(), out.cend(), [a](const auto& existing) {
+                return existing.action == a;
+            })) continue;
         out.append(c);
     }
 }
@@ -303,10 +327,46 @@ QList<PaletteCommand> collectCommandsFromMenuBar(
         QMenu* top = topAct->menu();
         if (!top || excludeMenus.contains(top)) continue;
         const QString topTitle = cleanCommandTitle(topAct->text());
-        collectFromMenu(top, topTitle, topAct->isEnabled() && top->isEnabled(),
+        collectFromMenu(top, topTitle, topAct->isEnabled() && top->isEnabled(), {},
                         idByAction, excludeMenus, excludeActions, out);
     }
     return out;
+}
+
+void refreshCommandActionState(PaletteCommand& c) {
+    if (!c.followsActionState) return;
+    c.enabled = c.action && c.action->isEnabled();
+    for (const auto& menu : c.enabledMenus)
+        c.enabled = c.enabled && menu && menu->isEnabled()
+                    && menu->menuAction()->isEnabled();
+    if (!c.action) return;
+    c.title = cleanCommandTitle(c.action->text());
+    c.shortcut = c.action->shortcut().toString(QKeySequence::NativeText);
+}
+
+void appendPaletteActions(QList<PaletteCommand>& commands,
+                          const QList<PaletteAction>& actions) {
+    for (const PaletteAction& binding : actions) {
+        if (!binding.action || binding.action->isSeparator()
+            || binding.action->menu()) continue;
+        auto it = std::find_if(commands.begin(), commands.end(),
+            [&binding](const auto& c) { return c.action == binding.action; });
+        if (it == commands.end()) {
+            PaletteCommand c;
+            c.action = binding.action;
+            c.title = cleanCommandTitle(binding.action->text());
+            if (c.title.isEmpty() || binding.id.isEmpty()) continue;
+            designMetaFor(c.title, &c.keywords, &c.pluginCode);
+            commands.append(c);
+            it = std::prev(commands.end());
+        }
+        if (!binding.id.isEmpty()) it->id = binding.id;
+        if (!binding.category.isEmpty()) it->category = binding.category;
+        if (!binding.keywords.isEmpty())
+            it->keywords += QLatin1Char(' ') + binding.keywords;
+        it->followsActionState = true;
+        refreshCommandActionState(*it);
+    }
 }
 
 }  // namespace janus::ui

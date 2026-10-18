@@ -6,6 +6,7 @@
 #include <QVector>
 #include <functional>
 #include <memory>
+#include <utility>
 
 class QButtonGroup;
 class QCheckBox;
@@ -52,6 +53,14 @@ public:
     // 片9:缩略图内存查询注入(用量条第二段;MainWindow 提供,测试可注入
     // 常量)。注入即刷新一次。
     void setThumbnailUsageProvider(std::function<qint64()> provider);
+    // The owning viewer approves and freezes its unsaved document before
+    // launching an installer, then handles cancellation/failure or real exit.
+    void setUpdateInstallCallbacks(std::function<bool()> beforeInstall,
+                                   std::function<void(bool)> finished) {
+        m_beforeUpdateInstall = std::move(beforeInstall);
+        m_updateInstallFinished = std::move(finished);
+    }
+    void done(int result) override;
 
     int  pageCountForTest() const;            // 导航/分页项数(测试可见)
     bool hasKeysPageForTest() const;          // 快捷键区是否出现
@@ -181,6 +190,9 @@ private:
     QCheckBox*    m_confirmOverwrite = nullptr;  // A5:覆盖前确认
     UpdateChecker* m_updateChecker  = nullptr;   // A4:检查更新
     UpdateInstaller* m_updateInstaller = nullptr;
+    std::function<bool()> m_beforeUpdateInstall;
+    std::function<void(bool)> m_updateInstallFinished;
+    bool m_updateInstallPending = false;
     QLabel*        m_updateNote     = nullptr;   // A4:检查结果即席提示
     QCheckBox*     m_checkOnLaunch  = nullptr;   // 片3:启动时自动检查
     QComboBox*     m_language       = nullptr;   // A2:system / zh_CN / en_US

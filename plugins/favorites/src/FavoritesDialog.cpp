@@ -5,6 +5,8 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 #include <QFileDialog>
 #include <QImageReader>
 #include <QInputDialog>
@@ -14,6 +16,7 @@
 #include <QHBoxLayout>
 #include <QListWidget>
 #include <QPushButton>
+#include <QPointer>
 #include <QThread>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentMap>
@@ -118,8 +121,15 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     const auto openItem = [this](QListWidgetItem* item) {
         const QString path = item ? item->data(Qt::UserRole).toString() : QString{};
         if (path.isEmpty() || !m_ctx) return;
+        auto* doc = m_ctx->document();
+        const quint64 revision = doc ? doc->stateRevision() : 0;
+        QPointer<FavoritesDialog> alive(this);
+        if (auto* guard = m_ctx->services()
+                ? m_ctx->services()->get<janus::ui::IDocumentChangeUiService>() : nullptr;
+            guard && !guard->confirmDocumentChange()) return;
+        if (!alive || (doc && doc->stateRevision() != revision)) return;
         if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);
-        if (auto* doc = m_ctx->document()) doc->open(path);
+        if (doc) doc->open(path);
     };
     connect(m_list, &QListWidget::itemDoubleClicked, this, openItem);
     connect(m_list, &QListWidget::itemActivated, this, openItem);

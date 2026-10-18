@@ -50,7 +50,7 @@ private:
     void positionPanel();
     void moveSelection(int dir);
     void selectFirstCommand();
-    void executeItem(QListWidgetItem* it);   // 执行指定行（按可选性守卫）
+    bool executeItem(QListWidgetItem* it);   // 执行指定行（按可选性守卫）
     void executeCurrent();                   // = executeItem(当前行)
     void dismiss();
 
@@ -67,6 +67,8 @@ private:
     QLabel*      m_count  = nullptr;
 
     QList<PaletteCommand> m_commands;
+    QList<QMetaObject::Connection> m_actionConnections;
+    QList<QPointer<QMenu>> m_observedMenus;
     QStringList           m_recentIds;
     QColor                m_scrim;
 };

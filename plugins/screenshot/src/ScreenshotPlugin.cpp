@@ -8,6 +8,8 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -21,6 +23,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QTemporaryFile>
+#include <QStatusBar>
 #include <QTimer>
 #include <QtConcurrentRun>
 
@@ -335,9 +338,25 @@ private:
     void openStoredCapture(QWidget* owner, const QString& path) {
         // The temp PNG gives the regular document/navigation pipeline a stable
         // path and therefore save/edit/undo support.
+        auto* document = m_context->document();
+        const quint64 revision = document ? document->stateRevision() : 0;
+        QPointer<QWidget> guardedOwner(owner);
+        auto* guard = m_context->services()
+            ? m_context->services()->get<janus::ui::IDocumentChangeUiService>() : nullptr;
+        const bool mayLeave = !guard || guard->confirmDocumentChange();
+        if (!mayLeave || !guardedOwner
+            || (document && document->stateRevision() != revision)) {
+            // Cancelling the switch keeps both the captured PNG and clipboard.
+            // Do not report this as a capture failure or delete its output.
+            if (auto* window = qobject_cast<QMainWindow*>(guardedOwner.data()))
+                window->statusBar()->showMessage(
+                    qtTrId("截图已保留，未切换当前图片：%1")
+                        .arg(QDir::toNativeSeparators(path)), 10000);
+            return;
+        }
         if (m_context->navigator()) m_context->navigator()->setCurrent(path);
         armAnnotationWorkbench(path, owner);
-        if (!m_context->document() || !m_context->document()->open(path)) {
+        if (!document || !document->open(path)) {
             cancelPendingAnnotation();
             QFile::remove(path);
             QMessageBox::warning(owner, qtTrId("截图失败"),

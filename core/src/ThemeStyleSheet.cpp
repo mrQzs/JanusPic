@@ -223,17 +223,17 @@ QToolButton[janusQuickBtn="true"], QPushButton[janusQuickBtn="true"] {
 QToolButton[janusQuickBtn="true"]:hover,   QPushButton[janusQuickBtn="true"]:hover   { background: %surface-hover%;  color: %text%; }
 QToolButton[janusQuickBtn="true"]:pressed, QPushButton[janusQuickBtn="true"]:pressed { background: %surface-active%; color: %text%; }
 QToolButton[janusQuickBtn="true"]:disabled, QPushButton[janusQuickBtn="true"]:disabled { color: %text-faint%; }
-/* 金属渐变右浅区的 qbar 按钮悬停/按压半透明黑(.menubar .iconbtn);限定
-   #quickBar 作用域,坞控制条步进器等同属性按钮仍走上面的 surface 悬停。 */
-#quickBar QToolButton[janusQuickBtn="true"]:hover { background: rgba(0, 0, 0, 0.10); }
-#quickBar QToolButton[janusQuickBtn="true"]:pressed { background: rgba(0, 0, 0, 0.16); }
+/* Daily viewing has its own toolbar row; use the current light/dark surface. */
+QToolBar#quickBar { background: %surface%; border: none; border-bottom: 1px solid %hairline%; padding: 4px; spacing: 3px; }
+#quickBar QToolButton { color: %text%; }
+#quickBar QToolButton:focus { border: 1px solid %accent%; }
 #quickBar QToolButton#qbEdit {
     background: %accent%; color: %text-on-accent%;
     font-weight: 600; padding: 4px 18px 4px 10px; border-radius: 6px;
 }
 #quickBar QToolButton#qbEdit:hover { background: %accent-hover%; }
 #quickBar QToolButton#qbEdit:pressed, #quickBar QToolButton#qbEdit:open { background: %accent-press%; }
-#quickBar QToolButton#qbEdit:disabled { background: rgba(0, 0, 0, 0.08); color: rgba(0, 0, 0, 0.40); }
+#quickBar QToolButton#qbEdit:disabled { background: %surface-active%; color: %text-faint%; }
 /* 细分隔线:qbar 在右浅区用黑 25%(.menubar .qsep);状态栏仍 hairline。 */
 QFrame#qbSep { background-color: rgba(0, 0, 0, 0.25); border: none; margin: 7px 0; }
 QFrame#sbSep { background-color: %hairline%; border: none; margin: 5px 0; }

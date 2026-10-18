@@ -9,7 +9,7 @@ void EditUndoStack::reset(const QImage& base) {
     m_cursor = -1;
     m_baseEvicted = false;       // 片F5:新基态,原图重新在栈底
     if (base.isNull()) return;   // 空基态等价 clear(开图失败/动画帧)
-    m_states.append(base);
+    m_states.append({base, m_nextStateId++});
     m_cursor = 0;
 }
 
@@ -26,7 +26,7 @@ void EditUndoStack::pushState(const QImage& state) {
         return;                                    // 但后续编辑可撤到它)
     }
     m_states.resize(m_cursor + 1);                 // 截断 redo 链(新编辑作废)
-    m_states.append(state);
+    m_states.append({state, m_nextStateId++});
     ++m_cursor;
     evictOverBudget();
 }
@@ -40,23 +40,27 @@ bool EditUndoStack::canRedo() const {
 QImage EditUndoStack::undo() {
     if (!canUndo()) return {};
     --m_cursor;
-    return m_states[m_cursor];
+    return m_states[m_cursor].image;
 }
 
 QImage EditUndoStack::redo() {
     if (!canRedo()) return {};
     ++m_cursor;
-    return m_states[m_cursor];
+    return m_states[m_cursor].image;
 }
 
 int EditUndoStack::stateCount() const { return int(m_states.size()); }
+
+quint64 EditUndoStack::currentStateId() const {
+    return m_cursor < 0 ? 0 : m_states[m_cursor].id;
+}
 
 QImage EditUndoStack::baseState() const {
     // 片F5:栈底基态。仅当 originalRetained() 为真时 first() 才是真正的开图原帧——
     // 预算逐出会 removeFirst() 丢弃 states[0](m_baseEvicted 记之),此后 first() 是最老
     // 留存历史帧,非原图;MainWindow 侧靠 originalRetained() 把关,原图逐出即禁用对比,
     // 绝不拿错误 before 冒充原图(Codex 复核高危 1)。
-    return m_states.isEmpty() ? QImage() : m_states.first();
+    return m_states.isEmpty() ? QImage() : m_states.first().image;
 }
 
 bool EditUndoStack::originalRetained() const {
@@ -79,7 +83,7 @@ void EditUndoStack::evictOverBudget() {
     const auto historyBytes = [this] {
         qint64 sum = 0;
         for (int i = 0; i < m_states.size(); ++i)
-            if (i != m_cursor) sum += qint64(m_states[i].sizeInBytes());
+            if (i != m_cursor) sum += qint64(m_states[i].image.sizeInBytes());
         return sum;
     };
     while (m_cursor > 0 && historyBytes() > m_budget) {

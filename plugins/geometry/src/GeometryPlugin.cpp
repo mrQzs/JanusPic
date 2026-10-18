@@ -9,6 +9,7 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -290,6 +291,14 @@ private:
             qWarning("geometry: lossless 非 JPEG: %s", qPrintable(path));
             return;
         }
+
+        const quint64 revision = doc->stateRevision();
+        if (auto* guard = m_ctx->services()->get<janus::ui::IDocumentChangeUiService>();
+            guard && !guard->confirmDocumentChange()) return;
+        // Confirmation may save a copy or process queued work. Never close or
+        // rewrite a different document after returning from its modal loop.
+        if (!doc->isOpen() || doc->currentPath() != path
+            || doc->stateRevision() != revision) return;
 
         doc->close();
         doc->invalidate(path);

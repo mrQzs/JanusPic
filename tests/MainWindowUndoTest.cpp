@@ -18,7 +18,10 @@
 #include <QApplication>
 #include <QDir>
 #include <QImage>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using namespace janus;
 
@@ -82,6 +85,20 @@ class MainWindowUndoTest : public QObject {
         if (!e.edit || !e.undoAct || !e.redoAct || !e.openedProbe) return false;
         e.window->openImage(firstImage);
         return true;
+    }
+
+    static void openDiscardingEdits(Env& e, const QString& path) {
+        // These cases exercise history invalidation after an accepted switch;
+        // cancellation and saving are covered by MainWindowUnsavedTest.
+        if (e.window->isWindowModified()) {
+            QTimer::singleShot(0, e.window.get(), [&e] {
+                auto* box = e.window->findChild<QMessageBox*>(QStringLiteral("unsavedEditsBox"));
+                auto* button = box ? box->findChild<QPushButton*>(QStringLiteral("discardEdits")) : nullptr;
+                if (!button) qFatal("Expected unsaved-edit confirmation");
+                button->click();
+            });
+        }
+        e.window->openImage(path);
     }
 
     // 就绪 = 帧已解码为 expect 且 kDocumentOpened 接线已跑完(openedProbe 启用)。
@@ -162,7 +179,7 @@ private slots:
         QVERIFY(e.edit->applyImage(tile(Qt::red)));
         QVERIFY(e.undoAct->isEnabled());
 
-        e.window->openImage(b);                          // 翻页/换图
+        openDiscardingEdits(e, b);                       // 翻页/换图
         QVERIFY(waitPixel(e, Qt::green));
         QVERIFY(!e.undoAct->isEnabled());                // 跨图历史作废
         QVERIFY(!e.redoAct->isEnabled());
@@ -201,7 +218,7 @@ private slots:
         // 事件经 QueuedConnection 投递,泵到撤销失效即验证 loading 分支已清史;
         // 关键跨文档不变量:全程任何时刻 Ctrl+Z 都不得把 a 的红帧写到 b 的视图。
         e.ctx->document()->invalidate(b);
-        e.window->openImage(b);
+        openDiscardingEdits(e, b);
         QVERIFY(waitUndoDisabled(e));                    // loading→opened 期撤销失效
         QVERIFY(!e.redoAct->isEnabled());
         e.undoAct->trigger();                            // 即便触发也不得回写红
@@ -224,7 +241,7 @@ private slots:
         QVERIFY(e.undoAct->isEnabled());
 
         e.ctx->document()->invalidate(bad);
-        e.window->openImage(bad);                        // 解码失败 → document.error
+        openDiscardingEdits(e, bad);                     // 解码失败 → document.error
         QVERIFY(waitUndoDisabled(e));                    // 错误态撤销失效(异步落地)
         QVERIFY(!e.redoAct->isEnabled());
     }
@@ -283,7 +300,7 @@ private slots:
         QVERIFY(ba->isEnabled());
         QVERIFY(ba->isChecked());
 
-        e.window->openImage(b);                          // 换图:新基态,历史作废
+        openDiscardingEdits(e, b);                       // 换图:新基态,历史作废
         QVERIFY(waitPixel(e, Qt::green));
         QVERIFY(!ba->isEnabled());                       // 跨图对比失效
         QVERIFY(!ba->isChecked());                       // 自动退出对比态

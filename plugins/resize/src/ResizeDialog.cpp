@@ -27,18 +27,6 @@
 #include <cmath>
 
 namespace {
-// 有损格式(jpg/webp)不携带 alpha:显式合成白底,估算与真实导出同径
-// 同果(Codex 片11a 中级项——避免 Qt 隐式丢 alpha 的底色不确定)。
-QImage flattenForFormat(const QImage& src, const QString& fmt) {
-    const bool lossy = fmt == QLatin1String("jpg") || fmt == QLatin1String("webp");
-    if (!lossy || !src.hasAlphaChannel()) return src;
-    QImage flat(src.size(), QImage::Format_RGB32);
-    flat.fill(Qt::white);
-    QPainter p(&flat);
-    p.drawImage(0, 0, src);
-    return flat;
-}
-
 // 建议文件名平台安全化:替换 Windows 非法字符/控制符,裁尾空格与点,
 // 规避保留设备名;空回退「导出」(Codex 片11b 低级项)。
 QString sanitizeBaseName(QString base) {
@@ -56,10 +44,11 @@ QString sanitizeBaseName(QString base) {
 }  // namespace
 
 ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
-                           QWidget* parent)
-    : QDialog(parent), m_source(source), m_sourcePath(sourcePath) {
+                           QWidget* parent, resize_export::Worker* worker)
+    : QDialog(parent), m_source(source), m_sourcePath(sourcePath), m_exportWorker(worker) {
     setObjectName(QStringLiteral("resizeDialog"));
     setWindowTitle(qtTrId("缩放尺寸"));
+    m_sourceBytes = QFileInfo(sourcePath).size();
     // 片11a:估算编码源(≤256px 小图,每次估算毫秒级)。
     m_estimateBase = (source.width() > 256 || source.height() > 256)
         ? source.scaled(256, 256, Qt::KeepAspectRatio,
@@ -71,6 +60,11 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     m_estimateTimer->setInterval(200);
     connect(m_estimateTimer, &QTimer::timeout, this,
             [this]() { updateEstimateNow(); });
+    m_exactTimer = new QTimer(this);
+    m_exactTimer->setObjectName(QStringLiteral("resizeExactTimer"));
+    m_exactTimer->setSingleShot(true);
+    m_exactTimer->setInterval(450);
+    connect(m_exactTimer, &QTimer::timeout, this, &ResizeDialog::prepareExactExport);
 
     const QSize srcSize = source.size();
     m_ratio = srcSize.height() > 0
@@ -212,6 +206,10 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     m_estimate->setObjectName(QStringLiteral("rsEstimate"));
     qRow->addWidget(m_estimate);
     layout->addLayout(qRow);
+    m_exactSize = new QLabel(this);
+    m_exactSize->setObjectName(QStringLiteral("rsExactSize"));
+    m_exactSize->setWordWrap(true);
+    layout->addWidget(m_exactSize);
 
     // ── 片11b:导出选项 + 导出/批量按钮 ──
     auto* optRow = new QHBoxLayout;
@@ -234,12 +232,17 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
 
     auto* exportRow = new QHBoxLayout;
     auto* exportBtn = new QPushButton(qtTrId("导出…"), this);
+    m_exportBtn = exportBtn;
     exportBtn->setObjectName(QStringLiteral("rsExport"));
     exportBtn->setAutoDefault(false);
     connect(exportBtn, &QPushButton::clicked, this, [this, exportBtn]() {
-        exportBtn->setEnabled(false);   // 防重入(同步导出期间)
+        if (!m_artifact || m_artifactRevision != m_exportRevision) return;
+        const quint64 revision = m_exportRevision;
+        exportBtn->setEnabled(false);
         const auto btnGuard = qScopeGuard(
-            [exportBtn] { exportBtn->setEnabled(true); });
+            [this, exportBtn] {
+                exportBtn->setEnabled(m_artifact && m_artifactRevision == m_exportRevision);
+            });
         // 建议名:源名(_宽x高)。无源路径回退「导出」。
         const QSize t = targetSize();
         const QString base = m_sourcePath.isEmpty()
@@ -257,10 +260,15 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
             this, qtTrId("导出"), suggested,
             QStringLiteral("%1 (*.%2)").arg(m_fmt.toUpper(), m_fmt));
         if (target.isEmpty()) return;
-        if (!exportTo(target))
+        // QFileDialog runs a nested event loop. Parameter changes must never
+        // save the artifact from before the dialog opened.
+        if (revision != m_exportRevision || !m_artifact) {
+            m_exportNote->setText(qtTrId("参数已变化，请等待新结果后再导出。"));
+            return;
+        }
+        if (!savePreparedExport(target))
             QMessageBox::warning(this, qtTrId("导出失败"),
-                                 qtTrId("无法写入:%1")
-                                     .arg(QDir::toNativeSeparators(target)));
+                                 m_exportNote->text());
     });
     exportRow->addWidget(exportBtn);
     m_batchBtn = new QPushButton(qtTrId("批量处理…"), this);
@@ -292,8 +300,25 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     });
     connect(m_algo, &QComboBox::currentIndexChanged, this,
             [this](int) { updatePreview(); });
+    connect(m_dpi, &QSpinBox::valueChanged, this,
+            [this]() { updateEstimate(); });
+    connect(m_srgb, &QCheckBox::toggled, this,
+            [this]() { updateEstimate(); });
 
     updatePreview();
+}
+
+ResizeDialog::~ResizeDialog() {
+    if (m_exportCancel) m_exportCancel->store(true, std::memory_order_relaxed);
+}
+
+void ResizeDialog::done(int result) {
+    m_closed = true;
+    m_estimateTimer->stop();
+    m_exactTimer->stop();
+    if (m_exportCancel) m_exportCancel->store(true, std::memory_order_relaxed);
+    m_artifact.reset();
+    QDialog::done(result);
 }
 
 QSize ResizeDialog::targetSize() const {
@@ -384,39 +409,109 @@ void ResizeDialog::setBatchLauncher(std::function<void()> launcher) {
     if (m_batchBtn) m_batchBtn->setVisible(bool(m_batchLauncher));
 }
 
-// 片11b:全尺寸缩放 → 可选 sRGB → 按格式/质量编码写盘。成功即席提示。
-// GUI 线程有限阻塞:与打开/保存等既有同步动作一致(可开的图就可导);
-// 等待光标示忙,导出钮由调用方禁用防重入(Codex 片11b 高级项轻处理,
-// 异步 worker 留待整体管线异步化时统一)。
+// Explicit synchronous fallback for API/test callers. The interactive button
+// only saves an already prepared artifact and never encodes on the GUI thread.
 bool ResizeDialog::exportTo(const QString& targetPath) {
     if (m_source.isNull() || targetPath.isEmpty()) return false;
-    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-    const auto cursorGuard = qScopeGuard(
-        [] { QGuiApplication::restoreOverrideCursor(); });
-    QImage out = resize_engine::resize(
-        m_source, targetSize().expandedTo(QSize(1, 1)), algorithm());
-    if (out.isNull()) return false;
-    if (dpi() > 0) {
-        const int dpm = int(std::lround(dpi() / 0.0254));
-        out.setDotsPerMeterX(dpm);
-        out.setDotsPerMeterY(dpm);
+    if (!m_artifact || m_artifactRevision != m_exportRevision) {
+        m_estimateTimer->stop();
+        m_exactTimer->stop();
+        if (m_exportCancel) m_exportCancel->store(true, std::memory_order_relaxed);
+        auto result = m_exportWorker ? m_exportWorker->buildNow(exportParameters())
+                                    : resize_export::encode(exportParameters());
+        acceptExportResult(m_exportRevision, std::move(result));
     }
-    if (m_srgb && m_srgb->isChecked()) {
-        // 有源色彩空间则转换,无则标注——两径皆写出 sRGB 描述。
-        if (out.colorSpace().isValid())
-            out.convertToColorSpace(QColorSpace::SRgb);
-        else
-            out.setColorSpace(QColorSpace::SRgb);
-    }
-    const bool lossless = m_fmt == QStringLiteral("png");
-    out = flattenForFormat(out, m_fmt);   // 有损径白底合成(估算同 helper)
-    if (!out.save(targetPath, m_fmt.toLatin1().constData(),
-                  lossless ? -1 : exportQuality()))
+    return savePreparedExport(targetPath);
+}
+
+resize_export::Parameters ResizeDialog::exportParameters() const {
+    return {m_source, targetSize(), algorithm(), m_fmt, exportQuality(), dpi(),
+            m_srgb && m_srgb->isChecked()};
+}
+
+bool ResizeDialog::savePreparedExport(const QString& targetPath) {
+    if (!m_artifact || m_artifactRevision != m_exportRevision || m_closed) return false;
+    const QFileInfo source(m_sourcePath), target(targetPath);
+    const QString sourceName = source.exists() ? source.canonicalFilePath() : source.absoluteFilePath();
+    const QString targetName = target.exists() ? target.canonicalFilePath() : target.absoluteFilePath();
+#ifdef Q_OS_WIN
+    const bool sameFile = sourceName.compare(targetName, Qt::CaseInsensitive) == 0;
+#else
+    const bool sameFile = sourceName == targetName;
+#endif
+    if (!m_sourcePath.isEmpty() && sameFile) {
+        m_exportNote->setText(qtTrId("请选择其他文件名，原图不会被覆盖。"));
         return false;
+    }
+    QString error;
+    if (!m_artifact->saveTo(targetPath, &error)) {
+        m_exportNote->setText(qtTrId("导出失败:%1").arg(error));
+        return false;
+    }
     if (m_exportNote)
         m_exportNote->setText(qtTrId("已导出:%1")
                                   .arg(QFileInfo(targetPath).fileName()));
     return true;
+}
+
+void ResizeDialog::invalidateExport() {
+    ++m_exportRevision;
+    if (m_exportCancel) m_exportCancel->store(true, std::memory_order_relaxed);
+    m_artifact.reset();
+    setProperty("exportArtifactBytes", qint64(0));
+    setProperty("exportArtifactRevision", qulonglong(0));
+    setProperty("exportRevision", qulonglong(m_exportRevision));
+    if (m_exportBtn) {
+        m_exportBtn->setEnabled(false);
+        m_exportBtn->setToolTip(qtTrId("等待实际导出文件准备完成。"));
+    }
+    if (m_exportNote) m_exportNote->clear();
+    if (m_exactSize) m_exactSize->setText(qtTrId("实际体积：等待参数稳定…"));
+    if (m_exactTimer && !m_closed) m_exactTimer->start();
+}
+
+void ResizeDialog::prepareExactExport() {
+    if (m_closed || !m_exportWorker) return;
+    const auto parameters = exportParameters();
+    const auto error = resize_export::validate(parameters);
+    if (!error.isEmpty()) {
+        acceptExportResult(m_exportRevision, {{}, error});
+        return;
+    }
+    m_exactSize->setText(qtTrId("实际体积：正在生成导出文件…"));
+    m_exportCancel = std::make_shared<std::atomic_bool>(false);
+    const auto revision = m_exportRevision;
+    m_exportWorker->request(parameters, m_exportCancel, this,
+        [this, revision](resize_export::Result result) {
+            acceptExportResult(revision, std::move(result));
+        });
+}
+
+void ResizeDialog::acceptExportResult(quint64 revision, resize_export::Result result) {
+    if (m_closed || revision != m_exportRevision) return;
+    if (!result.artifact) {
+        m_exactSize->setText(qtTrId("无法生成导出文件：%1").arg(result.error));
+        m_exportBtn->setEnabled(false);
+        m_exportBtn->setToolTip(result.error);
+        return;
+    }
+    m_artifact = std::move(result.artifact);
+    m_artifactRevision = revision;
+    const qint64 bytes = m_artifact->byteSize();
+    QString text = qtTrId("实际体积：%1（%2 字节）")
+        .arg(QLocale().formattedDataSize(bytes, 1), QLocale().toString(bytes));
+    if (m_sourceBytes > 0) {
+        const double percent = 100.0 * (double(bytes) / double(m_sourceBytes) - 1.0);
+        const QString change = (percent >= 0 ? QStringLiteral("+") : QString())
+            + QLocale().toString(percent, 'f', 1);
+        text += qtTrId("，较原文件 %1%").arg(change);
+    }
+    m_exactSize->setText(text);
+    m_exactSize->setToolTip(qtTrId("已按当前参数完成编码；保存直接写入这些字节，不会再次编码。"));
+    m_exportBtn->setEnabled(true);
+    m_exportBtn->setToolTip(QString());
+    setProperty("exportArtifactBytes", bytes);
+    setProperty("exportArtifactRevision", qulonglong(revision));
 }
 
 // 片11a:体积估算——估算小图按当前格式/质量真实编码到内存,按目标
@@ -424,6 +519,7 @@ bool ResizeDialog::exportTo(const QString& targetPath) {
 // 跨插件链接)。png 忽略质量;编码失败显示「—」。注:像素比线性外推
 // 对 PNG 等内容相关压缩偏差可达数倍,文案以「粗略」示弱(Codex 低级项)。
 void ResizeDialog::updateEstimate() {
+    invalidateExport();
     if (m_estimateTimer) m_estimateTimer->start();   // 200ms 防抖(中级项)
 }
 
@@ -437,7 +533,7 @@ void ResizeDialog::updateEstimateNow() {
     QBuffer io(&buf);
     io.open(QIODevice::WriteOnly);
     const bool lossless = m_fmt == QStringLiteral("png");
-    const QImage encodeSrc = flattenForFormat(m_estimateBase, m_fmt);
+    const QImage encodeSrc = resize_export::flattenForFormat(m_estimateBase, m_fmt);
     const bool ok = encodeSrc.save(&io, m_fmt.toLatin1().constData(),
                                    lossless ? -1 : exportQuality());
     if (!ok || buf.isEmpty()) {

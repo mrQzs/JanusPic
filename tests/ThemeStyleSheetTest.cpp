@@ -101,12 +101,8 @@ private slots:
         const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
         QVERIFY(qss.contains(QStringLiteral(
             "QMenuBar::item:selected { background-color: rgba(255, 255, 255, 0.20)")));
-        QVERIFY(qss.contains(QStringLiteral(
-            "#quickBar QToolButton[janusQuickBtn=\"true\"]:hover { "
-            "background: rgba(0, 0, 0, 0.10)")));
-        QVERIFY(qss.contains(QStringLiteral(
-            "#quickBar QToolButton[janusQuickBtn=\"true\"]:pressed { "
-            "background: rgba(0, 0, 0, 0.16)")));
+        QVERIFY(qss.contains(QStringLiteral("QToolBar#quickBar { background:")));
+        QVERIFY(qss.contains(QStringLiteral("#quickBar QToolButton:focus { border:")));
         QVERIFY(qss.contains(QStringLiteral(
             "QFrame#qbSep { background-color: rgba(0, 0, 0, 0.25)")));
         QVERIFY(qss.contains(QStringLiteral(

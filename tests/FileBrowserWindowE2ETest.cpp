@@ -1,4 +1,5 @@
 #include "janus/ui/FileBrowserWindow.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 #include "ArchiveModeBar.h"
 #include "ArchiveTreePanel.h"
 #include "BrowseModel.h"
@@ -42,6 +43,9 @@
 #include <QInputDialog>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QScopeGuard>
+
+#include <functional>
 
 using janus::ui::BrowseModel;
 using janus::ui::BrowseDetailsView;
@@ -78,6 +82,13 @@ static void acceptNextRenameDialog(const QString& name) {
         dialog->accept();
     });
 }
+
+class DocumentChangeProbe final : public janus::ui::IDocumentChangeUiService {
+public:
+    int calls = 0;
+    std::function<bool()> confirm = [] { return false; };
+    bool confirmDocumentChange() override { ++calls; return confirm(); }
+};
 
 #ifdef JANUS_TEST_HAS_LIBARCHIVE
 // F21 片4:归档链 E2E 的 zip fixture(真 PNG 字节,先例 ArchiveMainWindowE2E)。
@@ -585,6 +596,137 @@ private slots:
             5000);
         QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
         QCOMPARE(model->totalImages(), 0);
+    }
+
+    void currentFileOperationsRespectCancel_data() {
+        QTest::addColumn<QString>("operation");
+        QTest::newRow("rename") << QStringLiteral("fbRename");
+        QTest::newRow("move") << QStringLiteral("fbMoveTo");
+        QTest::newRow("delete") << QStringLiteral("fbDelete");
+    }
+
+    void currentFileOperationsRespectCancel() {
+        QFETCH(QString, operation);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString path = temp.filePath(QStringLiteral("current.png"));
+        writePng(path, 30, 20);
+        QVERIFY(QDir(temp.path()).mkdir(QStringLiteral("target")));
+        const QString targetDir = temp.filePath(QStringLiteral("target"));
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BrowseGuard"));
+        cfg.set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        DocumentChangeProbe guard;
+        ctx.services()->registerService<janus::ui::IDocumentChangeUiService>(&guard);
+        const auto unregister = qScopeGuard([&] {
+            ctx.services()->unregisterService<janus::ui::IDocumentChangeUiService>();
+        });
+        QVERIFY(ctx.document()->open(path));
+        QTRY_VERIFY(!ctx.document()->currentImage().isNull());
+        const auto revision = ctx.document()->stateRevision();
+        FileBrowserWindow window(&ctx);
+        window.setDirectory(temp.path());
+        auto* model = window.findChild<BrowseModel*>();
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(model && grid);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        grid->selectByPath(path);
+        auto* action = window.findChild<QAction*>(operation);
+        QVERIFY(action && action->isEnabled());
+        if (operation == QStringLiteral("fbRename"))
+            acceptNextRenameDialog(QStringLiteral("renamed.png"));
+        else if (operation == QStringLiteral("fbMoveTo"))
+            acceptNextDirectoryDialog(targetDir);
+        action->trigger();
+        QCOMPARE(guard.calls, 1);
+        QVERIFY(QFileInfo::exists(path));
+        QVERIFY(!QFileInfo::exists(temp.filePath(QStringLiteral("renamed.png"))));
+        QVERIFY(!QFileInfo::exists(QDir(targetDir).filePath(QStringLiteral("current.png"))));
+        QVERIFY(ctx.document()->isOpen());
+        QCOMPARE(ctx.document()->currentPath(), path);
+        QCOMPARE(ctx.document()->stateRevision(), revision);
+        QVERIFY(!window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")));
+    }
+
+    void unrelatedDeleteAndBrowserRefreshDoNotPrompt() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString current = temp.filePath(QStringLiteral("current.png"));
+        const QString other = temp.filePath(QStringLiteral("other.png"));
+        writePng(current, 30, 20);
+        writePng(other, 30, 20);
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BrowseGuard"));
+        cfg.set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        DocumentChangeProbe guard;
+        ctx.services()->registerService<janus::ui::IDocumentChangeUiService>(&guard);
+        const auto unregister = qScopeGuard([&] {
+            ctx.services()->unregisterService<janus::ui::IDocumentChangeUiService>();
+        });
+        QVERIFY(ctx.document()->open(current));
+        QTRY_VERIFY(!ctx.document()->currentImage().isNull());
+        const auto revision = ctx.document()->stateRevision();
+        FileBrowserWindow window(&ctx);
+        window.setDirectory(temp.path());
+        auto* model = window.findChild<BrowseModel*>();
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(model && grid);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        grid->selectByPath(other);
+        auto* action = window.findChild<QAction*>(QStringLiteral("fbDelete"));
+        QVERIFY(action && action->isEnabled());
+        action->trigger();
+        QTRY_VERIFY(!QFileInfo::exists(other));
+        QTRY_VERIFY(!window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")));
+        auto* refresh = findActionByText(&window, QStringLiteral("刷新"));
+        QVERIFY(refresh);
+        refresh->trigger();
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        QCOMPARE(guard.calls, 0);
+        QVERIFY(QFileInfo::exists(current));
+        QCOMPARE(ctx.document()->currentPath(), current);
+        QCOMPARE(ctx.document()->stateRevision(), revision);
+    }
+
+    void changedDocumentDuringConfirmationCancelsStaleDelete() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString a = temp.filePath(QStringLiteral("a.png"));
+        const QString b = temp.filePath(QStringLiteral("b.png"));
+        writePng(a, 30, 20);
+        writePng(b, 40, 30);
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BrowseGuard"));
+        cfg.set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("permanent"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        DocumentChangeProbe guard;
+        ctx.services()->registerService<janus::ui::IDocumentChangeUiService>(&guard);
+        const auto unregister = qScopeGuard([&] {
+            ctx.services()->unregisterService<janus::ui::IDocumentChangeUiService>();
+        });
+        QVERIFY(ctx.document()->open(a));
+        QTRY_VERIFY(!ctx.document()->currentImage().isNull());
+        FileBrowserWindow window(&ctx);
+        window.setDirectory(temp.path());
+        auto* model = window.findChild<BrowseModel*>();
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        QVERIFY(model && grid);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        grid->selectByPath(a);
+        auto* action = window.findChild<QAction*>(QStringLiteral("fbDelete"));
+        QVERIFY(action && action->isEnabled());
+        guard.confirm = [&] {
+            action->trigger(); // A nested event must not launch a second operation.
+            return ctx.document()->open(b);
+        };
+        action->trigger();
+        QCOMPARE(guard.calls, 1);
+        QVERIFY(QFileInfo::exists(a));
+        QVERIFY(QFileInfo::exists(b));
+        QCOMPARE(ctx.document()->currentPath(), b);
+        QVERIFY(!window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")));
     }
 
     // B1 star 角标联动:注册假 IFavoritesService → 模型就绪后网格收到

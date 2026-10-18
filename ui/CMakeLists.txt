@@ -6,6 +6,7 @@ set(_public_headers
     include/janus/ui/IconRepository.h
     include/janus/ui/JanusSlider.h
     include/janus/ui/IThumbnailStripUiService.h
+    include/janus/ui/IDocumentChangeUiService.h
     include/janus/ui/MainWindow.h
     include/janus/ui/MenuBarGradientPolicy.h
     include/janus/ui/ThemeService.h

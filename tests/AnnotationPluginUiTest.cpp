@@ -18,13 +18,19 @@
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
+#include <QClipboard>
+#include <QDialog>
 #include <QDir>
+#include <QFile>
 #include <QGraphicsView>
 #include <QImage>
+#include <QLabel>
 #include <QCheckBox>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QPointer>
+#include <QScopeGuard>
 #include <QToolButton>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -51,6 +57,7 @@ private slots:
     void rectAnnotationViaSelectionWithUndo();
     void workbenchAppliesWithUndo();
     void workbenchSurvivesLaterClassicAnnotation();
+    void repeatedWorkbenchCopyKeepsHostAndSourceUnchanged();
 };
 
 void AnnotationPluginUiTest::rectAnnotationViaSelectionWithUndo() {
@@ -299,6 +306,125 @@ void AnnotationPluginUiTest::workbenchSurvivesLaterClassicAnnotation() {
     selectRegion(QPointF(62, 46), QPointF(76, 56));
 
     QCOMPARE(edit->currentImage().pixelColor(40, 30), QColor(0x1d, 0x23, 0x30));   // 工作台黑块未被抹掉
+}
+
+void AnnotationPluginUiTest::repeatedWorkbenchCopyKeepsHostAndSourceUnchanged() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    const QString path = writeSolid(dir, QStringLiteral("base.png"), Qt::white);
+    QFile sourceFile(path);
+    QVERIFY(sourceFile.open(QIODevice::ReadOnly));
+    const QByteArray sourceBytes = sourceFile.readAll();
+    sourceFile.close();
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("AnnotationPluginUiCopy"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            dir.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(ctx.navigator()->setCurrent(path));
+    QVERIFY(ctx.document()->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+    const auto baseline = edit->captureSnapshot();
+    QVERIFY(baseline.isValid());
+    QAction* workbench = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (workbench = findPluginActionByText(&window, QStringLiteral("标注工作台")))
+            != nullptr, 5000);
+
+    for (int cycle = 0; cycle < 24; ++cycle) {
+        QApplication::clipboard()->clear();
+        QPointer<QWidget> lastDialog;
+        QString error;
+        bool copied = false;
+        const bool red = cycle % 2 == 0;
+        const QColor expected = red ? QColor(0xe8, 0x48, 0x3c)
+                                    : QColor(0x1d, 0x23, 0x30);
+        QTimer exercise;
+        exercise.setInterval(10);
+        connect(&exercise, &QTimer::timeout, &window, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != QStringLiteral("annotationDialog"))
+                return;
+            exercise.stop();
+            lastDialog = dialog;
+            const auto closeDialog = qScopeGuard([dialog] { dialog->reject(); });
+            auto* rect = dialog->findChild<QToolButton*>(QStringLiteral("anToolRect"));
+            auto* color = dialog->findChild<QPushButton*>(
+                red ? QStringLiteral("anColorRed") : QStringLiteral("anColorBlack"));
+            auto* fill = dialog->findChild<QPushButton*>(QStringLiteral("anFillSolid"));
+            auto* copy = dialog->findChild<QPushButton*>(QStringLiteral("anCopyImage"));
+            auto* canvas = dialog->findChild<QWidget*>(QStringLiteral("annotationCanvas"));
+            auto* count = dialog->findChild<QLabel*>(QStringLiteral("anLayerCount"));
+            if (!rect || !color || !fill || !copy || !canvas || !count) {
+                error = QStringLiteral("Workbench controls missing");
+                return;
+            }
+            if (count->text() != QStringLiteral("0")) {
+                error = QStringLiteral("A reopened workbench retained old layers");
+                return;
+            }
+            rect->click();
+            color->click();
+            fill->click();
+            const auto send = [canvas](QEvent::Type type, QPoint pos,
+                                       Qt::MouseButton button, Qt::MouseButtons buttons) {
+                QMouseEvent event(type, QPointF(pos), QPointF(pos),
+                                  QPointF(canvas->mapToGlobal(pos)),
+                                  button, buttons, Qt::NoModifier);
+                QCoreApplication::sendEvent(canvas, &event);
+            };
+            const QPoint center = canvas->rect().center();
+            const QPoint delta(canvas->width() / 4, canvas->height() / 4);
+            send(QEvent::MouseButtonPress, center - delta, Qt::LeftButton, Qt::LeftButton);
+            send(QEvent::MouseMove, center + delta, Qt::NoButton, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, center + delta, Qt::LeftButton, Qt::NoButton);
+            copy->click();
+            const QImage image = QApplication::clipboard()->image();
+            copied = image.size() == QSize(80, 60)
+                && image.pixelColor(40, 30) == expected;
+            if (!dialog->isVisible() || count->text() != QStringLiteral("1"))
+                error = QStringLiteral("Copy closed the editor or changed its layers");
+            else if (!edit->isCurrent(baseline.version)
+                     || edit->currentImage() != baseline.image)
+                error = QStringLiteral("Copy changed the host image before cancel");
+        });
+        QTimer deadline;
+        deadline.setSingleShot(true);
+        connect(&deadline, &QTimer::timeout, &window, [&] {
+            error = QStringLiteral("Timed out locating the workbench");
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        exercise.start();
+        deadline.start(3000);
+        workbench->trigger();
+        exercise.stop();
+        deadline.stop();
+        QVERIFY2(error.isEmpty(), qPrintable(QStringLiteral("Cycle %1: %2").arg(cycle).arg(error)));
+        QVERIFY2(copied, qPrintable(QStringLiteral("Cycle %1 did not copy fresh pixels").arg(cycle)));
+        QVERIFY(lastDialog.isNull());
+        QVERIFY(edit->isCurrent(baseline.version));
+        QCOMPARE(edit->currentImage(), baseline.image);
+        // Let pending cleanup run before the next workbench is constructed.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    QVERIFY(sourceFile.open(QIODevice::ReadOnly));
+    QCOMPARE(sourceFile.readAll(), sourceBytes);
 }
 
 int main(int argc, char** argv) {

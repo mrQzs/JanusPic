@@ -28,6 +28,7 @@ class QFileSystemWatcher;
 class QFileInfo;
 class QTimer;
 class QToolButton;
+class QToolBar;
 class QCloseEvent;
 class QResizeEvent;
 
@@ -198,6 +199,10 @@ private slots:
 
 private:
     bool applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected);
+    bool confirmLeaveEditedImage();
+    bool saveCurrentCopy();
+    bool beginUpdateInstall();
+    void finishUpdateInstall(bool launched);
     bool moveEditorHistory(bool redo);
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
     // F18 片3c:APNG 异步解码单槽状态机(设计 §3.1)。世代失效点
@@ -224,6 +229,8 @@ private:
     void refreshBeforeAfterAction();             // 片F5:前后对比可用/勾选态联动(并入 refreshUndoActions)
     void buildMenus();
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
+    void restoreDailyLayout();
+    void refreshDailyActions();
     void refreshQuickEditActions();   // 右键/工具栏共用的编辑入口及插件可用态
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
@@ -254,8 +261,8 @@ private:
     // setCurrent + openCurrent。五轮确认修正(低):knownDirIntent=调用方
     // 权威声明目标是目录(文件夹选择器)——目录在入口 stat 前消失时意图
     // 不再被误推断为文件。
-    void openPath(const QString& path, bool knownDirIntent = false);
-    void openCurrent();                   // open navigator()->currentPath()
+    void openPath(const QString& path, bool knownDirIntent = false, bool leaveConfirmed = false);
+    void openCurrent(bool leaveConfirmed = false); // open navigator()->currentPath()
     // 片F3:拖放/粘贴共用落地入口——目录建浏览上下文开首图,文件直开。
     void openIncomingTarget(const QString& localPath);
     bool pasteImageData(const QImage& image);   // 片F3:剪贴板位图→临时PNG→openPath
@@ -322,6 +329,8 @@ private:
     WindowControls*                           m_winControls = nullptr;  // 自绘窗口控制(无边框)
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
     QToolButton*                              m_quickEditButton = nullptr;
+    QToolBar*                                 m_dailyToolbar = nullptr;
+    QHash<QString, QAction*>                  m_dailyActions;
     QMenu*                                    m_quickEditMenu = nullptr;
     QHash<QString, QAction*>                  m_quickEditActions;
     QString                                   m_menuGradientQss;        // 上次应用的渐变覆写(跳过无变化)
@@ -368,6 +377,10 @@ private:
     QAction*                                  m_beforeAfterAct = nullptr;  // 片F5 视图 ▸ 前后对比(有编辑历史时启用)
     std::unique_ptr<janus::core::EditorSession> m_editorSession;
     bool m_editorSourceChanging = false; // presentation reentrancy guard, not image state
+    bool m_editPromptActive = false;
+    bool m_saveInProgress = false;
+    bool m_updateExitApproved = false;
+    bool m_launchUpdateInstallPending = false;
     // F18 片3c:APNG 异步解码状态(令牌每任务独立,worker 闭包共同持有)。
     QFutureWatcher<janus::core::ApngResult>*  m_apngWatcher    = nullptr;
     std::shared_ptr<std::atomic<bool>>        m_apngCancel;

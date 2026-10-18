@@ -62,7 +62,8 @@ public:
         m.name      = QStringLiteral("Resize");
         m.version   = QStringLiteral("1.0.0");
         m.author    = QStringLiteral("JanusPic");
-        m.license   = QStringLiteral("Apache-2.0");
+        m.license   = QStringLiteral("GPL-3.0-or-later");
+        m.third_party = {QStringLiteral("Snow Image Viewer EncodedArtifact (GPL-3.0-or-later)")};
         m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
         m.lazy      = false;
@@ -77,6 +78,7 @@ public:
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
         m_pool.setMaxThreadCount(1);
+        m_exportWorker = std::make_unique<resize_export::Worker>(&m_pool);
 
         m_service = std::make_unique<ResizeService>();
         m_ctx->services()->registerService<janus::plugin::IResizeService>(m_service.get());
@@ -97,9 +99,14 @@ public:
             m_ctx->services()->unregisterService<janus::plugin::IResizeService>();
         // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
+        for (const auto& dialog : m_dialogs) {
+            if (dialog) { dialog->hide(); delete dialog; }
+        }
+        m_dialogs.clear();
         m_dialog = nullptr;
+        if (m_exportWorker) m_exportWorker->cancelAndWait();
         stopAsync();
+        m_exportWorker.reset();
         m_service.reset();
         m_edit = nullptr;
         m_ctx = nullptr;
@@ -126,7 +133,9 @@ private:
         // Keep the opening snapshot's ticket through the dialog lifetime.
         const QString openedFor = snapshot.path;
         const auto version = snapshot.version;
-        m_dialog = new ResizeDialog(source, openedFor, mainWindowParent());
+        m_dialog = new ResizeDialog(source, openedFor, mainWindowParent(), m_exportWorker.get());
+        m_dialogs.removeIf([](const auto& dialog) { return dialog.isNull(); });
+        m_dialogs.push_back(m_dialog);
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_dialog->setWindowModality(Qt::WindowModal);
         // 片11b:「批量处理…」经命令注册表转发 batch 对话框;trigger 返回
@@ -158,7 +167,7 @@ private:
                      const janus::core::EditorVersion& version) {
         if (m_watcher || !m_ctx || !m_edit || target.isEmpty()) return;
         const quint64 generation = ++m_jobGeneration;
-        auto* watcher = new QFutureWatcher<QImage>();
+        auto* watcher = new QFutureWatcher<QImage>(m_exportWorker.get());
         m_watcher = watcher;
         QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
                          [this, watcher, version, generation] {
@@ -200,7 +209,9 @@ private:
     janus::ui::IImageEditUiService*  m_edit = nullptr;
     std::unique_ptr<ResizeService>   m_service;
     QPointer<ResizeDialog>           m_dialog;
+    QVector<QPointer<ResizeDialog>>  m_dialogs;
     QThreadPool                      m_pool;
+    std::unique_ptr<resize_export::Worker> m_exportWorker;
     QFutureWatcher<QImage>*          m_watcher = nullptr;
     quint64                          m_jobGeneration = 0;
 };

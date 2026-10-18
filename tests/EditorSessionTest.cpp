@@ -62,6 +62,67 @@ private slots:
         QVERIFY(!s.isCurrent(edited.version, 1));
         QVERIFY(s.version().revision > edited.version.revision);
     }
+    void successfulSaveDefinesUndoRedoBaseline() {
+        EditorSession s; open(s);
+        QVERIFY(!s.isModified());
+        QVERIFY(s.tryApply(tile(Qt::red), s.version(), 1));
+        QVERIFY(s.isModified());
+        s.undo(1);
+        QVERIFY(!s.isModified());
+        s.redo(1);
+        QVERIFY(s.isModified());
+        const auto saved = s.version();
+        QVERIFY(s.markSaved(saved, 1));
+        QVERIFY(!s.isModified());
+        QCOMPARE(s.version(), saved); // saving pixels does not invalidate work
+        s.undo(1);
+        QVERIFY(s.isModified()); // the original now differs from the saved file
+        s.redo(1);
+        QVERIFY(!s.isModified());
+        QVERIFY(s.tryApply(tile(Qt::green), s.version(), 1));
+        QVERIFY(s.isModified());
+        s.undo(1);
+        QVERIFY(!s.isModified());
+    }
+    void staleSaveCannotClearNewerEditsOrAnotherSession() {
+        EditorSession s, other; open(s); open(other);
+        QVERIFY(s.tryApply(tile(Qt::red), s.version(), 1));
+        const auto saving = s.version();
+        QVERIFY(s.tryApply(tile(Qt::green), s.version(), 1));
+        QVERIFY(!s.markSaved(saving, 1));
+        QVERIFY(!s.markSaved(s.version(), 2));
+        QVERIFY(!s.markSaved(other.version(), 1));
+        QVERIFY(s.isModified());
+        s.undo(1);
+        QVERIFY(!s.markSaved(saving, 1)); // even undo cannot revive a save ticket
+        QVERIFY(s.isModified());
+        QVERIFY(s.markSaved(s.version(), 1));
+        QVERIFY(!s.isModified());
+    }
+    void replacementRedoBranchCannotReuseSavedIdentity() {
+        EditorSession s; open(s);
+        QVERIFY(s.tryApply(tile(Qt::red), s.version(), 1));
+        QVERIFY(s.markSaved(s.version(), 1));
+        s.undo(1);
+        QVERIFY(s.tryApply(tile(Qt::green), s.version(), 1));
+        QVERIFY(!s.canRedo());
+        QVERIFY(s.isModified()); // same cursor, different history entry
+        s.undo(1);
+        QVERIFY(s.isModified()); // the saved red branch no longer exists
+    }
+    void historyEvictionDoesNotLoseDirtyStateOrMisidentifySavedEntry() {
+        EditorSession s; open(s);
+        QVERIFY(s.tryApply(tile(Qt::red), s.version(), 1));
+        QVERIFY(s.markSaved(s.version(), 1));
+        s.setHistoryBudget(1);
+        QVERIFY(!s.canUndo());
+        QVERIFY(!s.isModified());
+        QVERIFY(s.tryApply(tile(Qt::green), s.version(), 1));
+        QVERIFY(!s.canUndo());
+        QVERIFY(s.isModified());
+        QVERIFY(s.markSaved(s.version(), 1));
+        QVERIFY(!s.isModified());
+    }
     void navigationInvalidatesBeforeQueuedUiUpdate() {
         EditorSession s; open(s);
         const auto old = s.snapshot(1);
@@ -94,6 +155,33 @@ private slots:
         QVERIFY(!s.isCurrent(old, 3));
         QVERIFY(s.tryApply(tile(Qt::green), s.version(), 3));
         QCOMPARE(s.undo(3).pixelColor(0, 0), QColor(Qt::red));
+        QVERIFY(s.isModified());
+        QVERIFY(s.markSaved(s.version(), 3));
+        QVERIFY(!s.isModified());
+    }
+    void failedPageChangeKeepsCleanSourceClean() {
+        EditorSession s; open(s);
+        s.loading(2, true);
+        s.failed(3, true);
+        QVERIFY(!s.isModified());
+        QVERIFY(s.tryApply(tile(Qt::red), s.version(), 3));
+        QVERIFY(s.isModified());
+        s.undo(3);
+        QVERIFY(!s.isModified());
+    }
+    void replacementSourceAndCloseResetSavedBaseline() {
+        EditorSession s; open(s);
+        QVERIFY(s.tryApply(tile(Qt::red), s.version(), 1));
+        const auto old = s.version();
+        s.loading(2, false);
+        QVERIFY(!s.markSaved(old, 2));
+        s.opened(QStringLiteral("b.png"), 0, tile(Qt::green), true, 3);
+        QVERIFY(!s.isModified());
+        QVERIFY(s.tryApply(tile(Qt::red), s.version(), 3));
+        QVERIFY(s.isModified());
+        s.closed(4);
+        QVERIFY(!s.isModified());
+        QVERIFY(!s.markSaved(s.version(), 4));
     }
     void pageSwitchAndFileFailureClearHistory() {
         EditorSession s; open(s);
@@ -119,6 +207,7 @@ private slots:
         QVERIFY(s.promoteFullResolution(full, preview, 2));
         QVERIFY(!s.isCurrent(preview, 2));
         QVERIFY(s.snapshot(2).fullResolution);
+        QVERIFY(!s.isModified());
         QVERIFY(s.tryApply(tile(Qt::red), s.version(), 2));
         QCOMPARE(s.undo(2).size(), full.size());
     }
@@ -132,7 +221,9 @@ private slots:
         QCOMPARE(s.snapshot(1).image.cacheKey(), old.image.cacheKey());
         QVERIFY(!s.isCurrent(old.version, 1));
         QVERIFY(!s.canUndo());
+        QVERIFY(!s.isModified());
         QVERIFY(s.tryApply(tile(Qt::green), s.version(), 1));
+        QVERIFY(s.isModified());
         s.animationFrame(frame, 1); // frozen edit cannot be overwritten
         QCOMPARE(s.snapshot(1).image.pixelColor(0, 0), QColor(Qt::green));
     }
@@ -147,7 +238,8 @@ private slots:
         EditorSession s; open(s);
         const auto snapshot = s.snapshot(1);
         auto result = std::async(std::launch::async, [&s, snapshot] {
-            return !s.snapshot(1).isValid() && !s.tryApply(tile(Qt::red), snapshot.version, 1);
+            return !s.snapshot(1).isValid() && !s.tryApply(tile(Qt::red), snapshot.version, 1)
+                && !s.isModified() && !s.markSaved(snapshot.version, 1);
         });
         QVERIFY(result.get());
         QVERIFY(s.isCurrent(snapshot.version, 1));

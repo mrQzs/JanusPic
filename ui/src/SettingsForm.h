@@ -192,9 +192,11 @@ public:
     QWidget* addRow(const QString& title, const QString& desc, QWidget* control);
     // 撑满行:内容占整行宽(磁贴栅格/批量工具条/动态提示等)。
     QWidget* addWideRow(QWidget* content);
-    // 片4 设置搜索:按行内文本(标签/按钮/下拉项)过滤行,行间分隔线随
-    // 可见性收敛;空串恢复全显。返回可见行数(0 → 调用方隐藏整组)。
-    int applyFilter(const QString& query);
+    // 设置搜索:规范化后按多词匹配标题/描述/别名/选项/页与组路径。
+    // 空串恢复全显;返回可见行数,并记录最高分行供对话框定位。
+    int applyFilter(const QString& query, const QString& pageTitle = {});
+    int bestMatchScore() const { return m_bestMatchScore; }
+    QWidget* bestMatchRow() const { return m_bestMatchRow; }
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题/字号变化重打组头图标(位图非 QSS)
@@ -204,6 +206,10 @@ private:
     void retintIcon();
 
     QString      m_iconId;
+    QString      m_title;
+    QString      m_description;
+    int          m_bestMatchScore = -1;
+    QWidget*     m_bestMatchRow = nullptr;
     QLabel*      m_iconLabel = nullptr;
     QVBoxLayout* m_lay       = nullptr;
     QHBoxLayout* m_headLay   = nullptr;   // 组头行(setHeaderTrailing 挂点)

@@ -12,6 +12,7 @@
 #include "janus/plugin/IFavoritesService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 
 #include "FavoritesStore.h"
 
@@ -25,11 +26,19 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 
 using namespace janus;
 
 namespace {
+
+class DocumentChangeGuard final : public ui::IDocumentChangeUiService {
+public:
+    bool allow = false;
+    int calls = 0;
+    bool confirmDocumentChange() override { ++calls; return allow; }
+};
 
 QString writeImage(const QDir& dir, const QString& name, QColor color) {
     QImage image(64, 48, QImage::Format_RGB32);
@@ -154,7 +163,21 @@ void FavoritesPluginUiTest::pluginTogglesAndPanelOpens() {
     QVERIFY(QTest::qWaitForWindowExposed(dlg));
     list->setCurrentRow(0);
     list->setFocus();
+    auto* originalGuard = ctx.services()->get<ui::IDocumentChangeUiService>();
+    DocumentChangeGuard guard;
+    ctx.services()->registerService<ui::IDocumentChangeUiService>(&guard);
+    const auto restoreGuard = qScopeGuard([&] {
+        ctx.services()->registerService<ui::IDocumentChangeUiService>(originalGuard);
+    });
+    const quint64 beforeRevision = ctx.document()->stateRevision();
     QTest::keyClick(list, Qt::Key_Return);
+    QCOMPARE(guard.calls, 1);
+    QCOMPARE(ctx.document()->currentPath(), b);
+    QCOMPARE(ctx.navigator()->currentPath(), b);
+    QCOMPARE(ctx.document()->stateRevision(), beforeRevision);
+    guard.allow = true;
+    QTest::keyClick(list, Qt::Key_Return);
+    QCOMPARE(guard.calls, 2);
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), a, 5000);
 
     // B2 放映收藏:点按钮 → 事件总线收到 slideshow.requested,paths 为当前收藏。

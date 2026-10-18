@@ -17,6 +17,8 @@ struct EditorSession::Impl {
     bool animated = false;
     bool pagePending = false;
     EditUndoStack history;
+    quint64 savedStateId = 0;
+    bool pendingModified = false;
 
     bool onOwnerThread() const { return QThread::currentThread() == owner; }
     void advance(quint64 documentRevision) {
@@ -42,11 +44,17 @@ void EditorSession::opened(const QString& path, int page, const QImage& image,
     d->animated = false;
     d->pagePending = false;
     d->history.reset(image);
+    d->savedStateId = d->history.currentStateId();
+    d->pendingModified = false;
 }
 
 void EditorSession::loading(quint64 documentRevision, bool pageChange) {
     if (!d->onOwnerThread()) return;
     if (documentRevision == 0 || documentRevision < d->version.document) return;
+    if (d->state == State::Ready)
+        d->pendingModified = isModified();
+    else if (d->state != State::Loading)
+        d->pendingModified = false;
     d->advance(documentRevision);
     d->state = State::Loading;
     d->pagePending = pageChange;
@@ -58,17 +66,23 @@ void EditorSession::loading(quint64 documentRevision, bool pageChange) {
 void EditorSession::failed(quint64 documentRevision, bool pageChange) {
     if (!d->onOwnerThread()) return;
     if (documentRevision == 0 || documentRevision < d->version.document) return;
+    const bool wasModified = d->state == State::Loading ? d->pendingModified : isModified();
     d->advance(documentRevision);
     d->pagePending = false;
     if (pageChange && !d->image.isNull()) {
         d->state = State::Ready;
         if (!d->animated) d->history.reset(d->image);
+        // The page transition discarded history, but a failed transition must
+        // not silently declare the retained edited pixels saved.
+        d->savedStateId = wasModified ? 0 : d->history.currentStateId();
     } else {
         d->state = State::Error;
         d->image = {};
         d->history.clear();
+        d->savedStateId = 0;
         d->full = d->animated = false;
     }
+    d->pendingModified = false;
 }
 
 void EditorSession::closed(quint64 documentRevision) {
@@ -81,6 +95,8 @@ void EditorSession::closed(quint64 documentRevision) {
     d->image = {};
     d->full = d->animated = d->pagePending = false;
     d->history.clear();
+    d->savedStateId = 0;
+    d->pendingModified = false;
 }
 
 EditorSession::State EditorSession::state() const {
@@ -125,6 +141,7 @@ bool EditorSession::promoteFullResolution(const QImage& image, const EditorVersi
     d->image = image;
     d->full = true;
     d->history.reset(image);
+    d->savedStateId = d->history.currentStateId();
     return true;
 }
 
@@ -135,6 +152,7 @@ bool EditorSession::startAnimation(const QImage& frame, const EditorVersion& exp
     d->image = frame;
     d->animated = d->full = true;
     d->history.clear();
+    d->savedStateId = 0;
     return true;
 }
 
@@ -143,6 +161,17 @@ void EditorSession::animationFrame(const QImage& frame, quint64 documentRevision
         || !isCurrent(d->version, documentRevision)) return;
     d->advance(documentRevision); // loops to the same cached frame still invalidate tickets
     d->image = frame;
+}
+
+bool EditorSession::isModified() const {
+    return d->onOwnerThread() && d->state == State::Ready
+        && d->history.currentStateId() != d->savedStateId;
+}
+
+bool EditorSession::markSaved(const EditorVersion& expected, quint64 documentRevision) {
+    if (!isCurrent(expected, documentRevision)) return false;
+    d->savedStateId = d->history.currentStateId();
+    return true;
 }
 
 bool EditorSession::canUndo() const { return d->onOwnerThread() && d->state == State::Ready && d->history.canUndo(); }

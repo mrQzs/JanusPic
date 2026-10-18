@@ -618,6 +618,14 @@ add_executable(tMainWindowEditorSession MainWindowEditorSessionTest.cpp)
 target_link_libraries(tMainWindowEditorSession PRIVATE janus::janus-ui
     janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
 add_test(NAME MainWindowEditorSession COMMAND tMainWindowEditorSession)
+foreach(_daily_test DailyMode Unsaved)
+    add_executable(tMainWindow${_daily_test} MainWindow${_daily_test}Test.cpp)
+    target_link_libraries(tMainWindow${_daily_test} PRIVATE janus::janus-ui
+        janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+    add_test(NAME MainWindow${_daily_test} COMMAND tMainWindow${_daily_test})
+    set_tests_properties(MainWindow${_daily_test} PROPERTIES TIMEOUT 120
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+endforeach()
 set_tests_properties(EditorSession MainWindowEditorSession PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
@@ -960,6 +968,22 @@ target_link_libraries(tResizeEngine PRIVATE janus::imgkernel
     janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)   # 16i:core 精度工具
 add_test(NAME ResizeEngine COMMAND tResizeEngine)
 set_tests_properties(ResizeEngine PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+add_executable(tResizeExportArtifact
+    ResizeExportArtifactTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/EncodedArtifact.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/EncodedArtifact.h
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeExportWorker.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeExportWorker.h
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeEngine.h
+)
+target_include_directories(tResizeExportArtifact PRIVATE ${CMAKE_SOURCE_DIR}/plugins/resize/src)
+target_link_libraries(tResizeExportArtifact PRIVATE janus::imgkernel
+    janus::janus-core janus::janus-base Qt6::Gui Qt6::Concurrent Qt6::Test)
+add_test(NAME ResizeExportArtifact COMMAND tResizeExportArtifact)
+set_tests_properties(ResizeExportArtifact PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # T11 片8:过渡期对照层 tAlgoParity 已随 OpenCV 退场删除,五算法点
@@ -2944,6 +2968,20 @@ if(WIN32)
     add_test(NAME OcrEngine COMMAND tOcrEngine)
     set_tests_properties(OcrEngine PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+    add_executable(tOcrDialog
+        OcrDialogTest.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.h
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
+    )
+    target_include_directories(tOcrDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
+    target_link_libraries(tOcrDialog PRIVATE janus::janus-base
+        Qt6::Widgets Qt6::Concurrent Qt6::Test windowsapp)
+    add_test(NAME OcrDialog COMMAND tOcrDialog)
+    set_tests_properties(OcrDialog PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")
 
     add_executable(tOcrPluginUi OcrPluginUiTest.cpp)
     target_link_libraries(tOcrPluginUi PRIVATE

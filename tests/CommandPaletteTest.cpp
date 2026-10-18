@@ -146,6 +146,109 @@ private slots:
         QVERIFY(sawPng && sawOpen);
     }
 
+    void appendActions_unifiesMenuAndToolbarWithStableIds() {
+        QMenuBar bar;
+        auto* view = bar.addMenu(QStringLiteral("视图"));
+        auto* fit = view->addAction(QStringLiteral("适应窗口"));
+        fit->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
+        // 同一动作出现在两个菜单，统一检索只保留一次。
+        bar.addMenu(QStringLiteral("工具"))->addAction(fit);
+        QAction fullscreen(QStringLiteral("全屏"));
+        auto commands = collectCommandsFromMenuBar(&bar, {}, {}, {});
+        QCOMPARE(commands.size(), 1);
+        appendPaletteActions(commands, {
+            {QStringLiteral("builtin/fit"), fit, QStringLiteral("视图"),
+             QStringLiteral("适应窗口 fit window")},
+            {QStringLiteral("builtin/fullscreen"), &fullscreen, QStringLiteral("视图"),
+             QStringLiteral("全屏 fullscreen")},
+        });
+        QCOMPARE(commands.size(), 2);
+        QCOMPARE(commands.first().id, QStringLiteral("builtin/fit"));
+        QCOMPARE(commands.first().action, fit);
+        QCOMPARE(commands.first().shortcut, fit->shortcut().toString(QKeySequence::NativeText));
+        QCOMPARE(rankCommands(QStringLiteral("fit window"), commands).first().action, fit);
+        QCOMPARE(rankCommands(QStringLiteral("全屏"), commands).first().action, &fullscreen);
+    }
+
+    void appendActions_keepsAncestorDisabledAndPluginCommands() {
+        QMenuBar bar;
+        auto* file = bar.addMenu(QStringLiteral("文件"));
+        auto* output = file->addMenu(QStringLiteral("输出"));
+        auto* save = output->addAction(QStringLiteral("另存为副本"));
+        output->setEnabled(false);
+        auto* plugin = bar.addMenu(QStringLiteral("插件"));
+        auto* crop = plugin->addAction(QStringLiteral("裁剪 / 旋转工作台"));
+        auto commands = collectCommandsFromMenuBar(&bar,
+            {{crop, QStringLiteral("com.janus.geometry.dialog")}}, {}, {});
+        appendPaletteActions(commands, {
+            {QStringLiteral("builtin/saveCopy"), save, QStringLiteral("文件"),
+             QStringLiteral("save copy")},
+        });
+        QCOMPARE(commands.size(), 2);
+        QVERIFY(!commands.first().enabled);
+        const auto crops = rankCommands(QStringLiteral("crop"), commands);
+        QCOMPARE(crops.size(), 1);
+        QCOMPARE(crops.first().action, crop);
+        QCOMPARE(crops.first().id, QStringLiteral("com.janus.geometry.dialog"));
+        CommandPalette pal(nullptr);
+        pal.setCommands(commands);
+        pal.popup();
+        pal.setQueryForTest(QStringLiteral("save copy"));
+        QCOMPARE(pal.commandRowCountForTest(), 0);
+        output->setEnabled(true);
+        QCOMPARE(pal.commandRowCountForTest(), 1);
+        refreshCommandActionState(commands.first());
+        QVERIFY(commands.first().enabled);
+    }
+
+    void view_tracksOriginalActionStateAndDestroyedAction() {
+        CommandPalette pal(nullptr);
+        auto* action = new QAction(QStringLiteral("适应窗口"));
+        QList<PaletteCommand> commands;
+        appendPaletteActions(commands, {
+            {QStringLiteral("builtin/fit"), action, QStringLiteral("视图"),
+             QStringLiteral("fit window")},
+        });
+        pal.setCommands(commands);
+        pal.popup();
+        QSignalSpy executions(&pal, &CommandPalette::commandExecuted);
+        QCOMPARE(pal.commandRowCountForTest(), 1);
+        action->setEnabled(false);
+        QCOMPARE(pal.commandRowCountForTest(), 0);
+        QVERIFY(!pal.activateCurrentForTest());
+        QCOMPARE(executions.count(), 0);
+        action->setEnabled(true);
+        QCOMPARE(pal.commandRowCountForTest(), 1);
+        action->setText(QStringLiteral("Fit Window"));
+        action->setShortcut(QKeySequence(QStringLiteral("Ctrl+9")));
+        QCOMPARE(pal.currentTitleForTest(), QStringLiteral("Fit Window"));
+        refreshCommandActionState(commands.first());
+        QCOMPARE(commands.first().shortcut, action->shortcut().toString(QKeySequence::NativeText));
+        delete action;
+        QVERIFY(commands.first().action.isNull());
+        QCOMPARE(pal.commandRowCountForTest(), 0);
+        QVERIFY(!pal.activateCurrentForTest());
+        QCOMPARE(executions.count(), 0);
+    }
+
+    void view_triggersSharedCheckableActionOnce() {
+        QAction fullscreen(QStringLiteral("全屏"));
+        fullscreen.setCheckable(true);
+        QSignalSpy triggered(&fullscreen, &QAction::triggered);
+        QList<PaletteCommand> commands;
+        appendPaletteActions(commands, {
+            {QStringLiteral("builtin/fullscreen"), &fullscreen, QStringLiteral("视图"),
+             QStringLiteral("fullscreen")},
+        });
+        CommandPalette pal(nullptr);
+        pal.setCommands(commands);
+        pal.popup();
+        pal.setQueryForTest(QStringLiteral("fullscreen"));
+        QVERIFY(pal.activateCurrentForTest());
+        QCOMPARE(triggered.count(), 1);
+        QVERIFY(fullscreen.isChecked());
+    }
+
     // S-CMD 片1(设计 .pal-search):搜索行=20px 放大镜+「命令」accent
     // pill+Esc kbd chip;搜索框 20px 字号缩放派生;Esc 关闭语义不变。
     void view_searchRowMatchesDesign() {

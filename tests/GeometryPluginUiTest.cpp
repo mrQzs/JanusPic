@@ -15,6 +15,7 @@
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -28,10 +29,18 @@
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QScopeGuard>
 
 using namespace janus;
 
 namespace {
+
+class DocumentChangeGuard final : public ui::IDocumentChangeUiService {
+public:
+    bool allow = false;
+    int calls = 0;
+    bool confirmDocumentChange() override { ++calls; return allow; }
+};
 
 // 64x48，上半红下半蓝：旋转/翻转后可按象限断言。
 QString writeProbeImage(const QDir& dir, const QString& name) {
@@ -380,7 +389,22 @@ void GeometryPluginUiTest::losslessJpegRotateRewritesFile() {
     QTRY_VERIFY_WITH_TIMEOUT(
         (losslessAct = findPluginActionByText(
              &window, QStringLiteral("无损旋转 JPEG 90°"))) != nullptr, 5000);
+    auto* originalGuard = ctx.services()->get<ui::IDocumentChangeUiService>();
+    DocumentChangeGuard guard;
+    ctx.services()->registerService<ui::IDocumentChangeUiService>(&guard);
+    const auto restoreGuard = qScopeGuard([&] {
+        ctx.services()->registerService<ui::IDocumentChangeUiService>(originalGuard);
+    });
+    const quint64 beforeRevision = ctx.document()->stateRevision();
     losslessAct->trigger();
+    QCOMPARE(guard.calls, 1);
+    QVERIFY(ctx.document()->isOpen());
+    QCOMPARE(ctx.document()->stateRevision(), beforeRevision);
+    QCOMPARE(ctx.document()->currentPath(), jpg);
+    QCOMPARE(QImage(jpg).size(), QSize(64, 48));
+    guard.allow = true;
+    losslessAct->trigger();
+    QCOMPARE(guard.calls, 2);
 
     // 文件本体被无损旋转：磁盘上的 JPEG 尺寸换边，文档重载后显示图同步。
     QTRY_COMPARE_WITH_TIMEOUT(QImage(jpg).size(), QSize(48, 64), 10000);

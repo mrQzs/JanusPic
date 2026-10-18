@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ResizeEngine.h"
+#include "ResizeExportWorker.h"
 
 #include <QDialog>
 #include <QImage>
@@ -20,7 +21,8 @@ class ResizeDialog final : public QDialog {
     Q_OBJECT
 public:
     explicit ResizeDialog(const QImage& source, const QString& sourcePath = {},
-                          QWidget* parent = nullptr);
+                          QWidget* parent = nullptr, resize_export::Worker* worker = nullptr);
+    ~ResizeDialog() override;
 
     QSize targetSize() const;
     resize_engine::Algorithm algorithm() const;
@@ -37,6 +39,8 @@ public:
     // 全尺寸按所选算法缩放,按格式/质量编码,可选嵌入 sRGB。
     Q_INVOKABLE bool exportTo(const QString& targetPath);
 
+    void done(int result) override;
+
 private:
     void applyPresetSize(int w, int h);   // 预设 chips(w<0=百分比)
     void syncFromWidth();    // 比例锁定时由宽推高
@@ -45,6 +49,11 @@ private:
     void updatePreview();
     void updateEstimate();      // 片11a:重启防抖(200ms 后真算)
     void updateEstimateNow();   // 小图真实编码按像素比外推体积
+    resize_export::Parameters exportParameters() const;
+    void prepareExactExport();
+    void acceptExportResult(quint64 revision, resize_export::Result result);
+    bool savePreparedExport(const QString& targetPath);
+    void invalidateExport();
 
     QImage     m_source;
     double     m_ratio = 1.0;   // 源宽/高
@@ -72,4 +81,14 @@ private:
     QPushButton* m_batchBtn = nullptr;     // 批量处理…(回调注入后显示)
     std::function<void()> m_batchLauncher;
     class QTimer* m_estimateTimer = nullptr;   // 估算防抖(WebP 编码防卡)
+    class QTimer* m_exactTimer = nullptr;
+    QPushButton* m_exportBtn = nullptr;
+    QLabel* m_exactSize = nullptr;
+    resize_export::Worker* m_exportWorker = nullptr; // plugin-owned, outlives dialogs
+    resize_export::CancelToken m_exportCancel;
+    std::shared_ptr<const resize_export::EncodedArtifact> m_artifact;
+    quint64 m_exportRevision = 0;
+    quint64 m_artifactRevision = 0;
+    qint64 m_sourceBytes = 0;
+    bool m_closed = false;
 };

@@ -2,6 +2,7 @@
 #include "AnnotationDialog.h"
 #include "janus/ui/IconRepository.h"
 #include <QApplication>
+#include <QClipboard>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -14,6 +15,7 @@
 #include <QSlider>
 #include <QCheckBox>
 #include <QToolButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace annotation {
@@ -415,9 +417,16 @@ QWidget* AnnotationDialog::buildFooter() {
     connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
     connect(clearBtn, &QPushButton::clicked, this, [this] { clearAll(); });
 
-    auto* hint = new QLabel(
+    m_outputHint = new QLabel(
         qtTrId("非破坏 · 标注存为可再编辑图层，随时改动"), bar);
-    hint->setObjectName(QStringLiteral("anFootHint"));
+    m_outputHint->setObjectName(QStringLiteral("anFootHint"));
+    m_outputHint->setWordWrap(true);
+    m_outputHintReset = new QTimer(this);
+    m_outputHintReset->setSingleShot(true);
+    m_outputHintReset->setInterval(3500);
+    connect(m_outputHintReset, &QTimer::timeout, this, [this] {
+        m_outputHint->setText(qtTrId("非破坏 · 标注存为可再编辑图层，随时改动"));
+    });
 
     auto* cancel = new QPushButton(qtTrId("取消"), bar);
     cancel->setObjectName(QStringLiteral("anCancel"));
@@ -426,6 +435,12 @@ QWidget* AnnotationDialog::buildFooter() {
     apply->setDefault(true);
     auto* exportBtn = new QPushButton(qtTrId("导出带标注副本…"), bar);
     exportBtn->setObjectName(QStringLiteral("anExportCopy"));
+    auto* copyBtn = new QPushButton(qtTrId("复制图片"), bar);
+    copyBtn->setObjectName(QStringLiteral("anCopyImage"));
+    copyBtn->setToolTip(qtTrId("复制原尺寸图片及可见标注，保留当前编辑"));
+    copyBtn->setEnabled(!m_source.isNull());
+    // Keep Ctrl+C available to the text and callout input dialogs.
+    connect(copyBtn, &QPushButton::clicked, this, &AnnotationDialog::copyImage);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(apply, &QPushButton::clicked, this, [this] { applyAndAccept(); });
     connect(exportBtn, &QPushButton::clicked, this, [this] {
@@ -436,15 +451,16 @@ QWidget* AnnotationDialog::buildFooter() {
         if (!path.isEmpty()) exportCopyTo(path);
     });
 
-    for (QPushButton* b : {undoBtn, redoBtn, clearBtn, cancel, exportBtn})
+    for (QPushButton* b : {undoBtn, redoBtn, clearBtn, cancel, copyBtn, exportBtn})
         b->setAutoDefault(false);
 
     lay->addWidget(undoBtn);
     lay->addWidget(redoBtn);
     lay->addWidget(clearBtn);
-    lay->addWidget(hint, /*stretch=*/1);
+    lay->addWidget(m_outputHint, /*stretch=*/1);
     lay->addWidget(cancel);
     lay->addWidget(apply);
+    lay->addWidget(copyBtn);
     lay->addWidget(exportBtn);
     return bar;
 }
@@ -653,6 +669,16 @@ bool AnnotationDialog::exportCopyTo(const QString& filePath) {
     const QImage out = m_doc.flatten(m_source);
     if (out.isNull()) return false;
     return out.save(filePath);
+}
+
+void AnnotationDialog::copyImage() {
+    // Compose the document, not a canvas grab: preserve source dimensions and
+    // alpha, omit hidden layers and editor overlays, and leave undo untouched.
+    const QImage out = m_doc.flatten(m_source);
+    if (out.isNull()) return;
+    QApplication::clipboard()->setImage(out);
+    m_outputHint->setText(qtTrId("已复制标注图片，可直接粘贴"));
+    m_outputHintReset->start();
 }
 
 void AnnotationDialog::applyAndAccept() {

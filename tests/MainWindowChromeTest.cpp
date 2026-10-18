@@ -28,6 +28,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolBar>
 #include <QToolButton>
 #include <QWidget>
 
@@ -55,8 +56,8 @@ class MainWindowChromeTest : public QObject {
     Q_OBJECT
 private slots:
     void brandBadgeInMenuBarLeftCorner();
-    void quickBarInMenuBarRightCorner();
-    void quickBarFindButtonTogglesFindBar();
+    void quickBarBelowMenuBar();
+    void moreMenuFindActionTogglesFindBar();
     void quickEditMenusShareCommandsAndShortcuts();
     void quickEditFollowsDocumentAndPluginLifecycle();
     void windowControlsInRightCluster();
@@ -133,9 +134,8 @@ bool isDarkPx(QRgb px) {
 
 }  // namespace
 
-// app.html 金属渐变顶栏改版:右浅区前景深色——qbar 图标 #2a2c31、窗控图标
-// 黑 60%,不随明暗主题(否则白图标在右浅区不可见);关闭键悬停 Danger 红底,
-// 图标须经 QIcon::Active 转白(Normal 深叉在红底不可读)。
+// Daily tools live on the theme-aware toolbar; window controls remain on the
+// light end of the metallic menu bar and retain their fixed dark foreground.
 void MainWindowChromeTest::menuBarChromeDarkOnLightZone() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeWhite"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
@@ -144,10 +144,13 @@ void MainWindowChromeTest::menuBarChromeDarkOnLightZone() {
 
     auto* open = window.findChild<QToolButton*>(QStringLiteral("qbOpen"));
     QVERIFY(open);
-    QVERIFY2(iconHasStroke(open->icon(), open->iconSize(), QIcon::Normal, isDarkPx),
-             "qbar 图标应为深色描边(金属渐变右浅区)");
-    QVERIFY2(!iconHasStroke(open->icon(), open->iconSize(), QIcon::Normal, isWhitePx),
-             "qbar 图标不应再是旧版白描边");
+    const QColor foreground = window.palette().color(QPalette::WindowText);
+    QVERIFY2(iconHasStroke(open->icon(), open->iconSize(), QIcon::Normal,
+                           [foreground](QRgb px) {
+        return qAbs(qRed(px) - foreground.red()) <= 3
+            && qAbs(qGreen(px) - foreground.green()) <= 3
+            && qAbs(qBlue(px) - foreground.blue()) <= 3;
+    }), "Daily toolbar icons must follow the theme foreground");
 #ifdef Q_OS_WIN
     auto* close = window.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
     QVERIFY(close);
@@ -292,7 +295,7 @@ void MainWindowChromeTest::commandPaletteDualShortcut() {
 
     QAction* palette = nullptr;
     for (QAction* a : window.findChildren<QAction*>())
-        if (a->text().contains(QStringLiteral("命令面板"))) { palette = a; break; }
+        if (a->text().contains(QStringLiteral("全部功能"))) { palette = a; break; }
     QVERIFY(palette);
     const auto keys = palette->shortcuts();
     QVERIFY(keys.contains(QKeySequence(Qt::CTRL | Qt::Key_K)));
@@ -314,30 +317,31 @@ void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
     QCOMPARE(j->text() + p->text(), QStringLiteral("JanusPic"));
 }
 
-void MainWindowChromeTest::quickBarInMenuBarRightCorner() {
+void MainWindowChromeTest::quickBarBelowMenuBar() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome2"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
     ui::MainWindow window(&ctx);
 
+    auto* bar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    QVERIFY(bar);
+    QCOMPARE(window.toolBarArea(bar), Qt::TopToolBarArea);
     QWidget* corner = window.menuBar()->cornerWidget(Qt::TopRightCorner);
-    QVERIFY(corner);   // Windows: 右簇(qbar+窗口控制);其它平台:qbar 本体
-    QVERIFY(corner->objectName() == QStringLiteral("quickBar")
-            || corner->findChild<QWidget*>(QStringLiteral("quickBar")));
-    // 关键快捷动作按钮齐全(在簇内递归查找)。
-    for (const QString& name : {QStringLiteral("qbOpen"), QStringLiteral("qbScreenshot"),
+    QVERIFY(!corner || !corner->findChild<QWidget*>(QStringLiteral("quickBar")));
+    // 日常看图工具单独占一行，窗口控制留在菜单栏右侧。
+    for (const QString& name : {QStringLiteral("qbOpen"), QStringLiteral("qbBrowse"),
                                 QStringLiteral("qbEdit"), QStringLiteral("qbPrev"),
                                 QStringLiteral("qbNext"), QStringLiteral("qbFit"),
-                                QStringLiteral("qbZoomIn"), QStringLiteral("qbRotR"),
-                                QStringLiteral("qbFind"), QStringLiteral("qbFull"),
-                                QStringLiteral("qbTheme")}) {
-        auto* b = corner->findChild<QToolButton*>(name);
+                                QStringLiteral("qbZoomIn"), QStringLiteral("qbZoomOut"),
+                                QStringLiteral("qbActual"), QStringLiteral("qbFull"),
+                                QStringLiteral("qbProperties")}) {
+        auto* b = bar->findChild<QToolButton*>(name);
         QVERIFY2(b, qPrintable(name));
         QVERIFY2(!b->icon().isNull(), qPrintable(name + " 应有矢量图标"));   // 非 Unicode 字形
     }
 }
 
-void MainWindowChromeTest::quickBarFindButtonTogglesFindBar() {
+void MainWindowChromeTest::moreMenuFindActionTogglesFindBar() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Chrome3"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
@@ -346,11 +350,15 @@ void MainWindowChromeTest::quickBarFindButtonTogglesFindBar() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    auto* find = window.findChild<QToolButton*>(QStringLiteral("qbFind"));
+    auto* more = window.findChild<QToolButton*>(QStringLiteral("qbMore"));
     auto* edit = window.findChild<QLineEdit*>(QStringLiteral("findEdit"));
-    QVERIFY(find && edit);
+    QVERIFY(more && more->menu() && edit);
+    QAction* find = nullptr;
+    for (auto* action : more->menu()->actions())
+        if (action->shortcut() == QKeySequence::Find) { find = action; break; }
+    QVERIFY(find);
     QVERIFY(!edit->isVisible());            // 查找栏默认隐藏
-    find->click();                          // qbar 查找键 → 唤出查找栏
+    find->trigger();                        // 更多中的同一查找动作 → 唤出查找栏
     QVERIFY(edit->isVisible());
 }
 
@@ -562,7 +570,8 @@ void MainWindowChromeTest::windowControlsInRightCluster() {
     QVERIFY(wc->findChild<QToolButton*>(QStringLiteral("winMinBtn")));
     QVERIFY(wc->findChild<QToolButton*>(QStringLiteral("winMaxBtn")));
     QVERIFY(wc->findChild<QToolButton*>(QStringLiteral("winCloseBtn")));
-    QVERIFY(corner->findChild<QToolButton*>(QStringLiteral("qbOpen")));   // qbar 仍在同簇
+    QVERIFY(!corner->findChild<QToolButton*>(QStringLiteral("qbOpen")));
+    QVERIFY(window.findChild<QToolBar*>(QStringLiteral("quickBar")));
 }
 
 void MainWindowChromeTest::maximizeButtonTogglesWindowState() {

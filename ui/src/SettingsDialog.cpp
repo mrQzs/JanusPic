@@ -142,7 +142,16 @@ void styleSliderValueLabel(QLabel* label) {
 // resetAssocOnboardSessionForTest 复位)。
 static bool s_assocOnboardLater = false;
 
-SettingsDialog::~SettingsDialog() = default;
+SettingsDialog::~SettingsDialog() {
+    if (m_updateInstallPending && m_updateInstallFinished)
+        m_updateInstallFinished(false);
+}
+
+void SettingsDialog::done(int result) {
+    // Closing this dialog during the asynchronous launch would destroy its
+    // completion signal receiver and leave the viewer's exit freeze stranded.
+    if (!m_updateInstallPending) QDialog::done(result);
+}
 
 SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
@@ -427,9 +436,15 @@ void SettingsDialog::retintNavIcons() {
 // SettingsGroup 自管行/行间线;跨页过滤后定位首个命中分类。
 void SettingsDialog::applySearchFilter() {
     if (!m_search || !m_stack) return;
-    const QString q = m_search->text().trimmed();
+    const QString q = m_search->text().normalized(QString::NormalizationForm_KC)
+                          .toCaseFolded().simplified();
+    const bool queryChanged = m_search->property("janusLastRankedQuery").toString() != q;
+    m_search->setProperty("janusLastRankedQuery", q);
     const QSignalBlocker navBlocker(m_nav);
     int firstMatch = -1;
+    int bestPage = -1;
+    int bestScore = -1;
+    QVector<QWidget*> bestRows(m_stack->count(), nullptr);
     bool currentMatches = false;
     for (int page = 0; page < m_stack->count(); ++page) {
         auto* scroll = qobject_cast<QScrollArea*>(m_stack->widget(page));
@@ -445,9 +460,19 @@ void SettingsDialog::applySearchFilter() {
             else if (w->property("janusHairline").toBool()) seps.push_back(w);
         }
         QVector<bool> vis(groups.size());
+        int pageScore = -1;
         for (int i = 0; i < groups.size(); ++i) {
-            vis[i] = groups.at(i)->applyFilter(q) > 0;
-            groups.at(i)->setVisible(vis.at(i));
+            auto* group = groups.at(i);
+            vis[i] = group->applyFilter(q, m_nav->item(page)->text()) > 0;
+            group->setVisible(vis.at(i));
+            if (group->bestMatchScore() > pageScore) {
+                pageScore = group->bestMatchScore();
+                bestRows[page] = group->bestMatchRow();
+            }
+        }
+        if (pageScore > bestScore) {
+            bestScore = pageScore;
+            bestPage = page;
         }
         // 组间线:仅两可见组之间(seps[i] 在 groups[i]/[i+1] 之间)。
         bool anyBefore = !vis.isEmpty() && vis.at(0);
@@ -463,13 +488,31 @@ void SettingsDialog::applySearchFilter() {
         if (matches && firstMatch < 0) firstMatch = page;
         if (page == m_stack->currentIndex()) currentMatches = matches;
     }
-    if (!currentMatches && firstMatch >= 0) {
-        m_nav->setCurrentRow(firstMatch);
-        m_stack->setCurrentIndex(firstMatch);
+    // New queries choose the strongest setting rather than the first page
+    // containing incidental text. Keep manual category navigation and an empty
+    // query stable, so clearing search never unexpectedly jumps back to page 0.
+    if (!q.isEmpty() && bestPage >= 0 && (queryChanged || !currentMatches)) {
+        m_nav->setCurrentRow(bestPage);
+        m_stack->setCurrentIndex(bestPage);
         retintNavIcons();
     }
     m_stack->setVisible(firstMatch >= 0);
     if (m_noSearchResults) m_noSearchResults->setVisible(firstMatch < 0);
+    if (!q.isEmpty() && m_stack->currentIndex() >= 0) {
+        auto* scroll = qobject_cast<QScrollArea*>(m_stack->currentWidget());
+        QWidget* row = bestRows.at(m_stack->currentIndex());
+        if (scroll && row) {
+            // Visibility changes need a layout pass before the target geometry
+            // is reliable. A newer query/category must cancel this old scroll.
+            QTimer::singleShot(0, scroll, [this, scroll, row, q] {
+                if (m_stack->currentWidget() != scroll
+                    || m_search->property("janusLastRankedQuery").toString() != q)
+                    return;
+                if (scroll->widget()->layout()) scroll->widget()->layout()->activate();
+                scroll->ensureWidgetVisible(row, 0, fontMetrics().height());
+            });
+        }
+    }
 }
 
 void SettingsDialog::changeEvent(QEvent* e) {
@@ -1214,18 +1257,26 @@ QWidget* SettingsDialog::buildGeneralPage() {
                 });
                 connect(m_updateInstaller, &UpdateInstaller::failed, this,
                         [this](const QString& error) {
+                    if (m_updateInstallPending) {
+                        m_updateInstallPending = false;
+                        if (m_updateInstallFinished) m_updateInstallFinished(false);
+                    }
                     m_updateNote->setText(
                         qtTrId("更新失败：%1").arg(error));
                     QMessageBox::warning(this, qtTrId("更新失败"), error);
                 });
                 connect(m_updateInstaller, &UpdateInstaller::ready, this,
                         [this](const QString& path) {
+                    if (!m_beforeUpdateInstall || !m_updateInstallFinished
+                        || !m_beforeUpdateInstall()) return;
+                    m_updateInstallPending = true;
                     m_updateNote->setText(qtTrId("签名校验通过，正在启动安装器…"));
                     m_updateInstaller->launchInstallerAsync(path);
                 });
                 connect(m_updateInstaller, &UpdateInstaller::launched, this,
-                        [] {
-                    QCoreApplication::quit();
+                        [this] {
+                    m_updateInstallPending = false;
+                    if (m_updateInstallFinished) m_updateInstallFinished(true);
                 });
             }
             m_updateNote->setText(qtTrId("正在下载安装器…"));

@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QMenu>
 #include <QPainter>
 #include <QPixmapCache>
 #include <QStyledItemDelegate>
@@ -430,7 +431,35 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     });
 }
 
-void CommandPalette::setCommands(const QList<PaletteCommand>& cmds) { m_commands = cmds; }
+void CommandPalette::setCommands(const QList<PaletteCommand>& cmds) {
+    for (const auto& connection : m_actionConnections)
+        disconnect(connection);
+    m_actionConnections.clear();
+    for (const auto& menu : m_observedMenus)
+        if (menu) menu->removeEventFilter(this);
+    m_observedMenus.clear();
+    m_commands = cmds;
+    QSet<QAction*> observed;
+    const auto observe = [this, &observed](QAction* action) {
+        if (!action || observed.contains(action)) return;
+        observed.insert(action);
+        const auto refresh = [this] { if (isVisible()) rebuild(); };
+        m_actionConnections.append(connect(action, &QAction::changed, this, refresh));
+        m_actionConnections.append(connect(action, &QObject::destroyed, this, refresh));
+    };
+    for (const auto& command : m_commands) {
+        observe(command.action);
+        for (const auto& menu : command.enabledMenus) {
+            if (!menu) continue;
+            observe(menu->menuAction());
+            if (!m_observedMenus.contains(menu)) {
+                menu->installEventFilter(this);
+                m_observedMenus.append(menu);
+            }
+        }
+    }
+    if (isVisible()) rebuild();
+}
 void CommandPalette::setRecentIds(const QStringList& ids)           { m_recentIds = ids; }
 
 void CommandPalette::popup() {
@@ -554,6 +583,8 @@ void CommandPalette::dismiss() { hide(); }
 
 void CommandPalette::rebuild() {
     m_list->clear();
+    for (auto& command : m_commands)
+        refreshCommandActionState(command);
     const QString q = m_search->text().trimmed();
 
     if (q.isEmpty()) {
@@ -653,22 +684,27 @@ void CommandPalette::moveSelection(int dir) {
     }
 }
 
-void CommandPalette::executeItem(QListWidgetItem* it) {
+bool CommandPalette::executeItem(QListWidgetItem* it) {
     // 仅执行被指定的可选命令行；分组头/禁用行（非 selectable）一律忽略，
     // 避免点击分组头时误触发「当前选中」的命令（Codex P2）。
-    if (!it || !(it->flags() & Qt::ItemIsSelectable)) return;
+    if (!it || !(it->flags() & Qt::ItemIsSelectable)) return false;
     const int idx = it->data(CmdIndexRole).toInt();
-    if (idx < 0 || idx >= m_commands.size()) return;
-    const PaletteCommand c = m_commands.at(idx);
-    if (!c.enabled) return;
+    if (idx < 0 || idx >= m_commands.size()) return false;
+    PaletteCommand c = m_commands.at(idx);
+    refreshCommandActionState(c);
+    if (!c.enabled || !c.action || !c.action->isEnabled()) return false;
     dismiss();
     emit commandExecuted(c.id);
     if (c.action) c.action->trigger();
+    return true;
 }
 
 void CommandPalette::executeCurrent() { executeItem(m_list->currentItem()); }
 
 bool CommandPalette::eventFilter(QObject* watched, QEvent* event) {
+    if (isVisible() && event->type() == QEvent::EnabledChange
+        && qobject_cast<QMenu*>(watched))
+        rebuild();
     if (watched == m_search && event->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(event);
         switch (ke->key()) {
@@ -703,10 +739,7 @@ QString CommandPalette::currentTitleForTest() const {
 }
 void CommandPalette::setQueryForTest(const QString& q) { m_search->setText(q); }
 bool CommandPalette::activateCurrentForTest() {
-    auto* it = m_list->currentItem();
-    if (!it || !(it->flags() & Qt::ItemIsSelectable)) return false;
-    executeCurrent();
-    return true;
+    return executeItem(m_list->currentItem());
 }
 void CommandPalette::activateRowForTest(int row) { executeItem(m_list->item(row)); }
 

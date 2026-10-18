@@ -1,12 +1,13 @@
 #pragma once
 
+#include <QAction>
 #include <QHash>
 #include <QList>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 
-class QAction;
 class QMenu;
 class QMenuBar;
 
@@ -14,14 +15,25 @@ namespace janus::ui {
 
 // 命令面板的一条命令（来自菜单栏 QAction 投影）。
 struct PaletteCommand {
-    QString  id;                 // 插件命令注册表 id；内置动作合成 "builtin/<菜单>/<标题>"
+    QString  id;                 // 插件 id 或稳定 builtin/<key>；未登记动作以菜单/标题兜底
     QString  title;              // 清洗后的可读标题
     QString  category;           // 设计分类（经 mapCategory）
     QString  shortcut;           // QKeySequence::NativeText
     QString  keywords;           // 检索关键词（拼音/英文别名，palette.js kw 转录）
     QString  pluginCode;         // 插件码徽标（如 "P13"，可搜可显示）
     bool     enabled = true;     // 对应 QAction::isEnabled()
-    QAction* action  = nullptr;  // 执行时 trigger()
+    QPointer<QAction> action;     // 复用原动作；插件卸载时自动清空
+    bool followsActionState = false; // 收集的 QAction 在显示/执行时刷新状态
+    QList<QPointer<QMenu>> enabledMenus; // 保留菜单祖先的禁用约束
+};
+
+// 菜单之外的工具栏/右键动作也可加入统一检索；不创建代理 QAction。
+// 稳定 id 不依赖翻译后的标题，keywords 可同时提供中文、英文及拼音。
+struct PaletteAction {
+    QString id;
+    QAction* action = nullptr;
+    QString category;
+    QString keywords;
 };
 
 // 供 QList::indexOf 用（按 id + action 唯一标识一条命令）。
@@ -68,5 +80,12 @@ QList<PaletteCommand> collectCommandsFromMenuBar(
     const QHash<QAction*, QString>& idByAction,
     const QSet<QMenu*>& excludeMenus,
     const QSet<QAction*>& excludeActions);
+
+// 按原 QAction 合并，避免菜单与工具栏重复；已收集动作保留祖先禁用约束。
+void appendPaletteActions(QList<PaletteCommand>& commands,
+                          const QList<PaletteAction>& actions);
+
+// 更新标题、快捷键和可用状态；销毁或禁用的原动作不能执行。
+void refreshCommandActionState(PaletteCommand& command);
 
 }  // namespace janus::ui

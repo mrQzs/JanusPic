@@ -7,12 +7,15 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IThumbnailStripUiService.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QObject>
+#include <QPointer>
 #include <QSignalBlocker>
 #include <QString>
 #include <QWidget>
@@ -159,6 +162,34 @@ private:
     }
 
     void onControlsChanged() {
+        auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        const QString filter = m_filter ? m_filter->text().trimmed() : QString();
+        const QString shown = doc && doc->isOpen() ? doc->currentPath()
+                                                   : nav ? nav->currentPath() : QString();
+        // Substring filters that retain the shown file cannot replace it.
+        // Archive paths have extraction prefixes, so use the guard there rather
+        // than guessing the logical entry name used by the navigator.
+        const bool mayReplaceImage = nav && (nav->isArchiveContext()
+            || nav->currentPath() != shown
+            || (!filter.isEmpty()
+                && !QFileInfo(shown).fileName().contains(filter, Qt::CaseInsensitive)));
+        // A new filter can select another image. Ask before changing either
+        // navigation or persisted controls so Cancel keeps the current context.
+        const bool changesFilter = nav && (filter != nav->nameFilter()
+            || nav->nameFilterMode() != janus::core::IDirectoryNavigator::NameFilterMode::Substring);
+        if (changesFilter && mayReplaceImage) {
+            const quint64 revision = doc ? doc->stateRevision() : 0;
+            QPointer<QWidget> alive(m_widget);
+            auto* guard = m_ctx->services()
+                ? m_ctx->services()->get<janus::ui::IDocumentChangeUiService>() : nullptr;
+            const bool accepted = !guard || guard->confirmDocumentChange();
+            if (!alive) return;
+            if (!accepted || (doc && doc->stateRevision() != revision)) {
+                loadSettings();
+                return;
+            }
+        }
         saveSettings();
         applyToNavigator(true);
     }

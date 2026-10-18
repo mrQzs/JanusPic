@@ -1,0 +1,274 @@
+#include "OcrDialog.h"
+
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QLabel>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <QUrl>
+#include <QtTest>
+
+#include <algorithm>
+#include <atomic>
+#include <memory>
+#include <utility>
+
+using namespace janus::ocr;
+
+namespace {
+
+struct StubOcr {
+    QVector<OcrLanguage> languages{{QStringLiteral("en-US"),
+                                    QStringLiteral("English")},
+                                   {QStringLiteral("zh-Hans-CN"),
+                                    QStringLiteral("Chinese")}};
+    QMutex mutex;
+    OcrResult result{QStringLiteral("initial text"), {}, {}};
+    QString lastLanguage;
+    std::atomic_int calls{0};
+    std::atomic_bool block{false};
+    QSemaphore entered;
+    QSemaphore release;
+
+    OcrDialog::Backend backend(const std::shared_ptr<StubOcr>& self) {
+        OcrDialog::Backend backend;
+        backend.availableLanguages = [self] { return self->languages; };
+        backend.recognize = [self](const QImage&, const QString& language) {
+            OcrResult result;
+            {
+                QMutexLocker lock(&self->mutex);
+                self->lastLanguage = language;
+                result = self->result;
+            }
+            ++self->calls;
+            self->entered.release();
+            if (self->block && !self->release.tryAcquire(1, 3000))
+                return OcrResult{{}, {}, QStringLiteral("test gate timed out")};
+            return result;
+        };
+        return backend;
+    }
+};
+
+QImage inputImage() {
+    QImage image(20, 20, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    return image;
+}
+
+template <typename T>
+T* widget(OcrDialog& dialog, const char* name) {
+    return dialog.findChild<T*>(QString::fromLatin1(name));
+}
+
+class SettingsUrlHandler final : public QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> urls;
+public slots:
+    void open(const QUrl& url) { urls.append(url); }
+};
+
+}  // namespace
+
+class OcrDialogTest final : public QObject {
+    Q_OBJECT
+private slots:
+    void noLanguageDisablesRecognitionAndShowsSetup() {
+        auto stub = std::make_shared<StubOcr>();
+        stub->languages.clear();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        QCOMPARE(dialog.state(), OcrDialog::State::NeedsLanguage);
+        QCOMPARE(stub->calls.load(), 0);
+        QVERIFY(!widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
+        QVERIFY(!widget<QComboBox>(dialog, "ocrLanguage")->isEnabled());
+        QVERIFY(!widget<QLabel>(dialog, "ocrLanguageGuidance")->isHidden());
+        QVERIFY(widget<QPushButton>(dialog, "ocrInstallLanguage")->isEnabled());
+        QVERIFY(widget<QPushButton>(dialog, "ocrRefreshLanguages")->isEnabled());
+        if (const QString path = qEnvironmentVariable("JANUS_SNAP_DIR"); !path.isEmpty()) {
+            dialog.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+            QVERIFY(dialog.grab().save(path + QStringLiteral("/ocr-needs-language.png")));
+        }
+    }
+
+    void languageSettingsOpensOnlyAfterClick() {
+        SettingsUrlHandler handler;
+        QDesktopServices::setUrlHandler(QStringLiteral("ms-settings"),
+                                       &handler, "open");
+        const auto reset = qScopeGuard([] {
+            QDesktopServices::unsetUrlHandler(QStringLiteral("ms-settings"));
+        });
+        auto stub = std::make_shared<StubOcr>();
+        stub->languages.clear();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        QVERIFY(handler.urls.isEmpty());
+        widget<QPushButton>(dialog, "ocrRefreshLanguages")->click();
+        QVERIFY(handler.urls.isEmpty());
+        widget<QPushButton>(dialog, "ocrInstallLanguage")->click();
+        QCOMPARE(handler.urls, QList<QUrl>{
+            QUrl(QStringLiteral("ms-settings:regionlanguage"))});
+    }
+
+    void settingsFailureKeepsManualInstructions() {
+        auto stub = std::make_shared<StubOcr>();
+        stub->languages.clear();
+        auto backend = stub->backend(stub);
+        backend.openLanguageSettings = [] { return false; };
+        OcrDialog dialog(inputImage(), std::move(backend));
+        widget<QPushButton>(dialog, "ocrInstallLanguage")->click();
+        QCOMPARE(dialog.state(), OcrDialog::State::NeedsLanguage);
+        QVERIFY(widget<QLabel>(dialog, "ocrStatus")->text()
+            .contains(QStringLiteral("手动打开")));
+        QVERIFY(!widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
+    }
+
+    void rescanAfterInstallKeepsEditedTextUntilExplicitRecognition() {
+        auto stub = std::make_shared<StubOcr>();
+        const auto installed = stub->languages;
+        stub->languages.clear();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        auto* text = widget<QPlainTextEdit>(dialog, "ocrText");
+        text->setPlainText(QStringLiteral("my edited draft"));
+        stub->languages = installed;
+        widget<QPushButton>(dialog, "ocrRefreshLanguages")->click();
+        QCOMPARE(dialog.state(), OcrDialog::State::Ready);
+        QCOMPARE(text->toPlainText(), QStringLiteral("my edited draft"));
+        QCOMPARE(stub->calls.load(), 0);
+        QVERIFY(widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
+        QVERIFY(widget<QLabel>(dialog, "ocrLanguageGuidance")->isHidden());
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        QCOMPARE(text->toPlainText(), QStringLiteral("initial text"));
+        QCOMPARE(stub->calls.load(), 1);
+    }
+
+    void rescanKeepsSelectedLanguageAndEdits() {
+        auto stub = std::make_shared<StubOcr>();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        auto* language = widget<QComboBox>(dialog, "ocrLanguage");
+        auto* text = widget<QPlainTextEdit>(dialog, "ocrText");
+        language->setCurrentIndex(language->findData(QStringLiteral("zh-Hans-CN")));
+        text->setPlainText(QStringLiteral("revised result"));
+        std::reverse(stub->languages.begin(), stub->languages.end());
+        widget<QPushButton>(dialog, "ocrRefreshLanguages")->click();
+        QCOMPARE(language->currentData().toString(), QStringLiteral("zh-Hans-CN"));
+        QCOMPARE(text->toPlainText(), QStringLiteral("revised result"));
+        QCOMPARE(stub->calls.load(), 1);
+    }
+
+    void selectedLanguageRemovalRequiresExplicitRetry() {
+        auto stub = std::make_shared<StubOcr>();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        auto* language = widget<QComboBox>(dialog, "ocrLanguage");
+        language->setCurrentIndex(language->findData(QStringLiteral("zh-Hans-CN")));
+        stub->languages.removeLast();
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QCOMPARE(stub->calls.load(), 1);
+        QCOMPARE(dialog.state(), OcrDialog::State::Ready);
+        QVERIFY(widget<QLabel>(dialog, "ocrStatus")->text()
+            .contains(QStringLiteral("所选语言包已不可用")));
+        QCOMPARE(language->currentData().toString(), QString{});
+        language->setCurrentIndex(language->findData(QStringLiteral("en-US")));
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        QCOMPARE(stub->calls.load(), 2);
+        QMutexLocker lock(&stub->mutex);
+        QCOMPARE(stub->lastLanguage, QStringLiteral("en-US"));
+    }
+
+    void lastLanguageRemovalAndReinstallRecoverWithoutDataLoss() {
+        auto stub = std::make_shared<StubOcr>();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        auto* text = widget<QPlainTextEdit>(dialog, "ocrText");
+        text->setPlainText(QStringLiteral("keep me"));
+        const auto installed = stub->languages;
+        stub->languages.clear();
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QCOMPARE(dialog.state(), OcrDialog::State::NeedsLanguage);
+        QCOMPARE(stub->calls.load(), 1);
+        QVERIFY(!widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
+        QCOMPARE(text->toPlainText(), QStringLiteral("keep me"));
+        stub->languages = installed;
+        widget<QPushButton>(dialog, "ocrRefreshLanguages")->click();
+        QCOMPARE(dialog.state(), OcrDialog::State::Ready);
+        QCOMPARE(text->toPlainText(), QStringLiteral("keep me"));
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        QCOMPARE(stub->calls.load(), 2);
+    }
+
+    void recognitionFailurePreservesEditsAndAllowsRetry() {
+        auto stub = std::make_shared<StubOcr>();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        auto* text = widget<QPlainTextEdit>(dialog, "ocrText");
+        text->setPlainText(QStringLiteral("keep the edited text"));
+        {
+            QMutexLocker lock(&stub->mutex);
+            stub->result = {{}, {}, QStringLiteral("mock recognition failure")};
+        }
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Error);
+        QCOMPARE(text->toPlainText(), QStringLiteral("keep the edited text"));
+        QCOMPARE(widget<QLabel>(dialog, "ocrStatus")->text(),
+                 QStringLiteral("mock recognition failure"));
+        QVERIFY(widget<QPushButton>(dialog, "ocrCopy")->isEnabled());
+        QVERIFY(widget<QPushButton>(dialog, "ocrSave")->isEnabled());
+        QVERIFY(widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
+        {
+            QMutexLocker lock(&stub->mutex);
+            stub->result = {QStringLiteral("retry succeeded"), {}, {}};
+        }
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        QCOMPARE(text->toPlainText(), QStringLiteral("retry succeeded"));
+    }
+
+    void recognitionPreventsReentryTextReplacementAndEarlyClose() {
+        auto stub = std::make_shared<StubOcr>();
+        stub->block = true;
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        const auto release = qScopeGuard([stub] { stub->release.release(); });
+        dialog.show();
+        QVERIFY(stub->entered.tryAcquire(1, 2000));
+        QCOMPARE(dialog.state(), OcrDialog::State::Recognizing);
+        QVERIFY(widget<QPlainTextEdit>(dialog, "ocrText")->isReadOnly());
+        QVERIFY(!widget<QPushButton>(dialog, "ocrRefreshLanguages")->isEnabled());
+        QVERIFY(!widget<QPushButton>(dialog, "ocrInstallLanguage")->isEnabled());
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        widget<QPushButton>(dialog, "ocrRefreshLanguages")->click();
+        QVERIFY(!dialog.close());
+        dialog.reject();
+        QVERIFY(dialog.isVisible());
+        QCOMPARE(stub->calls.load(), 1);
+        stub->release.release();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        QVERIFY(!widget<QPlainTextEdit>(dialog, "ocrText")->isReadOnly());
+        QVERIFY(dialog.close());
+    }
+
+    void languageRemovedDuringRecognitionShowsSetupAfterFailure() {
+        auto stub = std::make_shared<StubOcr>();
+        stub->block = true;
+        stub->result = {{}, {}, QStringLiteral("language removed")};
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        const auto release = qScopeGuard([stub] { stub->release.release(); });
+        QVERIFY(stub->entered.tryAcquire(1, 2000));
+        stub->languages.clear();
+        stub->release.release();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::NeedsLanguage);
+        QVERIFY(!widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
+        QVERIFY(!widget<QLabel>(dialog, "ocrLanguageGuidance")->isHidden());
+    }
+};
+
+QTEST_MAIN(OcrDialogTest)
+#include "OcrDialogTest.moc"

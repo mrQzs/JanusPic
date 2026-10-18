@@ -32,12 +32,20 @@ public:
     QImage undo();                        // 前置 canUndo();返回回退到的帧
     QImage redo();                        // 前置 canRedo();返回前进到的帧
     int  stateCount() const;              // 测试观察:含游标帧的状态总数
+    // Stable identity of the current history entry. Unlike the cursor, this
+    // survives eviction and cannot be reused by a new edit after undo.
+    quint64 currentStateId() const;
     void setBudgetBytes(qint64 bytes);
 
 private:
     void evictOverBudget();
 
-    QVector<QImage> m_states;
+    struct Entry {
+        QImage image;
+        quint64 id;
+    };
+    QVector<Entry> m_states;
+    quint64         m_nextStateId = 1;
     int             m_cursor = -1;
     qint64          m_budget;
     bool            m_baseEvicted = false;   // 片F5:原始基态(states[0])是否已被预算逐出

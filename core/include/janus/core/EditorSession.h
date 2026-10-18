@@ -62,6 +62,13 @@ public:
                         quint64 documentRevision);
     void animationFrame(const QImage& frame, quint64 documentRevision);
 
+    // Tracks pixel edits relative to the last successful save or source open.
+    // View-only transforms and animation playback do not change this baseline.
+    bool isModified() const;
+    // Call only after the exact captured version was successfully written.
+    // A stale save completion must never clear newer edits.
+    bool markSaved(const EditorVersion& expected, quint64 documentRevision);
+
     bool canUndo() const;
     bool canRedo() const;
     QImage undo(quint64 documentRevision);

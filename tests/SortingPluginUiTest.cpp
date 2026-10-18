@@ -7,6 +7,8 @@
 #include "janus/core/ThemeStyleSheet.h"   // S-MAIN:真 QSS 像素级勾断言
 #include "janus/core/ThemeTokens.h"
 #include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 
 #include <QtTest>
 #include <QAbstractItemModel>
@@ -24,10 +26,19 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QTemporaryDir>
+#include <QScopeGuard>
+#include <QSignalBlocker>
 
 using namespace janus;
 
 namespace {
+
+class DocumentChangeGuard final : public ui::IDocumentChangeUiService {
+public:
+    bool allow = false;
+    int calls = 0;
+    bool confirmDocumentChange() override { ++calls; return allow; }
+};
 
 QString writeImage(const QDir& dir, const QString& name, int bytesHint, QColor color) {
     QImage image(64, 64, QImage::Format_RGB32);
@@ -166,7 +177,23 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
                           QStringLiteral("cat-small.png")}));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 2000);
 
+    auto* originalGuard = ctx.services()->get<ui::IDocumentChangeUiService>();
+    DocumentChangeGuard guard;
+    ctx.services()->registerService<ui::IDocumentChangeUiService>(&guard);
+    const auto restoreGuard = qScopeGuard([&] {
+        ctx.services()->registerService<ui::IDocumentChangeUiService>(originalGuard);
+    });
+    const QString previousPath = ctx.navigator()->currentPath();
+    filter->setText(QStringLiteral("dog"));
+    QCOMPARE(guard.calls, 1);
+    QCOMPARE(ctx.navigator()->currentPath(), previousPath);
+    QCOMPARE(ctx.navigator()->count(), 3);
+    QVERIFY(ctx.navigator()->nameFilter().isEmpty());
+    QVERIFY(filter->text().isEmpty());
+    QVERIFY(cfg.get(QStringLiteral("plugins/sorting/filter"), {}).toString().isEmpty());
+    guard.allow = true;
     filter->setText(QStringLiteral("cat"));
+    QCOMPARE(guard.calls, 1); // current cat remains visible: no leave confirmation
     QTRY_COMPARE_WITH_TIMEOUT(ctx.navigator()->count(), 2, 2000);
     QCOMPARE(ctx.navigator()->unfilteredCount(), 3);
     QCOMPARE(navigatorNames(ctx.navigator()),
@@ -174,6 +201,25 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
                           QStringLiteral("cat-small.png")}));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, 2000);
     QCOMPARE(cfg.get(QStringLiteral("plugins/sorting/filter"), {}).toString(), QStringLiteral("cat"));
+
+    // The main Find bar may have installed the same text in Regex mode.
+    // Changing sort controls switches it back to Substring and can replace the
+    // shown image, so this also needs confirmation before touching navigation.
+    writeImage(dir, QStringLiteral("[ab].png"), 5, QColor(10, 20, 30));
+    ctx.navigator()->refresh();
+    ctx.navigator()->setNameFilter(QStringLiteral("[ab]"),
+        core::IDirectoryNavigator::NameFilterMode::Regex);
+    const QString beforeModeChange = ctx.navigator()->currentPath();
+    {
+        const QSignalBlocker blocked(filter);
+        filter->setText(QStringLiteral("[ab]"));
+    }
+    guard.allow = false;
+    desc->setChecked(!desc->isChecked());
+    QCOMPARE(guard.calls, 2);
+    QCOMPARE(ctx.navigator()->currentPath(), beforeModeChange);
+    QCOMPARE(ctx.navigator()->nameFilter(), QStringLiteral("[ab]"));
+    QCOMPARE(ctx.navigator()->nameFilterMode(), core::IDirectoryNavigator::NameFilterMode::Regex);
 }
 
 int main(int argc, char** argv) {

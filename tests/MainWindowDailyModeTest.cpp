@@ -1,0 +1,428 @@
+#include "janus/ui/MainWindow.h"
+#include "janus/ui/IImageEditUiService.h"
+#include "janus/ui/ThemeService.h"
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/ServiceLocator.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QDockWidget>
+#include <QDir>
+#include <QImage>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMenuBar>
+#include <QTemporaryDir>
+#include <QScopeGuard>
+#include <QTimer>
+#include <QToolBar>
+#include <QToolButton>
+
+using namespace janus;
+
+namespace {
+class Config final : public base::IConfigStore {
+public:
+    QVariant get(const QString& key, const QVariant& fallback = {}) const override {
+        return values.value(key, fallback);
+    }
+    void set(const QString& key, const QVariant& value) override { values.insert(key, value); }
+    void remove(const QString& key) override { values.remove(key); }
+    void sync() override {}
+    QHash<QString, QVariant> values;
+};
+
+bool menuContains(const QList<QAction*>& actions, const QAction* expected) {
+    for (auto* action : actions) {
+        if (action == expected) return true;
+        if (action->menu() && menuContains(action->menu()->actions(), expected)) return true;
+    }
+    return false;
+}
+
+bool menuHasLabel(const QMenu* menu, const QString& label) {
+    for (auto* action : menu->actions())
+        if (action->text().contains(label)) return true;
+    return false;
+}
+
+QAction* hudAction(ui::MainWindow& window) {
+    for (auto* action : window.findChildren<QAction*>())
+        if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_H)) return action;
+    return nullptr;
+}
+
+void captureDailyWindow(ui::MainWindow& window, core::CoreContext& ctx,
+                        Config& cfg, const QString& name) {
+    const QString directory = qEnvironmentVariable("JANUS_DAILY_CAPTURE_DIR");
+    if (directory.isEmpty()) return;
+    QVERIFY(QDir().mkpath(directory));
+    const auto oldPalette = qApp->palette();
+    const auto oldFont = qApp->font();
+    const auto oldStyle = qApp->styleSheet();
+    const auto oldMode = cfg.get(QStringLiteral("theme/mode"));
+    ui::ThemeService theme(&cfg, ctx.eventBus());
+    ctx.services()->registerService<plugin::IThemeService>(&theme);
+    const auto restore = qScopeGuard([&] {
+        ctx.services()->unregisterService<plugin::IThemeService>();
+        qApp->setStyleSheet(oldStyle);
+        qApp->setPalette(oldPalette);
+        qApp->setFont(oldFont);
+        if (oldMode.isValid()) cfg.set(QStringLiteral("theme/mode"), oldMode);
+        else cfg.remove(QStringLiteral("theme/mode"));
+    });
+    for (auto mode : {plugin::ThemeMode::Light, plugin::ThemeMode::Dark}) {
+        theme.setMode(mode);
+        theme.apply();
+        QCoreApplication::processEvents();
+        const QString suffix = mode == plugin::ThemeMode::Light
+            ? QStringLiteral("-light.png") : QStringLiteral("-dark.png");
+        QVERIFY(window.grab().save(QDir(directory).filePath(name + suffix)));
+    }
+}
+
+const QStringList actionButtons{
+    QStringLiteral("qbOpen"), QStringLiteral("qbBrowse"),
+    QStringLiteral("qbPrev"), QStringLiteral("qbNext"),
+    QStringLiteral("qbFit"), QStringLiteral("qbActual"),
+    QStringLiteral("qbZoomOut"), QStringLiteral("qbZoomIn"),
+    QStringLiteral("qbProperties"), QStringLiteral("qbFull")};
+}
+
+class MainWindowDailyModeTest final : public QObject {
+    Q_OBJECT
+private slots:
+    void defaultLayoutAndSharedActions();
+    void narrowWindowKeepsToolbarReachable();
+    void moreMenuKeepsOccasionalTools();
+    void restoreLayoutPreservesPreferencesAndEdits();
+    void paletteEditingFollowsImageReadiness();
+};
+
+void MainWindowDailyModeTest::defaultLayoutAndSharedActions() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1400, 850);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* toolbar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    QVERIFY(toolbar);
+    QCOMPARE(window.toolBarArea(toolbar), Qt::TopToolBarArea);
+    QVERIFY(toolbar->isVisible());
+    const QRect menuRect(window.menuBar()->mapTo(&window, QPoint()), window.menuBar()->size());
+    const QRect toolbarRect(toolbar->mapTo(&window, QPoint()), toolbar->size());
+    QVERIFY(toolbarRect.top() > menuRect.bottom());
+    QVERIFY(!toolbar->isMovable());
+
+    auto* mode = toolbar->findChild<QToolButton*>(QStringLiteral("qbMode"));
+    QVERIFY(mode && mode->menu());
+    QVERIFY(mode->text().contains(QStringLiteral("日常看图")));
+    QCOMPARE(mode->menu()->objectName(), QStringLiteral("dailyModeMenu"));
+    auto* restore = window.findChild<QAction*>(QStringLiteral("actRestoreDailyLayout"));
+    QVERIFY(restore && mode->menu()->actions().contains(restore));
+
+    for (const auto& name : actionButtons) {
+        auto* button = toolbar->findChild<QToolButton*>(name);
+        QVERIFY2(button, qPrintable(name));
+        QVERIFY2(button->defaultAction(), qPrintable(name + QStringLiteral(" must reuse an action")));
+        QVERIFY2(menuContains(window.menuBar()->actions(), button->defaultAction()), qPrintable(name));
+    }
+    auto* edit = toolbar->findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(edit && edit->menu());
+    QCOMPARE(edit->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    QVERIFY(dock && dock->isVisible());
+    QCOMPARE(window.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+    auto* hud = hudAction(window);
+    QVERIFY(hud && hud->isCheckable());
+    QVERIFY(!hud->isChecked());
+    captureDailyWindow(window, ctx, cfg, QStringLiteral("daily-wide"));
+}
+
+void MainWindowDailyModeTest::narrowWindowKeepsToolbarReachable() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QImage source(64, 48, QImage::Format_RGB32);
+    source.fill(QColor(40, 100, 180));
+    const QString path = temp.filePath(QStringLiteral("daily-narrow.png"));
+    QVERIFY(source.save(path));
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    plugin::Command crop;
+    crop.id = QStringLiteral("com.janus.geometry.crop-rotate");
+    crop.title = QStringLiteral("裁剪");
+    crop.trigger = [] {};
+    ui::MainWindow window(&ctx);
+    QVERIFY(ctx.commands()->registerCommand(crop));
+    window.resize(520, 540);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openImage(path);
+    auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(editButton);
+    QTRY_VERIFY_WITH_TIMEOUT(editButton->isEnabled(), 5000);
+
+    auto* toolbar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    QVERIFY(toolbar);
+    QVERIFY(toolbar->width() <= window.width());
+    const auto menuBottom = window.menuBar()->mapTo(&window, window.menuBar()->rect().bottomLeft()).y();
+    QVERIFY(toolbar->mapTo(&window, QPoint()).y() > menuBottom);
+
+    QList<QRect> visibleRects;
+    QList<QMenu*> hiddenMenus;
+    QList<QToolButton*> hiddenButtons;
+    QList<QToolButton*> hiddenMenuButtons;
+    bool hiddenButton = false;
+    QStringList names = actionButtons;
+    names << QStringLiteral("qbMode") << QStringLiteral("qbEdit") << QStringLiteral("qbMore");
+    for (const auto& name : names) {
+        auto* button = toolbar->findChild<QToolButton*>(name);
+        QVERIFY2(button, qPrintable(name));
+        if (!button->isVisible()) {
+            hiddenButton = true;
+            hiddenButtons.append(button);
+            if (button->menu()) {
+                hiddenMenus.append(button->menu());
+                hiddenMenuButtons.append(button);
+            }
+            continue;
+        }
+        const QRect rect(button->mapTo(toolbar, QPoint()), button->size());
+        QVERIFY2(toolbar->rect().contains(rect), qPrintable(name));
+        for (const auto& other : visibleRects) QVERIFY(!rect.intersects(other));
+        visibleRects.append(rect);
+    }
+    if (hiddenButton) {
+        auto* extension = toolbar->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button"));
+        QVERIFY2(extension && extension->isVisible(), "Hidden daily tools need the toolbar overflow button");
+        QTimer popupTimeout;
+        popupTimeout.setSingleShot(true);
+        popupTimeout.setInterval(3000);
+        connect(&popupTimeout, &QTimer::timeout, &window, [] {
+            if (auto* popup = QApplication::activePopupWidget()) popup->close();
+        });
+        if (extension->menu() && !hiddenMenus.isEmpty()) {
+            bool inspected = false;
+            bool menusReachable = false;
+            QTimer::singleShot(0, &window, [&] {
+                auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                inspected = popup != nullptr;
+                if (!popup) return;
+                menusReachable = true;
+                for (auto* hiddenMenu : hiddenMenus) {
+                    bool reachable = menuContains(popup->actions(), hiddenMenu->menuAction());
+                    for (auto* action : popup->actions())
+                        reachable |= action->menu() == hiddenMenu;
+                    // QWidgetAction is also acceptable when it really supplies
+                    // a visible menu button to the overflow popup.
+                    for (auto* button : popup->findChildren<QToolButton*>())
+                        reachable |= button->isVisible() && button->menu() == hiddenMenu;
+                    menusReachable &= reachable;
+                }
+                popup->close();
+            });
+            popupTimeout.start();
+            QTest::mouseClick(extension, Qt::LeftButton);
+            popupTimeout.stop();
+            QCoreApplication::processEvents();
+            QVERIFY(inspected);
+            QVERIFY2(menusReachable, "Overflow must keep Edit / More popup tools reachable");
+        } else if (!extension->menu()) {
+            // Docked QMainWindow toolbars normally expand into multiple rows.
+            // showMenu() is a no-op in that mode: exercise the actual button.
+            QTest::mouseClick(extension, Qt::LeftButton);
+            for (auto* button : hiddenButtons)
+                QTRY_VERIFY2(button->isVisible(), qPrintable(button->objectName()));
+            for (auto* button : hiddenMenuButtons) {
+                if (!button->isVisible()) {
+                    QTest::mouseClick(extension, Qt::LeftButton);
+                    QTRY_VERIFY(button->isVisible());
+                }
+                QVERIFY2(button->isEnabled(), qPrintable(button->objectName()));
+                bool opened = false;
+                QTimer::singleShot(0, &window, [&] {
+                    auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                    opened = popup && popup == button->menu();
+                    if (popup) popup->close();
+                });
+                popupTimeout.start();
+                QTest::mouseClick(button, Qt::LeftButton);
+                popupTimeout.stop();
+                QCoreApplication::processEvents();
+                QVERIFY2(opened, qPrintable(button->objectName() + QStringLiteral(" menu must open")));
+            }
+            if (extension->isChecked()) QTest::mouseClick(extension, Qt::LeftButton);
+            QTRY_VERIFY(!extension->isChecked());
+        }
+    }
+    captureDailyWindow(window, ctx, cfg, QStringLiteral("daily-narrow"));
+}
+
+void MainWindowDailyModeTest::moreMenuKeepsOccasionalTools() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    auto* more = window.findChild<QToolButton*>(QStringLiteral("qbMore"));
+    QVERIFY(more && more->menu());
+    QCOMPARE(more->menu()->objectName(), QStringLiteral("dailyMoreMenu"));
+    for (const auto& label : {QStringLiteral("幻灯片"), QStringLiteral("打印"),
+                              QStringLiteral("壁纸"), QStringLiteral("复制文件"),
+                              QStringLiteral("全部功能")})
+        QVERIFY2(menuHasLabel(more->menu(), label), qPrintable(label));
+
+    auto* copyFile = window.findChild<QAction*>(QStringLiteral("actEditCopyFile"));
+    QVERIFY(copyFile && menuContains(more->menu()->actions(), copyFile));
+    QVERIFY(!copyFile->isEnabled());
+}
+
+void MainWindowDailyModeTest::restoreLayoutPreservesPreferencesAndEdits() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QImage source(64, 48, QImage::Format_ARGB32);
+    source.fill(Qt::blue);
+    const QString path = temp.filePath(QStringLiteral("daily.png"));
+    QVERIFY(source.save(path));
+    Config cfg;
+    cfg.set(QStringLiteral("ui/thumbStripVisible"), false);
+    cfg.set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("top"));
+    cfg.set(QStringLiteral("ui/hudEnabled"), true);
+    cfg.set(QStringLiteral("ui/general/language"), QStringLiteral("en_US"));
+    cfg.set(QStringLiteral("theme/mode"), 1);
+    cfg.set(QStringLiteral("ui/appearance/checkerboard"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    plugin::Command crop;
+    crop.id = QStringLiteral("com.janus.geometry.crop-rotate");
+    crop.title = QStringLiteral("裁剪");
+    crop.trigger = [] {};
+    ui::MainWindow window(&ctx);
+    QVERIFY(ctx.commands()->registerCommand(crop));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    window.openImage(path);
+    QTRY_VERIFY_WITH_TIMEOUT(edit->captureSnapshot().isValid(), 5000);
+    const auto original = edit->captureSnapshot();
+    QImage changed = source;
+    changed.fill(Qt::red);
+    QVERIFY(edit->applyImage(changed, edit->captureSnapshot().version));
+    const auto edited = edit->captureSnapshot();
+    auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(editButton && editButton->isEnabled());
+    QVERIFY(editButton->text().contains(QStringLiteral("未保存")));
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    QVERIFY(dock && !dock->isVisible());
+    QCOMPARE(window.dockWidgetArea(dock), Qt::TopDockWidgetArea);
+    auto* hud = hudAction(window);
+    QVERIFY(hud && hud->isChecked());
+
+    auto* restore = window.findChild<QAction*>(QStringLiteral("actRestoreDailyLayout"));
+    QVERIFY(restore);
+    restore->trigger();
+    QVERIFY(dock->isVisible());
+    QCOMPARE(window.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+    QVERIFY(!hud->isChecked());
+    QVERIFY(cfg.get(QStringLiteral("ui/thumbStripVisible")).toBool());
+    QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripArea")).toString(), QStringLiteral("bottom"));
+    QVERIFY(!cfg.get(QStringLiteral("ui/hudEnabled")).toBool());
+    QCOMPARE(cfg.get(QStringLiteral("ui/general/language")).toString(), QStringLiteral("en_US"));
+    QCOMPARE(cfg.get(QStringLiteral("theme/mode")).toInt(), 1);
+    QVERIFY(cfg.get(QStringLiteral("ui/appearance/checkerboard")).toBool());
+    const auto after = edit->captureSnapshot();
+    QVERIFY(after.version == edited.version);
+    QCOMPARE(after.image, edited.image);
+    QCOMPARE(after.path, edited.path);
+    QVERIFY(editButton->text().contains(QStringLiteral("未保存")));
+    captureDailyWindow(window, ctx, cfg, QStringLiteral("daily-edited"));
+    QVERIFY(editButton->text().contains(QStringLiteral("未保存")));
+    QVERIFY(edit->undo());
+    QCOMPARE(edit->currentImage(), original.image);
+    QVERIFY(!editButton->text().contains(QStringLiteral("未保存")));
+}
+
+void MainWindowDailyModeTest::paletteEditingFollowsImageReadiness() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QImage source(64, 48, QImage::Format_RGB32);
+    source.fill(Qt::blue);
+    const QString path = temp.filePath(QStringLiteral("daily-palette.png"));
+    QVERIFY(source.save(path));
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    int executions = 0;
+    ui::MainWindow window(&ctx);
+    plugin::Command crop;
+    crop.id = QStringLiteral("com.janus.geometry.crop-rotate");
+    crop.title = QStringLiteral("DailyCropProbeUnique");
+    crop.trigger = [&] { ++executions; };
+    QVERIFY(ctx.commands()->registerCommand(crop));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const auto registeredAction = [&]() -> QAction* {
+        for (auto* action : window.findChildren<QAction*>())
+            if (action->text() == crop.title) return action;
+        return nullptr;
+    };
+    QTRY_VERIFY(registeredAction());
+    QVERIFY(registeredAction()->isEnabled());
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(edit && editButton);
+    QVERIFY(!editButton->isEnabled());
+
+    QVERIFY(QMetaObject::invokeMethod(&window, "onCommandPalette", Qt::DirectConnection));
+    auto* palette = window.findChild<QWidget*>(QStringLiteral("commandPalette"));
+    auto* search = window.findChild<QLineEdit*>(QStringLiteral("cmdPaletteSearch"));
+    auto* list = window.findChild<QListWidget*>(QStringLiteral("cmdPaletteList"));
+    QVERIFY(palette && search && list);
+    const auto executableRows = [&] {
+        int count = 0;
+        for (int row = 0; row < list->count(); ++row)
+            if (list->item(row)->flags() & Qt::ItemIsSelectable) ++count;
+        return count;
+    };
+    search->setText(crop.title);
+    QCOMPARE(executableRows(), 0);
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(executions, 0);
+    QVERIFY(palette->isVisible());
+    QVERIFY(cfg.get(QStringLiteral("ui/palette/recentIds")).toStringList().isEmpty());
+
+    window.openImage(path);
+    QTRY_VERIFY_WITH_TIMEOUT(edit->captureSnapshot().isValid(), 5000);
+    QTRY_VERIFY(editButton->isEnabled());
+    QVERIFY(QMetaObject::invokeMethod(&window, "onCommandPalette", Qt::DirectConnection));
+    search->setText(crop.title);
+    QCOMPARE(executableRows(), 1);
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(executions, 1);
+    QVERIFY(!palette->isVisible());
+    QCOMPARE(cfg.get(QStringLiteral("ui/palette/recentIds")).toStringList(), QStringList{crop.id});
+
+    // A visible result must also lose its enabled state when the image closes.
+    QVERIFY(QMetaObject::invokeMethod(&window, "onCommandPalette", Qt::DirectConnection));
+    search->setText(crop.title);
+    QCOMPARE(executableRows(), 1);
+    ctx.document()->close();
+    QTRY_VERIFY(!editButton->isEnabled());
+    QTRY_COMPARE(executableRows(), 0);
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(executions, 1);
+    QVERIFY(registeredAction()->isEnabled());
+}
+
+QTEST_MAIN(MainWindowDailyModeTest)
+#include "MainWindowDailyModeTest.moc"

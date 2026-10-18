@@ -31,6 +31,7 @@
 #include <QRadioButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QTemporaryDir>
@@ -40,6 +41,7 @@
 #include <QSpinBox>
 #include <QToolButton>
 #include <QValidator>
+#include <QVBoxLayout>
 #include <QRegularExpression>
 #include <QtTest/QtTest>
 
@@ -2138,6 +2140,96 @@ private slots:
         QVERIFY(copies->isVisibleTo(&dlg));
     }
 
+    void settingsGroupSearchCombinesFieldsAndRequiresAllTerms() {
+        janus::ui::SettingsGroup group(QStringLiteral("Advanced"), {});
+        auto* language = new QComboBox;
+        language->addItems({QStringLiteral("English"), QStringLiteral("Chinese")});
+        QWidget* languageRow = group.addRow(QStringLiteral("Display language"),
+                                            QStringLiteral("Restart required"), language);
+        languageRow->setProperty("janusSearchKeywords", QStringList{QStringLiteral("locale")});
+        auto* browse = new QPushButton(QStringLiteral("Browse"));
+        QWidget* folderRow = group.addRow(QStringLiteral("Folder"),
+                                          QStringLiteral("Image destination"), browse);
+        QCOMPARE(group.applyFilter(QStringLiteral("DISPLAY　ＬＯＣＡＬＥ\tEnglish restart advanced general"),
+                                   QStringLiteral("General")), 1);
+        QCOMPARE(group.bestMatchRow(), languageRow);
+        QVERIFY(group.bestMatchScore() > 0);
+        QVERIFY(!languageRow->isHidden());
+        QVERIFY(folderRow->isHidden());
+        // Matching some tokens cannot expose an unrelated row.
+        QCOMPARE(group.applyFilter(QStringLiteral("display missing-token")), 0);
+        QCOMPARE(group.bestMatchScore(), -1);
+        QVERIFY(!group.bestMatchRow());
+        QCOMPARE(group.applyFilter(QStringLiteral("folder browse destination")), 1);
+        QCOMPARE(group.bestMatchRow(), folderRow);
+        QCOMPARE(group.applyFilter(QString()), 2);
+    }
+
+    void searchCombinesRealLanguageAndPaperOptionFields() {
+        SettingsDialog dlg(m_ctx);
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        auto* language = dlg.findChild<QComboBox*>(QStringLiteral("interfaceLanguage"));
+        auto* paper = dlg.findChild<QComboBox*>(QStringLiteral("printDefaultPaper"));
+        QVERIFY(search && nav && language && paper);
+        const int oldLanguage = language->currentIndex();
+        const int oldPaper = paper->currentIndex();
+        nav->setCurrentRow(3);
+        // Page path + English alias + combo option + description, in one query.
+        search->setText(QStringLiteral("常规 LANGUAGE\tEnglish 重启"));
+        QCOMPARE(nav->currentRow(), 0);
+        QVERIFY(language->isVisibleTo(&dlg));
+        search->setText(QStringLiteral("打印　ｌｅｔｔｅｒ"));
+        QCOMPARE(nav->currentRow(), nav->count() - 1);
+        QVERIFY(paper->isVisibleTo(&dlg));
+        QVERIFY(!dlg.findChild<QSpinBox*>(QStringLiteral("printDefaultCopies"))->isVisibleTo(&dlg));
+        // Finding a nonselected option must not select it or write preferences.
+        QCOMPARE(language->currentIndex(), oldLanguage);
+        QCOMPARE(paper->currentIndex(), oldPaper);
+    }
+
+    void searchChoosesBestPageAndScrollsToBestRow() {
+        SettingsDialog dlg(m_ctx);
+        dlg.resize(850, 420);
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        auto* stack = dlg.findChild<QStackedWidget*>();
+        QVERIFY(search && nav && stack);
+        auto* firstPage = qobject_cast<QScrollArea*>(stack->widget(0));
+        auto* targetPage = qobject_cast<QScrollArea*>(stack->widget(3));
+        QVERIFY(firstPage && targetPage);
+        const QString query = QStringLiteral("needle-ranking-fixture");
+        auto* incidental = new janus::ui::SettingsGroup(QStringLiteral("Incidental"), {});
+        incidental->addRow(QStringLiteral("Unrelated title"), query, new QCheckBox);
+        firstPage->widget()->layout()->addWidget(incidental);
+        auto* target = new janus::ui::SettingsGroup(QStringLiteral("Search ranking"), {});
+        // Matching descriptions remain visible above the exact title match,
+        // making scrolling necessary rather than merely checking the page ID.
+        for (int i = 0; i < 18; ++i)
+            target->addRow(QStringLiteral("Other setting %1").arg(i), query, new QCheckBox);
+        QWidget* bestRow = target->addRow(query, {}, new QCheckBox);
+        targetPage->widget()->layout()->addWidget(target);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        nav->setCurrentRow(0);
+        search->setText(query);
+        QCOMPARE(nav->currentRow(), 3);
+        QVERIFY(nav->item(0)->flags() & Qt::ItemIsEnabled);
+        QCOMPARE(target->bestMatchRow(), bestRow);
+        QVERIFY(target->bestMatchScore() > incidental->bestMatchScore());
+        QTRY_VERIFY_WITH_TIMEOUT(targetPage->verticalScrollBar()->value() > 0, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(targetPage->viewport()->rect().intersects(
+            QRect(bestRow->mapTo(targetPage->viewport(), QPoint()), bestRow->size())), 3000);
+        // Existing matching categories remain selectable; the same query must
+        // not immediately force the user back to the strongest category.
+        nav->setCurrentRow(0);
+        QCOMPARE(nav->currentRow(), 0);
+        nav->setCurrentRow(3);
+        search->clear();
+        QCOMPARE(nav->currentRow(), 3);
+        QCOMPARE(stack->currentIndex(), 3);
+    }
+
     void languageSearchAcrossPages_data() {
         QTest::addColumn<QString>("uiLanguage");
         QTest::addColumn<QString>("query");
@@ -2145,6 +2237,8 @@ private slots:
         QTest::newRow("Chinese UI, Chinese query") << QStringLiteral("zh_CN") << QStringLiteral("语言");
         QTest::newRow("English UI, Chinese query") << QStringLiteral("en_US") << QStringLiteral("中文");
         QTest::newRow("English UI, English query") << QStringLiteral("en_US") << QStringLiteral("language");
+        QTest::newRow("Chinese UI, full-width English query") << QStringLiteral("zh_CN") << QStringLiteral("　ＬａＮｇＵａＧｅ　");
+        QTest::newRow("English UI, full-width English query") << QStringLiteral("en_US") << QStringLiteral("ＬＡＮＧＵＡＧＥ");
     }
 
     void languageSearchAcrossPages() {

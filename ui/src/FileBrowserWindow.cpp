@@ -1,4 +1,5 @@
 #include "janus/ui/FileBrowserWindow.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 
 #include "ArchiveModeBar.h"
 #include "ArchiveTreePanel.h"
@@ -8,6 +9,7 @@
 #include "NavigationHistory.h"
 
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <algorithm>
 #include "CullStore.h"
 #include "FileInfoPanel.h"
@@ -145,6 +147,7 @@ struct FileBrowserWindow::Impl {
     std::shared_ptr<std::atomic_bool> fileOpCancel;
     std::shared_ptr<std::atomic_int> fileOpProgress;
     bool fileOpRunning = false;
+    bool fileOpPreparing = false;
     bool closeWhenIdle = false;
     bool thumbnailsSuspended = true;
 
@@ -172,6 +175,37 @@ struct FileBrowserWindow::Impl {
 };
 
 namespace {
+
+bool sameDiskPath(const QString& a, const QString& b) {
+    if (a.isEmpty() || b.isEmpty()) return false;
+#ifdef Q_OS_WIN
+    constexpr auto sensitivity = Qt::CaseInsensitive;
+#else
+    constexpr auto sensitivity = Qt::CaseSensitive;
+#endif
+    return QString::compare(QFileInfo(a).absoluteFilePath(),
+                            QFileInfo(b).absoluteFilePath(), sensitivity) == 0;
+}
+
+// Only an operation touching the viewer's document needs its edit guard.
+// Confirmation may run a save dialog: a changed document identity cancels the
+// stale browser operation instead of closing whichever image is now current.
+bool confirmAffectedDocument(janus::core::ICoreContext* ctx,
+                             const QStringList& affectedPaths) {
+    auto* document = ctx ? ctx->document() : nullptr;
+    if (!document || !document->isOpen()) return true;
+    const QString path = document->currentPath();
+    if (std::none_of(affectedPaths.cbegin(), affectedPaths.cend(),
+                     [&path](const QString& affected) { return sameDiskPath(path, affected); }))
+        return true;
+    auto* guard = ctx->services()
+        ? ctx->services()->get<IDocumentChangeUiService>() : nullptr;
+    if (!guard) return true;
+    const auto revision = document->stateRevision();
+    if (!guard->confirmDocumentChange()) return false;
+    return ctx->document() == document && document->isOpen()
+        && document->currentPath() == path && document->stateRevision() == revision;
+}
 
 // 浏览专属面板的小补充样式表:背景/边框/文字均由 token 派生,随主题重建。
 // 作为自由函数实现(公开头文件按契约固定,不能新增成员声明)。
@@ -587,7 +621,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             auto* document = d->ctx ? d->ctx->document() : nullptr;
             if (document && !document->isOpen() && !openPath.isEmpty()
                 && (result.kind == BrowserFileOpKind::Move || deleting)) {
-                const bool completed = result.succeeded.contains(openPath);
+                const bool completed = std::any_of(
+                    result.succeeded.cbegin(), result.succeeded.cend(),
+                    [&openPath](const QString& path) { return sameDiskPath(path, openPath); });
                 if (!completed && QFileInfo::exists(openPath)) {
                     // 取消/失败：恢复原图；不要覆盖操作期间用户主动打开的新图。
                     document->open(openPath);
@@ -595,7 +631,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                     // 成功：与看图窗文件操作一致，在源目录续看最近邻，而不是
                     // 跳到目标文件夹。navigator 不是该源时不擅自改其上下文。
                     if (auto* nav = d->ctx ? d->ctx->navigator() : nullptr;
-                        nav && nav->currentPath() == openPath) {
+                        nav && sameDiskPath(nav->currentPath(), openPath)) {
                         nav->refresh();
                         const QString next = nav->currentPath();
                         if (!next.isEmpty()) document->open(next);
@@ -678,7 +714,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     renameAct->setShortcut(QKeySequence(Qt::Key_F2));
     d->renameAct = renameAct;
     connect(renameAct, &QAction::triggered, this, [this, selectedDiskEntries] {
-        if (d->fileOpRunning) return;
+        if (d->fileOpRunning || d->fileOpPreparing) return;
+        const QScopedValueRollback preparing(d->fileOpPreparing, true);
         const auto files = selectedDiskEntries();
         if (files.size() != 1) return;
         const QFileInfo source(files.first().path);
@@ -731,8 +768,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             }
         }
 
+        if (!confirmAffectedDocument(d->ctx, {source.filePath()})
+            || !QFileInfo(source.filePath()).isFile()) return;
         auto* document = d->ctx ? d->ctx->document() : nullptr;
-        const bool wasOpen = document && document->currentPath() == source.filePath();
+        const bool wasOpen = document && document->isOpen()
+            && sameDiskPath(document->currentPath(), source.filePath());
         if (wasOpen) document->close();
         if (document) document->invalidate(source.filePath());
         if (!QFile::rename(source.filePath(), target)) {
@@ -749,7 +789,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     });
 
     const auto runTransfer = [this, selectedDiskEntries, startFileJobs](bool move) {
-        if (d->fileOpRunning) return;
+        if (d->fileOpRunning || d->fileOpPreparing) return;
+        const QScopedValueRollback preparing(d->fileOpPreparing, true);
         const auto files = selectedDiskEntries();
         if (files.isEmpty()) return;
         auto* config = d->ctx ? d->ctx->config() : nullptr;
@@ -784,11 +825,20 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         }
         if (jobs.isEmpty()) return;
 
+        QStringList affectedPaths;
+        for (const auto& job : jobs) {
+            if (move) affectedPaths.append(job.source);
+            if (job.overwrite) affectedPaths.append(job.target);
+        }
+        if (!confirmAffectedDocument(d->ctx, affectedPaths)) return;
+        for (const auto& job : jobs)
+            if (!QFileInfo(job.source).isFile()) return;
+
         auto* document = d->ctx ? d->ctx->document() : nullptr;
         const QString currentPath = document ? document->currentPath() : QString();
         const bool movingOpen = move && !currentPath.isEmpty()
             && std::any_of(jobs.begin(), jobs.end(), [&currentPath](const auto& job) {
-                   return job.source == currentPath;
+                   return sameDiskPath(job.source, currentPath);
                });
         if (movingOpen) document->close();
         if (move && document)
@@ -814,7 +864,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     deleteAct->setShortcut(QKeySequence::Delete);
     connect(deleteAct, &QAction::triggered, this,
             [this, selectedDiskEntries, startFileJobs] {
-        if (d->fileOpRunning) return;
+        if (d->fileOpRunning || d->fileOpPreparing) return;
+        const QScopedValueRollback preparing(d->fileOpPreparing, true);
         const auto files = selectedDiskEntries();
         if (files.isEmpty()) return;
         if (files.size() > 1
@@ -828,11 +879,16 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             && cfg->get(QStringLiteral("ui/general/deleteMode"),
                         QStringLiteral("trash")).toString()
                    == QLatin1String("permanent");
+        QStringList affectedPaths;
+        for (const auto& entry : files) affectedPaths.append(entry.path);
+        if (!confirmAffectedDocument(d->ctx, affectedPaths)) return;
+        for (const auto& entry : files)
+            if (!QFileInfo(entry.path).isFile()) return;
         auto* document = d->ctx ? d->ctx->document() : nullptr;
         const QString openPath = document ? document->currentPath() : QString();
         bool reopenViewer = false;
         for (const auto& entry : files)
-            if (entry.path == openPath) reopenViewer = true;
+            if (sameDiskPath(entry.path, openPath)) reopenViewer = true;
         if (reopenViewer) document->close();
         if (document)
             for (const auto& entry : files) document->invalidate(entry.path);

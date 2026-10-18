@@ -61,6 +61,19 @@ if (-not ($mediaLicenseSources.Name -contains 'NOTICE.md') -or
     -not ($mediaLicenseSources.Name -contains 'Qt-LGPL-3.0-only.txt')) {
     throw '音乐运行时许可证不完整。'
 }
+$snowLicenses = Join-Path $repo 'licenses\snow-apps'
+$snowRequired = @('GPL-3.0-or-later.txt', 'snow_image_viewer-COPYRIGHT.txt',
+    'snow_shot-COPYRIGHT.txt', 'NOTICE.md')
+foreach ($relative in $snowRequired) {
+    if (-not (Test-Path -LiteralPath (Join-Path $snowLicenses $relative) -PathType Leaf)) {
+        throw "缺少 Snow 移植代码的许可或来源声明: $relative"
+    }
+}
+foreach ($relative in @('LICENSE', 'LICENSING.md')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repo $relative) -PathType Leaf)) {
+        throw "缺少 JanusPic 许可说明: $relative"
+    }
+}
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $dist = (Resolve-Path -LiteralPath $dist).Path
 
@@ -108,6 +121,13 @@ if (Test-Path -LiteralPath $aiLicenses) {
 $mediaLicenseOut = Join-Path $out 'licenses\multimedia'
 New-Item -ItemType Directory -Force -Path $mediaLicenseOut | Out-Null
 foreach ($file in $mediaLicenseSources) { Copy-Item -LiteralPath $file.FullName -Destination $mediaLicenseOut }
+$snowLicenseOut = Join-Path $out 'licenses\snow-apps'
+New-Item -ItemType Directory -Force -Path $snowLicenseOut | Out-Null
+foreach ($relative in $snowRequired) {
+    Copy-Item -LiteralPath (Join-Path $snowLicenses $relative) -Destination $snowLicenseOut
+}
+Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $out
+Copy-Item -LiteralPath (Join-Path $repo 'LICENSING.md') -Destination $out
 foreach ($relative in $mediaRequired) {
     if (-not (Test-Path -LiteralPath (Join-Path $out $relative) -PathType Leaf)) {
         throw "音乐运行时未进入便携包: $relative"
@@ -147,6 +167,8 @@ JanusPic $Version 绿色版 (x64)
 通用复杂背景模式建议 16 GB 或更多系统内存；人像模式内存需求较低。
 licenses\ 包含可选模型与运行库的第三方许可说明。
 licenses\multimedia\ 包含 Qt Multimedia、FFmpeg 的许可、来源和版本清单。
+licenses\snow-apps\ 包含移植代码的 GPL 许可、版权与来源说明。
+组合版本的分发条件见 LICENSING.md；原有 Apache 许可保留在 LICENSE。
 
 卸载:直接删除本目录即可(设置存储于系统用户配置,不影响)。
 "@
@@ -158,6 +180,10 @@ $licenseFiles = @('BiRefNet-MIT.txt', 'miniz-MIT.txt', 'MODNet-Apache-2.0.txt',
                   'RealESRGAN-BSD-3-Clause.txt', 'LaMa-Apache-2.0.txt') |
     ForEach-Object { Join-Path (Join-Path $out 'licenses') $_ }
 $licenseFiles += $mediaLicenseSources | ForEach-Object { Join-Path $mediaLicenseOut $_.Name }
+$licenseFiles += $snowRequired | ForEach-Object { Join-Path $snowLicenseOut $_ }
+$resizeLicenseOut = Join-Path $out 'plugins\com.janus.resize\licenses'
+$licenseFiles += Join-Path $resizeLicenseOut 'Apache-2.0.txt'
+$licenseFiles += $snowRequired | ForEach-Object { Join-Path (Join-Path $resizeLicenseOut 'snow-apps') $_ }
 $leak = Get-ChildItem $out -Recurse -File | Where-Object {
     $_.Name -cmatch '^t[A-Z]' -or
     $_.Name -cmatch '^test-' -or

@@ -17,7 +17,10 @@
 #include <QAction>
 #include <QDir>
 #include <QImage>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QVariantMap>
 
 #include <tiffio.h>
@@ -244,6 +247,12 @@ void MainWindowPagingTest::applyGuardBlocksDuringPagePending() {
     // 真翻页完成后:shownPage 与会话页同步,新页可编辑。
     auto* next = window.findChild<QAction*>(QStringLiteral("actNextPage"));
     QVERIFY(next);
+    QTimer::singleShot(0, &window, [&window] {
+        auto* box = window.findChild<QMessageBox*>(QStringLiteral("unsavedEditsBox"));
+        auto* discard = box ? box->findChild<QPushButton*>(QStringLiteral("discardEdits")) : nullptr;
+        if (!discard) qFatal("Expected unsaved-edit confirmation");
+        discard->click();
+    });
     next->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(window.shownPageForTest(), 1, 5000);
     QVERIFY(edit->applyImage(patch));

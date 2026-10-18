@@ -60,6 +60,7 @@
 #include "UpdateChecker.h"
 #include "UpdateInstaller.h"
 #include "janus/ui/IImageEditUiService.h"
+#include "janus/ui/IDocumentChangeUiService.h"
 #include "janus/ui/IThumbnailStripUiService.h"
 #include "janus/core/ApngDecoder.h"   // F18 片3c:APNG 异步组帧
 #include "janus/core/ICoreContext.h"
@@ -307,9 +308,15 @@ int ThumbnailStripUiService::thumbnailSize() const {
 }
 
 // P11：编辑类插件的显示图通道（IImageEditUiService 的窗口侧实现）。
-class ImageEditUiService final : public QObject, public IImageEditUiService {
+class ImageEditUiService final : public QObject, public IImageEditUiService,
+                                 public IDocumentChangeUiService {
 public:
     explicit ImageEditUiService(MainWindow* window) : QObject(window), m_window(window) {}
+
+    bool confirmDocumentChange() override {
+        return QThread::currentThread() == thread() && m_window
+            && m_window->confirmLeaveEditedImage();
+    }
 
     QImage currentImage() const override {
         if (QThread::currentThread() != thread() || !m_window) return {};
@@ -431,7 +438,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                        janus::plugin::IPluginManager* pluginManager,
                        QWidget* parent)
     : QMainWindow(parent), m_ctx(ctx), m_pluginManager(pluginManager) {
-    setWindowTitle(QStringLiteral("JanusPic"));
+    setWindowTitle(QStringLiteral("JanusPic[*]"));
     // 初始尺寸夹到当前屏可用区:4K 下作参考尺寸,小屏(如 1366×768 笔记本,
     // 工作区约 1366×728)下不超出而使标题栏/窗控出屏。
     {
@@ -792,7 +799,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
     connect(m_stateView, &StateView::cancelRequested, this, [this]() {
         // 加载态取消：关文档回欢迎页（closed 事件自动切换）。
-        if (m_ctx && m_ctx->document()) m_ctx->document()->close();
+        closeCurrentDocumentGuarded();
     });
     connect(m_stateView, &StateView::skipRequested, this, &MainWindow::onNavNext);
     connect(m_stateView, &StateView::openWithRequested, this, [this]() {
@@ -977,8 +984,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     if (m_ctx && m_ctx->services()) {
         m_thumbService = new ThumbnailStripUiService(this);
         m_ctx->services()->registerService<IThumbnailStripUiService>(m_thumbService);
-        m_ctx->services()->registerService<IImageEditUiService>(
-            new ImageEditUiService(this));   // QObject 父子随窗口销毁
+        auto* editorService = new ImageEditUiService(this); // owned by the window
+        m_ctx->services()->registerService<IImageEditUiService>(editorService);
+        m_ctx->services()->registerService<IDocumentChangeUiService>(editorService);
     }
 
     // 缩略图大小 debounce 持久化定时器（fix #7）
@@ -1232,19 +1240,28 @@ void MainWindow::onLaunchUpdateCheck() {
             });
             connect(m_launchUpdateInstaller, &UpdateInstaller::failed, this,
                     [this](const QString& error) {
+                if (m_launchUpdateInstallPending) {
+                    m_launchUpdateInstallPending = false;
+                    finishUpdateInstall(false);
+                }
                 statusBar()->showMessage(qtTrId("更新失败：%1").arg(error),
                                          10000);
                 QMessageBox::warning(this, qtTrId("更新失败"), error);
             });
             connect(m_launchUpdateInstaller, &UpdateInstaller::ready, this,
                     [this](const QString& path) {
+                if (!beginUpdateInstall()) return;
+                m_launchUpdateInstallPending = true;
                 statusBar()->showMessage(
                     qtTrId("签名校验通过，正在启动安装器…"));
                 m_launchUpdateInstaller->launchInstallerAsync(path);
             });
             connect(m_launchUpdateInstaller, &UpdateInstaller::launched, this,
-                    [] {
-                QCoreApplication::quit();
+                    [this] {
+                if (m_launchUpdateInstallPending) {
+                    m_launchUpdateInstallPending = false;
+                    finishUpdateInstall(true);
+                }
             });
         }
         m_launchUpdateInstaller->download(release);
@@ -1280,12 +1297,12 @@ MainWindow::~MainWindow() {
     if (m_ctx && m_ctx->services()) {
         m_ctx->services()->unregisterService<IThumbnailStripUiService>();
         m_ctx->services()->unregisterService<IImageEditUiService>();
+        m_ctx->services()->unregisterService<IDocumentChangeUiService>();
     }
     m_thumbService = nullptr;
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
-    m_compareReopenRequested = false;
     // F14 片6:驻留/退出决策集中在 Coordinator(设计 T5,真值表单测)。
     TrayLifecycleCoordinator::Inputs in;
     in.closeToTraySetting = m_ctx && m_ctx->config()
@@ -1296,11 +1313,17 @@ void MainWindow::closeEvent(QCloseEvent* e) {
     in.savingSession = qApp->isSavingSession();
     if (TrayLifecycleCoordinator::decideOnClose(in)
         == TrayLifecycleCoordinator::Decision::EnterResidency) {
+        m_compareReopenRequested = false;
         saveWindowSession();   // 驻留前存几何(恒做,与退出路径同口径)
         enterResidency();
         e->ignore();
         return;
     }
+    if (!(m_quitting && m_updateExitApproved) && !confirmLeaveEditedImage()) {
+        e->ignore();
+        return;
+    }
+    m_compareReopenRequested = false;
     saveWindowSession();
     if (m_slideshow) m_slideshow->close();
     QMainWindow::closeEvent(e);
@@ -1316,10 +1339,10 @@ void MainWindow::setTrayAvailabilityProbe(std::function<bool()> probe) {
 }
 
 void MainWindow::requestQuit() {
+    if (m_editPromptActive || m_saveInProgress) return;
     m_quitting = true;
-    saveWindowSession();   // 幂等,不依赖 closeEvent 走到(设计 §6-9)
-    close();
-    qApp->quit();
+    if (close()) qApp->quit();
+    else m_quitting = false;
 }
 
 // ---- F35 片5:手势装配/派发(设计 T6/T7) ----
@@ -1369,7 +1392,7 @@ void MainWindow::closeCurrentDocumentGuarded() {
     // 二审中2:关闭图片无成员 QAction(菜单是 lambda 直调)——守卫函数
     // 替门控:doc 存在且 open 才执行,否则 no-op。
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    if (doc && doc->isOpen()) doc->close();
+    if (doc && doc->isOpen() && confirmLeaveEditedImage()) doc->close();
 }
 
 void MainWindow::refreshCurrentDocumentGuarded() {
@@ -1387,6 +1410,7 @@ void MainWindow::refreshCurrentDocumentGuarded() {
     }
     const QString path = doc->currentPath();
     if (path.isEmpty()) return;
+    if (!confirmLeaveEditedImage()) return;
     doc->invalidate(path);
     doc->close();
     doc->open(path);
@@ -1514,7 +1538,6 @@ void MainWindow::buildMenus() {
     auto* rcl = new QHBoxLayout(rightCluster);
     rcl->setContentsMargins(0, 0, 0, 0);
     rcl->setSpacing(2);
-    rcl->addWidget(buildQuickBar());
     m_winControls = new WindowControls(rightCluster);
     // 金属渐变右浅区窗控(.menubar .winbtn):常态黑 60%,悬停近黑 #0a0b0d;
     // 关闭键悬停 Danger 红底 → Active 白叉。
@@ -1528,7 +1551,7 @@ void MainWindow::buildMenus() {
     menuBar()->setCornerWidget(rightCluster, Qt::TopRightCorner);
 #else
     // 其它平台:保留原生标题栏与窗口控制,右角仅放高频动作条。
-    menuBar()->setCornerWidget(buildQuickBar(), Qt::TopRightCorner);
+    // Viewing actions live in their own row so menus remain usable on narrow windows.
 #endif
 
     m_fileMenu     = menuBar()->addMenu(qtTrId("文件(&F)"));
@@ -1612,10 +1635,14 @@ void MainWindow::buildMenus() {
     }
 
     auto* openAct = m_fileMenu->addAction(qtTrId("打开(&O)..."));
+    openAct->setObjectName(QStringLiteral("daily.open"));
+    m_dailyActions.insert(QStringLiteral("open"), openAct);
     openAct->setShortcut(QKeySequence::Open);
     connect(openAct, &QAction::triggered, this, &MainWindow::onActionOpen);
 
     auto* openDirAct = m_fileMenu->addAction(qtTrId("打开文件夹(&D)..."));
+    openDirAct->setObjectName(QStringLiteral("daily.openFolder"));
+    m_dailyActions.insert(QStringLiteral("openFolder"), openDirAct);
     openDirAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
     connect(openDirAct, &QAction::triggered, this, &MainWindow::onActionOpenFolder);
 
@@ -1630,12 +1657,16 @@ void MainWindow::buildMenus() {
 
     // 文件浏览窗：发 browseRequested 让 main 唤起/前置 FileBrowserWindow。
     auto* browseAct = m_fileMenu->addAction(qtTrId("浏览…"));
+    browseAct->setObjectName(QStringLiteral("daily.browse"));
+    m_dailyActions.insert(QStringLiteral("browse"), browseAct);
     connect(browseAct, &QAction::triggered, this, &MainWindow::browseRequested);
 
     m_recentMenu = m_fileMenu->addMenu(qtTrId("最近文件(&R)"));
 
     // P09：按时间分组的浏览历史（最近文件只直显前若干条，完整历史在此）
     auto* historyAct = m_fileMenu->addAction(qtTrId("浏览历史(&Y)..."));
+    historyAct->setObjectName(QStringLiteral("daily.history"));
+    m_dailyActions.insert(QStringLiteral("history"), historyAct);
     historyAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
     connect(historyAct, &QAction::triggered, this, &MainWindow::onRecentHistory);
     addAction(historyAct);
@@ -1784,19 +1815,27 @@ void MainWindow::buildMenus() {
 
     // 视图 — 缩放
     auto* fitAct = m_viewMenu->addAction(qtTrId("适应窗口"));
+    fitAct->setObjectName(QStringLiteral("daily.fit"));
+    m_dailyActions.insert(QStringLiteral("fit"), fitAct);
     fitAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
     connect(fitAct, &QAction::triggered, m_view, &ImageView::fitToWindow);
 
     auto* actualAct = m_viewMenu->addAction(qtTrId("实际大小"));
+    actualAct->setObjectName(QStringLiteral("daily.actual"));
+    m_dailyActions.insert(QStringLiteral("actual"), actualAct);
     actualAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
     connect(actualAct, &QAction::triggered, m_view, &ImageView::actualSize);
 
     auto* zoomInAct = m_viewMenu->addAction(qtTrId("放大"));
+    zoomInAct->setObjectName(QStringLiteral("daily.zoomIn"));
+    m_dailyActions.insert(QStringLiteral("zoomIn"), zoomInAct);
     zoomInAct->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Plus),
                              QKeySequence(Qt::CTRL | Qt::Key_Equal)});
     connect(zoomInAct, &QAction::triggered, m_view, &ImageView::zoomIn);
 
     auto* zoomOutAct = m_viewMenu->addAction(qtTrId("缩小"));
+    zoomOutAct->setObjectName(QStringLiteral("daily.zoomOut"));
+    m_dailyActions.insert(QStringLiteral("zoomOut"), zoomOutAct);
     zoomOutAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Minus));
     connect(zoomOutAct, &QAction::triggered, m_view, &ImageView::zoomOut);
 
@@ -1804,11 +1843,15 @@ void MainWindow::buildMenus() {
 
     // 视图 — 旋转 / 翻转（显示级，不改源文件；快捷键对齐设计悬浮工具栏稿 Ctrl+L/R）
     auto* rotateRightAct = m_viewMenu->addAction(qtTrId("向右旋转 90°"));
+    rotateRightAct->setObjectName(QStringLiteral("daily.rotateRight"));
+    m_dailyActions.insert(QStringLiteral("rotateRight"), rotateRightAct);
     rotateRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
     connect(rotateRightAct, &QAction::triggered, m_view, &ImageView::rotateRight);
     addAction(rotateRightAct);   // 全屏隐藏菜单时快捷键仍生效
 
     auto* rotateLeftAct = m_viewMenu->addAction(qtTrId("向左旋转 90°"));
+    rotateLeftAct->setObjectName(QStringLiteral("daily.rotateLeft"));
+    m_dailyActions.insert(QStringLiteral("rotateLeft"), rotateLeftAct);
     rotateLeftAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
     connect(rotateLeftAct, &QAction::triggered, m_view, &ImageView::rotateLeft);
     addAction(rotateLeftAct);
@@ -1823,6 +1866,8 @@ void MainWindow::buildMenus() {
 
     // P04 文件名搜索：Ctrl+F 唤出搜索栏（addAction 到窗口，全屏隐藏菜单时仍生效）
     auto* findAct = m_viewMenu->addAction(qtTrId("查找文件名(&F)..."));
+    findAct->setObjectName(QStringLiteral("daily.find"));
+    m_dailyActions.insert(QStringLiteral("find"), findAct);
     findAct->setShortcut(QKeySequence::Find);
     findAct->setStatusTip(qtTrId("按文件名过滤当前文件夹（支持子串/通配符/正则）"));
     connect(findAct, &QAction::triggered, this, &MainWindow::onFindToggle);
@@ -1832,21 +1877,29 @@ void MainWindow::buildMenus() {
 
     // 视图 — 浏览（同时 addAction 到窗口，保证全屏隐藏菜单后快捷键仍生效）
     auto* prevAct = m_viewMenu->addAction(qtTrId("上一张"));
+    prevAct->setObjectName(QStringLiteral("daily.prev"));
+    m_dailyActions.insert(QStringLiteral("prev"), prevAct);
     prevAct->setShortcut(QKeySequence(Qt::Key_Left));
     connect(prevAct, &QAction::triggered, this, &MainWindow::onNavPrev);
     addAction(prevAct);
 
     auto* nextAct = m_viewMenu->addAction(qtTrId("下一张"));
+    nextAct->setObjectName(QStringLiteral("daily.next"));
+    m_dailyActions.insert(QStringLiteral("next"), nextAct);
     nextAct->setShortcut(QKeySequence(Qt::Key_Right));
     connect(nextAct, &QAction::triggered, this, &MainWindow::onNavNext);
     addAction(nextAct);
 
     auto* firstAct = m_viewMenu->addAction(qtTrId("第一张"));
+    firstAct->setObjectName(QStringLiteral("daily.first"));
+    m_dailyActions.insert(QStringLiteral("first"), firstAct);
     firstAct->setShortcut(QKeySequence(Qt::Key_Home));
     connect(firstAct, &QAction::triggered, this, &MainWindow::onNavFirst);
     addAction(firstAct);
 
     auto* lastAct = m_viewMenu->addAction(qtTrId("最后一张"));
+    lastAct->setObjectName(QStringLiteral("daily.last"));
+    m_dailyActions.insert(QStringLiteral("last"), lastAct);
     lastAct->setShortcut(QKeySequence(Qt::Key_End));
     connect(lastAct, &QAction::triggered, this, &MainWindow::onNavLast);
     addAction(lastAct);
@@ -1858,7 +1911,8 @@ void MainWindow::buildMenus() {
     m_prevPageAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageUp));
     m_prevPageAct->setEnabled(false);
     connect(m_prevPageAct, &QAction::triggered, this, [this]() {
-        if (auto* doc = m_ctx ? m_ctx->document() : nullptr)
+        if (auto* doc = m_ctx ? m_ctx->document() : nullptr;
+            doc && confirmLeaveEditedImage())
             doc->setCurrentPage(doc->currentPage() - 1);
     });
     addAction(m_prevPageAct);
@@ -1868,7 +1922,8 @@ void MainWindow::buildMenus() {
     m_nextPageAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown));
     m_nextPageAct->setEnabled(false);
     connect(m_nextPageAct, &QAction::triggered, this, [this]() {
-        if (auto* doc = m_ctx ? m_ctx->document() : nullptr)
+        if (auto* doc = m_ctx ? m_ctx->document() : nullptr;
+            doc && confirmLeaveEditedImage())
             doc->setCurrentPage(doc->currentPage() + 1);
     });
     addAction(m_nextPageAct);
@@ -1983,12 +2038,16 @@ void MainWindow::buildMenus() {
 
     m_viewMenu->addSeparator();
     auto* fsAct = m_viewMenu->addAction(qtTrId("全屏"));
+    fsAct->setObjectName(QStringLiteral("daily.fullscreen"));
+    m_dailyActions.insert(QStringLiteral("fullscreen"), fsAct);
     fsAct->setShortcut(QKeySequence(Qt::Key_F11));
     connect(fsAct, &QAction::triggered, this, &MainWindow::onActionFullScreen);
     addAction(fsAct);
 
     m_viewMenu->addSeparator();
     auto* slideshowAct = m_viewMenu->addAction(qtTrId("幻灯片放映"));
+    slideshowAct->setObjectName(QStringLiteral("daily.slideshow"));
+    m_dailyActions.insert(QStringLiteral("slideshow"), slideshowAct);
     slideshowAct->setShortcut(QKeySequence(Qt::Key_F5));
     connect(slideshowAct, &QAction::triggered, this, &MainWindow::onSlideshow);
     addAction(slideshowAct);
@@ -2021,48 +2080,87 @@ void MainWindow::buildMenus() {
     auto* aboutAct = m_helpMenu->addAction(qtTrId("关于"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::onActionAbout);
 
+    m_safeSaveAct->setShortcut(QKeySequence::Save);
+    m_safeSaveAct->setObjectName(QStringLiteral("daily.saveCopy"));
+    m_dailyActions.insert(QStringLiteral("saveCopy"), m_safeSaveAct);
+    m_dailyActions.insert(QStringLiteral("properties"), m_propertiesAct);
+    auto* themeAct = m_viewMenu->addAction(qtTrId("切换深/浅主题"));
+    m_dailyActions.insert(QStringLiteral("theme"), themeAct);
+    connect(themeAct, &QAction::triggered, this, &MainWindow::toggleThemeMode);
+    auto* restoreAct = m_viewMenu->addAction(qtTrId("恢复日常看图布局"));
+    restoreAct->setObjectName(QStringLiteral("actRestoreDailyLayout"));
+    m_dailyActions.insert(QStringLiteral("restoreDaily"), restoreAct);
+    connect(restoreAct, &QAction::triggered, this, &MainWindow::restoreDailyLayout);
+    buildQuickBar();
     scheduleMenuBarGradientUpdate();   // 初次:菜单/角部件就位后锚定渐变
 }
 
 // ---- P04 文件名搜索栏 ----
 QWidget* MainWindow::buildQuickBar() {
-    auto* bar = new QWidget(this);
+    auto* bar = new QToolBar(qtTrId("日常看图"), this);
+    m_dailyToolbar = bar;
     bar->setObjectName(QStringLiteral("quickBar"));
-    auto* row = new QHBoxLayout(bar);
-    row->setContentsMargins(4, 0, 8, 0);
-    row->setSpacing(2);
+    bar->setMovable(false);
+    bar->setFloatable(false);
+    bar->setContextMenuPolicy(Qt::PreventContextMenu);
+    bar->setIconSize(QSize(18, 18));
+    addToolBar(Qt::TopToolBarArea, bar);
 
-    const auto add = [&](const QString& iconId, const QString& tip,
-                         const QString& name, std::function<void()> fn) {
-        auto* b = new QToolButton(bar);
-        b->setObjectName(name);
-        b->setToolTip(tip);
-        b->setAutoRaise(true);
-        b->setProperty("janusQuickBtn", true);   // 全局 QSS 取 .iconbtn 风格
-        b->setCursor(Qt::PointingHandCursor);
-        b->setIconSize(QSize(18, 18));            // 矢量图标(retintQuickBar 按主题色渲染)
-        m_quickBtnIcons.insert(b, iconId);
-        connect(b, &QToolButton::clicked, this, [fn = std::move(fn)]() { fn(); });
-        row->addWidget(b);
+    const auto menuButton = [&](const QString& name, const QString& title, QMenu* menu) {
+        menu->setTitle(title);
+        auto* action = menu->menuAction();
+        bar->addAction(action);
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        // setMenu re-adds its action; remove first so Qt's ActionRemoved event
+        // cannot clear the menu while it is being installed.
+        button->removeAction(action);
+        button->setMenu(menu);
+        button->setDefaultAction(action);
+        button->setObjectName(name);
+        button->setText(title);
+        button->setAccessibleName(title);
+        button->setToolTip(title);
+        button->setAutoRaise(true);
+        button->setPopupMode(QToolButton::InstantPopup);
+        return button;
     };
-    const auto sep = [&]() {
-        auto* s = new QFrame(bar);
-        s->setObjectName(QStringLiteral("qbSep"));   // 1px hairline 平线(全局 QSS 着色+上下 margin 内缩)
-        s->setFixedWidth(1);
-        s->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-        row->addSpacing(5);
-        row->addWidget(s);
-        row->addSpacing(5);
-    };
+    auto* modeMenu = new QMenu(bar);
+    modeMenu->setObjectName(QStringLiteral("dailyModeMenu"));
+    auto* daily = modeMenu->addAction(qtTrId("日常看图"));
+    daily->setCheckable(true);
+    daily->setChecked(true);
+    modeMenu->addSeparator();
+    modeMenu->addAction(m_dailyActions.value(QStringLiteral("restoreDaily")));
+    if (m_thumbDock) modeMenu->addAction(m_thumbDock->toggleViewAction());
+    modeMenu->addAction(m_hudAct);
+    menuButton(QStringLiteral("qbMode"), qtTrId("日常看图"), modeMenu);
+    connect(daily, &QAction::triggered, this, [daily] { daily->setChecked(true); });
+    // Only the delivered mode is offered. No inactive cards for future modes.
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        cfg->set(QStringLiteral("ui/usageMode"), QStringLiteral("daily"));
+    bar->addSeparator();
 
-    add(QStringLiteral("open"), qtTrId("打开… (Ctrl+O)"), QStringLiteral("qbOpen"),
-        [this] { onActionOpen(); });
-    add(QStringLiteral("camera"), qtTrId("截图 (Ctrl+Shift+S)"),
-        QStringLiteral("qbScreenshot"), [this] {
-            if (m_ctx && m_ctx->commands())
-                m_ctx->commands()->trigger(
-                    QStringLiteral("com.janus.screenshot.capture-region"));
-        });
+    const auto add = [&](const char* key, const char* name, const char* iconId,
+                         bool text = false) {
+        QAction* action = m_dailyActions.value(QLatin1String(key));
+        bar->addAction(action);
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        button->setObjectName(QLatin1String(name));
+        button->setAccessibleName(cleanCommandTitle(action->text()));
+        button->setToolButtonStyle(text ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+        button->setProperty("janusQuickBtn", true);
+        m_quickBtnIcons.insert(button, QLatin1String(iconId));
+    };
+    add("open", "qbOpen", "open", true);
+    add("browse", "qbBrowse", "folder", true);
+    bar->addSeparator();
+    add("prev", "qbPrev", "prev");
+    add("next", "qbNext", "next");
+    add("fit", "qbFit", "fit");
+    add("actual", "qbActual", "actual");
+    add("zoomOut", "qbZoomOut", "zoom-out");
+    add("zoomIn", "qbZoomIn", "zoom-in");
+    bar->addSeparator();
     m_quickEditMenu = new QMenu(this);
     m_quickEditMenu->setObjectName(QStringLiteral("quickEditMenu"));
     m_quickEditMenu->setToolTipsVisible(true);
@@ -2082,52 +2180,94 @@ QWidget* MainWindow::buildQuickBar() {
     }
     connect(m_quickEditMenu, &QMenu::aboutToShow,
             this, &MainWindow::refreshQuickEditActions);
-    m_quickEditButton = new QToolButton(bar);
+    m_quickEditMenu->setTitle(qtTrId("编辑"));
+    auto* editAction = m_quickEditMenu->menuAction();
+    bar->addAction(editAction);
+    m_quickEditButton = qobject_cast<QToolButton*>(bar->widgetForAction(editAction));
+    m_quickEditButton->removeAction(editAction);
+    m_quickEditButton->setMenu(m_quickEditMenu);
+    m_quickEditButton->setDefaultAction(editAction);
     m_quickEditButton->setObjectName(QStringLiteral("qbEdit"));
     m_quickEditButton->setText(qtTrId("编辑"));
     m_quickEditButton->setToolTip(qtTrId("编辑图像"));
     m_quickEditButton->setAccessibleName(qtTrId("编辑图像"));
     m_quickEditButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_quickEditButton->setPopupMode(QToolButton::InstantPopup);
-    m_quickEditButton->setMenu(m_quickEditMenu);
     m_quickEditButton->setAutoRaise(true);
     m_quickEditButton->setProperty("janusQuickBtn", true);
     m_quickEditButton->setCursor(Qt::PointingHandCursor);
     m_quickEditButton->setIconSize(QSize(18, 18));
     m_quickBtnIcons.insert(m_quickEditButton, QStringLiteral("annotate"));
-    row->addWidget(m_quickEditButton);
     refreshQuickEditActions();
-    sep();
-    add(QStringLiteral("prev"), qtTrId("上一张 (←)"), QStringLiteral("qbPrev"),
-        [this] { onNavPrev(); });
-    add(QStringLiteral("next"), qtTrId("下一张 (→)"), QStringLiteral("qbNext"),
-        [this] { onNavNext(); });
-    sep();
-    add(QStringLiteral("fit"), qtTrId("适应窗口"), QStringLiteral("qbFit"),
-        [this] { if (m_view) m_view->fitToWindow(); });
-    add(QStringLiteral("actual"), qtTrId("实际大小"), QStringLiteral("qbActual"),
-        [this] { if (m_view) m_view->actualSize(); });
-    add(QStringLiteral("zoom-out"), qtTrId("缩小"), QStringLiteral("qbZoomOut"),
-        [this] { if (m_view) m_view->zoomOut(); });
-    add(QStringLiteral("zoom-in"), qtTrId("放大"), QStringLiteral("qbZoomIn"),
-        [this] { if (m_view) m_view->zoomIn(); });
-    sep();
-    add(QStringLiteral("rotate-ccw"), qtTrId("向左旋转 90°"), QStringLiteral("qbRotL"),
-        [this] { if (m_view) m_view->rotateLeft(); });
-    add(QStringLiteral("rotate-cw"), qtTrId("向右旋转 90°"), QStringLiteral("qbRotR"),
-        [this] { if (m_view) m_view->rotateRight(); });
-    sep();
-    add(QStringLiteral("search"), qtTrId("查找文件名 (Ctrl+F)"), QStringLiteral("qbFind"),
-        [this] { onFindToggle(); });
-    add(QStringLiteral("fullscreen"), qtTrId("全屏 (F11)"), QStringLiteral("qbFull"),
-        [this] { onActionFullScreen(); });
-    add(QStringLiteral("moon"), qtTrId("切换深/浅主题"), QStringLiteral("qbTheme"),
-        [this] { toggleThemeMode(); });
-    retintQuickBar();   // 初次按主题色渲染图标
+    add("properties", "qbProperties", "info", true);
+    add("fullscreen", "qbFull", "fullscreen");
+    auto* more = new QMenu(bar);
+    more->setObjectName(QStringLiteral("dailyMoreMenu"));
+    more->setToolTipsVisible(true);
+    more->addAction(m_safeSaveAct);
+    more->addMenu(m_quickSaveMenu);
+    more->addAction(m_copyImageAct);
+    more->addAction(m_copyFileAct);
+    more->addSeparator();
+    more->addAction(m_dailyActions.value(QStringLiteral("slideshow")));
+    more->addAction(m_printAct);
+    more->addMenu(m_wallpaperMenu);
+    more->addSeparator();
+    more->addAction(m_dailyActions.value(QStringLiteral("rotateLeft")));
+    more->addAction(m_dailyActions.value(QStringLiteral("rotateRight")));
+    more->addAction(m_dailyActions.value(QStringLiteral("find")));
+    more->addAction(m_dailyActions.value(QStringLiteral("history")));
+    more->addAction(m_dailyActions.value(QStringLiteral("theme")));
+    more->addSeparator();
+    m_paletteAct->setText(qtTrId("全部功能…"));
+    more->addAction(m_paletteAct);
+    menuButton(QStringLiteral("qbMore"), qtTrId("更多"), more);
+    retintQuickBar();
+    refreshDailyActions();
     return bar;
 }
 
+void MainWindow::restoreDailyLayout() {
+    if (isFullScreen()) onActionFullScreen();
+    if (m_dailyToolbar) m_dailyToolbar->show();
+    if (m_thumbDock) {
+        m_thumbDock->setFloating(false);
+        addDockWidget(Qt::BottomDockWidgetArea, m_thumbDock);
+        m_thumbDock->show();
+    }
+    if (m_hudAct) m_hudAct->setChecked(false);
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
+        cfg->set(QStringLiteral("ui/usageMode"), QStringLiteral("daily"));
+        cfg->set(QStringLiteral("ui/thumbStripVisible"), true);
+        cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
+    }
+}
+
+void MainWindow::refreshDailyActions() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    const bool ready = doc && doc->isOpen()
+        && m_editorSession->snapshot(doc->stateRevision()).isValid();
+    for (const char* key : {"fit", "actual", "zoomIn", "zoomOut", "rotateLeft", "rotateRight"}) {
+        if (auto* a = m_dailyActions.value(QLatin1String(key))) a->setEnabled(ready);
+    }
+    const bool navigable = nav && nav->count() > 1 && !nav->isScanning();
+    for (const char* key : {"prev", "next", "first", "last"}) {
+        if (auto* a = m_dailyActions.value(QLatin1String(key))) {
+            const bool previous = QLatin1String(key) == QLatin1String("prev") || QLatin1String(key) == QLatin1String("first");
+            const bool edge = previous ? nav && nav->index() <= 0 : nav && nav->index() >= nav->count() - 1;
+            const bool wraps = m_wrapAround && (QLatin1String(key) == QLatin1String("prev") || QLatin1String(key) == QLatin1String("next"));
+            a->setEnabled(navigable && (wraps || !edge));
+        }
+    }
+}
+
 void MainWindow::refreshQuickEditActions() {
+    // The Windows chrome is frameless, so the native [*] title marker alone
+    // is not visible. Keep the pending edits visible beside the main action.
+    if (m_quickEditMenu)
+        m_quickEditMenu->setTitle(m_editorSession->isModified()
+            ? qtTrId("编辑 · 未保存") : qtTrId("编辑"));
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     const bool ready = doc && doc->isOpen()
         && m_editorSession->snapshot(doc->stateRevision()).isValid();
@@ -2148,7 +2288,10 @@ void MainWindow::refreshQuickEditActions() {
         action->setToolTip(!available ? qtTrId("此工具当前不可用")
                                      : !ready ? qtTrId("请先打开图片") : qtTrId(tool.title));
     }
-    if (m_quickEditButton) m_quickEditButton->setEnabled(anyEnabled);
+    if (m_quickEditButton) {
+        m_quickEditButton->setEnabled(anyEnabled);
+        if (auto* action = m_quickEditButton->defaultAction()) action->setEnabled(anyEnabled);
+    }
 }
 
 void MainWindow::retintQuickBar() {
@@ -2156,8 +2299,8 @@ void MainWindow::retintQuickBar() {
     // 普通按钮恒深色,编辑按钮配主题强调底色使用反差前景;悬停近黑经
     // QIcon::Active 生效(autoRaise 悬停取该模式)。仍保留调用点(DPR 变化
     // 按新倍率重渲保持锐利)。
-    const QColor c(0x2a, 0x2c, 0x31);
-    const QColor hover(0x0a, 0x0b, 0x0d);
+    const QColor c = palette().color(QPalette::WindowText);
+    const QColor hover = palette().color(QPalette::Highlight);
     for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it) {
         const bool isEdit = it.key() == m_quickEditButton;
         const QColor foreground = isEdit ? palette().color(QPalette::HighlightedText) : c;
@@ -2166,7 +2309,8 @@ void MainWindow::retintQuickBar() {
             icon.addPixmap(IconRepository::pixmap(it.value(), isEdit ? foreground : hover, 18), QIcon::Active);
         if (isEdit)
             icon.addPixmap(IconRepository::pixmap(it.value(), QColor(0, 0, 0, 102), 18), QIcon::Disabled);
-        it.key()->setIcon(icon);
+        if (QAction* action = it.key()->defaultAction()) action->setIcon(icon);
+        else it.key()->setIcon(icon);
     }
     if (m_quickEditMenu) {
         const QColor textColor = m_quickEditMenu->palette().color(QPalette::WindowText);
@@ -2802,11 +2946,12 @@ void MainWindow::onFindSubmit() {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     if (!nav || !doc || nav->count() == 0) return;
+    if (!confirmLeaveEditedImage()) return;
     // 当前显示的若已是当前匹配，回车跳到下一个匹配；否则打开当前匹配。
     if (!doc->currentPath().isEmpty() &&
         QString::compare(nav->currentPath(), doc->currentPath(), Qt::CaseInsensitive) == 0)
         nav->next();
-    openCurrent();
+    openCurrent(true);
 }
 
 void MainWindow::onFindClose() {
@@ -2882,8 +3027,10 @@ void MainWindow::onRecentHistory() { openInfoManager(1); }
 
 void MainWindow::openImage(const QString& path) { openPath(path); }
 
-void MainWindow::openPath(const QString& path, bool knownDirIntent) {
+void MainWindow::openPath(const QString& path, bool knownDirIntent, bool leaveConfirmed) {
     if (path.isEmpty() || !m_ctx) return;
+    if (m_editPromptActive || m_saveInProgress
+        || (!leaveConfirmed && !confirmLeaveEditedImage())) return;
     // 复核修正(中3):任何显式打开请求都标记在案——启动三选分支(singleShot
     // 0ms)以此让位。压缩包/目录 seed 异步扫描期间文档未打开,不能靠
     // isOpen() 推断;事件循环后置位无害(启动分支已跑完)。
@@ -2925,7 +3072,7 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent) {
             // 已加载压缩包内跳页(缩略图点击等,setCurrent 已把游标定到该页)→ 开之。
             // **不改 m_lastOpenPath**:path 是临时页路径,改了会污染最近文件/会话恢复
             //(工作流复审:缩略图跳页后重启压缩包恢复失效、最近文件留死条目)。
-            openCurrent();
+            openCurrent(true);
         }
         return;
     }
@@ -2983,12 +3130,14 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent) {
     }
 }
 
-void MainWindow::openCurrent() {
+void MainWindow::openCurrent(bool leaveConfirmed) {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     if (!nav || !doc) return;
     const QString path = nav->currentPath();
     if (path.isEmpty()) return;
+    if (m_editPromptActive || m_saveInProgress
+        || (!leaveConfirmed && !confirmLeaveEditedImage())) return;
     if (!doc->open(path))
         QMessageBox::warning(this, qtTrId("打开失败"),
                              qtTrId("无法解码: %1").arg(path));
@@ -3013,6 +3162,11 @@ void MainWindow::onDirectoryChanged() {
     // 残留监控若被外部改动触发,refresh 早退→count()==0→误报「文件已删除,目录已空」。
     // archive 上下文一律忽略目录变更。
     if (nav->isArchiveContext()) return;
+    if (m_editPromptActive || m_saveInProgress) return;
+    if (m_editorSession->isModified() && !QFileInfo::exists(m_editorSession->path())) {
+        statusBar()->showMessage(qtTrId("源文件已被移除，未保存的编辑仍保留；请另存副本。"));
+        return;
+    }
     const bool stillThere = nav->refresh();
     syncThumbnails();
     if (m_ctx && m_ctx->eventBus())
@@ -3033,7 +3187,7 @@ void MainWindow::onDirectoryChanged() {
 }
 
 void MainWindow::onActionOpen() {
-    if (!m_ctx) return;
+    if (!m_ctx || m_editPromptActive || m_saveInProgress) return;
     QStringList pats;
     if (auto* reg = m_ctx->imageSources())
         for (const QString& e : reg->supportedExtensions())
@@ -3050,7 +3204,7 @@ void MainWindow::onActionOpen() {
 }
 
 void MainWindow::onActionOpenFolder() {
-    if (!m_ctx) return;
+    if (!m_ctx || m_editPromptActive || m_saveInProgress) return;
     const QString dir = QFileDialog::getExistingDirectory(this, qtTrId("打开文件夹"));
     if (dir.isEmpty()) return;
     // 四轮确认修正(低):与拖放/粘贴/CLI 同链走 openPath 目录分支——意图
@@ -3085,18 +3239,28 @@ void MainWindow::onNavNext()  {
     if (!n) return;
     // 循环浏览关:到末张停(P25 常规)。
     if (!m_wrapAround && n->count() > 0 && n->index() >= n->count() - 1) return;
+    if (!confirmLeaveEditedImage()) return;
     n->next();
-    openCurrent();
+    openCurrent(true);
 }
 void MainWindow::onNavPrev()  {
     auto* n = m_ctx ? m_ctx->navigator() : nullptr;
     if (!n) return;
     if (!m_wrapAround && n->index() <= 0) return;
+    if (!confirmLeaveEditedImage()) return;
     n->previous();
-    openCurrent();
+    openCurrent(true);
 }
-void MainWindow::onNavFirst() { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->first();    openCurrent(); } }
-void MainWindow::onNavLast()  { if (auto* n = m_ctx ? m_ctx->navigator() : nullptr) { n->last();     openCurrent(); } }
+void MainWindow::onNavFirst() {
+    if (auto* n = m_ctx ? m_ctx->navigator() : nullptr; n && confirmLeaveEditedImage()) {
+        n->first(); openCurrent(true);
+    }
+}
+void MainWindow::onNavLast() {
+    if (auto* n = m_ctx ? m_ctx->navigator() : nullptr; n && confirmLeaveEditedImage()) {
+        n->last(); openCurrent(true);
+    }
+}
 
 // ---- 片U1:全局编辑撤销/重做 ----
 // 撤销/重做经 m_view->setImage 直写显示帧(不走 applyImage,不污染栈);
@@ -3111,7 +3275,7 @@ void MainWindow::onEditRedo() {
 }
 
 bool MainWindow::moveEditorHistory(bool redo) {
-    if (m_editorSourceChanging) return false;
+    if (m_editorSourceChanging || m_editPromptActive || m_saveInProgress) return false;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || !m_view) return false;
     const QImage image = redo ? m_editorSession->redo(doc->stateRevision())
@@ -3126,7 +3290,7 @@ bool MainWindow::moveEditorHistory(bool redo) {
 }
 
 bool MainWindow::applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected) {
-    if (m_editorSourceChanging) return false;
+    if (m_editorSourceChanging || m_editPromptActive || m_saveInProgress) return false;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || !m_view
         || !m_editorSession->tryApply(image, expected, doc->stateRevision())) return false;
@@ -3139,12 +3303,14 @@ bool MainWindow::applyEditorImage(const QImage& image, const janus::core::Editor
 }
 
 void MainWindow::refreshUndoActions() {
+    setWindowModified(m_editorSession->isModified());
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     const bool ready = doc && m_editorSession->snapshot(doc->stateRevision()).isValid();
     if (m_undoAct) m_undoAct->setEnabled(ready && m_editorSession->canUndo());
     if (m_redoAct) m_redoAct->setEnabled(ready && m_editorSession->canRedo());
     refreshBeforeAfterAction();   // 片F5:对比可用性随编辑历史/文档态同步联动
     refreshQuickEditActions();
+    refreshDailyActions();
 }
 
 // 片F5(P24):前后对比开关。开=取撤销栈基态(打开时原图)喂入看图画布并启用叠加;
@@ -3191,6 +3357,7 @@ void MainWindow::onActionFullScreen() {
     if (isFullScreen()) {
         showNormal();
         menuBar()->show();
+        if (m_dailyToolbar) m_dailyToolbar->show();
         statusBar()->show();
         // 还原进入前的坞(全屏中 Ctrl+T 的临时切换不持久:退出=恢复进入前布局)。
         if (m_thumbDock && m_dockBeforeFs) m_thumbDock->show();
@@ -3204,6 +3371,7 @@ void MainWindow::onActionFullScreen() {
         refreshPlaybackBar();    // F18 联审:退出全屏恢复 playbar
     } else {
         menuBar()->hide();
+        if (m_dailyToolbar) m_dailyToolbar->hide();
         statusBar()->hide();
         // 设计稿 .app.fs:chrome(菜单/状态/缩略图坞)全部让位沉浸。
         m_dockBeforeFs = m_thumbDock && m_thumbDock->isVisible();
@@ -3522,6 +3690,8 @@ void MainWindow::onSettings() { openSettingsPage(QString()); }
 void MainWindow::openSettingsPage(const QString& pageTitle) {
     if (!m_ctx) return;
     SettingsDialog dlg(m_ctx, this);
+    dlg.setUpdateInstallCallbacks([this] { return beginUpdateInstall(); },
+                                  [this](bool launched) { finishUpdateInstall(launched); });
     // 注入看图窗视图态初值
     const int size = thumbnailSize();
     const bool hud = m_hudAct ? m_hudAct->isChecked() : false;
@@ -3655,8 +3825,62 @@ void MainWindow::buildPaletteCommands() {
     if (m_quickSaveDirMenu) exMenus.insert(m_quickSaveDirMenu);
     QSet<QAction*> exActions;
     if (m_paletteAct) exActions.insert(m_paletteAct);
-    m_palette->setCommands(
-        collectCommandsFromMenuBar(menuBar(), idByAction, exMenus, exActions));
+    auto commands = collectCommandsFromMenuBar(menuBar(), idByAction, exMenus, exActions);
+    const struct { const char* key; const char* keywords; } aliases[] = {
+        {"open", "打开 图片 open image file"},
+        {"openFolder", "打开文件夹 open folder directory"},
+        {"browse", "浏览 文件夹 browser folder"},
+        {"history", "最近 历史 recent history"},
+        {"fit", "适应窗口 fit window"}, {"actual", "实际大小 原尺寸 actual size 100%"},
+        {"zoomIn", "放大 zoom in"}, {"zoomOut", "缩小 zoom out"},
+        {"rotateLeft", "左旋转 rotate left"}, {"rotateRight", "右旋转 rotate right"},
+        {"find", "查找 文件名 search find filename"},
+        {"prev", "上一张 previous image"}, {"next", "下一张 next image"},
+        {"first", "第一张 first image"}, {"last", "最后一张 last image"},
+        {"fullscreen", "全屏 fullscreen"}, {"slideshow", "幻灯片 放映 slideshow play"},
+        {"theme", "主题 深色 浅色 theme dark light"},
+        {"saveCopy", "保存 副本 安全另存 save copy export"},
+        {"properties", "属性 信息 拍摄参数 properties info exif metadata"},
+        {"restoreDaily", "日常看图 恢复布局 daily view restore layout"},
+    };
+    QList<PaletteAction> extra;
+    for (const auto& entry : aliases)
+        extra.append({QStringLiteral("builtin/") + QLatin1String(entry.key),
+                      m_dailyActions.value(QLatin1String(entry.key)), {},
+                      QString::fromUtf8(entry.keywords)});
+    // Reuse the registered plugin action, not the quick-menu proxy. This keeps
+    // its shortcut, lifecycle and one execution route across all entry points.
+    const struct { const char* id; const char* keywords; } editAliases[] = {
+        {"com.janus.geometry.crop-rotate", "裁剪 剪裁 crop trim"},
+        {"com.janus.resize.dialog", "调整尺寸 改大小 缩放尺寸 resize size"},
+        {"com.janus.annotation.workbench", "标注 文字 箭头 annotate annotation text arrow"},
+        {"com.janus.mosaic.workbench", "马赛克 打码 模糊 mosaic redact blur"},
+        {"com.janus.ocr.extract", "提取文字 识别文字 OCR text recognize"},
+    };
+    for (const auto& entry : editAliases)
+        extra.append({QString::fromLatin1(entry.id),
+                      m_commandActions.value(QString::fromLatin1(entry.id)), {},
+                      QString::fromUtf8(entry.keywords)});
+    extra.append({QStringLiteral("builtin/animationToggle"), m_animToggleAct, qtTrId("视图"),
+                  QString::fromUtf8("动图 播放 暂停 animation play pause")});
+    extra.append({QStringLiteral("builtin/animationPreviousFrame"), m_animStepBackAct, qtTrId("视图"),
+                  QString::fromUtf8("动图 上一帧 animation previous frame")});
+    extra.append({QStringLiteral("builtin/animationNextFrame"), m_animStepFwdAct, qtTrId("视图"),
+                  QString::fromUtf8("动图 下一帧 animation next frame")});
+    appendPaletteActions(commands, extra);
+    // These entries execute the original plugin action, but share the quick
+    // edit menu's image-readiness guard across both entry points.
+    if (m_quickEditMenu) {
+        for (auto& command : commands) {
+            for (const auto& tool : kQuickEditTools) {
+                if (command.id != QLatin1String(tool.commandId)) continue;
+                if (!command.enabledMenus.contains(m_quickEditMenu))
+                    command.enabledMenus.append(m_quickEditMenu);
+                break;
+            }
+        }
+    }
+    m_palette->setCommands(commands);
 }
 
 void MainWindow::onCommandPalette() {
@@ -3870,17 +4094,68 @@ void MainWindow::openInfoManager(int initialPage) {
     dlg.exec();
 }
 
-void MainWindow::onSafeSaveAs() {
+bool MainWindow::beginUpdateInstall() {
+    if (!confirmLeaveEditedImage()) return false;
+    // No document changes may land between approval and asynchronous launch.
+    m_updateExitApproved = true;
+    m_editPromptActive = true;
+    return true;
+}
+
+void MainWindow::finishUpdateInstall(bool launched) {
+    if (!m_updateExitApproved) return;
+    m_editPromptActive = false;
+    if (launched) requestQuit();
+    m_updateExitApproved = false;
+}
+
+bool MainWindow::confirmLeaveEditedImage() {
+    if (m_editPromptActive || m_saveInProgress || m_editorSourceChanging) return false;
+    if (!m_editorSession->isModified()) return true;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    if (!doc || !doc->isOpen()) return;
+    if (!doc) return false;
+    const auto expected = m_editorSession->version();
+    const QScopedValueRollback promptGuard(m_editPromptActive, true);
+    QMessageBox box(QMessageBox::Warning, qtTrId("保留编辑结果"),
+                    QStringLiteral("%1\n%2")
+                        .arg(qtTrId("当前图片有未保存的编辑。离开前要保存副本吗？"),
+                             qtTrId("保存副本不会自动覆盖原文件。")),
+                    QMessageBox::NoButton, this);
+    box.setObjectName(QStringLiteral("unsavedEditsBox"));
+    auto* save = box.addButton(qtTrId("保存副本…"), QMessageBox::AcceptRole);
+    save->setObjectName(QStringLiteral("saveEditedCopy"));
+    auto* discard = box.addButton(qtTrId("放弃编辑"), QMessageBox::DestructiveRole);
+    discard->setObjectName(QStringLiteral("discardEdits"));
+    auto* cancel = box.addButton(QMessageBox::Cancel);
+    cancel->setObjectName(QStringLiteral("cancelLeaveEditedImage"));
+    box.setDefaultButton(save);
+    box.setEscapeButton(cancel);
+    box.exec();
+    if (!m_editorSession->isCurrent(expected, doc->stateRevision())) return false;
+    if (box.clickedButton() == discard) return true;
+    return box.clickedButton() == save && saveCurrentCopy();
+}
+
+void MainWindow::onSafeSaveAs() {
+    if (m_editPromptActive) return;
+    saveCurrentCopy();
+}
+
+bool MainWindow::saveCurrentCopy() {
+    if (m_saveInProgress) return false;
+    const QScopedValueRollback saveGuard(m_saveInProgress, true);
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return false;
     // R1/T2.4:像素外流入口先过全尺寸保证(降采样帧不得静默落盘)。
     const auto full = ensureFullCurrentImage();
-    if (!full.fullAvailable) return;   // 已提示,零降级输出
+    if (!full.fullAvailable) return false;   // 已提示,零降级输出
     const QImage img = full.image;
-    if (img.isNull()) return;
+    if (img.isNull()) return false;
+    const auto expected = m_editorSession->version();
+    const QString sourcePath = m_editorSession->path();
 
     // Suggest a save path next to the original with "_safe" suffix
-    const QFileInfo fi(doc->currentPath());
+    const QFileInfo fi(sourcePath);
     const QString suggested = fi.dir().absoluteFilePath(
         fi.baseName() + QStringLiteral("_safe.png"));
 
@@ -3893,12 +4168,12 @@ void MainWindow::onSafeSaveAs() {
         : qtTrId("PNG 图像 (*.png);;JPEG 图像 (*.jpg *.jpeg);;BMP 图像 (*.bmp)");
     const QString path = QFileDialog::getSaveFileName(
         this, qtTrId("安全另存为 — 无元数据"), suggested, filter);
-    if (path.isEmpty()) return;
+    if (path.isEmpty() || !m_editorSession->isCurrent(expected, doc->stateRevision())) return false;
     if (!core::canExportWithoutDroppingAlpha(img, QFileInfo(path).suffix())) {
         QMessageBox::warning(
             this, qtTrId("格式不支持透明背景"),
             qtTrId("当前图片包含透明背景，所选格式会丢失透明度。请改用 PNG。"));
-        return;
+        return false;
     }
 
     // P07：按配置策略擦除元数据，SafeSaver 原子写盘（失败不触碰既有目标文件）。
@@ -3910,7 +4185,7 @@ void MainWindow::onSafeSaveAs() {
         && cfg->get(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"))
                .toString() == QLatin1String("keepShooting");
     const auto result = core::SafeSaver::save(
-        img, doc->currentPath(), path,
+        img, sourcePath, path,
         wantKeep ? core::SafeSaver::Strategy::KeepShooting
                  : core::SafeSaver::Strategy::EraseAll);
     switch (result) {
@@ -3927,8 +4202,11 @@ void MainWindow::onSafeSaveAs() {
     case core::SafeSaver::Result::Failed:
         QMessageBox::warning(this, qtTrId("保存失败"),
                              qtTrId("无法写入文件：%1").arg(path));
-        break;
+        return false;
     }
+    const bool savedCurrent = m_editorSession->markSaved(expected, doc->stateRevision());
+    refreshUndoActions();
+    return savedCurrent;
 }
 
 void MainWindow::onPrint() {
@@ -3967,6 +4245,8 @@ void MainWindow::onPrint() {
 }
 
 void MainWindow::onQuickSaveTo(const QString& suffix) {
+    if (m_editPromptActive || m_saveInProgress) return;
+    const QScopedValueRollback saveGuard(m_saveInProgress, true);
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
     // 与安全另存一致;R1/T2.4:像素外流先过全尺寸保证。
@@ -3974,6 +4254,7 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (!full.fullAvailable) return;
     const QImage img = full.image;
     if (img.isNull()) return;
+    const auto expected = m_editorSession->version();
 
     // Quick-save is intentionally dialog-free. Preserve that contract while
     // preventing JPG from revealing hidden RGB behind a cutout: transparently
@@ -4020,6 +4301,7 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
         box.addButton(QMessageBox::Cancel);
         box.setDefaultButton(keepBothBtn);
         box.exec();
+        if (!m_editorSession->isCurrent(expected, doc->stateRevision())) return;
         if (box.clickedButton() == overwriteBtn)
             saved = core::QuickSaver::saveTo(img, target);
         else if (box.clickedButton() == keepBothBtn)
@@ -4033,6 +4315,8 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     }
     if (cancelled) return;
     if (!saved.isEmpty()) {
+        m_editorSession->markSaved(expected, doc->stateRevision());
+        refreshUndoActions();
         statusBar()->showMessage(
             (changedToPng
                  ? qtTrId("当前图片含透明背景，已改存 PNG: %1")
@@ -4053,6 +4337,7 @@ void MainWindow::onDeleteCurrent() {
     if (!doc || !doc->isOpen()) return;
     const QString path = doc->currentPath();
     if (path.isEmpty() || !QFileInfo::exists(path)) return;
+    if (!confirmLeaveEditedImage()) return;
 
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     const bool permanent = cfg
@@ -4106,10 +4391,12 @@ void MainWindow::onDeleteCurrent() {
 // 成功无缝切到新路径——P13d 视图记忆先迁移到新键,opened 事件里
 // restoreViewState(新路径) 命中,缩放/朝向跨重命名保持。
 void MainWindow::onRenameCurrent() {
+    if (m_editPromptActive || m_saveInProgress) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
     const QString path = doc->currentPath();
     if (path.isEmpty() || !QFileInfo::exists(path)) return;
+    const auto expected = m_editorSession->version();
 
     const QFileInfo fi(path);
     QInputDialog dlg(this);
@@ -4200,6 +4487,8 @@ void MainWindow::onRenameCurrent() {
         }
     }
 
+    if (!m_editorSession->isCurrent(expected, doc->stateRevision())
+        || !confirmLeaveEditedImage()) return;
     // P13d:把当前视图状态先记到新路径键下(记忆迁移;开关关闭时为 no-op)。
     if (m_view) m_view->rememberViewState(newPath);
     doc->close();            // 释放解码器/动画对文件的占用(Windows 改名前提)
@@ -4250,6 +4539,7 @@ void MainWindow::onCopyToFolder() {
 }
 
 void MainWindow::onMoveToFolder() {
+    if (m_editPromptActive || m_saveInProgress) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
     const QString dir = pickTransferDir(qtTrId("移动到文件夹"));
@@ -4379,15 +4669,19 @@ bool MainWindow::copyCurrentTo(const QString& dirPath) {
 // 失败还原备份并重开原图,成功 navigator refresh 取最近邻续看(目录空则
 // 停欢迎屏)。
 bool MainWindow::moveCurrentTo(const QString& dirPath) {
+    if (m_editPromptActive || m_saveInProgress) return false;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return false;
     const QString src = doc->currentPath();
     if (src.isEmpty() || !QFileInfo::exists(src)) return false;
+    const auto expected = m_editorSession->version();
     const QFileInfo si(src);
     if (!guardTransferDir(dirPath, si, qtTrId("移动到文件夹"))) return false;
     bool overwrite = false;
     const QString target = resolveTransferTarget(dirPath, si, &overwrite);
     if (target.isEmpty()) return false;
+    if (!m_editorSession->isCurrent(expected, doc->stateRevision())
+        || !confirmLeaveEditedImage()) return false;
     QString backup;
     if (overwrite) {
         // 备份让位在关文档前做(纯目标侧操作):失败即中止,源侧零扰动。
@@ -4878,10 +5172,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             QString entryName = QFileInfo(path).fileName();
             static const QRegularExpression kIdxPrefix(QStringLiteral("^\\d{5}_"));
             entryName.remove(kIdxPrefix);
-            setWindowTitle(QStringLiteral("%1 — %2 — JanusPic")
+            setWindowTitle(QStringLiteral("%1[*] — %2 — JanusPic")
                                .arg(m_ctx->navigator()->archiveDisplayName(), entryName));
         } else {
-            setWindowTitle(QStringLiteral("%1 — JanusPic").arg(QFileInfo(path).fileName()));
+            setWindowTitle(QStringLiteral("%1[*] — JanusPic").arg(QFileInfo(path).fileName()));
         }
         // 预读相邻帧，使后续 ←/→ 翻页瞬间显示。T9.2:扫描窗口 entries()
         // 只含 seed,预读无意义——跳过,scanCompleted 事件补做(一审高2
@@ -4979,7 +5273,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             m_view->setColorPickerMode(false);
         }
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 关文档:清读出+缩放%
-        setWindowTitle(QStringLiteral("JanusPic"));
+        setWindowTitle(QStringLiteral("JanusPic[*]"));
         statusBar()->showMessage(qtTrId("就绪"));
         // 三/四轮确认修正:seed 收口的 closed 按待消费计数识别归属——全局
         // isScanning 会把「普通开图的邻接扫描在飞 + 用户主动关档」误判吞掉
@@ -5104,6 +5398,7 @@ void MainWindow::prefetchNeighbors() {
 // (id/displayPath 失配=档案可能已变)才回落重开路径。
 void MainWindow::openPathInArchive(const QString& archivePath, int naturalId,
                                    const QString& displayPath) {
+    if (!confirmLeaveEditedImage()) return;
     m_pendingArchiveLocateId = -1;
     m_pendingArchiveLocateDp.clear();
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
@@ -5113,11 +5408,11 @@ void MainWindow::openPathInArchive(const QString& archivePath, int naturalId,
                             QFileInfo(archivePath).absoluteFilePath(),
                             Qt::CaseInsensitive) == 0) {
         if (nav->setCurrentArchiveEntry(naturalId, displayPath)) {
-            openCurrent();
+            openCurrent(true);
             return;
         }
     }
-    openPath(archivePath);
+    openPath(archivePath, false, true);
     if (!nav || !nav->isArchiveContext()) return;   // seed 未受理(非档/失败)
     if (nav->isScanning()) {
         m_pendingArchiveLocateId = naturalId;
@@ -5267,6 +5562,7 @@ void MainWindow::onZoomChanged(qreal factor) {
 }
 
 void MainWindow::updateStatus() {
+    refreshDailyActions();
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     if (!doc || !doc->isOpen()) {

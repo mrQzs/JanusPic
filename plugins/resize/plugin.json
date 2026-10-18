@@ -4,14 +4,14 @@
   "name": "Resize",
   "version": "1.0.0",
   "author": "JanusPic",
-  "license": "Apache-2.0",
+  "license": "GPL-3.0-or-later",
   "abi": "janus-plugin-2.3",
   "category": "edit",
   "tier": 1,
   "load_mode": "in-process",
   "lazy": false,
   "depends_on": [],
-  "third_party": [],
+  "third_party": ["Snow Image Viewer EncodedArtifact (GPL-3.0-or-later)"],
   "ui_anchors": ["main_menu/plugins"],
   "permissions": []
 }

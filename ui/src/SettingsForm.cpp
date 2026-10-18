@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "SettingsForm.h"
+#include "SettingsSearchIndex.h"
 #include "janus/core/ThemeTokens.h"   // 主题卡预览:目标模式令牌色
 #include "janus/ui/IconRepository.h"
 #include <algorithm>
@@ -720,7 +721,7 @@ void AssocSummaryRing::paintEvent(QPaintEvent*) {
 
 SettingsGroup::SettingsGroup(const QString& title, const QString& iconId,
                              QWidget* parent)
-    : QWidget(parent), m_iconId(iconId) {
+    : QWidget(parent), m_iconId(iconId), m_title(title) {
     const int fh = fontMetrics().height();
     m_lay = new QVBoxLayout(this);
     // 设计 .sgroup padding 22px 0 4px @ fm≈18。
@@ -751,6 +752,7 @@ void SettingsGroup::setHeaderTrailing(QWidget* w) {
 }
 
 void SettingsGroup::setDescription(const QString& text) {
+    m_description = text;
     auto* desc = new QLabel(text, this);
     desc->setProperty("janusRole", QStringLiteral("groupDesc"));
     desc->setWordWrap(true);
@@ -830,30 +832,49 @@ QWidget* SettingsGroup::appendRow(QWidget* row) {
     return row;
 }
 
-// 行文本命中(设计 textContent 语义):标签、按钮(含分段段名)、下拉项。
+// Read live widget text so translations and dynamic option lists stay in sync.
 namespace {
-bool rowMatches(QWidget* row, const QString& q) {
-    for (const QString& keyword : row->property("janusSearchKeywords").toStringList())
-        if (keyword.contains(q, Qt::CaseInsensitive)) return true;
-    for (auto* lab : row->findChildren<QLabel*>())
-        if (lab->text().contains(q, Qt::CaseInsensitive)) return true;
+settings_search::NormalizedFields rowSearchFields(QWidget* row, const QString& path,
+                                                  const QString& groupDescription) {
+    settings_search::NormalizedFields fields;
+    QStringList descriptions{groupDescription};
+    for (auto* lab : row->findChildren<QLabel*>()) {
+        if (lab->property("janusRole").toString() == QLatin1String("rowTitle"))
+            fields.title = settings_search::normalized(lab->text());
+        else
+            descriptions.push_back(lab->text());
+    }
     for (auto* btn : row->findChildren<QAbstractButton*>())
-        if (btn->text().contains(q, Qt::CaseInsensitive)) return true;
+        fields.optionLabels.push_back(settings_search::normalized(btn->text()));
     for (auto* combo : row->findChildren<QComboBox*>())
         for (int i = 0; i < combo->count(); ++i)
-            if (combo->itemText(i).contains(q, Qt::CaseInsensitive)) return true;
-    return false;
+            fields.optionLabels.push_back(settings_search::normalized(combo->itemText(i)));
+    fields.description = settings_search::normalized(descriptions.join(u' '));
+    fields.path = settings_search::normalized(path);
+    fields.aliases = settings_search::normalizedList(
+        row->property("janusSearchKeywords").toStringList());
+    return fields;
 }
 }  // namespace
 
-int SettingsGroup::applyFilter(const QString& query) {
-    const QString q = query.trimmed();
+int SettingsGroup::applyFilter(const QString& query, const QString& pageTitle) {
+    const QString q = settings_search::normalized(query);
+    const QStringList tokens = q.split(u' ', Qt::SkipEmptyParts);
+    const QString path = pageTitle + QStringLiteral(" / ") + m_title;
+    m_bestMatchScore = -1;
+    m_bestMatchRow = nullptr;
     QVector<bool> vis(m_rows.size());
     int visible = 0;
     for (int i = 0; i < m_rows.size(); ++i) {
-        vis[i] = q.isEmpty() || rowMatches(m_rows.at(i), q);
+        const int score = q.isEmpty() ? 0 : settings_search::entryScore(
+            rowSearchFields(m_rows.at(i), path, m_description), tokens, q);
+        vis[i] = score >= 0;
         m_rows.at(i)->setVisible(vis.at(i));
         if (vis.at(i)) ++visible;
+        if (score > m_bestMatchScore) {
+            m_bestMatchScore = score;
+            m_bestMatchRow = m_rows.at(i);
+        }
     }
     // 分隔线只留在两个可见行之间(首个可见行前不留)。
     bool anyBefore = !vis.isEmpty() && vis.at(0);

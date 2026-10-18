@@ -14,6 +14,7 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 class QSlider;
+class QTimer;
 class QToolButton;
 
 namespace annotation {
@@ -21,7 +22,7 @@ namespace annotation {
 // P21 标注工作台：画布左缘竖排浮动工具条（11 工具 + 单键快捷键
 // V/A/L/R/O/P/H/T/C/N/B）+ 底部提示条 + 右栏样式（颜色/描边/不透明度/
 // 填充/箭头端点/文字）+ 富图层表（色点/名称/副标/眼睛）+ 底栏（撤销/
-// 重做/清除全部/应用/导出带标注副本）。样式控件联动当前选中标注
+// 重做/清除全部/应用/复制图片/导出带标注副本）。样式控件联动当前选中标注
 // （设计 annotate.js 语义），无选中时设定新建默认。
 // 非破坏：应用=替换显示图，原文件不动。
 class AnnotationDialog final : public QDialog {
@@ -53,6 +54,7 @@ private:
     void onTextRequested(QPoint imagePoint);
     void onCalloutRequested(QPoint imagePoint);
     void clearAll();
+    void copyImage();
     void applyAndAccept();
 
     void resizeEvent(QResizeEvent* e) override;
@@ -77,6 +79,8 @@ private:
     QCheckBox* m_backplate = nullptr;
     QListWidget* m_layerList = nullptr;
     QLabel*      m_count = nullptr;
+    QLabel*      m_outputHint = nullptr;
+    QTimer*      m_outputHintReset = nullptr;
 
     // 撤销/重做（文档快照栈；Document 为值类型可拷贝）。
     QVector<Document> m_undoStack;
