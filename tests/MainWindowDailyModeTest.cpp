@@ -105,6 +105,7 @@ private slots:
     void dailyModePromptPersistsSelection();
     void narrowWindowKeepsToolbarReachable();
     void moreMenuKeepsOccasionalTools();
+    void shellActionsExistAndTrackDocumentState();
     void toolbarLayoutEditorPersistsAndKeepsRequiredActions();
     void canvasContextMenuReusesDailyViewActions();
     void restoreLayoutPreservesPreferencesAndEdits();
@@ -307,6 +308,8 @@ void MainWindowDailyModeTest::moreMenuKeepsOccasionalTools() {
                                  QStringLiteral("全部功能")};
 #if defined(Q_OS_WIN)
     occasionalLabels.insert(4, QStringLiteral("分享"));
+    occasionalLabels.insert(5, QStringLiteral("用其他程序打开"));
+    occasionalLabels.insert(6, QStringLiteral("在资源管理器中显示"));
 #endif
     for (const auto& label : occasionalLabels)
         QVERIFY2(menuHasLabel(more->menu(), label), qPrintable(label));
@@ -318,8 +321,63 @@ void MainWindowDailyModeTest::moreMenuKeepsOccasionalTools() {
     auto* share = window.findChild<QAction*>(QStringLiteral("actFileShare"));
     QVERIFY(share && menuContains(more->menu()->actions(), share));
     QVERIFY(!share->isEnabled());
+    auto* openWith = window.findChild<QAction*>(QStringLiteral("actFileOpenWith"));
+    auto* reveal = window.findChild<QAction*>(QStringLiteral("actFileRevealInExplorer"));
+    QVERIFY(openWith && reveal);
+    QVERIFY(menuContains(more->menu()->actions(), openWith));
+    QVERIFY(menuContains(more->menu()->actions(), reveal));
+    QVERIFY(!openWith->isEnabled());
+    QVERIFY(!reveal->isEnabled());
 #else
     QVERIFY(!window.findChild<QAction*>(QStringLiteral("actFileShare")));
+#endif
+}
+
+void MainWindowDailyModeTest::shellActionsExistAndTrackDocumentState() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+#if defined(Q_OS_WIN)
+    auto* openWith = window.findChild<QAction*>(QStringLiteral("actFileOpenWith"));
+    auto* reveal = window.findChild<QAction*>(QStringLiteral("actFileRevealInExplorer"));
+    QVERIFY(openWith && reveal);
+    QVERIFY(!openWith->isEnabled());
+    QVERIFY(!reveal->isEnabled());
+
+    auto* canvas = window.findChild<QWidget*>(QStringLiteral("imageCanvas"));
+    QVERIFY(canvas);
+    bool inspected = false;
+    bool present = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        present = menu->actions().contains(openWith) && menu->actions().contains(reveal)
+            && !openWith->isEnabled() && !reveal->isEnabled();
+        inspected = true;
+        menu->close();
+    });
+    QVERIFY(QMetaObject::invokeMethod(canvas, "customContextMenuRequested",
+                                      Qt::DirectConnection,
+                                      Q_ARG(QPoint, QPoint(4, 4))));
+    QVERIFY(inspected);
+    QVERIFY(present);
+
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QImage source(32, 24, QImage::Format_RGB32);
+    source.fill(Qt::blue);
+    const QString path = temp.filePath(QStringLiteral("shell-actions.png"));
+    QVERIFY(source.save(path));
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    window.openImage(path);
+    QTRY_VERIFY_WITH_TIMEOUT(edit->captureSnapshot().isValid(), 5000);
+    QVERIFY(openWith->isEnabled());
+    QVERIFY(reveal->isEnabled());
+#else
+    QVERIFY(!window.findChild<QAction*>(QStringLiteral("actFileOpenWith")));
+    QVERIFY(!window.findChild<QAction*>(QStringLiteral("actFileRevealInExplorer")));
 #endif
 }
 

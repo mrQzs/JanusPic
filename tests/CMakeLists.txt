@@ -254,6 +254,20 @@ add_test(NAME SystemThumbnailer COMMAND tSystemThumbnailer)
 set_tests_properties(SystemThumbnailer PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# F28/Snow windows_open_with + windows_file_explorer:失败路径与异步 Shell
+# worker 的最小回归；测试不弹系统 UI，只使用空/缺失路径守卫。
+add_executable(tWindowsShellActions WindowsShellActionsTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsOpenWithController.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsFileExplorerController.h)
+target_include_directories(tWindowsShellActions PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src)
+target_compile_definitions(tWindowsShellActions PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tWindowsShellActions PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Concurrent Qt6::Test)
+add_test(NAME WindowsShellActions COMMAND tWindowsShellActions)
+set_tests_properties(WindowsShellActions PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>")
+
 # O1:ThumbnailModel 缩略图失败有限重试(loader failed 信号 + 模型 m_failCount
 # 止损)。直编 ui 私有源;QPixmap 需 QGuiApplication + offscreen。
 add_executable(tThumbnailModel ThumbnailModelTest.cpp

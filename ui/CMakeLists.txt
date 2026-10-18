@@ -118,6 +118,10 @@ set(_sources
     src/SettingsForm.h
     src/ClipboardFileCache.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
+    src/WindowsOpenWithController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsOpenWithController.h
+    src/WindowsFileExplorerController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsFileExplorerController.h
     src/WindowsShareController.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h

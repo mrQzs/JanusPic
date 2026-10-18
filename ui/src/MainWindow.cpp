@@ -14,6 +14,8 @@
 #include "NavEdgeArrow.h"
 #include "janus/ui/IconRepository.h"
 #include "janus/ui/ClipboardFileCache.h"
+#include "janus/ui/WindowsOpenWithController.h"
+#include "janus/ui/WindowsFileExplorerController.h"
 #include "janus/ui/WindowsShareController.h"
 #include "janus/ui/MenuBarGradientPolicy.h"
 #include "WindowControls.h"
@@ -946,14 +948,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         closeCurrentDocumentGuarded();
     });
     connect(m_stateView, &StateView::skipRequested, this, &MainWindow::onNavNext);
-    connect(m_stateView, &StateView::openWithRequested, this, [this]() {
-        // 系统「打开方式」对话框（Windows shell）。
-        if (!m_lastOpenPath.isEmpty()) {
-            QProcess::startDetached(QStringLiteral("rundll32"),
-                {QStringLiteral("shell32.dll,OpenAs_RunDLL"),
-                 QDir::toNativeSeparators(m_lastOpenPath)});
-        }
-    });
+    connect(m_stateView, &StateView::openWithRequested,
+            this, &MainWindow::onOpenWithCurrent);
     connect(m_stateView, &StateView::retryRequested,      this, [this]() {
         if (!m_lastOpenPath.isEmpty()) openPath(m_lastOpenPath); else onActionOpen();
     });
@@ -1014,6 +1010,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 saveAct->setEnabled(hasImage);
                 if (m_quickSaveMenu) menu.addMenu(m_quickSaveMenu);   // P10 快速另存为
                 if (m_shareAct) menu.addAction(m_shareAct);           // Snow:系统分享
+                if (m_openWithAct) menu.addAction(m_openWithAct);
+                if (m_revealInExplorerAct) menu.addAction(m_revealInExplorerAct);
                 if (m_wallpaperMenu) menu.addMenu(m_wallpaperMenu);   // 片F4 设为壁纸
                 menu.addSeparator();
                 auto* propAct = menu.addAction(qtTrId("属性..."));
@@ -1913,6 +1911,19 @@ void MainWindow::buildMenus() {
     m_shareAct->setEnabled(false);
     m_shareAct->setStatusTip(qtTrId("通过 Windows 分享当前图片文件"));
     connect(m_shareAct, &QAction::triggered, this, &MainWindow::onShareCurrent);
+
+    m_openWithAct = m_fileMenu->addAction(qtTrId("用其他程序打开..."));
+    m_openWithAct->setObjectName(QStringLiteral("actFileOpenWith"));
+    m_openWithAct->setEnabled(false);
+    m_openWithAct->setStatusTip(qtTrId("使用 Windows 打开方式选择其他图片程序"));
+    connect(m_openWithAct, &QAction::triggered, this, &MainWindow::onOpenWithCurrent);
+
+    m_revealInExplorerAct = m_fileMenu->addAction(qtTrId("在资源管理器中显示"));
+    m_revealInExplorerAct->setObjectName(QStringLiteral("actFileRevealInExplorer"));
+    m_revealInExplorerAct->setEnabled(false);
+    m_revealInExplorerAct->setStatusTip(qtTrId("在 Windows 文件资源管理器中定位当前图片"));
+    connect(m_revealInExplorerAct, &QAction::triggered,
+            this, &MainWindow::onRevealCurrentInExplorer);
 #endif
 
     // 片F4(P31):设为壁纸三样式子菜单。显示帧(含已应用编辑)经降采样落
@@ -2384,6 +2395,8 @@ QWidget* MainWindow::buildQuickBar() {
     more->addAction(m_dailyActions.value(QStringLiteral("slideshow")));
     more->addAction(m_printAct);
     if (m_shareAct) more->addAction(m_shareAct);
+    if (m_openWithAct) more->addAction(m_openWithAct);
+    if (m_revealInExplorerAct) more->addAction(m_revealInExplorerAct);
     more->addMenu(m_wallpaperMenu);
     more->addSeparator();
     more->addAction(m_dailyActions.value(QStringLiteral("rotateLeft")));
@@ -2465,6 +2478,9 @@ void MainWindow::refreshDailyActions() {
         if (auto* a = m_dailyActions.value(QLatin1String(key))) a->setEnabled(ready);
     }
     if (m_shareAct) m_shareAct->setEnabled(ready);
+    if (m_openWithAct) m_openWithAct->setEnabled(ready);
+    if (m_revealInExplorerAct)
+        m_revealInExplorerAct->setEnabled(ready && !m_revealInExplorerInFlight);
     const bool navigable = nav && nav->count() > 1 && !nav->isScanning();
     for (const char* key : {"prev", "next", "first", "last"}) {
         if (auto* a = m_dailyActions.value(QLatin1String(key))) {
@@ -4297,14 +4313,8 @@ void MainWindow::openInfoManager(int initialPage) {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
     });
-    connect(&dlg, &InfoManagerDialog::showInFolderRequested, this, [this]() {
-        // 在资源管理器中定位当前文件(P10 属性页脚)。
-        auto* doc = m_ctx ? m_ctx->document() : nullptr;
-        if (!doc || !doc->isOpen()) return;
-        QProcess::startDetached(QStringLiteral("explorer.exe"),
-            {QStringLiteral("/select,"),
-             QDir::toNativeSeparators(doc->currentPath())});
-    });
+    connect(&dlg, &InfoManagerDialog::showInFolderRequested,
+            this, &MainWindow::onRevealCurrentInExplorer);
     dlg.exec();
 }
 
@@ -4474,6 +4484,57 @@ void MainWindow::onShareCurrent() {
                                  ? qtTrId("无法打开 Windows 分享")
                                  : errorMessage);
     }
+}
+
+void MainWindow::onOpenWithCurrent() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const QString path = doc && doc->isOpen() && m_editorSession
+        ? m_editorSession->path()
+        : m_lastOpenPath;
+    if (path.isEmpty()) return;
+
+    QString errorMessage;
+    if (!WindowsOpenWithController::show(static_cast<quintptr>(winId()), path,
+                                         &errorMessage)) {
+        QMessageBox::warning(this, qtTrId("打开方式"),
+                             errorMessage.isEmpty()
+                                 ? qtTrId("无法打开打开方式窗口")
+                                 : errorMessage);
+    }
+}
+
+void MainWindow::onRevealCurrentInExplorer() {
+    if (m_revealInExplorerInFlight) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const QString path = doc && doc->isOpen() && m_editorSession
+        ? m_editorSession->path()
+        : m_lastOpenPath;
+    if (path.isEmpty()) return;
+
+    m_revealInExplorerInFlight = true;
+    if (m_revealInExplorerAct) m_revealInExplorerAct->setEnabled(false);
+
+    auto* watcher = new QFutureWatcher<WindowsFileExplorerResult>(this);
+    m_fileExplorerWatcher = watcher;
+    connect(watcher, &QFutureWatcher<WindowsFileExplorerResult>::finished,
+            this, [this, watcher]() {
+                const WindowsFileExplorerResult result = watcher->result();
+                if (m_fileExplorerWatcher == watcher) m_fileExplorerWatcher = nullptr;
+                watcher->deleteLater();
+                m_revealInExplorerInFlight = false;
+                auto* doc = m_ctx ? m_ctx->document() : nullptr;
+                if (m_revealInExplorerAct)
+                    m_revealInExplorerAct->setEnabled(
+                        doc && doc->isOpen() && m_editorSession &&
+                        !m_editorSession->path().isEmpty());
+                if (!result.opened) {
+                    QMessageBox::warning(this, qtTrId("在资源管理器中显示"),
+                                         result.errorMessage.isEmpty()
+                                             ? qtTrId("无法打开文件资源管理器")
+                                             : result.errorMessage);
+                }
+            });
+    watcher->setFuture(WindowsFileExplorerController::open(path));
 }
 
 void MainWindow::onQuickSaveTo(const QString& suffix) {
@@ -5387,6 +5448,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(!inArchive);
         if (m_printAct)       m_printAct->setEnabled(true);
         if (m_shareAct)       m_shareAct->setEnabled(true);
+        if (m_openWithAct)    m_openWithAct->setEnabled(true);
+        if (m_revealInExplorerAct)
+            m_revealInExplorerAct->setEnabled(!m_revealInExplorerInFlight);
         if (m_deleteAct)      m_deleteAct->setEnabled(!inArchive);
         if (m_renameAct)      m_renameAct->setEnabled(!inArchive);
         if (m_copyToAct)      m_copyToAct->setEnabled(true);
@@ -5430,6 +5494,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
             if (m_printAct)      m_printAct->setEnabled(false);
             if (m_shareAct)      m_shareAct->setEnabled(false);
+            if (m_openWithAct)   m_openWithAct->setEnabled(false);
+            if (m_revealInExplorerAct) m_revealInExplorerAct->setEnabled(false);
             if (m_deleteAct)     m_deleteAct->setEnabled(false);
             if (m_renameAct)     m_renameAct->setEnabled(false);
             if (m_copyToAct)     m_copyToAct->setEnabled(false);
@@ -5450,6 +5516,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_shareAct)      m_shareAct->setEnabled(false);
+        if (m_openWithAct)   m_openWithAct->setEnabled(false);
+        if (m_revealInExplorerAct) m_revealInExplorerAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);
@@ -5495,6 +5563,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_shareAct)      m_shareAct->setEnabled(false);
+        if (m_openWithAct)   m_openWithAct->setEnabled(false);
+        if (m_revealInExplorerAct) m_revealInExplorerAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);
@@ -5550,6 +5620,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(!pageInArchive);
             if (m_printAct)      m_printAct->setEnabled(true);
             if (m_shareAct)      m_shareAct->setEnabled(true);
+            if (m_openWithAct)   m_openWithAct->setEnabled(true);
+            if (m_revealInExplorerAct)
+                m_revealInExplorerAct->setEnabled(!m_revealInExplorerInFlight);
             if (m_deleteAct)     m_deleteAct->setEnabled(!pageInArchive);
             if (m_renameAct)     m_renameAct->setEnabled(!pageInArchive);
             if (m_copyToAct)     m_copyToAct->setEnabled(true);
@@ -5586,6 +5659,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_shareAct)      m_shareAct->setEnabled(false);
+        if (m_openWithAct)   m_openWithAct->setEnabled(false);
+        if (m_revealInExplorerAct) m_revealInExplorerAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);

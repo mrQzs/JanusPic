@@ -49,6 +49,14 @@ Windows 构建的日常看图“更多”、文件菜单和画布右键菜单现
 
 该实现移植 Snow `system_thumbnail` 的系统缩略图流程，改为 JanusPic core 的 `SystemThumbnailer` API，并复用现有 `WicRuntime::ComCallGuard`。新增 API 失败安全测试、Windows Shell 环境门和 `ThumbnailLoader` 解码失败回退测试；它不替代视频缩略图管线，也不承诺系统未安装处理器时生成缩略图。
 
+## 第八阶段：Windows Shell 日常操作
+
+日常看图的文件菜单、更多菜单和画布右键菜单现在共享两个 Windows Shell 动作：“用其他程序打开…”和“在资源管理器中显示”。打开图片后动作启用；加载、关闭、失败或无图时保持禁用。状态视图的“打开方式”和属性面板的“在资源管理器中显示”也走相同控制器，因此不会再从主窗口直接拼接 `rundll32` 或 `explorer.exe /select` 命令。Windows 以外的构建保留安全的 `QDesktopServices` 回退，不显示 Windows 专属菜单项。
+
+“用其他程序打开…”调用 `SHOpenWithDialog` 并使用 `OAIF_EXEC` 让用户选择的程序立即打开当前磁盘文件；“在资源管理器中显示”在后台线程建立 STA COM，解析 Shell PIDL 后调用 `SHOpenFolderAndSelectItems`。路径不存在、COM 初始化、Shell 路径解析和资源管理器启动失败都会返回本地化错误，不阻塞 UI 线程。动作只针对当前已保存文件，未保存编辑结果仍需使用复制图像或另存为后再交给其他程序。
+
+第八阶段新增 `WindowsShellActions` 失败路径测试（空路径、缺失文件、异步 worker 不抛异常）和主窗口动作状态测试（文件菜单、更多菜单、画布右键、打开前后启用状态及非 Windows 隐藏）。上游来源、固定提交和 JanusPic 的适配范围见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md)。
+
 调整尺寸保留小图“粗略估算”，完整编码完成后另显示“实际体积”。编码尚未完成或失败时，导出按钮不可用并显示原因。工作预算上限为 6400 万目标像素、估算 768 MiB 工作内存，超限明确提示减小尺寸。该限制作用于导出准备，不是整套看图器的解码上限；工作内存是保守估算，不是操作系统强制配额。
 
 临时产物由共享所有者清理；关闭对话框会取消任务并丢弃后续结果，插件卸载时等待工作线程退出。保存使用原子提交，失败不会先清空已有目标；不允许把导出副本写回当前源文件。PNG 保留透明度；JPEG/WebP 沿用原来的白底合成行为。缩放后恢复源色彩空间，再按选项转换为 sRGB。
@@ -79,13 +87,13 @@ Windows 构建的日常看图“更多”、文件菜单和画布右键菜单现
 
 本地程序：`build/vs-x64/bin/Release/JanusPic.exe`。便携包：`build/snow-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。这些是首批本地开发产物；首批记录当时尚未提交／推送，也未执行远端 CI 或 release 发布。
 
-## 阶段二至七累计验证
+## 阶段二至八累计验证
 
 截至本阶段提交前，重新执行的 Release 验证为：
 
-- 全量 CTest **257/257 个目标通过**，耗时 102.27 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享和系统缩略图回退的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
-- 英文翻译完整性为 **1932** 条；依赖边界检查扫描 **805 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
-- Release 构建产物已通过便携包烟测，包大小 82.2 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录以及系统分享相关文件都包含必要的 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
+- 全量 CTest **258/258 个目标通过**，耗时 102.38 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享、系统缩略图回退和 Windows Shell 日常操作的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
+- 英文翻译完整性为 **1939** 条；依赖边界检查扫描 **810 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
+- Release 构建产物已通过便携包烟测，包大小 82.2 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录以及系统分享、Windows Shell 相关文件都包含必要的 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
 - 本阶段仍需在提交后等待远端 Debug、Release 和依赖边界 CI 全部完成；此前各功能阶段均已独立 commit 并推送到 `master`。未宣称真实 OCR 精度、跨显示器 DPI、磁盘耗尽、正式安装／升级／卸载或完整 Snow 仓库模块已完成移植。
 
 ## 尚未纳入本批
