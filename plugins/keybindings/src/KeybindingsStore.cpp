@@ -1,4 +1,5 @@
 #include "KeybindingsStore.h"
+#include "ShortcutBinding.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -19,6 +20,11 @@ const QString kNoOverride = QStringLiteral("\x01\x01janus-no-override");
 
 QString overrideKey(const QString& commandId) {
     return QString::fromLatin1(kOverridePrefix) + commandId;
+}
+
+QString canonicalShortcut(const QString& shortcut) {
+    if (shortcut.trimmed().isEmpty()) return {};
+    return janus::keybindings::canonicalPortableText(shortcut);
 }
 
 // 内置预设。default 表示清空全部覆盖；其余映射只对注册表中存在的命令生效，
@@ -51,12 +57,12 @@ QString KeybindingsStore::effectiveShortcut(const QString& commandId) const {
     if (m_config) {
         const QString stored =
             m_config->get(overrideKey(commandId), kNoOverride).toString();
-        if (stored != kNoOverride) return stored;
+        if (stored != kNoOverride) return canonicalShortcut(stored);
     }
     if (m_registry) {
         const auto commands = m_registry->all();
         for (const auto& cmd : commands) {
-            if (cmd.id == commandId) return cmd.shortcut;
+            if (cmd.id == commandId) return canonicalShortcut(cmd.shortcut);
         }
     }
     return {};
@@ -64,23 +70,25 @@ QString KeybindingsStore::effectiveShortcut(const QString& commandId) const {
 
 QString KeybindingsStore::conflictingCommand(const QString& commandId,
                                              const QString& shortcut) const {
-    if (shortcut.isEmpty() || !m_registry) return {};
+    const QString canonical = canonicalShortcut(shortcut);
+    if (canonical.isEmpty() || !m_registry) return {};
     const auto commands = m_registry->all();
     for (const auto& cmd : commands) {
         if (cmd.id == commandId) continue;
-        if (effectiveShortcut(cmd.id) == shortcut) return cmd.id;
+        if (effectiveShortcut(cmd.id) == canonical) return cmd.id;
     }
     return {};
 }
 
 void KeybindingsStore::setOverride(const QString& commandId, const QString& shortcut) {
     if (!m_config) return;
-    m_config->set(overrideKey(commandId), shortcut);
+    const QString canonical = canonicalShortcut(shortcut);
+    m_config->set(overrideKey(commandId), canonical);
     m_config->sync();
     if (m_bus) {
         QVariantMap payload;
         payload.insert(QStringLiteral("id"), commandId);
-        payload.insert(QStringLiteral("shortcut"), shortcut);
+        payload.insert(QStringLiteral("shortcut"), canonical);
         m_bus->publish(QString::fromLatin1(kChangedTopic), payload);
     }
 }

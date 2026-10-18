@@ -6,6 +6,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeySequence>
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QPushButton>
@@ -149,7 +150,8 @@ void KeybindingsDialog::reload() {
 void KeybindingsDialog::applyCurrent() {
     const QString id = selectedCommandId();
     if (id.isEmpty() || !m_store) return;
-    const QString shortcut = m_edit ? m_edit->keySequence().toString() : QString();
+    const QString shortcut = m_edit
+        ? m_edit->keySequence().toString(QKeySequence::PortableText) : QString();
     const QString conflictId = m_store->conflictingCommand(id, shortcut);
     if (!conflictId.isEmpty()) {
         m_conflict->setText(qtTrId("快捷键 %1 已被 %2 占用").arg(shortcut, conflictId));

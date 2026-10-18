@@ -2,6 +2,7 @@
 // 写覆盖/清覆盖时广播 keybindings.changed、JSON 导入导出、default 预设清空覆盖。
 
 #include "KeybindingsStore.h"
+#include "ShortcutBinding.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -50,6 +51,9 @@ private slots:
     void clearOverrideRestoresDeclared();
     void jsonRoundTrip();
     void defaultPresetClearsOverrides();
+    void canonicalizesCrossPlatformShortcutText();
+    void rejectsMultiChordAndModifierOnlyBindings();
+    void conflictDetectionUsesCanonicalText();
 };
 
 void KeybindingsStoreTest::effectivePrefersOverrideThenDeclared() {
@@ -153,6 +157,36 @@ void KeybindingsStoreTest::defaultPresetClearsOverrides() {
     QVERIFY(!store.hasOverride(QStringLiteral("cmd.alpha")));
     QVERIFY(!store.hasOverride(QStringLiteral("cmd.beta")));
     QCOMPARE(store.effectiveShortcut(QStringLiteral("cmd.alpha")), QStringLiteral("A"));
+}
+
+void KeybindingsStoreTest::canonicalizesCrossPlatformShortcutText() {
+    QCOMPARE(janus::keybindings::canonicalPortableText(QStringLiteral("control+shift+p")),
+             QStringLiteral("Ctrl+Shift+P"));
+    QCOMPARE(janus::keybindings::canonicalPortableText(QStringLiteral("Command+P")),
+             QStringLiteral("Ctrl+P"));
+    QCOMPARE(janus::keybindings::canonicalPortableText(QStringLiteral("option+1")),
+             QStringLiteral("Alt+1"));
+}
+
+void KeybindingsStoreTest::rejectsMultiChordAndModifierOnlyBindings() {
+    QVERIFY(janus::keybindings::canonicalPortableText(
+                 QStringLiteral("Ctrl+K, Ctrl+P")).isEmpty());
+    QVERIFY(janus::keybindings::canonicalPortableText(QStringLiteral("Shift")).isEmpty());
+    QCOMPARE(janus::keybindings::canonicalPortableText(QStringLiteral("Shift"), true),
+             QStringLiteral("Shift"));
+}
+
+void KeybindingsStoreTest::conflictDetectionUsesCanonicalText() {
+    Fixture f;
+    f.registry.registerCommand(makeCommand(QStringLiteral("cmd.gamma"),
+                                            QStringLiteral("Ctrl+P")));
+    KeybindingsStore store(&f.cfg, &f.registry, &f.bus);
+    QCOMPARE(store.conflictingCommand(QStringLiteral("cmd.alpha"),
+                                      QStringLiteral("Command+P")),
+             QStringLiteral("cmd.gamma"));
+    store.setOverride(QStringLiteral("cmd.alpha"), QStringLiteral("control+shift+p"));
+    QCOMPARE(store.effectiveShortcut(QStringLiteral("cmd.alpha")),
+             QStringLiteral("Ctrl+Shift+P"));
 }
 
 QTEST_MAIN(KeybindingsStoreTest)

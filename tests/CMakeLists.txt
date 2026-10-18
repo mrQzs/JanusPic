@@ -1512,6 +1512,8 @@ add_executable(tKeybindingsStore
     KeybindingsStoreTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsStore.cpp
     ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsStore.h
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/ShortcutBinding.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/ShortcutBinding.h
 )
 target_include_directories(tKeybindingsStore PRIVATE ${CMAKE_SOURCE_DIR}/plugins/keybindings/src)
 target_link_libraries(tKeybindingsStore PRIVATE
