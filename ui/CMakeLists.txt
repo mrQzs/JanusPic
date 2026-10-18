@@ -116,6 +116,8 @@ set(_sources
     src/SettingsDialog.h
     src/SettingsForm.cpp
     src/SettingsForm.h
+    src/ClipboardFileCache.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h
     src/FileAssociation.cpp
     src/FileAssociation.h

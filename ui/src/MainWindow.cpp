@@ -13,6 +13,7 @@
 #include "DockToggleHandle.h"
 #include "NavEdgeArrow.h"
 #include "janus/ui/IconRepository.h"
+#include "janus/ui/ClipboardFileCache.h"
 #include "janus/ui/MenuBarGradientPolicy.h"
 #include "WindowControls.h"
 #include <QAbstractButton>
@@ -6083,25 +6084,28 @@ void MainWindow::onPasteClipboard() {
 }
 
 // 片F3:剪贴板位图(截图)落成临时 PNG 再走常规打开——文档会话基于文件,
-// 落盘后另存/撤销/翻页(同目录即粘贴历史)全链路自然可用。目录固定在系统
-// 临时区子目录,随系统清理,不污染用户图片库。
+// 落盘后另存/撤销/翻页(同目录即粘贴历史)全链路自然可用。导出目录由
+// ClipboardFileCache 加锁并按保留期回收,不污染用户图片库。
 bool MainWindow::pasteImageData(const QImage& image) {
-    QDir dir(QDir::tempPath() + QStringLiteral("/JanusPic/pasted"));
-    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
+    QString error;
+    auto directory = ClipboardFileCache::shared().createDirectory(&error);
+    if (!directory) {
         QMessageBox::warning(this, qtTrId("粘贴失败"),
-                             qtTrId("无法创建临时目录: %1").arg(dir.absolutePath()));
+                             qtTrId("无法创建临时目录: %1")
+                                 .arg(error.isEmpty()
+                                          ? QDir::tempPath() : error));
         return false;
     }
-    const QString stamp =
-        QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss"));
-    QString path = dir.absoluteFilePath(qtTrId("粘贴_%1.png").arg(stamp));
-    for (int n = 2; QFile::exists(path); ++n)   // 同秒多次粘贴:追加序号
-        path = dir.absoluteFilePath(qtTrId("粘贴_%1_%2.png").arg(stamp).arg(n));
+    const QString path = QDir(directory->path()).filePath(
+        QStringLiteral("pasted.png"));
     if (!image.save(path, "PNG")) {
         QMessageBox::warning(this, qtTrId("粘贴失败"),
                              qtTrId("无法写入临时文件: %1").arg(path));
         return false;
     }
+    // The opened document may outlive this function; retain the completed
+    // export while the cache's expiry pass owns eventual cleanup.
+    directory->retain();
     openPath(path);
     return true;
 }

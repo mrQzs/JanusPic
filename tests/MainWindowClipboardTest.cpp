@@ -191,8 +191,8 @@ void MainWindowClipboardTest::copyFileActionPutsFileUrl() {
              QFileInfo(pathA).canonicalFilePath());
 }
 
-// Ctrl+V 粘贴位图(截图场景):落临时区 JanusPic/pasted 下 PNG,走常规打开
-// 流程(currentPath 指向落盘文件,尺寸与像素一致,另存/撤销链路因此可用)。
+// Ctrl+V 粘贴位图(截图场景):落临时区 JanusPic/clipboard/export-* 下 PNG,
+// 走常规打开流程(currentPath 指向落盘文件,尺寸与像素一致,另存/撤销链路可用)。
 void MainWindowClipboardTest::pasteImageOpensAsTempPng() {
     FakeConfig cfg;
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
@@ -219,7 +219,7 @@ void MainWindowClipboardTest::pasteImageOpensAsTempPng() {
     QVERIFY2(openedPath.endsWith(QStringLiteral(".png")),
              qPrintable(QStringLiteral("粘贴产物应为 PNG:") + openedPath));
     QVERIFY2(QDir::cleanPath(openedPath)
-                 .startsWith(QDir::cleanPath(QDir::tempPath() + QStringLiteral("/JanusPic/pasted"))),
+                 .contains(QDir::cleanPath(QStringLiteral("JanusPic/clipboard/export-"))),
              qPrintable(QStringLiteral("粘贴产物应落在临时区:") + openedPath));
     QVERIFY(QFile::exists(openedPath));
     QCOMPARE(doc->currentImage().size(), QSize(120, 90));

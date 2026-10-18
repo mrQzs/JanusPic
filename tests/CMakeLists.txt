@@ -2038,6 +2038,16 @@ add_test(NAME DailyToolbarLayout COMMAND tDailyToolbarLayout)
 set_tests_properties(DailyToolbarLayout PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+add_executable(tClipboardFileCache
+    ClipboardFileCacheTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ClipboardFileCache.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h)
+target_include_directories(tClipboardFileCache PRIVATE ${CMAKE_SOURCE_DIR}/ui/include)
+target_link_libraries(tClipboardFileCache PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME ClipboardFileCache COMMAND tClipboardFileCache)
+set_tests_properties(ClipboardFileCache PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # UI 主题地基 · 设计 token 表（oklch 字面量 → sRGB）。
 add_executable(tThemeTokens ThemeTokensTest.cpp)
 target_link_libraries(tThemeTokens PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
