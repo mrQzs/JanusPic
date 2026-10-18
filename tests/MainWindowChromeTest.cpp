@@ -3,11 +3,15 @@
 
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/MenuBarGradientPolicy.h"
+#include "janus/ui/ThemeService.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/plugin/ServiceLocator.h"
 
 #include <QtTest>
 #include <QApplication>
@@ -19,8 +23,10 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QWidget>
 
@@ -50,6 +56,8 @@ private slots:
     void brandBadgeInMenuBarLeftCorner();
     void quickBarInMenuBarRightCorner();
     void quickBarFindButtonTogglesFindBar();
+    void quickEditMenusShareCommandsAndShortcuts();
+    void quickEditFollowsDocumentAndPluginLifecycle();
     void windowControlsInRightCluster();
     void maximizeButtonTogglesWindowState();
     void closeButtonClosesWindow();
@@ -317,7 +325,7 @@ void MainWindowChromeTest::quickBarInMenuBarRightCorner() {
             || corner->findChild<QWidget*>(QStringLiteral("quickBar")));
     // 关键快捷动作按钮齐全(在簇内递归查找)。
     for (const QString& name : {QStringLiteral("qbOpen"), QStringLiteral("qbScreenshot"),
-                                QStringLiteral("qbPrev"),
+                                QStringLiteral("qbEdit"), QStringLiteral("qbPrev"),
                                 QStringLiteral("qbNext"), QStringLiteral("qbFit"),
                                 QStringLiteral("qbZoomIn"), QStringLiteral("qbRotR"),
                                 QStringLiteral("qbFind"), QStringLiteral("qbFull"),
@@ -343,6 +351,199 @@ void MainWindowChromeTest::quickBarFindButtonTogglesFindBar() {
     QVERIFY(!edit->isVisible());            // 查找栏默认隐藏
     find->click();                          // qbar 查找键 → 唤出查找栏
     QVERIFY(edit->isVisible());
+}
+
+void MainWindowChromeTest::quickEditMenusShareCommandsAndShortcuts() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QImage image(320, 240, QImage::Format_RGB32);
+    image.fill(QColor(90, 140, 200));
+    const QString path = tmp.filePath(QStringLiteral("quick-edit.png"));
+    QVERIFY(image.save(path));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("QuickEditMenus"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    const auto originalPalette = qApp->palette();
+    const auto originalFont = qApp->font();
+    const QString originalStyle = qApp->styleSheet();
+    ui::ThemeService theme(&cfg, ctx.eventBus());
+    ctx.services()->registerService<plugin::IThemeService>(&theme);
+    const auto restoreTheme = qScopeGuard([&] {
+        ctx.services()->unregisterService<plugin::IThemeService>();
+        qApp->setStyleSheet(originalStyle);
+        qApp->setPalette(originalPalette);
+        qApp->setFont(originalFont);
+    });
+    theme.apply();
+    ui::MainWindow window(&ctx);
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* button = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(button && button->menu());
+    QCOMPARE(button->text(), QStringLiteral("编辑"));
+    QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(button->popupMode(), QToolButton::InstantPopup);
+    const QList<QAction*> actions = button->menu()->actions();
+    QCOMPARE(actions.size(), 5);
+    QVERIFY(!button->isEnabled());
+
+    const QStringList ids{
+        QStringLiteral("com.janus.geometry.crop-rotate"),
+        QStringLiteral("com.janus.resize.dialog"),
+        QStringLiteral("com.janus.annotation.workbench"),
+        QStringLiteral("com.janus.mosaic.workbench"),
+        QStringLiteral("com.janus.ocr.extract")};
+    const QStringList labels{QStringLiteral("裁剪…"), QStringLiteral("调整尺寸…"),
+        QStringLiteral("标注…"), QStringLiteral("马赛克…"), QStringLiteral("提取文字（OCR）…")};
+    QHash<QString, int> triggered;
+    for (qsizetype i = 0; i < ids.size(); ++i) {
+        plugin::Command command;
+        command.id = ids[i];
+        command.title = QStringLiteral("Plugin command %1").arg(i);
+        command.shortcut = QStringLiteral("Ctrl+Alt+%1").arg(i + 1);
+        command.trigger = [&, id = ids[i]] { ++triggered[id]; };
+        QVERIFY(ctx.commands()->registerCommand(command));
+        QCOMPARE(actions[i]->data().toString(), ids[i]);
+        QVERIFY(!actions[i]->isEnabled());
+        QVERIFY(!actions[i]->icon().isNull());
+    }
+    window.openImage(path);
+    QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 5000);
+    for (qsizetype i = 0; i < actions.size(); ++i) {
+        QVERIFY(actions[i]->isEnabled());
+        QVERIFY(actions[i]->text().startsWith(labels[i] + QLatin1Char('\t')));
+        // Menu labels show shortcuts; only the original command owns a binding.
+        QVERIFY(actions[i]->shortcut().isEmpty());
+        int bindings = 0;
+        const QKeySequence expected(QStringLiteral("Ctrl+Alt+%1").arg(i + 1));
+        for (QAction* action : window.actions())
+            if (action->shortcut() == expected) ++bindings;
+        QCOMPARE(bindings, 1);
+    }
+
+    // Inspect the real right-click popup, then dispatch each shared action.
+    QList<QAction*> contextActions;
+    QTimer popupTimeout;
+    popupTimeout.setSingleShot(true);
+    connect(&popupTimeout, &QTimer::timeout, &window, [] {
+        if (QWidget* popup = QApplication::activePopupWidget()) popup->close();
+    });
+    popupTimeout.start(3000);
+    QTimer::singleShot(0, &window, [&] {
+        if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+            contextActions = menu->actions();
+            if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty()) {
+                window.grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/quick-edit-window.png"));
+                menu->grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/quick-edit-context.png"));
+            }
+            menu->close();
+        }
+    });
+    QWidget* canvas = window.findChild<QWidget*>(QStringLiteral("imageCanvas"));
+    QVERIFY(canvas);
+    QVERIFY(QMetaObject::invokeMethod(canvas, "customContextMenuRequested", Qt::DirectConnection,
+                                     Q_ARG(QPoint, QPoint(220, 120))));
+    popupTimeout.stop();
+    QVERIFY(contextActions.size() > actions.size());
+    for (qsizetype i = 0; i < actions.size(); ++i) {
+        QCOMPARE(contextActions[i], actions[i]);
+        contextActions[i]->trigger();
+        QCOMPARE(triggered.value(ids[i]), 1);
+    }
+
+    bool toolbarOpened = false;
+    popupTimeout.start(3000);
+    QTimer::singleShot(0, &window, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!menu) return;
+        toolbarOpened = menu == button->menu();
+        if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty())
+            menu->grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/quick-edit-toolbar-menu.png"));
+        QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier,
+                          menu->actionGeometry(actions.first()).center());
+        menu->close();
+    });
+    QTest::mouseClick(button, Qt::LeftButton);
+    popupTimeout.stop();
+    QVERIFY(toolbarOpened);
+    QCOMPARE(triggered.value(ids.first()), 2);
+
+    ctx.eventBus()->publish(QStringLiteral("keybindings.changed"),
+        {{QStringLiteral("id"), ids.last()}, {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Shift+9")}});
+    QTRY_VERIFY(actions.last()->text().endsWith(QKeySequence(QStringLiteral("Ctrl+Shift+9"))
+                                                  .toString(QKeySequence::NativeText)));
+    ctx.eventBus()->publish(QStringLiteral("keybindings.changed"),
+        {{QStringLiteral("id"), ids.last()}, {QStringLiteral("shortcut"), QString()}});
+    QTRY_COMPARE(actions.last()->text(), labels.last());
+    if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty()) {
+        const auto originalMode = theme.mode();
+        theme.setMode(plugin::ThemeMode::Dark);
+        QCoreApplication::processEvents();
+        window.grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/quick-edit-window-dark.png"));
+        theme.setMode(originalMode);
+    }
+}
+
+void MainWindowChromeTest::quickEditFollowsDocumentAndPluginLifecycle() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QImage image(64, 48, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    const QString path = tmp.filePath(QStringLiteral("lifecycle.png"));
+    QVERIFY(image.save(path));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("QuickEditLifecycle"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    auto* button = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(button && button->menu());
+    QAction* crop = button->menu()->actions().first();
+    window.openImage(path);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), path, 5000);
+    QVERIFY(!button->isEnabled()); // Image alone is insufficient without a plugin.
+
+    int fired = 0;
+    plugin::Command command;
+    command.id = QStringLiteral("com.janus.geometry.crop-rotate");
+    command.title = QStringLiteral("Crop workbench");
+    command.trigger = [&] { ++fired; };
+    QVERIFY(ctx.commands()->registerCommand(command));
+    QTRY_VERIFY(button->isEnabled());
+    QVERIFY(crop->isEnabled());
+    QVERIFY(!button->menu()->actions()[1]->isEnabled());
+    crop->trigger();
+    QCOMPARE(fired, 1);
+
+    QVERIFY(ctx.commands()->unregisterCommand(command.id));
+    QTRY_VERIFY(!crop->isEnabled());
+    QVERIFY(!button->isEnabled());
+    crop->trigger();
+    QCOMPARE(fired, 1);
+    QVERIFY(ctx.commands()->registerCommand(command));
+    QTRY_VERIFY(crop->isEnabled());
+    QCOMPARE(button->menu()->actions().size(), 5);
+
+    // A pending page keeps old pixels visible, but editing must be disabled.
+    QVariantMap pending{{QStringLiteral("path"), path}, {QStringLiteral("page"), 1},
+        {QStringLiteral("revision"), QVariant::fromValue(ctx.document()->stateRevision())}};
+    QVERIFY(QMetaObject::invokeMethod(&window, "onDocumentEvent", Qt::DirectConnection,
+        Q_ARG(QString, QString::fromUtf8(core::topics::kDocumentLoading)), Q_ARG(QVariantMap, pending)));
+    QVERIFY(!crop->isEnabled());
+    QVERIFY(!button->isEnabled());
+    QVERIFY(QMetaObject::invokeMethod(&window, "onDocumentEvent", Qt::DirectConnection,
+        Q_ARG(QString, QString::fromUtf8(core::topics::kDocumentError)), Q_ARG(QVariantMap, pending)));
+    QVERIFY(crop->isEnabled());
+
+    ctx.document()->close(); // The UI close notification is still queued.
+    crop->trigger();
+    QCOMPARE(fired, 1);
+    QTRY_VERIFY(!button->isEnabled());
+    window.openImage(path);
+    QTRY_VERIFY_WITH_TIMEOUT(crop->isEnabled(), 5000);
+    crop->trigger();
+    QCOMPARE(fired, 2);
 }
 
 void MainWindowChromeTest::windowControlsInRightCluster() {

@@ -160,6 +160,19 @@ constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
 constexpr auto kHudEnabledKey   = "ui/hudEnabled";
 constexpr int  kRecentMenuMax   = 12;   // 最近文件子菜单最多直显条数（更多见浏览历史）
 
+struct QuickEditTool {
+    const char* commandId;
+    const char* title;
+    const char* icon;
+};
+constexpr QuickEditTool kQuickEditTools[] = {
+    {"com.janus.geometry.crop-rotate", QT_TRID_NOOP("裁剪…"), "crop"},
+    {"com.janus.resize.dialog", QT_TRID_NOOP("调整尺寸…"), "resize"},
+    {"com.janus.annotation.workbench", QT_TRID_NOOP("标注…"), "annotate"},
+    {"com.janus.mosaic.workbench", QT_TRID_NOOP("马赛克…"), "mosaic"},
+    {"com.janus.ocr.extract", QT_TRID_NOOP("提取文字（OCR）…"), "type"},
+};
+
 QSize documentPixelSize(janus::core::IDocumentSession* document) {
     if (!document) return {};
     if (auto* tiled = dynamic_cast<janus::core::IPyramidDocumentSession*>(document)) {
@@ -829,6 +842,12 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 const bool hasImage = doc && doc->isOpen() && !doc->currentImage().isNull();
 
                 QMenu menu(this);
+                menu.setObjectName(QStringLiteral("imageContextMenu"));
+                refreshQuickEditActions();
+                if (m_quickEditMenu) {
+                    menu.addActions(m_quickEditMenu->actions());
+                    menu.addSeparator();
+                }
                 auto* fitAct  = menu.addAction(qtTrId("适应窗口"));
                 auto* actAct  = menu.addAction(qtTrId("实际大小"));
                 menu.addSeparator();
@@ -1026,9 +1045,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 cfg->get(QStringLiteral("ui/viewer/upscaleSmall"), false).toBool());
             m_view->setViewMemoryEnabled(
                 cfg->get(QStringLiteral("ui/viewer/perImageView"), true).toBool());
-            // 片2:透明背景棋盘格(默认开;设置页即时生效同键)。
+            // 片2:透明背景棋盘格(默认关;设置页即时生效同键)。
             m_view->setCheckerboardEnabled(
-                cfg->get(QStringLiteral("ui/appearance/checkerboard"), true)
+                cfg->get(QStringLiteral("ui/appearance/checkerboard"), false)
                     .toBool());
         }
         m_wrapAround = cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool();
@@ -2044,6 +2063,40 @@ QWidget* MainWindow::buildQuickBar() {
                 m_ctx->commands()->trigger(
                     QStringLiteral("com.janus.screenshot.capture-region"));
         });
+    m_quickEditMenu = new QMenu(this);
+    m_quickEditMenu->setObjectName(QStringLiteral("quickEditMenu"));
+    m_quickEditMenu->setToolTipsVisible(true);
+    for (const auto& tool : kQuickEditTools) {
+        const QString id = QString::fromLatin1(tool.commandId);
+        auto* action = m_quickEditMenu->addAction(qtTrId(tool.title));
+        action->setData(id);
+        action->setObjectName(QStringLiteral("quickEdit.") + id);
+        m_quickEditActions.insert(id, action);
+        connect(action, &QAction::triggered, this, [this, id, action] {
+            // Recheck the current document revision: queued loading/close
+            // notifications may not have reached the visible menu yet.
+            refreshQuickEditActions();
+            if (m_editorSourceChanging || !action->isEnabled()) return;
+            if (QAction* command = m_commandActions.value(id)) command->trigger();
+        });
+    }
+    connect(m_quickEditMenu, &QMenu::aboutToShow,
+            this, &MainWindow::refreshQuickEditActions);
+    m_quickEditButton = new QToolButton(bar);
+    m_quickEditButton->setObjectName(QStringLiteral("qbEdit"));
+    m_quickEditButton->setText(qtTrId("编辑"));
+    m_quickEditButton->setToolTip(qtTrId("编辑图像"));
+    m_quickEditButton->setAccessibleName(qtTrId("编辑图像"));
+    m_quickEditButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_quickEditButton->setPopupMode(QToolButton::InstantPopup);
+    m_quickEditButton->setMenu(m_quickEditMenu);
+    m_quickEditButton->setAutoRaise(true);
+    m_quickEditButton->setProperty("janusQuickBtn", true);
+    m_quickEditButton->setCursor(Qt::PointingHandCursor);
+    m_quickEditButton->setIconSize(QSize(18, 18));
+    m_quickBtnIcons.insert(m_quickEditButton, QStringLiteral("annotate"));
+    row->addWidget(m_quickEditButton);
+    refreshQuickEditActions();
     sep();
     add(QStringLiteral("prev"), qtTrId("上一张 (←)"), QStringLiteral("qbPrev"),
         [this] { onNavPrev(); });
@@ -2074,18 +2127,53 @@ QWidget* MainWindow::buildQuickBar() {
     return bar;
 }
 
+void MainWindow::refreshQuickEditActions() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const bool ready = doc && doc->isOpen()
+        && m_editorSession->snapshot(doc->stateRevision()).isValid();
+    bool anyEnabled = false;
+    for (const auto& tool : kQuickEditTools) {
+        const QString id = QString::fromLatin1(tool.commandId);
+        QAction* action = m_quickEditActions.value(id);
+        if (!action) continue;
+        QAction* command = m_commandActions.value(id);
+        const bool available = command && command->isEnabled();
+        action->setEnabled(ready && available);
+        anyEnabled |= action->isEnabled();
+        QString title = qtTrId(tool.title);
+        // Show the effective shortcut without registering a second binding.
+        if (command && !command->shortcut().isEmpty())
+            title += QLatin1Char('\t') + command->shortcut().toString(QKeySequence::NativeText);
+        action->setText(title);
+        action->setToolTip(!available ? qtTrId("此工具当前不可用")
+                                     : !ready ? qtTrId("请先打开图片") : qtTrId(tool.title));
+    }
+    if (m_quickEditButton) m_quickEditButton->setEnabled(anyEnabled);
+}
+
 void MainWindow::retintQuickBar() {
     // 金属渐变右浅区(app.html .menubar .iconbtn{color:#2a2c31}):qbar 图标
-    // 恒深色,不随明暗主题;悬停近黑(.iconbtn:hover{color:#0a0b0d})经
+    // 普通按钮恒深色,编辑按钮配主题强调底色使用反差前景;悬停近黑经
     // QIcon::Active 生效(autoRaise 悬停取该模式)。仍保留调用点(DPR 变化
     // 按新倍率重渲保持锐利)。
     const QColor c(0x2a, 0x2c, 0x31);
     const QColor hover(0x0a, 0x0b, 0x0d);
     for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it) {
-        QIcon icon = IconRepository::icon(it.value(), c, 18);
+        const bool isEdit = it.key() == m_quickEditButton;
+        const QColor foreground = isEdit ? palette().color(QPalette::HighlightedText) : c;
+        QIcon icon = IconRepository::icon(it.value(), foreground, 18);
         if (!icon.isNull())
-            icon.addPixmap(IconRepository::pixmap(it.value(), hover, 18), QIcon::Active);
+            icon.addPixmap(IconRepository::pixmap(it.value(), isEdit ? foreground : hover, 18), QIcon::Active);
+        if (isEdit)
+            icon.addPixmap(IconRepository::pixmap(it.value(), QColor(0, 0, 0, 102), 18), QIcon::Disabled);
         it.key()->setIcon(icon);
+    }
+    if (m_quickEditMenu) {
+        const QColor textColor = m_quickEditMenu->palette().color(QPalette::WindowText);
+        for (const auto& tool : kQuickEditTools) {
+            if (QAction* action = m_quickEditActions.value(QString::fromLatin1(tool.commandId)))
+                action->setIcon(IconRepository::icon(QString::fromLatin1(tool.icon), textColor, 18));
+        }
     }
 }
 
@@ -3056,6 +3144,7 @@ void MainWindow::refreshUndoActions() {
     if (m_undoAct) m_undoAct->setEnabled(ready && m_editorSession->canUndo());
     if (m_redoAct) m_redoAct->setEnabled(ready && m_editorSession->canRedo());
     refreshBeforeAfterAction();   // 片F5:对比可用性随编辑历史/文档态同步联动
+    refreshQuickEditActions();
 }
 
 // 片F5(P24):前后对比开关。开=取撤销栈基态(打开时原图)喂入看图画布并启用叠加;
@@ -4521,6 +4610,11 @@ void MainWindow::wireCommandRegistry() {
             // 这样后续 keybindings.changed 重绑（含从无到有）也能生效。
             self->addAction(act);
             self->m_commandActions.insert(id, act);
+            if (self->m_quickEditActions.contains(id)) {
+                QObject::connect(act, &QAction::changed, self.data(),
+                                 &MainWindow::refreshQuickEditActions);
+                self->refreshQuickEditActions();
+            }
             QObject::connect(act, &QAction::triggered, self.data(),
                              [self, id]() { self->onPluginCommand(id); });
         }, Qt::QueuedConnection);
@@ -4538,6 +4632,7 @@ void MainWindow::wireCommandRegistry() {
                 self->removeAction(act);   // 摘除窗口级快捷键挂载
                 act->deleteLater();        // 析构时自动退出所有菜单
             }
+            self->refreshQuickEditActions();
         }, Qt::QueuedConnection);
     });
 }

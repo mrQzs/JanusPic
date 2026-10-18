@@ -833,6 +833,8 @@ QWidget* SettingsGroup::appendRow(QWidget* row) {
 // 行文本命中(设计 textContent 语义):标签、按钮(含分段段名)、下拉项。
 namespace {
 bool rowMatches(QWidget* row, const QString& q) {
+    for (const QString& keyword : row->property("janusSearchKeywords").toStringList())
+        if (keyword.contains(q, Qt::CaseInsensitive)) return true;
     for (auto* lab : row->findChildren<QLabel*>())
         if (lab->text().contains(q, Qt::CaseInsensitive)) return true;
     for (auto* btn : row->findChildren<QAbstractButton*>())

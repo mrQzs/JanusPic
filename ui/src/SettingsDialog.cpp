@@ -31,6 +31,7 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QOperatingSystemVersion>
 #include <QScreen>
@@ -217,6 +218,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     m_search->setAccessibleName(qtTrId("搜索设置项"));
     m_search->setPlaceholderText(qtTrId("搜索设置项…  Ctrl+K"));
     m_search->setClearButtonEnabled(true);
+    m_search->installEventFilter(this);
     m_search->setFixedWidth(qMax(180, qRound(fh * 13.3)));   // 设计 240px
     headLay->addWidget(m_headIcon);
     headLay->addWidget(headTitle);
@@ -231,7 +233,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     });
     connect(m_search, &QLineEdit::textChanged, this,
             [this](const QString&) { applySearchFilter(); });
-    // 切页后过滤跟到新页(设计只滤当前面板;跟页避免旧页残留过滤态错觉)。
+    // 搜索覆盖全部分类,切页时仍保持过滤。
     connect(m_nav, &QListWidget::currentRowChanged, this,
             [this](int) { applySearchFilter(); });
 
@@ -240,6 +242,12 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     body->setSpacing(0);
     body->addWidget(m_nav);
     body->addWidget(m_stack, 1);
+    m_noSearchResults = new QLabel(qtTrId("未找到匹配的设置项"), this);
+    m_noSearchResults->setObjectName(QStringLiteral("settingsNoResults"));
+    m_noSearchResults->setAlignment(Qt::AlignCenter);
+    m_noSearchResults->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_noSearchResults->hide();
+    body->addWidget(m_noSearchResults, 1);
 
     // 底栏(设计 .pf-foot):恢复默认幽灵钮居左,「关闭」主按钮居右。设置
     // 即时生效,无可回滚事务——设计稿的「取消/确定」在此语义下合并为关闭。
@@ -416,33 +424,52 @@ void SettingsDialog::retintNavIcons() {
     }
 }
 
-// 片4 设置搜索:只滤当前页——SettingsGroup 自管行/行间线,页级收组与组间线。
+// SettingsGroup 自管行/行间线;跨页过滤后定位首个命中分类。
 void SettingsDialog::applySearchFilter() {
     if (!m_search || !m_stack) return;
     const QString q = m_search->text().trimmed();
-    auto* scroll = qobject_cast<QScrollArea*>(m_stack->currentWidget());
-    QWidget* pageW = scroll ? scroll->widget() : m_stack->currentWidget();
-    if (!pageW || !pageW->layout()) return;
-    // 按布局序收集组与组间分隔线(addGroup 结构:sep 恒在组前,首组无 sep)。
-    QVector<SettingsGroup*> groups;
-    QVector<QWidget*> seps;
-    for (int i = 0; i < pageW->layout()->count(); ++i) {
-        QWidget* w = pageW->layout()->itemAt(i)->widget();
-        if (!w) continue;
-        if (auto* g = qobject_cast<SettingsGroup*>(w)) groups.push_back(g);
-        else if (w->property("janusHairline").toBool()) seps.push_back(w);
+    const QSignalBlocker navBlocker(m_nav);
+    int firstMatch = -1;
+    bool currentMatches = false;
+    for (int page = 0; page < m_stack->count(); ++page) {
+        auto* scroll = qobject_cast<QScrollArea*>(m_stack->widget(page));
+        QWidget* pageW = scroll ? scroll->widget() : m_stack->widget(page);
+        if (!pageW || !pageW->layout()) continue;
+        // 按布局序收集组与组间分隔线(addGroup 结构:sep 恒在组前,首组无 sep)。
+        QVector<SettingsGroup*> groups;
+        QVector<QWidget*> seps;
+        for (int i = 0; i < pageW->layout()->count(); ++i) {
+            QWidget* w = pageW->layout()->itemAt(i)->widget();
+            if (!w) continue;
+            if (auto* g = qobject_cast<SettingsGroup*>(w)) groups.push_back(g);
+            else if (w->property("janusHairline").toBool()) seps.push_back(w);
+        }
+        QVector<bool> vis(groups.size());
+        for (int i = 0; i < groups.size(); ++i) {
+            vis[i] = groups.at(i)->applyFilter(q) > 0;
+            groups.at(i)->setVisible(vis.at(i));
+        }
+        // 组间线:仅两可见组之间(seps[i] 在 groups[i]/[i+1] 之间)。
+        bool anyBefore = !vis.isEmpty() && vis.at(0);
+        for (int i = 0; i < seps.size() && i + 1 < vis.size(); ++i) {
+            seps.at(i)->setVisible(anyBefore && vis.at(i + 1));
+            anyBefore = anyBefore || vis.at(i + 1);
+        }
+        const bool matches = q.isEmpty()
+            || std::any_of(vis.cbegin(), vis.cend(), [](bool v) { return v; });
+        auto* item = m_nav->item(page);
+        item->setFlags(matches ? item->flags() | Qt::ItemIsEnabled
+                              : item->flags() & ~Qt::ItemIsEnabled);
+        if (matches && firstMatch < 0) firstMatch = page;
+        if (page == m_stack->currentIndex()) currentMatches = matches;
     }
-    QVector<bool> vis(groups.size());
-    for (int i = 0; i < groups.size(); ++i) {
-        vis[i] = groups.at(i)->applyFilter(q) > 0;
-        groups.at(i)->setVisible(vis.at(i));
+    if (!currentMatches && firstMatch >= 0) {
+        m_nav->setCurrentRow(firstMatch);
+        m_stack->setCurrentIndex(firstMatch);
+        retintNavIcons();
     }
-    // 组间线:仅两可见组之间(seps[i] 在 groups[i]/[i+1] 之间)。
-    bool anyBefore = !vis.isEmpty() && vis.at(0);
-    for (int i = 0; i < seps.size() && i + 1 < vis.size(); ++i) {
-        seps.at(i)->setVisible(anyBefore && vis.at(i + 1));
-        anyBefore = anyBefore || vis.at(i + 1);
-    }
+    m_stack->setVisible(firstMatch >= 0);
+    if (m_noSearchResults) m_noSearchResults->setVisible(firstMatch < 0);
 }
 
 void SettingsDialog::changeEvent(QEvent* e) {
@@ -463,6 +490,14 @@ void SettingsDialog::changeEvent(QEvent* e) {
 // 边距裸输入框失焦:空/中间态回填最近有效值。editingFinished 仅在校验器
 // Acceptable 时才发,清空后离焦不会有任何信号,不设防会留空框。
 bool SettingsDialog::eventFilter(QObject* obj, QEvent* e) {
+    if (obj == m_search && e->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent*>(e)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            applySearchFilter();
+            e->accept();
+            return true;   // 搜索回车不能冒泡触发对话框的默认「关闭」按钮。
+        }
+    }
     if (e->type() == QEvent::FocusOut) {
         for (QLineEdit* ed : {m_printMarginTop, m_printMarginBottom,
                               m_printMarginLeft, m_printMarginRight}) {
@@ -654,8 +689,8 @@ QWidget* SettingsDialog::buildAppearancePage() {
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
         QSignalBlocker b(m_checkerboard);
         m_checkerboard->setChecked(
-            !cfg
-            || cfg->get(QStringLiteral("ui/appearance/checkerboard"), true).toBool());
+            cfg
+            && cfg->get(QStringLiteral("ui/appearance/checkerboard"), false).toBool());
     }
     connect(m_checkerboard, &QCheckBox::toggled, page, [this](bool on) {
         if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
@@ -1417,8 +1452,12 @@ QWidget* SettingsDialog::buildGeneralPage() {
     // ---- 片2:行式分组(设计 常规 页:启动/浏览/文件操作) ----
     auto* startGroup = new SettingsGroup(
         qtTrId("启动"), QStringLiteral("open"), page);
-    startGroup->addRow(qtTrId("界面语言"),
+    auto* languageRow = startGroup->addRow(qtTrId("界面语言"),
         qtTrId("简体中文与 English；更改后重启生效。"), m_language);
+    languageRow->setProperty("janusSearchKeywords", QStringList{
+        QStringLiteral("language"), QStringLiteral("interface language"),
+        QStringLiteral("locale"), QString::fromUtf8("语言"), QString::fromUtf8("简体中文"),
+        QStringLiteral("English"), QStringLiteral("Chinese")});
     startGroup->addRow(qtTrId("启动时"),
         qtTrId("打开 JanusPic 后默认呈现的内容。"), m_startupMode);
     startGroup->addRow(qtTrId("启动文件夹"),
@@ -2616,7 +2655,7 @@ void SettingsDialog::restoreDefaults() {
                  QStringLiteral("restore"));
         cfg->set(QStringLiteral("ui/general/startupFolder"), QString());
         cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
-        cfg->set(QStringLiteral("ui/appearance/checkerboard"), true);
+        cfg->set(QStringLiteral("ui/appearance/checkerboard"), false);
         cfg->set(QStringLiteral("ui/general/singleInstance"), true);
         cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);   // 默认滚轮=缩放
         cfg->set(QStringLiteral("ui/general/wrapAround"), true);
@@ -2658,7 +2697,7 @@ void SettingsDialog::restoreDefaults() {
         if (m_startupFolderBrowse) m_startupFolderBrowse->setEnabled(false);
     }
     if (m_thumbAreaSeg)   { QSignalBlocker b(m_thumbAreaSeg);   m_thumbAreaSeg->setCurrentIndex(0); }
-    if (m_checkerboard)   { QSignalBlocker b(m_checkerboard);   m_checkerboard->setChecked(true); }
+    if (m_checkerboard)   { QSignalBlocker b(m_checkerboard);   m_checkerboard->setChecked(false); }
     if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
     // 滚轮默认=缩放(索引 1);block 防重复发 wheelNavigatesChanged(下面显式发一次)。
     if (m_wheelSeg)       { QSignalBlocker b(m_wheelSeg);       m_wheelSeg->setCurrentIndex(1); }
@@ -2700,7 +2739,7 @@ void SettingsDialog::restoreDefaults() {
     emit perImageViewChanged(true);
     // 片2:即时生效项各发一次交 MainWindow 应用(键已在上面写)。
     emit thumbStripAreaChanged(Qt::BottomDockWidgetArea);
-    emit checkerboardChanged(true);
+    emit checkerboardChanged(false);
 }
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }

@@ -117,7 +117,7 @@ else()
         "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrPlugin.cpp")
 endif()
 qt_add_translations(
-    TARGETS JanusPic tTranslationManager
+    TARGETS JanusPic tTranslationManager tSettingsDialog
     SOURCE_TARGETS ${_janus_translation_sources}
     SOURCES ${_janus_translation_extra_sources}
     TS_FILES "${CMAKE_SOURCE_DIR}/translations/januspic_en_US.ts"

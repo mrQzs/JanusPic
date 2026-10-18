@@ -212,6 +212,9 @@ QPushButton[janusSegmentPos="first"] { border-top-left-radius: 6px; border-botto
 QPushButton[janusSegmentPos="last"]  { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 QPushButton[janusSegmentPos="mid"]   { border-left: none; border-right: none; }
 QPushButton[janusSegmentPos="only"]  { border-radius: 6px; }   /* 单段:两侧皆圆角 */
+)");
+    // Keep each literal below MSVC's string-literal size limit.
+    qss += QStringLiteral(R"(
 /* 紧凑图标按钮(对齐设计稿 .iconbtn):qbar 动作键 + 步进器 −/+。 */
 QToolButton[janusQuickBtn="true"], QPushButton[janusQuickBtn="true"] {
     background: transparent; color: %text-muted%;
@@ -224,6 +227,13 @@ QToolButton[janusQuickBtn="true"]:disabled, QPushButton[janusQuickBtn="true"]:di
    #quickBar 作用域,坞控制条步进器等同属性按钮仍走上面的 surface 悬停。 */
 #quickBar QToolButton[janusQuickBtn="true"]:hover { background: rgba(0, 0, 0, 0.10); }
 #quickBar QToolButton[janusQuickBtn="true"]:pressed { background: rgba(0, 0, 0, 0.16); }
+#quickBar QToolButton#qbEdit {
+    background: %accent%; color: %text-on-accent%;
+    font-weight: 600; padding: 4px 18px 4px 10px; border-radius: 6px;
+}
+#quickBar QToolButton#qbEdit:hover { background: %accent-hover%; }
+#quickBar QToolButton#qbEdit:pressed, #quickBar QToolButton#qbEdit:open { background: %accent-press%; }
+#quickBar QToolButton#qbEdit:disabled { background: rgba(0, 0, 0, 0.08); color: rgba(0, 0, 0, 0.40); }
 /* 细分隔线:qbar 在右浅区用黑 25%(.menubar .qsep);状态栏仍 hairline。 */
 QFrame#qbSep { background-color: rgba(0, 0, 0, 0.25); border: none; margin: 7px 0; }
 QFrame#sbSep { background-color: %hairline%; border: none; margin: 5px 0; }

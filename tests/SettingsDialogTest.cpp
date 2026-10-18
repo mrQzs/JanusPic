@@ -11,6 +11,7 @@
 #include "janus/base/AutostartManager.h"  // F14 片4:自启三态注入
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
+#include "janus/base/TranslationManager.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -659,7 +660,7 @@ private slots:
                  Qt::TopDockWidgetArea);
         auto* checker = dlg.findChild<QCheckBox*>(QStringLiteral("checkerboard"));
         QVERIFY(checker);
-        QVERIFY(checker->isChecked());      // 默认开
+        QVERIFY(checker->isChecked());      // 保留已保存的开启设置
         checker->setChecked(false);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/checkerboard"), true)
                      .toBool(),
@@ -873,7 +874,7 @@ private slots:
         m_cfg->set(QStringLiteral("ui/general/startupMode"), QStringLiteral("folder"));
         m_cfg->set(QStringLiteral("ui/general/startupFolder"), QStringLiteral("D:/x"));
         m_cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("top"));
-        m_cfg->set(QStringLiteral("ui/appearance/checkerboard"), false);
+        m_cfg->set(QStringLiteral("ui/appearance/checkerboard"), true);
         m_cfg->set(QStringLiteral("ui/general/singleInstance"), false);
         m_cfg->set(QStringLiteral("update/checkOnLaunch"), true);
         m_cfg->set(QStringLiteral("ui/theme/followSystem"), true);
@@ -886,6 +887,7 @@ private slots:
         QSignalSpy zoomSpy(&dlg, &SettingsDialog::lockZoomChanged);
         QSignalSpy wheelSpy(&dlg, &SettingsDialog::wheelNavigatesChanged);
         QSignalSpy fontSpy(&dlg, &SettingsDialog::fontScalePercentChanged);
+        QSignalSpy checkerSpy(&dlg, &SettingsDialog::checkerboardChanged);
         dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
 
         auto* cfg = m_ctx->config();   // 接口指针:get 带缺省参,键缺失时取反默认值使断言失败
@@ -907,7 +909,7 @@ private slots:
                          QStringLiteral("residue")).toString().isEmpty());
         QCOMPARE(cfg->get(QStringLiteral("ui/thumbStripArea")).toString(),
                  QStringLiteral("bottom"));
-        QCOMPARE(cfg->get(QStringLiteral("ui/appearance/checkerboard"), false).toBool(), true);
+        QCOMPARE(cfg->get(QStringLiteral("ui/appearance/checkerboard"), true).toBool(), false);
         QCOMPARE(cfg->get(QStringLiteral("ui/general/singleInstance"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("update/checkOnLaunch"), true).toBool(), false);
         QCOMPARE(cfg->get(QStringLiteral("ui/theme/followSystem"), true).toBool(), false);
@@ -921,6 +923,8 @@ private slots:
         QCOMPARE(zoomSpy.at(0).at(0).toBool(), true);
         QCOMPARE(wheelSpy.count(), 1);
         QCOMPARE(wheelSpy.at(0).at(0).toBool(), false);   // 出厂默认:滚轮=缩放
+        QCOMPARE(checkerSpy.count(), 1);
+        QCOMPARE(checkerSpy.at(0).at(0).toBool(), false);
         QCOMPARE(fontSpy.count(), 1);
         QCOMPARE(fontSpy.at(0).at(0).toInt(), 100);
         QTest::qWait(300);   // 防抖静默期后不得补发(恢复默认已显式发过一次)
@@ -934,7 +938,7 @@ private slots:
         QCOMPARE(dlg.findChild<QSlider*>(QStringLiteral("slideIntervalSec"))->value(), 5);
         QCOMPARE(dlg.findChild<janus::ui::SegmentedControl*>(
                      QStringLiteral("memPresetSeg"))->currentIndex(), 1);       // 平衡
-        // 片2:启动回「恢复上次的图片」且文件夹行停用;坞位回底;棋盘格回开。
+        // 片2:启动回「恢复上次的图片」且文件夹行停用;坞位回底;棋盘格回关。
         QCOMPARE(dlg.findChild<QComboBox*>(QStringLiteral("startupMode"))
                      ->currentData().toString(),
                  QStringLiteral("restore"));
@@ -942,7 +946,7 @@ private slots:
                      ->isEnabled());
         QCOMPARE(dlg.findChild<janus::ui::SegmentedControl*>(
                      QStringLiteral("thumbStripAreaSeg"))->currentIndex(), 0);
-        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("checkerboard"))
+        QVERIFY(!dlg.findChild<QCheckBox*>(QStringLiteral("checkerboard"))
                     ->isChecked());
     }
 
@@ -2122,16 +2126,88 @@ private slots:
         // 清空恢复全显。
         search->clear();
         QVERIFY(single->isVisibleTo(&dlg));
-        // 切页后过滤跟到新页:在打印页只留「份数」行。
+        // 跨页定位:搜「份数」会自动跳到打印页。
         search->setText(QStringLiteral("份数"));
         auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
         QVERIFY(nav);
-        nav->setCurrentRow(nav->count() - 1);   // 打印页
+        QCOMPARE(nav->currentRow(), nav->count() - 1);   // 打印页
         auto* paper  = dlg.findChild<QComboBox*>(QStringLiteral("printDefaultPaper"));
         auto* copies = dlg.findChild<QSpinBox*>(QStringLiteral("printDefaultCopies"));
         QVERIFY(paper); QVERIFY(copies);
         QVERIFY(!paper->isVisibleTo(&dlg));
         QVERIFY(copies->isVisibleTo(&dlg));
+    }
+
+    void languageSearchAcrossPages_data() {
+        QTest::addColumn<QString>("uiLanguage");
+        QTest::addColumn<QString>("query");
+        QTest::newRow("Chinese UI, English query") << QStringLiteral("zh_CN") << QStringLiteral("  LaNgUaGe  ");
+        QTest::newRow("Chinese UI, Chinese query") << QStringLiteral("zh_CN") << QStringLiteral("语言");
+        QTest::newRow("English UI, Chinese query") << QStringLiteral("en_US") << QStringLiteral("中文");
+        QTest::newRow("English UI, English query") << QStringLiteral("en_US") << QStringLiteral("language");
+    }
+
+    void languageSearchAcrossPages() {
+        QFETCH(QString, uiLanguage);
+        QFETCH(QString, query);
+        janus::base::TranslationManager translations;
+        QVERIFY(translations.install(*qApp, uiLanguage));
+        m_cfg->set(QStringLiteral("ui/general/language"), QStringLiteral("system"));
+        SettingsDialog dlg(m_ctx);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* nav = dlg.findChild<QListWidget*>(QStringLiteral("settingsNav"));
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        auto* language = dlg.findChild<QComboBox*>(QStringLiteral("interfaceLanguage"));
+        QVERIFY(nav && search && language);
+        nav->setCurrentRow(3);   // 从外观页搜索常规页里的语言。
+        QVERIFY(!language->isVisibleTo(&dlg));
+        search->setFocus();
+        search->setText(query);
+        QCOMPARE(nav->currentRow(), 0);
+        QVERIFY(language->isVisibleTo(&dlg));
+        QVERIFY(!(nav->item(3)->flags() & Qt::ItemIsEnabled));
+        QSignalSpy finished(&dlg, &QDialog::finished);
+        for (Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+            QTest::keyClick(search, key);
+            QVERIFY(dlg.isVisible());
+            QCOMPARE(finished.count(), 0);
+        }
+        language->setCurrentIndex(language->findData(QStringLiteral("zh_CN")));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/general/language"), {}).toString(), QStringLiteral("zh_CN"));
+        QVERIFY(dlg.isVisible());
+        QCOMPARE(finished.count(), 0);
+        search->clear();
+        for (int i = 0; i < nav->count(); ++i)
+            QVERIFY(nav->item(i)->flags() & Qt::ItemIsEnabled);
+        nav->setCurrentRow(3);
+        QVERIFY(dlg.findChild<QRadioButton*>(QStringLiteral("themeLight"))->isVisibleTo(&dlg));
+        m_cfg->remove(QStringLiteral("ui/general/language"));
+    }
+
+    void unmatchedSearchStaysOpenAndRecovers() {
+        SettingsDialog dlg(m_ctx);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        auto* empty = dlg.findChild<QLabel*>(QStringLiteral("settingsNoResults"));
+        auto* stack = dlg.findChild<QStackedWidget*>();
+        QVERIFY(search && empty && stack);
+        QSignalSpy finished(&dlg, &QDialog::finished);
+        search->setFocus();
+        search->setText(QStringLiteral("zzzz-no-matching-setting"));
+        QVERIFY(empty->isVisibleTo(&dlg));
+        QVERIFY(!stack->isVisibleTo(&dlg));
+        QTest::keyClick(search, Qt::Key_Return);
+        QVERIFY(dlg.isVisible());
+        search->clear();
+        QVERIFY(!empty->isVisibleTo(&dlg));
+        QVERIFY(stack->isVisibleTo(&dlg));
+        QTest::keyClick(search, Qt::Key_Enter);
+        QCOMPARE(finished.count(), 0);
+        // 明确点「关闭」仍保留原有行为。
+        dlg.findChild<QPushButton*>(QStringLiteral("settingsCloseBtn"))->click();
+        QCOMPARE(finished.count(), 1);
     }
 
     // ---- 设计对齐片5:打印页四向联动锁 + 关联页磁贴/警示条 ----

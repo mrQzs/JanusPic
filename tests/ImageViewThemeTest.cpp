@@ -28,7 +28,7 @@ public:
 }  // namespace
 
 // 画布舞台底色应随主题（Stage 令牌）；无主题时回退恒深兜底色。
-// S-SETTINGS 片2:含 Alpha 图的图像矩形内垫棋盘格(可开关,默认开)。
+// S-SETTINGS 片2:含 Alpha 图的图像矩形内垫棋盘格(可开关,默认关)。
 class ImageViewThemeTest : public QObject {
     Q_OBJECT
 private slots:
@@ -61,7 +61,7 @@ void ImageViewThemeTest::clearingThemeFallsBack() {
     QCOMPARE(view.backgroundBrush().color(), QColor(32, 32, 32));   // 回到兜底
 }
 
-// 片2:全透明 50×50 图居中(默认策略小图 1:1)——图内区域应出现棋盘双灰
+// 片2:全透明 50×50 图居中(默认策略小图 1:1)——默认透出舞台色,开启后出现棋盘双灰
 // (深舞台档 46,50,58 / 64,69,79),图外仍纯舞台色;关棋盘格后图内回舞台色。
 void ImageViewThemeTest::checkerboardPaintsUnderAlphaImage() {
     ImageView view;
@@ -71,7 +71,7 @@ void ImageViewThemeTest::checkerboardPaintsUnderAlphaImage() {
     QImage img(50, 50, QImage::Format_ARGB32);
     img.fill(Qt::transparent);
     view.setImage(img);
-    QVERIFY(view.checkerboardEnabled());   // 默认开
+    QVERIFY(!view.checkerboardEnabled());   // 默认关
 
     const auto sampleCenter = [&view]() {
         const QImage shot = view.viewport()->grab().toImage();
@@ -82,6 +82,11 @@ void ImageViewThemeTest::checkerboardPaintsUnderAlphaImage() {
                 colors.insert(shot.pixel(c + QPoint(dx, dy)));
         return QPair<QImage, QSet<QRgb>>(shot, colors);
     };
+    const auto defaultColors = sampleCenter().second;
+    QCOMPARE(int(defaultColors.size()), 1);
+    QVERIFY(defaultColors.contains(qRgb(32, 32, 32)));
+
+    view.setCheckerboardEnabled(true);
     const auto [shot, colors] = sampleCenter();
     QVERIFY2(colors.contains(qRgb(46, 50, 58)), "深舞台棋盘暗格应在场");
     QVERIFY2(colors.contains(qRgb(64, 69, 79)), "深舞台棋盘亮格应在场");
@@ -96,6 +101,7 @@ void ImageViewThemeTest::checkerboardPaintsUnderAlphaImage() {
 
 void ImageViewThemeTest::checkerboardSkipsOpaqueImage() {
     ImageView view;
+    view.setCheckerboardEnabled(true);
     view.resize(200, 200);
     view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&view));
@@ -112,6 +118,7 @@ void ImageViewThemeTest::checkerboardSkipsOpaqueImage() {
 // (纯浪费,GPU 视口 FullViewportUpdate 放大成本)。
 void ImageViewThemeTest::checkerboardUsesSourceAlphaSemantics() {
     ImageView view;
+    view.setCheckerboardEnabled(true);
     view.resize(200, 200);
     view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&view));
@@ -141,6 +148,7 @@ void ImageViewThemeTest::checkerboardUsesSourceAlphaSemantics() {
 // 不反推);解码侧置位正确性由 ApngDecoderTest 覆盖。
 void ImageViewThemeTest::checkerboardCoversLaterTransparentAnimFrames() {
     ImageView view;
+    view.setCheckerboardEnabled(true);
     view.resize(200, 200);
     view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&view));

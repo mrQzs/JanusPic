@@ -108,7 +108,7 @@ public:
     bool wheelNavigatesImages() const noexcept { return m_wheelNavigates; }
 
     // S-SETTINGS 片2(设计 外观·画布):含 Alpha 图在图像矩形内垫棋盘格,
-    // 透明区可辨(默认开)。仅显示层,不改源像素;不含 Alpha 的图无变化。
+    // 透明区可辨(默认关)。仅显示层,不改源像素;不含 Alpha 的图无变化。
     void setCheckerboardEnabled(bool on);
     bool checkerboardEnabled() const noexcept { return m_checkerboard; }
     // 复核修正(中5)测试回读:当前帧是否会垫格(开关 ∧ 源实测含透明)。
@@ -381,7 +381,7 @@ private:
     bool                 m_wheelNavigates  = false;
     // 片2 棋盘格:开关 + 当前显示帧是否含 Alpha(setDisplayImage 逐帧更新,
     // 动画帧同经该口)+ 瓦片缓存(舞台色/DPR 变即按键失配重建)。
-    bool                 m_checkerboard    = true;
+    bool                 m_checkerboard    = false;
     bool                 m_itemHasAlpha    = false;
     QSet<int>            m_movieAlphaTested;   // 确认轮:QMovie 已实测帧号(循环回卷不重扫)
     QPixmap              m_checkerTile;

@@ -224,6 +224,7 @@ private:
     void refreshBeforeAfterAction();             // 片F5:前后对比可用/勾选态联动(并入 refreshUndoActions)
     void buildMenus();
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
+    void refreshQuickEditActions();   // 右键/工具栏共用的编辑入口及插件可用态
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
     void scheduleMenuBarGradientUpdate();   // 0 定时器合并,布局落定后再取几何
@@ -320,6 +321,9 @@ private:
     BrandBadge*                               m_brand      = nullptr;   // 菜单栏左角品牌徽标
     WindowControls*                           m_winControls = nullptr;  // 自绘窗口控制(无边框)
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
+    QToolButton*                              m_quickEditButton = nullptr;
+    QMenu*                                    m_quickEditMenu = nullptr;
+    QHash<QString, QAction*>                  m_quickEditActions;
     QString                                   m_menuGradientQss;        // 上次应用的渐变覆写(跳过无变化)
     bool                                      m_menuGradientPending = false;   // 0 定时器合并标记
     QDockWidget*                              m_thumbDock  = nullptr;

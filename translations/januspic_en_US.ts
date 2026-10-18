@@ -3,6 +3,38 @@
 <TS version="2.1" language="en_US" sourcelanguage="zh_CN">
 <context>
     <name></name>
+    <message id="未找到匹配的设置项">
+        <source></source>
+        <translation>No matching settings found</translation>
+    </message>
+    <message id="裁剪…">
+        <source></source>
+        <translation>Crop…</translation>
+    </message>
+    <message id="调整尺寸…">
+        <source></source>
+        <translation>Resize…</translation>
+    </message>
+    <message id="标注…">
+        <source></source>
+        <translation>Annotate…</translation>
+    </message>
+    <message id="马赛克…">
+        <source></source>
+        <translation>Mosaic…</translation>
+    </message>
+    <message id="编辑图像">
+        <source></source>
+        <translation>Edit Image</translation>
+    </message>
+    <message id="此工具当前不可用">
+        <source></source>
+        <translation>This tool is currently unavailable</translation>
+    </message>
+    <message id="请先打开图片">
+        <source></source>
+        <translation>Open an image first</translation>
+    </message>
     <message id="录制新手势">
         <location filename="../ui/src/GestureRecordDialog.cpp" line="108"/>
         <source></source>

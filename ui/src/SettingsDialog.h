@@ -125,7 +125,7 @@ private:
     // 注册一页到 nav+stack;iconId 取 IconRepository(icons.js 同源)。
     void addPage(const QString& title, const QString& iconId, QWidget* page);
     void retintNavIcons();   // 按当前主题重着色导航图标(选中行强调色)
-    void applySearchFilter();   // 片4:按搜索词过滤当前页的组/行/分隔线
+    void applySearchFilter();   // 跨分类搜索,过滤组/行/分隔线并定位命中页
     void flashSaved();          // 片6:「已自动保存」闪现(设计 .saved)
     void wireAutoSaveFlash();   // 片6:控件级通配接线(建页后一次挂全)
     void refreshCacheUsage();   // 片9:用量条取数(会话帧缓存+注入缩略图)
@@ -153,6 +153,7 @@ private:
     QStringList m_navIconIds;   // 与导航行同序,主题变化时重渲
     QLabel*     m_headIcon = nullptr;   // 片4 头部图标牌(accent-soft 底)
     QLineEdit*  m_search   = nullptr;   // 片4 设置搜索框(Ctrl+K 聚焦)
+    QLabel*     m_noSearchResults = nullptr;
     // 片6 「已自动保存」闪现(即时生效模型的落盘反馈,变更后 1.6s 自隐)。
     QWidget* m_savedTag   = nullptr;
     QLabel*  m_savedIcon  = nullptr;    // ✓ 图标(Success 色,主题重打)
