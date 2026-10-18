@@ -65,6 +65,12 @@ Windows 构建的“设为壁纸”子菜单新增“设置为锁屏背景”，
 
 新增 `WindowsLockScreenController` 测试只覆盖空图失败 future，以及非 Windows 的明确不可用 future；Windows 测试不会实际设置锁屏背景。上游来源、固定提交和 JanusPic 的适配范围见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md)。
 
+## 第十阶段：大图 GPU 常驻能力边界
+
+Snow 的 `rhi_image_window` 会在适合的完整大图上保留 GPU 纹理，并在复制、打印、壁纸和锁屏等像素外流操作需要时异步回读。JanusPic 当前仍使用 `QGraphicsView` 加分层 CPU tile 缓存，没有 QRhi 纹理生命周期、设备丢失恢复或异步回读通道，因此本阶段先建立不改变现有画布行为的能力边界：`PyramidRenderer` 公开 `GpuResidencyState`、`ReadbackSource` 和 `ReadbackResult`，当前有源图明确报告 `CpuFallback`，无源报告 `Unavailable`；回读优先从完整的 512 像素以内 CPU tile 缓存组装，缓存不完整时返回可诊断失败，调用方继续使用现有完整源图／编码路径。
+
+新增 `PyramidRenderer` 回读测试覆盖无源、缓存不完整、完整 tile 精确回读及原始色彩空间／高位深像素。真正的 GPU 常驻需要后续单独接入 QRhi 视口、纹理驻留、异步 readback、请求代际和设备丢失回退，不能把当前 QGraphicsView 的 CPU 缓存误报为 GPU 常驻。
+
 调整尺寸保留小图“粗略估算”，完整编码完成后另显示“实际体积”。编码尚未完成或失败时，导出按钮不可用并显示原因。工作预算上限为 6400 万目标像素、估算 768 MiB 工作内存，超限明确提示减小尺寸。该限制作用于导出准备，不是整套看图器的解码上限；工作内存是保守估算，不是操作系统强制配额。
 
 临时产物由共享所有者清理；关闭对话框会取消任务并丢弃后续结果，插件卸载时等待工作线程退出。保存使用原子提交，失败不会先清空已有目标；不允许把导出副本写回当前源文件。PNG 保留透明度；JPEG/WebP 沿用原来的白底合成行为。缩放后恢复源色彩空间，再按选项转换为 sRGB。
@@ -95,11 +101,11 @@ Windows 构建的“设为壁纸”子菜单新增“设置为锁屏背景”，
 
 本地程序：`build/vs-x64/bin/Release/JanusPic.exe`。便携包：`build/snow-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。这些是首批本地开发产物；首批记录当时尚未提交／推送，也未执行远端 CI 或 release 发布。
 
-## 阶段二至九累计验证
+## 阶段二至十累计验证
 
 截至本阶段提交前，重新执行的 Release 验证为：
 
-- 全量 CTest **259/259 个目标通过**，耗时 102.36 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享、系统缩略图回退、Windows Shell 日常操作和 Windows 锁屏背景失败边界的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
+- 全量 CTest **259/259 个目标通过**，耗时 104.53 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享、系统缩略图回退、Windows Shell 日常操作、Windows 锁屏背景失败边界和 `PyramidRenderer` CPU 回读边界的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
 - 英文翻译完整性为 **1955** 条；依赖边界检查扫描 **813 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
 - Release 构建产物已通过便携包烟测，包大小 82.3 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录以及系统分享、Windows Shell、Windows 锁屏背景相关文件都包含必要的 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
 - 本阶段仍需在提交后等待远端 Debug、Release 和依赖边界 CI 全部完成；此前各功能阶段均已独立 commit 并推送到 `master`。未宣称真实 OCR 精度、跨显示器 DPI、磁盘耗尽、正式安装／升级／卸载或完整 Snow 仓库模块已完成移植。

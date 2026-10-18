@@ -149,6 +149,31 @@ private slots:
         QCOMPARE(provider->active.load(), 0);
         QVERIFY(provider->cancelled.load() > 0);
     }
+    void gpuResidencyAndReadbackHaveExplicitCpuFallback() {
+        PyramidRenderer renderer;
+        QCOMPARE(renderer.gpuResidencyState(), PyramidRenderer::GpuResidencyState::Unavailable);
+        const auto noSource = renderer.requestReadback(QRect(0, 0, 4, 4));
+        QCOMPARE(noSource.source, PyramidRenderer::ReadbackSource::None);
+        QVERIFY(!noSource.succeeded());
+        QVERIFY(noSource.error.contains(QStringLiteral("source"), Qt::CaseInsensitive));
+
+        auto provider = std::make_shared<Provider>();
+        renderer.setSource(provider);
+        QCOMPARE(renderer.gpuResidencyState(), PyramidRenderer::GpuResidencyState::CpuFallback);
+        const QRect region(10, 11, 4, 4);
+        const auto incomplete = renderer.requestReadback(region);
+        QCOMPARE(incomplete.source, PyramidRenderer::ReadbackSource::None);
+        QVERIFY(!incomplete.succeeded());
+        QVERIFY(incomplete.error.contains(QStringLiteral("CPU")));
+
+        renderer.requestRegion(region, 2);
+        QTRY_VERIFY(!renderer.cachedRegion(region).isNull());
+        const auto fallback = renderer.requestReadback(region);
+        QCOMPARE(fallback.source, PyramidRenderer::ReadbackSource::CpuFallback);
+        QVERIFY(fallback.succeeded());
+        QCOMPARE(fallback.image.size(), region.size());
+        QCOMPARE(fallback.image.pixelColor(0, 0).rgba64().red(), quint16(51401));
+    }
 };
 QTEST_MAIN(PyramidRendererTest)
 #include "PyramidRendererTest.moc"

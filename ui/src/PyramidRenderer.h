@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QObject>
 #include <QSet>
+#include <QString>
 #include <QThreadPool>
 #include <array>
 
@@ -17,6 +18,20 @@ namespace janus::ui {
 class PyramidRenderer final : public QObject {
     Q_OBJECT
 public:
+    // The current renderer still paints through QPainter/QGraphicsView.  Keep
+    // the residency contract explicit so a future QRhi backend can publish a
+    // real GPU texture without making callers guess whether a readback is
+    // available.  CpuFallback means the source is present, but pixels remain
+    // in the bounded CPU tile cache for now.
+    enum class GpuResidencyState { Unavailable, CpuFallback, GpuResident };
+    enum class ReadbackSource { None, CpuFallback, GpuResident };
+    struct ReadbackResult {
+        ReadbackSource source = ReadbackSource::None;
+        QImage image;
+        QString error;
+        bool succeeded() const noexcept { return !image.isNull(); }
+    };
+
     explicit PyramidRenderer(QObject* parent = nullptr);
     ~PyramidRenderer() override;
     void setSource(std::shared_ptr<const core::IImagePyramid> provider,
@@ -38,6 +53,12 @@ public:
     void requestRegion(const QRect& region, int interest = 0);
     QImage cachedRegion(const QRect& region);
     bool cachedColor(QPoint sourcePixel, QColor& color);
+    // Capability boundary for a future QRhi renderer.  No GPU texture is
+    // allocated by this class today; requests use a complete CPU tile cache
+    // when available and otherwise return an explicit failure for callers to
+    // fall back to their existing source/encode path.
+    GpuResidencyState gpuResidencyState() const noexcept;
+    ReadbackResult requestReadback(const QRect& region);
 signals:
     void updated();
     void regionFailed(QRect sourceRegion);

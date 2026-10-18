@@ -210,6 +210,25 @@ bool PyramidRenderer::cachedColor(QPoint point, QColor& color) {
     color = it->raw.pixelColor(point - it->region.topLeft());
     return true;
 }
+PyramidRenderer::GpuResidencyState PyramidRenderer::gpuResidencyState() const noexcept {
+    // QGraphicsView currently owns the paint path and this renderer only
+    // retains CPU QImages.  Keep this answer separate from GpuProbe::supported:
+    // a machine may have a working GPU while this particular image has no GPU
+    // backing resource yet.
+    return m_provider ? GpuResidencyState::CpuFallback : GpuResidencyState::Unavailable;
+}
+PyramidRenderer::ReadbackResult PyramidRenderer::requestReadback(const QRect& region) {
+    if (!m_provider) {
+        return {ReadbackSource::None, {}, QStringLiteral("No image source is available.")};
+    }
+    const QImage image = cachedRegion(region);
+    if (image.isNull()) {
+        return {ReadbackSource::None,
+                {},
+                QStringLiteral("GPU readback is unavailable and the CPU tile cache is incomplete.")};
+    }
+    return {ReadbackSource::CpuFallback, image, {}};
+}
 void PyramidRenderer::trim() {
     base::PerfScope scope("ui.pyramid.trim", m_perfContext);
     while (m_cacheBytes > m_budget && !m_cache.isEmpty()) {
