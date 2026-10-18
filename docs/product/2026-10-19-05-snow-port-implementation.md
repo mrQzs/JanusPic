@@ -47,14 +47,14 @@ Keybindings 插件现在把用户输入和命令声明统一转换为 Qt Portabl
 
 便携包脚本会校验并复制 Apache 许可、组合说明、Snow GPL 与版权文件；安装包继承这些文件。Resize 和 Keybindings 插件构建目录也携带这些文件，供后续独立 `.jplug` 打包收集。对外发布时仍须提供与二进制对应的完整源码和必要构建脚本。本轮不构成对外发布或正式安装／升级验收。
 
-## 回归验证范围
+## 首批回归验证范围
 
 - 标注：复制像素、透明度、隐藏层、撤销重做、文字 Ctrl+C、空图禁用；真实插件连续 24 次开关、绘制、复制与取消，检查宿主和源文件不变。
 - OCR：10 个可重复的后端注入场景，包含缺包、重检、移除／重新安装、失败重试、处理中保护和 Windows 设置 URI；真实 OCR 引擎测试保留环境条件，不用模拟结果冒充识别精度验证。
 - 导出：8 个产物／工作线程场景，包含短写、模拟写入失败、原子保存失败时保留目标、实际字节一致、PNG alpha/DPI、JPEG 白底/DPI、P3 转换、预算、过期请求与已销毁接收者；另有真实插件场景验证参数变化失效、快速关窗及重新打开。
 - 设置：3 个新搜索场景、2 条全角语言查询数据；覆盖跨字段多词、非当前下拉选项、最佳页及滚动、手动换页与清空、回车不关闭。
 
-最终验证结果：
+首批最终验证结果（`5e2a651`）：
 
 - 完整第三方依赖配置 `build/vs-x64` 的 Release 全量构建成功。
 - 全量 CTest **253/253 个目标通过**，耗时 105.38 秒。随后仅补充插件随包许可证的 CMake 拷贝规则，重新构建 Resize 并复验 `ResizePluginUi` 通过；运行时代码没有在全量测试后修改。
@@ -65,7 +65,16 @@ Keybindings 插件现在把用户输入和命令声明统一转换为 Qt Portabl
 
 未生成代码行／分支覆盖率；测试目标全部通过不等于所有功能和设备条件完整覆盖。日志：`build/snow-full-build.log`、`build/snow-full-tests.log`、`build/snow-full-tests-detail.log`、`build/snow-notices-build.log`、`build/snow-notices-final-tests.log`、`build/snow-portable-smoke.log`。截图：`build/snow-captures/`。
 
-本地程序：`build/vs-x64/bin/Release/JanusPic.exe`。便携包：`build/snow-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。这些是本轮本地开发产物；未提交／推送本轮改动，也未执行远端 CI 或 release 发布。
+本地程序：`build/vs-x64/bin/Release/JanusPic.exe`。便携包：`build/snow-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。这些是首批本地开发产物；首批记录当时尚未提交／推送，也未执行远端 CI 或 release 发布。
+
+## 阶段二至五累计验证
+
+截至 `4e8babc`，重新执行的 Release 验证为：
+
+- 全量 CTest **255/255 个目标通过**，耗时 103.69 秒；新增覆盖工具栏布局、剪贴板缓存和快捷键规范化的目标均通过。
+- 英文翻译完整性为 **1915** 条；依赖边界检查扫描 **799 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
+- Release 构建产物已通过便携包烟测，包大小 82.2 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录都包含 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
+- 每个功能阶段均已独立 commit 并推送到 `master`；当前远端 `master` 指向 `4e8babc`。未宣称真实 OCR 精度、跨显示器 DPI、磁盘耗尽、正式安装／升级／卸载或远端 CI 已完成验收。
 
 ## 尚未纳入本批
 
