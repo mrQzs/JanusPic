@@ -983,11 +983,16 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                     menu.addActions(m_quickEditMenu->actions());
                     menu.addSeparator();
                 }
-                auto* fitAct  = menu.addAction(qtTrId("适应窗口"));
-                auto* actAct  = menu.addAction(qtTrId("实际大小"));
+                const auto addDailyAction = [&menu, this](const QString& key) {
+                    QAction* action = m_dailyActions.value(key);
+                    if (action) menu.addAction(action);
+                    return action;
+                };
+                addDailyAction(QStringLiteral("fit"));
+                addDailyAction(QStringLiteral("actual"));
                 menu.addSeparator();
-                auto* zInAct  = menu.addAction(qtTrId("放大"));
-                auto* zOutAct = menu.addAction(qtTrId("缩小"));
+                addDailyAction(QStringLiteral("zoomIn"));
+                addDailyAction(QStringLiteral("zoomOut"));
                 menu.addSeparator();
                 auto* saveAct = menu.addAction(qtTrId("安全另存为..."));
                 saveAct->setEnabled(hasImage);
@@ -997,10 +1002,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 auto* propAct = menu.addAction(qtTrId("属性..."));
                 propAct->setEnabled(hasImage);
 
-                connect(fitAct,  &QAction::triggered, m_view, &ImageView::fitToWindow);
-                connect(actAct,  &QAction::triggered, m_view, &ImageView::actualSize);
-                connect(zInAct,  &QAction::triggered, m_view, &ImageView::zoomIn);
-                connect(zOutAct, &QAction::triggered, m_view, &ImageView::zoomOut);
+                // These actions are already connected to ImageView and share
+                // the toolbar/menu enabled state; do not create context-only
+                // copies that can drift from the daily viewing controls.
                 connect(saveAct, &QAction::triggered, this,   &MainWindow::onSafeSaveAs);
                 connect(propAct, &QAction::triggered, this,   &MainWindow::onImageProperties);
 

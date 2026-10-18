@@ -105,6 +105,7 @@ private slots:
     void narrowWindowKeepsToolbarReachable();
     void moreMenuKeepsOccasionalTools();
     void toolbarLayoutEditorPersistsAndKeepsRequiredActions();
+    void canvasContextMenuReusesDailyViewActions();
     void restoreLayoutPreservesPreferencesAndEdits();
     void paletteEditingFollowsImageReadiness();
 };
@@ -335,6 +336,42 @@ void MainWindowDailyModeTest::toolbarLayoutEditorPersistsAndKeepsRequiredActions
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbMode")));
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbEdit")));
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbMore")));
+}
+
+void MainWindowDailyModeTest::canvasContextMenuReusesDailyViewActions() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    auto* canvas = window.findChild<QWidget*>(QStringLiteral("imageCanvas"));
+    auto* fit = window.findChild<QAction*>(QStringLiteral("daily.fit"));
+    auto* actual = window.findChild<QAction*>(QStringLiteral("daily.actual"));
+    auto* zoomIn = window.findChild<QAction*>(QStringLiteral("daily.zoomIn"));
+    auto* zoomOut = window.findChild<QAction*>(QStringLiteral("daily.zoomOut"));
+    QVERIFY(canvas && fit && actual && zoomIn && zoomOut);
+    QVERIFY(!fit->isEnabled());
+    QVERIFY(!actual->isEnabled());
+    QVERIFY(!zoomIn->isEnabled());
+    QVERIFY(!zoomOut->isEnabled());
+
+    bool inspected = false;
+    bool shared = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        const auto actions = menu->actions();
+        shared = actions.contains(fit) && actions.contains(actual)
+            && actions.contains(zoomIn) && actions.contains(zoomOut)
+            && !fit->isEnabled() && !actual->isEnabled()
+            && !zoomIn->isEnabled() && !zoomOut->isEnabled();
+        inspected = true;
+        menu->close();
+    });
+    QVERIFY(QMetaObject::invokeMethod(canvas, "customContextMenuRequested",
+                                      Qt::DirectConnection,
+                                      Q_ARG(QPoint, QPoint(4, 4))));
+    QVERIFY(inspected);
+    QVERIFY2(shared, "canvas view actions must be the same actions as the daily toolbar");
 }
 
 void MainWindowDailyModeTest::restoreLayoutPreservesPreferencesAndEdits() {
