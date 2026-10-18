@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Debug', 'Release')][string]$Configuration,
     [string]$QtRoot = $env:QT_ROOT_DIR,
-    [ValidateRange(1, 32)][int]$Parallel = 2
+    [ValidateRange(1, 32)][int]$Parallel = 2,
+    [ValidateSet('All', 'Configure', 'Build', 'Test')][string]$Stage = 'All'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,32 +47,39 @@ try {
     # QtTest on Windows otherwise sends its text report to OutputDebugString,
     # leaving CTest failure logs empty when there is no attached console.
     $env:QT_FORCE_STDERR_LOGGING = '1'
-    Invoke-Checked python @('scripts/check-dependencies.py')
-    Invoke-Checked cmake @('--preset', 'ci-vs-x64', "-DJANUS_QT_ROOT=$QtRoot")
-    Invoke-Checked cmake @('--build', $buildDirectory, '--config', $Configuration,
-        '--target', 'janus_update_translations', '--parallel', "$Parallel")
-    & (Join-Path $PSScriptRoot 'verify-translations.ps1')
-    Invoke-Checked git @('diff', '--exit-code', '--', 'translations/januspic_en_US.ts')
+    if ($Stage -in @('All', 'Configure')) {
+        Invoke-Checked python @('scripts/check-dependencies.py')
+        Invoke-Checked cmake @('--preset', 'ci-vs-x64', "-DJANUS_QT_ROOT=$QtRoot")
+        Invoke-Checked cmake @('--build', $buildDirectory, '--config', $Configuration,
+            '--target', 'janus_update_translations', '--parallel', "$Parallel")
+        & (Join-Path $PSScriptRoot 'verify-translations.ps1')
+        Invoke-Checked git @('diff', '--exit-code', '--', 'translations/januspic_en_US.ts')
+    }
 
-    # Keep a full MSBuild log even if configuration or compilation fails later.
-    $buildLog = Join-Path $buildDirectory "build-$Configuration.log"
-    Invoke-Checked cmake @('--build', $buildDirectory, '--config', $Configuration,
-        '--parallel', "$Parallel", '--', '/nologo', '/verbosity:minimal',
-        "/fileLoggerParameters:LogFile=$buildLog;Verbosity=normal")
-    if ($Configuration -eq 'Debug') {
-        foreach ($runtime in @('msvcp140d.dll', 'vcruntime140d.dll')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $buildDirectory "bin/Debug/$runtime"))) {
-                throw "Debug runtime was not deployed: $runtime"
+    if ($Stage -in @('All', 'Build')) {
+        # This project uses headers, not C++ modules. The CI preset disables
+        # the otherwise redundant C++20 module-scanning compiler pass.
+        $buildLog = Join-Path $buildDirectory "build-$Configuration.log"
+        Invoke-Checked cmake @('--build', $buildDirectory, '--config', $Configuration,
+            '--parallel', "$Parallel", '--', '/nologo', '/verbosity:minimal',
+            "/fileLoggerParameters:LogFile=$buildLog;Verbosity=normal")
+        if ($Configuration -eq 'Debug') {
+            foreach ($runtime in @('msvcp140d.dll', 'vcruntime140d.dll')) {
+                if (-not (Test-Path -LiteralPath (Join-Path $buildDirectory "bin/Debug/$runtime"))) {
+                    throw "Debug runtime was not deployed: $runtime"
+                }
             }
         }
     }
 
-    # These GUI/registry/file-watcher tests share process-global OS facilities;
-    # run them serially, with a per-test timeout and no blanket failure retries.
-    $env:QT_QPA_PLATFORM = 'offscreen'
-    Invoke-Checked ctest @('--test-dir', $buildDirectory, '-C', $Configuration,
-        '--output-on-failure', '--no-tests=error', '--timeout', '180', '--parallel', '1',
-        '--output-junit', (Join-Path $buildDirectory "ctest-$Configuration.xml"))
+    if ($Stage -in @('All', 'Test')) {
+        # These GUI/registry/file-watcher tests share process-global OS facilities;
+        # run them serially, with a per-test timeout and no blanket failure retries.
+        $env:QT_QPA_PLATFORM = 'offscreen'
+        Invoke-Checked ctest @('--test-dir', $buildDirectory, '-C', $Configuration,
+            '--output-on-failure', '--no-tests=error', '--timeout', '180', '--parallel', '1',
+            '--output-junit', (Join-Path $buildDirectory "ctest-$Configuration.xml"))
+    }
 }
 finally {
     $env:PATH = $previousPath

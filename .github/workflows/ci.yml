@@ -40,7 +40,8 @@ jobs:
     needs: dependency-boundaries
     # Never run PR code on the signing/release self-hosted machine.
     runs-on: windows-2022
-    timeout-minutes: 60
+    # A cold hosted build compiles more than 230 test executables.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -69,10 +70,18 @@ jobs:
           py7zrversion: '==1.0.0'
           cache: true
           cache-key-prefix: januspic-qt-6.10.1-msvc2022-multimedia-v2
-      - name: Configure, build, check translations and test
+      - name: Configure and check translations
         env:
           CI_CONFIGURATION: ${{ matrix.configuration }}
-        run: ./scripts/ci-windows.ps1 -Configuration $env:CI_CONFIGURATION
+        run: ./scripts/ci-windows.ps1 -Configuration $env:CI_CONFIGURATION -Stage Configure
+      - name: Build all targets
+        env:
+          CI_CONFIGURATION: ${{ matrix.configuration }}
+        run: ./scripts/ci-windows.ps1 -Configuration $env:CI_CONFIGURATION -Stage Build
+      - name: Run all tests
+        env:
+          CI_CONFIGURATION: ${{ matrix.configuration }}
+        run: ./scripts/ci-windows.ps1 -Configuration $env:CI_CONFIGURATION -Stage Test
       - name: Summarize build and test diagnostics
         if: always()
         env:
