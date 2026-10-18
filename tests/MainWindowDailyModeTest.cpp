@@ -302,14 +302,25 @@ void MainWindowDailyModeTest::moreMenuKeepsOccasionalTools() {
     auto* more = window.findChild<QToolButton*>(QStringLiteral("qbMore"));
     QVERIFY(more && more->menu());
     QCOMPARE(more->menu()->objectName(), QStringLiteral("dailyMoreMenu"));
-    for (const auto& label : {QStringLiteral("幻灯片"), QStringLiteral("打印"),
-                              QStringLiteral("壁纸"), QStringLiteral("复制文件"),
-                              QStringLiteral("全部功能")})
+    QStringList occasionalLabels{QStringLiteral("幻灯片"), QStringLiteral("打印"),
+                                 QStringLiteral("壁纸"), QStringLiteral("复制文件"),
+                                 QStringLiteral("全部功能")};
+#if defined(Q_OS_WIN)
+    occasionalLabels.insert(4, QStringLiteral("分享"));
+#endif
+    for (const auto& label : occasionalLabels)
         QVERIFY2(menuHasLabel(more->menu(), label), qPrintable(label));
 
     auto* copyFile = window.findChild<QAction*>(QStringLiteral("actEditCopyFile"));
     QVERIFY(copyFile && menuContains(more->menu()->actions(), copyFile));
     QVERIFY(!copyFile->isEnabled());
+#if defined(Q_OS_WIN)
+    auto* share = window.findChild<QAction*>(QStringLiteral("actFileShare"));
+    QVERIFY(share && menuContains(more->menu()->actions(), share));
+    QVERIFY(!share->isEnabled());
+#else
+    QVERIFY(!window.findChild<QAction*>(QStringLiteral("actFileShare")));
+#endif
 }
 
 void MainWindowDailyModeTest::toolbarLayoutEditorPersistsAndKeepsRequiredActions() {
@@ -431,6 +442,10 @@ void MainWindowDailyModeTest::restoreLayoutPreservesPreferencesAndEdits() {
     auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
     QVERIFY(editButton && editButton->isEnabled());
     QVERIFY(editButton->text().contains(QStringLiteral("未保存")));
+#if defined(Q_OS_WIN)
+    auto* share = window.findChild<QAction*>(QStringLiteral("actFileShare"));
+    QVERIFY(share && share->isEnabled());
+#endif
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
     QVERIFY(dock && !dock->isVisible());
     QCOMPARE(window.dockWidgetArea(dock), Qt::TopDockWidgetArea);

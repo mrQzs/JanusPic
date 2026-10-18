@@ -101,7 +101,12 @@ void FileWatcherE2ETest::deletingNonCurrentRemovesFromNavigator() {
     openInWindow(ctx, window, aPath);
 
     // 删 b.png（非当前）→ 当前应保持 a，count 收到 2
-    QVERIFY(QFile::remove(dir.absoluteFilePath(QStringLiteral("b.png"))));
+    const QString removedPath = dir.absoluteFilePath(QStringLiteral("b.png"));
+    QVERIFY(QFile::remove(removedPath));
+    // Windows directory notifications can arrive before the provider's
+    // directory enumeration reflects the completed delete. Wait for the
+    // filesystem truth before asserting the debounced watcher refresh.
+    QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(removedPath), 1000);
     QTRY_COMPARE_WITH_TIMEOUT(ctx.navigator()->count(), 2, 5000);
     QCOMPARE(ctx.navigator()->currentPath(), aPath);
 }

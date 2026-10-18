@@ -118,6 +118,8 @@ set(_sources
     src/SettingsForm.h
     src/ClipboardFileCache.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
+    src/WindowsShareController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h
     src/FileAssociation.cpp
     src/FileAssociation.h
@@ -189,7 +191,7 @@ target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
 # ole32:F34 DefaultAppProbe 经 COM(IApplicationAssociationRegistration)探测
 #        当前默认应用(CoCreateInstance/CoTaskMemFree)。
 if(WIN32)
-    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 wintrust crypt32 version)
+    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 windowsapp wintrust crypt32 version)
 endif()
 
 set(JANUS_UPDATE_PUBLISHER "JanusPic" CACHE STRING

@@ -14,6 +14,7 @@
 #include "NavEdgeArrow.h"
 #include "janus/ui/IconRepository.h"
 #include "janus/ui/ClipboardFileCache.h"
+#include "janus/ui/WindowsShareController.h"
 #include "janus/ui/MenuBarGradientPolicy.h"
 #include "WindowControls.h"
 #include <QAbstractButton>
@@ -1012,6 +1013,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 auto* saveAct = menu.addAction(qtTrId("安全另存为..."));
                 saveAct->setEnabled(hasImage);
                 if (m_quickSaveMenu) menu.addMenu(m_quickSaveMenu);   // P10 快速另存为
+                if (m_shareAct) menu.addAction(m_shareAct);           // Snow:系统分享
                 if (m_wallpaperMenu) menu.addMenu(m_wallpaperMenu);   // 片F4 设为壁纸
                 menu.addSeparator();
                 auto* propAct = menu.addAction(qtTrId("属性..."));
@@ -1902,6 +1904,17 @@ void MainWindow::buildMenus() {
         qtTrId("打印当前图片（适配页面，原生预览可选纸张/方向/边距/份数）"));
     connect(m_printAct, &QAction::triggered, this, &MainWindow::onPrint);
 
+    // Snow viewer parity: expose the Windows Share contract from the daily
+    // More menu and the image canvas context menu. Keep the action out of
+    // non-Windows menus because the platform API is not available there.
+#if defined(Q_OS_WIN)
+    m_shareAct = m_fileMenu->addAction(qtTrId("分享"));
+    m_shareAct->setObjectName(QStringLiteral("actFileShare"));
+    m_shareAct->setEnabled(false);
+    m_shareAct->setStatusTip(qtTrId("通过 Windows 分享当前图片文件"));
+    connect(m_shareAct, &QAction::triggered, this, &MainWindow::onShareCurrent);
+#endif
+
     // 片F4(P31):设为壁纸三样式子菜单。显示帧(含已应用编辑)经降采样落
     // AppData 固定路径后交系统渲染;样式由注册表键控制,应用侧不合成。
     m_wallpaperMenu = m_fileMenu->addMenu(qtTrId("设为壁纸(&W)"));
@@ -2370,6 +2383,7 @@ QWidget* MainWindow::buildQuickBar() {
     more->addSeparator();
     more->addAction(m_dailyActions.value(QStringLiteral("slideshow")));
     more->addAction(m_printAct);
+    if (m_shareAct) more->addAction(m_shareAct);
     more->addMenu(m_wallpaperMenu);
     more->addSeparator();
     more->addAction(m_dailyActions.value(QStringLiteral("rotateLeft")));
@@ -2450,6 +2464,7 @@ void MainWindow::refreshDailyActions() {
     for (const char* key : {"fit", "actual", "zoomIn", "zoomOut", "rotateLeft", "rotateRight"}) {
         if (auto* a = m_dailyActions.value(QLatin1String(key))) a->setEnabled(ready);
     }
+    if (m_shareAct) m_shareAct->setEnabled(ready);
     const bool navigable = nav && nav->count() > 1 && !nav->isScanning();
     for (const char* key : {"prev", "next", "first", "last"}) {
         if (auto* a = m_dailyActions.value(QLatin1String(key))) {
@@ -4443,6 +4458,24 @@ void MainWindow::onPrint() {
         savePrintOptions(*cfg, dlg.options());   // 存回 print/last/
 }
 
+void MainWindow::onShareCurrent() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || !m_editorSession || m_editorSession->path().isEmpty())
+        return;
+
+    if (!m_windowsShareController)
+        m_windowsShareController = std::make_unique<WindowsShareController>();
+
+    QString errorMessage;
+    if (!m_windowsShareController->showShareUI(
+            static_cast<quintptr>(winId()), m_editorSession->path(), &errorMessage)) {
+        QMessageBox::warning(this, qtTrId("分享失败"),
+                             errorMessage.isEmpty()
+                                 ? qtTrId("无法打开 Windows 分享")
+                                 : errorMessage);
+    }
+}
+
 void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (m_editPromptActive || m_saveInProgress) return;
     const QScopedValueRollback saveGuard(m_saveInProgress, true);
@@ -5353,6 +5386,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)    m_safeSaveAct->setEnabled(true);
         if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(!inArchive);
         if (m_printAct)       m_printAct->setEnabled(true);
+        if (m_shareAct)       m_shareAct->setEnabled(true);
         if (m_deleteAct)      m_deleteAct->setEnabled(!inArchive);
         if (m_renameAct)      m_renameAct->setEnabled(!inArchive);
         if (m_copyToAct)      m_copyToAct->setEnabled(true);
@@ -5395,6 +5429,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
             if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
             if (m_printAct)      m_printAct->setEnabled(false);
+            if (m_shareAct)      m_shareAct->setEnabled(false);
             if (m_deleteAct)     m_deleteAct->setEnabled(false);
             if (m_renameAct)     m_renameAct->setEnabled(false);
             if (m_copyToAct)     m_copyToAct->setEnabled(false);
@@ -5414,6 +5449,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
+        if (m_shareAct)      m_shareAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);
@@ -5458,6 +5494,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
+        if (m_shareAct)      m_shareAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);
@@ -5512,6 +5549,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (m_safeSaveAct)   m_safeSaveAct->setEnabled(true);
             if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(!pageInArchive);
             if (m_printAct)      m_printAct->setEnabled(true);
+            if (m_shareAct)      m_shareAct->setEnabled(true);
             if (m_deleteAct)     m_deleteAct->setEnabled(!pageInArchive);
             if (m_renameAct)     m_renameAct->setEnabled(!pageInArchive);
             if (m_copyToAct)     m_copyToAct->setEnabled(true);
@@ -5547,6 +5585,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
+        if (m_shareAct)      m_shareAct->setEnabled(false);
         if (m_deleteAct)     m_deleteAct->setEnabled(false);
         if (m_renameAct)     m_renameAct->setEnabled(false);
         if (m_copyToAct)     m_copyToAct->setEnabled(false);

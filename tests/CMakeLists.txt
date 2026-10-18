@@ -2050,6 +2050,21 @@ add_test(NAME ClipboardFileCache COMMAND tClipboardFileCache)
 set_tests_properties(ClipboardFileCache PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# Windows Share contract adapter: safe failure paths are platform-independent;
+# the real shell UI is deliberately not opened by tests.
+add_executable(tWindowsShareController
+    WindowsShareControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/WindowsShareController.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h)
+target_include_directories(tWindowsShareController PRIVATE ${CMAKE_SOURCE_DIR}/ui/include)
+target_link_libraries(tWindowsShareController PRIVATE Qt6::Core Qt6::Test)
+if(WIN32)
+    target_link_libraries(tWindowsShareController PRIVATE windowsapp)
+endif()
+add_test(NAME WindowsShareController COMMAND tWindowsShareController)
+set_tests_properties(WindowsShareController PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
 # UI 主题地基 · 设计 token 表（oklch 字面量 → sRGB）。
 add_executable(tThemeTokens ThemeTokensTest.cpp)
 target_link_libraries(tThemeTokens PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
