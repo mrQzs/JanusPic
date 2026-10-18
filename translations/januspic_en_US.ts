@@ -9790,6 +9790,19 @@
     </message>
 </context>
 <context>
+    <name>ClipboardFileCache</name>
+    <message>
+        <location filename="../ui/src/ClipboardFileCache.cpp" line="27"/>
+        <source>The clipboard export directory could not be locked</source>
+        <translation>Could not lock the clipboard export directory</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/ClipboardFileCache.cpp" line="53"/>
+        <source>The clipboard export directory could not be created</source>
+        <translation>Could not create the clipboard export directory</translation>
+    </message>
+</context>
+<context>
     <name>QObject</name>
     <message>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="395"/>
