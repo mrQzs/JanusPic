@@ -926,6 +926,20 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
     connect(m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
     connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
+    connect(m_stateView, &StateView::dailyModeSelected, this, [this]() {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
+            cfg->set(QStringLiteral("ui/usageMode"), QStringLiteral("daily"));
+            cfg->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+        }
+        if (m_statusBar)
+            m_statusBar->showMessage(qtTrId("已选择日常看图模式"), 2500);
+    });
+    connect(m_stateView, &StateView::usageModeSkipped, this, [this]() {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
+            cfg->set(QStringLiteral("ui/usageMode"), QStringLiteral("daily"));
+            cfg->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+        }
+    });
     connect(m_stateView, &StateView::cancelRequested, this, [this]() {
         // 加载态取消：关文档回欢迎页（closed 事件自动切换）。
         closeCurrentDocumentGuarded();
@@ -2278,8 +2292,6 @@ QWidget* MainWindow::buildQuickBar() {
     menuButton(QStringLiteral("qbMode"), qtTrId("日常看图"), modeMenu);
     connect(daily, &QAction::triggered, this, [daily] { daily->setChecked(true); });
     // Only the delivered mode is offered. No inactive cards for future modes.
-    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
-        cfg->set(QStringLiteral("ui/usageMode"), QStringLiteral("daily"));
     bar->addSeparator();
 
     const auto add = [&](const char* key, const char* name, const char* iconId,

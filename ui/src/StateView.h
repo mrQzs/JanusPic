@@ -9,6 +9,7 @@
 class QFrame;
 class QHBoxLayout;
 class QLabel;
+class QPushButton;
 class QResizeEvent;
 class QStackedWidget;
 
@@ -34,6 +35,7 @@ public:
     ~StateView() override;
 
     void setRecentFiles(const QStringList& paths);   // 仅影响 Welcome chips
+    void setDailyModePromptVisible(bool visible);
     void showWelcome();
     // 片1:fullPath 供统计行取真实文件大小(缺省保持旧签名语义,只显文件名)。
     void showLoading(const QString& fileName, const QString& fullPath = QString());
@@ -52,6 +54,7 @@ public:
     QString errorTextForTest() const;
     int     recentChipCountForTest() const;
     int     recentProbedOkCountForTest() const { return m_probedOk.size(); }
+    bool    dailyModePromptVisibleForTest() const;
     QColor  backgroundForTest() const { return m_bg; }
 
 signals:
@@ -62,6 +65,8 @@ signals:
     void cancelRequested();     // 加载态取消
     void openWithRequested();   // 错误态:用其他程序打开
     void skipRequested();       // 错误态:跳到下一张
+    void dailyModeSelected();
+    void usageModeSkipped();
 
 protected:
     bool event(QEvent* e) override;             // DevicePixelRatioChange 重出栅格
@@ -88,6 +93,9 @@ private:
 
     LogoBadge*   m_logo      = nullptr;   // welcome
     QWidget*     m_welcome   = nullptr;
+    QWidget*     m_dailyModePrompt = nullptr;
+    QPushButton* m_dailyModeStart = nullptr;
+    QPushButton* m_dailyModeSkip = nullptr;
     QHBoxLayout* m_recentRow = nullptr;
     QStringList  m_recentPaths;
     ThumbnailLoader* m_recentThumbs = nullptr;   // 片3:chips 缩略解码

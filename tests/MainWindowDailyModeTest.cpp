@@ -102,6 +102,7 @@ class MainWindowDailyModeTest final : public QObject {
     Q_OBJECT
 private slots:
     void defaultLayoutAndSharedActions();
+    void dailyModePromptPersistsSelection();
     void narrowWindowKeepsToolbarReachable();
     void moreMenuKeepsOccasionalTools();
     void toolbarLayoutEditorPersistsAndKeepsRequiredActions();
@@ -151,6 +152,26 @@ void MainWindowDailyModeTest::defaultLayoutAndSharedActions() {
     QVERIFY(hud && hud->isCheckable());
     QVERIFY(!hud->isChecked());
     captureDailyWindow(window, ctx, cfg, QStringLiteral("daily-wide"));
+}
+
+void MainWindowDailyModeTest::dailyModePromptPersistsSelection() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(900, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* prompt = window.findChild<QWidget*>(QStringLiteral("stateDailyModePrompt"));
+    auto* start = window.findChild<QPushButton*>(QStringLiteral("stateDailyModeStart"));
+    QTRY_VERIFY_WITH_TIMEOUT(prompt && prompt->isVisible(), 2000);
+    QVERIFY(start);
+    QTest::mouseClick(start, Qt::LeftButton);
+    QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(),
+             QStringLiteral("daily"));
+    QVERIFY(cfg.get(QStringLiteral("ui/usageModeOnboardingDone")).toBool());
+    QVERIFY(!prompt->isVisible());
 }
 
 void MainWindowDailyModeTest::narrowWindowKeepsToolbarReachable() {

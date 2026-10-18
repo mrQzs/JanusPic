@@ -136,6 +136,28 @@ private slots:
         QVERIFY(!v.isVisible());
     }
 
+    void dailyModePromptEmitsSelectionAndHides() {
+        StateView v(m_ctx);
+        QSignalSpy selected(&v, &StateView::dailyModeSelected);
+        QSignalSpy skipped(&v, &StateView::usageModeSkipped);
+        v.showWelcome();
+
+        auto* prompt = v.findChild<QWidget*>(QStringLiteral("stateDailyModePrompt"));
+        auto* start = v.findChild<QPushButton*>(QStringLiteral("stateDailyModeStart"));
+        auto* skip = v.findChild<QPushButton*>(QStringLiteral("stateDailyModeSkip"));
+        QVERIFY(prompt && prompt->isVisible());
+        QVERIFY(start && skip);
+
+        QTest::mouseClick(start, Qt::LeftButton);
+        QCOMPARE(selected.count(), 1);
+        QVERIFY(!prompt->isVisible());
+
+        v.setDailyModePromptVisible(true);
+        QTest::mouseClick(skip, Qt::LeftButton);
+        QCOMPARE(skipped.count(), 1);
+        QVERIFY(!prompt->isVisible());
+    }
+
     void recentChipsCapAndText() {
         StateView v(m_ctx);
         QStringList paths;

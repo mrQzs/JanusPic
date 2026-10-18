@@ -358,6 +358,45 @@ QWidget* StateView::buildWelcomePage() {
     sub->setAlignment(Qt::AlignCenter);
     col->addWidget(sub);
 
+    auto* modePrompt = new QFrame(page);
+    modePrompt->setObjectName(QStringLiteral("stateDailyModePrompt"));
+    m_dailyModePrompt = modePrompt;
+    modePrompt->setFixedWidth(460);
+    auto* modeCol = new QVBoxLayout(modePrompt);
+    modeCol->setContentsMargins(18, 14, 18, 14);
+    modeCol->setSpacing(6);
+    auto* modeTitle = new QLabel(qtTrId("选择使用模式"), modePrompt);
+    modeTitle->setObjectName(QStringLiteral("stateDailyModeTitle"));
+    modeTitle->setAlignment(Qt::AlignCenter);
+    modeCol->addWidget(modeTitle);
+    auto* modeDescription = new QLabel(
+        qtTrId("先从日常看图开始：打开、浏览和按需编辑。"), modePrompt);
+    modeDescription->setObjectName(QStringLiteral("stateDailyModeDescription"));
+    modeDescription->setAlignment(Qt::AlignCenter);
+    modeDescription->setWordWrap(true);
+    modeCol->addWidget(modeDescription);
+    auto* modeButtons = new QHBoxLayout;
+    modeButtons->setSpacing(8);
+    m_dailyModeStart = new QPushButton(qtTrId("开始使用日常看图"), modePrompt);
+    m_dailyModeStart->setObjectName(QStringLiteral("stateDailyModeStart"));
+    m_dailyModeStart->setDefault(true);
+    m_dailyModeSkip = new QPushButton(qtTrId("暂时跳过"), modePrompt);
+    m_dailyModeSkip->setObjectName(QStringLiteral("stateDailyModeSkip"));
+    modeButtons->addStretch(1);
+    modeButtons->addWidget(m_dailyModeStart);
+    modeButtons->addWidget(m_dailyModeSkip);
+    modeButtons->addStretch(1);
+    modeCol->addLayout(modeButtons);
+    col->addWidget(modePrompt);
+    connect(m_dailyModeStart, &QPushButton::clicked, this, [this] {
+        setDailyModePromptVisible(false);
+        emit dailyModeSelected();
+    });
+    connect(m_dailyModeSkip, &QPushButton::clicked, this, [this] {
+        setDailyModePromptVisible(false);
+        emit usageModeSkipped();
+    });
+
     auto* drop = new QFrame(page);
     drop->setObjectName(QStringLiteral("stateDropzone"));
     m_dropzone = drop;
@@ -714,10 +753,27 @@ void StateView::setRecentFiles(const QStringList& paths) {
 
 void StateView::showWelcome() {
     m_kind = Kind::Welcome;
+    bool onboardingDone = true;
+    if (m_ctx && m_ctx->config()) {
+        const auto* config = m_ctx->config();
+        onboardingDone = config
+            ->get(QStringLiteral("ui/usageModeOnboardingDone"), false).toBool()
+            || config->get(QStringLiteral("ui/usageMode")).isValid();
+    }
+    setDailyModePromptVisible(!onboardingDone);
     m_stack->setCurrentWidget(m_welcome);
     show(); raise();
     updateRecentThumbnailDemand();
 }
+
+void StateView::setDailyModePromptVisible(bool visible) {
+    if (m_dailyModePrompt) m_dailyModePrompt->setVisible(visible);
+}
+
+bool StateView::dailyModePromptVisibleForTest() const {
+    return m_dailyModePrompt && m_dailyModePrompt->isVisible();
+}
+
 void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     m_kind = Kind::Loading;
     updateRecentThumbnailDemand();
@@ -870,6 +926,7 @@ void StateView::applyTheme() {
     };
     tintBtn("stateOpenBtn", "open", onAccent);
     tintBtn("stateOpenFolderBtn", "folder", muted);
+    tintBtn("stateDailyModeStart", "open", onAccent);
     tintBtn("stateRetryBtn", "rotate-cw", onAccent);
     tintBtn("stateOpenWithBtn", "open", muted);
     tintBtn("stateSkipBtn", "next", muted);
@@ -902,6 +959,19 @@ void StateView::applyTheme() {
         "#stateRecentClock,#stateRecentTitle{background:transparent;}"
         "#stateTitle{font-size:%17;font-weight:600;}"
         "#stateSubtitle{color:%1;font-size:%20;}"
+        "#stateDailyModePrompt{border:1px solid %10;border-radius:12px;"
+        "background:%11;}"
+        "#stateDailyModePrompt QLabel{background:transparent;}"
+        "#stateDailyModeTitle{color:%5;font-size:%20;font-weight:600;}"
+        "#stateDailyModeDescription{color:%1;font-size:%21;}"
+        "#stateDailyModeStart{background:%7;color:%14;border:0;border-radius:6px;"
+        "padding:8px 16px;font-size:%20;font-weight:500;}"
+        "#stateDailyModeStart:hover{background:%15;}"
+        "#stateDailyModeStart:pressed{background:%16;}"
+        "#stateDailyModeSkip{background:transparent;border:0;color:%6;"
+        "padding:8px 16px;border-radius:6px;font-size:%20;font-weight:500;}"
+        "#stateDailyModeSkip:hover{background:%9;color:%5;}"
+        "#stateDailyModeSkip:pressed{background:%8;}"
         // 片4(设计 .dropzone):sunken 底;拖入 dragOver 属性态转 accent
         // 虚线+accent-soft 底(暗色半透明 → HexArgb)。
         "#stateDropzone{border:2px dashed %2;border-radius:14px;background:%3;}"
