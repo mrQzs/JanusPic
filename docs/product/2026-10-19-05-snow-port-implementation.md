@@ -266,6 +266,20 @@ Windows 主 EXE 新增独立 VERSIONINFO，文件版本和产品版本从 CMake 
 - 依赖边界 **847 个 C/C++ 文件、0 例外**；英文翻译 **1987 条完整**，重复 lupdate 后目录哈希稳定。最终便携包 **175 个文件**、解压约 **80.7 MiB**、ZIP 约 **35.4 MiB**，主程序版本和七种图标资源校验通过。
 - 日志：`build/snow-toolbar-final-build.log`、`build/snow-toolbar-final-ctest.log`、`build/snow-toolbar-groups-lupdate-stable-2.log`。便携包：`build/snow-toolbar-final-portable-smoke/JanusPic-2.0.0-portable-x64.zip`；本次打包和 ZIP 资源核验输出留在工具运行记录中。构建目录与便携包使用独立路径。
 
+## 第三十三阶段：安装器生命周期 CI 门禁
+
+Release CI 在既有测试后复用构建产物，先生成经过白名单与运行库校验的便携目录，再用生产 `.iss` 和固定 AppId 编译两个安装器。流程覆盖默认安装、补丁版本号升级、同版切换右键／缩略图任务以及卸载。每一步核对安装 EXE／AI worker 与输入文件的 SHA256、EXE 版本与七种图标、开始菜单快捷方式和四类右键命令目标；同时检查其他缩略图处理器、已有默认关联与 UserChoice 不变，以及用户数据哨兵保留。
+
+脚本只允许一次性 GitHub-hosted Windows x64 runner；在写入文件或注册表之前拒绝普通主机、已有实例和已有安装。测试目录含中文和空格，清理先检查所属临时根目录和 reparse points。安装日志失败时输出到任务日志，不增加默认 artifact 上传。简体中文安装译文随源码固定到 Inno Setup 6.7.1 官方提交，附完整许可与来源，修正原先依赖编译器未必附带的语言文件问题。
+
+本阶段的升级使用同一套应用文件，仅改变安装器版本号；它验证安装注册与任务修复，不代表已完成旧版应用数据迁移或旧实例共存。正式签名 release 也未运行。
+
+## 第三十三阶段验证
+
+- 构建／依赖脚本 **70 项通过**；Windows 专项实际执行普通主机拒绝、PowerShell 语法、临时路径边界及真实 junction 拒绝。非 Windows 只执行主机拒绝用例并明确跳过 Windows 文件系统语义用例；CI 增加 Windows 专项入口，避免只在 Ubuntu 跑到跳过。
+- 独立复核修正 EXE 四段版本号被误传给三段资源校验接口的问题，使用真实 EXE 先复现拒绝，再以规范化版本通过核验；显式与默认快捷方式图标分支均检查安装 EXE 资源。新增默认关联及 UserChoice 快照断言，不伪造受保护的 UserChoice hash。
+- 工作流 YAML 解析通过，安装门禁仅在 Release 执行。脚本日志：`build/snow-installer-final-script-tests.log`。本机没有运行实际安装器；生产安装／升级／卸载是否通过，必须等待本阶段提交的远端门禁结果。上一提交 `83de078` 的 Debug／Release 构建成功、测试失败，另列第三十四阶段修复，不能把当前本地通过表述为 master CI 全绿。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
