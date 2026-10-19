@@ -2485,7 +2485,7 @@ target_include_directories(tSettingsDialog PRIVATE
     ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tSettingsDialog PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent
-    Qt6::Network Qt6::Svg Qt6::Test)
+    Qt6::Network Qt6::Svg Qt6::Test Qt6::GuiPrivate)
 if(WIN32)   # 文件关联注册 + 安装器 Authenticode 校验(编入源)
     target_link_libraries(tSettingsDialog PRIVATE shell32 ole32 wintrust crypt32 version)
 endif()
@@ -2496,12 +2496,28 @@ set_tests_properties(SettingsDialog PROPERTIES
 # 片8 GPU 加速画布:perf/gpuCanvas → MainWindow 注入 QOpenGLWidget 视口
 #(只构造不 show,offscreen 可跑;链 janus-ui 走真实接线)。
 add_executable(tGpuCanvas GpuCanvasTest.cpp)
+target_include_directories(tGpuCanvas PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tGpuCanvas PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
     Qt6::Widgets Qt6::OpenGLWidgets Qt6::Test)
 add_test(NAME GpuCanvas COMMAND tGpuCanvas)
 set_tests_properties(GpuCanvas PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+add_executable(tMainWindowRhiCanvas MainWindowRhiCanvasTest.cpp)
+target_include_directories(tMainWindowRhiCanvas PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tMainWindowRhiCanvas PRIVATE janus::janus-ui janus::janus-core
+    janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowRhiCanvas COMMAND tMainWindowRhiCanvas)
+set_tests_properties(MainWindowRhiCanvas PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_FORCE_STDERR_LOGGING=set:1")
+if(WIN32)
+    add_test(NAME MainWindowRhiCanvasD3D11 COMMAND tMainWindowRhiCanvas
+        nativeStaticPixelsAndInteractions nativeTransparentCheckerMatchesRaster
+        nativeUnsupportedSourcesAndFailureReturnToRaster)
+    set_tests_properties(MainWindowRhiCanvasD3D11 PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
+endif()
 
 # 命令面板（纯逻辑 + 视图，编入源；offscreen）。
 # S-CMD 片1:接 IconRepository → 直编图标库源(中和导出宏)+ Svg。
@@ -3381,10 +3397,30 @@ if(WIN32)
         nullResourceLifecycleLocksBackend
         d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo
         d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy
-        d3d11HiddenRequestTimesOut)
+        d3d11HiddenRequestTimesOut d3d11SourceTransformAndFrames
+        d3d11CanvasBackgroundAndOverlay)
     set_tests_properties(RhiResidencyWidgetD3D11 PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
 endif()
+
+# Direct-compiled ImageView tests exercise the same renderer dependencies as
+# janus-ui, without importing a second ImageView class from the shared library.
+get_property(_canvas_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_canvas_target IN LISTS _canvas_targets)
+    get_target_property(_canvas_sources ${_canvas_target} SOURCES)
+    if("${CMAKE_SOURCE_DIR}/ui/src/ImageView.cpp" IN_LIST _canvas_sources)
+        target_sources(${_canvas_target} PRIVATE
+            ${CMAKE_SOURCE_DIR}/ui/src/RhiResidencyWidget.cpp
+            ${CMAKE_SOURCE_DIR}/ui/src/RhiResidencyWidget.h
+            ${CMAKE_SOURCE_DIR}/ui/src/GpuProbe.cpp)
+        target_link_libraries(${_canvas_target} PRIVATE Qt6::GuiPrivate)
+        qt_add_shaders(${_canvas_target} ${_canvas_target}_residency_shaders
+            PREFIX "/janus/shaders" BASE "${CMAKE_SOURCE_DIR}/ui/resources/shaders"
+            GLSL "300 es,330"
+            FILES "${CMAKE_SOURCE_DIR}/ui/resources/shaders/residency.vert"
+                  "${CMAKE_SOURCE_DIR}/ui/resources/shaders/residency.frag")
+    endif()
+endforeach()
 
 # Test windows are often launched directly while reviewing a feature.  Give
 # them the same product icon so a runner is not mistaken for an old build or

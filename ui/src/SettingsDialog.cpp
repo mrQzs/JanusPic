@@ -966,9 +966,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
     decodeGroup->addRow(qtTrId("预加载相邻图片"),
         qtTrId("提前在后台解码前后各 N 张,翻页更顺滑。"),
         controlBox(page, {m_prefetch, prefetchVal}));
-    // 片8 GPU 加速渲染(设计行,真功能):画布合成走 OpenGL 视口。
-    // 复核修正+用户要求:开关体现「是否支持」——探测不到硬件 GL 上下文
-    // 时禁用开关并说明,支持时显示显卡名与重启提示。
+    // Canvas selection is applied at startup; unsupported images keep raster rendering.
     m_gpuCanvas = new JanusSwitch(page);
     m_gpuCanvas->setObjectName(QStringLiteral("gpuCanvas"));
     {
@@ -982,6 +980,14 @@ QWidget* SettingsDialog::buildPerformancePage() {
             c->set(QStringLiteral("perf/gpuCanvas"), on);
     });
     {
+#ifdef Q_OS_WIN
+        const bool gpuSupported = QGuiApplication::platformName() == QLatin1String("windows")
+            && GpuProbe::d3d11Supported();
+        m_gpuCanvas->setEnabled(gpuSupported);
+        const QString gpuDesc = gpuSupported
+            ? qtTrId("使用 Direct3D 11 绘制常规静态图片；其他图片自动使用软件渲染。开启后重启软件生效。")
+            : qtTrId("当前平台无法使用 Direct3D 11 画布，将使用软件渲染。");
+#else
         const bool gpuSupported = GpuProbe::supported();
         const QString renderer = GpuProbe::rendererName();
         m_gpuCanvas->setEnabled(gpuSupported);
@@ -998,6 +1004,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
         else
             gpuDesc = qtTrId("当前环境未能创建硬件 OpenGL 上下文,"
                                      "不支持 GPU 加速,将使用软件渲染。");
+#endif
         decodeGroup->addRow(qtTrId("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
     }
     decodeGroup->addRow(qtTrId("RAW 解码方式"),

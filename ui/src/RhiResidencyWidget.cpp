@@ -6,11 +6,15 @@
 #include <QHash>
 #include <QMatrix4x4>
 #include <QPointer>
+#include <QResizeEvent>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include <qrhiwidget.h>
+#include <array>
+#include <algorithm>
+#include <limits>
 
 namespace janus::ui {
 namespace {
@@ -19,6 +23,9 @@ using Result = Widget::ReadbackResult;
 constexpr int kMaxReadbacks = 4;
 constexpr qint64 kMaxReadbackBytes = 256ll * 1024 * 1024;
 constexpr int kReadbackTimeoutMs = 5000;
+constexpr qint64 kMaxSourceBytes = 64ll * 1024 * 1024;
+constexpr int kMaxSourceDimension = 8192;
+constexpr int kUniformBytes = 208;
 
 QRhiWidget::Api toQtApi(Widget::Backend backend)
 {
@@ -123,9 +130,25 @@ public:
     {
         setApi(QRhiWidget::Api::Null);
         setMinimumSize(1, 1);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
         connect(this, &QRhiWidget::renderFailed, this, [this] {
             failRequests(QStringLiteral("The rendering backend is unavailable."));
             setState(ResidencyState::CpuFallback);
+            reportFailure(QStringLiteral("The rendering backend is unavailable."));
+        });
+        connect(this, &QRhiWidget::frameSubmitted, this, [this] {
+            if (!m_framePending)
+                return;
+            m_framePending = false;
+            const quint64 generation = m_renderedGeneration;
+            const quint64 revision = m_renderedRevision;
+            QMetaObject::invokeMethod(m_owner,
+                [owner = QPointer<Widget>(m_owner), generation, revision] {
+                    if (owner && owner->generation() == generation
+                        && owner->presentationRevision() == revision
+                        && owner->residencyState() == ResidencyState::TextureResident)
+                        emit owner->frameSubmitted(generation, revision);
+                }, Qt::QueuedConnection);
         });
     }
 
@@ -156,19 +179,94 @@ public:
     QString activeBackendName() const { return m_backendName; }
     QString adapterName() const { return m_adapterName; }
     bool hardwareAccelerated() const noexcept { return m_hardwareAccelerated; }
+    int maximumTextureDimension() const noexcept { return m_maximumDimension; }
+    bool supportsSourceSize(const QSize &size) const noexcept
+    {
+        return size.width() > 0 && size.height() > 0
+            && size.width() <= m_maximumDimension && size.height() <= m_maximumDimension
+            && qint64(size.width()) * size.height() <= kMaxSourceBytes / 4;
+    }
 
     void setTile(const QImage &tile)
     {
         cancelRequests(QStringLiteral("The source image changed."));
         ++m_generation;
-        m_cpuTile = tile.isNull() ? QImage() : tile.convertToFormat(QImage::Format_RGBA8888);
+        ++m_presentationRevision;
+        m_failureReported = false;
+        m_framePending = false;
+        // Reject before conversion/allocation. Oversized source remains an
+        // implicitly shared CPU fallback, never a newly allocated RGBA copy.
+        const bool supported = tile.isNull() || supportsSourceSize(tile.size());
+        m_cpuTile = tile.isNull() ? QImage() : supported
+            ? tile.convertToFormat(QImage::Format_RGBA8888) : tile;
         // Rebuild texture and bindings during the next render, where the QRhi
         // is guaranteed to be current. The existing frame can finish safely.
         m_textureDirty = true;
-        m_uploadPending = !m_cpuTile.isNull();
+        m_uploadPending = supported && !m_cpuTile.isNull();
         m_gpuGeneration = 0;
         setState(m_uploadPending ? ResidencyState::UploadPending : ResidencyState::CpuFallback);
+        if (!supported)
+            reportFailure(QStringLiteral("The image exceeds the source texture size or memory limit."));
+        else if (!tile.isNull() && m_cpuTile.isNull())
+            reportFailure(QStringLiteral("The image could not be converted to the texture format."));
         update();
+    }
+    bool setSourceToViewportTransform(const QTransform &transform)
+    {
+        const qreal values[] = {transform.m11(), transform.m12(), transform.m13(),
+            transform.m21(), transform.m22(), transform.m23(),
+            transform.m31(), transform.m32(), transform.m33()};
+        for (qreal value : values)
+            if (!qIsFinite(value) || qAbs(value) > std::numeric_limits<float>::max() / (kMaxSourceDimension * 4.0))
+                return false;
+        if (!transform.isAffine() || !transform.isInvertible())
+            return false;
+        if (m_externalTransform && m_sourceToViewport == transform)
+            return true;
+        m_externalTransform = true;
+        m_sourceToViewport = transform;
+        presentationChanged();
+        return true;
+    }
+    void resetSourceToViewportTransform()
+    {
+        if (!m_externalTransform)
+            return;
+        m_externalTransform = false;
+        presentationChanged();
+    }
+    quint64 presentationRevision() const noexcept { return m_presentationRevision; }
+    void setCanvasBackground(QColor stage, bool checkerEnabled, QColor checkerA,
+                             QColor checkerB, qreal checkerSide, const QPointF &checkerOrigin)
+    {
+        stage.setAlpha(255);
+        checkerA.setAlpha(255);
+        checkerB.setAlpha(255);
+        checkerEnabled = checkerEnabled && qIsFinite(checkerSide) && checkerSide > 0
+            && qIsFinite(checkerOrigin.x()) && qIsFinite(checkerOrigin.y());
+        if (!checkerEnabled) {
+            checkerSide = 0;
+        }
+        const QPointF origin = checkerEnabled ? checkerOrigin : QPointF();
+        if (m_canvasBackground && m_stage == stage && m_checkerEnabled == checkerEnabled
+            && m_checkerA == checkerA && m_checkerB == checkerB
+            && m_checkerSide == checkerSide && m_checkerOrigin == origin)
+            return;
+        m_canvasBackground = true;
+        m_stage = stage;
+        m_checkerEnabled = checkerEnabled;
+        m_checkerA = checkerA;
+        m_checkerB = checkerB;
+        m_checkerSide = checkerSide;
+        m_checkerOrigin = origin;
+        presentationChanged();
+    }
+    void resetCanvasBackground()
+    {
+        if (!m_canvasBackground)
+            return;
+        m_canvasBackground = false;
+        presentationChanged();
     }
     QImage cpuTile() const { return m_cpuTile; }
     Result readbackTile() const
@@ -248,6 +346,19 @@ public:
     }
 
 protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QRhiWidget::resizeEvent(event);
+        presentationChanged();
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::DevicePixelRatioChange)
+            presentationChanged();
+        return QRhiWidget::event(event);
+    }
+
     void initialize(QRhiCommandBuffer *) override
     {
         m_initialized = true;
@@ -274,6 +385,7 @@ protected:
             return;
         }
         m_backendName = QString::fromLatin1(rhi()->backendName());
+        m_maximumDimension = qMin(kMaxSourceDimension, rhi()->resourceLimit(QRhi::TextureSizeMax));
         const auto driver = rhi()->driverInfo();
         m_adapterName = QString::fromUtf8(driver.deviceName);
         m_hardwareAccelerated = driver.deviceType == QRhiDriverInfo::IntegratedDevice
@@ -291,17 +403,22 @@ protected:
 
     void render(QRhiCommandBuffer *cb) override
     {
+        m_framePending = false;
         if (!rhi() || rhi()->isDeviceLost()) {
             deviceLost();
             return;
         }
-        if (!cb || !renderTarget())
+        if (!cb || !renderTarget()) {
+            reportFailure(QStringLiteral("The rendering target is unavailable."));
             return;
+        }
         if (!ensureResources()) {
             setState(ResidencyState::CpuFallback);
-            cb->beginPass(renderTarget(), Qt::transparent, {1.0f, 0});
+            cb->beginPass(renderTarget(), clearColor(), {1.0f, 0});
             cb->endPass();
             failRequests(QStringLiteral("The image rendering resources are unavailable."));
+            if (!m_cpuTile.isNull())
+                reportFailure(QStringLiteral("The image rendering resources are unavailable."));
             return;
         }
 
@@ -326,15 +443,41 @@ protected:
             }, Qt::QueuedConnection);
         }
         const QSize target = renderTarget()->pixelSize();
-        const float sourceAspect = float(m_cpuTile.width()) / m_cpuTile.height();
-        const float targetAspect = float(target.width()) / target.height();
-        QMatrix4x4 mvp = rhi()->clipSpaceCorrMatrix();
-        mvp.scale(qMin(1.0f, sourceAspect / targetAspect),
-                  qMin(1.0f, targetAspect / sourceAspect));
-        updates->updateDynamicBuffer(m_uniforms.get(), 0, 64, mvp.constData());
+        QMatrix4x4 logical;
+        if (m_externalTransform) {
+            logical = QMatrix4x4(m_sourceToViewport);
+            logical.translate(m_cpuTile.width() / 2.0f, m_cpuTile.height() / 2.0f);
+            logical.scale(m_cpuTile.width() / 2.0f, -m_cpuTile.height() / 2.0f);
+        } else {
+            const float scale = qMin(float(width()) / m_cpuTile.width(),
+                                     float(height()) / m_cpuTile.height());
+            logical.translate(width() / 2.0f, height() / 2.0f);
+            logical.scale(m_cpuTile.width() * scale / 2, -m_cpuTile.height() * scale / 2);
+        }
+        QMatrix4x4 projection;
+        projection.ortho(0, float(width()), float(height()), 0, -1, 1);
+        const QMatrix4x4 mvp = rhi()->clipSpaceCorrMatrix() * projection * logical;
+        std::array<float, kUniformBytes / sizeof(float)> uniforms{};
+        std::copy_n(mvp.constData(), 16, uniforms.begin());
+        std::copy_n(logical.constData(), 16, uniforms.begin() + 16);
+        const auto writeColor = [&uniforms](int offset, const QColor &color) {
+            uniforms[offset] = color.redF();
+            uniforms[offset + 1] = color.greenF();
+            uniforms[offset + 2] = color.blueF();
+            uniforms[offset + 3] = 1;
+        };
+        writeColor(32, m_stage);
+        writeColor(36, m_checkerA);
+        writeColor(40, m_checkerB);
+        uniforms[44] = m_canvasBackground ? 1.0f : 0.0f;
+        uniforms[45] = m_checkerEnabled ? 1.0f : 0.0f;
+        uniforms[46] = float(m_checkerSide);
+        uniforms[48] = float(m_checkerOrigin.x());
+        uniforms[49] = float(m_checkerOrigin.y());
+        updates->updateDynamicBuffer(m_uniforms.get(), 0, kUniformBytes, uniforms.data());
         submitReadbacks(updates);
 
-        cb->beginPass(renderTarget(), Qt::transparent, {1.0f, 0}, updates);
+        cb->beginPass(renderTarget(), clearColor(), {1.0f, 0}, updates);
         cb->setGraphicsPipeline(m_pipeline.get());
         cb->setViewport(QRhiViewport(0, 0, target.width(), target.height()));
         cb->setShaderResources(m_bindings.get());
@@ -342,6 +485,9 @@ protected:
         cb->setVertexInput(0, 1, &vertexInput);
         cb->draw(4);
         cb->endPass();
+        m_renderedGeneration = m_generation;
+        m_renderedRevision = m_presentationRevision;
+        m_framePending = true;
 
         // Static images still need subsequent frames to finish asynchronous
         // readbacks. Stop again once staging work has drained.
@@ -365,6 +511,24 @@ protected:
     }
 
 private:
+    QColor clearColor() const { return m_canvasBackground ? m_stage : QColor(Qt::transparent); }
+    void presentationChanged()
+    {
+        ++m_presentationRevision;
+        m_framePending = false;
+        update();
+    }
+    void reportFailure(const QString &reason)
+    {
+        if (m_failureReported)
+            return;
+        m_failureReported = true;
+        const quint64 generation = m_generation;
+        QMetaObject::invokeMethod(m_owner, [owner = QPointer<Widget>(m_owner), generation, reason] {
+            if (owner && owner->generation() == generation)
+                emit owner->renderFailed(generation, reason);
+        }, Qt::QueuedConnection);
+    }
     void publish(const std::shared_ptr<ReadbackRequest> &request, const Result &result)
     {
         QMetaObject::invokeMethod(m_owner,
@@ -469,6 +633,7 @@ private:
     void deviceLost()
     {
         failRequests(QStringLiteral("The rendering device was lost."));
+        reportFailure(QStringLiteral("The rendering device was lost."));
         destroyResources();
         setState(ResidencyState::DeviceLost);
         QMetaObject::invokeMethod(m_owner, [owner = QPointer<Widget>(m_owner)] {
@@ -479,6 +644,9 @@ private:
 
     void destroyResources()
     {
+        // Invalidate frame notifications already queued before resource loss.
+        // Clearing m_framePending alone cannot retract those public deliveries.
+        ++m_presentationRevision;
         m_pipeline.reset();
         m_bindings.reset();
         m_texture.reset();
@@ -489,6 +657,7 @@ private:
         m_textureDirty = true;
         m_uploadPending = !m_cpuTile.isNull();
         m_gpuGeneration = 0;
+        m_framePending = false;
     }
 
     bool ensureResources()
@@ -503,8 +672,7 @@ private:
             setState(ResidencyState::CpuFallback);
             return false;
         }
-        const int maxSize = rhi()->resourceLimit(QRhi::TextureSizeMax);
-        if (m_cpuTile.width() > maxSize || m_cpuTile.height() > maxSize) {
+        if (!supportsSourceSize(m_cpuTile.size())) {
             setState(ResidencyState::CpuFallback);
             return false;
         }
@@ -524,7 +692,7 @@ private:
             m_verticesPending = true;
         }
         if (!m_uniforms) {
-            m_uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 64));
+            m_uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, kUniformBytes));
             if (!m_uniforms->create()) { destroyResources(); return false; }
         }
         if (!m_sampler) {
@@ -535,7 +703,8 @@ private:
         if (!m_bindings) {
             m_bindings.reset(rhi()->newShaderResourceBindings());
             m_bindings->setBindings({
-                QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::VertexStage,
+                QRhiShaderResourceBinding::uniformBuffer(0,
+                    QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
                                                          m_uniforms.get()),
                 QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
                                                           m_texture.get(), m_sampler.get()),
@@ -575,6 +744,14 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_pipeline;
     QImage m_cpuTile;
     quint64 m_generation = 0, m_gpuGeneration = 0, m_nextRequestId = 0;
+    quint64 m_presentationRevision = 0, m_renderedGeneration = 0, m_renderedRevision = 0;
+    bool m_externalTransform = false, m_framePending = false, m_failureReported = false;
+    bool m_canvasBackground = false, m_checkerEnabled = false;
+    QTransform m_sourceToViewport;
+    QColor m_stage = Qt::black, m_checkerA = Qt::white, m_checkerB = Qt::gray;
+    qreal m_checkerSide = 0;
+    QPointF m_checkerOrigin;
+    int m_maximumDimension = kMaxSourceDimension;
     bool m_uploadPending = false, m_textureDirty = true, m_verticesPending = true;
     bool m_initialized = false, m_destroying = false, m_hardwareAccelerated = false;
     bool m_readbackHealthy = true;
@@ -589,6 +766,7 @@ RhiResidencyWidget::RhiResidencyWidget(QWidget *parent)
     : QWidget(parent), m_impl(std::make_unique<Impl>(this))
 {
     qRegisterMetaType<ReadbackResult>();
+    setAttribute(Qt::WA_TransparentForMouseEvents);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_impl.get());
@@ -599,7 +777,22 @@ bool RhiResidencyWidget::setBackend(Backend backend) { return m_impl->setBackend
 QString RhiResidencyWidget::activeBackendName() const { return m_impl->activeBackendName(); }
 QString RhiResidencyWidget::adapterName() const { return m_impl->adapterName(); }
 bool RhiResidencyWidget::hardwareAccelerated() const noexcept { return m_impl->hardwareAccelerated(); }
+qint64 RhiResidencyWidget::maximumSourceBytes() noexcept { return kMaxSourceBytes; }
+int RhiResidencyWidget::maximumTextureDimension() const noexcept { return m_impl->maximumTextureDimension(); }
+bool RhiResidencyWidget::supportsSourceSize(const QSize &size) const noexcept { return m_impl->supportsSourceSize(size); }
 void RhiResidencyWidget::setTile(const QImage &tile) { m_impl->setTile(tile); }
+bool RhiResidencyWidget::setSourceToViewportTransform(const QTransform &transform)
+{
+    return m_impl->setSourceToViewportTransform(transform);
+}
+void RhiResidencyWidget::resetSourceToViewportTransform() { m_impl->resetSourceToViewportTransform(); }
+quint64 RhiResidencyWidget::presentationRevision() const noexcept { return m_impl->presentationRevision(); }
+void RhiResidencyWidget::setCanvasBackground(const QColor &stage, bool checkerEnabled,
+    const QColor &checkerA, const QColor &checkerB, qreal checkerSide, const QPointF &checkerOrigin)
+{
+    m_impl->setCanvasBackground(stage, checkerEnabled, checkerA, checkerB, checkerSide, checkerOrigin);
+}
+void RhiResidencyWidget::resetCanvasBackground() { m_impl->resetCanvasBackground(); }
 QImage RhiResidencyWidget::cpuTile() const { return m_impl->cpuTile(); }
 RhiResidencyWidget::ReadbackResult RhiResidencyWidget::readbackTile() const { return m_impl->readbackTile(); }
 quint64 RhiResidencyWidget::requestReadback() { return m_impl->requestReadback(); }

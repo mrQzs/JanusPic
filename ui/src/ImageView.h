@@ -40,6 +40,7 @@ class FrameSequencePlayer;
 class GestureOverlay;
 class MagnifierPanel;
 class PyramidRenderer;
+class RhiResidencyWidget;
 
 // 看图画布：QGraphicsView + 单个 pixmap item。滚轮指针锚定缩放、拖拽平移。
 class JANUS_UI_API ImageView final : public QGraphicsView,
@@ -52,11 +53,19 @@ public:
     explicit ImageView(QWidget* parent = nullptr, QWidget* viewportWidget = nullptr);
     ~ImageView() override;
 
+    // Windows D3D11 canvas is opt-in at startup. QGraphicsView retains the
+    // interaction/scene geometry and all ordinary viewport overlays.
+    static bool rhiCanvasSupported();
+    void setRhiCanvasEnabled(bool enabled);
+    bool rhiCanvasEnabled() const noexcept { return m_rhiEnabled; }
+    bool rhiCanvasActive() const noexcept { return m_rhiCandidate && m_rhiPresented; }
+    bool rasterPixmapAllocatedForTest() const;
+
     // 注入主题服务：画布舞台底色随主题（Stage）、占位文字随 TextFaint。
     // 不接管所有权；nullptr 时回退恒深兜底色。运行时切主题经 changeEvent 自动重读。
     void setThemeService(janus::plugin::IThemeService* theme);
 
-    void setImage(const QImage& img);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
+    void setImage(const QImage& img, bool fullResolution = true);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
     void setPerfContextForDiagnostics(base::PerfContext context);
     void setPyramidImage(const QImage& proxy,
                          std::shared_ptr<const janus::core::IImagePyramid> provider);
@@ -260,6 +269,23 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
+    bool canUseRhiCanvas() const;
+    void syncRhiCanvas();
+    void installRhiSource();
+    void clearRhiSource();
+    void fallBackFromRhi(const QString& reason);
+    void recordTargetPaint();
+    struct CheckerStyle { QColor first; QColor second; int side = 0; };
+    CheckerStyle checkerStyle() const;
+    RhiResidencyWidget* m_rhiCanvas = nullptr;
+    QTimer* m_rhiPresentTimer = nullptr;
+    bool m_rhiEnabled = false;
+    bool m_rhiFailed = false;
+    bool m_rhiCandidate = false;
+    bool m_rhiPresented = false;
+    bool m_fullResolution = true;
+    qint64 m_rhiSourceKey = 0;
+    quint64 m_rhiExpectedGeneration = 0;
     QSize sourceSize() const;
     QTransform sourceToDisplay(QSize sourceSize) const;
     QPoint displayToSource(QPoint point) const;

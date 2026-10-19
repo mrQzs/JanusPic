@@ -2,9 +2,19 @@
 layout(location = 0) in vec2 position;
 layout(location = 1) in vec2 texCoord;
 layout(location = 0) out vec2 uv;
-layout(std140, binding = 0) uniform Transform { mat4 mvp; } transform;
+layout(location = 1) out vec2 canvasPosition;
+layout(std140, binding = 0) uniform Transform {
+    mat4 mvp;
+    mat4 logical;
+    vec4 stage;
+    vec4 checkerA;
+    vec4 checkerB;
+    vec4 options;
+    vec4 checkerOrigin;
+} transform;
 void main()
 {
     uv = texCoord;
+    canvasPosition = (transform.logical * vec4(position, 0.0, 1.0)).xy;
     gl_Position = transform.mvp * vec4(position, 0.0, 1.0);
 }

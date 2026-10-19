@@ -2,6 +2,13 @@
 
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
+#include <QGuiApplication>
+#include <QThread>
+#ifdef Q_OS_WIN
+#include <rhi/qrhi.h>
+#include <rhi/qrhi_platform.h>
+#include <memory>
+#endif
 
 namespace janus::ui::GpuProbe {
 
@@ -61,6 +68,32 @@ bool supported() {
         return ok;
     }();
     return cached;
+}
+
+bool d3d11Supported() {
+#ifdef Q_OS_WIN
+    auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+    if (!app || QThread::currentThread() != app->thread()
+        || QGuiApplication::platformName() != QStringLiteral("windows"))
+        return false;
+    static const bool cached = [] {
+        QRhi::Flags flags;
+        if (qEnvironmentVariableIntValue("QSG_RHI_PREFER_SOFTWARE_RENDERER"))
+            flags |= QRhi::PreferSoftwareRenderer;
+        if (qEnvironmentVariableIntValue("QSG_RHI_PROFILE"))
+            flags |= QRhi::EnableDebugMarkers | QRhi::EnableTimestamps;
+        QRhiD3D11InitParams params;
+        std::unique_ptr<QRhi> device(QRhi::create(QRhi::D3D11, &params, flags));
+        if (!device && !flags.testFlag(QRhi::PreferSoftwareRenderer)) {
+            flags |= QRhi::PreferSoftwareRenderer;
+            device.reset(QRhi::create(QRhi::D3D11, &params, flags));
+        }
+        return bool(device);
+    }();
+    return cached;
+#else
+    return false;
+#endif
 }
 
 }  // namespace janus::ui::GpuProbe

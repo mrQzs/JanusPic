@@ -5,6 +5,8 @@
 
 #include "janus/ui/GpuProbe.h"
 #include "janus/ui/MainWindow.h"
+#include "ImageView.h"
+#include "RhiResidencyWidget.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -49,7 +51,7 @@ private slots:
         QVERIFY(!qobject_cast<QOpenGLWidget*>(vp));
     }
 
-    void glViewportWhenConfigEnabledAndSupported() {
+    void acceleratedCanvasWhenConfigEnabledAndSupported() {
         // 复核修正(P1):探测门禁——GL 建不起来时回退光栅防黑画布;
         // 探测结果环境相关,按 GpuProbe 分支断言(两枝均为正确行为)。
         FakeConfig cfg;
@@ -59,6 +61,18 @@ private slots:
         ui::MainWindow w(&ctx);
         QWidget* vp = canvasViewport(w);
         QVERIFY(vp);
+#ifdef Q_OS_WIN
+        QVERIFY(!qobject_cast<QOpenGLWidget*>(vp));
+        auto* view = qobject_cast<ui::ImageView*>(w.centralWidget());
+        QVERIFY(view);
+        QCOMPARE(view->rhiCanvasEnabled(), ui::ImageView::rhiCanvasSupported());
+        auto* renderer = view->findChild<ui::RhiResidencyWidget*>(QStringLiteral("imageRhiCanvas"));
+        QCOMPARE(renderer != nullptr, ui::ImageView::rhiCanvasSupported());
+        if (renderer) {
+            QCOMPARE(renderer->backend(), ui::RhiResidencyWidget::Backend::Direct3D11);
+            QVERIFY(renderer->testAttribute(Qt::WA_TransparentForMouseEvents));
+        }
+#else
         const bool supported = ui::GpuProbe::supported();
         QCOMPARE(qobject_cast<QOpenGLWidget*>(vp) != nullptr, supported);
         if (supported) {
@@ -67,6 +81,7 @@ private slots:
             QCOMPARE(view->viewportUpdateMode(),
                      QGraphicsView::FullViewportUpdate);
         }
+#endif
     }
 };
 

@@ -58,7 +58,7 @@
 | V13 | 幻灯片放映与本地配乐 | 视图 → 幻灯片放映 / `F5` | 已有；配乐依赖 Qt Multimedia 后端，支持本地歌单、循环、音量和暂停 | [SlideshowWindow](../../ui/src/SlideshowWindow.cpp)、[音乐控制](../../ui/src/SlideshowMusicController.cpp) |
 | V14 | 邻图预读、帧缓存与缓存清理 | 默认浏览行为；设置 → 性能与缓存 | 已有；相邻预读默认值为 1，可调为 0；速度受文件、解码器和缓存命中影响 | [DocumentSession](../../core/src/DocumentSession.cpp#L684)、[设置](../../ui/src/SettingsDialog.cpp#L836) |
 | V15 | 巨图按可见区域显示、金字塔瓦片缓存 | 打开符合条件的大图时自动使用 | 条件可用：原生区域读取首批为 tiled TIFF；普通大图仍保留完整 QImage | [TiffPyramid](../../core/src/TiffPyramid.cpp)、[PyramidRenderer](../../ui/src/PyramidRenderer.cpp) |
-| V16 | 可选 GPU 画布合成 | 设置 → 性能与缓存 → GPU 加速渲染 | 已有、默认关闭、重启生效；使用 QOpenGLWidget，探测失败回退软件画布 | [MainWindow](../../ui/src/MainWindow.cpp#L445) |
+| V16 | 可选 GPU 画布合成 | 设置 → 性能与缓存 → GPU 加速渲染 | 默认关闭、重启生效；Windows 常规静态图使用 Direct3D 11 纹理，其他图片回到原画布；启动设备检测失败时使用软件画布，非 Windows 沿用 OpenGL | [MainWindow](../../ui/src/MainWindow.cpp)、[接入范围](2026-10-19-05-snow-port-implementation.md#第十五阶段主窗口静态图片-gpu-画布) |
 | V17 | 嵌入 ICC 色彩处理和高位深图像保留 | 解码与编辑路径自动处理 | 基础范围：工作图归一到 sRGB；16-bit 不等于 HDR 显示或显示器 ICC 全链路 | [DocumentSession](../../core/src/DocumentSession.cpp#L40)、[Precision](../../core/include/janus/core/Precision.h) |
 | V18 | RAW 嵌入预览及完整解码选择 | 设置 → 性能与缓存 → RAW 解码方式 | 条件可用：LibRaw；默认嵌入预览，完整解码重启生效，失败可回退预览 | [RawImageSource](../../core/src/RawImageSource.cpp#L161)、[设置](../../ui/src/SettingsDialog.cpp#L900) |
 
@@ -225,7 +225,7 @@ OCR 当前不是表格还原、版面分析、可搜索 PDF 或批量文档识�
 | --- | --- | --- |
 | 透明棋盘格 | 默认关闭 | 透明 PNG 不默认显示棋盘，可在外观设置打开；透明度本身未被改成白色 |
 | RAW 看图 | 默认嵌入预览 | 完整解码需设置并重启；两者都需要 LibRaw 专用路径 |
-| GPU 画布 | 默认关闭 | 可以手动开启 OpenGL 合成；不是 AI GPU 推理 |
+| GPU 画布 | 默认关闭 | 可手动开启：Windows 常规静态图走 Direct3D 11，其他图片保留原画布；非 Windows 沿用 OpenGL。该开关不控制 AI GPU 推理 |
 | 自动检查更新 | 默认关闭 | 手动检查会联网；开启自动检查后才在启动时检查 |
 | 关闭到托盘 | 默认关闭 | 可按需开启，相关后台行为应在设置中可见 |
 | 模型 AI | 模型/运行库按需下载 | 普通看图不需要先安装全部模型；无模型时经典抠图仍可用 |

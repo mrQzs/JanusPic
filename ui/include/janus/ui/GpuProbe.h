@@ -17,4 +17,11 @@ JANUS_UI_API bool supported();
 // 渲染器」与「硬件在场但 GL 能力不足」区分表述。
 JANUS_UI_API bool softwareRenderer();
 
+// Startup admission for the D3D11 canvas. Creates and destroys a real QRhi,
+// following Qt's default-adapter -> WARP fallback and software preference.
+// Cached once per process; call on the GUI thread before creating an RHI child.
+// This checks device creation, not hardware acceleration or future device loss.
+// False on non-Windows platforms and non-native/offscreen Qt platforms.
+JANUS_UI_API bool d3d11Supported();
+
 }  // namespace janus::ui::GpuProbe

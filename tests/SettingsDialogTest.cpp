@@ -2578,20 +2578,31 @@ private slots:
         auto* sw = dlg.findChild<QCheckBox*>(QStringLiteral("gpuCanvas"));
         QVERIFY(sw);
         QVERIFY(qobject_cast<janus::ui::JanusSwitch*>(sw));   // 设计 .switch 形态
-        QVERIFY(!sw->isChecked());   // 默认关(保守:GL 视口重启生效)
-        // 复核修正+用户要求:开关体现「是否支持」——探测不到硬件 GL 即禁用;
-        // 描述与探测结论同枝(支持=检测到显卡名+重启提示,否则=不支持说明)。
+        QVERIFY(!sw->isChecked());   // 默认关，画布选项重启生效。
+        // Windows probes D3D11 before creating the canvas; other platforms
+        // retain their existing OpenGL availability check.
+#ifdef Q_OS_WIN
+        const bool supported = QGuiApplication::platformName() == QLatin1String("windows")
+            && janus::ui::GpuProbe::d3d11Supported();
+#else
         const bool supported = janus::ui::GpuProbe::supported();
+#endif
         QCOMPARE(sw->isEnabled(), supported);
         bool descFound = false;
         for (auto* lab : dlg.findChildren<QLabel*>()) {
             if (lab->property("janusRole").toString() != QLatin1String("rowDesc"))
                 continue;
             const QString t = lab->text();
+#ifdef Q_OS_WIN
+            if (supported ? (t.contains(QStringLiteral("Direct3D 11"))
+                             && t.contains(QStringLiteral("重启")))
+                          : t.contains(QStringLiteral("当前平台无法使用 Direct3D 11")))
+#else
             if (supported
                     ? (t.contains(QStringLiteral("检测到:"))
                        && t.contains(QStringLiteral("重启")))
                     : t.contains(QStringLiteral("不支持 GPU 加速")))
+#endif
                 descFound = true;
         }
         QVERIFY(descFound);

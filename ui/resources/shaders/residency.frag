@@ -1,6 +1,16 @@
 #version 440
 layout(location = 0) in vec2 uv;
+layout(location = 1) in vec2 canvasPosition;
 layout(location = 0) out vec4 fragmentColor;
+layout(std140, binding = 0) uniform Transform {
+    mat4 mvp;
+    mat4 logical;
+    vec4 stage;
+    vec4 checkerA;
+    vec4 checkerB;
+    vec4 options;
+    vec4 checkerOrigin;
+} transform;
 layout(binding = 1) uniform sampler2D imageTexture;
 
 vec4 premultipliedTexel(ivec2 position, ivec2 dimensions)
@@ -23,4 +33,13 @@ void main()
     vec4 bottom = mix(premultipliedTexel(base + ivec2(0, 1), dimensions),
                       premultipliedTexel(base + ivec2(1, 1), dimensions), fraction.x);
     fragmentColor = mix(top, bottom, fraction.y);
+    if (transform.options.x > 0.5) {
+        vec3 background = transform.stage.rgb;
+        if (transform.options.y > 0.5) {
+            vec2 cell = floor((canvasPosition - transform.checkerOrigin.xy) / transform.options.z);
+            background = mod(cell.x + cell.y, 2.0) < 1.0
+                ? transform.checkerA.rgb : transform.checkerB.rgb;
+        }
+        fragmentColor = vec4(fragmentColor.rgb + background * (1.0 - fragmentColor.a), 1.0);
+    }
 }

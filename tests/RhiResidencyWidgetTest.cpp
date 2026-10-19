@@ -1,12 +1,16 @@
 #include "RhiResidencyWidget.h"
+#include "janus/ui/GpuProbe.h"
 
 #include <QColorSpace>
 #include <QDir>
 #include <QEvent>
+#include <QLabel>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
 #include <qrhiwidget.h>
+#include <limits>
 
 using Widget = janus::ui::RhiResidencyWidget;
 using Result = Widget::ReadbackResult;
@@ -51,11 +55,63 @@ bool nativeEnabled()
     return false;
 #endif
 }
+
+QColor logicalPixel(const QImage &image, const QSize &logicalSize, const QPoint &point)
+{
+    return image.pixelColor(qRound(point.x() * image.width() / qreal(logicalSize.width())),
+                            qRound(point.y() * image.height() / qreal(logicalSize.height())));
+}
 } // namespace
 
 class RhiResidencyWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
+    void sourceAdmissionAndTransformValidation()
+    {
+        if (QGuiApplication::platformName() != QStringLiteral("windows"))
+            QVERIFY(!janus::ui::GpuProbe::d3d11Supported());
+        Widget widget;
+        QCOMPARE(Widget::maximumSourceBytes(), qint64(64 * 1024 * 1024));
+        QCOMPARE(widget.maximumTextureDimension(), 8192);
+        QVERIFY(widget.supportsSourceSize(QSize(4096, 4096)));
+        QVERIFY(widget.supportsSourceSize(QSize(8192, 2048)));
+        QVERIFY(!widget.supportsSourceSize(QSize(8193, 1)));
+        QVERIFY(!widget.supportsSourceSize(QSize(4097, 4096)));
+        QVERIFY(!widget.supportsSourceSize(QSize(0, 3)));
+        QVERIFY(!widget.supportsSourceSize(QSize(INT_MAX, INT_MAX)));
+        QTransform valid;
+        valid.translate(11, -15);
+        valid.rotate(90);
+        valid.scale(2.5, -3);
+        QVERIFY(widget.setSourceToViewportTransform(valid));
+        const quint64 revision = widget.presentationRevision();
+        QVERIFY(widget.setSourceToViewportTransform(valid));
+        QCOMPARE(widget.presentationRevision(), revision);
+        QVERIFY(!widget.setSourceToViewportTransform(QTransform::fromScale(0, 1)));
+        QTransform perspective;
+        perspective.setMatrix(1, 0, 0.1, 0, 1, 0, 0, 0, 1);
+        QVERIFY(!widget.setSourceToViewportTransform(perspective));
+        QVERIFY(!widget.setSourceToViewportTransform(
+            QTransform::fromTranslate(std::numeric_limits<qreal>::infinity(), 0)));
+        QCOMPARE(widget.presentationRevision(), revision);
+        widget.resetSourceToViewportTransform();
+        QCOMPARE(widget.presentationRevision(), revision + 1);
+        QSignalSpy failed(&widget, &Widget::renderFailed);
+        QImage oversized(8193, 1, QImage::Format_RGB32);
+        oversized.fill(Qt::cyan);
+        widget.setTile(oversized);
+        QCOMPARE(widget.residencyState(), Widget::ResidencyState::CpuFallback);
+        QCOMPARE(widget.cpuTile().format(), QImage::Format_RGB32);
+        QCOMPARE(failed.count(), 0);
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().first().toULongLong(), widget.generation());
+        QVERIFY(!failed.first().at(1).toString().isEmpty());
+        QVERIFY(widget.readbackTile().succeeded());
+        widget.setTile(pattern());
+        QCOMPARE(widget.residencyState(), Widget::ResidencyState::UploadPending);
+        QVERIFY(widget.testAttribute(Qt::WA_TransparentForMouseEvents));
+    }
+
     void cpuFallbackAndGenerationAreDeterministic()
     {
         Widget widget;
@@ -207,6 +263,7 @@ private slots:
     {
         if (!nativeEnabled())
             QSKIP("Set JANUS_TEST_NATIVE_RHI=1 and use -platform windows for native D3D11 validation.");
+        QVERIFY(janus::ui::GpuProbe::d3d11Supported());
         Widget widget;
         QVERIFY(widget.setBackend(Widget::Backend::Direct3D11));
         widget.setTile(pattern());
@@ -265,6 +322,128 @@ private slots:
         QCOMPARE(edge.red(), 0);
         QCOMPARE(edge.green(), 0);
         QVERIFY(edge.blue() >= 254);
+    }
+
+    void d3d11SourceTransformAndFrames()
+    {
+        if (!nativeEnabled())
+            QSKIP("Native D3D11 validation requires JANUS_TEST_NATIVE_RHI=1 and windows.");
+        Widget widget;
+        QVERIFY(widget.setBackend(Widget::Backend::Direct3D11));
+        widget.resize(160, 128);
+        const QImage source = pattern(); // DPR=1.5 must not shrink source coordinates.
+        widget.setTile(source);
+        QTransform transform;
+        transform.translate(20, 16);
+        transform.scale(10, 10);
+        QVERIFY(widget.setSourceToViewportTransform(transform));
+        QSignalSpy submitted(&widget, &Widget::frameSubmitted);
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QTRY_VERIFY(!submitted.isEmpty());
+        QCOMPARE(submitted.last().at(0).toULongLong(), widget.generation());
+        QCOMPARE(submitted.last().at(1).toULongLong(), widget.presentationRevision());
+        QImage frame = widget.grabRenderedImage();
+        QCOMPARE(logicalPixel(frame, widget.size(), {40, 36}), QColor(Qt::red));
+        QCOMPARE(logicalPixel(frame, widget.size(), {80, 36}), QColor(Qt::green));
+        QCOMPARE(logicalPixel(frame, widget.size(), {40, 76}), QColor(Qt::blue));
+        QCOMPARE(logicalPixel(frame, widget.size(), {3, 3}).alpha(), 0);
+        const quint64 generation = widget.generation();
+        QTransform orientation;
+        orientation.rotate(90);
+        orientation.scale(-1, 1);
+        orientation = QImage::trueMatrix(orientation, source.width(), source.height());
+        QTransform display;
+        display.translate(35, 24);
+        display.scale(8, 8);
+        submitted.clear();
+        QVERIFY(widget.setSourceToViewportTransform(orientation * display));
+        const quint64 revision = widget.presentationRevision();
+        QTRY_VERIFY(!submitted.isEmpty());
+        QCOMPARE(widget.generation(), generation);
+        QCOMPARE(submitted.last().at(1).toULongLong(), revision);
+        frame = widget.grabRenderedImage();
+        for (const QPoint sourcePoint : {QPoint(2, 2), QPoint(6, 2), QPoint(2, 6)}) {
+            const QPoint target = display.map(orientation.map(QPointF(sourcePoint))).toPoint();
+            QCOMPARE(logicalPixel(frame, widget.size(), target), source.pixelColor(sourcePoint));
+        }
+        // Queued notifications for a discarded presentation/source must never
+        // masquerade as the new one. The next real frame identifies both IDs.
+        submitted.clear();
+        widget.setTile(source);
+        widget.setTile(source.flipped(Qt::Horizontal));
+        QTRY_VERIFY(!submitted.isEmpty());
+        for (const auto &args : submitted)
+            QCOMPARE(args.first().toULongLong(), widget.generation());
+    }
+
+    void d3d11CanvasBackgroundAndOverlay()
+    {
+        if (!nativeEnabled())
+            QSKIP("Native D3D11 validation requires JANUS_TEST_NATIVE_RHI=1 and windows.");
+        QWidget parent;
+        parent.setWindowFlag(Qt::WindowStaysOnTopHint);
+        parent.resize(160, 128);
+        const QRect available = parent.screen()->availableGeometry();
+        parent.move(available.center() - QPoint(parent.width() / 2, parent.height() / 2));
+        Widget widget(&parent);
+        widget.setGeometry(parent.rect());
+        QVERIFY(widget.setBackend(Widget::Backend::Direct3D11));
+        QImage source(8, 8, QImage::Format_RGBA8888);
+        source.fill(QColor(250, 0, 0, 0));
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 4; ++x)
+                source.setPixelColor(x, y, QColor(200, 0, 0, 128));
+        widget.setTile(source);
+        QTransform transform;
+        transform.translate(32, 16);
+        transform.scale(8, 8);
+        QVERIFY(widget.setSourceToViewportTransform(transform));
+        const QColor stage(20, 30, 40), checkerA(100, 120, 140), checkerB(180, 160, 140);
+        widget.setCanvasBackground(stage, true, checkerA, checkerB, 8, QPointF(32, 16));
+        QLabel overlay(&parent);
+        overlay.setGeometry(48, 32, 20, 20);
+        overlay.setStyleSheet(QStringLiteral("background: #00ff00;"));
+        overlay.raise();
+        QSignalSpy submitted(&widget, &Widget::frameSubmitted);
+        parent.show();
+        parent.raise(); parent.activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+        QTRY_VERIFY(!submitted.isEmpty());
+        const QImage frame = widget.grabRenderedImage();
+        QCOMPARE(logicalPixel(frame, widget.size(), {3, 3}), stage);
+        QCOMPARE(logicalPixel(frame, widget.size(), {68, 20}), checkerA);
+        QCOMPARE(logicalPixel(frame, widget.size(), {76, 20}), checkerB);
+        const QColor mixed = logicalPixel(frame, widget.size(), {36, 20});
+        QVERIFY(qAbs(mixed.red() - 150) <= 1);
+        QVERIFY(qAbs(mixed.green() - 60) <= 1);
+        QVERIFY(qAbs(mixed.blue() - 70) <= 1);
+        QCOMPARE(mixed.alpha(), 255);
+        // GetDC(hwnd) can retain stale raster pixels over DXGI. Capture actual
+        // screen composition using coordinates relative to this screen.
+        const auto capture = [&] {
+            const QPoint pos = parent.mapToGlobal(QPoint()) - parent.screen()->geometry().topLeft();
+            return parent.screen()->grabWindow(0, pos.x(), pos.y(), parent.width(), parent.height()).toImage();
+        };
+        QTRY_COMPARE(logicalPixel(capture(), parent.size(), {56, 40}), QColor(Qt::green));
+        const QImage composed = capture();
+        QVERIFY(!composed.isNull());
+        QCOMPARE(logicalPixel(composed, parent.size(), {56, 40}), QColor(Qt::green));
+        QCOMPARE(logicalPixel(composed, parent.size(), {3, 3}), stage);
+        const QString captureDir = qEnvironmentVariable("JANUS_RHI_CAPTURE_DIR");
+        if (!captureDir.isEmpty()) {
+            QVERIFY(QDir().mkpath(captureDir));
+            QVERIFY(composed.save(QDir(captureDir).filePath(QStringLiteral("d3d11-canvas-overlay.png"))));
+        }
+        overlay.hide();
+        QTRY_COMPARE(logicalPixel(capture(), parent.size(), {56, 40}),
+                     logicalPixel(frame, widget.size(), {56, 40}));
+        widget.setCanvasBackground(stage, false, checkerA, checkerB, 8);
+        const QImage plain = widget.grabRenderedImage();
+        QCOMPARE(logicalPixel(plain, widget.size(), {68, 20}), stage);
+        widget.resetCanvasBackground();
+        const QImage transparent = widget.grabRenderedImage();
+        QCOMPARE(logicalPixel(transparent, widget.size(), {68, 20}).alpha(), 0);
     }
 
     void d3d11AsyncReadbackPreservesSource()

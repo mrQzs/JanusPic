@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "ImageView.h"
 #include "PyramidRenderer.h"
+#include "RhiResidencyWidget.h"
 #include "UiPerf.h"
 #include "AerialOverlay.h"
 #include "GestureOverlay.h"      // F35 片5:手势反馈层
@@ -9,8 +10,11 @@
 #include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
 #include "CompareController.h"   // 片F5:复用 splitXForCanvas/splitPercentForX 几何自由函数
 #include "janus/core/Precision.h"
+#include "janus/ui/GpuProbe.h"
 #include "janus/plugin/IThemeService.h"
 #include <QColor>
+#include <QColorSpace>
+#include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <utility>
@@ -62,6 +66,10 @@ void ImageView::paintEvent(QPaintEvent* event) {
     base::PerfScope scope("ui.image_view.paint", m_perfContext);
     QGraphicsView::paintEvent(event);
     if (perf::observing()) setProperty("perfPaintCount", property("perfPaintCount").toULongLong() + 1);
+    if (!m_rhiCandidate) recordTargetPaint();
+}
+
+void ImageView::recordTargetPaint() {
     if (perf::observing() && m_perfPendingPaint && !imageSize().isEmpty()) {
         const qint64 paintedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -164,10 +172,135 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
 }
 
 ImageView::~ImageView() {
+    // Child renderer signals must not run after our presentation state dies.
+    m_rhiCandidate = false;
+    if (m_rhiCanvas) disconnect(m_rhiCanvas, nullptr, this, nullptr);
+    delete m_rhiCanvas; m_rhiCanvas = nullptr;
     // Drain before ImageView members disappear; completion events target the
     // renderer and are discarded when it is deleted.
     delete m_renderer; m_renderer = nullptr;
     delete m_compareRenderer; m_compareRenderer = nullptr;
+}
+
+bool ImageView::rhiCanvasSupported() {
+#ifdef Q_OS_WIN
+    return QGuiApplication::platformName() == QLatin1String("windows")
+        && GpuProbe::d3d11Supported();
+#else
+    return false;
+#endif
+}
+
+void ImageView::setRhiCanvasEnabled(bool enabled) {
+    enabled = enabled && rhiCanvasSupported();
+    if (enabled == m_rhiEnabled) return;
+    if (enabled && !m_rhiCanvas) {
+        // Configure the API before showing the top-level window. All renderer
+        // widgets in this window must use D3D11; never inject QOpenGLWidget.
+        if (window()->isVisible()) return;
+        m_rhiCanvas = new RhiResidencyWidget(viewport());
+        m_rhiCanvas->setObjectName(QStringLiteral("imageRhiCanvas"));
+        m_rhiCanvas->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_rhiCanvas->setFocusPolicy(Qt::NoFocus);
+        m_rhiCanvas->hide();
+        if (!m_rhiCanvas->setBackend(RhiResidencyWidget::Backend::Direct3D11)) {
+            delete m_rhiCanvas; m_rhiCanvas = nullptr;
+            return;
+        }
+        m_rhiPresentTimer = new QTimer(this);
+        m_rhiPresentTimer->setSingleShot(true);
+        connect(m_rhiPresentTimer, &QTimer::timeout, this, [this] {
+            fallBackFromRhi(QStringLiteral("The canvas did not present a frame in time."));
+        });
+        connect(m_rhiCanvas, &RhiResidencyWidget::frameSubmitted, this,
+                [this](quint64 generation, quint64 revision) {
+            if (!m_rhiCandidate || generation != m_rhiExpectedGeneration
+                || revision != m_rhiCanvas->presentationRevision()) return;
+            const bool firstFrame = !m_rhiPresented;
+            m_rhiPresentTimer->stop();
+            m_rhiPresented = true;
+            recordTargetPaint();
+            if (firstFrame) viewport()->update();
+        });
+        connect(m_rhiCanvas, &RhiResidencyWidget::renderFailed, this,
+                [this](quint64 generation, const QString& reason) {
+            if (m_rhiCandidate && generation == m_rhiExpectedGeneration)
+                fallBackFromRhi(reason);
+        });
+    }
+    m_rhiEnabled = enabled;
+    if (!m_source.isNull() && !m_pyramid) applyOrientation();
+    else if (!enabled) clearRhiSource();
+}
+
+bool ImageView::canUseRhiCanvas() const {
+    if (!m_rhiEnabled || m_rhiFailed || !m_rhiCanvas || !m_fullResolution
+        || m_source.isNull() || m_movie || m_player || m_pyramid || m_compareEnabled
+        || janus::core::isDeepColor(m_source)) return false;
+    const QColorSpace colorSpace = m_source.colorSpace();
+    if (colorSpace.isValid() && colorSpace != QColorSpace(QColorSpace::SRgb)) return false;
+    const qint64 pixels = qint64(m_source.width()) * m_source.height();
+    return pixels < 16ll * 1024 * 1024
+        && pixels * 4 <= RhiResidencyWidget::maximumSourceBytes()
+        && m_rhiCanvas->supportsSourceSize(m_source.size());
+}
+
+bool ImageView::rasterPixmapAllocatedForTest() const {
+    return m_item && !m_item->pixmap().isNull();
+}
+
+void ImageView::clearRhiSource() {
+    m_rhiCandidate = false;
+    m_rhiPresented = false;
+    m_rhiSourceKey = 0;
+    if (m_rhiPresentTimer) m_rhiPresentTimer->stop();
+    if (m_rhiCanvas) {
+        m_rhiCanvas->hide();
+        if (!m_rhiCanvas->cpuTile().isNull()) m_rhiCanvas->setTile({});
+    }
+}
+
+void ImageView::installRhiSource() {
+    m_rhiCandidate = true;
+    if (m_rhiSourceKey != m_source.cacheKey()) {
+        m_rhiPresented = false;
+        m_rhiSourceKey = m_source.cacheKey();
+        m_rhiCanvas->setTile(m_source);
+        m_rhiExpectedGeneration = m_rhiCanvas->generation();
+    }
+    syncRhiCanvas();
+}
+
+void ImageView::syncRhiCanvas() {
+    if (!m_rhiCandidate || !m_rhiCanvas) return;
+    if (!canUseRhiCanvas()) {
+        fallBackFromRhi(QStringLiteral("The image exceeds the initialized device limits."));
+        return;
+    }
+    m_rhiCanvas->setGeometry(viewport()->rect());
+    // QTransform's row-vector product maps source -> display -> viewport.
+    const QTransform transform = sourceToDisplay(m_source.size()) * viewportTransform();
+    if (!m_rhiCanvas->setSourceToViewportTransform(transform)) {
+        fallBackFromRhi(QStringLiteral("The image presentation transform is invalid."));
+        return;
+    }
+    const auto checker = checkerStyle();
+    const QPoint origin = mapFromScene(QRectF(QPointF(), imageSize())).boundingRect().topLeft();
+    m_rhiCanvas->setCanvasBackground(backgroundBrush().color(), m_checkerboard && m_itemHasAlpha,
+        checker.first, checker.second, checker.side, origin);
+    m_rhiCanvas->lower(); // ordinary QWidget overlays remain above the renderer
+    m_rhiCanvas->show();
+    if (!m_rhiPresented && isVisible() && !m_rhiPresentTimer->isActive())
+        m_rhiPresentTimer->start(2000);
+}
+
+void ImageView::fallBackFromRhi(const QString& reason) {
+    if (!m_rhiCandidate) return;
+    m_rhiFailed = true; // no repeated device retries while browsing this window
+    setProperty("rhiFallbackReason", reason);
+    clearRhiSource();
+    setDisplayImage(orientedCopy(m_displayBase));
+    viewport()->update();
 }
 
 void ImageView::setThemeService(janus::plugin::IThemeService* theme) {
@@ -183,6 +316,7 @@ void ImageView::applyTheme() {
         faint = m_theme->color(ThemeToken::TextFaint);
     }
     setBackgroundBrush(stage);
+    syncRhiCanvas();
     if (m_placeholder)
         m_placeholder->setStyleSheet(
             QStringLiteral("color:%1; background:transparent; font-size:15px;").arg(faint.name()));
@@ -192,6 +326,7 @@ void ImageView::changeEvent(QEvent* e) {
     QGraphicsView::changeEvent(e);
     if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)
         applyTheme();   // qApp 切主题会派发这两个事件 → 重读令牌
+    if (e->type() == QEvent::FontChange) syncRhiCanvas();
     // 片1复核低2:字体变化 → 面板 relayout 改尺寸,右上锚定须重算;
     // 子件的 FontChange 在父件之后派发,排队到级联结束后再定位。
     if (e->type() == QEvent::FontChange)
@@ -215,27 +350,38 @@ void ImageView::setDisplayImage(const QImage& shown) {
         : shown;
     // R1/T1.1:fromImage 计时观测——为「premul 预转换」立项与否提供数据
     // (设计 R1 §1:>16ms 才考虑;仅观测,无行为分支)。
-    QElapsedTimer fromImageTimer;
-    fromImageTimer.start();
-    m_item->setPixmap(QPixmap::fromImage(display));
-    m_displaySize = display.isNull() ? QSize(0, 0) : display.size();
-    s_lastFromImageMs.store(fromImageTimer.elapsed(), std::memory_order_relaxed);
-    m_scene->setSceneRect(m_item->boundingRect());
+    const bool useRhi = canUseRhiCanvas();
+    if (useRhi) {
+        m_item->setPixmap({});
+        m_displaySize = m_rotation % 180
+            ? QSize(m_source.height(), m_source.width()) : m_source.size();
+        m_scene->setSceneRect(QRectF(QPointF(), m_displaySize));
+        installRhiSource();
+    } else {
+        clearRhiSource();
+        QElapsedTimer fromImageTimer;
+        fromImageTimer.start();
+        m_item->setPixmap(QPixmap::fromImage(display));
+        m_displaySize = display.isNull() ? QSize(0, 0) : display.size();
+        s_lastFromImageMs.store(fromImageTimer.elapsed(), std::memory_order_relaxed);
+        m_scene->setSceneRect(m_item->boundingRect());
+    }
     // 片2 棋盘格:Alpha 判定归 updateSourceAndDisplayBase(源语义实测,复核
     // 修正 中5);此处只处理清空路径,不从展示缓冲格式反推。
     if (display.isNull()) m_itemHasAlpha = false;
 
     if (!display.isNull()) {
-        const QImage thumb = display.scaled(
+        QImage thumb = display.scaled(
             kOverlayMaxEdge, kOverlayMaxEdge,
             Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        if (m_overlay) m_overlay->setImageData(thumb, display.size());
+        if (useRhi) thumb = orientedCopy(thumb);
+        if (m_overlay) m_overlay->setImageData(thumb, m_displaySize);
     } else if (m_overlay) {
         m_overlay->setImageData(QImage(), QSize());
     }
     // 片G1:换帧/朝向变化后刷新放大面板采样源(仅激活时,内部按有无图显隐)。
     if (m_magnifier && m_magnifierEnabled) {
-        if (!display.isNull()) m_magnifier->setSource(display);   // 复用局部,免再转换
+        if (!display.isNull()) m_magnifier->setSource(useRhi ? orientedCopy(display) : display);
         m_magnifier->setVisible(!display.isNull());
         if (!display.isNull()) { positionMagnifier(); m_magnifier->raise(); }
         refreshMagnifierReadout();   // F04 片2:换帧后聚焦不动但色值变
@@ -288,7 +434,7 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
             img.hasAlphaChannel() && imageActuallyHasAlpha(m_displayBase);
 }
 
-void ImageView::setImage(const QImage& img) {
+void ImageView::setImage(const QImage& img, bool fullResolution) {
     base::PerfScope scope("ui.image_view.install_image", m_perfContext, img.sizeInBytes());
     if (!img.isNull() && qint64(img.width()) * img.height() >= 16ll * 1024 * 1024) {
         auto provider = janus::core::makeMemoryPyramid(img);
@@ -311,6 +457,11 @@ void ImageView::setImage(const QImage& img) {
     stopFrameSequence();
     if (generation != m_animInstallGen) return;
     clearPyramid();
+    m_fullResolution = fullResolution;
+    // Even a cache hit represents a new document presentation and needs a
+    // submitted frame for the new operation before reporting it as painted.
+    m_rhiSourceKey = 0;
+    m_rhiPresented = false;
     updateSourceAndDisplayBase(img);
     m_rotation = 0;
     m_flipH    = false;
@@ -341,6 +492,7 @@ void ImageView::setPyramidImage(const QImage& proxy,
     m_source = {}; m_displayBase = {};
     m_rotation = 0; m_flipH = false; m_flipV = false;
     m_pyramid = std::move(provider);
+    clearRhiSource();
     m_pyramidPreview = proxy.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         .convertToFormat(QImage::Format_ARGB32_Premultiplied);
     m_renderer->setSource(m_pyramid, m_pyramidPreview);
@@ -738,7 +890,8 @@ void ImageView::refreshMagnifierSource() {
     const bool has = m_magnifierEnabled && !imageSize().isEmpty();
     // 复核中 3:无图分支显式清空采样源,避免关文档/加载失败后仍驻留上一帧(大图数百 MB)。
     if (has && m_pyramid) m_magnifier->setSourceRegion({}, {}, imageSize());
-    else m_magnifier->setSource(has ? m_item->pixmap().toImage() : QImage());
+    else m_magnifier->setSource(has ? (m_rhiCandidate ? orientedCopy(m_displayBase)
+                                    : m_item->pixmap().toImage()) : QImage());
     m_magnifier->setVisible(has);
     if (has) { positionMagnifier(); m_magnifier->raise(); }
 }
@@ -874,7 +1027,11 @@ bool ImageView::event(QEvent* e) {
     // F35(§6-6):失活/隐藏不保证收到 release——取消手势,清态不派发。
     if (e->type() == QEvent::WindowDeactivate || e->type() == QEvent::Hide)
         cancelGesture();
-    return QGraphicsView::event(e);
+    const bool handled = QGraphicsView::event(e);
+    if (e->type() == QEvent::Show || e->type() == QEvent::DevicePixelRatioChange)
+        syncRhiCanvas();
+    if (e->type() == QEvent::Hide && m_rhiPresentTimer) m_rhiPresentTimer->stop();
+    return handled;
 }
 
 // F35(一审高1):平台 ContextMenu 事件的 receiver 是滚动区 **viewport**
@@ -1075,7 +1232,7 @@ void ImageView::applyOrientation() {
     // 不再对全尺寸 RGBA64 做变换+降 8(Codex 16d 高风险 1:8K 深色帧
     // 每次方向变化的全图开销);真值 orientedImage() 语义不变。
     if (m_pyramid) refreshPyramidGeometry();
-    else setDisplayImage(orientedCopy(m_displayBase));
+    else setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
 
     // 片F5:对比活动时 before 缓存也随朝向重建,保持与 after 对齐。
     if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
@@ -1129,6 +1286,9 @@ void ImageView::setCompareEnabled(bool on) {
         m_draggingCompare = false;
         viewport()->unsetCursor();
     } else rebuildCompareBefore();
+    // Compare is drawn in QGraphicsView's foreground. Install the raster
+    // representation before hiding the child surface; return to RHI on exit.
+    if (m_rhiEnabled && !m_pyramid && !m_source.isNull()) applyOrientation();
     viewport()->update();
     emit compareChanged();
 }
@@ -1208,7 +1368,15 @@ void ImageView::rebuildCompareBefore() {
 void ImageView::setCheckerboardEnabled(bool on) {
     if (m_checkerboard == on) return;
     m_checkerboard = on;
+    syncRhiCanvas();
     viewport()->update();
+}
+
+ImageView::CheckerStyle ImageView::checkerStyle() const {
+    const bool dark = backgroundBrush().color().lightness() < 128;
+    return {dark ? QColor(46, 50, 58) : QColor(255, 255, 255),
+            dark ? QColor(64, 69, 79) : QColor(203, 207, 214),
+            qMax(6, qRound(fontMetrics().height() * 0.55))};
 }
 
 // 片2(设计 外观·画布「透明背景棋盘格」):stage 底之上、图像矩形之内垫
@@ -1224,20 +1392,17 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
     // 变化即重建(applyTheme/FontChange 不需挂钩,按键失配惰性重建)。
     const QColor stage = backgroundBrush().color();
     const qreal dpr = devicePixelRatioF();
-    const int s = qMax(6, qRound(fontMetrics().height() * 0.55));   // ≈10px @18
+    const auto checker = checkerStyle();
+    const int s = checker.side;
     if (m_checkerTile.isNull() || m_checkerStageKey != stage
         || m_checkerTileSide != s
         || !qFuzzyCompare(m_checkerTile.devicePixelRatio(), dpr)) {
-        const bool darkStage = stage.lightness() < 128;
-        // 亮暗两档定值(经典双灰):对比足以辨透明,又不喧宾夺主。
-        const QColor ca = darkStage ? QColor(46, 50, 58) : QColor(255, 255, 255);
-        const QColor cb = darkStage ? QColor(64, 69, 79) : QColor(203, 207, 214);
         QPixmap tile(QSize(s * 2, s * 2) * dpr);
         tile.setDevicePixelRatio(dpr);
         QPainter tp(&tile);
-        tp.fillRect(QRect(0, 0, s * 2, s * 2), ca);
-        tp.fillRect(QRect(s, 0, s, s), cb);
-        tp.fillRect(QRect(0, s, s, s), cb);
+        tp.fillRect(QRect(0, 0, s * 2, s * 2), checker.first);
+        tp.fillRect(QRect(s, 0, s, s), checker.second);
+        tp.fillRect(QRect(0, s, s, s), checker.second);
         m_checkerTile = tile;
         m_checkerStageKey = stage;
         m_checkerTileSide = s;
@@ -1255,6 +1420,14 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
 
 void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     QGraphicsView::drawForeground(p, rect);
+    if (m_rhiCandidate && !m_rhiPresented) {
+        // Pending initialization still has a complete CPU presentation. Avoid
+        // allocating a duplicate full-size pixmap just to discard it on upload.
+        p->save();
+        p->setTransform(sourceToDisplay(m_source.size()), true);
+        p->drawImage(QPointF(), m_displayBase);
+        p->restore();
+    }
     if (m_pyramid) paintPyramid(p, m_renderer, mapToScene(viewport()->rect()).boundingRect());
     if (!compareActive()) return;
 
@@ -1436,6 +1609,7 @@ void ImageView::restoreReplaceState() {
 void ImageView::clearImage() {
     base::perfInstant("ui.image_view.clear", m_perfContext);
     m_perfPendingPaint = false;
+    clearRhiSource();
     clearPyramid();
     m_compareRenderer->clear();
     m_compareRenderer->setProperty("sourceKey", QVariant());
@@ -1721,6 +1895,7 @@ void ImageView::positionOverlay() {
 }
 
 void ImageView::updateOverlay() {
+    syncRhiCanvas();
     if (!m_overlay) return;
 
     if (!m_overlayEnabled || imageSize().isEmpty() ||
