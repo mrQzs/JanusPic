@@ -5,6 +5,7 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IDirectoryNavigator.h"
+#include "janus/ui/WindowGeometryPolicy.h"
 
 #include <QtTest>
 #include <QAction>
@@ -14,10 +15,13 @@
 #include <QFile>
 #include <QImage>
 #include <QListView>
+#include <QMenuBar>
 #include <QRegularExpression>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <QJsonDocument>
+#include <QScreen>
 
 using namespace janus;
 
@@ -51,6 +55,13 @@ class MainWindowSessionTest : public QObject {
     Q_OBJECT
 private slots:
     void savesAndRestoresWindowLayout();
+    void restoresOffscreenWindowGeometry();
+    void restoresMaximizedNormalGeometry();
+    void preservesFullscreenSession();
+    void fallsBackToLegacyGeometry_data();
+    void fallsBackToLegacyGeometry();
+    void explicitFullscreenBeatsSavedNormalGeometry();
+    void trayStartupKeepsUnshownWindowSession();
     void pluginMenuContainsManagerAction();
     void restoresLastDocumentOnStartup();
     void cliOpenBeatsSessionRestore();   // 片H1 顺修:CLI 开图压过会话恢复
@@ -134,6 +145,7 @@ void MainWindowSessionTest::savesAndRestoresWindowLayout() {
     }
 
     QVERIFY(cfg.values.contains(QStringLiteral("ui/windowGeometry")));
+    QVERIFY(cfg.values.contains(QStringLiteral("ui/windowGeometryPolicy")));
     QVERIFY(cfg.values.contains(QStringLiteral("ui/windowState")));
 
     ui::MainWindow restored(&ctx);
@@ -143,6 +155,163 @@ void MainWindowSessionTest::savesAndRestoresWindowLayout() {
     auto* restoredDock = restored.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
     QVERIFY(restoredDock);
     QVERIFY(!restoredDock->isVisible());
+}
+
+void MainWindowSessionTest::restoresOffscreenWindowGeometry() {
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/windowGeometryPolicy"),
+            QJsonDocument(janus::ui::windowGeometryToJson(
+                QRect(-4000, -3000, 640, 480), false))
+                .toJson(QJsonDocument::Compact));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    const QScreen* primary = QGuiApplication::primaryScreen();
+    QVERIFY(primary);
+    QVERIFY(window.geometry().intersects(primary->availableGeometry()));
+}
+
+void MainWindowSessionTest::restoresMaximizedNormalGeometry() {
+    FakeConfig cfg;
+    const QRect expected(20, 30, 700, 500);
+    cfg.set(QStringLiteral("ui/windowGeometryPolicy"),
+            QJsonDocument(ui::windowGeometryToJson(expected, true))
+                .toJson(QJsonDocument::Compact));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.isMaximized());
+    if (QGuiApplication::platformName() == QLatin1String("offscreen"))
+        QCOMPARE(window.normalGeometry(), expected);
+    window.close();
+    const auto maximized = ui::parseWindowGeometry(QJsonDocument::fromJson(
+        cfg.get(QStringLiteral("ui/windowGeometryPolicy")).toByteArray()).object());
+    QVERIFY(maximized);
+    QCOMPARE(maximized->normalGeometry, expected);
+    QVERIFY(maximized->maximized);
+    ui::MainWindow reopened(&ctx);
+    reopened.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&reopened));
+    QVERIFY(reopened.isMaximized());
+    reopened.showNormal();
+    // Qt's offscreen platform restores its own stale 800x800 platform rect;
+    // QWidget's normal rect above is correct. Verify actual restore natively.
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
+    QTRY_COMPARE_WITH_TIMEOUT(reopened.geometry(), expected, 2000);
+    reopened.close();
+    const auto saved = ui::parseWindowGeometry(QJsonDocument::fromJson(
+        cfg.get(QStringLiteral("ui/windowGeometryPolicy")).toByteArray()).object());
+    QVERIFY(saved);
+    QCOMPARE(saved->normalGeometry, expected);
+    QVERIFY(!saved->maximized);
+}
+
+void MainWindowSessionTest::preservesFullscreenSession() {
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    {
+        ui::MainWindow window(&ctx);
+        window.setGeometry(20, 30, 700, 500);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.showFullScreen();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.close();
+    }
+    const auto saved = ui::parseWindowGeometry(QJsonDocument::fromJson(
+        cfg.get(QStringLiteral("ui/windowGeometryPolicy")).toByteArray()).object());
+    QVERIFY(saved);
+    QCOMPARE(saved->normalGeometry.size(), QSize(700, 500));
+    ui::MainWindow restored(&ctx);
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(restored.isFullScreen());
+    if (QGuiApplication::platformName() == QLatin1String("offscreen"))
+        QCOMPARE(restored.normalGeometry().size(), QSize(700, 500));
+    QVERIFY(restored.menuBar()->isHidden());
+    QVERIFY(restored.statusBar()->isHidden());
+    QVERIFY(QMetaObject::invokeMethod(&restored, "onActionFullScreen", Qt::DirectConnection));
+    if (QGuiApplication::platformName() != QLatin1String("offscreen"))
+        QTRY_COMPARE_WITH_TIMEOUT(restored.size(), QSize(700, 500), 2000);
+}
+
+void MainWindowSessionTest::fallsBackToLegacyGeometry_data() {
+    QTest::addColumn<QByteArray>("policy");
+    QTest::newRow("absent") << QByteArray();
+    QTest::newRow("bad-json") << QByteArray("{broken");
+    QTest::newRow("bad-fields") << QByteArray("{\"normal\": {\"width\": 0}}");
+}
+
+void MainWindowSessionTest::fallsBackToLegacyGeometry() {
+    QFETCH(QByteArray, policy);
+    FakeConfig cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    QSize legacyNormalSize;
+    {
+        ui::MainWindow window(&ctx);
+        window.setGeometry(20, 30, 700, 500);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.showMaximized();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        legacyNormalSize = window.normalGeometry().size();
+        cfg.set(QStringLiteral("ui/windowGeometry"), window.saveGeometry());
+    }
+    cfg.set(QStringLiteral("ui/windowGeometryPolicy"), policy);
+    ui::MainWindow restored(&ctx);
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(restored.isMaximized());
+    if (QGuiApplication::platformName() == QLatin1String("offscreen"))
+        QCOMPARE(restored.normalGeometry().size(), legacyNormalSize);
+    restored.showNormal();
+    if (QGuiApplication::platformName() != QLatin1String("offscreen"))
+        QTRY_COMPARE_WITH_TIMEOUT(restored.size(), legacyNormalSize, 2000);
+}
+
+void MainWindowSessionTest::explicitFullscreenBeatsSavedNormalGeometry() {
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/windowGeometryPolicy"),
+            QJsonDocument(ui::windowGeometryToJson(QRect(20, 30, 700, 500), false))
+                .toJson(QJsonDocument::Compact));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.showFullScreen(); // app/main.cpp --fullscreen entry point
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.isFullScreen());
+    QVERIFY(window.menuBar()->isHidden());
+    QVERIFY(window.statusBar()->isHidden());
+}
+
+void MainWindowSessionTest::trayStartupKeepsUnshownWindowSession() {
+    FakeConfig cfg;
+    const QByteArray policy = QJsonDocument(ui::windowGeometryToJson(
+        QRect(20, 30, 700, 500), true)).toJson(QJsonDocument::Compact);
+    cfg.set(QStringLiteral("ui/windowGeometryPolicy"), policy);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    {
+        ui::MainWindow window(&ctx);
+        window.setStartupIntent(ui::MainWindow::StartupIntent::TrayStart);
+        window.startInTrayResidency();
+        QVERIFY(!window.isVisible());
+        window.close();
+    }
+    QCOMPARE(cfg.get(QStringLiteral("ui/windowGeometryPolicy")).toByteArray(), policy);
+    ui::MainWindow restored(&ctx);
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(restored.isMaximized());
+    restored.close();
+    const auto saved = ui::parseWindowGeometry(QJsonDocument::fromJson(
+        cfg.get(QStringLiteral("ui/windowGeometryPolicy")).toByteArray()).object());
+    QVERIFY(saved);
+    QCOMPARE(saved->normalGeometry, QRect(20, 30, 700, 500));
+    QVERIFY(saved->maximized);
 }
 
 void MainWindowSessionTest::pluginMenuContainsManagerAction() {

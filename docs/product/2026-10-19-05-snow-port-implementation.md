@@ -83,6 +83,16 @@ Snow 的 `rhi_image_window` 会在适合的完整大图上保留 GPU 纹理，�
 
 新增 `RhiResidencyWidget` 测试覆盖无 tile、代际递增、CPU 回读、Null backend 上传／回读和切换硬件后端的 CPU 回退。该阶段验证了接口和生命周期，不宣称 CI 已覆盖真实 GPU 驱动或设备丢失。
 
+## 第十二阶段：跨屏幕窗口恢复
+
+移植 Snow `persistedwindowgeometry` 的逻辑坐标序列化、尺寸限制和主屏兜底，接入主窗口会话。新增 `ui/windowGeometryPolicy` JSON 保存普通窗口位置、尺寸、最大化和全屏状态，继续写入 Qt 的 `ui/windowGeometry` 二进制快照；JSON 缺失或损坏时读取旧快照，Qt 快照中的全屏状态也继续保留。窗口首次显示时才施加最大化／全屏，并再次检查当时的屏幕布局；静默托盘启动后直接退出不会覆盖尚未恢复的会话。命令行显式全屏优先于已保存的普通状态，全屏恢复同时隐藏菜单、工具栏和状态栏。普通窗口的实际移动／缩放尺寸单独记忆，避免 Windows 自绘非客户区在最大化后让 Qt 的普通尺寸扣减边框、反复保存后发生缩小。
+
+尺寸先满足最小值再受可用屏幕上限约束；完全离屏的窗口按轴移动到主屏，保留仍在范围内的坐标。Janus 比上游的“任意相交就保持”多做一层标题栏可达性检查，避免只剩一像素边缘或底部可见时无法拖回窗口。无有效屏幕时只进行基本尺寸保护；非整数、越界尺寸、非法最大化标记和会产生整数溢出的坐标均拒绝读取。
+
+新增纯策略测试覆盖多屏保留、四个方向离屏、标题栏不可达、尺寸上限／最小值冲突、空屏幕、异常 JSON 和极端坐标扩展。主窗口测试覆盖旧快照回退、最大化普通尺寸保存、全屏恢复与 chrome、命令行全屏优先以及未显示托盘会话保护。Qt 6.10.1 离屏平台在退出最大化时会使用自身的旧平台矩形，因此离屏测试检查 QWidget 的普通尺寸快照，实际还原后的窗口尺寸另用 Windows 原生平台验证；不能用离屏通过替代真实多显示器／混合 DPI 验收。
+
+上一阶段提交 `15b17d4` 的 [远端 CI](https://github.com/mrQzs/JanusPic/actions/runs/39188398489) 已完成，Debug、Release 和依赖边界三个任务全部通过。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
@@ -117,6 +127,16 @@ Snow 的 `rhi_image_window` 会在适合的完整大图上保留 GPU 纹理，�
 - 英文翻译完整性为 **1955** 条；依赖边界检查扫描 **816 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
 - Release 构建产物已通过便携包烟测，包大小 82.3 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录以及系统分享、Windows Shell、Windows 锁屏背景相关文件都包含必要的 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
 - 本阶段仍需在提交后等待远端 Debug、Release 和依赖边界 CI 全部完成；此前各功能阶段均已独立 commit 并推送到 `master`。未宣称真实 GPU 驱动／设备丢失、真实 OCR 精度、跨显示器 DPI、磁盘耗尽、正式安装／升级／卸载或完整 Snow 仓库模块已完成移植。
+
+## 第十二阶段验证
+
+- Release 全量构建成功；完整 CTest **261/261 通过**，并行 6 个目标，耗时 **36.29 秒**，测试环境设置 `QT_QPA_FONTDIR=C:/Windows/Fonts`。
+- Windows 原生平台另行运行窗口恢复的 8 个场景，连同初始化／清理共 **10 项通过，0 跳过**，涵盖离屏恢复、最大化尺寸往返、全屏往返、3 种旧配置回退、显式全屏和托盘启动保护。
+- 构建／依赖检查脚本 **68 项通过**；依赖边界扫描 **819 个 C/C++ 文件，0 例外**；英文翻译 **1955 条完整**，本阶段目录修改仅更新源码行号；`git diff --check` 通过。
+- 源码复核已处理标题栏不可达、坐标溢出、屏幕上限与最小尺寸冲突、全屏与启动参数兼容、未显示托盘会话被覆盖等问题。仍未执行真实拔插多显示器和混合 DPI 切换验收，也未生成行／分支覆盖率。
+- 日志：`build/snow-geometry-full-build.log`、`build/snow-geometry-full-tests.log`、`build/snow-geometry-native.txt`、`build/snow-geometry-script-tests.log`。本阶段提交后的远端 Debug／Release CI 需独立确认。
+
+下一阶段继续兑现第十、十一阶段尚未完成的 GPU 能力：真实 QRhi 图像绘制与异步纹理回读，随后接入生产画布、资源回收和复制／打印等输出。独立 Null backend 实验通过不代表这些工作已完成。
 
 ## 尚未纳入本批
 

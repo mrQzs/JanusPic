@@ -630,6 +630,12 @@ target_link_libraries(tMainWindowSession PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowSession COMMAND tMainWindowSession)
 
+add_executable(tWindowGeometryPolicy WindowGeometryPolicyTest.cpp)
+target_link_libraries(tWindowGeometryPolicy PRIVATE janus::janus-ui Qt6::Gui Qt6::Test)
+add_test(NAME WindowGeometryPolicy COMMAND tWindowGeometryPolicy)
+set_tests_properties(WindowGeometryPolicy PROPERTIES TIMEOUT 30
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
 # T8.2 多页翻页 UI:E2E(真双页 TIFF,libtiff 直写 fixture)+ 合成事件驱动
 # 的 loading/error 轻量分支与 applyImage 页闸(设计 T8 §5,四审过门)。
 if(JANUS_HAS_TIFF)

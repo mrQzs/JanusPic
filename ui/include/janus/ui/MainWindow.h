@@ -32,6 +32,8 @@ class QToolButton;
 class QToolBar;
 class QCloseEvent;
 class QResizeEvent;
+class QShowEvent;
+class QMoveEvent;
 class QDialog;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
@@ -142,6 +144,8 @@ signals:
     void trayConfigChanged();
 
 protected:
+    void showEvent(QShowEvent* e) override;
+    void moveEvent(QMoveEvent* e) override;
     void closeEvent(QCloseEvent* e) override;
     void changeEvent(QEvent* e) override;   // 主题切换:重渲 qbar 矢量图标
     void resizeEvent(QResizeEvent* e) override;   // 片2:坞折叠手柄跟随重定位
@@ -458,6 +462,9 @@ private:
     // 片2 复核修正(中4):restoreState 恢复期间阻断坞位置回写——windowState
     // 可能陈旧(异常退出未保存),不得污染 ui/thumbStripArea(config 真源)。
     bool                                      m_restoringLayout = false;
+    QRect                                     m_pendingWindowGeometry;
+    Qt::WindowStates                          m_pendingWindowState;
+    QRect                                     m_lastNormalWindowGeometry;
     // 三/四轮确认修正(中/低):目录/压缩包 seed 收口旧文档的待消费计数——
     // closed 处理器每事件消费一次,欢迎屏让位扫描终态且不误吞普通关档;
     // 计数而非布尔:同批多路径(目录→文件→目录)会排入多个 seed closed。

@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "janus/ui/MainWindow.h"
+#include "janus/ui/WindowGeometryPolicy.h"
 #include "WallpaperSetter.h"
 #include "UrlImageFetcher.h"
 #include "UrlOpenDialog.h"
@@ -138,6 +139,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QShowEvent>
+#include <QMoveEvent>
 #include <QMimeData>
 #include <QDateTime>   // 片F3:粘贴落盘文件名时间戳
 #include <QUrl>
@@ -156,6 +160,7 @@ namespace {
 
 constexpr int kWindowStateVersion = 1;
 constexpr auto kWindowGeometryKey = "ui/windowGeometry";
+constexpr auto kWindowGeometryPolicyKey = "ui/windowGeometryPolicy";
 constexpr auto kWindowStateKey = "ui/windowState";
 constexpr auto kLastDocumentKey = "session/lastDocument";
 constexpr auto kLastZoomKey = "session/lastZoom";
@@ -168,6 +173,17 @@ constexpr int kThumbSizeMax     = 256;
 constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
 constexpr auto kHudEnabledKey   = "ui/hudEnabled";
 constexpr int  kRecentMenuMax   = 12;   // 最近文件子菜单最多直显条数（更多见浏览历史）
+
+QList<QRect> availableScreenGeometries() {
+    QList<QRect> geometries;
+    const QScreen* primary = QGuiApplication::primaryScreen();
+    if (primary) geometries.push_back(primary->availableGeometry());
+    for (const QScreen* screen : QGuiApplication::screens()) {
+        if (!screen || screen == primary) continue;
+        geometries.push_back(screen->availableGeometry());
+    }
+    return geometries;
+}
 
 struct QuickEditTool {
     const char* commandId;
@@ -2874,8 +2890,16 @@ void MainWindow::changeEvent(QEvent* e) {
 
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
+    if (isVisible() && !(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
+        m_lastNormalWindowGeometry = geometry();
     refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
     scheduleMenuBarGradientUpdate();   // 渐变停靠点随 chrome 布局重锚
+}
+
+void MainWindow::moveEvent(QMoveEvent* e) {
+    QMainWindow::moveEvent(e);
+    if (isVisible() && !(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
+        m_lastNormalWindowGeometry = geometry();
 }
 
 // 金属渐变按比例铺满菜单栏,纯比例在窄窗下会把右簇深色图标推进暗区
@@ -3603,7 +3627,12 @@ void MainWindow::refreshBeforeAfterAction() {
 
 void MainWindow::onActionFullScreen() {
     if (isFullScreen()) {
+        const QRect normalBeforeFullscreen = m_lastNormalWindowGeometry;
         showNormal();
+        if (!normalBeforeFullscreen.isEmpty())
+            setGeometry(fitPersistedWindowGeometry({normalBeforeFullscreen, false},
+                minimumSizeHint().expandedTo(minimumSize()), availableScreenGeometries())
+                .normalGeometry);
         menuBar()->show();
         if (m_dailyToolbar) m_dailyToolbar->show();
         statusBar()->show();
@@ -3835,8 +3864,30 @@ void MainWindow::restoreWindowSession() {
     auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
     if (!cfg) return;
 
-    const QByteArray geometry = cfg->get(QString::fromLatin1(kWindowGeometryKey)).toByteArray();
-    if (!geometry.isEmpty()) restoreGeometry(geometry);
+    // Validate first: applying a legacy fullscreen blob just to inspect its
+    // state would create native state-change events before the normal restore.
+    const auto document = QJsonDocument::fromJson(
+        cfg->get(QString::fromLatin1(kWindowGeometryPolicyKey)).toByteArray());
+    auto persisted = parseWindowGeometry(document.object());
+    if (!persisted) {
+        const QByteArray geometryBytes =
+            cfg->get(QString::fromLatin1(kWindowGeometryKey)).toByteArray();
+        if (!geometryBytes.isEmpty() && restoreGeometry(geometryBytes)) {
+            const QRect normal = normalGeometry().isEmpty() ? geometry() : normalGeometry();
+            persisted = PersistedWindowGeometry{normal, isMaximized(), isFullScreen()};
+        }
+    }
+    if (persisted) {
+        const auto fitted = fitPersistedWindowGeometry(*persisted,
+            minimumSizeHint().expandedTo(minimumSize()), availableScreenGeometries());
+        m_pendingWindowGeometry = fitted.normalGeometry;
+        m_pendingWindowState = fitted.maximized ? Qt::WindowMaximized : Qt::WindowNoState;
+        if (fitted.fullscreen) m_pendingWindowState |= Qt::WindowFullScreen;
+        // Apply state after the first Show, when Qt has a native normal rect.
+        // Setting maximized before Show loses that rect on some platforms.
+        setWindowState(Qt::WindowNoState);
+        setGeometry(fitted.normalGeometry);
+    }
 
     // 复核修正(中4):恢复期间阻断坞位置回写,恢复后按 config 重施——
     // windowState 只在正常关闭时保存,异常退出后是陈旧快照;若任其回写,
@@ -3860,6 +3911,30 @@ void MainWindow::restoreWindowSession() {
         m_thumbDock->setVisible(
             cfg->get(QStringLiteral("ui/thumbStripVisible"), true).toBool());
     }
+}
+
+void MainWindow::showEvent(QShowEvent* e) {
+    QMainWindow::showEvent(e);
+    if (m_pendingWindowGeometry.isEmpty()) {
+        if (!(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
+            m_lastNormalWindowGeometry = geometry();
+        return;
+    }
+    // A tray-only startup may wait hours before Show; screens can change meanwhile.
+    const QRect normal = fitPersistedWindowGeometry(
+        {std::exchange(m_pendingWindowGeometry, QRect()), false},
+        minimumSizeHint().expandedTo(minimumSize()), availableScreenGeometries())
+        .normalGeometry;
+    // Explicit launch intent (e.g. --fullscreen) wins over a saved normal state.
+    const Qt::WindowStates state = m_pendingWindowState
+        | (windowState() & (Qt::WindowFullScreen | Qt::WindowMaximized));
+    setWindowState(Qt::WindowNoState);
+    setGeometry(normal);
+    m_lastNormalWindowGeometry = normal;
+    if (state.testFlag(Qt::WindowMaximized))
+        setWindowState(Qt::WindowMaximized);
+    if (state.testFlag(Qt::WindowFullScreen))
+        onActionFullScreen(); // Restore the fullscreen chrome as well as its flag.
 }
 
 bool MainWindow::restoreLastDocument() {
@@ -3897,8 +3972,22 @@ void MainWindow::saveWindowSession() {
     auto* cfg = (m_ctx ? m_ctx->config() : nullptr);
     if (!cfg) return;
 
-    cfg->set(QString::fromLatin1(kWindowGeometryKey), saveGeometry());
-    cfg->set(QString::fromLatin1(kWindowStateKey), saveState(kWindowStateVersion));
+    // Do not replace an unshown tray startup's saved max/fullscreen session
+    // with the temporary normal state used while restoration is pending.
+    if (m_pendingWindowGeometry.isEmpty()) {
+        const bool maximized = isMaximized();
+        // Custom Windows non-client frames can distort Qt's normalGeometry()
+        // while maximized. Keep the last actual normal move/resize snapshot.
+        QRect normal = (windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen))
+            ? m_lastNormalWindowGeometry : geometry();
+        if (normal.isEmpty()) normal = normalGeometry();
+        if (normal.isEmpty()) normal = geometry();
+        cfg->set(QString::fromLatin1(kWindowGeometryKey), saveGeometry());
+        cfg->set(QString::fromLatin1(kWindowGeometryPolicyKey),
+                 QJsonDocument(windowGeometryToJson(normal, maximized, isFullScreen()))
+                     .toJson(QJsonDocument::Compact));
+        cfg->set(QString::fromLatin1(kWindowStateKey), saveState(kWindowStateVersion));
+    }
     saveCurrentViewState();
     cfg->sync();
 }

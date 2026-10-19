@@ -119,7 +119,9 @@ set(_sources
     src/ClipboardFileCache.cpp
     src/RhiResidencyWidget.cpp
     src/RhiResidencyWidget.h
+    src/WindowGeometryPolicy.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowGeometryPolicy.h
     src/WindowsOpenWithController.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsOpenWithController.h
     src/WindowsFileExplorerController.cpp
