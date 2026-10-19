@@ -16,6 +16,7 @@
 #include <QtTest>
 #include <QAction>
 #include <QFileDialog>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -407,13 +408,17 @@ private slots:
     }
     void failedSaveKeepsCurrentImage() {
         Env e; const auto a = e.image("a.png"), b = e.image("b.png");
+        const auto unsupported = e.temp.filePath("output.unsupported");
         e.window.openImage(a); QVERIFY(e.ready(a)); QVERIFY(e.modify());
         bool failure = false;
         DialogDriver driver([&](QWidget* d) {
             if (press(d, "saveEditedCopy")) return;
             if (auto* f = qobject_cast<QFileDialog*>(d)) {
                 f->setNameFilter("All (*)");
-                f->selectFile(e.temp.filePath("output.unsupported"));
+                auto* fileName = f->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(fileName);
+                fileName->setText(unsupported);
+                QCOMPARE(f->selectedFiles(), QStringList{unsupported});
                 QMetaObject::invokeMethod(f, "accept");
             } else if (auto* box = qobject_cast<QMessageBox*>(d)) {
                 failure = true; box->accept();
@@ -430,7 +435,12 @@ private slots:
         DialogDriver driver([&](QWidget* d) {
             if (press(d, "saveEditedCopy")) return;
             if (auto* f = qobject_cast<QFileDialog*>(d)) {
-                f->selectFile(saved); QMetaObject::invokeMethod(f, "accept");
+                auto* fileName = f->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(fileName);
+                // selectFile() ignores a visible dialog's focused filename edit.
+                fileName->setText(saved);
+                QCOMPARE(f->selectedFiles(), QStringList{saved});
+                QMetaObject::invokeMethod(f, "accept");
             }
         });
         e.window.openImage(b); QVERIFY(e.ready(b)); QVERIFY(!driver.expired);

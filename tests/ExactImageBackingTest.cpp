@@ -254,8 +254,10 @@ private slots:
         QVERIFY(QDir(directory.path()).entryList(QDir::Files).isEmpty());
         const auto created = Backing::create(source, in(directory));
         QVERIFY(created.succeeded());
+        // The endpoint constructor preserves INT_MAX without overflowing x + width.
+        const QPoint farRight(std::numeric_limits<int>::max(), 0);
         for (const QRect region : {QRect(), QRect(-1, 0, 1, 1), QRect(0, 0, 513, 1),
-                QRect(599, 0, 2, 1), QRect(0, 519, 1, 2), QRect(std::numeric_limits<int>::max(), 0, 1, 1)})
+                QRect(599, 0, 2, 1), QRect(0, 519, 1, 2), QRect(farRight, farRight)})
             QCOMPARE(created.backing->readRegion(region).error, Error::InvalidInput);
         QCOMPARE(created.backing->materialize(nullptr, source.sizeInBytes() - 1).error, Error::LimitExceeded);
         QCOMPARE(created.backing->readRegion({0, 0, 2, 2}, nullptr, 63).error, Error::LimitExceeded);

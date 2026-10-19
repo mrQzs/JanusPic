@@ -280,6 +280,19 @@ Release CI 在既有测试后复用构建产物，先生成经过白名单与运
 - 独立复核修正 EXE 四段版本号被误传给三段资源校验接口的问题，使用真实 EXE 先复现拒绝，再以规范化版本通过核验；显式与默认快捷方式图标分支均检查安装 EXE 资源。新增默认关联及 UserChoice 快照断言，不伪造受保护的 UserChoice hash。
 - 工作流 YAML 解析通过，安装门禁仅在 Release 执行。脚本日志：`build/snow-installer-final-script-tests.log`。本机没有运行实际安装器；生产安装／升级／卸载是否通过，必须等待本阶段提交的远端门禁结果。上一提交 `83de078` 的 Debug／Release 构建成功、测试失败，另列第三十四阶段修复，不能把当前本地通过表述为 master CI 全绿。
 
+## 第三十四阶段：修复远端 Debug／Release 测试驱动
+
+针对 `83de078` 远端测试的三个失败保留并复现原始证据。两项精确后备测试用 `QRect(INT_MAX, 0, 1, 1)` 表达极端坐标，但 Qt 6.10.1 Debug 构造器先计算 `INT_MAX + 1`，在调用 JanusPic 前就断言终止。改用同一坐标的两个端点构造相同的一像素矩形，保留边界拒绝、零读取和预算断言，没有修改生产校验逻辑。
+
+未保存保护的保存测试使用 `QFileDialog::selectFile()`；窗口可见且文件名输入框持有焦点时，Qt 会保留原来的建议文件名。强制该焦点后复现“导航成功但 edited.png 不存在”，日志确认实际选中 a_safe.png。成功和失败保存用例改为设置实际文件名输入框，并在确认前断言完整目标路径；原有像素、源文件不变、修改状态及导航断言全部保留。
+
+## 第三十四阶段验证
+
+- Debug 两项原始用例均以 Qt 溢出断言失败；修复后 **2/2 CTest 通过**，内部 **51 + 53 项通过、0 跳过**，耗时 **6.02 秒**。只针对这两项构建／运行 Debug，没有宣称完整 Debug 回归通过。
+- Release 保存两条业务路径修复后 **4/4 通过**（含初始化／清理），完整未保存保护目标通过。最后全量 Release CTest **280 项中 279 项通过、1 项原生拖放门禁跳过**，耗时 **54.75 秒**。lupdate 后目录哈希不变；没有修改产品代码或界面文案。
+- 日志：`build/ci-stage34-debug-red.log`、`build/ci-stage34-debug-green-details.log`、`build/snow-toolbar-release/unsaved-focus-evidence/red-focused.txt`、`build/snow-toolbar-release/unsaved-focus-evidence/green-ctest.log`、`build/ci-stage34-full-release-ctest.log`。
+- 新提交 `ce2b695` 的 CI 在启动第一个 runner 前被 GitHub Actions 预算拦截，无执行步骤；不是本地修复的远端验证结果。账户 runner 清点发现 4 个 Linux 与 2 个 macOS，均绑定其他仓库，JanusPic 没有可用的 Windows runner。最新 master 全绿和第三十三阶段的实际安装门禁仍待恢复托管额度或配置合适的 Windows runner。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。

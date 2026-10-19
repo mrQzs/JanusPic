@@ -169,8 +169,10 @@ private slots:
         const auto disk = ExactImagePyramid::create(created.backing, options); QVERIFY(disk);
         const auto over = disk->readRegionDetailed(0, {0, 0, 512, 512});
         QCOMPARE(over.error, Error::LimitExceeded); QVERIFY(over.image.isNull()); QCOMPARE(over.io.metadataBytesRead, qint64(0));
+        // The endpoint constructor preserves INT_MAX without overflowing x + width.
+        const QPoint farRight(std::numeric_limits<int>::max(), 0);
         for (const auto region : {QRect{}, QRect(-1, 0, 1, 1), QRect(0, 0, 513, 1), QRect(599, 0, 2, 1),
-                                 QRect(std::numeric_limits<int>::max(), 0, 1, 1)}) {
+                                 QRect(farRight, farRight)}) {
             const auto result = disk->readRegionDetailed(0, region);
             QCOMPARE(result.error, Error::InvalidInput); QVERIFY(result.image.isNull()); QCOMPARE(result.io.pixelBytesRead, qint64(0));
         }
