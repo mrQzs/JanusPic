@@ -63,9 +63,9 @@ class DocumentBackingRequest {
         }
         // Compact display storage; neither the result nor an adopted proof
         // may retain the original image owner through this preview.
-        const auto small = image.width() > 512 || image.height() > 512
+        const auto previewSource = image.width() > 512 || image.height() > 512
             ? image.scaled(QSize(512, 512), Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
-        out.preview = small.convertToFormat(QImage::Format_ARGB32_Premultiplied).copy();
+        out.preview = previewSource.convertToFormat(QImage::Format_ARGB32_Premultiplied).copy();
         out.preview.setDevicePixelRatio(1);
         if ((cancel && cancel->load(std::memory_order_relaxed)) || out.preview.isNull()) {
             out.result.backing.reset();

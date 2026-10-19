@@ -27,7 +27,8 @@ public:
                       const QList<janus::core::RecentEntry>& recent,
                       janus::plugin::IPluginManager* plugins,
                       Page initialPage = Page::Properties,
-                      QWidget* parent = nullptr);
+                      QWidget* parent = nullptr,
+                      QSize sourcePixelSize = {});
 
 signals:
     void openRequested(const QString& path);   // 历史页打开某文件
@@ -37,7 +38,7 @@ signals:
 private:
     QWidget* buildPropertiesPage(const QString& fileName,
                                  const janus::core::ImageMetadata& meta,
-                                 const QImage& image);
+                                 const QImage& image, QSize sourcePixelSize);
     QWidget* buildHistoryPage(const QList<janus::core::RecentEntry>& recent);
     QWidget* buildPluginsPage(janus::plugin::IPluginManager* plugins);
 

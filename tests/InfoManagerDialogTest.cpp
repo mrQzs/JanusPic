@@ -76,6 +76,30 @@ private slots:
     void rail_switchesStack();
     void properties_withImageShowsHistogram();
     void properties_noImageHidesAside();
+    void properties_previewUsesOriginalDimensions() {
+        QImage preview(64, 48, QImage::Format_ARGB32);
+        preview.fill(Qt::red);
+        ui::InfoManagerDialog dialog(QStringLiteral("large.tif"), {}, preview, {}, nullptr,
+            ui::InfoManagerDialog::Page::Properties, nullptr, QSize(48000, 32000));
+        const auto* dims = dialog.findChild<QLabel*>(QStringLiteral("propDims"));
+        QVERIFY(dims);
+        QVERIFY(dims->text().contains(QStringLiteral("48000 × 32000")));
+        const auto* label = dialog.findChild<QLabel*>(QStringLiteral("propHistogramLabel"));
+        QVERIFY(label);
+        QCOMPARE(label->text(), qtTrId("直方图 · RGB（预览采样）"));
+        const auto* histogram = dialog.findChild<ui::HistogramView*>();
+        QVERIFY(histogram);
+        QCOMPARE(histogram->histogram().total, 64u * 48u);
+    }
+    void propertiesMetadataOnlyDoesNotInventAHistogram() {
+        ui::InfoManagerDialog dialog(QStringLiteral("exact.tif"), {}, {}, {}, nullptr,
+            ui::InfoManagerDialog::Page::Properties, nullptr, QSize(3000, 2000));
+        const auto* dims = dialog.findChild<QLabel*>(QStringLiteral("propDims"));
+        QVERIFY(dims && dims->text().contains(QStringLiteral("3000 × 2000")));
+        QVERIFY(!dialog.findChild<QWidget*>(QStringLiteral("propAside"))->isHidden());
+        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("propHistogramLabel"))->isHidden());
+        QVERIFY(dialog.findChild<ui::HistogramView*>()->isHidden());
+    }
     void history_doubleClickFileEmitsOpen();
     void history_doubleClickGroupHeaderNoOpen();
     void history_clearEmitsAndEmptiesTree();
@@ -146,6 +170,7 @@ void InfoManagerDialogTest::properties_withImageShowsHistogram() {
     QCOMPARE(histo->histogram().total, 256u);
     auto* dims = dlg.findChild<QLabel*>(QStringLiteral("propDims"));
     QVERIFY(dims && dims->text().contains(QStringLiteral("16 × 16")));
+    QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("propHistogramLabel"))->text(), qtTrId("直方图 · RGB"));
     auto* aside = dlg.findChild<QWidget*>(QStringLiteral("propAside"));
     QVERIFY(aside && !aside->isHidden());
 }

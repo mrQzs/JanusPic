@@ -1,0 +1,289 @@
+#include "janus/ui/MainWindow.h"
+#include "janus/ui/IImageEditUiService.h"
+#include "janus/core/CoreContext.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/core/IDocumentPixelStorage.h"
+#include "janus/core/ExactImageBackingProof.h"
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/plugin/ServiceLocator.h"
+#include "ImageView.h"
+
+#include <QtTest>
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QFile>
+#include <QFileSystemWatcher>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QTimer>
+
+namespace janus::ui {
+namespace {
+class Config final : public base::IConfigStore {
+public:
+    QVariant get(const QString& key, const QVariant& fallback = {}) const override { return values.value(key, fallback); }
+    void set(const QString& key, const QVariant& value) override { values.insert(key, value); }
+    void remove(const QString& key) override { values.remove(key); }
+    void sync() override {}
+    QHash<QString, QVariant> values;
+};
+QImage pixels(Qt::GlobalColor color) {
+    QImage image(64, 48, QImage::Format_RGBA64);
+    image.fill(color);
+    image.setColorSpace(QColorSpace::SRgb);
+    image.setDotsPerMeterX(4724);
+    image.setText(QStringLiteral("caption"), QStringLiteral("exact edited pixels"));
+    return image;
+}
+struct Env {
+    QTemporaryDir temp;
+    Config cfg;
+    core::CoreContext ctx{&base::Logger::instance(), &cfg};
+    std::unique_ptr<MainWindow> window;
+    IImageEditUiService* edit = nullptr;
+    QString path;
+    Env() {
+        cfg.set(QStringLiteral("perf/gpuCanvas"), false);
+        ctx.registerBuiltinImageSources();
+        window = std::make_unique<MainWindow>(&ctx);
+        edit = ctx.services()->get<IImageEditUiService>();
+        path = temp.filePath(QStringLiteral("source.png"));
+        if (!pixels(Qt::blue).save(path)) qFatal("Could not create source fixture");
+        ctx.document()->open(path);
+    }
+};
+}
+
+class MainWindowPixelStorageTest final : public QObject {
+    Q_OBJECT
+    static core::EditorSession& editor(Env& e) { return *e.window->m_editorSession; }
+    static bool ready(Env& e) {
+        const bool ok = QTest::qWaitFor([&] {
+            return editor(e).recoverableSnapshot(e.ctx.document()->stateRevision()).isValid();
+        }, 5000);
+        // These tests isolate explicit output/storage operations from directory
+        // navigation policy when the accepted source file is later deleted.
+        if (ok && e.window->m_dirWatcher)
+            e.window->m_dirWatcher->removePaths(e.window->m_dirWatcher->directories());
+        return ok;
+    }
+    static bool spill(Env& e, quint64 id) {
+        auto& session = editor(e);
+        const auto revision = e.ctx.document()->stateRevision();
+        const auto created = session.prepareBacking(id, revision).createBacking();
+        if (!created.succeeded() || !session.attachBacking(created, revision)) return false;
+        const bool released = session.releaseCpu(session.prepareCpuRelease(id, revision), revision);
+        e.window->refreshUndoActions();
+        return released;
+    }
+    static void cancelNextRestore(MainWindow* window, bool* canceled) {
+        QTimer::singleShot(0, window, [window, canceled] {
+            auto* progress = window->findChild<QProgressDialog*>(QStringLiteral("exactPixelRestoreProgress"));
+            if (!progress) return;
+            auto* button = progress->findChild<QPushButton*>();
+            if (!button) return;
+            *canceled = true;
+            button->click();
+        });
+    }
+private slots:
+    void editedSnapshotCopyAndSaveUseTransientExactPixels() {
+        Env e; QVERIFY(ready(e));
+        const QImage edited = pixels(Qt::red);
+        QVERIFY(e.edit->applyImage(edited));
+        auto& session = editor(e);
+        QVERIFY(spill(e, session.storageStats().currentStateId));
+        const auto version = session.version();
+        const auto state = session.storageStats();
+        QVERIFY(QFile::remove(e.path));
+        const auto snapshot = e.edit->captureSnapshot();
+        QVERIFY(snapshot.isValid());
+        QCOMPARE(snapshot.image, edited);
+        QCOMPARE(snapshot.image.format(), edited.format());
+        QCOMPARE(snapshot.image.colorSpace(), edited.colorSpace());
+        QCOMPARE(snapshot.image.text(QStringLiteral("caption")), edited.text(QStringLiteral("caption")));
+        QCOMPARE(snapshot.version, version);
+        QVERIFY(session.isModified());
+        QVERIFY(!session.storageStats().currentResident);
+        QVERIFY(e.window->m_undoAct->isEnabled());
+
+        e.window->onCopyImage();
+        const QImage copied = QGuiApplication::clipboard()->image();
+        QCOMPARE(copied.size(), edited.size());
+        QCOMPARE(copied.pixelColor(0, 0), QColor(Qt::red));
+        QVERIFY(!session.storageStats().currentResident);
+        QCOMPARE(session.version(), version);
+        QCOMPARE(session.storageStats().currentStateId, state.currentStateId);
+
+        const QString output = e.temp.filePath(QStringLiteral("output"));
+        QVERIFY(QDir().mkpath(output));
+        e.cfg.set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("custom"));
+        e.cfg.set(QStringLiteral("ui/quickSaveDirPath"), output);
+        e.cfg.set(QStringLiteral("ui/general/confirmOverwrite"), false);
+        e.window->onQuickSaveTo(QStringLiteral("png"));
+        const QImage saved(QDir(output).filePath(QStringLiteral("source.png")));
+        QCOMPARE(saved.size(), edited.size());
+        QCOMPARE(saved.pixelColor(0, 0), QColor(Qt::red));
+        QVERIFY(!session.isModified());
+        QVERIFY(!session.storageStats().currentResident);
+        QCOMPARE(session.version(), version);
+        QVERIFY(session.canUndo());
+    }
+    void canceledRestoreAndHistoryMoveDoNotChangeState() {
+        Env e; QVERIFY(ready(e));
+        const auto original = editor(e).storageStats().currentStateId;
+        QVERIFY(e.edit->applyImage(pixels(Qt::red)));
+        QVERIFY(spill(e, original));
+        QVERIFY(spill(e, editor(e).storageStats().currentStateId));
+        const auto version = editor(e).version();
+        const auto current = editor(e).storageStats().currentStateId;
+        bool canceled = false;
+        cancelNextRestore(e.window.get(), &canceled);
+        QVERIFY(!e.edit->captureSnapshot().isValid());
+        QVERIFY(canceled);
+        QCOMPARE(editor(e).version(), version);
+        QVERIFY(!editor(e).storageStats().currentResident);
+        canceled = false;
+        cancelNextRestore(e.window.get(), &canceled);
+        QVERIFY(!e.edit->undo());
+        QVERIFY(canceled);
+        QCOMPARE(editor(e).version(), version);
+        QCOMPARE(editor(e).storageStats().currentStateId, current);
+        QVERIFY(editor(e).isModified());
+        QVERIFY(e.edit->undo());
+        QVERIFY(!editor(e).isModified());
+        QCOMPARE(e.edit->currentImage().pixelColor(0, 0), QColor(Qt::blue));
+        QVERIFY(e.edit->redo());
+        QVERIFY(editor(e).isModified());
+        QCOMPARE(e.edit->currentImage().pixelColor(0, 0), QColor(Qt::red));
+    }
+    void navigationInvalidatesAnOutstandingRestore() {
+        Env e; QVERIFY(ready(e));
+        QVERIFY(spill(e, editor(e).storageStats().currentStateId));
+        const auto version = editor(e).version();
+        QTimer::singleShot(0, e.window.get(), [&] { e.ctx.document()->close(); });
+        const auto result = e.window->ensureFullCurrentImage();
+        QVERIFY(!result.fullAvailable);
+        QVERIFY(result.image.isNull());
+        QVERIFY(!e.edit->isCurrent(version));
+        QTRY_COMPARE(editor(e).state(), core::EditorSession::State::Closed);
+    }
+    void destroyedWindowCannotAcceptOrResetMemberGuards_data() {
+        QTest::addColumn<QString>("operation");
+        QTest::newRow("plugin snapshot") << QStringLiteral("snapshot");
+        QTest::newRow("oriented output") << QStringLiteral("oriented");
+        QTest::newRow("quick save guard") << QStringLiteral("save");
+    }
+    void destroyedWindowCannotAcceptOrResetMemberGuards() {
+        QFETCH(QString, operation);
+        Env e; QVERIFY(ready(e));
+        QVERIFY(spill(e, editor(e).storageStats().currentStateId));
+        QPointer<MainWindow> guard(e.window.get());
+        QTimer::singleShot(0, e.window.get(), [&] { e.window.reset(); });
+        if (operation == QLatin1String("snapshot")) QVERIFY(!e.edit->captureSnapshot().isValid());
+        else if (operation == QLatin1String("oriented")) QVERIFY(!e.window->ensureFullOrientedCurrentImage().fullAvailable);
+        else e.window->onQuickSaveTo(QStringLiteral("png"));
+        QVERIFY(!guard);
+    }
+    void corruptBackingDoesNotFallBackToOriginalFile() {
+        Env e; QVERIFY(ready(e));
+        QVERIFY(e.edit->applyImage(pixels(Qt::red)));
+        QVERIFY(spill(e, editor(e).storageStats().currentStateId));
+        const auto snapshot = editor(e).recoverableSnapshot(e.ctx.document()->stateRevision());
+        QFile file(snapshot.backing->filePath());
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write("corrupt") > 0); file.close();
+        QVERIFY(!e.edit->captureSnapshot().isValid());
+        QCOMPARE(editor(e).version(), snapshot.version);
+        QVERIFY(editor(e).isModified());
+        QVERIFY(!editor(e).storageStats().currentResident);
+        QVERIFY(editor(e).canUndo());
+    }
+    void backedCacheReopenRestoresDeletedSourceIntoNewBaseOnly() {
+        Env e; QVERIFY(ready(e));
+        auto* storage = dynamic_cast<core::IDocumentPixelStorage*>(e.ctx.document());
+        QVERIFY(storage);
+        const QImage golden = e.ctx.document()->currentImage();
+        const auto proof = core::ExactImageBackingProof::create(golden);
+        QVERIFY(proof.succeeded());
+        const auto docResult = storage->prepareExactBacking().acceptProof(*proof.proof);
+        const auto editorResult = editor(e).prepareBacking(editor(e).storageStats().currentStateId,
+            e.ctx.document()->stateRevision()).acceptProof(*proof.proof);
+        QVERIFY(storage->attachExactBacking(docResult));
+        QVERIFY(editor(e).attachBacking(editorResult, e.ctx.document()->stateRevision()));
+        QVERIFY(storage->releaseCpuPixels(storage->prepareCpuRelease()));
+        QVERIFY(editor(e).releaseCpu(editor(e).prepareCpuRelease(editor(e).storageStats().currentStateId,
+            e.ctx.document()->stateRevision()), e.ctx.document()->stateRevision()));
+        QVERIFY(e.ctx.document()->open(e.path));
+        QVERIFY(ready(e));
+        QVERIFY(!editor(e).recoverableSnapshot(e.ctx.document()->stateRevision()).fullResolution);
+        QVERIFY(e.ctx.document()->currentIsDownscaled());
+        const auto revision = e.ctx.document()->stateRevision();
+        QVERIFY(QFile::remove(e.path));
+        const auto restored = e.edit->captureSnapshot();
+        QVERIFY(restored.isValid());
+        QCOMPARE(restored.image, golden);
+        QVERIFY(restored.fullResolution);
+        QVERIFY(!editor(e).isModified());
+        QVERIFY(!editor(e).canUndo());
+        QCOMPARE(e.ctx.document()->stateRevision(), revision);
+        QVERIFY(!storage->pixelStorageState().fullImageResident);
+        QVERIFY(e.ctx.document()->currentIsDownscaled()); // Document/cache were not refilled.
+    }
+    void beforeAfterRestoresOriginalAndReleasesViewLeaseOnClose() {
+        Env e; QVERIFY(ready(e));
+        const auto original = editor(e).storageStats().currentStateId;
+        QVERIFY(e.edit->applyImage(pixels(Qt::red)));
+        QVERIFY(spill(e, original));
+        const auto version = editor(e).version();
+        QVERIFY(e.window->m_beforeAfterAct->isEnabled());
+        bool canceled = false;
+        cancelNextRestore(e.window.get(), &canceled);
+        e.window->m_beforeAfterAct->setChecked(true);
+        QVERIFY(canceled);
+        QVERIFY(!e.window->m_beforeAfterAct->isChecked());
+        QVERIFY(!e.window->m_view->compareEnabled());
+        e.window->m_beforeAfterAct->setChecked(true);
+        QVERIFY(e.window->m_view->compareEnabled());
+        QCOMPARE(e.window->m_view->compareBeforeDisplayForTest().pixelColor(0, 0), QColor(Qt::blue));
+        QVERIFY(editor(e).originalImage().isNull());
+        QCOMPARE(editor(e).version(), version);
+        e.window->m_beforeAfterAct->setChecked(false);
+        QVERIFY(!e.window->m_view->compareEnabled());
+        QVERIFY(e.window->m_view->compareBeforeDisplayForTest().isNull());
+    }
+    void orientedOutputUsesTransformCapturedBeforeRestore() {
+        Env e; QVERIFY(ready(e));
+        QVERIFY(spill(e, editor(e).storageStats().currentStateId));
+        e.window->m_view->rotateRight();
+        const auto version = editor(e).version();
+        QTimer::singleShot(0, e.window.get(), [&] { e.window->m_view->rotateRight(); });
+        const auto result = e.window->ensureFullOrientedCurrentImage();
+        QVERIFY(result.fullAvailable);
+        QCOMPARE(result.image.size(), QSize(48, 64));
+        QCOMPARE(e.window->m_view->rotation(), 180);
+        QCOMPARE(result.version, version);
+        QVERIFY(!editor(e).storageStats().currentResident);
+    }
+    void reentrantCompareToggleDoesNotLeaveCheckedAction() {
+        Env e; QVERIFY(ready(e));
+        QVERIFY(e.edit->applyImage(pixels(Qt::red)));
+        QVERIFY(spill(e, editor(e).storageStats().currentStateId));
+        QVERIFY(e.window->m_beforeAfterAct->isEnabled());
+        bool attempted = false;
+        QTimer::singleShot(0, e.window.get(), [&] {
+            attempted = true;
+            e.window->m_beforeAfterAct->setChecked(true);
+        });
+        QVERIFY(e.edit->captureSnapshot().isValid());
+        QVERIFY(attempted);
+        QVERIFY(!e.window->m_beforeAfterAct->isChecked());
+        QVERIFY(!e.window->m_view->compareEnabled());
+    }
+};
+}
+QTEST_MAIN(janus::ui::MainWindowPixelStorageTest)
+#include "MainWindowPixelStorageTest.moc"

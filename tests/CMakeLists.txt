@@ -679,6 +679,13 @@ add_executable(tMainWindowEditorSession MainWindowEditorSessionTest.cpp)
 target_link_libraries(tMainWindowEditorSession PRIVATE janus::janus-ui
     janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
 add_test(NAME MainWindowEditorSession COMMAND tMainWindowEditorSession)
+add_executable(tMainWindowPixelStorage MainWindowPixelStorageTest.cpp)
+target_include_directories(tMainWindowPixelStorage PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tMainWindowPixelStorage PRIVATE janus::janus-ui
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME MainWindowPixelStorage COMMAND tMainWindowPixelStorage)
+set_tests_properties(MainWindowPixelStorage PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 foreach(_daily_test DailyMode Unsaved)
     add_executable(tMainWindow${_daily_test} MainWindow${_daily_test}Test.cpp)
     target_link_libraries(tMainWindow${_daily_test} PRIVATE janus::janus-ui

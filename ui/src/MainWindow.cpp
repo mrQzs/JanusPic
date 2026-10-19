@@ -73,6 +73,7 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/IDocumentPixelStorage.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/IImagePyramid.h"
 #include "janus/core/ImageExportSafety.h"
@@ -150,6 +151,10 @@
 #include <QPropertyAnimation>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
+#include <QScopeGuard>
+#include <QProgressDialog>
+#include <QEventLoop>
+#include <optional>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStringList>
@@ -174,6 +179,46 @@ constexpr int kThumbSizeMax     = 256;
 constexpr auto kThumbSizeKey    = "ui/thumbnailSize";
 constexpr auto kHudEnabledKey   = "ui/hudEnabled";
 constexpr int  kRecentMenuMax   = 12;   // 最近文件子菜单最多直显条数（更多见浏览历史）
+
+// Existing editing plugins synchronously request pixels. Keep that ABI while
+// doing exact file I/O on a worker. Only immutable leases cross the thread;
+// the caller validates its editor/document ticket after the nested event loop.
+template<class Work>
+auto restorePixelLease(QWidget* window, Work work)
+    -> std::optional<decltype(work(static_cast<const std::atomic_bool*>(nullptr)))> {
+    using Result = decltype(work(static_cast<const std::atomic_bool*>(nullptr)));
+    const QPointer<QWidget> owner(window);
+    const auto canceled = std::make_shared<std::atomic_bool>(false);
+    QEventLoop loop;
+    QFutureWatcher<Result> watcher; // No parent: destroying the window must not delete stack objects.
+    QPointer<QProgressDialog> progress = new QProgressDialog(
+        qtTrId("正在恢复完整图像…"), qtTrId("取消"), 0, 0, window);
+    progress->setObjectName(QStringLiteral("exactPixelRestoreProgress"));
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setMinimumDuration(150);
+    QObject::connect(progress, &QProgressDialog::canceled, &loop, [&] {
+        canceled->store(true, std::memory_order_relaxed);
+        loop.quit();
+    });
+    QObject::connect(window, &QObject::destroyed, &loop, [&] {
+        canceled->store(true, std::memory_order_relaxed);
+        loop.quit();
+    });
+    QObject::connect(&watcher, &QFutureWatcher<Result>::finished, &loop, &QEventLoop::quit);
+    watcher.setFuture(QtConcurrent::run([work = std::move(work), canceled] {
+        return work(canceled.get());
+    }));
+    // Dispatch completion through the event loop, even for a tiny file; queued
+    // close/cancel/navigation events can invalidate the operation before commit.
+    loop.exec();
+    if (progress) delete progress.data();
+    if (!owner || canceled->load(std::memory_order_relaxed) || !watcher.isFinished()) {
+        canceled->store(true, std::memory_order_relaxed);
+        return std::nullopt;
+    }
+    try { return watcher.result(); }
+    catch (...) { return std::nullopt; }
+}
 
 QList<QRect> availableScreenGeometries() {
     QList<QRect> geometries;
@@ -477,17 +522,26 @@ public:
     bool applyImage(const QImage& image) override {
         // Compatibility for immediate GUI actions, not delayed work.
         if (image.isNull()) return false;
-        return applyImage(image, captureSnapshot().version);
+        const QPointer<ImageEditUiService> self(this);
+        const auto snapshot = captureSnapshot();
+        return self && snapshot.isValid() && self->applyImage(image, snapshot.version);
     }
 
     janus::core::EditorSnapshot captureSnapshot() const override {
         if (QThread::currentThread() != thread() || !m_window) return {};
-        if (!m_window->ensureFullCurrentImage().fullAvailable) return {};
-        if (m_window->m_view)
-            if (auto* animation = m_window->m_view->animPlayback()) animation->pause();
-        auto* doc = m_window->m_ctx ? m_window->m_ctx->document() : nullptr;
-        return doc ? m_window->m_editorSession->snapshot(doc->stateRevision())
-                   : janus::core::EditorSnapshot{};
+        const QPointer<MainWindow> window(m_window);
+        const auto full = window->ensureFullCurrentImage();
+        if (!window || !full.fullAvailable) return {};
+        if (window->m_view)
+            if (auto* animation = window->m_view->animPlayback()) animation->pause();
+        auto* doc = window->m_ctx ? window->m_ctx->document() : nullptr;
+        const auto metadata = doc ? window->m_editorSession->recoverableSnapshot(doc->stateRevision())
+                                  : janus::core::EditorPixelSnapshot{};
+        if (!metadata.isValid() || metadata.version != full.version) return {};
+        // Preserve the plugin ABI. Only this returned snapshot owns the
+        // materialized pixels; backed-only session/history owners stay released.
+        return {full.image, metadata.path, metadata.page, metadata.fullResolution,
+                metadata.animated, metadata.version};
     }
 
     bool isCurrent(const janus::core::EditorVersion& expected) const override {
@@ -515,8 +569,9 @@ public:
                               std::function<void(const QRect&)> done) override {
         if (QThread::currentThread() != thread() || !m_window || !m_window->m_view || !done)
             return false;
+        const QPointer<ImageEditUiService> self(this);
         const auto snapshot = captureSnapshot();
-        if (!snapshot.isValid()) return false;
+        if (!self || !snapshot.isValid()) return false;
         ImageView* view = m_window->m_view;
         if (view->cropSelectionActive()) return false;
 
@@ -1509,8 +1564,11 @@ void MainWindow::setTrayAvailabilityProbe(std::function<bool()> probe) {
 
 void MainWindow::requestQuit() {
     if (m_editPromptActive || m_saveInProgress) return;
+    const QPointer<MainWindow> self(this);
     m_quitting = true;
-    if (close()) qApp->quit();
+    const bool accepted = close();
+    if (!self) return;
+    if (accepted) qApp->quit();
     else m_quitting = false;
 }
 
@@ -2507,7 +2565,7 @@ void MainWindow::refreshDailyActions() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const bool ready = doc && doc->isOpen()
-        && m_editorSession->snapshot(doc->stateRevision()).isValid();
+        && m_editorSession->recoverableSnapshot(doc->stateRevision()).isValid();
     for (const char* key : {"fit", "actual", "zoomIn", "zoomOut", "rotateLeft", "rotateRight"}) {
         if (auto* a = m_dailyActions.value(QLatin1String(key))) a->setEnabled(ready);
     }
@@ -2536,7 +2594,7 @@ void MainWindow::refreshQuickEditActions() {
             ? qtTrId("编辑 · 未保存") : qtTrId("编辑"));
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     const bool ready = doc && doc->isOpen()
-        && m_editorSession->snapshot(doc->stateRevision()).isValid();
+        && m_editorSession->recoverableSnapshot(doc->stateRevision()).isValid();
     bool anyEnabled = false;
     for (const auto& tool : kQuickEditTools) {
         const QString id = QString::fromLatin1(tool.commandId);
@@ -2942,61 +3000,104 @@ void MainWindow::updateMenuBarGradient() {
     bar->setStyleSheet(qss);
 }
 
-// R1/T2.4:全尺寸保证——现帧非降采样直接返回(动画帧经 view 分支,
-// QMovie 不入缓存 downscaled 恒 false);降采样态忙光标同步全解,成功后
-// 更新视图(保持缩放/中心不 refit——setImage 会重排,此处直写显示基)
-// 并重置撤销基态(Codex 设计门:undo 回全尺寸)。失败不动现态。
+// Return a transient exact lease for a released editor state. Only a newly
+// opened preview is promoted to a full editor baseline; existing edits/history
+// are never reset or repopulated just because an output operation needs pixels.
 MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
     if (QThread::currentThread() != thread() || m_editorSourceChanging) return {};
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    if (!doc || !doc->isOpen()) return {QImage(), false};
-    const auto snapshot = m_editorSession->snapshot(doc->stateRevision());
+    if (!doc || !doc->isOpen()) return {};
+    const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
     if (!snapshot.isValid()) return {};
-    if (snapshot.fullResolution) return {snapshot.image, true};
-    const QScopedValueRollback presenting(m_editorSourceChanging, true);
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    const QImage full = doc->decodeCurrentFullSync();
-    QApplication::restoreOverrideCursor();
+    if (snapshot.fullResolution && !snapshot.image.isNull())
+        return {snapshot.image, true, snapshot.version};
+
+    const QPointer<MainWindow> self(this);
+    const bool previous = std::exchange(m_editorSourceChanging, true);
+    const auto presenting = qScopeGuard([self, previous] {
+        if (self) self->m_editorSourceChanging = previous;
+    });
+    auto stillCurrent = [&] {
+        if (!self) return false;
+        auto* currentDoc = self->m_ctx ? self->m_ctx->document() : nullptr;
+        return currentDoc == doc && currentDoc && currentDoc->isOpen()
+            && self->m_editorSession->isCurrent(snapshot.version, currentDoc->stateRevision())
+            && self->m_editorSession->storageStats().currentStateId == snapshot.stateId;
+    };
+    QImage full;
+    if (snapshot.fullResolution) {
+        const auto restored = restorePixelLease(this, [snapshot](const std::atomic_bool* cancel) {
+            return snapshot.materialize(cancel);
+        });
+        if (!stillCurrent() || !restored) return {};
+        if (restored->succeeded()) full = restored->image;
+    } else if (auto* storage = dynamic_cast<core::IDocumentPixelStorage*>(doc);
+               storage && storage->pixelStorageState().exactBackingAvailable) {
+        // A backed cache hit opens with a bounded preview. Restore the accepted
+        // document file, including after deletion of the original source path.
+        const auto request = storage->preparePixelRestore();
+        if (!request.isValid()) return {};
+        const auto restored = restorePixelLease(this, [request](const std::atomic_bool* cancel) {
+            return request.materialize(cancel);
+        });
+        if (!stillCurrent() || !restored) return {};
+        full = storage->acceptPixelRestore(*restored);
+    } else {
+        // Existing decoder contract for ordinary previews/native providers.
+        // DocumentSession is GUI-thread owned; this legacy call is not moved
+        // into the exact-file worker or used for a backed state.
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        full = doc->decodeCurrentFullSync();
+        QApplication::restoreOverrideCursor();
+        if (!self) return {};
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        // The legacy decoder advances the document revision on success. Its
+        // preview editor must still be unchanged; promoteFullResolution then
+        // explicitly adopts that new decoded revision. A backing restore above
+        // never has this exception and must match the captured revision exactly.
+        if (currentDoc != doc || !currentDoc || !currentDoc->isOpen()
+            || currentDoc->currentPath() != snapshot.path || currentDoc->currentPage() != snapshot.page
+            || currentDoc->stateRevision() < snapshot.version.document
+            || m_editorSession->version() != snapshot.version
+            || m_editorSession->storageStats().currentStateId != snapshot.stateId) return {};
+    }
     if (full.isNull()) {
-        // R1 复核(中):全屏下状态栏隐藏,提示叠加全局气泡保证可见。
         const QString msg = qtTrId("原图无法完整解码,已取消以避免输出缩小图");
         statusBar()->showMessage(msg, 5000);
         if (isFullScreen() && m_view)
             QToolTip::showText(m_view->mapToGlobal(m_view->rect().center()), msg, m_view);
-        return {snapshot.image, false};
+        return {};
     }
+    if (snapshot.fullResolution) return {full, true, snapshot.version};
     if (!m_editorSession->promoteFullResolution(full, snapshot.version, doc->stateRevision()))
         return {};
+    const auto version = m_editorSession->version();
     invalidateApngCandidate();
-    // R1 复核(高):setImage 会复位旋转/翻转并按默认策略 refit——旋转态下
-    // 复制/打印会输出未旋转图且视图跳变。P13 记忆包夹:替换前记录,替换后
-    // 还原缩放/旋转/翻转(不依赖锁定开关)。
     if (m_view) {
-        // R1 终审(中):就地快照包夹,不走 P13 记忆(perImageView 关闭时
-        // remember/restore no-op,旋转会丢)。
         m_view->captureReplaceState();
         m_view->setImage(full);
         m_view->restoreReplaceState();
     }
     refreshUndoActions();
-    return {full, true};
+    return {full, true, version};
 }
 
 MainWindow::EnsureFullResult MainWindow::ensureFullOrientedCurrentImage() {
-    const auto full = ensureFullCurrentImage();
-    if (!full.fullAvailable || full.image.isNull()) return {};
-    if (!m_view) return full;
-
-    // Match ImageView's source-to-display orientation, without reading its
-    // preview, rendered framebuffer, or optional CPU source image.
+    const QPointer<MainWindow> self(this);
+    // View transforms do not advance EditorVersion. Capture them before the
+    // nested restore so an output cannot silently acquire a later orientation.
     QTransform orientation;
-    if (m_view->rotation()) orientation.rotate(m_view->rotation());
-    if (m_view->flippedH()) orientation.scale(-1, 1);
-    if (m_view->flippedV()) orientation.scale(1, -1);
+    if (m_view) {
+        if (m_view->rotation()) orientation.rotate(m_view->rotation());
+        if (m_view->flippedH()) orientation.scale(-1, 1);
+        if (m_view->flippedV()) orientation.scale(1, -1);
+    }
+    const auto full = ensureFullCurrentImage();
+    if (!self || !full.fullAvailable || full.image.isNull()) return {};
     QImage image = orientation.isIdentity()
         ? full.image : full.image.transformed(orientation, Qt::FastTransformation);
     const bool available = !image.isNull();
-    return {std::move(image), available};
+    return {std::move(image), available, full.version};
 }
 
 // R1/T2.5:喂解码视口提示(物理像素=视口×DPR;高 DPI 下不糊)。降采样
@@ -3569,10 +3670,22 @@ bool MainWindow::moveEditorHistory(bool redo) {
     if (m_editorSourceChanging || m_editPromptActive || m_saveInProgress) return false;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || !m_view) return false;
-    const QImage image = redo ? m_editorSession->redo(doc->stateRevision())
-                              : m_editorSession->undo(doc->stateRevision());
-    if (image.isNull()) return false;
-    const QScopedValueRollback presenting(m_editorSourceChanging, true);
+    const auto request = redo ? m_editorSession->prepareRedo(doc->stateRevision())
+                              : m_editorSession->prepareUndo(doc->stateRevision());
+    if (!request.isValid()) return false;
+    const QPointer<MainWindow> self(this);
+    const bool previous = std::exchange(m_editorSourceChanging, true);
+    const auto presenting = qScopeGuard([self, previous] {
+        if (self) self->m_editorSourceChanging = previous;
+    });
+    const auto restored = request.snapshot().image.isNull()
+        ? restorePixelLease(this, [request](const std::atomic_bool* cancel) { return request.restore(cancel); })
+        : std::optional<core::EditorStateResult>(request.restore());
+    if (!self || !restored) return false;
+    auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+    if (currentDoc != doc || !currentDoc || !currentDoc->isOpen()
+        || !m_editorSession->commitHistoryMove(*restored, currentDoc->stateRevision())) return false;
+    const QImage image = restored->image();
     invalidateApngCandidate();
     m_view->setImage(image);
     refreshUndoActions();
@@ -3596,7 +3709,7 @@ bool MainWindow::applyEditorImage(const QImage& image, const janus::core::Editor
 void MainWindow::refreshUndoActions() {
     setWindowModified(m_editorSession->isModified());
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    const bool ready = doc && m_editorSession->snapshot(doc->stateRevision()).isValid();
+    const bool ready = doc && m_editorSession->recoverableSnapshot(doc->stateRevision()).isValid();
     if (m_undoAct) m_undoAct->setEnabled(ready && m_editorSession->canUndo());
     if (m_redoAct) m_redoAct->setEnabled(ready && m_editorSession->canRedo());
     refreshBeforeAfterAction();   // 片F5:对比可用性随编辑历史/文档态同步联动
@@ -3610,17 +3723,40 @@ void MainWindow::refreshUndoActions() {
 void MainWindow::onBeforeAfterToggled(bool on) {
     if (!m_view) return;
     if (on) {
-        const QImage before = m_editorSession->originalImage();
-        if (before.isNull()) {   // 无原图可比:回退勾选,不进对比态
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (m_editorSourceChanging || !doc || !doc->isOpen()) {
+            const QSignalBlocker block(m_beforeAfterAct);
+            if (m_beforeAfterAct) m_beforeAfterAct->setChecked(m_view->compareEnabled());
+            return;
+        }
+        const auto snapshot = m_editorSession->originalSnapshot(doc->stateRevision());
+        const QPointer<MainWindow> self(this);
+        const bool previous = std::exchange(m_editorSourceChanging, true);
+        const auto presenting = qScopeGuard([self, previous] {
+            if (self) self->m_editorSourceChanging = previous;
+        });
+        const auto restored = snapshot.image.isNull()
+            ? restorePixelLease(this, [snapshot](const std::atomic_bool* cancel) { return snapshot.materialize(cancel); })
+            : std::optional<core::ExactImageBacking::ImageResult>(snapshot.materialize());
+        if (!self) return;
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        const bool current = currentDoc == doc && currentDoc && currentDoc->isOpen()
+            && m_beforeAfterAct && m_beforeAfterAct->isChecked()
+            && m_editorSession->isCurrent(snapshot.version, currentDoc->stateRevision())
+            && m_editorSession->originalSnapshot(currentDoc->stateRevision()).stateId == snapshot.stateId;
+        const QImage before = current && restored && restored->succeeded() ? restored->image : QImage{};
+        if (before.isNull()) {
             QSignalBlocker block(m_beforeAfterAct);
             if (m_beforeAfterAct) m_beforeAfterAct->setChecked(false);
             m_view->setCompareEnabled(false);
+            m_view->setCompareBefore({});
             return;
         }
         m_view->setCompareBefore(before);
         m_view->setCompareEnabled(true);
     } else {
         m_view->setCompareEnabled(false);
+        m_view->setCompareBefore({});
     }
 }
 
@@ -3630,7 +3766,7 @@ void MainWindow::onBeforeAfterToggled(bool on) {
 void MainWindow::refreshBeforeAfterAction() {
     if (!m_beforeAfterAct) return;
     const bool avail = m_editorSession->canUndo()
-                       && !m_editorSession->originalImage().isNull()
+                       && m_editorSession->originalAvailable()
                        && m_ctx && m_ctx->document() && m_ctx->document()->isOpen();
     m_beforeAfterAct->setEnabled(avail);
     if (!avail && (m_beforeAfterAct->isChecked() ||
@@ -4424,15 +4560,25 @@ void MainWindow::openInfoManager(int initialPage) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     QString fileName;
     QImage  image;
+    QSize sourcePixelSize;
     if (doc && doc->isOpen()) {
         fileName = QFileInfo(doc->currentPath()).fileName();
-        image    = doc->currentImage();
+        const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
+        if (snapshot.isValid() && snapshot.fullResolution) {
+            sourcePixelSize = snapshot.backing ? snapshot.backing->descriptor().size : snapshot.image.size();
+            image = snapshot.image;
+            if (image.isNull() && m_view) image = m_view->currentSourceImage();
+        } else {
+            image = doc->currentImage();
+            sourcePixelSize = documentPixelSize(doc);
+        }
+        if (sourcePixelSize.isEmpty()) sourcePixelSize = documentPixelSize(doc);
     }
     const QList<janus::core::RecentEntry> recent =
         m_recent ? m_recent->entries() : QList<janus::core::RecentEntry>{};
 
     InfoManagerDialog dlg(fileName, m_currentMeta, image, recent, m_pluginManager,
-                          static_cast<InfoManagerDialog::Page>(initialPage), this);
+                          static_cast<InfoManagerDialog::Page>(initialPage), this, sourcePixelSize);
     connect(&dlg, &InfoManagerDialog::openRequested, this,
             [this](const QString& p) { openPath(p); });
     connect(&dlg, &InfoManagerDialog::clearHistoryRequested, this, [this]() {
@@ -4465,25 +4611,30 @@ bool MainWindow::confirmLeaveEditedImage() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc) return false;
     const auto expected = m_editorSession->version();
-    const QScopedValueRollback promptGuard(m_editPromptActive, true);
-    QMessageBox box(QMessageBox::Warning, qtTrId("保留编辑结果"),
+    const QPointer<MainWindow> self(this);
+    const bool previous = std::exchange(m_editPromptActive, true);
+    const auto promptGuard = qScopeGuard([self, previous] {
+        if (self) self->m_editPromptActive = previous;
+    });
+    QPointer<QMessageBox> box = new QMessageBox(QMessageBox::Warning, qtTrId("保留编辑结果"),
                     QStringLiteral("%1\n%2")
                         .arg(qtTrId("当前图片有未保存的编辑。离开前要保存副本吗？"),
                              qtTrId("保存副本不会自动覆盖原文件。")),
                     QMessageBox::NoButton, this);
-    box.setObjectName(QStringLiteral("unsavedEditsBox"));
-    auto* save = box.addButton(qtTrId("保存副本…"), QMessageBox::AcceptRole);
+    const auto deleteBox = qScopeGuard([box] { if (box) delete box.data(); });
+    box->setObjectName(QStringLiteral("unsavedEditsBox"));
+    auto* save = box->addButton(qtTrId("保存副本…"), QMessageBox::AcceptRole);
     save->setObjectName(QStringLiteral("saveEditedCopy"));
-    auto* discard = box.addButton(qtTrId("放弃编辑"), QMessageBox::DestructiveRole);
+    auto* discard = box->addButton(qtTrId("放弃编辑"), QMessageBox::DestructiveRole);
     discard->setObjectName(QStringLiteral("discardEdits"));
-    auto* cancel = box.addButton(QMessageBox::Cancel);
+    auto* cancel = box->addButton(QMessageBox::Cancel);
     cancel->setObjectName(QStringLiteral("cancelLeaveEditedImage"));
-    box.setDefaultButton(save);
-    box.setEscapeButton(cancel);
-    box.exec();
-    if (!m_editorSession->isCurrent(expected, doc->stateRevision())) return false;
-    if (box.clickedButton() == discard) return true;
-    return box.clickedButton() == save && saveCurrentCopy();
+    box->setDefaultButton(save);
+    box->setEscapeButton(cancel);
+    box->exec();
+    if (!self || !box || !m_editorSession->isCurrent(expected, doc->stateRevision())) return false;
+    if (box->clickedButton() == discard) return true;
+    return box->clickedButton() == save && saveCurrentCopy();
 }
 
 void MainWindow::onSafeSaveAs() {
@@ -4493,7 +4644,11 @@ void MainWindow::onSafeSaveAs() {
 
 bool MainWindow::saveCurrentCopy() {
     if (m_saveInProgress) return false;
-    const QScopedValueRollback saveGuard(m_saveInProgress, true);
+    const QPointer<MainWindow> self(this);
+    const bool previous = std::exchange(m_saveInProgress, true);
+    const auto saveGuard = qScopeGuard([self, previous] {
+        if (self) self->m_saveInProgress = previous;
+    });
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return false;
     // R1/T2.4:像素外流入口先过全尺寸保证(降采样帧不得静默落盘)。
@@ -4501,7 +4656,7 @@ bool MainWindow::saveCurrentCopy() {
     if (!full.fullAvailable) return false;   // 已提示,零降级输出
     const QImage img = full.image;
     if (img.isNull()) return false;
-    const auto expected = m_editorSession->version();
+    const auto expected = full.version;
     const QString sourcePath = m_editorSession->path();
 
     // Suggest a save path next to the original with "_safe" suffix
@@ -4709,7 +4864,11 @@ void MainWindow::onSetLockScreenBackground() {
 
 void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (m_editPromptActive || m_saveInProgress) return;
-    const QScopedValueRollback saveGuard(m_saveInProgress, true);
+    const QPointer<MainWindow> self(this);
+    const bool previous = std::exchange(m_saveInProgress, true);
+    const auto saveGuard = qScopeGuard([self, previous] {
+        if (self) self->m_saveInProgress = previous;
+    });
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
     // 与安全另存一致;R1/T2.4:像素外流先过全尺寸保证。
@@ -4717,7 +4876,7 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (!full.fullAvailable) return;
     const QImage img = full.image;
     if (img.isNull()) return;
-    const auto expected = m_editorSession->version();
+    const auto expected = full.version;
 
     // Quick-save is intentionally dialog-free. Preserve that contract while
     // preventing JPG from revealing hidden RGB behind a cutout: transparently

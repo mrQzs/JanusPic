@@ -30,7 +30,8 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
                                      const QList<janus::core::RecentEntry>& recent,
                                      janus::plugin::IPluginManager* plugins,
                                      Page initialPage,
-                                     QWidget* parent)
+                                     QWidget* parent,
+                                     QSize sourcePixelSize)
     : QDialog(parent) {
     setWindowTitle(qtTrId("信息与管理"));
     resize(760, 520);
@@ -48,7 +49,7 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
 
     m_stack = new QStackedWidget(this);
     m_stack->setObjectName(QStringLiteral("infoStack"));
-    m_stack->addWidget(buildPropertiesPage(fileName, meta, image));  // 0
+    m_stack->addWidget(buildPropertiesPage(fileName, meta, image, sourcePixelSize));  // 0
     m_stack->addWidget(buildHistoryPage(recent));                    // 1
     m_stack->addWidget(buildPluginsPage(plugins));                   // 2
     body->addWidget(m_stack, 1);
@@ -65,7 +66,7 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
 
 QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
                                                 const janus::core::ImageMetadata& meta,
-                                                const QImage& image) {
+                                                const QImage& image, QSize sourcePixelSize) {
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("infoPropertiesPage"));
     auto* body = new QHBoxLayout(page);
@@ -85,7 +86,10 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     auto* dims = new QLabel(aside);
     dims->setObjectName(QStringLiteral("propDims"));
     dims->setAlignment(Qt::AlignCenter);
-    auto* histLbl = new QLabel(qtTrId("直方图 · RGB"), aside);
+    const QSize pixelSize = sourcePixelSize.isEmpty() ? image.size() : sourcePixelSize;
+    auto* histLbl = new QLabel(pixelSize != image.size()
+        ? qtTrId("直方图 · RGB（预览采样）") : qtTrId("直方图 · RGB"), aside);
+    histLbl->setObjectName(QStringLiteral("propHistogramLabel"));
     auto* histo = new HistogramView(aside);
     auto* tags = new QLabel(aside);
     tags->setObjectName(QStringLiteral("propTags"));
@@ -98,15 +102,21 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     col->addWidget(tags);
     col->addStretch(1);
 
-    if (image.isNull()) {
+    if (image.isNull() && pixelSize.isEmpty()) {
         aside->setVisible(false);
     } else {
-        const QImage t = image.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        thumb->setPixmap(QPixmap::fromImage(t));
-        const double mp = double(image.width()) * double(image.height()) / 1.0e6;
+        const double mp = double(pixelSize.width()) * double(pixelSize.height()) / 1.0e6;
         dims->setText(QStringLiteral("%1 × %2（%3 MP）")
-                          .arg(image.width()).arg(image.height()).arg(mp, 0, 'f', 1));
-        histo->setImage(image);
+                          .arg(pixelSize.width()).arg(pixelSize.height()).arg(mp, 0, 'f', 1));
+        if (!image.isNull()) {
+            const QImage t = image.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            thumb->setPixmap(QPixmap::fromImage(t));
+            histo->setImage(image);
+        } else {
+            thumb->hide();
+            histLbl->hide();
+            histo->hide();
+        }
         tags->setText(deriveTags(meta, fileName).join(QStringLiteral(" · ")));
     }
     body->addWidget(aside);
@@ -117,7 +127,7 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     scroll->setWidgetResizable(true);
     auto* inner = new QWidget;
     auto* vbox = new QVBoxLayout(inner);
-    if (image.isNull())
+    if (image.isNull() && pixelSize.isEmpty())
         vbox->addWidget(new QLabel(qtTrId("无打开图像"), inner));
     else if (meta.isEmpty())
         vbox->addWidget(new QLabel(qtTrId("此图片无 EXIF 信息"), inner));

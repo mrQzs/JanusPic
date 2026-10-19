@@ -80,6 +80,7 @@ class JANUS_UI_API MainWindow final : public QMainWindow {
     Q_OBJECT
     friend class ThumbnailStripUiService;
     friend class ImageEditUiService;   // P11：编辑服务读/换当前显示图
+    friend class MainWindowPixelStorageTest;
 public:
     explicit MainWindow(janus::core::ICoreContext* ctx,
                         janus::plugin::IPluginManager* pluginManager = nullptr,
@@ -95,7 +96,11 @@ public:
     // R1/T2.4:全尺寸保证通道——像素外流/进编辑的 8 入口统一收口
     // (SafeSave/QuickSave/打印/复制/壁纸/编辑服务/undo 基态/编辑对话框)。
     // fullAvailable=false(超限/损坏)时敏感入口**中止并提示,零静默降级**。
-    struct EnsureFullResult { QImage image; bool fullAvailable = false; };
+    struct EnsureFullResult {
+        QImage image;
+        bool fullAvailable = false;
+        janus::core::EditorVersion version;
+    };
     EnsureFullResult ensureFullCurrentImage();
 
     // Full editor pixels with the current view rotation/flips for pixel output.
