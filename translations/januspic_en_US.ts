@@ -8445,41 +8445,41 @@
         <translation>Capture Full Screen</translation>
     </message>
     <message id="截图失败">
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="266"/>
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="286"/>
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="320"/>
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="362"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="267"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="287"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="321"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="363"/>
         <source></source>
         <translation>Screenshot Failed</translation>
     </message>
     <message id="找不到可用的主窗口">
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="267"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="268"/>
         <source></source>
         <translation>Could not find the main window</translation>
     </message>
     <message id="正在处理截图">
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="271"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="272"/>
         <source></source>
         <translation>Processing Screenshot</translation>
     </message>
     <message id="上一张截图正在保存，请稍候。">
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="272"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="273"/>
         <source></source>
         <translation>The previous screenshot is still being saved. Please wait.</translation>
     </message>
     <message id="保存截图时发生未知错误">
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="310"/>
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="332"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="311"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="333"/>
         <source></source>
         <translation>An unexpected error occurred while saving the screenshot</translation>
     </message>
     <message id="截图已保留，未切换当前图片：%1">
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="353"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="354"/>
         <source></source>
         <translation>Screenshot kept without changing the current image: %1</translation>
     </message>
     <message id="无法在 JanusPic 中打开截图">
-        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="363"/>
+        <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="364"/>
         <source></source>
         <translation>Could not open the screenshot in JanusPic</translation>
     </message>

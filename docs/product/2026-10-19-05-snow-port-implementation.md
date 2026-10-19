@@ -241,6 +241,14 @@ Windows 主 EXE 新增独立 VERSIONINFO，文件版本和产品版本从 CMake 
 
 审计另确认：设置登记的图片类型图标与主 EXE 图标用途不同；同一用户的单实例通道也不区分程序目录，新启动的副本可能把图片交给仍在运行的旧实例。确认用户实际看到的版本，需要同时核对关联命令、目标文件和运行进程路径。安装器使用固定 AppId 和正式用户注册表键，临时安装目录不能隔离真实安装；完整升级、卸载和旧实例转发仍应在一次性虚拟机验收。
 
+## 第三十一阶段：更新与截图的未保存保护回归
+
+扩展既有主窗口未保存测试：启动检查和设置内检查两个更新入口，各覆盖取消安装前的编辑提示及安装器启动失败。验证文档版本、像素、导航位置和撤销历史保持不变；启动入口在准备启动的冻结期间拒绝编辑、撤销、切图和退出。取消或失败后再次退出仍必须弹出未保存提示，防止残留授权跳过下一次保护。
+
+截图用同一插件实现注册真实命令，在截图像素交付边界注入合成图像并立即销毁采集会话，随后执行真实后台 PNG 保存、剪贴板写入和主窗口切图确认。取消切图后，截图副本与剪贴板仍可用，原编辑图和历史不变；等待超过原采集定时器后，也没有晚到采集或选择框。插件仅增加一行私有 friend 供测试访问，没有改变 SDK、对象布局或生产行为。
+
+更新用例在已有信号边界提供结果，并使用不允许下载或启动的本地文件，验证真实 UI 连接及失败恢复；不运行安装器。设置窗口异步 pending 期间拒绝关闭、安装成功后的实际退出、真实桌面采集仍未在本阶段验收，底层更新器与截图采集专项继续独立执行。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
@@ -424,6 +432,13 @@ Windows 主 EXE 新增独立 VERSIONINFO，文件版本和产品版本从 CMake 
 - 构建／依赖脚本 **68 项通过**；依赖边界 **843 个 C/C++ 文件、0 例外**；英文 **1979 条完整**，重复 lupdate 无变化。本阶段没有新增界面文案。
 - 新便携包 **177 个文件**、解压约 **82.6 MiB**、ZIP 约 **35.9 MiB**；直接校验 ZIP 内主 EXE 的版本和七种图标尺寸，便携目录主 EXE 与完整构建 SHA256 一致。产物：`build/snow-artifact-identity-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。
 - 日志：`build/snow-artifact-identity-full-build.log`、`build/snow-artifact-identity-full-tests.log`、`build/snow-artifact-identity-script-tests.log`、`build/snow-artifact-identity-portable-smoke.log`。本阶段没有运行正式签名发布、真实安装／升级／卸载，远端 CI 仍按最新提交独立跟进。
+
+## 第三十一阶段验证
+
+- 完整 Release 构建成功，全量 CTest **279/279 通过**，耗时 **56.19 秒**。既有主窗口未保存目标扩展至 **19 项通过、0 跳过**，新增 5 个业务分支，没有增加 CTest 目标数；独立 Qt-only 三项相关目标也通过。
+- 没有发现新的产品缺陷。截图插件仅加入测试 friend，英文目录只更新这行插入后的源码位置；**1979 条**译文内容保持不变，lupdate 幂等。依赖边界 **843 个 C/C++ 文件、0 例外**，差异空白检查通过。
+- 最终本地便携包仍为 **177 个文件**、解压约 **82.6 MiB**、ZIP 约 **35.9 MiB**，再次校验 ZIP 主 EXE 的版本与全部图标尺寸。产物：`build/snow-daily-final-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。
+- 日志：`build/snow-guard-branches-full-build.log`、`build/snow-guard-branches-full-tests.log`、`build/snow-guard-branches-full-tests-detail.log`、`build/snow-daily-final-portable-smoke.log`。远端 CI 继续跟踪最新提交，不以旧提交的成功代替当前版本，也不把本地目标全部通过等同于全部需求或分支覆盖。
 
 ## 尚未纳入本批
 

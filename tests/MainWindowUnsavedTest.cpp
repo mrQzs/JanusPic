@@ -8,18 +8,44 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IImageSource.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "UpdateChecker.h"
+// Use the actual plugin and import path, replacing only the captured-pixels
+// boundary. No plugin command, save worker, or host guard is mocked.
+#include "../plugins/screenshot/src/ScreenshotPlugin.cpp"
 
 #include <QtTest>
 #include <QAction>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QScopeGuard>
+#include <QStatusBar>
 #include <future>
 
 using namespace janus;
 namespace {
+struct ScreenshotPluginTestAccess {
+    static bool deliverWithoutScreenAcquisition(ScreenshotPlugin& plugin,
+                                                const QImage& image) {
+        auto* session = plugin.m_capture.data();
+        if (!session || !session->isActive()) return false;
+        const QPointer<ui::ScreenshotSession> lifetime(session);
+        // Called synchronously after the real command returns, before the
+        // acquisition timer can run. Deliver through the real Qt connection,
+        // then destroy the session to cancel its timer and restore its owner.
+        session->captured(image);
+        plugin.destroyCapture();
+        return lifetime.isNull();
+    }
+};
+QObject* childWithClass(QObject* root, const char* name) {
+    for (QObject* object : root->findChildren<QObject*>())
+        if (object->inherits(name)) return object;
+    return nullptr;
+}
 QImage tile(Qt::GlobalColor color) {
     QImage image(64, 48, QImage::Format_ARGB32);
     image.fill(color);
@@ -107,6 +133,205 @@ class MainWindowUnsavedTest final : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs); }
+    void updateCancellationAndLaunchFailureKeepDocument_data() {
+        QTest::addColumn<bool>("settings");
+        QTest::addColumn<bool>("cancel");
+        QTest::newRow("startup-cancel") << false << true;
+        QTest::newRow("startup-launch-failure") << false << false;
+        QTest::newRow("settings-cancel") << true << true;
+        QTest::newRow("settings-launch-failure") << true << false;
+    }
+    void updateCancellationAndLaunchFailureKeepDocument() {
+        QFETCH(bool, settings);
+        QFETCH(bool, cancel);
+        Env e;
+        const QString a = e.image("a.png"), b = e.image("b.png");
+        e.window.openImage(a); QVERIFY(e.ready(a)); QVERIFY(e.modify());
+        e.window.show();
+        const auto version = e.edit->captureSnapshot().version;
+        const quint64 revision = e.ctx.document()->stateRevision();
+        const int index = e.ctx.navigator()->index();
+        const QString oldAppVersion = QCoreApplication::applicationVersion();
+        const auto restoreVersion = qScopeGuard([&] {
+            QCoreApplication::setApplicationVersion(oldAppVersion);
+        });
+        QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+        e.cfg.set("update/endpoint", QUrl::fromLocalFile(
+            e.temp.filePath("absent-manifest.json")).toString());
+        e.cfg.set("update/checkOnLaunch", true);
+
+        int consentPrompts = 0, leavePrompts = 0, failures = 0;
+        bool exercised = false, invoked = true, frozen = false, cancelLaterQuit = false;
+        bool rejectedWhilePrompting = false;
+        bool frozenEditRejected = false, frozenUndoRejected = false;
+        bool frozenNavigationRejected = false, frozenQuitRejected = false;
+        QObject* installer = nullptr;
+        connect(e.window.statusBar(), &QStatusBar::messageChanged, &e.window,
+                [&](const QString& text) {
+            if (!text.contains(QStringLiteral("正在启动安装器"))) return;
+            frozen = true;
+            frozenEditRejected = !e.edit->applyImage(
+                tile(Qt::green), e.edit->captureSnapshot().version);
+            frozenUndoRejected = !e.edit->undo();
+            e.window.openImage(b);
+            frozenNavigationRejected = e.window.shownPathForTest() == a;
+            e.window.requestQuit();
+            frozenQuitRejected = e.window.isVisible();
+        });
+        DialogDriver driver([&](QWidget* d) {
+            if (auto* box = qobject_cast<QMessageBox*>(d)) {
+                if (box->objectName() == QStringLiteral("unsavedEditsBox")) {
+                    ++leavePrompts;
+                    rejectedWhilePrompting = !e.edit->applyImage(
+                        tile(Qt::green), e.edit->captureSnapshot().version);
+                    press(box, cancel || cancelLaterQuit ? "cancelLeaveEditedImage" : "discardEdits");
+                } else if (box->standardButtons().testFlag(QMessageBox::Yes)) {
+                    ++consentPrompts;
+                    box->button(QMessageBox::Yes)->click();
+                } else {
+                    ++failures;
+                    box->accept();
+                }
+                return;
+            }
+            if (!settings || exercised) return;
+            auto* check = d->findChild<QPushButton*>("checkUpdate");
+            if (!check) return;
+            exercised = true;
+            QTimer::singleShot(0, d, [&, d, check] {
+                check->click();
+                QObject* checker = childWithClass(d, "janus::ui::UpdateChecker");
+                // The local URL is deliberately rejected before any download.
+                // This creates the real UI-owned installer and its connections.
+                ui::UpdateRelease release;
+                release.version = QStringLiteral("999.1.0");
+                release.installer = {QUrl::fromLocalFile(e.temp.filePath("never-run.exe")),
+                                     QByteArray(64, 'a'), 1, QStringLiteral("authenticode")};
+                invoked = checker && QMetaObject::invokeMethod(checker, "releaseAvailable",
+                    Qt::DirectConnection, Q_ARG(janus::ui::UpdateRelease, release));
+                installer = childWithClass(d, "janus::ui::UpdateInstaller");
+                invoked = invoked && installer && QMetaObject::invokeMethod(installer, "ready",
+                    Qt::DirectConnection, Q_ARG(QString, e.temp.filePath("never-run.exe")));
+                // An unverified/nonexistent artifact cannot launch. A cancelled
+                // guard never attempts it; an approved guard fails and unfreezes.
+                if (auto* dialog = qobject_cast<QDialog*>(d)) dialog->reject();
+            });
+        });
+        if (settings) {
+            QVERIFY(QMetaObject::invokeMethod(&e.window, "onSettings"));
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(&e.window, "onLaunchUpdateCheck"));
+            QObject* checker = e.window.findChild<QObject*>("launchUpdateChecker");
+            QVERIFY(checker);
+            ui::UpdateRelease release;
+            release.version = QStringLiteral("999.1.0");
+            release.installer = {QUrl::fromLocalFile(e.temp.filePath("never-run.exe")),
+                                 QByteArray(64, 'a'), 1, QStringLiteral("authenticode")};
+            QVERIFY(QMetaObject::invokeMethod(checker, "releaseAvailable",
+                Qt::DirectConnection, Q_ARG(janus::ui::UpdateRelease, release)));
+            installer = childWithClass(&e.window, "janus::ui::UpdateInstaller");
+            QVERIFY(installer);
+            QVERIFY(QMetaObject::invokeMethod(installer, "ready", Qt::DirectConnection,
+                Q_ARG(QString, e.temp.filePath("never-run.exe"))));
+            exercised = true;
+        }
+        QVERIFY(exercised); QVERIFY(invoked); QVERIFY(!driver.expired);
+        QCOMPARE(consentPrompts, 1); QCOMPARE(leavePrompts, 1);
+        QCOMPARE(failures, cancel ? 1 : 2);
+        QVERIFY(rejectedWhilePrompting);
+        QCOMPARE(e.ctx.document()->stateRevision(), revision);
+        QCOMPARE(e.edit->captureSnapshot().version, version);
+        QCOMPARE(e.ctx.navigator()->index(), index);
+        QCOMPARE(e.window.shownPathForTest(), a);
+        QCOMPARE(e.edit->currentImage(), tile(Qt::red));
+        QVERIFY(e.window.isVisible()); QVERIFY(e.window.isWindowModified());
+        if (!settings && !cancel) {
+            QVERIFY(frozen); QVERIFY(frozenEditRejected); QVERIFY(frozenUndoRejected);
+            QVERIFY(frozenNavigationRejected); QVERIFY(frozenQuitRejected);
+        } else {
+            QVERIFY(!frozen);
+        }
+        // A rejected/failed update must also clear its exit approval, so the
+        // next explicit quit still protects these same unsaved pixels.
+        cancelLaterQuit = true;
+        e.window.requestQuit();
+        QCOMPARE(leavePrompts, 2);
+        QVERIFY(e.window.isVisible()); QVERIFY(e.window.isWindowModified());
+        // Both cancellation and launch failure must leave normal editing and
+        // its original history usable, without marking the image as saved.
+        QVERIFY(e.edit->undo()); QCOMPARE(e.edit->currentImage(), tile(Qt::blue));
+        QVERIFY(!e.window.isWindowModified());
+        QVERIFY(e.edit->redo()); QCOMPARE(e.edit->currentImage(), tile(Qt::red));
+        QVERIFY(e.window.isWindowModified());
+        QVERIFY(e.edit->applyImage(tile(Qt::green), e.edit->captureSnapshot().version));
+        QVERIFY(e.edit->undo()); QCOMPARE(e.edit->currentImage(), tile(Qt::red));
+    }
+    void cancelledScreenshotSwitchKeepsSavedCaptureAndEditHistory() {
+        Env e;
+        const QString a = e.image("a.png"); e.image("b.png");
+        e.window.openImage(a); QVERIFY(e.ready(a)); QVERIFY(e.modify());
+        e.window.show();
+        const auto version = e.edit->captureSnapshot().version;
+        const quint64 revision = e.ctx.document()->stateRevision();
+        const int index = e.ctx.navigator()->index();
+        ScreenshotPlugin plugin;
+        QVERIFY(plugin.initialize(&e.ctx));
+        const auto shutdown = qScopeGuard([&] { plugin.shutdown(); });
+        auto priorClipboard = std::make_unique<QMimeData>();
+        if (const QMimeData* current = QGuiApplication::clipboard()->mimeData()) {
+            for (const QString& format : current->formats())
+                priorClipboard->setData(format, current->data(format));
+            if (current->hasImage()) priorClipboard->setImageData(current->imageData());
+        }
+        const auto restoreClipboard = qScopeGuard([&] {
+            QGuiApplication::clipboard()->setMimeData(priorClipboard.release());
+        });
+        QString savedPath;
+        const auto removeOutput = qScopeGuard([&] {
+            if (!savedPath.isEmpty()) QFile::remove(savedPath);
+        });
+        connect(e.window.statusBar(), &QStatusBar::messageChanged, &e.window,
+                [&](const QString& message) {
+            const QString prefix = QStringLiteral("截图已保留，未切换当前图片：");
+            if (message.startsWith(prefix))
+                savedPath = QDir::fromNativeSeparators(message.mid(prefix.size()));
+        });
+        int prompts = 0;
+        DialogDriver driver([&](QWidget* d) {
+            if (press(d, "cancelLeaveEditedImage")) ++prompts;
+        });
+        // This is the same host command slot used by the actual plugin action.
+        // No event-loop turn occurs before replacing the screen-pixels result.
+        QVERIFY(QMetaObject::invokeMethod(&e.window, "onPluginCommand", Qt::DirectConnection,
+            Q_ARG(QString, QStringLiteral("com.janus.screenshot.capture-fullscreen"))));
+        const QImage captured = tile(Qt::yellow);
+        QVERIFY(ScreenshotPluginTestAccess::deliverWithoutScreenAcquisition(plugin, captured));
+        QVERIFY(e.window.isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!savedPath.isEmpty(), 5000);
+        QVERIFY(!driver.expired); QCOMPARE(prompts, 1);
+        QVERIFY(QFileInfo::exists(savedPath));
+        QCOMPARE(QImage(savedPath), captured);
+        QCOMPARE(QGuiApplication::clipboard()->image(), captured);
+        QCOMPARE(e.window.shownPathForTest(), a);
+        QCOMPARE(e.ctx.document()->currentPath(), a);
+        QCOMPARE(e.ctx.document()->stateRevision(), revision);
+        QCOMPARE(e.ctx.navigator()->index(), index);
+        QCOMPARE(e.edit->captureSnapshot().version, version);
+        QCOMPARE(e.edit->currentImage(), tile(Qt::red));
+        QVERIFY(e.window.isVisible()); QVERIFY(e.window.isWindowModified());
+        QVERIFY(e.edit->undo()); QCOMPARE(e.edit->currentImage(), tile(Qt::blue));
+        QVERIFY(!e.window.isWindowModified());
+        QVERIFY(e.edit->redo()); QCOMPARE(e.edit->currentImage(), tile(Qt::red));
+        QVERIFY(e.window.isWindowModified());
+        // Outlive the cancelled acquisition timer: no late real capture may
+        // replace the injected result or reopen a screenshot selector.
+        QTest::qWait(150);
+        QCOMPARE(prompts, 1);
+        for (QWidget* top : QApplication::topLevelWidgets())
+            QVERIFY(top->objectName() != QStringLiteral("screenshotCaptureOverlay"));
+        QCOMPARE(QGuiApplication::clipboard()->image(), captured);
+        QCOMPARE(QImage(savedPath), captured);
+    }
     void cancelledNavigationPreservesImageAndNavigator() {
         Env e;
         const auto a = e.image("a.png"); e.image("b.png");

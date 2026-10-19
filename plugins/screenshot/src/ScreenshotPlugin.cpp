@@ -137,6 +137,7 @@ public:
     }
 
 private:
+    friend struct ScreenshotPluginTestAccess;
     bool registerCommand(const QString& id, const QString& title,
                          const QString& shortcut, ScreenshotMode mode) {
         janus::plugin::Command command;
