@@ -3512,6 +3512,17 @@ foreach(_canvas_target IN LISTS _canvas_targets)
     endif()
 endforeach()
 
+# Daily workflow: actual crop/annotation/mosaic plugin dialogs, shared toolbar
+# and context-menu actions, host undo/redo, safe-copy UI and lossless reopen.
+add_executable(tMainWindowDailyEditChain MainWindowDailyEditChainTest.cpp)
+target_link_libraries(tMainWindowDailyEditChain PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tMainWindowDailyEditChain geometry annotation mosaic)
+add_test(NAME MainWindowDailyEditChain COMMAND tMainWindowDailyEditChain)
+set_tests_properties(MainWindowDailyEditChain PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
 # Test windows are often launched directly while reviewing a feature.  Give
 # them the same product icon so a runner is not mistaken for an old build or
 # an unrelated generic Qt application.  This only affects Windows test
