@@ -1,4 +1,5 @@
 #include "janus/core/EditorSession.h"
+#include "janus/core/ExactImageBackingProof.h"
 
 #include <QtTest>
 #include <QFile>
@@ -599,6 +600,163 @@ private slots:
         const auto afterAba = s.version();
         QVERIFY(!s.commitHistoryMove(fresh, 1)); // same current and neighbor IDs after undo-redo
         QCOMPARE(s.version(), afterAba);
+    }
+    void sharedProofPreservesOwnerIdentityAndExactState() {
+        QImage source(7, 5, QImage::Format_RGBA64);
+        source.fill(QColor::fromRgba64(12345, 23456, 34567, 45678));
+        source.setColorSpace(QColorSpace::DisplayP3);
+        source.setDevicePixelRatio(1.75);
+        source.setDotsPerMeterX(4724);
+        source.setOffset({2, -3});
+        source.setText(QStringLiteral("caption"), QStringLiteral("shared backing"));
+        EditorSession first, second;
+        first.opened(QStringLiteral("a.tif"), 2, source, true, 1);
+        second.opened(QStringLiteral("a.tif"), 2, source, true, 1);
+        const auto firstBefore = first.storageStats();
+        const auto secondBefore = second.storageStats();
+        const auto firstVersion = first.version();
+        const auto secondVersion = second.version();
+        const auto proof = ExactImageBackingProof::create(source);
+        QVERIFY(proof.succeeded());
+        const auto firstRequest = first.prepareBacking(firstBefore.currentStateId, 1);
+        const auto secondRequest = second.prepareBacking(secondBefore.currentStateId, 1);
+        const auto firstResult = std::async(std::launch::async, [firstRequest, proof] {
+            return firstRequest.acceptProof(*proof.proof);
+        }).get();
+        const auto secondResult = secondRequest.acceptProof(*proof.proof);
+        QVERIFY(firstResult.succeeded());
+        QVERIFY(secondResult.succeeded());
+        QCOMPARE(firstResult.backing(), proof.proof->backing());
+        QCOMPARE(secondResult.backing(), firstResult.backing());
+        QVERIFY(firstResult.image().isNull());
+        QVERIFY(secondResult.image().isNull());
+        // Shared source identity permits sharing a file, never session tickets.
+        QVERIFY(!first.attachBacking(secondResult, 1));
+        QVERIFY(!second.attachBacking(firstResult, 1));
+        QVERIFY(first.attachBacking(firstResult, 1));
+        QVERIFY(second.attachBacking(secondResult, 1));
+        QVERIFY(first.releaseCpu(first.prepareCpuRelease(firstBefore.currentStateId, 1), 1));
+        QVERIFY(second.releaseCpu(second.prepareCpuRelease(secondBefore.currentStateId, 1), 1));
+        QCOMPARE(first.version(), firstVersion);
+        QCOMPARE(second.version(), secondVersion);
+        QCOMPARE(first.storageStats().savedStateId, firstBefore.savedStateId);
+        QCOMPARE(second.storageStats().savedStateId, secondBefore.savedStateId);
+        QVERIFY(!first.isModified());
+        QVERIFY(!second.isModified());
+        const auto restored = first.recoverableSnapshot(1).materialize();
+        QVERIFY(restored.succeeded());
+        QCOMPARE(restored.image, source);
+        QCOMPARE(restored.image.format(), source.format());
+        QCOMPARE(restored.image.colorSpace(), source.colorSpace());
+        QCOMPARE(restored.image.devicePixelRatio(), source.devicePixelRatio());
+        QCOMPARE(restored.image.dotsPerMeterX(), source.dotsPerMeterX());
+        QCOMPARE(restored.image.offset(), source.offset());
+        QCOMPARE(restored.image.text(QStringLiteral("caption")), source.text(QStringLiteral("caption")));
+        QCOMPARE(second.recoverableSnapshot(1).materialize().image, source);
+    }
+    void sharedProofRejectsOtherSourceAndWrongTicketKind() {
+        const QImage source = tile(Qt::blue);
+        const auto proof = ExactImageBackingProof::create(source);
+        QVERIFY(proof.succeeded());
+        EditorSession copied;
+        copied.opened(QStringLiteral("same.png"), 0, source.copy(), true, 1);
+        const auto copiedVersion = copied.version();
+        const auto request = copied.prepareBacking(copied.storageStats().currentStateId, 1);
+        const auto wrongOwner = request.acceptProof(*proof.proof);
+        QVERIFY(!wrongOwner.succeeded());
+        QCOMPARE(wrongOwner.error(), ExactImageBacking::Error::InvalidInput);
+        QVERIFY(!copied.attachBacking(wrongOwner, 1));
+        QCOMPARE(copied.version(), copiedVersion);
+        QCOMPARE(copied.storageStats().backingBytes, 0);
+        QVERIFY(!EditorStateRequest{}.acceptProof(*proof.proof).succeeded());
+
+        EditorSession session;
+        session.opened(QStringLiteral("same.png"), 0, source, true, 1);
+        const auto originalId = session.storageStats().currentStateId;
+        QVERIFY(session.tryApply(tile(Qt::red), session.version(), 1));
+        const auto before = session.version();
+        const auto changedRequest = session.prepareBacking(session.storageStats().currentStateId, 1);
+        QVERIFY(!changedRequest.acceptProof(*proof.proof).succeeded());
+        const auto undo = session.prepareUndo(1);
+        QVERIFY(undo.isValid());
+        QVERIFY(!undo.acceptProof(*proof.proof).succeeded());
+        const auto originalResult = session.prepareBacking(originalId, 1).acceptProof(*proof.proof);
+        QVERIFY(originalResult.succeeded());
+        QVERIFY(session.attachBacking(originalResult, 1));
+        const auto release = session.prepareCpuRelease(originalId, 1);
+        QVERIFY(release.isValid());
+        QVERIFY(!release.acceptProof(*proof.proof).succeeded());
+        QCOMPARE(session.version(), before);
+        QCOMPARE(session.snapshot(1).image.pixelColor(0, 0), QColor(Qt::red));
+    }
+    void sharedProofCompletionStillChecksVersionAndStorageEpoch() {
+        const QImage source = tile(Qt::blue);
+        const auto proof = ExactImageBackingProof::create(source);
+        QVERIFY(proof.succeeded());
+        EditorSession session;
+        session.opened(QStringLiteral("source.png"), 0, source, true, 1);
+        const auto base = session.storageStats().currentStateId;
+        const auto oldRequest = session.prepareBacking(base, 1);
+        const auto oldResult = oldRequest.acceptProof(*proof.proof);
+        QVERIFY(oldResult.succeeded());
+        QVERIFY(session.tryApply(tile(Qt::red), session.version(), 1));
+        const auto version = session.version();
+        const auto current = session.storageStats().currentStateId;
+        QVERIFY(!session.attachBacking(oldResult, 1));
+        const auto late = oldRequest.acceptProof(*proof.proof);
+        QVERIFY(late.succeeded()); // Worker cannot inspect the live session.
+        QVERIFY(!session.attachBacking(late, 1));
+        const auto freshRequest = session.prepareBacking(base, 1);
+        const auto accepted = freshRequest.acceptProof(*proof.proof);
+        const auto duplicate = freshRequest.acceptProof(*proof.proof);
+        QVERIFY(session.attachBacking(accepted, 1));
+        QVERIFY(!session.attachBacking(duplicate, 1));
+        QVERIFY(session.releaseCpu(session.prepareCpuRelease(base, 1), 1));
+        QVERIFY(!session.attachBacking(duplicate, 1));
+        QCOMPARE(session.version(), version);
+        QCOMPARE(session.storageStats().currentStateId, current);
+        QVERIFY(session.isModified());
+        QCOMPARE(session.snapshot(1).image.pixelColor(0, 0), QColor(Qt::red));
+    }
+    void sharedProofCompletionDoesNotRetainProofOrSource() {
+        struct Allocation { uchar* bytes; std::shared_ptr<std::atomic_int> freed; };
+        const auto freed = std::make_shared<std::atomic_int>(0);
+        auto* allocation = new Allocation{new uchar[16 * 16 * 4], freed};
+        QImage source(allocation->bytes, 16, 16, 16 * 4, QImage::Format_ARGB32,
+            [](void* context) {
+                auto* data = static_cast<Allocation*>(context);
+                delete[] data->bytes;
+                ++*data->freed;
+                delete data;
+            }, allocation);
+        source.fill(Qt::blue);
+        EditorSession first, second;
+        first.opened(QStringLiteral("external"), 0, source, true, 1);
+        second.opened(QStringLiteral("external"), 0, source, true, 1);
+        auto proof = ExactImageBackingProof::create(source);
+        QVERIFY(proof.succeeded());
+        const QString file = proof.proof->backing()->filePath();
+        auto firstRequest = first.prepareBacking(first.storageStats().currentStateId, 1);
+        auto secondRequest = second.prepareBacking(second.storageStats().currentStateId, 1);
+        auto firstResult = firstRequest.acceptProof(*proof.proof);
+        auto secondResult = secondRequest.acceptProof(*proof.proof);
+        QVERIFY(first.attachBacking(firstResult, 1));
+        QVERIFY(second.attachBacking(secondResult, 1));
+        const auto firstRelease = first.prepareCpuRelease(first.storageStats().currentStateId, 1);
+        const auto secondRelease = second.prepareCpuRelease(second.storageStats().currentStateId, 1);
+        QVERIFY(first.releaseCpu(firstRelease, 1));
+        QVERIFY(second.releaseCpu(secondRelease, 1));
+        source = {};
+        firstRequest = {};
+        secondRequest = {};
+        QCOMPARE(freed->load(), 0); // Only the explicit short-lived proof pins the source.
+        proof = {};
+        QCOMPARE(freed->load(), 1); // Both completions and release tickets remain alive.
+        QVERIFY(QFile::exists(file));
+        const auto restored = first.recoverableSnapshot(1).materialize();
+        QVERIFY(restored.succeeded());
+        QCOMPARE(restored.image.pixelColor(0, 0), QColor(Qt::blue));
+        QCOMPARE(firstResult.backing(), secondResult.backing());
     }
     void newEditTruncatesBackedSavedRedoAndDelaysDeletionForLease() {
         EditorSession s; open(s);

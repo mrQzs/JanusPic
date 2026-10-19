@@ -1,6 +1,7 @@
 #pragma once
 
 #include "janus/core/ExactImageBacking.h"
+#include "janus/core/ExactImageBackingProof.h"
 #include "janus/core/FrameCache.h"
 #include <utility>
 
@@ -50,22 +51,18 @@ class DocumentBackingRequest {
     friend class DocumentSession;
     std::shared_ptr<const DocumentStorageIdentity> identity;
     QImage image;
-public:
-    bool isValid() const noexcept { return identity && !image.isNull(); }
-    // This request pins the original pixels. Destroy all copies after the
-    // worker finishes, before assessing actual CPU reclamation.
-    // options caps this current snapshot's file (default 4 GiB). Cache backing
-    // budgets are independent and may reject attach; neither limit accounts
-    // for external leases after eviction or guarantees process-wide reclamation.
-    DocumentBackingResult create(const ExactImageBacking::CreateOptions& options = {},
-                                 const std::atomic_bool* cancel = nullptr) const {
+    DocumentBackingResult complete(ExactImageBacking::CreateResult result, const std::atomic_bool* cancel) const {
         DocumentBackingResult out;
-        if (!isValid()) { out.result.error = ExactImageBacking::Error::InvalidInput; return out; }
         out.identity = identity;
-        out.result = ExactImageBacking::create(image, options, cancel);
+        out.result = std::move(result);
         if (!out.result.succeeded()) return out;
-        // Bound display storage independently of the source precision. Always
-        // detach even a small 8-bit input: this preview must not pin its buffer.
+        if (cancel && cancel->load(std::memory_order_relaxed)) {
+            out.result.backing.reset();
+            out.result.error = ExactImageBacking::Error::Canceled;
+            return out;
+        }
+        // Compact display storage; neither the result nor an adopted proof
+        // may retain the original image owner through this preview.
         const auto small = image.width() > 512 || image.height() > 512
             ? image.scaled(QSize(512, 512), Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
         out.preview = small.convertToFormat(QImage::Format_ARGB32_Premultiplied).copy();
@@ -77,6 +74,31 @@ public:
             out.preview = {};
         }
         return out;
+    }
+public:
+    bool isValid() const noexcept { return identity && !image.isNull(); }
+    // This request pins the original pixels. Destroy all copies after the
+    // worker finishes, before assessing actual CPU reclamation.
+    // options caps this current snapshot's file (default 4 GiB). Cache backing
+    // budgets are independent and may reject attach; neither limit accounts
+    // for external leases after eviction or guarantees process-wide reclamation.
+    DocumentBackingResult create(const ExactImageBacking::CreateOptions& options = {},
+                                 const std::atomic_bool* cancel = nullptr) const {
+        if (!isValid()) return complete({{}, ExactImageBacking::Error::InvalidInput, {}}, cancel);
+        return complete(ExactImageBacking::create(image, options, cancel), cancel);
+    }
+    // Worker-side adoption. Owner identity, metadata and the captured lease
+    // must match; equal dimensions, path or independently copied pixels do not
+    // suffice. Creates only the bounded preview, never another backing file.
+    // The result retains no proof/source lease; commit still validates this
+    // request's document/content/storage/cache identity.
+    DocumentBackingResult acceptProof(const ExactImageBackingProof& proof,
+                                     const std::atomic_bool* cancel = nullptr) const {
+        if (cancel && cancel->load(std::memory_order_relaxed))
+            return complete({{}, ExactImageBacking::Error::Canceled, {}}, cancel);
+        if (!isValid() || !proof.matchesSource(image))
+            return complete({{}, ExactImageBacking::Error::InvalidInput, {}}, cancel);
+        return complete({proof.backing(), ExactImageBacking::Error::None, {}}, cancel);
     }
 };
 

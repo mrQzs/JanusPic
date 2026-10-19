@@ -1,4 +1,5 @@
 #include "janus/core/EditorSession.h"
+#include "janus/core/ExactImageBackingProof.h"
 #include "EditUndoStack.h"
 
 #include <QThread>
@@ -55,6 +56,22 @@ EditorStateResult EditorStateRequest::createBacking(const ExactImageBacking::Cre
     data->backing = created.backing;
     data->error = created.error;
     data->message = created.message;
+    return result;
+}
+EditorStateResult EditorStateRequest::acceptProof(const ExactImageBackingProof& proof) const {
+    EditorStateResult result;
+    auto data = std::make_shared<EditorStateResult::Data>();
+    result.d = data;
+    if (!isValid() || kind() != Kind::AttachBacking || d->snapshot.image.isNull()
+        || !proof.matchesSource(d->snapshot.image)) {
+        data->message = QStringLiteral("The proof does not match this backing ticket's source.");
+        return result;
+    }
+    data->ticket = *d;
+    data->ticket.snapshot.image = {};
+    data->ticket.snapshot.backing.reset();
+    data->backing = proof.backing();
+    data->error = ExactImageBacking::Error::None;
     return result;
 }
 EditorStateResult EditorStateRequest::restore(const std::atomic_bool* cancel, qint64 budget) const {

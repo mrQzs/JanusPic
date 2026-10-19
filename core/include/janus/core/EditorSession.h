@@ -50,6 +50,7 @@ struct EditorPixelSnapshot {
 };
 
 class EditorStateResult;
+class ExactImageBackingProof;
 // Opaque value ticket: callers cannot substitute a different image/backing or
 // forge identities. Copies lease the captured pixels/file until released.
 class JANUS_CORE_API EditorStateRequest final {
@@ -62,6 +63,11 @@ public:
     EditorPixelSnapshot snapshot() const;
     EditorStateResult createBacking(const ExactImageBacking::CreateOptions& options = {},
                                    const std::atomic_bool* cancel = nullptr) const;
+    // Worker-side adoption of an exact file created from this captured Qt
+    // image owner. Different pixels/owners and non-attach tickets are rejected.
+    // The result keeps only the file and opaque identity, never proof/source;
+    // the session still validates its version/state/storage epoch at attach.
+    EditorStateResult acceptProof(const ExactImageBackingProof& proof) const;
     EditorStateResult restore(const std::atomic_bool* cancel = nullptr,
                              qint64 byteBudget = ExactImageBacking::DefaultMaximumBytes) const;
 private:

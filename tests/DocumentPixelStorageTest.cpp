@@ -330,6 +330,98 @@ private slots:
         QVERIFY(!f.doc.pixelStorageState().fullImageResident);
         QCOMPARE(f.registry.state->reads.load(), 2);
     }
+    void oneProofBacksDocumentAndEditedHistoryWithoutResettingEither() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        Fixture f;
+        QVERIFY(f.doc.open("shared-proof.test")); QTRY_VERIFY(f.doc.idleForDiagnostics());
+        const auto revision = f.doc.stateRevision();
+        const auto golden = f.doc.currentImage().copy();
+        core::EditorSession editor;
+        editor.opened(f.doc.currentPath(), 0, f.doc.currentImage(), true, revision);
+        const auto originalId = editor.storageStats().currentStateId;
+        auto edited = golden.copy(); edited.setPixelColor(10, 20, Qt::yellow);
+        QVERIFY(editor.tryApply(edited, editor.version(), revision));
+        const auto version = editor.version();
+        auto docRequest = f.doc.prepareExactBacking();
+        auto editorRequest = editor.prepareBacking(originalId, revision);
+        QVERIFY(docRequest.isValid()); QVERIFY(editorRequest.isValid());
+        core::ExactImageBacking::CreateOptions options; options.directory = directory.path();
+        auto proof = core::ExactImageBackingProof::create(f.doc.currentImage(), options);
+        QVERIFY(proof.succeeded());
+        const auto backing = proof.proof->backing();
+        auto documentResult = docRequest.acceptProof(*proof.proof);
+        auto editorResult = editorRequest.acceptProof(*proof.proof);
+        QVERIFY(documentResult.succeeded()); QVERIFY(editorResult.succeeded());
+        QCOMPARE(documentResult.backing(), backing);
+        QCOMPARE(editorResult.backing(), backing);
+        QCOMPARE(QDir(directory.path()).entryList(QDir::Files).size(), 1);
+        QVERIFY(f.doc.attachExactBacking(documentResult));
+        QVERIFY(editor.attachBacking(editorResult, revision));
+        docRequest = {}; editorRequest = {}; proof = {};
+        QVERIFY(f.doc.releaseCpuPixels(f.doc.prepareCpuRelease()));
+        QCOMPARE(f.registry.state->liveBuffers.load(), 1); // Editor history still owns the same original.
+        QVERIFY(editor.releaseCpu(editor.prepareCpuRelease(originalId, revision), revision));
+        QCOMPARE(f.registry.state->liveBuffers.load(), 0); // Neither completion pins source/proof.
+        QCOMPARE(f.doc.stateRevision(), revision); QCOMPARE(editor.version(), version);
+        QVERIFY(editor.isModified()); QVERIFY(editor.canUndo());
+        QCOMPARE(editor.snapshot(revision).image.pixelColor(10, 20), QColor(Qt::yellow));
+        QCOMPARE(editor.originalSnapshot(revision).backing, backing);
+        compareExact(f.doc.acceptPixelRestore(f.doc.preparePixelRestore().materialize()), golden);
+        const auto undo = editor.prepareUndo(revision).restore();
+        QVERIFY(undo.succeeded()); QVERIFY(editor.commitHistoryMove(undo, revision));
+        compareExact(editor.snapshot(revision).image, golden);
+        QCOMPARE(f.registry.state->reads.load(), 1);
+    }
+    void documentProofRejectsWrongOwnerEditsAndStaleCommit() {
+        Fixture f;
+        QVERIFY(f.doc.open("proof-identity.test")); QTRY_VERIFY(f.doc.idleForDiagnostics());
+        auto request = f.doc.prepareExactBacking();
+        const auto samePixels = f.doc.currentImage().copy();
+        auto copiedProof = core::ExactImageBackingProof::create(samePixels);
+        QVERIFY(copiedProof.succeeded());
+        QCOMPARE(request.acceptProof(*copiedProof.proof).error(), core::ExactImageBacking::Error::InvalidInput);
+        auto edited = f.doc.currentImage(); edited.setPixelColor(5, 6, Qt::red);
+        auto editedProof = core::ExactImageBackingProof::create(edited);
+        QVERIFY(editedProof.succeeded());
+        QVERIFY(!request.acceptProof(*editedProof.proof).succeeded());
+        auto proof = core::ExactImageBackingProof::create(f.doc.currentImage());
+        QVERIFY(proof.succeeded());
+        QVERIFY(!core::DocumentBackingRequest{}.acceptProof(*proof.proof).succeeded());
+        std::atomic_bool cancelled{true};
+        QCOMPARE(request.acceptProof(*proof.proof, &cancelled).error(), core::ExactImageBacking::Error::Canceled);
+        auto complete = request.acceptProof(*proof.proof);
+        QVERIFY(complete.succeeded());
+        const auto revision = f.doc.stateRevision();
+        QVERIFY(f.doc.open("proof-identity.test")); QTRY_VERIFY(f.doc.idleForDiagnostics());
+        QVERIFY(f.doc.stateRevision() > revision);
+        QVERIFY(!f.doc.attachExactBacking(complete));
+        QVERIFY(!f.doc.pixelStorageState().exactBackingAvailable);
+        QVERIFY(f.doc.pixelStorageState().fullImageResident);
+    }
+    void adoptedProofUsesCompactPreviewAndIndependentFileLease() {
+        Fixture f;
+        f.registry.state->size = {64, 64}; f.registry.state->deep = false;
+        f.registry.state->premultiplied = true; f.registry.state->customStride = 32768;
+        QVERIFY(f.doc.open("proof-stride.test")); QTRY_VERIFY(f.doc.idleForDiagnostics());
+        auto request = f.doc.prepareExactBacking();
+        auto proof = core::ExactImageBackingProof::create(f.doc.currentImage());
+        QVERIFY(proof.succeeded());
+        const QString path = proof.proof->backing()->filePath();
+        auto complete = request.acceptProof(*proof.proof);
+        QVERIFY(complete.succeeded()); QVERIFY(f.doc.attachExactBacking(complete));
+        request = {}; proof = {};
+        QVERIFY(f.doc.releaseCpuPixels(f.doc.prepareCpuRelease()));
+        QCOMPARE(f.registry.state->liveBuffers.load(), 0);
+        QCOMPARE(f.doc.pixelStorageState().residentBytes, 2 * 64 * 64 * 4);
+        QCOMPARE(f.doc.currentImage().bytesPerLine(), 256);
+        const auto restored = f.doc.acceptPixelRestore(f.doc.preparePixelRestore().materialize());
+        QCOMPARE(restored.bytesPerLine(), 32768);
+        f.doc.close(); f.doc.setCacheBudget(1024, 1024);
+        QVERIFY(QFileInfo::exists(path)); // Completed worker result still leases the file.
+        complete = {};
+        QVERIFY(!QFileInfo::exists(path)); // Restored QImage has no file dependency.
+        QVERIFY(!restored.isNull());
+    }
 };
 QTEST_GUILESS_MAIN(DocumentPixelStorageTest)
 #include "DocumentPixelStorageTest.moc"
