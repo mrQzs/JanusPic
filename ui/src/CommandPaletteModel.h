@@ -25,6 +25,7 @@ struct PaletteCommand {
     QPointer<QAction> action;     // 复用原动作；插件卸载时自动清空
     bool followsActionState = false; // 收集的 QAction 在显示/执行时刷新状态
     QList<QPointer<QMenu>> enabledMenus; // 保留菜单祖先的禁用约束
+    QList<QPointer<QAction>> enabledActions; // host availability guards; execution still uses action
 };
 
 // 菜单之外的工具栏/右键动作也可加入统一检索；不创建代理 QAction。

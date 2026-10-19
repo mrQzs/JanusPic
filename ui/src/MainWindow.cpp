@@ -254,15 +254,16 @@ QList<QRect> availableScreenGeometries() {
 
 struct QuickEditTool {
     const char* commandId;
+    const char* pluginId;
     const char* title;
     const char* icon;
 };
 constexpr QuickEditTool kQuickEditTools[] = {
-    {"com.janus.geometry.crop-rotate", QT_TRID_NOOP("裁剪…"), "crop"},
-    {"com.janus.resize.dialog", QT_TRID_NOOP("调整尺寸…"), "resize"},
-    {"com.janus.annotation.workbench", QT_TRID_NOOP("标注…"), "annotate"},
-    {"com.janus.mosaic.workbench", QT_TRID_NOOP("马赛克…"), "mosaic"},
-    {"com.janus.ocr.extract", QT_TRID_NOOP("提取文字（OCR）…"), "type"},
+    {"com.janus.geometry.crop-rotate", "com.janus.geometry", QT_TRID_NOOP("裁剪…"), "crop"},
+    {"com.janus.resize.dialog", "com.janus.resize", QT_TRID_NOOP("调整尺寸…"), "resize"},
+    {"com.janus.annotation.workbench", "com.janus.annotation", QT_TRID_NOOP("标注…"), "annotate"},
+    {"com.janus.mosaic.workbench", "com.janus.mosaic", QT_TRID_NOOP("马赛克…"), "mosaic"},
+    {"com.janus.ocr.extract", "com.janus.ocr", QT_TRID_NOOP("提取文字（OCR）…"), "type"},
 };
 
 using janus::ui::DailyToolbarLayout;
@@ -2481,6 +2482,22 @@ QWidget* MainWindow::buildQuickBar() {
             if (QAction* command = m_commandActions.value(id)) command->trigger();
         });
     }
+    m_quickEditMenu->addSeparator();
+    auto* toolStatus = m_quickEditMenu->addMenu(qtTrId("工具状态与管理…"));
+    toolStatus->setObjectName(QStringLiteral("quickEditToolStatusMenu"));
+    toolStatus->setToolTipsVisible(true);
+    for (const auto& tool : kQuickEditTools) {
+        const QString id = QString::fromLatin1(tool.commandId);
+        const QString pluginId = QString::fromLatin1(tool.pluginId);
+        auto* status = toolStatus->addAction(qtTrId(tool.title));
+        status->setObjectName(QStringLiteral("quickEditStatus.") + id);
+        status->setProperty("pluginId", pluginId);
+        m_quickEditStatusActions.insert(id, status);
+        connect(status, &QAction::triggered, this, [this, pluginId] {
+            openQuickEditToolManager(pluginId);
+        });
+    }
+    connect(toolStatus, &QMenu::aboutToShow, this, &MainWindow::refreshQuickEditActions);
     connect(m_quickEditMenu, &QMenu::aboutToShow,
             this, &MainWindow::refreshQuickEditActions);
     m_quickEditMenu->setTitle(qtTrId("编辑"));
@@ -2491,9 +2508,10 @@ QWidget* MainWindow::buildQuickBar() {
     m_quickEditButton->setMenu(m_quickEditMenu);
     m_quickEditButton->setDefaultAction(editAction);
     m_quickEditButton->setObjectName(QStringLiteral("qbEdit"));
+    m_quickEditButton->setFocusPolicy(Qt::StrongFocus);
     m_quickEditButton->setText(qtTrId("编辑"));
-    m_quickEditButton->setToolTip(qtTrId("编辑图像"));
-    m_quickEditButton->setAccessibleName(qtTrId("编辑图像"));
+    m_quickEditButton->setToolTip(qtTrId("编辑图像与管理工具"));
+    m_quickEditButton->setAccessibleName(qtTrId("编辑图像与管理工具"));
     m_quickEditButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_quickEditButton->setPopupMode(QToolButton::InstantPopup);
     m_quickEditButton->setAutoRaise(true);
@@ -2563,6 +2581,7 @@ void MainWindow::applyDailyToolbarLayout(const DailyToolbarLayout& layout) {
         delete m_quickEditMenu;
         m_quickEditMenu = nullptr;
         m_quickEditActions.clear();
+        m_quickEditStatusActions.clear();
     }
     removeToolBar(m_dailyToolbar);
     delete m_dailyToolbar;
@@ -2624,27 +2643,47 @@ void MainWindow::refreshQuickEditActions() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     const bool ready = doc && doc->isOpen()
         && m_editorSession->recoverableSnapshot(doc->stateRevision()).isValid();
-    bool anyEnabled = false;
+    const bool busy = m_editorSourceChanging || m_editPromptActive || m_saveInProgress
+        || (m_view && m_view->cropSelectionActive())
+        || m_editorSession->state() == core::EditorSession::State::Loading
+        || (doc && doc->isOpen() && m_editorSession->state() == core::EditorSession::State::Ready && !ready);
+    const auto document = busy ? EditDocumentState::Busy
+        : ready ? EditDocumentState::Ready : EditDocumentState::NoImage;
+    const auto plugins = m_pluginManager ? toHubItems(m_pluginManager->entries()) : QVector<HubItem>{};
     for (const auto& tool : kQuickEditTools) {
         const QString id = QString::fromLatin1(tool.commandId);
         QAction* action = m_quickEditActions.value(id);
         if (!action) continue;
         QAction* command = m_commandActions.value(id);
-        const bool available = command && command->isEnabled();
-        action->setEnabled(ready && available);
-        anyEnabled |= action->isEnabled();
+        const HubItem* plugin = nullptr;
+        for (const auto& item : plugins)
+            if (item.id == QLatin1String(tool.pluginId)) { plugin = &item; break; }
+        const auto availability = editToolAvailability(plugin, document, command != nullptr,
+                                                       command && command->isEnabled());
+        action->setEnabled(availability.available());
         QString title = qtTrId(tool.title);
         // Show the effective shortcut without registering a second binding.
         if (command && !command->shortcut().isEmpty())
             title += QLatin1Char('\t') + command->shortcut().toString(QKeySequence::NativeText);
         action->setText(title);
-        action->setToolTip(!available ? qtTrId("此工具当前不可用")
-                                     : !ready ? qtTrId("请先打开图片") : qtTrId(tool.title));
+        action->setToolTip(availability.detail);
+        if (auto* status = m_quickEditStatusActions.value(id)) {
+            status->setText(qtTrId("%1 — %2").arg(qtTrId(tool.title), availability.summary));
+            status->setToolTip(availability.detail + QLatin1Char('\n') + qtTrId("打开此工具的插件管理"));
+            status->setStatusTip(status->toolTip());
+        }
     }
     if (m_quickEditButton) {
-        m_quickEditButton->setEnabled(anyEnabled);
-        if (auto* action = m_quickEditButton->defaultAction()) action->setEnabled(anyEnabled);
+        // Keep the keyboard recovery route reachable even when all tools are
+        // absent or no image is open. Only the five execution actions disable.
+        m_quickEditButton->setEnabled(true);
+        if (auto* action = m_quickEditButton->defaultAction()) action->setEnabled(true);
     }
+}
+
+void MainWindow::openQuickEditToolManager(const QString& pluginId) {
+    onPluginHub();
+    if (m_pluginHub) m_pluginHub->focusPlugin(pluginId);
 }
 
 void MainWindow::retintQuickBar() {
@@ -4406,6 +4445,7 @@ void MainWindow::scheduleAssocOnboardingHint() {
 
 void MainWindow::buildPaletteCommands() {
     if (!m_palette) return;
+    refreshQuickEditActions();
     // 插件命令 QAction*→id 反向表（内置动作不在表内，靠合成 id 兜底）。
     QHash<QAction*, QString> idByAction;
     for (auto it = m_commandActions.constBegin(); it != m_commandActions.constEnd(); ++it)
@@ -4458,17 +4498,11 @@ void MainWindow::buildPaletteCommands() {
     extra.append({QStringLiteral("builtin/animationNextFrame"), m_animStepFwdAct, qtTrId("视图"),
                   QString::fromUtf8("动图 下一帧 animation next frame")});
     appendPaletteActions(commands, extra);
-    // These entries execute the original plugin action, but share the quick
-    // edit menu's image-readiness guard across both entry points.
-    if (m_quickEditMenu) {
-        for (auto& command : commands) {
-            for (const auto& tool : kQuickEditTools) {
-                if (command.id != QLatin1String(tool.commandId)) continue;
-                if (!command.enabledMenus.contains(m_quickEditMenu))
-                    command.enabledMenus.append(m_quickEditMenu);
-                break;
-            }
-        }
+    // The menu stays reachable for recovery. The per-tool proxy guards only
+    // availability; command execution and shortcut ownership stay unchanged.
+    for (auto& command : commands) {
+        if (auto* availability = m_quickEditActions.value(command.id))
+            command.enabledActions.append(availability);
     }
     m_palette->setCommands(commands);
 }

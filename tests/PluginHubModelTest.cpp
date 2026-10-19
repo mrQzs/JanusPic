@@ -33,6 +33,9 @@ private slots:
     void filterHub_viewAndSearch();
     void groupHubByTier_sortedStable();
     void hubStats_counts();
+    void editToolAvailabilityStates_data();
+    void editToolAvailabilityStates();
+    void editToolFailureKeepsDiagnostic();
 };
 
 void PluginHubModelTest::kindForTier_byTier() {
@@ -156,6 +159,82 @@ void PluginHubModelTest::hubStats_counts() {
     QCOMPARE(s.scanned, 3);
     QCOMPARE(s.enabled, 1);                               // 仅 a
     QCOMPARE(s.disabled, 2);                              // b + c
+}
+
+void PluginHubModelTest::editToolAvailabilityStates_data() {
+    QTest::addColumn<bool>("hasPlugin");
+    QTest::addColumn<int>("state");
+    QTest::addColumn<bool>("desiredEnabled");
+    QTest::addColumn<int>("document");
+    QTest::addColumn<bool>("registered");
+    QTest::addColumn<bool>("commandEnabled");
+    QTest::addColumn<int>("blocker");
+    const auto row = [](const char* name, bool present, PluginState state, bool desired,
+                        EditDocumentState document, bool registered, bool enabled,
+                        EditToolBlocker blocker) {
+        QTest::newRow(name) << present << int(state) << desired << int(document)
+                           << registered << enabled << int(blocker);
+    };
+    row("no-image-even-if-command-active", true, PluginState::Active, true,
+        EditDocumentState::NoImage, true, true, EditToolBlocker::NoImage);
+    row("no-image-before-missing-plugin", false, PluginState::Unloaded, false,
+        EditDocumentState::NoImage, false, false, EditToolBlocker::NoImage);
+    row("busy-before-load-failure", true, PluginState::Error, true,
+        EditDocumentState::Busy, true, true, EditToolBlocker::Busy);
+    row("busy-before-missing-plugin", false, PluginState::Unloaded, false,
+        EditDocumentState::Busy, false, false, EditToolBlocker::Busy);
+    row("missing-plugin", false, PluginState::Unloaded, false,
+        EditDocumentState::Ready, false, false, EditToolBlocker::MissingPlugin);
+    row("disabled-unloaded", true, PluginState::Unloaded, false,
+        EditDocumentState::Ready, false, false, EditToolBlocker::DisabledPlugin);
+    row("disabled-not-active-command-cannot-bypass", true, PluginState::Loaded, false,
+        EditDocumentState::Ready, true, true, EditToolBlocker::DisabledPlugin);
+    row("restart-after-enable", true, PluginState::Unloaded, true,
+        EditDocumentState::Ready, false, false, EditToolBlocker::RestartRequired);
+    row("restart-if-loaded-but-not-active", true, PluginState::Loaded, true,
+        EditDocumentState::Ready, true, true, EditToolBlocker::RestartRequired);
+    row("error-enabled", true, PluginState::Error, true,
+        EditDocumentState::Ready, true, true, EditToolBlocker::LoadFailed);
+    row("error-even-if-desired-disabled", true, PluginState::Error, false,
+        EditDocumentState::Ready, false, false, EditToolBlocker::LoadFailed);
+    row("active-command-missing", true, PluginState::Active, true,
+        EditDocumentState::Ready, false, false, EditToolBlocker::CommandUnavailable);
+    row("active-command-temporarily-disabled", true, PluginState::Active, true,
+        EditDocumentState::Ready, true, false, EditToolBlocker::CommandUnavailable);
+    row("host-command-temporarily-disabled", false, PluginState::Unloaded, false,
+        EditDocumentState::Ready, true, false, EditToolBlocker::CommandUnavailable);
+    row("active-ready", true, PluginState::Active, true,
+        EditDocumentState::Ready, true, true, EditToolBlocker::None);
+    row("active-desired-off-still-ready-this-session", true, PluginState::Active, false,
+        EditDocumentState::Ready, true, true, EditToolBlocker::None);
+    row("registered-host-command-without-plugin-entry", false, PluginState::Unloaded, false,
+        EditDocumentState::Ready, true, true, EditToolBlocker::None);
+}
+
+void PluginHubModelTest::editToolAvailabilityStates() {
+    QFETCH(bool, hasPlugin); QFETCH(int, state); QFETCH(bool, desiredEnabled);
+    QFETCH(int, document); QFETCH(bool, registered); QFETCH(bool, commandEnabled); QFETCH(int, blocker);
+    const HubItem item = mkItem(QStringLiteral("tool"), 1, desiredEnabled, PluginState(state));
+    const auto availability = editToolAvailability(hasPlugin ? &item : nullptr,
+        EditDocumentState(document), registered, commandEnabled);
+    QCOMPARE(int(availability.blocker), blocker);
+    QCOMPARE(availability.available(), blocker == int(EditToolBlocker::None));
+    QVERIFY(!availability.summary.trimmed().isEmpty());
+    QVERIFY(!availability.detail.trimmed().isEmpty());
+    QCOMPARE(item.enabled, desiredEnabled); QCOMPARE(int(item.state), state);
+}
+
+void PluginHubModelTest::editToolFailureKeepsDiagnostic() {
+    auto item = mkItem(QStringLiteral("tool"), 1, true, PluginState::Error);
+    item.error = QStringLiteral("missing dependency: color.dll\nAPI version mismatch");
+    const auto failure = editToolAvailability(&item, EditDocumentState::Ready, true, true);
+    QCOMPARE(failure.blocker, EditToolBlocker::LoadFailed);
+    QCOMPARE(failure.detail, item.error);
+    item.error.clear();
+    const auto fallback = editToolAvailability(&item, EditDocumentState::Ready, false, false);
+    QCOMPARE(fallback.blocker, EditToolBlocker::LoadFailed);
+    QVERIFY(!fallback.detail.isEmpty());
+    QVERIFY(fallback.detail.contains(QStringLiteral("插件中心")));
 }
 
 QTEST_GUILESS_MAIN(PluginHubModelTest)

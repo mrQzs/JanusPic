@@ -197,7 +197,7 @@ void MainWindowDailyModeTest::narrowWindowKeepsToolbarReachable() {
     window.openImage(path);
     auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
     QVERIFY(editButton);
-    QTRY_VERIFY_WITH_TIMEOUT(editButton->isEnabled(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(editButton->menu()->actions().first()->isEnabled(), 5000);
 
     auto* toolbar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
     QVERIFY(toolbar);
@@ -565,7 +565,7 @@ void MainWindowDailyModeTest::paletteEditingFollowsImageReadiness() {
     auto* edit = ctx.services()->get<ui::IImageEditUiService>();
     auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
     QVERIFY(edit && editButton);
-    QVERIFY(!editButton->isEnabled());
+    QVERIFY(editButton->isEnabled()); // Tool management remains reachable without an image.
 
     QVERIFY(QMetaObject::invokeMethod(&window, "onCommandPalette", Qt::DirectConnection));
     auto* palette = window.findChild<QWidget*>(QStringLiteral("commandPalette"));
@@ -601,7 +601,8 @@ void MainWindowDailyModeTest::paletteEditingFollowsImageReadiness() {
     search->setText(crop.title);
     QCOMPARE(executableRows(), 1);
     ctx.document()->close();
-    QTRY_VERIFY(!editButton->isEnabled());
+    QTRY_VERIFY(!editButton->menu()->actions().first()->isEnabled());
+    QVERIFY(editButton->isEnabled());
     QTRY_COMPARE(executableRows(), 0);
     QTest::keyClick(search, Qt::Key_Return);
     QCOMPARE(executions, 1);

@@ -26,6 +26,19 @@ struct HubItem {
 struct HubTierGroup { int tier = 0; QString title; QVector<HubItem> rows; };
 struct HubStats { int scanned = 0; int enabled = 0; int disabled = 0; };
 
+// Host-only availability projection. Runtime plugin state and the existing
+// command remain authoritative; this does not add a plugin capability ABI.
+enum class EditDocumentState { NoImage, Busy, Ready };
+enum class EditToolBlocker { None, NoImage, Busy, MissingPlugin, DisabledPlugin,
+                             RestartRequired, LoadFailed, CommandUnavailable };
+struct EditToolAvailability {
+    EditToolBlocker blocker = EditToolBlocker::None;
+    QString summary, detail;
+    bool available() const { return blocker == EditToolBlocker::None; }
+};
+EditToolAvailability editToolAvailability(const HubItem* item, EditDocumentState document,
+                                         bool commandRegistered, bool commandEnabled);
+
 PluginKind kindForTier(int tier);                          // 0→View,≥1→Edit
 QString    hubStatusText(const HubItem& item);             // 加载失败 / 已启用 / 已禁用
 QVector<HubItem> toHubItems(const QList<janus::plugin::PluginEntry>& entries);

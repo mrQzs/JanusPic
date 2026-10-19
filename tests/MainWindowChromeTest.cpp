@@ -4,6 +4,8 @@
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/MenuBarGradientPolicy.h"
 #include "janus/ui/ThemeService.h"
+#include "janus/ui/IImageEditUiService.h"
+#include "janus/plugin/PluginManager.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -50,6 +52,22 @@ bool topLevelContains(QMenu* menu, const QString& title) {
     return false;
 }
 
+class QuickEditPlugins final : public plugin::IPluginManager {
+public:
+    QList<plugin::PluginEntry> plugins;
+    void scan(const QString&) override {}
+    int loadAll() override { return 0; }
+    void unloadAll() override {}
+    QList<plugin::PluginEntry> entries() const override { return plugins; }
+    void setPluginEnabled(const QString& id, bool enabled) override {
+        for (auto& item : plugins) if (item.metadata.id == id) item.enabled = enabled;
+    }
+    bool isPluginEnabled(const QString& id) const override {
+        for (const auto& item : plugins) if (item.metadata.id == id) return item.enabled;
+        return false;
+    }
+};
+
 }  // namespace
 
 class MainWindowChromeTest : public QObject {
@@ -60,6 +78,7 @@ private slots:
     void moreMenuFindActionTogglesFindBar();
     void quickEditMenusShareCommandsAndShortcuts();
     void quickEditFollowsDocumentAndPluginLifecycle();
+    void quickEditAvailabilityRoutesWithoutChangingHistory();
     void windowControlsInRightCluster();
     void maximizeButtonTogglesWindowState();
     void closeButtonClosesWindow();
@@ -394,9 +413,9 @@ void MainWindowChromeTest::quickEditMenusShareCommandsAndShortcuts() {
     QCOMPARE(button->text(), QStringLiteral("编辑"));
     QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
     QCOMPARE(button->popupMode(), QToolButton::InstantPopup);
-    const QList<QAction*> actions = button->menu()->actions();
+    const QList<QAction*> actions = button->menu()->actions().mid(0, 5);
     QCOMPARE(actions.size(), 5);
-    QVERIFY(!button->isEnabled());
+    QVERIFY(button->isEnabled()); // Recovery remains reachable without executable tools.
 
     const QStringList ids{
         QStringLiteral("com.janus.geometry.crop-rotate"),
@@ -419,7 +438,7 @@ void MainWindowChromeTest::quickEditMenusShareCommandsAndShortcuts() {
         QVERIFY(!actions[i]->icon().isNull());
     }
     window.openImage(path);
-    QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(actions.first()->isEnabled(), 5000);
     for (qsizetype i = 0; i < actions.size(); ++i) {
         QVERIFY(actions[i]->isEnabled());
         QVERIFY(actions[i]->text().startsWith(labels[i] + QLatin1Char('\t')));
@@ -511,7 +530,9 @@ void MainWindowChromeTest::quickEditFollowsDocumentAndPluginLifecycle() {
     QAction* crop = button->menu()->actions().first();
     window.openImage(path);
     QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), path, 5000);
-    QVERIFY(!button->isEnabled()); // Image alone is insufficient without a plugin.
+    QVERIFY(button->isEnabled()); // Recovery remains reachable without executable tools.
+    auto* cropStatus = window.findChild<QAction*>(QStringLiteral("quickEditStatus.com.janus.geometry.crop-rotate"));
+    QVERIFY(cropStatus && cropStatus->text().contains(QStringLiteral("未找到插件")));
 
     int fired = 0;
     plugin::Command command;
@@ -519,7 +540,8 @@ void MainWindowChromeTest::quickEditFollowsDocumentAndPluginLifecycle() {
     command.title = QStringLiteral("Crop workbench");
     command.trigger = [&] { ++fired; };
     QVERIFY(ctx.commands()->registerCommand(command));
-    QTRY_VERIFY(button->isEnabled());
+    QTRY_VERIFY(crop->isEnabled());
+    QVERIFY(button->isEnabled());
     QVERIFY(crop->isEnabled());
     QVERIFY(!button->menu()->actions()[1]->isEnabled());
     crop->trigger();
@@ -527,12 +549,12 @@ void MainWindowChromeTest::quickEditFollowsDocumentAndPluginLifecycle() {
 
     QVERIFY(ctx.commands()->unregisterCommand(command.id));
     QTRY_VERIFY(!crop->isEnabled());
-    QVERIFY(!button->isEnabled());
+    QVERIFY(button->isEnabled()); // Recovery remains reachable without executable tools.
     crop->trigger();
     QCOMPARE(fired, 1);
     QVERIFY(ctx.commands()->registerCommand(command));
     QTRY_VERIFY(crop->isEnabled());
-    QCOMPARE(button->menu()->actions().size(), 5);
+    QCOMPARE(button->menu()->actions().size(), 7);
 
     // A pending page keeps old pixels visible, but editing must be disabled.
     QVariantMap pending{{QStringLiteral("path"), path}, {QStringLiteral("page"), 1},
@@ -540,7 +562,8 @@ void MainWindowChromeTest::quickEditFollowsDocumentAndPluginLifecycle() {
     QVERIFY(QMetaObject::invokeMethod(&window, "onDocumentEvent", Qt::DirectConnection,
         Q_ARG(QString, QString::fromUtf8(core::topics::kDocumentLoading)), Q_ARG(QVariantMap, pending)));
     QVERIFY(!crop->isEnabled());
-    QVERIFY(!button->isEnabled());
+    QVERIFY(button->isEnabled()); // Recovery remains reachable without executable tools.
+    QVERIFY(cropStatus->text().contains(QStringLiteral("正在加载或编辑")));
     QVERIFY(QMetaObject::invokeMethod(&window, "onDocumentEvent", Qt::DirectConnection,
         Q_ARG(QString, QString::fromUtf8(core::topics::kDocumentError)), Q_ARG(QVariantMap, pending)));
     QVERIFY(crop->isEnabled());
@@ -548,11 +571,147 @@ void MainWindowChromeTest::quickEditFollowsDocumentAndPluginLifecycle() {
     ctx.document()->close(); // The UI close notification is still queued.
     crop->trigger();
     QCOMPARE(fired, 1);
-    QTRY_VERIFY(!button->isEnabled());
+    QTRY_VERIFY(!crop->isEnabled());
+    QVERIFY(button->isEnabled());
+    QVERIFY(cropStatus->text().contains(QStringLiteral("请先打开图片")));
     window.openImage(path);
     QTRY_VERIFY_WITH_TIMEOUT(crop->isEnabled(), 5000);
     crop->trigger();
     QCOMPARE(fired, 2);
+}
+
+void MainWindowChromeTest::quickEditAvailabilityRoutesWithoutChangingHistory() {
+    QTemporaryDir temp;
+    QImage image(64, 48, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    const QString path = temp.filePath(QStringLiteral("availability.png"));
+    QVERIFY(image.save(path));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("QuickEditAvailability"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    QuickEditPlugins plugins;
+    const auto add = [&](const QString& id, plugin::PluginState state, bool enabled, const QString& error = {}) {
+        plugin::PluginEntry item;
+        item.metadata.id = id; item.metadata.name = id;
+        item.state = state; item.enabled = enabled; item.error = error;
+        plugins.plugins.append(item);
+    };
+    add(QStringLiteral("com.janus.geometry"), plugin::PluginState::Unloaded, false);
+    add(QStringLiteral("com.janus.resize"), plugin::PluginState::Error, true, QStringLiteral("fixture load error"));
+    add(QStringLiteral("com.janus.annotation"), plugin::PluginState::Unloaded, true);
+    add(QStringLiteral("com.janus.ocr"), plugin::PluginState::Active, false);
+    ui::MainWindow window(&ctx, &plugins);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* button = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    auto* statusMenu = window.findChild<QMenu*>(QStringLiteral("quickEditToolStatusMenu"));
+    QVERIFY(button && button->isEnabled() && statusMenu);
+    QCOMPARE(statusMenu->actions().size(), 5);
+    QVERIFY(statusMenu->actions().first()->isEnabled());
+    QVERIFY(statusMenu->actions().first()->text().contains(QStringLiteral("请先打开图片")));
+
+    int ocrRecoveryOpened = 0;
+    plugin::Command ocr;
+    ocr.id = QStringLiteral("com.janus.ocr.extract");
+    ocr.title = QStringLiteral("OCR recovery route probe");
+    ocr.trigger = [&] { ++ocrRecoveryOpened; };
+    QVERIFY(ctx.commands()->registerCommand(ocr));
+    window.openImage(path);
+    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(edit);
+    QTRY_VERIFY_WITH_TIMEOUT(edit->captureSnapshot().isValid(), 5000);
+    QImage changed = image; changed.fill(Qt::red);
+    QVERIFY(edit->applyImage(changed));
+    const auto edited = edit->captureSnapshot();
+    QVERIFY(window.findChild<QAction*>(QStringLiteral("actEditUndo"))->isEnabled());
+    bool canceledCrop = false;
+    QVERIFY(edit->beginRegionSelection(0, [&](const QRect& rect) { canceledCrop = rect.isEmpty(); }));
+    QVERIFY(QMetaObject::invokeMethod(statusMenu, "aboutToShow", Qt::DirectConnection));
+    QVERIFY(statusMenu->actions().first()->text().contains(QStringLiteral("正在加载或编辑")));
+    auto* canvas = window.findChild<QWidget*>(QStringLiteral("imageCanvas"));
+    QVERIFY(canvas);
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    QVERIFY(canceledCrop);
+    QVERIFY(QMetaObject::invokeMethod(statusMenu, "aboutToShow", Qt::DirectConnection));
+    const auto statuses = statusMenu->actions();
+    QVERIFY(statuses[0]->text().contains(QStringLiteral("插件已禁用")));
+    QVERIFY(statuses[1]->text().contains(QStringLiteral("插件加载失败")));
+    QVERIFY(statuses[1]->toolTip().contains(QStringLiteral("fixture load error")));
+    QVERIFY(statuses[2]->text().contains(QStringLiteral("启用后需重启")));
+    QVERIFY(statuses[3]->text().contains(QStringLiteral("未找到插件")));
+    QVERIFY(statuses[4]->text().contains(QStringLiteral("可使用")));
+    // Desired disabled is next-launch only. The existing OCR command remains
+    // executable so its own missing-language recovery dialog can still open.
+    auto* ocrAction = button->menu()->actions()[4];
+    QVERIFY(ocrAction->isEnabled());
+    ocrAction->trigger();
+    QCOMPARE(ocrRecoveryOpened, 1);
+
+    // Open the real toolbar popup with Space, enter its status submenu with
+    // Right, and activate management with Enter. No disabled execution row is
+    // used as a hidden recovery button.
+    bool keyboardRoute = false;
+    QTimer menuTimeout;
+    menuTimeout.setSingleShot(true);
+    connect(&menuTimeout, &QTimer::timeout, &window, [&] {
+        statusMenu->close(); button->menu()->close();
+    });
+    menuTimeout.start(3000);
+    QTimer::singleShot(0, &window, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (menu != button->menu()) return;
+        menu->setActiveAction(statusMenu->menuAction());
+        QTest::keyClick(menu, Qt::Key_Right);
+        keyboardRoute = statusMenu->isVisible();
+        if (const auto directory = qEnvironmentVariable("JANUS_SNAP_DIR"); !directory.isEmpty())
+            statusMenu->grab().save(directory + QStringLiteral("/quick-edit-tool-status.png"));
+        statusMenu->setActiveAction(statuses[1]);
+        QTest::keyClick(statusMenu, Qt::Key_Return);
+        menu->close();
+    });
+    QVERIFY(button->focusPolicy() & Qt::TabFocus);
+    button->setFocus();
+    QTest::keyClick(button, Qt::Key_Space);
+    menuTimeout.stop();
+    QVERIFY(keyboardRoute);
+    auto* hub = window.findChild<QWidget*>(QStringLiteral("pluginHubWindow"));
+    QTRY_VERIFY(hub && hub->isVisible());
+    QCOMPARE(hub->findChild<QLineEdit*>(QStringLiteral("hubSearch"))->text(), QStringLiteral("com.janus.resize"));
+    QVERIFY(hub->findChild<QLabel*>(QStringLiteral("hubDrawerBody"))->text().contains(QStringLiteral("fixture load error")));
+    if (const auto directory = qEnvironmentVariable("JANUS_SNAP_DIR"); !directory.isEmpty())
+        hub->grab().save(directory + QStringLiteral("/quick-edit-plugin-recovery.png"));
+    QCOMPARE(edit->captureSnapshot().version, edited.version);
+    QCOMPARE(edit->captureSnapshot().image, edited.image);
+    QVERIFY(window.findChild<QAction*>(QStringLiteral("actEditUndo"))->isEnabled());
+    QVERIFY(window.isWindowModified());
+
+    plugins.plugins[0].enabled = true;
+    QVERIFY(QMetaObject::invokeMethod(statusMenu, "aboutToShow", Qt::DirectConnection));
+    QVERIFY(statuses[0]->text().contains(QStringLiteral("启用后需重启")));
+    plugins.plugins[0].state = plugin::PluginState::Active;
+    plugin::Command crop;
+    crop.id = QStringLiteral("com.janus.geometry.crop-rotate");
+    crop.title = QStringLiteral("Crop availability probe");
+    crop.trigger = [] {};
+    QVERIFY(ctx.commands()->registerCommand(crop));
+    auto* cropAction = button->menu()->actions().first();
+    QTRY_VERIFY(cropAction->isEnabled());
+    QAction* original = nullptr;
+    for (auto* action : window.actions()) if (action->text() == crop.title) original = action;
+    QVERIFY(original);
+    original->setEnabled(false);
+    QVERIFY(!cropAction->isEnabled());
+    QVERIFY(statuses[0]->text().contains(QStringLiteral("工具暂不可用")));
+    original->setEnabled(true);
+    QVERIFY(cropAction->isEnabled());
+    statuses[3]->trigger();
+    QCOMPARE(hub->findChild<QLineEdit*>(QStringLiteral("hubSearch"))->text(), QStringLiteral("com.janus.mosaic"));
+    const QString missing = hub->findChild<QLabel*>(QStringLiteral("hubDrawerBody"))->text();
+    QVERIFY(missing.contains(QStringLiteral("未找到插件")));
+    QVERIFY(!missing.contains(QStringLiteral("fixture load error")));
+    QVERIFY(edit->undo());
+    QCOMPARE(edit->currentImage(), image);
+    QVERIFY(!window.isWindowModified());
 }
 
 void MainWindowChromeTest::windowControlsInRightCluster() {

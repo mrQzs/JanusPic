@@ -449,6 +449,7 @@ void CommandPalette::setCommands(const QList<PaletteCommand>& cmds) {
     };
     for (const auto& command : m_commands) {
         observe(command.action);
+        for (const auto& guard : command.enabledActions) observe(guard);
         for (const auto& menu : command.enabledMenus) {
             if (!menu) continue;
             observe(menu->menuAction());

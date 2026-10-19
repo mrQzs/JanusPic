@@ -339,6 +339,8 @@ void refreshCommandActionState(PaletteCommand& c) {
     for (const auto& menu : c.enabledMenus)
         c.enabled = c.enabled && menu && menu->isEnabled()
                     && menu->menuAction()->isEnabled();
+    for (const auto& guard : c.enabledActions)
+        c.enabled = c.enabled && guard && guard->isEnabled();
     if (!c.action) return;
     c.title = cleanCommandTitle(c.action->text());
     c.shortcut = c.action->shortcut().toString(QKeySequence::NativeText);

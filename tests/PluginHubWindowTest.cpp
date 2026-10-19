@@ -41,9 +41,10 @@ class FakePluginManager : public IPluginManager {
 public:
     QList<PluginEntry> ents;
     QHash<QString, bool> calls;
-    void scan(const QString&) override {}
-    int loadAll() override { return 0; }
-    void unloadAll() override {}
+    int scans = 0, loads = 0, unloads = 0;
+    void scan(const QString&) override { ++scans; }
+    int loadAll() override { ++loads; return 0; }
+    void unloadAll() override { ++unloads; }
     QList<PluginEntry> entries() const override { return ents; }
     void setPluginEnabled(const QString& id, bool en) override {
         calls[id] = en;
@@ -78,6 +79,12 @@ private slots:
     void footStatsText();
     void toggleKeepsActiveVisible();
     void hintMentionsRestart();
+    void focusPluginReplacesFiltersAndSelectsExactRow();
+    void focusPluginMissingClearsOldDetail();
+    void focusPluginRefreshesManagerSnapshot();
+    void focusedPluginToggleAcceptsKeyboard();
+    void recoveryRescanFindsNewPluginAndReplacesMissingDetail();
+    void manualFiltersRemainAfterRecoveryRescan();
 
     // P09 底栏:打开插件目录/重新扫描按钮存在,重扫不崩且列表保持。
     void footerActionButtons() {
@@ -197,6 +204,140 @@ void PluginHubWindowTest::hintMentionsRestart() {
     auto* hint = w.findChild<QLabel*>(QStringLiteral("hubHint"));
     QVERIFY(hint);
     QVERIFY(hint->text().contains(QStringLiteral("启动")));    // 明确「下次启动生效」语义
+}
+
+void PluginHubWindowTest::focusPluginReplacesFiltersAndSelectsExactRow() {
+    auto f = makeFake();
+    // A prefix match must not steal selection from the stable requested ID.
+    f.ents.prepend(mkEntry(QStringLiteral("P130"), QStringLiteral("Other tool"), 1, true));
+    PluginHubWindow w(&f);
+    w.setView(HubView::Disabled);
+    w.setSearch(QStringLiteral("unrelated old query"));
+    QCOMPARE(w.visibleRowCount(), 0);
+    w.focusPlugin(QStringLiteral("P13"));
+    auto* nav = w.findChild<QListWidget*>(QStringLiteral("hubNav"));
+    auto* search = w.findChild<QLineEdit*>(QStringLiteral("hubSearch"));
+    auto* list = w.findChild<QTreeWidget*>(QStringLiteral("hubList"));
+    QVERIFY(nav); QVERIFY(search); QVERIFY(list);
+    QCOMPARE(nav->currentRow(), 0); QCOMPARE(search->text(), QStringLiteral("P13"));
+    QCOMPARE(w.visibleRowCount(), 2); QVERIFY(!w.marketShown());
+    QVERIFY(list->currentItem());
+    QCOMPARE(list->currentItem()->data(0, Qt::UserRole + 1).toString(), QStringLiteral("P13"));
+    QVERIFY(list->currentItem()->isSelected());
+    QVERIFY(w.detailText().contains(QStringLiteral("调色")));
+    QVERIFY(!w.detailText().contains(QStringLiteral("Other tool")));
+    QCOMPARE(w.focusWidget(), list);
+    QVERIFY(f.calls.isEmpty()); QCOMPARE(f.scans, 0); QCOMPARE(f.loads, 0); QCOMPARE(f.unloads, 0);
+}
+
+void PluginHubWindowTest::focusPluginMissingClearsOldDetail() {
+    auto f = makeFake();
+    f.ents[1].error = QStringLiteral("previous diagnostic must not remain");
+    PluginHubWindow w(&f);
+    w.focusPlugin(QStringLiteral("P13"));
+    QVERIFY(w.detailText().contains(f.ents[1].error));
+    w.focusPlugin(QStringLiteral("com.janus.missing"));
+    auto* list = w.findChild<QTreeWidget*>(QStringLiteral("hubList"));
+    auto* search = w.findChild<QLineEdit*>(QStringLiteral("hubSearch"));
+    QVERIFY(list); QVERIFY(search);
+    QCOMPARE(w.visibleRowCount(), 0); QVERIFY(!list->currentItem());
+    QVERIFY(w.detailText().contains(QStringLiteral("com.janus.missing")));
+    QVERIFY(w.detailText().contains(QStringLiteral("未找到插件")));
+    QVERIFY(!w.detailText().contains(f.ents[1].error));
+    QVERIFY(!w.detailText().contains(QStringLiteral("调色")));
+    QCOMPARE(w.focusWidget(), search);
+    QVERIFY(f.calls.isEmpty()); QCOMPARE(f.scans, 0);
+
+    PluginHubWindow withoutManager(nullptr);
+    withoutManager.focusPlugin(QStringLiteral("com.janus.missing"));
+    QCOMPARE(withoutManager.visibleRowCount(), 0);
+    QVERIFY(withoutManager.detailText().contains(QStringLiteral("com.janus.missing")));
+}
+
+void PluginHubWindowTest::focusPluginRefreshesManagerSnapshot() {
+    auto f = makeFake();
+    PluginHubWindow w(&f);
+    w.focusPlugin(QStringLiteral("P13"));
+    QVERIFY(w.detailText().contains(QStringLiteral("已启用")));
+    f.ents[1].state = PluginState::Error;
+    f.ents[1].enabled = false;
+    f.ents[1].metadata.version = QStringLiteral("9.8.7");
+    f.ents[1].error = QStringLiteral("new dependency error");
+    f.ents.append(mkEntry(QStringLiteral("P99"), QStringLiteral("Newly scanned"), 0, true));
+    w.focusPlugin(QStringLiteral("P13"));
+    auto* list = w.findChild<QTreeWidget*>(QStringLiteral("hubList"));
+    QVERIFY(list); QVERIFY(list->currentItem());
+    QCOMPARE(list->currentItem()->text(1), QStringLiteral("加载失败"));
+    auto* toggle = qobject_cast<QCheckBox*>(list->itemWidget(list->currentItem(), 2));
+    QVERIFY(toggle); QVERIFY(!toggle->isChecked());
+    QVERIFY(w.detailText().contains(QStringLiteral("9.8.7")));
+    QVERIFY(w.detailText().contains(f.ents[1].error));
+    QVERIFY(w.statsText().contains(QStringLiteral("已扫描 4")));
+    QVERIFY(w.statsText().contains(QStringLiteral("2 已启用")));
+    QVERIFY(f.calls.isEmpty()); QCOMPARE(f.scans, 0); QCOMPARE(f.loads, 0); QCOMPARE(f.unloads, 0);
+}
+
+void PluginHubWindowTest::focusedPluginToggleAcceptsKeyboard() {
+    auto f = makeFake();
+    f.ents[1].state = PluginState::Unloaded;
+    f.ents[1].enabled = false;
+    PluginHubWindow w(&f);
+    w.focusPlugin(QStringLiteral("P13"));
+    auto* list = w.findChild<QTreeWidget*>(QStringLiteral("hubList"));
+    QVERIFY(list); QVERIFY(list->currentItem());
+    auto* toggle = qobject_cast<QCheckBox*>(list->itemWidget(list->currentItem(), 2));
+    QVERIFY(toggle); QVERIFY(toggle->focusPolicy() & Qt::TabFocus);
+    QVERIFY(!toggle->isChecked());
+    QTest::keyClick(toggle, Qt::Key_Space);
+    QCOMPARE(f.calls.size(), 1); QCOMPARE(f.calls.value(QStringLiteral("P13")), true);
+    QCOMPARE(f.ents[1].state, PluginState::Unloaded);
+    QCOMPARE(f.loads, 0); QCOMPARE(f.unloads, 0);
+    QCOMPARE(list->currentItem()->text(1), QStringLiteral("已禁用"));
+    auto* hint = w.findChild<QLabel*>(QStringLiteral("hubHint"));
+    QVERIFY(hint); QVERIFY(hint->text().contains(QStringLiteral("下次启动")));
+}
+
+void PluginHubWindowTest::recoveryRescanFindsNewPluginAndReplacesMissingDetail() {
+    auto f = makeFake();
+    PluginHubWindow w(&f);
+    const auto id = QStringLiteral("com.janus.missing");
+    w.focusPlugin(id);
+    QVERIFY(w.detailText().contains(QStringLiteral("未找到插件")));
+    f.ents.append(mkEntry(id, QStringLiteral("Recovered edit tool"), 1, true, PluginState::Loaded));
+    auto* rescan = w.findChild<QPushButton*>(QStringLiteral("hubRescan"));
+    QVERIFY(rescan); rescan->click();
+    auto* list = w.findChild<QTreeWidget*>(QStringLiteral("hubList"));
+    QVERIFY(list); QVERIFY(list->currentItem());
+    QCOMPARE(list->currentItem()->data(0, Qt::UserRole + 1).toString(), id);
+    QCOMPARE(w.visibleRowCount(), 1); QCOMPARE(f.scans, 1);
+    QVERIFY(w.detailText().contains(QStringLiteral("Recovered edit tool")));
+    QVERIFY(!w.detailText().contains(QStringLiteral("未找到插件")));
+    QVERIFY(w.statsText().contains(QStringLiteral("已扫描 4")));
+    QVERIFY(w.statsText().contains(QStringLiteral("2 已启用")));
+    QVERIFY(f.calls.isEmpty()); QCOMPARE(f.loads, 0); QCOMPARE(f.unloads, 0);
+}
+
+void PluginHubWindowTest::manualFiltersRemainAfterRecoveryRescan() {
+    auto f = makeFake();
+    PluginHubWindow w(&f);
+    auto* nav = w.findChild<QListWidget*>(QStringLiteral("hubNav"));
+    auto* search = w.findChild<QLineEdit*>(QStringLiteral("hubSearch"));
+    auto* rescan = w.findChild<QPushButton*>(QStringLiteral("hubRescan"));
+    QVERIFY(nav); QVERIFY(search); QVERIFY(rescan);
+    w.focusPlugin(QStringLiteral("P13"));
+    nav->setCurrentRow(2); // Real navigation signal, not the host's setView helper.
+    rescan->click();
+    QCOMPARE(nav->currentRow(), 2);
+    QCOMPARE(search->text(), QStringLiteral("P13"));
+    QCOMPARE(w.visibleRowCount(), 0);
+
+    w.focusPlugin(QStringLiteral("P13"));
+    search->setText(QStringLiteral("P01")); // Real user search must end recovery pinning too.
+    rescan->click();
+    QCOMPARE(nav->currentRow(), 0);
+    QCOMPARE(search->text(), QStringLiteral("P01"));
+    QCOMPARE(w.visibleRowCount(), 1);
+    QCOMPARE(f.scans, 2); QVERIFY(f.calls.isEmpty());
 }
 
 QTEST_MAIN(PluginHubWindowTest)

@@ -154,7 +154,12 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
                                 .absoluteFilePath(QStringLiteral("plugins")));
             m_items = toHubItems(m_plugins->entries());
         }
+        if (!m_recoveryPluginId.isEmpty()) {
+            focusPlugin(m_recoveryPluginId);
+            return;
+        }
         rebuild();
+        refreshStats();
     });
     footRow->addWidget(rescanBtn);
     localFooterLayout->addLayout(footRow);
@@ -162,10 +167,12 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
 
     connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row < 0) return;
+        m_recoveryPluginId.clear();
         m_view = viewForRow(row);
         rebuild();
     });
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString& q) {
+        m_recoveryPluginId.clear();
         m_query = q;
         rebuild();
     });
@@ -283,6 +290,34 @@ void PluginHubWindow::selectRow(const QString& id) {
     if (m_view == HubView::Market) { if (m_market) m_market->selectEntry(id); return; }
     for (const HubItem& h : m_items)
         if (h.id == id) { showDetail(h); return; }
+}
+
+void PluginHubWindow::focusPlugin(const QString& id) {
+    m_recoveryPluginId = id;
+    m_items = m_plugins ? toHubItems(m_plugins->entries()) : QVector<HubItem>{};
+    setView(HubView::Installed);
+    setSearch(id);
+    refreshStats();
+    for (const auto& item : m_items) {
+        if (item.id != id) continue;
+        showDetail(item);
+        for (int group = 0; group < m_list->topLevelItemCount(); ++group) {
+            auto* parent = m_list->topLevelItem(group);
+            for (int row = 0; row < parent->childCount(); ++row) {
+                auto* current = parent->child(row);
+                if (current->data(0, kIdRole).toString() == id) {
+                    m_list->setCurrentItem(current);
+                    m_list->scrollToItem(current);
+                    m_list->setFocus();
+                    return;
+                }
+            }
+        }
+        return;
+    }
+    m_drawerBody->setText(qtTrId("未找到插件：%1").arg(id) + QLatin1Char('\n')
+        + qtTrId("请检查本地插件是否已安装，或使用“重新扫描”更新列表。"));
+    m_search->setFocus();
 }
 
 bool PluginHubWindow::marketShown() const {

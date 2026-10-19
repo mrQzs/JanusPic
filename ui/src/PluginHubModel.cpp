@@ -7,6 +7,33 @@ namespace janus::ui {
 using janus::plugin::PluginEntry;
 using janus::plugin::PluginState;
 
+EditToolAvailability editToolAvailability(const HubItem* item, EditDocumentState document,
+                                          bool commandRegistered, bool commandEnabled) {
+    if (document == EditDocumentState::NoImage)
+        return {EditToolBlocker::NoImage, qtTrId("请先打开图片"), qtTrId("打开图片后即可使用编辑工具。")};
+    if (document == EditDocumentState::Busy)
+        return {EditToolBlocker::Busy, qtTrId("正在加载或编辑"), qtTrId("请等待图片加载完成，或先完成当前编辑、保存操作。")};
+    if (item && item->state == PluginState::Error)
+        return {EditToolBlocker::LoadFailed, qtTrId("插件加载失败"), item->error.isEmpty()
+            ? qtTrId("请在插件中心查看加载状态，检查插件后重启应用。") : item->error};
+    // 'enabled' is the next-launch preference. Turning off an active plugin
+    // does not unload it or invalidate its command during this session.
+    if (item && item->state != PluginState::Active) {
+        if (!item->enabled)
+            return {EditToolBlocker::DisabledPlugin, qtTrId("插件已禁用"), qtTrId("请在插件中心启用此插件，然后重启应用。")};
+        return {EditToolBlocker::RestartRequired, qtTrId("启用后需重启"), qtTrId("插件已设为启用，但本次会话尚未加载。请重启应用。")};
+    }
+    // A registered host/test command can exist without a scanned plugin entry.
+    // In particular OCR's language-pack recovery stays inside its real command.
+    if (commandRegistered && commandEnabled)
+        return {EditToolBlocker::None, qtTrId("可使用"), qtTrId("此工具已就绪；可在插件中心查看和管理。")};
+    if (!item && !commandRegistered)
+        return {EditToolBlocker::MissingPlugin, qtTrId("未找到插件"), qtTrId("请在插件中心检查此插件是否已安装，或重新扫描本地插件。")};
+    return {EditToolBlocker::CommandUnavailable, qtTrId("工具暂不可用"), commandRegistered
+        ? qtTrId("此工具在当前状态下暂不可用，请完成当前操作后重试。")
+        : qtTrId("插件未提供此工具命令，请在插件中心检查加载状态或重启应用。")};
+}
+
 PluginKind kindForTier(int tier) {
     return tier <= 0 ? PluginKind::View : PluginKind::Edit;
 }

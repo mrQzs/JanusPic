@@ -231,6 +231,40 @@ private slots:
         QCOMPARE(executions.count(), 0);
     }
 
+    void view_tracksAvailabilityGuardWithoutMutatingCommand() {
+        QAction original(QStringLiteral("Crop availability"));
+        auto* availability = new QAction;
+        availability->setEnabled(false);
+        QList<PaletteCommand> commands;
+        appendPaletteActions(commands, {{QStringLiteral("crop"), &original, {}, {}}});
+        commands.first().enabledActions.append(availability);
+        CommandPalette palette(nullptr);
+        palette.setCommands(commands);
+        palette.popup();
+        QCOMPARE(palette.commandRowCountForTest(), 0);
+        QVERIFY(original.isEnabled());
+        QVERIFY(!palette.activateCurrentForTest());
+        availability->setEnabled(true);
+        QCOMPARE(palette.commandRowCountForTest(), 1);
+        QSignalSpy originalTriggered(&original, &QAction::triggered);
+        QSignalSpy guardTriggered(availability, &QAction::triggered);
+        QVERIFY(palette.activateCurrentForTest());
+        QCOMPARE(originalTriggered.count(), 1);
+        QCOMPARE(guardTriggered.count(), 0);
+        palette.popup();
+        availability->setEnabled(false);
+        QCOMPARE(palette.commandRowCountForTest(), 0);
+        QVERIFY(!palette.activateCurrentForTest());
+        QCOMPARE(originalTriggered.count(), 1);
+        availability->setEnabled(true);
+        QCOMPARE(palette.commandRowCountForTest(), 1);
+        delete availability;
+        QCOMPARE(palette.commandRowCountForTest(), 0);
+        QVERIFY(original.isEnabled());
+        QVERIFY(!palette.activateCurrentForTest());
+        QCOMPARE(originalTriggered.count(), 1);
+    }
+
     void view_triggersSharedCheckableActionOnce() {
         QAction fullscreen(QStringLiteral("全屏"));
         fullscreen.setCheckable(true);

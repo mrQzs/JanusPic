@@ -32,6 +32,7 @@ public:
     int  visibleRowCount() const;          // 主列表当前可见插件行数(不含 tier 分组头)
     QString statsText() const;             // 底栏统计文本
     void selectRow(const QString& id);     // 选中某插件 → 填充详情抽屉
+    void focusPlugin(const QString& id);   // host recovery: refresh, reveal and select by stable ID
     bool marketShown() const;
     QString detailText() const;            // 详情抽屉正文
 
@@ -48,6 +49,7 @@ private:
     QVector<HubItem> m_items;              // 全量(构造时投影一次,启停就地更新)
     HubView m_view = HubView::Installed;
     QString m_query;
+    QString m_recoveryPluginId;
 
     QLineEdit*      m_search = nullptr;
     QListWidget*    m_nav = nullptr;

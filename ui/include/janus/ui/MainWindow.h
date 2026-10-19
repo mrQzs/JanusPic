@@ -263,6 +263,7 @@ private:
     void restoreDailyLayout();
     void refreshDailyActions();
     void refreshQuickEditActions();   // 右键/工具栏共用的编辑入口及插件可用态
+    void openQuickEditToolManager(const QString& pluginId);
     void openDailyToolbarLayoutEditor();
     void applyDailyToolbarLayout(const DailyToolbarLayout& layout);
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
@@ -368,6 +369,7 @@ private:
     QHash<QString, QAction*>                  m_dailyActions;
     QMenu*                                    m_quickEditMenu = nullptr;
     QHash<QString, QAction*>                  m_quickEditActions;
+    QHash<QString, QAction*>                  m_quickEditStatusActions;
     QString                                   m_menuGradientQss;        // 上次应用的渐变覆写(跳过无变化)
     bool                                      m_menuGradientPending = false;   // 0 定时器合并标记
     QDockWidget*                              m_thumbDock  = nullptr;
