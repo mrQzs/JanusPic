@@ -2,10 +2,12 @@
 
 #include "FrameSequencePlayer.h"
 
+#include <QCoreApplication>
 #include <QFutureWatcher>
 #include <QImageReader>
 #include <QMovie>
 #include <QPointer>
+#include <QThread>
 #include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -13,6 +15,48 @@
 #include <memory>
 
 namespace janus::ui {
+namespace {
+struct FrameCountPoolState {
+    QPointer<QCoreApplication> application;
+    QPointer<QThreadPool> pool;
+    bool stopping = false;
+};
+FrameCountPoolState& frameCountPoolState() {
+    static FrameCountPoolState state;
+    return state;
+}
+void destroyFrameCountPool() {
+    auto& state = frameCountPoolState();
+    state.stopping = true;
+    // Qt post routines run while Qt and image plugins are still available,
+    // before Windows DLL detach can terminate idle worker threads underneath us.
+    auto* pool = state.pool.data();
+    state.pool.clear();
+    delete pool; // QThreadPool drains outstanding tasks and joins its threads.
+}
+QThreadPool* frameCountPool() {
+    auto* app = QCoreApplication::instance();
+    if (!app || QCoreApplication::closingDown() || QThread::currentThread() != app->thread()) return nullptr;
+    auto& state = frameCountPoolState();
+    if (state.application != app) {
+        state.application = app;
+        state.stopping = false;
+    }
+    if (state.stopping) return nullptr;
+    if (!state.pool) {
+        auto* pool = new QThreadPool(app);
+        pool->setMaxThreadCount(1);
+        state.pool = pool;
+        qAddPostRoutine(destroyFrameCountPool);
+        QObject::connect(app, &QCoreApplication::aboutToQuit, pool, [] {
+            auto& current = frameCountPoolState();
+            current.stopping = true;
+            if (current.pool) current.pool->waitForDone();
+        });
+    }
+    return state.pool;
+}
+} // namespace
 
 // ───────────────────────── FrameSequenceAdapter ─────────────────────────
 
@@ -83,15 +127,13 @@ QMovieAdapter::QMovieAdapter(QMovie* movie)
     : AnimPlaybackController(movie), m_m(movie) {
     // 复核修正(高1):帧数后台计数——QMovie::frameCount 对 GIF 是 GUI
     // 线程全文件扫描;QImageReader 在 worker 独立读同一文件,就绪后经
-    // queued 回本线程记账并请 UI 重取(janus-ui 随进程卸载,无 DLL 面)。
+    // queued 回本线程记账并请 UI 重取;应用退出前回收计数池,不延至 DLL 卸载。
     const QString path = m_m->fileName();
-    if (!path.isEmpty()) {
-        // 联审修正:①全局静态串行池(快速换图时扫描不并发堆积);
+    if (auto* countPool = path.isEmpty() ? nullptr : frameCountPool()) {
+        // 联审修正:①应用生命周期内的串行池(快速换图时扫描不并发堆积);
         // ②任务不可取消,用存活令牌在开扫前早退——排队陈旧任务
         // 零成本放弃;③就绪后补:帧数已知才可能的末帧拦停、
         // 解码像素预算复核(压缩体积小≠解码内存小,联审高1)。
-        static QThreadPool s_countPool;
-        s_countPool.setMaxThreadCount(1);
         auto aliveToken = std::make_shared<std::atomic<bool>>(true);
         m_countAlive = aliveToken;
         auto* watcher = new QFutureWatcher<int>(this);
@@ -117,7 +159,7 @@ QMovieAdapter::QMovieAdapter(QMovie* movie)
                     }
                     emit playStateChanged();   // 帧数就绪:playbar 重同步
                 });
-        watcher->setFuture(QtConcurrent::run(&s_countPool,
+        watcher->setFuture(QtConcurrent::run(countPool,
                                              [path, aliveToken]() {
             if (!aliveToken->load()) return 0;   // 陈旧任务:开扫前早退
             return QImageReader(path).imageCount();

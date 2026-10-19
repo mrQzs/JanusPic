@@ -197,6 +197,12 @@ GPU 默认按纹理有效像素字节及逐瓦片 uniform 缓冲计入 96 MiB �
 
 拾色器和放大镜继续通过区域读取取得原始精度；GPU 失败时使用有界区域渲染和概览回退。本阶段建立画布释放及显示确认入口，文档／编辑器的自动释放协调器随后接入。
 
+## 第二十五阶段：动画帧计数线程在应用退出前回收
+
+GIF 帧数仍在独立的串行工作线程中统计，排队且已经失效的图片不再开始扫描。线程池改由 Qt 应用生命周期持有，在退出及 Qt 清理阶段停止接收任务并等待已有任务结束，避免延迟到 Windows DLL 卸载时才析构线程同步对象。没有应用实例、已经关闭或不在应用线程调用时，不创建这个线程池。
+
+新增测试真正启动子进程打开 GIF，再退出 QApplication 并卸载界面库，检查进程正常退出且没有销毁等待中线程的警告。该用例在旧 DLL 上失败，在修复后通过；没有在测试清理中额外等待线程来掩盖产品退出顺序。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
@@ -336,6 +342,12 @@ GPU 默认按纹理有效像素字节及逐瓦片 uniform 缓冲计入 96 MiB �
 - 覆盖原始所有者与元数据匹配、内存金字塔、隐藏取消及重试、保留视图变换、连续换源和回调重入导航、放大镜的旧引用清除、错误源／旧帧拒绝，以及失败通知后的有界 raster 回退。用实际屏幕像素检查原生绘制；不以请求 update 代替显示确认。
 - 依赖边界 **838 个 C/C++ 文件、0 例外**，差异空白检查通过。便携包 **177 个文件**、解压约 **82.6 MiB**、ZIP 约 **35.8 MiB**；主程序、画布后备测试与主窗口像素存储测试均含应用图标。
 - 日志：`build/snow-view-backing-full-build.log`、`build/snow-view-backing-full-tests.log`、`build/snow-view-backing-portable-smoke.log`；专项日志在 `build/snow-view-backing/build/`。含 GIF 的原生全类退出时还发现既有帧计数线程池在 DLL 卸载期间销毁的警告，已经定位并单独修复，不把它混入画布替换实现。真实设备丢失与远端 CI 仍需独立验收。
+
+## 第二十五阶段验证
+
+- 完整 Release 构建成功；动画、APNG、幻灯片及相关画布专项 CTest **9/9 通过**，耗时 **12.92 秒**。本阶段没有重复上一阶段的全部 274 个目标。
+- 调试器栈定位到既有 GIF 计数池在 `janus-ui.dll` 卸载时销毁。新子进程用例用旧 DLL 复现失败；修复后的 Windows 原生退出专项 **3/3 通过**，画布硬件全类 **10/10 通过、0 跳过**，两个原生运行的 stderr 日志均为空。
+- 没有新增界面文案或测试目标。日志：`build/snow-animation-shutdown-full-build.log`、`build/snow-animation-shutdown-tests.log`；旧实现失败及原生退出日志在 `build/snow-view-backing/build/animation-shutdown-*`。本次是正常应用退出的生命周期修复，不是进程被强制终止后的恢复功能。
 
 ## 尚未纳入本批
 

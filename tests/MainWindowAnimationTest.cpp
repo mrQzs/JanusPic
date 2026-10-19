@@ -26,6 +26,8 @@
 #include <QMovie>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QSlider>
 #include <QToolButton>
 #include <QTemporaryDir>
@@ -136,6 +138,24 @@ class MainWindowAnimationTest : public QObject {
     }
 
 private slots:
+    void frameCountPoolApplicationExitIsClean() {
+        // The child really destroys QApplication and unloads janus-ui.dll.
+        // A wait added only to this test's cleanup would hide the product bug.
+        QProcess child;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("QT_FORCE_STDERR_LOGGING"), QStringLiteral("1"));
+        child.setProcessEnvironment(environment);
+        child.start(QCoreApplication::applicationFilePath(),
+                    {QStringLiteral("openAnimatedGifPlaysAndDisablesUndo")});
+        QVERIFY(child.waitForStarted(5000));
+        QVERIFY(child.waitForFinished(15000));
+        const QByteArray diagnostics = child.readAllStandardOutput() + child.readAllStandardError();
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        QVERIFY2(child.exitCode() == 0, diagnostics.constData());
+        QVERIFY2(!diagnostics.contains("QWaitCondition: Destroyed while threads are still waiting"),
+                 diagnostics.constData());
+        QVERIFY2(!diagnostics.contains("QThread: Destroyed while thread"), diagnostics.constData());
+    }
     void openAnimatedGifPlaysAndDisablesUndo() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         Env e;
