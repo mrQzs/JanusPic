@@ -653,7 +653,7 @@ endif()
 add_executable(tEditUndoStack EditUndoStackTest.cpp
     ${CMAKE_SOURCE_DIR}/core/src/EditUndoStack.cpp)
 target_include_directories(tEditUndoStack PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
-target_link_libraries(tEditUndoStack PRIVATE Qt6::Gui Qt6::Test)
+target_link_libraries(tEditUndoStack PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
 add_test(NAME EditUndoStack COMMAND tEditUndoStack)
 
 add_executable(tEditorSession EditorSessionTest.cpp)

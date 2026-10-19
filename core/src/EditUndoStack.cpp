@@ -1,98 +1,156 @@
 #include "EditUndoStack.h"
+#include <limits>
 
 namespace janus::core {
-
-EditUndoStack::EditUndoStack(qint64 budgetBytes) : m_budget(budgetBytes) {}
-
-void EditUndoStack::reset(const QImage& base) {
-    m_states.clear();
-    m_cursor = -1;
-    m_baseEvicted = false;       // 片F5:新基态,原图重新在栈底
-    if (base.isNull()) return;   // 空基态等价 clear(开图失败/动画帧)
-    m_states.append({base, m_nextStateId++});
-    m_cursor = 0;
+namespace {
+qint64 saturatedAdd(qint64 total, qint64 bytes) {
+    if (bytes <= 0) return total;
+    return bytes > std::numeric_limits<qint64>::max() - total
+        ? std::numeric_limits<qint64>::max() : total + bytes;
+}
 }
 
+EditUndoStack::EditUndoStack(qint64 bytes) : m_budget(qMax<qint64>(0, bytes)) {}
+quint64 EditUndoStack::allocateStateId() {
+    const quint64 id = m_nextStateId;
+    if (id) ++m_nextStateId; // wrapping to zero permanently exhausts this stack
+    return id;
+}
+bool EditUndoStack::reset(const QImage& base) { return reset(base, {}); }
+bool EditUndoStack::reset(const QImage& base, std::shared_ptr<const ExactImageBacking> backing) {
+    if (base.isNull() && !backing) { clear(); return true; }
+    const quint64 id = allocateStateId();
+    if (!id) return false;
+    m_states = {{base, std::move(backing), id, 1}};
+    m_cursor = 0;
+    m_baseEvicted = false;
+    return true;
+}
 void EditUndoStack::clear() {
     m_states.clear();
     m_cursor = -1;
     m_baseEvicted = false;
 }
-
-void EditUndoStack::pushState(const QImage& state) {
-    if (state.isNull()) return;                    // 防御:空图不产生状态
-    if (m_cursor < 0) {                            // 未 reset 即编辑:视作基态缺失,
-        reset(state);                              // 以首个编辑结果起链(不可撤,
-        return;                                    // 但后续编辑可撤到它)
-    }
-    m_states.resize(m_cursor + 1);                 // 截断 redo 链(新编辑作废)
-    m_states.append({state, m_nextStateId++});
+bool EditUndoStack::pushState(const QImage& state) {
+    if (state.isNull()) return false;
+    if (m_cursor < 0) return reset(state);
+    const quint64 id = allocateStateId();
+    if (!id) return false;
+    m_states.resize(m_cursor + 1);
+    m_states.append({state, {}, id, 1});
     ++m_cursor;
     evictOverBudget();
+    return true;
 }
-
+int EditUndoStack::indexOf(quint64 id) const {
+    if (id) for (int i = 0; i < m_states.size(); ++i)
+        if (m_states[i].id == id) return i;
+    return -1;
+}
+EditUndoStack::Lease EditUndoStack::lease(quint64 id) const {
+    const int index = indexOf(id);
+    return index < 0 ? Lease{} : m_states[index];
+}
+EditUndoStack::Lease EditUndoStack::currentLease() const {
+    return m_cursor < 0 ? Lease{} : m_states[m_cursor];
+}
+EditUndoStack::Lease EditUndoStack::originalLease() const {
+    return originalRetained() ? m_states.first() : Lease{};
+}
+QList<quint64> EditUndoStack::stateIds() const {
+    QList<quint64> ids;
+    ids.reserve(m_states.size());
+    for (const auto& state : m_states) ids.append(state.id);
+    return ids;
+}
 bool EditUndoStack::canUndo() const { return m_cursor > 0; }
-
-bool EditUndoStack::canRedo() const {
-    return m_cursor >= 0 && m_cursor + 1 < m_states.size();
-}
-
+bool EditUndoStack::canRedo() const { return m_cursor >= 0 && m_cursor + 1 < m_states.size(); }
+quint64 EditUndoStack::undoStateId() const { return canUndo() ? m_states[m_cursor - 1].id : 0; }
+quint64 EditUndoStack::redoStateId() const { return canRedo() ? m_states[m_cursor + 1].id : 0; }
 QImage EditUndoStack::undo() {
-    if (!canUndo()) return {};
-    --m_cursor;
-    return m_states[m_cursor].image;
+    if (!canUndo() || m_states[m_cursor - 1].image.isNull()) return {};
+    const QImage image = m_states[m_cursor - 1].image;
+    return commitMove(currentStateId(), undoStateId(), image) ? image : QImage();
 }
-
 QImage EditUndoStack::redo() {
-    if (!canRedo()) return {};
-    ++m_cursor;
-    return m_states[m_cursor].image;
+    if (!canRedo() || m_states[m_cursor + 1].image.isNull()) return {};
+    const QImage image = m_states[m_cursor + 1].image;
+    return commitMove(currentStateId(), redoStateId(), image) ? image : QImage();
 }
-
+bool EditUndoStack::commitMove(quint64 expectedCurrent, quint64 target, const QImage& image) {
+    if (image.isNull() || currentStateId() != expectedCurrent || !target
+        || (target != undoStateId() && target != redoStateId())) return false;
+    const int index = indexOf(target);
+    if (m_states[index].storageEpoch == std::numeric_limits<quint64>::max()) return false;
+    m_states[index].image = image;
+    ++m_states[index].storageEpoch;
+    m_cursor = index;
+    // A formerly current large image now counts as history. Unlike the old
+    // resident-only stack, every move enforces both budgets immediately, so a
+    // too-large redo can be evicted here while the new current stays intact.
+    evictOverBudget();
+    return true;
+}
+bool EditUndoStack::attachBacking(quint64 id, quint64 epoch,
+                                  std::shared_ptr<const ExactImageBacking> backing) {
+    const int index = indexOf(id);
+    if (index < 0 || m_states[index].storageEpoch != epoch || m_states[index].backing
+        || m_states[index].image.isNull() || !backing || !backing->descriptor().isValid()
+        || backing->storedBytes() <= 0 || backing->storedBytes() > m_backingBudget
+        || epoch == std::numeric_limits<quint64>::max()) return false;
+    // Admission is atomic, including eviction: rejection must not remove other
+    // history entries just because this completion could not be retained.
+    EditUndoStack candidate = *this;
+    candidate.m_states[index].backing = std::move(backing);
+    ++candidate.m_states[index].storageEpoch;
+    candidate.evictOverBudget();
+    if (candidate.indexOf(id) < 0) return false;
+    *this = std::move(candidate);
+    return true;
+}
+bool EditUndoStack::releaseCpu(quint64 id, quint64 epoch) {
+    const int index = indexOf(id);
+    if (index < 0 || m_states[index].storageEpoch != epoch
+        || !m_states[index].backing || m_states[index].image.isNull()
+        || epoch == std::numeric_limits<quint64>::max()) return false;
+    m_states[index].image = {};
+    ++m_states[index].storageEpoch;
+    return true;
+}
 int EditUndoStack::stateCount() const { return int(m_states.size()); }
-
-quint64 EditUndoStack::currentStateId() const {
-    return m_cursor < 0 ? 0 : m_states[m_cursor].id;
-}
-
-QImage EditUndoStack::baseState() const {
-    // 片F5:栈底基态。仅当 originalRetained() 为真时 first() 才是真正的开图原帧——
-    // 预算逐出会 removeFirst() 丢弃 states[0](m_baseEvicted 记之),此后 first() 是最老
-    // 留存历史帧,非原图;MainWindow 侧靠 originalRetained() 把关,原图逐出即禁用对比,
-    // 绝不拿错误 before 冒充原图(Codex 复核高危 1)。
-    return m_states.isEmpty() ? QImage() : m_states.first().image;
-}
-
-bool EditUndoStack::originalRetained() const {
-    return !m_states.isEmpty() && !m_baseEvicted;
-}
-
+quint64 EditUndoStack::currentStateId() const { return m_cursor < 0 ? 0 : m_states[m_cursor].id; }
+QImage EditUndoStack::baseState() const { return m_states.isEmpty() ? QImage() : m_states.first().image; }
+bool EditUndoStack::originalRetained() const { return !m_states.isEmpty() && !m_baseEvicted; }
 void EditUndoStack::setBudgetBytes(qint64 bytes) {
-    m_budget = bytes;
+    m_budget = qMax<qint64>(0, bytes);
     evictOverBudget();
 }
-
+void EditUndoStack::setBackingBudgetBytes(qint64 bytes) {
+    m_backingBudget = qMax<qint64>(0, bytes);
+    evictOverBudget();
+}
+qint64 EditUndoStack::historyCpuBytes() const {
+    qint64 bytes = 0;
+    for (int i = 0; i < m_states.size(); ++i)
+        if (i != m_cursor) bytes = saturatedAdd(bytes, m_states[i].image.sizeInBytes());
+    return bytes;
+}
+qint64 EditUndoStack::backingBytes() const {
+    qint64 bytes = 0;
+    for (const auto& state : m_states)
+        if (state.backing) bytes = saturatedAdd(bytes, state.backing->storedBytes());
+    return bytes;
+}
 void EditUndoStack::evictOverBudget() {
-    // 预算只计历史帧(游标帧与 ImageView 显示帧隐式共享,非额外驻留)。
-    // 逐出顺序:先最老 undo 端,再 redo 远端——优先保住「最近可撤」;
-    // 游标帧永不逐出(预算再小也不破坏当前状态,只是历史变浅)。
-    // 计量按 sizeInBytes 逐帧独立累加:若两历史帧 QImage 隐式共享同一底层
-    // 数据(未 detach),会被重复计入 → 预算高估、逐出偏早,是保守安全方向
-    // (宁可少留历史,不冒超预算驻留),不做去重(共享判定需比对 constBits,
-    // 得不偿失)。每轮 O(n) 重算:栈深受预算约束(512MB≈16bit 5 帧),n 小。
-    const auto historyBytes = [this] {
-        qint64 sum = 0;
-        for (int i = 0; i < m_states.size(); ++i)
-            if (i != m_cursor) sum += qint64(m_states[i].image.sizeInBytes());
-        return sum;
-    };
-    while (m_cursor > 0 && historyBytes() > m_budget) {
-        m_states.removeFirst();      // 丢最老历史帧;首次即丢弃开图原帧(states[0])
+    const auto over = [this] { return historyCpuBytes() > m_budget || backingBytes() > m_backingBudget; };
+    while (m_cursor > 0 && over()) {
+        m_states.removeFirst();
         --m_cursor;
-        m_baseEvicted = true;        // 片F5:原图已不在栈底,对比不得再拿 first() 当原图
+        m_baseEvicted = true;
     }
-    while (m_states.size() - 1 > m_cursor && historyBytes() > m_budget)
-        m_states.removeLast();
+    while (m_states.size() - 1 > m_cursor && over()) m_states.removeLast();
+    // A smaller budget cannot evict the current state. External worker leases
+    // may also outlive evicted entries; these counters measure stack ownership.
 }
 
-}  // namespace janus::core
+} // namespace janus::core

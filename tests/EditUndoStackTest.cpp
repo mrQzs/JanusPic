@@ -6,6 +6,7 @@
 
 #include <QtTest>
 #include <QImage>
+#include <limits>
 
 using janus::core::EditUndoStack;
 
@@ -155,6 +156,86 @@ private slots:
         QVERIFY(!s.canUndo());               // 历史全逐出
         QCOMPARE(s.stateCount(), 1);         // 仅剩当前帧
         QVERIFY(!s.canRedo());
+    }
+    void backingKeepsOriginalRecoverableWithoutResidentPixels() {
+        EditUndoStack s;
+        QVERIFY(s.reset(tile(Qt::blue)));
+        auto base = s.currentLease();
+        const auto backing = janus::core::ExactImageBacking::create(base.image);
+        QVERIFY(backing.succeeded());
+        QVERIFY(s.attachBacking(base.id, base.storageEpoch, backing.backing));
+        QVERIFY(!s.attachBacking(base.id, base.storageEpoch, backing.backing));
+        base = s.currentLease();
+        QVERIFY(s.releaseCpu(base.id, base.storageEpoch));
+        QVERIFY(!s.releaseCpu(base.id, base.storageEpoch));
+        QVERIFY(s.originalRetained());
+        QVERIFY(s.baseState().isNull());
+        QVERIFY(s.originalLease().backing);
+        QVERIFY(s.pushState(tile(Qt::red)));
+        const auto current = s.currentStateId();
+        QVERIFY(s.canUndo());
+        QVERIFY(s.undo().isNull());
+        QCOMPARE(s.currentStateId(), current);
+        const auto restored = backing.backing->materialize();
+        QVERIFY(restored.succeeded());
+        QVERIFY(s.commitMove(current, base.id, restored.image));
+        QCOMPARE(s.currentStateId(), base.id);
+        QCOMPARE(probe(s.currentLease().image), QColor(Qt::blue).rgba());
+        QVERIFY(!s.commitMove(current, base.id, restored.image));
+    }
+    void stateIdsNeverReuseAfterTruncateClearOrReset() {
+        EditUndoStack s;
+        QVERIFY(s.reset(tile(Qt::blue)));
+        const auto base = s.currentStateId();
+        QVERIFY(s.pushState(tile(Qt::red)));
+        const auto discarded = s.currentStateId();
+        s.undo();
+        QVERIFY(s.pushState(tile(Qt::green)));
+        QVERIFY(s.currentStateId() > discarded);
+        QVERIFY(!s.lease(discarded).isValid());
+        s.clear();
+        QVERIFY(s.reset(tile(Qt::yellow)));
+        QVERIFY(s.currentStateId() > discarded);
+        QVERIFY(!s.lease(base).isValid());
+        const auto beforeReset = s.currentStateId();
+        QVERIFY(s.reset(tile(Qt::cyan)));
+        QVERIFY(s.currentStateId() > beforeReset);
+    }
+    void backingAdmissionCannotEvictCurrentAndRollbackIsAtomic() {
+        EditUndoStack s;
+        QVERIFY(s.reset(tile(Qt::blue)));
+        const auto base = s.currentLease();
+        const auto baseBacking = janus::core::ExactImageBacking::create(base.image);
+        QVERIFY(baseBacking.succeeded());
+        QVERIFY(s.pushState(tile(Qt::red)));
+        const auto current = s.currentLease();
+        const auto currentBacking = janus::core::ExactImageBacking::create(current.image);
+        QVERIFY(currentBacking.succeeded());
+        s.setBackingBudgetBytes(currentBacking.backing->storedBytes());
+        QVERIFY(s.attachBacking(current.id, current.storageEpoch, currentBacking.backing));
+        const auto states = s.stateIds();
+        QVERIFY(!s.attachBacking(base.id, base.storageEpoch, baseBacking.backing));
+        QCOMPARE(s.stateIds(), states);
+        QCOMPARE(s.currentStateId(), current.id);
+        QVERIFY(s.originalRetained());
+        s.setBudgetBytes(std::numeric_limits<qint64>::max());
+        QCOMPARE(s.historyCpuBytes(), qint64(base.image.sizeInBytes()));
+        s.setBackingBudgetBytes(-1);
+        QCOMPARE(s.stateCount(), 1);
+        QCOMPARE(s.currentStateId(), current.id);
+        QCOMPARE(s.backingBytes(), currentBacking.backing->storedBytes());
+        s.setBudgetBytes(-1);
+        QCOMPARE(s.stateCount(), 1);
+    }
+    void undoAccountsForFormerCurrentAndEvictsOversizedRedo() {
+        EditUndoStack s(512);
+        QVERIFY(s.reset(tile(Qt::blue, 8))); // 256-byte base fits the history budget
+        QVERIFY(s.pushState(tile(Qt::red, 64))); // large current is protected
+        QVERIFY(s.canUndo());
+        QCOMPARE(probe(s.undo()), QColor(Qt::blue).rgba());
+        QVERIFY(!s.canRedo()); // the 16 KiB former current is now over budget
+        QCOMPARE(s.stateCount(), 1);
+        QVERIFY(s.historyCpuBytes() <= s.budgetBytes());
     }
 };
 
