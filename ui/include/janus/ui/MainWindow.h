@@ -42,6 +42,7 @@ namespace janus::plugin { class IPluginManager; struct Command; }
 namespace janus::ui {
 
 class ImageView;
+class PixelResidencyController;
 class ThumbnailModel;
 class ThumbnailStripUiService;
 class ImageEditUiService;
@@ -231,6 +232,10 @@ private:
     void finishUpdateInstall(bool launched);
     bool moveEditorHistory(bool redo);
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
+    void configurePixelResidency(qint64 minimumSourceBytes = 64LL * 1024 * 1024,
+                                 int idleDelayMs = 600);
+    bool pixelResidencyEligible() const;
+    void updatePixelResidency();
     // F18 片3c:APNG 异步解码单槽状态机(设计 §3.1)。世代失效点
     // (opened/loading/closed/error/编辑冻结)自增计数并调 invalidate
     // (取消 active+清 pending);startApngDecode 在 active 在飞时置
@@ -417,6 +422,8 @@ private:
     QFutureWatcher<WindowsLockScreenResult>* m_lockScreenWatcher = nullptr;
     bool m_lockScreenInFlight = false;
     bool m_editorSourceChanging = false; // presentation reentrancy guard, not image state
+    PixelResidencyController* m_pixelResidency = nullptr;
+    bool m_pixelResidencyRetryQueued = false;
     bool m_editPromptActive = false;
     bool m_saveInProgress = false;
     bool m_updateExitApproved = false;

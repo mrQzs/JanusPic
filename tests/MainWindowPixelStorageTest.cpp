@@ -8,15 +8,18 @@
 #include "janus/base/Logger.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "ImageView.h"
+#include "PixelResidencyController.h"
 
 #include <QtTest>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QDialog>
 #include <QFile>
 #include <QFileSystemWatcher>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QScreen>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -33,6 +36,8 @@ public:
 QImage pixels(Qt::GlobalColor color) {
     QImage image(64, 48, QImage::Format_RGBA64);
     image.fill(color);
+    // Non-8-bit channel values catch accidental display/preview round trips.
+    image.setPixelColor(1, 1, QColor::fromRgba64(12345, 23456, 34567, 45678));
     image.setColorSpace(QColorSpace::SRgb);
     image.setDotsPerMeterX(4724);
     image.setText(QStringLiteral("caption"), QStringLiteral("exact edited pixels"));
@@ -45,8 +50,8 @@ struct Env {
     std::unique_ptr<MainWindow> window;
     IImageEditUiService* edit = nullptr;
     QString path;
-    Env() {
-        cfg.set(QStringLiteral("perf/gpuCanvas"), false);
+    explicit Env(bool gpuCanvas = false) {
+        cfg.set(QStringLiteral("perf/gpuCanvas"), gpuCanvas);
         ctx.registerBuiltinImageSources();
         window = std::make_unique<MainWindow>(&ctx);
         edit = ctx.services()->get<IImageEditUiService>();
@@ -89,7 +94,184 @@ class MainWindowPixelStorageTest final : public QObject {
             button->click();
         });
     }
+    static bool showNative(Env& e) {
+        auto* window = e.window.get();
+        window->setWindowFlag(Qt::WindowStaysOnTopHint);
+        const QRect available = window->screen()->availableGeometry();
+        window->resize(QSize(800, 600).boundedTo(available.size()));
+        window->move(available.center() - QPoint(window->width() / 2, window->height() / 2));
+        window->show(); window->raise(); window->activateWindow();
+        return QTest::qWaitForWindowExposed(window);
+    }
 private slots:
+    void automaticResidencyRequiresConfiguredNativeCanvas() {
+        Env e; QVERIFY(ready(e));
+        e.window->configurePixelResidency(1, 0);
+        QSignalSpy finished(e.window->m_pixelResidency, &PixelResidencyController::attemptFinished);
+        e.window->show();
+        QTest::qWait(80);
+        QVERIFY(!e.window->m_view->rhiCanvasEnabled());
+        QVERIFY(!e.window->m_pixelResidency->busy());
+        QCOMPARE(finished.size(), 0);
+        QVERIFY(editor(e).storageStats().currentResident);
+        QVERIFY(dynamic_cast<core::IDocumentPixelStorage*>(e.ctx.document())->pixelStorageState().fullImageResident);
+    }
+    void nativeAutomaticResidencyRestoresOutputsAndReusesUndoBacking() {
+        if (!qEnvironmentVariableIsSet("JANUS_TEST_NATIVE_RHI")
+            || QGuiApplication::platformName() != QStringLiteral("windows"))
+            QSKIP("Native Windows RHI integration is exercised in the separate D3D11 CTest.");
+        Env e(true); QVERIFY(ready(e));
+        QVERIFY(e.window->m_view->rhiCanvasEnabled());
+        // Injection precedes the first presentation/attempt and keeps the real
+        // backend/config gate. Production options remain 64 MiB and 600 ms.
+        e.window->configurePixelResidency(1, 20);
+        auto* storage = dynamic_cast<core::IDocumentPixelStorage*>(e.ctx.document());
+        QVERIFY(storage);
+        const QImage original = e.edit->captureSnapshot().image;
+        const auto openedVersion = editor(e).version();
+        const auto documentRevision = e.ctx.document()->stateRevision();
+        QVERIFY(showNative(e));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+        QVERIFY(!storage->pixelStorageState().fullImageResident);
+        QVERIFY(e.window->m_view->currentSourceImage().isNull());
+        const auto originalBacking = editor(e).recoverableSnapshot(documentRevision).backing;
+        QVERIFY(originalBacking);
+        QCOMPARE(editor(e).version(), openedVersion);
+        QCOMPARE(e.ctx.document()->stateRevision(), documentRevision);
+        QVERIFY(!editor(e).isModified());
+        QVERIFY(QFile::remove(e.path));
+        QCOMPARE(e.edit->captureSnapshot().image, original);
+        QVERIFY(!editor(e).storageStats().currentResident);
+
+        const QImage edited = pixels(Qt::red);
+        QVERIFY(e.edit->applyImage(edited));
+        const auto editedVersion = editor(e).version();
+        QVERIFY(editor(e).isModified());
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+        const auto editedBacking = editor(e).recoverableSnapshot(documentRevision).backing;
+        QVERIFY(editedBacking && editedBacking != originalBacking);
+        QCOMPARE(editor(e).version(), editedVersion);
+        const auto output = e.edit->captureSnapshot();
+        QCOMPARE(output.image, edited);
+        QCOMPARE(output.image.format(), edited.format());
+        QCOMPARE(output.image.colorSpace(), edited.colorSpace());
+        e.window->onCopyImage();
+        QCOMPARE(QGuiApplication::clipboard()->image().pixelColor(0, 0), QColor(Qt::red));
+        QVERIFY(!editor(e).storageStats().currentResident);
+
+        QVERIFY(e.edit->undo());
+        const auto undoVersion = editor(e).version();
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+        QCOMPARE(editor(e).recoverableSnapshot(documentRevision).backing, originalBacking);
+        QCOMPARE(editor(e).version(), undoVersion);
+        QCOMPARE(e.edit->captureSnapshot().image, original);
+        QVERIFY(!editor(e).isModified());
+        QVERIFY(e.edit->redo());
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+        QCOMPARE(editor(e).recoverableSnapshot(documentRevision).backing, editedBacking);
+        QVERIFY(editor(e).isModified());
+        const QString outputDirectory = e.temp.filePath(QStringLiteral("output"));
+        QVERIFY(QDir().mkpath(outputDirectory));
+        e.cfg.set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("custom"));
+        e.cfg.set(QStringLiteral("ui/quickSaveDirPath"), outputDirectory);
+        e.cfg.set(QStringLiteral("ui/general/confirmOverwrite"), false);
+        const auto beforeSave = editor(e).version();
+        e.window->onQuickSaveTo(QStringLiteral("png"));
+        const QImage saved(QDir(outputDirectory).filePath(QStringLiteral("source.png")));
+        QCOMPARE(saved.pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(saved.pixelColor(1, 1).rgba64(), edited.pixelColor(1, 1).rgba64());
+        QVERIFY(!editor(e).isModified());
+        QVERIFY(!editor(e).storageStats().currentResident);
+        QCOMPARE(editor(e).version(), beforeSave);
+        QCOMPARE(e.ctx.document()->stateRevision(), documentRevision);
+    }
+    void nativeResidencyResumesAfterCropModalCompareAndShow() {
+        if (!qEnvironmentVariableIsSet("JANUS_TEST_NATIVE_RHI")
+            || QGuiApplication::platformName() != QStringLiteral("windows"))
+            QSKIP("Native Windows RHI integration is exercised in the separate D3D11 CTest.");
+        Env e(true); QVERIFY(ready(e));
+        QVERIFY(e.window->m_view->rhiCanvasEnabled());
+        e.window->configurePixelResidency(1, 20);
+        bool cropCanceled = false;
+        QVERIFY(e.edit->beginRegionSelection(0, [&](const QRect& rect) { cropCanceled = rect.isEmpty(); }));
+        QVERIFY(showNative(e));
+        QTest::qWait(100);
+        QVERIFY(editor(e).storageStats().currentResident);
+        QVERIFY(!e.window->m_pixelResidency->busy());
+        e.window->m_view->cancelCropSelection();
+        QVERIFY(cropCanceled);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+
+        QDialog modal(e.window.get());
+        modal.setWindowModality(Qt::WindowModal);
+        modal.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&modal));
+        QVERIFY(e.edit->applyImage(pixels(Qt::red)));
+        QTest::qWait(100);
+        QVERIFY(editor(e).storageStats().currentResident);
+        QVERIFY(!e.window->m_pixelResidency->busy());
+        modal.hide();
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+
+        QVERIFY(e.edit->applyImage(pixels(Qt::green)));
+        e.window->m_beforeAfterAct->setChecked(true);
+        QVERIFY(e.window->m_view->compareEnabled());
+        QTest::qWait(100);
+        QVERIFY(editor(e).storageStats().currentResident);
+        QVERIFY(!e.window->m_pixelResidency->busy());
+        e.window->m_beforeAfterAct->setChecked(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+
+        e.window->hide();
+        QVERIFY(e.edit->applyImage(pixels(Qt::yellow)));
+        QTest::qWait(100);
+        QVERIFY(editor(e).storageStats().currentResident);
+        QVERIFY(!e.window->m_pixelResidency->busy());
+        QVERIFY(showNative(e));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+        QVERIFY(!e.window->m_editorSourceChanging);
+        QVERIFY(!e.window->m_saveInProgress);
+
+        QVERIFY(e.edit->applyImage(pixels(Qt::magenta)));
+        bool promptCanceled = false;
+        QTimer::singleShot(0, e.window.get(), [&] {
+            if (auto* cancel = e.window->findChild<QPushButton*>(QStringLiteral("cancelLeaveEditedImage"))) {
+                promptCanceled = true;
+                cancel->click();
+            }
+        });
+        QVERIFY(!e.window->confirmLeaveEditedImage());
+        QVERIFY(promptCanceled);
+        QVERIFY(!e.window->m_editPromptActive);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+
+        QVERIFY(e.edit->applyImage(pixels(Qt::cyan)));
+        const QString outputDirectory = e.temp.filePath(QStringLiteral("guard-save"));
+        QVERIFY(QDir().mkpath(outputDirectory));
+        e.cfg.set(QStringLiteral("ui/quickSaveDirMode"), QStringLiteral("custom"));
+        e.cfg.set(QStringLiteral("ui/quickSaveDirPath"), outputDirectory);
+        e.cfg.set(QStringLiteral("ui/general/confirmOverwrite"), false);
+        e.window->onQuickSaveTo(QStringLiteral("png"));
+        QVERIFY(!e.window->m_saveInProgress);
+        QVERIFY(!editor(e).isModified());
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(e).storageStats().currentResident, 15000);
+        QCOMPARE(QImage(QDir(outputDirectory).filePath(QStringLiteral("source.png"))).pixelColor(0, 0), QColor(Qt::cyan));
+    }
+    void nativeWindowDestructionCancelsQueuedResidency() {
+        if (!qEnvironmentVariableIsSet("JANUS_TEST_NATIVE_RHI")
+            || QGuiApplication::platformName() != QStringLiteral("windows"))
+            QSKIP("Native Windows RHI integration is exercised in the separate D3D11 CTest.");
+        Env e(true); QVERIFY(ready(e));
+        QVERIFY(e.window->m_view->rhiCanvasEnabled());
+        e.window->configurePixelResidency(1, 20);
+        QVERIFY(showNative(e));
+        QVERIFY(e.edit->applyImage(pixels(Qt::red)));
+        QPointer<PixelResidencyController> controller(e.window->m_pixelResidency);
+        e.window.reset();
+        QVERIFY(controller.isNull());
+        QTest::qWait(100);
+        QVERIFY(e.ctx.document()->isOpen());
+    }
     void editedSnapshotCopyAndSaveUseTransientExactPixels() {
         Env e; QVERIFY(ready(e));
         const QImage edited = pixels(Qt::red);

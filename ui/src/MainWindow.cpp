@@ -6,6 +6,7 @@
 #include "UrlOpenDialog.h"
 #include "AnimationProbe.h"
 #include "ImageView.h"
+#include "PixelResidencyController.h"
 #include "MagnifierPanel.h"
 #include "JanusStatusBar.h"
 #include "SegmentedControl.h"
@@ -163,6 +164,26 @@
 #include <QVariantMap>
 
 namespace {
+
+// Observe modal/window lifecycle without globally re-running MainWindow's
+// existing widget event filters. The controller owns this observer, so it is
+// removed before EditorSession or ImageView can be destroyed.
+class PixelResidencyWindowObserver final : public QObject {
+public:
+    PixelResidencyWindowObserver(std::function<void(bool)> changed, QObject* parent)
+        : QObject(parent), m_changed(std::move(changed)) { qApp->installEventFilter(this); }
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override {
+        if (event->type() == QEvent::Show || event->type() == QEvent::Hide
+            || event->type() == QEvent::WindowStateChange) {
+            if (auto* widget = qobject_cast<QWidget*>(object); widget && widget->isWindow())
+                m_changed(event->type() == QEvent::Show && widget->isModal());
+        }
+        return false;
+    }
+private:
+    std::function<void(bool)> m_changed;
+};
 
 constexpr int kWindowStateVersion = 1;
 constexpr auto kWindowGeometryKey = "ui/windowGeometry";
@@ -590,6 +611,7 @@ public:
                              once->deleteLater();
                          });
         view->beginCropSelection(aspectRatio);
+        m_window->updatePixelResidency();
         if (!view->cropSelectionActive()) {   // 无图等原因未进入圈选
             once->deleteLater();
             return false;
@@ -1412,6 +1434,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 });
     }
     applyGestureConfig();
+    configurePixelResidency();
 }
 
 void MainWindow::onLaunchUpdateCheck() {
@@ -1498,6 +1521,8 @@ void MainWindow::onLaunchUpdateCheck() {
 }
 
 MainWindow::~MainWindow() {
+    // QObject children otherwise outlive the EditorSession member they use.
+    delete std::exchange(m_pixelResidency, nullptr);
     m_compareReopenRequested = false;
     // Child destruction happens after our members are gone. In particular it
     // must not enqueue a compare reopen or access the archive lease map then.
@@ -1566,10 +1591,14 @@ void MainWindow::requestQuit() {
     if (m_editPromptActive || m_saveInProgress) return;
     const QPointer<MainWindow> self(this);
     m_quitting = true;
+    updatePixelResidency();
     const bool accepted = close();
     if (!self) return;
     if (accepted) qApp->quit();
-    else m_quitting = false;
+    else {
+        m_quitting = false;
+        updatePixelResidency();
+    }
 }
 
 // ---- F35 片5:手势装配/派发(设计 T6/T7) ----
@@ -3014,8 +3043,12 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
 
     const QPointer<MainWindow> self(this);
     const bool previous = std::exchange(m_editorSourceChanging, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
     const auto presenting = qScopeGuard([self, previous] {
-        if (self) self->m_editorSourceChanging = previous;
+        if (self) {
+            self->m_editorSourceChanging = previous;
+            self->updatePixelResidency();
+        }
     });
     auto stillCurrent = [&] {
         if (!self) return false;
@@ -3675,8 +3708,12 @@ bool MainWindow::moveEditorHistory(bool redo) {
     if (!request.isValid()) return false;
     const QPointer<MainWindow> self(this);
     const bool previous = std::exchange(m_editorSourceChanging, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
     const auto presenting = qScopeGuard([self, previous] {
-        if (self) self->m_editorSourceChanging = previous;
+        if (self) {
+            self->m_editorSourceChanging = previous;
+            self->updatePixelResidency();
+        }
     });
     const auto restored = request.snapshot().image.isNull()
         ? restorePixelLease(this, [request](const std::atomic_bool* cancel) { return request.restore(cancel); })
@@ -3699,6 +3736,7 @@ bool MainWindow::applyEditorImage(const QImage& image, const janus::core::Editor
     if (!doc || !doc->isOpen() || !m_view
         || !m_editorSession->tryApply(image, expected, doc->stateRevision())) return false;
     const QScopedValueRollback presenting(m_editorSourceChanging, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
     invalidateApngCandidate();
     m_view->setImage(image);
     refreshUndoActions();
@@ -3715,6 +3753,61 @@ void MainWindow::refreshUndoActions() {
     refreshBeforeAfterAction();   // 片F5:对比可用性随编辑历史/文档态同步联动
     refreshQuickEditActions();
     refreshDailyActions();
+    updatePixelResidency();
+}
+
+void MainWindow::configurePixelResidency(qint64 minimumSourceBytes, int idleDelayMs) {
+    delete std::exchange(m_pixelResidency, nullptr);
+    if (!m_editorSession || !m_view || !m_ctx || !m_ctx->document()) return;
+    PixelResidencyController::Options options;
+    options.minimumSourceBytes = minimumSourceBytes;
+    options.idleDelayMs = idleDelayMs;
+    m_pixelResidency = new PixelResidencyController(m_editorSession.get(), m_ctx->document(),
+        m_view, [this] { return pixelResidencyEligible(); }, options, this);
+    connect(m_pixelResidency, &PixelResidencyController::storageChanged, this, [this] {
+        // Storage changes do not create an edit, reopen a document or refill
+        // the released owners. Readiness and metadata remain query-only.
+        refreshUndoActions();
+        updateStatus();
+        updateHud();
+    });
+    const auto recheck = [this] { updatePixelResidency(); };
+    connect(m_view, &ImageView::compareChanged, m_pixelResidency, recheck);
+    connect(m_view, &ImageView::cropSelected, m_pixelResidency, recheck);
+    connect(m_view, &ImageView::cropCanceled, m_pixelResidency, recheck);
+    new PixelResidencyWindowObserver([this](bool openingModal) {
+        if (openingModal) m_pixelResidency->cancel();
+        updatePixelResidency();
+    }, m_pixelResidency);
+    updatePixelResidency();
+}
+
+bool MainWindow::pixelResidencyEligible() const {
+    return isVisible() && !isMinimized() && !m_quitting && !m_editorSourceChanging
+        && !m_editPromptActive && !m_saveInProgress && !QApplication::activeModalWidget()
+        && m_view && !m_view->compareEnabled() && !m_view->cropSelectionActive();
+}
+
+void MainWindow::updatePixelResidency() {
+    if (!m_pixelResidency) return;
+    const auto update = [this] {
+        bool enabled = false;
+#ifdef Q_OS_WIN
+        enabled = m_ctx && m_ctx->config()
+            && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool()
+            && m_view && m_view->rhiCanvasEnabled();
+#endif
+        m_pixelResidency->setEnabled(enabled);
+    };
+    update();
+    // Many callers still hold a source/save/prompt scope guard. Recheck once
+    // after it unwinds, including zero-delay test options and canceled dialogs.
+    if (m_pixelResidencyRetryQueued) return;
+    m_pixelResidencyRetryQueued = true;
+    QTimer::singleShot(0, this, [this, update] {
+        m_pixelResidencyRetryQueued = false;
+        if (m_pixelResidency) update();
+    });
 }
 
 // 片F5(P24):前后对比开关。开=取撤销栈基态(打开时原图)喂入看图画布并启用叠加;
@@ -3732,8 +3825,12 @@ void MainWindow::onBeforeAfterToggled(bool on) {
         const auto snapshot = m_editorSession->originalSnapshot(doc->stateRevision());
         const QPointer<MainWindow> self(this);
         const bool previous = std::exchange(m_editorSourceChanging, true);
+        if (m_pixelResidency) m_pixelResidency->cancel();
         const auto presenting = qScopeGuard([self, previous] {
-            if (self) self->m_editorSourceChanging = previous;
+            if (self) {
+                self->m_editorSourceChanging = previous;
+                self->updatePixelResidency();
+            }
         });
         const auto restored = snapshot.image.isNull()
             ? restorePixelLease(this, [snapshot](const std::atomic_bool* cancel) { return snapshot.materialize(cancel); })
@@ -4070,6 +4167,7 @@ void MainWindow::restoreWindowSession() {
 
 void MainWindow::showEvent(QShowEvent* e) {
     QMainWindow::showEvent(e);
+    updatePixelResidency();
     if (m_pendingWindowGeometry.isEmpty()) {
         if (!(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
             m_lastNormalWindowGeometry = geometry();
@@ -4595,12 +4693,14 @@ bool MainWindow::beginUpdateInstall() {
     // No document changes may land between approval and asynchronous launch.
     m_updateExitApproved = true;
     m_editPromptActive = true;
+    updatePixelResidency();
     return true;
 }
 
 void MainWindow::finishUpdateInstall(bool launched) {
     if (!m_updateExitApproved) return;
     m_editPromptActive = false;
+    updatePixelResidency();
     if (launched) requestQuit();
     m_updateExitApproved = false;
 }
@@ -4613,8 +4713,12 @@ bool MainWindow::confirmLeaveEditedImage() {
     const auto expected = m_editorSession->version();
     const QPointer<MainWindow> self(this);
     const bool previous = std::exchange(m_editPromptActive, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
     const auto promptGuard = qScopeGuard([self, previous] {
-        if (self) self->m_editPromptActive = previous;
+        if (self) {
+            self->m_editPromptActive = previous;
+            self->updatePixelResidency();
+        }
     });
     QPointer<QMessageBox> box = new QMessageBox(QMessageBox::Warning, qtTrId("保留编辑结果"),
                     QStringLiteral("%1\n%2")
@@ -4646,8 +4750,12 @@ bool MainWindow::saveCurrentCopy() {
     if (m_saveInProgress) return false;
     const QPointer<MainWindow> self(this);
     const bool previous = std::exchange(m_saveInProgress, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
     const auto saveGuard = qScopeGuard([self, previous] {
-        if (self) self->m_saveInProgress = previous;
+        if (self) {
+            self->m_saveInProgress = previous;
+            self->updatePixelResidency();
+        }
     });
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return false;
@@ -4866,8 +4974,12 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (m_editPromptActive || m_saveInProgress) return;
     const QPointer<MainWindow> self(this);
     const bool previous = std::exchange(m_saveInProgress, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
     const auto saveGuard = qScopeGuard([self, previous] {
-        if (self) self->m_saveInProgress = previous;
+        if (self) {
+            self->m_saveInProgress = previous;
+            self->updatePixelResidency();
+        }
     });
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
@@ -5661,6 +5773,7 @@ void MainWindow::launchApngTask(const ApngRequest& req) {
         if (now.size() != size0 || now.lastModified() != mtime0) return;
         if (!m_view) return;
         const QScopedValueRollback presenting(m_editorSourceChanging, true);
+        if (m_pixelResidency) m_pixelResidency->cancel();
         m_view->setFrameSequence(std::move(result));
         // 与 QMovie 通道同语义:动画不参与编辑撤销,清空使动作置灰。
         m_editorSession->startAnimation(m_view->currentSourceImage(), version, doc->stateRevision());
@@ -5678,6 +5791,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
     if (seedClosed) --m_seedClosesInFlight;
     const quint64 revision = payload.value(QStringLiteral("revision")).toULongLong();
     if (!doc || revision == 0 || revision != doc->stateRevision()) return;
+    if (m_pixelResidency) m_pixelResidency->cancel();
+    const auto residency = qScopeGuard([self = QPointer<MainWindow>(this)] {
+        if (self) self->updatePixelResidency();
+    });
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
         if (m_editorSession->version().document == revision
             && m_editorSession->state() == EditorSession::State::Ready) return;
@@ -5702,6 +5819,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             // Playback destruction and view replacement emit synchronous Qt
             // callbacks. Do not expose an editable half-installed source there.
             const QScopedValueRollback presenting(m_editorSourceChanging, true);
+            if (m_pixelResidency) m_pixelResidency->cancel();
             const auto presentDecoded = [this, doc] {
                 if (auto* tiled = doc->currentIsDownscaled() ? dynamic_cast<IPyramidDocumentSession*>(doc) : nullptr) {
                     if (const auto pyramid = tiled->currentPyramid()) {

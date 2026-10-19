@@ -8,6 +8,7 @@
 #include "janus/core/DecodePolicy.h"
 #include "janus/core/Precision.h"
 #include "janus/core/ExactImagePyramid.h"
+#include <QThread>
 #include "janus/plugin/EventBus.h"
 
 #include <QColorSpace>
@@ -911,6 +912,12 @@ DocumentRestoreRequest DocumentSession::preparePixelRestore() const {
 
 QImage DocumentSession::acceptPixelRestore(const DocumentRestoreResult& result) const {
     return result.succeeded() && matchesStorageIdentity(result.identity) ? result.result.image : QImage{};
+}
+
+std::shared_ptr<const ExactImageBackingProof> DocumentSession::residentBackingProof() const {
+    if (QThread::currentThread() != thread() || m_pendingPage >= 0 || m_currentPath.isEmpty()
+        || m_currentDownscaled || m_currentImage.isNull() || !m_currentBacking) return {};
+    return ExactImageBackingProof::fromTrustedOwner(m_currentImage, m_currentBacking);
 }
 
 void DocumentSession::publishState(const char* topic, QVariantMap payload) {

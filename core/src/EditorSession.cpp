@@ -345,6 +345,13 @@ EditorStorageStats EditorSession::storageStats() const {
 QList<quint64> EditorSession::retainedStateIds() const {
     return d->onOwnerThread() ? d->history.stateIds() : QList<quint64>{};
 }
+std::shared_ptr<const ExactImageBackingProof> EditorSession::residentBackingProof(
+        quint64 id, quint64 revision) const {
+    if (!d->onOwnerThread() || !isCurrent(d->version, revision) || d->animated) return {};
+    const auto state = d->history.lease(id);
+    return state.isValid() && state.id == id && !state.image.isNull() && state.backing
+        ? ExactImageBackingProof::fromTrustedOwner(state.image, state.backing) : nullptr;
+}
 EditorStateRequest EditorSession::prepareState(EditorStateRequest::Kind kind, quint64 id,
                                               quint64 revision) const {
     EditorStateRequest result;

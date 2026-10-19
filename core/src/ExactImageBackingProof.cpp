@@ -13,6 +13,17 @@ struct ExactImageBackingProof::Impl {
 ExactImageBackingProof::ExactImageBackingProof(std::unique_ptr<Impl> impl) : d(std::move(impl)) {}
 ExactImageBackingProof::~ExactImageBackingProof() = default;
 
+std::shared_ptr<const ExactImageBackingProof> ExactImageBackingProof::fromTrustedOwner(
+        const QImage& image, std::shared_ptr<const ExactImageBacking> backing) noexcept {
+    try {
+        if (image.isNull() || !backing) return {};
+        auto impl = std::make_unique<Impl>();
+        impl->source = image;
+        impl->backing = std::move(backing);
+        return std::shared_ptr<const ExactImageBackingProof>(new ExactImageBackingProof(std::move(impl)));
+    } catch (...) { return {}; }
+}
+
 ExactImageBackingProof::CreateResult ExactImageBackingProof::create(const QImage& source,
         const ExactImageBacking::CreateOptions& options, const std::atomic_bool* cancel) noexcept {
     using Error = ExactImageBacking::Error;

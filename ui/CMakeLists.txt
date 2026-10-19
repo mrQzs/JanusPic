@@ -67,6 +67,8 @@ set(_sources
     src/FloatToolbar.cpp
     src/FloatToolbar.h
     src/ImageView.cpp
+    src/PixelResidencyController.cpp
+    src/PixelResidencyController.h
     src/PyramidRenderer.cpp
     src/PyramidRenderer.h
     src/ImageView.h

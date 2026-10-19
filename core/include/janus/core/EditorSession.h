@@ -158,6 +158,11 @@ public:
     void setBackingBudget(qint64 bytes);
     EditorStorageStats storageStats() const;
     QList<quint64> retainedStateIds() const;
+    // No I/O. Reuses a privately verified resident/backing pair, including a
+    // restored undo state, without writing a duplicate file. The short-lived
+    // proof pins its source until all consumers finish validating it.
+    std::shared_ptr<const ExactImageBackingProof> residentBackingProof(
+        quint64 stateId, quint64 documentRevision) const;
     EditorStateRequest prepareBacking(quint64 stateId, quint64 documentRevision) const;
     bool attachBacking(const EditorStateResult& result, quint64 documentRevision);
     EditorStateRequest prepareCpuRelease(quint64 stateId, quint64 documentRevision) const;

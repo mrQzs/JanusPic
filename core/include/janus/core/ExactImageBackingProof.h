@@ -37,6 +37,13 @@ public:
     std::shared_ptr<const ExactImageBacking> backing() const noexcept;
 
 private:
+    // Only sessions that privately retain a verified resident/backing pair may
+    // mint a fresh short-lived lease after a restore. Never a public arbitrary
+    // image + backing constructor.
+    friend class EditorSession;
+    friend class DocumentSession;
+    static std::shared_ptr<const ExactImageBackingProof> fromTrustedOwner(
+        const QImage& image, std::shared_ptr<const ExactImageBacking> backing) noexcept;
     struct Impl;
     explicit ExactImageBackingProof(std::unique_ptr<Impl> impl);
     std::unique_ptr<const Impl> d;

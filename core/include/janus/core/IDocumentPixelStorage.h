@@ -157,5 +157,8 @@ public:
     // A transient full-resolution lease after identity validation. Does not
     // refill session/cache, advance revision or publish document/editor events.
     virtual QImage acceptPixelRestore(const DocumentRestoreResult& result) const = 0;
+    // No pixel I/O; rejects a preview-only state. Only the session's accepted
+    // resident/backing pair can issue this short-lived shared-owner proof.
+    virtual std::shared_ptr<const ExactImageBackingProof> residentBackingProof() const = 0;
 };
 } // namespace janus::core

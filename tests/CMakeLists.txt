@@ -686,6 +686,14 @@ target_link_libraries(tMainWindowPixelStorage PRIVATE janus::janus-ui
 add_test(NAME MainWindowPixelStorage COMMAND tMainWindowPixelStorage)
 set_tests_properties(MainWindowPixelStorage PROPERTIES TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+if(WIN32)
+    add_test(NAME MainWindowPixelStorageD3D11 COMMAND tMainWindowPixelStorage
+        nativeAutomaticResidencyRestoresOutputsAndReusesUndoBacking
+        nativeResidencyResumesAfterCropModalCompareAndShow
+        nativeWindowDestructionCancelsQueuedResidency)
+    set_tests_properties(MainWindowPixelStorageD3D11 PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
+endif()
 foreach(_daily_test DailyMode Unsaved)
     add_executable(tMainWindow${_daily_test} MainWindow${_daily_test}Test.cpp)
     target_link_libraries(tMainWindow${_daily_test} PRIVATE janus::janus-ui
@@ -3356,6 +3364,17 @@ target_link_libraries(tSlideshowMusicRuntime PRIVATE Qt6::Multimedia Qt6::Test)
 add_test(NAME SlideshowMusicRuntime COMMAND tSlideshowMusicRuntime)
 set_tests_properties(SlideshowMusic SlideshowMusicRuntime PROPERTIES TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_QPA_PLATFORM=set:offscreen;QT_FORCE_STDERR_LOGGING=set:1")
+
+# Idle conversion coordinates document, editor and actual canvas presentation.
+add_executable(tPixelResidencyController PixelResidencyControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.h)
+target_include_directories(tPixelResidencyController PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tPixelResidencyController PRIVATE janus::janus-ui janus::janus-core janus::janus-base
+    janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_test(NAME PixelResidencyController COMMAND tPixelResidencyController)
+set_tests_properties(PixelResidencyController PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
 
 # Exact immutable pixel backing; independent of document/view integration.
 add_executable(tExactImageBacking ExactImageBackingTest.cpp)
