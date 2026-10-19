@@ -3,6 +3,7 @@ set(_public_headers
     include/janus/core/ICoreContext.h
     include/janus/core/IImageSource.h
     include/janus/core/IDocumentSession.h
+    include/janus/core/IDocumentPixelStorage.h
     include/janus/core/EditorSession.h
     include/janus/core/ExactImageBacking.h
     include/janus/core/ExactImagePyramid.h

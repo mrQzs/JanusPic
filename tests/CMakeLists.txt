@@ -333,6 +333,21 @@ target_include_directories(tDocumentSession PRIVATE ${CMAKE_SOURCE_DIR}/core/src
 target_link_libraries(tDocumentSession PRIVATE janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
 add_test(NAME DocumentSession COMMAND tDocumentSession)
 
+add_executable(tDocumentPixelStorage DocumentPixelStorageTest.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/DocumentSession.h)
+target_include_directories(tDocumentPixelStorage PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+target_link_libraries(tDocumentPixelStorage PRIVATE janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME DocumentPixelStorage COMMAND tDocumentPixelStorage)
+set_tests_properties(DocumentPixelStorage PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+add_executable(tFrameCacheStorage FrameCacheStorageTest.cpp)
+target_link_libraries(tFrameCacheStorage PRIVATE janus::janus-core Qt6::Test)
+add_test(NAME FrameCacheStorage COMMAND tFrameCacheStorage)
+set_tests_properties(FrameCacheStorage PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 if(JANUS_HAS_TIFF)
     # 直编 TiffImageSource.cpp(未导出,tDocumentSession 同款):直测 open 期
     # 对未配置压缩编解码器的拒绝(registry 回退链前提)。

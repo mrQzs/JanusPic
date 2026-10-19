@@ -7,6 +7,7 @@
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
 #include "janus/core/Precision.h"
+#include "janus/core/ExactImagePyramid.h"
 #include "janus/plugin/EventBus.h"
 
 #include <QColorSpace>
@@ -210,6 +211,7 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     r.image = normalizeImage(std::move(img), m_precisionPipeline);
     if (!forceFull && !r.downscaled && !r.image.isNull() && qint64(r.image.width()) * r.image.height() >= 16LL * 1024 * 1024)
         r.pyramid = makeMemoryPyramid(r.image); // Shares the already charged full frame.
+    r.memoryPyramid = bool(r.pyramid);
     } catch (const std::exception& ex) {
         // 复审片3(中 P3-3):错误串构造(.arg/fromUtf8)会分配、可再抛(尤其 OOM/巨图
         // ——恰是最需隔离处);再抛不落兄弟 catch 而穿透 worker→terminate。故内层 try
@@ -262,7 +264,7 @@ void DocumentSession::requestDecode(const QString& path, int page, DecodeClass c
     const auto perf = cls == DecodeClass::Current ? m_perfContext : janus::base::perfNewContext(m_perfContext);
     const int gen = m_generation.value(path, 0);
     const QSize knownFullSize = forceFull && path == m_currentPath && page == m_currentPage ? m_currentFullSize : QSize{};
-    m_inFlight.insert(key, {cls, navGen, forceFull, cancel, perf, path, page, gen, knownFullSize, false});
+    m_inFlight.insert(key, {cls, navGen, forceFull, cancel, perf, path, page, gen, knownFullSize, false, m_cache.token(key)});
     m_decodeQueue.append(key);
     janus::base::perfInstant("document.queued", perf, qint64(navGen));
     pumpDecodes();
@@ -311,8 +313,9 @@ void DocumentSession::startDecode(const InFlight& request) {
     const auto cancel = request.cancel;
     const auto knownFullSize = request.knownFullSize;
     const auto perf = request.perf;
+    const auto cacheToken = request.cacheToken;
     janus::base::perfInstant("document.submitted", perf);
-    m_pool.start([this, p, page, gen, navGen, forceFull, cancel, knownFullSize, perf]() {
+    m_pool.start([this, p, page, gen, navGen, forceFull, cancel, knownFullSize, perf, cacheToken]() {
         janus::base::PerfScope trace("document.worker", perf);
         // Tokens represent task identity. Navigation may reuse the exact same
         // pending path/page, so a newer navigation generation alone is not a
@@ -334,6 +337,7 @@ void DocumentSession::startDecode(const InFlight& request) {
         // 整体丢弃(旧字节配新戳会让后台复核误判新鲜,Codex 设计门中级项)。
         const FileStamp before = statStamp(p);
         DecodeResult r = decode(p, page, forceFull, cancel.get(), knownFullSize);
+        r.cacheToken = cacheToken;
         r.forcedFull = forceFull;
         const FileStamp after = statStamp(p);
         if (!r.image.isNull() && !(before == after)) {
@@ -459,9 +463,12 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
     }
     m_inFlight.remove(frameKey(path, page));
     if (!img.isNull()) {
-        m_cache.put(frameKey(path, page),
-                    FrameEntry{img, r.mtimeMs, r.fileSize, r.fullSize, r.downscaled,
-                               r.pageCount, r.pyramid, r.retainedBytes});
+        FrameEntry entry{img, r.mtimeMs, r.fileSize, r.fullSize, r.downscaled,
+                         r.pageCount, r.pyramid, r.retainedBytes};
+        entry.memoryPyramid = r.memoryPyramid;
+        // A storage commit may have replaced this entry while a full decode or
+        // prefetch was in flight. It must not resurrect that released owner.
+        m_cache.compareExchange(frameKey(path, page), r.cacheToken, entry);
     } else if (r.forcedFull) {
         // R1 复核(高):放大回清晰失败=维持降采样现状,不入负缓存(降采样
         // 可解≠文件坏,登记会让 30s 内普通 open 直接报错)、不发 error
@@ -490,7 +497,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
     // forceFull 成功刷新(requestFullResolution 清晰化——页前行为即发布,
     // 无此分支则 full 结果只入缓存,currentImage 停降采样,zoomSharpen 断链)。
     const bool pendingMatch = (page == m_pendingPage);
-    const bool fullRefresh  = (m_pendingPage < 0 && m_currentDownscaled && page == m_currentPage &&
+    const bool fullRefresh  = (m_pendingPage < 0 && m_currentDownscaled && !m_currentBacking && page == m_currentPage &&
                                r.forcedFull && !img.isNull());
     if (!pendingMatch && !fullRefresh) return;   // 晚到旧页/预读同页:只入缓存
 
@@ -514,6 +521,9 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
         publishState(topics::kDocumentError, payload);
         return;
     }
+    resetPixelStorage();
+    m_currentMemoryPyramid = r.memoryPyramid;
+    m_currentRetainedBytes = r.retainedBytes;
     m_currentImage = img;
     m_currentFullSize = r.fullSize;
     m_currentPyramid = r.pyramid;
@@ -544,10 +554,12 @@ bool DocumentSession::open(const QString& filePath) {
     m_pageCount   = 1;
     m_pendingPage = -1;
 
-    if (const FrameEntry cached = m_cache.entry(filePath); !cached.image.isNull()) {
+    resetPixelStorage();
+    if (const FrameEntry cached = m_cache.entry(filePath); cached.hasUsablePixels()) {
         janus::base::perfInstant("document.cache_hit", m_perfContext, cached.image.sizeInBytes());
         m_stats.cacheHit.fetch_add(1, std::memory_order_relaxed);
-        m_currentImage = cached.image;
+        m_currentImage = cached.displayImage();
+        adoptPixelStorage(cached);
         m_currentFullSize = cached.fullSize;
         m_currentPyramid = cached.pyramid;
         m_currentDownscaled = cached.downscaled;
@@ -613,9 +625,11 @@ void DocumentSession::setCurrentPage(int page) {
     m_navGeneration.fetch_add(1, std::memory_order_relaxed);
 
     const QString key = frameKey(m_currentPath, page);
-    if (const FrameEntry cached = m_cache.entry(key); !cached.image.isNull()) {
+    if (const FrameEntry cached = m_cache.entry(key); cached.hasUsablePixels()) {
         m_stats.cacheHit.fetch_add(1, std::memory_order_relaxed);
-        m_currentImage      = cached.image;
+        resetPixelStorage();
+        m_currentImage      = cached.displayImage();
+        adoptPixelStorage(cached);
         m_currentFullSize   = cached.fullSize;
         m_currentPyramid    = cached.pyramid;
         m_currentDownscaled = cached.downscaled;
@@ -710,6 +724,10 @@ bool DocumentSession::currentIsDownscaled() const {
 QImage DocumentSession::decodeCurrentFullSync() {
     janus::base::PerfScope trace("document.ensure_full", m_perfContext);
     if (m_currentPath.isEmpty() || m_pendingPage >= 0) return {};
+    // Once explicitly backed, use the accepted pixels even if the original
+    // file disappeared or changed. This legacy call returns a transient lease;
+    // it does not promote every owner or change document/editor identity.
+    if (m_currentBacking) return acceptPixelRestore(preparePixelRestore().materialize());
     // R1 复核(中):同步路径同样 stamp 双取——期间文件改写则弃(否则旧
     // 字节配新戳,后台复核误判新鲜)。T8.1:取当前已提交页。
     const QString key = frameKey(m_currentPath, m_currentPage);
@@ -719,10 +737,14 @@ QImage DocumentSession::decodeCurrentFullSync() {
     if (r.image.isNull() || !(before == after)) return {};
     // 覆盖缓存;超单帧预算被拒收时**移除旧降采样条目**(防后续命中旧帧
     // 与真值矛盾;下次 open 走 miss 重解,正确性优先)。
-    m_cache.put(key,
-                FrameEntry{r.image, after.mtimeMs, after.size, r.fullSize, false,
-                           r.pageCount, r.pyramid, r.retainedBytes});
+    FrameEntry entry{r.image, after.mtimeMs, after.size, r.fullSize, false,
+                     r.pageCount, r.pyramid, r.retainedBytes};
+    entry.memoryPyramid = r.memoryPyramid;
+    m_cache.put(key, entry);
     if (m_cache.entry(key).downscaled) m_cache.remove(key);
+    resetPixelStorage();
+    m_currentMemoryPyramid = r.memoryPyramid;
+    m_currentRetainedBytes = r.retainedBytes;
     m_currentImage = r.image;
     m_currentFullSize = r.fullSize;
     m_currentPyramid = r.pyramid;
@@ -733,6 +755,9 @@ QImage DocumentSession::decodeCurrentFullSync() {
 
 void DocumentSession::requestFullResolution() {
     if (m_currentPath.isEmpty() || !currentIsDownscaled()) return;
+    // Backed snapshots already have an exact region provider. Consumers needing
+    // a whole frame use IDocumentPixelStorage explicitly, without a reopen.
+    if (m_currentBacking) return;
     // 全尺寸重解走既有 Current 通道(优先级/软取消/stamp 双取全部复用),
     // 成功经 onFrameReady put 覆盖同 key 条目。R1 复核(高):**不预删缓存**
     // ——失败链会把「能看降采样」退化成错误态(条目没了+失败入负缓存+
@@ -748,6 +773,7 @@ void DocumentSession::close() {
     cancelDecodes(true);
     m_navGeneration.fetch_add(1, std::memory_order_relaxed);
     ++m_stateRevision;
+    resetPixelStorage();
     m_currentPath.clear();
     m_currentImage = QImage();
     m_currentFullSize = {};
@@ -758,6 +784,133 @@ void DocumentSession::close() {
     m_pageCount   = 1;
     m_pendingPage = -1;
     publishState(topics::kDocumentClosed, {});
+}
+
+void DocumentSession::resetPixelStorage() {
+    ++m_contentId;
+    ++m_storageEpoch;
+    m_currentBacking.reset();
+    m_backingPreview = {};
+    m_currentMemoryPyramid = false;
+    m_currentRetainedBytes = 0;
+}
+
+void DocumentSession::adoptPixelStorage(const FrameEntry& entry) {
+    m_currentBacking = entry.backing;
+    m_backingPreview = entry.preview;
+    m_currentMemoryPyramid = entry.memoryPyramid;
+    m_currentRetainedBytes = entry.retainedBytes;
+}
+
+std::shared_ptr<const DocumentStorageIdentity> DocumentSession::storageIdentity() const {
+    if (m_pendingPage >= 0 || m_currentPath.isEmpty() || m_currentImage.isNull()) return {};
+    auto identity = std::make_shared<DocumentStorageIdentity>();
+    identity->session = m_storageSession;
+    identity->path = m_currentPath;
+    identity->page = m_currentPage;
+    identity->revision = m_stateRevision;
+    identity->contentId = m_contentId;
+    identity->storageEpoch = m_storageEpoch;
+    identity->fileGeneration = m_generation.value(m_currentPath, 0);
+    const auto key = frameKey(m_currentPath, m_currentPage);
+    const auto snapshot = m_cache.snapshot(key);
+    const auto& entry = snapshot.entry;
+    identity->cache = snapshot.token;
+    identity->matchingCache = identity->cache.identity == entry.identity && entry.identity != 0 &&
+        ((m_currentBacking && entry.backing == m_currentBacking) ||
+         (!entry.image.isNull() && entry.image.cacheKey() == m_currentImage.cacheKey()));
+    return identity;
+}
+
+bool DocumentSession::matchesStorageIdentity(const std::shared_ptr<const DocumentStorageIdentity>& identity) const {
+    return identity && identity->session == m_storageSession && m_pendingPage < 0 &&
+        identity->path == m_currentPath && identity->page == m_currentPage &&
+        identity->revision == m_stateRevision && identity->contentId == m_contentId &&
+        identity->storageEpoch == m_storageEpoch &&
+        identity->fileGeneration == m_generation.value(m_currentPath, 0);
+}
+
+DocumentPixelState DocumentSession::pixelStorageState() const {
+    return {m_currentPath, m_currentPage, m_currentFullSize, m_stateRevision, m_contentId, m_storageEpoch,
+            !m_currentImage.isNull() && !m_currentDownscaled, bool(m_currentBacking), bool(m_currentPyramid),
+            m_currentImage.sizeInBytes() + m_currentRetainedBytes +
+                (m_backingPreview.cacheKey() == m_currentImage.cacheKey() ? 0 : m_backingPreview.sizeInBytes()),
+            m_currentBacking ? m_currentBacking->storedBytes() : 0};
+}
+
+DocumentBackingRequest DocumentSession::prepareExactBacking() const {
+    DocumentBackingRequest request;
+    // Native tiled providers already avoid the full allocation. Do not decode
+    // or serialize one merely to obtain another form of recoverability.
+    if (m_currentDownscaled || m_currentBacking || (m_currentPyramid && !m_currentMemoryPyramid)) return request;
+    request.identity = storageIdentity();
+    if (request.identity) request.image = m_currentImage;
+    return request;
+}
+
+bool DocumentSession::attachExactBacking(const DocumentBackingResult& result) {
+    if (!result.succeeded() || !matchesStorageIdentity(result.identity) || m_currentBacking) return false;
+    const auto key = frameKey(m_currentPath, m_currentPage);
+    if (result.identity->matchingCache) {
+        auto entry = m_cache.entry(key);
+        entry.backing = result.result.backing;
+        entry.preview = result.preview;
+        if (m_cache.compareExchange(key, result.identity->cache, entry) != FrameCache::Exchange::Stored) return false;
+    } else if (!m_cache.matches(key, result.identity->cache)) return false;
+    m_currentBacking = result.result.backing;
+    m_backingPreview = result.preview;
+    ++m_storageEpoch;
+    return true;
+}
+
+DocumentCpuReleaseRequest DocumentSession::prepareCpuRelease() const {
+    DocumentCpuReleaseRequest request;
+    if (!m_currentBacking || m_backingPreview.isNull() || m_currentDownscaled) return request;
+    request.identity = storageIdentity();
+    request.backing = m_currentBacking;
+    return request;
+}
+
+bool DocumentSession::releaseCpuPixels(const DocumentCpuReleaseRequest& request) {
+    if (!request.isValid() || !matchesStorageIdentity(request.identity) || request.backing != m_currentBacking ||
+        m_backingPreview.isNull() || m_currentDownscaled) return false;
+    // Construct the provider here from the verified lease. A same-size caller-
+    // supplied pyramid is not proof that it represents these exact pixels.
+    const auto provider = ExactImagePyramid::create(m_currentBacking, m_backingPreview);
+    if (!provider) return false;
+    const auto key = frameKey(m_currentPath, m_currentPage);
+    if (request.identity->matchingCache) {
+        auto entry = m_cache.entry(key);
+        entry.image = {};
+        entry.preview = m_backingPreview;
+        entry.backing = m_currentBacking;
+        entry.pyramid = provider;
+        entry.downscaled = true;
+        entry.memoryPyramid = false;
+        entry.retainedBytes = provider->overview().sizeInBytes();
+        if (m_cache.compareExchange(key, request.identity->cache, entry) != FrameCache::Exchange::Stored) return false;
+    } else if (!m_cache.matches(key, request.identity->cache)) return false;
+    m_currentImage = m_backingPreview;
+    m_currentPyramid = provider;
+    m_currentRetainedBytes = provider->overview().sizeInBytes();
+    m_currentDownscaled = true;
+    m_currentMemoryPyramid = false;
+    ++m_storageEpoch;
+    return true;
+}
+
+DocumentRestoreRequest DocumentSession::preparePixelRestore() const {
+    DocumentRestoreRequest request;
+    if (!m_currentBacking && m_currentDownscaled) return request;
+    request.identity = storageIdentity();
+    if (!request.identity) return request;
+    request.backing = m_currentBacking;
+    if (!m_currentDownscaled) request.resident = m_currentImage;
+    return request;
+}
+
+QImage DocumentSession::acceptPixelRestore(const DocumentRestoreResult& result) const {
+    return result.succeeded() && matchesStorageIdentity(result.identity) ? result.result.image : QImage{};
 }
 
 void DocumentSession::publishState(const char* topic, QVariantMap payload) {

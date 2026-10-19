@@ -4,6 +4,7 @@
 #include "janus/core/IImageSource.h"
 #include "janus/core/IImagePyramid.h"
 #include "janus/core/FrameCache.h"
+#include "janus/core/IDocumentPixelStorage.h"
 #include "janus/base/PerfTrace.h"
 
 #include <QDeadlineTimer>
@@ -33,7 +34,7 @@ struct SessionStats {
     qint64 decodeMsMax    = -1;
 };
 
-class DocumentSession final : public QObject, public IDocumentSession, public IPyramidDocumentSession {
+class DocumentSession final : public QObject, public IDocumentSession, public IPyramidDocumentSession, public IDocumentPixelStorage {
     Q_OBJECT
 public:
     // precisionPipeline:16d 逃生舱(D2),false=全链降 8。构造读定,重启生效。
@@ -66,6 +67,13 @@ public:
     qint64  cacheUsedBytes() const override { return m_cache.usedBytes(); }
     qint64  cacheBudgetBytes() const override { return m_cache.budgetBytes(); }
     quint64 stateRevision() const override { return m_stateRevision; }
+    DocumentPixelState pixelStorageState() const override;
+    DocumentBackingRequest prepareExactBacking() const override;
+    bool attachExactBacking(const DocumentBackingResult& result) override;
+    DocumentCpuReleaseRequest prepareCpuRelease() const override;
+    bool releaseCpuPixels(const DocumentCpuReleaseRequest& request) override;
+    DocumentRestoreRequest preparePixelRestore() const override;
+    QImage acceptPixelRestore(const DocumentRestoreResult& result) const override;
 
     int decodeThreadsForTest() const { return m_pool.maxThreadCount(); }
     void setFailureTtlForTest(int ms) { m_failTtlMs = ms; }   // R1/T4.1:负缓存 TTL 缩短供测
@@ -95,6 +103,16 @@ public:
     }
 
 private:
+    std::shared_ptr<const DocumentStorageIdentity> storageIdentity() const;
+    bool matchesStorageIdentity(const std::shared_ptr<const DocumentStorageIdentity>& identity) const;
+    void resetPixelStorage();
+    void adoptPixelStorage(const FrameEntry& entry);
+    const std::shared_ptr<const int> m_storageSession = std::make_shared<const int>(0);
+    quint64 m_contentId = 1, m_storageEpoch = 1;
+    std::shared_ptr<const ExactImageBacking> m_currentBacking;
+    QImage m_backingPreview;
+    bool m_currentMemoryPyramid = false;
+    qint64 m_currentRetainedBytes = 0;
     void publishState(const char* topic, QVariantMap payload);
     quint64 m_stateRevision = 1; // GUI thread; distinct from decode/cache generations
     janus::base::PerfContext m_perfContext;
@@ -109,6 +127,7 @@ private:
         int page = 0, generation = 0;
         QSize knownFullSize;
         bool submitted = false;
+        FrameCache::Token cacheToken;
     };
     void cancelDecodes(bool includePrefetch = false, const QString& keepKey = {});
     void pumpDecodes();
@@ -129,6 +148,8 @@ private:
         int     pageCount = 1;         // T8.1:worker 从 stream 顺手取(≥1)
         std::shared_ptr<const IImagePyramid> pyramid;
         qint64 retainedBytes = 0;
+        bool memoryPyramid = false;
+        FrameCache::Token cacheToken;
     };
 
     // T8.1:缓存/在飞的复合 key——页 0 = 裸 path(prefetch/负缓存/复核等
