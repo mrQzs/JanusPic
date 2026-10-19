@@ -8,7 +8,13 @@ qt_add_executable(JanusPic
 # exe 图标(资源管理器/任务栏/快捷方式):多尺寸 ICO 经 .rc 编入。
 # 同一 ICO 也经 qrc 供 setWindowIcon,窗口图标与 exe 图标逐帧一致。
 if(WIN32)
-    target_sources(JanusPic PRIVATE resources/JanusPic.rc)
+    # Keep the shared icon-only resource usable by test executables.  Product
+    # identity belongs to the application and uses the same project version
+    # as --version, the installer and the Explorer provider.
+    configure_file(resources/JanusPicVersion.rc.in
+                   "${CMAKE_CURRENT_BINARY_DIR}/JanusPicVersion.rc" @ONLY)
+    target_sources(JanusPic PRIVATE resources/JanusPic.rc
+                   "${CMAKE_CURRENT_BINARY_DIR}/JanusPicVersion.rc")
 endif()
 
 set_target_properties(JanusPic PROPERTIES

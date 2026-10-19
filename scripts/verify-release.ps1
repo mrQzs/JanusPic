@@ -186,6 +186,10 @@ foreach ($kind in $expectedArtifacts.Keys) {
 # not merely a loose build-tree copy.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $portablePath = Join-Path $ReleaseDir $portableName
+. (Join-Path $PSScriptRoot 'windows-executable-resources.ps1')
+# Verify the shipped main PE, not a possibly newer loose build-tree copy.
+# The archive's CMS signature was already verified above.
+Assert-JanusPortableExecutableResources -ArchivePath $portablePath -ExpectedVersion $ExpectedVersion
 $archive = [IO.Compression.ZipFile]::OpenRead($portablePath)
 $providerEntries = @($archive.Entries | Where-Object {
     $_.FullName.Replace('\', '/') -eq 'JanusPicThumbnailProvider.dll'

@@ -3528,6 +3528,13 @@ set_tests_properties(MainWindowDailyEditChain PROPERTIES TIMEOUT 60
 # an unrelated generic Qt application.  This only affects Windows test
 # executables; the release application's resource remains in app/.
 if(WIN32)
+    find_program(JANUS_POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
+    add_test(NAME WindowsExecutableResources
+        COMMAND "${JANUS_POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
+                -File "${CMAKE_SOURCE_DIR}/scripts/tests/test-windows-executable-resources.ps1"
+                -Executable "$<TARGET_FILE:JanusPic>"
+                -ExpectedVersion "${PROJECT_VERSION}")
+    set_tests_properties(WindowsExecutableResources PROPERTIES TIMEOUT 60)
     get_property(_janus_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(_janus_test_target IN LISTS _janus_test_targets)
         get_target_property(_janus_test_type ${_janus_test_target} TYPE)
