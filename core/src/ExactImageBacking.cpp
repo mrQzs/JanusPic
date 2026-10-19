@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryFile>
+#include <QThread>
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
@@ -57,6 +58,14 @@ int depth(QImage::Format format) noexcept {
     // nevertheless occupy whole 16/24/16-bit pixels in a QImage scanline.
     const int bits = QImage::toPixelFormat(format).bitsPerPixel();
     return bits == 1 ? 1 : ((bits + 7) / 8) * 8;
+}
+Error validateRegion(const Backing::Descriptor& descriptor, const QRect& region, qint64 byteBudget) noexcept {
+    if (region.width() <= 0 || region.height() <= 0 || region.width() > Backing::MaximumRegionSide
+        || region.height() > Backing::MaximumRegionSide || region.x() < 0 || region.y() < 0
+        || qint64(region.x()) + region.width() > descriptor.size.width()
+        || qint64(region.y()) + region.height() > descriptor.size.height()) return Error::InvalidInput;
+    const qint64 stride = ((qint64(region.width()) * depth(descriptor.format) + 31) / 32) * 4;
+    return byteBudget < stride * region.height() ? Error::LimitExceeded : Error::None;
 }
 void configure(QDataStream& stream) {
     stream.setVersion(QDataStream::Qt_6_0);
@@ -146,6 +155,69 @@ struct ExactImageBacking::Impl {
         return canceled(cancel) ? Error::Canceled : Error::None;
     }
 };
+
+struct ExactImageBacking::Reader::Impl {
+    struct Entry { qint64 index = -1; QByteArray bytes; quint64 used = 0; };
+    // Declaration order closes QFile before releasing the last file owner.
+    std::shared_ptr<const ExactImageBacking::Impl> source;
+    QFile file;
+    QList<Entry> cache;
+    qint64 budget = ChunkBytes;
+    quint64 tick = 0;
+    Qt::HANDLE thread = QThread::currentThreadId();
+    Statistics statistics;
+
+    Error copy(qint64 offset, char* target, qint64 count, const std::atomic_bool* cancel) {
+        while (count) {
+            if (canceled(cancel)) return Error::Canceled;
+            const qint64 index = offset / ChunkBytes;
+            auto entry = std::find_if(cache.begin(), cache.end(),
+                [index](const Entry& candidate) { return candidate.index == index; });
+            if (entry == cache.end()) {
+                const qint64 bytes = std::min(ChunkBytes, source->descriptor.pixelBytes - index * ChunkBytes);
+                while (statistics.cacheBytes > budget - bytes && !cache.isEmpty()) {
+                    const auto oldest = std::min_element(cache.begin(), cache.end(),
+                        [](const Entry& a, const Entry& b) { return a.used < b.used; });
+                    statistics.cacheBytes -= oldest->bytes.size();
+                    cache.erase(oldest);
+                }
+                Entry loaded;
+                loaded.index = index;
+                const Error error = source->chunk(file, index, loaded.bytes, statistics.pixelBytesRead, cancel);
+                ++statistics.payloadBlockReads;
+                if (error != Error::None) return error;
+                cache.append(std::move(loaded));
+                entry = std::prev(cache.end());
+                statistics.cacheBytes += entry->bytes.size();
+                statistics.peakCacheBytes = std::max(statistics.peakCacheBytes, statistics.cacheBytes);
+            }
+            entry->used = ++tick;
+            const qint64 within = offset % ChunkBytes;
+            const qint64 take = std::min(count, qint64(entry->bytes.size()) - within);
+            if (take <= 0) return Error::Corrupt;
+            std::memcpy(target, entry->bytes.constData() + within, size_t(take));
+            offset += take; target += take; count -= take;
+        }
+        return Error::None;
+    }
+};
+ExactImageBacking::Reader::Reader(std::unique_ptr<Impl> impl) : d(std::move(impl)) {}
+ExactImageBacking::Reader::~Reader() = default;
+ExactImageBacking::Reader::Statistics ExactImageBacking::Reader::statistics() const noexcept { return d->statistics; }
+ExactImageBacking::ReaderResult ExactImageBacking::openReader(const std::atomic_bool* cancel,
+                                                              qint64 cacheByteBudget) const noexcept {
+    try {
+        if (cacheByteBudget <= 0) return {{}, Error::InvalidInput, message(Error::InvalidInput)};
+        auto impl = std::make_unique<Reader::Impl>();
+        impl->source = d;
+        impl->budget = std::clamp(cacheByteBudget, ChunkBytes, 4ll * 1024 * 1024);
+        if (const Error error = d->open(impl->file, cancel); error != Error::None)
+            return {{}, error, message(error)};
+        impl->statistics.metadataBytesRead = HeaderBytes + d->manifestBytes;
+        return {std::unique_ptr<Reader>(new Reader(std::move(impl))), Error::None, {}};
+    } catch (const std::bad_alloc&) { return {{}, Error::OutOfMemory, message(Error::OutOfMemory)}; }
+      catch (...) { return {{}, Error::Io, message(Error::Io)}; }
+}
 
 bool ExactImageBacking::Descriptor::isValid() const noexcept {
     const int bits = depth(format);
@@ -267,43 +339,31 @@ ExactImageBacking::ImageResult ExactImageBacking::materialize(const std::atomic_
 
 ExactImageBacking::ImageResult ExactImageBacking::readRegion(const QRect& region,
         const std::atomic_bool* cancel, qint64 byteBudget) const noexcept {
+    if (canceled(cancel)) return readFailure(Error::Canceled);
+    if (const Error error = validateRegion(d->descriptor, region, byteBudget); error != Error::None)
+        return readFailure(error);
+    auto session = openReader(cancel);
+    if (!session.succeeded()) return readFailure(session.error);
+    return session.reader->readRegion(region, cancel, byteBudget);
+}
+ExactImageBacking::ImageResult ExactImageBacking::Reader::readRegion(const QRect& region,
+        const std::atomic_bool* cancel, qint64 byteBudget, bool preserveAttributes) noexcept {
     qint64 read = 0;
+    const qint64 before = d->statistics.pixelBytesRead;
     try {
         if (canceled(cancel)) return readFailure(Error::Canceled);
-        const auto& descriptor = d->descriptor;
-        if (region.width() <= 0 || region.height() <= 0 || region.width() > MaximumRegionSide
-            || region.height() > MaximumRegionSide || region.x() < 0 || region.y() < 0
-            || qint64(region.x()) + region.width() > descriptor.size.width()
-            || qint64(region.y()) + region.height() > descriptor.size.height())
-            return readFailure(Error::InvalidInput);
+        if (d->thread != QThread::currentThreadId()) return readFailure(Error::InvalidInput);
+        const auto& descriptor = d->source->descriptor;
+        if (const Error error = validateRegion(descriptor, region, byteBudget); error != Error::None)
+            return readFailure(error);
         const int bits = depth(descriptor.format);
-        const qint64 outputStride = ((qint64(region.width()) * bits + 31) / 32) * 4;
-        const qint64 outputBytes = outputStride * region.height();
-        if (byteBudget < outputBytes) return readFailure(Error::LimitExceeded);
-        QFile file;
-        if (const Error error = d->open(file, cancel); error != Error::None) return readFailure(error);
         QImage image(region.size(), descriptor.format);
         if (image.isNull()) return readFailure(Error::OutOfMemory);
         std::memset(image.bits(), 0, size_t(image.sizeInBytes()));
-        applyMetadata(descriptor, image);
-        QByteArray chunk;
-        qint64 loaded = -1;
-        const auto copyBytes = [&](qint64 offset, char* target, qint64 count) -> Error {
-            while (count) {
-                const qint64 index = offset / ChunkBytes;
-                if (loaded != index) {
-                    const Error error = d->chunk(file, index, chunk, read, cancel);
-                    if (error != Error::None) return error;
-                    loaded = index;
-                }
-                const qint64 within = offset % ChunkBytes;
-                const qint64 take = std::min(count, qint64(chunk.size()) - within);
-                if (take <= 0) return Error::Corrupt;
-                std::memcpy(target, chunk.constData() + within, size_t(take));
-                offset += take; target += take; count -= take;
-            }
-            return Error::None;
-        };
+        if (preserveAttributes) applyMetadata(descriptor, image);
+        else image.setColorTable(descriptor.colorTable);
+        ++d->statistics.regionReads;
+        d->statistics.maximumRegionSize = d->statistics.maximumRegionSize.expandedTo(region.size());
         for (int y = 0; y < region.height(); ++y) {
             if (canceled(cancel)) return readFailure(Error::Canceled, read);
             const qint64 row = qint64(region.y() + y) * descriptor.bytesPerLine;
@@ -311,7 +371,8 @@ ExactImageBacking::ImageResult ExactImageBacking::readRegion(const QRect& region
                 char packed[65]{}; // <=512 pixels + up to seven leading bits
                 const int startBit = region.x() % 8;
                 const int count = (startBit + region.width() + 7) / 8;
-                const Error error = copyBytes(row + region.x() / 8, packed, count);
+                const Error error = d->copy(row + region.x() / 8, packed, count, cancel);
+                read = d->statistics.pixelBytesRead - before;
                 if (error != Error::None) return readFailure(error, read);
                 const bool lsb = descriptor.format == QImage::Format_MonoLSB;
                 auto* output = image.scanLine(y);
@@ -323,8 +384,9 @@ ExactImageBacking::ImageResult ExactImageBacking::readRegion(const QRect& region
                 }
             } else {
                 const qint64 bpp = bits / 8;
-                const Error error = copyBytes(row + qint64(region.x()) * bpp,
-                    reinterpret_cast<char*>(image.scanLine(y)), qint64(region.width()) * bpp);
+                const Error error = d->copy(row + qint64(region.x()) * bpp,
+                    reinterpret_cast<char*>(image.scanLine(y)), qint64(region.width()) * bpp, cancel);
+                read = d->statistics.pixelBytesRead - before;
                 if (error != Error::None) return readFailure(error, read);
             }
         }

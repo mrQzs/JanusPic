@@ -60,6 +60,40 @@ public:
         qint64 pixelBytesRead = 0; // verified payload I/O; excludes bounded metadata
         bool succeeded() const noexcept { return error == Error::None && !image.isNull(); }
     };
+    // One worker's read session: validates header/manifest once and verifies
+    // SHA256 whenever a payload block is fetched. Cached blocks are already
+    // verified original bytes. Never share a Reader between threads.
+    class JANUS_CORE_API Reader final {
+    public:
+        struct Statistics {
+            qint64 metadataBytesRead = 0;
+            qint64 pixelBytesRead = 0;
+            qint64 payloadBlockReads = 0;
+            qint64 cacheBytes = 0, peakCacheBytes = 0;
+            qint64 regionReads = 0;
+            QSize maximumRegionSize;
+        };
+        ~Reader();
+        Reader(const Reader&) = delete;
+        Reader& operator=(const Reader&) = delete;
+        // Streaming filters can omit descriptive attributes on intermediate
+        // rows; format and indexed palette are always retained.
+        ImageResult readRegion(const QRect& region, const std::atomic_bool* cancel = nullptr,
+                               qint64 byteBudget = DefaultMaximumBytes,
+                               bool preserveAttributes = true) noexcept;
+        Statistics statistics() const noexcept;
+    private:
+        friend class ExactImageBacking;
+        struct Impl;
+        explicit Reader(std::unique_ptr<Impl> impl);
+        std::unique_ptr<Impl> d;
+    };
+    struct ReaderResult {
+        std::unique_ptr<Reader> reader;
+        Error error = Error::None;
+        QString message;
+        bool succeeded() const noexcept { return error == Error::None && bool(reader); }
+    };
 
     static CreateResult create(const QImage& image, const CreateOptions& options,
                                const std::atomic_bool* cancel = nullptr) noexcept;
@@ -71,6 +105,11 @@ public:
     const Descriptor& descriptor() const noexcept;
     const QString& filePath() const noexcept; // diagnostics only; not a persisted import format
     qint64 storedBytes() const noexcept;
+    // Cache budget is clamped to [64KiB, 4MiB]. Invalid/nonpositive budgets
+    // fail. The session retains the temporary file owner after this wrapper is
+    // destroyed; the file is deleted after the last wrapper/session closes.
+    ReaderResult openReader(const std::atomic_bool* cancel = nullptr,
+                            qint64 cacheByteBudget = 64 * 1024) const noexcept;
     // byteBudget limits output pixel storage; verification uses at most one
     // additional 64KiB pixel block and a bounded metadata read buffer.
     ImageResult materialize(const std::atomic_bool* cancel = nullptr,
@@ -84,7 +123,7 @@ public:
 private:
     struct Impl;
     explicit ExactImageBacking(std::unique_ptr<Impl> impl);
-    std::unique_ptr<Impl> d;
+    std::shared_ptr<const Impl> d;
 };
 
 } // namespace janus::core

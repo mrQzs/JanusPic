@@ -3343,6 +3343,12 @@ set_tests_properties(ExactImageBacking PROPERTIES TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
 
 # Pyramid providers, document lifecycle, and visible-region rendering.
+add_executable(tExactImagePyramid ExactImagePyramidTest.cpp)
+target_link_libraries(tExactImagePyramid PRIVATE janus::janus-core Qt6::Test)
+add_test(NAME ExactImagePyramid COMMAND tExactImagePyramid)
+set_tests_properties(ExactImagePyramid PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
 add_executable(tImagePyramid ImagePyramidTest.cpp)
 target_link_libraries(tImagePyramid PRIVATE janus::janus-core Qt6::Test)
 add_test(NAME ImagePyramid COMMAND tImagePyramid)
