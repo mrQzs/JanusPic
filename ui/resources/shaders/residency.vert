@@ -11,10 +11,11 @@ layout(std140, binding = 0) uniform Transform {
     vec4 checkerB;
     vec4 options;
     vec4 checkerOrigin;
+    vec4 textureTransform;
 } transform;
 void main()
 {
-    uv = texCoord;
+    uv = texCoord * transform.textureTransform.xy + transform.textureTransform.zw;
     canvasPosition = (transform.logical * vec4(position, 0.0, 1.0)).xy;
     gl_Position = transform.mvp * vec4(position, 0.0, 1.0);
 }

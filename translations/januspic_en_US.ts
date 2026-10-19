@@ -536,13 +536,13 @@
         <translation>Move the pointer to sample · &lt;b style=&apos;color:#f2f4f7&apos;&gt;Wheel&lt;/b&gt; adjusts zoom · &lt;b style=&apos;color:#f2f4f7&apos;&gt;P&lt;/b&gt; pins · &lt;b style=&apos;color:#f2f4f7&apos;&gt;G&lt;/b&gt; toggles the pixel grid</translation>
     </message>
     <message id="原图 %1%">
-        <location filename="../ui/src/ImageView.cpp" line="1484"/>
+        <location filename="../ui/src/ImageView.cpp" line="1528"/>
         <source></source>
         <translation>Original image %1%</translation>
     </message>
     <message id="原图">
-        <location filename="../ui/src/ImageView.cpp" line="1500"/>
-        <location filename="../ui/src/ImageView.cpp" line="1503"/>
+        <location filename="../ui/src/ImageView.cpp" line="1544"/>
+        <location filename="../ui/src/ImageView.cpp" line="1547"/>
         <location filename="../ui/src/CompareBar.cpp" line="47"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="250"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="361"/>
@@ -555,8 +555,8 @@
         <translation>Original image</translation>
     </message>
     <message id="结果">
-        <location filename="../ui/src/ImageView.cpp" line="1501"/>
-        <location filename="../ui/src/ImageView.cpp" line="1504"/>
+        <location filename="../ui/src/ImageView.cpp" line="1545"/>
+        <location filename="../ui/src/ImageView.cpp" line="1548"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="251"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="361"/>
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="280"/>
@@ -2027,15 +2027,15 @@
         <source></source>
         <translation>The “two sides in one” colors stay fixed in every theme: cyan for viewing and magenta for editing.</translation>
     </message>
-    <message id="使用 Direct3D 11 绘制常规静态图片；其他图片自动使用软件渲染。开启后重启软件生效。">
+    <message id="使用 Direct3D 11 绘制静态图片和分层大图；其他图片自动使用软件渲染。开启后重启软件生效。">
         <location filename="../ui/src/SettingsDialog.cpp" line="988"/>
         <source></source>
-        <translation>Use Direct3D 11 for supported static images; other images use software rendering automatically. Restart the app after enabling.</translation>
+        <translation>Use Direct3D 11 for supported static images and tiled large images; other images use software rendering automatically. Restart the app after enabling.</translation>
     </message>
-    <message id="当前平台无法使用 Direct3D 11 画布，将使用软件渲染。">
+    <message id="当前平台无法使用 Direct3D 11 画布，静态图片和分层大图将使用软件渲染。">
         <location filename="../ui/src/SettingsDialog.cpp" line="989"/>
         <source></source>
-        <translation>The Direct3D 11 canvas is unavailable on this platform. Software rendering will be used.</translation>
+        <translation>The Direct3D 11 canvas is unavailable on this platform. Static images and tiled large images will use software rendering.</translation>
     </message>
     <message id="检测到 JanusPic %1(当前 %2)。%3是否下载官方签名安装器，校验后开始安装?">
         <location filename="../ui/src/SettingsDialog.cpp" line="1248"/>

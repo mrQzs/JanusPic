@@ -270,6 +270,9 @@ protected:
 
 private:
     bool canUseRhiCanvas() const;
+    void installPyramidImage(const QImage& proxy,
+                             std::shared_ptr<const janus::core::IImagePyramid> provider,
+                             bool fullResolution);
     void syncRhiCanvas();
     void installRhiSource();
     void clearRhiSource();
@@ -286,6 +289,7 @@ private:
     bool m_fullResolution = true;
     qint64 m_rhiSourceKey = 0;
     quint64 m_rhiExpectedGeneration = 0;
+    quint64 m_rhiSubmittedRevision = 0;
     QSize sourceSize() const;
     QTransform sourceToDisplay(QSize sourceSize) const;
     QPoint displayToSource(QPoint point) const;

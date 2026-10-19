@@ -2514,7 +2514,9 @@ set_tests_properties(MainWindowRhiCanvas PROPERTIES TIMEOUT 60
 if(WIN32)
     add_test(NAME MainWindowRhiCanvasD3D11 COMMAND tMainWindowRhiCanvas
         nativeStaticPixelsAndInteractions nativeTransparentCheckerMatchesRaster
-        nativeUnsupportedSourcesAndFailureReturnToRaster)
+        nativeUnsupportedSourcesAndFailureReturnToRaster
+        nativePyramidTilesTransformsAndFallback nativeHugeProviderAndLowResolutionPromotion
+        nativeTiledCopyUsesAuthoritativeEdit)
     set_tests_properties(MainWindowRhiCanvasD3D11 PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
 endif()
@@ -3348,7 +3350,9 @@ add_test(NAME DocumentSessionPyramid COMMAND tDocumentSessionPyramid)
 add_executable(tPyramidRenderer PyramidRendererTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PyramidRenderer.h)
-target_include_directories(tPyramidRenderer PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_include_directories(tPyramidRenderer PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tPyramidRenderer PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tPyramidRenderer PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME PyramidRenderer COMMAND tPyramidRenderer)
 
@@ -3398,7 +3402,8 @@ if(WIN32)
         d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo
         d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy
         d3d11HiddenRequestTimesOut d3d11SourceTransformAndFrames
-        d3d11CanvasBackgroundAndOverlay)
+        d3d11CanvasBackgroundAndOverlay d3d11PyramidBudgetPanAndReplacement
+        d3d11PyramidHalosRotationAndDpr)
     set_tests_properties(RhiResidencyWidgetD3D11 PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
 endif()

@@ -2,6 +2,7 @@
 
 #include "janus/core/IImagePyramid.h"
 #include "janus/base/PerfTrace.h"
+#include "janus/ui/janus_ui_export.h"
 #include <QHash>
 #include <QImage>
 #include <QObject>
@@ -15,14 +16,27 @@ namespace janus::ui {
 
 // GUI-owned bounded tile cache. Providers and pixel conversion run exclusively
 // on its private workers. No full-size raster or pixmap is allocated here.
-class PyramidRenderer final : public QObject {
+class JANUS_UI_API PyramidRenderer final : public QObject {
     Q_OBJECT
 public:
-    // The current renderer still paints through QPainter/QGraphicsView.  Keep
-    // the residency contract explicit so a future QRhi backend can publish a
-    // real GPU texture without making callers guess whether a readback is
-    // available.  CpuFallback means the source is present, but pixels remain
-    // in the bounded CPU tile cache for now.
+    struct TileKey {
+        int level = 0, x = 0, y = 0;
+        bool operator==(const TileKey&) const = default;
+        friend size_t qHash(const TileKey& key, size_t seed = 0) noexcept {
+            return qHashMulti(seed, key.level, key.x, key.y);
+        }
+    };
+    // Metadata only: these entries never retain image storage. coreRect and
+    // sampleRect use level pixels; sampleRect includes the clipped one-pixel
+    // interpolation halo. Source rectangles use original level-zero pixels.
+    struct VisibleTile {
+        TileKey key;
+        QRect coreRect, sampleRect;
+        QRectF sourceRect, sampleSourceRect;
+    };
+    // This class owns the bounded CPU tile cache and optional QPainter path.
+    // CpuFallback describes its own storage. RhiResidencyWidget independently
+    // owns display textures; their presence does not change source/ROI reads.
     enum class GpuResidencyState { Unavailable, CpuFallback, GpuResident };
     enum class ReadbackSource { None, CpuFallback, GpuResident };
     struct ReadbackResult {
@@ -37,6 +51,7 @@ public:
     void setSource(std::shared_ptr<const core::IImagePyramid> provider,
                    const QImage& overview = {});
     void clear();
+    quint64 generation() const noexcept { return m_generation; }
     QSize sourceSize() const;
     QImage overview() const { return m_overview; }
     void setCacheBudget(qint64 bytes);
@@ -46,6 +61,16 @@ public:
     int cacheCount() const { return m_cache.size(); }
     void setPerfContextForDiagnostics(base::PerfContext context) { m_perfContext = base::perfNewContext(context); }
     static int chooseLevel(const QList<QSize>& sizes, qreal pixelsPerSourcePixel);
+    // Select and schedule the viewport independently of a paint device. Scale
+    // is physical display pixels per source pixel (including the viewport DPR).
+    // Source generation does not change on viewport changes.
+    void requestViewport(const QRectF& visibleSource, qreal pixelsPerSourcePixel);
+    QList<VisibleTile> visibleTiles() const;
+    // GUI-thread cache lookup only: no decoding or pixel conversion. Returned
+    // display images are implicitly shared ARGB32 premultiplied copies. Keep
+    // them only through upload; retaining them would extend cache allocations
+    // beyond eviction. The expected generation prevents stale-key aliasing.
+    QImage cachedDisplayTile(quint64 expectedGeneration, TileKey key);
     void paint(QPainter* painter, const QRectF& visibleSource,
                qreal pixelsPerSourcePixel);
     // Separate bounded interests for loupe, hover and a pending click. Reads
@@ -53,26 +78,25 @@ public:
     void requestRegion(const QRect& region, int interest = 0);
     QImage cachedRegion(const QRect& region);
     bool cachedColor(QPoint sourcePixel, QColor& color);
-    // Capability boundary for a future QRhi renderer.  No GPU texture is
-    // allocated by this class today; requests use a complete CPU tile cache
-    // when available and otherwise return an explicit failure for callers to
-    // fall back to their existing source/encode path.
+    // No GPU texture is allocated by this class. Reads use complete cached
+    // source-precision regions, or explicitly fail so callers can use their
+    // existing source/encode path. GPU display textures are not source data.
     GpuResidencyState gpuResidencyState() const noexcept;
     ReadbackResult requestReadback(const QRect& region);
 signals:
+    // Emitted once after clear/setSource reaches its final observable state.
+    void sourceChanged(quint64 generation);
     void updated();
     void regionFailed(QRect sourceRegion);
 private:
-    struct Key {
-        int level = 0, x = 0, y = 0;
-        bool operator==(const Key&) const = default;
-        friend size_t qHash(const Key& k, size_t seed = 0) noexcept {
-            return qHashMulti(seed, k.level, k.x, k.y);
-        }
-    };
+    using Key = TileKey;
+    enum class ViewportSelection { Empty, Overview, Tiles };
     struct Tile { QImage raw, display; QRect region; qint64 cost = 0; quint64 used = 0; };
+    void resetSource();
+    ViewportSelection selectViewport(const QRectF& visibleSource, qreal scale);
     QList<Key> keysFor(int level, const QRect& region) const;
     QRect coreRect(Key key) const;
+    QRect sampleRect(Key key) const;
     void pump();
     void trim();
     std::shared_ptr<const core::IImagePyramid> m_provider;

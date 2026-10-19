@@ -10,13 +10,14 @@ layout(std140, binding = 0) uniform Transform {
     vec4 checkerB;
     vec4 options;
     vec4 checkerOrigin;
+    vec4 textureTransform;
 } transform;
 layout(binding = 1) uniform sampler2D imageTexture;
 
 vec4 premultipliedTexel(ivec2 position, ivec2 dimensions)
 {
     vec4 color = texelFetch(imageTexture, clamp(position, ivec2(0), dimensions - ivec2(1)), 0);
-    return vec4(color.rgb * color.a, color.a);
+    return transform.options.w > 0.5 ? color : vec4(color.rgb * color.a, color.a);
 }
 
 void main()

@@ -21,6 +21,10 @@ PyramidRenderer::~PyramidRenderer() {
     m_pool.waitForDone(); // queued replies have this QObject as their context
 }
 void PyramidRenderer::clear() {
+    resetSource();
+    emit sourceChanged(m_generation);
+}
+void PyramidRenderer::resetSource() {
     base::perfInstant("ui.pyramid.cancel_generation", m_perfContext, qint64(m_generation));
     if (m_cancel) m_cancel->store(true);
     ++m_generation;
@@ -38,24 +42,30 @@ void PyramidRenderer::clear() {
 void PyramidRenderer::setSource(std::shared_ptr<const core::IImagePyramid> provider,
                                 const QImage& overview) {
     base::PerfScope scope("ui.pyramid.set_source", m_perfContext);
-    clear();
-    if (!provider) return;
-    const auto sizes = provider->levelSizes();
-    if (sizes.isEmpty() || sizes.size() > 64) return;
-    QSize previous;
-    for (const QSize size : sizes) {
-        if (size.isEmpty() || (!previous.isEmpty()
-            && (size.width() > previous.width() || size.height() > previous.height()
-                || size == previous))) return;
-        previous = size;
-    }
-    m_provider = std::move(provider); m_sizes = sizes;
-    // Preview inputs are also bounded defensively; never convert a full deep
-    // raster before scaling it down.
-    m_overview = overview.scaled(1024, 1024, Qt::KeepAspectRatio,
-                                 Qt::SmoothTransformation)
-                              .convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    emit updated();
+    resetSource();
+    const bool installed = [&] {
+        if (!provider) return false;
+        const auto sizes = provider->levelSizes();
+        if (sizes.isEmpty() || sizes.size() > 64) return false;
+        QSize previous;
+        for (const QSize size : sizes) {
+            if (size.isEmpty() || (!previous.isEmpty()
+                && (size.width() > previous.width() || size.height() > previous.height()
+                    || size == previous))) return false;
+            previous = size;
+        }
+        m_provider = std::move(provider); m_sizes = sizes;
+        // Preview inputs are also bounded defensively; never convert a full deep
+        // raster before scaling it down.
+        if (!overview.isNull())
+            m_overview = overview.scaled(1024, 1024, Qt::KeepAspectRatio,
+                                         Qt::SmoothTransformation)
+                                      .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        return true;
+    }();
+    const quint64 generation = m_generation;
+    emit sourceChanged(generation);
+    if (installed && generation == m_generation) emit updated();
 }
 QSize PyramidRenderer::sourceSize() const { return m_sizes.isEmpty() ? QSize() : m_sizes.first(); }
 void PyramidRenderer::setCacheBudget(qint64 bytes) {
@@ -84,6 +94,10 @@ QRect PyramidRenderer::coreRect(Key key) const {
     return QRect(key.x * TileSide, key.y * TileSide, TileSide, TileSide)
         .intersected(QRect(QPoint(), m_sizes.value(key.level)));
 }
+QRect PyramidRenderer::sampleRect(Key key) const {
+    return coreRect(key).adjusted(-1, -1, 1, 1)
+        .intersected(QRect(QPoint(), m_sizes.value(key.level)));
+}
 QList<PyramidRenderer::Key> PyramidRenderer::keysFor(int level, const QRect& region) const {
     QList<Key> result;
     const QRect clipped = region.intersected(QRect(QPoint(), m_sizes.value(level)));
@@ -102,15 +116,22 @@ QList<PyramidRenderer::Key> PyramidRenderer::keysFor(int level, const QRect& reg
     });
     return result;
 }
-void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scale) {
-    base::PerfScope scope("ui.pyramid.paint", m_perfContext);
+PyramidRenderer::ViewportSelection PyramidRenderer::selectViewport(const QRectF& visibleSource,
+                                                                   qreal scale) {
+    if (visibleSource.isEmpty() || !std::isfinite(visibleSource.x())
+        || !std::isfinite(visibleSource.y()) || !std::isfinite(visibleSource.width())
+        || !std::isfinite(visibleSource.height()) || !std::isfinite(visibleSource.right())
+        || !std::isfinite(visibleSource.bottom())) {
+        m_visible.clear();
+        return ViewportSelection::Empty;
+    }
     const int level = chooseLevel(m_sizes, scale);
-    if (level < 0) return;
+    if (level < 0) return ViewportSelection::Empty;
     const QSize full = sourceSize(), size = m_sizes[level];
     const qreal rx = qreal(size.width()) / full.width();
     const qreal ry = qreal(size.height()) / full.height();
     const QRectF visible = visibleSource.intersected(QRectF(QPointF(), full));
-    if (visible.isEmpty()) { m_visible.clear(); return; }
+    if (visible.isEmpty()) { m_visible.clear(); return ViewportSelection::Empty; }
     const QRect levelRect = QRectF(visible.x() * rx, visible.y() * ry,
                                   visible.width() * rx, visible.height() * ry).toAlignedRect();
     // Sparse pyramids can have a very large gap between levels. Never enumerate
@@ -119,10 +140,13 @@ void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scal
     const qint64 rows = (qint64(levelRect.height()) + TileSide - 1) / TileSide + 1;
     if (columns * rows > 2048) {
         m_visible.clear();
-        p->drawImage(QRectF(QPointF(), full), m_overview, QRectF(m_overview.rect()));
-        pump(); return;
+        return ViewportSelection::Overview;
     }
     const auto wanted = keysFor(level, levelRect);
+    if (wanted.isEmpty()) {
+        m_visible.clear();
+        return ViewportSelection::Empty;
+    }
     if (wanted != m_visible) {
         m_visible = wanted; m_attempted.clear(); m_perfVisibleComplete = false;
         if (perf::observing()) {
@@ -130,6 +154,46 @@ void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scal
             base::perfInstant("ui.pyramid.viewport_request", m_perfContext, level);
         }
     }
+    return ViewportSelection::Tiles;
+}
+void PyramidRenderer::requestViewport(const QRectF& visibleSource, qreal scale) {
+    if (selectViewport(visibleSource, scale) != ViewportSelection::Empty) pump();
+}
+QList<PyramidRenderer::VisibleTile> PyramidRenderer::visibleTiles() const {
+    QList<VisibleTile> tiles;
+    tiles.reserve(m_visible.size());
+    const QSize full = sourceSize();
+    for (const Key key : m_visible) {
+        const QSize size = m_sizes[key.level];
+        const qreal rx = qreal(size.width()) / full.width();
+        const qreal ry = qreal(size.height()) / full.height();
+        const QRect core = coreRect(key), sample = sampleRect(key);
+        tiles.append({key, core, sample,
+            QRectF(core.x() / rx, core.y() / ry, core.width() / rx, core.height() / ry),
+            QRectF(sample.x() / rx, sample.y() / ry, sample.width() / rx, sample.height() / ry)});
+    }
+    return tiles;
+}
+QImage PyramidRenderer::cachedDisplayTile(quint64 expectedGeneration, TileKey key) {
+    if (expectedGeneration != m_generation) return {};
+    auto tile = m_cache.find(key);
+    if (tile == m_cache.end()) return {};
+    tile->used = ++m_tick;
+    return tile->display;
+}
+void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scale) {
+    base::PerfScope scope("ui.pyramid.paint", m_perfContext);
+    const auto selection = selectViewport(visibleSource, scale);
+    if (selection == ViewportSelection::Empty) return;
+    const QSize full = sourceSize();
+    if (selection == ViewportSelection::Overview) {
+        p->drawImage(QRectF(QPointF(), full), m_overview, QRectF(m_overview.rect()));
+        pump(); return;
+    }
+    const int level = m_visible.first().level;
+    const QSize size = m_sizes[level];
+    const qreal rx = qreal(size.width()) / full.width();
+    const qreal ry = qreal(size.height()) / full.height();
     bool complete = !m_visible.isEmpty();
     p->save();
     p->setRenderHint(QPainter::Antialiasing, false);
@@ -211,10 +275,8 @@ bool PyramidRenderer::cachedColor(QPoint point, QColor& color) {
     return true;
 }
 PyramidRenderer::GpuResidencyState PyramidRenderer::gpuResidencyState() const noexcept {
-    // QGraphicsView currently owns the paint path and this renderer only
-    // retains CPU QImages.  Keep this answer separate from GpuProbe::supported:
-    // a machine may have a working GPU while this particular image has no GPU
-    // backing resource yet.
+    // This scheduler owns only CPU images. RhiResidencyWidget may separately
+    // cache display textures; those do not replace its exact source/ROI data.
     return m_provider ? GpuResidencyState::CpuFallback : GpuResidencyState::Unavailable;
 }
 PyramidRenderer::ReadbackResult PyramidRenderer::requestReadback(const QRect& region) {
@@ -249,8 +311,7 @@ void PyramidRenderer::pump() {
         if (m_running >= m_concurrency) break;
         if (m_cache.contains(key) || m_inflight.contains(key) || m_failed.contains(key)
             || m_attempted.contains(key)) continue;
-        const QRect region = coreRect(key).adjusted(-1, -1, 1, 1)
-            .intersected(QRect(QPoint(), m_sizes[key.level]));
+        const QRect region = sampleRect(key);
         const auto provider = m_provider;
         const auto cancel = m_cancel;
         const quint64 generation = m_generation;

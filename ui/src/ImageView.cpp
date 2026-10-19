@@ -219,6 +219,16 @@ void ImageView::setRhiCanvasEnabled(bool enabled) {
             const bool firstFrame = !m_rhiPresented;
             m_rhiPresentTimer->stop();
             m_rhiPresented = true;
+            m_rhiSubmittedRevision = revision;
+            if (m_pyramid) {
+                const auto tiles = m_rhiCanvas->pyramidDiagnostics();
+                setProperty("rhiVisibleTiles", tiles.visibleTiles);
+                setProperty("rhiDrawableTiles", tiles.drawableTiles);
+                // An overview is a valid first presentation, but is never
+                // reported as completed detailed viewport rendering.
+                setProperty("rhiVisibleDetailComplete", tiles.visibleTiles > 0
+                    && tiles.drawableTiles == tiles.visibleTiles);
+            }
             recordTargetPaint();
             if (firstFrame) viewport()->update();
         });
@@ -229,14 +239,17 @@ void ImageView::setRhiCanvasEnabled(bool enabled) {
         });
     }
     m_rhiEnabled = enabled;
-    if (!m_source.isNull() && !m_pyramid) applyOrientation();
+    if (!sourceSize().isEmpty()) applyOrientation();
     else if (!enabled) clearRhiSource();
 }
 
 bool ImageView::canUseRhiCanvas() const {
     if (!m_rhiEnabled || m_rhiFailed || !m_rhiCanvas || !m_fullResolution
-        || m_source.isNull() || m_movie || m_player || m_pyramid || m_compareEnabled
-        || janus::core::isDeepColor(m_source)) return false;
+        || m_movie || m_player || m_compareEnabled) return false;
+    // Providers retain original precision/ICC for ROI and output. Their
+    // bounded display tiles use the same 8-bit conversion as raster paint.
+    if (m_pyramid) return m_renderer && !m_renderer->sourceSize().isEmpty();
+    if (m_source.isNull() || janus::core::isDeepColor(m_source)) return false;
     const QColorSpace colorSpace = m_source.colorSpace();
     if (colorSpace.isValid() && colorSpace != QColorSpace(QColorSpace::SRgb)) return false;
     const qint64 pixels = qint64(m_source.width()) * m_source.height();
@@ -253,16 +266,30 @@ void ImageView::clearRhiSource() {
     m_rhiCandidate = false;
     m_rhiPresented = false;
     m_rhiSourceKey = 0;
+    m_rhiSubmittedRevision = 0;
+    setProperty("rhiVisibleTiles", 0);
+    setProperty("rhiDrawableTiles", 0);
+    setProperty("rhiVisibleDetailComplete", false);
     if (m_rhiPresentTimer) m_rhiPresentTimer->stop();
     if (m_rhiCanvas) {
         m_rhiCanvas->hide();
-        if (!m_rhiCanvas->cpuTile().isNull()) m_rhiCanvas->setTile({});
+        if (m_rhiCanvas->pyramidSource() || !m_rhiCanvas->cpuTile().isNull())
+            m_rhiCanvas->setTile({});
     }
 }
 
 void ImageView::installRhiSource() {
     m_rhiCandidate = true;
-    if (m_rhiSourceKey != m_source.cacheKey()) {
+    if (m_pyramid) {
+        if (m_rhiCanvas->pyramidSource() != m_renderer) {
+            m_rhiPresented = false;
+            if (!m_rhiCanvas->setPyramidSource(m_renderer)) {
+                fallBackFromRhi(QStringLiteral("The tile scheduler could not be attached."));
+                return;
+            }
+        }
+        m_rhiExpectedGeneration = m_rhiCanvas->generation();
+    } else if (m_rhiSourceKey != m_source.cacheKey()) {
         m_rhiPresented = false;
         m_rhiSourceKey = m_source.cacheKey();
         m_rhiCanvas->setTile(m_source);
@@ -279,7 +306,7 @@ void ImageView::syncRhiCanvas() {
     }
     m_rhiCanvas->setGeometry(viewport()->rect());
     // QTransform's row-vector product maps source -> display -> viewport.
-    const QTransform transform = sourceToDisplay(m_source.size()) * viewportTransform();
+    const QTransform transform = sourceToDisplay(sourceSize()) * viewportTransform();
     if (!m_rhiCanvas->setSourceToViewportTransform(transform)) {
         fallBackFromRhi(QStringLiteral("The image presentation transform is invalid."));
         return;
@@ -288,6 +315,8 @@ void ImageView::syncRhiCanvas() {
     const QPoint origin = mapFromScene(QRectF(QPointF(), imageSize())).boundingRect().topLeft();
     m_rhiCanvas->setCanvasBackground(backgroundBrush().color(), m_checkerboard && m_itemHasAlpha,
         checker.first, checker.second, checker.side, origin);
+    if (m_pyramid && m_rhiSubmittedRevision != m_rhiCanvas->presentationRevision())
+        setProperty("rhiVisibleDetailComplete", false);
     m_rhiCanvas->lower(); // ordinary QWidget overlays remain above the renderer
     m_rhiCanvas->show();
     if (!m_rhiPresented && isVisible() && !m_rhiPresentTimer->isActive())
@@ -299,7 +328,8 @@ void ImageView::fallBackFromRhi(const QString& reason) {
     m_rhiFailed = true; // no repeated device retries while browsing this window
     setProperty("rhiFallbackReason", reason);
     clearRhiSource();
-    setDisplayImage(orientedCopy(m_displayBase));
+    if (m_pyramid) refreshPyramidGeometry();
+    else setDisplayImage(orientedCopy(m_displayBase));
     viewport()->update();
 }
 
@@ -440,7 +470,7 @@ void ImageView::setImage(const QImage& img, bool fullResolution) {
         auto provider = janus::core::makeMemoryPyramid(img);
         if (provider) {
             const QImage preview = img.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            setPyramidImage(preview, provider);
+            installPyramidImage(preview, provider, fullResolution);
             // stopMovie/stopFrameSequence synchronously notify the host. A
             // reentrant replacement may have superseded this installation.
             if (m_pyramid == provider)
@@ -478,7 +508,13 @@ void ImageView::setImage(const QImage& img, bool fullResolution) {
 
 void ImageView::setPyramidImage(const QImage& proxy,
                                std::shared_ptr<const janus::core::IImagePyramid> provider) {
-    if (!provider) { setImage(proxy); return; }
+    installPyramidImage(proxy, std::move(provider), true);
+}
+
+void ImageView::installPyramidImage(const QImage& proxy,
+                                   std::shared_ptr<const janus::core::IImagePyramid> provider,
+                                   bool fullResolution) {
+    if (!provider) { setImage(proxy, fullResolution); return; }
     const auto levels = provider->levelSizes();
     if (levels.isEmpty() || levels.first().isEmpty()) { clearImage(); return; }
     cancelCropSelection();
@@ -493,6 +529,7 @@ void ImageView::setPyramidImage(const QImage& proxy,
     m_rotation = 0; m_flipH = false; m_flipV = false;
     m_pyramid = std::move(provider);
     clearRhiSource();
+    m_fullResolution = fullResolution;
     m_pyramidPreview = proxy.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         .convertToFormat(QImage::Format_ARGB32_Premultiplied);
     m_renderer->setSource(m_pyramid, m_pyramidPreview);
@@ -503,11 +540,13 @@ void ImageView::setPyramidImage(const QImage& proxy,
     refreshPyramidGeometry();
     if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
     applyViewPolicy(prior, imageSize());
+    if (canUseRhiCanvas()) installRhiSource();
     updateOverlay();
     viewport()->update();
 }
 
 void ImageView::clearPyramid() {
+    if (m_rhiCanvas && m_rhiCanvas->pyramidSource()) clearRhiSource();
     m_pyramid.reset(); m_pyramidPreview = {};
     m_pendingPick = {-1, -1}; m_pendingHover = {-1, -1};
     if (m_renderer) m_renderer->clear();
@@ -1231,7 +1270,11 @@ void ImageView::applyOrientation() {
     // 16d 复核修正:朝向显示走 8-bit 缓存帧(m_displayBase),旋转/翻转
     // 不再对全尺寸 RGBA64 做变换+降 8(Codex 16d 高风险 1:8K 深色帧
     // 每次方向变化的全图开销);真值 orientedImage() 语义不变。
-    if (m_pyramid) refreshPyramidGeometry();
+    if (m_pyramid) {
+        refreshPyramidGeometry();
+        if (canUseRhiCanvas()) installRhiSource();
+        else clearRhiSource();
+    }
     else setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
 
     // 片F5:对比活动时 before 缓存也随朝向重建,保持与 after 对齐。
@@ -1288,7 +1331,7 @@ void ImageView::setCompareEnabled(bool on) {
     } else rebuildCompareBefore();
     // Compare is drawn in QGraphicsView's foreground. Install the raster
     // representation before hiding the child surface; return to RHI on exit.
-    if (m_rhiEnabled && !m_pyramid && !m_source.isNull()) applyOrientation();
+    if (m_rhiEnabled && !sourceSize().isEmpty()) applyOrientation();
     viewport()->update();
     emit compareChanged();
 }
@@ -1420,7 +1463,7 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
 
 void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     QGraphicsView::drawForeground(p, rect);
-    if (m_rhiCandidate && !m_rhiPresented) {
+    if (m_rhiCandidate && !m_rhiPresented && !m_pyramid) {
         // Pending initialization still has a complete CPU presentation. Avoid
         // allocating a duplicate full-size pixmap just to discard it on upload.
         p->save();
@@ -1428,7 +1471,8 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
         p->drawImage(QPointF(), m_displayBase);
         p->restore();
     }
-    if (m_pyramid) paintPyramid(p, m_renderer, mapToScene(viewport()->rect()).boundingRect());
+    if (m_pyramid && (!m_rhiCandidate || !m_rhiPresented))
+        paintPyramid(p, m_renderer, mapToScene(viewport()->rect()).boundingRect());
     if (!compareActive()) return;
 
     const QRect vp = viewport()->rect();

@@ -1,4 +1,5 @@
 #include "RhiResidencyWidget.h"
+#include "PyramidRenderer.h"
 
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -8,6 +9,7 @@
 #include <QPointer>
 #include <QResizeEvent>
 #include <QTimer>
+#include <QThread>
 #include <QVBoxLayout>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
@@ -15,6 +17,7 @@
 #include <array>
 #include <algorithm>
 #include <limits>
+#include <cmath>
 
 namespace janus::ui {
 namespace {
@@ -25,7 +28,26 @@ constexpr qint64 kMaxReadbackBytes = 256ll * 1024 * 1024;
 constexpr int kReadbackTimeoutMs = 5000;
 constexpr qint64 kMaxSourceBytes = 64ll * 1024 * 1024;
 constexpr int kMaxSourceDimension = 8192;
-constexpr int kUniformBytes = 208;
+constexpr int kUniformBytes = 224;
+constexpr qint64 kMaximumTilePayload = 258ll * 258 * 4;
+constexpr qint64 kMinimumPyramidBudget = 2 * (kMaximumTilePayload + kUniformBytes);
+
+struct GpuTileKey {
+    quint64 generation = 0;
+    PyramidRenderer::TileKey tile;
+    bool operator==(const GpuTileKey &) const = default;
+    friend size_t qHash(const GpuTileKey &key, size_t seed = 0) noexcept
+    { return qHashMulti(seed, key.generation, qHash(key.tile)); }
+};
+
+struct GpuTile {
+    std::unique_ptr<QRhiTexture> texture;
+    std::unique_ptr<QRhiBuffer> uniforms;
+    std::unique_ptr<QRhiShaderResourceBindings> bindings;
+    PyramidRenderer::VisibleTile metadata;
+    quint64 used = 0;
+    qint64 cost = 0;
+};
 
 QRhiWidget::Api toQtApi(Widget::Backend backend)
 {
@@ -189,8 +211,13 @@ public:
 
     void setTile(const QImage &tile)
     {
+        disconnectPyramid();
         cancelRequests(QStringLiteral("The source image changed."));
         ++m_generation;
+        // QRhi resource destruction on its owning GUI thread is safe outside
+        // a render pass. Release immediately even when this widget is hidden;
+        // submitted readback-result lifetimes are owned by the registry.
+        destroyResources();
         ++m_presentationRevision;
         m_failureReported = false;
         m_framePending = false;
@@ -210,6 +237,64 @@ public:
         else if (!tile.isNull() && m_cpuTile.isNull())
             reportFailure(QStringLiteral("The image could not be converted to the texture format."));
         update();
+    }
+    bool setPyramidSource(PyramidRenderer *renderer)
+    {
+        if (renderer && renderer->thread() != thread())
+            return false;
+        if (renderer && renderer == m_pyramid)
+            return true;
+        setTile({});
+        if (!renderer)
+            return true;
+        m_pyramid = renderer;
+        m_pyramidChangedConnection = connect(renderer, &PyramidRenderer::sourceChanged, this,
+            [this] { synchronizePyramidSource(true); });
+        m_pyramidUpdatedConnection = connect(renderer, &PyramidRenderer::updated, this, [this] {
+            synchronizePyramidSource(false);
+            update();
+        });
+        m_pyramidDestroyedConnection = connect(renderer, &QObject::destroyed, this,
+            [this] { setTile({}); });
+        synchronizePyramidSource(true);
+        return true;
+    }
+    PyramidRenderer *pyramidSource() const noexcept { return m_pyramid; }
+    void setPyramidCacheBudget(qint64 bytes)
+    {
+        const qint64 budget = qMax(kMinimumPyramidBudget, bytes);
+        if (m_pyramidBudget == budget)
+            return;
+        m_pyramidBudget = budget;
+        m_pyramidMaximumUploadBytes = 0;
+        clearPyramidTextures();
+        if (m_pyramid && !m_pyramidSourceSize.isEmpty())
+            setState(ResidencyState::UploadPending);
+        presentationChanged();
+    }
+    void setPyramidUploadBudget(qint64 bytes)
+    {
+        const qint64 budget = qMax(kMaximumTilePayload, bytes);
+        if (m_pyramidUploadBudget == budget)
+            return;
+        m_pyramidUploadBudget = budget;
+        m_pyramidMaximumUploadBytes = 0;
+        clearPyramidTextures(); // overview size must also fit a single upload
+        if (m_pyramid && !m_pyramidSourceSize.isEmpty())
+            setState(ResidencyState::UploadPending);
+        presentationChanged();
+    }
+    Widget::PyramidDiagnostics pyramidDiagnostics() const noexcept
+    {
+        return {m_pyramidGeneration, m_pyramidBytes, m_pyramidBudget,
+            m_pyramidUploadBudget, m_pyramidLastUploadBytes, m_pyramidMaximumUploadBytes, m_pyramidTotalUploads,
+            int(m_pyramidTiles.size()), m_pyramidVisibleTiles, m_pyramidDrawableTiles};
+    }
+    qint64 sourceTextureBytes() const noexcept
+    {
+        qint64 bytes = m_texture ? qint64(m_texture->pixelSize().width()) * m_texture->pixelSize().height() * 4 : 0;
+        bytes += m_pyramidBytes - kUniformBytes * (m_pyramidTiles.size() + (m_pyramidOverview ? 1 : 0));
+        return bytes;
     }
     bool setSourceToViewportTransform(const QTransform &transform)
     {
@@ -271,6 +356,8 @@ public:
     QImage cpuTile() const { return m_cpuTile; }
     Result readbackTile() const
     {
+        if (m_pyramid)
+            return failure(QStringLiteral("Full-image GPU readback is unavailable in tiled mode; use the source or CPU region API."));
         if (m_cpuTile.isNull())
             return failure(QStringLiteral("No tile has been uploaded."));
         return {ReadbackSource::CpuFallback, m_cpuTile, {}, Result::Status::Completed};
@@ -288,6 +375,10 @@ public:
         request->devicePixelRatio = m_cpuTile.devicePixelRatio();
         request->bytes = qint64(request->size.width()) * request->size.height() * 4;
         request->budget = m_readbackBudget;
+        if (m_pyramid) {
+            publish(request, readbackTile());
+            return request->id;
+        }
         if (m_requests.size() >= kMaxReadbacks || (m_readbackHealthy && m_readbackBudget->count >= kMaxReadbacks)
             || request->bytes > kMaxReadbackBytes
             || (m_readbackHealthy && m_readbackBudget->bytes > kMaxReadbackBytes - request->bytes)) {
@@ -412,6 +503,10 @@ protected:
             reportFailure(QStringLiteral("The rendering target is unavailable."));
             return;
         }
+        if (m_pyramid) {
+            renderPyramid(cb);
+            return;
+        }
         if (!ensureResources()) {
             setState(ResidencyState::CpuFallback);
             cb->beginPass(renderTarget(), clearColor(), {1.0f, 0});
@@ -474,6 +569,8 @@ protected:
         uniforms[46] = float(m_checkerSide);
         uniforms[48] = float(m_checkerOrigin.x());
         uniforms[49] = float(m_checkerOrigin.y());
+        uniforms[52] = 1;
+        uniforms[53] = 1;
         updates->updateDynamicBuffer(m_uniforms.get(), 0, kUniformBytes, uniforms.data());
         submitReadbacks(updates);
 
@@ -507,10 +604,292 @@ protected:
         m_backendName.clear();
         m_adapterName.clear();
         m_hardwareAccelerated = false;
-        setState(m_cpuTile.isNull() ? ResidencyState::CpuFallback : ResidencyState::UploadPending);
+        const bool hasSource = !m_cpuTile.isNull() || (m_pyramid && !m_pyramidSourceSize.isEmpty());
+        setState(hasSource ? ResidencyState::UploadPending : ResidencyState::CpuFallback);
     }
 
 private:
+    void disconnectPyramid()
+    {
+        disconnect(m_pyramidChangedConnection);
+        disconnect(m_pyramidUpdatedConnection);
+        disconnect(m_pyramidDestroyedConnection);
+        m_pyramid = nullptr;
+        m_pyramidGeneration = 0;
+        m_pyramidSourceSize = {};
+        m_pyramidTotalUploads = 0;
+        m_pyramidMaximumUploadBytes = 0;
+        m_pyramidVisibleTiles = 0;
+        clearPyramidTextures();
+    }
+    void synchronizePyramidSource(bool force)
+    {
+        if (!m_pyramid || (!force && m_pyramidGeneration == m_pyramid->generation()))
+            return;
+        cancelRequests(QStringLiteral("The pyramid source changed."));
+        ++m_generation;
+        destroyResources();
+        m_pyramidGeneration = m_pyramid->generation();
+        m_pyramidSourceSize = m_pyramid->sourceSize();
+        m_pyramidTotalUploads = 0;
+        m_pyramidMaximumUploadBytes = 0;
+        m_pyramidVisibleTiles = 0;
+        m_failureReported = false;
+        setState(m_pyramidSourceSize.isEmpty() ? ResidencyState::CpuFallback : ResidencyState::UploadPending);
+        update();
+    }
+    void clearPyramidTextures()
+    {
+        m_pipeline.reset(); // its default SRB belonged to the overview
+        m_pyramidTiles.clear();
+        m_pyramidOverview.reset();
+        m_pyramidBytes = 0;
+        m_pyramidLastUploadBytes = 0;
+        m_pyramidDrawableTiles = 0;
+        m_framePending = false;
+    }
+
+    QTransform pyramidTransform() const
+    {
+        if (m_externalTransform)
+            return m_sourceToViewport;
+        const qreal scale = qMin(qreal(width()) / m_pyramidSourceSize.width(),
+                                 qreal(height()) / m_pyramidSourceSize.height());
+        QTransform transform;
+        transform.translate((width() - m_pyramidSourceSize.width() * scale) / 2,
+                            (height() - m_pyramidSourceSize.height() * scale) / 2);
+        transform.scale(scale, scale);
+        return transform;
+    }
+
+    std::shared_ptr<GpuTile> createPyramidTexture(const QImage &image,
+        const PyramidRenderer::VisibleTile &metadata, QRhiResourceUpdateBatch *updates)
+    {
+        if (image.isNull() || image.width() > m_maximumDimension || image.height() > m_maximumDimension)
+            return {};
+        const qint64 cost = qint64(image.width()) * image.height() * 4 + kUniformBytes;
+        if (cost > m_pyramidBudget - m_pyramidBytes)
+            return {};
+        auto entry = std::make_shared<GpuTile>();
+        entry->texture.reset(rhi()->newTexture(QRhiTexture::RGBA8, image.size()));
+        if (!entry->texture->create())
+            return {};
+        entry->uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, kUniformBytes));
+        if (!entry->uniforms->create())
+            return {};
+        entry->bindings.reset(rhi()->newShaderResourceBindings());
+        entry->bindings->setBindings({
+            QRhiShaderResourceBinding::uniformBuffer(0,
+                QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
+                entry->uniforms.get()),
+            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
+                entry->texture.get(), m_sampler.get()),
+        });
+        if (!entry->bindings->create())
+            return {};
+        entry->metadata = metadata;
+        entry->cost = cost;
+        entry->used = ++m_pyramidTick;
+        // The temporary conversion is bounded by this frame's upload budget;
+        // no display QImage is retained in the GPU cache after submission.
+        const QImage upload = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        if (upload.isNull())
+            return {};
+        updates->uploadTexture(entry->texture.get(), upload);
+        m_pyramidBytes += cost;
+        m_pyramidLastUploadBytes += cost - kUniformBytes;
+        ++m_pyramidTotalUploads;
+        return entry;
+    }
+
+    void updatePyramidUniforms(const GpuTile &tile, const QTransform &transform,
+                              QRhiResourceUpdateBatch *updates)
+    {
+        const auto &metadata = tile.metadata;
+        const QRectF rect = metadata.sourceRect;
+        // Cancel large absolute source/pan coordinates in qreal first. A float
+        // source center above 2^24 would otherwise lose individual pixels and
+        // split neighboring tile edges during a one-to-one inspection.
+        const QPointF center = transform.map(rect.center());
+        QMatrix4x4 logical;
+        logical.setColumn(0, QVector4D(float(transform.m11() * rect.width() / 2),
+                                      float(transform.m12() * rect.width() / 2), 0, 0));
+        logical.setColumn(1, QVector4D(float(-transform.m21() * rect.height() / 2),
+                                      float(-transform.m22() * rect.height() / 2), 0, 0));
+        logical.setColumn(3, QVector4D(float(center.x()), float(center.y()), 0, 1));
+        QMatrix4x4 projection;
+        projection.ortho(0, float(width()), float(height()), 0, -1, 1);
+        const QMatrix4x4 mvp = rhi()->clipSpaceCorrMatrix() * projection * logical;
+        std::array<float, kUniformBytes / sizeof(float)> uniforms{};
+        std::copy_n(mvp.constData(), 16, uniforms.begin());
+        std::copy_n(logical.constData(), 16, uniforms.begin() + 16);
+        const auto writeColor = [&uniforms](int offset, const QColor &color) {
+            uniforms[offset] = color.redF();
+            uniforms[offset + 1] = color.greenF();
+            uniforms[offset + 2] = color.blueF();
+            uniforms[offset + 3] = 1;
+        };
+        writeColor(32, m_stage);
+        writeColor(36, m_checkerA);
+        writeColor(40, m_checkerB);
+        uniforms[44] = m_canvasBackground ? 1.0f : 0.0f;
+        uniforms[45] = m_checkerEnabled ? 1.0f : 0.0f;
+        uniforms[46] = float(m_checkerSide);
+        uniforms[47] = 1; // CPU display tiles/overview already are premultiplied
+        uniforms[48] = float(m_checkerOrigin.x());
+        uniforms[49] = float(m_checkerOrigin.y());
+        uniforms[52] = float(metadata.coreRect.width()) / metadata.sampleRect.width();
+        uniforms[53] = float(metadata.coreRect.height()) / metadata.sampleRect.height();
+        uniforms[54] = float(metadata.coreRect.x() - metadata.sampleRect.x()) / metadata.sampleRect.width();
+        uniforms[55] = float(metadata.coreRect.y() - metadata.sampleRect.y()) / metadata.sampleRect.height();
+        updates->updateDynamicBuffer(tile.uniforms.get(), 0, kUniformBytes, uniforms.data());
+    }
+
+    void renderPyramid(QRhiCommandBuffer *cb)
+    {
+        synchronizePyramidSource(false);
+        m_pyramidLastUploadBytes = 0;
+        m_pyramidDrawableTiles = 0;
+        if (m_pyramidSourceSize.isEmpty()) {
+            cb->beginPass(renderTarget(), clearColor(), {1.0f, 0});
+            cb->endPass();
+            return;
+        }
+        if (!ensureSharedGeometry()) {
+            setState(ResidencyState::CpuFallback);
+            reportFailure(QStringLiteral("The tiled rendering resources are unavailable."));
+            return;
+        }
+        auto *updates = rhi()->nextResourceUpdateBatch();
+        const quint64 uploadsBeforeFrame = m_pyramidTotalUploads;
+        const auto fail = [this, cb, updates, uploadsBeforeFrame] {
+            updates->release();
+            m_verticesPending = true; // this discarded batch may have held its first upload
+            m_pyramidTotalUploads = uploadsBeforeFrame;
+            clearPyramidTextures();
+            setState(ResidencyState::CpuFallback);
+            reportFailure(QStringLiteral("The tiled rendering resources are unavailable."));
+            cb->beginPass(renderTarget(), clearColor(), {1.0f, 0});
+            cb->endPass();
+        };
+        if (m_verticesPending) {
+            const float vertices[] = {-1, -1, 0, 1, 1, -1, 1, 1, -1, 1, 0, 0, 1, 1, 1, 0};
+            updates->uploadStaticBuffer(m_vertices.get(), vertices);
+            m_verticesPending = false;
+        }
+        if (!m_pyramidOverview) {
+            // Preserve the scheduler's <=1024 overview by default. Under a
+            // small budget reserve one maximum detail tile, and ensure the
+            // overview itself fits this frame's strict upload allowance.
+            const qint64 available = qMin(m_pyramidUploadBudget,
+                m_pyramidBudget - kMaximumTilePayload - 2 * kUniformBytes);
+            const int side = qBound(1, int(std::sqrt(qreal(available / 4))), 1024);
+            QImage overview = m_pyramid->overview();
+            if (overview.isNull()) {
+                overview = QImage(1, 1, QImage::Format_RGBA8888_Premultiplied);
+                overview.fill(Qt::transparent);
+            } else if (overview.width() > side || overview.height() > side) {
+                overview = overview.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            }
+            PyramidRenderer::VisibleTile metadata;
+            metadata.coreRect = metadata.sampleRect = overview.rect();
+            metadata.sourceRect = metadata.sampleSourceRect = QRectF(QPointF(), m_pyramidSourceSize);
+            m_pyramidOverview = createPyramidTexture(overview, metadata, updates);
+            if (!m_pyramidOverview) { fail(); return; }
+        }
+        if (!ensurePipeline(m_pyramidOverview->bindings.get())) { fail(); return; }
+        const QTransform transform = pyramidTransform();
+        const QRectF visible = transform.inverted().mapRect(QRectF(rect()))
+            .intersected(QRectF(QPointF(), m_pyramidSourceSize));
+        const QSize target = renderTarget()->pixelSize();
+        const qreal dpr = qMax(qreal(target.width()) / width(), qreal(target.height()) / height());
+        const qreal scale = qMax(std::hypot(transform.m11(), transform.m12()),
+                                std::hypot(transform.m21(), transform.m22())) * dpr;
+        m_pyramid->requestViewport(visible, scale);
+        const auto visibleTiles = m_pyramid->visibleTiles();
+        m_pyramidVisibleTiles = visibleTiles.size();
+        QSet<GpuTileKey> desired;
+        QList<PyramidRenderer::VisibleTile> selected;
+        qint64 reservation = m_pyramidOverview->cost;
+        for (const auto &metadata : visibleTiles) {
+            if (metadata.sampleRect.isEmpty() || metadata.sampleRect.width() > 258
+                || metadata.sampleRect.height() > 258)
+                continue;
+            const qint64 cost = qint64(metadata.sampleRect.width()) * metadata.sampleRect.height() * 4 + kUniformBytes;
+            if (cost > m_pyramidBudget - reservation)
+                continue;
+            const GpuTileKey key{m_pyramidGeneration, metadata.key};
+            // A preheated CPU viewport may have evicted its early center
+            // tiles. Missing keys must not reserve the entire GPU budget and
+            // starve still-cached visible tiles; preserve scheduler retry limits.
+            if (!m_pyramidTiles.contains(key)
+                && m_pyramid->cachedDisplayTile(m_pyramidGeneration, metadata.key).isNull())
+                continue;
+            reservation += cost;
+            desired.insert(key);
+            selected.append(metadata);
+        }
+        bool uploadRemaining = false;
+        QList<std::shared_ptr<GpuTile>> draws;
+        for (const auto &metadata : selected) {
+            const GpuTileKey key{m_pyramidGeneration, metadata.key};
+            auto entry = m_pyramidTiles.value(key);
+            if (!entry) {
+                const qint64 payload = qint64(metadata.sampleRect.width()) * metadata.sampleRect.height() * 4;
+                // Defer only currently cached work; missing CPU tiles wake us
+                // via updated(), avoiding an endless repaint while decoding.
+                const QImage display = m_pyramid->cachedDisplayTile(m_pyramidGeneration, metadata.key);
+                if (display.isNull() || display.size() != metadata.sampleRect.size())
+                    continue;
+                if (payload > m_pyramidUploadBudget - m_pyramidLastUploadBytes) {
+                    uploadRemaining = true;
+                    continue;
+                }
+                const qint64 cost = payload + kUniformBytes;
+                while (cost > m_pyramidBudget - m_pyramidBytes) {
+                    auto oldest = m_pyramidTiles.end();
+                    for (auto it = m_pyramidTiles.begin(); it != m_pyramidTiles.end(); ++it)
+                        if (!desired.contains(it.key())
+                            && (oldest == m_pyramidTiles.end() || it.value()->used < oldest.value()->used))
+                            oldest = it;
+                    if (oldest == m_pyramidTiles.end()) { fail(); return; }
+                    m_pyramidBytes -= oldest.value()->cost;
+                    m_pyramidTiles.erase(oldest);
+                }
+                entry = createPyramidTexture(display, metadata, updates);
+                if (!entry) { fail(); return; }
+                m_pyramidTiles.insert(key, entry);
+            }
+            entry->used = ++m_pyramidTick;
+            draws.append(entry);
+        }
+        updatePyramidUniforms(*m_pyramidOverview, transform, updates);
+        for (const auto &entry : draws)
+            updatePyramidUniforms(*entry, transform, updates);
+        cb->beginPass(renderTarget(), clearColor(), {1.0f, 0}, updates);
+        cb->setGraphicsPipeline(m_pipeline.get());
+        cb->setViewport(QRhiViewport(0, 0, target.width(), target.height()));
+        const QRhiCommandBuffer::VertexInput vertexInput(m_vertices.get(), 0);
+        cb->setVertexInput(0, 1, &vertexInput);
+        cb->setShaderResources(m_pyramidOverview->bindings.get());
+        cb->draw(4);
+        for (const auto &entry : draws) {
+            cb->setShaderResources(entry->bindings.get());
+            // Blending remains disabled: a tile's exact core REPLACES the
+            // overview, including transparent texels. Halo is sampling only.
+            cb->draw(4);
+        }
+        cb->endPass();
+        m_pyramidDrawableTiles = draws.size();
+        m_pyramidMaximumUploadBytes = qMax(m_pyramidMaximumUploadBytes, m_pyramidLastUploadBytes);
+        m_gpuGeneration = m_generation;
+        setState(ResidencyState::TextureResident);
+        m_renderedGeneration = m_generation;
+        m_renderedRevision = m_presentationRevision;
+        m_framePending = true;
+        if (uploadRemaining)
+            update();
+    }
     QColor clearColor() const { return m_canvasBackground ? m_stage : QColor(Qt::transparent); }
     void presentationChanged()
     {
@@ -647,6 +1026,7 @@ private:
         // Invalidate frame notifications already queued before resource loss.
         // Clearing m_framePending alone cannot retract those public deliveries.
         ++m_presentationRevision;
+        clearPyramidTextures();
         m_pipeline.reset();
         m_bindings.reset();
         m_texture.reset();
@@ -686,19 +1066,11 @@ private:
             }
             m_uploadPending = true;
         }
-        if (!m_vertices) {
-            m_vertices.reset(rhi()->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, 64));
-            if (!m_vertices->create()) { destroyResources(); return false; }
-            m_verticesPending = true;
-        }
+        if (!ensureSharedGeometry())
+            return false;
         if (!m_uniforms) {
             m_uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, kUniformBytes));
             if (!m_uniforms->create()) { destroyResources(); return false; }
-        }
-        if (!m_sampler) {
-            m_sampler.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear,
-                QRhiSampler::None, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
-            if (!m_sampler->create()) { destroyResources(); return false; }
         }
         if (!m_bindings) {
             m_bindings.reset(rhi()->newShaderResourceBindings());
@@ -711,6 +1083,26 @@ private:
             });
             if (!m_bindings->create()) { destroyResources(); return false; }
         }
+        return ensurePipeline(m_bindings.get());
+    }
+
+    bool ensureSharedGeometry()
+    {
+        if (!m_vertices) {
+            m_vertices.reset(rhi()->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, 64));
+            if (!m_vertices->create()) { destroyResources(); return false; }
+            m_verticesPending = true;
+        }
+        if (!m_sampler) {
+            m_sampler.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear,
+                QRhiSampler::None, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+            if (!m_sampler->create()) { destroyResources(); return false; }
+        }
+        return true;
+    }
+
+    bool ensurePipeline(QRhiShaderResourceBindings *bindings)
+    {
         if (!m_pipeline) {
             const auto vertexShader = loadShader(":/janus/shaders/residency.vert.qsb");
             const auto fragmentShader = loadShader(":/janus/shaders/residency.frag.qsb");
@@ -728,7 +1120,7 @@ private:
             m_pipeline->setVertexInputLayout(layout);
             m_pipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
             m_pipeline->setSampleCount(renderTarget()->sampleCount());
-            m_pipeline->setShaderResourceBindings(m_bindings.get());
+            m_pipeline->setShaderResourceBindings(bindings);
             m_pipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
             if (!m_pipeline->create()) { m_pipeline.reset(); return false; }
         }
@@ -743,6 +1135,16 @@ private:
     std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_pipeline;
     QImage m_cpuTile;
+    QPointer<PyramidRenderer> m_pyramid;
+    QMetaObject::Connection m_pyramidChangedConnection, m_pyramidUpdatedConnection, m_pyramidDestroyedConnection;
+    QSize m_pyramidSourceSize;
+    quint64 m_pyramidGeneration = 0, m_pyramidTick = 0, m_pyramidTotalUploads = 0;
+    qint64 m_pyramidBudget = 96ll * 1024 * 1024, m_pyramidUploadBudget = 4ll * 1024 * 1024;
+    qint64 m_pyramidBytes = 0, m_pyramidLastUploadBytes = 0;
+    qint64 m_pyramidMaximumUploadBytes = 0;
+    int m_pyramidVisibleTiles = 0, m_pyramidDrawableTiles = 0;
+    QHash<GpuTileKey, std::shared_ptr<GpuTile>> m_pyramidTiles;
+    std::shared_ptr<GpuTile> m_pyramidOverview;
     quint64 m_generation = 0, m_gpuGeneration = 0, m_nextRequestId = 0;
     quint64 m_presentationRevision = 0, m_renderedGeneration = 0, m_renderedRevision = 0;
     bool m_externalTransform = false, m_framePending = false, m_failureReported = false;
@@ -781,6 +1183,13 @@ qint64 RhiResidencyWidget::maximumSourceBytes() noexcept { return kMaxSourceByte
 int RhiResidencyWidget::maximumTextureDimension() const noexcept { return m_impl->maximumTextureDimension(); }
 bool RhiResidencyWidget::supportsSourceSize(const QSize &size) const noexcept { return m_impl->supportsSourceSize(size); }
 void RhiResidencyWidget::setTile(const QImage &tile) { m_impl->setTile(tile); }
+bool RhiResidencyWidget::setPyramidSource(PyramidRenderer *renderer) { return m_impl->setPyramidSource(renderer); }
+PyramidRenderer *RhiResidencyWidget::pyramidSource() const noexcept { return m_impl->pyramidSource(); }
+void RhiResidencyWidget::setPyramidCacheBudget(qint64 bytes) { m_impl->setPyramidCacheBudget(bytes); }
+void RhiResidencyWidget::setPyramidUploadBudget(qint64 bytes) { m_impl->setPyramidUploadBudget(bytes); }
+RhiResidencyWidget::PyramidDiagnostics RhiResidencyWidget::pyramidDiagnostics() const noexcept
+{ return m_impl->pyramidDiagnostics(); }
+qint64 RhiResidencyWidget::sourceTextureBytes() const noexcept { return m_impl->sourceTextureBytes(); }
 bool RhiResidencyWidget::setSourceToViewportTransform(const QTransform &transform)
 {
     return m_impl->setSourceToViewportTransform(transform);

@@ -11,6 +11,8 @@
 
 namespace janus::ui {
 
+class PyramidRenderer;
+
 // A QRhi texture renderer. Backend
 // textures can belong to a software device; hardwareAccelerated() distinguishes
 // hardware adapters from Null/WARP. Null is useful for resource tests.
@@ -72,6 +74,30 @@ public:
     // Uploads one RGBA8 tile. A CPU copy is retained for resource-loss recovery;
     // GPU-only image ownership and high-depth rendering are later integration.
     void setTile(const QImage &tile);
+    // Bounded region-rendering source. The scheduler remains the CPU owner;
+    // both objects must live on the GUI thread. This and setTile are mutually
+    // exclusive. Null unbinds and releases source textures, including hidden.
+    bool setPyramidSource(PyramidRenderer *renderer);
+    PyramidRenderer *pyramidSource() const noexcept;
+    struct PyramidDiagnostics {
+        quint64 sourceGeneration = 0;
+        qint64 residentBytes = 0; // texture payload + uniforms; excludes driver allocation, staging, SRBs and Qt targets
+        qint64 budgetBytes = 0;
+        qint64 uploadBudgetBytes = 0;
+        qint64 lastFrameUploadBytes = 0; // source texture payload only
+        qint64 maximumFrameUploadBytes = 0; // since source/budget change
+        quint64 totalUploads = 0;
+        int residentTiles = 0; // detailed tiles, excluding the overview
+        int visibleTiles = 0;
+        int drawableTiles = 0;
+    };
+    // Minimum is two maximum 258x258 RGBA tiles plus their uniform buffers,
+    // reserving room for an overview and at least one detailed tile.
+    void setPyramidCacheBudget(qint64 bytes);
+    // Clamped to one maximum 258x258 RGBA tile, so progress cannot deadlock.
+    void setPyramidUploadBudget(qint64 bytesPerFrame);
+    PyramidDiagnostics pyramidDiagnostics() const noexcept;
+    qint64 sourceTextureBytes() const noexcept;
     // Source pixels -> this widget's logical coordinates (no DPR multiplier).
     // Only finite, float-representable invertible affine transforms are accepted; invalid input
     // leaves the previous presentation unchanged. Default is aspect-fit.
@@ -88,6 +114,9 @@ public:
                              qreal checkerSide, const QPointF &checkerOrigin = {});
     void resetCanvasBackground();
     QImage cpuTile() const;
+    // Full-source readbacks apply only to setTile. Pyramid display textures are
+    // partial, reduced-depth views: both readback APIs fail in pyramid mode.
+    // Keep exact output/ROI operations on the scheduler's authoritative source.
     ReadbackResult readbackTile() const;
     // Completion is asynchronous through the event loop. QRhiWidget itself
     // ends an offscreen frame per paint and can wait for the GPU internally;

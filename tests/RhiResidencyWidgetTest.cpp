@@ -1,10 +1,12 @@
 #include "RhiResidencyWidget.h"
+#include "PyramidRenderer.h"
 #include "janus/ui/GpuProbe.h"
 
 #include <QColorSpace>
 #include <QDir>
 #include <QEvent>
 #include <QLabel>
+#include <QPainter>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QTest>
@@ -14,8 +16,54 @@
 
 using Widget = janus::ui::RhiResidencyWidget;
 using Result = Widget::ReadbackResult;
+using janus::ui::PyramidRenderer;
 
 namespace {
+class TileProvider final : public janus::core::IImagePyramid {
+public:
+    QList<QSize> sizes{{48000, 32000}, {16000, 10667}, {5333, 3556}, {1778, 1185}, {593, 395}};
+    QColor color{200, 30, 60, 128};
+    bool patterned = false;
+    bool deep = false;
+    bool failReads = false;
+    mutable std::atomic_int calls{0}, fullReads{0};
+    QList<QSize> levelSizes() const override { return sizes; }
+    QImage readRegion(int level, const QRect &region, const std::atomic_bool *cancel) const override
+    {
+        ++calls;
+        if (region.width() > 258 || region.height() > 258
+            || !QRect(QPoint(), sizes.value(level)).contains(region)) {
+            ++fullReads;
+            return {};
+        }
+        if (failReads || (cancel && cancel->load()))
+            return {};
+        QImage result(region.size(), deep ? QImage::Format_RGBA64 : QImage::Format_ARGB32_Premultiplied);
+        if (deep)
+            result.setColorSpace(QColorSpace::DisplayP3);
+        if (!patterned) {
+            result.fill(color);
+        } else {
+            for (int y = 0; y < result.height(); ++y)
+                for (int x = 0; x < result.width(); ++x) {
+                    const int sx = x + region.x(), sy = y + region.y();
+                    result.setPixelColor(x, y, deep
+                        ? QColor::fromRgba64(quint16((sx % 64) * 4 * 257 + 13),
+                            quint16((sy % 64) * 4 * 257 + 17), 43719, sx % 17 == 0 ? 0 : 32768)
+                        : QColor((sx % 64) * 4, (sy % 64) * 4, 170, sx % 17 == 0 ? 0 : 128));
+                }
+        }
+        return result;
+    }
+};
+
+QImage overviewFor(const QColor &color)
+{
+    QImage overview(96, 64, QImage::Format_ARGB32_Premultiplied);
+    overview.fill(color);
+    return overview;
+}
+
 QImage pattern()
 {
     QImage image(8, 8, QImage::Format_RGBA8888);
@@ -61,11 +109,55 @@ QColor logicalPixel(const QImage &image, const QSize &logicalSize, const QPoint 
     return image.pixelColor(qRound(point.x() * image.width() / qreal(logicalSize.width())),
                             qRound(point.y() * image.height() / qreal(logicalSize.height())));
 }
+
+QImage desktopCapture(QWidget &window)
+{
+    const QPoint origin = window.mapToGlobal(QPoint()) - window.screen()->geometry().topLeft();
+    // HWND BitBlt can expose stale GDI backing beneath a DXGI swapchain.
+    // Capture the visible desktop region to verify actual composition.
+    return window.screen()->grabWindow(0, origin.x(), origin.y(), window.width(), window.height()).toImage();
+}
 } // namespace
 
 class RhiResidencyWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
+    void pyramidSourceAndReadbackContracts()
+    {
+        Widget widget;
+        auto renderer = std::make_unique<PyramidRenderer>();
+        auto provider = std::make_shared<TileProvider>();
+        renderer->setSource(provider, overviewFor(provider->color));
+        QVERIFY(widget.setPyramidSource(renderer.get()));
+        QCOMPARE(widget.pyramidSource(), renderer.get());
+        QCOMPARE(widget.pyramidDiagnostics().sourceGeneration, renderer->generation());
+        QVERIFY(widget.cpuTile().isNull());
+        QVERIFY(!widget.readbackTile().succeeded());
+        QSignalSpy completed(&widget, &Widget::readbackFinished);
+        const quint64 request = widget.requestReadback();
+        QTRY_COMPARE(completed.size(), 1);
+        QCOMPARE(resultFor(completed, request).status, Result::Status::Failed);
+        QVERIFY(resultFor(completed, request).error.contains(QStringLiteral("tiled mode")));
+        QCOMPARE(widget.pendingReadbackCount(), 0);
+        widget.setPyramidCacheBudget(1);
+        widget.setPyramidUploadBudget(1);
+        QVERIFY(widget.pyramidDiagnostics().budgetBytes >= 2 * 258ll * 258 * 4);
+        QCOMPARE(widget.pyramidDiagnostics().uploadBudgetBytes, 258ll * 258 * 4);
+        const quint64 generation = widget.generation();
+        renderer->clear();
+        QVERIFY(widget.generation() > generation);
+        QCOMPARE(widget.residencyState(), Widget::ResidencyState::CpuFallback);
+        QCOMPARE(widget.sourceTextureBytes(), qint64(0));
+        renderer.reset();
+        QVERIFY(!widget.pyramidSource());
+        widget.setTile(pattern());
+        QVERIFY(!widget.pyramidSource());
+        QVERIFY(widget.readbackTile().succeeded());
+        QVERIFY(widget.setPyramidSource(nullptr));
+        QVERIFY(widget.cpuTile().isNull());
+        QCOMPARE(provider->calls.load(), 0);
+    }
+
     void sourceAdmissionAndTransformValidation()
     {
         if (QGuiApplication::platformName() != QStringLiteral("windows"))
@@ -299,6 +391,207 @@ private slots:
         QVERIFY(portrait.height() > portrait.width());
         QCOMPARE(portrait.pixelColor(portrait.width() / 2, 1).alpha(), 0);
         QCOMPARE(portrait.pixelColor(portrait.width() / 4, portrait.height() / 2 - portrait.width() / 4), QColor(Qt::red));
+        QVERIFY(widget.sourceTextureBytes() > 0);
+        widget.hide();
+        widget.setTile({});
+        QCOMPARE(widget.sourceTextureBytes(), qint64(0));
+    }
+
+    void d3d11PyramidBudgetPanAndReplacement()
+    {
+        if (!nativeEnabled())
+            QSKIP("Native D3D11 validation requires JANUS_TEST_NATIVE_RHI=1 and windows.");
+        auto renderer = std::make_unique<PyramidRenderer>();
+        auto provider = std::make_shared<TileProvider>();
+        renderer->setCacheBudget(300000); // only one cached display tile
+        renderer->setSource(provider, overviewFor(provider->color));
+        // Preheat before the GPU consumer exists: center tiles get evicted,
+        // and the scheduler deliberately will not decode them again forever.
+        renderer->requestViewport(QRectF(1000, 1000, 640, 480), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer->inFlight(), 0, 5000);
+        QCOMPARE(renderer->cacheCount(), 1);
+        Widget widget;
+        QVERIFY(widget.setBackend(Widget::Backend::Direct3D11));
+        widget.resize(640, 480);
+        widget.setPyramidCacheBudget(800ll * 1024);
+        widget.setPyramidUploadBudget(1); // clamps to exactly one maximum tile
+        QVERIFY(widget.setPyramidSource(renderer.get()));
+        QVERIFY(widget.setSourceToViewportTransform(QTransform::fromTranslate(-1000, -1000)));
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QTRY_VERIFY_WITH_TIMEOUT(widget.pyramidDiagnostics().drawableTiles > 0, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer->inFlight(), 0, 5000);
+        QTest::qWait(100);
+        auto diagnostics = widget.pyramidDiagnostics();
+        QVERIFY(diagnostics.residentBytes > 0);
+        QVERIFY(diagnostics.residentBytes <= diagnostics.budgetBytes);
+        QVERIFY(diagnostics.maximumFrameUploadBytes <= diagnostics.uploadBudgetBytes);
+        QVERIFY(diagnostics.maximumFrameUploadBytes > 0);
+        QVERIFY(diagnostics.residentTiles < diagnostics.visibleTiles);
+        const quint64 uploads = diagnostics.totalUploads;
+        const int reads = provider->calls.load();
+        widget.grabRenderedImage();
+        QTest::qWait(100);
+        QCOMPARE(widget.pyramidDiagnostics().totalUploads, uploads);
+        QCOMPARE(provider->calls.load(), reads);
+        QVERIFY(widget.setSourceToViewportTransform(QTransform::fromTranslate(-30000, -20000)));
+        QTRY_VERIFY_WITH_TIMEOUT(widget.pyramidDiagnostics().totalUploads > uploads, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer->inFlight(), 0, 5000);
+        diagnostics = widget.pyramidDiagnostics();
+        QVERIFY(diagnostics.residentBytes <= diagnostics.budgetBytes);
+        QVERIFY(diagnostics.maximumFrameUploadBytes <= diagnostics.uploadBudgetBytes);
+        QCOMPARE(provider->fullReads.load(), 0);
+        QVERIFY(provider->calls.load() > reads);
+        auto next = std::make_shared<TileProvider>();
+        next->color = QColor(30, 170, 220, 128);
+        renderer->setSource(next, overviewFor(QColor(80, 80, 80, 128)));
+        QCOMPARE(widget.pyramidDiagnostics().residentBytes, qint64(0));
+        QCOMPARE(widget.sourceTextureBytes(), qint64(0));
+        QCOMPARE(widget.pyramidDiagnostics().sourceGeneration, renderer->generation());
+        QTRY_VERIFY_WITH_TIMEOUT(widget.pyramidDiagnostics().drawableTiles > 0, 5000);
+        const QImage frame = widget.grabRenderedImage();
+        bool detailedPixelsFound = false;
+        for (int y = 16; y < frame.height(); y += 32)
+            for (int x = 16; x < frame.width(); x += 32) {
+                const QColor current = frame.pixelColor(x, y);
+                QCOMPARE(current.alpha(), 128); // never alpha-over overview
+                QVERIFY(qAbs(current.red() - provider->color.red()) > 10); // no stale red source tiles
+                if (qAbs(current.red() - next->color.red()) <= 1
+                    && qAbs(current.green() - next->color.green()) <= 1)
+                    detailedPixelsFound = true;
+            }
+        QVERIFY(detailedPixelsFound); // cannot pass using the gray overview alone
+        QCOMPARE(next->fullReads.load(), 0);
+        // Missing overview and failed detail reads still leave the checker
+        // confined to the transformed source, with the surrounding stage.
+        auto unavailable = std::make_shared<TileProvider>();
+        unavailable->failReads = true;
+        renderer->setSource(unavailable);
+        QTransform small;
+        small.translate(16, 16);
+        small.scale(0.001, 0.001);
+        QVERIFY(widget.setSourceToViewportTransform(small));
+        const QColor stage(10, 20, 30), checkerA(80, 90, 100), checkerB(150, 160, 170);
+        widget.setCanvasBackground(stage, true, checkerA, checkerB, 16);
+        QTRY_COMPARE(widget.residencyState(), Widget::ResidencyState::TextureResident);
+        const QImage emptyFrame = widget.grabRenderedImage();
+        QCOMPARE(logicalPixel(emptyFrame, widget.size(), {4, 4}), stage);
+        QCOMPARE(logicalPixel(emptyFrame, widget.size(), {20, 20}), checkerA);
+        QCOMPARE(logicalPixel(emptyFrame, widget.size(), {36, 20}), checkerB);
+        QCOMPARE(widget.pyramidDiagnostics().drawableTiles, 0);
+        QCOMPARE(unavailable->fullReads.load(), 0);
+        widget.hide();
+        renderer.reset();
+        QVERIFY(!widget.pyramidSource());
+        QCOMPARE(widget.sourceTextureBytes(), qint64(0));
+        QCOMPARE(widget.pyramidDiagnostics().residentBytes, qint64(0));
+    }
+
+    void d3d11PyramidHalosRotationAndDpr()
+    {
+        if (!nativeEnabled())
+            QSKIP("Native D3D11 validation requires JANUS_TEST_NATIVE_RHI=1 and windows.");
+        auto provider = std::make_shared<TileProvider>();
+        provider->sizes = {{1600, 1100}, {533, 367}, {180, 120}};
+        provider->patterned = true;
+        provider->deep = true; // source precision/ICC stay in the CPU region cache
+        PyramidRenderer renderer;
+        renderer.setSource(provider, overviewFor(QColor(255, 0, 0, 128)));
+        Widget widget;
+        QVERIFY(widget.setBackend(Widget::Backend::Direct3D11));
+        widget.resize(600, 600);
+        widget.setPyramidCacheBudget(8ll * 1024 * 1024);
+        widget.setPyramidUploadBudget(1024 * 1024);
+        QVERIFY(widget.setPyramidSource(&renderer));
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QTransform orientation;
+        orientation.rotate(90);
+        orientation.scale(-1, 1);
+        orientation = QImage::trueMatrix(orientation, 1600, 1100);
+        const qreal scale = 0.3 / widget.devicePixelRatioF();
+        QTransform display;
+        display.translate(30, 25);
+        display.scale(scale, scale);
+        const QTransform transform = orientation * display;
+        QVERIFY(widget.setSourceToViewportTransform(transform));
+        QTRY_VERIFY_WITH_TIMEOUT(!renderer.visibleTiles().isEmpty()
+            && renderer.visibleTiles().first().key.level == 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(widget.pyramidDiagnostics().drawableTiles
+            == widget.pyramidDiagnostics().visibleTiles, 5000);
+        bool horizontalBoundary = false;
+        bool verticalBoundary = false;
+        for (const auto &tile : renderer.visibleTiles()) {
+            QCOMPARE(tile.key.level, 1);
+            horizontalBoundary |= tile.coreRect.x() == 256;
+            verticalBoundary |= tile.coreRect.y() == 256;
+        }
+        QVERIFY(horizontalBoundary && verticalBoundary);
+        const QImage frame = widget.grabRenderedImage();
+        const QImage framePremul = frame.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const qreal dpr = frame.width() / qreal(widget.width());
+        qInfo() << "Tiled viewport DPR:" << dpr << "physical source scale:" << scale * dpr;
+        QImage oracle(frame.size(), QImage::Format_ARGB32_Premultiplied);
+        oracle.setDevicePixelRatio(dpr);
+        oracle.fill(Qt::transparent);
+        {
+            QPainter painter(&oracle);
+            painter.setWorldTransform(transform);
+            renderer.paint(&painter, QRectF(0, 0, 1600, 1100), scale * dpr);
+        }
+        // Non-power-of-two level ratios and quarter-turn+flip put the 256
+        // boundary on fractional screen coordinates. Compare premul values
+        // around both seams against the existing CPU tile renderer.
+        for (const QPointF sourcePoint : {QPointF(256.0 * 1600 / 533, 100.0 * 1100 / 367),
+                                         QPointF(100.0 * 1600 / 533, 256.0 * 1100 / 367)}) {
+            const QPoint center = (transform.map(sourcePoint) * dpr).toPoint();
+            for (int dy = -4; dy <= 4; ++dy)
+                for (int dx = -4; dx <= 4; ++dx) {
+                    const QPoint point = center + QPoint(dx, dy);
+                    const QRgb actual = framePremul.pixel(point);
+                    const QRgb expected = oracle.pixel(point);
+                    QVERIFY2(qAbs(qAlpha(actual) - qAlpha(expected)) <= 3,
+                        qPrintable(QStringLiteral("alpha seam at %1,%2: %3 != %4")
+                            .arg(point.x()).arg(point.y()).arg(qAlpha(actual)).arg(qAlpha(expected))));
+                    QVERIFY(qAbs(qRed(actual) - qRed(expected)) <= 3);
+                    QVERIFY(qAbs(qGreen(actual) - qGreen(expected)) <= 3);
+                    QVERIFY(qAbs(qBlue(actual) - qBlue(expected)) <= 3);
+                }
+        }
+        QCOMPARE(provider->fullReads.load(), 0);
+        QVERIFY(widget.pyramidDiagnostics().maximumFrameUploadBytes <= widget.pyramidDiagnostics().uploadBudgetBytes);
+        renderer.requestRegion(QRect(10, 10, 2, 2));
+        QTRY_VERIFY(!renderer.cachedRegion(QRect(10, 10, 2, 2)).isNull());
+        const QImage rawRegion = renderer.cachedRegion(QRect(10, 10, 2, 2));
+        QCOMPARE(rawRegion.format(), QImage::Format_RGBA64);
+        QCOMPARE(rawRegion.colorSpace(), QColorSpace(QColorSpace::DisplayP3));
+        QCOMPARE(rawRegion.pixelColor(0, 0).rgba64().red(), quint16(40 * 257 + 13));
+        QVERIFY(!widget.readbackTile().succeeded());
+        // Virtual source coordinates beyond float's exact-integer range must
+        // still address individual pixels without allocating a huge raster.
+        auto huge = std::make_shared<TileProvider>();
+        huge->sizes = {{17000000, 512}};
+        huge->patterned = true;
+        renderer.setSource(huge);
+        widget.resize(320, 128);
+        constexpr int originX = 16777217;
+        QTransform oneToOne;
+        oneToOne.scale(1 / widget.devicePixelRatioF(), 1 / widget.devicePixelRatioF());
+        oneToOne.translate(-originX, -40);
+        QVERIFY(widget.setSourceToViewportTransform(oneToOne));
+        QTRY_VERIFY_WITH_TIMEOUT(widget.pyramidDiagnostics().visibleTiles > 0
+            && widget.pyramidDiagnostics().drawableTiles == widget.pyramidDiagnostics().visibleTiles, 5000);
+        const QImage precise = widget.grabRenderedImage();
+        for (int x : {10, 253, 254, 255, 256}) {
+            const int sx = originX + x;
+            const QColor actual = precise.pixelColor(x, 10);
+            QCOMPARE(actual.alpha(), sx % 17 == 0 ? 0 : 128);
+            if (actual.alpha()) {
+                QVERIFY(qAbs(actual.red() - (sx % 64) * 4) <= 1);
+                QVERIFY(qAbs(actual.green() - 200) <= 1);
+            }
+        }
+        QCOMPARE(huge->fullReads.load(), 0);
     }
 
     void d3d11TransparentEdgeHasNoHalo()
@@ -382,10 +675,9 @@ private slots:
         if (!nativeEnabled())
             QSKIP("Native D3D11 validation requires JANUS_TEST_NATIVE_RHI=1 and windows.");
         QWidget parent;
-        parent.setWindowFlag(Qt::WindowStaysOnTopHint);
+        parent.setWindowFlag(Qt::WindowStaysOnTopHint, true);
         parent.resize(160, 128);
-        const QRect available = parent.screen()->availableGeometry();
-        parent.move(available.center() - QPoint(parent.width() / 2, parent.height() / 2));
+        parent.move(parent.screen()->availableGeometry().center() - QPoint(80, 64));
         Widget widget(&parent);
         widget.setGeometry(parent.rect());
         QVERIFY(widget.setBackend(Widget::Backend::Direct3D11));
@@ -407,7 +699,8 @@ private slots:
         overlay.raise();
         QSignalSpy submitted(&widget, &Widget::frameSubmitted);
         parent.show();
-        parent.raise(); parent.activateWindow();
+        parent.raise();
+        parent.activateWindow();
         QVERIFY(QTest::qWaitForWindowExposed(&parent));
         QTRY_VERIFY(!submitted.isEmpty());
         const QImage frame = widget.grabRenderedImage();
@@ -419,14 +712,10 @@ private slots:
         QVERIFY(qAbs(mixed.green() - 60) <= 1);
         QVERIFY(qAbs(mixed.blue() - 70) <= 1);
         QCOMPARE(mixed.alpha(), 255);
-        // GetDC(hwnd) can retain stale raster pixels over DXGI. Capture actual
-        // screen composition using coordinates relative to this screen.
-        const auto capture = [&] {
-            const QPoint pos = parent.mapToGlobal(QPoint()) - parent.screen()->geometry().topLeft();
-            return parent.screen()->grabWindow(0, pos.x(), pos.y(), parent.width(), parent.height()).toImage();
-        };
-        QTRY_COMPARE(logicalPixel(capture(), parent.size(), {56, 40}), QColor(Qt::green));
-        const QImage composed = capture();
+        // Capture the real composed native window, not grabFramebuffer's
+        // isolated texture: normal QWidget overlays must remain above RHI.
+        QTest::qWait(100);
+        const QImage composed = desktopCapture(parent);
         QVERIFY(!composed.isNull());
         QCOMPARE(logicalPixel(composed, parent.size(), {56, 40}), QColor(Qt::green));
         QCOMPARE(logicalPixel(composed, parent.size(), {3, 3}), stage);
@@ -436,8 +725,10 @@ private slots:
             QVERIFY(composed.save(QDir(captureDir).filePath(QStringLiteral("d3d11-canvas-overlay.png"))));
         }
         overlay.hide();
-        QTRY_COMPARE(logicalPixel(capture(), parent.size(), {56, 40}),
-                     logicalPixel(frame, widget.size(), {56, 40}));
+        const auto exposedPixel = [&] {
+            return logicalPixel(desktopCapture(parent), parent.size(), {56, 40});
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(exposedPixel(), logicalPixel(frame, widget.size(), {56, 40}), 3000);
         widget.setCanvasBackground(stage, false, checkerA, checkerB, 8);
         const QImage plain = widget.grabRenderedImage();
         QCOMPARE(logicalPixel(plain, widget.size(), {68, 20}), stage);

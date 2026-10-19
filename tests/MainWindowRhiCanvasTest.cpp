@@ -8,15 +8,19 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "ImageView.h"
 #include "RhiResidencyWidget.h"
+#include "PyramidRenderer.h"
 #include "AnimFixtures.h"
 
 #include <QtTest>
 #include <QApplication>
+#include <QAction>
+#include <QClipboard>
 #include <QColorSpace>
 #include <QLabel>
 #include <QMovie>
 #include <QScreen>
 #include <QTemporaryDir>
+#include <QThread>
 #include <memory>
 
 using namespace janus;
@@ -46,6 +50,40 @@ bool closeColor(QColor actual, QColor expected, int tolerance = 2) {
 bool nativeEnabled() {
     return qEnvironmentVariableIntValue("JANUS_TEST_NATIVE_RHI") == 1
         && QGuiApplication::platformName() == QLatin1String("windows");
+}
+class RegionProvider final : public core::IImagePyramid {
+public:
+    QSize size{1024, 768};
+    QColor fill;
+    std::atomic_bool hold{false};
+    mutable std::atomic_int calls{0}, fullReads{0}, maximumSide{0};
+    QList<QSize> levelSizes() const override { return {size}; }
+    QColor pixel(QPoint p) const {
+        if (fill.isValid()) return fill;
+        return QColor::fromRgba64(quint16((40 + (p.x() % 512) / 4) * 257 + 13),
+                                 quint16((30 + (p.y() % 512) / 4) * 257 + 19), 20560, 65535);
+    }
+    QImage readRegion(int level, const QRect& region, const std::atomic_bool* cancel) const override {
+        ++calls;
+        const int side = qMax(region.width(), region.height());
+        int previous = maximumSide.load();
+        while (side > previous && !maximumSide.compare_exchange_weak(previous, side)) {}
+        if (region.size() == size || side > 512) { ++fullReads; return {}; }
+        while (hold.load() && !(cancel && cancel->load())) QThread::msleep(1);
+        if (cancel && cancel->load()) return {};
+        if (level != 0 || !QRect(QPoint(), size).contains(region)) return {};
+        QImage tile(region.size(), QImage::Format_RGBA64);
+        tile.setColorSpace(QColorSpace(QColorSpace::DisplayP3));
+        for (int y = 0; y < tile.height(); ++y)
+            for (int x = 0; x < tile.width(); ++x)
+                tile.setPixelColor(x, y, pixel(region.topLeft() + QPoint(x, y)));
+        return tile;
+    }
+};
+QImage overview(QColor color = Qt::magenta) {
+    QImage result(64, 48, QImage::Format_RGB32);
+    result.fill(color);
+    return result;
 }
 struct Env {
     QTemporaryDir temp;
@@ -105,6 +143,23 @@ struct Env {
                 ++samples;
             }
         return samples > 0;
+    }
+    bool sourcePixelsMatch(const RegionProvider& provider, const QList<QPoint>& samples) const {
+        QTransform transform;
+        transform.rotate(view->rotation());
+        if (view->flippedH()) transform.scale(-1, 1);
+        if (view->flippedV()) transform.scale(1, -1);
+        transform = QImage::trueMatrix(transform, provider.size.width(), provider.size.height());
+        const QImage frame = rhi->grabRenderedImage();
+        if (frame.isNull()) return false;
+        for (QPoint source : samples) {
+            const QPoint logical = view->mapFromScene(transform.map(QPointF(source) + QPointF(0.5, 0.5)));
+            if (!view->viewport()->rect().adjusted(2, 2, -2, -2).contains(logical)) return false;
+            const QPoint pixel(qRound(logical.x() * qreal(frame.width()) / rhi->width()),
+                               qRound(logical.y() * qreal(frame.height()) / rhi->height()));
+            if (!frame.valid(pixel) || !closeColor(frame.pixelColor(pixel), provider.pixel(source), 2)) return false;
+        }
+        return true;
     }
 };
 }
@@ -265,9 +320,11 @@ private slots:
         e.view->setImage(tooWide);
         QVERIFY(!e.view->rhiCanvasActive()); QVERIFY(e.view->rasterPixmapAllocatedForTest());
         e.view->setPyramidImage(source, core::makeMemoryPyramid(source));
-        QVERIFY(e.view->hasPyramid()); QVERIFY(!e.view->rhiCanvasActive()); QVERIFY(e.rhi->isHidden());
+        QVERIFY(e.view->hasPyramid());
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
         e.view->setMovie(new QMovie(animfx::writeAnimGif(QDir(e.temp.path()))));
         QVERIFY(e.view->animPlayback()); QVERIFY(!e.view->rhiCanvasActive()); QVERIFY(e.rhi->isHidden());
+        QCOMPARE(e.rhi->sourceTextureBytes(), 0);
         e.view->setImage(source);
         QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
         // Exercise the same failure notification the native backend emits.
@@ -278,6 +335,114 @@ private slots:
         QCOMPARE(e.view->displayedImageForTest().convertToFormat(QImage::Format_RGB32), source);
         QVERIFY(!e.view->property("rhiFallbackReason").toString().isEmpty());
         e.view->clearImage(); QVERIFY(e.rhi->cpuTile().isNull());
+    }
+    void nativePyramidTilesTransformsAndFallback() {
+        if (!nativeEnabled()) QSKIP("Requires native Windows D3D11 (hardware or WARP).");
+        Env e;
+        QVERIFY(e.open(pattern())); QVERIFY(e.rhi);
+        auto provider = std::make_shared<RegionProvider>();
+        provider->hold = true;
+        e.view->setPyramidImage(overview(), provider);
+        e.view->setZoom(1); e.view->setCenter({380, 330});
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
+        QVERIFY(!e.view->property("rhiVisibleDetailComplete").toBool());
+        QVERIFY(e.rhi->pyramidDiagnostics().drawableTiles < e.rhi->pyramidDiagnostics().visibleTiles);
+        QVERIFY(e.view->currentSourceImage().isNull());
+        QVERIFY(!e.view->rasterPixmapAllocatedForTest());
+        provider->hold = false;
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->property("rhiVisibleDetailComplete").toBool(), 8000);
+        QVERIFY(e.rhi->pyramidDiagnostics().residentTiles > 1);
+        QList<QPoint> seams;
+        for (int x = 252; x <= 260; ++x) seams.append({x, 333});
+        for (int y = 252; y <= 260; ++y) seams.append({333, y});
+        QTRY_VERIFY(e.sourcePixelsMatch(*provider, seams));
+        e.view->setOrientation(90, true, false);
+        e.view->setZoom(1.5); e.view->setCenter({470, 730});
+        QTRY_VERIFY(e.sourcePixelsMatch(*provider, seams));
+        e.view->setCenter({490, 750});
+        QTRY_VERIFY(e.sourcePixelsMatch(*provider, seams));
+        e.view->resetOrientation(); e.view->setZoom(1); e.view->setCenter({380, 330});
+        auto* renderer = e.view->findChild<ui::PyramidRenderer*>(QStringLiteral("imagePyramidRenderer"));
+        QVERIFY(renderer);
+        renderer->requestRegion(QRect(333, 333, 1, 1), 2);
+        QTRY_VERIFY(!renderer->cachedRegion(QRect(333, 333, 1, 1)).isNull());
+        const QImage raw = renderer->cachedRegion(QRect(333, 333, 1, 1));
+        QCOMPARE(raw.format(), QImage::Format_RGBA64);
+        QCOMPARE(raw.colorSpace(), QColorSpace(QColorSpace::DisplayP3));
+        QCOMPARE(raw.pixelColor(0, 0).rgba64(), provider->pixel({333, 333}).rgba64());
+        QImage before(provider->size, QImage::Format_RGB32); before.fill(Qt::cyan);
+        e.view->setCompareBefore(before); e.view->setCompareEnabled(true);
+        QVERIFY(e.view->compareActive()); QVERIFY(e.rhi->isHidden());
+        QCOMPARE(e.rhi->sourceTextureBytes(), 0);
+        QTRY_VERIFY(closeColor(e.sampleWindow(e.captureWindow(), e.view->mapFromScene(QPointF(200, 300))), Qt::cyan));
+        e.view->setCompareEnabled(false);
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
+        QTRY_VERIFY(e.sourcePixelsMatch(*provider, seams));
+        // Replace the source with different pixels and a different preview;
+        // none of the old texture coordinates may survive the generation.
+        auto replacement = std::make_shared<RegionProvider>(); replacement->fill = Qt::yellow;
+        e.view->setPyramidImage(overview(Qt::blue), replacement);
+        e.view->setZoom(1); e.view->setCenter({380, 330});
+        QTRY_VERIFY(e.sourcePixelsMatch(*replacement, seams));
+        QVERIFY(QMetaObject::invokeMethod(e.rhi, "renderFailed", Qt::DirectConnection,
+            Q_ARG(quint64, e.rhi->generation()), Q_ARG(QString, QStringLiteral("test tiled backend loss"))));
+        QVERIFY(!e.view->rhiCanvasActive()); QVERIFY(e.rhi->isHidden());
+        QVERIFY(e.view->hasPyramid()); QVERIFY(e.view->currentSourceImage().isNull());
+        QVERIFY(!e.view->rasterPixmapAllocatedForTest());
+        QCOMPARE(e.rhi->sourceTextureBytes(), 0);
+        QTRY_VERIFY(closeColor(e.sampleWindow(e.captureWindow(), e.view->mapFromScene(QPointF(333, 333))), Qt::yellow));
+        QCOMPARE(provider->fullReads.load(), 0); QCOMPARE(replacement->fullReads.load(), 0);
+        QVERIFY(provider->maximumSide.load() <= 258); QVERIFY(replacement->maximumSide.load() <= 258);
+        e.view->clearImage(); QCOMPARE(e.rhi->sourceTextureBytes(), 0);
+    }
+    void nativeHugeProviderAndLowResolutionPromotion() {
+        if (!nativeEnabled()) QSKIP("Requires native Windows D3D11 (hardware or WARP).");
+        Env e;
+        QVERIFY(e.open(pattern())); QVERIFY(e.rhi);
+        auto provider = std::make_shared<RegionProvider>(); provider->size = {48000, 32000};
+        e.view->setPyramidImage(overview(), provider);
+        e.view->fitToWindow(); // MainWindow intentionally preserves prior zoom by default
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
+        QVERIFY2(!e.view->property("rhiVisibleDetailComplete").toBool(),
+            qPrintable(QStringLiteral("sparse fit unexpectedly detailed: zoom %1 size %2x%3 visible %4 drawable %5")
+                .arg(e.view->zoom()).arg(e.view->imageSize().width()).arg(e.view->imageSize().height())
+                .arg(e.rhi->pyramidDiagnostics().visibleTiles).arg(e.rhi->pyramidDiagnostics().drawableTiles)));
+        e.view->setZoom(2); e.view->setCenter({24020, 16030});
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->property("rhiVisibleDetailComplete").toBool(), 8000);
+        QTRY_VERIFY(e.sourcePixelsMatch(*provider, {{24000, 16000}, {24030, 16040}, {24050, 16010}}));
+        QCOMPARE(provider->fullReads.load(), 0); QVERIFY(provider->calls.load() > 0);
+        QVERIFY(provider->maximumSide.load() <= 258);
+        QVERIFY(e.view->currentSourceImage().isNull()); QVERIFY(!e.view->rasterPixmapAllocatedForTest());
+        QVERIFY(e.rhi->pyramidDiagnostics().residentBytes <= e.rhi->pyramidDiagnostics().budgetBytes);
+        // A large downscaled decode also routes through MemoryPyramid; that
+        // optimization must not silently promote the proxy to a full source.
+        QImage proxy(4096, 4096, QImage::Format_Grayscale8); proxy.fill(73);
+        e.view->setImage(proxy, false);
+        QVERIFY(e.view->hasPyramid()); QVERIFY(!e.view->rhiCanvasActive()); QVERIFY(e.rhi->isHidden());
+        QCOMPARE(e.rhi->sourceTextureBytes(), 0);
+        e.view->setImage(proxy, true);
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
+        QVERIFY(e.rhi->pyramidSource());
+        QCOMPARE(e.view->currentSourceImage().constBits(), proxy.constBits());
+        e.view->clearImage(); QCOMPARE(e.rhi->sourceTextureBytes(), 0);
+    }
+    void nativeTiledCopyUsesAuthoritativeEdit() {
+        if (!nativeEnabled()) QSKIP("Requires native Windows D3D11 (hardware or WARP).");
+        Env e;
+        QVERIFY(e.open(overview(Qt::black))); QVERIFY(e.rhi);
+        auto* edit = e.ctx.services()->get<ui::IImageEditUiService>(); QVERIFY(edit);
+        const QImage edited = pattern(); QVERIFY(edit->applyImage(edited));
+        const QImage displayOnly = overview(Qt::yellow);
+        e.view->setPyramidImage(displayOnly, core::makeMemoryPyramid(displayOnly));
+        e.view->setOrientation(90, true, false);
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
+        QVERIFY(e.view->currentSourceImage().isNull());
+        auto* copy = e.window->findChild<QAction*>(QStringLiteral("actEditCopyImage"));
+        QVERIFY(copy); QVERIFY(copy->isEnabled()); copy->trigger();
+        QCOMPARE(QGuiApplication::clipboard()->image().convertToFormat(QImage::Format_RGB32),
+                 pattern(QStringLiteral("FCEBDA"), 2));
+        QCOMPARE(edit->currentImage(), edited);
+        QGuiApplication::clipboard()->clear();
     }
 };
 
