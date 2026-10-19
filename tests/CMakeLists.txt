@@ -3335,6 +3335,13 @@ add_test(NAME SlideshowMusicRuntime COMMAND tSlideshowMusicRuntime)
 set_tests_properties(SlideshowMusic SlideshowMusicRuntime PROPERTIES TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_QPA_PLATFORM=set:offscreen;QT_FORCE_STDERR_LOGGING=set:1")
 
+# Exact immutable pixel backing; independent of document/view integration.
+add_executable(tExactImageBacking ExactImageBackingTest.cpp)
+target_link_libraries(tExactImageBacking PRIVATE janus::janus-core Qt6::Test)
+add_test(NAME ExactImageBacking COMMAND tExactImageBacking)
+set_tests_properties(ExactImageBacking PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
 # Pyramid providers, document lifecycle, and visible-region rendering.
 add_executable(tImagePyramid ImagePyramidTest.cpp)
 target_link_libraries(tImagePyramid PRIVATE janus::janus-core Qt6::Test)

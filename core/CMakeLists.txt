@@ -4,6 +4,7 @@ set(_public_headers
     include/janus/core/IImageSource.h
     include/janus/core/IDocumentSession.h
     include/janus/core/EditorSession.h
+    include/janus/core/ExactImageBacking.h
     include/janus/core/IDirectoryNavigator.h
     include/janus/core/IPyramidViewer.h
     include/janus/core/IImagePyramid.h
@@ -41,6 +42,7 @@ set(_sources
     src/DocumentSession.h
     src/ImagePyramid.cpp
     src/EditorSession.cpp
+    src/ExactImageBacking.cpp
     src/EditUndoStack.cpp
     src/EditUndoStack.h
     src/ImageExportSafety.cpp
