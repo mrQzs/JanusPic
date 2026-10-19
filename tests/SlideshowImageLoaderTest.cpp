@@ -68,7 +68,11 @@ public:
         ++m_state->calls;
         QElapsedTimer elapsed; elapsed.start();
         while (!m_state->release.load()) {
-            if (elapsed.elapsed() > 5000) { m_state->timedOut.store(true); return {}; }
+            // Hosted Windows CI can pause a test process for several seconds
+            // while the full Release suite is cold-starting. This is a test
+            // fixture guard, not a product timeout; keep it above that
+            // scheduler noise so promotion assertions observe one decode.
+            if (elapsed.elapsed() > 30000) { m_state->timedOut.store(true); return {}; }
             QThread::msleep(1);
         }
         if (m_state->throws.load()) throw std::runtime_error("controlled codec failure");
