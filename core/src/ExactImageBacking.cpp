@@ -5,6 +5,7 @@
 // JanusPic: retain committed-file/shared-owner lifecycle and chunk integrity;
 // replace Snow raster descriptors/mappings with exact Qt bytes and metadata.
 #include "janus/core/ExactImageBacking.h"
+#include "janus/core/ExactImageBackingStore.h"
 
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -120,7 +121,8 @@ struct ExactImageBacking::Impl {
     QString path;
     QByteArray expectedHeader, manifestDigest, chunkDigests;
     qint64 manifestBytes = 0, pixelOffset = 0, totalBytes = 0;
-    ~Impl() { if (!path.isEmpty()) QFile::remove(path); }
+    std::shared_ptr<ExactImageBackingStore::Reservation> reservation;
+    ~Impl() { if (!reservation && !path.isEmpty()) QFile::remove(path); }
 
     Error open(QFile& file, const std::atomic_bool* cancel) const {
         if (canceled(cancel)) return Error::Canceled;
@@ -278,9 +280,27 @@ ExactImageBacking::CreateResult ExactImageBacking::create(const QImage& image, c
             || impl->totalBytes > options.maximumBytes)
             return createFailure(Error::LimitExceeded);
         impl->chunkDigests.reserve(qsizetype(digestBytes));
-        const QString directory = options.directory.isEmpty() ? QDir::tempPath() : options.directory;
+        QString directory = options.directory;
+        if (directory.isEmpty()) {
+            auto store = options.store;
+            if (!store) {
+                const auto created = ExactImageBackingStore::defaultStore(cancel);
+                if (!created.succeeded()) return createFailure(created.error);
+                store = created.store;
+            }
+            auto reserved = store->reserve(impl->totalBytes, cancel);
+            if (!reserved.reservation) return createFailure(reserved.error);
+            impl->reservation = std::move(reserved.reservation);
+            directory = impl->reservation->directory();
+        }
         QTemporaryFile file(QDir(directory).absoluteFilePath(QStringLiteral("janus-exact-XXXXXX")));
         if (!file.open()) return createFailure(Error::Io);
+        if (impl->reservation) {
+            // The reservation owns even a partially written file, so an unlink
+            // failure cannot accidentally refund its process-wide disk charge.
+            impl->reservation->setFilePath(file.fileName());
+            file.setAutoRemove(false);
+        }
         if (!file.seek(impl->pixelOffset)) return createFailure(Error::Io);
         for (qint64 offset = 0; offset < descriptor.pixelBytes; offset += ChunkBytes) {
             if (canceled(cancel)) return createFailure(Error::Canceled);

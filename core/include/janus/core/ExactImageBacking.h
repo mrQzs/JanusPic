@@ -14,6 +14,7 @@
 #include <memory>
 
 namespace janus::core {
+class ExactImageBackingStore;
 
 // An immutable, committed temporary pixel file. This is a synchronous worker
 // primitive, not a cache or a document identity. No UI, decoder or GPU access.
@@ -43,9 +44,13 @@ public:
         JANUS_CORE_API bool isValid() const noexcept;
     };
     struct CreateOptions {
-        QString directory; // empty: system temporary directory; never an input image path
+        // Empty: the managed process store (4 GiB shared cap). An explicit
+        // directory keeps caller-owned semantics: no managed cleanup/quota.
+        QString directory; // never an input image path
         qint64 maximumBytes = DefaultMaximumBytes; // entire file, including metadata/hashes
         qint64 maximumMetadataBytes = DefaultMetadataBytes;
+        // Optional worker/test policy. Used only when directory is empty.
+        std::shared_ptr<ExactImageBackingStore> store;
     };
     struct CreateResult {
         std::shared_ptr<const ExactImageBacking> backing;

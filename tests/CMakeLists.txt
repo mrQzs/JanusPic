@@ -3354,6 +3354,11 @@ set_tests_properties(SlideshowMusic SlideshowMusicRuntime PROPERTIES TIMEOUT 120
 add_executable(tExactImageBacking ExactImageBackingTest.cpp)
 target_link_libraries(tExactImageBacking PRIVATE janus::janus-core Qt6::Test)
 add_test(NAME ExactImageBacking COMMAND tExactImageBacking)
+add_executable(tExactImageBackingStore ExactImageBackingStoreTest.cpp)
+target_link_libraries(tExactImageBackingStore PRIVATE janus::janus-core Qt6::Test)
+add_test(NAME ExactImageBackingStore COMMAND tExactImageBackingStore)
+set_tests_properties(ExactImageBackingStore PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
 add_executable(tExactImageBackingProof ExactImageBackingProofTest.cpp)
 target_link_libraries(tExactImageBackingProof PRIVATE janus::janus-core Qt6::Test)
 add_test(NAME ExactImageBackingProof COMMAND tExactImageBackingProof)
