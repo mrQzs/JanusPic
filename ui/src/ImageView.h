@@ -31,6 +31,7 @@ class QRubberBand;
 class QWheelEvent;
 
 namespace janus::plugin { class IThemeService; }
+namespace janus::core { class ExactImageBacking; class ExactImageBackingProof; }
 
 namespace janus::ui {
 
@@ -60,6 +61,23 @@ public:
     bool rhiCanvasEnabled() const noexcept { return m_rhiEnabled; }
     bool rhiCanvasActive() const noexcept { return m_rhiCandidate && m_rhiPresented; }
     bool rasterPixmapAllocatedForTest() const;
+    // Capture before a backing worker starts. Ordinary source installations
+    // advance this identity; storage replacement preserves it and the view.
+    quint64 sourcePresentationToken() const noexcept { return m_animInstallGen; }
+    // GUI-thread commit of a worker proof and compact, un-oriented preview.
+    // Empty preview reuses an existing pyramid preview; static sources require
+    // the worker's preview. Never scales a full source or retains proof/source.
+    // presentationToken must be nonzero and greater than previous accepted
+    // tokens. Hidden/animated/partial sources and overlapping requests fail.
+    bool tryReplaceSourceWithExactBacking(const janus::core::ExactImageBackingProof& proof,
+        const QImage& boundedPreview, quint64 expectedSourceToken, quint64 presentationToken);
+    // Retry the presentation barrier after hiding; accepts only the backing
+    // owner already validated/installed in this view, without a source lease.
+    bool requestExactBackingPresentation(std::shared_ptr<const janus::core::ExactImageBacking> backing,
+        quint64 expectedSourceToken, quint64 presentationToken);
+    // Cancels only this pending barrier. The verified provider remains usable;
+    // a later token may retry without recovering the old CPU image.
+    void cancelExactBackingPresentation(quint64 presentationToken);
 
     // 注入主题服务：画布舞台底色随主题（Stage）、占位文字随 TextFaint。
     // 不接管所有权；nullptr 时回退恒深兜底色。运行时切主题经 changeEvent 自动重读。
@@ -210,6 +228,8 @@ public slots:
     bool cropSelectionActive() const noexcept { return m_cropMode; }
 
 signals:
+    void exactSourcePresented(quint64 presentationToken);
+    void exactSourceReplacementCanceled(quint64 presentationToken);
     // Presentation delivers animation frames to the editor model; static pixels
     // flow in the opposite direction, from EditorSession to this view.
     void animationFrameChanged(const QImage& frame);
@@ -269,6 +289,13 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
+    void cancelExactPresentation();
+    void queueExactPresentation(bool gpu);
+    bool beginExactPresentation(quint64 expectedSourceToken, quint64 presentationToken);
+    std::shared_ptr<const janus::core::ExactImageBacking> m_exactBacking;
+    quint64 m_exactPendingToken = 0, m_exactLastToken = 0;
+    quint64 m_exactSourceToken = 0, m_exactRendererGeneration = 0;
+    bool m_exactAckQueued = false, m_exactRasterPainted = false;
     bool canUseRhiCanvas() const;
     void installPyramidImage(const QImage& proxy,
                              std::shared_ptr<const janus::core::IImagePyramid> provider,

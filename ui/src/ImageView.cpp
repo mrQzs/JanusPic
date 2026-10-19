@@ -10,6 +10,8 @@
 #include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
 #include "CompareController.h"   // 片F5:复用 splitXForCanvas/splitPercentForX 几何自由函数
 #include "janus/core/Precision.h"
+#include "janus/core/ExactImageBackingProof.h"
+#include "janus/core/ExactImagePyramid.h"
 #include "janus/ui/GpuProbe.h"
 #include "janus/plugin/IThemeService.h"
 #include <QColor>
@@ -27,6 +29,8 @@
 #include <QMouseEvent>
 #include <QMovie>
 #include <QPainter>
+#include <QPaintEvent>
+#include <QPointer>
 #include <QPixmap>
 #include <QResizeEvent>
 #include <QRubberBand>
@@ -64,9 +68,13 @@ void ImageView::setPerfContextForDiagnostics(base::PerfContext context) {
 
 void ImageView::paintEvent(QPaintEvent* event) {
     base::PerfScope scope("ui.image_view.paint", m_perfContext);
+    m_exactRasterPainted = false;
     QGraphicsView::paintEvent(event);
     if (perf::observing()) setProperty("perfPaintCount", property("perfPaintCount").toULongLong() + 1);
     if (!m_rhiCandidate) recordTargetPaint();
+    if (m_exactPendingToken && !m_rhiCandidate && m_exactRasterPainted
+        && event->region().intersects(mapFromScene(QRectF(QPointF(), imageSize())).boundingRect()))
+        queueExactPresentation(false);
 }
 
 void ImageView::recordTargetPaint() {
@@ -231,6 +239,7 @@ void ImageView::setRhiCanvasEnabled(bool enabled) {
             }
             recordTargetPaint();
             if (firstFrame) viewport()->update();
+            queueExactPresentation(true);
         });
         connect(m_rhiCanvas, &RhiResidencyWidget::renderFailed, this,
                 [this](quint64 generation, const QString& reason) {
@@ -260,6 +269,106 @@ bool ImageView::canUseRhiCanvas() const {
 
 bool ImageView::rasterPixmapAllocatedForTest() const {
     return m_item && !m_item->pixmap().isNull();
+}
+
+bool ImageView::tryReplaceSourceWithExactBacking(const core::ExactImageBackingProof& proof,
+        const QImage& boundedPreview, quint64 expectedSourceToken, quint64 presentationToken) {
+    if (!isVisible() || !viewport()->isVisible() || window()->isMinimized()
+        || expectedSourceToken != m_animInstallGen || !presentationToken || presentationToken <= m_exactLastToken
+        || m_exactPendingToken || !m_fullResolution || m_movie || m_player || m_cropMode || m_gestureActive
+        || m_compareEnabled || sourceSize().isEmpty()) return false;
+    if (!proof.matchesSource(m_source) && !core::memoryPyramidMatchesBackingProof(m_pyramid, proof)) return false;
+    const auto backing = proof.backing();
+    if (!backing || backing->descriptor().size != sourceSize()) return false;
+    const QImage& preview = boundedPreview.isNull() ? m_pyramidPreview : boundedPreview;
+    // No whole-image conversion on this GUI seam. A static source gets a
+    // compact worker preview; memory pyramids already have a bounded one.
+    if (preview.isNull() || preview.width() > 1024 || preview.height() > 1024
+        || preview.sizeInBytes() > 16ll * 1024 * 1024) return false;
+    QImage compact = preview.convertToFormat(QImage::Format_ARGB32_Premultiplied).copy();
+    compact.setDevicePixelRatio(1); // Provider coordinates always describe physical source pixels.
+    const auto provider = core::ExactImagePyramid::create(backing, compact);
+    if (!provider || compact.isNull()) return false;
+    const QPointer<ImageView> guard(this);
+    const QPointF priorCenter = center();
+    // This is storage conversion of the same accepted source, not navigation:
+    // do not call installPyramidImage/stopMovie or reset orientation/view policy.
+    clearRhiSource();
+    if (!guard || m_animInstallGen != expectedSourceToken) return false;
+    m_source = {}; m_displayBase = {};
+    m_item->setPixmap({});
+    m_pendingPick = {-1, -1}; m_pendingHover = {-1, -1};
+    m_pyramid = provider;
+    m_pyramidPreview = compact;
+    m_exactBacking = backing;
+    m_renderer->setSource(provider, compact);
+    if (!guard || m_animInstallGen != expectedSourceToken || m_pyramid != provider) return false;
+    refreshPyramidGeometry(); // Also drops a disabled magnifier's previous full image.
+    if (!guard || m_animInstallGen != expectedSourceToken || m_pyramid != provider) return false;
+    setCenter(priorCenter);
+    if (!guard || m_animInstallGen != expectedSourceToken || m_pyramid != provider) return false;
+    if (canUseRhiCanvas()) installRhiSource();
+    if (!guard || m_animInstallGen != expectedSourceToken || m_pyramid != provider) return false;
+    updateOverlay();
+    if (!guard || m_animInstallGen != expectedSourceToken || m_pyramid != provider) return false;
+    return beginExactPresentation(expectedSourceToken, presentationToken);
+}
+
+bool ImageView::requestExactBackingPresentation(std::shared_ptr<const core::ExactImageBacking> backing,
+        quint64 expectedSourceToken, quint64 presentationToken) {
+    if (!backing || backing != m_exactBacking) return false;
+    return beginExactPresentation(expectedSourceToken, presentationToken);
+}
+
+bool ImageView::beginExactPresentation(quint64 expectedSourceToken, quint64 presentationToken) {
+    if (!m_exactBacking || !m_pyramid || !isVisible() || !viewport()->isVisible() || window()->isMinimized()
+        || expectedSourceToken != m_animInstallGen || !presentationToken || presentationToken <= m_exactLastToken
+        || m_exactPendingToken) return false;
+    m_exactPendingToken = m_exactLastToken = presentationToken;
+    m_exactSourceToken = expectedSourceToken;
+    m_exactRendererGeneration = m_renderer->generation();
+    m_exactAckQueued = false;
+    viewport()->update();
+    if (m_rhiCandidate) m_rhiCanvas->update();
+    return true;
+}
+
+void ImageView::cancelExactBackingPresentation(quint64 presentationToken) {
+    if (presentationToken && presentationToken == m_exactPendingToken) cancelExactPresentation();
+}
+
+void ImageView::cancelExactPresentation() {
+    const quint64 token = std::exchange(m_exactPendingToken, 0);
+    m_exactAckQueued = false;
+    if (token) QMetaObject::invokeMethod(this, [this, token] {
+        emit exactSourceReplacementCanceled(token);
+    }, Qt::QueuedConnection);
+}
+
+void ImageView::queueExactPresentation(bool gpu) {
+    if (!m_exactPendingToken || m_exactAckQueued || !isVisible() || !viewport()->isVisible()
+        || window()->isMinimized() || m_exactSourceToken != m_animInstallGen
+        || m_exactRendererGeneration != m_renderer->generation()) return;
+    const quint64 token = m_exactPendingToken;
+    const quint64 revision = gpu ? m_rhiSubmittedRevision : 0;
+    const QTransform transform = sourceToDisplay(sourceSize()) * viewportTransform();
+    const QSize viewportSize = viewport()->size();
+    const qreal dpr = viewport()->devicePixelRatioF();
+    m_exactAckQueued = true;
+    // Emit outside the native/paint callback. Direct consumers may navigate or
+    // destroy the view; revalidate the actual presentation before notifying.
+    QMetaObject::invokeMethod(this, [this, token, revision, transform, viewportSize, dpr, gpu] {
+        if (token != m_exactPendingToken) return;
+        m_exactAckQueued = false;
+        if (!isVisible() || !viewport()->isVisible() || window()->isMinimized()
+            || m_exactSourceToken != m_animInstallGen || m_exactRendererGeneration != m_renderer->generation()) return;
+        if (transform != sourceToDisplay(sourceSize()) * viewportTransform()
+            || viewportSize != viewport()->size() || dpr != viewport()->devicePixelRatioF()) return;
+        if (gpu ? (!m_rhiCandidate || !m_rhiPresented || revision != m_rhiCanvas->presentationRevision())
+                : m_rhiCandidate) return;
+        m_exactPendingToken = 0;
+        emit exactSourcePresented(token);
+    }, Qt::QueuedConnection);
 }
 
 void ImageView::clearRhiSource() {
@@ -546,6 +655,8 @@ void ImageView::installPyramidImage(const QImage& proxy,
 }
 
 void ImageView::clearPyramid() {
+    cancelExactPresentation();
+    m_exactBacking.reset();
     if (m_rhiCanvas && m_rhiCanvas->pyramidSource()) clearRhiSource();
     m_pyramid.reset(); m_pyramidPreview = {};
     m_pendingPick = {-1, -1}; m_pendingHover = {-1, -1};
@@ -592,6 +703,8 @@ void ImageView::paintPyramid(QPainter* painter, PyramidRenderer* renderer, const
     renderer->paint(painter, orientation.inverted().mapRect(visible),
                     m_scale * viewport()->devicePixelRatioF());
     painter->restore();
+    if (m_exactPendingToken && renderer == m_renderer && !m_pyramidPreview.isNull()
+        && !visible.intersected(QRectF(QPointF(), imageSize())).isEmpty()) m_exactRasterPainted = true;
 }
 
 void ImageView::refreshPyramidSamples() {
@@ -1069,7 +1182,10 @@ bool ImageView::event(QEvent* e) {
     const bool handled = QGraphicsView::event(e);
     if (e->type() == QEvent::Show || e->type() == QEvent::DevicePixelRatioChange)
         syncRhiCanvas();
-    if (e->type() == QEvent::Hide && m_rhiPresentTimer) m_rhiPresentTimer->stop();
+    if (e->type() == QEvent::Hide) {
+        cancelExactPresentation();
+        if (m_rhiPresentTimer) m_rhiPresentTimer->stop();
+    }
     return handled;
 }
 
@@ -1079,6 +1195,7 @@ bool ImageView::event(QEvent* e) {
 // (qwidget.cpp:9186)——拦在这里是 emit 的唯一上游。仅 reason==Mouse 消费
 // 旗标(键盘菜单键不误吃);UngrabMouse 作取消挂点(不吞事件)。
 bool ImageView::viewportEvent(QEvent* e) {
+    if (e->type() == QEvent::Hide) cancelExactPresentation();
     if (e->type() == QEvent::ContextMenu) {
         auto* ce = static_cast<QContextMenuEvent*>(e);
         if (m_eatNextContextMenu

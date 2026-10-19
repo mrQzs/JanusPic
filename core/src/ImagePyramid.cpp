@@ -1,4 +1,5 @@
 #include "janus/core/IImagePyramid.h"
+#include "janus/core/ExactImageBackingProof.h"
 #include "janus/core/ImageAttributes.h"
 #include "janus/core/Precision.h"
 #include "janus/base/PerfTrace.h"
@@ -187,6 +188,7 @@ public:
         }
     }
     QList<QSize> levelSizes() const override { return m_sizes; }
+    bool matchesBackingProof(const ExactImageBackingProof& proof) const { return proof.matchesSource(m_image); }
     QImage readRegion(int level, const QRect& region, const std::atomic_bool* cancel) const override {
         janus::base::PerfScope trace("pyramid.memory.read_region");
         trace.outcome("failed");
@@ -257,6 +259,12 @@ std::shared_ptr<const IImagePyramid> makeMemoryPyramid(const QImage& image) {
     if (image.isNull()) return {};
     try { return std::make_shared<MemoryPyramid>(image); }
     catch (...) { return {}; }
+}
+
+bool memoryPyramidMatchesBackingProof(const std::shared_ptr<const IImagePyramid>& pyramid,
+                                     const ExactImageBackingProof& proof) {
+    const auto* memory = dynamic_cast<const MemoryPyramid*>(pyramid.get());
+    return memory && memory->matchesBackingProof(proof);
 }
 
 QImage pyramidPreview(const std::shared_ptr<const IImagePyramid>& pyramid, const std::atomic_bool* cancel) {

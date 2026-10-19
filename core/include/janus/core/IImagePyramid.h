@@ -9,6 +9,7 @@
 #include <memory>
 
 namespace janus::core {
+class ExactImageBackingProof;
 
 // Independent capability interfaces: the existing IImageStream and
 // IDocumentSession vtables remain unchanged. Providers outlive their stream,
@@ -42,6 +43,11 @@ public:
 // Already decoded images retain their source QImage. This reduces display/GPU
 // allocation, not the memory required to decode formats without region access.
 JANUS_CORE_API std::shared_ptr<const IImagePyramid> makeMemoryPyramid(const QImage& image);
+// Recognizes only our decoded-memory implementation and validates its private
+// source owner. Native/arbitrary providers are never trusted by size alone.
+// No I/O, source copy, full decode or change to IImagePyramid's plugin ABI.
+JANUS_CORE_API bool memoryPyramidMatchesBackingProof(
+    const std::shared_ptr<const IImagePyramid>& pyramid, const ExactImageBackingProof& proof);
 // Bounded, worker-thread overview assembled through the same region contract.
 JANUS_CORE_API QImage pyramidPreview(const std::shared_ptr<const IImagePyramid>& pyramid,
                                      const std::atomic_bool* cancel = nullptr);

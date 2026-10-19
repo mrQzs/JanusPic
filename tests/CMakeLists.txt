@@ -3410,6 +3410,20 @@ target_compile_definitions(tImageViewPyramid PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tImageViewPyramid PRIVATE janus::janus-core janus::janus-plugin-sdk Qt6::Widgets Qt6::Test Qt6::Svg)
 add_test(NAME ImageViewPyramid COMMAND tImageViewPyramid)
 
+add_executable(tImageViewBacking ImageViewBackingTest.cpp)
+target_include_directories(tImageViewBacking PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tImageViewBacking PRIVATE janus::janus-ui janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME ImageViewBacking COMMAND tImageViewBacking)
+set_tests_properties(ImageViewBacking PROPERTIES TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+if(WIN32)
+    add_test(NAME ImageViewBackingD3D11 COMMAND tImageViewBacking
+        nativeStaticRhiReplacementUsesSubmittedFrameAndReleasesCpuTile
+        nativeBackendFailureFallsBackBeforeAcknowledgement)
+    set_tests_properties(ImageViewBackingD3D11 PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
+endif()
+
 add_executable(tMainWindowPyramid MainWindowPyramidTest.cpp)
 target_include_directories(tMainWindowPyramid PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tMainWindowPyramid PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
