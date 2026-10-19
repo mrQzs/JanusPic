@@ -1133,11 +1133,11 @@ QWidget* SettingsDialog::buildGeneralPage() {
     page->setObjectName(QStringLiteral("generalPage"));
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
 
-    // 安全另存策略:擦除全部 / 保留拍摄参数(仅 JPG)。即时落库 ui/safeSaveStrategy。
-    // 片3b:radio 对换分段控件(0=擦除全部 1=保留拍摄参数)。
+    // 安全另存策略:清除隐私信息 / 保留拍摄参数(仅 JPG)。即时落库 ui/safeSaveStrategy。
+    // 片3b:radio 对换分段控件(0=清除隐私信息 1=保留拍摄参数)。
     m_safeSeg = new SegmentedControl(page);
     m_safeSeg->setObjectName(QStringLiteral("safeSaveSeg"));
-    m_safeSeg->setSegments({qtTrId("擦除全部"),
+    m_safeSeg->setSegments({qtTrId("清除隐私信息"),
                             qtTrId("保留拍摄参数")});
     {   // 初值:屏蔽信号,避免打开对话框就回写 config。
         QSignalBlocker b(m_safeSeg);
@@ -1557,7 +1557,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     fileGroup->addRow(qtTrId("覆盖原文件前确认"),
         qtTrId("快速另存为命中同名文件时询问。"), m_confirmOverwrite);
     fileGroup->addRow(qtTrId("另存时元数据"),
-        qtTrId("保留拍摄参数仅支持 JPG;无 libexif 构建时强制全擦。"),
+        qtTrId("清除文本、EXIF/GPS 等隐私信息，保留色彩与分辨率信息。保留拍摄参数仅支持含 libexif 的 JPG 导出。"),
         m_safeSeg);
 
     auto* lay = makePageLayout(page);

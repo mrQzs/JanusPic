@@ -351,7 +351,7 @@ QString writeOutput(const QImage& img, const QString& sourcePath,
         // SavedClean 的退化原因不止"源无 EXIF"(还有无 libexif/序列化失败),
         // 按 SafeSaver 约定用通用表述。
         if (note && result == SafeSaver::Result::SavedClean)
-            *note = qtTrId("未保留拍摄参数 · 输出不含元数据");
+            *note = qtTrId("未保留拍摄参数 · 隐私元数据已清除");
         return target;
     }
 

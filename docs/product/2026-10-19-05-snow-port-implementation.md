@@ -221,6 +221,12 @@ GIF 帧数仍在独立的串行工作线程中统计，排队且已经失效的�
 
 该实现借鉴 Snow 的功能可用性与路由思路，使用 JanusPic 插件管理器和动作状态独立实现。固定上游的 `FeatureAvailability::isFeatureAvailable()` 仍直接返回 true，不能将本阶段的完整原因分类表述为已存在的上游实现移植。
 
+## 第二十八阶段：安全另存清除图像文本信息
+
+真实编辑流程发现，原安全另存仅重新编码 QImage，PNG 的 Author 等文本仍会写入副本。保存器现使用持有源像素租约的只读图像包装，默认不带文本和偏移属性，再同步编码；清理属性不额外复制整图，也不修改调用方的像素、缓存标识或元数据。Qt 的 `setText(key, {})` 会留下空值键，因此没有用它代替真正删除。
+
+输出保留像素格式、透明度、位深、调色板、ICC 和物理分辨率，JPEG 的拍摄参数白名单策略继续独立生效。界面和批处理结果改为说明“清除隐私信息”，不再宣称文件完全没有元数据。ICC 配置及其中的描述仍保留，本阶段不是彻底匿名化工具。编码失败或提交失败继续保留原目标，安全副本也不会修改源文件。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
@@ -383,6 +389,13 @@ GIF 帧数仍在独立的串行工作线程中统计，排队且已经失效的�
 - 覆盖五项动作与状态入口共享、无图及忙碌保护、插件缺失／禁用／待重启／加载失败、已运行插件的下次启动偏好、命令晚注册、状态变化后的命令面板、管理定位及重新扫描。Windows 原生键盘路径专项 **3/3 通过**（含初始化／清理），用 Space→方向键→Enter 打开状态及管理入口；已检查原生中文截图中的菜单和插件详情。
 - 依赖边界 **841 个 C/C++ 文件、0 例外**；英文 **1979 条完整**，新增 22 条、删除 2 条不再使用的文案，原有译文未改。lupdate 重复执行后目录哈希不变；差异空白检查通过。
 - 日志：`build/snow-quick-edit-full-build.log`、`build/snow-quick-edit-full-tests.log`、`build/snow-quick-edit-lupdate-stable.log`；截图在 `build/snow-quick-edit-availability/build/qa-quick-edit/`。这不代表读屏器、全部混合 DPI 场景或真实 OCR 识别已验收。前一提交远端 Debug／Release 已通过配置与翻译检查，完整构建仍在执行。
+
+## 第二十八阶段验证
+
+- 完整 Release 构建成功，全量 CTest **277/277 通过**，耗时 **59.32 秒**。新增不依赖 libexif 的像素／元数据专项内部 **13 项通过、0 跳过**；原有真实 EXIF 目标也通过，补测拍摄白名单、带 Author／Comment 的编辑图及 P3 ICC 同时存在的组合。
+- PNG 覆盖 8／16 位透明像素、索引调色板、文本／XMP、ICC、DPI；另覆盖 JPEG 文本、外部只读步长缓冲及编码拒绝时目标文件和源图不变。Qt-only 独立构建同样通过，不依赖完整构建才执行隐私回归。
+- 构建／依赖脚本 **68 项通过**；依赖边界 **842 个 C/C++ 文件、0 例外**；英文 **1979 条完整**，lupdate 幂等；主程序和新增测试 EXE 各有应用图标资源。
+- 日志：`build/snow-safe-save-full-build.log`、`build/snow-safe-save-full-tests.log`、`build/snow-safe-save-full-tests-detail.log`、`build/snow-safe-save-script-tests.log`。原始真实链路失败日志保留于 `build/snow-daily-real-edit-chain/build/daily-chain-first.log`；该完整用户流程会在下一阶段独立纳入常规测试。
 
 ## 尚未纳入本批
 

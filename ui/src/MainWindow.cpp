@@ -1937,7 +1937,7 @@ void MainWindow::buildMenus() {
     // P07：安全另存为——按配置策略擦除元数据，core::SafeSaver 原子写盘。
     m_safeSaveAct = m_fileMenu->addAction(qtTrId("安全另存为(&E)..."));
     m_safeSaveAct->setStatusTip(
-        qtTrId("另存为新文件并擦除 EXIF/GPS 等隐私元数据（策略可在设置菜单配置）"));
+        qtTrId("另存为新文件，清除文本、EXIF/GPS 等隐私信息，保留色彩与分辨率信息（策略可在设置菜单配置）"));
     m_safeSaveAct->setEnabled(false);
     connect(m_safeSaveAct, &QAction::triggered, this, &MainWindow::onSafeSaveAs);
 
@@ -4814,7 +4814,7 @@ bool MainWindow::saveCurrentCopy() {
         ? qtTrId("PNG 图像 (*.png)")
         : qtTrId("PNG 图像 (*.png);;JPEG 图像 (*.jpg *.jpeg);;BMP 图像 (*.bmp)");
     const QString path = QFileDialog::getSaveFileName(
-        this, qtTrId("安全另存为 — 无元数据"), suggested, filter);
+        this, qtTrId("安全另存为 — 清除隐私信息"), suggested, filter);
     if (path.isEmpty() || !m_editorSession->isCurrent(expected, doc->stateRevision())) return false;
     if (!core::canExportWithoutDroppingAlpha(img, QFileInfo(path).suffix())) {
         QMessageBox::warning(
@@ -4843,7 +4843,7 @@ bool MainWindow::saveCurrentCopy() {
         break;
     case core::SafeSaver::Result::SavedClean:
         statusBar()->showMessage(
-            qtTrId("已保存（元数据已清除）: %1")
+            qtTrId("已保存（隐私元数据已清除）: %1")
                 .arg(QFileInfo(path).fileName()), 4000);
         break;
     case core::SafeSaver::Result::Failed:

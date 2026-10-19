@@ -14,6 +14,7 @@
 
 #include <QBuffer>
 #include <QByteArray>
+#include <QColorSpace>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -182,11 +183,28 @@ SafeSaver::Result SafeSaver::save(const QImage& image, const QString& sourcePath
     // 先在内存编码：编码失败（如未知后缀）时不会产生任何磁盘副作用。
     QByteArray encoded;
     {
+        // QImageWriter serializes QImage::text() too; decoding/re-encoding alone
+        // does not erase Author, Comment, PNG XMP, etc. Qt 6.10 setText(key, {})
+        // inserts an empty value instead of removing the key. A fresh read-only
+        // wrapper supplies empty text/offset metadata without copying full-size
+        // pixels or changing the caller. Keep an owning lease until the
+        // synchronous writer and this wrapper have both finished using its data.
+        const QImage sourceLease = image;
+        QImage clean(sourceLease.constBits(), sourceLease.width(), sourceLease.height(),
+                     sourceLease.bytesPerLine(), sourceLease.format());
+        if (clean.isNull()) return Result::Failed;
+        // These attributes interpret pixel values and physical scale; removing
+        // an ICC profile or indexed palette would change the saved appearance.
+        clean.setColorTable(sourceLease.colorTable());
+        clean.setColorSpace(sourceLease.colorSpace());
+        clean.setDotsPerMeterX(sourceLease.dotsPerMeterX());
+        clean.setDotsPerMeterY(sourceLease.dotsPerMeterY());
+        clean.setDevicePixelRatio(sourceLease.devicePixelRatio());
         QBuffer buffer(&encoded);
         buffer.open(QIODevice::WriteOnly);
         QImageWriter writer(&buffer, format);
         if (quality > 0) writer.setQuality(std::clamp(quality, 1, 100));
-        if (!writer.write(image)) return Result::Failed;
+        if (!writer.write(clean)) return Result::Failed;
     }
 
     bool keptShooting = false;

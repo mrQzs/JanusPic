@@ -525,6 +525,13 @@ if(JANUS_HAS_LIBEXIF)
     add_test(NAME SafeSaver COMMAND tSafeSaver)
 endif()
 
+# QImage text privacy and pixel/ICC fidelity, including Qt-only CI without EXIF.
+add_executable(tSafeSaverPixelMetadata SafeSaverPixelMetadataTest.cpp)
+target_link_libraries(tSafeSaverPixelMetadata PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
+add_test(NAME SafeSaverPixelMetadata COMMAND tSafeSaverPixelMetadata)
+set_tests_properties(SafeSaverPixelMetadata PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
 # P02 收藏存储：插件私有类，直接编译其源文件（SQLite 路径+sha1 双 key）。
 add_executable(tFavoritesStore
     FavoritesStoreTest.cpp

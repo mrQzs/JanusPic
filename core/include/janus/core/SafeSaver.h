@@ -10,7 +10,8 @@ namespace janus::core {
 
 // P07 安全另存为：擦除隐私元数据后原子写盘（临时文件 + 提交，
 // 任何失败都不触碰既有目标文件）。
-// - EraseAll：QImage 重编码输出，不含任何元数据。
+// - EraseAll：清除 QImage 文本/偏移和源文件隐私元数据后重编码；保留像素
+//   解释所需的 ICC/调色板及物理比例。输入图不变，清理属性不额外复制整图像素。
 // - KeepShooting：仅 JPEG 输出时从原文件回填拍摄参数白名单（机身/镜头型号、
 //   拍摄时间、曝光/光圈/ISO/焦距）；GPS、序列号、MakerNote 等一律不复制。
 //   非 JPEG 输出或原文件无 EXIF 时退化为 EraseAll（Qt 无法向 PNG/BMP 嵌入 EXIF）。
@@ -22,7 +23,7 @@ public:
     // 会退化为全擦除，调用方必须按真实结果提示用户，不能按请求的策略提示。
     enum class Result {
         Failed,             // 未写盘（含透明度会丢失/编码失败/目标不可写），既有目标保持原样
-        SavedClean,         // 已写盘，输出不含任何元数据
+        SavedClean,         // 已写盘，无文本/源文件隐私元数据，保留色彩和物理比例
         SavedKeptShooting,  // 已写盘，拍摄参数白名单已回填（仅 JPEG）
     };
 

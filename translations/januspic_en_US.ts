@@ -2049,11 +2049,6 @@
         <source></source>
         <translation>Clear the decoded frame buffer and regenerate it the next time you browse.</translation>
     </message>
-    <message id="擦除全部">
-        <location filename="../ui/src/SettingsDialog.cpp" line="1140"/>
-        <source></source>
-        <translation>Erase all</translation>
-    </message>
     <message id="保留拍摄参数">
         <location filename="../ui/src/SettingsDialog.cpp" line="1141"/>
         <source></source>
@@ -2121,6 +2116,11 @@
         <location filename="../ui/src/SettingsDialog.cpp" line="989"/>
         <source></source>
         <translation>The Direct3D 11 canvas is unavailable on this platform. Static images and tiled large images will use software rendering.</translation>
+    </message>
+    <message id="清除隐私信息">
+        <location filename="../ui/src/SettingsDialog.cpp" line="1140"/>
+        <source></source>
+        <translation>Clear private metadata</translation>
     </message>
     <message id="检测到 JanusPic %1(当前 %2)。%3是否下载官方签名安装器，校验后开始安装?">
         <location filename="../ui/src/SettingsDialog.cpp" line="1248"/>
@@ -2385,10 +2385,10 @@
         <source></source>
         <translation>Save metadata</translation>
     </message>
-    <message id="保留拍摄参数仅支持 JPG;无 libexif 构建时强制全擦。">
+    <message id="清除文本、EXIF/GPS 等隐私信息，保留色彩与分辨率信息。保留拍摄参数仅支持含 libexif 的 JPG 导出。">
         <location filename="../ui/src/SettingsDialog.cpp" line="1560"/>
         <source></source>
-        <translation>Retaining shooting parameters only supports JPG; forcing full erasure when building without libexif.</translation>
+        <translation>Clear text, EXIF/GPS and other private metadata while preserving color and resolution information. Keeping shooting parameters requires JPG export with libexif support.</translation>
     </message>
     <message id="清除">
         <location filename="../ui/src/SettingsDialog.cpp" line="1623"/>
@@ -3437,11 +3437,6 @@
         <source></source>
         <translation>Save safely as(&amp;E)...</translation>
     </message>
-    <message id="另存为新文件并擦除 EXIF/GPS 等隐私元数据（策略可在设置菜单配置）">
-        <location filename="../ui/src/MainWindow.cpp" line="1940"/>
-        <source></source>
-        <translation>Save as new file and erase private metadata such as EXIF/GPS (policy configurable in settings menu)</translation>
-    </message>
     <message id="快速另存为(&amp;Q)">
         <location filename="../ui/src/MainWindow.cpp" line="1945"/>
         <source></source>
@@ -4164,11 +4159,6 @@
         <source></source>
         <translation>PNG image (*.png);;JPEG image (*.jpg *.jpeg);;BMP image (*.bmp)</translation>
     </message>
-    <message id="安全另存为 — 无元数据">
-        <location filename="../ui/src/MainWindow.cpp" line="4817"/>
-        <source></source>
-        <translation>Safe Save As - No Metadata</translation>
-    </message>
     <message id="格式不支持透明背景">
         <location filename="../ui/src/MainWindow.cpp" line="4821"/>
         <source></source>
@@ -4183,11 +4173,6 @@
         <location filename="../ui/src/MainWindow.cpp" line="4841"/>
         <source></source>
         <translation>Saved (shooting parameters retained, privacy metadata cleared): %1</translation>
-    </message>
-    <message id="已保存（元数据已清除）: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="4846"/>
-        <source></source>
-        <translation>Saved (metadata cleared): %1</translation>
     </message>
     <message id="保存失败">
         <location filename="../ui/src/MainWindow.cpp" line="4850"/>
@@ -4319,6 +4304,21 @@
         <location filename="../ui/src/MainWindow.cpp" line="5251"/>
         <source></source>
         <translation>Rename</translation>
+    </message>
+    <message id="另存为新文件，清除文本、EXIF/GPS 等隐私信息，保留色彩与分辨率信息（策略可在设置菜单配置）">
+        <location filename="../ui/src/MainWindow.cpp" line="1940"/>
+        <source></source>
+        <translation>Save a new file, clearing text, EXIF/GPS and other private metadata while preserving color and resolution information (configure the policy in Settings)</translation>
+    </message>
+    <message id="安全另存为 — 清除隐私信息">
+        <location filename="../ui/src/MainWindow.cpp" line="4817"/>
+        <source></source>
+        <translation>Save Safe Copy — Clear Private Metadata</translation>
+    </message>
+    <message id="已保存（隐私元数据已清除）: %1">
+        <location filename="../ui/src/MainWindow.cpp" line="4846"/>
+        <source></source>
+        <translation>Saved (private metadata cleared): %1</translation>
     </message>
     <message id="新文件名：">
         <location filename="../ui/src/MainWindow.cpp" line="5173"/>
@@ -7696,10 +7696,10 @@
         <source></source>
         <translation>The named template exceeds the output directory and has been skipped</translation>
     </message>
-    <message id="未保留拍摄参数 · 输出不含元数据">
+    <message id="未保留拍摄参数 · 隐私元数据已清除">
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="354"/>
         <source></source>
-        <translation>Shooting parameters not retained · Output does not contain metadata</translation>
+        <translation>Shooting parameters not retained · Private metadata cleared</translation>
     </message>
     <message id="任务队列">
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="142"/>

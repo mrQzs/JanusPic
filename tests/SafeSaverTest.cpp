@@ -16,6 +16,7 @@
 
 #include <QBuffer>
 #include <QByteArray>
+#include <QColorSpace>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -181,12 +182,21 @@ void SafeSaverTest::keepShootingKeepsParamsStripsPrivacy() {
 
     QImage img(64, 48, QImage::Format_RGB32);
     img.fill(QColor(60, 90, 160));
+    // The edited pixels may carry Qt text and a different ICC profile from the
+    // source JPEG. KeepShooting must strip those text entries while merging
+    // only the source EXIF whitelist, without losing the pixel color space.
+    img.setColorSpace(QColorSpace::DisplayP3);
+    img.setText(QStringLiteral("Author"), QStringLiteral("private-editor-author"));
+    img.setText(QStringLiteral("Comment"), QStringLiteral("private-editor-location"));
     const QString target = dir.absoluteFilePath(QStringLiteral("out.jpg"));
     // 真正回填成功时必须如实报告 SavedKeptShooting。
     QCOMPARE(SafeSaver::save(img, src, target, SafeSaver::Strategy::KeepShooting),
              SafeSaver::Result::SavedKeptShooting);
 
-    QCOMPARE(QImage(target).size(), QSize(64, 48));
+    const QImage saved(target);
+    QCOMPARE(saved.size(), QSize(64, 48));
+    QVERIFY2(saved.textKeys().isEmpty(), qPrintable(saved.textKeys().join(',')));
+    QCOMPARE(saved.colorSpace(), img.colorSpace());
     const ImageMetadata meta = readImageMetadata(target);
     QVERIFY2(meta.hasExif, "KeepShooting 输出应保留拍摄参数 EXIF");
     QCOMPARE(meta.cameraMake, QStringLiteral("JanusCam"));
