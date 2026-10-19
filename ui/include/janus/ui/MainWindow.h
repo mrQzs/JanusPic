@@ -98,6 +98,11 @@ public:
     struct EnsureFullResult { QImage image; bool fullAvailable = false; };
     EnsureFullResult ensureFullCurrentImage();
 
+    // Full editor pixels with the current view rotation/flips for pixel output.
+    // Does not depend on the view retaining a CPU source. Failure returns no pixels.
+    // Saving and editing continue to use the un-oriented guarantee above.
+    EnsureFullResult ensureFullOrientedCurrentImage();
+
     // F34 片4:首运行默认查看器引导(app 入口在 show 后调用):
     // 「不再提示」未置且从未探测过 → 记 firstRunProbeDone 并延迟探测,
     // 有待接管主格式时状态栏提示前往 帮助→设为默认看图器…。

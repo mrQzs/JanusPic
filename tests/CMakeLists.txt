@@ -734,6 +734,14 @@ target_link_libraries(tMainWindowEnsureFull PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowEnsureFull COMMAND tMainWindowEnsureFull)
 
+add_executable(tMainWindowOutputSource MainWindowOutputSourceTest.cpp)
+target_include_directories(tMainWindowOutputSource PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tMainWindowOutputSource PRIVATE janus::janus-ui janus::janus-core
+    janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowOutputSource COMMAND tMainWindowOutputSource)
+set_tests_properties(MainWindowOutputSource PROPERTIES TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # R1/T3.1:白屏修复(150ms 延迟加载指示)——慢源注册进 registry 控时序。
 add_executable(tMainWindowLoading MainWindowLoadingTest.cpp)
 target_link_libraries(tMainWindowLoading PRIVATE

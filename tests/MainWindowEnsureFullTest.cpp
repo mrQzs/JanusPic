@@ -183,6 +183,9 @@ private slots:
         Env e;
         QVERIFY(makeDownscaled(e, path));
 
+        auto* canvas = qobject_cast<QGraphicsView*>(e.window->centralWidget());
+        QVERIFY(canvas);
+        QVERIFY(QMetaObject::invokeMethod(canvas, "rotateRight", Qt::DirectConnection));
         {   // 损毁源文件(全解必败;缓存中的降采样帧仍在显示)
             QFile f(path);
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -190,10 +193,16 @@ private slots:
         }
         auto* act = e.window->findChild<QAction*>(QStringLiteral("actEditCopyImage"));
         QVERIFY(act);
-        QGuiApplication::clipboard()->clear();
+        QImage sentinel(7, 9, QImage::Format_RGB32);
+        sentinel.fill(Qt::cyan);
+        QGuiApplication::clipboard()->setImage(sentinel);
         act->trigger();
-        QVERIFY2(QGuiApplication::clipboard()->image().isNull(),
-                 "全尺寸不可得时不得输出降采样帧");
+        QCOMPARE(QGuiApplication::clipboard()->image(), sentinel);
+        const auto output = e.window->ensureFullOrientedCurrentImage();
+        QVERIFY(!output.fullAvailable);
+        QVERIFY2(output.image.isNull(), "全尺寸不可得时不得输出降采样帧");
+        QVERIFY(e.ctx->document()->currentIsDownscaled());
+        QCOMPARE(e.ctx->document()->currentImage().size(), QSize(400, 300));
         QVERIFY(e.window->canvasHasImageForTest());   // 现帧不受打扰
     }
 };

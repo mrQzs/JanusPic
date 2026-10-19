@@ -128,6 +128,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QPainter>
+#include <QTransform>
 #include <QProcess>
 #include <QApplication>
 #include <QStyleHints>
@@ -2980,6 +2981,23 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
     return {full, true};
 }
 
+MainWindow::EnsureFullResult MainWindow::ensureFullOrientedCurrentImage() {
+    const auto full = ensureFullCurrentImage();
+    if (!full.fullAvailable || full.image.isNull()) return {};
+    if (!m_view) return full;
+
+    // Match ImageView's source-to-display orientation, without reading its
+    // preview, rendered framebuffer, or optional CPU source image.
+    QTransform orientation;
+    if (m_view->rotation()) orientation.rotate(m_view->rotation());
+    if (m_view->flippedH()) orientation.scale(-1, 1);
+    if (m_view->flippedV()) orientation.scale(1, -1);
+    QImage image = orientation.isIdentity()
+        ? full.image : full.image.transformed(orientation, Qt::FastTransformation);
+    const bool available = !image.isNull();
+    return {std::move(image), available};
+}
+
 // R1/T2.5:喂解码视口提示(物理像素=视口×DPR;高 DPI 下不糊)。降采样
 // 行为在此启用——「放大/1:1 回清晰」联动(m_zoomSharpenTimer)已就位:
 // zoom>1 于降采样帧上防抖触发 requestFullResolution,替换帧经 P13
@@ -4553,13 +4571,10 @@ void MainWindow::onPrint() {
         paths = {doc->currentPath()};
         currentIndex = 0;
     }
-    // 当前图传显示帧（旋转/翻转/动画当前帧所见即所得），其余从文件读。
-    // 用 orientedImage()：currentSourceImage() 未应用显示朝向（Codex review）。
-    // R1/T2.4:打印为像素外流——先过全尺寸保证(helper 更新显示基后,
-    // orientedImage 反映全尺寸+朝向);不可得则中止。
-    if (!ensureFullCurrentImage().fullAvailable) return;
-    QImage shown = m_view ? m_view->orientedImage() : QImage();
-    if (shown.isNull()) shown = doc->currentImage();
+    // 当前图使用完整编辑结果和显示朝向（含动画当前帧），其余从文件读。
+    const auto full = ensureFullOrientedCurrentImage();
+    if (!full.fullAvailable) return;
+    const QImage shown = full.image;
     // F06：优先级「上次值(print/last) > 设置页默认(print/default) > 出厂」。
     // baseline 同时作为工作台「恢复默认」的回退基线（片2）。
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
@@ -4651,10 +4666,9 @@ void MainWindow::onSetLockScreenBackground() {
 
     // Lock-screen output is a pixel export, so do not silently use a
     // thumbnail/preview when the full current frame is unavailable.
-    const auto full = ensureFullCurrentImage();
+    const auto full = ensureFullOrientedCurrentImage();
     if (!full.fullAvailable) return;
-    QImage image = m_view ? m_view->orientedImage() : QImage();
-    if (image.isNull()) image = full.image;
+    QImage image = full.image;
     if (image.isNull()) {
         QMessageBox::warning(this, qtTrId("设置锁屏背景失败"),
                              qtTrId("当前没有可用图像"));
@@ -6289,13 +6303,10 @@ void MainWindow::onCopyImage() {
     if (copyFromFocusedEditorIfSelected()) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    // 片F4a(Codex 连带修正):复制取 orientedImage——旋转/翻转后的所见帧。
-    // currentSourceImage 未应用显示朝向,复制会得到未旋转图(与打印路径
-    // 同款教训);编辑帧与动画当前帧语义不变。
-    // R1/T2.4:像素外流先过全尺寸保证(helper 更新显示基,oriented 反映全帧)。
-    if (!ensureFullCurrentImage().fullAvailable) return;
-    QImage img = m_view ? m_view->orientedImage() : QImage();
-    if (img.isNull()) img = doc->currentImage();
+    // 完整编辑结果按视图朝向输出，不依赖画布保留 CPU 像素。
+    const auto full = ensureFullOrientedCurrentImage();
+    if (!full.fullAvailable) return;
+    QImage img = full.image;
     if (img.isNull()) {
         statusBar()->showMessage(qtTrId("当前没有可复制的图像"), 4000);
         return;
@@ -6527,19 +6538,17 @@ bool MainWindow::openImageFromUrl(const QString& url) {
     return true;
 }
 
-// 片F4:设为壁纸执行体。取 orientedImage(旋转/翻转/编辑后的所见帧,
-// 片F4a Codex 中级修正:currentSourceImage 未应用显示朝向,打印路径同款
-// 教训)→按窗口所在屏物理像素降采样→落 AppData 时间戳唯一名(旧壁纸源
+// 片F4:设为壁纸执行体。取完整编辑结果并应用旋转/翻转
+// →按窗口所在屏物理像素降采样→落 AppData 时间戳唯一名(旧壁纸源
 // 可能仍被系统引用,不就地覆盖)→注册表样式键 + SPI 广播→成功后清旧产物。
 // ui/wallpaper/dryRun(测试缝,不进设置 UI):跳过真实系统调用,其余路径
 // 原样执行,供自动化验证取帧/落盘/样式绑定而不改测试机桌面。
 void MainWindow::setWallpaperWithStyle(WallpaperStyle style) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    // R1/T2.4:像素外流先过全尺寸保证。
-    if (!ensureFullCurrentImage().fullAvailable) return;
-    QImage img = m_view ? m_view->orientedImage() : QImage();
-    if (img.isNull()) img = doc->currentImage();
+    const auto full = ensureFullOrientedCurrentImage();
+    if (!full.fullAvailable) return;
+    QImage img = full.image;
     if (img.isNull()) {
         statusBar()->showMessage(qtTrId("当前没有可用图像"), 4000);
         return;
