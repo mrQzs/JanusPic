@@ -75,6 +75,14 @@ Snow 的 `rhi_image_window` 会在适合的完整大图上保留 GPU 纹理，�
 
 临时产物由共享所有者清理；关闭对话框会取消任务并丢弃后续结果，插件卸载时等待工作线程退出。保存使用原子提交，失败不会先清空已有目标；不允许把导出副本写回当前源文件。PNG 保留透明度；JPEG/WebP 沿用原来的白底合成行为。缩放后恢复源色彩空间，再按选项转换为 sRGB。
 
+## 第十一阶段：独立 QRhi 常驻实验宿主
+
+为后续把大图画布接入 QRhi 保留一个可验证的实验边界，新增内部 `RhiResidencyWidget`，但暂不接入 `ImageView` 或 `MainWindow`。宿主默认使用 Qt 的 Null backend，因此可以在离屏测试中验证 tile 上传、代际、纹理回读和 CPU 保留副本；没有可用 GPU 资源时，回读明确报告 `CpuFallback`，不会把 CPU 缓存误报成 GPU 常驻。
+
+宿主保留 RGBA8 CPU tile，覆盖 `releaseResources()` 和设备丢失时的回退；OpenGL、Metal、Vulkan、Direct3D 11/12 后端只建立显式选择和回退边界，硬件异步回读仍待真正接入画布时实现。QRhi 类型隐藏在实现文件中，`Qt6::GuiPrivate` 固定到项目使用的 Qt 6.10.1，并只作为 `janus-ui` 的私有链接依赖。
+
+新增 `RhiResidencyWidget` 测试覆盖无 tile、代际递增、CPU 回读、Null backend 上传／回读和切换硬件后端的 CPU 回退。该阶段验证了接口和生命周期，不宣称 CI 已覆盖真实 GPU 驱动或设备丢失。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
@@ -101,14 +109,14 @@ Snow 的 `rhi_image_window` 会在适合的完整大图上保留 GPU 纹理，�
 
 本地程序：`build/vs-x64/bin/Release/JanusPic.exe`。便携包：`build/snow-portable-smoke/JanusPic-2.0.0-portable-x64.zip`。这些是首批本地开发产物；首批记录当时尚未提交／推送，也未执行远端 CI 或 release 发布。
 
-## 阶段二至十累计验证
+## 阶段二至十一累计验证
 
 截至本阶段提交前，重新执行的 Release 验证为：
 
-- 全量 CTest **259/259 个目标通过**，耗时 104.53 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享、系统缩略图回退、Windows Shell 日常操作、Windows 锁屏背景失败边界和 `PyramidRenderer` CPU 回读边界的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
-- 英文翻译完整性为 **1955** 条；依赖边界检查扫描 **813 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
+- 全量 CTest **260/260 个目标通过**，耗时 204.12 秒；新增覆盖工具栏布局、剪贴板缓存、快捷键规范化、Windows 系统分享、系统缩略图回退、Windows Shell 日常操作、Windows 锁屏背景失败边界、`PyramidRenderer` CPU 回读边界和独立 `RhiResidencyWidget` QRhi 常驻边界的目标均通过。OCR 的离屏测试在本机需要 `QT_QPA_FONTDIR=C:\Windows\Fonts` 才能发现系统 Arial 字体，这只是测试环境前置条件，不是分享实现的运行时依赖。
+- 英文翻译完整性为 **1955** 条；依赖边界检查扫描 **816 个 C/C++ 文件，0 例外**；`git diff --check` 通过。
 - Release 构建产物已通过便携包烟测，包大小 82.3 MiB、177 个文件；Resize 和 Keybindings 两个 GPL 插件目录以及系统分享、Windows Shell、Windows 锁屏背景相关文件都包含必要的 Snow GPL、版权、NOTICE、Apache 组合许可和 `LICENSING.md`。
-- 本阶段仍需在提交后等待远端 Debug、Release 和依赖边界 CI 全部完成；此前各功能阶段均已独立 commit 并推送到 `master`。未宣称真实 OCR 精度、跨显示器 DPI、磁盘耗尽、正式安装／升级／卸载或完整 Snow 仓库模块已完成移植。
+- 本阶段仍需在提交后等待远端 Debug、Release 和依赖边界 CI 全部完成；此前各功能阶段均已独立 commit 并推送到 `master`。未宣称真实 GPU 驱动／设备丢失、真实 OCR 精度、跨显示器 DPI、磁盘耗尽、正式安装／升级／卸载或完整 Snow 仓库模块已完成移植。
 
 ## 尚未纳入本批
 

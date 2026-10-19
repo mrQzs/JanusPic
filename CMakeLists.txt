@@ -69,6 +69,8 @@ endif()
 list(APPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
 
 find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets Multimedia LinguistTools)
+# QRhi residency experiments are pinned to the installed Qt private ABI and stay inside janus-ui.
+find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS GuiPrivate)
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------

@@ -3352,3 +3352,27 @@ if(JANUS_HAS_TIFF)
     set_tests_properties(TiffPyramid PROPERTIES TIMEOUT 240
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
 endif()
+
+# QRhi residency experiment: isolated Null/CPU boundary.  The widget is not
+# attached to ImageView; hardware backends are exercised only as explicit skips.
+add_executable(tRhiResidencyWidget RhiResidencyWidgetTest.cpp)
+target_include_directories(tRhiResidencyWidget PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tRhiResidencyWidget PRIVATE janus::janus-ui Qt6::Widgets Qt6::Test)
+add_test(NAME RhiResidencyWidget COMMAND tRhiResidencyWidget)
+set_tests_properties(RhiResidencyWidget PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+# Test windows are often launched directly while reviewing a feature.  Give
+# them the same product icon so a runner is not mistaken for an old build or
+# an unrelated generic Qt application.  This only affects Windows test
+# executables; the release application's resource remains in app/.
+if(WIN32)
+    get_property(_janus_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_janus_test_target IN LISTS _janus_test_targets)
+        get_target_property(_janus_test_type ${_janus_test_target} TYPE)
+        if(_janus_test_type STREQUAL "EXECUTABLE")
+            target_sources(${_janus_test_target} PRIVATE
+                ${CMAKE_SOURCE_DIR}/app/resources/JanusPic.rc)
+        endif()
+    endforeach()
+endif()

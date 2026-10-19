@@ -117,6 +117,8 @@ set(_sources
     src/SettingsForm.cpp
     src/SettingsForm.h
     src/ClipboardFileCache.cpp
+    src/RhiResidencyWidget.cpp
+    src/RhiResidencyWidget.h
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
     src/WindowsOpenWithController.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsOpenWithController.h
@@ -184,7 +186,7 @@ janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
     PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
-    PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets Qt6::Multimedia
+    PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets Qt6::Multimedia Qt6::GuiPrivate
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
 )
