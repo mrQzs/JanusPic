@@ -6,6 +6,7 @@
 #include "UrlOpenDialog.h"
 #include "AnimationProbe.h"
 #include "ImageView.h"
+#include "DailyToolbarLayoutDialog.h"
 #include "PixelResidencyController.h"
 #include "MagnifierPanel.h"
 #include "JanusStatusBar.h"
@@ -108,6 +109,7 @@
 #include <QImageReader>
 #include <QInputDialog>
 #include <QKeyEvent>
+#include <QShortcut>
 #include <QKeySequence>
 #include <QRegularExpression>
 #include <QLabel>
@@ -268,128 +270,6 @@ constexpr QuickEditTool kQuickEditTools[] = {
 
 using janus::ui::DailyToolbarLayout;
 using janus::ui::DailyToolbarLayoutModel;
-
-QString dailyToolbarLabel(const QString& id) {
-    if (id == QLatin1String("open")) return qtTrId("打开");
-    if (id == QLatin1String("browse")) return qtTrId("浏览");
-    if (id == QLatin1String("prev")) return qtTrId("上一张");
-    if (id == QLatin1String("next")) return qtTrId("下一张");
-    if (id == QLatin1String("fit")) return qtTrId("适应窗口");
-    if (id == QLatin1String("actual")) return qtTrId("实际大小");
-    if (id == QLatin1String("zoomOut")) return qtTrId("缩小");
-    if (id == QLatin1String("zoomIn")) return qtTrId("放大");
-    if (id == QLatin1String("properties")) return qtTrId("属性");
-    if (id == QLatin1String("fullscreen")) return qtTrId("全屏");
-    return id;
-}
-
-class DailyToolbarLayoutDialog final : public QDialog {
-public:
-    explicit DailyToolbarLayoutDialog(const DailyToolbarLayout& layout, QWidget* parent)
-        : QDialog(parent) {
-        setObjectName(QStringLiteral("dailyToolbarLayoutDialog"));
-        setWindowTitle(qtTrId("自定义工具栏"));
-        resize(fontMetrics().horizontalAdvance(windowTitle()) * 8,
-               fontMetrics().height() * 24);
-        auto* root = new QVBoxLayout(this);
-        auto* lists = new QHBoxLayout;
-        auto* visibleColumn = new QVBoxLayout;
-        visibleColumn->addWidget(new QLabel(qtTrId("工具栏中显示"), this));
-        m_visible = new QListWidget(this);
-        m_visible->setObjectName(QStringLiteral("dailyToolbarVisibleList"));
-        m_visible->setDragDropMode(QAbstractItemView::InternalMove);
-        m_visible->setDefaultDropAction(Qt::MoveAction);
-        visibleColumn->addWidget(m_visible, 1);
-        lists->addLayout(visibleColumn, 1);
-
-        auto* controls = new QVBoxLayout;
-        auto* up = new QPushButton(qtTrId("上移"), this);
-        up->setObjectName(QStringLiteral("dailyToolbarUpButton"));
-        auto* down = new QPushButton(qtTrId("下移"), this);
-        down->setObjectName(QStringLiteral("dailyToolbarDownButton"));
-        auto* hide = new QPushButton(qtTrId("隐藏"), this);
-        hide->setObjectName(QStringLiteral("dailyToolbarHideButton"));
-        auto* show = new QPushButton(qtTrId("显示"), this);
-        show->setObjectName(QStringLiteral("dailyToolbarShowButton"));
-        controls->addWidget(up);
-        controls->addWidget(down);
-        controls->addSpacing(fontMetrics().height());
-        controls->addWidget(hide);
-        controls->addWidget(show);
-        controls->addStretch();
-        lists->addLayout(controls);
-
-        auto* hiddenColumn = new QVBoxLayout;
-        hiddenColumn->addWidget(new QLabel(qtTrId("隐藏工具"), this));
-        m_hidden = new QListWidget(this);
-        m_hidden->setObjectName(QStringLiteral("dailyToolbarHiddenList"));
-        m_hidden->setDragDropMode(QAbstractItemView::InternalMove);
-        m_hidden->setDefaultDropAction(Qt::MoveAction);
-        hiddenColumn->addWidget(m_hidden, 1);
-        lists->addLayout(hiddenColumn, 1);
-        root->addLayout(lists, 1);
-
-        auto* reset = new QPushButton(qtTrId("恢复默认"), this);
-        reset->setObjectName(QStringLiteral("dailyToolbarResetButton"));
-        root->addWidget(reset, 0, Qt::AlignLeft);
-        auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-        box->setObjectName(QStringLiteral("dailyToolbarDialogButtons"));
-        root->addWidget(box);
-
-        connect(up, &QPushButton::clicked, this, [this] { moveSelected(m_visible, -1); });
-        connect(down, &QPushButton::clicked, this, [this] { moveSelected(m_visible, 1); });
-        connect(hide, &QPushButton::clicked, this, [this] { moveSelectedTo(m_visible, m_hidden); });
-        connect(show, &QPushButton::clicked, this, [this] { moveSelectedTo(m_hidden, m_visible); });
-        connect(reset, &QPushButton::clicked, this,
-                [this] { populate(DailyToolbarLayoutModel::defaults()); });
-        connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
-        connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        populate(layout);
-    }
-
-    DailyToolbarLayout result() const {
-        DailyToolbarLayout layout;
-        for (QListWidget* list : {m_visible, m_hidden}) {
-            QStringList* target = list == m_visible ? &layout.visible : &layout.hidden;
-            for (int i = 0; i < list->count(); ++i)
-                target->push_back(list->item(i)->data(Qt::UserRole).toString());
-        }
-        return DailyToolbarLayoutModel::normalize(layout);
-    }
-
-private:
-    void populate(const DailyToolbarLayout& source) {
-        m_visible->clear();
-        m_hidden->clear();
-        const DailyToolbarLayout layout = DailyToolbarLayoutModel::normalize(source);
-        auto add = [](QListWidget* list, const QString& id) {
-            auto* item = new QListWidgetItem(dailyToolbarLabel(id), list);
-            item->setData(Qt::UserRole, id);
-        };
-        for (const QString& id : layout.visible) add(m_visible, id);
-        for (const QString& id : layout.hidden) add(m_hidden, id);
-    }
-
-    static void moveSelected(QListWidget* list, int delta) {
-        const int row = list->currentRow();
-        const int target = row + delta;
-        if (row < 0 || target < 0 || target >= list->count()) return;
-        auto* item = list->takeItem(row);
-        list->insertItem(target, item);
-        list->setCurrentRow(target);
-    }
-
-    static void moveSelectedTo(QListWidget* from, QListWidget* to) {
-        const int row = from->currentRow();
-        if (row < 0) return;
-        auto* item = from->takeItem(row);
-        to->addItem(item);
-        to->setCurrentItem(item);
-    }
-
-    QListWidget* m_visible = nullptr;
-    QListWidget* m_hidden = nullptr;
-};
 
 QSize documentPixelSize(janus::core::IDocumentSession* document) {
     if (!document) return {};
@@ -2457,12 +2337,70 @@ QWidget* MainWindow::buildQuickBar() {
         {"properties", "qbProperties", "info", true},
         {"fullscreen", "qbFull", "fullscreen", false},
     };
-    for (const QString& key : m_dailyToolbarLayout.visible) {
-        for (const auto& item : items) {
-            if (key != QLatin1String(item.key)) continue;
-            add(item.key, item.name, item.icon, item.text);
-            break;
+    for (const auto& item : items)
+        if (auto* action = m_dailyActions.value(QLatin1String(item.key)))
+            action->setProperty("dailyToolbarIcon", QLatin1String(item.icon));
+    for (int position = 0; position < m_dailyToolbarLayout.positions.size(); ++position) {
+        const auto ids = m_dailyToolbarLayout.positions[position];
+        if (ids.size() == 1) {
+            for (const auto& item : items) {
+                if (ids.first() != QLatin1String(item.key)) continue;
+                add(item.key, item.name, item.icon, item.text);
+                break;
+            }
+            continue;
         }
+        auto* menu = new QMenu(bar);
+        menu->setObjectName(QStringLiteral("dailyToolbarGroupMenu.%1").arg(position));
+        menu->setToolTipsVisible(true);
+        // Snow stacks expose the bottom available member first. Disabled
+        // members remain visible in the menu, and selecting a menu item does
+        // not change the stored order or introduce a recent-tool preference.
+        for (auto it = ids.crbegin(); it != ids.crend(); ++it)
+            if (auto* action = m_dailyActions.value(*it)) menu->addAction(action);
+        auto* groupAction = menu->menuAction();
+        bar->addAction(groupAction);
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(groupAction));
+        button->removeAction(groupAction);
+        button->setMenu(menu);
+        button->setObjectName(QStringLiteral("qbGroup_%1").arg(position));
+        button->setProperty("dailyToolbarGroupIds", ids);
+        button->setProperty("janusQuickBtn", true);
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setPopupMode(QToolButton::MenuButtonPopup);
+        button->setAutoRaise(true);
+        auto* expandGroup = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Down), button);
+        expandGroup->setContext(Qt::WidgetShortcut);
+        connect(expandGroup, &QShortcut::activated, button, &QToolButton::showMenu);
+        const auto refresh = [this, button, menu, ids] {
+            const auto presentation = DailyToolbarLayoutModel::stackPresentation(ids,
+                [this](const QString& id) {
+                    const auto* action = m_dailyActions.value(id);
+                    return action && action->isEnabled() && action->isVisible();
+                });
+            auto* primary = m_dailyActions.value(presentation.entryItemId());
+            if (!primary) primary = m_dailyActions.value(ids.last());
+            if (!primary) return;
+            button->setDefaultAction(primary);
+            // QToolButton inherits the QAction's menu when defaultAction
+            // changes. Restore our stack menu after each availability change.
+            button->setMenu(menu);
+            button->setPopupMode(QToolButton::MenuButtonPopup);
+            button->setEnabled(!presentation.entryItemId().isEmpty());
+            menu->menuAction()->setEnabled(!presentation.entryItemId().isEmpty());
+            const QString title = cleanCommandTitle(primary->text());
+            button->setAccessibleName(qtTrId("工具组：%1").arg(title));
+            button->setToolTip(qtTrId("工具组：%1（Alt+↓ 展开其他工具）").arg(title));
+            menu->setTitle(qtTrId("工具组：%1").arg(title));
+            menu->setIcon(primary->icon());
+        };
+        for (const auto& id : ids) {
+            if (auto* action = m_dailyActions.value(id))
+                connect(action, &QAction::changed, button, refresh);
+        }
+        connect(menu, &QMenu::triggered, button, [refresh](QAction*) { refresh(); });
+        refresh();
     }
     bar->addSeparator();
     m_quickEditMenu = new QMenu(this);
@@ -2558,7 +2496,10 @@ void MainWindow::openDailyToolbarLayoutEditor() {
         m_dailyToolbarDialog->activateWindow();
         return;
     }
-    auto* dialog = new DailyToolbarLayoutDialog(m_dailyToolbarLayout, this);
+    const auto stored = m_ctx && m_ctx->config()
+        ? m_ctx->config()->get(QStringLiteral("ui/dailyToolbarLayout")).toMap() : QVariantMap{};
+    auto* dialog = new DailyToolbarLayoutDialog(m_dailyToolbarLayout, this,
+        !DailyToolbarLayoutModel::isSupportedVariant(stored));
     m_dailyToolbarDialog = dialog;
     connect(dialog, &QDialog::finished, this, [this, dialog](int result) {
         if (result == QDialog::Accepted) applyDailyToolbarLayout(dialog->result());
@@ -2693,6 +2634,20 @@ void MainWindow::retintQuickBar() {
     // 按新倍率重渲保持锐利)。
     const QColor c = palette().color(QPalette::WindowText);
     const QColor hover = palette().color(QPalette::Highlight);
+    // Group members need icons even when they have no standalone button.
+    // Updating the shared action also refreshes an available group primary.
+    for (const auto& position : m_dailyToolbarLayout.positions) {
+        if (position.size() < 2) continue;
+        for (const auto& id : position) {
+            auto* action = m_dailyActions.value(id);
+            if (!action) continue;
+            const QString iconId = action->property("dailyToolbarIcon").toString();
+            QIcon icon = IconRepository::icon(iconId, c, 18);
+            if (!icon.isNull())
+                icon.addPixmap(IconRepository::pixmap(iconId, hover, 18), QIcon::Active);
+            action->setIcon(icon);
+        }
+    }
     for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it) {
         const bool isEdit = it.key() == m_quickEditButton;
         const QColor foreground = isEdit ? palette().color(QPalette::HighlightedText) : c;

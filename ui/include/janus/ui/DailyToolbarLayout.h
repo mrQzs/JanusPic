@@ -2,26 +2,36 @@
 // Copyright (C) 2025-2026 mg-chao
 // Adapted for JanusPic on 2026-10-19 from Snow Apps:
 // https://github.com/mg-chao/snow-apps/blob/4079db7160efcf9dff2c4ba413131dbe74659bb2/snow_shot/include/snow_shot/presentation/screenshottoolbarlayoutmodel.h
-// The ordered visible/hidden normalization and move operations are adapted to
-// JanusPic's daily-view toolbar IDs. The Snow editor registry is not imported.
+// Position normalization, item moves and stack presentation are adapted to
+// JanusPic's daily toolbar. Whole-position moves and versioned flat-layout
+// migration are JanusPic additions. The Snow editor registry is not imported.
 
 #pragma once
 
+#include <QList>
 #include <QSet>
-#include <QVariantMap>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <algorithm>
 
 namespace janus::ui {
 
 struct DailyToolbarLayout {
-    QStringList visible;
+    // Each position stores its stack from top to bottom.
+    QList<QStringList> positions;
     QStringList hidden;
 };
 
 class DailyToolbarLayoutModel final {
 public:
+    struct StackPresentation {
+        QStringList itemIds;
+        QStringList popoverItemIds;
+
+        [[nodiscard]] QString entryItemId() const { return popoverItemIds.value(0); }
+    };
+
     static QStringList knownIds() {
         return {QStringLiteral("open"), QStringLiteral("browse"),
                 QStringLiteral("prev"), QStringLiteral("next"),
@@ -40,76 +50,260 @@ public:
 
     static bool isRequired(const QString& id) { return requiredIds().contains(id); }
 
-    static DailyToolbarLayout defaults() { return {knownIds(), {}}; }
+    static QStringList visibleIds(const DailyToolbarLayout& layout) {
+        QStringList result;
+        for (const QStringList& position : layout.positions)
+            result.append(position);
+        return result;
+    }
+
+    static DailyToolbarLayout defaults() {
+        DailyToolbarLayout result;
+        for (const QString& id : knownIds())
+            result.positions.append(QStringList{id});
+        return result;
+    }
 
     static DailyToolbarLayout normalize(const DailyToolbarLayout& input) {
         DailyToolbarLayout result;
-        QSet<QString> positioned;
-        for (const QString& id : input.visible) {
-            if (isKnown(id) && !isRequired(id) && !positioned.contains(id)) {
-                positioned.insert(id);
-                result.visible.push_back(id);
+        QSet<QString> placed;
+        for (const QStringList& position : input.positions) {
+            QStringList normalized;
+            for (const QString& id : position) {
+                if (isKnown(id) && !isRequired(id) && !placed.contains(id)) {
+                    placed.insert(id);
+                    normalized.append(id);
+                }
             }
+            if (!normalized.isEmpty())
+                result.positions.append(normalized);
         }
-        QSet<QString> hidden;
         for (const QString& id : input.hidden) {
-            if (isKnown(id) && !isRequired(id) && !positioned.contains(id)
-                && !hidden.contains(id)) {
-                hidden.insert(id);
-                result.hidden.push_back(id);
+            if (isKnown(id) && !isRequired(id) && !placed.contains(id)) {
+                placed.insert(id);
+                result.hidden.append(id);
             }
         }
         for (const QString& id : knownIds()) {
-            if (!positioned.contains(id) && !hidden.contains(id))
-                result.visible.push_back(id);
+            if (!placed.contains(id))
+                result.positions.append(QStringList{id});
         }
         return result;
     }
 
-    static DailyToolbarLayout moveToVisible(const DailyToolbarLayout& input,
-                                            const QString& id, int targetIndex) {
+    // Insertion indices refer to the normalized layout before removing source.
+    // Splitting an item from a stack leaves the other items at their position.
+    static DailyToolbarLayout moveToPosition(const DailyToolbarLayout& input,
+                                             const QString& id, int targetPositionIndex) {
         DailyToolbarLayout result = normalize(input);
-        if (!isKnown(id) || isRequired(id)) return result;
-        const int hiddenIndex = result.hidden.indexOf(id);
-        if (hiddenIndex >= 0) result.hidden.removeAt(hiddenIndex);
-        const int sourceIndex = result.visible.indexOf(id);
-        if (sourceIndex >= 0) {
-            result.visible.removeAt(sourceIndex);
-            if (sourceIndex < targetIndex) --targetIndex;
+        const ItemLocation source = itemLocation(result, id);
+        if (source.positionIndex < 0 && source.hiddenIndex < 0)
+            return result;
+        if (source.hiddenIndex >= 0)
+            result.hidden.removeAt(source.hiddenIndex);
+        if (source.positionIndex >= 0) {
+            result.positions[source.positionIndex].removeAt(source.itemIndex);
+            if (result.positions.at(source.positionIndex).isEmpty()) {
+                result.positions.removeAt(source.positionIndex);
+                if (source.positionIndex < targetPositionIndex)
+                    --targetPositionIndex;
+            }
         }
-        targetIndex = std::clamp(targetIndex, 0, static_cast<int>(result.visible.size()));
-        result.visible.insert(targetIndex, id);
+        targetPositionIndex = std::clamp(targetPositionIndex, 0,
+                                        static_cast<int>(result.positions.size()));
+        result.positions.insert(targetPositionIndex, QStringList{id});
+        return result;
+    }
+
+    // Compatibility with the original flat model; the index now names a position.
+    static DailyToolbarLayout moveToVisible(const DailyToolbarLayout& input,
+                                            const QString& id, int targetPositionIndex) {
+        return moveToPosition(input, id, targetPositionIndex);
+    }
+
+    static DailyToolbarLayout stackInPosition(const DailyToolbarLayout& input,
+                                              const QString& id, int targetPositionIndex,
+                                              int targetItemIndex) {
+        DailyToolbarLayout result = normalize(input);
+        const ItemLocation source = itemLocation(result, id);
+        if (source.positionIndex < 0 && source.hiddenIndex < 0)
+            return result;
+        if (source.hiddenIndex >= 0)
+            result.hidden.removeAt(source.hiddenIndex);
+        if (result.positions.isEmpty()) {
+            result.positions.append(QStringList{id});
+            return result;
+        }
+        targetPositionIndex = std::clamp(targetPositionIndex, 0,
+                                        static_cast<int>(result.positions.size()) - 1);
+        if (source.positionIndex == targetPositionIndex) {
+            result.positions[source.positionIndex].removeAt(source.itemIndex);
+            if (source.itemIndex < targetItemIndex)
+                --targetItemIndex;
+        } else if (source.positionIndex >= 0) {
+            result.positions[source.positionIndex].removeAt(source.itemIndex);
+            if (result.positions.at(source.positionIndex).isEmpty()) {
+                result.positions.removeAt(source.positionIndex);
+                if (source.positionIndex < targetPositionIndex)
+                    --targetPositionIndex;
+            }
+        }
+        targetItemIndex = std::clamp(targetItemIndex, 0,
+                                    static_cast<int>(result.positions.at(targetPositionIndex).size()));
+        result.positions[targetPositionIndex].insert(targetItemIndex, id);
+        return result;
+    }
+
+    static DailyToolbarLayout movePosition(const DailyToolbarLayout& input,
+                                           int sourceIndex, int targetInsertIndex) {
+        DailyToolbarLayout result = normalize(input);
+        if (sourceIndex < 0 || sourceIndex >= result.positions.size())
+            return result;
+        const QStringList position = result.positions.takeAt(sourceIndex);
+        if (sourceIndex < targetInsertIndex)
+            --targetInsertIndex;
+        targetInsertIndex = std::clamp(targetInsertIndex, 0,
+                                      static_cast<int>(result.positions.size()));
+        result.positions.insert(targetInsertIndex, position);
         return result;
     }
 
     static DailyToolbarLayout moveToHidden(const DailyToolbarLayout& input,
                                            const QString& id, int targetIndex) {
         DailyToolbarLayout result = normalize(input);
-        if (!isKnown(id) || isRequired(id)) return result;
-        const int sourceIndex = result.visible.indexOf(id);
-        if (sourceIndex >= 0) result.visible.removeAt(sourceIndex);
-        const int hiddenIndex = result.hidden.indexOf(id);
-        if (hiddenIndex >= 0) {
-            result.hidden.removeAt(hiddenIndex);
-            if (hiddenIndex < targetIndex) --targetIndex;
+        const ItemLocation source = itemLocation(result, id);
+        if (source.positionIndex < 0 && source.hiddenIndex < 0)
+            return result;
+        if (source.positionIndex >= 0) {
+            result.positions[source.positionIndex].removeAt(source.itemIndex);
+            if (result.positions.at(source.positionIndex).isEmpty())
+                result.positions.removeAt(source.positionIndex);
+        }
+        if (source.hiddenIndex >= 0) {
+            result.hidden.removeAt(source.hiddenIndex);
+            if (source.hiddenIndex < targetIndex)
+                --targetIndex;
         }
         targetIndex = std::clamp(targetIndex, 0, static_cast<int>(result.hidden.size()));
         result.hidden.insert(targetIndex, id);
         return result;
     }
 
+    template <typename IsAvailable>
+    static StackPresentation stackPresentation(const QStringList& position,
+                                                IsAvailable isAvailable) {
+        StackPresentation result;
+        for (const QString& id : position) {
+            if (isAvailable(id))
+                result.itemIds.append(id);
+        }
+        // The bottom available item is the trigger and first popover action.
+        result.popoverItemIds = result.itemIds;
+        std::reverse(result.popoverItemIds.begin(), result.popoverItemIds.end());
+        return result;
+    }
+
     static QVariantMap toVariant(const DailyToolbarLayout& input) {
         const DailyToolbarLayout value = normalize(input);
-        return {{QStringLiteral("visible"), value.visible},
+        QVariantList positions;
+        for (const QStringList& position : value.positions)
+            positions.append(QVariant::fromValue(position));
+        return {{QStringLiteral("schemaVersion"), 2},
+                {QStringLiteral("positions"), positions},
                 {QStringLiteral("hidden"), value.hidden}};
     }
 
+    // Unsupported schemas are displayed as defaults. Reading never rewrites the
+    // stored map: the UI must wait for explicit user confirmation before saving.
+    static bool isSupportedVariant(const QVariantMap& map) {
+        return schemaVersion(map) >= 0;
+    }
+
     static DailyToolbarLayout fromVariant(const QVariantMap& map) {
+        const int version = schemaVersion(map);
+        if (version < 0)
+            return defaults();
         DailyToolbarLayout input;
-        input.visible = map.value(QStringLiteral("visible")).toStringList();
-        input.hidden = map.value(QStringLiteral("hidden")).toStringList();
-        if (input.visible.isEmpty() && input.hidden.isEmpty()) return defaults();
+        input.hidden = stringList(map.value(QStringLiteral("hidden")));
+        if (version < 2) {
+            for (const QString& id : stringList(map.value(QStringLiteral("visible"))))
+                input.positions.append(QStringList{id});
+        } else {
+            const QVariant positions = map.value(QStringLiteral("positions"));
+            if (positions.metaType().id() == QMetaType::QVariantList) {
+                for (const QVariant& position : positions.toList())
+                    input.positions.append(stringList(position));
+            }
+        }
         return normalize(input);
+    }
+
+private:
+    struct ItemLocation {
+        int positionIndex = -1;
+        int itemIndex = -1;
+        int hiddenIndex = -1;
+    };
+
+    static ItemLocation itemLocation(const DailyToolbarLayout& layout, const QString& id) {
+        ItemLocation result;
+        for (int index = 0; index < layout.positions.size(); ++index) {
+            const int itemIndex = static_cast<int>(layout.positions.at(index).indexOf(id));
+            if (itemIndex >= 0) {
+                result.positionIndex = index;
+                result.itemIndex = itemIndex;
+                return result;
+            }
+        }
+        result.hiddenIndex = static_cast<int>(layout.hidden.indexOf(id));
+        return result;
+    }
+
+    static int schemaVersion(const QVariantMap& map) {
+        const auto it = map.constFind(QStringLiteral("schemaVersion"));
+        if (it == map.cend())
+            return 0;
+        const QVariant& value = it.value();
+        if (value.metaType().id() == QMetaType::QString) {
+            const QString version = value.toString();
+            if (version == QStringLiteral("0")) return 0;
+            if (version == QStringLiteral("1")) return 1;
+            if (version == QStringLiteral("2")) return 2;
+            return -1;
+        }
+        // QVariant::toInt can truncate fractional versions; toString can round
+        // them. Accept only supported, exact numeric values, including JSON's
+        // double representation, and never coerce booleans or custom types.
+        switch (value.metaType().id()) {
+        case QMetaType::Int:
+        case QMetaType::UInt:
+        case QMetaType::LongLong:
+        case QMetaType::ULongLong:
+        case QMetaType::Float:
+        case QMetaType::Double: {
+            const double version = value.toDouble();
+            if (version == 0.0) return 0;
+            if (version == 1.0) return 1;
+            if (version == 2.0) return 2;
+            break;
+        }
+        default:
+            break;
+        }
+        return -1;
+    }
+
+    static QStringList stringList(const QVariant& value) {
+        if (value.metaType().id() == QMetaType::QStringList)
+            return value.toStringList();
+        QStringList result;
+        if (value.metaType().id() == QMetaType::QVariantList) {
+            for (const QVariant& item : value.toList()) {
+                if (item.metaType().id() == QMetaType::QString)
+                    result.append(item.toString());
+            }
+        }
+        return result;
     }
 };
 

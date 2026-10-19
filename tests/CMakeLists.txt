@@ -2129,9 +2129,32 @@ add_executable(tDailyToolbarLayout
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h)
 target_include_directories(tDailyToolbarLayout PRIVATE ${CMAKE_SOURCE_DIR}/ui/include)
 target_link_libraries(tDailyToolbarLayout PRIVATE Qt6::Core Qt6::Test)
-add_test(NAME DailyToolbarLayout COMMAND tDailyToolbarLayout)
+add_test(NAME DailyToolbarLayout COMMAND tDailyToolbarLayout -o -,txt)
 set_tests_properties(DailyToolbarLayout PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
+
+add_executable(tDailyToolbarLayoutDialog
+    DailyToolbarLayoutDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.cpp)
+target_include_directories(tDailyToolbarLayoutDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tDailyToolbarLayoutDialog PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME DailyToolbarLayoutDialog COMMAND tDailyToolbarLayoutDialog -o -,txt)
+set_tests_properties(DailyToolbarLayoutDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+if(WIN32)
+    add_executable(tDailyToolbarNativeDrag
+        DailyToolbarNativeDragTest.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.cpp)
+    target_include_directories(tDailyToolbarNativeDrag PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src)
+    target_link_libraries(tDailyToolbarNativeDrag PRIVATE Qt6::Widgets Qt6::Test user32)
+    add_test(NAME DailyToolbarNativeDrag COMMAND tDailyToolbarNativeDrag -o -,txt)
+    set_tests_properties(DailyToolbarNativeDrag PROPERTIES RUN_SERIAL TRUE TIMEOUT 30
+        SKIP_RETURN_CODE 77
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
 
 add_executable(tClipboardFileCache
     ClipboardFileCacheTest.cpp

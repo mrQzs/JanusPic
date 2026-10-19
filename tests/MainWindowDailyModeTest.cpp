@@ -17,7 +17,10 @@
 #include <QDialogButtonBox>
 #include <QImage>
 #include <QLineEdit>
+#include <QLabel>
 #include <QListWidget>
+#include <QTreeWidget>
+#include <janus/ui/DailyToolbarLayout.h>
 #include <QMenu>
 #include <QMenuBar>
 #include <QTemporaryDir>
@@ -87,6 +90,15 @@ void captureDailyWindow(ui::MainWindow& window, core::CoreContext& ctx,
         const QString suffix = mode == plugin::ThemeMode::Light
             ? QStringLiteral("-light.png") : QStringLiteral("-dark.png");
         QVERIFY(window.grab().save(QDir(directory).filePath(name + suffix)));
+        if (mode == plugin::ThemeMode::Dark && name == QStringLiteral("daily-grouped")) {
+            window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+            auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+            QVERIFY(dialog);
+            QCoreApplication::processEvents();
+            QVERIFY(dialog->grab().save(QDir(directory).filePath(QStringLiteral("daily-grouped-layout-dark.png"))));
+            dialog->reject();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
     }
 }
 
@@ -107,6 +119,9 @@ private slots:
     void moreMenuKeepsOccasionalTools();
     void shellActionsExistAndTrackDocumentState();
     void toolbarLayoutEditorPersistsAndKeepsRequiredActions();
+    void groupedToolbarSharesActionsAndTracksAvailability();
+    void groupedToolbarOverflowAndCancelledDraft();
+    void futureToolbarSchemaStartsWithDefaultsWithoutOverwriting();
     void canvasContextMenuReusesDailyViewActions();
     void restoreLayoutPreservesPreferencesAndEdits();
     void paletteEditingFollowsImageReadiness();
@@ -405,7 +420,7 @@ void MainWindowDailyModeTest::toolbarLayoutEditorPersistsAndKeepsRequiredActions
     auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
     QVERIFY(dialog);
     auto* hidden = dialog->findChild<QListWidget*>(QStringLiteral("dailyToolbarHiddenList"));
-    auto* visible = dialog->findChild<QListWidget*>(QStringLiteral("dailyToolbarVisibleList"));
+    auto* visible = dialog->findChild<QTreeWidget*>(QStringLiteral("dailyToolbarVisibleList"));
     QVERIFY(hidden && visible);
     const auto hiddenBrowse = hidden->findItems(QStringLiteral("浏览"), Qt::MatchContains);
     QVERIFY(!hiddenBrowse.isEmpty());
@@ -417,8 +432,8 @@ void MainWindowDailyModeTest::toolbarLayoutEditorPersistsAndKeepsRequiredActions
     dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarUpButton"))->click();
     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QToolButton*>(QStringLiteral("qbBrowse")), 1000);
-    QVERIFY(cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap()
-                .value(QStringLiteral("visible")).toStringList()
+    QVERIFY(ui::DailyToolbarLayoutModel::visibleIds(ui::DailyToolbarLayoutModel::fromVariant(
+                cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap()))
                 .contains(QStringLiteral("browse")));
     QVERIFY(!cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap()
                  .value(QStringLiteral("hidden")).toStringList()
@@ -426,6 +441,173 @@ void MainWindowDailyModeTest::toolbarLayoutEditorPersistsAndKeepsRequiredActions
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbMode")));
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbEdit")));
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbMore")));
+}
+
+void MainWindowDailyModeTest::groupedToolbarSharesActionsAndTracksAvailability() {
+    QTemporaryDir temp;
+    QImage source(64, 48, QImage::Format_RGB32);
+    source.fill(Qt::blue);
+    const QString path = temp.filePath(QStringLiteral("group.png"));
+    QVERIFY(source.save(path));
+    Config cfg;
+    ui::DailyToolbarLayout layout;
+    layout.positions = {{QStringLiteral("open"), QStringLiteral("fit"), QStringLiteral("actual")}};
+    cfg.set(QStringLiteral("ui/dailyToolbarLayout"), ui::DailyToolbarLayoutModel::toVariant(layout));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1400, 850);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* group = window.findChild<QToolButton*>(QStringLiteral("qbGroup_0"));
+    auto* open = window.findChild<QAction*>(QStringLiteral("daily.open"));
+    auto* fit = window.findChild<QAction*>(QStringLiteral("daily.fit"));
+    auto* actual = window.findChild<QAction*>(QStringLiteral("daily.actual"));
+    QVERIFY(group && open && fit && actual && group->menu());
+    QCOMPARE(group->defaultAction(), open);
+    QCOMPARE(group->menu()->actions(), (QList<QAction*>{actual, fit, open}));
+    QCOMPARE(group->focusPolicy(), Qt::StrongFocus);
+    window.openImage(path);
+    QTRY_COMPARE(group->defaultAction(), actual);
+    auto* editing = ctx.services()->get<ui::IImageEditUiService>();
+    QVERIFY(editing);
+    QImage changed = source;
+    changed.fill(Qt::red);
+    QVERIFY(editing->applyImage(changed, editing->captureSnapshot().version));
+    const auto edited = editing->captureSnapshot();
+    QSignalSpy actualSpy(actual, &QAction::triggered);
+    QSignalSpy fitSpy(fit, &QAction::triggered);
+    QTest::mouseClick(group, Qt::LeftButton, Qt::NoModifier, QPoint(8, group->height() / 2));
+    QCOMPARE(actualSpy.count(), 1);
+    auto* menu = group->menu();
+    bool keyboardOpened = false;
+    QTimer chooseFromMenu;
+    chooseFromMenu.setInterval(10);
+    connect(&chooseFromMenu, &QTimer::timeout, &window, [&] {
+        auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (popup != menu) return;
+        keyboardOpened = true;
+        chooseFromMenu.stop();
+        popup->setActiveAction(fit);
+        QTest::keyClick(popup, Qt::Key_Return);
+    });
+    QTimer popupTimeout;
+    popupTimeout.setSingleShot(true);
+    connect(&popupTimeout, &QTimer::timeout, &window, [] {
+        if (auto* popup = QApplication::activePopupWidget()) popup->close();
+    });
+    chooseFromMenu.start();
+    popupTimeout.start(3000);
+    group->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(group, Qt::Key_Down, Qt::AltModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(keyboardOpened, 3000);
+    popupTimeout.stop();
+    QCOMPARE(fitSpy.count(), 1);
+    QCOMPARE(group->defaultAction(), actual); // no recent-used override
+    actual->setEnabled(false);
+    QCOMPARE(group->defaultAction(), fit);
+    fit->setEnabled(false);
+    QCOMPARE(group->defaultAction(), open);
+    open->setEnabled(false);
+    QVERIFY(!group->isEnabled());
+    QVERIFY(!menu->menuAction()->isEnabled());
+    open->setEnabled(true);
+    actual->setEnabled(true);
+    QCOMPARE(group->defaultAction(), actual);
+    QVERIFY(group->isEnabled() && menu->menuAction()->isEnabled());
+    const auto after = editing->captureSnapshot();
+    QVERIFY(after.version == edited.version);
+    QCOMPARE(after.image, edited.image);
+    auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
+    QVERIFY(editButton && editButton->text().contains(QStringLiteral("未保存")));
+    captureDailyWindow(window, ctx, cfg, QStringLiteral("daily-grouped"));
+    QVERIFY(editing->undo());
+    QCOMPARE(editing->currentImage(), source);
+}
+
+void MainWindowDailyModeTest::groupedToolbarOverflowAndCancelledDraft() {
+    Config cfg;
+    ui::DailyToolbarLayout layout = ui::DailyToolbarLayoutModel::defaults();
+    layout = ui::DailyToolbarLayoutModel::stackInPosition(layout, QStringLiteral("browse"), 0, 1);
+    layout = ui::DailyToolbarLayoutModel::movePosition(layout, 0, layout.positions.size());
+    const auto stored = ui::DailyToolbarLayoutModel::toVariant(layout);
+    cfg.set(QStringLiteral("ui/dailyToolbarLayout"), stored);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(520, 540);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* toolbar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    auto* group = toolbar->findChild<QToolButton*>(QStringLiteral("qbGroup_8"));
+    QVERIFY(group && group->menu());
+    // Constrain the toolbar itself: platform fonts and MainWindow minimum
+    // sizes otherwise make a fixed window width an unreliable overflow test.
+    toolbar->setMaximumWidth(240);
+    QTRY_VERIFY(!group->isVisible());
+    auto* extension = toolbar->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button"));
+    QVERIFY(extension && extension->isVisible());
+    if (extension->menu()) {
+        bool reachable = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            reachable = popup && menuContains(popup->actions(), group->menu()->menuAction());
+            if (popup) popup->close();
+        });
+        QTest::mouseClick(extension, Qt::LeftButton);
+        QVERIFY(reachable);
+    } else {
+        QTest::mouseClick(extension, Qt::LeftButton);
+        QTRY_VERIFY(group->isVisible());
+        bool reached = false;
+        QTimer::singleShot(0, &window, [&] {
+            reached = QApplication::activePopupWidget() == group->menu();
+            if (auto* popup = QApplication::activePopupWidget()) popup->close();
+        });
+        group->showMenu();
+        QVERIFY(reached);
+    }
+    window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+    auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog);
+    dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarResetButton"))->click();
+    dialog->reject();
+    QCOMPARE(cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap(), stored);
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("qbGroup_8")));
+    // Unknown future data stays untouched until the user explicitly accepts.
+    const QVariantMap future{{QStringLiteral("schemaVersion"), 99}, {QStringLiteral("future"), "opaque"}};
+    cfg.set(QStringLiteral("ui/dailyToolbarLayout"), future);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+    dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog && dialog->findChild<QLabel*>(QStringLiteral("dailyToolbarSchemaNotice")));
+    dialog->reject();
+    QCOMPARE(cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap(), future);
+}
+
+void MainWindowDailyModeTest::futureToolbarSchemaStartsWithDefaultsWithoutOverwriting() {
+    Config cfg;
+    const QVariantMap future{{QStringLiteral("schemaVersion"), 99},
+                             {QStringLiteral("positions"), QStringLiteral("future-payload")}};
+    cfg.set(QStringLiteral("ui/dailyToolbarLayout"), future);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    for (const auto& name : actionButtons)
+        QVERIFY2(window.findChild<QToolButton*>(name), qPrintable(name));
+    QCOMPARE(cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap(), future);
+    window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+    auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog && dialog->findChild<QLabel*>(QStringLiteral("dailyToolbarSchemaNotice")));
+    dialog->reject();
+    QCOMPARE(cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap(), future);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+    dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog);
+    dialog->accept();
+    QCOMPARE(cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap(),
+             ui::DailyToolbarLayoutModel::toVariant(ui::DailyToolbarLayoutModel::defaults()));
 }
 
 void MainWindowDailyModeTest::canvasContextMenuReusesDailyViewActions() {
