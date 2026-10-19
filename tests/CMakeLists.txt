@@ -3359,14 +3359,24 @@ if(JANUS_HAS_TIFF)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
 endif()
 
-# QRhi residency experiment: isolated Null/CPU boundary.  The widget is not
-# attached to ImageView; hardware backends are exercised only as explicit skips.
+# QRhi texture rendering/readback. Native D3D11 pixel tests are enabled by
+# JANUS_TEST_NATIVE_RHI=1 with the windows platform; baseline covers lifecycle.
 add_executable(tRhiResidencyWidget RhiResidencyWidgetTest.cpp)
 target_include_directories(tRhiResidencyWidget PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tRhiResidencyWidget PRIVATE janus::janus-ui Qt6::Widgets Qt6::Test)
 add_test(NAME RhiResidencyWidget COMMAND tRhiResidencyWidget)
 set_tests_properties(RhiResidencyWidget PROPERTIES TIMEOUT 60
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
+if(WIN32)
+    add_test(NAME RhiResidencyWidgetD3D11 COMMAND tRhiResidencyWidget
+        nullResourceLifecycleLocksBackend
+        d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo
+        d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy
+        d3d11HiddenRequestTimesOut)
+    set_tests_properties(RhiResidencyWidgetD3D11 PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
+endif()
 
 # Test windows are often launched directly while reviewing a feature.  Give
 # them the same product icon so a runner is not mistaken for an old build or

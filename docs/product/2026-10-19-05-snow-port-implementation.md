@@ -93,6 +93,16 @@ Snow 的 `rhi_image_window` 会在适合的完整大图上保留 GPU 纹理，�
 
 上一阶段提交 `15b17d4` 的 [远端 CI](https://github.com/mrQzs/JanusPic/actions/runs/39188398489) 已完成，Debug、Release 和依赖边界三个任务全部通过。
 
+## 第十三阶段：真实纹理绘制与异步源像素读回
+
+独立 `RhiResidencyWidget` 现在用 QRhi 图形管线、顶点／片段着色器绘制图像，按视口比例居中适配。保留一份直通 alpha 的 RGBA8 源纹理；片段着色器先对各采样点预乘 alpha，再进行双线性插值，避免透明像素中隐藏的 RGB 在缩放边缘产生色边，也避免为显示再常驻第二份完整纹理。Qt ShaderTools 在构建时把着色器编译为资源，CI 同步安装该模块；OpenGL 着色器目标为 GLSL ES 300／桌面 330。
+
+源图读回通过带请求 ID、源代际和完成状态的异步接口交付，返回完整源纹理像素并恢复色彩空间、DPI 和 DPR。此处的异步指调用与结果通过事件循环分离；Qt 6.10.1 的 `QRhiWidget` 在帧结束时仍可能等待 GPU，尚未实现完整的大图后台传输。截图接口只接受已显示并初始化的控件，用于验证实际绘制结果，不能替代源图输出；这也避开该 Qt 版本重复隐藏截图时的设备／资源不一致问题。取消、换图和销毁会使旧请求失效；隐藏／未初始化时明确返回 CPU 保留副本；请求数、读回字节数和等待时间均有限制。Qt 驱动未回调的结果对象必须保留到设备销毁之后，不能在取消或超时时直接释放仍可能被驱动引用的地址。
+
+状态名改为 `TextureResident`／`RhiTexture`，另行报告实际后端、适配器和是否物理 GPU，避免把 Null 或 D3D11 WARP 软件纹理标成硬件加速。Windows CI 另设原生 D3D11 WARP 测试，检查真实绘制和读回；本机物理显卡验证单独记录。默认离屏测试仍覆盖不依赖真实显卡的生命周期边界。
+
+本阶段仍是独立宿主，没有切换主窗口的生产画布，也没有释放文档、编辑历史或缓存中的 CPU 源像素。下一步先统一复制／打印／壁纸的完整编辑源输出，再把纹理绘制接入 `ImageView` 的缩放、平移、朝向和浮层；大图瓦片、跨所有者的 CPU 释放以及真实设备丢失恢复仍不能因本阶段通过而宣称完成。
+
 ## 许可和分发
 
 直接移植文件保留 mg-chao 版权、固定来源提交、GPL-3.0-or-later 标记及修改说明。JanusPic 原有 Apache 许可保持原文，包含 GPL 代码的组合版本按 GPL v3 条件分发。来源清单和原文见 [Snow NOTICE](../../licenses/snow-apps/NOTICE.md) 及 [组合许可说明](../../LICENSING.md)。Resize 插件的运行时元数据和 manifest 同步标明 GPL-3.0-or-later。
@@ -136,7 +146,15 @@ Snow 的 `rhi_image_window` 会在适合的完整大图上保留 GPU 纹理，�
 - 源码复核已处理标题栏不可达、坐标溢出、屏幕上限与最小尺寸冲突、全屏与启动参数兼容、未显示托盘会话被覆盖等问题。仍未执行真实拔插多显示器和混合 DPI 切换验收，也未生成行／分支覆盖率。
 - 日志：`build/snow-geometry-full-build.log`、`build/snow-geometry-full-tests.log`、`build/snow-geometry-native.txt`、`build/snow-geometry-script-tests.log`。本阶段提交后的远端 Debug／Release CI 需独立确认。
 
-下一阶段继续兑现第十、十一阶段尚未完成的 GPU 能力：真实 QRhi 图像绘制与异步纹理回读，随后接入生产画布、资源回收和复制／打印等输出。独立 Null backend 实验通过不代表这些工作已完成。
+## 第十三阶段验证
+
+- 完整第三方依赖配置的 Release 全量构建成功；全量 CTest **262/262 通过**，并行 6 个目标，耗时 **44.11 秒**。其中新增的原生 D3D11 WARP 目标单独串行执行，验证真实纹理与读回，不能把软件适配器结果称为物理显卡验证。
+- 本机另用 **NVIDIA GeForce RTX 4090** 执行原生测试，**14 项通过、0 跳过**，覆盖真实绘制／窗口缩放、透明边缘、源像素和元数据读回、取消／换图／销毁以及隐藏后的超时和 CPU 回退。截图见 `build/snow-rhi-stage13/build/rhi-captures/d3d11-landscape.png`。
+- 构建／依赖脚本 **68 项通过**，依赖边界扫描 **819 个 C/C++ 文件、0 例外**；英文翻译 **1955 条完整**；差异空白检查通过。新便携包含 **177 个文件**，解压内容约 **82.3 MiB**，ZIP 约 **35.7 MiB**，许可证随包收集。
+- 日志：`build/snow-rhi-full-build.log`、`build/snow-rhi-full-tests.log`、`build/snow-rhi-native.txt`、`build/snow-rhi-script-tests.log`、`build/snow-rhi-portable-smoke.log`。
+- 未注入真实设备丢失或驱动 staging 分配失败，OpenGL／Metal／Vulkan／D3D12 未实机验证；未生成行／分支覆盖率。远端 CI 仍需在提交后独立确认。本阶段不构成完整 GPU 画布、后台读回或 CPU 源内存释放验收。
+
+下一阶段先统一完整编辑源输出，再接入生产画布及资源回收。独立 QRhi 宿主通过不代表这些工作已完成。
 
 ## 尚未纳入本批
 

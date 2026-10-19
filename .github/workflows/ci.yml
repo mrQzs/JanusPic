@@ -65,11 +65,11 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: qtimageformats qtmultimedia
+          modules: qtimageformats qtmultimedia qtshadertools
           aqtversion: '==3.3.0'
           py7zrversion: '==1.0.0'
           cache: true
-          cache-key-prefix: januspic-qt-6.10.1-msvc2022-multimedia-v2
+          cache-key-prefix: januspic-qt-6.10.1-msvc2022-shadertools-v3
       - name: Configure and check translations
         env:
           CI_CONFIGURATION: ${{ matrix.configuration }}

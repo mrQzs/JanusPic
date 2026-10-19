@@ -24,4 +24,6 @@
 
 标注“复制图片”和 Windows OCR 状态恢复仅参考 Snow 的工作流程，在 JanusPic 现有图层引擎与 WinRT 后端上独立实现，没有复制这两个模块的 Snow 源码。没有引入 Snow 的品牌、图标、Rust 服务、Paddle 模型或联网表格识别。
 
+`RhiResidencyWidget` 和 `ui/resources/shaders/residency.*` 参考 Snow 的纹理常驻与按需读回流程，按 Qt 6.10.1 的 QRhi／QRhiWidget API 独立实现，没有复制 Snow 的 `rhi_image_window` 渲染源码。它仍是逐步接入 JanusPic 画布的实现，不能等同于已经移植完整 Snow 渲染器。
+
 本说明不替代对应源码提供义务。发布二进制时必须提供与该二进制相符的完整对应源码及必要的构建脚本，而不能仅提供上游链接。

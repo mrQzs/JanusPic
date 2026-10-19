@@ -195,6 +195,13 @@ janus_add_module(janus-ui
 
 target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
 
+qt_add_shaders(janus-ui janus_residency_shaders
+    PREFIX "/janus/shaders"
+    BASE resources/shaders
+    GLSL "300 es,330"
+    FILES resources/shaders/residency.vert resources/shaders/residency.frag
+)
+
 # 无边框窗口:DWM 阴影/帧扩展(MainWindow::setupFramelessWindow / nativeEvent)。
 # user32:片F4 设为壁纸(WallpaperSetter::applySystem 的 SystemParametersInfoW)。
 # shell32:文件关联注册后 SHChangeNotify 刷新外壳(SettingsDialog)。
