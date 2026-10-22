@@ -31,7 +31,9 @@
 namespace {
 
 // A8:后台解码缩略(限宽解码;B5-09 格子缩略高 92,宽按比例,最宽 132;失败返回空图)。
-QImage decodeFavoriteThumb(const QString& path) {
+// 原文件不在了就只报 missing,不再尝试解码。
+FavoriteThumb decodeFavoriteThumb(const QString& path) {
+    if (!QFileInfo::exists(path)) return {{}, true};
     QImageReader reader(path);
     reader.setAutoTransform(true);
     QSize sz = reader.size();
@@ -39,7 +41,7 @@ QImage decodeFavoriteThumb(const QString& path) {
         sz.scale(132, 92, Qt::KeepAspectRatio);
         reader.setScaledSize(sz);
     }
-    return reader.read();
+    return {reader.read(), false};
 }
 
 QPushButton* toolButton(const QString& text, const QString& icon, QWidget* parent) {
@@ -61,8 +63,8 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
 
     // A8 后台缩略图:受限池不抢全局并发;结果按行序渐进回填。
     m_thumbPool.setMaxThreadCount(qMin(4, QThread::idealThreadCount()));
-    m_thumbWatcher = new QFutureWatcher<QImage>(this);
-    connect(m_thumbWatcher, &QFutureWatcher<QImage>::resultReadyAt, this,
+    m_thumbWatcher = new QFutureWatcher<FavoriteThumb>(this);
+    connect(m_thumbWatcher, &QFutureWatcher<FavoriteThumb>::resultReadyAt, this,
             [this](int row) {
         ++m_thumbsDone;
         if (m_loading && m_list) {
@@ -71,11 +73,22 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
             m_loading->setVisible(m_thumbsDone < total);
         }
         if (!m_list || row < 0 || row >= m_list->count()) return;
-        const QImage thumb = m_thumbWatcher->resultAt(row);
-        if (!thumb.isNull())
-            m_list->item(row)->setIcon(QIcon(QPixmap::fromImage(thumb)));
+        const FavoriteThumb thumb = m_thumbWatcher->resultAt(row);
+        QListWidgetItem* item = m_list->item(row);
+        if (thumb.missing) {
+            // B5-09 失效条目:名字后缀、警示图标、提示,并计入横幅。
+            const QString path = item->data(Qt::UserRole).toString();
+            item->setText(qtTrId("%1 · 已移走").arg(QFileInfo(path).fileName()));
+            item->setToolTip(qtTrId("找不到原文件：%1").arg(QDir::toNativeSeparators(path)));
+            item->setIcon(janus::ui::IconRepository::icon(QStringLiteral("image-off"),
+                                                          QColor(0xC9, 0x7A, 0x12), 48));
+            m_missing << path;
+            updateBrokenBanner();
+        } else if (!thumb.image.isNull()) {
+            item->setIcon(QIcon(QPixmap::fromImage(thumb.image)));
+        }
     });
-    connect(m_thumbWatcher, &QFutureWatcher<QImage>::finished, this, [this] {
+    connect(m_thumbWatcher, &QFutureWatcher<FavoriteThumb>::finished, this, [this] {
         if (m_loading) m_loading->hide();
     });
 
@@ -335,6 +348,14 @@ void FavoritesDialog::updateCounts() {
     }
 }
 
+void FavoritesDialog::updateBrokenBanner() {
+    m_broken->setVisible(!m_missing.isEmpty());
+    if (m_missing.isEmpty()) return;
+    m_brokenText->setText(qtTrId("%1 项找不到原文件").arg(m_missing.size()));
+    if (auto* drop = m_broken->findChild<QPushButton*>(QStringLiteral("favRemoveBroken")))
+        drop->setText(qtTrId("移除这 %1 项").arg(m_missing.size()));
+}
+
 void FavoritesDialog::relocateMissing() {
     if (!m_store || m_missing.isEmpty()) return;
     const QString dir = QFileDialog::getExistingDirectory(this, qtTrId("重新定位"));
@@ -383,29 +404,14 @@ void FavoritesDialog::reload() {
     // A8:文字行同步就位,缩略图交后台池渐进回填(无张数上限,大收藏
     // 集打开不卡 UI)。mapped 结果序 == 此处行序;setFuture 换新批后
     // 旧批结果不再派发,行序校验因此始终对当前列表有效。
-    const QIcon brokenIcon = janus::ui::IconRepository::icon(QStringLiteral("image-off"),
-                                                            QColor(0xC9, 0x7A, 0x12), 48);
+    // 行先就位(不在界面线程 stat 文件);存在性与缩略图由后台批逐格回报。
     for (const QString& path : paths) {
-        const QFileInfo info(path);
-        const bool missing = !info.exists();
-        auto* item = new QListWidgetItem(missing ? qtTrId("%1 · 已移走").arg(info.fileName())
-                                                 : info.fileName());
+        auto* item = new QListWidgetItem(QFileInfo(path).fileName());
         item->setData(Qt::UserRole, path);
-        item->setToolTip(missing ? qtTrId("找不到原文件：%1").arg(QDir::toNativeSeparators(path))
-                                 : QDir::toNativeSeparators(path));
-        if (missing) {
-            item->setIcon(brokenIcon);
-            m_missing << path;
-        }
+        item->setToolTip(QDir::toNativeSeparators(path));
         m_list->addItem(item);
     }
-    // 失效横幅 + 空收藏集
-    m_broken->setVisible(!m_missing.isEmpty());
-    if (!m_missing.isEmpty()) {
-        m_brokenText->setText(qtTrId("%1 项找不到原文件").arg(m_missing.size()));
-        if (auto* drop = m_broken->findChild<QPushButton*>(QStringLiteral("favRemoveBroken")))
-            drop->setText(qtTrId("移除这 %1 项").arg(m_missing.size()));
-    }
+    updateBrokenBanner();
     if (paths.isEmpty()) {
         m_empty->setText(activeCol.isEmpty() ? qtTrId("还没有收藏")
                                              : qtTrId("「%1」还是空的").arg(activeCol));

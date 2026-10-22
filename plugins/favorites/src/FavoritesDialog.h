@@ -6,6 +6,13 @@
 #include <QThreadPool>
 
 class FavoritesStore;
+
+// 后台一格的结果:缩略图 + 原文件是否还在(存在性也放在工作线程查,离线网络盘不卡界面)。
+struct FavoriteThumb {
+    QImage image;
+    bool   missing = false;
+};
+
 class QFrame;
 class QLabel;
 class QListWidget;
@@ -49,8 +56,9 @@ private:
     QPushButton*               m_removeBtn = nullptr;
     QStringList                m_missing;           // 当前列表里找不到原文件的路径
     int                        m_thumbsDone = 0;
+    void updateBrokenBanner();
 
     // A8 后台缩略图:mapped 结果序 = item 行序;setFuture 换批即弃旧。
     QThreadPool                 m_thumbPool;
-    QFutureWatcher<QImage>*     m_thumbWatcher = nullptr;
+    QFutureWatcher<FavoriteThumb>* m_thumbWatcher = nullptr;
 };

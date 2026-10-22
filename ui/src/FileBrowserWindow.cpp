@@ -1352,9 +1352,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 d->selText->setText(tr("已选 %1 项 · %2").arg(entries.size())
                                         .arg(QLocale().formattedDataSize(bytes)));
         }
-        if (d->deleteAct)   // 多选时菜单写「删除 N 项…」
-            d->deleteAct->setText(entries.size() > 1 ? tr("删除 %1 项…").arg(entries.size())
-                                                     : tr("删除"));
+        if (d->deleteAct) {   // 多选时菜单写「删除 N 项…」,其余时候还原原文字
+            if (!d->deleteAct->property("fbBaseText").isValid())
+                d->deleteAct->setProperty("fbBaseText", d->deleteAct->text());
+            d->deleteAct->setText(entries.size() > 1
+                ? tr("删除 %1 项…").arg(entries.size())
+                : d->deleteAct->property("fbBaseText").toString());
+        }
         if (entries.size() > 1) {
             d->statusRight->setText(
                 tr("已选 %1 项 · %2")
