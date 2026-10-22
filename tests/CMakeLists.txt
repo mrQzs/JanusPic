@@ -3305,7 +3305,8 @@ add_executable(tScreenshotCapture
     ${CMAKE_SOURCE_DIR}/ui/src/ScreenshotCapture.h
 )
 target_include_directories(tScreenshotCapture PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tScreenshotCapture PRIVATE janus::janus-ui Qt6::Widgets Qt6::Test)
+target_link_libraries(tScreenshotCapture PRIVATE janus::janus-ui janus::janus-core
+    Qt6::Widgets Qt6::Test)
 if(WIN32)
     target_link_libraries(tScreenshotCapture PRIVATE dwmapi user32)
 endif()

@@ -62,12 +62,14 @@ public:
 
 signals:
     void captured(const QImage& image);
+    void captureRequested(const QImage& image, janus::ui::ScreenshotAction action);
     void cancelled();
     void failed(const QString& message);
 
 private:
     void acquire(quint64 generation);
-    void finishCapture(const QRect& logicalRect);
+    void finishCapture(const QRect& logicalRect,
+                       ScreenshotAction action = ScreenshotAction::Annotate);
     void finishCancelled();
     void finishFailed(const QString& message);
     void restoreOwner();

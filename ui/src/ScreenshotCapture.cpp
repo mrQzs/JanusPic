@@ -1,15 +1,20 @@
 #include "ScreenshotCapture.h"
 
+#include "janus/core/ThemeTokens.h"
+#include "janus/ui/IconRepository.h"
+
 #include <QApplication>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QRegion>
 #include <QScreen>
 #include <QShowEvent>
 #include <QTimer>
@@ -71,6 +76,13 @@ ScreenshotDesktop grabDesktop() {
     return desktop;
 }
 
+// 窗口模式下光标处的目标:逻辑范围 + 原生像素尺寸 + 标题(B4-02 标签)。
+struct WindowHit {
+    QRect rect;
+    QSize physical;
+    QString title;
+};
+
 #ifdef Q_OS_WIN
 bool isOwnProcessWindow(HWND hwnd) {
     DWORD pid = 0;
@@ -85,7 +97,7 @@ bool isCloaked(HWND hwnd) {
            && cloaked != 0;
 }
 
-QRect nativeWindowRectAtCursor() {
+WindowHit nativeWindowAtCursor() {
     POINT cursor{};
     if (!GetCursorPos(&cursor)) return {};
 
@@ -94,6 +106,7 @@ QRect nativeWindowRectAtCursor() {
     struct Search {
         POINT cursor;
         RECT rect{};
+        HWND hwnd = nullptr;
         bool found = false;
     } search{cursor};
     EnumWindows(
@@ -110,6 +123,7 @@ QRect nativeWindowRectAtCursor() {
                 || !PtInRect(&rect, s->cursor))
                 return TRUE;
             s->rect = rect;
+            s->hwnd = hwnd;
             s->found = true;
             return FALSE;
         },
@@ -157,18 +171,28 @@ QRect nativeWindowRectAtCursor() {
     // QRect's exclusive bottom-right avoids adding an accidental pixel.
     const QPoint bottomRight = logicalPoint(
         POINT{search.rect.right, search.rect.bottom});
-    return QRect(topLeft,
-                 QSize(bottomRight.x() - topLeft.x(),
-                       bottomRight.y() - topLeft.y()))
-        .normalized();
+    WindowHit hit;
+    hit.rect = QRect(topLeft,
+                     QSize(bottomRight.x() - topLeft.x(),
+                           bottomRight.y() - topLeft.y()))
+                   .normalized();
+    hit.physical = QSize(search.rect.right - search.rect.left,
+                         search.rect.bottom - search.rect.top);
+    wchar_t title[256] = {};
+    const int length = GetWindowTextW(search.hwnd, title, 256);
+    hit.title = QString::fromWCharArray(title, std::max(0, length));
+    return hit;
 }
 #else
-QRect nativeWindowRectAtCursor() {
+WindowHit nativeWindowAtCursor() {
     // Qt has no cross-process top-level-window enumeration API. A screen-sized
     // target keeps Window mode useful and deterministic on non-Windows hosts.
-    if (QScreen* screen = QGuiApplication::screenAt(QCursor::pos()))
-        return screen->geometry();
-    return {};
+    WindowHit hit;
+    if (QScreen* screen = QGuiApplication::screenAt(QCursor::pos())) {
+        hit.rect = screen->geometry();
+        hit.physical = (QSizeF(hit.rect.size()) * screen->devicePixelRatio()).toSize();
+    }
+    return hit;
 }
 #endif
 
@@ -252,6 +276,7 @@ public:
         : QWidget(nullptr), m_desktop(std::move(desktop)), m_mode(mode) {
         setObjectName(QStringLiteral("screenshotCaptureOverlay"));
         setWindowTitle(qtTrId("屏幕截图"));
+        setAccessibleName(qtTrId("屏幕截图"));
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_TranslucentBackground, false);
@@ -260,10 +285,36 @@ public:
         setCursor(mode == ScreenshotMode::Region ? Qt::CrossCursor
                                                  : Qt::PointingHandCursor);
         setGeometry(m_desktop.geometry);
+
+        // B4-01/02 配色:遮罩强调色随主题(绿白 = 青,红黑 = 品红),芯片与工具条用画布浮层底。
+        const bool dark = qApp && qApp->palette().color(QPalette::Window).lightness() < 128;
+        const auto themeMode = dark ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+        m_accent = core::chromeColor(core::ChromeToken::OverlayAccent, themeMode);
+        m_accentInk = core::chromeColor(core::ChromeToken::OverlayAccentInk, themeMode);
+        m_mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                            QStringLiteral("Consolas")});
+        m_mono.setPixelSize(12);
+        m_monoSmall = m_mono;
+        m_monoSmall.setPixelSize(10);
+        m_ui.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI")});
+        m_ui.setPixelSize(12);
+        m_uiBold = m_ui;
+        m_uiBold.setWeight(QFont::DemiBold);
+
+        m_buttons = {
+            {ScreenshotAction::Copy, false, qtTrId("复制"), QStringLiteral("Ctrl+C"), QStringLiteral("copy")},
+            {ScreenshotAction::Annotate, false, qtTrId("标注"), QStringLiteral("Enter"), QStringLiteral("annotate")},
+            {ScreenshotAction::Save, false, qtTrId("保存…"), QStringLiteral("Ctrl+S"), QStringLiteral("save")},
+            {ScreenshotAction::Annotate, true, qtTrId("取消"), QStringLiteral("Esc"), QStringLiteral("close")}};
+        for (ToolButton& b : m_buttons) {
+            const QColor ink = b.action == ScreenshotAction::Annotate && !b.cancel
+                ? m_accentInk : QColor(0xF2, 0xF2, 0xF4);
+            b.pixmap = IconRepository::pixmap(b.icon, ink, 15);
+        }
     }
 
 signals:
-    void accepted(const QRect& logicalRect);
+    void accepted(const QRect& logicalRect, janus::ui::ScreenshotAction action);
     void rejected();
 
 protected:
@@ -272,6 +323,9 @@ protected:
         raise();
         activateWindow();
         setFocus(Qt::ActiveWindowFocusReason);
+        m_cursor = mapFromGlobal(QCursor::pos());
+        m_cursorInside = rect().contains(m_cursor);
+        if (m_mode == ScreenshotMode::Region) sampleMagnifier();
     }
 
     void closeEvent(QCloseEvent* event) override {
@@ -282,18 +336,33 @@ protected:
         QWidget::closeEvent(event);
     }
 
+    void leaveEvent(QEvent* event) override {
+        m_cursorInside = false;
+        refresh();
+        QWidget::leaveEvent(event);
+    }
+
     void keyPressEvent(QKeyEvent* event) override {
         if (event->key() == Qt::Key_Escape) {
             rejectAndClose();
             return;
         }
+        const bool adjusting = m_mode == ScreenshotMode::Region && m_state == State::Adjust
+                               && validSelection();
         if (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return) {
-            if (m_mode == ScreenshotMode::Region && validSelection()) {
-                acceptAndClose(m_selection.translated(m_desktop.geometry.topLeft()));
-            } else if (m_mode == ScreenshotMode::Window
-                       && !m_windowTarget.isEmpty()) {
-                acceptAndClose(m_windowTarget);
+            if (adjusting) {
+                acceptSelection(ScreenshotAction::Annotate);
+            } else if (m_mode == ScreenshotMode::Window && !m_window.rect.isEmpty()) {
+                acceptAndClose(m_window.rect, ScreenshotAction::Annotate);
             }
+            return;
+        }
+        if (adjusting && event->matches(QKeySequence::Copy)) {
+            acceptSelection(ScreenshotAction::Copy);
+            return;
+        }
+        if (adjusting && event->matches(QKeySequence::Save)) {
+            acceptSelection(ScreenshotAction::Save);
             return;
         }
         QWidget::keyPressEvent(event);
@@ -305,44 +374,101 @@ protected:
             return;
         }
         if (event->button() != Qt::LeftButton) return;
+        const QPoint pos = event->position().toPoint();
         if (m_mode == ScreenshotMode::Window) {
             updateWindowTarget();
-            if (!m_windowTarget.isEmpty()) acceptAndClose(m_windowTarget);
+            if (!m_window.rect.isEmpty()) acceptAndClose(m_window.rect, ScreenshotAction::Annotate);
             return;
         }
-        m_dragging = true;
-        m_dragStart = event->position().toPoint();
+        if (m_state == State::Adjust) {
+            m_pressedButton = buttonAt(pos);
+            if (m_pressedButton >= 0) return;
+            m_handle = handleAt(pos);
+            if (m_handle >= 0) {
+                m_drag = Drag::Resize;
+                m_origin = m_selection;
+                return;
+            }
+            if (m_selection.contains(pos)) {
+                m_drag = Drag::Move;
+                m_moveOffset = pos - m_selection.topLeft();
+                return;
+            }
+        }
+        // 空白处按下 = 重新框选
+        m_state = State::Dragging;
+        m_drag = Drag::Create;
+        m_dragStart = pos;
         m_selection = {};
-        update();
+        refresh();
     }
 
     void mouseMoveEvent(QMouseEvent* event) override {
+        const QPoint pos = event->position().toPoint();
+        m_cursor = pos;
+        m_cursorInside = true;
         if (m_mode == ScreenshotMode::Window) {
-            Q_UNUSED(event);
             updateWindowTarget();
-            update();
+            refresh();
             return;
         }
-        if (!m_dragging) return;
-        m_selection = normalizedScreenshotRect(
-            m_dragStart, event->position().toPoint(), rect());
-        update();
+        switch (m_drag) {
+            case Drag::Create:
+                m_selection = normalizedScreenshotRect(m_dragStart, pos, rect());
+                break;
+            case Drag::Resize:
+                m_selection = resized(m_origin, m_handle, pos);
+                break;
+            case Drag::Move: {
+                QPoint topLeft = pos - m_moveOffset;
+                topLeft.setX(std::clamp(topLeft.x(), 0, std::max(0, width() - m_selection.width())));
+                topLeft.setY(std::clamp(topLeft.y(), 0, std::max(0, height() - m_selection.height())));
+                m_selection.moveTopLeft(topLeft);
+                break;
+            }
+            case Drag::None:
+                if (m_state == State::Adjust) updateHoverCursor(pos);
+                break;
+        }
+        if (m_state != State::Adjust) sampleMagnifier();
+        else if (m_drag != Drag::None) layoutToolbar();   // 拉伸 / 移动时工具条跟着走
+        refresh();
     }
 
     void mouseReleaseEvent(QMouseEvent* event) override {
-        if (m_mode != ScreenshotMode::Region || event->button() != Qt::LeftButton
-            || !m_dragging)
+        if (m_mode != ScreenshotMode::Region || event->button() != Qt::LeftButton) return;
+        const QPoint pos = event->position().toPoint();
+        if (m_pressedButton >= 0) {
+            const int pressed = std::exchange(m_pressedButton, -1);
+            if (buttonAt(pos) == pressed) {
+                const ToolButton& b = m_buttons.at(pressed);
+                if (b.cancel) rejectAndClose();
+                else acceptSelection(b.action);
+            }
             return;
-        m_dragging = false;
-        m_selection = normalizedScreenshotRect(
-            m_dragStart, event->position().toPoint(), rect());
-        if (validSelection())
-            acceptAndClose(m_selection.translated(m_desktop.geometry.topLeft()));
-        else
-            update();
+        }
+        const Drag drag = std::exchange(m_drag, Drag::None);
+        if (drag == Drag::Create)
+            m_selection = normalizedScreenshotRect(m_dragStart, pos, rect());
+        // 松手后进入调整态:选区留着,出现手柄与工具条(B4-01 adjust)。
+        m_state = validSelection() ? State::Adjust : State::Idle;
+        if (m_state == State::Idle) m_selection = {};
+        layoutToolbar();
+        updateHoverCursor(pos);
+        refresh();
     }
 
-    void paintEvent(QPaintEvent*) override {
+    void mouseDoubleClickEvent(QMouseEvent* event) override {
+        // 双击选区 = Enter(进入标注)
+        if (m_mode == ScreenshotMode::Region && m_state == State::Adjust
+            && event->button() == Qt::LeftButton
+            && m_selection.contains(event->position().toPoint()) && validSelection()) {
+            acceptSelection(ScreenshotAction::Annotate);
+        }
+    }
+
+    void paintEvent(QPaintEvent* event) override {
+        Q_UNUSED(event);
         QPainter painter(this);
         painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         for (const ScreenshotFrame& frame : m_desktop.frames) {
@@ -352,12 +478,10 @@ protected:
                               frame.image);
         }
 
-        QRect selected;
-        if (m_mode == ScreenshotMode::Window)
-            selected = m_windowTarget.translated(-m_desktop.geometry.topLeft());
-        else
-            selected = m_selection;
+        const QRect selected = m_mode == ScreenshotMode::Window
+            ? m_window.rect.translated(-m_desktop.geometry.topLeft()) : m_selection;
 
+        // 选区外压暗 50%;另一块显示器没有选区,整屏压暗。
         QPainterPath shade;
         shade.addRect(rect());
         if (!selected.isEmpty()) {
@@ -365,56 +489,66 @@ protected:
             hole.addRect(selected);
             shade = shade.subtracted(hole);
         }
-        painter.fillPath(shade, QColor(9, 13, 22, 145));
+        painter.fillPath(shade, QColor(0, 0, 0, 128));
+        painter.setRenderHint(QPainter::Antialiasing, true);
 
         if (!selected.isEmpty()) {
-            QPen cyan(QColor(58, 183, 216), 2);
-            cyan.setCosmetic(true);
-            painter.setPen(cyan);
+            // 描边画在选区外侧:区域 2px、窗口 3px。
+            const int w = m_mode == ScreenshotMode::Window ? 3 : 2;
+            painter.setPen(QPen(m_accent, w, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
             painter.setBrush(Qt::NoBrush);
-            painter.drawRect(selected.adjusted(0, 0, -1, -1));
-
-            if (m_mode == ScreenshotMode::Region) {
-                const QString dimensions = QStringLiteral("%1 × %2")
-                                               .arg(selected.width())
-                                               .arg(selected.height());
-                const QRect textRect = painter.fontMetrics().boundingRect(dimensions)
-                                           .adjusted(-8, -4, 8, 4)
-                                           .translated(selected.left(),
-                                                       std::max(4, selected.top() - 28));
-                painter.fillRect(textRect, QColor(15, 18, 24, 220));
-                painter.setPen(Qt::white);
-                painter.drawText(textRect, Qt::AlignCenter, dimensions);
-            }
+            painter.drawRect(QRectF(selected).adjusted(-w / 2.0, -w / 2.0, w / 2.0, w / 2.0));
+            if (m_mode == ScreenshotMode::Region) paintSizeChip(painter, selected);
+            else paintWindowChip(painter, selected);
         }
-
-        const QString hint = m_mode == ScreenshotMode::Region
-            ? qtTrId("拖动鼠标选择截图区域，Esc 取消")
-            : qtTrId("移动鼠标选择窗口，单击捕获，Esc 取消");
-        const QRect hintBounds = painter.fontMetrics().boundingRect(hint)
-                                     .adjusted(-14, -8, 14, 8);
-        QRect hintRect(QPoint((width() - hintBounds.width()) / 2,
-                              height() - hintBounds.height() - 24),
-                       hintBounds.size());
-        painter.fillRect(hintRect, QColor(15, 18, 24, 220));
-        painter.setPen(Qt::white);
-        painter.drawText(hintRect, Qt::AlignCenter, hint);
+        if (m_mode == ScreenshotMode::Region && m_state == State::Adjust) {
+            paintHandles(painter);
+            paintToolbar(painter);
+        }
+        if (magnifierVisible()) paintMagnifier(painter);
+        paintHint(painter);
     }
 
 private:
+    enum class State { Idle, Dragging, Adjust };
+    enum class Drag { None, Create, Resize, Move };
+    struct ToolButton {
+        ScreenshotAction action;
+        bool cancel;
+        QString label;
+        QString key;
+        QString icon;
+        QPixmap pixmap;
+        QRect rect;
+    };
+    struct HintPart {
+        QString key;
+        QString text;
+    };
+
+    static constexpr int kHandle = 10;
+    static constexpr int kMagW = 150;
+    static constexpr int kMagH = 120;
+    static constexpr int kMagFoot = 22;
+
     bool validSelection() const {
         return m_selection.width() >= kMinimumSelection
                && m_selection.height() >= kMinimumSelection;
     }
 
     void updateWindowTarget() {
-        m_windowTarget = nativeWindowRectAtCursor().intersected(m_desktop.geometry);
+        m_window = nativeWindowAtCursor();
+        m_window.rect = m_window.rect.intersected(m_desktop.geometry);
     }
 
-    void acceptAndClose(QRect logicalRect) {
+    void acceptSelection(ScreenshotAction action) {
+        acceptAndClose(m_selection.translated(m_desktop.geometry.topLeft()), action);
+    }
+
+    void acceptAndClose(QRect logicalRect, ScreenshotAction action) {
         if (m_resolved) return;
         m_resolved = true;
-        emit accepted(logicalRect.normalized().intersected(m_desktop.geometry));
+        emit accepted(logicalRect.normalized().intersected(m_desktop.geometry), action);
         close();
     }
 
@@ -425,12 +559,399 @@ private:
         close();
     }
 
+    QRect selectedRect() const {
+        return m_mode == ScreenshotMode::Window
+            ? m_window.rect.translated(-m_desktop.geometry.topLeft()) : m_selection;
+    }
+
+    // 只重画变动的部分(规则 5):选区只重画新旧边框之间的一圈(内部像素没变),
+    // 再加上芯片 / 工具条 / 放大镜 / 提示条的新旧位置;什么都没变就不重画。
+    void refresh() {
+        const QRect sel = selectedRect();
+        const QRegion overlays = overlayRegion();
+        QRegion dirty;
+        if (overlays != m_lastOverlays) dirty = overlays.united(m_lastOverlays);
+        // 状态切换(拖动 → 调整)时手柄出现在边框上,即使选区没动也要重画那一圈。
+        if (sel != m_lastSel || m_state != m_lastState) {
+            const auto outer = [](const QRect& r) {
+                return r.isEmpty() ? QRegion() : QRegion(r.adjusted(-kHandle, -kHandle, kHandle, kHandle));
+            };
+            QRegion ring = outer(sel).united(outer(m_lastSel));
+            if (!sel.isEmpty() && !m_lastSel.isEmpty()) {
+                const QRect inner = sel.adjusted(kHandle, kHandle, -kHandle, -kHandle)
+                    .intersected(m_lastSel.adjusted(kHandle, kHandle, -kHandle, -kHandle));
+                if (!inner.isEmpty()) ring -= inner;
+            }
+            dirty += ring;
+            // 重叠在选区内部的浮层也要补画
+            dirty += overlays.united(m_lastOverlays);
+        }
+        if (!dirty.isEmpty()) update(dirty);
+        m_lastSel = sel;
+        m_lastOverlays = overlays;
+        m_lastState = m_state;
+    }
+
+    QRegion overlayRegion() const {
+        QRegion region;
+        const QRect selected = selectedRect();
+        if (!selected.isEmpty()) region += chipRect(selected).adjusted(-2, -2, 2, 2);
+        if (m_state == State::Adjust) region += m_toolbar.adjusted(-2, -2, 2, 2);
+        if (magnifierVisible()) region += magnifierRect().adjusted(-2, -2, 2, 2);
+        region += hintRect().adjusted(-2, -2, 2, 2);
+        return region;
+    }
+
+    // ---- 几何 ----
+    QRect screenRectAt(const QPoint& local) const {
+        const QPoint global = local + m_desktop.geometry.topLeft();
+        for (const ScreenshotFrame& frame : m_desktop.frames)
+            if (frame.geometry.contains(global))
+                return frame.geometry.translated(-m_desktop.geometry.topLeft());
+        return rect();
+    }
+
+    qreal dprFor(const QRect& local) const {
+        const QRect global = local.translated(m_desktop.geometry.topLeft());
+        qreal dpr = 1.0;
+        for (const ScreenshotFrame& frame : m_desktop.frames)
+            if (!frame.image.isNull() && frame.geometry.intersects(global))
+                dpr = std::max(dpr, saneDpr(frame));
+        return dpr;
+    }
+
+    QString sizeText(const QRect& selected) const {
+        const qreal dpr = dprFor(selected);
+        return QStringLiteral("%1 × %2").arg(qRound(selected.width() * dpr))
+                                         .arg(qRound(selected.height() * dpr));
+    }
+
+    QRect chipRect(const QRect& selected) const {
+        if (m_mode == ScreenshotMode::Window) {
+            const QFontMetrics title(m_uiBold);
+            const QFontMetrics mono(m_mono);
+            const int w = 20 + title.horizontalAdvance(elidedTitle()) + 8
+                          + mono.horizontalAdvance(windowSizeText());
+            return QRect(selected.left() + 12, selected.top() + 12, w, 26);
+        }
+        const QFontMetrics mono(m_mono);
+        const int w = mono.horizontalAdvance(sizeText(selected)) + 16;
+        const QRect screen = screenRectAt(selected.topLeft());
+        int y = selected.top() - 30;
+        if (y < screen.top() + 4) y = selected.top() + 6;   // 贴屏幕顶边时放进选区内
+        return QRect(selected.left(), y, w, 24);
+    }
+
+    QString windowSizeText() const {
+        return QStringLiteral("%1 × %2").arg(m_window.physical.width()).arg(m_window.physical.height());
+    }
+
+    QString elidedTitle() const {
+        return QFontMetrics(m_uiBold).elidedText(m_window.title, Qt::ElideRight, 420);
+    }
+
+    QList<QPoint> handlePoints() const {
+        const QRect& s = m_selection;
+        const int l = s.left(), t = s.top(), r = s.left() + s.width(), b = s.top() + s.height();
+        const int cx = l + s.width() / 2, cy = t + s.height() / 2;
+        return {{l, t}, {cx, t}, {r, t}, {l, cy}, {r, cy}, {l, b}, {cx, b}, {r, b}};
+    }
+
+    int handleAt(const QPoint& pos) const {
+        const QList<QPoint> points = handlePoints();
+        for (int i = 0; i < points.size(); ++i)
+            if (std::abs(pos.x() - points[i].x()) <= kHandle - 2
+                && std::abs(pos.y() - points[i].y()) <= kHandle - 2)
+                return i;
+        return -1;
+    }
+
+    QRect resized(const QRect& origin, int handle, const QPoint& pos) const {
+        int l = origin.left(), t = origin.top();
+        int r = origin.left() + origin.width(), b = origin.top() + origin.height();
+        // 0 TL  1 T  2 TR  3 L  4 R  5 BL  6 B  7 BR
+        if (handle == 0 || handle == 3 || handle == 5) l = pos.x();
+        if (handle == 2 || handle == 4 || handle == 7) r = pos.x();
+        if (handle == 0 || handle == 1 || handle == 2) t = pos.y();
+        if (handle == 5 || handle == 6 || handle == 7) b = pos.y();
+        return normalizedScreenshotRect(QPoint(l, t), QPoint(r, b), rect());
+    }
+
+    void updateHoverCursor(const QPoint& pos) {
+        if (m_mode != ScreenshotMode::Region || m_state != State::Adjust) {
+            setCursor(Qt::CrossCursor);
+            return;
+        }
+        const int hover = buttonAt(pos);
+        if (hover != m_hoverButton) {
+            m_hoverButton = hover;
+            update(m_toolbar.adjusted(-2, -2, 2, 2));
+        }
+        if (hover >= 0) { setCursor(Qt::PointingHandCursor); return; }
+        switch (handleAt(pos)) {
+            case 0: case 7: setCursor(Qt::SizeFDiagCursor); return;
+            case 2: case 5: setCursor(Qt::SizeBDiagCursor); return;
+            case 1: case 6: setCursor(Qt::SizeVerCursor); return;
+            case 3: case 4: setCursor(Qt::SizeHorCursor); return;
+            default: break;
+        }
+        setCursor(m_selection.contains(pos) ? Qt::SizeAllCursor : Qt::CrossCursor);
+    }
+
+    // 工具条贴选区右下(下方放不下就放上方,再不行放进选区内)。
+    void layoutToolbar() {
+        if (m_state != State::Adjust) { m_toolbar = {}; return; }
+        const QFontMetrics ui(m_ui);
+        const QFontMetrics mono(m_monoSmall);
+        int x = 4;
+        for (ToolButton& b : m_buttons) {
+            const int w = 10 + 15 + 6 + ui.horizontalAdvance(b.label) + 6 + mono.horizontalAdvance(b.key) + 10;
+            b.rect = QRect(x, 4, w, 30);
+            x += w + 2;
+        }
+        const QSize size(x - 2 + 4, 38);
+        const QRect screen = screenRectAt(m_selection.center());
+        const int right = m_selection.left() + m_selection.width();
+        const int bottom = m_selection.top() + m_selection.height();
+        int left = std::max(screen.left() + 4, right - size.width());
+        int top = bottom + 10;
+        if (top + size.height() > screen.bottom() - 4) top = m_selection.top() - 10 - size.height();
+        if (top < screen.top() + 4) top = bottom - 10 - size.height();
+        m_toolbar = QRect(QPoint(left, top), size);
+        for (ToolButton& b : m_buttons) b.rect.translate(m_toolbar.topLeft());
+    }
+
+    int buttonAt(const QPoint& pos) const {
+        if (m_state != State::Adjust || !m_toolbar.contains(pos)) return -1;
+        for (int i = 0; i < m_buttons.size(); ++i)
+            if (m_buttons[i].rect.contains(pos)) return i;
+        return -1;
+    }
+
+    bool magnifierVisible() const {
+        return m_mode == ScreenshotMode::Region && m_state != State::Adjust && m_cursorInside
+               && !m_magnified.isNull();
+    }
+
+    QRect magnifierRect() const {
+        const QRect screen = screenRectAt(m_cursor);
+        const QSize size(kMagW, kMagH + kMagFoot);
+        int x = m_cursor.x() + 20;
+        int y = m_cursor.y() + 20;
+        if (x + size.width() > screen.right()) x = m_cursor.x() - 20 - size.width();
+        if (y + size.height() > screen.bottom()) y = m_cursor.y() - 20 - size.height();
+        return QRect(QPoint(x, y), size);
+    }
+
+    // 放大镜取样:光标处 15 × 12 个物理像素放大 10 倍(B4-01 drag)。
+    void sampleMagnifier() {
+        m_magnified = {};
+        const QPoint global = m_cursor + m_desktop.geometry.topLeft();
+        for (const ScreenshotFrame& frame : m_desktop.frames) {
+            if (frame.image.isNull() || !frame.geometry.contains(global)) continue;
+            const qreal dpr = saneDpr(frame);
+            const QPoint phys(int(std::floor((global.x() - frame.geometry.left()) * dpr)),
+                              int(std::floor((global.y() - frame.geometry.top()) * dpr)));
+            const QRect source(phys.x() - 7, phys.y() - 6, 15, 12);
+            QImage sample(source.size(), QImage::Format_RGB32);
+            sample.fill(Qt::black);
+            const QRect clipped = source.intersected(frame.image.rect());
+            if (!clipped.isEmpty()) {
+                QPainter p(&sample);
+                p.drawImage(clipped.topLeft() - source.topLeft(), frame.image, clipped);
+            }
+            m_magnified = sample;
+            m_magPhys = phys;
+            m_magColor = frame.image.rect().contains(phys) ? frame.image.pixelColor(phys) : QColor(Qt::black);
+            return;
+        }
+    }
+
+    QList<HintPart> hintParts() const {
+        if (m_mode == ScreenshotMode::Window)
+            return {{{}, qtTrId("移动鼠标选择窗口，单击捕获，Esc 取消")}};
+        if (m_state == State::Adjust)
+            return {{{}, qtTrId("拖动手柄调整选区")},
+                    {QStringLiteral("Enter"), qtTrId("进入标注")},
+                    {QStringLiteral("Esc"), qtTrId("取消")}};
+        return {{{}, qtTrId("拖动鼠标选择截图区域，Esc 取消")}};
+    }
+
+    QRect hintRect() const {
+        const QFontMetrics ui(m_ui);
+        const QFontMetrics mono(m_monoSmall);
+        int w = 16 + 16;
+        for (const HintPart& part : hintParts()) {
+            w += 12 + ui.horizontalAdvance(part.text);
+            if (!part.key.isEmpty()) w += mono.horizontalAdvance(part.key) + 10 + 6;
+        }
+        w += 16;
+        const QRect screen = screenRectAt(m_cursorInside ? m_cursor : QPoint(width() / 2, height() / 2));
+        return QRect(screen.left() + (screen.width() - w) / 2, screen.bottom() - 60 - 34, w, 34);
+    }
+
+    // ---- 绘制 ----
+    void paintChipBackground(QPainter& p, const QRect& r, qreal radius, int alpha) const {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(18, 20, 23, alpha));
+        p.drawRoundedRect(r, radius, radius);
+    }
+
+    void paintSizeChip(QPainter& p, const QRect& selected) const {
+        const QRect r = chipRect(selected);
+        paintChipBackground(p, r, 6, 224);
+        p.setFont(m_mono);
+        p.setPen(QColor(0xF2, 0xF2, 0xF4));
+        p.drawText(r, Qt::AlignCenter, sizeText(selected));
+    }
+
+    void paintWindowChip(QPainter& p, const QRect& selected) const {
+        if (m_window.title.isEmpty() && m_window.physical.isEmpty()) return;
+        const QRect r = chipRect(selected);
+        paintChipBackground(p, r, 6, 230);
+        p.setFont(m_uiBold);
+        p.setPen(QColor(0xF2, 0xF2, 0xF4));
+        const QString title = elidedTitle();
+        const int tw = QFontMetrics(m_uiBold).horizontalAdvance(title);
+        p.drawText(QRect(r.left() + 10, r.top(), tw, r.height()), Qt::AlignVCenter, title);
+        p.setFont(m_mono);
+        p.setPen(QColor(0xA9, 0xAC, 0xB5));
+        p.drawText(QRect(r.left() + 10 + tw + 8, r.top(), r.width(), r.height()),
+                   Qt::AlignVCenter, windowSizeText());
+    }
+
+    void paintHandles(QPainter& p) const {
+        p.setBrush(Qt::white);
+        p.setPen(QPen(m_accent, 1.5));
+        for (const QPoint& pt : handlePoints())
+            p.drawRect(QRectF(pt.x() - kHandle / 2.0, pt.y() - kHandle / 2.0, kHandle, kHandle));
+    }
+
+    void paintToolbar(QPainter& p) const {
+        if (m_toolbar.isEmpty()) return;
+        paintChipBackground(p, m_toolbar, 10, 235);
+        for (int i = 0; i < m_buttons.size(); ++i) {
+            const ToolButton& b = m_buttons[i];
+            const bool primary = b.action == ScreenshotAction::Annotate && !b.cancel;
+            if (primary || i == m_hoverButton) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(primary ? m_accent : QColor(255, 255, 255, 30));
+                p.drawRoundedRect(b.rect, 7, 7);
+            }
+            const QColor ink = primary ? m_accentInk : QColor(0xF2, 0xF2, 0xF4);
+            int x = b.rect.left() + 10;
+            p.drawPixmap(QRect(x, b.rect.center().y() - 7, 15, 15), b.pixmap);
+            x += 15 + 6;
+            p.setFont(primary ? m_uiBold : m_ui);
+            p.setPen(ink);
+            const int lw = QFontMetrics(primary ? m_uiBold : m_ui).horizontalAdvance(b.label);
+            p.drawText(QRect(x, b.rect.top(), lw, b.rect.height()), Qt::AlignVCenter, b.label);
+            x += lw + 6;
+            QColor keyInk = ink;
+            keyInk.setAlphaF(0.75);
+            p.setFont(m_monoSmall);
+            p.setPen(keyInk);
+            p.drawText(QRect(x, b.rect.top(), b.rect.right() - x, b.rect.height()),
+                       Qt::AlignVCenter, b.key);
+        }
+    }
+
+    void paintMagnifier(QPainter& p) const {
+        const QRect r = magnifierRect();
+        QPainterPath clip;
+        clip.addRoundedRect(r, 10, 10);
+        p.save();
+        p.setClipPath(clip, Qt::IntersectClip);
+        p.fillRect(r, QColor(18, 20, 23, 235));
+        const QRect zoom(r.topLeft(), QSize(kMagW, kMagH));
+        p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+        p.drawImage(zoom, m_magnified);
+        p.setPen(QPen(QColor(0, 0, 0, 30), 1));
+        for (int x = zoom.left() + 10; x < zoom.right(); x += 10) p.drawLine(x, zoom.top(), x, zoom.bottom());
+        for (int y = zoom.top() + 10; y < zoom.bottom(); y += 10) p.drawLine(zoom.left(), y, zoom.right(), y);
+        // 当前像素:深色 + 白色双描边
+        const QRectF cell(zoom.left() + 70, zoom.top() + 60, 10, 10);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(0x12, 0x17, 0x22), 1.5));
+        p.drawRect(cell);
+        p.setPen(QPen(Qt::white, 1));
+        p.drawRect(cell.adjusted(-1.5, -1.5, 1.5, 1.5));
+        // 底行:物理坐标 · 色块 + 十六进制
+        const QRect foot(r.left() + 8, zoom.bottom() + 1, kMagW - 16, kMagFoot);
+        p.setFont(m_monoSmall);
+        p.setPen(QColor(0xF2, 0xF2, 0xF4));
+        p.drawText(foot, Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("%1, %2").arg(m_magPhys.x()).arg(m_magPhys.y()));
+        const QString hex = m_magColor.name(QColor::HexRgb).toUpper();
+        const int hw = QFontMetrics(m_monoSmall).horizontalAdvance(hex);
+        p.drawText(foot, Qt::AlignRight | Qt::AlignVCenter, hex);
+        const QRect swatch(foot.right() - hw - 4 - 9, foot.center().y() - 4, 9, 9);
+        p.fillRect(swatch, m_magColor);
+        p.setPen(QPen(QColor(0xA9, 0xAC, 0xB5), 1));
+        p.drawRect(swatch.adjusted(0, 0, -1, -1));
+        p.restore();
+    }
+
+    void paintHint(QPainter& p) const {
+        const QRect r = hintRect();
+        paintChipBackground(p, r, r.height() / 2.0, 230);
+        int x = r.left() + 16;
+        const QString icon = m_mode == ScreenshotMode::Window ? QStringLiteral("win-max")
+                                                              : QStringLiteral("screenshot");
+        p.drawPixmap(QRect(x, r.center().y() - 8, 16, 16), IconRepository::pixmap(icon, m_accent, 16));
+        x += 16;
+        const QFontMetrics ui(m_ui);
+        const QFontMetrics mono(m_monoSmall);
+        bool first = true;
+        for (const HintPart& part : hintParts()) {
+            x += 12;
+            if (!part.key.isEmpty()) {
+                const QRect cap(x, r.center().y() - 9, mono.horizontalAdvance(part.key) + 10, 18);
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor(242, 242, 244, 90), 1));
+                p.drawRoundedRect(QRectF(cap).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+                p.setFont(m_monoSmall);
+                p.setPen(QColor(0xF2, 0xF2, 0xF4));
+                p.drawText(cap, Qt::AlignCenter, part.key);
+                x += cap.width() + 6;
+            }
+            p.setFont(m_ui);
+            p.setPen(first ? QColor(0xF2, 0xF2, 0xF4) : QColor(0xA9, 0xAC, 0xB5));
+            const int tw = ui.horizontalAdvance(part.text);
+            p.drawText(QRect(x, r.top(), tw, r.height()), Qt::AlignVCenter, part.text);
+            x += tw;
+            first = false;
+        }
+    }
+
     ScreenshotDesktop m_desktop;
     ScreenshotMode m_mode;
+    State m_state = State::Idle;
+    Drag m_drag = Drag::None;
     QPoint m_dragStart;
+    QPoint m_moveOffset;
     QRect m_selection;
-    QRect m_windowTarget;
-    bool m_dragging = false;
+    QRect m_origin;
+    int m_handle = -1;
+    WindowHit m_window;
+    QList<ToolButton> m_buttons;
+    QRect m_toolbar;
+    int m_hoverButton = -1;
+    int m_pressedButton = -1;
+    QPoint m_cursor;
+    bool m_cursorInside = false;
+    QImage m_magnified;
+    QPoint m_magPhys;
+    QColor m_magColor;
+    QRect m_lastSel;
+    QRegion m_lastOverlays;
+    State m_lastState = State::Idle;
+    QColor m_accent;
+    QColor m_accentInk;
+    QFont m_mono;
+    QFont m_monoSmall;
+    QFont m_ui;
+    QFont m_uiBold;
     bool m_resolved = false;
 };
 
@@ -506,7 +1027,7 @@ void ScreenshotCapture::acquire(quint64 generation) {
     auto* overlay = new ScreenshotOverlay(m_desktop, m_mode);
     m_overlay = overlay;
     connect(overlay, &ScreenshotOverlay::accepted, this,
-            [this](const QRect& rect) { finishCapture(rect); });
+            [this](const QRect& rect, ScreenshotAction action) { finishCapture(rect, action); });
     connect(overlay, &ScreenshotOverlay::rejected, this,
             &ScreenshotCapture::finishCancelled);
     connect(overlay, &QObject::destroyed, this, [this, overlay] {
@@ -517,7 +1038,7 @@ void ScreenshotCapture::acquire(quint64 generation) {
     overlay->show();
 }
 
-void ScreenshotCapture::finishCapture(const QRect& logicalRect) {
+void ScreenshotCapture::finishCapture(const QRect& logicalRect, ScreenshotAction action) {
     if (!m_active) return;
     const QImage image = m_desktop.crop(logicalRect);
     if (image.isNull()) {
@@ -533,7 +1054,8 @@ void ScreenshotCapture::finishCapture(const QRect& logicalRect) {
         m_overlay->close();
     }
     restoreOwner();
-    emit captured(image);
+    if (action == ScreenshotAction::Annotate) emit captured(image);
+    else emit captureRequested(image, action);
 }
 
 void ScreenshotCapture::finishCancelled() {

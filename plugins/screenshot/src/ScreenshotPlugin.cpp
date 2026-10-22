@@ -16,12 +16,15 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPointer>
+#include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QStatusBar>
 #include <QTimer>
@@ -31,6 +34,7 @@
 
 namespace {
 
+using janus::ui::ScreenshotAction;
 using janus::ui::ScreenshotSession;
 using janus::ui::ScreenshotMode;
 
@@ -52,6 +56,11 @@ QWidget* mainWindowParent() {
     for (QWidget* widget : QApplication::topLevelWidgets())
         if (qobject_cast<QMainWindow*>(widget)) return widget;
     return nullptr;
+}
+
+void showStatus(QWidget* owner, const QString& text, int timeoutMs) {
+    if (auto* window = qobject_cast<QMainWindow*>(owner))
+        window->statusBar()->showMessage(text, timeoutMs);
 }
 
 QString storeCapture(const QImage& image, QString* error) {
@@ -282,6 +291,17 @@ private:
                              [this, owner](const QImage& image) {
                                  importCapture(owner, image);
                              });
+            // B4-01 选区工具条:「复制」只进剪贴板;「保存…」另存到用户选的位置。
+            // 两者都不切换当前图片。
+            QObject::connect(capture, &ScreenshotSession::captureRequested, owner,
+                             [this, owner](const QImage& image, ScreenshotAction action) {
+                                 if (action == ScreenshotAction::Copy) {
+                                     QGuiApplication::clipboard()->setImage(image);
+                                     showStatus(owner, qtTrId("截图已复制到剪贴板"), 3000);
+                                 } else {
+                                     saveCaptureAs(owner, image);
+                                 }
+                             });
             QObject::connect(capture, &ScreenshotSession::failed, owner,
                              [owner](const QString& message) {
                                  QMessageBox::warning(owner, qtTrId("截图失败"),
@@ -289,6 +309,38 @@ private:
                              });
         }
         m_capture->begin(mode);
+    }
+
+    void saveCaptureAs(QWidget* owner, const QImage& image) {
+        if (image.isNull()) return;
+        const QString name = qtTrId("截图 %1.png").arg(
+            QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hhmmss")));
+        const QString path = QFileDialog::getSaveFileName(
+            owner, qtTrId("保存截图"),
+            QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation))
+                .absoluteFilePath(name),
+            qtTrId("PNG 图片 (*.png);;JPEG 图片 (*.jpg *.jpeg)"));
+        if (path.isEmpty()) return;
+        // 大图压缩放到工作线程(共享重活配额),界面不卡。
+        auto* watcher = new QFutureWatcher<bool>(owner);
+        QPointer<QWidget> guardedOwner(owner);
+        QObject::connect(watcher, &QFutureWatcher<bool>::finished, watcher,
+                         [watcher, guardedOwner, path] {
+            const bool ok = watcher->result();
+            watcher->deleteLater();
+            if (!guardedOwner) return;
+            if (ok)
+                showStatus(guardedOwner, qtTrId("截图已保存：%1").arg(QDir::toNativeSeparators(path)), 5000);
+            else
+                QMessageBox::warning(guardedOwner, qtTrId("截图失败"),
+                                     qtTrId("无法保存文件：%1").arg(QDir::toNativeSeparators(path)));
+        });
+        watcher->setFuture(QtConcurrent::run([image, path] {
+            janus::base::HeavyWorkPermit permit;
+            const QString suffix = QFileInfo(path).suffix().toLower();
+            const bool jpeg = suffix == QStringLiteral("jpg") || suffix == QStringLiteral("jpeg");
+            return image.save(path, jpeg ? "JPG" : "PNG", jpeg ? 92 : -1);
+        }));
     }
 
     void importCapture(QWidget* owner, const QImage& image) {

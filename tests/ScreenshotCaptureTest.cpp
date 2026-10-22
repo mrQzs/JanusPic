@@ -134,6 +134,9 @@ void ScreenshotCaptureTest::regionDragReturnsOnlySelection() {
     QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, QPoint(60, 45));
     QTest::mouseMove(overlay, QPoint(10, 5));
     QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, QPoint(10, 5));
+    // B4-01:松手后进入调整态(手柄 + 工具条),Enter = 标注。
+    QCOMPARE(captured.count(), 0);
+    QTest::keyClick(overlay, Qt::Key_Return);
 
     QTRY_COMPARE(captured.count(), 1);
     QCOMPARE(captured.at(0).at(0).value<QImage>().size(), QSize(50, 40));

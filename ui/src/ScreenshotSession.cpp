@@ -13,6 +13,8 @@ ScreenshotSession::ScreenshotSession(QWidget* owner, QObject* parent)
     : QObject(parent), d(std::make_unique<Private>(owner)) {
     connect(&d->capture, &ScreenshotCapture::captured,
             this, &ScreenshotSession::captured);
+    connect(&d->capture, &ScreenshotCapture::captureRequested,
+            this, &ScreenshotSession::captureRequested);
     connect(&d->capture, &ScreenshotCapture::cancelled,
             this, &ScreenshotSession::cancelled);
     connect(&d->capture, &ScreenshotCapture::failed,

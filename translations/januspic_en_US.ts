@@ -4193,6 +4193,46 @@
         <source></source>
         <translation>Found %1 QR code(s) in this image</translation>
     </message>
+    <message id="保存…">
+        <location filename="../ui/src/ScreenshotCapture.cpp"/>
+        <source></source>
+        <translation>Save…</translation>
+    </message>
+    <message id="拖动手柄调整选区">
+        <location filename="../ui/src/ScreenshotCapture.cpp"/>
+        <source></source>
+        <translation>Drag the handles to adjust</translation>
+    </message>
+    <message id="进入标注">
+        <location filename="../ui/src/ScreenshotCapture.cpp"/>
+        <source></source>
+        <translation>Annotate</translation>
+    </message>
+    <message id="截图已复制到剪贴板">
+        <location filename="../ui/src/ScreenshotPlugin.cpp"/>
+        <source></source>
+        <translation>Screenshot copied to the clipboard</translation>
+    </message>
+    <message id="截图 %1.png">
+        <location filename="../ui/src/ScreenshotPlugin.cpp"/>
+        <source></source>
+        <translation>Screenshot %1.png</translation>
+    </message>
+    <message id="保存截图">
+        <location filename="../ui/src/ScreenshotPlugin.cpp"/>
+        <source></source>
+        <translation>Save screenshot</translation>
+    </message>
+    <message id="PNG 图片 (*.png);;JPEG 图片 (*.jpg *.jpeg)">
+        <location filename="../ui/src/ScreenshotPlugin.cpp"/>
+        <source></source>
+        <translation>PNG image (*.png);;JPEG image (*.jpg *.jpeg)</translation>
+    </message>
+    <message id="截图已保存：%1">
+        <location filename="../ui/src/ScreenshotPlugin.cpp"/>
+        <source></source>
+        <translation>Screenshot saved: %1</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
