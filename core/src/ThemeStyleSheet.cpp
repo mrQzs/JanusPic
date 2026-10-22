@@ -276,6 +276,7 @@ QToolButton[janusQuickBtn="true"]:disabled, QPushButton[janusQuickBtn="true"]:di
 /* Qt 把工具栏 padding-left 当四边统一边距(PM_ToolBarFrameWidth):7px + 30 高按钮 = 设计 44 高。 */
 QToolBar#quickBar { background: %chrome%; border: none; border-bottom: 1px solid %hairline%; padding: 7px; spacing: 2px; }
 #quickBar QToolButton { color: %text%; }
+#quickBar QToolButton:disabled { color: %text-faint%; }   /* 需压过上一条的 ID 选择器 */
 #quickBar QToolButton:focus { border: 1px solid %accent-ring%; }
 /* chrome 底(#F3F3F4)上 surface.hover 几乎看不出,悬停 / 按下改半透明洗色(设计 .tb:hover)。 */
 #quickBar QToolButton[janusQuickBtn="true"]:hover   { background: %hover-wash%; }
@@ -313,6 +314,15 @@ QToolBar#quickBar { background: %chrome%; border: none; border-bottom: 1px solid
 #quickBar QToolButton#qbMode::menu-indicator { image: url(%chevron-faint%); }
 #quickBar QToolButton#qbMore::menu-indicator, #quickBar QToolButton#qbEdit::menu-indicator { image: url(%chevron-ink%); }
 #quickBar QToolButton#qbEdit::menu-indicator:disabled { image: url(%chevron-faint%); }
+/* 使用模式的下拉工具(截图 ▾ / 输出 ▾ / AI 修图 ▾):右侧留出 chevron,居中贴右。 */
+#quickBar QToolButton[janusQuickBtn="true"][janusModeMenu="true"] { padding-right: 22px; }
+#quickBar QToolButton[janusModeMenu="true"]::menu-indicator {
+    image: url(%chevron-ink%); subcontrol-origin: padding; subcontrol-position: center right;
+    width: 12px; height: 12px; right: 6px;
+}
+#quickBar QToolButton[janusModeMenu="true"]::menu-indicator:disabled { image: url(%chevron-faint%); }
+/* 模式菜单:当前模式行强调字 + 600(行首有模式图标时 Qt 不画勾,靠字色标明)。 */
+QMenu#dailyModeMenu::item:checked { color: %accent-ink%; font-weight: 600; }
 /* 细分隔线:工具栏 strong 发丝;状态栏段间分隔取状态栏墨色的弱化值。 */
 QFrame#qbSep { background-color: %hairline-strong%; border: none; margin: 9px 0; }
 QFrame#sbSep { background-color: %status-sep%; border: none; margin: 0px; }

@@ -4059,6 +4059,141 @@
         <source></source>
         <translation>Viewing local images never goes online; opening web images, update checks and model downloads only happen when you start them.</translation>
     </message>
+    <message id="打开图片、快速翻阅，偶尔编辑">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Open images, flip through quickly, edit now and then</translation>
+    </message>
+    <message id="截图与办公">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Capture &amp; office</translation>
+    </message>
+    <message id="标注打码、提取文字、整理成文档">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Annotate and redact, extract text, turn into documents</translation>
+    </message>
+    <message id="整理与选片">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Organize &amp; cull</translation>
+    </message>
+    <message id="浏览照片、对比挑选、整理文件">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Browse photos, compare and pick, organize files</translation>
+    </message>
+    <message id="修图与创作">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Retouch &amp; create</translation>
+    </message>
+    <message id="调整画面、添加效果、使用本地 AI">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Adjust images, add effects, use local AI</translation>
+    </message>
+    <message id="漫画与长图">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Comics &amp; long images</translation>
+    </message>
+    <message id="阅读压缩包、双页漫画和单张长图">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Read archives, two-page comics and long single images</translation>
+    </message>
+    <message id="批量处理与输出">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Batch &amp; export</translation>
+    </message>
+    <message id="一次处理多张图，统一尺寸和格式">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Process many images at once with one size and format</translation>
+    </message>
+    <message id="马赛克">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Mosaic</translation>
+    </message>
+    <message id="提取文字">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Extract text</translation>
+    </message>
+    <message id="输出">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Output</translation>
+    </message>
+    <message id="安全另存为…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Safe save as…</translation>
+    </message>
+    <message id="图片转 PDF…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Images to PDF…</translation>
+    </message>
+    <message id="打印…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Print…</translation>
+    </message>
+    <message id="收藏">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Favorite</translation>
+    </message>
+    <message id="滤镜">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Filters</translation>
+    </message>
+    <message id="AI 修图">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>AI retouch</translation>
+    </message>
+    <message id="前后对比">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Before / after</translation>
+    </message>
+    <message id="安全另存">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Safe save</translation>
+    </message>
+    <message id="格式转换">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Convert format</translation>
+    </message>
+    <message id="使用模式：%1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Usage mode: %1</translation>
+    </message>
+    <message id="此模式的工具栏暂不支持自定义">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>The toolbar of this mode cannot be customized yet</translation>
+    </message>
+    <message id="已切换到「%1」">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Switched to “%1”</translation>
+    </message>
+    <message id="%1 · 插件未加载">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>%1 · plugin not loaded</translation>
+    </message>
     <message id="关于 JanusPic">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="82"/>
         <location filename="../ui/src/MainWindow.cpp" line="3946"/>

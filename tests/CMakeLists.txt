@@ -701,7 +701,7 @@ if(WIN32)
     set_tests_properties(MainWindowPixelStorageD3D11 PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;JANUS_TEST_NATIVE_RHI=set:1;QSG_RHI_PREFER_SOFTWARE_RENDERER=set:1;QT_FORCE_STDERR_LOGGING=set:1")
 endif()
-foreach(_daily_test DailyMode Unsaved)
+foreach(_daily_test DailyMode Unsaved UsageMode)
     add_executable(tMainWindow${_daily_test} MainWindow${_daily_test}Test.cpp)
     target_link_libraries(tMainWindow${_daily_test} PRIVATE janus::janus-ui
         janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)

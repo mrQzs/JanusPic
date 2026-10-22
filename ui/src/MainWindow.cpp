@@ -876,10 +876,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
     connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
     connect(m_stateView, &StateView::dailyModeSelected, this, [this]() {
-        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
-            cfg->set(QStringLiteral("ui/usageMode"), QStringLiteral("daily"));
-            cfg->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
-        }
+        setUsageMode(UsageMode::Daily);
         if (m_statusBar)
             m_statusBar->showMessage(qtTrId("已选择日常看图模式"), 2500);
     });
@@ -939,6 +936,12 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 refreshQuickEditActions();
                 if (m_quickEditMenu) {
                     menu.addActions(m_quickEditMenu->actions());
+                    menu.addSeparator();
+                }
+                // 设计稿 B2-09:固定编辑区段之后是当前模式的动作(至多 3 项,只列
+                // 已注册的),分隔线隔开即可,不加区段标题(AGENTS.md 规则 6)。
+                if (const auto modeActions = modeContextActions(); !modeActions.isEmpty()) {
+                    menu.addActions(modeActions);
                     menu.addSeparator();
                 }
                 const auto addDailyAction = [&menu, this](const QString& key) {
@@ -2196,9 +2199,20 @@ void MainWindow::buildMenus() {
     addAction(slideshowAct);
 
     auto* compareAct = m_viewMenu->addAction(qtTrId("对比选片"));
+    compareAct->setObjectName(QStringLiteral("actCompare"));
     connect(compareAct, &QAction::triggered, this, &MainWindow::onCompare);
     auto* dualPageAct = m_viewMenu->addAction(qtTrId("双页阅读"));
+    dualPageAct->setObjectName(QStringLiteral("actDualPage"));
     connect(dualPageAct, &QAction::triggered, this, &MainWindow::onDualPage);
+    // 使用模式的专属工具按键名复用这些动作(UsageModes.h),不另建同快捷键副本。
+    m_dailyActions.insert(QStringLiteral("compare"), compareAct);
+    m_dailyActions.insert(QStringLiteral("dualPage"), dualPageAct);
+    m_dailyActions.insert(QStringLiteral("paste"), m_pasteAct);
+    m_dailyActions.insert(QStringLiteral("copyImage"), m_copyImageAct);
+    m_dailyActions.insert(QStringLiteral("print"), m_printAct);
+    m_dailyActions.insert(QStringLiteral("undo"), m_undoAct);
+    m_dailyActions.insert(QStringLiteral("redo"), m_redoAct);
+    m_dailyActions.insert(QStringLiteral("beforeAfter"), m_beforeAfterAct);
 
     m_paletteAct = m_viewMenu->addAction(qtTrId("命令面板..."));
     // Ctrl+K 为主(既有习惯);Ctrl+Shift+P 对齐设计快捷键表(P25)。
@@ -2277,22 +2291,53 @@ QWidget* MainWindow::buildQuickBar() {
         button->setPopupMode(QToolButton::InstantPopup);
         return button;
     };
+    // 使用模式(设计稿 B2-01):看图组 M1 / M3 / M5、动手组 M2 / M4 / M6,组间分隔线;
+    // 模式说明只进提示与读屏(AGENTS.md 规则 6)。勾选态由互斥动作组维持。
+    if (!m_usageModeResolved) {
+        m_usageModeResolved = true;
+        const QString stored = m_ctx && m_ctx->config()
+            ? m_ctx->config()->get(QStringLiteral("ui/usageMode")).toString() : QString();
+        m_usageMode = usageModeFromConfigId(stored).value_or(UsageMode::Daily);
+    }
+    const UsageModeInfo& current = usageModeInfo(m_usageMode);
     auto* modeMenu = new QMenu(bar);
     modeMenu->setObjectName(QStringLiteral("dailyModeMenu"));
-    auto* daily = modeMenu->addAction(qtTrId("日常看图"));
-    daily->setCheckable(true);
-    daily->setChecked(true);
+    modeMenu->setToolTipsVisible(true);
+    auto* modeGroup = new QActionGroup(modeMenu);
+    modeGroup->setExclusive(true);
+    for (const bool viewing : {true, false}) {
+        if (!viewing) modeMenu->addSeparator();
+        for (const auto& info : usageModes()) {
+            if (info.viewing != viewing) continue;
+            auto* act = modeMenu->addAction(qtTrId(info.title));
+            act->setObjectName(QStringLiteral("usageMode.") + QLatin1String(info.configId));
+            act->setCheckable(true);
+            act->setChecked(info.mode == m_usageMode);
+            act->setToolTip(qtTrId(info.summary));
+            act->setStatusTip(act->toolTip());
+            act->setProperty("dailyToolbarIcon", QLatin1String(info.iconId));
+            modeGroup->addAction(act);
+            const UsageMode mode = info.mode;
+            connect(act, &QAction::triggered, this, [this, mode] { setUsageMode(mode); });
+        }
+    }
     modeMenu->addSeparator();
     modeMenu->addAction(m_dailyActions.value(QStringLiteral("restoreDaily")));
     auto* customize = modeMenu->addAction(qtTrId("自定义工具栏…"));
     customize->setObjectName(QStringLiteral("actCustomizeDailyToolbar"));
+    if (m_usageMode != UsageMode::Daily) {
+        // 只有日常看图的工具栏可自定义;其它模式是固定预设(按模式自定义随 B2-06)。
+        customize->setEnabled(false);
+        customize->setToolTip(qtTrId("此模式的工具栏暂不支持自定义"));
+    }
     connect(customize, &QAction::triggered,
             this, &MainWindow::openDailyToolbarLayoutEditor);
-    if (m_thumbDock) modeMenu->addAction(m_thumbDock->toggleViewAction());
-    modeMenu->addAction(m_hudAct);
-    menuButton(QStringLiteral("qbMode"), qtTrId("日常看图"), modeMenu);
-    connect(daily, &QAction::triggered, this, [daily] { daily->setChecked(true); });
-    // Only the delivered mode is offered. No inactive cards for future modes.
+    // 缩略图栏 / 图像信息开关只在「视图」菜单(设计稿模式菜单只放模式与布局)。
+    auto* modeButton = menuButton(QStringLiteral("qbMode"), qtTrId(current.title), modeMenu);
+    modeButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    modeButton->setIconSize(QSize(16, 16));
+    modeButton->setAccessibleName(qtTrId("使用模式：%1").arg(qtTrId(current.title)));
+    m_quickBtnIcons.insert(modeButton, QLatin1String(current.iconId));
     bar->addSeparator();
 
     const auto add = [&](const char* key, const char* name, const char* iconId,
@@ -2318,7 +2363,23 @@ QWidget* MainWindow::buildQuickBar() {
     for (const auto& item : items)
         if (auto* action = m_dailyActions.value(QLatin1String(item.key)))
             action->setProperty("dailyToolbarIcon", QLatin1String(item.icon));
-    for (int position = 0; position < m_dailyToolbarLayout.positions.size(); ++position) {
+    // 日常看图:可自定义的日常布局(含全屏)。其它模式:与之同名同动作的通用核心
+    // (设计稿 B2-01:打开 | 上一张 下一张 | 适应 实际 缩小 放大),专属工具段在
+    // 「编辑」之后,全屏与「更多」靠右。
+    const bool dailyLayout = m_usageMode == UsageMode::Daily;
+    if (!dailyLayout) {
+        add("open", "qbOpen", "open", true);
+        bar->addSeparator();
+        add("prev", "qbPrev", "prev");
+        add("next", "qbNext", "next");
+        bar->addSeparator();
+        add("fit", "qbFit", "fit");
+        add("actual", "qbActual", "actual");
+        add("zoomOut", "qbZoomOut", "zoom-out");
+        add("zoomIn", "qbZoomIn", "zoom-in");
+    }
+    const int layoutPositions = dailyLayout ? int(m_dailyToolbarLayout.positions.size()) : 0;
+    for (int position = 0; position < layoutPositions; ++position) {
         const auto ids = m_dailyToolbarLayout.positions[position];
         if (ids.size() == 1) {
             for (const auto& item : items) {
@@ -2436,7 +2497,18 @@ QWidget* MainWindow::buildQuickBar() {
     m_quickEditButton->setIconSize(QSize(18, 18));
     m_quickBtnIcons.insert(m_quickEditButton, QStringLiteral("annotate"));
     refreshQuickEditActions();
+    if (!dailyLayout) {
+        bar->addSeparator();
+        buildModeTools(bar);
+        auto* spacer = new QWidget(bar);
+        spacer->setObjectName(QStringLiteral("qbSpacer"));
+        spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        spacer->setStyleSheet(QStringLiteral("background: transparent;"));
+        bar->addWidget(spacer);
+        add("fullscreen", "qbFull", "fullscreen");
+    }
     auto* more = new QMenu(bar);
+    m_moreMenu = more;
     more->setObjectName(QStringLiteral("dailyMoreMenu"));
     more->setToolTipsVisible(true);
     more->addAction(m_safeSaveAct);
@@ -2463,7 +2535,11 @@ QWidget* MainWindow::buildQuickBar() {
     m_paletteAct->setText(qtTrId("全部功能…"));
     more->addAction(m_paletteAct);
     menuButton(QStringLiteral("qbMore"), qtTrId("更多"), more);
+    m_modeMenu = modeMenu;
+    bar->installEventFilter(this);   // 宽度变化 → 专属工具按优先级收进「更多」
     retintQuickBar();
+    refreshModeTools();
+    updateModeToolOverflow();
     refreshDailyActions();
     return bar;
 }
@@ -2492,25 +2568,11 @@ void MainWindow::applyDailyToolbarLayout(const DailyToolbarLayout& layout) {
     if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
         cfg->set(QStringLiteral("ui/dailyToolbarLayout"),
                  DailyToolbarLayoutModel::toVariant(m_dailyToolbarLayout));
-    if (!m_dailyToolbar) return;
-
-    // Rebuild the small toolbar in place so order and visibility take effect
-    // immediately. The actions remain owned by their menus and are reused.
-    if (m_quickEditMenu) {
-        delete m_quickEditMenu;
-        m_quickEditMenu = nullptr;
-        m_quickEditActions.clear();
-        m_quickEditStatusActions.clear();
-    }
-    removeToolBar(m_dailyToolbar);
-    delete m_dailyToolbar;
-    m_dailyToolbar = nullptr;
-    m_quickEditButton = nullptr;
-    m_quickBtnIcons.clear();
-    buildQuickBar();
+    rebuildQuickBar();
 }
 
 void MainWindow::restoreDailyLayout() {
+    m_usageMode = UsageMode::Daily;   // 「恢复日常看图布局」也回到日常看图模式
     applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
     if (isFullScreen()) onActionFullScreen();
     if (m_dailyToolbar) m_dailyToolbar->show();
@@ -2599,6 +2661,193 @@ void MainWindow::refreshQuickEditActions() {
     }
 }
 
+// ---- 使用模式(设计稿 B2-01 / B2-03 / B2-09 / B2-10) ----
+
+void MainWindow::setUsageMode(UsageMode mode) {
+    // 从模式菜单选定即视为完成首次引导(与欢迎页「开始使用」同一落点)。
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
+        cfg->set(QStringLiteral("ui/usageMode"), QLatin1String(usageModeInfo(mode).configId));
+        cfg->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+    }
+    if (m_stateView) m_stateView->setDailyModePromptVisible(false);
+    if (mode == m_usageMode) return;
+    m_usageMode = mode;
+    rebuildQuickBar();
+    if (m_statusBar)
+        m_statusBar->showMessage(
+            qtTrId("已切换到「%1」").arg(qtTrId(usageModeInfo(mode).title)), 2500);
+}
+
+void MainWindow::rebuildQuickBar() {
+    if (!m_dailyToolbar) return;
+    // Rebuild the small toolbar in place so order and visibility take effect
+    // immediately. The actions remain owned by their menus and are reused;
+    // every map keyed by toolbar children is cleared before the bar is deleted.
+    if (m_quickEditMenu) {
+        delete m_quickEditMenu;
+        m_quickEditMenu = nullptr;
+        m_quickEditActions.clear();
+        m_quickEditStatusActions.clear();
+    }
+    for (const auto& connection : std::as_const(m_modeToolBindings))
+        QObject::disconnect(connection);
+    m_modeToolBindings.clear();
+    m_modeTools.clear();
+    m_moreFolded.clear();
+    const bool wasHidden = m_dailyToolbar->isHidden();   // 全屏 / 用户收起时保持收起
+    removeToolBar(m_dailyToolbar);
+    delete m_dailyToolbar;
+    m_dailyToolbar = nullptr;
+    m_quickEditButton = nullptr;
+    m_quickBtnIcons.clear();
+    buildQuickBar();
+    if (wasHidden && m_dailyToolbar) m_dailyToolbar->hide();
+}
+
+void MainWindow::buildModeTools(QToolBar* bar) {
+    for (const ModeTool& tool : modeTools(m_usageMode)) {
+        const QString id = QLatin1String(tool.id);
+        const QString title = qtTrId(tool.title);
+        auto* button = new QToolButton(bar);
+        button->setObjectName(QStringLiteral("qbTool_") + id);
+        button->setProperty("janusQuickBtn", true);
+        button->setAutoRaise(true);
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->setToolButtonStyle(tool.textBeside ? Qt::ToolButtonTextBesideIcon
+                                                   : Qt::ToolButtonIconOnly);
+        auto* proxy = new QAction(title, button);
+        proxy->setObjectName(QStringLiteral("modeTool.") + id);
+        button->setDefaultAction(proxy);
+        button->setAccessibleName(title);
+        const auto bindProxy = [this](QAction* p, const char* action, const char* command) {
+            if (action) p->setProperty("modeAction", QLatin1String(action));
+            if (command) p->setProperty("modeCommand", QLatin1String(command));
+            connect(p, &QAction::triggered, this, [this, p] { triggerModeTool(p); });
+        };
+        if (tool.menu.empty()) {
+            bindProxy(proxy, tool.action, tool.command);
+        } else {
+            // 下拉工具(截图 ▾ / 输出 ▾ / AI 修图 ▾):单击即展开,子项各自绑定目标。
+            auto* menu = new QMenu(title, button);
+            menu->setObjectName(QStringLiteral("modeToolMenu.") + id);
+            menu->setToolTipsVisible(true);
+            int index = 0;
+            for (const ModeToolItem& item : tool.menu) {
+                auto* entry = menu->addAction(qtTrId(item.title));
+                entry->setObjectName(QStringLiteral("modeTool.%1.%2").arg(id).arg(index++));
+                bindProxy(entry, item.action, item.command);
+            }
+            button->setMenu(menu);
+            button->setPopupMode(QToolButton::InstantPopup);
+            button->setProperty("janusModeMenu", true);
+        }
+        ModeToolEntry entry;
+        entry.holder = bar->addWidget(button);
+        entry.button = button;
+        entry.proxy = proxy;
+        m_modeTools.append(entry);
+        m_quickBtnIcons.insert(button, QLatin1String(tool.iconId));
+    }
+}
+
+QAction* MainWindow::modeToolTarget(const QAction* proxy) const {
+    if (!proxy) return nullptr;
+    const QString command = proxy->property("modeCommand").toString();
+    if (!command.isEmpty()) return m_commandActions.value(command);
+    return m_dailyActions.value(proxy->property("modeAction").toString());
+}
+
+void MainWindow::refreshModeTools() {
+    const auto sync = [this](QAction* proxy) {
+        QAction* target = modeToolTarget(proxy);
+        // 目标换了(插件命令后到 / 卸载重注册)就改订阅,目标状态一变代理即跟随。
+        auto bound = m_modeToolBindings.find(proxy);
+        if (bound != m_modeToolBindings.end()
+            && proxy->property("modeBoundTarget").value<QObject*>() != target) {
+            QObject::disconnect(bound.value());
+            m_modeToolBindings.erase(bound);
+            bound = m_modeToolBindings.end();
+        }
+        if (target && bound == m_modeToolBindings.end()) {
+            proxy->setProperty("modeBoundTarget", QVariant::fromValue<QObject*>(target));
+            m_modeToolBindings.insert(proxy, connect(target, &QAction::changed, proxy,
+                                                     [this] { refreshModeTools(); }));
+        }
+        const QString title = cleanCommandTitle(proxy->text());
+        proxy->setEnabled(target && target->isEnabled());
+        if (!target)
+            proxy->setToolTip(qtTrId("%1 · 插件未加载").arg(title));
+        else if (!target->shortcut().isEmpty())
+            proxy->setToolTip(QStringLiteral("%1 (%2)").arg(
+                title, target->shortcut().toString(QKeySequence::NativeText)));
+        else
+            proxy->setToolTip(title);
+        return proxy->isEnabled();
+    };
+    for (const ModeToolEntry& entry : std::as_const(m_modeTools)) {
+        if (!entry.proxy) continue;
+        QMenu* menu = entry.button ? entry.button->menu() : nullptr;
+        if (!menu) {
+            sync(entry.proxy);
+            continue;
+        }
+        bool any = false;
+        for (QAction* item : menu->actions()) any = sync(item) || any;
+        entry.proxy->setEnabled(any);
+        entry.proxy->setToolTip(cleanCommandTitle(entry.proxy->text()));
+    }
+}
+
+void MainWindow::triggerModeTool(QAction* proxy) {
+    refreshModeTools();   // 插件可能刚卸载:以当前注册表为准
+    if (!proxy || !proxy->isEnabled()) return;
+    if (QAction* target = modeToolTarget(proxy)) target->trigger();
+}
+
+void MainWindow::updateModeToolOverflow() {
+    // 新建的工具栏在主窗口排版给出几何前宽度只是默认值:这时不收,免得先全收进
+    // 「更多」再在下一次 Resize 里放回(闪一下);首次定宽的 Resize 会再进来。
+    if (!m_dailyToolbar || !m_dailyToolbar->testAttribute(Qt::WA_Resized)) return;
+    // 先全部放回,再从后往前收,直到工具栏的自然宽度不超过可用宽度;通用项
+    // (打开、导航、缩放、编辑、全屏、更多)不参与收放,极窄时才交给 Qt 的溢出按钮。
+    int shown = int(m_modeTools.size());
+    for (const ModeToolEntry& entry : std::as_const(m_modeTools))
+        if (entry.holder) entry.holder->setVisible(true);
+    const int available = m_dailyToolbar->width();
+    while (shown > 0 && m_dailyToolbar->sizeHint().width() > available)
+        if (QAction* holder = m_modeTools[--shown].holder.data()) holder->setVisible(false);
+
+    if (!m_moreMenu) return;
+    for (const QPointer<QAction>& folded : std::as_const(m_moreFolded))
+        if (folded) m_moreMenu->removeAction(folded);
+    m_moreFolded.clear();
+    if (shown >= m_modeTools.size()) return;
+    // 收进来的工具排在「更多」顶部(与工具栏同一个代理 / 同一个下拉菜单),分隔线隔开。
+    QAction* before = m_moreMenu->actions().value(0);
+    for (int i = shown; i < m_modeTools.size(); ++i) {
+        const ModeToolEntry& entry = m_modeTools.at(i);
+        if (!entry.proxy) continue;
+        QAction* item = entry.proxy;
+        if (QMenu* menu = entry.button ? entry.button->menu() : nullptr) {
+            menu->setIcon(entry.proxy->icon());
+            item = menu->menuAction();
+        }
+        m_moreMenu->insertAction(before, item);
+        m_moreFolded.append(item);
+    }
+    m_moreFolded.append(m_moreMenu->insertSeparator(before));
+}
+
+QList<QAction*> MainWindow::modeContextActions() const {
+    QList<QAction*> actions;
+    for (const ModeToolItem& item : janus::ui::modeContextActions(m_usageMode)) {
+        QAction* target = item.command ? m_commandActions.value(QLatin1String(item.command))
+                                       : m_dailyActions.value(QLatin1String(item.action));
+        if (target) actions.append(target);
+    }
+    return actions;
+}
+
 void MainWindow::openQuickEditToolManager(const QString& pluginId) {
     onPluginHub();
     if (m_pluginHub) m_pluginHub->focusPlugin(pluginId);
@@ -2636,6 +2885,14 @@ void MainWindow::retintQuickBar() {
                 QIcon::Disabled);
         if (QAction* action = it.key()->defaultAction()) action->setIcon(icon);
         else it.key()->setIcon(icon);
+    }
+    if (m_modeMenu) {
+        // 模式菜单行:模式图标随主题正文色(当前模式由勾选标明)。
+        const QColor textColor = m_modeMenu->palette().color(QPalette::WindowText);
+        for (QAction* action : m_modeMenu->actions()) {
+            const QString iconId = action->property("dailyToolbarIcon").toString();
+            if (!iconId.isEmpty()) action->setIcon(IconRepository::icon(iconId, textColor, 18));
+        }
     }
     if (m_quickEditMenu) {
         const QColor textColor = m_quickEditMenu->palette().color(QPalette::WindowText);
@@ -5626,6 +5883,7 @@ void MainWindow::wireCommandRegistry() {
             // 这样后续 keybindings.changed 重绑（含从无到有）也能生效。
             self->addAction(act);
             self->m_commandActions.insert(id, act);
+            self->refreshModeTools();   // 模式专属工具按命令 id 后绑定
             if (self->m_quickEditActions.contains(id)) {
                 QObject::connect(act, &QAction::changed, self.data(),
                                  &MainWindow::refreshQuickEditActions);
@@ -5649,6 +5907,7 @@ void MainWindow::wireCommandRegistry() {
                 act->deleteLater();        // 析构时自动退出所有菜单
             }
             self->refreshQuickEditActions();
+            self->refreshModeTools();
         }, Qt::QueuedConnection);
     });
 }
@@ -6447,6 +6706,8 @@ void MainWindow::syncThumbnails() {
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     // 菜单栏换字号 / 换主题(含首次 QSS polish 设字体)/ 增删菜单:同步重算窗控高度。
+    if (watched == m_dailyToolbar && event->type() == QEvent::Resize)
+        updateModeToolOverflow();
     if (m_winControls && watched == menuBar()) {
         switch (event->type()) {
         case QEvent::FontChange:

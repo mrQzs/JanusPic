@@ -1,0 +1,169 @@
+#pragma once
+
+#include <QString>
+#include <QtGlobal>
+
+#include <array>
+#include <optional>
+#include <vector>
+
+namespace janus::ui {
+
+// 使用模式(产品文档 03 §4、设计稿 B2-01):只调整主工具栏的专属工具段与画布
+// 右键的模式动作,全部功能仍可从菜单、「更多」和 Ctrl+K 找到。切换不重开图片、
+// 不打断编辑与后台任务,也不改主题、语言和快捷键(文档 03 §6.3)。
+enum class UsageMode { Daily, Office, Organize, Create, Reader, Batch };
+
+struct UsageModeInfo {
+    UsageMode   mode;
+    const char* configId;   // 写入 ui/usageMode;M1 沿用早已落盘的 "daily"
+    const char* title;      // qtTrId 源
+    const char* summary;    // 只作提示 / 读屏描述,不画在菜单上(AGENTS.md 规则 6)
+    const char* iconId;     // IconRepository
+    bool        viewing;    // 看图组(M1 / M3 / M5);否则动手组(M2 / M4 / M6)
+};
+
+inline const std::array<UsageModeInfo, 6>& usageModes() {
+    static const std::array<UsageModeInfo, 6> modes = {{
+        {UsageMode::Daily,    "daily",    QT_TRID_NOOP("日常看图"),
+         QT_TRID_NOOP("打开图片、快速翻阅，偶尔编辑"), "eye", true},
+        {UsageMode::Office,   "office",   QT_TRID_NOOP("截图与办公"),
+         QT_TRID_NOOP("标注打码、提取文字、整理成文档"), "mode-office", false},
+        {UsageMode::Organize, "organize", QT_TRID_NOOP("整理与选片"),
+         QT_TRID_NOOP("浏览照片、对比挑选、整理文件"), "mode-organize", true},
+        {UsageMode::Create,   "create",   QT_TRID_NOOP("修图与创作"),
+         QT_TRID_NOOP("调整画面、添加效果、使用本地 AI"), "mode-create", false},
+        {UsageMode::Reader,   "reader",   QT_TRID_NOOP("漫画与长图"),
+         QT_TRID_NOOP("阅读压缩包、双页漫画和单张长图"), "book", true},
+        {UsageMode::Batch,    "batch",    QT_TRID_NOOP("批量处理与输出"),
+         QT_TRID_NOOP("一次处理多张图，统一尺寸和格式"), "batch", false},
+    }};
+    return modes;
+}
+
+inline const UsageModeInfo& usageModeInfo(UsageMode mode) {
+    for (const auto& info : usageModes())
+        if (info.mode == mode) return info;
+    return usageModes().front();
+}
+
+// 未知值(更新的版本写入、手改配置)返回空:调用方按 M1 显示,但不回写覆盖。
+inline std::optional<UsageMode> usageModeFromConfigId(const QString& id) {
+    for (const auto& info : usageModes())
+        if (id == QLatin1String(info.configId)) return info.mode;
+    return std::nullopt;
+}
+
+// 模式专属工具(设计稿 B2-01 工具表;文档 03 §5.1:每模式至多 6 个,空间不足时从后
+// 往前收进「更多」)。目标三选一:内建动作键(MainWindow 的 daily 动作表)、插件命令
+// id(异步注册,缺席时置灰),或下拉成员列表。M1 的工具栏由可自定义的日常布局负责,
+// 这里不列。缺少命令的设计项(评分、阅读方向、封面单页、页码、打开书册)暂不上栏。
+struct ModeToolItem {
+    const char* title;
+    const char* action;    // 内建动作键,或 nullptr
+    const char* command;   // 插件命令 id,或 nullptr
+};
+
+struct ModeTool {
+    const char* id;          // 按钮 objectName 后缀(qbTool_<id>)
+    const char* title;
+    const char* iconId;
+    const char* action;      // 内建动作键,或 nullptr
+    const char* command;     // 插件命令 id,或 nullptr
+    bool        textBeside;  // false:只显示图标(撤销 / 重做)
+    std::vector<ModeToolItem> menu;   // 非空:下拉按钮
+};
+
+inline std::vector<ModeTool> modeTools(UsageMode mode) {
+    switch (mode) {
+    case UsageMode::Office:
+        return {
+            {"screenshot", QT_TRID_NOOP("截图"), "screenshot", nullptr, nullptr, true,
+             {{QT_TRID_NOOP("区域截图"), nullptr, "com.janus.screenshot.capture-region"},
+              {QT_TRID_NOOP("窗口截图"), nullptr, "com.janus.screenshot.capture-window"},
+              {QT_TRID_NOOP("全屏截图"), nullptr, "com.janus.screenshot.capture-fullscreen"}}},
+            {"paste", QT_TRID_NOOP("粘贴"), "paste", "paste", nullptr, true, {}},
+            {"annotate", QT_TRID_NOOP("标注"), "annotate", nullptr,
+             "com.janus.annotation.workbench", true, {}},
+            {"mosaic", QT_TRID_NOOP("马赛克"), "mosaic", nullptr,
+             "com.janus.mosaic.workbench", true, {}},
+            {"ocr", QT_TRID_NOOP("提取文字"), "ocr", nullptr, "com.janus.ocr.extract", true, {}},
+            {"output", QT_TRID_NOOP("输出"), "export", nullptr, nullptr, true,
+             {{QT_TRID_NOOP("复制图像"), "copyImage", nullptr},
+              {QT_TRID_NOOP("安全另存为…"), "saveCopy", nullptr},
+              {QT_TRID_NOOP("图片转 PDF…"), nullptr, "com.janus.image-to-pdf.export"},
+              {QT_TRID_NOOP("打印…"), "print", nullptr}}},
+        };
+    case UsageMode::Organize:
+        return {
+            {"browse", QT_TRID_NOOP("浏览"), "browse", "browse", nullptr, true, {}},
+            {"compare", QT_TRID_NOOP("对比选片"), "compare", "compare", nullptr, true, {}},
+            {"favorite", QT_TRID_NOOP("收藏"), "favorite", nullptr,
+             "com.janus.favorites.toggle", true, {}},
+            {"favorites", QT_TRID_NOOP("收藏夹"), "collection", nullptr,
+             "com.janus.favorites.panel", true, {}},
+        };
+    case UsageMode::Create:
+        return {
+            {"adjust", QT_TRID_NOOP("调色"), "adjust", nullptr, "com.janus.color-adjust.dialog",
+             true, {}},
+            {"filters", QT_TRID_NOOP("滤镜"), "filter", nullptr, "com.janus.filters.dialog", true, {}},
+            {"ai", QT_TRID_NOOP("AI 修图"), "ai", nullptr, nullptr, true,
+             {{QT_TRID_NOOP("抠图 / 移除背景…"), nullptr, "com.janus.ai-matting.remove-background"},
+              {QT_TRID_NOOP("AI 超分辨率…"), nullptr, "com.janus.ai-upscale.dialog"},
+              {QT_TRID_NOOP("AI 消除…"), nullptr, "com.janus.ai-inpaint.dialog"}}},
+            {"beforeAfter", QT_TRID_NOOP("前后对比"), "compare", "beforeAfter", nullptr, true, {}},
+            {"undo", QT_TRID_NOOP("撤销"), "undo", "undo", nullptr, false, {}},
+            {"redo", QT_TRID_NOOP("重做"), "redo", "redo", nullptr, false, {}},
+            {"save", QT_TRID_NOOP("安全另存"), "save", "saveCopy", nullptr, true, {}},
+        };
+    case UsageMode::Reader:
+        return {
+            {"dualPage", QT_TRID_NOOP("双页阅读"), "book-spread", "dualPage", nullptr, true, {}},
+        };
+    case UsageMode::Batch:
+        return {
+            {"browse", QT_TRID_NOOP("浏览"), "browse", "browse", nullptr, true, {}},
+            {"batch", QT_TRID_NOOP("批量处理"), "batch", nullptr, "com.janus.batch.dialog", true, {}},
+            {"convert", QT_TRID_NOOP("格式转换"), "convert", nullptr, "com.janus.convert.dialog",
+             true, {}},
+            {"watermark", QT_TRID_NOOP("添加水印"), "watermark", nullptr,
+             "com.janus.watermark.dialog", true, {}},
+            {"pdf", QT_TRID_NOOP("图片转 PDF"), "pdf", nullptr, "com.janus.image-to-pdf.export",
+             true, {}},
+            {"collage", QT_TRID_NOOP("图片拼接"), "collage", nullptr, "com.janus.collage.create",
+             true, {}},
+        };
+    case UsageMode::Daily:
+        break;
+    }
+    return {};
+}
+
+// 画布右键的模式动作(设计稿 B2-09:固定编辑区段之后,每模式至多 3 项)。只列已有
+// 命令的项;与右键菜单固定区段重复的(如「安全另存为」)不再列。
+inline std::vector<ModeToolItem> modeContextActions(UsageMode mode) {
+    switch (mode) {
+    case UsageMode::Office:
+        return {{QT_TRID_NOOP("复制图像"), "copyImage", nullptr},
+                {QT_TRID_NOOP("图片转 PDF…"), nullptr, "com.janus.image-to-pdf.export"}};
+    case UsageMode::Organize:
+        return {{QT_TRID_NOOP("收藏"), nullptr, "com.janus.favorites.toggle"},
+                {QT_TRID_NOOP("浏览"), "browse", nullptr},
+                {QT_TRID_NOOP("对比选片"), "compare", nullptr}};
+    case UsageMode::Create:
+        return {{QT_TRID_NOOP("前后对比"), "beforeAfter", nullptr},
+                {QT_TRID_NOOP("调色"), nullptr, "com.janus.color-adjust.dialog"}};
+    case UsageMode::Reader:
+        return {{QT_TRID_NOOP("双页阅读"), "dualPage", nullptr}};
+    case UsageMode::Batch:
+        return {{QT_TRID_NOOP("批量处理"), nullptr, "com.janus.batch.dialog"},
+                {QT_TRID_NOOP("格式转换"), nullptr, "com.janus.convert.dialog"},
+                {QT_TRID_NOOP("图片转 PDF…"), nullptr, "com.janus.image-to-pdf.export"}};
+    case UsageMode::Daily:
+        break;
+    }
+    return {};
+}
+
+}  // namespace janus::ui

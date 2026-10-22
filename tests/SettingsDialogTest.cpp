@@ -2510,12 +2510,18 @@ private slots:
         // 尺寸按字高派生。
         const int fh = dark->fontMetrics().height();
         QVERIFY(dark->sizeHint().height() >= qRound(fh * 6.0));
-        // 卡名与说明(B10-05)。
+        // 卡名可见;说明不画在卡上(AGENTS.md 规则 6),只留给读屏与悬停提示。
         QCOMPARE(light->text(), QStringLiteral("绿白"));
         QCOMPARE(dark->text(), QStringLiteral("红黑"));
         QCOMPARE(autoC->text(), QStringLiteral("跟随系统"));
-        QVERIFY(!qobject_cast<janus::ui::ThemeCard*>(light)->description().isEmpty());
-        QVERIFY(!qobject_cast<janus::ui::ThemeCard*>(dark)->description().isEmpty());
+        for (QAbstractButton* card : {light, dark, autoC}) {
+            const QString desc = qobject_cast<janus::ui::ThemeCard*>(card)->description();
+            QVERIFY(!desc.isEmpty());
+            QCOMPARE(card->accessibleDescription(), desc);
+            QCOMPARE(card->toolTip(), desc);
+        }
+        QVERIFY2(light->sizeHint().height() < qRound(fh * 6.55) + qRound(fh * 3.1),
+                 "名称行不再为说明文字留第二行");
         if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty()) {
             QWidget* row = light->parentWidget();
             row->resize(qRound(fh * 34.0), row->sizeHint().height());

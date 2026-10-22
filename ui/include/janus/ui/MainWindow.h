@@ -4,6 +4,7 @@
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/EditorSession.h"
 #include "janus/ui/DailyToolbarLayout.h"
+#include "janus/ui/UsageModes.h"
 #include "janus/plugin/ThemeTypes.h"
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -144,6 +145,8 @@ public:
     // 关档/切图/编辑冻结」的确定性窗口。传 0 关闭。
     static void setApngDecodeDelayForTest(int ms);
     QString shownPathForTest() const { return m_editorSession->path(); }
+    UsageMode usageModeForTest() const { return m_usageMode; }
+    QList<QAction*> modeContextActionsForTest() const { return modeContextActions(); }
     int     shownPageForTest() const { return m_editorSession->page(); }
     bool    pagePendingForTest() const { return m_editorSession->pagePending(); }
 
@@ -263,6 +266,16 @@ private:
     void buildMenus();
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
     void restoreDailyLayout();
+    // 使用模式(设计稿 B2-01 / B2-03 / B2-09):切换只重建主工具栏的专属工具段,
+    // 不重开图片、不动编辑会话与后台任务、不改主题与快捷键(文档 03 §6.3)。
+    void setUsageMode(UsageMode mode);
+    void rebuildQuickBar();
+    void buildModeTools(QToolBar* bar);
+    void refreshModeTools();          // 专属工具随目标动作 / 插件命令的有无与启用态同步
+    void updateModeToolOverflow();    // 宽度不足时从后往前收进「更多」(编辑、更多不参与)
+    void triggerModeTool(QAction* proxy);
+    QAction* modeToolTarget(const QAction* proxy) const;
+    QList<QAction*> modeContextActions() const;   // 画布右键的模式动作(已注册的才列)
     void refreshDailyActions();
     void refreshQuickEditActions();   // 右键/工具栏共用的编辑入口及插件可用态
     void openQuickEditToolManager(const QString& pluginId);
@@ -367,6 +380,18 @@ private:
     WindowControls*                           m_winControls = nullptr;  // 自绘窗口控制(无边框)
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
     QToolButton*                              m_quickEditButton = nullptr;
+    UsageMode                                 m_usageMode = UsageMode::Daily;
+    bool                                      m_usageModeResolved = false;   // 首建工具栏时读一次配置
+    QPointer<QMenu>                           m_modeMenu;
+    QPointer<QMenu>                           m_moreMenu;
+    struct ModeToolEntry {
+        QPointer<QAction>     holder;    // 工具栏承载按钮的 widget action(显隐即收放)
+        QPointer<QToolButton> button;
+        QPointer<QAction>     proxy;     // 按钮默认动作:无快捷键,随目标启用
+    };
+    QList<ModeToolEntry>                      m_modeTools;
+    QList<QPointer<QAction>>                  m_moreFolded;    // 「更多」顶部收进来的工具 + 分隔线
+    QHash<QAction*, QMetaObject::Connection>  m_modeToolBindings;   // 代理 → 目标 changed 订阅
     QToolBar*                                 m_dailyToolbar = nullptr;
     DailyToolbarLayout                        m_dailyToolbarLayout;
     QPointer<QDialog>                         m_dailyToolbarDialog;

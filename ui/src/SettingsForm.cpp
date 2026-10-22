@@ -215,19 +215,20 @@ ThemeCard::ThemeCard(Preview preview, const QString& name, QWidget* parent)
 }
 
 QSize ThemeCard::sizeHint() const {
-    // B10-05 @ fm≈18:三等分卡,预览 118、名称 + 说明行 ≈56。
+    // B10-05 @ fm≈18:三等分卡,预览 118 + 名称行(不显示说明,AGENTS.md 规则 6)。
     const int fh = fontMetrics().height();
     return QSize(qRound(fh * 8.6) + kCardRingPad * 2,
-                 qRound(fh * 6.55) + qRound(fh * 3.1) + kCardRingPad * 2);
+                 qRound(fh * 6.55) + qRound(fh * 2.2) + kCardRingPad * 2);
 }
 
 QSize ThemeCard::minimumSizeHint() const { return sizeHint(); }
 
 void ThemeCard::setDescription(const QString& text) {
+    // 说明不画在卡上(预览已说明一切);留给读屏与悬停提示。
     if (text == m_description) return;
     m_description = text;
     setAccessibleDescription(text);
-    update();
+    setToolTip(text);
 }
 
 bool ThemeCard::hitButton(const QPoint& pos) const {
@@ -267,7 +268,7 @@ void ThemeCard::paintEvent(QPaintEvent*) {
 
     // ---- 预览区:按「目标主题」绘制(非当前主题)——白/黑工作区 + 本主题
     // 金属标题栏 + 另一品牌色状态栏 + 示例照片 + 强调填充小按钮(带 1px 边)。
-    const qreal metaH = fh * 3.1;
+    const qreal metaH = fh * 2.2;
     const QRectF prev(card.left(), card.top(), card.width(), card.height() - metaH);
     const qreal titleH = qMax<qreal>(8.0, fh * 0.9);    // 设计 16px
     const qreal statusH = qMax<qreal>(5.0, fh * 0.56);  // 设计 10px
@@ -310,12 +311,12 @@ void ThemeCard::paintEvent(QPaintEvent*) {
         paintPreview(m_preview == Preview::Dark ? ThemeMode::Dark : ThemeMode::Light);
     }
 
-    // ---- 名称行(卡 chrome 随当前主题):raised 底 + 单选圈 + 名称/说明 ----
+    // ---- 名称行(卡 chrome 随当前主题):raised 底 + 单选圈 + 名称 ----
     const QRectF meta(card.left(), prev.bottom(), card.width(), metaH);
     p.fillRect(meta, pal.color(QPalette::Base));
     const qreal padX = fh * 0.66;
     const qreal rd = fh * 0.9;   // 单选圈(设计 16px)
-    const QRectF dot(meta.left() + padX, meta.top() + fh * 0.66, rd, rd);
+    const QRectF dot(meta.left() + padX, meta.center().y() - rd / 2, rd, rd);
     p.setBrush(Qt::NoBrush);
     if (isChecked()) {   // 设计 inset 5px 粗圈
         const qreal w = rd * 0.31;
@@ -331,22 +332,8 @@ void ThemeCard::paintEvent(QPaintEvent*) {
     nameFont.setWeight(QFont::DemiBold);
     p.setFont(nameFont);
     p.setPen(pal.color(QPalette::WindowText));
-    const QRectF nameRect(textX, meta.top() + fh * 0.5, meta.right() - padX - textX, fh * 1.1);
+    const QRectF nameRect(textX, meta.top(), meta.right() - padX - textX, metaH);
     p.drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter, text());
-    if (!m_description.isEmpty()) {
-        // 说明 12px @ 13px 基准(生产 QSS 用像素字号,pointSizeF()==-1)。
-        QFont descFont = font();
-        if (descFont.pixelSize() > 0)
-            descFont.setPixelSize(qMax(8, qRound(descFont.pixelSize() * 12.0 / 13.0)));
-        else
-            descFont.setPointSizeF(descFont.pointSizeF() * 12.0 / 13.0);
-        p.setFont(descFont);
-        p.setPen(pal.color(QPalette::PlaceholderText));   // text.tertiary
-        const QRectF descRect(textX, nameRect.bottom(), nameRect.width(), fh * 1.05);
-        p.drawText(descRect, Qt::AlignLeft | Qt::AlignVCenter,
-                   QFontMetrics(descFont).elidedText(m_description, Qt::ElideRight,
-                                                     int(descRect.width())));
-    }
     p.restore();
 
     // 卡边框:选中 = accent.ring 2px(1px 边 + 1px 外环);否则发丝线,悬停加深。
