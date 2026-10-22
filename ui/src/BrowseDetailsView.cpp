@@ -69,7 +69,11 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
                     QStringLiteral("favorite-on"), QColor(0xf6, 0xb7, 0x3c), px)));
             }
 
-            const QString type = e.isFolder ? qtTrId("文件夹") : e.ext;
+            // B5-02:类型写成「HEIC 图像」「MP4 视频」「CBZ 压缩包」。
+            const QString type = e.isFolder ? qtTrId("文件夹")
+                : e.kind == BrowseModel::Kind::Video ? qtTrId("%1 视频").arg(e.ext)
+                : e.kind == BrowseModel::Kind::Archive ? qtTrId("%1 压缩包").arg(e.ext)
+                : qtTrId("%1 图像").arg(e.ext);
             const QString mtime = e.mtime.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
             const QString size = e.isFolder ? qtTrId("%1 项").arg(e.childCount)
                                             : locale.formattedDataSize(e.bytes);

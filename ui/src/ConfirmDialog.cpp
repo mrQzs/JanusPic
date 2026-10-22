@@ -1,7 +1,10 @@
 #include "ConfirmDialog.h"
 
 #include "janus/base/ConfigStore.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
+#include <QFileInfo>
+#include <QLocale>
 
 #include <QCheckBox>
 #include <QFrame>
@@ -152,11 +155,25 @@ bool confirmFileDelete(QWidget* parent, ThemeMode mode, const QStringList& names
         spec.iconId = QStringLiteral("trash");
         spec.checkText = qtTrId("不再询问");
     }
+    if (many) {
+        // B5-04:多选删除写出总大小(逐个 stat,只在确认时做一次)。
+        qint64 bytes = 0;
+        for (const QString& n : names) bytes += QFileInfo(n).size();
+        if (bytes > 0) {
+            const QString total = qtTrId("共 %1").arg(QLocale().formattedDataSize(bytes));
+            spec.body = spec.body.isEmpty() ? total : total + QStringLiteral("。") + spec.body;
+        }
+    }
     if (unsavedEdits)
         spec.note = permanent ? qtTrId("当前图片有未保存的编辑，也会一并丢弃。")
                               : qtTrId("当前图片有未保存的编辑，删除后一并丢弃。");
     ConfirmDialog dialog(spec, mode, parent);
     dialog.setObjectName(QStringLiteral("fileDeleteDialog"));
+    if (permanent) {   // B5-01:永久删除按钮用垃圾桶图标
+        if (auto* accept = dialog.findChild<QPushButton*>(QStringLiteral("confirmAccept")))
+            accept->setIcon(IconRepository::icon(QStringLiteral("trash"),
+                janus::core::tokenColor(janus::plugin::ThemeToken::Danger, mode), 14));
+    }
     if (dialog.exec() != QDialog::Accepted) return false;
     if (!permanent && dialog.isChecked() && cfg)
         cfg->set(QStringLiteral("ui/general/confirmTrash"), false);

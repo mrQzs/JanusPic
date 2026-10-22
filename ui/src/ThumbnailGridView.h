@@ -4,6 +4,7 @@
 
 #include <QAbstractScrollArea>
 #include <QHash>
+#include <QFont>
 #include <QPixmap>
 #include <QPointer>
 #include <QSet>
@@ -128,6 +129,10 @@ private:
 
     QSet<QString> m_starred;      // B1:收藏路径集(星角标)
     QPixmap       m_starBadge;    // 按 cellSize 缓存的 favorite-on 渲染
+    QFont         m_nameFont;     // B5-01 等宽名称 / 次行 / 徽标 / 组标题字体(构造时建好)
+    QFont         m_metaFont;
+    QFont         m_badgeFont;
+    QFont         m_headerFont;
     QHash<QString, int> m_ratings;   // 片4:路径 → 评分(1..5;缺省无点)
 };
 

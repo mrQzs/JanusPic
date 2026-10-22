@@ -28,6 +28,7 @@
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
 #include "janus/core/QuickSaver.h"
 #include "janus/core/ThemeTokens.h"
+#include "janus/ui/IconRepository.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IFavoritesService.h"   // B1:star 收藏角标数据源
 #include "janus/plugin/IThemeService.h"
@@ -268,7 +269,7 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         "#fbCrumbs QToolButton[janusCrumbSeg=\"true\"]:hover {"
         " background:%3; color:%7; }"
         "#fbCrumbs QToolButton[janusCrumbCur=\"true\"] {"
-        " color:%7; font-weight:500; }"
+        " color:%7; font-weight:600; }"
         "#fbCrumbs QLabel[janusCrumbSep=\"true\"] { color:%6; }"
         "QLineEdit#fbSearch {"
         " background:%10; border:1px solid %2; border-radius:7px;"
@@ -329,6 +330,11 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
              accSoft.name(QColor::HexArgb))
         .arg(sunken.name());
     window->setStyleSheet(qss);
+    // B5-01:工具栏动作用图标(文字留作提示与读屏名),随主题重新着色。
+    for (QAction* act : window->findChildren<QAction*>()) {
+        const QString id = act->property("fbIcon").toString();
+        if (!id.isEmpty()) act->setIcon(janus::ui::IconRepository::icon(id, text, 16));
+    }
 }
 
 // 在模型分组里按 path 线性查找条目;命中返回 true 并填充 out。
@@ -1042,6 +1048,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         setDirectory(target);
     };
     d->backAct = nav->addAction(tr("后退"));
+    d->backAct->setProperty("fbIcon", QStringLiteral("prev"));
     d->backAct->setShortcut(QKeySequence::Back);
     d->backAct->setShortcutContext(Qt::WindowShortcut);
     d->backAct->setEnabled(false);
@@ -1049,6 +1056,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             [this, navigateHistory] { navigateHistory(d->history.goBack()); });
     addAction(d->backAct);
     d->fwdAct = nav->addAction(tr("前进"));
+    d->fwdAct->setProperty("fbIcon", QStringLiteral("next"));
     d->fwdAct->setShortcut(QKeySequence::Forward);
     d->fwdAct->setShortcutContext(Qt::WindowShortcut);
     d->fwdAct->setEnabled(false);
@@ -1056,6 +1064,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             [this, navigateHistory] { navigateHistory(d->history.goForward()); });
     addAction(d->fwdAct);
     QAction* upAct = nav->addAction(tr("向上"));
+    upAct->setProperty("fbIcon", QStringLiteral("arrow-up"));
+    upAct->setToolTip(tr("向上一级 (Alt+↑)"));
     connect(upAct, &QAction::triggered, this, [this] {
         const QString cur = d->model ? d->model->currentDir() : QString();
         if (cur.isEmpty())
@@ -1065,6 +1075,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             setDirectory(dir.absolutePath());
     });
     QAction* refreshAct = nav->addAction(tr("刷新"));
+    refreshAct->setProperty("fbIcon", QStringLiteral("refresh"));
+    refreshAct->setToolTip(tr("刷新 (F5)"));
     connect(refreshAct, &QAction::triggered, this, [this] {
         const QString cur = d->model ? d->model->currentDir() : QString();
         if (!cur.isEmpty())
@@ -1092,12 +1104,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // 排序:名称/日期/大小/类型
     d->sortCombo = new QComboBox;
     d->sortCombo->addItem(tr("名称"), int(BrowseModel::SortMode::Name));
-    d->sortCombo->addItem(tr("日期"), int(BrowseModel::SortMode::Date));
+    d->sortCombo->addItem(tr("修改日期"), int(BrowseModel::SortMode::Date));
     d->sortCombo->addItem(tr("大小"), int(BrowseModel::SortMode::Size));
     d->sortCombo->addItem(tr("类型"), int(BrowseModel::SortMode::Type));
     d->sortCombo->setCurrentIndex(1);   // 默认日期(模型默认 Date 降序)
     nav->addWidget(d->sortCombo);
     d->sortDescAct = nav->addAction(tr("降序"));
+    d->sortDescAct->setProperty("fbIcon", QStringLiteral("arrow-down"));
     d->sortDescAct->setCheckable(true);
     d->sortDescAct->setChecked(true);
     auto applySort = [this] {
@@ -1144,7 +1157,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     search->setClearButtonEnabled(true);
     // 复核修正(中):宽度只此一处定界(设计 210px 档随字高),避免
     // fixed/min/max 互相打架。
-    search->setMaximumWidth(fontMetrics().height() * 13);
+    search->setMaximumWidth(230);   // B5-01 设计 230
     nav->addWidget(search);
     nav->addWidget(newFolderBtn);
     connect(search, &QLineEdit::textChanged, this,
@@ -1153,6 +1166,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     nav->addSeparator();
     // 视图切换(网格/详情)— 与查看菜单同步
     QAction* viewToggleAct = nav->addAction(tr("网格/详情"));
+    viewToggleAct->setProperty("fbIcon", QStringLiteral("layout-grid"));
     viewToggleAct->setCheckable(true);   // checked = 详情
     connect(viewToggleAct, &QAction::toggled, this, [this](bool details) {
         const int idx = details ? 1 : 0;
@@ -1176,14 +1190,28 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->sizeSlider = new QSlider(Qt::Horizontal);
     d->sizeSlider->setRange(120, 260);   // 设计滑杆上限 260
     d->sizeSlider->setValue(168);
-    d->sizeSlider->setMaximumWidth(120);
+    d->sizeSlider->setMaximumWidth(70);
+    d->sizeSlider->setToolTip(tr("缩略图大小 120–260"));
+    d->sizeSlider->setAccessibleName(tr("缩略图大小"));
     nav->addWidget(d->sizeSlider);
-    connect(d->sizeSlider, &QSlider::valueChanged, this,
-            [this](int px) { d->grid->setCellSize(px); });
+    // B5-01:滑杆旁等宽数值。
+    auto* sizeValue = new QLabel(QString::number(d->sizeSlider->value()));
+    sizeValue->setObjectName(QStringLiteral("fbSizeValue"));
+    QFont sizeMono = sizeValue->font();
+    sizeMono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
+    sizeMono.setPixelSize(12);
+    sizeValue->setFont(sizeMono);
+    sizeValue->setMinimumWidth(QFontMetrics(sizeMono).horizontalAdvance(QStringLiteral("260")) + 6);
+    nav->addWidget(sizeValue);
+    connect(d->sizeSlider, &QSlider::valueChanged, this, [this, sizeValue](int px) {
+        d->grid->setCellSize(px);
+        sizeValue->setText(QString::number(px));
+    });
 
     nav->addSeparator();
     // 信息面板开关 — 与查看菜单同步
     d->toolbarInfoAct = nav->addAction(tr("信息面板"));
+    d->toolbarInfoAct->setProperty("fbIcon", QStringLiteral("info"));
     d->toolbarInfoAct->setCheckable(true);
     d->toolbarInfoAct->setChecked(true);
     connect(d->toolbarInfoAct, &QAction::toggled, this, [this](bool on) {
@@ -1213,7 +1241,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);   // 中央视图栈占据伸展空间
     splitter->setStretchFactor(2, 0);
-    splitter->setSizes({220, 720, 280});
+    splitter->setSizes({232, 720, 288});   // B5-01 树 232 · 信息 288
     setCentralWidget(splitter);
 
     // ── 状态栏 ──
@@ -1256,7 +1284,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                     .arg(entries.size())
                     .arg(QLocale().formattedDataSize(bytes)));
         } else if (oneEntry) {
-            d->statusRight->setText(entries.first().name);
+            // B5-01:单选也写「已选 1 项 · 大小」(文件夹只写项数)。
+            d->statusRight->setText(entries.first().isFolder
+                ? tr("已选 1 项")
+                : tr("已选 %1 项 · %2").arg(1).arg(QLocale().formattedDataSize(entries.first().bytes)));
         } else {
             d->statusRight->clear();
         }

@@ -4662,6 +4662,21 @@
         <source></source>
         <translation>Only the records are cleared; no images are deleted.</translation>
     </message>
+    <message id="%1 压缩包">
+        <location filename="../ui/src/BrowseDetailsView.cpp"/>
+        <source></source>
+        <translation>%1 archive</translation>
+    </message>
+    <message id="%1 图像">
+        <location filename="../ui/src/BrowseDetailsView.cpp"/>
+        <source></source>
+        <translation>%1 image</translation>
+    </message>
+    <message id="共 %1">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>%1 in total</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -11591,11 +11606,6 @@ Browse images by folder; double-click to open them in the viewer.</translation>
         <translation>Name</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1096"/>
-        <source>日期</source>
-        <translation>Date</translation>
-    </message>
-    <message>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="1097"/>
         <source>大小</source>
         <translation>Size</translation>
@@ -11753,6 +11763,36 @@ Browse images by folder; double-click to open them in the viewer.</translation>
         <location filename="../ui/src/SettingsDialog.cpp" line="625"/>
         <source></source>
         <translation>Switches with Windows light / dark mode</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>向上一级 (Alt+↑)</source>
+        <translation>Up one level (Alt+↑)</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>刷新 (F5)</source>
+        <translation>Refresh (F5)</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>修改日期</source>
+        <translation>Date modified</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>缩略图大小 120–260</source>
+        <translation>Thumbnail size 120–260</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>缩略图大小</source>
+        <translation>Thumbnail size</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>已选 1 项</source>
+        <translation>1 selected</translation>
     </message>
 </context>
 </TS>

@@ -73,7 +73,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     auto* prev = new QLabel(this);
     prev->setObjectName(QStringLiteral("infoPreview"));
     prev->setAlignment(Qt::AlignCenter);
-    prev->setMinimumHeight(140);
+    prev->setMinimumHeight(168);   // B5-01
     prev->setProperty("janusRole", "infoPreview");   // S-BROWSE 片1
     if (e.kind == BrowseModel::Kind::Video) {
         // F27 片4:视频不喂 QImageReader(解不了还烧探测);预览占位文字,
@@ -228,9 +228,10 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
     ah->setContentsMargins(0, 8, 0, 0);
     auto* openBtn = new QPushButton(qtTrId("打开"), actions);
     auto* editBtn = new QPushButton(qtTrId("编辑"), actions);
+    openBtn->setProperty("janusPrimary", true);   // B5-01:编辑 | 打开(主,靠右)
     connect(openBtn, &QPushButton::clicked, this, [this] { emit openRequested(m_currentPath); });
     connect(editBtn, &QPushButton::clicked, this, [this] { emit editRequested(m_currentPath); });
-    ah->addWidget(openBtn); ah->addWidget(editBtn);
+    ah->addWidget(editBtn); ah->addStretch(1); ah->addWidget(openBtn);
     m_body->addWidget(actions);
 
     m_body->addStretch(1);

@@ -39,6 +39,17 @@ bool isRawExt(const QString& ext) {
 
 ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(parent) {
     if (perf::observing()) setObjectName(QStringLiteral("perfThumbnailGrid"));
+    // B5-01:名称 / 次行用等宽小字,组标题 600;字体一次建好,绘制时不新建。
+    m_nameFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                            QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+    m_nameFont.setPixelSize(11);
+    m_metaFont = m_nameFont;
+    m_metaFont.setPixelSize(10);
+    m_badgeFont = m_metaFont;
+    m_badgeFont.setWeight(QFont::DemiBold);
+    m_headerFont = font();
+    m_headerFont.setPixelSize(12);
+    m_headerFont.setWeight(QFont::DemiBold);
     viewport()->setMouseTracking(true);   // S-BROWSE 片3:hover 态
     viewport()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(viewport(), &QWidget::customContextMenuRequested, this,
@@ -354,11 +365,24 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
 
     int y = 0;
     for (int g = 0; g < m_model->groupCount(); ++g) {
-        // 分组标题
+        // 分组标题(B5-01):600 标题 + 等宽条数 + 其后一条发丝线。
         if (y + kHeaderH > vpTop && y < vpBot) {
+            const QRect head(kPad, y - scroll, viewport()->width() - 2 * kPad, kHeaderH);
+            const QString title = m_model->groupTitle(g);
+            p.setFont(m_headerFont);
             p.setPen(text);
-            p.drawText(QRect(kPad, y - scroll, viewport()->width() - 2 * kPad, kHeaderH),
-                       Qt::AlignVCenter, m_model->groupTitle(g));
+            p.drawText(head, Qt::AlignVCenter, title);
+            int x = head.left() + QFontMetrics(m_headerFont).horizontalAdvance(title) + 8;
+            const QString count = QString::number(m_model->itemCount(g));
+            p.setFont(m_nameFont);
+            p.setPen(palette().color(QPalette::PlaceholderText));
+            p.drawText(QRect(x, head.top(), head.width(), head.height()), Qt::AlignVCenter, count);
+            x += QFontMetrics(m_nameFont).horizontalAdvance(count) + 10;
+            if (x < head.right()) {
+                p.setPen(QPen(palette().color(QPalette::Mid), 1));
+                p.drawLine(x, head.center().y(), head.right(), head.center().y());
+            }
+            p.setFont(font());
         }
         y += kHeaderH;
 
@@ -387,10 +411,23 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 ++paintedCells;
 
                 const bool selected = m_selectedPaths.contains(e.path);
-                if (selected) {
-                    QColor selection = highlight;
-                    selection.setAlpha(28);
-                    p.fillRect(cellFull.adjusted(-2, -2, 2, 1), selection);
+                // B5-01 卡片:整格(缩略 + 两行字)圆角 8;选中 = 强调弱底 + 1.5px 强调环,
+                // 悬停 = 1px 次级字色环。
+                const QRectF card = QRectF(cellFull).adjusted(-4, -4, 4, 2);
+                if (selected || e.path == m_hoverPath) {
+                    p.setRenderHint(QPainter::Antialiasing, true);
+                    if (selected) {
+                        QColor selection = highlight;
+                        selection.setAlpha(46);
+                        p.setPen(QPen(ring, 1.5));
+                        p.setBrush(selection);
+                    } else {
+                        p.setPen(QPen(palette().color(QPalette::PlaceholderText), 1));
+                        p.setBrush(Qt::NoBrush);
+                    }
+                    p.drawRoundedRect(card.adjusted(0.75, 0.75, -0.75, -0.75), 8, 8);
+                    p.setBrush(Qt::NoBrush);
+                    p.setRenderHint(QPainter::Antialiasing, false);
                 }
 
                 // 缩略图(缓存命中即画,否则占位 + 请求)
@@ -402,7 +439,13 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                         const QRect dst(thumbRect.x() + (thumbRect.width() - s.width()) / 2,
                                         thumbRect.y() + (thumbRect.height() - s.height()) / 2,
                                         s.width(), s.height());
+                        QPainterPath round;   // B5-01 缩略圆角 5
+                        round.addRoundedRect(QRectF(dst), 5, 5);
+                        p.save();
+                        p.setRenderHint(QPainter::Antialiasing, true);
+                        p.setClipPath(round, Qt::IntersectClip);
                         p.drawPixmap(dst, pm);
+                        p.restore();
                         if (visibleImage && !pm.isNull())
                             ++drawnImages;
                         if (isVideo) drawVideoAdornments(p, thumbRect, e.path);
@@ -483,18 +526,10 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     p.setBrush(Qt::NoBrush);
                     p.setRenderHint(QPainter::Antialiasing, false);
                 }
-                // S-BROWSE 片3 hover 描边(设计 outline accent-line):
-                // 选中优先覆盖。
-                if (e.path == m_hoverPath && !selected) {
-                    QColor line = ring;
-                    line.setAlpha(120);
-                    p.setPen(QPen(line, 1));
+                // 键盘焦点格:选中卡片里再给缩略图一圈细环,方向键移动时看得出落点。
+                if (selected && e.path == m_focusPath && m_selectedPaths.size() > 1) {
+                    p.setPen(QPen(ring, 1));
                     p.drawRect(thumbRect.adjusted(0, 0, -1, -1));
-                }
-                // 选中描边:adjusted(1,1,-1,-1) 内缩 1px,避免描边在单元边缘被裁剪
-                if (selected) {
-                    p.setPen(QPen(ring, e.path == m_focusPath ? 2.0 : 1.0));
-                    p.drawRect(thumbRect.adjusted(1, 1, -1, -1));
                 }
                 // 徽标(设计 badge):RAW/GIF 左上角小签。
                 const bool raw = !e.isFolder && isRawExt(e.ext);
@@ -502,18 +537,21 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 if (raw || gif) {
                     const QString tag = raw ? QStringLiteral("RAW")
                                             : QStringLiteral("GIF");
-                    const QFontMetrics fm = p.fontMetrics();
-                    // 设计 browse.css:badge 位于左下角(left 7, bottom 7)。
+                    const QFontMetrics fm(m_badgeFont);
+                    // B5-01:徽标在左上角,深底白字。
                     const int bh = fm.height() + 2;
-                    const QRect badge(thumbRect.left() + 7,
-                                      thumbRect.bottom() - 7 - bh,
+                    const QRect badge(thumbRect.left() + 7, thumbRect.top() + 7,
                                       fm.horizontalAdvance(tag) + 10, bh);
+                    p.setRenderHint(QPainter::Antialiasing, true);
                     p.setPen(Qt::NoPen);
-                    p.setBrush(QColor(16, 19, 26, 210));
+                    p.setBrush(QColor(18, 20, 23, 204));
                     p.drawRoundedRect(badge, 4, 4);
-                    p.setPen(raw ? QColor(0xe0, 0x45, 0x7b) : QColor(0x19, 0xb3, 0xc4));
+                    p.setFont(m_badgeFont);
+                    p.setPen(QColor(0xF2, 0xF2, 0xF4));
                     p.drawText(badge, Qt::AlignCenter, tag);
+                    p.setFont(font());
                     p.setBrush(Qt::NoBrush);
+                    p.setRenderHint(QPainter::Antialiasing, false);
                 }
                 // B1 star 收藏角标(设计 badge star):右上角实心星,
                 // 底板压暗保证任意图上可读。尺寸随字高派生(自适应铁律)。
@@ -526,16 +564,8 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                             QStringLiteral("favorite-on"),
                             QColor(0xf6, 0xb7, 0x3c), starPx);
                     }
-                    const int pad = 4;
-                    const QRect plate(thumbRect.right() - 7 - starPx - pad * 2 + 1,
-                                      thumbRect.top() + 7,
-                                      starPx + pad * 2, starPx + pad * 2);
-                    p.setPen(Qt::NoPen);
-                    p.setBrush(QColor(16, 19, 26, 170));
-                    p.drawEllipse(plate);
-                    p.setBrush(Qt::NoBrush);
-                    p.drawPixmap(plate.left() + pad, plate.top() + pad,
-                                 m_starBadge);
+                    // B5-01:星直接贴右上角,不再垫圆底。
+                    p.drawPixmap(thumbRect.right() - 7 - starPx + 1, thumbRect.top() + 7, m_starBadge);
                 }
                 // 片4 评分圆点(设计 .rating:左下 5 点,gap 2,on=accent 青,
                 // off 白 55%;与 RAW/GIF 徽标同角,共存时上移让位)。
@@ -548,9 +578,8 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     const int fontH = p.fontMetrics().height();
                     const int dotPx = qMax(3, fontH / 4);
                     const int gap = 2;
-                    int dy = thumbRect.bottom() - 7 - dotPx;
-                    if (raw || gif)   // 徽标在位:点排到徽标上方 4px
-                        dy -= (fontH + 2) + 4;
+                    Q_UNUSED(fontH);
+                    const int dy = thumbRect.bottom() - 7 - dotPx;   // 徽标已移到左上,不再让位
                     int dx = thumbRect.left() + 7;
                     p.setPen(Qt::NoPen);
                     for (int i = 0; i < 5; ++i) {
@@ -560,11 +589,13 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     }
                     p.setBrush(Qt::NoBrush);
                 }
-                // 名称:+4 为名称区顶部内边距。
+                // 名称(B5-01):等宽 11px 左对齐,过长中间省略;+4 为名称区顶部内边距。
+                p.setFont(m_nameFont);
                 p.setPen(text);
                 p.drawText(QRect(x, thumbRect.bottom() + 4, m_cellSize,
                                  kCaptionH / 2 - 2),
-                           Qt::AlignHCenter | Qt::TextSingleLine, e.name);
+                           Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                           QFontMetrics(m_nameFont).elidedText(e.name, Qt::ElideMiddle, m_cellSize));
                 // cmeta 行(设计):图片 W×H · 大小;文件夹 N 项。
                 QString meta;
                 if (e.isFolder) {
@@ -578,12 +609,13 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     else
                         meta = QLocale().formattedDataSize(e.bytes, 1);
                 }
-                QColor faint = text;
-                faint.setAlpha(150);
-                p.setPen(faint);
+                p.setFont(m_metaFont);
+                p.setPen(palette().color(QPalette::PlaceholderText));
                 p.drawText(QRect(x, thumbRect.bottom() + kCaptionH / 2 + 2,
                                  m_cellSize, kCaptionH / 2 - 4),
-                           Qt::AlignHCenter | Qt::TextSingleLine, meta);
+                           Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                           QFontMetrics(m_metaFont).elidedText(meta, Qt::ElideRight, m_cellSize));
+                p.setFont(font());
             }
         }
         y += rows * cellStride;
@@ -621,7 +653,7 @@ void ThumbnailGridView::setHoverPath(const QString& hp) {
         if (path.isEmpty()) continue;
         const auto it = m_visibleCellRect.constFind(path);
         if (it != m_visibleCellRect.constEnd())
-            viewport()->update(it.value().adjusted(-2, -2, 2, 2));
+            viewport()->update(it.value().adjusted(-6, -6, 6, 4));   // 含 B5-01 卡片外沿
         else
             full = true;
     }
