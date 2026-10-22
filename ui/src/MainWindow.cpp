@@ -111,7 +111,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
-#include <QGraphicsOpacityEffect>
 #include <QImage>
 #include <QImageReader>
 #include <QInputDialog>
@@ -160,7 +159,6 @@
 #include <QDateTime>   // 片F3:粘贴落盘文件名时间戳
 #include <QUrl>
 #include <QPointer>
-#include <QPropertyAnimation>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
 #include <QScopeGuard>
@@ -739,6 +737,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_fsBar, &FullScreenBar::infoRequested,   this,
             [this] { openInfoManager(0); });
     connect(m_fsBar, &FullScreenBar::exitRequested,   this, &MainWindow::onActionFullScreen);
+    // 自动收起 / 唤回时,手势结果浮层的底部让位跟着变。
+    connect(m_fsBar, &FullScreenBar::shownChanged, this, &MainWindow::updateGestureOverlayInset);
+    retintFullScreenBar();
 
     // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
     // 与全屏 fs-bar 互斥;有图且非全屏才显示(refreshFloatToolbar 集中判定)。
@@ -1541,8 +1542,8 @@ void MainWindow::updateGestureOverlayInset() {
     if (!m_view) return;
     int inset = 0;
     const int vh = m_view->viewport()->height();
-    if (m_fsBar && m_fsBar->isVisible())
-        inset = std::max(inset, vh - m_fsBar->y());
+    if (m_fsBar && m_fsBar->barShown())   // 落定位置:进场浮起途中也按最终占位让
+        inset = std::max(inset, vh - m_fsBar->restingTop());
     if (m_playbackBar && m_playbackBar->isVisible())
         inset = std::max(inset, vh - m_playbackBar->y());
     if (m_compareBar && m_compareBar->isVisible())   // 片4/5 复核修正(中1)
@@ -3464,6 +3465,18 @@ void MainWindow::retintNavArrows() {
     m_navNext->retint(t);
 }
 
+void MainWindow::retintFullScreenBar() {
+    if (!m_fsBar) return;
+    using janus::core::ChromeToken;
+    const auto mode = chromeThemeMode();
+    FullScreenBar::Colors colors;
+    colors.canvas = janus::core::chromeColor(ChromeToken::OverlayCanvas, mode);
+    colors.text   = janus::core::chromeColor(ChromeToken::OverlayText, mode);
+    colors.muted  = janus::core::chromeColor(ChromeToken::OverlayTextMuted, mode);
+    colors.accent = janus::core::chromeColor(ChromeToken::OverlayAccent, mode);
+    m_fsBar->retint(colors);
+}
+
 // 边缘导航箭头跟随:显隐(有图才有上下张可切)+ 位置(viewport 左右缘
 // 垂直居中,留白由钮径派生随字号/DPI 缩放)。viewport Resize(含全屏进出
 // 引发的布局变化)经 eventFilter 收敛到这里。
@@ -3644,6 +3657,7 @@ void MainWindow::changeEvent(QEvent* e) {
         retintCompareBar();      // 片F6b:对比控制条面板随主题换肤
         retintDockToggle();      // 片2:坞折叠手柄随主题令牌换肤
         retintNavArrows();       // 边缘导航箭头底盘随主题令牌换肤
+        retintFullScreenBar();
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
@@ -3958,6 +3972,7 @@ void MainWindow::placeFindBar() {
 
 void MainWindow::onFindToggle() {
     if (!m_findBar || !m_findEdit) return;
+    if (m_fsBar) m_fsBar->dismissHint();   // 全屏顶部提示与查找栏同位,让给查找栏
     placeFindBar();
     m_findBar->show();
     m_findEdit->setFocus();
@@ -4026,6 +4041,7 @@ void MainWindow::onFindClose() {
     }
     m_findBar->setCount(QString());
     m_findBar->hide();
+    m_findBeforeFs = false;   // 全屏里关掉的,退出全屏时不再还原
     updateHud();
     if (m_view) m_view->setFocus();
 }
@@ -4526,11 +4542,13 @@ void MainWindow::onActionFullScreen() {
         statusBar()->show();
         // 还原进入前的坞(全屏中 Ctrl+T 的临时切换不持久:退出=恢复进入前布局)。
         if (m_thumbDock && m_dockBeforeFs) m_thumbDock->show();
-        if (m_fsBar) {
-            const auto anims = m_fsBar->findChildren<QPropertyAnimation*>();
-            for (auto* a : anims) a->stop();   // 停在途淡入(finished 会卸 effect)
-            m_fsBar->hide();
+        if (m_fsBar) m_fsBar->leaveFullScreen();
+        // 进全屏前开着的查找栏原样回来(过滤一直生效,全屏里只是让位)。
+        if (m_findBar && std::exchange(m_findBeforeFs, false) && !m_findBar->isVisible()) {
+            placeFindBar();
+            m_findBar->show();
         }
+        updateHud();
         refreshFloatToolbar();   // 退出全屏:按条件恢复窗口悬浮工具栏
         refreshCompareBar();     // 片F6b:退出全屏,对比激活则恢复控制条
         refreshPlaybackBar();    // F18 联审:退出全屏恢复 playbar
@@ -4543,42 +4561,21 @@ void MainWindow::onActionFullScreen() {
         if (m_thumbDock) m_thumbDock->hide();
         // F18 联审:playbar 与 fs-bar 同占底部,全屏期互斥让位(键位仍可控)。
         if (m_playbackBar) m_playbackBar->syncFrom(nullptr);
+        // 查找栏浮在画布顶上,全屏时让位(过滤保留,页码按过滤后的列表数);
+        // 全屏里再按 Ctrl+F 照样能打开。
+        m_findBeforeFs = m_findBar && m_findBar->isVisible();
+        if (m_findBeforeFs) {
+            m_findBar->hide();
+            if (m_view) m_view->setFocus();
+        }
         showFullScreen();
         refreshFloatToolbar();   // 进入全屏:窗口悬浮工具栏让位 fs-bar(互斥)
         refreshCompareBar();     // 片F6b:进入全屏,对比控制条让位 fs-bar(互斥)
+        updateHud();
         if (m_fsBar) {
-            // 快速连按 F11 的重入:先停上一轮在途动画(其 finished 卸旧 effect),
-            // 再起新一轮,避免旧收尾把新 effect 拔掉造成淡入突变。
-            const auto anims = m_fsBar->findChildren<QPropertyAnimation*>();
-            for (auto* a : anims) a->stop();
-            updateStatus();          // 同步页码后再亮相
-            m_fsBar->relayout();
-            m_fsBar->raise();
-            m_fsBar->show();
-            updateGestureOverlayInset();   // 片4/5 复核修正(中1):
-                                           // relayout+show 后几何才有效
-            // 设计稿动效:0.2s 淡入 + 上浮 14px(ease)。
-            auto* fade = new QGraphicsOpacityEffect(m_fsBar);
-            m_fsBar->setGraphicsEffect(fade);
-            auto* anim = new QPropertyAnimation(fade, "opacity", m_fsBar);
-            anim->setDuration(200);
-            anim->setStartValue(0.0);
-            anim->setEndValue(1.0);
-            anim->setEasingCurve(QEasingCurve::OutCubic);
-            const QPoint end = m_fsBar->pos();
-            auto* rise = new QPropertyAnimation(m_fsBar, "pos", m_fsBar);
-            rise->setDuration(200);
-            rise->setStartValue(end + QPoint(0, 14));
-            rise->setEndValue(end);
-            rise->setEasingCurve(QEasingCurve::OutCubic);
-            // 用毕即卸(避免常驻合成开销);仅当 effect 仍是本轮的才卸,防误拔后来者。
-            connect(anim, &QPropertyAnimation::finished, m_fsBar,
-                    [this, fade] {
-                        if (m_fsBar->graphicsEffect() == fade)
-                            m_fsBar->setGraphicsEffect(nullptr);
-                    });
-            anim->start(QAbstractAnimation::DeleteWhenStopped);
-            rise->start(QAbstractAnimation::DeleteWhenStopped);
+            updateStatus();      // 同步页码后再亮相
+            // 设计稿 B2-08:控制条与顶部提示一起淡入,3 秒无操作收起,鼠标移到底部唤回。
+            m_fsBar->enterFullScreen();
         }
     }
 }
@@ -7106,9 +7103,6 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     // 降到 125×94,AerialOverlayE2E 实证);此处是 viewport 实际尺寸变化点。
     if (m_view && watched == m_view->viewport() && event->type() == QEvent::Resize)
         updateViewportHint();
-    if (m_fsBar && m_fsBar->isVisible() && watched == m_view->viewport()
-        && event->type() == QEvent::Resize)
-        m_fsBar->relayout();   // 全屏分辨率/旋转变化时保持贴底居中
     if (m_floatBar && m_floatBar->isVisible() && watched == m_view->viewport()
         && event->type() == QEvent::Resize)
         m_floatBar->relayout();   // 画布尺寸变化按比例位置重排

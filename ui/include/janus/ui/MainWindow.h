@@ -308,6 +308,7 @@ private:
     void refreshDockToggle();         // 片2:手柄位置/箭头/显隐跟随坞与全屏态
     void updateDockControlsMetrics(); // S-MAIN 复核修正(低2):控制条边距字高派生重算
     void retintNavArrows();           // 边缘导航箭头底盘随主题令牌换肤
+    void retintFullScreenBar();       // B2-08 全屏控制条:浮层配色,页码强调色随主题
     void refreshNavArrows();          // 箭头显隐(有图)+骑 viewport 左右缘居中
     void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
     void refreshCompareBar();         // 片F6b:对比激活时显控制条并同步控件(compareChanged 驱动)
@@ -501,6 +502,7 @@ private:
     QTimer*                                   m_zoomSharpenTimer = nullptr;    // R1/T2.5:放大回清晰防抖
     FullScreenBar*                            m_fsBar         = nullptr;   // 全屏悬浮控制条(仅全屏可见)
     bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
+    bool                                      m_findBeforeFs  = false;     // 进全屏前查找栏开着(退出还原)
     FloatToolbar*                             m_floatBar      = nullptr;   // 窗口悬浮工具栏(有图且非全屏)
     CompareBar*                               m_compareBar    = nullptr;   // 片F6b 前后对比悬浮控制条(对比激活时)
     // F18 片3:动图 playbar + 控制器信号重挂连接(经 animationChanged 收敛)。
