@@ -42,7 +42,7 @@ WindowControls::WindowControls(QWidget* parent) : QWidget(parent) {
 void WindowControls::relayout() {
     // B2-12:窗控占满 40 高标题栏、每个 46 宽,图标 10px。由字高派生
     // (13px 基准字高≈18 → 40),随 DPI/字号缩放。
-    const int h = std::max(28, fontMetrics().height() + 22);
+    const int h = m_barHeight > 0 ? m_barHeight : std::max(28, fontMetrics().height() + 22);
     const int w = qRound(h * 46.0 / 40.0);
     const int icon = std::max(10, qRound(h / 4.0));
     for (QToolButton* b : {m_min, m_max, m_close}) {
@@ -50,6 +50,13 @@ void WindowControls::relayout() {
         b->setFixedSize(w, h);
         b->setIconSize(QSize(icon, icon));
     }
+}
+
+void WindowControls::setBarHeight(int height) {
+    if (height == m_barHeight) return;
+    m_barHeight = height;
+    relayout();
+    renderIcons();   // 图标边长随高度变,按新尺寸重渲
 }
 
 void WindowControls::renderIcons() {

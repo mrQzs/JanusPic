@@ -3999,6 +3999,66 @@
         <source></source>
         <translation>Full screen magnifying glass</translation>
     </message>
+    <message id="予观者以明镜，予匠人以熔炉">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>A glass for eyes that look, a forge for hands that make.</translation>
+    </message>
+    <message id="版本">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>Version</translation>
+    </message>
+    <message id="内核">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>Core</translation>
+    </message>
+    <message id="微内核 + 插件化">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>Microkernel + plugins</translation>
+    </message>
+    <message id="已扫描 %1 个，%2 个已启用">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>%1 found, %2 enabled</translation>
+    </message>
+    <message id="更新">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>Updates</translation>
+    </message>
+    <message id="开发构建未附带许可文件">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>License files are not bundled with development builds</translation>
+    </message>
+    <message id="许可协议…">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>License…</translation>
+    </message>
+    <message id="许可协议">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>License</translation>
+    </message>
+    <message id="第三方组件与 GPL 说明…">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>Third-party components &amp; GPL notice…</translation>
+    </message>
+    <message id="第三方组件与 GPL 说明">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>Third-party components &amp; GPL notice</translation>
+    </message>
+    <message id="本地看图不联网；打开网络图片、检查更新与下载模型都由你触发。">
+        <location filename="../ui/src/AboutDialog.cpp"/>
+        <source></source>
+        <translation>Viewing local images never goes online; opening web images, update checks and model downloads only happen when you start them.</translation>
+    </message>
     <message id="关于 JanusPic">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="82"/>
         <location filename="../ui/src/MainWindow.cpp" line="3946"/>
@@ -4082,11 +4142,6 @@
         <location filename="../ui/src/FileInfoPanel.cpp" line="212"/>
         <source></source>
         <translation>Camera</translation>
-    </message>
-    <message id="JanusPic Viewer v%1 — 微内核 + 插件化%3Qt %2">
-        <location filename="../ui/src/MainWindow.cpp" line="3947"/>
-        <source></source>
-        <translation>JanusPic Viewer v%1 — microkernel + plugins%3Qt %2</translation>
     </message>
     <message id="拍摄">
         <location filename="../ui/src/MainWindow.cpp" line="4088"/>
@@ -10630,10 +10685,10 @@ Browse images by folder; double-click to open them in the viewer.</translation>
         <source>%1 剩余 %2 GB</source>
         <translation>%1 Remaining %2 GB</translation>
     </message>
-    <message id="双鉴">
+    <message id="双映">
         <location filename="../ui/src/BrandBadge.cpp" line="28"/>
         <source></source>
-        <translation>双鉴</translation>
+        <translation>Janus Pic</translation>
     </message>
     <message id="状态栏">
         <location filename="../ui/src/JanusStatusBar.cpp" line="37"/>

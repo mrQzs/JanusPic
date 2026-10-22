@@ -23,6 +23,10 @@ public:
     // 悬停取该模式)色;closeHover 有效时关闭键悬停单独取色(红底白叉/白底绯叉)。
     void setFixedTint(const QColor& color, const QColor& hover = QColor(),
                       const QColor& closeHover = QColor());
+    // 与菜单项同高:QMenuBar 不垂直居中菜单项(从顶边起排,栏高 = 项高 + 底部 1px),
+    // 窗控取菜单项实际高度才与菜单文字同一中线;传 0 恢复按字高派生。
+    void setBarHeight(int height);
+    int  barHeight() const { return m_barHeight; }
 
 signals:
     void minimizeRequested();
@@ -45,6 +49,7 @@ private:
     QColor       m_hoverTint;        // 有效时悬停(Active)强调色
     QColor       m_closeHoverTint;   // 有效时关闭键悬停专属色(红底白叉)
     bool         m_maximized = false;
+    int          m_barHeight = 0;     // > 0:菜单项实际高度(覆盖字高派生值)
 };
 
 }  // namespace janus::ui

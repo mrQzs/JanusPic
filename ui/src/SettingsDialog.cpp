@@ -1880,16 +1880,14 @@ bool SettingsDialog::registerFileAssociations(
     const QStringList& selected, const QStringList& all,
     const QString& exePath, const QString& softwareRoot) {
     QSettings sw(softwareRoot, QSettings::NativeFormat);
-    // ProgId(「打开方式」候选的落点)。类型图标沿用系统通用图片图标
-    // (imageres,-72,与 jpegfile 同款):指过应用 logo,小图标/列表视图
-    // 和缩略图占位会整片变 logo(用户实报);缩略图由系统
-    // SystemFileAssociations 提供器渲染,不受关联影响。
+    // ProgId(「打开方式」候选的落点)。类型图标用 exe 第二图标组——扁平版
+    // 文件类型图标(设计稿 B1-03,产品决定 2026-10-22;与安装器同指「exe,1」)。
+    // 早先指主程序 logo 时小图标/列表视图整片变 logo(用户实报),此后改用
+    // imageres 通用图标;现在主程序图标换金属版,关联文件独立用扁平版。
+    // 缩略图由系统 SystemFileAssociations 提供器渲染,不受关联影响。
     sw.setValue(QStringLiteral("Classes/JanusPic.Image/."),
                 qtTrId("JanusPic 图片"));
-    const QString sysRoot = qEnvironmentVariable("SystemRoot",
-                                                 QStringLiteral("C:\\Windows"));
-    const QString typeIcon =
-        sysRoot + QStringLiteral("\\System32\\imageres.dll,-72");
+    const QString typeIcon = QStringLiteral("\"%1\",1").arg(exePath);
     sw.setValue(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."),
                 typeIcon);
     const QString cmd =

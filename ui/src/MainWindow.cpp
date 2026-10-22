@@ -21,6 +21,7 @@
 #include "janus/ui/WindowsFileExplorerController.h"
 #include "janus/ui/WindowsLockScreenController.h"
 #include "janus/ui/WindowsShareController.h"
+#include "AboutDialog.h"
 #include "MetalBar.h"
 #include "WindowControls.h"
 #include <QAbstractButton>
@@ -123,6 +124,8 @@
 #include <QTextEdit>        // 片F3a:抢键守卫覆盖多行文本控件
 #include <QPlainTextEdit>
 #include <QComboBox>
+#include <QStyleOptionMenuItem>
+#include <QSysInfo>
 #include <QScreen>       // 片F4:壁纸降采样按屏幕物理像素
 #include <QScrollBar>
 #include <QMovie>
@@ -1658,6 +1661,8 @@ void MainWindow::buildMenus() {
         menuBar(), MetalEdge::Bottom,
         janus::core::metalBarPalette(janus::core::MetalBar::Title, chromeThemeMode()));
     applyChromeTheme();
+    // 菜单栏换字号 / 换主题后,窗控跟随菜单项高度(eventFilter → syncWindowControlsHeight)。
+    menuBar()->installEventFilter(this);
 
     m_fileMenu     = menuBar()->addMenu(qtTrId("文件(&F)"));
     m_editMenu     = menuBar()->addMenu(qtTrId("编辑(&E)"));   // 片U1
@@ -2923,6 +2928,32 @@ void MainWindow::applyChromeTheme() {
     if (m_brand) m_brand->setBadgeColors(title.badge, title.badgeRing);
 }
 
+void MainWindow::syncWindowControlsHeight() {
+    // QMenuBar 不垂直居中菜单项:项从顶边起排,栏高 = 项高 + 底部 1px
+    // (SH_MainWindow_SpaceBelowMenuBar)。窗控取菜单项高度,与菜单文字同一中线、
+    // 悬停底贴齐菜单项;底部 1px 留给金属栏交界线。按字高另算会差 1–2px。
+    // 菜单项高度按 QMenuBarPrivate::calcActionRects 同法现算(不读菜单栏缓存的
+    // 布局):字体 / 样式一变即同步得到新值,窗控在首次显示前就定好尺寸,
+    // 不会在显示后再触发一轮重排(那会把画布视口尺寸再改一次)。
+    if (!m_winControls) return;
+    QMenuBar* bar = menuBar();
+    const QFontMetrics fm = bar->fontMetrics();
+    int height = 0;
+    for (QAction* act : bar->actions()) {
+        if (!act->isVisible() || act->isSeparator() || act->text().isEmpty()) continue;
+        QStyleOptionMenuItem opt;
+        opt.initFrom(bar);
+        opt.menuRect = bar->rect();
+        opt.menuItemType = QStyleOptionMenuItem::Normal;
+        opt.checkType = QStyleOptionMenuItem::NotCheckable;
+        opt.text = act->text();
+        const QSize text = fm.size(Qt::TextShowMnemonic, act->text());
+        height = std::max(height, bar->style()->sizeFromContents(
+                                      QStyle::CT_MenuBarItem, &opt, text, bar).height());
+    }
+    if (height > 0) m_winControls->setBarHeight(height);
+}
+
 void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange) {
@@ -3891,13 +3922,32 @@ void MainWindow::onActionFullScreen() {
 }
 
 void MainWindow::onActionAbout() {
-    // A4:关于页版本行取 applicationVersion(与更新检查同源)。
-    QMessageBox::about(this, qtTrId("关于 JanusPic"),
-                       qtTrId("JanusPic Viewer v%1 — 微内核 + 插件化%3"
-                              "Qt %2")
-                           .arg(QCoreApplication::applicationVersion(),
-                                QString::fromLatin1(QT_VERSION_STR),
-                                QStringLiteral("\n")));
+    // B1-04 关于页:品牌页对话框。版本行取 applicationVersion(与更新检查同源),
+    // 内核行取运行时 Qt 版本;许可文件在发行包根目录(开发构建没有则置灰)。
+    AboutInfo info;
+    info.version = QCoreApplication::applicationVersion();
+    QString arch = QSysInfo::buildCpuArchitecture();
+    if (arch == QLatin1String("x86_64")) arch = QStringLiteral("x64");
+#ifdef Q_OS_WIN
+    info.platform = QStringLiteral("Windows ") + arch;
+#else
+    info.platform = arch;
+#endif
+    info.qtVersion = QString::fromLatin1(qVersion());
+    if (m_pluginManager) {
+        const auto entries = m_pluginManager->entries();
+        info.pluginsScanned = int(entries.size());
+        info.pluginsEnabled = int(std::count_if(entries.cbegin(), entries.cend(),
+            [](const janus::plugin::PluginEntry& e) { return e.enabled; }));
+    }
+    info.licenseDir = QCoreApplication::applicationDirPath();
+    auto* dialog = new AboutDialog(info, chromeThemeMode(), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &AboutDialog::checkUpdatesRequested, this, [this, dialog] {
+        dialog->close();
+        openSettingsPage(qtTrId("常规"));   // 检查更新在设置「常规」页
+    });
+    dialog->open();
 }
 
 void MainWindow::onPluginManager() { openInfoManager(2); }
@@ -6396,6 +6446,20 @@ void MainWindow::syncThumbnails() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    // 菜单栏换字号 / 换主题(含首次 QSS polish 设字体)/ 增删菜单:同步重算窗控高度。
+    if (m_winControls && watched == menuBar()) {
+        switch (event->type()) {
+        case QEvent::FontChange:
+        case QEvent::StyleChange:
+        case QEvent::ActionAdded:
+        case QEvent::ActionChanged:
+        case QEvent::ActionRemoved:
+            syncWindowControlsHeight();
+            break;
+        default:
+            break;
+        }
+    }
     // P04：搜索栏内（输入框/模式下拉/关闭键）按 Esc 关闭搜索栏。窗口级 Esc QAction
     // （退出全屏）会先以快捷键抢走按键，故先在 ShortcutOverride 阶段认领，逼 Qt 以
     // 普通按键投递再处理。按控件归属判定，覆盖整条搜索栏而不仅是输入框。

@@ -65,7 +65,7 @@ Name: "{autodesktop}\JanusPic"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueName: ""; ValueData: "JanusPic Image"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},1"
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
 Root: HKCU; Subkey: "Software\JanusPic\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "JanusPic"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\JanusPic\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Fast, private local image viewer"

@@ -1,4 +1,4 @@
-// 品牌徽标(B2-12):字标 JanusPic + 次要字「双鉴」、徽标方形且随字体自适应
+// 品牌徽标(B2-12):字标 JanusPic + 次要字「双映」、徽标方形且随字体自适应
 // (1080p/4K 不写死像素)、扁平 Logo(左青右绯,资源 :/janus/brand/logo.png)
 // 垫在中性圆底上(金属栏上同色瓣只有 1.4–1.9:1)。
 
@@ -30,6 +30,7 @@ private slots:
     void logoShowsBrandImage();
     void logoSitsOnNeutralDiscFromTheme();
     void dprChangeRerendersLogo();
+    void englishSubNameMatchingWordmarkIsHidden();
 };
 
 void BrandBadgeTest::wordmarkIsJanusPic() {
@@ -38,13 +39,21 @@ void BrandBadgeTest::wordmarkIsJanusPic() {
 }
 
 // 字标与次要字的颜色由全局 QSS 按主题给(bar.ink / bar.ink2),控件不写死颜色。
+// 英文名 "Janus Pic"(用户 2026-10-22):与字标 JanusPic 只差空格 / 大小写时不重复显示。
+void BrandBadgeTest::englishSubNameMatchingWordmarkIsHidden() {
+    QCOMPARE(BrandBadge::subNameFor(QStringLiteral("双映")), QStringLiteral("双映"));
+    QVERIFY(BrandBadge::subNameFor(QStringLiteral("Janus Pic")).isEmpty());
+    QVERIFY(BrandBadge::subNameFor(QStringLiteral("janus pic")).isEmpty());
+    QCOMPARE(BrandBadge::subNameFor(QStringLiteral("Two Faces")), QStringLiteral("Two Faces"));
+}
+
 void BrandBadgeTest::wordmarkAndSubtitleTakeColorsFromTheme() {
     BrandBadge badge;
     auto* j = badge.findChild<QLabel*>(QStringLiteral("brandJanus"));
     auto* sub = badge.findChild<QLabel*>(QStringLiteral("brandSub"));
     QVERIFY(j && sub);
     QCOMPARE(j->text(), QStringLiteral("JanusPic"));
-    QCOMPARE(badge.subtitle(), QStringLiteral("双鉴"));
+    QCOMPARE(badge.subtitle(), QStringLiteral("双映"));
     QVERIFY2(!j->styleSheet().contains(QStringLiteral("color")),
              "字标不得写死颜色(随金属栏墨色)");
     QVERIFY2(!sub->styleSheet().contains(QStringLiteral("color")),

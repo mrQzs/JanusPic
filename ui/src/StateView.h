@@ -17,7 +17,7 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
-class LogoBadge;     // 定义在 StateView.cpp（欢迎页金属版 Logo，无 Q_OBJECT）
+class BrandLogo;     // 欢迎页金属版 Logo（BrandLogo.h）
 class LoadPreview;   // 片1:加载卡渐变预览块(StateView.cpp 内部)
 class LoadSpinner;   // 片1:52px conic 环形加载环(StateView.cpp 内部)
 class StateBadge;    // 片2:92px 圆形 state-ic 徽标(StateView.cpp 内部)
@@ -91,7 +91,7 @@ private:
     QStackedWidget* m_stack = nullptr;
     bool            m_applyingTheme = false;
 
-    LogoBadge*   m_logo      = nullptr;   // welcome
+    BrandLogo*   m_logo      = nullptr;   // welcome
     QWidget*     m_welcome   = nullptr;
     QWidget*     m_dailyModePrompt = nullptr;
     QPushButton* m_dailyModeStart = nullptr;

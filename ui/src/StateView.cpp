@@ -1,5 +1,7 @@
 #include <QCoreApplication>
 #include "StateView.h"
+
+#include "BrandLogo.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
@@ -148,40 +150,6 @@ QPixmap chipThumb(const QImage& img, qreal dpr, const QColor& outline) {
     return pm;
 }
 }  // namespace
-
-// 欢迎页品牌标志:金属版 Logo(设计 Main 空窗口 120×120;简报:≥64px 用金属版),
-// 透明底,随主题舞台底色。母版 512px,按设备像素平滑缩放一次后缓存,DPR 变化
-// 时重建。无 Q_OBJECT → 免 moc。
-class LogoBadge : public QWidget {
-public:
-    explicit LogoBadge(QWidget* p = nullptr)
-        : QWidget(p), m_source(QStringLiteral(":/janus/brand/logo-metal.png")) {
-        setObjectName(QStringLiteral("stateLogo"));
-        setAccessibleName(QStringLiteral("JanusPic"));
-        setFixedSize(120, 120);
-    }
-protected:
-    void paintEvent(QPaintEvent*) override {
-        if (m_source.isNull()) return;
-        const qreal dpr = devicePixelRatioF();
-        const QSize px = (QSizeF(size()) * dpr).toSize();
-        if (m_cache.isNull() || m_cacheDpr != dpr || m_cacheSize != px) {
-            m_cache = m_source.scaled(px, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            m_cache.setDevicePixelRatio(dpr);
-            m_cacheDpr = dpr;
-            m_cacheSize = px;
-        }
-        QPainter p(this);
-        const QSizeF logical = QSizeF(m_cache.size()) / dpr;
-        p.drawPixmap(QPointF((width() - logical.width()) / 2.0,
-                             (height() - logical.height()) / 2.0), m_cache);
-    }
-private:
-    QPixmap m_source;
-    QPixmap m_cache;
-    QSize   m_cacheSize;
-    qreal   m_cacheDpr = 0.0;
-};
 
 // 片1(设计 .load-preview):280×187 渐变占位块——装饰性硬编码色(同网格
 // 徽标先例),圆角 9 + 主题 hairline 描边。设计的 blur(6px) 省略:平滑渐变
@@ -354,7 +322,9 @@ QWidget* StateView::buildWelcomePage() {
     col->setAlignment(Qt::AlignCenter);
     col->setSpacing(8);
 
-    m_logo = new LogoBadge(page);
+    // 欢迎页品牌标志:金属版 Logo(设计 Main 空窗口 120×120;≥64px 用金属版)。
+    m_logo = new BrandLogo(BrandLogo::Variant::Metal, 120, page);
+    m_logo->setObjectName(QStringLiteral("stateLogo"));
     col->addWidget(m_logo, 0, Qt::AlignHCenter);
 
     auto* title = new QLabel(qtTrId("打开图片，开始浏览"), page);

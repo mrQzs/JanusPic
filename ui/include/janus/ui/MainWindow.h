@@ -272,6 +272,7 @@ private:
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
     // 品牌色金属栏(B2-12 / B3-10):按当前主题给标题栏、状态栏、窗控、徽标着色。
     void applyChromeTheme();
+    void syncWindowControlsHeight();   // 窗控与菜单项同高(同一中线)
     janus::plugin::ThemeMode chromeThemeMode() const;
     void retintFloatToolbar();        // 按当前主题令牌给悬浮工具栏喂色
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏

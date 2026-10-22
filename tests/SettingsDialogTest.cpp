@@ -1347,16 +1347,11 @@ private slots:
             sw.value(QStringLiteral("Classes/JanusPic.Image/shell/open/command/."))
                 .toString(),
             QStringLiteral("\"C:\\App\\JanusPic.exe\" \"%1\""));
-        // 类型图标沿用系统通用图片图标(imageres,-72):指向应用 logo 会让
-        // 小图标/列表视图与缩略图占位全变 logo(用户实报)。应用自身图标
-        // (ApplicationIcon,系统「默认应用」列表用)仍是 exe logo。
-        const QString typeIcon =
-            sw.value(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."))
-                .toString();
-        QVERIFY2(typeIcon.endsWith(
-                     QStringLiteral("\\System32\\imageres.dll,-72"),
-                     Qt::CaseInsensitive),
-                 qPrintable(typeIcon));
+        // 类型图标 = exe 第二图标组(扁平版文件类型图标,设计稿 B1-03),与安装器
+        // 一致;应用自身图标(ApplicationIcon,系统「默认应用」列表用)是第一组。
+        QCOMPARE(sw.value(QStringLiteral("Classes/JanusPic.Image/DefaultIcon/."))
+                     .toString(),
+                 QStringLiteral("\"C:\\App\\JanusPic.exe\",1"));
         QCOMPARE(sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"))
                      .toString(),
                  QStringLiteral("\"C:\\App\\JanusPic.exe\",0"));

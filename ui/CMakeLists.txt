@@ -33,8 +33,12 @@ set(_sources
     src/JanusSlider.cpp
     src/ThumbSizeSelector.cpp
     src/ThumbSizeSelector.h
+    src/AboutDialog.cpp
+    src/AboutDialog.h
     src/BrandBadge.cpp
     src/BrandBadge.h
+    src/BrandLogo.cpp
+    src/BrandLogo.h
     src/GpuProbe.cpp
     src/IconRepository.cpp
     src/MetalBar.cpp

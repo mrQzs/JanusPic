@@ -353,6 +353,24 @@ void MainWindowChromeTest::quickBarMenuButtonsStayFlatWithChevronRoom() {
         theme.setMode(mode);
         QCoreApplication::processEvents();
         const QColor chrome = core::chromeColor(core::ChromeToken::Chrome, mode);
+#ifdef Q_OS_WIN
+        // 用户反馈(2026-10-22):窗控比标题栏矮 2px、与菜单文字不在同一中线。QMenuBar
+        // 不垂直居中菜单项(从顶边起排,栏高 = 项高 + 底部 1px),窗控须与菜单项同顶同高。
+        {
+            auto* mb = window.menuBar();
+            auto* closeBtn = window.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
+            QVERIFY(closeBtn);
+            QRect item;
+            for (QAction* act : mb->actions())
+                if (!(item = mb->actionGeometry(act)).isEmpty()) break;
+            QVERIFY(!item.isEmpty());
+            QTRY_COMPARE(closeBtn->height(), item.height());
+            QTRY_COMPARE(closeBtn->mapTo(mb, QPoint(0, 0)).y(), item.top());
+            QVERIFY2(mb->height() - item.bottom() - 1 <= 1,
+                     qPrintable(QStringLiteral("栏高 %1,菜单项 %2+%3")
+                                    .arg(mb->height()).arg(item.top()).arg(item.height())));
+        }
+#endif
         // 设计 44 高;启动时与换主题后一致(QToolBarLayout 边距须在命名后重取)。
         QVERIFY2(qAbs(bar->height() - 44) <= 1,
                  qPrintable(QStringLiteral("工具栏高 %1,设计 44").arg(bar->height())));
@@ -440,7 +458,7 @@ void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
     auto* sub = corner->findChild<QLabel*>(QStringLiteral("brandSub"));
     QVERIFY(j && sub);
     QCOMPARE(j->text(), QStringLiteral("JanusPic"));
-    QCOMPARE(sub->text(), QStringLiteral("双鉴"));
+    QCOMPARE(sub->text(), QStringLiteral("双映"));
 }
 
 void MainWindowChromeTest::quickBarBelowMenuBar() {

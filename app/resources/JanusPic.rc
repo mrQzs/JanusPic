@@ -1,3 +1,9 @@
-// JanusPic Windows 资源:exe 图标(资源管理器/任务栏/快捷方式)。
-// 多尺寸 ICO 由 Logo/Logo.png 预处理生成(白底转透明,16~256px 七帧)。
+// JanusPic Windows 资源。
+// IDI_ICON1:exe 图标(资源管理器/任务栏/快捷方式),设计稿 B1-03 七档——
+//   256/128/64 金属版、48 扁平版、32/24/16 简化标志,由 scripts/make-brand-icons.py 生成。
+// IDI_ICON2:文件类型图标(安装器与应用内「注册所选格式」的 DefaultIcon 都指向「exe,1」),
+//   七档全用扁平版 Logo/Logo-flat.png,同由 make-brand-icons.py 生成;
+//   主程序换金属版后关联文件的图标不跟着变。
+// 资源名按字母序枚举,Explorer 取第一个图标组作 exe 图标:文件类型组必须排在 IDI_ICON1 之后。
 IDI_ICON1 ICON "JanusPic.ico"
+IDI_ICON2 ICON "JanusPicFile.ico"

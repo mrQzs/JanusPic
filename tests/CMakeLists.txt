@@ -2613,6 +2613,8 @@ add_executable(tStateView
     ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
     ${CMAKE_SOURCE_DIR}/ui/src/StateView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/StateView.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailLoader.cpp
@@ -2893,6 +2895,39 @@ target_include_directories(tCompareBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tCompareBar PRIVATE Qt6::Widgets Qt6::Test)
 add_test(NAME CompareBar COMMAND tCompareBar)
 set_tests_properties(CompareBar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# B1-04 关于页:直编对话框与品牌部件(金属标题栏 / 金属版 Logo / 徽标),驱动
+# 结构、信号、许可入口与两主题实渲染断言(offscreen)。
+add_executable(tAboutDialog
+    AboutDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+    ${CMAKE_SOURCE_DIR}/ui/src/AboutDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/AboutDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_compile_definitions(tAboutDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tAboutDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tAboutDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME AboutDialog COMMAND tAboutDialog)
+set_tests_properties(AboutDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# B1-03 应用图标 / 文件类型图标:从源码树读 ICO,逐帧核对来源(金属 / 扁平 / 简化标志)。
+add_executable(tBrandIcons BrandIconsTest.cpp)
+target_compile_definitions(tBrandIcons PRIVATE JANUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(tBrandIcons PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME BrandIcons COMMAND tBrandIcons)
+set_tests_properties(BrandIcons PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # 定制状态栏控件:直接编译源文件,驱动 API 断言读出格式与色板自适应(offscreen)。
