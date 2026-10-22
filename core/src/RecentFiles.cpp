@@ -74,6 +74,29 @@ void RecentFiles::add(const QString& path) {
     m_config->sync();
 }
 
+void RecentFiles::remove(const QString& path) {
+    if (!m_config || path.isEmpty()) return;
+    const QString norm = normalize(path);
+    QStringList list = items();
+    bool changed = false;
+    for (int i = list.size() - 1; i >= 0; --i) {
+        if (QString::compare(normalize(list.at(i)), norm, Qt::CaseInsensitive) == 0) {
+            list.removeAt(i);
+            changed = true;
+        }
+    }
+    if (!changed) return;
+    QVariantMap times = m_config->get(timeKey(), QVariantMap{}).toMap();
+    QVariantMap pruned;
+    for (const QString& p : list) {
+        const auto it = times.constFind(p);
+        if (it != times.constEnd()) pruned.insert(p, it.value());
+    }
+    m_config->set(m_key, list);
+    m_config->set(timeKey(), pruned);
+    m_config->sync();
+}
+
 void RecentFiles::clear() {
     if (!m_config) return;
     m_config->remove(m_key);

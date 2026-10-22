@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QWidget>
 #include <atomic>
+#include <functional>
 #include <memory>
 
 class QFrame;
@@ -27,7 +28,8 @@ class ThumbnailLoader;   // 片3:最近 chips 缩略块异步解码
 class StateView : public QWidget {
     Q_OBJECT
 public:
-    enum class Kind { None, Welcome, Loading, Error, EmptyFolder };
+    // 新状态接在末尾,既有序号不变(测试按数值读)。
+    enum class Kind { None, Welcome, Loading, Error, EmptyFolder, Unsupported, Missing, Archive };
     // 确认轮:MainWindow 级测试经 meta 属性读终态(类未导出,property 免头)。
     Q_PROPERTY(int kindForTest READ kindAsInt)
 
@@ -39,7 +41,13 @@ public:
     void showWelcome();
     // 片1:fullPath 供统计行取真实文件大小(缺省保持旧签名语义,只显文件名)。
     void showLoading(const QString& fileName, const QString& fullPath = QString());
-    void showError(const QString& fileName, const QString& message);
+    // fullPath:有就显示路径胶囊与格式 / 大小(B3-11)。
+    void showError(const QString& fileName, const QString& message,
+                   const QString& fullPath = QString());
+    // B3-11 新三页:格式不受支持 / 上次的文件找不到了 / 压缩包打不开。
+    void showUnsupported(const QString& fullPath);
+    void showMissing(const QString& fullPath);
+    void showArchiveError(const QString& fullPath, const QString& reason);
     void showEmptyFolder(const QString& dirPath);    // 空文件夹整页态
     void clear();                                    // Kind::None + hide
     // 片4:拖拽悬停高亮(MainWindow dragEnter/Leave/drop 驱动;drop 处理
@@ -65,6 +73,8 @@ signals:
     void cancelRequested();     // 加载态取消
     void openWithRequested();   // 错误态:用其他程序打开
     void skipRequested();       // 错误态:跳到下一张
+    void openContainingFolderRequested(const QString& path);   // 找不到文件:打开所在文件夹
+    void removeRecentRequested(const QString& path);           // 找不到文件:从最近列表移除
     void dailyModeSelected();
     void usageModeSkipped();
 
@@ -79,6 +89,11 @@ private:
     QWidget* buildLoadingPage();
     QWidget* buildErrorPage();
     QWidget* buildEmptyFolderPage();
+    QWidget* buildMessagePage();   // B3-11 不受支持 / 找不到 / 压缩包 共用
+    struct MessageButton { QString text; QString objectName; bool primary; std::function<void()> act; };
+    void showMessagePage(Kind kind, const QString& icon, bool warning, const QString& title,
+                         const QString& body, const QString& path,
+                         const QList<MessageButton>& buttons);
     void     applyTheme();
     void     rebuildRecentChips();
     void     updateRecentThumbnailDemand();
@@ -122,12 +137,22 @@ private:
     LoadSpinner* m_spinner     = nullptr;   // 片1:conic 环
 
     QWidget*    m_error    = nullptr;
+    QLabel*     m_errPath  = nullptr;     // B3-11 路径胶囊
     QLabel*     m_errBox   = nullptr;     // error 信息盒
     StateBadge* m_errBadge = nullptr;     // 片2:image-off 徽标
 
     QWidget*    m_emptyFolder = nullptr;
     QLabel*     m_emptyPath   = nullptr;  // 空文件夹路径行
     StateBadge* m_emptyBadge  = nullptr;  // 片2:folder+search 徽标
+
+    QWidget*     m_message      = nullptr;   // B3-11 通用消息页
+    StateBadge*  m_msgBadge     = nullptr;
+    QLabel*      m_msgTitle     = nullptr;
+    QLabel*      m_msgBody      = nullptr;
+    QLabel*      m_msgPath      = nullptr;
+    QHBoxLayout* m_msgButtons   = nullptr;
+    QString      m_msgIcon;
+    bool         m_msgWarning   = false;
 
     QColor   m_bg{Qt::white};             // 不透明主题底色
 };

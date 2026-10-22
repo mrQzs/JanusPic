@@ -30,6 +30,7 @@ public:
     QStringList        items() const;               // 由近到远（仅路径）
     QList<RecentEntry> entries() const;             // 由近到远（路径 + 最近打开时间，供按时间分组）
     void               clear();
+    void               remove(const QString& path);   // 忽略大小写去掉一条(B3-11「从最近列表移除」)
 
 private:
     QString timeKey() const;

@@ -917,6 +917,18 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
     connect(m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
     connect(m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ openPath(p); });
+    connect(m_stateView, &StateView::openContainingFolderRequested, this,
+            [this](const QString& p) {
+                const QString dir = QFileInfo(p).absolutePath();
+                if (QFileInfo(dir).isDir()) openPath(dir);
+                else onActionOpenFolder();   // 文件夹也不在了:让用户自己挑
+            });
+    connect(m_stateView, &StateView::removeRecentRequested, this, [this](const QString& p) {
+        if (m_recent) m_recent->remove(p);
+        rebuildRecentMenu();
+        m_stateView->showWelcome();
+        setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
+    });
     connect(m_stateView, &StateView::dailyModeSelected, this, [this]() {
         setUsageMode(UsageMode::Daily);
         if (m_statusBar)
@@ -4971,7 +4983,11 @@ bool MainWindow::restoreLastDocument() {
     if (!QFileInfo(path).isFile()) {
         cfg->remove(QString::fromLatin1(kLastDocumentKey));
         cfg->sync();
-        return false;
+        // B3-11:上次的图片找不到了——说清楚并给去向,而不是默默回到欢迎页。
+        if (!m_stateView) return false;
+        m_stateView->showMissing(path);
+        setStatusInfo(qtTrId("上次打开的文件不存在 — 已保留在最近列表，可手动移除"));
+        return true;
     }
     // 暂存视图状态，待该文档在 kDocumentOpened 中实际加载后施加一次（fitInView
     // 会先覆盖缩放，所以恢复必须发生在 setImage 之后）。
@@ -6746,7 +6762,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // Ctrl+Z 会把上一文档历史帧回写到正在加载的新图视图(跨文档污染)。
         // 新基态待 kDocumentOpened 解码成功后重建。
         refreshUndoActions();
-        statusBar()->showMessage(qtTrId("正在加载: %1").arg(QFileInfo(path).fileName()));
+        statusBar()->showMessage(qtTrId("正在解码 %1…").arg(QFileInfo(path).fileName()));
         // R1/T3.1:视觉动作(清屏/加载指示/读出清理)延迟 150ms——短解码期间
         // 旧帧保留,消除连按翻页的白屏闪烁;画布本无帧(首开/错误后重试)则
         // 立即显示,不空等。正确性动作(上方禁用/撤销作废/状态记录)仍即时。
@@ -6881,9 +6897,21 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_wallpaperMenu) m_wallpaperMenu->setEnabled(false);  // 片F4
         if (m_lockScreenAct) m_lockScreenAct->setEnabled(false);
         if (m_hudLabel)      m_hudLabel->hide();
-        if (m_stateView)
-            m_stateView->showError(QFileInfo(errPath).fileName(), message);
-        statusBar()->showMessage(qtTrId("错误: %1").arg(message), 5000);
+        // B3-11:扩展名不在任何图片源的支持列表里 → 「格式不受支持」页;否则是解码失败页
+        //(带路径与原因 / 格式 / 大小)。状态栏常驻说明,不再 5 秒后消失。
+        const QString ext = QFileInfo(errPath).suffix();
+        const QStringList supported = m_ctx && m_ctx->imageSources()
+            ? m_ctx->imageSources()->supportedExtensions() : QStringList{};
+        const bool unsupported = !ext.isEmpty() && !supported.isEmpty()
+            && !supported.contains(ext, Qt::CaseInsensitive)
+            && !supported.contains(QLatin1Char('.') + ext, Qt::CaseInsensitive);
+        if (m_stateView) {
+            if (unsupported) m_stateView->showUnsupported(errPath);
+            else m_stateView->showError(QFileInfo(errPath).fileName(), message, errPath);
+        }
+        setStatusInfo(QStringLiteral("%1 — %2").arg(
+            QFileInfo(errPath).fileName(),
+            unsupported ? qtTrId("格式不受支持") : qtTrId("无法解码")));
     }
 }
 
@@ -6995,8 +7023,11 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
             }
             // 片3复审/工作流高:用**常驻错误页**(showError)而非误导的「空文件夹」页
             //(带格式chips+打开文件夹按钮),否则 5s 状态栏消失后用户看不到真因。
-            statusBar()->showMessage(QStringLiteral("%1: %2").arg(why, name), 8000);
-            if (m_stateView) m_stateView->showError(name, why);
+            setStatusInfo(QStringLiteral("%1 — %2").arg(name, why));
+            if (m_stateView) {
+                const QString archive = payload.value(QStringLiteral("archivePath")).toString();
+                m_stateView->showArchiveError(archive.isEmpty() ? name : archive, why);
+            }
             return;
         }
     } else if (seedWasDirectory) {
@@ -7023,6 +7054,7 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
                     qtTrId("文件夹不可访问或已被移除"));
             } else if (m_stateView) {
                 m_stateView->showEmptyFolder(dirPath);
+                setStatusInfo(qtTrId("%1 — 0 张图片").arg(QFileInfo(dirPath).fileName()));
             }
         }
     } else if (nav->count() == 0) {

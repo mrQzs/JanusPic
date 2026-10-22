@@ -293,11 +293,11 @@ private slots:
             auto* b = v.findChild<QPushButton*>(QLatin1String(n));
             QVERIFY2(b && !b->icon().isNull(), n);
         }
-        // QSS 三态段:primary=accent 底+onAccent 字;secondary=strong 边
-        // +raised 底;ghost 段含 skip。
+        // QSS:primary=accent 底+onAccent 字(欢迎页「打开」+ stateRole=primary);
+        // secondary=strong 边 +raised 底。B3-11:跳到下一张 / 打开文件… 是主按钮。
         const QString ss = v.styleSheet();
         const int ip = ss.indexOf(
-            QStringLiteral("#stateOpenBtn,#stateRetryBtn,#stateOtherFolderBtn{"));
+            QStringLiteral("#stateOpenBtn,QPushButton[stateRole=\"primary\"]{"));
         QVERIFY(ip >= 0);
         const QString primary = ss.mid(ip, ss.indexOf(QLatin1Char('}'), ip) - ip);
         QVERIFY(primary.contains(
@@ -305,8 +305,9 @@ private slots:
         QVERIFY(primary.contains(
             m_theme->color(ThemeToken::TextOnAccent).name()));
         QVERIFY(ss.contains(QStringLiteral(
-            "#stateOpenFolderBtn,#stateOpenWithBtn,#stateEmptyOpenBtn{")));
-        QVERIFY(ss.contains(QStringLiteral("#stateSkipBtn{")));
+            "#stateOpenFolderBtn,#stateOpenWithBtn,QPushButton[stateRole=\"secondary\"]{")));
+        QCOMPARE(v.findChild<QPushButton*>(QStringLiteral("stateSkipBtn"))
+                     ->property("stateRole").toString(), QStringLiteral("primary"));
         // dropzone:inbox 图标 + dragOver 态段 + setDropHover 开关。
         auto* icon = v.findChild<QLabel*>(QStringLiteral("stateDropIcon"));
         QVERIFY(icon);

@@ -2961,11 +2961,6 @@
         <source></source>
         <translation>Try again</translation>
     </message>
-    <message id="用其他程序打开">
-        <location filename="../ui/src/StateView.cpp" line="549"/>
-        <source></source>
-        <translation>Open with other programs</translation>
-    </message>
     <message id="跳到下一张">
         <location filename="../ui/src/StateView.cpp" line="551"/>
         <source></source>
@@ -2975,11 +2970,6 @@
         <location filename="../ui/src/StateView.cpp" line="582"/>
         <source></source>
         <translation>There are no pictures in this folder</translation>
-    </message>
-    <message id="未找到 JanusPic 可显示的图片文件">
-        <location filename="../ui/src/StateView.cpp" line="589"/>
-        <source></source>
-        <translation>No image file found for JanusPic to display</translation>
     </message>
     <message id="打开其他文件夹…">
         <location filename="../ui/src/StateView.cpp" line="621"/>
@@ -4017,6 +4007,71 @@
         <location filename="../ui/src/PagePill.cpp"/>
         <source></source>
         <translation>Page %1 / %2</translation>
+    </message>
+    <message id="上次打开的文件不存在 — 已保留在最近列表，可手动移除">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>The last opened file no longer exists — kept in the recent list; remove it manually</translation>
+    </message>
+    <message id="正在解码 %1…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Decoding %1…</translation>
+    </message>
+    <message id="%1 — 0 张图片">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>%1 — 0 images</translation>
+    </message>
+    <message id="用其他程序打开…">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Open with another app…</translation>
+    </message>
+    <message id="未找到 JanusPic 可显示的图片文件。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>No image files JanusPic can display were found.</translation>
+    </message>
+    <message id="这个构建打不开 %1 文件">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>This build can&apos;t open %1 files</translation>
+    </message>
+    <message id="找不到这个文件">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>This file can&apos;t be found</translation>
+    </message>
+    <message id="上次会话打开的图片已被移动、重命名或删除。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>The image from your last session was moved, renamed or deleted.</translation>
+    </message>
+    <message id="打开所在文件夹">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Open containing folder</translation>
+    </message>
+    <message id="从最近列表移除">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Remove from recent</translation>
+    </message>
+    <message id="无法打开这个压缩包">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Can&apos;t open this archive</translation>
+    </message>
+    <message id="跳到下一个">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Skip to next</translation>
+    </message>
+    <message id="原因">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Reason</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
@@ -5094,20 +5149,10 @@
         <source></source>
         <translation>Loading page %1…</translation>
     </message>
-    <message id="正在加载: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="5979"/>
-        <source></source>
-        <translation>Loading: %1</translation>
-    </message>
     <message id="第 %1 页解码失败: %2">
         <location filename="../ui/src/MainWindow.cpp" line="6050"/>
         <source></source>
         <translation>Decoding of page %1 failed: %2</translation>
-    </message>
-    <message id="错误: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6116"/>
-        <source></source>
-        <translation>Error: %1</translation>
     </message>
     <message id="压缩包已加密,暂不支持">
         <location filename="../ui/src/MainWindow.cpp" line="6220"/>

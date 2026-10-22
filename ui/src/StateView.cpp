@@ -13,6 +13,7 @@
 #include "UiPerf.h"
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QDir>
 #include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
@@ -296,10 +297,12 @@ StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
     m_loading = wrapScroll(buildLoadingPage());
     m_error   = wrapScroll(buildErrorPage());
     m_emptyFolder = wrapScroll(buildEmptyFolderPage());
+    m_message = wrapScroll(buildMessagePage());
     m_stack->addWidget(m_welcome);
     m_stack->addWidget(m_loading);
     m_stack->addWidget(m_error);
     m_stack->addWidget(m_emptyFolder);
+    m_stack->addWidget(m_message);
 
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
@@ -511,9 +514,16 @@ QWidget* StateView::buildErrorPage() {
     desc->setAlignment(Qt::AlignCenter);
     col->addWidget(desc);
 
+    // B3-11:等宽路径胶囊(有路径时显示)。
+    m_errPath = new QLabel(page);
+    m_errPath->setObjectName(QStringLiteral("stateErrPath"));
+    m_errPath->setTextFormat(Qt::PlainText);
+    m_errPath->hide();
+    col->addWidget(m_errPath, 0, Qt::AlignHCenter);
+
     m_errBox = new QLabel(page);
     m_errBox->setObjectName(QStringLiteral("stateErrBox"));
-    m_errBox->setAlignment(Qt::AlignCenter);
+    m_errBox->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_errBox->setWordWrap(true);
     // 片5 快照定案:内距走 contentsMargins(QSS padding 不入 QLabel 高度
     // 口径);几何在 showError 里按文案显式计算——box 布局对「对齐项」按
@@ -523,13 +533,16 @@ QWidget* StateView::buildErrorPage() {
 
     auto* btnRow = new QHBoxLayout;
     btnRow->setSpacing(10);
+    // B3-11:主按钮是「跳到下一张」(看不了就往下看),重试与其他程序是次要。
     auto* retry = new QPushButton(qtTrId("重试"), page);
     retry->setObjectName(QStringLiteral("stateRetryBtn"));
-    retry->setDefault(true);
-    auto* openWith = new QPushButton(qtTrId("用其他程序打开"), page);
+    retry->setProperty("stateRole", QStringLiteral("secondary"));
+    auto* openWith = new QPushButton(qtTrId("用其他程序打开…"), page);
     openWith->setObjectName(QStringLiteral("stateOpenWithBtn"));
     auto* skip = new QPushButton(qtTrId("跳到下一张"), page);
     skip->setObjectName(QStringLiteral("stateSkipBtn"));
+    skip->setProperty("stateRole", QStringLiteral("primary"));
+    skip->setDefault(true);
     btnRow->addStretch(1);
     btnRow->addWidget(retry);
     btnRow->addWidget(openWith);
@@ -566,7 +579,7 @@ QWidget* StateView::buildEmptyFolderPage() {
 
     // 片5(设计):副行说明。
     auto* sub = new QLabel(
-        qtTrId("未找到 JanusPic 可显示的图片文件"), page);
+        qtTrId("未找到 JanusPic 可显示的图片文件。"), page);
     sub->setObjectName(QStringLiteral("stateSubtitle"));
     sub->setAlignment(Qt::AlignCenter);
     col->addWidget(sub);
@@ -600,9 +613,11 @@ QWidget* StateView::buildEmptyFolderPage() {
     btnRow->setSpacing(10);
     auto* otherDir = new QPushButton(qtTrId("打开其他文件夹…"), page);
     otherDir->setObjectName(QStringLiteral("stateOtherFolderBtn"));
-    otherDir->setDefault(true);
+    otherDir->setProperty("stateRole", QStringLiteral("secondary"));
     auto* openFile = new QPushButton(qtTrId("打开文件…"), page);
     openFile->setObjectName(QStringLiteral("stateEmptyOpenBtn"));
+    openFile->setProperty("stateRole", QStringLiteral("primary"));   // B3-11:主按钮
+    openFile->setDefault(true);
     btnRow->addStretch(1);
     btnRow->addWidget(otherDir);
     btnRow->addWidget(openFile);
@@ -612,6 +627,114 @@ QWidget* StateView::buildEmptyFolderPage() {
     connect(otherDir, &QPushButton::clicked, this, &StateView::openFolderRequested);
     connect(openFile, &QPushButton::clicked, this, &StateView::openRequested);
     return page;
+}
+
+// B3-11 不受支持 / 找不到 / 压缩包:徽标 + 标题 + 说明 + 路径胶囊 + 一行按钮(每次显示时重建)。
+QWidget* StateView::buildMessagePage() {
+    auto* page = new QWidget(this);
+    auto* col = new QVBoxLayout(page);
+    col->setAlignment(Qt::AlignCenter);
+    col->setSpacing(10);
+    m_msgBadge = new StateBadge(page);
+    m_msgBadge->setObjectName(QStringLiteral("stateMessageBadge"));
+    col->addWidget(m_msgBadge, 0, Qt::AlignHCenter);
+    col->addSpacing(12);
+    m_msgTitle = new QLabel(page);
+    m_msgTitle->setObjectName(QStringLiteral("stateTitle"));
+    m_msgTitle->setAlignment(Qt::AlignCenter);
+    col->addWidget(m_msgTitle);
+    m_msgBody = new QLabel(page);
+    m_msgBody->setObjectName(QStringLiteral("stateSubtitle"));
+    m_msgBody->setAlignment(Qt::AlignCenter);
+    m_msgBody->setWordWrap(true);
+    m_msgBody->setMaximumWidth(560);
+    col->addWidget(m_msgBody, 0, Qt::AlignHCenter);
+    m_msgPath = new QLabel(page);
+    m_msgPath->setObjectName(QStringLiteral("stateErrPath"));
+    m_msgPath->setTextFormat(Qt::PlainText);
+    col->addWidget(m_msgPath, 0, Qt::AlignHCenter);
+    m_msgButtons = new QHBoxLayout;
+    m_msgButtons->setSpacing(10);
+    col->addSpacing(6);
+    col->addLayout(m_msgButtons);
+    return page;
+}
+
+void StateView::showMessagePage(Kind kind, const QString& icon, bool warning, const QString& title,
+                                const QString& body, const QString& path,
+                                const QList<MessageButton>& buttons) {
+    m_kind = kind;
+    updateRecentThumbnailDemand();
+    m_msgIcon = icon;
+    m_msgWarning = warning;
+    m_msgTitle->setText(title);
+    m_msgBody->setText(body);
+    m_msgBody->setVisible(!body.isEmpty());
+    m_msgPath->setText(path);
+    m_msgPath->setVisible(!path.isEmpty());
+    while (QLayoutItem* it = m_msgButtons->takeAt(0)) {
+        if (QWidget* w = it->widget()) w->deleteLater();
+        delete it;
+    }
+    m_msgButtons->addStretch(1);
+    for (const MessageButton& b : buttons) {
+        auto* button = new QPushButton(b.text, m_message);
+        button->setObjectName(b.objectName);
+        button->setProperty("stateRole", b.primary ? QStringLiteral("primary")
+                                                   : QStringLiteral("secondary"));
+        button->setDefault(b.primary);
+        connect(button, &QPushButton::clicked, this, b.act);
+        m_msgButtons->addWidget(button);
+    }
+    m_msgButtons->addStretch(1);
+    applyTheme();   // 徽标语气色 + 新按钮样式
+    m_stack->setCurrentWidget(m_message);
+    show(); raise();
+}
+
+namespace {
+QString sizeText(const QString& path) {
+    const qint64 bytes = QFileInfo(path).size();
+    if (bytes <= 0) return {};
+    if (bytes < 1024 * 1024) return QStringLiteral("%1 KB").arg(std::max<qint64>(1, bytes / 1024));
+    return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+}
+}  // namespace
+
+void StateView::showUnsupported(const QString& fullPath) {
+    const QFileInfo fi(fullPath);
+    const QString size = sizeText(fullPath);
+    showMessagePage(Kind::Unsupported, QStringLiteral("file-off"), true,
+                    qtTrId("这个构建打不开 %1 文件").arg(fi.suffix().toUpper()),
+                    QString(),
+                    QDir::toNativeSeparators(fullPath) + (size.isEmpty() ? QString()
+                                                          : QStringLiteral(" · ") + size),
+                    {{qtTrId("用其他程序打开…"), QStringLiteral("stateMsgOpenWith"), false,
+                      [this] { emit openWithRequested(); }},
+                     {qtTrId("跳到下一张"), QStringLiteral("stateMsgSkip"), true,
+                      [this] { emit skipRequested(); }}});
+}
+
+void StateView::showMissing(const QString& fullPath) {
+    showMessagePage(Kind::Missing, QStringLiteral("file-off"), true, qtTrId("找不到这个文件"),
+                    qtTrId("上次会话打开的图片已被移动、重命名或删除。"),
+                    QDir::toNativeSeparators(fullPath),
+                    {{qtTrId("打开所在文件夹"), QStringLiteral("stateMsgOpenFolder"), false,
+                      [this, fullPath] { emit openContainingFolderRequested(fullPath); }},
+                     {qtTrId("从最近列表移除"), QStringLiteral("stateMsgForget"), false,
+                      [this, fullPath] { emit removeRecentRequested(fullPath); }},
+                     {qtTrId("打开文件…"), QStringLiteral("stateMsgOpenFile"), true,
+                      [this] { emit openRequested(); }}});
+}
+
+void StateView::showArchiveError(const QString& fullPath, const QString& reason) {
+    // 设计稿说明里的「JanusPic 不会尝试破解密码。」不写(规则 6)。
+    showMessagePage(Kind::Archive, QStringLiteral("archive"), false, qtTrId("无法打开这个压缩包"),
+                    reason, QDir::toNativeSeparators(fullPath),
+                    {{qtTrId("用其他程序打开…"), QStringLiteral("stateMsgOpenWith"), false,
+                      [this] { emit openWithRequested(); }},
+                     {qtTrId("跳到下一个"), QStringLiteral("stateMsgSkip"), true,
+                      [this] { emit skipRequested(); }}});
 }
 
 void StateView::rebuildRecentChips() {
@@ -788,10 +911,25 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
     m_stack->setCurrentWidget(m_loading);
     show(); raise();
 }
-void StateView::showError(const QString& fileName, const QString& message) {
+void StateView::showError(const QString& fileName, const QString& message,
+                          const QString& fullPath) {
     m_kind = Kind::Error;
     updateRecentThumbnailDemand();
-    m_errBox->setText(QStringLiteral("%1 — %2").arg(fileName, message));
+    // B3-11:路径胶囊 + 「原因 / 格式 / 大小」明细(无路径时退回「文件名 — 原因」)。
+    if (m_errPath) {
+        m_errPath->setText(QDir::toNativeSeparators(fullPath));
+        m_errPath->setVisible(!fullPath.isEmpty());
+    }
+    if (fullPath.isEmpty()) {
+        m_errBox->setText(QStringLiteral("%1 — %2").arg(fileName, message));
+    } else {
+        QStringList lines{qtTrId("原因") + QStringLiteral("  ") + message};
+        const QString ext = QFileInfo(fullPath).suffix().toUpper();
+        if (!ext.isEmpty()) lines << qtTrId("格式") + QStringLiteral("  ") + ext;
+        const QString size = sizeText(fullPath);
+        if (!size.isEmpty()) lines << qtTrId("大小") + QStringLiteral("  ") + size;
+        m_errBox->setText(lines.join(QLatin1Char('\n')));
+    }
     relayoutErrorBox();
     m_stack->setCurrentWidget(m_error);
     show(); raise();
@@ -882,6 +1020,12 @@ void StateView::applyTheme() {
         m_emptyBadge->configure(QStringLiteral("folder"), faint, hair, surface);
         m_emptyBadge->setCornerBadge(QStringLiteral("search"), faint, hair);
     }
+    if (m_msgBadge && !m_msgIcon.isEmpty()) {
+        const QColor tone = m_msgWarning && ts ? ts->color(ThemeToken::Warning) : faint;
+        QColor edge = tone;
+        edge.setAlphaF(0.3);
+        m_msgBadge->configure(m_msgIcon, tone, m_msgWarning ? edge : hair, surface);
+    }
     // 片3:标题行 clock 图标随主题重染;缩略块描边色供 ready 回填用。
     if (m_recentClock)
         m_recentClock->setPixmap(IconRepository::pixmap(
@@ -909,12 +1053,12 @@ void StateView::applyTheme() {
     tintBtn("stateOpenBtn", "open", onAccent);
     tintBtn("stateOpenFolderBtn", "folder", muted);
     tintBtn("stateDailyModeStart", "open", onAccent);
-    tintBtn("stateRetryBtn", "rotate-cw", onAccent);
+    tintBtn("stateRetryBtn", "rotate-cw", muted);
     tintBtn("stateOpenWithBtn", "open", muted);
-    tintBtn("stateSkipBtn", "next", muted);
+    tintBtn("stateSkipBtn", "next", onAccent);
     tintBtn("stateCancelBtn", "close", muted);
-    tintBtn("stateOtherFolderBtn", "folder", onAccent);
-    tintBtn("stateEmptyOpenBtn", "open", muted);
+    tintBtn("stateOtherFolderBtn", "folder", muted);
+    tintBtn("stateEmptyOpenBtn", "open", onAccent);
     if (m_dropIcon && m_dropzone && !m_dropzone->property("dragOver").toBool())
         m_dropIcon->setPixmap(IconRepository::pixmap(
             QStringLiteral("inbox"), faint, 44, devicePixelRatioF()));
@@ -959,12 +1103,15 @@ void StateView::applyTheme() {
         "#stateDropzone{border:2px dashed %2;border-radius:14px;background:%3;}"
         "#stateDropzone[dragOver=\"true\"]{border:2px dashed %12;background:%13;}"
         "#stateLoadName{font-weight:500;}"
-        "#stateErrorTitle{font-size:%18;font-weight:600;color:%4;}"
+        "#stateErrorTitle{font-size:%18;font-weight:600;color:%5;}"
+        // B3-11 路径胶囊:等宽、sunken 底、全圆角。
+        "#stateErrPath{color:%6;background:%3;border-radius:10px;padding:3px 10px;"
+        "font-family:'JetBrains Mono','Consolas',monospace;font-size:%22;}"
         // 片5(设计 .sub/.fmt):路径行 12px mono faint;格式药丸 10px
         // mono、radius 4、sunken 底 hairline 边 faint 字。
         "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:%21;}"
-        "#stateFormatChip{color:%1;border:1px solid %10;border-radius:4px;"
-        "padding:3px 8px;font-size:%23;background:%3;"
+        "#stateFormatChip{color:%1;border:none;border-radius:9px;"
+        "padding:3px 8px;font-size:%22;background:%3;"
         "font-family:'JetBrains Mono','Consolas',monospace;}"
         // 错误详情(加密/损坏原因)须清晰可读:用主文本色 %5(非极淡 faint),
         // 字号 15px、宽松内边距,防中文回退字体行高裁切(F21 手测:原 faint 色几乎
@@ -985,24 +1132,18 @@ void StateView::applyTheme() {
         "#stateCancelBtn:pressed{background:%8;}"
         // 片4(设计 .sbtn 三态):primary=accent 底反白字(hover/press 走
         // accent-hover/press);secondary=strong 边 raised 底;ghost=透明。
-        "#stateOpenBtn,#stateRetryBtn,#stateOtherFolderBtn{background:%7;"
+        "#stateOpenBtn,QPushButton[stateRole=\"primary\"]{background:%7;"
         "color:%14;border:1px solid %12;border-radius:6px;padding:9px 20px;"
         "font-size:%20;font-weight:500;}"
-        "#stateOpenBtn:hover,#stateRetryBtn:hover,#stateOtherFolderBtn:hover{"
-        "background:%15;}"
-        "#stateOpenBtn:pressed,#stateRetryBtn:pressed,"
-        "#stateOtherFolderBtn:pressed{background:%16;}"
-        "#stateOpenFolderBtn,#stateOpenWithBtn,#stateEmptyOpenBtn{"
+        "#stateOpenBtn:hover,QPushButton[stateRole=\"primary\"]:hover{background:%15;}"
+        "#stateOpenBtn:pressed,QPushButton[stateRole=\"primary\"]:pressed{background:%16;}"
+        "#stateOpenFolderBtn,#stateOpenWithBtn,QPushButton[stateRole=\"secondary\"]{"
         "border:1px solid %2;background:%11;color:%5;border-radius:6px;"
         "padding:8px 19px;font-size:%20;font-weight:500;}"
         "#stateOpenFolderBtn:hover,#stateOpenWithBtn:hover,"
-        "#stateEmptyOpenBtn:hover{background:%9;}"
+        "QPushButton[stateRole=\"secondary\"]:hover{background:%9;}"
         "#stateOpenFolderBtn:pressed,#stateOpenWithBtn:pressed,"
-        "#stateEmptyOpenBtn:pressed{background:%8;}"
-        "#stateSkipBtn{background:transparent;border:0;color:%6;"
-        "padding:8px 18px;border-radius:6px;font-size:%20;font-weight:500;}"
-        "#stateSkipBtn:hover{background:%9;color:%5;}"
-        "#stateSkipBtn:pressed{background:%8;}"
+        "QPushButton[stateRole=\"secondary\"]:pressed{background:%8;}"
         // 片3 recent chips:药丸(radius 16=半高)+缩略块左置;hover 整
         // 条染青(accent-soft 暗色为半透明 → HexArgb)。标题行 11px faint。
         "#stateRecentTitle{color:%1;font-size:%22;}"
