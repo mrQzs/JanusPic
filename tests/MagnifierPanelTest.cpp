@@ -331,7 +331,8 @@ private slots:
         QVERIFY(spy.isValid());
         auto* btn = panel.findChild<QAbstractButton*>(QStringLiteral("magClose"));
         QVERIFY(btn);
-        QTest::mouseClick(btn, Qt::LeftButton);
+        QVERIFY(btn->isHidden());   // B3-03 头部不放关闭钮;程序触发仍可用
+        btn->click();
         QCOMPARE(spy.count(), 1);
     }
 
@@ -384,19 +385,19 @@ private slots:
     }
 
     void gridDefaultsOnButtonToggles() {
-        // 像素网格默认开(设计 props pixelGrid=true),按钮青色激活态双向同步。
+        // B3-03:像素网格默认关(设计 props grid=off),G 钮激活态双向同步。
         MagnifierPanel panel;
-        QVERIFY(panel.pixelGridEnabled());
+        QVERIFY(!panel.pixelGridEnabled());
         auto* btn = panel.findChild<QAbstractButton*>(QStringLiteral("magGrid"));
         QVERIFY(btn);
         QVERIFY(btn->isCheckable());
-        QVERIFY(btn->isChecked());
+        QVERIFY(!btn->isChecked());
         panel.show();
         QVERIFY(QTest::qWaitForWindowExposed(&panel));
         QTest::mouseClick(btn, Qt::LeftButton);
-        QVERIFY(!panel.pixelGridEnabled());
-        panel.setPixelGridEnabled(true);
-        QVERIFY(btn->isChecked());
+        QVERIFY(panel.pixelGridEnabled());
+        panel.setPixelGridEnabled(false);
+        QVERIFY(!btn->isChecked());
     }
 
     void gridPaintsOnlyAtZoom4Plus() {

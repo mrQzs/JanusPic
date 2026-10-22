@@ -70,7 +70,7 @@ private slots:
             Q_ARG(QPoint, QPoint(700, 500))));   // 右下角:触发翻转+夹取
         QVERIFY(overlay->isVisible());
         QVERIFY(overlay->text().contains(QStringLiteral("HSL")));
-        QVERIFY(overlay->text().contains(QStringLiteral("3, 5")));
+        QVERIFY(overlay->text().contains(QStringLiteral("3 · 5")));   // B3-04「X · Y」
         // 位置不越界(Codex review:翻转后双向 qBound)。
         QVERIFY(overlay->pos().x() >= 0);
         QVERIFY(overlay->pos().y() >= 0);
@@ -81,7 +81,9 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(
             view, "colorPicked", Qt::DirectConnection,
             Q_ARG(QColor, QColor(200, 40, 40)), Q_ARG(QPoint, QPoint(3, 5))));
-        QVERIFY(!overlay->isVisible());
+        // B3-04:单击复制后卡片留着,底行写「✓ 已复制 #C82828」。
+        QVERIFY(overlay->isVisible());
+        QVERIFY(overlay->text().contains(QStringLiteral("已复制 #C82828")));
     }
 };
 

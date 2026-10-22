@@ -599,11 +599,6 @@
         <source></source>
         <translation>Magnification</translation>
     </message>
-    <message id="画中画放大">
-        <location filename="../ui/src/MagnifierPanel.cpp" line="576"/>
-        <source></source>
-        <translation>Picture-in-picture zoom</translation>
-    </message>
     <message id="GPS 纬度">
         <location filename="../ui/src/InfoManagerModel.cpp" line="17"/>
         <source></source>
@@ -3987,6 +3982,16 @@
         <location filename="../ui/src/CanvasBanner.cpp"/>
         <source></source>
         <translation>Notice</translation>
+    </message>
+    <message id="已复制 %1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Copied %1</translation>
+    </message>
+    <message id="画中画">
+        <location filename="../ui/src/MagnifierPanel.cpp"/>
+        <source></source>
+        <translation>Loupe</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

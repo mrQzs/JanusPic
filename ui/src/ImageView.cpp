@@ -112,6 +112,55 @@ private:
     int m_total = 0;
     QColor m_accent{0x52, 0xE4, 0xFC};
 };
+
+// B3-03 画布上的取样标记:跟随取样时是一圈取样框(浮层强调色内圈 + 深色外圈),
+// 固定取样点后是一枚图钉。设计稿图钉上方的「P 已固定」小字不写(规则 6)。
+// 独立小控件而非重画整张画布:悬停时只重绘新旧两小块。
+class SampleMarker final : public QWidget {
+public:
+    explicit SampleMarker(QWidget* parent) : QWidget(parent) {
+        setObjectName(QStringLiteral("magnifierSampleMarker"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setStyleSheet(QStringLiteral("background: transparent;"));
+        hide();
+    }
+    void setPin(bool pin) { if (m_pin != pin) { m_pin = pin; update(); } }
+    void setAccent(const QColor& c) { if (m_accent != c) { m_accent = c; update(); } }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        if (!m_pin) {
+            p.setPen(QPen(QColor(0, 0, 0, 153), 1));
+            p.drawRect(rect().adjusted(0, 0, -1, -1));
+            p.setPen(QPen(m_accent, 1));
+            p.drawRect(rect().adjusted(1, 1, -2, -2));
+            return;
+        }
+        // 图钉:圆头 + 尖脚,尖端落在取样点(控件底边正中)。
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal w = width(), h = height();
+        const qreal r = w / 2.0 - 1.0;
+        QPainterPath pin;
+        pin.addEllipse(QPointF(w / 2.0, r + 1.0), r, r);
+        QPainterPath tail;
+        tail.moveTo(w / 2.0 - r * 0.55, r * 1.6);
+        tail.lineTo(w / 2.0, h - 1.0);
+        tail.lineTo(w / 2.0 + r * 0.55, r * 1.6);
+        tail.closeSubpath();
+        pin = pin.united(tail);
+        p.setPen(QPen(QColor(0, 0, 0, 153), 1));
+        p.setBrush(m_accent);
+        p.drawPath(pin);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0x12, 0x14, 0x17));
+        p.drawEllipse(QPointF(w / 2.0, r + 1.0), r * 0.35, r * 0.35);
+    }
+
+private:
+    bool m_pin = false;
+    QColor m_accent{0x52, 0xE4, 0xFC};
+};
 }  // namespace
 
 qint64 ImageView::lastFromImageMsForTest() {
@@ -247,7 +296,18 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
     });
     // F04 片3:倍率变化 → 状态栏「画中画 N×」重发 + 读数不变但档位变。
     connect(m_magnifier, &MagnifierPanel::zoomChanged, this,
-            [this](int) { if (m_pyramid) refreshPyramidSamples(); refreshMagnifierReadout(); });
+            [this](int) {
+                if (m_pyramid) refreshPyramidSamples();
+                refreshMagnifierReadout();
+                updateSampleMarker();
+            });
+    // B3-03:固定 / 解除 → 画布标记换形,状态栏段补「· 已固定」(载荷没变也重发一次)。
+    connect(m_magnifier, &MagnifierPanel::pinnedChanged, this, [this](bool) {
+        updateSampleMarker();
+        m_lastReadoutSent = false;
+        refreshMagnifierReadout();
+    });
+    m_sampleMarker = new SampleMarker(viewport());
 
     // F04 片3:快捷键提示丸(设计 #hint,开面板短暂显示)。
     m_magnifierHint = new QLabel(viewport());
@@ -550,6 +610,10 @@ void ImageView::applyTheme() {
     }
     setBackgroundBrush(stage);
     syncRhiCanvas();
+    if (m_magnifier && m_theme)   // B3-03:P / G / 倍率选中与中心像素框用浮层强调色
+        m_magnifier->setAccent(
+            janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent, m_theme->mode()),
+            janus::core::chromeColor(janus::core::ChromeToken::OverlayAccentInk, m_theme->mode()));
     if (m_placeholder)
         m_placeholder->setStyleSheet(
             QStringLiteral("color:%1; background:transparent; font-size:15px;").arg(faint.name()));
@@ -1049,6 +1113,7 @@ void ImageView::positionMagnifier() {
     const int yb = std::max(vp.top(), vp.bottom() - sz.height() - kOverlayMargin + 1);
     const int xl = tooNarrow ? xr : vp.left() + kOverlayMargin;
     const int yt = vp.top() + (tooShort ? 0 : kOverlayMargin);
+    m_magnifier->setDockCorner(m_magnifierCorner);
     switch (m_magnifierCorner) {
         case 1:  m_magnifier->move(xr, tooShort ? yt : yb); break;   // 右下
         case 2:  m_magnifier->move(xl, tooShort ? yt : yb); break;   // 左下
@@ -1088,6 +1153,7 @@ void ImageView::updateMagnifierAt(const QPoint& viewportPos) {
     m_magnifier->setFocusPoint(mapToScene(viewportPos).toPoint());
     if (m_pyramid) refreshPyramidSamples();
     refreshMagnifierReadout();
+    updateSampleMarker();
 }
 
 // 片G1 Codex 复核中 1/2:缩放/换图/恢复视图等改变视图变换后,光标下的显示像素变了,
@@ -1100,6 +1166,42 @@ void ImageView::refreshMagnifierFocus() {
         if (m_pyramid) refreshPyramidSamples();
         refreshMagnifierReadout();
     }
+    updateSampleMarker();   // 缩放 / 平移后标记跟着图走(固定时也要挪)
+}
+
+bool ImageView::magnifierPinned() const { return m_magnifier && m_magnifier->isPinned(); }
+
+// B3-03:画布上的取样框 / 图钉跟随取样点;面板关闭、无图时收起。
+void ImageView::updateSampleMarker() {
+    if (!m_sampleMarker) return;
+    auto* marker = static_cast<SampleMarker*>(m_sampleMarker);
+    if (!m_magnifierEnabled || !m_magnifier || m_magnifier->isHidden() || imageSize().isEmpty()
+        || m_lastHoverViewportPos.x() < 0 && !m_magnifier->isPinned()) {
+        marker->hide();
+        return;
+    }
+    if (m_theme)
+        marker->setAccent(janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                                   m_theme->mode()));
+    const QPointF focus = QPointF(m_magnifier->focusPoint()) + QPointF(0.5, 0.5);
+    const QPoint at = mapFromScene(focus);
+    const bool pinned = m_magnifier->isPinned();
+    marker->setPin(pinned);
+    if (pinned) {
+        const int fh = fontMetrics().height();
+        const int w = std::max(12, qRound(fh * 0.9));
+        const int h = qRound(w * 1.45);
+        marker->setGeometry(at.x() - w / 2, at.y() - h, w, h);
+    } else {
+        const QSizeF sample(m_magnifier->sampleSize());
+        const QRect area = mapFromScene(QRectF(focus - QPointF(sample.width() / 2.0,
+                                                               sample.height() / 2.0),
+                                               sample)).boundingRect();
+        marker->setGeometry(area.adjusted(-1, -1, 1, 1).united(QRect(at - QPoint(3, 3), QSize(6, 6))));
+    }
+    marker->show();
+    marker->raise();
+    m_magnifier->raise();   // 标记在画布上,不压住面板
 }
 
 // F04 片2:按聚焦点(显示像素)重算源真值读数——悬停/视图变换/换帧共用;
@@ -1149,12 +1251,7 @@ void ImageView::setMagnifierEnabled(bool on) {
         refreshMagnifierSource();
         // 初始聚焦视口中心显示像素,启用即有内容(无需先动鼠标)。
         updateMagnifierAt(viewport()->rect().center());
-        // F04 片3:快捷键提示丸短暂显示(自动隐,重启式定时器;显隐
-        // 判定收敛在 positionMagnifierHint,先起窗口再定位)。
-        if (m_magnifierHint) {
-            if (m_magnifierHintTimer) m_magnifierHintTimer->start(4000);
-            positionMagnifierHint();
-        }
+        // B3-03:不再弹快捷键提示丸(规则 6),键位在 P / G 钮的提示里。
     } else if (m_magnifier) {
         m_renderer->requestRegion({}, 0);
         m_magnifier->setPinned(false);   // F04 片1:关面板即解除固定,重开不带陈旧冻结
@@ -1163,6 +1260,7 @@ void ImageView::setMagnifierEnabled(bool on) {
         if (m_magnifierHint) m_magnifierHint->hide();
         refreshMagnifierReadout();       // F04 片2:关面板清状态栏镜像
     }
+    updateSampleMarker();
     updateOverlay();     // F04 片3:右下停靠让位随启停重算
     syncMouseTracking();
 }
@@ -1904,6 +2002,7 @@ void ImageView::clearImage() {
         m_magnifier->hide();
         if (m_magnifierHintTimer) m_magnifierHintTimer->stop();
         if (m_magnifierHint) m_magnifierHint->hide();   // F04 片3:无图无采样
+        updateSampleMarker();
         refreshMagnifierReadout();   // F04 片2:关文档清读数与状态栏镜像
     }
     updateOverlay();

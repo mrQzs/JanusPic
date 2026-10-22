@@ -22,23 +22,24 @@ namespace janus::ui {
 
 namespace {
 
-// HUD 深底域恒定配色(同 PlaybackBar/AerialOverlay:玻璃浮层不随浅深主题翻转)。
-QColor hudGlass()    { QColor c = core::oklchToSrgb(0.18, 0.012, 250.0); c.setAlpha(184); return c; }   // --hud-bg 0.72
-QColor hudHairline() { return QColor(255, 255, 255, 36); }    // --hud-hairline 14%
-QColor hudText()     { return QColor(0xf2, 0xf4, 0xf7); }
-QColor hudMuted()    { return QColor(0xc0, 0xc5, 0xce); }
-QColor brandCyan()   { return core::oklchToSrgb(0.66, 0.115, 220.0); }   // 跨主题语义锚点
+// 画布浮层深底(B3-03:rgba(18,20,23,.92),不随浅深主题翻转)。
+QColor hudGlass()    { return QColor(0x12, 0x14, 0x17, 235); }
+QColor hudHairline() { return QColor(255, 255, 255, 36); }    // 发丝 14%
+QColor hudText()     { return QColor(0xF2, 0xF2, 0xF4); }
+QColor hudMuted()    { return QColor(0xA9, 0xAC, 0xB5); }
 
 // 头部栏图标钮:自绘设计稿 stroke 路径(24 单位坐标系,round cap/join)。
 // 不走 IconRepository——免给 11 个直接编译本源的测试目标扩链 Qt6::Svg。
 class PanelIconButton final : public QAbstractButton {
 public:
-    enum class Glyph { Pin, Dock, Close, Grid };
+    enum class Glyph { Pin, Dock, Close, Grid, LetterP, LetterG };
     PanelIconButton(Glyph g, QWidget* parent)
         : QAbstractButton(parent), m_g(g) {
         setFocusPolicy(Qt::NoFocus);
         setCursor(Qt::PointingHandCursor);
     }
+    void setAccent(const QColor& accent, const QColor& ink) { m_accent = accent; m_ink = ink; update(); }
+    void setCorner(int corner) { m_corner = corner; update(); }
 
 protected:
     void enterEvent(QEnterEvent*) override { update(); }
@@ -49,15 +50,25 @@ protected:
         const bool active = isChecked();
         const bool hover = underMouse();
         if (active || hover) {
-            QColor bg = active ? brandCyan() : QColor(255, 255, 255);
-            bg.setAlpha(active ? 41 : 31);   // 激活=青 16%,hover=白 12%
+            // B3-03:开着的 P / G 是浮层强调色实心底 + 深色字;悬停白 12%。
+            const QColor bg = active ? m_accent : QColor(255, 255, 255, 31);
             QPainterPath r;
-            r.addRoundedRect(rect(), std::max(3, height() / 6),
-                             std::max(3, height() / 6));
+            r.addRoundedRect(rect(), std::max(3, height() / 5),
+                             std::max(3, height() / 5));
             p.fillPath(r, bg);
         }
-        const QColor fg = active ? brandCyan()
-                                 : (hover ? QColor(255, 255, 255) : hudMuted());
+        const QColor fg = active ? m_ink : hudText();
+        if (m_g == Glyph::LetterP || m_g == Glyph::LetterG) {
+            QFont mono = font();
+            mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
+            mono.setWeight(QFont::DemiBold);
+            mono.setPixelSize(std::max(9, qRound(height() * 0.5)));
+            p.setFont(mono);
+            p.setPen(fg);
+            p.drawText(rect(), Qt::AlignCenter,
+                       m_g == Glyph::LetterP ? QStringLiteral("P") : QStringLiteral("G"));
+            return;
+        }
         // 24 单位图标空间等比缩放到按钮内接方(留 21% 边距)。
         const qreal iconPx = height() * 0.58;
         const qreal scale = iconPx / 24.0;
@@ -82,9 +93,12 @@ protected:
                 path.lineTo(12.0, 20.5);
                 break;
             case Glyph::Dock: {
+                // 实心小方块画在当前停靠角(0 右上 / 1 右下 / 2 左下 / 3 左上)。
                 path.addRoundedRect(QRectF(3.5, 3.5, 17, 17), 2, 2);
+                const bool left = m_corner == 2 || m_corner == 3;
+                const bool top = m_corner == 0 || m_corner == 3;
                 QPainterPath solid;
-                solid.addRoundedRect(QRectF(12.5, 12.5, 6, 6), 1, 1);
+                solid.addRoundedRect(QRectF(left ? 5.5 : 12.5, top ? 5.5 : 12.5, 6, 6), 1, 1);
                 p.fillPath(solid, fg);
                 break;
             }
@@ -93,6 +107,9 @@ protected:
                 path.lineTo(18, 18);
                 path.moveTo(18, 6);
                 path.lineTo(6, 18);
+                break;
+            case Glyph::LetterP:
+            case Glyph::LetterG:
                 break;
             case Glyph::Grid:
                 path.addRoundedRect(QRectF(3.5, 3.5, 17, 17), 1.5, 1.5);
@@ -112,6 +129,9 @@ protected:
 
 private:
     Glyph m_g;
+    QColor m_accent{0x52, 0xE4, 0xFC};
+    QColor m_ink{0x06, 0x22, 0x2B};
+    int m_corner = 0;
 };
 
 }  // namespace
@@ -124,7 +144,7 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     setFocusPolicy(Qt::NoFocus);
     setMouseTracking(true);                  // 无按键悬停也须收到并转发
 
-    m_pinBtn = new PanelIconButton(PanelIconButton::Glyph::Pin, this);
+    m_pinBtn = new PanelIconButton(PanelIconButton::Glyph::LetterP, this);
     m_pinBtn->setObjectName(QStringLiteral("magPin"));
     m_pinBtn->setCheckable(true);
     m_pinBtn->setToolTip(qtTrId("固定取样点 (P)"));
@@ -145,9 +165,12 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     m_closeBtn->setAccessibleName(qtTrId("关闭面板"));
     connect(m_closeBtn, &QAbstractButton::clicked, this,
             &MagnifierPanel::closeRequested);
+    // B3-03 头部只有 倍率 / P / G / 停靠;关面板走 视图 ▸ 画中画放大 (Ctrl+M)。
+    // 钮保留(程序触发 / 读屏),界面上不显示。
+    m_closeBtn->hide();
 
     // F04 片2:像素网格开关(读数行右侧,比头部钮大一号,设计 #gridBtn)。
-    m_gridBtn = new PanelIconButton(PanelIconButton::Glyph::Grid, this);
+    m_gridBtn = new PanelIconButton(PanelIconButton::Glyph::LetterG, this);
     m_gridBtn->setObjectName(QStringLiteral("magGrid"));
     m_gridBtn->setCheckable(true);
     m_gridBtn->setChecked(m_gridOn);
@@ -163,13 +186,8 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
     m_zoomSeg->setSegments({QStringLiteral("2×"), QStringLiteral("4×"),
                             QStringLiteral("8×")});
     m_zoomSeg->setCurrentIndex(1);
-    m_zoomSeg->setStyleSheet(QStringLiteral(
-        "QPushButton[janusSegment]{background:transparent;border:0;"
-        "border-radius:4px;padding:3px 9px;color:#c7ccd4;"
-        "font-family:'JetBrains Mono','Consolas',monospace;}"
-        "QPushButton[janusSegment]:hover{background:rgba(255,255,255,26);}"
-        "QPushButton[janusSegment]:checked{background:rgba(255,255,255,41);"
-        "color:#ffffff;}"));
+    m_zoomSeg->setAccessibleName(qtTrId("倍率"));
+    setAccent(m_accent, m_accentInk);   // 倍率分段样式(选中 = 浮层强调色)
     connect(m_zoomSeg, &SegmentedControl::currentIndexChanged, this,
             [this](int idx) {
                 if (idx >= 0 && idx <= 2) setZoom(2 << idx);
@@ -179,16 +197,14 @@ MagnifierPanel::MagnifierPanel(QWidget* parent) : QWidget(parent) {
 }
 
 void MagnifierPanel::relayout() {
-    // 全部几何按字体度量派生(1080p/4K 自适应,不写死像素)。
+    // B3-03:32 头 + 232×176 采样窗(4:3,两侧 8)+ 30 底行,按字高等比派生(1080p/4K 自适应)。
     const int fh = fontMetrics().height();
-    const int margin = std::max(8, qRound(fh * 0.75));
-    const int loupeEdge = std::max(160, fh * 11);
-    const int rowH = qRound(fh * 2.2);    // 读数行:色板/双行 mono 取大者
-    const int zoomH = qRound(fh * 2.1);   // 倍率行
-    const int gap = std::max(4, qRound(fh * 0.4));
-    m_headerH = std::max(26, fh * 2);
-    resize(QSize(loupeEdge + 2 * margin,
-                 m_headerH + loupeEdge + rowH + zoomH + 2 * margin + 2 * gap));
+    const int margin = std::max(6, qRound(fh * 0.47));
+    const int loupeW = std::max(180, qRound(fh * 13.6));
+    const int loupeH = qRound(loupeW * 0.76);
+    m_headerH = std::max(26, qRound(fh * 1.9));
+    const int footerH = std::max(24, qRound(fh * 1.75));
+    resize(QSize(loupeW + 2 * margin, m_headerH + loupeH + footerH));
     // 隐藏状态 resize 不派发 resizeEvent(Qt 推迟到 show)——几何就地重算,
     // 未 show 前 loupeRect/转发分界即有效(宿主/测试都依赖)。
     computeGeometry();
@@ -198,47 +214,57 @@ void MagnifierPanel::resizeEvent(QResizeEvent*) { computeGeometry(); }
 
 void MagnifierPanel::computeGeometry() {
     const int fh = fontMetrics().height();
-    const int margin = std::max(8, qRound(fh * 0.75));
-    const int rowH = qRound(fh * 2.2);
-    const int zoomH = qRound(fh * 2.1);
-    const int gap = std::max(4, qRound(fh * 0.4));
-    m_headerH = std::max(26, fh * 2);
-    // loupe 视口:头部栏与读数/倍率行之间的最大内接正方形(外部显式
-    // resize 也保持方形采样)。
-    const int side = std::max(
-        32, std::min(width() - 2 * margin, height() - m_headerH - 2 * margin
-                                               - rowH - zoomH - 2 * gap));
-    m_loupe = QRect(margin, m_headerH + margin, side, side);
-    m_readoutRow =
-        QRect(margin, m_loupe.bottom() + 1 + gap, width() - 2 * margin, rowH);
-    m_zoomRow = QRect(margin, m_readoutRow.bottom() + 1 + gap,
-                      width() - 2 * margin, zoomH);
-    if (m_zoomSeg) {
-        QFont lf = font();   // 与绘制侧同口径的小字标签宽
-        lf.setPixelSize(std::max(8, qRound(fh * 0.58)));
-        const int labelW =
-            QFontMetrics(lf).horizontalAdvance(qtTrId("倍率"))
-            + std::max(6, qRound(fh * 0.55));
-        const QSize sh = m_zoomSeg->sizeHint();
-        const int sy = m_zoomRow.y() + (m_zoomRow.height() - sh.height()) / 2;
-        m_zoomSeg->setGeometry(m_zoomRow.x() + labelW, sy,
-                               m_zoomRow.width() - labelW, sh.height());
-    }
-    const int btn = std::max(22, qRound(fh * 1.6));
-    const int pad = std::max(6, qRound(fh * 0.5));
+    const int margin = std::max(6, qRound(fh * 0.47));
+    m_headerH = std::max(26, qRound(fh * 1.9));
+    const int footerH = std::max(24, qRound(fh * 1.75));
+    // 采样窗:头与底行之间,两侧留边;外部显式 resize 时按可用区域铺满。
+    m_loupe = QRect(margin, m_headerH, std::max(32, width() - 2 * margin),
+                    std::max(32, height() - m_headerH - footerH));
+    m_readoutRow = QRect(margin, m_loupe.bottom() + 1, width() - 2 * margin, footerH);
+    m_zoomRow = QRect();
+    // 头部从右往左:停靠 / G / P / 倍率分段;标题在左。
+    const int btn = std::max(18, qRound(fh * 1.3));
+    const int pad = std::max(5, qRound(fh * 0.35));
     const int by = (m_headerH - btn) / 2;
     int bx = width() - pad - btn;
-    m_closeBtn->setGeometry(bx, by, btn, btn);
-    bx -= btn + 2;
     m_dockBtn->setGeometry(bx, by, btn, btn);
-    bx -= btn + 2;
+    bx -= btn + 4;
+    m_gridBtn->setGeometry(bx, by, btn, btn);
+    bx -= btn + 4;
     m_pinBtn->setGeometry(bx, by, btn, btn);
-    // 网格钮:读数行右侧,比头部钮大一号(设计 28px)。
-    const int gbtn = std::max(24, qRound(fh * 1.75));
-    m_gridBtn->setGeometry(m_readoutRow.right() - gbtn + 1,
-                           m_readoutRow.y() + (m_readoutRow.height() - gbtn) / 2,
-                           gbtn, gbtn);
+    m_closeBtn->setGeometry(width() - pad - btn, by, btn, btn);   // 隐藏,留几何供程序点击
+    if (m_zoomSeg) {
+        const QSize sh = m_zoomSeg->sizeHint();
+        const int segH = std::min(sh.height(), m_headerH - 6);
+        m_zoomSeg->setGeometry(bx - 4 - sh.width(), (m_headerH - segH) / 2, sh.width(), segH);
+    }
     update();
+}
+
+void MagnifierPanel::setAccent(const QColor& accent, const QColor& ink) {
+    m_accent = accent;
+    m_accentInk = ink;
+    for (QAbstractButton* b : {m_pinBtn, m_gridBtn, m_dockBtn, m_closeBtn})
+        if (b) static_cast<PanelIconButton*>(b)->setAccent(accent, ink);
+    if (m_zoomSeg)
+        m_zoomSeg->setStyleSheet(QStringLiteral(
+            "SegmentedControl, QWidget#magZoomSeg{background:rgba(242,242,244,26);border-radius:6px;}"
+            "QPushButton[janusSegment]{background:transparent;border:0;"
+            "border-radius:4px;padding:1px 6px;color:#F2F2F4;"
+            "font-family:'JetBrains Mono','Consolas',monospace;}"
+            "QPushButton[janusSegment]:hover{background:rgba(255,255,255,26);}"
+            "QPushButton[janusSegment]:checked{background:%1;color:%2;font-weight:600;}")
+            .arg(accent.name(), ink.name()));
+    update();
+}
+
+void MagnifierPanel::setDockCorner(int corner) {
+    if (m_dockBtn) static_cast<PanelIconButton*>(m_dockBtn)->setCorner(corner);
+}
+
+QSize MagnifierPanel::sampleSize() const {
+    return {std::max(1, m_loupe.width() / std::max(1, m_zoom)),
+            std::max(1, m_loupe.height() / std::max(1, m_zoom))};
 }
 
 void MagnifierPanel::changeEvent(QEvent* e) {
@@ -509,216 +535,96 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const int fh = fontMetrics().height();
 
-    // ---- 玻璃外壳(设计 #pip:深玻璃底 + 发丝边 + 圆角 radius-md)----
-    const qreal radius = std::max(8.0, fh * 0.7);
+    // ---- 外壳:深底圆角卡片 + 发丝边(B3-03)----
+    const qreal radius = std::max(8.0, fh * 0.6);
     QPainterPath shell;
-    shell.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
-                         radius, radius);
+    shell.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
     p.fillPath(shell, hudGlass());
     p.setPen(QPen(hudHairline(), 1));
     p.setBrush(Qt::NoBrush);
     p.drawPath(shell);
-    // 头部栏分隔发丝线。
-    p.drawLine(QPointF(1, m_headerH - 0.5),
-               QPointF(width() - 1, m_headerH - 0.5));
 
-    // ---- 头部栏:i-target 青标 + 标题 + 倍率徽章(pin/dock/close 是子钮)----
-    const int padL = std::max(8, qRound(fh * 0.75));
-    const qreal iconPx = std::max(12.0, fh * 0.95);
-    {
-        // i-target:圆 + 心点 + 四刻(设计稿内嵌 sprite,24 单位空间)。
-        const qreal s = iconPx / 24.0;
-        p.save();
-        p.translate(padL, (m_headerH - iconPx) / 2.0);
-        p.scale(s, s);
-        p.setPen(QPen(brandCyan(), 2.0, Qt::SolidLine, Qt::RoundCap));
-        p.drawEllipse(QPointF(12, 12), 8, 8);
-        p.setBrush(brandCyan());
-        p.drawEllipse(QPointF(12, 12), 1.4, 1.4);
-        p.setBrush(Qt::NoBrush);
-        p.drawLine(QPointF(12, 3), QPointF(12, 6));
-        p.drawLine(QPointF(12, 18), QPointF(12, 21));
-        p.drawLine(QPointF(3, 12), QPointF(6, 12));
-        p.drawLine(QPointF(18, 12), QPointF(21, 12));
-        p.restore();
-    }
-    // 倍率徽章(mono 小字,青字青底丸;片3 分段控件落地前即随 setZoom 更新)。
-    QFont mono = font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"),
-                      QStringLiteral("Consolas")});
-    mono.setPixelSize(std::max(9, qRound(fh * 0.62)));
-    const QFontMetrics mfm(mono);
-    const QString badgeText = QStringLiteral("%1×").arg(m_zoom);
-    const int bw = mfm.horizontalAdvance(badgeText) + qRound(fh * 0.75);
-    const int bh = mfm.height() + 2;
-    const int badgeRight = m_pinBtn ? m_pinBtn->x() - std::max(4, fh / 4)
-                                    : width() - padL;
-    const QRectF badge(badgeRight - bw, (m_headerH - bh) / 2.0, bw, bh);
-    {
-        QColor bg = brandCyan();
-        bg.setAlpha(41);
-        QPainterPath pill;
-        pill.addRoundedRect(badge, bh / 2.0, bh / 2.0);
-        p.fillPath(pill, bg);
-        p.setFont(mono);
-        p.setPen(brandCyan());
-        p.drawText(badge, Qt::AlignCenter, badgeText);
-    }
-    // 标题(medium 权重,超长按可用宽度省略)。
+    // ---- 头部:标题「画中画」(倍率 / P / G / 停靠是子件)----
     {
         QFont tf = font();
-        tf.setWeight(QFont::Medium);
+        tf.setWeight(QFont::DemiBold);
         p.setFont(tf);
         p.setPen(hudText());
-        const int tx = padL + qRound(iconPx) + std::max(4, qRound(fh * 0.4));
-        const QRect titleRect(tx, 0, int(badge.left()) - tx - 4, m_headerH);
-        const QString title = QFontMetrics(tf).elidedText(
-            qtTrId("画中画放大"), Qt::ElideRight, titleRect.width());
-        p.drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft, title);
+        const int left = std::max(8, qRound(fh * 0.6));
+        const int right = m_zoomSeg ? m_zoomSeg->x() - 4 : width();
+        const QRect titleRect(left, 0, std::max(0, right - left), m_headerH);
+        p.drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft,
+                   QFontMetrics(tf).elidedText(qtTrId("画中画"), Qt::ElideRight, titleRect.width()));
         p.setFont(font());
     }
 
-    // ---- loupe 视口:反向采样 + 晕影 + 像素框准星(设计 #loupe)----
+    // ---- 采样窗:反向采样(像素级)+ 像素网格 + 十字线 + 中心像素框 ----
     const QRect r = m_loupe;
-    const qreal rSm = std::max(5.0, fh * 0.45);
-    QPainterPath loupeClip;
-    loupeClip.addRoundedRect(QRectF(r), rSm, rSm);
     p.save();
-    p.setClipPath(loupeClip);
-    p.fillRect(r, core::oklchToSrgb(0.20, 0.01, 250.0));   // 深底(越界/空图兜底)
-
+    p.setClipRect(r);
+    p.fillRect(r, QColor(0x12, 0x14, 0x17));   // 越界 / 空图兜底
+    const QPoint c = r.center();
     if (!m_shown.isNull()) {
         const QRect imgRect = m_sourceRegion.intersected(QRect(QPoint(), m_fullSize));
-        // loupe 中心对应 m_center;每侧需 halfSrc 个源像素铺满半个视口。+1 容整数余量。
-        const int halfSrc = r.width() / (2 * m_zoom) + 1;
-        const QRect want(m_center.x() - halfSrc, m_center.y() - halfSrc,
-                         2 * halfSrc, 2 * halfSrc);
+        // 采样窗中心对应 m_center;横纵各需 half 个源像素铺满半边。+1 容整数余量。
+        const int halfX = r.width() / (2 * m_zoom) + 1;
+        const int halfY = r.height() / (2 * m_zoom) + 1;
+        const QRect want(m_center.x() - halfX, m_center.y() - halfY, 2 * halfX, 2 * halfY);
         const QRect src = want.intersected(imgRect);
         if (!src.isEmpty()) {
-            // 目标矩形:把 src 按 zoom 放大,并平移使 m_center 像素**中心**
-            // 落在视口中心(-zoom/2 半格修正,片1复核高2:否则像素框框住
-            // 的是相邻像素交界;near-edge 时 src 被裁,dst 随之偏移)。
-            const QPoint c = r.center();
-            const QRect dst(
-                c.x() + (src.x() - m_center.x()) * m_zoom - m_zoom / 2,
-                c.y() + (src.y() - m_center.y()) * m_zoom - m_zoom / 2,
-                src.width() * m_zoom, src.height() * m_zoom);
+            // 目标矩形:src 按倍率放大,m_center 像素**中心**落在窗中心(-zoom/2 半格修正)。
+            const QRect dst(c.x() + (src.x() - m_center.x()) * m_zoom - m_zoom / 2,
+                            c.y() + (src.y() - m_center.y()) * m_zoom - m_zoom / 2,
+                            src.width() * m_zoom, src.height() * m_zoom);
             p.setRenderHint(QPainter::SmoothPixmapTransform, false);   // 像素级清晰
             p.drawImage(dst, m_shown, src.translated(-m_sourceRegion.topLeft()));
             p.setRenderHint(QPainter::Antialiasing);
         }
     }
-
-    // 像素网格:1px 白 16%,间距=倍率(1 格=1 源像素),相位锚定源像素
-    // 边界(与 dst 的 -zoom/2 半格修正同锚);仅 zoom>=4(设计:2× 无意义)。
-    if (m_gridOn && m_zoom >= 4) {
-        p.setRenderHint(QPainter::Antialiasing, false);
-        p.setPen(QPen(QColor(255, 255, 255, 41), 1));
-        const QPoint c = r.center();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    if (m_gridOn) {
+        // 像素网格:黑 35%,间距 = 倍率(1 格 = 1 源像素),相位锚定源像素边界。
+        p.setPen(QPen(QColor(0, 0, 0, 89), 1));
         const int ax = c.x() - m_zoom / 2;
         const int ay = c.y() - m_zoom / 2;
-        for (int x = ax - ((ax - r.left()) / m_zoom) * m_zoom; x <= r.right();
-             x += m_zoom)
+        for (int x = ax - ((ax - r.left()) / m_zoom) * m_zoom; x <= r.right(); x += m_zoom)
             p.drawLine(x, r.top(), x, r.bottom());
-        for (int y = ay - ((ay - r.top()) / m_zoom) * m_zoom; y <= r.bottom();
-             y += m_zoom)
+        for (int y = ay - ((ay - r.top()) / m_zoom) * m_zoom; y <= r.bottom(); y += m_zoom)
             p.drawLine(r.left(), y, r.right(), y);
-        p.setRenderHint(QPainter::Antialiasing);
     }
-
-    // 内晕影:四缘线性渐变模拟 inset shadow(聚焦感)。
-    {
-        const int deep = std::max(10, qRound(fh * 1.2));
-        const QColor dark(5, 6, 8, 96);
-        const QColor none(5, 6, 8, 0);
-        auto edgeGrad = [&](QPointF from, QPointF to, const QRect& band) {
-            QLinearGradient g(from, to);
-            g.setColorAt(0, dark);
-            g.setColorAt(1, none);
-            p.fillRect(band, g);
-        };
-        edgeGrad(r.topLeft(), r.topLeft() + QPointF(0, deep),
-                 QRect(r.x(), r.y(), r.width(), deep));
-        edgeGrad(r.bottomLeft(), r.bottomLeft() - QPointF(0, deep),
-                 QRect(r.x(), r.bottom() - deep + 1, r.width(), deep));
-        edgeGrad(r.topLeft(), r.topLeft() + QPointF(deep, 0),
-                 QRect(r.x(), r.y(), deep, r.height()));
-        edgeGrad(r.topRight(), r.topRight() - QPointF(deep, 0),
-                 QRect(r.right() - deep + 1, r.y(), deep, r.height()));
-    }
+    // 十字线:贯穿全窗的白 35% 细线。
+    p.setPen(QPen(QColor(255, 255, 255, 89), 1));
+    p.drawLine(c.x(), r.top(), c.x(), r.bottom());
+    p.drawLine(r.left(), c.y(), r.right(), c.y());
+    // 中心像素框:浮层强调色 + 外圈深色(浅色图上也看得见)。
+    const QRect pix(c.x() - m_zoom / 2, c.y() - m_zoom / 2, std::max(2, m_zoom), std::max(2, m_zoom));
+    p.setPen(QPen(QColor(0, 0, 0, 153), 1));
+    p.drawRect(pix.adjusted(-2, -2, 1, 1));
+    p.setPen(QPen(m_accent, 1));
+    p.drawRect(pix.adjusted(-1, -1, 0, 0));
     p.restore();
-    // loupe 内描边。
-    p.setPen(QPen(hudHairline(), 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawPath(loupeClip);
 
-    // 像素框准星:中心 Z×Z 青框(=1 源像素)带深描边 + 四根白刻度线。
-    {
-        const QPoint c = r.center();
-        const QRect pix(c.x() - m_zoom / 2, c.y() - m_zoom / 2,
-                        std::max(2, m_zoom), std::max(2, m_zoom));
-        p.setPen(QPen(QColor(5, 6, 8, 153), 1));
-        p.drawRect(pix.adjusted(-1, -1, 1, 1));
-        p.setPen(QPen(brandCyan(), 1));
-        p.drawRect(pix);
-        QColor tick(255, 255, 255, 230);
-        p.setPen(QPen(tick, 1));
-        const int gap = std::max(6, qRound(fh * 0.5));
-        const int len = std::max(6, qRound(fh * 0.55));
-        p.drawLine(c.x(), c.y() - gap - len, c.x(), c.y() - gap);
-        p.drawLine(c.x(), c.y() + gap, c.x(), c.y() + gap + len);
-        p.drawLine(c.x() - gap - len, c.y(), c.x() - gap, c.y());
-        p.drawLine(c.x() + gap, c.y(), c.x() + gap + len, c.y());
-    }
-
-    // ---- 读数行(设计 §6):色板 + XY/HEX 双行 mono(gridBtn 是子钮)----
+    // ---- 底行:12px 色块 + HEX,坐标靠右(等宽 11)----
     {
         const QRect row = m_readoutRow;
-        const int sw = std::max(16, qRound(fh * 1.4));   // 色板边长(设计 22px)
-        const QRect swatch(row.x(), row.y() + (row.height() - sw) / 2, sw, sw);
-        QPainterPath sp;
-        sp.addRoundedRect(QRectF(swatch), 4, 4);
-        p.fillPath(sp, m_readoutValid ? m_readoutColor
-                                      : core::oklchToSrgb(0.20, 0.01, 250.0));
-        p.setPen(QPen(QColor(255, 255, 255, 46), 1));
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(sp);
-
+        QFont mono = font();
+        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
+        mono.setPixelSize(std::max(9, qRound(fh * 0.65)));
         p.setFont(mono);
-        const int lh = mfm.height();
-        const int tx = swatch.right() + 1 + std::max(6, qRound(fh * 0.55));
-        const int ty = row.y() + (row.height() - 2 * lh) / 2;
-        const int labelW = mfm.horizontalAdvance(QStringLiteral("HEX "));
-        const QString xyVal = m_readoutValid
+        const int sw = std::max(10, qRound(fh * 0.7));
+        const QRect swatch(row.x() + 2, row.y() + (row.height() - sw) / 2, sw, sw);
+        p.fillRect(swatch, m_readoutValid ? m_readoutColor : QColor(0x12, 0x14, 0x17));
+        p.setPen(QPen(QColor(255, 255, 255, 89), 1));
+        p.drawRect(swatch.adjusted(0, 0, -1, -1));
+        const QString hex = m_readoutValid ? readoutHexForTest() : QStringLiteral("—");
+        const QString xy = m_readoutValid
             ? QStringLiteral("%1, %2").arg(m_readoutSrc.x()).arg(m_readoutSrc.y())
-            : QStringLiteral("—");
-        const QString hexVal =
-            m_readoutValid ? readoutHexForTest() : QStringLiteral("—");
-        p.setPen(hudMuted());
-        p.drawText(QRect(tx, ty, labelW, lh), Qt::AlignLeft | Qt::AlignVCenter,
-                   QStringLiteral("XY"));
-        p.drawText(QRect(tx, ty + lh, labelW, lh),
-                   Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("HEX"));
+            : QString();
         p.setPen(hudText());
-        const int vw = m_gridBtn ? m_gridBtn->x() - 4 - (tx + labelW)
-                                 : row.width() - labelW;
-        p.drawText(QRect(tx + labelW, ty, vw, lh),
-                   Qt::AlignLeft | Qt::AlignVCenter,
-                   mfm.elidedText(xyVal, Qt::ElideRight, vw));
-        p.drawText(QRect(tx + labelW, ty + lh, vw, lh),
-                   Qt::AlignLeft | Qt::AlignVCenter,
-                   mfm.elidedText(hexVal, Qt::ElideRight, vw));
-        p.setFont(font());
-    }
-
-    // ---- 倍率行标签(分段控件是子件,设计 §7「倍率」弱色小字)----
-    {
-        QFont lf = font();
-        lf.setPixelSize(std::max(8, qRound(fh * 0.58)));
-        p.setFont(lf);
+        const QRect text(swatch.right() + 8, row.y(), row.right() - swatch.right() - 8, row.height());
+        p.drawText(text, Qt::AlignVCenter | Qt::AlignLeft, hex);
         p.setPen(hudMuted());
-        p.drawText(m_zoomRow, Qt::AlignLeft | Qt::AlignVCenter,
-                   qtTrId("倍率"));
+        p.drawText(text, Qt::AlignVCenter | Qt::AlignRight, xy);
         p.setFont(font());
     }
 }

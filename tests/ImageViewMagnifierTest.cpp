@@ -232,7 +232,7 @@ private slots:
         QVERIFY(spy.isValid());
         auto* btn = view.findChild<QAbstractButton*>(QStringLiteral("magClose"));
         QVERIFY(btn);
-        QTest::mouseClick(btn, Qt::LeftButton);
+        btn->click();   // B3-03:关闭钮不显示,程序触发仍走同一信号
         QCOMPARE(spy.count(), 1);
     }
 
@@ -300,23 +300,16 @@ private slots:
         prepareView(view, 640, 480);
         view.setImage(solid(200, 150, Qt::blue));
         view.setMagnifierEnabled(true);
+        // B3-03:不再弹快捷键提示丸(规则 6),键位在 P / G 钮的提示里。
         auto* hint = view.findChild<QLabel*>(QStringLiteral("magnifierHint"));
         QVERIFY(hint);
-        QVERIFY(!hint->isHidden());
-        QVERIFY(hint->text().contains(QStringLiteral("像素网格")));
-        QVERIFY(hint->width() <= view.viewport()->width());
+        QVERIFY(hint->isHidden());
+        // 画布上出现取样框(跟随取样点)。
+        auto* marker = view.findChild<QWidget*>(QStringLiteral("magnifierSampleMarker"));
+        QVERIFY(marker);
         view.setMagnifierEnabled(false);
         QVERIFY(hint->isHidden());
-
-        // 小视口:装不下即不显(不出半截丸)。
-        ImageView tiny;
-        prepareView(tiny, qMax(1, hint->width() / 2), 240);
-        tiny.setImage(solid(100, 80, Qt::blue));
-        tiny.setMagnifierEnabled(true);
-        auto* thint = tiny.findChild<QLabel*>(QStringLiteral("magnifierHint"));
-        QVERIFY(thint);
-        QVERIFY(thint->width() > tiny.viewport()->width());
-        QVERIFY(thint->isHidden());
+        QVERIFY(marker->isHidden());
     }
 
     void pgKeysHandledByCanvasKeyPress() {

@@ -51,6 +51,13 @@ public:
     // 显示(设计:only meaningful at >=4);默认开。
     void setPixelGridEnabled(bool on);
     bool pixelGridEnabled() const noexcept { return m_gridOn; }
+
+    // B3-03:浮层强调色(P / G / 倍率选中填充、中心像素框)与填充上的深色字,随主题。
+    void setAccent(const QColor& accent, const QColor& ink);
+    // 停靠角(0 右上 / 1 右下 / 2 左下 / 3 左上):停靠钮里的实心小方块跟着画在那个角。
+    void setDockCorner(int corner);
+    // 采样框在显示图上的大小(loupe 尺寸 / 倍率),画布上的取样框按它画。
+    QSize sampleSize() const;
     QPoint focusPoint() const noexcept { return m_center; }
     QPoint focusPointForTest() const noexcept { return m_center; }   // 片G1 聚焦点回读
     QRect  loupeRectForTest() const noexcept { return m_loupe; }     // 采样契约锚点
@@ -94,7 +101,9 @@ private:
     QPoint m_center{0, 0};       // 聚焦显示像素
     int    m_zoom = 4;           // 默认档 4×(设计 defaultZoom)
     bool   m_pinned = false;
-    bool   m_gridOn = true;      // 像素网格默认开(设计 props)
+    bool   m_gridOn = false;     // 像素网格默认关(B3-03 props)
+    QColor m_accent{0x52, 0xE4, 0xFC};
+    QColor m_accentInk{0x06, 0x22, 0x2B};
     bool   m_readoutValid = false;
     QPoint m_readoutSrc{0, 0};   // 源真值像素坐标
     QColor m_readoutColor;

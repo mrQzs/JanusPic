@@ -88,6 +88,7 @@ public:
     void setPyramidImage(const QImage& proxy,
                          std::shared_ptr<const janus::core::IImagePyramid> provider);
     bool hasPyramid() const noexcept { return bool(m_pyramid); }
+    bool magnifierPinned() const;     // B3-03 状态栏「· 已固定」
     void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
     // F18 片3b:接管 APNG 帧序列(FrameSequencePlayer 驱动),invalid 等同
     // clearImage()。与 setImage/setMovie 互斥(任一入口停并析构旧播放体)。
@@ -310,6 +311,7 @@ private:
     RhiResidencyWidget* m_rhiCanvas = nullptr;
     QTimer* m_rhiPresentTimer = nullptr;
     QWidget* m_tilePill = nullptr;        // B3-02 细节瓦片加载进度胶囊
+    QWidget* m_sampleMarker = nullptr;    // B3-03 画布上的取样框 / 图钉
     QTimer*  m_tilePillTimer = nullptr;   // 节流刷新(绘制里只比对计数)
     int      m_tileReadyShown = 0;
     int      m_tileTotalShown = 0;
@@ -385,6 +387,7 @@ private:
     void refreshMagnifierFocus();     // 片G1:按末次悬停重算聚焦点(缩放/换图/恢复视图后)
     void refreshMagnifierSource();    // 片G1:刷新面板采样源(显示帧,换帧/朝向时)
     void refreshMagnifierReadout();   // F04 片2:按聚焦点重算源真值读数并发信号
+    void updateSampleMarker();        // B3-03:画布取样框 / 图钉跟随取样点
     // F04 片2:显示像素 → 源真值取样(与 pickHitTest 共口径,免取色模式门控)。
     bool sourceProbeAtDisplay(const QPoint& disp, QColor& outColor,
                               QPoint& outSrc) const;

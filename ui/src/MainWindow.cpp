@@ -641,10 +641,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_pickReadout = new QLabel(m_view->viewport());
     m_pickReadout->setObjectName(QStringLiteral("pickReadout"));
     m_pickReadout->setTextFormat(Qt::RichText);
+    // B3-04:画布浮层深底卡片(rgba(18,20,23,.88)、10 圆角、10 内距)。
     m_pickReadout->setStyleSheet(QStringLiteral(
-        "color:#e8eaee; background:rgba(16,19,26,225); padding:7px 10px;"
-        "border:1px solid rgba(255,255,255,28); border-radius:8px;"
-        "font-family:'Cascadia Mono','Consolas',monospace; font-size:11px;"));
+        "QLabel#pickReadout { color:#F2F2F4; background:rgba(18,20,23,224); padding:10px;"
+        " border-radius:10px; }"));
     m_pickReadout->hide();
 
     // P05 颜色拾取器信号
@@ -656,49 +656,21 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         if (p == lastPos && c.rgba() == lastRgb) return;
         lastPos = p;
         lastRgb = c.rgba();
-        if (m_statusBar) m_statusBar->setReadout(p, c);   // 右侧常驻读出（色板+坐标/颜色）
-        if (m_pickReadout) {
-            const QString hex = QStringLiteral("#%1")
-                .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
-            m_pickReadout->setText(QStringLiteral(
-                "<table cellspacing='0' cellpadding='1'>"
-                "<tr><td rowspan='4' style='padding-right:8px'>"
-                "<div style='background:%1;'>&nbsp;&nbsp;&nbsp;&nbsp;</div></td>"
-                "<td style='color:#9aa3b2'>X,Y&nbsp;&nbsp;</td><td>%2, %3</td></tr>"
-                "<tr><td style='color:#9aa3b2'>RGB</td><td>%4, %5, %6</td></tr>"
-                "<tr><td style='color:#9aa3b2'>HEX</td><td>%7</td></tr>"
-                "<tr><td style='color:#9aa3b2'>HSL</td><td>%8&#176;, %9%, %10%</td></tr>"
-                "</table>")
-                .arg(c.name()).arg(p.x()).arg(p.y())
-                .arg(c.red()).arg(c.green()).arg(c.blue())
-                .arg(hex)
-                .arg(qMax(0, c.hslHue()))
-                .arg(qRound(c.hslSaturationF() * 100))
-                .arg(qRound(c.lightnessF() * 100)));
-            m_pickReadout->adjustSize();
-            // 事件视口坐标定位(与光标全局态解耦),右/下越界翻转后双向夹取。
-            QPoint pos = viewPos + QPoint(18, 18);
-            if (pos.x() + m_pickReadout->width() > m_view->viewport()->width())
-                pos.setX(viewPos.x() - m_pickReadout->width() - 18);
-            if (pos.y() + m_pickReadout->height() > m_view->viewport()->height())
-                pos.setY(viewPos.y() - m_pickReadout->height() - 18);
-            pos.setX(qBound(0, pos.x(),
-                            qMax(0, m_view->viewport()->width()
-                                        - m_pickReadout->width())));
-            pos.setY(qBound(0, pos.y(),
-                            qMax(0, m_view->viewport()->height()
-                                        - m_pickReadout->height())));
-            m_pickReadout->move(pos);
-            m_pickReadout->raise();
-            m_pickReadout->show();
-        }
+        if (m_statusBar) m_statusBar->setReadout(p, c);   // 右侧常驻读出（色板+颜色）
+        m_pickColor = c;
+        m_pickPixel = p;
+        m_pickViewPos = viewPos;
+        showPickCard(false);
         // 消息区保留文件信息行(B3-10):颜色读数只在右侧取色段与取色卡片上。
     });
-    connect(m_view, &ImageView::colorPicked, this, [this](const QColor& c, const QPoint&) {
-        if (m_pickReadout) m_pickReadout->hide();
+    connect(m_view, &ImageView::colorPicked, this, [this](const QColor& c, const QPoint& p) {
         const QString hex = QStringLiteral("#%1").arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
         QGuiApplication::clipboard()->setText(hex);
         notify(qtTrId("已复制到剪贴板：%1").arg(hex));
+        // B3-04:卡片留着,底行换成「✓ 已复制 #HEX」(下次移动鼠标恢复读数)。
+        m_pickColor = c;
+        m_pickPixel = p;
+        showPickCard(true);
     });
 
     // P06 HUD：半透明文字悬浮层，位于图像左上角
@@ -2204,7 +2176,8 @@ void MainWindow::buildMenus() {
             [this](bool valid, int zoomFactor, QPoint srcPixel, QColor c) {
                 if (!m_statusBar) return;
                 if (valid)
-                    m_statusBar->setMagnifierInfo(zoomFactor, srcPixel, c);
+                    m_statusBar->setMagnifierInfo(zoomFactor, srcPixel, c,
+                                                  m_view && m_view->magnifierPinned());
                 else
                     m_statusBar->clearMagnifier();
             });
@@ -2319,8 +2292,14 @@ void MainWindow::buildMenus() {
 
     auto* escAct = new QAction(this);
     escAct->setShortcut(QKeySequence(Qt::Key_Escape));
-    connect(escAct, &QAction::triggered, this,
-            [this]() { if (isFullScreen()) onActionFullScreen(); });
+    connect(escAct, &QAction::triggered, this, [this]() {
+        // B3-04:取色中先退出取色,再按一次才退出全屏。
+        if (m_pickerAct && m_pickerAct->isChecked()) {
+            m_pickerAct->setChecked(false);
+            return;
+        }
+        if (isFullScreen()) onActionFullScreen();
+    });
     addAction(escAct);
 
     // F34 片4:默认查看器引导常驻入口(直达设置→文件关联)。
@@ -7070,6 +7049,56 @@ void MainWindow::onZoomChanged(qreal factor) {
 }
 
 // B3-10:一次性成功反馈(复制、保存、评分…)用状态栏临时消息:✓ 加粗,约 2 秒后换回信息行。
+// B3-04 取色卡片:40px 色块 + X · Y / RGB / HEX(加粗)/ HSL;单击复制后底行写「✓ 已复制」。
+// 设计稿悬停时底行的「单击复制 HEX · Esc 退出取色」不写(规则 6)。
+void MainWindow::showPickCard(bool copied) {
+    if (!m_pickReadout || !m_view) return;
+    const QColor c = m_pickColor;
+    const QPoint p = m_pickPixel;
+    const QString hex = QStringLiteral("#%1").arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
+    const auto row = [](const QString& k, const QString& v, bool bold) {
+        return QStringLiteral("<tr><td width='44' style='color:#A9ACB5'>%1</td>"
+                              "<td style='%2'>%3</td></tr>")
+            .arg(k, bold ? QStringLiteral("font-weight:600") : QString(), v);
+    };
+    QString html = QStringLiteral(
+        "<table cellspacing='0' cellpadding='0'><tr>"
+        "<td width='40' height='40' bgcolor='%1' style='border-radius:6px'>&nbsp;</td>"
+        "<td width='10'></td><td><table cellspacing='0' cellpadding='1'"
+        " style=\"font-family:'JetBrains Mono','Consolas';font-size:11px\">")
+        .arg(c.name());
+    html += row(QStringLiteral("X · Y"), QStringLiteral("%1 · %2").arg(p.x()).arg(p.y()), false);
+    html += row(QStringLiteral("RGB"),
+                QStringLiteral("%1 %2 %3").arg(c.red()).arg(c.green()).arg(c.blue()), false);
+    html += row(QStringLiteral("HEX"), hex, true);
+    html += row(QStringLiteral("HSL"),
+                QStringLiteral("%1° %2% %3%").arg(qMax(0, c.hslHue()))
+                    .arg(qRound(c.hslSaturationF() * 100)).arg(qRound(c.lightnessF() * 100)),
+                false);
+    html += QStringLiteral("</table></td></tr></table>");
+    if (copied) {
+        const QColor accent = janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                                       chromeThemeMode());
+        html += QStringLiteral("<div style='margin-top:7px;font-size:11px;color:%1'>✓ %2</div>")
+                    .arg(accent.name(), qtTrId("已复制 %1").arg(hex).toHtmlEscaped());
+    }
+    m_pickReadout->setText(html);
+    m_pickReadout->adjustSize();
+    // 事件视口坐标定位(与光标全局态解耦),右/下越界翻转后双向夹取。
+    const QPoint viewPos = m_pickViewPos;
+    QWidget* vp = m_view->viewport();
+    QPoint pos = viewPos + QPoint(20, 20);
+    if (pos.x() + m_pickReadout->width() > vp->width())
+        pos.setX(viewPos.x() - m_pickReadout->width() - 20);
+    if (pos.y() + m_pickReadout->height() > vp->height())
+        pos.setY(viewPos.y() - m_pickReadout->height() - 20);
+    pos.setX(qBound(0, pos.x(), qMax(0, vp->width() - m_pickReadout->width())));
+    pos.setY(qBound(0, pos.y(), qMax(0, vp->height() - m_pickReadout->height())));
+    m_pickReadout->move(pos);
+    m_pickReadout->raise();
+    m_pickReadout->show();
+}
+
 void MainWindow::notify(const QString& text) {
     if (m_statusBar) m_statusBar->flash(text);
     else statusBar()->showMessage(text, 2000);

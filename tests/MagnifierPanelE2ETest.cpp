@@ -110,7 +110,7 @@ private slots:
         auto* closeBtn =
             panel->findChild<QAbstractButton*>(QStringLiteral("magClose"));
         QVERIFY(closeBtn);
-        QTest::mouseClick(closeBtn, Qt::LeftButton);
+        closeBtn->click();   // B3-03:头部不显示关闭钮,程序触发同一路径
         QTRY_VERIFY_WITH_TIMEOUT(!act->isChecked(), 2000);   // 动作被取消勾选
         QTRY_VERIFY_WITH_TIMEOUT(panel->isHidden(), 2000);   // 面板隐去
         QTRY_VERIFY_WITH_TIMEOUT(!sbMag->isVisible(), 2000); // 镜像段随隐
