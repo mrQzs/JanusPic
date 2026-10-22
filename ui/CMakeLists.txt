@@ -208,6 +208,8 @@ set(_sources
     src/UpdateInstaller.h
     src/UrlImageFetcher.cpp
     src/UrlImageFetcher.h
+    src/BrowseStatePage.cpp   # B5-03/05 文件浏览整页状态
+    src/BrowseStatePage.h
     src/ProgressDialog.cpp    # B3-15 可取消的进度窗
     src/ProgressDialog.h
     src/UrlOpenDialog.cpp     # F11 片1:打开网络图片对话框

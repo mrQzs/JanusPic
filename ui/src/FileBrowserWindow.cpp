@@ -4,6 +4,7 @@
 #include "ArchiveModeBar.h"
 #include "ArchiveTreePanel.h"
 #include "BreadcrumbBar.h"
+#include "BrowseStatePage.h"
 #include "ConfirmDialog.h"
 #include "FileOpDialogs.h"
 #include "ProgressDialog.h"
@@ -44,7 +45,9 @@
 #include <QShowEvent>
 #include <QDir>
 #include <QFile>
+#include <QClipboard>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QStorageInfo>
@@ -120,7 +123,11 @@ struct FileBrowserWindow::Impl {
     ThumbnailGridView* grid    = nullptr;
     BrowseDetailsView* details = nullptr;
     FileInfoPanel*     info    = nullptr;
-    QStackedWidget*    viewStack = nullptr;   // grid / details
+    QStackedWidget*    viewStack = nullptr;   // grid / details / 状态页
+    BrowseStatePage*   statePage = nullptr;   // B5-03/05 空文件夹 / 读取失败 / 压缩包打不开
+    int                lastViewIndex = 0;     // 状态页收起后回到的视图(0 网格 / 1 详情)
+    QWidget*           selBar = nullptr;      // B5-04 多选操作条
+    QLabel*            selText = nullptr;
 
     QLabel* statusLeft  = nullptr;   // 总计 / 状态
     QLabel* statusRight = nullptr;   // 当前焦点
@@ -562,6 +569,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->viewStack = new QStackedWidget;
     d->viewStack->addWidget(d->grid);      // index 0
     d->viewStack->addWidget(d->details);   // index 1
+    d->statePage = new BrowseStatePage;
+    d->viewStack->addWidget(d->statePage); // index 2(B5-03/05)
 
     // ── 菜单栏 ──
     QMenu* fileMenu = menuBar()->addMenu(tr("文件"));
@@ -697,13 +706,24 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                     : tr("已%1 %2 个文件").arg(verb).arg(result.succeeded.size()),
                 5000);
             if (!result.failed.isEmpty()) {
-                QStringList names;
-                for (const QString& path : result.failed.mid(0, 8))
-                    names << QFileInfo(path).fileName();
-                QMessageBox::warning(
-                    this, tr("部分文件%1失败").arg(verb),
-                    tr("以下 %1 个文件未完成：\n%2")
-                        .arg(result.failed.size()).arg(names.join(QLatin1Char('\n'))));
+                // B5-04 部分失败:品牌对话框逐项列出没完成的文件,可复制列表。
+                BrandDialog::Frame frame;
+                frame.title = tr("%1 — 已完成").arg(verb);
+                frame.heading = tr("已%1 %2 个 · 失败 %3 个").arg(verb)
+                                    .arg(result.succeeded.size()).arg(result.failed.size());
+                frame.iconId = QStringLiteral("alert");
+                frame.tone = BrandDialog::Tone::Warning;
+                frame.width = 600;
+                frame.part = QStringLiteral("fbPartial");
+                ChoiceDialog box(frame,
+                    {{tr("复制列表"), BrandDialog::ButtonKind::Secondary, QStringLiteral("fbPartialCopy"), 2, true},
+                     {tr("关闭"), BrandDialog::ButtonKind::Primary, QStringLiteral("fbPartialClose"), 0}},
+                    themeModeOf(this), this);
+                box.setObjectName(QStringLiteral("fbPartialResult"));
+                for (const QString& path : result.failed.mid(0, 12))
+                    box.addField(tr("失败"), QFileInfo(path).fileName());
+                if (box.exec() == 2)
+                    QGuiApplication::clipboard()->setText(result.failed.join(QLatin1Char('\n')));
             }
             if (d->refreshSelectionUi) d->refreshSelectionUi();
         });
@@ -912,6 +932,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (path.isEmpty()) return;
         QMenu menu(this);
         menu.addAction(openInViewerAct);
+        // B5-04:多选时右键也能直接放映选中。
+        if (d->selectedPaths.size() > 1 && d->slideshowAct) menu.addAction(d->slideshowAct);
         menu.addSeparator();
         menu.addAction(renameAct);
         menu.addAction(copyAct);
@@ -1170,12 +1192,16 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     viewToggleAct->setCheckable(true);   // checked = 详情
     connect(viewToggleAct, &QAction::toggled, this, [this](bool details) {
         const int idx = details ? 1 : 0;
-        if (d->viewStack->currentIndex() != idx)
+        d->lastViewIndex = idx;
+        // 状态页在显示时只记下选择,状态解除后再切过去。
+        if (d->viewStack->currentIndex() != idx && d->viewStack->currentIndex() != 2)
             d->viewStack->setCurrentIndex(idx);
     });
     // 反向同步:菜单切换时回写工具栏动作。
     connect(d->viewStack, &QStackedWidget::currentChanged, this,
             [this, viewToggleAct](int idx) {
+                if (idx == 2) return;   // 状态页不改网格 / 详情的选择
+                d->lastViewIndex = idx;
                 const bool details = (idx == 1);
                 if (viewToggleAct->isChecked() != details)
                     viewToggleAct->setChecked(details);
@@ -1233,6 +1259,48 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     centerLay->setContentsMargins(0, 0, 0, 0);
     centerLay->setSpacing(0);
     centerLay->addWidget(d->arcBar);
+    // B5-04 多选操作条:「已选 N 项 · 大小」+ 复制到… / 移动到… / 删除 / 放映选中 / 取消选择。
+    d->selBar = new QWidget;
+    d->selBar->setObjectName(QStringLiteral("fbSelectionBar"));
+    d->selBar->setAttribute(Qt::WA_StyledBackground, true);
+    d->selBar->setAccessibleName(tr("多选操作"));
+    {
+        auto* sl = new QHBoxLayout(d->selBar);
+        sl->setContentsMargins(16, 6, 16, 6);
+        sl->setSpacing(6);
+        d->selText = new QLabel(d->selBar);
+        d->selText->setObjectName(QStringLiteral("fbSelectionText"));
+        QFont bold = d->selText->font();
+        bold.setWeight(QFont::DemiBold);
+        d->selText->setFont(bold);
+        sl->addWidget(d->selText);
+        sl->addStretch(1);
+        const auto actionButton = [this](const QString& text, QAction* act, const QString& name) {
+            auto* b = new QPushButton(text, d->selBar);
+            b->setObjectName(name);
+            b->setAutoDefault(false);
+            connect(b, &QPushButton::clicked, this, [act] { if (act && act->isEnabled()) act->trigger(); });
+            return b;
+        };
+        sl->addWidget(actionButton(tr("复制到…"), d->copyAct, QStringLiteral("fbSelCopy")));
+        sl->addWidget(actionButton(tr("移动到…"), d->moveAct, QStringLiteral("fbSelMove")));
+        auto* del = actionButton(tr("删除"), d->deleteAct, QStringLiteral("fbSelDelete"));
+        del->setProperty("janusDangerBtn", true);
+        sl->addWidget(del);
+        sl->addWidget(actionButton(tr("放映选中"), d->slideshowAct, QStringLiteral("fbSelSlideshow")));
+        auto* clearSel = new QPushButton(tr("取消选择"), d->selBar);
+        clearSel->setObjectName(QStringLiteral("fbSelClear"));
+        clearSel->setAutoDefault(false);
+        connect(clearSel, &QPushButton::clicked, this, [this] {
+            d->grid->selectPaths({}, QString());
+            d->details->selectPaths({}, QString());
+            d->selectedPaths.clear();
+            if (d->refreshSelectionUi) d->refreshSelectionUi();
+        });
+        sl->addWidget(clearSel);
+    }
+    d->selBar->hide();
+    centerLay->addWidget(d->selBar);
     centerLay->addWidget(d->viewStack, 1);
     auto* splitter = new QSplitter(Qt::Horizontal);
     splitter->addWidget(d->leftStack);
@@ -1278,6 +1346,15 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (d->deleteAct) d->deleteAct->setEnabled(idle && !archive && files > 0);
         if (d->slideshowAct) d->slideshowAct->setEnabled(idle && !archive && images > 0);
 
+        if (d->selBar) {
+            d->selBar->setVisible(entries.size() > 1 && !archive);
+            if (d->selText)
+                d->selText->setText(tr("已选 %1 项 · %2").arg(entries.size())
+                                        .arg(QLocale().formattedDataSize(bytes)));
+        }
+        if (d->deleteAct)   // 多选时菜单写「删除 N 项…」
+            d->deleteAct->setText(entries.size() > 1 ? tr("删除 %1 项…").arg(entries.size())
+                                                     : tr("删除"));
         if (entries.size() > 1) {
             d->statusRight->setText(
                 tr("已选 %1 项 · %2")
@@ -1385,6 +1462,31 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                     d->lastArchiveError = detail;   // arcBar Error 形态取用
                 else if (state == BrowseModel::State::Loading)
                     d->lastArchiveError.clear();
+                // B5-03/05 整页状态:空文件夹 / 读取失败 / 压缩包打不开;其余回到网格 / 详情。
+                const bool arc = d->model->isArchiveMode();
+                const bool filtered = !d->model->search().isEmpty()
+                    || d->model->kindFilter() != BrowseModel::KindFilter::All;
+                const QString dirShown = QDir::toNativeSeparators(d->model->currentDir());
+                if (state == BrowseModel::State::Empty && !arc && !filtered) {
+                    d->statePage->setProperty("fbState", QStringLiteral("empty"));
+                    d->statePage->present(QStringLiteral("image-off"), false,
+                                          tr("这个文件夹里没有图片"), QString(), dirShown,
+                                          tr("返回上一级"), tr("打开其他文件夹…"));
+                    d->viewStack->setCurrentIndex(2);
+                } else if (state == BrowseModel::State::Error && !arc) {
+                    d->statePage->setProperty("fbState", QStringLiteral("error"));
+                    d->statePage->present(QStringLiteral("alert"), true, tr("无法读取这个文件夹"),
+                                          detail, dirShown, tr("返回上一级"), tr("重试"));
+                    d->viewStack->setCurrentIndex(2);
+                } else if (state == BrowseModel::State::Error && arc) {
+                    d->statePage->setProperty("fbState", QStringLiteral("archive"));
+                    d->statePage->present(QStringLiteral("archive"), true, tr("无法打开这个压缩包"),
+                                          detail, d->model->archiveDisplayName(),
+                                          QString(), tr("关闭压缩包"));
+                    d->viewStack->setCurrentIndex(2);
+                } else if (d->viewStack->currentIndex() == 2) {
+                    d->viewStack->setCurrentIndex(d->lastViewIndex);
+                }
                 QString text;
                 switch (state) {
                 case BrowseModel::State::Loading: text = tr("正在加载…"); break;
@@ -1398,6 +1500,24 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 if (!text.isEmpty())
                     d->statusLeft->setText(text);
             });
+
+    // 状态页按钮:返回上一级 / 打开其他文件夹… / 重试 / 关闭压缩包。
+    connect(d->statePage, &BrowseStatePage::secondaryTriggered, this, [this] {
+        QDir dir(d->model ? d->model->currentDir() : QString());
+        if (dir.cdUp()) setDirectory(dir.absolutePath());
+    });
+    connect(d->statePage, &BrowseStatePage::primaryTriggered, this, [this] {
+        const QString kind = d->statePage->property("fbState").toString();
+        if (kind == QLatin1String("empty")) {
+            const QString dir = QFileDialog::getExistingDirectory(this, tr("打开其他文件夹"),
+                                                                  d->model->currentDir());
+            if (!dir.isEmpty()) setDirectory(dir);
+        } else if (kind == QLatin1String("error")) {
+            setDirectory(d->model->currentDir());
+        } else {
+            emit d->arcBar->closeRequested();
+        }
+    });
 
     connect(d->model, &BrowseModel::reset, this, [this] {
         // 片4 复核中1:Loading/Error 的伴随 reset 不得用「0 张图片」摘要盖掉
@@ -1414,7 +1534,14 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                     .arg(d->model->archiveDisplayName())
                     .arg(d->model->archiveTotalImages())
                     .arg(QLocale().formattedDataSize(
-                        qint64(d->model->archiveTotalBytes()))));
+                        qint64(d->model->archiveTotalBytes())))
+                + tr(" · 只读"));
+            return;
+        }
+        // B5-05:只看视频时状态栏写「筛选：视频 — N 段 · 共 M 张图片中」。
+        if (d->model->kindFilter() == BrowseModel::KindFilter::Videos) {
+            d->statusLeft->setText(tr("筛选：视频 — %1 段 · 共 %2 张图片中")
+                                       .arg(d->model->totalVideos()).arg(d->model->totalImages()));
             return;
         }
         const QString size = QLocale().formattedDataSize(d->model->totalBytes());

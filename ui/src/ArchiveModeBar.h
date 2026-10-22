@@ -37,7 +37,7 @@ public:
     QString metaTextForTest() const;
 
 signals:
-    void closeRequested();   // 「关闭压缩包」
+    void closeRequested();   // 「关闭压缩包」;读取中的「取消」也走这里(关闭即取消抽取)
 
 protected:
     void changeEvent(QEvent* e) override;   // FontChange 重算几何(护栏清单)
@@ -54,6 +54,7 @@ private:
     QLabel*       m_ro      = nullptr;   // 「只读」徽标(janusArcRo)
     ShimmerStrip* m_shim    = nullptr;   // 加载态 shimmer
     QToolButton*  m_close   = nullptr;   // 关闭压缩包
+    QToolButton* m_cancel = nullptr;   // B5-03 读取中「取消」
     QHBoxLayout*  m_layout  = nullptr;
 };
 

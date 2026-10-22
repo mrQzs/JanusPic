@@ -76,6 +76,14 @@ ArchiveModeBar::ArchiveModeBar(QWidget* parent) : QWidget(parent) {
     m_close->setAccessibleName(tr("关闭压缩包"));
     connect(m_close, &QToolButton::clicked, this,
             [this]() { emit closeRequested(); });
+    // B5-03:读取中给「取消」(独立属性,关闭钮在读取中照旧隐藏)。
+    m_cancel = new QToolButton(this);
+    m_cancel->setText(tr("取消"));
+    m_cancel->setAutoRaise(true);
+    m_cancel->setCursor(Qt::PointingHandCursor);
+    m_cancel->setProperty("janusArcCancel", true);
+    m_cancel->setAccessibleName(tr("取消读取压缩包"));
+    connect(m_cancel, &QToolButton::clicked, this, [this]() { emit closeRequested(); });
 
     m_layout->addWidget(m_icon);
     m_layout->addWidget(m_name);
@@ -84,6 +92,7 @@ ArchiveModeBar::ArchiveModeBar(QWidget* parent) : QWidget(parent) {
     m_layout->addWidget(m_shim, /*stretch=*/1);
     m_layout->addStretch(1);
     m_layout->addWidget(m_ro);
+    m_layout->addWidget(m_cancel);
     m_layout->addWidget(m_close);
 
     applyMetrics();
@@ -108,6 +117,7 @@ void ArchiveModeBar::relayoutState() {
     m_badge->setVisible(!m_loading && !m_badge->text().isEmpty());
     m_ro->setVisible(!m_loading);
     m_close->setVisible(!m_loading);
+    m_cancel->setVisible(m_loading);
     m_shim->setVisible(m_loading);
 }
 

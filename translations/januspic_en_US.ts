@@ -11343,6 +11343,16 @@
         <source>压缩率 %1%</source>
         <translation>Compression rate %1%</translation>
     </message>
+    <message>
+        <location filename="../ui/src/ArchiveModeBar.cpp" line="1"/>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/ArchiveModeBar.cpp" line="1"/>
+        <source>取消读取压缩包</source>
+        <translation>Cancel reading the archive</translation>
+    </message>
 </context>
 <context>
     <name>janus::ui::ArchiveTreePanel</name>
@@ -11417,18 +11427,6 @@
         <location filename="../ui/src/FileBrowserWindow.cpp" line="657"/>
         <source>已%1 %2 个文件</source>
         <translation>%1 complete: %2 files</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="664"/>
-        <source>部分文件%1失败</source>
-        <translation>Some files %1 failed</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="665"/>
-        <source>以下 %1 个文件未完成：
-%2</source>
-        <translation>The following %1 files are incomplete:
-%2</translation>
     </message>
     <message>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="712"/>
@@ -11793,6 +11791,101 @@ Browse images by folder; double-click to open them in the viewer.</translation>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
         <source>已选 1 项</source>
         <translation>1 selected</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>多选操作</source>
+        <translation>Selection actions</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>复制到…</source>
+        <translation>Copy to…</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>移动到…</source>
+        <translation>Move to…</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>取消选择</source>
+        <translation>Clear selection</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>删除 %1 项…</source>
+        <translation>Delete %1 items…</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>%1 — 已完成</source>
+        <translation>%1 — done</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>已%1 %2 个 · 失败 %3 个</source>
+        <translation>%1: %2 done · %3 failed</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>复制列表</source>
+        <translation>Copy list</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>失败</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>这个文件夹里没有图片</source>
+        <translation>No images in this folder</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>返回上一级</source>
+        <translation>Up one level</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>打开其他文件夹…</source>
+        <translation>Open another folder…</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>无法读取这个文件夹</source>
+        <translation>Can&apos;t read this folder</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>无法打开这个压缩包</source>
+        <translation>Can&apos;t open this archive</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>关闭压缩包</source>
+        <translation>Close archive</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>打开其他文件夹</source>
+        <translation>Open another folder</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source> · 只读</source>
+        <translation> · read-only</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>筛选：视频 — %1 段 · 共 %2 张图片中</source>
+        <translation>Filter: videos — %1 · among %2 images</translation>
     </message>
 </context>
 </TS>
