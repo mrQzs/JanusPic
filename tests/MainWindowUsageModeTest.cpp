@@ -13,6 +13,11 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QImage>
+#include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMouseEvent>
 #include <QScopeGuard>
 #include <QMenu>
 #include <QStatusBar>
@@ -72,6 +77,9 @@ private slots:
     void narrowWindowFoldsModeToolsIntoMore();
     void contextMenuAddsModeActions();
     void restoreDailyLayoutReturnsToDaily();
+    void readerToolsDriveDualPageSettings();
+    void goToPageJumpsWithinTheFolder();
+    void ratingStarsWriteTheSharedCullStore();
     void snapshotEachModeToolbar();
 };
 
@@ -291,6 +299,113 @@ void MainWindowUsageModeTest::restoreDailyLayoutReturnsToDaily() {
     QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(), QStringLiteral("daily"));
     QVERIFY(!tool(window, QStringLiteral("qbTool_batch")));
     QVERIFY(modeAction(window, "daily")->isChecked());
+}
+
+// 漫画与长图(B2 切片 B):阅读方向按钮文字跟随当前方向,封面单页是开关;两者写
+// 双页阅读窗读取的同一组配置键。
+void MainWindowUsageModeTest::readerToolsDriveDualPageSettings() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("reader"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    for (const char* name : {"qbTool_openBook", "qbTool_dualPage", "qbTool_readDir",
+                             "qbTool_coverAlone", "qbTool_goToPage"})
+        QVERIFY2(tool(window, QLatin1String(name)), name);
+    QVERIFY(tool(window, QStringLiteral("qbTool_openBook"))->defaultAction()->isEnabled());
+
+    QAction* dir = tool(window, QStringLiteral("qbTool_readDir"))->defaultAction();
+    QCOMPARE(dir->text(), QStringLiteral("左 → 右"));   // 默认 ltr
+    dir->trigger();
+    QCOMPARE(cfg.get(QStringLiteral("dualPage/direction")).toString(), QStringLiteral("rtl"));
+    QTRY_COMPARE(dir->text(), QStringLiteral("右 → 左"));
+    dir->trigger();
+    QCOMPARE(cfg.get(QStringLiteral("dualPage/direction")).toString(), QStringLiteral("ltr"));
+
+    QAction* cover = tool(window, QStringLiteral("qbTool_coverAlone"))->defaultAction();
+    QVERIFY(cover->isCheckable() && cover->isChecked());   // 默认封面单页
+    cover->trigger();
+    QCOMPARE(cfg.get(QStringLiteral("dualPage/coverAlone"), true).toBool(), false);   // 缺省值是 true:防空过
+    QTRY_VERIFY(!cover->isChecked());
+    cover->trigger();
+    QCOMPARE(cfg.get(QStringLiteral("dualPage/coverAlone")).toBool(), true);
+    QTRY_VERIFY(cover->isChecked());
+}
+
+void MainWindowUsageModeTest::goToPageJumpsWithinTheFolder() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QStringList paths;
+    for (int i = 1; i <= 5; ++i) paths << writeImage(temp, QStringLiteral("p%1.png").arg(i));
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("reader"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openImage(paths.first());
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), paths.first(), 5000);
+    QAction* page = tool(window, QStringLiteral("qbTool_goToPage"))->defaultAction();
+    QTRY_COMPARE_WITH_TIMEOUT(page->text(), QStringLiteral("1 / 5"), 5000);   // 扫描完成后
+    QVERIFY(page->isEnabled());
+
+    auto* poll = new QTimer(&window);
+    poll->setInterval(10);
+    connect(poll, &QTimer::timeout, poll, [poll] {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        dialog->setIntValue(4);
+        dialog->accept();
+        poll->deleteLater();
+    });
+    poll->start();
+    page->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), paths.at(3), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(page->text(), QStringLiteral("4 / 5"), 5000);
+}
+
+// 整理与选片:5 颗星写的是对比选片窗 / 浏览窗共用的评分库(配置键 compareCull)。
+void MainWindowUsageModeTest::ratingStarsWriteTheSharedCullStore() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString path = writeImage(temp, QStringLiteral("rate.png"));
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("organize"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* stars = quickBar(window)->findChild<QWidget*>(QStringLiteral("qbTool_rating"));
+    QVERIFY(stars);
+    QVERIFY(!stars->isEnabled());   // 无图不可评
+    window.openImage(path);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), path, 5000);
+    QTRY_VERIFY(stars->isEnabled());
+
+    const auto storedRating = [&cfg, &path] {
+        const QJsonObject all = QJsonDocument::fromJson(
+            cfg.get(QStringLiteral("compareCull")).toString().toUtf8()).object();
+        const QJsonArray record = all.value(path).toArray();
+        return record.isEmpty() ? 0 : record.at(0).toInt();
+    };
+    // 点第 4 颗星 → 4 星;再点第 4 颗 → 清除(与对比选片窗同语义)。
+    // 星位与 RatingStars 一致:左内边距 6、星 15、间距 1。
+    const auto clickStar = [stars](int star) {
+        const int x = 6 + (star - 1) * 16 + 7;
+        QTest::mouseClick(stars, Qt::LeftButton, {}, QPoint(x, stars->height() / 2));
+    };
+    clickStar(4);
+    QCOMPARE(storedRating(), 4);
+    QVERIFY(window.findChild<QAction*>(QStringLiteral("actRate4"))->isChecked());
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("4")));
+    clickStar(4);
+    QCOMPARE(storedRating(), 0);
+    window.findChild<QAction*>(QStringLiteral("actRate2"))->trigger();
+    QCOMPARE(storedRating(), 2);
+    QVERIFY(stars->accessibleName().contains(QStringLiteral("2")));
 }
 
 // 对稿用:设 JANUS_SNAP_DIR 时按两套主题截每种模式的主工具栏(未设则跳过)。

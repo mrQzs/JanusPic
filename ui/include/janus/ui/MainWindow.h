@@ -65,6 +65,8 @@ class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
 class MetalBarDecor;
+class CullStore;
+class RatingStars;
 class DockToggleHandle;   // 片2:坞折叠手柄(ui/src 私有)
 class NavEdgeArrow;       // 显示区边缘导航箭头(ui/src 私有)
 class UpdateChecker;
@@ -276,6 +278,12 @@ private:
     void triggerModeTool(QAction* proxy);
     QAction* modeToolTarget(const QAction* proxy) const;
     QList<QAction*> modeContextActions() const;   // 画布右键的模式动作(已注册的才列)
+    // 模式专属工具需要的命令(漫画与长图 / 整理与选片,B2 切片 B)。
+    void onOpenBook();                // 打开书册:打开对话框默认压缩包过滤
+    void toggleReadDirection();       // 双页阅读方向 左→右 / 右→左(dualPage/direction)
+    void onGoToPage();                // 跳到第 N 张(文件夹或压缩包内)
+    void setCurrentRating(int rating);   // 0 清除,1–5 星(CullStore,压缩包内不可评)
+    void refreshReaderActions();      // 方向 / 封面 / 页码 / 评分随文档与配置同步
     void refreshDailyActions();
     void refreshQuickEditActions();   // 右键/工具栏共用的编辑入口及插件可用态
     void openQuickEditToolManager(const QString& pluginId);
@@ -385,13 +393,23 @@ private:
     QPointer<QMenu>                           m_modeMenu;
     QPointer<QMenu>                           m_moreMenu;
     struct ModeToolEntry {
-        QPointer<QAction>     holder;    // 工具栏承载按钮的 widget action(显隐即收放)
-        QPointer<QToolButton> button;
+        QPointer<QAction>     holder;    // 工具栏承载控件的 widget action(显隐即收放)
+        QPointer<QWidget>     widget;    // 工具按钮,或评分星
         QPointer<QAction>     proxy;     // 按钮默认动作:无快捷键,随目标启用
+        QPointer<QMenu>       menu;      // 下拉 / 评分的成员(收进「更多」时作子菜单)
     };
     QList<ModeToolEntry>                      m_modeTools;
     QList<QPointer<QAction>>                  m_moreFolded;    // 「更多」顶部收进来的工具 + 分隔线
     QHash<QAction*, QMetaObject::Connection>  m_modeToolBindings;   // 代理 → 目标 changed 订阅
+    QAction*                                  m_openBookAct = nullptr;
+    QAction*                                  m_readDirAct = nullptr;
+    QAction*                                  m_coverAloneAct = nullptr;
+    QAction*                                  m_goToPageAct = nullptr;
+    QList<QAction*>                           m_rateActs;       // 0 清除,1–5 星
+    std::unique_ptr<CullStore>                m_cull;           // 与对比选片窗 / 浏览窗同一配置键
+    QString                                   m_ratingPath;     // 评分缓存对应的路径(换图才重读)
+    int                                       m_ratingValue = 0;
+    QPointer<RatingStars>                     m_ratingStars;
     QToolBar*                                 m_dailyToolbar = nullptr;
     DailyToolbarLayout                        m_dailyToolbarLayout;
     QPointer<QDialog>                         m_dailyToolbarDialog;

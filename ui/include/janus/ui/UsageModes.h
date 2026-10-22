@@ -57,7 +57,7 @@ inline std::optional<UsageMode> usageModeFromConfigId(const QString& id) {
 // 模式专属工具(设计稿 B2-01 工具表;文档 03 §5.1:每模式至多 6 个,空间不足时从后
 // 往前收进「更多」)。目标三选一:内建动作键(MainWindow 的 daily 动作表)、插件命令
 // id(异步注册,缺席时置灰),或下拉成员列表。M1 的工具栏由可自定义的日常布局负责,
-// 这里不列。缺少命令的设计项(评分、阅读方向、封面单页、页码、打开书册)暂不上栏。
+// 这里不列。
 struct ModeToolItem {
     const char* title;
     const char* action;    // 内建动作键,或 nullptr
@@ -72,6 +72,8 @@ struct ModeTool {
     const char* command;     // 插件命令 id,或 nullptr
     bool        textBeside;  // false:只显示图标(撤销 / 重做)
     std::vector<ModeToolItem> menu;   // 非空:下拉按钮
+    bool        dynamicText = false;  // 按钮文字跟随目标动作(阅读方向、「12 / 248」页码)
+    bool        rating = false;       // 评分:工具栏上是 5 颗可点的星,收进「更多」时是子菜单
 };
 
 inline std::vector<ModeTool> modeTools(UsageMode mode) {
@@ -102,6 +104,14 @@ inline std::vector<ModeTool> modeTools(UsageMode mode) {
              "com.janus.favorites.toggle", true, {}},
             {"favorites", QT_TRID_NOOP("收藏夹"), "collection", nullptr,
              "com.janus.favorites.panel", true, {}},
+            {"rating", QT_TRID_NOOP("评分"), "favorite", nullptr, nullptr, true,
+             {{QT_TRID_NOOP("1 星"), "rate1", nullptr},
+              {QT_TRID_NOOP("2 星"), "rate2", nullptr},
+              {QT_TRID_NOOP("3 星"), "rate3", nullptr},
+              {QT_TRID_NOOP("4 星"), "rate4", nullptr},
+              {QT_TRID_NOOP("5 星"), "rate5", nullptr},
+              {QT_TRID_NOOP("清除评分"), "rate0", nullptr}},
+             false, true},
         };
     case UsageMode::Create:
         return {
@@ -119,7 +129,12 @@ inline std::vector<ModeTool> modeTools(UsageMode mode) {
         };
     case UsageMode::Reader:
         return {
+            {"openBook", QT_TRID_NOOP("打开书册"), "book", "openBook", nullptr, true, {}},
             {"dualPage", QT_TRID_NOOP("双页阅读"), "book-spread", "dualPage", nullptr, true, {}},
+            {"readDir", QT_TRID_NOOP("阅读方向"), "reading-dir", "readDirection", nullptr, true, {},
+             true},
+            {"coverAlone", QT_TRID_NOOP("封面单页"), "cover", "coverAlone", nullptr, true, {}},
+            {"goToPage", QT_TRID_NOOP("页码"), "", "goToPage", nullptr, true, {}, true},
         };
     case UsageMode::Batch:
         return {
@@ -155,7 +170,8 @@ inline std::vector<ModeToolItem> modeContextActions(UsageMode mode) {
         return {{QT_TRID_NOOP("前后对比"), "beforeAfter", nullptr},
                 {QT_TRID_NOOP("调色"), nullptr, "com.janus.color-adjust.dialog"}};
     case UsageMode::Reader:
-        return {{QT_TRID_NOOP("双页阅读"), "dualPage", nullptr}};
+        return {{QT_TRID_NOOP("双页阅读"), "dualPage", nullptr},
+                {QT_TRID_NOOP("跳页…"), "goToPage", nullptr}};
     case UsageMode::Batch:
         return {{QT_TRID_NOOP("批量处理"), nullptr, "com.janus.batch.dialog"},
                 {QT_TRID_NOOP("格式转换"), nullptr, "com.janus.convert.dialog"},

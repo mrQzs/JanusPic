@@ -23,6 +23,8 @@
 #include "janus/ui/WindowsShareController.h"
 #include "AboutDialog.h"
 #include "ConfirmDialog.h"
+#include "CullStore.h"
+#include "RatingStars.h"
 #include "MetalBar.h"
 #include "WindowControls.h"
 #include <QAbstractButton>
@@ -2214,6 +2216,37 @@ void MainWindow::buildMenus() {
     m_dailyActions.insert(QStringLiteral("undo"), m_undoAct);
     m_dailyActions.insert(QStringLiteral("redo"), m_redoAct);
     m_dailyActions.insert(QStringLiteral("beforeAfter"), m_beforeAfterAct);
+    // B2 切片 B:模式专属工具需要、此前没有的命令(漫画与长图 / 整理与选片)。
+    m_openBookAct = new QAction(qtTrId("打开书册…"), this);
+    m_openBookAct->setObjectName(QStringLiteral("actOpenBook"));
+    connect(m_openBookAct, &QAction::triggered, this, &MainWindow::onOpenBook);
+    m_dailyActions.insert(QStringLiteral("openBook"), m_openBookAct);
+    m_readDirAct = new QAction(qtTrId("阅读方向"), this);
+    m_readDirAct->setObjectName(QStringLiteral("actReadDirection"));
+    connect(m_readDirAct, &QAction::triggered, this, &MainWindow::toggleReadDirection);
+    m_dailyActions.insert(QStringLiteral("readDirection"), m_readDirAct);
+    m_coverAloneAct = new QAction(qtTrId("封面单页"), this);
+    m_coverAloneAct->setObjectName(QStringLiteral("actCoverAlone"));
+    m_coverAloneAct->setCheckable(true);
+    connect(m_coverAloneAct, &QAction::toggled, this, [this](bool on) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("dualPage/coverAlone"), on);
+    });
+    m_dailyActions.insert(QStringLiteral("coverAlone"), m_coverAloneAct);
+    m_goToPageAct = new QAction(qtTrId("跳页…"), this);
+    m_goToPageAct->setObjectName(QStringLiteral("actGoToPage"));
+    connect(m_goToPageAct, &QAction::triggered, this, &MainWindow::onGoToPage);
+    m_dailyActions.insert(QStringLiteral("goToPage"), m_goToPageAct);
+    m_cull = std::make_unique<CullStore>(m_ctx ? m_ctx->config() : nullptr);
+    for (int rating = 0; rating <= 5; ++rating) {
+        auto* rate = new QAction(rating == 0 ? qtTrId("清除评分") : qtTrId("%1 星").arg(rating), this);
+        rate->setObjectName(QStringLiteral("actRate%1").arg(rating));
+        rate->setCheckable(rating > 0);
+        connect(rate, &QAction::triggered, this, [this, rating] { setCurrentRating(rating); });
+        m_dailyActions.insert(QStringLiteral("rate%1").arg(rating), rate);
+        m_rateActs.append(rate);
+    }
+    refreshReaderActions();
 
     m_paletteAct = m_viewMenu->addAction(qtTrId("命令面板..."));
     // Ctrl+K 为主(既有习惯);Ctrl+Shift+P 对齐设计快捷键表(P25)。
@@ -2706,48 +2739,66 @@ void MainWindow::rebuildQuickBar() {
 }
 
 void MainWindow::buildModeTools(QToolBar* bar) {
+    const auto bindProxy = [this](QAction* p, const char* action, const char* command,
+                                  bool dynamicText) {
+        if (action) p->setProperty("modeAction", QLatin1String(action));
+        if (command) p->setProperty("modeCommand", QLatin1String(command));
+        if (dynamicText) p->setProperty("modeDynamicText", true);
+        connect(p, &QAction::triggered, this, [this, p] { triggerModeTool(p); });
+    };
     for (const ModeTool& tool : modeTools(m_usageMode)) {
         const QString id = QLatin1String(tool.id);
         const QString title = qtTrId(tool.title);
-        auto* button = new QToolButton(bar);
-        button->setObjectName(QStringLiteral("qbTool_") + id);
-        button->setProperty("janusQuickBtn", true);
-        button->setAutoRaise(true);
-        button->setFocusPolicy(Qt::StrongFocus);
-        button->setToolButtonStyle(tool.textBeside ? Qt::ToolButtonTextBesideIcon
-                                                   : Qt::ToolButtonIconOnly);
-        auto* proxy = new QAction(title, button);
-        proxy->setObjectName(QStringLiteral("modeTool.") + id);
-        button->setDefaultAction(proxy);
-        button->setAccessibleName(title);
-        const auto bindProxy = [this](QAction* p, const char* action, const char* command) {
-            if (action) p->setProperty("modeAction", QLatin1String(action));
-            if (command) p->setProperty("modeCommand", QLatin1String(command));
-            connect(p, &QAction::triggered, this, [this, p] { triggerModeTool(p); });
-        };
-        if (tool.menu.empty()) {
-            bindProxy(proxy, tool.action, tool.command);
-        } else {
-            // 下拉工具(截图 ▾ / 输出 ▾ / AI 修图 ▾):单击即展开,子项各自绑定目标。
-            auto* menu = new QMenu(title, button);
+        QMenu* menu = nullptr;
+        if (!tool.menu.empty()) {
+            // 下拉工具(截图 ▾ / 输出 ▾ / AI 修图 ▾)与评分:成员各自绑定目标。
+            menu = new QMenu(title, bar);
             menu->setObjectName(QStringLiteral("modeToolMenu.") + id);
             menu->setToolTipsVisible(true);
             int index = 0;
             for (const ModeToolItem& item : tool.menu) {
-                auto* entry = menu->addAction(qtTrId(item.title));
-                entry->setObjectName(QStringLiteral("modeTool.%1.%2").arg(id).arg(index++));
-                bindProxy(entry, item.action, item.command);
+                auto* member = menu->addAction(qtTrId(item.title));
+                member->setObjectName(QStringLiteral("modeTool.%1.%2").arg(id).arg(index++));
+                bindProxy(member, item.action, item.command, false);
             }
-            button->setMenu(menu);
-            button->setPopupMode(QToolButton::InstantPopup);
-            button->setProperty("janusModeMenu", true);
         }
         ModeToolEntry entry;
-        entry.holder = bar->addWidget(button);
-        entry.button = button;
-        entry.proxy = proxy;
+        entry.menu = menu;
+        if (tool.rating) {
+            // 评分:工具栏上是 5 颗可点的星;收进「更多」时用同一份成员子菜单。
+            auto* stars = new RatingStars(bar);
+            stars->setObjectName(QStringLiteral("qbTool_") + id);
+            stars->setOnRate([this](int rating) { setCurrentRating(rating); });
+            m_ratingStars = stars;
+            entry.widget = stars;
+            entry.proxy = menu ? menu->menuAction() : nullptr;
+            entry.holder = bar->addWidget(stars);
+        } else {
+            auto* button = new QToolButton(bar);
+            button->setObjectName(QStringLiteral("qbTool_") + id);
+            button->setProperty("janusQuickBtn", true);
+            button->setAutoRaise(true);
+            button->setFocusPolicy(Qt::StrongFocus);
+            button->setToolButtonStyle(tool.textBeside ? Qt::ToolButtonTextBesideIcon
+                                                       : Qt::ToolButtonIconOnly);
+            auto* proxy = new QAction(title, button);
+            proxy->setObjectName(QStringLiteral("modeTool.") + id);
+            button->setDefaultAction(proxy);
+            button->setAccessibleName(title);
+            if (menu) {
+                button->setMenu(menu);
+                button->setPopupMode(QToolButton::InstantPopup);
+                button->setProperty("janusModeMenu", true);
+            } else {
+                bindProxy(proxy, tool.action, tool.command, tool.dynamicText);
+            }
+            entry.widget = button;
+            entry.proxy = proxy;
+            entry.holder = bar->addWidget(button);
+            if (tool.iconId && *tool.iconId)
+                m_quickBtnIcons.insert(button, QLatin1String(tool.iconId));
+        }
         m_modeTools.append(entry);
-        m_quickBtnIcons.insert(button, QLatin1String(tool.iconId));
     }
 }
 
@@ -2774,10 +2825,19 @@ void MainWindow::refreshModeTools() {
             m_modeToolBindings.insert(proxy, connect(target, &QAction::changed, proxy,
                                                      [this] { refreshModeTools(); }));
         }
-        const QString title = cleanCommandTitle(proxy->text());
+        // 阅读方向、页码这类按钮文字跟随目标(目标的 modeText);勾选态同步(封面单页)。
+        if (target && proxy->property("modeDynamicText").toBool()) {
+            const QString text = target->property("modeText").toString();
+            if (!text.isEmpty()) proxy->setText(text);
+        }
+        if (target && target->isCheckable()) {
+            proxy->setCheckable(true);
+            proxy->setChecked(target->isChecked());
+        }
         proxy->setEnabled(target && target->isEnabled());
+        const QString title = cleanCommandTitle(target ? target->text() : proxy->text());
         if (!target)
-            proxy->setToolTip(qtTrId("%1 · 插件未加载").arg(title));
+            proxy->setToolTip(qtTrId("%1 · 插件未加载").arg(cleanCommandTitle(proxy->text())));
         else if (!target->shortcut().isEmpty())
             proxy->setToolTip(QStringLiteral("%1 (%2)").arg(
                 title, target->shortcut().toString(QKeySequence::NativeText)));
@@ -2786,23 +2846,35 @@ void MainWindow::refreshModeTools() {
         return proxy->isEnabled();
     };
     for (const ModeToolEntry& entry : std::as_const(m_modeTools)) {
-        if (!entry.proxy) continue;
-        QMenu* menu = entry.button ? entry.button->menu() : nullptr;
-        if (!menu) {
-            sync(entry.proxy);
+        if (entry.menu) {
+            bool any = false;
+            for (QAction* item : entry.menu->actions()) any = sync(item) || any;
+            if (entry.proxy) {
+                entry.proxy->setEnabled(any);
+                entry.proxy->setToolTip(cleanCommandTitle(entry.proxy->text()));
+            }
+            if (entry.widget && !qobject_cast<QToolButton*>(entry.widget.data()))
+                entry.widget->setEnabled(any);   // 评分星
             continue;
         }
-        bool any = false;
-        for (QAction* item : menu->actions()) any = sync(item) || any;
-        entry.proxy->setEnabled(any);
-        entry.proxy->setToolTip(cleanCommandTitle(entry.proxy->text()));
+        if (entry.proxy) sync(entry.proxy);
     }
 }
 
 void MainWindow::triggerModeTool(QAction* proxy) {
+    if (!proxy) return;
+    // 可勾选目标(封面单页):Qt 已先翻转了代理,先记下用户要的新状态——下面的刷新
+    // 会把代理拨回目标的旧状态。
+    const bool wanted = proxy->isChecked();
     refreshModeTools();   // 插件可能刚卸载:以当前注册表为准
-    if (!proxy || !proxy->isEnabled()) return;
-    if (QAction* target = modeToolTarget(proxy)) target->trigger();
+    if (!proxy->isEnabled()) return;
+    QAction* target = modeToolTarget(proxy);
+    if (!target) return;
+    if (target->isCheckable() && proxy->isCheckable()) {
+        if (target->isChecked() != wanted) target->trigger();
+        return;
+    }
+    target->trigger();
 }
 
 void MainWindow::updateModeToolOverflow() {
@@ -2823,20 +2895,124 @@ void MainWindow::updateModeToolOverflow() {
         if (folded) m_moreMenu->removeAction(folded);
     m_moreFolded.clear();
     if (shown >= m_modeTools.size()) return;
-    // 收进来的工具排在「更多」顶部(与工具栏同一个代理 / 同一个下拉菜单),分隔线隔开。
+    // 收进来的工具排在「更多」顶部(与工具栏同一个代理 / 同一份成员菜单),分隔线隔开。
     QAction* before = m_moreMenu->actions().value(0);
     for (int i = shown; i < m_modeTools.size(); ++i) {
         const ModeToolEntry& entry = m_modeTools.at(i);
-        if (!entry.proxy) continue;
         QAction* item = entry.proxy;
-        if (QMenu* menu = entry.button ? entry.button->menu() : nullptr) {
-            menu->setIcon(entry.proxy->icon());
-            item = menu->menuAction();
+        if (entry.menu) {
+            if (entry.proxy && entry.proxy != entry.menu->menuAction())
+                entry.menu->setIcon(entry.proxy->icon());
+            item = entry.menu->menuAction();
         }
+        if (!item) continue;
         m_moreMenu->insertAction(before, item);
         m_moreFolded.append(item);
     }
     m_moreFolded.append(m_moreMenu->insertSeparator(before));
+}
+
+void MainWindow::onOpenBook() {
+    // 打开书册:同一个打开对话框,默认选中压缩包过滤(漫画 / 绘本多为 cbz、zip 等)。
+    if (!m_ctx || m_editPromptActive || m_saveInProgress) return;
+    QStringList pats;
+    if (auto* reg = m_ctx->imageSources())
+        for (const QString& e : reg->supportedExtensions())
+            pats << (QStringLiteral("*.") + e);
+    pats.removeDuplicates();
+    const QString filter =
+        qtTrId("图片 (%1);;压缩包 (*.zip *.cbz *.rar *.cbr *.7z *.cb7);;所有文件 (*)")
+            .arg(pats.join(' '));
+    QString selected = filter.section(QStringLiteral(";;"), 1, 1);
+    const QString path = QFileDialog::getOpenFileName(this, qtTrId("打开书册"), {}, filter,
+                                                      &selected);
+    if (!path.isEmpty()) openPath(path);
+}
+
+void MainWindow::toggleReadDirection() {
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
+        const bool rtl = cfg->get(QStringLiteral("dualPage/direction"), QStringLiteral("ltr"))
+                             .toString() == QLatin1String("rtl");
+        cfg->set(QStringLiteral("dualPage/direction"),
+                 rtl ? QStringLiteral("ltr") : QStringLiteral("rtl"));
+    }
+    refreshReaderActions();
+}
+
+void MainWindow::onGoToPage() {
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!nav || nav->count() < 2) return;
+    const QStringList entries = nav->entries();
+    bool ok = false;
+    const int page = QInputDialog::getInt(this, qtTrId("跳页"), qtTrId("跳到第几张"),
+                                          nav->index() + 1, 1, int(entries.size()), 1, &ok);
+    if (!ok || page < 1 || page > entries.size() || page == nav->index() + 1) return;
+    // 与缩略图点击同一条路:文件夹按路径定位,压缩包内按页路径跳页。
+    openPath(entries.at(page - 1));
+}
+
+void MainWindow::setCurrentRating(int rating) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    if (!m_cull || !doc || !doc->isOpen() || (nav && nav->isArchiveContext())) return;
+    const QString path = doc->currentPath();
+    if (path.isEmpty()) return;
+    rating = std::clamp(rating, 0, 5);
+    m_cull->setRating(path, rating);
+    m_ratingPath = path;
+    m_ratingValue = rating;
+    refreshReaderActions();
+    if (m_statusBar)
+        m_statusBar->showMessage(rating > 0 ? qtTrId("已评 %1 星").arg(rating)
+                                            : qtTrId("已清除评分"), 2000);
+}
+
+void MainWindow::refreshReaderActions() {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    const bool open = doc && doc->isOpen();
+    if (m_readDirAct) {
+        const bool rtl = cfg && cfg->get(QStringLiteral("dualPage/direction"),
+                                         QStringLiteral("ltr")).toString()
+                                    == QLatin1String("rtl");
+        const QString dir = rtl ? qtTrId("右 → 左") : qtTrId("左 → 右");
+        m_readDirAct->setProperty("modeText", dir);
+        m_readDirAct->setText(qtTrId("阅读方向：%1").arg(dir));
+    }
+    if (m_coverAloneAct) {
+        const QSignalBlocker block(m_coverAloneAct);
+        m_coverAloneAct->setChecked(
+            !cfg || cfg->get(QStringLiteral("dualPage/coverAlone"), true).toBool());
+    }
+    const int index = nav ? nav->index() : -1;
+    const int count = nav ? nav->count() : 0;
+    if (m_goToPageAct) {
+        m_goToPageAct->setProperty("modeText", open && index >= 0 && count > 0
+            ? QStringLiteral("%1 / %2").arg(index + 1).arg(count) : qtTrId("页码"));
+        m_goToPageAct->setEnabled(open && count > 1);
+    }
+    // 评分:换图才重读 CullStore(配置里的 JSON);压缩包内是临时页路径,不可评。
+    const QString path = open ? doc->currentPath() : QString();
+    const bool rateable = !path.isEmpty() && !(nav && nav->isArchiveContext());
+    if (!rateable) {
+        m_ratingPath.clear();
+        m_ratingValue = 0;
+    } else if (path != m_ratingPath && m_cull) {
+        m_cull->reload();
+        m_ratingPath = path;
+        m_ratingValue = m_cull->record(path).rating;
+    }
+    for (int rating = 0; rating < m_rateActs.size(); ++rating) {
+        QAction* rate = m_rateActs.at(rating);
+        rate->setEnabled(rateable);
+        if (rate->isCheckable()) rate->setChecked(rateable && rating == m_ratingValue);
+    }
+    if (m_ratingStars) {
+        m_ratingStars->setRating(m_ratingValue);
+        m_ratingStars->setEnabled(rateable);
+    }
+    refreshModeTools();   // 动态文字(方向 / 页码)不发 changed,这里统一同步
 }
 
 QList<QAction*> MainWindow::modeContextActions() const {
@@ -2887,6 +3063,9 @@ void MainWindow::retintQuickBar() {
         if (QAction* action = it.key()->defaultAction()) action->setIcon(icon);
         else it.key()->setIcon(icon);
     }
+    if (m_ratingStars)
+        m_ratingStars->setColors(palette().color(QPalette::Link),
+                                 palette().color(QPalette::PlaceholderText));
     if (m_modeMenu) {
         // 模式菜单行:模式图标随主题正文色(当前模式由勾选标明)。
         const QColor textColor = m_modeMenu->palette().color(QPalette::WindowText);
@@ -4891,6 +5070,7 @@ void MainWindow::onDualPage() {
     DualPageWindow* createdDp = m_dualPage;
     connect(m_dualPage, &QObject::destroyed, this, [this, createdDp] {
         if (m_dualPage == createdDp) m_dualPage = nullptr;
+        refreshReaderActions();   // 阅读窗里按 D / C 改的方向 / 封面在关窗时落盘
         m_derivedArchiveLeases.remove(createdDp);   // F21:释放 archive lease
     });
     if (nav && nav->isArchiveContext())             // F21:持会话 lease(片3复审高3)
@@ -6581,6 +6761,7 @@ void MainWindow::onZoomChanged(qreal factor) {
 
 void MainWindow::updateStatus() {
     refreshDailyActions();
+    refreshReaderActions();
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     if (!doc || !doc->isOpen()) {

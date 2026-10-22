@@ -4229,6 +4229,116 @@
         <source></source>
         <translation>Confirm before moving to the Recycle Bin</translation>
     </message>
+    <message id="打开书册…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Open book…</translation>
+    </message>
+    <message id="打开书册">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Open book</translation>
+    </message>
+    <message id="阅读方向">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Reading direction</translation>
+    </message>
+    <message id="封面单页">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Cover on its own</translation>
+    </message>
+    <message id="跳页…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Go to page…</translation>
+    </message>
+    <message id="跳页">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Go to page</translation>
+    </message>
+    <message id="跳到第几张">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Go to image number</translation>
+    </message>
+    <message id="清除评分">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Clear rating</translation>
+    </message>
+    <message id="%1 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>%1 stars</translation>
+    </message>
+    <message id="1 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>1 star</translation>
+    </message>
+    <message id="2 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>2 stars</translation>
+    </message>
+    <message id="3 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>3 stars</translation>
+    </message>
+    <message id="4 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>4 stars</translation>
+    </message>
+    <message id="5 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>5 stars</translation>
+    </message>
+    <message id="页码">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Page</translation>
+    </message>
+    <message id="右 → 左">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Right → left</translation>
+    </message>
+    <message id="左 → 右">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Left → right</translation>
+    </message>
+    <message id="阅读方向：%1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Reading direction: %1</translation>
+    </message>
+    <message id="已评 %1 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Rated %1 stars</translation>
+    </message>
+    <message id="已清除评分">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Rating cleared</translation>
+    </message>
+    <message id="评分 %1 星">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Rated %1 stars</translation>
+    </message>
+    <message id="未评分">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Not rated</translation>
+    </message>
     <message id="关于 JanusPic">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="82"/>
         <location filename="../ui/src/MainWindow.cpp" line="3946"/>

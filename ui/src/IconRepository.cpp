@@ -256,6 +256,10 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>)")},
         {QStringLiteral("redo"),
          QStringLiteral(R"(<path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>)")},
+        {QStringLiteral("reading-dir"),
+         QStringLiteral(R"(<path d="M4 12h16M14 6l6 6-6 6"/>)")},
+        {QStringLiteral("cover"),
+         QStringLiteral(R"(<path d="M6 3h12v18H6zM9 7h6"/>)")},
         {QStringLiteral("copy"),
          QStringLiteral(R"(<path d="M8 8h12v12H8zM4 16V4h12"/>)")},
     };

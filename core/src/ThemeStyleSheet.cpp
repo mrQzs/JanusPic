@@ -281,6 +281,7 @@ QToolBar#quickBar { background: %chrome%; border: none; border-bottom: 1px solid
 /* chrome 底(#F3F3F4)上 surface.hover 几乎看不出,悬停 / 按下改半透明洗色(设计 .tb:hover)。 */
 #quickBar QToolButton[janusQuickBtn="true"]:hover   { background: %hover-wash%; }
 #quickBar QToolButton[janusQuickBtn="true"]:pressed { background: %press-wash%; }
+#quickBar QToolButton[janusQuickBtn="true"]:checked { background: %accent-soft%; color: %accent-ink%; }   /* 可勾选工具(封面单页) */
 /* 下拉键「日常看图」「更多」:原生绘制会在 chrome 底上露出一块白框,箭头压在末字上。
    改由 QSS 接管——无填充;模式选择器只留 1px strong 描边作选择器提示,展开时描边
    换 accent.ring;「更多」平铺,展开为 accent.soft。右侧预留 12px chevron + 间距。 */

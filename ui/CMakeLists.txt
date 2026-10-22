@@ -43,6 +43,8 @@ set(_sources
     src/ConfirmDialog.h
     src/DialogTitleBar.cpp
     src/DialogTitleBar.h
+    src/RatingStars.cpp
+    src/RatingStars.h
     src/GpuProbe.cpp
     src/IconRepository.cpp
     src/MetalBar.cpp
