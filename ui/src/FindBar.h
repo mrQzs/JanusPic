@@ -42,6 +42,7 @@ protected:
 
 private:
     void retint();
+    void fitToWidth();   // 窄窗口收起匹配方式分段
     void syncShadow();
 
     QFrame*           m_field = nullptr;

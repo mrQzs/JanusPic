@@ -347,6 +347,30 @@ void MainWindowMenuBarTest::findBarFloatsOverTheCanvas() {
     QTRY_COMPARE(bar->width(), canvas->width());
     QCOMPARE(bar->geometry().topLeft(), canvas->geometry().topLeft());
 
+    // 窄窗口:输入框先缩、再收起匹配方式分段;栏内控件不重叠、不出界。
+    auto* modes = window.findChild<QWidget*>(QStringLiteral("findModeSeg"));
+    QVERIFY(modes && modes->isVisible());
+    const auto laidOut = [bar] {
+        QList<QRect> boxes;
+        for (QWidget* child : bar->findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
+            if (child->isVisible()) boxes << child->geometry();
+        std::sort(boxes.begin(), boxes.end(),
+                  [](const QRect& a, const QRect& b) { return a.left() < b.left(); });
+        for (int i = 0; i < boxes.size(); ++i) {
+            if (!bar->contentsRect().contains(boxes[i])) return false;
+            if (i > 0 && boxes[i].left() <= boxes[i - 1].right()) return false;
+        }
+        return !boxes.isEmpty();
+    };
+    QVERIFY(laidOut());
+    window.resize(window.minimumSizeHint().width(), 600);
+    QTRY_COMPARE(bar->width(), canvas->width());
+    QVERIFY(!modes->isVisible());
+    QVERIFY(laidOut());
+    window.resize(1200, 760);
+    QTRY_VERIFY(modes->isVisible());
+    QVERIFY(laidOut());
+
     edit->setText(QStringLiteral("cat"));
     QCOMPARE(ctx.navigator()->count(), 2);
     QTest::keyClick(edit, Qt::Key_Escape);
@@ -487,6 +511,12 @@ void MainWindowMenuBarTest::snapshotMenusAndFindBar() {
         edit->setText(QStringLiteral("老照片_2003"));
         QTest::qWait(100);
         window.grab().save(out + QStringLiteral("/find-none-%1.png").arg(suffix));
+        window.resize(window.minimumSizeHint().width(), 900);
+        QTest::qWait(100);
+        window.findChild<QFrame*>(QStringLiteral("findBar"))->grab().save(
+            out + QStringLiteral("/find-narrow-%1.png").arg(suffix));
+        window.resize(1440, 900);
+        QTest::qWait(100);
         // 信息浮层开着时查找栏压住画布左上角的读数:核对遮挡可否接受。
         edit->setText(QStringLiteral("IMG_2026"));
         QMenu* view = topMenu(window, QStringLiteral("视图"));

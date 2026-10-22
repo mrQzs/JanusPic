@@ -68,7 +68,10 @@ FindBar::FindBar(QWidget* parent) : QFrame(parent) {
 
     m_field = new QFrame(this);
     m_field->setObjectName(QStringLiteral("findField"));
-    m_field->setFixedSize(360, 30);
+    m_field->setFixedHeight(30);
+    m_field->setMinimumWidth(120);   // 设计 360;窄窗口先缩输入框
+    m_field->setMaximumWidth(360);
+    m_field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_field->setCursor(Qt::IBeamCursor);
     auto* fieldRow = new QHBoxLayout(m_field);
     fieldRow->setContentsMargins(8, 0, 4, 0);
@@ -84,7 +87,7 @@ FindBar::FindBar(QWidget* parent) : QFrame(parent) {
     m_edit->setAccessibleDescription(qtTrId("Enter 下一个 · Shift+Enter 上一个 · Esc 关闭"));
     fieldRow->addWidget(m_searchIcon);
     fieldRow->addWidget(m_edit, 1);
-    row->addWidget(m_field);
+    row->addWidget(m_field, 1);
 
     m_modes = new SegmentedControl(this);
     m_modes->setObjectName(QStringLiteral("findModeSeg"));
@@ -146,8 +149,10 @@ bool FindBar::eventFilter(QObject* watched, QEvent* event) {
     if (type == QEvent::ShortcutOverride || type == QEvent::KeyPress) {
         auto* key = static_cast<QKeyEvent*>(event);
         const bool esc = key->key() == Qt::Key_Escape;
+        // 只认裸 Enter / Shift+Enter:Alt+Enter(属性)等组合键照常走窗口快捷键。
         const bool enter = watched == m_edit
-            && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter);
+            && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+            && !(key->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier));
         if (esc || enter) {
             // 窗口级 Esc(退出全屏)等快捷键会先抢走按键:在 ShortcutOverride 阶段
             // 认领,逼 Qt 按普通按键投递,再在 KeyPress 处理。
@@ -173,10 +178,13 @@ bool FindBar::eventFilter(QObject* watched, QEvent* event) {
 bool FindBar::event(QEvent* event) {
     const bool handled = QFrame::event(event);
     switch (event->type()) {
+    case QEvent::Resize:
+        fitToWidth();
+        syncShadow();
+        break;
     case QEvent::Show:
     case QEvent::Hide:
     case QEvent::Move:
-    case QEvent::Resize:
         syncShadow();
         break;
     case QEvent::DevicePixelRatioChange:
@@ -211,6 +219,15 @@ void FindBar::retint() {
     // 计数列按最长常见读数留宽,数字变化时后面的按钮不跳。
     m_count->ensurePolished();
     m_count->setMinimumWidth(m_count->fontMetrics().horizontalAdvance(QStringLiteral("0000 / 0000")));
+}
+
+void FindBar::fitToWidth() {
+    // 输入框缩到最窄仍放不下时收起「匹配方式」分段(所选方式照常生效)。
+    // 两种状态下算出的「全显所需宽度」相同,来回拖动窗口不会抖。
+    auto* row = layout();
+    int need = row->minimumSize().width();
+    if (m_modes->isHidden()) need += m_modes->sizeHint().width() + row->spacing();
+    m_modes->setVisible(width() >= need);
 }
 
 void FindBar::syncShadow() {
