@@ -279,6 +279,7 @@ private:
     // 用户从模式菜单 / 命令面板主动切换(B2-10):切完在画布底部提示「已切换到…  撤销」。
     void switchUsageMode(UsageMode mode);
     void retintCanvasToast();
+    void retintThumbDelegate();   // B3-09 缩略格配色
     void rebuildQuickBar();
     void buildModeTools(QToolBar* bar);
     void refreshModeTools();          // 专属工具随目标动作 / 插件命令的有无与启用态同步

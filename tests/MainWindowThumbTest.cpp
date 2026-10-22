@@ -321,19 +321,17 @@ void MainWindowThumbTest::dockControlsCarryMainChromeForm() {
     qApp->setStyleSheet(janus::core::generateStyleSheet(
         janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer));
     QTest::qWait(50);   // 全局 QSS repolish 级联收敛
-    QLabel* baseLabel = nullptr;   // 「缩略图大小」:无角色属性,吃基准字号
-    for (auto* l : window.findChildren<QLabel*>())
-        if (l->text() == QStringLiteral("缩略图大小")) { baseLabel = l; break; }
-    QVERIFY(baseLabel);
+    // B3-09:领字「缩略图栏」是 600 字重的正文色(不再是 xs 弱色);「缩略图大小」小字去掉,
+    // 名字留在尺寸步进器的读屏名上。
     label->ensurePolished();
-    baseLabel->ensurePolished();
-    QVERIFY2(label->fontMetrics().height() < baseLabel->fontMetrics().height(),
-             "dockLabel 应命中 xs 字号(小于基准字号标签)");
+    QVERIFY(label->font().weight() >= QFont::DemiBold);
+    for (auto* l : window.findChildren<QLabel*>())
+        QVERIFY(l->text() != QStringLiteral("缩略图大小"));
     auto* mono = window.findChild<QLabel*>(QStringLiteral("sbMono"));
     QVERIFY(mono);
     mono->ensurePolished();
-    QVERIFY2(mono->fontMetrics().height() < baseLabel->fontMetrics().height(),
-             "状态栏常驻段应命中 xs 字号");
+    QVERIFY2(mono->fontMetrics().height() <= label->fontMetrics().height(),
+             "状态栏常驻段应命中 xs 字号(不大于正文字号的领字)");
     // offscreen 字体库常把等宽族解析到兜底族(fixedPitch 不可靠)——断言
     // QSS 请求族已落到控件字体(#sbMono 段命中即全局族名未再压掉)。
     const QString monoFam = mono->font().family();

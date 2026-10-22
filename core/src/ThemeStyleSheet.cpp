@@ -516,8 +516,8 @@ QWidget[janusDockControls="true"] {
 }
 QLabel[janusRole="dockLabel"] {
     background: transparent;
-    color: %text-faint%;
-    font-size: %font-size-xs%;
+    color: %text%;
+    font-weight: 600;
 }
 QComboBox[janusMiniSel="true"], QToolButton[janusMiniSel="true"],
 QLineEdit[janusMiniSel="true"] {

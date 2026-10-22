@@ -320,10 +320,30 @@ void scheduleFileOperationRetries(QObject* context,
 // 缩略图绘制：上方图片、下方文件名，格子大小由 setCellSize() 动态调节。
 class ThumbnailDelegate final : public QStyledItemDelegate {
 public:
-    explicit ThumbnailDelegate(QObject* parent) : QStyledItemDelegate(parent) {}
+    // B3-09 缩略格配色(随主题由 MainWindow 喂):格底 / 当前 / 悬停、三种描边、两级字。
+    struct Colors {
+        QColor cell{0xE9, 0xE9, 0xEC};
+        QColor current{0xDD, 0xF7, 0xFC};
+        QColor hover{Qt::white};
+        QColor hair{0xE2, 0xE2, 0xE6};
+        QColor hairHover{0x62, 0x68, 0x76};
+        QColor ring{0x00, 0x89, 0xC7};
+        QColor text{0x12, 0x17, 0x22};
+        QColor text2{0x4B, 0x51, 0x61};
+    };
+
+    explicit ThumbnailDelegate(QObject* parent) : QStyledItemDelegate(parent) {
+        // 文件名:等宽 10px,当前格加粗;字体在这里建好,绘制时不再分配(规则 5)。
+        m_nameFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                                QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+        m_nameFont.setPixelSize(10);
+        m_nameFontBold = m_nameFont;
+        m_nameFontBold.setWeight(QFont::DemiBold);
+    }
 
     void setCellSize(int sz) { m_size = qBound(kThumbSizeMin, sz, kThumbSizeMax); }
     int  cellSize() const noexcept { return m_size; }
+    void setColors(const Colors& c) { m_colors = c; }
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
         return QSize(m_size, m_size);
@@ -336,36 +356,44 @@ public:
         p->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
         const QRect cell = opt.rect;
-        if (opt.state & QStyle::State_Selected) {
-            QColor tint = opt.palette.highlight().color();
-            tint.setAlpha(70);
-            p->fillRect(cell, tint);
-            p->setPen(QPen(opt.palette.highlight().color(), 2));
-            p->drawRect(cell.adjusted(1, 1, -2, -2));
-        }
-
-        // 文件名条高按视图字体度量派生(非写死 18):大字号缩放下 CJK 行高约
-        // 22px,写死 18 会竖向裁切文件名。qMin 上限半格,小格仍留图像空间。
-        const int fh = opt.fontMetrics.height();
-        const int textH = (m_size >= 56) ? qMin(fh + 2, m_size / 2) : 0;
-        const int vpad  = (textH > 0) ? 5 : 3;
-        const QRect imageR = cell.adjusted(4, vpad, -4, -(textH + vpad));
+        const bool current = opt.state & QStyle::State_Selected;
+        const bool hover = opt.state & QStyle::State_MouseOver;
+        // 文件名条(格 ≥ 56 才有):等宽 10px 一行,高度按字体度量派生。
+        const int textH = (m_size >= 56) ? qMin(QFontMetrics(m_nameFont).height() + 4, m_size / 3) : 0;
+        const QRectF frame = QRectF(cell.adjusted(3, 3, -3, -(textH + 3)));
+        const qreal radius = m_size >= 96 ? 6.0 : 4.0;
+        // B3-09:格底(当前 = accent-soft、悬停 = raised、其余 = 格底灰)+ 描边(当前 2px 强调环、
+        // 悬停次级字色、其余发丝)。
+        p->setPen(Qt::NoPen);
+        p->setBrush(current ? m_colors.current : hover ? m_colors.hover : m_colors.cell);
+        p->drawRoundedRect(frame, radius, radius);
         const QPixmap pm = index.data(Qt::DecorationRole).value<QPixmap>();
         if (!pm.isNull()) {
+            const QRect imageR = frame.toRect().adjusted(3, 3, -3, -3);
             QSize sz = pm.size();
             sz.scale(imageR.size(), Qt::KeepAspectRatio);
             QRect target(QPoint(0, 0), sz);
             target.moveCenter(imageR.center());
             p->drawPixmap(target, pm);
         }
+        p->setBrush(Qt::NoBrush);
+        if (current) {
+            p->setPen(QPen(m_colors.ring, 2));
+            p->drawRoundedRect(frame.adjusted(1, 1, -1, -1), radius, radius);
+        } else {
+            p->setPen(QPen(hover ? m_colors.hairHover : m_colors.hair, 1));
+            p->drawRoundedRect(frame.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+        }
 
         if (textH > 0) {
             const QString name = index.data(Qt::DisplayRole).toString();
             if (!name.isEmpty()) {
-                const QRect textR = cell.adjusted(4, cell.height() - textH - 3, -4, -2);
-                const QString clipped = opt.fontMetrics.elidedText(name, Qt::ElideMiddle, textR.width());
-                p->setPen(opt.palette.color(QPalette::Text));
-                p->drawText(textR, Qt::AlignCenter, clipped);
+                const QRect textR(cell.left() + 4, cell.bottom() - textH - 1, cell.width() - 8, textH);
+                const QFont& font = current ? m_nameFontBold : m_nameFont;
+                p->setFont(font);
+                p->setPen(current ? m_colors.text : m_colors.text2);
+                p->drawText(textR, Qt::AlignLeft | Qt::AlignVCenter,
+                            QFontMetrics(font).elidedText(name, Qt::ElideRight, textR.width()));
             }
         }
         p->restore();
@@ -373,6 +401,9 @@ public:
 
 private:
     int m_size = kThumbSizeDefault;
+    Colors m_colors;
+    QFont m_nameFont;
+    QFont m_nameFontBold;
 };
 
 }  // namespace
@@ -967,6 +998,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_thumbView->setMovement(QListView::Static);
     m_thumbDelegate = new ThumbnailDelegate(m_thumbView);
     m_thumbView->setItemDelegate(m_thumbDelegate);
+    m_thumbView->viewport()->setAttribute(Qt::WA_Hover);   // 悬停格换描边(B3-09)
+    retintThumbDelegate();
     m_thumbView->setFixedHeight(kThumbSizeDefault + 16);   // 初始；setThumbnailSize 会更新
     m_thumbView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_thumbView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -1052,9 +1085,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     dockLabel->setProperty("janusRole", QStringLiteral("dockLabel"));
     m_thumbControlsLayout->addWidget(dockLabel);
     m_thumbControlsLayout->addStretch(1);   // 插件排序控件插在 stretch 左侧
-    // 右侧常驻:缩略图大小标签 + 步进器(对齐设计稿坞控制条)。
-    m_thumbControlsLayout->addWidget(new QLabel(qtTrId("缩略图大小"), m_thumbControls));
+    // 右侧常驻:尺寸步进器(B3-09 不再放「缩略图大小」小字,名字留在读屏上)。
     m_thumbSizeSel = new ThumbSizeSelector(kThumbSizeMin, kThumbSizeMax, 16, m_thumbControls);
+    m_thumbSizeSel->setAccessibleName(qtTrId("缩略图大小"));
     m_thumbControlsLayout->addWidget(m_thumbSizeSel);
     connect(m_thumbSizeSel, &ThumbSizeSelector::sizeChanged, this,
             [this](int px) { setThumbnailSize(px); });
@@ -2883,6 +2916,28 @@ void MainWindow::switchUsageMode(UsageMode mode) {
                        qtTrId("撤销"));
 }
 
+// B3-09 缩略格:格底 / 当前 / 悬停与描边、文件名两级字色随主题。
+void MainWindow::retintThumbDelegate() {
+    if (!m_thumbDelegate) return;
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    ThumbnailDelegate::Colors c;
+    if (ts) {
+        using janus::plugin::ThemeToken;
+        const bool dark = ts->mode() == janus::plugin::ThemeMode::Dark;
+        c.cell = dark ? QColor(0x14, 0x14, 0x16) : QColor(0xE9, 0xE9, 0xEC);
+        c.current = ts->color(ThemeToken::AccentCyanSoft);
+        c.hover = ts->color(ThemeToken::SurfaceRaised);
+        c.hair = ts->color(ThemeToken::Hairline);
+        c.hairHover = ts->color(ThemeToken::TextFaint);
+        c.ring = janus::core::chromeColor(janus::core::ChromeToken::AccentRing, ts->mode());
+        c.text = ts->color(ThemeToken::Text);
+        c.text2 = ts->color(ThemeToken::TextMuted);
+    }
+    static_cast<ThumbnailDelegate*>(m_thumbDelegate)->setColors(c);
+    if (m_thumbView) m_thumbView->viewport()->update();
+}
+
 void MainWindow::retintCanvasToast() {
     if (!m_modeToast) return;
     auto* ts = (m_ctx && m_ctx->services())
@@ -3707,6 +3762,7 @@ void MainWindow::changeEvent(QEvent* e) {
         retintNavArrows();       // 边缘导航箭头底盘随主题令牌换肤
         retintFullScreenBar();
         retintCanvasToast();
+        retintThumbDelegate();
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
