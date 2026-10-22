@@ -103,6 +103,8 @@ private:
     QWidget*      m_rowBrush = nullptr;
     QLabel*       m_strValue = nullptr;
     QVector<QPushButton*> m_solidSwatches;
+    QVector<int>  m_listedIds;            // 区域行对应的 id(拖动只改坐标时不重建行)
+    class QTimer* m_listTimer = nullptr;  // 拖动中坐标行的防抖刷新
     bool          m_saveAsRequested = false;   // 片5:B3 另存意图
 
     // 片10c:区域撤销栈(值拷贝快照;移动高频经防抖收敛)。

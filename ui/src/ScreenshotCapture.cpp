@@ -311,6 +311,10 @@ public:
                 ? m_accentInk : QColor(0xF2, 0xF2, 0xF4);
             b.pixmap = IconRepository::pixmap(b.icon, ink, 15);
         }
+        // 提示条图标也只渲染一次(空闲时每次移动都会重画提示条)。
+        m_hintIcon = IconRepository::pixmap(
+            mode == ScreenshotMode::Window ? QStringLiteral("win-max") : QStringLiteral("screenshot"),
+            m_accent, 16);
     }
 
 signals:
@@ -896,9 +900,7 @@ private:
         const QRect r = hintRect();
         paintChipBackground(p, r, r.height() / 2.0, 230);
         int x = r.left() + 16;
-        const QString icon = m_mode == ScreenshotMode::Window ? QStringLiteral("win-max")
-                                                              : QStringLiteral("screenshot");
-        p.drawPixmap(QRect(x, r.center().y() - 8, 16, 16), IconRepository::pixmap(icon, m_accent, 16));
+        p.drawPixmap(QRect(x, r.center().y() - 8, 16, 16), m_hintIcon);
         x += 16;
         const QFontMetrics ui(m_ui);
         const QFontMetrics mono(m_monoSmall);
@@ -948,6 +950,7 @@ private:
     State m_lastState = State::Idle;
     QColor m_accent;
     QColor m_accentInk;
+    QPixmap m_hintIcon;
     QFont m_mono;
     QFont m_monoSmall;
     QFont m_ui;

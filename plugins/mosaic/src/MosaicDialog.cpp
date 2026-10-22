@@ -676,7 +676,18 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
         m_saveAsRequested = true;
         applyAndAccept();
     });
-    connect(m_canvas, &MosaicCanvas::regionsChanged, this, [this] { refreshReadouts(); });
+    // 区域增删立即重建行;拖动只改坐标时(每次移动都会发)节流到 120 ms 一次,
+    // 不在每个鼠标事件里重建整列带图标的行(规则 5)。
+    m_listTimer = new QTimer(this);
+    m_listTimer->setSingleShot(true);
+    m_listTimer->setInterval(120);
+    connect(m_listTimer, &QTimer::timeout, this, [this] { refreshReadouts(); });
+    connect(m_canvas, &MosaicCanvas::regionsChanged, this, [this] {
+        QVector<int> ids;
+        for (const auto& r : m_model.regions()) ids.push_back(r.id);
+        if (ids != m_listedIds) refreshReadouts();
+        else m_listTimer->start();
+    });
 
     // 片10c:区域快照防抖压栈——移动拖拽高频发 regionsChanged,
     // 200ms 收敛为一次(拖动全程只记最终态,调色/滤镜同款)。
@@ -749,6 +760,9 @@ void MosaicDialog::refreshReadouts() {
     // B4-04 区域行:形状图标 +「区域 N · 形状 · 风格」+ 等宽「x, y · w × h px」+ 删除钮;
     // 没有区域时换成虚线占位。
     m_regionList->clear();
+    m_listedIds.clear();
+    for (const auto& r : m_model.regions()) m_listedIds.push_back(r.id);
+    if (m_listTimer) m_listTimer->stop();
     const bool empty = m_model.count() == 0;
     m_regionList->setVisible(!empty);
     m_regionEmpty->setVisible(empty);
