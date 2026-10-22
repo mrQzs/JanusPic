@@ -11,5 +11,8 @@
     <file alias="chevron-faint-dark.svg">chevron-faint-dark.svg</file>
     <file alias="chevron-ink.svg">chevron-ink.svg</file>
     <file alias="chevron-ink-dark.svg">chevron-ink-dark.svg</file>
+    <!-- 菜单勾选项的 ✓(设计 B2-04:accent-ink,绿白深青 / 红黑亮绯)。 -->
+    <file alias="menu-check.svg">menu-check.svg</file>
+    <file alias="menu-check-dark.svg">menu-check-dark.svg</file>
   </qresource>
 </RCC>

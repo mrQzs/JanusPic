@@ -61,6 +61,7 @@ class PluginHubWindow;
 class DualPageWindow;
 class JanusStatusBar;
 class SegmentedControl;
+class FindBar;
 class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
@@ -208,7 +209,7 @@ private slots:
     void onOpenFromUrl();       // F11：文件菜单「打开网络图片…」弹框输入 URL 后抓取
     void onFindToggle();        // Ctrl+F：显示/聚焦文件名搜索栏
     void onFindTextChanged();   // 实时过滤
-    void onFindSubmit();        // 回车：打开当前匹配，再次回车跳下一个匹配
+    void onFindStep(int direction);   // Enter / Shift+Enter / 上一个·下一个:先开当前匹配,再在匹配间前后跳
     void onFindClose();         // Esc / 关闭按钮：清除过滤并隐藏搜索栏
     void onRecentHistory();     // P09：打开按时间分组的浏览历史对话框
     void onCommandPalette();    // Ctrl+K：唤出命令面板
@@ -290,7 +291,10 @@ private:
     void openDailyToolbarLayoutEditor();
     void applyDailyToolbarLayout(const DailyToolbarLayout& layout);
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
-    void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
+    enum class ThemeChoice { Light, Dark, System };
+    void setThemeChoice(ThemeChoice choice);   // 视图 ▸ 主题;手选颜色即退出跟随系统
+    void syncThemeMenu();             // 主题子菜单勾选随配置与当前主题
+    void retintQuickBar();           // 按当前主题色重渲 qbar 矢量图标
     // 品牌色金属栏(B2-12 / B3-10):按当前主题给标题栏、状态栏、窗控、徽标着色。
     void applyChromeTheme();
     void syncWindowControlsHeight();   // 窗控与菜单项同高(同一中线)
@@ -310,6 +314,7 @@ private:
     bool isInTitleBar(const QPoint& globalLogical) const;   // NC 命中:是否标题栏可拖区
     void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
     void buildFindBar();              // 构建文件名搜索栏（默认隐藏）
+    void placeFindBar();              // 查找栏贴到画布顶边(画布移动 / 缩放时跟随)
     void applyNameSearch();           // 把搜索栏内容/模式套到 navigator 过滤
     void updateFindCount();           // 刷新 "N/M" 匹配计数标签
     void wireBusSubscriptions();
@@ -543,7 +548,7 @@ private:
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
     UrlOpenDialog*                            m_urlOpenDialog = nullptr;   // F11 片1:URL 对话框(懒建复用)
     QLabel*                                   m_hudLabel      = nullptr;
-    QWidget*                                  m_findBar       = nullptr;   // P04 文件名搜索栏
+    FindBar*                                  m_findBar       = nullptr;   // B2-05 查找文件名栏(浮在画布顶上)
     QLineEdit*                                m_findEdit      = nullptr;
     SegmentedControl*                         m_findModeSeg   = nullptr;   // 查找模式分段控件
     QLabel*                                   m_findCountLabel = nullptr;
@@ -552,6 +557,8 @@ private:
     QString                                   m_watchedDir;
     QHash<QString, QWidget*>                  m_thumbControlWidgets;
     QHash<QString, QMenu*>                    m_anchorMenus;
+    QHash<QMenu*, QAction*>                   m_anchorSlots;   // 插件命令插在该动作之前(无则追加到末尾)
+    QMenu*                                    m_themeMenu = nullptr;   // 视图 ▸ 主题(绿白 / 红黑 / 跟随系统)
     QHash<QString, QAction*>                  m_commandActions;   // P08：命令 id → 菜单动作（重绑快捷键用）
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;

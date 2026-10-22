@@ -3665,10 +3665,10 @@
         <source></source>
         <translation>Extra large (192px)</translation>
     </message>
-    <message id="图像信息(&amp;H)">
-        <location filename="../ui/src/MainWindow.cpp" line="2134"/>
+    <message id="信息浮层(&amp;H)">
+        <location filename="../ui/src/MainWindow.cpp"/>
         <source></source>
-        <translation>Image information(&amp;H)</translation>
+        <translation>Info overlay(&amp;H)</translation>
     </message>
     <message id="颜色拾取(&amp;P)">
         <location filename="../ui/src/MainWindow.cpp" line="2141"/>
@@ -3813,20 +3813,55 @@
         <source></source>
         <translation>The original image cannot be completely decoded and has been canceled to avoid outputting a reduced image.</translation>
     </message>
-    <message id="查找">
-        <location filename="../ui/src/MainWindow.cpp" line="3250"/>
+    <message id="匹配方式">
+        <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
-        <translation>Search</translation>
+        <translation>Match mode</translation>
     </message>
-    <message id=" 查找: ">
-        <location filename="../ui/src/MainWindow.cpp" line="3256"/>
+    <message id="上一个">
+        <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
-        <translation> Search: </translation>
+        <translation>Previous</translation>
     </message>
-    <message id="按文件名过滤当前文件夹…（Enter 打开下一匹配，Esc 关闭）">
-        <location filename="../ui/src/MainWindow.cpp" line="3262"/>
+    <message id="下一个">
+        <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
-        <translation>Filter current folder by file name... (Enter opens the next match, Esc closes)</translation>
+        <translation>Next</translation>
+    </message>
+    <message id="上一个 (Shift+Enter)">
+        <location filename="../ui/src/FindBar.cpp"/>
+        <source></source>
+        <translation>Previous (Shift+Enter)</translation>
+    </message>
+    <message id="下一个 (Enter)">
+        <location filename="../ui/src/FindBar.cpp"/>
+        <source></source>
+        <translation>Next (Enter)</translation>
+    </message>
+    <message id="关闭查找">
+        <location filename="../ui/src/FindBar.cpp"/>
+        <source></source>
+        <translation>Close find</translation>
+    </message>
+    <message id="Enter 下一个 · Shift+Enter 上一个 · Esc 关闭">
+        <location filename="../ui/src/FindBar.cpp"/>
+        <source></source>
+        <translation>Enter next · Shift+Enter previous · Esc close</translation>
+    </message>
+    <message id="信息浮层">
+        <location filename="../ui/src/CommandPaletteModel.cpp"/>
+        <source></source>
+        <translation>Info overlay</translation>
+    </message>
+    <message id="旋转与翻转">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Rotate and flip</translation>
+    </message>
+    <message id="导航与翻页">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Navigate and turn pages</translation>
     </message>
     <message id="子串">
         <location filename="../ui/src/MainWindow.cpp" line="3266"/>

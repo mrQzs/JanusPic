@@ -117,6 +117,8 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M4 7h16M4 12h16M4 17h16"/>)")},
         {QStringLiteral("chevron-down"),
          QStringLiteral(R"(<path d="M6 9.5l6 6 6-6"/>)")},
+        {QStringLiteral("chevron-up"),    // B2-05 查找栏「上一个」
+         QStringLiteral(R"(<path d="M6 14.5l6-6 6 6"/>)")},
         {QStringLiteral("close"),
          QStringLiteral(R"(<path d="M6 6l12 12M18 6 6 18"/>)")},
         {QStringLiteral("win-min"),

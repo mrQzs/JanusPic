@@ -91,6 +91,7 @@ const DesignMeta kDesignMeta[] = {
     {QT_TRID_NOOP("最后一张"), "last zuihouyizhang", ""},
     {QT_TRID_NOOP("悬浮工具栏"), "float toolbar xuanfu", ""},
     {QT_TRID_NOOP("图像信息"), "hud info tuxiang xinxi", ""},
+    {QT_TRID_NOOP("信息浮层"), "hud info overlay tuxiang xinxi fuceng", ""},
     {QT_TRID_NOOP("幻灯片放映"), "slideshow huandengpian", ""},
     {QT_TRID_NOOP("对比选片"), "compare cull duibi xuanpian", ""},
     {QT_TRID_NOOP("双页阅读"), "dual page shuangye yuedu", ""},

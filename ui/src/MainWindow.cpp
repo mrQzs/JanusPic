@@ -25,6 +25,8 @@
 #include "ConfirmDialog.h"
 #include "CullStore.h"
 #include "FileOpDialogs.h"
+#include "FindBar.h"
+#include "MenuBarMenu.h"
 #include "RatingStars.h"
 #include "MetalBar.h"
 #include "WindowControls.h"
@@ -373,6 +375,14 @@ private:
 }  // namespace
 
 namespace janus::ui {
+
+namespace {
+// 菜单栏下的子菜单(含插件锚点建的)沿用 MenuBarMenu 的无图标画法。
+QMenu* addMenuBarSubmenu(QMenu* parent, const QString& title) {
+    if (auto* menu = qobject_cast<MenuBarMenu*>(parent)) return menu->addSubmenu(title);
+    return parent->addMenu(title);
+}
+}  // namespace
 
 class ThumbnailStripUiService final : public QObject, public IThumbnailStripUiService {
 public:
@@ -1671,12 +1681,19 @@ void MainWindow::buildMenus() {
     // 菜单栏换字号 / 换主题后,窗控跟随菜单项高度(eventFilter → syncWindowControlsHeight)。
     menuBar()->installEventFilter(this);
 
-    m_fileMenu     = menuBar()->addMenu(qtTrId("文件(&F)"));
-    m_editMenu     = menuBar()->addMenu(qtTrId("编辑(&E)"));   // 片U1
-    m_viewMenu     = menuBar()->addMenu(qtTrId("视图(&V)"));
-    m_pluginMenu   = menuBar()->addMenu(qtTrId("插件(&P)"));
-    m_settingsMenu = menuBar()->addMenu(qtTrId("设置(&S)"));
-    m_helpMenu     = menuBar()->addMenu(qtTrId("帮助(&H)"));
+    // 菜单栏(设计稿 B2-04)是全部功能的骨架,不随使用模式变化。菜单与子菜单都用
+    // MenuBarMenu:不画工具栏共用动作带来的图标,左侧统一留勾选列。
+    const auto topMenu = [this](const QString& title) {
+        auto* menu = new MenuBarMenu(title, this);
+        menuBar()->addMenu(menu);
+        return menu;
+    };
+    m_fileMenu     = topMenu(qtTrId("文件(&F)"));
+    m_editMenu     = topMenu(qtTrId("编辑(&E)"));   // 片U1
+    m_viewMenu     = topMenu(qtTrId("视图(&V)"));
+    m_pluginMenu   = topMenu(qtTrId("插件(&P)"));
+    m_settingsMenu = topMenu(qtTrId("设置(&S)"));
+    m_helpMenu     = topMenu(qtTrId("帮助(&H)"));
 
     auto* settingsAct = m_settingsMenu->addAction(qtTrId("设置..."));
     settingsAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
@@ -1746,7 +1763,7 @@ void MainWindow::buildMenus() {
         {"tools",     "pluginGroupTools",     qtTrId("工具(&U)")},
     };
     for (const auto& g : kGroups) {
-        QMenu* sub = m_pluginMenu->addMenu(g.title);
+        QMenu* sub = addMenuBarSubmenu(m_pluginMenu, g.title);
         sub->setObjectName(QLatin1String(g.objName));
         m_anchorMenus.insert(QStringLiteral("main_menu/plugins/") + QLatin1String(g.seg), sub);
     }
@@ -1778,7 +1795,7 @@ void MainWindow::buildMenus() {
     m_dailyActions.insert(QStringLiteral("browse"), browseAct);
     connect(browseAct, &QAction::triggered, this, &MainWindow::browseRequested);
 
-    m_recentMenu = m_fileMenu->addMenu(qtTrId("最近文件(&R)"));
+    m_recentMenu = addMenuBarSubmenu(m_fileMenu, qtTrId("最近文件(&R)"));
 
     // P09：按时间分组的浏览历史（最近文件只直显前若干条，完整历史在此）
     auto* historyAct = m_fileMenu->addAction(qtTrId("浏览历史(&Y)..."));
@@ -1793,6 +1810,7 @@ void MainWindow::buildMenus() {
     m_propertiesAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
     m_propertiesAct->setEnabled(false);
     connect(m_propertiesAct, &QAction::triggered, this, &MainWindow::onImageProperties);
+    m_fileMenu->addSeparator();
 
     // P07：安全另存为——按配置策略擦除元数据，core::SafeSaver 原子写盘。
     m_safeSaveAct = m_fileMenu->addAction(qtTrId("安全另存为(&E)..."));
@@ -1802,7 +1820,7 @@ void MainWindow::buildMenus() {
     connect(m_safeSaveAct, &QAction::triggered, this, &MainWindow::onSafeSaveAs);
 
     // P10：免对话框快速另存为。QImage 写盘不带元数据；命名冲突自动追加 "(n)"。
-    m_quickSaveMenu = m_fileMenu->addMenu(qtTrId("快速另存为(&Q)"));
+    m_quickSaveMenu = addMenuBarSubmenu(m_fileMenu, qtTrId("快速另存为(&Q)"));
     m_quickSaveMenu->menuAction()->setStatusTip(
         qtTrId("免对话框按默认参数另存 PNG/JPG/WebP/TIFF（JPG q=92 / WebP q=85）"));
     m_quickSaveMenu->setEnabled(false);
@@ -1815,7 +1833,7 @@ void MainWindow::buildMenus() {
         connect(act, &QAction::triggered, this, [this, suffix]() { onQuickSaveTo(suffix); });
     }
     m_quickSaveMenu->addSeparator();
-    m_quickSaveDirMenu = m_quickSaveMenu->addMenu(qtTrId("输出目录"));
+    m_quickSaveDirMenu = addMenuBarSubmenu(m_quickSaveMenu, qtTrId("输出目录"));
     auto* quickDirMenu = m_quickSaveDirMenu;
     {
         auto* cfg = m_ctx ? m_ctx->config() : nullptr;
@@ -1898,7 +1916,7 @@ void MainWindow::buildMenus() {
 
     // 片F4(P31):设为壁纸三样式子菜单。显示帧(含已应用编辑)经降采样落
     // AppData 固定路径后交系统渲染;样式由注册表键控制,应用侧不合成。
-    m_wallpaperMenu = m_fileMenu->addMenu(qtTrId("设为壁纸(&W)"));
+    m_wallpaperMenu = addMenuBarSubmenu(m_fileMenu, qtTrId("设为壁纸(&W)"));
     m_wallpaperMenu->setObjectName(QStringLiteral("menuFileWallpaper"));
     m_wallpaperMenu->menuAction()->setStatusTip(
         qtTrId("把当前显示图像设为桌面壁纸（含已应用的编辑效果）"));
@@ -1925,13 +1943,10 @@ void MainWindow::buildMenus() {
             this, &MainWindow::onSetLockScreenBackground);
 #endif
 
-    // A5:删除当前图。回收站/永久按 ui/general/deleteMode,删除后跳最近邻。
-    m_deleteAct = m_fileMenu->addAction(qtTrId("删除(&T)"));
-    m_deleteAct->setShortcut(QKeySequence::Delete);
-    m_deleteAct->setEnabled(false);
-    m_deleteAct->setStatusTip(
-        qtTrId("删除当前图片（回收站或永久删除，可在设置▸常规配置）"));
-    connect(m_deleteAct, &QAction::triggered, this, &MainWindow::onDeleteCurrent);
+    // 插件挂到「文件」的命令(收藏插件的 收藏 / 取消收藏、收藏夹…)排在这两条分隔线
+    // 之间,不落到「退出」之后;没有插件时相邻分隔线由 QMenu 合并。
+    m_fileMenu->addSeparator();
+    m_anchorSlots.insert(m_fileMenu, m_fileMenu->addSeparator());
 
     // 片F2a:重命名当前文件。F2 对齐主流看图器;成功后无缝续看新路径。
     m_renameAct = m_fileMenu->addAction(qtTrId("重命名(&M)..."));
@@ -1956,9 +1971,18 @@ void MainWindow::buildMenus() {
     m_moveToAct->setStatusTip(qtTrId("把当前图片移动到所选文件夹（随后续看相邻图片）"));
     connect(m_moveToAct, &QAction::triggered, this, &MainWindow::onMoveToFolder);
 
+    // A5:删除当前图。回收站/永久按 ui/general/deleteMode,删除后跳最近邻。
+    m_deleteAct = m_fileMenu->addAction(qtTrId("删除(&T)"));
+    m_deleteAct->setShortcut(QKeySequence::Delete);
+    m_deleteAct->setEnabled(false);
+    m_deleteAct->setStatusTip(
+        qtTrId("删除当前图片（回收站或永久删除，可在设置▸常规配置）"));
+    connect(m_deleteAct, &QAction::triggered, this, &MainWindow::onDeleteCurrent);
+
     m_fileMenu->addSeparator();
+    // 不设 QKeySequence::Quit:Windows 上它是 PC 键盘没有的 Exit 键,菜单里只会多一个
+    // 「Exit」读数;关窗仍是 Alt+F4。
     auto* quitAct = m_fileMenu->addAction(qtTrId("退出(&X)"));
-    quitAct->setShortcut(QKeySequence::Quit);
     // F14 片6:显式退出走 requestQuit(close-to-tray 下 close 会驻留,
     // 「文件→退出」必须真退,设计 T5)。
     connect(quitAct, &QAction::triggered, this, &MainWindow::requestQuit);
@@ -1989,8 +2013,6 @@ void MainWindow::buildMenus() {
     zoomOutAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Minus));
     connect(zoomOutAct, &QAction::triggered, m_view, &ImageView::zoomOut);
 
-    m_viewMenu->addSeparator();
-
     // 视图 — 旋转 / 翻转（显示级，不改源文件；快捷键对齐设计悬浮工具栏稿 Ctrl+L/R）
     auto* rotateRightAct = m_viewMenu->addAction(qtTrId("向右旋转 90°"));
     rotateRightAct->setObjectName(QStringLiteral("daily.rotateRight"));
@@ -2012,8 +2034,6 @@ void MainWindow::buildMenus() {
     auto* flipVAct = m_viewMenu->addAction(qtTrId("垂直翻转"));
     connect(flipVAct, &QAction::triggered, m_view, &ImageView::flipVertical);
 
-    m_viewMenu->addSeparator();
-
     // P04 文件名搜索：Ctrl+F 唤出搜索栏（addAction 到窗口，全屏隐藏菜单时仍生效）
     auto* findAct = m_viewMenu->addAction(qtTrId("查找文件名(&F)..."));
     findAct->setObjectName(QStringLiteral("daily.find"));
@@ -2022,8 +2042,6 @@ void MainWindow::buildMenus() {
     findAct->setStatusTip(qtTrId("按文件名过滤当前文件夹（支持子串/通配符/正则）"));
     connect(findAct, &QAction::triggered, this, &MainWindow::onFindToggle);
     addAction(findAct);
-
-    m_viewMenu->addSeparator();
 
     // 视图 — 浏览（同时 addAction 到窗口，保证全屏隐藏菜单后快捷键仍生效）
     auto* prevAct = m_viewMenu->addAction(qtTrId("上一张"));
@@ -2078,7 +2096,6 @@ void MainWindow::buildMenus() {
     });
     addAction(m_nextPageAct);
 
-    m_viewMenu->addSeparator();
     if (m_thumbDock) {
         QAction* toggleThumb = m_thumbDock->toggleViewAction();
         toggleThumb->setText(qtTrId("缩略图栏(&T)"));
@@ -2102,7 +2119,7 @@ void MainWindow::buildMenus() {
     });
 
     // 缩略图大小（P03）：四档预设，运行时生效并持久化
-    auto* thumbSizeMenu = m_viewMenu->addMenu(qtTrId("缩略图大小(&Z)"));
+    auto* thumbSizeMenu = addMenuBarSubmenu(m_viewMenu, qtTrId("缩略图大小(&Z)"));
     const std::pair<int, QString> thumbnailSizes[] = {
         {48, qtTrId("小 (48px)")}, {96, qtTrId("中 (96px)")},
         {128, qtTrId("大 (128px)")}, {192, qtTrId("特大 (192px)")}};
@@ -2111,7 +2128,7 @@ void MainWindow::buildMenus() {
         connect(act, &QAction::triggered, this, [this, px]() { setThumbnailSize(px); });
     }
 
-    m_hudAct = m_viewMenu->addAction(qtTrId("图像信息(&H)"));
+    m_hudAct = m_viewMenu->addAction(qtTrId("信息浮层(&H)"));   // 与「属性」对话框区分(简报附录 B #2)
     m_hudAct->setCheckable(true);
     m_hudAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
     connect(m_hudAct, &QAction::toggled, this, &MainWindow::onHudToggled);
@@ -2186,7 +2203,6 @@ void MainWindow::buildMenus() {
     connect(m_beforeAfterAct, &QAction::toggled, this, &MainWindow::onBeforeAfterToggled);
     addAction(m_beforeAfterAct);   // 全屏隐藏菜单时快捷键仍生效
 
-    m_viewMenu->addSeparator();
     auto* fsAct = m_viewMenu->addAction(qtTrId("全屏"));
     fsAct->setObjectName(QStringLiteral("daily.fullscreen"));
     m_dailyActions.insert(QStringLiteral("fullscreen"), fsAct);
@@ -2194,7 +2210,6 @@ void MainWindow::buildMenus() {
     connect(fsAct, &QAction::triggered, this, &MainWindow::onActionFullScreen);
     addAction(fsAct);
 
-    m_viewMenu->addSeparator();
     auto* slideshowAct = m_viewMenu->addAction(qtTrId("幻灯片放映"));
     slideshowAct->setObjectName(QStringLiteral("daily.slideshow"));
     m_dailyActions.insert(QStringLiteral("slideshow"), slideshowAct);
@@ -2269,7 +2284,8 @@ void MainWindow::buildMenus() {
     connect(setDefaultAct, &QAction::triggered, this,
             [this]() { openSettingsPage(qtTrId("文件关联")); });
 
-    auto* aboutAct = m_helpMenu->addAction(qtTrId("关于"));
+    m_helpMenu->addSeparator();
+    auto* aboutAct = m_helpMenu->addAction(qtTrId("关于 JanusPic"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::onActionAbout);
 
     m_safeSaveAct->setShortcut(QKeySequence::Save);
@@ -2283,6 +2299,52 @@ void MainWindow::buildMenus() {
     restoreAct->setObjectName(QStringLiteral("actRestoreDailyLayout"));
     m_dailyActions.insert(QStringLiteral("restoreDaily"), restoreAct);
     connect(restoreAct, &QAction::triggered, this, &MainWindow::restoreDailyLayout);
+
+    // 视图 ▸ 主题:绿白 / 红黑 / 跟随系统,与设置 ▸ 外观同一配置;手选颜色即退出跟随系统。
+    m_themeMenu = addMenuBarSubmenu(m_viewMenu, qtTrId("主题"));
+    m_themeMenu->setObjectName(QStringLiteral("menuViewTheme"));
+    {
+        auto* group = new QActionGroup(m_themeMenu);
+        const struct { const char* name; QString text; ThemeChoice choice; } kThemes[] = {
+            {"actThemeLight",  qtTrId("绿白"),     ThemeChoice::Light},
+            {"actThemeDark",   qtTrId("红黑"),     ThemeChoice::Dark},
+            {"actThemeSystem", qtTrId("跟随系统"), ThemeChoice::System},
+        };
+        for (const auto& theme : kThemes) {
+            QAction* act = m_themeMenu->addAction(theme.text);
+            act->setObjectName(QLatin1String(theme.name));
+            act->setCheckable(true);
+            group->addAction(act);
+            connect(act, &QAction::triggered, this,
+                    [this, choice = theme.choice] { setThemeChoice(choice); });
+        }
+        connect(m_themeMenu, &QMenu::aboutToShow, this, &MainWindow::syncThemeMenu);
+        syncThemeMenu();
+    }
+
+    // 视图菜单次序(设计稿 B2-04):缩放、旋转与翻转 ▸、导航与翻页 ▸、查找 | 浮层与面板
+    // 开关 | 全屏与放映 | 全部功能、主题 ▸、恢复布局。动作在上面按功能分块创建,这里只
+    // 定次序;「切换深/浅主题」留在「更多」与命令面板,菜单栏用「主题」子菜单。
+    auto* turnMenu = addMenuBarSubmenu(m_viewMenu, qtTrId("旋转与翻转"));
+    auto* navMenu = addMenuBarSubmenu(m_viewMenu, qtTrId("导航与翻页"));
+    const auto arrange = [](QMenu* menu, const QList<QAction*>& order) {
+        for (QAction* action : menu->actions()) menu->removeAction(action);   // 只摘不删
+        for (QAction* action : order) {
+            if (action) menu->addAction(action);
+            else menu->addSeparator();
+        }
+    };
+    arrange(turnMenu, {rotateRightAct, rotateLeftAct, flipHAct, flipVAct});
+    arrange(navMenu, {prevAct, nextAct, firstAct, lastAct, nullptr, m_prevPageAct, m_nextPageAct});
+    QList<QAction*> viewOrder{zoomInAct, zoomOutAct, fitAct, actualAct,
+                              turnMenu->menuAction(), navMenu->menuAction(), findAct, nullptr,
+                              m_hudAct, m_overlayAct, m_floatBarAct, m_pickerAct, m_magnifierAct,
+                              m_beforeAfterAct};
+    if (m_thumbDock) viewOrder.append(m_thumbDock->toggleViewAction());
+    viewOrder << thumbSizeMenu->menuAction() << nullptr
+              << fsAct << slideshowAct << compareAct << dualPageAct << nullptr
+              << m_paletteAct << m_themeMenu->menuAction() << restoreAct;
+    arrange(m_viewMenu, viewOrder);
     buildQuickBar();
 }
 
@@ -3658,78 +3720,69 @@ void MainWindow::toggleThemeMode() {
     if (!m_ctx || !m_ctx->services()) return;
     auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>();
     if (!ts) return;
-    ts->setMode(ts->mode() == janus::plugin::ThemeMode::Dark
-                    ? janus::plugin::ThemeMode::Light
-                    : janus::plugin::ThemeMode::Dark);
+    setThemeChoice(ts->mode() == janus::plugin::ThemeMode::Dark ? ThemeChoice::Light
+                                                                : ThemeChoice::Dark);
+}
+
+void MainWindow::setThemeChoice(ThemeChoice choice) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    const bool follow = choice == ThemeChoice::System;
+    if (cfg) cfg->set(QStringLiteral("ui/theme/followSystem"), follow);
+    const bool dark = follow
+        ? QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark
+        : choice == ThemeChoice::Dark;
+    if (ts) ts->setMode(dark ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light);
+    syncThemeMenu();
+}
+
+void MainWindow::syncThemeMenu() {
+    if (!m_themeMenu) return;
+    const auto actions = m_themeMenu->actions();
+    if (actions.size() < 3) return;
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    const bool follow = cfg && cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool();
+    const bool dark = ts && ts->mode() == janus::plugin::ThemeMode::Dark;
+    actions[follow ? 2 : dark ? 1 : 0]->setChecked(true);
 }
 
 void MainWindow::buildFindBar() {
-    // 用顶部可隐藏工具条承载，保持 centralWidget() 仍为 ImageView，且无需手动定位/跟随缩放。
-    auto* bar = new QToolBar(qtTrId("查找"), this);
-    bar->setObjectName(QStringLiteral("findToolBar"));
-    bar->setMovable(false);
-    bar->setFloatable(false);
-    m_findBar = bar;
-
-    auto* caption = new QLabel(qtTrId(" 查找: "), bar);
-
-    m_findEdit = new QLineEdit(bar);
-    m_findEdit->setObjectName(QStringLiteral("findEdit"));
-    m_findEdit->setClearButtonEnabled(true);
-    m_findEdit->setMinimumWidth(240);
-    m_findEdit->setPlaceholderText(qtTrId("按文件名过滤当前文件夹…（Enter 打开下一匹配，Esc 关闭）"));
-
-    m_findModeSeg = new SegmentedControl(bar);
-    m_findModeSeg->setObjectName(QStringLiteral("findModeSeg"));
-    m_findModeSeg->setSegments({qtTrId("子串"),      // NameFilterMode::Substring
-                                qtTrId("通配符"),    // NameFilterMode::Wildcard
-                                qtTrId("正则")});    // NameFilterMode::Regex
+    // 不进 QMainWindow 布局(也就不进 saveState / restoreState):浮在画布顶上,
+    // 开关查找时画布尺寸不变,图片不重新适应。centralWidget() 仍是 ImageView。
+    m_findBar = new FindBar(this);
+    m_findEdit = m_findBar->edit();
+    m_findModeSeg = m_findBar->modes();
+    m_findCountLabel = m_findBar->countLabel();
     if (m_ctx && m_ctx->config()) {
         const int mode = m_ctx->config()->get(QStringLiteral("ui/findMode"), 0).toInt();
         m_findModeSeg->setCurrentIndex(qBound(0, mode, 2));   // 连接前设值,不触发过滤
     }
-
-    m_findCountLabel = new QLabel(bar);
-    m_findCountLabel->setObjectName(QStringLiteral("findCountLabel"));
-    m_findCountLabel->setMinimumWidth(72);
-    m_findCountLabel->setContentsMargins(8, 0, 8, 0);
-
-    auto* closeBtn = new QToolButton(bar);
-    closeBtn->setObjectName(QStringLiteral("findCloseButton"));
-    closeBtn->setText(QStringLiteral("✕"));
-    closeBtn->setAutoRaise(true);
-    closeBtn->setToolTip(qtTrId("关闭 (Esc)"));
-
-    bar->addWidget(caption);
-    bar->addWidget(m_findEdit);
-    bar->addWidget(m_findModeSeg);
-    bar->addWidget(m_findCountLabel);
-    bar->addWidget(closeBtn);
-
-    addToolBar(Qt::TopToolBarArea, bar);
-
     connect(m_findEdit, &QLineEdit::textChanged, this, &MainWindow::onFindTextChanged);
-    connect(m_findEdit, &QLineEdit::returnPressed, this, &MainWindow::onFindSubmit);
+    connect(m_findBar, &FindBar::stepRequested, this, &MainWindow::onFindStep);
+    connect(m_findBar, &FindBar::closeRequested, this, &MainWindow::onFindClose);
     connect(m_findModeSeg, &SegmentedControl::currentIndexChanged, this,
             [this](int idx) {
                 if (m_ctx && m_ctx->config())
                     m_ctx->config()->set(QStringLiteral("ui/findMode"), idx);
                 applyNameSearch();   // 模式切换即时重过滤
             });
-    connect(closeBtn, &QToolButton::clicked, this, &MainWindow::onFindClose);
+}
 
-    // 在搜索栏所有子控件上装事件过滤器：焦点无论在输入框/模式下拉/关闭键，Esc 均能关闭。
-    for (QWidget* w : m_findBar->findChildren<QWidget*>())
-        w->installEventFilter(this);
-    m_findBar->hide();
+void MainWindow::placeFindBar() {
+    if (m_findBar && centralWidget()) m_findBar->placeOver(centralWidget()->geometry());
 }
 
 void MainWindow::onFindToggle() {
     if (!m_findBar || !m_findEdit) return;
+    placeFindBar();
     m_findBar->show();
     m_findEdit->setFocus();
     m_findEdit->selectAll();
     updateFindCount();
+    updateHud();
 }
 
 void MainWindow::onFindTextChanged() { applyNameSearch(); }
@@ -3746,48 +3799,36 @@ void MainWindow::applyNameSearch() {
 }
 
 void MainWindow::updateFindCount() {
-    if (!m_findCountLabel) return;
-    // 危险态走全局主题语义色（Danger 令牌）：切换动态属性并重抛样式，而非硬编码色。
-    auto setDanger = [this](bool danger) {
-        const QVariant want = danger ? QVariant(QStringLiteral("danger")) : QVariant();
-        if (m_findCountLabel->property("janusRole") == want) return;
-        m_findCountLabel->setProperty("janusRole", want);
-        m_findCountLabel->style()->unpolish(m_findCountLabel);
-        m_findCountLabel->style()->polish(m_findCountLabel);
-    };
+    if (!m_findBar) return;
+    // 语义色走全局主题令牌(动态属性 + 重抛样式),不硬编码颜色。
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const QString text = m_findEdit ? m_findEdit->text().trimmed() : QString();
     if (!nav || text.isEmpty()) {
-        m_findCountLabel->clear();
-        setDanger(false);
+        m_findBar->setCount(QString());
         return;
     }
     const int mode = m_findModeSeg ? m_findModeSeg->currentIndex() : 0;
     if (mode == 2 /*Regex*/ && !QRegularExpression(text).isValid()) {
-        m_findCountLabel->setText(qtTrId("无效正则"));
-        setDanger(true);
+        m_findBar->setCount(qtTrId("无效正则"), FindBar::Tone::Danger);
         return;
     }
     const int cnt   = nav->count();
     const int total = nav->unfilteredCount();
-    if (cnt == 0) {
-        m_findCountLabel->setText(qtTrId("无匹配"));
-        setDanger(true);
-    } else {
-        m_findCountLabel->setText(QStringLiteral("%1 / %2").arg(cnt).arg(total));
-        setDanger(false);
-    }
+    if (cnt == 0)
+        m_findBar->setCount(qtTrId("无匹配"), FindBar::Tone::Warning);
+    else
+        m_findBar->setCount(QStringLiteral("%1 / %2").arg(cnt).arg(total));
 }
 
-void MainWindow::onFindSubmit() {
+void MainWindow::onFindStep(int direction) {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     if (!nav || !doc || nav->count() == 0) return;
     if (!confirmLeaveEditedImage()) return;
-    // 当前显示的若已是当前匹配，回车跳到下一个匹配；否则打开当前匹配。
+    // 正显示的就是当前匹配:前后跳一个(首尾环绕);否则先打开当前匹配。
     if (!doc->currentPath().isEmpty() &&
         QString::compare(nav->currentPath(), doc->currentPath(), Qt::CaseInsensitive) == 0)
-        nav->next();
+        direction < 0 ? nav->previous() : nav->next();
     openCurrent(true);
 }
 
@@ -3802,8 +3843,9 @@ void MainWindow::onFindClose() {
         syncThumbnails();
         updateStatus();
     }
-    if (m_findCountLabel) { m_findCountLabel->clear(); m_findCountLabel->setStyleSheet(QString()); }
+    m_findBar->setCount(QString());
     m_findBar->hide();
+    updateHud();
     if (m_view) m_view->setFocus();
 }
 
@@ -3826,7 +3868,7 @@ QMenu* MainWindow::ensureMenuForAnchor(const QString& anchor) {
             parent = *it;
         } else {
             QMenu* base = parent ? parent : m_pluginMenu;
-            QMenu* sub  = base->addMenu(parts.at(i));
+            QMenu* sub  = addMenuBarSubmenu(base, parts.at(i));
             m_anchorMenus.insert(runningPath, sub);
             parent = sub;
         }
@@ -4006,6 +4048,7 @@ void MainWindow::onDirectoryChanged() {
     }
     const bool stillThere = nav->refresh();
     syncThumbnails();
+    updateFindCount();   // 文件夹里增删了文件:查找计数跟着变
     if (m_ctx && m_ctx->eventBus())
         m_ctx->eventBus()->publish(QString::fromUtf8(janus::core::topics::kDirectoryChanged), {});
 
@@ -4536,6 +4579,12 @@ void MainWindow::updateHud() {
                         " <span style='color:#35c26a'>&#9679;</span>")
                   : QString(),
              rows);
+    // 查找栏浮在画布顶上:开着时读数让到它下面。
+    int top = 10;
+    if (m_findBar && m_findBar->isVisible())
+        top = std::max(top, m_view->viewport()->mapFrom(
+                                this, m_findBar->geometry().bottomLeft()).y() + 10);
+    m_hudLabel->move(10, top);
     if (m_hudLabel->text() == newText && m_hudLabel->isVisible()) return;   // 避免重复刷新
     m_hudLabel->setText(newText);
     m_hudLabel->adjustSize();
@@ -4845,6 +4894,7 @@ void MainWindow::buildPaletteCommands() {
     QSet<QMenu*> exMenus;
     if (m_recentMenu)       exMenus.insert(m_recentMenu);
     if (m_quickSaveDirMenu) exMenus.insert(m_quickSaveDirMenu);
+    if (m_themeMenu)        exMenus.insert(m_themeMenu);
     QSet<QAction*> exActions;
     if (m_paletteAct) exActions.insert(m_paletteAct);
     auto commands = collectCommandsFromMenuBar(menuBar(), idByAction, exMenus, exActions);
@@ -4868,7 +4918,9 @@ void MainWindow::buildPaletteCommands() {
     QList<PaletteAction> extra;
     for (const auto& entry : aliases)
         extra.append({QStringLiteral("builtin/") + QLatin1String(entry.key),
-                      m_dailyActions.value(QLatin1String(entry.key)), {},
+                      m_dailyActions.value(QLatin1String(entry.key)),
+                      // 「切换深/浅主题」不在菜单栏里,面板里仍归「视图」组
+                      qstrcmp(entry.key, "theme") == 0 ? qtTrId("视图") : QString(),
                       QString::fromUtf8(entry.keywords)});
     // Reuse the registered plugin action, not the quick-menu proxy. This keeps
     // its shortcut, lifecycle and one execution route across all entry points.
@@ -5967,6 +6019,7 @@ static QString groupedPluginAnchor(const QString& commandId) {
         {QStringLiteral("image-to-pdf"), QStringLiteral("tools")},
         {QStringLiteral("long-image-split"), QStringLiteral("tools")},   // F09/P26
         {QStringLiteral("collage"),          QStringLiteral("tools")},   // F10/P27
+        {QStringLiteral("palette"),          QStringLiteral("tools")},   // B2-04:插件菜单顶层只留四组
     };
     const QStringList parts = commandId.split(QLatin1Char('.'));
     if (parts.size() < 3 || parts.at(0) != QLatin1String("com")
@@ -5992,7 +6045,11 @@ void MainWindow::wireCommandRegistry() {
         QMetaObject::invokeMethod(self.data(), [self, id, title, anchor, shortcut]() {
             if (!self) return;
             QMenu* menu = self->ensureMenuForAnchor(anchor);
-            auto* act = menu->addAction(title);
+            auto* act = new QAction(title, menu);
+            if (QAction* slot = self->m_anchorSlots.value(menu))
+                menu->insertAction(slot, act);
+            else
+                menu->addAction(act);
             // P08：配置覆盖优先于命令声明的快捷键（keybindings/overrides/<id>）。
             auto* cfg = self->m_ctx ? self->m_ctx->config() : nullptr;
             const QString effective = cfg
@@ -6651,6 +6708,7 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
         drainPendingScanActions();
     }
     updateStatus();
+    updateFindCount();   // 扫描期间输入的查找词:列表到齐后计数才准
 }
 
 // T9.2 复核修正(中2):pending 多图动作排水点——scanCompleted(文档
@@ -6843,28 +6901,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             break;
         }
     }
-    // P04：搜索栏内（输入框/模式下拉/关闭键）按 Esc 关闭搜索栏。窗口级 Esc QAction
-    // （退出全屏）会先以快捷键抢走按键，故先在 ShortcutOverride 阶段认领，逼 Qt 以
-    // 普通按键投递再处理。按控件归属判定，覆盖整条搜索栏而不仅是输入框。
-    if (m_findBar && m_findBar->isVisible()) {
-        auto* w = qobject_cast<QWidget*>(watched);
-        if (w && (w == m_findBar || m_findBar->isAncestorOf(w))) {
-            if (event->type() == QEvent::ShortcutOverride) {
-                if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
-                    event->accept(); return true;
-                }
-            } else if (event->type() == QEvent::KeyPress) {
-                if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
-                    onFindClose(); return true;
-                }
-            }
-        }
-    }
     // 片2:坞尺寸/位置变化(拖分隔条等)、central 布局收敛(坞显隐后的
-    // 扩张/收缩)→ 折叠手柄跟随重定位。
+    // 扩张/收缩)→ 折叠手柄跟随重定位;查找栏贴着画布顶边跟随。
     if ((watched == m_thumbDock || watched == centralWidget())
-        && (event->type() == QEvent::Resize || event->type() == QEvent::Move))
+        && (event->type() == QEvent::Resize || event->type() == QEvent::Move)) {
         refreshDockToggle();
+        if (watched == centralWidget()) placeFindBar();
+    }
     // P03 完成：Ctrl+滚轮调节缩略图大小
     if (watched == m_thumbView && event->type() == QEvent::Wheel) {
         auto* we = static_cast<QWheelEvent*>(event);

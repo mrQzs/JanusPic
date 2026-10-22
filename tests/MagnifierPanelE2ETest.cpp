@@ -165,7 +165,7 @@ private slots:
         // HUD 左上让位:开图像信息 HUD → dock 面板到左上 → HUD 隐;离开恢复。
         QAction* hudAct = nullptr;
         for (QAction* a : window.findChildren<QAction*>())
-            if (a->text() == QStringLiteral("图像信息(&H)")) { hudAct = a; break; }
+            if (a->text() == QStringLiteral("信息浮层(&H)")) { hudAct = a; break; }
         QVERIFY(hudAct);
         hudAct->setChecked(true);
         auto* hud = window.findChild<QLabel*>(QStringLiteral("hudLabel"));

@@ -957,6 +957,17 @@ target_link_libraries(tMainWindowFindBar PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowFindBar COMMAND tMainWindowFindBar)
 
+# 设计稿 B2-04 菜单栏 / B2-05 查找文件名栏:菜单次序与子菜单、菜单栏不画图标(直编
+# MenuBarMenu 验样式选项)、插件命令落点、主题子菜单;查找栏浮在画布顶上、上一个 / 下一个。
+add_executable(tMainWindowMenuBar MainWindowMenuBarTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MenuBarMenu.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MenuBarMenu.h)
+target_include_directories(tMainWindowMenuBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tMainWindowMenuBar PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowMenuBar COMMAND tMainWindowMenuBar)
+
 # 主界面集成:缩略图坞控制条尺寸步进器,启动同步 + 驱动真实缩略图网格。
 add_executable(tMainWindowDock MainWindowDockTest.cpp)
 target_link_libraries(tMainWindowDock PRIVATE
@@ -2267,7 +2278,7 @@ if(JANUS_HAS_LIBEXIF)
 endif()
 
 # 构造 QApplication 的测试用 offscreen 平台。
-set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation MainWindowApng AnimationProbe ApngDecoder FrameSequencePlayer MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewApng ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
+set_tests_properties(MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation MainWindowApng AnimationProbe ApngDecoder FrameSequencePlayer MainWindowLoading MainWindowEnsureFull EditUndoStack MainWindowStatusBar MainWindowFindBar MainWindowMenuBar MainWindowDock MainWindowChrome MainWindowClipboard SortingPluginUi FavoritesPluginUi KeybindingsCore KeybindingsPluginUi GeometryPluginUi ResizePluginUi ConvertPluginUi BatchPluginUi ColorAdjustPluginUi AutoEnhancePluginUi MosaicPluginUi WatermarkPluginUi AnnotationPluginUi FramePluginUi FiltersPluginUi RedEyePluginUi MagnifierPluginUi PalettePluginUi HistogramWidget MagnifierWidget AerialOverlay AerialOverlayE2E FileWatcherE2E ImageViewOrientation ImageViewAnimation ImageViewApng ImageViewColorPicker ImageViewCrop ImageViewTheme ImageViewCompare ImageViewMagnifier MagnifierPanelE2E QuickSaver QuickSaveE2E MainWindowFontScale PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # UI 主题地基 · QSS 生成 + QPalette 构建（构造 QApplication，故 offscreen）。

@@ -418,7 +418,11 @@ void MainWindowChromeTest::rotateShortcutsBound() {
     QVERIFY(view);
     QAction* right = nullptr;
     QAction* left  = nullptr;
-    for (QAction* a : view->actions()) {
+    // B2-04:旋转在 视图 ▸ 旋转与翻转 子菜单里。
+    QList<QAction*> actions = view->actions();
+    for (QAction* a : view->actions())
+        if (a->menu()) actions += a->menu()->actions();
+    for (QAction* a : actions) {
         if (a->text().contains(QStringLiteral("向右旋转"))) right = a;
         if (a->text().contains(QStringLiteral("向左旋转"))) left  = a;
     }

@@ -47,6 +47,10 @@ set(_sources
     src/DialogTitleBar.h
     src/FileOpDialogs.cpp
     src/FileOpDialogs.h
+    src/FindBar.cpp
+    src/FindBar.h
+    src/MenuBarMenu.cpp
+    src/MenuBarMenu.h
     src/RatingStars.cpp
     src/RatingStars.h
     src/GpuProbe.cpp

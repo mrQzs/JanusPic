@@ -97,7 +97,11 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["chevron-ink"]     = mode == ThemeMode::Dark
         ? QStringLiteral(":/janus/chevron-ink-dark.svg")
         : QStringLiteral(":/janus/chevron-ink.svg");
+    v["menu-check"]      = mode == ThemeMode::Dark
+        ? QStringLiteral(":/janus/menu-check-dark.svg")
+        : QStringLiteral(":/janus/menu-check.svg");
     v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
+    v["warning"]        = css(tokenColor(ThemeToken::Warning, mode));
     // 片5 警示条(设计 .assoc-note):Warning 令牌弱化底/描边(保 alpha)。
     {
         QColor warnSoft = tokenColor(ThemeToken::Warning, mode);
@@ -154,6 +158,9 @@ QMenu::item { padding: 6px 24px 6px 10px; border-radius: 6px; color: %text%; }
 QMenu::item:selected { background-color: %accent-soft%; color: %text%; }
 QMenu::item:disabled { color: %text-faint%; }
 QMenu::separator { height: 1px; background: %hairline%; margin: 4px 8px; }
+/* 勾选项(B2-04):accent-ink ✓,不勾的可勾选项不画框。 */
+QMenu::indicator { width: 14px; height: 14px; }
+QMenu::indicator:checked, QMenu::indicator:exclusive:checked { image: url(%menu-check%); }
 /* 品牌色金属状态栏(B3-10):用另一种品牌色,底色由 JanusStatusBar 自绘;
    24 高,文字一律等宽 11px(含临时消息),读数段之间 1px 分隔。
    xs 字号与等宽族须落到常驻 QLabel 段(全局 QWidget 基准会压住)。 */
@@ -270,6 +277,23 @@ QToolButton[janusQuickBtn="true"], QPushButton[janusQuickBtn="true"] {
 QToolButton[janusQuickBtn="true"]:hover,   QPushButton[janusQuickBtn="true"]:hover   { background: %surface-hover%;  color: %text%; }
 QToolButton[janusQuickBtn="true"]:pressed, QPushButton[janusQuickBtn="true"]:pressed { background: %surface-active%; color: %text%; }
 QToolButton[janusQuickBtn="true"]:disabled, QPushButton[janusQuickBtn="true"]:disabled { color: %text-faint%; }
+/* 查找文件名栏(B2-05):画布顶上的浮条,surface 底 + 下缘发丝线;输入框凹底、
+   聚焦描强调环,文件名等宽;计数等宽加粗,无匹配警示色、无效正则危险色。 */
+QFrame#findBar { background-color: %surface%; border: none; border-bottom: 1px solid %hairline%; }
+QFrame#findField { background-color: %surface-sunken%; border: 2px solid transparent; border-radius: 6px; }
+QFrame#findField[janusFocused="true"] { border-color: %accent-ring%; }
+QFrame#findField QLabel { background: transparent; }
+QFrame#findField QLineEdit {
+    background: transparent; border: none; padding: 0px;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-size: %font-size-sm%;
+}
+QLabel#findCountLabel {
+    background: transparent; font-weight: 600; font-size: %font-size-sm%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
+QLabel#findCountLabel[janusRole="warning"] { color: %warning%; }
+QLabel#findCountLabel[janusRole="danger"] { color: %danger%; }
 /* 主工具栏(Main 主工具栏):chrome 底(白/黑区的工具栏色)、下缘 hairline、
    44 高;按钮中性,悬停/焦点才出现强调色。「编辑」为主操作:强调填充 +
    1px accent.edge,展开为 accent.press。 */
