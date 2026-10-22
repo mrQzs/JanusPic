@@ -14,5 +14,10 @@
     <!-- 菜单勾选项的 ✓(设计 B2-04:accent-ink,绿白深青 / 红黑亮绯)。 -->
     <file alias="menu-check.svg">menu-check.svg</file>
     <file alias="menu-check-dark.svg">menu-check-dark.svg</file>
+    <!-- 工具组按钮右下角的小三角(设计 B2-07:正文色 65%;禁用态 30%)。 -->
+    <file alias="group-mark.svg">group-mark.svg</file>
+    <file alias="group-mark-dark.svg">group-mark-dark.svg</file>
+    <file alias="group-mark-faint.svg">group-mark-faint.svg</file>
+    <file alias="group-mark-faint-dark.svg">group-mark-faint-dark.svg</file>
   </qresource>
 </RCC>

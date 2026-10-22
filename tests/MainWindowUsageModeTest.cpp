@@ -1,5 +1,6 @@
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/UsageModes.h"
+#include "janus/ui/DailyToolbarLayout.h"
 #include "janus/ui/ThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/base/ConfigStore.h"
@@ -23,6 +24,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolBar>
+#include <QTimer>
 #include <QToolButton>
 
 using namespace janus;
@@ -57,6 +59,33 @@ QAction* modeAction(ui::MainWindow& window, const char* configId) {
     return nullptr;
 }
 
+// 与 MainWindow 同一口径:默认工具在前,备选默认隐藏。
+ui::ToolbarCatalog catalogFor(ui::UsageMode mode) {
+    ui::ToolbarCatalog catalog;
+    for (const auto& tool : ui::modeTools(mode)) catalog.known << QLatin1String(tool.id);
+    for (const auto& tool : ui::modeExtraTools(mode)) {
+        catalog.known << QLatin1String(tool.id);
+        catalog.defaultHidden << QLatin1String(tool.id);
+    }
+    return catalog;
+}
+
+QVariantMap storedLayout(ui::UsageMode mode, const QList<QStringList>& positions,
+                         const QStringList& hidden = {}) {
+    ui::DailyToolbarLayout layout;
+    layout.positions = positions;
+    layout.hidden = hidden;
+    return ui::DailyToolbarLayoutModel::toVariant(layout, catalogFor(mode));
+}
+
+void registerCommand(core::CoreContext& ctx, const char* id, int* counter = nullptr) {
+    plugin::Command command;
+    command.id = QLatin1String(id);
+    command.title = QLatin1String(id);
+    command.trigger = [counter] { if (counter) ++*counter; };
+    QVERIFY(ctx.commands()->registerCommand(command));
+}
+
 QString writeImage(QTemporaryDir& dir, const QString& name) {
     QImage image(64, 48, QImage::Format_RGB32);
     image.fill(QColor(40, 100, 180));
@@ -80,6 +109,8 @@ private slots:
     void readerToolsDriveDualPageSettings();
     void goToPageJumpsWithinTheFolder();
     void ratingStarsWriteTheSharedCullStore();
+    void modeLayoutGroupsHidesAndAddsTools();
+    void groupPrimaryCanBeCheckableOrDropdown();
     void snapshotEachModeToolbar();
 };
 
@@ -408,6 +439,110 @@ void MainWindowUsageModeTest::ratingStarsWriteTheSharedCullStore() {
     QVERIFY(stars->accessibleName().contains(QStringLiteral("2")));
 }
 
+// 设计稿 B2-06 / B2-07:每个模式有自己的布局(ui/modeToolbarLayout/<模式>)。隐藏的
+// 默认工具不上工具栏,显示出来的备选上;成组的工具合成一个组按钮,主按钮是组内最下方
+// 的可用工具,插件命令后到时跟着换;单击 = 主按钮,右键 / Alt+↓ 展开。读布局不回写。
+void MainWindowUsageModeTest::modeLayoutGroupsHidesAndAddsTools() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
+    const QString key = QStringLiteral("ui/modeToolbarLayout/create");
+    const QVariantMap stored = storedLayout(ui::UsageMode::Create,
+        {{"filters", "adjust"}, {"ai"}, {"beforeAfter"}, {"undo"}, {"redo"}, {"redeye"}}, {"save"});
+    cfg.set(key, stored);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(!tool(window, QStringLiteral("qbTool_save")));
+    QVERIFY(tool(window, QStringLiteral("qbTool_redeye")));    // 备选显示出来了
+    QVERIFY(!tool(window, QStringLiteral("qbTool_frame")));    // 其余备选仍隐藏
+    QVERIFY(!tool(window, QStringLiteral("qbTool_adjust")));
+    auto* group = tool(window, QStringLiteral("qbModeGroup_0"));
+    QVERIFY(group && group->menu());
+    QCOMPARE(group->popupMode(), QToolButton::DelayedPopup);
+    QVERIFY(group->property("janusToolGroup").toBool());
+    QStringList members;
+    for (QAction* action : group->menu()->actions()) members << action->objectName();
+    QCOMPARE(members, (QStringList{QStringLiteral("modeTool.adjust"),
+                                   QStringLiteral("modeTool.filters")}));
+    QVERIFY(!group->isEnabled());   // 两个插件命令都还没注册
+
+    int adjusted = 0;
+    registerCommand(ctx, "com.janus.filters.dialog");
+    QTRY_VERIFY_WITH_TIMEOUT(group->isEnabled(), 2000);
+    QCOMPARE(group->defaultAction()->objectName(), QStringLiteral("modeTool.filters"));
+    registerCommand(ctx, "com.janus.color-adjust.dialog", &adjusted);
+    QTRY_COMPARE_WITH_TIMEOUT(group->defaultAction()->objectName(),
+                              QStringLiteral("modeTool.adjust"), 2000);
+    QCOMPARE(group->popupMode(), QToolButton::DelayedPopup);   // 换了主按钮仍是组按钮
+    QCOMPARE(group->menu()->objectName(), QStringLiteral("modeToolGroupMenu.0"));
+    QVERIFY(group->accessibleName().contains(QStringLiteral("工具组")));
+    QTest::mouseClick(group, Qt::LeftButton, Qt::NoModifier, QPoint(8, group->height() / 2));
+    QTRY_COMPARE(adjusted, 1);
+
+    bool opened = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        opened = popup && popup == group->menu();
+        if (popup) popup->close();
+    });
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    connect(&timeout, &QTimer::timeout, &window, [] {
+        if (auto* popup = QApplication::activePopupWidget()) popup->close();
+    });
+    timeout.start(3000);
+    emit group->customContextMenuRequested(QPoint(4, 4));   // 右键
+    timeout.stop();
+    QVERIFY(opened);
+
+    QCOMPARE(cfg.get(key).toMap(), stored);   // 只读不回写
+    modeAction(window, "office")->trigger();
+    QVERIFY(!cfg.values.contains(QStringLiteral("ui/modeToolbarLayout/office")));
+}
+
+// 组的主按钮沿用成员自己的代理:可勾选的(封面单页)照样切换;主按钮是下拉工具
+// (AI 修图)时,单击展开它的成员。
+void MainWindowUsageModeTest::groupPrimaryCanBeCheckableOrDropdown() {
+    {
+        Config cfg;
+        cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("reader"));
+        cfg.set(QStringLiteral("ui/modeToolbarLayout/reader"),
+                storedLayout(ui::UsageMode::Reader, {{"dualPage", "coverAlone"}}));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ui::MainWindow window(&ctx);
+        auto* group = tool(window, QStringLiteral("qbModeGroup_0"));
+        QVERIFY(group && group->defaultAction());
+        QAction* cover = group->defaultAction();
+        QCOMPARE(cover->objectName(), QStringLiteral("modeTool.coverAlone"));
+        QVERIFY(cover->isCheckable() && cover->isChecked());
+        QVERIFY(tool(window, QStringLiteral("qbTool_openBook")));   // 布局里没写的工具补在后面
+        cover->trigger();
+        QCOMPARE(cfg.get(QStringLiteral("dualPage/coverAlone"), true).toBool(), false);
+        QTRY_VERIFY(!cover->isChecked());
+    }
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
+    cfg.set(QStringLiteral("ui/modeToolbarLayout/create"),
+            storedLayout(ui::UsageMode::Create, {{"adjust", "ai"}}));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* group = tool(window, QStringLiteral("qbModeGroup_0"));
+    QVERIFY(group);
+    registerCommand(ctx, "com.janus.ai-matting.remove-background");
+    QTRY_VERIFY_WITH_TIMEOUT(group->isEnabled(), 2000);
+    QVERIFY(group->defaultAction()->menu());
+    QCOMPARE(group->menu()->objectName(), QStringLiteral("modeToolGroupMenu.0"));
+    QTest::mouseClick(group, Qt::LeftButton, Qt::NoModifier, QPoint(8, group->height() / 2));
+    QTRY_VERIFY(QApplication::activePopupWidget());
+    QCOMPARE(QApplication::activePopupWidget()->objectName(), QStringLiteral("modeToolMenu.ai"));
+    QApplication::activePopupWidget()->close();
+}
+
 // 对稿用:设 JANUS_SNAP_DIR 时按两套主题截每种模式的主工具栏(未设则跳过)。
 void MainWindowUsageModeTest::snapshotEachModeToolbar() {
     const QString dir = qEnvironmentVariable("JANUS_SNAP_DIR");
@@ -446,6 +581,23 @@ void MainWindowUsageModeTest::snapshotEachModeToolbar() {
                 ? QStringLiteral("/mode-menu-light.png") : QStringLiteral("/mode-menu-dark.png")));
             mode->menu()->close();
         }
+        // B2-07:截图与办公里把「标注」「马赛克」并成一组(组按钮 + 展开的组菜单)。
+        const QString suffix = themeMode == plugin::ThemeMode::Light ? QStringLiteral("light")
+                                                                     : QStringLiteral("dark");
+        cfg.set(QStringLiteral("ui/modeToolbarLayout/office"),
+                storedLayout(ui::UsageMode::Office,
+                             {{"screenshot"}, {"paste"}, {"mosaic", "annotate"}, {"ocr"}, {"output"}}));
+        modeAction(window, "daily")->trigger();
+        modeAction(window, "office")->trigger();
+        QTest::qWait(50);
+        quickBar(window)->grab().save(dir + QStringLiteral("/mode-office-group-%1.png").arg(suffix));
+        if (auto* group = tool(window, QStringLiteral("qbModeGroup_2"))) {
+            group->menu()->popup(group->mapToGlobal(QPoint(0, group->height())));
+            QCoreApplication::processEvents();
+            group->menu()->grab().save(dir + QStringLiteral("/group-menu-%1.png").arg(suffix));
+            group->menu()->close();
+        }
+        cfg.remove(QStringLiteral("ui/modeToolbarLayout/office"));
     }
 }
 

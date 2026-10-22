@@ -306,6 +306,40 @@ private slots:
         QCOMPARE(position, QStringList({"open", "browse", "prev", "next"}));
         QVERIFY(Model::stackPresentation({}, predicate).entryItemId().isEmpty());
     }
+
+    // B2-06:每个使用模式一份布局。目录里默认隐藏的工具起始在隐藏列表,存档里
+    // 缺了也回到隐藏列表;其它缺的工具补到末尾位置;不在目录里的丢掉。
+    void catalogLayoutsKeepDefaultHiddenToolsHidden() {
+        const janus::ui::ToolbarCatalog catalog{
+            {"adjust", "filters", "ai", "save", "redeye", "frame"}, {"redeye", "frame"}};
+        const DailyToolbarLayout defaults = Model::defaults(catalog);
+        QCOMPARE(defaults.positions, Positions({{"adjust"}, {"filters"}, {"ai"}, {"save"}}));
+        QCOMPARE(defaults.hidden, QStringList({"redeye", "frame"}));
+
+        const DailyToolbarLayout stored{{{"ai", "adjust"}, {"open"}, {"redeye"}}, {"save"}};
+        const DailyToolbarLayout normalized = Model::normalize(stored, catalog);
+        QCOMPARE(normalized.positions,
+                 Positions({{"ai", "adjust"}, {"redeye"}, {"filters"}}));   // open 不属于该模式
+        QCOMPARE(normalized.hidden, QStringList({"save", "frame"}));
+
+        const QVariantMap map = Model::toVariant(normalized, catalog);
+        const DailyToolbarLayout restored = Model::fromVariant(map, catalog);
+        QCOMPARE(restored.positions, normalized.positions);
+        QCOMPARE(restored.hidden, normalized.hidden);
+        // 没存过 = 该模式的默认布局;日常看图的目录不认这些 id。
+        QCOMPARE(Model::fromVariant({}, catalog).hidden, defaults.hidden);
+        QCOMPARE(Model::normalize(stored).positions.first(), QStringList({"open"}));
+
+        const DailyToolbarLayout moved = Model::moveToPosition(defaults, "frame", 1, catalog);
+        QCOMPARE(moved.positions.at(1), QStringList({"frame"}));
+        QCOMPARE(moved.hidden, QStringList({"redeye"}));
+        const DailyToolbarLayout grouped = Model::stackInPosition(moved, "redeye", 0, 0, catalog);
+        QCOMPARE(grouped.positions.first(), QStringList({"redeye", "adjust"}));
+        QVERIFY(grouped.hidden.isEmpty());
+        QCOMPARE(Model::moveToHidden(grouped, "save", 0, catalog).hidden, QStringList({"save"}));
+        QCOMPARE(Model::movePosition(grouped, 0, 2, catalog).positions.at(1),
+                 QStringList({"redeye", "adjust"}));
+    }
 };
 
 QTEST_GUILESS_MAIN(DailyToolbarLayoutTest)

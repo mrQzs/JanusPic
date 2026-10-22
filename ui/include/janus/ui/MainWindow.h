@@ -290,6 +290,7 @@ private:
     void openQuickEditToolManager(const QString& pluginId);
     void openDailyToolbarLayoutEditor();
     void applyDailyToolbarLayout(const DailyToolbarLayout& layout);
+    void applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout& layout);
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     enum class ThemeChoice { Light, Dark, System };
     void setThemeChoice(ThemeChoice choice);   // 视图 ▸ 主题;手选颜色即退出跟随系统
@@ -401,7 +402,9 @@ private:
         QPointer<QAction>     holder;    // 工具栏承载控件的 widget action(显隐即收放)
         QPointer<QWidget>     widget;    // 工具按钮,或评分星
         QPointer<QAction>     proxy;     // 按钮默认动作:无快捷键,随目标启用
-        QPointer<QMenu>       menu;      // 下拉 / 评分的成员(收进「更多」时作子菜单)
+        QPointer<QMenu>       menu;      // 下拉 / 评分的成员,或工具组菜单(收进「更多」时作子菜单)
+        bool                  group = false;   // 工具组(B2-07):proxy 是当前主按钮成员
+        QList<QPointer<QAction>> members;      // 工具组成员,按菜单顺序(最下方的在前)
     };
     QList<ModeToolEntry>                      m_modeTools;
     QList<QPointer<QAction>>                  m_moreFolded;    // 「更多」顶部收进来的工具 + 分隔线
@@ -417,6 +420,7 @@ private:
     QPointer<RatingStars>                     m_ratingStars;
     QToolBar*                                 m_dailyToolbar = nullptr;
     DailyToolbarLayout                        m_dailyToolbarLayout;
+    DailyToolbarLayout                        m_modeToolbarLayout;   // 当前模式(非日常看图)的专属工具布局
     QPointer<QDialog>                         m_dailyToolbarDialog;
     QHash<QString, QAction*>                  m_dailyActions;
     QMenu*                                    m_quickEditMenu = nullptr;

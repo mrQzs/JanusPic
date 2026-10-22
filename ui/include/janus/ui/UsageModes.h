@@ -155,6 +155,36 @@ inline std::vector<ModeTool> modeTools(UsageMode mode) {
     return {};
 }
 
+// 可加进本模式工具栏、默认隐藏的工具(设计稿 B2-06「隐藏的工具」列):在自定义
+// 工具栏里显示出来才上工具栏;平时仍可从菜单、「更多」和 Ctrl+K 找到。
+inline std::vector<ModeTool> modeExtraTools(UsageMode mode) {
+    switch (mode) {
+    case UsageMode::Office:
+        return {
+            {"qrcode", QT_TRID_NOOP("识别二维码"), "ocr", nullptr, "com.janus.qrcode.recognize",
+             true, {}},
+        };
+    case UsageMode::Create:
+        return {
+            {"autoEnhance", QT_TRID_NOOP("自动增强"), "enhance", nullptr, nullptr, true,
+             {{QT_TRID_NOOP("自动增强（Retinex）"), nullptr, "com.janus.auto-enhance.retinex"},
+              {QT_TRID_NOOP("自动增强（CLAHE）"), nullptr, "com.janus.auto-enhance.clahe"},
+              {QT_TRID_NOOP("自动白平衡（灰世界）"), nullptr, "com.janus.auto-enhance.gray-world"}}},
+            {"redeye", QT_TRID_NOOP("红眼消除"), "redeye", nullptr, "com.janus.redeye.fix", true, {}},
+            {"frame", QT_TRID_NOOP("加边框"), "border", nullptr, "com.janus.frame.dialog", true, {}},
+            {"watermark", QT_TRID_NOOP("添加水印"), "watermark", nullptr,
+             "com.janus.watermark.dialog", true, {}},
+            {"collage", QT_TRID_NOOP("图片拼接"), "collage", nullptr, "com.janus.collage.create",
+             true, {}},
+            {"palette", QT_TRID_NOOP("调色板提取"), "palette", nullptr, "com.janus.palette.extract",
+             true, {}},
+        };
+    default:
+        break;
+    }
+    return {};
+}
+
 // 画布右键的模式动作(设计稿 B2-09:固定编辑区段之后,每模式至多 3 项)。只列已有
 // 命令的项;与右键菜单固定区段重复的(如「安全另存为」)不再列。
 inline std::vector<ModeToolItem> modeContextActions(UsageMode mode) {

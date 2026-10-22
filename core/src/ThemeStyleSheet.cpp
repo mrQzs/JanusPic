@@ -100,6 +100,12 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["menu-check"]      = mode == ThemeMode::Dark
         ? QStringLiteral(":/janus/menu-check-dark.svg")
         : QStringLiteral(":/janus/menu-check.svg");
+    v["group-mark"]      = mode == ThemeMode::Dark
+        ? QStringLiteral(":/janus/group-mark-dark.svg")
+        : QStringLiteral(":/janus/group-mark.svg");
+    v["group-mark-faint"] = mode == ThemeMode::Dark
+        ? QStringLiteral(":/janus/group-mark-faint-dark.svg")
+        : QStringLiteral(":/janus/group-mark-faint.svg");
     v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
     v["warning"]        = css(tokenColor(ThemeToken::Warning, mode));
     // 片5 警示条(设计 .assoc-note):Warning 令牌弱化底/描边(保 alpha)。
@@ -346,6 +352,12 @@ QToolBar#quickBar { background: %chrome%; border: none; border-bottom: 1px solid
     width: 12px; height: 12px; right: 6px;
 }
 #quickBar QToolButton[janusModeMenu="true"]::menu-indicator:disabled { image: url(%chevron-faint%); }
+/* 工具组(B2-07):右下角 7px 小三角标出「这是一组」,不另占宽度;按住 / 右键 / Alt+↓ 展开。 */
+#quickBar QToolButton[janusToolGroup="true"]::menu-indicator {
+    image: url(%group-mark%); subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 7px; height: 7px; right: 2px; bottom: 3px;
+}
+#quickBar QToolButton[janusToolGroup="true"]::menu-indicator:disabled { image: url(%group-mark-faint%); }
 /* 模式菜单:当前模式行强调字 + 600(行首有模式图标时 Qt 不画勾,靠字色标明)。 */
 QMenu#dailyModeMenu::item:checked { color: %accent-ink%; font-weight: 600; }
 /* 细分隔线:工具栏 strong 发丝;状态栏段间分隔取状态栏墨色的弱化值。 */

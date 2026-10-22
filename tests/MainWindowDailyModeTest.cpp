@@ -514,6 +514,8 @@ void MainWindowDailyModeTest::groupedToolbarSharesActionsAndTracksAvailability()
     open->setEnabled(true);
     actual->setEnabled(true);
     QCOMPARE(group->defaultAction(), actual);
+    QCOMPARE(group->popupMode(), QToolButton::DelayedPopup);   // B2-07:换主按钮后仍是组按钮
+    QVERIFY(group->property("janusToolGroup").toBool());
     QVERIFY(group->isEnabled() && menu->menuAction()->isEnabled());
     const auto after = editing->captureSnapshot();
     QVERIFY(after.version == edited.version);

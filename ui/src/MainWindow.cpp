@@ -382,6 +382,45 @@ QMenu* addMenuBarSubmenu(QMenu* parent, const QString& title) {
     if (auto* menu = qobject_cast<MenuBarMenu*>(parent)) return menu->addSubmenu(title);
     return parent->addMenu(title);
 }
+
+// 本模式可上工具栏的全部工具:默认工具在前,默认隐藏的备选在后(设计稿 B2-06)。
+std::vector<ModeTool> allModeTools(UsageMode mode) {
+    std::vector<ModeTool> tools = modeTools(mode);
+    for (ModeTool& extra : modeExtraTools(mode)) tools.push_back(std::move(extra));
+    return tools;
+}
+
+ToolbarCatalog modeToolbarCatalog(UsageMode mode) {
+    ToolbarCatalog catalog;
+    for (const ModeTool& tool : modeTools(mode)) catalog.known.append(QLatin1String(tool.id));
+    for (const ModeTool& tool : modeExtraTools(mode)) {
+        catalog.known.append(QLatin1String(tool.id));
+        catalog.defaultHidden.append(QLatin1String(tool.id));
+    }
+    return catalog;
+}
+
+QString modeToolbarKey(UsageMode mode) {
+    return QStringLiteral("ui/modeToolbarLayout/") + QLatin1String(usageModeInfo(mode).configId);
+}
+
+// 工具组按钮(设计稿 B2-07):单击 = 主按钮(组内最下方的可用工具);按住、右键或
+// Alt+↓ 展开组内其他工具。右下角的小三角(QSS ::menu-indicator)标出这是一组。
+void setupToolGroupButton(QToolButton* button, QMenu* menu) {
+    button->setMenu(menu);
+    button->setPopupMode(QToolButton::DelayedPopup);
+    button->setProperty("janusQuickBtn", true);
+    button->setProperty("janusToolGroup", true);
+    button->setFocusPolicy(Qt::StrongFocus);
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setAutoRaise(true);
+    auto* expand = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Down), button);
+    expand->setContext(Qt::WidgetShortcut);
+    QObject::connect(expand, &QShortcut::activated, button, &QToolButton::showMenu);
+    button->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(button, &QWidget::customContextMenuRequested, button,
+                     &QToolButton::showMenu);
+}
 }  // namespace
 
 class ThumbnailStripUiService final : public QObject, public IThumbnailStripUiService {
@@ -2465,6 +2504,11 @@ QWidget* MainWindow::buildQuickBar() {
     // 「编辑」之后,全屏与「更多」靠右。
     const bool dailyLayout = m_usageMode == UsageMode::Daily;
     if (!dailyLayout) {
+        // 本模式的专属工具布局(B2-06);没存过就是模式默认。只读不回写。
+        const QVariantMap stored = m_ctx && m_ctx->config()
+            ? m_ctx->config()->get(modeToolbarKey(m_usageMode)).toMap() : QVariantMap{};
+        m_modeToolbarLayout = DailyToolbarLayoutModel::fromVariant(
+            stored, modeToolbarCatalog(m_usageMode));
         add("open", "qbOpen", "open", true);
         bar->addSeparator();
         add("prev", "qbPrev", "prev");
@@ -2498,17 +2542,9 @@ QWidget* MainWindow::buildQuickBar() {
         bar->addAction(groupAction);
         auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(groupAction));
         button->removeAction(groupAction);
-        button->setMenu(menu);
         button->setObjectName(QStringLiteral("qbGroup_%1").arg(position));
         button->setProperty("dailyToolbarGroupIds", ids);
-        button->setProperty("janusQuickBtn", true);
-        button->setFocusPolicy(Qt::StrongFocus);
-        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setPopupMode(QToolButton::MenuButtonPopup);
-        button->setAutoRaise(true);
-        auto* expandGroup = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Down), button);
-        expandGroup->setContext(Qt::WidgetShortcut);
-        connect(expandGroup, &QShortcut::activated, button, &QToolButton::showMenu);
+        setupToolGroupButton(button, menu);
         const auto refresh = [this, button, menu, ids] {
             const auto presentation = DailyToolbarLayoutModel::stackPresentation(ids,
                 [this](const QString& id) {
@@ -2522,7 +2558,7 @@ QWidget* MainWindow::buildQuickBar() {
             // QToolButton inherits the QAction's menu when defaultAction
             // changes. Restore our stack menu after each availability change.
             button->setMenu(menu);
-            button->setPopupMode(QToolButton::MenuButtonPopup);
+            button->setPopupMode(QToolButton::DelayedPopup);
             button->setEnabled(!presentation.entryItemId().isEmpty());
             menu->menuAction()->setEnabled(!presentation.entryItemId().isEmpty());
             const QString title = cleanCommandTitle(primary->text());
@@ -2668,6 +2704,13 @@ void MainWindow::applyDailyToolbarLayout(const DailyToolbarLayout& layout) {
     rebuildQuickBar();
 }
 
+void MainWindow::applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout& layout) {
+    const ToolbarCatalog catalog = modeToolbarCatalog(mode);
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        cfg->set(modeToolbarKey(mode), DailyToolbarLayoutModel::toVariant(layout, catalog));
+    if (mode == m_usageMode) rebuildQuickBar();
+}
+
 void MainWindow::restoreDailyLayout() {
     m_usageMode = UsageMode::Daily;   // 「恢复日常看图布局」也回到日常看图模式
     applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
@@ -2809,22 +2852,24 @@ void MainWindow::buildModeTools(QToolBar* bar) {
         if (dynamicText) p->setProperty("modeDynamicText", true);
         connect(p, &QAction::triggered, this, [this, p] { triggerModeTool(p); });
     };
-    for (const ModeTool& tool : modeTools(m_usageMode)) {
+    // 下拉工具(截图 ▾ / 输出 ▾ / AI 修图 ▾)与评分的成员菜单:成员各自绑定目标。
+    const auto memberMenu = [&](const ModeTool& tool, QWidget* parent) {
+        const QString id = QLatin1String(tool.id);
+        auto* menu = new QMenu(qtTrId(tool.title), parent);
+        menu->setObjectName(QStringLiteral("modeToolMenu.") + id);
+        menu->setToolTipsVisible(true);
+        int index = 0;
+        for (const ModeToolItem& item : tool.menu) {
+            auto* member = menu->addAction(qtTrId(item.title));
+            member->setObjectName(QStringLiteral("modeTool.%1.%2").arg(id).arg(index++));
+            bindProxy(member, item.action, item.command, false);
+        }
+        return menu;
+    };
+    const auto addSingle = [&](const ModeTool& tool) {
         const QString id = QLatin1String(tool.id);
         const QString title = qtTrId(tool.title);
-        QMenu* menu = nullptr;
-        if (!tool.menu.empty()) {
-            // 下拉工具(截图 ▾ / 输出 ▾ / AI 修图 ▾)与评分:成员各自绑定目标。
-            menu = new QMenu(title, bar);
-            menu->setObjectName(QStringLiteral("modeToolMenu.") + id);
-            menu->setToolTipsVisible(true);
-            int index = 0;
-            for (const ModeToolItem& item : tool.menu) {
-                auto* member = menu->addAction(qtTrId(item.title));
-                member->setObjectName(QStringLiteral("modeTool.%1.%2").arg(id).arg(index++));
-                bindProxy(member, item.action, item.command, false);
-            }
-        }
+        QMenu* menu = tool.menu.empty() ? nullptr : memberMenu(tool, bar);
         ModeToolEntry entry;
         entry.menu = menu;
         if (tool.rating) {
@@ -2862,6 +2907,56 @@ void MainWindow::buildModeTools(QToolBar* bar) {
                 m_quickBtnIcons.insert(button, QLatin1String(tool.iconId));
         }
         m_modeTools.append(entry);
+    };
+    // 工具组(设计稿 B2-07):成员沿用各自的代理 / 成员菜单,按钮的默认动作就是当前
+    // 主按钮成员的代理,勾选态、动态文字与提示不另做一份。
+    const auto addGroup = [&](int position, const QList<const ModeTool*>& members) {
+        auto* menu = new QMenu(bar);
+        menu->setObjectName(QStringLiteral("modeToolGroupMenu.%1").arg(position));
+        menu->setToolTipsVisible(true);
+        auto* button = new QToolButton(bar);
+        button->setObjectName(QStringLiteral("qbModeGroup_%1").arg(position));
+        ModeToolEntry entry;
+        entry.group = true;
+        entry.menu = menu;
+        entry.widget = button;
+        // 与日常看图的工具组同一顺序:组内最下方的排在菜单最上,主按钮从它起找可用的。
+        for (auto it = members.crbegin(); it != members.crend(); ++it) {
+            const ModeTool& tool = **it;
+            QAction* member = nullptr;
+            if (!tool.menu.empty()) {
+                QMenu* sub = memberMenu(tool, menu);
+                menu->addMenu(sub);
+                member = sub->menuAction();
+            } else {
+                member = menu->addAction(qtTrId(tool.title));
+                member->setObjectName(QStringLiteral("modeTool.") + QLatin1String(tool.id));
+                bindProxy(member, tool.action, tool.command, tool.dynamicText);
+            }
+            member->setProperty("modeToolIcon", QLatin1String(tool.iconId));
+            entry.members.append(member);
+        }
+        setupToolGroupButton(button, menu);
+        // 主按钮是下拉工具(AI 修图 ▾、评分)时,单击直接展开它的成员。
+        connect(button, &QToolButton::clicked, this, [button] {
+            if (QAction* primary = button->defaultAction(); primary && primary->menu())
+                primary->menu()->popup(button->mapToGlobal(QPoint(0, button->height())));
+        });
+        entry.holder = bar->addWidget(button);
+        m_modeTools.append(entry);
+    };
+    const std::vector<ModeTool> tools = allModeTools(m_usageMode);
+    const auto find = [&tools](const QString& id) -> const ModeTool* {
+        for (const ModeTool& tool : tools)
+            if (id == QLatin1String(tool.id)) return &tool;
+        return nullptr;
+    };
+    for (int position = 0; position < m_modeToolbarLayout.positions.size(); ++position) {
+        QList<const ModeTool*> members;
+        for (const QString& id : m_modeToolbarLayout.positions.at(position))
+            if (const ModeTool* tool = find(id)) members.append(tool);
+        if (members.size() == 1) addSingle(*members.first());
+        else if (members.size() > 1) addGroup(position, members);
     }
 }
 
@@ -2908,7 +3003,38 @@ void MainWindow::refreshModeTools() {
             proxy->setToolTip(title);
         return proxy->isEnabled();
     };
-    for (const ModeToolEntry& entry : std::as_const(m_modeTools)) {
+    for (ModeToolEntry& entry : m_modeTools) {
+        if (entry.group) {
+            // 工具组:先同步成员,主按钮取菜单里第一个可用的(组内最下方),不记最近使用。
+            QAction* primary = nullptr;
+            for (const QPointer<QAction>& member : std::as_const(entry.members)) {
+                if (!member) continue;
+                bool enabled = false;
+                if (QMenu* sub = member->menu()) {
+                    for (QAction* item : sub->actions()) enabled = sync(item) || enabled;
+                    member->setEnabled(enabled);
+                } else {
+                    enabled = sync(member);
+                }
+                if (enabled && !primary) primary = member;
+            }
+            if (!primary && !entry.members.isEmpty()) primary = entry.members.first();
+            auto* button = qobject_cast<QToolButton*>(entry.widget.data());
+            if (!button || !primary) continue;
+            if (button->defaultAction() != primary) button->setDefaultAction(primary);
+            button->setMenu(entry.menu);   // setDefaultAction 会换上成员自己的菜单
+            button->setPopupMode(QToolButton::DelayedPopup);
+            const bool available = primary->isEnabled();
+            button->setEnabled(available);
+            const QString title = cleanCommandTitle(primary->text());
+            button->setAccessibleName(qtTrId("工具组：%1").arg(title));
+            button->setToolTip(qtTrId("工具组：%1（Alt+↓ 展开其他工具）").arg(title));
+            entry.menu->setTitle(qtTrId("工具组：%1").arg(title));
+            entry.menu->setIcon(primary->icon());
+            entry.menu->menuAction()->setEnabled(available);
+            entry.proxy = primary;
+            continue;
+        }
         if (entry.menu) {
             bool any = false;
             for (QAction* item : entry.menu->actions()) any = sync(item) || any;
@@ -3125,6 +3251,17 @@ void MainWindow::retintQuickBar() {
                 QIcon::Disabled);
         if (QAction* action = it.key()->defaultAction()) action->setIcon(icon);
         else it.key()->setIcon(icon);
+    }
+    // 模式工具组的成员:组按钮显示的是当前主按钮成员的图标。
+    for (const ModeToolEntry& entry : std::as_const(m_modeTools)) {
+        for (const QPointer<QAction>& member : entry.members) {
+            const QString iconId = member ? member->property("modeToolIcon").toString() : QString();
+            if (iconId.isEmpty()) continue;
+            QIcon icon = IconRepository::icon(iconId, c, 18);
+            if (!icon.isNull())
+                icon.addPixmap(IconRepository::pixmap(iconId, hover, 18), QIcon::Active);
+            member->setIcon(icon);
+        }
     }
     if (m_ratingStars)
         m_ratingStars->setColors(palette().color(QPalette::Link),

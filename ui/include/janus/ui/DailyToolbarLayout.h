@@ -23,6 +23,15 @@ struct DailyToolbarLayout {
     QStringList hidden;
 };
 
+// The tools one toolbar layout may hold (B2-06: 日常看图 and each usage mode
+// keep their own layout). Known ids in order give the default positions;
+// default-hidden ids start in the hidden list and return there when a stored
+// layout predates them.
+struct ToolbarCatalog {
+    QStringList known;
+    QStringList defaultHidden;
+};
+
 class DailyToolbarLayoutModel final {
 public:
     struct StackPresentation {
@@ -44,6 +53,8 @@ public:
         return {QStringLiteral("mode"), QStringLiteral("edit"), QStringLiteral("more")};
     }
 
+    static ToolbarCatalog dailyCatalog() { return {knownIds(), {}}; }
+
     static bool isKnown(const QString& id) {
         return knownIds().contains(id) || requiredIds().contains(id);
     }
@@ -57,20 +68,26 @@ public:
         return result;
     }
 
-    static DailyToolbarLayout defaults() {
+    static DailyToolbarLayout defaults(const ToolbarCatalog& catalog = dailyCatalog()) {
         DailyToolbarLayout result;
-        for (const QString& id : knownIds())
-            result.positions.append(QStringList{id});
+        for (const QString& id : catalog.known) {
+            if (catalog.defaultHidden.contains(id)) result.hidden.append(id);
+            else result.positions.append(QStringList{id});
+        }
         return result;
     }
 
-    static DailyToolbarLayout normalize(const DailyToolbarLayout& input) {
+    static DailyToolbarLayout normalize(const DailyToolbarLayout& input,
+                                        const ToolbarCatalog& catalog = dailyCatalog()) {
         DailyToolbarLayout result;
         QSet<QString> placed;
+        const auto accepts = [&](const QString& id) {
+            return catalog.known.contains(id) && !isRequired(id) && !placed.contains(id);
+        };
         for (const QStringList& position : input.positions) {
             QStringList normalized;
             for (const QString& id : position) {
-                if (isKnown(id) && !isRequired(id) && !placed.contains(id)) {
+                if (accepts(id)) {
                     placed.insert(id);
                     normalized.append(id);
                 }
@@ -79,14 +96,15 @@ public:
                 result.positions.append(normalized);
         }
         for (const QString& id : input.hidden) {
-            if (isKnown(id) && !isRequired(id) && !placed.contains(id)) {
+            if (accepts(id)) {
                 placed.insert(id);
                 result.hidden.append(id);
             }
         }
-        for (const QString& id : knownIds()) {
-            if (!placed.contains(id))
-                result.positions.append(QStringList{id});
+        for (const QString& id : catalog.known) {
+            if (placed.contains(id)) continue;
+            if (catalog.defaultHidden.contains(id)) result.hidden.append(id);
+            else result.positions.append(QStringList{id});
         }
         return result;
     }
@@ -94,8 +112,9 @@ public:
     // Insertion indices refer to the normalized layout before removing source.
     // Splitting an item from a stack leaves the other items at their position.
     static DailyToolbarLayout moveToPosition(const DailyToolbarLayout& input,
-                                             const QString& id, int targetPositionIndex) {
-        DailyToolbarLayout result = normalize(input);
+                                             const QString& id, int targetPositionIndex,
+                                             const ToolbarCatalog& catalog = dailyCatalog()) {
+        DailyToolbarLayout result = normalize(input, catalog);
         const ItemLocation source = itemLocation(result, id);
         if (source.positionIndex < 0 && source.hiddenIndex < 0)
             return result;
@@ -117,14 +136,16 @@ public:
 
     // Compatibility with the original flat model; the index now names a position.
     static DailyToolbarLayout moveToVisible(const DailyToolbarLayout& input,
-                                            const QString& id, int targetPositionIndex) {
-        return moveToPosition(input, id, targetPositionIndex);
+                                            const QString& id, int targetPositionIndex,
+                                            const ToolbarCatalog& catalog = dailyCatalog()) {
+        return moveToPosition(input, id, targetPositionIndex, catalog);
     }
 
     static DailyToolbarLayout stackInPosition(const DailyToolbarLayout& input,
                                               const QString& id, int targetPositionIndex,
-                                              int targetItemIndex) {
-        DailyToolbarLayout result = normalize(input);
+                                              int targetItemIndex,
+                                              const ToolbarCatalog& catalog = dailyCatalog()) {
+        DailyToolbarLayout result = normalize(input, catalog);
         const ItemLocation source = itemLocation(result, id);
         if (source.positionIndex < 0 && source.hiddenIndex < 0)
             return result;
@@ -155,8 +176,9 @@ public:
     }
 
     static DailyToolbarLayout movePosition(const DailyToolbarLayout& input,
-                                           int sourceIndex, int targetInsertIndex) {
-        DailyToolbarLayout result = normalize(input);
+                                           int sourceIndex, int targetInsertIndex,
+                                           const ToolbarCatalog& catalog = dailyCatalog()) {
+        DailyToolbarLayout result = normalize(input, catalog);
         if (sourceIndex < 0 || sourceIndex >= result.positions.size())
             return result;
         const QStringList position = result.positions.takeAt(sourceIndex);
@@ -169,8 +191,9 @@ public:
     }
 
     static DailyToolbarLayout moveToHidden(const DailyToolbarLayout& input,
-                                           const QString& id, int targetIndex) {
-        DailyToolbarLayout result = normalize(input);
+                                           const QString& id, int targetIndex,
+                                           const ToolbarCatalog& catalog = dailyCatalog()) {
+        DailyToolbarLayout result = normalize(input, catalog);
         const ItemLocation source = itemLocation(result, id);
         if (source.positionIndex < 0 && source.hiddenIndex < 0)
             return result;
@@ -203,8 +226,9 @@ public:
         return result;
     }
 
-    static QVariantMap toVariant(const DailyToolbarLayout& input) {
-        const DailyToolbarLayout value = normalize(input);
+    static QVariantMap toVariant(const DailyToolbarLayout& input,
+                                 const ToolbarCatalog& catalog = dailyCatalog()) {
+        const DailyToolbarLayout value = normalize(input, catalog);
         QVariantList positions;
         for (const QStringList& position : value.positions)
             positions.append(QVariant::fromValue(position));
@@ -219,10 +243,11 @@ public:
         return schemaVersion(map) >= 0;
     }
 
-    static DailyToolbarLayout fromVariant(const QVariantMap& map) {
+    static DailyToolbarLayout fromVariant(const QVariantMap& map,
+                                          const ToolbarCatalog& catalog = dailyCatalog()) {
         const int version = schemaVersion(map);
         if (version < 0)
-            return defaults();
+            return defaults(catalog);
         DailyToolbarLayout input;
         input.hidden = stringList(map.value(QStringLiteral("hidden")));
         if (version < 2) {
@@ -235,7 +260,7 @@ public:
                     input.positions.append(stringList(position));
             }
         }
-        return normalize(input);
+        return normalize(input, catalog);
     }
 
 private:
