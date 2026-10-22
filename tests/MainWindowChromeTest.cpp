@@ -455,10 +455,10 @@ void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
     QVERIFY(corner);                                          // 左角有品牌徽标
     QCOMPARE(corner->objectName(), QStringLiteral("brandBadge"));
     auto* j = corner->findChild<QLabel*>(QStringLiteral("brandJanus"));
-    auto* sub = corner->findChild<QLabel*>(QStringLiteral("brandSub"));
-    QVERIFY(j && sub);
+    QVERIFY(j);
     QCOMPARE(j->text(), QStringLiteral("JanusPic"));
-    QCOMPARE(sub->text(), QStringLiteral("双映"));
+    // 标题栏只放字标,不带中文副名「双映」(用户 2026-10-22)。
+    QVERIFY(!corner->findChild<QLabel*>(QStringLiteral("brandSub")));
 }
 
 void MainWindowChromeTest::quickBarBelowMenuBar() {

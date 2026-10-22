@@ -21,18 +21,14 @@ BrandBadge::BrandBadge(QWidget* parent) : QWidget(parent) {
     m_logo->setObjectName(QStringLiteral("brandLogo"));   // 徽标,relayoutLogo 按尺寸/DPR 缩放
     m_logo->setAlignment(Qt::AlignCenter);
 
-    // 字色/字重由全局 QSS 给(#brandJanus bar.ink 600、#brandSub bar.ink2 12px)。
+    // 字色/字重由全局 QSS 给(#brandJanus bar.ink 600)。标题栏只放字标,不带
+    // 中文副名「双映」(产品决定 2026-10-22;副名只出现在关于页等品牌页)。
     m_janus = new QLabel(QStringLiteral("JanusPic"), this);
     m_janus->setObjectName(QStringLiteral("brandJanus"));
-    m_sub = new QLabel(localizedSubName(), this);
-    m_sub->setObjectName(QStringLiteral("brandSub"));
-    m_sub->setVisible(!m_sub->text().isEmpty());
 
     row->addWidget(m_logo);
     row->addSpacing(8);
     row->addWidget(m_janus);
-    if (m_sub->isVisibleTo(this)) row->addSpacing(8);
-    row->addWidget(m_sub);
 
     relayoutLogo();
 }
@@ -107,8 +103,6 @@ QString BrandBadge::subNameFor(const QString& translated) {
 QString BrandBadge::localizedSubName() { return subNameFor(qtTrId("双映")); }
 
 QString BrandBadge::wordmark() const { return m_janus ? m_janus->text() : QString(); }
-
-QString BrandBadge::subtitle() const { return m_sub ? m_sub->text() : QString(); }
 
 int BrandBadge::logoSide() const { return m_logo ? m_logo->width() : 0; }
 

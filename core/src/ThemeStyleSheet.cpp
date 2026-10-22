@@ -80,7 +80,6 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["stage"]               = css(tokenColor(ThemeToken::Stage, mode));
     // 金属栏上的前景(底色由 MetalBar 自绘,QSS 无法叠拉丝与高光)。
     v["bar-ink"]         = css(title.ink);
-    v["bar-ink2"]        = css(title.ink2);
     v["bar-hover"]       = css(title.hover);
     v["bar-press"]       = css(title.press);
     v["bar-close"]       = css(title.closeHover);
@@ -148,7 +147,6 @@ QMenuBar::item:pressed { background-color: %bar-press%; color: %bar-ink%; }
 /* 金属栏上的角部件(品牌标/右簇/窗控)透底,否则刷出 surface 色块盖住栏。 */
 #brandBadge, #brandBadge QLabel, #menuRightCluster, #windowControls { background: transparent; }
 #brandBadge QLabel#brandJanus { color: %bar-ink%; font-weight: 600; }
-#brandBadge QLabel#brandSub { color: %bar-ink2%; font-size: %font-size-sm%; }
 /* 菜单(Main「编辑」下拉):raised 底、10 圆角、发丝描边代阴影;
    行高 30、6 圆角,悬停 accent.soft 底 + 正文色(填充色不当底,字不变色)。 */
 QMenu { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 10px; padding: 6px; }
