@@ -62,6 +62,7 @@ class DualPageWindow;
 class JanusStatusBar;
 class SegmentedControl;
 class FindBar;
+class CanvasToast;
 struct ToolbarEditorSpec;
 class ThumbSizeSelector;
 class BrandBadge;
@@ -273,6 +274,9 @@ private:
     // 使用模式(设计稿 B2-01 / B2-03 / B2-09):切换只重建主工具栏的专属工具段,
     // 不重开图片、不动编辑会话与后台任务、不改主题与快捷键(文档 03 §6.3)。
     void setUsageMode(UsageMode mode);
+    // 用户从模式菜单 / 命令面板主动切换(B2-10):切完在画布底部提示「已切换到…  撤销」。
+    void switchUsageMode(UsageMode mode);
+    void retintCanvasToast();
     void rebuildQuickBar();
     void buildModeTools(QToolBar* bar);
     void refreshModeTools();          // 专属工具随目标动作 / 插件命令的有无与启用态同步
@@ -398,6 +402,8 @@ private:
     QHash<QToolButton*, QString>              m_quickBtnIcons;          // qbar 按钮→图标 id(重着色用)
     QToolButton*                              m_quickEditButton = nullptr;
     UsageMode                                 m_usageMode = UsageMode::Daily;
+    UsageMode                                 m_modeBeforeSwitch = UsageMode::Daily;   // 「撤销」切回的模式
+    CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
     bool                                      m_usageModeResolved = false;   // 首建工具栏时读一次配置
     QPointer<QMenu>                           m_modeMenu;
     QPointer<QMenu>                           m_moreMenu;

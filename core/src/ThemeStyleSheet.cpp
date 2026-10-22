@@ -300,6 +300,15 @@ QLabel#findCountLabel {
 }
 QLabel#findCountLabel[janusRole="warning"] { color: %warning%; }
 QLabel#findCountLabel[janusRole="danger"] { color: %danger%; }
+)");
+    // MSVC 单个字符串字面量上限约 16K 字符(C2026),样式表分段拼接。
+    qss += QStringLiteral(R"(
+/* 画布底部短提示(B2-10「已切换到…  撤销」):raised 底、发丝描边代阴影(不挂阴影效果,
+   画布在下面持续刷新);操作是强调色文字按钮。 */
+QFrame#canvasToast { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 10px; }
+QFrame#canvasToast QLabel { background: transparent; color: %text%; }
+QFrame#canvasToast QToolButton { background: transparent; border: none; padding: 0px 2px; color: %accent-ink%; font-weight: 600; }
+QFrame#canvasToast QToolButton:hover { text-decoration: underline; }
 /* 主工具栏(Main 主工具栏):chrome 底(白/黑区的工具栏色)、下缘 hairline、
    44 高;按钮中性,悬停/焦点才出现强调色。「编辑」为主操作:强调填充 +
    1px accent.edge,展开为 accent.press。 */

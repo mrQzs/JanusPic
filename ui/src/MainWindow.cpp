@@ -26,6 +26,7 @@
 #include "CullStore.h"
 #include "FileOpDialogs.h"
 #include "FindBar.h"
+#include "CanvasToast.h"
 #include "MenuBarMenu.h"
 #include "RatingStars.h"
 #include "MetalBar.h"
@@ -740,6 +741,12 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // 自动收起 / 唤回时,手势结果浮层的底部让位跟着变。
     connect(m_fsBar, &FullScreenBar::shownChanged, this, &MainWindow::updateGestureOverlayInset);
     retintFullScreenBar();
+
+    // B2-10:模式切换后画布底部「已切换到…  撤销」;撤销静默切回,不再提示。
+    m_modeToast = new CanvasToast(m_view->viewport());
+    connect(m_modeToast, &CanvasToast::actionTriggered, this,
+            [this] { setUsageMode(m_modeBeforeSwitch); });
+    retintCanvasToast();
 
     // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
     // 与全屏 fs-bar 互斥;有图且非全屏才显示(refreshFloatToolbar 集中判定)。
@@ -1548,6 +1555,7 @@ void MainWindow::updateGestureOverlayInset() {
         inset = std::max(inset, vh - m_playbackBar->y());
     if (m_compareBar && m_compareBar->isVisible())   // 片4/5 复核修正(中1)
         inset = std::max(inset, vh - m_compareBar->y());
+    if (m_modeToast) m_modeToast->setBottomInset(std::max(0, inset));   // B2-10 提示站在底部浮条上面
     m_view->setGestureBottomInset(std::max(0, inset));
 }
 
@@ -2455,7 +2463,7 @@ QWidget* MainWindow::buildQuickBar() {
             act->setProperty("dailyToolbarIcon", QLatin1String(info.iconId));
             modeGroup->addAction(act);
             const UsageMode mode = info.mode;
-            connect(act, &QAction::triggered, this, [this, mode] { setUsageMode(mode); });
+            connect(act, &QAction::triggered, this, [this, mode] { switchUsageMode(mode); });
         }
     }
     modeMenu->addSeparator();
@@ -2758,6 +2766,7 @@ void MainWindow::applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout
 
 void MainWindow::restoreDailyLayout() {
     m_usageMode = UsageMode::Daily;   // 「恢复日常看图布局」也回到日常看图模式
+    if (m_modeToast) m_modeToast->dismiss();   // 旧提示的「撤销」已不对
     applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
     if (isFullScreen()) onActionFullScreen();
     if (m_dailyToolbar) m_dailyToolbar->show();
@@ -2856,11 +2865,27 @@ void MainWindow::setUsageMode(UsageMode mode) {
     }
     if (m_stateView) m_stateView->setDailyModePromptVisible(false);
     if (mode == m_usageMode) return;
+    if (m_modeToast) m_modeToast->dismiss();   // 别的途径切换过,旧提示的「撤销」已不对
     m_usageMode = mode;
     rebuildQuickBar();
-    if (m_statusBar)
-        m_statusBar->showMessage(
-            qtTrId("已切换到「%1」").arg(qtTrId(usageModeInfo(mode).title)), 2500);
+}
+
+void MainWindow::switchUsageMode(UsageMode mode) {
+    const UsageMode previous = m_usageMode;
+    setUsageMode(mode);
+    if (mode == previous || !m_modeToast) return;
+    // 设计稿还有一句「当前图片和编辑已保留」:画布上图片本来就在,不写(规则 6)。
+    m_modeBeforeSwitch = previous;
+    m_modeToast->popup(qtTrId("已切换到「%1」").arg(qtTrId(usageModeInfo(mode).title)),
+                       qtTrId("撤销"));
+}
+
+void MainWindow::retintCanvasToast() {
+    if (!m_modeToast) return;
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    m_modeToast->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Success)
+                                 : palette().color(QPalette::WindowText));
 }
 
 void MainWindow::rebuildQuickBar() {
@@ -3658,6 +3683,7 @@ void MainWindow::changeEvent(QEvent* e) {
         retintDockToggle();      // 片2:坞折叠手柄随主题令牌换肤
         retintNavArrows();       // 边缘导航箭头底盘随主题令牌换肤
         retintFullScreenBar();
+        retintCanvasToast();
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标

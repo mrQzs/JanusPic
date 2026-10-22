@@ -27,6 +27,7 @@
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QDialog>
+#include <QFrame>
 #include <QListWidget>
 #include <QPushButton>
 #include <QTimer>
@@ -111,6 +112,7 @@ private slots:
     void narrowWindowFoldsModeToolsIntoMore();
     void contextMenuAddsModeActions();
     void restoreDailyLayoutReturnsToDaily();
+    void switchToastUndoesQuietly();
     void readerToolsDriveDualPageSettings();
     void goToPageJumpsWithinTheFolder();
     void ratingStarsWriteTheSharedCullStore();
@@ -179,7 +181,11 @@ void MainWindowUsageModeTest::switchingSwapsOnlyTheModeSegment() {
     QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(), QStringLiteral("office"));
     QVERIFY(cfg.get(QStringLiteral("ui/usageModeOnboardingDone")).toBool());
     QVERIFY(!cfg.values.contains(QStringLiteral("ui/dailyToolbarLayout")));   // M1 布局不受影响
-    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("截图与办公")));
+    // B2-10:切换反馈是画布底部的提示,不再在状态栏重复一遍。
+    auto* toast = window.findChild<QFrame*>(QStringLiteral("canvasToast"));
+    QVERIFY(toast && toast->isVisible());
+    QCOMPARE(toast->accessibleName(), QStringLiteral("已切换到「截图与办公」"));
+    QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("已切换到")));
     QVERIFY(tool(window, QStringLiteral("qbMode"))->text().contains(QStringLiteral("截图与办公")));
     for (const char* name : {"qbTool_screenshot", "qbTool_paste", "qbTool_annotate",
                              "qbTool_mosaic", "qbTool_ocr", "qbTool_output", "qbOpen", "qbPrev",
@@ -338,6 +344,51 @@ void MainWindowUsageModeTest::restoreDailyLayoutReturnsToDaily() {
     QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(), QStringLiteral("daily"));
     QVERIFY(!tool(window, QStringLiteral("qbTool_batch")));
     QVERIFY(modeAction(window, "daily")->isChecked());
+}
+
+// 设计稿 B2-10:用户切换后画布底部「已切换到…  撤销」。撤销静默切回最近一次切换前的
+// 模式并写回配置;别的途径(恢复日常看图布局)切换时收起旧提示;约 4 秒自己收起。
+void MainWindowUsageModeTest::switchToastUndoesQuietly() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* toast = window.findChild<QFrame*>(QStringLiteral("canvasToast"));
+    QVERIFY(toast && !toast->isVisible());
+    auto* undo = toast->findChild<QToolButton*>(QStringLiteral("canvasToastAction"));
+    QVERIFY(undo);
+
+    modeAction(window, "office")->trigger();
+    QVERIFY(toast->isVisible());
+    QWidget* canvas = toast->parentWidget();
+    QVERIFY(std::abs(toast->x() - (canvas->width() - toast->width()) / 2) <= 1);
+    const int gap = canvas->height() - toast->geometry().bottom() - 1;
+    QVERIFY2(gap >= 12 && gap <= 40, qPrintable(QString::number(gap)));
+    QCOMPARE(toast->focusPolicy(), Qt::NoFocus);   // 不抢画布焦点,撤销不占 Ctrl+Z
+    QCOMPARE(undo->focusPolicy(), Qt::NoFocus);
+    QVERIFY(undo->shortcut().isEmpty());
+    QCOMPARE(undo->text(), QStringLiteral("撤销"));
+
+    modeAction(window, "organize")->trigger();
+    QCOMPARE(toast->accessibleName(), QStringLiteral("已切换到「整理与选片」"));
+    undo->click();
+    QCOMPARE(window.usageModeForTest(), ui::UsageMode::Office);   // 回到最近一次切换之前
+    QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(), QStringLiteral("office"));
+    QVERIFY(!toast->isVisible());                                 // 撤销不再弹提示
+    QVERIFY(modeAction(window, "office")->isChecked());
+
+    modeAction(window, "batch")->trigger();
+    QVERIFY(toast->isVisible());
+    window.findChild<QAction*>(QStringLiteral("actRestoreDailyLayout"))->trigger();
+    QCOMPARE(window.usageModeForTest(), ui::UsageMode::Daily);
+    QVERIFY(!toast->isVisible());
+
+    modeAction(window, "create")->trigger();
+    QVERIFY(toast->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!toast->isVisible(), 7000);
+    QCOMPARE(window.usageModeForTest(), ui::UsageMode::Create);
 }
 
 // 漫画与长图(B2 切片 B):阅读方向按钮文字跟随当前方向,封面单页是开关;两者写
@@ -665,6 +716,14 @@ void MainWindowUsageModeTest::snapshotEachModeToolbar() {
                      themeMode == plugin::ThemeMode::Light ? QStringLiteral("light")
                                                            : QStringLiteral("dark"));
             quickBar(window)->grab().save(dir + name);
+        }
+        // B2-10:切换后画布底部的「已切换到…  撤销」(最后一次切到的是批量处理与输出)。
+        if (auto* toast = window.findChild<QFrame*>(QStringLiteral("canvasToast"));
+            toast && toast->isVisible()) {
+            const QRect area = toast->geometry().adjusted(-60, -40, 60, 20)
+                                   .intersected(toast->parentWidget()->rect());
+            toast->parentWidget()->grab(area).save(dir + (themeMode == plugin::ThemeMode::Light
+                ? QStringLiteral("/mode-toast-light.png") : QStringLiteral("/mode-toast-dark.png")));
         }
         if (auto* mode = tool(window, QStringLiteral("qbMode"))) {
             mode->menu()->popup(mode->mapToGlobal(QPoint(0, mode->height())));
