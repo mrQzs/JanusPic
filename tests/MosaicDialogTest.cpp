@@ -47,13 +47,10 @@ private slots:
         dlg.resize(600, 400);
         dlg.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dlg));
-        auto* before = dlg.findChild<QPushButton*>(QStringLiteral("mzViewBefore"));
-        auto* afterB = dlg.findChild<QPushButton*>(QStringLiteral("mzViewAfter"));
-        QVERIFY(before && afterB);
-        QVERIFY(afterB->isChecked());   // 默认结果态
-
-        before->click();                // 原图态:拖拽不建区
+        // B4-04:对话框不再放 原图 / 对比 / 结果 切换,画布接口仍保留三态。
         MosaicCanvas* canvas = dlg.canvas();
+        QCOMPARE(canvas->viewMode(), 2);   // 默认结果态
+        canvas->setViewMode(0);            // 原图态:拖拽不建区
         const QRect dr = canvas->displayRect();
         sendMouse(canvas, QEvent::MouseButtonPress, dr.center() - QPoint(20, 15),
                   Qt::LeftButton, Qt::LeftButton);
@@ -63,7 +60,7 @@ private slots:
                   Qt::LeftButton, Qt::NoButton);
         QCOMPARE(dlg.model()->count(), 0);
 
-        afterB->click();                // 结果态:同样拖拽建区成功
+        canvas->setViewMode(2);         // 结果态:同样拖拽建区成功
         sendMouse(canvas, QEvent::MouseButtonPress, dr.center() - QPoint(20, 15),
                   Qt::LeftButton, Qt::LeftButton);
         sendMouse(canvas, QEvent::MouseMove, dr.center() + QPoint(20, 15),
@@ -126,7 +123,7 @@ private slots:
         QCOMPARE(dlg.model()->count(), 1);
         QCOMPARE(dlg.model()->regions().first().id, a);
         QCOMPARE(list->count(), 1);
-        QVERIFY(list->item(0)->text().startsWith(QStringLiteral("1 ")));
+        QVERIFY(list->item(0)->text().startsWith(QStringLiteral("区域 1 ")));
         emit list->itemDoubleClicked(list->item(0));
         QCOMPARE(dlg.model()->count(), 0);
         QCOMPARE(list->count(), 1);            // 空态占位行
@@ -248,7 +245,8 @@ void MosaicDialogTest::clearRemovesAllRegions() {
     dlg.findChild<QPushButton*>(QStringLiteral("mzClear"))->click();
     QCOMPARE(dlg.model()->count(), 0);
     QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("mzCount"))->text(),
-             QStringLiteral("已标记 0 处"));
+             QStringLiteral("0 个"));
+    QVERIFY(!dlg.findChild<QLabel*>(QStringLiteral("mzRegionEmpty"))->isHidden());
 }
 
 // Codex review P2 回归：构造初始强度须同步到模型与滑块，避免显示与实际不符。

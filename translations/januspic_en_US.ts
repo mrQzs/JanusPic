@@ -4303,6 +4303,61 @@
         <source></source>
         <translation>%1 layer(s)</translation>
     </message>
+    <message id="画法与风格">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Shape and style</translation>
+    </message>
+    <message id="墨">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Ink</translation>
+    </message>
+    <message id="灰">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Gray</translation>
+    </message>
+    <message id="羽化">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Feather</translation>
+    </message>
+    <message id="区域列表">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Regions</translation>
+    </message>
+    <message id="还没有区域，在画布上拖拽创建">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>No regions yet — drag on the canvas to add one</translation>
+    </message>
+    <message id="遮蔽不可逆">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Masking is permanent</translation>
+    </message>
+    <message id="导出后原信息无法恢复">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>the original can&apos;t be recovered after export</translation>
+    </message>
+    <message id="%1 个">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>%1</translation>
+    </message>
+    <message id="区域 %1 · %2 · %3">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Region %1 · %2 · %3</translation>
+    </message>
+    <message id="删除区域">
+        <location filename="../ui/src/MosaicDialog.cpp"/>
+        <source></source>
+        <translation>Delete region</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -7083,11 +7138,6 @@
         <source></source>
         <translation>Frosted</translation>
     </message>
-    <message id="遮挡颜色…">
-        <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="404"/>
-        <source></source>
-        <translation>Occlusion color…</translation>
-    </message>
     <message id="遮挡颜色">
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="410"/>
         <source></source>
@@ -7394,32 +7444,12 @@
         <source></source>
         <translation>Double-click to remove the area</translation>
     </message>
-    <message id="在画布上拖拽框选打码区域；%1框内拖动可移动，点右上角 × 删除。">
-        <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="452"/>
-        <source></source>
-        <translation>Drag on the canvas to select an area to pixelate.%1Drag inside the box to move it; click × in the upper-right corner to delete it.</translation>
-    </message>
     <message id="清空">
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="468"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="159"/>
         <location filename="../plugins/image-to-pdf/src/ImageToPdfDialog.cpp" line="121"/>
         <source></source>
         <translation>Clear</translation>
-    </message>
-    <message id="遮蔽不可逆 · 导出后原信息无法恢复">
-        <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="480"/>
-        <source></source>
-        <translation>Masking is irreversible · The original information cannot be restored after exporting</translation>
-    </message>
-    <message id="已标记 %1 处">
-        <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="558"/>
-        <source></source>
-        <translation>Marked at %1</translation>
-    </message>
-    <message id="还没有区域,在画布上拖拽创建">
-        <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="564"/>
-        <source></source>
-        <translation>There is no area yet, drag and drop on the canvas to create it</translation>
     </message>
     <message id="画笔 · %1 点">
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="576"/>

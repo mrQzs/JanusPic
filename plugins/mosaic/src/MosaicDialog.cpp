@@ -1,6 +1,11 @@
 #include <QCoreApplication>
 #include "MosaicDialog.h"
+#include "janus/core/ThemeTokens.h"
+#include "janus/ui/IconRepository.h"
 #include <QButtonGroup>
+#include <QGridLayout>
+#include <QShortcut>
+#include <QToolButton>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -11,7 +16,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
-#include <QColorDialog>
+#include <QPainterPath>
 #include <QListWidget>
 #include <cmath>
 
@@ -26,6 +31,89 @@ QString strengthLabelFor(Style s) {
     if (s == Style::Frost)        return qtTrId("磨砂程度");
     return qtTrId("强度");
 }
+
+QString styleName(Style s) {
+    if (s == Style::PixelBlock)   return qtTrId("像素块");
+    if (s == Style::GaussianBlur) return qtTrId("高斯模糊");
+    if (s == Style::SolidColor)   return qtTrId("纯色");
+    return qtTrId("磨砂");
+}
+
+janus::plugin::ThemeMode paletteMode(const QWidget* w) {
+    return w->palette().color(QPalette::Window).lightness() < 128
+        ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
+}
+
+QColor token(const QWidget* w, janus::plugin::ThemeToken t) {
+    return janus::core::tokenColor(t, paletteMode(w));
+}
+
+QFont monoFont(const QFont& base, int px) {
+    QFont f = base;
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
+    f.setPixelSize(px);
+    return f;
+}
+
+QLabel* sectionTitle(const QString& text, QWidget* parent) {
+    auto* l = new QLabel(text, parent);
+    QFont f = l->font();
+    f.setPixelSize(12);
+    f.setWeight(QFont::DemiBold);
+    l->setFont(f);
+    l->setProperty("janusRole", QStringLiteral("rowDesc"));
+    return l;
+}
+
+// 右栏一行:64px 标签 + 控件(与标注工作台同规格)。
+QWidget* panelRow(QLabel* label, QWidget* parent, QHBoxLayout** content) {
+    auto* row = new QWidget(parent);
+    auto* h = new QHBoxLayout(row);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(10);
+    label->setParent(row);
+    label->setFixedWidth(64);
+    label->setProperty("janusRole", QStringLiteral("rowDesc"));
+    h->addWidget(label);
+    *content = h;
+    return row;
+}
+
+// 风格方块里的 30px 示意图:像素块 / 模糊渐变 / 纯色 / 磨砂。
+QPixmap stylePreview(Style s) {
+    QImage img(30, 30, QImage::Format_ARGB32_Premultiplied);
+    QPainter p(&img);
+    if (s == Style::PixelBlock) {
+        static const QColor cells[] = {QColor(0x7A, 0x8C, 0xA8), QColor(0xB8, 0x9A, 0x84),
+                                       QColor(0x5E, 0x6E, 0x86), QColor(0xD2, 0xB4, 0x96)};
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 3; ++x)
+                p.fillRect(x * 10, y * 10, 10, 10, cells[(x + y * 2) % 4]);
+    } else if (s == Style::GaussianBlur) {
+        QLinearGradient g(0, 0, 30, 30);
+        g.setColorAt(0, QColor(0x7A, 0x8C, 0xA8));
+        g.setColorAt(1, QColor(0xD2, 0xB4, 0x96));
+        p.fillRect(img.rect(), g);
+    } else if (s == Style::SolidColor) {
+        p.fillRect(img.rect(), QColor(0x12, 0x17, 0x22));
+    } else {
+        p.fillRect(img.rect(), QColor(0xC9, 0xD2, 0xDE));
+        for (int y = 0; y < 30; y += 3)
+            for (int x = (y / 3) % 2; x < 30; x += 4)
+                p.fillRect(x, y, 2, 2, QColor(255, 255, 255, 150));
+    }
+    p.end();
+    QImage rounded(30, 30, QImage::Format_ARGB32_Premultiplied);
+    rounded.fill(Qt::transparent);
+    QPainter rp(&rounded);
+    rp.setRenderHint(QPainter::Antialiasing);
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(0, 0, 30, 30), 4, 4);
+    rp.setClipPath(clip);
+    rp.drawImage(0, 0, img);
+    rp.end();
+    return QPixmap::fromImage(rounded);
+}
 }  // namespace
 
 // ============================== MosaicCanvas ==============================
@@ -37,7 +125,7 @@ MosaicCanvas::MosaicCanvas(MosaicModel* model, QWidget* parent)
     setMouseTracking(true);
 }
 
-void MosaicCanvas::setImage(const QImage& img) { m_image = img; update(); }
+void MosaicCanvas::setImage(const QImage& img) { m_image = img; m_scaled = {}; update(); }
 
 QRect MosaicCanvas::displayRect() const {
     const QSize o = m_image.size();
@@ -100,8 +188,10 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
     if (m_image.isNull() || dr.isEmpty() || !m_model) return;
 
     // 缩放预览图上合成各选区效果（选区归一化，直接作用于缩放图，所见即所得）。
-    const QImage scaled = m_image.scaled(dr.size(), Qt::IgnoreAspectRatio,
-                                         Qt::SmoothTransformation);
+    // 缩放结果按显示尺寸缓存:拖动选区时每帧只做合成,不再整图重采样。
+    if (m_scaled.size() != dr.size())
+        m_scaled = m_image.scaled(dr.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const QImage& scaled = m_scaled;
     // 片10c 三态:0 原图(纯源,不画框) / 1 对比(左原右遮,中缝) / 2 结果+交互。
     if (m_viewMode == 0) {
         p.drawImage(dr.topLeft(), scaled);
@@ -120,8 +210,9 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
     }
     p.drawImage(dr.topLeft(), m_model->compose(scaled));
 
-    // 选区轮廓 + 序号 + 删除角标。
-    const QColor accent(120, 200, 230);
+    // 选区轮廓 + 序号 + 删除角标(强调环色,随主题)。
+    const QColor accent = janus::core::chromeColor(janus::core::ChromeToken::AccentRing,
+                                                   paletteMode(this));
     int idx = 1;
     for (const auto& r : m_model->regions()) {
         const QRect rr = regionRectInWidget(r.box);
@@ -183,7 +274,9 @@ void MosaicCanvas::paintEvent(QPaintEvent*) {
             else if (poly.size() > 1) p.drawPolyline(poly);
         } else {
             const QRect g = QRect(m_drawStart, m_drawCur).normalized();
-            p.setBrush(QColor(120, 200, 230, 40));
+            QColor ghost = accent;
+            ghost.setAlpha(40);
+            p.setBrush(ghost);
             p.setPen(QPen(accent, 1.2, Qt::DashLine));
             if (m_model->drawShape() == Shape::Ellipse) p.drawEllipse(g);
             else p.drawRect(g);
@@ -269,175 +362,233 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     m_model.setStrength(initialStrength);   // 先定初值，滑块据此初始化，避免显示与实际不符
 
     auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
     auto* body = new QHBoxLayout;
+    body->setSpacing(0);
     root->addLayout(body, 1);
 
-    // 片10c:画布列 = 三态段选(原图/对比/结果)+ 画布(调色/滤镜同范式;
-    // 非结果态画布只读,圈选交互仅结果态)。
-    auto* canvasCol = new QVBoxLayout;
-    auto* segRow = new QHBoxLayout;
-    const QStringList segLabels{qtTrId("原图"), qtTrId("对比"),
-                                qtTrId("结果")};
-    const QStringList segNames{QStringLiteral("mzViewBefore"),
-                               QStringLiteral("mzViewCompare"),
-                               QStringLiteral("mzViewAfter")};
-    for (int i = 0; i < 3; ++i) {
-        auto* b = new QPushButton(segLabels[i], this);
-        b->setObjectName(segNames[i]);
-        b->setCheckable(true);
-        b->setChecked(i == 2);
-        b->setAutoDefault(false);
-        connect(b, &QPushButton::clicked, this, [this, i]() {
-            for (int k = 0; k < m_viewSeg.size(); ++k)
-                m_viewSeg[k]->setChecked(k == i);
-            if (m_canvas) m_canvas->setViewMode(i);
-        });
-        m_viewSeg.push_back(b);
-        segRow->addWidget(b);
-    }
-    segRow->addStretch(1);
-    canvasCol->addLayout(segRow);
-
+    // B4-04:画布占满左侧(设计没有 原图 / 对比 / 结果 切换,画布始终是结果 + 交互)。
     m_canvas = new MosaicCanvas(&m_model, this);
     m_canvas->setImage(source);
-    canvasCol->addWidget(m_canvas, 1);
-    body->addLayout(canvasCol, 1);
+    body->addWidget(m_canvas, 1);
 
-    auto* panel = new QVBoxLayout;
-    body->addLayout(panel);
+    const QString hair = token(this, janus::plugin::ThemeToken::Hairline).name();
+    const QString ring = janus::core::chromeColor(janus::core::ChromeToken::AccentRing,
+                                                  paletteMode(this)).name();
+    const QColor ink = token(this, janus::plugin::ThemeToken::Text);
 
-    // —— 形状(P15:矩形/椭圆;C3:画笔) ——
-    panel->addWidget(new QLabel(qtTrId("形状"), this));
-    auto* shapeRow = new QHBoxLayout;
-    auto* shpRect = new QPushButton(qtTrId("矩形"), this);
-    shpRect->setObjectName(QStringLiteral("mzShapeRect"));
-    auto* shpEllipse = new QPushButton(qtTrId("椭圆"), this);
-    shpEllipse->setObjectName(QStringLiteral("mzShapeEllipse"));
-    auto* shpBrush = new QPushButton(qtTrId("画笔"), this);
-    shpBrush->setObjectName(QStringLiteral("mzShapeBrush"));
-    for (QPushButton* b : {shpRect, shpEllipse, shpBrush}) {
-        b->setCheckable(true);
-        b->setCursor(Qt::PointingHandCursor);
-        shapeRow->addWidget(b);
-    }
-    shpRect->setChecked(true);
-    const auto checkOnly = [shpRect, shpEllipse, shpBrush](QPushButton* on) {
-        for (QPushButton* b : {shpRect, shpEllipse, shpBrush})
-            b->setChecked(b == on);
+    auto* panelHost = new QWidget(this);
+    panelHost->setObjectName(QStringLiteral("mzPanel"));
+    panelHost->setAttribute(Qt::WA_StyledBackground, true);
+    panelHost->setFixedWidth(320);
+    panelHost->setStyleSheet(QStringLiteral("#mzPanel{border-left:1px solid %1;}").arg(hair));
+    auto* panel = new QVBoxLayout(panelHost);
+    panel->setContentsMargins(16, 0, 16, 12);
+    panel->setSpacing(10);
+    body->addWidget(panelHost);
+
+    // 标题行:强调色图标 + 「马赛克」(「打码后导出不可还原」由底栏警示条承担)。
+    auto* head = new QHBoxLayout;
+    head->setContentsMargins(0, 12, 0, 4);
+    head->setSpacing(8);
+    auto* headIcon = new QLabel(panelHost);
+    headIcon->setPixmap(janus::ui::IconRepository::pixmap(
+        QStringLiteral("mosaic"),
+        janus::core::chromeColor(janus::core::ChromeToken::AccentInk, paletteMode(this)), 16));
+    head->addWidget(headIcon);
+    auto* title = new QLabel(qtTrId("马赛克"), panelHost);
+    QFont tf = title->font();
+    tf.setWeight(QFont::DemiBold);
+    title->setFont(tf);
+    head->addWidget(title, 1);
+    panel->addLayout(head);
+
+    panel->addWidget(sectionTitle(qtTrId("画法与风格"), panelHost));
+
+    // —— 形状:矩形 / 椭圆 / 画笔(图标分段) ——
+    QHBoxLayout* h = nullptr;
+    QWidget* shapeRow = panelRow(new QLabel(qtTrId("形状")), panelHost, &h);
+    h->setSpacing(0);
+    struct Sh { QString text; QString name; QString icon; Shape shape; };
+    const Sh shapes[] = {
+        {qtTrId("矩形"), QStringLiteral("mzShapeRect"), QStringLiteral("square"), Shape::Rect},
+        {qtTrId("椭圆"), QStringLiteral("mzShapeEllipse"), QStringLiteral("circle"), Shape::Ellipse},
+        {qtTrId("画笔"), QStringLiteral("mzShapeBrush"), QStringLiteral("annotate"), Shape::Brush},
     };
-    connect(shpRect, &QPushButton::clicked, this, [this, checkOnly, shpRect] {
-        m_model.setDrawShape(Shape::Rect);
-        checkOnly(shpRect);
-    });
-    connect(shpEllipse, &QPushButton::clicked, this,
-            [this, checkOnly, shpEllipse] {
-        m_model.setDrawShape(Shape::Ellipse);
-        checkOnly(shpEllipse);
-    });
-    connect(shpBrush, &QPushButton::clicked, this, [this, checkOnly, shpBrush] {
-        m_model.setDrawShape(Shape::Brush);
-        checkOnly(shpBrush);
-    });
-    panel->addLayout(shapeRow);
+    QVector<QPushButton*> shapeButtons;
+    for (int k = 0; k < 3; ++k) {
+        auto* b = new QPushButton(shapes[k].text, shapeRow);
+        b->setObjectName(shapes[k].name);
+        b->setCheckable(true);
+        b->setAutoDefault(false);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setIcon(janus::ui::IconRepository::icon(shapes[k].icon, ink, 13));
+        b->setProperty("janusSegment", true);
+        if (k == 0) b->setProperty("janusSegmentPos", QStringLiteral("first"));
+        if (k == 2) b->setProperty("janusSegmentPos", QStringLiteral("last"));
+        shapeButtons.push_back(b);
+        h->addWidget(b, 1);
+    }
+    shapeButtons[0]->setChecked(true);
+    for (int k = 0; k < 3; ++k) {
+        connect(shapeButtons[k], &QPushButton::clicked, this,
+                [this, shapeButtons, k, shape = shapes[k].shape] {
+            m_model.setDrawShape(shape);
+            for (int o = 0; o < shapeButtons.size(); ++o) shapeButtons[o]->setChecked(o == k);
+            updateStyleRows();
+        });
+    }
+    panel->addWidget(shapeRow);
 
-    // C3 笔刷大小(像素半径,画笔形状时生效)。
-    auto* brushRow = new QHBoxLayout;
-    auto* brushSlider = new QSlider(Qt::Horizontal, this);
-    brushSlider->setObjectName(QStringLiteral("mzBrushRadius"));
-    brushSlider->setRange(4, 120);
-    brushSlider->setValue(m_model.brushRadiusPx());
-    auto* brushVal = new QLabel(QString::number(m_model.brushRadiusPx()), this);
-    connect(brushSlider, &QSlider::valueChanged, this,
-            [this, brushVal](int v) {
-        m_model.setBrushRadiusPx(v);
-        brushVal->setText(QString::number(v));
-    });
-    brushRow->addWidget(new QLabel(qtTrId("笔刷"), this));
-    brushRow->addWidget(brushSlider, 1);
-    brushRow->addWidget(brushVal);
-    panel->addLayout(brushRow);
-    panel->addSpacing(8);
-
-    // —— 风格 ——
-    panel->addWidget(new QLabel(qtTrId("风格"), this));
+    // —— 风格:2 × 2 方块(示意图 + 名称) ——
+    QWidget* styleRow = panelRow(new QLabel(qtTrId("风格")), panelHost, &h);
+    auto* tiles = new QGridLayout;
+    tiles->setSpacing(6);
     m_styleGrp = new QButtonGroup(this);
     m_styleGrp->setExclusive(true);
-    struct Sb { QString text, name; Style style; };
+    struct Sb { QString name; Style style; };
     const Sb sbs[] = {
-        {qtTrId("像素块"),   QStringLiteral("mzStylePixel"), Style::PixelBlock},
-        {qtTrId("高斯模糊"), QStringLiteral("mzStyleBlur"),  Style::GaussianBlur},
-        {qtTrId("纯色"),     QStringLiteral("mzStyleSolid"), Style::SolidColor},
-        {qtTrId("磨砂"),     QStringLiteral("mzStyleFrost"), Style::Frost},
+        {QStringLiteral("mzStylePixel"), Style::PixelBlock},
+        {QStringLiteral("mzStyleBlur"),  Style::GaussianBlur},
+        {QStringLiteral("mzStyleSolid"), Style::SolidColor},
+        {QStringLiteral("mzStyleFrost"), Style::Frost},
     };
-    auto* styleRow = new QHBoxLayout;
-    for (const Sb& s : sbs) {
-        auto* b = new QPushButton(s.text, this);
-        b->setObjectName(s.name);
+    for (int k = 0; k < 4; ++k) {
+        auto* b = new QPushButton(styleName(sbs[k].style), styleRow);
+        b->setObjectName(sbs[k].name);
         b->setCheckable(true);
+        b->setAutoDefault(false);
         b->setCursor(Qt::PointingHandCursor);
+        b->setIcon(stylePreview(sbs[k].style));
+        b->setIconSize(QSize(30, 30));
+        b->setFixedHeight(52);
+        b->setStyleSheet(QStringLiteral(
+            "QPushButton{text-align:left;padding:0 8px;border:1px solid %1;border-radius:8px;"
+            "background:transparent;}"
+            "QPushButton:checked{border:2px solid %2;font-weight:600;}").arg(hair, ring));
         m_styleGrp->addButton(b);
-        styleRow->addWidget(b);
-        connect(b, &QPushButton::clicked, this, [this, st = s.style] {
+        tiles->addWidget(b, k / 2, k % 2);
+        connect(b, &QPushButton::clicked, this, [this, st = sbs[k].style] {
             m_model.setStyle(st);
             if (m_strLabel) m_strLabel->setText(strengthLabelFor(st));
+            updateStyleRows();
             m_canvas->update();
         });
     }
-    panel->addLayout(styleRow);
+    h->addLayout(tiles, 1);
+    panel->addWidget(styleRow);
 
-    // —— 强度 ——
-    panel->addSpacing(8);
-    m_strLabel = new QLabel(strengthLabelFor(m_model.style()), this);
+    const auto valueLabel = [](QWidget* parent) {
+        auto* v = new QLabel(parent);
+        v->setFont(monoFont(v->font(), 12));
+        v->setFixedWidth(52);
+        v->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        return v;
+    };
+
+    // —— 强度(像素块 = 块大小 / 模糊 = 模糊半径 / 磨砂 = 磨砂程度) ——
+    m_strLabel = new QLabel(strengthLabelFor(m_model.style()));
     m_strLabel->setObjectName(QStringLiteral("mzStrengthLabel"));
-    panel->addWidget(m_strLabel);
-    m_strength = new QSlider(Qt::Horizontal, this);
+    m_rowStrength = panelRow(m_strLabel, panelHost, &h);
+    m_strength = new QSlider(Qt::Horizontal, m_rowStrength);
     m_strength->setObjectName(QStringLiteral("mzStrength"));
     m_strength->setRange(1, 64);
     m_strength->setValue(m_model.strength());
-    panel->addWidget(m_strength);
+    h->addWidget(m_strength, 1);
+    m_strValue = valueLabel(m_rowStrength);
+    m_strValue->setText(QStringLiteral("%1 px").arg(m_model.strength()));
+    h->addWidget(m_strValue);
+    panel->addWidget(m_rowStrength);
     connect(m_strength, &QSlider::valueChanged, this, [this](int v) {
         m_model.setStrength(v);
+        m_strValue->setText(QStringLiteral("%1 px").arg(v));
         m_canvas->update();
     });
 
-    // —— 纯色配色(仅纯色方式相关) ——
-    auto* solidBtn = new QPushButton(qtTrId("遮挡颜色…"), this);
-    solidBtn->setObjectName(QStringLiteral("mzSolidColor"));
-    solidBtn->setCursor(Qt::PointingHandCursor);
-    panel->addWidget(solidBtn);
-    connect(solidBtn, &QPushButton::clicked, this, [this] {
-        const QColor c = QColorDialog::getColor(
-            m_model.solidColor(), this, qtTrId("遮挡颜色"));
-        if (c.isValid()) {
-            m_model.setSolidColor(c);
+    // —— 纯色:遮挡颜色 墨 / 黑 / 白 / 灰 ——
+    m_rowSolid = panelRow(new QLabel(qtTrId("遮挡颜色")), panelHost, &h);
+    h->setSpacing(6);
+    struct Sc { QColor c; QString name; QString label; };
+    const Sc solids[] = {
+        {QColor(0x12, 0x17, 0x22), QStringLiteral("mzSolidInk"), qtTrId("墨")},
+        {QColor(0x00, 0x00, 0x00), QStringLiteral("mzSolidBlack"), qtTrId("黑")},
+        {QColor(0xFF, 0xFF, 0xFF), QStringLiteral("mzSolidWhite"), qtTrId("白")},
+        {QColor(0x8A, 0x8F, 0x98), QStringLiteral("mzSolidGray"), qtTrId("灰")},
+    };
+    for (const Sc& s : solids) {
+        auto* b = new QPushButton(m_rowSolid);
+        b->setObjectName(s.name);
+        b->setCheckable(true);
+        b->setFixedSize(20, 20);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setAccessibleName(s.label);
+        b->setToolTip(s.label);
+        b->setStyleSheet(QStringLiteral(
+            "QPushButton{background:%1;border-radius:5px;border:1px solid rgba(0,0,0,0.18);padding:0;}"
+            "QPushButton:checked{border:2px solid %2;}").arg(s.c.name(), ring));
+        b->setChecked(m_model.solidColor() == s.c);
+        connect(b, &QPushButton::clicked, this, [this, b, col = s.c] {
+            for (QPushButton* other : m_solidSwatches) other->setChecked(other == b);
+            m_model.setSolidColor(col);
             m_canvas->update();
-        }
+        });
+        m_solidSwatches.push_back(b);
+        h->addWidget(b);
+    }
+    h->addStretch(1);
+    panel->addWidget(m_rowSolid);
+
+    // —— 笔刷大小(画笔形状时) ——
+    m_rowBrush = panelRow(new QLabel(qtTrId("笔刷")), panelHost, &h);
+    auto* brushSlider = new QSlider(Qt::Horizontal, m_rowBrush);
+    brushSlider->setObjectName(QStringLiteral("mzBrushRadius"));
+    brushSlider->setRange(4, 120);
+    brushSlider->setValue(m_model.brushRadiusPx());
+    brushSlider->setAccessibleName(qtTrId("笔刷"));
+    h->addWidget(brushSlider, 1);
+    auto* brushVal = valueLabel(m_rowBrush);
+    brushVal->setText(QStringLiteral("%1 px").arg(m_model.brushRadiusPx()));
+    h->addWidget(brushVal);
+    connect(brushSlider, &QSlider::valueChanged, this, [this, brushVal](int v) {
+        m_model.setBrushRadiusPx(v);
+        brushVal->setText(QStringLiteral("%1 px").arg(v));
     });
+    panel->addWidget(m_rowBrush);
 
     // —— 边缘羽化 0-40 ——
-    panel->addSpacing(8);
-    panel->addWidget(new QLabel(qtTrId("边缘羽化"), this));
-    auto* feather = new QSlider(Qt::Horizontal, this);
+    QWidget* featherRow = panelRow(new QLabel(qtTrId("羽化")), panelHost, &h);
+    auto* feather = new QSlider(Qt::Horizontal, featherRow);
     feather->setObjectName(QStringLiteral("mzFeather"));
     feather->setRange(0, 40);
     feather->setValue(m_model.feather());
-    panel->addWidget(feather);
-    connect(feather, &QSlider::valueChanged, this, [this](int v) {
+    feather->setAccessibleName(qtTrId("边缘羽化"));
+    h->addWidget(feather, 1);
+    auto* featherVal = valueLabel(featherRow);
+    featherVal->setText(QStringLiteral("%1 px").arg(m_model.feather()));
+    h->addWidget(featherVal);
+    connect(feather, &QSlider::valueChanged, this, [this, featherVal](int v) {
         m_model.setFeather(v);
+        featherVal->setText(QStringLiteral("%1 px").arg(v));
         m_canvas->update();
     });
+    panel->addWidget(featherRow);
 
-    // —— 计数 ——
-    panel->addSpacing(8);
-    m_count = new QLabel(this);
+    // —— 区域列表 ——
+    auto* listHead = new QHBoxLayout;
+    listHead->setContentsMargins(0, 6, 0, 0);
+    listHead->addWidget(sectionTitle(qtTrId("区域列表"), panelHost));
+    listHead->addStretch(1);
+    m_count = new QLabel(panelHost);
     m_count->setObjectName(QStringLiteral("mzCount"));
-    panel->addWidget(m_count);
-    // —— 已打码区域列表(双击删除) ——
-    m_regionList = new QListWidget(this);
+    m_count->setProperty("janusRole", QStringLiteral("rowDesc"));
+    listHead->addWidget(m_count);
+    panel->addLayout(listHead);
+    m_regionList = new QListWidget(panelHost);
     m_regionList->setObjectName(QStringLiteral("mzRegionList"));
-    m_regionList->setMaximumHeight(140);
+    m_regionList->setFrameShape(QFrame::NoFrame);
     m_regionList->setToolTip(qtTrId("双击移除该区域"));
-    panel->addWidget(m_regionList);
+    panel->addWidget(m_regionList, 1);
     connect(m_regionList, &QListWidget::itemDoubleClicked, this,
             [this](QListWidgetItem* item) {
         const int id = item->data(Qt::UserRole).toInt();
@@ -447,44 +598,74 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
             if (m_undoTimer) m_undoTimer->start();   // 片10c:删除可撤销
         }
     });
+    m_regionEmpty = new QLabel(qtTrId("还没有区域，在画布上拖拽创建"), panelHost);
+    m_regionEmpty->setObjectName(QStringLiteral("mzRegionEmpty"));
+    m_regionEmpty->setAlignment(Qt::AlignCenter);
+    m_regionEmpty->setWordWrap(true);
+    m_regionEmpty->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_regionEmpty->setStyleSheet(QStringLiteral(
+        "QLabel#mzRegionEmpty{border:1px dashed %1;border-radius:8px;padding:18px 10px;}")
+        .arg(token(this, janus::plugin::ThemeToken::HairlineStrong).name()));
+    panel->addWidget(m_regionEmpty);
+    panel->addStretch(0);
 
-    panel->addWidget(new QLabel(
-        qtTrId("在画布上拖拽框选打码区域；%1框内拖动可移动，点右上角 × 删除。")
-            .arg(QLatin1Char('\n')), this));
-    panel->addStretch(1);
-
-    // —— 页脚 ——
-    auto* footer = new QHBoxLayout;
-    // 片10c:区域级撤销/重做(设计底栏)。
-    auto* undoBtn = new QPushButton(qtTrId("撤销"), this);
+    // —— 底栏 56px:撤销 / 重做 / 清除全部 · 警示条 · 取消 / 应用并另存为… / 应用 ——
+    auto* footHost = new QWidget(this);
+    footHost->setObjectName(QStringLiteral("mzFooter"));
+    footHost->setAttribute(Qt::WA_StyledBackground, true);
+    footHost->setFixedHeight(56);
+    footHost->setStyleSheet(QStringLiteral("#mzFooter{border-top:1px solid %1;}").arg(hair));
+    auto* footer = new QHBoxLayout(footHost);
+    footer->setContentsMargins(16, 0, 16, 0);
+    footer->setSpacing(8);
+    auto* undoBtn = new QPushButton(qtTrId("撤销"), footHost);
     undoBtn->setObjectName(QStringLiteral("mzUndo"));
-    auto* redoBtn = new QPushButton(qtTrId("重做"), this);
+    undoBtn->setIcon(janus::ui::IconRepository::icon(QStringLiteral("undo"), ink, 15));
+    undoBtn->setToolTip(qtTrId("撤销 (Ctrl+Z)"));
+    auto* redoBtn = new QPushButton(qtTrId("重做"), footHost);
     redoBtn->setObjectName(QStringLiteral("mzRedo"));
-    for (QPushButton* b : {undoBtn, redoBtn}) b->setAutoDefault(false);
+    redoBtn->setIcon(janus::ui::IconRepository::icon(QStringLiteral("redo"), ink, 15));
+    redoBtn->setToolTip(qtTrId("重做 (Ctrl+Y)"));
+    auto* clear  = new QPushButton(qtTrId("清除全部"), footHost);
+    clear->setObjectName(QStringLiteral("mzClear"));
+    clear->setIcon(janus::ui::IconRepository::icon(QStringLiteral("trash"), ink, 15));
+    for (QPushButton* b : {undoBtn, redoBtn, clear}) b->setAutoDefault(false);
     connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
+    auto* undoKey = new QShortcut(QKeySequence::Undo, this);
+    connect(undoKey, &QShortcut::activated, this, [this] { undo(); });
+    auto* redoKey = new QShortcut(QKeySequence::Redo, this);
+    connect(redoKey, &QShortcut::activated, this, [this] { redo(); });
     footer->addWidget(undoBtn);
     footer->addWidget(redoBtn);
-    auto* clear  = new QPushButton(qtTrId("清空"), this);
-    clear->setObjectName(QStringLiteral("mzClear"));
-    auto* cancel = new QPushButton(qtTrId("取消"), this);
-    cancel->setObjectName(QStringLiteral("mzCancel"));
-    // 片5 B3 铺开:应用并进入另存为流程(裁剪/调色/滤镜同范式)。
-    auto* applySaveAs = new QPushButton(qtTrId("应用并另存为…"), this);
-    applySaveAs->setObjectName(QStringLiteral("mzApplySaveAs"));
-    auto* apply  = new QPushButton(qtTrId("应用"), this);
-    apply->setObjectName(QStringLiteral("mzApply"));
-    apply->setDefault(true);
     footer->addWidget(clear);
-    auto* warn = new QLabel(
-        qtTrId("遮蔽不可逆 · 导出后原信息无法恢复"), this);
+    footer->addStretch(1);
+    // 遮蔽不可逆:警示色胶囊(图标 + 粗体前半句)。
+    const QColor warnColor = token(this, janus::plugin::ThemeToken::Warning);
+    QColor warnSoft = warnColor;
+    warnSoft.setAlphaF(0.12);
+    auto* warn = new QLabel(QStringLiteral("<b>%1</b> · %2").arg(
+        qtTrId("遮蔽不可逆").toHtmlEscaped(), qtTrId("导出后原信息无法恢复").toHtmlEscaped()), footHost);
     warn->setObjectName(QStringLiteral("mzWarn"));
+    warn->setStyleSheet(QStringLiteral(
+        "QLabel#mzWarn{background:rgba(%1,%2,%3,%4);color:%5;border-radius:15px;padding:6px 12px;}")
+        .arg(warnSoft.red()).arg(warnSoft.green()).arg(warnSoft.blue()).arg(warnSoft.alpha())
+        .arg(warnColor.name()));
     footer->addWidget(warn);
     footer->addStretch(1);
+    auto* cancel = new QPushButton(qtTrId("取消"), footHost);
+    cancel->setObjectName(QStringLiteral("mzCancel"));
+    // 片5 B3 铺开:应用并进入另存为流程(裁剪/调色/滤镜同范式)。
+    auto* applySaveAs = new QPushButton(qtTrId("应用并另存为…"), footHost);
+    applySaveAs->setObjectName(QStringLiteral("mzApplySaveAs"));
+    auto* apply  = new QPushButton(qtTrId("应用"), footHost);
+    apply->setObjectName(QStringLiteral("mzApply"));
+    apply->setDefault(true);
+    for (QPushButton* b : {cancel, applySaveAs}) b->setAutoDefault(false);
     footer->addWidget(cancel);
     footer->addWidget(applySaveAs);
     footer->addWidget(apply);
-    root->addLayout(footer);
+    root->addWidget(footHost);
     connect(clear,  &QPushButton::clicked, this, [this] { clearAll(); });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(apply,  &QPushButton::clicked, this, [this] {
@@ -509,8 +690,16 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
 
     if (auto* pix = findChild<QPushButton*>(QStringLiteral("mzStylePixel")))
         pix->setChecked(true);
+    updateStyleRows();
     refreshReadouts();
     pushUndoSnapshot();   // 初始空区域态入栈(可撤回底)
+}
+
+void MosaicDialog::updateStyleRows() {
+    const bool solid = m_model.style() == Style::SolidColor;
+    m_rowStrength->setVisible(!solid);
+    m_rowSolid->setVisible(solid);
+    m_rowBrush->setVisible(m_model.drawShape() == Shape::Brush);
 }
 
 // 片10c:区域列表逐字段比较(Region 无 operator==)。
@@ -555,31 +744,70 @@ void MosaicDialog::redo() {
 }
 
 void MosaicDialog::refreshReadouts() {
-    m_count->setText(qtTrId("已标记 %1 处").arg(m_model.count()));
-    // 已打码区域列表:序号 · 形状 · W×H(像素);空态占位。
+    m_count->setText(qtTrId("%1 个").arg(m_model.count()));
     if (!m_regionList) return;
+    // B4-04 区域行:形状图标 +「区域 N · 形状 · 风格」+ 等宽「x, y · w × h px」+ 删除钮;
+    // 没有区域时换成虚线占位。
     m_regionList->clear();
-    if (m_model.count() == 0) {
-        auto* hint = new QListWidgetItem(
-            qtTrId("还没有区域,在画布上拖拽创建"));
-        hint->setFlags(Qt::NoItemFlags);
-        m_regionList->addItem(hint);
-        return;
-    }
+    const bool empty = m_model.count() == 0;
+    m_regionList->setVisible(!empty);
+    m_regionEmpty->setVisible(empty);
+    const QColor muted = token(this, janus::plugin::ThemeToken::TextMuted);
+    const QColor danger = token(this, janus::plugin::ThemeToken::Danger);
     int idx = 1;
     for (const auto& r : m_model.regions()) {
         const QRect px = m_model.pixelRectFor(r.box, m_source.size());
-        auto* item = new QListWidgetItem(
-            QStringLiteral("%1 · %2 · %3×%4")
-                .arg(idx++)
-                .arg(r.shape == Shape::Brush
-                         ? qtTrId("画笔 · %1 点").arg(r.strokeNorm.size())
-                         : (r.shape == Shape::Ellipse ? qtTrId("椭圆")
-                                                      : qtTrId("矩形")))
-                .arg(px.width())
-                .arg(px.height()));
+        const QString shape = r.shape == Shape::Brush
+            ? qtTrId("画笔 · %1 点").arg(r.strokeNorm.size())
+            : (r.shape == Shape::Ellipse ? qtTrId("椭圆") : qtTrId("矩形"));
+        const QString label = qtTrId("区域 %1 · %2 · %3")
+                                  .arg(idx).arg(shape, styleName(m_model.style()));
+        auto* item = new QListWidgetItem(label);
         item->setData(Qt::UserRole, r.id);
         m_regionList->addItem(item);
+
+        auto* w = new QWidget(m_regionList);
+        w->setAutoFillBackground(true);   // 盖住列表自己画的文字
+        auto* row = new QHBoxLayout(w);
+        row->setContentsMargins(6, 3, 2, 3);
+        row->setSpacing(8);
+        auto* icon = new QLabel(w);
+        icon->setPixmap(janus::ui::IconRepository::pixmap(
+            r.shape == Shape::Brush ? QStringLiteral("annotate")
+            : r.shape == Shape::Ellipse ? QStringLiteral("circle") : QStringLiteral("square"),
+            muted, 15));
+        row->addWidget(icon);
+        auto* meta = new QVBoxLayout;
+        meta->setSpacing(0);
+        auto* name = new QLabel(label, w);
+        QFont nf = name->font();
+        nf.setPixelSize(12);
+        name->setFont(nf);
+        auto* sub = new QLabel(QStringLiteral("%1, %2 · %3 × %4 px")
+                                   .arg(px.x()).arg(px.y()).arg(px.width()).arg(px.height()), w);
+        sub->setFont(monoFont(sub->font(), 10));
+        sub->setProperty("janusRole", QStringLiteral("rowDesc"));
+        meta->addWidget(name);
+        meta->addWidget(sub);
+        row->addLayout(meta, 1);
+        auto* del = new QToolButton(w);
+        del->setObjectName(QStringLiteral("mzRegionDelete%1").arg(idx));
+        del->setAutoRaise(true);
+        del->setFixedSize(24, 24);
+        del->setIcon(janus::ui::IconRepository::icon(QStringLiteral("trash"), danger, 14));
+        del->setToolTip(qtTrId("删除区域"));
+        del->setAccessibleName(qtTrId("删除区域"));
+        connect(del, &QToolButton::clicked, this, [this, id = r.id] {
+            if (m_model.removeRegion(id)) {
+                m_canvas->update();
+                refreshReadouts();
+                if (m_undoTimer) m_undoTimer->start();
+            }
+        });
+        row->addWidget(del);
+        item->setSizeHint(QSize(0, 40));
+        m_regionList->setItemWidget(item, w);
+        ++idx;
     }
 }
 

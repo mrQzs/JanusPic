@@ -50,6 +50,7 @@ private:
 
     MosaicModel* m_model;                                 // 不拥有
     QImage       m_image;
+    QImage       m_scaled;    // 按显示尺寸缓存的缩放图(尺寸不变不重算,规则 5)
     int    m_viewMode = 2;   // 片10c:三态(默认结果)
     bool   m_drawing  = false;
     QPoint m_drawStart;
@@ -79,6 +80,7 @@ public:
 
 private:
     void refreshReadouts();
+    void updateStyleRows();    // B4-04:按形状 / 风格显示对应参数行
     void applyAndAccept();
     void clearAll();
     // 片10c:区域列表快照撤销/重做(regionsChanged 防抖压栈)。
@@ -95,10 +97,15 @@ private:
     QLabel*       m_strLabel = nullptr;
     QLabel*       m_count    = nullptr;
     QListWidget*  m_regionList = nullptr;   // P15:已打码区域列表
+    QLabel*       m_regionEmpty = nullptr;  // 空列表时的虚线占位
+    QWidget*      m_rowStrength = nullptr;
+    QWidget*      m_rowSolid = nullptr;
+    QWidget*      m_rowBrush = nullptr;
+    QLabel*       m_strValue = nullptr;
+    QVector<QPushButton*> m_solidSwatches;
     bool          m_saveAsRequested = false;   // 片5:B3 另存意图
 
-    // 片10c:三态段选与区域撤销栈(值拷贝快照;移动高频经防抖收敛)。
-    QVector<QPushButton*> m_viewSeg;
+    // 片10c:区域撤销栈(值拷贝快照;移动高频经防抖收敛)。
     class QTimer* m_undoTimer = nullptr;
     QVector<QVector<MosaicModel::Region>> m_undoStack;
     int m_undoIndex = -1;

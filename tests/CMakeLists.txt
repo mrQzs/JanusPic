@@ -1450,8 +1450,13 @@ add_executable(tMosaicDialog
     ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h
 )
-target_include_directories(tMosaicDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
-target_link_libraries(tMosaicDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16g:引擎依赖 core 精度工具
+target_include_directories(tMosaicDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/mosaic/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+# B4-04 起面板用图标库(与标注工作台同法静态编入)。
+target_sources(tMosaicDialog PRIVATE ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h)
+target_compile_definitions(tMosaicDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tMosaicDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)   # 16g:引擎依赖 core 精度工具
 add_test(NAME MosaicDialog COMMAND tMosaicDialog)
 set_tests_properties(MosaicDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
