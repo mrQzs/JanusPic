@@ -692,17 +692,17 @@ bool DailyToolbarLayoutDialog::canMerge(const QStringList& ids, int targetPositi
 // 只亮当前选择用得上的操作(设计稿:用不上的变淡)。
 void DailyToolbarLayoutDialog::refreshActions() {
     bool up = false, down = false, group = false, ungroup = false, hide = false, show = false;
-    if (auto* item = m_hidden->currentItem()) {
-        const int row = m_hidden->row(item);
+    if (auto* hiddenItem = m_hidden->currentItem()) {
+        const int row = m_hidden->row(hiddenItem);
         up = row > 0;
         down = row < m_hidden->count() - 1;
         show = true;
-    } else if (auto* item = m_visible->currentItem()) {
+    } else if (auto* shownItem = m_visible->currentItem()) {
         const QStringList ids = selectedIds();
         const int pos = positionOf(ids.value(0));
         if (pos >= 0) {
             const QStringList& position = m_layout.positions[pos];
-            if (item->parent()) {
+            if (shownItem->parent()) {
                 const int index = int(position.indexOf(ids.first()));
                 up = index > 0;
                 down = index < position.size() - 1;
