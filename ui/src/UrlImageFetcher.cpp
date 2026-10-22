@@ -129,7 +129,7 @@ void UrlImageFetcher::fetch(const QUrl& url) {
     }
 
     QNetworkRequest req(url);
-    req.setTransferTimeout(15000);   // 慢网兜底:15s 超时走 failed
+    req.setTransferTimeout(30000);   // 慢网兜底:30s 无数据走 failed(B3-14)
     // 图片 CDN 常跨域跳转,需跟随;但「看似公网」的链接可能 302 到环回/内网/
     // 云 metadata(SSRF)。改用「用户校验」策略:每跳前经 isBlockedRedirect
     // 逐一放行/拦截,而非放任 NoLessSafeRedirectPolicy 只防协议降级。

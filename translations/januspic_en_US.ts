@@ -4073,6 +4073,21 @@
         <source></source>
         <translation>Reason</translation>
     </message>
+    <message id="取消下载">
+        <location filename="../ui/src/UrlOpenDialog.cpp"/>
+        <source></source>
+        <translation>Cancel download</translation>
+    </message>
+    <message id="服务器返回的不是图片。请在浏览器里右键图片，选「复制图片地址」后再粘贴。">
+        <location filename="../ui/src/UrlOpenDialog.cpp"/>
+        <source></source>
+        <translation>The server didn&apos;t return an image. In your browser, right-click the image, choose "Copy image address", then paste it here.</translation>
+    </message>
+    <message id="下载失败：%1">
+        <location filename="../ui/src/UrlOpenDialog.cpp"/>
+        <source></source>
+        <translation>Download failed: %1</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -5764,11 +5779,6 @@
         <source></source>
         <translation>Paste from clipboard</translation>
     </message>
-    <message id="以 http:// 或 https:// 开头,指向图片文件(jpg / png / webp / gif …)。">
-        <location filename="../ui/src/UrlOpenDialog.cpp" line="121"/>
-        <source></source>
-        <translation>Starting with http:// or https://, pointing to image files (jpg/png/webp/gif…).</translation>
-    </message>
     <message id="正在下载… 0%">
         <location filename="../ui/src/UrlOpenDialog.cpp" line="144"/>
         <source></source>
@@ -5791,11 +5801,6 @@
         <source></source>
         <translation>Downloading…</translation>
     </message>
-    <message id="正在下载… %1%">
-        <location filename="../ui/src/UrlOpenDialog.cpp" line="355"/>
-        <source></source>
-        <translation>Downloading... %1%</translation>
-    </message>
     <message id="&lt;b style=&apos;color:%1&apos;&gt;下载完成&lt;/b&gt;">
         <location filename="../ui/src/UrlOpenDialog.cpp" line="406"/>
         <source></source>
@@ -5805,11 +5810,6 @@
         <location filename="../ui/src/UrlOpenDialog.cpp" line="517"/>
         <source></source>
         <translation>This is not an image file</translation>
-    </message>
-    <message id="服务器返回的内容无法作为图片打开。请确认链接直接指向图片资源。">
-        <location filename="../ui/src/UrlOpenDialog.cpp" line="518"/>
-        <source></source>
-        <translation>The server response could not be opened as an image. Make sure the link points directly to an image resource.</translation>
     </message>
     <message id="格式不受支持">
         <location filename="../ui/src/UrlOpenDialog.cpp" line="525"/>

@@ -184,11 +184,12 @@ private slots:
         QVERIFY(bytes->text().contains(QStringLiteral("2.4")));
         dlg.setProgress(512, 0);                  // 长度未知 → 不确定型
         QCOMPARE(bar->maximum(), 0);
-        // 卡内取消:发 cancelRequested + 回输入态(主钮随校验恢复)。
+        // B3-14:底部「取消下载」——发 cancelRequested + 回输入态,不关框。
         QSignalSpy cancelSpy(&dlg, &UrlOpenDialog::cancelRequested);
         auto* cancelLoad =
-            dlg.findChild<QPushButton*>(QStringLiteral("urlOpenCancelLoad"));
+            dlg.findChild<QPushButton*>(QStringLiteral("urlOpenCancel"));
         QVERIFY(cancelLoad);
+        QCOMPARE(cancelLoad->text(), QStringLiteral("取消下载"));
         QTest::mouseClick(cancelLoad, Qt::LeftButton);
         QCOMPARE(cancelSpy.count(), 1);
         QVERIFY(box->isHidden());
@@ -263,18 +264,17 @@ private slots:
         QVERIFY(!box->isHidden());
         QVERIFY(title->text().contains(QStringLiteral("下载失败")));
         QVERIFY(body->text().contains(QStringLiteral("连接超时")));
-        QVERIFY(!retry->isHidden());
+        QVERIFY(retry->isHidden());               // B3-14:重试只在主按钮上
         QCOMPARE(primary->text(), QStringLiteral("重试"));
-        // 卡内重试=再次发 downloadRequested。
         QSignalSpy req(&dlg, &UrlOpenDialog::downloadRequested);
-        QTest::mouseClick(retry, Qt::LeftButton);
+        QTest::mouseClick(primary, Qt::LeftButton);
         QCOMPARE(req.count(), 1);
 
         dlg.enterLoading();
         dlg.showFailure(1, QStringLiteral("不是图片"), QString());   // NotImage
         QVERIFY(title->text().contains(QStringLiteral("这不是图片文件")));
         QVERIFY(retry->isHidden());
-        QCOMPARE(primary->text(), QStringLiteral("下载并打开"));
+        QCOMPARE(primary->text(), QStringLiteral("重试"));   // B3-14
 
         dlg.enterLoading();
         dlg.showFailure(2, QStringLiteral("未启用解码器"),

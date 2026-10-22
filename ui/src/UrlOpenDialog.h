@@ -73,6 +73,8 @@ private:
     QWidget*      m_loadingBox = nullptr;
     QProgressBar* m_bar = nullptr;
     QLabel*       m_loadText = nullptr;
+    QLabel*       m_percent = nullptr;   // B3-14 加载行右侧百分比
+    QPushButton*  m_cancel = nullptr;    // 底部:输入态「取消」/ 加载中「取消下载」/ 成功「关闭」
     QLabel*       m_bytes = nullptr;
     QLabel*       m_speed = nullptr;
     QWidget*      m_successBox = nullptr;
