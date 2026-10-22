@@ -89,3 +89,7 @@
 ### 18. 脚本插入锚点不唯一,代码插进了类声明
 - **错误**:Python 脚本用 `s.find('// 片F4:')` 找插入点,第一处是类声明里的槽注释(前面有缩进),整段测试函数被插进了 `private slots:` 中间。
 - **更优**:插入锚点同替换一样先断言 `count == 1`,或带上行首 / 换行一起匹配;插完立即看一眼插入处上下文。
+
+### 19. 长脚本塞进 Git Bash heredoc、手跑测试猜 Qt 路径
+- **错误**:又一次把百行 Python 用 `<<'EOF'` 内联进 Bash 命令,报 `unexpected EOF`,白跑一轮;手动运行测试 exe 时 PATH 写了猜的 `D:\Qt\…`,进程 `0xC0000409` 崩溃,看不到任何输出。
+- **更优**:长脚本先用 Write 写进 scratchpad 再执行;手动跑测试前从 `build/vs-x64/CMakeCache.txt` 读 `JANUS_QT_ROOT`(当前 `C:/Qt/6.10.1/msvc2022_64`),同时设 `QT_PLUGIN_PATH`、`QT_QPA_PLATFORM=offscreen`,或直接 `ctest -R <名> -V`。
