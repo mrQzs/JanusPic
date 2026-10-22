@@ -11,6 +11,7 @@
 
 class QComboBox;
 class QCloseEvent;
+class QFrame;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -44,6 +45,9 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
+    // B4-05 状态条语气:决定底色与图标。
+    enum class Tone { Info, Lock, Success, Warning, Danger, Busy };
+    void setMessage(Tone tone, const QString& text);
     void startRecognition();
     void applyResult(const OcrResult& result);
     void refreshLanguages();
@@ -56,8 +60,12 @@ private:
     State                     m_state = State::NeedsLanguage;
     bool                      m_hasLanguages = false;
     QComboBox*                m_language = nullptr;
+    QFrame*                   m_msgBar = nullptr;
+    QLabel*                   m_msgIcon = nullptr;
+    QWidget*                  m_spinner = nullptr;
     QLabel*                   m_status = nullptr;
-    QLabel*                   m_guidance = nullptr;
+    QWidget*                  m_skeleton = nullptr;   // 识别中盖在结果区上的骨架条
+    bool                      m_ranOnce = false;      // 识别过一次:主按钮改「重新识别」
     QPlainTextEdit*           m_text = nullptr;
     QPushButton*              m_recognize = nullptr;
     QPushButton*              m_refresh = nullptr;

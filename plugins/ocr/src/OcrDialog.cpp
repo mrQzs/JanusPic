@@ -1,6 +1,8 @@
 #include "OcrDialog.h"
 
 #include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/ThemeTokens.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -8,15 +10,19 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDesktopServices>
-#include <QDialogButtonBox>
+#include <QEvent>
 #include <QFileDialog>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPainter>
+#include <QTimer>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
@@ -25,6 +31,79 @@
 #include <utility>
 
 namespace janus::ocr {
+
+namespace {
+
+bool darkPalette(const QWidget* w) {
+    return w->palette().color(QPalette::Window).lightness() < 128;
+}
+
+// 状态条里的转圈:发丝轨道 + 强调环色 90° 弧,只在可见时转(规则 5)。
+class OcrSpinner final : public QWidget {
+public:
+    explicit OcrSpinner(QWidget* parent) : QWidget(parent) {
+        setFixedSize(16, 16);
+        setAttribute(Qt::WA_TranslucentBackground);
+        m_timer.setInterval(60);
+        QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
+            m_angle = (m_angle + 30) % 360;
+            update();
+        });
+    }
+
+protected:
+    void showEvent(QShowEvent*) override { m_timer.start(); }
+    void hideEvent(QHideEvent*) override { m_timer.stop(); }
+    void paintEvent(QPaintEvent*) override {
+        const auto mode = darkPalette(this) ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
+        p.setPen(QPen(core::tokenColor(plugin::ThemeToken::Hairline, mode), 2.4));
+        p.drawEllipse(r);
+        p.setPen(QPen(core::chromeColor(core::ChromeToken::AccentRing, mode), 2.4,
+                      Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(r, (90 - m_angle) * 16, -90 * 16);
+    }
+
+private:
+    QTimer m_timer;
+    int    m_angle = 0;
+};
+
+// 识别中的骨架:五条圆角灰条盖住结果区(设计 B4-05 running)。
+class OcrSkeleton final : public QWidget {
+public:
+    explicit OcrSkeleton(QWidget* parent) : QWidget(parent) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        parent->installEventFilter(this);   // 跟随结果区尺寸
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == parentWidget() && event->type() == QEvent::Resize)
+            setGeometry(parentWidget()->rect());
+        return false;
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillRect(rect(), palette().color(QPalette::Base));
+        const auto mode = darkPalette(this) ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+        p.setPen(Qt::NoPen);
+        p.setBrush(core::tokenColor(plugin::ThemeToken::SurfaceSunken, mode));
+        static constexpr double kWidths[] = {0.92, 0.78, 0.85, 0.60, 0.72};
+        const int w = width() - 28;
+        int y = 12;
+        for (double frac : kWidths) {
+            if (y + 10 > height()) break;
+            p.drawRoundedRect(QRectF(14, y, w * frac, 10), 3, 3);
+            y += 22;
+        }
+    }
+};
+
+}  // namespace
 
 OcrDialog::OcrDialog(const QImage& image, QWidget* parent)
     : OcrDialog(image, Backend{}, parent) {}
@@ -43,57 +122,94 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     }
     setObjectName(QStringLiteral("ocrDialog"));
     setWindowTitle(qtTrId("提取文字（OCR）"));
-    resize(fontMetrics().height() * 42, fontMetrics().height() * 30);
+    const int fh = fontMetrics().height();
+    resize(fh * 48, fh * 30);   // B4-05:约 820 宽
     m_pool.setMaxThreadCount(1);
 
     auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(qRound(fh * 1.1), qRound(fh * 0.9), qRound(fh * 1.1), qRound(fh * 0.9));
+    root->setSpacing(qRound(fh * 0.7));
+
+    // 第一行:识别语言 + 下拉 + 主按钮,右侧 重新检测 / 安装语言组件(B4-05 同一行)。
     auto* controls = new QHBoxLayout;
-    controls->addWidget(new QLabel(qtTrId("识别语言"), this));
+    controls->setSpacing(qRound(fh * 0.5));
+    auto* langLabel = new QLabel(qtTrId("识别语言"), this);
+    QFont strong = langLabel->font();
+    strong.setWeight(QFont::DemiBold);
+    langLabel->setFont(strong);
+    controls->addWidget(langLabel);
     m_language = new QComboBox(this);
     m_language->setObjectName(QStringLiteral("ocrLanguage"));
-    controls->addWidget(m_language, 1);
+    m_language->setMinimumWidth(fh * 10);
+    m_language->setAccessibleName(qtTrId("识别语言"));
+    controls->addWidget(m_language);
     m_recognize = new QPushButton(qtTrId("开始识别"), this);
     m_recognize->setObjectName(QStringLiteral("ocrRecognize"));
+    m_recognize->setProperty("janusPrimary", true);
+    m_recognize->setAutoDefault(false);
     controls->addWidget(m_recognize);
-    root->addLayout(controls);
-
-    auto* readiness = new QHBoxLayout;
+    controls->addStretch(1);
     m_refresh = new QPushButton(qtTrId("重新检测语言包"), this);
     m_refresh->setObjectName(QStringLiteral("ocrRefreshLanguages"));
-    readiness->addWidget(m_refresh);
+    m_refresh->setAutoDefault(false);
+    m_refresh->setIcon(janus::ui::IconRepository::icon(
+        QStringLiteral("refresh"), palette().color(QPalette::ButtonText), 14));
+    controls->addWidget(m_refresh);
     m_install = new QPushButton(qtTrId("安装语言组件…"), this);
     m_install->setObjectName(QStringLiteral("ocrInstallLanguage"));
-    readiness->addWidget(m_install);
-    readiness->addStretch();
-    root->addLayout(readiness);
+    m_install->setAutoDefault(false);
+    // 设计稿的分步安装说明不上界面(规则 6),留给读屏与悬停提示。
+    m_install->setToolTip(qtTrId("在 Windows 设置中添加所需语言并安装其语言组件，完成后返回此窗口点击“重新检测语言包”。"));
+    m_install->setAccessibleDescription(m_install->toolTip());
+    controls->addWidget(m_install);
+    root->addLayout(controls);
 
-    m_guidance = new QLabel(qtTrId("在 Windows 设置中添加所需语言并安装其语言组件，完成后返回此窗口点击“重新检测语言包”。"), this);
-    m_guidance->setObjectName(QStringLiteral("ocrLanguageGuidance"));
-    m_guidance->setWordWrap(true);
-    root->addWidget(m_guidance);
-
-    m_status = new QLabel(qtTrId("所有识别均在本机离线完成。"), this);
+    // 状态条:按语气上色,左侧图标(识别中为转圈)。
+    m_msgBar = new QFrame(this);
+    m_msgBar->setObjectName(QStringLiteral("ocrMessage"));
+    m_msgBar->setProperty("janusMsg", QStringLiteral("info"));
+    auto* msgRow = new QHBoxLayout(m_msgBar);
+    msgRow->setContentsMargins(12, 9, 12, 9);
+    msgRow->setSpacing(10);
+    m_msgIcon = new QLabel(m_msgBar);
+    m_msgIcon->setFixedSize(16, 16);
+    msgRow->addWidget(m_msgIcon, 0, Qt::AlignTop);
+    m_spinner = new OcrSpinner(m_msgBar);
+    m_spinner->hide();
+    msgRow->addWidget(m_spinner, 0, Qt::AlignTop);
+    m_status = new QLabel(m_msgBar);
     m_status->setObjectName(QStringLiteral("ocrStatus"));
     m_status->setWordWrap(true);
-    root->addWidget(m_status);
+    msgRow->addWidget(m_status, 1);
+    root->addWidget(m_msgBar);
+    setMessage(Tone::Lock, qtTrId("所有识别均在本机离线完成。"));
 
     m_text = new QPlainTextEdit(this);
     m_text->setObjectName(QStringLiteral("ocrText"));
     m_text->setPlaceholderText(qtTrId("识别出的文字将显示在这里。"));
+    m_text->setAccessibleName(qtTrId("识别结果"));
+    QFont textFont = m_text->font();
+    textFont.setPixelSize(14);
+    m_text->setFont(textFont);
     root->addWidget(m_text, 1);
+    m_skeleton = new OcrSkeleton(m_text->viewport());
+    m_skeleton->hide();
 
-    auto* buttons = new QDialogButtonBox(this);
-    m_copy = buttons->addButton(qtTrId("复制文字"),
-                                QDialogButtonBox::ActionRole);
-    m_copy->setObjectName(QStringLiteral("ocrCopy"));
-    m_save = buttons->addButton(qtTrId("保存 TXT…"),
-                                QDialogButtonBox::ActionRole);
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(qRound(fh * 0.5));
+    buttons->addStretch(1);
+    m_save = new QPushButton(qtTrId("保存 TXT…"), this);
     m_save->setObjectName(QStringLiteral("ocrSave"));
-    auto* close = buttons->addButton(QDialogButtonBox::Close);
-    close->setObjectName(QStringLiteral("ocrClose"));
+    m_save->setAutoDefault(false);
+    buttons->addWidget(m_save);
+    m_copy = new QPushButton(qtTrId("复制文字"), this);
+    m_copy->setObjectName(QStringLiteral("ocrCopy"));
+    m_copy->setProperty("janusPrimary", true);
+    m_copy->setAutoDefault(false);
+    buttons->addWidget(m_copy);
     m_copy->setEnabled(false);
     m_save->setEnabled(false);
-    root->addWidget(buttons);
+    root->addLayout(buttons);
 
     connect(m_recognize, &QPushButton::clicked, this,
             &OcrDialog::startRecognition);
@@ -104,7 +220,7 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
         // Opening Windows Settings is always an explicit user action. This
         // plugin does not fetch models or install Windows components itself.
         if (!m_backend.openLanguageSettings()) {
-            m_status->setText(qtTrId("无法打开 Windows 设置，请手动打开“设置 → 时间和语言 → 语言和区域”，安装语言组件后重新检测。"));
+            setMessage(Tone::Warning, qtTrId("无法打开 Windows 设置，请手动打开“设置 → 时间和语言 → 语言和区域”，安装语言组件后重新检测。"));
         }
     });
     connect(m_copy, &QPushButton::clicked, this, [this]() {
@@ -113,7 +229,6 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     connect(m_save, &QPushButton::clicked, this, &OcrDialog::saveText);
     connect(m_text, &QPlainTextEdit::textChanged, this,
             &OcrDialog::updateControls);
-    connect(close, &QPushButton::clicked, this, &QDialog::close);
     connect(&m_watcher, &QFutureWatcher<OcrResult>::finished, this, [this]() {
         applyResult(m_watcher.result());
     });
@@ -129,9 +244,46 @@ OcrDialog::~OcrDialog() {
     m_pool.waitForDone();
 }
 
+void OcrDialog::setMessage(Tone tone, const QString& text) {
+    const auto mode = darkPalette(this) ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+    QString bar = QStringLiteral("info");
+    QString icon;
+    QColor color = core::tokenColor(plugin::ThemeToken::TextMuted, mode);
+    switch (tone) {
+        case Tone::Info:    icon = QStringLiteral("info"); break;
+        case Tone::Lock:    icon = QStringLiteral("lock"); break;
+        case Tone::Busy:    break;
+        case Tone::Success:
+            bar = QStringLiteral("success");
+            icon = QStringLiteral("check");
+            color = core::tokenColor(plugin::ThemeToken::Success, mode);
+            break;
+        case Tone::Warning:
+            bar = QStringLiteral("warning");
+            icon = QStringLiteral("alert");
+            color = core::tokenColor(plugin::ThemeToken::Warning, mode);
+            break;
+        case Tone::Danger:
+            bar = QStringLiteral("danger");
+            icon = QStringLiteral("x-circle");
+            color = core::tokenColor(plugin::ThemeToken::Danger, mode);
+            break;
+    }
+    if (m_msgBar->property("janusMsg").toString() != bar) {
+        m_msgBar->setProperty("janusMsg", bar);
+        m_msgBar->style()->unpolish(m_msgBar);
+        m_msgBar->style()->polish(m_msgBar);
+    }
+    m_spinner->setVisible(tone == Tone::Busy);
+    m_msgIcon->setVisible(tone != Tone::Busy);
+    if (!icon.isEmpty())
+        m_msgIcon->setPixmap(janus::ui::IconRepository::pixmap(icon, color, 16));
+    m_status->setText(text);
+}
+
 void OcrDialog::closeEvent(QCloseEvent* event) {
     if (m_state == State::Recognizing) {
-        m_status->setText(qtTrId("正在识别，请稍候…"));
+        setMessage(Tone::Busy, qtTrId("正在识别，请稍候…"));
         event->ignore();
         return;
     }
@@ -140,7 +292,7 @@ void OcrDialog::closeEvent(QCloseEvent* event) {
 
 void OcrDialog::reject() {
     if (m_state == State::Recognizing) {
-        m_status->setText(qtTrId("正在识别，请稍候…"));
+        setMessage(Tone::Busy, qtTrId("正在识别，请稍候…"));
         return;
     }
     QDialog::reject();
@@ -150,7 +302,7 @@ bool OcrDialog::reloadLanguages() {
     const QString selected = m_language->currentData().toString();
     const QSignalBlocker blocker(m_language);
     m_language->clear();
-    m_language->addItem(qtTrId("自动（Windows 用户语言）"), QString{});
+    m_language->addItem(qtTrId("自动"), QString{});
     for (const OcrLanguage& language : m_backend.availableLanguages()) {
         m_language->addItem(
             QStringLiteral("%1 (%2)").arg(language.displayName, language.tag),
@@ -166,12 +318,13 @@ void OcrDialog::refreshLanguages() {
     if (m_state == State::Recognizing) return;
     const bool preserved = reloadLanguages();
     m_state = m_hasLanguages ? State::Ready : State::NeedsLanguage;
-    m_status->setText(!m_hasLanguages
-        ? qtTrId("未检测到可用的 Windows OCR 语言包。请安装语言组件后重新检测。")
-        : !preserved
-            ? qtTrId("所选语言包已不可用，请选择可用语言后重试。")
-            : qtTrId("已检测到 %1 个 OCR 语言包，可在本机离线识别。")
-                  .arg(m_language->count() - 1));
+    if (!m_hasLanguages)
+        setMessage(Tone::Warning, qtTrId("未检测到可用的 Windows OCR 语言包。请安装语言组件后重新检测。"));
+    else if (!preserved)
+        setMessage(Tone::Warning, qtTrId("所选语言包已不可用，请选择可用语言后重试。"));
+    else
+        setMessage(Tone::Success, qtTrId("已检测到 %1 个 OCR 语言包，可在本机离线识别。")
+                                      .arg(m_language->count() - 1));
     updateControls();
 }
 
@@ -181,7 +334,11 @@ void OcrDialog::updateControls() {
     m_recognize->setEnabled(!busy && m_hasLanguages && !m_image.isNull());
     m_refresh->setEnabled(!busy);
     m_install->setEnabled(!busy);
-    m_guidance->setVisible(!m_hasLanguages);
+    m_recognize->setText(busy ? qtTrId("识别中…")
+                         : m_state == State::Error && m_ranOnce ? qtTrId("重试")
+                         : m_ranOnce ? qtTrId("重新识别") : qtTrId("开始识别"));
+    m_skeleton->setVisible(busy);
+    if (busy) m_skeleton->setGeometry(m_text->viewport()->rect());
     m_text->setReadOnly(busy);
     const bool hasText = !m_text->toPlainText().trimmed().isEmpty();
     m_copy->setEnabled(!busy && hasText);
@@ -206,8 +363,9 @@ void OcrDialog::startRecognition() {
     const QString language = m_language->currentData().toString();
     const auto recognize = m_backend.recognize;
     m_state = State::Recognizing;
+    m_ranOnce = true;
     updateControls();
-    m_status->setText(qtTrId("正在离线识别…"));
+    setMessage(Tone::Busy, qtTrId("正在离线识别…"));
     m_watcher.setFuture(QtConcurrent::run(&m_pool, [image, language, recognize]() {
         janus::base::HeavyWorkPermit permit;
         try {
@@ -229,7 +387,7 @@ void OcrDialog::applyResult(const OcrResult& result) {
         refreshLanguages();
         if (m_hasLanguages) {
             m_state = State::Error;
-            m_status->setText(result.error);
+            setMessage(Tone::Danger, result.error);
         }
         updateControls();
         return;
@@ -239,10 +397,10 @@ void OcrDialog::applyResult(const OcrResult& result) {
     m_text->setPlainText(result.text);
     const bool hasText = !result.text.trimmed().isEmpty();
     updateControls();
-    m_status->setText(hasText
-        ? qtTrId("识别完成：%1 行。数据未离开本机。")
-              .arg(result.lines.size())
-        : qtTrId("识别完成，但没有发现文字。"));
+    if (hasText)
+        setMessage(Tone::Success, qtTrId("识别完成：%1 行。数据未离开本机。").arg(result.lines.size()));
+    else
+        setMessage(Tone::Info, qtTrId("识别完成，但没有发现文字。"));
 }
 
 void OcrDialog::saveText() {

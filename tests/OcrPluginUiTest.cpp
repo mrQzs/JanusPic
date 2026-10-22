@@ -85,14 +85,14 @@ private slots:
             QStringLiteral("ocrRefreshLanguages"));
         auto* install = dialog->findChild<QPushButton*>(
             QStringLiteral("ocrInstallLanguage"));
-        auto* guidance = dialog->findChild<QLabel*>(
-            QStringLiteral("ocrLanguageGuidance"));
-        QVERIFY(refresh && install && guidance);
+        auto* status = dialog->findChild<QLabel*>(QStringLiteral("ocrStatus"));
+        QVERIFY(refresh && install && status);
+        QVERIFY(!install->toolTip().isEmpty());   // 安装步骤留在悬停提示 / 读屏描述
         // With no installed Windows pack the real plugin must explain setup,
         // rather than enabling a recognition action that can only fail.
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 10000);
         QCOMPARE(recognize->isEnabled(), language->count() > 1);
-        QCOMPARE(guidance->isHidden(), language->count() > 1);
+        QCOMPARE(status->text().contains(QStringLiteral("未检测到")), language->count() <= 1);
         QVERIFY(install->isEnabled());
     }
 };

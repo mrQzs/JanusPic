@@ -4123,6 +4123,16 @@
         <source></source>
         <translation>%1 %2 (%3 / %4)</translation>
     </message>
+    <message id="识别结果">
+        <location filename="../ui/src/OcrDialog.cpp"/>
+        <source></source>
+        <translation>Recognized text</translation>
+    </message>
+    <message id="识别中…">
+        <location filename="../ui/src/OcrDialog.cpp"/>
+        <source></source>
+        <translation>Recognizing…</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -9467,11 +9477,6 @@
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="51"/>
         <source></source>
         <translation>Recognition Language</translation>
-    </message>
-    <message id="自动（Windows 用户语言）">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="153"/>
-        <source></source>
-        <translation>Automatic (Windows user language)</translation>
     </message>
     <message id="开始识别">
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="55"/>

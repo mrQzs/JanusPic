@@ -86,7 +86,8 @@ private slots:
         QCOMPARE(stub->calls.load(), 0);
         QVERIFY(!widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
         QVERIFY(!widget<QComboBox>(dialog, "ocrLanguage")->isEnabled());
-        QVERIFY(!widget<QLabel>(dialog, "ocrLanguageGuidance")->isHidden());
+        // B4-05:安装说明不再单独成行,缺语言包由状态条说明。
+        QVERIFY(widget<QLabel>(dialog, "ocrStatus")->text().contains(QStringLiteral("未检测到")));
         QVERIFY(widget<QPushButton>(dialog, "ocrInstallLanguage")->isEnabled());
         QVERIFY(widget<QPushButton>(dialog, "ocrRefreshLanguages")->isEnabled());
         if (const QString path = qEnvironmentVariable("JANUS_SNAP_DIR"); !path.isEmpty()) {
@@ -140,7 +141,7 @@ private slots:
         QCOMPARE(text->toPlainText(), QStringLiteral("my edited draft"));
         QCOMPARE(stub->calls.load(), 0);
         QVERIFY(widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
-        QVERIFY(widget<QLabel>(dialog, "ocrLanguageGuidance")->isHidden());
+        QVERIFY(!widget<QLabel>(dialog, "ocrStatus")->text().contains(QStringLiteral("未检测到")));
         widget<QPushButton>(dialog, "ocrRecognize")->click();
         QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
         QCOMPARE(text->toPlainText(), QStringLiteral("initial text"));
@@ -266,7 +267,8 @@ private slots:
         stub->release.release();
         QTRY_COMPARE(dialog.state(), OcrDialog::State::NeedsLanguage);
         QVERIFY(!widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());
-        QVERIFY(!widget<QLabel>(dialog, "ocrLanguageGuidance")->isHidden());
+        // B4-05:安装说明不再单独成行,缺语言包由状态条说明。
+        QVERIFY(widget<QLabel>(dialog, "ocrStatus")->text().contains(QStringLiteral("未检测到")));
     }
 };
 

@@ -116,6 +116,14 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
         warnLine.setAlphaF(0.28);
         v["warning-soft"] = css(warnSoft);
         v["warning-line"] = css(warnLine);
+        // M2 状态条(OCR / 二维码等):成功、危险同法弱化底。
+        QColor okSoft = tokenColor(ThemeToken::Success, mode);
+        okSoft.setAlphaF(0.12);
+        QColor dangerSoft = tokenColor(ThemeToken::Danger, mode);
+        dangerSoft.setAlphaF(0.10);
+        v["success"] = css(tokenColor(ThemeToken::Success, mode));
+        v["success-soft"] = css(okSoft);
+        v["danger-soft"] = css(dangerSoft);
     }
     // P25 字号缩放:13px 基准 × 百分比(qRound)。应用级 QSS 的 QWidget{font-size}
     // 压过 QApplication::setFont(样式表下字体不传播),缩放必须写进样式表。
@@ -559,6 +567,27 @@ QComboBox[janusMiniSel="true"]:focus, QLineEdit[janusMiniSel="true"]:focus,
 QToolButton[janusMiniSel="true"]:focus {
     border-color: %accent-ring%;
 }
+)");
+
+    // M2 页(截图与办公):同一窗口里多个强调按钮(janusPrimary,与 :default 同画法),
+    // 以及按语气上色的状态条 janusMsg = info / success / warning / danger。
+    qss += QStringLiteral(R"(
+QPushButton[janusPrimary="true"] {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-fill-top%, stop:0.55 %accent%, stop:1 %accent-fill-bottom%);
+    color: %text-on-accent%; border-color: %accent-line%; font-weight: 600;
+}
+QPushButton[janusPrimary="true"]:hover {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-hover-top%, stop:0.55 %accent-hover%, stop:1 %accent-hover-bottom%);
+}
+QPushButton[janusPrimary="true"]:pressed { background-color: %accent-press%; }
+QPushButton[janusPrimary="true"]:disabled {
+    background-color: %surface-sunken%; color: %text-faint%; border-color: %hairline%;
+}
+QFrame[janusMsg] { border: none; border-radius: 8px; background-color: %surface-sunken%; }
+QFrame[janusMsg="success"] { background-color: %success-soft%; }
+QFrame[janusMsg="warning"] { background-color: %warning-soft%; }
+QFrame[janusMsg="danger"]  { background-color: %danger-soft%; }
+QFrame[janusMsg] QLabel { background: transparent; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

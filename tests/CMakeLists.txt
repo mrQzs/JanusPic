@@ -3337,11 +3337,13 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
     )
     target_include_directories(tOcrDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
-    target_link_libraries(tOcrDialog PRIVATE janus::janus-base
+    # B4-05 起对话框用核心令牌与图标库(状态条语气色、图标)。
+    target_link_libraries(tOcrDialog PRIVATE janus::janus-ui janus::janus-core
+        janus::janus-plugin-sdk janus::janus-base
         Qt6::Widgets Qt6::Concurrent Qt6::Test windowsapp)
     add_test(NAME OcrDialog COMMAND tOcrDialog)
     set_tests_properties(OcrDialog PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>")
 
     add_executable(tOcrPluginUi OcrPluginUiTest.cpp)
     target_link_libraries(tOcrPluginUi PRIVATE
