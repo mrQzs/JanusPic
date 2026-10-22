@@ -91,12 +91,17 @@ static void answerDeleteConfirm(bool accept) {
     QTimer::singleShot(10000, poll, &QObject::deleteLater);
 }
 
+// B2-11 品牌重命名框:主干输入框填新名(连本扩展名一起填也行)并按「重命名」。
 static void acceptNextRenameDialog(const QString& name) {
     QTimer::singleShot(0, [name] {
-        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-        if (!dialog) qFatal("expected QInputDialog");
-        dialog->setTextValue(name);
-        dialog->accept();
+        QWidget* dialog = QApplication::activeModalWidget();
+        if (!dialog || dialog->objectName() != QLatin1String("fbRenameDialog"))
+            qFatal("expected fbRenameDialog");
+        auto* stem = dialog->findChild<QLineEdit*>(QStringLiteral("renameStem"));
+        auto* accept = dialog->findChild<QPushButton*>(QStringLiteral("renameAccept"));
+        if (!stem || !accept) qFatal("rename dialog parts missing");
+        stem->setText(name);
+        accept->click();
     });
 }
 
@@ -611,6 +616,67 @@ private slots:
             5000);
         QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
         QCOMPARE(model->totalImages(), 0);
+    }
+
+    // B2-11 同名冲突:多选复制先数出冲突数,第一个冲突框就写明「共 N 个」;选「全部保留
+    // 两者」后其余冲突不再询问。
+    void batchConflictsCountAndApplyToAll() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir source(tmp.path());
+        QVERIFY(source.mkdir(QStringLiteral("target")));
+        const QDir target(source.absoluteFilePath(QStringLiteral("target")));
+        QStringList files;
+        for (const char* name : {"a.png", "b.png", "c.png"}) {
+            files << source.absoluteFilePath(QLatin1String(name));
+            writePng(files.last(), 20, 20);
+        }
+        writePng(target.absoluteFilePath(QStringLiteral("a.png")), 10, 10);
+        writePng(target.absoluteFilePath(QStringLiteral("b.png")), 10, 10);
+        m_cfg->remove(QStringLiteral("ui/general/confirmOverwrite"));
+
+        int asked = 0;
+        QString progress;
+        bool offeredAll = false;
+        FileBrowserWindow window(m_ctx);
+        window.resize(1000, 700);
+        window.setDirectory(tmp.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* grid = window.findChild<ThumbnailGridView*>();
+        auto* model = window.findChild<BrowseModel*>();
+        auto* copy = window.findChild<QAction*>(QStringLiteral("fbCopyTo"));
+        QVERIFY(grid && model && copy);
+        QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
+        grid->selectPaths(files, files.last());
+
+        QTimer poll;
+        poll.setInterval(10);
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            QWidget* dialog = QApplication::activeModalWidget();
+            if (!dialog || dialog->objectName() != QLatin1String("fbTransferConflict")) return;
+            ++asked;
+            if (auto* body = dialog->findChild<QLabel*>(QStringLiteral("conflictBody")))
+                progress = body->text();
+            auto* keepAll = dialog->findChild<QPushButton*>(QStringLiteral("conflictKeepAll"));
+            offeredAll = keepAll != nullptr;
+            if (keepAll) keepAll->click(); else dialog->close();
+        });
+        poll.start();
+        acceptNextDirectoryDialog(target.path());
+        copy->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            QFileInfo::exists(target.absoluteFilePath(QStringLiteral("a (1).png")))
+                && QFileInfo::exists(target.absoluteFilePath(QStringLiteral("b (1).png")))
+                && QFileInfo::exists(target.absoluteFilePath(QStringLiteral("c.png"))),
+            5000);
+        poll.stop();
+        QCOMPARE(asked, 1);
+        QVERIFY(offeredAll);
+        QVERIFY2(progress.contains(QStringLiteral("3 个文件"))
+                     && progress.contains(QStringLiteral("共 2 个")), qPrintable(progress));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            5000);
     }
 
     void currentFileOperationsRespectCancel_data() {

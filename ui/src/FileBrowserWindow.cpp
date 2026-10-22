@@ -5,6 +5,7 @@
 #include "ArchiveTreePanel.h"
 #include "BreadcrumbBar.h"
 #include "ConfirmDialog.h"
+#include "FileOpDialogs.h"
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
 #include "NavigationHistory.h"
@@ -376,10 +377,18 @@ QString backupAside(const QString& target) {
 
 enum class ConflictPolicy { Ask, OverwriteAll, KeepAll };
 
+// 一批复制 / 移动里的冲突计数:进度句「这是第 k 个冲突(共 N 个)」与「全部」两键用。
+struct ConflictBatch {
+    bool move = false;
+    int  files = 0;
+    int  total = 0;   // 规划前数出的同名数
+    int  asked = 0;
+};
+
 QString resolveTransferTarget(QWidget* parent, janus::base::IConfigStore* config,
                               const QString& dirPath, const QFileInfo& source,
-                              ConflictPolicy& policy, bool* overwrite,
-                              bool* cancelled) {
+                              ConflictPolicy& policy, ConflictBatch& batch,
+                              bool* overwrite, bool* cancelled) {
     *overwrite = false;
     *cancelled = false;
     const QString target = QDir(dirPath).absoluteFilePath(source.fileName());
@@ -394,27 +403,29 @@ QString resolveTransferTarget(QWidget* parent, janus::base::IConfigStore* config
         return target;
     }
 
-    QMessageBox box(QMessageBox::Question, QObject::tr("目标已存在"),
-                    QObject::tr("“%1”已存在。要覆盖它还是保留两者？")
-                        .arg(source.fileName()),
-                    QMessageBox::Yes | QMessageBox::YesToAll
-                        | QMessageBox::No | QMessageBox::NoToAll
-                        | QMessageBox::Cancel,
-                    parent);
+    // B2-11 同名冲突框(与主窗口同一个):两张卡片对照,后面还有冲突才给「全部」两键。
+    ++batch.asked;
+    janus::ui::ConflictDialog::Spec spec;
+    spec.folder = dirPath;
+    spec.existing = {qtTrId("目标文件夹中已有"), target, {}, {}};
+    spec.incoming = {batch.move ? qtTrId("正在移动") : qtTrId("正在复制"),
+                     source.filePath(), {}, {}};
+    if (batch.files > 1)
+        spec.progress = janus::ui::conflictProgressText(batch.move, batch.files, batch.asked,
+                                                        std::max(batch.total, batch.asked));
+    spec.remaining = std::max(0, batch.total - batch.asked);
+    janus::ui::ConflictDialog box(spec, janus::ui::themeModeOf(parent), parent);
     box.setObjectName(QStringLiteral("fbTransferConflict"));
-    box.button(QMessageBox::Yes)->setText(QObject::tr("覆盖"));
-    box.button(QMessageBox::YesToAll)->setText(QObject::tr("全部覆盖"));
-    box.button(QMessageBox::No)->setText(QObject::tr("保留两者"));
-    box.button(QMessageBox::NoToAll)->setText(QObject::tr("全部保留两者"));
-    box.setDefaultButton(QMessageBox::No);
-    const auto answer = QMessageBox::StandardButton(box.exec());
-    if (answer == QMessageBox::Cancel) {
+    box.exec();
+    const auto choice = box.choice();
+    if (choice == janus::ui::ConflictDialog::Choice::Cancel) {
         *cancelled = true;
         return {};
     }
-    if (answer == QMessageBox::YesToAll) policy = ConflictPolicy::OverwriteAll;
-    if (answer == QMessageBox::NoToAll) policy = ConflictPolicy::KeepAll;
-    if (answer == QMessageBox::Yes || answer == QMessageBox::YesToAll) {
+    const bool overwriteThis = choice == janus::ui::ConflictDialog::Choice::Overwrite;
+    if (box.applyToAll())
+        policy = overwriteThis ? ConflictPolicy::OverwriteAll : ConflictPolicy::KeepAll;
+    if (overwriteThis) {
         *overwrite = true;
         return target;
     }
@@ -722,53 +733,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (files.size() != 1) return;
         const QFileInfo source(files.first().path);
 
-        QInputDialog dialog(this);
+        // B2-11:与主窗口同一个重命名框(扩展名固定,不合法 / 同名就留在框里改)。
+        RenameDialog dialog(source.filePath(), themeModeOf(this), this);
         dialog.setObjectName(QStringLiteral("fbRenameDialog"));
-        dialog.setWindowTitle(tr("重命名"));
-        dialog.setLabelText(tr("新文件名："));
-        dialog.setTextValue(source.fileName());
         if (dialog.exec() != QDialog::Accepted) return;
-        const QString name = dialog.textValue().trimmed();
-        static const QRegularExpression badChars(
-            QStringLiteral("[\\x00-\\x1f\\\\/:*?\"<>|]"));
-        static const QRegularExpression reserved(
-            QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\.|$)"),
-            QRegularExpression::CaseInsensitiveOption);
-        if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")
-            || name.endsWith(QLatin1Char('.')) || badChars.match(name).hasMatch()
-            || reserved.match(name).hasMatch()) {
-            QMessageBox::warning(this, tr("重命名"), tr("文件名无效。"));
-            return;
-        }
+        const QString name = dialog.newFileName();
         if (name == source.fileName()) return;
-        if (QFileInfo(name).suffix().compare(source.suffix(), Qt::CaseInsensitive) != 0) {
-            if (QMessageBox::question(
-                    this, tr("更改扩展名"),
-                    tr("更改扩展名后，文件可能无法在看图窗中打开。继续吗？"),
-                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                != QMessageBox::Yes)
-                return;
-        }
         const QString target = source.dir().absoluteFilePath(name);
-        const bool caseOnly = QString::compare(source.fileName(), name,
-                                               Qt::CaseInsensitive) == 0;
-        if (!caseOnly && QFileInfo::exists(target)) {
-            QMessageBox::warning(this, tr("重命名"),
-                                 tr("“%1”已存在，不会覆盖。").arg(name));
-            return;
-        }
-        if (caseOnly) {
-            const QStringList names = QDir(source.absolutePath()).entryList(
-                QDir::Files | QDir::Hidden | QDir::System);
-            for (const QString& existing : names) {
-                if (existing != source.fileName()
-                    && QString::compare(existing, name, Qt::CaseInsensitive) == 0) {
-                    QMessageBox::warning(this, tr("重命名"),
-                                         tr("“%1”已存在，不会覆盖。").arg(name));
-                    return;
-                }
-            }
-        }
 
         if (!confirmAffectedDocument(d->ctx, {source.filePath()})
             || !QFileInfo(source.filePath()).isFile()) return;
@@ -814,6 +785,12 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         }
 
         ConflictPolicy policy = ConflictPolicy::Ask;
+        ConflictBatch batch;
+        batch.move = move;
+        batch.files = int(files.size());
+        for (const auto& entry : files)
+            if (QFileInfo::exists(QDir(dir).absoluteFilePath(QFileInfo(entry.path).fileName())))
+                ++batch.total;
         QVector<BrowserFileJob> jobs;
         jobs.reserve(files.size());
         for (const auto& entry : files) {
@@ -821,7 +798,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             bool overwrite = false;
             bool cancelled = false;
             const QString target = resolveTransferTarget(
-                this, config, dir, source, policy, &overwrite, &cancelled);
+                this, config, dir, source, policy, batch, &overwrite, &cancelled);
             if (cancelled) return;   // 预规划阶段尚未写盘，取消即整批零动作
             if (!target.isEmpty()) jobs.push_back({source.filePath(), target, overwrite});
         }

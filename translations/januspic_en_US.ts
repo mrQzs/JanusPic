@@ -4339,6 +4339,126 @@
         <source></source>
         <translation>Not rated</translation>
     </message>
+    <message id="重命名「%1」">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Rename “%1”</translation>
+    </message>
+    <message id="新文件名">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>New file name</translation>
+    </message>
+    <message id="扩展名保持不变">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>The extension stays the same</translation>
+    </message>
+    <message id="把选中的 %1 个文件移动到…">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Move the %1 selected files to…</translation>
+    </message>
+    <message id="把选中的 %1 个文件复制到…">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Copy the %1 selected files to…</translation>
+    </message>
+    <message id="把「%1」移动到…">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Move “%1” to…</translation>
+    </message>
+    <message id="把「%1」复制到…">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Copy “%1” to…</translation>
+    </message>
+    <message id="复制或移动">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Copy or move</translation>
+    </message>
+    <message id="压缩包里的图片是临时副本，不能移动">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Images inside an archive are temporary copies and can’t be moved</translation>
+    </message>
+    <message id="目标文件夹">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Destination folder</translation>
+    </message>
+    <message id="复制">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Copy</translation>
+    </message>
+    <message id="移动">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Move</translation>
+    </message>
+    <message id="「%1」中已有同名文件">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>“%1” already has a file with this name</translation>
+    </message>
+    <message id="正在移动 %1 个文件，这是第 %2 个冲突（共 %3 个）。">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Moving %1 files: conflict %2 of %3.</translation>
+    </message>
+    <message id="正在复制 %1 个文件，这是第 %2 个冲突（共 %3 个）。">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Copying %1 files: conflict %2 of %3.</translation>
+    </message>
+    <message id="全部覆盖">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Overwrite all</translation>
+    </message>
+    <message id="其余 %1 个冲突也覆盖">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Also overwrite the other %1 conflicts</translation>
+    </message>
+    <message id="全部保留两者">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Keep both for all</translation>
+    </message>
+    <message id="其余 %1 个冲突也保留两者">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>Also keep both for the other %1 conflicts</translation>
+    </message>
+    <message id="新文件自动编号，原文件不动">
+        <location filename="../ui/src/FileOpDialogs.cpp"/>
+        <source></source>
+        <translation>The new file gets a number; the existing file stays as it is</translation>
+    </message>
+    <message id="目标文件夹中已有">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Already in the destination</translation>
+    </message>
+    <message id="正在移动">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Moving</translation>
+    </message>
+    <message id="正在复制">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Copying</translation>
+    </message>
+    <message id="正在保存">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Saving</translation>
+    </message>
     <message id="关于 JanusPic">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="82"/>
         <location filename="../ui/src/MainWindow.cpp" line="3946"/>
@@ -4556,24 +4676,12 @@
         <source></source>
         <translation>Set as the Windows lock screen background</translation>
     </message>
-    <message id="目标已存在">
-        <location filename="../ui/src/MainWindow.cpp" line="5014"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5329"/>
-        <source></source>
-        <translation>Target already exists</translation>
-    </message>
-    <message id="「%1」已存在。%2覆盖它,还是保留两者(自动编号)?">
-        <location filename="../ui/src/MainWindow.cpp" line="5015"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5330"/>
-        <source></source>
-        <translation>“%1” already exists.%2Overwrite it or keep both (automatically numbered)?</translation>
-    </message>
     <message id="覆盖">
         <location filename="../ui/src/MainWindow.cpp" line="5020"/>
         <location filename="../ui/src/MainWindow.cpp" line="5334"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="518"/>
         <source></source>
-        <translation>Coverage</translation>
+        <translation>Overwrite</translation>
     </message>
     <message id="保留两者">
         <location filename="../ui/src/MainWindow.cpp" line="5022"/>
@@ -4661,11 +4769,6 @@
         <source></source>
         <translation>Saved (private metadata cleared): %1</translation>
     </message>
-    <message id="新文件名：">
-        <location filename="../ui/src/MainWindow.cpp" line="5128"/>
-        <source></source>
-        <translation>New file name:</translation>
-    </message>
     <message id="文件名不能为空。">
         <location filename="../ui/src/MainWindow.cpp" line="5147"/>
         <source></source>
@@ -4685,16 +4788,6 @@
         <location filename="../ui/src/MainWindow.cpp" line="5170"/>
         <source></source>
         <translation>&quot;%1&quot; is a Windows reserved device name and cannot be used as a file name.</translation>
-    </message>
-    <message id="更改扩展名">
-        <location filename="../ui/src/MainWindow.cpp" line="5176"/>
-        <source></source>
-        <translation>Change extension</translation>
-    </message>
-    <message id="把扩展名从「.%1」改为「.%2」后，文件可能无法在看图窗打开。%3确定更改吗？">
-        <location filename="../ui/src/MainWindow.cpp" line="5177"/>
-        <source></source>
-        <translation>Changing the extension from “.%1” to “.%2” may prevent the viewer from opening the file.%3Continue?</translation>
     </message>
     <message id="「%1」已存在，不会覆盖，请换一个名字。">
         <location filename="../ui/src/MainWindow.cpp" line="5193"/>
@@ -10373,39 +10466,6 @@
     </message>
 </context>
 <context>
-    <name>QObject</name>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="395"/>
-        <source>目标已存在</source>
-        <translation>Target already exists</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="396"/>
-        <source>“%1”已存在。要覆盖它还是保留两者？</source>
-        <translation>&quot;%1&quot; already exists. Do you want to overwrite it or keep both?</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="403"/>
-        <source>覆盖</source>
-        <translation>Coverage</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="404"/>
-        <source>全部覆盖</source>
-        <translation>Cover all</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="405"/>
-        <source>保留两者</source>
-        <translation>Keep both</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="406"/>
-        <source>全部保留两者</source>
-        <translation>Keep both</translation>
-    </message>
-</context>
-<context>
     <name>WindowsLockScreenController</name>
     <message>
         <location filename="../ui/src/WindowsLockScreenController.cpp" line="173"/>
@@ -10636,40 +10696,6 @@
         <location filename="../ui/src/FileBrowserWindow.cpp" line="712"/>
         <source>重命名…</source>
         <translation>Rename…</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="725"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="738"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="754"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="764"/>
-        <source>重命名</source>
-        <translation>Rename</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="726"/>
-        <source>新文件名：</source>
-        <translation>New file name:</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="738"/>
-        <source>文件名无效。</source>
-        <translation>The file name is invalid.</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="744"/>
-        <source>更改扩展名</source>
-        <translation>Change extension</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="745"/>
-        <source>更改扩展名后，文件可能无法在看图窗中打开。继续吗？</source>
-        <translation>After changing the extension, the file may not be opened in the figure view window. Continue?</translation>
-    </message>
-    <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="755"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="765"/>
-        <source>“%1”已存在，不会覆盖。</source>
-        <translation>&quot;%1&quot; already exists and will not be overwritten.</translation>
     </message>
     <message>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="780"/>

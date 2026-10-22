@@ -2392,7 +2392,11 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.cpp   # F27 片3:视频队列
     ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp       # B2-11 品牌对话框骨架
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp     # B2-11 删除确认
+    ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.cpp     # B2-11 重命名 / 同名冲突
+    ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.h
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
@@ -2937,6 +2941,8 @@ set_tests_properties(AboutDialog PROPERTIES
 add_executable(tConfirmDialog
     ConfirmDialogTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
@@ -2957,6 +2963,34 @@ target_link_libraries(tConfirmDialog PRIVATE
 add_test(NAME ConfirmDialog COMMAND tConfirmDialog)
 set_tests_properties(ConfirmDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# B2-11 文件操作:直编重命名 / 复制移动 / 同名冲突对话框与共用校验,驱动即时校验、
+# 最近目标记忆、分段切换、冲突「全部」两键与后台缩略(offscreen)。
+add_executable(tFileOpDialogs
+    FileOpDialogsTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_compile_definitions(tFileOpDialogs PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tFileOpDialogs PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tFileOpDialogs PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
+add_test(NAME FileOpDialogs COMMAND tFileOpDialogs)
+set_tests_properties(FileOpDialogs PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 # B1-03 应用图标 / 文件类型图标:从源码树读 ICO,逐帧核对来源(金属 / 扁平 / 简化标志)。
 add_executable(tBrandIcons BrandIconsTest.cpp)

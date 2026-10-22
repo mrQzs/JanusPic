@@ -1,8 +1,7 @@
 #pragma once
 
-#include "janus/plugin/ThemeTypes.h"
+#include "BrandDialog.h"
 
-#include <QDialog>
 #include <QStringList>
 
 class QCheckBox;
@@ -11,13 +10,12 @@ namespace janus::base { class IConfigStore; }
 
 namespace janus::ui {
 
-// 文件操作确认(设计稿 B2-11):无边框品牌对话框——金属标题栏 + 语气图块(危险 / 警示)
-// + 标题句 + 可选说明 + 可选复选框 + 取消 / 确认。危险确认键是描边 + 警示图标 + 文字,
-// 不做实心按钮(简报 §2.7 第 5 条)。说明只在有信息量时写(AGENTS.md 规则 6)。
-class ConfirmDialog final : public QDialog {
+// 文件操作确认(设计稿 B2-11):品牌对话框骨架 + 语气图块(危险 / 警示)+ 标题句 + 可选
+// 说明 + 可选复选框 + 取消 / 确认。危险确认键是描边 + 警示图标 + 文字。
+class ConfirmDialog final : public BrandDialog {
     Q_OBJECT
 public:
-    enum class Tone { Danger, Warning };
+    using Tone = BrandDialog::Tone;
     struct Spec {
         QString title;                   // 标题栏
         QString heading;                 // 标题句
@@ -33,11 +31,7 @@ public:
 
     bool isChecked() const;
 
-protected:
-    void paintEvent(QPaintEvent* event) override;
-
 private:
-    janus::plugin::ThemeMode m_mode;
     QCheckBox* m_check = nullptr;
 };
 

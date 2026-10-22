@@ -24,6 +24,7 @@
 #include "AboutDialog.h"
 #include "ConfirmDialog.h"
 #include "CullStore.h"
+#include "FileOpDialogs.h"
 #include "RatingStars.h"
 #include "MetalBar.h"
 #include "WindowControls.h"
@@ -5448,27 +5449,27 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     QString saved;
     bool cancelled = false;
     if (QFileInfo::exists(target) && confirmOverwrite) {
-        QMessageBox box(QMessageBox::Question, qtTrId("目标已存在"),
-                        qtTrId("「%1」已存在。%2覆盖它,还是保留两者(自动编号)?")
-                            .arg(QFileInfo(target).fileName(),
-                                 QStringLiteral("\n")),
-                        QMessageBox::NoButton, this);
+        // B2-11 同名冲突框:右卡是内存里待保存的这张(编辑结果),不是盘上的原文件。
+        ConflictDialog::Spec spec;
+        spec.folder = dirPath;
+        spec.existing = {qtTrId("目标文件夹中已有"), target, {}, {}};
+        spec.incoming = {qtTrId("正在保存"), {}, img, QFileInfo(target).fileName()};
+        ConflictDialog box(spec, chromeThemeMode(), this);
         box.setObjectName(QStringLiteral("quickSaveOverwriteBox"));
-        auto* overwriteBtn = box.addButton(qtTrId("覆盖"),
-                                           QMessageBox::AcceptRole);
-        auto* keepBothBtn  = box.addButton(qtTrId("保留两者"),
-                                           QMessageBox::ActionRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(keepBothBtn);
         box.exec();
         if (!m_editorSession->isCurrent(expected, doc->stateRevision())) return;
-        if (box.clickedButton() == overwriteBtn)
+        switch (box.choice()) {
+        case ConflictDialog::Choice::Overwrite:
             saved = core::QuickSaver::saveTo(img, target);
-        else if (box.clickedButton() == keepBothBtn)
+            break;
+        case ConflictDialog::Choice::KeepBoth:
             saved = core::QuickSaver::save(
                 img, dirPath, fi.completeBaseName(), outputSuffix);
-        else
+            break;
+        case ConflictDialog::Choice::Cancel:
             cancelled = true;
+            break;
+        }
     } else {
         saved = core::QuickSaver::save(
             img, dirPath, fi.completeBaseName(), outputSuffix);
@@ -5549,7 +5550,7 @@ void MainWindow::onDeleteCurrent() {
     scheduleFileOperationRetries(this, 9, std::move(attempt), std::move(complete));
 }
 
-// 片F2a:重命名当前文件(F2)。QInputDialog 预填当前名并选中主干;校验空名/
+// 片F2a:重命名当前文件(F2)。RenameDialog 预填主干并全选;校验空名/
 // 非法字符/同名(P10「永不覆盖」契约:同名一律拒绝,仅大小写调整放行)。
 // 执行对齐 A5:先关文档释放句柄,QFile::rename 带短重试,失败重开原图;
 // 成功无缝切到新路径——P13d 视图记忆先迁移到新键,opened 事件里
@@ -5563,93 +5564,15 @@ void MainWindow::onRenameCurrent() {
     const auto expected = m_editorSession->version();
 
     const QFileInfo fi(path);
-    QInputDialog dlg(this);
+    // B2-11:品牌重命名框。只改主干,扩展名固定(改扩展名不会转换格式);空名 / 非法
+    // 字符 / 结尾点 / 保留设备名即时提示,同名(含大小写敏感目录)在按「重命名」时查,
+    // 不合法就留在框里改——都在关文档前拦下(P10「永不覆盖」契约不变)。
+    RenameDialog dlg(path, chromeThemeMode(), this);
     dlg.setObjectName(QStringLiteral("renameInputDialog"));
-    dlg.setWindowTitle(qtTrId("重命名"));
-    dlg.setLabelText(qtTrId("新文件名："));
-    dlg.setInputMode(QInputDialog::TextInput);
-    dlg.setTextValue(fi.fileName());
-    // QInputDialog 打开默认全选;改为仅选中主干(不含扩展名),直接输入即换名
-    // 不动后缀。singleShot(0) 在 exec 事件循环内执行,晚于其自身的全选。
-    if (const int stemLen = fi.completeBaseName().size(); stemLen > 0) {
-        QPointer<QInputDialog> dp(&dlg);
-        QTimer::singleShot(0, &dlg, [dp, stemLen] {
-            if (!dp) return;
-            if (auto* edit = dp->findChild<QLineEdit*>())
-                edit->setSelection(0, stemLen);
-        });
-    }
     if (dlg.exec() != QDialog::Accepted) return;
-
-    const QString newName = dlg.textValue().trimmed();
+    const QString newName = dlg.newFileName();
     if (newName == fi.fileName()) return;   // 名字未变:静默返回
-    if (newName.isEmpty()) {
-        QMessageBox::warning(this, qtTrId("重命名"),
-                             qtTrId("文件名不能为空。"));
-        return;
-    }
-    // Windows 文件名非法字符;含路径分隔符也在内,输入只允许纯文件名。
-    static const QRegularExpression kBadFsChars(QStringLiteral("[\\\\/:*?\"<>|]"));
-    if (newName.contains(kBadFsChars)) {
-        QMessageBox::warning(this, qtTrId("重命名"),
-            qtTrId("文件名不能包含以下字符：\\ / : * ? \" < > |"));
-        return;
-    }
-    // Codex 中级项:Windows 结尾点会被系统静默剥离(名不符),保留设备名
-    // (CON/PRN/AUX/NUL/COM1-9/LPT1-9,带任意扩展名同病)会一路走到
-    // close+rename 才泛化失败——都在关文档前预检拒绝。
-    if (newName.endsWith(QLatin1Char('.'))) {
-        QMessageBox::warning(this, qtTrId("重命名"),
-            qtTrId("文件名不能以点结尾。"));
-        return;
-    }
-    static const QRegularExpression kReservedNames(
-        QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\.|$)"),
-        QRegularExpression::CaseInsensitiveOption);
-    if (kReservedNames.match(newName).hasMatch()) {
-        QMessageBox::warning(this, qtTrId("重命名"),
-            qtTrId("「%1」是 Windows 保留设备名，不能用作文件名。").arg(newName));
-        return;
-    }
-    // Codex 中级项:更改扩展名后看图窗可能无法再打开(导航按扩展过滤),
-    // 对齐主流看图器弹确认,默认「否」。
-    if (QFileInfo(newName).suffix().toLower() != fi.suffix().toLower()) {
-        QMessageBox extBox(QMessageBox::Question, qtTrId("更改扩展名"),
-            qtTrId("把扩展名从「.%1」改为「.%2」后，文件可能无法在看图窗打开。"
-                   "%3确定更改吗？")
-                .arg(fi.suffix(), QFileInfo(newName).suffix(),
-                     QStringLiteral("\n")),
-            QMessageBox::Yes | QMessageBox::No, this);
-        extBox.setObjectName(QStringLiteral("renameExtChangeBox"));
-        extBox.setDefaultButton(QMessageBox::No);
-        if (extBox.exec() != QMessageBox::Yes) return;
-    }
     const QString newPath = fi.absolutePath() + QLatin1Char('/') + newName;
-    // 仅大小写变化在 Windows 常规卷上仍是同一文件,放行(QFileInfo::exists 对
-    // 其恒真,不能当冲突);其余同名一律拒绝,不提供覆盖。
-    const bool caseOnly =
-        QString::compare(newName, fi.fileName(), Qt::CaseInsensitive) == 0;
-    if (!caseOnly && QFileInfo::exists(newPath)) {
-        QMessageBox::warning(this, qtTrId("重命名"),
-            qtTrId("「%1」已存在，不会覆盖，请换一个名字。").arg(newName));
-        return;
-    }
-    // Codex 中级项:目录开了 per-directory 大小写敏感(WSL 场景)时,仅大小写
-    // 不同的两个文件可并存。用目录实名列表精确判定:存在「不敏感同名但实名
-    // 不是源自己」的文件即冲突。(不用 canonicalFilePath——Windows 上它保留
-    // 查询串的文件名大小写,无法区分自身与并存文件。)
-    if (caseOnly) {
-        const QStringList names = QDir(fi.absolutePath())
-            .entryList(QDir::Files | QDir::Hidden | QDir::System);
-        for (const QString& n : names) {
-            if (QString::compare(n, newName, Qt::CaseInsensitive) == 0
-                && n != fi.fileName()) {
-                QMessageBox::warning(this, qtTrId("重命名"),
-                    qtTrId("「%1」已存在，不会覆盖，请换一个名字。").arg(newName));
-                return;
-            }
-        }
-    }
 
     if (!m_editorSession->isCurrent(expected, doc->stateRevision())
         || !confirmLeaveEditedImage()) return;
@@ -5682,32 +5605,43 @@ void MainWindow::onRenameCurrent() {
     scheduleFileOperationRetries(this, 9, std::move(attempt), std::move(complete));
 }
 
-// 片F2b:目录选择对话框,复制/移动共用「上次目标」记忆(轮流整理到同一
-// 相册目录是主用法),存 ui/file/lastCopyTargetDir。
-QString MainWindow::pickTransferDir(const QString& title) {
-    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
-    const QString last = cfg
-        ? cfg->get(QStringLiteral("ui/file/lastCopyTargetDir"), QString{}).toString()
-        : QString{};
-    const QString dir = QFileDialog::getExistingDirectory(this, title, last);
-    if (!dir.isEmpty() && cfg)
-        cfg->set(QStringLiteral("ui/file/lastCopyTargetDir"), dir);
-    return dir;
-}
-
-void MainWindow::onCopyToFolder() {
-    auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    if (!doc || !doc->isOpen()) return;
-    const QString dir = pickTransferDir(qtTrId("复制到文件夹"));
-    if (!dir.isEmpty()) copyCurrentTo(dir);
-}
+void MainWindow::onCopyToFolder() { runTransferDialog(false); }
 
 void MainWindow::onMoveToFolder() {
     if (m_editPromptActive || m_saveInProgress) return;
+    runTransferDialog(true);
+}
+
+// B2-11:复制 / 移动共用一个对话框(分段切换),列出最近目标(轮流整理到同几个相册
+// 目录是主用法,存 ui/file/recentTargetDirs)。压缩包内只能复制(当前图是临时副本)。
+// 移动的前置条件(没有进行中的编辑提示 / 保存)按确认时选中的操作再查一次:从「复制」
+// 打开再切到「移动」也不能绕过。
+void MainWindow::runTransferDialog(bool move) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen()) return;
-    const QString dir = pickTransferDir(qtTrId("移动到文件夹"));
-    if (!dir.isEmpty()) moveCurrentTo(dir);
+    const QString src = doc->currentPath();
+    if (src.isEmpty()) return;
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const QFileInfo si(src);
+    TransferDialog::Spec spec;
+    spec.names = {si.fileName()};
+    spec.sourceDir = si.absolutePath();
+    spec.allowMove = m_moveToAct && m_moveToAct->isEnabled();
+    spec.move = move;
+    spec.targets = recentTransferTargets(cfg, spec.sourceDir);
+    TransferDialog dlg(spec, chromeThemeMode(), this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    // 对话框开着时当前图可能已换(外部删除 / 监视刷新):不对另一张图动手。
+    if (!doc->isOpen() || doc->currentPath() != src) return;
+    const QString dir = dlg.targetDir();
+    rememberTransferTarget(cfg, dir);
+    if (dlg.isMove()) {
+        if (m_editPromptActive || m_saveInProgress || !m_moveToAct || !m_moveToAct->isEnabled())
+            return;
+        moveCurrentTo(dir);
+    } else {
+        copyCurrentTo(dir);
+    }
 }
 
 // 片F2b:目标目录守卫——不存在或就是源所在目录时提示并拒绝,复制/移动
@@ -5757,7 +5691,7 @@ QString backupAside(const QString& target) {
 // resolveOutputPath 的 baseName+"."+suffix 拼接前提成立。
 QString MainWindow::resolveTransferTarget(const QString& dirPath,
                                           const QFileInfo& srcInfo,
-                                          bool* overwrite) {
+                                          bool move, bool* overwrite) {
     if (overwrite) *overwrite = false;
     const QString target = QDir(dirPath).absoluteFilePath(srcInfo.fileName());
     if (!QFileInfo::exists(target)) return target;
@@ -5767,23 +5701,25 @@ QString MainWindow::resolveTransferTarget(const QString& dirPath,
     if (!confirmOverwrite)
         return core::QuickSaver::resolveOutputPath(
             dirPath, srcInfo.completeBaseName(), srcInfo.suffix());
-    QMessageBox box(QMessageBox::Question, qtTrId("目标已存在"),
-                    qtTrId("「%1」已存在。%2覆盖它,还是保留两者(自动编号)?")
-                        .arg(srcInfo.fileName(), QStringLiteral("\n")),
-                    QMessageBox::NoButton, this);
+    // B2-11 同名冲突:两张卡片对照已有文件与正在复制 / 移动的文件(缩略、尺寸、
+    // 大小、时间),默认保留两者。单个文件没有「全部」两键。
+    ConflictDialog::Spec spec;
+    spec.folder = dirPath;
+    spec.existing = {qtTrId("目标文件夹中已有"), target, {}, {}};
+    spec.incoming = {move ? qtTrId("正在移动") : qtTrId("正在复制"), srcInfo.filePath(), {}, {}};
+    ConflictDialog box(spec, chromeThemeMode(), this);
     box.setObjectName(QStringLiteral("fileOpsOverwriteBox"));
-    auto* overwriteBtn = box.addButton(qtTrId("覆盖"), QMessageBox::AcceptRole);
-    auto* keepBothBtn  = box.addButton(qtTrId("保留两者"), QMessageBox::ActionRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(keepBothBtn);
     box.exec();
-    if (box.clickedButton() == overwriteBtn) {
+    switch (box.choice()) {
+    case ConflictDialog::Choice::Overwrite:
         if (overwrite) *overwrite = true;
         return target;
-    }
-    if (box.clickedButton() == keepBothBtn)
+    case ConflictDialog::Choice::KeepBoth:
         return core::QuickSaver::resolveOutputPath(
             dirPath, srcInfo.completeBaseName(), srcInfo.suffix());
+    case ConflictDialog::Choice::Cancel:
+        break;
+    }
     return {};   // 取消
 }
 
@@ -5798,7 +5734,7 @@ bool MainWindow::copyCurrentTo(const QString& dirPath) {
     const QFileInfo si(src);
     if (!guardTransferDir(dirPath, si, qtTrId("复制到文件夹"))) return false;
     bool overwrite = false;
-    const QString target = resolveTransferTarget(dirPath, si, &overwrite);
+    const QString target = resolveTransferTarget(dirPath, si, false, &overwrite);
     if (target.isEmpty()) return false;   // 取消
     QString backup;
     if (overwrite) {
@@ -5842,7 +5778,7 @@ bool MainWindow::moveCurrentTo(const QString& dirPath) {
     const QFileInfo si(src);
     if (!guardTransferDir(dirPath, si, qtTrId("移动到文件夹"))) return false;
     bool overwrite = false;
-    const QString target = resolveTransferTarget(dirPath, si, &overwrite);
+    const QString target = resolveTransferTarget(dirPath, si, true, &overwrite);
     if (target.isEmpty()) return false;
     if (!m_editorSession->isCurrent(expected, doc->stateRevision())
         || !confirmLeaveEditedImage()) return false;
