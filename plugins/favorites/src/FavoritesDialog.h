@@ -6,7 +6,11 @@
 #include <QThreadPool>
 
 class FavoritesStore;
+class QFrame;
+class QLabel;
 class QListWidget;
+class QPushButton;
+class QStackedWidget;
 class QTabBar;
 
 namespace janus::core { class ICoreContext; }
@@ -24,10 +28,27 @@ public:
     void reload();   // 重新从 store 拉取列表（toggle 后插件调用）
 
 private:
+    QString activeCollection() const;   // 当前 tab 的收藏集名(空 = 全部)
+    void updateCounts();                // 工具条右侧「N 项 · 已选 M」与移除钮
+    void relocateMissing();             // 在用户选的文件夹里按文件名找回失效项
+    void showNotice(const QString& text, const QString& folder);   // 导出成功的轻提示
+
     FavoritesStore*            m_store = nullptr;
     janus::core::ICoreContext* m_ctx   = nullptr;
     QListWidget*               m_list  = nullptr;
     QTabBar*                   m_tabs  = nullptr;   // P02 收藏集
+    QStackedWidget*            m_body  = nullptr;   // 网格 / 空收藏集
+    QLabel*                    m_empty = nullptr;
+    QFrame*                    m_broken = nullptr;  // B5-09 失效条目横幅
+    QLabel*                    m_brokenText = nullptr;
+    QLabel*                    m_count = nullptr;
+    QLabel*                    m_loading = nullptr; // 缩略图加载进度
+    QFrame*                    m_notice = nullptr;  // 导出成功提示
+    QLabel*                    m_noticeText = nullptr;
+    QString                    m_noticeFolder;
+    QPushButton*               m_removeBtn = nullptr;
+    QStringList                m_missing;           // 当前列表里找不到原文件的路径
+    int                        m_thumbsDone = 0;
 
     // A8 后台缩略图:mapped 结果序 = item 行序;setFuture 换批即弃旧。
     QThreadPool                 m_thumbPool;

@@ -7,7 +7,14 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/ui/IconRepository.h"
+#include <QDesktopServices>
 #include <QFileDialog>
+#include <QFrame>
+#include <QLabel>
+#include <QStackedWidget>
+#include <QTimer>
+#include <QUrl>
 #include <QImageReader>
 #include <QInputDialog>
 #include <QTabBar>
@@ -23,16 +30,24 @@
 
 namespace {
 
-// A8:后台解码 96×72 内缩略(限宽解码,与旧同步路径同参;失败返回空图)。
+// A8:后台解码缩略(限宽解码;B5-09 格子缩略高 92,宽按比例,最宽 132;失败返回空图)。
 QImage decodeFavoriteThumb(const QString& path) {
     QImageReader reader(path);
     reader.setAutoTransform(true);
     QSize sz = reader.size();
     if (sz.isValid()) {
-        sz.scale(96, 72, Qt::KeepAspectRatio);
+        sz.scale(132, 92, Qt::KeepAspectRatio);
         reader.setScaledSize(sz);
     }
     return reader.read();
+}
+
+QPushButton* toolButton(const QString& text, const QString& icon, QWidget* parent) {
+    auto* b = new QPushButton(text, parent);
+    b->setIcon(janus::ui::IconRepository::icon(icon, parent->palette().color(QPalette::ButtonText), 14));
+    b->setAutoDefault(false);
+    b->setDefault(false);
+    return b;
 }
 
 }  // namespace
@@ -41,75 +56,188 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
                                  QWidget* parent)
     : QDialog(parent), m_store(store), m_ctx(ctx) {
     setObjectName(QStringLiteral("favoritesDialog"));
-    resize(560, 420);
+    setWindowTitle(qtTrId("收藏夹"));
+    resize(960, 660);   // B5-09
 
     // A8 后台缩略图:受限池不抢全局并发;结果按行序渐进回填。
     m_thumbPool.setMaxThreadCount(qMin(4, QThread::idealThreadCount()));
     m_thumbWatcher = new QFutureWatcher<QImage>(this);
     connect(m_thumbWatcher, &QFutureWatcher<QImage>::resultReadyAt, this,
             [this](int row) {
+        ++m_thumbsDone;
+        if (m_loading && m_list) {
+            const int total = m_list->count();
+            m_loading->setText(qtTrId("正在加载缩略图 %1 / %2").arg(m_thumbsDone).arg(total));
+            m_loading->setVisible(m_thumbsDone < total);
+        }
         if (!m_list || row < 0 || row >= m_list->count()) return;
         const QImage thumb = m_thumbWatcher->resultAt(row);
         if (!thumb.isNull())
             m_list->item(row)->setIcon(QIcon(QPixmap::fromImage(thumb)));
     });
+    connect(m_thumbWatcher, &QFutureWatcher<QImage>::finished, this, [this] {
+        if (m_loading) m_loading->hide();
+    });
 
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
 
-    // P02 收藏集 tabs:「全部」+ 各收藏集(设计 fav-tabs)。
-    m_tabs = new QTabBar(this);
+    // P02 收藏集 tabs:「全部」+ 各收藏集,名字后带条数;右侧「+ 新建收藏集…」文字钮。
+    auto* tabRow = new QWidget(this);
+    auto* tabLayout = new QHBoxLayout(tabRow);
+    tabLayout->setContentsMargins(14, 8, 14, 0);
+    m_tabs = new QTabBar(tabRow);
     m_tabs->setObjectName(QStringLiteral("favTabs"));
     m_tabs->setExpanding(false);
-    layout->addWidget(m_tabs);
+    m_tabs->setDrawBase(false);
+    tabLayout->addWidget(m_tabs);
+    auto* newColBtn = new QPushButton(qtTrId("+ 新建收藏集…"), tabRow);
+    newColBtn->setObjectName(QStringLiteral("favNewCollection"));
+    newColBtn->setFlat(true);
+    newColBtn->setCursor(Qt::PointingHandCursor);
+    newColBtn->setStyleSheet(QStringLiteral(
+        "QPushButton#favNewCollection{border:0;background:transparent;color:palette(link);font-weight:600;}"));
+    tabLayout->addWidget(newColBtn);
+    tabLayout->addStretch(1);
+    layout->addWidget(tabRow);
     connect(m_tabs, &QTabBar::currentChanged, this, [this](int) { reload(); });
 
-    m_list = new QListWidget(this);
-    m_list->setObjectName(QStringLiteral("favoritesList"));
-    m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    // 设计缩略图网格视图。
-    m_list->setViewMode(QListView::IconMode);
-    m_list->setIconSize(QSize(96, 72));
-    m_list->setResizeMode(QListView::Adjust);
-    m_list->setUniformItemSizes(true);
-    m_list->setWordWrap(true);
-    layout->addWidget(m_list);
-
-    auto* buttons = new QHBoxLayout;
-    auto* slideshowBtn  = new QPushButton(qtTrId("放映收藏"), this);
+    // 工具条:放映 / 导出 / 移除 / 移入,右侧计数。
+    auto* toolRow = new QWidget(this);
+    auto* buttons = new QHBoxLayout(toolRow);
+    buttons->setContentsMargins(14, 8, 14, 8);
+    buttons->setSpacing(6);
+    auto* slideshowBtn  = toolButton(qtTrId("放映收藏"), QStringLiteral("play"), toolRow);
     slideshowBtn->setObjectName(QStringLiteral("favSlideshow"));
-    auto* exportM3uBtn  = new QPushButton(qtTrId("导出 M3U..."), this);
-    auto* exportJsonBtn = new QPushButton(qtTrId("导出 JSON..."), this);
-    auto* removeBtn     = new QPushButton(qtTrId("移除选中"), this);
-    auto* newColBtn     = new QPushButton(qtTrId("新建收藏集…"), this);
-    newColBtn->setObjectName(QStringLiteral("favNewCollection"));
-    auto* assignBtn     = new QPushButton(qtTrId("移入收藏集"), this);
+    auto* exportM3uBtn  = toolButton(qtTrId("导出 M3U…"), QStringLiteral("export"), toolRow);
+    auto* exportJsonBtn = toolButton(qtTrId("导出 JSON…"), QStringLiteral("save"), toolRow);
+    m_removeBtn         = toolButton(qtTrId("移除选中"), QStringLiteral("trash"), toolRow);
+    auto* assignBtn     = toolButton(qtTrId("移入收藏集"), QStringLiteral("collection"), toolRow);
     assignBtn->setObjectName(QStringLiteral("favAssign"));
-    auto* closeBtn      = new QPushButton(qtTrId("关闭"), this);
+    newColBtn->setAutoDefault(false);
     exportM3uBtn->setObjectName(QStringLiteral("favoritesExportM3u"));
     exportJsonBtn->setObjectName(QStringLiteral("favoritesExportJson"));
-    removeBtn->setObjectName(QStringLiteral("favoritesRemoveSelected"));
-    // 列表内回车 = 打开图片；不能让 autoDefault 按钮抢走 Enter 误触导出。
-    for (QPushButton* btn : {slideshowBtn, exportM3uBtn, exportJsonBtn, removeBtn,
-                             newColBtn, assignBtn, closeBtn}) {
-        btn->setAutoDefault(false);
-        btn->setDefault(false);
-    }
+    m_removeBtn->setObjectName(QStringLiteral("favoritesRemoveSelected"));
     buttons->addWidget(slideshowBtn);
     buttons->addWidget(exportM3uBtn);
     buttons->addWidget(exportJsonBtn);
-    buttons->addWidget(removeBtn);
-    buttons->addWidget(newColBtn);
+    buttons->addWidget(m_removeBtn);
     buttons->addWidget(assignBtn);
     buttons->addStretch();
-    buttons->addWidget(closeBtn);
-    layout->addLayout(buttons);
+    m_count = new QLabel(toolRow);
+    m_count->setObjectName(QStringLiteral("favCount"));
+    m_count->setProperty("janusRole", QStringLiteral("rowDesc"));
+    buttons->addWidget(m_count);
+    layout->addWidget(toolRow);
+
+    // B5-09 失效条目横幅(警示色):N 项找不到原文件 · 重新定位… · 移除这 N 项。
+    m_broken = new QFrame(this);
+    m_broken->setObjectName(QStringLiteral("favBroken"));
+    m_broken->setProperty("janusNoteWarn", true);
+    m_broken->setAccessibleName(qtTrId("失效条目"));
+    auto* bl = new QHBoxLayout(m_broken);
+    bl->setContentsMargins(12, 8, 12, 8);
+    auto* warnIcon = new QLabel(m_broken);
+    warnIcon->setPixmap(janus::ui::IconRepository::pixmap(QStringLiteral("alert"),
+                                                          QColor(0xC9, 0x7A, 0x12), 16));
+    bl->addWidget(warnIcon);
+    m_brokenText = new QLabel(m_broken);
+    m_brokenText->setObjectName(QStringLiteral("favBrokenText"));
+    QFont bold = m_brokenText->font();
+    bold.setWeight(QFont::DemiBold);
+    m_brokenText->setFont(bold);
+    bl->addWidget(m_brokenText, 1);
+    auto* relocateBtn = new QPushButton(qtTrId("重新定位…"), m_broken);
+    relocateBtn->setObjectName(QStringLiteral("favRelocate"));
+    relocateBtn->setAutoDefault(false);
+    auto* dropBrokenBtn = new QPushButton(m_broken);
+    dropBrokenBtn->setObjectName(QStringLiteral("favRemoveBroken"));
+    dropBrokenBtn->setAutoDefault(false);
+    bl->addWidget(relocateBtn);
+    bl->addWidget(dropBrokenBtn);
+    m_broken->hide();
+    auto* brokenWrap = new QHBoxLayout;
+    brokenWrap->setContentsMargins(14, 0, 14, 8);
+    brokenWrap->addWidget(m_broken);
+    layout->addLayout(brokenWrap);
+    connect(relocateBtn, &QPushButton::clicked, this, &FavoritesDialog::relocateMissing);
+    connect(dropBrokenBtn, &QPushButton::clicked, this, [this] {
+        if (!m_store) return;
+        for (const QString& p : std::as_const(m_missing)) m_store->remove(p);
+        reload();
+    });
+
+    m_body = new QStackedWidget(this);
+    m_list = new QListWidget(m_body);
+    m_list->setObjectName(QStringLiteral("favoritesList"));
+    m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // B5-09 缩略图网格:132 × 92 缩略 + 等宽文件名,格宽 148。
+    m_list->setViewMode(QListView::IconMode);
+    m_list->setIconSize(QSize(132, 92));
+    m_list->setGridSize(QSize(148, 128));
+    m_list->setResizeMode(QListView::Adjust);
+    m_list->setMovement(QListView::Static);
+    m_list->setUniformItemSizes(true);
+    m_list->setWordWrap(false);
+    m_list->setTextElideMode(Qt::ElideMiddle);
+    m_list->setFrameShape(QFrame::NoFrame);
+    QFont mono = m_list->font();
+    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
+                      QStringLiteral("Microsoft YaHei UI")});
+    mono.setPixelSize(10);
+    m_list->setFont(mono);
+    m_body->addWidget(m_list);
+    m_empty = new QLabel(m_body);
+    m_empty->setObjectName(QStringLiteral("favEmpty"));
+    m_empty->setAlignment(Qt::AlignCenter);
+    QFont big = m_empty->font();
+    big.setPixelSize(16);
+    big.setWeight(QFont::DemiBold);
+    m_empty->setFont(big);
+    m_body->addWidget(m_empty);
+    auto* bodyWrap = new QHBoxLayout;
+    bodyWrap->setContentsMargins(14, 0, 14, 0);
+    bodyWrap->addWidget(m_body);
+    layout->addLayout(bodyWrap, 1);
+    connect(m_list, &QListWidget::itemSelectionChanged, this, &FavoritesDialog::updateCounts);
+
+    // 底部:缩略图加载进度 + 导出成功提示(打开文件夹)。
+    auto* footRow = new QWidget(this);
+    auto* foot = new QHBoxLayout(footRow);
+    foot->setContentsMargins(14, 6, 14, 10);
+    m_loading = new QLabel(footRow);
+    m_loading->setObjectName(QStringLiteral("favLoading"));
+    m_loading->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_loading->hide();
+    foot->addWidget(m_loading);
+    foot->addStretch(1);
+    m_notice = new QFrame(footRow);
+    m_notice->setObjectName(QStringLiteral("favNotice"));
+    m_notice->setProperty("janusChip", true);
+    auto* nl = new QHBoxLayout(m_notice);
+    nl->setContentsMargins(10, 5, 6, 5);
+    m_noticeText = new QLabel(m_notice);
+    nl->addWidget(m_noticeText);
+    auto* openFolder = new QPushButton(qtTrId("打开文件夹"), m_notice);
+    openFolder->setObjectName(QStringLiteral("favOpenExportFolder"));
+    openFolder->setFlat(true);
+    openFolder->setAutoDefault(false);
+    openFolder->setStyleSheet(QStringLiteral(
+        "QPushButton#favOpenExportFolder{border:0;background:transparent;color:palette(link);font-weight:600;}"));
+    nl->addWidget(openFolder);
+    m_notice->hide();
+    foot->addWidget(m_notice);
+    layout->addWidget(footRow);
+    connect(openFolder, &QPushButton::clicked, this, [this] {
+        if (!m_noticeFolder.isEmpty())
+            QDesktopServices::openUrl(QUrl::fromLocalFile(m_noticeFolder));
+    });
 
     // B2 放映收藏:当前收藏集(或全部)经事件总线交 MainWindow 全屏放映。
     connect(slideshowBtn, &QPushButton::clicked, this, [this] {
         if (!m_ctx || !m_ctx->eventBus() || !m_store) return;
-        const QString activeCol = (m_tabs && m_tabs->currentIndex() > 0)
-            ? m_tabs->tabText(m_tabs->currentIndex()) : QString();
-        const QStringList paths = m_store->pathsInCollection(activeCol);
+        const QStringList paths = m_store->pathsInCollection(activeCollection());
         if (paths.isEmpty()) return;
         m_ctx->eventBus()->publish(
             QString::fromUtf8(janus::core::topics::kSlideshowRequested),
@@ -166,66 +294,134 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
         const QString out = QFileDialog::getSaveFileName(
             this, qtTrId("导出收藏为 M3U"), QStringLiteral("favorites.m3u"),
             qtTrId("M3U 列表 (*.m3u)"));
-        if (!out.isEmpty()) m_store->exportM3u(out);
+        if (out.isEmpty()) return;
+        // B5-09:M3U 跟随当前收藏集;JSON 是整库备份。
+        if (m_store->exportM3u(out, activeCollection()))
+            showNotice(qtTrId("已导出 %1 项到").arg(m_list->count()), out);
     });
     connect(exportJsonBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
         const QString out = QFileDialog::getSaveFileName(
             this, qtTrId("导出收藏为 JSON"), QStringLiteral("favorites.json"),
             qtTrId("JSON 备份 (*.json)"));
-        if (!out.isEmpty()) m_store->exportJson(out);
+        if (out.isEmpty()) return;
+        if (m_store->exportJson(out))
+            showNotice(qtTrId("已导出 %1 项到").arg(m_store->allPaths().size()), out);
     });
-    connect(removeBtn, &QPushButton::clicked, this, [this]() {
+    connect(m_removeBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
         const auto selected = m_list->selectedItems();
         for (QListWidgetItem* item : selected)
             m_store->remove(item->data(Qt::UserRole).toString());
         reload();
     });
-    connect(closeBtn, &QPushButton::clicked, this, &QDialog::close);
-
     reload();
+}
+
+QString FavoritesDialog::activeCollection() const {
+    return (m_tabs && m_tabs->currentIndex() > 0)
+        ? m_tabs->tabData(m_tabs->currentIndex()).toString() : QString();
+}
+
+void FavoritesDialog::updateCounts() {
+    if (!m_list || !m_count) return;
+    const int total = m_list->count();
+    const int selected = int(m_list->selectedItems().size());
+    m_count->setText(selected > 0 ? qtTrId("%1 项 · 已选 %2").arg(total).arg(selected)
+                                  : qtTrId("%1 项").arg(total));
+    if (m_removeBtn) {
+        m_removeBtn->setEnabled(selected > 0);
+        m_removeBtn->setText(selected > 0 ? qtTrId("移除选中（%1）").arg(selected) : qtTrId("移除选中"));
+    }
+}
+
+void FavoritesDialog::relocateMissing() {
+    if (!m_store || m_missing.isEmpty()) return;
+    const QString dir = QFileDialog::getExistingDirectory(this, qtTrId("重新定位"));
+    if (dir.isEmpty()) return;
+    // 同名文件在新文件夹里:add() 按内容 sha1 把旧记录迁到新路径(收藏集一起留着)。
+    for (const QString& old : std::as_const(m_missing)) {
+        const QString candidate = QDir(dir).absoluteFilePath(QFileInfo(old).fileName());
+        if (QFileInfo::exists(candidate)) m_store->add(candidate);
+    }
+    reload();
+}
+
+void FavoritesDialog::showNotice(const QString& text, const QString& file) {
+    m_noticeFolder = QFileInfo(file).absolutePath();
+    m_noticeText->setText(QStringLiteral("%1 <span style=\"font-family:'JetBrains Mono',Consolas;\">%2</span>")
+                              .arg(text.toHtmlEscaped(), QDir::toNativeSeparators(file).toHtmlEscaped()));
+    m_notice->show();
+    QTimer::singleShot(8000, m_notice, &QWidget::hide);
 }
 
 void FavoritesDialog::reload() {
     if (!m_list) return;
     // tabs 与库同步(全部 + 各收藏集;保持当前选中)。
     if (m_tabs) {
-        const QString keep = m_tabs->currentIndex() > 0
-            ? m_tabs->tabText(m_tabs->currentIndex()) : QString();
+        const QString keep = activeCollection();
         const QSignalBlocker b(m_tabs);
         while (m_tabs->count() > 0) m_tabs->removeTab(0);
-        m_tabs->addTab(qtTrId("全部"));
+        // B5-09:标签名后带条数(收藏集名放 tabData,文字只是显示)。
+        const int all = m_store ? int(m_store->allPaths().size()) : 0;
+        m_tabs->setTabData(m_tabs->addTab(QStringLiteral("%1  %2").arg(qtTrId("全部")).arg(all)), QString());
         int restore = 0, idx = 1;
         const QStringList cols = m_store ? m_store->collections() : QStringList{};
         for (const QString& c : cols) {
-            m_tabs->addTab(c);
+            const int n = int(m_store->pathsInCollection(c).size());
+            m_tabs->setTabData(m_tabs->addTab(QStringLiteral("%1  %2").arg(c).arg(n)), c);
             if (c == keep) restore = idx;
             ++idx;
         }
         m_tabs->setCurrentIndex(restore);
     }
-    const QString activeCol = (m_tabs && m_tabs->currentIndex() > 0)
-        ? m_tabs->tabText(m_tabs->currentIndex()) : QString();
+    const QString activeCol = activeCollection();
     m_list->clear();
+    m_missing.clear();
     const QStringList paths = m_store ? m_store->pathsInCollection(activeCol)
                                       : QStringList{};
     // A8:文字行同步就位,缩略图交后台池渐进回填(无张数上限,大收藏
     // 集打开不卡 UI)。mapped 结果序 == 此处行序;setFuture 换新批后
     // 旧批结果不再派发,行序校验因此始终对当前列表有效。
+    const QIcon brokenIcon = janus::ui::IconRepository::icon(QStringLiteral("image-off"),
+                                                            QColor(0xC9, 0x7A, 0x12), 48);
     for (const QString& path : paths) {
         const QFileInfo info(path);
-        auto* item = new QListWidgetItem(info.fileName());
+        const bool missing = !info.exists();
+        auto* item = new QListWidgetItem(missing ? qtTrId("%1 · 已移走").arg(info.fileName())
+                                                 : info.fileName());
         item->setData(Qt::UserRole, path);
-        item->setToolTip(QDir::toNativeSeparators(path));
+        item->setToolTip(missing ? qtTrId("找不到原文件：%1").arg(QDir::toNativeSeparators(path))
+                                 : QDir::toNativeSeparators(path));
+        if (missing) {
+            item->setIcon(brokenIcon);
+            m_missing << path;
+        }
         m_list->addItem(item);
     }
+    // 失效横幅 + 空收藏集
+    m_broken->setVisible(!m_missing.isEmpty());
+    if (!m_missing.isEmpty()) {
+        m_brokenText->setText(qtTrId("%1 项找不到原文件").arg(m_missing.size()));
+        if (auto* drop = m_broken->findChild<QPushButton*>(QStringLiteral("favRemoveBroken")))
+            drop->setText(qtTrId("移除这 %1 项").arg(m_missing.size()));
+    }
+    if (paths.isEmpty()) {
+        m_empty->setText(activeCol.isEmpty() ? qtTrId("还没有收藏")
+                                             : qtTrId("「%1」还是空的").arg(activeCol));
+        m_body->setCurrentWidget(m_empty);
+    } else {
+        m_body->setCurrentWidget(m_list);
+    }
+    m_thumbsDone = 0;
+    m_loading->setText(qtTrId("正在加载缩略图 %1 / %2").arg(0).arg(paths.size()));
+    m_loading->setVisible(!paths.isEmpty());
+    updateCounts();
     // 换批前显式取消旧批:setFuture 只断开旧 watcher 输出,不取消旧任务,
     // 频繁 reload(切 tab/连续 toggle)会积压占池(Codex 审核中级项)。
     m_thumbWatcher->cancel();
     m_thumbWatcher->setFuture(
         QtConcurrent::mapped(&m_thumbPool, paths, decodeFavoriteThumb));
-    setWindowTitle(qtTrId("收藏夹 (%1)").arg(paths.size()));
 }
 
 FavoritesDialog::~FavoritesDialog() {

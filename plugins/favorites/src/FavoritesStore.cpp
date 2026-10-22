@@ -189,12 +189,12 @@ int FavoritesStore::count() const {
     return query.value(0).toInt();
 }
 
-bool FavoritesStore::exportM3u(const QString& outPath) const {
+bool FavoritesStore::exportM3u(const QString& outPath, const QString& collection) const {
     if (!m_valid) return false;
     QFile f(outPath);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
     f.write("#EXTM3U\n");
-    const QStringList paths = allPaths();
+    const QStringList paths = collection.isEmpty() ? allPaths() : pathsInCollection(collection);
     for (const QString& p : paths) {
         f.write(p.toUtf8());
         f.write("\n");

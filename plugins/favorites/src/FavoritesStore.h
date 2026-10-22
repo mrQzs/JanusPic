@@ -31,7 +31,8 @@ public:
     QStringList collections() const;                  // distinct 非空,字典序
     QStringList pathsInCollection(const QString& name) const;   // 空=全部
 
-    bool exportM3u(const QString& outPath) const;    // #EXTM3U + 每行一个绝对路径
+    // #EXTM3U + 每行一个绝对路径;collection 空 = 全部(B5-09 导出跟随当前收藏集)
+    bool exportM3u(const QString& outPath, const QString& collection = {}) const;
     bool exportJson(const QString& outPath) const;   // {"version":1,"favorites":[...]}
 
 private:

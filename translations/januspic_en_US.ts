@@ -4543,6 +4543,86 @@
         <source></source>
         <translation>Decoding %1</translation>
     </message>
+    <message id="正在加载缩略图 %1 / %2">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Loading thumbnails %1 / %2</translation>
+    </message>
+    <message id="+ 新建收藏集…">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>+ New collection…</translation>
+    </message>
+    <message id="导出 M3U…">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Export M3U…</translation>
+    </message>
+    <message id="导出 JSON…">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Export JSON…</translation>
+    </message>
+    <message id="失效条目">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Missing items</translation>
+    </message>
+    <message id="重新定位…">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Relocate…</translation>
+    </message>
+    <message id="已导出 %1 项到">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Exported %1 item(s) to</translation>
+    </message>
+    <message id="%1 项 · 已选 %2">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>%1 items · %2 selected</translation>
+    </message>
+    <message id="移除选中（%1）">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Remove selected (%1)</translation>
+    </message>
+    <message id="重新定位">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Relocate</translation>
+    </message>
+    <message id="%1 · 已移走">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>%1 · moved</translation>
+    </message>
+    <message id="找不到原文件：%1">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Original file not found: %1</translation>
+    </message>
+    <message id="%1 项找不到原文件">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>%1 item(s) can&apos;t find their original file</translation>
+    </message>
+    <message id="移除这 %1 项">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>Remove these %1</translation>
+    </message>
+    <message id="还没有收藏">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>No favorites yet</translation>
+    </message>
+    <message id="「%1」还是空的">
+        <location filename="../ui/src/FavoritesDialog.cpp"/>
+        <source></source>
+        <translation>“%1” is empty</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -6352,25 +6432,10 @@
         <source></source>
         <translation>Show collection</translation>
     </message>
-    <message id="导出 M3U...">
-        <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="80"/>
-        <source></source>
-        <translation>Export M3U...</translation>
-    </message>
-    <message id="导出 JSON...">
-        <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="81"/>
-        <source></source>
-        <translation>Export JSON...</translation>
-    </message>
     <message id="移除选中">
         <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="82"/>
         <source></source>
         <translation>Remove selected</translation>
-    </message>
-    <message id="新建收藏集…">
-        <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="83"/>
-        <source></source>
-        <translation>New Collection…</translation>
     </message>
     <message id="移入收藏集">
         <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="85"/>
@@ -6420,11 +6485,6 @@
         <location filename="../plugins/filters/src/FilterDialog.cpp" line="259"/>
         <source></source>
         <translation>All</translation>
-    </message>
-    <message id="收藏夹 (%1)">
-        <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="228"/>
-        <source></source>
-        <translation>Favorites (%1)</translation>
     </message>
     <message id="快捷键管理器(&amp;K)...">
         <location filename="../plugins/keybindings/src/KeybindingsPlugin.cpp" line="50"/>
