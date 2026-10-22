@@ -133,3 +133,13 @@
 ### 26. 样式表字面量撑破 MSVC 上限
 - **错误**:往 `ThemeStyleSheet.cpp` 的第二段 `QStringLiteral(R"(...)")` 里加了几条规则,janus-core 编译报 `C2026 字符串太大`。
 - **更优**:MSVC 单个字符串字面量约 16K 字符;样式表按主题段拆成多个 `qss += QStringLiteral(R"(...)")`,新增一段规则时顺手看一眼所在字面量的长度。
+
+## 2026-10-23 · M1 画布与状态(B3-09 / B3-14 / B3-15)
+
+### 27. 只在 ui/src 里的新类,两类测试目标会各断一次
+- **错误**:新建 `ProgressDialog` 供 FileBrowserWindow 用,只加进了 janus-ui;`tFileBrowserWindowE2E` 直接编译 `FileBrowserWindow.cpp`(不链 janus-ui),链接报 LNK2019。测试里写 `findChild<janus::ui::ProgressDialog*>`,而链 janus-ui DLL 的测试拿不到未导出类的 `staticMetaObject`。
+- **更优**:新增 ui/src 类前先 `grep` tests/CMakeLists.txt 里哪些目标直接列了调用方的 .cpp,同步加进源列表;测试按 Qt 导出的基类 + objectName 查(`findChild<QDialog*>("…")`),不点名未导出的类。
+
+### 28. 改成员的静态类型前先看声明
+- **错误**:给缩略图委托加了 `setColors()`,但 `m_thumbDelegate` 声明为 `QStyledItemDelegate*`,编译报 C2039;改测试时删了一个局部变量,后面还有一处引用,又断一次。
+- **更优**:给已有成员调新方法前先 grep 它的声明类型;删变量前 grep 同函数里的全部引用。两次断都是一次 grep 能省的整轮构建。
