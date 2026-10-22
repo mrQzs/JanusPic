@@ -143,3 +143,14 @@
 ### 28. 改成员的静态类型前先看声明
 - **错误**:给缩略图委托加了 `setColors()`,但 `m_thumbDelegate` 声明为 `QStyledItemDelegate*`,编译报 C2039;改测试时删了一个局部变量,后面还有一处引用,又断一次。
 - **更优**:给已有成员调新方法前先 grep 它的声明类型;删变量前 grep 同函数里的全部引用。两次断都是一次 grep 能省的整轮构建。
+
+## 2026-10-23 · M2 截图与办公(B4-01..08)
+
+### 29. 第二个同类部件改 objectName,掉样式又抢了 findChild
+- **错误**:给截图反馈新建第二个 CanvasToast 时顺手 `setObjectName("captureToast")`,全局 QSS 按 `#canvasToast` 上色,改名就成了无样式白框(M1 已犯过一次同样的改名);改回同名后又发现它建在模式提示之前,测试 `findChild<QFrame*>("canvasToast")` 会先拿到它。
+- **避免**:复用带 objectName 选择器样式的部件时改名;同名部件先建的会被 findChild 先找到。
+- **更优**:复用部件保留 objectName,区分用动态属性(`setProperty("captureToast", true)`);新加的同名实例建在已有实例之后,或测试按属性 / 父对象筛选。
+
+### 30. 直接编译插件源码的测试目标也要跟着加链接
+- **错误**:OCR 对话框用了核心令牌和图标库,`tOcrDialog` 直接编译 `OcrDialog.cpp` 却只链 janus-base,报 C1083 找不到头文件——与第 27 条同一类,换了个目录又犯一次。
+- **更优**:在 ui/src 或 plugins/*/src 里加任何新依赖(头文件、库、新 .cpp)前,先 `grep -n "<改动的文件名>.cpp" tests/CMakeLists.txt`,把直接编译它的测试目标的 include / link / 源列表一起补上。
