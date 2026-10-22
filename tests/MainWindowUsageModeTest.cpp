@@ -117,6 +117,7 @@ private slots:
     void modeLayoutGroupsHidesAndAddsTools();
     void groupPrimaryCanBeCheckableOrDropdown();
     void modeEditorSavesOnlyThatModesLayout();
+    void groupFoldsIntoMoreAsOneSubmenu();
     void snapshotEachModeToolbar();
     void snapshotEditorWithPlugins();
 };
@@ -519,15 +520,22 @@ void MainWindowUsageModeTest::groupPrimaryCanBeCheckableOrDropdown() {
                 storedLayout(ui::UsageMode::Reader, {{"dualPage", "coverAlone"}}));
         core::CoreContext ctx(&base::Logger::instance(), &cfg);
         ui::MainWindow window(&ctx);
+        window.resize(1600, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto* group = tool(window, QStringLiteral("qbModeGroup_0"));
         QVERIFY(group && group->defaultAction());
         QAction* cover = group->defaultAction();
         QCOMPARE(cover->objectName(), QStringLiteral("modeTool.coverAlone"));
         QVERIFY(cover->isCheckable() && cover->isChecked());
         QVERIFY(tool(window, QStringLiteral("qbTool_openBook")));   // 布局里没写的工具补在后面
-        cover->trigger();
-        QCOMPARE(cfg.get(QStringLiteral("dualPage/coverAlone"), true).toBool(), false);
+        // 用户点的是组按钮:QToolButton 先翻转勾选再触发,走 triggerModeTool 的先记后刷。
+        QTest::mouseClick(group, Qt::LeftButton, Qt::NoModifier, QPoint(8, group->height() / 2));
+        QTRY_COMPARE(cfg.get(QStringLiteral("dualPage/coverAlone"), true).toBool(), false);
         QTRY_VERIFY(!cover->isChecked());
+        QTest::mouseClick(group, Qt::LeftButton, Qt::NoModifier, QPoint(8, group->height() / 2));
+        QTRY_COMPARE(cfg.get(QStringLiteral("dualPage/coverAlone"), false).toBool(), true);
+        QTRY_VERIFY(cover->isChecked());
     }
     Config cfg;
     cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
@@ -592,6 +600,39 @@ void MainWindowUsageModeTest::modeEditorSavesOnlyThatModesLayout() {
     QVERIFY(dialog->windowTitle().contains(QStringLiteral("截图与办公")));
     dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarCancelButton"))->click();
     QVERIFY(!cfg.values.contains(QStringLiteral("ui/modeToolbarLayout/office")));
+}
+
+// 窄窗口收进「更多」时,一个工具组整组收成一个子菜单(成员是组菜单里的同一批动作)。
+void MainWindowUsageModeTest::groupFoldsIntoMoreAsOneSubmenu() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
+    cfg.set(QStringLiteral("ui/modeToolbarLayout/create"),
+            storedLayout(ui::UsageMode::Create,
+                         {{"ai"}, {"beforeAfter"}, {"undo"}, {"redo"}, {"save"}, {"filters", "adjust"}}));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.resize(820, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* group = tool(window, QStringLiteral("qbModeGroup_5"));
+    auto* more = tool(window, QStringLiteral("qbMore"));
+    QVERIFY(group && more && more->menu());
+    QTRY_VERIFY_WITH_TIMEOUT(!group->isVisible(), 2000);   // 最后一个位置最先收
+    QList<QMenu*> groups;
+    for (QAction* action : more->menu()->actions())
+        if (action->menu() && action->menu()->objectName().startsWith(QStringLiteral("modeToolGroupMenu.")))
+            groups << action->menu();
+    QCOMPARE(groups.size(), 1);
+    QCOMPARE(groups.first(), group->menu());
+    QVERIFY(groups.first()->title().startsWith(QStringLiteral("工具组：")));
+    QStringList members;
+    for (QAction* action : groups.first()->actions()) members << action->objectName();
+    QCOMPARE(members, (QStringList{QStringLiteral("modeTool.adjust"), QStringLiteral("modeTool.filters")}));
+
+    window.resize(2200, 700);
+    QTRY_VERIFY_WITH_TIMEOUT(group->isVisible(), 2000);
+    for (QAction* action : more->menu()->actions())
+        QVERIFY(!action->menu() || action->menu() != group->menu());
 }
 
 // 对稿用:设 JANUS_SNAP_DIR 时按两套主题截每种模式的主工具栏(未设则跳过)。

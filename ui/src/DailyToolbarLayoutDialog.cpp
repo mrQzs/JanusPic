@@ -7,6 +7,7 @@
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFontInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -79,6 +80,9 @@ RowColors rowColors(ThemeMode mode) {
             chromeColor(ChromeToken::AccentRing, mode),  chromeColor(ChromeToken::AccentInk, mode),
             tokenColor(ThemeToken::Warning, mode)};
 }
+
+// 字体可能按点数设定(pixelSize() 为 -1):按实际像素算。
+int pixelsOf(const QFont& font) { return QFontInfo(font).pixelSize(); }
 
 QFont sized(QFont font, int px, int weight = QFont::Normal) {
     font.setPixelSize(px);
@@ -321,9 +325,9 @@ public:
             p->drawPixmap(x, rect.center().y() - 7, IconRepository::pixmap(iconId, c.text2, 16));
         x += 24;
         int right = rect.right() - 10;
-        const QFont small = sized(option.font, std::max(9, option.font.pixelSize() - 2));
+        const QFont small = sized(option.font, std::max(9, pixelsOf(option.font) - 2));
         if (merge) {
-            const QFont bold = sized(small, small.pixelSize(), QFont::DemiBold);
+            const QFont bold = sized(small, pixelsOf(small), QFont::DemiBold);
             const QString hint = qtTrId("松手：并入「%1」组").arg(index.data(nameRole).toString());
             const int width = QFontMetrics(bold).horizontalAdvance(hint);
             p->setFont(bold);
@@ -342,7 +346,7 @@ public:
             right -= paintChip(p, rect, right, tag, small, c) + 8;
         }
         const QFont labelFont = index.data(strongRole).toBool()
-            ? sized(option.font, option.font.pixelSize(), QFont::DemiBold) : option.font;
+            ? sized(option.font, pixelsOf(option.font), QFont::DemiBold) : option.font;
         p->setFont(labelFont);
         p->setPen(note.isEmpty() ? c.text : c.faint);
         const QRect labelRect(x, rect.top(), std::max(0, right - x), rect.height());
@@ -393,7 +397,7 @@ protected:
             right -= 13 + 8;
         } else {
             right -= paintChip(&p, r, right, m_tool.tag,
-                               sized(font(), std::max(9, font().pixelSize() - 2)), c) + 8;
+                               sized(font(), std::max(9, pixelsOf(font()) - 2)), c) + 8;
         }
         p.setFont(font());
         p.setPen(c.text2);
