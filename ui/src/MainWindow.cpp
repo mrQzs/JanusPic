@@ -511,6 +511,11 @@ public:
             && m_window->confirmLeaveEditedImage();
     }
 
+    bool confirmDocumentChangeTo(const QString& targetName) override {
+        return QThread::currentThread() == thread() && m_window
+            && m_window->confirmLeaveEditedImage(targetName);
+    }
+
     QImage currentImage() const override {
         if (QThread::currentThread() != thread() || !m_window) return {};
         const auto full = m_window->ensureFullCurrentImage();
@@ -750,6 +755,18 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_modeToast = new CanvasToast(m_view->viewport());
     connect(m_modeToast, &CanvasToast::actionTriggered, this,
             [this] { setUsageMode(m_modeBeforeSwitch); });
+    // B4-08 截图反馈。objectName 保持 canvasToast(样式表按 #canvasToast 上色,改名会掉样式);
+    // 建在模式提示之后,按名字找 canvasToast 的地方仍先拿到模式提示。
+    m_captureToast = new CanvasToast(m_view->viewport());
+    m_captureToast->setProperty("captureToast", true);
+    connect(m_captureToast, &CanvasToast::actionTriggered, this, [this] {
+        // 打开截图:走正常的切换流程(有未保存编辑会再问一次)。
+        if (QFileInfo(m_keptCapturePath).isFile()) openPath(m_keptCapturePath);
+    });
+    connect(m_captureToast, &CanvasToast::secondaryTriggered, this, [this] {
+        QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(m_keptCapturePath));
+        notify(qtTrId("已复制路径"));
+    });
     // B3-12:编辑中的源文件被移走时,画布顶部常驻提示,直到另存 / 放弃 / 换图。
     m_sourceBanner = new CanvasBanner(m_view->viewport());
     connect(m_sourceBanner, &CanvasBanner::secondaryTriggered, this, &MainWindow::onCopyImage);
@@ -1591,6 +1608,7 @@ void MainWindow::updateGestureOverlayInset() {
     if (m_compareBar && m_compareBar->isVisible())   // 片4/5 复核修正(中1)
         inset = std::max(inset, vh - m_compareBar->y());
     if (m_modeToast) m_modeToast->setBottomInset(std::max(0, inset));   // B2-10 提示站在底部浮条上面
+    if (m_captureToast) m_captureToast->setBottomInset(std::max(0, inset));
     m_view->setGestureBottomInset(std::max(0, inset));
 }
 
@@ -2981,6 +2999,26 @@ void MainWindow::retintThumbDelegate() {
     }
     static_cast<ThumbnailDelegate*>(m_thumbDelegate)->setColors(c);
     if (m_thumbView) m_thumbView->viewport()->update();
+}
+
+void MainWindow::showKeptCapture(const QString& path) {
+    if (!m_captureToast || path.isEmpty()) return;
+    m_keptCapturePath = path;
+    m_captureToast->setIconId(QStringLiteral("check"));
+    m_captureToast->setIconColor(janus::core::tokenColor(janus::plugin::ThemeToken::Success,
+                                                         chromeThemeMode()));
+    m_captureToast->setTimeout(8000);
+    m_captureToast->popup(qtTrId("截图已保留，未切换当前图片："), QFileInfo(path).fileName(),
+                          qtTrId("打开截图"), qtTrId("复制路径"));
+}
+
+void MainWindow::showCaptureBusy() {
+    if (!m_captureToast) return;
+    m_captureToast->setIconId(QStringLiteral("clock"));
+    m_captureToast->setIconColor(janus::core::tokenColor(janus::plugin::ThemeToken::TextMuted,
+                                                         chromeThemeMode()));
+    m_captureToast->setTimeout(3000);
+    m_captureToast->popup(qtTrId("上一张截图正在保存，请稍候。"));
 }
 
 void MainWindow::retintCanvasToast() {
@@ -5609,7 +5647,7 @@ void MainWindow::finishUpdateInstall(bool launched) {
     m_updateExitApproved = false;
 }
 
-bool MainWindow::confirmLeaveEditedImage() {
+bool MainWindow::confirmLeaveEditedImage(const QString& targetName) {
     if (m_editPromptActive || m_saveInProgress || m_editorSourceChanging) return false;
     if (!m_editorSession->isModified()) return true;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
@@ -5642,8 +5680,15 @@ bool MainWindow::confirmLeaveEditedImage() {
           QStringLiteral("cancelLeaveEditedImage"), Cancel},
          {qtTrId("保存副本…"), BrandDialog::ButtonKind::Primary, QStringLiteral("saveEditedCopy"),
           SaveCopy}},
-        chromeThemeMode(), this, QFileInfo(m_editorSession->path()).fileName());
+        chromeThemeMode(), this,
+        targetName.isEmpty() ? QFileInfo(m_editorSession->path()).fileName() : QString());
     const auto deleteBox = qScopeGuard([box] { if (box) delete box.data(); });
+    if (!targetName.isEmpty()) {
+        // B4-08:去向明确(截图)时两行字段:当前图片 / 将打开。
+        box->addField(qtTrId("当前图片"), QFileInfo(m_editorSession->path()).fileName(),
+                      QStringLiteral("unsavedEditsCurrent"));
+        box->addField(qtTrId("将打开"), targetName, QStringLiteral("unsavedEditsTarget"));
+    }
     box->setObjectName(QStringLiteral("unsavedEditsBox"));
     const int choice = box->exec();
     if (!self || !box || !m_editorSession->isCurrent(expected, doc->stateRevision())) return false;

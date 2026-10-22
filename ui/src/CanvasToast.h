@@ -18,6 +18,10 @@ public:
     explicit CanvasToast(QWidget* parent);
 
     void popup(const QString& text, const QString& action = {});
+    // B4-08:文字后跟一段等宽说明(文件名),可带第二个文字操作。
+    void popup(const QString& text, const QString& detail, const QString& action,
+               const QString& secondaryAction);
+    void setIconId(const QString& iconId);   // 默认 check;「保存中」用 clock
     void dismiss();
     void setBottomInset(int inset);          // 底部被其它浮条占住的高度
     void setTimeout(int ms) { m_timeoutMs = ms; }
@@ -25,6 +29,7 @@ public:
 
 signals:
     void actionTriggered();
+    void secondaryTriggered();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -37,7 +42,10 @@ private:
 
     QLabel*      m_icon = nullptr;
     QLabel*      m_text = nullptr;
+    QLabel*      m_detail = nullptr;
     QToolButton* m_action = nullptr;
+    QToolButton* m_action2 = nullptr;
+    QString      m_iconId = QStringLiteral("check");
     QTimer       m_timer;
     QColor       m_iconColor;
     int          m_inset = 0;

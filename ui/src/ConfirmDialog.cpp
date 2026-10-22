@@ -107,6 +107,28 @@ ChoiceDialog::ChoiceDialog(const Frame& frame, const QList<Choice>& choices, The
     if (preferred) setPreferredButton(preferred);
 }
 
+void ChoiceDialog::addField(const QString& label, const QString& value, const QString& objectName) {
+    auto* row = new QWidget(this);
+    auto* h = new QHBoxLayout(row);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(10);
+    auto* l = new QLabel(label, row);
+    l->setFixedWidth(72);
+    l->setStyleSheet(QStringLiteral("background: transparent; color: %1;")
+                         .arg(color(janus::plugin::ThemeToken::TextMuted).name()));
+    h->addWidget(l);
+    auto* v = new QLabel(shortFileName(value), row);
+    if (!objectName.isEmpty()) v->setObjectName(objectName);
+    v->setStyleSheet(QStringLiteral(
+        "background: %1; color: %2; border-radius: 6px; padding: 6px 10px;"
+        " font-family: 'JetBrains Mono','Cascadia Mono','Consolas','Microsoft YaHei UI';")
+        .arg(color(janus::plugin::ThemeToken::SurfaceSunken).name(),
+             color(janus::plugin::ThemeToken::Text).name()));
+    v->setToolTip(value);
+    h->addWidget(v, 1);
+    content()->addWidget(row);
+}
+
 bool confirmFileDelete(QWidget* parent, ThemeMode mode, const QStringList& names, bool permanent,
                        janus::base::IConfigStore* cfg, bool unsavedEdits) {
     if (names.isEmpty()) return false;

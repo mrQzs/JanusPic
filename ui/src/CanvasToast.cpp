@@ -24,6 +24,15 @@ CanvasToast::CanvasToast(QWidget* parent) : QFrame(parent) {
     m_text = new QLabel(this);
     m_text->setObjectName(QStringLiteral("canvasToastText"));
     row->addWidget(m_text);
+    m_detail = new QLabel(this);
+    m_detail->setObjectName(QStringLiteral("canvasToastDetail"));
+    QFont mono = m_detail->font();
+    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                      QStringLiteral("Consolas")});
+    mono.setPixelSize(12);
+    m_detail->setFont(mono);
+    m_detail->hide();
+    row->addWidget(m_detail);
     m_action = new QToolButton(this);
     m_action->setObjectName(QStringLiteral("canvasToastAction"));
     m_action->setFocusPolicy(Qt::NoFocus);   // 不抢画布键盘焦点(撤销不占 Ctrl+Z)
@@ -33,6 +42,17 @@ CanvasToast::CanvasToast(QWidget* parent) : QFrame(parent) {
     connect(m_action, &QToolButton::clicked, this, [this] {
         dismiss();
         emit actionTriggered();
+    });
+    m_action2 = new QToolButton(this);
+    m_action2->setObjectName(QStringLiteral("canvasToastAction2"));
+    m_action2->setFocusPolicy(Qt::NoFocus);
+    m_action2->setCursor(Qt::PointingHandCursor);
+    m_action2->setAutoRaise(true);
+    m_action2->hide();
+    row->addWidget(m_action2);
+    connect(m_action2, &QToolButton::clicked, this, [this] {
+        dismiss();
+        emit secondaryTriggered();
     });
 
     m_timer.setSingleShot(true);
@@ -44,10 +64,19 @@ CanvasToast::CanvasToast(QWidget* parent) : QFrame(parent) {
 }
 
 void CanvasToast::popup(const QString& text, const QString& action) {
+    popup(text, {}, action, {});
+}
+
+void CanvasToast::popup(const QString& text, const QString& detail, const QString& action,
+                        const QString& secondaryAction) {
     m_text->setText(text);
+    m_detail->setText(detail);
+    m_detail->setVisible(!detail.isEmpty());
     m_action->setText(action);
     m_action->setVisible(!action.isEmpty());
-    setAccessibleName(text);
+    m_action2->setText(secondaryAction);
+    m_action2->setVisible(!secondaryAction.isEmpty());
+    setAccessibleName(detail.isEmpty() ? text : text + detail);
     const int fh = fontMetrics().height();
     layout()->setContentsMargins(int(std::lround(fh * 0.8)), int(std::lround(fh * 0.5)),
                                  int(std::lround(fh * 0.8)), int(std::lround(fh * 0.5)));
@@ -73,9 +102,15 @@ void CanvasToast::setIconColor(const QColor& color) {
     renderIcon();
 }
 
+void CanvasToast::setIconId(const QString& iconId) {
+    if (iconId == m_iconId) return;
+    m_iconId = iconId;
+    renderIcon();
+}
+
 void CanvasToast::renderIcon() {
     const int side = std::max(12, int(std::lround(fontMetrics().height() * 0.9)));
-    m_icon->setPixmap(IconRepository::pixmap(QStringLiteral("check"), m_iconColor, side));
+    m_icon->setPixmap(IconRepository::pixmap(m_iconId, m_iconColor, side));
 }
 
 void CanvasToast::place() {

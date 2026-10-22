@@ -139,6 +139,11 @@ public:
     Q_INVOKABLE void toggleMainWindowVisibility();
     // 托盘动作前置(顺序契约,二审中2):离驻留(恢复预算/动画)+ 抢前台。
     Q_INVOKABLE void leaveResidencyAndShow();
+    // B4-08:截图插件的画布反馈(按名字反射调用,插件不链主窗口内部类)。
+    // 截图已存进临时文件夹但没切过去:画布底部「截图已保留…」+ 打开截图 / 复制路径。
+    Q_INVOKABLE void showKeptCapture(const QString& path);
+    // 上一张截图还在写盘:画布底部「上一张截图正在保存，请稍候。」
+    Q_INVOKABLE void showCaptureBusy();
     // `--tray-start` 主实例静默启动态:不 show,仅置驻留位并广播(预算本
     // 空无需收敛动作,设计 T9)。
     void startInTrayResidency();
@@ -238,7 +243,7 @@ private slots:
 
 private:
     bool applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected);
-    bool confirmLeaveEditedImage();
+    bool confirmLeaveEditedImage(const QString& targetName = {});
     bool saveCurrentCopy();
     bool beginUpdateInstall();
     void finishUpdateInstall(bool launched);
@@ -412,6 +417,8 @@ private:
     UsageMode                                 m_usageMode = UsageMode::Daily;
     UsageMode                                 m_modeBeforeSwitch = UsageMode::Daily;   // 「撤销」切回的模式
     CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
+    CanvasToast*                              m_captureToast = nullptr;   // B4-08 截图保留 / 保存中
+    QString                                   m_keptCapturePath;
     CanvasBanner*                             m_sourceBanner = nullptr; // B3-12 源文件已被移除提示条
     PagePill*                                 m_pagePill = nullptr;     // B3-07 多页文档页码胶囊
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置

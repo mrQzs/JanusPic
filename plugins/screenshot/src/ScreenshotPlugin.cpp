@@ -278,8 +278,10 @@ private:
             return;
         }
         if (m_storeWatcher) {
-            QMessageBox::information(owner, qtTrId("正在处理截图"),
-                                     qtTrId("上一张截图正在保存，请稍候。"));
+            // B4-08 busy:画布底部轻提示;宿主没有这个钩子时退回消息框。
+            if (!QMetaObject::invokeMethod(owner, "showCaptureBusy"))
+                QMessageBox::information(owner, qtTrId("正在处理截图"),
+                                         qtTrId("上一张截图正在保存，请稍候。"));
             return;
         }
 
@@ -396,15 +398,18 @@ private:
         QPointer<QWidget> guardedOwner(owner);
         auto* guard = m_context->services()
             ? m_context->services()->get<janus::ui::IDocumentChangeUiService>() : nullptr;
-        const bool mayLeave = !guard || guard->confirmDocumentChange();
+        const bool mayLeave = !guard || guard->confirmDocumentChangeTo(QFileInfo(path).fileName());
         if (!mayLeave || !guardedOwner
             || (document && document->stateRevision() != revision)) {
             // Cancelling the switch keeps both the captured PNG and clipboard.
             // Do not report this as a capture failure or delete its output.
-            if (auto* window = qobject_cast<QMainWindow*>(guardedOwner.data()))
+            if (auto* window = qobject_cast<QMainWindow*>(guardedOwner.data())) {
                 window->statusBar()->showMessage(
                     qtTrId("截图已保留，未切换当前图片：%1")
                         .arg(QDir::toNativeSeparators(path)), 10000);
+                // B4-08 kept:画布底部给「打开截图 / 复制路径」。
+                QMetaObject::invokeMethod(window, "showKeptCapture", Q_ARG(QString, path));
+            }
             return;
         }
         if (m_context->navigator()) m_context->navigator()->setCurrent(path);

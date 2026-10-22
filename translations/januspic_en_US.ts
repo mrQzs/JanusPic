@@ -4383,6 +4383,36 @@
         <source></source>
         <translation>Quick save as</translation>
     </message>
+    <message id="已复制路径">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Path copied</translation>
+    </message>
+    <message id="截图已保留，未切换当前图片：">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Screenshot kept; the current image wasn&apos;t switched:</translation>
+    </message>
+    <message id="打开截图">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Open screenshot</translation>
+    </message>
+    <message id="复制路径">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Copy path</translation>
+    </message>
+    <message id="当前图片">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Current image</translation>
+    </message>
+    <message id="将打开">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Will open</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

@@ -315,6 +315,7 @@ QLabel#findCountLabel[janusRole="danger"] { color: %danger%; }
    画布在下面持续刷新);操作是强调色文字按钮。 */
 QFrame#canvasToast { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 10px; }
 QFrame#canvasToast QLabel { background: transparent; color: %text%; }
+QFrame#canvasToast QLabel#canvasToastDetail { color: %text-muted%; }
 QFrame#canvasToast QToolButton { background: transparent; border: none; padding: 0px 2px; color: %accent-ink%; font-weight: 600; }
 QFrame#canvasToast QToolButton:hover { text-decoration: underline; }
 /* 画布顶部常驻提示条(B3-12「源文件已被移除」):raised 底 + 警示色描边。 */

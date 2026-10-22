@@ -51,6 +51,9 @@ public:
     ChoiceDialog(const Frame& frame, const QList<Choice>& choices,
                  janus::plugin::ThemeMode mode, QWidget* parent = nullptr,
                  const QString& card = {});
+
+    // B4-08 字段行:72px 标签 + 等宽 sunken 值框(「当前图片」「将打开」)。
+    void addField(const QString& label, const QString& value, const QString& objectName = {});
 };
 
 // 附注行:警示色 ⚠ + 小字(删除确认里「当前图片有未保存的编辑…」)。
