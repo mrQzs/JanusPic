@@ -59,8 +59,8 @@ inline std::optional<UsageMode> usageModeFromConfigId(const QString& id) {
 // id(异步注册,缺席时置灰),或下拉成员列表。M1 的工具栏由可自定义的日常布局负责,
 // 这里不列。
 struct ModeToolItem {
-    const char* title;
-    const char* action;    // 内建动作键,或 nullptr
+    const char* title;     // nullptr = 分隔线
+    const char* action;    // 内建动作键,或 nullptr;"quickSave" = 嵌入快速另存为子菜单
     const char* command;   // 插件命令 id,或 nullptr
 };
 
@@ -90,9 +90,14 @@ inline std::vector<ModeTool> modeTools(UsageMode mode) {
             {"mosaic", QT_TRID_NOOP("马赛克"), "mosaic", nullptr,
              "com.janus.mosaic.workbench", true, {}},
             {"ocr", QT_TRID_NOOP("提取文字"), "ocr", nullptr, "com.janus.ocr.extract", true, {}},
+            // B4-07:复制两项 | 两种另存 | PDF 与打印,分组之间分隔线。
             {"output", QT_TRID_NOOP("输出"), "export", nullptr, nullptr, true,
              {{QT_TRID_NOOP("复制图像"), "copyImage", nullptr},
+              {QT_TRID_NOOP("复制文件"), "copyFile", nullptr},
+              {nullptr, nullptr, nullptr},
               {QT_TRID_NOOP("安全另存为…"), "saveCopy", nullptr},
+              {QT_TRID_NOOP("快速另存为"), "quickSave", nullptr},
+              {nullptr, nullptr, nullptr},
               {QT_TRID_NOOP("图片转 PDF…"), nullptr, "com.janus.image-to-pdf.export"},
               {QT_TRID_NOOP("打印…"), "print", nullptr}}},
         };

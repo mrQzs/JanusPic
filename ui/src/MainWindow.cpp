@@ -1907,13 +1907,31 @@ void MainWindow::buildMenus() {
     m_quickSaveMenu->menuAction()->setStatusTip(
         qtTrId("免对话框按默认参数另存 PNG/JPG/WebP/TIFF（JPG q=92 / WebP q=85）"));
     m_quickSaveMenu->setEnabled(false);
-    static constexpr struct { const char* text; const char* suffix; } kQuickFormats[] = {
-        {"PNG", "png"}, {"JPG", "jpg"}, {"WebP", "webp"}, {"TIFF", "tif"},
+    // B4-07:格式行带参数(无损 / 质量),上次用的格式打点;点格式即保存。
+    const struct { const char* name; QString detail; const char* suffix; } kQuickFormats[] = {
+        {"PNG", qtTrId("无损"), "png"},
+        {"JPG", qtTrId("质量 %1").arg(92), "jpg"},
+        {"WebP", qtTrId("质量 %1").arg(85), "webp"},
+        {"TIFF", qtTrId("无损"), "tif"},
     };
+    const QString lastFormat = (m_ctx && m_ctx->config())
+        ? m_ctx->config()->get(QStringLiteral("ui/quickSaveFormat"), QStringLiteral("png")).toString()
+        : QStringLiteral("png");
+    auto* formatGroup = new QActionGroup(m_quickSaveMenu);
+    formatGroup->setExclusive(true);
     for (const auto& f : kQuickFormats) {
-        auto* act = m_quickSaveMenu->addAction(QString::fromLatin1(f.text));
+        auto* act = m_quickSaveMenu->addAction(
+            QStringLiteral("%1 · %2").arg(QString::fromLatin1(f.name), f.detail));
         const QString suffix = QString::fromLatin1(f.suffix);
-        connect(act, &QAction::triggered, this, [this, suffix]() { onQuickSaveTo(suffix); });
+        act->setCheckable(true);
+        act->setChecked(suffix == lastFormat);
+        formatGroup->addAction(act);
+        connect(act, &QAction::triggered, this, [this, act, suffix]() {
+            act->setChecked(true);
+            if (m_ctx && m_ctx->config())
+                m_ctx->config()->set(QStringLiteral("ui/quickSaveFormat"), suffix);
+            onQuickSaveTo(suffix);
+        });
     }
     m_quickSaveMenu->addSeparator();
     m_quickSaveDirMenu = addMenuBarSubmenu(m_quickSaveMenu, qtTrId("输出目录"));
@@ -1934,6 +1952,21 @@ void MainWindow::buildMenus() {
         QAction* sameAct = addMode(qtTrId("与原图同目录"), QStringLiteral("same"));
         QAction* deskAct = addMode(qtTrId("桌面"),       QStringLiteral("desktop"));
         QAction* custAct = addMode(qtTrId("自定义..."),   QStringLiteral("custom"));
+        // B4-07:截图在临时文件夹时「与原图同目录」给出提醒;自定义行带上所选路径。
+        connect(quickDirMenu, &QMenu::aboutToShow, this, [this, sameAct, custAct] {
+            const QString current = (m_ctx && m_ctx->document()) ? m_ctx->document()->currentPath() : QString();
+            const QString tempShots = QDir::cleanPath(QDir::tempPath() + QStringLiteral("/JanusPic/screenshots"));
+            const bool inTemp = !current.isEmpty()
+                && QDir::cleanPath(QFileInfo(current).absolutePath())
+                       .startsWith(tempShots, Qt::CaseInsensitive);
+            sameAct->setText(inTemp ? qtTrId("与原图同目录（截图在临时文件夹，关闭后会被清理）")
+                                    : qtTrId("与原图同目录"));
+            const QString path = (m_ctx && m_ctx->config())
+                ? m_ctx->config()->get(QStringLiteral("ui/quickSaveDirPath"), QString{}).toString()
+                : QString{};
+            custAct->setText(path.isEmpty() ? qtTrId("自定义...")
+                                            : qtTrId("自定义…（%1）").arg(QDir::toNativeSeparators(path)));
+        });
         if (!deskAct->isChecked() && !custAct->isChecked()) sameAct->setChecked(true);
         connect(sameAct, &QAction::triggered, this, [this]() {
             if (m_ctx && m_ctx->config())
@@ -2312,6 +2345,7 @@ void MainWindow::buildMenus() {
     m_dailyActions.insert(QStringLiteral("dualPage"), dualPageAct);
     m_dailyActions.insert(QStringLiteral("paste"), m_pasteAct);
     m_dailyActions.insert(QStringLiteral("copyImage"), m_copyImageAct);
+    m_dailyActions.insert(QStringLiteral("copyFile"), m_copyFileAct);
     m_dailyActions.insert(QStringLiteral("print"), m_printAct);
     m_dailyActions.insert(QStringLiteral("undo"), m_undoAct);
     m_dailyActions.insert(QStringLiteral("redo"), m_redoAct);
@@ -3005,8 +3039,20 @@ void MainWindow::buildModeTools(QToolBar* bar) {
         menu->setToolTipsVisible(true);
         int index = 0;
         for (const ModeToolItem& item : tool.menu) {
+            if (!item.title) {
+                menu->addSeparator();
+                continue;
+            }
+            if (item.action && qstrcmp(item.action, "quickSave") == 0) {
+                // 与「文件」菜单共用同一个快速另存为子菜单(启用态由文档状态统一管)。
+                if (m_quickSaveMenu) menu->addMenu(m_quickSaveMenu);
+                continue;
+            }
             auto* member = menu->addAction(qtTrId(item.title));
             member->setObjectName(QStringLiteral("modeTool.%1.%2").arg(id).arg(index++));
+            // B4-07:菜单行右侧显示目标动作的快捷键(只显示,不另注册,免得和主窗口冲突)。
+            member->setProperty("modeTitle", qtTrId(item.title));
+            member->setProperty("modeShowKey", true);
             bindProxy(member, item.action, item.command, false);
         }
         return menu;
@@ -3114,6 +3160,11 @@ QAction* MainWindow::modeToolTarget(const QAction* proxy) const {
 
 void MainWindow::refreshModeTools() {
     const auto sync = [this](QAction* proxy) {
+        // 分隔线与嵌入的子菜单(快速另存为)不是代理,启用态由各自的主人管。
+        if (proxy->isSeparator()) return false;
+        if (proxy->menu() && proxy->property("modeAction").isNull()
+            && proxy->property("modeCommand").isNull())
+            return proxy->isEnabled();
         QAction* target = modeToolTarget(proxy);
         // 目标换了(插件命令后到 / 卸载重注册)就改订阅,目标状态一变代理即跟随。
         auto bound = m_modeToolBindings.find(proxy);
@@ -3138,6 +3189,11 @@ void MainWindow::refreshModeTools() {
             proxy->setChecked(target->isChecked());
         }
         proxy->setEnabled(target && target->isEnabled());
+        if (proxy->property("modeShowKey").toBool()) {
+            const QString base = proxy->property("modeTitle").toString();
+            const QString key = target ? target->shortcut().toString(QKeySequence::NativeText) : QString();
+            proxy->setText(key.isEmpty() ? base : base + QLatin1Char('\t') + key);
+        }
         const QString title = cleanCommandTitle(target ? target->text() : proxy->text());
         if (!target)
             proxy->setToolTip(qtTrId("%1 · 插件未加载").arg(cleanCommandTitle(proxy->text())));

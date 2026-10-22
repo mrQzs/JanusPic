@@ -4358,6 +4358,31 @@
         <source></source>
         <translation>Delete region</translation>
     </message>
+    <message id="无损">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>lossless</translation>
+    </message>
+    <message id="质量 %1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>quality %1</translation>
+    </message>
+    <message id="与原图同目录（截图在临时文件夹，关闭后会被清理）">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Same folder as the original (the screenshot is in a temp folder that gets cleaned up)</translation>
+    </message>
+    <message id="自定义…（%1）">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Custom… (%1)</translation>
+    </message>
+    <message id="快速另存为">
+        <location filename="../ui/src/UsageModes.h"/>
+        <source></source>
+        <translation>Quick save as</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

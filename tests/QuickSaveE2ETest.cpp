@@ -63,8 +63,9 @@ QMenu* findQuickSaveMenu(QWidget* root) {
 QAction* findFormatAction(QMenu* menu, const QString& text) {
     if (!menu) return nullptr;
     const auto acts = menu->actions();
+    // B4-07:格式行是「PNG · 无损」「JPG · 质量 92」这类,按前缀找。
     for (QAction* a : acts) {
-        if (a->text() == text) return a;
+        if (a->text() == text || a->text().startsWith(text + QStringLiteral(" · "))) return a;
     }
     return nullptr;
 }
