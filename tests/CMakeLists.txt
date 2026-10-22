@@ -3206,11 +3206,27 @@ add_executable(tCompareWindow
     ${CMAKE_SOURCE_DIR}/ui/src/CullActions.h
     ${CMAKE_SOURCE_DIR}/ui/src/CompareStripDelegate.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CompareStripDelegate.h
+    # B5-08 起选片确认 / 结果 / 汇总走品牌对话框,状态栏用金属条。
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
 )
+target_compile_definitions(tCompareWindow PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tCompareWindow PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
 target_link_libraries(tCompareWindow PRIVATE
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
 add_test(NAME CompareWindow COMMAND tCompareWindow)
 set_tests_properties(CompareWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
@@ -3566,10 +3582,13 @@ if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
     get_target_property(_qt_probe_sources tCompareWindow SOURCES)
     list(FILTER _qt_probe_sources EXCLUDE REGEX "(^|/)CompareWindowTest\\.cpp$")
     add_executable(tQtPaintProbeTest QtPaintProbeTest.cpp GuiWindowStackProbe.h ${_qt_probe_sources})
-    target_compile_definitions(tQtPaintProbeTest PRIVATE JANUS_PERF_QT_PRIVATE_DIAGNOSTICS=1)
-    target_include_directories(tQtPaintProbeTest PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+    # 源列表抄自 tCompareWindow(含品牌对话框 / 金属条 / 图标库):编译选项与链接同步。
+    target_compile_definitions(tQtPaintProbeTest PRIVATE JANUS_PERF_QT_PRIVATE_DIAGNOSTICS=1
+        JANUS_UI_API_STATIC_DEFINE)
+    target_include_directories(tQtPaintProbeTest PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+        ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
     target_link_libraries(tQtPaintProbeTest PRIVATE janus::janus-core janus::janus-base
-        Qt6::WidgetsPrivate Qt6::Concurrent Qt6::Test)
+        Qt6::WidgetsPrivate Qt6::Concurrent Qt6::Svg Qt6::Test)
     if(WIN32)
         target_link_libraries(tQtPaintProbeTest PRIVATE Psapi)
     endif()

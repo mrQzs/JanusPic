@@ -898,16 +898,6 @@
         <source></source>
         <translation>Export adoption</translation>
     </message>
-    <message id="已复制 %1 张采用照片到%2%3">
-        <location filename="../ui/src/CompareWindow.cpp" line="502"/>
-        <source></source>
-        <translation>Copied %1 selected photos to%2%3</translation>
-    </message>
-    <message id="将 %1 张淘汰照片移动到各自目录的 _rejected 子文件夹?%2(文件不会被删除,可手动移回)">
-        <location filename="../ui/src/CompareWindow.cpp" line="527"/>
-        <source></source>
-        <translation>Move %1 rejected photos to the _rejected subfolder in their respective folders?%2(The files will not be deleted and can be moved back manually.)</translation>
-    </message>
     <message id="采用 %1 张 · 淘汰 %2 张 · 最佳 %3 张">
         <location filename="../ui/src/CompareWindow.cpp" line="517"/>
         <source></source>
@@ -4412,6 +4402,146 @@
         <location filename="../ui/src/MainWindow.cpp"/>
         <source></source>
         <translation>Will open</translation>
+    </message>
+    <message id="对比选片 — %1 张 · %2">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Compare &amp; cull — %1 · %2</translation>
+    </message>
+    <message id="同步缩放">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Synced zoom</translation>
+    </message>
+    <message id="2 联 (1)">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>2-up (1)</translation>
+    </message>
+    <message id="4 联 (2)">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>4-up (2)</translation>
+    </message>
+    <message id="A·B 分屏 (3)">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>A·B split (3)</translation>
+    </message>
+    <message id="待定">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Undecided</translation>
+    </message>
+    <message id="选片">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Cull</translation>
+    </message>
+    <message id="采用 (P)">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Keep (P)</translation>
+    </message>
+    <message id="淘汰 (X)">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Reject (X)</translation>
+    </message>
+    <message id="最佳 (B)">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Best (B)</translation>
+    </message>
+    <message id="导出 %1 张采用的照片">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Export %1 kept photo(s)</translation>
+    </message>
+    <message id="导出 %1 张">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Export %1</translation>
+    </message>
+    <message id="导出到">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Export to</translation>
+    </message>
+    <message id="方式">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Method</translation>
+    </message>
+    <message id="同名时">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>On name clash</translation>
+    </message>
+    <message id="已导出 %1 张到 %2">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Exported %1 to %2</translation>
+    </message>
+    <message id="导出采用 · 结果">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Export kept · results</translation>
+    </message>
+    <message id="导出完成 · %1 张成功 · %2 张失败">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Export finished · %1 succeeded · %2 failed</translation>
+    </message>
+    <message id="复制报告">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Copy report</translation>
+    </message>
+    <message id="将 %1 张淘汰照片移动到各自目录的 _rejected 子文件夹？">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Move %1 rejected photo(s) into a _rejected subfolder next to each?</translation>
+    </message>
+    <message id="文件不会被删除，可手动移回。">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Nothing is deleted; you can move them back by hand.</translation>
+    </message>
+    <message id="移走 %1 张">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Move %1</translation>
+    </message>
+    <message id="已移走 %1 张，%2 张失败">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Moved %1, %2 failed</translation>
+    </message>
+    <message id="还有 %1 张待定。">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>%1 still undecided.</translation>
+    </message>
+    <message id="继续选片">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Keep culling</translation>
+    </message>
+    <message id="关闭对比窗">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Close compare window</translation>
+    </message>
+    <message id="槽 %1">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Slot %1</translation>
+    </message>
+    <message id="正在解码 %1">
+        <location filename="../ui/src/CompareWindow.cpp"/>
+        <source></source>
+        <translation>Decoding %1</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

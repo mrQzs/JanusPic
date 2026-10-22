@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CullActions.h"
 #include "CullStore.h"
 
 #include <QHash>
@@ -19,6 +20,7 @@ class QPainter;
 class QPushButton;
 class QWindow;
 class QRegion;
+class QStatusBar;
 
 namespace janus::core { class IImageSourceRegistry; }
 
@@ -26,6 +28,7 @@ namespace janus::ui {
 
 class CompareController;
 class ImageLoadCoordinator;
+class MetalBarDecor;
 class ThumbnailModel;
 
 // 对比选片窗口：2/4 联并排 + 胶片条载图 + 同步缩放。内部非导出类，仅 MainWindow 使用。
@@ -61,6 +64,8 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void closeEvent(QCloseEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    void changeEvent(QEvent*) override;
 
 private:
     QRect canvasRect() const;     // 裁决行与胶片条之间的画布区
@@ -74,6 +79,15 @@ private:
     void applyVerdict(Verdict v);
     void applyBest();
     int paintSlider(QPainter& p, const QRect& canvas);
+    // B5-06 窗格上的浮层:左上 槽位 + 文件名,右上 判定,左下 EXIF + 星,右下 缩放。
+    void paintPaneChrome(QPainter& p, const QRect& pane, int paneIndex, bool showVerdicts);
+    void paintPaneWaiting(QPainter& p, const QRect& pane, int paneIndex);
+    void applyPalette();          // 跟随应用主题(绿白 / 红黑)
+    void placeCapsule();
+    void updateStatus();
+    void runExportAdopted();      // 选目录 → 确认 → 执行 → 有失败时逐项结果
+    void runMoveRejected();
+    void showSummary();           // 完成选片汇总
     void requestVisibleImages();
     void reportHeldImages();
     void finishCloseWhenDrained();
@@ -123,6 +137,19 @@ private:
     QHash<QString, QString> m_exifCache;   // Visible metadata, delivered with image.
     QPushButton* m_moveRejectBtn = nullptr;
     QLabel*      m_cullCounts = nullptr;
+    QLabel*      m_slotLabel = nullptr;    // 选片条左端「槽 B」
+    QStatusBar*  m_status = nullptr;
+    QLabel*      m_statusMsg = nullptr;
+    QLabel*      m_statusZoom = nullptr;
+    MetalBarDecor* m_statusDecor = nullptr;
+    BatchResult  m_lastBatch;              // 最近一次导出 / 移走的结果(逐项失败原因)
+    struct Palette {
+        QColor chrome, stage, pane, accent, onAccent, keep, reject, pending, star;
+    } m_pal;
+    QFont        m_monoFont;               // 窗格芯片字体(构造时建好,绘制时不新建)
+    QFont        m_monoSmall;
+    QFont        m_slotFont;
+    int          m_appliedDark = -1;       // 已套用的主题(-1 未套用);只在明暗切换时重设样式表
     bool         m_draggingSplit = false;
 };
 

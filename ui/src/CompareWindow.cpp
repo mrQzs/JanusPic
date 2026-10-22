@@ -8,7 +8,11 @@
 #include "CompareStripDelegate.h"
 #include "CullActions.h"
 #include "ThumbnailModel.h"
+#include "ConfirmDialog.h"
+#include "MetalBar.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/ThemeTokens.h"
+#include "janus/ui/IconRepository.h"
 #include <QButtonGroup>
 #include <QCloseEvent>
 #include <QDateTime>
@@ -21,11 +25,15 @@
 #include <QtConcurrent/QtConcurrentMap>
 #include <QLabel>
 #include <QListView>
-#include <QMessageBox>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QPainterPath>
 #include <QSlider>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QStatusBar>
 #include <QVBoxLayout>
 #include <QTimer>
 #include <QExposeEvent>
@@ -38,10 +46,16 @@
 namespace janus::ui {
 
 namespace {
-constexpr const char* kBg = "#0b0d12";
-constexpr const char* kPaneBg = "#05070a";
-constexpr const char* kAccent = "#1ca2c3";
-constexpr int kGap = 10;
+// B5-06 舞台几何:胶囊浮在顶部(画格从 56 起),左右 12、画格间距 8。
+constexpr int kGap = 8;
+constexpr int kStageTop = 56;
+constexpr int kStageSide = 12;
+
+QString starText(int rating) {
+    QString s;
+    for (int i = 0; i < 5; ++i) s += i < rating ? QChar(u'★') : QChar(u'☆');
+    return s;
+}
 }
 
 CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
@@ -54,16 +68,17 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
         m_paintDiagnosticSession = base::perfSessionId();
     setObjectName(QStringLiteral("compareWindow"));
     setFocusPolicy(Qt::StrongFocus);
-    resize(1100, 720);
-    setStyleSheet(QStringLiteral(
-        "#compareWindow{background:%1;}"
-        "#cmpTop{background:rgba(18,20,26,170);border-radius:10px;}"
-        "#cmpTop QPushButton{color:#e8eaee;background:transparent;border:0;border-radius:7px;padding:6px 12px;font-size:14px;}"
-        "#cmpTop QPushButton:hover{background:rgba(255,255,255,28);}"
-        "#cmpTop QPushButton:checked{color:%2;}"
-        "#cmpZoom{color:#f3f5f7;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;font-size:14px;min-width:48px;}"
-        "#compareStrip{background:rgba(10,12,16,200);border:0;}")
-        .arg(QString::fromUtf8(kBg), QString::fromUtf8(kAccent)));
+    resize(1280, 820);
+    setWindowTitle(qtTrId("对比选片 — %1 张 · %2").arg(paths.size())
+                       .arg(paths.isEmpty() ? QString()
+                                            : QFileInfo(paths.first()).absoluteDir().dirName()));
+    m_monoFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                            QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+    m_monoFont.setPixelSize(12);
+    m_monoSmall = m_monoFont;
+    m_monoSmall.setPixelSize(11);
+    m_slotFont = m_monoFont;
+    m_slotFont.setWeight(QFont::Bold);
 
     m_ctrl = new CompareController(this);
     ImageLoadCoordinator::Options loadOptions;
@@ -90,11 +105,14 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     connect(m_loader, &ImageLoadCoordinator::drained, this, &CompareWindow::finishCloseWhenDrained);
     m_cull = std::make_unique<CullStore>(config);
 
-    // 顶栏：2/4 联段选 + 缩放
+    // B5-06 顶部胶囊(浮在舞台上,居中):布局 2 联 / 4 联 / A·B · 相似排序 · 候选与活动槽 · 缩放 · 关闭。
     m_topBar = new QWidget(this);
     m_topBar->setObjectName(QStringLiteral("cmpTop"));
+    m_topBar->setAttribute(Qt::WA_StyledBackground, true);
+    m_topBar->setAccessibleName(qtTrId("对比选片"));
     auto* th = new QHBoxLayout(m_topBar);
-    th->setContentsMargins(14, 8, 14, 8);
+    th->setContentsMargins(6, 5, 6, 5);
+    th->setSpacing(6);
     auto* twoBtn  = new QPushButton(qtTrId("2 联"), m_topBar);
     auto* fourBtn = new QPushButton(qtTrId("4 联"), m_topBar);
     twoBtn->setObjectName(QStringLiteral("cmpTwoBtn"));
@@ -112,25 +130,43 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     m_zoomSlider = new QSlider(Qt::Horizontal, m_topBar);
     m_zoomSlider->setObjectName(QStringLiteral("cmpZoomSlider"));
     m_zoomSlider->setRange(100, 400);   // 设计同步缩放滑杆 100-400%
-    m_zoomSlider->setFixedWidth(120);
+    m_zoomSlider->setFixedWidth(90);
+    m_zoomSlider->setAccessibleName(qtTrId("同步缩放"));
     m_zoomLabel = new QLabel(m_topBar);
     m_zoomLabel->setObjectName(QStringLiteral("cmpZoom"));
     m_zoomLabel->setAlignment(Qt::AlignCenter);
     auto* plus = new QPushButton(QStringLiteral("+"), m_topBar);
     auto* closeBtn = new QPushButton(QStringLiteral("✕"), m_topBar);
+    closeBtn->setObjectName(QStringLiteral("cmpClose"));
+    closeBtn->setToolTip(qtTrId("关闭 (Esc)"));
+    closeBtn->setAccessibleName(qtTrId("关闭"));
+    twoBtn->setToolTip(qtTrId("2 联 (1)"));
+    fourBtn->setToolTip(qtTrId("4 联 (2)"));
+    sliderBtn->setToolTip(qtTrId("A·B 分屏 (3)"));
+    minus->setAccessibleName(qtTrId("缩小"));
+    plus->setAccessibleName(qtTrId("放大"));
     // C2 排序:相似——dHash 后台哈希 + 贪心聚拢连拍,重排胶片条。
     auto* sortSimBtn = new QPushButton(qtTrId("相似排序"), m_topBar);
     sortSimBtn->setObjectName(QStringLiteral("cmpSortSim"));
-    th->addWidget(twoBtn); th->addWidget(fourBtn); th->addWidget(sliderBtn);
+    auto* layouts = new QWidget(m_topBar);
+    layouts->setObjectName(QStringLiteral("cmpLayouts"));
+    layouts->setAttribute(Qt::WA_StyledBackground, true);
+    auto* lh = new QHBoxLayout(layouts);
+    lh->setContentsMargins(2, 2, 2, 2);
+    lh->setSpacing(2);
+    lh->addWidget(twoBtn); lh->addWidget(fourBtn); lh->addWidget(sliderBtn);
+    th->addWidget(layouts);
     th->addWidget(sortSimBtn);
-    th->addSpacing(12);
     m_headLabel = new QLabel(m_topBar);
     m_headLabel->setObjectName(QStringLiteral("cmpHead"));
     th->addWidget(m_headLabel);
-    th->addStretch(1);
+    auto* sep = new QFrame(m_topBar);
+    sep->setObjectName(QStringLiteral("cmpSep"));
+    sep->setFixedSize(1, 18);
+    th->addWidget(sep);
     th->addWidget(minus); th->addWidget(m_zoomSlider);
     th->addWidget(m_zoomLabel); th->addWidget(plus);
-    th->addSpacing(10); th->addWidget(closeBtn);
+    th->addWidget(closeBtn);
 
     // 胶片条（复用主窗缩略图模型）
     m_stripModel = new ThumbnailModel(m_sources, this);
@@ -143,16 +179,17 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     m_strip->setFlow(QListView::LeftToRight);
     m_strip->setWrapping(false);
     m_strip->setMovement(QListView::Static);
-    m_strip->setFixedHeight(112);
-    m_strip->setIconSize(QSize(96, 96));
+    // B5-06 胶片条 92px:130 × 74 圆角缩略,右端 采用 / 淘汰 / 待定 图例。
+    m_strip->setFixedHeight(92);
+    m_strip->setIconSize(QSize(130, 74));
+    m_strip->setSpacing(5);
+    m_strip->setFrameShape(QFrame::NoFrame);
     m_strip->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_strip->setItemDelegate(new CompareStripDelegate(m_ctrl, m_cull.get(), m_stripModel, this));
 
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(kGap, kGap, kGap, kGap);
-    auto* trow = new QHBoxLayout;
-    trow->addWidget(m_topBar); trow->addStretch(1);
-    root->addLayout(trow);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
     connect(m_zoomSlider, &QSlider::valueChanged, this,
             [this](int v) { m_ctrl->setZoom(v); });
     connect(m_ctrl, &CompareController::changed, this, [this] {
@@ -163,9 +200,37 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     });
 
     buildCullBar();
+    root->addStretch(1);          // 舞台(paintEvent 绘制,胶囊浮在上面)
+    auto* stripRow = new QWidget(this);
+    stripRow->setObjectName(QStringLiteral("cmpStripRow"));
+    stripRow->setAttribute(Qt::WA_StyledBackground, true);
+    auto* sh = new QHBoxLayout(stripRow);
+    sh->setContentsMargins(14, 0, 14, 0);
+    sh->setSpacing(14);
+    sh->addWidget(m_strip, 1);
+    auto* legend = new QLabel(stripRow);
+    legend->setObjectName(QStringLiteral("cmpLegend"));
+    legend->setTextFormat(Qt::RichText);
+    sh->addWidget(legend);
+    root->addWidget(stripRow);
     root->addWidget(m_cullBar);
-    root->addStretch(1);          // 画布区（paintEvent 绘制）
-    root->addWidget(m_strip);
+    m_status = new QStatusBar(this);
+    m_status->setObjectName(QStringLiteral("cmpStatus"));
+    m_status->setSizeGripEnabled(false);
+    m_status->setFixedHeight(24);
+    m_statusMsg = new QLabel(m_status);
+    m_statusMsg->setObjectName(QStringLiteral("cmpStatusMsg"));
+    m_status->addWidget(m_statusMsg, 1);
+    m_statusZoom = new QLabel(m_status);
+    m_statusZoom->setObjectName(QStringLiteral("sbZoom"));
+    auto* zoomSeg = new QFrame(m_status);
+    zoomSeg->setProperty("janusSbSeg", true);
+    auto* zl = new QHBoxLayout(zoomSeg);
+    zl->setContentsMargins(0, 0, 0, 0);
+    zl->addWidget(m_statusZoom);
+    m_status->addPermanentWidget(zoomSeg);
+    root->addWidget(m_status);
+    applyPalette();
 
     connect(twoBtn,  &QPushButton::clicked, this, [this] { m_ctrl->setMode(CompareMode::Two); });
     connect(fourBtn, &QPushButton::clicked, this, [this] { m_ctrl->setMode(CompareMode::Four); });
@@ -233,6 +298,110 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     m_ctrl->start(paths, startIndex);
     updateZoomLabel();
     refreshCull();
+    placeCapsule();
+}
+
+// 跟随应用主题:舞台 / 画格底、浮层强调色、采用 / 淘汰色;胶囊与芯片是浮层深底,两套主题一样。
+void CompareWindow::applyPalette() {
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    m_appliedDark = dark ? 1 : 0;
+    const auto mode = dark ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
+    using janus::core::ChromeToken;
+    using janus::plugin::ThemeToken;
+    m_pal.chrome = janus::core::chromeColor(ChromeToken::Chrome, mode);
+    m_pal.stage = janus::core::tokenColor(ThemeToken::Stage, mode);
+    m_pal.pane = dark ? QColor(0x1E, 0x1E, 0x21) : QColor(0xD9, 0xD9, 0xDC);
+    m_pal.accent = janus::core::chromeColor(ChromeToken::OverlayAccent, mode);
+    m_pal.onAccent = janus::core::chromeColor(ChromeToken::OverlayAccentInk, mode);
+    m_pal.keep = janus::core::tokenColor(ThemeToken::Success, mode);
+    m_pal.reject = janus::core::tokenColor(ThemeToken::Danger, mode);
+    m_pal.pending = QColor(0x8B, 0x8E, 0x98);
+    m_pal.star = QColor(0xF5, 0xC4, 0x51);
+    const QString surface = janus::core::tokenColor(ThemeToken::Surface, mode).name();
+    const QString hair = janus::core::tokenColor(ThemeToken::Hairline, mode).name();
+    setStyleSheet(QStringLiteral(
+        "#compareWindow{background:%1;}"
+        "#cmpTop{background:rgba(18,20,23,224);border:1px solid rgba(242,242,244,30);border-radius:19px;}"
+        "#cmpTop QPushButton{color:#F2F2F4;background:rgba(242,242,244,26);border:0;border-radius:13px;"
+        "padding:0 10px;min-height:26px;font-size:12px;}"
+        "#cmpTop QPushButton:hover{background:rgba(242,242,244,46);}"
+        "#cmpTop QPushButton:disabled{color:#8B8E98;}"
+        "#cmpLayouts{background:rgba(242,242,244,26);border-radius:15px;}"
+        "#cmpLayouts QPushButton{background:transparent;}"
+        "#cmpTop QPushButton:checked{background:%2;color:%3;font-weight:600;}"
+        "#cmpTop QLabel{background:transparent;color:#A9ACB5;font-size:12px;}"
+        "#cmpTop QFrame#cmpSep{background:rgba(242,242,244,56);}"
+        "#cmpZoom{color:#F2F2F4;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;"
+        "font-size:12px;min-width:40px;}"
+        "#cmpStripRow,#cullBar{background:%4;border-top:1px solid %5;}"
+        "#compareStrip{background:transparent;border:0;}")
+        .arg(m_pal.stage.name(), m_pal.accent.name(), m_pal.onAccent.name(), surface, hair));
+    if (auto* legend = findChild<QLabel*>(QStringLiteral("cmpLegend"))) {
+        const QString dot = QStringLiteral("<span style=\"color:%1;\">●</span>&nbsp;%2");
+        legend->setText(QStringLiteral("<span style=\"color:%1;font-size:11px;\">%2&nbsp;&nbsp;&nbsp;%3&nbsp;&nbsp;&nbsp;%4</span>")
+            .arg(janus::core::tokenColor(ThemeToken::TextFaint, mode).name(),
+                 dot.arg(m_pal.keep.name(), qtTrId("采用")),
+                 dot.arg(m_pal.reject.name(), qtTrId("淘汰")),
+                 dot.arg(m_pal.pending.name(), qtTrId("待定"))));
+    }
+    if (auto* delegate = qobject_cast<CompareStripDelegate*>(m_strip ? m_strip->itemDelegate() : nullptr))
+        delegate->setColors(m_pal.accent, m_pal.onAccent, m_pal.keep, m_pal.reject, m_pal.pending, m_pal.star);
+    if (m_status) {
+        const auto metal = janus::core::metalBarPalette(janus::core::MetalBar::Status, mode);
+        if (!m_statusDecor) m_statusDecor = new MetalBarDecor(m_status, MetalEdge::Top, metal);
+        else m_statusDecor->setPalette(metal);
+    }
+    if (m_adoptBtn) {
+        const QColor ink = janus::core::tokenColor(ThemeToken::Text, mode);
+        m_adoptBtn->setIcon(IconRepository::icon(QStringLiteral("check"), m_pal.keep, 14));
+        m_rejectBtn->setIcon(IconRepository::icon(QStringLiteral("x-circle"), m_pal.reject, 14));
+        m_bestBtn->setIcon(IconRepository::icon(QStringLiteral("favorite"), ink, 14));
+        for (QPushButton* star : m_stars)
+            if (star) star->setStyleSheet(QStringLiteral(
+                "QPushButton{border:0;background:transparent;color:%1;font-size:18px;padding:0 1px;}"
+                "QPushButton:checked{color:%2;}").arg(janus::core::tokenColor(ThemeToken::HairlineStrong, mode).name(),
+                                                       m_pal.star.name()));
+    }
+    update();
+}
+
+void CompareWindow::placeCapsule() {
+    if (!m_topBar) return;
+    m_topBar->adjustSize();
+    m_topBar->move(std::max(kStageSide, (width() - m_topBar->width()) / 2), 10);
+    m_topBar->raise();
+}
+
+void CompareWindow::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    placeCapsule();
+}
+
+void CompareWindow::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    // 设样式表本身也会触发调色板变化:只有明暗真的变了才重套,免得来回递归。
+    if (e->type() == QEvent::PaletteChange
+        && int(palette().color(QPalette::Window).lightness() < 128) != m_appliedDark)
+        applyPalette();
+}
+
+// 状态栏:「B · 文件名 — 宽×高 — 采用 · 最佳」+ 右侧缩放。
+void CompareWindow::updateStatus() {
+    if (!m_statusMsg) return;
+    const int pane = m_ctrl->activePane();
+    const QString path = m_ctrl->pathForPane(pane);
+    QStringList parts;
+    parts << QStringLiteral("%1 · %2").arg(QChar('A' + pane)).arg(QFileInfo(path).fileName());
+    const QImage img = m_visibleImages.value(path);
+    if (!img.isNull()) parts << QStringLiteral("%1×%2").arg(img.width()).arg(img.height());
+    const CullRecord rec = m_cull->record(path);
+    QStringList verdict;
+    if (rec.verdict == Verdict::Adopt) verdict << qtTrId("采用");
+    if (rec.verdict == Verdict::Reject) verdict << qtTrId("淘汰");
+    if (rec.best) verdict << qtTrId("最佳");
+    if (!verdict.isEmpty()) parts << verdict.join(QStringLiteral(" · "));
+    m_statusMsg->setText(path.isEmpty() ? QString() : parts.join(QStringLiteral(" — ")));
+    if (m_statusZoom) m_statusZoom->setText(qtTrId("缩放 %1%").arg(m_ctrl->zoom()));
 }
 
 QImage CompareWindow::decodeCandidate(int candidateIndex) const {
@@ -440,14 +609,15 @@ void CompareWindow::reportHeldImages() {
 }
 
 QRect CompareWindow::canvasRect() const {
-    const QWidget* topMost = m_cullBar ? m_cullBar : m_topBar;
-    const int top = topMost ? topMost->geometry().bottom() + kGap : kGap;
-    const int bottom = m_strip ? m_strip->geometry().top() - kGap : height() - kGap;
-    return QRect(kGap, top, width() - 2 * kGap, bottom - top);
+    const QWidget* stripRow = m_strip ? m_strip->parentWidget() : nullptr;
+    const int bottom = stripRow && stripRow != this ? stripRow->geometry().top() - 12
+                                                    : height() - 12;
+    return QRect(kStageSide, kStageTop, width() - 2 * kStageSide, bottom - kStageTop);
 }
 
 void CompareWindow::updateZoomLabel() {
     if (m_zoomLabel) m_zoomLabel->setText(QStringLiteral("%1%").arg(m_ctrl->zoom()));
+    updateStatus();
 }
 
 QString CompareWindow::activePath() const {
@@ -460,85 +630,187 @@ QString CompareWindow::exifLineForPane(int pane) {
 }
 
 void CompareWindow::buildCullBar() {
+    // B5-06 选片条 52px:槽 X · 五星 | 采用 / 淘汰 / 最佳 · 计数 · 导出采用… / 移走淘汰… / 完成选片(主)。
     m_cullBar = new QWidget(this);
     m_cullBar->setObjectName(QStringLiteral("cullBar"));
+    m_cullBar->setAttribute(Qt::WA_StyledBackground, true);
+    m_cullBar->setFixedHeight(52);
+    m_cullBar->setAccessibleName(qtTrId("选片"));
     auto* h = new QHBoxLayout(m_cullBar);
-    h->setContentsMargins(14, 6, 14, 6);
+    h->setContentsMargins(14, 0, 14, 0);
+    h->setSpacing(8);
+    m_slotLabel = new QLabel(m_cullBar);
+    m_slotLabel->setObjectName(QStringLiteral("cullSlot"));
+    m_slotLabel->setProperty("janusRole", QStringLiteral("rowDesc"));
+    h->addWidget(m_slotLabel);
     for (int i = 0; i < 5; ++i) {
         m_stars[i] = new QPushButton(QStringLiteral("★"), m_cullBar);
         m_stars[i]->setObjectName(QStringLiteral("cullStar%1").arg(i + 1));
         m_stars[i]->setCheckable(true);
         m_stars[i]->setFlat(true);
+        m_stars[i]->setAutoDefault(false);
+        m_stars[i]->setCursor(Qt::PointingHandCursor);
+        m_stars[i]->setAccessibleName(qtTrId("%1 星").arg(i + 1));
         const int n = i + 1;
         connect(m_stars[i], &QPushButton::clicked, this, [this, n] { applyRating(n); });
         h->addWidget(m_stars[i]);
     }
-    h->addSpacing(16);
+    auto* sep = new QFrame(m_cullBar);
+    sep->setFrameShape(QFrame::VLine);
+    sep->setFixedHeight(22);
+    h->addWidget(sep);
     m_adoptBtn = new QPushButton(qtTrId("采用"), m_cullBar);
     m_adoptBtn->setObjectName(QStringLiteral("cullAdopt"));
     m_adoptBtn->setCheckable(true);
+    m_adoptBtn->setToolTip(qtTrId("采用 (P)"));
     m_rejectBtn = new QPushButton(qtTrId("淘汰"), m_cullBar);
     m_rejectBtn->setObjectName(QStringLiteral("cullReject"));
     m_rejectBtn->setCheckable(true);
+    m_rejectBtn->setToolTip(qtTrId("淘汰 (X)"));
     m_bestBtn = new QPushButton(qtTrId("最佳"), m_cullBar);
     m_bestBtn->setObjectName(QStringLiteral("cullBest"));
     m_bestBtn->setCheckable(true);
+    m_bestBtn->setToolTip(qtTrId("最佳 (B)"));
+    for (QPushButton* b : {m_adoptBtn, m_rejectBtn, m_bestBtn}) b->setAutoDefault(false);
     connect(m_adoptBtn,  &QPushButton::clicked, this, [this] { applyVerdict(Verdict::Adopt); });
     connect(m_rejectBtn, &QPushButton::clicked, this, [this] { applyVerdict(Verdict::Reject); });
     connect(m_bestBtn,   &QPushButton::clicked, this, [this] { applyBest(); });
     h->addWidget(m_adoptBtn); h->addWidget(m_rejectBtn); h->addWidget(m_bestBtn);
-    h->addSpacing(16);
-    m_doneBtn = new QPushButton(qtTrId("完成选片"), m_cullBar);
-    m_doneBtn->setObjectName(QStringLiteral("cullDone"));
+    h->addStretch(1);
+    m_cullCounts = new QLabel(m_cullBar);
+    m_cullCounts->setObjectName(QStringLiteral("cullCounts"));
+    QFont mono = m_cullCounts->font();
+    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
+                      QStringLiteral("Microsoft YaHei UI")});
+    mono.setPixelSize(12);
+    m_cullCounts->setFont(mono);
+    h->addWidget(m_cullCounts);
     m_exportBtn = new QPushButton(qtTrId("导出采用…"), m_cullBar);
     m_exportBtn->setObjectName(QStringLiteral("cullExport"));
     m_moveRejectBtn = new QPushButton(qtTrId("移走淘汰…"), m_cullBar);
     m_moveRejectBtn->setObjectName(QStringLiteral("cullMoveReject"));
-    connect(m_exportBtn, &QPushButton::clicked, this, [this] {
-        const QString dir = QFileDialog::getExistingDirectory(this, qtTrId("选择导出目录"));
-        if (dir.isEmpty()) return;
-        const int n = exportAdoptedTo(dir);
-        QMessageBox::information(this, qtTrId("导出采用"),
-            qtTrId("已复制 %1 张采用照片到%2%3")
-                .arg(n).arg(QLatin1Char('\n')).arg(dir));
-    });
-    connect(m_doneBtn, &QPushButton::clicked, this, [this] {
-        // 完成选片:汇总采用/淘汰/最佳后关闭(设计底栏主按钮)。
-        int adopted = 0, rejected = 0, best = 0;
-        const QStringList all = candidatePaths();
-        for (const QString& path : all) {
-            const CullRecord rec = m_cull->record(path);
-            if (rec.verdict == Verdict::Adopt) ++adopted;
-            if (rec.verdict == Verdict::Reject) ++rejected;
-            if (rec.best) ++best;
-        }
-        QMessageBox::information(
-            this, qtTrId("完成选片"),
-            qtTrId("采用 %1 张 · 淘汰 %2 张 · 最佳 %3 张")
-                .arg(adopted).arg(rejected).arg(best));
-        close();
-    });
-    connect(m_moveRejectBtn, &QPushButton::clicked, this, [this] {
-        int rj = 0;
-        for (const QString& p : candidatePaths())
-            if (m_cull->record(p).verdict == Verdict::Reject) ++rj;
-        if (rj == 0) return;
-        const auto choice = QMessageBox::question(this, qtTrId("移走淘汰"),
-            qtTrId("将 %1 张淘汰照片移动到各自目录的 _rejected 子文件夹?"
-                   "%2(文件不会被删除,可手动移回)")
-                .arg(rj).arg(QLatin1Char('\n')));
-        if (choice != QMessageBox::Yes) return;
-        const int n = moveRejectedToSubfolder();
-        refreshCull();
-        requestCompareUpdate("ui.compare.diag.update.move_rejected");
-        QMessageBox::information(this, qtTrId("移走淘汰"), qtTrId("已移走 %1 张。").arg(n));
-    });
+    m_doneBtn = new QPushButton(qtTrId("完成选片"), m_cullBar);
+    m_doneBtn->setObjectName(QStringLiteral("cullDone"));
+    m_doneBtn->setProperty("janusPrimary", true);
+    for (QPushButton* b : {m_exportBtn, m_moveRejectBtn, m_doneBtn}) b->setAutoDefault(false);
+    connect(m_exportBtn, &QPushButton::clicked, this, &CompareWindow::runExportAdopted);
+    connect(m_moveRejectBtn, &QPushButton::clicked, this, &CompareWindow::runMoveRejected);
+    connect(m_doneBtn, &QPushButton::clicked, this, &CompareWindow::showSummary);
+    h->addWidget(m_exportBtn);
+    h->addWidget(m_moveRejectBtn);
     h->addWidget(m_doneBtn);
-    h->addWidget(m_exportBtn); h->addWidget(m_moveRejectBtn);
-    h->addStretch(1);
-    m_cullCounts = new QLabel(m_cullBar);
-    m_cullCounts->setObjectName(QStringLiteral("cullCounts"));
-    h->addWidget(m_cullCounts);
+}
+
+// B5-08 导出采用:选目录 → 确认(去向 / 方式 / 同名)→ 执行;有失败时逐项结果。
+void CompareWindow::runExportAdopted() {
+    QStringList adopted;
+    for (const QString& p : candidatePaths())
+        if (m_cull->record(p).verdict == Verdict::Adopt) adopted << p;
+    if (adopted.isEmpty()) return;
+    const QString dir = QFileDialog::getExistingDirectory(this, qtTrId("选择导出目录"));
+    if (dir.isEmpty()) return;
+    const auto mode = themeModeOf(this);
+    BrandDialog::Frame frame;
+    frame.title = qtTrId("导出采用");
+    frame.heading = qtTrId("导出 %1 张采用的照片").arg(adopted.size());
+    frame.iconId = QStringLiteral("export");
+    frame.tone = BrandDialog::Tone::Accent;
+    frame.width = 580;
+    frame.part = QStringLiteral("cullExport");
+    ChoiceDialog confirm(frame,
+        {{qtTrId("取消"), BrandDialog::ButtonKind::Secondary, QStringLiteral("cullExportCancel"), 0},
+         {qtTrId("导出 %1 张").arg(adopted.size()), BrandDialog::ButtonKind::Primary,
+          QStringLiteral("cullExportGo"), 1}},
+        mode, this);
+    confirm.addField(qtTrId("导出到"), QDir::toNativeSeparators(dir));
+    confirm.addField(qtTrId("方式"), qtTrId("复制"));
+    confirm.addField(qtTrId("同名时"), qtTrId("自动改名"));
+    if (confirm.exec() != 1) return;
+    exportAdoptedTo(dir);
+    if (m_lastBatch.failed == 0) {
+        m_status->showMessage(qtTrId("已导出 %1 张到 %2").arg(m_lastBatch.ok)
+                                  .arg(QDir::toNativeSeparators(dir)), 5000);
+        return;
+    }
+    BrandDialog::Frame rf;
+    rf.title = qtTrId("导出采用 · 结果");
+    rf.heading = qtTrId("导出完成 · %1 张成功 · %2 张失败").arg(m_lastBatch.ok).arg(m_lastBatch.failed);
+    rf.iconId = QStringLiteral("alert");
+    rf.tone = BrandDialog::Tone::Warning;
+    rf.width = 620;
+    rf.part = QStringLiteral("cullExportResult");
+    ChoiceDialog result(rf,
+        {{qtTrId("复制报告"), BrandDialog::ButtonKind::Secondary, QStringLiteral("cullCopyReport"), 2, true},
+         {qtTrId("关闭"), BrandDialog::ButtonKind::Primary, QStringLiteral("cullResultClose"), 0}},
+        mode, this);
+    for (const QString& err : m_lastBatch.errors) result.addField(qtTrId("失败"), err);
+    if (result.exec() == 2)
+        QGuiApplication::clipboard()->setText(m_lastBatch.errors.join(QLatin1Char('\n')));
+}
+
+// B5-08 移走淘汰:确认 → 移到各自目录的 _rejected 子文件夹。
+void CompareWindow::runMoveRejected() {
+    QStringList rejected;
+    for (const QString& p : candidatePaths())
+        if (m_cull->record(p).verdict == Verdict::Reject) rejected << p;
+    if (rejected.isEmpty()) return;
+    BrandDialog::Frame frame;
+    frame.title = qtTrId("移走淘汰");
+    frame.heading = qtTrId("将 %1 张淘汰照片移动到各自目录的 _rejected 子文件夹？").arg(rejected.size());
+    frame.body = qtTrId("文件不会被删除，可手动移回。");
+    frame.iconId = QStringLiteral("folder-out");
+    frame.tone = BrandDialog::Tone::Accent;
+    frame.width = 580;
+    frame.part = QStringLiteral("cullMove");
+    ChoiceDialog confirm(frame,
+        {{qtTrId("取消"), BrandDialog::ButtonKind::Secondary, QStringLiteral("cullMoveCancel"), 0},
+         {qtTrId("移走 %1 张").arg(rejected.size()), BrandDialog::ButtonKind::Primary,
+          QStringLiteral("cullMoveGo"), 1}},
+        themeModeOf(this), this);
+    for (const QString& p : rejected) confirm.addField(qtTrId("淘汰"), QFileInfo(p).fileName());
+    if (confirm.exec() != 1) return;
+    const int n = moveRejectedToSubfolder();
+    refreshCull();
+    requestCompareUpdate("ui.compare.diag.update.move_rejected");
+    m_status->showMessage(m_lastBatch.failed == 0
+        ? qtTrId("已移走 %1 张。").arg(n)
+        : qtTrId("已移走 %1 张，%2 张失败").arg(n).arg(m_lastBatch.failed), 5000);
+}
+
+// B5-08 完成选片:汇总采用 / 淘汰 / 最佳,可以继续选片、直接导出 / 移走,或关闭对比窗。
+void CompareWindow::showSummary() {
+    int adopted = 0, rejected = 0, best = 0;
+    const QStringList all = candidatePaths();
+    for (const QString& path : all) {
+        const CullRecord rec = m_cull->record(path);
+        if (rec.verdict == Verdict::Adopt) ++adopted;
+        if (rec.verdict == Verdict::Reject) ++rejected;
+        if (rec.best) ++best;
+    }
+    const int pending = std::max(0, int(all.size()) - adopted - rejected);
+    BrandDialog::Frame frame;
+    frame.title = qtTrId("完成选片");
+    frame.heading = qtTrId("采用 %1 张 · 淘汰 %2 张 · 最佳 %3 张").arg(adopted).arg(rejected).arg(best);
+    if (pending > 0) frame.body = qtTrId("还有 %1 张待定。").arg(pending);
+    frame.iconId = QStringLiteral("check-circle");
+    frame.tone = BrandDialog::Tone::Accent;
+    frame.width = 600;
+    frame.part = QStringLiteral("cullSummary");
+    QList<ChoiceDialog::Choice> choices{
+        {qtTrId("继续选片"), BrandDialog::ButtonKind::Secondary, QStringLiteral("cullSummaryContinue"), 0, true}};
+    if (adopted > 0)
+        choices.append({qtTrId("导出采用…"), BrandDialog::ButtonKind::Secondary,
+                        QStringLiteral("cullSummaryExport"), 2});
+    if (rejected > 0)
+        choices.append({qtTrId("移走淘汰…"), BrandDialog::ButtonKind::Secondary,
+                        QStringLiteral("cullSummaryMove"), 3});
+    choices.append({qtTrId("关闭对比窗"), BrandDialog::ButtonKind::Primary,
+                    QStringLiteral("cullSummaryClose"), 1});
+    ChoiceDialog summary(frame, choices, themeModeOf(this), this);
+    const int choice = summary.exec();
+    if (choice == 1) close();
+    else if (choice == 2) runExportAdopted();
+    else if (choice == 3) runMoveRejected();
 }
 
 void CompareWindow::applyRating(int n) {
@@ -566,6 +838,8 @@ void CompareWindow::applyBest() {
 }
 
 void CompareWindow::refreshCull() {
+    if (m_slotLabel) m_slotLabel->setText(qtTrId("槽 %1").arg(QChar('A' + m_ctrl->activePane())));
+    updateStatus();
     if (m_headLabel) {
         m_headLabel->setText(qtTrId("候选 · %1 张 · 活动槽 %2")
                                  .arg(m_ctrl->candidateCount())
@@ -615,7 +889,7 @@ void CompareWindow::paintEvent(QPaintEvent* event) {
         }
     });
     QPainter p(this);
-    p.fillRect(rect(), QColor(QString::fromUtf8(kBg)));
+    p.fillRect(rect(), m_pal.stage);
     const QRect canvas = canvasRect();
     if (canvas.width() <= 0 || canvas.height() <= 0) return;
     if (m_ctrl->mode() == CompareMode::Slider) { drawnPanes = paintSlider(p, canvas); return; }
@@ -624,7 +898,11 @@ void CompareWindow::paintEvent(QPaintEvent* event) {
     const double f = m_ctrl->zoom() / 100.0;
     for (int i = 0; i < rects.size(); ++i) {
         const QRect pane = rects[i].translated(canvas.topLeft());
-        p.fillRect(pane, QColor(QString::fromUtf8(kPaneBg)));
+        p.save();
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(pane), 6, 6);
+        p.setClipPath(clip);
+        p.fillRect(pane, m_pal.pane);
         const int cand = m_ctrl->candidateAt(i);
         const QImage img = (cand >= 0) ? decodeCandidate(cand) : QImage();
         if (!img.isNull()) {
@@ -633,60 +911,112 @@ void CompareWindow::paintEvent(QPaintEvent* event) {
             const QSize scaled(int(fit.width() * f), int(fit.height() * f));
             QRect target(QPoint(0, 0), scaled);
             target.moveCenter(pane.center());
-            p.save();
-            p.setClipRect(pane);          // 缩放 >100% 时裁掉溢出，避免盖住相邻窗格
-            p.drawImage(target, img);
+            p.drawImage(target, img);          // 圆角裁切同时挡住放大后的溢出
             if (perf::observing() && !target.isEmpty()) ++drawnPanes;
-            p.restore();
+        } else if (cand >= 0) {
+            paintPaneWaiting(p, pane, i);
         }
-        // 槽标 A/B/C/D(设计 .slot-tag,左上角小徽)。
-        {
-            const QRect tag(pane.left() + 8, pane.top() + 6, 20, 18);
-            p.fillRect(tag, QColor(16, 19, 26, 200));
-            p.setPen(QColor(QString::fromUtf8(kAccent)));
-            p.drawText(tag, Qt::AlignCenter, QString(QChar('A' + i)));
-        }
-        const QString name = QFileInfo(m_ctrl->pathForPane(i)).fileName();
-        if (!name.isEmpty()) {
-            p.setPen(QColor("#e8eaee"));
-            p.drawText(pane.adjusted(34, 8, -10, -10), Qt::AlignTop | Qt::AlignLeft, name);
-        }
-        // 窗格 EXIF 行(快门 · 光圈 · ISO,底部左;按路径缓存)。
-        const QString exifLine = exifLineForPane(i);
-        if (!exifLine.isEmpty()) {
-            p.setPen(QColor(154, 163, 178));
-            p.drawText(pane.adjusted(10, 0, -10, -26),
-                       Qt::AlignBottom | Qt::AlignLeft, exifLine);
-        }
-        // 右下缩放%(设计 .zoom-badge)。
-        p.setPen(QColor(154, 163, 178));
-        p.drawText(pane.adjusted(10, 0, -10, -8), Qt::AlignBottom | Qt::AlignRight,
-                   QStringLiteral("%1%").arg(m_ctrl->zoom()));
-        const CullRecord rec = m_cull->record(m_ctrl->pathForPane(i));
-        if (rec.verdict == Verdict::Reject)
-            p.fillRect(pane, QColor(0, 0, 0, 90));            // 淘汰：压暗
-        if (rec.verdict != Verdict::None) {
-            const bool adopt = rec.verdict == Verdict::Adopt;
-            const QRect badge(pane.right() - 64, pane.top() + 8, 56, 22);
-            p.fillRect(badge, adopt ? QColor("#2f9e44") : QColor("#c92a2a"));
-            p.setPen(Qt::white);
-            p.drawText(badge, Qt::AlignCenter, adopt ? qtTrId("采用") : qtTrId("淘汰"));
-        }
-        if (rec.best) {
-            p.setPen(QColor("#ffd43b"));
-            p.drawText(pane.adjusted(10, 30, -10, -10), Qt::AlignTop | Qt::AlignLeft, qtTrId("★ 最佳"));
-        }
-        if (rec.rating > 0) {
-            p.setPen(QColor(0xe0, 0x45, 0x7b));   // 设计品红星
-            p.drawText(pane.adjusted(10, 0, -10, -8), Qt::AlignBottom | Qt::AlignLeft,
-                       QString(rec.rating, QChar(u'★')));
-        }
+        if (m_cull->record(m_ctrl->pathForPane(i)).verdict == Verdict::Reject)
+            p.fillRect(pane, QColor(0, 0, 0, 128));            // 淘汰:压暗 50%
+        p.restore();
+        paintPaneChrome(p, pane, i, true);
         if (i == m_ctrl->activePane()) {
-            p.setPen(QPen(QColor(QString::fromUtf8(kAccent)), 2));
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(QPen(m_pal.accent, 2));
             p.setBrush(Qt::NoBrush);
-            p.drawRect(pane.adjusted(1, 1, -1, -1));
+            p.drawRoundedRect(QRectF(pane).adjusted(1, 1, -1, -1), 6, 6);
+            p.setRenderHint(QPainter::Antialiasing, false);
         }
     }
+}
+
+// 解码中:画格中央「正在解码 文件名」。
+void CompareWindow::paintPaneWaiting(QPainter& p, const QRect& pane, int paneIndex) {
+    const QString name = QFileInfo(m_ctrl->pathForPane(paneIndex)).fileName();
+    p.setPen(QColor(0xA9, 0xAC, 0xB5));
+    p.setFont(m_monoFont);
+    p.drawText(pane, Qt::AlignCenter, qtTrId("正在解码 %1").arg(name));
+}
+
+void CompareWindow::paintPaneChrome(QPainter& p, const QRect& pane, int i, bool showVerdicts) {
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QColor chip(18, 20, 23, 204);
+    const QColor ink(0xF2, 0xF2, 0xF4);
+    const QFontMetrics mono(m_monoFont);
+    // 左上:槽位方块 + 等宽文件名
+    const QString name = QFileInfo(m_ctrl->pathForPane(i)).fileName();
+    const int nameW = name.isEmpty() ? 0 : mono.horizontalAdvance(name) + 8;
+    const QRect tagChip(pane.left() + 10, pane.top() + 10, 3 + 22 + 8 + nameW, 28);
+    p.setPen(Qt::NoPen);
+    p.setBrush(chip);
+    p.drawRoundedRect(tagChip, 7, 7);
+    const bool active = i == m_ctrl->activePane();
+    const QRect slot(tagChip.left() + 3, tagChip.top() + 3, 22, 22);
+    p.setBrush(active ? m_pal.accent : QColor(242, 242, 244, 40));
+    p.drawRoundedRect(slot, 5, 5);
+    p.setFont(m_slotFont);
+    p.setPen(active ? m_pal.onAccent : ink);
+    p.drawText(slot, Qt::AlignCenter, QString(QChar('A' + i)));
+    if (!name.isEmpty()) {
+        p.setFont(m_monoFont);
+        p.setPen(ink);
+        p.drawText(QRect(slot.right() + 9, tagChip.top(), nameW, tagChip.height()),
+                   Qt::AlignVCenter | Qt::AlignLeft, name);
+    }
+    const CullRecord rec = m_cull->record(m_ctrl->pathForPane(i));
+    // 右上:判定胶囊(★ 最佳 / 采用 / 淘汰)
+    if (showVerdicts) {
+        QList<QPair<QString, QPair<QColor, QColor>>> pills;
+        if (rec.best) pills.append({qtTrId("★ 最佳"), {m_pal.star, QColor(0x2A, 0x20, 0x05)}});
+        if (rec.verdict == Verdict::Adopt) pills.append({qtTrId("采用"), {m_pal.keep, Qt::white}});
+        if (rec.verdict == Verdict::Reject) pills.append({qtTrId("淘汰"), {m_pal.reject, Qt::white}});
+        int right = pane.right() - 10;
+        QFont pillFont = p.font();
+        pillFont.setPixelSize(12);
+        pillFont.setWeight(QFont::DemiBold);
+        p.setFont(pillFont);
+        const QFontMetrics pf(pillFont);
+        for (auto it = pills.crbegin(); it != pills.crend(); ++it) {
+            const int w = pf.horizontalAdvance(it->first) + 18;
+            const QRect r(right - w + 1, pane.top() + 10, w, 24);
+            p.setPen(Qt::NoPen);
+            p.setBrush(it->second.first);
+            p.drawRoundedRect(r, 6, 6);
+            p.setPen(it->second.second);
+            p.drawText(r, Qt::AlignCenter, it->first);
+            right = r.left() - 6;
+        }
+    }
+    // 左下:EXIF + 金色星级
+    const QString exif = exifLineForPane(i);
+    const QString stars = starText(rec.rating);
+    const QFontMetrics small(m_monoSmall);
+    const int exifW = exif.isEmpty() ? 0 : small.horizontalAdvance(exif) + 10;
+    const int starW = mono.horizontalAdvance(stars);
+    const QRect info(pane.left() + 10, pane.bottom() - 10 - 24, 16 + exifW + starW, 24);
+    p.setPen(Qt::NoPen);
+    p.setBrush(chip);
+    p.drawRoundedRect(info, 7, 7);
+    if (!exif.isEmpty()) {
+        p.setFont(m_monoSmall);
+        p.setPen(ink);
+        p.drawText(QRect(info.left() + 8, info.top(), exifW, info.height()), Qt::AlignVCenter, exif);
+    }
+    p.setFont(m_monoFont);
+    p.setPen(m_pal.star);
+    p.drawText(QRect(info.left() + 8 + exifW, info.top(), starW, info.height()), Qt::AlignVCenter, stars);
+    // 右下:缩放
+    const QString zoom = QStringLiteral("%1%").arg(m_ctrl->zoom());
+    const QRect zr(pane.right() - 10 - small.horizontalAdvance(zoom) - 14, pane.bottom() - 10 - 22,
+                   small.horizontalAdvance(zoom) + 14, 22);
+    p.setPen(Qt::NoPen);
+    p.setBrush(chip);
+    p.drawRoundedRect(zr, 6, 6);
+    p.setFont(m_monoSmall);
+    p.setPen(ink);
+    p.drawText(zr, Qt::AlignCenter, zoom);
+    p.restore();
 }
 
 void CompareWindow::mousePressEvent(QMouseEvent* e) {
@@ -715,6 +1045,10 @@ void CompareWindow::keyPressEvent(QKeyEvent* e) {
         case Qt::Key_Left:
         case Qt::Key_Right: m_ctrl->cycleActivePane();      e->accept(); return;
         case Qt::Key_Escape: close();                       e->accept(); return;
+        // B5-06 判定快捷键:P 采用 · X 淘汰 · B 最佳
+        case Qt::Key_P: applyVerdict(Verdict::Adopt);       e->accept(); return;
+        case Qt::Key_X: applyVerdict(Verdict::Reject);      e->accept(); return;
+        case Qt::Key_B: applyBest();                        e->accept(); return;
         default: break;
     }
     QWidget::keyPressEvent(e);
@@ -722,10 +1056,14 @@ void CompareWindow::keyPressEvent(QKeyEvent* e) {
 
 int CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
     int drawnPanes = 0;
-    p.fillRect(canvas, QColor(QString::fromUtf8(kPaneBg)));
+    p.save();
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(canvas), 6, 6);
+    p.setClipPath(clip);
+    p.fillRect(canvas, m_pal.pane);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     const double f = m_ctrl->zoom() / 100.0;
-    auto drawImg = [&](int candIdx, const QRect& clip) {
+    auto drawImg = [&](int candIdx, const QRect& area) {
         const QImage img = (candIdx >= 0) ? decodeCandidate(candIdx) : QImage();
         if (img.isNull()) return;
         QSize fit = img.size();
@@ -734,7 +1072,7 @@ int CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
         QRect target(QPoint(0, 0), scaled);
         target.moveCenter(canvas.center());
         p.save();
-        p.setClipRect(clip);
+        p.setClipRect(area, Qt::IntersectClip);
         p.drawImage(target, img);
         if (!target.isEmpty()) ++drawnPanes;
         p.restore();
@@ -743,13 +1081,28 @@ int CompareWindow::paintSlider(QPainter& p, const QRect& canvas) {
     drawImg(m_ctrl->candidateAt(0), canvas);                                          // A 全幅
     drawImg(m_ctrl->candidateAt(1),
             QRect(splitX, canvas.top(), canvas.right() - splitX + 1, canvas.height()));  // B 右半
-    p.setPen(QPen(QColor(QString::fromUtf8(kAccent)), 2));
+    p.restore();
+    // B5-07:2px 白色分割线 + 34px 白色圆把手(强调色描边、左右箭头)。
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(QColor(0, 0, 0, 90), 4));
     p.drawLine(splitX, canvas.top(), splitX, canvas.bottom());
-    p.setPen(QColor("#e8eaee"));
-    p.drawText(canvas.adjusted(10, 8, -10, -10), Qt::AlignTop | Qt::AlignLeft,
-               QStringLiteral("A · %1").arg(QFileInfo(m_ctrl->pathForPane(0)).fileName()));
-    p.drawText(canvas.adjusted(10, 8, -10, -10), Qt::AlignTop | Qt::AlignRight,
-               QStringLiteral("B · %1").arg(QFileInfo(m_ctrl->pathForPane(1)).fileName()));
+    p.setPen(QPen(Qt::white, 2));
+    p.drawLine(splitX, canvas.top(), splitX, canvas.bottom());
+    const QPointF c(splitX, canvas.center().y());
+    p.setPen(QPen(m_pal.accent, 2));
+    p.setBrush(Qt::white);
+    p.drawEllipse(c, 17, 17);
+    p.setPen(QPen(QColor(0x12, 0x17, 0x22), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawLine(QPointF(c.x() - 7, c.y()), QPointF(c.x() + 7, c.y()));
+    p.drawLine(QPointF(c.x() - 7, c.y()), QPointF(c.x() - 3, c.y() - 4));
+    p.drawLine(QPointF(c.x() - 7, c.y()), QPointF(c.x() - 3, c.y() + 4));
+    p.drawLine(QPointF(c.x() + 7, c.y()), QPointF(c.x() + 3, c.y() - 4));
+    p.drawLine(QPointF(c.x() + 7, c.y()), QPointF(c.x() + 3, c.y() + 4));
+    p.restore();
+    // 两侧沿用窗格芯片(槽位 + 文件名);B 的芯片放在右半区。
+    paintPaneChrome(p, QRect(canvas.left(), canvas.top(), splitX - canvas.left(), canvas.height()), 0, false);
+    paintPaneChrome(p, QRect(splitX + 1, canvas.top(), canvas.right() - splitX, canvas.height()), 1, false);
     return drawnPanes;
 }
 
@@ -813,13 +1166,15 @@ QStringList CompareWindow::candidatePaths() const {
 int CompareWindow::exportAdoptedTo(const QString& destDir) {
     if (destDir.isEmpty()) return 0;
     const auto exists = [](const QString& p) { return QFileInfo::exists(p); };
-    return executeBatch(planExportAdopted(candidatePaths(), *m_cull, destDir, exists)).ok;
+    m_lastBatch = executeBatch(planExportAdopted(candidatePaths(), *m_cull, destDir, exists));
+    return m_lastBatch.ok;
 }
 
 int CompareWindow::moveRejectedToSubfolder() {
     const auto exists = [](const QString& p) { return QFileInfo::exists(p); };
-    return executeBatch(
-        planMoveRejected(candidatePaths(), *m_cull, QStringLiteral("_rejected"), exists)).ok;
+    m_lastBatch = executeBatch(
+        planMoveRejected(candidatePaths(), *m_cull, QStringLiteral("_rejected"), exists));
+    return m_lastBatch.ok;
 }
 
 }  // namespace janus::ui
