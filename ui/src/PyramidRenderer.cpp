@@ -184,12 +184,14 @@ QImage PyramidRenderer::cachedDisplayTile(quint64 expectedGeneration, TileKey ke
 void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scale) {
     base::PerfScope scope("ui.pyramid.paint", m_perfContext);
     const auto selection = selectViewport(visibleSource, scale);
+    m_visibleReady = m_visibleTotal = 0;
     if (selection == ViewportSelection::Empty) return;
     const QSize full = sourceSize();
     if (selection == ViewportSelection::Overview) {
         p->drawImage(QRectF(QPointF(), full), m_overview, QRectF(m_overview.rect()));
         pump(); return;
     }
+    m_visibleTotal = int(m_visible.size());
     const int level = m_visible.first().level;
     const QSize size = m_sizes[level];
     const qreal rx = qreal(size.width()) / full.width();
@@ -206,6 +208,7 @@ void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scal
         auto it = m_cache.find(key);
         if (it == m_cache.end()) complete = false;
         if (it != m_cache.end()) {
+            ++m_visibleReady;
             it->used = ++m_tick;
             const QRect r = it->region;
             p->drawImage(QRectF(r.x() / rx, r.y() / ry, r.width() / rx, r.height() / ry),

@@ -83,6 +83,11 @@ public:
     // existing source/encode path. GPU display textures are not source data.
     GpuResidencyState gpuResidencyState() const noexcept;
     ReadbackResult requestReadback(const QRect& region);
+    // B3-02:最近一次 QPainter 绘制时可见瓦片的就绪数 / 总数(总览层或无瓦片时 0 / 0)。
+    // 只在绘制里记下,不发信号(避免「绘制 → 通知 → 再绘制」循环)。
+    int visibleTilesReady() const noexcept { return m_visibleReady; }
+    int visibleTilesTotal() const noexcept { return m_visibleTotal; }
+
 signals:
     // Emitted once after clear/setSource reaches its final observable state.
     void sourceChanged(quint64 generation);
@@ -113,6 +118,8 @@ private:
     qint64 m_budget = 96ll * 1024 * 1024, m_cacheBytes = 0;
     base::PerfContext m_perfContext;
     bool m_perfVisibleComplete = false;
+    int m_visibleReady = 0;
+    int m_visibleTotal = 0;
     std::atomic<qint64> m_perfPendingBytes{0};
 };
 } // namespace janus::ui

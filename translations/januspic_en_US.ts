@@ -3923,6 +3923,41 @@
         <source></source>
         <translation>Pinned</translation>
     </message>
+    <message id="第 %1 页">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>page %1</translation>
+    </message>
+    <message id="无限循环">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>loops forever</translation>
+    </message>
+    <message id="帧">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Frames</translation>
+    </message>
+    <message id="多页 %1 · 共 %2 页">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Multi-page %1 · %2 pages</translation>
+    </message>
+    <message id="含位置">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>with location</translation>
+    </message>
+    <message id="正在加载细节">
+        <location filename="../ui/src/ImageView.cpp"/>
+        <source></source>
+        <translation>Loading detail</translation>
+    </message>
+    <message id="%1 / %2 块">
+        <location filename="../ui/src/ImageView.cpp"/>
+        <source></source>
+        <translation>%1 / %2 tiles</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -4633,21 +4668,11 @@
         <source></source>
         <translation>Format</translation>
     </message>
-    <message id=" · 动图">
-        <location filename="../ui/src/MainWindow.cpp" line="4055"/>
-        <source></source>
-        <translation> · GIF</translation>
-    </message>
     <message id="帧率">
         <location filename="../ui/src/MainWindow.cpp" line="4058"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="168"/>
         <source></source>
         <translation>Frame rate</translation>
-    </message>
-    <message id="帧数">
-        <location filename="../ui/src/MainWindow.cpp" line="4062"/>
-        <source></source>
-        <translation>Frame number</translation>
     </message>
     <message id="%1 帧">
         <location filename="../ui/src/MainWindow.cpp" line="4063"/>
@@ -4659,16 +4684,6 @@
         <location filename="../ui/src/FileInfoPanel.cpp" line="158"/>
         <source></source>
         <translation>Duration</translation>
-    </message>
-    <message id="循环">
-        <location filename="../ui/src/MainWindow.cpp" line="4073"/>
-        <source></source>
-        <translation>Loop</translation>
-    </message>
-    <message id="无限">
-        <location filename="../ui/src/MainWindow.cpp" line="4076"/>
-        <source></source>
-        <translation>Unlimited</translation>
     </message>
     <message id="单次">
         <location filename="../ui/src/MainWindow.cpp" line="4077"/>

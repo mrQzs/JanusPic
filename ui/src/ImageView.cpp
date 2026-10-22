@@ -49,6 +49,69 @@ namespace janus::ui {
 namespace {
 // R1/T1.1:fromImage 耗时观测存储——单一 TU 所有权(见头文件注释)。
 std::atomic<qint64> s_lastFromImageMs{-1};
+
+// B3-02 巨图细节加载:画布左下的深色胶囊,静态进度环(就绪 / 总数)+「正在加载细节
+// 41 / 48 块」。不转圈:动画会让下面的大图跟着每帧重绘。设计稿的「先显示低清预览」
+// 不写(规则 6),低清预览本身就在画面上。
+class TileProgressPill final : public QWidget {
+public:
+    explicit TileProgressPill(QWidget* parent) : QWidget(parent) {
+        setObjectName(QStringLiteral("tileProgressPill"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setStyleSheet(QStringLiteral("background: transparent;"));
+        hide();
+    }
+    void setProgress(int ready, int total, const QColor& accent) {
+        m_ready = ready;
+        m_total = total;
+        m_accent = accent;
+        setAccessibleName(text());
+        resize(sizeHint());
+        update();
+    }
+    QString text() const {
+        return qtTrId("正在加载细节") + QStringLiteral("  ")
+             + qtTrId("%1 / %2 块").arg(m_ready).arg(m_total);
+    }
+    QSize sizeHint() const override {
+        const int fh = fontMetrics().height();
+        const int ring = fh - 2;
+        return {fh + ring + 8 + fontMetrics().horizontalAdvance(text()) + fh,
+                fh + int(fh * 0.8)};
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0x12, 0x14, 0x17, 219));
+        p.drawRoundedRect(QRectF(rect()), height() / 2.0, height() / 2.0);
+        const int fh = fontMetrics().height();
+        const int ring = fh - 2;
+        const QRectF ringRect(fh * 0.8, (height() - ring) / 2.0, ring, ring);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(255, 255, 255, 46), 2));
+        p.drawEllipse(ringRect);
+        if (m_total > 0) {
+            p.setPen(QPen(m_accent, 2, Qt::SolidLine, Qt::RoundCap));
+            p.drawArc(ringRect, 90 * 16, -int(360 * 16 * double(m_ready) / m_total));
+        }
+        const QString head = qtTrId("正在加载细节");
+        int x = int(ringRect.right()) + 8;
+        p.setPen(QColor(0xF2, 0xF2, 0xF4));
+        p.drawText(QRect(x, 0, width() - x, height()), Qt::AlignVCenter | Qt::AlignLeft, head);
+        x += fontMetrics().horizontalAdvance(head + QStringLiteral("  "));
+        p.setPen(QColor(0xA9, 0xAC, 0xB5));
+        p.drawText(QRect(x, 0, width() - x, height()), Qt::AlignVCenter | Qt::AlignLeft,
+                   qtTrId("%1 / %2 块").arg(m_ready).arg(m_total));
+    }
+
+private:
+    int m_ready = 0;
+    int m_total = 0;
+    QColor m_accent{0x52, 0xE4, 0xFC};
+};
 }  // namespace
 
 qint64 ImageView::lastFromImageMsForTest() {
@@ -73,6 +136,13 @@ void ImageView::paintEvent(QPaintEvent* event) {
     QGraphicsView::paintEvent(event);
     if (perf::observing()) setProperty("perfPaintCount", property("perfPaintCount").toULongLong() + 1);
     if (!m_rhiCandidate) recordTargetPaint();
+    // B3-02:细节瓦片还没到齐时左下角提示进度。绘制里只比对计数,真正改胶囊放到节流
+    // 定时器里(不在父控件绘制中途增删子控件)。
+    const int ready = m_pyramid && !m_rhiCandidate ? m_renderer->visibleTilesReady() : 0;
+    const int total = m_pyramid && !m_rhiCandidate ? m_renderer->visibleTilesTotal() : 0;
+    if ((ready != m_tileReadyShown || total != m_tileTotalShown) && m_tilePillTimer
+        && !m_tilePillTimer->isActive())
+        m_tilePillTimer->start();
     if (m_exactPendingToken && !m_rhiCandidate && m_exactRasterPainted
         && event->region().intersects(mapFromScene(QRectF(QPointF(), imageSize())).boundingRect()))
         queueExactPresentation(false);
@@ -102,6 +172,29 @@ ImageView::ImageView(QWidget* parent, QWidget* viewportWidget)
     m_item  = m_scene->addPixmap(QPixmap());
     setScene(m_scene);
     m_renderer = new PyramidRenderer(this);
+    m_tilePill = new TileProgressPill(viewport());
+    m_tilePillTimer = new QTimer(this);
+    m_tilePillTimer->setSingleShot(true);
+    m_tilePillTimer->setInterval(100);   // 约 10 Hz,瓦片陆续到齐时不逐块刷新
+    connect(m_tilePillTimer, &QTimer::timeout, this, [this] {
+        const bool gpu = m_rhiCandidate;   // GPU 画布走自己的瓦片路径,这里的计数不作数
+        const int ready = m_pyramid && !gpu ? m_renderer->visibleTilesReady() : 0;
+        const int total = m_pyramid && !gpu ? m_renderer->visibleTilesTotal() : 0;
+        m_tileReadyShown = ready;
+        m_tileTotalShown = total;
+        auto* pill = static_cast<TileProgressPill*>(m_tilePill);
+        if (total <= 0 || ready >= total) {
+            pill->hide();
+            return;
+        }
+        pill->setProgress(ready, total,
+                          m_theme ? janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                                             m_theme->mode())
+                                  : QColor(0x52, 0xE4, 0xFC));
+        pill->move(kOverlayMargin, viewport()->height() - pill->height() - kOverlayMargin);
+        pill->show();
+        pill->raise();
+    });
     m_compareRenderer = new PyramidRenderer(this);
     m_compareRenderer->setConcurrencyLimit(1);
     m_renderer->setObjectName(QStringLiteral("imagePyramidRenderer"));
@@ -1534,10 +1627,11 @@ void ImageView::setCheckerboardEnabled(bool on) {
 }
 
 ImageView::CheckerStyle ImageView::checkerStyle() const {
+    // B3-13:中性灰两色、8px 格(不带蓝调,不随字号变)。
     const bool dark = backgroundBrush().color().lightness() < 128;
-    return {dark ? QColor(46, 50, 58) : QColor(255, 255, 255),
-            dark ? QColor(64, 69, 79) : QColor(203, 207, 214),
-            qMax(6, qRound(fontMetrics().height() * 0.55))};
+    return {dark ? QColor(0x2A, 0x2A, 0x2E) : QColor(0xFF, 0xFF, 0xFF),
+            dark ? QColor(0x3A, 0x3A, 0x3E) : QColor(0xCF, 0xCF, 0xD3),
+            8};
 }
 
 // 片2(设计 外观·画布「透明背景棋盘格」):stage 底之上、图像矩形之内垫
@@ -2079,6 +2173,10 @@ void ImageView::updateOverlay() {
 
     const QRectF visibleInImage = visibleScene.intersected(imageRect);
     m_overlay->setVisibleRectInImage(visibleInImage);
+    m_overlay->setZoomPercent(zoom() * 100.0);
+    if (m_theme)
+        m_overlay->setAccent(janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                                      m_theme->mode()));
     positionOverlay();
     // F04 片3/收官轮:画中画面板与鸟瞰**几何相交**即让位,离开即恢复
     // (同设计「面板停左上让位信息 HUD」)。按实际几何而非逻辑角——

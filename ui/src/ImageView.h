@@ -309,6 +309,10 @@ private:
     CheckerStyle checkerStyle() const;
     RhiResidencyWidget* m_rhiCanvas = nullptr;
     QTimer* m_rhiPresentTimer = nullptr;
+    QWidget* m_tilePill = nullptr;        // B3-02 细节瓦片加载进度胶囊
+    QTimer*  m_tilePillTimer = nullptr;   // 节流刷新(绘制里只比对计数)
+    int      m_tileReadyShown = 0;
+    int      m_tileTotalShown = 0;
     bool m_rhiEnabled = false;
     bool m_rhiFailed = false;
     bool m_rhiCandidate = false;
@@ -477,7 +481,7 @@ private:
     static constexpr qreal kMax  = 64.0;
     static constexpr qreal kStep = 1.25;
     static constexpr int   kOverlayMaxEdge = 180;
-    static constexpr int   kOverlayMargin  = 12;
+    static constexpr int   kOverlayMargin  = 16;   // B3-02 / B3-03:浮层离画布边 16
     static constexpr int   kViewMemoryCap  = 100;   // P13d 每图记忆容量上限
 };
 

@@ -1,11 +1,14 @@
 #include "AerialOverlay.h"
 
-#include "janus/core/OklchColor.h"
-
+#include <QFontDatabase>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QPainterPath>
 #include <QPen>
+
+#include <algorithm>
+#include <cmath>
 
 namespace janus::ui {
 
@@ -20,12 +23,36 @@ AerialOverlay::AerialOverlay(QWidget* parent) : QWidget(parent) {
 void AerialOverlay::setImageData(const QImage& preview, QSize imageSize) {
     m_preview   = preview;
     m_imageSize = imageSize;
+    if (m_preview.isNull() || m_imageSize.isEmpty()) m_visibleInImage = QRectF();
+    relayout();
+    update();
+}
+
+int AerialOverlay::footerHeight() const {
+    return fontMetrics().height() + 2;
+}
+
+void AerialOverlay::relayout() {
     if (m_preview.isNull() || m_imageSize.isEmpty()) {
-        m_visibleInImage = QRectF();
         resize(0, 0);
-    } else {
-        resize(m_preview.size());
+        return;
     }
+    resize(m_preview.width() + 2 * kPad, m_preview.height() + 2 * kPad + footerHeight());
+}
+
+void AerialOverlay::setAccent(const QColor& accent) {
+    if (m_accent == accent) return;
+    m_accent = accent;
+    update();
+}
+
+void AerialOverlay::setZoomPercent(double pct) {
+    const double tenths = std::round(pct * 10.0) / 10.0;
+    const QString text = pct < 20.0 && tenths != std::round(tenths)
+        ? QStringLiteral("%1%").arg(tenths, 0, 'f', 1)
+        : QStringLiteral("%1%").arg(qRound(pct));
+    if (text == m_zoomText) return;
+    m_zoomText = text;
     update();
 }
 
@@ -42,7 +69,10 @@ QPointF AerialOverlay::overlayToImage(QPoint local) const {
     }
     const qreal sx = qreal(m_imageSize.width())  / qreal(m_preview.width());
     const qreal sy = qreal(m_imageSize.height()) / qreal(m_preview.height());
-    return QPointF(qreal(local.x()) * sx, qreal(local.y()) * sy);
+    // 缩略图从 (kPad, kPad) 起画;点在内距 / 底行上时夹到图边。
+    const qreal x = std::clamp(qreal(local.x() - kPad), 0.0, qreal(m_preview.width()));
+    const qreal y = std::clamp(qreal(local.y() - kPad), 0.0, qreal(m_preview.height()));
+    return QPointF(x * sx, y * sy);
 }
 
 void AerialOverlay::paintEvent(QPaintEvent*) {
@@ -52,14 +82,27 @@ void AerialOverlay::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-    const QRect r = rect();
-    p.fillRect(r, QColor(0, 0, 0, 140));
-    p.drawImage(r.topLeft(), m_preview);
-
-    // 1px 浅边框区分浮层范围
-    p.setPen(QPen(QColor(255, 255, 255, 60), 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawRect(r.adjusted(0, 0, -1, -1));
+    // 卡片底(overlay.canvas,不随主题)+ 圆角缩略图。
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0x12, 0x14, 0x17, 204));
+    p.drawRoundedRect(QRectF(rect()), 10, 10);
+    const QRect r(kPad, kPad, m_preview.width(), m_preview.height());
+    {
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(r), 4, 4);
+        p.save();
+        p.setClipPath(clip);
+        p.drawImage(r.topLeft(), m_preview);
+        p.restore();
+    }
+    if (!m_zoomText.isEmpty()) {
+        QFont mono = font();
+        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
+        p.setFont(mono);
+        p.setPen(QColor(0xF2, 0xF2, 0xF4));
+        p.drawText(QRect(r.left(), r.bottom() + 1, r.width(), footerHeight() + kPad / 2),
+                   Qt::AlignRight | Qt::AlignVCenter, m_zoomText);
+    }
 
     if (!m_visibleInImage.isEmpty() && !m_imageSize.isEmpty()) {
         const qreal sx = qreal(m_preview.width())  / qreal(m_imageSize.width());
@@ -68,14 +111,14 @@ void AerialOverlay::paintEvent(QPaintEvent*) {
                       m_visibleInImage.y() * sy,
                       m_visibleInImage.width()  * sx,
                       m_visibleInImage.height() * sy);
+        mapped.translate(r.topLeft());
         mapped = mapped.intersected(QRectF(r));
         if (!mapped.isEmpty()) {
-            // 可视框用品牌青（tokens.css --janus-cyan，跨主题恒定语义锚点）。
-            const QColor cyan = core::oklchToSrgb(0.66, 0.115, 220.0);
-            QColor line = cyan; line.setAlpha(230);
-            QColor fill = cyan; fill.setAlpha(40);
-            p.setPen(QPen(line, 2));
-            p.setBrush(fill);
+            // 可视框:1.5px 浮层强调色 + 外圈 1px 深色,浅色图上也看得见(B3-02)。
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(0, 0, 0, 140), 1));
+            p.drawRect(mapped.adjusted(-1.25, -1.25, 1.25, 1.25));
+            p.setPen(QPen(m_accent, 1.5));
             p.drawRect(mapped);
         }
     }

@@ -511,6 +511,8 @@ private:
     FullScreenBar*                            m_fsBar         = nullptr;   // 全屏悬浮控制条(仅全屏可见)
     bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
     bool                                      m_findBeforeFs  = false;     // 进全屏前查找栏开着(退出还原)
+    QString                                   m_hudSizePath;               // B3-01 信息浮层文件大小缓存
+    qint64                                    m_hudSizeBytes  = -1;
     bool                                      m_maximizedBeforeFs = false; // 进全屏前是最大化(退出还原)
     FloatToolbar*                             m_floatBar      = nullptr;   // 窗口悬浮工具栏(有图且非全屏)
     CompareBar*                               m_compareBar    = nullptr;   // 片F6b 前后对比悬浮控制条(对比激活时)

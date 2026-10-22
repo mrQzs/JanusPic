@@ -105,6 +105,7 @@ constexpr std::array<Srgb, kChromeCount> kChromeLight = {{
     /* OverlayText       */ {0xF2F2F4, 1.0},
     /* OverlayTextMuted  */ {0xA9ACB5, 1.0},
     /* OverlayAccent     */ {0x52E4FC, 1.0},
+    /* OverlayAccentInk  */ {0x06222B, 1.0},
 }};
 
 constexpr std::array<Srgb, kChromeCount> kChromeDark = {{
@@ -126,6 +127,7 @@ constexpr std::array<Srgb, kChromeCount> kChromeDark = {{
     /* OverlayText       */ {0xF2F2F4, 1.0},
     /* OverlayTextMuted  */ {0xA9ACB5, 1.0},
     /* OverlayAccent     */ {0xFF4F9D, 1.0},
+    /* OverlayAccentInk  */ {0x1A0A10, 1.0},
 }};
 
 // 金属栏两种材质:取自拉丝金属 Logo(Logo/Logo.png)实测亮度分位——

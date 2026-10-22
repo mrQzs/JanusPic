@@ -706,10 +706,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_hudLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_hudLabel->setWordWrap(false);
     m_hudLabel->setTextFormat(Qt::RichText);   // P06 键值行
+    // B3-01:画布浮层深底(overlay.canvas,不随主题)、10 圆角、12/14 内距,离左上 16。
     m_hudLabel->setStyleSheet(QStringLiteral(
-        "color:#fff; background:rgba(0,0,0,140); "
-        "padding:5px 8px; border-radius:5px; font-size:12px;"));
-    m_hudLabel->move(10, 10);
+        "QLabel#hudLabel { color:#F2F2F4; background:rgba(18,20,23,204);"
+        " padding:12px 14px; border-radius:10px; }"));
+    m_hudLabel->move(16, 16);
     m_hudLabel->hide();
     m_hudLabel->raise();
 
@@ -4732,6 +4733,24 @@ void MainWindow::onMagnifierToggled(bool on) {
     updateHud();
 }
 
+namespace {
+// EXIF 时间「2026:10:12 07:35:18」→「2026-10-12 07:35」(withTime=false 只要日期);
+// 认不出的格式原样返回。
+QString exifDate(const QString& raw, bool withTime) {
+    const QDateTime t = QDateTime::fromString(raw.trimmed(), QStringLiteral("yyyy:MM:dd HH:mm:ss"));
+    if (!t.isValid()) return raw;
+    return t.toString(withTime ? QStringLiteral("yyyy-MM-dd HH:mm") : QStringLiteral("yyyy-MM-dd"));
+}
+
+QString byteSize(qint64 bytes) {
+    if (bytes < 0) return {};
+    if (bytes < 1024 * 1024) return QStringLiteral("%1 KB").arg(std::max<qint64>(1, bytes / 1024));
+    if (bytes < 1024LL * 1024 * 1024)
+        return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+    return QStringLiteral("%1 GB").arg(bytes / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
+}
+}  // namespace
+
 QString MainWindow::exifSummary() const {
     if (!m_currentMeta.hasExif) return {};
     QStringList parts;
@@ -4740,7 +4759,7 @@ QString MainWindow::exifSummary() const {
     else if (!m_currentMeta.cameraMake.isEmpty())
         parts << m_currentMeta.cameraMake;
     if (!m_currentMeta.dateTimeOriginal.isEmpty())
-        parts << m_currentMeta.dateTimeOriginal;
+        parts << exifDate(m_currentMeta.dateTimeOriginal, false);
     return parts.join(QStringLiteral(" · "));
 }
 
@@ -4756,78 +4775,77 @@ void MainWindow::updateHud() {
         m_hudLabel->hide();
         return;
     }
-    const QImage img = doc->currentImage();
-    // 设计 P06:键值行(label 弱色 + value 白)+ 标题行青点。
+    // B3-01:标题行文件名(等宽加粗),键列 40px 弱色,值等宽;同类信息并成一行
+    // (尺寸 · 文件大小、格式 · 帧率、帧数 · 时长 · 循环)。设计稿底部的「视图 ▸ 信息浮层
+    // Ctrl+H」说明不放(规则 6)。
+    const QString path = doc->currentPath();
+    if (path != m_hudSizePath) {   // 文件大小按路径缓存,刷新缩放时不反复 stat
+        m_hudSizePath = path;
+        m_hudSizeBytes = QFileInfo(path).size();
+    }
     QString rows;
     const auto addRow = [&rows](const QString& k, const QString& v) {
         rows += QStringLiteral(
-            "<tr><td style='color:#9aa3b2;padding-right:10px'>%1</td>"
-            "<td>%2</td></tr>").arg(k, v.toHtmlEscaped());
+            "<tr><td width='40' style='color:#A9ACB5;padding:2px 10px 2px 0'>%1</td>"
+            "<td style='padding:2px 0'>%2</td></tr>").arg(k, v.toHtmlEscaped());
     };
-    addRow(qtTrId("尺寸"),
-           QStringLiteral("%1 × %2").arg(documentPixelSize(doc).width()).arg(documentPixelSize(doc).height()));
-    // F18 HUD 片2(设计 动图播放.dc #hud):动画态追加 格式/帧率/帧数/
-    // 时长/循环 字段行;数据全取统一控制器,静态图零开销。
+    const QSize px = documentPixelSize(doc);
+    const int pages = doc->pageCount();
+    QString size = QStringLiteral("%1 × %2").arg(px.width()).arg(px.height());
+    if (pages > 1) size += QStringLiteral(" · ") + qtTrId("第 %1 页").arg(doc->currentPage() + 1);
+    else if (m_hudSizeBytes > 0) size += QStringLiteral(" · ") + byteSize(m_hudSizeBytes);
+    addRow(qtTrId("尺寸"), size);
+    const QString ext = QFileInfo(path).suffix().toUpper();
     AnimPlaybackController* anim = m_view ? m_view->animPlayback() : nullptr;
     if (anim) {
-        const QString ext =
-            QFileInfo(doc->currentPath()).suffix().toLower();
-        const QString fmt = ext == QLatin1String("gif") ? QStringLiteral("GIF")
-                          : ext == QLatin1String("webp") ? QStringLiteral("WebP")
+        // 动图:格式 · 帧率 / 帧数 · 时长 · 循环(数据全取统一控制器,静态图零开销)。
+        const QString fmt = ext == QLatin1String("GIF") ? QStringLiteral("GIF")
+                          : ext == QLatin1String("WEBP") ? QStringLiteral("WebP")
                                                          : QStringLiteral("APNG");
-        addRow(qtTrId("格式"), fmt + qtTrId(" · 动图"));
         const int delay = anim->currentDelayMs();
-        if (delay > 0)
-            addRow(qtTrId("帧率"),
-                   QStringLiteral("%1 fps")
-                       .arg(qBound(1, qRound(1000.0 / delay), 999)));
+        addRow(qtTrId("格式"), delay > 0
+            ? QStringLiteral("%1 · %2 fps").arg(fmt).arg(qBound(1, qRound(1000.0 / delay), 999))
+            : fmt);
+        QStringList frame;
         const int frames = anim->frameCount();
-        addRow(qtTrId("帧数"),
-               frames > 0 ? qtTrId("%1 帧").arg(frames)
-                          : qtTrId("未知"));
+        frame << (frames > 0 ? qtTrId("%1 帧").arg(frames) : qtTrId("未知"));
         const int dur = anim->totalDurationMs();
-        if (dur > 0)
-            addRow(qtTrId("时长"),
-                   QStringLiteral("%1 s").arg(dur / 1000.0, 0, 'f', 1));
-        // 循环:开=无限(青),关=单次(弱色)——值带色,绕过 addRow 的转义。
-        rows += QStringLiteral(
-            "<tr><td style='color:#9aa3b2;padding-right:10px'>%1</td>"
-            "<td style='color:%2'>%3</td></tr>")
-            .arg(qtTrId("循环"),
-                 anim->loopEnabled() ? QStringLiteral("#19b3c4")
-                                     : QStringLiteral("#9aa3b2"),
-                 anim->loopEnabled() ? qtTrId("无限")
-                                     : qtTrId("单次"));
+        if (dur > 0) frame << QStringLiteral("%1 s").arg(dur / 1000.0, 0, 'f', 1);
+        frame << (anim->loopEnabled() ? qtTrId("无限循环") : qtTrId("单次"));
+        addRow(qtTrId("帧"), frame.join(QStringLiteral(" · ")));
+    } else if (pages > 1) {
+        addRow(qtTrId("格式"), qtTrId("多页 %1 · 共 %2 页").arg(ext).arg(pages));
     }
     if (!m_currentMeta.cameraModel.isEmpty())
         addRow(qtTrId("相机"), m_currentMeta.cameraModel);
     else if (!m_currentMeta.cameraMake.isEmpty())
         addRow(qtTrId("相机"), m_currentMeta.cameraMake);
-    // 设计 P06:曝光行「快门 · 光圈 · ISO」（无 EXIF 时整行省略）。
-    const QString expo = core::exposureSummary(m_currentMeta);
-    if (!expo.isEmpty())
-        addRow(qtTrId("曝光"), expo);
-    if (!m_currentMeta.dateTimeOriginal.isEmpty())
-        addRow(qtTrId("拍摄"), m_currentMeta.dateTimeOriginal);
+    // 曝光「快门 · 光圈 · ISO · 焦距」(无 EXIF 时整行省略)。
+    QStringList expo;
+    if (!m_currentMeta.exposureTime.isEmpty())
+        expo << QString(m_currentMeta.exposureTime).replace(QStringLiteral(" sec."), QStringLiteral(" s"));
+    if (!m_currentMeta.fNumber.isEmpty()) expo << m_currentMeta.fNumber;
+    if (!m_currentMeta.isoSpeed.isEmpty()) expo << QStringLiteral("ISO ") + m_currentMeta.isoSpeed;
+    if (!m_currentMeta.focalLength.isEmpty()) expo << m_currentMeta.focalLength;
+    if (!expo.isEmpty()) addRow(qtTrId("曝光"), expo.join(QStringLiteral(" · ")));
+    if (!m_currentMeta.dateTimeOriginal.isEmpty()) {
+        QString shot = exifDate(m_currentMeta.dateTimeOriginal, true);
+        if (!m_currentMeta.gpsLatitude.isEmpty() && !m_currentMeta.gpsLongitude.isEmpty())
+            shot += QStringLiteral(" · ") + qtTrId("含位置");
+        addRow(qtTrId("拍摄"), shot);
+    }
     addRow(qtTrId("缩放"), QStringLiteral("%1%").arg(qRound(m_zoom * 100)));
-    // F18 HUD 片2:播放中标题行加 live 绿点(设计 #liveDot;QLabel 不做
-    // 脉冲动画,静态点随 playStateChanged 刷新)。
-    const bool live = anim
-        && anim->state() == AnimPlaybackController::State::Playing;
     const QString newText = QStringLiteral(
-        "<div><span style='color:#19b3c4'>&#9679;</span> <b>%1</b>%2</div>"
-        "<table cellspacing='0' cellpadding='1'>%3</table>")
-        .arg(QFileInfo(doc->currentPath()).fileName().toHtmlEscaped(),
-             live ? QStringLiteral(
-                        " <span style='color:#35c26a'>&#9679;</span>")
-                  : QString(),
-             rows);
+        "<div style=\"font-family:'JetBrains Mono','Cascadia Mono','Consolas','Microsoft YaHei UI';\">"
+        "<div style='font-size:12px;font-weight:600;padding-bottom:6px'>%1</div>"
+        "<table cellspacing='0' cellpadding='0' style='font-size:11px'>%2</table></div>")
+        .arg(QFileInfo(path).fileName().toHtmlEscaped(), rows);
     // 查找栏浮在画布顶上:开着时读数让到它下面。
-    int top = 10;
+    int top = 16;
     if (m_findBar && m_findBar->isVisible())
         top = std::max(top, m_view->viewport()->mapFrom(
                                 this, m_findBar->geometry().bottomLeft()).y() + 10);
-    m_hudLabel->move(10, top);
+    m_hudLabel->move(16, top);
     if (m_hudLabel->text() == newText && m_hudLabel->isVisible()) return;   // 避免重复刷新
     m_hudLabel->setText(newText);
     m_hudLabel->adjustSize();

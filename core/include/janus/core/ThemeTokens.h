@@ -37,6 +37,7 @@ enum class ChromeToken {
     OverlayText,        // primary text on overlay.canvas
     OverlayTextMuted,   // secondary text on overlay.canvas
     OverlayAccent,      // accent on overlay.canvas
+    OverlayAccentInk,   // text / icons drawn on an OverlayAccent fill
     Count
 };
 

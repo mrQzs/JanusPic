@@ -22,10 +22,13 @@ void AerialOverlayTest::overlayToImageMapsLinearly() {
     preview.fill(Qt::black);
     ov.setImageData(preview, QSize(1800, 1200));
 
-    QCOMPARE(ov.overlayToImage(QPoint(0, 0)),     QPointF(0.0, 0.0));
-    QCOMPARE(ov.overlayToImage(QPoint(180, 120)), QPointF(1800.0, 1200.0));
-    QCOMPARE(ov.overlayToImage(QPoint(90, 60)),   QPointF(900.0, 600.0));
-    QCOMPARE(ov.overlayToImage(QPoint(45, 30)),   QPointF(450.0, 300.0));
+    // B3-02:缩略图从 (kPad, kPad) 起画;内距上的点夹到图边。
+    const QPoint o(AerialOverlay::kPad, AerialOverlay::kPad);
+    QCOMPARE(ov.overlayToImage(o + QPoint(0, 0)),     QPointF(0.0, 0.0));
+    QCOMPARE(ov.overlayToImage(o + QPoint(180, 120)), QPointF(1800.0, 1200.0));
+    QCOMPARE(ov.overlayToImage(o + QPoint(90, 60)),   QPointF(900.0, 600.0));
+    QCOMPARE(ov.overlayToImage(o + QPoint(45, 30)),   QPointF(450.0, 300.0));
+    QCOMPARE(ov.overlayToImage(QPoint(0, 0)),         QPointF(0.0, 0.0));
 }
 
 void AerialOverlayTest::emptyOverlayReturnsZero() {
@@ -46,7 +49,8 @@ void AerialOverlayTest::clickEmitsCenterRequested() {
     ov.setImageData(preview, QSize(1800, 1200));
 
     QSignalSpy spy(&ov, &AerialOverlay::centerRequested);
-    QTest::mousePress(&ov, Qt::LeftButton, Qt::NoModifier, QPoint(90, 60));
+    QTest::mousePress(&ov, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(90 + AerialOverlay::kPad, 60 + AerialOverlay::kPad));
     QCOMPARE(spy.count(), 1);
     const auto pt = spy.takeFirst().at(0).value<QPointF>();
     QCOMPARE(pt, QPointF(900.0, 600.0));
@@ -61,7 +65,8 @@ void AerialOverlayTest::setImageDataResizesWidget() {
     QImage preview(160, 90, QImage::Format_RGB32);
     preview.fill(Qt::white);
     ov.setImageData(preview, QSize(1600, 900));
-    QCOMPARE(ov.size(), QSize(160, 90));
+    QCOMPARE(ov.width(), 160 + 2 * AerialOverlay::kPad);   // 内距 + 底行缩放读数
+    QVERIFY(ov.height() > 90 + 2 * AerialOverlay::kPad);
     QVERIFY(ov.hasPreview());
 
     ov.setImageData(QImage(), QSize());
