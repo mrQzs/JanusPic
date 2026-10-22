@@ -27,6 +27,7 @@
 #include "FileOpDialogs.h"
 #include "FindBar.h"
 #include "CanvasToast.h"
+#include "CanvasBanner.h"
 #include "TitleBarHitTest.h"
 #include "MenuBarMenu.h"
 #include "RatingStars.h"
@@ -739,6 +740,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_modeToast = new CanvasToast(m_view->viewport());
     connect(m_modeToast, &CanvasToast::actionTriggered, this,
             [this] { setUsageMode(m_modeBeforeSwitch); });
+    // B3-12:编辑中的源文件被移走时,画布顶部常驻提示,直到另存 / 放弃 / 换图。
+    m_sourceBanner = new CanvasBanner(m_view->viewport());
+    connect(m_sourceBanner, &CanvasBanner::secondaryTriggered, this, &MainWindow::onCopyImage);
+    connect(m_sourceBanner, &CanvasBanner::primaryTriggered, this, &MainWindow::onSafeSaveAs);
     retintCanvasToast();
 
     // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
@@ -2879,6 +2884,9 @@ void MainWindow::retintCanvasToast() {
         ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
     m_modeToast->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Success)
                                  : palette().color(QPalette::WindowText));
+    if (m_sourceBanner)
+        m_sourceBanner->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Warning)
+                                        : palette().color(QPalette::WindowText));
 }
 
 void MainWindow::rebuildQuickBar() {
@@ -4300,8 +4308,10 @@ void MainWindow::onDirectoryChanged() {
     if (m_editPromptActive || m_saveInProgress) return;
     if (m_editorSession->isModified() && !QFileInfo::exists(m_editorSession->path())) {
         // B3-10 警告:常驻到问题解决(另存 / 放弃编辑 / 换图,见 updateStatus)。
-        if (m_statusBar)
-            m_statusBar->setWarning(qtTrId("源文件已被移除，未保存的编辑仍保留；请另存副本。"));
+        const QString warning = qtTrId("源文件已被移除，未保存的编辑仍保留；请另存副本。");
+        if (m_statusBar) m_statusBar->setWarning(warning);
+        if (m_sourceBanner)
+            m_sourceBanner->present(warning, QDir::toNativeSeparators(m_editorSession->path()));
         return;
     }
     const bool stillThere = nav->refresh();
@@ -5460,25 +5470,31 @@ bool MainWindow::confirmLeaveEditedImage() {
             self->updatePixelResidency();
         }
     });
-    QPointer<QMessageBox> box = new QMessageBox(QMessageBox::Warning, qtTrId("保留编辑结果"),
-                    QStringLiteral("%1\n%2")
-                        .arg(qtTrId("当前图片有未保存的编辑。离开前要保存副本吗？"),
-                             qtTrId("保存副本不会自动覆盖原文件。")),
-                    QMessageBox::NoButton, this);
+    // B3-12:品牌对话框 + 文件名卡片;放弃编辑靠左(危险描边),保存副本是主按钮。
+    // 设计稿的「保存副本不会自动覆盖原文件。」不写(规则 6,按钮已说是副本)。
+    enum { Cancel = 0, SaveCopy = 1, Discard = 2 };
+    BrandDialog::Frame frame;
+    frame.title = qtTrId("保留编辑结果");
+    frame.heading = qtTrId("当前图片有未保存的编辑。离开前要保存副本吗？");
+    frame.iconId = QStringLiteral("save");
+    frame.tone = BrandDialog::Tone::Accent;
+    frame.width = 500;
+    frame.part = QStringLiteral("unsavedEdits");
+    QPointer<ChoiceDialog> box = new ChoiceDialog(
+        frame,
+        {{qtTrId("放弃编辑"), BrandDialog::ButtonKind::Danger, QStringLiteral("discardEdits"),
+          Discard, true},
+         {qtTrId("取消"), BrandDialog::ButtonKind::Secondary,
+          QStringLiteral("cancelLeaveEditedImage"), Cancel},
+         {qtTrId("保存副本…"), BrandDialog::ButtonKind::Primary, QStringLiteral("saveEditedCopy"),
+          SaveCopy}},
+        chromeThemeMode(), this, QFileInfo(m_editorSession->path()).fileName());
     const auto deleteBox = qScopeGuard([box] { if (box) delete box.data(); });
     box->setObjectName(QStringLiteral("unsavedEditsBox"));
-    auto* save = box->addButton(qtTrId("保存副本…"), QMessageBox::AcceptRole);
-    save->setObjectName(QStringLiteral("saveEditedCopy"));
-    auto* discard = box->addButton(qtTrId("放弃编辑"), QMessageBox::DestructiveRole);
-    discard->setObjectName(QStringLiteral("discardEdits"));
-    auto* cancel = box->addButton(QMessageBox::Cancel);
-    cancel->setObjectName(QStringLiteral("cancelLeaveEditedImage"));
-    box->setDefaultButton(save);
-    box->setEscapeButton(cancel);
-    box->exec();
+    const int choice = box->exec();
     if (!self || !box || !m_editorSession->isCurrent(expected, doc->stateRevision())) return false;
-    if (box->clickedButton() == discard) return true;
-    return box->clickedButton() == save && saveCurrentCopy();
+    if (choice == Discard) return true;
+    return choice == SaveCopy && saveCurrentCopy();
 }
 
 void MainWindow::onSafeSaveAs() {
@@ -5541,6 +5557,9 @@ bool MainWindow::saveCurrentCopy() {
         img, sourcePath, path,
         wantKeep ? core::SafeSaver::Strategy::KeepShooting
                  : core::SafeSaver::Strategy::EraseAll);
+    if (result == core::SafeSaver::Result::SavedKeptShooting
+        || result == core::SafeSaver::Result::SavedClean)
+        m_lastCopyPath = path;   // 「保存副本后分享…」分享的就是这份
     switch (result) {
     case core::SafeSaver::Result::SavedKeptShooting:
         notify(
@@ -5598,13 +5617,48 @@ void MainWindow::onShareCurrent() {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || !m_editorSession || m_editorSession->path().isEmpty())
         return;
+    if (m_editPromptActive || m_saveInProgress) return;
+    if (!m_editorSession->isModified()) {
+        shareFile(m_editorSession->path());
+        return;
+    }
+    // B3-12:分享走的是磁盘上的原文件,编辑不会跟着走——先说清楚,给三个去向。
+    // 设计稿正文与「想带上编辑…」附注不写(规则 6:三个按钮已经说明)。
+    enum { Cancel = 0, ShareOriginal = 1, CopyImage = 2, SaveThenShare = 3 };
+    BrandDialog::Frame frame;
+    frame.title = qtTrId("分享");
+    frame.heading = qtTrId("分享的是磁盘上的原文件");
+    frame.iconId = QStringLiteral("share");
+    frame.tone = BrandDialog::Tone::Warning;
+    frame.width = 560;
+    frame.part = QStringLiteral("shareEdited");
+    ChoiceDialog dialog(
+        frame,
+        {{qtTrId("仍分享原文件"), BrandDialog::ButtonKind::Secondary,
+          QStringLiteral("shareOriginal"), ShareOriginal, true},
+         {qtTrId("复制图像"), BrandDialog::ButtonKind::Secondary, QStringLiteral("shareCopyImage"),
+          CopyImage},
+         {qtTrId("保存副本后分享…"), BrandDialog::ButtonKind::Primary,
+          QStringLiteral("shareSavedCopy"), SaveThenShare}},
+        chromeThemeMode(), this);
+    dialog.setObjectName(QStringLiteral("shareEditedDialog"));
+    switch (dialog.exec()) {
+    case ShareOriginal: shareFile(m_editorSession->path()); break;
+    case CopyImage:     onCopyImage(); break;
+    case SaveThenShare:
+        if (saveCurrentCopy() && !m_lastCopyPath.isEmpty()) shareFile(m_lastCopyPath);
+        break;
+    default: break;
+    }
+}
 
+void MainWindow::shareFile(const QString& path) {
     if (!m_windowsShareController)
         m_windowsShareController = std::make_unique<WindowsShareController>();
 
     QString errorMessage;
     if (!m_windowsShareController->showShareUI(
-            static_cast<quintptr>(winId()), m_editorSession->path(), &errorMessage)) {
+            static_cast<quintptr>(winId()), path, &errorMessage)) {
         QMessageBox::warning(this, qtTrId("分享失败"),
                              errorMessage.isEmpty()
                                  ? qtTrId("无法打开 Windows 分享")
@@ -5810,7 +5864,7 @@ void MainWindow::onDeleteCurrent() {
     if (!doc || !doc->isOpen()) return;
     const QString path = doc->currentPath();
     if (path.isEmpty() || !QFileInfo::exists(path)) return;
-    if (!confirmLeaveEditedImage()) return;
+    if (m_editPromptActive || m_saveInProgress || m_editorSourceChanging) return;
 
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     const bool permanent = cfg
@@ -5818,8 +5872,11 @@ void MainWindow::onDeleteCurrent() {
                     QStringLiteral("trash")).toString()
                == QLatin1String("permanent");
     // B2-11:永久删除一律确认(默认取消);移到回收站默认确认,可「不再询问」。
+    // B3-12:有未保存的编辑时同一个确认里附注「一并丢弃」(不再先弹一次保存提示),
+    // 勾过「不再询问」也照样确认。
+    const bool edited = m_editorSession->isModified();
     if (!confirmFileDelete(this, chromeThemeMode(), {QFileInfo(path).fileName()},
-                           permanent, cfg))
+                           permanent, cfg, edited))
         return;
 
     doc->close();            // 释放解码器/动画对文件的占用(Windows 删除前提)
@@ -7030,9 +7087,12 @@ void MainWindow::updateStatus() {
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     // 「源文件已被移除」警告在问题解决后撤下:编辑已保存 / 放弃,或换到了别的图。
-    if (m_statusBar && !m_statusBar->warning().isEmpty()
-        && !(m_editorSession->isModified() && !QFileInfo::exists(m_editorSession->path())))
-        m_statusBar->setWarning(QString());
+    if (((m_statusBar && !m_statusBar->warning().isEmpty())
+         || (m_sourceBanner && m_sourceBanner->isVisible()))
+        && !(m_editorSession->isModified() && !QFileInfo::exists(m_editorSession->path()))) {
+        if (m_statusBar) m_statusBar->setWarning(QString());
+        if (m_sourceBanner) m_sourceBanner->dismiss();
+    }
     if (!doc || !doc->isOpen()) {
         setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%

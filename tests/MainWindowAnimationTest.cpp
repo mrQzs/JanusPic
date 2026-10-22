@@ -18,6 +18,7 @@
 #include "AnimFixtures.h"
 
 #include <QtTest>
+#include <QDialog>
 #include <QAction>
 #include <QApplication>
 #include <QDir>
@@ -338,7 +339,7 @@ private slots:
         QVERIFY(e.undoAct->isEnabled());
 
         QTimer::singleShot(0, e.window.get(), [&e] {
-            auto* box = e.window->findChild<QMessageBox*>(QStringLiteral("unsavedEditsBox"));
+            auto* box = e.window->findChild<QDialog*>(QStringLiteral("unsavedEditsBox"));
             auto* discard = box ? box->findChild<QPushButton*>(QStringLiteral("discardEdits")) : nullptr;
             if (!discard) qFatal("Expected unsaved-edit confirmation");
             discard->click();

@@ -14,6 +14,7 @@
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QtTest>
+#include <QDialog>
 #include <QAction>
 #include <QApplication>
 #include <QDir>
@@ -92,7 +93,7 @@ class MainWindowUndoTest : public QObject {
         // cancellation and saving are covered by MainWindowUnsavedTest.
         if (e.window->isWindowModified()) {
             QTimer::singleShot(0, e.window.get(), [&e] {
-                auto* box = e.window->findChild<QMessageBox*>(QStringLiteral("unsavedEditsBox"));
+                auto* box = e.window->findChild<QDialog*>(QStringLiteral("unsavedEditsBox"));
                 auto* button = box ? box->findChild<QPushButton*>(QStringLiteral("discardEdits")) : nullptr;
                 if (!button) qFatal("Expected unsaved-edit confirmation");
                 button->click();

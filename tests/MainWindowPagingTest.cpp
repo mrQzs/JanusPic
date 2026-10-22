@@ -14,6 +14,7 @@
 #include "janus/ui/IImageEditUiService.h"
 
 #include <QtTest>
+#include <QDialog>
 #include <QAction>
 #include <QDir>
 #include <QImage>
@@ -248,7 +249,7 @@ void MainWindowPagingTest::applyGuardBlocksDuringPagePending() {
     auto* next = window.findChild<QAction*>(QStringLiteral("actNextPage"));
     QVERIFY(next);
     QTimer::singleShot(0, &window, [&window] {
-        auto* box = window.findChild<QMessageBox*>(QStringLiteral("unsavedEditsBox"));
+        auto* box = window.findChild<QDialog*>(QStringLiteral("unsavedEditsBox"));
         auto* discard = box ? box->findChild<QPushButton*>(QStringLiteral("discardEdits")) : nullptr;
         if (!discard) qFatal("Expected unsaved-edit confirmation");
         discard->click();

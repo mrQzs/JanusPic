@@ -279,6 +279,8 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M12 3a9 9 0 0 0 0 18c1 0 1.5-.8 1.5-1.6 0-1.2-1-1.4-1-2.4 0-.9.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4c0-4.7-4-8.5-9-8.5zM7.5 11.5v.01M10 7.5v.01M15 7.5v.01"/>)")},
         {QStringLiteral("rename"),      // B2-11 重命名:设计稿 I.edit
          QStringLiteral(R"(<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>)")},
+        {QStringLiteral("share"),       // B3-12 有编辑时分享:设计稿 I.share
+         QStringLiteral(R"(<circle cx="18" cy="6" r="3"/><circle cx="6" cy="13" r="3"/><circle cx="18" cy="20" r="3"/><path d="M8.6 11.5l6.8-4M8.6 14.5l6.8 4"/>)")},
     };
     return g;
 }

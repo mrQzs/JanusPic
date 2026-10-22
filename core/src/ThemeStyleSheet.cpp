@@ -309,6 +309,14 @@ QFrame#canvasToast { background-color: %surface-raised%; border: 1px solid %hair
 QFrame#canvasToast QLabel { background: transparent; color: %text%; }
 QFrame#canvasToast QToolButton { background: transparent; border: none; padding: 0px 2px; color: %accent-ink%; font-weight: 600; }
 QFrame#canvasToast QToolButton:hover { text-decoration: underline; }
+/* 画布顶部常驻提示条(B3-12「源文件已被移除」):raised 底 + 警示色描边。 */
+QFrame#canvasBanner { background-color: %surface-raised%; border: 1px solid %warning%; border-radius: 10px; }
+QFrame#canvasBanner QLabel { background: transparent; color: %text%; }
+QLabel#canvasBannerText { font-weight: 600; }
+QLabel#canvasBannerPath {
+    color: %text-muted%; font-size: %font-size-sm%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
 /* 主工具栏(Main 主工具栏):chrome 底(白/黑区的工具栏色)、下缘 hairline、
    44 高;按钮中性,悬停/焦点才出现强调色。「编辑」为主操作:强调填充 +
    1px accent.edge,展开为 accent.press。 */

@@ -3958,6 +3958,36 @@
         <source></source>
         <translation>%1 / %2 tiles</translation>
     </message>
+    <message id="分享的是磁盘上的原文件">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Sharing shares the original file on disk</translation>
+    </message>
+    <message id="仍分享原文件">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Share original anyway</translation>
+    </message>
+    <message id="保存副本后分享…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Save a copy and share…</translation>
+    </message>
+    <message id="当前图片有未保存的编辑，也会一并丢弃。">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>The current image has unsaved edits; they will be discarded too.</translation>
+    </message>
+    <message id="当前图片有未保存的编辑，删除后一并丢弃。">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>The current image has unsaved edits; deleting discards them too.</translation>
+    </message>
+    <message id="提示">
+        <location filename="../ui/src/CanvasBanner.cpp"/>
+        <source></source>
+        <translation>Notice</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -4738,11 +4768,6 @@
         <location filename="../ui/src/MainWindow.cpp" line="4714"/>
         <source></source>
         <translation>This image has unsaved edits. Save a copy before leaving?</translation>
-    </message>
-    <message id="保存副本不会自动覆盖原文件。">
-        <location filename="../ui/src/MainWindow.cpp" line="4715"/>
-        <source></source>
-        <translation>Saving a copy does not automatically overwrite the original file.</translation>
     </message>
     <message id="保存副本…">
         <location filename="../ui/src/MainWindow.cpp" line="4719"/>

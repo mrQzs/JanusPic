@@ -63,6 +63,7 @@ class JanusStatusBar;
 class SegmentedControl;
 class FindBar;
 class CanvasToast;
+class CanvasBanner;
 struct ToolbarEditorSpec;
 class ThumbSizeSelector;
 class BrandBadge;
@@ -315,6 +316,7 @@ private:
     void retintFullScreenBar();       // B2-08 全屏控制条:浮层配色,页码强调色随主题
     void notify(const QString& text);         // B3-10 状态栏临时消息(✓ 加粗,约 2 秒)
     void setStatusInfo(const QString& text);  // B3-10 状态栏常驻信息行
+    void shareFile(const QString& path);      // Windows 分享面板(失败弹提示)
     void refreshNavArrows();          // 箭头显隐(有图)+骑 viewport 左右缘居中
     void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
     void refreshCompareBar();         // 片F6b:对比激活时显控制条并同步控件(compareChanged 驱动)
@@ -406,6 +408,8 @@ private:
     UsageMode                                 m_usageMode = UsageMode::Daily;
     UsageMode                                 m_modeBeforeSwitch = UsageMode::Daily;   // 「撤销」切回的模式
     CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
+    CanvasBanner*                             m_sourceBanner = nullptr; // B3-12 源文件已被移除提示条
+    QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置
     bool                                      m_usageModeResolved = false;   // 首建工具栏时读一次配置
     QPointer<QMenu>                           m_modeMenu;
     QPointer<QMenu>                           m_moreMenu;

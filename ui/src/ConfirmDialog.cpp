@@ -1,8 +1,12 @@
 #include "ConfirmDialog.h"
 
 #include "janus/base/ConfigStore.h"
+#include "janus/ui/IconRepository.h"
 
 #include <QCheckBox>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -26,6 +30,8 @@ BrandDialog::Frame frameOf(const ConfirmDialog::Spec& spec) {
 ConfirmDialog::ConfirmDialog(const Spec& spec, ThemeMode mode, QWidget* parent)
     : BrandDialog(frameOf(spec), mode, parent) {
     setObjectName(QStringLiteral("confirmDialog"));
+    if (!spec.note.isEmpty())
+        content()->addWidget(makeWarningNote(this, spec.note, color(janus::plugin::ThemeToken::Warning)));
     if (!spec.checkText.isEmpty()) {
         m_check = new QCheckBox(spec.checkText, this);
         m_check->setObjectName(QStringLiteral("confirmCheck"));
@@ -46,11 +52,66 @@ ConfirmDialog::ConfirmDialog(const Spec& spec, ThemeMode mode, QWidget* parent)
 
 bool ConfirmDialog::isChecked() const { return m_check && m_check->isChecked(); }
 
+QWidget* makeWarningNote(QWidget* parent, const QString& text, const QColor& color) {
+    auto* row = new QWidget(parent);
+    row->setObjectName(QStringLiteral("warningNote"));
+    row->setStyleSheet(QStringLiteral("QWidget#warningNote { background: transparent; }"));
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+    auto* icon = new QLabel(row);
+    const int side = std::max(12, row->fontMetrics().height() - 4);
+    icon->setPixmap(IconRepository::pixmap(QStringLiteral("alert"), color, side));
+    icon->setStyleSheet(QStringLiteral("background: transparent;"));
+    auto* label = new QLabel(text, row);
+    label->setObjectName(QStringLiteral("warningNoteText"));
+    label->setWordWrap(true);
+    label->setStyleSheet(QStringLiteral("background: transparent; color: %1;").arg(color.name()));
+    layout->addWidget(icon, 0, Qt::AlignTop);
+    layout->addWidget(label, 1);
+    return row;
+}
+
+ChoiceDialog::ChoiceDialog(const Frame& frame, const QList<Choice>& choices, ThemeMode mode,
+                           QWidget* parent, const QString& card)
+    : BrandDialog(frame, mode, parent) {
+    if (!card.isEmpty()) {
+        // 等宽文件名卡片(sunken 底、8 圆角)。
+        auto* box = new QFrame(this);
+        box->setObjectName(QStringLiteral("choiceCard"));
+        box->setStyleSheet(QStringLiteral(
+            "QFrame#choiceCard { background: %1; border-radius: 8px; }"
+            "QFrame#choiceCard QLabel { background: transparent; color: %2;"
+            " font-family: 'JetBrains Mono','Cascadia Mono','Consolas','Microsoft YaHei UI'; }")
+            .arg(color(janus::plugin::ThemeToken::SurfaceSunken).name(),
+                 color(janus::plugin::ThemeToken::Text).name()));
+        auto* layout = new QVBoxLayout(box);
+        layout->setContentsMargins(12, 10, 12, 10);
+        auto* name = new QLabel(shortFileName(card), box);
+        name->setObjectName(QStringLiteral("choiceCardText"));
+        layout->addWidget(name);
+        content()->addWidget(box);
+    }
+    QPushButton* preferred = nullptr;
+    bool stretched = false;
+    for (const Choice& choice : choices) {
+        if (!choice.alignLeft && !stretched) {
+            addButtonStretch();
+            stretched = true;
+        }
+        auto* button = addButton(choice.text, choice.kind, choice.objectName);
+        const int code = choice.code;
+        connect(button, &QPushButton::clicked, this, [this, code] { done(code); });
+        if (choice.kind == ButtonKind::Primary) preferred = button;
+    }
+    if (preferred) setPreferredButton(preferred);
+}
+
 bool confirmFileDelete(QWidget* parent, ThemeMode mode, const QStringList& names, bool permanent,
-                       janus::base::IConfigStore* cfg) {
+                       janus::base::IConfigStore* cfg, bool unsavedEdits) {
     if (names.isEmpty()) return false;
     const bool askTrash = !cfg || cfg->get(QStringLiteral("ui/general/confirmTrash"), true).toBool();
-    if (!permanent && !askTrash) return true;
+    if (!permanent && !askTrash && !unsavedEdits) return true;
     const bool many = names.size() > 1;
     ConfirmDialog::Spec spec;
     if (permanent) {
@@ -69,6 +130,9 @@ bool confirmFileDelete(QWidget* parent, ThemeMode mode, const QStringList& names
         spec.iconId = QStringLiteral("trash");
         spec.checkText = qtTrId("不再询问");
     }
+    if (unsavedEdits)
+        spec.note = permanent ? qtTrId("当前图片有未保存的编辑，也会一并丢弃。")
+                              : qtTrId("当前图片有未保存的编辑，删除后一并丢弃。");
     ConfirmDialog dialog(spec, mode, parent);
     dialog.setObjectName(QStringLiteral("fileDeleteDialog"));
     if (dialog.exec() != QDialog::Accepted) return false;

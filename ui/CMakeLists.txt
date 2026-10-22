@@ -47,6 +47,8 @@ set(_sources
     src/DialogTitleBar.h
     src/FileOpDialogs.cpp
     src/FileOpDialogs.h
+    src/CanvasBanner.cpp
+    src/CanvasBanner.h
     src/CanvasToast.cpp
     src/CanvasToast.h
     src/TitleBarHitTest.cpp
