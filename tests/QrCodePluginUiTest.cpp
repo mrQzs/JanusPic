@@ -64,17 +64,15 @@ private slots:
                 && dialog->isVisible(), 5000);
         auto* input = dialog->findChild<QPlainTextEdit*>(
             QStringLiteral("qrInput"));
-        auto* generateButton = dialog->findChild<QPushButton*>(
-            QStringLiteral("qrGenerate"));
         auto* copyImage = dialog->findChild<QPushButton*>(
             QStringLiteral("qrCopyImage"));
         auto* preview = dialog->findChild<QLabel*>(QStringLiteral("qrPreview"));
-        QVERIFY(input && generateButton && copyImage && preview);
+        QVERIFY(input && copyImage && preview);
 
+        // B4-06:没有「生成」按钮,输入停顿后自动生成预览。
         const QString payload = QStringLiteral("https://example.test/janus-二维码");
         input->setPlainText(payload);
-        generateButton->click();
-        QVERIFY(copyImage->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(copyImage->isEnabled(), 2000);
         QVERIFY(!preview->pixmap().isNull());
         QApplication::clipboard()->clear();
         copyImage->click();
@@ -102,17 +100,18 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             (dialog = window.findChild<QDialog*>(
                  QStringLiteral("qrCodeDialog"))) != nullptr, 5000);
-        auto* results = dialog->findChild<QListWidget*>(
-            QStringLiteral("qrResults"));
-        auto* decoded = dialog->findChild<QPlainTextEdit*>(
-            QStringLiteral("qrDecodedText"));
+        // B4-06:每个二维码一张结果卡(编号 1 起),卡内复制内容 / 打开链接。
+        QLabel* decoded = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (decoded = dialog->findChild<QLabel*>(QStringLiteral("qrCardText1"))) != nullptr,
+            5000);
+        QVERIFY(!dialog->findChild<QLabel*>(QStringLiteral("qrCardText2")));
         auto* copyResult = dialog->findChild<QPushButton*>(
-            QStringLiteral("qrCopyResult"));
+            QStringLiteral("qrCopyResult1"));
         auto* openUrl = dialog->findChild<QPushButton*>(
-            QStringLiteral("qrOpenUrl"));
-        QVERIFY(results && decoded && copyResult && openUrl);
-        QTRY_COMPARE_WITH_TIMEOUT(results->count(), 1, 5000);
-        QCOMPARE(decoded->toPlainText(), payload);
+            QStringLiteral("qrOpenUrl1"));
+        QVERIFY(copyResult && openUrl);
+        QCOMPARE(decoded->text(), payload);
         QVERIFY(openUrl->isEnabled());
         QApplication::clipboard()->clear();
         copyResult->click();

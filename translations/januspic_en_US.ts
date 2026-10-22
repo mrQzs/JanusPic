@@ -4133,6 +4133,66 @@
         <source></source>
         <translation>Recognizing…</translation>
     </message>
+    <message id="二进制数据">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>Binary data</translation>
+    </message>
+    <message id="文本">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>Text</translation>
+    </message>
+    <message id="邮箱">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>Email</translation>
+    </message>
+    <message id="电话">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>Phone</translation>
+    </message>
+    <message id="网址">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>URL</translation>
+    </message>
+    <message id="二维码">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>QR code</translation>
+    </message>
+    <message id="二维码 %1">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>QR code %1</translation>
+    </message>
+    <message id="内容">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>Content</translation>
+    </message>
+    <message id="纠错等级 %1">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>Error correction %1</translation>
+    </message>
+    <message id="二维码预览">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>QR code preview</translation>
+    </message>
+    <message id="%1 / %2 字节">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>%1 / %2 bytes</translation>
+    </message>
+    <message id="在当前图片中找到 %1 个二维码">
+        <location filename="../ui/src/QrCodeDialog.cpp"/>
+        <source></source>
+        <translation>Found %1 QR code(s) in this image</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -9267,16 +9327,6 @@
         <source></source>
         <translation>Scan QR Code</translation>
     </message>
-    <message id="二维码 %1：%2">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="48"/>
-        <source></source>
-        <translation>QR code %1: %2</translation>
-    </message>
-    <message id="二维码工具">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="56"/>
-        <source></source>
-        <translation>QR Code Tools</translation>
-    </message>
     <message id="识别">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="63"/>
         <source></source>
@@ -9298,11 +9348,6 @@
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="117"/>
         <source></source>
         <translation>Scan Again</translation>
-    </message>
-    <message id="识别结果将显示在这里。">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="131"/>
-        <source></source>
-        <translation>Scan results will appear here.</translation>
     </message>
     <message id="复制内容">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="136"/>
@@ -9339,26 +9384,6 @@
         <source></source>
         <translation>Error Correction Level</translation>
     </message>
-    <message id="图片尺寸">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="193"/>
-        <source></source>
-        <translation>Image Size</translation>
-    </message>
-    <message id=" 像素">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="199"/>
-        <source></source>
-        <translation> px</translation>
-    </message>
-    <message id="生成二维码">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="201"/>
-        <source></source>
-        <translation>Generate QR Code</translation>
-    </message>
-    <message id="内容仅在本机生成。">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="215"/>
-        <source></source>
-        <translation>Content is generated locally on this device.</translation>
-    </message>
     <message id="复制图片">
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="438"/>
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="218"/>
@@ -9388,20 +9413,10 @@
         <source></source>
         <translation>No decodable QR codes were found.</translation>
     </message>
-    <message id="识别完成：发现 %1 个二维码。">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="272"/>
-        <source></source>
-        <translation>Scan complete: %1 QR code(s) found.</translation>
-    </message>
     <message id="原始字节（十六进制）：%1%2">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="289"/>
         <source></source>
         <translation>Raw bytes (hex):%1%2</translation>
-    </message>
-    <message id="二维码已生成：%1 × %1 像素。">
-        <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="323"/>
-        <source></source>
-        <translation>QR code generated: %1 × %1 pixels.</translation>
     </message>
     <message id="保存二维码">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="330"/>

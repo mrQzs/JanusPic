@@ -8,13 +8,14 @@
 #include <QThreadPool>
 
 class QCloseEvent;
-class QComboBox;
 class QLabel;
-class QListWidget;
+class QButtonGroup;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 class QTabWidget;
+class QTimer;
+class QVBoxLayout;
 
 namespace janus::qrcode {
 
@@ -38,8 +39,9 @@ private:
     QWidget* buildGeneratePage();
     void startRecognition();
     void applyDecoded(const DecodeResult& result);
-    void selectDecoded(int row);
-    void updateUrlAction();
+    void setScanSummary(const QString& iconId, const QColor& tone, const QString& text);
+    QWidget* buildResultCard(const DecodedCode& code, int number);
+    void updateByteCounter();
     void generateCode();
     void saveGenerated();
 
@@ -47,15 +49,15 @@ private:
     QImage                       m_generated;
     QVector<DecodedCode>         m_codes;
     QTabWidget*                  m_tabs = nullptr;
+    QLabel*                      m_scanIcon = nullptr;
     QLabel*                      m_scanStatus = nullptr;
-    QListWidget*                 m_results = nullptr;
-    QPlainTextEdit*              m_decodedText = nullptr;
-    QPushButton*                 m_scan = nullptr;
-    QPushButton*                 m_copyResult = nullptr;
-    QPushButton*                 m_openUrl = nullptr;
+    QWidget*                     m_results = nullptr;      // 结果卡片容器(B4-06)
+    QVBoxLayout*                 m_resultsLayout = nullptr;
     QPlainTextEdit*              m_input = nullptr;
-    QComboBox*                   m_correction = nullptr;
+    QLabel*                      m_bytes = nullptr;        // 「28 / 2953 字节」
+    QButtonGroup*                m_correction = nullptr;   // L / M / Q / H 分段
     QSpinBox*                    m_size = nullptr;
+    QTimer*                      m_regen = nullptr;        // 输入停顿 150 ms 后重新生成
     QLabel*                      m_preview = nullptr;
     QLabel*                      m_generateStatus = nullptr;
     QPushButton*                 m_copyImage = nullptr;
