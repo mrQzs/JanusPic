@@ -12,7 +12,7 @@
 using janus::ui::FullScreenBar;
 
 namespace {
-// 全屏时的兄弟控件(提示、把手)挂在控制条的父控件上。
+// 全屏时的兄弟控件(把手)挂在控制条的父控件上。
 QWidget* sibling(QWidget& host, const char* name) {
     return host.findChild<QWidget*>(QLatin1String(name));
 }
@@ -34,7 +34,6 @@ private slots:
     void activityAndHoverKeepTheBarShown();
     void leaveTearsDownAndReentryStartsShown();
     void staysAnchoredWhenTheParentResizesMidAnimation();
-    void hintDropsItsSentenceWhenTooNarrow();
     void enteringBeforeTheWindowExistsStillRecalls();
 };
 
@@ -116,32 +115,28 @@ void FullScreenBarTest::countHighlightsCurrentIndexAndNamesControls() {
     QCOMPARE(bar.accessibleName(), QStringLiteral("全屏控制条"));
 }
 
-// 无操作到点淡出,只留底部把手;中部移动、按键都不唤回,移到底部才唤回;
-// 提示只陪第一次亮相。
+// 无操作到点淡出,只留底部把手;中部移动、按键都不唤回,移到底部才唤回。
+// 顶部不放任何东西(设计稿的进入提示按用户反馈不做)。
 void FullScreenBarTest::autoHidesAfterIdleAndRecallsAtTheBottom() {
     QWidget host;
     host.resize(900, 600);
     FullScreenBar bar(&host);
     host.show();
     QVERIFY(QTest::qWaitForWindowExposed(&host));
-    QWidget* hint = sibling(host, "fullScreenHint");
+    QVERIFY(!sibling(host, "fullScreenHint"));
     QWidget* handle = sibling(host, "fullScreenHandle");
-    QVERIFY(hint && handle);
+    QVERIFY(handle);
     QSignalSpy shown(&bar, &FullScreenBar::shownChanged);
 
     bar.setIdleTimeout(150);
     bar.enterFullScreen();
     QVERIFY(bar.isActive());
     QVERIFY(bar.isVisible() && bar.barShown());
-    QVERIFY(hint->isVisible());
     QVERIFY(!handle->isVisible());
     QCOMPARE(shown.count(), 1);
-    QVERIFY(centred(*hint, host));
-    QVERIFY(hint->y() < host.height() / 8);
 
     QTRY_VERIFY(!bar.isVisible());
     QVERIFY(!bar.barShown());
-    QVERIFY(!hint->isVisible());
     QVERIFY(handle->isVisible());
     QVERIFY(!bar.graphicsEffect());   // 透明度效果只在进出场期间挂着
     QCOMPARE(shown.count(), 2);
@@ -158,7 +153,6 @@ void FullScreenBarTest::autoHidesAfterIdleAndRecallsAtTheBottom() {
     QTest::mouseMove(host.windowHandle(), QPoint(450, host.height() - 6));
     QVERIFY(bar.isVisible() && bar.barShown());
     QVERIFY(!handle->isVisible());
-    QVERIFY(!hint->isVisible());
     QTRY_VERIFY(!bar.graphicsEffect());
     QVERIFY(bar.isVisible());
     QCOMPARE(bar.y(), bar.restingTop());
@@ -190,14 +184,13 @@ void FullScreenBarTest::activityAndHoverKeepTheBarShown() {
     QTRY_VERIFY(!bar.isVisible());
 }
 
-// 退出全屏要收干净:计时、淡出、窗口事件过滤、提示与把手;再进入从「显示」开始。
+// 退出全屏要收干净:计时、淡出、窗口事件过滤、把手;再进入从「显示」开始。
 void FullScreenBarTest::leaveTearsDownAndReentryStartsShown() {
     QWidget host;
     host.resize(900, 600);
     FullScreenBar bar(&host);
     host.show();
     QVERIFY(QTest::qWaitForWindowExposed(&host));
-    QWidget* hint = sibling(host, "fullScreenHint");
     QWidget* handle = sibling(host, "fullScreenHandle");
     bar.setIdleTimeout(100);
 
@@ -205,8 +198,8 @@ void FullScreenBarTest::leaveTearsDownAndReentryStartsShown() {
     bar.leaveFullScreen();
     QTest::qWait(400);
     QVERIFY(!bar.isActive());
-    QVERIFY(!bar.isVisible() && !hint->isVisible() && !handle->isVisible());
-    QVERIFY(!bar.graphicsEffect() && !hint->graphicsEffect());
+    QVERIFY(!bar.isVisible() && !handle->isVisible());
+    QVERIFY(!bar.graphicsEffect());
     QTest::mouseMove(host.windowHandle(), QPoint(450, host.height() - 6));
     QVERIFY(!bar.isVisible());   // 过滤已摘掉
 
@@ -217,7 +210,6 @@ void FullScreenBarTest::leaveTearsDownAndReentryStartsShown() {
 
     bar.enterFullScreen();
     QVERIFY(bar.isVisible() && bar.barShown());
-    QVERIFY(hint->isVisible());
     QVERIFY(!handle->isVisible());
     bar.leaveFullScreen();
 }
@@ -237,29 +229,8 @@ void FullScreenBarTest::staysAnchoredWhenTheParentResizesMidAnimation() {
     QVERIFY(centred(bar, host));
     const int gap = host.height() - bar.geometry().bottom() - 1;
     QVERIFY2(gap >= 16 && gap <= 60, qPrintable(QString::number(gap)));
-    QWidget* hint = sibling(host, "fullScreenHint");
-    QVERIFY(centred(*hint, host));
-    bar.leaveFullScreen();
-}
-
-// 屏幕(逻辑像素)很窄时提示不出界:只留「已进入全屏 · Esc 退出」,说明句留在读屏描述里。
-void FullScreenBarTest::hintDropsItsSentenceWhenTooNarrow() {
-    QWidget host;
-    host.resize(1000, 600);
-    FullScreenBar bar(&host);
-    host.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&host));
-    bar.enterFullScreen();
-    QWidget* hint = sibling(host, "fullScreenHint");
-    const int full = hint->width();
-    bar.leaveFullScreen();
-
-    host.resize(full - 40, 600);
-    QTRY_COMPARE(host.width(), full - 40);
-    bar.enterFullScreen();
-    QVERIFY(hint->width() < full);
-    QVERIFY(hint->geometry().left() >= 0 && hint->geometry().right() < host.width());
-    QVERIFY(hint->accessibleDescription().contains(QStringLiteral("鼠标移到底部即可唤回")));
+    QWidget* handle = sibling(host, "fullScreenHandle");
+    QVERIFY(centred(*handle, host));
     bar.leaveFullScreen();
 }
 
@@ -270,7 +241,6 @@ void FullScreenBarTest::enteringBeforeTheWindowExistsStillRecalls() {
     host.resize(900, 600);
     FullScreenBar bar(&host);
     QVERIFY(!host.windowHandle());
-    QWidget* hint = sibling(host, "fullScreenHint");
     bar.setIdleTimeout(150);
     bar.enterFullScreen();
     QTest::qWait(400);   // 冷启动慢:计时先到点,条在窗口出现前就收了
@@ -278,7 +248,6 @@ void FullScreenBarTest::enteringBeforeTheWindowExistsStillRecalls() {
 
     host.show();         // Show 事件里补装过滤、重新亮相
     QVERIFY(bar.barShown());
-    QVERIFY(hint->isVisibleTo(&host));
     QVERIFY(QTest::qWaitForWindowExposed(&host));
     QTRY_VERIFY(!bar.isVisible());
 

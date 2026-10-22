@@ -31,113 +31,6 @@ QFont monoFont(const QFont& base) {
     return mono;
 }
 
-// 进入全屏时的顶部提示(设计稿 fs=hint):「已进入全屏」+ 自动隐藏说明 + Esc 键帽。
-// 自绘胶囊,不接鼠标,点击落到画布上。
-class FullScreenHint final : public QWidget {
-public:
-    explicit FullScreenHint(QWidget* parent) : QWidget(parent) {
-        setObjectName(QStringLiteral("fullScreenHint"));
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        setStyleSheet(QStringLiteral("background: transparent;"));   // 叶子控件,底由自绘
-        setAccessibleName(qtTrId("已进入全屏"));
-        setAccessibleDescription(qtTrId("3 秒无操作后控制条自动隐藏，鼠标移到底部即可唤回")
-                                 + QStringLiteral(" · Esc ") + qtTrId("退出"));
-        hide();
-    }
-
-    void setColors(const FullScreenBar::Colors& colors) {
-        m_colors = colors;
-        update();
-    }
-
-    // 放不下时只留「已进入全屏 · Esc 退出」(说明句仍在读屏描述里)。
-    void fitWidth(int available) {
-        if (available == m_available) return;   // 进出场每帧都会摆放,宽度没变不重量文字
-        m_available = available;
-        m_compact = false;
-        m_compact = sizeHint().width() > available;
-        resize(sizeHint());
-        update();
-    }
-
-protected:
-    void changeEvent(QEvent* e) override {
-        QWidget::changeEvent(e);
-        if (e->type() == QEvent::FontChange) m_available = -1;
-    }
-
-public:
-
-    QSize sizeHint() const override {
-        int width = 2 * padH();
-        const auto parts = pieces();
-        for (const Piece& piece : parts) width += pieceWidth(piece);
-        width += gap() * int(parts.size() - 1);
-        return {width, 2 * padV() + fontMetrics().height()};
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QPainterPath pill;
-        pill.addRoundedRect(QRectF(rect()), height() / 2.0, height() / 2.0);
-        p.fillPath(pill, m_colors.canvas);
-
-        int x = padH();
-        const QRect line(0, 0, width(), height());
-        for (const Piece& piece : pieces()) {
-            const int w = pieceWidth(piece);
-            p.setFont(piece.font);
-            if (piece.key) {
-                const QFontMetrics fm(piece.font);
-                const int h = fm.height() + 2;
-                const QRectF cap(x + 0.5, (height() - h) / 2.0 + 0.5, w - 1.0, h - 1.0);
-                p.setPen(QPen(withAlpha(m_colors.text, 0.35), 1));
-                p.setBrush(Qt::NoBrush);
-                p.drawRoundedRect(cap, 4, 4);
-            }
-            p.setPen(piece.color);
-            p.drawText(QRect(x, line.y(), w, line.height()), Qt::AlignCenter, piece.text);
-            x += w + gap();
-        }
-    }
-
-private:
-    struct Piece {
-        QString text;
-        QFont font;
-        QColor color;
-        bool key = false;
-    };
-
-    QList<Piece> pieces() const {
-        QFont bold = font();
-        bold.setWeight(QFont::DemiBold);
-        QFont key = monoFont(font());
-        key.setPointSizeF(font().pointSizeF() * 0.92);
-        QList<Piece> parts{{qtTrId("已进入全屏"), bold, m_colors.text, false}};
-        if (!m_compact)
-            parts.append({qtTrId("3 秒无操作后控制条自动隐藏，鼠标移到底部即可唤回"), font(),
-                          m_colors.muted, false});
-        parts.append({QStringLiteral("Esc"), key, m_colors.text, true});
-        parts.append({qtTrId("退出"), font(), m_colors.muted, false});
-        return parts;
-    }
-    int pieceWidth(const Piece& piece) const {
-        const int text = QFontMetrics(piece.font).horizontalAdvance(piece.text);
-        return piece.key ? text + 2 * std::max(4, int(std::lround(fontMetrics().height() * 0.35)))
-                         : text;
-    }
-    int padV() const { return std::max(5, int(std::lround(fontMetrics().height() * 0.47))); }
-    int padH() const { return std::max(10, int(std::lround(fontMetrics().height() * 0.94))); }
-    int gap() const { return std::max(6, int(std::lround(fontMetrics().height() * 0.6))); }
-
-    FullScreenBar::Colors m_colors;
-    bool m_compact = false;
-    int m_available = -1;
-};
-
 // 控制条收起后底部的短把手(设计稿 fs=hidden):只作示意,不接鼠标、不进读屏。
 class FullScreenHandle final : public QWidget {
 public:
@@ -218,7 +111,6 @@ FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
     exit->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     connect(exit, &QToolButton::clicked, this, &FullScreenBar::exitRequested);
 
-    m_hint = new FullScreenHint(parent);
     m_handle = new FullScreenHandle(parent);
     if (parent) parent->installEventFilter(this);   // 父尺寸变化时重新摆放
 
@@ -231,14 +123,9 @@ FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
     connect(m_anim, &QVariantAnimation::finished, this, [this] {
         applyProgress(m_anim->endValue().toReal());   // 落到终值(亮相到 1 即卸透明度效果)
         if (m_progress > 0.0) return;
-        // 淡出收尾:离开命中测试与读屏,提示随第一次收起退场,换上把手。
+        // 淡出收尾:离开命中测试与读屏,换上把手。
         setGraphicsEffect(nullptr);
         hide();
-        if (m_hint) {
-            m_hint->setGraphicsEffect(nullptr);
-            m_hint->hide();
-        }
-        m_hintAlive = false;
         if (m_active && m_handle) {
             m_handle->show();
             m_handle->raise();
@@ -251,7 +138,6 @@ FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
 
 FullScreenBar::~FullScreenBar() {
     unwatchWindow();
-    delete m_hint.data();
     delete m_handle.data();
 }
 
@@ -283,7 +169,6 @@ void FullScreenBar::addSeparator(QHBoxLayout* row) {
 
 void FullScreenBar::retint(const Colors& colors) {
     m_colors = colors;
-    if (auto* hint = static_cast<FullScreenHint*>(m_hint.data())) hint->setColors(colors);
     if (auto* handle = static_cast<FullScreenHandle*>(m_handle.data()))
         handle->setColors(withAlpha(colors.text, 0.35), withAlpha(colors.canvas, 0.35));
     relayoutMetrics();
@@ -381,10 +266,6 @@ void FullScreenBar::relayout() {
     // 进出场时自下方 ~14px 浮起 / 沉下;位移按当前父尺寸现算,全屏几何晚到也不会落在旧位置。
     const int lift = int(std::lround(fh * 0.8 * (1.0 - m_progress)));
     move((p->width() - width()) / 2, restingTop() + lift);
-    if (m_hint) {
-        static_cast<FullScreenHint*>(m_hint.data())->fitWidth(p->width() - 2 * bottomMargin());
-        m_hint->move((p->width() - m_hint->width()) / 2, int(std::lround(fh * 1.4)));
-    }
     if (m_handle) {
         // 设计稿 56×4、离底 10px;两侧各加 1px 给外缘发丝。
         const int w = int(std::lround(fh * 3.3)) + 2;
@@ -401,13 +282,8 @@ void FullScreenBar::enterFullScreen() {
     m_progress = 0.0;
     m_pointerInside = false;
     watchWindow();
-    m_hintAlive = true;
     if (m_handle) m_handle->hide();
-    reveal();   // 先给提示挂上透明度,再显示,与本条一起淡入
-    if (m_hint) {
-        m_hint->show();
-        m_hint->raise();
-    }
+    reveal();
 }
 
 void FullScreenBar::leaveFullScreen() {
@@ -420,20 +296,8 @@ void FullScreenBar::leaveFullScreen() {
     m_progress = 0.0;
     setGraphicsEffect(nullptr);
     hide();
-    if (m_hint) {
-        m_hint->setGraphicsEffect(nullptr);
-        m_hint->hide();
-    }
-    m_hintAlive = false;
     if (m_handle) m_handle->hide();
     if (wasShown) emit shownChanged(false);
-}
-
-void FullScreenBar::dismissHint() {
-    if (!m_hint) return;
-    m_hint->setGraphicsEffect(nullptr);
-    m_hint->hide();
-    m_hintAlive = false;
 }
 
 void FullScreenBar::reveal() {
@@ -446,7 +310,6 @@ void FullScreenBar::reveal() {
     applyProgress(m_progress);   // 先挂上当前透明度再显示,不闪一帧全不透明
     show();
     raise();
-    if (m_hintAlive && m_hint) m_hint->raise();
     animateTo(1.0);
     emit shownChanged(true);
 }
@@ -485,7 +348,6 @@ void FullScreenBar::applyProgress(qreal progress) {
         effect->setOpacity(progress);
     };
     fade(this);
-    if (m_hintAlive) fade(m_hint);
     relayout();
 }
 
@@ -516,19 +378,14 @@ bool FullScreenBar::watchWindow() {
 }
 
 // 启动即全屏(--fullscreen / 恢复全屏会话)时进入全屏早于窗口创建:窗口出现时从头
-// 计时,冷启动慢于 3 秒的话控制条和提示再亮一次,不让用户一睁眼就什么都没有。
+// 计时,冷启动慢于 3 秒的话控制条再亮一次,不让用户一睁眼就什么都没有。
 void FullScreenBar::restartEntry() {
     m_lastActivity.restart();
     if (m_shown) {
         m_idle.start(m_idleMs);
         return;
     }
-    m_hintAlive = true;
     reveal();
-    if (m_hint) {
-        m_hint->show();
-        m_hint->raise();
-    }
 }
 
 void FullScreenBar::unwatchWindow() {

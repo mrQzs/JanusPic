@@ -3972,7 +3972,6 @@ void MainWindow::placeFindBar() {
 
 void MainWindow::onFindToggle() {
     if (!m_findBar || !m_findEdit) return;
-    if (m_fsBar) m_fsBar->dismissHint();   // 全屏顶部提示与查找栏同位,让给查找栏
     placeFindBar();
     m_findBar->show();
     m_findEdit->setFocus();
@@ -4532,11 +4531,15 @@ void MainWindow::refreshBeforeAfterAction() {
 void MainWindow::onActionFullScreen() {
     if (isFullScreen()) {
         const QRect normalBeforeFullscreen = m_lastNormalWindowGeometry;
-        showNormal();
-        if (!normalBeforeFullscreen.isEmpty())
-            setGeometry(fitPersistedWindowGeometry({normalBeforeFullscreen, false},
-                minimumSizeHint().expandedTo(minimumSize()), availableScreenGeometries())
-                .normalGeometry);
+        if (std::exchange(m_maximizedBeforeFs, false)) {
+            showMaximized();   // 进全屏前是最大化的,原样回到最大化
+        } else {
+            showNormal();
+            if (!normalBeforeFullscreen.isEmpty())
+                setGeometry(fitPersistedWindowGeometry({normalBeforeFullscreen, false},
+                    minimumSizeHint().expandedTo(minimumSize()), availableScreenGeometries())
+                    .normalGeometry);
+        }
         menuBar()->show();
         if (m_dailyToolbar) m_dailyToolbar->show();
         statusBar()->show();
@@ -4562,7 +4565,8 @@ void MainWindow::onActionFullScreen() {
         // F18 联审:playbar 与 fs-bar 同占底部,全屏期互斥让位(键位仍可控)。
         if (m_playbackBar) m_playbackBar->syncFrom(nullptr);
         // 查找栏浮在画布顶上,全屏时让位(过滤保留,页码按过滤后的列表数);
-        // 全屏里再按 Ctrl+F 照样能打开。
+        // 全屏里再按 Ctrl+F 照样能打开。退出时回到进全屏前的最大化 / 普通窗口。
+        m_maximizedBeforeFs = isMaximized();
         m_findBeforeFs = m_findBar && m_findBar->isVisible();
         if (m_findBeforeFs) {
             m_findBar->hide();
@@ -4574,7 +4578,7 @@ void MainWindow::onActionFullScreen() {
         updateHud();
         if (m_fsBar) {
             updateStatus();      // 同步页码后再亮相
-            // 设计稿 B2-08:控制条与顶部提示一起淡入,3 秒无操作收起,鼠标移到底部唤回。
+            // 设计稿 B2-08:控制条淡入,3 秒无操作收起,鼠标移到底部唤回。
             m_fsBar->enterFullScreen();
         }
     }

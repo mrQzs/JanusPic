@@ -1,5 +1,6 @@
 // 设计稿 B2-08 全屏:控制条贴底居中、3 秒无操作收起只留把手、鼠标移到底部唤回、
-// 按键翻页不唤回;进入时顶部提示;查找栏全屏时让位,退出后原样回来。
+// 按键翻页不唤回;顶部什么都不放;查找栏全屏时让位,退出后原样回来;
+// 退出全屏回到进入前的最大化 / 普通窗口。
 
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/ThemeService.h"
@@ -62,7 +63,6 @@ QString currentName(core::CoreContext& ctx) {
 
 struct FullScreenParts {
     QWidget* bar = nullptr;
-    QWidget* hint = nullptr;
     QWidget* handle = nullptr;
     QLabel* count = nullptr;
 };
@@ -70,7 +70,6 @@ struct FullScreenParts {
 FullScreenParts fullScreenParts(ui::MainWindow& window) {
     FullScreenParts parts;
     parts.bar = window.findChild<QWidget*>(QStringLiteral("fullScreenBar"));
-    parts.hint = window.findChild<QWidget*>(QStringLiteral("fullScreenHint"));
     parts.handle = window.findChild<QWidget*>(QStringLiteral("fullScreenHandle"));
     parts.count = window.findChild<QLabel*>(QStringLiteral("fsCount"));
     return parts;
@@ -87,6 +86,7 @@ class MainWindowFullScreenTest : public QObject {
 private slots:
     void barAnchorsAutoHidesAndRecallsAtTheBottom();
     void findBarYieldsToFullScreenAndComesBack();
+    void exitRestoresAMaximizedWindow();
     void snapshotFullScreenStates();
 };
 
@@ -110,15 +110,15 @@ void MainWindowFullScreenTest::barAnchorsAutoHidesAndRecallsAtTheBottom() {
     QTRY_VERIFY(!ctx.document()->currentImage().isNull());
 
     const FullScreenParts fs = fullScreenParts(window);
-    QVERIFY(fs.bar && fs.hint && fs.handle && fs.count);
+    QVERIFY(fs.bar && fs.handle && fs.count);
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("fullScreenHint")));
     QWidget* viewport = fs.bar->parentWidget();
-    QVERIFY(!fs.bar->isVisible() && !fs.hint->isVisible() && !fs.handle->isVisible());
+    QVERIFY(!fs.bar->isVisible() && !fs.handle->isVisible());
 
     windowAction(window, QStringLiteral("daily.fullscreen"))->trigger();
     QTRY_VERIFY(window.isFullScreen());
     QVERIFY(!window.menuBar()->isVisible());
     QVERIFY(fs.bar->isVisible());
-    QVERIFY(fs.hint->isVisible());
     QTRY_COMPARE(fs.count->accessibleName(), QStringLiteral("1 / 3"));
 
     // 落定在全屏画布的底部正中,不停在进全屏前的窗口尺寸上。
@@ -127,11 +127,9 @@ void MainWindowFullScreenTest::barAnchorsAutoHidesAndRecallsAtTheBottom() {
     const int gap = viewport->height() - fs.bar->geometry().bottom() - 1;
     QVERIFY2(gap >= 16 && gap <= 60, qPrintable(QString::number(gap)));
     QVERIFY(window.height() - viewport->mapTo(&window, fs.bar->geometry().bottomLeft()).y() <= 80);
-    QVERIFY(std::abs(fs.hint->x() - (viewport->width() - fs.hint->width()) / 2) <= 1);
 
-    // 3 秒无操作:控制条与提示收起,只留把手;边缘箭头照旧(设计稿三态都在)。
+    // 3 秒无操作:控制条收起,只留把手;边缘箭头照旧(设计稿三态都在)。
     QTRY_VERIFY_WITH_TIMEOUT(!fs.bar->isVisible(), 6000);
-    QVERIFY(!fs.hint->isVisible());
     QVERIFY(fs.handle->isVisible());
     QVERIFY(window.findChild<QWidget*>(QStringLiteral("navPrevArrow"))->isVisible());
     QVERIFY(window.findChild<QWidget*>(QStringLiteral("navNextArrow"))->isVisible());
@@ -142,24 +140,23 @@ void MainWindowFullScreenTest::barAnchorsAutoHidesAndRecallsAtTheBottom() {
     QTest::qWait(50);
     QVERIFY(!fs.bar->isVisible());
 
-    // 鼠标移到底部唤回;提示只陪第一次亮相。
+    // 鼠标移到底部唤回。
     QTest::mouseMove(window.windowHandle(), viewportBottom(window, viewport));
     QTRY_VERIFY(fs.bar->isVisible());
     QVERIFY(!fs.handle->isVisible());
-    QVERIFY(!fs.hint->isVisible());
     QTRY_COMPARE(fs.count->accessibleName(), QStringLiteral("2 / 3"));
 
-    // Esc 退出:全屏的东西全部收干净;再进入从显示 + 提示开始。
+    // Esc 退出:全屏的东西全部收干净;再进入从显示开始。
     QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
     QTRY_VERIFY(!window.isFullScreen());
-    QVERIFY(!fs.bar->isVisible() && !fs.hint->isVisible() && !fs.handle->isVisible());
+    QVERIFY(!fs.bar->isVisible() && !fs.handle->isVisible());
     QVERIFY(window.menuBar()->isVisible());
     windowAction(window, QStringLiteral("daily.fullscreen"))->trigger();
     QTRY_VERIFY(window.isFullScreen());
-    QVERIFY(fs.bar->isVisible() && fs.hint->isVisible() && !fs.handle->isVisible());
+    QVERIFY(fs.bar->isVisible() && !fs.handle->isVisible());
     windowAction(window, QStringLiteral("daily.fullscreen"))->trigger();
     QTRY_VERIFY(!window.isFullScreen());
-    QVERIFY(!fs.bar->isVisible() && !fs.hint->isVisible() && !fs.handle->isVisible());
+    QVERIFY(!fs.bar->isVisible() && !fs.handle->isVisible());
 }
 
 void MainWindowFullScreenTest::findBarYieldsToFullScreenAndComesBack() {
@@ -200,13 +197,11 @@ void MainWindowFullScreenTest::findBarYieldsToFullScreenAndComesBack() {
     QVERIFY(findBar->isVisible());
     QCOMPARE(edit->text(), QStringLiteral("cat"));
 
-    // 全屏里 Ctrl+F 照样打开,顶部提示让给查找栏;第一下 Esc 关查找,第二下退出全屏。
+    // 全屏里 Ctrl+F 照样打开;第一下 Esc 关查找,第二下退出全屏。
     fullscreen->trigger();
     QTRY_VERIFY(window.isFullScreen());
-    QVERIFY(fs.hint->isVisible());
     windowAction(window, QStringLiteral("daily.find"))->trigger();
     QVERIFY(findBar->isVisible());
-    QVERIFY(!fs.hint->isVisible());
     QTRY_VERIFY(edit->hasFocus());
     QTest::keyClick(edit, Qt::Key_Escape);
     QVERIFY(!findBar->isVisible());
@@ -217,7 +212,35 @@ void MainWindowFullScreenTest::findBarYieldsToFullScreenAndComesBack() {
     QVERIFY(edit->text().isEmpty());
 }
 
-// 对稿用:设 JANUS_SNAP_DIR 时按两套主题截全屏三态(进入提示 / 自动收起 / 唤回)。
+// 进全屏前是最大化的,退出后回到最大化(不是缩成上次的普通窗口)。
+void MainWindowFullScreenTest::exitRestoresAMaximizedWindow() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(900, 600);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.showMaximized();
+    QTRY_VERIFY(window.isMaximized());
+    auto* fullscreen = windowAction(window, QStringLiteral("daily.fullscreen"));
+    fullscreen->trigger();
+    QTRY_VERIFY(window.isFullScreen());
+    fullscreen->trigger();
+    QTRY_VERIFY(!window.isFullScreen());
+    QTRY_VERIFY(window.isMaximized());
+    QVERIFY(window.menuBar()->isVisible());
+
+    window.showNormal();   // 普通窗口进出全屏仍回到普通窗口
+    QTRY_VERIFY(!window.isMaximized());
+    fullscreen->trigger();
+    QTRY_VERIFY(window.isFullScreen());
+    fullscreen->trigger();
+    QTRY_VERIFY(!window.isFullScreen());
+    QVERIFY(!window.isMaximized());
+}
+
+// 对稿用:设 JANUS_SNAP_DIR 时按两套主题截全屏三态(进入 / 自动收起 / 唤回)。
 void MainWindowFullScreenTest::snapshotFullScreenStates() {
     const QString out = qEnvironmentVariable("JANUS_SNAP_DIR");
     if (out.isEmpty()) QSKIP("JANUS_SNAP_DIR 未设置");
@@ -260,7 +283,7 @@ void MainWindowFullScreenTest::snapshotFullScreenStates() {
         QTRY_VERIFY(window.isFullScreen());
         QTRY_VERIFY(!fs.bar->graphicsEffect());
         QTest::qWait(150);
-        window.grab().save(out + QStringLiteral("/fs-hint-%1.png").arg(suffix));
+        window.grab().save(out + QStringLiteral("/fs-entry-%1.png").arg(suffix));
         fs.bar->grab().save(out + QStringLiteral("/fs-bar-%1.png").arg(suffix));
         QTRY_VERIFY_WITH_TIMEOUT(!fs.bar->isVisible(), 6000);
         window.grab().save(out + QStringLiteral("/fs-hidden-%1.png").arg(suffix));

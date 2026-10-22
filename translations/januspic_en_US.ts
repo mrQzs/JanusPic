@@ -3893,16 +3893,6 @@
         <source></source>
         <translation>Main tool</translation>
     </message>
-    <message id="已进入全屏">
-        <location filename="../ui/src/FullScreenBar.cpp"/>
-        <source></source>
-        <translation>Full screen</translation>
-    </message>
-    <message id="3 秒无操作后控制条自动隐藏，鼠标移到底部即可唤回">
-        <location filename="../ui/src/FullScreenBar.cpp"/>
-        <source></source>
-        <translation>Controls hide after 3 seconds of inactivity; move the pointer to the bottom to bring them back</translation>
-    </message>
     <message id="全屏控制条">
         <location filename="../ui/src/FullScreenBar.cpp"/>
         <source></source>

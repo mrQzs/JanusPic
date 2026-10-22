@@ -16,9 +16,10 @@ class QWindow;
 namespace janus::ui {
 
 // 全屏悬浮控制条(设计稿 B2-08):底部居中胶囊,上一张|页码|下一张 ‖ 适应|实际
-// ‖ 旋转|属性 ‖ 退出全屏。进入全屏时连同顶部提示一起亮相;3 秒无操作后淡出,
-// 只留底部一条短把手,鼠标移到底部唤回。提示与把手是父控件(画布视口)里的
-// 兄弟控件,由本条统一摆放、统一收起。
+// ‖ 旋转|属性 ‖ 退出全屏。进入全屏时亮相,3 秒无操作后淡出,只留底部一条短把手,
+// 鼠标移到底部唤回。把手是父控件(画布视口)里的兄弟控件,由本条摆放、收起。
+// 设计稿进入时顶部还有一条说明提示:退出方式条上已写明、把手示意唤回位置,
+// 用户反馈它像一条难看的标题栏,不做。
 // 自适应:按钮边长/边距按字高派生,随 DPI/字号缩放,不写死像素。
 class FullScreenBar final : public QWidget {
     Q_OBJECT
@@ -37,11 +38,10 @@ public:
     void    setCount(int current, int total);   // 1-based;无图传 0,显示占位横线
     QString countText() const;                  // 页码纯文本(测试/无障碍用)
     void    retint(const Colors& colors);
-    void    relayout();                         // 依父几何摆放本条、提示与把手
+    void    relayout();                         // 依父几何摆放本条与把手
 
-    void enterFullScreen();   // 本条与提示亮相,开始无操作计时
+    void enterFullScreen();   // 亮相,开始无操作计时
     void leaveFullScreen();   // 全部收起,停计时,摘掉窗口事件过滤
-    void dismissHint();       // 提示提前让位(如全屏里打开查找栏)
     void setIdleTimeout(int ms) { m_idleMs = ms; }
 
     [[nodiscard]] bool isActive() const { return m_active; }
@@ -89,7 +89,6 @@ private:
     int m_total = 0;
     int m_countPad = 0;
 
-    QPointer<QWidget> m_hint;     // 顶部「已进入全屏」提示
     QPointer<QWidget> m_handle;   // 收起后底部的短把手
     QPointer<QWindow> m_window;   // 全屏期间装了事件过滤的顶层窗口
     QTimer m_idle;
@@ -101,7 +100,6 @@ private:
     int m_idleMs = 3000;
     bool m_active = false;
     bool m_shown = false;
-    bool m_hintAlive = false;     // 提示随第一次自动收起一起退场
 };
 
 }  // namespace janus::ui
