@@ -86,7 +86,10 @@ private slots:
         QVERIFY(dims->text().contains(QStringLiteral("48000 × 32000")));
         const auto* label = dialog.findChild<QLabel*>(QStringLiteral("propHistogramLabel"));
         QVERIFY(label);
-        QCOMPARE(label->text(), qtTrId("直方图 · RGB（预览采样）"));
+        // B5-10:标题「RGB 直方图」+ 单独的「预览采样」胶囊。
+        QCOMPARE(label->text(), qtTrId("RGB 直方图"));
+        const auto* sampled = dialog.findChild<QLabel*>(QStringLiteral("propHistogramSampled"));
+        QVERIFY(sampled && !sampled->isHidden());
         const auto* histogram = dialog.findChild<ui::HistogramView*>();
         QVERIFY(histogram);
         QCOMPARE(histogram->histogram().total, 64u * 48u);
@@ -222,6 +225,12 @@ void InfoManagerDialogTest::history_clearEmitsAndEmptiesTree() {
     auto* clear = dlg.findChild<QPushButton*>(QStringLiteral("histClear"));
     QVERIFY(tree && clear);
     QSignalSpy spy(&dlg, &ui::InfoManagerDialog::clearHistoryRequested);
+    // B5-11:清空前先确认;在确认框里点「清空历史」。
+    QTimer::singleShot(0, &dlg, [&dlg] {
+        auto* confirm = dlg.findChild<QDialog*>(QStringLiteral("histClearDialog"));
+        if (auto* go = confirm ? confirm->findChild<QPushButton*>(QStringLiteral("histClearConfirm")) : nullptr)
+            go->click();
+    });
     clear->click();
     QCOMPARE(spy.count(), 1);
     QCOMPARE(tree->topLevelItemCount(), 0);

@@ -2,8 +2,13 @@
 #include "InfoManagerDialog.h"
 #include "ImageHistogram.h"
 #include "InfoManagerModel.h"
+#include "ConfirmDialog.h"
+#include "janus/core/ThemeTokens.h"
+#include "janus/ui/IconRepository.h"
 #include <QCheckBox>
+#include <QGridLayout>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFormLayout>
@@ -24,6 +29,35 @@
 
 namespace janus::ui {
 
+namespace {
+
+QFont monoFont(const QFont& base, int px, bool bold = false) {
+    QFont f = base;
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+    f.setPixelSize(px);
+    if (bold) f.setWeight(QFont::DemiBold);
+    return f;
+}
+
+QColor themeColor(const QWidget* w, janus::plugin::ThemeToken t) {
+    return janus::core::tokenColor(t, themeModeOf(w));
+}
+
+// 小标题(属性分组 / 历史日期组):11px 600 次级字色,略拉字距。
+QLabel* groupTitle(const QString& text, QWidget* parent) {
+    auto* l = new QLabel(text, parent);
+    QFont f = l->font();
+    f.setPixelSize(11);
+    f.setWeight(QFont::DemiBold);
+    f.setLetterSpacing(QFont::AbsoluteSpacing, 0.5);
+    l->setFont(f);
+    l->setStyleSheet(QStringLiteral("color:%1;").arg(themeColor(parent, janus::plugin::ThemeToken::TextFaint).name()));
+    return l;
+}
+
+}  // namespace
+
 InfoManagerDialog::InfoManagerDialog(const QString& fileName,
                                      const janus::core::ImageMetadata& meta,
                                      const QImage& image,
@@ -32,9 +66,9 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
                                      Page initialPage,
                                      QWidget* parent,
                                      QSize sourcePixelSize)
-    : QDialog(parent) {
+    : QDialog(parent), m_fileName(fileName) {
     setWindowTitle(qtTrId("信息与管理"));
-    resize(760, 520);
+    resize(840, 680);   // B5-10
 
     auto* root = new QVBoxLayout(this);
     auto* body = new QHBoxLayout;
@@ -58,10 +92,25 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    if (QPushButton* close = buttons->button(QDialogButtonBox::Close))
+        close->setProperty("janusPrimary", true);   // B5-10:关闭是主按钮
     root->addWidget(buttons);
 
     connect(m_rail, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
+    connect(m_rail, &QListWidget::currentRowChanged, this, &InfoManagerDialog::updateTitle);
     m_rail->setCurrentRow(static_cast<int>(initialPage));
+    updateTitle(static_cast<int>(initialPage));
+}
+
+// 标题随页:「属性 — 文件名」/「浏览历史」/「插件管理」。
+void InfoManagerDialog::updateTitle(int page) {
+    if (page == 0)
+        setWindowTitle(m_fileName.isEmpty() ? qtTrId("属性")
+                                            : qtTrId("属性 — %1").arg(m_fileName));
+    else if (page == 1)
+        setWindowTitle(qtTrId("浏览历史"));
+    else
+        setWindowTitle(qtTrId("插件管理"));
 }
 
 QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
@@ -71,35 +120,61 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     page->setObjectName(QStringLiteral("infoPropertiesPage"));
     auto* body = new QHBoxLayout(page);
 
-    // 左信息栏（仅传图时显示）。
+    // B5-10 左栏 320px:168px 预览、等宽名称与尺寸、格式 / GPS 芯片、RGB 直方图。
     auto* aside = new QWidget(page);
     aside->setObjectName(QStringLiteral("propAside"));
-    aside->setFixedWidth(196);
+    aside->setFixedWidth(320);
     auto* col = new QVBoxLayout(aside);
+    col->setSpacing(8);
     auto* thumb = new QLabel(aside);
     thumb->setObjectName(QStringLiteral("propThumb"));
     thumb->setAlignment(Qt::AlignCenter);
+    thumb->setFixedHeight(168);
+    thumb->setStyleSheet(QStringLiteral("QLabel#propThumb{background:%1;border-radius:8px;}")
+        .arg(themeColor(this, janus::plugin::ThemeToken::SurfaceSunken).name()));
     auto* name = new QLabel(fileName, aside);
     name->setObjectName(QStringLiteral("propName"));
     name->setWordWrap(true);
-    name->setAlignment(Qt::AlignCenter);
+    name->setFont(monoFont(name->font(), 13, true));
     auto* dims = new QLabel(aside);
     dims->setObjectName(QStringLiteral("propDims"));
-    dims->setAlignment(Qt::AlignCenter);
+    dims->setFont(monoFont(dims->font(), 11));
+    dims->setProperty("janusRole", QStringLiteral("rowDesc"));
     const QSize pixelSize = sourcePixelSize.isEmpty() ? image.size() : sourcePixelSize;
-    auto* histLbl = new QLabel(pixelSize != image.size()
-        ? qtTrId("直方图 · RGB（预览采样）") : qtTrId("直方图 · RGB"), aside);
+    const bool sampled = pixelSize != image.size();
+    auto* histRow = new QHBoxLayout;
+    auto* histLbl = new QLabel(qtTrId("RGB 直方图"), aside);
     histLbl->setObjectName(QStringLiteral("propHistogramLabel"));
+    QFont hf = histLbl->font();
+    hf.setWeight(QFont::DemiBold);
+    histLbl->setFont(hf);
+    histRow->addWidget(histLbl);
+    // 预览图比原图小:直方图按预览采样,小胶囊标出来(说明放悬停提示)。
+    auto* sampledPill = new QLabel(qtTrId("预览采样"), aside);
+    sampledPill->setObjectName(QStringLiteral("propHistogramSampled"));
+    sampledPill->setProperty("janusChip", true);
+    sampledPill->setToolTip(qtTrId("大图按预览图计算直方图，与原图会有细微差别"));
+    sampledPill->setStyleSheet(QStringLiteral("QLabel#propHistogramSampled{border-radius:9px;padding:1px 8px;"
+                                              "background:%1;font-size:11px;}")
+        .arg(themeColor(this, janus::plugin::ThemeToken::SurfaceSunken).name()));
+    sampledPill->setVisible(sampled);
+    histRow->addWidget(sampledPill);
+    histRow->addStretch(1);
     auto* histo = new HistogramView(aside);
-    auto* tags = new QLabel(aside);
+    histo->setAccessibleName(qtTrId("RGB 直方图"));
+    histo->setFixedHeight(120);
+    auto* tags = new QWidget(aside);
     tags->setObjectName(QStringLiteral("propTags"));
-    tags->setWordWrap(true);
+    auto* tagRow = new QHBoxLayout(tags);
+    tagRow->setContentsMargins(0, 0, 0, 0);
+    tagRow->setSpacing(6);
     col->addWidget(thumb);
     col->addWidget(name);
     col->addWidget(dims);
-    col->addWidget(histLbl);
-    col->addWidget(histo);
     col->addWidget(tags);
+    col->addSpacing(6);
+    col->addLayout(histRow);
+    col->addWidget(histo);
     col->addStretch(1);
 
     if (image.isNull() && pixelSize.isEmpty()) {
@@ -109,41 +184,107 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
         dims->setText(QStringLiteral("%1 × %2（%3 MP）")
                           .arg(pixelSize.width()).arg(pixelSize.height()).arg(mp, 0, 'f', 1));
         if (!image.isNull()) {
-            const QImage t = image.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            const QImage t = image.scaled(290, 168, Qt::KeepAspectRatio, Qt::SmoothTransformation);
             thumb->setPixmap(QPixmap::fromImage(t));
             histo->setImage(image);
         } else {
             thumb->hide();
             histLbl->hide();
+            sampledPill->hide();
             histo->hide();
         }
-        tags->setText(deriveTags(meta, fileName).join(QStringLiteral(" · ")));
+        // 标签做成芯片;GPS 用警示色(安全另存时可清除)。
+        const QColor warn = themeColor(this, janus::plugin::ThemeToken::Warning);
+        for (const QString& t : deriveTags(meta, fileName)) {
+            auto* chip = new QLabel(t, tags);
+            const bool gps = t.contains(QStringLiteral("GPS"));
+            chip->setStyleSheet(QStringLiteral("border-radius:5px;padding:1px 7px;font-size:11px;"
+                                               "background:%1;color:%2;")
+                .arg(gps ? QStringLiteral("rgba(%1,%2,%3,28)").arg(warn.red()).arg(warn.green()).arg(warn.blue())
+                         : themeColor(this, janus::plugin::ThemeToken::SurfaceSunken).name(),
+                     gps ? warn.name() : themeColor(this, janus::plugin::ThemeToken::TextMuted).name()));
+            tagRow->addWidget(chip);
+        }
+        tagRow->addStretch(1);
     }
     body->addWidget(aside);
 
-    // 右主区：滚动 + 分节键值。
+    // 右主区:滚动 + 分组键值(96px 标签列)。
     auto* scroll = new QScrollArea(page);
     scroll->setObjectName(QStringLiteral("propMain"));
     scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
     auto* inner = new QWidget;
     auto* vbox = new QVBoxLayout(inner);
-    if (image.isNull() && pixelSize.isEmpty())
-        vbox->addWidget(new QLabel(qtTrId("无打开图像"), inner));
-    else if (meta.isEmpty())
-        vbox->addWidget(new QLabel(qtTrId("此图片无 EXIF 信息"), inner));
-    const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    vbox->setSpacing(6);
+    if (image.isNull() && pixelSize.isEmpty()) {
+        // 未打开图片:居中图标 + 「无打开图像」+ 打开文件…(Ctrl+O)。
+        vbox->addStretch(1);
+        auto* icon = new QLabel(inner);
+        icon->setAlignment(Qt::AlignCenter);
+        icon->setPixmap(IconRepository::pixmap(QStringLiteral("info"),
+                                               themeColor(this, janus::plugin::ThemeToken::TextFaint), 32));
+        vbox->addWidget(icon);
+        auto* none = new QLabel(qtTrId("无打开图像"), inner);
+        none->setObjectName(QStringLiteral("propNone"));
+        none->setAlignment(Qt::AlignCenter);
+        QFont nf = none->font();
+        nf.setPixelSize(16);
+        nf.setWeight(QFont::DemiBold);
+        none->setFont(nf);
+        vbox->addWidget(none);
+        auto* open = new QPushButton(qtTrId("打开文件…"), inner);
+        open->setObjectName(QStringLiteral("propOpenFile"));
+        open->setProperty("janusPrimary", true);
+        open->setToolTip(qtTrId("打开文件… (Ctrl+O)"));
+        open->setAutoDefault(false);
+        connect(open, &QPushButton::clicked, this, [this] {
+            emit openFileRequested();
+            accept();
+        });
+        vbox->addWidget(open, 0, Qt::AlignHCenter);
+        vbox->addStretch(1);
+    } else if (meta.isEmpty()) {
+        // 无 EXIF:虚线框 + 图标 + 粗体一句。
+        auto* box = new QFrame(inner);
+        box->setObjectName(QStringLiteral("propNoExif"));
+        box->setStyleSheet(QStringLiteral("QFrame#propNoExif{border:1px dashed %1;border-radius:8px;}")
+            .arg(themeColor(this, janus::plugin::ThemeToken::HairlineStrong).name()));
+        auto* bh = new QHBoxLayout(box);
+        bh->setContentsMargins(14, 12, 14, 12);
+        auto* icon = new QLabel(box);
+        icon->setPixmap(IconRepository::pixmap(QStringLiteral("info"),
+                                               themeColor(this, janus::plugin::ThemeToken::TextFaint), 18));
+        bh->addWidget(icon);
+        auto* text = new QLabel(qtTrId("此图片无 EXIF 信息"), box);
+        QFont tf = text->font();
+        tf.setWeight(QFont::DemiBold);
+        text->setFont(tf);
+        bh->addWidget(text, 1);
+        vbox->addWidget(box);
+    }
+    const QFont mono = monoFont(font(), 12);
     for (const auto& g : groupImageProperties(fileName, meta)) {
-        auto* head = new QLabel(g.title, inner);
-        QFont f = head->font(); f.setBold(true); head->setFont(f);
-        vbox->addWidget(head);
-        auto* form = new QFormLayout;
+        vbox->addSpacing(6);
+        vbox->addWidget(groupTitle(g.title, inner));
+        auto* grid = new QGridLayout;
+        grid->setHorizontalSpacing(10);
+        grid->setVerticalSpacing(5);
+        grid->setColumnMinimumWidth(0, 96);
+        grid->setColumnStretch(1, 1);
+        int row = 0;
         for (const auto& r : g.rows) {
+            auto* k = new QLabel(r.key, inner);
+            k->setProperty("janusRole", QStringLiteral("rowDesc"));
             auto* v = new QLabel(r.value, inner);
             if (r.mono) v->setFont(mono);
+            v->setWordWrap(true);
             v->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            form->addRow(r.key, v);
+            grid->addWidget(k, row, 0, Qt::AlignTop);
+            grid->addWidget(v, row, 1);
+            ++row;
         }
-        vbox->addLayout(form);
+        vbox->addLayout(grid);
     }
     vbox->addStretch(1);
     scroll->setWidget(inner);
@@ -182,67 +323,118 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
     page->setObjectName(QStringLiteral("infoHistoryPage"));
     auto* v = new QVBoxLayout(page);
 
-    // 历史搜索(文件名过滤)+ 计数(设计 P10)。
+    // B5-11 搜索:文件名或所在文件夹;右侧计数(搜索时「命中 / 总数」)。
+    auto* searchRow = new QHBoxLayout;
     auto* search = new QLineEdit(page);
     search->setObjectName(QStringLiteral("histSearch"));
-    search->setPlaceholderText(qtTrId("搜索历史文件名…"));
+    search->setPlaceholderText(qtTrId("搜索文件名或文件夹…"));
     search->setClearButtonEnabled(true);
-    v->addWidget(search);
+    searchRow->addWidget(search, 1);
+    auto* histCount = new QLabel(page);
+    histCount->setObjectName(QStringLiteral("histCount"));
+    histCount->setFont(monoFont(histCount->font(), 11));
+    histCount->setProperty("janusRole", QStringLiteral("rowDesc"));
+    histCount->setText(qtTrId("最近 %1 张").arg(recent.size()));
+    searchRow->addWidget(histCount);
+    v->addLayout(searchRow);
 
+    // 行:等宽文件名 + 小号路径两行,右侧等宽时间;日期组标题带条数,不显示表头和展开箭头。
     auto* tree = new QTreeWidget(page);
     tree->setObjectName(QStringLiteral("histList"));
     tree->setColumnCount(2);
     tree->setHeaderLabels({qtTrId("文件"), qtTrId("最近打开")});
-    tree->setRootIsDecorated(true);
-    tree->setUniformRowHeights(true);
+    tree->setHeaderHidden(true);
+    tree->setRootIsDecorated(false);
+    tree->setIndentation(0);
+    tree->setUniformRowHeights(false);
+    tree->setFrameShape(QFrame::NoFrame);
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     v->addWidget(tree, 1);
 
+    const QFont rowFont = monoFont(font(), 12);
+    const QFont timeFont = monoFont(font(), 11);
+    const QColor faint = themeColor(this, janus::plugin::ThemeToken::TextFaint);
     for (const auto& g : groupRecent(recent, QDate::currentDate())) {
         auto* gi = new QTreeWidgetItem(tree);
-        gi->setText(0, g.title);
+        gi->setText(0, QStringLiteral("%1  %2").arg(g.title).arg(g.rows.size()));
+        gi->setData(0, Qt::UserRole + 1, g.title);
         gi->setFirstColumnSpanned(true);
         gi->setFlags(Qt::ItemIsEnabled);   // 组标题不可选/无路径
-        QFont f = gi->font(0); f.setBold(true); gi->setFont(0, f);
+        QFont f = gi->font(0); f.setWeight(QFont::DemiBold); gi->setFont(0, f);
         gi->setExpanded(true);
         for (const auto& r : g.rows) {
             auto* it = new QTreeWidgetItem(gi);
-            const qint64 sz = QFileInfo(r.path).size();   // widget 侧即时取（文件不在→0）
-            it->setText(0, sz > 0 ? QStringLiteral("%1   (%2)").arg(r.fileName, formatFileSize(sz))
-                                  : r.fileName);
+            it->setText(0, QStringLiteral("%1\n%2").arg(r.fileName,
+                QDir::toNativeSeparators(QFileInfo(r.path).absolutePath())));
+            it->setFont(0, rowFont);
             it->setText(1, r.timeText);
+            it->setFont(1, timeFont);
+            it->setForeground(1, faint);
+            it->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
             it->setToolTip(0, r.path);
             it->setData(0, Qt::UserRole, r.path);
+            it->setData(0, Qt::UserRole + 2, r.fileName);
+            it->setSizeHint(0, QSize(0, 44));
         }
     }
 
+    // 页脚:左「清空历史…」(危险描边),右 从历史中移除 / 在文件夹中显示 / 打开(主)。
     auto* footRowH = new QHBoxLayout;
-    auto* clear = new QPushButton(qtTrId("清空历史"), page);
+    auto* clear = new QPushButton(qtTrId("清空历史…"), page);
     clear->setObjectName(QStringLiteral("histClear"));
     clear->setAutoDefault(false);
+    clear->setProperty("janusDangerBtn", true);
+    clear->setIcon(IconRepository::icon(QStringLiteral("trash"),
+                                        themeColor(this, janus::plugin::ThemeToken::Danger), 14));
     footRowH->addWidget(clear);
-    auto* histCount = new QLabel(page);
-    histCount->setObjectName(QStringLiteral("histCount"));
-    histCount->setText(qtTrId("最近 %1 张").arg(recent.size()));
     footRowH->addStretch(1);
-    footRowH->addWidget(histCount);
+    auto* removeOne = new QPushButton(qtTrId("从历史中移除"), page);
+    removeOne->setObjectName(QStringLiteral("histRemove"));
+    auto* reveal = new QPushButton(qtTrId("在文件夹中显示"), page);
+    reveal->setObjectName(QStringLiteral("histReveal"));
+    auto* open = new QPushButton(qtTrId("打开"), page);
+    open->setObjectName(QStringLiteral("histOpen"));
+    open->setProperty("janusPrimary", true);
+    for (QPushButton* b : {removeOne, reveal, open}) {
+        b->setAutoDefault(false);
+        b->setEnabled(false);
+        footRowH->addWidget(b);
+    }
     v->addLayout(footRowH);
+    const auto currentPath = [tree] {
+        QTreeWidgetItem* it = tree->currentItem();
+        return it ? it->data(0, Qt::UserRole).toString() : QString();
+    };
+    connect(tree, &QTreeWidget::currentItemChanged, this, [removeOne, reveal, open, currentPath] {
+        const bool has = !currentPath().isEmpty();
+        for (QPushButton* b : {removeOne, reveal, open}) b->setEnabled(has);
+    });
 
-    // 搜索过滤:文件名不区分大小写;组标题随其可见子项显隐。
-    connect(search, &QLineEdit::textChanged, this, [tree](const QString& q) {
+    // 搜索过滤:文件名或所在文件夹名,不区分大小写;组标题随其可见子项显隐并更新条数。
+    const int total = int(recent.size());
+    connect(search, &QLineEdit::textChanged, this, [tree, histCount, total](const QString& raw) {
+        const QString q = raw.trimmed();
+        int hits = 0;
         for (int gi = 0; gi < tree->topLevelItemCount(); ++gi) {
             QTreeWidgetItem* group = tree->topLevelItem(gi);
             int visible = 0;
             for (int ri = 0; ri < group->childCount(); ++ri) {
                 QTreeWidgetItem* row = group->child(ri);
-                const bool hit = q.trimmed().isEmpty()
-                    || row->text(0).contains(q.trimmed(), Qt::CaseInsensitive);
+                const QString path = row->data(0, Qt::UserRole).toString();
+                const bool hit = q.isEmpty()
+                    || row->data(0, Qt::UserRole + 2).toString().contains(q, Qt::CaseInsensitive)
+                    || QFileInfo(path).absoluteDir().dirName().contains(q, Qt::CaseInsensitive);
                 row->setHidden(!hit);
                 if (hit) ++visible;
             }
             group->setHidden(visible == 0);
+            group->setText(0, QStringLiteral("%1  %2").arg(group->data(0, Qt::UserRole + 1).toString())
+                                                      .arg(visible));
+            hits += visible;
         }
+        histCount->setText(q.isEmpty() ? qtTrId("最近 %1 张").arg(total)
+                                       : QStringLiteral("%1 / %2").arg(hits).arg(total));
     });
 
     // 双击或回车（itemActivated）打开文件行；组标题无路径 -> 忽略。离屏下合成鼠标双击
@@ -257,7 +449,39 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
             [openItem](QTreeWidgetItem* it, int) { openItem(it); });
     connect(tree, &QTreeWidget::itemActivated, this,
             [openItem](QTreeWidgetItem* it, int) { openItem(it); });
-    connect(clear, &QPushButton::clicked, this, [this, tree]() {
+    connect(open, &QPushButton::clicked, this, [tree, openItem] {
+        if (QTreeWidgetItem* it = tree->currentItem()) openItem(it);
+    });
+    connect(reveal, &QPushButton::clicked, this, [this, currentPath] {
+        const QString p = currentPath();
+        if (!p.isEmpty()) emit revealRequested(p);
+    });
+    connect(removeOne, &QPushButton::clicked, this, [this, tree, currentPath] {
+        const QString p = currentPath();
+        if (p.isEmpty()) return;
+        emit removeHistoryRequested(p);
+        if (QTreeWidgetItem* it = tree->currentItem()) {
+            QTreeWidgetItem* group = it->parent();
+            delete it;
+            if (group && group->childCount() == 0) delete group;
+        }
+    });
+    // B5-11 清空前确认(只清记录,不删图片)。
+    connect(clear, &QPushButton::clicked, this, [this, tree, total]() {
+        BrandDialog::Frame frame;
+        frame.title = qtTrId("清空浏览历史");
+        frame.heading = qtTrId("清空全部 %1 条浏览历史？").arg(total);
+        frame.body = qtTrId("只清除记录，不删除任何图片。");
+        frame.iconId = QStringLiteral("trash");
+        frame.tone = BrandDialog::Tone::Danger;
+        frame.width = 480;
+        frame.part = QStringLiteral("histClearBox");
+        ChoiceDialog confirm(frame,
+            {{qtTrId("取消"), BrandDialog::ButtonKind::Secondary, QStringLiteral("histClearCancel"), 0},
+             {qtTrId("清空历史"), BrandDialog::ButtonKind::Danger, QStringLiteral("histClearConfirm"), 1}},
+            themeModeOf(this), this);
+        confirm.setObjectName(QStringLiteral("histClearDialog"));
+        if (confirm.exec() != 1) return;
         emit clearHistoryRequested();
         tree->clear();
     });

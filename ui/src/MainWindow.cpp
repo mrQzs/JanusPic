@@ -5621,6 +5621,15 @@ void MainWindow::openInfoManager(int initialPage) {
                           static_cast<InfoManagerDialog::Page>(initialPage), this, sourcePixelSize);
     connect(&dlg, &InfoManagerDialog::openRequested, this,
             [this](const QString& p) { openPath(p); });
+    connect(&dlg, &InfoManagerDialog::removeHistoryRequested, this, [this](const QString& p) {
+        if (m_recent) m_recent->remove(p);
+        rebuildRecentMenu();
+    });
+    connect(&dlg, &InfoManagerDialog::revealRequested, this, [](const QString& p) {
+        (void)WindowsFileExplorerController::open(p);   // 后台打开资源管理器并选中
+    });
+    bool openFileAfter = false;
+    connect(&dlg, &InfoManagerDialog::openFileRequested, this, [&openFileAfter] { openFileAfter = true; });
     connect(&dlg, &InfoManagerDialog::clearHistoryRequested, this, [this]() {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
@@ -5628,6 +5637,7 @@ void MainWindow::openInfoManager(int initialPage) {
     connect(&dlg, &InfoManagerDialog::showInFolderRequested,
             this, &MainWindow::onRevealCurrentInExplorer);
     dlg.exec();
+    if (openFileAfter) onActionOpen();   // B5-10 无打开图像页的「打开文件…」
 }
 
 bool MainWindow::beginUpdateInstall() {

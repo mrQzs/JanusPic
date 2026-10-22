@@ -33,6 +33,9 @@ public:
 signals:
     void openRequested(const QString& path);   // 历史页打开某文件
     void clearHistoryRequested();
+    void removeHistoryRequested(const QString& path);   // B5-11 从历史中移除一条
+    void revealRequested(const QString& path);          // B5-11 在文件夹中显示(历史行)
+    void openFileRequested();                           // B5-10 无打开图像页的「打开文件…」
     void showInFolderRequested();   // P10 属性页脚:在文件夹中显示              // 历史页清空
 
 private:
@@ -42,8 +45,11 @@ private:
     QWidget* buildHistoryPage(const QList<janus::core::RecentEntry>& recent);
     QWidget* buildPluginsPage(janus::plugin::IPluginManager* plugins);
 
+    void updateTitle(int page);
+
     QListWidget*    m_rail = nullptr;
     QStackedWidget* m_stack = nullptr;
+    QString         m_fileName;
 };
 
 }  // namespace janus::ui

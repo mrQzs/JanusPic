@@ -749,17 +749,6 @@
         <source></source>
         <translation>Plugin Manager</translation>
     </message>
-    <message id="直方图 · RGB">
-        <location filename="../ui/src/InfoManagerDialog.cpp" line="91"/>
-        <location filename="../plugins/convert/src/ConvertDialog.cpp" line="241"/>
-        <source></source>
-        <translation>Histogram · RGB</translation>
-    </message>
-    <message id="直方图 · RGB（预览采样）">
-        <location filename="../ui/src/InfoManagerDialog.cpp" line="91"/>
-        <source></source>
-        <translation>Histogram · RGB (preview sample)</translation>
-    </message>
     <message id="无打开图像">
         <location filename="../ui/src/InfoManagerDialog.cpp" line="131"/>
         <source></source>
@@ -779,11 +768,6 @@
         <location filename="../ui/src/InfoManagerDialog.cpp" line="168"/>
         <source></source>
         <translation>Show in folder</translation>
-    </message>
-    <message id="搜索历史文件名…">
-        <location filename="../ui/src/InfoManagerDialog.cpp" line="188"/>
-        <source></source>
-        <translation>Search history file names…</translation>
     </message>
     <message id="文件">
         <location filename="../ui/src/InfoManagerDialog.cpp" line="195"/>
@@ -4622,6 +4606,61 @@
         <location filename="../ui/src/FavoritesDialog.cpp"/>
         <source></source>
         <translation>“%1” is empty</translation>
+    </message>
+    <message id="属性 — %1">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Properties — %1</translation>
+    </message>
+    <message id="RGB 直方图">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>RGB histogram</translation>
+    </message>
+    <message id="预览采样">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Preview sample</translation>
+    </message>
+    <message id="大图按预览图计算直方图，与原图会有细微差别">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Large images use the preview for the histogram; it can differ slightly from the original</translation>
+    </message>
+    <message id="打开文件… (Ctrl+O)">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Open file… (Ctrl+O)</translation>
+    </message>
+    <message id="搜索文件名或文件夹…">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Search file or folder names…</translation>
+    </message>
+    <message id="清空历史…">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Clear history…</translation>
+    </message>
+    <message id="从历史中移除">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Remove from history</translation>
+    </message>
+    <message id="清空浏览历史">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Clear browsing history</translation>
+    </message>
+    <message id="清空全部 %1 条浏览历史？">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Clear all %1 history entries?</translation>
+    </message>
+    <message id="只清除记录，不删除任何图片。">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Only the records are cleared; no images are deleted.</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

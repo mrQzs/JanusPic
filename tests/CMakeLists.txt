@@ -3166,11 +3166,27 @@ add_executable(tInfoManagerDialog
     ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerModel.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.h
+    # B5-10/11 起用图标库与品牌确认框(清空历史)。
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
 )
+target_compile_definitions(tInfoManagerDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tInfoManagerDialog PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tInfoManagerDialog PRIVATE
-    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME InfoManagerDialog COMMAND tInfoManagerDialog)
 set_tests_properties(InfoManagerDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
