@@ -2,5 +2,7 @@
 <RCC version="1.0">
   <qresource prefix="/janus/brand">
     <file alias="logo.png">brand/logo.png</file>
+    <!-- 金属版(Logo/Logo.png 预乘缩到 512px):≥64px 品牌场景——欢迎页、首次启动、关于。 -->
+    <file alias="logo-metal.png">brand/logo-metal.png</file>
   </qresource>
 </RCC>

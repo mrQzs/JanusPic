@@ -46,6 +46,9 @@ public:
     ThemeCard(Preview preview, const QString& name, QWidget* parent = nullptr);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
+    // 名称下的一行说明(B10-05:「白底配金属青,如明镜」等)。
+    void setDescription(const QString& text);
+    QString description() const { return m_description; }
 
 protected:
     bool hitButton(const QPoint& pos) const override;
@@ -53,6 +56,7 @@ protected:
 
 private:
     Preview m_preview;
+    QString m_description;
 };
 
 // 步进器(设计 .pstep):−/+ 钮夹等宽字体数值,内核是 QSpinBox(范围/键盘/

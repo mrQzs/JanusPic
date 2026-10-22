@@ -8,6 +8,8 @@
 #include <QSignalSpy>
 #include <QToolButton>
 
+#include <algorithm>
+
 using namespace janus::ui;
 
 // F14 片2:托盘快捷面板(Qt::Popup 自绘 HUD)。offscreen 可测:结构/信号/
@@ -30,6 +32,7 @@ private slots:
     void autoDismissHides();
     void oversizedPanelGeometryPureFunctions();
     void repopupClearsStaleLatch();
+    void brandHeaderDrawsFlatLogo();
 };
 
 void TrayFlyoutPanelTest::popupFlagAndTranslucency() {
@@ -215,6 +218,30 @@ void TrayFlyoutPanelTest::repopupClearsStaleLatch() {
     panel.popupAt(tray);                       // 重新弹出:旧 latch 作废
     QVERIFY(!panel.consumeTrayToggleLatch());
     panel.dismiss();
+}
+
+// 用户反馈(2026-10-22):头部是自绘青 / 品红双色环,不是品牌 Logo。现画扁平版
+// Logo(≤32px 场景,与标题栏徽标同源):自绘环中心是面板底色的空心,Logo 中心是
+// 双人头剪影——以品牌格中心 1/5 区域里的彩色像素判定。
+void TrayFlyoutPanelTest::brandHeaderDrawsFlatLogo() {
+    TrayFlyoutPanel panel;
+    panel.adjustSize();
+    auto* dot = panel.findChild<QWidget*>(QStringLiteral("flyBrandDot"));
+    QVERIFY(dot);
+    const QImage img = panel.grab().toImage().convertToFormat(QImage::Format_RGB32);
+    const qreal dpr = img.devicePixelRatio();
+    const QRect g = dot->geometry();
+    int colored = 0;
+    for (int y = g.top() + g.height() * 2 / 5; y <= g.top() + g.height() * 3 / 5; ++y)
+        for (int x = g.left() + g.width() * 2 / 5; x <= g.left() + g.width() * 3 / 5; ++x) {
+            const QColor c = img.pixelColor(qRound(x * dpr), qRound(y * dpr));
+            const int hi = std::max({c.red(), c.green(), c.blue()});
+            const int lo = std::min({c.red(), c.green(), c.blue()});
+            if (hi - lo > 60) ++colored;
+        }
+    QVERIFY2(colored >= 3, qPrintable(QStringLiteral("品牌格中心彩色像素 %1").arg(colored)));
+    if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty())
+        panel.grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/tray-flyout.png"));
 }
 
 QTEST_MAIN(TrayFlyoutPanelTest)

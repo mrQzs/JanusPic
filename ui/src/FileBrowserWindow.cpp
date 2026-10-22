@@ -227,7 +227,8 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
     const QColor active   = tokenColor(ThemeToken::SurfaceActive, mode);
     const QColor muted    = tokenColor(ThemeToken::TextMuted, mode);
     const QColor faint    = tokenColor(ThemeToken::TextFaint, mode);
-    const QColor accent   = tokenColor(ThemeToken::AccentCyan, mode);
+    // 选中字/聚焦描边用 accent.ink(在 accent.soft 上 4.7:1;青填充当字只有 1.5:1)。
+    const QColor accent   = janus::core::chromeColor(janus::core::ChromeToken::AccentInk, mode);
     const QColor accSoft  = tokenColor(ThemeToken::AccentCyanSoft, mode);
 
     QString qss = QStringLiteral(

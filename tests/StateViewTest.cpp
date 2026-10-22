@@ -170,6 +170,64 @@ private slots:
         QCOMPARE(chips.first()->text(), QStringLiteral("img0.png"));   // 文本=文件名
     }
 
+    // 用户反馈(2026-10-22):拖放卡片没居中。卡片与模式卡片定宽 460,列宽取
+    // 最宽子项;最近 chips 行比 460 宽时,无对齐标志的定宽卡片贴列左缘。
+    void welcomeCardsCenteredWhenRecentRowIsWider() {
+        StateView v(m_ctx);
+        QStringList paths;
+        for (int i = 0; i < 6; ++i)
+            paths << QStringLiteral("C:/pics/long-recent-file-name-%1.png").arg(i);
+        v.setRecentFiles(paths);
+        v.showWelcome();
+        v.setDailyModePromptVisible(true);
+        v.resize(1600, 900);
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+
+        auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
+        QVERIFY(chip);
+        QVERIFY2(chip->parentWidget()->width() > 460, "最近行须比卡片宽才能复现");
+        for (const char* name : {"stateDropzone", "stateDailyModePrompt"}) {
+            auto* card = v.findChild<QWidget*>(QLatin1String(name));
+            QVERIFY2(card && card->isVisible(), name);
+            QWidget* page = card->parentWidget();
+            const int cardCenter = card->geometry().left() + card->width() / 2;
+            QVERIFY2(qAbs(cardCenter - page->width() / 2) <= 1,
+                     qPrintable(QStringLiteral("%1 中心 %2,页中心 %3")
+                                    .arg(QLatin1String(name)).arg(cardCenter)
+                                    .arg(page->width() / 2)));
+        }
+    }
+
+    // 用户反馈(2026-10-22):欢迎页中间是自绘双色圆,不是品牌 Logo。现用金属版
+    // Logo 位图(设计 Main 空窗口 120×120);自绘圆没有 Logo 的金边,以金色像素判定。
+    void welcomeShowsMetalBrandLogo() {
+        StateView v(m_ctx);
+        v.showWelcome();
+        v.resize(900, 700);
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+        auto* logo = v.findChild<QWidget*>(QStringLiteral("stateLogo"));
+        QVERIFY(logo && logo->isVisible());
+        QCOMPARE(logo->size(), QSize(120, 120));
+        const QImage img = logo->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        int gold = 0, cyan = 0, crimson = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QRgb px = img.pixel(x, y);
+                const int r = qRed(px), g = qGreen(px), b = qBlue(px);
+                if (r > 170 && g > 110 && g < 215 && b < 100 && r > g + 20) ++gold;
+                if (b > 180 && g > 120 && r < 100) ++cyan;
+                if (r > 150 && g < 60 && b > 50) ++crimson;
+            }
+        const int area = img.width() * img.height();
+        QVERIFY2(gold * 400 > area, qPrintable(QStringLiteral("金边像素 %1").arg(gold)));
+        QVERIFY2(cyan * 20 > area, qPrintable(QStringLiteral("青瓣像素 %1").arg(cyan)));
+        QVERIFY2(crimson * 20 > area, qPrintable(QStringLiteral("绯瓣像素 %1").arg(crimson)));
+        if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty())
+            v.grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/welcome-logo.png"));
+    }
+
     // S-STATES 片3(设计 .rchip):最近 chips=药丸+26×18 缩略块(独立
     // ThumbnailLoader 异步回填,缺失文件静默无图)+hover accent 态;
     // 「最近打开」标题行带 clock 图标。

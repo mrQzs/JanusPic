@@ -601,7 +601,7 @@ private slots:
         QPalette pal = view.palette();
         const QColor kIcon(25, 179, 196);     // 剪影探针(青)
         const QColor kPillEdge(219, 39, 119); // 药丸边探针(品红)
-        pal.setColor(QPalette::Highlight, kIcon);
+        pal.setColor(QPalette::Link, kIcon);   // 剪影 = accent.ink
         pal.setColor(QPalette::Mid, kPillEdge);
         view.setPalette(pal);
 
@@ -813,11 +813,11 @@ private slots:
         model.setDirectory(tmp.path());
         QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
 
-        // 显式钉死 Highlight(实现取 palette Highlight):平台/主题无关
+        // 显式钉死 Link(评分点 = accent.ink):平台/主题无关
         // (Codex 片4低级项——不依赖系统高亮色恰为蓝系)。
         QPalette pal = view.palette();
         const QColor kProbe(25, 179, 196);   // 设计 accent 青
-        pal.setColor(QPalette::Highlight, kProbe);
+        pal.setColor(QPalette::Link, kProbe);
         view.setPalette(pal);
 
         view.setRatings({{rated, 4}});

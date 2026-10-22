@@ -21,7 +21,7 @@
 #include "janus/ui/WindowsFileExplorerController.h"
 #include "janus/ui/WindowsLockScreenController.h"
 #include "janus/ui/WindowsShareController.h"
-#include "janus/ui/MenuBarGradientPolicy.h"
+#include "MetalBar.h"
 #include "WindowControls.h"
 #include <QAbstractButton>
 #include <QEvent>
@@ -500,46 +500,12 @@ public:
         return true;
     }
 
-    // 片2「一体两面」:登记的编辑对话框任一可见 → 品红,全部关闭 → 回青。
-    void adoptEditorDialog(QWidget* dialog) override {
-        if (QThread::currentThread() != thread() || !dialog
-            || m_editorDialogs.contains(dialog)) return;
-        m_editorDialogs.insert(dialog);
-        dialog->installEventFilter(this);
-        QObject::connect(dialog, &QObject::destroyed, this, [this, dialog]() {
-            m_editorDialogs.remove(dialog);
-            refreshEditorAccent();
-        });
-        refreshEditorAccent();   // adopt 时窗口可能已可见
-    }
-
-    bool eventFilter(QObject* watched, QEvent* event) override {
-        const auto t = event->type();
-        if (t == QEvent::Show || t == QEvent::Hide) {
-            // qobject_cast 判空:filter 只装在 QWidget 上,但不依赖该隐含不变量。
-            auto* w = qobject_cast<QWidget*>(watched);
-            if (w && m_editorDialogs.contains(w)) refreshEditorAccent();
-        }
-        return QObject::eventFilter(watched, event);
-    }
+    // 新品牌(简报 §2.8 C):每套主题只有一个强调族,打开编辑工具不再换色。
+    // 接口保留(插件 ABI),登记即接受、不改主题。
+    void adoptEditorDialog(QWidget*) override {}
 
 private:
-    void refreshEditorAccent() {
-        auto* services = (m_window && m_window->m_ctx)
-                             ? m_window->m_ctx->services() : nullptr;
-        auto* theme = services
-                          ? services->get<janus::plugin::IThemeService>() : nullptr;
-        if (!theme) return;
-        bool anyVisible = false;
-        for (QWidget* w : std::as_const(m_editorDialogs))
-            if (w->isVisible()) { anyVisible = true; break; }
-        const auto want = anyVisible ? janus::plugin::ThemeAccent::Editor
-                                     : janus::plugin::ThemeAccent::Viewer;
-        if (theme->accent() != want) theme->setAccent(want);
-    }
-
     QPointer<MainWindow> m_window;
-    QSet<QWidget*>       m_editorDialogs;   // destroyed 即时摘除,无悬空
 };
 
 MainWindow::MainWindow(janus::core::ICoreContext* ctx,
@@ -1676,10 +1642,7 @@ void MainWindow::buildMenus() {
     rcl->setContentsMargins(0, 0, 0, 0);
     rcl->setSpacing(2);
     m_winControls = new WindowControls(rightCluster);
-    // 金属渐变右浅区窗控(.menubar .winbtn):常态黑 60%,悬停近黑 #0a0b0d;
-    // 关闭键悬停 Danger 红底 → Active 白叉。
-    m_winControls->setFixedTint(QColor(0, 0, 0, 153), QColor(0x0a, 0x0b, 0x0d),
-                                Qt::white);
+    // 窗控图标色随金属栏(bar.ink);关闭键悬停叉色另取(applyChromeTheme)。
     rcl->addWidget(m_winControls);
     connect(m_winControls, &WindowControls::minimizeRequested, this, &QWidget::showMinimized);
     connect(m_winControls, &WindowControls::maximizeToggleRequested, this,
@@ -1690,6 +1653,11 @@ void MainWindow::buildMenus() {
     // 其它平台:保留原生标题栏与窗口控制,右角仅放高频动作条。
     // Viewing actions live in their own row so menus remain usable on narrow windows.
 #endif
+    // 品牌色金属标题栏(B2-12):底色在 QMenuBar 自绘前铺,失焦叠层置顶。
+    m_titleBarDecor = new MetalBarDecor(
+        menuBar(), MetalEdge::Bottom,
+        janus::core::metalBarPalette(janus::core::MetalBar::Title, chromeThemeMode()));
+    applyChromeTheme();
 
     m_fileMenu     = menuBar()->addMenu(qtTrId("文件(&F)"));
     m_editMenu     = menuBar()->addMenu(qtTrId("编辑(&E)"));   // 片U1
@@ -2262,7 +2230,6 @@ void MainWindow::buildMenus() {
     m_dailyActions.insert(QStringLiteral("restoreDaily"), restoreAct);
     connect(restoreAct, &QAction::triggered, this, &MainWindow::restoreDailyLayout);
     buildQuickBar();
-    scheduleMenuBarGradientUpdate();   // 初次:菜单/角部件就位后锚定渐变
 }
 
 // ---- P04 文件名搜索栏 ----
@@ -2280,6 +2247,12 @@ QWidget* MainWindow::buildQuickBar() {
     bar->setContextMenuPolicy(Qt::PreventContextMenu);
     bar->setIconSize(QSize(18, 18));
     addToolBar(Qt::TopToolBarArea, bar);
+    // QToolBarLayout 在构造时(尚无 objectName)就取了边距 / 间距,`QToolBar#quickBar`
+    // 的 padding / spacing 要到下一次 StyleChange(换主题)才生效:启动时工具栏偏矮,
+    // 切一次主题又变高。命名后先 polish(刷新 QSS 规则缓存)再补发一次 StyleChange。
+    bar->ensurePolished();
+    QEvent styleChange(QEvent::StyleChange);
+    QCoreApplication::sendEvent(bar, &styleChange);
 
     const auto menuButton = [&](const QString& name, const QString& title, QMenu* menu) {
         menu->setTitle(title);
@@ -2530,7 +2503,6 @@ void MainWindow::applyDailyToolbarLayout(const DailyToolbarLayout& layout) {
     m_quickEditButton = nullptr;
     m_quickBtnIcons.clear();
     buildQuickBar();
-    scheduleMenuBarGradientUpdate();
 }
 
 void MainWindow::restoreDailyLayout() {
@@ -2628,12 +2600,11 @@ void MainWindow::openQuickEditToolManager(const QString& pluginId) {
 }
 
 void MainWindow::retintQuickBar() {
-    // 金属渐变右浅区(app.html .menubar .iconbtn{color:#2a2c31}):qbar 图标
-    // 普通按钮恒深色,编辑按钮配主题强调底色使用反差前景;悬停近黑经
-    // QIcon::Active 生效(autoRaise 悬停取该模式)。仍保留调用点(DPR 变化
-    // 按新倍率重渲保持锐利)。
+    // 主工具栏在 chrome 底上:普通按钮正文色,悬停经 QIcon::Active 换强调
+    // 字色 accent.ink(Link;青填充当图标只有 1.5:1);编辑按钮在强调填充上
+    // 用填充上的字色。DPR 变化同样经此按新倍率重渲保持锐利。
     const QColor c = palette().color(QPalette::WindowText);
-    const QColor hover = palette().color(QPalette::Highlight);
+    const QColor hover = palette().color(QPalette::Link);
     // Group members need icons even when they have no standalone button.
     // Updating the shared action also refreshes an available group primary.
     for (const auto& position : m_dailyToolbarLayout.positions) {
@@ -2655,7 +2626,9 @@ void MainWindow::retintQuickBar() {
         if (!icon.isNull())
             icon.addPixmap(IconRepository::pixmap(it.value(), isEdit ? foreground : hover, 18), QIcon::Active);
         if (isEdit)
-            icon.addPixmap(IconRepository::pixmap(it.value(), QColor(0, 0, 0, 102), 18), QIcon::Disabled);
+            icon.addPixmap(IconRepository::pixmap(
+                it.value(), palette().color(QPalette::Disabled, QPalette::WindowText), 18),
+                QIcon::Disabled);
         if (QAction* action = it.key()->defaultAction()) action->setIcon(icon);
         else it.key()->setIcon(icon);
     }
@@ -2681,7 +2654,8 @@ void MainWindow::retintFloatToolbar() {
         t.icon       = ts->color(ThemeToken::TextMuted);
         t.iconHover  = ts->color(ThemeToken::Text);
         t.hoverBg    = ts->color(ThemeToken::SurfaceHover);
-        t.accent     = ts->color(ThemeToken::AccentCyan);       // 片1:按下强调族
+        // 片1:按下换强调字色 accent.ink(按下底 accent.soft 上 4.7:1)。
+        t.accent     = janus::core::chromeColor(janus::core::ChromeToken::AccentInk, ts->mode());
         t.accentSoft = ts->color(ThemeToken::AccentCyanSoft);
     } else {   // 无主题服务(测试等):调色板近似
         t.surface    = palette().color(QPalette::Base);
@@ -2689,7 +2663,7 @@ void MainWindow::retintFloatToolbar() {
         t.icon       = palette().color(QPalette::WindowText);
         t.iconHover  = palette().color(QPalette::Text);
         t.hoverBg    = palette().color(QPalette::Midlight);
-        t.accent     = palette().color(QPalette::Highlight);
+        t.accent     = palette().color(QPalette::Link);
         t.accentSoft = palette().color(QPalette::Highlight).lighter(175);
     }
     m_floatBar->retint(t);
@@ -2931,10 +2905,29 @@ void MainWindow::retintCompareBar() {
                                    palette().color(QPalette::Mid));
 }
 
+janus::plugin::ThemeMode MainWindow::chromeThemeMode() const {
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    return ts ? ts->mode() : janus::plugin::ThemeMode::Light;
+}
+
+void MainWindow::applyChromeTheme() {
+    using janus::core::MetalBar;
+    const auto mode = chromeThemeMode();
+    const auto title = janus::core::metalBarPalette(MetalBar::Title, mode);
+    if (m_titleBarDecor) m_titleBarDecor->setPalette(title);
+    if (m_statusBar)
+        m_statusBar->setMetalPalette(janus::core::metalBarPalette(MetalBar::Status, mode));
+    // 窗控:栏上墨色;关闭键悬停叉色(绿白白叉 / 红黑绯叉)走 Active 位图。
+    if (m_winControls) m_winControls->setFixedTint(title.ink, title.ink, title.closeInk);
+    if (m_brand) m_brand->setBadgeColors(title.badge, title.badgeRing);
+}
+
 void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange) {
-        retintQuickBar();        // 主题切换重渲图标(渐变顶栏恒白,DPR 自愈复用)
+        applyChromeTheme();      // 金属栏随主题换材质(标题栏本主题色,状态栏另一色)
+        retintQuickBar();        // 主题切换重渲图标(DPR 自愈复用)
         retintFloatToolbar();    // 悬浮工具栏随主题令牌换肤
         retintCompareBar();      // 片F6b:对比控制条面板随主题换肤
         retintDockToggle();      // 片2:坞折叠手柄随主题令牌换肤
@@ -2961,10 +2954,6 @@ void MainWindow::changeEvent(QEvent* e) {
                                   Qt::QueuedConnection);
         QMetaObject::invokeMethod(this, &MainWindow::updateDockControlsMetrics,
                                   Qt::QueuedConnection);
-        // 渐变锚点防御性跟随(修正片二轮 Codex 中级项,实证不复现:全局 QSS
-        // font-size 钉死字号且应用级样式表禁用字体传播,FontChange 改不动
-        // chrome 几何;此处一行防未来放开钉死后锚点滞留,0 定时器自去重)。
-        scheduleMenuBarGradientUpdate();
         // 箭头尺寸同样由字高派生,同款队列化跟随。
         QMetaObject::invokeMethod(this, &MainWindow::refreshNavArrows,
                                   Qt::QueuedConnection);
@@ -2976,51 +2965,12 @@ void MainWindow::resizeEvent(QResizeEvent* e) {
     if (isVisible() && !(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
         m_lastNormalWindowGeometry = geometry();
     refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
-    scheduleMenuBarGradientUpdate();   // 渐变停靠点随 chrome 布局重锚
 }
 
 void MainWindow::moveEvent(QMoveEvent* e) {
     QMainWindow::moveEvent(e);
     if (isVisible() && !(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
         m_lastNormalWindowGeometry = geometry();
-}
-
-// 金属渐变按比例铺满菜单栏,纯比例在窄窗下会把右簇深色图标推进暗区
-// (Codex 复核中级项)。此处把停靠点锚到实际布局:浅区起点跟随右角部件
-// 左缘,深区终点为菜单让位;决策在 menuBarGradientStops 纯函数(独立测试)。
-// resize 期间菜单栏子部件几何要到本轮事件后才落定,经 0 定时器合并后取。
-void MainWindow::scheduleMenuBarGradientUpdate() {
-    if (m_menuGradientPending) return;
-    m_menuGradientPending = true;
-    QTimer::singleShot(0, this, [this] {
-        m_menuGradientPending = false;
-        updateMenuBarGradient();
-    });
-}
-
-void MainWindow::updateMenuBarGradient() {
-    QMenuBar* bar = menuBar();
-    if (!bar || bar->width() <= 0) return;
-    const qreal w = bar->width();
-    qreal menusEnd = 0.0;   // 菜单区右缘(actionGeometry 已含左角品牌宽度)
-    if (!bar->actions().isEmpty())
-        menusEnd = qreal(bar->actionGeometry(bar->actions().constLast()).right()) / w;
-    qreal clusterStart = 1.0;   // 右角部件左缘(Windows: qbar+窗控;其它: qbar)
-    if (QWidget* corner = bar->cornerWidget(Qt::TopRightCorner))
-        clusterStart = qreal(corner->geometry().left()) / w;
-    const MenuBarGradientStops s = menuBarGradientStops(menusEnd, clusterStart);
-    // 量化到 1%:拖拽缩放连发 resize 时避免逐像素重设样式表(整条重抛光)。
-    const auto q = [](qreal v) {
-        return QString::number(qRound(v * 100) / 100.0, 'f', 2);
-    };
-    // per-widget 覆写仅背景一项,padding/前景等仍由全局 QSS 供给。
-    const QString qss = QStringLiteral(
-        "QMenuBar { background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-        "stop:0 #060709, stop:%1 #1b1d22, stop:%2 #82868e, stop:%3 #c6c9ce, "
-        "stop:1 #ffffff); }").arg(q(s.darkEnd), q(s.mid), q(s.lightStart));
-    if (qss == m_menuGradientQss) return;
-    m_menuGradientQss = qss;
-    bar->setStyleSheet(qss);
 }
 
 // Return a transient exact lease for a released editor state. Only a newly
@@ -3148,7 +3098,6 @@ bool MainWindow::event(QEvent* e) {
         retintQuickBar();
         retintDockToggle();     // S-MAIN 复核修正(中2):浏览入口图标按新 DPR 重打
         updateViewportHint();   // R1/T2.3:DPR 变化 → 物理像素预算随之更新
-        scheduleMenuBarGradientUpdate();   // 字体度量变 → 簇宽变 → 重锚渐变
     }
     return handled;
 }

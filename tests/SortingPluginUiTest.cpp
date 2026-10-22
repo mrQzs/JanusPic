@@ -132,7 +132,7 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
                  "插件控件不得把领字挤出行首");
     }
     // 复核修正(中1,像素级):真 QSS 下勾选中指示器应有 accent 实底 + 资源
-    // 白✓(data URI 曾全 DPR 出空图,只剩色块)。
+    // ✓(data URI 曾全 DPR 出空图,只剩色块)。绿白青底配深青勾(白勾只有 1.5:1)。
     {
         const QString qss = janus::core::generateStyleSheet(
             janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer);
@@ -143,6 +143,8 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
         const QImage shot = desc->grab().toImage();
         const QColor accent = janus::core::tokenColor(
             janus::plugin::ThemeToken::AccentCyan, janus::plugin::ThemeMode::Light);
+        const QColor tick = janus::core::tokenColor(
+            janus::plugin::ThemeToken::TextOnAccent, janus::plugin::ThemeMode::Light);
         bool sawAccent = false, sawTick = false;
         const int side = qMin(shot.height(), 22);   // 指示器在左端
         for (int y = 0; y < side && !(sawAccent && sawTick); ++y)
@@ -152,12 +154,13 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
                     && qAbs(c.green() - accent.green()) <= 28
                     && qAbs(c.blue() - accent.blue()) <= 28)
                     sawAccent = true;
-                if (c.red() > 235 && c.green() > 235 && c.blue() > 235)
+                if (qAbs(c.red() - tick.red()) <= 40 && qAbs(c.green() - tick.green()) <= 40
+                    && qAbs(c.blue() - tick.blue()) <= 40)
                     sawTick = true;
             }
         qApp->setStyleSheet(QString());   // 撤全局 QSS,不污染后续用例
         QVERIFY2(sawAccent, "勾选中指示器应有 accent 实底");
-        QVERIFY2(sawTick, "勾选中指示器应画出资源白✓(data URI 曾失效)");
+        QVERIFY2(sawTick, "勾选中指示器应画出资源✓(填充上字色;data URI 曾失效)");
     }
 
     QListView* thumbs = thumbnailView(window);

@@ -43,6 +43,9 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
                            int fontScalePercent) {
     const AccentSet acc = accentTokens(accent);
     const QColor accentBase = tokenColor(acc.base, mode);
+    const auto chrome = [mode](ChromeToken t) { return css(chromeColor(t, mode)); };
+    const MetalBarPalette title  = metalBarPalette(MetalBar::Title, mode);
+    const MetalBarPalette status = metalBarPalette(MetalBar::Status, mode);
 
     QHash<QString, QString> v;
     v["surface"]        = css(tokenColor(ThemeToken::Surface, mode));
@@ -60,10 +63,41 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["accent-hover"]   = css(tokenColor(acc.hover, mode));
     v["accent-press"]   = css(tokenColor(acc.press, mode));
     v["accent-soft"]    = css(tokenColor(acc.soft, mode));
-    v["accent-line"]    = css(tokenColor(acc.line, mode));
-    // 片3c 品牌锚点:双色恒定语义(不随当前强调族),随明暗取对应亮度。
-    v["brand-cyan"]     = css(tokenColor(ThemeToken::AccentCyan, mode));
-    v["brand-magenta"]  = css(tokenColor(ThemeToken::AccentMagenta, mode));
+    v["accent-line"]    = css(tokenColor(acc.line, mode));   // = accent.edge
+    // 新品牌令牌(简报 §2.7):强调填充不能当字——字/图标走 accent-ink,
+    // 焦点与选中描边走 accent-ring;主按钮填充为三停竖向渐变。
+    v["accent-ink"]          = chrome(ChromeToken::AccentInk);
+    v["accent-ring"]         = chrome(ChromeToken::AccentRing);
+    v["accent-fill-top"]     = chrome(ChromeToken::AccentFillTop);
+    v["accent-fill-bottom"]  = chrome(ChromeToken::AccentFillBottom);
+    v["accent-hover-top"]    = chrome(ChromeToken::AccentHoverTop);
+    v["accent-hover-bottom"] = chrome(ChromeToken::AccentHoverBottom);
+    v["hover-wash"]          = chrome(ChromeToken::HoverWash);
+    v["press-wash"]          = chrome(ChromeToken::PressWash);
+    v["danger-hover"]        = chrome(ChromeToken::DangerHover);
+    v["danger-press"]        = chrome(ChromeToken::DangerPress);
+    v["chrome"]              = chrome(ChromeToken::Chrome);
+    v["stage"]               = css(tokenColor(ThemeToken::Stage, mode));
+    // 金属栏上的前景(底色由 MetalBar 自绘,QSS 无法叠拉丝与高光)。
+    v["bar-ink"]         = css(title.ink);
+    v["bar-ink2"]        = css(title.ink2);
+    v["bar-hover"]       = css(title.hover);
+    v["bar-press"]       = css(title.press);
+    v["bar-close"]       = css(title.closeHover);
+    v["status-ink"]      = css(status.ink);
+    v["status-ink2"]     = css(status.ink2);
+    v["status-sep"]      = css(status.separator);
+    // 勾选框的 ✓ 必须用填充上的字色:绿白青底白勾只有 1.5:1。
+    v["check-glyph"]     = mode == ThemeMode::Dark
+        ? QStringLiteral(":/janus/dock-check.svg")
+        : QStringLiteral(":/janus/dock-check-ink.svg");
+    // QSS image: 不能着色,下拉 chevron 按主题取预着色资源。
+    v["chevron-faint"]   = mode == ThemeMode::Dark
+        ? QStringLiteral(":/janus/chevron-faint-dark.svg")
+        : QStringLiteral(":/janus/chevron-faint.svg");
+    v["chevron-ink"]     = mode == ThemeMode::Dark
+        ? QStringLiteral(":/janus/chevron-ink-dark.svg")
+        : QStringLiteral(":/janus/chevron-ink.svg");
     v["danger"]         = css(tokenColor(ThemeToken::Danger, mode));
     // 片5 警示条(设计 .assoc-note):Warning 令牌弱化底/描边(保 alpha)。
     {
@@ -93,7 +127,7 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
 QWidget {
     background-color: %surface%;
     color: %text%;
-    font-family: "Space Grotesk", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    font-family: "Space Grotesk", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
     font-size: %font-size%;
 }
 QMainWindow, QDialog { background-color: %surface%; }
@@ -101,45 +135,59 @@ QToolTip {
     background-color: %surface-raised%;
     color: %text%;
     border: 1px solid %hairline-strong%;
+    border-radius: 6px;
     padding: 4px 8px;
 }
-/* 金属渐变顶栏(app.html 改版):105° 黑→白渐变,左深右浅。设计稿即字面量
-   (非令牌)且定义在主题块外 → 跨明暗模式恒定。46px 高的横条上 105° 的纵向
-   分量可忽略,取横向近似;顶部白高光叠层与 inset 上白/下黑描边 QSS 无法表达,
-   略去。前景分区:左深区(品牌/菜单项)白;右浅区(qbar/窗控)深,见下。 */
-QMenuBar { padding: 5px 0px; background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #060709, stop:0.32 #1b1d22, stop:0.42 #82868e, stop:0.5 #c6c9ce, stop:1 #ffffff); border-bottom: 1px solid %hairline%; color: #ffffff; }
-QMenuBar::item { background: transparent; padding: 4px 10px; color: #ffffff; }
-QMenuBar::item:selected { background-color: rgba(255, 255, 255, 0.20); color: #ffffff; }
-QMenuBar::item:pressed { background-color: rgba(255, 255, 255, 0.30); color: #ffffff; }
-/* 渐变底下角部件(品牌标/右簇/qbar/窗控)透底:QWidget 基底 surface 色
-   否则会刷出矩形色块盖住渐变。 */
-#brandBadge, #brandBadge QLabel, #menuRightCluster, #quickBar, #windowControls { background: transparent; }
-QMenu { background-color: %surface-raised%; border: 1px solid %hairline-strong%; padding: 4px; }
-QMenu::item { padding: 5px 24px 5px 12px; border-radius: 6px; }
-QMenu::item:selected { background-color: %accent%; color: %text-on-accent%; }
+/* 品牌色金属标题栏(B2-12):底色(三停渐变 + 顶部高光 + 拉丝 + 底边发丝线
+   + 失焦叠层)由 MetalBar 在 QMenuBar 绘制前自绘,QSS 只给前景:栏上文字
+   bar.ink,菜单项 28 高、6 圆角,悬停/按下为 bar.hover / bar.press。 */
+QMenuBar { padding: 0px; background: transparent; border: none; color: %bar-ink%; }
+QMenuBar::item { background: transparent; margin: 6px 0px; padding: 5px 10px; border-radius: 6px; color: %bar-ink%; }
+QMenuBar::item:selected { background-color: %bar-hover%; color: %bar-ink%; }
+QMenuBar::item:pressed { background-color: %bar-press%; color: %bar-ink%; }
+/* 金属栏上的角部件(品牌标/右簇/窗控)透底,否则刷出 surface 色块盖住栏。 */
+#brandBadge, #brandBadge QLabel, #menuRightCluster, #windowControls { background: transparent; }
+#brandBadge QLabel#brandJanus { color: %bar-ink%; font-weight: 600; }
+#brandBadge QLabel#brandSub { color: %bar-ink2%; font-size: %font-size-sm%; }
+/* 菜单(Main「编辑」下拉):raised 底、10 圆角、发丝描边代阴影;
+   行高 30、6 圆角,悬停 accent.soft 底 + 正文色(填充色不当底,字不变色)。 */
+QMenu { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 10px; padding: 6px; }
+QMenu::item { padding: 6px 24px 6px 10px; border-radius: 6px; color: %text%; }
+QMenu::item:selected { background-color: %accent-soft%; color: %text%; }
+QMenu::item:disabled { color: %text-faint%; }
 QMenu::separator { height: 1px; background: %hairline%; margin: 4px 8px; }
-/* 状态栏(S-MAIN,新稿 app.css .statusbar):surface 底(曾误用 sunken)+
-   hairline 顶线,muted 小字。复核修正(中4):xs 字号须落到常驻 QLabel 段
-   (否则被全局 QWidget 基准字号压住,临时消息与常驻段字号分裂、栏高被大
-   标签撑起);#sbMono 等宽族同因被全局族名覆盖,以 id 选择器保住(等宽
-   数字即表格数字,tabular-nums 随之达成)。 */
-QStatusBar { background-color: %surface%; color: %text-muted%; border-top: 1px solid %hairline%; font-size: %font-size-xs%; }
-QStatusBar QLabel { background: transparent; color: %text-muted%; font-size: %font-size-xs%; }
-QStatusBar QLabel#sbMono { font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace; }
+/* 品牌色金属状态栏(B3-10):用另一种品牌色,底色由 JanusStatusBar 自绘;
+   24 高,文字一律等宽 11px(含临时消息),读数段之间 1px 分隔。
+   xs 字号与等宽族须落到常驻 QLabel 段(全局 QWidget 基准会压住)。 */
+QStatusBar { background: transparent; color: %status-ink%; border: none; min-height: 24px; font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace; }
+QStatusBar QLabel { background: transparent; color: %status-ink%; font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace; }
+QStatusBar QLabel#sbZoom { font-weight: 600; }
+QStatusBar QFrame[janusSbSeg="true"] { background: transparent; border: none; border-left: 1px solid %status-sep%; padding: 0px 12px; }
 QStatusBar::item { border: none; }
+/* 按钮(B1-01 按钮状态表):次要 = surface 底 + strong 边;主按钮(:default)
+   = 强调填充竖向渐变 + 1px accent.edge(填充与底色只有 1.5:1 / 2.8:1,
+   两套主题都必须加边);禁用 = sunken 底 + tertiary 字 + hair 边。 */
 QPushButton {
-    background-color: %surface-raised%;
+    background-color: %surface%;
     color: %text%;
     border: 1px solid %hairline-strong%;
     border-radius: 6px;
     padding: 5px 14px;
 }
-QPushButton:hover { background-color: %surface-hover%; border-color: %accent-line%; }
+QPushButton:hover { background-color: %surface-hover%; }
 QPushButton:pressed { background-color: %surface-active%; }
-QPushButton:default { background-color: %accent%; color: %text-on-accent%; border-color: %accent%; }
-QPushButton:default:hover { background-color: %accent-hover%; }
+QPushButton:focus { border-color: %accent-ring%; }
+QPushButton:default {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-fill-top%, stop:0.55 %accent%, stop:1 %accent-fill-bottom%);
+    color: %text-on-accent%; border-color: %accent-line%; font-weight: 600;
+}
+QPushButton:default:hover {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-hover-top%, stop:0.55 %accent-hover%, stop:1 %accent-hover-bottom%);
+}
 QPushButton:default:pressed { background-color: %accent-press%; }
-QPushButton:disabled { color: %text-faint%; border-color: %hairline%; }
+QPushButton:disabled, QPushButton:default:disabled {
+    background-color: %surface-sunken%; color: %text-faint%; border-color: %hairline%;
+}
 QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTextEdit {
     background-color: %surface-raised%;
     color: %text%;
@@ -149,23 +197,24 @@ QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTextEdit {
     selection-background-color: %accent%;
     selection-color: %text-on-accent%;
 }
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid %accent%; }
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border: 1px solid %accent-ring%; }
 QComboBox::drop-down { border: none; width: 18px; }
 QComboBox QAbstractItemView {
     background-color: %surface-raised%;
-    border: 1px solid %hairline-strong%;
-    selection-background-color: %accent%;
-    selection-color: %text-on-accent%;
+    border: 1px solid %hairline%;
+    selection-background-color: %accent-soft%;
+    selection-color: %text%;
 }
 QListView, QTreeView, QTableView {
     background-color: %surface%;
     border: 1px solid %hairline%;
     outline: none;
 }
+/* 选中行 = accent.soft 底 + 正文色(B1-01:选中、悬停底;强调字另用 ink)。 */
 QListView::item:hover, QTreeView::item:hover { background-color: %surface-hover%; }
 QListView::item:selected, QTreeView::item:selected {
-    background-color: %accent%;
-    color: %text-on-accent%;
+    background-color: %accent-soft%;
+    color: %text%;
 }
 QDockWidget { titlebar-close-icon: none; }
 QDockWidget::title {
@@ -175,10 +224,10 @@ QDockWidget::title {
 }
 QScrollBar:vertical { background: transparent; width: 12px; margin: 0; }
 QScrollBar::handle:vertical { background: %hairline-strong%; border-radius: 5px; min-height: 28px; }
-QScrollBar::handle:vertical:hover { background: %accent-line%; }
+QScrollBar::handle:vertical:hover { background: %text-faint%; }
 QScrollBar:horizontal { background: transparent; height: 12px; margin: 0; }
 QScrollBar::handle:horizontal { background: %hairline-strong%; border-radius: 5px; min-width: 28px; }
-QScrollBar::handle:horizontal:hover { background: %accent-line%; }
+QScrollBar::handle:horizontal:hover { background: %text-faint%; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QCheckBox, QRadioButton { spacing: 6px; }
@@ -205,7 +254,7 @@ QPushButton[janusSegment="true"] {
 }
 QPushButton[janusSegment="true"]:hover { background: %surface-hover%; color: %text%; }
 QPushButton[janusSegment="true"]:checked {
-    background: %accent%; color: %text-on-accent%; border-color: %accent%;
+    background: %accent%; color: %text-on-accent%; border-color: %accent-line%; font-weight: 600;
 }
 QPushButton[janusSegment="true"]:disabled { color: %text-faint%; background: transparent; }
 QPushButton[janusSegmentPos="first"] { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
@@ -223,24 +272,58 @@ QToolButton[janusQuickBtn="true"], QPushButton[janusQuickBtn="true"] {
 QToolButton[janusQuickBtn="true"]:hover,   QPushButton[janusQuickBtn="true"]:hover   { background: %surface-hover%;  color: %text%; }
 QToolButton[janusQuickBtn="true"]:pressed, QPushButton[janusQuickBtn="true"]:pressed { background: %surface-active%; color: %text%; }
 QToolButton[janusQuickBtn="true"]:disabled, QPushButton[janusQuickBtn="true"]:disabled { color: %text-faint%; }
-/* Daily viewing has its own toolbar row; use the current light/dark surface. */
-QToolBar#quickBar { background: %surface%; border: none; border-bottom: 1px solid %hairline%; padding: 4px; spacing: 3px; }
+/* 主工具栏(Main 主工具栏):chrome 底(白/黑区的工具栏色)、下缘 hairline、
+   44 高;按钮中性,悬停/焦点才出现强调色。「编辑」为主操作:强调填充 +
+   1px accent.edge,展开为 accent.press。 */
+/* Qt 把工具栏 padding-left 当四边统一边距(PM_ToolBarFrameWidth):7px + 30 高按钮 = 设计 44 高。 */
+QToolBar#quickBar { background: %chrome%; border: none; border-bottom: 1px solid %hairline%; padding: 7px; spacing: 2px; }
 #quickBar QToolButton { color: %text%; }
-#quickBar QToolButton:focus { border: 1px solid %accent%; }
-#quickBar QToolButton#qbEdit {
-    background: %accent%; color: %text-on-accent%;
-    font-weight: 600; padding: 4px 18px 4px 10px; border-radius: 6px;
+#quickBar QToolButton:focus { border: 1px solid %accent-ring%; }
+/* chrome 底(#F3F3F4)上 surface.hover 几乎看不出,悬停 / 按下改半透明洗色(设计 .tb:hover)。 */
+#quickBar QToolButton[janusQuickBtn="true"]:hover   { background: %hover-wash%; }
+#quickBar QToolButton[janusQuickBtn="true"]:pressed { background: %press-wash%; }
+/* 下拉键「日常看图」「更多」:原生绘制会在 chrome 底上露出一块白框,箭头压在末字上。
+   改由 QSS 接管——无填充;模式选择器只留 1px strong 描边作选择器提示,展开时描边
+   换 accent.ring;「更多」平铺,展开为 accent.soft。右侧预留 12px chevron + 间距。 */
+#quickBar QToolButton#qbMode, #quickBar QToolButton#qbMore {
+    background: transparent; color: %text%; border-radius: 6px; min-height: 23px;   /* +3 (Qt 工具键补偿) + 内边距 2 + 描边 2 = 30 */
 }
-#quickBar QToolButton#qbEdit:hover { background: %accent-hover%; }
+#quickBar QToolButton#qbMode { border: 1px solid %hairline-strong%; padding: 1px 26px 1px 9px; font-weight: 500; }
+#quickBar QToolButton#qbMore { border: 1px solid transparent; padding: 1px 26px 1px 10px; }
+#quickBar QToolButton#qbMode:hover, #quickBar QToolButton#qbMore:hover { background: %hover-wash%; }
+#quickBar QToolButton#qbMode:pressed, #quickBar QToolButton#qbMore:pressed { background: %press-wash%; }
+#quickBar QToolButton#qbMode:focus, #quickBar QToolButton#qbMode:open,
+#quickBar QToolButton#qbMore:focus { border-color: %accent-ring%; }
+#quickBar QToolButton#qbMore:open { background: %accent-soft%; }
+#quickBar QToolButton#qbEdit {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-fill-top%, stop:0.55 %accent%, stop:1 %accent-fill-bottom%);
+    color: %text-on-accent%; border: 1px solid %accent-line%;
+    font-weight: 600; padding: 3px 26px 3px 9px; border-radius: 6px;
+}
+#quickBar QToolButton#qbEdit:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-hover-top%, stop:0.55 %accent-hover%, stop:1 %accent-hover-bottom%);
+}
 #quickBar QToolButton#qbEdit:pressed, #quickBar QToolButton#qbEdit:open { background: %accent-press%; }
-#quickBar QToolButton#qbEdit:disabled { background: %surface-active%; color: %text-faint%; }
-/* 细分隔线:qbar 在右浅区用黑 25%(.menubar .qsep);状态栏仍 hairline。 */
-QFrame#qbSep { background-color: rgba(0, 0, 0, 0.25); border: none; margin: 7px 0; }
-QFrame#sbSep { background-color: %hairline%; border: none; margin: 5px 0; }
-/* 自绘窗口控制(.menubar .winbtn):右浅区悬停半透明黑;关闭键悬停 Danger 红。 */
+#quickBar QToolButton#qbEdit:focus { border: 2px solid %accent-ring%; padding: 2px 25px 2px 8px; }
+#quickBar QToolButton#qbEdit:disabled { background: %surface-sunken%; color: %text-faint%; border-color: %hairline%; }
+/* 三个下拉键的 chevron 垂直居中贴右(默认画在右下角)。 */
+#quickBar QToolButton#qbMode::menu-indicator, #quickBar QToolButton#qbMore::menu-indicator,
+#quickBar QToolButton#qbEdit::menu-indicator {
+    subcontrol-origin: padding; subcontrol-position: center right;
+    width: 12px; height: 12px; right: 8px;
+}
+#quickBar QToolButton#qbMode::menu-indicator { image: url(%chevron-faint%); }
+#quickBar QToolButton#qbMore::menu-indicator, #quickBar QToolButton#qbEdit::menu-indicator { image: url(%chevron-ink%); }
+#quickBar QToolButton#qbEdit::menu-indicator:disabled { image: url(%chevron-faint%); }
+/* 细分隔线:工具栏 strong 发丝;状态栏段间分隔取状态栏墨色的弱化值。 */
+QFrame#qbSep { background-color: %hairline-strong%; border: none; margin: 9px 0; }
+QFrame#sbSep { background-color: %status-sep%; border: none; margin: 0px; }
+/* 自绘窗口控制(B2-12 窗控):46 宽、方角;悬停/按下取栏洗色,关闭键悬停
+   绿白系统红底(白叉)、红黑白底(绯叉,叉色由 WindowControls 换图)。 */
 QToolButton[janusWinBtn="true"] { background: transparent; border: none; border-radius: 0; }
-QToolButton[janusWinBtn="true"]:hover { background: rgba(0, 0, 0, 0.10); }
-QToolButton[janusWinClose="true"]:hover { background: %danger%; }
+QToolButton[janusWinBtn="true"]:hover { background: %bar-hover%; }
+QToolButton[janusWinBtn="true"]:pressed { background: %bar-press%; }
+QToolButton[janusWinClose="true"]:hover, QToolButton[janusWinClose="true"]:pressed { background: %bar-close%; }
 /* 导航纵栏(设置窗等浮层对话框,设计 .pf-nav):sunken 底、右缘 hairline;
    条目圆角胶囊;:hover 在前 :selected 在后——同特异度下后者胜出,选中行
    悬停仍保 accent-soft。 */
@@ -259,16 +342,25 @@ QListWidget[janusNavRail="true"]::item {
     margin: 1px 2px;
 }
 QListWidget[janusNavRail="true"]::item:hover { background-color: %surface-hover%; color: %text%; }
-QListWidget[janusNavRail="true"]::item:selected { background-color: %accent-soft%; color: %accent%; }
-/* 幽灵按钮(设计 .btn.ghost):透明无边,悬停浮起。 */
-QPushButton[janusGhostBtn="true"] { background: transparent; border: none; color: %text-muted%; }
-QPushButton[janusGhostBtn="true"]:hover { background-color: %surface-hover%; color: %text%; }
-QPushButton[janusGhostBtn="true"]:pressed { background-color: %surface-active%; }
+QListWidget[janusNavRail="true"]::item:selected { background-color: %accent-soft%; color: %accent-ink%; font-weight: 600; }
+/* 幽灵按钮(B1-01 幽灵):透明无边、secondary 字,悬停/按下为中性洗色。 */
+QPushButton[janusGhostBtn="true"] { background: transparent; border: 1px solid transparent; color: %text-muted%; }
+QPushButton[janusGhostBtn="true"]:hover { background-color: %hover-wash%; color: %text%; }
+QPushButton[janusGhostBtn="true"]:pressed { background-color: %press-wash%; }
+QPushButton[janusGhostBtn="true"]:focus { border-color: %accent-ring%; }
+/* 危险按钮(B1-01:危险永不实心):danger 描边 + 文字,悬停仅弱洗色。 */
+QPushButton[janusDangerBtn="true"] { background: transparent; color: %danger%; border: 1px solid %danger%; }
+QPushButton[janusDangerBtn="true"]:hover { background-color: %danger-hover%; }
+QPushButton[janusDangerBtn="true"]:pressed { background-color: %danger-press%; }
+/* 文字链接按钮(B1-01 文字链接):accent.ink 字,悬停中性洗色。 */
+QPushButton[janusLinkBtn="true"] { background: transparent; color: %accent-ink%; border: 1px solid transparent; }
+QPushButton[janusLinkBtn="true"]:hover { background-color: %hover-wash%; }
+QPushButton[janusLinkBtn="true"]:pressed { background-color: %press-wash%; }
 /* 设置窗底栏(设计 .pf-foot):上缘 hairline 分界(QFrame 才吃 QSS 盒模型)。 */
 #settingsFoot { border-top: 1px solid %hairline%; }
 /* 行式设置分组(设计 .sgroup/.srow):组头强调色小字、行主文/描述分级字号,
    hairline 通用分隔条,设置页滚动区免边框。 */
-QLabel[janusRole="groupTitle"] { color: %accent%; font-size: %font-size-2xs%; font-weight: 600; background: transparent; }
+QLabel[janusRole="groupTitle"] { color: %accent-ink%; font-size: %font-size-2xs%; font-weight: 600; background: transparent; }
 QLabel[janusRole="groupDesc"] { color: %text-faint%; font-size: %font-size-sm%; background: transparent; }
 QLabel[janusRole="rowTitle"] { font-size: %font-size-md%; font-weight: 500; background: transparent; }
 QLabel[janusRole="rowDesc"] { color: %text-faint%; font-size: %font-size-sm%; background: transparent; }
@@ -295,7 +387,7 @@ QLineEdit#settingsSearch {
     padding: 4px 10px;
     color: %text%;
 }
-QLineEdit#settingsSearch:focus { border: 1px solid %accent%; }
+QLineEdit#settingsSearch:focus { border: 1px solid %accent-ring%; }
 /* 联动锁钮(设计 .mlock):sunken 小方钮,锁定态 accent-soft。
    (关联磁贴 QSS 段已随 S-SETTINGS 片1 富卡自绘化移除。) */
 QToolButton[janusLockBtn="true"] {
@@ -324,17 +416,13 @@ QFrame[janusNoteAccent="true"] {
     border-radius: 8px;
 }
 QFrame[janusNoteAccent="true"] QLabel { background: transparent; }
-/* 品牌强调色锚点芯片(设计 .accent-anchor .aa):raised 圆角卡 + 双色块。 */
+/* 格式芯片(默认应用交接对话框):raised 圆角卡。 */
 QFrame[janusChip="true"] {
     background-color: %surface-raised%;
     border: 1px solid %hairline%;
     border-radius: 6px;
 }
 QFrame[janusChip="true"] QLabel { background: transparent; }
-/* 色块选择器带芯片祖先提特异度(Codex 复核):上面的透明标签规则是
-   (0,1,2),裸 QLabel[janusSwatch] 只有 (0,1,1) 会被压成透明。 */
-QFrame[janusChip="true"] QLabel[janusSwatch="cyan"] { background-color: %brand-cyan%; border-radius: 4px; }
-QFrame[janusChip="true"] QLabel[janusSwatch="magenta"] { background-color: %brand-magenta%; border-radius: 4px; }
 /* 步进器(设计 .pstep):raised 圆角壳,值域等宽字体、两侧 hairline 分界。 */
 QFrame[janusStepper="true"] {
     background-color: %surface-raised%;
@@ -358,7 +446,7 @@ QLabel[janusRole="monoValue"] {
    领字 text-xs faint;迷你选择器 .minisel(raised 圆角壳)与降序勾选
    .check(方框,选中 accent 实底白✓)。 */
 QWidget[janusDockControls="true"] {
-    background-color: %surface%;
+    background-color: %chrome%;
     border-bottom: 1px solid %hairline%;
 }
 QLabel[janusRole="dockLabel"] {
@@ -394,16 +482,17 @@ QCheckBox[janusDockCheck="true"]::indicator {
 }
 QCheckBox[janusDockCheck="true"]::indicator:checked {
     background-color: %accent%;
-    border-color: %accent%;
+    border-color: %accent-line%;
     /* 复核修正(中1):QSS image: 不解码 data URI(按文件名走 QIcon,全 DPR
-       出空图)——改 Qt 资源 SVG,icon engine 按逻辑尺寸与 DPR 栅格化。 */
-    image: url(:/janus/dock-check.svg);
+       出空图)——改 Qt 资源 SVG,icon engine 按逻辑尺寸与 DPR 栅格化。
+       勾色随主题取填充上的字色(绿白深青、红黑白)。 */
+    image: url(%check-glyph%);
 }
 /* 复核修正(中5):minisel 属性段与 :focus 同特异度、书写在后会盖掉全局
    focus 描边——补属性+伪类(更高特异度)的键盘焦点反馈。 */
 QComboBox[janusMiniSel="true"]:focus, QLineEdit[janusMiniSel="true"]:focus,
 QToolButton[janusMiniSel="true"]:focus {
-    border-color: %accent%;
+    border-color: %accent-ring%;
 }
 )");
 
@@ -426,10 +515,14 @@ QPalette buildPalette(ThemeMode mode, ThemeAccent accent) {
     p.setColor(QPalette::ToolTipBase,     tokenColor(ThemeToken::SurfaceRaised, mode));
     p.setColor(QPalette::ToolTipText,     tokenColor(ThemeToken::Text, mode));
     p.setColor(QPalette::PlaceholderText, tokenColor(ThemeToken::TextFaint, mode));
+    // Highlight = 强调填充(选区/开关轨道等实底),其上字 HighlightedText;
+    // 强调色的字、图标、链接走 Link(accent.ink),焦点环/选中描边走 Accent
+    // (accent.ring)——绿白的青填充当字只有 1.5:1(简报 §2.7「禁用」)。
     p.setColor(QPalette::Highlight,       accentBase);
     p.setColor(QPalette::HighlightedText, tokenColor(ThemeToken::TextOnAccent, mode));
-    p.setColor(QPalette::Link,            accentBase);
-    p.setColor(QPalette::LinkVisited,     tokenColor(acc.press, mode));
+    p.setColor(QPalette::Link,            chromeColor(ChromeToken::AccentInk, mode));
+    p.setColor(QPalette::LinkVisited,     chromeColor(ChromeToken::AccentInk, mode));
+    p.setColor(QPalette::Accent,          chromeColor(ChromeToken::AccentRing, mode));
 
     const QColor faint = tokenColor(ThemeToken::TextFaint, mode);
     p.setColor(QPalette::Disabled, QPalette::WindowText, faint);

@@ -112,7 +112,7 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
     m_theme.icon       = palette().color(QPalette::WindowText);
     m_theme.iconHover  = palette().color(QPalette::Text);
     m_theme.hoverBg    = palette().color(QPalette::Midlight);
-    m_theme.accent     = palette().color(QPalette::Highlight);
+    m_theme.accent     = palette().color(QPalette::Link);   // accent.ink
     m_theme.accentSoft = palette().color(QPalette::Highlight).lighter(175);
 
     auto* col = new QVBoxLayout(this);

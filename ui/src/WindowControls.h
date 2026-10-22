@@ -9,7 +9,7 @@ class QEvent;
 namespace janus::ui {
 
 // 自绘窗口控制:最小化 / 最大化(还原)/ 关闭(对齐设计稿 .winctrls)。
-// 矢量图标随主题色;关闭键悬停红(全局 QSS)。自适应:按钮尺寸由字高派生。
+// 矢量图标取金属栏墨色;关闭键悬停底随主题(全局 QSS)。自适应:按钮尺寸由字高派生。
 class WindowControls final : public QWidget {
     Q_OBJECT
 public:
@@ -18,9 +18,9 @@ public:
     void setMaximized(bool maximized);            // 切最大化/还原图标
     bool isMaximizedState() const { return m_maximized; }
     void retint(const QColor& color);             // 按主题色重渲图标
-    // 金属渐变顶栏:固定图标色(不随主题),此后 PaletteChange 不再覆写;传无效色
-    // 恢复跟随调色板。hover 有效时为悬停(QIcon::Active,autoRaise 悬停取该模式)
-    // 提供强调色;closeHover 有效时关闭键悬停单独取色(Danger 红底须白叉)。
+    // 金属栏:固定图标色(栏墨色,随主题由主窗口重设),此后 PaletteChange 不再
+    // 覆写;传无效色恢复跟随调色板。hover 有效时为悬停(QIcon::Active,autoRaise
+    // 悬停取该模式)色;closeHover 有效时关闭键悬停单独取色(红底白叉/白底绯叉)。
     void setFixedTint(const QColor& color, const QColor& hover = QColor(),
                       const QColor& closeHover = QColor());
 

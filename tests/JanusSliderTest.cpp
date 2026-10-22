@@ -23,7 +23,7 @@ void applyTestPalette(QWidget& w) {
     pal.setColor(QPalette::Window, QColor(0x20, 0x20, 0x20));
     pal.setColor(QPalette::WindowText, QColor(0xe0, 0xe0, 0xe0));
     pal.setColor(QPalette::Base, QColor(0xff, 0xff, 0xff));
-    pal.setColor(QPalette::Highlight, QColor(0xff, 0x00, 0x80));
+    pal.setColor(QPalette::Accent, QColor(0xff, 0x00, 0x80));   // 填充 = accent.ring
     w.setPalette(pal);
 }
 
@@ -33,7 +33,7 @@ QSet<int> accentColumns(JanusSlider& s) {
     QImage img(s.size(), QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
     s.render(&img);
-    const QColor accent = s.palette().color(QPalette::Highlight);
+    const QColor accent = s.palette().color(QPalette::Accent);
     QSet<int> cols;
     for (int y = 0; y < img.height(); ++y)
         for (int x = 0; x < img.width(); ++x) {

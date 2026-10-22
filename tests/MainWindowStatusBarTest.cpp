@@ -100,11 +100,16 @@ void MainWindowStatusBarTest::readoutStructureInstalled() {
     ctx.registerBuiltinImageSources();
     ui::MainWindow window(&ctx);
     auto* sb = window.statusBar();
-    // 设计稿读出结构已装入运行期 UI:缩放% / 分隔 / 色板 / 等宽坐标颜色读出。
-    QVERIFY(sb->findChild<QLabel*>(QStringLiteral("sbZoom")));
+    // B3-10 段结构已装入运行期 UI:取色段(色块 + 等宽读数)与缩放段,
+    // 段左缘 1px 分隔由 janusSbSeg 属性承载。
+    auto* zoom = sb->findChild<QLabel*>(QStringLiteral("sbZoom"));
+    QVERIFY(zoom);
+    QVERIFY(zoom->property("janusSbSeg").toBool());
     QVERIFY(sb->findChild<QLabel*>(QStringLiteral("sbMono")));
     QVERIFY(sb->findChild<QLabel*>(QStringLiteral("sbSwatch")));
-    QVERIFY(sb->findChild<QFrame*>(QStringLiteral("sbSep")));
+    auto* readout = sb->findChild<QFrame*>(QStringLiteral("sbReadout"));
+    QVERIFY(readout);
+    QVERIFY(readout->property("janusSbSeg").toBool());
 }
 
 void MainWindowStatusBarTest::zoomPercentPopulatedAfterOpen() {

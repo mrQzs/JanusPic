@@ -1,20 +1,30 @@
 #pragma once
 
+#include "janus/core/ThemeTokens.h"
+
 #include <QColor>
 #include <QPoint>
 #include <QStatusBar>
 
+class QFrame;
 class QLabel;
 
 namespace janus::ui {
 
-// 定制状态栏:右侧常驻「缩放% · 分隔 · 色板+等宽坐标/颜色读出」分组,对齐设计稿。
-// 保留 QStatusBar::showMessage 左侧瞬时消息,既有调用不受影响。
+// 定制状态栏(B3-10):品牌色金属栏(另一种品牌色,MetalBarDecor 自绘底色),
+// 段顺序「消息区(弹性) │ 页 │ 帧 │ 画中画 │ 取色 │ 缩放」——按需出现,
+// 缩放恒在最右并加粗,段间 1px 分隔。保留 QStatusBar::showMessage 左侧
+// 瞬时消息,既有调用不受影响。
 // 自适应:色板边长由字体度量(字高)派生,随 DPI/主题字号缩放,不写死像素。
+class MetalBarDecor;
 class JanusStatusBar final : public QStatusBar {
     Q_OBJECT
 public:
     explicit JanusStatusBar(QWidget* parent = nullptr);
+
+    // 金属栏材质(随主题):底色、段分隔、色块描边都取自它。
+    void setMetalPalette(const janus::core::MetalBarPalette& palette);
+    const janus::core::MetalBarPalette& metalPalette() const;
 
     // 实时坐标/颜色读出:swatch 取色,mono 文本形如 "x,y · #RRGGBB · rgb(r,g,b)"。
     void setReadout(QPoint imagePos, QColor color);
@@ -56,10 +66,13 @@ private:
     QLabel* m_magnifier = nullptr; // F04 片2:画中画镜像段(面板开着才可见)
     QLabel* m_magSwatch = nullptr; // 终轮低4:画中画采样色小块
     QColor  m_magSwatchColor;
+    QFrame* m_magSeg  = nullptr;   // 画中画段(色块 + 文本)
+    QFrame* m_readoutSeg = nullptr; // 取色段(色块 + 等宽读数)
     QLabel* m_zoom    = nullptr;
     QLabel* m_swatch  = nullptr;
     QLabel* m_mono    = nullptr;
     QColor  m_swatchColor;
+    MetalBarDecor* m_decor = nullptr;
 };
 
 }  // namespace janus::ui

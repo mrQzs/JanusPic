@@ -61,7 +61,7 @@ UrlOpenDialog::UrlOpenDialog(base::IConfigStore* cfg, QWidget* parent)
     badge->setAlignment(Qt::AlignCenter);
     badge->setProperty("janusChip", true);   // accent-soft 底近似设计徽
     badge->setPixmap(IconRepository::pixmap(
-        QStringLiteral("globe"), palette().color(QPalette::Highlight),
+        QStringLiteral("globe"), palette().color(QPalette::Link),   // accent.ink
         qRound(fh * 1.2)));
     head->addWidget(badge);
     auto* titleCol = new QVBoxLayout();
@@ -240,7 +240,7 @@ UrlOpenDialog::UrlOpenDialog(base::IConfigStore* cfg, QWidget* parent)
     m_retry->setObjectName(QStringLiteral("urlOpenRetry"));
     m_retry->setFlat(true);
     m_retry->setIcon(IconRepository::icon(
-        QStringLiteral("rotate-cw"), palette().color(QPalette::Highlight),
+        QStringLiteral("rotate-cw"), palette().color(QPalette::Link),   // accent.ink
         qRound(fh * 0.85)));
     connect(m_retry, &QPushButton::clicked, this, [this]() {
         emit downloadRequested(url());   // err-net 卡内重试(设计 §7)

@@ -13,6 +13,7 @@
 #include "janus/core/ExactImageBackingProof.h"
 #include "janus/core/ExactImagePyramid.h"
 #include "janus/ui/GpuProbe.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include <QColor>
 #include <QColorSpace>
@@ -1622,8 +1623,11 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     p->save();
     p->setWorldMatrixEnabled(false);
     p->setRenderHint(QPainter::Antialiasing, true);
-    QColor accent(0x1c, 0xa2, 0xc3);        // 兜底青(对齐 CompareWindow kAccent)
-    if (m_theme) accent = m_theme->color(janus::plugin::ThemeToken::AccentCyan);
+    // 画布浮层强调色 overlay.accent(绿白青、红黑亮绯;画在图像之上,不用填充绯)。
+    QColor accent(0x52, 0xe4, 0xfc);
+    if (m_theme)
+        accent = janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                          m_theme->mode());
     const int r   = qMax(11, qRound(fontMetrics().height() * 0.9));
     const int pad = qMax(6, r / 2);
 

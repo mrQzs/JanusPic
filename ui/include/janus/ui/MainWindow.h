@@ -4,6 +4,7 @@
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/EditorSession.h"
 #include "janus/ui/DailyToolbarLayout.h"
+#include "janus/plugin/ThemeTypes.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
@@ -62,6 +63,7 @@ class SegmentedControl;
 class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
+class MetalBarDecor;
 class DockToggleHandle;   // 片2:坞折叠手柄(ui/src 私有)
 class NavEdgeArrow;       // 显示区边缘导航箭头(ui/src 私有)
 class UpdateChecker;
@@ -268,8 +270,9 @@ private:
     void applyDailyToolbarLayout(const DailyToolbarLayout& layout);
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     void retintQuickBar();            // 按当前主题色重渲 qbar 矢量图标
-    void scheduleMenuBarGradientUpdate();   // 0 定时器合并,布局落定后再取几何
-    void updateMenuBarGradient();     // 渐变停靠点锚定实际 chrome 布局(Codex 复核)
+    // 品牌色金属栏(B2-12 / B3-10):按当前主题给标题栏、状态栏、窗控、徽标着色。
+    void applyChromeTheme();
+    janus::plugin::ThemeMode chromeThemeMode() const;
     void retintFloatToolbar();        // 按当前主题令牌给悬浮工具栏喂色
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏
     void retintDockToggle();          // 片2:坞折叠手柄随主题令牌换肤(+S-MAIN 浏览入口图标)
@@ -370,8 +373,7 @@ private:
     QMenu*                                    m_quickEditMenu = nullptr;
     QHash<QString, QAction*>                  m_quickEditActions;
     QHash<QString, QAction*>                  m_quickEditStatusActions;
-    QString                                   m_menuGradientQss;        // 上次应用的渐变覆写(跳过无变化)
-    bool                                      m_menuGradientPending = false;   // 0 定时器合并标记
+    MetalBarDecor*                            m_titleBarDecor = nullptr;   // 标题栏金属底色 + 失焦叠层
     QDockWidget*                              m_thumbDock  = nullptr;
     DockToggleHandle*                         m_dockHandle = nullptr;   // 片2:坞折叠手柄
     NavEdgeArrow*                             m_navPrev    = nullptr;   // 显示区左缘 ← 上一张

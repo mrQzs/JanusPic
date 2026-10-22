@@ -1,5 +1,6 @@
-// 品牌徽标:字标为 JanusPic、logo 方形且随字体自适应(1080p/4K 不写死像素)、
-// logo 渲染品牌图片(左青右品红,资源 :/janus/brand/logo.png)。
+// 品牌徽标(B2-12):字标 JanusPic + 次要字「双鉴」、徽标方形且随字体自适应
+// (1080p/4K 不写死像素)、扁平 Logo(左青右绯,资源 :/janus/brand/logo.png)
+// 垫在中性圆底上(金属栏上同色瓣只有 1.4–1.9:1)。
 
 #include "BrandBadge.h"
 
@@ -24,10 +25,10 @@ class BrandBadgeTest : public QObject {
     Q_OBJECT
 private slots:
     void wordmarkIsJanusPic();
-    void wordmarkWhiteOnGradientBar();
+    void wordmarkAndSubtitleTakeColorsFromTheme();
     void logoSquareScalesWithFont();
     void logoShowsBrandImage();
-    void logoBacksTransparentCoreWithSurfaceDisc();
+    void logoSitsOnNeutralDiscFromTheme();
     void dprChangeRerendersLogo();
 };
 
@@ -36,16 +37,18 @@ void BrandBadgeTest::wordmarkIsJanusPic() {
     QCOMPARE(badge.wordmark(), QStringLiteral("JanusPic"));
 }
 
-// app.html 渐变顶栏:字标 Janus|Pic 恒白(.wordmark{color:#fff}),不随明暗主题。
-void BrandBadgeTest::wordmarkWhiteOnGradientBar() {
+// 字标与次要字的颜色由全局 QSS 按主题给(bar.ink / bar.ink2),控件不写死颜色。
+void BrandBadgeTest::wordmarkAndSubtitleTakeColorsFromTheme() {
     BrandBadge badge;
     auto* j = badge.findChild<QLabel*>(QStringLiteral("brandJanus"));
-    auto* p = badge.findChild<QLabel*>(QStringLiteral("brandPic"));
-    QVERIFY(j && p);
-    QVERIFY2(j->styleSheet().contains(QStringLiteral("color:#fff")),
-             "Janus 字标应恒白(渐变顶栏)");
-    QVERIFY2(p->styleSheet().contains(QStringLiteral("color:#fff")),
-             "Pic 字标应恒白(渐变顶栏)");
+    auto* sub = badge.findChild<QLabel*>(QStringLiteral("brandSub"));
+    QVERIFY(j && sub);
+    QCOMPARE(j->text(), QStringLiteral("JanusPic"));
+    QCOMPARE(badge.subtitle(), QStringLiteral("双鉴"));
+    QVERIFY2(!j->styleSheet().contains(QStringLiteral("color")),
+             "字标不得写死颜色(随金属栏墨色)");
+    QVERIFY2(!sub->styleSheet().contains(QStringLiteral("color")),
+             "次要字不得写死颜色(随金属栏次要墨色)");
 }
 
 void BrandBadgeTest::logoSquareScalesWithFont() {
@@ -83,20 +86,23 @@ void BrandBadgeTest::logoShowsBrandImage() {
              "青应在左、品红在右(Janus 一体两面)");
 }
 
-// 片1 Codex 复核中级:logo.png 的中缝/内孔是透明像素,旧菜单栏 surface 底色
-// 恰好衬出隔离环;渐变顶栏下青半环会没入同色背景。按设计稿 .logo(中缝/内圈
-// 取 var(--surface))以 surface 圆盘垫底——取 logo 位图内孔带(距心 0.3R,
-// PNG 该处 alpha=0)采样,应被垫为不透明的调色板 Window(=Surface 令牌)色。
-void BrandBadgeTest::logoBacksTransparentCoreWithSurfaceDisc() {
+// logo.png 的中缝/内孔是透明像素:垫中性圆底(绿白白、红黑近黑)。取内孔带
+// (距心约 0.3R,PNG 该处 alpha=0)采样,应为不透明的圆底色;换主题色即重渲。
+void BrandBadgeTest::logoSitsOnNeutralDiscFromTheme() {
     BrandBadge badge;
-    const QImage img = badge.logoPixmap().toImage()
-                           .convertToFormat(QImage::Format_ARGB32);
-    QVERIFY(!img.isNull());
-    const int cx = img.width() / 2, cy = img.height() / 2;
-    const QRgb gap = img.pixel(cx + int(img.width() * 0.15), cy);   // 内孔带
-    QVERIFY2(qAlpha(gap) == 255, "logo 内孔应有 surface 圆盘垫底(渐变顶栏隔离)");
-    const QColor want = badge.palette().color(QPalette::Window);
-    QVERIFY2(nearColor(gap, want.rgb(), 12), "垫盘色应取调色板 Window(=Surface)");
+    const auto holeColor = [&badge] {
+        const QImage img = badge.logoPixmap().toImage()
+                               .convertToFormat(QImage::Format_ARGB32);
+        const int cx = img.width() / 2, cy = img.height() / 2;
+        return img.pixel(cx + int(img.width() * 0.15), cy);   // 内孔带
+    };
+    QRgb gap = holeColor();
+    QVERIFY2(qAlpha(gap) == 255, "logo 内孔应有中性圆底");
+    QVERIFY2(nearColor(gap, qRgb(255, 255, 255), 12), "绿白默认白色圆底");
+    badge.setBadgeColors(QColor(0x0a, 0x0a, 0x0b), QColor(255, 255, 255, 64));
+    QCOMPARE(badge.discColor(), QColor(0x0a, 0x0a, 0x0b));
+    gap = holeColor();
+    QVERIFY2(nearColor(gap, qRgb(0x0a, 0x0a, 0x0b), 12), "红黑近黑圆底");
 }
 
 // F16/P58 回归:DevicePixelRatioChange 不经 changeEvent 派发(QWidget::event

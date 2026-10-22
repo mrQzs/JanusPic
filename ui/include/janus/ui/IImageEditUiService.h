@@ -31,8 +31,8 @@ public:
     virtual bool beginRegionSelection(double aspectRatio,
                                       std::function<void(const QRect&)> done) = 0;
 
-    // 片2「一体两面」：登记编辑对话框——任一登记窗口可见期间，应用主色
-    // 切品红编辑态（ThemeAccent::Editor），全部关闭/销毁后回看图青（Viewer）。
+    // 登记编辑对话框。新品牌每套主题只有一个强调族，打开编辑工具不换色
+    // （简报 §2.8 C），本调用不再切换主题强调族；保留供插件 ABI 兼容。
     // 空指针忽略；重复登记幂等。ABI 追加：保持尾部。
     virtual void adoptEditorDialog(QWidget* dialog) = 0;
 

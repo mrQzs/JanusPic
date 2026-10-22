@@ -3,6 +3,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
@@ -148,30 +149,38 @@ QPixmap chipThumb(const QImage& img, qreal dpr, const QColor& outline) {
 }
 }  // namespace
 
-// 自绘 Janus 双色徽标（左青右品红 + 内圈 surface + 中心双色点）。无 Q_OBJECT → 免 moc。
+// 欢迎页品牌标志:金属版 Logo(设计 Main 空窗口 120×120;简报:≥64px 用金属版),
+// 透明底,随主题舞台底色。母版 512px,按设备像素平滑缩放一次后缓存,DPR 变化
+// 时重建。无 Q_OBJECT → 免 moc。
 class LogoBadge : public QWidget {
 public:
-    explicit LogoBadge(QWidget* p = nullptr) : QWidget(p) { setFixedSize(76, 76); }
-    void setColors(const QColor& c, const QColor& m, const QColor& inner) {
-        m_c = c; m_m = m; m_in = inner; update();
+    explicit LogoBadge(QWidget* p = nullptr)
+        : QWidget(p), m_source(QStringLiteral(":/janus/brand/logo-metal.png")) {
+        setObjectName(QStringLiteral("stateLogo"));
+        setAccessibleName(QStringLiteral("JanusPic"));
+        setFixedSize(120, 120);
     }
 protected:
     void paintEvent(QPaintEvent*) override {
+        if (m_source.isNull()) return;
+        const qreal dpr = devicePixelRatioF();
+        const QSize px = (QSizeF(size()) * dpr).toSize();
+        if (m_cache.isNull() || m_cacheDpr != dpr || m_cacheSize != px) {
+            m_cache = m_source.scaled(px, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            m_cache.setDevicePixelRatio(dpr);
+            m_cacheDpr = dpr;
+            m_cacheSize = px;
+        }
         QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        p.setPen(Qt::NoPen);
-        const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
-        p.setBrush(m_c); p.drawPie(r, 90 * 16, 180 * 16);
-        p.setBrush(m_m); p.drawPie(r, -90 * 16, 180 * 16);
-        const qreal pad = r.width() * 0.22;
-        p.setBrush(m_in); p.drawEllipse(r.adjusted(pad, pad, -pad, -pad));
-        const qreal dpad = r.width() * 0.41;
-        const QRectF dot = r.adjusted(dpad, dpad, -dpad, -dpad);
-        p.setBrush(m_c); p.drawPie(dot, 90 * 16, 180 * 16);
-        p.setBrush(m_m); p.drawPie(dot, -90 * 16, 180 * 16);
+        const QSizeF logical = QSizeF(m_cache.size()) / dpr;
+        p.drawPixmap(QPointF((width() - logical.width()) / 2.0,
+                             (height() - logical.height()) / 2.0), m_cache);
     }
 private:
-    QColor m_c{0x1c, 0xa2, 0xc3}, m_m{0xc0, 0x3a, 0x86}, m_in{Qt::white};
+    QPixmap m_source;
+    QPixmap m_cache;
+    QSize   m_cacheSize;
+    qreal   m_cacheDpr = 0.0;
 };
 
 // 片1(设计 .load-preview):280×187 渐变占位块——装饰性硬编码色(同网格
@@ -387,7 +396,8 @@ QWidget* StateView::buildWelcomePage() {
     modeButtons->addWidget(m_dailyModeSkip);
     modeButtons->addStretch(1);
     modeCol->addLayout(modeButtons);
-    col->addWidget(modePrompt);
+    // 定宽卡片必须带对齐标志:列宽取最宽子项(最近 chips 行),无标志会贴列左缘。
+    col->addWidget(modePrompt, 0, Qt::AlignHCenter);
     connect(m_dailyModeStart, &QPushButton::clicked, this, [this] {
         setDailyModePromptVisible(false);
         emit dailyModeSelected();
@@ -428,7 +438,7 @@ QWidget* StateView::buildWelcomePage() {
     drow->addWidget(openDirBtn);
     drow->addStretch(1);
     col->addSpacing(8);
-    col->addWidget(drop);
+    col->addWidget(drop, 0, Qt::AlignHCenter);
     connect(openBtn, &QPushButton::clicked, this, &StateView::openRequested);
     connect(openDirBtn, &QPushButton::clicked, this, &StateView::openFolderRequested);
 
@@ -863,7 +873,7 @@ void StateView::applyTheme() {
                    ? m_ctx->services()->get<IThemeService>() : nullptr;
     QColor faint(0x8a, 0x8f, 0x98), hair(0xd8, 0xdb, 0xe0), danger(0xc0, 0x39, 0x2b),
            sunken(0xf1, 0xf2, 0xf4), surface(Qt::white),
-           cyan(0x1c, 0xa2, 0xc3), magenta(0xc0, 0x3a, 0x86),
+           cyan(0x52, 0xe4, 0xfc),
            text(0x2b, 0x2f, 0x36), muted(0x5f, 0x64, 0x69),
            hoverc(0xee, 0xf0, 0xf2), active(0xe4, 0xe8, 0xeb),
            hairSoft(0xdc, 0xde, 0xe0), raised(Qt::white),
@@ -874,8 +884,7 @@ void StateView::applyTheme() {
         danger  = ts->color(ThemeToken::Danger);
         sunken  = ts->color(ThemeToken::SurfaceSunken);
         surface = ts->color(ThemeToken::Surface);
-        cyan    = ts->color(ThemeToken::AccentCyan);
-        magenta = ts->color(ThemeToken::AccentMagenta);
+        cyan    = ts->color(ThemeToken::AccentCyan);   // accent.fill(主按钮/进度块)
         text    = ts->color(ThemeToken::Text);
         muted   = ts->color(ThemeToken::TextMuted);
         hoverc  = ts->color(ThemeToken::SurfaceHover);
@@ -885,8 +894,11 @@ void StateView::applyTheme() {
         accSoft  = ts->color(ThemeToken::AccentCyanSoft);
         accLine  = ts->color(ThemeToken::AccentCyanLine);
     }
-    if (m_logo) m_logo->setColors(cyan, magenta, surface);
-    if (m_spinner) m_spinner->setColor(cyan);          // 片1:conic 环 accent
+    // 强调字/图标/加载环用 accent.ink(青填充当图标只有 1.5:1)。
+    const QColor ink = ts ? janus::core::chromeColor(janus::core::ChromeToken::AccentInk,
+                                                     ts->mode())
+                          : QColor(0x00, 0x72, 0xa8);
+    if (m_spinner) m_spinner->setColor(ink);          // 片1:conic 环 accent
     if (m_loadPreview) m_loadPreview->setOutline(hair);
     // 片2:徽标配色——error 边=danger 30% 透明(设计 oklch …/0.3),
     // emptyf 用 faint 图标 + hairline 边。
@@ -907,7 +919,7 @@ void StateView::applyTheme() {
     m_chipOutline = hairSoft;
     // 片4:按钮三态 17px 图标(primary 随反白字,secondary/ghost muted)
     // 与 dropzone inbox 图标;dragOver 染色所需色存成员。
-    m_accent = cyan;
+    m_accent = ink;
     m_faint  = faint;
     QColor onAccent(0xf8, 0xfd, 0xfe), accHover(0x00, 0x83, 0xa6),
            accPress(0x00, 0x71, 0x94);
@@ -964,7 +976,7 @@ void StateView::applyTheme() {
         "#stateDailyModePrompt QLabel{background:transparent;}"
         "#stateDailyModeTitle{color:%5;font-size:%20;font-weight:600;}"
         "#stateDailyModeDescription{color:%1;font-size:%21;}"
-        "#stateDailyModeStart{background:%7;color:%14;border:0;border-radius:6px;"
+        "#stateDailyModeStart{background:%7;color:%14;border:1px solid %12;border-radius:6px;"
         "padding:8px 16px;font-size:%20;font-weight:500;}"
         "#stateDailyModeStart:hover{background:%15;}"
         "#stateDailyModeStart:pressed{background:%16;}"
@@ -1004,7 +1016,7 @@ void StateView::applyTheme() {
         // 片4(设计 .sbtn 三态):primary=accent 底反白字(hover/press 走
         // accent-hover/press);secondary=strong 边 raised 底;ghost=透明。
         "#stateOpenBtn,#stateRetryBtn,#stateOtherFolderBtn{background:%7;"
-        "color:%14;border:0;border-radius:6px;padding:9px 20px;"
+        "color:%14;border:1px solid %12;border-radius:6px;padding:9px 20px;"
         "font-size:%20;font-weight:500;}"
         "#stateOpenBtn:hover,#stateRetryBtn:hover,#stateOtherFolderBtn:hover{"
         "background:%15;}"
@@ -1026,7 +1038,7 @@ void StateView::applyTheme() {
         "#stateRecentTitle{color:%1;font-size:%22;}"
         "#stateRecentChip{border:1px solid %10;background:%11;color:%5;"
         "border-radius:16px;padding:6px 12px 6px 8px;font-size:%21;}"
-        "#stateRecentChip:hover{border:1px solid %12;background:%13;color:%7;}")
+        "#stateRecentChip:hover{border:1px solid %12;background:%13;color:%5;}")
         .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name(),
              muted.name(), cyan.name(), active.name(), hoverc.name())
         .arg(hairSoft.name(), raised.name(),

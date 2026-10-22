@@ -5,16 +5,19 @@
 
 namespace janus::plugin {
 
-// Light / dark surface palette.
+// Light / dark surface palette: Light = 「绿白」(metal cyan + white, default),
+// Dark = 「红黑」(metal crimson + black).
 enum class ThemeMode { Light, Dark };
 
-// Which brand accent drives interactive elements:
-//   Viewer = 青 (cyan, 看图态)   Editor = 品红 (magenta, 编辑态).
+// Kept for ABI compatibility. Each theme now has ONE accent family, so both
+// values resolve to the same colors (opening an editor no longer recolors).
 enum class ThemeAccent { Viewer, Editor };
 
-// Design tokens (subset needed to theme the app chrome; extended by later UI
-// plans). Keep `Count` last — tests assert its value to catch accidental edits.
-// Source of truth: design_handoff_januspic/tokens.css.
+// Design tokens (subset needed to theme the app chrome). Keep `Count` last —
+// tests assert its value to catch accidental edits. The AccentCyan* and
+// AccentMagenta* slots both resolve to the active theme's accent family
+// (cyan in 绿白, crimson in 红黑). Source of truth: UI 设计简报 §2.7 and the
+// B1-01 design-system board; values live in core/src/ThemeTokens.cpp.
 enum class ThemeToken {
     Stage,
     StageEdge,

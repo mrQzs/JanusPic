@@ -451,18 +451,26 @@ void TrayFlyoutPanel::paintEvent(QPaintEvent*) {
     p.setPen(QPen(kHudHairline, 1));
     p.drawPath(path);
 
-    // 品牌双色环 + 状态绿点(设计稿头部),画进 flyBrandDot 预留格。
+    // 品牌 Logo + 状态绿点(设计稿头部),画进 flyBrandDot 预留格。≤32px 用扁平版
+    // Logo(简报 §Logo,与标题栏徽标同源),不再自绘双色环。
     if (auto* dot = findChild<QWidget*>(QStringLiteral("flyBrandDot"))) {
         const QRectF r = QRectF(dot->geometry()).adjusted(2, 2, -2, -2);
+        const qreal dpr = devicePixelRatioF();
+        const QSize px = (r.size() * dpr).toSize();
+        if (m_brandLogo.isNull() || m_brandLogo.devicePixelRatio() != dpr
+            || m_brandLogo.width() != px.width()) {
+            const QPixmap source(QStringLiteral(":/janus/brand/logo.png"));
+            if (!source.isNull()) {
+                m_brandLogo = source.scaled(px, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                m_brandLogo.setDevicePixelRatio(dpr);
+            }
+        }
+        if (!m_brandLogo.isNull()) {
+            const QSizeF logical = QSizeF(m_brandLogo.size()) / dpr;
+            p.drawPixmap(QPointF(r.center().x() - logical.width() / 2.0,
+                                 r.center().y() - logical.height() / 2.0), m_brandLogo);
+        }
         p.setPen(Qt::NoPen);
-        // 左青右品红半环(近似设计稿 96° 分割渐变)。
-        p.setBrush(QColor(64, 171, 199));
-        p.drawPie(r, 90 * 16, 180 * 16);
-        p.setBrush(QColor(199, 64, 143));
-        p.drawPie(r, -90 * 16, 180 * 16);
-        p.setBrush(kHudBg);
-        p.drawEllipse(r.adjusted(r.width() * 0.26, r.height() * 0.26,
-                                 -r.width() * 0.26, -r.height() * 0.26));
         p.setBrush(kSuccess);
         const qreal d = r.width() * 0.28;
         p.drawEllipse(QRectF(r.right() - d * 0.7, r.top() - d * 0.1, d, d));

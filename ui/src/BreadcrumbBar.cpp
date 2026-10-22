@@ -130,7 +130,7 @@ void BreadcrumbBar::setArchiveContext(const QString& diskDir,
     QToolButton* arcBtn = addSegment(archiveName, /*current=*/inner.isEmpty());
     arcBtn->setProperty("janusCrumbArc", true);
     const QColor accent =
-        m_accent.isValid() ? m_accent : palette().color(QPalette::Highlight);
+        m_accent.isValid() ? m_accent : palette().color(QPalette::Link);   // accent.ink
     const int side = std::max(12, fontMetrics().height() - 4);
     arcBtn->setIcon(IconRepository::icon(QStringLiteral("archive"), accent, side));
     arcBtn->setIconSize(QSize(side, side));

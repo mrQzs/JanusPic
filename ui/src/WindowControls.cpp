@@ -40,10 +40,11 @@ WindowControls::WindowControls(QWidget* parent) : QWidget(parent) {
 }
 
 void WindowControls::relayout() {
-    // 自适应:按钮高度由字高派生(随 DPI/字号缩放),宽度约 1.55× 高。
-    const int h = std::max(24, fontMetrics().height() + 12);
-    const int w = h * 31 / 20;
-    const int icon = std::max(12, h - 14);
+    // B2-12:窗控占满 40 高标题栏、每个 46 宽,图标 10px。由字高派生
+    // (13px 基准字高≈18 → 40),随 DPI/字号缩放。
+    const int h = std::max(28, fontMetrics().height() + 22);
+    const int w = qRound(h * 46.0 / 40.0);
+    const int icon = std::max(10, qRound(h / 4.0));
     for (QToolButton* b : {m_min, m_max, m_close}) {
         if (!b) continue;
         b->setFixedSize(w, h);
@@ -54,7 +55,7 @@ void WindowControls::relayout() {
 void WindowControls::renderIcons() {
     const QColor c = m_fixedTint.isValid() ? m_fixedTint : m_color;
     // 悬停色经 QIcon::Active 生效:autoRaise 按钮悬停时样式取 Active 模式位图。
-    // 关闭键悬停底为 Danger 红(全局 QSS),深色叉不可读 → closeHover 单独取色。
+    // 关闭键悬停底随主题(绿白系统红 / 红黑白底,全局 QSS)→ closeHover 单独取叉色。
     const auto mk = [&](const QString& id, int px, const QColor& hover) {
         QIcon icon = IconRepository::icon(id, c, px);
         if (hover.isValid() && !icon.isNull())

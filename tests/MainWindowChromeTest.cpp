@@ -2,7 +2,6 @@
 // 插件菜单按功能分类子菜单收纳(降低顶层密度)。
 
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/MenuBarGradientPolicy.h"
 #include "janus/ui/ThemeService.h"
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/plugin/PluginManager.h"
@@ -11,6 +10,7 @@
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -94,33 +94,72 @@ private slots:
     void helpMenuHasSetDefaultViewerAction();
     void assocOnboardingHintGatesByConfig();
     void quickBarRerendersOnDprChange();
-    void menuBarChromeDarkOnLightZone();
-    void menuBarGradientStopsPolicy();
-    void menuBarGradientAnchorsToChromeOnResize();
-    void menuBarGradientReanchorsOnFontChange();
+    void menuBarChromeFollowsMetalBar();
+    void titleAndStatusBarsWearOppositeBrandMetals();
+    void quickBarMenuButtonsStayFlatWithChevronRoom();
 };
 
 namespace {
 
-// 菜单栏 per-widget 覆写里 #c6c9ce(浅区起点)的实际停靠比例;无覆写返回 -1。
-double appliedLightStart(ui::MainWindow& window) {
-    const QString qss = window.menuBar()->styleSheet();
-    const QRegularExpression re(QStringLiteral("stop:([0-9.]+) #c6c9ce"));
-    const auto m = re.match(qss);
-    return m.hasMatch() ? m.captured(1).toDouble() : -1.0;
+// 一行像素的平均色(金属栏横向渐变 + 拉丝,取整行均值判色族)。
+QColor rowAverage(const QImage& img, int y) {
+    qint64 r = 0, g = 0, b = 0;
+    const int w = img.width();
+    for (int x = 0; x < w; ++x) {
+        const QRgb px = img.pixel(x, y);
+        r += qRed(px); g += qGreen(px); b += qBlue(px);
+    }
+    return w > 0 ? QColor(int(r / w), int(g / w), int(b / w)) : QColor();
 }
 
-// 按当前几何期望的浅区起点(与 menuBarGradientStops 的 lightStart 规则一致)。
-// QMenuBar 角部件几何惰性更新:先 actionGeometry 强制 updateGeometries
-// (产品代码同路径),否则字体变化后读到陈旧位置,期望值与陈旧覆写恒等(假绿)。
-double expectedLightStart(ui::MainWindow& window) {
-    QMenuBar* bar = window.menuBar();
-    QWidget* corner = bar->cornerWidget(Qt::TopRightCorner);
-    if (!corner || bar->width() <= 0) return -1.0;
-    if (!bar->actions().isEmpty())
-        bar->actionGeometry(bar->actions().constLast());
-    const double frac = double(corner->geometry().left()) / bar->width();
-    return qMin(0.50, qMax(0.18, frac - 0.02));
+// 金属青(#52E4FC→#20C1F6):蓝绿高、红低;金属绯(#9E0547→#B60651):红高、绿近零。
+bool isCyanMetal(const QColor& c) {
+    return c.blue() > 200 && c.green() > 170 && c.red() < 140;
+}
+bool isCrimsonMetal(const QColor& c) {
+    return c.red() > 140 && c.green() < 50 && c.blue() > 50 && c.blue() < 120;
+}
+
+// 主工具栏下拉键像素检查。键身底色取左内边距处;中线 ±4px 内与底色灰度差 > 60
+// 的列记为「墨」列,最右一段墨列即 chevron:须落在右侧 26px 预留区内,且与左侧
+// 文字之间至少隔 3px 空列(原生绘制把箭头压在末字上)。flat 时键身底色须等于
+// 工具栏 chrome(原生绘制在 chrome 底上露出一块白框)。返回空串表示通过。
+QString menuButtonDefect(QToolBar* bar, QToolButton* button, const QColor& chrome, bool flat) {
+    const QImage img = bar->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    const qreal dpr = img.devicePixelRatio();
+    const QRect r(qRound(button->x() * dpr), qRound(button->y() * dpr),
+                  qRound(button->width() * dpr), qRound(button->height() * dpr));
+    const QString name = button->objectName();
+    const int cy = r.center().y();
+    const QColor bg = img.pixelColor(r.left() + qRound(3 * dpr), cy);
+    if (flat && (qAbs(bg.red() - chrome.red()) > 6 || qAbs(bg.green() - chrome.green()) > 6
+                 || qAbs(bg.blue() - chrome.blue()) > 6))
+        return QStringLiteral("%1 键身 %2,应与工具栏 %3 一致").arg(name, bg.name(), chrome.name());
+    const int bgGray = qGray(bg.rgb());
+    const int reach = qRound(4 * dpr);
+    QList<bool> inked;
+    for (int x = r.left(); x <= r.right(); ++x) {
+        bool any = false;
+        for (int y = cy - reach; y <= cy + reach && !any; ++y)
+            any = qAbs(qGray(img.pixel(x, y)) - bgGray) > 60;
+        inked << any;
+    }
+    int end = int(inked.size()) - 1 - qRound(3 * dpr);   // 跳过右描边 / 焦点环
+    while (end >= 0 && !inked[end]) --end;
+    if (end < 0) return QStringLiteral("%1 找不到 chevron").arg(name);
+    int start = end;
+    while (start > 0 && inked[start - 1]) --start;
+    const int fromRight = int(inked.size()) - start;
+    if (fromRight > qRound(26 * dpr))
+        return QStringLiteral("%1 最右墨段起于距右缘 %2px,chevron 不在右侧预留区")
+            .arg(name).arg(fromRight);
+    int gap = 0;
+    int x = start - 1;
+    for (; x >= 0 && !inked[x]; --x) ++gap;
+    if (x < 0) return QStringLiteral("%1 chevron 左侧没有文字").arg(name);
+    if (gap < qRound(3 * dpr))
+        return QStringLiteral("%1 chevron 与文字只隔 %2px").arg(name).arg(gap);
+    return {};
 }
 
 }  // namespace
@@ -146,19 +185,31 @@ bool iconHasStroke(const QIcon& icon, const QSize& size, QIcon::Mode mode,
 bool isWhitePx(QRgb px) {
     return qRed(px) >= 250 && qGreen(px) >= 250 && qBlue(px) >= 250;
 }
-// 深描边:金属渐变右浅区前景(#2a2c31 一族,近黑)。
+// 深描边:绿白金属栏墨色(#06222B 一族,近黑)。
 bool isDarkPx(QRgb px) {
     return qRed(px) <= 80 && qGreen(px) <= 80 && qBlue(px) <= 80;
 }
 
 }  // namespace
 
-// Daily tools live on the theme-aware toolbar; window controls remain on the
-// light end of the metallic menu bar and retain their fixed dark foreground.
-void MainWindowChromeTest::menuBarChromeDarkOnLightZone() {
-    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeWhite"));
+// Daily tools live on the theme-aware toolbar; window controls take the metal
+// bar ink: 绿白 dark ink #06222B with a white × on the red hover, 红黑 white
+// ink with a crimson × on the white hover (B2-12).
+void MainWindowChromeTest::menuBarChromeFollowsMetalBar() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeMetal"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
+    const auto originalPalette = qApp->palette();
+    const QString originalStyle = qApp->styleSheet();
+    ui::ThemeService theme(&cfg, ctx.eventBus());
+    theme.setMode(plugin::ThemeMode::Light);
+    ctx.services()->registerService<plugin::IThemeService>(&theme);
+    const auto restore = qScopeGuard([&] {
+        ctx.services()->unregisterService<plugin::IThemeService>();
+        qApp->setStyleSheet(originalStyle);
+        qApp->setPalette(originalPalette);
+    });
+    theme.apply();
     ui::MainWindow window(&ctx);
 
     auto* open = window.findChild<QToolButton*>(QStringLiteral("qbOpen"));
@@ -174,93 +225,148 @@ void MainWindowChromeTest::menuBarChromeDarkOnLightZone() {
     auto* close = window.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
     QVERIFY(close);
     QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Normal, isDarkPx),
-             "窗控图标常态应为深色描边(右浅区固定 tint)");
+             "绿白:窗控图标为栏墨色 #06222B");
     QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Active, isWhitePx),
-             "关闭键悬停(Active)应为白色描边(Danger 红底白叉)");
+             "绿白:关闭键悬停为系统红底白叉");
+
+    theme.setMode(plugin::ThemeMode::Dark);
+    QCoreApplication::processEvents();
+    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Normal, isWhitePx),
+             "红黑:窗控图标为白色栏墨");
+    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Active,
+                           [](QRgb px) {
+        return qRed(px) > 140 && qGreen(px) < 60 && qBlue(px) > 40 && qBlue(px) < 130;
+    }), "红黑:关闭键悬停为白底绯叉(系统红与绯栏只有 1.2:1)");
 #endif
 }
 
-// 金属渐变停靠点决策纯函数(Codex 复核中级项):宽窗回落设计字面量
-// 0.32/0.42/0.50;窗口收窄时浅区起点锚到右簇左缘、深区终点为菜单让位,
-// 保证右簇深色图标恒落浅底、菜单白字尽量留深底。
-void MainWindowChromeTest::menuBarGradientStopsPolicy() {
-    using ui::menuBarGradientStops;
-    // 宽窗:菜单区 15%、右簇 69% 起 → 三停靠点即设计字面量。
-    auto s = menuBarGradientStops(0.15, 0.69);
-    QCOMPARE(s.darkEnd, 0.32);
-    QCOMPARE(s.lightStart, 0.50);
-    QVERIFY(qAbs(s.mid - 0.42) < 1e-9);
-    // 中等宽:右簇 51.7% 起 → 浅区起点前移到簇缘留 2% 余量,深区随菜单延伸。
-    s = menuBarGradientStops(0.41, 0.517);
-    QVERIFY(qAbs(s.lightStart - 0.497) < 1e-9);
-    QVERIFY(qAbs(s.darkEnd - 0.42) < 1e-9);
-    QVERIFY(s.darkEnd < s.mid && s.mid < s.lightStart);
-    // 窄窗(菜单区与右簇重叠):浅区仍锚簇缘,深区被压到过渡带之前。
-    s = menuBarGradientStops(0.50, 0.41);
-    QVERIFY(qAbs(s.lightStart - 0.39) < 1e-9);
-    QVERIFY(s.darkEnd <= s.lightStart - 0.06 + 1e-9);
-    QVERIFY(s.darkEnd < s.mid && s.mid < s.lightStart);
-    // 越界输入夹取,不产生非法序。
-    s = menuBarGradientStops(-1.0, 2.0);
-    QCOMPARE(s.darkEnd, 0.32);
-    QCOMPARE(s.lightStart, 0.50);
-}
-
-// 行为:窗口 resize 后 MainWindow 以 per-widget QSS 覆写菜单栏渐变,浅区
-// 起点跟随右簇实际左缘(±2% 量化误差);窄窗下右簇图标不再落进暗区。
-void MainWindowChromeTest::menuBarGradientAnchorsToChromeOnResize() {
-    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeGrad"));
+// B1-01 规则 1:标题栏用本主题品牌色,状态栏用另一种品牌色——绿白青/绯、
+// 红黑绯/青;切主题即时换材质。
+void MainWindowChromeTest::titleAndStatusBarsWearOppositeBrandMetals() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeBars"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
+    const auto originalPalette = qApp->palette();
+    const QString originalStyle = qApp->styleSheet();
+    ui::ThemeService theme(&cfg, ctx.eventBus());
+    theme.setMode(plugin::ThemeMode::Light);
+    ctx.services()->registerService<plugin::IThemeService>(&theme);
+    const auto restore = qScopeGuard([&] {
+        ctx.services()->unregisterService<plugin::IThemeService>();
+        qApp->setStyleSheet(originalStyle);
+        qApp->setPalette(originalPalette);
+    });
+    theme.apply();
     ui::MainWindow window(&ctx);
-    window.resize(1600, 900);
+    window.resize(1200, 800);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QTest::qWait(50);   // 0 定时器合并的渐变更新排水
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));   // 失焦会叠一层洗色
+    window.statusBar()->showMessage(QString());
 
-    double got = appliedLightStart(window);
-    QVERIFY2(got >= 0, "宽窗下也应有 per-widget 渐变覆写");
-    QVERIFY2(qAbs(got - expectedLightStart(window)) <= 0.02 + 1e-9,
-             qPrintable(QStringLiteral("宽窗浅区起点 %1 vs 期望 %2")
-                        .arg(got).arg(expectedLightStart(window))));
+    const auto sample = [](QWidget* bar) {
+        const QImage img = bar->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        return rowAverage(img, img.height() / 2);
+    };
+    QColor title = sample(window.menuBar());
+    QColor status = sample(window.statusBar());
+    QVERIFY2(isCyanMetal(title), qPrintable(QStringLiteral("绿白标题栏应为金属青,实为 %1")
+                                                .arg(title.name())));
+    QVERIFY2(isCrimsonMetal(status), qPrintable(QStringLiteral("绿白状态栏应为金属绯,实为 %1")
+                                                    .arg(status.name())));
+    const QByteArray snapDir = qgetenv("JANUS_SNAP_DIR");
+    if (!snapDir.isEmpty())
+        window.grab().save(QString::fromLocal8Bit(snapDir) + QStringLiteral("/metal-bars-light.png"));
 
-    window.resize(900, 640);
-    QTest::qWait(50);
-    got = appliedLightStart(window);
-    QVERIFY2(got >= 0, "窄窗下应有 per-widget 渐变覆写");
-    QVERIFY2(qAbs(got - expectedLightStart(window)) <= 0.02 + 1e-9,
-             qPrintable(QStringLiteral("窄窗浅区起点 %1 vs 期望 %2")
-                        .arg(got).arg(expectedLightStart(window))));
+    // 投影 / 光晕只落在界面框架上:收起主工具栏后标题栏下方是画布 → 不投;
+    // 收起缩略图坞后状态栏上方是画布 → 不投(画布舞台无彩)。
+    const auto castBelow = [&window](QWidget* bar, bool below) -> QWidget* {
+        for (QWidget* w : window.findChildren<QWidget*>(QStringLiteral("metalBarCast"))) {
+            const bool isBelow = w->geometry().top() > bar->geometry().top();
+            if (isBelow == below) return w;
+        }
+        return nullptr;
+    };
+    QWidget* titleCast = castBelow(window.menuBar(), true);
+    auto* quickBar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    QVERIFY(titleCast && quickBar);
+    QTRY_VERIFY2(titleCast->isVisible(), "标题栏下是主工具栏:投影");
+    quickBar->hide();
+    QTRY_VERIFY2(!titleCast->isVisible(), "标题栏下是画布:不投影");
+    quickBar->show();
+    QTRY_VERIFY(titleCast->isVisible());
+
+    theme.setMode(plugin::ThemeMode::Dark);
+    QCoreApplication::processEvents();
+    title = sample(window.menuBar());
+    status = sample(window.statusBar());
+    QVERIFY2(isCrimsonMetal(title), qPrintable(QStringLiteral("红黑标题栏应为金属绯,实为 %1")
+                                                   .arg(title.name())));
+    QVERIFY2(isCyanMetal(status), qPrintable(QStringLiteral("红黑状态栏应为金属青,实为 %1")
+                                                 .arg(status.name())));
+    if (!snapDir.isEmpty())
+        window.grab().save(QString::fromLocal8Bit(snapDir) + QStringLiteral("/metal-bars-dark.png"));
+
+    // 窗口失焦(B2-12):两条栏叠一层(红黑黑 30%)——整体变暗但保留品牌色。
+    QWidget other;
+    other.resize(200, 120);
+    other.show();
+    other.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&other));
+    QTRY_VERIFY(!window.isActiveWindow());
+    QCoreApplication::processEvents();
+    const QColor dimTitle = sample(window.menuBar());
+    QVERIFY2(dimTitle.red() < title.red() && dimTitle.red() > dimTitle.green() * 3,
+             qPrintable(QStringLiteral("失焦标题栏应变暗且仍为金属绯:%1 → %2")
+                            .arg(title.name(), dimTitle.name())));
+    if (!snapDir.isEmpty())
+        window.grab().save(QString::fromLocal8Bit(snapDir) + QStringLiteral("/metal-bars-inactive.png"));
 }
 
-// Codex 复核(修正片二轮,中级,实证不复现但留防御):字体缩放理论上只发
-// FontChange 不发窗口 resize,锚点可能滞留;实测全局 QSS font-size 钉死
-// 字号且应用级样式表禁用字体传播,chrome 几何根本不动。本用例作不变量
-// 守护:字体事件后覆写仍须与实际几何一致——未来若放开钉死(字体真开始
-// 传播)而 FontChange 分支缺重锚,此断言即红。窗口级 setFont 不污染全局。
-void MainWindowChromeTest::menuBarGradientReanchorsOnFontChange() {
-    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeGradFont"));
+// 用户反馈(2026-10-22):「日常看图」「更多」下拉键箭头压住末字、底下一块白框。
+// QSS 接管后两键无填充、chevron 垂直居中贴右并与文字留空;「编辑」的 chevron
+// 同样从右下角移到右侧居中。绿白 / 红黑各验一遍(chevron 按主题换预着色资源)。
+void MainWindowChromeTest::quickBarMenuButtonsStayFlatWithChevronRoom() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeMenuButtons"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
+    const auto originalPalette = qApp->palette();
+    const QString originalStyle = qApp->styleSheet();
+    ui::ThemeService theme(&cfg, ctx.eventBus());
+    theme.setMode(plugin::ThemeMode::Light);
+    ctx.services()->registerService<plugin::IThemeService>(&theme);
+    const auto restore = qScopeGuard([&] {
+        ctx.services()->unregisterService<plugin::IThemeService>();
+        qApp->setStyleSheet(originalStyle);
+        qApp->setPalette(originalPalette);
+    });
+    theme.apply();
     ui::MainWindow window(&ctx);
-    window.resize(900, 640);   // 窄窗:lightStart 直接跟随簇缘,位移可观测
+    window.resize(1200, 800);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QTest::qWait(50);
-    QVERIFY(appliedLightStart(window) >= 0);
+    auto* bar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    QVERIFY(bar);
 
-    QFont f = window.font();
-    if (f.pointSizeF() > 0)   // 字体翻倍 → 窗控/菜单显著加宽;offscreen 默认
-        f.setPointSizeF(f.pointSizeF() * 2.0);   // 字体可能是 pixelSize 型,分道处理
-    else
-        f.setPixelSize(qMax(1, f.pixelSize()) * 2);
-    window.setFont(f);
-    QTest::qWait(120);   // FontChange 级联 + 0 定时器排水
-
-    const double got = appliedLightStart(window);
-    QVERIFY2(qAbs(got - expectedLightStart(window)) <= 0.02 + 1e-9,
-             qPrintable(QStringLiteral("字体变化后浅区起点 %1 应跟随新几何 %2")
-                        .arg(got).arg(expectedLightStart(window))));
+    for (plugin::ThemeMode mode : {plugin::ThemeMode::Light, plugin::ThemeMode::Dark}) {
+        theme.setMode(mode);
+        QCoreApplication::processEvents();
+        const QColor chrome = core::chromeColor(core::ChromeToken::Chrome, mode);
+        // 设计 44 高;启动时与换主题后一致(QToolBarLayout 边距须在命名后重取)。
+        QVERIFY2(qAbs(bar->height() - 44) <= 1,
+                 qPrintable(QStringLiteral("工具栏高 %1,设计 44").arg(bar->height())));
+        for (const char* name : {"qbMode", "qbMore", "qbEdit"}) {
+            auto* button = window.findChild<QToolButton*>(QLatin1String(name));
+            QVERIFY2(button && button->isVisible(), name);
+            const QString defect = menuButtonDefect(bar, button, chrome,
+                                                    qstrcmp(name, "qbEdit") != 0);
+            QVERIFY2(defect.isEmpty(), qPrintable(defect));
+        }
+        if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty())
+            bar->grab().save(QString::fromLocal8Bit(dir) + (mode == plugin::ThemeMode::Light
+                ? QStringLiteral("/quick-bar-light.png") : QStringLiteral("/quick-bar-dark.png")));
+    }
 }
 
 // F16/P58 回归:运行期 DPR 升高(热插更高 DPI 屏/系统缩放调高)须重渲顶栏快捷条
@@ -331,9 +437,10 @@ void MainWindowChromeTest::brandBadgeInMenuBarLeftCorner() {
     QVERIFY(corner);                                          // 左角有品牌徽标
     QCOMPARE(corner->objectName(), QStringLiteral("brandBadge"));
     auto* j = corner->findChild<QLabel*>(QStringLiteral("brandJanus"));
-    auto* p = corner->findChild<QLabel*>(QStringLiteral("brandPic"));
-    QVERIFY(j && p);
-    QCOMPARE(j->text() + p->text(), QStringLiteral("JanusPic"));
+    auto* sub = corner->findChild<QLabel*>(QStringLiteral("brandSub"));
+    QVERIFY(j && sub);
+    QCOMPARE(j->text(), QStringLiteral("JanusPic"));
+    QCOMPARE(sub->text(), QStringLiteral("双鉴"));
 }
 
 void MainWindowChromeTest::quickBarBelowMenuBar() {

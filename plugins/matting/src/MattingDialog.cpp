@@ -244,7 +244,7 @@ protected:
         painter.drawRect(target.adjusted(0, 0, -1, -1));
 
         if (m_pickEnabled && target.contains(m_hover)) {
-            const QColor accent = palette().color(QPalette::Highlight);
+            const QColor accent = palette().color(QPalette::Accent);   // accent.ring
             painter.setPen(QPen(accent, 2));
             painter.drawEllipse(m_hover, 8, 8);
             painter.drawLine(m_hover + QPoint(-12, 0), m_hover + QPoint(-5, 0));

@@ -1804,16 +1804,6 @@
         <source></source>
         <translation>Close</translation>
     </message>
-    <message id="浅色">
-        <location filename="../ui/src/SettingsDialog.cpp" line="569"/>
-        <source></source>
-        <translation>light color</translation>
-    </message>
-    <message id="深色">
-        <location filename="../ui/src/SettingsDialog.cpp" line="572"/>
-        <source></source>
-        <translation>Dark color</translation>
-    </message>
     <message id="跟随系统">
         <location filename="../ui/src/SettingsDialog.cpp" line="623"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1196"/>
@@ -1834,26 +1824,6 @@
         <location filename="../ui/src/SettingsDialog.cpp" line="761"/>
         <source></source>
         <translation>Theme</translation>
-    </message>
-    <message id="品牌强调色锚点">
-        <location filename="../ui/src/SettingsDialog.cpp" line="801"/>
-        <source></source>
-        <translation>Brand accent color anchor point</translation>
-    </message>
-    <message id="固定的语义双色,不可更改以保持识别一致。">
-        <location filename="../ui/src/SettingsDialog.cpp" line="802"/>
-        <source></source>
-        <translation>Fixed semantic two-color, cannot be changed to maintain consistent recognition.</translation>
-    </message>
-    <message id="看图 · 青">
-        <location filename="../ui/src/SettingsDialog.cpp" line="804"/>
-        <source></source>
-        <translation>Viewer · Cyan</translation>
-    </message>
-    <message id="编辑 · 品红">
-        <location filename="../ui/src/SettingsDialog.cpp" line="806"/>
-        <source></source>
-        <translation>Editor · Magenta</translation>
     </message>
     <message id="界面字号缩放">
         <location filename="../ui/src/SettingsDialog.cpp" line="808"/>
@@ -2131,11 +2101,6 @@
         <location filename="../ui/src/MainWindow.cpp" line="1341"/>
         <source></source>
         <translation>JanusPic %1 is available (current: %2).%3Go to the download page?</translation>
-    </message>
-    <message id="「一体两面」配色在任意主题下恒定:青为看图态,品红为编辑态。">
-        <location filename="../ui/src/SettingsDialog.cpp" line="762"/>
-        <source></source>
-        <translation>The “two sides in one” colors stay fixed in every theme: cyan for viewing and magenta for editing.</translation>
     </message>
     <message id="使用 Direct3D 11 绘制静态图片和分层大图；其他图片自动使用软件渲染。开启后重启软件生效。">
         <location filename="../ui/src/SettingsDialog.cpp" line="988"/>
@@ -10664,6 +10629,46 @@ Browse images by folder; double-click to open them in the viewer.</translation>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="1663"/>
         <source>%1 剩余 %2 GB</source>
         <translation>%1 Remaining %2 GB</translation>
+    </message>
+    <message id="双鉴">
+        <location filename="../ui/src/BrandBadge.cpp" line="28"/>
+        <source></source>
+        <translation>双鉴</translation>
+    </message>
+    <message id="状态栏">
+        <location filename="../ui/src/JanusStatusBar.cpp" line="37"/>
+        <source></source>
+        <translation>Status bar</translation>
+    </message>
+    <message id="缩放 %1%">
+        <location filename="../ui/src/JanusStatusBar.cpp" line="146"/>
+        <source></source>
+        <translation>Zoom %1%</translation>
+    </message>
+    <message id="绿白">
+        <location filename="../ui/src/SettingsDialog.cpp" line="567"/>
+        <source></source>
+        <translation>Cyan &amp; White</translation>
+    </message>
+    <message id="白底配金属青,如明镜">
+        <location filename="../ui/src/SettingsDialog.cpp" line="569"/>
+        <source></source>
+        <translation>White with metallic cyan, like a mirror</translation>
+    </message>
+    <message id="红黑">
+        <location filename="../ui/src/SettingsDialog.cpp" line="571"/>
+        <source></source>
+        <translation>Crimson &amp; Black</translation>
+    </message>
+    <message id="黑底配金属绯,如熔炉">
+        <location filename="../ui/src/SettingsDialog.cpp" line="573"/>
+        <source></source>
+        <translation>Black with metallic crimson, like a forge</translation>
+    </message>
+    <message id="随 Windows 浅色 / 深色切换">
+        <location filename="../ui/src/SettingsDialog.cpp" line="625"/>
+        <source></source>
+        <translation>Switches with Windows light / dark mode</translation>
     </message>
 </context>
 </TS>

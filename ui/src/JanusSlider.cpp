@@ -126,7 +126,9 @@ void JanusSlider::paintEvent(QPaintEvent*) {
     const QPalette::ColorGroup grp =
         isEnabled() ? QPalette::Normal : QPalette::Disabled;
     const QPalette& pal = palette();
-    const QColor accent = pal.color(grp, QPalette::Highlight);
+    // B10 SL:填充、焦点环与滑钮描边取 accent.ring(Accent)——绿白的青填充
+    // 在白底上只有 1.5:1,细轨与滑钮边须用深一阶的环色。
+    const QColor accent = pal.color(grp, QPalette::Accent);
     const QColor raised = pal.color(grp, QPalette::Base);
     const QColor trackColor = mixColor(pal.color(grp, QPalette::Window),
                                        pal.color(grp, QPalette::WindowText),
@@ -195,11 +197,11 @@ void JanusSlider::paintEvent(QPaintEvent*) {
         p.drawEllipse(QPointF(vx, cy), knobR + 2.0, knobR + 2.0);
     }
 
-    // 滑钮:Solid=实心强调 + 2px 浅底描边(设置族);Outline=浅底 + 1.5px
-    // 强调描边(编辑族)。
+    // 滑钮:Solid = 白底 + 1.5px 环色描边(设置族,B10 SL);Outline = 浅底
+    // + 环色描边(编辑族)。
     if (m_knobStyle == KnobStyle::Solid) {
-        p.setPen(QPen(raised, qMax<qreal>(1.5, fh * 0.11)));
-        p.setBrush(accent);
+        p.setPen(QPen(accent, qMax<qreal>(1.5, fh * 0.083)));
+        p.setBrush(QColor(255, 255, 255));
     } else {
         p.setPen(QPen(accent, qMax<qreal>(1.2, fh * 0.083)));
         p.setBrush(raised);

@@ -9,7 +9,8 @@
 #include "SlideshowController.h"
 #include "SlideshowImageLoader.h"
 #include "SlideshowMusicController.h"
-#include "janus/core/ThemeTokens.h"   // S-SLIDE 片1:HUD 选中态取青锚点
+#include "janus/core/ThemeTokens.h"   // HUD 选中态取画布浮层强调色
+#include <QGuiApplication>
 #include "janus/plugin/IFavoritesService.h"
 #include <QCloseEvent>
 #include <QFileInfo>
@@ -36,6 +37,15 @@
 namespace janus::ui {
 
 namespace {
+
+// 放映 HUD 在深色浮层上:强调色取 overlay.accent(绿白青 #52E4FC、红黑亮绯
+// #FF4F9D),按应用调色板明暗判当前主题(本窗不持主题服务)。
+QColor overlayAccent() {
+    const bool dark = QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
+    return janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                    dark ? janus::plugin::ThemeMode::Dark
+                                         : janus::plugin::ThemeMode::Light);
+}
 constexpr const char* kDarkBg = "#05070a";
 
 int hudUnit(const QWidget* window) {
@@ -522,9 +532,7 @@ void SlideshowWindow::buildSettingsPopover() {
     pop.setColor(QPalette::Window, dark);
     pop.setColor(QPalette::WindowText, QColor(0xe8, 0xea, 0xee));
     pop.setColor(QPalette::Base, dark);
-    pop.setColor(QPalette::Highlight,
-                 janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyan,
-                                         janus::plugin::ThemeMode::Dark));
+    pop.setColor(QPalette::Highlight, overlayAccent());
     pop.setColor(QPalette::HighlightedText, QColor(0x14, 0x18, 0x1d));
     m_setPop->setPalette(pop);
 
@@ -958,10 +966,7 @@ SlideshowSettings SlideshowWindow::currentSettings() const {
 void SlideshowWindow::setHudIcon(QPushButton* b, const QString& id,
                                  bool accent) {
     const int px = hudUnit(this);   // 设计 .i 18 @ fm≈18
-    const QColor color = accent
-        ? janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyan,
-                                  janus::plugin::ThemeMode::Dark)
-        : QColor(0xc9, 0xcd, 0xd4);
+    const QColor color = accent ? overlayAccent() : QColor(0xc9, 0xcd, 0xd4);
     b->setIcon(IconRepository::icon(id, color, px));
     b->setIconSize(QSize(px, px));
 }

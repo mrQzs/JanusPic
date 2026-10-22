@@ -2,6 +2,7 @@
 #include "CommandPalette.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
@@ -58,8 +59,9 @@ const char* headerIconId(const QString& title) {
 struct PaletteColors {
     QColor text       = QColor(0x20, 0x22, 0x26);
     QColor textFaint  = QColor(0x8a, 0x8f, 0x98);
-    QColor accent     = QColor(0x1c, 0xa2, 0xc3);
-    QColor accentSoft = QColor(0xe4, 0xf3, 0xf7);
+    QColor accent     = QColor(0x00, 0x72, 0xa8);   // accent.ink:选中标题、命中字、选中标
+    QColor accentFill = QColor(0x52, 0xe4, 0xfc);   // accent.fill:选中行图标块
+    QColor accentSoft = QColor(0xdd, 0xf7, 0xfc);
     QColor onAccent   = QColor(0xff, 0xff, 0xff);
     QColor sunken     = QColor(0xf1, 0xf2, 0xf4);
     QColor hairline   = QColor(0xe2, 0xe4, 0xe8);
@@ -152,7 +154,7 @@ public:
         // 图标块
         const QRect tile(r.left() + 14, r.center().y() - 15, 30, 30);
         p->setPen(QPen(c.hairline, 1));
-        p->setBrush(sel ? c.accent : c.sunken);
+        p->setBrush(sel ? c.accentFill : c.sunken);
         p->drawRoundedRect(tile, 6, 6);
         const QIcon ic = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
         if (!ic.isNull()) {
@@ -485,17 +487,20 @@ void CommandPalette::applyTheme() {
         auto C = [&](ThemeToken t) { return ts->color(t); };
         g_colors.text       = C(ThemeToken::Text);
         g_colors.textFaint  = C(ThemeToken::TextFaint);
-        g_colors.accent     = C(ThemeToken::AccentCyan);
+        // 强调字(选中标题/命中/模式胶囊)用 accent.ink;青填充当字只有 1.5:1。
+        g_colors.accent     = janus::core::chromeColor(janus::core::ChromeToken::AccentInk,
+                                                       ts->mode());
+        g_colors.accentFill = C(ThemeToken::AccentCyan);
         g_colors.accentSoft = C(ThemeToken::AccentCyanSoft);
         g_colors.onAccent   = C(ThemeToken::TextOnAccent);
         g_colors.sunken     = C(ThemeToken::SurfaceSunken);
         g_colors.hairline   = C(ThemeToken::Hairline);
         const QColor raised  = C(ThemeToken::SurfaceRaised);
-        const QColor stage   = C(ThemeToken::StageEdge);
         const QColor accLine = C(ThemeToken::AccentCyanLine);
         const QColor surface = C(ThemeToken::Surface);
         const QColor muted   = C(ThemeToken::TextMuted);
-        m_scrim = QColor(stage.red(), stage.green(), stage.blue(), 150);
+        // 命令面板遮罩 overlay.scrim(绿白黑 40%、红黑黑 55%)。
+        m_scrim = janus::core::chromeColor(janus::core::ChromeToken::Scrim, ts->mode());
         // 片1:本地钉字号按应用字号缩放派生(S-STATES 同款口径);设计
         // 搜索框 20px、pill/chip 11px。accent-soft/line 暗色为半透明 →
         // HexArgb。

@@ -3,5 +3,13 @@
 <RCC>
   <qresource prefix="/janus">
     <file alias="dock-check.svg">dock-check.svg</file>
+    <!-- 绿白:青填充上白勾只有 1.5:1,勾色改填充上的字色 #06222B。 -->
+    <file alias="dock-check-ink.svg">dock-check-ink.svg</file>
+    <!-- 主工具栏下拉键 chevron(设计 12px M6 9l6 6 6-6):faint = 模式选择器
+         (text3),ink = 「更多」/「编辑」(正文色);各分绿白 / 红黑两色。 -->
+    <file alias="chevron-faint.svg">chevron-faint.svg</file>
+    <file alias="chevron-faint-dark.svg">chevron-faint-dark.svg</file>
+    <file alias="chevron-ink.svg">chevron-ink.svg</file>
+    <file alias="chevron-ink-dark.svg">chevron-ink-dark.svg</file>
   </qresource>
 </RCC>

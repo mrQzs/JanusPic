@@ -8,7 +8,6 @@ set(_public_headers
     include/janus/ui/IThumbnailStripUiService.h
     include/janus/ui/IDocumentChangeUiService.h
     include/janus/ui/MainWindow.h
-    include/janus/ui/MenuBarGradientPolicy.h
     include/janus/ui/ThemeService.h
 )
 
@@ -38,7 +37,8 @@ set(_sources
     src/BrandBadge.h
     src/GpuProbe.cpp
     src/IconRepository.cpp
-    src/MenuBarGradientPolicy.cpp
+    src/MetalBar.cpp
+    src/MetalBar.h
     src/WindowControls.cpp
     src/WindowControls.h
     src/DockToggleHandle.cpp

@@ -338,7 +338,9 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
     const QColor base = palette().color(QPalette::Base);
     const QColor altBase = palette().color(QPalette::AlternateBase);
     const QColor text = palette().color(QPalette::WindowText);
-    const QColor highlight = palette().color(QPalette::Highlight);
+    const QColor highlight = palette().color(QPalette::Highlight);   // accent.fill(选中格底弱洗)
+    const QColor ring = palette().color(QPalette::Accent);           // accent.ring:悬停/选中描边
+    const QColor ink = palette().color(QPalette::Link);              // accent.ink:文件夹图标、评分点
     // 复核中:尊重脏区——hover 局部失效时只重绘旧/新两格,不再整屏。
     const QRect dirty = ev->rect();
     p.fillRect(dirty, base);
@@ -429,7 +431,7 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     p.fillRect(thumbRect, altBase);
                     const qreal iconEdge = thumbRect.width() * 0.46;
                     const qreal fscale = iconEdge / 24.0;
-                    QColor fcolor = highlight;
+                    QColor fcolor = ink;
                     fcolor.setAlpha(230);
                     p.save();
                     p.setRenderHint(QPainter::Antialiasing);
@@ -484,14 +486,14 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                 // S-BROWSE 片3 hover 描边(设计 outline accent-line):
                 // 选中优先覆盖。
                 if (e.path == m_hoverPath && !selected) {
-                    QColor line = highlight;
+                    QColor line = ring;
                     line.setAlpha(120);
                     p.setPen(QPen(line, 1));
                     p.drawRect(thumbRect.adjusted(0, 0, -1, -1));
                 }
                 // 选中描边:adjusted(1,1,-1,-1) 内缩 1px,避免描边在单元边缘被裁剪
                 if (selected) {
-                    p.setPen(QPen(highlight, e.path == m_focusPath ? 2.0 : 1.0));
+                    p.setPen(QPen(ring, e.path == m_focusPath ? 2.0 : 1.0));
                     p.drawRect(thumbRect.adjusted(1, 1, -1, -1));
                 }
                 // 徽标(设计 badge):RAW/GIF 左上角小签。
@@ -552,7 +554,7 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
                     int dx = thumbRect.left() + 7;
                     p.setPen(Qt::NoPen);
                     for (int i = 0; i < 5; ++i) {
-                        p.setBrush(i < rating ? highlight : kDotOff);
+                        p.setBrush(i < rating ? ink : kDotOff);
                         p.drawEllipse(QRect(dx, dy, dotPx, dotPx));
                         dx += dotPx + gap;
                     }

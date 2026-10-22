@@ -1,6 +1,6 @@
-// 片2「一体两面」品红编辑态接线:IImageEditUiService::adoptEditorDialog
-// 登记的编辑对话框任一可见 → 应用主色切 Editor(品红);全部关闭/销毁
-// → 回 Viewer(青)。多窗交叠取并集;adopt 已可见窗口立即生效。
+// 新品牌(UI 设计简报 §2.8 C):每套主题只有一个强调族,打开编辑工具不换色。
+// IImageEditUiService::adoptEditorDialog 保留(插件 ABI),登记的编辑对话框
+// 显示、隐藏、销毁都不再切换主题强调族;空指针与重复登记仍安全。
 
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/IImageEditUiService.h"
@@ -24,7 +24,7 @@ using janus::plugin::ThemeAccent;
 class EditorAccentTest : public QObject {
     Q_OBJECT
 private slots:
-    void accentFollowsEditorDialogs() {
+    void editorDialogsKeepTheSingleAccent() {
         base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Accent1"));
         core::CoreContext ctx(&base::Logger::instance(), &cfg);
         ctx.registerBuiltinImageSources();
@@ -41,20 +41,19 @@ private slots:
         edit->adoptEditorDialog(&dlgA);
         edit->adoptEditorDialog(&dlgB);
         edit->adoptEditorDialog(nullptr);            // 空指针忽略不崩
-        QCOMPARE(theme.accent(), ThemeAccent::Viewer);   // 未显示不切
-
+        edit->adoptEditorDialog(&dlgA);              // 重复登记幂等
         dlgA.show();
-        QCOMPARE(theme.accent(), ThemeAccent::Editor);   // 任一可见 → 品红
+        QCOMPARE(theme.accent(), ThemeAccent::Viewer);   // 编辑窗可见也不换色
         dlgB.show();
         dlgA.hide();
-        QCOMPARE(theme.accent(), ThemeAccent::Editor);   // 交叠:B 仍可见
+        QCOMPARE(theme.accent(), ThemeAccent::Viewer);
         dlgB.hide();
-        QCOMPARE(theme.accent(), ThemeAccent::Viewer);   // 全部关闭 → 回青
+        QCOMPARE(theme.accent(), ThemeAccent::Viewer);
 
         ctx.services()->unregisterService<plugin::IThemeService>();
     }
 
-    void adoptVisibleDialogAndDestroyCleanup() {
+    void adoptedDialogDestroyIsSafe() {
         base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("Accent2"));
         core::CoreContext ctx(&base::Logger::instance(), &cfg);
         ctx.registerBuiltinImageSources();
@@ -67,27 +66,19 @@ private slots:
 
         auto* dlg = new QDialog(&window);
         dlg->show();
-        edit->adoptEditorDialog(dlg);                // adopt 已可见窗口立即品红
-        QCOMPARE(theme.accent(), ThemeAccent::Editor);
-        edit->adoptEditorDialog(dlg);                // 重复 adopt 幂等
-        QCOMPARE(theme.accent(), ThemeAccent::Editor);
-
+        edit->adoptEditorDialog(dlg);
         QPointer<QDialog> guard(dlg);
-        delete dlg;                                  // 销毁(未先 hide)→ 回青
+        delete dlg;                                  // 销毁(未先 hide)不留悬空
         QVERIFY(guard.isNull());
-        QCOMPARE(theme.accent(), ThemeAccent::Viewer);
 
-        // 插件热卸载惯例序列(shutdown: hide + deleteLater):hide 即回青,
-        // 不等 DeferredDelete 落地(Codex 片2中级项)。
+        // 插件热卸载惯例序列(shutdown: hide + deleteLater)。
         auto* dlg2 = new QDialog(&window);
         edit->adoptEditorDialog(dlg2);
         dlg2->show();
-        QCOMPARE(theme.accent(), ThemeAccent::Editor);
         dlg2->hide();
         dlg2->deleteLater();
-        QCOMPARE(theme.accent(), ThemeAccent::Viewer);   // 即时,非延迟
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        QCOMPARE(theme.accent(), ThemeAccent::Viewer);   // 落地后维持
+        QCOMPARE(theme.accent(), ThemeAccent::Viewer);
 
         ctx.services()->unregisterService<plugin::IThemeService>();
     }

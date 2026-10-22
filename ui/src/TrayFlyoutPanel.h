@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPixmap>
 #include <QRect>
 #include <QString>
 #include <QVector>
@@ -87,6 +88,7 @@ private:
     QTimer*      m_autoDismiss    = nullptr;
     QTimer*      m_latchExpire    = nullptr;   // 可重启(复核修正片2低:
                                                // 旧 singleShot 会误清新 latch)
+    QPixmap      m_brandLogo;            // 头部扁平 Logo(按设备像素缩放缓存)
     QRect        m_lastTrayRect;         // latch 因果判定基准
     bool         m_suppressLatch  = false;
     bool         m_toggleLatch    = false;

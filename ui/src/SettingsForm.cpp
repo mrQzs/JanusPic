@@ -3,6 +3,7 @@
 #include "SettingsSearchIndex.h"
 #include "janus/core/ThemeTokens.h"   // 主题卡预览:目标模式令牌色
 #include "janus/ui/IconRepository.h"
+#include "MetalBar.h"                  // 主题卡预览:迷你金属标题栏/状态栏
 #include <algorithm>
 #include <QAbstractButton>
 #include <QComboBox>
@@ -154,11 +155,10 @@ void CacheUsageBar::paintEvent(QPaintEvent*) {
     p.drawRoundedRect(track, barH / 2, barH / 2);
 
     // 轨道段:只画帧缓存对预算的占用(复核修正:缩略图不受该预算约束,
-    // 不上轨道)。B 色仅用于图例的缩略图独立项(品牌品红 55%,取浅色锚点
-    // 定值——本件不知明暗模式,与设计 accent-2 语义一致)。
+    // 不上轨道)。B10-07 用量条:解码预览 = 强调填充,缩略图 = accent.ring
+    // (调色板 Accent),同族不同明度,色点在两套主题都可分辨。
     const QColor colA = pal.color(QPalette::Highlight);
-    QColor colB = tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light);
-    colB.setAlphaF(0.55);
+    const QColor colB = pal.color(QPalette::Accent);
     if (m_budget > 0) {
         const qreal wA = track.width()
             * std::min<qreal>(1.0, double(m_frame) / double(m_budget));
@@ -215,19 +215,30 @@ ThemeCard::ThemeCard(Preview preview, const QString& name, QWidget* parent)
 }
 
 QSize ThemeCard::sizeHint() const {
-    // 设计 @fm≈18:卡宽约 205(三等分撑满,此为最小)、预览 92、名称行 37。
+    // B10-05 @ fm≈18:三等分卡,预览 118、名称 + 说明行 ≈56。
     const int fh = fontMetrics().height();
     return QSize(qRound(fh * 8.6) + kCardRingPad * 2,
-                 qRound(fh * 5.1) + qRound(fh * 2.05) + kCardRingPad * 2);
+                 qRound(fh * 6.55) + qRound(fh * 3.1) + kCardRingPad * 2);
 }
 
 QSize ThemeCard::minimumSizeHint() const { return sizeHint(); }
+
+void ThemeCard::setDescription(const QString& text) {
+    if (text == m_description) return;
+    m_description = text;
+    setAccessibleDescription(text);
+    update();
+}
 
 bool ThemeCard::hitButton(const QPoint& pos) const {
     return rect().contains(pos);   // 全卡命中(QRadioButton 默认只有指示器区)
 }
 
 void ThemeCard::paintEvent(QPaintEvent*) {
+    using janus::core::ChromeToken;
+    using janus::core::MetalBar;
+    using janus::core::chromeColor;
+    using janus::core::metalBarPalette;
     using janus::core::tokenColor;
     using janus::plugin::ThemeMode;
     using janus::plugin::ThemeToken;
@@ -239,15 +250,14 @@ void ThemeCard::paintEvent(QPaintEvent*) {
     const int fh = fontMetrics().height();
     const QRectF card = QRectF(rect()).adjusted(
         kCardRingPad, kCardRingPad, -kCardRingPad, -kCardRingPad);
-    const qreal radius = fh * 0.5;   // 设计 radius-md 9px @ fm≈18
+    const qreal radius = fh * 0.55;   // 设计 10px @ fm≈18
+    const QColor ring = pal.color(QPalette::Accent);   // accent.ring
 
-    // 选中/焦点环(设计 .tcard.on 3px focus-ring):画预留边距内。
-    if (isChecked() || hasFocus()) {
-        QColor ring = pal.color(QPalette::Highlight);
-        ring.setAlphaF(0.30);
-        p.setPen(QPen(ring, 3));
+    // 键盘焦点(未选中卡):外圈 2px 焦点环画在预留边距内。
+    if (hasFocus() && !isChecked()) {
+        p.setPen(QPen(ring, 2));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(card.adjusted(-1, -1, 1, 1), radius + 1, radius + 1);
+        p.drawRoundedRect(card.adjusted(-2, -2, 2, 2), radius + 2, radius + 2);
     }
 
     QPainterPath clip;
@@ -255,96 +265,96 @@ void ThemeCard::paintEvent(QPaintEvent*) {
     p.save();
     p.setClipPath(clip);
 
-    // ---- 预览区:按「目标模式」令牌色渲染(非当前主题) ----
-    const qreal metaH = fh * 2.05;
-    const QRectF prev(card.left(), card.top(), card.width(),
-                      card.height() - metaH);
-    const qreal barH = qMax<qreal>(6.0, fh * 0.9);   // 迷你菜单条(设计 16px)
-    const auto paintHalf = [&](const QPolygonF& region, ThemeMode m) {
-        p.save();
-        QPainterPath rp; rp.addPolygon(region);
-        p.setClipPath(rp, Qt::IntersectClip);
-        p.fillRect(prev, tokenColor(ThemeToken::SurfaceSunken, m));
-        p.fillRect(QRectF(prev.left(), prev.top(), prev.width(), barH),
-                   tokenColor(ThemeToken::Surface, m));
-        p.fillRect(QRectF(prev.left(), prev.top() + barH, prev.width(), 1),
-                   tokenColor(ThemeToken::Hairline, m));
-        p.restore();
+    // ---- 预览区:按「目标主题」绘制(非当前主题)——白/黑工作区 + 本主题
+    // 金属标题栏 + 另一品牌色状态栏 + 示例照片 + 强调填充小按钮(带 1px 边)。
+    const qreal metaH = fh * 3.1;
+    const QRectF prev(card.left(), card.top(), card.width(), card.height() - metaH);
+    const qreal titleH = qMax<qreal>(8.0, fh * 0.9);    // 设计 16px
+    const qreal statusH = qMax<qreal>(5.0, fh * 0.56);  // 设计 10px
+    const auto paintPreview = [&](ThemeMode m) {
+        p.fillRect(prev, m == ThemeMode::Dark ? chromeColor(ChromeToken::Chrome, m)
+                                              : tokenColor(ThemeToken::Surface, m));
+        paintMetalBar(p, QRectF(prev.left(), prev.top(), prev.width(), titleH),
+                      metalBarPalette(MetalBar::Title, m), MetalEdge::Bottom);
+        paintMetalBar(p, QRectF(prev.left(), prev.bottom() - statusH, prev.width(), statusH),
+                      metalBarPalette(MetalBar::Status, m), MetalEdge::Top);
+        // 示例照片(设计 inset 18 / 28 / 22,暮色渐变——取样数据,非令牌)。
+        const QRectF photo = prev.adjusted(fh, fh * 1.55, -fh, -fh * 1.22);
+        QLinearGradient g(photo.topLeft(), photo.bottomLeft());
+        g.setColorAt(0.00, QColor(0x25, 0x31, 0x4A));
+        g.setColorAt(0.30, QColor(0x7E, 0x6A, 0x80));
+        g.setColorAt(0.52, QColor(0xD9, 0xA0, 0x7E));
+        g.setColorAt(0.60, QColor(0xED, 0xBB, 0x8E));
+        g.setColorAt(1.00, QColor(0x26, 0x2E, 0x42));
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawRoundedRect(photo, 3, 3);
+        // 强调填充小按钮(设计 46×16,右 12、上 24),1px accent.edge。
+        const QRectF btn(prev.right() - fh * 0.67 - fh * 2.55, prev.top() + fh * 1.33,
+                         fh * 2.55, fh * 0.9);
+        p.setPen(QPen(tokenColor(ThemeToken::AccentCyanLine, m), 1));
+        p.setBrush(tokenColor(ThemeToken::AccentCyan, m));
+        p.drawRoundedRect(btn, 4, 4);
     };
     if (m_preview == Preview::Auto) {
-        // 对角分割(设计 115°,上缘 55%/下缘 45% 近似):左浅右深。
-        const qreal xTop = prev.left() + prev.width() * 0.55;
-        const qreal xBot = prev.left() + prev.width() * 0.45;
-        paintHalf(QPolygonF({prev.topLeft(), QPointF(xTop, prev.top()),
-                             QPointF(xBot, prev.bottom()), prev.bottomLeft()}),
-                  ThemeMode::Light);
-        paintHalf(QPolygonF({QPointF(xTop, prev.top()), prev.topRight(),
-                             prev.bottomRight(), QPointF(xBot, prev.bottom())}),
-                  ThemeMode::Dark);
+        // 设计 clip-path polygon(100% 0, 100% 100%, 0 100%):右下三角为红黑。
+        paintPreview(ThemeMode::Light);
+        p.save();
+        QPainterPath tri;
+        tri.addPolygon(QPolygonF({prev.topRight(), prev.bottomRight(), prev.bottomLeft()}));
+        tri.closeSubpath();
+        p.setClipPath(tri, Qt::IntersectClip);
+        paintPreview(ThemeMode::Dark);
+        p.restore();
     } else {
-        const ThemeMode m = m_preview == Preview::Dark ? ThemeMode::Dark
-                                                       : ThemeMode::Light;
-        paintHalf(QPolygonF(QRectF(prev)), m);
+        paintPreview(m_preview == Preview::Dark ? ThemeMode::Dark : ThemeMode::Light);
     }
 
-    // 双品牌点(设计 .pv-dot:青/品红恒定,取浅色模式锚点)。
-    const qreal dotD = qMax<qreal>(3.0, fh * 0.33);
-    const qreal dotY = prev.top() + (barH - dotD) / 2.0;
-    p.setPen(Qt::NoPen);
-    p.setBrush(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light));
-    p.drawEllipse(QRectF(prev.left() + dotD, dotY, dotD, dotD));
-    p.setBrush(tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light));
-    p.drawEllipse(QRectF(prev.left() + dotD * 2.6, dotY, dotD, dotD));
-
-    // 照片占位(设计 .pv-photo 64%×54%,青→品红对角渐变)。
-    const QRectF canvas(prev.left(), prev.top() + barH,
-                        prev.width(), prev.height() - barH);
-    QRectF photo(0, 0, canvas.width() * 0.64, canvas.height() * 0.54);
-    photo.moveCenter(canvas.center());
-    const ThemeMode photoMode =
-        m_preview == Preview::Dark ? ThemeMode::Dark : ThemeMode::Light;
-    QLinearGradient g(photo.topLeft(), photo.bottomRight());
-    QColor gc = tokenColor(ThemeToken::AccentCyan, photoMode);   gc.setAlphaF(0.70);
-    QColor gm = tokenColor(ThemeToken::AccentMagenta, photoMode); gm.setAlphaF(0.60);
-    g.setColorAt(0.0, gc);
-    g.setColorAt(1.0, gm);
-    p.setBrush(g);
-    p.drawRoundedRect(photo, 2, 2);
-
-    // ---- 名称行(卡 chrome 随当前主题):底色/分隔线/文字/单选圈 ----
+    // ---- 名称行(卡 chrome 随当前主题):raised 底 + 单选圈 + 名称/说明 ----
     const QRectF meta(card.left(), prev.bottom(), card.width(), metaH);
     p.fillRect(meta, pal.color(QPalette::Base));
-    p.fillRect(QRectF(meta.left(), meta.top(), meta.width(), 1),
-               mixColor(pal.color(QPalette::Window),
-                        pal.color(QPalette::WindowText), 0.14));
-    p.setPen(pal.color(QPalette::WindowText));
     const qreal padX = fh * 0.66;
-    p.drawText(meta.adjusted(padX, 0, -padX, 0),
-               Qt::AlignLeft | Qt::AlignVCenter, text());
-    const qreal rd = fh * 0.94;   // 单选圈(设计 17px)
-    QRectF ring(meta.right() - padX - rd,
-                meta.top() + (metaH - rd) / 2.0, rd, rd);
-    if (isChecked()) {
-        p.setPen(QPen(pal.color(QPalette::Highlight), 1.5));
-        p.setBrush(Qt::NoBrush);
-        p.drawEllipse(ring);
-        p.setPen(Qt::NoPen);
-        p.setBrush(pal.color(QPalette::Highlight));
-        p.drawEllipse(ring.adjusted(rd * 0.24, rd * 0.24, -rd * 0.24, -rd * 0.24));
+    const qreal rd = fh * 0.9;   // 单选圈(设计 16px)
+    const QRectF dot(meta.left() + padX, meta.top() + fh * 0.66, rd, rd);
+    p.setBrush(Qt::NoBrush);
+    if (isChecked()) {   // 设计 inset 5px 粗圈
+        const qreal w = rd * 0.31;
+        p.setPen(QPen(ring, w));
+        p.drawEllipse(dot.adjusted(w / 2, w / 2, -w / 2, -w / 2));
     } else {
         p.setPen(QPen(mixColor(pal.color(QPalette::Window),
                                pal.color(QPalette::WindowText), 0.30), 1.5));
-        p.setBrush(Qt::NoBrush);
-        p.drawEllipse(ring);
+        p.drawEllipse(dot.adjusted(0.75, 0.75, -0.75, -0.75));
+    }
+    const qreal textX = dot.right() + fh * 0.45;
+    QFont nameFont = font();
+    nameFont.setWeight(QFont::DemiBold);
+    p.setFont(nameFont);
+    p.setPen(pal.color(QPalette::WindowText));
+    const QRectF nameRect(textX, meta.top() + fh * 0.5, meta.right() - padX - textX, fh * 1.1);
+    p.drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter, text());
+    if (!m_description.isEmpty()) {
+        // 说明 12px @ 13px 基准(生产 QSS 用像素字号,pointSizeF()==-1)。
+        QFont descFont = font();
+        if (descFont.pixelSize() > 0)
+            descFont.setPixelSize(qMax(8, qRound(descFont.pixelSize() * 12.0 / 13.0)));
+        else
+            descFont.setPointSizeF(descFont.pointSizeF() * 12.0 / 13.0);
+        p.setFont(descFont);
+        p.setPen(pal.color(QPalette::PlaceholderText));   // text.tertiary
+        const QRectF descRect(textX, nameRect.bottom(), nameRect.width(), fh * 1.05);
+        p.drawText(descRect, Qt::AlignLeft | Qt::AlignVCenter,
+                   QFontMetrics(descFont).elidedText(m_description, Qt::ElideRight,
+                                                     int(descRect.width())));
     }
     p.restore();
 
-    // 卡边框(设计 1.5px:hairline / 悬停 strong / 选中 accent)。
-    QColor border = isChecked()
-        ? pal.color(QPalette::Highlight)
-        : mixColor(pal.color(QPalette::Window), pal.color(QPalette::WindowText),
-                   underMouse() ? 0.30 : 0.16);
-    p.setPen(QPen(border, 1.5));
+    // 卡边框:选中 = accent.ring 2px(1px 边 + 1px 外环);否则发丝线,悬停加深。
+    if (isChecked())
+        p.setPen(QPen(ring, 2));
+    else
+        p.setPen(QPen(mixColor(pal.color(QPalette::Window), pal.color(QPalette::WindowText),
+                               underMouse() ? 0.30 : 0.14), 1));
     p.setBrush(Qt::NoBrush);
     p.drawRoundedRect(card, radius, radius);
 }
@@ -381,38 +391,40 @@ void JanusSwitch::paintEvent(QPaintEvent*) {
     const QPalette& pal = palette();
     const bool on = isChecked();
 
-    // 轨道:开=强调色(Highlight 随强调族);关=前景 14% 叠底(近似
-    // surface-active),悬停略深;关态描 hairline 近似(前景 18%)。
-    QColor trackColor = on ? pal.color(QPalette::Highlight)
+    // 轨道(B10 SW):开 = 强调填充 + 1px accent.edge;关 = sunken 底 +
+    // 1px strong 边(调色板无 sunken/strong 角色,按前景比例混出近似),悬停略深。
+    const bool dark = pal.color(QPalette::Window).lightness() < 128;
+    const QColor trackColor = on ? pal.color(QPalette::Highlight)
+                                 : mixColor(pal.color(QPalette::Window),
+                                            pal.color(QPalette::WindowText),
+                                            underMouse() ? 0.08 : 0.04);
+    const QColor edge = on ? janus::core::tokenColor(
+                                 janus::plugin::ThemeToken::AccentCyanLine,
+                                 dark ? janus::plugin::ThemeMode::Dark
+                                      : janus::plugin::ThemeMode::Light)
                            : mixColor(pal.color(QPalette::Window),
-                                      pal.color(QPalette::WindowText),
-                                      underMouse() ? 0.20 : 0.14);
-    p.setPen(Qt::NoPen);
-    if (!on) {
-        QColor border = pal.color(QPalette::WindowText);
-        border.setAlphaF(0.18);
-        p.setPen(QPen(border, 1));
-    }
+                                      pal.color(QPalette::WindowText), 0.24);
+    p.setPen(QPen(edge, 1));
     p.setBrush(trackColor);
-    p.drawRoundedRect(track, radius, radius);
+    p.drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
 
-    // 键盘焦点环(强调色细描,无障碍可视):画在预留边距内不被裁
+    // 键盘焦点环(accent.ring 细描,无障碍可视):画在预留边距内不被裁
     // (外扩 0.5 + 半笔宽 1 = 1.5 ≤ kSwitchRingPad)。
     if (hasFocus()) {
-        QColor ring = pal.color(QPalette::Highlight);
-        ring.setAlphaF(0.55);
-        p.setPen(QPen(ring, 2));
+        p.setPen(QPen(pal.color(QPalette::Accent), 2));
         p.setBrush(Qt::NoBrush);
         p.drawRoundedRect(track.adjusted(-0.5, -0.5, 0.5, 0.5),
                           radius + 0.5, radius + 0.5);
     }
 
-    // 滑钮:开=纯白贴右;关=raised 面贴左(设计 knob 17px,内缩 2px)。
-    const qreal inset = qMax<qreal>(2.0, track.height() * 0.10);
+    // 滑钮(设计 16px,内缩 3px):开 = 填充上的字色(绿白深青、红黑白)贴右;
+    // 关 = 绿白白、红黑 tertiary 灰贴左。
+    const qreal inset = qMax<qreal>(2.0, track.height() * 0.14);
     const qreal knobD = track.height() - inset * 2;
     const qreal knobX = on ? track.right() - inset - knobD : track.left() + inset;
     p.setPen(Qt::NoPen);
-    p.setBrush(on ? QColor(255, 255, 255) : pal.color(QPalette::Base));
+    p.setBrush(on ? pal.color(QPalette::HighlightedText)
+                  : (dark ? pal.color(QPalette::PlaceholderText) : QColor(255, 255, 255)));
     p.drawEllipse(QRectF(knobX, track.top() + inset, knobD, knobD));
 }
 
@@ -568,46 +580,45 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
     const int fh = fontMetrics().height();
     const bool on = isChecked();
 
-    // 卡面:surface 底 + hairline 描边;hover 描边加深;选中 = accent-line
-    // 描边 + accent-soft 底(设计 .fmt/.fmt.on;palette 无该角色,按强调色混)。
+    // 卡面:surface 底 + hairline 描边;hover 描边加深;选中 = accent.ring
+    // 描边 + accent.soft 底(B10-06 磁贴)。
     const QRectF card = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
     const qreal radius = fh * 0.5;   // 设计 radius-md 9px @ fm≈18
     QColor border;
+    const auto mode = pal.color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
+                                                  : janus::plugin::ThemeMode::Light;
     if (on) {
-        border = pal.color(QPalette::Highlight);
-        border.setAlphaF(0.55);      // 设计 --accent-line 弱化线
+        border = pal.color(QPalette::Accent);
     } else {
         border = mixColor(pal.color(QPalette::Window),
                           pal.color(QPalette::WindowText),
                           underMouse() ? 0.30 : 0.16);
     }
     p.setPen(QPen(border, on ? 1.5 : 1.0));
-    p.setBrush(on ? mixColor(pal.color(QPalette::Base),
-                             pal.color(QPalette::Highlight), 0.10)
+    p.setBrush(on ? janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyanSoft, mode)
                   : pal.color(QPalette::Base));
     p.drawRoundedRect(card, radius, radius);
     // 复核修正(中2):键盘焦点环独立于选中态——选中卡描边本就是 1.5px
     // 强调线,焦点若只并入描边宽,已选卡间 Tab 无从辨认。内缩实环
-    // (JanusSwitch 同族口径:Highlight 55% × 2px),选中/未选两态皆可辨。
+    // (JanusSwitch 同族口径:accent.ring × 2px),选中/未选两态皆可辨。
     if (hasFocus()) {
-        QColor ring = pal.color(QPalette::Highlight);
-        ring.setAlphaF(0.55);
-        p.setPen(QPen(ring, 2));
+        p.setPen(QPen(pal.color(QPalette::Accent), 2));
         p.setBrush(Qt::NoBrush);
         p.drawRoundedRect(card.adjusted(2.5, 2.5, -2.5, -2.5),
                           qMax<qreal>(2.0, radius - 1.5),
                           qMax<qreal>(2.0, radius - 1.5));
     }
 
-    // 勾选指示框(设计 .box 20px):选中 = accent 实底 + 白✓;未选 = 弱框。
+    // 勾选指示框(设计 .box 20px):选中 = 强调填充 + 1px accent.edge + 填充上
+    // 字色 ✓(绿白青底白勾只有 1.5:1);未选 = 弱框。
     const qreal boxD = qMax<qreal>(14.0, fh * 1.1);
     const QRectF box(card.left() + fh * 0.66, card.center().y() - boxD / 2,
                      boxD, boxD);
     if (on) {
-        p.setPen(Qt::NoPen);
+        p.setPen(QPen(janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyanLine, mode), 1));
         p.setBrush(pal.color(QPalette::Highlight));
-        p.drawRoundedRect(box, boxD * 0.22, boxD * 0.22);
-        p.setPen(QPen(QColor(255, 255, 255), qMax<qreal>(1.6, boxD * 0.14),
+        p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), boxD * 0.22, boxD * 0.22);
+        p.setPen(QPen(pal.color(QPalette::HighlightedText), qMax<qreal>(1.6, boxD * 0.14),
                       Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
         QPainterPath tick;
@@ -644,7 +655,7 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
     const qreal top =
         card.top() + (card.height() - nfm.height() - lineGap - efm.height()) / 2.0;
     p.setFont(nameF);
-    p.setPen(on ? pal.color(QPalette::Highlight)
+    p.setPen(on ? pal.color(QPalette::Link)   // accent.ink
                 : pal.color(QPalette::WindowText));
     p.drawText(QPointF(textX, top + nfm.ascent()),
                nfm.elidedText(m_name, Qt::ElideRight, textW));
@@ -699,7 +710,7 @@ void AssocSummaryRing::paintEvent(QPaintEvent*) {
 
     // 进度弧:12 点起顺时针(Qt 正角逆时针,负 span 即顺时针)。
     if (m_total > 0 && m_registered > 0) {
-        QPen arc(pal.color(QPalette::Highlight), stroke);
+        QPen arc(pal.color(QPalette::Accent), stroke);   // accent.ring
         arc.setCapStyle(m_registered < m_total ? Qt::RoundCap : Qt::FlatCap);
         p.setPen(arc);
         p.drawArc(r, 90 * 16,
@@ -885,13 +896,13 @@ int SettingsGroup::applyFilter(const QString& query, const QString& pageTitle) {
     return visible;
 }
 
-// 组头图标随主题重着色:强调色(设计 .sgroup-t 即 accent 色)。调色板
-// Highlight 由 buildPalette 恒等于当前强调色,无须依赖主题服务。
+// 组头图标随主题重着色:强调字色 accent.ink(调色板 Link,由 buildPalette
+// 按主题给出;青填充当图标只有 1.5:1),无须依赖主题服务。
 void SettingsGroup::retintIcon() {
     if (!m_iconLabel) return;
     const int px = qMax(10, qRound(fontMetrics().height() * 0.78));   // 设计 14px
     m_iconLabel->setPixmap(IconRepository::pixmap(
-        m_iconId, palette().color(QPalette::Highlight), px));
+        m_iconId, palette().color(QPalette::Link), px));
 }
 
 void SettingsGroup::changeEvent(QEvent* e) {

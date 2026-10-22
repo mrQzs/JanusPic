@@ -103,7 +103,7 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
                 // 复核中:folder 源图与图片缩略同高,行内尺寸不再不一致。
                 thumbItem->setIcon(QIcon(IconRepository::pixmap(
                     QStringLiteral("folder"),
-                    tree->palette().color(QPalette::Highlight),
+                    tree->palette().color(QPalette::Link),   // accent.ink
                     tree->iconSize().height())));
             }
 

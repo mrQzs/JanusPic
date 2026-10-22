@@ -1860,7 +1860,7 @@ private slots:
         const QPalette saved = qApp->palette();
         QPalette p = saved;
         const QColor magenta(199, 21, 133);
-        p.setColor(QPalette::Highlight, magenta);
+        p.setColor(QPalette::Link, magenta);   // 选中图标 = accent.ink
         qApp->setPalette(p);
         {
             SettingsDialog dlg(m_ctx);
@@ -1879,7 +1879,7 @@ private slots:
                         + qAbs(c.green() - magenta.green())
                         + qAbs(c.blue() - magenta.blue()) < 60) hit = true;
                 }
-            QVERIFY2(hit, "选中行图标应以调色板 Highlight 着色");
+            QVERIFY2(hit, "选中行图标应以调色板 Link(accent.ink)着色");
         }
         qApp->setPalette(saved);
     }
@@ -2487,7 +2487,7 @@ private slots:
                  "未选卡失焦应移除焦点环");
     }
 
-    // ---- 设计对齐片3c:主题三选择卡(.tcard)+ 品牌强调色锚点 ----
+    // ---- B10-05:主题三选择卡「绿白 / 红黑 / 跟随系统」 ----
 
     void themeChoicesUseDesignCards() {
         // 复核修正(中2):followSystem 是持久键,前次运行残留 true 会让
@@ -2515,41 +2515,26 @@ private slots:
         // 尺寸按字高派生。
         const int fh = dark->fontMetrics().height();
         QVERIFY(dark->sizeHint().height() >= qRound(fh * 6.0));
+        // 卡名与说明(B10-05)。
+        QCOMPARE(light->text(), QStringLiteral("绿白"));
+        QCOMPARE(dark->text(), QStringLiteral("红黑"));
+        QCOMPARE(autoC->text(), QStringLiteral("跟随系统"));
+        QVERIFY(!qobject_cast<janus::ui::ThemeCard*>(light)->description().isEmpty());
+        QVERIFY(!qobject_cast<janus::ui::ThemeCard*>(dark)->description().isEmpty());
+        if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty()) {
+            QWidget* row = light->parentWidget();
+            row->resize(qRound(fh * 34.0), row->sizeHint().height());
+            row->grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/theme-cards.png"));
+        }
     }
 
-    void brandAccentAnchorRowPresent() {
-        // 设计 主题 组第二行:固定语义双色展示(看图·青 / 编辑·品红)。
-        // 复核修正(中1)回归钉:真 QSS 下像素取样——芯片内「QLabel 透明底」
-        // 规则特异度曾压过色块规则,色块被渲染成透明。
-        qApp->setStyleSheet(janus::core::generateStyleSheet(
-            ThemeMode::Light, ThemeAccent::Viewer, 100));
-        {
-            SettingsDialog dlg(m_ctx);
-            int chips = 0;
-            QLabel* cyanSwatch = nullptr;
-            QLabel* magentaSwatch = nullptr;
-            for (auto* f : dlg.findChildren<QFrame*>())
-                if (f->property("janusChip").toBool()) ++chips;
-            for (auto* lab : dlg.findChildren<QLabel*>()) {
-                const QString s = lab->property("janusSwatch").toString();
-                if (s == QLatin1String("cyan"))    cyanSwatch = lab;
-                if (s == QLatin1String("magenta")) magentaSwatch = lab;
-            }
-            QVERIFY(chips >= 2);
-            QVERIFY(cyanSwatch);
-            QVERIFY(magentaSwatch);
-            const QColor want = janus::core::tokenColor(
-                janus::plugin::ThemeToken::AccentCyan,
-                janus::plugin::ThemeMode::Light);
-            const QImage img = cyanSwatch->grab().toImage()
-                                   .convertToFormat(QImage::Format_ARGB32);
-            const QColor got = img.pixelColor(img.width() / 2, img.height() / 2);
-            QVERIFY2(qAbs(got.red() - want.red()) + qAbs(got.green() - want.green())
-                         + qAbs(got.blue() - want.blue()) < 60,
-                     qPrintable(QStringLiteral("swatch=%1 want=%2")
-                                    .arg(got.name(), want.name())));
+    void brandAccentAnchorRowRemoved() {
+        // 简报 §2.8 C:每套主题只有一个强调族,「品牌强调色锚点」行删除。
+        SettingsDialog dlg(m_ctx);
+        for (auto* lab : dlg.findChildren<QLabel*>()) {
+            QVERIFY(!lab->property("janusSwatch").isValid());
+            QVERIFY(lab->text() != QStringLiteral("品牌强调色锚点"));
         }
-        qApp->setStyleSheet(QString());
     }
 
     // ---- 片9:缓存用量条(真数据:会话帧缓存 + 注入的缩略图内存) ----

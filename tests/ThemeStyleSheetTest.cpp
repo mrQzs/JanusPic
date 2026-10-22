@@ -3,9 +3,23 @@
 
 #include <QtTest/QtTest>
 
+using janus::core::ChromeToken;
+using janus::core::MetalBar;
 using janus::core::buildPalette;
+using janus::core::chromeColor;
 using janus::core::generateStyleSheet;
+using janus::core::metalBarPalette;
 using janus::core::tokenColor;
+
+namespace {
+// css() 口径:不透明 #rrggbb,半透明 rgba(r, g, b, a.aaa)。
+QString cssOf(const QColor& c) {
+    if (c.alpha() == 255) return c.name(QColor::HexRgb);
+    return QStringLiteral("rgba(%1, %2, %3, %4)")
+        .arg(c.red()).arg(c.green()).arg(c.blue())
+        .arg(QString::number(c.alphaF(), 'f', 3));
+}
+}  // namespace
 using janus::plugin::ThemeAccent;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
@@ -21,12 +35,15 @@ private slots:
         QVERIFY(qss.contains(tokenColor(ThemeToken::Surface, ThemeMode::Light).name()));
         QVERIFY(qss.contains(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light).name()));
     }
-    void viewerUsesCyanEditorUsesMagenta() {
-        const QString viewer = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
-        const QString editor = generateStyleSheet(ThemeMode::Light, ThemeAccent::Editor);
-        QVERIFY(viewer.contains(tokenColor(ThemeToken::AccentCyan, ThemeMode::Light).name()));
-        QVERIFY(editor.contains(tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light).name()));
-        QVERIFY(viewer != editor);
+    void editorAccentNoLongerSwitchesStyle() {
+        // 简报 §2.8 C:每套主题只有一个强调族,打开编辑工具不换色——
+        // Viewer / Editor 两个强调参数生成同一份样式表与调色板。
+        for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
+            QCOMPARE(generateStyleSheet(m, ThemeAccent::Editor),
+                     generateStyleSheet(m, ThemeAccent::Viewer));
+            QCOMPARE(buildPalette(m, ThemeAccent::Editor).color(QPalette::Highlight),
+                     buildPalette(m, ThemeAccent::Viewer).color(QPalette::Highlight));
+        }
     }
     void lightAndDarkDiffer() {
         QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer)
@@ -36,13 +53,16 @@ private slots:
         const QPalette p = buildPalette(ThemeMode::Light, ThemeAccent::Viewer);
         QCOMPARE(p.color(QPalette::Window), tokenColor(ThemeToken::Surface, ThemeMode::Light));
     }
-    void paletteHighlightFollowsAccent() {
-        const QPalette viewer = buildPalette(ThemeMode::Light, ThemeAccent::Viewer);
-        const QPalette editor = buildPalette(ThemeMode::Light, ThemeAccent::Editor);
-        QCOMPARE(viewer.color(QPalette::Highlight),
-                 tokenColor(ThemeToken::AccentCyan, ThemeMode::Light));
-        QCOMPARE(editor.color(QPalette::Highlight),
-                 tokenColor(ThemeToken::AccentMagenta, ThemeMode::Light));
+    void paletteSplitsAccentFillInkAndRing() {
+        // Highlight = 强调填充(选区/实底);Link = accent.ink(强调字/图标);
+        // Accent = accent.ring(焦点环/选中描边)——青填充当字只有 1.5:1。
+        for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
+            const QPalette p = buildPalette(m, ThemeAccent::Viewer);
+            QCOMPARE(p.color(QPalette::Highlight), tokenColor(ThemeToken::AccentCyan, m));
+            QCOMPARE(p.color(QPalette::HighlightedText), tokenColor(ThemeToken::TextOnAccent, m));
+            QCOMPARE(p.color(QPalette::Link), chromeColor(ChromeToken::AccentInk, m));
+            QCOMPARE(p.color(QPalette::Accent), chromeColor(ChromeToken::AccentRing, m));
+        }
     }
     void styleSheetCarriesSemanticDanger() {
         // 语义危险色经动态属性选择器接入全局 QSS：选择器存在且色值为 Danger 令牌。
@@ -72,49 +92,53 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("janusWinBtn=\"true\"")));    // 窗口控制
         QVERIFY(qss.contains(QStringLiteral("janusWinClose=\"true\"")));  // 关闭键悬停红
     }
-    void menuBarCarriesTitleBarPadding() {
-        // 无边框自定义标题栏带 = QMenuBar:上下 padding 各 5px(整条加高 10px,
-        // 菜单项/两角控件垂直居中,拖拽热区随 geometry 自适应)。
+    void menuBarCarriesTitleBarPills() {
+        // B2-12 标题栏 40 高:QMenuBar 无 padding,菜单项上下 6px 外边距 + 6 圆角
+        // 胶囊(28 高),窗控占满栏高——栏高不被 40 高的窗控撑大。
         const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
-        QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 5px 0px;")));
+        QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 0px;")));
+        QVERIFY(qss.contains(QStringLiteral(
+            "QMenuBar::item { background: transparent; margin: 6px 0px; padding: 5px 10px; border-radius: 6px;")));
     }
-    void menuBarUsesMetalGradientBothModes() {
-        // app.html 改版:菜单栏底色为 105° 黑→白金属渐变(左深右浅,
-        // #060709→#1b1d22→#82868e→#c6c9ce→#ffffff),定义在主题块之外
-        // → 跨明暗主题恒定(设计稿即字面量,非令牌)。
+    void menuBarIsTransparentOverPaintedMetal() {
+        // 金属底色由 MetalBar 自绘(三停渐变 + 高光 + 拉丝 QSS 叠不出):
+        // QSS 只给前景;旧黑→白渐变字面量不得残留。
         for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
             const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
-            QVERIFY(qss.contains(QStringLiteral("QMenuBar { padding: 5px 0px; "
-                "background-color: qlineargradient(")));
-            QVERIFY(qss.contains(QStringLiteral("#060709")));
-            QVERIFY(qss.contains(QStringLiteral("#82868e")));
-            QVERIFY(qss.contains(QStringLiteral("stop:1 #ffffff")));
-            QVERIFY2(!qss.contains(QStringLiteral("#00b1d0")),
-                     "旧版青品红渐变应移除");
+            const auto bar = metalBarPalette(MetalBar::Title, m);
+            QVERIFY(qss.contains(QStringLiteral(
+                "QMenuBar { padding: 0px; background: transparent; border: none; color: %1; }")
+                    .arg(bar.ink.name())));
+            QVERIFY2(!qss.contains(QStringLiteral("#060709")), "旧黑→白渐变应移除");
+            QVERIFY2(!qss.contains(QStringLiteral("#82868e")), "旧黑→白渐变应移除");
         }
     }
-    void menuBarSplitZoneForeground() {
-        // 金属渐变前景分区:左深区菜单项白字、悬停半透明白(不变);
-        // 右浅区 qbar 悬停/按压半透明黑(限定 #quickBar 作用域,坞里步进器
-        // 同属性仍走 surface 悬停);qsep 黑 25%;窗控悬停半透明黑
-        // (关闭键仍 Danger 红,另有专属规则)。
-        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
-        QVERIFY(qss.contains(QStringLiteral(
-            "QMenuBar::item:selected { background-color: rgba(255, 255, 255, 0.20)")));
-        QVERIFY(qss.contains(QStringLiteral("QToolBar#quickBar { background:")));
-        QVERIFY(qss.contains(QStringLiteral("#quickBar QToolButton:focus { border:")));
-        QVERIFY(qss.contains(QStringLiteral(
-            "QFrame#qbSep { background-color: rgba(0, 0, 0, 0.25)")));
-        QVERIFY(qss.contains(QStringLiteral(
-            "QToolButton[janusWinBtn=\"true\"]:hover { background: rgba(0, 0, 0, 0.10)")));
+    void menuBarForegroundFollowsBarInk() {
+        // 栏上悬停/按下洗色 bar.hover / bar.press;窗控同族;关闭键悬停
+        // 绿白系统红、红黑白底。
+        for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
+            const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
+            const auto bar = metalBarPalette(MetalBar::Title, m);
+            QVERIFY(qss.contains(QStringLiteral("QMenuBar::item:selected { background-color: %1;")
+                                     .arg(cssOf(bar.hover))));
+            QVERIFY(qss.contains(QStringLiteral("QMenuBar::item:pressed { background-color: %1;")
+                                     .arg(cssOf(bar.press))));
+            QVERIFY(qss.contains(QStringLiteral(
+                "QToolButton[janusWinBtn=\"true\"]:hover { background: %1; }").arg(cssOf(bar.hover))));
+            QVERIFY(qss.contains(QStringLiteral(
+                ":pressed { background: %1; }").arg(cssOf(bar.closeHover))));
+        }
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer)
+                    .contains(QStringLiteral("#c42b1c")));
     }
     void menuBarCornerWidgetsTransparent() {
-        // 渐变底下角部件(品牌标/右簇/qbar/窗控)须透底,防止 QWidget 基底
-        // surface 色刷出矩形色块盖住渐变。
+        // 金属栏上的角部件须透底,防止 QWidget 基底 surface 色刷出矩形色块。
         const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
-        for (const char* id : {"#brandBadge", "#menuRightCluster",
-                               "#quickBar", "#windowControls"})
+        for (const char* id : {"#brandBadge", "#menuRightCluster", "#windowControls"})
             QVERIFY2(qss.contains(QLatin1String(id)), id);
+        // 主工具栏是白/黑区的独立一行:chrome 底。
+        QVERIFY(qss.contains(QStringLiteral("QToolBar#quickBar { background: %1;")
+                                 .arg(chromeColor(ChromeToken::Chrome, ThemeMode::Dark).name())));
     }
     void fontScaleScalesBaseFontSize() {
         // P25 字号缩放:应用级 QSS 的 QWidget{font-size} 会钉死全部部件字号
@@ -170,31 +194,58 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("janusRole=\"monoValue\"")));
         QVERIFY(qss.contains(QStringLiteral("JetBrains Mono")));
     }
-    void styleSheetCarriesBrandAnchorRules() {
-        // 片3c 品牌锚点:芯片与双色块规则;品红编辑态下 brand-cyan 仍是青
-        // (锚点恒定语义,不随强调族)。
-        const QString viewer = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
-        QVERIFY(viewer.contains(QStringLiteral("janusChip=\"true\"")));
-        QVERIFY(viewer.contains(QStringLiteral("janusSwatch=\"cyan\"")));
-        QVERIFY(viewer.contains(QStringLiteral("janusSwatch=\"magenta\"")));
-        const QString editor = generateStyleSheet(ThemeMode::Light, ThemeAccent::Editor);
-        const QString cyan =
-            tokenColor(ThemeToken::AccentCyan, ThemeMode::Light).name();
-        QVERIFY(editor.contains(cyan));   // 编辑态样式表仍带青锚点
+    void brandAnchorRulesRemoved() {
+        // 「品牌强调色锚点」行随单一强调族删除:色块规则不再生成。
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        QVERIFY(!qss.contains(QStringLiteral("janusSwatch")));
+        QVERIFY(qss.contains(QStringLiteral("janusChip=\"true\"")));   // 格式芯片仍在
+    }
+    void accentTextUsesInkNotFill() {
+        // 强调字(组头、导航选中项)用 accent.ink;主按钮 = 竖向渐变填充 +
+        // 1px accent.edge;勾选框的勾随主题换填充上的字色。
+        for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
+            const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
+            const QString ink = chromeColor(ChromeToken::AccentInk, m).name();
+            QVERIFY(qss.contains(QStringLiteral("QLabel[janusRole=\"groupTitle\"] { color: %1;").arg(ink)));
+            QVERIFY(qss.contains(QStringLiteral("::item:selected { background-color: %1; color: %2;")
+                                     .arg(tokenColor(ThemeToken::AccentCyanSoft, m).name(), ink)));
+            QVERIFY(qss.contains(QStringLiteral("stop:0 %1, stop:0.55 %2, stop:1 %3")
+                                     .arg(chromeColor(ChromeToken::AccentFillTop, m).name(),
+                                          tokenColor(ThemeToken::AccentCyan, m).name(),
+                                          chromeColor(ChromeToken::AccentFillBottom, m).name())));
+            QVERIFY(qss.contains(QStringLiteral("border-color: %1; font-weight: 600;")
+                                     .arg(tokenColor(ThemeToken::AccentCyanLine, m).name())));
+        }
+        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer)
+                    .contains(QStringLiteral("image: url(:/janus/dock-check-ink.svg)")));
+        QVERIFY(generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer)
+                    .contains(QStringLiteral("image: url(:/janus/dock-check.svg)")));
+    }
+    void quickBarMenuChevronsFollowMode() {
+        // 下拉键 chevron:QSS image: 不能着色,按主题取预着色资源;悬停用半透明洗色
+        // (chrome 底上 surface.hover 几乎看不出)。
+        const QString light = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
+        const QString dark  = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
+        QVERIFY(light.contains(QStringLiteral("::menu-indicator { image: url(:/janus/chevron-faint.svg); }")));
+        QVERIFY(light.contains(QStringLiteral("::menu-indicator { image: url(:/janus/chevron-ink.svg); }")));
+        QVERIFY(dark.contains(QStringLiteral("::menu-indicator { image: url(:/janus/chevron-faint-dark.svg); }")));
+        QVERIFY(dark.contains(QStringLiteral("::menu-indicator { image: url(:/janus/chevron-ink-dark.svg); }")));
+        QVERIFY(light.contains(QStringLiteral("#quickBar QToolButton[janusQuickBtn=\"true\"]:hover   { background: %1; }")
+                                   .arg(cssOf(chromeColor(ChromeToken::HoverWash, ThemeMode::Light)))));
     }
     void styleSheetCarriesMainChromeRules() {
-        // S-MAIN(新稿 uploads/app.css 定基准):状态栏 surface 底(曾误用
-        // sunken)+ 坞控制条造型段(行分线/领字/minisel/降序勾选)。
-        const QString qss =
-            generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
-        const QString surf =
-            tokenColor(ThemeToken::Surface, ThemeMode::Light).name();
-        QVERIFY(qss.contains(
-            QStringLiteral("QStatusBar { background-color: %1;").arg(surf)));
-        QVERIFY(!qss.contains(QStringLiteral(
-            "QStatusBar { background-color: %1;")
-                .arg(tokenColor(ThemeToken::SurfaceSunken, ThemeMode::Light)
-                         .name())));
+        // B3-10 状态栏:底色由金属栏自绘(QSS 透明),前景取状态栏墨色,
+        // 等宽 11px,读数段左缘 1px 分隔;坞控制条在 chrome 底。
+        for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
+            const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
+            const auto status = metalBarPalette(MetalBar::Status, m);
+            QVERIFY(qss.contains(QStringLiteral(
+                "QStatusBar { background: transparent; color: %1;").arg(status.ink.name())));
+            QVERIFY(qss.contains(QStringLiteral("border-left: 1px solid %1;")
+                                     .arg(cssOf(status.separator))));
+            QVERIFY(qss.contains(QStringLiteral("QStatusBar QLabel#sbZoom { font-weight: 600; }")));
+        }
+        const QString qss = generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer);
         QVERIFY(qss.contains(QStringLiteral("janusDockControls=\"true\"")));
         QVERIFY(qss.contains(QStringLiteral("janusMiniSel=\"true\"")));
         QVERIFY(qss.contains(QStringLiteral("janusDockCheck=\"true\"")));
@@ -255,17 +306,16 @@ private slots:
             QVERIFY(qss.contains(soft.name()));
         }
     }
-    void darkSoftAccentRendersAsRgba() {
-        // 半透明令牌必须走 css() 的 rgba 分支(而非 #rrggbb 丢 alpha)。
-        // 原以 %accent-soft% 覆盖;渐变顶栏后 QSS 不再消费该令牌,改用同样
-        // 带 alpha 且仍在消费的 %accent-line%(QPushButton 悬停边框等)。
+    void translucentTokensRenderAsRgba() {
+        // 半透明令牌必须走 css() 的 rgba 分支(而非 #rrggbb 丢 alpha):
+        // 幽灵按钮悬停洗色、金属栏悬停洗色。
         const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer);
-        const QColor line = tokenColor(ThemeToken::AccentCyanLine, ThemeMode::Dark);
-        QVERIFY(line.alpha() < 255);
-        const QString expected = QStringLiteral("rgba(%1, %2, %3, %4)")
-            .arg(line.red()).arg(line.green()).arg(line.blue())
-            .arg(QString::number(line.alphaF(), 'f', 3));
-        QVERIFY2(qss.contains(expected), qPrintable(expected));
+        const QColor wash = chromeColor(ChromeToken::HoverWash, ThemeMode::Dark);
+        QVERIFY(wash.alpha() < 255);
+        QVERIFY2(qss.contains(cssOf(wash)), qPrintable(cssOf(wash)));
+        const QColor barHover = metalBarPalette(MetalBar::Title, ThemeMode::Dark).hover;
+        QVERIFY(barHover.alpha() < 255);
+        QVERIFY2(qss.contains(cssOf(barHover)), qPrintable(cssOf(barHover)));
     }
 };
 

@@ -2520,6 +2520,8 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.cpp    # 设计对齐片2：行式分组
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp        # 主题卡预览:迷你金属栏
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.cpp # F34 片2：格式目录/汇总
     ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.h
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp # 设计对齐片3b：分段控件
@@ -2608,6 +2610,7 @@ set_tests_properties(CommandPalette PROPERTIES
 # S-STATES 片2:徽标接 IconRepository → 直编图标库源(中和导出宏)+ Svg。
 add_executable(tStateView
     StateViewTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
     ${CMAKE_SOURCE_DIR}/ui/src/StateView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/StateView.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
@@ -2708,6 +2711,7 @@ set_tests_properties(FullScreenBar PROPERTIES
 # 信号/latch 因果/多屏夹取;Popup 焦点竞态留真机清单。
 add_executable(tTrayFlyoutPanel
     TrayFlyoutPanelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
     ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
@@ -2803,6 +2807,7 @@ add_test(NAME TrayLifecycleCoordinator COMMAND tTrayLifecycleCoordinator)
 # QSystemTrayIcon 构造与 setVisible 均安全 no-op)。
 add_executable(tTrayController
     TrayControllerTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
     ${CMAKE_SOURCE_DIR}/ui/src/TrayController.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/TrayController.h
     ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.cpp
@@ -2895,9 +2900,11 @@ add_executable(tJanusStatusBar
     JanusStatusBarTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/JanusStatusBar.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/JanusStatusBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp   # 品牌色金属栏底色 + 失焦叠层
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
 )
 target_include_directories(tJanusStatusBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tJanusStatusBar PRIVATE Qt6::Widgets Qt6::Test)
+target_link_libraries(tJanusStatusBar PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
 add_test(NAME JanusStatusBar COMMAND tJanusStatusBar)
 set_tests_properties(JanusStatusBar PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -2936,6 +2943,8 @@ add_executable(tSlideshowWindow
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.h
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.cpp       # 片2:JanusSwitch
     ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp           # SettingsForm 主题卡依赖
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
 )
 target_compile_definitions(tSlideshowWindow PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tSlideshowWindow PRIVATE
