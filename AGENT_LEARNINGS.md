@@ -127,3 +127,9 @@
 - **错误**:为了在真屏上核对全屏,用 SendKeys 给运行中的 JanusPic 发 F11;两次按键之间用户切到了别的窗口(远程桌面),第二个 F11 落进了用户的应用,JanusPic 停在全屏没退出来。
 - **避免**:在用户的真实桌面上做输入注入(SendKeys / SendInput),默认前台窗口不会变。
 - **更优**:真屏核对只做只读截取(DPI 感知的 CopyFromScreen / PrintWindow);需要操作时让用户自己按,或在离屏 / 独立测试窗口里驱动。截屏脚本先 `SetProcessDpiAwarenessContext(-4)`,否则 150% 缩放下只截到左上角。
+
+## 2026-10-23 · B2-10 切换提示 / B2-12 贴靠布局
+
+### 26. 样式表字面量撑破 MSVC 上限
+- **错误**:往 `ThemeStyleSheet.cpp` 的第二段 `QStringLiteral(R"(...)")` 里加了几条规则,janus-core 编译报 `C2026 字符串太大`。
+- **更优**:MSVC 单个字符串字面量约 16K 字符;样式表按主题段拆成多个 `qss += QStringLiteral(R"(...)")`,新增一段规则时顺手看一眼所在字面量的长度。
