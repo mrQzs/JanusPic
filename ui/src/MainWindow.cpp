@@ -333,14 +333,7 @@ public:
         QColor text2{0x4B, 0x51, 0x61};
     };
 
-    explicit ThumbnailDelegate(QObject* parent) : QStyledItemDelegate(parent) {
-        // 文件名:等宽 10px,当前格加粗;字体在这里建好,绘制时不再分配(规则 5)。
-        m_nameFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                                QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-        m_nameFont.setPixelSize(10);
-        m_nameFontBold = m_nameFont;
-        m_nameFontBold.setWeight(QFont::DemiBold);
-    }
+    explicit ThumbnailDelegate(QObject* parent) : QStyledItemDelegate(parent) {}
 
     void setCellSize(int sz) { m_size = qBound(kThumbSizeMin, sz, kThumbSizeMax); }
     int  cellSize() const noexcept { return m_size; }
@@ -360,7 +353,7 @@ public:
         const bool current = opt.state & QStyle::State_Selected;
         const bool hover = opt.state & QStyle::State_MouseOver;
         // 文件名条(格 ≥ 56 才有):等宽 10px 一行,高度按字体度量派生。
-        const int textH = (m_size >= 56) ? qMin(QFontMetrics(m_nameFont).height() + 4, m_size / 3) : 0;
+        const int textH = (m_size >= 56) ? qMin(m_nameFm.height() + 4, m_size / 3) : 0;
         const QRectF frame = QRectF(cell.adjusted(3, 3, -3, -(textH + 3)));
         const qreal radius = m_size >= 96 ? 6.0 : 4.0;
         // B3-09:格底(当前 = accent-soft、悬停 = raised、其余 = 格底灰)+ 描边(当前 2px 强调环、
@@ -390,21 +383,33 @@ public:
             const QString name = index.data(Qt::DisplayRole).toString();
             if (!name.isEmpty()) {
                 const QRect textR(cell.left() + 4, cell.bottom() - textH - 1, cell.width() - 8, textH);
-                const QFont& font = current ? m_nameFontBold : m_nameFont;
-                p->setFont(font);
+                p->setFont(current ? m_nameFontBold : m_nameFont);
                 p->setPen(current ? m_colors.text : m_colors.text2);
                 p->drawText(textR, Qt::AlignLeft | Qt::AlignVCenter,
-                            QFontMetrics(font).elidedText(name, Qt::ElideRight, textR.width()));
+                            (current ? m_nameFmBold : m_nameFm)
+                                .elidedText(name, Qt::ElideRight, textR.width()));
             }
         }
         p->restore();
     }
 
 private:
+    // 文件名:等宽 10px,当前格加粗;字体与度量在构造时建好,绘制时不再新建(规则 5)。
+    static QFont nameFont(bool bold) {
+        QFont f;
+        f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                       QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+        f.setPixelSize(10);
+        if (bold) f.setWeight(QFont::DemiBold);
+        return f;
+    }
+
     int m_size = kThumbSizeDefault;
     Colors m_colors;
-    QFont m_nameFont;
-    QFont m_nameFontBold;
+    QFont m_nameFont = nameFont(false);
+    QFont m_nameFontBold = nameFont(true);
+    QFontMetrics m_nameFm{m_nameFont};
+    QFontMetrics m_nameFmBold{m_nameFontBold};
 };
 
 }  // namespace
