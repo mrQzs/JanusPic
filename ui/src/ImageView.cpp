@@ -1823,42 +1823,62 @@ void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     const int r   = qMax(11, qRound(fontMetrics().height() * 0.9));
     const int pad = qMax(6, r / 2);
 
-    // 半透明角标 chip:s 文本,定位到视口指定角(align 组合 Left/Right + Top/Bottom)。
-    auto chip = [&](const QString& s, Qt::Alignment align) {
+    // B3-05 标签:深色胶囊(rgba(18,20,23,.8)、全圆角),左上角起 16。
+    auto chip = [&](const QString& s, QPoint topLeft) {
         const QRect tb = fontMetrics().boundingRect(s);
-        QRect box(0, 0, tb.width() + 2 * pad, tb.height() + pad);
-        int x = (align & Qt::AlignRight)  ? vp.right()  - pad - box.width()  : vp.left() + pad;
-        int y = (align & Qt::AlignBottom) ? vp.bottom() - pad - box.height() : vp.top()  + pad;
-        box.moveTo(x, y);
+        const int h = tb.height() + pad;
+        QRect box(topLeft, QSize(tb.width() + 2 * pad + pad / 2, h));
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(0, 0, 0, 120));
-        p->drawRoundedRect(box, 4, 4);
-        p->setPen(QColor(0xe8, 0xea, 0xee));
+        p->setBrush(QColor(0x12, 0x14, 0x17, 204));
+        p->drawRoundedRect(box, h / 2.0, h / 2.0);
+        p->setPen(QColor(0xF2, 0xF2, 0xF4));
         p->drawText(box, Qt::AlignCenter, s);
     };
+    const int inset = qMax(12, qRound(fontMetrics().height() * 0.95));   // 设计 16
 
-    if (m_compareStyle == CompareStyle::Fade) {
-        chip(qtTrId("原图 %1%").arg(m_compareFade), Qt::AlignLeft | Qt::AlignTop);
-    } else {
+    // 淡入淡出:设计稿左上「淡入淡出 · 原图 50% 叠在编辑后上」重复了控制条与状态栏,不画(规则 6)。
+    if (m_compareStyle != CompareStyle::Fade) {
         const int seam = compareSeam();
-        p->setPen(QPen(accent, 2));
+        // 分界线:2px 白线 + 1px 深色外圈(浅色图上也看得见)。
         p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(QColor(0, 0, 0, 89), 4));
+        if (vertical) p->drawLine(seam, vp.top(), seam, vp.bottom());
+        else          p->drawLine(vp.left(), seam, vp.right(), seam);
+        p->setPen(QPen(Qt::white, 2));
         QPoint hc;                          // 抓手圆心
         if (vertical) { p->drawLine(seam, vp.top(), seam, vp.bottom()); hc = {seam, vp.center().y()}; }
         else          { p->drawLine(vp.left(), seam, vp.right(), seam); hc = {vp.center().x(), seam}; }
-        // 抓手圆:深底 + 青环 + 沿拖动方向的短握柄线(免字体依赖,方向直观)。
-        p->setBrush(QColor(0, 0, 0, 150));
-        p->drawEllipse(hc, r, r);
+        // 抓手:白色圆 + 2px 浮层强调色外环 + 沿拖动方向的双向箭头。
+        const int hr = qMax(14, qRound(fontMetrics().height() * 1.0));   // 设计 34px 直径
         p->setPen(QPen(accent, 2));
-        if (vertical) p->drawLine(hc.x() - r / 2, hc.y(), hc.x() + r / 2, hc.y());
-        else          p->drawLine(hc.x(), hc.y() - r / 2, hc.x(), hc.y() + r / 2);
-        // 角标:竖直→原图左上/结果右上;水平→原图左上/结果左下(分界过近该侧则略去)。
+        p->setBrush(Qt::white);
+        p->drawEllipse(hc, hr, hr);
+        p->setPen(QPen(QColor(0x12, 0x17, 0x22), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->setBrush(Qt::NoBrush);
+        const int a = hr / 2;          // 箭头半长
+        const int w = qMax(3, hr / 4); // 箭头张开
+        if (vertical) {   // ↔
+            p->drawPolyline(QPolygon({QPoint(hc.x() - a + w, hc.y() - w), QPoint(hc.x() - a, hc.y()),
+                                      QPoint(hc.x() - a + w, hc.y() + w)}));
+            p->drawPolyline(QPolygon({QPoint(hc.x() + a - w, hc.y() - w), QPoint(hc.x() + a, hc.y()),
+                                      QPoint(hc.x() + a - w, hc.y() + w)}));
+        } else {          // ↕
+            p->drawPolyline(QPolygon({QPoint(hc.x() - w, hc.y() - a + w), QPoint(hc.x(), hc.y() - a),
+                                      QPoint(hc.x() + w, hc.y() - a + w)}));
+            p->drawPolyline(QPolygon({QPoint(hc.x() - w, hc.y() + a - w), QPoint(hc.x(), hc.y() + a),
+                                      QPoint(hc.x() + w, hc.y() + a - w)}));
+        }
+        // 标签:原图在左上;编辑后贴分界线另一侧(竖分 seam+16、横分 seam 下 16)。
+        // 设计稿「编辑后 · 未保存」的「· 未保存」不写(规则 6,标题栏已有未保存标记)。
+        const QString before = qtTrId("原图");
+        const QString after = qtTrId("编辑后");
+        const int chipW = fontMetrics().horizontalAdvance(after) + 3 * pad;
         if (vertical) {
-            if (seam > vp.left()  + 4 * pad) chip(qtTrId("原图"), Qt::AlignLeft  | Qt::AlignTop);
-            if (seam < vp.right() - 4 * pad) chip(qtTrId("结果"), Qt::AlignRight | Qt::AlignTop);
+            if (seam > vp.left() + inset + chipW) chip(before, QPoint(vp.left() + inset, vp.top() + inset));
+            if (seam + inset + chipW < vp.right()) chip(after, QPoint(seam + inset, vp.top() + inset));
         } else {
-            if (seam > vp.top()    + 3 * pad) chip(qtTrId("原图"), Qt::AlignLeft | Qt::AlignTop);
-            if (seam < vp.bottom() - 3 * pad) chip(qtTrId("结果"), Qt::AlignLeft | Qt::AlignBottom);
+            if (seam > vp.top() + 3 * inset) chip(before, QPoint(vp.left() + inset, vp.top() + inset));
+            if (seam + 3 * inset < vp.bottom()) chip(after, QPoint(vp.left() + inset, seam + inset));
         }
     }
     p->restore();

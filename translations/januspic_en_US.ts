@@ -530,11 +530,6 @@
         <source></source>
         <translation>Move the pointer to sample · &lt;b style=&apos;color:#f2f4f7&apos;&gt;Wheel&lt;/b&gt; adjusts zoom · &lt;b style=&apos;color:#f2f4f7&apos;&gt;P&lt;/b&gt; pins · &lt;b style=&apos;color:#f2f4f7&apos;&gt;G&lt;/b&gt; toggles the pixel grid</translation>
     </message>
-    <message id="原图 %1%">
-        <location filename="../ui/src/ImageView.cpp" line="1645"/>
-        <source></source>
-        <translation>Original image %1%</translation>
-    </message>
     <message id="原图">
         <location filename="../ui/src/ImageView.cpp" line="1661"/>
         <location filename="../ui/src/ImageView.cpp" line="1664"/>
@@ -1054,25 +1049,10 @@
         <source></source>
         <translation>Play</translation>
     </message>
-    <message id="分屏">
-        <location filename="../ui/src/CompareBar.cpp" line="39"/>
-        <source></source>
-        <translation>Split screen</translation>
-    </message>
     <message id="淡入淡出">
         <location filename="../ui/src/CompareBar.cpp" line="39"/>
         <source></source>
         <translation>Fade in and fade out</translation>
-    </message>
-    <message id="竖">
-        <location filename="../ui/src/CompareBar.cpp" line="44"/>
-        <source></source>
-        <translation>Vertical</translation>
-    </message>
-    <message id="横">
-        <location filename="../ui/src/CompareBar.cpp" line="44"/>
-        <source></source>
-        <translation>Horizontal</translation>
     </message>
     <message id="无法创建目录:%1">
         <location filename="../ui/src/CullActions.cpp" line="74"/>
@@ -3992,6 +3972,41 @@
         <location filename="../ui/src/MagnifierPanel.cpp"/>
         <source></source>
         <translation>Loupe</translation>
+    </message>
+    <message id="对比方式">
+        <location filename="../ui/src/CompareBar.cpp"/>
+        <source></source>
+        <translation>Compare mode</translation>
+    </message>
+    <message id="竖向分屏">
+        <location filename="../ui/src/CompareBar.cpp"/>
+        <source></source>
+        <translation>Vertical split</translation>
+    </message>
+    <message id="横向分屏">
+        <location filename="../ui/src/CompareBar.cpp"/>
+        <source></source>
+        <translation>Horizontal split</translation>
+    </message>
+    <message id="编辑后">
+        <location filename="../ui/src/CompareBar.cpp"/>
+        <source></source>
+        <translation>Edited</translation>
+    </message>
+    <message id="原图不透明度">
+        <location filename="../ui/src/CompareBar.cpp"/>
+        <source></source>
+        <translation>Original opacity</translation>
+    </message>
+    <message id="退出对比">
+        <location filename="../ui/src/CompareBar.cpp"/>
+        <source></source>
+        <translation>Exit compare</translation>
+    </message>
+    <message id="对比：%1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Compare: %1</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

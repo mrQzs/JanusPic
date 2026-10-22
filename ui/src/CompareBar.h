@@ -10,9 +10,9 @@ namespace janus::ui {
 
 class SegmentedControl;
 
-// 片F6b:前后对比悬浮控制条。对比激活时悬浮于看图画布下缘(骨架仿 FullScreenBar:
-// viewport 子控件 + HUD 胶囊自绘 + 贴底居中 relayout)。内容:
-//   [分屏 | 淡入淡出] 样式段选 · [竖 | 横] 分界方向段选(仅分屏) · 不透明度滑杆(仅淡入淡出)。
+// 前后对比悬浮控制条(设计稿 B3-05):画布下缘居中的深色胶囊——
+//   [竖向分屏 | 横向分屏 | 淡入淡出] · (淡入淡出时)编辑后 [不透明度] 原图 · │ · 退出对比 \。
+// 设计稿最左的「前后对比」标题不写(规则 6)。
 // 纯 UI 前端:变更发信号,由 MainWindow 转调 ImageView::setCompareStyle/Axis/Fade;
 // ImageView::compareChanged 回来经 syncFrom() 防回环回写。分界位置(split)在画布上拖,不入本条。
 class CompareBar final : public QWidget {
@@ -21,7 +21,7 @@ public:
     explicit CompareBar(QWidget* parent = nullptr);
 
     void relayout();   // 贴父(viewport)下缘居中,尺寸自适应字体
-    void setTheme(const QColor& surface, const QColor& hairline);   // 宿主 retint 喂色(surface 面板)
+    void setAccent(const QColor& accent, const QColor& ink);   // 选中方式的浮层强调色 / 其上的字
 
     // 外部状态回写(防信号回环):styleIdx 0=分屏 1=淡入淡出;axisIdx 0=竖 1=横;fade [0,100]。
     void syncFrom(int styleIdx, int axisIdx, int fade);
@@ -34,19 +34,23 @@ signals:
     void styleChanged(int idx);     // 0=分屏(Split) 1=淡入淡出(Fade)
     void axisChanged(int idx);      // 0=竖(Vertical) 1=横(Horizontal)
     void fadeChanged(int percent);  // 不透明度 [0,100]
+    void exitRequested();           // 退出对比(同 \ 键)
 
 protected:
     void paintEvent(QPaintEvent*) override;   // HUD 胶囊底
 
 private:
-    void applyStyleVisibility(int styleIdx);  // 分屏→显方向段/隐滑杆;淡入→隐方向段/显滑杆
+    void applyStyleVisibility(int styleIdx);  // 淡入淡出才显示不透明度一行
+    void restyle();
 
-    SegmentedControl* m_styleSeg  = nullptr;
-    SegmentedControl* m_axisSeg   = nullptr;
+    SegmentedControl* m_modeSeg   = nullptr;  // 0 竖向分屏 / 1 横向分屏 / 2 淡入淡出
+    QLabel*           m_afterLabel = nullptr;
     QLabel*           m_fadeLabel = nullptr;
     QSlider*          m_fadeSlider = nullptr;
-    QColor            m_surface;    // 面板底(SurfaceRaised);palette 兜底
-    QColor            m_hairline;   // 描边(Hairline)
+    int               m_style = 0;
+    int               m_axis = 0;
+    QColor            m_accent{0x52, 0xE4, 0xFC};
+    QColor            m_ink{0x06, 0x22, 0x2B};
 };
 
 }  // namespace janus::ui

@@ -767,6 +767,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         if (m_view) m_view->setCompareAxis(i == 0 ? ImageView::CompareAxis::Vertical
                                                   : ImageView::CompareAxis::Horizontal);
     });
+    connect(m_compareBar, &CompareBar::exitRequested, this, [this] {   // B3-05「退出对比 \」
+        if (m_beforeAfterAct) m_beforeAfterAct->setChecked(false);
+    });
     connect(m_compareBar, &CompareBar::fadeChanged, this, [this](int v) {
         if (m_view) m_view->setCompareFade(v);
     });
@@ -3595,6 +3598,16 @@ void MainWindow::refreshCompareBar() {
     }
     m_compareBar->setVisible(on);
     if (on) m_compareBar->raise();
+    // B3-05 状态栏「对比：竖向分屏 / 横向分屏 / 淡入淡出」。
+    if (m_statusBar) {
+        if (m_view->compareActive())
+            m_statusBar->setCompareInfo(qtTrId("对比：%1").arg(
+                m_view->compareStyle() == ImageView::CompareStyle::Fade ? qtTrId("淡入淡出")
+                : m_view->compareAxis() == ImageView::CompareAxis::Vertical ? qtTrId("竖向分屏")
+                                                                           : qtTrId("横向分屏")));
+        else
+            m_statusBar->clearCompare();
+    }
     updateGestureOverlayInset();   // 片4/5 复核修正(中1):对比条显隐随刷
 }
 
@@ -3604,10 +3617,10 @@ void MainWindow::retintCompareBar() {
     janus::plugin::IThemeService* ts =
         (m_ctx && m_ctx->services())
             ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
-    if (ts) m_compareBar->setTheme(ts->color(ThemeToken::SurfaceRaised),
-                                   ts->color(ThemeToken::Hairline));
-    else    m_compareBar->setTheme(palette().color(QPalette::Base),
-                                   palette().color(QPalette::Mid));
+    Q_UNUSED(ts)
+    const auto mode = chromeThemeMode();
+    m_compareBar->setAccent(janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent, mode),
+                            janus::core::chromeColor(janus::core::ChromeToken::OverlayAccentInk, mode));
 }
 
 janus::plugin::ThemeMode MainWindow::chromeThemeMode() const {

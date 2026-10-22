@@ -5,6 +5,7 @@
 #include "CompareBar.h"
 #include "SegmentedControl.h"
 
+#include <QAbstractButton>
 #include <QLabel>
 #include <QSignalSpy>
 #include <QSlider>
@@ -20,10 +21,11 @@ private slots:
     void constructsWithControls() {
         QWidget host; host.resize(800, 600);
         CompareBar bar(&host);
-        QVERIFY(bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarStyle")));
-        QVERIFY(bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarAxis")));
+        // B3-05:一组「竖向分屏 / 横向分屏 / 淡入淡出」+ 不透明度 + 退出对比。
+        QVERIFY(bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarMode")));
         QVERIFY(bar.findChild<QLabel*>(QStringLiteral("cmpBarFadeLabel")));
         QVERIFY(bar.findChild<QSlider*>(QStringLiteral("cmpBarFade")));
+        QVERIFY(bar.findChild<QWidget*>(QStringLiteral("cmpBarExit")));
     }
 
     void defaults() {
@@ -37,37 +39,36 @@ private slots:
     void styleSwitchTogglesAxisAndFadeVisibility() {
         QWidget host; host.resize(800, 600);
         CompareBar bar(&host);
-        auto* style = bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarStyle"));
-        auto* axis  = bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarAxis"));
-        auto* fade  = bar.findChild<QSlider*>(QStringLiteral("cmpBarFade"));
-        QVERIFY(style && axis && fade);
-        // 分屏(默认):显方向段、隐不透明度滑杆。
-        QVERIFY(axis->isVisibleTo(&bar));
-        QVERIFY(!fade->isVisibleTo(&bar));
-        // 切淡入淡出:隐方向段、显不透明度滑杆。
-        style->setCurrentIndex(1);
-        QVERIFY(!axis->isVisibleTo(&bar));
+        auto* mode = bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarMode"));
+        auto* fade = bar.findChild<QSlider*>(QStringLiteral("cmpBarFade"));
+        QVERIFY(mode && fade);
+        QVERIFY(!fade->isVisibleTo(&bar));     // 竖向分屏(默认):不透明度收起
+        mode->setCurrentIndex(2);              // 淡入淡出
         QVERIFY(fade->isVisibleTo(&bar));
-        // 切回分屏还原。
-        style->setCurrentIndex(0);
-        QVERIFY(axis->isVisibleTo(&bar));
+        mode->setCurrentIndex(1);              // 横向分屏
         QVERIFY(!fade->isVisibleTo(&bar));
+        QCOMPARE(bar.styleIndex(), 0);
+        QCOMPARE(bar.axisIndex(), 1);
     }
 
     void controlsEmitSignals() {
         QWidget host; host.resize(800, 600);
         CompareBar bar(&host);
-        auto* style = bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarStyle"));
-        auto* axis  = bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarAxis"));
+        auto* mode  = bar.findChild<SegmentedControl*>(QStringLiteral("cmpBarMode"));
         auto* fade  = bar.findChild<QSlider*>(QStringLiteral("cmpBarFade"));
         QSignalSpy styleSpy(&bar, &CompareBar::styleChanged);
         QSignalSpy axisSpy(&bar, &CompareBar::axisChanged);
         QSignalSpy fadeSpy(&bar, &CompareBar::fadeChanged);
-        style->setCurrentIndex(1);
+        QSignalSpy exitSpy(&bar, &CompareBar::exitRequested);
+        mode->setCurrentIndex(2);              // 淡入淡出 = 样式 1,方向不变
         QCOMPARE(styleSpy.count(), 1);
         QCOMPARE(styleSpy.takeFirst().at(0).toInt(), 1);
-        axis->setCurrentIndex(1);
+        QCOMPARE(axisSpy.count(), 0);
+        mode->setCurrentIndex(1);              // 横向分屏 = 样式 0 + 方向 1
+        QCOMPARE(styleSpy.count(), 1);
         QCOMPARE(axisSpy.count(), 1);
+        bar.findChild<QAbstractButton*>(QStringLiteral("cmpBarExit"))->click();
+        QCOMPARE(exitSpy.count(), 1);
         fade->setValue(30);
         QCOMPARE(fadeSpy.count(), 1);
         QCOMPARE(fadeSpy.takeFirst().at(0).toInt(), 30);
