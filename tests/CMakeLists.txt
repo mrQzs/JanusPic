@@ -2437,6 +2437,8 @@ add_executable(tFileBrowserWindowE2E
     FileBrowserWindowE2ETest.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/FileBrowserWindow.h
     ${CMAKE_SOURCE_DIR}/ui/src/FileBrowserWindow.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ProgressDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ProgressDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailGridView.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ThumbnailGridView.h
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseDetailsView.cpp

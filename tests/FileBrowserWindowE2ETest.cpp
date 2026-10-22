@@ -31,7 +31,7 @@
 #include <QRegularExpression>
 #include <QLabel>
 #include <QMessageBox>
-#include <QProgressDialog>
+#include <QDialog>
 #include <QTimer>
 #include <QTreeView>
 #include <QtTest/QtTest>
@@ -545,7 +545,7 @@ private slots:
         deleteAction->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(a) && !QFileInfo::exists(b), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(
-            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            window.findChild<QDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
             5000);
         QVERIFY(QFileInfo::exists(keep));
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("keep-folder"))));
@@ -597,7 +597,7 @@ private slots:
                 && QFileInfo::exists(QDir(copyDir).absoluteFilePath("b.png")),
             5000);
         QTRY_VERIFY_WITH_TIMEOUT(
-            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            window.findChild<QDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
             5000);
         QVERIFY(QFileInfo::exists(renamed));
         QVERIFY(QFileInfo::exists(b));
@@ -612,7 +612,7 @@ private slots:
                 && QFileInfo::exists(QDir(moveDir).absoluteFilePath("b.png")),
             5000);
         QTRY_VERIFY_WITH_TIMEOUT(
-            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            window.findChild<QDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
             5000);
         QTRY_COMPARE(model->state(), BrowseModel::State::Ready);
         QCOMPARE(model->totalImages(), 0);
@@ -675,7 +675,7 @@ private slots:
         QVERIFY2(progress.contains(QStringLiteral("3 个文件"))
                      && progress.contains(QStringLiteral("共 2 个")), qPrintable(progress));
         QTRY_VERIFY_WITH_TIMEOUT(
-            window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
+            window.findChild<QDialog*>(QStringLiteral("fbFileProgress")) == nullptr,
             5000);
     }
 
@@ -727,7 +727,7 @@ private slots:
         QVERIFY(ctx.document()->isOpen());
         QCOMPARE(ctx.document()->currentPath(), path);
         QCOMPARE(ctx.document()->stateRevision(), revision);
-        QVERIFY(!window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")));
+        QVERIFY(!window.findChild<QDialog*>(QStringLiteral("fbFileProgress")));
     }
 
     void unrelatedDeleteAndBrowserRefreshDoNotPrompt() {
@@ -761,7 +761,7 @@ private slots:
         answerDeleteConfirm(true);   // 删除本身仍要确认;用例关心的是不弹未保存编辑提示
         action->trigger();
         QTRY_VERIFY(!QFileInfo::exists(other));
-        QTRY_VERIFY(!window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")));
+        QTRY_VERIFY(!window.findChild<QDialog*>(QStringLiteral("fbFileProgress")));
         auto* refresh = findActionByText(&window, QStringLiteral("刷新"));
         QVERIFY(refresh);
         refresh->trigger();
@@ -808,7 +808,7 @@ private slots:
         QVERIFY(QFileInfo::exists(a));
         QVERIFY(QFileInfo::exists(b));
         QCOMPARE(ctx.document()->currentPath(), b);
-        QVERIFY(!window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")));
+        QVERIFY(!window.findChild<QDialog*>(QStringLiteral("fbFileProgress")));
     }
 
     // B1 star 角标联动:注册假 IFavoritesService → 模型就绪后网格收到

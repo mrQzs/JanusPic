@@ -208,6 +208,8 @@ set(_sources
     src/UpdateInstaller.h
     src/UrlImageFetcher.cpp
     src/UrlImageFetcher.h
+    src/ProgressDialog.cpp    # B3-15 可取消的进度窗
+    src/ProgressDialog.h
     src/UrlOpenDialog.cpp     # F11 片1:打开网络图片对话框
     src/UrlOpenDialog.h
     resources/janus_theme.qrc

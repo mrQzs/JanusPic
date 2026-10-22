@@ -3,6 +3,7 @@
 #include "janus/ui/WindowGeometryPolicy.h"
 #include "WallpaperSetter.h"
 #include "UrlImageFetcher.h"
+#include "ProgressDialog.h"
 #include "UrlOpenDialog.h"
 #include "AnimationProbe.h"
 #include "ImageView.h"
@@ -167,7 +168,6 @@
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
 #include <QScopeGuard>
-#include <QProgressDialog>
 #include <QEventLoop>
 #include <optional>
 #include <QStandardPaths>
@@ -219,19 +219,20 @@ constexpr int  kRecentMenuMax   = 12;   // 最近文件子菜单最多直显条�
 // doing exact file I/O on a worker. Only immutable leases cross the thread;
 // the caller validates its editor/document ticket after the nested event loop.
 template<class Work>
-auto restorePixelLease(QWidget* window, Work work)
+auto restorePixelLease(QWidget* window, const QString& fileName, Work work)
     -> std::optional<decltype(work(static_cast<const std::atomic_bool*>(nullptr)))> {
     using Result = decltype(work(static_cast<const std::atomic_bool*>(nullptr)));
     const QPointer<QWidget> owner(window);
     const auto canceled = std::make_shared<std::atomic_bool>(false);
     QEventLoop loop;
     QFutureWatcher<Result> watcher; // No parent: destroying the window must not delete stack objects.
-    QPointer<QProgressDialog> progress = new QProgressDialog(
-        qtTrId("正在恢复完整图像…"), qtTrId("取消"), 0, 0, window);
+    // B3-15:没有字节级进度来源 → 不确定型;正文只写文件名(设计的用途说明不放,规则 6)。
+    QPointer<janus::ui::ProgressDialog> progress = new janus::ui::ProgressDialog(
+        qtTrId("恢复完整像素"), qtTrId("正在恢复完整像素"), window);
     progress->setObjectName(QStringLiteral("exactPixelRestoreProgress"));
-    progress->setWindowModality(Qt::WindowModal);
+    progress->setSub(fileName);
     progress->setMinimumDuration(150);
-    QObject::connect(progress, &QProgressDialog::canceled, &loop, [&] {
+    QObject::connect(progress, &janus::ui::ProgressDialog::canceled, &loop, [&] {
         canceled->store(true, std::memory_order_relaxed);
         loop.quit();
     });
@@ -2916,6 +2917,11 @@ void MainWindow::switchUsageMode(UsageMode mode) {
                        qtTrId("撤销"));
 }
 
+QString MainWindow::currentFileName() const {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    return doc ? QFileInfo(doc->currentPath()).fileName() : QString();
+}
+
 // B3-09 缩略格:格底 / 当前 / 悬停与描边、文件名两级字色随主题。
 void MainWindow::retintThumbDelegate() {
     if (!m_thumbDelegate) return;
@@ -3834,7 +3840,7 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
     };
     QImage full;
     if (snapshot.fullResolution) {
-        const auto restored = restorePixelLease(this, [snapshot](const std::atomic_bool* cancel) {
+        const auto restored = restorePixelLease(this, currentFileName(), [snapshot](const std::atomic_bool* cancel) {
             return snapshot.materialize(cancel);
         });
         if (!stillCurrent() || !restored) return {};
@@ -3845,7 +3851,7 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
         // document file, including after deletion of the original source path.
         const auto request = storage->preparePixelRestore();
         if (!request.isValid()) return {};
-        const auto restored = restorePixelLease(this, [request](const std::atomic_bool* cancel) {
+        const auto restored = restorePixelLease(this, currentFileName(), [request](const std::atomic_bool* cancel) {
             return request.materialize(cancel);
         });
         if (!stillCurrent() || !restored) return {};
@@ -4516,7 +4522,7 @@ bool MainWindow::moveEditorHistory(bool redo) {
         }
     });
     const auto restored = request.snapshot().image.isNull()
-        ? restorePixelLease(this, [request](const std::atomic_bool* cancel) { return request.restore(cancel); })
+        ? restorePixelLease(this, currentFileName(), [request](const std::atomic_bool* cancel) { return request.restore(cancel); })
         : std::optional<core::EditorStateResult>(request.restore());
     if (!self || !restored) return false;
     auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
@@ -4633,7 +4639,7 @@ void MainWindow::onBeforeAfterToggled(bool on) {
             }
         });
         const auto restored = snapshot.image.isNull()
-            ? restorePixelLease(this, [snapshot](const std::atomic_bool* cancel) { return snapshot.materialize(cancel); })
+            ? restorePixelLease(this, currentFileName(), [snapshot](const std::atomic_bool* cancel) { return snapshot.materialize(cancel); })
             : std::optional<core::ExactImageBacking::ImageResult>(snapshot.materialize());
         if (!self) return;
         auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;

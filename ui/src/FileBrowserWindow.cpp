@@ -6,6 +6,7 @@
 #include "BreadcrumbBar.h"
 #include "ConfirmDialog.h"
 #include "FileOpDialogs.h"
+#include "ProgressDialog.h"
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
 #include "NavigationHistory.h"
@@ -56,7 +57,6 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPointer>
-#include <QProgressDialog>
 #include <QRegularExpression>
 #include <QSlider>
 #include <QSplitter>
@@ -145,7 +145,7 @@ struct FileBrowserWindow::Impl {
     std::function<void()> refreshFocusedEntry;
     QThreadPool fileOpPool;
     QFutureWatcher<BrowserFileOpResult>* fileOpWatcher = nullptr;
-    QPointer<QProgressDialog> fileOpProgressDialog;
+    QPointer<ProgressDialog> fileOpProgressDialog;
     std::shared_ptr<std::atomic_bool> fileOpCancel;
     std::shared_ptr<std::atomic_int> fileOpProgress;
     bool fileOpRunning = false;
@@ -594,25 +594,46 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             || kind == BrowserFileOpKind::DeletePermanent;
         const QString verb = kind == BrowserFileOpKind::Copy ? tr("复制")
             : kind == BrowserFileOpKind::Move ? tr("移动") : tr("删除");
-        auto* progress = new QProgressDialog(
-            tr("正在%1 %2 个文件…").arg(verb).arg(jobs.size()), tr("取消"),
-            0, jobs.size(), this);
+        // B3-15 进度窗:标题 = 操作名;正文「正在移动 4 个文件到「精选」」;副行
+        // 「首个 – 末个 → 目标目录」;进度条下「正在移动 IMG_4123.CR3(3 / 4)」+ 剩余时间 · 百分比。
+        // 设计稿的取消后果说明不放(规则 6)。
+        const int total = int(jobs.size());
+        const QString first = QFileInfo(jobs.constFirst().source).fileName();
+        const QString last = QFileInfo(jobs.constLast().source).fileName();
+        const QString destDir = deleting ? QString()
+            : QDir::toNativeSeparators(QFileInfo(jobs.constFirst().target).absolutePath());
+        const QString title = kind == BrowserFileOpKind::Copy ? qtTrId("复制到文件夹")
+            : kind == BrowserFileOpKind::Move ? qtTrId("移动到文件夹") : qtTrId("删除文件");
+        const QString head = deleting
+            ? qtTrId("正在删除 %1 个文件").arg(total)
+            : qtTrId("正在%1 %2 个文件到「%3」").arg(verb).arg(total)
+                  .arg(QFileInfo(jobs.constFirst().target).absoluteDir().dirName());
+        auto* progress = new ProgressDialog(title, head, this);
         progress->setObjectName(QStringLiteral("fbFileProgress"));
-        progress->setWindowTitle(tr("文件操作"));
-        progress->setWindowModality(Qt::WindowModal);
-        progress->setMinimumDuration(jobs.size() > 1 ? 150 : 500);
-        progress->setAutoClose(false);
-        progress->setAutoReset(false);
+        const QString span = total > 1 ? first + QStringLiteral(" – ") + last : first;
+        progress->setSub(deleting ? span : span + QStringLiteral(" → ") + destDir);
+        progress->setRange(0, total);
+        progress->setMinimumDuration(total > 1 ? 150 : 500);
         d->fileOpProgressDialog = progress;
-        connect(progress, &QProgressDialog::canceled, this, [this] {
+        connect(progress, &ProgressDialog::canceled, this, [this, progress] {
             if (d->fileOpCancel)
                 d->fileOpCancel->store(true, std::memory_order_release);
+            progress->setHead(tr("正在停止文件操作…"));
         });
         auto* poll = new QTimer(progress);
         poll->setInterval(40);
-        connect(poll, &QTimer::timeout, progress, [this, progress] {
-            if (d->fileOpProgress)
-                progress->setValue(d->fileOpProgress->load(std::memory_order_acquire));
+        QStringList names;
+        names.reserve(total);
+        for (const BrowserFileJob& job : jobs) names.push_back(QFileInfo(job.source).fileName());
+        connect(poll, &QTimer::timeout, progress, [this, progress, names, verb, total] {
+            if (!d->fileOpProgress) return;
+            const int done = d->fileOpProgress->load(std::memory_order_acquire);
+            if (done == progress->value() && !progress->property("detailSet").isNull()) return;
+            progress->setProperty("detailSet", true);
+            progress->setValue(done);
+            const int cur = std::min(done, total - 1);
+            progress->setDetail(qtTrId("正在%1 %2（%3 / %4）")
+                                    .arg(verb, names.at(cur)).arg(cur + 1).arg(total));
         });
         poll->start();
 
@@ -625,7 +646,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             if (d->fileOpWatcher == watcher) d->fileOpWatcher = nullptr;
             if (progress) {
                 progress->setValue(progress->maximum());
-                progress->close();
+                progress->finish();
                 progress->deleteLater();
             }
             d->fileOpProgressDialog = nullptr;
@@ -1584,7 +1605,7 @@ void FileBrowserWindow::closeEvent(QCloseEvent* event) {
         if (d->fileOpCancel)
             d->fileOpCancel->store(true, std::memory_order_release);
         if (d->fileOpProgressDialog)
-            d->fileOpProgressDialog->setLabelText(tr("正在停止文件操作…"));
+            d->fileOpProgressDialog->setHead(tr("正在停止文件操作…"));
         hide();
         event->ignore();
         return;

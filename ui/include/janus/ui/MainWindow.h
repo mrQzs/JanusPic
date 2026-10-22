@@ -280,6 +280,7 @@ private:
     void switchUsageMode(UsageMode mode);
     void retintCanvasToast();
     void retintThumbDelegate();   // B3-09 缩略格配色
+    QString currentFileName() const;   // 当前文档文件名(进度窗副行)
     void rebuildQuickBar();
     void buildModeTools(QToolBar* bar);
     void refreshModeTools();          // 专属工具随目标动作 / 插件命令的有无与启用态同步

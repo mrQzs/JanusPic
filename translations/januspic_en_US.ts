@@ -3182,11 +3182,6 @@
         <source></source>
         <translation>Thumbnail bar</translation>
     </message>
-    <message id="正在恢复完整图像…">
-        <location filename="../ui/src/MainWindow.cpp" line="218"/>
-        <source></source>
-        <translation>Restoring full image…</translation>
-    </message>
     <message id="文件浏览">
         <location filename="../ui/src/MainWindow.cpp" line="1040"/>
         <source></source>
@@ -4087,6 +4082,46 @@
         <location filename="../ui/src/UrlOpenDialog.cpp"/>
         <source></source>
         <translation>Download failed: %1</translation>
+    </message>
+    <message id="剩余约 %1 分钟">
+        <location filename="../ui/src/ProgressDialog.cpp"/>
+        <source></source>
+        <translation>About %1 min left</translation>
+    </message>
+    <message id="剩余约 %1 秒">
+        <location filename="../ui/src/ProgressDialog.cpp"/>
+        <source></source>
+        <translation>About %1 s left</translation>
+    </message>
+    <message id="恢复完整像素">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Restore full pixels</translation>
+    </message>
+    <message id="正在恢复完整像素">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Restoring full pixels</translation>
+    </message>
+    <message id="删除文件">
+        <location filename="../ui/src/FileBrowserWindow.cpp"/>
+        <source></source>
+        <translation>Delete files</translation>
+    </message>
+    <message id="正在删除 %1 个文件">
+        <location filename="../ui/src/FileBrowserWindow.cpp"/>
+        <source></source>
+        <translation>Deleting %1 file(s)</translation>
+    </message>
+    <message id="正在%1 %2 个文件到「%3」">
+        <location filename="../ui/src/FileBrowserWindow.cpp"/>
+        <source></source>
+        <translation>%1 %2 file(s) to “%3”</translation>
+    </message>
+    <message id="正在%1 %2（%3 / %4）">
+        <location filename="../ui/src/FileBrowserWindow.cpp"/>
+        <source></source>
+        <translation>%1 %2 (%3 / %4)</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

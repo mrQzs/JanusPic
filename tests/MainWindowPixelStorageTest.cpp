@@ -17,7 +17,6 @@
 #include <QDialog>
 #include <QFile>
 #include <QFileSystemWatcher>
-#include <QProgressDialog>
 #include <QPushButton>
 #include <QScreen>
 #include <QTemporaryDir>
@@ -86,7 +85,7 @@ class MainWindowPixelStorageTest final : public QObject {
     }
     static void cancelNextRestore(MainWindow* window, bool* canceled) {
         QTimer::singleShot(0, window, [window, canceled] {
-            auto* progress = window->findChild<QProgressDialog*>(QStringLiteral("exactPixelRestoreProgress"));
+            auto* progress = window->findChild<QDialog*>(QStringLiteral("exactPixelRestoreProgress"));
             if (!progress) return;
             auto* button = progress->findChild<QPushButton*>();
             if (!button) return;
