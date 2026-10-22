@@ -3,6 +3,7 @@
 #include <QPoint>
 #include <QString>
 #include <QVector>
+#include <QColor>
 #include <QWidget>
 
 class QLabel;
@@ -32,6 +33,8 @@ public:
     void cancelStroke();    // 立即全清(UngrabMouse/失活等,§6-6)
 
     void setBottomInset(int px);
+    // B3-08:浮层强调色(轨迹、识别出的方向块、结果图标)与方向块上的深色字,随主题。
+    void setAccent(const QColor& accent, const QColor& ink);
     void setTimingsForTest(int popMs, int fadeStepMs);   // 缩 1.1s/30ms 步进
     int  trailPointCountForTest() const { return m_trail.size(); }
     QPoint trailFarthestForTest() const { return m_trailFarthest; }   // 渐变轴
@@ -53,7 +56,13 @@ private:
     int     m_bottomInset  = 0;
     int     m_popMs        = 1100;
     int     m_fadeStepMs   = 30;
+    void rebuildChips(const QString& seqText, bool matched);
+
     QWidget* m_hud       = nullptr;
+    QWidget* m_hudChips  = nullptr;   // B3-08:方向块一行
+    QString  m_chipsKey;              // 方向块内容变了才重建
+    QColor   m_accent{0x52, 0xE4, 0xFC};
+    QColor   m_ink{0x06, 0x22, 0x2B};
     QLabel*  m_hudSeq    = nullptr;
     QLabel*  m_hudAction = nullptr;
     QWidget* m_pop       = nullptr;

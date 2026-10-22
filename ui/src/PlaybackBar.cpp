@@ -17,9 +17,8 @@ namespace janus::ui {
 namespace {
 // HUD 深底固定暗色域(设计 --hud-bg/--hud-text/--hud-muted/--janus-cyan;
 // 与 SlideshowWindow HUD 同族,不随主题模式)。
-const QColor kHudText(0xf2, 0xf4, 0xf7);
-const QColor kHudMuted(0xc0, 0xc5, 0xce);
-const QColor kCyan(0x1c, 0xa2, 0xc3);
+const QColor kHudText(0xF2, 0xF2, 0xF4);
+const QColor kHudMuted(0xA9, 0xAC, 0xB5);
 
 // 图标烙色助手(构造/同步/勾选切换三处共用)。
 void setBtnIcon(QToolButton* b, const QString& id, int px,
@@ -40,9 +39,9 @@ public:
         setMouseTracking(true);
         m_bubble = new QLabel(bar);
         m_bubble->setObjectName(QStringLiteral("playbarBubble"));
+        // B3-06:浅底深字的气泡,压在深色条上一眼能看到。
         m_bubble->setStyleSheet(QStringLiteral(
-            "color:#f2f4f7;background:rgba(12,14,18,235);"
-            "border:1px solid rgba(255,255,255,36);border-radius:4px;"
+            "color:#121722;background:#F2F2F4;border-radius:4px;"
             "padding:1px 6px;font-family:'JetBrains Mono','Consolas',monospace;"
             "font-size:10px;"));
         m_bubble->hide();
@@ -55,15 +54,19 @@ protected:
         const int n = maximum() - minimum() + 1;
         if (n < 3 || n > 72) return;
         QPainter p(this);
-        p.setPen(QPen(QColor(255, 255, 255, 56), 1.0));
         const qreal knobR = fontMetrics().height() * 0.47;
         const qreal usable = width() - knobR * 2.0;
         if (usable <= 0) return;
         const qreal cy = height() / 2.0;
-        const qreal h = qMax<qreal>(3.0, fontMetrics().height() * 0.22);
+        // B3-06:播放头之前的刻度深、之后的浅;每 12 帧一根长刻度。
+        const qreal h = qMax<qreal>(3.0, fontMetrics().height() * 0.45);
+        const qreal hLong = qMax<qreal>(5.0, fontMetrics().height() * 0.8);
+        const int at = value() - minimum();
         for (int k = 1; k < n - 1; ++k) {
             const qreal x = knobR + usable * k / qreal(n - 1);
-            p.drawLine(QPointF(x, cy - h / 2.0), QPointF(x, cy + h / 2.0));
+            const qreal len = k % 12 == 0 ? hLong : h;
+            p.setPen(QPen(k <= at ? QColor(0, 0, 0, 89) : QColor(255, 255, 255, 64), 1.0));
+            p.drawLine(QPointF(x, cy - len / 2.0), QPointF(x, cy + len / 2.0));
         }
     }
     void mousePressEvent(QMouseEvent* e) override {
@@ -112,12 +115,6 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_StyledBackground, false);
     // 深底固定暗色域:分段钮不吃应用主题(浅色主题下全局 janusSegment
     // 是浅底,压在 HUD 深底上违和)——本件样式表覆写(级联胜全局)。
-    setStyleSheet(QStringLiteral(
-        "QPushButton[janusSegment]{background:transparent;border:0;"
-        "border-radius:4px;padding:3px 9px;color:#c7ccd4;font-size:11px;}"
-        "QPushButton[janusSegment]:hover{background:rgba(255,255,255,20);}"
-        "QPushButton[janusSegment]:checked{background:rgba(255,255,255,36);"
-        "color:#ffffff;}"));
     const int fh = fontMetrics().height();
 
     auto* root = new QVBoxLayout(this);
@@ -133,7 +130,7 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     sp.setColor(QPalette::Window, QColor(26, 29, 36));
     sp.setColor(QPalette::WindowText, QColor(255, 255, 255));
     sp.setColor(QPalette::Base, QColor(255, 255, 255));      // 白滑钮底
-    sp.setColor(QPalette::Highlight, kCyan);                 // 青填充
+    sp.setColor(QPalette::Highlight, m_accent);              // 浮层强调色填充
     m_scrub->setPalette(sp);
     // 联审修正:只连 sliderMoved——点击跳值(setSliderPosition 于按下态)
     // 与拖拽都会发它;再连 valueChanged 每步会 seek 两次,放大解码卡顿。
@@ -146,13 +143,14 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(qRound(fh * 0.4));
 
-    const int small = qRound(fh * 1.89);   // 34 @ fm≈18
-    const int mid = qRound(fh * 2.11);     // 38
-    const int playD = qRound(fh * 2.89);   // 52
+    // B3-06:播放键 36 圆(强调色实心),其余 30 方钮 6 圆角(@13px 基准字等比)。
+    const int small = qRound(fh * 1.7);    // 30
+    const int mid = small;
+    const int playD = qRound(fh * 2.05);   // 36
 
     m_first = new QToolButton(this);
     m_first->setObjectName(QStringLiteral("playbarFirst"));
-    m_first->setToolTip(qtTrId("首帧 (Home)"));
+    m_first->setToolTip(qtTrId("首帧"));   // Home / End 留给图片导航
     m_first->setAccessibleName(qtTrId("首帧"));
     m_first->setFixedSize(small, small);
     setBtnIcon(m_first, QStringLiteral("first"), fh, kHudMuted);
@@ -170,14 +168,10 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_play = new QToolButton(this);
     m_play->setObjectName(QStringLiteral("playbarPlay"));
-    m_play->setToolTip(qtTrId("播放 / 暂停 (空格)"));
+    m_play->setToolTip(qtTrId("播放 (空格)"));
     m_play->setAccessibleName(qtTrId("播放 / 暂停"));
     m_play->setFixedSize(playD, playD);
-    m_play->setStyleSheet(QStringLiteral(
-        "QToolButton{border-radius:%1px;background:rgba(255,255,255,245);"
-        "border:0;}QToolButton:hover{background:#ffffff;}").arg(playD / 2));
-    setBtnIcon(m_play, QStringLiteral("play"), qRound(fh * 1.33),
-         QColor(0x14, 0x18, 0x1d));
+    setBtnIcon(m_play, QStringLiteral("play"), qRound(fh * 1.0), m_ink);
     connect(m_play, &QToolButton::clicked, this,
             &PlaybackBar::playToggleRequested);
 
@@ -192,7 +186,7 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
 
     m_last = new QToolButton(this);
     m_last->setObjectName(QStringLiteral("playbarLast"));
-    m_last->setToolTip(qtTrId("末帧 (End)"));
+    m_last->setToolTip(qtTrId("末帧"));
     m_last->setAccessibleName(qtTrId("末帧"));
     m_last->setFixedSize(small, small);
     setBtnIcon(m_last, QStringLiteral("last"), fh, kHudMuted);
@@ -203,20 +197,17 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     m_frameLabel->setObjectName(QStringLiteral("playbarFrame"));
     m_frameLabel->setTextFormat(Qt::RichText);
     m_frameLabel->setStyleSheet(QStringLiteral(
-        "color:#f2f4f7;font-family:'JetBrains Mono','Consolas',monospace;"
-        "font-size:13px;"));
+        "color:#F2F2F4;font-family:'JetBrains Mono','Consolas',monospace;"
+        "font-size:12px;"));
     m_timeLabel = new QLabel(this);
     m_timeLabel->setObjectName(QStringLiteral("playbarTime"));
     m_timeLabel->setStyleSheet(QStringLiteral(
-        "color:#c0c5ce;font-family:'JetBrains Mono','Consolas',monospace;"
+        "color:#A9ACB5;font-family:'JetBrains Mono','Consolas',monospace;"
         "font-size:11px;"));
-
-    auto* speedTag = new QLabel(qtTrId("速度"), this);
-    speedTag->setObjectName(QStringLiteral("playbarSpeedTag"));
-    speedTag->setStyleSheet(QStringLiteral(
-        "color:#c0c5ce;font-size:10px;letter-spacing:1px;"));
+    // 设计稿倍速段前的「速度」小字不写(规则 6,0.5× / 1× / 2× 自明)。
     m_speedSeg = new SegmentedControl(this);
     m_speedSeg->setObjectName(QStringLiteral("playbarSpeedSeg"));
+    m_speedSeg->setAccessibleName(qtTrId("播放速度"));
     m_speedSeg->setSegments({QStringLiteral("0.5×"), QStringLiteral("1×"),
                              QStringLiteral("2×")});
     m_speedSeg->setCurrentIndex(1);
@@ -235,7 +226,7 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     setBtnIcon(m_loop, QStringLiteral("rotate-cw"), qRound(fh * 1.06), kHudMuted);
     connect(m_loop, &QToolButton::toggled, this, [this](bool on) {
         setBtnIcon(m_loop, QStringLiteral("rotate-cw"),
-             qRound(fontMetrics().height() * 1.06), on ? kCyan : kHudMuted);
+             qRound(fontMetrics().height() * 1.06), on ? m_accent : kHudMuted);
         emit loopToggleRequested(on);
     });
 
@@ -257,15 +248,14 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     row->addWidget(m_frameLabel);
     row->addWidget(m_timeLabel);
     row->addStretch(1);
-    row->addWidget(speedTag);
     row->addWidget(m_speedSeg);
     row->addSpacing(qRound(fh * 0.3));
     row->addWidget(m_loop);
     row->addWidget(m_export);
     root->addLayout(row);
 
-    // 片5:键位提示丸(设计 #kbdHint,浮于 playbar 上方,pointer 穿透)。
-    // Home/End 留给图导航(片4 记录在案的偏差),文案只列动图键位。
+    // 片5 的键位提示丸:B3-06 起不显示(规则 6,键位在各按钮提示里)。对象保留供
+    // 旧接口 / 测试查找,一直隐藏。
     m_hint = new QLabel(parentWidget() ? parentWidget() : this);
     m_hint->setObjectName(QStringLiteral("playbarKbdHint"));
     m_hint->setTextFormat(Qt::RichText);
@@ -280,7 +270,35 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     m_hint->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     m_hint->hide();
 
+    setAccent(m_accent, m_ink);
     hide();
+}
+
+void PlaybackBar::setAccent(const QColor& accent, const QColor& ink) {
+    m_accent = accent;
+    m_ink = ink;
+    setStyleSheet(QStringLiteral(
+        "QToolButton{border:0;border-radius:6px;background:transparent;}"
+        "QToolButton:hover{background:rgba(255,255,255,26);}"
+        "QToolButton#playbarPlay{border-radius:%3px;background:%1;}"
+        "QToolButton#playbarPlay:hover{background:%1;}"
+        "QPushButton[janusSegment]{background:transparent;border:0;"
+        "border-radius:4px;padding:3px 9px;color:#F2F2F4;font-size:11px;}"
+        "QPushButton[janusSegment]:hover{background:rgba(255,255,255,20);}"
+        "QPushButton[janusSegment]:checked{background:%1;color:%2;font-weight:600;}")
+        .arg(accent.name(), ink.name()).arg(m_play ? m_play->width() / 2 : 18));
+    if (m_scrub) {
+        QPalette sp = m_scrub->palette();
+        sp.setColor(QPalette::Highlight, accent);
+        m_scrub->setPalette(sp);
+    }
+    if (m_play)
+        m_play->setIcon(IconRepository::icon(
+            m_playingIconShown ? QStringLiteral("pause") : QStringLiteral("play"), ink,
+            qRound(fontMetrics().height() * 1.0)));
+    if (m_loop)
+        setBtnIcon(m_loop, QStringLiteral("rotate-cw"), qRound(fontMetrics().height() * 1.06),
+                   m_loop->isChecked() ? accent : kHudMuted);
 }
 
 void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
@@ -304,17 +322,18 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
             m_scrub->setEnabled(false);   // 未知帧数:禁 scrub 退化帧号显示
         }
     }
-    m_frameLabel->setText(
-        count > 0 ? qtTrId("帧 <b>%1</b> <span style='color:#c0c5ce'>"
-                                   "/ %2</span>").arg(index + 1).arg(count)
-                  : qtTrId("帧 <b>%1</b>").arg(index + 1));
+    // B3-06:「帧 18 / 48」,当前帧号用浮层强调色加粗。
+    const QString cur = QStringLiteral("<span style='color:%1;font-weight:600'>%2</span>")
+                            .arg(m_accent.name()).arg(index + 1);
+    m_frameLabel->setText(count > 0 ? qtTrId("帧 %1 / %2").arg(cur).arg(count)
+                                    : qtTrId("帧 %1").arg(cur));
     const int dur = ctrl->totalDurationMs();
     const int elapsed = ctrl->elapsedMs();
     if (dur > 0 && elapsed >= 0) {
         // 联审修正:已播时长按各帧延时精确累加(等时均摊对变帧率错)。
-        m_timeLabel->setText(QStringLiteral("%1s / %2s")
-                                 .arg(elapsed / 1000.0, 0, 'f', 1)
-                                 .arg(dur / 1000.0, 0, 'f', 1));
+        m_timeLabel->setText(QStringLiteral("%1 / %2 s")
+                                 .arg(elapsed / 1000.0, 0, 'f', 2)
+                                 .arg(dur / 1000.0, 0, 'f', 2));
         m_timeLabel->show();
     } else {
         m_timeLabel->hide();
@@ -324,12 +343,12 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
         ctrl->state() == AnimPlaybackController::State::Playing;
     if (playing != m_playingIconShown) {
         m_playingIconShown = playing;
-        const int px = qRound(fontMetrics().height() * 1.33);
+        const int px = qRound(fontMetrics().height() * 1.0);
         m_play->setIcon(IconRepository::icon(
-            playing ? QStringLiteral("pause") : QStringLiteral("play"),
-            QColor(0x14, 0x18, 0x1d), px));
+            playing ? QStringLiteral("pause") : QStringLiteral("play"), m_ink, px));
         m_play->setAccessibleName(playing ? qtTrId("暂停")
                                           : qtTrId("播放"));
+        m_play->setToolTip(playing ? qtTrId("暂停 (空格)") : qtTrId("播放 (空格)"));
     }
     {
         QSignalBlocker b(m_loop);
@@ -337,7 +356,7 @@ void PlaybackBar::syncFrom(const AnimPlaybackController* ctrl) {
             m_loop->setChecked(ctrl->loopEnabled());
             setBtnIcon(m_loop, QStringLiteral("rotate-cw"),
                        qRound(fontMetrics().height() * 1.06),
-                       ctrl->loopEnabled() ? kCyan : kHudMuted);
+                       ctrl->loopEnabled() ? m_accent : kHudMuted);
         }
     }
     {
@@ -360,20 +379,13 @@ void PlaybackBar::relayout() {
     QWidget* host = parentWidget();
     if (!host) return;
     const int fh = fontMetrics().height();
-    const int w = qMin(qRound(fh * 52.0), host->width() - qRound(fh * 3.6));
+    const int w = qMin(qRound(fh * 50.6), host->width() - qRound(fh * 3.6));   // 设计 860
     if (w <= 0) return;
     adjustSize();
     resize(w, sizeHint().height());
     // 联审低3:小视口/高 DPI 下 y 可为负——钳非负,宁与上缘贴边不外溢。
     move((host->width() - width()) / 2,
-         qMax(0, host->height() - height() - qRound(fh * 1.44)));
-    if (m_hint) {   // 片5:提示丸贴 playbar 上缘居中,随条显隐。
-        m_hint->adjustSize();
-        m_hint->move((host->width() - m_hint->width()) / 2,
-                     y() - m_hint->height() - qRound(fh * 0.44));
-        m_hint->setVisible(!isHidden());   // 显式态口径:未显示祖先下仍随条
-        m_hint->raise();
-    }
+         qMax(0, host->height() - height() - qRound(fh * 0.95)));   // 离底 16
 }
 
 void PlaybackBar::applyMetrics() { relayout(); }
@@ -382,11 +394,11 @@ void PlaybackBar::paintEvent(QPaintEvent*) {
     // HUD 玻璃胶囊(设计 --hud-bg 0.72 深底 + 1px 白 14% 发丝 + 大圆角)。
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const qreal r = fontMetrics().height() * 0.89;   // radius-lg 16 @ fm≈18
+    const qreal r = fontMetrics().height() * 0.82;   // 设计 14
     QRectF box = rect();
     box.adjust(0.5, 0.5, -0.5, -0.5);
-    p.setPen(QPen(QColor(255, 255, 255, 36), 1.0));
-    p.setBrush(QColor(24, 27, 33, 214));
+    p.setPen(QPen(QColor(242, 242, 244, 31), 1.0));
+    p.setBrush(QColor(0x12, 0x14, 0x17, 219));       // B3-06 rgba(18,20,23,.86)
     p.drawRoundedRect(box, r, r);
 }
 

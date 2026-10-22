@@ -508,11 +508,6 @@
         <source></source>
         <translation>Delete picture</translation>
     </message>
-    <message id="未识别手势">
-        <location filename="../ui/src/GestureOverlay.cpp" line="144"/>
-        <source></source>
-        <translation>Gesture not recognized</translation>
-    </message>
     <message id="拖拽移动 · 双击把手复位">
         <location filename="../ui/src/FloatToolbar.cpp" line="107"/>
         <source></source>
@@ -944,11 +939,6 @@
         <source></source>
         <translation>★ Best</translation>
     </message>
-    <message id="首帧 (Home)">
-        <location filename="../ui/src/PlaybackBar.cpp" line="155"/>
-        <source></source>
-        <translation>First frame (Home)</translation>
-    </message>
     <message id="首帧">
         <location filename="../ui/src/PlaybackBar.cpp" line="156"/>
         <source></source>
@@ -986,20 +976,10 @@
         <source></source>
         <translation>Next frame</translation>
     </message>
-    <message id="末帧 (End)">
-        <location filename="../ui/src/PlaybackBar.cpp" line="195"/>
-        <source></source>
-        <translation>Last frame (End)</translation>
-    </message>
     <message id="末帧">
         <location filename="../ui/src/PlaybackBar.cpp" line="196"/>
         <source></source>
         <translation>Last frame</translation>
-    </message>
-    <message id="速度">
-        <location filename="../ui/src/PlaybackBar.cpp" line="214"/>
-        <source></source>
-        <translation>Speed</translation>
     </message>
     <message id="循环播放">
         <location filename="../ui/src/PlaybackBar.cpp" line="231"/>
@@ -1025,16 +1005,6 @@
         <location filename="../ui/src/PlaybackBar.cpp" line="272"/>
         <source></source>
         <translation>&lt;span style=&apos;color:#f2f4f7;font-family:JetBrains Mono,Consolas&apos;&gt;Space&lt;/span&gt; Play/Pause · &lt;span style=&apos;color:#f2f4f7;font-family:JetBrains Mono,Consolas&apos;&gt;, / .&lt;/span&gt; Step frame</translation>
-    </message>
-    <message id="帧 &lt;b&gt;%1&lt;/b&gt; &lt;span style=&apos;color:#c0c5ce&apos;&gt;/ %2&lt;/span&gt;">
-        <location filename="../ui/src/PlaybackBar.cpp" line="308"/>
-        <source></source>
-        <translation>Frame &lt;b&gt;%1&lt;/b&gt; &lt;span style=&apos;color:#c0c5ce&apos;&gt;/ %2&lt;/span&gt;</translation>
-    </message>
-    <message id="帧 &lt;b&gt;%1&lt;/b&gt;">
-        <location filename="../ui/src/PlaybackBar.cpp" line="310"/>
-        <source></source>
-        <translation>Frame &lt;b&gt;%1&lt;/b&gt;</translation>
     </message>
     <message id="暂停">
         <location filename="../ui/src/PlaybackBar.cpp" line="331"/>
@@ -4007,6 +3977,46 @@
         <location filename="../ui/src/MainWindow.cpp"/>
         <source></source>
         <translation>Compare: %1</translation>
+    </message>
+    <message id="手势 → %1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Gesture → %1</translation>
+    </message>
+    <message id="播放 (空格)">
+        <location filename="../ui/src/PlaybackBar.cpp"/>
+        <source></source>
+        <translation>Play (Space)</translation>
+    </message>
+    <message id="暂停 (空格)">
+        <location filename="../ui/src/PlaybackBar.cpp"/>
+        <source></source>
+        <translation>Pause (Space)</translation>
+    </message>
+    <message id="播放速度">
+        <location filename="../ui/src/PlaybackBar.cpp"/>
+        <source></source>
+        <translation>Playback speed</translation>
+    </message>
+    <message id="未识别的手势">
+        <location filename="../ui/src/GestureOverlay.cpp"/>
+        <source></source>
+        <translation>Unrecognised gesture</translation>
+    </message>
+    <message id="上一页 (Ctrl+PgUp)">
+        <location filename="../ui/src/PagePill.cpp"/>
+        <source></source>
+        <translation>Previous page (Ctrl+PgUp)</translation>
+    </message>
+    <message id="下一页 (Ctrl+PgDn)">
+        <location filename="../ui/src/PagePill.cpp"/>
+        <source></source>
+        <translation>Next page (Ctrl+PgDn)</translation>
+    </message>
+    <message id="第 %1 / %2 页">
+        <location filename="../ui/src/PagePill.cpp"/>
+        <source></source>
+        <translation>Page %1 / %2</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

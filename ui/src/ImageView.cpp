@@ -610,6 +610,10 @@ void ImageView::applyTheme() {
     }
     setBackgroundBrush(stage);
     syncRhiCanvas();
+    if (m_gestureOverlay && m_theme)   // B3-08 手势轨迹 / 方向块 / 结果图标
+        m_gestureOverlay->setAccent(
+            janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent, m_theme->mode()),
+            janus::core::chromeColor(janus::core::ChromeToken::OverlayAccentInk, m_theme->mode()));
     if (m_magnifier && m_theme)   // B3-03:P / G / 倍率选中与中心像素框用浮层强调色
         m_magnifier->setAccent(
             janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent, m_theme->mode()),
@@ -2186,6 +2190,10 @@ void ImageView::gestureBeginAt(const QPoint& viewportPos) {
         m_gestureOverlay->setGeometry(viewport()->rect());
         m_gestureOverlay->lower();
         m_gestureOverlay->setBottomInset(m_gestureBottomInsetCache);
+        if (m_theme)   // B3-08:惰性创建时补上当前主题的浮层强调色
+            m_gestureOverlay->setAccent(
+                janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent, m_theme->mode()),
+                janus::core::chromeColor(janus::core::ChromeToken::OverlayAccentInk, m_theme->mode()));
         m_gestureOverlay->show();
     }
 }

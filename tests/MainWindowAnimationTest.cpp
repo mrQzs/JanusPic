@@ -242,11 +242,11 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(m->currentFrameNumber(), (at + 1) % 2, 5000);
         // 播放键图标随态:此刻应显「播放」名(暂停态)。
         QCOMPARE(play->accessibleName(), QStringLiteral("播放"));
-        // 片5:键位提示丸随条显示。
+        // B3-06:键位提示丸不再显示(规则 6,键位在按钮提示里)。
         auto* hint = e.window->findChild<QLabel*>(
             QStringLiteral("playbarKbdHint"));
         QVERIFY(hint);
-        QVERIFY(!hint->isHidden());
+        QVERIFY(hint->isHidden());
         // 片5:离屏视觉快照(人工目检用,设 JANUS_SNAP_DIR 才导出)。
         if (const QByteArray snapDir = qgetenv("JANUS_SNAP_DIR");
             !snapDir.isEmpty()) {

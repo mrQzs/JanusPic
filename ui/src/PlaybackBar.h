@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QWidget>
 
 class QLabel;
@@ -28,6 +29,8 @@ public:
     // 从控制器拉取全量状态(帧号/帧数/态/速度/循环;未知帧数禁 scrub)。
     // ctrl 只读且不留存;nullptr 等价复位。
     void syncFrom(const AnimPlaybackController* ctrl);
+    // B3-06:浮层强调色(播放键、帧号、倍速选中、滑轨填充、循环开)与其上的深色字,随主题。
+    void setAccent(const QColor& accent, const QColor& ink);
     void relayout();   // 贴底居中(viewport resize 时由宿主调)
 
 signals:
@@ -61,6 +64,8 @@ private:
     QToolButton* m_export = nullptr;
     bool m_playingIconShown = false;   // 播放键图标缓存态(减少重渲)
     int  m_lastSpeedIdx = 1;
+    QColor m_accent{0x52, 0xE4, 0xFC};   // B3-06 浮层强调色
+    QColor m_ink{0x06, 0x22, 0x2B};
     QLabel* m_hint = nullptr;   // 片5:键位提示丸(#kbdHint,浮于条上方)
 };
 

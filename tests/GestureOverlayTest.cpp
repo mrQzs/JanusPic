@@ -53,7 +53,7 @@ void GestureOverlayTest::hudShowsUnrecognizedWhenNotMatched() {
     ov.beginStroke({100, 100});
     ov.extendStroke({200, 100}, QStringLiteral("RLR"), QString(), false);
     auto* act = ov.findChild<QLabel*>(QStringLiteral("gestureHudAction"));
-    QCOMPARE(act->text(), QStringLiteral("未识别手势"));
+    QCOMPARE(act->text(), QStringLiteral("未识别的手势"));   // B3-08
 }
 
 void GestureOverlayTest::hudHiddenBeforeFirstSegment() {

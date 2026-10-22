@@ -28,6 +28,7 @@
 #include "FindBar.h"
 #include "CanvasToast.h"
 #include "CanvasBanner.h"
+#include "PagePill.h"
 #include "TitleBarHitTest.h"
 #include "MenuBarMenu.h"
 #include "RatingStars.h"
@@ -716,6 +717,12 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_sourceBanner = new CanvasBanner(m_view->viewport());
     connect(m_sourceBanner, &CanvasBanner::secondaryTriggered, this, &MainWindow::onCopyImage);
     connect(m_sourceBanner, &CanvasBanner::primaryTriggered, this, &MainWindow::onSafeSaveAs);
+    // B3-07:多页文档的画布页码胶囊;两个箭头走与 Ctrl+PgUp / PgDn 相同的动作。
+    m_pagePill = new PagePill(m_view->viewport());
+    connect(m_pagePill, &PagePill::prevRequested, this,
+            [this] { if (m_prevPageAct && m_prevPageAct->isEnabled()) m_prevPageAct->trigger(); });
+    connect(m_pagePill, &PagePill::nextRequested, this,
+            [this] { if (m_nextPageAct && m_nextPageAct->isEnabled()) m_nextPageAct->trigger(); });
     retintCanvasToast();
 
     // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
@@ -780,6 +787,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // CompareBar:bar 发请求 → 此处转调统一控制器 → 控制器信号回来
     // syncFrom(适配器随播放体销毁,一律现取 animPlayback() 不缓存)。
     m_playbackBar = new PlaybackBar(m_view->viewport());
+    retintFullScreenBar();   // B3-06:播放条随全屏条一起取浮层强调色
     const auto animCtrl = [this]() -> AnimPlaybackController* {
         return m_view ? m_view->animPlayback() : nullptr;
     };
@@ -1317,6 +1325,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                             return;
                         }
                         dispatchGestureAction(actionId);
+                        // B3-08:状态栏临时消息「手势 → 下一张」。
+                        if (const auto* info = GestureActions::find(actionId))
+                            notify(qtTrId("手势 → %1").arg(info->title));
                     });
                 });
     }
@@ -2869,6 +2880,9 @@ void MainWindow::retintCanvasToast() {
     if (m_sourceBanner)
         m_sourceBanner->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Warning)
                                         : palette().color(QPalette::WindowText));
+    if (m_pagePill)
+        m_pagePill->setAccent(janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                                       chromeThemeMode()));
 }
 
 void MainWindow::rebuildQuickBar() {
@@ -3483,6 +3497,9 @@ void MainWindow::retintFullScreenBar() {
     colors.muted  = janus::core::chromeColor(ChromeToken::OverlayTextMuted, mode);
     colors.accent = janus::core::chromeColor(ChromeToken::OverlayAccent, mode);
     m_fsBar->retint(colors);
+    if (m_playbackBar)   // B3-06 动图播放条同一套浮层强调色
+        m_playbackBar->setAccent(colors.accent,
+                                 janus::core::chromeColor(ChromeToken::OverlayAccentInk, mode));
 }
 
 // 边缘导航箭头跟随:显隐(有图才有上下张可切)+ 位置(viewport 左右缘
@@ -4766,6 +4783,12 @@ QString MainWindow::exifSummary() const {
 }
 
 void MainWindow::updateHud() {
+    // 画布顶部居中的页码胶囊 / 提示条:查找栏开着时让到它下面。
+    const int findInset = (m_findBar && m_findBar->isVisible() && m_view)
+        ? std::max(0, m_view->viewport()->mapFrom(this, m_findBar->geometry().bottomLeft()).y())
+        : 0;
+    if (m_pagePill) m_pagePill->setTopInset(findInset);
+    if (m_sourceBanner) m_sourceBanner->setTopInset(findInset);
     if (!m_hudLabel || !m_hudAct || !m_hudAct->isChecked()) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || doc->currentImage().isNull()) {
@@ -6688,6 +6711,9 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             refreshUndoActions();
             statusBar()->showMessage(qtTrId("正在加载第 %1 页…")
                 .arg(payload.value(QStringLiteral("page")).toInt() + 1));
+            if (m_pagePill && m_ctx && m_ctx->document())   // 胶囊先写目标页(弱色)
+                m_pagePill->setPage(payload.value(QStringLiteral("page")).toInt() + 1,
+                                    m_ctx->document()->pageCount(), true);
             return;
         }
         // 切换/加载新文档时立即作废旧元数据并禁用属性入口，避免在加载完成前
@@ -7045,6 +7071,7 @@ void MainWindow::updatePageUi() {
         else
             m_statusBar->clearPage();
     }
+    if (m_pagePill) m_pagePill->setPage(page + 1, pc);   // 单页时自己收起
 }
 
 void MainWindow::onZoomChanged(qreal factor) {

@@ -15,8 +15,10 @@ namespace janus::ui {
 namespace {
 // 品牌轨迹色(设计稿 --janus-cyan → --janus-magenta);HUD/pop 深底走内联
 // QSS(rgba(35,39,47,230) 等,FullScreenBar 同族跨主题恒定)。
-const QColor kTrailCyan(64, 171, 199);
-const QColor kTrailMagenta(199, 64, 143);
+// 手势动作 id 与图标 id 只有「删除」不同名(GestureActions 的图标是 trash)。
+QString gestureIcon(const QString& actionId) {
+    return actionId == QLatin1String("delete") ? QStringLiteral("trash") : actionId;
+}
 constexpr int kMaxTrailPoints = 4096;   // 丢最老,防病态轨迹无界内存
 }  // namespace
 
@@ -30,19 +32,24 @@ GestureOverlay::GestureOverlay(QWidget* parent) : QWidget(parent) {
     const int fh = fontMetrics().height();
 
     // ---- 实时 HUD(底部中):箭头串 + 动作名 ----
+    // B3-08:一行胶囊——方向块 + 动作名;设计稿右侧的「松开右键执行…」说明不写(规则 6)。
     m_hud = new QWidget(this);
     m_hud->setObjectName(QStringLiteral("gestureHud"));
-    auto* hudLay = new QVBoxLayout(m_hud);
-    hudLay->setContentsMargins(std::max(12, fh), std::max(8, fh / 2),
-                               std::max(12, fh), std::max(8, fh / 2));
-    hudLay->setSpacing(std::max(4, fh / 4));
-    m_hudSeq = new QLabel(m_hud);
+    auto* hudLay = new QHBoxLayout(m_hud);
+    hudLay->setContentsMargins(std::max(10, qRound(fh * 0.8)), std::max(6, fh / 2),
+                               std::max(12, qRound(fh * 0.9)), std::max(6, fh / 2));
+    hudLay->setSpacing(std::max(6, qRound(fh * 0.6)));
+    m_hudChips = new QWidget(m_hud);
+    m_hudChips->setObjectName(QStringLiteral("gestureHudChips"));
+    auto* chipLay = new QHBoxLayout(m_hudChips);
+    chipLay->setContentsMargins(0, 0, 0, 0);
+    chipLay->setSpacing(4);
+    m_hudSeq = new QLabel(m_hud);   // 方向文字(读屏 / 测试);界面上画方向块
     m_hudSeq->setObjectName(QStringLiteral("gestureHudSeq"));
-    m_hudSeq->setAlignment(Qt::AlignCenter);
+    m_hudSeq->hide();
     m_hudAction = new QLabel(m_hud);
     m_hudAction->setObjectName(QStringLiteral("gestureHudAction"));
-    m_hudAction->setAlignment(Qt::AlignCenter);
-    hudLay->addWidget(m_hudSeq);
+    hudLay->addWidget(m_hudChips);
     hudLay->addWidget(m_hudAction);
     m_hud->hide();
 
@@ -64,16 +71,20 @@ GestureOverlay::GestureOverlay(QWidget* parent) : QWidget(parent) {
     m_pop->hide();
 
     // HUD/pop 底色:子件自绘走样式(深底圆角,轨迹渐变在 paintEvent)。
-    const QString panelQss = QStringLiteral(
-        "QWidget { background: rgba(35,39,47,230); border: 1px solid "
-        "rgba(255,255,255,31); border-radius: %1px; } QLabel { border: none; "
-        "background: transparent; }").arg(std::max(8, fh / 2));
-    m_hud->setStyleSheet(panelQss);
-    m_pop->setStyleSheet(panelQss);
-    m_hudAction->setStyleSheet(
-        QStringLiteral("color: rgb(249,250,251); font-weight: 600;"));
-    m_popLabel->setStyleSheet(
-        QStringLiteral("color: rgb(249,250,251); font-weight: 600;"));
+    // 画布浮层深色域:胶囊 HUD 全圆角、结果卡 16 圆角(rgba(18,20,23,.86))。
+    m_hud->setStyleSheet(QStringLiteral(
+        "QWidget#gestureHud { background: rgba(18,20,23,219); border-radius: %1px; }"
+        "QWidget#gestureHudChips { background: transparent; }"
+        "QLabel { background: transparent; }").arg(std::max(14, fh)));
+    m_pop->setStyleSheet(QStringLiteral(
+        "QWidget#gesturePop { background: rgba(18,20,23,219); border-radius: 16px; }"
+        "QLabel { background: transparent; }"));
+    m_hudAction->setStyleSheet(QStringLiteral("color: #F2F2F4; font-weight: 600;"));
+    QFont popFont = m_popLabel->font();
+    popFont.setPixelSize(std::max(15, qRound(fh * 1.05)));   // 设计 18
+    popFont.setWeight(QFont::DemiBold);
+    m_popLabel->setFont(popFont);
+    m_popLabel->setStyleSheet(QStringLiteral("color: #F2F2F4;"));
 
     m_popTimer = new QTimer(this);
     m_popTimer->setSingleShot(true);
@@ -135,13 +146,11 @@ void GestureOverlay::extendStroke(const QPoint& p, const QString& seqText,
         m_hud->hide();   // 未达首段:不闪 HUD(静态点击零视觉)
     } else {
         m_hudSeq->setText(arrowsFor(seqText));
-        m_hudSeq->setStyleSheet(matched
-            ? QStringLiteral("color: rgb(64,171,199); font-weight: 700; "
-                             "font-size: %1px;").arg(fontMetrics().height() * 3 / 2)
-            : QStringLiteral("color: rgb(160,167,180); font-weight: 700; "
-                             "font-size: %1px;").arg(fontMetrics().height() * 3 / 2));
-        m_hudAction->setText(matched ? actionName
-                                     : qtTrId("未识别手势"));
+        rebuildChips(seqText, matched);
+        m_hudAction->setText(matched ? actionName : qtTrId("未识别的手势"));
+        m_hudAction->setStyleSheet(matched ? QStringLiteral("color: #F2F2F4; font-weight: 600;")
+                                           : QStringLiteral("color: #A9ACB5; font-weight: 600;"));
+        m_hud->setAccessibleName(m_hudSeq->text() + QLatin1Char(' ') + m_hudAction->text());
         m_hud->adjustSize();
         repositionHud();
         m_hud->show();
@@ -155,7 +164,7 @@ void GestureOverlay::finishMatched(const QString& iconId,
     m_hud->hide();
     const int iconPx = fontMetrics().height() * 2;
     m_popIcon->setPixmap(
-        IconRepository::icon(iconId, kTrailCyan, iconPx).pixmap(iconPx, iconPx));
+        IconRepository::icon(gestureIcon(iconId), m_accent, iconPx).pixmap(iconPx, iconPx));
     m_popLabel->setText(actionName);
     m_pop->adjustSize();
     repositionPop();
@@ -179,6 +188,37 @@ void GestureOverlay::cancelStroke() {
     m_hud->hide();
     m_pop->hide();
     update();
+}
+
+void GestureOverlay::setAccent(const QColor& accent, const QColor& ink) {
+    m_accent = accent;
+    m_ink = ink;
+    m_chipsKey.clear();   // 下次重建方向块用新颜色
+    update();
+}
+
+// 方向块:24px 圆角小方块,识别出的用强调色底 + 深色箭头,未识别的灰底白箭头。
+// 只在方向序列 / 识别状态变化时重建(拖动中每个移动事件都会进来)。
+void GestureOverlay::rebuildChips(const QString& seqText, bool matched) {
+    const QString key = seqText + (matched ? QStringLiteral("+") : QStringLiteral("-"));
+    if (key == m_chipsKey) return;
+    m_chipsKey = key;
+    auto* lay = static_cast<QHBoxLayout*>(m_hudChips->layout());
+    while (QLayoutItem* item = lay->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    const int side = std::max(20, qRound(fontMetrics().height() * 1.4));
+    const QString bg = matched ? m_accent.name() : QStringLiteral("rgba(242,242,244,46)");
+    const QString fg = matched ? m_ink.name() : QStringLiteral("#F2F2F4");
+    for (const QString& arrow : arrowsFor(seqText).split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        auto* chip = new QLabel(arrow, m_hudChips);
+        chip->setAlignment(Qt::AlignCenter);
+        chip->setFixedSize(side, side);
+        chip->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: 6px;"
+                                           " font-weight: 700;").arg(bg, fg));
+        lay->addWidget(chip);
+    }
 }
 
 void GestureOverlay::startFade() {
@@ -221,19 +261,14 @@ void GestureOverlay::paintEvent(QPaintEvent*) {
     p.setOpacity(m_trailOpacity);
     // 首→最远点渐变(折返首尾重合时 first→last 退化单色,片2/3 复核中);
     // 最远点距首 <1px(原地抖)回退固定水平轴防零向量。
-    QPointF gradEnd = m_trailFarthest;
-    if (m_trailFarthestDist2 < 1)
-        gradEnd = m_trail.first() + QPoint(1, 0);
-    QLinearGradient grad(m_trail.first(), gradEnd);
-    grad.setColorAt(0.0, kTrailCyan);
-    grad.setColorAt(1.0, kTrailMagenta);
+    // B3-08:8px 深色晕边 + 4px 浮层强调色轨迹,起点一个 6px 圆点(不随主题外的品牌渐变)。
     QPainterPath path(m_trail.first());
     for (int i = 1; i < m_trail.size(); ++i) path.lineTo(m_trail.at(i));
-    QPen pen(QBrush(grad), 4.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    p.strokePath(path, pen);
-    p.setPen(Qt::NoPen);
-    p.setBrush(kTrailMagenta);
-    p.drawEllipse(m_trail.last(), 6, 6);
+    p.strokePath(path, QPen(QColor(0, 0, 0, 89), 8.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.strokePath(path, QPen(m_accent, 4.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(QColor(0, 0, 0, 89), 2.0));
+    p.setBrush(m_accent);
+    p.drawEllipse(m_trail.first(), 6, 6);
 }
 
 }  // namespace janus::ui

@@ -51,6 +51,8 @@ set(_sources
     src/CanvasBanner.h
     src/CanvasToast.cpp
     src/CanvasToast.h
+    src/PagePill.cpp
+    src/PagePill.h
     src/TitleBarHitTest.cpp
     src/TitleBarHitTest.h
     src/FindBar.cpp

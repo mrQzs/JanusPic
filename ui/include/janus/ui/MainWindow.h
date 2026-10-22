@@ -64,6 +64,7 @@ class SegmentedControl;
 class FindBar;
 class CanvasToast;
 class CanvasBanner;
+class PagePill;
 struct ToolbarEditorSpec;
 class ThumbSizeSelector;
 class BrandBadge;
@@ -410,6 +411,7 @@ private:
     UsageMode                                 m_modeBeforeSwitch = UsageMode::Daily;   // 「撤销」切回的模式
     CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
     CanvasBanner*                             m_sourceBanner = nullptr; // B3-12 源文件已被移除提示条
+    PagePill*                                 m_pagePill = nullptr;     // B3-07 多页文档页码胶囊
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置
     QColor                                    m_pickColor;              // B3-04 取色卡片当前读数
     QPoint                                    m_pickPixel;
