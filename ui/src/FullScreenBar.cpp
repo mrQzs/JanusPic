@@ -505,13 +505,30 @@ void FullScreenBar::onIdleTimeout() {
     conceal();
 }
 
-void FullScreenBar::watchWindow() {
+bool FullScreenBar::watchWindow() {
     QWindow* handle = window() ? window()->windowHandle() : nullptr;
-    if (!handle || handle == m_window) return;
+    if (!handle || handle == m_window) return false;
     unwatchWindow();
     m_window = handle;
     // 过滤顶层 QWindow:不论指针落在哪个子控件、子控件是否开了鼠标追踪,移动都先到这里。
     handle->installEventFilter(this);
+    return true;
+}
+
+// 启动即全屏(--fullscreen / 恢复全屏会话)时进入全屏早于窗口创建:窗口出现时从头
+// 计时,冷启动慢于 3 秒的话控制条和提示再亮一次,不让用户一睁眼就什么都没有。
+void FullScreenBar::restartEntry() {
+    m_lastActivity.restart();
+    if (m_shown) {
+        m_idle.start(m_idleMs);
+        return;
+    }
+    m_hintAlive = true;
+    reveal();
+    if (m_hint) {
+        m_hint->show();
+        m_hint->raise();
+    }
 }
 
 void FullScreenBar::unwatchWindow() {
@@ -522,8 +539,9 @@ void FullScreenBar::unwatchWindow() {
 bool FullScreenBar::eventFilter(QObject* watched, QEvent* e) {
     if (watched == parentWidget()) {
         if (m_active && (e->type() == QEvent::Resize || e->type() == QEvent::Show)) {
-            watchWindow();   // 进入全屏时窗口还没创建的话,在这里补装
+            const bool deferred = watchWindow();   // 进入全屏时窗口还没创建的话,在这里补装
             relayout();
+            if (deferred) restartEntry();
         }
         return QWidget::eventFilter(watched, e);
     }

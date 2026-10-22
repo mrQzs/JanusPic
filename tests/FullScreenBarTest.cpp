@@ -35,6 +35,7 @@ private slots:
     void leaveTearsDownAndReentryStartsShown();
     void staysAnchoredWhenTheParentResizesMidAnimation();
     void hintDropsItsSentenceWhenTooNarrow();
+    void enteringBeforeTheWindowExistsStillRecalls();
 };
 
 void FullScreenBarTest::buttonsAndIconsPresent() {
@@ -259,6 +260,32 @@ void FullScreenBarTest::hintDropsItsSentenceWhenTooNarrow() {
     QVERIFY(hint->width() < full);
     QVERIFY(hint->geometry().left() >= 0 && hint->geometry().right() < host.width());
     QVERIFY(hint->accessibleDescription().contains(QStringLiteral("鼠标移到底部即可唤回")));
+    bar.leaveFullScreen();
+}
+
+// 启动即全屏:进入全屏时顶层窗口还没创建。窗口出现时补装输入过滤并从头计时
+// (冷启动慢于无操作时长也不会一睁眼就收起),之后照常收起、移到底部唤回。
+void FullScreenBarTest::enteringBeforeTheWindowExistsStillRecalls() {
+    QWidget host;
+    host.resize(900, 600);
+    FullScreenBar bar(&host);
+    QVERIFY(!host.windowHandle());
+    QWidget* hint = sibling(host, "fullScreenHint");
+    bar.setIdleTimeout(150);
+    bar.enterFullScreen();
+    QTest::qWait(400);   // 冷启动慢:计时先到点,条在窗口出现前就收了
+    QVERIFY(!bar.barShown());
+
+    host.show();         // Show 事件里补装过滤、重新亮相
+    QVERIFY(bar.barShown());
+    QVERIFY(hint->isVisibleTo(&host));
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QTRY_VERIFY(!bar.isVisible());
+
+    QTest::mouseMove(host.windowHandle(), QPoint(450, 200));
+    QTest::mouseMove(host.windowHandle(), QPoint(450, host.height() - 6));
+    QVERIFY(bar.barShown());
+    QVERIFY(bar.isVisible());
     bar.leaveFullScreen();
 }
 

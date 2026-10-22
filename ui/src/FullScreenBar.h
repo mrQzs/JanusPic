@@ -75,8 +75,9 @@ private:
     void animateTo(qreal target);
     void applyProgress(qreal progress);
     void onIdleTimeout();
-    void watchWindow();
+    bool watchWindow();       // 新装上过滤时为 true
     void unwatchWindow();
+    void restartEntry();
     [[nodiscard]] int bottomMargin() const;
 
     Colors m_colors;
