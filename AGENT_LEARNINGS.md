@@ -154,3 +154,14 @@
 ### 30. 直接编译插件源码的测试目标也要跟着加链接
 - **错误**:OCR 对话框用了核心令牌和图标库,`tOcrDialog` 直接编译 `OcrDialog.cpp` 却只链 janus-base,报 C1083 找不到头文件——与第 27 条同一类,换了个目录又犯一次。
 - **更优**:在 ui/src 或 plugins/*/src 里加任何新依赖(头文件、库、新 .cpp)前,先 `grep -n "<改动的文件名>.cpp" tests/CMakeLists.txt`,把直接编译它的测试目标的 include / link / 源列表一起补上。
+
+## 2026-10-23 · M3 整理与选片(B5-01..11)
+
+### 31. 测试目标会抄另一个目标的源列表
+- **错误**:给 `tCompareWindow` 补了品牌对话框 / 图标库源和编译选项后,`tQtPaintProbeTest` 仍然断——它用 `get_target_property(... tCompareWindow SOURCES)` 抄源列表,却自己写 include 目录与链接。只 grep 了 `CompareWindow.cpp` 出现的位置,没看到间接引用。
+- **更优**:改一个测试目标的源列表时,再 `grep -n "<目标名>" tests/CMakeLists.txt`,找出 `get_target_property` / `foreach` 里引用它的目标,把编译定义、include、链接一起同步。
+
+### 32. 这里的 `cat -A` 不显示 ``
+- **错误**:用 `cat -A` 看到行尾只有 `$` 就判断文件是 LF,其实工作区是 CRLF(git 检出时转换);据此写的替换锚点没对上。
+- **更优**:判断换行一律用字节计数(`python -c "s=open(p,'rb').read(); print(s.count(b'
+'))"`);脚本替换前先确认锚点在文件里恰好出现一次,别手写猜测的空行。
