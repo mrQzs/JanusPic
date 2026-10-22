@@ -74,17 +74,16 @@ void BrandBadgeTest::logoShowsBrandImage() {
 
     badge.resize(badge.sizeHint());
     const QImage img = badge.grab().toImage();
-    // 品牌双色为跨主题恒定标识:图中应同时出现青(左半)与品红(右半)。
-    // 色值取自 Logo/Logo.png 实测众数(2026-07 换标:#14a3d2 / #d0307c)。
-    const QRgb cyan = qRgb(0x14, 0xa3, 0xd2);
-    const QRgb magenta = qRgb(0xd0, 0x30, 0x7c);
+    // 品牌双色为跨主题恒定标识:图中应同时出现青(左半)与绯(右半)。金属版
+    // 是拉丝渐变(无单一众数色),按色族判:青 = 蓝绿高红低,绯 = 红高绿低。
     qint64 cyanSumX = 0, magentaSumX = 0;
     int cyanN = 0, magentaN = 0;
     for (int y = 0; y < img.height(); ++y) {
         for (int x = 0; x < img.width(); ++x) {
             const QRgb px = img.pixel(x, y);
-            if (nearColor(px, cyan))    { cyanSumX += x;    ++cyanN; }
-            if (nearColor(px, magenta)) { magentaSumX += x; ++magentaN; }
+            const int r = qRed(px), g = qGreen(px), b = qBlue(px);
+            if (b > 150 && g > 100 && r < 100)    { cyanSumX += x;    ++cyanN; }
+            if (r > 150 && g < 80 && b > 60)      { magentaSumX += x; ++magentaN; }
         }
     }
     QVERIFY2(cyanN > 0, "徽标中应有品牌青像素");

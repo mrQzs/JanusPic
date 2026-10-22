@@ -51,8 +51,9 @@ void BrandBadge::relayoutLogo() {
 QPixmap BrandBadge::composeBadge(int side, qreal dpr, const QColor& disc,
                                  const QColor& ring) {
     // 物理像素级缩放 + DPR 标记,HiDPI 下保持锐利(源图 512px,足够 4K 标题栏)。
+    // 金属版 Logo(产品决定 2026-10-22:标题栏、托盘面板、应用图标统一用金属版)。
     // QImage 而非 QPixmap:函数内静态对象在 QGuiApplication 析构后才销毁。
-    static const QImage source(QStringLiteral(":/janus/brand/logo.png"));
+    static const QImage source(QStringLiteral(":/janus/brand/logo-metal.png"));
     const QSize phys = QSize(side, side) * dpr;
     QPixmap composed(phys);
     composed.fill(Qt::transparent);
@@ -73,7 +74,7 @@ QPixmap BrandBadge::composeBadge(int side, qreal dpr, const QColor& disc,
             p.drawEllipse(discRect.translated(0, dpr * (0.8 + 0.6 * i))
                               .adjusted(-0.3 * dpr * i, 0, 0.3 * dpr * i, 0.2 * dpr * i));
         }
-        // 中性圆底 + 1px 细圈(扁平 Logo 同色瓣在金属栏上对比不足)。
+        // 中性圆底 + 1px 细圈:Logo 不直接落在饱和品牌色金属栏上(B1-02)。
         p.setPen(QPen(ring, ringW));
         p.setBrush(disc);
         p.drawEllipse(discRect.adjusted(ringW / 2, ringW / 2, -ringW / 2, -ringW / 2));

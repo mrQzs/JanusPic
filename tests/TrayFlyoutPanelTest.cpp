@@ -32,7 +32,7 @@ private slots:
     void autoDismissHides();
     void oversizedPanelGeometryPureFunctions();
     void repopupClearsStaleLatch();
-    void brandHeaderDrawsFlatLogo();
+    void brandHeaderDrawsLogo();
 };
 
 void TrayFlyoutPanelTest::popupFlagAndTranslucency() {
@@ -220,10 +220,10 @@ void TrayFlyoutPanelTest::repopupClearsStaleLatch() {
     panel.dismiss();
 }
 
-// 用户反馈(2026-10-22):头部是自绘青 / 品红双色环,不是品牌 Logo。现画扁平版
-// Logo(≤32px 场景,与标题栏徽标同源):自绘环中心是面板底色的空心,Logo 中心是
-// 双人头剪影——以品牌格中心 1/5 区域里的彩色像素判定。
-void TrayFlyoutPanelTest::brandHeaderDrawsFlatLogo() {
+// 用户反馈(2026-10-22):头部是自绘青 / 品红双色环,不是品牌 Logo。现画金属版
+// Logo(与标题栏徽标同源):自绘环中心是面板底色的空心,Logo 中心是双人头剪影——
+// 以品牌格中心 1/5 区域里的彩色像素判定。
+void TrayFlyoutPanelTest::brandHeaderDrawsLogo() {
     TrayFlyoutPanel panel;
     panel.adjustSize();
     auto* dot = panel.findChild<QWidget*>(QStringLiteral("flyBrandDot"));

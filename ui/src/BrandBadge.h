@@ -9,10 +9,10 @@ class QLabel;
 
 namespace janus::ui {
 
-// 品牌徽标(B2-12 标题栏左端):中性圆底 + 扁平 Logo,随后字标「JanusPic」
-// (不带中文副名,产品决定 2026-10-22)。扁平 Logo 的同色瓣在品牌色金属栏上只有
-// 1.4–1.9:1,必须垫中性圆底(绿白白底、红黑近黑底,外加 1px 细圈),圆底色由主窗口
-// 按主题经 setBadgeColors 下发;字色走全局 QSS(bar.ink)。
+// 品牌徽标(B2-12 标题栏左端):中性圆底 + 金属版 Logo,随后字标「JanusPic」
+// (不带中文副名;金属版与副名取舍均为产品决定 2026-10-22)。Logo 不直接落在饱和
+// 品牌色金属栏上(同色瓣对比不足,B1-02),垫中性圆底(绿白白底、红黑近黑底,外加
+// 1px 细圈),圆底色由主窗口按主题经 setBadgeColors 下发;字色走全局 QSS(bar.ink)。
 // 自适应:圆底边长按字高派生、随 DPI/字号缩放,不写死像素。
 class BrandBadge final : public QWidget {
     Q_OBJECT
@@ -24,7 +24,7 @@ public:
     QPixmap logoPixmap() const;          // 当前徽标位图(测试用,非空即已加载品牌图)
 
     void   setBadgeColors(const QColor& disc, const QColor& ring);
-    // 徽标位图:中性圆底 + 1px 细圈 + 受光弧 + 底部柔影,扁平 Logo 居中。边长 side
+    // 徽标位图:中性圆底 + 1px 细圈 + 受光弧 + 底部柔影,金属版 Logo 居中。边长 side
     // (逻辑像素)按 dpr 栅格化并带 DPR 标记。标题栏徽标与关于页标题栏共用。
     static QPixmap composeBadge(int side, qreal dpr, const QColor& disc, const QColor& ring);
     // 品牌副名「双映」的界面文本(关于页等品牌页用,标题栏不带)。译文与字标

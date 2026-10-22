@@ -451,15 +451,15 @@ void TrayFlyoutPanel::paintEvent(QPaintEvent*) {
     p.setPen(QPen(kHudHairline, 1));
     p.drawPath(path);
 
-    // 品牌 Logo + 状态绿点(设计稿头部),画进 flyBrandDot 预留格。≤32px 用扁平版
-    // Logo(简报 §Logo,与标题栏徽标同源),不再自绘双色环。
+    // 品牌 Logo + 状态绿点(设计稿头部),画进 flyBrandDot 预留格。金属版 Logo
+    // (与标题栏徽标、应用图标同源,产品决定 2026-10-22),不再自绘双色环。
     if (auto* dot = findChild<QWidget*>(QStringLiteral("flyBrandDot"))) {
         const QRectF r = QRectF(dot->geometry()).adjusted(2, 2, -2, -2);
         const qreal dpr = devicePixelRatioF();
         const QSize px = (r.size() * dpr).toSize();
         if (m_brandLogo.isNull() || m_brandLogo.devicePixelRatio() != dpr
             || m_brandLogo.width() != px.width()) {
-            const QPixmap source(QStringLiteral(":/janus/brand/logo.png"));
+            const QPixmap source(QStringLiteral(":/janus/brand/logo-metal.png"));
             if (!source.isNull()) {
                 m_brandLogo = source.scaled(px, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                 m_brandLogo.setDevicePixelRatio(dpr);
