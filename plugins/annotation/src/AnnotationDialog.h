@@ -44,6 +44,8 @@ private:
     void wireShortcuts();
     void setActiveTool(AnnotationCanvas::Tool tool);
     void updateHint();                         // .an-hint 工具提示条
+    void updatePanelRows();                    // B4-03:右栏只显示当前工具 / 选中项适用的行
+    void retintChrome();                       // 浮条 / 面板 / 底栏随主题重着色
     void positionOverlays();                   // 浮条贴画布左缘 + 提示条底部
     // 样式变化分发：改选中项（有选中）+ 同步新建默认。
     void applyStyle(const std::function<bool(Item&)>& mutator);
@@ -79,8 +81,19 @@ private:
     QCheckBox* m_backplate = nullptr;
     QListWidget* m_layerList = nullptr;
     QLabel*      m_count = nullptr;
-    QLabel*      m_outputHint = nullptr;
-    QTimer*      m_outputHintReset = nullptr;
+    QLabel*      m_toast = nullptr;            // 复制后画布顶部的轻提示(B4-03 copied)
+    QTimer*      m_toastHide = nullptr;
+    QWidget*     m_rowColor = nullptr;
+    QWidget*     m_rowWidth = nullptr;
+    QWidget*     m_rowOpacity = nullptr;
+    QWidget*     m_rowFill = nullptr;
+    QWidget*     m_rowCap = nullptr;
+    QWidget*     m_textSection = nullptr;
+    QLabel*      m_widthValue = nullptr;
+    QLabel*      m_opacityValue = nullptr;
+    QLabel*      m_fontValue = nullptr;
+    QVector<QPushButton*> m_footButtons;       // 撤销 / 重做 / 清除全部(带图标)
+    QLabel*      m_panelIcon = nullptr;
 
     // 撤销/重做（文档快照栈；Document 为值类型可拷贝）。
     QVector<Document> m_undoStack;

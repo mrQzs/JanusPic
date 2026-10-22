@@ -268,8 +268,10 @@ void AnnotationDialogTest::copyComposesVisibleLayersAtSourceResolution() {
     QVERIFY(dlg.isVisible());
     QCOMPARE(accepted.count(), 0);
     QCOMPARE(rejected.count(), 0);
-    QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("anFootHint"))->text()
-                .contains(QStringLiteral("已复制")));
+    // B4-03:复制反馈是画布顶部的轻提示(底栏不再放说明文字)。
+    auto* toast = dlg.findChild<QLabel*>(QStringLiteral("anCopiedToast"));
+    QVERIFY(toast && !toast->isHidden());
+    QVERIFY(toast->text().contains(QStringLiteral("已复制")));
 }
 
 void AnnotationDialogTest::copyFollowsUndoRedoWithoutChangingHistory() {

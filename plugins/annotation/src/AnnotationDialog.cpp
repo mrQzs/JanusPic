@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "AnnotationDialog.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
 #include <QApplication>
 #include <QClipboard>
@@ -103,9 +104,57 @@ QString subtitleOf(const Item& it) {
 QLabel* sectionLabel(const QString& text, QWidget* parent) {
     auto* l = new QLabel(text, parent);
     QFont f = l->font();
-    f.setBold(true);
+    f.setPixelSize(12);
+    f.setWeight(QFont::DemiBold);
     l->setFont(f);
+    l->setProperty("janusRole", QStringLiteral("rowDesc"));
     return l;
+}
+
+janus::plugin::ThemeMode paletteMode(const QWidget* w) {
+    return w->palette().color(QPalette::Window).lightness() < 128
+        ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
+}
+
+QColor token(const QWidget* w, janus::plugin::ThemeToken t) {
+    return janus::core::tokenColor(t, paletteMode(w));
+}
+
+QFont monoFont(const QFont& base, int px) {
+    QFont f = base;
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
+    f.setPixelSize(px);
+    return f;
+}
+
+// 右栏一行:64px 标签 + 控件(B4-03 .row)。
+QWidget* panelRow(const QString& label, QWidget* parent, QHBoxLayout** content) {
+    auto* row = new QWidget(parent);
+    auto* h = new QHBoxLayout(row);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(10);
+    auto* l = new QLabel(label, row);
+    l->setFixedWidth(64);
+    l->setProperty("janusRole", QStringLiteral("rowDesc"));
+    h->addWidget(l);
+    *content = h;
+    return row;
+}
+
+QString layerIconId(Type t) {
+    switch (t) {
+        case Type::Rect:       return QStringLiteral("square");
+        case Type::Ellipse:    return QStringLiteral("circle");
+        case Type::Arrow:      return QStringLiteral("arrow-ur");
+        case Type::Line:       return QStringLiteral("line");
+        case Type::Freehand:   return QStringLiteral("annotate");
+        case Type::Text:       return QStringLiteral("type");
+        case Type::Highlight:  return QStringLiteral("highlight");
+        case Type::Callout:    return QStringLiteral("callout");
+        case Type::StepNumber: return QStringLiteral("number");
+        case Type::Blur:       return QStringLiteral("eye-off");
+    }
+    return QStringLiteral("square");
 }
 
 }  // namespace
@@ -119,6 +168,9 @@ AnnotationDialog::AnnotationDialog(const QImage& source, QWidget* parent)
 
     auto* root = new QVBoxLayout(this);
     auto* body = new QHBoxLayout;
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    body->setSpacing(0);
     root->addLayout(body, 1);
 
     m_canvas = new AnnotationCanvas(&m_doc, this);
@@ -127,14 +179,26 @@ AnnotationDialog::AnnotationDialog(const QImage& source, QWidget* parent)
     body->addWidget(buildStylePanel());
     root->addWidget(buildFooter());
 
-    // 画布浮层：工具条 + 提示条（画布子控件，随画布几何摆位）。
+    // 画布浮层：工具条 + 提示条 + 复制轻提示（画布子控件，随画布几何摆位）。
     m_tools = buildFloatTools(m_canvas);
     m_hint = new QLabel(m_canvas);
     m_hint->setObjectName(QStringLiteral("anHint"));
     m_hint->setAlignment(Qt::AlignCenter);
+    m_hint->setTextFormat(Qt::RichText);
     m_hint->setStyleSheet(QStringLiteral(
-        "background:rgba(34,40,52,199);color:#f2f4f8;border-radius:%1px;"
-        "padding:%2px %3px;").arg(fh).arg(fh / 3).arg(fh));
+        "QLabel#anHint{background:rgba(18,20,23,219);color:#F2F2F4;border-radius:15px;"
+        "padding:7px 14px;font-size:12px;}"));
+    m_toast = new QLabel(m_canvas);
+    m_toast->setObjectName(QStringLiteral("anCopiedToast"));
+    m_toast->hide();
+    m_toastHide = new QTimer(this);
+    m_toastHide->setSingleShot(true);
+    m_toastHide->setInterval(2500);
+    connect(m_toastHide, &QTimer::timeout, this, [this] {
+        m_toast->hide();
+        m_hint->show();
+    });
+    retintChrome();
 
     wireShortcuts();
 
@@ -142,8 +206,10 @@ AnnotationDialog::AnnotationDialog(const QImage& source, QWidget* parent)
         pushUndoSnapshot();
         refreshLayers();
     });
-    connect(m_canvas, &AnnotationCanvas::selectionChanged, this,
-            [this](int) { refreshLayers(); });
+    connect(m_canvas, &AnnotationCanvas::selectionChanged, this, [this](int) {
+        refreshLayers();
+        updatePanelRows();
+    });
     connect(m_canvas, &AnnotationCanvas::textRequested, this,
             &AnnotationDialog::onTextRequested);
     connect(m_canvas, &AnnotationCanvas::calloutRequested, this,
@@ -156,49 +222,50 @@ AnnotationDialog::AnnotationDialog(const QImage& source, QWidget* parent)
 }
 
 QWidget* AnnotationDialog::buildFloatTools(QWidget* host) {
-    const int fh = fontMetrics().height();
-    const int btn = qMax(34, fh * 29 / 10);   // 设计 38px @13px 基准 ≈ 2.9 字高
-
+    // B4-03 竖排浮条:46px 宽、圆角 12、按钮 36 × 34,右下角带单键快捷键小字;
+    // 四组:选择 | 箭头…画笔 | 高亮…序号 | 遮挡。
     auto* bar = new QWidget(host);
     bar->setObjectName(QStringLiteral("anTools"));
-    // 悬浮子树背景清零 + 自绘底（FloatToolbar 同款问题域：全局 QSS 会涂底）。
-    bar->setStyleSheet(QStringLiteral(
-        "#anTools{background:palette(base);border:1px solid palette(mid);"
-        "border-radius:%1px;}").arg(fh / 2));
+    bar->setAttribute(Qt::WA_StyledBackground, true);
+    bar->setAccessibleName(qtTrId("标注工具"));
     auto* lay = new QVBoxLayout(bar);
-    lay->setContentsMargins(4, 6, 4, 6);
-    lay->setSpacing(3);
+    lay->setContentsMargins(5, 6, 5, 6);
+    lay->setSpacing(2);
 
     int index = 0;
     for (const ToolSpec& spec : toolSpecs()) {
         auto* b = new QToolButton(bar);
         b->setObjectName(spec.objectName);
-        // C4b:设计矢量图标优先(随按钮文本色着色,字高派生尺寸);
-        // 库缺该 id 时回退 Unicode 字形。着色统一走 retintToolIcons,
-        // 主题切换(PaletteChange)时重渲。
-        const int iconPx = b->fontMetrics().height() + 4;
         const QIcon icon = janus::ui::IconRepository::icon(
-            spec.iconId, b->palette().color(QPalette::ButtonText), iconPx);
+            spec.iconId, b->palette().color(QPalette::ButtonText), 18);
         if (!icon.isNull()) {
             b->setIcon(icon);
-            b->setIconSize(QSize(iconPx, iconPx));
+            b->setIconSize(QSize(18, 18));
         } else {
             b->setText(spec.glyph);
         }
         b->setCheckable(true);
-        b->setFixedSize(btn, btn);
-        b->setToolTip(QStringLiteral("%1  %2").arg(spec.name, spec.key));
+        b->setFixedSize(36, 34);
+        b->setToolTip(QStringLiteral("%1 (%2)").arg(spec.name, spec.key));
+        b->setAccessibleName(QStringLiteral("%1 %2").arg(spec.name, spec.key));
         b->setCursor(Qt::PointingHandCursor);
+        auto* key = new QLabel(spec.key, b);
+        key->setObjectName(QStringLiteral("anToolKey"));
+        key->setFont(monoFont(key->font(), 8));
+        key->setAttribute(Qt::WA_TransparentForMouseEvents);
+        key->adjustSize();
+        key->move(36 - key->width() - 2, 34 - key->height());
         connect(b, &QToolButton::clicked, this,
                 [this, tool = spec.tool]() { setActiveTool(tool); });
         m_toolButtons.push_back(b);
-        lay->addWidget(b);
-        // 设计分组分隔线：select ｜ 绘制组 ｜ 放置组。
-        if (index == 0 || index == 6) {
+        lay->addWidget(b, 0, Qt::AlignHCenter);
+        if (index == 0 || index == 5 || index == 9) {
             auto* sep = new QFrame(bar);
-            sep->setFrameShape(QFrame::HLine);
-            sep->setFixedWidth(btn * 2 / 3);
+            sep->setObjectName(QStringLiteral("anToolSep"));
+            sep->setFixedSize(24, 1);
+            lay->addSpacing(2);
             lay->addWidget(sep, 0, Qt::AlignHCenter);
+            lay->addSpacing(2);
         }
         ++index;
     }
@@ -207,37 +274,56 @@ QWidget* AnnotationDialog::buildFloatTools(QWidget* host) {
 }
 
 QWidget* AnnotationDialog::buildStylePanel() {
+    // B4-03 右栏 320px:标题行 + 「样式」「文字」「标注图层」三节,行标签 64px。
     auto* panel = new QWidget(this);
-    const int fh = fontMetrics().height();
-    panel->setFixedWidth(fh * 20);
+    panel->setObjectName(QStringLiteral("anPanel"));
+    panel->setAttribute(Qt::WA_StyledBackground, true);
+    panel->setFixedWidth(320);
     auto* lay = new QVBoxLayout(panel);
-    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setContentsMargins(16, 0, 16, 12);
+    lay->setSpacing(10);
 
-    // —— 样式 · 颜色（设计 7 色板） ——
+    auto* head = new QHBoxLayout;
+    head->setContentsMargins(0, 12, 0, 4);
+    head->setSpacing(8);
+    m_panelIcon = new QLabel(panel);
+    m_panelIcon->setFixedSize(16, 16);
+    head->addWidget(m_panelIcon);
+    auto* title = new QLabel(qtTrId("标注"), panel);
+    QFont tf = title->font();
+    tf.setWeight(QFont::DemiBold);
+    title->setFont(tf);
+    head->addWidget(title, 1);
+    lay->addLayout(head);
+
+    // —— 样式 ——
     lay->addWidget(sectionLabel(qtTrId("样式"), panel));
-    lay->addWidget(new QLabel(qtTrId("颜色"), panel));
-    struct Sw { QColor c; QString name; };
+    QHBoxLayout* h = nullptr;
+    m_rowColor = panelRow(qtTrId("颜色"), panel, &h);
+    struct Sw { QColor c; QString name; QString label; };
     const Sw sws[] = {
-        {QColor(0xe8, 0x48, 0x3c), QStringLiteral("anColorRed")},
-        {QColor(0xf2, 0xa9, 0x3b), QStringLiteral("anColorOrange")},
-        {QColor(0x36, 0xb3, 0x7e), QStringLiteral("anColorGreen")},
-        {QColor(0x2e, 0xa8, 0xd8), QStringLiteral("anColorBlue")},
-        {QColor(0xd6, 0x49, 0x9b), QStringLiteral("anColorMagenta")},
-        {QColor(0xff, 0xff, 0xff), QStringLiteral("anColorWhite")},
-        {QColor(0x1d, 0x23, 0x30), QStringLiteral("anColorBlack")},
+        {QColor(0xe8, 0x48, 0x3c), QStringLiteral("anColorRed"), qtTrId("红")},
+        {QColor(0xf2, 0xa9, 0x3b), QStringLiteral("anColorOrange"), qtTrId("橙")},
+        {QColor(0x36, 0xb3, 0x7e), QStringLiteral("anColorGreen"), qtTrId("绿")},
+        {QColor(0x2e, 0xa8, 0xd8), QStringLiteral("anColorBlue"), qtTrId("蓝")},
+        {QColor(0xd6, 0x49, 0x9b), QStringLiteral("anColorMagenta"), qtTrId("品红")},
+        {QColor(0xff, 0xff, 0xff), QStringLiteral("anColorWhite"), qtTrId("白")},
+        {QColor(0x1d, 0x23, 0x30), QStringLiteral("anColorBlack"), qtTrId("黑")},
     };
-    auto* colorRow = new QHBoxLayout;
-    const int sw = qMax(20, fh * 2);
+    const QString ring = janus::core::chromeColor(janus::core::ChromeToken::AccentRing,
+                                                  paletteMode(this)).name();
     for (const Sw& s : sws) {
-        auto* b = new QPushButton(panel);
+        auto* b = new QPushButton(m_rowColor);
         b->setObjectName(s.name);
         b->setCheckable(true);
-        b->setFixedSize(sw, sw);
+        b->setFixedSize(20, 20);
         b->setCursor(Qt::PointingHandCursor);
+        b->setAccessibleName(s.label);
+        b->setToolTip(s.label);
         b->setStyleSheet(QStringLiteral(
-            "QPushButton{background:%1;border-radius:%2px;border:1px solid #8a93a6;}"
-            "QPushButton:checked{border:2px solid #d6499b;}")
-            .arg(s.c.name()).arg(sw / 2));
+            "QPushButton{background:%1;border-radius:5px;border:1px solid rgba(0,0,0,0.18);padding:0;}"
+            "QPushButton:checked{border:2px solid %2;}")
+            .arg(s.c.name(), ring));
         connect(b, &QPushButton::clicked, this, [this, col = s.c, b]() {
             for (QPushButton* other : m_swatches) other->setChecked(other == b);
             m_canvas->setColor(col);
@@ -249,19 +335,31 @@ QWidget* AnnotationDialog::buildStylePanel() {
             });
         });
         m_swatches.push_back(b);
-        colorRow->addWidget(b);
+        h->addWidget(b);
     }
-    colorRow->addStretch(1);
-    lay->addLayout(colorRow);
+    h->addStretch(1);
+    lay->addWidget(m_rowColor);
 
-    // —— 描边粗细 / 不透明度 ——
-    lay->addWidget(new QLabel(qtTrId("描边粗细"), panel));
-    m_width = new QSlider(Qt::Horizontal, panel);
+    const auto valueLabel = [this](QWidget* parent) {
+        auto* v = new QLabel(parent);
+        v->setFont(monoFont(v->font(), 12));
+        v->setFixedWidth(52);
+        v->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        return v;
+    };
+
+    m_rowWidth = panelRow(qtTrId("描边粗细"), panel, &h);
+    m_width = new QSlider(Qt::Horizontal, m_rowWidth);
     m_width->setObjectName(QStringLiteral("anWidth"));
     m_width->setRange(1, 24);
     m_width->setValue(3);
-    lay->addWidget(m_width);
+    m_width->setAccessibleName(qtTrId("描边粗细"));
+    h->addWidget(m_width, 1);
+    m_widthValue = valueLabel(m_rowWidth);
+    h->addWidget(m_widthValue);
+    lay->addWidget(m_rowWidth);
     connect(m_width, &QSlider::valueChanged, this, [this](int v) {
+        m_widthValue->setText(QStringLiteral("%1 px").arg(v));
         m_canvas->setLineWidth(v);
         applyStyle([v](Item& it) {
             if (it.type == Type::Blur || it.lineWidth == v) return false;
@@ -270,13 +368,18 @@ QWidget* AnnotationDialog::buildStylePanel() {
         });
     });
 
-    lay->addWidget(new QLabel(qtTrId("不透明度"), panel));
-    m_opacity = new QSlider(Qt::Horizontal, panel);
+    m_rowOpacity = panelRow(qtTrId("不透明度"), panel, &h);
+    m_opacity = new QSlider(Qt::Horizontal, m_rowOpacity);
     m_opacity->setObjectName(QStringLiteral("anOpacity"));
     m_opacity->setRange(10, 100);
     m_opacity->setValue(100);
-    lay->addWidget(m_opacity);
+    m_opacity->setAccessibleName(qtTrId("不透明度"));
+    h->addWidget(m_opacity, 1);
+    m_opacityValue = valueLabel(m_rowOpacity);
+    h->addWidget(m_opacityValue);
+    lay->addWidget(m_rowOpacity);
     connect(m_opacity, &QSlider::valueChanged, this, [this](int v) {
+        m_opacityValue->setText(QStringLiteral("%1%").arg(v));
         m_canvas->setOpacity(v / 100.0);
         applyStyle([v](Item& it) {
             if (it.type == Type::Blur
@@ -286,21 +389,28 @@ QWidget* AnnotationDialog::buildStylePanel() {
         });
     });
 
-    // —— 填充三段 ——
-    lay->addWidget(new QLabel(qtTrId("填充"), panel));
-    auto* fillRow = new QHBoxLayout;
+    const auto segment = [](QPushButton* seg, int k, int n) {
+        seg->setCheckable(true);
+        seg->setAutoDefault(false);
+        seg->setProperty("janusSegment", true);
+        if (k == 0) seg->setProperty("janusSegmentPos", QStringLiteral("first"));
+        if (k == n - 1) seg->setProperty("janusSegmentPos", QStringLiteral("last"));
+    };
+
+    m_rowFill = panelRow(qtTrId("填充"), panel, &h);
+    h->setSpacing(0);
     const struct { QString text; QString name; FillMode mode; } kFills[] = {
         {qtTrId("无"),     QStringLiteral("anFillNone"),        FillMode::None},
         {qtTrId("半透明"), QStringLiteral("anFillTranslucent"), FillMode::Translucent},
         {qtTrId("实色"),   QStringLiteral("anFillSolid"),       FillMode::Solid},
     };
-    for (const auto& f : kFills) {
-        auto* seg = new QPushButton(f.text, panel);
-        seg->setObjectName(f.name);
-        seg->setCheckable(true);
-        seg->setChecked(f.mode == FillMode::None);
-        seg->setAutoDefault(false);
-        connect(seg, &QPushButton::clicked, this, [this, mode = f.mode, seg]() {
+    for (int k = 0; k < 3; ++k) {
+        const auto& fill = kFills[k];
+        auto* seg = new QPushButton(fill.text, m_rowFill);
+        seg->setObjectName(fill.name);
+        segment(seg, k, 3);
+        seg->setChecked(fill.mode == FillMode::None);
+        connect(seg, &QPushButton::clicked, this, [this, mode = fill.mode, seg]() {
             for (QPushButton* other : m_fillSeg) other->setChecked(other == seg);
             m_canvas->setFillMode(mode);
             applyStyle([mode](Item& it) {
@@ -311,24 +421,23 @@ QWidget* AnnotationDialog::buildStylePanel() {
             });
         });
         m_fillSeg.push_back(seg);
-        fillRow->addWidget(seg);
+        h->addWidget(seg, 1);
     }
-    lay->addLayout(fillRow);
+    lay->addWidget(m_rowFill);
 
-    // —— 箭头端点三段 ——
-    lay->addWidget(new QLabel(qtTrId("箭头端点"), panel));
-    auto* capRow = new QHBoxLayout;
+    m_rowCap = panelRow(qtTrId("箭头端点"), panel, &h);
+    h->setSpacing(0);
     const struct { QString text; QString name; ArrowCap cap; } kCaps[] = {
+        {qtTrId("无"),   QStringLiteral("anCapNone"),   ArrowCap::None},
         {qtTrId("单向"), QStringLiteral("anCapSingle"), ArrowCap::Single},
         {qtTrId("双向"), QStringLiteral("anCapBoth"),   ArrowCap::Both},
-        {qtTrId("无"),   QStringLiteral("anCapNone"),   ArrowCap::None},
     };
-    for (const auto& c : kCaps) {
-        auto* seg = new QPushButton(c.text, panel);
+    for (int k = 0; k < 3; ++k) {
+        const auto& c = kCaps[k];
+        auto* seg = new QPushButton(c.text, m_rowCap);
         seg->setObjectName(c.name);
-        seg->setCheckable(true);
+        segment(seg, k, 3);
         seg->setChecked(c.cap == ArrowCap::Single);
-        seg->setAutoDefault(false);
         connect(seg, &QPushButton::clicked, this, [this, cap = c.cap, seg]() {
             for (QPushButton* other : m_capSeg) other->setChecked(other == seg);
             m_canvas->setArrowCap(cap);
@@ -339,19 +448,28 @@ QWidget* AnnotationDialog::buildStylePanel() {
             });
         });
         m_capSeg.push_back(seg);
-        capRow->addWidget(seg);
+        h->addWidget(seg, 1);
     }
-    lay->addLayout(capRow);
+    lay->addWidget(m_rowCap);
 
-    // —— 文字 ——
-    lay->addWidget(sectionLabel(qtTrId("文字"), panel));
-    lay->addWidget(new QLabel(qtTrId("字号"), panel));
-    m_fontSize = new QSlider(Qt::Horizontal, panel);
+    // —— 文字(文字 / 气泡 / 序号) ——
+    m_textSection = new QWidget(panel);
+    auto* tl = new QVBoxLayout(m_textSection);
+    tl->setContentsMargins(0, 4, 0, 0);
+    tl->setSpacing(10);
+    tl->addWidget(sectionLabel(qtTrId("文字"), m_textSection));
+    QWidget* sizeRow = panelRow(qtTrId("字号"), m_textSection, &h);
+    m_fontSize = new QSlider(Qt::Horizontal, sizeRow);
     m_fontSize->setObjectName(QStringLiteral("anFontSize"));
     m_fontSize->setRange(10, 72);
     m_fontSize->setValue(22);
-    lay->addWidget(m_fontSize);
+    m_fontSize->setAccessibleName(qtTrId("字号"));
+    h->addWidget(m_fontSize, 1);
+    m_fontValue = valueLabel(sizeRow);
+    h->addWidget(m_fontValue);
+    tl->addWidget(sizeRow);
     connect(m_fontSize, &QSlider::valueChanged, this, [this](int v) {
+        m_fontValue->setText(QStringLiteral("%1 pt").arg(v));
         m_canvas->setFontPointSize(v);
         applyStyle([v](Item& it) {
             if ((it.type != Type::Text && it.type != Type::Callout
@@ -361,10 +479,11 @@ QWidget* AnnotationDialog::buildStylePanel() {
             return true;
         });
     });
-    m_backplate = new QCheckBox(qtTrId("文字底色板"), panel);
+    m_backplate = new QCheckBox(qtTrId("文字底色板"), m_textSection);
     m_backplate->setObjectName(QStringLiteral("anTextBackplate"));
+    m_backplate->setProperty("janusDockCheck", true);
     m_backplate->setChecked(true);
-    lay->addWidget(m_backplate);
+    tl->addWidget(m_backplate);
     connect(m_backplate, &QCheckBox::toggled, this, [this](bool on) {
         m_canvas->setTextBackplate(on);
         applyStyle([on](Item& it) {
@@ -373,22 +492,29 @@ QWidget* AnnotationDialog::buildStylePanel() {
             return true;
         });
     });
+    lay->addWidget(m_textSection);
+    m_widthValue->setText(QStringLiteral("%1 px").arg(m_width->value()));
+    m_opacityValue->setText(QStringLiteral("%1%").arg(m_opacity->value()));
+    m_fontValue->setText(QStringLiteral("%1 pt").arg(m_fontSize->value()));
 
     // —— 标注图层 ——
     auto* layerHead = new QHBoxLayout;
+    layerHead->setContentsMargins(0, 6, 0, 0);
     layerHead->addWidget(sectionLabel(qtTrId("标注图层"), panel));
     layerHead->addStretch(1);
     m_count = new QLabel(panel);
     m_count->setObjectName(QStringLiteral("anLayerCount"));
+    m_count->setProperty("janusRole", QStringLiteral("rowDesc"));
     layerHead->addWidget(m_count);
     lay->addLayout(layerHead);
     m_layerList = new QListWidget(panel);
     m_layerList->setObjectName(QStringLiteral("anLayerList"));
+    m_layerList->setFrameShape(QFrame::NoFrame);
     lay->addWidget(m_layerList, /*stretch=*/1);
     auto* delBtn = new QPushButton(qtTrId("删除选中"), panel);
     delBtn->setObjectName(QStringLiteral("anDeleteSel"));
     delBtn->setAutoDefault(false);
-    lay->addWidget(delBtn);
+    lay->addWidget(delBtn, 0, Qt::AlignLeft);
 
     connect(m_layerList, &QListWidget::currentItemChanged, this,
             [this](QListWidgetItem* cur, QListWidgetItem*) {
@@ -403,30 +529,31 @@ QWidget* AnnotationDialog::buildStylePanel() {
 }
 
 QWidget* AnnotationDialog::buildFooter() {
+    // B4-03 底栏 56px:左 撤销 / 重做 / 清除全部(图标 + 字),右 取消 · 复制图片 ·
+    // 导出带标注副本… · 应用(主)。「非破坏」说明不上界面(规则 6)。
     auto* bar = new QWidget(this);
+    bar->setObjectName(QStringLiteral("anFooter"));
+    bar->setAttribute(Qt::WA_StyledBackground, true);
+    bar->setFixedHeight(56);
     auto* lay = new QHBoxLayout(bar);
-    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setContentsMargins(16, 0, 16, 0);
+    lay->setSpacing(8);
 
     auto* undoBtn = new QPushButton(qtTrId("撤销"), bar);
     undoBtn->setObjectName(QStringLiteral("anUndo"));
+    undoBtn->setProperty("anIcon", QStringLiteral("undo"));
+    undoBtn->setToolTip(qtTrId("撤销 (Ctrl+Z)"));
     auto* redoBtn = new QPushButton(qtTrId("重做"), bar);
     redoBtn->setObjectName(QStringLiteral("anRedo"));
+    redoBtn->setProperty("anIcon", QStringLiteral("redo"));
+    redoBtn->setToolTip(qtTrId("重做 (Ctrl+Y)"));
     auto* clearBtn = new QPushButton(qtTrId("清除全部"), bar);
     clearBtn->setObjectName(QStringLiteral("anClearAll"));
+    clearBtn->setProperty("anIcon", QStringLiteral("trash"));
+    m_footButtons = {undoBtn, redoBtn, clearBtn};
     connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
     connect(clearBtn, &QPushButton::clicked, this, [this] { clearAll(); });
-
-    m_outputHint = new QLabel(
-        qtTrId("非破坏 · 标注存为可再编辑图层，随时改动"), bar);
-    m_outputHint->setObjectName(QStringLiteral("anFootHint"));
-    m_outputHint->setWordWrap(true);
-    m_outputHintReset = new QTimer(this);
-    m_outputHintReset->setSingleShot(true);
-    m_outputHintReset->setInterval(3500);
-    connect(m_outputHintReset, &QTimer::timeout, this, [this] {
-        m_outputHint->setText(qtTrId("非破坏 · 标注存为可再编辑图层，随时改动"));
-    });
 
     auto* cancel = new QPushButton(qtTrId("取消"), bar);
     cancel->setObjectName(QStringLiteral("anCancel"));
@@ -457,11 +584,11 @@ QWidget* AnnotationDialog::buildFooter() {
     lay->addWidget(undoBtn);
     lay->addWidget(redoBtn);
     lay->addWidget(clearBtn);
-    lay->addWidget(m_outputHint, /*stretch=*/1);
+    lay->addStretch(1);
     lay->addWidget(cancel);
-    lay->addWidget(apply);
     lay->addWidget(copyBtn);
     lay->addWidget(exportBtn);
+    lay->addWidget(apply);
     return bar;
 }
 
@@ -474,6 +601,10 @@ void AnnotationDialog::wireShortcuts() {
     auto* del = new QShortcut(QKeySequence(Qt::Key_Delete), this);
     connect(del, &QShortcut::activated, this,
             [this] { m_canvas->deleteSelected(); });
+    auto* undoKey = new QShortcut(QKeySequence::Undo, this);
+    connect(undoKey, &QShortcut::activated, this, [this] { undo(); });
+    auto* redoKey = new QShortcut(QKeySequence::Redo, this);
+    connect(redoKey, &QShortcut::activated, this, [this] { redo(); });
 }
 
 void AnnotationDialog::setActiveTool(AnnotationCanvas::Tool tool) {
@@ -483,15 +614,58 @@ void AnnotationDialog::setActiveTool(AnnotationCanvas::Tool tool) {
         m_toolButtons[i]->setChecked(specs[i].tool == tool);
     if (tool != AnnotationCanvas::Tool::Select) m_canvas->clearSelection();
     updateHint();
+    updatePanelRows();
+}
+
+// B4-03:右栏只放当前工具(选择工具时为选中项)用得上的行,其余收起。
+void AnnotationDialog::updatePanelRows() {
+    if (!m_rowColor) return;
+    using Tool = AnnotationCanvas::Tool;
+    Tool tool = m_canvas->tool();
+    bool generic = false;
+    if (tool == Tool::Select) {
+        const Item* it = m_doc.item(m_canvas->selectedId());
+        if (!it) {
+            generic = true;
+        } else {
+            switch (it->type) {
+                case Type::Rect:       tool = Tool::Rect; break;
+                case Type::Ellipse:    tool = Tool::Ellipse; break;
+                case Type::Arrow:      tool = Tool::Arrow; break;
+                case Type::Line:       tool = Tool::Line; break;
+                case Type::Freehand:   tool = Tool::Freehand; break;
+                case Type::Text:       tool = Tool::Text; break;
+                case Type::Highlight:  tool = Tool::Highlight; break;
+                case Type::Callout:    tool = Tool::Callout; break;
+                case Type::StepNumber: tool = Tool::StepNumber; break;
+                case Type::Blur:       tool = Tool::Blur; break;
+            }
+        }
+    }
+    const bool blur = !generic && tool == Tool::Blur;
+    const bool textual = !generic && (tool == Tool::Text || tool == Tool::Callout
+                                      || tool == Tool::StepNumber);
+    m_rowColor->setVisible(!blur);
+    m_rowOpacity->setVisible(!blur);
+    m_rowWidth->setVisible(!blur && !textual);
+    m_rowFill->setVisible(!generic && (tool == Tool::Rect || tool == Tool::Ellipse));
+    m_rowCap->setVisible(!generic && tool == Tool::Arrow);
+    m_textSection->setVisible(textual);
 }
 
 void AnnotationDialog::updateHint() {
+    // B4-03 提示条:粗体「已选 X 工具」+ 快捷键小框 + 次级色说明。
     const auto& specs = toolSpecs();
     QString name;
+    QString key;
     for (const ToolSpec& spec : specs)
-        if (spec.tool == m_canvas->tool()) { name = spec.name; break; }
-    m_hint->setText(qtTrId("已选 %1 工具 · %2")
-                        .arg(name, hintFor(m_canvas->tool())));
+        if (spec.tool == m_canvas->tool()) { name = spec.name; key = spec.key; break; }
+    m_hint->setText(QStringLiteral(
+        "<b>%1</b>&nbsp;&nbsp;<span style=\"font-family:'JetBrains Mono',Consolas;"
+        "background:rgba(242,242,244,0.16);\">&nbsp;%2&nbsp;</span>&nbsp;&nbsp;"
+        "<span style=\"color:#A9ACB5;\">%3</span>")
+        .arg(qtTrId("已选 %1 工具").arg(name).toHtmlEscaped(), key,
+             hintFor(m_canvas->tool()).toHtmlEscaped()));
     m_hint->adjustSize();
     positionOverlays();
 }
@@ -501,14 +675,19 @@ void AnnotationDialog::positionOverlays() {
     const int fh = fontMetrics().height();
     // 浮条贴画布左缘 18px、垂直居中（设计 .an-tools）。
     m_tools->adjustSize();
-    m_tools->move(fh * 3 / 2,
-                  qMax(0, (m_canvas->height() - m_tools->height()) / 2));
+    Q_UNUSED(fh);
+    m_tools->move(12, qMax(0, (m_canvas->height() - m_tools->height()) / 2));
     m_tools->raise();
-    // 提示条底部居中 18px。
+    // 提示条底部居中 14px;复制轻提示顶部居中 18px。
     m_hint->adjustSize();
     m_hint->move(qMax(0, (m_canvas->width() - m_hint->width()) / 2),
-                 qMax(0, m_canvas->height() - m_hint->height() - fh * 3 / 2));
+                 qMax(0, m_canvas->height() - m_hint->height() - 14));
     m_hint->raise();
+    if (m_toast) {
+        m_toast->adjustSize();
+        m_toast->move(qMax(0, (m_canvas->width() - m_toast->width()) / 2), 18);
+        m_toast->raise();
+    }
 }
 
 void AnnotationDialog::resizeEvent(QResizeEvent* e) {
@@ -527,15 +706,49 @@ void AnnotationDialog::changeEvent(QEvent* e) {
     // (构建时生成的 pixmap 不会随 palette 自动换色)。
     if (e->type() != QEvent::PaletteChange && e->type() != QEvent::StyleChange)
         return;
+    retintChrome();
+}
+
+void AnnotationDialog::retintChrome() {
+    if (!m_tools) return;
+    using janus::plugin::ThemeToken;
+    const QString raised = token(this, ThemeToken::SurfaceRaised).name();
+    const QString hair = token(this, ThemeToken::Hairline).name();
+    const QString hover = token(this, ThemeToken::SurfaceHover).name();
+    const QString soft = token(this, ThemeToken::AccentCyanSoft).name();
+    const QColor ink = token(this, ThemeToken::Text);
+    const QColor muted = token(this, ThemeToken::TextMuted);
+    const QString ring = janus::core::chromeColor(janus::core::ChromeToken::AccentRing,
+                                                  paletteMode(this)).name();
+    m_tools->setStyleSheet(QStringLiteral(
+        "#anTools{background:%1;border:1px solid %2;border-radius:12px;}"
+        "#anTools QToolButton{background:transparent;border:none;border-radius:8px;}"
+        "#anTools QToolButton:hover{background:%3;}"
+        "#anTools QToolButton:checked{background:%4;border:1px solid %5;}"
+        "#anTools QLabel{background:transparent;color:%6;}"
+        "#anTools QFrame#anToolSep{background:%2;}")
+        .arg(raised, hair, hover, soft, ring, muted.name()));
     const auto& specs = toolSpecs();
     for (int i = 0; i < m_toolButtons.size() && i < specs.size(); ++i) {
         QToolButton* b = m_toolButtons.at(i);
         if (!b || b->icon().isNull()) continue;   // 字形回退按钮无需重渲
-        const int iconPx = b->fontMetrics().height() + 4;
-        b->setIcon(janus::ui::IconRepository::icon(
-            specs.at(i).iconId, b->palette().color(QPalette::ButtonText),
-            iconPx));
+        b->setIcon(janus::ui::IconRepository::icon(specs.at(i).iconId, ink, 18));
     }
+    if (m_toast) {
+        m_toast->setStyleSheet(QStringLiteral(
+            "QLabel#anCopiedToast{background:%1;border:1px solid %2;border-radius:10px;"
+            "padding:9px 14px;}").arg(raised, hair));
+    }
+    for (QPushButton* b : m_footButtons)
+        b->setIcon(janus::ui::IconRepository::icon(b->property("anIcon").toString(), ink, 15));
+    if (m_panelIcon)
+        m_panelIcon->setPixmap(janus::ui::IconRepository::pixmap(
+            QStringLiteral("annotate"),
+            janus::core::chromeColor(janus::core::ChromeToken::AccentInk, paletteMode(this)), 16));
+    if (auto* panel = findChild<QWidget*>(QStringLiteral("anPanel")))
+        panel->setStyleSheet(QStringLiteral("#anPanel{border-left:1px solid %1;}").arg(hair));
+    if (auto* footer = findChild<QWidget*>(QStringLiteral("anFooter")))
+        footer->setStyleSheet(QStringLiteral("#anFooter{border-top:1px solid %1;}").arg(hair));
 }
 
 void AnnotationDialog::applyStyle(const std::function<bool(Item&)>& mutator) {
@@ -619,22 +832,32 @@ void AnnotationDialog::refreshLayers() {
         auto* w = new QWidget(m_layerList);
         auto* h = new QHBoxLayout(w);
         h->setContentsMargins(4, 2, 4, 2);
+        Q_UNUSED(fh);
+        // B4-03 图层行:类型图标 + 名称 / 等宽副标 + 眼睛(显示 / 隐藏)。
         auto* dot = new QLabel(w);
-        dot->setFixedSize(fh - 2, fh - 2);
-        dot->setStyleSheet(QStringLiteral("background:%1;border-radius:%2px;")
-                               .arg(it->color.name()).arg((fh - 2) / 2));
+        dot->setFixedSize(15, 15);
+        dot->setPixmap(janus::ui::IconRepository::pixmap(
+            layerIconId(it->type), token(this, janus::plugin::ThemeToken::TextMuted), 15));
         auto* meta = new QVBoxLayout;
         meta->setSpacing(0);
         auto* name = new QLabel(typeName(it->type), w);
+        QFont nf = name->font();
+        nf.setPixelSize(12);
+        name->setFont(nf);
         auto* sub = new QLabel(subtitleOf(*it), w);
-        sub->setStyleSheet(QStringLiteral("color:#8a93a6;font-size:%1px;")
-                               .arg(qMax(9, fh * 3 / 4)));
+        sub->setFont(monoFont(sub->font(), 10));
+        sub->setProperty("janusRole", QStringLiteral("rowDesc"));
         meta->addWidget(name);
-        meta->addWidget(sub);
+        if (!sub->text().isEmpty()) meta->addWidget(sub);
+        else sub->hide();
         auto* eye = new QToolButton(w);
         eye->setObjectName(QStringLiteral("anLayerEye%1").arg(id));
-        eye->setText(it->visible ? QStringLiteral("👁") : QStringLiteral("—"));
+        eye->setIcon(janus::ui::IconRepository::icon(
+            it->visible ? QStringLiteral("eye") : QStringLiteral("eye-off"),
+            token(this, janus::plugin::ThemeToken::TextMuted), 14));
+        eye->setFixedSize(24, 24);
         eye->setToolTip(qtTrId("显示 / 隐藏"));
+        eye->setAccessibleName(it->visible ? qtTrId("隐藏图层") : qtTrId("显示图层"));
         eye->setAutoRaise(true);
         connect(eye, &QToolButton::clicked, this, [this, id]() {
             const Item* cur = m_doc.item(id);
@@ -647,14 +870,15 @@ void AnnotationDialog::refreshLayers() {
         h->addWidget(dot);
         h->addLayout(meta, /*stretch=*/1);
         h->addWidget(eye);
-        if (!it->visible) w->setStyleSheet(QStringLiteral("color:#8a93a6;"));
+        if (!it->visible) w->setStyleSheet(QStringLiteral("QLabel{color:%1;}")
+                              .arg(token(this, janus::plugin::ThemeToken::TextFaint).name()));
         row->setSizeHint(w->sizeHint());
         m_layerList->setItemWidget(row, w);
         if (id == keep) m_layerList->setCurrentItem(row);
     }
     m_layerList->blockSignals(false);
     m_restoring = false;
-    m_count->setText(QStringLiteral("%1").arg(m_doc.count()));
+    m_count->setText(qtTrId("%1 层").arg(m_doc.count()));
 }
 
 void AnnotationDialog::clearAll() {
@@ -677,8 +901,15 @@ void AnnotationDialog::copyImage() {
     const QImage out = m_doc.flatten(m_source);
     if (out.isNull()) return;
     QApplication::clipboard()->setImage(out);
-    m_outputHint->setText(qtTrId("已复制标注图片，可直接粘贴"));
-    m_outputHintReset->start();
+    // B4-03 copied:画布顶部绿勾轻提示,提示条暂时让位。
+    const QString check = QStringLiteral("<span style=\"color:%1;font-weight:700;\">✓</span>&nbsp;&nbsp;")
+        .arg(token(this, janus::plugin::ThemeToken::Success).name());
+    m_toast->setText(check + qtTrId("已复制标注图片，可直接粘贴").toHtmlEscaped());
+    m_toast->setTextFormat(Qt::RichText);
+    m_hint->hide();
+    m_toast->show();
+    positionOverlays();
+    m_toastHide->start();
 }
 
 void AnnotationDialog::applyAndAccept() {

@@ -4233,6 +4233,76 @@
         <source></source>
         <translation>Screenshot saved: %1</translation>
     </message>
+    <message id="标注工具">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Annotation tools</translation>
+    </message>
+    <message id="红">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Red</translation>
+    </message>
+    <message id="橙">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Orange</translation>
+    </message>
+    <message id="绿">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Green</translation>
+    </message>
+    <message id="蓝">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Blue</translation>
+    </message>
+    <message id="品红">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Magenta</translation>
+    </message>
+    <message id="白">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>White</translation>
+    </message>
+    <message id="黑">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Black</translation>
+    </message>
+    <message id="撤销 (Ctrl+Z)">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Undo (Ctrl+Z)</translation>
+    </message>
+    <message id="重做 (Ctrl+Y)">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Redo (Ctrl+Y)</translation>
+    </message>
+    <message id="已选 %1 工具">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>%1 tool</translation>
+    </message>
+    <message id="隐藏图层">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Hide layer</translation>
+    </message>
+    <message id="显示图层">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Show layer</translation>
+    </message>
+    <message id="%1 层">
+        <location filename="../ui/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>%1 layer(s)</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -7752,12 +7822,6 @@
         <source></source>
         <translation>Clear all</translation>
     </message>
-    <message id="非破坏 · 标注存为可再编辑图层，随时改动">
-        <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="421"/>
-        <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="428"/>
-        <source></source>
-        <translation>Non-destructive · Labels are saved as editable layers and can be changed at any time</translation>
-    </message>
     <message id="导出带标注副本…">
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="436"/>
         <source></source>
@@ -7772,11 +7836,6 @@
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="448"/>
         <source></source>
         <translation>Export annotated copy</translation>
-    </message>
-    <message id="已选 %1 工具 · %2">
-        <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="493"/>
-        <source></source>
-        <translation>Selected %1 tool · %2</translation>
     </message>
     <message id="标题:">
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="594"/>
