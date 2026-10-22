@@ -39,6 +39,10 @@ set(_sources
     src/BrandBadge.h
     src/BrandLogo.cpp
     src/BrandLogo.h
+    src/ConfirmDialog.cpp
+    src/ConfirmDialog.h
+    src/DialogTitleBar.cpp
+    src/DialogTitleBar.h
     src/GpuProbe.cpp
     src/IconRepository.cpp
     src/MetalBar.cpp

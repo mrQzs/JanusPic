@@ -1157,6 +1157,19 @@ QWidget* SettingsDialog::buildGeneralPage() {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/general/confirmOverwrite"), on);
     });
+    // B2-11:移到回收站前确认(删除确认框里勾「不再询问」会关掉它,这里可再打开;
+    // 永久删除一律确认,不受此开关影响)。
+    m_confirmTrash = new JanusSwitch(page);
+    m_confirmTrash->setObjectName(QStringLiteral("confirmTrash"));
+    {
+        QSignalBlocker b(m_confirmTrash);
+        m_confirmTrash->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/general/confirmTrash"), true).toBool());
+    }
+    connect(m_confirmTrash, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/general/confirmTrash"), on);
+    });
 
     // ---- A2 界面语言:启动前装载翻译，切换后重启生效 ----
     m_language = new QComboBox(page);
@@ -1522,6 +1535,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     fileGroup->addRow(qtTrId("删除文件时"),
         qtTrId("回收站可还原;永久删除不可恢复。"),
         m_deleteSeg);
+    fileGroup->addRow(qtTrId("移到回收站前确认"), QString(), m_confirmTrash);
     fileGroup->addRow(qtTrId("覆盖原文件前确认"),
         qtTrId("快速另存为命中同名文件时询问。"), m_confirmOverwrite);
     fileGroup->addRow(qtTrId("另存时元数据"),
@@ -2690,6 +2704,7 @@ void SettingsDialog::restoreDefaults() {
         cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 5);
         cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
         cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
+        cfg->set(QStringLiteral("ui/general/confirmTrash"), true);
         cfg->set(QStringLiteral("update/checkOnLaunch"), false);
         cfg->set(QStringLiteral("ui/general/language"), QStringLiteral("system"));
         // F06 打印默认值 → 完整出厂 Options{}。写全量(23 字段)而非仅暴露的
@@ -2734,6 +2749,7 @@ void SettingsDialog::restoreDefaults() {
     if (m_slideInterval)  m_slideInterval->setValue(5);   // 片7:不 block 同步值标签
     if (m_deleteSeg)      { QSignalBlocker b(m_deleteSeg);      m_deleteSeg->setCurrentIndex(0); }
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
+    if (m_confirmTrash)   { QSignalBlocker b(m_confirmTrash);   m_confirmTrash->setChecked(true); }
     if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
     if (m_language)       { QSignalBlocker b(m_language);       m_language->setCurrentIndex(0); }
     if (m_printPaper)        { QSignalBlocker b(m_printPaper);        m_printPaper->setCurrentIndex(2); }

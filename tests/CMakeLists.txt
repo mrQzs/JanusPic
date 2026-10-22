@@ -2392,6 +2392,15 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/ArchiveTreePanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.cpp   # F27 片3:视频队列
     ${CMAKE_SOURCE_DIR}/ui/src/VideoThumbQueue.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp     # B2-11 删除确认
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
 )
 target_compile_definitions(tFileBrowserWindowE2E PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tFileBrowserWindowE2E PRIVATE
@@ -2908,6 +2917,8 @@ add_executable(tAboutDialog
     ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
     ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
@@ -2920,6 +2931,31 @@ target_include_directories(tAboutDialog PRIVATE
 target_link_libraries(tAboutDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME AboutDialog COMMAND tAboutDialog)
 set_tests_properties(AboutDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# B2-11 删除确认:直编确认框与金属标题栏,驱动两种措辞、默认按钮、「不再询问」落盘。
+add_executable(tConfirmDialog
+    ConfirmDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_compile_definitions(tConfirmDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tConfirmDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tConfirmDialog PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME ConfirmDialog COMMAND tConfirmDialog)
+set_tests_properties(ConfirmDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
 
 # B1-03 应用图标 / 文件类型图标:从源码树读 ICO,逐帧核对来源(金属 / 扁平 / 简化标志)。

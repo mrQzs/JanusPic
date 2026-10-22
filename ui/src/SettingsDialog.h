@@ -188,6 +188,7 @@ private:
     SegmentedControl* m_safeSeg   = nullptr;     // 0=擦除全部 1=保留拍摄参数
     SegmentedControl* m_deleteSeg = nullptr;     // 0=移到回收站 1=永久删除
     QCheckBox*    m_confirmOverwrite = nullptr;  // A5:覆盖前确认
+    QCheckBox*    m_confirmTrash = nullptr;      // B2-11:移到回收站前确认
     UpdateChecker* m_updateChecker  = nullptr;   // A4:检查更新
     UpdateInstaller* m_updateInstaller = nullptr;
     std::function<bool()> m_beforeUpdateInstall;

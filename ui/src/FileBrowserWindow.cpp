@@ -4,6 +4,7 @@
 #include "ArchiveModeBar.h"
 #include "ArchiveTreePanel.h"
 #include "BreadcrumbBar.h"
+#include "ConfirmDialog.h"
 #include "BrowseDetailsView.h"
 #include "BrowseModel.h"
 #include "NavigationHistory.h"
@@ -869,12 +870,6 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         const QScopedValueRollback preparing(d->fileOpPreparing, true);
         const auto files = selectedDiskEntries();
         if (files.isEmpty()) return;
-        if (files.size() > 1
-            && QMessageBox::question(
-                   this, tr("删除文件"), tr("确定删除选中的 %1 个文件吗？").arg(files.size()),
-                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                   != QMessageBox::Yes)
-            return;
         auto* cfg = d->ctx ? d->ctx->config() : nullptr;
         const bool permanent = cfg
             && cfg->get(QStringLiteral("ui/general/deleteMode"),
@@ -885,6 +880,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (!confirmAffectedDocument(d->ctx, affectedPaths)) return;
         for (const auto& entry : files)
             if (!QFileInfo(entry.path).isFile()) return;
+        // B2-11:单个、多个都确认(与主窗口同序:先处理未保存编辑,再确认删除);
+        // 永久删除一律确认,回收站可「不再询问」。
+        QStringList names;
+        for (const auto& entry : files) names.append(QFileInfo(entry.path).fileName());
+        if (!confirmFileDelete(this, themeModeOf(this), names, permanent, cfg)) return;
         auto* document = d->ctx ? d->ctx->document() : nullptr;
         const QString openPath = document ? document->currentPath() : QString();
         bool reopenViewer = false;

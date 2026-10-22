@@ -17,8 +17,10 @@
 #include <QFile>
 #include <QImage>
 #include <QMenu>
+#include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #ifdef Q_OS_WIN
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -48,6 +50,23 @@ QAction* findDeleteAction(QWidget* root) {
             if (a->shortcut() == QKeySequence(QKeySequence::Delete)
                 && a->text().contains(QStringLiteral("删除"))) return a;
     return nullptr;
+}
+
+// B2-11:删除先弹确认对话框(永久删除一律确认)。在嵌套事件循环里找到它并按键;
+// 没弹出也不常驻(10 秒兜底自毁)。
+void answerDeleteConfirm(bool accept) {
+    auto* poll = new QTimer(qApp);
+    poll->setInterval(10);
+    QObject::connect(poll, &QTimer::timeout, poll, [poll, accept] {
+        QWidget* dialog = QApplication::activeModalWidget();
+        if (!dialog || dialog->objectName() != QLatin1String("fileDeleteDialog")) return;
+        if (auto* button = dialog->findChild<QPushButton*>(
+                accept ? QStringLiteral("confirmAccept") : QStringLiteral("confirmCancel")))
+            button->click();
+        poll->deleteLater();
+    });
+    poll->start();
+    QTimer::singleShot(10000, poll, &QObject::deleteLater);
 }
 
 void resetTestSettings(const QString& application) {
@@ -104,6 +123,7 @@ private slots:
         QAction* del = findDeleteAction(&window);
         QVERIFY(del);
         QTRY_VERIFY_WITH_TIMEOUT(del->isEnabled(), 5000);
+        answerDeleteConfirm(true);
         del->trigger();
 
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(b), 5000);   // 真删了
@@ -139,11 +159,43 @@ private slots:
         QAction* del = findDeleteAction(&window);
         QVERIFY(del);
         QTRY_VERIFY_WITH_TIMEOUT(del->isEnabled(), 5000);
+        answerDeleteConfirm(true);
         del->trigger();
 
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(only), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->isOpen(), 5000);   // 欢迎屏
         QTRY_VERIFY_WITH_TIMEOUT(!del->isEnabled(), 5000);           // 随关闭禁用
+    }
+
+    // B2-11:永久删除一律确认;取消后文件与当前文档原样不动。
+    void cancellingPermanentDeleteKeepsFile() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QDir dir(tmp.path());
+        const QString keep = writePng(dir, QStringLiteral("keep.png"));
+
+        resetTestSettings(QStringLiteral("DeleteCancel"));
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                              QStringLiteral("DeleteCancel"));
+        cfg.set(QStringLiteral("ui/general/deleteMode"),
+                QStringLiteral("permanent"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+
+        ui::MainWindow window(&ctx);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(ctx.navigator()->setCurrent(keep));
+        QVERIFY(ctx.document()->open(keep));
+        QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+        QAction* del = findDeleteAction(&window);
+        QVERIFY(del);
+        QTRY_VERIFY_WITH_TIMEOUT(del->isEnabled(), 5000);
+        answerDeleteConfirm(false);
+        del->trigger();
+        QVERIFY(QFile::exists(keep));
+        QVERIFY(ctx.document()->isOpen());
+        QCOMPARE(ctx.document()->currentPath(), keep);
     }
 
 #ifdef Q_OS_WIN
@@ -190,6 +242,7 @@ private slots:
         QAction* del = findDeleteAction(&window);
         QVERIFY(del);
         QTRY_VERIFY_WITH_TIMEOUT(del->isEnabled(), 5000);
+        answerDeleteConfirm(true);
         del->trigger();   // 首次 remove 失败 → 重试至句柄释放
 
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(b), 5000);   // 重试后删成

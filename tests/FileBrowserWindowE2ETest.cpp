@@ -74,6 +74,23 @@ static void acceptNextDirectoryDialog(const QString& dir) {
     });
 }
 
+// B2-11:删除先弹确认对话框(永久删除一律确认)。在嵌套事件循环里找到它并按键;
+// 没弹出也不常驻(10 秒兜底自毁)。
+static void answerDeleteConfirm(bool accept) {
+    auto* poll = new QTimer(qApp);
+    poll->setInterval(10);
+    QObject::connect(poll, &QTimer::timeout, poll, [poll, accept] {
+        QWidget* dialog = QApplication::activeModalWidget();
+        if (!dialog || dialog->objectName() != QLatin1String("fileDeleteDialog")) return;
+        if (auto* button = dialog->findChild<QPushButton*>(
+                accept ? QStringLiteral("confirmAccept") : QStringLiteral("confirmCancel")))
+            button->click();
+        poll->deleteLater();
+    });
+    poll->start();
+    QTimer::singleShot(10000, poll, &QObject::deleteLater);
+}
+
 static void acceptNextRenameDialog(const QString& name) {
     QTimer::singleShot(0, [name] {
         auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
@@ -474,6 +491,7 @@ private slots:
 
         // 焦点文件:删除后文件消失,重扫后状态栏总计随之减一。
         grid->selectByPath(f0);
+        answerDeleteConfirm(true);
         del->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(f0), 5000);
         QVERIFY(QFileInfo::exists(f1));
@@ -518,10 +536,7 @@ private slots:
         auto* deleteAction = window.findChild<QAction*>(QStringLiteral("fbDelete"));
         QVERIFY(deleteAction && deleteAction->isEnabled());
 
-        QTimer::singleShot(20, [] {
-            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
-                if (auto* yes = box->button(QMessageBox::Yes)) yes->click();
-        });
+        answerDeleteConfirm(true);
         deleteAction->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(a) && !QFileInfo::exists(b), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(
@@ -677,6 +692,7 @@ private slots:
         grid->selectByPath(other);
         auto* action = window.findChild<QAction*>(QStringLiteral("fbDelete"));
         QVERIFY(action && action->isEnabled());
+        answerDeleteConfirm(true);   // 删除本身仍要确认;用例关心的是不弹未保存编辑提示
         action->trigger();
         QTRY_VERIFY(!QFileInfo::exists(other));
         QTRY_VERIFY(!window.findChild<QProgressDialog*>(QStringLiteral("fbFileProgress")));

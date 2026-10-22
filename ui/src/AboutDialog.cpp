@@ -2,7 +2,7 @@
 
 #include "BrandBadge.h"
 #include "BrandLogo.h"
-#include "MetalBar.h"
+#include "DialogTitleBar.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
 
@@ -17,7 +17,6 @@
 #include <QLabel>
 #include <QLineF>
 #include <QLinearGradient>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadialGradient>
@@ -25,7 +24,6 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
-#include <QWindow>
 
 #include <algorithm>
 
@@ -34,7 +32,6 @@ namespace janus::ui {
 namespace {
 
 using janus::core::ChromeToken;
-using janus::core::MetalBar;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
@@ -113,46 +110,13 @@ AboutDialog::AboutDialog(const AboutInfo& info, ThemeMode mode, QWidget* parent)
 }
 
 QWidget* AboutDialog::buildTitleBar() {
-    const auto bar = janus::core::metalBarPalette(MetalBar::Title, m_mode);
-    m_titleBar = new QWidget(this);
-    m_titleBar->setObjectName(QStringLiteral("aboutTitleBar"));
-    m_titleBar->setFixedHeight(36);
-    m_titleBar->installEventFilter(this);
-    m_titleDecor = new MetalBarDecor(m_titleBar, MetalEdge::Bottom, bar);
-
-    auto* row = new QHBoxLayout(m_titleBar);
-    row->setContentsMargins(10, 0, 0, 0);
-    row->setSpacing(0);
-    m_badge = new QLabel(m_titleBar);
-    m_badge->setObjectName(QStringLiteral("aboutBadge"));
-    m_badge->setFixedSize(22, 22);
-    row->addWidget(m_badge);
-    row->addSpacing(8);
-    auto* title = new QLabel(qtTrId("关于 JanusPic"), m_titleBar);
-    title->setObjectName(QStringLiteral("aboutTitle"));
-    title->setStyleSheet(QStringLiteral("background: transparent; color: %1; font-weight: 500;")
-                             .arg(css(bar.ink)));
-    row->addWidget(title);
-    row->addStretch(1);
-
-    // 关闭键:46×36 方角(B2-12 窗控),悬停底走全局 QSS janusWinClose,叉色经 Active 位图。
-    auto* close = new QToolButton(m_titleBar);
-    close->setObjectName(QStringLiteral("aboutCloseBtn"));
-    close->setProperty("janusWinBtn", true);
-    close->setProperty("janusWinClose", true);
-    close->setAutoRaise(true);
-    close->setFocusPolicy(Qt::NoFocus);
-    close->setFixedSize(46, 36);
-    close->setIconSize(QSize(10, 10));
-    close->setAccessibleName(qtTrId("关闭"));
-    QIcon icon = IconRepository::icon(QStringLiteral("win-close"), bar.ink, 10);
-    icon.addPixmap(IconRepository::pixmap(QStringLiteral("win-close"), bar.closeInk, 10),
-                   QIcon::Active);
-    close->setIcon(icon);
-    connect(close, &QToolButton::clicked, this, &QDialog::reject);
-    row->addWidget(close);
-    refreshBadge();
-    return m_titleBar;
+    auto* bar = new DialogTitleBar(qtTrId("关于 JanusPic"), m_mode, /*showBadge=*/true, this);
+    bar->setObjectName(QStringLiteral("aboutTitleBar"));
+    bar->titleLabel()->setObjectName(QStringLiteral("aboutTitle"));
+    bar->badgeLabel()->setObjectName(QStringLiteral("aboutBadge"));
+    bar->closeButton()->setObjectName(QStringLiteral("aboutCloseBtn"));
+    connect(bar, &DialogTitleBar::closeRequested, this, &QDialog::reject);
+    return bar;
 }
 
 QWidget* AboutDialog::buildBrandPanel() {
@@ -372,36 +336,12 @@ void AboutDialog::openTextFile(const QString& title, const QString& path, const 
     viewer->open();
 }
 
-void AboutDialog::refreshBadge() {
-    if (!m_badge) return;
-    const auto bar = janus::core::metalBarPalette(MetalBar::Title, m_mode);
-    m_badge->setPixmap(BrandBadge::composeBadge(m_badge->width(), devicePixelRatioF(),
-                                                bar.badge, bar.badgeRing));
-}
-
 void AboutDialog::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.fillRect(rect(), janus::core::tokenColor(ThemeToken::Surface, m_mode));
     p.setPen(janus::core::tokenColor(ThemeToken::Hairline, m_mode));
     p.setBrush(Qt::NoBrush);
     p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
-}
-
-void AboutDialog::showEvent(QShowEvent* event) {
-    QDialog::showEvent(event);
-    refreshBadge();   // 显示时按所在屏 DPR 重栅格徽标
-}
-
-bool AboutDialog::eventFilter(QObject* watched, QEvent* event) {
-    // 无边框:按住标题栏空白处拖动窗口(系统移动,吸附 / 多屏行为与原生一致)。
-    if (watched == m_titleBar && event->type() == QEvent::MouseButtonPress) {
-        auto* me = static_cast<QMouseEvent*>(event);
-        if (me->button() == Qt::LeftButton && windowHandle()) {
-            windowHandle()->startSystemMove();
-            return true;
-        }
-    }
-    return QDialog::eventFilter(watched, event);
 }
 
 }  // namespace janus::ui

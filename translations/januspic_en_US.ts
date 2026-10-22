@@ -4194,6 +4194,41 @@
         <source></source>
         <translation>%1 · plugin not loaded</translation>
     </message>
+    <message id="永久删除选中的 %1 个文件？">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>Permanently delete the %1 selected files?</translation>
+    </message>
+    <message id="永久删除「%1」？">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>Permanently delete “%1”?</translation>
+    </message>
+    <message id="文件不会进入回收站，此操作无法撤销。">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>The files will not go to the Recycle Bin. This cannot be undone.</translation>
+    </message>
+    <message id="将选中的 %1 个文件移到回收站？">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>Move the %1 selected files to the Recycle Bin?</translation>
+    </message>
+    <message id="将「%1」移到回收站？">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>Move “%1” to the Recycle Bin?</translation>
+    </message>
+    <message id="不再询问">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>Don’t ask again</translation>
+    </message>
+    <message id="移到回收站前确认">
+        <location filename="../ui/src/ConfirmDialog.cpp"/>
+        <source></source>
+        <translation>Confirm before moving to the Recycle Bin</translation>
+    </message>
     <message id="关于 JanusPic">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="82"/>
         <location filename="../ui/src/MainWindow.cpp" line="3946"/>

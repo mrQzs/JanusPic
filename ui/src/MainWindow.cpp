@@ -22,6 +22,7 @@
 #include "janus/ui/WindowsLockScreenController.h"
 #include "janus/ui/WindowsShareController.h"
 #include "AboutDialog.h"
+#include "ConfirmDialog.h"
 #include "MetalBar.h"
 #include "WindowControls.h"
 #include <QAbstractButton>
@@ -5323,6 +5324,10 @@ void MainWindow::onDeleteCurrent() {
         && cfg->get(QStringLiteral("ui/general/deleteMode"),
                     QStringLiteral("trash")).toString()
                == QLatin1String("permanent");
+    // B2-11:永久删除一律确认(默认取消);移到回收站默认确认,可「不再询问」。
+    if (!confirmFileDelete(this, chromeThemeMode(), {QFileInfo(path).fileName()},
+                           permanent, cfg))
+        return;
 
     doc->close();            // 释放解码器/动画对文件的占用(Windows 删除前提)
     doc->invalidate(path);   // 缓存帧一并作废

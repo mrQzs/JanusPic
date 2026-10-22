@@ -494,6 +494,16 @@ private slots:
         confirm->click();
         QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/confirmOverwrite"),
                                       true).toBool(), false);
+
+        // B2-11:删除确认框里勾「不再询问」后,这里能把回收站确认再打开。
+        m_cfg->set(QStringLiteral("ui/general/confirmTrash"), false);
+        SettingsDialog again(m_ctx);
+        auto* trash = again.findChild<QCheckBox*>(QStringLiteral("confirmTrash"));
+        QVERIFY(trash);
+        QVERIFY(!trash->isChecked());
+        trash->click();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/general/confirmTrash"), false).toBool(),
+                 true);
     }
 
     void singleInstanceTogglesConfig() {   // A3:单实例开关写 ui/general/singleInstance
