@@ -27,6 +27,7 @@
 #include "FileOpDialogs.h"
 #include "FindBar.h"
 #include "CanvasToast.h"
+#include "TitleBarHitTest.h"
 #include "MenuBarMenu.h"
 #include "RatingStars.h"
 #include "MetalBar.h"
@@ -160,6 +161,7 @@
 #include <QDateTime>   // 片F3:粘贴落盘文件名时间戳
 #include <QUrl>
 #include <QPointer>
+#include <QtMath>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
 #include <QScopeGuard>
@@ -3904,32 +3906,72 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
             return true;
         }
         case WM_NCHITTEST: {
-            const LONG px = GET_X_LPARAM(msg->lParam);
-            const LONG py = GET_Y_LPARAM(msg->lParam);
-            RECT rw; GetWindowRect(msg->hwnd, &rw);
+            // 客户区逻辑坐标:按客户区原点换算。最大化时客户区相对窗口矩形内缩一圈
+            // 边框,按窗口矩形算会偏出 ~8px(混合 DPI 多屏为近似)。
+            POINT pt{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+            ScreenToClient(msg->hwnd, &pt);
             const qreal dpr = devicePixelRatioF();
-            // 窗口内逻辑坐标(单屏正确;混合 DPI 多屏为近似)。
-            const QPoint local(qRound((px - rw.left) / dpr), qRound((py - rw.top) / dpr));
-            // 1) 贴边按钮(qbar/窗口控制)优先客户区,确保整键可点(缩放边框不抢)。
-            if (qobject_cast<QAbstractButton*>(childAt(local))) { *result = HTCLIENT; return true; }
-            // 2) 缩放边框(非按钮处;最大化/全屏时无缩放边)。
-            const int bw = std::max(4, int(8 * dpr));
-            if (!isMaximized() && !isFullScreen()) {
-                const bool L = px < rw.left + bw, R = px >= rw.right - bw;
-                const bool T = py < rw.top + bw,  B = py >= rw.bottom - bw;
-                if (T && L) { *result = HTTOPLEFT; return true; }
-                if (T && R) { *result = HTTOPRIGHT; return true; }
-                if (B && L) { *result = HTBOTTOMLEFT; return true; }
-                if (B && R) { *result = HTBOTTOMRIGHT; return true; }
-                if (L) { *result = HTLEFT; return true; }
-                if (R) { *result = HTRIGHT; return true; }
-                if (T) { *result = HTTOP; return true; }
-                if (B) { *result = HTBOTTOM; return true; }
+            const QPoint local(qFloor(pt.x / dpr), qFloor(pt.y / dpr));
+            TitleHitQuery query;
+            query.local = local;
+            query.size = size();
+            query.border = std::max(1, qRound(std::max(4.0, 8 * dpr) / dpr));
+            query.resizable = !isMaximized() && !isFullScreen();
+            // 全屏(菜单栏收起)时窗控不可见,不报最大化键。
+            if (m_winControls && menuBar()->isVisible())
+                query.maxButton = m_winControls->maxButtonRect(this);
+            query.onButton = qobject_cast<QAbstractButton*>(childAt(local)) != nullptr;
+            query.inCaption = isInTitleBar(local);
+            switch (titleBarHit(query)) {
+            case TitleHit::MaxButton:   *result = HTMAXBUTTON; break;   // Win11 悬停弹贴靠布局
+            case TitleHit::Caption:     *result = HTCAPTION; break;
+            case TitleHit::Left:        *result = HTLEFT; break;
+            case TitleHit::Right:       *result = HTRIGHT; break;
+            case TitleHit::Top:         *result = HTTOP; break;
+            case TitleHit::Bottom:      *result = HTBOTTOM; break;
+            case TitleHit::TopLeft:     *result = HTTOPLEFT; break;
+            case TitleHit::TopRight:    *result = HTTOPRIGHT; break;
+            case TitleHit::BottomLeft:  *result = HTBOTTOMLEFT; break;
+            case TitleHit::BottomRight: *result = HTBOTTOMRIGHT; break;
+            case TitleHit::Client:      *result = HTCLIENT; break;
             }
-            // 3) 标题栏拖拽 vs 客户区。
-            *result = isInTitleBar(local) ? HTCAPTION : HTCLIENT;
             return true;
         }
+        // 最大化键报的是 HTMAXBUTTON,鼠标消息走非客户区:悬停 / 按下外观与点击在这里接管。
+        // 移动不吞(交给系统,Win11 据此弹贴靠布局);按下 / 抬起吞掉,免得系统跑经典按钮的
+        // 跟踪循环、画出旧式标题按钮。
+        case WM_NCMOUSEMOVE:
+            if (m_winControls) {
+                const bool overMax = msg->wParam == HTMAXBUTTON;
+                m_winControls->setMaxHover(overMax);
+                if (overMax) {
+                    TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE | TME_NONCLIENT,
+                                          msg->hwnd, 0};
+                    TrackMouseEvent(&track);
+                }
+            }
+            break;
+        case WM_NCMOUSELEAVE:
+        case WM_MOUSEMOVE:
+            if (m_winControls) m_winControls->setMaxHover(false);
+            break;
+        case WM_NCLBUTTONDOWN:
+        case WM_NCLBUTTONDBLCLK:
+            if (msg->wParam == HTMAXBUTTON && m_winControls) {
+                m_winControls->setMaxPressed(true);
+                *result = 0;
+                return true;
+            }
+            break;
+        case WM_NCLBUTTONUP:
+            if (msg->wParam == HTMAXBUTTON && m_winControls) {
+                const bool pressed = m_winControls->maxPressed();
+                m_winControls->setMaxPressed(false);
+                if (pressed) m_winControls->triggerMax();
+                *result = 0;
+                return true;
+            }
+            break;
         default: break;
         }
     }

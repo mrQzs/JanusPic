@@ -28,6 +28,15 @@ public:
     void setBarHeight(int height);
     int  barHeight() const { return m_barHeight; }
 
+    // B2-12 贴靠布局:最大化键在 WM_NCHITTEST 里报 HTMAXBUTTON(Windows 11 悬停才弹贴靠
+    // 布局),于是它收不到 Qt 的客户区鼠标事件;悬停 / 按下外观与点击由主窗口按非客户区
+    // 消息驱动。
+    QRect maxButtonRect(const QWidget* ancestor) const;   // 看不见时为空
+    void  setMaxHover(bool hover);
+    void  setMaxPressed(bool pressed);
+    bool  maxPressed() const { return m_maxPressed; }
+    void  triggerMax();
+
 signals:
     void minimizeRequested();
     void maximizeToggleRequested();
@@ -49,6 +58,8 @@ private:
     QColor       m_hoverTint;        // 有效时悬停(Active)强调色
     QColor       m_closeHoverTint;   // 有效时关闭键悬停专属色(红底白叉)
     bool         m_maximized = false;
+    bool         m_maxHover = false;     // 非客户区悬停(HTMAXBUTTON)
+    bool         m_maxPressed = false;   // 非客户区按下
     int          m_barHeight = 0;     // > 0:菜单项实际高度(覆盖字高派生值)
 };
 

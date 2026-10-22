@@ -4,6 +4,7 @@
 
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QStyle>
 #include <QToolButton>
 
 #include <algorithm>
@@ -71,13 +72,47 @@ void WindowControls::renderIcons() {
     };
     if (m_min)   m_min->setIcon(mk(QStringLiteral("win-min"),
                                    m_min->iconSize().width(), m_hoverTint));
-    if (m_max)   m_max->setIcon(mk(
-                     m_maximized ? QStringLiteral("win-restore") : QStringLiteral("win-max"),
-                     m_max->iconSize().width(), m_hoverTint));
+    if (m_max) {
+        const QString id = m_maximized ? QStringLiteral("win-restore") : QStringLiteral("win-max");
+        const int px = m_max->iconSize().width();
+        // 非客户区悬停时样式拿不到 MouseOver,悬停色直接当常态图标用。
+        m_max->setIcon((m_maxHover || m_maxPressed) && m_hoverTint.isValid()
+                           ? IconRepository::icon(id, m_hoverTint, px)
+                           : mk(id, px, m_hoverTint));
+    }
     if (m_close) m_close->setIcon(mk(QStringLiteral("win-close"),
                                      m_close->iconSize().width(),
                                      m_closeHoverTint.isValid() ? m_closeHoverTint
                                                                 : m_hoverTint));
+}
+
+QRect WindowControls::maxButtonRect(const QWidget* ancestor) const {
+    if (!m_max || !ancestor || !m_max->isVisibleTo(ancestor) || !isVisible()) return {};
+    return QRect(m_max->mapTo(ancestor, QPoint(0, 0)), m_max->size());
+}
+
+void WindowControls::setMaxHover(bool hover) {
+    if (m_maxHover == hover) return;
+    m_maxHover = hover;
+    if (!hover) m_maxPressed = false;
+    m_max->setProperty("janusNcHover", hover);
+    m_max->setProperty("janusNcPressed", m_maxPressed);
+    m_max->style()->unpolish(m_max);
+    m_max->style()->polish(m_max);
+    renderIcons();
+}
+
+void WindowControls::setMaxPressed(bool pressed) {
+    if (m_maxPressed == pressed) return;
+    m_maxPressed = pressed;
+    m_max->setProperty("janusNcPressed", pressed);
+    m_max->style()->unpolish(m_max);
+    m_max->style()->polish(m_max);
+    renderIcons();
+}
+
+void WindowControls::triggerMax() {
+    emit maximizeToggleRequested();
 }
 
 void WindowControls::setMaximized(bool maximized) {

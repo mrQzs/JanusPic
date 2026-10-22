@@ -49,6 +49,8 @@ set(_sources
     src/FileOpDialogs.h
     src/CanvasToast.cpp
     src/CanvasToast.h
+    src/TitleBarHitTest.cpp
+    src/TitleBarHitTest.h
     src/FindBar.cpp
     src/FindBar.h
     src/MenuBarMenu.cpp

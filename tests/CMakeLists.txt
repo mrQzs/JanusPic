@@ -975,6 +975,27 @@ target_link_libraries(tMainWindowFullScreen PRIVATE
     Qt6::Widgets Qt6::Test)
 add_test(NAME MainWindowFullScreen COMMAND tMainWindowFullScreen)
 
+# 设计稿 B2-12:无边框主窗口的非客户区命中判定(纯函数,离屏)。
+add_executable(tTitleBarHitTest TitleBarHitTestTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/TitleBarHitTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/TitleBarHitTest.h)
+target_include_directories(tTitleBarHitTest PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tTitleBarHitTest PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME TitleBarHitTest COMMAND tTitleBarHitTest)
+set_tests_properties(TitleBarHitTest PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
+# B2-12 Windows 11 贴靠布局:真实窗口(windows 平台,同 D3D11 用例)上给自己的 HWND 发
+# WM_NCHITTEST / 非客户区鼠标消息,不注入系统输入。
+if(WIN32)
+    add_executable(tMainWindowSnapLayout MainWindowSnapLayoutTest.cpp)
+    target_link_libraries(tMainWindowSnapLayout PRIVATE
+        janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+    add_test(NAME MainWindowSnapLayout COMMAND tMainWindowSnapLayout)
+    set_tests_properties(MainWindowSnapLayout PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:windows;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+endif()
+
 # 主界面集成:缩略图坞控制条尺寸步进器,启动同步 + 驱动真实缩略图网格。
 add_executable(tMainWindowDock MainWindowDockTest.cpp)
 target_link_libraries(tMainWindowDock PRIVATE

@@ -377,6 +377,9 @@ QFrame#sbSep { background-color: %status-sep%; border: none; margin: 0px; }
 QToolButton[janusWinBtn="true"] { background: transparent; border: none; border-radius: 0; }
 QToolButton[janusWinBtn="true"]:hover { background: %bar-hover%; }
 QToolButton[janusWinBtn="true"]:pressed { background: %bar-press%; }
+/* 最大化键报 HTMAXBUTTON(Win11 贴靠布局)后收不到客户区悬停,改由非客户区消息置属性。 */
+QToolButton[janusWinBtn="true"][janusNcHover="true"] { background: %bar-hover%; }
+QToolButton[janusWinBtn="true"][janusNcPressed="true"] { background: %bar-press%; }
 QToolButton[janusWinClose="true"]:hover, QToolButton[janusWinClose="true"]:pressed { background: %bar-close%; }
 /* 导航纵栏(设置窗等浮层对话框,设计 .pf-nav):sunken 底、右缘 hairline;
    条目圆角胶囊;:hover 在前 :selected 在后——同特异度下后者胜出,选中行
