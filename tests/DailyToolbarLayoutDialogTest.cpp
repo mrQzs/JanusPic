@@ -37,6 +37,10 @@ QListWidget* hiddenList(DailyToolbarLayoutDialog& dialog) {
     return dialog.findChild<QListWidget*>(QStringLiteral("dailyToolbarHiddenList"));
 }
 
+QPushButton* button(DailyToolbarLayoutDialog& dialog, const char* name) {
+    return dialog.findChild<QPushButton*>(QLatin1String(name));
+}
+
 bool keyboardClick(DailyToolbarLayoutDialog& dialog, const char* name) {
     auto* button = dialog.findChild<QPushButton*>(QLatin1String(name));
     if (!button || !button->isEnabled()) return false;
@@ -107,6 +111,7 @@ private slots:
     void unsupportedSchemaNoticeDoesNotReplaceDraftOnCancel();
     void syntheticMimeRejectsForeignAndMalformedPayloads();
     void syntheticDropsCoverCenterEdgesAndHiddenList();
+    void modeSpecUsesItsCatalogFixedRowsAndNotes();
 };
 
 void DailyToolbarLayoutDialogTest::keyboardGroupsAndSplitsSelectedMember() {
@@ -150,7 +155,7 @@ void DailyToolbarLayoutDialogTest::keyboardMovesWholeGroupAndPreservesSelection(
              QStringList({"open", "browse"}));
     QVERIFY(keyboardClick(dialog, "dailyToolbarUpButton"));
     QCOMPARE(dialog.result().positions, original.positions);
-    QVERIFY(keyboardClick(dialog, "dailyToolbarUpButton"));
+    QVERIFY(!button(dialog, "dailyToolbarUpButton")->isEnabled());   // 已在最前
     QCOMPARE(dialog.result().positions, original.positions);
     QCOMPARE(dialog.result().hidden, original.hidden);
     verifyCompleteLayout(dialog.result());
@@ -173,14 +178,14 @@ void DailyToolbarLayoutDialogTest::keyboardReordersChildrenWithinGroup() {
     QVERIFY(tree->currentItem()->parent());
     QVERIFY(keyboardClick(dialog, "dailyToolbarUpButton"));
     QCOMPARE(dialog.result().positions, original.positions);
-    QVERIFY(keyboardClick(dialog, "dailyToolbarUpButton"));
+    QVERIFY(!button(dialog, "dailyToolbarUpButton")->isEnabled());   // 组内第一个
     QCOMPARE(dialog.result().positions, original.positions);
     tree->setFocus();
     QTest::keyClick(tree, Qt::Key_Down);
     QCOMPARE(tree->currentItem()->data(0, Qt::UserRole).toStringList(), QStringList{"browse"});
     QVERIFY(keyboardClick(dialog, "dailyToolbarDownButton"));
     QCOMPARE(dialog.result().positions, Positions({{"open", "prev", "browse"}, {"next"}}));
-    QVERIFY(keyboardClick(dialog, "dailyToolbarDownButton"));
+    QVERIFY(!button(dialog, "dailyToolbarDownButton")->isEnabled());   // 组内最后一个
     QCOMPARE(dialog.result().positions, Positions({{"open", "prev", "browse"}, {"next"}}));
     verifyCompleteLayout(dialog.result());
 }
@@ -252,11 +257,11 @@ void DailyToolbarLayoutDialogTest::hiddenKeyboardMovesDoNotAffectVisibleSelectio
     QCOMPARE(hidden->currentItem()->data(Qt::UserRole).toString(), QStringLiteral("next"));
     QVERIFY(keyboardClick(dialog, "dailyToolbarUpButton"));
     QCOMPARE(dialog.result().hidden, original.hidden);
-    QVERIFY(keyboardClick(dialog, "dailyToolbarHideButton"));
+    QVERIFY(!button(dialog, "dailyToolbarHideButton")->isEnabled());   // 选的是隐藏列
     QCOMPARE(dialog.result().positions, original.positions);
     tree->setCurrentItem(tree->topLevelItem(1));
     QVERIFY(!hidden->currentItem());
-    QVERIFY(keyboardClick(dialog, "dailyToolbarShowButton"));
+    QVERIFY(!button(dialog, "dailyToolbarShowButton")->isEnabled());   // 选的是显示列
     QCOMPARE(dialog.result().positions, original.positions);
     QVERIFY(keyboardClick(dialog, "dailyToolbarUpButton"));
     QCOMPARE(dialog.result().positions, Positions({{"prev"}, {"open", "browse"}}));
@@ -278,9 +283,7 @@ void DailyToolbarLayoutDialogTest::resetAndCancelRemainDraftOnly() {
     QCOMPARE(accepted.count(), 0);
     QCOMPARE(rejected.count(), 0);
     QVERIFY(dialog.isVisible());
-    auto* buttons = dialog.findChild<QDialogButtonBox*>(QStringLiteral("dailyToolbarDialogButtons"));
-    QVERIFY(buttons);
-    auto* cancel = buttons->button(QDialogButtonBox::Cancel);
+    auto* cancel = button(dialog, "dailyToolbarCancelButton");
     QVERIFY(cancel);
     cancel->setFocus();
     QTest::keyClick(cancel, Qt::Key_Space);
@@ -306,9 +309,7 @@ void DailyToolbarLayoutDialogTest::acceptReturnsTheEditedDraft() {
     tree->setCurrentItem(tree->topLevelItem(1));
     QVERIFY(keyboardClick(dialog, "dailyToolbarGroupButton"));
     QCOMPARE(accepted.count(), 0);
-    auto* buttons = dialog.findChild<QDialogButtonBox*>(QStringLiteral("dailyToolbarDialogButtons"));
-    QVERIFY(buttons);
-    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    auto* ok = button(dialog, "dailyToolbarSaveButton");
     QVERIFY(ok);
     ok->setFocus();
     QTest::keyClick(ok, Qt::Key_Space);
@@ -325,16 +326,14 @@ void DailyToolbarLayoutDialogTest::controlsHaveAccessibleNamesAndTabReachability
     dialog.show();
     dialog.activateWindow();
     QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    visibleList(dialog)->setCurrentItem(visibleList(dialog)->topLevelItem(1));
     QList<QWidget*> controls{visibleList(dialog), hiddenList(dialog)};
     for (const char* name : {"dailyToolbarUpButton", "dailyToolbarDownButton", "dailyToolbarGroupButton",
                              "dailyToolbarUngroupButton", "dailyToolbarHideButton", "dailyToolbarShowButton",
-                             "dailyToolbarResetButton"}) {
+                             "dailyToolbarResetButton", "dailyToolbarSaveButton",
+                             "dailyToolbarCancelButton"}) {
         controls.append(dialog.findChild<QPushButton*>(QLatin1String(name)));
     }
-    auto* buttons = dialog.findChild<QDialogButtonBox*>(QStringLiteral("dailyToolbarDialogButtons"));
-    QVERIFY(buttons);
-    controls.append(buttons->button(QDialogButtonBox::Ok));
-    controls.append(buttons->button(QDialogButtonBox::Cancel));
     for (auto* control : controls) {
         QVERIFY(control);
         QVERIFY(control->focusPolicy() & Qt::TabFocus);
@@ -342,6 +341,8 @@ void DailyToolbarLayoutDialogTest::controlsHaveAccessibleNamesAndTabReachability
         QVERIFY(accessible);
         QVERIFY(!accessible->text(QAccessible::Name).trimmed().isEmpty());
     }
+    // 用不上的操作是禁用的(设计稿:变淡),不参与 Tab 顺序。
+    controls.removeIf([](QWidget* control) { return !control->isEnabled(); });
     QVERIFY(!visibleList(dialog)->accessibleName().isEmpty());
     QVERIFY(!hiddenList(dialog)->accessibleName().isEmpty());
     controls.first()->setFocus(Qt::TabFocusReason);
@@ -448,6 +449,63 @@ void DailyToolbarLayoutDialogTest::syntheticDropsCoverCenterEdgesAndHiddenList()
     QCOMPARE(dialog.result().positions, Positions({{"prev"}, {"next"}, {"open"}}));
     QVERIFY(!dialog.result().hidden.contains("open"));
     verifyCompleteLayout(dialog.result());
+}
+
+
+
+
+// B2-06:模式工具栏的编辑范围。拖放按该模式的目录校验;评分星不能成组;固定行画在
+// 列表框里但不在树里;隐藏列的「插件未加载」与组的「N 项」读屏可读。
+void DailyToolbarLayoutDialogTest::modeSpecUsesItsCatalogFixedRowsAndNotes() {
+    janus::ui::ToolbarEditorSpec spec;
+    spec.title = QStringLiteral("自定义工具栏 · 修图与创作");
+    spec.catalog = {{"adjust", "filters", "rating", "redeye"}, {"redeye"}};
+    spec.tools = {{"adjust", "调色", "adjust", {}, {}}, {"filters", "滤镜", "filter", {}, {}},
+                  {"rating", "评分", "favorite", {}, {}},
+                  {"redeye", "红眼消除", "redeye", {}, "插件未加载"}};
+    spec.leading = {{"mode", "模式切换器", "adjust", {}, {}}, {"open", "打开", "open", "固定位置", {}}};
+    spec.trailing = {{"more", "更多", "menu", {}, {}}};
+    spec.ungroupable = {"rating"};
+    DailyToolbarLayoutDialog dialog(spec, Model::defaults(spec.catalog));
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QCOMPARE(dialog.windowTitle(), spec.title);
+    auto* tree = visibleList(dialog);
+    auto* hidden = hiddenList(dialog);
+    QVERIFY(tree && hidden);
+    QCOMPARE(tree->topLevelItemCount(), 3);          // 固定行不在树里,索引仍是位置
+    int fixedRows = 0;
+    for (QWidget* row : dialog.findChildren<QWidget*>())
+        if (row->objectName().startsWith(QStringLiteral("toolbarFixedRow."))) ++fixedRows;
+    QCOMPARE(fixedRows, 3);
+    QCOMPARE(hidden->count(), 1);
+    QVERIFY(hidden->item(0)->data(Qt::AccessibleTextRole).toString().contains(QStringLiteral("插件未加载")));
+
+    // 隐藏列的模式工具拖到「调色」中央 = 并成一组(按本模式目录放行)。
+    QMimeData mime;
+    mime.setData("application/x-janus-daily-toolbar-tools", dragPayload(dialog, {"redeye"}));
+    auto result = syntheticDrop(tree->viewport(), tree->visualItemRect(tree->topLevelItem(0)).center(), mime);
+    QVERIFY(result.dropped);
+    QCOMPARE(dialog.result().positions, Positions({{"adjust", "redeye"}, {"filters"}, {"rating"}}));
+    QVERIFY(tree->topLevelItem(0)->data(0, Qt::AccessibleTextRole).toString().contains(QStringLiteral("2 项")));
+    QVERIFY(tree->topLevelItem(0)->child(1)->data(0, Qt::AccessibleTextRole).toString()
+                .contains(QStringLiteral("主按钮")));
+
+    // 评分星不能成组:并入上一组不可用,拖到别的工具中央被拒。
+    tree->setCurrentItem(tree->topLevelItem(2));
+    QVERIFY(!button(dialog, "dailyToolbarGroupButton")->isEnabled());
+    mime.setData("application/x-janus-daily-toolbar-tools", dragPayload(dialog, {"rating"}));
+    result = syntheticDrop(tree->viewport(), tree->visualItemRect(tree->topLevelItem(1)).center(), mime);
+    QVERIFY(!result.dropped);
+    QCOMPARE(dialog.result().positions, Positions({{"adjust", "redeye"}, {"filters"}, {"rating"}}));
+    // 日常看图的 id 不属于这个模式:拖不进来。
+    mime.setData("application/x-janus-daily-toolbar-tools", dragPayload(dialog, {"open"}));
+    result = syntheticDrop(tree->viewport(), tree->visualItemRect(tree->topLevelItem(1)).center(), mime);
+    QVERIFY(!result.entered);
+    QVERIFY(keyboardClick(dialog, "dailyToolbarResetButton"));
+    QCOMPARE(dialog.result().positions, Positions({{"adjust"}, {"filters"}, {"rating"}}));
+    QCOMPARE(dialog.result().hidden, QStringList({"redeye"}));
 }
 
 QTEST_MAIN(DailyToolbarLayoutDialogTest)

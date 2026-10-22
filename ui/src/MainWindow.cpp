@@ -2459,13 +2459,9 @@ QWidget* MainWindow::buildQuickBar() {
     }
     modeMenu->addSeparator();
     modeMenu->addAction(m_dailyActions.value(QStringLiteral("restoreDaily")));
+    // 自定义的是当前模式的工具栏(设计稿 B2-06:每个模式一份布局)。
     auto* customize = modeMenu->addAction(qtTrId("自定义工具栏…"));
     customize->setObjectName(QStringLiteral("actCustomizeDailyToolbar"));
-    if (m_usageMode != UsageMode::Daily) {
-        // 只有日常看图的工具栏可自定义;其它模式是固定预设(按模式自定义随 B2-06)。
-        customize->setEnabled(false);
-        customize->setToolTip(qtTrId("此模式的工具栏暂不支持自定义"));
-    }
     connect(customize, &QAction::triggered,
             this, &MainWindow::openDailyToolbarLayoutEditor);
     // 缩略图栏 / 图像信息开关只在「视图」菜单(设计稿模式菜单只放模式与布局)。
@@ -2683,17 +2679,65 @@ void MainWindow::openDailyToolbarLayoutEditor() {
         m_dailyToolbarDialog->activateWindow();
         return;
     }
+    const UsageMode mode = m_usageMode;
+    const bool daily = mode == UsageMode::Daily;
     const auto stored = m_ctx && m_ctx->config()
-        ? m_ctx->config()->get(QStringLiteral("ui/dailyToolbarLayout")).toMap() : QVariantMap{};
-    auto* dialog = new DailyToolbarLayoutDialog(m_dailyToolbarLayout, this,
+        ? m_ctx->config()->get(daily ? QStringLiteral("ui/dailyToolbarLayout")
+                                     : modeToolbarKey(mode)).toMap()
+        : QVariantMap{};
+    auto* dialog = new DailyToolbarLayoutDialog(
+        daily ? ToolbarEditorSpec::daily(chromeThemeMode()) : modeToolbarEditorSpec(mode),
+        daily ? m_dailyToolbarLayout : m_modeToolbarLayout, this,
         !DailyToolbarLayoutModel::isSupportedVariant(stored));
     m_dailyToolbarDialog = dialog;
-    connect(dialog, &QDialog::finished, this, [this, dialog](int result) {
-        if (result == QDialog::Accepted) applyDailyToolbarLayout(dialog->result());
+    connect(dialog, &QDialog::finished, this, [this, dialog, mode](int result) {
+        if (result == QDialog::Accepted) {
+            if (mode == UsageMode::Daily) applyDailyToolbarLayout(dialog->result());
+            else applyModeToolbarLayout(mode, dialog->result());
+        }
         if (m_dailyToolbarDialog == dialog) m_dailyToolbarDialog = nullptr;
         dialog->deleteLater();
     });
     dialog->open();
+}
+
+// 模式工具栏的编辑范围:专属工具段可排序、隐藏、成组;前后的通用项按工具栏实际次序
+// 列成固定行(设计稿 B2-06)。插件命令没注册的工具在隐藏列标「插件未加载」。
+ToolbarEditorSpec MainWindow::modeToolbarEditorSpec(UsageMode mode) const {
+    ToolbarEditorSpec spec;
+    spec.title = qtTrId("自定义工具栏 · %1").arg(qtTrId(usageModeInfo(mode).title));
+    spec.catalog = modeToolbarCatalog(mode);
+    spec.theme = chromeThemeMode();
+    const auto loaded = [this](const char* command) {
+        return !command || m_commandActions.contains(QLatin1String(command));
+    };
+    for (const ModeTool& tool : allModeTools(mode)) {
+        bool available = loaded(tool.command);
+        if (!tool.menu.empty()) {
+            available = false;
+            for (const ModeToolItem& item : tool.menu) available = available || loaded(item.command);
+        }
+        ToolbarEditorTool info{QLatin1String(tool.id), qtTrId(tool.title),
+                               QLatin1String(tool.iconId), {}, {}};
+        if (!tool.menu.empty() && !tool.rating) info.tag = qtTrId("下拉");
+        if (!available) info.note = qtTrId("插件未加载");
+        spec.tools.append(info);
+        if (tool.rating) spec.ungroupable.append(info.id);   // 评分星是控件,不能收进组按钮
+    }
+    const QString fixed = qtTrId("固定位置");
+    spec.leading = {
+        {QStringLiteral("mode"), qtTrId("模式切换器"), QStringLiteral("adjust"), {}, {}},
+        {QStringLiteral("open"), qtTrId("打开"), QStringLiteral("open"), fixed, {}},
+        {QStringLiteral("nav"), qtTrId("上一张 / 下一张"), QStringLiteral("prev"), fixed, {}},
+        {QStringLiteral("zoom"), qtTrId("适应 · 实际大小 · 缩小 · 放大"), QStringLiteral("zoom-in"),
+         fixed, {}},
+        {QStringLiteral("edit"), qtTrId("编辑"), QStringLiteral("annotate"), {}, {}},
+    };
+    spec.trailing = {
+        {QStringLiteral("fullscreen"), qtTrId("全屏"), QStringLiteral("fullscreen"), fixed, {}},
+        {QStringLiteral("more"), qtTrId("更多"), QStringLiteral("menu"), {}, {}},
+    };
+    return spec;
 }
 
 void MainWindow::applyDailyToolbarLayout(const DailyToolbarLayout& layout) {

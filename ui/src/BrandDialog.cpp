@@ -53,17 +53,21 @@ BrandDialog::BrandDialog(const Frame& frame, ThemeMode mode, QWidget* parent)
     connect(m_bar, &DialogTitleBar::closeRequested, this, &QDialog::reject);
     root->addWidget(m_bar);
 
+    // 没有图块(iconId 空)的是工作型对话框(自定义工具栏):内容直接从标题栏下开始。
+    const bool bare = frame.iconId.isEmpty();
     auto* body = new QHBoxLayout;
-    body->setContentsMargins(24, 22, 24, 8);
+    body->setContentsMargins(bare ? 20 : 24, bare ? 16 : 22, bare ? 20 : 24, 8);
     body->setSpacing(16);
-    auto* tile = new QLabel(this);
-    tile->setObjectName(frame.part + QStringLiteral("Tile"));
-    tile->setFixedSize(40, 40);
-    tile->setAlignment(Qt::AlignCenter);
-    tile->setStyleSheet(QStringLiteral("background: %1; border-radius: 10px;")
-                            .arg(tileSoft.name(QColor::HexArgb)));
-    tile->setPixmap(IconRepository::pixmap(frame.iconId, tileInk, 20));
-    body->addWidget(tile, 0, Qt::AlignTop);
+    if (!bare) {
+        auto* tile = new QLabel(this);
+        tile->setObjectName(frame.part + QStringLiteral("Tile"));
+        tile->setFixedSize(40, 40);
+        tile->setAlignment(Qt::AlignCenter);
+        tile->setStyleSheet(QStringLiteral("background: %1; border-radius: 10px;")
+                                .arg(tileSoft.name(QColor::HexArgb)));
+        tile->setPixmap(IconRepository::pixmap(frame.iconId, tileInk, 20));
+        body->addWidget(tile, 0, Qt::AlignTop);
+    }
     m_content = new QVBoxLayout;
     m_content->setSpacing(10);
     m_heading = new QLabel(frame.heading, this);
@@ -73,6 +77,7 @@ BrandDialog::BrandDialog(const Frame& frame, ThemeMode mode, QWidget* parent)
                                             " font-weight: 600;")
                                  .arg(tokenColor(ThemeToken::Text, mode).name()).arg(px(14)));
     m_content->addWidget(m_heading);
+    m_heading->setVisible(!frame.heading.isEmpty());
     if (!frame.body.isEmpty()) {
         auto* detail = new QLabel(frame.body, this);
         detail->setObjectName(frame.part + QStringLiteral("Body"));
@@ -85,7 +90,7 @@ BrandDialog::BrandDialog(const Frame& frame, ThemeMode mode, QWidget* parent)
     root->addLayout(body);
 
     m_buttons = new QHBoxLayout;
-    m_buttons->setContentsMargins(24, 18, 24, 20);
+    m_buttons->setContentsMargins(bare ? 20 : 24, bare ? 14 : 18, bare ? 20 : 24, bare ? 18 : 20);
     m_buttons->setSpacing(8);
     root->addLayout(m_buttons);
 }

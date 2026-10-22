@@ -430,7 +430,7 @@ void MainWindowDailyModeTest::toolbarLayoutEditorPersistsAndKeepsRequiredActions
     QVERIFY(!shownBrowse.isEmpty());
     visible->setCurrentItem(shownBrowse.first());
     dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarUpButton"))->click();
-    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarSaveButton"))->click();
     QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QToolButton*>(QStringLiteral("qbBrowse")), 1000);
     QVERIFY(ui::DailyToolbarLayoutModel::visibleIds(ui::DailyToolbarLayoutModel::fromVariant(
                 cfg.get(QStringLiteral("ui/dailyToolbarLayout")).toMap()))

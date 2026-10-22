@@ -33,21 +33,6 @@
         <source></source>
         <translation>Customize toolbar</translation>
     </message>
-    <message id="拖到工具中央可合并为组；拖到顶层行边缘或下方空白可拆出按钮；组内行边缘用于排序。也可使用下方按钮。">
-        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="186"/>
-        <source></source>
-        <translation>Drag onto the center of a tool to group it. Drop at a top-level row edge or in the space below to make a separate button; use row edges within a group to reorder. You can also use the buttons below.</translation>
-    </message>
-    <message id="工具组主按钮始终使用组内最下方的可用工具，不记忆最近使用项。日常看图、编辑和更多入口固定保留。">
-        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="189"/>
-        <source></source>
-        <translation>A group&apos;s main button always uses its last available tool; it does not remember the last used tool. Daily viewing, Edit, and More always remain available.</translation>
-    </message>
-    <message id="已保存的布局来自不支持的版本。当前显示默认布局；仅点击确定或恢复日常布局时替换已保存内容。">
-        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="193"/>
-        <source></source>
-        <translation>The saved layout is from an unsupported version. The default layout is shown. Your saved layout is replaced only when you click OK or restore the daily layout.</translation>
-    </message>
     <message id="工具栏中显示">
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="200"/>
         <source></source>
@@ -72,11 +57,6 @@
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="237"/>
         <source></source>
         <translation>Show</translation>
-    </message>
-    <message id="工具组（%1 项）">
-        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="265"/>
-        <source></source>
-        <translation>Tool group (%1 tools)</translation>
     </message>
     <message id="隐藏工具">
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="210"/>
@@ -3813,6 +3793,106 @@
         <source></source>
         <translation>The original image cannot be completely decoded and has been canceled to avoid outputting a reduced image.</translation>
     </message>
+    <message id="自定义工具栏 · %1">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Customize toolbar · %1</translation>
+    </message>
+    <message id="下拉">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Menu</translation>
+    </message>
+    <message id="插件未加载">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Plugin not loaded</translation>
+    </message>
+    <message id="固定位置">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Fixed</translation>
+    </message>
+    <message id="模式切换器">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Mode switcher</translation>
+    </message>
+    <message id="上一张 / 下一张">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Previous / Next</translation>
+    </message>
+    <message id="适应 · 实际大小 · 缩小 · 放大">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Fit · Actual size · Zoom out · Zoom in</translation>
+    </message>
+    <message id="松手：并入「%1」组">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Release to add to the "%1" group</translation>
+    </message>
+    <message id="固定，不可移除">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Fixed, cannot be removed</translation>
+    </message>
+    <message id="已保存的布局来自不支持的版本，这里显示的是默认布局；点「保存布局」才会替换它。">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>The saved layout comes from an unsupported version. The default layout is shown; it replaces the saved one only when you click Save layout.</translation>
+    </message>
+    <message id="显示在工具栏 · 从左到右">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>On the toolbar · left to right</translation>
+    </message>
+    <message id="拖动排序；拖到另一项中央 = 合并为工具组">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Drag to reorder; drop onto the middle of another tool to group them</translation>
+    </message>
+    <message id="隐藏 →">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Hide →</translation>
+    </message>
+    <message id="← 显示">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>← Show</translation>
+    </message>
+    <message id="工具组主按钮始终使用组内最下方的可用工具，不记忆最近使用项。">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>A tool group always shows the lowest available tool in the group; it does not remember the last one used.</translation>
+    </message>
+    <message id="隐藏的工具">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Hidden tools</translation>
+    </message>
+    <message id="仍可从「更多」和 Ctrl+K 找到">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Still available from More and Ctrl+K</translation>
+    </message>
+    <message id="「模式切换器」「编辑」「更多」固定保留">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Mode switcher, Edit and More always stay</translation>
+    </message>
+    <message id="保存布局">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Save layout</translation>
+    </message>
+    <message id="主按钮">
+        <location filename="../ui/src/DailyToolbarLayoutDialog.cpp"/>
+        <source></source>
+        <translation>Main tool</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -4213,11 +4293,6 @@
         <location filename="../ui/src/MainWindow.cpp"/>
         <source></source>
         <translation>Usage mode: %1</translation>
-    </message>
-    <message id="此模式的工具栏暂不支持自定义">
-        <location filename="../ui/src/MainWindow.cpp"/>
-        <source></source>
-        <translation>The toolbar of this mode cannot be customized yet</translation>
     </message>
     <message id="已切换到「%1」">
         <location filename="../ui/src/MainWindow.cpp"/>

@@ -62,6 +62,7 @@ class DualPageWindow;
 class JanusStatusBar;
 class SegmentedControl;
 class FindBar;
+struct ToolbarEditorSpec;
 class ThumbSizeSelector;
 class BrandBadge;
 class WindowControls;
@@ -291,6 +292,7 @@ private:
     void openDailyToolbarLayoutEditor();
     void applyDailyToolbarLayout(const DailyToolbarLayout& layout);
     void applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout& layout);
+    ToolbarEditorSpec modeToolbarEditorSpec(UsageMode mode) const;   // B2-06 模式工具栏的编辑范围
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     enum class ThemeChoice { Light, Dark, System };
     void setThemeChoice(ThemeChoice choice);   // 视图 ▸ 主题;手选颜色即退出跟随系统

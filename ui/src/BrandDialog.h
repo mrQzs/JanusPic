@@ -23,9 +23,9 @@ public:
     enum class ButtonKind { Secondary, Primary, Danger };
     struct Frame {
         QString title;        // 标题栏
-        QString heading;      // 标题句
+        QString heading;      // 标题句;空则不显示
         QString body;         // 说明;空则不显示
-        QString iconId;       // IconRepository
+        QString iconId;       // IconRepository;空 = 不画图块(工作型对话框)
         Tone    tone = Tone::Accent;
         int     width = 520;
         QString part;         // 子部件 objectName 前缀:<part>Tile / <part>Heading / <part>Body

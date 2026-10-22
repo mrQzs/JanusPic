@@ -8,6 +8,7 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/PluginManager.h"
 
 #include <QtTest>
 #include <QAction>
@@ -19,11 +20,15 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMouseEvent>
+#include <QDir>
 #include <QScopeGuard>
 #include <QMenu>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolBar>
+#include <QDialog>
+#include <QListWidget>
+#include <QPushButton>
 #include <QTimer>
 #include <QToolButton>
 
@@ -111,7 +116,9 @@ private slots:
     void ratingStarsWriteTheSharedCullStore();
     void modeLayoutGroupsHidesAndAddsTools();
     void groupPrimaryCanBeCheckableOrDropdown();
+    void modeEditorSavesOnlyThatModesLayout();
     void snapshotEachModeToolbar();
+    void snapshotEditorWithPlugins();
 };
 
 void MainWindowUsageModeTest::modeMenuOffersSixModesInTwoGroups() {
@@ -214,7 +221,7 @@ void MainWindowUsageModeTest::persistedModeRestoresAndUnknownFallsBack() {
                                  "qbTool_favorites"})
             QVERIFY2(tool(window, QLatin1String(name)), name);
         auto* customize = window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"));
-        QVERIFY(customize && !customize->isEnabled());   // 其它模式是固定预设
+        QVERIFY(customize && customize->isEnabled());   // B2-06:每个模式都能自定义
     }
     {
         // 更新版本写入的未知模式:按 M1 显示,但不回写覆盖。
@@ -543,6 +550,50 @@ void MainWindowUsageModeTest::groupPrimaryCanBeCheckableOrDropdown() {
     QApplication::activePopupWidget()->close();
 }
 
+// 自定义工具栏编辑的是当前模式:修图与创作里把「红眼消除」显示出来并保存,只写
+// ui/modeToolbarLayout/create,工具栏随即出现该按钮;取消不写任何键。
+void MainWindowUsageModeTest::modeEditorSavesOnlyThatModesLayout() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(!tool(window, QStringLiteral("qbTool_redeye")));
+    window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+    auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog);
+    QVERIFY(dialog->windowTitle().contains(QStringLiteral("修图与创作")));
+    auto* hidden = dialog->findChild<QListWidget*>(QStringLiteral("dailyToolbarHiddenList"));
+    QVERIFY(hidden);
+    QStringList hiddenIds;
+    for (int row = 0; row < hidden->count(); ++row)
+        hiddenIds << hidden->item(row)->data(Qt::UserRole).toString();
+    QCOMPARE(hiddenIds, (QStringList{QStringLiteral("autoEnhance"), QStringLiteral("redeye"),
+                                     QStringLiteral("frame"), QStringLiteral("watermark"),
+                                     QStringLiteral("collage"), QStringLiteral("palette")}));
+    // 没装插件:备选都标「插件未加载」。
+    QVERIFY(hidden->item(1)->data(Qt::AccessibleTextRole).toString().contains(QStringLiteral("插件未加载")));
+    hidden->setCurrentRow(1);
+    dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarShowButton"))->click();
+    dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarSaveButton"))->click();
+    QTRY_VERIFY(tool(window, QStringLiteral("qbTool_redeye")));
+    const auto stored = ui::DailyToolbarLayoutModel::fromVariant(
+        cfg.get(QStringLiteral("ui/modeToolbarLayout/create")).toMap(),
+        catalogFor(ui::UsageMode::Create));
+    QCOMPARE(stored.positions.last(), QStringList{QStringLiteral("redeye")});
+    QVERIFY(!cfg.values.contains(QStringLiteral("ui/dailyToolbarLayout")));
+    QTRY_VERIFY(!window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog")));
+
+    modeAction(window, "office")->trigger();
+    window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+    QTRY_VERIFY(window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog")));
+    dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog->windowTitle().contains(QStringLiteral("截图与办公")));
+    dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarCancelButton"))->click();
+    QVERIFY(!cfg.values.contains(QStringLiteral("ui/modeToolbarLayout/office")));
+}
+
 // 对稿用:设 JANUS_SNAP_DIR 时按两套主题截每种模式的主工具栏(未设则跳过)。
 void MainWindowUsageModeTest::snapshotEachModeToolbar() {
     const QString dir = qEnvironmentVariable("JANUS_SNAP_DIR");
@@ -597,8 +648,74 @@ void MainWindowUsageModeTest::snapshotEachModeToolbar() {
             group->menu()->grab().save(dir + QStringLiteral("/group-menu-%1.png").arg(suffix));
             group->menu()->close();
         }
+        // B2-06 编辑器:日常看图、截图与办公(含工具组)、修图与创作。
+        cfg.set(QStringLiteral("ui/modeToolbarLayout/create"),
+                storedLayout(ui::UsageMode::Create,
+                             {{"filters", "adjust"}, {"ai"}, {"beforeAfter"}, {"undo"}, {"redo"}, {"save"}}));
+        for (const char* configId : {"office", "create", "daily"}) {
+            modeAction(window, configId)->trigger();
+            QTest::qWait(30);
+            window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+            auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+            if (!dialog) continue;
+            QTest::qWait(50);
+            dialog->grab().save(dir + QStringLiteral("/editor-%1-%2.png")
+                                          .arg(QLatin1String(configId), suffix));
+            dialog->reject();
+            QCoreApplication::processEvents();
+        }
+        cfg.remove(QStringLiteral("ui/modeToolbarLayout/create"));
         cfg.remove(QStringLiteral("ui/modeToolbarLayout/office"));
     }
+}
+
+// 对稿用:装上真实插件后,修图与创作的工具组按钮(可用态的角标)与编辑器(备选不再
+// 标「插件未加载」)。
+void MainWindowUsageModeTest::snapshotEditorWithPlugins() {
+    const QString dir = qEnvironmentVariable("JANUS_SNAP_DIR");
+    if (dir.isEmpty()) QSKIP("JANUS_SNAP_DIR 未设置");
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString path = writeImage(temp, QStringLiteral("plugins.png"));
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"), temp.filePath(QStringLiteral("fav.db")));
+    cfg.set(QStringLiteral("ui/modeToolbarLayout/create"),
+            storedLayout(ui::UsageMode::Create,
+                         {{"filters", "adjust"}, {"ai"}, {"beforeAfter"}, {"undo"}, {"redo"}, {"save"}}));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    const auto oldPalette = qApp->palette();
+    const auto oldStyle = qApp->styleSheet();
+    ui::ThemeService theme(&cfg, ctx.eventBus());
+    ctx.services()->registerService<plugin::IThemeService>(&theme);
+    const auto restore = qScopeGuard([&] {
+        ctx.services()->unregisterService<plugin::IThemeService>();
+        qApp->setStyleSheet(oldStyle);
+        qApp->setPalette(oldPalette);
+    });
+    theme.setMode(plugin::ThemeMode::Light);
+    theme.apply();
+    ui::MainWindow window(&ctx);
+    window.resize(1440, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    window.openImage(path);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), path, 5000);
+    auto* group = tool(window, QStringLiteral("qbModeGroup_0"));
+    QVERIFY(group);
+    QTRY_VERIFY_WITH_TIMEOUT(group->isEnabled(), 5000);
+    QTest::qWait(100);
+    quickBar(window)->grab().save(dir + QStringLiteral("/mode-create-plugins.png"));
+    window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+    auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+    QVERIFY(dialog);
+    QTest::qWait(100);
+    dialog->grab().save(dir + QStringLiteral("/editor-create-plugins.png"));
+    dialog->reject();
 }
 
 QTEST_MAIN(MainWindowUsageModeTest)

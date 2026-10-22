@@ -2144,23 +2144,54 @@ add_test(NAME DailyToolbarLayout COMMAND tDailyToolbarLayout -o -,txt)
 set_tests_properties(DailyToolbarLayout PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# B2-06:编辑器挂在品牌对话框骨架上(标题栏、图标、主题令牌随源码直编)。
 add_executable(tDailyToolbarLayoutDialog
     DailyToolbarLayoutDialogTest.cpp
-    ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.cpp)
+    ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h)
+target_compile_definitions(tDailyToolbarLayoutDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tDailyToolbarLayoutDialog PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tDailyToolbarLayoutDialog PRIVATE Qt6::Widgets Qt6::Test)
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tDailyToolbarLayoutDialog PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME DailyToolbarLayoutDialog COMMAND tDailyToolbarLayoutDialog -o -,txt)
 set_tests_properties(DailyToolbarLayoutDialog PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 if(WIN32)
     add_executable(tDailyToolbarNativeDrag
         DailyToolbarNativeDragTest.cpp
-        ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.cpp)
+        ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.h
+        ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+        ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+        ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+        ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+        ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h)
+    target_compile_definitions(tDailyToolbarNativeDrag PRIVATE JANUS_UI_API_STATIC_DEFINE)
     target_include_directories(tDailyToolbarNativeDrag PRIVATE
-        ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src)
-    target_link_libraries(tDailyToolbarNativeDrag PRIVATE Qt6::Widgets Qt6::Test user32)
+        ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src
+        ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+    target_link_libraries(tDailyToolbarNativeDrag PRIVATE
+        janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test user32)
     add_test(NAME DailyToolbarNativeDrag COMMAND tDailyToolbarNativeDrag -o -,txt)
     set_tests_properties(DailyToolbarNativeDrag PROPERTIES RUN_SERIAL TRUE TIMEOUT 30
         SKIP_RETURN_CODE 77
