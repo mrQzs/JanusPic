@@ -3077,9 +3077,13 @@ add_executable(tJanusStatusBar
     ${CMAKE_SOURCE_DIR}/ui/src/JanusStatusBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp   # 品牌色金属栏底色 + 失焦叠层
     ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp   # 临时消息 ✓ / 警告 ⚠
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
-target_include_directories(tJanusStatusBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tJanusStatusBar PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+target_include_directories(tJanusStatusBar PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+target_compile_definitions(tJanusStatusBar PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_link_libraries(tJanusStatusBar PRIVATE janus::janus-core Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME JanusStatusBar COMMAND tJanusStatusBar)
 set_tests_properties(JanusStatusBar PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

@@ -21,8 +21,11 @@ private slots:
     void zoomPercentText();
     void clearZoomBlanksLabel();
     void swatchSideAdaptsToFont();
+    void infoLineComesBackAfterTimedMessages();
+    void flashAndWarningTakePriority();
+    void frameAndCompareSegments();
 
-    // F04 片2:画中画镜像段——「画中画 4× · x,y · #HEX」,关面板即隐。
+    // B3-10 第 06 行:画中画段「画中画 4× · x, y」(+「· 已固定」),颜色不在段里重复。
     void magnifierSegmentFormatsAndClears() {
         janus::ui::JanusStatusBar bar;
         auto* seg = bar.findChild<QLabel*>(QStringLiteral("sbMagnifier"));
@@ -30,11 +33,11 @@ private slots:
         QVERIFY(!seg->isVisibleTo(&bar));               // 初始隐藏
         bar.setMagnifierInfo(4, QPoint(2184, 1130), QColor(74, 138, 162));
         QVERIFY(seg->isVisibleTo(&bar));
-        QCOMPARE(bar.magnifierText(),
-                 QStringLiteral("画中画 4× · 2184,1130 · #4A8AA2"));
-        // 终轮低4:独立采样色小块随段显示。
+        QCOMPARE(bar.magnifierText(), QStringLiteral("画中画 4× · 2184, 1130"));
+        bar.setMagnifierInfo(4, QPoint(2184, 1130), QColor(74, 138, 162), true);
+        QCOMPARE(bar.magnifierText(), QStringLiteral("画中画 4× · 2184, 1130 · 已固定"));
         auto* sw = bar.findChild<QLabel*>(QStringLiteral("sbMagSwatch"));
-        QVERIFY(sw && sw->isVisibleTo(&bar));
+        QVERIFY(sw && !sw->isVisibleTo(&bar));
         QCOMPARE(bar.magnifierSwatchColor(), QColor(74, 138, 162));
         bar.clearMagnifier();
         QVERIFY(!seg->isVisibleTo(&bar));
@@ -131,7 +134,7 @@ private slots:
 void JanusStatusBarTest::readoutFormatsText() {
     JanusStatusBar bar;
     bar.setReadout(QPoint(2184, 1130), QColor(74, 138, 162));
-    QCOMPARE(bar.readoutText(), QStringLiteral("2184,1130 · #4A8AA2 · rgb(74,138,162)"));
+    QCOMPARE(bar.readoutText(), QStringLiteral("#4A8AA2 · RGB 74,138,162"));   // B3-10 第 07 行
     QCOMPARE(bar.swatchColor(), QColor(74, 138, 162));
 }
 
@@ -153,6 +156,66 @@ void JanusStatusBarTest::zoomPercentText() {
     JanusStatusBar bar;
     bar.setZoomPercent(64);
     QCOMPARE(bar.zoomText(), QStringLiteral("缩放 64%"));   // B3-10「缩放 34%」
+    bar.setZoomPercent(12.5);
+    QCOMPARE(bar.zoomText(), QStringLiteral("缩放 12.5%"));  // 小倍率留一位小数
+    bar.setZoomPercent(16.0);
+    QCOMPARE(bar.zoomText(), QStringLiteral("缩放 16%"));
+    bar.setZoomPercent(34.4);
+    QCOMPARE(bar.zoomText(), QStringLiteral("缩放 34%"));
+}
+
+// 别处直接 showMessage 的定时消息到期、菜单悬停提示离开后,换回常驻信息行(以前会空着)。
+void JanusStatusBarTest::infoLineComesBackAfterTimedMessages() {
+    JanusStatusBar bar;
+    bar.setInfoLine(QStringLiteral("a.png — 64×48 — 第 1/3 — 100%"));
+    QCOMPARE(bar.currentMessage(), bar.infoLine());
+    bar.showMessage(QStringLiteral("正在扫描"), 50);
+    QCOMPARE(bar.currentMessage(), QStringLiteral("正在扫描"));
+    QTRY_COMPARE(bar.currentMessage(), bar.infoLine());
+    bar.showMessage(QStringLiteral("菜单提示"));
+    bar.clearMessage();                       // 菜单悬停提示离开
+    QCOMPARE(bar.currentMessage(), bar.infoLine());
+    bar.setInfoLine(QStringLiteral("b.png — 64×48 — 第 2/3 — 100%"));
+    QCOMPARE(bar.currentMessage(), QStringLiteral("b.png — 64×48 — 第 2/3 — 100%"));
+}
+
+// 临时消息压过警告,警告压过信息行;临时消息到点后换回警告,警告解除后换回信息行。
+void JanusStatusBarTest::flashAndWarningTakePriority() {
+    JanusStatusBar bar;
+    bar.setInfoLine(QStringLiteral("a.png — 100%"));
+    bar.setWarning(QStringLiteral("源文件已被移除"));
+    QCOMPARE(bar.currentMessage(), QStringLiteral("源文件已被移除"));
+    bar.setInfoLine(QStringLiteral("a.png — 50%"));    // 信息行更新不盖掉警告
+    QCOMPARE(bar.currentMessage(), QStringLiteral("源文件已被移除"));
+    bar.flash(QStringLiteral("已复制到剪贴板：#DBA480"), 60);
+    QCOMPARE(bar.currentMessage(), QStringLiteral("已复制到剪贴板：#DBA480"));
+    QTRY_COMPARE(bar.currentMessage(), QStringLiteral("源文件已被移除"));
+    bar.setWarning(QString());
+    QCOMPARE(bar.currentMessage(), QStringLiteral("a.png — 50%"));
+    // 绘制路径(✓ / ⚠ + 省略)跑一遍不崩,窄宽度也一样。
+    bar.resize(120, 24);
+    bar.flash(QStringLiteral("一条很长很长很长很长很长很长的临时消息"), 60);
+    QImage canvas(bar.size(), QImage::Format_ARGB32_Premultiplied);
+    bar.render(&canvas);
+    bar.setWarning(QStringLiteral("警告"));
+    bar.render(&canvas);
+}
+
+void JanusStatusBarTest::frameAndCompareSegments() {
+    JanusStatusBar bar;
+    bar.setFrameInfo(18, 48, 1);
+    QCOMPARE(bar.frameText(), QString());     // 父窗未显示时 isVisible 为假:看文本控件
+    auto* frame = bar.findChild<QLabel*>(QStringLiteral("sbFrame"));
+    QVERIFY(frame);
+    QCOMPARE(frame->text(), QStringLiteral("帧 18 / 48 · 播放中"));
+    bar.setFrameInfo(18, 48, 0);
+    QCOMPARE(frame->text(), QStringLiteral("帧 18 / 48 · 已暂停"));
+    bar.setFrameInfo(3, 48);
+    QCOMPARE(frame->text(), QStringLiteral("帧 3 / 48"));
+    bar.setCompareInfo(QStringLiteral("对比：竖向分屏"));
+    QCOMPARE(bar.compareText(), QStringLiteral("对比：竖向分屏"));
+    bar.clearCompare();
+    QVERIFY(bar.compareText().isEmpty());
 }
 
 void JanusStatusBarTest::clearZoomBlanksLabel() {

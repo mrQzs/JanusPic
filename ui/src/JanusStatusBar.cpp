@@ -1,11 +1,16 @@
 #include <QCoreApplication>
 #include "JanusStatusBar.h"
 #include "MetalBar.h"
+#include "janus/ui/IconRepository.h"
+#include <QAccessible>
 #include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
+#include <QStyleOption>
 #include <algorithm>
+#include <cmath>
 
 namespace janus::ui {
 
@@ -47,7 +52,7 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     addWidget(m_camera);
 
     // 右侧常驻段(addPermanentWidget 靠右,按添加顺序排列):
-    // 页 → 帧 → 画中画 → 取色 → 缩放(恒在最右)。各段按需出现。
+    // 页 → 帧 → 对比 → 画中画 → 取色 → 缩放(恒在最右)。各段按需出现。
     m_page = new QLabel(this);
     m_page->setObjectName(QStringLiteral("sbPage"));
     m_page->setProperty("janusSbSeg", true);
@@ -60,6 +65,13 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     m_frame->setProperty("janusSbSeg", true);
     m_frame->hide();
     addPermanentWidget(m_frame);
+
+    // B3-05:前后对比段「对比：竖向分屏 / 横向分屏 / 淡入淡出」。
+    m_compare = new QLabel(this);
+    m_compare->setObjectName(QStringLiteral("sbCompare"));
+    m_compare->setProperty("janusSbSeg", true);
+    m_compare->hide();
+    addPermanentWidget(m_compare);
 
     // F04 片2:画中画镜像段(色块 + 倍率 + 源坐标 + HEX;关面板即隐)。
     m_magSeg = makeSegment(this, QStringLiteral("sbMagnifierSeg"));
@@ -95,6 +107,90 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
 
     relayoutSwatch();
     clearReadout();
+
+    // 定时消息到期 / 菜单悬停提示离开时 QStatusBar 清空消息区:换回该显示的那一行。
+    connect(this, &QStatusBar::messageChanged, this, [this](const QString& text) {
+        if (text.isEmpty() && !m_restoring) showPersistent();
+    });
+    m_flashTimer.setSingleShot(true);
+    connect(&m_flashTimer, &QTimer::timeout, this, [this] {
+        m_flash.clear();
+        showPersistent();
+    });
+}
+
+QString JanusStatusBar::persistentText() const {
+    if (!m_flash.isEmpty()) return m_flash;
+    if (!m_warning.isEmpty()) return m_warning;
+    return m_info;
+}
+
+void JanusStatusBar::showPersistent() {
+    const QString text = persistentText();
+    m_restoring = true;
+    if (text.isEmpty()) clearMessage();
+    else showMessage(text);
+    m_restoring = false;
+}
+
+void JanusStatusBar::setInfoLine(const QString& text) {
+    m_info = text;
+    if (m_flash.isEmpty() && m_warning.isEmpty()) showPersistent();
+}
+
+void JanusStatusBar::flash(const QString& text, int ms) {
+    m_flash = text;
+    showPersistent();
+    m_flashTimer.start(std::max(1, ms));
+    // 临时消息礼貌朗读一次;读数段刷新不朗读(B3-10 可访问性)。
+    QAccessibleEvent event(this, QAccessible::Alert);
+    QAccessible::updateAccessibility(&event);
+}
+
+void JanusStatusBar::setWarning(const QString& text) {
+    if (m_warning == text) return;
+    m_warning = text;
+    showPersistent();
+    if (!text.isEmpty()) {
+        QAccessibleEvent event(this, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
+    }
+}
+
+void JanusStatusBar::paintEvent(QPaintEvent* e) {
+    const QString message = currentMessage();
+    if (message.isEmpty()) {
+        QStatusBar::paintEvent(e);
+        return;
+    }
+    // 与 QStatusBar 同样铺底(底色由 MetalBarDecor 先贴),段不画框(QSS item 无边框),
+    // 自画消息:临时消息 ✓、警告 ⚠ 加粗,放不下时末尾省略。
+    QPainter p(this);
+    QStyleOption option;
+    option.initFrom(this);
+    style()->drawPrimitive(QStyle::PE_PanelStatusBar, &option, &p, this);
+    int right = width() - 12;
+    const QWidget* segments[] = {m_page, m_frame, m_compare, m_magSeg, m_readoutSeg, m_zoom};
+    for (const QWidget* seg : segments)
+        if (seg && seg->isVisible()) right = std::min(right, seg->x() - 2);
+    QRect area(6, 0, std::max(0, right - 6), height());
+    const bool notice = !m_flash.isEmpty() && message == m_flash;
+    const bool warn = !notice && !m_warning.isEmpty() && message == m_warning;
+    QFont font = this->font();
+    if (notice || warn) font.setWeight(QFont::DemiBold);
+    const QColor ink = palette().color(QPalette::WindowText);
+    if (notice || warn) {
+        const int side = std::max(10, fontMetrics().height() - 6);
+        const QPixmap icon = IconRepository::pixmap(
+            notice ? QStringLiteral("check") : QStringLiteral("alert"), ink, side);
+        p.drawPixmap(QRectF(area.left(), (height() - side) / 2.0, side, side), icon,
+                     QRectF(QPointF(0, 0), icon.size()));
+        area.setLeft(area.left() + side + 6);
+    }
+    p.setFont(font);
+    p.setPen(ink);
+    const QString shown = QFontMetrics(font).elidedText(message, Qt::ElideRight, area.width());
+    p.drawText(area, Qt::AlignLeading | Qt::AlignVCenter | Qt::TextSingleLine, shown);
 }
 
 void JanusStatusBar::setMetalPalette(const janus::core::MetalBarPalette& palette) {
@@ -128,9 +224,9 @@ void JanusStatusBar::setReadout(QPoint imagePos, QColor color) {
     m_readoutSeg->setVisible(true);
     const QString hex = QStringLiteral("#%1")
         .arg(color.rgb() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
-    m_mono->setText(QStringLiteral("%1,%2 · %3 · rgb(%4,%5,%6)")
-        .arg(imagePos.x()).arg(imagePos.y()).arg(hex)
-        .arg(color.red()).arg(color.green()).arg(color.blue()));
+    Q_UNUSED(imagePos)   // 坐标在取色卡片上,段里只写颜色(B3-10 第 07 行)
+    m_mono->setText(QStringLiteral("%1 · RGB %2,%3,%4")
+        .arg(hex).arg(color.red()).arg(color.green()).arg(color.blue()));
 }
 
 void JanusStatusBar::clearReadout() {
@@ -141,9 +237,14 @@ void JanusStatusBar::clearReadout() {
     if (m_readoutSeg) m_readoutSeg->setVisible(false);
 }
 
-void JanusStatusBar::setZoomPercent(int pct) {
+void JanusStatusBar::setZoomPercent(double pct) {
     if (!m_zoom) return;
-    m_zoom->setText(qtTrId("缩放 %1%").arg(pct));
+    // 小倍率时整数太粗(12.5% 会显示成 13%):不足 20% 保留一位小数,整数不带 .0。
+    const double tenths = std::round(pct * 10.0) / 10.0;
+    const bool decimal = pct < 20.0 && tenths != std::round(tenths);
+    const QString value = decimal ? QString::number(tenths, 'f', 1)
+                                  : QString::number(qRound(pct));
+    m_zoom->setText(qtTrId("缩放 %1%").arg(value));
     m_zoom->setVisible(true);
 }
 
@@ -170,12 +271,26 @@ void JanusStatusBar::clearPage() {
     m_page->setVisible(false);
 }
 
-void JanusStatusBar::setFrameInfo(int frame1Based, int total) {
+void JanusStatusBar::setFrameInfo(int frame1Based, int total, int playing) {
     if (!m_frame) return;
-    m_frame->setText(total > 0
-        ? qtTrId("帧 %1 / %2").arg(frame1Based).arg(total)
-        : qtTrId("帧 %1").arg(frame1Based));   // 帧数未知只显帧号
+    QString text = total > 0 ? qtTrId("帧 %1 / %2").arg(frame1Based).arg(total)
+                             : qtTrId("帧 %1").arg(frame1Based);   // 帧数未知只显帧号
+    if (playing >= 0)
+        text += QStringLiteral(" · ") + (playing ? qtTrId("播放中") : qtTrId("已暂停"));
+    m_frame->setText(text);
     m_frame->setVisible(true);
+}
+
+void JanusStatusBar::setCompareInfo(const QString& text) {
+    if (!m_compare) return;
+    m_compare->setText(text);
+    m_compare->setVisible(!text.isEmpty());
+}
+
+void JanusStatusBar::clearCompare() { setCompareInfo(QString()); }
+
+QString JanusStatusBar::compareText() const {
+    return (m_compare && !m_compare->isHidden()) ? m_compare->text() : QString();
 }
 
 void JanusStatusBar::clearFrame() {
@@ -189,24 +304,17 @@ QString JanusStatusBar::frameText() const {
 }
 
 void JanusStatusBar::setMagnifierInfo(int zoomFactor, QPoint sourcePixel,
-                                      const QColor& c) {
+                                      const QColor& c, bool pinned) {
     if (!m_magnifier) return;
-    // HEX 口径:大写零填充(同取色读数)。
-    const QString hex = QStringLiteral("#%1")
-                            .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0'))
-                            .toUpper();
-    m_magnifier->setText(qtTrId("画中画 %1× · %2,%3 · %4")
-                             .arg(zoomFactor)
-                             .arg(sourcePixel.x())
-                             .arg(sourcePixel.y())
-                             .arg(hex));
+    // B3-10 第 06 行:倍率 + 取样坐标;颜色在画中画面板底行,段里不重复。
+    QString text = qtTrId("画中画 %1× · %2, %3")
+                       .arg(zoomFactor).arg(sourcePixel.x()).arg(sourcePixel.y());
+    if (pinned) text += QStringLiteral(" · ") + qtTrId("已固定");
+    m_magnifier->setText(text);
     m_magnifier->setVisible(true);
     m_magSeg->setVisible(true);
-    if (m_magSwatch) {   // 终轮低4:采样色小块(字高派生,同 sbSwatch)
-        m_magSwatchColor = c;
-        relayoutMagSwatch();
-        m_magSwatch->setVisible(true);
-    }
+    m_magSwatchColor = c;   // 仍记下(测试 / 面板同步用),段内不画色块
+    if (m_magSwatch) m_magSwatch->setVisible(false);
 }
 
 void JanusStatusBar::clearMagnifier() {

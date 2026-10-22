@@ -691,23 +691,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             m_pickReadout->raise();
             m_pickReadout->show();
         }
-        // 将 QColor 转为显示字符串，在状态栏实时刷新（不影响 updateStatus 的持久内容）
-        const auto cmyk = c.toCmyk();
-        statusBar()->showMessage(QStringLiteral(
-            "(%1, %2)  RGB(%3, %4, %5)  #%6  HSL(%7°, %8%, %9%)  CMYK(%10%, %11%, %12%, %13%)")
-            .arg(p.x()).arg(p.y())
-            .arg(c.red()).arg(c.green()).arg(c.blue())
-            .arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper()
-            .arg(qMax(0, c.hslHue())).arg(qRound(c.hslSaturationF() * 100)).arg(qRound(c.lightnessF() * 100))
-            .arg(qRound(cmyk.cyanF() * 100)).arg(qRound(cmyk.magentaF() * 100))
-            .arg(qRound(cmyk.yellowF() * 100)).arg(qRound(cmyk.blackF() * 100)));
+        // 消息区保留文件信息行(B3-10):颜色读数只在右侧取色段与取色卡片上。
     });
     connect(m_view, &ImageView::colorPicked, this, [this](const QColor& c, const QPoint&) {
         if (m_pickReadout) m_pickReadout->hide();
         const QString hex = QStringLiteral("#%1").arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
         QGuiApplication::clipboard()->setText(hex);
-        statusBar()->showMessage(qtTrId("已复制到剪贴板：%1  RGB(%2, %3, %4)")
-            .arg(hex).arg(c.red()).arg(c.green()).arg(c.blue()), 3000);
+        notify(qtTrId("已复制到剪贴板：%1").arg(hex));
     });
 
     // P06 HUD：半透明文字悬浮层，位于图像左上角
@@ -941,7 +931,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_stateView, &StateView::dailyModeSelected, this, [this]() {
         setUsageMode(UsageMode::Daily);
         if (m_statusBar)
-            m_statusBar->showMessage(qtTrId("已选择日常看图模式"), 2500);
+            notify(qtTrId("已选择日常看图模式"));
     });
     connect(m_stateView, &StateView::usageModeSkipped, this, [this]() {
         if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
@@ -960,7 +950,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         if (!m_lastOpenPath.isEmpty()) openPath(m_lastOpenPath); else onActionOpen();
     });
 
-    statusBar()->showMessage(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
+    setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
 
     if (m_ctx && m_ctx->config())
         m_recent = std::make_unique<janus::core::RecentFiles>(m_ctx->config(), 100);   // P09：保留最近 100 条
@@ -3224,8 +3214,8 @@ void MainWindow::setCurrentRating(int rating) {
     m_ratingValue = rating;
     refreshReaderActions();
     if (m_statusBar)
-        m_statusBar->showMessage(rating > 0 ? qtTrId("已评 %1 星").arg(rating)
-                                            : qtTrId("已清除评分"), 2000);
+        notify(rating > 0 ? qtTrId("已评 %1 星").arg(rating)
+                                            : qtTrId("已清除评分"));
 }
 
 void MainWindow::refreshReaderActions() {
@@ -3551,8 +3541,9 @@ void MainWindow::refreshPlaybackBar() {
             if (isFullScreen()) return;   // 终轮中3:全屏期不复显(让位 fs-bar)
             AnimPlaybackController* c = m_view->animPlayback();
             m_playbackBar->syncFrom(c);
-            if (c && m_statusBar)   // F18 片4:状态栏帧读数同拍
-                m_statusBar->setFrameInfo(c->frameIndex() + 1, c->frameCount());
+            if (c && m_statusBar)   // F18 片4:状态栏帧读数同拍(B3-10:· 播放中 / 已暂停)
+                m_statusBar->setFrameInfo(c->frameIndex() + 1, c->frameCount(),
+                    c->state() == AnimPlaybackController::State::Playing ? 1 : 0);
         };
         m_animBarIdxConn = connect(
             ctrl, &AnimPlaybackController::frameIndexChanged, this, resync);
@@ -3563,8 +3554,8 @@ void MainWindow::refreshPlaybackBar() {
     // F18 片4:帧读数段与动图键位随动画在场启停。
     if (m_statusBar) {
         if (ctrl)
-            m_statusBar->setFrameInfo(ctrl->frameIndex() + 1,
-                                      ctrl->frameCount());
+            m_statusBar->setFrameInfo(ctrl->frameIndex() + 1, ctrl->frameCount(),
+                ctrl->state() == AnimPlaybackController::State::Playing ? 1 : 0);
         else
             m_statusBar->clearFrame();
     }
@@ -4307,7 +4298,9 @@ void MainWindow::onDirectoryChanged() {
     if (nav->isArchiveContext()) return;
     if (m_editPromptActive || m_saveInProgress) return;
     if (m_editorSession->isModified() && !QFileInfo::exists(m_editorSession->path())) {
-        statusBar()->showMessage(qtTrId("源文件已被移除，未保存的编辑仍保留；请另存副本。"));
+        // B3-10 警告:常驻到问题解决(另存 / 放弃编辑 / 换图,见 updateStatus)。
+        if (m_statusBar)
+            m_statusBar->setWarning(qtTrId("源文件已被移除，未保存的编辑仍保留；请另存副本。"));
         return;
     }
     const bool stillThere = nav->refresh();
@@ -5532,14 +5525,14 @@ bool MainWindow::saveCurrentCopy() {
                  : core::SafeSaver::Strategy::EraseAll);
     switch (result) {
     case core::SafeSaver::Result::SavedKeptShooting:
-        statusBar()->showMessage(
+        notify(
             qtTrId("已保存（保留拍摄参数，隐私元数据已清除）: %1")
-                .arg(QFileInfo(path).fileName()), 4000);
+                .arg(QFileInfo(path).fileName()));
         break;
     case core::SafeSaver::Result::SavedClean:
-        statusBar()->showMessage(
+        notify(
             qtTrId("已保存（隐私元数据已清除）: %1")
-                .arg(QFileInfo(path).fileName()), 4000);
+                .arg(QFileInfo(path).fileName()));
         break;
     case core::SafeSaver::Result::Failed:
         QMessageBox::warning(this, qtTrId("保存失败"),
@@ -5694,7 +5687,7 @@ void MainWindow::onSetLockScreenBackground() {
                             : result.errorMessage);
                     return;
                 }
-                statusBar()->showMessage(qtTrId("已设为 Windows 锁屏背景"), 4000);
+                notify(qtTrId("已设为 Windows 锁屏背景"));
             });
     watcher->setFuture(m_windowsLockScreenController->setImage(std::move(image)));
 }
@@ -5780,12 +5773,11 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (!saved.isEmpty()) {
         m_editorSession->markSaved(expected, doc->stateRevision());
         refreshUndoActions();
-        statusBar()->showMessage(
+        notify(
             (changedToPng
                  ? qtTrId("当前图片含透明背景，已改存 PNG: %1")
                  : qtTrId("已快速另存: %1"))
-                .arg(QDir::toNativeSeparators(saved)),
-            4000);
+                .arg(QDir::toNativeSeparators(saved)));
     }
     else
         QMessageBox::warning(this, qtTrId("保存失败"),
@@ -5826,10 +5818,9 @@ void MainWindow::onDeleteCurrent() {
             return;
         }
 
-        statusBar()->showMessage(
+        notify(
             permanent ? qtTrId("已永久删除: %1").arg(QFileInfo(path).fileName())
-                      : qtTrId("已移入回收站: %1").arg(QFileInfo(path).fileName()),
-            4000);
+                      : qtTrId("已移入回收站: %1").arg(QFileInfo(path).fileName()));
         // 只在文档仍为本次操作留下的关闭态时自动跳到近邻。
         if (currentDoc && !currentDoc->isOpen()) {
             if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
@@ -5892,8 +5883,8 @@ void MainWindow::onRenameCurrent() {
                 openPath(path);
             return;
         }
-        statusBar()->showMessage(
-            qtTrId("已重命名: %1 → %2").arg(oldName, newName), 4000);
+        notify(
+            qtTrId("已重命名: %1 → %2").arg(oldName, newName));
         // 最近文件旧条目由其自然失效，openPath 会记录新路径。
         if (currentDoc && !currentDoc->isOpen())
             openPath(newPath);
@@ -6059,8 +6050,8 @@ bool MainWindow::copyCurrentTo(const QString& dirPath) {
             qtTrId("无法复制到：%1").arg(QDir::toNativeSeparators(target)));
         return false;
     }
-    statusBar()->showMessage(
-        qtTrId("已复制到: %1").arg(QDir::toNativeSeparators(target)), 4000);
+    notify(
+        qtTrId("已复制到: %1").arg(QDir::toNativeSeparators(target)));
     return true;
 }
 
@@ -6120,8 +6111,8 @@ bool MainWindow::moveCurrentTo(const QString& dirPath) {
         }
 
         if (!backup.isEmpty()) QFile::remove(backup);   // 删不掉也无数据风险,静默
-        statusBar()->showMessage(
-            qtTrId("已移动到: %1").arg(QDir::toNativeSeparators(target)), 4000);
+        notify(
+            qtTrId("已移动到: %1").arg(QDir::toNativeSeparators(target)));
         if (currentDoc && !currentDoc->isOpen()) {
             if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
                 nav->refresh();   // 重扫源目录,游标取最近邻
@@ -6706,7 +6697,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         }
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 关文档:清读出+缩放%
         setWindowTitle(QStringLiteral("JanusPic[*]"));
-        statusBar()->showMessage(qtTrId("就绪"));
+        setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
         // 三/四轮确认修正:seed 收口的 closed 按待消费计数识别归属——全局
         // isScanning 会把「普通开图的邻接扫描在飞 + 用户主动关档」误判吞掉
         // 欢迎屏;布尔令牌又盖不住同批多路径的多个 seed closed(目录→文件→
@@ -7003,13 +6994,29 @@ void MainWindow::onZoomChanged(qreal factor) {
         m_zoomSharpenTimer->start();
 }
 
+// B3-10:一次性成功反馈(复制、保存、评分…)用状态栏临时消息:✓ 加粗,约 2 秒后换回信息行。
+void MainWindow::notify(const QString& text) {
+    if (m_statusBar) m_statusBar->flash(text);
+    else statusBar()->showMessage(text, 2000);
+}
+
+// 常驻信息行(文件名 — 尺寸 — 序号 …):别的定时消息到期后由状态栏自动换回。
+void MainWindow::setStatusInfo(const QString& text) {
+    if (m_statusBar) m_statusBar->setInfoLine(text);
+    else statusBar()->showMessage(text);
+}
+
 void MainWindow::updateStatus() {
     refreshDailyActions();
     refreshReaderActions();
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    // 「源文件已被移除」警告在问题解决后撤下:编辑已保存 / 放弃,或换到了别的图。
+    if (m_statusBar && !m_statusBar->warning().isEmpty()
+        && !(m_editorSession->isModified() && !QFileInfo::exists(m_editorSession->path())))
+        m_statusBar->setWarning(QString());
     if (!doc || !doc->isOpen()) {
-        statusBar()->showMessage(qtTrId("就绪"));
+        setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%
         if (m_fsBar) m_fsBar->setCount(0, 0);
         refreshFloatToolbar();   // 无图:悬浮工具栏隐藏(边缘箭头随之隐藏)
@@ -7023,25 +7030,32 @@ void MainWindow::updateStatus() {
     const int total = nav ? nav->unfilteredCount() : 0;
     if (m_fsBar) m_fsBar->setCount(idx + 1, cnt);   // 全屏悬浮条页码同步
     refreshFloatToolbar();                          // 有图:亮相悬浮工具栏+边缘箭头
-    const QString countText = (total > cnt)
-        ? QStringLiteral("%1/%2").arg(cnt).arg(total)
-        : QString::number(cnt);
     const QString pos = (idx >= 0 && cnt > 0)
-        ? qtTrId("第 %1/%2").arg(idx + 1).arg(countText) : QString();
+        ? qtTrId("第 %1/%2").arg(idx + 1).arg(cnt) : QString();
+    const QString dims = QStringLiteral("%1×%2")
+        .arg(documentPixelSize(doc).width()).arg(documentPixelSize(doc).height());
     // EXIF 摘要（相机型号 · 拍摄时间）插在缩放百分比之前；末尾必须保持 "<zoom>%"，
     // 会话测试用末尾锚定正则 (\d+)%\s*$ 断言缩放，勿在其后追加内容。
     const QString exifPart = exifSummary();
     const QString exifInfo = exifPart.isEmpty() ? QString{}
                                                 : exifPart + QStringLiteral(" — ");
-    QString line = QStringLiteral("%1 — %2×%3 — %4 — ")
-        .arg(name).arg(documentPixelSize(doc).width()).arg(documentPixelSize(doc).height()).arg(pos);
-    line += exifInfo;                                       // 无 EXIF 时为空
+    QString line;
+    // 过滤跟着查找框的文字走(全屏时查找栏让位,过滤照样生效)。
+    const QString query = m_findEdit ? m_findEdit->text().trimmed() : QString();
+    if (!query.isEmpty() && total > cnt) {
+        // B3-10 第 03 行:有筛选时先说筛选与命中数。
+        line = qtTrId("筛选「%1」— 命中 %2/%3").arg(query).arg(cnt).arg(total)
+             + QStringLiteral(" — %1 — %2 — ").arg(name, dims);
+    } else {
+        line = QStringLiteral("%1 — %2 — %3 — ").arg(name, dims, pos);
+        line += exifInfo;                                   // 无 EXIF 时为空
+    }
     line += QStringLiteral("%1%").arg(qRound(m_zoom * 100));
-    statusBar()->showMessage(line);
+    setStatusInfo(line);
     // 无解码图(异步加载中/解码失败但 isOpen 仍真)等同无图:不显示缩放%/读出,避免残留。
     if (m_statusBar) {
         if (img.isNull()) { m_statusBar->clearZoom(); m_statusBar->clearReadout(); }
-        else              m_statusBar->setZoomPercent(qRound(m_zoom * 100));
+        else              m_statusBar->setZoomPercent(m_zoom * 100.0);
     }
     // 「相机 · 日期」常驻组独立刷新:不依赖 HUD 开关,打开/切换/关闭/
     // 错误路径均经 updateStatus 收敛(Codex review 高级项)。
@@ -7269,8 +7283,8 @@ void MainWindow::onCopyImage() {
     img = img.convertToFormat(img.hasAlphaChannel() ? QImage::Format_ARGB32
                                                     : QImage::Format_RGB32);
     QGuiApplication::clipboard()->setImage(img);
-    statusBar()->showMessage(
-        qtTrId("已复制图像 %1×%2").arg(img.width()).arg(img.height()), 4000);
+    notify(
+        qtTrId("已复制图像 %1×%2").arg(img.width()).arg(img.height()));
 }
 
 // 片F3:复制当前文件 URL(资源管理器粘贴为文件,聊天工具粘贴为附件)。
@@ -7287,8 +7301,8 @@ void MainWindow::onCopyFile() {
     mime->setUrls({QUrl::fromLocalFile(path)});
     mime->setText(path);          // 顺带纯文本路径:贴到文本框即为路径
     QGuiApplication::clipboard()->setMimeData(mime);
-    statusBar()->showMessage(
-        qtTrId("已复制文件：%1").arg(QFileInfo(path).fileName()), 4000);
+    notify(
+        qtTrId("已复制文件：%1").arg(QFileInfo(path).fileName()));
 }
 
 // 片F3:粘贴打开。本地文件/目录 URL 优先(语义最完整),其次位图(截图);
@@ -7394,13 +7408,13 @@ void MainWindow::onOpenFromUrl() {
         connect(m_urlOpenDialog, &QDialog::accepted, this, [this]() {
             const QString name = m_urlOpenDialog->successFileName();
             if (!name.isEmpty())
-                statusBar()->showMessage(
-                    qtTrId("已打开 · %1").arg(name), 4000);
+                notify(
+                    qtTrId("已打开 · %1").arg(name));
         });
         connect(m_urlOpenDialog, &UrlOpenDialog::copyKept, this,
                 [this](const QString& dest) {
-            statusBar()->showMessage(
-                qtTrId("已保留副本：%1").arg(dest), 5000);
+            notify(
+                qtTrId("已保留副本：%1").arg(dest));
         });
         connect(m_urlOpenDialog, &UrlOpenDialog::copyFailed, this,
                 [this](const QString& dest) {
@@ -7465,9 +7479,8 @@ bool MainWindow::openImageFromUrl(const QString& url) {
         m_urlFetcher->setObjectName(QStringLiteral("urlImageFetcher"));
         connect(m_urlFetcher, &UrlImageFetcher::fetched, this,
                 [this](const QString& localPath) {
-            statusBar()->showMessage(
-                qtTrId("已下载：%1").arg(QFileInfo(localPath).fileName()),
-                4000);
+            notify(
+                qtTrId("已下载：%1").arg(QFileInfo(localPath).fileName()));
             openPath(localPath);   // 临时区文件走常规打开(同片F3 粘贴落盘)
         });
         // 复核修正(中):状态栏提示走分型口——用户取消不再报「失败」。

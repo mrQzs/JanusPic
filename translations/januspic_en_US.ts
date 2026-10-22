@@ -251,11 +251,6 @@
         <source></source>
         <translation>Frame %1</translation>
     </message>
-    <message id="画中画 %1× · %2,%3 · %4">
-        <location filename="../ui/src/JanusStatusBar.cpp" line="159"/>
-        <source></source>
-        <translation>Picture-in-picture %1× · %2,%3 · %4</translation>
-    </message>
     <message id="显示/隐藏缩略图栏">
         <location filename="../ui/src/DockToggleHandle.cpp" line="13"/>
         <location filename="../ui/src/DockToggleHandle.cpp" line="14"/>
@@ -3212,11 +3207,6 @@
         <source></source>
         <translation>Collection (F)</translation>
     </message>
-    <message id="已复制到剪贴板：%1  RGB(%2, %3, %4)">
-        <location filename="../ui/src/MainWindow.cpp" line="686"/>
-        <source></source>
-        <translation>Copied to clipboard: %1 RGB(%2, %3, %4)</translation>
-    </message>
     <message id="动图播放/暂停">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="123"/>
         <location filename="../ui/src/MainWindow.cpp" line="844"/>
@@ -3902,6 +3892,36 @@
         <location filename="../ui/src/FullScreenBar.cpp"/>
         <source></source>
         <translation>Exit full screen</translation>
+    </message>
+    <message id="已复制到剪贴板：%1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Copied to clipboard: %1</translation>
+    </message>
+    <message id="筛选「%1」— 命中 %2/%3">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Filter "%1" — %2/%3 matches</translation>
+    </message>
+    <message id="播放中">
+        <location filename="../ui/src/JanusStatusBar.cpp"/>
+        <source></source>
+        <translation>Playing</translation>
+    </message>
+    <message id="已暂停">
+        <location filename="../ui/src/JanusStatusBar.cpp"/>
+        <source></source>
+        <translation>Paused</translation>
+    </message>
+    <message id="画中画 %1× · %2, %3">
+        <location filename="../ui/src/JanusStatusBar.cpp"/>
+        <source></source>
+        <translation>Loupe %1× · %2, %3</translation>
+    </message>
+    <message id="已固定">
+        <location filename="../ui/src/JanusStatusBar.cpp"/>
+        <source></source>
+        <translation>Pinned</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

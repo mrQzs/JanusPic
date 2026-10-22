@@ -313,6 +313,8 @@ private:
     void updateDockControlsMetrics(); // S-MAIN 复核修正(低2):控制条边距字高派生重算
     void retintNavArrows();           // 边缘导航箭头底盘随主题令牌换肤
     void retintFullScreenBar();       // B2-08 全屏控制条:浮层配色,页码强调色随主题
+    void notify(const QString& text);         // B3-10 状态栏临时消息(✓ 加粗,约 2 秒)
+    void setStatusInfo(const QString& text);  // B3-10 状态栏常驻信息行
     void refreshNavArrows();          // 箭头显隐(有图)+骑 viewport 左右缘居中
     void retintCompareBar();          // 片F6b:按主题令牌给对比控制条面板喂色
     void refreshCompareBar();         // 片F6b:对比激活时显控制条并同步控件(compareChanged 驱动)
