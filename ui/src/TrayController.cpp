@@ -132,7 +132,7 @@ void TrayController::setShortcutProvider(ShortcutProvider provider) {
 
 void TrayController::refreshMenuChrome() {
     using janus::plugin::ThemeMode;
-    const ThemeMode mode = m_menu->palette().color(QPalette::Window).lightness() < 128
+    const ThemeMode mode = QGuiApplication::palette().color(QPalette::Window).lightness() < 128
         ? ThemeMode::Dark : ThemeMode::Light;
     const QColor ink = janus::core::tokenColor(janus::plugin::ThemeToken::TextMuted, mode);
     for (QAction* a : m_menu->actions()) {

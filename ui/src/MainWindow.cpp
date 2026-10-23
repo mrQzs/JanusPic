@@ -6295,9 +6295,17 @@ bool MainWindow::saveCurrentCopy() {
     const auto expected = full.version;
     const QString sourcePath = m_editorSession->path();
 
-    // Suggest a save path next to the original with "_safe" suffix
+    // Suggest a save path next to the original with "_safe" suffix. A pasted
+    // clipboard image lives in the clipboard cache, which is reclaimed after the
+    // retention period: suggest the Pictures library instead, so accepting the
+    // default never lands the copy in a folder that will be deleted.
     const QFileInfo fi(sourcePath);
-    const QString suggested = fi.dir().absoluteFilePath(
+    QDir suggestDir = fi.dir();
+    if (ClipboardFileCache::shared().contains(sourcePath)) {
+        const QString pictures = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+        if (!pictures.isEmpty()) suggestDir = QDir(pictures);
+    }
+    const QString suggested = suggestDir.absoluteFilePath(
         fi.baseName() + QStringLiteral("_safe.png"));
 
     const bool hasTransparency = core::imageHasActualTransparency(img);

@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QLockFile>
 #include <QMutexLocker>
 
@@ -40,6 +41,12 @@ void ClipboardFileCache::ExportDirectory::retain() {
 }
 
 ClipboardFileCache::ClipboardFileCache(QString root) : m_root(std::move(root)) {}
+
+bool ClipboardFileCache::contains(const QString& path) const {
+    if (path.isEmpty()) return false;
+    const QString root = QDir::cleanPath(QDir(m_root).absolutePath()) + QLatin1Char('/');
+    return QDir::cleanPath(QFileInfo(path).absoluteFilePath()).startsWith(root, Qt::CaseInsensitive);
+}
 
 ClipboardFileCache& ClipboardFileCache::shared() {
     static ClipboardFileCache cache(

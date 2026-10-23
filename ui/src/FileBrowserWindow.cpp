@@ -1651,9 +1651,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         QMetaObject::invokeMethod(this, [this, path] {
             BrowseModel::Entry e;
             if (!entryByPath(d->model, path, e)) return;
-            d->grid->selectPaths({path}, path);
+            d->grid->selectPaths({path}, path);   // 经 selectionChanged 同步到详情视图
             d->grid->scrollToPath(path);
-            d->grid->setFocus();
+            d->details->scrollToPath(path);
+            if (d->viewStack->currentWidget() == d->details) d->details->setFocus();
+            else d->grid->setFocus();
         }, Qt::QueuedConnection);
     });
 

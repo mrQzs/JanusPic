@@ -320,6 +320,20 @@ QStringList BrowseDetailsView::selectedPaths() const {
     return paths;
 }
 
+void BrowseDetailsView::scrollToPath(const QString& path) {
+    if (!m_tree || !m_tree->model() || path.isEmpty()) return;
+    auto* model = m_tree->model();
+    for (int g = 0; g < model->rowCount(); ++g) {
+        const QModelIndex group = model->index(g, 0);
+        for (int row = 0; row < model->rowCount(group); ++row) {
+            const QModelIndex index = model->index(row, 0, group);
+            if (pathFromIndex(index) != path) continue;
+            m_tree->scrollTo(index, QAbstractItemView::PositionAtCenter);
+            return;
+        }
+    }
+}
+
 void BrowseDetailsView::selectPaths(const QStringList& paths,
                                     const QString& focusPath) {
     if (!m_tree || !m_tree->model() || !m_tree->selectionModel()) return;

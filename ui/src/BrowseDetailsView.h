@@ -38,6 +38,7 @@ public:
     QStringList selectedPaths() const;
     void selectPaths(const QStringList& paths,
                      const QString& focusPath = QString());
+    void scrollToPath(const QString& path);   // S16:滚到该行(居中)
 
 signals:
     void focusEntryChanged(const QString& path);

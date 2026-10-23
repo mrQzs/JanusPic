@@ -48,6 +48,8 @@ public:
     // Expiry is based on the export directory timestamp, never on clipboard
     // ownership or the source image's requested filename timestamp.
     void removeExpired(QDateTime now = QDateTime::currentDateTimeUtc()) const;
+    // path 是否落在本缓存目录里(会按保留期回收;另存建议不该指向这里)。
+    [[nodiscard]] bool contains(const QString& path) const;
 
 private:
     QString m_root;

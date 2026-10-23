@@ -295,7 +295,9 @@ QWidget* TrayFlyoutPanel::buildQuickButton(const QString& iconId,
 }
 
 void TrayFlyoutPanel::refreshTheme() {
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    // 主题看应用调色板(ThemeService 设的):面板自己的调色板会被 QSS 的透明底改写成透明,
+    // 拿它判断深浅会把绿白误判成红黑。
+    const bool dark = QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
     const qreal dpr = devicePixelRatioF();
     if (m_themeKnown && dark == m_dark && qFuzzyCompare(dpr, m_themeDpr)) return;
     m_themeKnown = true;
