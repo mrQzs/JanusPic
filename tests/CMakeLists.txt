@@ -1074,7 +1074,7 @@ add_executable(tCropRotateDialog
 )
 target_include_directories(tCropRotateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
 target_link_libraries(tCropRotateDialog PRIVATE janus::imgkernel
-    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16i;T11 imgkernel
+    janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16i;T11 imgkernel;B6-05 编辑模板套件
 add_test(NAME CropRotateDialog COMMAND tCropRotateDialog)
 set_tests_properties(CropRotateDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

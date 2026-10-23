@@ -1,5 +1,11 @@
 #include <QCoreApplication>
 #include "CropRotateDialog.h"
+
+#include "janus/core/ThemeTokens.h"
+#include "janus/ui/EditToolKit.h"
+#include "janus/ui/IconRepository.h"
+#include "janus/ui/JanusSlider.h"
+
 #include <QButtonGroup>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -85,11 +91,39 @@ CropRotateModel::Grip CropCanvas::gripAt(QPoint pos, bool* hit) const {
     return Grip::Move;
 }
 
+void CropCanvas::setStageColor(const QColor& color) {
+    m_stage = color;
+    update();
+}
+
+void CropCanvas::setStraightening(bool on) {
+    if (m_straightening == on) return;
+    m_straightening = on;
+    update();
+}
+
+void CropCanvas::setViewMode(int mode) {
+    if (m_viewMode == mode) return;
+    m_viewMode = mode;
+    m_dragging = false;
+    update();
+}
+
 void CropCanvas::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(), palette().color(QPalette::Window).darker(115));
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.fillRect(rect(), m_stage.isValid() ? m_stage : palette().color(QPalette::Window).darker(115));
     const QRect dr = displayRect();
     if (m_image.isNull() || dr.isEmpty() || !m_model) return;
+
+    // B6-05「原图」:未旋转、未裁剪的原样;「对比」:左半原图、右半编辑视图。
+    const QRect area = rect().adjusted(kMargin, kMargin, -kMargin, -kMargin);
+    const QSize fitted = m_image.size().scaled(area.size(), Qt::KeepAspectRatio);
+    const QRect originalRect(area.center() - QPoint(fitted.width() / 2, fitted.height() / 2), fitted);
+    if (m_viewMode == 0) {
+        p.drawImage(originalRect, m_image);
+        return;
+    }
 
     // 朝向后预览图（rot90 + 翻转），不含校正角。
     if (m_oriented.isNull() || m_cachedRot90 != m_model->rot90() ||
@@ -116,50 +150,96 @@ void CropCanvas::paintEvent(QPaintEvent*) {
     p.drawImage(target, m_oriented);
     p.restore();
 
-    // 裁剪框外压暗。
+    // 裁剪框外压暗(设计 rgba(0,0,0,0.55))。
     const QRect br = boxRectInWidget();
-    QColor dim(0, 0, 0, 130);
     p.setPen(Qt::NoPen);
-    p.setBrush(dim);
+    p.setBrush(QColor(0, 0, 0, 140));
     p.drawRect(QRect(dr.left(), dr.top(), dr.width(), br.top() - dr.top()));
     p.drawRect(QRect(dr.left(), br.bottom(), dr.width(), dr.bottom() - br.bottom()));
     p.drawRect(QRect(dr.left(), br.top(), br.left() - dr.left(), br.height()));
     p.drawRect(QRect(br.right(), br.top(), dr.right() - br.right(), br.height()));
 
-    // 三分网格 + 边框。
-    QColor line(255, 255, 255, 90);
+    // 网格:平时三分线;拖动校正角时换成 12 等分细网格。
+    const int cells = m_straightening ? 12 : 3;
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(line, 1));
-    for (int i = 1; i <= 2; ++i) {
-        const int x = br.left() + br.width() * i / 3;
-        const int y = br.top()  + br.height() * i / 3;
+    p.setPen(QPen(QColor(255, 255, 255, m_straightening ? 72 : 140), 1));
+    for (int i = 1; i < cells; ++i) {
+        const int x = br.left() + br.width() * i / cells;
+        const int y = br.top()  + br.height() * i / cells;
         p.drawLine(x, br.top(), x, br.bottom());
         p.drawLine(br.left(), y, br.right(), y);
     }
-    p.setPen(QPen(QColor(255, 255, 255, 220), 2));
+    p.setPen(QPen(Qt::white, 2));
     p.drawRect(br);
 
-    // 角手柄。
-    p.setBrush(QColor(255, 255, 255, 235));
-    p.setPen(Qt::NoPen);
-    const int hs = 7;
+    // 手柄:四角 14px 方块,四边中点 24×4 横条 / 4×24 竖条(白底 + 1px 暗描边)。
+    p.setPen(QPen(QColor(0, 0, 0, 102), 1));
+    p.setBrush(Qt::white);
     for (const QPoint& c : {br.topLeft(), br.topRight(), br.bottomLeft(), br.bottomRight()})
-        p.drawRect(QRect(c.x() - hs / 2, c.y() - hs / 2, hs, hs));
+        p.drawRect(QRect(c.x() - 7, c.y() - 7, 14, 14));
+    const QPoint mid = br.center();
+    p.drawRect(QRect(mid.x() - 12, br.top() - 2, 24, 4));
+    p.drawRect(QRect(mid.x() - 12, br.bottom() - 2, 24, 4));
+    p.drawRect(QRect(br.left() - 2, mid.y() - 12, 4, 24));
+    p.drawRect(QRect(br.right() - 2, mid.y() - 12, 4, 24));
 
-    // 尺寸徽标。
+    // 尺寸角标:框上方的深色胶囊(放不下时贴在框内左上)。
+    QFont mono = font();
+    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                      QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+    mono.setPixelSize(11);
+    p.setFont(mono);
     const QSize px = m_model->cropPixelSize();
-    const QString dimText = QStringLiteral("%1 × %2").arg(px.width()).arg(px.height());
-    p.setPen(QColor(245, 247, 250));
-    QFont f = p.font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                   QStringLiteral("Microsoft YaHei")});
-    f.setPointSizeF(f.pointSizeF() + 1);
-    p.setFont(f);
-    p.drawText(br.adjusted(8, 6, -8, -6), Qt::AlignTop | Qt::AlignHCenter, dimText);
+    const QString badge = QStringLiteral("%1 × %2 · %3").arg(px.width()).arg(px.height())
+                              .arg(m_model->ratioText());
+    const QFontMetrics fm(mono);
+    const QSize bs(fm.horizontalAdvance(badge) + 16, fm.height() + 6);
+    const bool above = br.top() - bs.height() - 8 >= 0;
+    const QRect badgeRect(QPoint(br.left() + (above ? 0 : 8),
+                                 above ? br.top() - bs.height() - 8 : br.top() + 8), bs);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(18, 20, 23, 224));
+    p.drawRoundedRect(badgeRect, 6, 6);
+    p.setPen(QColor(0xF2F2F4));
+    p.drawText(badgeRect, Qt::AlignCenter, badge);
+
+    // 校正角刻度盘:拖动角度时浮在画布底部。
+    if (m_straightening) {
+        const QColor accent = janus::core::chromeColor(
+            janus::core::ChromeToken::OverlayAccent,
+            palette().color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
+                                                                : janus::plugin::ThemeMode::Light);
+        const QRect dial(width() / 2 - 210, height() - 18 - 40, 420, 40);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(18, 20, 23, 224));
+        p.drawRoundedRect(dial, 10, 10);
+        p.setPen(QPen(QColor(242, 242, 244, 128), 1));
+        for (int x = dial.left() + 20; x <= dial.right() - 20; x += 12)
+            p.drawLine(x, dial.top() + 8, x, dial.top() + 18);
+        p.setPen(QPen(accent, 2));
+        p.drawLine(dial.center().x(), dial.top() + 4, dial.center().x(), dial.top() + 20);
+        QFont bold = mono;
+        bold.setPixelSize(12);
+        bold.setWeight(QFont::DemiBold);
+        p.setFont(bold);
+        p.setPen(accent);
+        p.drawText(dial.adjusted(0, 16, 0, 0), Qt::AlignCenter, m_model->angleText());
+    }
+
+    if (m_viewMode == 1) {
+        // 对比:左半换成原图(同一画布区域),中缝白线。
+        p.save();
+        p.setClipRect(QRect(0, 0, width() / 2, height()));
+        p.fillRect(rect(), m_stage.isValid() ? m_stage : palette().color(QPalette::Window).darker(115));
+        p.drawImage(originalRect, m_image);
+        p.restore();
+        p.fillRect(QRect(width() / 2 - 1, 0, 2, height()), Qt::white);
+    }
 }
 
 void CropCanvas::mousePressEvent(QMouseEvent* e) {
-    if (e->button() != Qt::LeftButton) return;
+    if (e->button() != Qt::LeftButton || m_viewMode == 0) return;
     bool hit = false;
     m_grip = gripAt(e->pos(), &hit);
     if (hit) {
@@ -170,7 +250,7 @@ void CropCanvas::mousePressEvent(QMouseEvent* e) {
 }
 
 void CropCanvas::mouseMoveEvent(QMouseEvent* e) {
-    if (!m_dragging || !m_model) return;
+    if (!m_dragging || !m_model || m_viewMode == 0) return;
     const QRect dr = displayRect();
     if (dr.isEmpty()) return;
     const double dx = double(e->pos().x() - m_last.x()) / dr.width();
@@ -186,10 +266,9 @@ void CropCanvas::mouseReleaseEvent(QMouseEvent*) { m_dragging = false; }
 // ============================== CropRotateDialog ==============================
 
 QPushButton* CropRotateDialog::makeRatioCell(const QString& text, const QString& objectName) {
-    auto* b = new QPushButton(text, this);
+    auto* b = new janus::ui::EditCard(text, this);
     b->setObjectName(objectName);
-    b->setCheckable(true);
-    b->setCursor(Qt::PointingHandCursor);
+    b->setMinimumCardHeight(34);
     m_ratioGrp->addButton(b);
     return b;
 }
@@ -198,27 +277,50 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("cropRotateDialog"));
     setWindowTitle(qtTrId("裁剪 / 旋转"));
-    resize(1040, 680);
+    resize(1280, 820);
+    setMinimumSize(1000, 640);
     m_model.setImageSize(source.size());
 
     auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
     auto* body = new QHBoxLayout;
+    body->setContentsMargins(0, 0, 0, 0);
+    body->setSpacing(0);
     root->addLayout(body, /*stretch=*/1);
 
-    // 左：画布。
+    // 左：画布(舞台色底,左上对比胶囊)。
     m_canvas = new CropCanvas(&m_model, this);
     m_canvas->setImage(source);
+    m_canvas->setStageColor(janus::core::tokenColor(
+        janus::plugin::ThemeToken::Stage,
+        palette().color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
+                                                            : janus::plugin::ThemeMode::Light));
     body->addWidget(m_canvas, /*stretch=*/1);
+    m_compare = new janus::ui::CompareSegment(
+        {QStringLiteral("cropViewBefore"), QStringLiteral("cropViewCompare"),
+         QStringLiteral("cropViewAfter")}, m_canvas);
+    connect(m_compare, &janus::ui::CompareSegment::currentChanged, m_canvas,
+            &CropCanvas::setViewMode);
 
-    // 右：控制栏。
-    auto* panel = new QVBoxLayout;
-    body->addLayout(panel);
+    // 右：360px 参数栏。
+    m_panel = new janus::ui::EditPanel(this);
+    m_panel->setFixedWidth(360);
+    m_panel->setHeader(qtTrId("裁剪 / 旋转"));
+    body->addWidget(m_panel);
+    const auto section = [this](const QString& title) {
+        auto* s = new janus::ui::EditSection(title, m_panel);
+        s->setCollapsible(true);
+        m_panel->addSection(s);
+        return s;
+    };
 
-    // —— 比例网格 ——
-    panel->addWidget(new QLabel(qtTrId("比例"), this));
+    // —— 比例:3×3 卡片 ——
+    auto* ratioSec = section(qtTrId("比例"));
     m_ratioGrp = new QButtonGroup(this);
     m_ratioGrp->setExclusive(true);
     auto* grid = new QGridLayout;
+    grid->setSpacing(6);
     struct Cell { QString text, name; };
     const Cell cells[] = {
         {qtTrId("自由"), QStringLiteral("cropRatioFree")},
@@ -229,7 +331,7 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
         {QStringLiteral("4:5"),  QStringLiteral("cropRatio45")},
         {QStringLiteral("9:16"), QStringLiteral("cropRatio916")},
         {qtTrId("原始"), QStringLiteral("cropRatioOrig")},
-        {qtTrId("锁定"), QStringLiteral("cropRatioLock")},
+        {qtTrId("锁定当前"), QStringLiteral("cropRatioLock")},
     };
     int idx = 0;
     for (const Cell& c : cells) {
@@ -237,7 +339,7 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
         grid->addWidget(b, idx / 3, idx % 3);
         ++idx;
     }
-    panel->addLayout(grid);
+    ratioSec->addRow(QString(), grid);
 
     connect(m_ratioGrp, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* btn) {
         pushUndo();
@@ -255,19 +357,46 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
         refreshReadouts();
     });
 
-    // —— 拉直 / 旋转 ——
-    panel->addSpacing(8);
-    panel->addWidget(new QLabel(qtTrId("拉直 / 旋转"), this));
-    m_dialVal = new QLabel(QStringLiteral("0.0°"), this);
-    m_dialVal->setObjectName(QStringLiteral("cropDialVal"));
-    m_dialVal->setAlignment(Qt::AlignCenter);
-    panel->addWidget(m_dialVal);
-    m_angle = new QSlider(Qt::Horizontal, this);
+    // —— 拉直:±45° 双极滑杆 + 读数 + 归零 ——
+    auto* straightSec = section(qtTrId("拉直"));
+    auto* angle = new janus::ui::JanusSlider(Qt::Horizontal, straightSec);
+    angle->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    angle->setBipolar(true);
+    m_angle = angle;
     m_angle->setObjectName(QStringLiteral("cropAngle"));
     m_angle->setRange(-450, 450);   // ×10 → [-45.0, 45.0]
     m_angle->setValue(0);
-    panel->addWidget(m_angle);
-    connect(m_angle, &QSlider::sliderPressed, this, [this] { pushUndo(); });
+    // 规则 6:「拖动角度时显示细网格;范围 ±45°」改作提示。
+    m_angle->setToolTip(qtTrId("拖动时显示细网格 · 范围 ±45°"));
+    m_dialVal = new QLabel(QStringLiteral("0.0°"), straightSec);
+    m_dialVal->setObjectName(QStringLiteral("cropDialVal"));
+    QFont mono = m_dialVal->font();
+    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                      QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+    mono.setPixelSize(12);
+    m_dialVal->setFont(mono);
+    m_dialVal->setFixedWidth(52);
+    m_dialVal->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    auto* angleReset = new QPushButton(straightSec);
+    angleReset->setObjectName(QStringLiteral("cropAngleReset"));
+    angleReset->setAutoDefault(false);
+    angleReset->setFixedSize(30, 26);
+    angleReset->setIcon(janus::ui::IconRepository::icon(
+        QStringLiteral("refresh"), palette().color(QPalette::ButtonText), 14));
+    angleReset->setToolTip(qtTrId("校正角重置"));
+    angleReset->setAccessibleName(qtTrId("校正角重置"));
+    auto* angleLay = new QHBoxLayout;
+    angleLay->setSpacing(8);
+    angleLay->addWidget(m_angle, 1);
+    angleLay->addWidget(m_dialVal);
+    angleLay->addWidget(angleReset);
+    straightSec->addRow(qtTrId("角度"), angleLay, 40);
+    m_angle->setAccessibleName(qtTrId("角度"));
+    connect(m_angle, &QSlider::sliderPressed, this, [this] {
+        pushUndo();
+        m_canvas->setStraightening(true);
+    });
+    connect(m_angle, &QSlider::sliderReleased, this, [this] { m_canvas->setStraightening(false); });
     // 键盘方向键/PageUp/Down 步进不触发 sliderPressed,经 actionTriggered
     // 压栈(SliderMove 拖拽由 sliderPressed 覆盖;Codex review 高级项)。
     connect(m_angle, &QSlider::actionTriggered, this, [this](int action) {
@@ -279,30 +408,32 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
         m_canvas->update();
         refreshReadouts();
     });
-    auto* angleReset = new QPushButton(qtTrId("校正角重置"), this);
-    angleReset->setObjectName(QStringLiteral("cropAngleReset"));
     connect(angleReset, &QPushButton::clicked, this, [this] {
         pushUndo();   // 程序性 setValue 不触发滑杆交互信号,显式入栈
         m_angle->setValue(0);
     });
-    panel->addWidget(angleReset);
 
-    auto* rotRow = new QHBoxLayout;
-    auto* rotL = new QPushButton(qtTrId("左转 90°"), this);
-    auto* rotR = new QPushButton(qtTrId("右转 90°"), this);
-    rotL->setObjectName(QStringLiteral("cropRotL"));
-    rotR->setObjectName(QStringLiteral("cropRotR"));
-    rotRow->addWidget(rotL);
-    rotRow->addWidget(rotR);
-    panel->addLayout(rotRow);
-    auto* flipRow = new QHBoxLayout;
-    auto* flipH = new QPushButton(qtTrId("水平翻转"), this);
-    auto* flipV = new QPushButton(qtTrId("垂直翻转"), this);
-    flipH->setObjectName(QStringLiteral("cropFlipH"));
-    flipV->setObjectName(QStringLiteral("cropFlipV"));
-    flipRow->addWidget(flipH);
-    flipRow->addWidget(flipV);
-    panel->addLayout(flipRow);
+    // —— 旋转与翻转 ——
+    auto* rotSec = section(qtTrId("旋转与翻转"));
+    const QColor ink = palette().color(QPalette::ButtonText);
+    const auto iconButton = [rotSec, ink](const QString& text, const char* icon, const char* name) {
+        auto* b = new QPushButton(janus::ui::IconRepository::icon(QLatin1String(icon), ink, 13),
+                                  text, rotSec);
+        b->setObjectName(QLatin1String(name));
+        b->setAutoDefault(false);
+        return b;
+    };
+    auto* rotL  = iconButton(qtTrId("左转 90°"), "rotate-ccw", "cropRotL");
+    auto* rotR  = iconButton(qtTrId("右转 90°"), "rotate-cw", "cropRotR");
+    auto* flipH = iconButton(qtTrId("水平翻转"), "flip-h", "cropFlipH");
+    auto* flipV = iconButton(qtTrId("垂直翻转"), "flip-v", "cropFlipV");
+    auto* rotGrid = new QGridLayout;
+    rotGrid->setSpacing(6);
+    rotGrid->addWidget(rotL, 0, 0);
+    rotGrid->addWidget(rotR, 0, 1);
+    rotGrid->addWidget(flipH, 1, 0);
+    rotGrid->addWidget(flipV, 1, 1);
+    rotSec->addRow(QString(), rotGrid);
     const auto afterTransform = [this] { m_canvas->update(); refreshReadouts(); };
     connect(rotL,  &QPushButton::clicked, this, [this, afterTransform] { pushUndo(); m_model.rotateCounterClockwise(); afterTransform(); });
     connect(rotR,  &QPushButton::clicked, this, [this, afterTransform] { pushUndo(); m_model.rotateClockwise();        afterTransform(); });
@@ -310,50 +441,39 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     connect(flipV, &QPushButton::clicked, this, [this, afterTransform] { pushUndo(); m_model.flipVertical();           afterTransform(); });
 
     // —— 读数 ——
-    panel->addSpacing(8);
-    const auto addKv = [this, panel](const QString& key, QLabel*& val, const QString& name) {
-        auto* row = new QHBoxLayout;
-        row->addWidget(new QLabel(key, this));
-        row->addStretch(1);
-        val = new QLabel(this);
+    auto* readSec = section(qtTrId("读数"));
+    const auto addKv = [readSec, mono](const QString& key, QLabel*& val, const QString& name) {
+        val = new QLabel(readSec);
         val->setObjectName(name);
-        row->addWidget(val);
-        panel->addLayout(row);
+        val->setFont(mono);
+        val->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        readSec->addRow(key, val, 72);
     };
     addKv(qtTrId("裁剪区域"), m_kvArea,  QStringLiteral("cropKvArea"));
     addKv(qtTrId("比例"),     m_kvRatio, QStringLiteral("cropKvRatio"));
     addKv(qtTrId("校正角"),   m_kvAngle, QStringLiteral("cropKvAngle"));
     addKv(qtTrId("占原图"),   m_kvPct,   QStringLiteral("cropKvPct"));
-    panel->addStretch(1);
 
-    // —— 页脚 ——
-    auto* footer = new QHBoxLayout;
-    auto* undoBtn = new QPushButton(qtTrId("撤销"), this);
+    // —— 统一底栏 ——
+    auto* footer = new janus::ui::EditFooter(this);
+    root->addWidget(footer);
+    QPushButton* undoBtn = footer->undoButton();
     undoBtn->setObjectName(QStringLiteral("cropUndo"));
     undoBtn->setShortcut(QKeySequence::Undo);
-    auto* redoBtn = new QPushButton(qtTrId("重做"), this);
+    QPushButton* redoBtn = footer->redoButton();
     redoBtn->setObjectName(QStringLiteral("cropRedo"));
     redoBtn->setShortcut(QKeySequence::Redo);
-    footer->addWidget(undoBtn);
-    footer->addWidget(redoBtn);
     connect(undoBtn, &QPushButton::clicked, this, [this] { undoStep(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redoStep(); });
-    auto* resetAll = new QPushButton(qtTrId("重置全部"), this);
+    QPushButton* resetAll = footer->resetButton();
     resetAll->setObjectName(QStringLiteral("cropResetAll"));
-    auto* cancel = new QPushButton(qtTrId("取消"), this);
+    QPushButton* cancel = footer->cancelButton();
     cancel->setObjectName(QStringLiteral("cropCancel"));
     // B3 apply-more:应用后由插件发 save-as.requested 进入另存为流程。
-    auto* applySaveAs = new QPushButton(qtTrId("应用并另存为…"), this);
+    QPushButton* applySaveAs = footer->applySaveAsButton();
     applySaveAs->setObjectName(QStringLiteral("cropApplySaveAs"));
-    auto* apply = new QPushButton(qtTrId("应用裁剪"), this);
+    QPushButton* apply = footer->applyButton();
     apply->setObjectName(QStringLiteral("cropApply"));
-    apply->setDefault(true);
-    footer->addWidget(resetAll);
-    footer->addStretch(1);
-    footer->addWidget(cancel);
-    footer->addWidget(applySaveAs);
-    footer->addWidget(apply);
-    root->addLayout(footer);
     connect(resetAll, &QPushButton::clicked, this, [this] { resetAll_impl_pushed(); });
     connect(cancel,   &QPushButton::clicked, this, &QDialog::reject);
     connect(apply,    &QPushButton::clicked, this, [this] { applyAndAccept(); });
@@ -394,6 +514,7 @@ void CropRotateDialog::refreshReadouts() {
     m_kvRatio->setText(m_model.ratioText());
     m_kvAngle->setText(m_model.angleText());
     m_kvPct->setText(QStringLiteral("%1 %").arg(m_model.areaPercent()));
+    if (m_panel) m_panel->setSub(m_model.ratioLocked() ? m_model.ratioText() : qtTrId("自由"));
 }
 
 void CropRotateDialog::pushUndo() {

@@ -21,7 +21,6 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QImage>
 #include <QMenu>
@@ -120,9 +119,9 @@ void ColorAdjustPluginUiTest::dialogAppliesAdjustmentAndResetIsNoop() {
     QVERIFY2(painted, "直方图控件未绘制任何柱条");
 
     brightness->setValue(40);
-    auto* buttons = dlg->findChild<QDialogButtonBox*>();
+    auto* buttons = dlg->findChild<QPushButton*>(QStringLiteral("editApply"));
     QVERIFY(buttons);
-    buttons->button(QDialogButtonBox::Ok)->click();
+    buttons->click();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().pixelColor(32, 24),
                               QColor(151, 151, 151), 5000);
 
@@ -139,9 +138,9 @@ void ColorAdjustPluginUiTest::dialogAppliesAdjustmentAndResetIsNoop() {
     b2->setValue(-80);
     reset->click();
     QCOMPARE(b2->value(), 0);
-    auto* buttons2 = dlg2->findChild<QDialogButtonBox*>();
+    auto* buttons2 = dlg2->findChild<QPushButton*>(QStringLiteral("editApply"));
     QVERIFY(buttons2);
-    buttons2->button(QDialogButtonBox::Ok)->click();
+    buttons2->click();
     QTest::qWait(200);
     QCOMPARE(edit->currentImage().pixelColor(32, 24), QColor(151, 151, 151));
 

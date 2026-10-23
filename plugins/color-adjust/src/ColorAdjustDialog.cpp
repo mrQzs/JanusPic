@@ -3,22 +3,29 @@
 #include "CurveEditor.h"
 #include "HistogramWidget.h"
 #include "janus/core/Precision.h"   // 16e:预览基图显式降 8(设计 D4)
+#include "janus/ui/EditToolKit.h"
+#include "janus/ui/JanusSlider.h"
+#include <QButtonGroup>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QComboBox>
-#include <QDialogButtonBox>
-#include <QFormLayout>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
+#include <QLocale>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSlider>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace {
 
@@ -64,6 +71,18 @@ color_adjust::Params paramsFromJson(const QString& json) {
     return p;
 }
 
+// 读数:带符号整数(负号用 U+2212,与设计一致),0 不带符号。
+QString signedText(int v) {
+    if (v > 0) return QStringLiteral("+%1").arg(v);
+    if (v < 0) return QStringLiteral("−%1").arg(-v);
+    return QStringLiteral("0");
+}
+
+bool trivialCurve(const color_adjust::CurvePoints& pts) {
+    return pts.isEmpty()
+        || (pts.size() == 2 && pts.first() == QPointF(0, 0) && pts.last() == QPointF(1, 1));
+}
+
 }  // namespace
 
 ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
@@ -73,40 +92,126 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
       m_save(std::move(saver)), m_list(std::move(lister)), m_read(std::move(reader)) {
     setObjectName(QStringLiteral("colorAdjustDialog"));
     setWindowTitle(qtTrId("调色"));
+    resize(1280, 820);
+    setMinimumSize(1000, 640);
 
-    // 预览缩略基图：实时预览只在小图上跑管线（规格的缩略路径）。
+    // 预览缩略基图：实时预览只在缩略图上跑管线（规格的缩略路径）。
     // 16e(设计 D4):预览显式降 8——高位深源若直通会让 apply 走 16-bit
     // 分支(65536 级 LUT 每次重建),防抖预览无谓变慢;「应用」时仍以全尺寸
-    // 高位深原帧走 16-bit 管线,精度不受预览影响。
-    m_previewBase = source.width() > 360 || source.height() > 240
-        ? source.scaled(360, 240, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    // 高位深原帧走 16-bit 管线,精度不受预览影响。B6-03 工作台画布更大,
+    // 缩略上限放到 720×480(仍在 200ms 防抖内算完)。
+    m_previewBase = source.width() > 720 || source.height() > 480
+        ? source.scaled(720, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
     if (janus::core::isDeepColor(m_previewBase))
         m_previewBase = m_previewBase.convertToFormat(QImage::Format_ARGB32);
 
-    auto* layout = new QVBoxLayout(this);
-    auto* form = new QFormLayout;
-    m_brightness  = addSlider(form, qtTrId("亮度"),   QStringLiteral("caBrightness"), -100, 100, 0);
-    m_contrast    = addSlider(form, qtTrId("对比度"), QStringLiteral("caContrast"),     50, 200, 100);
-    m_gamma       = addSlider(form, QStringLiteral("Gamma"),  QStringLiteral("caGamma"),        10, 500, 100);
-    m_saturation  = addSlider(form, qtTrId("饱和度"), QStringLiteral("caSaturation"),    0, 300, 100);
-    m_temperature = addSlider(form, qtTrId("色温"),   QStringLiteral("caTemperature"), -100, 100, 0);
-    m_tint        = addSlider(form, qtTrId("色调"),   QStringLiteral("caTint"),        -100, 100, 0);
-    m_shadows     = addSlider(form, qtTrId("阴影"),   QStringLiteral("caShadows"),     -100, 100, 0);
-    m_highlights  = addSlider(form, qtTrId("高光"),   QStringLiteral("caHighlights"),  -100, 100, 0);
-    m_whites      = addSlider(form, qtTrId("白色"),   QStringLiteral("caWhites"),      -100, 100, 0);
-    m_blacks      = addSlider(form, qtTrId("黑色"),   QStringLiteral("caBlacks"),      -100, 100, 0);
-    m_clarity     = addSlider(form, qtTrId("清晰度"), QStringLiteral("caClarity"),     -100, 100, 0);
-    m_vibrance    = addSlider(form, qtTrId("自然饱和度"), QStringLiteral("caVibrance"), -100, 100, 0);
-    m_sharpen     = addSlider(form, qtTrId("锐化"),   QStringLiteral("caSharpen"),        0, 100, 0);
-    m_denoise     = addSlider(form, qtTrId("降噪"),   QStringLiteral("caDenoise"),        0, 100, 0);
-    layout->addLayout(form);
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    auto* body = new QHBoxLayout;
+    body->setContentsMargins(0, 0, 0, 0);
+    body->setSpacing(0);
+    root->addLayout(body, 1);
 
-    // ---- 白平衡:预设下拉 + 吸管取中性灰(点击预览) ----
-    auto* wbRow = new QHBoxLayout;
-    wbRow->addWidget(new QLabel(qtTrId("白平衡:"), this));
-    m_wbPresetBox = new QComboBox(this);
+    // ── 画布:预览居中,左上对比胶囊(溢出 / 对比时挂说明胶囊) ──
+    auto* stage = new QFrame(this);
+    stage->setObjectName(QStringLiteral("editStage"));
+    auto* stageLay = new QVBoxLayout(stage);
+    stageLay->setContentsMargins(24, 56, 24, 24);
+    m_preview = new QLabel(stage);
+    m_preview->setObjectName(QStringLiteral("caPreview"));
+    m_preview->setMinimumSize(240, 160);
+    m_preview->setAlignment(Qt::AlignCenter);
+    stageLay->addWidget(m_preview, 1);
+    m_preview->installEventFilter(this);   // 白平衡吸管取样
+    m_compare = new janus::ui::CompareSegment(
+        {QStringLiteral("caViewBefore"), QStringLiteral("caViewCompare"),
+         QStringLiteral("caViewAfter")}, stage);
+    connect(m_compare, &janus::ui::CompareSegment::currentChanged, this, [this](int i) {
+        m_viewMode = i;
+        updatePreview();
+    });
+    body->addWidget(stage, 1);
+
+    m_panel = new janus::ui::EditPanel(this);
+    m_panel->setFixedWidth(360);
+    m_panel->setHeader(qtTrId("调色"));
+    body->addWidget(m_panel);
+    const auto section = [this](const QString& title, bool open) {
+        auto* s = new janus::ui::EditSection(title, m_panel);
+        s->setCollapsible(true);
+        s->setExpanded(open);
+        m_panel->addSection(s);
+        return s;
+    };
+    const Format fmtSigned = [](int v) { return signedText(v); };
+    const Format fmtFromHundred = [](int v) { return signedText(v - 100); };
+    const Format fmtPlain = [](int v) { return QString::number(v); };
+
+    // ---- 预设:内置 chips + 我的预设(下拉 + 应用)+ 存为预设 ----
+    auto* presetSec = section(qtTrId("预设"), true);
+    auto* chipsHost = new QWidget(presetSec);
+    auto* chipsFlow = new janus::ui::EditFlowLayout(chipsHost);
+    const auto builtins = color_adjust::builtinPresets();
+    for (int i = 0; i < builtins.size(); ++i) {
+        QPushButton* chip = janus::ui::makeEditChip(builtins[i].name, chipsHost);
+        chip->setObjectName(QStringLiteral("caPresetChip%1").arg(i));
+        chip->setCheckable(false);
+        connect(chip, &QPushButton::clicked, this, [this, i]() {
+            setParams(color_adjust::builtinPresets()[i].params);
+        });
+        chipsFlow->addWidget(chip);
+    }
+    QPushButton* savePresetBtn = janus::ui::makeEditChip(qtTrId("+ 存为预设…"), chipsHost);
+    savePresetBtn->setObjectName(QStringLiteral("caSavePreset"));
+    savePresetBtn->setCheckable(false);
+    chipsFlow->addWidget(savePresetBtn);
+    presetSec->addWidget(chipsHost);
+    auto* mineLay = new QHBoxLayout;
+    mineLay->setSpacing(6);
+    m_presets = new QComboBox(presetSec);
+    m_presets->setObjectName(QStringLiteral("caPresets"));
+    auto* applyPresetBtn = new QPushButton(qtTrId("应用"), presetSec);
+    applyPresetBtn->setObjectName(QStringLiteral("caApplyPreset"));
+    applyPresetBtn->setAutoDefault(false);
+    applyPresetBtn->setToolTip(qtTrId("应用预设"));
+    mineLay->addWidget(m_presets, 1);
+    mineLay->addWidget(applyPresetBtn);
+    presetSec->addRow(qtTrId("我的"), mineLay);
+    m_presets->setAccessibleName(qtTrId("我的预设"));
+
+    // ---- 直方图 + 溢出提示(J) ----
+    auto* histSec = section(qtTrId("直方图"), true);
+    m_histogram = new HistogramWidget(histSec);
+    m_histogram->setObjectName(QStringLiteral("caHistogram"));
+    m_histogram->setFixedHeight(86);
+    m_histogram->setMinimumWidth(200);
+    histSec->addWidget(m_histogram);
+    m_clipToggle = new janus::ui::EditSwitch(QStringLiteral("J"), histSec);
+    m_clipToggle->setObjectName(QStringLiteral("caClipToggle"));
+    m_clipToggle->setToolTip(qtTrId("在画面上标出溢出区域：红 = 高光，蓝 = 暗部 (J)"));
+    histSec->addRow(qtTrId("溢出提示"), m_clipToggle, 72);
+    connect(m_clipToggle, &QCheckBox::toggled, this, [this](bool on) {
+        m_clipToggle->setText(on ? qtTrId("红 = 高光 · 蓝 = 暗部") : QStringLiteral("J"));
+        updatePreview();
+    });
+    auto* clipKey = new QShortcut(QKeySequence(Qt::Key_J), this);
+    connect(clipKey, &QShortcut::activated, m_clipToggle, &QCheckBox::toggle);
+    m_clipReadout = new QLabel(qtTrId("无溢出"), histSec);
+    m_clipReadout->setObjectName(QStringLiteral("caClipReadout"));
+    m_clipReadout->setProperty("janusRole", QStringLiteral("rowDesc"));
+    histSec->addWidget(m_clipReadout);
+
+    // ---- 白平衡:色温 / 色调 + 预设 + 吸管 ----
+    m_wbSec = section(qtTrId("白平衡"), true);
+    m_temperature = addSlider(m_wbSec, qtTrId("色温"), QStringLiteral("caTemperature"), -100, 100, 0, fmtSigned);
+    m_tint        = addSlider(m_wbSec, qtTrId("色调"), QStringLiteral("caTint"),        -100, 100, 0, fmtSigned);
+    auto* wbLay = new QHBoxLayout;
+    wbLay->setSpacing(6);
+    m_wbPresetBox = new QComboBox(m_wbSec);
     m_wbPresetBox->setObjectName(QStringLiteral("caWbPreset"));
+    m_wbPresetBox->setAccessibleName(qtTrId("白平衡预设"));
     m_wbPresetBox->addItem(qtTrId("自定义"));
     for (const auto& wp : color_adjust::wbPresets())
         m_wbPresetBox->addItem(wp.name);
@@ -122,101 +227,112 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
             }
         }
     });
-    m_wbPick = new QPushButton(qtTrId("吸管"), this);
+    m_wbPick = new QPushButton(qtTrId("吸管"), m_wbSec);
     m_wbPick->setObjectName(QStringLiteral("caWbPick"));
     m_wbPick->setCheckable(true);
     m_wbPick->setToolTip(qtTrId("点击预览中的中性灰区域取样"));
     m_wbPick->setAutoDefault(false);
-    connect(m_wbPick, &QPushButton::toggled, this,
-            [this](bool on) { m_pickArmed = on; });
-    wbRow->addWidget(m_wbPresetBox, 1);
-    wbRow->addWidget(m_wbPick);
-    layout->addLayout(wbRow);
+    connect(m_wbPick, &QPushButton::toggled, this, [this](bool on) {
+        m_pickArmed = on;
+        m_preview->setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+    });
+    wbLay->addWidget(m_wbPresetBox, 1);
+    wbLay->addWidget(m_wbPick);
+    m_wbSec->addRow(qtTrId("预设"), wbLay);
 
-    // ---- 色调曲线:通道段 + 编辑器 ----
-    auto* curveRow = new QHBoxLayout;
-    curveRow->addWidget(new QLabel(qtTrId("色调曲线:"), this));
+    // ---- 基本 ----
+    m_basicSec = section(qtTrId("基本"), true);
+    m_brightness = addSlider(m_basicSec, qtTrId("亮度"),   QStringLiteral("caBrightness"), -100, 100, 0, fmtSigned);
+    m_contrast   = addSlider(m_basicSec, qtTrId("对比度"), QStringLiteral("caContrast"),     50, 200, 100, fmtFromHundred, false);
+    m_gamma      = addSlider(m_basicSec, QStringLiteral("Gamma"), QStringLiteral("caGamma"), 10, 500, 100,
+                             [](int v) { return QString::number(v / 100.0, 'f', 2); }, false);
+    m_highlights = addSlider(m_basicSec, qtTrId("高光"),   QStringLiteral("caHighlights"), -100, 100, 0, fmtSigned);
+    m_shadows    = addSlider(m_basicSec, qtTrId("阴影"),   QStringLiteral("caShadows"),    -100, 100, 0, fmtSigned);
+    m_whites     = addSlider(m_basicSec, qtTrId("白色"),   QStringLiteral("caWhites"),     -100, 100, 0, fmtSigned);
+    m_blacks     = addSlider(m_basicSec, qtTrId("黑色"),   QStringLiteral("caBlacks"),     -100, 100, 0, fmtSigned);
+
+    // ---- 色彩 / 细节(默认折叠,标题右侧写已调的项) ----
+    m_colorSec = section(qtTrId("色彩"), false);
+    m_vibrance   = addSlider(m_colorSec, qtTrId("自然饱和度"), QStringLiteral("caVibrance"), -100, 100, 0, fmtSigned);
+    m_saturation = addSlider(m_colorSec, qtTrId("饱和度"), QStringLiteral("caSaturation"), 0, 300, 100, fmtFromHundred, false);
+    m_detailSec = section(qtTrId("细节"), false);
+    m_clarity = addSlider(m_detailSec, qtTrId("清晰度"), QStringLiteral("caClarity"), -100, 100, 0, fmtSigned);
+    m_sharpen = addSlider(m_detailSec, qtTrId("锐化"),   QStringLiteral("caSharpen"),    0, 100, 0, fmtPlain, false);
+    m_denoise = addSlider(m_detailSec, qtTrId("降噪"),   QStringLiteral("caDenoise"),    0, 100, 0, fmtPlain, false);
+
+    // ---- 色调曲线:通道分段 + 编辑器 ----
+    m_curveSec = section(qtTrId("色调曲线"), false);
     const struct { QString text; QColor color; } kChannels[] = {
         {QStringLiteral("RGB"), QColor(0xe8, 0xea, 0xee)},
         {QStringLiteral("R"),   QColor(0xe8, 0x48, 0x3c)},
         {QStringLiteral("G"),   QColor(0x36, 0xb3, 0x7e)},
         {QStringLiteral("B"),   QColor(0x3b, 0x82, 0xf6)},
     };
-    for (int i = 0; i < 4; ++i) {
-        auto* seg = new QPushButton(kChannels[i].text, this);
-        seg->setObjectName(QStringLiteral("caCurveChan%1").arg(i));
-        seg->setCheckable(true);
-        seg->setChecked(i == 0);
-        seg->setAutoDefault(false);
-        const QColor col = kChannels[i].color;
-        connect(seg, &QPushButton::clicked, this, [this, i, col]() {
-            m_curveChannel = i;
-            for (int k = 0; k < m_curveSeg.size(); ++k)
-                m_curveSeg[k]->setChecked(k == i);
-            m_curve->setCurveColor(col);
-            m_curve->setPoints(m_curves[size_t(i)]);
-        });
-        m_curveSeg.push_back(seg);
-        curveRow->addWidget(seg);
-    }
-    auto* curveReset = new QPushButton(qtTrId("重置曲线"), this);
+    auto* chanSeg = new janus::ui::EditSegment(
+        {kChannels[0].text, kChannels[1].text, kChannels[2].text, kChannels[3].text},
+        {QStringLiteral("caCurveChan0"), QStringLiteral("caCurveChan1"),
+         QStringLiteral("caCurveChan2"), QStringLiteral("caCurveChan3")}, m_curveSec);
+    for (int i = 0; i < 4; ++i) m_curveSeg.push_back(chanSeg->button(i));
+    auto* curveReset = new QPushButton(qtTrId("重置曲线"), m_curveSec);
     curveReset->setObjectName(QStringLiteral("caCurveReset"));
     curveReset->setAutoDefault(false);
-    curveRow->addStretch(1);
-    curveRow->addWidget(curveReset);
-    layout->addLayout(curveRow);
-    m_curve = new color_adjust::CurveEditor(this);
+    auto* chanLay = new QHBoxLayout;
+    chanLay->setSpacing(6);
+    chanLay->addWidget(chanSeg, 1);
+    chanLay->addWidget(curveReset);
+    m_curveSec->addRow(qtTrId("通道"), chanLay, 40);
+    m_curve = new color_adjust::CurveEditor(m_curveSec);
     m_curve->setObjectName(QStringLiteral("caCurve"));
+    m_curveSec->addWidget(m_curve);
     for (auto& c : m_curves) c = {QPointF(0, 0), QPointF(1, 1)};
+    std::array<QColor, 4> chanColors{};
+    for (int i = 0; i < 4; ++i) chanColors[size_t(i)] = kChannels[i].color;
+    connect(chanSeg, &janus::ui::EditSegment::currentChanged, this, [this, chanColors](int i) {
+        m_curveChannel = i;
+        m_curve->setCurveColor(chanColors[size_t(i)]);
+        m_curve->setPoints(m_curves[size_t(i)]);
+    });
     connect(m_curve, &color_adjust::CurveEditor::curveChanged, this,
             [this](const color_adjust::CurvePoints& pts) {
         m_curves[size_t(m_curveChannel)] = pts;
         schedulePreview();
     });
-    connect(curveReset, &QPushButton::clicked, this,
-            [this]() { m_curve->reset(); });
-    layout->addWidget(m_curve);
+    connect(curveReset, &QPushButton::clicked, this, [this]() { m_curve->reset(); });
 
-    // ---- HSL / 颜色:8 域 chips + 三滑杆 ----
-    auto* hslRow = new QHBoxLayout;
-    hslRow->addWidget(new QLabel(QStringLiteral("HSL:"), this));
-    const QColor kHslColors[8] = {
-        QColor(0xe8, 0x48, 0x3c), QColor(0xf2, 0xa9, 0x3b),
-        QColor(0xf2, 0xc3, 0x4a), QColor(0x36, 0xb3, 0x7e),
-        QColor(0x2e, 0xa8, 0xd8), QColor(0x3b, 0x82, 0xf6),
-        QColor(0x8b, 0x5c, 0xf6), QColor(0xd6, 0x49, 0x9b)};
+    // ---- HSL:8 色域 + 色相 / 饱和 / 明度 ----
+    m_hslSec = section(QStringLiteral("HSL"), false);
+    const struct { QRgb rgb; const char* name; } kHsl[8] = {
+        {0xe8483c, QT_TRID_NOOP("红")}, {0xf2a93b, QT_TRID_NOOP("橙")},
+        {0xf2c34a, QT_TRID_NOOP("黄")}, {0x36b37e, QT_TRID_NOOP("绿")},
+        {0x2ea8d8, QT_TRID_NOOP("青")}, {0x3b82f6, QT_TRID_NOOP("蓝")},
+        {0x8b5cf6, QT_TRID_NOOP("紫")}, {0xd6499b, QT_TRID_NOOP("洋红")}};
+    auto* hslLay = new QHBoxLayout;
+    hslLay->setSpacing(0);
+    auto* hslGroup = new QButtonGroup(this);
+    hslGroup->setExclusive(true);
     for (int i = 0; i < 8; ++i) {
-        auto* chip = new QPushButton(this);
+        auto* chip = new janus::ui::EditSwatch(QColor(kHsl[i].rgb), qtTrId(kHsl[i].name), m_hslSec);
         chip->setObjectName(QStringLiteral("caHsl%1").arg(i));
-        chip->setCheckable(true);
-        chip->setChecked(i == 0);
-        chip->setFixedSize(22, 22);
-        chip->setAutoDefault(false);
-        chip->setStyleSheet(QStringLiteral(
-            "QPushButton{background:%1;border-radius:11px;border:1px solid #666;}"
-            "QPushButton:checked{border:2px solid #d6499b;}")
-                                .arg(kHslColors[i].name()));
-        connect(chip, &QPushButton::clicked, this, [this, i]() {
-            m_hslIndex = i;
-            for (int k = 0; k < m_hslChips.size(); ++k)
-                m_hslChips[k]->setChecked(k == i);
-            const QSignalBlocker bh(m_hslHue), bs(m_hslSat), bl(m_hslLum);
-            m_hslHue->setValue(m_hslState[size_t(i)].hue);
-            m_hslSat->setValue(m_hslState[size_t(i)].saturation);
-            m_hslLum->setValue(m_hslState[size_t(i)].lightness);
-        });
+        hslGroup->addButton(chip, i);
         m_hslChips.push_back(chip);
-        hslRow->addWidget(chip);
+        hslLay->addWidget(chip);
     }
-    hslRow->addStretch(1);
-    layout->addLayout(hslRow);
-    auto* hslForm = new QFormLayout;
-    m_hslHue = addSlider(hslForm, qtTrId("色相"),
-                         QStringLiteral("caHslHue"), -100, 100, 0);
-    m_hslSat = addSlider(hslForm, qtTrId("饱和"),
-                         QStringLiteral("caHslSat"), -100, 100, 0);
-    m_hslLum = addSlider(hslForm, qtTrId("明度"),
-                         QStringLiteral("caHslLum"), -100, 100, 0);
+    hslLay->addStretch(1);
+    m_hslChips.first()->setChecked(true);
+    m_hslSec->addRow(qtTrId("颜色"), hslLay);
+    m_hslHue = addSlider(m_hslSec, qtTrId("色相"), QStringLiteral("caHslHue"), -100, 100, 0, fmtSigned);
+    m_hslSat = addSlider(m_hslSec, qtTrId("饱和"), QStringLiteral("caHslSat"), -100, 100, 0, fmtSigned);
+    m_hslLum = addSlider(m_hslSec, qtTrId("明度"), QStringLiteral("caHslLum"), -100, 100, 0, fmtSigned);
+    connect(hslGroup, &QButtonGroup::idClicked, this, [this](int i) {
+        m_hslIndex = i;
+        const QSignalBlocker bh(m_hslHue), bs(m_hslSat), bl(m_hslLum);
+        m_hslHue->setValue(m_hslState[size_t(i)].hue);
+        m_hslSat->setValue(m_hslState[size_t(i)].saturation);
+        m_hslLum->setValue(m_hslState[size_t(i)].lightness);
+        for (const Readout& r : m_readouts)
+            if (r.slider == m_hslHue || r.slider == m_hslSat || r.slider == m_hslLum)
+                r.label->setText(r.format(r.slider->value()));
+    });
     const auto syncHsl = [this]() {
         auto& st = m_hslState[size_t(m_hslIndex)];
         st.hue = m_hslHue->value();
@@ -226,107 +342,37 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     connect(m_hslHue, &QSlider::valueChanged, this, syncHsl);
     connect(m_hslSat, &QSlider::valueChanged, this, syncHsl);
     connect(m_hslLum, &QSlider::valueChanged, this, syncHsl);
-    layout->addLayout(hslForm);
 
-    // ---- 内置预设 chips(设计 8 项) ----
-    auto* chipsRow = new QHBoxLayout;
-    chipsRow->addWidget(new QLabel(qtTrId("内置预设:"), this));
-    const auto builtins = color_adjust::builtinPresets();
-    for (int i = 0; i < builtins.size(); ++i) {
-        auto* chip = new QPushButton(builtins[i].name, this);
-        chip->setObjectName(QStringLiteral("caPresetChip%1").arg(i));
-        chip->setAutoDefault(false);
-        connect(chip, &QPushButton::clicked, this, [this, i]() {
-            setParams(color_adjust::builtinPresets()[i].params);
-        });
-        chipsRow->addWidget(chip);
-    }
-    chipsRow->addStretch(1);
-    layout->addLayout(chipsRow);
-
-    // 片10a:三态对比段选(设计 .cmp-seg:原图/对比/结果;对比=左原右调
-    // 中缝分割,Convert P22 同款)。
-    auto* segRow = new QHBoxLayout;
-    const QStringList segLabels{qtTrId("原图"), qtTrId("对比"),
-                                qtTrId("结果")};
-    const QStringList segNames{QStringLiteral("caViewBefore"),
-                               QStringLiteral("caViewCompare"),
-                               QStringLiteral("caViewAfter")};
-    for (int i = 0; i < 3; ++i) {
-        auto* b = new QPushButton(segLabels[i], this);
-        b->setObjectName(segNames[i]);
-        b->setCheckable(true);
-        b->setChecked(i == m_viewMode);
-        b->setAutoDefault(false);
-        connect(b, &QPushButton::clicked, this, [this, i]() {
-            m_viewMode = i;
-            for (int k = 0; k < m_viewSeg.size(); ++k)
-                m_viewSeg[k]->setChecked(k == i);
-            updatePreview();
-        });
-        m_viewSeg.push_back(b);
-        segRow->addWidget(b);
-    }
-    segRow->addStretch(1);
-    layout->addLayout(segRow);
-
-    m_preview = new QLabel(this);
-    m_preview->setObjectName(QStringLiteral("caPreview"));
-    m_preview->setMinimumSize(240, 160);
-    m_preview->setAlignment(Qt::AlignCenter);
-    m_preview->setFrameShape(QFrame::StyledPanel);
-    layout->addWidget(m_preview);
-
-    m_histogram = new HistogramWidget(this);
-    m_histogram->setObjectName(QStringLiteral("caHistogram"));
-    layout->addWidget(m_histogram);
-    m_clipReadout = new QLabel(qtTrId("无溢出"), this);
-    m_clipReadout->setObjectName(QStringLiteral("caClipReadout"));
-    layout->addWidget(m_clipReadout);
-    m_preview->installEventFilter(this);   // 白平衡吸管取样
-
-    auto* presetRow = new QHBoxLayout;
-    // 片10a:参数级撤销/重做(设计底栏;快照在 debounce 超时统一记录)。
-    auto* undoBtn = new QPushButton(qtTrId("撤销"), this);
+    // ---- 统一底栏:参数级撤销 / 重做(快照在防抖超时统一记录)、重置 ----
+    auto* footer = new janus::ui::EditFooter(this);
+    root->addWidget(footer);
+    QPushButton* undoBtn = footer->undoButton();
     undoBtn->setObjectName(QStringLiteral("caUndo"));
-    auto* redoBtn = new QPushButton(qtTrId("重做"), this);
+    QPushButton* redoBtn = footer->redoButton();
     redoBtn->setObjectName(QStringLiteral("caRedo"));
+    QPushButton* resetBtn = footer->resetButton();
+    resetBtn->setObjectName(QStringLiteral("caReset"));
+    QPushButton* applySaveAs = footer->applySaveAsButton();
+    applySaveAs->setObjectName(QStringLiteral("caApplySaveAs"));
     connect(undoBtn, &QPushButton::clicked, this, [this] { undo(); });
     connect(redoBtn, &QPushButton::clicked, this, [this] { redo(); });
-    presetRow->addWidget(undoBtn);
-    presetRow->addWidget(redoBtn);
-    m_presets = new QComboBox(this);
-    m_presets->setObjectName(QStringLiteral("caPresets"));
-    auto* applyPresetBtn = new QPushButton(qtTrId("应用预设"), this);
-    auto* savePresetBtn  = new QPushButton(qtTrId("存为预设..."), this);
-    auto* resetBtn       = new QPushButton(qtTrId("一键复位"), this);
-    applyPresetBtn->setObjectName(QStringLiteral("caApplyPreset"));
-    savePresetBtn->setObjectName(QStringLiteral("caSavePreset"));
-    resetBtn->setObjectName(QStringLiteral("caReset"));
-    presetRow->addWidget(new QLabel(qtTrId("预设:"), this));
-    presetRow->addWidget(m_presets, /*stretch=*/1);
-    presetRow->addWidget(applyPresetBtn);
-    presetRow->addWidget(savePresetBtn);
-    presetRow->addWidget(resetBtn);
-    layout->addLayout(presetRow);
-
-    auto* buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    auto* undoKey = new QShortcut(QKeySequence::Undo, this);
+    connect(undoKey, &QShortcut::activated, this, [this] { undo(); });
+    auto* redoKey = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Y")), this);
+    connect(redoKey, &QShortcut::activated, this, [this] { redo(); });
+    connect(footer->cancelButton(), &QPushButton::clicked, this, &QDialog::reject);
+    connect(footer->applyButton(), &QPushButton::clicked, this, [this] {
+        m_saveAsRequested = false;
+        accept();
+    });
     // B3 apply-more:应用后由插件发 save-as.requested 进入另存为流程。
-    auto* applySaveAs = buttons->addButton(qtTrId("应用并另存为…"),
-                                           QDialogButtonBox::ActionRole);
-    applySaveAs->setObjectName(QStringLiteral("caApplySaveAs"));
     connect(applySaveAs, &QPushButton::clicked, this, [this] {
         m_saveAsRequested = true;
         accept();
     });
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttons);
 
     // 滑杆交互不能让 Enter 被 autoDefault 按钮抢走（收藏夹面板同款教训）。
-    for (QPushButton* btn : {applyPresetBtn, savePresetBtn, resetBtn,
-                             undoBtn, redoBtn}) {
+    for (QPushButton* btn : {applyPresetBtn, savePresetBtn, curveReset, m_wbPick}) {
         btn->setAutoDefault(false);
         btn->setDefault(false);
     }
@@ -389,16 +435,34 @@ void ColorAdjustDialog::redo() {
     setParams(paramsFromJson(m_undoStack[m_undoIndex]));
 }
 
-QSlider* ColorAdjustDialog::addSlider(QFormLayout* form, const QString& label,
+QSlider* ColorAdjustDialog::addSlider(janus::ui::EditSection* section, const QString& label,
                                       const QString& objectName,
-                                      int min, int max, int value) {
-    auto* slider = new QSlider(Qt::Horizontal, this);
+                                      int min, int max, int value,
+                                      Format format, bool bipolar) {
+    auto* slider = new janus::ui::JanusSlider(Qt::Horizontal, section);
+    slider->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    slider->setBipolar(bipolar);
     slider->setObjectName(objectName);
     slider->setRange(min, max);
     slider->setValue(value);
-    slider->setMinimumWidth(220);
-    connect(slider, &QSlider::valueChanged, this, [this]() { schedulePreview(); });
-    form->addRow(label + QStringLiteral(":"), slider);
+    auto* readout = new QLabel(format(value), section);
+    QFont mono = readout->font();
+    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                      QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+    mono.setPixelSize(12);
+    readout->setFont(mono);
+    readout->setFixedWidth(46);
+    readout->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    auto* row = new QHBoxLayout;
+    row->addWidget(slider, 1);
+    row->addWidget(readout);
+    section->addRow(label, row, 64);
+    slider->setAccessibleName(label);
+    m_readouts.push_back({slider, readout, format});
+    connect(slider, &QSlider::valueChanged, this, [this, readout, format](int v) {
+        readout->setText(format(v));
+        schedulePreview();
+    });
     return slider;
 }
 
@@ -467,6 +531,8 @@ void ColorAdjustDialog::setParams(const color_adjust::Params& p) {
     m_curves[3] = p.curveB.isEmpty()
         ? color_adjust::CurvePoints{QPointF(0, 0), QPointF(1, 1)} : p.curveB;
     if (m_curve) m_curve->setPoints(m_curves[size_t(m_curveChannel)]);
+    // 信号被挡住了,滑杆读数在这里统一刷新。
+    for (const Readout& r : m_readouts) r.label->setText(r.format(r.slider->value()));
     schedulePreview();
 }
 
@@ -510,7 +576,42 @@ void ColorAdjustDialog::schedulePreview() {
 
 void ColorAdjustDialog::updatePreview() {
     if (m_previewBase.isNull() || !m_preview) return;
-    const QImage after = color_adjust::apply(m_previewBase, params());
+    QImage after = color_adjust::apply(m_previewBase, params());
+    const QImage& stat = after.isNull() ? m_previewBase : after;
+    // 溢出读数:高光(>=254)/暗部(<=1) 像素占比超 0.5% 视为溢出。恒统计调色结果
+    // (与直方图同源),不随三态视图切换。开了「溢出提示」时顺手在结果上画斜纹。
+    const bool overlay = m_clipToggle && m_clipToggle->isChecked() && !after.isNull();
+    if (overlay) after = after.convertToFormat(QImage::Format_ARGB32);
+    qint64 hi = 0, lo = 0, n = 0;
+    for (int y = 0; y < stat.height(); ++y) {
+        const QRgb* row = reinterpret_cast<const QRgb*>(stat.constScanLine(y));
+        QRgb* out = overlay ? reinterpret_cast<QRgb*>(after.scanLine(y)) : nullptr;
+        for (int x = 0; x < stat.width(); ++x) {
+            const QRgb px = row[x];
+            const int mx = qMax(qRed(px), qMax(qGreen(px), qBlue(px)));
+            const int mn = qMin(qRed(px), qMin(qGreen(px), qBlue(px)));
+            const bool clipH = mx >= 254, clipL = mn <= 1;
+            if (clipH) ++hi;
+            if (clipL) ++lo;
+            ++n;
+            if (out && (clipH || clipL) && ((x + y) / 3) % 2 == 0)
+                out[x] = clipH ? qRgb(255, 40, 40) : qRgb(40, 110, 255);
+        }
+    }
+    m_clipHigh = n > 0 ? 100.0 * double(hi) / double(n) : 0.0;
+    m_clipLow = n > 0 ? 100.0 * double(lo) / double(n) : 0.0;
+    const bool clipHi = m_clipHigh > 0.5, clipLo = m_clipLow > 0.5;
+    if (m_clipReadout) {
+        if (!clipHi && !clipLo)
+            m_clipReadout->setText(qtTrId("无溢出"));
+        else if (clipHi && clipLo)
+            m_clipReadout->setText(qtTrId("高光/暗部溢出"));
+        else if (clipHi)
+            m_clipReadout->setText(qtTrId("高光溢出"));
+        else
+            m_clipReadout->setText(qtTrId("暗部溢出"));
+    }
+
     // 片10a 三态:0 原图 / 1 对比(左原右调+中缝) / 2 结果(Convert 同款)。
     QImage shown;
     if (m_viewMode == 0) {
@@ -524,39 +625,69 @@ void ColorAdjustDialog::updatePreview() {
         p.drawImage(QRect(half, 0, shown.width() - half, shown.height()),
                     after,
                     QRect(half, 0, shown.width() - half, shown.height()));
-        p.fillRect(half, 0, 1, shown.height(), QColor(255, 255, 255, 180));
+        p.fillRect(half - 1, 0, 2, shown.height(), Qt::white);
     }
     if (!shown.isNull()) {
         m_preview->setPixmap(QPixmap::fromImage(shown));
-        // 直方图/溢出恒统计调色结果(对比/原图态下仍反映当前参数)。
-        if (m_histogram) m_histogram->setImage(after.isNull() ? shown : after);
-        if (m_clipReadout) {
-            // 溢出读数:高光(>=254)/暗部(<=1) 像素占比超 0.5% 视为溢出。
-            // 恒统计调色结果(与直方图同源),不随三态视图切换。
-            const QImage& stat = after.isNull() ? shown : after;
-            qint64 hi = 0, lo = 0, n = 0;
-            for (int y = 0; y < stat.height(); ++y) {
-                const QRgb* row = reinterpret_cast<const QRgb*>(stat.constScanLine(y));
-                for (int x = 0; x < stat.width(); ++x) {
-                    const int mx = qMax(qRed(row[x]), qMax(qGreen(row[x]), qBlue(row[x])));
-                    const int mn = qMin(qRed(row[x]), qMin(qGreen(row[x]), qBlue(row[x])));
-                    if (mx >= 254) ++hi;
-                    if (mn <= 1) ++lo;
-                    ++n;
-                }
-            }
-            const bool clipHi = n > 0 && double(hi) / double(n) > 0.005;
-            const bool clipLo = n > 0 && double(lo) / double(n) > 0.005;
-            if (!clipHi && !clipLo)
-                m_clipReadout->setText(qtTrId("无溢出"));
-            else if (clipHi && clipLo)
-                m_clipReadout->setText(qtTrId("高光/暗部溢出"));
-            else if (clipHi)
-                m_clipReadout->setText(qtTrId("高光溢出"));
-            else
-                m_clipReadout->setText(qtTrId("暗部溢出"));
-        }
+        // 直方图恒统计调色结果(对比/原图态下仍反映当前参数)。
+        if (m_histogram) m_histogram->setImage(stat);
     }
+    if (m_compare) {
+        if (m_viewMode == 1)
+            m_compare->setNote(qtTrId("左原图 · 右结果"));
+        else if (overlay && (clipHi || clipLo))
+            m_compare->setNote(clipHi
+                ? qtTrId("高光 %1% 溢出 · 已在画面上标出").arg(QLocale().toString(m_clipHigh, 'f', 1))
+                : qtTrId("暗部 %1% 溢出 · 已在画面上标出").arg(QLocale().toString(m_clipLow, 'f', 1)));
+        else
+            m_compare->setNote(QString());
+    }
+    updateSummaries();
+}
+
+void ColorAdjustDialog::updateSummaries() {
+    if (!m_panel) return;
+    const color_adjust::Params p = params();
+    struct Item { janus::ui::EditSection* sec; QString name; int delta; };
+    const Item items[] = {
+        {m_wbSec, qtTrId("色温"), p.temperature},
+        {m_wbSec, qtTrId("色调"), p.tint},
+        {m_basicSec, qtTrId("亮度"), p.brightness},
+        {m_basicSec, qtTrId("对比度"), int(std::lround(p.contrast * 100)) - 100},
+        {m_basicSec, QStringLiteral("Gamma"), int(std::lround(p.gamma * 100)) - 100},
+        {m_basicSec, qtTrId("高光"), p.highlights},
+        {m_basicSec, qtTrId("阴影"), p.shadows},
+        {m_basicSec, qtTrId("白色"), p.whites},
+        {m_basicSec, qtTrId("黑色"), p.blacks},
+        {m_colorSec, qtTrId("自然饱和度"), p.vibrance},
+        {m_colorSec, qtTrId("饱和度"), int(std::lround(p.saturation * 100)) - 100},
+        {m_detailSec, qtTrId("清晰度"), p.clarity},
+        {m_detailSec, qtTrId("锐化"), p.sharpen},
+        {m_detailSec, qtTrId("降噪"), p.denoise},
+    };
+    int changed = 0;
+    QHash<janus::ui::EditSection*, QStringList> notes;
+    QHash<janus::ui::EditSection*, int> counts;
+    for (const Item& it : items) {
+        if (it.delta == 0) continue;
+        ++changed;
+        ++counts[it.sec];
+        notes[it.sec].append(it.name + QLatin1Char(' ') + signedText(it.delta));
+    }
+    int curves = 0;
+    for (const auto& c : m_curves) curves += trivialCurve(c) ? 0 : 1;
+    int hsl = 0;
+    for (const auto& h : m_hslState) hsl += (h.hue || h.saturation || h.lightness) ? 1 : 0;
+    changed += curves + hsl;
+    m_panel->setSub(changed > 0 ? qtTrId("已调 %1 项").arg(changed) : QString());
+    // 节标题右侧:只调了一两项时写出来,多了写项数。
+    for (janus::ui::EditSection* sec : {m_wbSec, m_basicSec, m_colorSec, m_detailSec}) {
+        const QStringList& list = notes.value(sec);
+        sec->setNote(list.size() <= 2 ? list.join(QStringLiteral(" · "))
+                                      : qtTrId("%1 项已调").arg(counts.value(sec)));
+    }
+    m_curveSec->setNote(curves > 0 ? qtTrId("%1 通道已调").arg(curves) : QString());
+    m_hslSec->setNote(hsl > 0 ? qtTrId("%1 色已调").arg(hsl) : QString());
 }
 
 void ColorAdjustDialog::reloadPresets() {

@@ -5,6 +5,8 @@
 #include <QDialog>
 #include <QImage>
 
+#include <functional>
+
 class HistogramWidget;
 class QComboBox;
 class QLabel;
@@ -13,9 +15,17 @@ class QSlider;
 class QTimer;
 
 namespace color_adjust { class CurveEditor; }
+namespace janus::ui {
+class CompareSegment;
+class EditPanel;
+class EditSection;
+class EditSwitch;
+}
 
-// P13 调色面板：8 参数滑杆 + 200ms 防抖实时预览（缩略路径）+ 一键复位 +
-// 预设保存/应用（ConfigStore JSON）。accept 后由调用方取 params() 应用全图。
+// P13 调色(B6-03 · T2 编辑工作台):左侧大预览(原图 / 对比 / 结果,溢出提示叠在
+// 画面上),右侧 360px 分组可折叠参数——预设、直方图、白平衡、基本、色彩、细节、
+// 色调曲线、HSL;底栏撤销 / 重做 / 重置 + 取消 / 应用并另存为… / 应用。200ms 防抖
+// 实时预览(缩略路径),accept 后由调用方取 params() 应用全图。
 class ColorAdjustDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -38,16 +48,20 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;   // 吸管取样
 
 private:
+    using Format = std::function<QString(int)>;
+
     void resetAll();
     void schedulePreview();   // 200ms 防抖
     void updatePreview();
+    void updateSummaries();   // 标题行「已调 N 项」与各节读数
     void reloadPresets();
     // 片10a:三态对比 + 参数快照撤销/重做(Convert P22 同范式)。
     void pushUndoSnapshot();
     void undo();
     void redo();
-    QSlider* addSlider(class QFormLayout* form, const QString& label,
-                       const QString& objectName, int min, int max, int value);
+    QSlider* addSlider(janus::ui::EditSection* section, const QString& label,
+                       const QString& objectName, int min, int max, int value,
+                       Format format, bool bipolar = true);
 
     QImage   m_source;        // 全尺寸源
     QImage   m_previewBase;   // 预览缩略基图
@@ -85,7 +99,7 @@ private:
 
     // 片10a:三态对比(0 原图/1 对比/2 结果)与撤销栈(JSON 快照去重)。
     int m_viewMode = 2;
-    QVector<QPushButton*> m_viewSeg;
+    janus::ui::CompareSegment* m_compare = nullptr;
     QVector<QString> m_undoStack;   // paramsToJson 快照
     int m_undoIndex = -1;
     QSlider* m_hslHue = nullptr;
@@ -93,6 +107,20 @@ private:
     QSlider* m_hslLum = nullptr;
     std::array<color_adjust::HslShift, 8> m_hslState{};
     QLabel*  m_clipReadout = nullptr;
+    janus::ui::EditSwitch* m_clipToggle = nullptr;   // 溢出提示:红高光 / 蓝暗部叠在画面上
+    double   m_clipHigh = 0.0;
+    double   m_clipLow = 0.0;
+
+    // B6-03:标题行、各节读数与滑杆读数。
+    janus::ui::EditPanel*   m_panel = nullptr;
+    janus::ui::EditSection* m_wbSec = nullptr;
+    janus::ui::EditSection* m_basicSec = nullptr;
+    janus::ui::EditSection* m_colorSec = nullptr;
+    janus::ui::EditSection* m_detailSec = nullptr;
+    janus::ui::EditSection* m_curveSec = nullptr;
+    janus::ui::EditSection* m_hslSec = nullptr;
+    struct Readout { QSlider* slider; QLabel* label; Format format; };
+    QVector<Readout> m_readouts;
 
     PresetSaver  m_save;
     PresetLoader m_list;

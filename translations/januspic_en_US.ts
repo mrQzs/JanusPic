@@ -4947,6 +4947,201 @@
         <source></source>
         <translation>Output %1 × %2</translation>
     </message>
+    <message id="+ 存为预设…">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>+ Save as preset…</translation>
+    </message>
+    <message id="我的">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Mine</translation>
+    </message>
+    <message id="我的预设">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>My presets</translation>
+    </message>
+    <message id="直方图">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Histogram</translation>
+    </message>
+    <message id="在画面上标出溢出区域：红 = 高光，蓝 = 暗部 (J)">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Marks clipped areas on the image: red = highlights, blue = shadows (J)</translation>
+    </message>
+    <message id="溢出提示">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Clipping</translation>
+    </message>
+    <message id="红 = 高光 · 蓝 = 暗部">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Red = highlights · Blue = shadows</translation>
+    </message>
+    <message id="白平衡预设">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>White balance preset</translation>
+    </message>
+    <message id="色调曲线">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Tone curve</translation>
+    </message>
+    <message id="通道">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Channel</translation>
+    </message>
+    <message id="黄">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Yellow</translation>
+    </message>
+    <message id="青">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Aqua</translation>
+    </message>
+    <message id="紫">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Purple</translation>
+    </message>
+    <message id="洋红">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Magenta</translation>
+    </message>
+    <message id="左原图 · 右结果">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>Left original · Right result</translation>
+    </message>
+    <message id="高光 %1% 溢出 · 已在画面上标出">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>%1% highlights clipped · marked on the image</translation>
+    </message>
+    <message id="暗部 %1% 溢出 · 已在画面上标出">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>%1% shadows clipped · marked on the image</translation>
+    </message>
+    <message id="已调 %1 项">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>%1 adjusted</translation>
+    </message>
+    <message id="%1 项已调">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>%1 adjusted</translation>
+    </message>
+    <message id="%1 通道已调">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>%1 channels adjusted</translation>
+    </message>
+    <message id="%1 色已调">
+        <location filename="../ui/src/ColorAdjustDialog.cpp"/>
+        <source></source>
+        <translation>%1 colors adjusted</translation>
+    </message>
+    <message id="搜索滤镜">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Search filters</translation>
+    </message>
+    <message id="颗粒">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Grain</translation>
+    </message>
+    <message id="暗角">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Vignette</translation>
+    </message>
+    <message id="自定义 LUT">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Custom LUT</translation>
+    </message>
+    <message id="导入 .cube…">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Import .cube…</translation>
+    </message>
+    <message id="支持 17³–65³ 的 .cube 文件，只保存在本机">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Supports 17³–65³ .cube files, kept on this computer only</translation>
+    </message>
+    <message id="已导入「%1」">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Imported "%1"</translation>
+    </message>
+    <message id="双击取消收藏">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Double-click to unfavorite</translation>
+    </message>
+    <message id="双击收藏">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Double-click to favorite</translation>
+    </message>
+    <message id="收藏 %1 / %2">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Favorites %1 / %2</translation>
+    </message>
+    <message id="%1 款">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>%1 looks</translation>
+    </message>
+    <message id="收藏的滤镜">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>Favorite filters</translation>
+    </message>
+    <message id="%1 · %2 款">
+        <location filename="../ui/src/FilterDialog.cpp"/>
+        <source></source>
+        <translation>%1 · %2 looks</translation>
+    </message>
+    <message id="锁定当前">
+        <location filename="../ui/src/CropRotateDialog.cpp"/>
+        <source></source>
+        <translation>Lock current</translation>
+    </message>
+    <message id="拉直">
+        <location filename="../ui/src/CropRotateDialog.cpp"/>
+        <source></source>
+        <translation>Straighten</translation>
+    </message>
+    <message id="拖动时显示细网格 · 范围 ±45°">
+        <location filename="../ui/src/CropRotateDialog.cpp"/>
+        <source></source>
+        <translation>Shows a fine grid while dragging · range ±45°</translation>
+    </message>
+    <message id="角度">
+        <location filename="../ui/src/CropRotateDialog.cpp"/>
+        <source></source>
+        <translation>Angle</translation>
+    </message>
+    <message id="读数">
+        <location filename="../ui/src/CropRotateDialog.cpp"/>
+        <source></source>
+        <translation>Readout</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

@@ -14,6 +14,11 @@ class QPushButton;
 class QAbstractButton;
 class QButtonGroup;
 
+namespace janus::ui {
+class CompareSegment;
+class EditPanel;
+}
+
 namespace geometry {
 
 // 画布：渲染源图（rot90+翻转+校正角预览）+ 裁剪框浮层（三分网格/角手柄/尺寸徽标），
@@ -23,6 +28,9 @@ class CropCanvas final : public QWidget {
 public:
     explicit CropCanvas(CropRotateModel* model, QWidget* parent = nullptr);
     void setImage(const QImage& img);
+    void setStageColor(const QColor& color);   // B6-05 舞台底色(主题令牌)
+    void setStraightening(bool on);            // 拖动校正角:细网格 + 底部刻度盘
+    void setViewMode(int mode);                // 0 原图 / 1 对比 / 2 结果(编辑视图)
 
     QRect displayRect() const;                       // 朝向后图像（不含角度）在控件内的绘制矩形
     CropRotateModel::Grip gripAt(QPoint pos, bool* hit = nullptr) const;
@@ -50,6 +58,9 @@ private:
     CropRotateModel::Grip m_grip = CropRotateModel::Grip::Move;
     bool   m_dragging = false;
     QPoint m_last;
+    QColor m_stage;
+    bool   m_straightening = false;
+    int    m_viewMode = 2;
     static constexpr int kHandle = 14;               // 角手柄命中半径（像素）
     static constexpr int kMargin = 24;               // 画布内边距
 };
@@ -96,6 +107,8 @@ private:
     QLabel*         m_kvPct    = nullptr;
     QLabel*         m_dialVal  = nullptr;
     bool            m_saveAsRequested = false;   // B3:应用并另存为
+    janus::ui::EditPanel*      m_panel = nullptr;     // 标题行读数 = 当前比例
+    janus::ui::CompareSegment* m_compare = nullptr;
 };
 
 }  // namespace geometry
