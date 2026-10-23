@@ -820,6 +820,44 @@ private slots:
         QVERIFY(v.findChild<QPushButton*>(QStringLiteral("stateSkipBtn")));
     }
 
+    // B8-04:压缩包打不开的几种原因各有标题与按钮;按钮发对应信号。
+    void archiveProblemsHaveOwnPages() {
+        struct Case { StateView::ArchiveProblem problem; const char* title; QStringList buttons; };
+        const QList<Case> cases = {
+            {StateView::ArchiveProblem::Encrypted, "压缩包需要密码",
+             {QStringLiteral("stateMsgOpenWith"), QStringLiteral("stateMsgSkip")}},
+            {StateView::ArchiveProblem::Corrupt, "压缩包损坏或不完整",
+             {QStringLiteral("stateMsgRetry"), QStringLiteral("stateMsgSkip")}},
+            {StateView::ArchiveProblem::NoImages, "压缩包里没有可显示的图片",
+             {QStringLiteral("stateMsgReveal"), QStringLiteral("stateMsgSkip")}},
+            {StateView::ArchiveProblem::DiskFull, "磁盘空间不足，无法解压",
+             {QStringLiteral("stateMsgSkip"), QStringLiteral("stateMsgRetry")}},
+            {StateView::ArchiveProblem::TooLarge, "压缩包超出可读取的上限",
+             {QStringLiteral("stateMsgOpenWith"), QStringLiteral("stateMsgSkip")}},
+            {StateView::ArchiveProblem::CantOpen, "无法打开这个压缩包",
+             {QStringLiteral("stateMsgReveal"), QStringLiteral("stateMsgRetry")}},
+        };
+        for (const Case& c : cases) {
+            StateView v(m_ctx);
+            v.showArchiveError(QStringLiteral("D:/漫画/书.cbz"), c.problem);
+            QCOMPARE(v.kind(), StateView::Kind::Archive);
+            bool titled = false;
+            for (QLabel* l : v.findChildren<QLabel*>(QStringLiteral("stateTitle")))
+                titled = titled || l->text() == QString::fromUtf8(c.title);
+            QVERIFY2(titled, c.title);
+            for (const QString& name : c.buttons)
+                QVERIFY2(v.findChild<QPushButton*>(name), qPrintable(name));
+        }
+        StateView v(m_ctx);
+        v.showArchiveError(QStringLiteral("D:/漫画/书.cbz"), StateView::ArchiveProblem::CantOpen);
+        QSignalSpy reveal(&v, &StateView::revealRequested);
+        QSignalSpy retry(&v, &StateView::retryRequested);
+        v.findChild<QPushButton*>(QStringLiteral("stateMsgReveal"))->click();
+        v.findChild<QPushButton*>(QStringLiteral("stateMsgRetry"))->click();
+        QCOMPARE(reveal.count(), 1);
+        QCOMPARE(retry.count(), 1);
+    }
+
     // 设计文案对齐:欢迎标题/按钮/最近打开。
     void welcomeCopyMatchesDesign() {
         StateView v(m_ctx);

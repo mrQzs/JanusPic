@@ -5747,6 +5747,111 @@
         <source></source>
         <translation>Controls are back · this click didn&apos;t turn the page</translation>
     </message>
+    <message id="压缩包需要密码">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>This archive needs a password</translation>
+    </message>
+    <message id="压缩包损坏或不完整">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>The archive is damaged or incomplete</translation>
+    </message>
+    <message id="可能没有下载完整。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>It may not have finished downloading.</translation>
+    </message>
+    <message id="重新读取">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Read again</translation>
+    </message>
+    <message id="压缩包里没有可显示的图片">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>The archive has no images to show</translation>
+    </message>
+    <message id="临时目录所在的 %1 只剩 %2 MB。没有写入任何文件。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>%1, where the temporary folder is, has only %2 MB free. Nothing was written.</translation>
+    </message>
+    <message id="没有写入任何文件。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Nothing was written.</translation>
+    </message>
+    <message id="磁盘空间不足，无法解压">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Not enough disk space to extract</translation>
+    </message>
+    <message id="压缩包超出可读取的上限">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>The archive exceeds the readable limits</translation>
+    </message>
+    <message id="条目太多或解压后太大，为安全起见没有继续读取。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>It has too many entries or is too large when extracted, so reading stopped for safety.</translation>
+    </message>
+    <message id="文件可能正被其他程序占用，或者没有读取权限。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Another program may be using the file, or you may not have permission to read it.</translation>
+    </message>
+    <message id="今天 %1">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Today %1</translation>
+    </message>
+    <message id="昨天 %1">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Yesterday %1</translation>
+    </message>
+    <message id="书册信息">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Book info</translation>
+    </message>
+    <message id="当前">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Current</translation>
+    </message>
+    <message id="上次">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Last time</translation>
+    </message>
+    <message id="%1 页 · 只读">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>%1 pages · read-only</translation>
+    </message>
+    <message id="读到第 %1 页 · %2">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Read to page %1 · %2</translation>
+    </message>
+    <message id="读到第 %1 页">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Read to page %1</translation>
+    </message>
+    <message id="从第 %1 页继续">
+        <location filename="../ui/src/BookInfoCard.cpp"/>
+        <source></source>
+        <translation>Continue from page %1</translation>
+    </message>
+    <message id="已经是这个文件夹里的最后一个">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>This is the last one in the folder</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

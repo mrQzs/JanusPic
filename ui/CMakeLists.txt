@@ -55,6 +55,8 @@ set(_sources
     src/CanvasToast.h
     src/PagePill.cpp
     src/PagePill.h
+    src/BookInfoCard.cpp
+    src/BookInfoCard.h
     src/TitleBarHitTest.cpp
     src/TitleBarHitTest.h
     src/FindBar.cpp

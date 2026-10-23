@@ -30,6 +30,9 @@
 #include "CanvasToast.h"
 #include "CanvasBanner.h"
 #include "PagePill.h"
+#include "BookInfoCard.h"
+#include "janus/core/ArchiveBrowseSession.h"
+#include <QCollator>
 #include "TitleBarHitTest.h"
 #include "MenuBarMenu.h"
 #include "RatingStars.h"
@@ -835,6 +838,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             [this] { if (m_prevPageAct && m_prevPageAct->isEnabled()) m_prevPageAct->trigger(); });
     connect(m_pagePill, &PagePill::nextRequested, this,
             [this] { if (m_nextPageAct && m_nextPageAct->isEnabled()) m_nextPageAct->trigger(); });
+    // B8-04:压缩包停在封面时的书册信息卡。
+    m_bookInfo = new BookInfoCard(m_view->viewport());
+    connect(m_bookInfo, &BookInfoCard::readRequested, this, [this] { onDualPage(); });
+    connect(m_bookInfo, &BookInfoCard::continueRequested, this, [this](int page) {
+        m_dualPageStart = page;
+        onDualPage();
+    });
     retintCanvasToast();
 
     // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
@@ -1056,7 +1066,14 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         // 加载态取消：关文档回欢迎页（closed 事件自动切换）。
         closeCurrentDocumentGuarded();
     });
-    connect(m_stateView, &StateView::skipRequested, this, &MainWindow::onNavNext);
+    // 压缩包错误页的「跳到下一个」:包里没有可翻的页,跳到同文件夹里的下一个文件。
+    connect(m_stateView, &StateView::skipRequested, this, [this] {
+        if (m_stateView->kind() == StateView::Kind::Archive && !m_lastOpenPath.isEmpty())
+            openNextSiblingOf(m_lastOpenPath);
+        else
+            onNavNext();
+    });
+    connect(m_stateView, &StateView::revealRequested, this, &MainWindow::onRevealCurrentInExplorer);
     connect(m_stateView, &StateView::openWithRequested,
             this, &MainWindow::onOpenWithCurrent);
     connect(m_stateView, &StateView::retryRequested,      this, [this]() {
@@ -3980,6 +3997,8 @@ void MainWindow::changeEvent(QEvent* e) {
         retintCanvasToast();
         retintThumbDelegate();
         if (m_dualPage) m_dualPage->setThemeMode(chromeThemeMode());
+        m_bookInfoSig.clear();   // 卷号段的强调色随主题
+        refreshBookInfo();
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
@@ -5684,15 +5703,19 @@ void MainWindow::onCompare() {
 }
 
 void MainWindow::onDualPage() {
+    const int requestedStart = std::exchange(m_dualPageStart, -1);   // 书册卡「从第 N 页继续」
     if (m_dualPage) { m_dualPage->raise(); m_dualPage->activateWindow(); return; }
-    if (deferIfScanning([this]() { onDualPage(); })) return;   // T9.2
+    if (deferIfScanning([this, requestedStart]() { m_dualPageStart = requestedStart; onDualPage(); }))
+        return;   // T9.2
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     const QStringList paths = nav ? nav->entries() : QStringList{};
     if (paths.isEmpty()) {
         statusBar()->showMessage(qtTrId("没有可阅读的图片"), 3000);
         return;
     }
-    m_dualPage = new DualPageWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0,
+    const int start = requestedStart >= 0 && requestedStart < paths.size() ? requestedStart
+                                                                           : (nav ? nav->index() : 0);
+    m_dualPage = new DualPageWindow(m_ctx->imageSources(), paths, start,
                                     m_ctx ? m_ctx->config() : nullptr, this);
     m_dualPage->setAttribute(Qt::WA_DeleteOnClose);
     m_dualPage->setThemeMode(chromeThemeMode());
@@ -5702,11 +5725,85 @@ void MainWindow::onDualPage() {
     connect(m_dualPage, &QObject::destroyed, this, [this, createdDp] {
         if (m_dualPage == createdDp) m_dualPage = nullptr;
         refreshReaderActions();   // 阅读窗里按 D / C 改的方向 / 封面在关窗时落盘
+        m_bookInfoSig.clear();    // 「上次读到」刚更新:书册卡重读
+        refreshBookInfo();
         m_derivedArchiveLeases.remove(createdDp);   // F21:释放 archive lease
     });
     if (nav && nav->isArchiveContext())             // F21:持会话 lease(片3复审高3)
         m_derivedArchiveLeases.insert(createdDp, nav->archiveSessionHandle());
+    refreshBookInfo();                     // 阅读窗开着时书册卡收起
     m_dualPage->showFullScreen();          // 漫画/绘本阅读：全屏沉浸
+}
+
+void MainWindow::refreshBookInfo() {
+    if (!m_bookInfo) return;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const QImage cover = doc && doc->isOpen() ? doc->currentImage() : QImage();
+    const bool onCover = nav && nav->isArchiveContext() && !nav->isScanning() && nav->count() > 1
+        && nav->index() == 0 && !cover.isNull() && !m_dualPage && !m_lastOpenPath.isEmpty();
+    if (!onCover) {
+        m_bookInfoSig.clear();
+        if (!m_bookInfo->isHidden()) m_bookInfo->dismiss();
+        return;
+    }
+    auto* cfg = m_ctx->config();
+    const bool rtl = cfg && cfg->get(QStringLiteral("dualPage/direction"), QStringLiteral("ltr")).toString()
+                                == QLatin1String("rtl");
+    const bool coverAlone = !cfg || cfg->get(QStringLiteral("dualPage/coverAlone"), true).toBool();
+    const bool single = cfg && cfg->get(QStringLiteral("dualPage/singlePage"), false).toBool();
+    // 状态栏刷新(缩放等)很频繁:内容没变就不重填、不重读「上次读到」。
+    const QString sig = QStringLiteral("%1|%2|%3|%4%5%6|%7").arg(m_lastOpenPath).arg(nav->count())
+        .arg(cover.cacheKey()).arg(int(rtl)).arg(int(coverAlone)).arg(int(single)).arg(int(chromeThemeMode()));
+    if (sig == m_bookInfoSig && !m_bookInfo->isHidden()) return;
+    m_bookInfoSig = sig;
+    BookInfoCard::Info info;
+    info.archivePath = m_lastOpenPath;
+    info.pageCount = nav->count();
+    info.currentPage = 0;
+    info.currentSize = documentPixelSize(doc);
+    info.cover = cover;
+    info.readingLine = (rtl ? qtTrId("右 → 左") : qtTrId("左 → 右")) + QStringLiteral(" · ")
+        + (single ? qtTrId("单页") : coverAlone ? qtTrId("封面单页") : qtTrId("双页"));
+    const auto last = DualPageWindow::lastRead(cfg, m_lastOpenPath);
+    if (last.page > 0 && last.page < info.pageCount) {
+        const auto spreads = buildSpreads(info.pageCount, coverAlone, single);
+        const Spread sp = spreads.value(spreadIndexOfPage(spreads, last.page));
+        info.lastPage = last.page;
+        info.lastLabel = sp.right >= 0 ? QStringLiteral("%1–%2").arg(sp.left + 1).arg(sp.right + 1)
+                                       : QString::number(last.page + 1);
+        info.lastWhen = last.when;
+    }
+    m_bookInfo->present(info, janus::core::chromeColor(janus::core::ChromeToken::AccentInk, chromeThemeMode()));
+}
+
+void MainWindow::openNextSiblingOf(const QString& path) {
+    const QFileInfo fi(path);
+    const QDir dir = fi.dir();
+    QStringList patterns;
+    if (auto* reg = m_ctx ? m_ctx->imageSources() : nullptr)
+        for (const QString& e : reg->supportedExtensions()) patterns << QStringLiteral("*.") + e;
+    for (const QString& e : janus::core::ArchiveBrowseSession::archiveExtensions())
+        patterns << QStringLiteral("*.") + e;
+    patterns.removeDuplicates();
+    QStringList names = dir.entryList(patterns, QDir::Files | QDir::Readable);
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(names.begin(), names.end(),
+              [&collator](const QString& a, const QString& b) { return collator.compare(a, b) < 0; });
+    const qsizetype at = names.indexOf(fi.fileName(), 0);
+    qsizetype here = at;
+    if (here < 0)   // 大小写不同(或已被移走):按排序位置找它之后的第一个
+        here = std::lower_bound(names.cbegin(), names.cend(), fi.fileName(),
+                                [&collator](const QString& a, const QString& b) {
+                                    return collator.compare(a, b) < 0;
+                                }) - names.cbegin() - 1;
+    if (here + 1 >= names.size()) {
+        notify(qtTrId("已经是这个文件夹里的最后一个"));
+        return;
+    }
+    openPath(dir.absoluteFilePath(names.at(here + 1)));
 }
 
 void MainWindow::onImageProperties() { openInfoManager(0); }
@@ -7307,11 +7404,15 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
             if (doc && doc->isOpen()) { ++m_seedClosesInFlight; doc->close(); }
             clearThumbnails();
             QString why;
+            StateView::ArchiveProblem problem = StateView::ArchiveProblem::CantOpen;
             switch (st) {
-                case 3:  why = qtTrId("压缩包已加密,暂不支持"); break;   // Encrypted
-                case 4:  why = qtTrId("压缩包已损坏或不完整"); break;     // Corrupt
-                case 6:  why = qtTrId("压缩包内没有可显示的图片"); break; // NoImages
-                case 8:  why = qtTrId("磁盘空间不足,无法解压"); break;    // DiskFull
+                case 3:  why = qtTrId("压缩包已加密,暂不支持"); problem = StateView::ArchiveProblem::Encrypted; break;
+                case 2:                                                    // NotAnArchive:扩展名像、内容读不出
+                case 4:  why = qtTrId("压缩包已损坏或不完整"); problem = StateView::ArchiveProblem::Corrupt; break;
+                case 5:                                                    // Empty
+                case 6:  why = qtTrId("压缩包内没有可显示的图片"); problem = StateView::ArchiveProblem::NoImages; break;
+                case 7:  why = qtTrId("压缩包超出可读取的上限"); problem = StateView::ArchiveProblem::TooLarge; break;
+                case 8:  why = qtTrId("磁盘空间不足,无法解压"); problem = StateView::ArchiveProblem::DiskFull; break;
                 default: why = qtTrId("无法打开压缩包"); break;
             }
             // 片3复审/工作流高:用**常驻错误页**(showError)而非误导的「空文件夹」页
@@ -7319,7 +7420,7 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
             setStatusInfo(QStringLiteral("%1 — %2").arg(name, why));
             if (m_stateView) {
                 const QString archive = payload.value(QStringLiteral("archivePath")).toString();
-                m_stateView->showArchiveError(archive.isEmpty() ? name : archive, why);
+                m_stateView->showArchiveError(archive.isEmpty() ? name : archive, problem);
             }
             return;
         }
@@ -7478,6 +7579,7 @@ void MainWindow::setStatusInfo(const QString& text) {
 void MainWindow::updateStatus() {
     refreshDailyActions();
     refreshReaderActions();
+    refreshBookInfo();
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     // 「源文件已被移除」警告在问题解决后撤下:编辑已保存 / 放弃,或换到了别的图。
@@ -7502,8 +7604,14 @@ void MainWindow::updateStatus() {
     const int total = nav ? nav->unfilteredCount() : 0;
     if (m_fsBar) m_fsBar->setCount(idx + 1, cnt);   // 全屏悬浮条页码同步
     refreshFloatToolbar();                          // 有图:亮相悬浮工具栏+边缘箭头
-    const QString pos = (idx >= 0 && cnt > 0)
+    QString pos = (idx >= 0 && cnt > 0)
         ? qtTrId("第 %1/%2").arg(idx + 1).arg(cnt) : QString();
+    // B8-04:压缩包里的页是临时文件名,状态栏写包名;首页注明是封面。
+    QString shownName = name;
+    if (nav && nav->isArchiveContext()) {
+        if (!nav->archiveDisplayName().isEmpty()) shownName = nav->archiveDisplayName();
+        if (idx == 0 && cnt > 1) pos = qtTrId("封面") + QStringLiteral(" — ") + pos;
+    }
     const QString dims = QStringLiteral("%1×%2")
         .arg(documentPixelSize(doc).width()).arg(documentPixelSize(doc).height());
     // EXIF 摘要（相机型号 · 拍摄时间）插在缩放百分比之前；末尾必须保持 "<zoom>%"，
@@ -7517,9 +7625,9 @@ void MainWindow::updateStatus() {
     if (!query.isEmpty() && total > cnt) {
         // B3-10 第 03 行:有筛选时先说筛选与命中数。
         line = qtTrId("筛选「%1」— 命中 %2/%3").arg(query).arg(cnt).arg(total)
-             + QStringLiteral(" — %1 — %2 — ").arg(name, dims);
+             + QStringLiteral(" — %1 — %2 — ").arg(shownName, dims);
     } else {
-        line = QStringLiteral("%1 — %2 — %3 — ").arg(name, dims, pos);
+        line = QStringLiteral("%1 — %2 — %3 — ").arg(shownName, dims, pos);
         line += exifInfo;                                   // 无 EXIF 时为空
     }
     line += QStringLiteral("%1%").arg(qRound(m_zoom * 100));

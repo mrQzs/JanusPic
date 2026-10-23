@@ -1,6 +1,8 @@
 #include <QCoreApplication>
 #include "StateView.h"
 
+#include <QStorageInfo>
+
 #include "BrandLogo.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
@@ -662,11 +664,12 @@ QWidget* StateView::buildMessagePage() {
 
 void StateView::showMessagePage(Kind kind, const QString& icon, bool warning, const QString& title,
                                 const QString& body, const QString& path,
-                                const QList<MessageButton>& buttons) {
+                                const QList<MessageButton>& buttons, bool danger) {
     m_kind = kind;
     updateRecentThumbnailDemand();
     m_msgIcon = icon;
     m_msgWarning = warning;
+    m_msgDanger = danger;
     m_msgTitle->setText(title);
     m_msgBody->setText(body);
     m_msgBody->setVisible(!body.isEmpty());
@@ -727,14 +730,62 @@ void StateView::showMissing(const QString& fullPath) {
                       [this] { emit openRequested(); }}});
 }
 
-void StateView::showArchiveError(const QString& fullPath, const QString& reason) {
-    // 设计稿说明里的「JanusPic 不会尝试破解密码。」不写(规则 6)。
-    showMessagePage(Kind::Archive, QStringLiteral("archive"), false, qtTrId("无法打开这个压缩包"),
-                    reason, QDir::toNativeSeparators(fullPath),
-                    {{qtTrId("用其他程序打开…"), QStringLiteral("stateMsgOpenWith"), false,
-                      [this] { emit openWithRequested(); }},
-                     {qtTrId("跳到下一个"), QStringLiteral("stateMsgSkip"), true,
-                      [this] { emit skipRequested(); }}});
+void StateView::showArchiveError(const QString& fullPath, ArchiveProblem problem) {
+    // 设计稿里的「JanusPic 不会尝试破解密码」「这不是文件损坏」与磁盘页的「打开存储设置」
+    // (没有能改临时目录的设置页)不写;具体条目号 / 文件数抽取器不报,不编。
+    const QString size = sizeText(fullPath);
+    const QString path = QDir::toNativeSeparators(fullPath)
+        + (size.isEmpty() ? QString() : QStringLiteral(" · ") + size);
+    const MessageButton openWith{qtTrId("用其他程序打开…"), QStringLiteral("stateMsgOpenWith"), false,
+                                 [this] { emit openWithRequested(); }};
+    const MessageButton reveal{qtTrId("在资源管理器中显示"), QStringLiteral("stateMsgReveal"), false,
+                               [this] { emit revealRequested(); }};
+    const auto skip = [this](bool primary) {
+        return MessageButton{qtTrId("跳到下一个"), QStringLiteral("stateMsgSkip"), primary,
+                             [this] { emit skipRequested(); }};
+    };
+    const auto retry = [this](const QString& text, bool primary) {
+        return MessageButton{text, QStringLiteral("stateMsgRetry"), primary, [this] { emit retryRequested(); }};
+    };
+    switch (problem) {
+    case ArchiveProblem::Encrypted:
+        showMessagePage(Kind::Archive, QStringLiteral("lock"), true, qtTrId("压缩包需要密码"), QString(), path,
+                        {openWith, skip(true)});
+        return;
+    case ArchiveProblem::Corrupt:
+        showMessagePage(Kind::Archive, QStringLiteral("file-off"), false, qtTrId("压缩包损坏或不完整"),
+                        qtTrId("可能没有下载完整。"), path, {retry(qtTrId("重新读取"), false), skip(true)},
+                        /*danger=*/true);
+        return;
+    case ArchiveProblem::NoImages:
+        showMessagePage(Kind::Archive, QStringLiteral("archive"), false, qtTrId("压缩包里没有可显示的图片"),
+                        QString(), path, {reveal, skip(true)});
+        return;
+    case ArchiveProblem::DiskFull: {
+        // 抽取落在系统临时目录:报它所在磁盘的真实剩余。
+        const QStorageInfo storage(QDir::tempPath());
+        QString drive = QDir::toNativeSeparators(storage.rootPath());
+        while (drive.size() > 2 && (drive.endsWith(QLatin1Char('\\')) || drive.endsWith(QLatin1Char('/'))))
+            drive.chop(1);
+        const qint64 freeBytes = storage.isValid() ? storage.bytesAvailable() : -1;
+        const QString body = freeBytes >= 0
+            ? qtTrId("临时目录所在的 %1 只剩 %2 MB。没有写入任何文件。")
+                  .arg(drive).arg(freeBytes / (1024 * 1024))
+            : qtTrId("没有写入任何文件。");
+        showMessagePage(Kind::Archive, QStringLiteral("download"), true, qtTrId("磁盘空间不足，无法解压"), body,
+                        path, {skip(false), retry(qtTrId("重试"), true)});
+        return;
+    }
+    case ArchiveProblem::TooLarge:
+        showMessagePage(Kind::Archive, QStringLiteral("archive"), true, qtTrId("压缩包超出可读取的上限"),
+                        qtTrId("条目太多或解压后太大，为安全起见没有继续读取。"), path, {openWith, skip(true)});
+        return;
+    case ArchiveProblem::CantOpen:
+        break;
+    }
+    showMessagePage(Kind::Archive, QStringLiteral("lock"), false, qtTrId("无法打开这个压缩包"),
+                    qtTrId("文件可能正被其他程序占用，或者没有读取权限。"), path,
+                    {reveal, retry(qtTrId("重试"), true)});
 }
 
 void StateView::rebuildRecentChips() {
@@ -1021,10 +1072,12 @@ void StateView::applyTheme() {
         m_emptyBadge->setCornerBadge(QStringLiteral("search"), faint, hair);
     }
     if (m_msgBadge && !m_msgIcon.isEmpty()) {
-        const QColor tone = m_msgWarning && ts ? ts->color(ThemeToken::Warning) : faint;
+        const bool toned = m_msgDanger || m_msgWarning;
+        const QColor tone = m_msgDanger ? danger
+            : (m_msgWarning && ts ? ts->color(ThemeToken::Warning) : faint);
         QColor edge = tone;
         edge.setAlphaF(0.3);
-        m_msgBadge->configure(m_msgIcon, tone, m_msgWarning ? edge : hair, surface);
+        m_msgBadge->configure(m_msgIcon, tone, toned ? edge : hair, surface);
     }
     // 片3:标题行 clock 图标随主题重染;缩略块描边色供 ready 回填用。
     if (m_recentClock)

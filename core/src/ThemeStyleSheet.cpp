@@ -671,6 +671,22 @@ QFrame[janusEditNote="true"] QLabel#editNoteText { color: %text-muted%; font-siz
 QFrame[janusEditNote="true"][janusMsg="plain"] QLabel#editNoteText { color: %text-faint%; }
 )");
 
+    // B8 阅读:主窗口打开压缩包、停在封面时画布右上角的书册信息卡。
+    qss += QStringLiteral(R"(
+QFrame#bookInfoCard { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 12px; }
+QFrame#bookInfoCard QLabel { background: transparent; }
+QLabel#bookInfoThumb { border: 1px solid %hairline%; border-radius: 4px; }
+QLabel#bookInfoTitle { font-size: %font-size-md%; font-weight: 600; }
+QLabel#bookInfoFile {
+    color: %text-muted%; font-size: %font-size-xs%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
+QLabel[bookInfoRole="meta"] { color: %text-muted%; font-size: %font-size-sm%; }
+QLabel[bookInfoRole="key"] { color: %text-faint%; font-size: %font-size-sm%; }
+QLabel[bookInfoRole="value"] { font-size: %font-size-sm%; }
+QFrame#bookInfoActions { background: transparent; border: none; border-top: 1px solid %hairline%; }
+)");
+
     for (auto it = v.cbegin(); it != v.cend(); ++it)
         qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
     return qss;

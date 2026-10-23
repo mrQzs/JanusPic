@@ -16,7 +16,9 @@
 #include <QBuffer>
 #include <QDir>
 #include <QFileInfo>
+#include <QFrame>
 #include <QImage>
+#include <QPushButton>
 #include <QStatusBar>
 #include <QTemporaryDir>
 
@@ -134,6 +136,15 @@ void ArchiveMainWindowE2ETest::opensArchiveShowsFirstImageAndGuardsDestructive()
 
     // 会话恢复持久化**压缩包路径**而非临时页(片3复审高2)。
     QCOMPARE(cfg.values.value(u"session/lastDocument"_s).toString(), cbz);
+
+    // B8-04:停在封面 → 画布右上角书册信息卡;没读过就没有「继续」;状态栏写包名。
+    auto* card = window.findChild<QFrame*>(u"bookInfoCard"_s);
+    QVERIFY(card);
+    QTRY_VERIFY(!card->isHidden());
+    QVERIFY(window.findChild<QPushButton*>(u"bookContinue"_s)->isHidden());
+    QVERIFY(window.findChild<QPushButton*>(u"bookRead"_s));
+    QVERIFY2(window.statusBar()->currentMessage().contains(u"Comic.cbz"_s),
+             qPrintable(window.statusBar()->currentMessage()));
 }
 
 // 先开普通图,再开无图压缩包:旧图关闭(不残留可被破坏性操作)+ 状态栏报错。
@@ -167,6 +178,12 @@ void ArchiveMainWindowE2ETest::noImageArchiveReportsErrorNotOpened() {
     // 状态栏呈现错误(片3复审中1/中3):含压缩包名。
     QVERIFY2(window.statusBar()->currentMessage().contains(u"Empty.cbz"_s),
              qPrintable(window.statusBar()->currentMessage()));
+    // B8-04:「跳到下一个」= 同文件夹里排在它后面的文件(包里没有可翻的页)。
+    auto* skip = window.findChild<QPushButton*>(u"stateMsgSkip"_s);
+    QVERIFY(skip);
+    skip->click();
+    QTRY_VERIFY_WITH_TIMEOUT(doc->isOpen() && QFileInfo(doc->currentPath()).fileName() == u"plain.png"_s,
+                             5000);
 }
 
 // archive 护栏在切回普通图片后恢复(片3复审低1)。

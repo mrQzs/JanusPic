@@ -47,7 +47,9 @@ public:
     // B3-11 新三页:格式不受支持 / 上次的文件找不到了 / 压缩包打不开。
     void showUnsupported(const QString& fullPath);
     void showMissing(const QString& fullPath);
-    void showArchiveError(const QString& fullPath, const QString& reason);
+    // B8-04:压缩包打不开的几种原因,各自的说明与按钮。
+    enum class ArchiveProblem { Encrypted, Corrupt, NoImages, DiskFull, TooLarge, CantOpen };
+    void showArchiveError(const QString& fullPath, ArchiveProblem problem);
     void showEmptyFolder(const QString& dirPath);    // 空文件夹整页态
     void clear();                                    // Kind::None + hide
     // 片4:拖拽悬停高亮(MainWindow dragEnter/Leave/drop 驱动;drop 处理
@@ -55,6 +57,7 @@ public:
     void setDropHover(bool on);
 
     // ---- 测试钩子 ----
+    Kind    kind() const { return m_kind; }
     Kind    currentKindForTest() const { return m_kind; }
     int     kindAsInt() const { return int(m_kind); }   // property 读口
     QString loadingTextForTest() const;
@@ -73,6 +76,7 @@ signals:
     void cancelRequested();     // 加载态取消
     void openWithRequested();   // 错误态:用其他程序打开
     void skipRequested();       // 错误态:跳到下一张
+    void revealRequested();     // 压缩包错误态:在资源管理器中显示
     void openContainingFolderRequested(const QString& path);   // 找不到文件:打开所在文件夹
     void removeRecentRequested(const QString& path);           // 找不到文件:从最近列表移除
     void dailyModeSelected();
@@ -93,7 +97,7 @@ private:
     struct MessageButton { QString text; QString objectName; bool primary; std::function<void()> act; };
     void showMessagePage(Kind kind, const QString& icon, bool warning, const QString& title,
                          const QString& body, const QString& path,
-                         const QList<MessageButton>& buttons);
+                         const QList<MessageButton>& buttons, bool danger = false);
     void     applyTheme();
     void     rebuildRecentChips();
     void     updateRecentThumbnailDemand();
@@ -153,6 +157,7 @@ private:
     QHBoxLayout* m_msgButtons   = nullptr;
     QString      m_msgIcon;
     bool         m_msgWarning   = false;
+    bool         m_msgDanger    = false;
 
     QColor   m_bg{Qt::white};             // 不透明主题底色
 };

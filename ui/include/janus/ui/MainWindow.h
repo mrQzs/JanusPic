@@ -65,6 +65,7 @@ class FindBar;
 class CanvasToast;
 class CanvasBanner;
 class PagePill;
+class BookInfoCard;
 struct ToolbarEditorSpec;
 class ThumbSizeSelector;
 class BrandBadge;
@@ -274,6 +275,8 @@ private:
     void launchApngTask(const ApngRequest& req);
     void invalidateApngCandidate();
     void updatePageUi();                         // T8.2:翻页动作启停+状态栏页段
+    void refreshBookInfo();                      // B8-04:压缩包停在封面时的书册信息卡
+    void openNextSiblingOf(const QString& path); // B8-04:压缩包错误页「跳到下一个」
     // T9.2:目录扫描窗口的多图入口排队(放映/对比/双页/打印)——扫描中
     // 记 pending,scanCompleted/opened(文档有效态)统一执行。
     bool deferIfScanning(std::function<void()> retry);
@@ -428,6 +431,9 @@ private:
     QString                                   m_keptCapturePath;
     CanvasBanner*                             m_sourceBanner = nullptr; // B3-12 源文件已被移除提示条
     PagePill*                                 m_pagePill = nullptr;     // B3-07 多页文档页码胶囊
+    BookInfoCard*                             m_bookInfo = nullptr;     // B8-04 书册信息卡
+    QString                                   m_bookInfoSig;            // 卡片内容签名(没变就不重填)
+    int                                       m_dualPageStart = -1;     // 「从第 N 页继续」的起始页
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置
     QColor                                    m_pickColor;              // B3-04 取色卡片当前读数
     QPoint                                    m_pickPixel;
