@@ -22,6 +22,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadialGradient>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -276,6 +277,8 @@ void DualPageWindow::buildChrome() {
     m_topBar->setMouseTracking(true);
     m_topBar->installEventFilter(this);
     m_topBar->setGeometry(0, 0, width(), kTopBar);
+    // 点在标题 / 页码 / 按钮间隙上不能漏到窗口去翻页。
+    m_topBar->setAttribute(Qt::WA_NoMousePropagation);
     auto* row = new QHBoxLayout(m_topBar);
     row->setContentsMargins(18, 0, 18, 0);
     row->setSpacing(10);
@@ -546,10 +549,11 @@ void DualPageWindow::syncChrome() {
     }
     for (QPushButton* b : {m_dirBtn, m_coverBtn})
         b->setMinimumWidth(b->layout()->sizeHint().width());
-    if (m_logo && !m_logoSource.isNull()) {
+    if (m_logo && !m_logoSource.isNull() && !qFuzzyCompare(m_logoDpr, dpr)) {   // 翻页不重缩
         QPixmap logo = m_logoSource.scaled(QSize(22, 22) * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
         logo.setDevicePixelRatio(dpr);
         m_logo->setPixmap(logo);
+        m_logoDpr = dpr;
     }
     const Spread sp = m_ctrl->currentSpread();
     m_counter->setText(QStringLiteral("<span style=\"color:%1;font-weight:600\">%2</span>"
@@ -1014,7 +1018,11 @@ void DualPageWindow::drawFailedPage(QPainter& p, const QRect& cell, int page) {
                qtTrId("第 %1 页无法显示").arg(page + 1));
     y += tfm.height() + gap;
     if (cell.height() < 260) return;   // 页太小:只留标题,按钮点不准
-    const QString name = QFileInfo(pagePath(page)).fileName();
+    QString name = QFileInfo(pagePath(page)).fileName();
+    if (!m_bookPath.isEmpty()) {   // 压缩包页是临时文件:去掉落盘用的逻辑序号前缀 NNNNN_
+        static const QRegularExpression kIdxPrefix(QStringLiteral("^\\d{5}_"));
+        name.remove(kIdxPrefix);
+    }
     const QRect bodyRect(cell.left() + qRound(40 * s), y, cell.width() - qRound(80 * s), bfm.height() * 2 + 2);
     p.setFont(bodyFont);
     p.setPen(kText2OnPaper);

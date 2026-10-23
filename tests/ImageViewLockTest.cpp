@@ -346,9 +346,9 @@ void ImageViewLockTest::longImageFitsWidthFromTop() {
     QCOMPARE(view.fitKind(), ImageView::FitKind::Width);
     QCOMPARE(view.zoom(), qreal(1.0));                 // 比视口窄:不放大
     QVERIFY(view.verticalPosition() < 0.01);           // 从顶端开始
-    view.setImage(makeImage(2000, 4000));              // 宽于视口:按宽缩
+    view.setImage(makeImage(1000, 4000));              // 宽于视口:按宽缩
     QCOMPARE(view.fitKind(), ImageView::FitKind::Width);
-    QVERIFY(qAbs(view.zoom() * 2000 - (view.viewport()->width() - 2)) < 2.0);
+    QVERIFY(qAbs(view.zoom() * 1000 - (view.viewport()->width() - 2)) < 2.0);
     view.setImage(makeImage(1200, 900));               // 普通图仍是适应窗口
     QVERIFY(!view.isLongImage());
     QCOMPARE(view.fitKind(), ImageView::FitKind::Window);

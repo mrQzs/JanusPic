@@ -5876,10 +5876,11 @@ void MainWindow::openNextSiblingOf(const QString& path) {
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::sort(names.begin(), names.end(),
               [&collator](const QString& a, const QString& b) { return collator.compare(a, b) < 0; });
-    const qsizetype at = names.indexOf(fi.fileName(), 0);
-    qsizetype here = at;
-    if (here < 0)   // 大小写不同(或已被移走):按排序位置找它之后的第一个
-        here = std::lower_bound(names.cbegin(), names.cend(), fi.fileName(),
+    qsizetype here = names.indexOf(fi.fileName(), 0);
+    // 大小写不同(或已被移走):按排序位置,取排在它之后的第一个(upper_bound,
+    // 不会落回它自己——跳到下一个不能重开同一个坏包)。
+    if (here < 0)
+        here = std::upper_bound(names.cbegin(), names.cend(), fi.fileName(),
                                 [&collator](const QString& a, const QString& b) {
                                     return collator.compare(a, b) < 0;
                                 }) - names.cbegin() - 1;

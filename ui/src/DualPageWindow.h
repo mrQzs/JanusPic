@@ -143,6 +143,7 @@ private:
     QColor m_accent, m_accentInk, m_coverInk;
     QPixmap m_logoSource;                 // 金属版 Logo(资源缺失时为空,封面 / 顶栏就不画)
     QPixmap m_coverLogo;                  // 按封面尺寸缩好的 Logo
+    qreal m_logoDpr = 0;                  // 顶栏 Logo 按哪个 DPR 缩的(变了才重缩)
 
     QWidget* m_topBar = nullptr;
     QLabel* m_logo = nullptr;
