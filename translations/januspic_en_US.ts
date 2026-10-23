@@ -6067,6 +6067,166 @@
         <source></source>
         <translation> · %1 can&apos;t be read (skipped)</translation>
     </message>
+    <message id="暗部">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Shadows</translation>
+    </message>
+    <message id="相机与白平衡">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Camera and white balance</translation>
+    </message>
+    <message id="色温 2000–12000 K">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Temperature 2000–12000 K</translation>
+    </message>
+    <message id="鲜艳度">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Vibrance</translation>
+    </message>
+    <message id="更小">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Smaller</translation>
+    </message>
+    <message id="无损印刷">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Lossless print</translation>
+    </message>
+    <message id="无编码器">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>No encoder</translation>
+    </message>
+    <message id="本机不支持">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Not supported here</translation>
+    </message>
+    <message id="预计">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Estimate</translation>
+    </message>
+    <message id="非破坏冲洗">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Non-destructive</translation>
+    </message>
+    <message id="原文件不动，冲洗参数存为附带配方">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>the original stays untouched; settings are saved as a sidecar recipe</translation>
+    </message>
+    <message id="这个文件夹里没有 RAW 文件">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>There are no RAW files in this folder</translation>
+    </message>
+    <message id="用当前参数冲洗文件夹里的 %1 个 RAW">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Develop the %1 RAW files in this folder with the current settings</translation>
+    </message>
+    <message id="%1 · 无法解码 RAW，原文件没有被改动">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>%1 · couldn&apos;t decode the RAW; the original wasn&apos;t changed</translation>
+    </message>
+    <message id="%1 · 写入失败">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>%1 · couldn&apos;t write</translation>
+    </message>
+    <message id="批量冲洗 %1 / %2">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Developing %1 / %2</translation>
+    </message>
+    <message id="输入">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Input</translation>
+    </message>
+    <message id="%1 · %2 个 RAW">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>%1 · %2 RAW files</translation>
+    </message>
+    <message id="配方">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Recipe</translation>
+    </message>
+    <message id="%1 分 %2 秒">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>%1 min %2 s</translation>
+    </message>
+    <message id="另有 %1 张失败">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>%1 more failed</translation>
+    </message>
+    <message id="批量冲洗已取消 · %1 成功 · %2 失败">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Batch develop cancelled · %1 done · %2 failed</translation>
+    </message>
+    <message id="输出：%1">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Output: %1</translation>
+    </message>
+    <message id="已取消 · %1 张已冲洗">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Cancelled · %1 developed</translation>
+    </message>
+    <message id="已完成的 %1 张保留在输出文件夹">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>The %1 finished files stay in the output folder</translation>
+    </message>
+    <message id="剩下的 %1 张没有处理。">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>The remaining %1 weren&apos;t processed.</translation>
+    </message>
+    <message id="继续剩下的 %1 张">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Continue the remaining %1</translation>
+    </message>
+    <message id="完成 · %1 成功 · %2 失败">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Done · %1 succeeded · %2 failed</translation>
+    </message>
+    <message id="用时 %1">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Took %1</translation>
+    </message>
+    <message id="成功的 %1 张已写入 %2；原 RAW 都没有改动。">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>The %1 successful files were written to %2; no original RAW was changed.</translation>
+    </message>
+    <message id="打开输出文件夹">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Open output folder</translation>
+    </message>
+    <message id="正在冲洗 %1">
+        <location filename="../ui/src/ConvertDialog.cpp"/>
+        <source></source>
+        <translation>Developing %1</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

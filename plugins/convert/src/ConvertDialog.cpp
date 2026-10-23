@@ -2,24 +2,31 @@
 #include "ConvertDialog.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/Precision.h"   // 16f:预览基图显式降 8(设计 D4)
+#include "janus/ui/EditToolKit.h"
+#include "janus/ui/JanusSlider.h"
 #include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
-#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QProgressBar>
 #include <QPushButton>
-#include <QScrollArea>
+#include <QResizeEvent>
 #include <QSlider>
+#include <QStyle>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 #include <array>
@@ -32,9 +39,7 @@ namespace {
 class ConvertHistogram final : public QWidget {
 public:
     explicit ConvertHistogram(QWidget* parent) : QWidget(parent) {
-        const int h = fontMetrics().height();
-        setMinimumHeight(h * 4);   // 设计 72px @13px 基准 ≈ 5.5 字高，取紧凑下限
-        setMaximumHeight(h * 6);
+        setFixedHeight(58);   // 设计 58 px
     }
     void setImage(const QImage& img) {
         m_r.fill(0); m_g.fill(0); m_b.fill(0);
@@ -55,7 +60,11 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
-        p.fillRect(rect(), QColor(0x14, 0x17, 0x1e));
+        p.setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(rect()), 6, 6);
+        p.setClipPath(clip);
+        p.fillRect(rect(), QColor(0x1C, 0x1E, 0x24));
         p.setPen(QColor(255, 255, 255, 20));
         for (int i = 1; i < 4; ++i) {
             const int x = width() * i / 4;
@@ -64,12 +73,11 @@ protected:
         qint64 peak = 1;
         for (int i = 0; i < 64; ++i)
             peak = std::max({peak, m_r[i], m_g[i], m_b[i]});
-        p.setRenderHint(QPainter::Antialiasing, true);
         p.setCompositionMode(QPainter::CompositionMode_Screen);
         const std::array<std::pair<const std::array<qint64, 64>*, QColor>, 3> chans{{
-            {&m_r, QColor(0xe8, 0x48, 0x3c, 184)},
-            {&m_g, QColor(0x36, 0xb3, 0x7e, 184)},
-            {&m_b, QColor(0x3b, 0x82, 0xf6, 184)},
+            {&m_r, QColor(255, 80, 80, 115)},
+            {&m_g, QColor(60, 200, 110, 128)},
+            {&m_b, QColor(70, 120, 255, 115)},
         }};
         for (const auto& [bins, color] : chans) {
             QPainterPath path;
@@ -90,20 +98,23 @@ private:
     std::array<qint64, 64> m_r{}, m_g{}, m_b{};
 };
 
-// 段头 label（组标题）。
-QLabel* sectionLabel(const QString& text, QWidget* parent) {
-    auto* l = new QLabel(text, parent);
-    QFont f = l->font();
-    f.setBold(true);
-    l->setFont(f);
-    return l;
-}
-
 QString humanSize(qint64 bytes) {
     const double mb = double(bytes) / (1024.0 * 1024.0);
     if (mb >= 100.0) return QString::number(qRound(mb)) + QStringLiteral(" MB");
     if (mb >= 0.1)   return QString::number(mb, 'f', 1) + QStringLiteral(" MB");
     return QString::number(double(bytes) / 1024.0, 'f', 0) + QStringLiteral(" KB");
+}
+
+QString signedValue(int v) {
+    return v > 0 ? QStringLiteral("+%1").arg(v) : v < 0 ? QStringLiteral("−%1").arg(-v) : QStringLiteral("0");
+}
+
+QFont monoFont(const QFont& base, int px) {
+    QFont f = base;
+    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+    f.setPixelSize(px);
+    return f;
 }
 
 }  // namespace
@@ -124,24 +135,29 @@ ConvertDialog::ConvertDialog(const QImage& source, const QString& sourcePath,
       m_folderEntries(folderEntries) {
     setObjectName(QStringLiteral("convertDialog"));
     setWindowTitle(qtTrId("格式转换 / RAW 冲洗"));
-
-    const int fh = fontMetrics().height();
-    resize(fh * 62, fh * 40);
+    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
+    for (const QString& path : m_folderEntries)
+        if (convert_engine::isRawFile(path)) ++m_rawCount;
 
     // 16f(设计 D4):预览基图显式降 8——防抖预览不进 16-bit 冲洗分支;
     // 「转换」仍以全尺寸高位深原帧冲洗,精度不受预览影响。
-    m_previewBase = (m_source.width() > 720 || m_source.height() > 540)
-        ? m_source.scaled(720, 540, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    m_previewBase = (m_source.width() > 1200 || m_source.height() > 900)
+        ? m_source.scaled(1200, 900, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : m_source;
     if (janus::core::isDeepColor(m_previewBase))
         m_previewBase = m_previewBase.convertToFormat(QImage::Format_ARGB32);
 
     auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
     auto* body = new QHBoxLayout;
+    body->setContentsMargins(0, 0, 0, 0);
+    body->setSpacing(0);
     body->addWidget(buildPreviewPane(), /*stretch=*/1);
     body->addWidget(buildParamsPane());
     root->addLayout(body, /*stretch=*/1);
     root->addWidget(buildFooter());
+    buildBatchCard();
 
     // 200ms 防抖合并预览刷新（P13 同款），超时时顺带记撤销快照。
     m_debounce = new QTimer(this);
@@ -167,203 +183,177 @@ ConvertDialog::ConvertDialog(const QImage& source, const QString& sourcePath,
 }
 
 QWidget* ConvertDialog::buildPreviewPane() {
-    auto* pane = new QWidget(this);
-    auto* lay = new QVBoxLayout(pane);
-    lay->setContentsMargins(0, 0, 0, 0);
+    auto* stage = new QFrame(this);
+    stage->setObjectName(QStringLiteral("editStage"));
+    auto* lay = new QVBoxLayout(stage);
+    lay->setContentsMargins(24, 56, 24, 24);
 
-    // 三态对比段选：RAW（原图）/ 对比 / 冲洗后。
-    auto* segRow = new QHBoxLayout;
-    const bool raw = convert_engine::isRawFile(m_sourcePath);
-    const QStringList labels{raw ? QStringLiteral("RAW") : qtTrId("原图"),
-                             qtTrId("对比"), qtTrId("冲洗后")};
-    const QStringList names{QStringLiteral("convertViewBefore"),
-                            QStringLiteral("convertViewCompare"),
-                            QStringLiteral("convertViewAfter")};
-    for (int i = 0; i < 3; ++i) {
-        auto* b = new QPushButton(labels[i], pane);
-        b->setObjectName(names[i]);
-        b->setCheckable(true);
-        b->setChecked(i == m_viewMode);
-        b->setAutoDefault(false);
-        connect(b, &QPushButton::clicked, this, [this, i]() {
-            m_viewMode = i;
-            for (int k = 0; k < m_viewSeg.size(); ++k)
-                m_viewSeg[k]->setChecked(k == i);
-            updatePreview();
-        });
-        m_viewSeg.push_back(b);
-        segRow->addWidget(b);
-    }
-    segRow->addStretch(1);
-    lay->addLayout(segRow);
-
-    m_preview = new QLabel(pane);
+    m_preview = new QLabel(stage);
     m_preview->setObjectName(QStringLiteral("convertPreview"));
     m_preview->setAlignment(Qt::AlignCenter);
-    m_preview->setMinimumSize(fontMetrics().height() * 24,
-                              fontMetrics().height() * 18);
-    m_preview->setFrameShape(QFrame::StyledPanel);
+    m_preview->setMinimumSize(320, 240);
+    m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     lay->addWidget(m_preview, /*stretch=*/1);
-    return pane;
+
+    // 三态对比胶囊：RAW（非 RAW 源写「原图」）/ 对比 / 冲洗后。
+    const bool raw = convert_engine::isRawFile(m_sourcePath);
+    m_views = new janus::ui::CompareSegment({QStringLiteral("convertViewBefore"),
+                                             QStringLiteral("convertViewCompare"),
+                                             QStringLiteral("convertViewAfter")}, stage);
+    m_views->setLabels({raw ? QStringLiteral("RAW") : qtTrId("原图"), qtTrId("对比"), qtTrId("冲洗后")});
+    m_views->setCurrent(m_viewMode);
+    connect(m_views, &janus::ui::CompareSegment::currentChanged, this, [this](int i) {
+        m_viewMode = i;
+        updatePreview();
+    });
+    return stage;
 }
 
 ConvertDialog::SliderRow ConvertDialog::addSliderRow(
-    QGridLayout* grid, int row, const QString& label,
+    janus::ui::EditSection* section, const QString& label,
     const QString& objectName, int min, int max, int def) {
     SliderRow r;
-    auto* name = new QLabel(label, this);
-    r.slider = new QSlider(Qt::Horizontal, this);
+    auto* lay = new QHBoxLayout;
+    lay->setContentsMargins(0, 0, 0, 0);
+    auto* slider = new janus::ui::JanusSlider(Qt::Horizontal, section);
+    slider->setBipolar(min < 0);
+    r.slider = slider;
     r.slider->setObjectName(objectName);
     r.slider->setRange(min, max);
     r.slider->setValue(def);
-    r.value = new QLabel(QString::number(def), this);
-    r.value->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("12000")));
+    r.value = new QLabel(min < 0 ? signedValue(def) : QString::number(def), section);
+    r.value->setFont(monoFont(font(), 12));
+    r.value->setMinimumWidth(58);
     r.value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    const bool bip = min < 0;
     connect(r.slider, &QSlider::valueChanged, r.value,
-            [lbl = r.value](int v) { lbl->setText(QString::number(v)); });
-    grid->addWidget(name, row, 0);
-    grid->addWidget(r.slider, row, 1);
-    grid->addWidget(r.value, row, 2);
+            [lbl = r.value, bip](int v) { lbl->setText(bip ? signedValue(v) : QString::number(v)); });
+    lay->addWidget(r.slider, 1);
+    lay->addWidget(r.value);
+    section->addRow(label, lay, 60);
     return r;
 }
 
 QWidget* ConvertDialog::buildParamsPane() {
-    auto* scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    auto* panel = new QWidget(scroll);
-    auto* lay = new QVBoxLayout(panel);
-    const int fh = fontMetrics().height();
-    panel->setMinimumWidth(fh * 24);
+    auto* panel = new janus::ui::EditPanel(this);
+    panel->setFixedWidth(380);
 
-    // ---- 直方图 · RGB + 溢出灯 ----
-    auto* histoHead = new QHBoxLayout;
-    histoHead->addWidget(sectionLabel(qtTrId("直方图 · RGB"), panel));
-    histoHead->addStretch(1);
-    auto makeClip = [panel](const QString& name, const QString& text) {
-        auto* l = new QLabel(text, panel);
+    // ---- 直方图 · RGB + 溢出灯 + 铭牌 ----
+    auto* histoSec = new janus::ui::EditSection(qtTrId("直方图"), panel);
+    auto* histo = new ConvertHistogram(histoSec);
+    histo->setObjectName(QStringLiteral("convertHistogram"));
+    m_histogram = histo;
+    histoSec->addWidget(m_histogram);
+    auto* clipRow = new QHBoxLayout;
+    clipRow->setContentsMargins(0, 0, 0, 0);
+    clipRow->setSpacing(8);
+    auto makeClip = [histoSec](const QString& name, const QString& text) {
+        auto* l = new QLabel(text, histoSec);
         l->setObjectName(name);
         l->setProperty("clipOn", false);
         l->setToolTip(name.contains(QStringLiteral("Shadow"))
                           ? qtTrId("暗部溢出") : qtTrId("高光溢出"));
         return l;
     };
-    m_clipShadow    = makeClip(QStringLiteral("convertClipShadow"), QStringLiteral("S"));
-    m_clipHighlight = makeClip(QStringLiteral("convertClipHighlight"), QStringLiteral("H"));
-    histoHead->addWidget(m_clipShadow);
-    histoHead->addWidget(m_clipHighlight);
-    lay->addLayout(histoHead);
-    auto* histo = new ConvertHistogram(panel);
-    histo->setObjectName(QStringLiteral("convertHistogram"));
-    m_histogram = histo;
-    lay->addWidget(m_histogram);
-
-    // ---- 铭牌（格式 · 尺寸 · EXIF 相机/镜头/曝光） ----
-    auto* plate = new QLabel(panel);
+    m_clipShadow    = makeClip(QStringLiteral("convertClipShadow"), qtTrId("暗部"));
+    m_clipHighlight = makeClip(QStringLiteral("convertClipHighlight"), qtTrId("高光"));
+    auto* plate = new QLabel(histoSec);
     plate->setObjectName(QStringLiteral("convertNameplate"));
-    plate->setWordWrap(true);
+    plate->setFont(monoFont(font(), 11));
+    plate->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     {
         const QFileInfo fi(m_sourcePath);
         const auto meta = janus::core::readImageMetadata(m_sourcePath);
         QStringList parts;
         parts << fi.suffix().toUpper();
         if (!meta.cameraModel.isEmpty()) parts << meta.cameraModel;
-        if (!meta.lens.isEmpty())        parts << meta.lens;
         if (!meta.isoSpeed.isEmpty())    parts << QStringLiteral("ISO ") + meta.isoSpeed;
         if (!meta.exposureTime.isEmpty()) parts << meta.exposureTime;
         if (!meta.fNumber.isEmpty())     parts << meta.fNumber;
         parts << QStringLiteral("%1 × %2").arg(m_source.width()).arg(m_source.height());
         if (fi.exists()) parts << humanSize(fi.size());
         plate->setText(parts.join(QStringLiteral(" · ")));
+        plate->setToolTip(meta.lens.isEmpty() ? plate->text() : plate->text() + QLatin1Char('\n') + meta.lens);
     }
-    lay->addWidget(plate);
+    clipRow->addWidget(plate, 1);
+    clipRow->addWidget(m_clipShadow);
+    clipRow->addWidget(m_clipHighlight);
+    histoSec->addRow(QString(), clipRow);
+    panel->addSection(histoSec);
 
-    // ---- 相机配置 ----
-    lay->addWidget(sectionLabel(qtTrId("相机配置"), panel));
-    m_profile = new QComboBox(panel);
+    // ---- 相机与白平衡 ----
+    auto* wbSec = new janus::ui::EditSection(qtTrId("相机与白平衡"), panel);
+    m_profile = new QComboBox(wbSec);
     m_profile->setObjectName(QStringLiteral("convertProfile"));
     m_profile->addItems({qtTrId("Adobe 标准"), qtTrId("相机风景"),
                          qtTrId("相机人像"), qtTrId("相机中性"),
                          qtTrId("相机鲜艳"), qtTrId("单色")});
-    lay->addWidget(m_profile);
-
-    // ---- 白平衡 ----
-    lay->addWidget(sectionLabel(qtTrId("白平衡"), panel));
-    m_wbPreset = new QComboBox(panel);
+    wbSec->addRow(qtTrId("相机配置"), m_profile, 60);
+    m_wbPreset = new QComboBox(wbSec);
     m_wbPreset->setObjectName(QStringLiteral("convertWbPreset"));
     m_wbPreset->addItems({qtTrId("拍摄设置"), qtTrId("自动"),
                           qtTrId("日光"), qtTrId("阴天"),
                           qtTrId("阴影"), qtTrId("钨丝灯"),
                           qtTrId("荧光灯"), qtTrId("自定义")});
-    lay->addWidget(m_wbPreset);
-    auto* wbGrid = new QGridLayout;
-    m_temp = addSliderRow(wbGrid, 0, qtTrId("色温"),
-                          QStringLiteral("convertTemp"), 2000, 12000, 5200);
+    wbSec->addRow(qtTrId("白平衡"), m_wbPreset, 60);
+    m_temp = addSliderRow(wbSec, qtTrId("色温"), QStringLiteral("convertTemp"), 2000, 12000, 5200);
     m_temp.slider->setSingleStep(50);
-    m_tint = addSliderRow(wbGrid, 1, qtTrId("色调"),
-                          QStringLiteral("convertTint"), -100, 100, 0);
-    lay->addLayout(wbGrid);
+    m_temp.value->setText(QStringLiteral("5200 K"));
+    connect(m_temp.slider, &QSlider::valueChanged, m_temp.value,
+            [lbl = m_temp.value](int v) { lbl->setText(QStringLiteral("%1 K").arg(v)); });
+    m_tint = addSliderRow(wbSec, qtTrId("色调"), QStringLiteral("convertTint"), -100, 100, 0);
+    wbSec->setNote(qtTrId("色温 2000–12000 K"));
+    panel->addSection(wbSec);
 
     // ---- 影调还原 ----
-    lay->addWidget(sectionLabel(qtTrId("影调还原"), panel));
-    auto* toneGrid = new QGridLayout;
-    m_exposure   = addSliderRow(toneGrid, 0, qtTrId("曝光"),
-                                QStringLiteral("convertExposure"), -100, 100, 0);
-    m_contrast   = addSliderRow(toneGrid, 1, qtTrId("对比度"),
-                                QStringLiteral("convertContrast"), -100, 100, 0);
-    m_highlights = addSliderRow(toneGrid, 2, qtTrId("高光"),
-                                QStringLiteral("convertHighlights"), -100, 100, 0);
-    m_shadows    = addSliderRow(toneGrid, 3, qtTrId("阴影"),
-                                QStringLiteral("convertShadows"), -100, 100, 0);
-    m_whites     = addSliderRow(toneGrid, 4, qtTrId("白色"),
-                                QStringLiteral("convertWhites"), -100, 100, 0);
-    m_blacks     = addSliderRow(toneGrid, 5, qtTrId("黑色"),
-                                QStringLiteral("convertBlacks"), -100, 100, 0);
-    lay->addLayout(toneGrid);
+    auto* toneSec = new janus::ui::EditSection(qtTrId("影调还原"), panel);
+    m_exposure   = addSliderRow(toneSec, qtTrId("曝光"), QStringLiteral("convertExposure"), -100, 100, 0);
+    m_contrast   = addSliderRow(toneSec, qtTrId("对比度"), QStringLiteral("convertContrast"), -100, 100, 0);
+    m_highlights = addSliderRow(toneSec, qtTrId("高光"), QStringLiteral("convertHighlights"), -100, 100, 0);
+    m_shadows    = addSliderRow(toneSec, qtTrId("阴影"), QStringLiteral("convertShadows"), -100, 100, 0);
+    m_whites     = addSliderRow(toneSec, qtTrId("白色"), QStringLiteral("convertWhites"), -100, 100, 0);
+    m_blacks     = addSliderRow(toneSec, qtTrId("黑色"), QStringLiteral("convertBlacks"), -100, 100, 0);
+    panel->addSection(toneSec);
 
     // ---- 偏好 ----
-    lay->addWidget(sectionLabel(qtTrId("偏好"), panel));
-    auto* lookGrid = new QGridLayout;
-    m_texture    = addSliderRow(lookGrid, 0, qtTrId("纹理"),
-                                QStringLiteral("convertTexture"), -100, 100, 0);
-    m_clarity    = addSliderRow(lookGrid, 1, qtTrId("清晰度"),
-                                QStringLiteral("convertClarity"), -100, 100, 0);
-    m_dehaze     = addSliderRow(lookGrid, 2, qtTrId("去雾"),
-                                QStringLiteral("convertDehaze"), -100, 100, 0);
-    m_vibrance   = addSliderRow(lookGrid, 3, qtTrId("自然饱和度"),
-                                QStringLiteral("convertVibrance"), -100, 100, 0);
-    m_saturation = addSliderRow(lookGrid, 4, qtTrId("饱和度"),
-                                QStringLiteral("convertSaturation"), -100, 100, 0);
-    lay->addLayout(lookGrid);
+    auto* lookSec = new janus::ui::EditSection(qtTrId("偏好"), panel);
+    m_texture    = addSliderRow(lookSec, qtTrId("纹理"), QStringLiteral("convertTexture"), -100, 100, 0);
+    m_clarity    = addSliderRow(lookSec, qtTrId("清晰度"), QStringLiteral("convertClarity"), -100, 100, 0);
+    m_dehaze     = addSliderRow(lookSec, qtTrId("去雾"), QStringLiteral("convertDehaze"), -100, 100, 0);
+    m_vibrance   = addSliderRow(lookSec, qtTrId("鲜艳度"), QStringLiteral("convertVibrance"), -100, 100, 0);
+    m_saturation = addSliderRow(lookSec, qtTrId("饱和度"), QStringLiteral("convertSaturation"), -100, 100, 0);
+    lookSec->setCollapsible(true);
+    panel->addSection(lookSec);
 
     // ---- 细节 ----
-    lay->addWidget(sectionLabel(qtTrId("细节"), panel));
-    auto* detailGrid = new QGridLayout;
-    m_sharpen  = addSliderRow(detailGrid, 0, qtTrId("锐化"),
-                              QStringLiteral("convertSharpen"), 0, 100, 0);
-    m_lumaNR   = addSliderRow(detailGrid, 1, qtTrId("明度降噪"),
-                              QStringLiteral("convertLumaNR"), 0, 100, 0);
-    m_chromaNR = addSliderRow(detailGrid, 2, qtTrId("彩色降噪"),
-                              QStringLiteral("convertChromaNR"), 0, 100, 0);
-    lay->addLayout(detailGrid);
+    auto* detailSec = new janus::ui::EditSection(qtTrId("细节"), panel);
+    m_sharpen  = addSliderRow(detailSec, qtTrId("锐化"), QStringLiteral("convertSharpen"), 0, 100, 0);
+    m_lumaNR   = addSliderRow(detailSec, qtTrId("降噪"), QStringLiteral("convertLumaNR"), 0, 100, 0);
+    m_chromaNR = addSliderRow(detailSec, qtTrId("彩色降噪"), QStringLiteral("convertChromaNR"), 0, 100, 0);
+    detailSec->setCollapsible(true);
+    panel->addSection(detailSec);
 
-    // ---- 转换为 · 输出格式 ----
-    lay->addWidget(sectionLabel(qtTrId("转换为 · 输出格式"), panel));
-    auto* fmtRow = new QHBoxLayout;
+    // ---- 输出 ----
+    auto* outSec = new janus::ui::EditSection(qtTrId("输出"), panel);
+    auto* fmtGrid = new QHBoxLayout;
+    fmtGrid->setContentsMargins(0, 0, 0, 0);
+    fmtGrid->setSpacing(6);
     const struct { const char* id; QString title; QString sub; } kFmts[] = {
         {"jpg",  QStringLiteral("JPG"),  qtTrId("通用分享")},
-        {"heic", QStringLiteral("HEIC"), qtTrId("更小 · Apple")},
-        {"tiff", QStringLiteral("TIFF"), qtTrId("无损 · 印刷")},
-        {"dng",  QStringLiteral("DNG"),  qtTrId("通用 RAW")},
+        {"heic", QStringLiteral("HEIC"), qtTrId("更小")},
+        {"tiff", QStringLiteral("TIFF"), qtTrId("无损印刷")},
+        {"dng",  QStringLiteral("DNG"),  qtTrId("无编码器")},
     };
     for (const auto& f : kFmts) {
-        auto* card = new QPushButton(
-            f.title + QStringLiteral("\n") + f.sub, panel);
+        auto* card = new janus::ui::EditCard(f.title, outSec);
         const QString id = QString::fromLatin1(f.id);
         card->setObjectName(QStringLiteral("convertFmt") + f.title);
         card->setCheckable(true);
         card->setAutoDefault(false);
         const bool writable = convert_engine::formatWritable(id);
+        card->setSubtitle(writable ? f.sub : (id == QLatin1String("dng") ? qtTrId("无编码器")
+                                                                         : qtTrId("本机不支持")),
+                          !writable);
         card->setEnabled(writable);
         if (!writable)
             card->setToolTip(id == QLatin1String("dng")
@@ -372,134 +362,217 @@ QWidget* ConvertDialog::buildParamsPane() {
         connect(card, &QPushButton::clicked, this,
                 [this, id]() { applyFormat(id); });
         m_fmtCards.push_back(card);
-        fmtRow->addWidget(card);
+        fmtGrid->addWidget(card, 1);
     }
     m_fmtCards[0]->setChecked(true);
-    lay->addLayout(fmtRow);
+    outSec->addRow(QString(), fmtGrid);
 
-    auto* csRow = new QHBoxLayout;
-    csRow->addWidget(new QLabel(qtTrId("色彩空间"), panel));
-    m_colorSpace = new QComboBox(panel);
-    m_colorSpace->setObjectName(QStringLiteral("convertColorSpace"));
-    m_colorSpace->addItems(convert_engine::colorSpaceNames());
-    csRow->addWidget(m_colorSpace, /*stretch=*/1);
-    lay->addLayout(csRow);
+    m_colorSpaces = convert_engine::colorSpaceNames();
+    QStringList csNames;
+    for (int i = 0; i < m_colorSpaces.size(); ++i) csNames << QStringLiteral("convertCs%1").arg(i);
+    QStringList csLabels = m_colorSpaces;
+    for (QString& l : csLabels) l.replace(QStringLiteral("ProPhoto RGB"), QStringLiteral("ProPhoto"));
+    m_colorSpaceSeg = new janus::ui::EditSegment(csLabels, csNames, outSec);
+    m_colorSpaceSeg->setObjectName(QStringLiteral("convertColorSpace"));
+    outSec->addRow(qtTrId("色彩空间"), m_colorSpaceSeg, 60);
 
-    auto* bitRow = new QHBoxLayout;
-    bitRow->addWidget(new QLabel(qtTrId("位深"), panel));
-    m_bit8 = new QPushButton(QStringLiteral("8-bit"), panel);
-    m_bit8->setObjectName(QStringLiteral("convertBit8"));
-    m_bit16 = new QPushButton(QStringLiteral("16-bit"), panel);
-    m_bit16->setObjectName(QStringLiteral("convertBit16"));
-    for (QPushButton* b : {m_bit8, m_bit16}) {
-        b->setCheckable(true);
-        b->setAutoDefault(false);
-        bitRow->addWidget(b);
-    }
-    bitRow->addStretch(1);
-    connect(m_bit8, &QPushButton::clicked, this, [this]() {
-        m_bit = 8; syncBitDepthButtons(); updateOutputInfo();
-    });
-    connect(m_bit16, &QPushButton::clicked, this, [this]() {
-        // 设计稿：不支持的位深提示 "{FMT} 不支持 {n}-bit" 并回弹。
-        if (!convert_engine::allowedBitDepths(m_fmt).contains(16)) {
-            m_outDesc->setText(qtTrId("%1 不支持 16-bit")
-                                   .arg(m_fmt.toUpper()));
+    m_bitSeg = new janus::ui::EditSegment({QStringLiteral("8-bit"), QStringLiteral("16-bit")},
+                                          {QStringLiteral("convertBit8"), QStringLiteral("convertBit16")},
+                                          outSec);
+    m_bitSeg->setObjectName(QStringLiteral("convertBitDepth"));
+    m_bit8 = m_bitSeg->button(0);
+    m_bit16 = m_bitSeg->button(1);
+    outSec->addRow(qtTrId("位深"), m_bitSeg, 60);
+    connect(m_bitSeg, &janus::ui::EditSegment::currentChanged, this, [this](int index) {
+        const int want = index == 1 ? 16 : 8;
+        if (!convert_engine::allowedBitDepths(m_fmt).contains(want)) {   // 停用态下的兜底
             syncBitDepthButtons();
             return;
         }
-        m_bit = 16; syncBitDepthButtons(); updateOutputInfo();
+        m_bit = want;
+        syncBitDepthButtons();
+        updateOutputInfo();
     });
-    lay->addLayout(bitRow);
 
-    m_qualityRow = new QWidget(panel);
-    auto* qGrid = new QGridLayout(m_qualityRow);
-    qGrid->setContentsMargins(0, 0, 0, 0);
-    m_quality = addSliderRow(qGrid, 0, qtTrId("质量"),
-                             QStringLiteral("convertQuality"), 10, 100, 88);
-    lay->addWidget(m_qualityRow);
+    m_qualityRow = new QWidget(outSec);
+    {
+        auto* qLay = new QHBoxLayout(m_qualityRow);
+        qLay->setContentsMargins(0, 0, 0, 0);
+        auto* qLabel = new QLabel(qtTrId("质量"), m_qualityRow);
+        qLabel->setObjectName(QStringLiteral("editRowLabel"));
+        qLabel->setProperty("janusRole", QStringLiteral("editRowLabel"));
+        qLabel->setFixedWidth(60);
+        auto* slider = new janus::ui::JanusSlider(Qt::Horizontal, m_qualityRow);
+        slider->setObjectName(QStringLiteral("convertQuality"));
+        slider->setRange(10, 100);
+        slider->setValue(88);
+        auto* value = new QLabel(QStringLiteral("88"), m_qualityRow);
+        value->setFont(monoFont(font(), 12));
+        value->setMinimumWidth(58);
+        value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        connect(slider, &QSlider::valueChanged, value, [value](int v) { value->setText(QString::number(v)); });
+        qLay->addWidget(qLabel);
+        qLay->addWidget(slider, 1);
+        qLay->addWidget(value);
+        m_quality = {slider, value};
+    }
+    outSec->addWidget(m_qualityRow);
 
-    m_outSize = new QLabel(panel);
+    m_outSize = new QLabel(outSec);
     m_outSize->setObjectName(QStringLiteral("convertOutSize"));
-    m_outDesc = new QLabel(panel);
+    m_outSize->setFont(monoFont(font(), 12));
+    outSec->addRow(qtTrId("预计"), m_outSize, 60);
+    m_outDesc = new QLabel(outSec);
     m_outDesc->setObjectName(QStringLiteral("convertOutDesc"));
-    auto* outRow = new QHBoxLayout;
-    outRow->addWidget(new QLabel(qtTrId("预计输出"), panel));
-    outRow->addWidget(m_outSize);
-    outRow->addStretch(1);
-    lay->addLayout(outRow);
-    lay->addWidget(m_outDesc);
+    m_outDesc->setWordWrap(true);
+    m_outDesc->setProperty("janusRole", QStringLiteral("editSectionNote"));
+    outSec->addWidget(m_outDesc);
+    panel->addSection(outSec);
 
     // ---- 冲洗预设 ----
-    lay->addWidget(sectionLabel(qtTrId("冲洗预设"), panel));
-    auto* chips = new QHBoxLayout;
-    chips->setSpacing(fh / 3);
+    auto* presetSec = new janus::ui::EditSection(qtTrId("冲洗预设"), panel);
+    auto* chipsHost = new QWidget(presetSec);
+    auto* flow = new janus::ui::EditFlowLayout(chipsHost);
     const auto presets = convert_engine::builtinPresets();
     for (int i = 0; i < presets.size(); ++i) {
-        auto* chip = new QPushButton(presets[i].name, panel);
+        QPushButton* chip = janus::ui::makeEditChip(presets[i].name, chipsHost);
+        chip->setCheckable(false);
         chip->setObjectName(QStringLiteral("convertPresetChip%1").arg(i));
-        chip->setAutoDefault(false);
         connect(chip, &QPushButton::clicked, this,
                 [this, i]() { applyPresetByIndex(i); });
-        chips->addWidget(chip);
+        flow->addWidget(chip);
     }
-    chips->addStretch(1);
-    lay->addLayout(chips);
-    lay->addStretch(1);
+    presetSec->addRow(QString(), chipsHost);
+    panel->addSection(presetSec);
 
     syncBitDepthButtons();
-    scroll->setWidget(panel);
-    return scroll;
+    return panel;
 }
 
 QWidget* ConvertDialog::buildFooter() {
-    auto* bar = new QWidget(this);
-    auto* lay = new QHBoxLayout(bar);
-    lay->setContentsMargins(0, 0, 0, 0);
+    m_footer = new janus::ui::EditFooter(this);
+    m_footer->undoButton()->setObjectName(QStringLiteral("convertUndo"));
+    m_footer->redoButton()->setObjectName(QStringLiteral("convertRedo"));
+    m_footer->resetButton()->setObjectName(QStringLiteral("convertResetAll"));
+    m_footer->resetButton()->setText(qtTrId("重置全部"));
+    m_footer->cancelButton()->setObjectName(QStringLiteral("convertCancel"));
+    connect(m_footer->undoButton(), &QPushButton::clicked, this, [this]() { undo(); });
+    connect(m_footer->redoButton(), &QPushButton::clicked, this, [this]() { redo(); });
+    connect(m_footer->resetButton(), &QPushButton::clicked, this, [this]() { resetAll(); });
+    connect(m_footer->cancelButton(), &QPushButton::clicked, this, &QDialog::reject);
 
-    auto* undoBtn = new QPushButton(qtTrId("撤销"), bar);
-    undoBtn->setObjectName(QStringLiteral("convertUndo"));
-    auto* redoBtn = new QPushButton(qtTrId("重做"), bar);
-    redoBtn->setObjectName(QStringLiteral("convertRedo"));
-    auto* resetBtn = new QPushButton(qtTrId("重置全部"), bar);
-    resetBtn->setObjectName(QStringLiteral("convertResetAll"));
-    connect(undoBtn, &QPushButton::clicked, this, [this]() { undo(); });
-    connect(redoBtn, &QPushButton::clicked, this, [this]() { redo(); });
-    connect(resetBtn, &QPushButton::clicked, this, [this]() { resetAll(); });
-
-    auto* hint = new QLabel(
-        qtTrId("非破坏冲洗 · 原 RAW 不动，冲洗参数存为附带配方"), bar);
+    QLabel* hint = m_footer->statusLabel();
     hint->setObjectName(QStringLiteral("convertHint"));
+    hint->setTextFormat(Qt::RichText);
+    m_footer->setStatus(QStringLiteral("<b>%1</b> · %2")
+                            .arg(qtTrId("非破坏冲洗").toHtmlEscaped(),
+                                 qtTrId("原文件不动，冲洗参数存为附带配方").toHtmlEscaped()));
 
-    auto* cancelBtn = new QPushButton(qtTrId("取消"), bar);
-    cancelBtn->setObjectName(QStringLiteral("convertCancel"));
-    connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+    m_exportBtn = m_footer->applyButton();   // H5b:批量运行期禁用
+    m_exportBtn->setObjectName(QStringLiteral("convertExport"));
+    m_exportBtn->setText(qtTrId("冲洗导出"));
+    connect(m_exportBtn, &QPushButton::clicked, this, [this]() { onExportClicked(); });
 
-    auto* exportBtn = new QPushButton(qtTrId("冲洗导出"), bar);
-    exportBtn->setObjectName(QStringLiteral("convertExport"));
-    exportBtn->setDefault(true);
-    connect(exportBtn, &QPushButton::clicked, this,
-            [this]() { onExportClicked(); });
-    m_exportBtn = exportBtn;   // H5b:批量运行期禁用
+    m_batchBtn = m_footer->applySaveAsButton();   // H5b:运行期变「取消批量」
+    m_batchBtn->setObjectName(QStringLiteral("convertBatch"));
+    m_batchBtn->setText(qtTrId("批量冲洗整个文件夹…"));
+    if (m_rawCount == 0) {
+        m_batchBtn->setEnabled(false);
+        m_batchBtn->setToolTip(qtTrId("这个文件夹里没有 RAW 文件"));
+    } else {
+        m_batchBtn->setToolTip(qtTrId("用当前参数冲洗文件夹里的 %1 个 RAW").arg(m_rawCount));
+    }
+    connect(m_batchBtn, &QPushButton::clicked, this, [this]() { onBatchClicked(); });
+    return m_footer;
+}
 
-    auto* batchBtn = new QPushButton(qtTrId("批量冲洗整个文件夹…"), bar);
-    batchBtn->setObjectName(QStringLiteral("convertBatch"));
-    batchBtn->setAutoDefault(false);
-    connect(batchBtn, &QPushButton::clicked, this,
-            [this]() { onBatchClicked(); });
-    m_batchBtn = batchBtn;     // H5b:运行期变「取消批量」
+void ConvertDialog::buildBatchCard() {
+    m_batchScrim = new QWidget(this);
+    m_batchScrim->setObjectName(QStringLiteral("convertBatchScrim"));
+    m_batchScrim->setAttribute(Qt::WA_StyledBackground);
+    m_batchScrim->setStyleSheet(QStringLiteral("#convertBatchScrim{background:rgba(0,0,0,102);}"));
+    auto* center = new QVBoxLayout(m_batchScrim);
+    center->setAlignment(Qt::AlignCenter);
+    auto* card = new QFrame(m_batchScrim);
+    card->setObjectName(QStringLiteral("convertBatchCard"));
+    card->setProperty("janusModelCard", true);   // 借模型卡的面板外观(表面底 · 发丝边 · 10 圆角)
+    card->setFixedWidth(600);
+    center->addWidget(card);
+    auto* col = new QVBoxLayout(card);
+    col->setContentsMargins(20, 18, 20, 18);
+    col->setSpacing(12);
+    m_batchLead = new QLabel(card);
+    QFont lead = font();
+    lead.setPixelSize(15);
+    lead.setWeight(QFont::DemiBold);
+    m_batchLead->setFont(lead);
+    m_batchInfo = new QLabel(card);
+    m_batchInfo->setTextFormat(Qt::RichText);
+    auto* bar = new QProgressBar(card);
+    bar->setObjectName(QStringLiteral("convertBatchProgress"));
+    bar->setTextVisible(false);
+    bar->setFixedHeight(6);
+    m_batchBar = bar;
+    auto* row = new QHBoxLayout;
+    m_batchLeft = new QLabel(card);
+    m_batchRight = new QLabel(card);
+    for (QLabel* l : {m_batchLeft, m_batchRight}) l->setFont(monoFont(font(), 12));
+    row->addWidget(m_batchLeft, 1);
+    row->addWidget(m_batchRight);
+    m_batchFailures = new QLabel(card);
+    m_batchFailures->setObjectName(QStringLiteral("convertBatchFailures"));
+    m_batchFailures->setWordWrap(true);
+    m_batchFailures->setTextFormat(Qt::RichText);
+    m_batchNote = new QLabel(card);
+    m_batchNote->setWordWrap(true);
+    m_batchNote->setProperty("janusRole", QStringLiteral("editSectionNote"));
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(8);
+    m_batchClose = new QPushButton(qtTrId("关闭"), card);
+    m_batchClose->setObjectName(QStringLiteral("convertBatchClose"));
+    m_batchSecondary = new QPushButton(card);
+    m_batchSecondary->setObjectName(QStringLiteral("convertBatchSecondary"));
+    m_batchPrimary = new QPushButton(card);
+    m_batchPrimary->setObjectName(QStringLiteral("convertBatchPrimary"));
+    m_batchPrimary->setProperty("janusPrimary", true);
+    for (QPushButton* b : {m_batchClose, m_batchSecondary, m_batchPrimary}) b->setAutoDefault(false);
+    buttons->addStretch(1);
+    buttons->addWidget(m_batchClose);
+    buttons->addWidget(m_batchSecondary);
+    buttons->addWidget(m_batchPrimary);
+    col->addWidget(m_batchLead);
+    col->addWidget(m_batchInfo);
+    col->addWidget(m_batchBar);
+    col->addLayout(row);
+    col->addWidget(m_batchFailures);
+    col->addWidget(m_batchNote);
+    col->addLayout(buttons);
+    connect(m_batchClose, &QPushButton::clicked, m_batchScrim, &QWidget::hide);
+    m_batchScrim->hide();
+}
 
-    for (QPushButton* b : {undoBtn, redoBtn, resetBtn, cancelBtn})
-        b->setAutoDefault(false);
+void ConvertDialog::resizeEvent(QResizeEvent* event) {
+    QDialog::resizeEvent(event);
+    if (m_batchScrim) m_batchScrim->setGeometry(rect());
+    renderShown();
+}
 
-    lay->addWidget(undoBtn);
-    lay->addWidget(redoBtn);
-    lay->addWidget(resetBtn);
-    lay->addWidget(hint, /*stretch=*/1);
-    lay->addWidget(cancelBtn);
-    lay->addWidget(exportBtn);
-    lay->addWidget(batchBtn);
-    return bar;
+QString ConvertDialog::recipeSummary() const {
+    QStringList parts{m_profile->currentText(), QStringLiteral("%1 K").arg(m_temp.slider->value())};
+    const struct { const SliderRow* row; QString name; } kNotable[] = {
+        {&m_exposure, qtTrId("曝光")},     {&m_contrast, qtTrId("对比度")},
+        {&m_highlights, qtTrId("高光")},   {&m_shadows, qtTrId("阴影")},
+        {&m_vibrance, qtTrId("鲜艳度")},   {&m_saturation, qtTrId("饱和度")},
+        {&m_sharpen, qtTrId("锐化")},      {&m_lumaNR, qtTrId("降噪")},
+    };
+    int shown = 0;
+    for (const auto& n : kNotable) {
+        const int v = n.row->slider->value();
+        if (v == 0) continue;
+        if (++shown > 3) { parts << QStringLiteral("…"); break; }
+        parts << n.name + QLatin1Char(' ') + (n.row->slider->minimum() < 0 ? signedValue(v) : QString::number(v));
+    }
+    return parts.join(QStringLiteral(" · "));
 }
 
 void ConvertDialog::wireChanged() {
@@ -545,7 +618,7 @@ void ConvertDialog::wireChanged() {
         }
         schedulePreview();
     });
-    connect(m_colorSpace, &QComboBox::currentTextChanged, this,
+    connect(m_colorSpaceSeg, &janus::ui::EditSegment::currentChanged, this,
             [this]() { if (!m_restoring) updateOutputInfo(); });
 }
 
@@ -603,7 +676,7 @@ void ConvertDialog::setParams(const DevelopParams& p) {
 QString ConvertDialog::selectedFormat() const { return m_fmt; }
 int     ConvertDialog::selectedBitDepth() const { return m_bit; }
 QString ConvertDialog::selectedColorSpace() const {
-    return m_colorSpace->currentText();
+    return m_colorSpaces.value(m_colorSpaceSeg ? m_colorSpaceSeg->current() : 0, QStringLiteral("sRGB"));
 }
 int ConvertDialog::quality() const { return m_quality.slider->value(); }
 
@@ -615,14 +688,18 @@ void ConvertDialog::applyFormat(const QString& fmt) {
         m_fmtCards[i]->setChecked(order[i] == fmt);
     // 自动校正位深（FMT_BIT）。
     const auto allowed = convert_engine::allowedBitDepths(fmt);
-    if (!allowed.contains(m_bit)) m_bit = allowed.last();
+    if (!allowed.contains(m_bit)) m_bit = allowed.contains(8) ? 8 : allowed.last();
     syncBitDepthButtons();
     updateOutputInfo();
 }
 
 void ConvertDialog::syncBitDepthButtons() {
-    m_bit8->setChecked(m_bit == 8);
-    m_bit16->setChecked(m_bit == 16);
+    // 当前格式不支持的位深直接停用(设计:16-bit 只在 TIFF 可用),不再点了再弹回。
+    const auto allowed = convert_engine::allowedBitDepths(m_fmt);
+    m_bit16->setEnabled(allowed.contains(16));
+    m_bit16->setToolTip(allowed.contains(16) ? QString() : qtTrId("%1 不支持 16-bit").arg(m_fmt.toUpper()));
+    m_bit8->setEnabled(allowed.contains(8));
+    m_bitSeg->setCurrent(m_bit == 16 ? 1 : 0);
 }
 
 void ConvertDialog::applyPresetByIndex(int index) {
@@ -640,25 +717,21 @@ void ConvertDialog::schedulePreview() { m_debounce->start(); }
 
 void ConvertDialog::updatePreview() {
     m_previewDeveloped = convert_engine::develop(m_previewBase, params());
-    QImage shown;
     if (m_viewMode == 0) {
-        shown = m_previewBase;
+        m_shown = m_previewBase;
     } else if (m_viewMode == 2) {
-        shown = m_previewDeveloped;
+        m_shown = m_previewDeveloped;
     } else {
         // 对比：左半原图 / 右半冲洗后 + 中缝分割线。
-        shown = m_previewBase.convertToFormat(QImage::Format_ARGB32);
-        QPainter p(&shown);
-        const int half = shown.width() / 2;
-        p.drawImage(QRect(half, 0, shown.width() - half, shown.height()),
+        m_shown = m_previewBase.convertToFormat(QImage::Format_ARGB32);
+        QPainter p(&m_shown);
+        const int half = m_shown.width() / 2;
+        p.drawImage(QRect(half, 0, m_shown.width() - half, m_shown.height()),
                     m_previewDeveloped,
-                    QRect(half, 0, shown.width() - half, shown.height()));
-        p.fillRect(half, 0, 1, shown.height(), QColor(255, 255, 255, 180));
+                    QRect(half, 0, m_shown.width() - half, m_shown.height()));
+        p.fillRect(half, 0, 2, m_shown.height(), QColor(255, 255, 255, 220));
     }
-    if (!shown.isNull()) {
-        m_preview->setPixmap(QPixmap::fromImage(shown).scaled(
-            m_preview->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    }
+    renderShown();
     // 直方图与溢出灯统计冲洗后的预览。
     static_cast<ConvertHistogram*>(m_histogram)->setImage(m_previewDeveloped);
     qint64 lo = 0, hi = 0, n = 0;
@@ -688,6 +761,16 @@ void ConvertDialog::updatePreview() {
     setClip(m_clipHighlight, n > 0 && double(hi) / double(n) > 0.005);
 }
 
+void ConvertDialog::renderShown() {
+    if (!m_preview || m_shown.isNull()) return;
+    const qreal dpr = m_preview->devicePixelRatioF();
+    const QSize target = (QSizeF(m_preview->size()) * dpr).toSize();
+    if (target.isEmpty()) return;
+    QPixmap pm = QPixmap::fromImage(m_shown.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    pm.setDevicePixelRatio(dpr);
+    m_preview->setPixmap(pm);
+}
+
 void ConvertDialog::updateOutputInfo() {
     const qint64 fullPixels = qint64(m_source.width()) * qint64(m_source.height());
     const QImage basis = m_previewDeveloped.isNull()
@@ -696,7 +779,7 @@ void ConvertDialog::updateOutputInfo() {
         basis, fullPixels, m_fmt, m_bit, quality());
     m_outSize->setText(bytes > 0 ? QStringLiteral("~") + humanSize(bytes)
                                  : QStringLiteral("—"));
-    // 摘要行："ARW · 48.2 MB → JPG · sRGB · 8-bit"
+    // 摘要行："CR3 · 24.1 MB → JPG · sRGB · 8-bit"
     const QFileInfo fi(m_sourcePath);
     QString from = fi.suffix().toUpper();
     if (fi.exists())
@@ -793,7 +876,8 @@ ConvertDialog::BatchOutcome ConvertDialog::runBatch(
     for (const QString& path : raws) {
         if (cancelled()) break;
         ++done;
-        if (progress) progress(done, total, QFileInfo(path).fileName());
+        const QString name = QFileInfo(path).fileName();
+        if (progress) progress(done, total, name);
         QImage src = convert_engine::loadRawFullSize(path);
         // 取消优先于计数:取消期间的加载失败不算 fail(复核修正)。
         if (cancelled()) break;
@@ -804,7 +888,12 @@ ConvertDialog::BatchOutcome ConvertDialog::runBatch(
                 << QStringLiteral("convert.batch.fallback:") << path;
             src = sourceFallback;
         }
-        if (src.isNull()) { ++out.fail; continue; }
+        if (src.isNull()) {
+            ++out.fail;
+            out.processed << path;
+            out.failures << qtTrId("%1 · 无法解码 RAW，原文件没有被改动").arg(name);
+            continue;
+        }
         const QImage developed = convert_engine::develop(src, params);
         if (cancelled()) break;
         const QString target = dir.absoluteFilePath(
@@ -815,7 +904,9 @@ ConvertDialog::BatchOutcome ConvertDialog::runBatch(
             ++out.ok;
         } else {
             ++out.fail;
+            out.failures << qtTrId("%1 · 写入失败").arg(name);
         }
+        out.processed << path;
     }
     return out;
 }
@@ -831,15 +922,123 @@ QPair<int, int> ConvertDialog::batchExportToDir(const QString& outDir) {
 }
 
 void ConvertDialog::startBatchExport(const QString& outDir) {
+    m_batchProcessed.clear();
+    startBatchOn(m_folderEntries, outDir);
+}
+
+void ConvertDialog::showBatchCard(const QString& outDir, int total) {
+    m_batchOutDir = outDir;
+    m_batchLead->setText(qtTrId("批量冲洗 %1 / %2").arg(0).arg(total));
+    const QString dirName = QDir::toNativeSeparators(QFileInfo(m_sourcePath).absolutePath());
+    m_batchInfo->setText(QStringLiteral(
+        "<table cellspacing='0' cellpadding='2'>"
+        "<tr><td style='padding-right:12px'>%1</td><td>%2</td></tr>"
+        "<tr><td style='padding-right:12px'>%3</td><td>%4</td></tr>"
+        "<tr><td style='padding-right:12px'>%5</td><td>%6</td></tr></table>")
+        .arg(qtTrId("输入").toHtmlEscaped(),
+             qtTrId("%1 · %2 个 RAW").arg(dirName).arg(total).toHtmlEscaped(),
+             qtTrId("配方").toHtmlEscaped(), recipeSummary().toHtmlEscaped(),
+             qtTrId("输出").toHtmlEscaped(),
+             QStringLiteral("%1 · %2 · %3-bit → %4")
+                 .arg(m_fmt.toUpper(), selectedColorSpace()).arg(m_bit)
+                 .arg(QDir::toNativeSeparators(outDir)).toHtmlEscaped()));
+    auto* bar = static_cast<QProgressBar*>(m_batchBar);
+    bar->setRange(0, std::max(1, total));
+    bar->setValue(0);
+    m_batchLeft->setText(qtTrId("准备中…"));
+    m_batchRight->setText(QStringLiteral("0%"));
+    m_batchFailures->hide();
+    m_batchNote->hide();
+    m_batchClose->hide();
+    m_batchSecondary->hide();
+    m_batchPrimary->setText(qtTrId("取消"));
+    m_batchPrimary->setProperty("janusPrimary", false);
+    m_batchPrimary->style()->unpolish(m_batchPrimary);
+    m_batchPrimary->style()->polish(m_batchPrimary);
+    m_batchPrimary->setEnabled(true);
+    disconnect(m_batchPrimary, nullptr, this, nullptr);
+    disconnect(m_batchSecondary, nullptr, this, nullptr);
+    connect(m_batchPrimary, &QPushButton::clicked, this, [this] { onBatchClicked(); });
+    m_batchScrim->setGeometry(rect());
+    m_batchScrim->show();
+    m_batchScrim->raise();
+}
+
+void ConvertDialog::finishBatchCard(int ok, int fail, bool cancelled, const QStringList& failures) {
+    const int total = static_cast<QProgressBar*>(m_batchBar)->maximum();
+    const int done = ok + fail;
+    const qint64 secs = (QDateTime::currentMSecsSinceEpoch() - m_batchStartedMs + 999) / 1000;
+    const QString took = secs >= 60 ? qtTrId("%1 分 %2 秒").arg(secs / 60).arg(secs % 60)
+                                    : qtTrId("%1 秒").arg(secs);
+    disconnect(m_batchPrimary, nullptr, this, nullptr);
+    disconnect(m_batchSecondary, nullptr, this, nullptr);
+    m_batchPrimary->setProperty("janusPrimary", true);
+    m_batchPrimary->style()->unpolish(m_batchPrimary);
+    m_batchPrimary->style()->polish(m_batchPrimary);
+    m_batchPrimary->setEnabled(true);
+    m_batchClose->show();
+    if (!failures.isEmpty()) {
+        QStringList rows;
+        for (const QString& f : failures.mid(0, 4)) rows << f.toHtmlEscaped();
+        if (failures.size() > 4) rows << qtTrId("另有 %1 张失败").arg(failures.size() - 4).toHtmlEscaped();
+        m_batchFailures->setText(QStringLiteral("<span style='color:#C0391B'>●</span> ")
+                                 + rows.join(QStringLiteral("<br><span style='color:#C0391B'>●</span> ")));
+        m_batchFailures->show();
+    }
+    m_batchReport = QStringLiteral("%1\n%2\n%3")
+        .arg(cancelled ? qtTrId("批量冲洗已取消 · %1 成功 · %2 失败").arg(ok).arg(fail)
+                       : qtTrId("批量冲洗完成 · %1 成功 · %2 失败").arg(ok).arg(fail),
+             qtTrId("输出：%1").arg(QDir::toNativeSeparators(m_batchOutDir)), failures.join(QLatin1Char('\n')));
+    if (cancelled) {
+        const int left = std::max(0, total - done);
+        m_batchLead->setText(qtTrId("已取消 · %1 张已冲洗").arg(ok));
+        m_batchLeft->setText(qtTrId("已完成的 %1 张保留在输出文件夹").arg(ok));
+        m_batchRight->setText(QStringLiteral("%1 / %2").arg(done).arg(total));
+        m_batchNote->setText(qtTrId("剩下的 %1 张没有处理。").arg(left));
+        m_batchNote->show();
+        m_batchSecondary->hide();
+        m_batchPrimary->setText(qtTrId("继续剩下的 %1 张").arg(left));
+        m_batchPrimary->setVisible(left > 0);
+        connect(m_batchPrimary, &QPushButton::clicked, this, [this] {
+            QStringList remaining;
+            for (const QString& path : std::as_const(m_folderEntries))
+                if (convert_engine::isRawFile(path) && !m_batchProcessed.contains(path)) remaining << path;
+            startBatchOn(remaining, m_batchOutDir);
+        });
+    } else {
+        m_batchLead->setText(qtTrId("完成 · %1 成功 · %2 失败").arg(ok).arg(fail));
+        m_batchLeft->setText(qtTrId("用时 %1").arg(took));
+        m_batchRight->setText(QStringLiteral("%1 / %2").arg(done).arg(total));
+        m_batchNote->setText(qtTrId("成功的 %1 张已写入 %2；原 RAW 都没有改动。")
+                                 .arg(ok).arg(QDir::toNativeSeparators(m_batchOutDir)));
+        m_batchNote->show();
+        m_batchSecondary->setText(qtTrId("复制报告"));
+        m_batchSecondary->show();
+        connect(m_batchSecondary, &QPushButton::clicked, this, [this] {
+            QGuiApplication::clipboard()->setText(m_batchReport);
+        });
+        m_batchPrimary->setText(qtTrId("打开输出文件夹"));
+        m_batchPrimary->show();
+        connect(m_batchPrimary, &QPushButton::clicked, this, [this] {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(m_batchOutDir));
+        });
+    }
+}
+
+void ConvertDialog::startBatchOn(const QStringList& entries, const QString& outDir) {
     if (m_batchRunning) return;   // 单飞
     m_batchRunning = true;
     m_batchCancel = std::make_shared<std::atomic<bool>>(false);
     if (m_exportBtn) m_exportBtn->setEnabled(false);
     if (m_batchBtn) m_batchBtn->setText(qtTrId("取消批量"));
     m_outDesc->setText(qtTrId("批量冲洗准备中…"));
+    int total = 0;
+    for (const QString& path : entries)
+        if (convert_engine::isRawFile(path)) ++total;
+    showBatchCard(outDir, total);
+    m_batchStartedMs = QDateTime::currentMSecsSinceEpoch();
     // 参数读控件,只能在 GUI 线程取:快照后按值下发(DevelopParams 纯数据,
     // QImage 隐式共享按值捕获安全)。
-    const QStringList entries = m_folderEntries;
     const convert_engine::DevelopParams p = params();
     const QString fmt = m_fmt;
     const int bit = m_bit;
@@ -859,6 +1058,10 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
                 ctxObj->m_outDesc->setText(
                     qtTrId("批量冲洗 %1 / %2 · %3")
                         .arg(done).arg(total).arg(name));
+                ctxObj->m_batchLead->setText(qtTrId("批量冲洗 %1 / %2").arg(done).arg(total));
+                ctxObj->m_batchLeft->setText(qtTrId("正在冲洗 %1").arg(name));
+                ctxObj->m_batchRight->setText(QStringLiteral("%1%").arg(total > 0 ? (done - 1) * 100 / total : 0));
+                static_cast<QProgressBar*>(ctxObj->m_batchBar)->setValue(done - 1);
                 emit ctxObj->batchProgress(done, total, name);
             },
             Qt::QueuedConnection);
@@ -871,6 +1074,7 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher]() {
         const BatchOutcome r = watcher->result();
         m_batchRunning = false;
+        m_batchProcessed += r.processed;
         if (m_exportBtn) m_exportBtn->setEnabled(true);
         if (m_batchBtn) {
             m_batchBtn->setText(qtTrId("批量冲洗整个文件夹…"));
@@ -882,6 +1086,9 @@ void ConvertDialog::startBatchExport(const QString& outDir) {
                       .arg(r.ok).arg(r.fail)
                 : qtTrId("批量冲洗完成 · %1 成功 · %2 失败")
                       .arg(r.ok).arg(r.fail));
+        auto* bar = static_cast<QProgressBar*>(m_batchBar);
+        bar->setValue(r.cancelled ? bar->value() : bar->maximum());
+        finishBatchCard(r.ok, r.fail, r.cancelled, r.failures);
         // 复核修正:先 deleteLater 再发信号,且 emit 为最后一步——直连
         // 订阅者可在信号内同步删对话框(连带子 watcher),此后不得再触碰
         // this/watcher。
@@ -910,6 +1117,10 @@ void ConvertDialog::onBatchClicked() {
         if (m_batchBtn) {
             m_batchBtn->setText(qtTrId("正在取消…"));
             m_batchBtn->setEnabled(false);
+        }
+        if (m_batchPrimary) {
+            m_batchPrimary->setText(qtTrId("正在取消…"));
+            m_batchPrimary->setEnabled(false);
         }
         return;
     }

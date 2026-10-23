@@ -3,6 +3,7 @@
 #include "ConvertEngine.h"
 
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QFuture>
 #include <QImage>
 #include <QThreadPool>
@@ -13,14 +14,22 @@
 #include <memory>
 
 class QComboBox;
+class QFrame;
 class QLabel;
 class QPushButton;
 class QSlider;
 class QTimer;
 
-// P22 格式转换 / RAW 冲洗对话框：显像参数（白平衡/影调/偏好/细节）+
-// 三态对比预览 + RGB 直方图与溢出灯 + 输出格式（格式卡/色彩空间/位深/质量/
-// 体积估算）+ 冲洗预设 + 参数级撤销/重做 + 冲洗导出与批量冲洗。
+namespace janus::ui {
+class CompareSegment;
+class EditFooter;
+class EditSection;
+class EditSegment;
+}
+
+// P22 / B9-04 格式转换 / RAW 冲洗(T2 工作台):左预览(RAW / 对比 / 冲洗后胶囊),右分节参数
+// (直方图与溢出灯、相机与白平衡、影调还原、偏好、细节、输出、冲洗预设),统一底栏(参数级撤销 /
+// 重做 / 重置全部、批量冲洗整个文件夹…、冲洗导出)。B9-05 批量冲洗在对话框上盖一层进度卡。
 // 非破坏：原文件不动，导出时冲洗参数写入 <源>.janusdev.json 配方。
 class ConvertDialog final : public QDialog {
     Q_OBJECT
@@ -54,6 +63,9 @@ public:
     Q_INVOKABLE void startBatchExport(const QString& outDir);
     bool batchRunningForTest() const { return m_batchRunning; }
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 signals:
     // H5b 观察点:done 从 1 起(第 done/total 张开始冲洗时发)。
     void batchProgress(int done, int total, const QString& name);
@@ -64,11 +76,16 @@ private:
         QSlider* slider = nullptr;
         QLabel*  value  = nullptr;
     };
-    SliderRow addSliderRow(class QGridLayout* grid, int row, const QString& label,
+    SliderRow addSliderRow(janus::ui::EditSection* section, const QString& label,
                            const QString& objectName, int min, int max, int def);
     QWidget* buildPreviewPane();
     QWidget* buildParamsPane();
     QWidget* buildFooter();
+    void buildBatchCard();
+    void renderShown();                  // 当前视图按预览尺寸贴图
+    QString recipeSummary() const;       // 「Adobe 标准 · 5200 K · 高光 −30」
+    void showBatchCard(const QString& outDir, int total);
+    void finishBatchCard(int ok, int fail, bool cancelled, const QStringList& failures);
 
     void wireChanged();
     void schedulePreview();
@@ -92,6 +109,8 @@ private:
         int  ok = 0;
         int  fail = 0;
         bool cancelled = false;
+        QStringList processed;   // 已经处理过(成功或失败)的文件
+        QStringList failures;    // 「名称 · 原因」
     };
     static BatchOutcome runBatch(
         const QStringList& entries, const QString& outDir,
@@ -123,7 +142,7 @@ private:
     QVector<QPushButton*> m_fmtCards;
     QPushButton* m_bit8 = nullptr;
     QPushButton* m_bit16 = nullptr;
-    QComboBox*   m_colorSpace = nullptr;
+    QStringList  m_colorSpaces;
     QWidget*     m_qualityRow = nullptr;
     QLabel*      m_outSize = nullptr;
     QLabel*      m_outDesc = nullptr;
@@ -139,11 +158,34 @@ private:
 
     // 预览与直方图
     QLabel*  m_preview = nullptr;
+    QImage   m_shown;                    // 当前视图(原图 / 对比 / 冲洗后)的预览图
     QWidget* m_histogram = nullptr;
     QLabel*  m_clipShadow = nullptr;
     QLabel*  m_clipHighlight = nullptr;
-    QVector<QPushButton*> m_viewSeg;     // 原图/对比/冲洗后
+    janus::ui::CompareSegment* m_views = nullptr;
     int      m_viewMode = 1;             // 0=原图 1=对比 2=冲洗后
+    janus::ui::EditSegment* m_colorSpaceSeg = nullptr;
+    janus::ui::EditSegment* m_bitSeg = nullptr;
+    janus::ui::EditFooter* m_footer = nullptr;
+    int      m_rawCount = 0;             // 所在文件夹里的 RAW 张数(批量冲洗的对象)
+
+    // B9-05 批量冲洗进度卡
+    QWidget* m_batchScrim = nullptr;
+    QLabel*  m_batchLead = nullptr;
+    QLabel*  m_batchInfo = nullptr;
+    QWidget* m_batchBar = nullptr;
+    QLabel*  m_batchLeft = nullptr;
+    QLabel*  m_batchRight = nullptr;
+    QLabel*  m_batchFailures = nullptr;
+    QLabel*  m_batchNote = nullptr;
+    QPushButton* m_batchClose = nullptr;
+    QPushButton* m_batchSecondary = nullptr;
+    QPushButton* m_batchPrimary = nullptr;
+    QString  m_batchOutDir;
+    QStringList m_batchProcessed;        // 本轮已处理的文件(取消后「继续剩下的」用)
+    QString  m_batchReport;
+    qint64   m_batchStartedMs = 0;
+    void startBatchOn(const QStringList& entries, const QString& outDir);
 
     // 撤销/重做（参数快照栈）
     QVector<convert_engine::DevelopParams> m_undoStack;

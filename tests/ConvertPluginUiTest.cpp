@@ -413,22 +413,21 @@ void ConvertPluginUiTest::dialogPresetExportAndBitDepth() {
     QCOMPARE(sat->value(), -100);
     QCOMPARE(vib->value(), -100);
 
-    // 位深联动：JPG 态点 16-bit 应被拒（FMT_BIT jpg:[8]）。
+    // 位深联动：JPG 态 16-bit 停用（FMT_BIT jpg:[8]），提示写在按钮上。
     auto* bit16 = dlg->findChild<QPushButton*>(QStringLiteral("convertBit16"));
     auto* bit8  = dlg->findChild<QPushButton*>(QStringLiteral("convertBit8"));
     QVERIFY(bit16); QVERIFY(bit8);
-    bit16->click();
+    QVERIFY(!bit16->isEnabled());
+    QVERIFY(bit16->toolTip().contains(QStringLiteral("不支持 16-bit")));
+    bit16->click();                                   // 停用按钮点了也不变
     QVERIFY(bit8->isChecked());
     QVERIFY(!bit16->isChecked());
-    auto* outDesc = dlg->findChild<QLabel*>(QStringLiteral("convertOutDesc"));
-    QVERIFY(outDesc);
-    QVERIFY2(outDesc->text().contains(QStringLiteral("不支持 16-bit")),
-             qPrintable(outDesc->text()));
 
     // 切 TIFF → 16-bit 可选。
     auto* tiffCard = dlg->findChild<QPushButton*>(QStringLiteral("convertFmtTIFF"));
     QVERIFY(tiffCard);
     tiffCard->click();
+    QVERIFY(bit16->isEnabled());
     bit16->click();
     QVERIFY(bit16->isChecked());
 
