@@ -1057,7 +1057,7 @@ void PrintPreviewDialog::doPrint() {
         accept();
         return;
     }
-    showFailure(false, printerName);
+    if (totalPages() > 0) showFailure(false, printerName);   // 没有页可打不是打印机的错
 }
 
 namespace {
@@ -1080,7 +1080,11 @@ protected:
 }  // namespace
 
 void PrintPreviewDialog::showFailure(bool pdf, const QString& target) {
-    delete m_failOverlay;
+    // 可能正从旧失败层里的「重试 / 换个位置」一路调进来:旧层延后删,不在它的信号里删自己。
+    if (m_failOverlay) {
+        m_failOverlay->hide();
+        m_failOverlay->deleteLater();
+    }
     auto* overlay = new FailureOverlay(this);
     m_failOverlay = overlay;
     overlay->setObjectName(QStringLiteral("printFailure"));
@@ -1193,7 +1197,7 @@ void PrintPreviewDialog::onSavePdfClicked() {
         QStringLiteral("PDF (*.pdf)"));
     if (path.isEmpty()) return;
     if (exportPdfTo(path)) accept();
-    else showFailure(true, path);
+    else if (totalPages() > 0) showFailure(true, path);
 }
 
 }  // namespace janus::ui

@@ -121,7 +121,10 @@ void PluginHubWindowTest::viewSwitchFiltersRows() {
     PluginHubWindow w(&f);
     w.setView(HubView::Enabled);
     QCOMPARE(w.visibleRowCount(), 2);                    // P01 + P13 启用非错(P20 Error 排除)
+    // B11-01:加载失败归「异常」,「已禁用」只剩没设为启用的。
     w.setView(HubView::Disabled);
+    QCOMPARE(w.visibleRowCount(), 0);
+    w.setView(HubView::Problem);
     QCOMPARE(w.visibleRowCount(), 1);                    // P20(Error)
 }
 

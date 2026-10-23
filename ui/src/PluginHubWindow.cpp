@@ -749,16 +749,17 @@ void PluginHubWindow::showDetail(const HubItem& h) {
     if (h.state == PluginState::Error) {
         msg = qtTrId("插件加载失败。") + QLatin1Char(' ')
             + (h.error.isEmpty() ? qtTrId("请检查插件后重新扫描，并重启应用。") : h.error);
-        m_dCopy->setVisible(!h.error.isEmpty());
         m_dRescan->show();
-    } else if (h.state == PluginState::Active) {
-        if (!h.error.isEmpty()) msg = h.error;
-    } else if (h.enabled) {
+    } else if (h.state != PluginState::Active && h.enabled) {
         msg = qtTrId("启用后需重启。插件已设为启用，但本次会话尚未加载。");
-    } else {
+    } else if (h.state != PluginState::Active) {
         msg = qtTrId("插件已禁用。启用后，下次启动时加载。");
         m_dEnable->show();
     }
+    // 任何状态下带着的错误原文都写出来(加载失败那条已经含它)。
+    if (!h.error.isEmpty() && h.state != PluginState::Error)
+        msg += (msg.isEmpty() ? QString() : QString(QLatin1Char('\n'))) + h.error;
+    m_dCopy->setVisible(!h.error.isEmpty());
     m_drawerBody->setText(msg);
     m_dMsg->setVisible(!msg.isEmpty());
     m_dMsg->setProperty("janusHubMsg", tone);
