@@ -2,7 +2,6 @@
 
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/RecentFiles.h"
-#include "janus/plugin/PluginManager.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -34,16 +33,5 @@ struct HistoryGroup { HistoryBucket bucket; QString title; QVector<HistoryRow> r
 HistoryBucket historyBucketOf(const QDateTime& when, const QDate& today);
 QVector<HistoryGroup> groupRecent(const QList<janus::core::RecentEntry>& entries,
                                   const QDate& today);
-
-// ---- 插件 ----
-struct PluginRow {
-    QString id, name, version, author, category, statusText, error, libraryPath;
-    bool enabled = false;
-};
-struct PluginGroup { int tier = 0; QString title; QVector<PluginRow> rows; };
-// 按 metadata.tier 升序分组，组内保序；标题 "Tier N"。
-QVector<PluginGroup> groupPluginsByTier(const QList<janus::plugin::PluginEntry>& entries);
-// PluginState → 中文（自 PluginManagerDialog 迁入）。
-QString pluginStateText(janus::plugin::PluginState state);
 
 }  // namespace janus::ui

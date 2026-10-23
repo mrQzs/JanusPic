@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "PluginHubWindow.h"
 #include "PluginMarketWidget.h"
+#include "PluginStatusPill.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/ui/IconRepository.h"
@@ -71,24 +72,6 @@ ThemeMode modeOf(const QWidget* w) {
     return w->palette().color(QPalette::Window).lightness() < 128 ? ThemeMode::Dark : ThemeMode::Light;
 }
 QColor token(const QWidget* w, ThemeToken t) { return janus::core::tokenColor(t, modeOf(w)); }
-// 色调的浅底:同色低透明度叠在表面色上(令牌表没有 success/warning/danger 的 soft 档)。
-QColor soft(const QWidget* w, const QColor& c) {
-    QColor s = c;
-    s.setAlpha(modeOf(w) == ThemeMode::Dark ? 46 : 30);
-    return s;
-}
-
-QString toneOf(const HubItem& h) {
-    if (h.state == PluginState::Error) return QStringLiteral("fail");
-    if (h.state == PluginState::Active) return QStringLiteral("on");
-    return h.enabled ? QStringLiteral("restart") : QStringLiteral("off");
-}
-QColor toneColor(const QWidget* w, const QString& tone) {
-    if (tone == QLatin1String("on")) return token(w, ThemeToken::Success);
-    if (tone == QLatin1String("fail")) return token(w, ThemeToken::Danger);
-    if (tone == QLatin1String("restart")) return token(w, ThemeToken::Warning);
-    return token(w, ThemeToken::TextMuted);
-}
 
 // 每个插件一枚功能图标(同源 IconRepository);认不出的用分组图标。
 QString iconFor(const HubItem& h) {
@@ -119,25 +102,6 @@ QPixmap cachedIcon(const QString& id, const QColor& color, int px, qreal dpr) {
         QPixmapCache::insert(key, pm);
     }
     return pm;
-}
-
-void paintPill(QPainter* p, const QWidget* w, const QRect& cell, const QString& text, const QString& tone) {
-    const QFontMetrics fm(p->font());
-    const QColor c = toneColor(w, tone);
-    const int h = fm.height() + 6;
-    const int width = fm.horizontalAdvance(text) + 26;
-    const QRectF pill(cell.left() + 2, cell.center().y() - h / 2.0, width, h);
-    p->setPen(tone == QLatin1String("off") ? QPen(token(w, ThemeToken::Hairline), 1) : Qt::NoPen);
-    p->setBrush(tone == QLatin1String("off") ? token(w, ThemeToken::SurfaceSunken) : soft(w, c));
-    p->drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), h / 2.0, h / 2.0);
-    p->setPen(Qt::NoPen);
-    p->setBrush(c);
-    p->drawEllipse(QPointF(pill.left() + 11, pill.center().y()), 3, 3);
-    QFont f = p->font();
-    f.setBold(true);
-    p->setFont(f);
-    p->setPen(c);
-    p->drawText(pill.adjusted(18, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
 }
 
 // 启用开关:同设置窗的胶囊开关(这里不依赖设置表单单元,自己画)。
@@ -294,7 +258,7 @@ public:
             }
             case ColStatus:
                 p->setFont(opt.font);
-                paintPill(p, w, r, text, idx.data(kToneRole).toString());
+                paintHubStatusPill(p, w, r, text, idx.data(kToneRole).toString());
                 break;
             default:
                 break;
@@ -338,7 +302,7 @@ public:
         const QString tone = idx.data(kNavToneRole).toString();
         if (!tone.isEmpty()) {
             p->setPen(Qt::NoPen);
-            p->setBrush(toneColor(w, tone));
+            p->setBrush(hubToneColor(w, tone));
             p->drawEllipse(QPointF(x + 4, r.center().y() + 0.5), 4, 4);
         }
         x += 18;
@@ -368,9 +332,6 @@ QLabel* selectableLabel(QWidget* parent, const char* role = nullptr) {
     return l;
 }
 
-QString pluginsDir() {
-    return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins"));
-}
 }  // namespace
 
 PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget* parent)
@@ -405,7 +366,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     m_openDir->setObjectName(QStringLiteral("hubOpenDir"));
     m_openDir->setAutoDefault(false);
     connect(m_openDir, &QPushButton::clicked, this, [] {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(pluginsDir()));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(hubPluginsDir()));
     });
     m_rescan = new QPushButton(qtTrId("重新扫描"), top);
     m_rescan->setObjectName(QStringLiteral("hubRescan"));
@@ -612,7 +573,7 @@ void PluginHubWindow::rescan() {
     // 只登记新条目(DLL 不热装,激活待重启,提示语义同 hubHint);
     // 重扫后刷新数据源(Codex review 高级项:m_items 是快照)。
     if (m_plugins) {
-        m_plugins->scan(pluginsDir());
+        m_plugins->scan(hubPluginsDir());
         m_items = toHubItems(m_plugins->entries());
     }
     if (!m_recoveryPluginId.isEmpty()) {
@@ -655,7 +616,7 @@ void PluginHubWindow::rebuild() {
             it->setText(ColCategory, hubCategoryLabel(h));
             it->setText(ColVersion, h.version);
             it->setText(ColStatus, hubStatusText(h));
-            it->setData(ColStatus, kToneRole, toneOf(h));
+            it->setData(ColStatus, kToneRole, hubStatusTone(h));
             it->setData(0, kIdRole, h.id);
             it->setData(0, kIconRole, iconFor(h));
             if (!h.error.isEmpty()) it->setToolTip(ColStatus, h.error);
@@ -684,7 +645,7 @@ void PluginHubWindow::onToggle(const QString& id, bool on) {
                 auto* it = m_list->topLevelItem(g)->child(r);
                 if (it->data(0, kIdRole).toString() != id) continue;
                 it->setText(ColStatus, hubStatusText(h));
-                it->setData(ColStatus, kToneRole, toneOf(h));
+                it->setData(ColStatus, kToneRole, hubStatusTone(h));
             }
         if (m_detailId == id) showDetail(h);
         break;
@@ -738,7 +699,7 @@ void PluginHubWindow::showDetail(const HubItem& h) {
     m_dName->setText(h.name);
     m_dVer->setText(h.version.isEmpty() ? QString() : QStringLiteral("v%1").arg(h.version));
     m_dVer->setVisible(!h.version.isEmpty());
-    const QString tone = toneOf(h);
+    const QString tone = hubStatusTone(h);
     m_dStatus->setText(hubStatusText(h));
     m_dStatus->setProperty("janusTone", tone);
     m_dStatus->style()->unpolish(m_dStatus);

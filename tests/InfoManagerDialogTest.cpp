@@ -1,4 +1,4 @@
-// 信息与管理 · 统一对话框单测：轨/堆叠定位、属性页直方图、历史打开/清空、插件即时启停。
+// 信息与管理 · 统一对话框单测：轨/堆叠定位、属性页直方图、历史打开/清空、插件状态与插件中心一致。
 // InfoManagerDialog 为 ui/src 私有类，直接编译其源文件（连带 InfoManagerModel/ImageHistogram）。
 // 离屏下合成鼠标双击不达 item-view，故历史「打开」用 QMetaObject::invokeMethod 触发
 // itemDoubleClicked 信号（与原 RecentHistoryDialogTest 相同手法）。
@@ -106,8 +106,8 @@ private slots:
     void history_doubleClickFileEmitsOpen();
     void history_doubleClickGroupHeaderNoOpen();
     void history_clearEmitsAndEmptiesTree();
-    void plugins_toggleAppliesImmediately();
-    void plugins_groupedByTier();
+    void plugins_statusWordsMatchHub();
+    void plugins_flatListAndManageInHub();
 
     // P10:历史搜索过滤+计数;属性页脚动作钮存在。
     void historySearchAndFooters() {
@@ -236,25 +236,37 @@ void InfoManagerDialogTest::history_clearEmitsAndEmptiesTree() {
     QCOMPARE(tree->topLevelItemCount(), 0);
 }
 
-void InfoManagerDialogTest::plugins_toggleAppliesImmediately() {
+// S17:状态词与插件中心同一判定(运行态优先,未加载看下次启动的开关),只看不改。
+void InfoManagerDialogTest::plugins_statusWordsMatchHub() {
     FakePluginManager mgr;
-    mgr.m_entries << plug(QStringLiteral("P13"), QStringLiteral("调色"), 1, true);
+    auto off = plug(QStringLiteral("P02"), QStringLiteral("水印"), 1, false);
+    off.state = plugin::PluginState::Unloaded;
+    auto pending = plug(QStringLiteral("P03"), QStringLiteral("超分"), 1, true);
+    pending.state = plugin::PluginState::Unloaded;
+    auto failed = plug(QStringLiteral("P04"), QStringLiteral("抠图"), 1, true);
+    failed.state = plugin::PluginState::Error;
+    failed.error = QStringLiteral("missing model");
+    mgr.m_entries << plug(QStringLiteral("P01"), QStringLiteral("调色"), 1, true) << off << pending << failed;
     core::ImageMetadata meta;
     ui::InfoManagerDialog dlg(QString(), meta, QImage(), {}, &mgr,
                               ui::InfoManagerDialog::Page::Plugins);
-    QCheckBox* sw = nullptr;
-    for (auto* b : dlg.findChildren<QCheckBox*>())
-        if (b->property("pluginId").toString() == QStringLiteral("P13")) sw = b;
-    QVERIFY(sw);
-    QVERIFY(sw->isChecked());
-    QCOMPARE(mgr.calls, 0);          // 构造期不应触发
-    sw->setChecked(false);
-    QCOMPARE(mgr.calls, 1);
-    QCOMPARE(mgr.lastId, QStringLiteral("P13"));
-    QCOMPARE(mgr.lastEnabled, false);
+    auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("plugList"));
+    QVERIFY(tree);
+    QCOMPARE(tree->columnCount(), 4);
+    QHash<QString, QString> status;
+    for (int i = 0; i < tree->topLevelItemCount(); ++i)
+        status.insert(tree->topLevelItem(i)->text(0), tree->topLevelItem(i)->text(3));
+    QCOMPARE(status.value(QStringLiteral("调色")), QStringLiteral("已启用"));
+    QCOMPARE(status.value(QStringLiteral("水印")), QStringLiteral("已禁用"));
+    QCOMPARE(status.value(QStringLiteral("超分")), QStringLiteral("启用后需重启"));
+    QCOMPARE(status.value(QStringLiteral("抠图")), QStringLiteral("加载失败"));
+    QVERIFY(dlg.findChildren<QCheckBox*>().isEmpty());   // 启停去插件中心
+    QCOMPARE(mgr.calls, 0);
+    auto* stats = dlg.findChild<QLabel*>(QStringLiteral("infoPluginStats"));
+    QVERIFY(stats && stats->text().contains(QStringLiteral("已扫描 4 个插件")));
 }
 
-void InfoManagerDialogTest::plugins_groupedByTier() {
+void InfoManagerDialogTest::plugins_flatListAndManageInHub() {
     FakePluginManager mgr;
     mgr.m_entries << plug(QStringLiteral("P01"), QStringLiteral("排序"), 0, true)
                   << plug(QStringLiteral("P13"), QStringLiteral("调色"), 1, true);
@@ -263,7 +275,14 @@ void InfoManagerDialogTest::plugins_groupedByTier() {
                               ui::InfoManagerDialog::Page::Plugins);
     auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("plugList"));
     QVERIFY(tree);
-    QCOMPARE(tree->topLevelItemCount(), 2);   // 两个 tier 组
+    QCOMPARE(tree->topLevelItemCount(), 2);   // 平铺,无分组头
+    QCOMPARE(tree->topLevelItem(0)->childCount(), 0);
+    QSignalSpy manage(&dlg, &ui::InfoManagerDialog::manageInHubRequested);
+    auto* btn = dlg.findChild<QPushButton*>(QStringLiteral("infoPluginManage"));
+    QVERIFY(btn);
+    btn->click();
+    QCOMPARE(manage.count(), 1);
+    QCOMPARE(dlg.result(), int(QDialog::Accepted));
 }
 
 QTEST_MAIN(InfoManagerDialogTest)

@@ -149,41 +149,4 @@ QVector<HistoryGroup> groupRecent(const QList<janus::core::RecentEntry>& entries
     return groups;
 }
 
-QString pluginStateText(janus::plugin::PluginState state) {
-    using janus::plugin::PluginState;
-    switch (state) {
-    case PluginState::Unloaded:    return qtTrId("未加载");
-    case PluginState::Loaded:      return qtTrId("已加载");
-    case PluginState::Initialized: return qtTrId("已启用");
-    case PluginState::Active:      return qtTrId("运行中");
-    case PluginState::Error:       return qtTrId("错误");
-    }
-    return qtTrId("未知");
-}
-
-QVector<PluginGroup> groupPluginsByTier(const QList<janus::plugin::PluginEntry>& entries) {
-    QMap<int, PluginGroup> byTier;   // QMap 按 key 升序
-    for (const auto& e : entries) {
-        PluginGroup& g = byTier[e.metadata.tier];
-        g.tier = e.metadata.tier;
-        if (g.title.isEmpty())
-            g.title = QStringLiteral("Tier %1").arg(e.metadata.tier);
-        PluginRow row;
-        row.id          = e.metadata.id;
-        row.name        = e.metadata.name.isEmpty() ? e.metadata.id : e.metadata.name;
-        row.version     = e.metadata.version;
-        row.author      = e.metadata.author;
-        row.category    = e.metadata.category;
-        row.statusText  = pluginStateText(e.state);
-        row.error       = e.error;
-        row.libraryPath = e.libraryPath;
-        row.enabled     = e.enabled;
-        g.rows.push_back(row);
-    }
-    QVector<PluginGroup> groups;
-    for (auto it = byTier.cbegin(); it != byTier.cend(); ++it)
-        groups.push_back(it.value());
-    return groups;
-}
-
 }  // namespace janus::ui

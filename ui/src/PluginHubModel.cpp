@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "PluginHubModel.h"
+#include <QDir>
 #include <algorithm>
 
 namespace janus::ui {
@@ -44,6 +45,16 @@ QString hubStatusText(const HubItem& item) {
     if (item.state == PluginState::Active) return qtTrId("已启用");
     // 未加载:设成启用的要等下次启动(与快捷编辑菜单「启用后需重启」同一说法)。
     return item.enabled ? qtTrId("启用后需重启") : qtTrId("已禁用");
+}
+
+QString hubStatusTone(const HubItem& item) {
+    if (item.state == PluginState::Error) return QStringLiteral("fail");
+    if (item.state == PluginState::Active) return QStringLiteral("on");
+    return item.enabled ? QStringLiteral("restart") : QStringLiteral("off");
+}
+
+QString hubPluginsDir() {
+    return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins"));
 }
 
 QVector<HubItem> toHubItems(const QList<PluginEntry>& entries) {

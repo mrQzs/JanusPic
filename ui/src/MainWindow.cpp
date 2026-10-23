@@ -6190,6 +6190,8 @@ void MainWindow::openInfoManager(int initialPage) {
     });
     bool openFileAfter = false;
     connect(&dlg, &InfoManagerDialog::openFileRequested, this, [&openFileAfter] { openFileAfter = true; });
+    bool openHubAfter = false;   // S17:模态循环里开插件中心会被压在对话框后面
+    connect(&dlg, &InfoManagerDialog::manageInHubRequested, this, [&openHubAfter] { openHubAfter = true; });
     connect(&dlg, &InfoManagerDialog::clearHistoryRequested, this, [this]() {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
@@ -6198,6 +6200,7 @@ void MainWindow::openInfoManager(int initialPage) {
             this, &MainWindow::onRevealCurrentInExplorer);
     dlg.exec();
     if (openFileAfter) onActionOpen();   // B5-10 无打开图像页的「打开文件…」
+    if (openHubAfter) onPluginHub();
 }
 
 bool MainWindow::beginUpdateInstall() {

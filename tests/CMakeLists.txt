@@ -3175,6 +3175,10 @@ add_executable(tInfoManagerDialog
     ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/InfoManagerModel.h
+    # S17:插件页走插件中心同一投影与状态胶囊。
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/PluginStatusPill.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.h
     # B5-10/11 起用图标库与品牌确认框(清空历史)。

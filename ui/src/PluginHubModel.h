@@ -42,6 +42,8 @@ EditToolAvailability editToolAvailability(const HubItem* item, EditDocumentState
 
 PluginKind kindForTier(int tier);                          // 0→View,≥1→Edit
 QString    hubStatusText(const HubItem& item);             // 加载失败 / 已启用 / 启用后需重启 / 已禁用
+QString    hubStatusTone(const HubItem& item);             // 同一判定的色调:fail / on / restart / off
+QString    hubPluginsDir();                                // <exe>/plugins:插件中心与信息与管理「重新扫描」共用
 // B11-01 插件中心按功能分组:编辑 / 本地 AI / 工具 / 体验(AI 插件按 id 前缀归入本地 AI,
 // 其余取清单 category;认不出的归「其他」)。
 QString    hubCategoryLabel(const HubItem& item);

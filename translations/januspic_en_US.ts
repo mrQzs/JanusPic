@@ -696,27 +696,12 @@
         <source></source>
         <translation>With GPS</translation>
     </message>
-    <message id="未加载">
-        <location filename="../ui/src/InfoManagerModel.cpp" line="155"/>
-        <source></source>
-        <translation>Not loaded</translation>
-    </message>
-    <message id="已加载">
-        <location filename="../ui/src/InfoManagerModel.cpp" line="156"/>
-        <source></source>
-        <translation>Loaded</translation>
-    </message>
     <message id="已启用">
         <location filename="../ui/src/InfoManagerModel.cpp" line="157"/>
         <location filename="../ui/src/PluginHubModel.cpp" line="44"/>
         <location filename="../ui/src/PluginHubWindow.cpp" line="81"/>
         <source></source>
         <translation>Enabled</translation>
-    </message>
-    <message id="错误">
-        <location filename="../ui/src/InfoManagerModel.cpp" line="159"/>
-        <source></source>
-        <translation>Error</translation>
     </message>
     <message id="未知">
         <location filename="../ui/src/InfoManagerModel.cpp" line="161"/>
@@ -7076,6 +7061,11 @@
         <location filename="../ui/src/ui/src/MainWindow.cpp"/>
         <source></source>
         <translation>Choose…</translation>
+    </message>
+    <message id="在插件中心管理…">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Manage in Plugin Center…</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>

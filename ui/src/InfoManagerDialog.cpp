@@ -3,9 +3,11 @@
 #include "ImageHistogram.h"
 #include "InfoManagerModel.h"
 #include "ConfirmDialog.h"
+#include "PluginHubModel.h"
+#include "PluginStatusPill.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
-#include <QCheckBox>
+#include <QApplication>
 #include <QGridLayout>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -19,13 +21,17 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyledItemDelegate>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace janus::ui {
 
@@ -55,6 +61,56 @@ QLabel* groupTitle(const QString& text, QWidget* parent) {
     l->setStyleSheet(QStringLiteral("color:%1;").arg(themeColor(parent, janus::plugin::ThemeToken::TextFaint).name()));
     return l;
 }
+
+// S17 插件管理表:分类列画小标签,状态列画与插件中心同一枚状态胶囊,行高 38。
+constexpr int kPluginIdRole   = Qt::UserRole + 1;
+constexpr int kPluginToneRole = Qt::UserRole + 2;
+enum PluginCol { PlugColName = 0, PlugColCategory, PlugColVersion, PlugColStatus };
+
+class PluginTableDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        QSize s = QStyledItemDelegate::sizeHint(option, index);
+        s.setHeight(std::max(s.height(), 38));
+        return s;
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        const int col = index.column();
+        if (col != PlugColCategory && col != PlugColStatus) {
+            QStyledItemDelegate::paint(p, option, index);
+            return;
+        }
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        const QString text = opt.text;
+        opt.text.clear();
+        const QWidget* w = option.widget;
+        (w ? w->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &opt, p, w);
+        if (text.isEmpty() || !w) return;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        const QRect cell = option.rect.adjusted(6, 0, -6, 0);
+        if (col == PlugColStatus) {
+            paintHubStatusPill(p, w, cell, text, index.data(kPluginToneRole).toString());
+        } else {
+            QFont f = p->font();
+            f.setPixelSize(11);
+            p->setFont(f);
+            const QFontMetrics fm(f);
+            const int h = 20;
+            const QRectF chip(cell.left(), cell.center().y() - h / 2.0, fm.horizontalAdvance(text) + 14, h);
+            p->setPen(Qt::NoPen);
+            p->setBrush(themeColor(w, janus::plugin::ThemeToken::SurfaceSunken));
+            p->drawRoundedRect(chip, 4, 4);
+            p->setPen(themeColor(w, janus::plugin::ThemeToken::TextMuted));
+            p->drawText(chip, Qt::AlignCenter, text);
+        }
+        p->restore();
+    }
+};
 
 }  // namespace
 
@@ -489,44 +545,79 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
 }
 
 QWidget* InfoManagerDialog::buildPluginsPage(janus::plugin::IPluginManager* plugins) {
+    // S17:状态词与胶囊与插件中心同源(PluginHubModel 投影 + PluginStatusPill);这里只看不改,
+    // 启停与详情去插件中心。按功能分组的顺序平铺(编辑 / 本地 AI / 工具 / 体验)。
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("infoPluginsPage"));
     auto* v = new QVBoxLayout(page);
-    v->addWidget(new QLabel(qtTrId("切换启停将在下次启动生效。"), page));
+    v->setSpacing(10);
 
     auto* tree = new QTreeWidget(page);
     tree->setObjectName(QStringLiteral("plugList"));
-    tree->setColumnCount(3);
-    tree->setHeaderLabels({qtTrId("插件"), qtTrId("状态"), qtTrId("启用")});
-    tree->setRootIsDecorated(true);
-    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree->setColumnCount(4);
+    tree->setHeaderLabels({qtTrId("插件"), qtTrId("分类"), qtTrId("版本"), qtTrId("状态")});
+    tree->setRootIsDecorated(false);
+    tree->setUniformRowHeights(true);
+    tree->setSelectionMode(QAbstractItemView::NoSelection);
+    tree->setFocusPolicy(Qt::NoFocus);
+    tree->setItemDelegate(new PluginTableDelegate(tree));
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(PlugColName, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(PlugColCategory, QHeaderView::Fixed);
+    tree->header()->setSectionResizeMode(PlugColVersion, QHeaderView::Fixed);
+    tree->header()->setSectionResizeMode(PlugColStatus, QHeaderView::Fixed);
+    tree->header()->resizeSection(PlugColCategory, 110);
+    tree->header()->resizeSection(PlugColVersion, 90);
+    tree->header()->resizeSection(PlugColStatus, 150);
     v->addWidget(tree, 1);
 
-    const auto groups = plugins ? groupPluginsByTier(plugins->entries())
-                                : QVector<PluginGroup>{};
-    for (const auto& g : groups) {
-        auto* gi = new QTreeWidgetItem(tree);
-        gi->setText(0, g.title);
-        gi->setFirstColumnSpanned(true);
-        gi->setFlags(Qt::ItemIsEnabled);
-        QFont f = gi->font(0); f.setBold(true); gi->setFont(0, f);
-        gi->setExpanded(true);
-        for (const auto& r : g.rows) {
-            auto* it = new QTreeWidgetItem(gi);
-            it->setText(0, r.version.isEmpty()
-                ? QStringLiteral("%1  [%2]").arg(r.name, r.id)
-                : QStringLiteral("%1  [%2]  v%3").arg(r.name, r.id, r.version));
-            it->setText(1, r.statusText);
-            if (!r.error.isEmpty()) it->setToolTip(1, r.error);
-            auto* sw = new QCheckBox(tree);
-            sw->setChecked(r.enabled);             // 先设初态……
-            sw->setProperty("pluginId", r.id);
-            tree->setItemWidget(it, 2, sw);
-            const QString id = r.id;
-            connect(sw, &QCheckBox::toggled, this,  // ……再连信号，避免构造期误触发
-                    [plugins, id](bool on) { if (plugins) plugins->setPluginEnabled(id, on); });
+    auto* foot = new QHBoxLayout;
+    auto* stats = new QLabel(page);
+    stats->setObjectName(QStringLiteral("infoPluginStats"));
+    stats->setStyleSheet(QStringLiteral("color:%1;").arg(themeColor(this, janus::plugin::ThemeToken::TextFaint).name()));
+    foot->addWidget(stats, 1);
+    auto* rescan = new QPushButton(qtTrId("重新扫描"), page);
+    rescan->setObjectName(QStringLiteral("infoPluginRescan"));
+    rescan->setAutoDefault(false);
+    rescan->setEnabled(plugins != nullptr);
+    foot->addWidget(rescan);
+    auto* manage = new QPushButton(qtTrId("在插件中心管理…"), page);
+    manage->setObjectName(QStringLiteral("infoPluginManage"));
+    manage->setProperty("janusPrimary", true);
+    manage->setAutoDefault(false);
+    foot->addWidget(manage);
+    v->addLayout(foot);
+
+    const QFont mono = monoFont(font(), 12);
+    const auto fill = [tree, stats, mono](const QVector<HubItem>& items) {
+        tree->clear();
+        for (const auto& g : groupHubByCategory(items)) {
+            for (const HubItem& h : g.rows) {
+                auto* it = new QTreeWidgetItem(tree);
+                it->setText(PlugColName, h.name);
+                it->setData(PlugColName, kPluginIdRole, h.id);
+                it->setText(PlugColCategory, g.title);
+                it->setText(PlugColVersion, h.version.isEmpty() ? QStringLiteral("—") : h.version);
+                it->setFont(PlugColVersion, mono);
+                it->setText(PlugColStatus, hubStatusText(h));
+                it->setData(PlugColStatus, kPluginToneRole, hubStatusTone(h));
+                if (!h.error.isEmpty()) it->setToolTip(PlugColStatus, h.error);
+            }
         }
-    }
+        const HubStats s = hubStats(items);
+        stats->setText(qtTrId("已扫描 %1 个插件 · %2 已启用").arg(s.scanned).arg(s.enabled)
+                       + QStringLiteral(" · ") + qtTrId("切换启停将在下次启动生效。"));
+    };
+    fill(plugins ? toHubItems(plugins->entries()) : QVector<HubItem>{});
+    connect(rescan, &QPushButton::clicked, this, [plugins, fill] {
+        if (!plugins) return;
+        plugins->scan(hubPluginsDir());   // 只登记新条目(DLL 不热装,同插件中心)
+        fill(toHubItems(plugins->entries()));
+    });
+    connect(manage, &QPushButton::clicked, this, [this] {
+        emit manageInHubRequested();
+        accept();
+    });
     return page;
 }
 

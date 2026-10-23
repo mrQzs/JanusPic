@@ -61,8 +61,6 @@ private slots:
     void historyBucket_boundaries();
     void groupRecent_orderingSkipAndTime();
     // 插件
-    void groupPlugins_byTierAscendingWithFields();
-    void pluginStateText_map();
 };
 
 void InfoManagerModelTest::props_basicAlwaysPresentEvenEmpty() {
@@ -149,34 +147,6 @@ void InfoManagerModelTest::groupRecent_orderingSkipAndTime() {
     QCOMPARE(g[0].rows[0].fileName, QStringLiteral("a.jpg"));
     QCOMPARE(g[0].rows[0].timeText, QStringLiteral("14:22"));
 }
-
-void InfoManagerModelTest::groupPlugins_byTierAscendingWithFields() {
-    QList<plugin::PluginEntry> e;
-    plugin::PluginEntry a;
-    a.metadata.id = QStringLiteral("P13"); a.metadata.name = QStringLiteral("调色");
-    a.metadata.version = QStringLiteral("2.5.0"); a.metadata.tier = 1;
-    a.enabled = true; a.state = plugin::PluginState::Active;
-    plugin::PluginEntry b;
-    b.metadata.id = QStringLiteral("P01"); b.metadata.name = QStringLiteral("排序");
-    b.metadata.tier = 0; b.enabled = true; b.state = plugin::PluginState::Active;
-    e << a << b;
-    const auto g = ui::groupPluginsByTier(e);
-    QCOMPARE(g.size(), 2);
-    QCOMPARE(g[0].tier, 0);
-    QCOMPARE(g[0].title, QStringLiteral("Tier 0"));
-    QCOMPARE(g[0].rows[0].name, QStringLiteral("排序"));
-    QCOMPARE(g[1].tier, 1);
-    QCOMPARE(g[1].rows[0].id, QStringLiteral("P13"));
-    QCOMPARE(g[1].rows[0].statusText, QStringLiteral("运行中"));
-    QCOMPARE(g[1].rows[0].enabled, true);
-}
-
-void InfoManagerModelTest::pluginStateText_map() {
-    QCOMPARE(ui::pluginStateText(plugin::PluginState::Error), QStringLiteral("错误"));
-    QCOMPARE(ui::pluginStateText(plugin::PluginState::Initialized), QStringLiteral("已启用"));
-    QCOMPARE(ui::pluginStateText(plugin::PluginState::Active), QStringLiteral("运行中"));
-}
-
 
 // P10:曝光独立组(曝光时间/ISO 从相机组拆出)。
 void InfoManagerModelTest::exposureGroupSplitFromCamera() {

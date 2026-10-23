@@ -130,6 +130,7 @@ set(_sources
     src/CompareStripDelegate.h
     src/PluginHubModel.cpp
     src/PluginHubModel.h
+    src/PluginStatusPill.h
     src/PluginHubWindow.cpp
     src/PluginHubWindow.h
     src/PluginMarketWidget.cpp
