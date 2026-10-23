@@ -116,14 +116,15 @@ private:
             p.restore();
             return;
         }
-        const auto draw = [&p](const QImage& image, const QRect& into, Qt::TransformationMode mode) {
+        // 局部预览按输出像素 1:1 画(居中裁切),不缩小——缩小就看不出细节差别了。
+        const auto draw = [&p](const QImage& image, const QRect& into, Qt::TransformationMode) {
             if (image.isNull()) return;
-            const QSize s = image.size().scaled(into.size(), Qt::KeepAspectRatioByExpanding);
-            const QRect r(into.center() - QPoint(s.width() / 2, s.height() / 2), s);
+            QImage shown = image;
+            shown.setDevicePixelRatio(1.0);
+            const QRect r(into.center() - QPoint(shown.width() / 2, shown.height() / 2), shown.size());
             p.save();
             p.setClipRect(into, Qt::IntersectClip);
-            p.setRenderHint(QPainter::SmoothPixmapTransform, mode == Qt::SmoothTransformation);
-            p.drawImage(r, image);
+            p.drawImage(r.topLeft(), shown);
             p.restore();
         };
         const QImage& result = m_result.isNull() ? m_original : m_result;

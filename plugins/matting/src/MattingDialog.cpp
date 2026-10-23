@@ -445,6 +445,11 @@ void MattingDialog::buildUi() {
     m_modelCard->setAlternateAction(qtTrId("改用纯色背景"));
     m_installModel = m_modelCard->primaryButton();
     m_installModel->setObjectName(QStringLiteral("matInstallModel"));
+    // 读数三行先建好(纯色模式时整块隐藏);之后切换模式只改字,标签保持同一个对象。
+    m_modelCard->setFacts({{qtTrId("下载"), QString()}, {qtTrId("设备"), QString()},
+                           {qtTrId("耗时"), qtTrId("取决于电脑性能，不预估时长")}});
+    if (QLabel* description = m_modelCard->factValue(0))
+        description->setObjectName(QStringLiteral("matModelDescription"));
     if (QLabel* message = m_modelCard->messageLabel())
         message->setObjectName(QStringLiteral("matModelStatus"));
     connect(m_modelCard, &janus::ui::ModelPrepCard::installRequested, this, &MattingDialog::installModel);
@@ -711,8 +716,6 @@ void MattingDialog::updateModelStatus() {
                                  : qtTrId("在本机 CPU 运行")},
             {qtTrId("耗时"), qtTrId("取决于电脑性能，不预估时长")},
         });
-        if (QLabel* description = m_modelCard->factValue(0))
-            description->setObjectName(QStringLiteral("matModelDescription"));
         m_modelCard->setInstallBytes(model::pendingDownloadBytes(m_mode));
         if (!m_installing)
             m_modelCard->setState(state.available ? janus::ui::ModelPrepCard::State::Ready
@@ -1216,7 +1219,7 @@ void MattingDialog::setBusy(bool busy, bool applying) {
     for (QWidget* w : {m_modeHost, m_sampleSection, m_edgeSection})
         if (w) w->setEnabled(!m_applying);
     if (m_modelCard) m_modelCard->setEnabled(!m_applying || m_installing);
-    if (m_canvas) m_canvas->setEnabled(!m_applying);
+    // 画布不整体禁用:处理状态条(含「停止」)是画布的子件。取样另由 m_pickArmed 把关。
     if (m_views) m_views->setEnabled(!m_applying);
     if (m_footer) m_footer->resetButton()->setEnabled(!busy);
     if (m_installModel) m_installModel->setEnabled(!busy);

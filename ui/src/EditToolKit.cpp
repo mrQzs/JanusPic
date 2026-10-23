@@ -889,6 +889,17 @@ void ModelPrepCard::setModelName(const QString& name) {
 
 void ModelPrepCard::setFacts(const QVector<QPair<QString, QString>>& facts) {
     auto* grid = static_cast<QGridLayout*>(m_facts->layout());
+    // 行数不变时原地改字(调用方可能已给值标签起了 objectName,或拿着指针)。
+    if (!facts.isEmpty() && grid->rowCount() == facts.size() && grid->count() == facts.size() * 2) {
+        for (int row = 0; row < facts.size(); ++row) {
+            if (auto* k = qobject_cast<QLabel*>(grid->itemAtPosition(row, 0)->widget()))
+                k->setText(facts[row].first);
+            if (auto* v = qobject_cast<QLabel*>(grid->itemAtPosition(row, 1)->widget()))
+                v->setText(facts[row].second);
+        }
+        m_facts->setVisible(true);
+        return;
+    }
     while (QLayoutItem* item = grid->takeAt(0)) {
         delete item->widget();
         delete item;
@@ -924,6 +935,8 @@ void ModelPrepCard::setProgress(qint64 done, qint64 total) {
     if (m_state != State::Downloading) return;
     auto* bar = static_cast<ThinBar*>(m_bar);
     if (total > 0) {
+        // 按大小判定「已就绪」的文件若哈希不符会被重新下载,done 可能超过 total。
+        done = std::clamp<qint64>(done, 0, total);
         const qreal f = qreal(done) / qreal(total);
         bar->setFraction(f);
         m_progressLeft->setText(qtTrId("正在下载 · %1 MB / %2 MB").arg(megabytes(done), megabytes(total)));
@@ -1119,7 +1132,10 @@ void StageBanner::place() {
 }
 
 bool StageBanner::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == parentWidget() && event->type() == QEvent::Resize && isVisible()) place();
+    // 父件还没显示时就 present 过(构造期提醒):等父件显示 / 改尺寸时补摆位置。
+    if (watched == parentWidget() && !isHidden()
+        && (event->type() == QEvent::Resize || event->type() == QEvent::Show))
+        place();
     return QFrame::eventFilter(watched, event);
 }
 
