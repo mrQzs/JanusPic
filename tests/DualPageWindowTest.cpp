@@ -20,6 +20,8 @@
 #include <QImage>
 #include <QHash>
 #include <QKeyEvent>
+#include <QFrame>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QColorSpace>
 #include <QMutex>
@@ -148,8 +150,8 @@ private slots:
     void spreadGeometryKeepsAspect();       // 片3:双页页框 0.69 开本比,整体居中,细书脊缝
     void spreadGeometryNarrowWindow();      // 片3:窄窗按宽反推高,不越画布
     void singlePageGeometryCentered();      // 片3:单页(封面)0.69 居中,right/gutter 为空
-    void coverPlaceholderPainted();         // 片4:封面页无图 → 渐变底+品牌 band 版式
-    void interiorPlaceholderStaysPanel();   // 片4:内页无图仍是 panel 素底
+    void coverPlaceholderPainted();         // B8-03:封面页未解出 → 新品牌封面(本主题金属条)
+    void interiorPendingStaysPlain();       // B8-03:内页解码中只是素纸,不画封面版式
     void spreadGeometryTinyAndTall();       // 复核修正:窄高窗缝随缩后页高;极窄返回空几何
     void coverPlaceholderTinySmoke();       // 复核修正:小封面文字降档,render 不崩
     void runningPrefetchPromotesWithoutDuplicateRead();
@@ -165,6 +167,10 @@ private slots:
     void fullFramePreservesDepthAlphaAndColorSpace();
     void oversizedCurrentFrameSurvivesDirectionChangesAndReleasesOnClose();
     void changedCurrentFileInvalidatesOversizedHolder();
+    void topBarControlsDriveController();   // B8-01:单页 / 双页、方向、封面单页是真按钮
+    void failedPageOffersRetryAndSkip();    // B8-03:解码失败页画「重试 / 跳过此页」并可点
+    void immersiveHintShownOnce();          // B8-02:首次沉浸提示,「知道了」后不再出现
+    void lastReadRecordedPerArchive();      // B8-04:按压缩包记上次读到的页
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -444,8 +450,8 @@ void DualPageWindowTest::singlePageGeometryCentered() {
     QVERIFY2(qAbs(slackL - slackR) <= 2, "单页应水平居中");
 }
 
-// 片4(S-DUAL 封面占位):设计 .page.cover——无图封面页画品牌版式
-// (对角渐变底 + top 14% cyan→magenta band + 书名文字块),不再是素灰块。
+// B8-03 封面占位:封面图还没解出来时画新品牌封面——浅色主题是白底 + 上下两道
+// 青色(本主题标题栏)金属条 + 书名与页数。
 void DualPageWindowTest::coverPlaceholderPainted() {
     QStringList missing;
     for (int i = 0; i < 6; ++i)
@@ -459,22 +465,21 @@ void DualPageWindowTest::coverPlaceholderPainted() {
     w.render(&shot);
     const QRect cell = w.spreadGeometry().left;
     QVERIFY(!cell.isEmpty());
-    // 渐变底:页身不再是 panel 素底(kPanelBg=20,22,28)
-    const QColor mid = shot.pixelColor(cell.center());
-    const bool isPanel = qAbs(mid.red() - 20) <= 6 && qAbs(mid.green() - 22) <= 6 &&
-                         qAbs(mid.blue() - 28) <= 6;
-    QVERIFY2(!isPanel, "封面页应画渐变版式,而非素灰占位");
-    // 品牌 band(top 14%):行内应存在青系像素(cyan→magenta 渐变左端)
-    const int bandY = cell.top() + qRound(cell.height() * 0.14);
+    // 浅色封面底(书名 / Logo 在中段,取上部空白处)
+    const QColor paper = shot.pixelColor(cell.center().x(), cell.top() + cell.height() / 8);
+    QVERIFY2(paper.red() > 200 && paper.green() > 200 && paper.blue() > 200,
+             qPrintable(QStringLiteral("封面底应为浅色,实际 %1").arg(paper.name())));
+    // 顶边金属条:行内应存在青系像素
+    const int bandY = cell.top() + 2;
     bool cyanish = false;
-    for (int x = cell.left(); x < cell.left() + cell.width() / 2 && !cyanish; ++x) {
+    for (int x = cell.left(); x < cell.right() && !cyanish; ++x) {
         const QColor c = shot.pixelColor(x, bandY);
         cyanish = (c.blue() > c.red() + 30) && c.green() > 90;
     }
-    QVERIFY2(cyanish, "封面 band 应含 cyan 渐变段");
+    QVERIFY2(cyanish, "封面顶边应是本主题(青)金属条");
 }
 
-void DualPageWindowTest::interiorPlaceholderStaysPanel() {
+void DualPageWindowTest::interiorPendingStaysPlain() {
     QStringList missing;
     for (int i = 0; i < 6; ++i)
         missing << QStringLiteral("/nonexistent/inner%1.png").arg(i);
@@ -485,11 +490,14 @@ void DualPageWindowTest::interiorPlaceholderStaysPanel() {
     w.resize(1000, 700);
     w.controllerForTest()->nextSpread();                // [1,2] 内页跨页
     QImage shot(w.size(), QImage::Format_ARGB32);
-    w.render(&shot);
-    const QColor mid = shot.pixelColor(w.spreadGeometry().left.center());
-    QVERIFY2(qAbs(mid.red() - 20) <= 6 && qAbs(mid.green() - 22) <= 6 &&
-                 qAbs(mid.blue() - 28) <= 6,
-             "内页无图应保持 panel 素底(封面版式只属封面页)");
+    w.render(&shot);                                    // 失败回报要事件循环,此刻仍在解码中
+    const QRect cell = w.spreadGeometry().left;
+    const QColor mid = shot.pixelColor(cell.center());
+    const int lo = qMin(mid.red(), qMin(mid.green(), mid.blue()));
+    const int hi = qMax(mid.red(), qMax(mid.green(), mid.blue()));
+    QVERIFY2(lo > 200 && hi - lo < 20, qPrintable(QStringLiteral("内页应是素纸,实际 %1").arg(mid.name())));
+    const QColor top = shot.pixelColor(cell.center().x(), cell.top() + 2);
+    QVERIFY2(!(top.blue() > top.red() + 30 && top.green() > 90), "金属条只属封面页");
 }
 
 // 复核修正(Codex 中):① 窄高窗宽约束分支曾沿用「缩放前画布高」算书脊缝,
@@ -884,6 +892,116 @@ void DualPageWindowTest::changedCurrentFileInvalidatesOversizedHolder() {
     window.close();
     QTRY_VERIFY(!loader->busy());
     QCOMPARE(current->liveBuffers.load(), 0);
+}
+
+void DualPageWindowTest::topBarControlsDriveController() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualBar"));
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    DualPageWindow w(ctx.imageSources(), paths, 0);
+    w.resize(1200, 760);
+    auto* single = w.findChild<QPushButton*>(QStringLiteral("readerSingle"));
+    auto* dual = w.findChild<QPushButton*>(QStringLiteral("readerDouble"));
+    auto* dir = w.findChild<QPushButton*>(QStringLiteral("readerDirection"));
+    auto* cover = w.findChild<QPushButton*>(QStringLiteral("readerCover"));
+    QVERIFY(single && dual && dir && cover);
+    QVERIFY(dual->isChecked());
+    QCOMPARE(single->focusPolicy(), Qt::NoFocus);       // 空格 / 方向键留给翻页
+    single->click();
+    QVERIFY(w.controllerForTest()->singlePage());
+    QCOMPARE(w.controllerForTest()->spreadCount(), 6);  // 每页自成一个跨页
+    QVERIFY(!cover->isEnabled());                       // 单页没有配对,封面偏移不起作用
+    dual->click();
+    QVERIFY(!w.controllerForTest()->singlePage());
+    QCOMPARE(w.controllerForTest()->spreadCount(), 4);
+    dir->click();
+    QVERIFY(w.controllerForTest()->direction() == ReadDir::RTL);
+    QVERIFY(cover->isChecked());
+    cover->click();
+    QVERIFY(!w.controllerForTest()->coverAlone());
+    QVERIFY(!cover->isChecked());
+    QVERIFY(!w.findChild<QPushButton*>(QStringLiteral("readerExit"))->accessibleName().isEmpty());
+}
+
+void DualPageWindowTest::failedPageOffersRetryAndSkip() {
+    PageRegistry registry;
+    const auto paths = fakePages(8);
+    registry.state(paths[1])->fail.store(true);
+    DualPageWindow w(&registry, paths, 0);
+    w.resize(1000, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    w.controllerForTest()->nextSpread();               // [1,2]
+    QTRY_VERIFY(w.pageFailedForTest(1));
+    QVERIFY(!w.pageFailedForTest(2));
+    const QRect retry = w.pageActionRectForTest(1, true);
+    const QRect skip = w.pageActionRectForTest(1, false);
+    QVERIFY(!retry.isEmpty() && !skip.isEmpty());
+    QVERIFY(w.pageActionRectForTest(2, true).isEmpty());
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);                                   // 无法显示页可画
+    // 重试:清掉失败记号重新解码(源仍坏 → 再次失败)
+    const int readsBefore = registry.state(paths[1])->reads.load();
+    QTest::mouseClick(&w, Qt::LeftButton, Qt::NoModifier, retry.center());
+    QVERIFY(!w.pageFailedForTest(1));
+    QTRY_VERIFY(registry.state(paths[1])->reads.load() > readsBefore);
+    QTRY_VERIFY(w.pageFailedForTest(1));
+    QCOMPARE(w.controllerForTest()->spreadIndex(), 1); // 点按钮不翻页
+    QTest::mouseClick(&w, Qt::LeftButton, Qt::NoModifier, skip.center());
+    QCOMPARE(w.controllerForTest()->spreadIndex(), 2); // 跳过此页 = 下一跨页
+}
+
+void DualPageWindowTest::immersiveHintShownOnce() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualHint"));
+    cfg.set(QStringLiteral("dualPage/immersiveHintShown"), false);
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    {
+        DualPageWindow w(ctx.imageSources(), paths, 0, &cfg);
+        auto* hint = w.findChild<QFrame*>(QStringLiteral("readerImmersiveHint"));
+        QVERIFY(hint);
+        QVERIFY(!hint->isHidden());
+        QVERIFY(w.findChild<QWidget*>(QStringLiteral("readerTopBar"))->isHidden());   // 提示时顶栏让位
+        w.findChild<QPushButton*>(QStringLiteral("readerHintOk"))->click();
+        QVERIFY(hint->isHidden());
+        QVERIFY(!w.findChild<QWidget*>(QStringLiteral("readerTopBar"))->isHidden());
+        QVERIFY(cfg.get(QStringLiteral("dualPage/immersiveHintShown"), false).toBool());
+    }
+    DualPageWindow again(ctx.imageSources(), paths, 0, &cfg);
+    QVERIFY(again.findChild<QFrame*>(QStringLiteral("readerImmersiveHint"))->isHidden());
+}
+
+void DualPageWindowTest::lastReadRecordedPerArchive() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QStringList paths = makePaths(tmp);
+    janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DualLast"));
+    cfg.set(QStringLiteral("dualPage/lastRead"), QString());
+    cfg.set(QStringLiteral("dualPage/immersiveHintShown"), true);
+    janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    const QString book = QDir(tmp.path()).absoluteFilePath(QStringLiteral("海港灯塔 第03话.cbz"));
+    QCOMPARE(DualPageWindow::lastRead(&cfg, book).page, -1);
+    {
+        DualPageWindow w(ctx.imageSources(), paths, 0, &cfg);
+        w.setBookSource(book);
+        w.controllerForTest()->goToPage(4);            // 封面单页:[0],[1,2],[3,4],[5]
+        w.close();
+    }
+    const auto last = DualPageWindow::lastRead(&cfg, book);
+    QCOMPARE(last.page, 3);                            // 记跨页左页
+    QVERIFY(last.when.isValid());
+    QCOMPARE(DualPageWindow::lastRead(&cfg, book.toUpper()).page, 3);   // 路径不分大小写
+    QCOMPARE(DualPageWindow::lastRead(&cfg, book + QStringLiteral(".other")).page, -1);
+    {
+        DualPageWindow w(ctx.imageSources(), paths, 0, &cfg);
+        w.setBookSource(book);                         // 停在封面关掉 = 清掉记录
+        w.close();
+    }
+    QCOMPARE(DualPageWindow::lastRead(&cfg, book).page, -1);
 }
 
 QTEST_MAIN(DualPageWindowTest)

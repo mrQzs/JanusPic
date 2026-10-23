@@ -5607,6 +5607,146 @@
         <source></source>
         <translation>Selection %1 × %2 px, processed at up to 512 pixels.</translation>
     </message>
+    <message id="阅读控制">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Reading controls</translation>
+    </message>
+    <message id="单页 / 双页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Single / two pages</translation>
+    </message>
+    <message id="单页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Single</translation>
+    </message>
+    <message id="双页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Two pages</translation>
+    </message>
+    <message id="切换阅读方向">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Switch reading direction</translation>
+    </message>
+    <message id="切换阅读方向 (D)">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Switch reading direction (D)</translation>
+    </message>
+    <message id="封面单页 (C)">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Cover alone (C)</translation>
+    </message>
+    <message id="返回看图">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Back to viewer</translation>
+    </message>
+    <message id="沉浸阅读">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Immersive reading</translation>
+    </message>
+    <message id="不操作时，控件和光标会自动隐藏">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Controls and the pointer hide when you stop interacting</translation>
+    </message>
+    <message id="移动 / 按键">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Move / key</translation>
+    </message>
+    <message id="任何输入都会唤回控件">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Any input brings the controls back</translation>
+    </message>
+    <message id="第一次点击">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>First click</translation>
+    </message>
+    <message id="只唤回控件，不会翻页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Only brings the controls back; it doesn&apos;t turn the page</translation>
+    </message>
+    <message id="知道了">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Got it</translation>
+    </message>
+    <message id=" / 共 %1 页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation> / %1 pages</translation>
+    </message>
+    <message id="第 %1 页，共 %2 页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Page %1 of %2</translation>
+    </message>
+    <message id="跳过此页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Skip this page</translation>
+    </message>
+    <message id="全 %1 页 · %2">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>%1 pages · %2</translation>
+    </message>
+    <message id="正在解码第 %1 页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Decoding page %1</translation>
+    </message>
+    <message id="正在解码第 %1 页 · %2">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Decoding page %1 · %2</translation>
+    </message>
+    <message id="第 %1 页无法显示">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Page %1 can&apos;t be shown</translation>
+    </message>
+    <message id="「%1」可能已损坏。其余页面不受影响。">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>"%1" may be damaged. Other pages are not affected.</translation>
+    </message>
+    <message id="跳到第 %1–%2 页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Go to pages %1–%2</translation>
+    </message>
+    <message id="跳到第 %1 页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Go to page %1</translation>
+    </message>
+    <message id="下一页 · %1">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Next · %1</translation>
+    </message>
+    <message id="上一页 · %1">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Previous · %1</translation>
+    </message>
+    <message id="已唤回控件 · 这次点击不翻页">
+        <location filename="../ui/src/DualPageWindow.cpp"/>
+        <source></source>
+        <translation>Controls are back · this click didn&apos;t turn the page</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

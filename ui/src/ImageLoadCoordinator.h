@@ -71,6 +71,9 @@ public:
 
 signals:
     void imageReady(const QString& path, const QImage& image, const QString& exifText);
+    // A current (primary) path decoded to nothing and no retry is pending.
+    // Requesting it again starts a fresh attempt.
+    void imageFailed(const QString& path);
     void drained();
     void inventoryChanged();
 

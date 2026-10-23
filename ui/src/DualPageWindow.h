@@ -3,13 +3,24 @@
 #include "DualPageController.h"
 #include "ImageLoadCoordinator.h"
 
+#include "janus/plugin/ThemeTypes.h"
+
+#include <QDateTime>
+#include <QHash>
+#include <QElapsedTimer>
 #include <QImage>
+#include <QPixmap>
 #include <QPoint>
+#include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 
+class QFrame;
+class QLabel;
+class QPushButton;
 class QTimer;
 class QVariantAnimation;
 
@@ -18,8 +29,10 @@ namespace janus::base { class IConfigStore; }
 
 namespace janus::ui {
 
-// 双页模式阅读窗口：恒暗沉浸，左右页并排自绘，翻页 ±2，LTR/RTL，idle-hide chrome。
-// 内部非导出类，仅 MainWindow 使用。配对/翻页/方向逻辑全在 DualPageController。
+// 双页模式阅读窗口(B8-01/02/03):沉浸舞台随主题,左右页并排自绘,翻页 ±2,LTR/RTL,
+// 单页 / 双页,idle-hide chrome。顶栏是真控件(读屏可用、测试按名查找),页面、拖动条、
+// 翻页区与各页状态(加载中 / 无法显示)自绘。内部非导出类,仅 MainWindow 使用。
+// 配对/翻页/方向逻辑全在 DualPageController。
 class DualPageWindow : public QWidget {
     Q_OBJECT
 public:
@@ -30,11 +43,22 @@ public:
                    QWidget* parent = nullptr, int decodedCacheBytes = 512 * 1024 * 1024);
     ~DualPageWindow() override;
 
+    void setThemeMode(janus::plugin::ThemeMode mode);
+    // 书册来源(压缩包路径):标题 / 格式取它,关窗时按它记「上次读到」。空 = 普通文件夹。
+    void setBookSource(const QString& archivePath);
+
+    // B8-04 书册信息卡用:按压缩包记的上次阅读位置(页序从 0 起;page < 0 = 没有记录)。
+    struct LastRead { int page = -1; QDateTime when; };
+    static LastRead lastRead(janus::base::IConfigStore* config, const QString& archivePath);
+
     DualPageController* controllerForTest() const { return m_ctrl; }
     QImage decodePage(int page);          // open->readFrame(0)，按 page 有界缓存（公开供单测）
     bool isIdleForTest() const { return m_idle; }
-    void forceIdleForTest() { m_idle = true; }         // 免等 idle 计时，直接置沉浸态（供单测）
+    void forceIdleForTest() { m_idle = true; syncChrome(); }   // 免等 idle 计时，直接置沉浸态（供单测）
     bool cachedForTest(int page) const;  // 解码缓存命中回读
+    bool pageFailedForTest(int page) const;
+    // 无法显示页上的「重试」/「跳过此页」(widget 坐标;不在当前跨页或没失败 → 空)。
+    QRect pageActionRectForTest(int page, bool retry) const;
 
     // 翻页热区：视觉左/右各 ~22% 宽的竖条；中间区域不翻页（让位 scrub/取图）。
     enum class NavZone { None, Left, Right };
@@ -53,27 +77,51 @@ public:
     SpreadGeometry spreadGeometry() const;          // 当前跨页在当前画布下的页框(供单测)
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
+    void leaveEvent(QEvent*) override;
     void closeEvent(QCloseEvent*) override;
 
 private:
+    enum class PageState { Ready, Pending, Loading, Failed };
+    struct ScaledPage { qint64 key = 0; QSize size; qreal dpr = 0; QPixmap pixmap; };
+
+    void buildChrome();
+    void applyTheme();
+    void syncChrome();                    // 顶栏读数 / 按钮态 / 显隐跟随控制器与 idle
+    void refreshTitle();
+    void showImmersiveHint();
+    void dismissImmersiveHint();
     QRect canvasRect() const;
+    QRect scrubPillRect() const;
     void poke();                          // 重置 idle 计时
-    void persist();                       // dir/coverAlone 回写 config
+    void persist();                       // dir/coverAlone/singlePage 回写 config
+    void rememberLastRead();
     void turnByReadingKey(bool forward);  // 方向感知翻页（forward=阅读“下一页”）
     void startTurnAnim();                 // 触发翻页过渡（缩放/淡入）
     // 复核修正(Codex 高/中):当前跨页两页解码只在 spread 变更时做一次,存成员强引用；
     // paint 不再解码(免每次重绘/翻页动画期同步 open()，且超缓存预算的大图不会被驱逐后反复重解码)。
     void refreshSpreadImages();
     void reportHeldImages();
-    bool drawPage(QPainter& p, const QRect& cell, int page, const QImage& img, bool left, bool right);
-    void drawCoverPlaceholder(QPainter& p, const QRect& cell);   // 片4:封面页无图版式
-    void drawChrome(QPainter& p);         // 顶/底栏、scrub、提示（非 idle 时）
-    void drawNavHint(QPainter& p);        // hover 热区的圆形 chevron
+    void updateLoadingTicker();
+    PageState pageState(int page, const QImage& img) const;
+    QString pagePath(int page) const;
+    QRect cellOfPage(int page) const;     // 当前跨页里该页的页框(不在当前跨页 → 空)
+    void failedButtonRects(const QRect& cell, QRect* retry, QRect* skip) const;
+    QString spreadLabel(const Spread& sp) const;      // 「12–13」/「封面」/「7」
+    bool drawPage(QPainter& p, const QRect& cell, int page, const QImage& img,
+                  ScaledPage& cache, bool left, bool right);
+    void drawCoverPlaceholder(QPainter& p, const QRect& cell);   // B8-03 新品牌封面
+    void drawLoadingPage(QPainter& p, const QRect& cell, int page);
+    void drawFailedPage(QPainter& p, const QRect& cell, int page);
+    void drawScrub(QPainter& p);          // 底部拖动条 + 键位行
+    void drawNavHint(QPainter& p);        // hover 热区的柔光 + 圆形 chevron + 去向
+    void drawImmersiveExtras(QPainter& p);   // 沉浸态把手 / 唤回提示
 
     janus::base::IConfigStore* m_config = nullptr;
     QStringList m_paths;
@@ -83,17 +131,46 @@ private:
     ImageLoadCoordinator::FileVersion m_leftVersion, m_rightVersion;
     QImage m_leftImg;                     // 当前跨页 sp.left  页解码图（强引用，paint 直接用）
     QImage m_rightImg;                    // 当前跨页 sp.right 页解码图（单页时为空）
+    ScaledPage m_leftScaled, m_rightScaled;   // 按页框缩好的位图(鼠标移动重绘不再重采样原图)
+    QSet<QString> m_failed;               // 解码失败的页(重试前一直显示「无法显示」)
+    mutable QHash<QString, qint64> m_pageBytes;   // 加载态读数用的文件大小(免每帧 stat)
+    QElapsedTimer m_pendingClock;         // 当前跨页开始等解码的时刻(延时才显示加载态)
+    QTimer* m_loadingTicker = nullptr;
     QTimer* m_idleTimer = nullptr;
+    QTimer* m_wakeTipTimer = nullptr;
     QVariantAnimation* m_turnAnim = nullptr;
+    janus::plugin::ThemeMode m_mode = janus::plugin::ThemeMode::Light;
+    QColor m_accent, m_accentInk, m_coverInk;
+    QPixmap m_logoSource;                 // 金属版 Logo(资源缺失时为空,封面 / 顶栏就不画)
+    QPixmap m_coverLogo;                  // 按封面尺寸缩好的 Logo
+
+    QWidget* m_topBar = nullptr;
+    QLabel* m_logo = nullptr;
+    QLabel* m_titleLabel = nullptr;
+    QPushButton* m_singleBtn = nullptr;
+    QPushButton* m_doubleBtn = nullptr;
+    QPushButton* m_dirBtn = nullptr;
+    QLabel* m_dirIcon = nullptr;
+    QLabel* m_dirText = nullptr;
+    QPushButton* m_coverBtn = nullptr;
+    QLabel* m_coverBox = nullptr;
+    QPushButton* m_exitBtn = nullptr;
+    QLabel* m_counter = nullptr;
+    QFrame* m_hintCard = nullptr;
+
     bool m_idle = false;
     bool m_scrubbing = false;             // 正在拖动进度条
+    bool m_wakeTipUsed = false;           // 「已唤回控件」每个窗口只提示一次
     double m_turnT = 1.0;                 // 翻页动画进度：1=静止，<1=过渡中
     QPoint m_mousePos{-1, -1};            // 末次鼠标位置（决定 hover 热区）
+    QPoint m_wakeTipPos;
     QString m_title;
+    QString m_bookPath;                   // 压缩包路径(空 = 文件夹)
     quint64 m_generation = 0;
     int m_prefetchStep = 1;
     int m_lastSpreadIndex = -1;
     bool m_lastCoverAlone = true;
+    bool m_lastSingle = false;
     bool m_closeWhenIdle = false;
 };
 

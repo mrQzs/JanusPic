@@ -5,9 +5,13 @@
 
 namespace janus::ui {
 
-QVector<Spread> buildSpreads(int pageCount, bool coverAlone) {
+QVector<Spread> buildSpreads(int pageCount, bool coverAlone, bool singlePage) {
     QVector<Spread> out;
     if (pageCount <= 0) return out;
+    if (singlePage) {
+        for (int i = 0; i < pageCount; ++i) out.push_back({i, -1});
+        return out;
+    }
     int i = 0;
     if (coverAlone) { out.push_back({0, -1}); i = 1; }
     for (; i < pageCount; i += 2)
@@ -54,7 +58,7 @@ int lastPageOf(const Spread& sp) { return sp.right >= 0 ? sp.right : sp.left; }
 DualPageController::DualPageController(QObject* parent) : QObject(parent) {}
 
 void DualPageController::rebuild() {
-    m_spreads = buildSpreads(m_pageCount, m_coverAlone);
+    m_spreads = buildSpreads(m_pageCount, m_coverAlone, m_singlePage);
 }
 
 void DualPageController::start(int pageCount, int startPage) {
@@ -70,6 +74,14 @@ void DualPageController::setCoverAlone(bool alone) {
     m_coverAlone = alone;
     rebuild();
     m_index = m_spreads.isEmpty() ? 0 : spreadIndexOfPage(m_spreads, m_anchor);   // 据锚页定位
+    emit changed();
+}
+
+void DualPageController::setSinglePage(bool single) {
+    if (single == m_singlePage) return;
+    m_singlePage = single;
+    rebuild();
+    m_index = m_spreads.isEmpty() ? 0 : spreadIndexOfPage(m_spreads, m_anchor);
     emit changed();
 }
 

@@ -305,6 +305,7 @@ struct ImageLoadCoordinator::State {
                 job->watcher->deleteLater();
                 const bool stale = result.stale || job->cancel->load() || !wantedKey(job->request.key)
                     || !sameFile(job->request);
+                bool failedFinal = false;
                 if (stopping || stale) {
                     delivery.outcome(stopping ? "cancelled" : "stale"); result.frame = {};
                     // A cancelled request can become wanted again before its
@@ -315,6 +316,7 @@ struct ImageLoadCoordinator::State {
                     }
                 } else if (result.frame.image.isNull()) {
                     delivery.outcome("failed"); scheduleRetry(job->request.key);
+                    failedFinal = !retries.contains(job->request.key);
                 } else {
                     attempts.remove(job->request.key);
                     cacheFrame(job->request.key, result.frame);
@@ -332,6 +334,9 @@ struct ImageLoadCoordinator::State {
                     && primary.contains(job->request.key)) {
                     perf::setContext(owner, job->trace);
                     emit owner->imageReady(job->request.path, result.frame.image, result.frame.exif);
+                } else if (failedFinal && !stopping && wantedKey(job->request.key)
+                           && primary.contains(job->request.key)) {
+                    emit owner->imageFailed(job->request.path);
                 }
                 result.frame = {};
                 if (!guard) return;

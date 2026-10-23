@@ -11,7 +11,8 @@ enum class ReadDir { LTR, RTL };
 struct Spread { int left = -1; int right = -1; };   // right==-1 → 单页（仅 left）
 
 // 配对：coverAlone → [0],[1,2],[3,4]…；否则 [0,1],[2,3]…；尾部不足成对则单页。pageCount<=0 → 空。
-QVector<Spread> buildSpreads(int pageCount, bool coverAlone);
+// singlePage:B8-01「单页」——每页自成一个跨页(coverAlone 不再起作用)。
+QVector<Spread> buildSpreads(int pageCount, bool coverAlone, bool singlePage = false);
 // 含该页的跨页序号；不存在 → 0。
 int spreadIndexOfPage(const QVector<Spread>& spreads, int page);
 
@@ -28,6 +29,7 @@ public:
 
     void start(int pageCount, int startPage);
     void setCoverAlone(bool alone);          // 重建并定位回当前页
+    void setSinglePage(bool single);         // 单页 / 双页;重建并定位回当前页
     void setDirection(ReadDir dir);          // 不改配对
     void nextSpread();
     void prevSpread();
@@ -41,6 +43,7 @@ public:
     Spread currentSpread() const;
     Spread spreadAt(int i) const;
     bool coverAlone() const { return m_coverAlone; }
+    bool singlePage() const { return m_singlePage; }
     ReadDir direction() const { return m_dir; }
     double progress() const;                 // 当前跨页末页 /（pageCount-1），[0,1]
 
@@ -54,6 +57,7 @@ private:
     int m_index = 0;
     int m_anchor = 0;            // 关注页：切偏移时据此重定位
     bool m_coverAlone = true;
+    bool m_singlePage = false;
     ReadDir m_dir = ReadDir::LTR;
 };
 

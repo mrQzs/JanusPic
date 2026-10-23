@@ -3979,6 +3979,7 @@ void MainWindow::changeEvent(QEvent* e) {
         retintFullScreenBar();
         retintCanvasToast();
         retintThumbDelegate();
+        if (m_dualPage) m_dualPage->setThemeMode(chromeThemeMode());
     }
     else if (e->type() == QEvent::WindowStateChange) {
         if (m_winControls) m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
@@ -5694,6 +5695,9 @@ void MainWindow::onDualPage() {
     m_dualPage = new DualPageWindow(m_ctx->imageSources(), paths, nav ? nav->index() : 0,
                                     m_ctx ? m_ctx->config() : nullptr, this);
     m_dualPage->setAttribute(Qt::WA_DeleteOnClose);
+    m_dualPage->setThemeMode(chromeThemeMode());
+    // 压缩包:标题 / 格式取包名,关窗时按包记「上次读到」(B8-04 书册信息卡读它)。
+    if (nav && nav->isArchiveContext()) m_dualPage->setBookSource(m_lastOpenPath);
     DualPageWindow* createdDp = m_dualPage;
     connect(m_dualPage, &QObject::destroyed, this, [this, createdDp] {
         if (m_dualPage == createdDp) m_dualPage = nullptr;

@@ -22,6 +22,7 @@ private slots:
     void setDirection_noReconfigure();
     void progress_endIsOne();
     void splitVolumeSuffix_patterns();   // 片4:标题尾部卷号段拆分(顶栏 cyan 强调)
+    void singlePage_eachPageAlone();     // B8-01:单页模式每页自成跨页,定位回当前页
 };
 
 void DualPageControllerTest::buildSpreads_coverAlone() {
@@ -190,4 +191,26 @@ void DualPageControllerTest::splitVolumeSuffix_patterns() {
 }
 
 QTEST_GUILESS_MAIN(DualPageControllerTest)
+void DualPageControllerTest::singlePage_eachPageAlone() {
+    const auto spreads = janus::ui::buildSpreads(5, true, true);
+    QCOMPARE(spreads.size(), 5);
+    for (int i = 0; i < spreads.size(); ++i) {
+        QCOMPARE(spreads[i].left, i);
+        QCOMPARE(spreads[i].right, -1);
+    }
+    janus::ui::DualPageController c;
+    c.start(6, 0);
+    c.goToPage(4);                       // [0],[1,2],[3,4],[5] → 跨页 2
+    QCOMPARE(c.spreadIndex(), 2);
+    QSignalSpy changed(&c, &janus::ui::DualPageController::changed);
+    c.setSinglePage(true);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(c.spreadCount(), 6);
+    QCOMPARE(c.currentSpread().left, 4); // 关注页保持
+    c.setSinglePage(true);
+    QCOMPARE(changed.count(), 1);        // 无变化不发
+    c.setSinglePage(false);
+    QCOMPARE(c.currentSpread().right, 4);
+}
+
 #include "DualPageControllerTest.moc"
